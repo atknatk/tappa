@@ -203,6 +203,17 @@ Her bütçe karşılaştırmadan önce `TryCharge` ile ayrılır.
   dashboard* yalnız `SignupDone`'dadır, o sayfa sistem tarayıcısında açılır — uygulama modu oraya taşınmaz.)
   **Kalan:** `:277` (K-B), `:292` + yasal iç bağlantılar (`?client=app`), dış bağlantılar, `mailto:`, çapalar, **`signup.templ:765`** (onay linki — yalnız
   e-posta gönderimi kapalı sandbox/dev kurulumunda çizilir; sihirbazın kendi akışıdır). `/account-deletion?client=app` aynı testte.
+- **Not (2026-11-28, koordinatör kararı, M16-54 denetiminden sonra) — uygulama görünümü çerezi `tappa_app_view`.** Denetim ölçtü: sihirbazın
+  eşleme çerezi (`tappa_signup`) yalnız ilk adımda, 30 dk `Max-Age` ile yazılır; uygulama içi tarayıcı 30 dk'dan uzun açık kalınca gerçek tarayıcı
+  onu düşürür, imzalı durum doğrulanamaz, sonraki sayfa (*"start again"*) sitenin tüm bağlantılarıyla çizilir ve *Retry* çıplak `/signup`'a — uygulamanın
+  içinden tarayıcı modunda bir sihirbaz (3.1.1 yolu). Karar: **ayrı, yalnız sunum için bir oturum çerezi** — değeri `"1"`, `Max-Age`/`Expires` yok
+  (uygulamanın tarayıcısı kapanınca gider), `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` (`/signup*`, `/legal/*`, ileride `/account-deletion` görür).
+  `GET /signup?client=app` ve `/legal/*?client=app` yazar; **yalnız çizim kodu okur** (`Signup.appMode`, `Marketing.legal` — imzalı durumun yanında
+  ek kaynak), hiçbir kontrol okumaz (`TestAppMode_OnlyRenderCodeReadsTheFlag`). Onunla çizilen yasal sayfa `no-store` cevaplanır (URL'ye değil isteğe
+  bağlıdır). Bayrak da çerez de yoksa her sayfa bayt bayt eskisidir ([H54-b]); `/admin/signup/confirm` uygulamanın sayfası olmaz
+  (`TestAppMode_TheConfirmationPagesIgnoreTheAppsCookies`). Çerez bildirimine bir satır eklendi — **metin taslaktır, kullanıcı onayı bekler**.
+  `/signup/sent`'in yeniden yüklenmesi de artık uygulamanın sayfasıdır (sihirbaz çerezleri orada silinir, görünüm çerezi kalır). Kalan bedel:
+  uygulamanın tarayıcısı kapanıp bayraksız bir adresle yeniden açılırsa sayfa tarayıcınındır — uygulama her adresi bayrakla açar (M16-53).
 
 ### 2.7 İnceleyici bağı — Q55
 

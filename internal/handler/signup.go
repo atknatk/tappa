@@ -117,6 +117,8 @@ type Signup struct {
 
 	cookies signupCookies
 	state   signupState
+	// appView writes the app's view cookie (appview.go) -- presentation only.
+	appView appViewCookie
 	// baseURL is this deployment's own origin, for the Origin header check.
 	baseURL string
 	// shareImage is the full URL of the wizard's share image (LP-13), resolved once in
@@ -178,6 +180,7 @@ func NewSignup(p signupProvisioner, claims signupClaimer, vat vatChecker, mailer
 		vat:            vat,
 		cookies:        newSignupCookies(cfg),
 		state:          st,
+		appView:        newAppViewCookie(cfg.BaseURL),
 		baseURL:        originOf(cfg.BaseURL),
 		shareImage:     shareImageURL(web.Static(), shareOrigin(cfg.BaseURL), pages.ShareImageFiles.Signup),
 		floodLimiter:   newLimiter(signupFloodLimit, signupFloodPeriod),
@@ -301,6 +304,9 @@ func (s *Signup) Business(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.cookies.set(w, signupStateCookieName, blob)
+		// And the session cookie that keeps the app's view once the wizard's own cookies
+		// have run out (appview.go).
+		s.appView.set(w)
 	} else {
 		s.cookies.clear(w, signupStateCookieName)
 	}
@@ -926,21 +932,35 @@ func (s *Signup) placesView(st signupLoginState, d signupDraft, venues []signup.
 // ADR 0051 §2.6). IT CHOOSES HOW A PAGE IS DRAWN AND NOTHING ELSE: no check in this file
 // reads it, and a forged or stale answer costs only the chrome around a page ([H54-c]).
 //
-// TWO SOURCES, NO THIRD. The first step's own query (GET /signup?client=app, the URL the
-// app opens) -- no later step reads a query; and the wizard's signed state, through
-// signupState.open: a value this deployment signed for this browser, its flag believed
-// even past the half hour (so the "start again" page an expired wizard gets is still the
-// app's, and its Retry keeps the flag). Never a form field, never the registration draft.
+// THREE SOURCES, NO FOURTH:
+//
+//   - the first step's own query (GET /signup?client=app, the URL the app opens) -- no later
+//     step reads a query;
+//   - the app's view cookie (appview.go): a session cookie the first page sets, which outlives
+//     the wizard's own cookies. THIS IS THE ONE THAT HOLDS ONCE THEY ARE GONE: the synchronizer
+//     cookie is set on the first step only, with a thirty-minute Max-Age, so thirty minutes
+//     after the app opened the wizard a real browser sends neither it nor (without it) a state
+//     anybody can verify, and the "start again" page that follows is still the app's -- with
+//     its Retry keeping the flag -- only because of this cookie (the M16-54 review measured the
+//     page drawing the whole site without it);
+//   - the wizard's signed state, through signupState.open: a value this deployment signed for
+//     this browser, read while the synchronizer cookie it is bound to is still there.
+//
+// Never a form field, never the registration draft.
 //
 // ONLY UNDER /signup, the wizard cookies' own path: the link's page and the done page live
-// under /admin and a browser never sends them these cookies, so they are never the app's
-// (the e-mailed link opens in the system browser -- ADR 0051 §2.6). Spelled out here so a
-// client that ignores cookie paths cannot make it otherwise.
+// under /admin and a browser never sends them the wizard's cookies, so they are never the
+// app's (the e-mailed link opens in the system browser -- ADR 0051 §2.6). The view cookie's
+// Path is "/" and does reach them; this rule keeps them the system browser's pages anyway,
+// and spells it out so a client that ignores cookie paths cannot make it otherwise.
 func (s *Signup) appMode(r *http.Request) bool {
 	if r.URL.Path != signupCookiePath && !strings.HasPrefix(r.URL.Path, signupCookiePath+"/") {
 		return false
 	}
 	if r.Method == http.MethodGet && r.URL.Path == signupPath && pages.AppClientRequested(r.URL.Query()) {
+		return true
+	}
+	if appViewed(r) {
 		return true
 	}
 	st, ok := s.cookies.readLogin(r)

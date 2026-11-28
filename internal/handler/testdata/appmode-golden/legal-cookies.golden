@@ -404,6 +404,16 @@ content-security-policy: default-src 'none'; style-src 'self'; font-src 'self'; 
 <td class="whitespace-nowrap px-4 py-3 align-top font-mono text-ink">/admin/signup/confirm
 </td>
 </tr>
+<tr class="border-b border-dashed border-line last:border-b-0">
+<th scope="row" class="whitespace-nowrap px-4 py-3 align-top font-mono font-bold text-ink">tappa_app_view
+</th>
+<td class="px-4 py-3 align-top leading-normal text-ink">Remembers that the page was opened from the Taptime app, so the registration form and the legal pages show no links to the rest of this website; it is deleted when the app&#39;s browser is closed.
+</td>
+<td class="px-4 py-3 align-top font-mono text-ink">until the app&#39;s browser is closed
+</td>
+<td class="whitespace-nowrap px-4 py-3 align-top font-mono text-ink">/
+</td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -709,6 +719,22 @@ content-security-policy: default-src 'none'; style-src 'self'; font-src 'self'; 
 <dt class="text-ink/70">Sent to
 </dt>
 <dd class="text-ink">/admin/signup/confirm
+</dd>
+</dl>
+</li>
+<li class="flex flex-col gap-2 rounded-[14px] border border-line bg-paper p-3.5">
+<p class="break-all font-mono text-sm font-bold text-ink">tappa_app_view
+</p>
+<p class="text-[13px] leading-normal text-ink">Remembers that the page was opened from the Taptime app, so the registration form and the legal pages show no links to the rest of this website; it is deleted when the app&#39;s browser is closed.
+</p>
+<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-dashed border-line pt-2 font-mono text-xs">
+<dt class="text-ink/70">Lifetime
+</dt>
+<dd class="text-ink">until the app&#39;s browser is closed
+</dd>
+<dt class="text-ink/70">Sent to
+</dt>
+<dd class="text-ink">/
 </dd>
 </dl>
 </li>

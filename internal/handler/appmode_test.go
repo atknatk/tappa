@@ -3,7 +3,9 @@ package handler
 // appmode_test.go -- M16-54 (ADR 0051 §2.6): the sign-up wizard and the legal pages in the native
 // app's in-app browser. [H54-a] the app's pages link only inside a closed set; [H54-b] without the
 // flag every page is the golden; [H54-c] the flag loosens no check; [H54-d] the app's App Link
-// paths stay {/t, /q}; [H54-e] the flag travels from step to step in the signed state cookie.
+// paths stay {/t, /q}; [H54-e] the flag travels from step to step in the signed state cookie, and
+// the app's view cookie (appview.go, the review round of 2026-11-28) keeps it once the wizard's own
+// cookies have run out.
 //
 // /account-deletion (M16-55's page, ADR 0051 §2.9) does not exist yet: when it is mounted, its
 // ?client=app render joins appModeRenders and so [H54-a] (the M16-54 card names it there).
@@ -21,10 +23,24 @@ package handler
 // is the shape the secret scan (redline R7d, a0-token) refuses in a committed file. The transform
 // is reversible -- every "\n<" in the stored form is one "<" of the page -- so comparing stored forms
 // compares the bytes. The pre-change renders were converted to it, never re-rendered.
+//
+// THE M16-54 REVIEW ROUND (2026-11-28) changed the golden set twice, both measured:
+//   - legal-cookies.golden was REPLACED: the cookie notice gained the app's view cookie's row
+//     (appview.go -- a cookie the product now sets, so /legal/cookies must disclose it). Measured
+//     against the 3e51b5be golden: two pure insertions, the row in the table (10 stored lines) and
+//     its phone card (16); removing them gives the previous golden byte for byte. Nothing else moved.
+//   - signup-problem-expired.golden was DELETED: its render now models a real browser, which drops
+//     the wizard's cookies when their thirty-minute Max-Age runs out (the review's finding: the jar
+//     used to keep them), so without the flag that request IS a cookie-less one and is held to
+//     signup-problem-nocookie's golden (appModeRender.golden). The deleted file was byte for byte
+//     signup-problem-restart.golden, which stays, so no page lost its golden.
 
 import (
 	"bytes"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -44,8 +60,12 @@ import (
 
 const appModeGoldenDir = "testdata/appmode-golden"
 
-// appModeGoldenCount is how many renders the golden holds.
-const appModeGoldenCount = 19
+// appModeRenderCount is how many renders the walk makes; appModeGoldenFiles how many golden files
+// hold them (two renders are held to another render's golden -- appModeRender.golden).
+const (
+	appModeRenderCount = 20
+	appModeGoldenFiles = 18
+)
 
 var (
 	appModeCSRFRE = regexp.MustCompile(`(name="csrf" value=")([^"]+)(")`)
@@ -69,9 +89,13 @@ func appModeGoldenBytes(r screenGolden) []byte {
 // a wizard already carrying the flag can reach, and the legal pages opened with it. The others are
 // in the walk for [H54-b] (the confirmation and the done page live under /admin, out of the flag's
 // reach; a request with no cookie at all cannot be known as the app's).
+//
+// golden, when set, is the golden file the render is held to without the flag: a render whose
+// flagless request is the very request another render makes (and so must answer the same bytes).
 type appModeRender struct {
 	screenGolden
-	inApp bool
+	inApp  bool
+	golden string
 }
 
 // appModeRenders walks the wizard and the legal pages, with or without the app's flag. The flag is
@@ -85,11 +109,12 @@ func appModeRenders(t *testing.T, app bool) []appModeRender {
 		withFlag = func(p string) string { return p + "?client=app" }
 	}
 	var out []appModeRender
-	add := func(name string, inApp bool, rec *httptest.ResponseRecorder) {
+	addAs := func(name, golden string, inApp bool, rec *httptest.ResponseRecorder) {
 		r := readRecorded(t, name, rec)
 		r.body = appModeMask(r.body)
-		out = append(out, appModeRender{screenGolden: r, inApp: inApp})
+		out = append(out, appModeRender{screenGolden: r, inApp: inApp, golden: golden})
 	}
+	add := func(name string, inApp bool, rec *httptest.ResponseRecorder) { addAs(name, "", inApp, rec) }
 	see := func(what string, rec *httptest.ResponseRecorder, want int) {
 		t.Helper()
 		if rec.Code != want {
@@ -124,9 +149,9 @@ func appModeRenders(t *testing.T, app bool) []appModeRender {
 	sent := d.get(signupSentPath)
 	see("GET /signup/sent", sent, http.StatusOK)
 	add("signup-sent", true, sent)
-	// "Check your inbox" clears both wizard cookies (the cookie notice says so), so its reload
-	// is a request the server cannot tell from any other cookie-less one: not the app's.
-	add("signup-sent-reload", false, d.get(signupSentPath))
+	// "Check your inbox" clears both wizard cookies (the cookie notice says so); its reload is
+	// still the app's page through the view cookie, which outlives them (appview.go).
+	add("signup-sent-reload", true, d.get(signupSentPath))
 	m := screenLinkRE.FindStringSubmatch(sent.Body.String())
 	if m == nil {
 		t.Fatalf("no registration link on %s", signupSentPath)
@@ -143,16 +168,21 @@ func appModeRenders(t *testing.T, app bool) []appModeRender {
 	see("POST "+signupConfirmPath, done, http.StatusOK)
 	add("signup-done", false, done)
 
-	// The problems a wizard carrying the flag can reach: a step asked for before its state
-	// exists, and a state past its half hour whose cookies the browser still holds.
+	// The problems a wizard opened by the app can reach: a step asked for before its state
+	// exists, and a wizard left open past the half hour. The second is modelled as a real
+	// browser has it: the synchronizer cookie was set by the first page and the state cookie by
+	// step one, each with signupCookieMaxAge, so both are gone; the app's view cookie is a
+	// session cookie and is not (the M16-54 review: the jar ignores Max-Age, so the test drops
+	// them itself). Without the flag the request is a cookie-less one -- nocookie's golden.
 	early, _ := newSignupDriver(t, &fakeProvisioner{}, nil)
 	see("GET "+entry, early.get(entry), http.StatusOK)
 	add("signup-problem-restart", true, early.get(signupAccountPath))
 	late, _ := newSignupDriver(t, &fakeProvisioner{}, nil)
 	lstart := late.get(entry)
 	see("POST /signup", late.post(signupPath, businessForm(late.token(lstart))), http.StatusSeeOther)
-	late.advance(signupTTL + signupFutureSkew + time.Minute)
-	add("signup-problem-expired", true, late.get(signupPlacesPath))
+	late.advance(time.Duration(signupCookieMaxAge)*time.Second + time.Minute)
+	late.dropExpired()
+	addAs("signup-problem-expired", "signup-problem-nocookie", true, late.get(signupPlacesPath))
 	// And one it cannot: a browser with no wizard cookie at all.
 	cold, _ := newSignupDriver(t, &fakeProvisioner{}, nil)
 	add("signup-problem-nocookie", false, cold.get(signupPlacesPath))
@@ -172,9 +202,26 @@ func appModeRenders(t *testing.T, app bool) []appModeRender {
 	// The four legal documents as they ship (nothing published), and one published text with
 	// every kind of link a text can carry (legal.SafeHref: https, mailto, tel).
 	skeletons := marketingRouterWithTexts(t, nil)
+	var view *http.Cookie
 	for _, p := range pages.LegalPages {
-		add("legal-"+legalSlugOf(p.Path), true, appModeGet(skeletons, withFlag(p.Path)))
+		rec := appModeGet(skeletons, withFlag(p.Path))
+		add("legal-"+legalSlugOf(p.Path), true, rec)
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == appViewCookieName {
+				view = c
+			}
+		}
 	}
+	// A document reached WITHOUT the flag in its URL by a browser holding the cookie a flagged
+	// page set (a link in a published text that names the bare URL, say). Without the flag no
+	// page set a cookie, so the request is legal-privacy's.
+	bare := httptest.NewRequest(http.MethodGet, "/legal/privacy", nil)
+	if view != nil {
+		bare.AddCookie(&http.Cookie{Name: view.Name, Value: view.Value})
+	}
+	viewed := httptest.NewRecorder()
+	skeletons.ServeHTTP(viewed, bare)
+	addAs("legal-privacy-viewcookie", "legal-privacy", true, viewed)
 	texts := newFakeTexts()
 	texts.put("imprint", "Taptime is operated by a registered company.\n\n"+
 		"Contact: info@taptime.mt or +356 9931 0184.\n\nhttps://codeveralabs.com")
@@ -194,18 +241,23 @@ func appModeGet(h http.Handler, target string) *httptest.ResponseRecorder {
 // byte for byte the golden written before M16-54 (status, Content-Security-Policy, body).
 func TestAppMode_WithoutTheFlagEveryPageIsTheGolden(t *testing.T) {
 	renders := appModeRenders(t, false)
-	if len(renders) != appModeGoldenCount {
-		t.Errorf("the walk has %d renders, appModeGoldenCount says %d", len(renders), appModeGoldenCount)
+	if len(renders) != appModeRenderCount {
+		t.Errorf("the walk has %d renders, appModeRenderCount says %d", len(renders), appModeRenderCount)
 	}
 	write := os.Getenv("TAPPA_WRITE_APPMODE_GOLDEN") == "1"
-	seen := map[string]bool{}
+	names, seen := map[string]bool{}, map[string]bool{}
 	var written []string
 	for _, r := range renders {
-		if seen[r.name] {
+		if names[r.name] {
 			t.Fatalf("two renders are named %q", r.name)
 		}
-		seen[r.name] = true
-		path := filepath.Join(appModeGoldenDir, r.name+".golden")
+		names[r.name] = true
+		golden := r.name
+		if r.golden != "" {
+			golden = r.golden
+		}
+		seen[golden] = true
+		path := filepath.Join(appModeGoldenDir, golden+".golden")
 		got := appModeGoldenBytes(r.screenGolden)
 		want, err := os.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) && write {
@@ -233,6 +285,9 @@ func TestAppMode_WithoutTheFlagEveryPageIsTheGolden(t *testing.T) {
 		if n := strings.TrimSuffix(e.Name(), ".golden"); !seen[n] {
 			t.Errorf("golden %s is rendered by nothing in appModeRenders", e.Name())
 		}
+	}
+	if len(entries) != appModeGoldenFiles {
+		t.Errorf("%s holds %d files, appModeGoldenFiles says %d", appModeGoldenDir, len(entries), appModeGoldenFiles)
 	}
 	if len(written) > 0 {
 		t.Fatalf("wrote %d missing golden file(s): %s -- unset TAPPA_WRITE_APPMODE_GOLDEN and rerun",
@@ -306,17 +361,21 @@ func appModeExternal(h, ownHost string) bool {
 }
 
 // appModeInAppCount is how many renders of the walk the app's in-app browser draws: the wizard's
-// three steps and their refused forms, "Check your inbox", two problems, step one's "already with
-// Taptime" answer, the four legal documents and one published.
-const appModeInAppCount = 15
+// three steps and their refused forms, "Check your inbox" and its reload, two problems (one of them a
+// wizard left open past its cookies' half hour), step one's "already with Taptime" answer, the four
+// legal documents, one published, and one reached by its bare URL with the app's view cookie.
+const appModeInAppCount = 17
 
 // TestAppMode_TheAppsPagesLinkOnlyInsideTheClosedSet [H54-a]: every page the app's in-app browser
-// draws -- every wizard step, "Check your inbox", the problems a wizard in the app reaches, and every
-// legal document opened with ?client=app -- links only inside ADR 0051 §2.6's closed set; what §2.6
-// keeps (Built by, the four documents with the flag, the on-screen registration link) is there; and
-// Start free, which points at the wizard and so passes the set, is gone with the rest of the header.
-// The done page is not here: it lives under /admin, where the flag never arrives, and stays the system
-// browser's page with its "Sign in to your dashboard" ([H54-b] holds it unchanged; ADR 0051 §2.6).
+// draws -- every wizard step, "Check your inbox", the problems a wizard in the app reaches (including
+// the one after the wizard's own cookies ran out, which only the app's view cookie keeps the app's),
+// and every legal document opened with ?client=app or with that cookie -- links only inside ADR 0051
+// §2.6's closed set; what §2.6 keeps (Built by, the four documents with the flag, the on-screen
+// registration link) is there; a problem's "Start again" keeps the flag; and Start free, which points
+// at the wizard and so passes the set, is gone with the rest of the header. The done page is not
+// here: it lives under /admin, where the wizard never draws for the app, and stays the system
+// browser's page with its "Sign in to your dashboard" ([H54-b] holds it unchanged; ADR 0051 §2.6;
+// TestAppMode_TheConfirmationPagesIgnoreTheAppsCookies).
 func TestAppMode_TheAppsPagesLinkOnlyInsideTheClosedSet(t *testing.T) {
 	t.Parallel()
 	inApp := 0
@@ -345,6 +404,9 @@ func TestAppMode_TheAppsPagesLinkOnlyInsideTheClosedSet(t *testing.T) {
 		if r.name == "signup-sent" && !strings.Contains(body, signupConfirmPath+"?t={{LINK}}") {
 			t.Errorf("signup-sent: the on-screen registration link is gone; ADR 0051 §2.6 keeps it")
 		}
+		if (strings.HasPrefix(r.name, "signup-problem-") || r.name == "signup-sent-reload") && !strings.Contains(body, `href="/signup?client=app"`) {
+			t.Errorf("%s: its Start again does not keep the flag", r.name)
+		}
 	}
 	if inApp != appModeInAppCount {
 		t.Errorf("checked %d in-app renders, appModeInAppCount says %d", inApp, appModeInAppCount)
@@ -353,6 +415,35 @@ func TestAppMode_TheAppsPagesLinkOnlyInsideTheClosedSet(t *testing.T) {
 	for _, r := range appModeRenders(t, false) {
 		if r.inApp && len(appModeLinkProblems(r.name, string(r.body))) == 0 {
 			t.Errorf("%s without the flag passes the closed-set scan, so the scan proves nothing", r.name)
+		}
+	}
+}
+
+// TestAppMode_TheConfirmationPagesIgnoreTheAppsCookies [H54-a] (the M16-54 review's LOW 2): the
+// link's page lives under /admin/signup/confirm and is the system browser's page (ADR 0051 §2.6).
+// A browser carrying everything the app's wizard sets -- the view cookie, whose Path "/" does reach
+// it, and the wizard's own two, which a client ignoring cookie paths would send -- gets the same
+// bytes on that page's problem screens as a browser with no cookie at all.
+func TestAppMode_TheConfirmationPagesIgnoreTheAppsCookies(t *testing.T) {
+	t.Parallel()
+	app, _ := newSignupDriver(t, &fakeProvisioner{}, nil)
+	app.get(signupPath + "?client=app")
+	for _, name := range []string{appViewCookieName, signupCookieName, signupStateCookieName} {
+		if app.jar[name] == "" {
+			t.Fatalf("the app's first page set no %s", name)
+		}
+	}
+	cold, _ := newSignupDriver(t, &fakeProvisioner{}, nil)
+	for _, target := range []string{signupConfirmPath, signupConfirmPath + "?t=not.a.link"} {
+		withCookies, without := app.get(target), cold.get(target)
+		if withCookies.Code != http.StatusBadRequest || withCookies.Code != without.Code {
+			t.Errorf("GET %s = %d with the app's cookies, %d without; want 400 both", target, withCookies.Code, without.Code)
+		}
+		if !bytes.Equal(withCookies.Body.Bytes(), without.Body.Bytes()) {
+			t.Errorf("GET %s draws differently with the app's cookies", target)
+		}
+		if appModeDrawn(withCookies.Body.String()) {
+			t.Errorf("GET %s is drawn for the app", target)
 		}
 	}
 }
@@ -451,6 +542,14 @@ func TestAppMode_TheFlagLoosensNoCheck(t *testing.T) {
 			d.advance(time.Minute)
 			return d.post(signupAccountPath, accountForm(d.token(start)))
 		}},
+		{"the app's view cookie and nothing else", func(t *testing.T, d *wizardDriver, _ *Signup, entry string) *httptest.ResponseRecorder {
+			csrf := appModeWalk(t, d, entry)
+			delete(d.jar, signupCookieName)
+			delete(d.jar, signupStateCookieName)
+			d.jar[appViewCookieName] = appViewCookieValue
+			d.advance(time.Minute)
+			return d.post(signupAccountPath, accountForm(csrf))
+		}},
 	}
 	for _, c := range cases {
 		var codes [2]int
@@ -483,6 +582,73 @@ func TestAppMode_TheFlagLoosensNoCheck(t *testing.T) {
 	}
 	if _, err := w.state.parse(blob, "bind"); !errors.Is(err, errSignupMalformed) {
 		t.Errorf("a flag-only-step state without the flag parsed: %v, want errSignupMalformed", err)
+	}
+}
+
+// TestAppMode_OnlyRenderCodeReadsTheFlag [H54-c]: in this package's product code the app's view
+// cookie (appViewed, appViewCookieName) and the query flag (pages.AppClientRequested) are read in
+// exactly two functions, both of which only choose how a page is drawn -- Signup.appMode and
+// Marketing.legal -- besides the cookie's own file and the cookie notice's row. A check that started
+// reading either would appear here.
+func TestAppMode_OnlyRenderCodeReadsTheFlag(t *testing.T) {
+	t.Parallel()
+	allowed := map[string]map[string]bool{
+		"appViewed":          {"(*Signup).appMode": true, "(*Marketing).legal": true},
+		"AppClientRequested": {"(*Signup).appMode": true, "(*Marketing).legal": true},
+		"appViewCookieName":  {"cookieNotice": true},
+	}
+	found := map[string]map[string]bool{}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") || name == "appview.go" {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			owner := fn.Name.Name
+			if fn.Recv != nil && len(fn.Recv.List) == 1 {
+				if star, ok := fn.Recv.List[0].Type.(*ast.StarExpr); ok {
+					if id, ok := star.X.(*ast.Ident); ok {
+						owner = "(*" + id.Name + ")." + owner
+					}
+				}
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				var ident string
+				switch x := n.(type) {
+				case *ast.Ident:
+					ident = x.Name
+				case *ast.SelectorExpr:
+					ident = x.Sel.Name
+				}
+				if _, watched := allowed[ident]; watched {
+					if found[ident] == nil {
+						found[ident] = map[string]bool{}
+					}
+					found[ident][name+": "+owner] = true
+					if !allowed[ident][owner] {
+						t.Errorf("%s: %s reads %s -- only render code may", name, owner, ident)
+					}
+				}
+				return true
+			})
+		}
+	}
+	for ident, owners := range allowed {
+		if len(found[ident]) < len(owners) {
+			t.Errorf("%s is read in %v, fewer places than the allowed %v: the scan is not seeing the source", ident, found[ident], owners)
+		}
 	}
 }
 
@@ -539,8 +705,8 @@ func appModeOnlyDraft(t *testing.T, f *fakeSignupClaims) []byte {
 // the wizard's signed state -- a state carrying the flag and nothing else -- and every later state
 // carries it: each step is drawn for the app although its URL, its form and its redirect carry no flag,
 // and the registration draft is byte for byte a browser's. The query is read on the first step only;
-// without the state cookie there is no flag; and back at step one the cookie keeps the app's wizard
-// the app's.
+// the signed state and the app's view cookie each carry the flag alone, and without both there is
+// none; and back at step one the cookies keep the app's wizard the app's.
 func TestAppMode_TheFlagTravelsInTheSignedStateCookie(t *testing.T) {
 	t.Parallel()
 	d, w := newSignupDriver(t, &fakeProvisioner{}, nil)
@@ -616,13 +782,27 @@ func TestAppMode_TheFlagTravelsInTheSignedStateCookie(t *testing.T) {
 		t.Errorf("a browser's step two asked for with ?client=app = %d, drawn for the app %v", rec.Code, appModeDrawn(rec.Body.String()))
 	}
 
-	// Without the state cookie there is no flag.
-	c, _ := newSignupDriver(t, &fakeProvisioner{}, nil)
-	cs := c.get(signupPath + "?client=app")
-	c.post(signupPath, businessForm(c.token(cs)))
-	delete(c.jar, signupStateCookieName)
-	if rec := c.get(signupPlacesPath); rec.Code != http.StatusBadRequest || appModeDrawn(rec.Body.String()) {
-		t.Errorf("step two with no state cookie = %d, drawn for the app %v", rec.Code, appModeDrawn(rec.Body.String()))
+	// The two cookies carry it, each alone, and nothing else does: with the signed state and
+	// the view cookie both gone the page is the browser's.
+	for _, tc := range []struct {
+		name string
+		drop []string
+		app  bool
+	}{
+		{"the signed state alone", []string{appViewCookieName}, true},
+		{"the view cookie alone", []string{signupStateCookieName}, true},
+		{"neither", []string{signupStateCookieName, appViewCookieName}, false},
+	} {
+		c, _ := newSignupDriver(t, &fakeProvisioner{}, nil)
+		cs := c.get(signupPath + "?client=app")
+		next(c.post(signupPath, businessForm(c.token(cs))), signupPlacesPath)
+		for _, name := range tc.drop {
+			delete(c.jar, name)
+		}
+		rec := c.get(signupPlacesPath)
+		if got := appModeDrawn(rec.Body.String()); got != tc.app {
+			t.Errorf("%s: step two (%d) drawn for the app %v, want %v", tc.name, rec.Code, got, tc.app)
+		}
 	}
 
 	// Back at step one with no flag in the URL, the app's wizard is still the app's.
@@ -631,5 +811,111 @@ func TestAppMode_TheFlagTravelsInTheSignedStateCookie(t *testing.T) {
 	e.post(signupPath, businessForm(e.token(es)))
 	if rec := e.get(signupPath); !appModeDrawn(rec.Body.String()) {
 		t.Errorf("back at step one, the app's wizard is drawn for the browser")
+	}
+}
+
+// TestAppMode_ALaterStepReadsNoQuery [H54-e] (the M16-54 review's LOW 1): ?client=app is read on the
+// wizard's first step only. A browser with no wizard cookie asking for step three with the flag gets
+// the browser's "start again", and no cookie is set.
+func TestAppMode_ALaterStepReadsNoQuery(t *testing.T) {
+	t.Parallel()
+	for _, target := range []string{signupAccountPath + "?client=app", signupPlacesPath + "?client=app", signupSentPath + "?client=app"} {
+		d, _ := newSignupDriver(t, &fakeProvisioner{}, nil)
+		rec := d.get(target)
+		if rec.Code != http.StatusBadRequest || appModeDrawn(rec.Body.String()) {
+			t.Errorf("GET %s with no state = %d, drawn for the app %v; want the browser's 400", target, rec.Code, appModeDrawn(rec.Body.String()))
+		}
+		if c := rec.Result().Cookies(); len(c) != 0 {
+			t.Errorf("GET %s set %d cookie(s)", target, len(c))
+		}
+	}
+}
+
+// appModeViewCookieProblems checks the Set-Cookie of the app's view cookie: a session cookie (no
+// Max-Age, no Expires), the value "1", Path "/", HttpOnly, Secure, SameSite=Lax.
+func appModeViewCookieProblems(where string, rec *httptest.ResponseRecorder) []string {
+	var out []string
+	var raw []string
+	for _, h := range rec.Result().Header.Values("Set-Cookie") {
+		if strings.HasPrefix(h, appViewCookieName+"=") {
+			raw = append(raw, h)
+		}
+	}
+	if len(raw) != 1 {
+		return []string{where + ": " + strings.Join(raw, " | ") + " -- want exactly one " + appViewCookieName}
+	}
+	attrs := map[string]string{}
+	for i, part := range strings.Split(raw[0], ";") {
+		k, v, _ := strings.Cut(strings.TrimSpace(part), "=")
+		if i == 0 {
+			if v != "1" {
+				out = append(out, where+": the value is "+v+", want 1")
+			}
+			continue
+		}
+		attrs[strings.ToLower(k)] = v
+	}
+	for _, k := range []string{"max-age", "expires"} {
+		if _, ok := attrs[k]; ok {
+			out = append(out, where+": carries "+k+"; the view cookie dies with the browser")
+		}
+	}
+	for k, want := range map[string]string{"path": "/", "samesite": "Lax", "httponly": "", "secure": ""} {
+		if got, ok := attrs[k]; !ok || got != want {
+			out = append(out, where+": "+k+" = "+got+", want "+want)
+		}
+	}
+	return out
+}
+
+// TestAppMode_TheViewCookieOutlivesTheWizardsCookies [H54-e] (the M16-54 review's finding): the
+// wizard's synchronizer cookie is set once, on the first step, with a thirty-minute Max-Age, so a
+// real browser comes back to an app wizard left open longer with no wizard cookie at all. The first
+// page also set the app's view cookie -- a session cookie, so it is still there -- and the page that
+// follows is the app's "start again", whose Retry keeps the flag and restarts the app's wizard. The
+// flagged legal page sets the same cookie and is answered no-store; the bare legal page sets none and
+// keeps the public header.
+func TestAppMode_TheViewCookieOutlivesTheWizardsCookies(t *testing.T) {
+	t.Parallel()
+	d, _ := newSignupDriver(t, &fakeProvisioner{}, nil)
+	start := d.get(signupPath + "?client=app")
+	for _, p := range appModeViewCookieProblems("GET /signup?client=app", start) {
+		t.Error(p)
+	}
+	if rec := d.post(signupPath, businessForm(d.token(start))); rec.Code != http.StatusSeeOther {
+		t.Fatalf("POST %s = %d", signupPath, rec.Code)
+	}
+	d.advance(time.Duration(signupCookieMaxAge)*time.Second + time.Minute)
+	d.dropExpired()
+	if d.jar[signupCookieName] != "" || d.jar[signupStateCookieName] != "" || d.jar[appViewCookieName] == "" {
+		t.Fatalf("after the half hour the jar holds %v; want only the view cookie", d.jar)
+	}
+	late := d.get(signupPlacesPath)
+	if late.Code != http.StatusBadRequest || !appModeDrawn(late.Body.String()) {
+		t.Fatalf("the wizard after its cookies ran out = %d, drawn for the app %v", late.Code, appModeDrawn(late.Body.String()))
+	}
+	if !strings.Contains(late.Body.String(), `href="/signup?client=app"`) {
+		t.Errorf("its Start again does not keep the flag")
+	}
+	again := d.get(signupPath + "?client=app")
+	if again.Code != http.StatusOK || !appModeDrawn(again.Body.String()) {
+		t.Errorf("Start again = %d, drawn for the app %v", again.Code, appModeDrawn(again.Body.String()))
+	}
+
+	// The legal pages: the flag sets the cookie and the answer is no-store; without it, as before.
+	h := marketingRouter(t)
+	flagged := appModeGet(h, "/legal/terms?client=app")
+	for _, p := range appModeViewCookieProblems("GET /legal/terms?client=app", flagged) {
+		t.Error(p)
+	}
+	if cc := flagged.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("GET /legal/terms?client=app: Cache-Control %q, want no-store", cc)
+	}
+	bare := appModeGet(h, "/legal/terms")
+	if v := bare.Result().Header.Values("Set-Cookie"); len(v) != 0 {
+		t.Errorf("GET /legal/terms sets %v", v)
+	}
+	if cc := bare.Header().Get("Cache-Control"); cc != marketingCacheControl {
+		t.Errorf("GET /legal/terms: Cache-Control %q, want %q", cc, marketingCacheControl)
 	}
 }

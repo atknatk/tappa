@@ -339,8 +339,15 @@ func TestMarketing_HandlerHoldsNoStatefulDependency(t *testing.T) {
 		// video's are, and the type keeps the result. Nine strings, a value rather than a
 		// dependency: plainData below refuses it the day it holds anything else.
 		"pages.ShareImages": true,
+		// 🔴 handler.appViewCookie, ADDED BY M16-54, AND THIS IS ITS ARGUMENT: a legal page
+		// opened by the native app (?client=app) sets the app's view cookie, so the app's view
+		// survives a page whose URL lost the flag (ADR 0051 §2.6, the 2026-11-28 note). It is
+		// not a codec: one bool (the Secure decision, made once in NewMarketing), a constant
+		// value "1", no secret, no identity, read by render code only. plainData below refuses
+		// it the day it holds anything else.
+		"handler.appViewCookie": true,
 	}
-	for _, v := range []any{pages.SecurityFigures{}, pages.SecurityText{}, pages.ProductFigures{}, pages.ProductText{}, pages.ShareImages{}} {
+	for _, v := range []any{pages.SecurityFigures{}, pages.SecurityText{}, pages.ProductFigures{}, pages.ProductText{}, pages.ShareImages{}, appViewCookie{}} {
 		if g := reflect.TypeOf(v); !plainData(g) {
 			t.Errorf("%v holds something other than strings, numbers and slices of them", g)
 		}
@@ -2676,6 +2683,8 @@ var cookieWriters = map[string]cookieWriter{
 	"tappa_admin_reset_link": {[]string{"internal", "handler", "logincontext.go"}, "setResetLink"},
 	// M16-20: the live QR screen's session, its own writer (its own Path, the screen page).
 	"tappa_screen": {[]string{"internal", "liveqr", "session.go"}, "Set"},
+	// M16-54: the native app's view, its own writer (a session cookie on "/").
+	"tappa_app_view": {[]string{"internal", "handler", "appview.go"}, "set"},
 }
 
 var (
@@ -2781,6 +2790,8 @@ func TestCookieNotice_FlagsAndScopeMatchTheCookieTheCodeWrites(t *testing.T) {
 			"emailUndoPath": emailUndoPath,
 			// M16-20. The live QR screen's session: the screen page alone.
 			"ScreenCookiePath": liveqr.ScreenCookiePath,
+			// M16-54. The native app's view: every page the app opens.
+			"appViewCookiePath": appViewCookiePath,
 		}[attrs["Path"]]
 		if wantPath == "" {
 			t.Errorf("%s: %s writes Path: %s, which this test cannot resolve. Resolve it here "+

@@ -21,7 +21,9 @@ import "net/url"
 // document has no state to put it in, and its links carry it on); the wizard reads it from the
 // query of its first step only and carries it in its signed state cookie from there
 // (internal/handler/signupstate.go) -- never in a form field, a later query or the stored
-// registration draft.
+// registration draft. Both also read the app's view cookie, a session cookie the flagged page
+// sets, which keeps the view once the wizard's own cookies have run out
+// (internal/handler/appview.go; ADR 0051 §2.6's note of 2026-11-28).
 
 // The query the app adds. Written once here; the app writes the same two words
 // (mobile/, M16-53).

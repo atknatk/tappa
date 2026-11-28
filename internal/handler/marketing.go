@@ -217,6 +217,11 @@ type Marketing struct {
 	// Strings only, a value rather than a dependency
 	// (TestMarketing_HandlerHoldsNoStatefulDependency walks it).
 	share pages.ShareImages
+	// appView writes the native app's view cookie on a legal page opened with ?client=app
+	// (M16-54, appview.go): one bool (its Secure decision), a constant "1", no secret and no
+	// identity -- a value, not a codec. It is the ONE cookie this surface sets, only on a URL
+	// that carries the flag, and that response is not publicly cacheable (legal).
+	appView appViewCookie
 }
 
 // legalReader is the slice of internal/domain/legal.Store the PUBLIC surface needs.
@@ -293,6 +298,7 @@ func NewMarketing(texts legalReader, log *slog.Logger, apiHost, baseURL string) 
 		guideTR:        guideTR,
 		openAPIHref:    openAPI,
 		share:          shareImagesFor(static, baseURL),
+		appView:        newAppViewCookie(baseURL),
 	}
 }
 
@@ -711,16 +717,23 @@ func securityFigures() pages.SecurityFigures {
 // request arrived, so this handler is as cacheable and as unmetered as it was when
 // the pages were skeletons. A document with no text renders the skeleton, which is
 // the state the whole of pages.legal.templ was designed around.
+//
+// ⚠️ THE ONE EXCEPTION IS THE NATIVE APP'S VIEW (M16-54, ADR 0051 §2.6). A document is
+// drawn for the app's in-app browser when its URL carries ?client=app OR the request
+// carries the app's view cookie (appview.go) -- render code reading a cookie that decides
+// nothing else. The flag sets that cookie, so the app's view survives a page whose URL lost
+// the flag. Either way the page is no longer the same bytes for every visitor of a URL, so
+// it is answered no-store: no shared cache keeps it to hand to a browser. Without the flag
+// and the cookie, nothing here changed: no cookie is set, the header is the public one, and
+// the bytes are the golden's ([H54-b]).
 func (m *Marketing) legal(w http.ResponseWriter, r *http.Request, p pages.LegalPage) {
+	flagged := pages.AppClientRequested(r.URL.Query())
 	v := pages.LegalPageView{
 		Page:       p,
 		Share:      layout.Share{Description: p.Lede, Image: m.share.Legal},
 		SignInHref: adminLoginPath,
 		SignupHref: m.signupHref,
-		// The native app's in-app browser (M16-54, ADR 0051 §2.6): read from this URL's
-		// query and from nothing about the visitor, so a URL is still the same bytes for
-		// everybody and stays cacheable; the page's document links carry it on.
-		App: pages.AppClientRequested(r.URL.Query()),
+		App:        flagged || appViewed(r),
 	}
 	if p.Path == cookieNoticePath {
 		v.Cookies = cookieNotice()
@@ -746,8 +759,19 @@ func (m *Marketing) legal(w http.ResponseWriter, r *http.Request, p pages.LegalP
 			v.PublishedAt = d.PublishedAt.UTC().Format("2 January 2006")
 		}
 	}
-	m.render(w, r, pages.Legal(v))
+	if !v.App {
+		m.render(w, r, pages.Legal(v))
+		return
+	}
+	if flagged {
+		m.appView.set(w)
+	}
+	m.writePage(w, r, http.StatusOK, appViewCacheControl, marketingCSP, r.URL.Path, pages.Legal(v))
 }
+
+// appViewCacheControl answers a page drawn for the native app's in-app browser (legal): it
+// depends on the request, not on the URL alone, so no cache may keep it.
+const appViewCacheControl = "no-store"
 
 // legalSlugOf turns "/legal/privacy" into "privacy".
 //
@@ -1282,6 +1306,18 @@ func cookieNotice() []pages.CookieRow {
 				"registration is finished or the link is refused.",
 			Lifetime: humanSeconds(signupConfirmCookieMaxAge),
 			Scope:    signupConfirmPath,
+			Flags:    flags,
+		},
+		// M16-54: the native app's view (appview.go). A session cookie: no Max-Age, so its
+		// lifetime is the browser's, not a number humanSeconds could print.
+		// ⚠️ DRAFT WORDING, pending the user's approval (the M16-54 review round, 2026-11-28).
+		{
+			Name: appViewCookieName,
+			Purpose: "Remembers that the page was opened from the Taptime app, so the registration " +
+				"form and the legal pages show no links to the rest of this website; it is deleted " +
+				"when the app's browser is closed.",
+			Lifetime: "until the app's browser is closed",
+			Scope:    appViewCookiePath,
 			Flags:    flags,
 		},
 	}
