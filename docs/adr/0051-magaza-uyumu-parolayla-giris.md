@@ -214,6 +214,9 @@ Her bütçe karşılaştırmadan önce `TryCharge` ile ayrılır.
   (`TestAppMode_TheConfirmationPagesIgnoreTheAppsCookies`). Çerez bildirimine bir satır eklendi — **metin taslaktır, kullanıcı onayı bekler**.
   `/signup/sent`'in yeniden yüklenmesi de artık uygulamanın sayfasıdır (sihirbaz çerezleri orada silinir, görünüm çerezi kalır). Kalan bedel:
   uygulamanın tarayıcısı kapanıp bayraksız bir adresle yeniden açılırsa sayfa tarayıcınındır — uygulama her adresi bayrakla açar (M16-53).
+  **Ters yöndeki bedel (adlandırılmış, yalnız sunum):** Android'de Custom Tabs Chrome'un çerez kavanozunu paylaşır (Q58 (b)); uygulama sihirbazı
+  açtıktan sonra owner'ın **kendi Chrome'u** da `/signup` ve `/legal/*`'ı Chrome oturumu bitene dek uygulama modunda çizer (site gezintisi yok,
+  *"Go to sign in"* yok). Hiçbir kontrol değişmez, kayıt ve panel aynen çalışır; yalnız o sayfaların çerçevesi sadeleşir.
 
 ### 2.7 İnceleyici bağı — Q55
 

@@ -92,10 +92,12 @@ func appModeGoldenBytes(r screenGolden) []byte {
 //
 // golden, when set, is the golden file the render is held to without the flag: a render whose
 // flagless request is the very request another render makes (and so must answer the same bytes).
+// cacheControl is the response's Cache-Control, which the golden does not hold.
 type appModeRender struct {
 	screenGolden
-	inApp  bool
-	golden string
+	inApp        bool
+	golden       string
+	cacheControl string
 }
 
 // appModeRenders walks the wizard and the legal pages, with or without the app's flag. The flag is
@@ -112,7 +114,8 @@ func appModeRenders(t *testing.T, app bool) []appModeRender {
 	addAs := func(name, golden string, inApp bool, rec *httptest.ResponseRecorder) {
 		r := readRecorded(t, name, rec)
 		r.body = appModeMask(r.body)
-		out = append(out, appModeRender{screenGolden: r, inApp: inApp, golden: golden})
+		out = append(out, appModeRender{screenGolden: r, inApp: inApp, golden: golden,
+			cacheControl: rec.Result().Header.Get("Cache-Control")})
 	}
 	add := func(name string, inApp bool, rec *httptest.ResponseRecorder) { addAs(name, "", inApp, rec) }
 	see := func(what string, rec *httptest.ResponseRecorder, want int) {
@@ -257,6 +260,11 @@ func TestAppMode_WithoutTheFlagEveryPageIsTheGolden(t *testing.T) {
 			golden = r.golden
 		}
 		seen[golden] = true
+		// The header the golden does not hold: a legal page without the flag and the view
+		// cookie keeps the public one.
+		if strings.HasPrefix(r.name, "legal-") && r.cacheControl != marketingCacheControl {
+			t.Errorf("%s: Cache-Control %q, want %q", r.name, r.cacheControl, marketingCacheControl)
+		}
 		path := filepath.Join(appModeGoldenDir, golden+".golden")
 		got := appModeGoldenBytes(r.screenGolden)
 		want, err := os.ReadFile(path)
@@ -403,6 +411,11 @@ func TestAppMode_TheAppsPagesLinkOnlyInsideTheClosedSet(t *testing.T) {
 		}
 		if r.name == "signup-sent" && !strings.Contains(body, signupConfirmPath+"?t={{LINK}}") {
 			t.Errorf("signup-sent: the on-screen registration link is gone; ADR 0051 §2.6 keeps it")
+		}
+		// A legal page drawn for the app depends on the request, not on its URL alone -- the
+		// view cookie can draw a bare URL (legal-privacy-viewcookie) -- so no cache may keep it.
+		if strings.HasPrefix(r.name, "legal-") && r.cacheControl != "no-store" {
+			t.Errorf("%s: Cache-Control %q, want no-store", r.name, r.cacheControl)
 		}
 		if (strings.HasPrefix(r.name, "signup-problem-") || r.name == "signup-sent-reload") && !strings.Contains(body, `href="/signup?client=app"`) {
 			t.Errorf("%s: its Start again does not keep the flag", r.name)
