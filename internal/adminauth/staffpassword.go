@@ -377,7 +377,8 @@ func (s *StaffPasswords) mint(ctx context.Context, t db.StaffPasswordTarget, ema
 // errStaffSkip rolls a turn back without an error to report: skip says why.
 var errStaffSkip = errors.New("adminauth: staff link skipped")
 
-// Withdraw revokes a link that could not be handed to its sender, so the person may ask again at once.
+// Withdraw deletes a link that could not be handed to its sender (WithdrawStaffPasswordLink): the
+// business's and the person's link budgets get it back, so the person may ask again at once.
 func (s *StaffPasswords) Withdraw(ctx context.Context, g StaffLinkGrant) error {
 	err := s.data.WithTenant(ctx, g.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, e := store.New(tx).WithdrawStaffPasswordLink(ctx, store.WithdrawStaffPasswordLinkParams{TenantID: g.TenantID, ID: g.LinkID})
@@ -474,12 +475,15 @@ func (s *StaffPasswords) SetPassword(ctx context.Context, t StaffPasswordToken, 
 		}); e != nil {
 			return e
 		}
-		n, e := q.UpdateEmployeePassword(ctx, store.UpdateEmployeePasswordParams{Digest: digest, TenantID: tenantID, EmployeeID: link.EmployeeID})
+		// The digest is bound to the address the LINK went to (link_email), never a fresh read of the
+		// employee's address: a change committed since the check above leaves a dead password, not one
+		// bound to the new address ([B2-H2]; db/queries/staffpasswords.sql).
+		n, e := q.UpdateEmployeePassword(ctx, store.UpdateEmployeePasswordParams{Digest: digest, TenantID: tenantID, EmployeeID: link.EmployeeID, LinkID: link.ID})
 		if e != nil {
 			return e
 		}
 		if n == 0 {
-			if n, e = q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: digest, TenantID: tenantID, EmployeeID: link.EmployeeID}); e != nil {
+			if n, e = q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: digest, TenantID: tenantID, EmployeeID: link.EmployeeID, LinkID: link.ID}); e != nil {
 				return e
 			}
 		}

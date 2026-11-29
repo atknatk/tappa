@@ -23,8 +23,9 @@ import (
 //
 // WHAT RUNS BEHIND THE ANSWER: adminauth.RequestLinks (the resolver, then each person in their own business
 // under its lock: re-read, live link, budgets, mint) and, for each link minted, a hand-over to the link
-// outbox -- the send is never on this request. A link the outbox will not take is withdrawn at once (the
-// person may ask again) and recorded undelivered. A database failure is logged with ids only and still
+// outbox -- the send is never on this request. A link the outbox will not take, or that cannot be sent, is
+// withdrawn at once -- deleted, so neither the person's budget nor the business's counts it and the person
+// may ask again at once -- and recorded undelivered. A database failure is logged with ids only and still
 // answered 202 after the band: an error answer that appeared only for a matching address would be the
 // oracle this route refuses.
 //
@@ -174,7 +175,8 @@ func (s *StaffPasswords) deliver(sendCtx, base context.Context, g adminauth.Staf
 	s.linkRow(base, g, ActionStaffPasswordLinkSent, staffPasswordDetail{Outcome: "sent"})
 }
 
-// withdraw revokes a link that did not leave, on its own bounded context.
+// withdraw deletes a link that did not leave (adminauth.Withdraw: both budgets get it back), on its own
+// bounded context.
 func (s *StaffPasswords) withdraw(base context.Context, g adminauth.StaffLinkGrant) {
 	ctx, cancel := s.outbox.rowContext(base)
 	defer cancel()

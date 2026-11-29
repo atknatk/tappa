@@ -254,11 +254,12 @@ func TestRLS_StaffPasswords_TenantIsolation(t *testing.T) {
 	email := spEmail()
 	personA := a.person(t, ctx, tx, email, "active", "1 day")
 	personB := b.person(t, ctx, tx, spEmail(), "active", "1 day")
-	if _, _, err := spLink(t, ctx, tx, a.tenant, personA); err != nil {
+	linkA, _, err := spLink(t, ctx, tx, a.tenant, personA)
+	if err != nil {
 		t.Fatalf("A's link: %v", err)
 	}
 	if err := spQ(t, ctx, tx, a.tenant, func(q *store.Queries) error {
-		_, e := q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: a.tenant, EmployeeID: personA})
+		_, e := q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: a.tenant, EmployeeID: personA, LinkID: linkA})
 		return e
 	}); err != nil {
 		t.Fatalf("A's password: %v", err)
@@ -303,11 +304,28 @@ func TestRLS_StaffPasswords_TenantIsolation(t *testing.T) {
 			a.tenant, personA, fixtures.UnusablePasswordHash)
 		return err
 	}), sqlstateInsufficientPrivi, "B inserting a password stamped with A's tenant")
+	linkB, _, err := spLink(t, ctx, tx, b.tenant, personB)
+	if err != nil {
+		t.Fatalf("B's link: %v", err)
+	}
 	if err := spQ(t, ctx, tx, b.tenant, func(q *store.Queries) error {
-		_, e := q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: b.tenant, EmployeeID: personB})
+		n, e := q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: b.tenant, EmployeeID: personB, LinkID: linkB})
+		if e == nil && n != 1 {
+			e = errors.New("no row")
+		}
 		return e
 	}); err != nil {
 		t.Fatalf("POSITIVE CONTROL: B's own password: %v", err)
+	}
+	// B naming A's link (a guessed id) writes nothing: the link is read under B's RLS context.
+	if err := spQ(t, ctx, tx, b.tenant, func(q *store.Queries) error {
+		n, e := q.UpdateEmployeePassword(ctx, store.UpdateEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: b.tenant, EmployeeID: personB, LinkID: linkA})
+		if e == nil && n != 0 {
+			e = errors.New("B's password rebound through A's link")
+		}
+		return e
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	sp, err := tx.Begin(ctx)
@@ -607,7 +625,7 @@ func TestStaffPasswordSet_H51m_OnlyAPasswordSignInsInvitationsAreCancelled(t *te
 		if _, e = q.UseStaffPasswordLink(ctx, store.UseStaffPasswordLinkParams{TenantID: w.tenant, ID: link}); e != nil {
 			return e
 		}
-		if n, e := q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: w.tenant, EmployeeID: person}); e != nil || n != 1 {
+		if n, e := q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: w.tenant, EmployeeID: person, LinkID: link}); e != nil || n != 1 {
 			return errors.Join(e, errors.New("the password row"))
 		}
 		cancelled, e = q.CancelPendingPasswordInvitesForEmployee(ctx, store.CancelPendingPasswordInvitesForEmployeeParams{TenantID: w.tenant, EmployeeID: person})
@@ -654,12 +672,12 @@ func TestStaffPasswordAddress_H51n_ChangingTheAddressKillsThePasswordAndTheLink(
 			w := newSPWorld(t, ctx, sp, uuid.New(), "1 day", true)
 			old, fresh := spEmail(), spEmail()
 			person := w.person(t, ctx, sp, old, "active", "1 day")
-			_, hash, err := spLink(t, ctx, sp, w.tenant, person)
+			link, hash, err := spLink(t, ctx, sp, w.tenant, person)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := spQ(t, ctx, sp, w.tenant, func(q *store.Queries) error {
-				_, e := q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: w.tenant, EmployeeID: person})
+				_, e := q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: w.tenant, EmployeeID: person, LinkID: link})
 				return e
 			}); err != nil {
 				t.Fatal(err)
@@ -697,6 +715,158 @@ func TestStaffPasswordAddress_H51n_ChangingTheAddressKillsThePasswordAndTheLink(
 				t.Fatal("a link minted to the old address still holds")
 			}
 		})
+	}
+}
+
+// TestStaffPasswordAddress_TheRaceBindsThePasswordToTheLinksAddress pins the security lens's [B2-H2]: the
+// address changes AFTER GetStaffPasswordLinkForUse read the link as holding and BEFORE the password is
+// written (READ COMMITTED lets another transaction's change land between the two statements; here it is
+// the same transaction's UPDATE, which every later statement sees just the same). The password row is
+// bound to the address the LINK went to -- for the first password (Insert) and over an old one (Update)
+// -- so the sign-in's resolver finds the person under neither the new address nor the old: a dead password,
+// never one that signs in with an address the link never reached.
+func TestStaffPasswordAddress_TheRaceBindsThePasswordToTheLinksAddress(t *testing.T) {
+	ctx, tx := opTx(t)
+	for _, path := range []string{"first password", "over an old one"} {
+		t.Run(path, func(t *testing.T) {
+			sp, err := tx.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := sp.Rollback(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}()
+			w := newSPWorld(t, ctx, sp, uuid.New(), "1 day", true)
+			old, fresh := spEmail(), spEmail()
+			person := w.person(t, ctx, sp, old, "active", "1 day")
+			if path == "over an old one" {
+				first, _, err := spLink(t, ctx, sp, w.tenant, person)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := spQ(t, ctx, sp, w.tenant, func(q *store.Queries) error {
+					if _, e := q.UseStaffPasswordLink(ctx, store.UseStaffPasswordLinkParams{TenantID: w.tenant, ID: first}); e != nil {
+						return e
+					}
+					n, e := q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: w.tenant, EmployeeID: person, LinkID: first})
+					if e == nil && n != 1 {
+						e = errors.New("PREMISE: the old password was not written")
+					}
+					return e
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			link, hash, err := spLink(t, ctx, sp, w.tenant, person)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var written int64
+			if err := spQ(t, ctx, sp, w.tenant, func(q *store.Queries) error {
+				row, e := q.GetStaffPasswordLinkForUse(ctx, store.GetStaffPasswordLinkForUseParams{TenantID: w.tenant, TokenHash: hash})
+				if e != nil {
+					return e
+				}
+				if !row.Live || !row.AddressHolds || !row.PersonAllowed {
+					return errors.New("PREMISE: the link does not read as usable")
+				}
+				if _, e = q.UseStaffPasswordLink(ctx, store.UseStaffPasswordLinkParams{TenantID: w.tenant, ID: link}); e != nil {
+					return e
+				}
+				// The race: the address changes between the check and the write (SetEmployeeEmail is the
+				// panel's and the API's one statement).
+				if _, e = q.SetEmployeeEmail(ctx, store.SetEmployeeEmailParams{Email: &fresh, TenantID: w.tenant, ID: person}); e != nil {
+					return e
+				}
+				// SetPassword's own two statements, in its order.
+				if written, e = q.UpdateEmployeePassword(ctx, store.UpdateEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: w.tenant, EmployeeID: person, LinkID: link}); e != nil {
+					return e
+				}
+				if written == 0 {
+					written, e = q.InsertEmployeePassword(ctx, store.InsertEmployeePasswordParams{Digest: fixtures.UnusablePasswordHash, TenantID: w.tenant, EmployeeID: person, LinkID: link})
+				}
+				return e
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if written != 1 {
+				t.Fatalf("the password: %d rows written, want 1", written)
+			}
+			if n := opInt(t, ctx, sp, `SELECT count(*) FROM employee_passwords WHERE employee_id = $1 AND set_email::text = $2`, person, old); n != 1 {
+				t.Fatal("the password is not bound to the address the link went to")
+			}
+			if n := opInt(t, ctx, sp, `SELECT count(*) FROM employee_passwords WHERE employee_id = $1 AND set_email::text = $2`, person, fresh); n != 0 {
+				t.Fatal("the password is bound to the address that arrived after the link")
+			}
+			tenants := []uuid.UUID{w.tenant}
+			if got := spCandidates(t, ctx, sp, fresh, tenants); len(got) != 0 {
+				t.Fatalf("the password signs in with the new address: %v", got)
+			}
+			if got := spCandidates(t, ctx, sp, old, tenants); len(got) != 0 {
+				t.Fatalf("the password signs in with the old address after it changed: %v", got)
+			}
+		})
+	}
+}
+
+// TestStaffPasswordLinks_AWithdrawnLinkGivesItsBudgetBack pins the security lens's LOW finding: a link that
+// could not be handed to its sender is withdrawn by DELETING it, so it no longer counts against the
+// person's or the business's link budget and a new link can be minted at once; a spent link is never
+// withdrawn.
+func TestStaffPasswordLinks_AWithdrawnLinkGivesItsBudgetBack(t *testing.T) {
+	ctx, tx := opTx(t)
+	w := newSPWorld(t, ctx, tx, uuid.New(), "1 day", true)
+	person := w.person(t, ctx, tx, spEmail(), "active", "1 day")
+	link, _, err := spLink(t, ctx, tx, w.tenant, person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budgets := func() (forPerson, forTenant int32) {
+		t.Helper()
+		if err := spQ(t, ctx, tx, w.tenant, func(q *store.Queries) error {
+			p, e := q.CountStaffPasswordLinksForEmployee(ctx, store.CountStaffPasswordLinksForEmployeeParams{TenantID: w.tenant, EmployeeID: person})
+			if e != nil {
+				return e
+			}
+			b, e := q.CountStaffPasswordLinksForTenant(ctx, w.tenant)
+			forPerson, forTenant = p.LastHour, b.LastHour
+			return e
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return forPerson, forTenant
+	}
+	if p, b := budgets(); p != 1 || b != 1 {
+		t.Fatalf("PREMISE: the minted link counts %d/%d, want 1/1", p, b)
+	}
+	var withdrawn int64
+	if err := spQ(t, ctx, tx, w.tenant, func(q *store.Queries) error {
+		var e error
+		withdrawn, e = q.WithdrawStaffPasswordLink(ctx, store.WithdrawStaffPasswordLinkParams{TenantID: w.tenant, ID: link})
+		return e
+	}); err != nil || withdrawn != 1 {
+		t.Fatalf("withdraw: %d (%v), want 1", withdrawn, err)
+	}
+	if p, b := budgets(); p != 0 || b != 0 {
+		t.Fatalf("the withdrawn link still counts %d/%d against the budgets, want 0/0", p, b)
+	}
+	spent, _, err := spLink(t, ctx, tx, w.tenant, person)
+	if err != nil {
+		t.Fatalf("a new link right after the withdrawn one: %v", err)
+	}
+	if err := spQ(t, ctx, tx, w.tenant, func(q *store.Queries) error {
+		if _, e := q.UseStaffPasswordLink(ctx, store.UseStaffPasswordLinkParams{TenantID: w.tenant, ID: spent}); e != nil {
+			return e
+		}
+		withdrawn, err = q.WithdrawStaffPasswordLink(ctx, store.WithdrawStaffPasswordLinkParams{TenantID: w.tenant, ID: spent})
+		return err
+	}); err != nil || withdrawn != 0 {
+		t.Fatalf("withdrawing a spent link: %d (%v), want 0", withdrawn, err)
+	}
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM employee_password_links WHERE id = $1`, spent); n != 1 {
+		t.Fatal("the spent link is gone")
 	}
 }
 

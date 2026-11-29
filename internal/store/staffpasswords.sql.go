@@ -275,23 +275,30 @@ func (q *Queries) HasLiveStaffPasswordLink(ctx context.Context, arg HasLiveStaff
 
 const insertEmployeePassword = `-- name: InsertEmployeePassword :execrows
 INSERT INTO employee_passwords (tenant_id, employee_id, digest, set_email)
-SELECT e.tenant_id, e.id, $1, e.email
-FROM employees e
-WHERE e.tenant_id = $2
-  AND e.id = $3
-  AND e.email IS NOT NULL
+SELECT l.tenant_id, l.employee_id, $1, l.link_email
+FROM employee_password_links l
+WHERE l.tenant_id = $2
+  AND l.employee_id = $3
+  AND l.id = $4
 `
 
 type InsertEmployeePasswordParams struct {
 	Digest     string
 	TenantID   uuid.UUID
 	EmployeeID uuid.UUID
+	LinkID     uuid.UUID
 }
 
 // The first password. Run only when UpdateEmployeePassword changed nothing, under the business's lock
-// (LockTenantForInviteLimits), so two settings of one person cannot both insert.
+// (LockTenantForInviteLimits), so two settings of one person cannot both insert. The address is the
+// link's link_email (UpdateEmployeePassword says why).
 func (q *Queries) InsertEmployeePassword(ctx context.Context, arg InsertEmployeePasswordParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertEmployeePassword, arg.Digest, arg.TenantID, arg.EmployeeID)
+	result, err := q.db.Exec(ctx, insertEmployeePassword,
+		arg.Digest,
+		arg.TenantID,
+		arg.EmployeeID,
+		arg.LinkID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -375,26 +382,38 @@ func (q *Queries) RevokeOtherStaffPasswordLinks(ctx context.Context, arg RevokeO
 const updateEmployeePassword = `-- name: UpdateEmployeePassword :execrows
 UPDATE employee_passwords p
 SET digest    = $1,
-    set_email = e.email,
+    set_email = l.link_email,
     set_at    = now()
-FROM employees e
+FROM employee_password_links l
 WHERE p.tenant_id = $2
   AND p.employee_id = $3
-  AND e.tenant_id = p.tenant_id
-  AND e.id = p.employee_id
-  AND e.email IS NOT NULL
+  AND l.tenant_id = p.tenant_id
+  AND l.employee_id = p.employee_id
+  AND l.id = $4
 `
 
 type UpdateEmployeePasswordParams struct {
 	Digest     string
 	TenantID   uuid.UUID
 	EmployeeID uuid.UUID
+	LinkID     uuid.UUID
 }
 
-// A new password over an old one: the digest, the address it now belongs to (the employee's current
-// address, read here) and the instant, together.
+// A new password over an old one: the digest, the address it belongs to and the instant, together.
+//
+// 🔴 THE ADDRESS IS THE LINK'S, NOT A FRESH READ OF employees.email ([B2-H2], the M16-51 security lens).
+// GetStaffPasswordLinkForUse locks only the link and checks link_email = employees.email; under READ
+// COMMITTED an address change committed between that statement and this one (the panel, /v1, an import)
+// would bind the password to the NEW address if this read employees.email again. Written from the link's
+// own link_email, such a race leaves a password bound to the OLD address -- one the sign-in's resolver no
+// longer matches (p.set_email = e.email): a dead password, the safe side.
 func (q *Queries) UpdateEmployeePassword(ctx context.Context, arg UpdateEmployeePasswordParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateEmployeePassword, arg.Digest, arg.TenantID, arg.EmployeeID)
+	result, err := q.db.Exec(ctx, updateEmployeePassword,
+		arg.Digest,
+		arg.TenantID,
+		arg.EmployeeID,
+		arg.LinkID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -427,12 +446,10 @@ func (q *Queries) UseStaffPasswordLink(ctx context.Context, arg UseStaffPassword
 }
 
 const withdrawStaffPasswordLink = `-- name: WithdrawStaffPasswordLink :execrows
-UPDATE employee_password_links
-SET revoked_at = now()
+DELETE FROM employee_password_links
 WHERE tenant_id = $1
   AND id = $2
   AND used_at IS NULL
-  AND revoked_at IS NULL
 `
 
 type WithdrawStaffPasswordLinkParams struct {
@@ -440,8 +457,12 @@ type WithdrawStaffPasswordLinkParams struct {
 	ID       uuid.UUID
 }
 
-// A minted link that could not be handed to its sender (the outbox full or closing) is revoked, so the
-// person can ask again at once instead of waiting an hour for a link that never left.
+// A minted link that could not be handed to its sender (the outbox full or closing, the relay refusing)
+// is DELETED, not revoked: a revoked row would still count against the business's and the person's link
+// budgets (CountStaffPasswordLinksFor*), and the person -- who received nothing -- could not ask again for
+// an hour. Deleting it gives both budgets back, so they may ask again at once. The link never left; the
+// trail keeps the attempt (staff.password_link.undelivered names the link's id). A link already spent is
+// never deleted here.
 func (q *Queries) WithdrawStaffPasswordLink(ctx context.Context, arg WithdrawStaffPasswordLinkParams) (int64, error) {
 	result, err := q.db.Exec(ctx, withdrawStaffPasswordLink, arg.TenantID, arg.ID)
 	if err != nil {

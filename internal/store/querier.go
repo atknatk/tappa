@@ -3650,7 +3650,8 @@ type Querier interface {
 	// decided first; this is the belt -- no row, nothing written). tenant_id is the source row's own.
 	InsertAdminInvite(ctx context.Context, arg InsertAdminInviteParams) (InsertAdminInviteRow, error)
 	// The first password. Run only when UpdateEmployeePassword changed nothing, under the business's lock
-	// (LockTenantForInviteLimits), so two settings of one person cannot both insert.
+	// (LockTenantForInviteLimits), so two settings of one person cannot both insert. The address is the
+	// link's link_email (UpdateEmployeePassword says why).
 	InsertEmployeePassword(ctx context.Context, arg InsertEmployeePasswordParams) (int64, error)
 	// THE MANAGER'S OWN RECORD AT A PEER'S VENUE (M11 API-1c, ADR 0027 §9 "Manuel kayıt"; K-1a: the
 	// record is the EMPLOYER's). InsertManualTransaction's statement and its narrowing, with the
@@ -7465,8 +7466,14 @@ type Querier interface {
 	// name the panel's roster shows -- so a rename reaches the panel. updated_at moves through
 	// 00037's trigger (K-21): every column named here is a directory column.
 	UpdateEmployeeNamesFromAPI(ctx context.Context, arg UpdateEmployeeNamesFromAPIParams) (uuid.UUID, error)
-	// A new password over an old one: the digest, the address it now belongs to (the employee's current
-	// address, read here) and the instant, together.
+	// A new password over an old one: the digest, the address it belongs to and the instant, together.
+	//
+	// 🔴 THE ADDRESS IS THE LINK'S, NOT A FRESH READ OF employees.email ([B2-H2], the M16-51 security lens).
+	// GetStaffPasswordLinkForUse locks only the link and checks link_email = employees.email; under READ
+	// COMMITTED an address change committed between that statement and this one (the panel, /v1, an import)
+	// would bind the password to the NEW address if this read employees.email again. Written from the link's
+	// own link_email, such a race leaves a password bound to the OLD address -- one the sign-in's resolver no
+	// longer matches (p.set_email = e.email): a dead password, the safe side.
 	UpdateEmployeePassword(ctx context.Context, arg UpdateEmployeePasswordParams) (int64, error)
 	// Rewrites a venue's configuration.
 	//
@@ -7549,8 +7556,12 @@ type Querier interface {
 	// retired one keeps its first retirement time. Nothing is deleted (section 4.6); the
 	// undelivered row in audit_log says why the link was retired.
 	WithdrawPasswordReset(ctx context.Context, arg WithdrawPasswordResetParams) error
-	// A minted link that could not be handed to its sender (the outbox full or closing) is revoked, so the
-	// person can ask again at once instead of waiting an hour for a link that never left.
+	// A minted link that could not be handed to its sender (the outbox full or closing, the relay refusing)
+	// is DELETED, not revoked: a revoked row would still count against the business's and the person's link
+	// budgets (CountStaffPasswordLinksFor*), and the person -- who received nothing -- could not ask again for
+	// an hour. Deleting it gives both budgets back, so they may ask again at once. The link never left; the
+	// trail keeps the attempt (staff.password_link.undelivered names the link's id). A link already spent is
+	// never deleted here.
 	WithdrawStaffPasswordLink(ctx context.Context, arg WithdrawStaffPasswordLinkParams) (int64, error)
 }
 

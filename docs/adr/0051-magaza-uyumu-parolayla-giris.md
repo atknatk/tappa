@@ -148,6 +148,21 @@ uygulama modunda biter. 5. İşletme silme owner'ın uygulama içi talebi. 6. De
 6. **Bildirimler** `personNotices` (kişiye; kuyruk 32, 2 işçi, `SendExempt`, kişi + tür başına günde 5). **Bütün yeni e-postalar `TenantVerified`
    kuralına uyar:** işletmenin adı yalnız KDV'si VIES doğrulanmışsa yazılır, aksi hâlde nötr metin (oltalama yolu) *[B2-O-d]*. 
 
+> **Not (2026-11-29, M16-51 güvenlik ve kabul mercekleri) — yalnız ekler, yukarıdaki maddeler değişmedi.**
+> - **Madde 1:** okunabilir JSON olmayan gövde (bozuk JSON, 8 KiB'ı aşan gövde, bilinmeyen alan, metin olmayan `email`, nesneden sonra
+>   ikinci bir değer — `readAppBody` / `decodeAppJSON`) kaynak kovasından sonra ve **adres okunmadan** `400 {"error":"bad_request"}` alır;
+>   kaynak kovası gibi o da adres hakkında hiçbir şey söylemez (`internal/handler/apppassword.go`).
+> - **Madde 5'in `set_email = güncel adres`'i daraltıldı:** özet, **linkin gittiği adrese** (`employee_password_links.link_email`) bağlanır —
+>   `employees.email`'in taze bir okumasına değil. Tüketim yalnız linki kilitler ve `link_email = employees.email`'i sınar; READ COMMITTED'da
+>   sınamayla yazma arasında commit edilen bir adres değişikliği (panel, `/v1`, içe aktarma) taze okumayla parolayı linkin hiç ulaşmadığı
+>   **yeni** adrese bağlardı. `link_email`'den yazılınca aynı yarış **ölü** bir parola bırakır (giriş çözümleyicisinin `p.set_email = e.email`'i
+>   artık tutmaz) — güvenli taraf (`db/queries/staffpasswords.sql` `UpdateEmployeePassword`/`InsertEmployeePassword`,
+>   `TestStaffPasswordAddress_TheRaceBindsThePasswordToTheLinksAddress`).
+> - **Madde 4'ün çıkış kutusu:** kutunun almadığı ya da teslim edilemeyen link **silinir** (`revoked_at` yazılmaz): iptal edilmiş satır §2.5'in
+>   kişi ve işletme bütçelerinde sayılmaya devam eder ve hiçbir şey almamış kişi bir saat yeniden isteyemezdi. Silinen link bütçeyi geri verir;
+>   iz `staff.password_link.undelivered` satırındadır (link id'siyle). Harcanmış link asla silinmez
+>   (`TestStaffPasswordLinks_AWithdrawnLinkGivesItsBudgetBack`).
+
 ### 2.4 Giriş: parola → aktivasyon daveti → ilk dokunuşta cihaz
 
 1. Sıra: kaynak tavanı → `TryCharge` bütçeleri → `WorkGate` → aday çözümleyicisi → tam **K = 3** karşılaştırma → karar. **Tel sözleşmesi** *[A3-N18]*: istek
