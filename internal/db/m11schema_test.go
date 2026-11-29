@@ -518,7 +518,9 @@ var m11Columns = []m11Column{
 	// (00063's precondition refuses a table-level UPDATE or INSERT reaching it); the one writer is
 	// the operator's definer, op_suspend_tenant / op_reinstate_tenant.
 	// 00071 (M14-04): identity_memberships marks a suspended business in the switcher (K-10).
-	{"tenants", "suspended_at", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU", "tappa_identitydefiner": "S"}},
+	// 00118 (M16-51, ADR 0051 §2.3.3, §2.4.2): and tappa_resolver -- the two staff resolvers' filter (a
+	// suspended business sends no password link and takes no sign-in).
+	{"tenants", "suspended_at", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU", "tappa_identitydefiner": "S", "tappa_resolver": "S"}},
 	{"tenants", "suspension_reason", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU"}},
 	// 00043 (M11 API-1b, ADR 0027 §4): the site of a tap on a peer's plaque. transactions hands
 	// tappa_app table-level SELECT and INSERT (00005) and nothing else, which the new columns

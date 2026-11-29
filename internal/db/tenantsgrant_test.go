@@ -144,7 +144,8 @@ func TestTenants00024_TheAppMayUpdateThreeColumnsAndDeleteNothing(t *testing.T) 
 		`SELECT coalesce(array_agg(a.attname::text ORDER BY a.attnum), '{}')
 		   FROM pg_attribute a
 		  WHERE a.attrelid = 'tenants'::regclass AND a.attnum > 0 AND NOT a.attisdropped
-		    AND a.attname NOT IN ('name', 'business_type', 'timezone', 'day_cutoff', 'staff_shift_visible', 'staff_hours_weeks')`).Scan(&closed); err != nil {
+		    AND a.attname NOT IN ('name', 'business_type', 'timezone', 'day_cutoff', 'staff_shift_visible', 'staff_hours_weeks',
+		                          'staff_password_signin')`).Scan(&closed); err != nil {
 		t.Fatalf("derive the closed columns of tenants: %v", err)
 	}
 	for _, must := range []string{"id", "vat_number", "structure", "suspended_at", "suspension_reason"} {
