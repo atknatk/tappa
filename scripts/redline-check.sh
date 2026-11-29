@@ -1365,6 +1365,12 @@ done
 # constraint operator_read_tickets_kind_check` (NOT VALID / VALIDATED dallari); EXECUTE kodu yok;
 # yetki/RLS/politika/sahiplik degistirmiyor. Pin dosyanin butun govdelerinin (op_* ve 00063'tan birebir
 # kopyalanan op_begin_read / op_read_audit dahil) ozetidir.
+# 00118 (M16-51, ADR 0051 §2.2 [B3-N11], 2026-11-28): on dorduncu satir, 00077'nin sekli -- Up'ta tek bir DO
+# blogu, govdesinde 2 `revoke`: `REVOKE ALL ON public.employee_passwords, public.employee_password_links
+# FROM tappa_readonly` / `... FROM tappa_readwrite`, her biri yalniz o rol VARKEN (ADR 0048'in BYPASSRLS
+# okuyuculari yalniz uretim kumesinde; gelistirmede blok bir sey yapmaz). Statik, tablo ve rol adi
+# yazili, yetkiyi yalniz GERI ALIR (vermez; RLS/politika/sahiplik degistirmez); EXECUTE kodu yok. Pin
+# dosyanin butun govdelerinin (iki cozumleyici ve tanik DO bloklari dahil) ozetidir.
 R5B_BODY_DDL='
 00027_move_legal_publishing_to_the_operator.sql ff642e7342eea75e9bd9e5a1f565ed86236a67bce4df45224a1f076ba82d6515
 00029_read_tenants_from_the_operator.sql 40dfbcc6552251d0262e558bafe6b232c9002f5aafa380ffd11dc05310258d1b
@@ -1379,6 +1385,7 @@ R5B_BODY_DDL='
 00077_invite_administrators.sql 5cb0b95eefc218083148f9d8c1c13573e3302c5fca5bbfb99f02765ee4349382
 00078_verify_signups_by_e_mail.sql c87177d2b719e11b4782e7737c73c2fba68311bfa8ebf029fbfb9094d4b21e4e
 00107_register_oauth_clients_from_the_operator.sql 36c1c7060e2d19e7fbed91b069804a292189b2a65a39abc7c0608836cbbee456
+00118_add_staff_passwords.sql 0f9f9a8cd9eed6f50a61fd88f6d942b752a9e1e5c75477c574a29a0d9ea1668b
 '
 
 # R5B_SET_CONFIG -- bir migration'in `set_config` ile kurabilecegi ayarlar (fix1, 2026-10-19). Sevk
@@ -2588,14 +2595,17 @@ report WARN R7 "R7 muafiyeti kullanildi (yola VE belirtece sinirli) — muafiyet
 # yoktur (TestPackage_HasNoLogger) ve bu kol onu taramaz. Kapsam bir DOSYA ADI desenidir: /app/v1'e
 # app*.go adiyla eklenen her handler dosyasi kendiliginden taranir; baska adli bir dosya taranmaz --
 # sinir, adiyla. Pin: cmd/tappa/scripttest TestRedline_M16_AppSurfaceLogCalls.
+# M16-51 (ADR 0051 §4.7 + §7): ALTINCI KOK e_?mail -- POST /app/v1/password/request'in govdesi bir
+# ADRESTIR ve apppassword.go bu kalibin dosyasidir. GURULTU ONCE OLCULDU (2026-11-28, M16-51'in
+# agaci): app*.go'larda kok 0 isabet verdi (esik 5); kural kor kaldi.
 APP_SURFACE_SRC=(internal/handler)
-R7A_TRIGGERS='signature|\bsig\b|nonce|challenge|public_?key|binding'
+R7A_TRIGGERS='signature|\bsig\b|nonce|challenge|public_?key|binding|e_?mail'
 R7A_PATTERN="(slog|log|fmt)\\.[A-Za-z]+\\((?:[^()]|\\([^()]*\\))*(?i:$R7A_TRIGGERS)"
 r7a_hits=""
 if [[ -d internal/handler ]]; then
   r7a_hits=$(scan_in APP_SURFACE_SRC -U --glob 'app*.go' -e "$R7A_PATTERN")
 fi
-report FAIL R7 "Imza / nonce / challenge / acik anahtar / onay bagi uygulama yuzeyinin log cagrisinda (internal/handler/app*.go) — CLAUDE.md §7" \
+report FAIL R7 "Imza / nonce / challenge / acik anahtar / onay bagi / e-posta uygulama yuzeyinin log cagrisinda (internal/handler/app*.go) — CLAUDE.md §7" \
   "$r7a_hits"
 
 # --- R7, MOBIL LOG KOLU (M16-02, ADR 0045 §3 + CLAUDE.md §7) -----------------

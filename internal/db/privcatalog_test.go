@@ -256,7 +256,15 @@ SELECT line FROM (
 // (M16-20) gives tappa_app SELECT and UPDATE on live_qr_displays.last_seen_at; 00115 -- M16-23, ADR
 // 0026 Bedel 3 -- added activation_requests (the RLS five; tappa_app's column lists: SELECT every
 // column, INSERT seven, UPDATE the five state columns, no DELETE) and its INVOKER one-way trigger
-// function (execute=-); no resolver, no other role
+// function (execute=-); no resolver, no other role; 00118 -- M16-51, ADR 0051 §2.2, §2.3 -- added
+// employee_passwords (the RLS five; tappa_app SELECT every column but the digest, INSERT four, UPDATE
+// digest, set_email, set_at, DELETE) and employee_password_links (the RLS five; tappa_app SELECT every
+// column, INSERT five, UPDATE used_at and revoked_at, DELETE), the two resolvers resolve_staff_password_targets
+// and resolve_staff_signin_candidates (tappa_resolver's, EXECUTE tappa_app) with tappa_resolver's new
+// columns -- employees (id, tenant_id, email, status, created_at, app_signin_revoked_at), employee_passwords
+// (tenant_id, employee_id, digest, set_email), tenants (created_at, suspended_at, staff_password_signin),
+// employee_invites (origin) -- and staff_password_signin on tappa_app's tenants UPDATE line; 00119 and
+// 00120 change no privilege
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -340,10 +348,18 @@ column audit_log tappa_identitydefiner INSERT tenant_id,actor_id,action,target,d
 column audit_log tappa_opdefiner INSERT tenant_id,actor_id,action,target,detail,at
 column billing_periods tappa_opdefiner SELECT tenant_id,period_month,period_from,period_to,timezone,plan,free_period,employee_count,unstamped_employees,unit_price,currency,amount_due,closed_at
 column employee_invites tappa_app UPDATE used_at,cancelled_at,consented_at,consent_binding_hash
-column employee_invites tappa_resolver SELECT id,tenant_id,employee_id,code_hash,expires_at,used_at,cancelled_at
+column employee_invites tappa_resolver SELECT id,tenant_id,employee_id,code_hash,expires_at,used_at,cancelled_at,origin
+column employee_password_links tappa_app INSERT tenant_id,employee_id,token_hash,link_email,expires_at
+column employee_password_links tappa_app SELECT id,tenant_id,employee_id,token_hash,link_email,created_at,expires_at,used_at,revoked_at
+column employee_password_links tappa_app UPDATE used_at,revoked_at
+column employee_passwords tappa_app INSERT tenant_id,employee_id,digest,set_email
+column employee_passwords tappa_app SELECT tenant_id,employee_id,set_email,set_at
+column employee_passwords tappa_app UPDATE digest,set_email,set_at
+column employee_passwords tappa_resolver SELECT tenant_id,employee_id,digest,set_email
 column employees tappa_feedwriter SELECT id,tenant_id,external_ref,employee_code
 column employees tappa_holdingdefiner SELECT id,tenant_id,full_name,status,external_ref,employee_code,first_name,last_name,updated_at
 column employees tappa_opdefiner SELECT tenant_id,status,activated_at,deactivated_at
+column employees tappa_resolver SELECT id,tenant_id,email,status,created_at,app_signin_revoked_at
 column feed_counters tappa_app SELECT tenant_id,last_seq
 column feed_counters tappa_feedwriter INSERT tenant_id,last_seq
 column feed_counters tappa_feedwriter SELECT tenant_id,last_seq
@@ -428,13 +444,13 @@ column tenant_branding tappa_holdingdefiner SELECT tenant_id,accent,logo,logo_sh
 column tenant_plan_history tappa_app SELECT tenant_id,plan,effective_from
 column tenant_plan_history tappa_opdefiner SELECT tenant_id,plan,effective_from
 column tenants tappa_app INSERT id,name,vat_number,business_type,structure,timezone,vat_verified,vat_checked_at
-column tenants tappa_app UPDATE name,business_type,timezone,day_cutoff,staff_shift_visible,staff_hours_weeks
+column tenants tappa_app UPDATE name,business_type,timezone,day_cutoff,staff_shift_visible,staff_hours_weeks,staff_password_signin
 column tenants tappa_feedwriter SELECT id,api_enabled_at,api_code
 column tenants tappa_holdingdefiner SELECT id,name,timezone,vat_verified,api_enabled_at,api_code
 column tenants tappa_identitydefiner SELECT id,name,vat_number,created_at,suspended_at
 column tenants tappa_opdefiner SELECT id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason
 column tenants tappa_opdefiner UPDATE vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason
-column tenants tappa_resolver SELECT id,api_enabled_at,api_code
+column tenants tappa_resolver SELECT id,created_at,api_enabled_at,api_code,suspended_at,staff_password_signin
 column transactions tappa_app INSERT tenant_id,employee_id,location_id,department_id,tag_uid,ctr,type,occurred_at,source_ip,ip_match,gps_lat,gps_lng,gps_match,sun_valid,trust,verdict,note,channel,entered_by,practice,queued,policy_version_id,matched_sid,policy_layer,policy_context,site_tenant_id,site_location_id,site_tag_uid,business_day_start,direction_source,shift_source,shift_start,shift_end,shift_overnight,shift_timezone,client
 column transactions tappa_feedwriter SELECT id,tenant_id,employee_id,location_id,tag_uid,type,occurred_at,verdict,channel,practice,site_tenant_id,direction_source
 column transactions tappa_holdingdefiner SELECT id,tenant_id,employee_id,ctr,type,occurred_at,sun_valid,verdict,channel,practice,site_tenant_id,site_location_id,site_tag_uid,direction_source
@@ -560,6 +576,8 @@ function resolve_oauth_token_by_hash(text) owner=tappa_resolver definer=true exe
 function resolve_password_reset_by_token_hash(text) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
 function resolve_signup_claim_by_token_hash(text) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
 function resolve_session_by_token_hash(text) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
+function resolve_staff_password_targets(citext,uuid[],boolean) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
+function resolve_staff_signin_candidates(citext,uuid[],boolean) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
 function resolve_tag_by_uid(character) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
 function sessions_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function tappa_audit_at_is_the_wall_clock() owner=tappa_owner definer=false execute=-
@@ -602,6 +620,8 @@ rel audit_log r owner=tappa_owner rls=enable,force
 rel billing_periods r owner=tappa_owner rls=enable,force
 rel departments r owner=tappa_owner rls=enable,force
 rel employee_invites r owner=tappa_owner rls=enable,force
+rel employee_password_links r owner=tappa_owner rls=enable,force
+rel employee_passwords r owner=tappa_owner rls=enable,force
 rel employees r owner=tappa_owner rls=enable,force
 rel feed_counters r owner=tappa_owner rls=enable,force
 rel goose_db_version r owner=tappa_owner rls=no-enable,no-force
@@ -656,6 +676,8 @@ table audit_log tappa_app SELECT
 table billing_periods tappa_app SELECT,INSERT
 table departments tappa_app SELECT,INSERT,UPDATE,DELETE
 table employee_invites tappa_app SELECT,INSERT
+table employee_password_links tappa_app DELETE
+table employee_passwords tappa_app DELETE
 table employees tappa_app SELECT,INSERT,UPDATE
 table invite_requests tappa_app SELECT,DELETE
 table locations tappa_app SELECT,INSERT,UPDATE,DELETE

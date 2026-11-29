@@ -330,6 +330,32 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Update: "decision,decided_at,decided_by,withdrawn_at,collected_at",
 		},
 	},
+	// 00118 (M16-51, ADR 0051 §2.2): an employee's app password. tappa_app reads every column but the
+	// digest (only the sign-in resolver compares it), inserts a row by naming its tenant, employee, digest
+	// and address (set_at is the database's), updates the three together and deletes a row (M16-52's
+	// deletion request). tappa_resolver reads the four columns the sign-in candidates join on and return.
+	"employee_passwords": {
+		"tappa_app": {
+			Select: "tenant_id,employee_id,set_email,set_at",
+			Insert: "tenant_id,employee_id,digest,set_email",
+			Update: "digest,set_email,set_at",
+			Delete: true,
+		},
+		"tappa_resolver": {Select: "tenant_id,employee_id,digest,set_email"},
+	},
+	// 00118 (M16-51, ADR 0051 §2.3): the e-mailed links. tappa_app reads every column (token_hash because
+	// the page's WHERE names it -- no query returns it), inserts a link by naming its tenant, employee,
+	// digest, address and expiry (id and created_at are the database's), stamps used_at and revoked_at
+	// alone and deletes a link (M16-52). No resolver reads it: the page reaches it from the tenant its
+	// token names.
+	"employee_password_links": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,token_hash,link_email,created_at,expires_at,used_at,revoked_at",
+			Insert: "tenant_id,employee_id,token_hash,link_email,expires_at",
+			Update: "used_at,revoked_at",
+			Delete: true,
+		},
+	},
 	// 00052 (M11 API-4, ADR 0028 §1, §8): the Idempotency-Key ledger. tappa_app reads it, claims a
 	// key by naming the tenant, the API key, the idempotency key and the request hash, writes the
 	// result into status and result_ref alone, and deletes the expired rows (the lazy delete).
@@ -522,6 +548,15 @@ var m11Columns = []m11Column{
 	{"tenants", "staff_shift_visible", map[string]string{"tappa_app": "SU"}},
 	// 00117 (M16-30): the owner's My hours window -- the same column-by-column UPDATE.
 	{"tenants", "staff_hours_weeks", map[string]string{"tappa_app": "SU"}},
+	// 00118 (M16-51, ADR 0051 §2.8): the owner's app sign-in switch -- the same column-by-column UPDATE
+	// (the registration switches a new business on with it) -- and tappa_resolver reads it, the two staff
+	// resolvers' filter. employees and employee_invites hand tappa_app table-level SELECT/INSERT(/UPDATE)
+	// (00003, 00009), which the other two new columns fall under: M16-52's deletion request writes
+	// app_signin_revoked_at, its password invitation names origin. tappa_resolver reads both (the
+	// resolvers' filters).
+	{"tenants", "staff_password_signin", map[string]string{"tappa_app": "SU", "tappa_resolver": "S"}},
+	{"employees", "app_signin_revoked_at", map[string]string{"tappa_app": "SIU", "tappa_resolver": "S"}},
+	{"employee_invites", "origin", map[string]string{"tappa_app": "SI", "tappa_resolver": "S"}},
 	// 00064 (M15-02, ADR 0032 §A.5): the frozen business day of a tap. transactions' table-level
 	// SELECT and INSERT (00005), nothing else: written once by the tap's INSERT, never updated (§4.3).
 	// Neither feed writer reads it -- the punch event and the site projection carry no business day.
@@ -759,6 +794,10 @@ var m11Functions = map[string]m11FunctionACL{
 	"op_set_oauth_client_redirects(text,uuid,text[])":             {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_disable_oauth_client(text,uuid)":                          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_read_oauth_clients(text,text,integer,integer)":            {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	// 00118 (M16-51, ADR 0051 §2.3.3, §2.4.2, ADR 0002 md.7): the two staff resolvers -- tappa_resolver's,
+	// EXECUTE to tappa_app alone.
+	"resolve_staff_password_targets(citext,uuid[],boolean)":  {owner: "tappa_resolver", definer: true, execute: "tappa_app,tappa_resolver"},
+	"resolve_staff_signin_candidates(citext,uuid[],boolean)": {owner: "tappa_resolver", definer: true, execute: "tappa_app,tappa_resolver"},
 }
 
 // m11DefaultACLStatement is production's pg_default_acl, which m11DefaultACLInit gives every

@@ -212,24 +212,25 @@ type Department struct {
 }
 
 type Employee struct {
-	ID            uuid.UUID
-	TenantID      uuid.UUID
-	LocationID    *uuid.UUID
-	DepartmentID  *uuid.UUID
-	FullName      string
-	Role          *string
-	Email         *string
-	Status        string
-	InvitedAt     *time.Time
-	ActivatedAt   *time.Time
-	DeactivatedAt *time.Time
-	CreatedAt     time.Time
-	ExternalRef   *string
-	EmployeeCode  *string
-	FirstName     *string
-	LastName      *string
-	UpdatedAt     time.Time
-	DayCutoff     pgtype.Time
+	ID                 uuid.UUID
+	TenantID           uuid.UUID
+	LocationID         *uuid.UUID
+	DepartmentID       *uuid.UUID
+	FullName           string
+	Role               *string
+	Email              *string
+	Status             string
+	InvitedAt          *time.Time
+	ActivatedAt        *time.Time
+	DeactivatedAt      *time.Time
+	CreatedAt          time.Time
+	ExternalRef        *string
+	EmployeeCode       *string
+	FirstName          *string
+	LastName           *string
+	UpdatedAt          time.Time
+	DayCutoff          pgtype.Time
+	AppSigninRevokedAt *time.Time
 }
 
 type EmployeeInvite struct {
@@ -246,6 +247,27 @@ type EmployeeInvite struct {
 	ConsentedAt *time.Time
 	// HMAC of the token held by the consenting browser (ADR 0026). Never the raw token.
 	ConsentBindingHash *string
+	Origin             string
+}
+
+type EmployeePassword struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	Digest     string
+	SetEmail   string
+	SetAt      time.Time
+}
+
+type EmployeePasswordLink struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	TokenHash  string
+	LinkEmail  string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	UsedAt     *time.Time
+	RevokedAt  *time.Time
 }
 
 type FeedCounter struct {
@@ -581,6 +603,7 @@ type Tenant struct {
 	DayCutoff             pgtype.Time
 	StaffShiftVisible     bool
 	StaffHoursWeeks       *int16
+	StaffPasswordSignin   bool
 }
 
 type TenantBranding struct {

@@ -1284,6 +1284,16 @@ func cookieNotice() []pages.CookieRow {
 			Scope:    signupConfirmPath,
 			Flags:    flags,
 		},
+		// M16-51: the staff app password page (ADR 0051 §2.3.5), the recovery link's pattern.
+		{
+			Name: staffPasswordCookieName,
+			Purpose: "Carries an app password link while the password is being chosen, so the link " +
+				"stays out of the address bar and out of browser history. Cleared as soon as the " +
+				"password is set or the link is refused.",
+			Lifetime: humanSeconds(staffPasswordCookieMaxAge),
+			Scope:    staffPasswordPagePath,
+			Flags:    flags,
+		},
 	}
 }
 

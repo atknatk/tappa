@@ -111,6 +111,14 @@ func (f *fakeAccounts) SetStaffHoursWeeks(_ context.Context, _, _ uuid.UUID, wee
 	return nil
 }
 
+// SetStaffPasswordSignin stores the owner's app sign-in switch on the double's row (M16-51).
+func (f *fakeAccounts) SetStaffPasswordSignin(_ context.Context, _, _ uuid.UUID, on bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.settings.StaffPasswordSignin = on
+	return nil
+}
+
 // SetStaffShiftVisible stores the owner's switch on the double's row (M16-45).
 func (f *fakeAccounts) SetStaffShiftVisible(_ context.Context, _, _ uuid.UUID, on bool) error {
 	f.mu.Lock()

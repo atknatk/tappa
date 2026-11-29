@@ -143,22 +143,24 @@ func (q *Queries) GetAPIBusiness(ctx context.Context, tenantID uuid.UUID) (GetAP
 
 const getTenantAccount = `-- name: GetTenantAccount :one
 SELECT id, name, vat_number, business_type, timezone,
-       vat_verified, vat_checked_at, created_at, staff_shift_visible, staff_hours_weeks
+       vat_verified, vat_checked_at, created_at, staff_shift_visible, staff_hours_weeks,
+       staff_password_signin
 FROM tenants
 WHERE id = $1
 `
 
 type GetTenantAccountRow struct {
-	ID                uuid.UUID
-	Name              string
-	VatNumber         string
-	BusinessType      string
-	Timezone          string
-	VatVerified       *bool
-	VatCheckedAt      *time.Time
-	CreatedAt         time.Time
-	StaffShiftVisible bool
-	StaffHoursWeeks   *int16
+	ID                  uuid.UUID
+	Name                string
+	VatNumber           string
+	BusinessType        string
+	Timezone            string
+	VatVerified         *bool
+	VatCheckedAt        *time.Time
+	CreatedAt           time.Time
+	StaffShiftVisible   bool
+	StaffHoursWeeks     *int16
+	StaffPasswordSignin bool
 }
 
 // The business's own facts, for the account settings screen (M7-05).
@@ -181,7 +183,8 @@ type GetTenantAccountRow struct {
 // described where they are declared; the display sentence lives in internal/handler.
 //
 // staff_shift_visible (00116, M16-45) is the owner's "these are my staff's real shifts" switch,
-// drawn on this screen beside the business's other facts.
+// drawn on this screen beside the business's other facts; staff_password_signin (00118, M16-51) the
+// owner's "staff may sign in to the app with a password" switch.
 func (q *Queries) GetTenantAccount(ctx context.Context, tenantID uuid.UUID) (GetTenantAccountRow, error) {
 	row := q.db.QueryRow(ctx, getTenantAccount, tenantID)
 	var i GetTenantAccountRow
@@ -196,6 +199,7 @@ func (q *Queries) GetTenantAccount(ctx context.Context, tenantID uuid.UUID) (Get
 		&i.CreatedAt,
 		&i.StaffShiftVisible,
 		&i.StaffHoursWeeks,
+		&i.StaffPasswordSignin,
 	)
 	return i, err
 }
@@ -292,6 +296,21 @@ func (q *Queries) GetTenantStaffHoursWeeksForUpdate(ctx context.Context, tenantI
 	var staff_hours_weeks *int16
 	err := row.Scan(&staff_hours_weeks)
 	return staff_hours_weeks, err
+}
+
+const getTenantStaffPasswordSigninForUpdate = `-- name: GetTenantStaffPasswordSigninForUpdate :one
+SELECT staff_password_signin
+FROM tenants
+WHERE id = $1
+FOR UPDATE
+`
+
+// The password sign-in switch BEFORE an owner's change, locked, for the trail's "before" (M16-51).
+func (q *Queries) GetTenantStaffPasswordSigninForUpdate(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getTenantStaffPasswordSigninForUpdate, tenantID)
+	var staff_password_signin bool
+	err := row.Scan(&staff_password_signin)
+	return staff_password_signin, err
 }
 
 const getTenantStaffShiftVisibleForUpdate = `-- name: GetTenantStaffShiftVisibleForUpdate :one
@@ -392,6 +411,28 @@ type SetTenantStaffHoursWeeksParams struct {
 // The owner's My hours setting (M16-30): NULL is off, else 1, 2, 4 or 13 whole weeks (00117's CHECK).
 func (q *Queries) SetTenantStaffHoursWeeks(ctx context.Context, arg SetTenantStaffHoursWeeksParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setTenantStaffHoursWeeks, arg.StaffHoursWeeks, arg.TenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setTenantStaffPasswordSignin = `-- name: SetTenantStaffPasswordSignin :execrows
+UPDATE tenants
+SET staff_password_signin = $1
+WHERE id = $2
+`
+
+type SetTenantStaffPasswordSigninParams struct {
+	StaffPasswordSignin bool
+	TenantID            uuid.UUID
+}
+
+// The owner's "staff may sign in to the app with a password" switch (M16-51, ADR 0051 §2.8, Q56 (b)), and
+// signup.Provision's switching a NEW business on in its registration's transaction. The one column 00118
+// grants on tenants. It opens nothing alone: the business must also be in TAPPA_STAFF_PASSWORD_TENANTS.
+func (q *Queries) SetTenantStaffPasswordSignin(ctx context.Context, arg SetTenantStaffPasswordSigninParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setTenantStaffPasswordSignin, arg.StaffPasswordSignin, arg.TenantID)
 	if err != nil {
 		return 0, err
 	}

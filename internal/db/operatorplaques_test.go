@@ -223,6 +223,13 @@ var opAtVersionSkips = map[int]string{
 		"ACCESS EXCLUSIVE on tenants (DROP COLUMN)",
 	117: "tenants.staff_hours_weeks, its CHECK and tappa_app's UPDATE on it (M16-30) -- no operator object; its Down " +
 		"takes ACCESS EXCLUSIVE on tenants (DROP COLUMN)",
+	118: "employee_passwords, employee_password_links, their resolvers and three columns (M16-51) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on both tables, employee_invites, employees and tenants and refuses " +
+		"while it holds a credential, a link, a password sign-in's invitation or a revoked app sign-in",
+	119: "the validation of employee_invites_origin_known (M16-51) -- no operator object; its Down drops and adds it " +
+		"again NOT VALID under ACCESS EXCLUSIVE on employee_invites",
+	120: "employees_email_idx (M16-51) -- no operator object; a NO TRANSACTION file whose Up and Down are " +
+		"CONCURRENTLY (they cannot run inside a test's transaction)",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

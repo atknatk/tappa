@@ -120,7 +120,7 @@ func TestAppRouter_EveryNonPublicRouteIsUnderAPlainRoot(t *testing.T) {
 		}
 		want := []string{"activate", "admin", "api", "app", "brand", "favicon.ico", "healthz", "oauth", "operator", "readyz", "static", "t"}
 		if on {
-			want = append(want, "dev", "v1", "q", "screen")
+			want = append(want, "dev", "v1", "q", "screen", "staff")
 		}
 		for _, s := range want {
 			if !plainSegs[s] {
@@ -245,7 +245,7 @@ func TestAppRouter_ThePublicNotFoundIsLoggedWithoutItsPath(t *testing.T) {
 	f := buildAppFeatures(t, cfg, false)
 	var buf bytes.Buffer
 	h := appRouter(cfg, slog.New(slog.NewJSONHandler(&buf, nil)), f.activation, f.tap, f.app, f.panel, f.panel.InviteAcceptance(), f.panel.EmailUndo(), f.logos, f.marketing,
-		f.signupFlow, f.resetFlow, f.ready, f.theme, f.operator, f.api, f.oauth, f.devTools, f.appLinks, f.liveScreen)
+		f.signupFlow, f.resetFlow, f.ready, f.theme, f.operator, f.api, f.oauth, f.devTools, f.appLinks, f.liveScreen, f.staffPassword)
 	if got := answerOf(h, http.MethodGet, customerHost, "/lp12canary/x?q=lp12canary"); !got.isThePage() {
 		t.Fatalf("PREMISE: the canary path got %d without the page", got.status)
 	}

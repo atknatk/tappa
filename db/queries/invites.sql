@@ -380,6 +380,23 @@ WHERE tenant_id = @tenant_id
   AND now() < expires_at
 RETURNING id;
 
+-- name: CancelPendingPasswordInvitesForEmployee :many
+-- Retires every spendable invitation of one employee that a PASSWORD SIGN-IN issued (origin
+-- 'password', 00118; M16-52 issues them) and returns their ids (M16-51, ADR 0051 §2.3.5, [A2-A18]).
+-- A new password -- and an employee's deletion request (M16-52) -- must kill the codes the old password
+-- bought: whoever signed in with it before must not finish setting up a phone afterwards. The
+-- employer's invitations are NOT touched (origin 'employer'): a manager's link stays the manager's.
+-- The same one-way stamp and the same three conditions as CancelPendingInvitesForEmployee above.
+UPDATE employee_invites
+SET cancelled_at = now()
+WHERE tenant_id = @tenant_id
+  AND employee_id = @employee_id
+  AND origin = 'password'
+  AND used_at IS NULL
+  AND cancelled_at IS NULL
+  AND now() < expires_at
+RETURNING id;
+
 -- name: LockTenantForInviteLimits :exec
 -- SERIALISE ONE BUSINESS'S E-MAILED INVITATIONS (M10 EM-7B, ADR 0022 §9).
 --

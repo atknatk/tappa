@@ -274,6 +274,8 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// owner-only, stopped by a suspension like the details save beside it.
 		r.Post(accountStaffShiftHref, a.accountStaffShiftSave)
 		r.Post(accountStaffHoursHref, a.accountStaffHoursSave)
+		// M16-51: the owner's "staff may sign in to the app with a password" switch -- the same class.
+		r.Post(accountStaffPasswordHref, a.accountStaffPasswordSave)
 		// 🔴 THE BUSINESS DAY'S TWO PRESSES (M15-07): the review mints a confirmation and
 		// sets its twin cookie -- state -- and the apply rewrites a cutoff that decides how
 		// every later tap of the people it reaches is paired. The business level is
