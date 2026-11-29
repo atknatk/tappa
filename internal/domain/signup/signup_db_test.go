@@ -759,3 +759,34 @@ func TestSignupProvision_TenantIDIsNeverTakenFromTheRequest(t *testing.T) {
 		t.Fatalf("two registrations produced the same admin id (%s)", a.AdminUserID)
 	}
 }
+
+// TestSignupProvision_ANewBusinessIsBornWithTheStaffPasswordSwitchOn pins ADR 0051 §2.8 (Q56 (b)): a
+// business registered from now on is born with tenants.staff_password_signin = true, written by Provision
+// in its own transaction. CONTROL: the column's schema DEFAULT is false, so every business that existed
+// before 00118 stays off until its owner switches it on.
+func TestSignupProvision_ANewBusinessIsBornWithTheStaffPasswordSwitchOn(t *testing.T) {
+	p, data := newProvisionerFixture(t)
+	ctx := context.Background()
+	res, err := provisionDraft(t, p, draftFor(t, StructureSingle, "St Julians"))
+	if err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+	var on bool
+	var schemaDefault string
+	if err := data.WithTenant(ctx, res.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if e := tx.QueryRow(ctx, `SELECT staff_password_signin FROM tenants WHERE id = $1`, res.TenantID).Scan(&on); e != nil {
+			return e
+		}
+		return tx.QueryRow(ctx, `SELECT pg_get_expr(d.adbin, d.adrelid)
+		                           FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+		                          WHERE d.adrelid = 'public.tenants'::regclass AND a.attname = 'staff_password_signin'`).Scan(&schemaDefault)
+	}); err != nil {
+		t.Fatalf("reading back: %v", err)
+	}
+	if !on {
+		t.Fatal("a new business is born with the staff app sign-in switched off")
+	}
+	if schemaDefault != "false" {
+		t.Fatalf("CONTROL: the column's DEFAULT is %q, want false (the existing businesses stay off)", schemaDefault)
+	}
+}

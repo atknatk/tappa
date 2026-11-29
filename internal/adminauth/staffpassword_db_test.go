@@ -132,3 +132,66 @@ func TestStaffPasswords_H51n_AnAddressChangedSinceTheLinkKillsIt(t *testing.T) {
 		t.Fatal("a password was written through a link to a changed address")
 	}
 }
+
+// TestStaffPasswords_H51p_AnExpiredLiveLinkGivesWayToANewOne is [H51-p] through the service: a link that
+// expired unspent and unrevoked still holds the one-live-link index, yet the next request mints a new
+// link (its transaction revokes the expired one first), and the expired link's token sets nothing.
+func TestStaffPasswords_H51p_AnExpiredLiveLinkGivesWayToANewOne(t *testing.T) {
+	sw := newStaffFlowWorld(t)
+	ctx := context.Background()
+	first, err := sw.svc.RequestLinks(ctx, sw.email, nil)
+	if err != nil || len(first.Grants) != 1 {
+		t.Fatalf("the first request: %d grants (%v)", len(first.Grants), err)
+	}
+	old := first.Grants[0]
+	// Two hours old, expired an hour ago: out of the person's hourly budget, still live by the index.
+	sw.w.exec(`UPDATE employee_password_links SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE id = $1`, old.LinkID)
+	if n := sw.w.int(`SELECT count(*) FROM employee_password_links WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL`, old.LinkID); n != 1 {
+		t.Fatal("PREMISE: the expired link is not live by the index")
+	}
+	next, err := sw.svc.RequestLinks(ctx, sw.email, nil)
+	if err != nil || len(next.Grants) != 1 || len(next.Skipped) != 0 {
+		t.Fatalf("[H51-p] a request after the link expired: %d grants, skipped %v (%v); want a new link", len(next.Grants), next.Skipped, err)
+	}
+	if next.Grants[0].LinkID == old.LinkID {
+		t.Fatal("[H51-p] the new grant is the expired link")
+	}
+	if n := sw.w.int(`SELECT count(*) FROM employee_password_links WHERE id = $1 AND revoked_at IS NOT NULL`, old.LinkID); n != 1 {
+		t.Fatal("[H51-p] the expired link was not revoked")
+	}
+	if _, refusal, err := sw.svc.SetPassword(ctx, old.Token, "copper kettle on the shelf"); !errors.Is(err, ErrStaffLinkUnusable) || refusal == nil || refusal.Reason != StaffLinkRefusedDead {
+		t.Fatalf("the expired link set a password: %v (refusal %+v)", err, refusal)
+	}
+	if _, refusal, err := sw.svc.SetPassword(ctx, next.Grants[0].Token, "copper kettle on the shelf"); err != nil || refusal != nil {
+		t.Fatalf("POSITIVE CONTROL: the new link: %v (refusal %+v)", err, refusal)
+	}
+}
+
+// TestStaffPasswords_AWithdrawnLinkLetsThePersonAskAgainAtOnce pins the security lens's LOW finding through
+// the service: a link the outbox would not take (or could not send) is withdrawn, and the person -- who
+// received nothing -- may ask again at once: neither the live link nor their hourly budget stops it.
+// CONTROL: a link merely revoked (the old withdrawal) still spends the hourly budget.
+func TestStaffPasswords_AWithdrawnLinkLetsThePersonAskAgainAtOnce(t *testing.T) {
+	sw := newStaffFlowWorld(t)
+	ctx := context.Background()
+	first, err := sw.svc.RequestLinks(ctx, sw.email, nil)
+	if err != nil || len(first.Grants) != 1 {
+		t.Fatalf("the first request: %d grants (%v)", len(first.Grants), err)
+	}
+	if err := sw.svc.Withdraw(ctx, first.Grants[0]); err != nil {
+		t.Fatalf("withdraw: %v", err)
+	}
+	again, err := sw.svc.RequestLinks(ctx, sw.email, nil)
+	if err != nil || len(again.Grants) != 1 || len(again.Skipped) != 0 {
+		t.Fatalf("asking again after a withdrawn link: %d grants, skipped %v (%v); want a new link", len(again.Grants), again.Skipped, err)
+	}
+	// The withdrawn link is gone: an unknown token (no refusal row -- there is no link to name).
+	if _, refusal, err := sw.svc.SetPassword(ctx, first.Grants[0].Token, "copper kettle on the shelf"); !errors.Is(err, ErrStaffLinkUnusable) || refusal != nil {
+		t.Fatalf("the withdrawn link: %v (refusal %+v), want an unknown link", err, refusal)
+	}
+	sw.w.exec(`UPDATE employee_password_links SET revoked_at = now() WHERE id = $1`, again.Grants[0].LinkID)
+	stopped, err := sw.svc.RequestLinks(ctx, sw.email, nil)
+	if err != nil || len(stopped.Grants) != 0 || len(stopped.Skipped) != 1 || stopped.Skipped[0].Reason != StaffLinkSkipPersonBudget {
+		t.Fatalf("CONTROL: after a revoked link: %d grants, skipped %v (%v); want the person's budget", len(stopped.Grants), stopped.Skipped, err)
+	}
+}
