@@ -377,6 +377,11 @@ func TestMarketing_HandlerHoldsNoStatefulDependency(t *testing.T) {
 		// value "1", no secret, no identity, read by render code only. plainData below refuses
 		// it the day it holds anything else.
 		"handler.appViewCookie": true,
+		// 🔴 bool, ADDED BY M16-55 (businessDeletion), AND THIS IS ITS ARGUMENT: TAPPA_BUSINESS_DELETION,
+		// set once by cmd/tappa (ServeBusinessDeletion), decides only whether /legal/cookies draws the
+		// owner form's step cookie row. A configuration value, not a dependency: it reaches no database,
+		// cookie or audit sink.
+		"bool": true,
 	}
 	for _, v := range []any{pages.SecurityFigures{}, pages.SecurityText{}, pages.ProductFigures{}, pages.ProductText{}, pages.ShareImages{}, appViewCookie{}} {
 		if g := reflect.TypeOf(v); !plainData(g) {

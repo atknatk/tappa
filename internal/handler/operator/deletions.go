@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"reflect"
 	"strconv"
 	"time"
 
@@ -60,18 +59,13 @@ type noErasure struct{}
 func (noErasure) Erase(uuid.UUID, uuid.UUID)   {}
 func (noErasure) Confirm(uuid.UUID, uuid.UUID) {}
 
-// erasureOrNone is New's rule for the notice: a nil interface AND a typed nil inside one (a nil pointer,
-// map, func, chan or slice behind the interface) are the no-op -- calling a method on the latter would
-// panic in the handler after the approval committed (review S4).
+// erasureOrNone is New's rule for the notice: only a nil INTERFACE becomes the no-op. A typed nil inside
+// the interface (a nil *T) is passed through as given -- this package imports no reflect (its import pins,
+// refusedImports), and cmd/tappa hands either the interface nil or M16-61's built eraser (review S4: the
+// comment states the rule rather than promising more).
 func erasureOrNone(e ErasureNotice) ErasureNotice {
 	if e == nil {
 		return noErasure{}
-	}
-	switch v := reflect.ValueOf(e); v.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Func, reflect.Chan, reflect.Slice, reflect.Interface:
-		if v.IsNil() {
-			return noErasure{}
-		}
 	}
 	return e
 }

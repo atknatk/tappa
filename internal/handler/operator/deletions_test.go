@@ -184,14 +184,11 @@ func TestOperatorDeletions_TheErasureNoticeIsNilSafe(t *testing.T) {
 	}
 	e.Erase(uuid.New(), uuid.New())
 	e.Confirm(uuid.New(), uuid.New())
-	// A typed nil behind the interface (review S4): the same no-op, not a panic.
-	var typed *fakeErasure
-	te := operator.ErasureOrNoneForTest(typed)
-	if _, same := te.(*fakeErasure); same {
-		t.Fatal("erasureOrNone kept a typed nil")
+	// A built notice is kept as given.
+	f := &fakeErasure{}
+	if got := operator.ErasureOrNoneForTest(f); got != operator.ErasureNotice(f) {
+		t.Fatal("erasureOrNone replaced a built notice")
 	}
-	te.Erase(uuid.New(), uuid.New())
-	te.Confirm(uuid.New(), uuid.New())
 }
 
 // TestOperatorDeletions_TheConsoleBadgeCountsTheOpenRequests: the console's badge counts the requests
