@@ -61,6 +61,7 @@ var loadErrorVariables = map[string]bool{
 	"TAPPA_APP_APPLE_TEAM_ID":         true,
 	"TAPPA_APP_ANDROID_SIGNER_SHA256": true,
 	"TAPPA_STAFF_PASSWORD_TENANTS":    true,
+	"TAPPA_BUSINESS_DELETION":         true,
 }
 
 // Two fixture values, built into their URLs below so no line of this file is a URL with a credential in

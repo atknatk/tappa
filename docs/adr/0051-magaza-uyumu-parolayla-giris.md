@@ -485,3 +485,23 @@ devralınmadı; metin silinmez"*.
   `unlisted-app-distribution` hiç açılmadı; M16-55'in başlangıcında ilk kez okunur.)
 - **Açık kalan kapılar:** **KF/KM owner kararı** (mağaza üretim gönderiminden önce; Faz H başlığındaki tablo); **Q13** (saklama süresi) ve hukukçunun **K-A onayı** ile **K-D sorusu** (*"adı olmayan bir kayıt hâlâ delil midir?"*) — M16-55'in owner metni, M16-58 ve
   M16-61 bunları bekler.
+
+## 10. Uygulama notu — M16-55 (2026-11-30, migration 00121)
+
+- **§1.17'nin yeniden okuması (M16-55'in başlangıcı, 2026-11-30):** Apple *"Offering account deletion in your app"* sayfası
+  birebir okundu: *"If your process for account deletion is manual or otherwise takes a reasonable amount of time to complete,
+  this is acceptable. Inform the person how long it will take to delete the account and provide a confirmation when the deletion
+  is complete."* · *"If you're legally required to retain some user information, let people know what information will and won't
+  be retained."* · *"Apps not operating in highly regulated industries should not require people to make a phone call, send an
+  email, use a chat support flow, or go through other support flows."* · bir web sayfasına link, silmenin tamamlandığı sayfaya
+  doğrudan gitmeli. K-A / K-D biçimi (talep + 30 gün + saklananı söyleme + onay e-postası, ek doğrulama yok) **uyuyor**; Apple gün
+  sayısı vermez ("reasonable"). Yönergeler sayfasının 5.1.1(v) metni bu okumada kesik geldi — yeniden okuma M16-58'e kalır.
+- **Kararlar, kartın açık bıraktığı yerlerde:** (1) `business_deletion_read` satırını `op_read_deletion_requests` her tüketimde
+  yazar (`op_begin_read`'in `read` satırına ek; boş şekil `operator_audit_log_deletion_read_shape`); (2) `requested_at` §2.9.4'ün
+  INSERT listesindedir ama değerini tetikleyici yazar (`now()`) — CLAUDE.md §6: 30 günü sayan zaman sütununu uygulama yazmaz;
+  (3) `op_reinstate_tenant`'ın no-op yüklemi §2.9.6'nın birebir metnidir (`approved_at IS NOT NULL AND cancelled_at IS NULL`),
+  yani **tamamlanmış** bir silmenin işletmesi de yeniden açılmaz; (4) liste açık talepleri, onayı bekleyen ya da başarısız
+  tamamlanmışları ve son 30 günde kapananları döndürür (en çok 200, en eski önce); (5) silme talebinin alındı e-postası isteyene
+  `personNotices`'in yönetici kipiyle (`PersonNotice.AdminUserID`, `NoticeAdmin`) gider — `TAPPA_INVITE_DELIVERY=email` ile.
+- **Metin:** sayfanın, iki e-postanın, operatör ekranının ve çerez notunun bütün cümleleri *taslaktır* (kullanıcının toplu
+  onayı; owner bölümü ayrıca Q13 ve hukukçu onayı) ve owner bölümü yalnız `TAPPA_BUSINESS_DELETION=on` iken çizilir.

@@ -250,6 +250,13 @@ data:
   # their owners' decision. TestPackaging_TheStaffPasswordListShipsEmpty pins this value.
   TAPPA_STAFF_PASSWORD_TENANTS: ""
 
+  # 🟡 TAPPA_BUSINESS_DELETION — the owner form of "Delete a business account" (/account-deletion; M16-55,
+  # ADR 0051 §2.9.2). EMPTY = off: the page draws only its employee section, the owner form and its POST do
+  # not exist. "on" opens it; any other value stops the boot. It opens only once M16-61's erasure runs in
+  # production (the user's decision, a config PR of its own); emptying it again stops new requests, never
+  # one an operator approved.
+  TAPPA_BUSINESS_DELETION: ""
+
   # (Tappa's own legal texts are published by the platform operator on its own host,
   # /operator/legal -- M10 OP-10, ADR 0020 §7. The customer panel's legal screen and
   # its env allow-list were removed with it; there is no key for it here.)

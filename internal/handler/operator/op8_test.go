@@ -85,6 +85,11 @@ var operatorRoutes = []struct{ method, path string }{
 	{http.MethodPost, "/operator/apps/{id}/rotate"},
 	{http.MethodPost, "/operator/apps/{id}/redirects"},
 	{http.MethodPost, "/operator/apps/{id}/disable"},
+	// M16-55: the business deletion requests (deletions.go).
+	{http.MethodGet, "/operator/deletions"},
+	{http.MethodPost, "/operator/deletions/{id}/approve"},
+	{http.MethodPost, "/operator/deletions/{id}/cancel"},
+	{http.MethodPost, "/operator/deletions/{id}/renotify"},
 }
 
 // tenantOverviewPath, tenantPlaquesPath, tenantBillingPath, tenantVATPath and tenantSuspensionPath
@@ -123,8 +128,11 @@ func mountedPath(v string) bool {
 	return tenantOverviewPath.MatchString(p) || tenantPlaquesPath.MatchString(p) || tenantBillingPath.MatchString(p) ||
 		tenantVATPath.MatchString(p) || holdingMembersPath.MatchString(p) || holdingRemovePath.MatchString(p) ||
 		tenantAPIPath.MatchString(p) || tenantAPIClosePath.MatchString(p) || tenantSuspensionPath.MatchString(p) ||
-		appWritePath.MatchString(p)
+		appWritePath.MatchString(p) || deletionWritePath.MatchString(p)
 }
+
+// deletionWritePath is a concrete path of the deletion requests' three writes (M16-55).
+var deletionWritePath = regexp.MustCompile(`^/operator/deletions/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(approve|cancel|renotify)$`)
 
 // appWritePath is a concrete path of the app registry's three per-app writes (issue #37).
 var appWritePath = regexp.MustCompile(`^/operator/apps/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(rotate|redirects|disable)$`)
@@ -748,7 +756,7 @@ func screens(t *testing.T) map[string]string {
 		"code, locked":       operatorpages.Code(operatorpages.CodeView{Locked: true}),
 		"enroll":             operatorpages.Enroll(operatorpages.EnrollView{AccountID: "x", Key: "ABCD EFGH", URI: "otpauth://totp/x", QR: enrollQR.Bitmap(qrcode.QuietZone), Blob: "b"}),
 		"enroll, re-render":  operatorpages.Enroll(operatorpages.EnrollView{AccountID: "x", Blob: "b", Token: "t", Mismatch: true, WeakPassword: true, CodeRejected: true}),
-		"home":               operatorpages.Home(),
+		"home":               operatorpages.Home(operatorpages.HomeView{DeletionsKnown: true}),
 		"problem":            operatorpages.Problem(operatorpages.ProblemView{Title: "T", Message: "M", Back: "/operator/login", BackLabel: "B"}),
 		"problem, signed in": operatorpages.Problem(operatorpages.ProblemView{Title: "T", Message: "M", SignedIn: true}),
 		"tenant screen":      operatorpages.TenantScreen("Plaques", name, tabs, operatorpages.TabPlaques),
@@ -793,6 +801,17 @@ func screens(t *testing.T) map[string]string {
 		"holdings, added":                         operatorpages.Holdings(holdingsAdded),
 		"holdings, not added":                     operatorpages.Holdings(holdingsNotAdded),
 		"holdings, unnamed":                       operatorpages.Holdings(holdingsUnnamed),
+		// M16-55: the deletion requests, empty and with one row of each state that carries an action.
+		"deletion requests, empty": operatorpages.DeletionRequests(operatorpages.DeletionRequestsView{}),
+		"deletion requests": operatorpages.DeletionRequests(operatorpages.DeletionRequestsView{Notice: "N", Rows: []operatorpages.DeletionRequestRow{
+			{ID: "71000000-0000-4000-8000-000000000001", TenantID: "71000000-0000-4000-8000-0000000000a1", TenantName: "Kebab", RequestedOn: "1 December 2026",
+				Status: "Waiting for approval — 30 days left", ApprovePath: "/operator/deletions/71000000-0000-4000-8000-000000000001/approve",
+				CancelPath: "/operator/deletions/71000000-0000-4000-8000-000000000001/cancel"},
+			{ID: "71000000-0000-4000-8000-000000000002", TenantID: "71000000-0000-4000-8000-0000000000a2", TenantName: "Bar", RequestedOn: "1 November 2026",
+				Status: "Approved, not completed — 2 days overdue", Overdue: true,
+				RenotifyPath: "/operator/deletions/71000000-0000-4000-8000-000000000002/renotify", RenotifyLabel: "Run the erasure",
+				CancelPath: "/operator/deletions/71000000-0000-4000-8000-000000000002/cancel"},
+		}}),
 		// Issue #37: the app registry, one live and one turned-off app.
 		"apps": operatorpages.Apps(operatorpages.AppsView{Scopes: []operatorpages.AppScopeOption{{Word: "timesheets:read", Label: "Read the hours"}},
 			Apps: []operatorpages.AppRow{
@@ -835,7 +854,7 @@ var operatorNavHrefs = []string{"/operator", "/operator/tenants", "/operator/hol
 // page, which is no section.
 func navCurrentOf(render string) string {
 	switch {
-	case render == "home", render == "apps":
+	case render == "home", render == "apps", strings.HasPrefix(render, "deletion requests"):
 		return "/operator"
 	case render == "problem, signed in":
 		return ""
@@ -896,10 +915,11 @@ func TestOperatorScreens_EveryOneWearsTheOperatorChrome(t *testing.T) {
 		"tenant VAT": true, "tenant VAT, never asked": true, "tenant VAT, no answer": true, "tenant VAT, not found": true,
 		"tenant VAT, odd number": true, "tenant VAT, a notice": true,
 		"holdings": true, "holdings, empty": true, "holdings, past the end": true, "holdings, added": true,
-		"holdings, not added": true, "holdings, unnamed": true, "apps": true}
+		"holdings, not added": true, "holdings, unnamed": true, "apps": true,
+		"deletion requests": true, "deletion requests, empty": true} // M16-55
 	all := screens(t)
-	if len(all) != 50 || len(signedIn) != 41 {
-		t.Fatalf("PREMISE: %d render(s), %d signed in; the comment says 50 and 41", len(all), len(signedIn))
+	if len(all) != 52 || len(signedIn) != 43 {
+		t.Fatalf("PREMISE: %d render(s), %d signed in; the comment says 52 and 43", len(all), len(signedIn))
 	}
 	oneTenant, withCurrent := 0, 0
 	for name, html := range all {
@@ -1000,8 +1020,8 @@ func TestOperatorScreens_EveryOneWearsTheOperatorChrome(t *testing.T) {
 			t.Errorf("%s: the sub-nav's current tabs are %v (%d aria-current), want exactly %q", name, cur, strings.Count(seg, "aria-current"), tab)
 		}
 	}
-	if oneTenant != 19 || withCurrent != 40 {
-		t.Fatalf("PREMISE: %d one-tenant render(s), %d with a current section; the comment says 19 and 40", oneTenant, withCurrent)
+	if oneTenant != 19 || withCurrent != 42 { // 42 since M16-55's two deletion request renders (the console's section)
+		t.Fatalf("PREMISE: %d one-tenant render(s), %d with a current section; the comment says 19 and 42", oneTenant, withCurrent)
 	}
 }
 
@@ -1169,8 +1189,8 @@ func TestOperatorScreens_CarryNoPanelShellAndNoTenantBrand(t *testing.T) {
 		return out
 	}
 	all := screens(t)
-	if len(all) != 50 {
-		t.Fatalf("PREMISE: %d render(s), the comment says 50", len(all))
+	if len(all) != 52 { // 52 since M16-55's two deletion request renders
+		t.Fatalf("PREMISE: %d render(s), the comment says 52", len(all))
 	}
 	for name, html := range all {
 		if got := found(html, panelMarkers); len(got) != 0 {
@@ -1559,7 +1579,7 @@ func TestHostGate_AnOperatorHostThatIsACustomerHostServesOnlyTheOperator(t *test
 		t.Fatalf("PREMISE: %s is not an ingress host any more; pick one that is", collide)
 	}
 	g := newRig(t)
-	s, err := operator.New(g.auth, g.store, g.store, g.store, g.store, g.store, g.store, g.store, g.store, g.apps, testSecrets, g.vies, g.texts, collide,
+	s, err := operator.New(g.auth, g.store, g.store, g.store, g.store, g.store, g.store, g.store, g.store, g.apps, noDeletions{}, testSecrets, g.vies, g.texts, nil, collide,
 		opBase, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

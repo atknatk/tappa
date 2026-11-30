@@ -246,7 +246,7 @@ func newSurfRig(t *testing.T) *surfRig {
 	}
 	g.comparisons, g.digests = operatorauth.CountWork(a)
 	s, err := operator.New(a, surfLegal{}, surfTenants{}, surfTenants{}, surfTenants{}, surfTenants{}, surfTenants{}, surfTenants{}, surfTenants{},
-		surfApps{}, surfSecrets, surfVIES{}, surfLegal{}, surfHost, "https://taptime.mt", log)
+		surfApps{}, surfDeletions{}, surfSecrets, surfVIES{}, surfLegal{}, nil, surfHost, "https://taptime.mt", log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,6 +508,22 @@ func (surfApps) SetOAuthClientRedirects(context.Context, string, uuid.UUID, []st
 	return db.ErrOperatorRefused
 }
 func (surfApps) DisableOAuthClient(context.Context, string, uuid.UUID) error {
+	return db.ErrOperatorRefused
+}
+
+// surfDeletions is the operator surface's business deletion store (M16-55): no request, every write refused.
+type surfDeletions struct{}
+
+func (surfDeletions) DeletionRequests(context.Context, string) ([]db.DeletionRequestRow, error) {
+	return nil, nil
+}
+func (surfDeletions) ApproveBusinessDeletion(context.Context, string, uuid.UUID, uuid.UUID) error {
+	return db.ErrOperatorRefused
+}
+func (surfDeletions) CancelBusinessDeletion(context.Context, string, uuid.UUID, uuid.UUID) error {
+	return db.ErrOperatorRefused
+}
+func (surfDeletions) RenotifyBusinessDeletion(context.Context, string, uuid.UUID, uuid.UUID) error {
 	return db.ErrOperatorRefused
 }
 

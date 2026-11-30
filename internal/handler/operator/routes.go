@@ -122,6 +122,11 @@ func (s *Surface) mount(r chi.Router) {
 			r.Post("/apps/{id}/rotate", s.rotateAppSecret)
 			r.Post("/apps/{id}/redirects", s.setAppRedirects)
 			r.Post("/apps/{id}/disable", s.disableApp)
+			// The business deletion requests (M16-55, ADR 0051 §2.9.6; deletions.go).
+			r.Get("/deletions", s.deletionsPage)
+			r.Post("/deletions/{id}/approve", s.approveDeletion)
+			r.Post("/deletions/{id}/cancel", s.cancelDeletion)
+			r.Post("/deletions/{id}/renotify", s.renotifyDeletion)
 		})
 	})
 }

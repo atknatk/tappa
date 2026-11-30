@@ -322,3 +322,29 @@
 --   SELECT client_id, name, redirect_uris, allowed_scopes, secret_hint, secret_rotated_at,
 --          created_at, created_by, created_by_name, disabled_at
 --   FROM public.op_read_oauth_clients($1, $2, $3, $4);
+
+-- ============================================================================
+-- M16-55 (migration 00121; ADR 0051 §2.9.6): the business deletion requests. Three one-phase void
+-- writes and one two-phase read, mirrored by internal/db/operatordeletion.go. Each write: $2 the
+-- tenant, $3 the request (NULL is refused with 22023); the operator's row naming the tenant on EVERY
+-- accepted call; the effect only by the request's state (the state filters are the locking reads'
+-- WHEREs), lock order the request row, then tenants.
+--
+-- ApproveBusinessDeletion -- an open request: approved_at, and while the tenant is not suspended the
+-- suspension (customer_request) with the tenant's 'tenant.suspended' row.
+--   SELECT public.op_approve_business_deletion($1, $2, $3);
+--
+-- CancelBusinessDeletion -- a request neither cancelled nor completed: cancelled_at (the trigger clears
+-- confirm_to), and when it was approved and the reason is still customer_request the suspension lifted
+-- with the tenant's 'tenant.reinstated' row.
+--   SELECT public.op_cancel_business_deletion($1, $2, $3);
+--
+-- RenotifyBusinessDeletion -- the operator's 'business_deletion_renotified' row, nothing else.
+--   SELECT public.op_renotify_business_deletion($1, $2, $3);
+--
+-- ReadDeletionRequests -- phase one is BeginOperatorRead with kind 'deletion_requests' and {}; phase two
+-- consumes the ticket, writes the 'business_deletion_read' row and returns the list, oldest first, never
+-- the confirmation address.
+--   SELECT id, tenant_id, tenant_name, requested_at, approved_at, completed_at, cancelled_at,
+--          confirm_pending, confirm_attempts, days_left
+--   FROM public.op_read_deletion_requests($1, $2);

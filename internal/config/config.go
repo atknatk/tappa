@@ -195,6 +195,14 @@ type Config struct {
 	// malformed value stops the boot (an optional value that is SET and wrong is not "unset").
 	StaffPasswordTenants StaffPasswordTenants
 
+	// BusinessDeletion is TAPPA_BUSINESS_DELETION (M16-55, ADR 0051 §2.9.2): the owner form of the
+	// "Delete a business account" page (/account-deletion). EMPTY or unset (the shipped value) is off: the
+	// page draws its employee section alone, the owner form and its POST do not exist and no password is
+	// compared. "on" opens it. Any other value stops the boot (TAPPA_INVITE_DELIVERY's closed-set rule).
+	// It opens only once M16-61's erasure runs in production; emptying it again stops NEW requests and
+	// nothing an operator approved (§2.9.2, B4-rollback). Configuration, not a secret.
+	BusinessDeletion bool
+
 	// ResetDelivery names the transport that carries an admin password-reset link
 	// to the administrator's own address (M7-04 phase B, TAPPA_RESET_DELIVERY):
 	// ResetDeliveryNone or ResetDeliveryEmail. Since M10 EM-9 the same value decides
@@ -567,6 +575,9 @@ func Load() (*Config, error) {
 	if c.StaffPasswordTenants, err = ParseStaffPasswordTenants(os.Getenv(EnvStaffPasswordTenants)); err != nil {
 		push(err)
 	}
+	if c.BusinessDeletion, err = BusinessDeletionFlag(os.Getenv(EnvBusinessDeletion)); err != nil {
+		push(err)
+	}
 	for _, err := range sandboxSettings(c) {
 		push(err)
 	}
@@ -696,6 +707,26 @@ const (
 	EnvAppAppleTeamID         = "TAPPA_APP_APPLE_TEAM_ID"
 	EnvAppAndroidSignerSHA256 = "TAPPA_APP_ANDROID_SIGNER_SHA256"
 )
+
+// EnvBusinessDeletion is the business deletion owner form's switch (M16-55; Config.BusinessDeletion);
+// BusinessDeletionOn is its one value besides empty.
+const (
+	EnvBusinessDeletion = "TAPPA_BUSINESS_DELETION"
+	BusinessDeletionOn  = "on"
+)
+
+// BusinessDeletionFlag parses TAPPA_BUSINESS_DELETION: empty is off, "on" is on, anything else is an
+// error that does not repeat the value (ADR 0051 §2.9.2's syntax).
+func BusinessDeletionFlag(v string) (bool, error) {
+	switch v {
+	case "":
+		return false, nil
+	case BusinessDeletionOn:
+		return true, nil
+	}
+	return false, fmt.Errorf("%s: must be empty or %q (ADR 0051 §2.9.2). The value is not repeated here",
+		EnvBusinessDeletion, BusinessDeletionOn)
+}
 
 // EnvStaffPasswordTenants is the staff password sign-in's list (M16-51; Config.StaffPasswordTenants).
 const EnvStaffPasswordTenants = "TAPPA_STAFF_PASSWORD_TENANTS"

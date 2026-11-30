@@ -7,8 +7,9 @@ package handler
 // the app's view cookie (appview.go, the review round of 2026-11-28) keeps it once the wizard's own
 // cookies have run out.
 //
-// /account-deletion (M16-55's page, ADR 0051 §2.9) does not exist yet: when it is mounted, its
-// ?client=app render joins appModeRenders and so [H54-a] (the M16-54 card names it there).
+// /account-deletion (M16-55's page, ADR 0051 §2.9) is held to [H54-a] by its own test
+// (accountdeletion_test.go, TestAccountDeletion_TheAppsRenderLinksOnlyInsideTheClosedSet): it was born
+// after 3e51b5be, so it has no pre-change golden and is not one of appModeRenders.
 //
 // [H54-b] WITHOUT THE FLAG EVERY PAGE IS THE GOLDEN. testdata/appmode-golden/ holds one file per
 // render of appModeRenders(t, false), WRITTEN FROM 3e51b5be, BEFORE ANY M16-54 CHANGE: a golden
@@ -34,6 +35,10 @@ package handler
 //     used to keep them), so without the flag that request IS a cookie-less one and is held to
 //     signup-problem-nocookie's golden (appModeRender.golden). The deleted file was byte for byte
 //     signup-problem-restart.golden, which stays, so no page lost its golden.
+//
+// M16-55 (2026-11-30) REPLACED legal-cookies.golden once more: the cookie notice gained the step cookie of
+// "Delete a business account" (tappa_account_deletion). Measured against the previous golden: two pure
+// insertions, the row in the table (10 stored lines) and its phone card (16); nothing else moved.
 
 import (
 	"bytes"
@@ -341,7 +346,11 @@ func appModeLinkProblems(name, body string) []string {
 		}
 	}
 	for _, m := range appModeActionRE.FindAllStringSubmatch(body, -1) {
-		if a := html.UnescapeString(m[1]); a != signupPath && !strings.HasPrefix(a, signupPath+"/") {
+		a := html.UnescapeString(m[1])
+		if strings.HasPrefix(name, "account-deletion") && a == "/account-deletion?client=app" {
+			continue // M16-55: the page's own owner form, with the flag
+		}
+		if a != signupPath && !strings.HasPrefix(a, signupPath+"/") {
 			out = append(out, name+": a form posting to "+a)
 		}
 	}
@@ -600,14 +609,14 @@ func TestAppMode_TheFlagLoosensNoCheck(t *testing.T) {
 
 // TestAppMode_OnlyRenderCodeReadsTheFlag [H54-c]: in this package's product code the app's view
 // cookie (appViewed, appViewCookieName) and the query flag (pages.AppClientRequested) are read in
-// exactly two functions, both of which only choose how a page is drawn -- Signup.appMode and
+// exactly three functions, each of which only chooses how a page is drawn -- Signup.appMode, AccountDeletion.appMode (M16-55) and
 // Marketing.legal -- besides the cookie's own file and the cookie notice's row. A check that started
 // reading either would appear here.
 func TestAppMode_OnlyRenderCodeReadsTheFlag(t *testing.T) {
 	t.Parallel()
 	allowed := map[string]map[string]bool{
-		"appViewed":          {"(*Signup).appMode": true, "(*Marketing).legal": true},
-		"AppClientRequested": {"(*Signup).appMode": true, "(*Marketing).legal": true},
+		"appViewed":          {"(*Signup).appMode": true, "(*Marketing).legal": true, "(*AccountDeletion).appMode": true},
+		"AppClientRequested": {"(*Signup).appMode": true, "(*Marketing).legal": true, "(*AccountDeletion).appMode": true},
 		"appViewCookieName":  {"cookieNotice": true},
 	}
 	found := map[string]map[string]bool{}

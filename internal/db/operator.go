@@ -902,6 +902,8 @@ var operatorAuditKinds = [...]OperatorAuditKind{
 	OperatorAuditTenantSuspended, OperatorAuditTenantReinstated,
 	OperatorAuditOAuthClientRegistered, OperatorAuditOAuthClientSecretRotated,
 	OperatorAuditOAuthClientRedirectsChanged, OperatorAuditOAuthClientDisabled,
+	OperatorAuditBusinessDeletionRead, OperatorAuditBusinessDeletionApproved,
+	OperatorAuditBusinessDeletionCancelled, OperatorAuditBusinessDeletionRenotified,
 }
 
 // OperatorAuditKinds returns the closed set of audit kinds, in the CHECK's order -- a fresh

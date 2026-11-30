@@ -228,8 +228,8 @@ func authenticator(t *testing.T) *operatorauth.Authenticator {
 // paths with the router's own 404 bytes (its hostGate), and the customer routes are
 // unchanged. CONTROL: the same surface on the operator host serves its sign-in.
 func TestSurface_ConfiguredAnswersOnlyOnTheOperatorHost(t *testing.T) {
-	s, err := operator.New(authenticator(t), noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noApps{}, testSecrets, noVIES{},
-		noTexts{}, "ops.taptime.mt", "https://taptime.mt", slog.New(slog.DiscardHandler))
+	s, err := operator.New(authenticator(t), noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noApps{}, noDeletions{}, testSecrets, noVIES{},
+		noTexts{}, nil, "ops.taptime.mt", "https://taptime.mt", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,12 +302,12 @@ func TestSurface_NewRefusesWhatAConfiguredSurfaceNeeds(t *testing.T) {
 		"a base URL with no scheme":    {a, n, n, n, n, n, n, n, n, p, k, v, noTexts{}, "ops.taptime.mt", "taptime.mt", log},
 		"a base URL of another scheme": {a, n, n, n, n, n, n, n, n, p, k, v, noTexts{}, "ops.taptime.mt", "ftp://taptime.mt", log},
 	} {
-		if s, err := operator.New(c.auth, c.store, c.tenants, c.plaques, c.audit, c.billing, c.vat, c.holdings, c.susp, c.apps, c.secrets, c.vies, c.texts, c.host,
+		if s, err := operator.New(c.auth, c.store, c.tenants, c.plaques, c.audit, c.billing, c.vat, c.holdings, c.susp, c.apps, noDeletions{}, c.secrets, c.vies, c.texts, nil, c.host,
 			c.url, c.log); err == nil || s != nil {
 			t.Errorf("%s: New built a configured surface", name)
 		}
 	}
-	if s, err := operator.New(a, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noApps{}, testSecrets, noVIES{}, noTexts{},
+	if s, err := operator.New(a, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noApps{}, noDeletions{}, testSecrets, noVIES{}, noTexts{}, nil,
 		"ops.taptime.mt", "https://taptime.mt", log); err != nil || s == nil {
 		t.Fatalf("CONTROL: a complete configuration was refused: %v", err)
 	}
@@ -325,8 +325,8 @@ func TestSurface_NewRefusesWhatAConfiguredSurfaceNeeds(t *testing.T) {
 // same router does write its record (the log is live), and the configured surface's 404
 // is recorded as usual (the exemption is the 503's, not the prefix's).
 func TestSurface_ItsDesigned503IsNotAnAlertEvent(t *testing.T) {
-	configured, err := operator.New(authenticator(t), noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noApps{}, testSecrets, noVIES{},
-		noTexts{}, "ops.taptime.mt", "https://taptime.mt", slog.New(slog.DiscardHandler))
+	configured, err := operator.New(authenticator(t), noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noStore{}, noApps{}, noDeletions{}, testSecrets, noVIES{},
+		noTexts{}, nil, "ops.taptime.mt", "https://taptime.mt", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

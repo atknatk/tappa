@@ -570,6 +570,15 @@ var (
 			"so a wrong click changes nothing. Nothing was changed.",
 		Back: pathApps, BackLabel: "Back to the apps", SignedIn: true,
 	}
+	// M16-55 (deletions.go): the business deletion requests' three. ⚠️ DRAFT WORDING, pending the user's approval.
+	problemDeletionsUnreadable = operatorpages.ProblemView{Title: "The deletion requests could not be read",
+		Message: "Nothing was changed. Try again in a moment.", Back: pathConsole, BackLabel: "Back to the console", SignedIn: true}
+	problemDeletionUnknown = operatorpages.ProblemView{Title: "No such deletion request",
+		Message: "The list does not hold a request with that id. Nothing was changed.", Back: pathDeletions,
+		BackLabel: "Back to the deletion requests", SignedIn: true}
+	problemDeletionNotConfirmed = operatorpages.ProblemView{Title: "The change was not confirmed",
+		Message: "The database did not confirm it. Read the list to see what it holds.", Back: pathDeletions,
+		BackLabel: "Back to the deletion requests", SignedIn: true}
 )
 
 // problemPages lists the variables above and problemTooMany(false) and (true), for the
@@ -593,5 +602,6 @@ func problemPages() []operatorpages.ProblemView {
 		problemReinstateUnconfirmed, problemSuspendNotConfirmed, problemReinstateNotConfirmed,
 		problemAppsUnreadable, problemAppFormTooLarge, problemAppNotAnID, problemAppNotSaved,
 		problemAppRotateUnconfirmed, problemAppDisableUnconfirmed,
+		problemDeletionsUnreadable, problemDeletionUnknown, problemDeletionNotConfirmed,
 	}
 }

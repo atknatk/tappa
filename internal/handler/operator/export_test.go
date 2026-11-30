@@ -162,3 +162,6 @@ func SuspensionWordsForTest() map[db.SuspensionReason]string {
 	}
 	return out
 }
+
+// ErasureOrNoneForTest is deletions.go's erasureOrNone (M16-55): nil becomes the no-op notice.
+func ErasureOrNoneForTest(e ErasureNotice) ErasureNotice { return erasureOrNone(e) }

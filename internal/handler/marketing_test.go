@@ -2687,6 +2687,8 @@ var cookieWriters = map[string]cookieWriter{
 	"tappa_app_view": {[]string{"internal", "handler", "appview.go"}, "set"},
 	// M16-51: the staff app password page's link cookie, its own writer (its own Path, the page).
 	"tappa_staff_password_link": {[]string{"internal", "handler", "staffpassword.go"}, "setLink"},
+	// M16-55: "Delete a business account"'s step cookie.
+	"tappa_account_deletion": {[]string{"internal", "handler", "accountdeletion.go"}, "setStep"},
 }
 
 var (
@@ -2796,6 +2798,7 @@ func TestCookieNotice_FlagsAndScopeMatchTheCookieTheCodeWrites(t *testing.T) {
 			"appViewCookiePath": appViewCookiePath,
 			// M16-51. The staff app password LINK cookie, scoped to its own page.
 			"staffPasswordPagePath": staffPasswordPagePath,
+			"accountDeletionPath":   accountDeletionPath,
 		}[attrs["Path"]]
 		if wantPath == "" {
 			t.Errorf("%s: %s writes Path: %s, which this test cannot resolve. Resolve it here "+

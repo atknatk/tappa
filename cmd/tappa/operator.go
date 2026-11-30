@@ -43,6 +43,11 @@ const (
 // TestOperatorWiring_ThePoolReachesOnlyTheAuthenticator reads the three functions' syntax
 // trees for exactly that.
 //
+// erasure is the business deletion's notice (M16-55, ADR 0051 §2.9.7): the one interface the operator side
+// hands an id pair to after an approval or "Run the erasure". It travels like texts, from run() into the
+// surface (openOperatorSurface -> configuredSurface -> operator.New), never the other way and never with a
+// pool; run() passes the nil-safe empty default until M16-61 gives the eraser.
+//
 // texts is the customer side's legal snapshot (internal/domain/legal.Store, on
 // tappa_app's pool) -- the SAME store the public pages read (the wiring test pins one
 // legal.NewStore in the command): the operator's legal screen refreshes it after a
@@ -79,7 +84,8 @@ const (
 //     Those are a configuration that is present and dangerous or broken, and must be
 //     loud -- the customer pool's rule; with the Deployment's maxUnavailable: 0 the
 //     previous pod keeps serving while the new one refuses.
-func openOperatorSurface(ctx context.Context, cfg *config.Config, texts operator.LegalTexts, vies viesChecker, log *slog.Logger) (*operator.Surface, func(), error) {
+func openOperatorSurface(ctx context.Context, cfg *config.Config, texts operator.LegalTexts, vies viesChecker, erasure operator.ErasureNotice,
+	log *slog.Logger) (*operator.Surface, func(), error) {
 	if !cfg.OperatorSurfaceConfigured() {
 		log.Info("operator surface is off: no TAPPA_OPERATOR_* variable is set, so /operator answers 503 and the customer product is unaffected",
 			operatorSurfaceKey, operatorSurfaceOff)
@@ -97,7 +103,7 @@ func openOperatorSurface(ctx context.Context, cfg *config.Config, texts operator
 	if err != nil {
 		return nil, nil, err
 	}
-	surface, err := configuredSurface(pool, texts, vies, cfg, log)
+	surface, err := configuredSurface(pool, texts, vies, erasure, cfg, log)
 	if err != nil {
 		pool.Close()
 		return nil, nil, err
@@ -123,6 +129,7 @@ type operatorStore interface {
 	operator.HoldingStore
 	operator.SuspensionStore
 	operator.OAuthClientStore
+	operator.DeletionRequestStore
 }
 
 // viesChecker is what this command needs of the sign-up wizard's VIES client
@@ -172,7 +179,8 @@ func viesForOperator(vies viesChecker) operator.VATChecker {
 // It is split from openOperatorSurface so the configured path can be driven without a
 // tappa_operator login (that role is NOLOGIN on a development database); store is
 // openOperatorSurface's pool in production.
-func configuredSurface(store operatorStore, texts operator.LegalTexts, vies viesChecker, cfg *config.Config, log *slog.Logger) (*operator.Surface, error) {
+func configuredSurface(store operatorStore, texts operator.LegalTexts, vies viesChecker, erasure operator.ErasureNotice, cfg *config.Config,
+	log *slog.Logger) (*operator.Surface, error) {
 	auth, err := operatorAuthenticator(store, cfg, log)
 	if err != nil {
 		return nil, err
@@ -181,8 +189,8 @@ func configuredSurface(store operatorStore, texts operator.LegalTexts, vies vies
 	if err != nil {
 		return nil, err
 	}
-	surface, err := operator.New(auth, store, store, store, store, store, store, store, store, store, secrets, viesForOperator(vies),
-		texts, cfg.OperatorHost, cfg.BaseURL, log)
+	surface, err := operator.New(auth, store, store, store, store, store, store, store, store, store, store, secrets, viesForOperator(vies),
+		texts, erasure, cfg.OperatorHost, cfg.BaseURL, log)
 	if err != nil {
 		return nil, err
 	}

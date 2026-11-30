@@ -23,6 +23,11 @@ func (f fakeNoticeDirectory) NoticePerson(context.Context, uuid.UUID, uuid.UUID)
 	return f.who, nil
 }
 
+// NoticeAdmin answers the same recipient for an administrator's notice (M16-55).
+func (f fakeNoticeDirectory) NoticeAdmin(context.Context, uuid.UUID, uuid.UUID) (adminauth.StaffNoticeRecipient, error) {
+	return f.who, nil
+}
+
 // exemptRelay records SendExempt's messages.
 type exemptRelay struct {
 	mu   sync.Mutex

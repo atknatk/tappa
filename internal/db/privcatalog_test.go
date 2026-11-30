@@ -264,7 +264,12 @@ SELECT line FROM (
 // columns -- employees (id, tenant_id, email, status, created_at, app_signin_revoked_at), employee_passwords
 // (tenant_id, employee_id, digest, set_email), tenants (created_at, suspended_at, staff_password_signin),
 // employee_invites (origin) -- and staff_password_signin on tappa_app's tenants UPDATE line; 00119 and
-// 00120 change no privilege
+// 00120 change no privilege; 00121 -- M16-55, ADR 0051 §2.9.4, §2.9.6 -- added business_deletion_requests (the
+// RLS five; tappa_app SELECT, INSERT five, UPDATE completed_at, confirm_to, confirm_attempts, no DELETE;
+// tappa_opdefiner SELECT and UPDATE approved_at, cancelled_at -- that definer's only grant on the table, ADR
+// 0021 §1 "Tutar"), its INVOKER one-way trigger function (execute=-) and the four op_* of the requests
+// (EXECUTE tappa_operator); CREATE OR REPLACE of op_begin_read, op_read_audit and op_reinstate_tenant keeps
+// their owners and ACLs
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -347,6 +352,9 @@ column audit_log tappa_app INSERT id,tenant_id,actor_id,action,target,detail
 column audit_log tappa_identitydefiner INSERT tenant_id,actor_id,action,target,detail
 column audit_log tappa_opdefiner INSERT tenant_id,actor_id,action,target,detail,at
 column billing_periods tappa_opdefiner SELECT tenant_id,period_month,period_from,period_to,timezone,plan,free_period,employee_count,unstamped_employees,unit_price,currency,amount_due,closed_at
+column business_deletion_requests tappa_app INSERT id,tenant_id,requested_by,requested_at,confirm_to
+column business_deletion_requests tappa_app UPDATE completed_at,confirm_to,confirm_attempts
+column business_deletion_requests tappa_opdefiner UPDATE approved_at,cancelled_at
 column employee_invites tappa_app UPDATE used_at,cancelled_at,consented_at,consent_binding_hash
 column employee_invites tappa_resolver SELECT id,tenant_id,employee_id,code_hash,expires_at,used_at,cancelled_at,origin
 column employee_password_links tappa_app INSERT tenant_id,employee_id,token_hash,link_email,expires_at
@@ -479,6 +487,7 @@ function admin_users_guard_identity_credentials() owner=tappa_owner definer=fals
 function api_keys_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_devices_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_request_nonces_consumption_is_one_way() owner=tappa_owner definer=false execute=-
+function business_deletion_requests_state_is_one_way() owner=tappa_owner definer=false execute=-
 function feed_open_counter() owner=tappa_feedwriter definer=true execute=tappa_feedwriter
 function holding_advance_tag_counter(character,integer) owner=tappa_holdingdefiner definer=true execute=tappa_app,tappa_holdingdefiner
 function holding_directory(timestamp with time zone,uuid) owner=tappa_holdingdefiner definer=true execute=tappa_app,tappa_holdingdefiner
@@ -529,7 +538,9 @@ function oauth_codes_spending_is_one_way() owner=tappa_owner definer=false execu
 function oauth_grants_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function oauth_tokens_state_is_one_way() owner=tappa_owner definer=false execute=-
 function op_add_holding_member(text,uuid,uuid) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
+function op_approve_business_deletion(text,uuid,uuid) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_begin_read(text,text,jsonb) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
+function op_cancel_business_deletion(text,uuid,uuid) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_close_session(text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_complete_enrollment(uuid,text,text,bytea,bigint,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_create_holding(text,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
@@ -539,6 +550,7 @@ function op_enable_tenant_api(text,uuid,text) owner=tappa_opdefiner definer=true
 function op_open_session(uuid,text,bigint) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_publish_legal(text,text,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_read_audit(text,text,text,integer,integer) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
+function op_read_deletion_requests(text,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_read_holdings(text,text,integer,integer) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_read_legal_versions(text,text,integer,integer) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_read_oauth_clients(text,text,integer,integer) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
@@ -552,6 +564,7 @@ function op_record_vat_check(text,uuid,text,boolean) owner=tappa_opdefiner defin
 function op_register_oauth_client(text,text,text[],text[],text,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_reinstate_tenant(text,uuid) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_remove_holding_member(text,uuid,uuid) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
+function op_renotify_business_deletion(text,uuid,uuid) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_rotate_oauth_client_secret(text,uuid,text,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_set_oauth_client_redirects(text,uuid,text[]) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_suspend_tenant(text,uuid,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
@@ -618,6 +631,7 @@ rel app_devices r owner=tappa_owner rls=enable,force
 rel app_request_nonces r owner=tappa_owner rls=enable,force
 rel audit_log r owner=tappa_owner rls=enable,force
 rel billing_periods r owner=tappa_owner rls=enable,force
+rel business_deletion_requests r owner=tappa_owner rls=enable,force
 rel departments r owner=tappa_owner rls=enable,force
 rel employee_invites r owner=tappa_owner rls=enable,force
 rel employee_password_links r owner=tappa_owner rls=enable,force
@@ -674,6 +688,8 @@ table api_idempotency tappa_app DELETE
 table app_request_nonces tappa_app DELETE
 table audit_log tappa_app SELECT
 table billing_periods tappa_app SELECT,INSERT
+table business_deletion_requests tappa_app SELECT
+table business_deletion_requests tappa_opdefiner SELECT
 table departments tappa_app SELECT,INSERT,UPDATE,DELETE
 table employee_invites tappa_app SELECT,INSERT
 table employee_password_links tappa_app DELETE

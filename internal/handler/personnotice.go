@@ -52,24 +52,49 @@ type personNoticeKind string
 // personNoticePasswordSet is "your app password was set" (M16-51).
 const personNoticePasswordSet personNoticeKind = "password_set"
 
+// personNoticeBusinessDeletionRequested is the receipt of an owner's request to delete the business
+// (M16-55, ADR 0051 §2.9.5): addressed to the requesting ADMINISTRATOR (PersonNotice.AdminUserID), not to
+// an employee -- its letter row says so (admin).
+const personNoticeBusinessDeletionRequested personNoticeKind = "business_deletion_requested"
+
 // The "password set" notice's audit actions.
 const (
 	ActionStaffPasswordNoticeSent        = "staff.password_notice.sent"
 	ActionStaffPasswordNoticeUndelivered = "staff.password_notice.undelivered"
 )
 
+// The business deletion receipt's audit actions (target = the requesting admin_users row).
+const (
+	ActionBusinessDeletionReceiptSent        = "tenant.deletion_receipt.sent"
+	ActionBusinessDeletionReceiptUndelivered = "tenant.deletion_receipt.undelivered"
+)
+
 type personNoticeLetter struct {
 	sent, undelivered string
-	render            func(ctx context.Context, baseURL string, r adminauth.StaffNoticeRecipient) (mail.Message, error)
+	// admin says the notice's person is an administrator (AdminUserID, read by NoticeAdmin), not an
+	// employee (EmployeeID, read by NoticePerson).
+	admin  bool
+	render func(ctx context.Context, baseURL string, r adminauth.StaffNoticeRecipient, n PersonNotice) (mail.Message, error)
 }
 
 var personNoticeLetters = map[personNoticeKind]personNoticeLetter{
 	personNoticePasswordSet: {
 		sent:        ActionStaffPasswordNoticeSent,
 		undelivered: ActionStaffPasswordNoticeUndelivered,
-		render: func(ctx context.Context, baseURL string, r adminauth.StaffNoticeRecipient) (mail.Message, error) {
+		render: func(ctx context.Context, baseURL string, r adminauth.StaffNoticeRecipient, _ PersonNotice) (mail.Message, error) {
 			return email.RenderStaffPasswordSet(ctx, staffPasswordPageLink(baseURL), email.StaffPasswordSetView{
 				BaseURL: baseURL, EmployeeName: r.EmployeeName, BusinessName: r.BusinessName, BusinessVerified: r.BusinessVerified,
+			})
+		},
+	},
+	personNoticeBusinessDeletionRequested: {
+		sent:        ActionBusinessDeletionReceiptSent,
+		undelivered: ActionBusinessDeletionReceiptUndelivered,
+		admin:       true,
+		render: func(ctx context.Context, baseURL string, r adminauth.StaffNoticeRecipient, n PersonNotice) (mail.Message, error) {
+			return email.RenderBusinessDeletionRequested(ctx, accountDeletionLink(baseURL), email.BusinessDeletionView{
+				BaseURL: baseURL, BusinessName: r.BusinessName, BusinessVerified: r.BusinessVerified,
+				RequestedAt: n.At, Zone: ownerZone(r.Timezone),
 			})
 		},
 	},
@@ -86,15 +111,28 @@ const (
 	personReasonCut        = "the notice ran out of time before the person was e-mailed"
 )
 
-// PersonNotice is one event a person hears of. It carries no address and no name: the job reads both.
+// PersonNotice is one event a person hears of. It carries no address and no name: the job reads both. The
+// person is an employee (EmployeeID) or -- for a kind whose letter says admin -- an administrator
+// (AdminUserID). At is when the event happened (a letter that prints the day reads it).
 type PersonNotice struct {
 	Kind                 personNoticeKind
 	TenantID, EmployeeID uuid.UUID
+	AdminUserID          uuid.UUID
+	At                   time.Time
+}
+
+// person is the notice's person id: the administrator's for an admin kind, the employee's otherwise.
+func (n PersonNotice) person(l personNoticeLetter) uuid.UUID {
+	if l.admin {
+		return n.AdminUserID
+	}
+	return n.EmployeeID
 }
 
 // personNoticeDirectory is what a job reads, declared at the consumer (§7). *adminauth.StaffPasswords is it.
 type personNoticeDirectory interface {
 	NoticePerson(ctx context.Context, tenantID, employeeID uuid.UUID) (adminauth.StaffNoticeRecipient, error)
+	NoticeAdmin(ctx context.Context, tenantID, adminUserID uuid.UUID) (adminauth.StaffNoticeRecipient, error)
 }
 
 // personNoticeDetail is an outcome row's payload: fixed words and a failed send's class and reply code.
@@ -142,7 +180,7 @@ func newPersonNotices(s ownerNoticeSender, dir personNoticeDirectory, baseURL st
 	}
 	if s != nil {
 		for kind, l := range personNoticeLetters {
-			if _, err := l.render(context.Background(), baseURL, adminauth.StaffNoticeRecipient{}); err != nil {
+			if _, err := l.render(context.Background(), baseURL, adminauth.StaffNoticeRecipient{}, PersonNotice{Kind: kind, At: time.Now()}); err != nil {
 				return nil, fmt.Errorf("handler: the %s person notice cannot be built from TAPPA_BASE_URL: %w", kind, err)
 			}
 		}
@@ -155,8 +193,8 @@ func newPersonNotices(s ownerNoticeSender, dir personNoticeDirectory, baseURL st
 }
 
 // personNoticeBudgetKey is the cap's key: the kind and the person.
-func personNoticeBudgetKey(n PersonNotice) string {
-	return "person-notice:" + string(n.Kind) + ":" + n.TenantID.String() + ":" + n.EmployeeID.String()
+func personNoticeBudgetKey(n PersonNotice, l personNoticeLetter) string {
+	return "person-notice:" + string(n.Kind) + ":" + n.TenantID.String() + ":" + n.person(l).String()
 }
 
 // Submit hands one notice to the queue WITHOUT BLOCKING. It never returns an error: the event it is about
@@ -166,7 +204,7 @@ func (p *PersonNotices) Submit(ctx context.Context, n PersonNotice) {
 	l, ok := personNoticeLetters[n.Kind]
 	if !ok {
 		p.log.ErrorContext(base, "person notice: an unknown kind was submitted; nobody was e-mailed",
-			"tenant_id", n.TenantID, "employee_id", n.EmployeeID)
+			"tenant_id", n.TenantID)
 		return
 	}
 	p.queue.offer(mailJob{
@@ -180,7 +218,7 @@ func (p *PersonNotices) Submit(ctx context.Context, n PersonNotice) {
 
 // notify is one job: the cap, the person's address, the letter, the send, the row.
 func (p *PersonNotices) notify(sendCtx, base context.Context, n PersonNotice, l personNoticeLetter) {
-	ids := []any{"kind", string(n.Kind), "tenant_id", n.TenantID, "employee_id", n.EmployeeID}
+	ids := []any{"kind", string(n.Kind), "tenant_id", n.TenantID, "person_id", n.person(l)}
 	undelivered := func(d personNoticeDetail) {
 		d.Outcome = "undelivered"
 		p.record(base, n, l.undelivered, d)
@@ -189,14 +227,18 @@ func (p *PersonNotices) notify(sendCtx, base context.Context, n PersonNotice, l 
 		undelivered(personNoticeDetail{Reason: personReasonOff})
 		return
 	}
-	if within, count := p.limiter.TryCharge(personNoticeBudgetKey(n)); !within {
+	if within, count := p.limiter.TryCharge(personNoticeBudgetKey(n, l)); !within {
 		if p.limiter.FirstOverLimit(count) {
 			p.log.WarnContext(base, "person notice rate limited", ids...)
 		}
 		undelivered(personNoticeDetail{Reason: personReasonLimited})
 		return
 	}
-	who, err := p.dir.NoticePerson(sendCtx, n.TenantID, n.EmployeeID)
+	read := p.dir.NoticePerson
+	if l.admin {
+		read = p.dir.NoticeAdmin
+	}
+	who, err := read(sendCtx, n.TenantID, n.person(l))
 	if err != nil {
 		if sendCtx.Err() != nil {
 			undelivered(personNoticeDetail{Reason: personReasonCut})
@@ -210,7 +252,7 @@ func (p *PersonNotices) notify(sendCtx, base context.Context, n PersonNotice, l 
 		undelivered(personNoticeDetail{Reason: personReasonNoAddress})
 		return
 	}
-	m, err := l.render(sendCtx, p.baseURL, who)
+	m, err := l.render(sendCtx, p.baseURL, who, n)
 	if err != nil {
 		p.log.ErrorContext(base, "person notice: building the e-mail failed", ids...)
 		undelivered(personNoticeDetail{Reason: personReasonRenderFail})
@@ -238,12 +280,17 @@ func (p *PersonNotices) notify(sendCtx, base context.Context, n PersonNotice, l 
 	p.record(base, n, l.sent, personNoticeDetail{Outcome: "sent"})
 }
 
-// record writes one outcome row on its own bounded context: target the employee, no actor.
+// record writes one outcome row on its own bounded context: target the person (the employee, or the
+// administrator for an admin kind), no actor.
 func (p *PersonNotices) record(base context.Context, n PersonNotice, action string, d personNoticeDetail) {
 	d.Kind = string(n.Kind)
 	ctx, cancel := p.queue.rowContext(base)
 	defer cancel()
-	if _, err := p.audit.Record(ctx, audit.Event{TenantID: n.TenantID, Action: action, Target: n.EmployeeID.String(), Detail: d}); err != nil {
+	target := n.EmployeeID
+	if l, ok := personNoticeLetters[n.Kind]; ok {
+		target = n.person(l)
+	}
+	if _, err := p.audit.Record(ctx, audit.Event{TenantID: n.TenantID, Action: action, Target: target.String(), Detail: d}); err != nil {
 		p.log.ErrorContext(ctx, audit.EventWriteFailed, "action", action, "err_type", fmt.Sprintf("%T", err))
 	}
 }

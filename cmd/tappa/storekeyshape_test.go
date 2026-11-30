@@ -653,20 +653,24 @@ var storeSurface = map[string]string{
 	// switch (tenants.sql). The token's HMAC and the bcrypt hash go IN as strings and never come back --
 	// tappa_app cannot read the stored hash; ids, the person's address in the business's own spelling
 	// (the link and the notice go to it), names, a VIES verdict, booleans, counts and instants.
-	"LockTenantForStaffPasswordLimits":        "(context.Context, uuid.UUID) (error)",
-	"GetStaffPasswordTarget":                  "(context.Context, GetStaffPasswordTargetParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Email string}) (GetStaffPasswordTargetRow{ID uuid.UUID; Email string; FullName string; BusinessName string; VatVerified *bool}, error)",
-	"HasLiveStaffPasswordLink":                "(context.Context, HasLiveStaffPasswordLinkParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (bool, error)",
-	"CountStaffPasswordLinksForTenant":        "(context.Context, uuid.UUID) (CountStaffPasswordLinksForTenantRow{LastHour int32; LastDay int32}, error)",
-	"CountStaffPasswordLinksForEmployee":      "(context.Context, CountStaffPasswordLinksForEmployeeParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (CountStaffPasswordLinksForEmployeeRow{LastHour int32; LastDay int32}, error)",
-	"RevokeExpiredStaffPasswordLinks":         "(context.Context, RevokeExpiredStaffPasswordLinksParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (int64, error)",
-	"CreateStaffPasswordLink":                 "(context.Context, CreateStaffPasswordLinkParams{TokenHash string; TtlSeconds int32; TenantID uuid.UUID; EmployeeID uuid.UUID}) (CreateStaffPasswordLinkRow{ID uuid.UUID; LinkEmail string; ExpiresAt time.Time}, error)",
-	"WithdrawStaffPasswordLink":               "(context.Context, WithdrawStaffPasswordLinkParams{TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
-	"GetStaffPasswordLinkForUse":              "(context.Context, GetStaffPasswordLinkForUseParams{TenantID uuid.UUID; TokenHash string}) (GetStaffPasswordLinkForUseRow{ID uuid.UUID; EmployeeID uuid.UUID; Live bool; AddressHolds bool; PersonAllowed bool}, error)",
-	"UseStaffPasswordLink":                    "(context.Context, UseStaffPasswordLinkParams{TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
-	"RevokeOtherStaffPasswordLinks":           "(context.Context, RevokeOtherStaffPasswordLinksParams{TenantID uuid.UUID; EmployeeID uuid.UUID; KeepID uuid.UUID}) (int64, error)",
-	"UpdateEmployeePassword":                  "(context.Context, UpdateEmployeePasswordParams{Digest string; TenantID uuid.UUID; EmployeeID uuid.UUID; LinkID uuid.UUID}) (int64, error)",
-	"InsertEmployeePassword":                  "(context.Context, InsertEmployeePasswordParams{Digest string; TenantID uuid.UUID; EmployeeID uuid.UUID; LinkID uuid.UUID}) (int64, error)",
-	"GetStaffNoticeRecipient":                 "(context.Context, GetStaffNoticeRecipientParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetStaffNoticeRecipientRow{Email string; FullName string; BusinessName string; VatVerified *bool}, error)",
+	"LockTenantForStaffPasswordLimits":   "(context.Context, uuid.UUID) (error)",
+	"GetStaffPasswordTarget":             "(context.Context, GetStaffPasswordTargetParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Email string}) (GetStaffPasswordTargetRow{ID uuid.UUID; Email string; FullName string; BusinessName string; VatVerified *bool}, error)",
+	"HasLiveStaffPasswordLink":           "(context.Context, HasLiveStaffPasswordLinkParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (bool, error)",
+	"CountStaffPasswordLinksForTenant":   "(context.Context, uuid.UUID) (CountStaffPasswordLinksForTenantRow{LastHour int32; LastDay int32}, error)",
+	"CountStaffPasswordLinksForEmployee": "(context.Context, CountStaffPasswordLinksForEmployeeParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (CountStaffPasswordLinksForEmployeeRow{LastHour int32; LastDay int32}, error)",
+	"RevokeExpiredStaffPasswordLinks":    "(context.Context, RevokeExpiredStaffPasswordLinksParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (int64, error)",
+	"CreateStaffPasswordLink":            "(context.Context, CreateStaffPasswordLinkParams{TokenHash string; TtlSeconds int32; TenantID uuid.UUID; EmployeeID uuid.UUID}) (CreateStaffPasswordLinkRow{ID uuid.UUID; LinkEmail string; ExpiresAt time.Time}, error)",
+	"WithdrawStaffPasswordLink":          "(context.Context, WithdrawStaffPasswordLinkParams{TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	"GetStaffPasswordLinkForUse":         "(context.Context, GetStaffPasswordLinkForUseParams{TenantID uuid.UUID; TokenHash string}) (GetStaffPasswordLinkForUseRow{ID uuid.UUID; EmployeeID uuid.UUID; Live bool; AddressHolds bool; PersonAllowed bool}, error)",
+	"UseStaffPasswordLink":               "(context.Context, UseStaffPasswordLinkParams{TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"RevokeOtherStaffPasswordLinks":      "(context.Context, RevokeOtherStaffPasswordLinksParams{TenantID uuid.UUID; EmployeeID uuid.UUID; KeepID uuid.UUID}) (int64, error)",
+	"UpdateEmployeePassword":             "(context.Context, UpdateEmployeePasswordParams{Digest string; TenantID uuid.UUID; EmployeeID uuid.UUID; LinkID uuid.UUID}) (int64, error)",
+	"InsertEmployeePassword":             "(context.Context, InsertEmployeePasswordParams{Digest string; TenantID uuid.UUID; EmployeeID uuid.UUID; LinkID uuid.UUID}) (int64, error)",
+	"GetStaffNoticeRecipient":            "(context.Context, GetStaffNoticeRecipientParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetStaffNoticeRecipientRow{Email string; FullName string; BusinessName string; VatVerified *bool}, error)",
+	// M16-55 (migration 00121, ADR 0051 §2.9): businessdeletion.sql's three.
+	"GetBusinessDeletionOwner":                "(context.Context, GetBusinessDeletionOwnerParams{AdminUserID uuid.UUID; TenantID uuid.UUID}) (GetBusinessDeletionOwnerRow{Role string; Status string; Email *string; TenantName string; VatVerified *bool; Timezone string}, error)",
+	"InsertBusinessDeletionRequest":           "(context.Context, InsertBusinessDeletionRequestParams{TenantID uuid.UUID; RequestedBy uuid.UUID; ConfirmTo *string}) (InsertBusinessDeletionRequestRow{ID uuid.UUID; RequestedAt time.Time}, error)",
+	"GetAdminNoticeRecipient":                 "(context.Context, GetAdminNoticeRecipientParams{AdminUserID uuid.UUID; TenantID uuid.UUID}) (GetAdminNoticeRecipientRow{Email *string; BusinessName string; VatVerified *bool; Timezone string}, error)",
 	"CancelPendingPasswordInvitesForEmployee": "(context.Context, CancelPendingPasswordInvitesForEmployeeParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]uuid.UUID, error)",
 	"GetTenantStaffPasswordSigninForUpdate":   "(context.Context, uuid.UUID) (bool, error)",
 	"SetTenantStaffPasswordSignin":            "(context.Context, SetTenantStaffPasswordSigninParams{StaffPasswordSignin bool; TenantID uuid.UUID}) (int64, error)",
@@ -1245,12 +1249,15 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 34 -> 35 on 2026-11-28 (M16-51, migration 00118): db/queries/staffpasswords.sql, fourteen named
 	// queries over employee_passwords, employee_password_links, employees and tenants; none calls a
 	// definer (the two staff resolvers are called by hand from internal/db/staffpassword.go).
-	if files != 35 {
-		t.Fatalf("read %d .sql file(s) under db/queries; THIRTY-FIVE were there when this was "+
-			"pinned (2026-11-28; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
+	// 35 -> 36 on 2026-11-30 (M16-55, migration 00121): db/queries/businessdeletion.sql, three named
+	// queries over business_deletion_requests, admin_users and tenants; none calls a definer (the operator's
+	// half is op_*, called from internal/db/operatordeletion.go).
+	if files != 36 {
+		t.Fatalf("read %d .sql file(s) under db/queries; THIRTY-SIX were there when this was "+
+			"pinned (2026-11-30; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql "+
-			"and staffpasswords.sql)", files)
+			"staffpasswords.sql and businessdeletion.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1426,14 +1433,16 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 326 -> 343 on 2026-11-28 (M16-51, migration 00118): staffpasswords.sql's fourteen, invites.sql's
 	// CancelPendingPasswordInvitesForEmployee and tenants.sql's GetTenantStaffPasswordSigninForUpdate and
 	// SetTenantStaffPasswordSignin, each over the caller's own business's rows; none calls a definer.
-	if named != 343 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; THREE HUNDRED AND FORTY-THREE were "+
+	// 343 -> 346 on 2026-11-30 (M16-55, migration 00121): businessdeletion.sql's three, each over the caller's
+	// own business's rows; none calls a definer.
+	if named != 346 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; THREE HUNDRED AND FORTY-SIX were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
-			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M16-51's seventeen staff password queries). "+
+			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M16-51's seventeen staff password queries, + M16-55's three business deletion queries). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {
@@ -1655,9 +1664,12 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// staffpasswords.sql.go -- the staff app password and its link (fourteen methods, in storeSurface). No
 	// result carries bytes or a secret's hash (the token's HMAC and the bcrypt hash go IN as strings and are
 	// never returned -- tappa_app cannot read the stored hash); none reads tags.
-	if len(out) != 36 {
-		t.Fatalf("parsed %d file(s) under %s; THIRTY-SIX were generated when this floor was last set "+
-			"(2026-11-28). If sqlc genuinely emits a different number now, change this number "+
+	// 36 -> 37 (2026-11-30, M16-55, migration 00121): db/queries/businessdeletion.sql adds
+	// businessdeletion.sql.go -- the owner's request to delete the business (three methods, in storeSurface).
+	// No result carries bytes or a digest (confirm_to goes IN as text and is never returned); none reads tags.
+	if len(out) != 37 {
+		t.Fatalf("parsed %d file(s) under %s; THIRTY-SEVEN were generated when this floor was last set "+
+			"(2026-11-30). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
 	return out, fset

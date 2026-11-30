@@ -220,6 +220,10 @@ var nonPanelPostActions = map[string]bool{
 	// M16-51: the staff app password page -- the e-mailed link is its credential, no panel session
 	// (staffpassword.go; the synchronizer token in the link cookie is its guard).
 	`"/staff/password"`: true,
+	// M16-55: "Delete a business account" -- the panel's e-mail and password (step 1) and the signed step
+	// cookie (step 2) are its credential, no panel session (accountdeletion.go; the synchronizer token in the
+	// step cookie is its guard).
+	`{ templ.SafeURL(accountDeletionHref(v.App)) }`: true,
 }
 
 // boundAction is how a bound form writes its action (components.Bound on the render ctx).

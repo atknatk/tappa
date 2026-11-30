@@ -157,10 +157,11 @@ func TestOperatorNotice_EveryCallerKeepsItsToneAndHeadingInTheOperatorsOwnBox(t 
 			"version. Reload this screen to try again. The page also catches up after the next publication or a restart."}},
 		"tenant VAT, a notice": {{"warn", "VIES did not answer", "N"}},
 		"holdings, added":      {{"ok", "Added.", "N"}},
+		"deletion requests":    {{"ok", "Done.", "N"}}, // M16-55
 		"holdings, not added":  {{"warn", "Not added — nothing changed.", "N R1 R2"}},
 	}
-	if len(renders) != 50+6 {
-		t.Fatalf("PREMISE: %d renders, want 56", len(renders))
+	if len(renders) != 52+6 {
+		t.Fatalf("PREMISE: %d renders, want 58", len(renders))
 	}
 	for k := range want {
 		if _, ok := renders[k]; !ok {

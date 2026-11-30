@@ -51,8 +51,9 @@ func TestOperatorDB_IsTheStoreAndNothingMore(t *testing.T) {
 	holdings := reflect.TypeOf((*operator.HoldingStore)(nil)).Elem()
 	suspension := reflect.TypeOf((*operator.SuspensionStore)(nil)).Elem()
 	apps := reflect.TypeOf((*operator.OAuthClientStore)(nil)).Elem()
+	deletions := reflect.TypeOf((*operator.DeletionRequestStore)(nil)).Elem() // M16-55
 	want := []string{"Close"}
-	for _, it := range []reflect.Type{store, legal, tenants, plaques, audit, billing, vat, holdings, suspension, apps} {
+	for _, it := range []reflect.Type{store, legal, tenants, plaques, audit, billing, vat, holdings, suspension, apps, deletions} {
 		for i := 0; i < it.NumMethod(); i++ {
 			if slices.Contains(want, it.Method(i).Name) {
 				t.Fatalf("PREMISE: %s is declared twice across operatorauth.Store, operator.LegalStore, operator.TenantStore, operator.PlaqueStore, operator.AuditStore, operator.BillingStore, operator.VATStore, operator.HoldingStore, operator.SuspensionStore and operator.OAuthClientStore", it.Method(i).Name)
@@ -74,6 +75,6 @@ func TestOperatorDB_IsTheStoreAndNothingMore(t *testing.T) {
 			holdings.NumMethod(), suspension.NumMethod())
 	}
 	if !slices.Equal(got, want) {
-		t.Fatalf("*db.OperatorDB's methods are %v, want operatorauth.Store's, operator.LegalStore's, operator.TenantStore's, operator.PlaqueStore's, operator.AuditStore's, operator.BillingStore's, operator.VATStore's, operator.HoldingStore's, operator.SuspensionStore's and operator.OAuthClientStore's plus Close: %v", got, want)
+		t.Fatalf("*db.OperatorDB's methods are %v, want operatorauth.Store's, operator.LegalStore's, operator.TenantStore's, operator.PlaqueStore's, operator.AuditStore's, operator.BillingStore's, operator.VATStore's, operator.HoldingStore's, operator.SuspensionStore's, operator.OAuthClientStore's and operator.DeletionRequestStore's plus Close: %v", got, want)
 	}
 }

@@ -247,6 +247,11 @@ const (
 	// "password set" notice (M16-51, ADR 0051 §2.3).
 	subjectStaffPasswordLink = "Set your Taptime app password"
 	subjectStaffPasswordSet  = "Your Taptime app password was set"
+	// subjectBusinessDeletionRequested / subjectBusinessDeletionOwners are an owner's request to delete
+	// the business (M16-55, ADR 0051 §2.9.5): the requester's receipt and the other owners' notice.
+	// ⚠️ DRAFT WORDING, pending the user's approval.
+	subjectBusinessDeletionRequested = "We received your request to delete your business on Taptime"
+	subjectBusinessDeletionOwners    = "An owner asked to delete your business on Taptime"
 )
 
 // Where each link must point, relative to the configured BaseURL. They are the
@@ -265,6 +270,9 @@ const (
 	// checks it, so the two disagreeing refuses every render, and the e-mail
 	// channel's constructor renders once at boot (NewEmailResetChannel).
 	signInPath = "/admin/login"
+	// accountDeletionPath is the "Delete a business account" page (M16-55): internal/handler's
+	// accountDeletionPath written a second time, for signInPath's reason.
+	accountDeletionPath = "/account-deletion"
 	// verifyPath / verifyParam are the e-mail verification's link (M14-18): internal/adminauth's
 	// VerifyPath and VerifyParam written a second time for signInPath's reason -- the producer builds
 	// the link from its constants, this package checks it (TestRender_AcceptsTheVerificationLinkAdminauthMints).
@@ -669,6 +677,51 @@ func RenderStaffPasswordSet(ctx context.Context, link string, v StaffPasswordSet
 		return mail.Message{}, ErrLink
 	}
 	return render(ctx, staffPasswordSetLetter(v.EmployeeName, v.BusinessName, v.BusinessVerified), link)
+}
+
+// BusinessDeletionView is what the two business deletion letters say besides their link (M16-55, ADR
+// 0051 §2.9.5): the business's name -- only for a VIES-verified business and only through nameShown
+// (the invitation's rule), neutral words otherwise -- and when the request was made. No address, no
+// person's name.
+type BusinessDeletionView struct {
+	// BaseURL is cfg.BaseURL.
+	BaseURL      string
+	BusinessName string
+	// BusinessVerified is tenants.vat_verified IS TRUE; false withholds the name.
+	BusinessVerified bool
+	RequestedAt      time.Time
+	// Zone is the business's zone for the day (nil reads UTC).
+	Zone *time.Location
+}
+
+// RenderBusinessDeletionRequested renders the requester's receipt; its one link is the page itself
+// (BaseURL + "/account-deletion"), which says what happens next and changes nothing on a GET.
+func RenderBusinessDeletionRequested(ctx context.Context, link string, v BusinessDeletionView) (mail.Message, error) {
+	base := strings.TrimRight(v.BaseURL, "/")
+	if !validBase(base) {
+		return mail.Message{}, ErrBaseURL
+	}
+	if link != base+accountDeletionPath {
+		return mail.Message{}, ErrLink
+	}
+	return render(ctx, businessDeletionRequestedLetter(v.BusinessName, v.BusinessVerified, businessDay(v)), link)
+}
+
+// RenderBusinessDeletionOwners renders the other owners' notice; its one link is the panel's sign-in.
+func RenderBusinessDeletionOwners(ctx context.Context, link string, v BusinessDeletionView) (mail.Message, error) {
+	if err := checkSignInLink(v.BaseURL, link); err != nil {
+		return mail.Message{}, err
+	}
+	return render(ctx, businessDeletionOwnersLetter(v.BusinessName, v.BusinessVerified, businessDay(v)), link)
+}
+
+// businessDay is the request's day in the business's zone.
+func businessDay(v BusinessDeletionView) string {
+	zone := v.Zone
+	if zone == nil {
+		zone = time.UTC
+	}
+	return v.RequestedAt.In(zone).Format("2 January 2006")
 }
 
 // AdminInvitationView is what the manager invitation says besides its link (M14-15, ADR 0031 §5.14).

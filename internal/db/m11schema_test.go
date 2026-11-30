@@ -410,6 +410,22 @@ var m11Tables = map[string]map[string]m11TableACL{
 	// the resolver reads the six columns resolve_oauth_client returns or compares (secret_hash, never
 	// returned); the operator's definer reads every column but secret_hash, registers an app and
 	// edits the secret, the redirect list and disabled_at -- never name, allowed_scopes or created_*.
+	// 00121 (M16-55, ADR 0051 §2.9.4): an owner's request to delete the business. tappa_app reads every
+	// column, inserts a request by naming its tenant, owner and confirmation address (id and requested_at
+	// may be named -- §2.9.4's list -- but requested_at is the trigger's now()), and writes the completion,
+	// the address's clearing and the send count alone; tappa_opdefiner reads it and writes the two operator
+	// stamps. Nobody deletes.
+	"business_deletion_requests": {
+		"tappa_app": {
+			Select: "id,tenant_id,requested_by,requested_at,approved_at,completed_at,cancelled_at,confirm_to,confirm_attempts",
+			Insert: "id,tenant_id,requested_by,requested_at,confirm_to",
+			Update: "completed_at,confirm_to,confirm_attempts",
+		},
+		"tappa_opdefiner": {
+			Select: "id,tenant_id,requested_by,requested_at,approved_at,completed_at,cancelled_at,confirm_to,confirm_attempts",
+			Update: "approved_at,cancelled_at",
+		},
+	},
 	"oauth_clients": {
 		"tappa_resolver": {Select: "id,name,redirect_uris,allowed_scopes,secret_hash,disabled_at"},
 		"tappa_opdefiner": {
@@ -711,6 +727,13 @@ var m11Functions = map[string]m11FunctionACL{
 	// 00115 (M16-23): the activation request's one-way trigger function, EXECUTE in its owner alone,
 	// body asserting TG_RELID.
 	"activation_requests_state_is_one_way()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00121 (M16-55, ADR 0051 §2.9.4, §2.9.6): the business deletion request's one-way trigger function
+	// (EXECUTE in its owner alone) and the four operator functions (EXECUTE to tappa_operator).
+	"business_deletion_requests_state_is_one_way()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"op_read_deletion_requests(text,text)":          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_approve_business_deletion(text,uuid,uuid)":  {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_cancel_business_deletion(text,uuid,uuid)":   {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_renotify_business_deletion(text,uuid,uuid)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	// 00071 (M14-04, ADR 0031 §5.2): the identity resolver (md.7's shape, tappa_resolver's) and the
 	// first four of the closed identity_* list -- EXECUTE to tappa_app alone
 	// (identitycatalog_test.go pins the signatures; identity_reconcile, M14-06b, is the one whose

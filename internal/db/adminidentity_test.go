@@ -929,6 +929,14 @@ func aiLiftLaterDownRefusals(t *testing.T, ctx context.Context, tx pgx.Tx, later
 		if strings.HasPrefix(f.name, opMigrationPrefix(ecFirstMigration)) {
 			ecLiftDownRefusals(t, ctx, tx) // T173: 00101-00103's Downs refuse over a live undo link or an address event
 		}
+		if strings.HasPrefix(f.name, opMigrationPrefix(opBusinessDeletionMigration)) {
+			// M16-55: 00121's Down refuses over an open or completed business deletion request -- rows other
+			// packages' tests commit. Set aside here (the walk locked the table first: 00121's Down LOCKs it);
+			// back with the rollback.
+			if _, err := tx.Exec(ctx, `DELETE FROM public.business_deletion_requests`); err != nil {
+				t.Fatalf("set the business deletion requests 00121's Down refuses over aside: %v", err)
+			}
+		}
 	}
 	walks := false
 	for _, f := range later {

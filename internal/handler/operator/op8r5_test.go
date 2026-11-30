@@ -208,10 +208,16 @@ var classRoutes = map[string]classRoute{
 	"C247": {"POST", "/operator/apps/{id}/disable", 303}, "C248": {"PUT", "/operator/apps", 405},
 	"C249": {"GET", "/operator/apps/{id}/rotate", 405}, "C250": {"GET", "/operator/apps/{id}/redirects", 405},
 	"C251": {"GET", "/operator/apps/{id}/disable", 405}, "C252": {"POST", "/operator/apps/{id}/disable", 400},
+	// M16-55's business deletion requests (deletions_test.go, TestOperatorHeaders_TheDeletionClassesCarryThePolicy).
+	"C253": {"GET", "/operator/deletions", 200}, "C254": {"POST", "/operator/deletions/{id}/approve", 303},
+	"C255": {"POST", "/operator/deletions/{id}/cancel", 303}, "C256": {"POST", "/operator/deletions/{id}/renotify", 303},
+	"C257": {"POST", "/operator/deletions", 405}, "C258": {"GET", "/operator/deletions/{id}/approve", 405},
+	"C259": {"GET", "/operator/deletions/{id}/cancel", 405}, "C260": {"GET", "/operator/deletions/{id}/renotify", 405},
+	"C261": {"POST", "/operator/deletions/{id}/approve", 404},
 }
 
 // classCount is the number of classes of the header tables, C1 to C<classCount>.
-const classCount = 252
+const classCount = 261 // C253-C261: M16-55's business deletion requests
 
 // routeOf is a request's method and path as a chi route: the query dropped, the prefix
 // itself written as the pattern chi.Walk reports for the console ("/operator/"), a path
@@ -245,6 +251,11 @@ func routeOf(l driveLog) string {
 			p = operator.Prefix + "/tenants/{id}/suspend"
 		case seg != "" && tail == "reinstate":
 			p = operator.Prefix + "/tenants/{id}/reinstate"
+		}
+	}
+	if rest, ok := strings.CutPrefix(p, operator.Prefix+"/deletions/"); ok {
+		if parts := strings.Split(rest, "/"); len(parts) == 2 && (parts[1] == "approve" || parts[1] == "cancel" || parts[1] == "renotify") {
+			p = operator.Prefix + "/deletions/{id}/" + parts[1]
 		}
 	}
 	if rest, ok := strings.CutPrefix(p, operator.Prefix+"/apps/"); ok {

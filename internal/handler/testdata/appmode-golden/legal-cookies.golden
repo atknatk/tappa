@@ -424,6 +424,16 @@ content-security-policy: default-src 'none'; style-src 'self'; font-src 'self'; 
 <td class="whitespace-nowrap px-4 py-3 align-top font-mono text-ink">/staff/password
 </td>
 </tr>
+<tr class="border-b border-dashed border-line last:border-b-0">
+<th scope="row" class="whitespace-nowrap px-4 py-3 align-top font-mono font-bold text-ink">tappa_account_deletion
+</th>
+<td class="px-4 py-3 align-top leading-normal text-ink">Set only while a business owner fills in the form to delete their business: it protects the form against being submitted from another site and, after the password step, carries which businesses the owner may choose, signed by this server. Cleared as soon as the request is sent.
+</td>
+<td class="px-4 py-3 align-top font-mono text-ink">10 minutes
+</td>
+<td class="whitespace-nowrap px-4 py-3 align-top font-mono text-ink">/account-deletion
+</td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -761,6 +771,22 @@ content-security-policy: default-src 'none'; style-src 'self'; font-src 'self'; 
 <dt class="text-ink/70">Sent to
 </dt>
 <dd class="text-ink">/staff/password
+</dd>
+</dl>
+</li>
+<li class="flex flex-col gap-2 rounded-[14px] border border-line bg-paper p-3.5">
+<p class="break-all font-mono text-sm font-bold text-ink">tappa_account_deletion
+</p>
+<p class="text-[13px] leading-normal text-ink">Set only while a business owner fills in the form to delete their business: it protects the form against being submitted from another site and, after the password step, carries which businesses the owner may choose, signed by this server. Cleared as soon as the request is sent.
+</p>
+<dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-dashed border-line pt-2 font-mono text-xs">
+<dt class="text-ink/70">Lifetime
+</dt>
+<dd class="text-ink">10 minutes
+</dd>
+<dt class="text-ink/70">Sent to
+</dt>
+<dd class="text-ink">/account-deletion
 </dd>
 </dl>
 </li>

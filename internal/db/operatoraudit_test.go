@@ -107,6 +107,17 @@ var opAuditKinds = []string{"login_failed", "unknown_email", "totp_failed", "loc
 	"tenant_api_enabled", "tenant_api_disabled",
 	"holding_created", "holding_member_added", "holding_member_removed",
 	"tenant_suspended", "tenant_reinstated",
+	"oauth_client_registered", "oauth_client_secret_rotated", "oauth_client_redirects_changed", "oauth_client_disabled",
+	"business_deletion_read", "business_deletion_approved", "business_deletion_cancelled", "business_deletion_renotified"}
+
+// opAuditKinds107 is the set at 00107 through 00120 -- what 00121's Down (M16-55) gives back, and what a test
+// that reaches 00107 through opAtVersion pins.
+var opAuditKinds107 = []string{"login_failed", "unknown_email", "totp_failed", "locked", "enrollment_failed",
+	"password_ok", "login", "enrollment", "logout", "read", "legal_publish",
+	"operator_created", "operator_mfa_reset", "operator_disabled", "tenant_vat_checked",
+	"tenant_api_enabled", "tenant_api_disabled",
+	"holding_created", "holding_member_added", "holding_member_removed",
+	"tenant_suspended", "tenant_reinstated",
 	"oauth_client_registered", "oauth_client_secret_rotated", "oauth_client_redirects_changed", "oauth_client_disabled"}
 
 // opAuditKinds63 is the set at 00063 through 00106 -- what 00107's Down gives back, and what a test
@@ -159,6 +170,11 @@ var opAuditKinds33 = []string{"login_failed", "unknown_email", "totp_failed", "l
 // 00039's two, 00063's two): the kinds an op_* that CHANGES a tenant writes -- a row that names its
 // tenant and nothing else.
 var opTenantWriteKinds = []string{"tenant_vat_checked", "tenant_api_enabled", "tenant_api_disabled",
+	"tenant_suspended", "tenant_reinstated", "business_deletion_approved", "business_deletion_cancelled",
+	"business_deletion_renotified"}
+
+// opTenantWriteKinds63 is that list at 00063 through 00120 -- what 00121's Down gives back.
+var opTenantWriteKinds63 = []string{"tenant_vat_checked", "tenant_api_enabled", "tenant_api_disabled",
 	"tenant_suspended", "tenant_reinstated"}
 
 // opTenantWriteKinds39 is that list at 00039 through 00062 -- what 00063's Down gives back.
@@ -2193,7 +2209,7 @@ func TestOpReadAudit_TheDetailIsShownOnlyInAShapeOnTheList(t *testing.T) {
 	// The read kinds the ticket CHECK names, each with its shipped detail.
 	shipped := map[string]string{legalVersionsReadKind: "", tenantsReadKind: `{"search": "text"}`, tenantDetailReadKind: "",
 		tenantPlaquesReadKind: "", operatorAuditReadKind: `{"filter": "all"}`, tenantBillingReadKind: "", tenantVATReadKind: "",
-		holdingsReadKind: "", oauthClientsReadKind: ""}
+		holdingsReadKind: "", oauthClientsReadKind: "", deletionRequestsReadKind: ""}
 	ticketKinds, _ := opConstraint(t, ctx, tx, "operator_read_tickets", "operator_read_tickets_kind_check")
 	for _, arr := range opQuotedArrays(ticketKinds) {
 		for _, k := range arr {

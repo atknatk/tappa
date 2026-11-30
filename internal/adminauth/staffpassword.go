@@ -509,10 +509,35 @@ func (s *StaffPasswords) SetPassword(ctx context.Context, t StaffPasswordToken, 
 }
 
 // StaffNoticeRecipient is whom a person notice goes to, read when it is sent: the address the business
-// stores now ("" when there is none), the person's name and the business's, and its VIES verdict.
+// stores now ("" when there is none), the person's name and the business's, and its VIES verdict. Timezone
+// is the business's zone name, read only for an administrator's notice (NoticeAdmin).
 type StaffNoticeRecipient struct {
 	Email, EmployeeName, BusinessName string
 	BusinessVerified                  bool
+	Timezone                          string
+}
+
+// NoticeAdmin reads a person notice's recipient when the person is an ADMINISTRATOR of the business (the
+// business deletion receipt, M16-55): the row's address now, the business's name, VIES verdict and zone. No
+// person's name is read (the letter names none). A row that is gone is pgx.ErrNoRows, wrapped.
+func (s *StaffPasswords) NoticeAdmin(ctx context.Context, tenantID, adminUserID uuid.UUID) (StaffNoticeRecipient, error) {
+	var out StaffNoticeRecipient
+	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		row, e := store.New(tx).GetAdminNoticeRecipient(ctx, store.GetAdminNoticeRecipientParams{TenantID: tenantID, AdminUserID: adminUserID})
+		if e != nil {
+			return e
+		}
+		out = StaffNoticeRecipient{BusinessName: row.BusinessName, BusinessVerified: row.VatVerified != nil && *row.VatVerified,
+			Timezone: row.Timezone}
+		if row.Email != nil {
+			out.Email = *row.Email
+		}
+		return nil
+	})
+	if err != nil {
+		return StaffNoticeRecipient{}, fmt.Errorf("adminauth: read an administrator notice's recipient: %w", err)
+	}
+	return out, nil
 }
 
 // NoticePerson reads a person notice's recipient inside their business (internal/handler's

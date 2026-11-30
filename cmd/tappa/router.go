@@ -59,6 +59,7 @@ func appRouter(cfg *config.Config, log *slog.Logger,
 	appLinks *handler.AppLinks,
 	liveScreen httpx.Mounter,
 	staffPassword httpx.Mounter,
+	accountDeletion *handler.AccountDeletion,
 ) http.Handler {
 	// invite is the manager invitation's page (M14-15, the panel's InviteAcceptance), mounted beside the
 	// panel like the recovery flow: it is reached without a session of the inviting business, so it is
@@ -74,5 +75,7 @@ func appRouter(cfg *config.Config, log *slog.Logger,
 	// (openLiveQR), which NewRouter skips.
 	// staffPassword is the staff app password page (M16-51): a nil Mounter unless
 	// TAPPA_STAFF_PASSWORD_TENANTS names a business (openStaffPasswords), which NewRouter skips.
-	return httpx.NewRouter(cfg, log, activation, tap, app, panel, invite, undo, logos, marketing, signupFlow, resetFlow, ready, theme, operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, staffPassword)
+	// accountDeletion is "Delete a business account" (M16-55): always mounted -- the employee section is
+	// always drawn; its POST exists only under TAPPA_BUSINESS_DELETION=on.
+	return httpx.NewRouter(cfg, log, activation, tap, app, panel, invite, undo, logos, marketing, signupFlow, resetFlow, ready, theme, operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, staffPassword, accountDeletion)
 }

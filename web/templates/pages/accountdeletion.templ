@@ -1,0 +1,155 @@
+package pages
+
+import "github.com/atknatk/tappa/web/templates/layout"
+
+// AccountDeletion is "Delete a business account" (M16-55): the employee section, and the owner's form
+// behind the flag. ⚠️ DRAFT WORDING throughout, pending the user's approval.
+templ AccountDeletion(v AccountDeletionView) {
+	@layout.Marketing(accountDeletionTitle(v), layout.RobotsPrivate, layout.Share{}) {
+		@PublicChrome(PublicChromeOpts{Current: AccountDeletionPath, SignInHref: AdminLoginPath, NoPhoneBar: true, OwnRoots: true, StaticHeader: true, App: v.App}) {
+			<section class={ PublicBodyFrame + " " + PublicBodyRing + " pb-10 pt-6 md:pb-12 md:pt-7 desk:pb-16 desk:pt-10" }>
+				<div class="mx-auto flex w-full max-w-[680px] flex-col gap-8">
+					<div class="flex flex-col gap-2">
+						<h1 class="font-display text-[28px] font-bold leading-[1.1] tracking-tight md:text-[30px]">Delete your Taptime account</h1>
+						<p class="text-[15px] leading-normal text-ink">
+							How you delete your account depends on whether you work at a business that uses Taptime or own one.
+						</p>
+					</div>
+					@accountDeletionEmployee(v)
+					if v.Owner {
+						@accountDeletionOwner(v)
+					}
+					<p class="text-sm leading-normal text-ink/70">
+						What we keep and why is in our <a class="underline" href={ templ.SafeURL(legalHref(v.App, "/legal/privacy")) }>privacy policy</a>.
+					</p>
+				</div>
+			</section>
+		}
+	}
+}
+
+templ accountDeletionEmployee(v AccountDeletionView) {
+	<section aria-labelledby="delete-employee" class="flex flex-col gap-3 md:rounded-[18px] md:border md:border-line md:bg-paper md:px-8 md:py-[30px]">
+		<h2 id="delete-employee" class="font-display text-[21px] font-bold tracking-tight md:text-[22px]">If you work at a business that uses Taptime</h2>
+		<p class="text-[15px] leading-normal text-ink">
+			Open the Taptime app, go to Settings and tap “Delete my account”. Your phone is signed out and your employer is told that you asked.
+		</p>
+		<p class="text-[15px] leading-normal text-ink">
+			Your clock-in records are legal records your employer keeps. Your employer decides what happens to the rest of your data and has to answer you within one month.
+		</p>
+		<p class="text-sm leading-normal text-ink/70">No app? Ask your employer to delete your account.</p>
+	</section>
+}
+
+templ accountDeletionOwner(v AccountDeletionView) {
+	<section aria-labelledby="delete-business" class="flex flex-col gap-5 md:rounded-[18px] md:border md:border-line md:bg-paper md:px-8 md:py-[30px]">
+		<h2 id="delete-business" class="font-display text-[21px] font-bold tracking-tight md:text-[22px]">If you own a business on Taptime</h2>
+		switch v.State {
+			case AccountDeletionDone:
+				<div class="flex flex-col gap-2">
+					<p class="font-display text-[19px] font-bold tracking-tight">Your request was sent</p>
+					<p class="text-[15px] leading-normal text-ink">
+						We will complete the deletion within 30 days and email you when it is done. You were signed out of this business's panel.
+					</p>
+				</div>
+			case AccountDeletionProblem:
+				<div role="alert" class="flex flex-col gap-2 rounded-[14px] border-2 border-tomato bg-tomato/5 px-4 py-4 md:px-5 md:py-[18px]">
+					<p class="font-display text-[19px] font-bold tracking-tight text-ink">{ v.Title }</p>
+					<p class="text-[15px] leading-normal text-ink">{ v.Message }</p>
+					if v.Hint != "" {
+						<p class="text-sm leading-normal text-ink/70">{ v.Hint }</p>
+					}
+				</div>
+				<p class="text-[15px]"><a class="underline" href={ templ.SafeURL(accountDeletionHref(v.App)) }>Start again</a></p>
+			case AccountDeletionBusiness:
+				@accountDeletionBusinessForm(v)
+			default:
+				@accountDeletionCredentialsForm(v)
+		}
+	</section>
+}
+
+templ accountDeletionWhatHappens() {
+	<ul class="flex list-disc flex-col gap-1.5 pl-5 text-[15px] leading-normal text-ink">
+		<li>We complete the deletion within 30 days and email you when it is done.</li>
+		<li>You are signed out of the business's panel now. Once we approve the request, the business is suspended.</li>
+		<li>We erase the personal data of the business's owners and staff: names, email addresses, passwords and sign-in credentials.</li>
+		<li>Clock-in and billing records are kept for as long as the law requires.</li>
+		<li>Names already in the records of a partner business in your group stay there.</li>
+		<li>Sign-in security events are kept for 90 days, and our backups drop the erased data within 30 days.</li>
+	</ul>
+}
+
+templ accountDeletionError(v AccountDeletionView) {
+	if v.Error != "" {
+		<div role="alert" id="account-deletion-error" class="rounded-[14px] border-2 border-tomato bg-tomato/5 px-4 py-3 text-[15px] leading-normal text-ink">
+			{ v.Error }
+		</div>
+	}
+}
+
+templ accountDeletionCredentialsForm(v AccountDeletionView) {
+	<p class="text-[15px] leading-normal text-ink">
+		Only an owner can ask us to delete a business. Sign in with the email address and password you use for the Taptime dashboard.
+	</p>
+	@accountDeletionError(v)
+	<form method="post" action={ templ.SafeURL(accountDeletionHref(v.App)) } class="flex flex-col gap-5">
+		<input type="hidden" name="csrf" value={ v.CSRFToken }/>
+		<input type="hidden" name="step" value="1"/>
+		<div class="field-stack">
+			<label for="account-deletion-email" class="lbl">Email</label>
+			<input id="account-deletion-email" name="email" type="email" autocomplete="username" required class={ "field-input " + signupFieldRing }/>
+		</div>
+		<div class="field-stack">
+			<label for="account-deletion-password" class="lbl">Password</label>
+			// NO value ATTRIBUTE, EVER.
+			<input id="account-deletion-password" name="password" type="password" autocomplete="current-password" required class={ "field-input field-input--mono " + signupFieldRing }/>
+		</div>
+		<div>
+			<button type="submit" class={ "btn btn--primary w-full rounded-xl px-6 md:w-auto " + signupSubmitStates }>Continue</button>
+		</div>
+	</form>
+}
+
+templ accountDeletionBusinessForm(v AccountDeletionView) {
+	<p class="text-[15px] leading-normal text-ink">Choose the business to delete, then type its name to confirm.</p>
+	@accountDeletionWhatHappens()
+	@accountDeletionError(v)
+	<form method="post" action={ templ.SafeURL(accountDeletionHref(v.App)) } class="flex flex-col gap-5">
+		<input type="hidden" name="csrf" value={ v.CSRFToken }/>
+		<input type="hidden" name="step" value="2"/>
+		<fieldset class="flex flex-col gap-2">
+			<legend class="lbl">Business</legend>
+			for i, b := range v.Businesses {
+				<label class="flex items-center gap-2 text-[15px]">
+					<input
+						type="radio"
+						name="tenant"
+						value={ b.TenantID }
+						required
+						class="min-h-11 w-11 accent-tappa-green"
+						if i == 0 && len(v.Businesses) == 1 {
+							checked
+						}
+					/>
+					<span>{ b.Name }</span>
+				</label>
+			}
+		</fieldset>
+		<div class="field-stack">
+			<label for="account-deletion-name" class="lbl">Type the business's name</label>
+			<input id="account-deletion-name" name="name" type="text" autocomplete="off" required class={ "field-input " + signupFieldRing }/>
+		</div>
+		<div>
+			<button type="submit" class={ "btn btn--primary w-full rounded-xl px-6 md:w-auto " + signupSubmitStates }>Ask to delete this business</button>
+		</div>
+	</form>
+}
+
+// accountDeletionHref is the page's own address: with the app's flag inside the app.
+func accountDeletionHref(app bool) string {
+	if app {
+		return AppHref(AccountDeletionPath)
+	}
+	return AccountDeletionPath
+}

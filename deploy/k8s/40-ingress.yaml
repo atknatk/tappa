@@ -269,3 +269,13 @@ spec:
                 name: tappa
                 port:
                   name: http
+          # M16-55 (ADR 0051 §2.9.3): "Delete a business account" -- its owner form posts the panel's
+          # e-mail and password and carries a signed step cookie, so it rides this object, without an
+          # access log, like the panel's sign-in.
+          - path: /account-deletion
+            pathType: Prefix
+            backend:
+              service:
+                name: tappa
+                port:
+                  name: http

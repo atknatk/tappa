@@ -31,7 +31,11 @@ var opKindsAt42 = append(append([]string{}, opKindsAt34...), "holdings")
 
 // opKindsAtHead is the closed set of read kinds at HEAD: 00042's eight and, since 00107 (issue #37,
 // ADR 0047 §10.2), 'oauth_clients' -- the registry's read.
-var opKindsAtHead = append(append([]string{}, opKindsAt42...), "oauth_clients")
+var opKindsAtHead = append(append([]string{}, opKindsAt107...), "deletion_requests")
+
+// opKindsAt107 is the closed set at 00107 through 00120 (what 00121's Down, M16-55, gives back): 00042's
+// eight and 'oauth_clients'. HEAD adds 00121's 'deletion_requests' (ADR 0051 §2.9.6).
+var opKindsAt107 = append(append([]string{}, opKindsAt42...), "oauth_clients")
 
 // opHoldingWriteShapeDef is operator_audit_log_holding_write_shape's text (pg_get_constraintdef,
 // 00042): a holding row names its holding in its detail and nothing else -- its tenant for the two

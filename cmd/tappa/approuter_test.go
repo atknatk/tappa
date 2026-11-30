@@ -222,10 +222,13 @@ type appFeatures struct {
 	liveScreen httpx.Mounter
 	// staffPassword is the staff app password page (M16-51): a nil interface off, as run() hands it.
 	staffPassword httpx.Mounter
+	// accountDeletion is "Delete a business account" (M16-55): always mounted; its POST only with the owner
+	// form on (walkConfig's on sets TAPPA_BUSINESS_DELETION).
+	accountDeletion *handler.AccountDeletion
 }
 
 func (f appFeatures) router(cfg *config.Config) http.Handler {
-	return appRouter(cfg, nil, f.activation, f.tap, f.app, f.panel, f.panel.InviteAcceptance(), f.panel.EmailUndo(), f.logos, f.marketing, f.signupFlow, f.resetFlow, f.ready, f.theme, f.operator, f.api, f.oauth, f.devTools, f.appLinks, f.liveScreen, f.staffPassword)
+	return appRouter(cfg, nil, f.activation, f.tap, f.app, f.panel, f.panel.InviteAcceptance(), f.panel.EmailUndo(), f.logos, f.marketing, f.signupFlow, f.resetFlow, f.ready, f.theme, f.operator, f.api, f.oauth, f.devTools, f.appLinks, f.liveScreen, f.staffPassword, f.accountDeletion)
 }
 
 func (f appFeatures) named() []struct {
@@ -240,7 +243,7 @@ func (f appFeatures) named() []struct {
 		{"marketing", f.marketing}, {"signup", f.signupFlow}, {"reset", f.resetFlow},
 		{"ready", f.ready}, {"theme", f.theme}, {"operator", f.operator},
 		{"api", f.api}, {"oauth", f.oauth}, {"devtools", f.devTools}, {"applinks", f.appLinks},
-		{"livescreen", f.liveScreen}, {"staffpassword", f.staffPassword},
+		{"livescreen", f.liveScreen}, {"staffpassword", f.staffPassword}, {"accountdeletion", f.accountDeletion},
 	}
 }
 
@@ -257,6 +260,7 @@ func walkConfig(t *testing.T, on bool) *config.Config {
 		GPSRadiusMeters: 150, Debounce: 60 * time.Second, Freshness: 180 * time.Second, RetentionYears: 2,
 	}
 	if on {
+		cfg.BusinessDeletion = true
 		cfg.OperatorTOTPKEK, cfg.OperatorTokenHMACKey, cfg.OperatorHost = config.NewKey(randBytes(t, 32)), config.NewKey(randBytes(t, 32)), "ops.taptime.mt"
 		cfg.APIHost = "api.taptime.mt"
 		cfg.DevTools, cfg.BaseURL = true, "http://localhost:8080"
@@ -374,8 +378,22 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	must(err)
 	staffFlow, err := openStaffPasswords(cfg, staffPasswords, handler.StaffLinkMailer{}, personNotices, trail, app, log)
 	must(err)
+	// As run() builds it (M16-55): the owner form's dependencies only with the flag on.
+	var accountDeletion *handler.AccountDeletion
+	if cfg.BusinessDeletion {
+		ownerNotices, err := handler.NewEmailOwnerNotices(nil, false, resets, cfg.BaseURL, trail, log)
+		must(err)
+		deletions, err := tenant.NewBusinessDeletions(data, trail, log)
+		must(err)
+		accountDeletion, err = handler.NewAccountDeletion(cfg, admins, deletions, personNotices, ownerNotices, panel.SignInBudgets(), log)
+		must(err)
+	} else {
+		accountDeletion, err = handler.NewAccountDeletion(cfg, nil, nil, nil, nil, handler.SignInBudgets{}, log)
+		must(err)
+	}
 	f := appFeatures{
-		activation: activation, tap: tap, app: app, panel: panel, logos: logos,
+		accountDeletion: accountDeletion,
+		activation:      activation, tap: tap, app: app, panel: panel, logos: logos,
 		marketing: handler.NewMarketing(texts, log, cfg.APIHost, cfg.BaseURL), signupFlow: signupFlow, resetFlow: resetFlow,
 		ready: ready, theme: handler.NewBrandTheme(), operator: operator.Off(), oauth: oauthTokens,
 		liveScreen: liveScreen,
@@ -389,7 +407,7 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	if !on {
 		return f
 	}
-	f.operator, err = configuredSurface(noStore{}, noTexts{}, noCheck{}, cfg, log)
+	f.operator, err = configuredSurface(noStore{}, noTexts{}, noCheck{}, nil, cfg, log)
 	must(err)
 	chain, err := apikey.NewAuthenticator(apiKeyPrefix, cfg.APIKeyHMACKey.Reveal(), data, data)
 	must(err)
@@ -568,6 +586,10 @@ func TestAppRoutes_EveryNonReadRouteHasOneOfFourClasses(t *testing.T) {
 		// TAPPA_STAFF_PASSWORD_TENANTS set.
 		"POST " + handler.AppPasswordRequestPath: "app",
 		"POST /staff/password":                   "staffpassword",
+		// M16-55: "Delete a business account"'s owner form -- the panel's e-mail and password are the
+		// credential (no session); outside the panel and, like the reset page, without a suspension gate
+		// (a suspended business's owner may ask, ADR 0051 §2.9.3 [H55-i]); only with TAPPA_BUSINESS_DELETION=on.
+		"POST /account-deletion": "accountdeletion",
 	}
 	methodless := map[string]string{"/static/*": "router", httpx.FaviconPath: "router", "/operator": "operator", "/operator/*": "operator"}
 	// The router's own methodless routes are methodless in both walks; the operator's only while it is off.

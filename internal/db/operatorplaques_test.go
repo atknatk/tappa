@@ -104,7 +104,13 @@ var opAuditKindsAddedBy = map[int][]string{
 	42:  {"holding_created", "holding_member_added", "holding_member_removed"},
 	63:  {"tenant_suspended", "tenant_reinstated"},
 	107: {"oauth_client_registered", "oauth_client_secret_rotated", "oauth_client_redirects_changed", "oauth_client_disabled"},
+	121: {"business_deletion_read", "business_deletion_approved", "business_deletion_cancelled", "business_deletion_renotified"},
 }
+
+// opBusinessDeletionMigration is 00121's number (M16-55): its Down REFUSES while a business deletion request
+// is open or completed (a request rows another package's test commits), so opAtVersion sets every request
+// aside inside the test's transaction before it runs that Down -- back with the rollback.
+const opBusinessDeletionMigration = 121
 
 // opSuspensionMigration is 00063's number (M10 OP-15): its Down REFUSES while a tenant is
 // suspended (ADR 0025 §2, K15-6), so opAtVersion lifts every suspension inside the test's
@@ -365,6 +371,13 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 	// HERE, inside the transaction, and comes back with the rollback. One statement, no row
 	// locked unless such a row exists (tenants is already held: downTables names it).
 	for _, f := range later {
+		if f.n == opBusinessDeletionMigration {
+			// The table is held (downTables names it: 00121's Down locks it first). The owner deletes; the
+			// rollback gives every row back.
+			if _, err := tx.Exec(ctx, `DELETE FROM public.business_deletion_requests`); err != nil {
+				t.Fatalf("set the business deletion requests 00121's Down refuses over aside, inside the transaction: %v", err)
+			}
+		}
 		if f.n == ecFirstMigration {
 			// T173: 00101-00103's Downs refuse while an undo link lives or an address event exists; both are
 			// set aside inside the transaction (their tables are held -- downTables names them).

@@ -60,6 +60,7 @@ import (
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/encode"
 	"github.com/atknatk/tappa/internal/handler"
+	"github.com/atknatk/tappa/internal/handler/operator"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/mail"
@@ -313,7 +314,10 @@ func run() error {
 	// reported first. It is handed the legal texts' snapshot (OP-10), which its legal
 	// screen refreshes, and the VIES checker above (OP-16); the operator's pool stays inside
 	// openOperatorSurface.
-	operatorSurface, closeOperator, err := openOperatorSurface(ctx, cfg, texts, vies, slog.Default())
+	// The business deletion's erasure notice (M16-55, ADR 0051 §2.9.7): nil -- the operator surface's no-op
+	// default -- until M16-61 builds the in-process eraser and hands it here.
+	var erasure operator.ErasureNotice
+	operatorSurface, closeOperator, err := openOperatorSurface(ctx, cfg, texts, vies, erasure, slog.Default())
 	if err != nil {
 		return err
 	}
@@ -989,6 +993,25 @@ func run() error {
 		return err
 	}
 
+	// "DELETE A BUSINESS ACCOUNT" (M16-55, ADR 0051 §2.9): /account-deletion. The employee section always; the
+	// owner form only under TAPPA_BUSINESS_DELETION=on -- then the panel's own Manager proves ownership with
+	// the panel sign-in's budgets (SignInBudgets: the same limiters), the request is the business's own
+	// transaction (tenant.BusinessDeletions), and the receipt and the other owners' notice ride the two
+	// notice queues. Off, nothing but the config is handed in: no password comparison can be reached.
+	var accountDeletion *handler.AccountDeletion
+	if cfg.BusinessDeletion {
+		deletions, err := tenant.NewBusinessDeletions(data, trail, slog.Default())
+		if err != nil {
+			return err
+		}
+		if accountDeletion, err = handler.NewAccountDeletion(cfg, admins, deletions, personNotices, ownerNotices, panelAuth.SignInBudgets(), slog.Default()); err != nil {
+			return err
+		}
+	} else if accountDeletion, err = handler.NewAccountDeletion(cfg, nil, nil, nil, nil, handler.SignInBudgets{}, slog.Default()); err != nil {
+		return err
+	}
+	slog.Info("business deletion owner form", "enabled", cfg.BusinessDeletion)
+
 	// The PUBLIC surface (M7-01): the landing page at / and the four legal documents
 	// under /legal. Until this line the root of the site answered 404 — the router
 	// registered /healthz and /static/* at the top level and nothing else (2026-11-27:
@@ -1116,7 +1139,7 @@ func run() error {
 	srv := &http.Server{
 		Addr:        cfg.Addr,
 		BaseContext: assetContext(assets),
-		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, staffSigninPage),
+		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, staffSigninPage, accountDeletion),
 		// NO WriteTimeout, deliberately (WL-9 round 3): a recorded tap's confirmation
 		// may be written up to resultBrandWait after httpx.RequestTimeout, and a shorter
 		// WriteTimeout hands the client EOF while the access record says 200 (measured;

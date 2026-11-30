@@ -1162,17 +1162,20 @@ type fixture struct {
 // development machine (measured 2026-10-02) -- so tests share a rig across their
 // subtests where the budgets allow.
 type rig struct {
-	t       *testing.T
-	store   *fakeStore
-	apps    *fakeApps // the app registry's store (issue #37, apps_test.go)
-	vies    *fakeVIES
-	texts   *fakeTexts
-	auth    *operatorauth.Authenticator
-	surface *operator.Surface
-	h       http.Handler
-	kek     []byte
-	now     time.Time
-	logs    *bytes.Buffer // the process log and the access log, both handlers, Debug (newRigAt: its level)
+	t     *testing.T
+	store *fakeStore
+	apps  *fakeApps // the app registry's store (issue #37, apps_test.go)
+	// deletions and erasure are the business deletion requests' store and notice (M16-55, deletions_test.go).
+	deletions *fakeDeletions
+	erasure   *fakeErasure
+	vies      *fakeVIES
+	texts     *fakeTexts
+	auth      *operatorauth.Authenticator
+	surface   *operator.Surface
+	h         http.Handler
+	kek       []byte
+	now       time.Time
+	logs      *bytes.Buffer // the process log and the access log, both handlers, Debug (newRigAt: its level)
 }
 
 func randBytes(t *testing.T, n int) []byte {
@@ -1256,7 +1259,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // newRigAt is newRig with its process and access log at level.
 func newRigAt(t *testing.T, level slog.Level) *rig {
 	t.Helper()
-	g := &rig{t: t, store: newFakeStore(), apps: &fakeApps{}, kek: randBytes(t, 32), now: time.Unix(1_900_000_005, 0), logs: &bytes.Buffer{}}
+	g := &rig{t: t, store: newFakeStore(), apps: &fakeApps{}, deletions: &fakeDeletions{}, erasure: &fakeErasure{}, kek: randBytes(t, 32), now: time.Unix(1_900_000_005, 0), logs: &bytes.Buffer{}}
 	g.texts = newFakeTexts(g.store)
 	g.vies = &fakeVIES{store: g.store}
 	log := captureAt(&lockedWriter{w: g.logs}, level)
@@ -1267,7 +1270,7 @@ func newRigAt(t *testing.T, level slog.Level) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := operator.New(auth, g.store, g.store, g.store, g.store, g.store, g.store, g.store, g.store, g.apps, testSecrets, g.vies, g.texts, opHost, opBase,
+	s, err := operator.New(auth, g.store, g.store, g.store, g.store, g.store, g.store, g.store, g.store, g.apps, g.deletions, testSecrets, g.vies, g.texts, g.erasure, opHost, opBase,
 		log)
 	if err != nil {
 		t.Fatal(err)

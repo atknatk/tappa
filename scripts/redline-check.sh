@@ -1371,6 +1371,13 @@ done
 # okuyuculari yalniz uretim kumesinde; gelistirmede blok bir sey yapmaz). Statik, tablo ve rol adi
 # yazili, yetkiyi yalniz GERI ALIR (vermez; RLS/politika/sahiplik degistirmez); EXECUTE kodu yok. Pin
 # dosyanin butun govdelerinin (iki cozumleyici ve tanik DO bloklari dahil) ozetidir.
+# 00121 (M16-55, ADR 0051 §2.9.6, 2026-11-30): on besinci satir, 00107'nin sekli -- Up'ta iki, Down'da iki DO
+# blogu, govdelerinde 8 `alter`in 8'i `alter table public.operator_audit_log add constraint
+# operator_audit_log_kind_check` ya da `alter table public.operator_read_tickets add constraint
+# operator_read_tickets_kind_check` (NOT VALID / VALIDATED dallari); EXECUTE kodu yok; yetki/RLS/politika/
+# sahiplik degistirmiyor (yetkiler ve RLS govde disinda, duz ifadelerde). Pin dosyanin butun govdelerinin
+# (dort op_*, tetikleyici fonksiyonu, 00107/00063'ten birebir kopyalanan op_begin_read / op_read_audit /
+# op_reinstate_tenant ve tanik DO bloklari dahil) ozetidir.
 R5B_BODY_DDL='
 00027_move_legal_publishing_to_the_operator.sql ff642e7342eea75e9bd9e5a1f565ed86236a67bce4df45224a1f076ba82d6515
 00029_read_tenants_from_the_operator.sql 40dfbcc6552251d0262e558bafe6b232c9002f5aafa380ffd11dc05310258d1b
@@ -1386,6 +1393,7 @@ R5B_BODY_DDL='
 00078_verify_signups_by_e_mail.sql c87177d2b719e11b4782e7737c73c2fba68311bfa8ebf029fbfb9094d4b21e4e
 00107_register_oauth_clients_from_the_operator.sql 36c1c7060e2d19e7fbed91b069804a292189b2a65a39abc7c0608836cbbee456
 00118_add_staff_passwords.sql 0f9f9a8cd9eed6f50a61fd88f6d942b752a9e1e5c75477c574a29a0d9ea1668b
+00121_create_business_deletion_requests.sql 90e378e7bf6970d52a2cbde92671ea930f3f0b44d238e9c212c2cab1908b28d9
 '
 
 # R5B_SET_CONFIG -- bir migration'in `set_config` ile kurabilecegi ayarlar (fix1, 2026-10-19). Sevk

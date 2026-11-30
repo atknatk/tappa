@@ -2353,6 +2353,11 @@ type Querier interface {
 	// the natural answer is that the picker only ever sees the candidates whose hash
 	// VERIFIED (OBLIGATION 5), which bounds this loop as a side effect.
 	GetAdminForTenantChoice(ctx context.Context, arg GetAdminForTenantChoiceParams) (GetAdminForTenantChoiceRow, error)
+	// A person notice addressed to an ADMINISTRATOR of the business (internal/handler's personNotices, the
+	// business deletion receipt -- M16-55): the address the business stores for the row now, the business's
+	// name and VIES verdict (names are printed only for a verified business) and its zone (the day). Read by
+	// the notice's job when it runs, never carried by the request.
+	GetAdminNoticeRecipient(ctx context.Context, arg GetAdminNoticeRecipientParams) (GetAdminNoticeRecipientRow, error)
 	// ============================================================================
 	// T73 -- CHANGE MY OWN PASSWORD FROM THE PANEL (M7-05). Three queries, all
 	// authorised by the CURRENT SESSION's identity rather than by a token. This is the
@@ -2403,6 +2408,16 @@ type Querier interface {
 	// and those are the ones that must not move. The join is one row under the tenants
 	// policy (which scopes on id), so it adds no scope surface.
 	GetBillingPeriod(ctx context.Context, arg GetBillingPeriodParams) (GetBillingPeriodRow, error)
+	// businessdeletion.sql -- an owner's request to delete their business (M16-55, migration 00121, ADR
+	// 0051 §2.9.4-§2.9.5). Every statement runs inside the business's own context (SET LOCAL
+	// app.tenant_id) AND names its tenant_id explicitly (CLAUDE.md §4.5's belt and braces). The operator's
+	// half -- approval, cancellation, the list -- is op_* (operator.sql); the erasure is M16-61's.
+	// The requesting owner in this business, re-read inside the request's transaction (the proof of
+	// step 1 is up to ten minutes old): the row's role and status, the address the completion e-mail
+	// will go to (confirm_to, §2.9.10), and the business's name (step 2's typed name) and VIES verdict
+	// (the notices print names only for a verified business). FOR SHARE: a disable or a role change
+	// committing meanwhile waits for this request, or this request reads it.
+	GetBusinessDeletionOwner(ctx context.Context, arg GetBusinessDeletionOwnerParams) (GetBusinessDeletionOwnerRow, error)
 	// daycutoff.sql -- the PANEL's reads behind the business-day settings screen (M15-07,
 	// ADR 0032 §A.7): which people take their cutoff from a level, which shifts they work,
 	// and which venues they tapped at lately. READS ONLY. The four writes are M15-02's
@@ -3649,6 +3664,10 @@ type Querier interface {
 	// FROM the inviter's own membership row: an active OWNER of this business (the panel's policy gate
 	// decided first; this is the belt -- no row, nothing written). tenant_id is the source row's own.
 	InsertAdminInvite(ctx context.Context, arg InsertAdminInviteParams) (InsertAdminInviteRow, error)
+	// One OPEN request per business (business_deletion_requests_one_open_key): while one is open this
+	// inserts nothing and returns no row (pgx.ErrNoRows -- the repeat: no write, no notice, the same
+	// answer). requested_at is the trigger's (now()), the stamps are born NULL.
+	InsertBusinessDeletionRequest(ctx context.Context, arg InsertBusinessDeletionRequestParams) (InsertBusinessDeletionRequestRow, error)
 	// The first password. Run only when UpdateEmployeePassword changed nothing, under the business's lock
 	// (LockTenantForInviteLimits), so two settings of one person cannot both insert. The address is the
 	// link's link_email (UpdateEmployeePassword says why).

@@ -81,10 +81,20 @@ type ownerNoticeKind string
 // ownerNoticeDeletionRequest is an employee's "Delete my account" (M16-37, Q46 (b)).
 const ownerNoticeDeletionRequest ownerNoticeKind = "deletion_request"
 
+// ownerNoticeBusinessDeletionRequest is another owner's request to delete the business (M16-55, ADR 0051
+// §2.9.5): every owner but the requester (OwnerNotice.Exclude) hears of it.
+const ownerNoticeBusinessDeletionRequest ownerNoticeKind = "business_deletion_request"
+
 // The deletion request notice's audit actions: one per owner (or one per job when no owner was reached).
 const (
 	ActionEmployeeDeletionNoticeSent        = "employee.deletion_notice.sent"
 	ActionEmployeeDeletionNoticeUndelivered = "employee.deletion_notice.undelivered"
+)
+
+// The business deletion request notice's audit actions (target = the request).
+const (
+	ActionBusinessDeletionNoticeSent        = "tenant.deletion_notice.sent"
+	ActionBusinessDeletionNoticeUndelivered = "tenant.deletion_notice.undelivered"
 )
 
 // ownerNoticeLetter is one kind's row: its two actions and how its e-mail is rendered.
@@ -102,6 +112,15 @@ var ownerNoticeLetters = map[ownerNoticeKind]ownerNoticeLetter{
 			return email.RenderDeletionRequested(ctx, signInLink(baseURL), email.DeletionRequestedView{
 				BaseURL: baseURL, EmployeeName: n.EmployeeName, RequestedAt: n.At, Zone: n.Zone,
 				Deactivated: n.Deactivated,
+			})
+		},
+	},
+	ownerNoticeBusinessDeletionRequest: {
+		sent:        ActionBusinessDeletionNoticeSent,
+		undelivered: ActionBusinessDeletionNoticeUndelivered,
+		render: func(ctx context.Context, baseURL string, n OwnerNotice) (mail.Message, error) {
+			return email.RenderBusinessDeletionOwners(ctx, signInLink(baseURL), email.BusinessDeletionView{
+				BaseURL: baseURL, BusinessName: n.TenantName, BusinessVerified: n.TenantVerified, RequestedAt: n.At, Zone: n.Zone,
 			})
 		},
 	},
@@ -142,6 +161,24 @@ type OwnerNotice struct {
 	// Deactivated says the employee was deactivated when the event happened (a deletion request then
 	// revokes nothing -- T59), so the letter must not say they were signed out.
 	Deactivated bool
+	// RequestID is the business deletion request (M16-55): the outcome rows' target for that kind, in
+	// place of an employee.
+	RequestID uuid.UUID
+	// Exclude is an owner who is not told (the requester of a business deletion -- they get their own
+	// receipt, personNotices); uuid.Nil excludes nobody.
+	Exclude uuid.UUID
+	// TenantName and TenantVerified are the business's name and VIES verdict, read in the request's own
+	// transaction: the letter prints the name only for a verified business (nameShown).
+	TenantName     string
+	TenantVerified bool
+}
+
+// target is the outcome rows' target: the business deletion request for that kind, the employee otherwise.
+func (n OwnerNotice) target() uuid.UUID {
+	if n.Kind == ownerNoticeBusinessDeletionRequest {
+		return n.RequestID
+	}
+	return n.EmployeeID
 }
 
 // ownerNoticeDirectory is what the job reads, declared at the consumer (§7). *adminauth.Resets is it.
@@ -428,6 +465,20 @@ func (o *OwnerNotices) run(j ownerNoticeJob, l ownerNoticeLetter, st *ownerJobSt
 		jobless(ownerReasonNoOwners)
 		return
 	}
+	if j.n.Exclude != uuid.Nil {
+		// The excluded owner is not a recipient; when nobody else is, no notice was owed and no row is written
+		// (a one-owner business's request: the requester has their own receipt).
+		kept := owners[:0:0]
+		for _, id := range owners {
+			if id != j.n.Exclude {
+				kept = append(kept, id)
+			}
+		}
+		if len(kept) == 0 {
+			return
+		}
+		owners = kept
+	}
 	st.mu.Lock()
 	st.owners, st.ownersKnown = owners, true
 	st.started, st.decided = make([]bool, len(owners)), make([]bool, len(owners))
@@ -574,7 +625,7 @@ func (o *OwnerNotices) write(ctx context.Context, n OwnerNotice, action string, 
 	if _, err := o.audit.Record(ctx, audit.Event{
 		TenantID: n.TenantID,
 		Action:   action,
-		Target:   n.EmployeeID.String(),
+		Target:   n.target().String(),
 		Detail:   d,
 	}); err != nil {
 		o.log.ErrorContext(ctx, audit.EventWriteFailed, "action", action, "err_type", fmt.Sprintf("%T", err))

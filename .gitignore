@@ -1,5 +1,7 @@
 # --- build artifacts ---
 /bin/
+# a `go build ./cmd/tappa` at the repo root writes this binary (M16-55's review: never commit it)
+/tappa
 /dist/
 *.exe
 

@@ -137,6 +137,18 @@ func (noStore) SetOAuthClientRedirects(context.Context, string, uuid.UUID, []str
 func (noStore) DisableOAuthClient(context.Context, string, uuid.UUID) error {
 	return db.ErrOperatorRefused
 }
+func (noStore) DeletionRequests(context.Context, string) ([]db.DeletionRequestRow, error) {
+	return nil, db.ErrOperatorRefused
+}
+func (noStore) ApproveBusinessDeletion(context.Context, string, uuid.UUID, uuid.UUID) error {
+	return db.ErrOperatorRefused
+}
+func (noStore) CancelBusinessDeletion(context.Context, string, uuid.UUID, uuid.UUID) error {
+	return db.ErrOperatorRefused
+}
+func (noStore) RenotifyBusinessDeletion(context.Context, string, uuid.UUID, uuid.UUID) error {
+	return db.ErrOperatorRefused
+}
 
 // noCheck is a viesChecker that never answers (the sign-up wizard's VIES client's shape; no
 // test here asks it anything).
@@ -175,7 +187,7 @@ func shippedLoggers(buf *bytes.Buffer) map[string]*slog.Logger {
 func TestOpenOperatorSurface_OffWhenNothingIsSet(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(logHandler(&buf, &config.Config{LogLevel: "debug", LogFormat: config.LogFormatJSON}))
-	surface, closeFn, err := openOperatorSurface(t.Context(), &config.Config{}, noTexts{}, noCheck{}, log)
+	surface, closeFn, err := openOperatorSurface(t.Context(), &config.Config{}, noTexts{}, noCheck{}, nil, log)
 	if err != nil {
 		t.Fatalf("an unconfigured process refused to start: %v", err)
 	}
@@ -231,7 +243,7 @@ func TestOpenOperatorSurface_UnreachableKeepsTheProductUpARefusalStopsTheBoot(t 
 		dsn, _ := closedPortDSN(t)
 		var buf bytes.Buffer
 		log := slog.New(logHandler(&buf, &config.Config{LogLevel: "info", LogFormat: config.LogFormatJSON}))
-		surface, closeFn, err := openOperatorSurface(ctx, operatorCfg(dsn), noTexts{}, noCheck{}, log)
+		surface, closeFn, err := openOperatorSurface(ctx, operatorCfg(dsn), noTexts{}, noCheck{}, nil, log)
 		if err != nil {
 			t.Fatalf("an unreachable operator database stopped the boot: %v", err)
 		}
@@ -256,7 +268,7 @@ func TestOpenOperatorSurface_UnreachableKeepsTheProductUpARefusalStopsTheBoot(t 
 		}
 	})
 	t.Run("malformed DSN: the boot stops", func(t *testing.T) {
-		_, _, err := openOperatorSurface(ctx, operatorCfg("postgres://tappa_operator@127.0.0.1:notaport/tappa"), noTexts{}, noCheck{}, slog.New(slog.DiscardHandler))
+		_, _, err := openOperatorSurface(ctx, operatorCfg("postgres://tappa_operator@127.0.0.1:notaport/tappa"), noTexts{}, noCheck{}, nil, slog.New(slog.DiscardHandler))
 		if err == nil || errors.Is(err, db.ErrOperatorUnreachable) {
 			t.Fatalf("a malformed DSN: err %v, want a refusal that is not unreachability", err)
 		}
@@ -269,7 +281,7 @@ func TestOpenOperatorSurface_UnreachableKeepsTheProductUpARefusalStopsTheBoot(t 
 		// The customer DSN asking to become tappa_operator: the server answers 42501.
 		// It was reached; it refused. (OP-7 2nd round, B1.)
 		forged := app + map[bool]string{true: "&", false: "?"}[strings.Contains(app, "?")] + "role=tappa_operator"
-		s, _, err := openOperatorSurface(ctx, operatorCfg(forged), noTexts{}, noCheck{}, slog.New(slog.DiscardHandler))
+		s, _, err := openOperatorSurface(ctx, operatorCfg(forged), noTexts{}, noCheck{}, nil, slog.New(slog.DiscardHandler))
 		if err == nil || s != nil || errors.Is(err, db.ErrOperatorUnreachable) || !strings.Contains(err.Error(), "SQLSTATE 42501") {
 			t.Fatalf("a server that refused (42501): err %v, surface %v; want a boot refusal naming the code", err, s)
 		}
@@ -279,7 +291,7 @@ func TestOpenOperatorSurface_UnreachableKeepsTheProductUpARefusalStopsTheBoot(t 
 		if owner == "" {
 			t.Skip("DATABASE_MIGRATE_URL not set (real Postgres required)")
 		}
-		s, _, err := openOperatorSurface(ctx, operatorCfg(owner), noTexts{}, noCheck{}, slog.New(slog.DiscardHandler))
+		s, _, err := openOperatorSurface(ctx, operatorCfg(owner), noTexts{}, noCheck{}, nil, slog.New(slog.DiscardHandler))
 		if err == nil || s != nil || errors.Is(err, db.ErrOperatorUnreachable) {
 			t.Fatalf("the owner's DSN: err %v, surface %v; want a boot refusal that is not unreachability", err, s)
 		}
@@ -303,7 +315,7 @@ func TestOpenOperatorSurface_APartialStructIsNeverSilentlyOff(t *testing.T) {
 	} {
 		var buf bytes.Buffer
 		log := slog.New(logHandler(&buf, &config.Config{LogLevel: "debug", LogFormat: config.LogFormatJSON}))
-		s, closeFn, err := openOperatorSurface(ctx, c, noTexts{}, noCheck{}, log)
+		s, closeFn, err := openOperatorSurface(ctx, c, noTexts{}, noCheck{}, nil, log)
 		if closeFn != nil {
 			closeFn()
 		}
@@ -326,7 +338,7 @@ func TestConfiguredSurface_HoldsTheAuthenticatorAndAnnouncesIt(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	log := slog.New(logHandler(&buf, &config.Config{LogLevel: "info", LogFormat: config.LogFormatJSON}))
-	surface, err := configuredSurface(noStore{}, noTexts{}, noCheck{}, cfg, log)
+	surface, err := configuredSurface(noStore{}, noTexts{}, noCheck{}, nil, cfg, log)
 	if err != nil {
 		t.Fatalf("configuredSurface: %v", err)
 	}
@@ -342,7 +354,7 @@ func TestConfiguredSurface_HoldsTheAuthenticatorAndAnnouncesIt(t *testing.T) {
 	} {
 		c := *cfg
 		short(&c)
-		if _, err := configuredSurface(noStore{}, noTexts{}, noCheck{}, &c, log); err == nil {
+		if _, err := configuredSurface(noStore{}, noTexts{}, noCheck{}, nil, &c, log); err == nil {
 			t.Error("a key of the wrong size reached a configured surface; the keys do not reach operatorauth.New")
 		}
 	}
@@ -445,20 +457,20 @@ func TestOperatorSurface_TheRunbookGrepMatchesTheShippedLine(t *testing.T) {
 	shipped := &config.Config{LogLevel: level[1], LogFormat: format[1]}
 
 	var off, on, unavailable bytes.Buffer
-	if _, closeFn, err := openOperatorSurface(t.Context(), &config.Config{}, noTexts{}, noCheck{}, slog.New(logHandler(&off, shipped))); err != nil {
+	if _, closeFn, err := openOperatorSurface(t.Context(), &config.Config{}, noTexts{}, noCheck{}, nil, slog.New(logHandler(&off, shipped))); err != nil {
 		t.Fatal(err)
 	} else {
 		closeFn()
 	}
 	cfg := &config.Config{OperatorTOTPKEK: config.NewKey(randBytes(t, 32)), OAuthHMACKey: config.NewKey(randBytes(t, 32)), OperatorTokenHMACKey: config.NewKey(randBytes(t, 32)), OperatorHost: "ops.taptime.mt",
 		BaseURL: "https://taptime.mt"}
-	if _, err := configuredSurface(noStore{}, noTexts{}, noCheck{}, cfg, slog.New(logHandler(&on, shipped))); err != nil {
+	if _, err := configuredSurface(noStore{}, noTexts{}, noCheck{}, nil, cfg, slog.New(logHandler(&on, shipped))); err != nil {
 		t.Fatal(err)
 	}
 	unreachable := *cfg
 	unreachableDSN, _ := closedPortDSN(t)
 	unreachable.OperatorDatabaseURL = config.NewDSN(unreachableDSN)
-	if _, closeFn, err := openOperatorSurface(t.Context(), &unreachable, noTexts{}, noCheck{}, slog.New(logHandler(&unavailable, shipped))); err != nil {
+	if _, closeFn, err := openOperatorSurface(t.Context(), &unreachable, noTexts{}, noCheck{}, nil, slog.New(logHandler(&unavailable, shipped))); err != nil {
 		t.Fatal(err)
 	} else {
 		closeFn()
@@ -525,31 +537,31 @@ func TestOpenOperatorSurface_PrintsNoValue(t *testing.T) {
 	for _, log := range loggers {
 		// The dial failure: not a refusal to boot but the UNAVAILABLE line, which logs
 		// the error itself.
-		if s, _, err := openOperatorSurface(ctx, cfg, noTexts{}, noCheck{}, log); err != nil || s.Configured() {
+		if s, _, err := openOperatorSurface(ctx, cfg, noTexts{}, noCheck{}, nil, log); err != nil || s.Configured() {
 			t.Fatalf("a DSN to a closed port: err %v, configured %v; want an unavailable surface and no error", err, s.Configured())
 		}
 		refusals++
 		// A key of the wrong size, refused by operatorauth.New.
 		short := *cfg
 		short.OperatorTOTPKEK = config.NewKey(kek[:16])
-		if _, err := configuredSurface(noStore{}, noTexts{}, noCheck{}, &short, log); err == nil {
+		if _, err := configuredSurface(noStore{}, noTexts{}, noCheck{}, nil, &short, log); err == nil {
 			t.Fatal("a 16-byte TOTP KEK built a configured surface")
 		} else {
 			log.Error("fatal", "err", err)
 			refusals++
 		}
 		// The lines themselves.
-		if _, _, err := openOperatorSurface(ctx, &config.Config{}, noTexts{}, noCheck{}, log); err != nil {
+		if _, _, err := openOperatorSurface(ctx, &config.Config{}, noTexts{}, noCheck{}, nil, log); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := configuredSurface(noStore{}, noTexts{}, noCheck{}, cfg, log); err != nil {
+		if _, err := configuredSurface(noStore{}, noTexts{}, noCheck{}, nil, cfg, log); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if owner := os.Getenv("DATABASE_MIGRATE_URL"); owner != "" {
 		for _, log := range loggers {
 			_, _, err := openOperatorSurface(ctx, &config.Config{OperatorDatabaseURL: config.NewDSN(owner), OperatorTOTPKEK: config.NewKey(kek),
-				OAuthHMACKey: config.NewKey(randBytes(t, 32)), OperatorTokenHMACKey: config.NewKey(hmacKey), OperatorHost: "ops.taptime.mt"}, noTexts{}, noCheck{}, log)
+				OAuthHMACKey: config.NewKey(randBytes(t, 32)), OperatorTokenHMACKey: config.NewKey(hmacKey), OperatorHost: "ops.taptime.mt"}, noTexts{}, noCheck{}, nil, log)
 			if err == nil {
 				t.Fatal("the owner's DSN opened the operator surface")
 			}
@@ -795,8 +807,14 @@ func TestOperatorWiring_ThePoolReachesOnlyTheAuthenticator(t *testing.T) {
 	}{
 		{configured, "store", []string{"arg0 of operatorAuthenticator", "arg1 of operator.New", "arg2 of operator.New", "arg3 of operator.New",
 			"arg4 of operator.New", "arg5 of operator.New", "arg6 of operator.New", "arg7 of operator.New",
-			"arg8 of operator.New", "arg9 of operator.New"}}, // arg9: the app registry's store (issue #37)
-		{configured, "texts", []string{"arg12 of operator.New"}},
+			"arg8 of operator.New", "arg9 of operator.New", // arg9: the app registry's store (issue #37)
+			"arg10 of operator.New"}}, // arg10: the business deletion requests' store (M16-55)
+		{configured, "texts", []string{"arg13 of operator.New"}},
+		// M16-55 (ADR 0051 §2.9.7): the erasure notice travels like texts, from run() into the surface -- one
+		// interface, an id pair at a time, never a pool.
+		{configured, "erasure", []string{"arg14 of operator.New"}},
+		{open, "erasure", []string{"arg3 of configuredSurface"}},
+		{run, "erasure", []string{"arg4 of openOperatorSurface"}},
 		{configured, "vies", []string{"arg0 of viesForOperator"}},
 		{authFn, "store", []string{"arg0 of operatorauth.New"}},
 		{open, "texts", []string{"arg1 of configuredSurface"}},
@@ -823,8 +841,8 @@ func TestOperatorWiring_ThePoolReachesOnlyTheAuthenticator(t *testing.T) {
 		}
 		for i, a := range c.Args {
 			if ac, ok := a.(*ast.CallExpr); ok && qualName(ac.Fun) == "viesForOperator" {
-				if i != 11 {
-					t.Errorf("viesForOperator's call is operator.New's argument %d, want 11 (the VATChecker slot)", i)
+				if i != 12 {
+					t.Errorf("viesForOperator's call is operator.New's argument %d, want 12 (the VATChecker slot)", i)
 				}
 				adapted++
 			}

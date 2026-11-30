@@ -1330,6 +1330,17 @@ func cookieNotice() []pages.CookieRow {
 			Scope:    staffPasswordPagePath,
 			Flags:    flags,
 		},
+		// M16-55: "Delete a business account"'s owner form (ADR 0051 §2.9.3), signed by this server.
+		// ⚠️ DRAFT WORDING, pending the user's approval.
+		{
+			Name: accountDeletionCookieName,
+			Purpose: "Set only while a business owner fills in the form to delete their business: it protects " +
+				"the form against being submitted from another site and, after the password step, carries which " +
+				"businesses the owner may choose, signed by this server. Cleared as soon as the request is sent.",
+			Lifetime: humanSeconds(accountDeletionCookieMaxAge),
+			Scope:    accountDeletionPath,
+			Flags:    flags,
+		},
 	}
 }
 

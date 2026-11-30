@@ -199,6 +199,18 @@ type BillingPeriod struct {
 	CreatedAt          time.Time
 }
 
+type BusinessDeletionRequest struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	RequestedBy     uuid.UUID
+	RequestedAt     time.Time
+	ApprovedAt      *time.Time
+	CompletedAt     *time.Time
+	CancelledAt     *time.Time
+	ConfirmTo       *string
+	ConfirmAttempts int16
+}
+
 type Department struct {
 	ID         uuid.UUID
 	TenantID   uuid.UUID

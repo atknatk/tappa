@@ -93,6 +93,7 @@ var plainNotFoundRoots = []string{
 	firstPathSegment(LiveScreenPath),              // screen: the live QR screen page (M16-20)
 	firstPathSegment(liveqr.LiveQRTapPath),        // q: the live QR tap page (M16-21)
 	firstPathSegment(MyHoursPath),                 // me: the browser's My hours (M16-32)
+	firstPathSegment(accountDeletionPath),         // account-deletion: "Delete a business account" (M16-55)
 }
 
 // oauthTokenPath is internal/handler/oauthapi's token endpoint (TokenPath), named here for its root:

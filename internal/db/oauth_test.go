@@ -1210,8 +1210,10 @@ func TestOperator00107_TheBodiesAre00063sWithTheirEdits(t *testing.T) {
 		if err := tx.QueryRow(ctx, `SELECT prosrc FROM pg_proc WHERE proname = $1 AND pronamespace = 'public'::regnamespace`, fn).Scan(&live); err != nil {
 			t.Fatal(err)
 		}
-		if live != b107 || live != opNewestUpBody(t, fn) {
-			t.Errorf("the live %s is not 00107's body (or 00107 is not its newest definition)", fn)
+		// Since 00121 (M16-55) 00107's body is no longer the newest: the live one is the newest migration's,
+		// and 00121's own test holds that one to 00107's plus its edits.
+		if live != opNewestUpBody(t, fn) {
+			t.Errorf("the live %s is not its newest migration's body", fn)
 		}
 	}
 	for _, c := range []struct{ table, name, want string }{
@@ -1253,7 +1255,7 @@ func TestOperator00107_DownGivesBack00106AndUpTakesItAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		if at107 {
-			if fns != 5 || fk != 1 || shape != 1 || reach != 1 || kinds != opKindCheckDef(opAuditKinds) || tickets != opKindCheckDef(opKindsAtHead) ||
+			if fns != 5 || fk != 1 || shape != 1 || reach != 1 || kinds != opKindCheckDef(opAuditKinds107) || tickets != opKindCheckDef(opKindsAt107) ||
 				begin == "0f57e3a5444bdefad336f2fdb877d984" || audit == "75df477d8d45c986b7e4943e7051ec18" {
 				t.Errorf("%s: functions %d key %d shape %d reach %d\n kinds %s\n tickets %s\n bodies %s %s; want 00107's state", when, fns, fk, shape, reach, kinds, tickets, begin, audit)
 			}
