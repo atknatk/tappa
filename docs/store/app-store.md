@@ -71,10 +71,15 @@ the press (CLAUDE.md §4.2); the Info.plist strings say so.
 
 1.0.0 (2) went to review on 2026-11-30 (`WAITING_FOR_REVIEW`, release **MANUAL**) with the text below.
 The activation links are the demo business's (Alex Morgan; spare Sam Taylor), shown once in the panel and
-typed only into App Store Connect; they expire on 2026-12-07. Sign-in = the demo business's manager
+typed only into App Store Connect; extended by hand to 2026-12-30 (below). Sign-in = the demo business's manager
 `apple.review@taptime.mt` (password: Infisical `shared-infra/prod/tappa-mobile`,
 `TAPTIME_REVIEW_MANAGER_PASSWORD`). Attachment: `review-qr-front-door.png`, the plaque's static QR
 (`https://taptime.mt/t?tag=0492A2BA902390`) drawn with `internal/qrcode`.
+
+**The two review invitations were extended to 30 days** (2026-11-30, the user's request, these two only): the
+panel mints every invite for 7 days; the product's ceiling is 30 (`internal/invite/manager.go` `maxTTL`). The user
+ran one `UPDATE employee_invites SET expires_at = created_at + interval '30 days'` as `tappa_owner`, guarded to
+exactly the two unused invites of Taptime Demo's Alex Morgan and Sam Taylor; it leaves no `audit_log` row.
 
 **China mainland is excluded** from the territories (2026-11-30): App Store Connect blocked the first
 submission on two China-only compliance forms (Security Assessment, AI-generated content declaration).
@@ -96,7 +101,7 @@ Review path (an iPhone and a computer; no NFC plaque needed):
 
 Spare activation link, if the first one has already been used:
    <ACTIVATION_LINK>
-Invitations are valid for 7 days. If both have expired, write to us and we will send a new one the same day.
+Both links stay valid until 30 December 2026. If they stop working, write to us and we will send a new one the same day.
 
 Notes:
 - The panel may show "This plaque needs replacing" for the demo plaque. That refers to how our team recorded the plaque's setup and does not affect the review path.
