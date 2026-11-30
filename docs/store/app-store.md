@@ -65,7 +65,46 @@ Mirrors `Taptime/PrivacyInfo.xcprivacy`. Every answer: **not used for tracking**
 No third-party SDK, no analytics, one host (`taptime.mt`). Location is one foreground reading at
 the press (CLAUDE.md §4.2); the Info.plist strings say so.
 
-## 4. App Review notes (draft 2026-11-28 — values only in App Store Connect)
+## 4. App Review notes
+
+### 4.0 Submitted 2026-11-30 — Q55 (a), today's live code
+
+1.0.0 (2) went to review on 2026-11-30 (`WAITING_FOR_REVIEW`, release **MANUAL**) with the text below.
+The activation links are the demo business's (Alex Morgan; spare Sam Taylor), shown once in the panel and
+typed only into App Store Connect; they expire on 2026-12-07. Sign-in = the demo business's manager
+`apple.review@taptime.mt` (password: Infisical `shared-infra/prod/tappa-mobile`,
+`TAPTIME_REVIEW_MANAGER_PASSWORD`). Attachment: `review-qr-front-door.png`, the plaque's static QR
+(`https://taptime.mt/t?tag=0492A2BA902390`) drawn with `internal/qrcode`.
+
+**China mainland is excluded** from the territories (2026-11-30): App Store Connect blocked the first
+submission on two China-only compliance forms (Security Assessment, AI-generated content declaration).
+
+```
+Taptime is a commercial time-and-attendance service that businesses subscribe to on the web (Guideline 3.1.3(c)). It is not an internal app for one organisation: any business can open an account at taptime.mt/signup and invite its own staff, who then use this app. There is nothing to buy in the app.
+
+The sign-in details above are for a MANAGER of our demo business "Taptime Demo", used on the web panel at https://taptime.mt/admin. Staff do not sign in with a password in this version: a manager invites them, and each phone is linked to the workplace once.
+
+Review path (an iPhone and a computer; no NFC plaque needed):
+1. On the iPhone, open Taptime. On "Set up this phone", paste this activation link into the "Activation link" field and tap Continue:
+   <ACTIVATION_LINK>
+   (Please paste it into the app. Opened in Safari, the link starts our web version instead.)
+   On the next screen, read the short notice and tap "Agree and continue".
+2. At "Now tap the plaque", tap "My phone can't tap". The app shows a 6-digit code (valid for 15 minutes).
+3. On a computer, sign in at https://taptime.mt/admin with the manager account above and open People. At the top, "Phones waiting for approval" lists the request with the same code; tap Approve. The app finishes linking within a few seconds.
+4. With the iPhone Camera, scan the attached QR image (review-qr-front-door.png). It is the printed QR of the demo venue "Front door" and opens Taptime. Tap "Clock in". The record is saved as "flagged" for the manager to check, because a printed QR does not prove that you are at the venue. That is the expected result; it appears in the panel under The Spike.
+5. In the app, My hours shows your record. Settings has the privacy policy and "Delete my account" (Guideline 5.1.1(v)).
+
+Spare activation link, if the first one has already been used:
+   <ACTIVATION_LINK>
+Invitations are valid for 7 days. If both have expired, write to us and we will send a new one the same day.
+
+Notes:
+- The panel may show "This plaque needs replacing" for the demo plaque. That refers to how our team recorded the plaque's setup and does not affect the review path.
+- Location is read once, at the moment you tap Clock in, and never in the background. The app uses no biometrics, no ads and no third-party tracking.
+```
+
+### 4.1 Phase H path (draft 2026-11-28 — for the second submission)
+
 
 The Phase H path (ADR 0051; Q55 (b); M16-52, M16-53, M16-56). M16-57 moves the final text into
 `mobile/README.md` → *Store review* once the demo business exists, and checks every step on a device.

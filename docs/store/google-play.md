@@ -118,6 +118,23 @@ measured 2026-11-25 from `mobile/android/app/src/main/kotlin/mt/taptime/app/wire
   created outside the app"* → *"through workplace or business accounts"*.
 - `User-Agent`: the app sets none; Android's default one (OS version, phone model) goes with each request — **not measured** on the wire.
 
+### Play Console state (2026-11-30 — sent for review)
+
+- **Managed publishing could not be turned on** (*"You can't turn on managed publishing right now"*, no reason
+  given; the app has never been published). User decision 2026-11-30: review through **closed testing (Alpha)**
+  instead of production, so approval publishes nothing to the public store; production is a later release
+  when the user says *publish*.
+- Alpha: `3 (1.0.0)`, 177 countries (unsynced from production), testers = list *Taptime internal*; 16 changes
+  sent for review 2026-11-30.
+- Store listing: name *Taptime: Clock In* (en-GB and tr-TR); icon and feature graphic redrawn from
+  `docs/design/brand-assets/svg/taptime-icon.svg` (the old ones showed the lone plaque); six phone screenshots
+  1080×1920 — Play now requires 16:9 / 9:16. AI asset declaration: *Don't label assets*.
+- Sign in details: name *Demo business manager*, username `apple.review@taptime.mt`, password typed by the user,
+  instructions (500-character limit) = paste the activation link into the app → *My phone can't tap* → panel
+  People → *Phones waiting for approval* → open `https://taptime.mt/t?tag=0492A2BA902390` on the phone (App Links
+  verified) → *Clock in* (`flag` expected); spare link.
+- Target audience 16–17 and 18+; Data safety submitted as drafted above (deletion question still blank).
+
 ### Play Console state (read 2026-11-28)
 
 - **Done (2026-11-25):** trader status (yes, a trader — the company details come from the developer
@@ -162,6 +179,6 @@ keystore at `~/.taptime-signing/taptime-upload.jks` and the password in the keyc
    long-lived Gradle daemon's environment. Without it the bundle is unsigned and `jarsigner` says so.
    The release `BASE_URL` is pinned to `https://taptime.mt`; `-Ptaptime.baseUrl` stops a release build.
 3. Play Console → Testing → Internal testing → Create release → upload `app-release.aab`.
-4. **First upload only:** Play Console → Setup → App integrity → App signing → copy the **app signing key** SHA-256 (read 2026-11-27 from that page's Digital Asset Links block: `B9:F1:82:3F:20:76:55:43:2B:60:98:0D:EF:DE:BD:4C:94:E7:AD:FC:85:E5:89:1C:67:6C:A8:6F:5F:63:D2:73`; a public value, `assetlinks.json` serves it). Production's `TAPPA_APP_ANDROID_SIGNER_SHA256` takes that one value only (M16-08; the upload key's digest never goes to production). Setting it is a deploy — user decision. Until then `/.well-known/assetlinks.json` answers 404 and a plaque tap opens the browser instead of the app.
+4. **First upload only:** Play Console → Setup → App integrity → App signing → copy the **app signing key** SHA-256 (read 2026-11-27 from that page's Digital Asset Links block: `B9:F1:82:3F:20:76:55:43:2B:60:98:0D:EF:DE:BD:4C:94:E7:AD:FC:85:E5:89:1C:67:6C:A8:6F:5F:63:D2:73`; a public value, `assetlinks.json` serves it). Production's `TAPPA_APP_ANDROID_SIGNER_SHA256` takes that one value only (M16-08; the upload key's digest never goes to production). Setting it is a deploy — user decision. **Set 2026-11-30** (PR #51, user's decision): `/.well-known/assetlinks.json` answers 200 with that digest alone (measured).
 5. Promote internal → production only after the server the app needs is live (`/app/v1` is backwards compatible: an older app keeps working against a newer server; a newer app needs every endpoint it calls).
 6. Roll back: Play cannot un-publish a version code. Halt the staged rollout, or ship the previous code base with a higher `versionCode`.
