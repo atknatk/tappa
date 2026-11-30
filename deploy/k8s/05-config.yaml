@@ -224,7 +224,7 @@ data:
   # the browser: TAPPA_APP_APPLE_TEAM_ID -> /.well-known/apple-app-site-association (iOS Universal
   # Links; app ID <Team ID>.mt.taptime.app), TAPPA_APP_ANDROID_SIGNER_SHA256 ->
   # /.well-known/assetlinks.json (Android App Links; package mt.taptime.app). EMPTY = that file is
-  # 404 and the server starts as before -- the app is optional. EMPTY ON PURPOSE: the Team ID is the
+  # 404 and the server starts as before -- the app is optional. NEVER INVENTED: the Team ID is the
   # user's to hand over, and the certificate digest is Play App Signing's (Play Console, Setup, App signing;
   # M16-27) -- no value is invented in this public repository (Q35). Not secrets: both files publish
   # them. Set, a malformed value stops the boot (internal/config): the Team ID is ten upper-case
@@ -236,10 +236,14 @@ data:
   # the query-less QR form /t?tag= included (M16-08 card, note 7; M16-28).
   # iOS IS SET (2026-11-18, M16-18's device tour, the user's decision): Everva Bilisim A.S.'s Team ID,
   # handed over by the user; the app handles /t since M16-17, and the file touches only phones that
-  # have the app. Android stays empty until its signer is fixed (M16-14 / M16-28).
+  # have the app. ANDROID IS SET (2026-11-30, the user's decision, for the Play review path: the
+  # reviewer scans a plaque's printed QR, /t?tag=, with the camera and must land in the app, not the
+  # browser): Play App Signing's app-signing-key digest ALONE, as docs/store/google-play.md §3 step 4
+  # records it (Play Console, Setup, App integrity, App signing) -- never the upload key's. The app's
+  # verified VIEW filter is exactly /t, so the query-less QR form opens it (M16-08 note 7, M16-28).
   # TestPackaging_TheAppValuesAreTheHandedOverOnes pins both.
   TAPPA_APP_APPLE_TEAM_ID: "P6PM935BK2"
-  TAPPA_APP_ANDROID_SIGNER_SHA256: ""
+  TAPPA_APP_ANDROID_SIGNER_SHA256: "B9:F1:82:3F:20:76:55:43:2B:60:98:0D:EF:DE:BD:4C:94:E7:AD:FC:85:E5:89:1C:67:6C:A8:6F:5F:63:D2:73"
 
   # (Tappa's own legal texts are published by the platform operator on its own host,
   # /operator/legal -- M10 OP-10, ADR 0020 §7. The customer panel's legal screen and
