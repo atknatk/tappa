@@ -117,7 +117,11 @@ func TestOperatorDeletions_RenotifyChoosesTheEffectFromTheRead(t *testing.T) {
 	g.deletions.rows = []db.DeletionRequestRow{pending, approved, confirming, done}
 	live := g.signIn(g.active())
 	post := func(id uuid.UUID, what string) *httptest.ResponseRecorder {
-		return g.post("/operator/deletions/"+id.String()+"/"+what, url.Values{}, live)
+		form := url.Values{}
+		if what == "approve" {
+			form.Set("confirm", "yes")
+		}
+		return g.post("/operator/deletions/"+id.String()+"/"+what, form, live)
 	}
 	pair := func(r db.DeletionRequestRow) string { return r.TenantID.String() + " " + r.ID.String() }
 	for _, c := range []struct {
@@ -145,6 +149,11 @@ func TestOperatorDeletions_RenotifyChoosesTheEffectFromTheRead(t *testing.T) {
 	if w := post(uuid.New(), "renotify"); w.Code != http.StatusNotFound || len(g.deletions.calls) != calls {
 		t.Errorf("an id the read does not return: %d and %d call(s), want 404 and none", w.Code, len(g.deletions.calls)-calls)
 	}
+	calls = len(g.deletions.calls)
+	if w := g.post("/operator/deletions/"+pending.ID.String()+"/approve", url.Values{}, live); w.Code != http.StatusBadRequest ||
+		len(g.deletions.calls) != calls || len(g.erasure.erased) != 0 {
+		t.Errorf("an approval without the box: %d, %d store call(s), erased %v; want 400 and nothing", w.Code, len(g.deletions.calls)-calls, g.erasure.erased)
+	}
 	g.erasure.erased = nil
 	if w := post(pending.ID, "approve"); w.Code != http.StatusSeeOther || len(g.erasure.erased) != 1 || g.erasure.erased[0] != pair(pending) {
 		t.Errorf("an approval: %d, erased %v, want 303 and the pair handed on", w.Code, g.erasure.erased)
@@ -156,7 +165,7 @@ func TestOperatorDeletions_RenotifyChoosesTheEffectFromTheRead(t *testing.T) {
 	// The list names each row's state and offers the actions it allows.
 	body := g.get("/operator/deletions", live).Body.String()
 	for _, want := range []string{"Waiting for approval — 28 days left", "Approved, not completed — 20 days left",
-		"Completed, confirmation not sent (2 of 5 tries)", "Run the erasure", "Send the confirmation again", "Approve and suspend"} {
+		"Completed, confirmation not sent (2 of 5 tries)", "Run the erasure", "Approve and suspend"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the list does not say %q", want)
 		}
@@ -175,6 +184,14 @@ func TestOperatorDeletions_TheErasureNoticeIsNilSafe(t *testing.T) {
 	}
 	e.Erase(uuid.New(), uuid.New())
 	e.Confirm(uuid.New(), uuid.New())
+	// A typed nil behind the interface (review S4): the same no-op, not a panic.
+	var typed *fakeErasure
+	te := operator.ErasureOrNoneForTest(typed)
+	if _, same := te.(*fakeErasure); same {
+		t.Fatal("erasureOrNone kept a typed nil")
+	}
+	te.Erase(uuid.New(), uuid.New())
+	te.Confirm(uuid.New(), uuid.New())
 }
 
 // TestOperatorDeletions_TheConsoleBadgeCountsTheOpenRequests: the console's badge counts the requests
@@ -206,11 +223,12 @@ func TestOperatorHeaders_TheDeletionClassesCarryThePolicy(t *testing.T) {
 		return g.do(hostileDrive(r))
 	}
 	live := g.signIn(g.active())
-	post := func(path string) func() *httptest.ResponseRecorder {
+	post := func(path string, form url.Values) func() *httptest.ResponseRecorder {
 		return func() *httptest.ResponseRecorder {
-			return send(req{method: http.MethodPost, path: path, form: url.Values{}, origin: opOrigin, cookies: []*http.Cookie{live}})
+			return send(req{method: http.MethodPost, path: path, form: form, origin: opOrigin, cookies: []*http.Cookie{live}})
 		}
 	}
+	confirm := url.Values{"confirm": {"yes"}}
 	wrong := func(method, path string) func() *httptest.ResponseRecorder {
 		return func() *httptest.ResponseRecorder {
 			return send(req{method: method, path: path, origin: opOrigin, form: url.Values{}, cookies: []*http.Cookie{live}})
@@ -222,14 +240,15 @@ func TestOperatorHeaders_TheDeletionClassesCarryThePolicy(t *testing.T) {
 			return send(req{method: http.MethodGet, path: "/operator/deletions", cookies: []*http.Cookie{live},
 				header: map[string]string{"Sec-Fetch-Site": "same-origin"}})
 		}},
-		{"C254 approve", 303, post(p + "/approve")},
-		{"C255 cancel", 303, post(p + "/cancel")},
-		{"C256 renotify", 303, post(a + "/renotify")},
+		{"C254 approve", 303, post(p+"/approve", confirm)},
+		{"C255 cancel", 303, post(p+"/cancel", url.Values{})},
+		{"C256 renotify", 303, post(a+"/renotify", url.Values{})},
 		{"C257 POST on the list", 405, wrong(http.MethodPost, "/operator/deletions")},
 		{"C258 GET on approve", 405, wrong(http.MethodGet, p+"/approve")},
 		{"C259 GET on cancel", 405, wrong(http.MethodGet, p+"/cancel")},
 		{"C260 GET on renotify", 405, wrong(http.MethodGet, p+"/renotify")},
-		{"C261 approve, an unknown id", 404, post("/operator/deletions/" + uuid.NewString() + "/approve")},
+		{"C261 approve, an unknown id", 404, post("/operator/deletions/"+uuid.NewString()+"/approve", confirm)},
+		{"C262 approve, the box not ticked", 400, post(p+"/approve", url.Values{})},
 	}
 	if scripted := runHeaderClasses(t, classes, last); len(scripted) != 0 {
 		t.Errorf("classes %v loaded a script, want none", scripted)

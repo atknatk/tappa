@@ -755,7 +755,7 @@ var designedHeaders = map[string]designed{
 	// the unknown id a 404 page, the 405s.
 	"C253": {ct: pageType}, "C254": {loc: "/operator/deletions?done=approved"}, "C255": {loc: "/operator/deletions?done=cancelled"},
 	"C256": {loc: "/operator/deletions?done=renotified"}, "C257": {allow: "GET"}, "C258": {allow: "POST"},
-	"C259": {allow: "POST"}, "C260": {allow: "POST"}, "C261": {ct: pageType},
+	"C259": {allow: "POST"}, "C260": {allow: "POST"}, "C261": {ct: pageType}, "C262": {ct: pageType},
 	"C198": {loc: "/operator/login"}, "C199": {allow: "POST"},
 	// M11 API-13a's integration API on the tenant overview (tenantapi_test.go): the overview and the
 	// refusals are pages -- a 403, 404, 413, 422, 429 or 503 page, none carrying a Location; the

@@ -227,6 +227,27 @@ func TestBusinessDeletion_ACommittedTicketReadsTheListWithoutTheAddress(t *testi
 	defer func() { _ = read.Rollback(context.Background()) }()
 	b := bdNewBusiness(t, lctx, read, "", "")
 	id := bdRequest(t, lctx, read, b)
+	// [review F7] 205 COMPLETED requests whose confirmation is pending, all OLDER than the open one -- more than
+	// the read's 200: the open request must still be returned (open first, the cap drops only closed rows).
+	// The birth trigger stamps requested_at with now(), so it is set aside inside this rolled-back
+	// transaction to date the closed rows back.
+	old := bdNewBusiness(t, lctx, read, "", "")
+	for _, s := range []string{
+		`ALTER TABLE business_deletion_requests DISABLE TRIGGER business_deletion_requests_born_open`,
+		// Born completed (the birth trigger is off): never two OPEN rows for one business.
+		`INSERT INTO business_deletion_requests (tenant_id, requested_by, requested_at, approved_at, completed_at, confirm_to)
+		 SELECT $1, $2, x.at, x.at + interval '1 minute', x.at + interval '2 minutes', 'old@example.test'
+		   FROM (SELECT now() - (g || ' minutes')::interval - interval '1 day' AS at FROM generate_series(1, 205) AS g) AS x`,
+		`ALTER TABLE business_deletion_requests ENABLE TRIGGER business_deletion_requests_born_open`,
+	} {
+		var args []any
+		if strings.Contains(s, "$2") {
+			args = []any{old.tenant, old.owner}
+		}
+		if _, err := read.Exec(lctx, s, args...); err != nil {
+			t.Fatalf("the closed rows: %v", err)
+		}
+	}
 	if _, err := read.Exec(lctx, `SET LOCAL SESSION AUTHORIZATION tappa_operator`); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +280,10 @@ func TestBusinessDeletion_ACommittedTicketReadsTheListWithoutTheAddress(t *testi
 		}
 	}
 	if !found {
-		t.Errorf("the read did not return the open request (%d rows)", len(docs))
+		t.Errorf("the read did not return the open request (%d rows): an open request fell off the cap", len(docs))
+	}
+	if len(docs) != 200 {
+		t.Errorf("the read returned %d rows, want the cap of 200 (PREMISE: more than 200 rows qualify)", len(docs))
 	}
 	if _, err := read.Exec(lctx, `SET LOCAL SESSION AUTHORIZATION DEFAULT`); err != nil {
 		t.Fatal(err)
@@ -470,33 +494,125 @@ func TestBusinessDeletion_CancelLiftsOnlyTheApprovalsOwnSuspension(t *testing.T)
 		cancelRefusal, "a NULL tenant", hash)
 }
 
-// TestBusinessDeletion_RenotifyWritesItsRowAndNothingElse [H55-o, the database's half]: whatever the
-// request's state -- open, approved, completed, cancelled, unknown -- the call is void, writes one
-// 'business_deletion_renotified' row naming the tenant and changes no request and no tenant.
+// bdFullState is a request's whole row, stamps compared as values (a renotify may change none).
+type bdFullState struct {
+	approved, completed, cancelled *time.Time
+	confirmTo                      *string
+	attempts                       int16
+}
+
+func bdFullStateOf(t *testing.T, ctx context.Context, tx pgx.Tx, id uuid.UUID) bdFullState {
+	t.Helper()
+	var s bdFullState
+	if err := tx.QueryRow(ctx, `SELECT approved_at, completed_at, cancelled_at, confirm_to::text, confirm_attempts
+	                              FROM public.business_deletion_requests WHERE id = $1`, id).Scan(&s.approved, &s.completed, &s.cancelled,
+		&s.confirmTo, &s.attempts); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func (a bdFullState) equal(b bdFullState) bool {
+	same := func(x, y *time.Time) bool { return (x == nil) == (y == nil) && (x == nil || x.Equal(*y)) }
+	sameS := func(x, y *string) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+	return same(a.approved, b.approved) && same(a.completed, b.completed) && same(a.cancelled, b.cancelled) &&
+		sameS(a.confirmTo, b.confirmTo) && a.attempts == b.attempts
+}
+
+// TestBusinessDeletion_RenotifyWritesItsRowAndNothingElse [H55-o, the database's half; review]: for an OPEN, an
+// APPROVED, a COMPLETED and a CANCELLED request and an UNKNOWN id, the call is void, writes exactly one
+// 'business_deletion_renotified' row naming the tenant, and leaves every column of every request and the
+// tenant's suspension exactly as they were.
 func TestBusinessDeletion_RenotifyWritesItsRowAndNothingElse(t *testing.T) {
+	ctx, tx := opTx(t)
+	a := opNewActive(t, ctx, tx)
+	hash, session := opNewSession(t, ctx, tx, a.id, true)
+	set := func(id uuid.UUID, cols ...string) {
+		t.Helper()
+		for _, c := range cols {
+			if err := opTry(t, ctx, tx, `UPDATE business_deletion_requests SET `+c+` = clock_timestamp() WHERE id = $1`, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	type kase struct {
+		what    string
+		b       bdFixture
+		request uuid.UUID
+		known   bool
+	}
+	var cases []kase
+	for _, c := range []struct {
+		what  string
+		stamp []string
+	}{{"open", nil}, {"approved", []string{"approved_at"}}, {"completed", []string{"approved_at", "completed_at"}},
+		{"cancelled", []string{"cancelled_at"}}} {
+		b := bdNewBusiness(t, ctx, tx, "", "")
+		id := bdRequest(t, ctx, tx, b)
+		set(id, c.stamp...)
+		cases = append(cases, kase{c.what, b, id, true})
+	}
+	cases = append(cases, kase{"unknown", bdNewBusiness(t, ctx, tx, "", ""), uuid.New(), false})
+	for _, c := range cases {
+		var before bdFullState
+		if c.known {
+			before = bdFullStateOf(t, ctx, tx, c.request)
+		}
+		on0, why0 := bdSuspension(t, ctx, tx, c.b.tenant)
+		if err := opExecAs(t, ctx, tx, "tappa_operator", renotifyBusinessDeletionSQL, hash, c.b.tenant, c.request); err != nil {
+			t.Fatalf("%s: renotify: %v", c.what, err)
+		}
+		if c.known {
+			if after := bdFullStateOf(t, ctx, tx, c.request); !after.equal(before) {
+				t.Errorf("%s: renotify changed the request: %+v -> %+v", c.what, before, after)
+			}
+		}
+		if on, why := bdSuspension(t, ctx, tx, c.b.tenant); on != on0 || why != why0 {
+			t.Errorf("%s: renotify changed the suspension", c.what)
+		}
+		tid := c.b.tenant
+		if n := bdOperatorRows(t, ctx, tx, session, "business_deletion_renotified", &tid); n != 1 {
+			t.Errorf("%s: %d 'business_deletion_renotified' row(s), want exactly 1", c.what, n)
+		}
+	}
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM audit_log WHERE tenant_id = ANY($1)`,
+		[]uuid.UUID{cases[0].b.tenant, cases[1].b.tenant, cases[2].b.tenant, cases[3].b.tenant, cases[4].b.tenant}); n != 0 {
+		t.Errorf("renotify wrote %d tenant audit row(s)", n)
+	}
+	opWantClean(t, opExecAs(t, ctx, tx, "tappa_operator", renotifyBusinessDeletionSQL, hash, cases[0].b.tenant, nil), sqlstateInvalidParameter,
+		renotifyRefusal, "a NULL request", hash)
+}
+
+// TestBusinessDeletion_ReinstateStaysANoOpOnceCompleted [review S3]: after the erasure completed (approved,
+// then completed_at), op_reinstate_tenant is still the silent no-op -- the business stays suspended.
+func TestBusinessDeletion_ReinstateStaysANoOpOnceCompleted(t *testing.T) {
 	ctx, tx := opTx(t)
 	a := opNewActive(t, ctx, tx)
 	hash, session := opNewSession(t, ctx, tx, a.id, true)
 	b := bdNewBusiness(t, ctx, tx, "", "")
 	id := bdRequest(t, ctx, tx, b)
-	before := bdStateOf(t, ctx, tx, id)
-	for _, request := range []uuid.UUID{id, uuid.New()} {
-		if err := opExecAs(t, ctx, tx, "tappa_operator", renotifyBusinessDeletionSQL, hash, b.tenant, request); err != nil {
-			t.Fatalf("renotify: %v", err)
-		}
+	if err := opExecAs(t, ctx, tx, "tappa_operator", approveBusinessDeletionSQL, hash, b.tenant, id); err != nil {
+		t.Fatal(err)
 	}
-	if s := bdStateOf(t, ctx, tx, id); s != before && (s.approved || s.cancelled || s.completed) {
-		t.Errorf("renotify changed the request: %+v -> %+v", before, s)
+	if err := opTry(t, ctx, tx, `UPDATE business_deletion_requests SET completed_at = clock_timestamp() WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
 	}
-	if on, _ := bdSuspension(t, ctx, tx, b.tenant); on {
-		t.Error("renotify suspended the business")
+	if s := bdStateOf(t, ctx, tx, id); !s.completed {
+		t.Fatal("PREMISE: the request is not completed")
+	}
+	if err := opReinstate(t, ctx, tx, hash, b.tenant); err != nil {
+		t.Fatalf("the reinstatement: %v, want void", err)
+	}
+	if on, why := bdSuspension(t, ctx, tx, b.tenant); !on || why != "customer_request" {
+		t.Errorf("a completed deletion's business was reinstated (suspended=%v reason=%q)", on, why)
+	}
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = 'tenant.reinstated'`, b.tenant); n != 0 {
+		t.Errorf("the no-op wrote %d 'tenant.reinstated' row(s)", n)
 	}
 	tid := b.tenant
-	if n := bdOperatorRows(t, ctx, tx, session, "business_deletion_renotified", &tid); n != 2 {
-		t.Errorf("%d 'business_deletion_renotified' row(s), want 2", n)
+	if n := bdOperatorRows(t, ctx, tx, session, "tenant_reinstated", &tid); n != 1 {
+		t.Errorf("the no-op wrote %d operator row(s), want 1", n)
 	}
-	opWantClean(t, opExecAs(t, ctx, tx, "tappa_operator", renotifyBusinessDeletionSQL, hash, b.tenant, nil), sqlstateInvalidParameter,
-		renotifyRefusal, "a NULL request", hash)
 }
 
 // TestBusinessDeletion_OperatorRolesReachOnlyThisTable [H55-l]: tappa_operator holds nothing on the table;

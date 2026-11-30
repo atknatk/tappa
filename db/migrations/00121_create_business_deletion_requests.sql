@@ -751,7 +751,8 @@ GRANT EXECUTE ON FUNCTION public.op_read_audit(text, text, text, integer, intege
 --    read. The ticket is bound to {} and consumed once; every consumed read writes the operator's
 --    'business_deletion_read' row. The rows: every OPEN request (pending or approved, not completed),
 --    every completed one whose confirmation is still pending or failed, and every request that ended
---    in the last 30 days -- oldest first, at most 200 (ADR 0021 §2 iii). confirm_pending says only
+--    in the last 30 days -- the OPEN ones first (so the 200-row cap of ADR 0021 §2 iii can only drop a
+--    closed one), each group oldest first. confirm_pending says only
 --    whether an address is held -- NEVER the address. days_left counts the 30 days of K-A from
 --    requested_at for an open request, NULL otherwise (may be negative: overdue).
 -- ===========================================================================
@@ -803,7 +804,7 @@ BEGIN
          WHERE (r.completed_at IS NULL AND r.cancelled_at IS NULL)
             OR (r.completed_at IS NOT NULL AND (r.confirm_to IS NOT NULL OR r.confirm_attempts >= 5))
             OR coalesce(r.completed_at, r.cancelled_at) > v_now - interval '30 days'
-         ORDER BY r.requested_at, r.id
+         ORDER BY (r.completed_at IS NULL AND r.cancelled_at IS NULL) DESC, r.requested_at, r.id
          LIMIT 200;
 END;
 $$;

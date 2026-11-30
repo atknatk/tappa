@@ -58,7 +58,11 @@ templ deletionRequestRow(row DeletionRequestRow) {
 		</div>
 		<div class="flex flex-wrap gap-2">
 			if row.ApprovePath != "" {
-				<form method="post" action={ templ.URL(row.ApprovePath) }>
+				<form method="post" action={ templ.URL(row.ApprovePath) } class="flex flex-wrap items-center gap-2">
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" name="confirm" value="yes" required class="h-5 w-5 shrink-0 accent-tappa-green"/>
+						<span>Suspend this business and start its deletion</span>
+					</label>
 					<button type="submit" class="btn btn--primary">Approve and suspend</button>
 				</form>
 			}

@@ -213,11 +213,11 @@ var classRoutes = map[string]classRoute{
 	"C255": {"POST", "/operator/deletions/{id}/cancel", 303}, "C256": {"POST", "/operator/deletions/{id}/renotify", 303},
 	"C257": {"POST", "/operator/deletions", 405}, "C258": {"GET", "/operator/deletions/{id}/approve", 405},
 	"C259": {"GET", "/operator/deletions/{id}/cancel", 405}, "C260": {"GET", "/operator/deletions/{id}/renotify", 405},
-	"C261": {"POST", "/operator/deletions/{id}/approve", 404},
+	"C261": {"POST", "/operator/deletions/{id}/approve", 404}, "C262": {"POST", "/operator/deletions/{id}/approve", 400},
 }
 
 // classCount is the number of classes of the header tables, C1 to C<classCount>.
-const classCount = 261 // C253-C261: M16-55's business deletion requests
+const classCount = 262 // C253-C262: M16-55's business deletion requests
 
 // routeOf is a request's method and path as a chi route: the query dropped, the prefix
 // itself written as the pattern chi.Walk reports for the console ("/operator/"), a path

@@ -107,6 +107,8 @@ func TestBusinessDeletionDB_TheRequestRevokesOnlyTheRequestersSessionsHere(t *te
 	bdSeedPanelSession(t, c, f.tenantID, a.otherOwner)
 	bdSeedPanelSession(t, c, f.foreignTenant, a.ownerElsewhere)
 	f.seedSessions(t, f.tenantID, f.employeeID, 2)
+	f.addAppDevice(t, f.tenantID, f.employeeID)
+	f.addAppDevice(t, f.foreignTenant, f.foreignEmployee)
 	txBefore, billBefore := bdCount(t, c, `SELECT count(*) FROM transactions WHERE tenant_id = $1`, f.tenantID),
 		bdCount(t, c, `SELECT count(*) FROM billing_periods WHERE tenant_id = $1`, f.tenantID)
 
@@ -141,6 +143,13 @@ func TestBusinessDeletionDB_TheRequestRevokesOnlyTheRequestersSessionsHere(t *te
 	}
 	if n := f.liveSessions(t, f.tenantID, f.employeeID); n != 2 {
 		t.Errorf("the staff's sessions were revoked (%d live, want 2)", n)
+	}
+	// [H55-b] "cihazları duruyor": the staff's app devices, here and in the requester's other business, stay.
+	if n := f.liveAppDevices(t, f.tenantID, f.employeeID); n != 1 {
+		t.Errorf("the staff's app device was revoked (%d live, want 1)", n)
+	}
+	if n := f.liveAppDevices(t, f.foreignTenant, f.foreignEmployee); n != 1 {
+		t.Errorf("an app device in another business was revoked (%d live, want 1)", n)
 	}
 	if bdCount(t, c, `SELECT count(*) FROM transactions WHERE tenant_id = $1`, f.tenantID) != txBefore ||
 		bdCount(t, c, `SELECT count(*) FROM billing_periods WHERE tenant_id = $1`, f.tenantID) != billBefore {

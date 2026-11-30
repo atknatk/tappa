@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -59,10 +60,18 @@ type noErasure struct{}
 func (noErasure) Erase(uuid.UUID, uuid.UUID)   {}
 func (noErasure) Confirm(uuid.UUID, uuid.UUID) {}
 
-// erasureOrNone is New's rule for the notice: nil (or a typed nil) is the no-op.
+// erasureOrNone is New's rule for the notice: a nil interface AND a typed nil inside one (a nil pointer,
+// map, func, chan or slice behind the interface) are the no-op -- calling a method on the latter would
+// panic in the handler after the approval committed (review S4).
 func erasureOrNone(e ErasureNotice) ErasureNotice {
 	if e == nil {
 		return noErasure{}
+	}
+	switch v := reflect.ValueOf(e); v.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Func, reflect.Chan, reflect.Slice, reflect.Interface:
+		if v.IsNil() {
+			return noErasure{}
+		}
 	}
 	return e
 }
@@ -113,8 +122,12 @@ func (s *Surface) deletionsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // approveDeletion is POST /operator/deletions/{id}/approve.
+//
+// The approval suspends the business, so it carries the suspension's confirmation box (suspension.go):
+// a request without confirm=yes is 400 and nothing is read or written (review S1).
 func (s *Surface) approveDeletion(w http.ResponseWriter, r *http.Request) {
-	s.writeDeletion(w, r, "approve", func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
+	confirmed := func(r *http.Request) bool { return r.PostForm.Get("confirm") == suspensionConfirmed }
+	s.writeDeletion(w, r, "approve", confirmed, func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
 		if err := s.deletionStore.ApproveBusinessDeletion(ctx, hash, row.TenantID, row.ID); err != nil {
 			return "", err
 		}
@@ -127,7 +140,7 @@ func (s *Surface) approveDeletion(w http.ResponseWriter, r *http.Request) {
 
 // cancelDeletion is POST /operator/deletions/{id}/cancel.
 func (s *Surface) cancelDeletion(w http.ResponseWriter, r *http.Request) {
-	s.writeDeletion(w, r, "cancel", func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
+	s.writeDeletion(w, r, "cancel", nil, func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
 		if err := s.deletionStore.CancelBusinessDeletion(ctx, hash, row.TenantID, row.ID); err != nil {
 			return "", err
 		}
@@ -138,7 +151,7 @@ func (s *Surface) cancelDeletion(w http.ResponseWriter, r *http.Request) {
 // renotifyDeletion is POST /operator/deletions/{id}/renotify -- "Run the erasure" (B7-M1): the operator's row
 // on every call, the effect by the read's state.
 func (s *Surface) renotifyDeletion(w http.ResponseWriter, r *http.Request) {
-	s.writeDeletion(w, r, "renotify", func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
+	s.writeDeletion(w, r, "renotify", nil, func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error) {
 		if err := s.deletionStore.RenotifyBusinessDeletion(ctx, hash, row.TenantID, row.ID); err != nil {
 			return "", err
 		}
@@ -156,7 +169,7 @@ func (s *Surface) renotifyDeletion(w http.ResponseWriter, r *http.Request) {
 
 // writeDeletion is the three POSTs' shape: the session, the path's id, the ticketed read that yields the pair,
 // the write (detached, bounded), and a 303 to the list.
-func (s *Surface) writeDeletion(w http.ResponseWriter, r *http.Request, what string,
+func (s *Surface) writeDeletion(w http.ResponseWriter, r *http.Request, what string, confirmed func(*http.Request) bool,
 	write func(ctx context.Context, hash string, row db.DeletionRequestRow) (deletionDone, error)) {
 	id, hash, ok := s.storeSession(w, r)
 	if !ok {
@@ -171,6 +184,10 @@ func (s *Surface) writeDeletion(w http.ResponseWriter, r *http.Request, what str
 		return
 	}
 	r = answered(r)
+	if confirmed != nil && !confirmed(r) {
+		s.problem(w, r, http.StatusBadRequest, problemDeletionUnconfirmed)
+		return
+	}
 	rows, ok := s.readDeletions(w, r, id, hash)
 	if !ok {
 		return
@@ -287,7 +304,9 @@ func deletionsView(rows []db.DeletionRequestRow, notice string) operatorpages.De
 		case row.ConfirmationNotSent():
 			out.Status = "Completed, confirmation not sent (" + strconv.Itoa(int(row.ConfirmAttempts)) + " of " +
 				strconv.Itoa(db.MaxDeletionConfirmAttempts) + " tries)"
-			out.RenotifyPath, out.RenotifyLabel = base+"/renotify", "Send the confirmation again"
+			// ADR 0051 §2.9.10: the one "Run the erasure" button; on a completed request it only retries the
+			// confirmation e-mail (the status line says so).
+			out.RenotifyPath, out.RenotifyLabel = base+"/renotify", "Run the erasure"
 		case row.ConfirmationFailed():
 			out.Status = "Completed, confirmation failed"
 		case row.CompletedAt != nil:

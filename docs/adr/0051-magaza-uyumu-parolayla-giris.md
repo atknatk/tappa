@@ -501,7 +501,16 @@ devralınmadı; metin silinmez"*.
   INSERT listesindedir ama değerini tetikleyici yazar (`now()`) — CLAUDE.md §6: 30 günü sayan zaman sütununu uygulama yazmaz;
   (3) `op_reinstate_tenant`'ın no-op yüklemi §2.9.6'nın birebir metnidir (`approved_at IS NOT NULL AND cancelled_at IS NULL`),
   yani **tamamlanmış** bir silmenin işletmesi de yeniden açılmaz; (4) liste açık talepleri, onayı bekleyen ya da başarısız
-  tamamlanmışları ve son 30 günde kapananları döndürür (en çok 200, en eski önce); (5) silme talebinin alındı e-postası isteyene
+  tamamlanmışları ve son 30 günde kapananları döndürür — **önce açıklar**, her grup en eski önce; 200 tavanı yalnız kapalı bir satırı
+  düşürebilir (incelemenin F7'si, `TestBusinessDeletion_ACommittedTicketReadsTheListWithoutTheAddress`); (5) silme talebinin alındı e-postası isteyene
   `personNotices`'in yönetici kipiyle (`PersonNotice.AdminUserID`, `NoticeAdmin`) gider — `TAPPA_INVITE_DELIVERY=email` ile.
+- **İnceleme turu 1'in kararları:** *"Approve and suspend"* askı ekranının onay kutusunu taşır (`confirm=yes`; S1); tamamlanmış ve
+  onayı gönderilmemiş talebin düğmesi de §2.9.10'un *"Run the erasure"*ıdır (F5); `tappa_account_deletion` çerez satırı
+  `/legal/cookies`'te yalnız bayrak açıkken çizilir (F3); açık bir talep varken yeni istek *"A request is already open"* der, kimseyi
+  çıkardığını söylemez (F4); `op_reinstate_tenant` tamamlanmış silmede de no-op'tur (S3, pinli).
+- **Adlandırılmış bedel (S2):** `/account-deletion`'da başarısız bir owner kanıtı (yanlış parola, yönetici, devre dışı satır, bilinmeyen
+  adres) **hiçbir `audit_log` satırı yazmaz** — [H55-a]'nın *"hiçbir şey yazılmaz"*ı; panel girişinin `admin.login.failed` satırları
+  burada yoktur. Sınır paylaşılan bütçelerdir (panel girişinin flood, deneme ve iş limitleri — `SignInBudgets`) ve süreç log'unun
+  adres içermeyen *"the owner was not proven"* satırı.
 - **Metin:** sayfanın, iki e-postanın, operatör ekranının ve çerez notunun bütün cümleleri *taslaktır* (kullanıcının toplu
   onayı; owner bölümü ayrıca Q13 ve hukukçu onayı) ve owner bölümü yalnız `TAPPA_BUSINESS_DELETION=on` iken çizilir.
