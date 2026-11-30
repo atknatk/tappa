@@ -243,6 +243,10 @@ const (
 	// subjectDeletionRequested is the owners' notice of an employee's "Delete my account" (M16-37,
 	// Q46 (b)).
 	subjectDeletionRequested = "An employee asked to delete their Taptime account"
+	// subjectStaffPasswordLink / subjectStaffPasswordSet are the staff app password's link and its
+	// "password set" notice (M16-51, ADR 0051 §2.3).
+	subjectStaffPasswordLink = "Set your Taptime app password"
+	subjectStaffPasswordSet  = "Your Taptime app password was set"
 )
 
 // Where each link must point, relative to the configured BaseURL. They are the
@@ -287,6 +291,12 @@ const (
 	changeEmailParam = "t"
 	undoEmailPath    = "/admin/undo-email-change"
 	undoEmailParam   = "t"
+	// staffPasswordPath / staffPasswordParam are the staff app password's page (M16-51): internal/adminauth's
+	// StaffPasswordPath and StaffPasswordParam written a second time for signInPath's reason -- the producer
+	// builds the link from its constants, this package checks it (the handler renders both letters once at
+	// boot). The notice links to the bare page, with no query.
+	staffPasswordPath  = "/staff/password"
+	staffPasswordParam = "t"
 )
 
 // maxLinkValue bounds the code or token in a link. Both producers write 43
@@ -605,6 +615,60 @@ func RenderDeletionRequested(ctx context.Context, link string, v DeletionRequest
 		zone = time.UTC
 	}
 	return render(ctx, deletionRequestedLetter(v.EmployeeName, v.RequestedAt.In(zone).Format("2 January 2006"), v.Deactivated), link)
+}
+
+// StaffPasswordLinkView is what the staff app password's link says besides its link (M16-51, ADR 0051
+// §2.3).
+//
+// NAMES ONLY FOR A VERIFIED BUSINESS (ADR 0051 §2.3.6, [B2-O-d]): anyone can ask for this e-mail for any
+// address, so the business's name and the person's are text an open signup chose -- shown only when VIES
+// verified the business, and then only through nameShown (the invitation's rule). It carries no address.
+type StaffPasswordLinkView struct {
+	// BaseURL is cfg.BaseURL; the link must be BaseURL + "/staff/password?t=" + the token.
+	BaseURL      string
+	EmployeeName string
+	BusinessName string
+	// BusinessVerified is tenants.vat_verified IS TRUE. False -- the zero value -- withholds both names.
+	BusinessVerified bool
+	// ValidFor is the link's lifetime (an hour).
+	ValidFor time.Duration
+}
+
+// RenderStaffPasswordLink renders the link e-mail. The returned Message has Subject, Text and HTML; the
+// caller sets To and Ref.
+func RenderStaffPasswordLink(ctx context.Context, link string, v StaffPasswordLinkView) (mail.Message, error) {
+	if err := checkLink(v.BaseURL, staffPasswordPath, staffPasswordParam, link); err != nil {
+		return mail.Message{}, err
+	}
+	life, err := lifetime(v.ValidFor)
+	if err != nil {
+		return mail.Message{}, err
+	}
+	return render(ctx, staffPasswordLinkLetter(v.EmployeeName, v.BusinessName, v.BusinessVerified, life), link)
+}
+
+// StaffPasswordSetView is what the "your app password was set" notice says besides its link (M16-51):
+// the same names rule as the link's.
+type StaffPasswordSetView struct {
+	// BaseURL is cfg.BaseURL; the link must be exactly BaseURL + "/staff/password" -- the bare page, which
+	// says how to set a new password and changes nothing.
+	BaseURL          string
+	EmployeeName     string
+	BusinessName     string
+	BusinessVerified bool
+}
+
+// RenderStaffPasswordSet renders the notice. The returned Message has Subject, Text and HTML; the caller
+// sets To and Ref.
+func RenderStaffPasswordSet(ctx context.Context, link string, v StaffPasswordSetView) (mail.Message, error) {
+	base := strings.TrimRight(v.BaseURL, "/")
+	if !validBase(base) {
+		return mail.Message{}, ErrBaseURL
+	}
+	if link != base+staffPasswordPath {
+		return mail.Message{}, ErrLink
+	}
+	return render(ctx, staffPasswordSetLetter(v.EmployeeName, v.BusinessName, v.BusinessVerified), link)
 }
 
 // AdminInvitationView is what the manager invitation says besides its link (M14-15, ADR 0031 §5.14).

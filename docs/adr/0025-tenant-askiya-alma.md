@@ -1440,3 +1440,14 @@ satırını yazar. Liste **bayrak `off` iken on iki, `on` iken yirmi üç rotad�
   taşır (`suspensionExceptions`). Ret rotası 2. fazda, Disconnect 3. fazda listeye girdi; `cmd/tappa`'nın
   sınıf kümesine Disconnect 4. fazda eklendi (o güne dek sınıf 1 sayılıyordu — test yeşildi, çünkü sınıf
   1'in sayısı alt sınırla denetlenir; sınıflama yanlıştı, davranış değil).
+
+## Not (2026-11-29, M16-51, [ADR 0051](0051-magaza-uyumu-parolayla-giris.md)) — iki personel parolası çözümleyicisi `suspended_at` okur
+
+*Bu not yalnız ekler; yukarıdaki metin ve ekler değişmedi.* Koordinatör kararı (M16-51 güvenlik merceği, 2026-11-29).
+
+- **`resolve_staff_password_targets(citext, uuid[], boolean)`** ve **`resolve_staff_signin_candidates(citext, uuid[], boolean)`**
+  (migration 00118; sahibi `tappa_resolver`, `SECURITY DEFINER`, `STABLE`) `tenants.suspended_at`'i **yalnız dışarıda bırakmak için**
+  okur: askıdaki bir işletme parola linki göndermez (ADR 0051 §2.3.3) ve parolayla giriş almaz (§2.4.2). İkisi de okuyucudur, hiçbir şey
+  yazmaz; çağıranı uygulamanın kimliksiz isteğidir, bir işçi ya da tetikleyici değil.
+- `internal/handler/api`'nin `TestSuspension_NoWorkerOrTriggerReadsIt`'i ikisini adıyla taşır (`suspendedAtReaders`: sahip, oynaklık,
+  gerekçe); başka her `suspended_at` okuyucusu yine yalnız operatörün `op_*`'ıdır.

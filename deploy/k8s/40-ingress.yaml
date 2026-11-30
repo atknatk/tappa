@@ -259,3 +259,13 @@ spec:
                 name: tappa
                 port:
                   name: http
+          # M16-51 (ADR 0051 §2.3.5): the staff app password page -- its first GET carries the e-mailed
+          # link's token in the query (?t=), so it rides this object, without an access log, like the
+          # panel's reset link. The page answers that GET with a 303 to the token-less address.
+          - path: /staff
+            pathType: Prefix
+            backend:
+              service:
+                name: tappa
+                port:
+                  name: http

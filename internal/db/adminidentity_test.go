@@ -885,6 +885,12 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// The walk sets them aside first, inside the same rolled-back transaction.
 			down = liveQRSetAsideSQL + "\n" + down
 		}
+		if n == staffPasswordsMigration {
+			// M16-51: 00118's Down refuses while a password, a link, a password sign-in's invitation or a
+			// revoked app sign-in exists (other packages' tests may commit them). The walk sets them aside
+			// first, inside the same rolled-back transaction.
+			down = staffPasswordsSetAsideSQL + "\n" + down
+		}
 		if n == activationRequestsMigration {
 			// M16-23: 00115's Down refuses while a request exists, and the collection race test commits
 			// one. The walk sets them aside first, inside the same rolled-back transaction.
@@ -959,9 +965,10 @@ func aiLiftLaterDownRefusals(t *testing.T, ctx context.Context, tx pgx.Tx, later
 // the identity tests pin. TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables holds every entry to
 // that, and holds every NO TRANSACTION file above 00070 to being an entry.
 var aiLaterSkips = map[int]string{
-	91: "transactions_tenant_employee_directed_idx (T157), CONCURRENTLY on transactions",
-	92: "transactions_tenant_employee_practice_idx (T157), CONCURRENTLY on transactions",
-	94: "transactions_tenant_employee_checkin_idx (T157), CONCURRENTLY on transactions",
+	91:  "transactions_tenant_employee_directed_idx (T157), CONCURRENTLY on transactions",
+	92:  "transactions_tenant_employee_practice_idx (T157), CONCURRENTLY on transactions",
+	94:  "transactions_tenant_employee_checkin_idx (T157), CONCURRENTLY on transactions",
+	120: "employees_email_idx (M16-51), CONCURRENTLY on employees",
 }
 
 // TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables reads each file aiLaterSkips names: it is
@@ -1009,7 +1016,7 @@ func TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables(t *testing.T) {
 			}
 			if m := stmt.FindStringSubmatch(s); m == nil {
 				t.Errorf("%s: %q is not a CONCURRENTLY index statement", e.Name(), s)
-			} else if m[1] != "" && m[1] != "transactions" {
+			} else if m[1] != "" && m[1] != "transactions" && m[1] != "employees" {
 				t.Errorf("%s: an index on %s -- check that no identity test pins its catalogue, then widen this", e.Name(), m[1])
 			}
 		}

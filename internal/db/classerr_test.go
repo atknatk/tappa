@@ -79,6 +79,15 @@ var poolStatementCalls = map[string]func(context.Context, *DB) error{
 		_, err := d.GetLiveQRDisplayByID(ctx, uuid.New())
 		return err
 	},
+	// M16-51 (migration 00118): the two staff password resolvers.
+	"ResolveStaffPasswordTargets": func(ctx context.Context, d *DB) error {
+		_, err := d.ResolveStaffPasswordTargets(ctx, "nobody@example.test", []uuid.UUID{uuid.New()}, false)
+		return err
+	},
+	"ResolveStaffSigninCandidates": func(ctx context.Context, d *DB) error {
+		_, err := d.ResolveStaffSigninCandidates(ctx, "nobody@example.test", []uuid.UUID{uuid.New()}, false)
+		return err
+	},
 	"GetOAuthClient": func(ctx context.Context, d *DB) error {
 		_, err := d.GetOAuthClient(ctx, uuid.New(), nil)
 		return err

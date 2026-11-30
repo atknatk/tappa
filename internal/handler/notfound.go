@@ -5,6 +5,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/liveqr"
 	"github.com/atknatk/tappa/web/templates/pages"
@@ -73,24 +74,25 @@ const notFoundCacheControl = "no-store"
 // composed router and holds every route outside the public site to one of these, so a
 // surface added under a new prefix is red there rather than answered with the page.
 var plainNotFoundRoots = []string{
-	firstPathSegment(adminLoginPath),       // admin: the panel, sign-in, reset, logos, webhooks
-	firstPathSegment(TapPath),              // t: the tap page and the tap logo
-	firstPathSegment(ActivationStatusPath), // activate: the wizard, its status, its logo
-	firstPathSegment(apiCheckinPath),       // api: /api/checkin and /api/activate
-	firstPathSegment(brandThemeRoute),      // brand: the theme stylesheets
-	firstPathSegment(staticRoot),           // static: the embedded asset tree
-	firstPathSegment(httpx.FaviconPath),    // favicon.ico: the tree's icon at the root (2026-11-27)
-	firstPathSegment(httpx.OperatorPrefix), // operator: the operator surface
-	firstPathSegment(httpx.APIPrefix),      // v1: the integration API
-	firstPathSegment(httpx.HealthPath),     // healthz
-	firstPathSegment(httpx.ReadyPath),      // readyz
-	firstPathSegment(DevSimulateTapPath),   // dev: the dev-only tap simulator
-	firstPathSegment(oauthTokenPath),       // oauth: the authorization server's endpoints (issue #37)
-	firstPathSegment(AssetLinksPath),       // .well-known: the app association files (M16-08)
-	firstPathSegment(AppTapPath),           // app: the native app's signed surface (M16-07)
-	firstPathSegment(LiveScreenPath),       // screen: the live QR screen page (M16-20)
-	firstPathSegment(liveqr.LiveQRTapPath), // q: the live QR tap page (M16-21)
-	firstPathSegment(MyHoursPath),          // me: the browser's My hours (M16-32)
+	firstPathSegment(adminLoginPath),              // admin: the panel, sign-in, reset, logos, webhooks
+	firstPathSegment(TapPath),                     // t: the tap page and the tap logo
+	firstPathSegment(ActivationStatusPath),        // activate: the wizard, its status, its logo
+	firstPathSegment(apiCheckinPath),              // api: /api/checkin and /api/activate
+	firstPathSegment(brandThemeRoute),             // brand: the theme stylesheets
+	firstPathSegment(staticRoot),                  // static: the embedded asset tree
+	firstPathSegment(httpx.FaviconPath),           // favicon.ico: the tree's icon at the root (2026-11-27)
+	firstPathSegment(httpx.OperatorPrefix),        // operator: the operator surface
+	firstPathSegment(httpx.APIPrefix),             // v1: the integration API
+	firstPathSegment(httpx.HealthPath),            // healthz
+	firstPathSegment(httpx.ReadyPath),             // readyz
+	firstPathSegment(DevSimulateTapPath),          // dev: the dev-only tap simulator
+	firstPathSegment(adminauth.StaffPasswordPath), // staff: the staff app password page (M16-51)
+	firstPathSegment(oauthTokenPath),              // oauth: the authorization server's endpoints (issue #37)
+	firstPathSegment(AssetLinksPath),              // .well-known: the app association files (M16-08)
+	firstPathSegment(AppTapPath),                  // app: the native app's signed surface (M16-07)
+	firstPathSegment(LiveScreenPath),              // screen: the live QR screen page (M16-20)
+	firstPathSegment(liveqr.LiveQRTapPath),        // q: the live QR tap page (M16-21)
+	firstPathSegment(MyHoursPath),                 // me: the browser's My hours (M16-32)
 }
 
 // oauthTokenPath is internal/handler/oauthapi's token endpoint (TokenPath), named here for its root:

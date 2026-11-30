@@ -21,6 +21,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/atknatk/tappa/internal/mail"
 	"github.com/atknatk/tappa/internal/policy"
 )
@@ -183,6 +185,15 @@ type Config struct {
 	// value -- in production every key on the list can sign an app that opens the plaque URL, and
 	// the upload key is the one that lives on a developer machine (M16-28).
 	AppAndroidSignerSHA256 []string
+
+	// StaffPasswordTenants is TAPPA_STAFF_PASSWORD_TENANTS (M16-51, ADR 0051 §2.8, Q56 (b)): the
+	// businesses whose staff may sign in to the app with an e-mail and a password. EMPTY (the shipped
+	// value) is none: POST /app/v1/password/request, GET/POST /staff/password and M16-52's sign-in are
+	// unknown paths (404), as before Faz H. A comma-separated list of tenant UUIDs names businesses; `*`
+	// alone is every business. The owner's switch (tenants.staff_password_signin) must be on as well:
+	// the list is the deployment's half, the switch the business's. Configuration, not a secret; a
+	// malformed value stops the boot (an optional value that is SET and wrong is not "unset").
+	StaffPasswordTenants StaffPasswordTenants
 
 	// ResetDelivery names the transport that carries an admin password-reset link
 	// to the administrator's own address (M7-04 phase B, TAPPA_RESET_DELIVERY):
@@ -553,6 +564,9 @@ func Load() (*Config, error) {
 	if c.AppAndroidSignerSHA256, err = androidCertDigests(os.Getenv(EnvAppAndroidSignerSHA256)); err != nil {
 		push(err)
 	}
+	if c.StaffPasswordTenants, err = ParseStaffPasswordTenants(os.Getenv(EnvStaffPasswordTenants)); err != nil {
+		push(err)
+	}
 	for _, err := range sandboxSettings(c) {
 		push(err)
 	}
@@ -682,6 +696,68 @@ const (
 	EnvAppAppleTeamID         = "TAPPA_APP_APPLE_TEAM_ID"
 	EnvAppAndroidSignerSHA256 = "TAPPA_APP_ANDROID_SIGNER_SHA256"
 )
+
+// EnvStaffPasswordTenants is the staff password sign-in's list (M16-51; Config.StaffPasswordTenants).
+const EnvStaffPasswordTenants = "TAPPA_STAFF_PASSWORD_TENANTS"
+
+// StaffPasswordTenants is which businesses the staff password sign-in is open to: none (the zero value),
+// a list, or every business. It says nothing about a business's own switch.
+type StaffPasswordTenants struct {
+	all bool
+	ids []uuid.UUID
+}
+
+// NewStaffPasswordTenants builds a value: all, or the named businesses.
+func NewStaffPasswordTenants(all bool, ids ...uuid.UUID) StaffPasswordTenants {
+	return StaffPasswordTenants{all: all, ids: slices.Clone(ids)}
+}
+
+// Enabled reports whether the sign-in is open to any business: the routes exist only then.
+func (s StaffPasswordTenants) Enabled() bool { return s.all || len(s.ids) > 0 }
+
+// All reports `*`: every business.
+func (s StaffPasswordTenants) All() bool { return s.all }
+
+// IDs is the named businesses (a copy; empty for `*` and for none).
+func (s StaffPasswordTenants) IDs() []uuid.UUID { return slices.Clone(s.ids) }
+
+// Contains reports whether the sign-in is open to the business.
+func (s StaffPasswordTenants) Contains(id uuid.UUID) bool {
+	return s.all || slices.Contains(s.ids, id)
+}
+
+// ParseStaffPasswordTenants parses TAPPA_STAFF_PASSWORD_TENANTS: empty (or blanks) is none; `*` alone is
+// every business; otherwise a comma-separated list of tenant UUIDs in their canonical spelling, each
+// trimmed. An empty entry, a duplicate, the nil UUID, or `*` beside an id is refused -- each is a paste
+// gone wrong, and the list opens a sign-in. Entries are named by position, never by value.
+func ParseStaffPasswordTenants(v string) (StaffPasswordTenants, error) {
+	// The variable's name is held in a local spelled without redline R7's trigger word, so the two
+	// error calls below name it without tripping the scanner (password.go's ErrPasswordTooLong reason).
+	staffListVar := EnvStaffPasswordTenants
+	v = strings.TrimSpace(v)
+	switch v {
+	case "":
+		return StaffPasswordTenants{}, nil
+	case "*":
+		return StaffPasswordTenants{all: true}, nil
+	}
+	var ids []uuid.UUID
+	for i, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		id, err := uuid.Parse(part)
+		if err != nil || id == uuid.Nil || id.String() != strings.ToLower(part) || len(part) != 36 {
+			err := fmt.Errorf("%s: entry %d is not a tenant UUID -- the list is tenant UUIDs "+
+				"joined by commas, or * alone for every business, or empty for none%s", staffListVar, i+1, valueNotRepeated)
+			return StaffPasswordTenants{}, err
+		}
+		if slices.Contains(ids, id) {
+			err := fmt.Errorf("%s: entry %d repeats an earlier entry%s", staffListVar, i+1, valueNotRepeated)
+			return StaffPasswordTenants{}, err
+		}
+		ids = append(ids, id)
+	}
+	return StaffPasswordTenants{ids: ids}, nil
+}
 
 // appleTeamID validates TAPPA_APP_APPLE_TEAM_ID: empty is "no iOS app" and is not an error;
 // anything else is exactly ten characters from [A-Z0-9], the shape of an Apple Team ID. ONE

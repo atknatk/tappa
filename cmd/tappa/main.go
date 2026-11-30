@@ -811,6 +811,31 @@ func run() error {
 	if err := app.ServeDeletion(staff, ownerNotices); err != nil {
 		return err
 	}
+	// THE STAFF APP PASSWORD (M16-51, ADR 0051 §2.2, §2.3): the link service is built always and shares
+	// the ONE work gate (its cost-12 digest is password work like every other); the person notices -- a
+	// bounded background queue of their own around the ONE breaker, sending only under
+	// TAPPA_INVITE_DELIVERY=email, the switch of every letter to an employee's own address -- are built
+	// always too (M16-52 and M16-55 add kinds). The HTTP surface exists only while
+	// TAPPA_STAFF_PASSWORD_TENANTS names a business (openStaffPasswords); both queues drain at shutdown.
+	staffSigninService, err := adminauth.NewStaffPasswords(data, cfg, adminauth.WithWorkGate(passwordWork))
+	if err != nil {
+		return err
+	}
+	personNotices, err := handler.NewEmailPersonNotices(breaker, cfg.InviteDelivery == config.InviteDeliveryEmail, staffSigninService, cfg.BaseURL, trail, slog.Default())
+	if err != nil {
+		return err
+	}
+	staffLinks := handler.NewEmailStaffLinks(breaker, cfg.InviteDelivery == config.InviteDeliveryEmail)
+	staffSigninFlow, err := openStaffPasswords(cfg, staffSigninService, staffLinks, personNotices, trail, app, slog.Default())
+	if err != nil {
+		return err
+	}
+	// A nil Mounter while off (NewRouter skips it); the flow's Drain is nil-safe, so it is drained either way.
+	var staffSigninPage httpx.Mounter
+	if staffSigninFlow != nil {
+		staffSigninPage = staffSigninFlow
+	}
+	slog.Info("staff app sign-in", "enabled", staffSigninFlow != nil)
 
 	// THE PANEL IS GIVEN THE RECOVERY FLOW AS ITS CHANGE NOTIFIER (M10 EM-9), which is
 	// why the recovery flow is wired ABOVE it: a change of one's own password from the
@@ -1091,7 +1116,7 @@ func run() error {
 	srv := &http.Server{
 		Addr:        cfg.Addr,
 		BaseContext: assetContext(assets),
-		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen),
+		Handler:     appRouter(cfg, slog.Default(), activation, tap, app, panelAuth, panelAuth.InviteAcceptance(), panelAuth.EmailUndo(), logos, marketing, signupFlow, resetFlow, ready, handler.NewBrandTheme(), operatorSurface, integrationAPI, oauthTokens, devTools, appLinks, liveScreen, staffSigninPage),
 		// NO WriteTimeout, deliberately (WL-9 round 3): a recorded tap's confirmation
 		// may be written up to resultBrandWait after httpx.RequestTimeout, and a shorter
 		// WriteTimeout hands the client EOF while the access record says 200 (measured;
@@ -1128,7 +1153,7 @@ func run() error {
 		// attendance record, and records are never lost (CLAUDE.md §4). The reset
 		// outbox drains beside them; the deferred closes above run after both.
 		slog.Info("shutting down")
-		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, ownerNotices}, handler.ResetDrainGrace)
+		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, ownerNotices, personNotices, staffSigninFlow}, handler.ResetDrainGrace)
 	}
 }
 

@@ -255,6 +255,9 @@ func TestRedline_T137_TheBodyWhitelistIsPinned(t *testing.T) {
 		// Issue #37 phase 1 (ADR 0047 §14.4): 00063's shape -- the two kind CHECKs re-added NOT VALID or
 		// VALIDATED, in the Up and in the Down.
 		"db/migrations/00107_register_oauth_clients_from_the_operator.sql",
+		// M16-51 (ADR 0051 §2.2 [B3-N11]): 00077's shape -- a DO block's two guarded REVOKEs, taking ADR
+		// 0048's BYPASSRLS readers off the two staff password tables where those roles exist.
+		"db/migrations/00118_add_staff_passwords.sql",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the WARN names %v, want %v", got, want)

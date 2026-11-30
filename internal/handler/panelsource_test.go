@@ -101,6 +101,7 @@ var nonPanelTemplates = map[string]string{
 	"pages/apiguide.templ":         "marketing (the public API guide)",
 	"pages/notfound.templ":         "marketing (the public 404, LP-12)",
 	"pages/signup.templ":           "the public sign-up flow, before there is a panel",
+	"pages/staffpassword.templ":    "the staff app password page an e-mailed link opens (M16-51), in the app's shell; no panel session",
 	"operatorpages/audit.templ":    "the platform operator's surface (ADR 0020), a separate host",
 	"operatorpages/billing.templ":  "the platform operator's surface (ADR 0020), a separate host",
 	"operatorpages/chrome.templ":   "the platform operator's surface (ADR 0020), a separate host",

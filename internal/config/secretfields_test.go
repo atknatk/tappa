@@ -237,6 +237,13 @@ var keyFieldExemptions = map[string]string{
 	// and checks the signature over, a comparison value like apikey.WriteRequest.RequestHash; it opens nothing.
 	"appdevice.signedRequest.bodyDigest": "SHA-256 of the signed app request's raw body, part of the canonical text the signature covers; " +
 		"a comparison value, it opens nothing",
+	// The staff app password's bcrypt digest (M16-51, migration 00118): employee_passwords.digest, the column
+	// the card names -- admin_users.password_hash's class (cost 12, 00118's CHECK holds it to bcrypt's
+	// shape), plain text in a sqlc row like that column. It goes IN only: tappa_app cannot SELECT it, and
+	// the one reader (the sign-in resolver) wraps it in db.PasswordHash.
+	"store.EmployeePassword.Digest":             "employee_passwords.digest: a bcrypt digest, admin_users.password_hash's class; tappa_app cannot read it back",
+	"store.InsertEmployeePasswordParams.Digest": "the bcrypt digest going IN to employee_passwords.digest (adminauth.Hash's output); never returned",
+	"store.UpdateEmployeePasswordParams.Digest": "the bcrypt digest going IN to employee_passwords.digest (adminauth.Hash's output); never returned",
 }
 
 // storeKeyFieldShape is what a key-named column of a sqlc row may be called. internal/store is generated

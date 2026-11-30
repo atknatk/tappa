@@ -863,6 +863,13 @@ var suspendedAtReaders = map[string]struct{ owner, volatility, why string }{
 		why: "M14-15: the acceptance refuses a suspended business"},
 	"identity_accept_invite_new(text,text)": {owner: "tappa_identitydefiner", volatility: "v",
 		why: "M14-15: the acceptance refuses a suspended business"},
+	// M16-51 (00118; ADR 0025's 2026-11-29 note): the two staff password resolvers are READERS (STABLE)
+	// that read suspended_at only to leave a suspended business out -- it sends no password link and takes
+	// no password sign-in. They write nothing; called by the app's unauthenticated request, never a worker.
+	"resolve_staff_password_targets(citext,uuid[],boolean)": {owner: "tappa_resolver", volatility: "s",
+		why: "ADR 0051 §2.3.3: a suspended business sends no password link"},
+	"resolve_staff_signin_candidates(citext,uuid[],boolean)": {owner: "tappa_resolver", volatility: "s",
+		why: "ADR 0051 §2.4.2: a suspended business takes no password sign-in"},
 }
 
 func TestSuspension_NoWorkerOrTriggerReadsIt(t *testing.T) {

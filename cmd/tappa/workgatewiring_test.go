@@ -61,7 +61,7 @@ func TestWorkGateWiring_OneGateServesEveryPasswordService(t *testing.T) {
 		t.Fatalf("run() builds %d work gate(s) (%v), want exactly one", len(gateNames), gateNames)
 	}
 	gate := gateNames[0]
-	for _, ctor := range []string{"New", "NewResets", "NewSignupClaims", "NewAdminInvites"} {
+	for _, ctor := range []string{"New", "NewResets", "NewSignupClaims", "NewAdminInvites", "NewStaffPasswords"} {
 		calls, shared := 0, 0
 		ast.Inspect(run.Body, func(n ast.Node) bool {
 			c, ok := isCall(n, ctor)

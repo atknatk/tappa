@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/mail"
 )
@@ -67,6 +69,8 @@ var harmlessTypes = map[reflect.Type]bool{
 	reflect.TypeFor[[]netip.Prefix](): true,
 	// A certificate pool holds public keys of trust anchors.
 	reflect.TypeFor[*x509.CertPool](): true,
+	// Tenant ids (TAPPA_STAFF_PASSWORD_TENANTS, M16-51): which businesses a sign-in is open to, not a secret.
+	reflect.TypeFor[[]uuid.UUID](): true,
 }
 
 // walkConfig calls visit for every leaf of Config, descending into the structs it holds by value

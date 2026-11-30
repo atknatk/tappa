@@ -162,7 +162,9 @@ func TestApiKeysCatalog(t *testing.T) {
 	}
 
 	// tappa_resolver on tenants: (id, api_enabled_at) SELECT -- and since 00105 (issue #37, ADR 0047
-	// §14.3) api_code, the OAuth token resolver's operator-closing fact -- nothing else anywhere.
+	// §14.3) api_code, the OAuth token resolver's operator-closing fact; since 00118 (M16-51, ADR 0051
+	// §2.3.3) created_at, suspended_at and staff_password_signin, the two staff resolvers' order and
+	// filters -- nothing else anywhere.
 	rows, err := tx.Query(ctx, `
 		SELECT a.attname, has_column_privilege('tappa_resolver', a.attrelid, a.attnum, 'SELECT'),
 		       has_column_privilege('tappa_resolver', a.attrelid, a.attnum, 'INSERT'),
@@ -180,7 +182,8 @@ func TestApiKeysCatalog(t *testing.T) {
 			t.Fatal(err)
 		}
 		columns++
-		want := name == "id" || name == "api_enabled_at" || name == "api_code"
+		want := name == "id" || name == "api_enabled_at" || name == "api_code" ||
+			name == "created_at" || name == "suspended_at" || name == "staff_password_signin"
 		if s != want || i || u || ref {
 			t.Errorf("tappa_resolver on tenants.%s: SELECT %v INSERT %v UPDATE %v REFERENCES %v; want SELECT %v only", name, s, i, u, ref, want)
 		}
@@ -349,13 +352,18 @@ func TestRLS_ApiKeys_AnotherTenantsKeysAreInvisible(t *testing.T) {
 // admin_users, which holdingDownTables lists). Since API-4, 00052's api_idempotency keys on
 // api_keys, so its Down runs first and its Up last. Since issue #37, 00105's resolvers read a third
 // column of tenants (api_code) -- a grant 00051's Up would refuse to find -- so 00105's Down runs
-// before both and its Up after both.
+// before both and its Up after both. Since M16-51, 00118's two staff resolvers read three more
+// (created_at, suspended_at, staff_password_signin), so 00118's Down runs before all three -- its
+// rows set aside first, inside the savepoint -- and its Up after all three.
 func TestApiKeys00051_DownGivesBackAndUpTakesItAgain(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, op00051File)
 	up52, down52 := opMigrationSections(t, op00052File)
 	up105, down105 := opMigrationSections(t, "00105_resolve_the_oauth_credentials.sql")
+	up118, down118 := opMigrationSections(t, op00118File)
 	holdingLockedSavepoint(t, tx, func(sp pgx.Tx) {
+		opRunSection(t, ctx, sp, staffPasswordsSetAsideSQL, "set 00118's rows aside")
+		opRunSection(t, ctx, sp, down118, "00118 Down")
 		opRunSection(t, ctx, sp, down105, "00105 Down")
 		opRunSection(t, ctx, sp, down52, "00052 Down")
 		opRunSection(t, ctx, sp, down, "00051 Down")
@@ -379,5 +387,6 @@ func TestApiKeys00051_DownGivesBackAndUpTakesItAgain(t *testing.T) {
 		}
 		opRunSection(t, ctx, sp, up52, "00052 Up again")
 		opRunSection(t, ctx, sp, up105, "00105 Up again")
+		opRunSection(t, ctx, sp, up118, "00118 Up again")
 	})
 }

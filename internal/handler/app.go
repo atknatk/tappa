@@ -62,6 +62,9 @@ import (
 //	POST /app/v1/hours              read-signed  the person's own week: totals, records, waiting
 //	                                             count, inside the owner's window (M16-31)
 //	POST /app/v1/revoke             nonce-signed the device's own sign-out
+//	POST /app/v1/password/request   unsigned     an address -> 202, an app password link to each person
+//	                                             it may go to (M16-51; only while
+//	                                             TAPPA_STAFF_PASSWORD_TENANTS names a business)
 //
 // THE TWO UNSIGNED ROUTES AND THE ONE WITHOUT A NONCE are the card's two named exceptions plus
 // the consent screen's read: lookup and bind come before any key is registered (a nonce belongs
@@ -148,6 +151,10 @@ type App struct {
 	// until ServeDeletion.
 	deletion appDeletion
 	owners   ownerNotifier
+	// staffPasswords serves the staff app password's link request (M16-51): nil until ServeStaffPasswords,
+	// which cmd/tappa calls only while TAPPA_STAFF_PASSWORD_TENANTS names a business -- then the route is
+	// not mounted and answers not_found.
+	staffPasswords *StaffPasswords
 }
 
 // ServeLiveQR turns the app's live QR read on (M16-22): tap/start's `liveQR` field, opened by the
@@ -253,6 +260,9 @@ func (a *App) Mount(r chi.Router) {
 		r.Post(sub(AppHoursPath), a.Hours)
 		r.Post(sub(AppAccountDeletePath), a.AccountDelete)
 		r.Post(sub(AppRevokePath), a.Revoke)
+		if a.staffPasswords != nil {
+			r.Post(sub(AppPasswordRequestPath), a.staffPasswords.PasswordRequest)
+		}
 	})
 }
 

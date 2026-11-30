@@ -217,6 +217,9 @@ var nonPanelPostActions = map[string]bool{
 	// M16-23: the activation wizard's manager-approval forms -- the phone's own, no panel session
 	// (activateapproval.go; the synchronizer token in the activation cookie is their guard).
 	`"/activate/approval"`: true, `"/activate/approval/collect"`: true,
+	// M16-51: the staff app password page -- the e-mailed link is its credential, no panel session
+	// (staffpassword.go; the synchronizer token in the link cookie is its guard).
+	`"/staff/password"`: true,
 }
 
 // boundAction is how a bound form writes its action (components.Bound on the render ctx).

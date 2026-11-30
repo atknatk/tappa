@@ -116,9 +116,11 @@ RETURNING id, name, vat_number, business_type, structure, plan, timezone,
 -- described where they are declared; the display sentence lives in internal/handler.
 --
 -- staff_shift_visible (00116, M16-45) is the owner's "these are my staff's real shifts" switch,
--- drawn on this screen beside the business's other facts.
+-- drawn on this screen beside the business's other facts; staff_password_signin (00118, M16-51) the
+-- owner's "staff may sign in to the app with a password" switch.
 SELECT id, name, vat_number, business_type, timezone,
-       vat_verified, vat_checked_at, created_at, staff_shift_visible, staff_hours_weeks
+       vat_verified, vat_checked_at, created_at, staff_shift_visible, staff_hours_weeks,
+       staff_password_signin
 FROM tenants
 WHERE id = @tenant_id;
 
@@ -134,6 +136,21 @@ FOR UPDATE;
 -- The owner's switch (M16-45, ADR 0050 (iv)). The one column 00116 grants.
 UPDATE tenants
 SET staff_shift_visible = @staff_shift_visible
+WHERE id = @tenant_id;
+
+-- name: GetTenantStaffPasswordSigninForUpdate :one
+-- The password sign-in switch BEFORE an owner's change, locked, for the trail's "before" (M16-51).
+SELECT staff_password_signin
+FROM tenants
+WHERE id = @tenant_id
+FOR UPDATE;
+
+-- name: SetTenantStaffPasswordSignin :execrows
+-- The owner's "staff may sign in to the app with a password" switch (M16-51, ADR 0051 §2.8, Q56 (b)), and
+-- signup.Provision's switching a NEW business on in its registration's transaction. The one column 00118
+-- grants on tenants. It opens nothing alone: the business must also be in TAPPA_STAFF_PASSWORD_TENANTS.
+UPDATE tenants
+SET staff_password_signin = @staff_password_signin
 WHERE id = @tenant_id;
 
 -- name: GetTenantStaffHoursWeeksForUpdate :one

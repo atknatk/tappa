@@ -1795,6 +1795,10 @@ var holdingDownTables = []string{
 	// 00107 (issue #37): its Down LOCKs oauth_clients (with platform_admins, operator_audit_log and
 	// operator_read_tickets, above) before it drops the registry's key to platform_admins.
 	"oauth_grants", "oauth_clients",
+	// 00118 (M16-51): its Down -- walked by TestApiKeys00051_DownGivesBackAndUpTakesItAgain before
+	// 00105's, since its two staff resolvers read tenants too -- LOCKs its two tables, employee_invites,
+	// employees and tenants (above) before it drops the tables and the three columns.
+	"employee_passwords", "employee_password_links", "employee_invites", "employees",
 }
 
 // holdingLockForDowns takes, inside the savepoint sp, ACCESS EXCLUSIVE on every one of

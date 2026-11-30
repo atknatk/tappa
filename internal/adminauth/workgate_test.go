@@ -165,6 +165,10 @@ type untouchableManagerDB struct{ Database }
 type untouchableResetDB struct{ ResetDatabase }
 type untouchableClaimDB struct{ SignupClaimDatabase }
 
+// untouchableStaffDB is the staff password flow's database that must not be reached (M16-51): the
+// password is hashed inside the gate before the link is looked up.
+type untouchableStaffDB struct{ StaffPasswordDatabase }
+
 // liveInviteDB answers the invitation link as usable (AcceptNew checks the link before the gate) and
 // nothing else.
 type liveInviteDB struct{ InviteDatabase }
@@ -205,6 +209,15 @@ func TestWorkGate_EveryPasswordMethodEntersTheGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	invites.digest = digest
+	staff, err := NewStaffPasswords(untouchableStaffDB{}, testConfig(), WithWorkGate(fullGate(t, wait)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staff.digest = digest
+	staffTok, err := newStaffPasswordToken(uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
 	resetTok, err := newResetToken()
 	if err != nil {
 		t.Fatal(err)
@@ -242,6 +255,10 @@ func TestWorkGate_EveryPasswordMethodEntersTheGate(t *testing.T) {
 		},
 		"SignupClaims.ProveWithIdentityPassword": func() error {
 			_, err := claims.ProveWithIdentityPassword(ctx, SignupClaim{IdentityPassword: true}, "a password", newCountingBudget(10))
+			return err
+		},
+		"StaffPasswords.SetPassword": func() error {
+			_, _, err := staff.SetPassword(ctx, staffTok, "a long enough phrase")
 			return err
 		},
 		"AdminInvites.AcceptNew": func() error {

@@ -91,6 +91,49 @@ func (q *Queries) CancelPendingInvitesForEmployee(ctx context.Context, arg Cance
 	return items, nil
 }
 
+const cancelPendingPasswordInvitesForEmployee = `-- name: CancelPendingPasswordInvitesForEmployee :many
+UPDATE employee_invites
+SET cancelled_at = now()
+WHERE tenant_id = $1
+  AND employee_id = $2
+  AND origin = 'password'
+  AND used_at IS NULL
+  AND cancelled_at IS NULL
+  AND now() < expires_at
+RETURNING id
+`
+
+type CancelPendingPasswordInvitesForEmployeeParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+// Retires every spendable invitation of one employee that a PASSWORD SIGN-IN issued (origin
+// 'password', 00118; M16-52 issues them) and returns their ids (M16-51, ADR 0051 §2.3.5, [A2-A18]).
+// A new password -- and an employee's deletion request (M16-52) -- must kill the codes the old password
+// bought: whoever signed in with it before must not finish setting up a phone afterwards. The
+// employer's invitations are NOT touched (origin 'employer'): a manager's link stays the manager's.
+// The same one-way stamp and the same three conditions as CancelPendingInvitesForEmployee above.
+func (q *Queries) CancelPendingPasswordInvitesForEmployee(ctx context.Context, arg CancelPendingPasswordInvitesForEmployeeParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, cancelPendingPasswordInvitesForEmployee, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const consumeInviteAndActivate = `-- name: ConsumeInviteAndActivate :one
 WITH consumed AS (
     UPDATE employee_invites

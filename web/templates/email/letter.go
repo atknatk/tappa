@@ -434,6 +434,71 @@ func deletionRequestedLetter(employeeName, day string, deactivated bool) letter 
 	}
 }
 
+// staffNames gives the staff letters' greeting and business: the names only for a VIES-verified business
+// and only through nameShown (invitationLetter's rule), neutral words otherwise.
+func staffNames(employeeName, businessName string, verified bool) (greeting, business string) {
+	greeting, business = greetingWithoutName, inviterWithoutName
+	if verified {
+		if n, ok := nameShown(employeeName); ok {
+			greeting = "Hello " + n + ","
+		}
+		if n, ok := nameShown(businessName); ok {
+			business = n
+		}
+	}
+	return greeting, business
+}
+
+// staffPasswordLinkLetter is the staff app password's link (M16-51, ADR 0051 §2.3): one letter for the
+// first password and a forgotten one. It promises nothing the flow does not do: choosing a password sets
+// up no phone -- the first touch at the workplace after signing in does: the plaque, a live QR screen or a
+// manager's approval (ADR 0051 §2.4).
+func staffPasswordLinkLetter(employeeName, businessName string, verified bool, life string) letter {
+	greeting, business := staffNames(employeeName, businessName, verified)
+	return letter{
+		subject: subjectStaffPasswordLink,
+		heading: "Set your app password",
+		before: []string{
+			greeting,
+			business + " lets you sign in to the Taptime app with this email address. Use the link below to " +
+				"choose your password.",
+		},
+		action: "Choose a password",
+		after: []string{
+			"The link works once and stays valid for " + life + ". Asking again sends no new link while " +
+				"this one still works.",
+			"After you sign in to the app, finish setting up your phone at work, the way the app shows you.",
+		},
+		closing: "If you did not ask for this, you can ignore this email — nothing changes unless the link is used.",
+	}
+}
+
+// staffPasswordSetLetter is the "your app password was set" notice (M16-51): its job is the case where
+// the person did NOT set it. Its one link is the bare password page, which says how to set a new one and
+// changes nothing.
+func staffPasswordSetLetter(employeeName, businessName string, verified bool) letter {
+	greeting, business := staffNames(employeeName, businessName, verified)
+	if business == inviterWithoutName {
+		business = "your employer"
+	}
+	return letter{
+		subject: subjectStaffPasswordSet,
+		heading: "Your app password was set",
+		before: []string{
+			greeting,
+			"The password you use to sign in to the Taptime app for " + business + " with this email address " +
+				"was just set.",
+		},
+		action: "See how to change it",
+		after: []string{
+			"If you set it, there is nothing more to do.",
+			"If you did not, someone else may be able to read your email. Ask for a new link from the Taptime " +
+				"app's sign-in screen, choose a new password, and tell your manager.",
+		},
+		closing: "This email is only a notice. Its one link opens a page that changes nothing.",
+	}
+}
+
 // nameMarks is the punctuation a shown name may carry besides letters, marks,
 // digits, spaces and a sentence-ending ".".
 const nameMarks = "&'’-–—,()!"

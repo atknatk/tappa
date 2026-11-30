@@ -2685,6 +2685,8 @@ var cookieWriters = map[string]cookieWriter{
 	"tappa_screen": {[]string{"internal", "liveqr", "session.go"}, "Set"},
 	// M16-54: the native app's view, its own writer (a session cookie on "/").
 	"tappa_app_view": {[]string{"internal", "handler", "appview.go"}, "set"},
+	// M16-51: the staff app password page's link cookie, its own writer (its own Path, the page).
+	"tappa_staff_password_link": {[]string{"internal", "handler", "staffpassword.go"}, "setLink"},
 }
 
 var (
@@ -2792,6 +2794,8 @@ func TestCookieNotice_FlagsAndScopeMatchTheCookieTheCodeWrites(t *testing.T) {
 			"ScreenCookiePath": liveqr.ScreenCookiePath,
 			// M16-54. The native app's view: every page the app opens.
 			"appViewCookiePath": appViewCookiePath,
+			// M16-51. The staff app password LINK cookie, scoped to its own page.
+			"staffPasswordPagePath": staffPasswordPagePath,
 		}[attrs["Path"]]
 		if wantPath == "" {
 			t.Errorf("%s: %s writes Path: %s, which this test cannot resolve. Resolve it here "+

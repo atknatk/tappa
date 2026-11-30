@@ -18,6 +18,10 @@ const panelIngressName = "tappa-panel"
 // oauthPrefix is the authorization server's path prefix (internal/handler/oauthapi; ADR 0047 §3).
 const oauthPrefix = "/oauth"
 
+// staffPrefix is the staff app password page's prefix (M16-51): its first GET carries the e-mailed
+// link's token in the query, so it rides the panel's access-log-less object.
+const staffPrefix = "/staff"
+
 const (
 	accessLogAnnotation = "nginx.ingress.kubernetes.io/enable-access-log"
 	issuerAnnotation    = "cert-manager.io/cluster-issuer"
@@ -62,7 +66,8 @@ func TestPackaging_ThePanelPathsAreRoutedWithoutAnAccessLog(t *testing.T) {
 
 	// Issue #37 (ADR 0047 §3): the authorization server's prefix rides on the same object -- its
 	// front door's query carries the app's state.
-	prefixes := []string{prefix, oauthPrefix}
+	// M16-51: and the staff app password page (its link's first GET carries the token).
+	prefixes := []string{prefix, oauthPrefix, staffPrefix}
 	var panelRoutes []string
 	var panel, customer ingressObject
 	for _, o := range all {
@@ -90,7 +95,7 @@ func TestPackaging_ThePanelPathsAreRoutedWithoutAnAccessLog(t *testing.T) {
 		}
 	}
 	sort.Strings(panelRoutes)
-	if want := []string{panelIngressName + " " + prefix + " (Prefix)", panelIngressName + " " + oauthPrefix + " (Prefix)"}; strings.Join(panelRoutes, "|") != strings.Join(want, "|") {
+	if want := []string{panelIngressName + " " + prefix + " (Prefix)", panelIngressName + " " + oauthPrefix + " (Prefix)", panelIngressName + " " + staffPrefix + " (Prefix)"}; strings.Join(panelRoutes, "|") != strings.Join(want, "|") {
 		t.Errorf("the panel's and the authorization server's paths on %s are routed as %v, want exactly %v", base.Host, panelRoutes, want)
 	}
 	if panel.name == "" || customer.name == "" {
@@ -120,8 +125,8 @@ func TestPackaging_ThePanelPathsAreRoutedWithoutAnAccessLog(t *testing.T) {
 		t.Errorf("%s's TLS %+v is not tappa's %+v: two secrets for one host make the controller pick one", panel.name,
 			panel.tls, customer.tls)
 	}
-	if len(panel.rules) != 1 || len(panel.rules[0].paths) != 2 || len(customer.rules) != 1 || len(customer.rules[0].paths) != 1 {
-		t.Fatalf("%s is not one rule with two paths (/admin, /oauth), or tappa not one rule with one path: %+v / %+v", panel.name, panel.rules, customer.rules)
+	if len(panel.rules) != 1 || len(panel.rules[0].paths) != 3 || len(customer.rules) != 1 || len(customer.rules[0].paths) != 1 {
+		t.Fatalf("%s is not one rule with three paths (/admin, /oauth, /staff), or tappa not one rule with one path: %+v / %+v", panel.name, panel.rules, customer.rules)
 	}
 	cp := customer.rules[0].paths[0]
 	for _, pp := range panel.rules[0].paths {
