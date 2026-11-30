@@ -69,7 +69,8 @@ the press (CLAUDE.md §4.2); the Info.plist strings say so.
 
 ### 4.0 Submitted 2026-11-30 — Q55 (a), today's live code
 
-1.0.0 (2) went to review on 2026-11-30 (`WAITING_FOR_REVIEW`, release **MANUAL**) with the text below.
+1.0.0 (2) went to review on 2026-11-30 (`WAITING_FOR_REVIEW`) with the text below. Release type: first **MANUAL**,
+then the same day **AFTER_APPROVAL** (user: *publish as soon as approved*).
 The activation links are the demo business's (Alex Morgan; spare Sam Taylor), shown once in the panel and
 typed only into App Store Connect; extended by hand to 2026-12-30 (below). Sign-in = the demo business's manager
 `apple.review@taptime.mt` (password: Infisical `shared-infra/prod/tappa-mobile`,
