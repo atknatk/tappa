@@ -266,3 +266,10 @@ RETURNING id, day_cutoff;
 SELECT id, name, api_code
 FROM tenants
 WHERE id = @tenant_id;
+
+-- name: GetTenantStaffPasswordSignin :one
+-- The password sign-in switch, read (M16-52's T59 (a): a signed-out phone's tap is trailed only in a
+-- business that has the sign-in on). The one row; no lock.
+SELECT staff_password_signin
+FROM tenants
+WHERE id = @tenant_id;

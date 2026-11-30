@@ -298,6 +298,21 @@ func (q *Queries) GetTenantStaffHoursWeeksForUpdate(ctx context.Context, tenantI
 	return staff_hours_weeks, err
 }
 
+const getTenantStaffPasswordSignin = `-- name: GetTenantStaffPasswordSignin :one
+SELECT staff_password_signin
+FROM tenants
+WHERE id = $1
+`
+
+// The password sign-in switch, read (M16-52's T59 (a): a signed-out phone's tap is trailed only in a
+// business that has the sign-in on). The one row; no lock.
+func (q *Queries) GetTenantStaffPasswordSignin(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getTenantStaffPasswordSignin, tenantID)
+	var staff_password_signin bool
+	err := row.Scan(&staff_password_signin)
+	return staff_password_signin, err
+}
+
 const getTenantStaffPasswordSigninForUpdate = `-- name: GetTenantStaffPasswordSigninForUpdate :one
 SELECT staff_password_signin
 FROM tenants

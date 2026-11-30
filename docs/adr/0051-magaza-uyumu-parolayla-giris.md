@@ -192,6 +192,20 @@ uygulama modunda biter. 5. İşletme silme owner'ın uygulama içi talebi. 6. De
    davetleri ölür → giriş + dokunuş → Q40 (a) saldırganın cihazını iptal eder; ya da müdür *Sign out phones*.
 8. Kilit yok; telafi bütçeler, ret listesi, uyarı, fiziksel bağ.
 
+> **Not (2026-11-30, M16-52 yapıcısı) — yalnız uygulama ayrıntıları; yukarıdaki maddeler değişmedi.**
+> - **Madde 4'ün *"yeni özeti görür"*'ü:** `tappa_app` özeti okuyamaz; bu yüzden giriş, çözümleyiciden sonra adayın `employee_passwords.set_at`
+>   damgasını kendi işletmesinde okur, çözümleyiciyi **yeniden** koşar ve yalnız özeti değişmemiş adayı karşılaştırır; `Gate` (`adminauth.IssueGate`)
+>   davet kilidi altında kişinin saatlik `origin='password'` sayısını (5) ve çözümleyicinin bütün süzgeçlerini + güncel adresi + **aynı damgayı**
+>   yeniden sorar (`GetStaffSigninIssueHolds`). Arada belirlenen yeni parola → `ErrSigninChanged`, basım yok. Yeni dönüş sütunu, yetki ya da çözümleyici yok.
+> - **Tel sözleşmesi:** veritabanı hatası ve basımın bizim tarafımızda düşmesi `503 busy` (Retry-After 60) — sözleşme beş cevapta kalır; karşılaştırmadan
+>   sonra her işyeri değişmişse (yeni parola, iptal, ayar, askı) `401 signin_failed`; kişinin saatlik daveti doluysa `429` (Retry-After 3600).
+> - **Davetin izi:** `invite.code_issued_by_signin` (kimlikler + bitiş; kod asla) — `invite.SigninChannel`, kodu yalnız cevaba verir.
+> - **Saatlik özet:** bir işletmedeki ilk parolalı kurulum bellekte bir saat açar, o saatteki kurulumlar ona katılır, kapanınca owner'lara **tek** e-posta
+>   (`tenant.password_setup_notice.*`, hedef işletme); süreç ölürse açık saat kaybolur (panelin iki sinyali `employee_invites`'ten okur, etkilenmez);
+>   boşaltma açık saatleri hemen kuyruğa verir. Kişiye `staff.phone_notice.*` hemen. Onay listesinde parolalı davetin satırı uyarı taşır.
+> - **Tüketimde kardeş iptali** `consume`'un içindedir; 40P01 (aynı kişiye eşzamanlı müdür basımıyla ters sıralı kilit) bütün transaction'ı en çok üç kez
+>   yeniden dener.
+
 ### 2.5 Bütçeler
 
 Her bütçe karşılaştırmadan önce `TryCharge` ile ayrılır.

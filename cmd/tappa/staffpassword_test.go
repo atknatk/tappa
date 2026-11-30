@@ -77,3 +77,24 @@ func TestStaffPasswords_H51k_AnEmptyListIsAnUnknownPath(t *testing.T) {
 		}
 	}
 }
+
+// TestStaffSignin_AnEmptyListIsAnUnknownPath (M16-52, ADR 0051 §2.4.1: "env boşken 404"): with
+// TAPPA_STAFF_PASSWORD_TENANTS empty the composed router answers POST /app/v1/signin with the app
+// surface's not_found -- the route does not exist; with a list it is the sign-in (an address that cannot
+// be one is the ONE failure, 401 signin_failed, after the K comparisons).
+func TestStaffSignin_AnEmptyListIsAnUnknownPath(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		cfg := walkConfig(t, on)
+		h := buildAppFeatures(t, cfg, on).router(cfg)
+		req := httptest.NewRequest(http.MethodPost, "http://"+customerHost+handler.AppSigninPath, strings.NewReader(`{"email":"","password":""}`))
+		req.RemoteAddr = "198.51.100.41:40000"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		switch {
+		case !on && (rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"not_found"`)):
+			t.Errorf("list empty: the sign-in answered %d %q, want 404 not_found", rec.Code, rec.Body.String())
+		case on && (rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"signin_failed"`)):
+			t.Errorf("list set: the sign-in answered %d %q, want 401 signin_failed", rec.Code, rec.Body.String())
+		}
+	}
+}

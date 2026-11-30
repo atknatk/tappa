@@ -205,6 +205,11 @@ templ RosterActions(v RosterActionsView) {
 					} else {
 						<p class="text-sm text-ink">{ v.SignedInLine }</p>
 					}
+					if v.PasswordSetupLine != "" {
+						// M16-52: the latest set-up was a password sign-in's, not an invitation the
+						// employer sent.
+						<p class="text-xs text-ink/70">{ v.PasswordSetupLine }</p>
+					}
 					if v.Status == "deactivated" && v.LiveDevices+v.LiveAppDevices > 0 {
 						// 🔴 DEACTIVATING DOES NOT SIGN A BROWSER OR AN APP OUT (user decision,
 						// 2026-08-07; M16-09), so the count above is real and this says what it means.

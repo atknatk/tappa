@@ -81,6 +81,16 @@ type ownerNoticeKind string
 // ownerNoticeDeletionRequest is an employee's "Delete my account" (M16-37, Q46 (b)).
 const ownerNoticeDeletionRequest ownerNoticeKind = "deletion_request"
 
+// ownerNoticePasswordSetups is the hourly summary of phones set up by app sign-in (M16-52, ADR 0051
+// §2.4.7; PasswordSetups collects it).
+const ownerNoticePasswordSetups ownerNoticeKind = "password_setups"
+
+// The summary's audit actions (target: the business -- OwnerNotice.Target).
+const (
+	ActionPasswordSetupNoticeSent        = "tenant.password_setup_notice.sent"
+	ActionPasswordSetupNoticeUndelivered = "tenant.password_setup_notice.undelivered"
+)
+
 // The deletion request notice's audit actions: one per owner (or one per job when no owner was reached).
 const (
 	ActionEmployeeDeletionNoticeSent        = "employee.deletion_notice.sent"
@@ -102,6 +112,15 @@ var ownerNoticeLetters = map[ownerNoticeKind]ownerNoticeLetter{
 			return email.RenderDeletionRequested(ctx, signInLink(baseURL), email.DeletionRequestedView{
 				BaseURL: baseURL, EmployeeName: n.EmployeeName, RequestedAt: n.At, Zone: n.Zone,
 				Deactivated: n.Deactivated,
+			})
+		},
+	},
+	ownerNoticePasswordSetups: {
+		sent:        ActionPasswordSetupNoticeSent,
+		undelivered: ActionPasswordSetupNoticeUndelivered,
+		render: func(ctx context.Context, baseURL string, n OwnerNotice) (mail.Message, error) {
+			return email.RenderPasswordSetupDigest(ctx, signInLink(baseURL), email.PasswordSetupDigestView{
+				BaseURL: baseURL, Names: n.Names,
 			})
 		},
 	},
@@ -142,6 +161,11 @@ type OwnerNotice struct {
 	// Deactivated says the employee was deactivated when the event happened (a deletion request then
 	// revokes nothing -- T59), so the letter must not say they were signed out.
 	Deactivated bool
+	// Names are the people a summary covers (ownerNoticePasswordSetups), as the business stores them.
+	Names []string
+	// Target, when set, is every outcome row's target instead of EmployeeID (a summary is about the
+	// business, not one person).
+	Target string
 }
 
 // ownerNoticeDirectory is what the job reads, declared at the consumer (§7). *adminauth.Resets is it.
@@ -571,10 +595,14 @@ func (o *OwnerNotices) recordWorker(j ownerNoticeJob, action string, d ownerNoti
 
 // write is the one audit insert: target the employee, no actor (the event is the employee's own).
 func (o *OwnerNotices) write(ctx context.Context, n OwnerNotice, action string, d ownerNoticeDetail) {
+	target := n.EmployeeID.String()
+	if n.Target != "" {
+		target = n.Target
+	}
 	if _, err := o.audit.Record(ctx, audit.Event{
 		TenantID: n.TenantID,
 		Action:   action,
-		Target:   n.EmployeeID.String(),
+		Target:   target,
 		Detail:   d,
 	}); err != nil {
 		o.log.ErrorContext(ctx, audit.EventWriteFailed, "action", action, "err_type", fmt.Sprintf("%T", err))

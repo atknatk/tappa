@@ -37,7 +37,7 @@ func TestAppErrors_TheVocabularyIsClosedAndEchoesNothing(t *testing.T) {
 			t.Errorf("headers for %q: %v", c, w.Header())
 		}
 	}
-	if len(seen) != 17 || len(appErrorStatus) != len(seen) {
+	if len(seen) != 19 || len(appErrorStatus) != len(seen) {
 		t.Errorf("%d codes, %d statuses; the vocabulary changed -- update this count and the card's contract", len(seen), len(appErrorStatus))
 	}
 }
@@ -53,6 +53,8 @@ func TestAppContract_ErrorStatuses(t *testing.T) {
 		"method_not_allowed": 405,
 		// M16-23: a live QR screen runs at the workplace -- the manager approval is not offered.
 		"screen_available": 409,
+		// M16-52 (ADR 0051 §2.4.1): the staff password sign-in's failure and its full work gate.
+		"signin_failed": 401, "busy": 503,
 	}
 	if len(want) != len(appErrorStatus) {
 		t.Fatalf("%d statuses in the code, %d in the contract", len(appErrorStatus), len(want))

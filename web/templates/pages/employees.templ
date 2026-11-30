@@ -879,6 +879,11 @@ templ approvalsCard(v EmployeesView) {
 								// Q40 (a): the approval's activation signs their live session or app out.
 								<p class="mt-1 text-xs font-bold text-ink">replaces their current phone</p>
 							}
+							if row.AppSignin {
+								// M16-52 (ADR 0051 §2.4.7): the invitation is a password sign-in's, so this approval
+								// is the one check between an app password and a phone. ⚠️ DRAFT WORDING.
+								<p class="mt-1 text-xs font-bold text-tomato">set up by app sign-in, not an invitation you sent — approve only if you see them in person</p>
+							}
 						</div>
 						<p class="font-mono text-2xl font-bold tracking-[0.15em] text-ink" aria-label={ "Code " + row.Code }>{ row.Code }</p>
 						<div class="flex items-center gap-2">

@@ -122,6 +122,9 @@ type StaffPasswords struct {
 	outbox *mailJobQueue
 	// sleep is time.Sleep in production; a field for the band's tests.
 	sleep func(time.Duration)
+
+	// signin is POST /app/v1/signin's state (M16-52, appsignin.go): nil until ServeSignin.
+	signin *staffSignin
 }
 
 // The request's budgets.
@@ -390,8 +393,10 @@ type staffPasswordDetail struct {
 	LinkID           string `json:"link_id,omitempty"`
 	Reason           string `json:"reason,omitempty"`
 	CancelledInvites int    `json:"cancelled_invites,omitempty"`
-	Class            string `json:"class,omitempty"`
-	SMTPCode         int    `json:"smtp_code,omitempty"`
+	// SuppressedFrom: on a sign-in failure's one rate-limited row, the first attempt not written (M16-52).
+	SuppressedFrom int    `json:"suppressed_from,omitempty"`
+	Class          string `json:"class,omitempty"`
+	SMTPCode       int    `json:"smtp_code,omitempty"`
 }
 
 // record writes one row of the page's in the person's business: target the employee, no actor (the

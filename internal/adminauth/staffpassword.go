@@ -175,6 +175,7 @@ func deriveStaffLinkKey(sessionKey []byte) ([]byte, error) {
 // StaffPasswordDatabase is the narrow slice of *db.DB this flow needs, declared at the consumer (§7).
 type StaffPasswordDatabase interface {
 	ResolveStaffPasswordTargets(ctx context.Context, email string, tenants []uuid.UUID, all bool) ([]db.StaffPasswordTarget, error)
+	ResolveStaffSigninCandidates(ctx context.Context, email string, tenants []uuid.UUID, all bool) ([]db.StaffSigninCandidate, error)
 	WithTenant(ctx context.Context, tenantID uuid.UUID, fn db.TxFunc) error
 }
 
@@ -190,6 +191,10 @@ type StaffPasswords struct {
 	digest func(password string) (string, error)
 	// gate is the process-wide ceiling on password work (workgate.go, backlog T86).
 	gate *WorkGate
+	// compare and dummy are Compare and CompareDummy in production (M16-52's sign-in); fields so a test
+	// can count the comparisons without paying bcrypt for each.
+	compare func(digest, password string) bool
+	dummy   func(password string) bool
 }
 
 // NewStaffPasswords builds the flow; it refuses a wrong-sized key.
@@ -205,7 +210,7 @@ func NewStaffPasswords(data StaffPasswordDatabase, cfg *config.Config, opts ...O
 		return nil, err
 	}
 	return &StaffPasswords{data: data, linkKey: config.NewKey(key), scope: cfg.StaffPasswordTenants,
-		ttl: StaffPasswordLinkTTL, digest: Hash, gate: gateOf(opts)}, nil
+		ttl: StaffPasswordLinkTTL, digest: Hash, gate: gateOf(opts), compare: Compare, dummy: CompareDummy}, nil
 }
 
 // Enabled reports whether the sign-in is open to any business (TAPPA_STAFF_PASSWORD_TENANTS non-empty):

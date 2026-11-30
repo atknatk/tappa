@@ -105,6 +105,13 @@ var (
 	// browser that consented). Context POPULATED. The consuming statement is what
 	// refuses it; this label only says why, for audit_log.
 	ErrConsentMissing = errors.New("invite: consent not recorded by this browser")
+
+	// ErrSigninRevoked: the invitation is a PASSWORD SIGN-IN's (origin 'password') and the person's
+	// app sign-in has been revoked since -- their own "Delete my account" (M16-52, ADR 0051 §2.4.5,
+	// [B3-N-M2]). Context POPULATED. The consuming statement is what refuses it (and the lookup asks
+	// first); this label only says why, for audit_log. The visitor is told what every other refusal
+	// tells them. Only a new EMPLOYER invitation, spent at a plaque, lifts the revocation.
+	ErrSigninRevoked = errors.New("invite: the person's app sign-in is revoked")
 )
 
 // TTL bounds and default for a new invitation.
@@ -213,7 +220,28 @@ type IssueParams struct {
 	// has an address is refused with ErrHasAddress (nothing minted). It cannot be set
 	// together with an EmailChannel. The panel mode never sets it.
 	OnlyWithoutAddress bool
+	// Origin says who asked for the code (00118's employee_invites.origin; M16-52, ADR 0051 §2.4.4):
+	// OriginEmployer -- the zero value means it -- for a manager's press, the K-17 queue and the API;
+	// OriginPassword for the invitation a staff password sign-in issues. Any other value is refused.
+	// It changes nothing about the minting itself: the retiring rule below (every pending invitation
+	// of the person, BOTH origins) is the same for both.
+	Origin string
+	// Gate, when set, runs inside the minting transaction right after LockTenantForInviteLimits and
+	// before anything is retired or inserted; its error rolls the whole press back -- no row, no
+	// retired sibling -- and is returned wrapped. The password path's gate counts that person's
+	// password invitations (5 an hour) and re-asks, under the lock, whether the password it verified
+	// still stands (adminauth). An OriginPassword invitation requires one.
+	Gate func(ctx context.Context, q *store.Queries) error
 }
+
+// The invitation origins (00118's CHECK employee_invites_origin_known).
+const (
+	OriginEmployer = "employer"
+	OriginPassword = "password"
+)
+
+// PasswordInviteTTL is a password sign-in's invitation's life (Q44 (a), ADR 0051 §2.4.4): a day.
+const PasswordInviteTTL = 24 * time.Hour
 
 // IssueAndDeliver mints a code, stores its hash and hands the activation link to
 // ch. It is the ONLY exported way to create an invitation, and it deliberately
@@ -266,6 +294,18 @@ func (m *Manager) IssueAndDeliver(ctx context.Context, p IssueParams, ch Channel
 	if ttl < minTTL || ttl > maxTTL {
 		return Invite{}, fmt.Errorf("invite: issue: ttl must be within [%s, %s], got %s", minTTL, maxTTL, ttl)
 	}
+	origin := p.Origin
+	switch origin {
+	case "":
+		origin = OriginEmployer
+	case OriginEmployer:
+	case OriginPassword:
+		if p.Gate == nil {
+			return Invite{}, errors.New("invite: issue: a password sign-in's invitation needs its gate")
+		}
+	default:
+		return Invite{}, errors.New("invite: issue: unknown origin")
+	}
 
 	code, err := newCode()
 	if err != nil {
@@ -288,6 +328,11 @@ func (m *Manager) IssueAndDeliver(ctx context.Context, p IssueParams, ch Channel
 	if toOwnAddress && p.OnlyWithoutAddress {
 		return Invite{}, errors.New("invite: issue: an e-mailed invitation cannot be the no-address fallback")
 	}
+	if origin == OriginPassword && (toOwnAddress || p.OnlyWithoutAddress) {
+		// The code goes back to the person who just proved their password (the app's answer), never
+		// to a mailbox or a manager's screen.
+		return Invite{}, errors.New("invite: issue: a password sign-in's invitation is answered to the app alone")
+	}
 
 	var row store.CreateInviteRow
 	var retired int
@@ -296,6 +341,19 @@ func (m *Manager) IssueAndDeliver(ctx context.Context, p IssueParams, ch Channel
 		q := store.New(tx)
 		if toOwnAddress {
 			if e := checkLimits(ctx, q, p); e != nil {
+				return e
+			}
+		}
+		// THE CALLER'S GATE (M16-52): after the business's invitation lock -- checkLimits took it on
+		// the e-mail route, it is taken here on every other -- and before anything is retired, so a
+		// refusal leaves the person's earlier invitations exactly as they were.
+		if p.Gate != nil {
+			if !toOwnAddress {
+				if e := q.LockTenantForInviteLimits(ctx, p.TenantID); e != nil {
+					return fmt.Errorf("lock the limits: %w", e)
+				}
+			}
+			if e := p.Gate(ctx, q); e != nil {
 				return e
 			}
 		}
@@ -322,6 +380,7 @@ func (m *Manager) IssueAndDeliver(ctx context.Context, p IssueParams, ch Channel
 			EmployeeID: p.EmployeeID,
 			CodeHash:   hash,
 			ExpiresAt:  m.clock().Add(ttl),
+			Origin:     &origin,
 		})
 		if e != nil {
 			return e
@@ -415,6 +474,13 @@ type Context struct {
 	// 'active' for a second device.
 	Status    string
 	ExpiresAt time.Time
+	// Origin is the invitation's origin (OriginEmployer / OriginPassword), filled by Lookup (and so
+	// by RecordConsent) and by a consumption; "" where no invitation was read (ActivationContext).
+	// 🔴 A PASSWORD SIGN-IN'S LOOKUP CARRIES NO VENUE NAME AND NO NETWORK (ADR 0051 §2.4.6, [B2-O5]):
+	// LocationName and WiFiSSID are left empty -- before a plaque is touched, a password alone must not
+	// tell anybody where the person works or what the venue's Wi-Fi is called. The employer's name
+	// stays: it is the data controller the consent screen must name (GDPR Art. 13).
+	Origin string
 }
 
 // SecondDevice reports whether this activation replaces an existing one — an
@@ -473,13 +539,18 @@ func (m *Manager) Lookup(ctx context.Context, c Code) (Context, error) {
 
 	// Load the employee and venue facts FIRST, so even a failed lookup returns a
 	// context rich enough to audit and (for an expired code) to greet by name.
-	full, err := m.ActivationContext(ctx, res.TenantID, res.EmployeeID)
+	full, facts, err := m.activationContext(ctx, res.TenantID, res.EmployeeID, res.ID)
 	if err != nil {
 		return out, err
 	}
 	full.InviteID = out.InviteID
 	full.ExpiresAt = out.ExpiresAt
 	out = full
+	out.Origin = facts.Origin
+	if out.Origin == OriginPassword {
+		// ADR 0051 §2.4.6: no venue and no network before the plaque (Context.Origin's note).
+		out.LocationName, out.WiFiSSID = "", ""
+	}
 
 	// Order is deliberate: consumed beats cancelled beats expired. A code that was
 	// USED is a replay whatever else is true of it; a code that was CANCELLED and has
@@ -495,6 +566,9 @@ func (m *Manager) Lookup(ctx context.Context, c Code) (Context, error) {
 	}
 	if out.Status == statusDeactivated {
 		return out, ErrNotActivatable
+	}
+	if out.Origin == OriginPassword && facts.SigninRevoked {
+		return out, ErrSigninRevoked
 	}
 	return out, nil
 }
@@ -544,12 +618,27 @@ func (m *Manager) resolve(ctx context.Context, c Code) (string, db.ResolvedInvit
 // location id is the one the EMPLOYEE ROW gave us — never a client-supplied
 // value, which is the intent db/queries/locations.sql asks callers to honour.
 func (m *Manager) ActivationContext(ctx context.Context, tenantID, employeeID uuid.UUID) (Context, error) {
+	out, _, err := m.activationContext(ctx, tenantID, employeeID, uuid.Nil)
+	return out, err
+}
+
+// activationContext is ActivationContext's body; with an invitation id it also reads that
+// invitation's facts (GetInviteActivationFacts) in the SAME transaction -- Lookup's origin and the
+// revocation label.
+func (m *Manager) activationContext(ctx context.Context, tenantID, employeeID, inviteID uuid.UUID) (Context, store.GetInviteActivationFactsRow, error) {
+	var facts store.GetInviteActivationFactsRow
 	if tenantID == uuid.Nil || employeeID == uuid.Nil {
-		return Context{}, errors.New("invite: activation context: tenant and employee are required")
+		return Context{}, facts, errors.New("invite: activation context: tenant and employee are required")
 	}
 	out := Context{TenantID: tenantID, EmployeeID: employeeID}
 	err := m.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
+		if inviteID != uuid.Nil {
+			var err error
+			if facts, err = q.GetInviteActivationFacts(ctx, store.GetInviteActivationFactsParams{TenantID: tenantID, InviteID: inviteID}); err != nil {
+				return fmt.Errorf("load invitation: %w", err)
+			}
+		}
 		emp, err := q.GetEmployeeActivationContext(ctx, store.GetEmployeeActivationContextParams{
 			TenantID:   tenantID,
 			EmployeeID: employeeID,
@@ -582,9 +671,9 @@ func (m *Manager) ActivationContext(ctx context.Context, tenantID, employeeID uu
 		return nil
 	})
 	if err != nil {
-		return out, fmt.Errorf("invite: activation context: %w", err)
+		return out, facts, fmt.Errorf("invite: activation context: %w", err)
 	}
-	return out, nil
+	return out, facts, nil
 }
 
 // RecordConsent stores the employee's agreement to the activation notice on the
@@ -650,6 +739,11 @@ type Activation struct {
 	// credential per person -- a browser activation signs the app out, an app
 	// activation signs the browser out). Zero for a person who had none.
 	AppDevicesRevoked int
+	// SiblingsCancelled is how many of the person's OTHER pending invitations -- either origin -- the
+	// consuming transaction retired (M16-52, ADR 0051 §2.4.5, [B-Y1]): a phone set up with one code
+	// leaves no second code alive, so an employer's older link cannot set up a second phone after a
+	// password sign-in did, nor a password code after the employer's link did.
+	SiblingsCancelled int
 }
 
 // DeviceParams is the native-app device an app activation creates (ActivateDevice).
@@ -867,9 +961,23 @@ func (e afterConsumeError) Error() string { return e.err.Error() }
 func (e afterConsumeError) Unwrap() error { return e.err }
 
 // consume is Activate's body, shared with ActivateDevice: the resolver, the label read,
-// the ONE consuming statement, and then -- in the same transaction, only after a row was
-// consumed -- the caller's continuation. A continuation error rolls the whole
-// transaction back (the invitation survives) and is returned as is.
+// the ONE consuming statement, the retirement of the person's other invitations, and then -- in the
+// same transaction, only after a row was consumed -- the caller's continuation. A continuation error
+// rolls the whole transaction back (the invitation survives) and is returned as is.
+//
+// 🔴 EVERY COMPLETION PATH PASSES THROUGH HERE, AND THE SIBLINGS DIE HERE (M16-52, ADR 0051 §2.4.5,
+// [B-Y1]). Right after ConsumeInviteAndActivate, in the same transaction, CancelPendingInvitesForEmployee
+// retires every OTHER spendable invitation of the person, whatever its origin: the browser's plaque and
+// live QR (Activate), a manager's approval (ActivateApproved), the app's (ActivateDevice,
+// ActivateDeviceApproved) -- all of them are consume. TestConsume_EveryCompletionRetiresTheSiblings
+// (H52-n) reads this package to hold it: consume is the only caller of the consuming statement, and it
+// calls the retirement after it. The consuming statement itself refuses a password sign-in's code while
+// the person's app sign-in is revoked, and clears that revocation when it spends an employer's code.
+//
+// A DEADLOCK IS RETRIED AS A WHOLE (consumeAttempts). The retirement locks the person's other pending
+// invitations after the consumption locked this one; a manager's press for the same person locks them
+// the other way round (IssueAndDeliver cancels first), so the two can meet in a cycle Postgres breaks by
+// aborting one. Nothing of an aborted attempt committed, so it runs again.
 func (m *Manager) consume(ctx context.Context, c Code, b Binding, after func(ctx context.Context, q *store.Queries, out *Activation) error) (Activation, error) {
 	hash, res, err := m.resolve(ctx, c)
 	if err != nil {
@@ -883,90 +991,117 @@ func (m *Manager) consume(ctx context.Context, c Code, b Binding, after func(ctx
 		return Activation{}, fmt.Errorf("invite: activate: %w", bErr)
 	}
 
-	out := Activation{Context: Context{
-		TenantID:   res.TenantID,
-		EmployeeID: res.EmployeeID,
-		InviteID:   res.ID,
-		ExpiresAt:  res.ExpiresAt,
-	}}
-
-	var consumed store.ConsumeInviteAndActivateRow
-	var priorStatus string
-	consentMatched := false
-	err = m.data.WithTenant(ctx, res.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		q := store.New(tx)
-		// The prior status is read INSIDE the same transaction as the
-		// consumption, so it describes the row the statement is about to act on.
-		// It is not a gate: it decides only whether the caller revokes older
-		// sessions afterwards. A concurrent change between this read and the
-		// UPDATE can at worst cause an unnecessary revocation, which is
-		// fail-closed (the employee re-activates or taps again).
-		emp, e := q.GetEmployeeActivationContext(ctx, store.GetEmployeeActivationContextParams{
+	var (
+		out            Activation
+		consumed       store.ConsumeInviteAndActivateRow
+		priorStatus    string
+		facts          store.GetInviteActivationFactsRow
+		consentMatched bool
+	)
+	for attempt := 1; ; attempt++ {
+		out = Activation{Context: Context{
 			TenantID:   res.TenantID,
 			EmployeeID: res.EmployeeID,
-		})
-		if e != nil {
-			return fmt.Errorf("invite: load employee: %w", e)
-		}
-		priorStatus = emp.Status
-		out.FullName = emp.FullName
-		out.TenantName = emp.TenantName
-		// K-14: no home venue means no venue to name (ActivationContext's note).
-		if emp.LocationID != nil {
-			out.LocationID = *emp.LocationID
-
-			venue, e := q.GetLocationWiFi(ctx, store.GetLocationWiFiParams{
-				TenantID: res.TenantID,
-				ID:       *emp.LocationID,
+			InviteID:   res.ID,
+			ExpiresAt:  res.ExpiresAt,
+		}}
+		consentMatched = false
+		err = m.data.WithTenant(ctx, res.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+			q := store.New(tx)
+			// The prior status is read INSIDE the same transaction as the
+			// consumption, so it describes the row the statement is about to act on.
+			// It is not a gate: it decides only whether the caller revokes older
+			// sessions afterwards. A concurrent change between this read and the
+			// UPDATE can at worst cause an unnecessary revocation, which is
+			// fail-closed (the employee re-activates or taps again).
+			emp, e := q.GetEmployeeActivationContext(ctx, store.GetEmployeeActivationContextParams{
+				TenantID:   res.TenantID,
+				EmployeeID: res.EmployeeID,
 			})
 			if e != nil {
-				return fmt.Errorf("invite: load venue: %w", e)
+				return fmt.Errorf("invite: load employee: %w", e)
 			}
-			out.LocationName = venue.Name
-			if venue.WifiSsid != nil {
-				out.WiFiSSID = *venue.WifiSsid
-			}
-		}
+			priorStatus = emp.Status
+			out.FullName = emp.FullName
+			out.TenantName = emp.TenantName
+			// K-14: no home venue means no venue to name (ActivationContext's note).
+			if emp.LocationID != nil {
+				out.LocationID = *emp.LocationID
 
-		// LABEL ONLY, read before the consumption in the same transaction: whether
-		// the consent on the row belongs to this binding. Nothing branches on it
-		// before the UPDATE — the UPDATE's own WHERE is the gate (ADR 0026).
-		if bindingHash != "" {
-			consentMatched, e = q.InviteConsentMatches(ctx, store.InviteConsentMatchesParams{
-				ConsentBindingHash: bindingHash,
-				CodeHash:           hash,
+				venue, e := q.GetLocationWiFi(ctx, store.GetLocationWiFiParams{
+					TenantID: res.TenantID,
+					ID:       *emp.LocationID,
+				})
+				if e != nil {
+					return fmt.Errorf("invite: load venue: %w", e)
+				}
+				out.LocationName = venue.Name
+				if venue.WifiSsid != nil {
+					out.WiFiSSID = *venue.WifiSsid
+				}
+			}
+			// LABEL ONLY, like the consent read below: the invitation's origin and whether the person's
+			// app sign-in is revoked (ErrSigninRevoked). The consuming statement is the gate.
+			if facts, e = q.GetInviteActivationFacts(ctx, store.GetInviteActivationFactsParams{
+				TenantID: res.TenantID, InviteID: res.ID,
+			}); e != nil {
+				return fmt.Errorf("invite: load invitation: %w", e)
+			}
+			out.Origin = facts.Origin
+
+			// LABEL ONLY, read before the consumption in the same transaction: whether
+			// the consent on the row belongs to this binding. Nothing branches on it
+			// before the UPDATE — the UPDATE's own WHERE is the gate (ADR 0026).
+			if bindingHash != "" {
+				consentMatched, e = q.InviteConsentMatches(ctx, store.InviteConsentMatchesParams{
+					ConsentBindingHash: bindingHash,
+					CodeHash:           hash,
+					TenantID:           res.TenantID,
+				})
+				if e != nil {
+					return fmt.Errorf("invite: read consent: %w", e)
+				}
+			}
+			if bindingHash == "" {
+				// No usable binding: nothing can match, and the statement is not run
+				// with an empty hash (which the shape CHECK would make unmatchable
+				// anyway). Rolled back like any other refusal.
+				return pgx.ErrNoRows
+			}
+
+			consumed, e = q.ConsumeInviteAndActivate(ctx, store.ConsumeInviteAndActivateParams{
 				TenantID:           res.TenantID,
+				CodeHash:           hash,
+				ConsentBindingHash: bindingHash,
+			})
+			// The error is PROPAGATED, never swallowed. db/queries/invites.sql spells
+			// out why: a caller that swallows it and commits spends the code in the
+			// one narrow race the file documents. Propagating rolls the transaction
+			// back and the invitation survives.
+			if e != nil {
+				return e
+			}
+			// THE SIBLINGS, right after the consumption and in its transaction (this function's note).
+			// The spent invitation is not among them: its used_at is set.
+			siblings, e := q.CancelPendingInvitesForEmployee(ctx, store.CancelPendingInvitesForEmployeeParams{
+				TenantID:   res.TenantID,
+				EmployeeID: res.EmployeeID,
 			})
 			if e != nil {
-				return fmt.Errorf("invite: read consent: %w", e)
+				return afterConsumeError{err: fmt.Errorf("invite: retire the other invitations: %w", e)}
 			}
-		}
-		if bindingHash == "" {
-			// No usable binding: nothing can match, and the statement is not run
-			// with an empty hash (which the shape CHECK would make unmatchable
-			// anyway). Rolled back like any other refusal.
-			return pgx.ErrNoRows
-		}
-
-		consumed, e = q.ConsumeInviteAndActivate(ctx, store.ConsumeInviteAndActivateParams{
-			TenantID:           res.TenantID,
-			CodeHash:           hash,
-			ConsentBindingHash: bindingHash,
+			out.SiblingsCancelled = len(siblings)
+			if after != nil {
+				if e := after(ctx, q, &out); e != nil {
+					return afterConsumeError{err: e}
+				}
+			}
+			return nil
 		})
-		// The error is PROPAGATED, never swallowed. db/queries/invites.sql spells
-		// out why: a caller that swallows it and commits spends the code in the
-		// one narrow race the file documents. Propagating rolls the transaction
-		// back and the invitation survives.
-		if e != nil {
-			return e
+		if !isDeadlock(err) || attempt == consumeAttempts {
+			break
 		}
-		if after != nil {
-			if e := after(ctx, q, &out); e != nil {
-				return afterConsumeError{err: e}
-			}
-		}
-		return nil
-	})
+	}
 	var ae afterConsumeError
 	if errors.As(err, &ae) {
 		if errors.Is(ae.err, ErrDeviceKeyTaken) {
@@ -977,7 +1112,7 @@ func (m *Manager) consume(ctx context.Context, c Code, b Binding, after func(ctx
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			out.Status = priorStatus
-			return out, m.classify(res, priorStatus, consentMatched)
+			return out, m.classify(res, priorStatus, consentMatched, facts)
 		}
 		return out, fmt.Errorf("invite: activate: %w", err)
 	}
@@ -989,8 +1124,18 @@ func (m *Manager) consume(ctx context.Context, c Code, b Binding, after func(ctx
 		out.LocationID = *consumed.LocationID
 	}
 	out.InviteID = consumed.InviteID
+	out.Origin = consumed.Origin
 	out.SecondDeviceReplaced = priorStatus == statusActive
 	return out, nil
+}
+
+// consumeAttempts bounds consume's deadlock retries (tenant.SignOutPhones' number).
+const consumeAttempts = 3
+
+// isDeadlock reports a 40P01 anywhere in err's chain.
+func isDeadlock(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "40P01"
 }
 
 // classify labels a failed consumption for the audit trail. See Activate.
@@ -1002,7 +1147,7 @@ func (m *Manager) consume(ctx context.Context, c Code, b Binding, after func(ctx
 // migration 00009 blocks structurally) from the residual race in invites.sql —
 // the two produce the same error but not the same story, and only the second one
 // should ever make anybody worry.
-func (m *Manager) classify(res db.ResolvedInvite, priorStatus string, consentMatched bool) error {
+func (m *Manager) classify(res db.ResolvedInvite, priorStatus string, consentMatched bool, facts store.GetInviteActivationFactsRow) error {
 	switch {
 	case res.UsedAt != nil:
 		return ErrCodeUsed
@@ -1015,6 +1160,10 @@ func (m *Manager) classify(res db.ResolvedInvite, priorStatus string, consentMat
 		return ErrCodeExpired
 	case priorStatus == statusDeactivated:
 		return ErrNotActivatable
+	case facts.Origin == OriginPassword && facts.SigninRevoked:
+		// A password sign-in's code after the person's "Delete my account" (M16-52): the consuming
+		// statement refused it. After the deactivation, which is the graver story.
+		return ErrSigninRevoked
 	case !consentMatched:
 		// Usable invitation, activatable employee, but no consent from THIS
 		// browser (ADR 0026). Checked after the employee's state because a

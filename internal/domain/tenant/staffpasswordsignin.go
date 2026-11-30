@@ -72,3 +72,21 @@ func (a *Accounts) SetStaffPasswordSignin(ctx context.Context, tenantID, actorID
 	a.log.Info("tenant staff app sign-in switch updated", "tenant_id", tenantID, "actor_id", actorID, "on", on)
 	return nil
 }
+
+// StaffPasswordSigninOn reads the owner's switch (M16-52's T59 (a)): one row in the business's own
+// context. It opens nothing alone (TAPPA_STAFF_PASSWORD_TENANTS is the other half, asked first).
+func (a *Accounts) StaffPasswordSigninOn(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	if tenantID == uuid.Nil {
+		return false, errors.New("tenant: staff app sign-in switch: no business")
+	}
+	var on bool
+	err := a.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var e error
+		on, e = store.New(tx).GetTenantStaffPasswordSignin(ctx, tenantID)
+		return e
+	})
+	if err != nil {
+		return false, fmt.Errorf("tenant: read the staff app sign-in switch: %w", err)
+	}
+	return on, nil
+}

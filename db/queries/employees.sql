@@ -1473,3 +1473,19 @@ SELECT EXISTS (
       AND a.target = @employee_target::text
       AND a.at > now() - make_interval(secs => @window_seconds::int)
 ) AS recent;
+
+-- name: GetEmployeeLatestSetup :many
+-- The People card's "Set up by app sign-in on <date>" (M16-52, ADR 0051 §2.4.7, [A5-N8]): the person's
+-- newest SPENT invitation -- its origin and when it was spent -- at most one row, none when they were
+-- never set up. The card prints the line only for origin 'password' (a later employer invitation means
+-- the latest set-up was the employer's, and the line goes). From employee_invites itself, the durable
+-- record (used_at is written once, by the consuming statement). TENANT SCOPE (section 4.5): explicit
+-- predicate beside RLS.
+SELECT i.origin,
+       i.used_at::timestamptz AS used_at
+FROM employee_invites i
+WHERE i.tenant_id = @tenant_id
+  AND i.employee_id = @employee_id
+  AND i.used_at IS NOT NULL
+ORDER BY i.used_at DESC, i.id DESC
+LIMIT 1;

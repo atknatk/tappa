@@ -335,7 +335,7 @@ func anomalyBannedKind(rt reflect.Type) string {
 			"ledger.AnomalyPerson", "ledger.AnomalyVenue", "ledger.AnomalyPlaque",
 			"ledger.AnomalyPair", "ledger.AnomalyOpen", "ledger.AnomalyPolicyRule",
 			"ledger.AnomalyLostPlaque", "ledger.AnomalyScreen", "ledger.AnomalyInMissing",
-			"ledger.AnomalyDeletionRequest":
+			"ledger.AnomalyDeletionRequest", "ledger.AnomalyAppSigninSetup":
 			return ""
 		}
 		return "is a struct type this section does not own, so what it can hold is not " +

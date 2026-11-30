@@ -227,6 +227,9 @@ type RosterActionsView struct {
 	// out.", "Their account was already switched off, so nothing was signed out." for a person
 	// deactivated when they asked, or "" when the row says neither.
 	DeletionClosed string
+	// PasswordSetupLine is "Set up by app sign-in on <date>" (M16-52) when the person's latest phone
+	// set-up was a password sign-in's, "" otherwise -- the card then reads as before.
+	PasswordSetupLine string
 	// LinkLine says whether an activation link is outstanding ("A link was created
 	// 3 days ago and works until 27 Oct", "No working link yet"), "" when it was not
 	// read. It says "created", never "sent": the product does not know delivery.

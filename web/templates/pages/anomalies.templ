@@ -57,7 +57,7 @@ templ AdminAnomalies(v AnomaliesView) {
 		@PanelShell(v.PanelChrome) {
 			@templ.Join(businessDayRelease(v.Release), anomalyWeekBar(v))
 			if v.Queried {
-				@templ.Join(anomalyTotals(v), anomalyLostPlaques(v), anomalyDeletionRequests(v))
+				@templ.Join(anomalyTotals(v), anomalyLostPlaques(v), anomalyDeletionRequests(v), anomalyAppSigninSetups(v))
 				@anomalyMissingSources()
 				<div class="flex flex-col gap-4">
 					@anomalyVenues(v)
@@ -775,6 +775,36 @@ templ anomalyDeletionRequests(v AnomaliesView) {
 					<li class="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-dashed border-line pt-2.5">
 						<span class="text-sm font-bold">{ d.Who }</span>
 						<span class="font-mono text-xs text-ink/70">Asked { d.On }</span>
+					</li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+// anomalyAppSigninSetups is "Phones set up by app sign-in (last 30 days)" (M16-52, ADR 0051 §2.4.7,
+// [A5-N8]), JOINED after anomalyDeletionRequests for its reason: a business where nobody did renders its
+// page byte for byte. Not a signal of the week (the window is the database's clock). Each row is a phone
+// bound after a password sign-in rather than an invitation the employer sent -- worth a look, so the
+// saffron edge. ⚠️ DRAFT WORDING, pending the user's approval (the heading is the card's own).
+templ anomalyAppSigninSetups(v AnomaliesView) {
+	if len(v.AppSigninSetups) > 0 {
+		<section class="odd-callout odd-callout--warn" aria-labelledby="odd-password-setups">
+			<h2 class="font-display text-[15px] font-bold" id="odd-password-setups">Phones set up by app sign-in (last { itoa(v.AppSigninSetupDays) } days)</h2>
+			<p class="text-sm">
+				These phones were set up after the person signed in to the Taptime app with their email and password, not
+				with an invitation you sent. If you did not expect one, sign out their phones from their card in People and
+				talk to them.
+			</p>
+			if v.MoreAppSigninSetups {
+				// NOT anomalyShortened: no count at the top of the page covers these.
+				<p class="font-mono text-xs leading-normal text-ink/80">This list is shortened · More phones match than one page lists, so this list stops at { itoa(v.ListCap) }, newest first.</p>
+			}
+			<ul class="flex flex-col">
+				for _, su := range v.AppSigninSetups {
+					<li class="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-dashed border-line pt-2.5">
+						<span class="text-sm font-bold">{ su.Who }</span>
+						<span class="font-mono text-xs text-ink/70">Set up { su.On }</span>
 					</li>
 				}
 			</ul>

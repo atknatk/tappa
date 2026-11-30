@@ -499,6 +499,65 @@ func staffPasswordSetLetter(employeeName, businessName string, verified bool) le
 	}
 }
 
+// staffPhoneSetUpLetter is the person's "a new phone was set up" notice (M16-52): a password sign-in's
+// invitation was just spent -- a phone is now this person's for this business. ⚠️ DRAFT WORDING, pending
+// the user's approval.
+func staffPhoneSetUpLetter(employeeName, businessName string, verified bool) letter {
+	greeting, business := staffNames(employeeName, businessName, verified)
+	if business == inviterWithoutName {
+		business = "your employer"
+	}
+	return letter{
+		subject: subjectStaffPhoneSetUp,
+		heading: "A phone was set up with your app password",
+		before: []string{
+			greeting,
+			"A phone was just set up to clock in for " + business + " after signing in to the Taptime app " +
+				"with this email address and your app password. Any other phone of yours was signed out.",
+		},
+		action: "See how to change your password",
+		after: []string{
+			"If it was you, there is nothing more to do.",
+			"If it was not, choose a new password from the Taptime app's sign-in screen straight away and tell " +
+				"your manager.",
+		},
+		closing: "This email is only a notice. Its one link opens a page that changes nothing.",
+	}
+}
+
+// passwordSetupDigestLetter is the owners' hourly summary (M16-52): every phone set up by app sign-in in
+// the hour, one line per person. ⚠️ DRAFT WORDING, pending the user's approval.
+func passwordSetupDigestLetter(names []string) letter {
+	lines := []string{greetingWithoutName}
+	if len(names) == 1 {
+		lines = append(lines, "In the last hour, a phone was set up by an employee who signed in to the Taptime app "+
+			"with their email address and app password:")
+	} else {
+		lines = append(lines, "In the last hour, "+strconv.Itoa(len(names))+" phones were set up by employees who "+
+			"signed in to the Taptime app with their email address and app password:")
+	}
+	for _, n := range names {
+		who := employeeWithoutName
+		if v, ok := nameShown(n); ok {
+			who = v
+		}
+		lines = append(lines, "• "+who)
+	}
+	lines = append(lines, "Each person's other phones were signed out.")
+	return letter{
+		subject: subjectPasswordSetupDigest,
+		heading: "Phones were set up by app sign-in",
+		before:  lines,
+		action:  "Open Taptime",
+		after: []string{
+			"If you did not expect one of these, open the person's card in People, sign out their phones and " +
+				"talk to them.",
+			"Odd shapes lists every phone set up by app sign-in in the last 30 days.",
+		},
+		closing: "You get this email because you own this business on Taptime.",
+	}
+}
+
 // nameMarks is the punctuation a shown name may carry besides letters, marks,
 // digits, spaces and a sentence-ending ".".
 const nameMarks = "&'’-–—,()!"

@@ -44,14 +44,15 @@ func approvalViews(rows []tenant.PendingApproval, zone *time.Location, now time.
 			client = "App"
 		}
 		out = append(out, pages.ApprovalRowView{
-			ID:       p.ID.String(),
-			Name:     p.EmployeeName,
-			Venue:    p.LocationName,
-			Client:   client,
-			Code:     code,
-			Asked:    askedWords(p.CreatedAt, now, zone),
-			Deadline: p.ExpiresAt.In(zone).Format("15:04"),
-			Replaces: p.ReplacesPhone,
+			ID:        p.ID.String(),
+			Name:      p.EmployeeName,
+			Venue:     p.LocationName,
+			Client:    client,
+			Code:      code,
+			Asked:     askedWords(p.CreatedAt, now, zone),
+			Deadline:  p.ExpiresAt.In(zone).Format("15:04"),
+			Replaces:  p.ReplacesPhone,
+			AppSignin: p.ByAppSignin,
 		})
 	}
 	return out

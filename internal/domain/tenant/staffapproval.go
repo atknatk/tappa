@@ -74,6 +74,9 @@ type PendingApproval struct {
 	// ReplacesPhone: the person holds a live session or app device that the approval's
 	// activation signs out (Q40 (a)).
 	ReplacesPhone bool
+	// ByAppSignin: the invitation behind the request is a password sign-in's, not one the employer sent
+	// (M16-52) -- the panel row warns.
+	ByAppSignin bool
 }
 
 // PendingApprovals lists the business's open requests, oldest first.
@@ -95,7 +98,7 @@ func (s *Staff) PendingApprovals(ctx context.Context, tenantID uuid.UUID) ([]Pen
 		p := PendingApproval{
 			ID: r.ID, EmployeeID: r.EmployeeID, EmployeeName: r.FullName, Client: r.Client,
 			PairingCode: pairing.Parse(r.PairingCode), CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt,
-			ReplacesPhone: r.ReplacesPhone,
+			ReplacesPhone: r.ReplacesPhone, ByAppSignin: r.ByAppSignin,
 		}
 		if r.LocationName != nil {
 			p.LocationName = *r.LocationName

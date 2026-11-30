@@ -281,6 +281,18 @@ type AnomalyLostPlaque struct {
 // request is a letter the business owes an answer to within a month, not a signal of a week.
 const DeletionRequestWindow = 90
 
+// PasswordSetupWindow is how far back the screen lists phones set up by app sign-in (M16-52, ADR 0051
+// §2.4.7: "Phones set up by app sign-in (last 30 days)"), by the database's clock -- not the week picked.
+const PasswordSetupWindow = 30
+
+// AnomalyAppSigninSetup is one phone set up with a password sign-in's invitation (M16-52): who, and when
+// the invitation was spent.
+type AnomalyAppSigninSetup struct {
+	EmployeeID   uuid.UUID
+	EmployeeName string
+	At           time.Time
+}
+
 // AnomalyDeletionRequest is one "delete my account" request of the last DeletionRequestWindow days,
 // read from its trail row (employee.deletion_requested). EmployeeName is the person's name now, ""
 // when it could not be read; At is the database's clock (audit_log.at).
@@ -469,6 +481,9 @@ type Anomalies struct {
 	// DeletionRequests are the staff app's "delete my account" requests of the last
 	// DeletionRequestWindow days, newest first (M16-37) -- whatever week is picked.
 	DeletionRequests []AnomalyDeletionRequest
+	// AppSigninSetups are the phones set up by app sign-in in the last PasswordSetupWindow days, newest
+	// first (M16-52) -- whatever week is picked.
+	AppSigninSetups []AnomalyAppSigninSetup
 
 	// The five "…and there are more" flags. Each is true when its listing hit
 	// AnomalyRowCap, which is detected by asking for one row more than can be used --
@@ -485,6 +500,8 @@ type Anomalies struct {
 	MoreLost     bool
 	// MoreDeletionRequests is the deletion request list's twin.
 	MoreDeletionRequests bool
+	// MoreAppSigninSetups is the app sign-in set-up list's twin.
+	MoreAppSigninSetups bool
 
 	// TogetherWithinSeconds and TogetherMinDays are the pair listing's own thresholds,
 	// carried to the screen so it can print them. A list filtered by a constant the
@@ -880,6 +897,22 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 				row.EmployeeID = *d.EmployeeID
 			}
 			body.DeletionRequests = append(body.DeletionRequests, row)
+		}
+
+		// M16-52: the phones set up by app sign-in in the last 30 days, from employee_invites. A failed
+		// read fails the screen with the rest (§4.6): an empty list would say "nobody did".
+		setups, err := q.ListRecentPasswordActivations(ctx, store.ListRecentPasswordActivationsParams{
+			TenantID:   tenantID,
+			WindowDays: PasswordSetupWindow,
+			RowLimit:   anomalyReadLimit(),
+		})
+		if err != nil {
+			return fmt.Errorf("list recent app sign-in set-ups: %w", err)
+		}
+		setups, body.MoreAppSigninSetups = trimAnomalyRows(setups)
+		body.AppSigninSetups = make([]AnomalyAppSigninSetup, 0, len(setups))
+		for _, su := range setups {
+			body.AppSigninSetups = append(body.AppSigninSetups, AnomalyAppSigninSetup{EmployeeID: su.EmployeeID, EmployeeName: su.EmployeeName, At: su.UsedAt})
 		}
 
 		body.Queried = true

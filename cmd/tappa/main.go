@@ -619,6 +619,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// T59 (a), M16-52: a signed-out phone's tap is trailed (tap.signed_out_phone) only in a business the
+	// staff password sign-in is open to -- the list in memory first, then the owner's switch, then the
+	// non-advancing SUN pre-check. Every other business's revoked branch is the WARN alone.
+	if err := tap.ServeSignedOutPhones(cfg.StaffPasswordTenants, accounts, trail); err != nil {
+		return err
+	}
 	// 🔴 THE PLAQUE ENCODE RELAY (M8-05 FAZ B2c-2b, ADR 0017). This is the wiring that
 	// turns internal/encode from a shipped mechanism into a live flow: until this line
 	// nothing in the product imported that package, so nothing wrote `plaque.loaded`,
@@ -826,7 +832,7 @@ func run() error {
 		return err
 	}
 	staffLinks := handler.NewEmailStaffLinks(breaker, cfg.InviteDelivery == config.InviteDeliveryEmail)
-	staffSigninFlow, err := openStaffPasswords(cfg, staffSigninService, staffLinks, personNotices, trail, app, slog.Default())
+	staffSigninFlow, err := openStaffPasswords(cfg, staffSigninService, staffLinks, personNotices, trail, invites, app, slog.Default())
 	if err != nil {
 		return err
 	}
@@ -836,6 +842,16 @@ func run() error {
 		staffSigninPage = staffSigninFlow
 	}
 	slog.Info("staff app sign-in", "enabled", staffSigninFlow != nil)
+	// M16-52: every consumption -- the browser's and the app's -- tells the person and (hourly) the owners
+	// when it spent a password sign-in's invitation. Built always: a code issued while the list named the
+	// business is still spendable after the list changed.
+	passwordSetups, err := handler.NewPasswordSetups(personNotices, ownerNotices, slog.Default())
+	if err != nil {
+		return err
+	}
+	if err := activation.ReportPasswordSetups(passwordSetups); err != nil {
+		return err
+	}
 
 	// THE PANEL IS GIVEN THE RECOVERY FLOW AS ITS CHANGE NOTIFIER (M10 EM-9), which is
 	// why the recovery flow is wired ABOVE it: a change of one's own password from the
@@ -1153,7 +1169,7 @@ func run() error {
 		// attendance record, and records are never lost (CLAUDE.md §4). The reset
 		// outbox drains beside them; the deferred closes above run after both.
 		slog.Info("shutting down")
-		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, ownerNotices, personNotices, staffSigninFlow}, handler.ResetDrainGrace)
+		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, passwordSetups, ownerNotices, personNotices, staffSigninFlow}, handler.ResetDrainGrace)
 	}
 }
 

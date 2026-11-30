@@ -170,7 +170,29 @@ type Activation struct {
 	// clock (tapContexts' pattern). It dates the cookie-check marker.
 	now func() time.Time
 
+	// setups is told of every consumption -- the browser's here, the app's through App.activation --
+	// so a phone set up by app sign-in reaches the person and the owners (M16-52, passwordsetup.go).
+	// nil: nobody is told (ReportPasswordSetups was not called).
+	setups passwordSetupNotifier
+
 	log *slog.Logger
+}
+
+// ReportPasswordSetups hands the consumptions to p (cmd/tappa; M16-52).
+func (a *Activation) ReportPasswordSetups(p *PasswordSetups) error {
+	if p == nil {
+		return errors.New("handler: nil password set-up notices")
+	}
+	a.setups = p
+	return nil
+}
+
+// passwordSetup reports one completed consumption (a no-op without ReportPasswordSetups, and for every
+// invitation that is not a password sign-in's).
+func (a *Activation) passwordSetup(ctx context.Context, act invite.Activation) {
+	if a.setups != nil {
+		a.setups.Activated(ctx, act)
+	}
 }
 
 // NewActivation wires the flow. Every dependency is required: a nil recorder
@@ -1296,10 +1318,17 @@ func (a *Activation) finishActivation(w http.ResponseWriter, r *http.Request, ip
 // transaction -- for a manager's approval, which also fills tap's request and approver.
 func (a *Activation) consumeFor(ctx context.Context, st activationState, tap *activationTap) (invite.Activation, error) {
 	if tap.Proof != proofManagerApproval {
-		return a.invites.Activate(ctx, st.code, st.binding)
+		act, err := a.invites.Activate(ctx, st.code, st.binding)
+		if err == nil {
+			a.passwordSetup(ctx, act)
+		}
+		return act, err
 	}
 	aa, err := a.invites.ActivateApproved(ctx, st.code, st.binding)
 	tap.RequestID, tap.ApprovedBy = aa.RequestID, aa.ApprovedBy
+	if err == nil {
+		a.passwordSetup(ctx, aa.Activation)
+	}
 	return aa.Activation, err
 }
 
@@ -1539,6 +1568,8 @@ var inviteFailureReasons = map[error]string{
 	invite.ErrCodeCancelled:  "cancelled",
 	invite.ErrNotActivatable: "employee_not_activatable",
 	invite.ErrConsentMissing: "consent_missing",
+	// M16-52: a password sign-in's code after the person's own "Delete my account".
+	invite.ErrSigninRevoked: "app_signin_revoked",
 	// M16-07: the app activation's key is already registered; nothing was consumed.
 	invite.ErrDeviceKeyTaken: "device_key_taken",
 	// M16-23, the manager-approved activation: a screen runs where the person works (the gate);

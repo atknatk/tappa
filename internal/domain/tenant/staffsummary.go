@@ -84,6 +84,10 @@ type PersonSummary struct {
 	DeletionRequested        *time.Time
 	DeletionSignedOut        bool
 	DeletionWhileDeactivated bool
+	// AppSigninSetUp is when the person's latest phone set-up was paid for by a PASSWORD SIGN-IN's
+	// invitation (M16-52, ADR 0051 §2.4.7: "Set up by app sign-in on <date>"), nil when it was not --
+	// never set up, or set up last with an employer's invitation. Read in its own savepoint.
+	AppSigninSetUp *time.Time
 }
 
 // Since is the lifecycle stamp that matches Status, nil when it was never written -- the
@@ -148,6 +152,7 @@ func (s *Staff) Summary(ctx context.Context, tenantID, employeeID uuid.UUID) (Pe
 			out.DeletionRequested, out.DeletionSignedOut, out.DeletionWhileDeactivated = &at, d.SignedOut, d.Deactivated
 		}
 		out.Link = s.activationLink(ctx, tx, tenantID, employeeID)
+		out.AppSigninSetUp = s.passwordSetUp(ctx, tx, tenantID, employeeID)
 		return nil
 	})
 	switch {
@@ -192,6 +197,41 @@ func (s *Staff) deletionRequested(ctx context.Context, tx pgx.Tx, tenantID, empl
 	}()
 	if err != nil {
 		s.log.Error("tenant: could not read a person's deletion request; the card will omit it", "err", err, "tenant_id", tenantID)
+		return nil
+	}
+	return at
+}
+
+// originPassword is 00118's employee_invites.origin of a password sign-in's invitation.
+const originPassword = "password"
+
+// passwordSetUp reads when the person's latest set-up was a password sign-in's, inside a savepoint, so
+// its failure costs the line and never the summary (deletionRequested's rule).
+func (s *Staff) passwordSetUp(ctx context.Context, tx pgx.Tx, tenantID, employeeID uuid.UUID) *time.Time {
+	at, err := func() (*time.Time, error) {
+		sp, err := tx.Begin(ctx) // SAVEPOINT
+		if err != nil {
+			return nil, fmt.Errorf("savepoint: %w", err)
+		}
+		rows, err := store.New(sp).GetEmployeeLatestSetup(ctx, store.GetEmployeeLatestSetupParams{TenantID: tenantID, EmployeeID: employeeID})
+		if err != nil {
+			err = fmt.Errorf("read the app sign-in set-up: %w", err)
+			if rbErr := sp.Rollback(context.Background()); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) { // ROLLBACK TO SAVEPOINT
+				err = errors.Join(err, fmt.Errorf("roll back savepoint: %w", rbErr))
+			}
+			return nil, err
+		}
+		if err := sp.Commit(ctx); err != nil { // RELEASE SAVEPOINT
+			return nil, fmt.Errorf("release savepoint: %w", err)
+		}
+		if len(rows) == 0 || rows[0].Origin != originPassword {
+			return nil, nil
+		}
+		at := rows[0].UsedAt
+		return &at, nil
+	}()
+	if err != nil {
+		s.log.Error("tenant: could not read a person's app sign-in set-up; the card will omit it", "err", err, "tenant_id", tenantID)
 		return nil
 	}
 	return at

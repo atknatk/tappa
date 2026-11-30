@@ -147,6 +147,16 @@ func (c Code) reveal() string {
 	return *c.v
 }
 
+// wellFormed is hash's shape gate alone: codeLen characters of unpadded base64url.
+func (c Code) wellFormed() bool {
+	v := c.reveal()
+	if len(v) != codeLen {
+		return false
+	}
+	_, err := base64.RawURLEncoding.DecodeString(v)
+	return err == nil
+}
+
 // Format implements fmt.Formatter, which fmt consults BEFORE Stringer and for
 // EVERY verb — %x, %q, %d and any future verb included.
 func (Code) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }

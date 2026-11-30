@@ -424,6 +424,9 @@ func (a *App) deviceActivated(w http.ResponseWriter, r *http.Request, act invite
 // activation.completed with what completed it (tap: a plaque, a live QR screen or a manager's
 // approval).
 func (a *App) recordDeviceActivation(ctx context.Context, act invite.DeviceActivation, label string, tap activationTap) {
+	// M16-52: a phone set up by app sign-in reaches the person and the owners (every app consumption
+	// lands here -- complete, the live QR's and the approval's).
+	a.activation.passwordSetup(ctx, act.Activation)
 	if act.SessionsRevoked > 0 || act.AppDevicesRevoked > 0 {
 		a.activation.record(ctx, audit.Event{
 			TenantID: act.TenantID,

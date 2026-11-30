@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/google/uuid"
@@ -163,4 +164,79 @@ func (c *ManagerVisibleChannel) DeliverInvite(ctx context.Context, d Delivery) e
 		return fmt.Errorf("invite: record disclosure: %w", err)
 	}
 	return c.sink.ShowActivationLink(ctx, d)
+}
+
+// ActionCodeIssuedBySignin is the audit action of a PASSWORD SIGN-IN's invitation (M16-52, ADR 0051
+// §2.4.4): the code went back to the app of the person who just proved their password.
+const ActionCodeIssuedBySignin = "invite.code_issued_by_signin"
+
+// SigninChannel is the PASSWORD SIGN-IN'S CHANNEL (M16-52, ADR 0051 §2.4.4): it neither mails nor shows
+// the code -- it records that the invitation was issued and HOLDS the code for the one answer the
+// sign-in sends: the app of the person whose password opened this workplace ("ManagerVisibleChannel
+// biçimi": the code in the answer). One channel per invitation; CodeForApp hands the code out once.
+//
+// ⚠️ IT IS A SECOND EGRESS OF A RAW CODE, beside Delivery.ActivationURL, and it is the declared one:
+// the code is read back out of the activation link this package built (activationURL) and leaves only
+// through CodeForApp, into the JSON answer of POST /app/v1/signin -- never a log, an error or a row.
+type SigninChannel struct {
+	audit auditRecorder
+	code  Code
+	held  bool
+}
+
+// NewSigninChannel builds one password sign-in delivery; the recorder is required (the trail says
+// which invitation went to the app).
+func NewSigninChannel(rec auditRecorder) (*SigninChannel, error) {
+	if rec == nil {
+		return nil, errors.New("invite: signin channel: nil audit recorder")
+	}
+	return &SigninChannel{audit: rec}, nil
+}
+
+// signinIssuedDetail is the audit payload: ids and the expiry, nothing that could carry the code.
+type signinIssuedDetail struct {
+	InviteID   uuid.UUID `json:"invite_id"`
+	EmployeeID uuid.UUID `json:"employee_id"`
+	ExpiresAt  string    `json:"expires_at"`
+	Channel    string    `json:"channel"`
+}
+
+// DeliverInvite records the issue FIRST (ManagerVisibleChannel's order: a code the trail does not know
+// was handed out is the one outcome to avoid), then keeps the code for CodeForApp.
+func (c *SigninChannel) DeliverInvite(ctx context.Context, d Delivery) error {
+	u, err := url.Parse(d.ActivationURL)
+	if err != nil {
+		return errors.New("invite: signin channel: the activation link does not parse")
+	}
+	code := ParseCode(u.Query().Get("code"))
+	if !code.wellFormed() {
+		return errors.New("invite: signin channel: the activation link carries no code")
+	}
+	if _, err := c.audit.Record(ctx, audit.Event{
+		TenantID: d.Invite.TenantID,
+		Action:   ActionCodeIssuedBySignin,
+		Target:   d.Invite.EmployeeID.String(),
+		Detail: signinIssuedDetail{
+			InviteID:   d.Invite.ID,
+			EmployeeID: d.Invite.EmployeeID,
+			ExpiresAt:  d.Invite.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
+			Channel:    "app_signin",
+		},
+	}); err != nil {
+		return fmt.Errorf("invite: record the sign-in's invitation: %w", err)
+	}
+	c.code, c.held = code, true
+	return nil
+}
+
+// CodeForApp returns the delivered code -- 43 characters of unpadded base64url (code.go) -- once; "" when
+// nothing was delivered or it was already handed out.
+func (c *SigninChannel) CodeForApp() string {
+	if !c.held {
+		return ""
+	}
+	c.held = false
+	v := c.code.reveal()
+	c.code = Code{}
+	return v
 }

@@ -930,6 +930,10 @@ func fillPersonSummary(v *components.RosterActionsView, s tenant.PersonSummary, 
 	v.SignedInLine = signedInLine(s.LiveDevices, s.FirstSignedIn, s.LastUsed, zone)
 	v.LiveAppDevices = s.LiveAppDevices
 	v.AppLine = appLine(s.LiveAppDevices)
+	if s.AppSigninSetUp != nil {
+		// M16-52 (ADR 0051 §2.4.7, [A5-N8]): the business's local date. ⚠️ DRAFT WORDING (the card's text).
+		v.PasswordSetupLine = "Set up by app sign-in on " + rosterDate(s.AppSigninSetUp, zone)
+	}
 	if s.DeletionRequested != nil {
 		v.DeletionLine = "Asked to delete their account on " + rosterDate(s.DeletionRequested, zone)
 		v.DeletionClosed = deletionClosed(s.DeletionSignedOut, s.DeletionWhileDeactivated)

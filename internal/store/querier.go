@@ -564,6 +564,17 @@ type Querier interface {
 	// would be the tags.last_ctr TOCTOU again. No path through the generated store
 	// can activate an employee whose invitation was not consented to by the browser
 	// presenting it.
+	//
+	// 🔴 A PASSWORD SIGN-IN'S CODE IS REFUSED WHILE THE PERSON'S APP SIGN-IN IS REVOKED (M16-52, ADR 0051
+	// §2.4.5, [B3-N-M2]). employees.app_signin_revoked_at is written by the person's own "Delete my account"
+	// (internal/domain/tenant, RequestDeletion), which also cancels their pending password codes -- but a
+	// code minted just before the request and spent just after must not set a phone up either. The test
+	// sits in BOTH places the status test does, for the same two reasons (the stamp and the race): in the
+	// CTE's EXISTS and in the outer WHERE. An EMPLOYER's code is never refused by it -- and spending one
+	// CLEARS the revocation, in this same statement: a new invitation the employer sent and the person
+	// completed at a plaque is the way back to password sign-in (ADR 0051 §2.3.2, §2.9.1). origin is
+	// returned so the caller knows which kind it spent (the panel's and the notices' "set up by app
+	// sign-in").
 	ConsumeInviteAndActivate(ctx context.Context, arg ConsumeInviteAndActivateParams) (ConsumeInviteAndActivateRow, error)
 	// THE PAIRING, ONE STATEMENT (§4.4's shape; the card: the code is consumed by one statement): the
 	// code's digest is cleared, the pairing stamped and the screen session's digest stored, only while
@@ -1224,7 +1235,11 @@ type Querier interface {
 	// 50 an hour and 300 a day per business, 3 an hour per person -- the numbers live in
 	// internal/invite, this statement only counts).
 	//
-	// EVERY ROW COUNTS, whatever became of it: spent, retired, expired, minted in the
+	// ONLY THE EMPLOYER'S ROWS COUNT (M16-52, ADR 0051 §2.5): a password sign-in's invitation
+	// (origin 'password') has its own budget (CountRecentPasswordInvitesForEmployee), so a person
+	// signing in on their phone never spends the manager's presses, nor the other way round.
+	//
+	// EVERY EMPLOYER ROW COUNTS, whatever became of it: spent, retired, expired, minted in the
 	// panel mode before the deployment switched to e-mail. A row is one press that
 	// minted a code, which is what the limits bound; a REFUSED press leaves no row (its
 	// transaction rolls back), so refusals cannot exhaust the budget they are refused by.
@@ -1235,6 +1250,11 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. The
 	// index employee_invites_tenant_idx (tenant_id, employee_id) serves the predicate.
 	CountRecentInvites(ctx context.Context, arg CountRecentInvitesParams) (CountRecentInvitesRow, error)
+	// How many invitations a PASSWORD SIGN-IN minted for one person in the last hour (M16-52, ADR 0051
+	// §2.5: 5 an hour -- the number lives in internal/invite). Every such row counts, whatever became of it,
+	// for CountRecentInvites' reason; it runs after LockTenantForInviteLimits in the same transaction (the
+	// password path's Gate takes the lock). TENANT SCOPE (section 4.5): explicit predicate beside RLS.
+	CountRecentPasswordInvitesForEmployee(ctx context.Context, arg CountRecentPasswordInvitesForEmployeeParams) (int32, error)
 	// resend-activation's second no-op (ADR 0028 §9: "son 1 saatte GÖNDERİLMİŞ canlı davet"): an
 	// invitation minted in the last hour that can still be spent AND was delivered -- its
 	// invite.code_emailed row (or, in the panel mode, invite.code_shown_to_manager) names it. A minted
@@ -1604,6 +1624,11 @@ type Querier interface {
 	// the TTL value is the caller's (phase B) decision; see 00009 for the exact limit.
 	//
 	// code_hash is written, never returned (section 4.7).
+	//
+	// origin (00118; M16-52, ADR 0051 §2.4.4) says who asked for the code: 'employer' -- a manager's
+	// press, the K-17 queue, the API -- or 'password', the invitation a staff password sign-in issues. A
+	// NULL argument is the employer's (the column's own default, spelled here so the value never depends
+	// on which caller forgot it); the CHECK refuses anything else.
 	CreateInvite(ctx context.Context, arg CreateInviteParams) (CreateInviteRow, error)
 	// liveqr.sql -- the live QR screens (M16-19, ADR 0045 §2.5; migration 00111). M16-20 pairs a screen
 	// from the panel and serves its page; M16-21 resolves a tap's screen.
@@ -1969,6 +1994,9 @@ type Querier interface {
 	// Removes a department that nothing points at. Same argument as DeleteLocation: the
 	// foreign keys are the guard, the count is what the screen says.
 	DeleteDepartment(ctx context.Context, arg DeleteDepartmentParams) (DeleteDepartmentRow, error)
+	// The person's own "Delete my account" (M16-52, ADR 0051 §2.9.1, [A3-N12]) takes their app password away:
+	// the row is deleted, in the request's transaction. TENANT SCOPE (section 4.5): explicit predicate.
+	DeleteEmployeePasswordForEmployee(ctx context.Context, arg DeleteEmployeePasswordForEmployeeParams) (int64, error)
 	// The lazy delete: at most 100 of this tenant's rows older than 24 hours, oldest first, SKIP LOCKED.
 	// It runs in a short transaction of its own (internal/apikey, Writes.Run): inside a write's
 	// transaction its locks lived as long as the write and two writes deadlocked on each other's swept
@@ -2047,6 +2075,10 @@ type Querier interface {
 	// the bound is a stable expression of a bare parameter, so it is the index condition (CLAUDE.md §6).
 	// The policy webhook_deliveries_delete_settled re-checks every row the DELETE reaches.
 	DeleteSettledWebhookDeliveries(ctx context.Context, arg DeleteSettledWebhookDeliveriesParams) (int64, error)
+	// ...and every link of theirs, spent ones included: the request asks for the person's data to go, and a
+	// link row names the address it was sent to. (The one place a spent link is deleted -- M16-51's
+	// WithdrawStaffPasswordLink never deletes one.) TENANT SCOPE (section 4.5): explicit predicate.
+	DeleteStaffPasswordLinksForEmployee(ctx context.Context, arg DeleteStaffPasswordLinksForEmployeeParams) (int64, error)
 	// Remove one binding. A REAL DELETE, which 00007 grants on this table alone.
 	//
 	// 🔴 IT IS NOT A §4.6 VIOLATION AND THE DIFFERENCE IS WORTH STATING, because
@@ -2721,6 +2753,13 @@ type Querier interface {
 	// 'invited' person is sent an invitation by the queue (K-15: an activated person gets none; a
 	// deactivated one could never spend it).
 	GetEmployeeInviteStatus(ctx context.Context, arg GetEmployeeInviteStatusParams) (string, error)
+	// The People card's "Set up by app sign-in on <date>" (M16-52, ADR 0051 §2.4.7, [A5-N8]): the person's
+	// newest SPENT invitation -- its origin and when it was spent -- at most one row, none when they were
+	// never set up. The card prints the line only for origin 'password' (a later employer invitation means
+	// the latest set-up was the employer's, and the line goes). From employee_invites itself, the durable
+	// record (used_at is written once, by the consuming statement). TENANT SCOPE (section 4.5): explicit
+	// predicate beside RLS.
+	GetEmployeeLatestSetup(ctx context.Context, arg GetEmployeeLatestSetupParams) ([]GetEmployeeLatestSetupRow, error)
 	// The staff app's "Usual shift" line and the switch that allows it (M16-45, ADR 0050 (iv); Q52
 	// (1) (a), (2) (c)): the person's department's shift, and their PROFILE location's shift and name.
 	// The profile, not a tapped venue: the line says "usual", there is no tap, and it computes no late
@@ -2738,6 +2777,12 @@ type Querier interface {
 	GetIdempotency(ctx context.Context, arg GetIdempotencyParams) (GetIdempotencyRow, error)
 	// GetIdempotency's twin for an OAuth grant (00106).
 	GetIdempotencyForGrant(ctx context.Context, arg GetIdempotencyForGrantParams) (GetIdempotencyForGrantRow, error)
+	// What the activation needs to know about ONE invitation beyond the resolver's facts (M16-52), read in
+	// the invitation's own business: who asked for it (origin -- the lookup narrows a password sign-in's
+	// answer, ADR 0051 §2.4.6) and whether the person's app sign-in is revoked (the label a refused
+	// password code is classified with -- the consuming statement above is the gate, this is a READ).
+	// TENANT SCOPE (section 4.5): explicit predicate on both tables beside RLS.
+	GetInviteActivationFacts(ctx context.Context, arg GetInviteActivationFactsParams) (GetInviteActivationFactsRow, error)
 	// Where an e-mailed invitation goes and what it may say (M10 EM-7B, ADR 0022 §7).
 	//
 	// 🔴 IT RUNS INSIDE THE TRANSACTION THAT MINTS THE INVITATION, AFTER CreateInvite --
@@ -3371,6 +3416,13 @@ type Querier interface {
 	// the link must still work AND the address it went to must still be the employee's ([B2-H2]: an address
 	// changed by any path kills the link). The digest of the token goes in; nothing secret comes out.
 	GetStaffPasswordLinkForUse(ctx context.Context, arg GetStaffPasswordLinkForUseParams) (GetStaffPasswordLinkForUseRow, error)
+	// M16-52's sign-in: WHEN the person's password was last set (set_at -- the row's version; every new
+	// password rewrites it, UpdateEmployeePassword), read in the person's business right after the
+	// resolver named them. The issue's gate compares it under the invitation lock
+	// (GetStaffSigninIssueHolds): a password set in between -- which cancels the codes the old one bought,
+	// under the same lock -- makes the stamp differ, and nothing is issued for the old password. No row:
+	// the person has no password (any more). TENANT SCOPE (section 4.5): explicit predicate beside RLS.
+	GetStaffPasswordStamp(ctx context.Context, arg GetStaffPasswordStampParams) (time.Time, error)
 	// The resolver's row RE-READ in its own business, under the lock above: the resolver ran a moment
 	// earlier and outside any transaction, so every one of its filters is asked again here -- the address
 	// (citext, the column's own equality), the business not suspended and its switch on, the person's app
@@ -3378,6 +3430,14 @@ type Querier interface {
 	// administrator of this business holding the address. No row: something changed, and nothing is sent.
 	// The address comes back in the spelling the business stored -- the one the link goes to.
 	GetStaffPasswordTarget(ctx context.Context, arg GetStaffPasswordTargetParams) (GetStaffPasswordTargetRow, error)
+	// THE PASSWORD SIGN-IN'S ISSUE GATE (M16-52, ADR 0051 §2.4.4), read inside the minting transaction after
+	// LockTenantForInviteLimits: every filter of 00118's candidates resolver asked again, in the person's own
+	// business -- the business not suspended and its switch on, the person's app sign-in not revoked, active
+	// or invited with a live EMPLOYER invitation, no active panel administrator of this business holding the
+	// address -- and the password row still the one that was verified: set for the person's CURRENT address
+	// and stamped @set_at (GetStaffPasswordStamp). False: something changed since the comparison, and nothing
+	// is minted. TENANT SCOPE (section 4.5): explicit predicate on every table beside RLS.
+	GetStaffSigninIssueHolds(ctx context.Context, arg GetStaffSigninIssueHoldsParams) (bool, error)
 	// One plaque, for the detail/edit card. Same column set as the list -- no
 	// aes_key_ref (see the header), and encoded_at for the list's reason.
 	//
@@ -3567,6 +3627,9 @@ type Querier interface {
 	GetTenantStaffHours(ctx context.Context, tenantID uuid.UUID) (GetTenantStaffHoursRow, error)
 	// The My hours window BEFORE an owner's change, locked, for the trail's "before" (M16-30).
 	GetTenantStaffHoursWeeksForUpdate(ctx context.Context, tenantID uuid.UUID) (*int16, error)
+	// The password sign-in switch, read (M16-52's T59 (a): a signed-out phone's tap is trailed only in a
+	// business that has the sign-in on). The one row; no lock.
+	GetTenantStaffPasswordSignin(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// The password sign-in switch BEFORE an owner's change, locked, for the trail's "before" (M16-51).
 	GetTenantStaffPasswordSigninForUpdate(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// The switch's value BEFORE an owner's change, locked, for the trail's "before" (Accounts.Save's
@@ -4606,6 +4669,9 @@ type Querier interface {
 	// replaces_phone: the person holds a live browser session or a live app device right now, which
 	// the approval's activation signs out (Q40 (a)) -- the panel row says so (M16-23 security DÜŞÜK).
 	// "Live" is the panel card's own definition (GetPanelEmployeeSummary: revoked_at IS NULL).
+	// by_app_signin (M16-52, ADR 0051 §2.4.7, "onay listesi uyarısı"): the invitation behind the request
+	// is a PASSWORD SIGN-IN's (origin 'password'), not one the employer sent -- the row warns that the
+	// approval is all that stands between a password and a phone.
 	ListOpenActivationRequests(ctx context.Context, tenantID uuid.UUID) ([]ListOpenActivationRequestsRow, error)
 	// Check-ins in the window that no checkout closes.
 	//
@@ -5504,6 +5570,13 @@ type Querier interface {
 	// 4.5): explicit tenant_id on both tables beside RLS. Rides audit_log_tenant_at_idx (tenant_id, at
 	// DESC). @row_limit is the screen's cap plus one (ledger.anomalyReadLimit).
 	ListRecentDeletionRequests(ctx context.Context, arg ListRecentDeletionRequestsParams) ([]ListRecentDeletionRequestsRow, error)
+	// M16-52 (ADR 0051 §2.4.7, [A5-N8]): "Phones set up by app sign-in (last @window_days days)" -- every
+	// invitation a PASSWORD SIGN-IN issued that was spent in the window, newest first, beside the deletion
+	// requests' list (not a signal of the week: the window is the database's clock). From employee_invites
+	// (origin 'password', used_at), the durable record. The person is named as the business stores them now;
+	// employees rows are never deleted (ADR 0010). TENANT SCOPE (section 4.5): explicit tenant_id on both
+	// tables beside RLS. @row_limit is the screen's cap plus one.
+	ListRecentPasswordActivations(ctx context.Context, arg ListRecentPasswordActivationsParams) ([]ListRecentPasswordActivationsRow, error)
 	// ONE person's last seven records (M12-19, panel redesign D3): the People card's strip of
 	// mini dockets -- day, direction, time, the engine's verdict word and, when a manager has
 	// since decided a flag, the decision.
@@ -6917,6 +6990,12 @@ type Querier interface {
 	// RevokeSessionsForEmployee and before the trail row -- sessions, then devices, then nonces -- and
 	// retries the whole transaction on 40P01.
 	RevokeAppDevicesForEmployee(ctx context.Context, arg RevokeAppDevicesForEmployeeParams) ([]uuid.UUID, error)
+	// ...and stamps the revocation (00118's employees.app_signin_revoked_at): while it is set the person
+	// gets no link (resolve_staff_password_targets), no password sign-in (resolve_staff_signin_candidates)
+	// and no password code may be spent (ConsumeInviteAndActivate). The database's clock; a repeat moves it
+	// to the latest request. Only an EMPLOYER's code spent at a plaque clears it (the consuming statement).
+	// TENANT SCOPE (section 4.5): explicit predicate.
+	RevokeEmployeeAppSignin(ctx context.Context, arg RevokeEmployeeAppSigninParams) (int64, error)
 	// An expired link nobody spent or revoked still holds the one-live-link index (00118), so a mint first
 	// revokes the person's expired live links, in its own transaction ([A3-N22], [H51-p]). A live one is not
 	// touched: HasLiveStaffPasswordLink already stopped the request.

@@ -52,6 +52,16 @@ type personNoticeKind string
 // personNoticePasswordSet is "your app password was set" (M16-51).
 const personNoticePasswordSet personNoticeKind = "password_set"
 
+// personNoticePhoneSetUp is "a phone was set up with your app password" (M16-52, ADR 0051 §2.4.7): a
+// password sign-in's invitation was spent (PasswordSetups).
+const personNoticePhoneSetUp personNoticeKind = "phone_set_up"
+
+// The "phone set up" notice's audit actions.
+const (
+	ActionStaffPhoneNoticeSent        = "staff.phone_notice.sent"
+	ActionStaffPhoneNoticeUndelivered = "staff.phone_notice.undelivered"
+)
+
 // The "password set" notice's audit actions.
 const (
 	ActionStaffPasswordNoticeSent        = "staff.password_notice.sent"
@@ -69,6 +79,15 @@ var personNoticeLetters = map[personNoticeKind]personNoticeLetter{
 		undelivered: ActionStaffPasswordNoticeUndelivered,
 		render: func(ctx context.Context, baseURL string, r adminauth.StaffNoticeRecipient) (mail.Message, error) {
 			return email.RenderStaffPasswordSet(ctx, staffPasswordPageLink(baseURL), email.StaffPasswordSetView{
+				BaseURL: baseURL, EmployeeName: r.EmployeeName, BusinessName: r.BusinessName, BusinessVerified: r.BusinessVerified,
+			})
+		},
+	},
+	personNoticePhoneSetUp: {
+		sent:        ActionStaffPhoneNoticeSent,
+		undelivered: ActionStaffPhoneNoticeUndelivered,
+		render: func(ctx context.Context, baseURL string, r adminauth.StaffNoticeRecipient) (mail.Message, error) {
+			return email.RenderStaffPhoneSetUp(ctx, staffPasswordPageLink(baseURL), email.StaffPhoneSetUpView{
 				BaseURL: baseURL, EmployeeName: r.EmployeeName, BusinessName: r.BusinessName, BusinessVerified: r.BusinessVerified,
 			})
 		},

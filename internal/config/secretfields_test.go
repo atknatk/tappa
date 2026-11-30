@@ -223,6 +223,11 @@ var keyFieldExemptions = map[string]string{
 	// M16-23: the manager-approval routes' body names the same bound key.
 	"handler.appApprovalRequest.PublicKey": "the device's P-256 PUBLIC key in an approval body (base64url); it verifies, it opens nothing",
 	"invite.DeviceParams.PublicKey":        "the device's P-256 PUBLIC key going into CreateAppDevice; it verifies, it opens nothing",
+	// M16-52: the staff password sign-in's JSON body. It IS a secret, held for one request: decoded from the
+	// body (strict, 8 KiB) and handed straight to adminauth.Signin's comparison -- never stored, returned,
+	// logged or put in an error (redline R7's app-surface arm scans the file). encoding/json cannot decode
+	// into a redacting type here, and a copy into one would not shorten its life.
+	"handler.appSigninRequest.Password": "the sign-in body's password, alive for one request and passed only to the bcrypt comparison",
 	// The signed READ's body digest (M16-07), signedRequest.bodyDigest's twin: line 4 of the canonical text.
 	"appdevice.signedRead.bodyDigest": "SHA-256 of the signed app read's raw body, part of the canonical text the signature covers; " +
 		"a comparison value, it opens nothing",

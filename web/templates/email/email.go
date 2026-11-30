@@ -247,6 +247,10 @@ const (
 	// "password set" notice (M16-51, ADR 0051 §2.3).
 	subjectStaffPasswordLink = "Set your Taptime app password"
 	subjectStaffPasswordSet  = "Your Taptime app password was set"
+	// M16-52 (ADR 0051 §2.4.7; ADR 0022's 2026-11-25 note): the person's "a new phone was set up" and the
+	// owners' hourly summary of phones set up by app sign-in. ⚠️ DRAFT WORDING, pending the user's approval.
+	subjectStaffPhoneSetUp     = "A phone was set up with your Taptime app password"
+	subjectPasswordSetupDigest = "Phones were set up by app sign-in on Taptime"
 )
 
 // Where each link must point, relative to the configured BaseURL. They are the
@@ -876,4 +880,49 @@ func lifetime(d time.Duration) (string, error) {
 		return "1 minute", nil
 	}
 	return "", ErrLifetime
+}
+
+// StaffPhoneSetUpView is what the person's "a new phone was set up" notice says besides its link (M16-52,
+// ADR 0051 §2.4.7): the names rule of the password letters (StaffPasswordLinkView) -- the person's own
+// address, but text an open signup chose. ⚠️ DRAFT WORDING, pending the user's approval.
+type StaffPhoneSetUpView struct {
+	// BaseURL is cfg.BaseURL; the link must be exactly BaseURL + "/staff/password" -- the bare page, which
+	// says how to set a new password and changes nothing.
+	BaseURL          string
+	EmployeeName     string
+	BusinessName     string
+	BusinessVerified bool
+}
+
+// RenderStaffPhoneSetUp renders the person's notice. The returned Message has Subject, Text and HTML; the
+// caller sets To and Ref.
+func RenderStaffPhoneSetUp(ctx context.Context, link string, v StaffPhoneSetUpView) (mail.Message, error) {
+	base := strings.TrimRight(v.BaseURL, "/")
+	if !validBase(base) {
+		return mail.Message{}, ErrBaseURL
+	}
+	if link != base+staffPasswordPath {
+		return mail.Message{}, ErrLink
+	}
+	return render(ctx, staffPhoneSetUpLetter(v.EmployeeName, v.BusinessName, v.BusinessVerified), link)
+}
+
+// PasswordSetupDigestView is what the owners' hourly summary says besides its link (M16-52, ADR 0051
+// §2.4.7: "owner'a saatlik özet"): the people whose phones were set up by app sign-in in the hour the
+// summary covers, named as the business stores them -- through nameShown and nothing else, the deletion
+// notice's rule (only the OWNERS read it, who see the same names on the People page). ⚠️ DRAFT WORDING,
+// pending the user's approval.
+type PasswordSetupDigestView struct {
+	// BaseURL is cfg.BaseURL; the link must be exactly BaseURL + "/admin/login".
+	BaseURL string
+	// Names are the people, in the order their phones were set up; a withheld name reads "An employee".
+	Names []string
+}
+
+// RenderPasswordSetupDigest renders the owners' summary for the sign-in page's address.
+func RenderPasswordSetupDigest(ctx context.Context, link string, v PasswordSetupDigestView) (mail.Message, error) {
+	if err := checkSignInLink(v.BaseURL, link); err != nil {
+		return mail.Message{}, err
+	}
+	return render(ctx, passwordSetupDigestLetter(v.Names), link)
 }

@@ -98,6 +98,49 @@ func (q *Queries) CreateStaffPasswordLink(ctx context.Context, arg CreateStaffPa
 	return i, err
 }
 
+const deleteEmployeePasswordForEmployee = `-- name: DeleteEmployeePasswordForEmployee :execrows
+DELETE FROM employee_passwords
+WHERE tenant_id = $1
+  AND employee_id = $2
+`
+
+type DeleteEmployeePasswordForEmployeeParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+// The person's own "Delete my account" (M16-52, ADR 0051 §2.9.1, [A3-N12]) takes their app password away:
+// the row is deleted, in the request's transaction. TENANT SCOPE (section 4.5): explicit predicate.
+func (q *Queries) DeleteEmployeePasswordForEmployee(ctx context.Context, arg DeleteEmployeePasswordForEmployeeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteEmployeePasswordForEmployee, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteStaffPasswordLinksForEmployee = `-- name: DeleteStaffPasswordLinksForEmployee :execrows
+DELETE FROM employee_password_links
+WHERE tenant_id = $1
+  AND employee_id = $2
+`
+
+type DeleteStaffPasswordLinksForEmployeeParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+// ...and every link of theirs, spent ones included: the request asks for the person's data to go, and a
+// link row names the address it was sent to. (The one place a spent link is deleted -- M16-51's
+// WithdrawStaffPasswordLink never deletes one.) TENANT SCOPE (section 4.5): explicit predicate.
+func (q *Queries) DeleteStaffPasswordLinksForEmployee(ctx context.Context, arg DeleteStaffPasswordLinksForEmployeeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStaffPasswordLinksForEmployee, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getStaffNoticeRecipient = `-- name: GetStaffNoticeRecipient :one
 SELECT coalesce(e.email::text, '')::text AS email,
        e.full_name,
@@ -182,6 +225,31 @@ func (q *Queries) GetStaffPasswordLinkForUse(ctx context.Context, arg GetStaffPa
 	return i, err
 }
 
+const getStaffPasswordStamp = `-- name: GetStaffPasswordStamp :one
+SELECT p.set_at
+FROM employee_passwords p
+WHERE p.tenant_id = $1
+  AND p.employee_id = $2
+`
+
+type GetStaffPasswordStampParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+// M16-52's sign-in: WHEN the person's password was last set (set_at -- the row's version; every new
+// password rewrites it, UpdateEmployeePassword), read in the person's business right after the
+// resolver named them. The issue's gate compares it under the invitation lock
+// (GetStaffSigninIssueHolds): a password set in between -- which cancels the codes the old one bought,
+// under the same lock -- makes the stamp differ, and nothing is issued for the old password. No row:
+// the person has no password (any more). TENANT SCOPE (section 4.5): explicit predicate beside RLS.
+func (q *Queries) GetStaffPasswordStamp(ctx context.Context, arg GetStaffPasswordStampParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, getStaffPasswordStamp, arg.TenantID, arg.EmployeeID)
+	var set_at time.Time
+	err := row.Scan(&set_at)
+	return set_at, err
+}
+
 const getStaffPasswordTarget = `-- name: GetStaffPasswordTarget :one
 SELECT e.id,
        e.email::text AS email,
@@ -245,6 +313,62 @@ func (q *Queries) GetStaffPasswordTarget(ctx context.Context, arg GetStaffPasswo
 		&i.VatVerified,
 	)
 	return i, err
+}
+
+const getStaffSigninIssueHolds = `-- name: GetStaffSigninIssueHolds :one
+SELECT EXISTS (
+    SELECT 1
+    FROM employees e
+    JOIN tenants t
+      ON t.id = e.tenant_id
+    JOIN employee_passwords p
+      ON p.tenant_id = e.tenant_id
+     AND p.employee_id = e.id
+     AND p.set_email = e.email
+    WHERE e.tenant_id = $1
+      AND t.id = $1
+      AND p.tenant_id = $1
+      AND e.id = $2
+      AND p.set_at = $3
+      AND t.suspended_at IS NULL
+      AND t.staff_password_signin
+      AND e.app_signin_revoked_at IS NULL
+      AND (e.status = 'active'
+           OR (e.status = 'invited'
+               AND EXISTS (SELECT 1
+                             FROM employee_invites i
+                            WHERE i.tenant_id = $1
+                              AND i.employee_id = e.id
+                              AND i.origin = 'employer'
+                              AND i.used_at IS NULL
+                              AND i.cancelled_at IS NULL
+                              AND i.expires_at > now())))
+      AND NOT EXISTS (SELECT 1
+                        FROM admin_users a
+                       WHERE a.tenant_id = $1
+                         AND a.email = e.email
+                         AND a.status = 'active')
+) AS holds
+`
+
+type GetStaffSigninIssueHoldsParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	SetAt      time.Time
+}
+
+// THE PASSWORD SIGN-IN'S ISSUE GATE (M16-52, ADR 0051 §2.4.4), read inside the minting transaction after
+// LockTenantForInviteLimits: every filter of 00118's candidates resolver asked again, in the person's own
+// business -- the business not suspended and its switch on, the person's app sign-in not revoked, active
+// or invited with a live EMPLOYER invitation, no active panel administrator of this business holding the
+// address -- and the password row still the one that was verified: set for the person's CURRENT address
+// and stamped @set_at (GetStaffPasswordStamp). False: something changed since the comparison, and nothing
+// is minted. TENANT SCOPE (section 4.5): explicit predicate on every table beside RLS.
+func (q *Queries) GetStaffSigninIssueHolds(ctx context.Context, arg GetStaffSigninIssueHoldsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, getStaffSigninIssueHolds, arg.TenantID, arg.EmployeeID, arg.SetAt)
+	var holds bool
+	err := row.Scan(&holds)
+	return holds, err
 }
 
 const hasLiveStaffPasswordLink = `-- name: HasLiveStaffPasswordLink :one
@@ -326,6 +450,31 @@ SELECT pg_advisory_xact_lock(hashtextextended('staff-password-limits:' || ($1::u
 func (q *Queries) LockTenantForStaffPasswordLimits(ctx context.Context, tenantID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockTenantForStaffPasswordLimits, tenantID)
 	return err
+}
+
+const revokeEmployeeAppSignin = `-- name: RevokeEmployeeAppSignin :execrows
+UPDATE employees
+SET app_signin_revoked_at = now()
+WHERE tenant_id = $1
+  AND id = $2
+`
+
+type RevokeEmployeeAppSigninParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+// ...and stamps the revocation (00118's employees.app_signin_revoked_at): while it is set the person
+// gets no link (resolve_staff_password_targets), no password sign-in (resolve_staff_signin_candidates)
+// and no password code may be spent (ConsumeInviteAndActivate). The database's clock; a repeat moves it
+// to the latest request. Only an EMPLOYER's code spent at a plaque clears it (the consuming statement).
+// TENANT SCOPE (section 4.5): explicit predicate.
+func (q *Queries) RevokeEmployeeAppSignin(ctx context.Context, arg RevokeEmployeeAppSigninParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeEmployeeAppSignin, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const revokeExpiredStaffPasswordLinks = `-- name: RevokeExpiredStaffPasswordLinks :execrows

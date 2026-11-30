@@ -106,14 +106,20 @@ type Tap struct {
 	// hours is the browser's My hours (M16-32, myhours.go): nil until ServeMyHours, and GET /me/hours
 	// then answers 404.
 	hours myHoursReader
-	log   *slog.Logger
+	// signedOut is T59 (a)'s trail of a signed-out phone's tap (M16-52, tapsignedout.go): nil until
+	// ServeSignedOutPhones, and the revoked branch is then the WARN alone.
+	signedOut *signedOutPhones
+	log       *slog.Logger
 }
 
 // ⚠️ THE AUDIT RECORDER IS NOT A FIELD ON Tap, and that is not an oversight:
-// nothing this handler does writes to audit_log. The ONE thing on this path
+// nothing the tap page itself decides writes to audit_log. The ONE thing on this path
 // that must leave a trail is a REFUSED tap, and the refusal happens in the
 // middleware, above the handler — so the recorder is handed to TapLimiter at
-// construction and lives there. See NewTap.
+// construction and lives there. See NewTap. The single exception is T59 (a)'s
+// tap.signed_out_phone (M16-52): its recorder is signedOut's own, set by
+// ServeSignedOutPhones, and it writes only in a business the staff password sign-in
+// is open to.
 
 // Consumer-side interfaces (§7): the narrow slice of each dependency this
 // screen needs, declared here so a producer cannot widen what the HTTP layer
@@ -511,6 +517,8 @@ func (t *Tap) Page(w http.ResponseWriter, r *http.Request) {
 			// nothing else -- no plaque uid, no GPS, no cookie, no hash (§7).
 			t.log.WarnContext(ctx, "tap page: a signed-out phone tapped",
 				"tenant_id", id.Session.TenantID, "employee_id", id.Session.EmployeeID, "channel", string(p.Channel))
+			// T59 (a), M16-52: in a business the staff password sign-in is open to, one audit row too.
+			t.signedOutPhone(ctx, p, id)
 		}
 		t.redirectToActivation(w, r)
 		return

@@ -148,19 +148,22 @@ WITH consumed AS (
       AND EXISTS (SELECT 1 FROM employees e
                   WHERE e.id = employee_invites.employee_id
                     AND e.tenant_id = employee_invites.tenant_id
-                    AND e.status IN ('invited', 'active'))
-    RETURNING id, tenant_id, employee_id
+                    AND e.status IN ('invited', 'active')
+                    AND (employee_invites.origin = 'employer' OR e.app_signin_revoked_at IS NULL))
+    RETURNING id, tenant_id, employee_id, origin
 )
 UPDATE employees e
 SET status       = 'active',
-    activated_at = COALESCE(e.activated_at, now())
+    activated_at = COALESCE(e.activated_at, now()),
+    app_signin_revoked_at = CASE WHEN c.origin = 'employer' THEN NULL ELSE e.app_signin_revoked_at END
 FROM consumed c
 WHERE e.id = c.employee_id
   AND e.tenant_id = c.tenant_id
   AND e.tenant_id = $1
   AND e.status IN ('invited', 'active')
+  AND (c.origin = 'employer' OR e.app_signin_revoked_at IS NULL)
 RETURNING e.id, e.tenant_id, e.location_id, e.department_id, e.full_name,
-          e.status, e.invited_at, e.activated_at, c.id AS invite_id
+          e.status, e.invited_at, e.activated_at, c.id AS invite_id, c.origin
 `
 
 type ConsumeInviteAndActivateParams struct {
@@ -179,6 +182,7 @@ type ConsumeInviteAndActivateRow struct {
 	InvitedAt    *time.Time
 	ActivatedAt  *time.Time
 	InviteID     uuid.UUID
+	Origin       string
 }
 
 // THE activation statement, and the most critical query in M5-02. ONE statement
@@ -342,6 +346,17 @@ type ConsumeInviteAndActivateRow struct {
 // would be the tags.last_ctr TOCTOU again. No path through the generated store
 // can activate an employee whose invitation was not consented to by the browser
 // presenting it.
+//
+// 🔴 A PASSWORD SIGN-IN'S CODE IS REFUSED WHILE THE PERSON'S APP SIGN-IN IS REVOKED (M16-52, ADR 0051
+// §2.4.5, [B3-N-M2]). employees.app_signin_revoked_at is written by the person's own "Delete my account"
+// (internal/domain/tenant, RequestDeletion), which also cancels their pending password codes -- but a
+// code minted just before the request and spent just after must not set a phone up either. The test
+// sits in BOTH places the status test does, for the same two reasons (the stamp and the race): in the
+// CTE's EXISTS and in the outer WHERE. An EMPLOYER's code is never refused by it -- and spending one
+// CLEARS the revocation, in this same statement: a new invitation the employer sent and the person
+// completed at a plaque is the way back to password sign-in (ADR 0051 §2.3.2, §2.9.1). origin is
+// returned so the caller knows which kind it spent (the panel's and the notices' "set up by app
+// sign-in").
 func (q *Queries) ConsumeInviteAndActivate(ctx context.Context, arg ConsumeInviteAndActivateParams) (ConsumeInviteAndActivateRow, error) {
 	row := q.db.QueryRow(ctx, consumeInviteAndActivate, arg.TenantID, arg.CodeHash, arg.ConsentBindingHash)
 	var i ConsumeInviteAndActivateRow
@@ -355,6 +370,7 @@ func (q *Queries) ConsumeInviteAndActivate(ctx context.Context, arg ConsumeInvit
 		&i.InvitedAt,
 		&i.ActivatedAt,
 		&i.InviteID,
+		&i.Origin,
 	)
 	return i, err
 }
@@ -366,6 +382,7 @@ SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS te
                           AND created_at > now() - interval '1 hour')::int AS employee_last_hour
 FROM employee_invites
 WHERE tenant_id = $2
+  AND origin = 'employer'
   AND created_at > now() - interval '1 day'
 `
 
@@ -385,7 +402,11 @@ type CountRecentInvitesRow struct {
 // 50 an hour and 300 a day per business, 3 an hour per person -- the numbers live in
 // internal/invite, this statement only counts).
 //
-// EVERY ROW COUNTS, whatever became of it: spent, retired, expired, minted in the
+// ONLY THE EMPLOYER'S ROWS COUNT (M16-52, ADR 0051 §2.5): a password sign-in's invitation
+// (origin 'password') has its own budget (CountRecentPasswordInvitesForEmployee), so a person
+// signing in on their phone never spends the manager's presses, nor the other way round.
+//
+// EVERY EMPLOYER ROW COUNTS, whatever became of it: spent, retired, expired, minted in the
 // panel mode before the deployment switched to e-mail. A row is one press that
 // minted a code, which is what the limits bound; a REFUSED press leaves no row (its
 // transaction rolls back), so refusals cannot exhaust the budget they are refused by.
@@ -402,10 +423,35 @@ func (q *Queries) CountRecentInvites(ctx context.Context, arg CountRecentInvites
 	return i, err
 }
 
+const countRecentPasswordInvitesForEmployee = `-- name: CountRecentPasswordInvitesForEmployee :one
+SELECT count(*)::int AS last_hour
+FROM employee_invites
+WHERE tenant_id = $1
+  AND employee_id = $2
+  AND origin = 'password'
+  AND created_at > now() - interval '1 hour'
+`
+
+type CountRecentPasswordInvitesForEmployeeParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+// How many invitations a PASSWORD SIGN-IN minted for one person in the last hour (M16-52, ADR 0051
+// §2.5: 5 an hour -- the number lives in internal/invite). Every such row counts, whatever became of it,
+// for CountRecentInvites' reason; it runs after LockTenantForInviteLimits in the same transaction (the
+// password path's Gate takes the lock). TENANT SCOPE (section 4.5): explicit predicate beside RLS.
+func (q *Queries) CountRecentPasswordInvitesForEmployee(ctx context.Context, arg CountRecentPasswordInvitesForEmployeeParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countRecentPasswordInvitesForEmployee, arg.TenantID, arg.EmployeeID)
+	var last_hour int32
+	err := row.Scan(&last_hour)
+	return last_hour, err
+}
+
 const createInvite = `-- name: CreateInvite :one
 
-INSERT INTO employee_invites (tenant_id, employee_id, code_hash, expires_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO employee_invites (tenant_id, employee_id, code_hash, expires_at, origin)
+VALUES ($1, $2, $3, $4, coalesce($5::text, 'employer'))
 RETURNING id, tenant_id, employee_id, created_at, expires_at, used_at
 `
 
@@ -414,6 +460,7 @@ type CreateInviteParams struct {
 	EmployeeID uuid.UUID
 	CodeHash   string
 	ExpiresAt  time.Time
+	Origin     *string
 }
 
 type CreateInviteRow struct {
@@ -492,12 +539,18 @@ type CreateInviteRow struct {
 // the TTL value is the caller's (phase B) decision; see 00009 for the exact limit.
 //
 // code_hash is written, never returned (section 4.7).
+//
+// origin (00118; M16-52, ADR 0051 §2.4.4) says who asked for the code: 'employer' -- a manager's
+// press, the K-17 queue, the API -- or 'password', the invitation a staff password sign-in issues. A
+// NULL argument is the employer's (the column's own default, spelled here so the value never depends
+// on which caller forgot it); the CHECK refuses anything else.
 func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (CreateInviteRow, error) {
 	row := q.db.QueryRow(ctx, createInvite,
 		arg.TenantID,
 		arg.EmployeeID,
 		arg.CodeHash,
 		arg.ExpiresAt,
+		arg.Origin,
 	)
 	var i CreateInviteRow
 	err := row.Scan(
@@ -508,6 +561,40 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Cre
 		&i.ExpiresAt,
 		&i.UsedAt,
 	)
+	return i, err
+}
+
+const getInviteActivationFacts = `-- name: GetInviteActivationFacts :one
+SELECT i.origin,
+       (e.app_signin_revoked_at IS NOT NULL)::boolean AS signin_revoked
+FROM employee_invites i
+JOIN employees e
+  ON e.id = i.employee_id
+ AND e.tenant_id = i.tenant_id
+WHERE i.tenant_id = $1
+  AND e.tenant_id = $1
+  AND i.id = $2
+`
+
+type GetInviteActivationFactsParams struct {
+	TenantID uuid.UUID
+	InviteID uuid.UUID
+}
+
+type GetInviteActivationFactsRow struct {
+	Origin        string
+	SigninRevoked bool
+}
+
+// What the activation needs to know about ONE invitation beyond the resolver's facts (M16-52), read in
+// the invitation's own business: who asked for it (origin -- the lookup narrows a password sign-in's
+// answer, ADR 0051 §2.4.6) and whether the person's app sign-in is revoked (the label a refused
+// password code is classified with -- the consuming statement above is the gate, this is a READ).
+// TENANT SCOPE (section 4.5): explicit predicate on both tables beside RLS.
+func (q *Queries) GetInviteActivationFacts(ctx context.Context, arg GetInviteActivationFactsParams) (GetInviteActivationFactsRow, error) {
+	row := q.db.QueryRow(ctx, getInviteActivationFacts, arg.TenantID, arg.InviteID)
+	var i GetInviteActivationFactsRow
+	err := row.Scan(&i.Origin, &i.SigninRevoked)
 	return i, err
 }
 

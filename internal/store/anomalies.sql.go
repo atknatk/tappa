@@ -1359,6 +1359,68 @@ func (q *Queries) ListRecentDeletionRequests(ctx context.Context, arg ListRecent
 	return items, nil
 }
 
+const listRecentPasswordActivations = `-- name: ListRecentPasswordActivations :many
+SELECT i.id,
+       i.used_at::timestamptz AS used_at,
+       e.id        AS employee_id,
+       e.full_name AS employee_name
+FROM employee_invites i
+JOIN employees e
+  ON e.tenant_id = i.tenant_id
+ AND e.id = i.employee_id
+ AND e.tenant_id = $1
+WHERE i.tenant_id = $1
+  AND i.origin = 'password'
+  AND i.used_at IS NOT NULL
+  AND i.used_at > now() - make_interval(days => $2::int)
+ORDER BY i.used_at DESC, i.id DESC
+LIMIT $3
+`
+
+type ListRecentPasswordActivationsParams struct {
+	TenantID   uuid.UUID
+	WindowDays int32
+	RowLimit   int32
+}
+
+type ListRecentPasswordActivationsRow struct {
+	ID           uuid.UUID
+	UsedAt       time.Time
+	EmployeeID   uuid.UUID
+	EmployeeName string
+}
+
+// M16-52 (ADR 0051 §2.4.7, [A5-N8]): "Phones set up by app sign-in (last @window_days days)" -- every
+// invitation a PASSWORD SIGN-IN issued that was spent in the window, newest first, beside the deletion
+// requests' list (not a signal of the week: the window is the database's clock). From employee_invites
+// (origin 'password', used_at), the durable record. The person is named as the business stores them now;
+// employees rows are never deleted (ADR 0010). TENANT SCOPE (section 4.5): explicit tenant_id on both
+// tables beside RLS. @row_limit is the screen's cap plus one.
+func (q *Queries) ListRecentPasswordActivations(ctx context.Context, arg ListRecentPasswordActivationsParams) ([]ListRecentPasswordActivationsRow, error) {
+	rows, err := q.db.Query(ctx, listRecentPasswordActivations, arg.TenantID, arg.WindowDays, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentPasswordActivationsRow{}
+	for rows.Next() {
+		var i ListRecentPasswordActivationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UsedAt,
+			&i.EmployeeID,
+			&i.EmployeeName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTapsTakenTogether = `-- name: ListTapsTakenTogether :many
 WITH ordered AS (
     SELECT

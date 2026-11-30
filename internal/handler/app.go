@@ -262,6 +262,9 @@ func (a *App) Mount(r chi.Router) {
 		r.Post(sub(AppRevokePath), a.Revoke)
 		if a.staffPasswords != nil {
 			r.Post(sub(AppPasswordRequestPath), a.staffPasswords.PasswordRequest)
+			if a.staffPasswords.signinServed() {
+				r.Post(sub(AppSigninPath), a.staffPasswords.Signin)
+			}
 		}
 	})
 }
@@ -294,6 +297,10 @@ const (
 	appErrScreenAvailable      appError = "screen_available"       // M16-23: a live QR screen runs at the workplace -- scan it; no manager approval
 	appErrNotFound             appError = "not_found"              // no /app/v1 route at this path
 	appErrMethodNotAllowed     appError = "method_not_allowed"     // the route exists, not with this method
+	// M16-52, the staff password sign-in (ADR 0051 §2.4.1): ONE failure for every address and password
+	// that opens nothing -- unknown, wrong, nobody eligible (§4.7) -- and the password work gate full.
+	appErrSigninFailed appError = "signin_failed" // the address and password open no workplace
+	appErrBusy         appError = "busy"          // too much password work right now; Retry-After: 60
 )
 
 // appErrorStatus is the one status each code is answered with.
@@ -315,6 +322,8 @@ var appErrorStatus = map[appError]int{
 	appErrScreenAvailable:      http.StatusConflict,
 	appErrNotFound:             http.StatusNotFound,
 	appErrMethodNotAllowed:     http.StatusMethodNotAllowed,
+	appErrSigninFailed:         http.StatusUnauthorized,
+	appErrBusy:                 http.StatusServiceUnavailable,
 }
 
 // appErrors is the vocabulary as a list, for the tests that hold it closed.
@@ -322,7 +331,7 @@ var appErrors = []appError{
 	appErrBadRequest, appErrTooMany, appErrServer, appErrInvalidInvite, appErrConsentRequired,
 	appErrInvalidKey, appErrNewKeyRequired, appErrActivationNotReady, appErrActivationNeedsTouch,
 	appErrActivationTapFailed, appErrStaleContext, appErrUnknownPlaque, appErrForeignTenant, appErrTryAgain,
-	appErrScreenAvailable, appErrNotFound, appErrMethodNotAllowed,
+	appErrScreenAvailable, appErrNotFound, appErrMethodNotAllowed, appErrSigninFailed, appErrBusy,
 }
 
 // setAppHeaders: every /app/v1 answer is no-store (the card), nosniff, and never framed.

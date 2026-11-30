@@ -1027,3 +1027,26 @@ WHERE a.tenant_id = @tenant_id
   AND a.at > now() - make_interval(days => @window_days::int)
 ORDER BY a.at DESC, a.id DESC
 LIMIT @row_limit;
+
+-- name: ListRecentPasswordActivations :many
+-- M16-52 (ADR 0051 §2.4.7, [A5-N8]): "Phones set up by app sign-in (last @window_days days)" -- every
+-- invitation a PASSWORD SIGN-IN issued that was spent in the window, newest first, beside the deletion
+-- requests' list (not a signal of the week: the window is the database's clock). From employee_invites
+-- (origin 'password', used_at), the durable record. The person is named as the business stores them now;
+-- employees rows are never deleted (ADR 0010). TENANT SCOPE (section 4.5): explicit tenant_id on both
+-- tables beside RLS. @row_limit is the screen's cap plus one.
+SELECT i.id,
+       i.used_at::timestamptz AS used_at,
+       e.id        AS employee_id,
+       e.full_name AS employee_name
+FROM employee_invites i
+JOIN employees e
+  ON e.tenant_id = i.tenant_id
+ AND e.id = i.employee_id
+ AND e.tenant_id = @tenant_id
+WHERE i.tenant_id = @tenant_id
+  AND i.origin = 'password'
+  AND i.used_at IS NOT NULL
+  AND i.used_at > now() - make_interval(days => @window_days::int)
+ORDER BY i.used_at DESC, i.id DESC
+LIMIT @row_limit;

@@ -92,6 +92,9 @@ func (silentDB) GetLiveQRDisplayByID(context.Context, uuid.UUID) (db.ResolvedLiv
 func (silentDB) ResolveStaffPasswordTargets(context.Context, string, []uuid.UUID, bool) ([]db.StaffPasswordTarget, error) {
 	return nil, errSilent
 }
+func (silentDB) ResolveStaffSigninCandidates(context.Context, string, []uuid.UUID, bool) ([]db.StaffSigninCandidate, error) {
+	return nil, errSilent
+}
 func (silentDB) GetAppDeviceByID(context.Context, uuid.UUID) (db.ResolvedAppDevice, error) {
 	return db.ResolvedAppDevice{}, errSilent
 }
@@ -372,7 +375,7 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	must(err)
 	personNotices, err := handler.NewEmailPersonNotices(nil, false, staffPasswords, cfg.BaseURL, trail, log)
 	must(err)
-	staffFlow, err := openStaffPasswords(cfg, staffPasswords, handler.StaffLinkMailer{}, personNotices, trail, app, log)
+	staffFlow, err := openStaffPasswords(cfg, staffPasswords, handler.StaffLinkMailer{}, personNotices, trail, invites, app, log)
 	must(err)
 	f := appFeatures{
 		activation: activation, tap: tap, app: app, panel: panel, logos: logos,
@@ -568,6 +571,9 @@ func TestAppRoutes_EveryNonReadRouteHasOneOfFourClasses(t *testing.T) {
 		// TAPPA_STAFF_PASSWORD_TENANTS set.
 		"POST " + handler.AppPasswordRequestPath: "app",
 		"POST /staff/password":                   "staffpassword",
+		// M16-52: the staff password sign-in (unauthenticated, the app's surface; it answers activation
+		// codes, never a session) -- the same switch and the same class as the link request.
+		"POST " + handler.AppSigninPath: "app",
 	}
 	methodless := map[string]string{"/static/*": "router", httpx.FaviconPath: "router", "/operator": "operator", "/operator/*": "operator"}
 	// The router's own methodless routes are methodless in both walks; the operator's only while it is off.

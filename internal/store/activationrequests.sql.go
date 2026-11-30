@@ -252,6 +252,7 @@ func (q *Queries) GetActivationRequestForBinding(ctx context.Context, arg GetAct
 const listOpenActivationRequests = `-- name: ListOpenActivationRequests :many
 SELECT r.id, r.employee_id, e.full_name, l.name AS location_name, r.client, r.pairing_code,
        r.created_at, r.expires_at,
+       (i.origin = 'password')::boolean AS by_app_signin,
        (EXISTS (SELECT 1 FROM sessions s
                  WHERE s.tenant_id = $1 AND s.tenant_id = r.tenant_id AND s.employee_id = r.employee_id
                    AND s.revoked_at IS NULL)
@@ -290,6 +291,7 @@ type ListOpenActivationRequestsRow struct {
 	PairingCode   string
 	CreatedAt     time.Time
 	ExpiresAt     time.Time
+	ByAppSignin   bool
 	ReplacesPhone bool
 }
 
@@ -300,6 +302,9 @@ type ListOpenActivationRequestsRow struct {
 // replaces_phone: the person holds a live browser session or a live app device right now, which
 // the approval's activation signs out (Q40 (a)) -- the panel row says so (M16-23 security DÜŞÜK).
 // "Live" is the panel card's own definition (GetPanelEmployeeSummary: revoked_at IS NULL).
+// by_app_signin (M16-52, ADR 0051 §2.4.7, "onay listesi uyarısı"): the invitation behind the request
+// is a PASSWORD SIGN-IN's (origin 'password'), not one the employer sent -- the row warns that the
+// approval is all that stands between a password and a phone.
 func (q *Queries) ListOpenActivationRequests(ctx context.Context, tenantID uuid.UUID) ([]ListOpenActivationRequestsRow, error) {
 	rows, err := q.db.Query(ctx, listOpenActivationRequests, tenantID)
 	if err != nil {
@@ -318,6 +323,7 @@ func (q *Queries) ListOpenActivationRequests(ctx context.Context, tenantID uuid.
 			&i.PairingCode,
 			&i.CreatedAt,
 			&i.ExpiresAt,
+			&i.ByAppSignin,
 			&i.ReplacesPhone,
 		); err != nil {
 			return nil, err

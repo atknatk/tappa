@@ -347,6 +347,16 @@ func fillAnomaliesView(v *pages.AnomaliesView, s ledger.AnomalyScreen, now time.
 		})
 	}
 
+	// M16-52: the phones set up by app sign-in in the last 30 days -- not of the week either.
+	v.MoreAppSigninSetups = s.MoreAppSigninSetups
+	v.AppSigninSetupDays = ledger.PasswordSetupWindow
+	for _, su := range s.AppSigninSetups {
+		v.AppSigninSetups = append(v.AppSigninSetups, pages.AnomalyAppSigninSetupView{
+			Who: personName(su.EmployeeName),
+			On:  su.At.In(zone).Format("Mon 2 Jan 2006"),
+		})
+	}
+
 	v.MorePlaques = s.MorePlaques
 	v.Plaques = make([]pages.AnomalyPlaqueView, 0, len(s.Plaques))
 	for _, p := range s.Plaques {

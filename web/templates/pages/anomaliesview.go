@@ -104,6 +104,11 @@ type AnomaliesView struct {
 	DeletionRequests     []AnomalyDeletionRequestView
 	MoreDeletionRequests bool
 	DeletionDays         int
+	// AppSigninSetups and MoreAppSigninSetups: the phones set up by app sign-in in the last
+	// AppSigninSetupDays days, newest first (M16-52). Empty -- the block is then absent.
+	AppSigninSetups     []AnomalyAppSigninSetupView
+	MoreAppSigninSetups bool
+	AppSigninSetupDays  int
 
 	// The six "…and there are more" flags. Each is set when its listing hit the cap.
 	MorePeople   bool
@@ -259,6 +264,12 @@ type AnomalyLostPlaqueView struct {
 // AnomalyDeletionRequestView is one "delete my account" request (M16-37): the person's name and the
 // day it was recorded, in the business's zone.
 type AnomalyDeletionRequestView struct {
+	Who string
+	On  string
+}
+
+// AnomalyAppSigninSetupView is one phone set up by app sign-in (M16-52).
+type AnomalyAppSigninSetupView struct {
 	Who string
 	On  string
 }

@@ -292,4 +292,7 @@ type ApprovalRowView struct {
 	Deadline string
 	// Replaces: the person's current phone is signed out by this approval (Q40 (a)).
 	Replaces bool
+	// AppSignin: the phone asks with a password sign-in's invitation, not one you sent (M16-52) -- the
+	// row warns.
+	AppSignin bool
 }

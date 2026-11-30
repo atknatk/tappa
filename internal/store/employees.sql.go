@@ -881,6 +881,53 @@ func (q *Queries) GetEmployeeForTap(ctx context.Context, arg GetEmployeeForTapPa
 	return i, err
 }
 
+const getEmployeeLatestSetup = `-- name: GetEmployeeLatestSetup :many
+SELECT i.origin,
+       i.used_at::timestamptz AS used_at
+FROM employee_invites i
+WHERE i.tenant_id = $1
+  AND i.employee_id = $2
+  AND i.used_at IS NOT NULL
+ORDER BY i.used_at DESC, i.id DESC
+LIMIT 1
+`
+
+type GetEmployeeLatestSetupParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+type GetEmployeeLatestSetupRow struct {
+	Origin string
+	UsedAt time.Time
+}
+
+// The People card's "Set up by app sign-in on <date>" (M16-52, ADR 0051 §2.4.7, [A5-N8]): the person's
+// newest SPENT invitation -- its origin and when it was spent -- at most one row, none when they were
+// never set up. The card prints the line only for origin 'password' (a later employer invitation means
+// the latest set-up was the employer's, and the line goes). From employee_invites itself, the durable
+// record (used_at is written once, by the consuming statement). TENANT SCOPE (section 4.5): explicit
+// predicate beside RLS.
+func (q *Queries) GetEmployeeLatestSetup(ctx context.Context, arg GetEmployeeLatestSetupParams) ([]GetEmployeeLatestSetupRow, error) {
+	rows, err := q.db.Query(ctx, getEmployeeLatestSetup, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetEmployeeLatestSetupRow{}
+	for rows.Next() {
+		var i GetEmployeeLatestSetupRow
+		if err := rows.Scan(&i.Origin, &i.UsedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getEmployeeUsualShift = `-- name: GetEmployeeUsualShift :one
 SELECT t.staff_shift_visible,
        t.staff_hours_weeks,

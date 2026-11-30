@@ -449,6 +449,7 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   tek transaction: tarayıcıda `POST /activate/approval/collect`'te (*Check now* ya da onayı gören
   sayfa betiği), uygulamada onaylı isteği okuyan `approval/status` çağrısında. İkisi de
   **`transactions` yazmaz**.
+  Uygulamada e-posta + parolayla giriş bir aktivasyon daveti basar; parola tek başına cihaz bağlamaz — tamamlanma işverenin plaketine, canlı QR'ına ya da müdür onayına ilk dokunuştadır (ADR 0051).
 - **Manuel kayıt:** `channel='manual'` + `entered_by` dolu; raporlarda ayrı görünür.
 - **API'nin açtığı lokasyon** (`PUT /v1/locations`, M11) kanıtsız doğar: panelden IP/GPS tanımlanana
   kadar dokunuşları satır 7'ye (`flag`) düşer, kayıt yine yazılır. Lokasyonun `active` etiketi karar
