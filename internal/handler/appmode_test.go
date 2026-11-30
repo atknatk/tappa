@@ -36,9 +36,8 @@ package handler
 //     signup-problem-nocookie's golden (appModeRender.golden). The deleted file was byte for byte
 //     signup-problem-restart.golden, which stays, so no page lost its golden.
 //
-// M16-55 (2026-11-30) REPLACED legal-cookies.golden once more: the cookie notice gained the step cookie of
-// "Delete a business account" (tappa_account_deletion). Measured against the previous golden: two pure
-// insertions, the row in the table (10 stored lines) and its phone card (16); nothing else moved.
+// M16-55 adds a cookie row (tappa_account_deletion) only with TAPPA_BUSINESS_DELETION on, so without the flag
+// legal-cookies.golden is unchanged (TestCookieNotice_TheBusinessDeletionRowIsBehindTheFlag).
 
 import (
 	"bytes"

@@ -312,14 +312,16 @@ func TestAccountDeletion_StepTwoNeedsAValidStep(t *testing.T) {
 	}
 }
 
-// TestAccountDeletion_ARepeatTellsNobody [H55-c, the page's half]: the same done page, no notice.
+// TestAccountDeletion_ARepeatTellsNobody [H55-c, the page's half; review F4]: no notice, and the done screen says a
+// request is already open -- not that one was sent, not that anybody was signed out.
 func TestAccountDeletion_ARepeatTellsNobody(t *testing.T) {
 	g := newADRig(t, true)
 	g.req.asked = tenant.BusinessDeletionAsked{Repeat: true}
 	st := g.proven(t)
 	w, _ := g.post(t, st, url.Values{"step": {"2"}, "tenant": {g.tenant.String()}, "name": {"Kebab Factory Ltd"}})
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Your request was sent") {
-		t.Fatalf("a repeat: %d", w.Code)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "A request is already open") ||
+		strings.Contains(w.Body.String(), "You were signed out") || strings.Contains(w.Body.String(), "Your request was sent") {
+		t.Fatalf("a repeat: %d -- it must say a request is open and claim no sign-out:\n%s", w.Code, w.Body.String())
 	}
 	if len(g.persons.n) != 0 || len(g.owners.n) != 0 {
 		t.Error("a repeat sent a notice")

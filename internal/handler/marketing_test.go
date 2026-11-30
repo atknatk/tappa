@@ -97,6 +97,37 @@ func marketingRouterFor(t *testing.T, texts legalReader, apiHost string) http.Ha
 	return httpx.NewRouter(nil, nil, NewMarketing(texts, log, apiHost, testBaseURL), wizard)
 }
 
+// marketingRouterWithBusinessDeletion is marketingRouter with TAPPA_BUSINESS_DELETION on (M16-55).
+func marketingRouterWithBusinessDeletion(t *testing.T) http.Handler {
+	t.Helper()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	wizard, err := NewSignup(&fakeProvisioner{}, newFakeSignupClaims(), nil, nil, signupTestConfig(), log)
+	if err != nil {
+		t.Fatalf("NewSignup: %v", err)
+	}
+	m := NewMarketing(nil, log, "", testBaseURL)
+	m.ServeBusinessDeletion(true)
+	return httpx.NewRouter(nil, nil, m, wizard)
+}
+
+// TestCookieNotice_TheBusinessDeletionRowIsBehindTheFlag (M16-55, review F3): /legal/cookies lists
+// tappa_account_deletion only with TAPPA_BUSINESS_DELETION on -- the owner form, and so its cookie, does not
+// exist otherwise -- and changes nothing else.
+func TestCookieNotice_TheBusinessDeletionRowIsBehindTheFlag(t *testing.T) {
+	off := mustFetchMarketing(t, marketingRouter(t), cookieNoticePath)
+	on := mustFetchMarketing(t, marketingRouterWithBusinessDeletion(t), cookieNoticePath)
+	if strings.Contains(off, accountDeletionCookieName) {
+		t.Error("the flag off: /legal/cookies lists the business deletion step cookie")
+	}
+	if !strings.Contains(on, accountDeletionCookieName) {
+		t.Error("the flag on: /legal/cookies does not list the business deletion step cookie")
+	}
+	if len(cookieNoticeFor(false)) != len(cookieNotice())-1 || len(cookieNoticeFor(true)) != len(cookieNotice()) {
+		t.Errorf("cookieNoticeFor drops %d row(s) off and %d on, want 1 and 0",
+			len(cookieNotice())-len(cookieNoticeFor(false)), len(cookieNotice())-len(cookieNoticeFor(true)))
+	}
+}
+
 // testAPIHost is the API host the structural scans run with besides none.
 const testAPIHost = "api.example.test"
 
@@ -2561,7 +2592,9 @@ func TestCookieNotice_ListsExactlyTheCookiesTheProductSets(t *testing.T) {
 
 	// AND THE PAGE PRINTS THEM. A table built correctly and rendered nowhere
 	// discloses nothing.
-	body := mustFetchMarketing(t, marketingRouter(t), cookieNoticePath)
+	// (With TAPPA_BUSINESS_DELETION on: the owner form's step cookie is drawn only then -- M16-55,
+	// TestCookieNotice_TheBusinessDeletionRowIsBehindTheFlag.)
+	body := mustFetchMarketing(t, marketingRouterWithBusinessDeletion(t), cookieNoticePath)
 	for name := range inNotice {
 		if !strings.Contains(body, name) {
 			t.Errorf("%s is in the table and not on %s", name, cookieNoticePath)

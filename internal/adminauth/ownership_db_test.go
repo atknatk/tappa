@@ -57,3 +57,29 @@ func TestProveOwnership_OnlyAnActiveOwnersRightPasswordProvesIt(t *testing.T) {
 		}
 	}
 }
+
+// TestStaffPasswords_NoticeAdminReadsTheAdministratorsRow [M16-55, review F1]: the business deletion
+// receipt's read (GetAdminNoticeRecipient) answers the administrator's own address, the business's name, VIES
+// verdict and zone -- inside the business -- and nothing for an administrator of another business.
+func TestStaffPasswords_NoticeAdminReadsTheAdministratorsRow(t *testing.T) {
+	d := testDB(t)
+	tenantID := newTenantRow(t, d, "Notice Admin Ltd")
+	other := newTenantRow(t, d, "Notice Admin Elsewhere Ltd")
+	email := randEmail(t)
+	admin := newAdminRow(t, d, tenantID, email, "pw-notice-admin", "active", "owner", "Owner")
+	stranger := newAdminRow(t, d, other, randEmail(t), "pw-notice-admin", "active", "owner", "Owner")
+	svc, err := NewStaffPasswords(d, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.NoticeAdmin(context.Background(), tenantID, admin)
+	if err != nil {
+		t.Fatalf("NoticeAdmin: %v", err)
+	}
+	if got.Email != email || got.BusinessName != "Notice Admin Ltd" || got.Timezone == "" || got.EmployeeName != "" {
+		t.Errorf("NoticeAdmin answered %+v, want the administrator's address, the business's name and zone, no person's name", got)
+	}
+	if _, err := svc.NoticeAdmin(context.Background(), tenantID, stranger); err == nil {
+		t.Error("NoticeAdmin read another business's administrator inside this business")
+	}
+}

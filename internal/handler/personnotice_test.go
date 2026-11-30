@@ -110,3 +110,61 @@ func TestPersonNotices_PasswordSet(t *testing.T) {
 		t.Fatalf("e-mail off: rows %v", offTrail.actions())
 	}
 }
+
+// splitNoticeDirectory answers DIFFERENT recipients for an employee and for an administrator, and records
+// which read each call made -- so a kind that reads the wrong one sends to the wrong address (M16-55).
+type splitNoticeDirectory struct {
+	mu            sync.Mutex
+	person, admin adminauth.StaffNoticeRecipient
+	reads         []string
+}
+
+func (d *splitNoticeDirectory) NoticePerson(_ context.Context, _, employee uuid.UUID) (adminauth.StaffNoticeRecipient, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.reads = append(d.reads, "person "+employee.String())
+	return d.person, nil
+}
+
+func (d *splitNoticeDirectory) NoticeAdmin(_ context.Context, _, admin uuid.UUID) (adminauth.StaffNoticeRecipient, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.reads = append(d.reads, "admin "+admin.String())
+	return d.admin, nil
+}
+
+// TestPersonNotices_TheBusinessDeletionReceiptReadsTheAdministrator [M16-55, review F1]: the receipt reads
+// NoticeAdmin with the AdminUserID (never NoticePerson), goes to the administrator's address, links the
+// page, names the business only as the read gave it, and its row targets the administrator.
+func TestPersonNotices_TheBusinessDeletionReceiptReadsTheAdministrator(t *testing.T) {
+	dir := &splitNoticeDirectory{
+		person: adminauth.StaffNoticeRecipient{Email: "employee@example.test", BusinessName: "Wrong Read Ltd", BusinessVerified: true},
+		admin:  adminauth.StaffNoticeRecipient{Email: "owner@example.test", BusinessName: "Kebab Factory", BusinessVerified: true, Timezone: "Europe/Malta"},
+	}
+	relay, trail := &exemptRelay{}, &fakeAudit{}
+	p, err := newPersonNotices(relay, dir, staffTestBase, trail, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := PersonNotice{Kind: personNoticeBusinessDeletionRequested, TenantID: uuid.New(), AdminUserID: uuid.New(), EmployeeID: uuid.New(), At: time.Now()}
+	p.Submit(context.Background(), n)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := p.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(dir.reads) != 1 || dir.reads[0] != "admin "+n.AdminUserID.String() {
+		t.Fatalf("the receipt read %v, want NoticeAdmin of the administrator only", dir.reads)
+	}
+	if len(relay.sent) != 1 || relay.sent[0].To != "owner@example.test" {
+		t.Fatalf("the receipt went to %v, want the administrator's address", relay.sent)
+	}
+	m := relay.sent[0]
+	if !strings.Contains(m.Text, "Kebab Factory") || strings.Contains(m.Text, "Wrong Read") || !strings.Contains(m.Text, staffTestBase+accountDeletionPath) {
+		t.Errorf("the receipt does not name the business from the administrator's read or link the page:\n%s", m.Text)
+	}
+	if len(trail.events) != 1 || trail.events[0].Action != ActionBusinessDeletionReceiptSent || trail.events[0].Target != n.AdminUserID.String() ||
+		trail.events[0].TenantID != n.TenantID {
+		t.Errorf("the receipt's row is %+v, want one sent row targeting the administrator", trail.events)
+	}
+}

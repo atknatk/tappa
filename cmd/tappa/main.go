@@ -1032,6 +1032,8 @@ func run() error {
 	// IT IS MOUNTED LAST for readability only — chi matches on the pattern, not on
 	// registration order, and these paths overlap with nothing above.
 	marketing := handler.NewMarketing(texts, slog.Default(), cfg.APIHost, cfg.BaseURL)
+	// M16-55: /legal/cookies lists the business deletion step cookie only while its owner form is on.
+	marketing.ServeBusinessDeletion(cfg.BusinessDeletion)
 
 	// 🔴 THE SIGN-UP WIZARD (M7-02) — THE FIRST PATH IN THIS PROCESS THAT CREATES A
 	// TENANT. Until this line, `INSERT INTO tenants` existed only in the seed fixture

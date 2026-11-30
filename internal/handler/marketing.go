@@ -118,6 +118,10 @@ import (
 // true, and that endpoint arrives with its own budget and its own bot challenge
 // (the M7-02 card requires both). This type is not where that goes.
 type Marketing struct {
+	// businessDeletion is TAPPA_BUSINESS_DELETION (M16-55): the cookie notice lists "Delete a business
+	// account"'s step cookie only while the owner form exists (ServeBusinessDeletion) -- the owner text is
+	// behind the flag, and so is the row that describes the owner form's cookie.
+	businessDeletion bool
 	// signupHref is where "Start free" points.
 	//
 	// ✅ IT IS signupPath AS OF M7-02, AND UNTIL THEN IT WAS "". M7-01 shipped this
@@ -736,7 +740,7 @@ func (m *Marketing) legal(w http.ResponseWriter, r *http.Request, p pages.LegalP
 		App:        flagged || appViewed(r),
 	}
 	if p.Path == cookieNoticePath {
-		v.Cookies = cookieNotice()
+		v.Cookies = cookieNoticeFor(m.businessDeletion)
 	}
 	if m.texts != nil {
 		published := m.texts.Published()
@@ -1116,6 +1120,32 @@ const (
 // anything (§4.7) and it does not say what a value is derived from beyond "a
 // hash" — a cookie notice is a disclosure of purpose and duration, not a design
 // document for whoever is attacking it.
+// ServeBusinessDeletion tells the public pages that the owner form of /account-deletion is on (cmd/tappa,
+// from TAPPA_BUSINESS_DELETION): only then does /legal/cookies list its step cookie.
+func (m *Marketing) ServeBusinessDeletion(on bool) {
+	if m != nil {
+		m.businessDeletion = on
+	}
+}
+
+// cookieNoticeFor is the notice /legal/cookies draws: every row, less the business deletion step cookie's
+// while TAPPA_BUSINESS_DELETION is off (M16-55: the owner form, and so its cookie, does not exist then).
+func cookieNoticeFor(businessDeletion bool) []pages.CookieRow {
+	all := cookieNotice()
+	if businessDeletion {
+		return all
+	}
+	out := make([]pages.CookieRow, 0, len(all))
+	for _, r := range all {
+		if r.Name != accountDeletionCookieName {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// cookieNotice is EVERY cookie the product can write -- the inventory the completeness tests hold to the
+// source; the page draws cookieNoticeFor's subset.
 func cookieNotice() []pages.CookieRow {
 	const flags = "HttpOnly · SameSite=Lax · Secure"
 	return []pages.CookieRow{

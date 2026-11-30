@@ -175,13 +175,27 @@ func renderEach(t *testing.T, employeeName, tenantName string) []rendered {
 	if err != nil {
 		t.Fatalf("staff password notice for employee %q, tenant %q: %v", employeeName, tenantName, err)
 	}
+	// M16-55: the business deletion request's receipt (to the requester; its link is the page) and the other
+	// owners' notice (the sign-in), the business VIES-verified so its name reaches nameShown.
+	adl := testBase + accountDeletionPath
+	mbr, err := RenderBusinessDeletionRequested(ctx, adl, BusinessDeletionView{BaseURL: testBase, BusinessName: tenantName,
+		BusinessVerified: true, RequestedAt: emailChangedAt})
+	if err != nil {
+		t.Fatalf("business deletion receipt for tenant %q: %v", tenantName, err)
+	}
+	mbo, err := RenderBusinessDeletionOwners(ctx, sin, BusinessDeletionView{BaseURL: testBase, BusinessName: tenantName,
+		BusinessVerified: true, RequestedAt: emailChangedAt})
+	if err != nil {
+		t.Fatalf("business deletion owners' notice for tenant %q: %v", tenantName, err)
+	}
 	return []rendered{{"invitation", inv, mi}, {"reset", rst, mr}, {"password changed", sin, mp},
 		{"reset, every business", rsp, mrp}, {"password changed, every business", sin, mpp},
 		{"registration verification", sgv, msv}, {"registration, known address", sgk, msk}, {"manager invitation", adm, ma},
 		{"e-mail verification", ver, mv}, {"link by e-mail", lnk, ml}, {"businesses added", sin, mn},
 		{"address change", chg, mc}, {"address change, taken", sin, mct},
 		{"address changed, undo", und, mu}, {"address changed, no undo", sin, mun},
-		{"deletion requested", sin, mdr}, {"staff password link", spl, msl}, {"staff password set", sps, mss}}
+		{"deletion requested", sin, mdr}, {"staff password link", spl, msl}, {"staff password set", sps, mss},
+		{"business deletion receipt", adl, mbr}, {"business deletion owners", sin, mbo}}
 }
 
 // hostileNames are names an open signup lets an attacker choose. Each must be
@@ -1609,6 +1623,8 @@ func TestRender_TheTwoPartsSayTheSameWords(t *testing.T) {
 		"deletion requested":               deletionRequestedLetter("Maria Borg", emailChangedAt.UTC().Format("2 January 2006"), false),
 		"staff password link":              staffPasswordLinkLetter("Maria Borg", "Kebab Factory Ltd.", true, "1 hour"),
 		"staff password set":               staffPasswordSetLetter("Maria Borg", "Kebab Factory Ltd.", true),
+		"business deletion receipt":        businessDeletionRequestedLetter("Kebab Factory Ltd.", true, emailChangedAt.UTC().Format("2 January 2006")),
+		"business deletion owners":         businessDeletionOwnersLetter("Kebab Factory Ltd.", true, emailChangedAt.UTC().Format("2 January 2006")),
 	}
 	r := renderEach(t, "Maria Borg", "Kebab Factory Ltd.")
 	if len(r) != len(letters) {
@@ -1617,7 +1633,8 @@ func TestRender_TheTwoPartsSayTheSameWords(t *testing.T) {
 	for i, kind := range []string{"invitation", "reset", "password changed", "reset, every business", "password changed, every business",
 		"registration verification", "registration, known address", "manager invitation", "e-mail verification",
 		"link by e-mail", "businesses added", "address change", "address change, taken", "address changed, undo",
-		"address changed, no undo", "deletion requested", "staff password link", "staff password set"} {
+		"address changed, no undo", "deletion requested", "staff password link", "staff password set",
+		"business deletion receipt", "business deletion owners"} {
 		if r[i].kind != kind {
 			t.Fatalf("message %d is %q, want %q (renderEach's order)", i, r[i].kind, kind)
 		}

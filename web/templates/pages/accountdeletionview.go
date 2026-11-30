@@ -49,6 +49,9 @@ type AccountDeletionView struct {
 	Error string
 	// Title, Message and Hint are a problem screen's words.
 	Title, Message, Hint string
+	// Repeat draws the done screen for a request that was already open: nothing was written and nobody was
+	// signed out, so the screen says only that a request is open (M16-55 review F4).
+	Repeat bool
 }
 
 // accountDeletionTitle is the page's <title>.

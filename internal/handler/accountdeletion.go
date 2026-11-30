@@ -388,7 +388,7 @@ func (d *AccountDeletion) request(w http.ResponseWriter, r *http.Request, ip str
 			At: asked.At, Zone: ownerZone(asked.Timezone)})
 	}
 	v := base
-	v.State = pages.AccountDeletionDone
+	v.State, v.Repeat = pages.AccountDeletionDone, asked.Repeat
 	d.render(w, r, http.StatusOK, v)
 }
 
