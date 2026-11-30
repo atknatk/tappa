@@ -243,3 +243,27 @@ func TestConsume_ARevokedAppSigninRefusesAPasswordCode(t *testing.T) {
 		t.Fatal("the employer's consumption did not clear the revocation")
 	}
 }
+
+// TestRetireUndelivered_LeavesAPasswordCodeAlone (M16-52 review): the K-17 queue giving up on a person
+// retires the employer's undelivered invitations only -- a password sign-in's live code, handed to the
+// app in the sign-in's answer, survives it. CONTROL: an undelivered employer invitation is retired.
+func TestRetireUndelivered_LeavesAPasswordCodeAlone(t *testing.T) {
+	m, d := testManager(t)
+	f := newFixture(t, d, statusActive, "")
+	pw, _ := issuePassword(t, m, f)
+	m.plantCode(t, d, f, OriginEmployer)
+	var n int64
+	if err := d.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var e error
+		n, e = store.New(tx).RetireUndeliveredInvites(ctx, store.RetireUndeliveredInvitesParams{TenantID: f.tenantID, EmployeeID: f.employeeID})
+		return e
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("RetireUndeliveredInvites retired %d invitation(s), want the employer's one", n)
+	}
+	if _, cancelled := inviteState(t, d, f, pw.ID); cancelled {
+		t.Fatal("the queue's give-up retired a live password sign-in code")
+	}
+}

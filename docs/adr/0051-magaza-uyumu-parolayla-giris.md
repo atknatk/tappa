@@ -203,6 +203,10 @@ uygulama modunda biter. 5. İşletme silme owner'ın uygulama içi talebi. 6. De
 > - **Saatlik özet:** bir işletmedeki ilk parolalı kurulum bellekte bir saat açar, o saatteki kurulumlar ona katılır, kapanınca owner'lara **tek** e-posta
 >   (`tenant.password_setup_notice.*`, hedef işletme); süreç ölürse açık saat kaybolur (panelin iki sinyali `employee_invites`'ten okur, etkilenmez);
 >   boşaltma açık saatleri hemen kuyruğa verir. Kişiye `staff.phone_notice.*` hemen. Onay listesinde parolalı davetin satırı uyarı taşır.
+> - **Zaman (M16-52 inceleme turu 1):** 200 dışındaki her cevap, isteğin iş kapısına ulaştığı andan `1,5 sn` sonrasına dek bekletilir (`staffSigninFloor`;
+>   link isteğinin bant deseni — 250 ms'lik sayısı kullanılamaz, çünkü K = 3 cost-12 karşılaştırma ondan uzundur); `staff.signin.failed` satırları cevabın
+>   dışında, sınırlı bir kuyrukta yazılır. Kapanışta saatlik özetler owner kuyruğundan **önce** boşaltılır (`inOrder`); boşaltmadan sonra gelen kurulum
+>   kalıcı bir `tenant.password_setup_notice.undelivered` satırı yazar. K-17'nin `RetireUndeliveredInvites`'i yalnız `origin='employer'` davetleri emekliye ayırır.
 > - **Tüketimde kardeş iptali** `consume`'un içindedir; 40P01 (aynı kişiye eşzamanlı müdür basımıyla ters sıralı kilit) bütün transaction'ı en çok üç kez
 >   yeniden dener.
 

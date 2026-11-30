@@ -63,7 +63,7 @@ func newSigninWorld(t *testing.T) *signinWorld {
 	if err := h.app.ServeStaffPasswords(flow); err != nil {
 		t.Fatal(err)
 	}
-	setups, err := NewPasswordSetups(persons, owners, slog.New(slog.DiscardHandler))
+	setups, err := NewPasswordSetups(persons, owners, h.trail, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +136,11 @@ func TestSigninDB_H52d_PasswordThenTouchThenDevice(t *testing.T) {
 	if code, _, body := w.signin(t, email, "a different kettle entirely"); code != http.StatusUnauthorized || body != `{"error":"signin_failed"}` {
 		t.Fatalf("a wrong password = %d %s", code, body)
 	}
-	if n := w.auditCount(t, ActionStaffSigninFailed); n < 1 {
-		t.Error("a wrong password wrote no staff.signin.failed row")
+	// The row is written off the answer: wait for the trail's worker.
+	for deadline := time.Now().Add(5 * time.Second); w.auditCount(t, ActionStaffSigninFailed) < 1; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a wrong password wrote no staff.signin.failed row")
+		}
 	}
 	status, places, body := w.signin(t, email, signinDBPassword)
 	if status != http.StatusOK || len(places) != 1 || len(places[0].Code) != 43 || places[0].BusinessName != "Kebab Factory Ltd" {
@@ -196,6 +199,11 @@ func TestSigninDB_H52e_APrintedQRCannotFinishIt(t *testing.T) {
 	}
 	if w.liveDevices(t, emp) != 0 || w.countWhere(t, `SELECT count(*) FROM employee_invites WHERE tenant_id = $1 AND employee_id = $2 AND used_at IS NOT NULL`, emp) != 0 {
 		t.Fatal("a printed QR consumed the invitation or created a device")
+	}
+	// The trail names the refusal the card names: no_sun.
+	if n := w.countWhere(t, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND target = $2::uuid::text
+	                          AND action = '`+ActionActivationFailed+`' AND detail->>'reason' = 'no_sun'`, emp); n != 1 {
+		t.Fatalf("[H52-e] %d activation.failed row(s) with reason no_sun, want 1", n)
 	}
 }
 

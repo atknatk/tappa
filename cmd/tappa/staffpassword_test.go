@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -96,5 +97,40 @@ func TestStaffSignin_AnEmptyListIsAnUnknownPath(t *testing.T) {
 		case on && (rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"signin_failed"`)):
 			t.Errorf("list set: the sign-in answered %d %q, want 401 signin_failed", rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// orderProbe is a drainer that records when it ran.
+type orderProbe struct {
+	name string
+	log  *[]string
+}
+
+func (p orderProbe) Drain(context.Context) error { *p.log = append(*p.log, p.name); return nil }
+
+// TestShutdown_TheSetupSummariesDrainBeforeTheOwnersQueue pins the M16-52 review's shutdown finding: the
+// open hourly summaries (passwordSetups) are handed to the owners' queue, so they must drain BEFORE that
+// queue closes its intake -- run() puts the pair in an inOrder inside the parallel drainers, and inOrder
+// runs its members one after the other. MUTANT: the two as plain parallel members of drainers -- red.
+func TestShutdown_TheSetupSummariesDrainBeforeTheOwnersQueue(t *testing.T) {
+	var ran []string
+	if err := (inOrder{orderProbe{"setups", &ran}, orderProbe{"owners", &ran}}).Drain(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(ran, ",") != "setups,owners" {
+		t.Fatalf("inOrder ran %v", ran)
+	}
+	src, err := os.ReadFile(filepath.Join(repoRoot, "cmd", "tappa", "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := ""
+	for _, l := range strings.Split(string(src), "\n") {
+		if strings.Contains(l, "shutdown(srv, httpShutdownGrace, drainers{") {
+			line = l
+		}
+	}
+	if !strings.Contains(line, "inOrder{passwordSetups, ownerNotices}") || strings.Count(line, "ownerNotices") != 1 {
+		t.Fatalf("run()'s shutdown does not drain passwordSetups before ownerNotices in one inOrder: %q", strings.TrimSpace(line))
 	}
 }

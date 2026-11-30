@@ -79,9 +79,9 @@ class ContractPinTest {
         val codes = Regex("""\b(appErr\w+)\s+appError\s*=\s*"([^"]+)"""").findAll(app)
             .associate { it.groupValues[1] to it.groupValues[2] }
         val statusNames = mapOf(
-            "StatusBadRequest" to 400, "StatusForbidden" to 403, "StatusNotFound" to 404,
+            "StatusBadRequest" to 400, "StatusUnauthorized" to 401, "StatusForbidden" to 403, "StatusNotFound" to 404,
             "StatusMethodNotAllowed" to 405, "StatusConflict" to 409, "StatusTooManyRequests" to 429,
-            "StatusInternalServerError" to 500,
+            "StatusInternalServerError" to 500, "StatusServiceUnavailable" to 503,
         )
         val statuses = Regex("""\b(appErr\w+)\s*:\s*http\.(Status\w+)""").findAll(app).associate {
             it.groupValues[1] to (statusNames[it.groupValues[2]] ?: throw AssertionError("unmapped status ${it.groupValues[2]}"))

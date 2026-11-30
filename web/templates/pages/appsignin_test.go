@@ -37,7 +37,7 @@ func TestApprovalsCard_APasswordSigninsRequestWarns(t *testing.T) {
 	warned := renderPage(t, func(b *strings.Builder) error {
 		return approvalsCard(EmployeesView{Approvals: []ApprovalRowView{row}}).Render(ctx, b)
 	})
-	const warning = "set up by app sign-in, not an invitation you sent"
+	const warning = "asking after an app sign-in, not an invitation you sent"
 	if strings.Contains(plain, warning) || !strings.Contains(warned, warning) {
 		t.Fatalf("the warning: without the flag %v, with it %v", strings.Contains(plain, warning), strings.Contains(warned, warning))
 	}

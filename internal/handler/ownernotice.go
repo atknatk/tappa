@@ -120,7 +120,7 @@ var ownerNoticeLetters = map[ownerNoticeKind]ownerNoticeLetter{
 		undelivered: ActionPasswordSetupNoticeUndelivered,
 		render: func(ctx context.Context, baseURL string, n OwnerNotice) (mail.Message, error) {
 			return email.RenderPasswordSetupDigest(ctx, signInLink(baseURL), email.PasswordSetupDigestView{
-				BaseURL: baseURL, Names: n.Names,
+				BaseURL: baseURL, Names: n.Names, Total: n.Total,
 			})
 		},
 	},
@@ -161,8 +161,10 @@ type OwnerNotice struct {
 	// Deactivated says the employee was deactivated when the event happened (a deletion request then
 	// revokes nothing -- T59), so the letter must not say they were signed out.
 	Deactivated bool
-	// Names are the people a summary covers (ownerNoticePasswordSetups), as the business stores them.
+	// Names are the people a summary covers (ownerNoticePasswordSetups), as the business stores them --
+	// at most the first passwordSetupMaxNames; Total is how many set-ups the summary covers in all.
 	Names []string
+	Total int
 	// Target, when set, is every outcome row's target instead of EmployeeID (a summary is about the
 	// business, not one person).
 	Target string

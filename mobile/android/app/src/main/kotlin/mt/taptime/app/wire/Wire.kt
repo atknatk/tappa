@@ -41,6 +41,8 @@ object Headers {
 /** The closed error vocabulary of /app/v1 bodies, with each code's one status. */
 enum class AppErrorCode(val wire: String, val status: Int) {
     BAD_REQUEST("bad_request", 400),
+    /** M16-52: the e-mail and password open no workplace -- ONE answer for every reason. */
+    SIGNIN_FAILED("signin_failed", 401),
     INVALID_INVITE("invalid_invite", 400),
     CONSENT_REQUIRED("consent_required", 400),
     INVALID_KEY("invalid_key", 400),
@@ -58,6 +60,8 @@ enum class AppErrorCode(val wire: String, val status: Int) {
     TRY_AGAIN("try_again", 409),
     RATE_LIMITED("rate_limited", 429),
     SERVER_ERROR("server_error", 500),
+    /** M16-52: too much password work right now; Retry-After says when to try again. */
+    BUSY("busy", 503),
     ;
 
     companion object {

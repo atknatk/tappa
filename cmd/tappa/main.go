@@ -845,7 +845,7 @@ func run() error {
 	// M16-52: every consumption -- the browser's and the app's -- tells the person and (hourly) the owners
 	// when it spent a password sign-in's invitation. Built always: a code issued while the list named the
 	// business is still spendable after the list changed.
-	passwordSetups, err := handler.NewPasswordSetups(personNotices, ownerNotices, slog.Default())
+	passwordSetups, err := handler.NewPasswordSetups(personNotices, ownerNotices, trail, slog.Default())
 	if err != nil {
 		return err
 	}
@@ -1169,7 +1169,7 @@ func run() error {
 		// attendance record, and records are never lost (CLAUDE.md §4). The reset
 		// outbox drains beside them; the deferred closes above run after both.
 		slog.Info("shutting down")
-		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, passwordSetups, ownerNotices, personNotices, staffSigninFlow}, handler.ResetDrainGrace)
+		return shutdown(srv, httpShutdownGrace, drainers{resetFlow, signupFlow, work, panelAuth, inOrder{passwordSetups, ownerNotices}, personNotices, staffSigninFlow}, handler.ResetDrainGrace)
 	}
 }
 

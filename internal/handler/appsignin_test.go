@@ -87,9 +87,33 @@ func newSigninHarness(t *testing.T) *signinHarness {
 	if err := h.s.ServeSignin(svc, issuer); err != nil {
 		t.Fatal(err)
 	}
+	// The floor is pinned by TestAppSignin_EveryRefusalPaysTheFloor; here it costs no wall time.
+	h.s.sleep = func(time.Duration) {}
 	r := chi.NewRouter()
 	r.Post(AppSigninPath, h.s.Signin)
 	return &signinHarness{h: h, svc: svc, issuer: issuer, logs: logs, router: r}
+}
+
+// signinRows waits for the trail's worker (the failure rows are written off the answer) and returns
+// the staff.signin.failed rows written so far once want of them arrived or the deadline passed.
+func (s *signinHarness) signinRows(t *testing.T, want int) []staffPasswordDetail {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var rows []staffPasswordDetail
+		s.h.trail.mu.Lock()
+		for _, e := range s.h.trail.events {
+			if e.Action == ActionStaffSigninFailed {
+				d, _ := e.Detail.(staffPasswordDetail)
+				rows = append(rows, d)
+			}
+		}
+		s.h.trail.mu.Unlock()
+		if len(rows) >= want || time.Now().After(deadline) {
+			return rows
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (s *signinHarness) post(ip, body string) *httptest.ResponseRecorder {
@@ -139,7 +163,7 @@ func TestAppSignin_TheWireContract(t *testing.T) {
 	if w.Code != http.StatusUnauthorized || strings.TrimSpace(w.Body.String()) != `{"error":"signin_failed"}` {
 		t.Fatalf("a failed sign-in = %d %s", w.Code, w.Body.String())
 	}
-	if !s.h.trail.has(ActionStaffSigninFailed) || !strings.Contains(s.logs.String(), `"msg":"`+ActionStaffSigninFailed+`"`) {
+	if len(s.signinRows(t, 1)) != 1 || !strings.Contains(s.logs.String(), `"msg":"`+ActionStaffSigninFailed+`"`) {
 		t.Error("a failure wrote no staff.signin.failed row or log line")
 	}
 	s.svc.res = adminauth.StaffSignin{}
@@ -219,17 +243,65 @@ func TestAppSignin_TheFailureTrailIsBoundedPerPerson(t *testing.T) {
 			t.Fatalf("failure %d = %d", i+1, w.Code)
 		}
 	}
-	rows, limited := 0, 0
-	for _, e := range s.h.trail.events {
-		if e.Action != ActionStaffSigninFailed {
-			continue
-		}
-		rows++
-		if d, ok := e.Detail.(staffPasswordDetail); ok && d.Outcome == "rate_limited" {
+	s.signinRows(t, staffSigninAccountLimit+1)
+	time.Sleep(100 * time.Millisecond) // a row past the bound would have arrived by now
+	rows := s.signinRows(t, 0)
+	limited := 0
+	for _, d := range rows {
+		if d.Outcome == "rate_limited" {
 			limited++
 		}
 	}
-	if rows != staffSigninAccountLimit+1 || limited != 1 {
-		t.Fatalf("%d failure row(s), %d of them rate_limited; want %d and 1", rows, limited, staffSigninAccountLimit+1)
+	if len(rows) != staffSigninAccountLimit+1 || limited != 1 {
+		t.Fatalf("%d failure row(s), %d of them rate_limited; want %d and 1", len(rows), limited, staffSigninAccountLimit+1)
+	}
+}
+
+// TestAppSignin_EveryRefusalPaysTheFloor pins the M16-52 review's timing finding by STRUCTURE, not by the
+// wall clock: every answer but the 200 waits until staffSigninFloor after the request reached the work
+// gate -- a wrong password for a known address (candidates, a failure row queued), an unknown address
+// (nothing), a full gate and a person's spent hour alike -- while the 200 does not wait; and the failure
+// rows are queued, so the answer never waits for them.
+func TestAppSignin_EveryRefusalPaysTheFloor(t *testing.T) {
+	s := newSigninHarness(t)
+	var mu sync.Mutex
+	var waits []time.Duration
+	s.h.s.sleep = func(d time.Duration) { mu.Lock(); waits = append(waits, d); mu.Unlock() }
+	last := func() (time.Duration, int) {
+		mu.Lock()
+		defer mu.Unlock()
+		n := len(waits)
+		if n == 0 {
+			return 0, 0
+		}
+		return waits[n-1], n
+	}
+	ten, emp := uuid.New(), uuid.New()
+	for i, tc := range []struct {
+		name string
+		res  adminauth.StaffSignin
+		err  error
+		lim  error
+	}{
+		{name: "a known address, wrong password", res: adminauth.StaffSignin{Misses: []adminauth.StaffSigninMiss{{TenantID: ten, EmployeeID: emp}}}},
+		{name: "an unknown address"},
+		{name: "a full gate", err: adminauth.ErrBusy},
+		{name: "a spent hour", res: adminauth.StaffSignin{Matches: []adminauth.StaffSigninMatch{{TenantID: ten, EmployeeID: emp}}}, lim: adminauth.ErrPasswordInviteLimit},
+	} {
+		s.svc.res, s.svc.err, s.issuer.err = tc.res, tc.err, tc.lim
+		if w := s.post("198.51.100."+strconv.Itoa(60+i), signinBody); w.Code == http.StatusOK {
+			t.Fatalf("%s answered 200", tc.name)
+		}
+		d, n := last()
+		if n != i+1 || d <= staffSigninFloor-time.Second || d > staffSigninFloor {
+			t.Errorf("%s: waited %v (%d waits so far), want just under the %v floor", tc.name, d, n, staffSigninFloor)
+		}
+	}
+	s.svc.res, s.svc.err, s.issuer.err = adminauth.StaffSignin{Matches: []adminauth.StaffSigninMatch{{TenantID: ten, EmployeeID: emp}}}, nil, nil
+	if w := s.post("198.51.100.70", signinBody); w.Code != http.StatusOK {
+		t.Fatalf("CONTROL: a matching sign-in = %d", w.Code)
+	}
+	if _, n := last(); n != 4 {
+		t.Errorf("the 200 waited too (%d waits)", n)
 	}
 }

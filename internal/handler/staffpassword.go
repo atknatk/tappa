@@ -200,6 +200,12 @@ func (s *StaffPasswords) Drain(ctx context.Context) error {
 	if s == nil {
 		return nil
 	}
+	if s.signin != nil {
+		// The sign-in's failure rows (M16-52) drain beside the link outbox, on the same budget.
+		errs := make(chan error, 1)
+		go func() { errs <- s.signin.trail.drain(ctx) }()
+		return errors.Join(s.outbox.drain(ctx), <-errs)
+	}
 	return s.outbox.drain(ctx)
 }
 

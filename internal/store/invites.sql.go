@@ -850,6 +850,7 @@ UPDATE employee_invites i
 SET cancelled_at = now()
 WHERE i.tenant_id = $1
   AND i.employee_id = $2
+  AND i.origin = 'employer'
   AND i.used_at IS NULL
   AND i.cancelled_at IS NULL
   AND now() < i.expires_at
@@ -876,6 +877,10 @@ type RetireUndeliveredInvitesParams struct {
 // commit) looks undelivered here and is retired if the queue gives up at that moment (API-6 review
 // D-g, named in ADR 0028). The same one-way discipline as CancelPendingInvitesForEmployee
 // (cancelled_at NULL -> now(), never back). It writes cancelled_at only.
+//
+// ONLY THE EMPLOYER'S (M16-52 review): a password sign-in's code (origin 'password') was handed to the
+// app in the sign-in's own answer -- its delivery row is invite.code_issued_by_signin, never one of the
+// two above -- so the queue giving up on the person must not retire it.
 //
 // TENANT SCOPE (section 4.5, belt + braces): explicit predicates on top of RLS, the sub-query's too.
 func (q *Queries) RetireUndeliveredInvites(ctx context.Context, arg RetireUndeliveredInvitesParams) (int64, error) {

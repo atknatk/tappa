@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/invite"
 )
 
@@ -32,6 +33,9 @@ import (
 // open summary to the owners' queue at once, which records it undelivered if it is already closed.
 // Every consuming handler calls Activated (TestPasswordSetups_EveryConsumptionReportsIt reads them).
 
+// passwordSetupReasonStopping is the undelivered row's reason for a set-up after the drain began.
+const passwordSetupReasonStopping = "the process was stopping, so the owners' hourly summary does not include this phone"
+
 // passwordSetupWindow is the summary's hour.
 const passwordSetupWindow = time.Hour
 
@@ -47,6 +51,8 @@ type passwordSetupNotifier interface {
 type passwordSetupDigest struct {
 	base  context.Context
 	names []string
+	// total is every set-up of the hour; names stops at passwordSetupMaxNames.
+	total int
 	timer interface{ Stop() bool }
 }
 
@@ -55,6 +61,7 @@ type passwordSetupDigest struct {
 type PasswordSetups struct {
 	persons personNotifier
 	owners  ownerNotifier
+	audit   auditRecorder
 	log     *slog.Logger
 	window  time.Duration
 	// after is time.AfterFunc in production; a field so the summary's tests need not wait an hour.
@@ -66,18 +73,20 @@ type PasswordSetups struct {
 }
 
 // NewPasswordSetups wires the two queues.
-func NewPasswordSetups(persons personNotifier, owners ownerNotifier, log *slog.Logger) (*PasswordSetups, error) {
+func NewPasswordSetups(persons personNotifier, owners ownerNotifier, trail auditRecorder, log *slog.Logger) (*PasswordSetups, error) {
 	switch {
 	case isNil(persons):
 		return nil, errors.New("handler: nil person notices")
 	case isNil(owners):
 		return nil, errors.New("handler: nil owner notices")
+	case isNil(trail):
+		return nil, errors.New("handler: nil audit recorder")
 	}
 	if log == nil {
 		log = slog.Default()
 	}
 	return &PasswordSetups{
-		persons: persons, owners: owners, log: log, window: passwordSetupWindow,
+		persons: persons, owners: owners, audit: trail, log: log, window: passwordSetupWindow,
 		after:   func(d time.Duration, f func()) interface{ Stop() bool } { return time.AfterFunc(d, f) },
 		pending: map[uuid.UUID]*passwordSetupDigest{},
 	}, nil
@@ -91,20 +100,31 @@ func (p *PasswordSetups) Activated(ctx context.Context, act invite.Activation) {
 	}
 	p.persons.Submit(ctx, PersonNotice{Kind: personNoticePhoneSetUp, TenantID: act.TenantID, EmployeeID: act.EmployeeID})
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.closed {
+		p.mu.Unlock()
+		// The drain already handed the open hours over: this set-up (a completion still in the HTTP drain)
+		// joins none. Its durable trace is the owners' undelivered row, written here.
 		p.log.WarnContext(ctx, "app sign-in set-up summary: the process is stopping; the owners will not hear of this one",
 			"tenant_id", act.TenantID, "employee_id", act.EmployeeID)
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ownerNoticeRecordGrace)
+		defer cancel()
+		row := audit.Event{TenantID: act.TenantID, Action: ActionPasswordSetupNoticeUndelivered,
+			Target: act.TenantID.String(), Detail: ownerNoticeDetail{Outcome: "undelivered", Reason: passwordSetupReasonStopping}}
+		if _, err := p.audit.Record(rctx, row); err != nil {
+			p.log.ErrorContext(rctx, audit.EventWriteFailed, "action", row.Action, "err_type", fmt.Sprintf("%T", err))
+		}
 		return
 	}
+	defer p.mu.Unlock()
 	if d, ok := p.pending[act.TenantID]; ok {
+		d.total++
 		if len(d.names) < passwordSetupMaxNames {
 			d.names = append(d.names, act.FullName)
 		}
 		return
 	}
 	tenantID := act.TenantID
-	d := &passwordSetupDigest{base: context.WithoutCancel(ctx), names: []string{act.FullName}}
+	d := &passwordSetupDigest{base: context.WithoutCancel(ctx), names: []string{act.FullName}, total: 1}
 	d.timer = p.after(p.window, func() { p.flush(tenantID) })
 	p.pending[tenantID] = d
 }
@@ -123,7 +143,7 @@ func (p *PasswordSetups) flush(tenantID uuid.UUID) {
 
 func (p *PasswordSetups) submit(tenantID uuid.UUID, d *passwordSetupDigest) {
 	p.owners.Submit(d.base, OwnerNotice{
-		Kind: ownerNoticePasswordSetups, TenantID: tenantID, Names: d.names, At: time.Now(),
+		Kind: ownerNoticePasswordSetups, TenantID: tenantID, Names: d.names, Total: d.total, At: time.Now(),
 		Target: tenantID.String(),
 	})
 }

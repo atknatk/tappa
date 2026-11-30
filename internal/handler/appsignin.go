@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/adminauth"
+	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -85,6 +86,8 @@ type staffSignin struct {
 	invites signinIssuer
 	// The budgets: the source's failures (reserved), the source's comparisons, the person's trail rows.
 	fail, reach, account *limiter
+	// trail writes the failure rows off the answer (signinFailed); drained with the surface.
+	trail *mailJobQueue
 }
 
 // ServeSignin turns POST /app/v1/signin on (cmd/tappa, beside the link request -- the same switch).
@@ -100,6 +103,7 @@ func (s *StaffPasswords) ServeSignin(svc staffSigninService, invites signinIssue
 		fail:    newLimiter(staffSigninFailLimit, staffSigninFailPeriod),
 		reach:   newLimiter(staffSigninReachLimit, staffSigninReachPeriod),
 		account: newLimiter(staffSigninAccountLimit, staffSigninAccountPeriod),
+		trail:   newMailJobQueue("staff sign-in trail", staffSigninTrailSize, 1, invite.EmailSendGrace, s.log),
 	}
 	return nil
 }
@@ -157,24 +161,37 @@ func (s *StaffPasswords) Signin(w http.ResponseWriter, r *http.Request) {
 		writeAppError(w, appErrTooMany)
 		return
 	}
+	// FROM HERE EVERY ANSWER BUT THE 200 PAYS THE FLOOR (refuse): the work behind a failure differs with
+	// the address -- the stamp reads and the second resolution run only when it has candidates -- and the
+	// floor sits above all of it, so a known and an unknown address answer at the same instant.
+	started := time.Now()
+	refuse := func(code appError, retryAfter int) {
+		if rest := staffSigninFloor - time.Since(started); rest > 0 {
+			s.sleep(rest)
+		}
+		if retryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		}
+		writeAppError(w, code)
+	}
 	res, err := g.svc.Signin(ctx, in.Email, in.Password)
 	switch {
 	case errors.Is(err, adminauth.ErrBusy):
-		w.Header().Set("Retry-After", strconv.Itoa(staffSigninBusyRetry))
-		writeAppError(w, appErrBusy)
+		refuse(appErrBusy, staffSigninBusyRetry)
 		return
 	case err != nil:
 		// A database failure: nothing was decided. Answered as the full gate is -- try again in a
 		// minute -- so the contract stays the five answers above.
 		s.log.ErrorContext(ctx, "staff sign-in failed on our side", "ip", ip, "err_type", fmt.Sprintf("%T", err))
-		w.Header().Set("Retry-After", strconv.Itoa(staffSigninBusyRetry))
-		writeAppError(w, appErrBusy)
+		refuse(appErrBusy, staffSigninBusyRetry)
 		return
 	}
 	if len(res.Matches) == 0 {
 		fail.Keep()
+		// The trail's rows are written OFF the answer (signinFailed hands them to a queue): a row per
+		// candidate would otherwise make a known address slower than an unknown one.
 		s.signinFailed(ctx, ip, res.Misses)
-		writeAppError(w, appErrSigninFailed)
+		refuse(appErrSigninFailed, 0)
 		return
 	}
 	places, out := s.issueForSignin(ctx, res.Matches)
@@ -182,18 +199,28 @@ func (s *StaffPasswords) Signin(w http.ResponseWriter, r *http.Request) {
 	case len(places) > 0:
 		s.writeSigninJSON(w, r, appSigninResponse{Workplaces: places})
 	case out.limited:
-		w.Header().Set("Retry-After", strconv.Itoa(int(time.Hour/time.Second)))
-		writeAppError(w, appErrTooMany)
+		refuse(appErrTooMany, int(time.Hour/time.Second))
 	case out.failed:
 		// The issue failed on our side: nothing was handed out; try again in a minute.
-		w.Header().Set("Retry-After", strconv.Itoa(staffSigninBusyRetry))
-		writeAppError(w, appErrBusy)
+		refuse(appErrBusy, staffSigninBusyRetry)
 	default:
 		// Every workplace changed between the comparison and the issue -- a new password, a revocation,
 		// the switch, the business suspended: the password no longer opens it, which is the ONE failure.
-		writeAppError(w, appErrSigninFailed)
+		refuse(appErrSigninFailed, 0)
 	}
 }
+
+// staffSigninFloor is the instant, after the request reached the work gate, before which no answer but
+// the 200 leaves (M16-52 review: flat in time, not only in body and in K). The link request's band
+// (staffRequestFloor, 250 ms) is the pattern; its NUMBER cannot be reused, because a sign-in's own work
+// -- K = 3 cost-12 comparisons, about 0.6-0.9 s, and a few queries -- is longer than 250 ms, and a floor
+// under the work pads nothing. 1.5 s sits above it with room for load; beyond it (a slow host) both
+// arms are slow alike, and the difference left is the queries' milliseconds.
+const staffSigninFloor = 1500 * time.Millisecond
+
+// staffSigninTrailSize bounds the failure rows waiting for their write (one worker); a full queue
+// drops the rows with a WARN -- the log line staff.signin.failed was already written.
+const staffSigninTrailSize = 32
 
 // signinIssues is what issuing found besides the workplaces: a person's spent hourly budget, a failure
 // on our side.
@@ -258,6 +285,7 @@ type staffSigninDetail struct {
 func (s *StaffPasswords) signinFailed(ctx context.Context, ip string, misses []adminauth.StaffSigninMiss) {
 	s.log.InfoContext(ctx, ActionStaffSigninFailed, "ip", ip, "candidates", len(misses))
 	g := s.signin
+	var rows []signinRow
 	for _, m := range misses {
 		within, n := g.account.TryCharge(m.TenantID.String() + ":" + m.EmployeeID.String())
 		d := staffSigninDetail{Outcome: "wrong_password"}
@@ -268,8 +296,39 @@ func (s *StaffPasswords) signinFailed(ctx context.Context, ip string, misses []a
 		default:
 			continue
 		}
-		s.record(ctx, m.TenantID, ActionStaffSigninFailed, m.EmployeeID, staffPasswordDetailOf(d))
+		rows = append(rows, signinRow{tenantID: m.TenantID, employeeID: m.EmployeeID, d: staffPasswordDetailOf(d)})
 	}
+	if len(rows) == 0 {
+		return
+	}
+	base := context.WithoutCancel(ctx)
+	g.trail.offer(mailJob{
+		base: base,
+		run:  func(context.Context) { s.writeSigninRows(base, rows) },
+		dropped: func(reason string) {
+			s.log.WarnContext(base, "staff sign-in: failure rows not written", "rows", len(rows), "reason", reason)
+		},
+	})
+}
+
+// writeSigninRows is the trail worker's job: each row on its own bounded context. base is the request's
+// context WITHOUT its cancellation (signinFailed), and each row's grace ends with the drain's budget
+// (rowContext) -- the link outbox's row shape (apppassword.go linkRow).
+func (s *StaffPasswords) writeSigninRows(base context.Context, rows []signinRow) {
+	for _, row := range rows {
+		rctx, cancel := s.signin.trail.rowContext(base)
+		if _, err := s.audit.Record(rctx, audit.Event{TenantID: row.tenantID, Action: ActionStaffSigninFailed,
+			Target: row.employeeID.String(), Detail: row.d}); err != nil {
+			s.log.ErrorContext(rctx, audit.EventWriteFailed, "action", ActionStaffSigninFailed, "err_type", fmt.Sprintf("%T", err))
+		}
+		cancel()
+	}
+}
+
+// signinRow is one failure row waiting for the trail's worker.
+type signinRow struct {
+	tenantID, employeeID uuid.UUID
+	d                    staffPasswordDetail
 }
 
 // staffPasswordDetailOf adapts the failure's payload to record's (the page's) signature.

@@ -114,7 +114,7 @@ func TestConsume_EveryCompletionRetiresTheSiblings(t *testing.T) {
 			completions = append(completions, name)
 		}
 	}
-	// The five completion paths known today; a new one joins (and passes through consume) by itself.
+	// The four completion paths known today; a new one joins (and passes through consume) by itself.
 	for _, want := range []string{"Activate", "ActivateApproved", "ActivateDevice", "ActivateDeviceApproved"} {
 		found := false
 		for _, c := range completions {

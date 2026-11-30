@@ -654,6 +654,9 @@ func TestObservability_AuditWritesAreDetachedFromTheRequest(t *testing.T) {
 		// budget (mailJobQueue.rowContext) so Drain can return inside it.
 		"internal/handler/personnotice.go:record": true,
 		"internal/handler/apppassword.go:linkRow": true,
+		// M16-52: the sign-in's failure rows, the same shape -- written by the trail queue's worker off
+		// the answer, base context.WithoutCancel of the request, bounded by mailJobQueue.rowContext.
+		"internal/handler/appsignin.go:writeSigninRows": true,
 	}
 
 	isSel := func(e ast.Expr, pkg, name string) bool {

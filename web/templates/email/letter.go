@@ -527,13 +527,21 @@ func staffPhoneSetUpLetter(employeeName, businessName string, verified bool) let
 
 // passwordSetupDigestLetter is the owners' hourly summary (M16-52): every phone set up by app sign-in in
 // the hour, one line per person. ⚠️ DRAFT WORDING, pending the user's approval.
-func passwordSetupDigestLetter(names []string) letter {
+func passwordSetupDigestLetter(names []string, total int) letter {
+	if total < len(names) {
+		total = len(names)
+	}
 	lines := []string{greetingWithoutName}
-	if len(names) == 1 {
+	switch {
+	case total == 1:
 		lines = append(lines, "In the last hour, a phone was set up by an employee who signed in to the Taptime app "+
 			"with their email address and app password:")
-	} else {
-		lines = append(lines, "In the last hour, "+strconv.Itoa(len(names))+" phones were set up by employees who "+
+	case total > len(names):
+		lines = append(lines, "In the last hour, "+strconv.Itoa(total)+" phones were set up by employees who "+
+			"signed in to the Taptime app with their email address and app password. The first "+
+			strconv.Itoa(len(names))+" are listed here:")
+	default:
+		lines = append(lines, "In the last hour, "+strconv.Itoa(total)+" phones were set up by employees who "+
 			"signed in to the Taptime app with their email address and app password:")
 	}
 	for _, n := range names {

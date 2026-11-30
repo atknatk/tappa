@@ -103,6 +103,20 @@ func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venue
 // K-19's worker drain beside the HTTP server (shutdown's concurrency argument), inside one budget.
 type drainers []drainer
 
+// inOrder drains its members one after the other, inside the same budget: a member that hands work to
+// the next one (M16-52: the open hourly summaries of phones set up by app sign-in go to the owners'
+// queue) drains BEFORE that one closes its intake. It is one member of drainers.
+type inOrder []drainer
+
+// Drain drains each member in turn under ctx and joins their errors.
+func (o inOrder) Drain(ctx context.Context) error {
+	var all []error
+	for _, d := range o {
+		all = append(all, d.Drain(ctx))
+	}
+	return errors.Join(all...)
+}
+
 // Drain drains every member concurrently under ctx and joins their errors.
 func (ds drainers) Drain(ctx context.Context) error {
 	errs := make(chan error, len(ds))

@@ -314,6 +314,10 @@ enum AppErrorCode: String, CaseIterable {
     case tryAgain = "try_again"
     case rateLimited = "rate_limited"
     case serverError = "server_error"
+    /// M16-52: the e-mail and password open no workplace (401) -- one answer for every reason.
+    case signinFailed = "signin_failed"
+    /// M16-52: too much password work right now (503); Retry-After says when to try again.
+    case busy = "busy"
 }
 
 enum AppAPIError: Error, Equatable {

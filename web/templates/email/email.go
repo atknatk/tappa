@@ -916,7 +916,11 @@ type PasswordSetupDigestView struct {
 	// BaseURL is cfg.BaseURL; the link must be exactly BaseURL + "/admin/login".
 	BaseURL string
 	// Names are the people, in the order their phones were set up; a withheld name reads "An employee".
+	// It may stop short of Total (the collector lists the first 50).
 	Names []string
+	// Total is how many phones the hour saw; below len(Names) -- the zero value included -- it reads as
+	// len(Names).
+	Total int
 }
 
 // RenderPasswordSetupDigest renders the owners' summary for the sign-in page's address.
@@ -924,5 +928,5 @@ func RenderPasswordSetupDigest(ctx context.Context, link string, v PasswordSetup
 	if err := checkSignInLink(v.BaseURL, link); err != nil {
 		return mail.Message{}, err
 	}
-	return render(ctx, passwordSetupDigestLetter(v.Names), link)
+	return render(ctx, passwordSetupDigestLetter(v.Names, v.Total), link)
 }

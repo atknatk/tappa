@@ -6917,6 +6917,10 @@ type Querier interface {
 	// D-g, named in ADR 0028). The same one-way discipline as CancelPendingInvitesForEmployee
 	// (cancelled_at NULL -> now(), never back). It writes cancelled_at only.
 	//
+	// ONLY THE EMPLOYER'S (M16-52 review): a password sign-in's code (origin 'password') was handed to the
+	// app in the sign-in's own answer -- its delivery row is invite.code_issued_by_signin, never one of the
+	// two above -- so the queue giving up on the person must not retire it.
+	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicates on top of RLS, the sub-query's too.
 	RetireUndeliveredInvites(ctx context.Context, arg RetireUndeliveredInvitesParams) (int64, error)
 	// 🔴 THE STAMP IS clock_timestamp(), NOT now() (API-3 second round, D2 -- measured with two psql
