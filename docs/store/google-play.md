@@ -126,6 +126,9 @@ measured 2026-11-25 from `mobile/android/app/src/main/kotlin/mt/taptime/app/wire
   when the user says *publish*.
 - Alpha: `3 (1.0.0)`, 177 countries (unsynced from production), testers = list *Taptime internal*; 16 changes
   sent for review 2026-11-30.
+- **Approved the same day:** Alpha `3 (1.0.0)` *Available to selected testers* (released 2026-11-30 11:06);
+  production still *Inactive*. Right after that approval **managed publishing could be turned on — it is ON**
+  (2026-11-30): a production release now waits on the Publishing overview until the user publishes it.
 - Store listing: name *Taptime: Clock In* (en-GB and tr-TR); icon and feature graphic redrawn from
   `docs/design/brand-assets/svg/taptime-icon.svg` (the old ones showed the lone plaque); six phone screenshots
   1080×1920 — Play now requires 16:9 / 9:16. AI asset declaration: *Don't label assets*.
