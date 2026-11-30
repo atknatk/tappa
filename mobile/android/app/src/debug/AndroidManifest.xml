@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEBUG BUILDS ONLY (src/debug is merged into the debug variant alone; assembleRelease never sees
+  this file). The store-screenshot activity: it draws the app's real screens over fixed demo data
+  (ScreenshotActivity.kt) because an emulator cannot activate: activation needs a hardware
+  Keystore key and a real plaque read.
+
+  No intent filter: nothing opens it by URL, and it adds no <data> element (MergedManifestTest
+  counts them). Exported only so `adb shell am start -n` can name it (the shell user cannot start
+  an activity that is not exported); it reads no secret, makes no request and writes nothing.
+  Launch, from mobile/android/README.md:
+      adb shell am start -S -n mt.taptime.app/.ScreenshotActivity -e shot today
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".ScreenshotActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|fontScale|uiMode|locale" />
+    </application>
+</manifest>
