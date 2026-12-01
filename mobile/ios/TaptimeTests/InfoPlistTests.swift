@@ -47,6 +47,20 @@ final class InfoPlistTests: XCTestCase {
         XCTAssertEqual(info.keys.filter { $0.hasPrefix("NSLocation") }, ["NSLocationWhenInUseUsageDescription"])
     }
 
+    // App Store review (Guideline 5.6, 1.0.0 (2)): the app records time by reading the plaque, so
+    // it is offered only to devices with an NFC reader -- no iPad, no Mac. The widget declares
+    // nothing: an extension is installed with its app, never on its own. (A device build adds
+    // "arm64" to both lists itself; a simulator build adds nothing -- so "nfc" is what is held.)
+    func testNFCIsARequiredCapability() throws {
+        let app = try XCTUnwrap(info["UIRequiredDeviceCapabilities"] as? [String])
+        XCTAssertTrue(app.contains("nfc"), "\(app)")
+        XCTAssertEqual(info["LSRequiresIPhoneOS"] as? Bool, true)
+        let plugins = try XCTUnwrap(Bundle.main.builtInPlugInsURL)
+        let ext = try XCTUnwrap(Bundle(url: plugins.appendingPathComponent("TaptimeWidgets.appex")))
+        let widget = ext.infoDictionary?["UIRequiredDeviceCapabilities"] as? [String] ?? []
+        XCTAssertFalse(widget.contains("nfc"), "\(widget)")
+    }
+
     // M16-47 [G47-c]: the lock-screen counter is a Live Activity the app starts itself. The key is
     // the only addition; no usage description comes with it (the allow-list above still holds).
     func testLiveActivitiesAreDeclared() {
