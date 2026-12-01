@@ -188,17 +188,58 @@ final class TapModelTests: XCTestCase {
         XCTAssertEqual(server.seen.map(\.path), ["/app/v1/me"])
     }
 
-    /// M16-15 hand-off 1: without a reader (iPhone 6s/SE run iOS 15) no session is ever opened.
+    /// M16-15 hand-off 1: without a reader no session is ever opened -- and the press that finds
+    /// none asks for no location either (nothing could be recorded).
     func testWithoutAReaderNoSessionIsOpened() async {
         reader.isAvailable = false
         await app.launch()
-        XCTAssertEqual(tap.screen, .problem(TapModel.Problem(copy: TapCopy.Problems.noReader, retry: false)))
+        await tap.press(want: "in")
         XCTAssertTrue(reader.alerts.isEmpty)
+        XCTAssertTrue(location.reads.isEmpty, "§4.2: a press that cannot read the plaque reads no location")
+        XCTAssertTrue(server.tapStarts.isEmpty)
+        XCTAssertFalse(tap.pressing)
         // A plaque link still works there: the press needs no reader.
         await app.open(plaque)
         await tap.press(want: "in")
         XCTAssertEqual(server.taps.count, 1)
         XCTAssertTrue(reader.alerts.isEmpty)
+    }
+
+    /// App Store review (Guideline 5.6, 1.0.0 (2)): a device without an NFC reader (an iPad, a Mac,
+    /// the simulator) opens the staff screens -- Today, My hours, Settings with the privacy policy
+    /// and "Delete my account" -- exactly as one with a reader does. The reader is not asked at all
+    /// until the plaque button is pressed.
+    func testWithoutAReaderTheAppStillOpensTheStaffScreens() async {
+        reader.isAvailable = false
+        await app.launch()
+        XCTAssertEqual(activation.screen, .activated)
+        XCTAssertEqual(tap.screen, .tap(TapModel.View(employeeName: "Maria Borg", locationName: "", brand: .taptime,
+                                                      direction: "in", source: .home), problem: nil),
+                       "the staff shell (TapRootView: a .home tap screen), with no banner before a press")
+        XCTAssertEqual(tap.me?.employeeName, "Maria Borg", "/me was read: the staff screens have their facts")
+        XCTAssertEqual(server.seen.map(\.path), ["/app/v1/me"])
+        XCTAssertTrue(reader.alerts.isEmpty)
+        XCTAssertTrue(location.reads.isEmpty)
+    }
+
+    /// The no-reader words come only from the plaque button, as Today's banner -- never as a screen
+    /// of their own, so Today, My hours and Settings stay one tab away. A fresh /me (pull to
+    /// refresh, the way back to the front) takes the banner down; the next press puts it back.
+    func testWithoutAReaderThePlaqueButtonSaysSoOnToday() async throws {
+        reader.isAvailable = false
+        await app.launch()
+        let home = try XCTUnwrap(view)
+        await tap.press(want: "in")
+        XCTAssertEqual(tap.screen, .tap(home, problem: TapCopy.Problems.noReader))
+        XCTAssertFalse(tap.pressing)
+        XCTAssertEqual(server.seen.map(\.path), ["/app/v1/me"], "nothing was sent")
+        await tap.home()
+        XCTAssertEqual(tap.screen, .tap(home, problem: nil))
+        await tap.press(want: nil)
+        XCTAssertEqual(tap.screen, .tap(home, problem: TapCopy.Problems.noReader))
+        XCTAssertTrue(reader.alerts.isEmpty)
+        XCTAssertTrue(location.reads.isEmpty)
+        XCTAssertTrue(server.taps.isEmpty)
     }
 
     // MARK: iPhone XS and later: the plaque link
@@ -289,11 +330,14 @@ final class TapModelTests: XCTestCase {
         }
     }
 
-    /// M16-23: the activated iPhone without a reader is told to use the venue screen's code.
-    func testTheNoReaderScreenSendsThePersonToTheVenueScreen() async {
+    /// M16-23: the activated device without a reader is told to use the venue screen's code -- in
+    /// words that fit an iPad or a Mac as well as an iPhone (1.0.0 (3)).
+    func testTheNoReaderBannerSendsThePersonToTheVenueScreen() async throws {
         reader.isAvailable = false
         await app.launch()
-        XCTAssertEqual(tap.screen, .problem(TapModel.Problem(copy: TapCopy.Problems.noReader, retry: false)))
+        await tap.press(want: "in")
+        XCTAssertEqual(tap.screen, .tap(try XCTUnwrap(view), problem: TapCopy.Problems.noReader))
+        XCTAssertEqual(TapCopy.Problems.noReader.title, "This device can't read the plaque")
         XCTAssertEqual(TapCopy.Problems.noReader.message,
                        "This device has no NFC reader. To record a tap, open your camera and scan the code on the Taptime screen at your workplace.")
         XCTAssertEqual(TapCopy.Problems.noReader.hint, "No screen there? Ask your manager.")
