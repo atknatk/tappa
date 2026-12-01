@@ -110,7 +110,7 @@
     <string name="p_signed_out_title">Bu telefonun oturumu kapatıldı</string>
     <string name="p_signed_out_message">Bu telefonun Taptime oturumu artık açık değil, bu yüzden saat kaydedemez.</string>
     <string name="p_signed_out_hint">Müdüründen yeni bir aktivasyon bağlantısı iste.</string>
-    <string name="p_no_reader_title">Bu telefon plaketi okuyamıyor</string>
+    <string name="p_no_reader_title">Bu cihaz plaketi okuyamıyor</string>
     <string name="p_no_reader_message">Kurulumu iş yerindeki Taptime ekranındaki kodu kamerayla okutarak bitir.</string>
     <string name="p_no_reader_hint">Ya da müdüründen bu telefonu onaylamasını iste.</string>
     <string name="p_no_key_title">Bu telefon kurulamıyor</string>
@@ -119,8 +119,8 @@
     <string name="p_not_set_up_title">Bu uygulama henüz kurulmadı</string>
     <string name="p_not_set_up_message">Bu uygulama Taptime için henüz kurulmadı, bu yüzden bu dokunuşu kaydedemez.</string>
     <string name="p_not_set_up_hint">Bunun yerine dokunuşu tarayıcında aç ya da uygulamayı iş yerinin gönderdiği bağlantıyla kur.</string>
-    <string name="p_no_nfc_title">Bu telefon plaketi okuyamıyor</string>
-    <string name="p_no_nfc_message">Bu telefonda NFC okuyucu yok. Dokunuş kaydetmek için kamerayı aç ve iş yerindeki Taptime ekranındaki kodu okut.</string>
+    <string name="p_no_nfc_title">Bu cihaz plaketi okuyamıyor</string>
+    <string name="p_no_nfc_message">Bu cihazda NFC okuyucu yok. Dokunuş kaydetmek için kamerayı aç ve iş yerindeki Taptime ekranındaki kodu okut.</string>
     <string name="p_no_nfc_hint">Orada ekran yok mu? Müdürüne sor.</string>
     <string name="p_key_unreadable_title">Taptime bu telefonun anahtarını açamadı</string>
     <string name="p_key_unreadable_message">Bu telefonda hiçbir şey değişmedi.</string>

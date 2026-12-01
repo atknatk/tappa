@@ -158,8 +158,8 @@ enum Copy {
             hint: "Try again in a moment. If it keeps happening, you can set this phone up again.")
         /// [app] M16-23: no longer a refusal -- the notice on the tap step in place of the scan button.
         /// The hint is shown only when the manager can approve (TapStepScreen).
-        static let noReader = Problem(
-            title: "This iPhone can't read the plaque",
+        static let noReader = Problem( // "device", not "iPhone", since 1.0.0 (3)
+            title: "This device can't read the plaque",
             message: "Finish setup by scanning the code on the Taptime screen at your workplace with your camera.",
             hint: "Or ask your manager to approve this phone.")
         static let liveQRFailed = Problem( // [M16-23] -- every refusal of a live QR read is one code

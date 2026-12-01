@@ -295,7 +295,7 @@ final class TapModelTests: XCTestCase {
         await app.launch()
         XCTAssertEqual(tap.screen, .problem(TapModel.Problem(copy: TapCopy.Problems.noReader, retry: false)))
         XCTAssertEqual(TapCopy.Problems.noReader.message,
-                       "This iPhone has no NFC reader. To record a tap, open your camera and scan the code on the Taptime screen at your workplace.")
+                       "This device has no NFC reader. To record a tap, open your camera and scan the code on the Taptime screen at your workplace.")
         XCTAssertEqual(TapCopy.Problems.noReader.hint, "No screen there? Ask your manager.")
     }
 

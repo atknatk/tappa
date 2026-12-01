@@ -305,7 +305,7 @@ final class ActivationModelTests: XCTestCase {
         XCTAssertTrue(reader.alerts.isEmpty, "no sheet is opened on a phone without a reader")
         model.scan()
         XCTAssertTrue(reader.alerts.isEmpty)
-        XCTAssertEqual(Copy.Problems.noReader.title, "This iPhone can't read the plaque")
+        XCTAssertEqual(Copy.Problems.noReader.title, "This device can't read the plaque")
         XCTAssertEqual(Copy.Problems.noReader.message,
                        "Finish setup by scanning the code on the Taptime screen at your workplace with your camera.")
     }

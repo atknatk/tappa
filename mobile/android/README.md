@@ -326,7 +326,7 @@ other refusal → back to step 1 with the same code (the key dropped); `invalid_
 the code screen. No `transactions` row is written by any of it (CLAUDE.md §5).
 
 **The phone that cannot tap (M16-23).** A phone without an NFC reader is **no longer refused at
-launch**: it walks the same steps, and step 3 shows *"This phone can't read the plaque"* in the
+launch**: it walks the same steps, and step 3 shows *"This device can't read the plaque"* in the
 plaque drawing's place. Two ways finish it, on any phone:
 
 - **A venue screen's live QR.** The system camera reads `<base>/q?t=…` and the App Link brings it
@@ -353,9 +353,10 @@ plaque drawing's place. Two ways finish it, on any phone:
   consent step; `new_key_required` → a fresh key bound, step 3 again; `invalid_invite` → the
   code screen. The pairing code is never printed (`ApprovalReply.Waiting.toString`).
 
-An activated phone without a reader says on its *"already set up"* screen *"This phone has no NFC
-reader. To record a tap, open your camera and scan the code on the Taptime screen at your
-workplace."* / *"No screen there? Ask your manager."* A live QR's tap problems (server, too many,
+An activated phone without a reader says on its *"already set up"* screen and in Today's plaque row
+*"This device can't read the plaque"* / *"No screen there? Ask your manager."*; the former also
+says *"This device has no NFC reader. To record a tap, open your camera and scan the code on the
+Taptime screen at your workplace."* A live QR's tap problems (server, too many,
 stale, foreign) name the screen's code instead of the plaque (`TapProblem.forLink`).
 
 ### The key
@@ -492,10 +493,11 @@ the ones listed under *Android only* and *platform word*). What differs from the
    screens say *"You can close the app."*
 6. **App-only** — *"Can't reach Taptime"* / *"Check your connection and try again."* (no answer).
 7. **Platform word** — the lines iOS writes with *"iPhone"* say *"phone"* here:
-   *"This phone can't read the plaque"* (no NFC reader: since M16-23 a notice on step 3, not a
-   refusal — see *The phone that cannot tap*) and *"This
+   *"This
    phone can't be set up"* / *"The app keeps its key in this phone's secure chip, and the chip
    isn't available."* / *"Ask your manager — you can still use Taptime in your browser."*
+   The no-reader lines say *"This device …"* on both apps (iOS 1.0.0 (3): an iPad or a Mac is
+   not a phone), so they are no platform-word difference.
    (software key store, `KeyGate`).
 8. **Android only** — *"Turn on NFC in your phone's settings, then tap the plaque."* (the NFC
    switch is off; iOS has none to name). iOS's *"Scan the plaque"* button and its scan sheet
@@ -767,7 +769,7 @@ reads the code and the App Link opens the app. Two kinds of code, one tap screen
 - **Acted on once**: a live QR intent reopened from Recents is the launcher's, as a plaque's.
 - **During activation** a live QR finishes nothing (the plaque reader is the activating read);
   NFC-less activation is M16-23.
-- **Phone without NFC**: activation refuses it at launch (*"This phone can't read the plaque"*) —
+- **Phone without NFC**: activation refuses it at launch (*"This device can't read the plaque"*) —
   unchanged here; a live QR's tap/start needs no NFC.
 
 Tests: `TapFlowTest` (`aLiveQrIsASignedReadOfItsQueryAndTheSamePress`, `…OfAnotherHostOrPath…`,

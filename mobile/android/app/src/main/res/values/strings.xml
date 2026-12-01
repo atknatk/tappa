@@ -156,9 +156,10 @@
     <string name="p_signed_out_hint">Ask your manager for a new activation link.</string>
     <!-- APP-ONLY (M16-23): no NFC reader at all. No longer a refusal at launch: a notice on step 3
          in place of the plaque, which sends the person to the venue screen's code. The hint is shown
-         only when the manager can approve (lookup's managerApproval). The iOS twin says "This
-         iPhone ..." (ActivationCopy.swift, Copy.Problems.noReader). -->
-    <string name="p_no_reader_title">This phone can\'t read the plaque</string>
+         only when the manager can approve (lookup's managerApproval). The title says "device" on both
+         apps since iOS 1.0.0 (3): an iPad or a Mac is not a phone (ActivationCopy.swift,
+         Copy.Problems.noReader). -->
+    <string name="p_no_reader_title">This device can\'t read the plaque</string>
     <string name="p_no_reader_message">Finish setup by scanning the code on the Taptime screen at your workplace with your camera.</string>
     <string name="p_no_reader_hint">Or ask your manager to approve this phone.</string>
     <!-- APP-ONLY: the Keystore is software only (KeyGate). The iOS twin says "This iPhone ...". -->
@@ -172,10 +173,11 @@
     <string name="p_not_set_up_title">This app isn\'t set up yet</string>
     <string name="p_not_set_up_message">This app hasn\'t been set up for Taptime yet, so it can\'t record this tap.</string>
     <string name="p_not_set_up_hint">Open the tap in your browser instead, or set up the app with the link your workplace sent you.</string>
-    <!-- APP-ONLY (M16-23): an activated phone without an NFC reader ("already set up" screen); the
-         iOS twin's TapCopy.Problems.noReader, "This iPhone ...". -->
-    <string name="p_no_nfc_title">This phone can\'t read the plaque</string>
-    <string name="p_no_nfc_message">This phone has no NFC reader. To record a tap, open your camera and scan the code on the Taptime screen at your workplace.</string>
+    <!-- APP-ONLY (M16-23): an activated phone without an NFC reader ("already set up" screen, Today's
+         plaque row); the iOS twin's TapCopy.Problems.noReader, "This device ..." on both apps since
+         iOS 1.0.0 (3). -->
+    <string name="p_no_nfc_title">This device can\'t read the plaque</string>
+    <string name="p_no_nfc_message">This device has no NFC reader. To record a tap, open your camera and scan the code on the Taptime screen at your workplace.</string>
     <string name="p_no_nfc_hint">No screen there? Ask your manager.</string>
     <!-- APP-ONLY (M16-12 hand-over (3)): the Keystore did not hand out the device key. The iOS app's
          keyUnreadable text, word for word; its screen carries "Try again". -->

@@ -146,9 +146,9 @@ enum TapCopy {
             title: "The plaque wasn't read",
             message: "Nothing was recorded.",
             hint: "Hold the top of your phone against the plaque and try again.")
-        static let noReader = Copy.Problem( // [app] -- NFCNDEFReaderSession.readingAvailable is false (M16-23 text)
-            title: "This iPhone can't read the plaque",
-            message: "This iPhone has no NFC reader. To record a tap, open your camera and scan the code on the Taptime screen at your workplace.",
+        static let noReader = Copy.Problem( // [app] -- NFCNDEFReaderSession.readingAvailable is false (M16-23 text; "device", not "iPhone", since 1.0.0 (3))
+            title: "This device can't read the plaque",
+            message: "This device has no NFC reader. To record a tap, open your camera and scan the code on the Taptime screen at your workplace.",
             hint: "No screen there? Ask your manager.")
         // M16-23: the same four problems when the tap came from a venue screen's LIVE QR (/q): the
         // plaque's titles and messages, with the hints (and the foreign screen's words) naming the
