@@ -85,6 +85,24 @@ exactly the two unused invites of Taptime Demo's Alex Morgan and Sam Taylor; it 
 **China mainland is excluded** from the territories (2026-11-30): App Store Connect blocked the first
 submission on two China-only compliance forms (Security Assessment, AI-generated content declaration).
 
+**Rejected, then build 3** (read from the App Store Connect API on 2026-12-07). App Review ran 1.0.0 (2) on an
+iPad and rejected it (Guideline 5.6, as `2fe7da76` records): after activation the app drew a full-screen
+no-reader problem with no button, so Today, My hours and Settings (the privacy policy, *Delete my account*) were
+unreachable. The fixes on `m16-store` (2026-12-01): the staff screens open without a reader and the plaque button
+says so (`2fe7da76`); the no-reader words name *this device* (`94d323da`); `UIRequiredDeviceCapabilities = [nfc]`
+and build 3 (`fa5cda0d`) — set before the first release, because an update cannot later exclude devices a
+released version supported. Build 1.0.0 (3) was uploaded on 2026-12-01 (`VALID`, required capabilities
+`arm64, nfc`) and attached to version 1.0.0, which stands in `PREPARE_FOR_SUBMISSION`; the submission `628745ac`
+is `UNRESOLVED_ISSUES` (its item `REJECTED`). The review notes, contact and demo sign-in are unchanged. The
+reviewer most likely used Alex Morgan's link on the iPad (the dead end came after activation), so the spare
+(Sam Taylor) is the one left.
+
+**Resubmitted 2026-12-07 20:30 UTC** (ASC API, the user's go-ahead): `PATCH /v1/reviewSubmissions/{id}` with
+`submitted: true` alone is refused while the item stays `REJECTED` (409 *"Version is not ready to be submitted
+yet"*); first `PATCH /v1/reviewSubmissionItems/{id}` with `resolved: true` (item → `READY_FOR_REVIEW`), then the
+submission → `WAITING_FOR_REVIEW`. Same submission `628745ac`, version 1.0.0 with build 3, release
+`AFTER_APPROVAL`; no Resolution Center reply was sent and the review notes were not changed.
+
 ```
 Taptime is a commercial time-and-attendance service that businesses subscribe to on the web (Guideline 3.1.3(c)). It is not an internal app for one organisation: any business can open an account at taptime.mt/signup and invite its own staff, who then use this app. There is nothing to buy in the app.
 
