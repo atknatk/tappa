@@ -239,14 +239,30 @@ Bu maddeler kaynakla çatışmaz ya da Tappa'nın kendi depolamasıyla aynı dav
     - Gerekçe: kimlik tanımcısı yönetici satırını bu sütunu anmadan yazar (`00085:784-786`). Varsayılan `all` olsaydı her yeni
       yönetici sessizce merkez doğardı.
     - Varsayılan, şube yöneticisinin ilk kez doğabildiği kartın (plan M17-04) migration'ında `locations`'a çekilir. Kapsam
-      handler'lara uygulanmadan DB bir yöneticiyi "şube" saymaz.
-    - Bir `BEFORE INSERT OR UPDATE OF role, unlinked_at` tetikleyicisi iki iş yapar:
-      - `owner` satırına `all` yazar;
+      handler'lara uygulanmadan DB bir yöneticiyi **varsayılan yoluyla** "şube" saymaz. Tek istisna, aşağıdaki canlanma
+      penceresidir. M17-03 ile M17-04 arasında doğan yönetici satırları M17-04'ten sonra da `all` kalır.
+    - Bir `BEFORE INSERT OR UPDATE OF role, unlinked_at, scope_mode` tetikleyicisi şunları yapar:
+      - `owner` satırına `all` yazar (ayrıca `CHECK (role <> 'owner' OR scope_mode = 'all')`);
       - **canlanan** bir `manager` satırına (`OLD.unlinked_at IS NOT NULL AND NEW.unlinked_at IS NULL`) `locations` ve yeni bir
-        `scope_epoch` (`clock_timestamp()`) yazar.
-      Kapsam okuması yalnız `created_at >= scope_epoch` olan kapsam satırlarını sayar. Böylece kimlik tanımcısının satırı yerinde
-      canlandıran yolları eski kapsamla dönemez: davet kabulü (`00085:766-778`) ve kimlik çözme (`00102`). Tanımcıya DELETE ya da
-      sütun yetkisi verilmez; `NEW`'i değiştirmek yetki istemez ve ADR 0031'in matrisi genişlemez.
+        `scope_epoch` (`clock_timestamp()`) yazar;
+      - `all` → `locations` geçişinde de epoch'u ilerletir.
+
+      `OLD`/`NEW.unlinked_at` satır değeridir ve sütun yetkisi istemez. `tappa_app` `unlinked_at`'i okuyamaz (ADR 0031 R16) ve
+      bu değişmez. Ölçüm plan M17-03'tedir. Aynı kart sahibin kip ve kapsam yazmalarını `resolve_admin_owners_by_tenant`'ın
+      kümesine bağlar.
+
+      Kapsam okuması tek bir okuyucudadır ve yalnız `created_at >= scope_epoch` olan kapsam satırlarını sayar. Plan M17-03 saat
+      geri sıçramasına karşı bir nesil sayacını seçenek olarak taşır; kart onu seçerse bu ADR'ye tarihli bir not düşülür.
+      Böylece kimlik tanımcısının satırı yerinde canlandıran iki yol eski kapsamla dönemez:
+      - davet kabulü (`00085:766-778`);
+      - reddedilmiş bağın yeniden kurulması (`identity_relink_refused`, `00072:944`, UPDATE `:1027-1029`).
+
+      Kimlik çözme (`identity_unlink_backfilled`, UPDATE `00102:815-817`) satırı canlandırmaz, **çözer** (`unlinked_at = now()`).
+      Tanımcıya DELETE ya da sütun yetkisi verilmez; `NEW`'i değiştirmek yetki istemez ve ADR 0031'in matrisi genişlemez.
+    - **Kapsam ve kip yönetimi yalnız sahibindir** (*orkestratör önerisi — mevcut kuralı korur*). Bugün üyeliği genişletmek
+      yalnız sahibe açıktır (`internal/adminauth/membership.go:228-229`; `internal/handler/dashboard.go:309-316`, *"both
+      WIDEN"*). Merkez yönetici başkasını `all`'a yükseltemez ve kapsam ekleyemez. Yazmanın yüklemi aktörün
+      `resolve_admin_owners_by_tenant` kümesinde olmasıdır (00081; CLAUDE.md §4.5(3)'ün kapalı listesi), `unlinked_at` değil.
     - Sahip, kapsamı kurulmamış yöneticiyi Yöneticiler sayfasında *"kapsam yok — hiçbir şubeyi göremez"* diye görür.
   - `locations` kipinde kapsam satırı kalmazsa kullanıcı **hiçbir şey** görmez. Bu yasal ve fail-closed bir durumdur. Son satırın
     silinmesi yetki yükseltmez, çünkü kip `locations` kalır; ayrı bir "son satır" tetikleyicisi gerekmez.
@@ -277,8 +293,9 @@ Bu maddeler kaynakla çatışmaz ya da Tappa'nın kendi depolamasıyla aynı dav
 - **Talep onayı.** Şube yöneticisinin onayladığı talebin yazdığı manuel satır `flag` doğar. Bu, belgenin "şube ekler, merkez
   onaylar" ilkesidir.
   - **Bilinen çelişki — açık konu 17.** Çalışanın uygulaması talebi *"Approved at …"* diye gösterir
-    (`internal/domain/claim/open.go:36-41`, `:128-131`; Q50 (5) (b); Android metinleri). Ama saat merkez onaylayana kadar
-    sayılmaz. Merkez reddederse saat hiç sayılmaz ve talep tek seferliktir.
+    (`internal/domain/claim/open.go:36-41`, `:128-131`; Q50 (5) (b); Android metinleri); tarayıcının Saatlerim'i *"Your
+    missing-time request was approved"* der (`internal/handler/myhours.go:71-75`). Ama saat merkez onaylayana kadar sayılmaz.
+    Merkez reddederse saat hiç sayılmaz ve talep tek seferliktir.
   - Bu ADR 0050'ye ve CLAUDE.md §9'a değer ve Faz A'nın kapısıdır. Cevapsız geçici bir davranış yazılmaz.
 - **İzin matrisi kapalı ve sabittir.** Matris kodda durur: rol × kapsam × eylem. Kişi başına ek yetki verilmez. Gerekçe
   HR-REF §4.7/14'ün dersidir: ek yetkiler varsa, rolü daraltmak için onları tek tek geri almak gerekir.
@@ -311,8 +328,8 @@ Bu maddeler kaynakla çatışmaz ya da Tappa'nın kendi depolamasıyla aynı dav
     kaydına karar"* damgası `self_decided`'dan ayrı bir damgadır.
   - Gerekçe: satırı yazan kişi sonradan işletmenin tek onaylayıcısı olabilir (tek sahipli işletme). Yasak o satırı sonsuza dek
     kararsız bırakırdı; §4.6'nın lafzı korunur ama işlevi bozulur.
-  - Bu, ADR 0037 §2'nin sahip muafiyetiyle aynı gerekçe ve aynı damgadır. Tek sahipte damga kendi kendini etiketler; ADR 0037
-    §2 bunu adlandırılmış bir zayıflık olarak kabul etmişti.
+  - Gerekçe ADR 0037 §2'nin sahip muafiyetiyle aynıdır; damga ayrıdır (`self_reviewed_own_entry`, `self_decided` değil). Tek
+    sahipte damga kendi kendini etiketler; ADR 0037 §2 bunu adlandırılmış bir zayıflık olarak kabul etmişti.
 - **Holding manuel satırı.**
   - **Kesin olan:** şube yöneticisi (kip `locations`) eş mekânda manuel kayıt yazamaz; yalnız sahip ve merkez yazar. Bu ADR
     0037 ile çelişmez. Sahip ve merkezin satırı bugünkü gibi `ok` doğar.
@@ -404,8 +421,11 @@ Bu maddeler kaynakla çatışmaz ya da Tappa'nın kendi depolamasıyla aynı dav
   bu yazma, erim boyunca kişinin ev birimi olan birimlerin (M17-08'in atama geçmişi) hepsinin kilidini paylaşımlı alır. Kilitler
   deadlock olmasın diye birim kimliği sırasıyla alınır. Erimdeki kilitli haftaları tek sorguda arar. Hafta başına bir anahtar
   sonsuz bir erimi kilitleyemezdi.
-  - **Kilit sırası:** birim advisory kilitleri kişi kilidinden (`LockEmployeeForTap`) **önce** alınır. Haftayı kilitleyen işlem
-    hiçbir kişi kilidi almaz. Böylece tap → kişi kilidi → birim kilidi zinciri oluşmaz ve tap hiçbir birim kilidini beklemez.
+  - **Kilit sırası:** birim kilidini bekleyen hiçbir işlem, tap'in alacağı **herhangi** bir kilitle çakışan bir kilit tutmaz.
+    Bu yüzden kilit kontrolü yapan her yazma birim kilidini işlemin **ilk ifadesi** olarak alır: kişi kilidinden
+    (`LockEmployeeForTap`), `tags`, feed sayacı ve holding kapısı kilitlerinden ve `transactions`'ın FK ebeveynlerindeki satır
+    kilitlerinden önce. Envanter plan M17-31'dedir. Haftayı kilitleyen işlem bunların hiçbiriyle çakışan bir kilit almaz.
+    Böylece tap → kişi kilidi → birim kilidi zinciri oluşmaz ve tap hiçbir birim kilidini beklemez.
     - Bu, manuel kayıt ve talep yolunda M15-05'in *"kişi kilidi ilk ifade"* değişmezinin değişmesidir. Plan M17-31'de
       adlandırılır.
     - DB tetikleyicisi kemeri `pg_try_advisory_xact_lock_shared` ile **beklemeden** reddeder.
@@ -502,8 +522,9 @@ Fazla mesai uygunluğu (aylık + tam zamanlı + haftalık kontrat saati > 0) dö
     - Cevapsız geçici davranış yok; plan M17-49'dan itibaren Faz A kartları başlamaz.
 17. **Şube yöneticisinin onayladığı talep, uygulamada "Approved" — Faz A'nın kapısı.** Kullanıcıya gidecek soru: *"Şube müdürü bir
     çalışanın unutulan saat talebini onaylarsa, saat merkez onaylayana kadar sayılmaz. Çalışanın ekranı bu arada ne desin?"*
-    - Bağlam: uygulama ve tarayıcı onaylı talebi *"Approved at …"* gösterir (`internal/domain/claim/open.go:36-41`,
-      `:128-131`; Q50 (5) (b)). Merkez reddederse saat hiç sayılmaz ve talep tek seferliktir.
+    - Bağlam: uygulama onaylı talebi *"Approved at …"* gösterir (`internal/domain/claim/open.go:36-41`, `:128-131`; Q50 (5)
+      (b); `claim.Sent`'i yalnız `internal/handler/appclaims.go` çağırır). Tarayıcının Saatlerim'i *"Your missing-time request
+      was approved"* der (`internal/handler/myhours.go:71-75`). Merkez reddederse saat hiç sayılmaz ve talep tek seferliktir.
     - Seçenekler ve etkileri:
       - **(a) şube müdürü talebi onaylayamaz,** yalnız reddeder ya da merkeze iletir. Ekran değişmez, onayı yalnız merkez verir.
         Bedel: şube müdürü talebi kapatamaz, merkezin iş yükü artar.
@@ -541,6 +562,7 @@ Fazla mesai uygunluğu (aylık + tam zamanlı + haftalık kontrat saati > 0) dö
 | §5 *"Geç kalma"* | **değişmez** (açık konu 8) | — |
 | §7 *"Asla loglanmaz"* (`:532`) | kişisel veri alanları eklenir | M17-05 |
 | §9 *"paletin dışına çıkma"* (`:578`) | İK rozetleri için sayılı istisna | M17-16 |
+| §9 *"Panelin 'Group' sekmesi"* (GRP-1, `:602`; *"(owner ve manager)"*, kullanıcı kararı 2026-10-19) | şube yöneticisine gizlenir ya da şubeye süzülür; ya da GRP-1 aynen kalır ve Ç1'e sayılı bir istisna yazılır (o zaman §9 değişmez). Kullanıcı kararıdır (plan *Açık sorular* #22) ve M17-04'ün sevk kapısıdır. Metin kullanıcının onayladığı cümledir | M17-04 |
 | §3 dizin haritası | yeni paketler doğdukça eklenir | ilgili kart |
 | §1 stack | yalnız PDF için bir bağımlılık seçilirse | M17-18 |
 | §6 | tenant kapsamsız tablo listesi değişmez (doğrulanır) | M17-11 |
