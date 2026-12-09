@@ -62,7 +62,11 @@ SUN kriptografik dokunuş kanıtı, (3) tek işi kusursuz yapan sade ürün,
 (4) çalışan başına ucuz fiyat, (5) hospitality odak.
 
 Konumlanma: *"Biz giriş-çıkış gerçeğinin tek doğru kaynağıyız; bordroyu
-istediğin sisteme CSV/API ile ver."* Bordro/izin/vardiya planlama MVP'de YOK.
+istediğin sisteme CSV/API ile ver."* Ücret/bordro hesabı (tutar) yine YOK.
+**İK modülü M17'de geliyor** (kullanıcı kararı 2026-12-09, [ADR 0052](adr/0052-ik-modulu.md)):
+çalışan kartı, haftalık vardiya planı, izin takibi, çalışılan saat ve fazla mesai —
+hepsi saat olarak. Bu, eski *"bordro/izin/vardiya planlama MVP'de YOK"* cümlesinin
+yerini alır.
 
 ## 4. Marka
 

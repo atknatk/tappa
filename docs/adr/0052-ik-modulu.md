@@ -1,0 +1,667 @@
+# ADR 0052 — İK modülü (M17): çalışan kartı, vardiya planı, izin, çalışılan saat ve fazla mesai
+
+- **Durum:** **Kabul edildi (2026-12-09).** Karar kullanıcınındır; bu ADR yalnız kaydeder. §2.1'deki altı madde
+  kullanıcının açık kararıdır (*"belgenin dediği geçerli"*). §2.2'deki maddelerde belgeye uyulur, çünkü kaynakla çatışmazlar ya
+  da Tappa'nın kendi depolamasıyla aynı davranışı verirler. Dört nokta kullanıcı teyidine açıktır ve M17-01 onları sorar:
+  1. K1'in **yorumu** (kaydedilen yön kaynaktaki cihaz durumunun karşılığıdır);
+  2. K2'nin **iki yorumu** (kademe = kişinin varsayılanı; dakika çözünürlüğü);
+  3. K3'ün **alt kararı**.
+
+  Ayrıca açık konu 16 ve 17 (holding'de öz manuel kayıt; şube onayının uygulamadaki görünümü) **Faz A'nın kapısıdır**: plan
+  M17-49'dan itibaren Faz A kartları cevapları gelmeden başlamaz. *"Orkestratör önerisi — kullanıcı itiraz edebilir"* diye
+  etiketlenen maddeler kullanıcı kararı **değildir**; orkestratörün gerekçeli önerisidir ve M17-01'de kullanıcıya gösterilir.
+- **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (yalnız belge,
+  kod yok)
+- **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
+- **Kaynaklar:** müşterinin referans İK uygulamasının (RMS) iki belgesi. İkisi de **repoda yok** ve depo public olduğu için
+  kopyalanmadı. Kurallar burada Tappa'nın gereksinimi olarak yeniden ifade edilir ve bölüm numarasıyla anılır:
+  - **HR-REF**: *HR Processes Reference* (§0 kavramlar, §1 çalışan kartı, §2 vardiya planı, §3 izin, §4 çalışılan saat ve
+    fazla mesai, §5 RMS ↔ Taptime entegrasyonu);
+  - **PAGES**: *Shifts & Work Hours Pages — Build Spec* (§A Shifts, §B Work Hours, §C Overtime, §D kabul testleri).
+  *"HR-REF §4.7/10"* = §4.7'nin 10. maddesi.
+- **İlgili:** CLAUDE.md §1, §3, §4.1–§4.7, §5, §6, §7, §9 · ADR 0008 · 0009 · 0010 · 0011 · 0021 · 0023 · 0025 · 0027 ·
+  0028 · 0031 · 0032 · 0037 · 0038 · 0042 · 0045 · 0046 · 0050 · `docs/handoff.md` §3 · `docs/plan/roadmap.md`
+  *"MVP kapsamı dışında"* · Q13, Q47, Q52, Q56, Q59.
+- **Atıf kuralı:** `file:line` atıfları `main` `14ce659`'e göredir (son migration `00117`). **Okundu** = dosyadan okundu. Bu ADR
+  hiçbir şeyi ölçmedi; ölçümler plandaki kartlarındır.
+
+---
+
+## 1. Bağlam
+
+### 1.1 Kapsam tersine dönüyor
+
+Kullanıcı 2026-12-09'da referans uygulamadaki dört İK alanının Tappa'da yapılacağını söyledi: çalışan kartı, haftalık vardiya
+planı (roster), izin takibi, çalışılan saat ile fazla mesai. Yöneticilerin her gün kullandığı üç sayfa da (Shifts, Work Hours,
+Overtime) yapılacak. Bu karar iki yazılı kapsam cümlesini tersine çevirir:
+
+- `docs/handoff.md` §3: *"Bordro/izin/vardiya planlama MVP'de YOK."* (bu ADR ile güncellendi);
+- `docs/plan/roadmap.md:110-115` *"MVP kapsamı dışında"*: *"izin/tatil yönetimi · vardiya planlama (scheduling)"*
+  (orkestratör günceller, M17-01).
+
+**Ücret hesabı kapsam dışında kalır** (tutar, bordro pusulası, parasal kesinti). Kaynak da onu kapsam dışı sayar (HR-REF giriş,
+*Out of scope*). Tappa saat **sayar**, para hesaplamaz. Konumlanma cümlesinin bordro yarısı (*"bordroyu istediğin sisteme CSV/API
+ile ver"*) bu anlamda geçerliliğini korur.
+
+### 1.2 Tappa bugün (okundu)
+
+| Alan | Bugün | Atıf |
+|---|---|---|
+| Panel rolleri | `owner` ve `manager`. Yönetici şubeye bağlanamaz. Personel ekleme, davet, deaktivasyon, `flag` onayı ve manuel kayıt rol sınamaz | `db/migrations/00006_create_admin_users.sql:66`; Q47'nin düzeltme notu (`docs/plan/open-questions.md:111`) |
+| Organizasyon | `locations` + `departments`. Departman hep bir şubenin altındadır | `00002_create_locations_departments.sql:76` |
+| Çalışan | ad, kod (etiket, tekil değil), e-posta, unvan (serbest metin), durum, profil şubesi, departman, kişi kesimi, dış referans | `00003_create_employees_sessions.sql:20-60`; `00037_add_external_refs_and_the_invite_queue.sql:59-71`; `00064_add_the_business_day.sql` |
+| Pasifleştirme | tek yönlü; oturumu iptal etmez | ADR 0010 |
+| Birim geçmişi | yok. Taşıma satırı yerinde günceller | `db/queries/employees.sql:772` (`MoveEmployee`) |
+| İş günü | kademe: kişi → departman → profil şubesi → işletme. Dokunuşta hesaplanır, `transactions.business_day_start`'ta donar | ADR 0032 §A.2, §A.5 |
+| Eşleştirme | yön zinciri (`ledger.events` + `accumulate`, altı çıkış sınıfı). Panel raporu, `/v1/timesheets` ve Saatlerim tek algoritmayı paylaşır | `internal/domain/ledger/report.go:729`, `:1012`; `timesheet.go`; `ownhours.go:92`; ADR 0032 §A.6; ADR 0046 §1 |
+| Manuel kayıt | doğrudan `verdict='ok'`, lokasyon çalışanın profil şubesi; düzeltme yalnız kısaltır | `db/queries/transactions.sql:488-607`; ADR 0011 |
+| Onay | karar yalnız `flag` satırına | `00005_create_transactions_audit_reviews.sql:347` |
+| Talep | `punch_claims` + kararları; çapa yön zincirinden gelir | ADR 0032 Faz C; `internal/domain/claim/chain.go:128` |
+| Vardiya | lokasyon/departman başına tek günlük pencere. Yalnız geç kalma için kullanılır, kayıtta donar | `00002:32`; ADR 0042 |
+| Roster, izin, tatil, kontrat saati, hafta kilidi | **yok** | Q52 (`open-questions.md:116`) |
+| Dışa aktarım | CSV. PDF/XLSX kütüphanesi yok | `go.mod` |
+
+### 1.3 Yeşil alan
+
+ADR 0037 §1.3'e göre (2026-11-06) canlıda dört işletme var; her birinde bir sahip, sıfır yönetici. Q52'nin ölçümüne göre
+(2026-11-19) 13 lokasyonun ve 6 departmanın hiçbirinde vardiya tanımlı değil. Bu yüzden göç riski düşük. Plan M17-02 yeniden ölçer.
+
+---
+
+## 2. Karar
+
+### 2.1 Çatışan altı nokta — kullanıcının kararı: *"belgenin dediği geçerli"*
+
+#### K1 — Eşleştirme index parity'dir ve tek hesap yolu vardır
+
+Kaynak: HR-REF §4.3.2 (adım 3), §4.3.3, §4.3.4, §4.7/1, §4.7/7, §4.7/8, §4.7/10, §0.3/6 · PAGES §D.2 (DD), §D.3 (WH),
+§D.4 (RW).
+
+- **Çiftleme.** Bir iş günü kovasındaki sayılabilir punch'lar zamana göre sıralanır ve sıra numarasıyla çiftlenir: (0,1),
+  (2,3), …. Tek kalan son punch açık çifttir ve 0 dk sayılır. Her çiftin süresi dakikaya yuvarlanır.
+  Asgari ya da azami süre, mola düşümü ve çift başına tavan yoktur.
+- **5 dk tekrar süzgeci (çiftlemeden önce).** Son **tutulan** punch'tan 5 dk içinde gelen punch hesaba girmez. Tek istisna:
+  önceki tutulan punch'ın durumu `out`, yenisinin durumu `in` ise yeni punch tutulur.
+- **Çapraz alan genişletmesi.** Önce parity çiftleri kurulur. İki ucu da dolu ve farklı alanlı bir çiftin önüne 0 dk'lık
+  bir çift eklenir. Sonraki çiftlerin rolü kaymaz, gün toplamı parity çiftlerinin toplamıdır.
+  - **Alan Tappa'da bir kimliktir**, ad değildir (HR-REF §1.5/6). Kendi mekânındaki satırda alan `location_id`'dir.
+  - Holding eş mekânındaki satırda `location_id` NULL'dır (K-30), alan `site_location_id`'dir (ADR 0027 §9).
+  - İki alan da yoksa alan boştur ve genişletmeye girmez (WH-14, WH-15).
+- **Yön eşleştirmeyi belirlemez; eşleştirmeyi parity belirler.** Kaydedilen yön (`transactions.type`), Tappa'da kaynağın cihaz
+  durumunun (`punchState`) karşılığıdır. Saat hesabında yalnız iki yerde okunur:
+  1. 5 dk süzgecinin out→in istisnasında;
+  2. gün modalının **görüntü** eşleştirmesinde (PAGES §B.8.7; hesap yine parity'dir).
+
+  Ayrıca iki inceleme uyarısını üretir: `parity_mismatch` (kaydedilen yön ≠ parity rolü) ve `employee_direction`
+  (`direction_source='employee'`). Uyarılar hesabı **hiçbir zaman** değiştirmez.
+  - **Bu bir yorumdur ve kullanıcı teyidine açıktır.** Kaynakta iki ayrı alan var: istisnayı ve görüntü eşleştirmesini besleyen
+    cihaz durumu (HR-REF §4.1.1 `punchState`, §4.3.3'ün son cümlesi) ve yalnız uyarı üreten Taptime yönü
+    (`punchDirection`/`directionSource`, HR-REF §4.1.1, §4.3.4). Tappa'da ikisinin yerine **tek bir alan** vardır.
+  - Yorumun sonucu: çalışanın seçtiği yön (ADR 0032 Faz B, `direction_source='employee'`) de istisnaya girer. Örnek: çalışanın
+    "Not right? Clock in" seçimiyle yazılmış bir `in`, 5 dk içindeki önceki `out`'tan sonra tutulur.
+  - **Adlandırılmış alternatif:** istisna, motorun otomatik yönü D'den okunur (ADR 0032 §B.3–§B.4). D saklanmaz ama
+    türetilebilir: `direction_source='employee'` ise D kaydedilen yönün tersidir, değilse kaydedilen yöndür. Bu alternatifte
+    çalışanın seçimi istisnayı etkilemez, yalnız uyarı üretir.
+  - Seçim plan M17-27'yi bloklar (açık konu 13).
+- **Tek hesap yolu.** Panel raporu, anomali ekranı, CSV, `/v1/timesheets`, Saatlerim (tarayıcı ve uygulama), Work Hours ve
+  Overtime **saati** aynı fonksiyondan okur. ADR 0046'nın *"ikinci bir eşleştirme algoritması yok"* ilkesi korunur, yalnız
+  algoritma değişir. Geçiş sırasında iki algoritma kodda bir süre birlikte durur. Ama her işletme her an **yalnız birini** görür (§6).
+- **Yönle çalışmaya devam eden okuyucular — adlandırılmış.** Şu okuyucular saat değil **o anki varlık** okur ve yönle çalışmaya
+  devam eder:
+  - Pass ekranının *"on the floor now"*ı (`internal/domain/ledger/floor.go`, `CountOnTheFloorByVenue` —
+    `db/queries/transactions.sql:1367`);
+  - uygulamanın içeride durumu ve *"hâlâ içeridesin"* hatırlatması (ADR 0050 §2 (ii)–(iii), `internal/domain/tenant/presence.go`,
+    `GetLastOpenTransaction` — `transactions.sql:16`);
+  - tap ekranının tahmini (`tap.PredictDirection`).
+
+  Bunlar saat toplamı üretmez, bu yüzden tek hesap yolunun dışındadır. Bir kişi parity'de "açık" ama yön zincirinde "içeride
+  değil" görünebilir. Plan M17-32 bu farkı ölçer ve gerekirse varlık okumasını da parity'ye bağlamayı ayrı bir soru olarak getirir.
+- **Dokunuş anında değişen bir şey yok.** Yön yine dokunuşta hesaplanır ve kaydedilir: tap ekranının tahmini (*"Clock in"* /
+  *"Clock out"*), `punch_events.direction` (K-40) ve çalışanın düzeltmesi (ADR 0032 Faz B) aynen kalır.
+
+#### K2 — İş günü okuma anında çözülür
+
+Kaynak: HR-REF §1.1.6, §1.2.6, §4.1.3, §4.3.1, §4.4.4, §1.5/4–5, §4.7/2–4 · PAGES §B.8.2, §B.14/4, §D.1 (BD, SDH).
+
+- **Geçmiş ve istisna.** Kişi başına tarihli bir **geçmiş** tutulur (*"şu günden itibaren"*), ayrıca **tek günlük istisna**.
+  Çözüm sırası: istisna › geçmiş › kişinin varsayılanı › sistem varsayılanı. Geçmişte ters aralıklar yok sayılır, en geç
+  başlayan kazanır, eşitlikte en yeni `created_at`.
+- **Punch'ın iş günü.** Punch'ın **kendi takvim gününün** çözülmüş saatine bakılır. Yerel saat ≥ H(gün) ise iş günü o gündür,
+  değilse bir önceki gündür. İş günü D'nin penceresi `[D @ H(D), D+1 @ H(D+1))` olur. Pencerenin **iki ucunu** sunucu çözer,
+  istemciye hiçbir uç bırakılmaz.
+- **Düzenleme geçmişi yeniden kovalar.** Kilit kontrolü düzenlemenin **tüm erimini** kapsar: bir sonraki kırılma noktasına
+  kadar, açıksa sonsuza. Erimde kilitli bir hafta varsa hiçbir şey yazılmaz. Aynı başlangıç gününe yeniden yazmak satırı yerinde
+  günceller. Zaten o değere çözülen gün için hiçbir şey yazılmaz.
+- **ADR 0032 §A.5'in donması saat hesabı için düşer.** `business_day_start` yazılmaya devam eder, çünkü motorun o an kullandığı
+  değerin kanıtıdır (§4.3). Ama okuma onu kova olarak kullanmaz.
+- **Tür — yorum, kullanıcı teyidine açık.** Belgenin saati 0–23 arası tam bir saattir (HR-REF §1.1.1 `startDayHour`, §1.1.6).
+  Tappa'nın kesimi `time` türündedir ve dakika çözünürlüğü taşır (ör. KM 23:00, ama 05:30 da yazılabilir). Geçmiş ve istisna
+  aynı türü kullanır. Bu, belgeyle uyumlu bir **üst kümedir**: tam saatli her değer belgeyle aynı sonucu verir (BD-01…05) ve
+  kural `yerel saat < H` yerine `yerel duvar saati < kesim` olur. Tam saatle sınırlamak bugünkü dakikalı bir kesimi kırardı;
+  bu yüzden önerilmez.
+- **Dokunuş anı aynı çözücüyü kullanır.** ADR 0032 §A.1'in yön kuralı aynı çözücüden okur. Böylece tahmin edilen yön ve okunan
+  kova aynı iş gününe bakar.
+- **Yorum — kullanıcı teyidine açık.** Tappa'nın bugünkü kademesi (kişi → departman → profil şubesi → işletme `day_cutoff`,
+  ADR 0032 §A.2) belgedeki *"kişinin varsayılanı"*nı üretir ve belgenin sırası onun üstüne kurulur: istisna › geçmiş › kademe ›
+  sistem varsayılanı. İşletme `day_cutoff`'ı `NOT NULL DEFAULT '05:00'` olduğu için pratikte sistem varsayılanına inilmez.
+  **Yorumun sonucu:** kademe okumada çözüldüğü için bir kademe değerini değiştirmek (işletme, şube, departman ya da kişi), o
+  değeri devralan ve o güne geçmişi ya da istisnası olmayan herkesin **geçmiş** punch'larını da yeniden kovalar. Bu durumda
+  kademe düzenlemesi de yukarıdaki kilit erimi kuralına girer. Erimi geçmişe doğru sınırsız olduğu için ilk kilitten sonra
+  pratikte hiç yapılamaz. **Öneri** (plan M17-28; karar orada ve kullanıcının teyidiyle): kademe değişikliği *"şu günden
+  itibaren"* bir kırılma noktası olarak işlenir ve geçmiş haftalar eski değerle kalır. Geçişte de her kişiye bugünkü etkin
+  değerle bir başlangıç satırı yazılır. Böylece geçiş anında hiçbir geçmiş hafta sessizce yeniden kovalanmaz.
+- **Ön koşul.** M17, iş günü yayın anahtarının (`TAPPA_BUSINESS_DAY_FROM`, ADR 0032 §A.8) kalıcı olarak açık olduğunu varsayar.
+  Üretimde bu anahtar 2026-10-22'den beri açıktır (`deploy/k8s/05-config.yaml:206`). Anahtar kapalı bir ortamda Work Hours
+  çizilmez.
+
+#### K3 — Arşivden çıkarma vardır
+
+Kaynak: HR-REF §1.2.3, §0.3/4.
+
+- **Arşiv.** Arşiv, bugünkü deaktivasyon (`status='deactivated'`, oturum iptal edilmez — ADR 0010 §1 aynen) ile işten çıkış
+  tarihinin birleşimidir. Tarih verilen tarihtir, yoksa işletme diliminde bugündür. Arşivden çıkarma bu tarihi temizler.
+  Kalıcılık katmanında bir güvenlik ağı vardır, hangi yoldan olursa olsun aynı işlemde çalışır:
+  - durum `deactivated`'a geçer de tarih yoksa bugünün tarihi damgalanır;
+  - durum `deactivated`'dan çıkar da tarih varsa temizlenir. Arşivden çıkarma kişiyi `invited`'a döndürür (aşağıdaki alt karar).
+- **ADR 0010 değişir.** ADR 0010 §2'nin *"Ürünün içinde geri dönüş YOKTUR"* hükmü bu kararla değişir.
+- **Alt karar (öneri, kullanıcı teyidine açık).** Yeniden etkinleşen çalışanın eski bağları **canlanmaz**. Arşivden çıkarma
+  aynı işlemde şunları iptal eder:
+  - tarayıcı oturumları ve uygulama cihazları;
+  - bekleyen davetleri ve aktivasyon onay bağlarını;
+  - açık müdür onaylı aktivasyon isteklerini. Onaylanmış ama toplanmamış istek davet iptaliyle etkisiz kalır (plan M17-07);
+  - ADR 0051'in personel parolasını ve parola linklerini (Faz H bu karttan önce gelirse).
+
+  Durumu `invited`'a döndürür. Kişi yeni bir aktivasyonla geri gelir. Gerekçeler:
+  1. ADR 0010 §1 deaktive kişinin oturumunu bilerek canlı tutar ki denemesi §5 satır 4'te kaydedilsin. Arşivden çıkarma o
+     oturumu iptal etmezse, belki aylardır başka birinin elinde olan bir telefon sessizce yeniden geçerli olur.
+  2. `employees.status='active'` değerini yalnız davet tüketimi yazar (Q59 ölçümü, `db/queries/invites.sql:72-97`).
+     `invited`'a dönmek bu değişmezi korur.
+  3. ADR 0010'un *"davet reddedilir"* savunması aynen kalır (deaktive satıra davet bir yetki yükseltmesidir). Geri dönüşün tek
+     yolu yetkili, iki adımlı, onayı sunucuda zorlanan ve `audit_log`'a yazılan arşivden çıkarma eylemidir. Davet ancak ondan
+     sonra kabul edilir.
+- **Dış API değişmez.** Pasif çalışana `active:true` göndermek yeni satır açar (ADR 0028 K-25). Bu kural Faz F'ye kadar aynen
+  kalır.
+- **API'nin yönettiği satır (öneri).** Dış referansı olan bir satır (`external_ref` dolu) panelden **arşivden çıkarılmaz**. Bu
+  kişinin yaşam döngüsü entegre sisteme aittir: K-25'e göre aynı ref'le yeni satır açılır ve HR-REF §5.1'e göre dış sistem
+  sonraki itişte kişiyi yeniden pasifleştirir. Panelden arşivden çıkarmak iki sistemi çatıştırır ve
+  `employees_tenant_external_ref_key` (`00037:112-114`) aynı ref'li aktif bir satırla çakışır. Faz F'nin D1 kararı bunu
+  değiştirebilir.
+
+#### K4 — İK grid ve modallarında rozet renkleri belgedeki gibidir
+
+Kaynak: PAGES §A.4, §A.7.1, §B.5.3, §B.5.4, §B.8.4 · HR-REF §2.9, §3.3.3, §3.3.4, §4.5.1.
+
+- İzin ve etiket rozetleri, bekleyen işareti, inceleme halkası ve "elsewhere" kutusu belgenin renk kodlamasını kullanır.
+- CLAUDE.md §9'un *"paletin dışına çıkma"* kuralına İK yüzeyleri için **sayılı bir istisna** gelir. Bu yüzeyler: Shifts, Work
+  Hours ve Overtime sayfaları, onların modalları, çalışan kartının İK panelleri.
+- **Etkilenmeyenler:** tap, sonuç ve aktivasyon ekranları. Panelin kaşe damgaları ve durum→renk eşlemesi de değişmez.
+- Renkler bir WCAG kontrast kapısından geçer (ADR 0023'ün accent kapısının deseni). Renk tek başına anlam taşımaz: etiket metni
+  her zaman yazılır (PAGES §B.5.3'ün halka/rozet ayrımı da aynı ilkeyi izler).
+
+#### K5 — Roster PDF'i sunucuda üretilir; XLSX stdlib ile yazılır
+
+Kaynak: PAGES §A.9, §B.7 · HR-REF §2.9.
+
+- **PDF.** Kütüphane seçimi (bağımlılık mı, elle yazılmış asgari bir PDF yazıcısı mı) CLAUDE.md §1 gereği **ayrıca sorulur**.
+  Bu açık bir sorudur ve plan M17-18'i bloklar.
+- **XLSX.** Dosya tek sayfadır; başlık satırı ve ad sütunu dondurulur, bir imza sütunu vardır. `archive/zip` + `encoding/xml`
+  ile yazılır, yeni bağımlılık gerekmez.
+
+#### K6 — Kişisel veri belgedeki gibi tutulur
+
+Kaynak: HR-REF §1.1.1, §1.3.2, §1.3.3.
+
+- Çalışan kartına şu alanlar girer: kimlik kartı numarası, pasaport numarası, doğum tarihi, cinsiyet, uyruk, adres, telefonlar,
+  takma ad, tebrik dili ve tebrik bayrağı.
+- **Tappa'nın ek güvencesi.** Bu alanlar CLAUDE.md §7'nin *"Asla loglanmaz"* listesine eklenir; hata mesajı ve `audit_log`
+  `detail`'i de buna dahildir. Audit satırı yalnız değişen alanın **adını** taşır. Öneri: alanlar tap yolunun okuduğu sıcak
+  `employees` tablosunda değil, ayrı ve dar yetkili bir tabloda dursun (plan M17-05). Bu bir çatışma değil, bir ektir.
+  - O tablo, üretimin BYPASSRLS insan erişimi rollerinden (ADR 0048; bu dalda doğrulanamadı) aynı migration'da geri alınır.
+    Desen ADR 0051'in parola tablolarındaki `DO` bloğudur.
+  - Tap yolu, `/v1` ve akış sorguları tabloyu hiç anmaz.
+- **Tebrik.** Doğum günü tebriği alanları veri olarak tutulur. Gönderme özelliği kaynaklarda tanımlı olmadığı için M17'nin
+  dışındadır.
+
+### 2.2 Çatışmasız maddeler — belgeye uyulur
+
+Bu maddeler kaynakla çatışmaz ya da Tappa'nın kendi depolamasıyla aynı davranışı verir.
+
+**Ç1 — Şubeye bağlı yönetici ve izin matrisi.** Kaynak: HR-REF §0.3/7, §1.2.11, §1.4, §2.11, §3.3.7, §4.6, §4.7/14 · PAGES
+§A.1, §B.1, §B.13.
+
+- **Kapsam.** Yöneticiye lokasyon kapsamı verilir. Kapsamlı kullanıcı yalnız kendi şubesinin kişilerini ve verisini görür ve
+  yazar. Seçili şubesi yoksa **hiçbir şey** görmez, asla "her şey" değil.
+- **Kapsam kipi açıktır; satırın yokluğu bir yetki değildir.**
+  - `admin_users` satırında açık bir kip durur: `all` (merkez) ya da `locations` (şube).
+  - **Göç anında mevcut bütün satırlar `all` olur.** Bu bugünkü davranıştır; ADR 0037 §1.3'e göre canlıda yönetici yoktur.
+  - **Göçten sonra yeni bir `manager` satırının varsayılanı `locations`'tır.** Kapsam satırı olmadan doğar, yani hiçbir şey
+    görmez (HR-REF §1.2.11: *"never everything"*).
+    - Gerekçe: kimlik tanımcısı yönetici satırını bu sütunu anmadan yazar (`00085:784-786`). Varsayılan `all` olsaydı her yeni
+      yönetici sessizce merkez doğardı.
+    - Varsayılan, şube yöneticisinin ilk kez doğabildiği kartın (plan M17-04) migration'ında `locations`'a çekilir. Kapsam
+      handler'lara uygulanmadan DB bir yöneticiyi "şube" saymaz.
+    - Bir `BEFORE INSERT OR UPDATE OF role, unlinked_at` tetikleyicisi iki iş yapar:
+      - `owner` satırına `all` yazar;
+      - **canlanan** bir `manager` satırına (`OLD.unlinked_at IS NOT NULL AND NEW.unlinked_at IS NULL`) `locations` ve yeni bir
+        `scope_epoch` (`clock_timestamp()`) yazar.
+      Kapsam okuması yalnız `created_at >= scope_epoch` olan kapsam satırlarını sayar. Böylece kimlik tanımcısının satırı yerinde
+      canlandıran yolları eski kapsamla dönemez: davet kabulü (`00085:766-778`) ve kimlik çözme (`00102`). Tanımcıya DELETE ya da
+      sütun yetkisi verilmez; `NEW`'i değiştirmek yetki istemez ve ADR 0031'in matrisi genişlemez.
+    - Sahip, kapsamı kurulmamış yöneticiyi Yöneticiler sayfasında *"kapsam yok — hiçbir şubeyi göremez"* diye görür.
+  - `locations` kipinde kapsam satırı kalmazsa kullanıcı **hiçbir şey** görmez. Bu yasal ve fail-closed bir durumdur. Son satırın
+    silinmesi yetki yükseltmez, çünkü kip `locations` kalır; ayrı bir "son satır" tetikleyicisi gerekmez.
+  - **Kapsam okunamazsa 503 döner.** Okuma hatası asla rolden `all`'a düşmez (fail-closed).
+  - Kapsamın lokasyon FK'si `ON DELETE RESTRICT`'tir. Bir şubenin silinmesi şube yöneticisini sessizce merkez yapamaz.
+  - Plan M17-03 yükseltme yollarını ölçer: son satır, şube silme, canlanma.
+- **Merkez.** "Merkez" = sahip + kipi `all` olan yönetici.
+- **Punch yazmalarında kapsam anahtarı — tek kural.** Bir punch'a dokunan yazma için iki koşul birlikte gerekir:
+  1. çalışanın punch'ın iş günü haftasının Pazartesi'sindeki **birim ataması** kapsamdadır;
+  2. punch'ın **lokasyonu** kapsamdadır.
+
+  Bu yazmalar: manuel kayıt, iptal, `flag` kararı, talep kararı. Manuel kayıtta seçilebilen lokasyonlar da kapsamla sınırlıdır.
+  Eş mekân satırı (`location_id` NULL) kapsamlı yöneticinin hiçbir lokasyonunda değildir, bu yüzden yalnız merkez dokunabilir.
+- **Yalnız merkezin yazmaları.** Şube yöneticisi ✗, sahip ve merkez ✓:
+  - mekân kanıtı (statik IP aralıkları, GPS ve yarıçap, Wi-Fi);
+  - plaket işlemleri (montaj, değiştirme, sökme, kayıp ya da emekli);
+  - canlı QR ekranı ekleme ve kaldırma;
+  - iş günü kademesinin her düzeyi (`locations`, `departments`, `employees.day_cutoff`) ve iş günü geçmişi ile istisnası;
+  - çalışanın taşınması (birim değişikliği), düzenlenmesi, arşivlenmesi (deaktivasyon) ve arşivden çıkarılması.
+
+  Gerekçeler:
+  - Mekân kanıtını yazabilen bir yönetici ev IP'sini ekleyip §5 satır 6'da `ok` üretebilir. Bugün `saveVenue`'da rol kapısı
+    yoktur (`internal/handler/locationactions.go:109`); ADR 0037 §8 bunu ayrı karara bırakmıştı.
+  - Gün başlangıcı belgede de merkezindir (HR-REF §4.6 *"HR settings editors (head office)"*).
+  - Belgenin şube uygulamasında düzenleme ve arşiv yoktur (HR-REF §1.3.5'in tablosu, §1.4).
+- **Kanal ayrımı.** Matriste dokunuş `flag`'inin kararı ile manuel `flag`'in kararı ayrı eylemlerdir. Ayrım SQL'de taşınır: kuyruk
+  sorgusu ve karar ifadesi kanalı ayırır (plan M17-50).
+- **Talep onayı.** Şube yöneticisinin onayladığı talebin yazdığı manuel satır `flag` doğar. Bu, belgenin "şube ekler, merkez
+  onaylar" ilkesidir.
+  - **Bilinen çelişki — açık konu 17.** Çalışanın uygulaması talebi *"Approved at …"* diye gösterir
+    (`internal/domain/claim/open.go:36-41`, `:128-131`; Q50 (5) (b); Android metinleri). Ama saat merkez onaylayana kadar
+    sayılmaz. Merkez reddederse saat hiç sayılmaz ve talep tek seferliktir.
+  - Bu ADR 0050'ye ve CLAUDE.md §9'a değer ve Faz A'nın kapısıdır. Cevapsız geçici bir davranış yazılmaz.
+- **İzin matrisi kapalı ve sabittir.** Matris kodda durur: rol × kapsam × eylem. Kişi başına ek yetki verilmez. Gerekçe
+  HR-REF §4.7/14'ün dersidir: ek yetkiler varsa, rolü daraltmak için onları tek tek geri almak gerekir.
+- **Süzgeç sorgudadır.** Kapsam süzgeci sorgunun içinde ve satır sınırından önce uygulanır (HR-REF §3.3.7, §3.4/12).
+- **Sıra.** Bu bir ön koşul fazıdır (plan Faz A).
+- **Tenant'a göre değişmez.** Yetkiler M17'de işletmeye göre ayarlanmaz. Ayarlanabilir yetki istenirse bu ayrı bir karardır
+  (`internal/policy`).
+
+**Ç2 — Manuel punch onayı: şube ekler, merkez onaylar.** Kaynak: HR-REF §4.2.2, §4.2.3.
+
+- Tappa'da ADR 0037'nin kalıbıyla kurulur:
+  - Onay yetkisi olmayanın yazdığı manuel satır `verdict='flag'` doğar ve karar `transaction_reviews`'a gider. Bugünkü
+    tetikleyici `flag` satırına karar kabul ettiği için ek bir şey gerekmez (`00005:347`).
+  - Onay yetkisi olanın satırı bugünkü gibi `ok` doğar.
+- ADR 0037'nin öz-karar kuralı ikisinin de üstündedir: bağlı yöneticinin kendi kaydı `flag` doğar (ADR 0037 §9 soru 2 (a)).
+  Eş mekândaki kendi kaydı ise açık konu 16'nın cevabına bağlıdır.
+- **İsteğe bağlı beklemeye gönderme** (PAGES §B.14/5). Onay yetkisi olan kişi *"beklemeye gönder"*i seçebilir; satır `flag` doğar.
+  Eş mekânda bu seçenek de açık konu 16'ya bağlıdır.
+- **Pozitif `ok` kuralı.** `ok` ⇔ hepsi birlikte:
+  - `entered_by` aktif bir yönetici satırına çözülür;
+  - yazan sahiptir ya da kipi `all`'dır;
+  - öz-kayıt değildir (eş mekânda açık konu 16'ya göre);
+  - beklemeye gönderilmemiştir.
+
+  `entered_by` çözülmezse yazma reddedilir.
+- **Dört göz.** Manuel `flag`'e onu yazan karar veremez (`entered_by ≠ reviewer`). Kural iki katmanda zorlanır: alan ve
+  tetikleyici.
+  - **Tek istisna sahiptir** (*orkestratör önerisi — kullanıcı itiraz edebilir*). Sahip, kendi yazdığı manuel `flag`'e karar
+    verebilir. Audit `detail`'i bu olguyu kendi damgasıyla taşır: `self_reviewed_own_entry: true`. Bu, ADR 0037'nin *"kendi
+    kaydına karar"* damgası `self_decided`'dan ayrı bir damgadır.
+  - Gerekçe: satırı yazan kişi sonradan işletmenin tek onaylayıcısı olabilir (tek sahipli işletme). Yasak o satırı sonsuza dek
+    kararsız bırakırdı; §4.6'nın lafzı korunur ama işlevi bozulur.
+  - Bu, ADR 0037 §2'nin sahip muafiyetiyle aynı gerekçe ve aynı damgadır. Tek sahipte damga kendi kendini etiketler; ADR 0037
+    §2 bunu adlandırılmış bir zayıflık olarak kabul etmişti.
+- **Holding manuel satırı.**
+  - **Kesin olan:** şube yöneticisi (kip `locations`) eş mekânda manuel kayıt yazamaz; yalnız sahip ve merkez yazar. Bu ADR
+    0037 ile çelişmez. Sahip ve merkezin satırı bugünkü gibi `ok` doğar.
+  - **Açık olan — açık konu 16, kullanıcı kararı bekleniyor.** Bağlı bir merkez yöneticinin eş mekândaki **kendi** manuel kaydı
+    ne olacak?
+    - ADR 0037'ye göre `flag` doğmalı: §9 soru 2 (a), §10'da T148-3'ün `InsertManualSiteTransaction`'ı bir `flag` yazıcısıdır,
+      kabul kriteri 1.
+    - Ama holding izdüşümü manuel satırı `employer_manual` yazar (`00112:355`), eş satıra verilen karar ise `site_punches`'a
+      `approved`/`rejected` olarak gider (`00112:404-408`). Bekleyen bir holding manuel satırının kararı sahaya yansır.
+    - Seçenekler:
+      - (a) bağlı yönetici eş mekânda kendi manuel kaydını **giremez** — ADR 0037'den daha sıkı bir sapma;
+      - (b) kayıt `flag` yazılır ve `holding_feed`'in karar dalı manuel kanalı atlar — ADR 0027 değişikliği ve kullanıcı onayı;
+      - (c) kayıt `flag` yazılır ve saha işverenin kararını görür.
+    - Bu ADR hiçbirini karar olarak yazmaz. Açık konu 16 Faz A'nın kapısıdır: cevapsız geçici bir davranış yazılmaz, kodlanmaz,
+      sevk edilmez. Gerekçe: her geçici davranış (ör. öz-kaydı reddetmek) bir kullanıcı kararını sorulmadan değiştirirdi.
+- Bekleyen manuel satır listelenir ama sayılmaz. Bu, Tappa'nın mevcut `Awaiting` kavramıdır.
+- Manuel satırın lokasyonu bugün çalışanın profil şubesidir (`transactions.sql:596`). Çapraz alan genişletmesi (K1) anlam
+  taşısın diye seçilebilir olur (PAGES §B.9), ama yalnız kapsam içindeki lokasyonlar arasından (Ç1).
+- **Sıra.**
+  - ADR 0037'nin bağı ve engeli (T148-1…4) ile bu yazıcı Faz A'da, şube yöneticisinin doğduğu karttan (plan M17-04) önce gelir.
+    Böylece onay yetkisi olmayan bir yönetici hiçbir an `ok` yazamaz (plan M17-49…M17-51).
+  - Tetikleyici (M17-49) ile `flag` yazıcısı (M17-50) **aynı sevkte** çıkar. Tek başına tetikleyici bağlı yöneticinin öz-kaydını
+    her yerde reddederdi; bu da bir sapma olurdu.
+
+**Ç3 — Punch silme bir iptal kaydıdır.** Kaynak: HR-REF §4.1.1, §4.2.3, §4.4.4.
+
+- **Davranış belgedeki gibidir.**
+  - Gerekçe zorunludur ve iptal saate sayılmaz. Kilitli haftada reddedilir. Toplu iptal kısmi başarılıdır.
+  - İptal edilmiş punch, belgedeki silinmiş punch gibi gün modalının punch listesinde **görünmez**. Punch'ın geçmiş ve audit
+    görünümünde görünür (HR-REF §4.2.2: silinmiş satır sayılmaz).
+  - Kayıt `transactions`'ta durur, yani silinmez (§4.3).
+- **Depolama `transactions`'a dokunmaz** (CLAUDE.md §4.3). İptal append-only bir tabloya yazılır (`transaction_voids` benzeri):
+  kayıt başına tek satır, gerekçe, kim, ne zaman, ayrıca `audit_log`.
+- **Öz-karar (ADR 0037).** Bağlı yönetici kendi kaydını iptal edemez. Aynı kural kişi düzeyindeki iş günü geçmişi ve istisnası
+  yazmalarına da (K2) uygulanır: bağlı yönetici kendi satırına yazamaz. İki katmanda zorlanır (ADR 0037 §4'ün *"alan kapısı ve
+  tetikleyici"* deseni): iptal tablosunda ve iş günü tablolarında birer tetikleyici bağlı yöneticinin öz-yazmasını reddeder.
+- **Holding satırı (`site_*` dolu) M17'de iptal edilemez** (*orkestratör önerisi — kullanıcı itiraz edebilir*). İptal
+  tetikleyicisi `site_tenant_id IS NOT NULL` olan satırı reddeder.
+  - `site_punches` append-only'dir ve tek yazarı `holding_feed` tetikleyicisidir (`00112`). İptal o izdüşüme yansımaz.
+  - İptal edilebilseydi işveren ve saha aynı punch için farklı saat görürdü.
+  - Holding satırını iptal edilebilir kılmak ADR 0027 değişikliği ve kullanıcı onayı ister. M17 bunu açmaz; düzeltme manuel
+    kayıtla yapılır.
+- **İptal saati artırabilir — adlandırılmış bedel.** Parity'de bir punch'ı düşürmek sonraki punch'ların rolünü değiştirir.
+  Örnekler:
+
+  | Punch'lar | İptal | Önce | Sonra |
+  |---|---|---|---|
+  | 08:00 / 12:00 / 12:30 / 17:00 | 12:00 ve 12:30 | 510 dk | 540 dk |
+  | 08:00 / 12:00 / 13:00 | 12:00 | 4 sa (+ açık çift) | 5 sa |
+
+  Belge iptali şube kullanıcısına anında verir (HR-REF §4.6; PAGES §B.8.7). Bu kullanıcı kararının kapsamındadır ve
+  **değiştirilmez**. Dört göz gerekçesiyle bir alternatif açık soru olarak duruyor (açık konu 14): şube yöneticisinin iptali
+  bekleyen bir öneri olsun, merkez onaylasın.
+- **Geri alma yok.** İptal M17'de geri alınamaz (ADR 0009 deseni). Gerekirse ayrı bir karar konusudur.
+
+**Ç4 — İzin tek modeldir.** Kaynak: HR-REF §3.0, §3.4/1. Uyarlanan sayfalar: PAGES §A.7.1, §B.8.4.
+
+- Roster'daki izin etiketi, aynı izin kaydının **planlı** durumudur.
+- Planlı ve bekleyen kayıt saate kredi vermez; yalnız onaylı kayıt verir (HR-REF §3.2.7, §3.4/9, §4.4.2).
+- Belge iki ayrı 14 günlük sayaç tanımlar (planlama ve gerçek). Tek modelde bunlar tek sayaca iner ve iki sayfanın rozeti aynı
+  sayıyı gösterir. Uyarlama plan M17-23'tedir.
+- Eski yasal saat defteri yapılmaz (§3).
+
+**Ç5 — Hafta kilidi, anlık görüntü ve kilit öncesi liste.** Kaynak: HR-REF §4.1.4, §4.4.4, §4.7/13 · PAGES §B.6, §B.14/1–2.
+
+- **Kilit.** Birim × ISO hafta başına elle konur.
+- **Anlık görüntü.** Kilit anında birimin rakamları bir görüntüye yazılır; grid ve dışa aktarım kilit açılana kadar onu okur.
+  Yeniden kilitlemek yeniden dondurur.
+- **Kilit öncesi liste zorunludur:** bekleyen onaylar, olağandışı günler, inceleme uyarıları, punch'ı olmayan ev kadrosu.
+- **CLAUDE.md §4.6:** kilitli haftaya gelen dokunuş **yine yazılır**. Kilit yalnız yönetici yazmalarını durdurur: manuel kayıt,
+  onay ve ret, iptal, izin işaretleme ve iptali, iş günü geçmişi ve istisnası. Tappa bunlara `flag` ve talep kararlarını da
+  ekler. Kilitli haftadaki bekleyen kayıt, kilit açılana kadar kuyrukta bekler.
+  - Kilit DB tetikleyicisiyle zorlanırsa, tetikleyici tanımda `WHEN (NEW.channel = 'manual')` taşır. Böylece tap INSERT'i
+    tetikleyici fonksiyonuna hiç girmez ve hiçbir kilidi beklemez.
+  - Test bunun "geçer"ini değil, "**beklemez**"ini ölçer: kilit tutulurken eşzamanlı bir `nfc`/`qr`/`qr_live` INSERT'i sınırlı
+    bir sürede commit eder (plan M17-31).
+- **Geç kayıt görünür** (*orkestratör önerisi — kullanıcı itiraz edebilir*). Görüntü ve dışa aktarım, *"kilitten sonra N kayıt geldi"* der.
+  - Diğer seçenek "yalnız bitmiş hafta kilitlenebilir" idi ve tek başına seçilmedi. Bitmiş bir haftaya da geç kayıt düşer:
+    çevrimdışı kuyruk 72 saate kadar geriye beyan eder (`sys:occurred-at-bound`), holding dokunuşları ve onaylanan talepler de
+    gelir.
+  - Yani kilit hiçbir hafta için "artık kayıt gelmez" demek değildir; dürüst olan sayıyı göstermektir.
+- **TOCTOU ve phantom.** Append-only bir kilitte ilk kilit bir INSERT'tir. Henüz satır yokken "kilit satırına `FOR SHARE`"
+  hiçbir şeyi korumaz (phantom). Bu yüzden kilit bir **satıra değil, birim başına bir advisory kilide** bağlanır:
+  - kilit kontrolü yapan her yönetici yazması, etkilediği **her birimin** `(tenant, birim)` anahtarlı advisory kilidini
+    **paylaşımlı** alır (`pg_advisory_xact_lock_shared`), kontrolü ve yazmayı aynı işlemde yapar;
+  - bir haftayı kilitleyen ya da açan işlem aynı anahtarı **özel** alır.
+
+  Birim başına anahtar, K2'nin açık uçlu erimini de çözer. Bir iş günü geçmişi yazması bütün gelecek haftaları etkileyebilir;
+  bu yazma, erim boyunca kişinin ev birimi olan birimlerin (M17-08'in atama geçmişi) hepsinin kilidini paylaşımlı alır. Kilitler
+  deadlock olmasın diye birim kimliği sırasıyla alınır. Erimdeki kilitli haftaları tek sorguda arar. Hafta başına bir anahtar
+  sonsuz bir erimi kilitleyemezdi.
+  - **Kilit sırası:** birim advisory kilitleri kişi kilidinden (`LockEmployeeForTap`) **önce** alınır. Haftayı kilitleyen işlem
+    hiçbir kişi kilidi almaz. Böylece tap → kişi kilidi → birim kilidi zinciri oluşmaz ve tap hiçbir birim kilidini beklemez.
+    - Bu, manuel kayıt ve talep yolunda M15-05'in *"kişi kilidi ilk ifade"* değişmezinin değişmesidir. Plan M17-31'de
+      adlandırılır.
+    - DB tetikleyicisi kemeri `pg_try_advisory_xact_lock_shared` ile **beklemeden** reddeder.
+  - Bedel: bir birimde kilitleme ve açma, o birimin eşzamanlı yönetici yazmalarını kısa bir süre bekletir.
+  - Tap yazmaları bu kilide hiç girmez.
+
+**Ç6 — Ücret tutarı kapsam dışıdır; dönemli ödeme tipi tutarsız tutulur.** Kaynak: HR-REF giriş, §1.1.2, §1.2.4, §4.1.7.
+Fazla mesai uygunluğu (aylık + tam zamanlı + haftalık kontrat saati > 0) dönemin ödeme tipinden okunur.
+
+**Ç7 — Belgenin kendi önerileri.** Belge bunları açık bırakmaz, öneri olarak verir; hepsine uyulur:
+
+- Bir izin gününün değeri `kontrat saati / 6`'dır; bölen işletme ayarıdır (HR-REF §3.2.6, §3.4/7).
+- *(Yıllık hakkın oranlanması burada değil, açık konu 15'tedir: belge bugünkü davranışı anlatır (§3.2.1, oranlama yok) ama
+  §3.4/13 açıkça karar verilmesini ister.)*
+- Plan kilidi tamamen zamana bağlıdır ve istisnasızdır (§2.5).
+- Work Hours sıralamasında eşitlik ad ile bozulur (PAGES §B.14/7).
+- Malta değerleri **işletme ayarı + ön ayar**dır: 14 gün, hastalıkta 15+36 gün, doğumda 98 gün, haftalık izin üst sınırı 2,
+  6 günlük hafta, resmi tatiller (HR-REF *Defaults vs mechanisms*).
+- Bunlar **parametredir, politika değildir**. `internal/policy`'den geçmezler; emsal ADR 0032'nin *"Yönü politika yapmak"*
+  reddidir.
+
+---
+
+## 3. Uygulanmayanlar
+
+| Konu | Kaynak | Gerekçe |
+|---|---|---|
+| Cihaz ingest dedup'ı (dış punch kimliği, ±60 sn doğal anahtar) | HR-REF §4.2.1, §4.7/6 · PAGES §D.2 ND-01…05 | Tappa kendi kaynağıdır ve tek yazıcısı tap yoludur. Aynı dokunuşun iki kez gelmesini kişi başına 60 sn debounce (sunucu zamanı, ADR 0006) ve atomik `ctr` (§4.4) keser. |
+| Karantina (çözülemeyen punch) | §4.1.6, §4.2.1 | Dış ingest yok. Çözülemeyen bir dokunuş zaten §5'in reddi ya da `flag`'idir ve kaydı yazılır. |
+| Watermark ve geniş tarama | §4.2.1, §4.7/16 | Senkronizasyon yok. |
+| DST saat düzeltmesi | §4.2.5, §4.7/17 | Kaydın anını veritabanı yazar (ADR 0038), cihaz saati yoktur. Düzeltme `transactions`'ı yeniden yazardı (§4.3). |
+| Cihaz seri numarası, yükleme zamanı | §4.1.1 | Cihaz yok. |
+| Punch sağlayıcı bağı, provisioning, *"Retry provisioning"* | §1.1.9, §1.3.1, §1.4, §1.5/9 | Tappa sağlayıcının kendisidir. |
+| **Alan devri** (geçmiş satırların alanını yeniden yazan geri doldurma) | §1.1.7, §1.2.7, §4.1.5, §4.2.4 | Geçmiş satırı yeniden yazar; bu §4.3 kırmızı çizgisidir. Tappa'da yer, her girişe monte edilmiş ve SUN kanıtlı plaketten gelir. Tek cihazın iki şubeye hizmet etmesi durumu Tappa'da oluşmaz. |
+| `verifyType` ve biyometrik her alan | §4.1.1 | CLAUDE.md §4.1; redline R1. |
+| Ücret sütunları, maaşı gösterme akışı (parolayı yeniden gir, 15 dk) | §1.2.4 · PAGES §A.4, §B.5.2, §C.2–C.3 | Ücret kapsam dışıdır (Ç6). |
+| Eski yasal saat defteri ve yıl sonu devri | §3.0, §3.1.3, §3.2.2, §3.4/1 | Kaynağın kendisi kopyalanmamasını öneriyor. Tek model kullanılır (Ç4). |
+| Doğum günü tebriği gönderimi | §1.1.1 (alanlar) | Gönderim kaynakta tanımlı değil. Alanlar veri olarak tutulur (K6). |
+| Ayrı bir *"Planned Hours"* raporu | §2.12/13 | Kaynağın kendi dersi: Shifts grid'i bu ihtiyacı karşılar. |
+| Mola punch durumları (break-in / break-out) | §4.1.1 | Tappa'da yalnız `in`/`out` vardır. Mola parity'de sıradan iki punch'tır (§4.3.3). |
+
+---
+
+## 4. Açık konular
+
+1. **RMS ↔ Taptime veri sahipliği** (HR-REF §5.2, §5.4 D1–D6). Belge de açık bırakıyor. Faz F'yi bloklar, A–E'yi bloklamaz.
+   Faz F başında ayrı bir ADR'ye bağlanır.
+2. **PDF kütüphanesi** (K5). Plan M17-18'i bloklar.
+3. **Talep kartının (ADR 0032 Faz C) parity'deki karşılığı.** Kartın çapası bugün yön zincirinden gelir (`ClassifyCheckout`).
+   Parity'de "açık" olan, tek sayılı bir iş gününün son punch'ıdır ve bu punch'ın kaydedilen yönü parity rolüyle çelişebilir.
+   - **Öneri:** kart yalnız iki durumda çıkar: açık kalan punch'ın kaydedilen yönü parity rolüyle uyuşuyorsa ya da gün tek
+     punch'lıysa. Uyuşmazsa gün müdürün inceleme paneline kalır.
+   - Kartın ne zaman çıktığı çalışanın sonuç ekranını değiştirir. Bu yüzden CLAUDE.md §9 gereği kullanıcıya sorulur.
+   - Plan M17-33'ü ve parity yayınını (M17-37) bloklar.
+4. **Kademe değişikliğinin geçmişi yeniden kovalaması.** K2'deki yorumun sonucudur. Plan M17-28'de karara bağlanır.
+5. **Şube yöneticisi departmanları görür mü?** Tappa'da departman hep bir şubenin altındadır. Belgede ise şubesiz merkez
+   departmanı şube kullanıcısına kapalıdır (HR-REF §1.2.11). **Öneri:** kapsamlı yönetici, şubesinin altındaki departmanları
+   görür. Plan M17-04.
+6. **Resmi tatil haftalık yükümlülükten düşülsün mü?** (HR-REF §3.2.9 (c), §3.4/14, §4.4.2). Bu bir işletme ayarı olur.
+   Varsayılanı sorulur; referansta düşülmüyor. Plan M17-24.
+7. **Hastalık içindeki dinlenme günü ve izinli güne sonradan gelen dokunuş** (HR-REF §3.2.3'ün açık politika soruları, §3.4/18).
+   Tappa'da dokunuş her durumda yazılır (§4.6) ve izin kaydı kalır. **Öneri:** grid'de punch izni geçer ve gün bir inceleme
+   uyarısı taşır. Plan M17-22.
+8. **Roster'a göre geç kalma.** Kişinin o günkü planı geç kalma için daha doğru bir kaynaktır. Ama bu CLAUDE.md §5 (*"Geç
+   kalma"*) ve ADR 0042 değişikliği demektir ve **karar verilmedi**. M17'de geç kalma kuralı değişmez.
+9. **Personelin vardiyasını ve iznini uygulamada görmesi, uygulamadan izin istemesi** (HR-REF §5.2 seçenek B; ADR 0050 K-14).
+   M17'nin dışındadır; CLAUDE.md §9 ve ADR 0050'nin kararıdır.
+10. **Parity yayın stratejisi** (§6). Anahtarın biçimi plan M17-32 ve M17-37'de öneri olarak duruyor, karar değil.
+11. **`/v1` alanlarının parity'deki anlamı.** `/v1/timesheets`'in `openEntries`, `checkInMissing` ve `awaitingMinutes` alanları
+    zincir kavramlarıdır (ADR 0046 §3). v1 alan silmez; anlamları parity'de yeniden tanımlanır ve rehbere iki dilde yazılır.
+    Plan M17-32.
+12. **Çalışan kodunun tekilliği ve otomatik üretimi** (HR-REF §1.2.1, §1.5/9). Bugün `employee_code` yalnız bir etikettir
+    (`00037:59-70`). Tekillik kısıtı `/v1` upsert'lerini etkileyebilir. M17-02 ölçer, M17-05 karar verir.
+13. **5 dk istisnası ve görüntü eşleştirmesi hangi yönü okur?** K1'in yorumunda kaydedilen yön okunur (çalışanın seçimi dahil);
+    alternatif motorun otomatik yönü D'dir. Kullanıcı teyidine açık. Plan M17-27'yi bloklar.
+14. **Şube yöneticisinin iptali için dört göz.** Belge şube kullanıcısına anında iptal verir. Parity'de iptal saati artırabilir
+    (Ç3'ün bedeli). Alternatif: şube yöneticisinin iptali bekleyen bir öneri olur, merkez onaylar. Varsayılan belgenin dediğidir;
+    soru açıktır. Plan M17-29.
+15. **Yıllık hakkın oranlanması** (HR-REF §3.2.1, §3.4/13). Belge bugünkü davranışı anlatır (yıl sonuna göre çözülür, oranlama
+    yok), ama §3.4/13 bunun **açıkça kararlaştırılmasını** ve arayüz metninin gerçek kurala uymasını ister. Varsayılan öneri:
+    oranlama yok. Plan M17-21.
+16. **Bağlı yöneticinin eş mekândaki kendi manuel kaydı — Faz A'nın kapısı.** Kullanıcıya gidecek soru: *"Panel hesabı kendi
+    çalışan satırına bağlı bir merkez yöneticisi, bir holding ortağının mekânında kendi saatini elle girerse ne olsun?"*
+    - Bağlam: ADR 0037 bu kaydı `flag` ister (§9 soru 2 (a); §10'da T148-3'ün `InsertManualSiteTransaction`'ı; kabul kriteri 1).
+      Ama bekleyen bir holding manuel satırının kararı sahaya `site_punches` üzerinden yansır (`00112:404-408`).
+    - Seçenekler ve etkileri:
+      - **(a) giremez.** Bu kaydı sahip ya da başka bir merkez yöneticisi girer. Holding'e hiçbir şey sızmaz ve ADR 0027'ye
+        dokunulmaz. Bedel: ADR 0037'den daha sıkıdır; tek yöneticili bir işletmede o kişinin eş mekân saati sahibe kalır.
+      - **(b) `flag` yazılır, `holding_feed`'in karar dalı manuel kanalı atlar.** ADR 0037 aynen uygulanır ve saha kararı
+        görmez. Bedel: ADR 0027 değişikliği ve kullanıcı onayı gerekir; holding tetikleyicisine dokunulur.
+      - **(c) `flag` yazılır, saha işverenin kararını görür.** ADR 0037 aynen uygulanır, kod değişmez. Bedel: saha, işverenin
+        bir yöneticisinin kendi kaydına verilen *"approved/rejected"* kararını görür (işveren içi bir olgu dışarı taşar).
+    - Şube yöneticisinin holding manuel kaydı yazmaması bu sorudan bağımsız ve kesindir (Ç2).
+    - Cevapsız geçici davranış yok; plan M17-49'dan itibaren Faz A kartları başlamaz.
+17. **Şube yöneticisinin onayladığı talep, uygulamada "Approved" — Faz A'nın kapısı.** Kullanıcıya gidecek soru: *"Şube müdürü bir
+    çalışanın unutulan saat talebini onaylarsa, saat merkez onaylayana kadar sayılmaz. Çalışanın ekranı bu arada ne desin?"*
+    - Bağlam: uygulama ve tarayıcı onaylı talebi *"Approved at …"* gösterir (`internal/domain/claim/open.go:36-41`,
+      `:128-131`; Q50 (5) (b)). Merkez reddederse saat hiç sayılmaz ve talep tek seferliktir.
+    - Seçenekler ve etkileri:
+      - **(a) şube müdürü talebi onaylayamaz,** yalnız reddeder ya da merkeze iletir. Ekran değişmez, onayı yalnız merkez verir.
+        Bedel: şube müdürü talebi kapatamaz, merkezin iş yükü artar.
+      - **(b) ekran ara bir durum gösterir** (*"sent to head office"*). Şube onayı `flag` satır yazar. Bedel: ADR 0050'de ve
+        CLAUDE.md §9'da metin değişikliği; iki platform ve tarayıcı.
+      - **(c) bedel olarak kabul.** Ekran *"Approved"* der, saat merkez onayına kadar sayılmaz. Bedel: çalışan sayılmayan bir saati
+        onaylı sanabilir; merkez reddederse talep hakkı da biter.
+    - Cevapsız geçici davranış yok; plan M17-49'dan itibaren Faz A kartları başlamaz.
+
+---
+
+## 5. Sonuçlar ve etkiler
+
+### 5.1 Kırmızı çizgiler (CLAUDE.md §4) — hiçbiri değişmiyor
+
+| Çizgi | Etki ve neden değişmediği |
+|---|---|
+| **§4.1 biyometri** | Biyometrik alan yok; `verifyType` alınmaz. İK yüzeyleri biyometri okumaz. |
+| **§4.2 GPS** | İK hiçbir konum okumaz. "Elsewhere" dokunulan plaketin lokasyonundan gelir, GPS'ten değil. Roster ve izin konumla ilgilenmez. |
+| **§4.3 değişmezlik** | `transactions` yine yalnız INSERT alır. Parity bir okumadır. İptal ayrı bir append-only tablodur. Manuel onay `transaction_reviews`'a yazılan bir karar satırıdır. Kilit görüntüsü ayrı bir tablodadır. `business_day_start` değişmez, yalnız artık kova olarak okunmaz. Dışa bakan izdüşümlerin (`punch_events`, `site_punches`) tetikleyicilerine ve yazarlarına dokunulmaz. Holding izdüşümü iki noktada korunur. (1) Holding satırı (`site_*` dolu) M17'de iptal edilemez (Ç3), çünkü iptal `site_punches`'a yansımazdı. (2) Bekleyen bir holding manuel satırının kararı sahaya yansır (`00112:404-408`). Bu yüzden şube yöneticisi holding manuel satırı yazmaz, sahip ve merkezin satırı `ok` doğar. Bağlı merkez yöneticinin kendi holding manuel kaydı açık konu 16'dır ve Faz A'nın kapısıdır: cevapsız kart başlamaz, geçici davranış yazılmaz. İptal ve manuel onaylar `punch_events`'e yansımaz (K-6, Faz F). **Neden değişmediği:** belge satırın üstünde dört şey yapar: silme, onay durumu, alan devri, saat düzeltmesi. İlk ikisinin davranışı ayrı bir append-only kayıtla birebir kurulur. Son ikisi Tappa'da gereksizdir ve reddedildi (§3). |
+| **§4.4 atomik `ctr`** | Dokunulmaz. |
+| **§4.5 tenant izolasyonu** | Her yeni tablo §6'nın beşlisiyle doğar. Yeni tenant kapsamsız tablo yok. Yeni `op_*`, `holding_*`, `identity_*` ya da definer yok. Yönetici kapsamı yetkiyi yalnız **daraltır**. Holding eş mekânının adı (elsewhere kutusu) yalnız ADR 0027 §2'nin kapalı listesindeki mevcut okuyucularla çizilir (ör. `holding_site_locations`); yeni bir okuyucu gerekirse bu ADR yetmez, ADR 0027 değişikliği ve kullanıcı onayı gerekir. Yönetici kapsamı `admin_users` satırına (üyeliğe) bağlanır, kimlik tablolarına değil; bu yüzden ADR 0031'in matrisleri değişmez (plan M17-03 ölçer: `admin_users`'a eklenen kip sütunu kimlik tanımcısına verilmez). Kapsam kipi açıktır; satırın yokluğu yetki vermez. Göçten sonraki yeni yönetici `locations` kipinde ve kapsamsız doğar; kapsam okunamazsa 503 döner (Ç1). Kişisel veri tablosu üretimin BYPASSRLS insan erişimi rollerinden (`tappa_readonly`, `tappa_readwrite` — ADR 0048, bu dalda **doğrulanamadı**) ADR 0051'in `DO` bloğu deseniyle geri alınır (plan M17-05). |
+| **§4.6 kayıt kaybolmaz** | Kilitli haftaya gelen dokunuş yazılır; kilit tetikleyicisi tap kanallarını hiç durdurmaz (Ç5). 5 dk süzgeci **hesaptan** düşürür, kaydı değil: punch listede ve ham sayaçta kalır. İptal edilen punch da `transactions`'ta kalır ve geçmiş/audit görünümünde görünür (Ç3). Onay yetkisi olmayanın manuel satırı `flag` yazılır ve kuyrukta bekler. Parity'nin açık çifti 0 dk'dır ve görünür kalır. *"Sessiz onay"* yasağı dokunuş kayıtlarını korur. Yöneticinin bilerek girdiği izin ya da onay yetkisi olanın manuel kaydı ise bir yönetici beyanıdır ve sessiz onay değildir. ADR 0037'nin öz-karar kuralı burada da geçerlidir. |
+| **§4.7 sırlar** | Dokunulmaz. Kişisel veri log yasağı CLAUDE.md §7'ye eklenir. |
+
+### 5.2 CLAUDE.md değişiklikleri — her biri onu uygulayan kodla aynı commit'te
+
+| Paragraf | Değişiklik | Kart |
+|---|---|---|
+| §5 *"Yön (in/out)"*, son cümle (`CLAUDE.md:382-384`) | Rapor zinciri yerine parity + iş günü okuması gelir. Yön eşleştirmeyi belirlemez. Kaydedilen yön yalnız 5 dk süzgecinin out→in istisnasında ve gün modalının görüntü eşleştirmesinde okunur, ayrıca iki inceleme uyarısını üretir (K1; açık konu 13'ün cevabına göre). Varlık okuyucuları (Pass'in *on the floor*'u, uygulamanın içeride durumu) yönle kalır ve adlandırılır | M17-32 |
+| §5 *"İş günü takvim günü DEĞİLDİR"* (`:363-371`) | geçmiş + istisna; okuma anında çözüm; kademe = kişinin varsayılanı | M17-28 (dokunuş anı) · M17-32 (okuma) |
+| §5 *"Unutulan çıkış"* / *"Unutulan giriş"* (`:392-409`) | açık kayıt = parity'nin açık çifti; altı sınıf saat hesabında kullanılmaz; talep kartının koşulu (açık konu 3) | M17-32 · M17-33 |
+| §5 *"Manuel kayıt"* (`:452`) | onay yetkisi olmayanın satırı ya da beklemeye gönderilen satır `flag`; bağlı yöneticinin kendi elle girişi `flag` (ADR 0037); manuel `flag`'e yazanı karar veremez, sahip `self_reviewed_own_entry` damgasıyla verebilir (orkestratör önerisi); şube yöneticisi holding manuel kaydı yazmaz. Bu cümle ADR 0037 §7 ve §10 T148-6 gereği **kullanıcının onayladığı metindir**; açık konu 16'nın cevabıyla birlikte yazılır, onaysız yazılmaz | M17-50 |
+| §5 *"Manuel kayıt"* — iptal | iptal tablosu; iptal edilen punch gün listesinde görünmez, geçmişte görünür; bağlı yönetici kendi kaydını iptal edemez | M17-29 |
+| §5 *"Geç kalma"* | **değişmez** (açık konu 8) | — |
+| §7 *"Asla loglanmaz"* (`:532`) | kişisel veri alanları eklenir | M17-05 |
+| §9 *"paletin dışına çıkma"* (`:578`) | İK rozetleri için sayılı istisna | M17-16 |
+| §3 dizin haritası | yeni paketler doğdukça eklenir | ilgili kart |
+| §1 stack | yalnız PDF için bir bağımlılık seçilirse | M17-18 |
+| §6 | tenant kapsamsız tablo listesi değişmez (doğrulanır) | M17-11 |
+
+### 5.3 Etkilenen ADR'ler
+
+- **ADR 0009:** iptal ve izin kararları onun deseniyle geri alınamaz.
+- **ADR 0026:** arşivden çıkarılan kişi `invited`'a döner ve ADR 0026'nın aktivasyon akışıyla (onay bağı + ilk gerçek NFC, canlı QR
+  ya da müdür onayı) yeniden etkinleşir. Akış değişmez. Eski onay bağları ve açık istekler arşivden çıkarmada iptal edilir (K3).
+  Not M17-07'de yazılır.
+- **ADR 0010:**
+  - §2 değişir (K3); §1 aynen kalır.
+  - K3'ün alt kararı not olarak eklenir.
+  - K-25 Faz F'ye kadar aynen kalır.
+  - Not M17-07'de yazılır.
+- **ADR 0011:** parity ve iptal birlikte bu sınırı aşar: yanlış punch iptal edilir, doğrusu manuel eklenir. *"Düzeltme yalnız
+  kısaltır"* sınırı parity'ye geçen işletmede geçerliliğini yitirir. Not M17-32'de yazılır.
+- **ADR 0025:** yeni İK yazmaları, askıya alınmış işletmede reddedilen ana gruptadır. İstisna listesi genişlemez; bir kart
+  genişletmek isterse kullanıcıya sorar.
+- **ADR 0027:**
+  - Holding satırı M17'de iptal edilemez (Ç3). Bekleyen bir holding manuel satırının sahaya yansıması açık konu 16'dır (seçenek
+    (b) bir ADR 0027 değişikliğidir).
+  - İK tenant içidir. Holding dokunuşu işverenin satırıdır (`site_*` sütunları), Work Hours'ta işverenin kişisi olarak okunur.
+  - Eş mekân elsewhere'de yalnız mevcut okuyucularla çizilir (§5.1).
+  - Kilit ve birim işverenindir.
+- **ADR 0028:** K-6 (manuel kayıtlar akışa girmez) Faz F'ye kadar aynen kalır. Bu sürede iptal ve onaylar `/v1/punches`
+  akışına yansımaz ve dış sistem (KF-RMS) onları göremez. HR-REF §5.3/2 Faz F'de ele alınır.
+- **ADR 0031:** değişmez; kapsam üyelik satırındadır.
+- **ADR 0032:**
+
+  | Bölüm | Etki |
+  |---|---|
+  | §A.1 (yön kuralı) | dokunuş için aynen, K2'nin çözücüsüyle |
+  | §A.2 | kademe = kişinin varsayılanı |
+  | §A.5 | saat hesabındaki donma düşer; sütun yazılmaya devam eder |
+  | §A.6 | altı sınıf saat hesabında düşer. Dokunuş anının yön çözümü (`resolveDirection`) `ClassifyCheckout`'u kullanmaya devam eder (`internal/domain/tap/decide.go:795`) |
+  | §A.7 | ayar ekranı kalır; geçmiş ve istisna eklenir |
+  | §A.8 | anahtar kalıcı olarak açık sayılır |
+  | Faz B | aynen; `direction_source='employee'` bir inceleme uyarısı olur |
+  | Faz C | çapa açık konu 3'e bağlı |
+
+  Notlar M17-28, M17-32 ve M17-33'te yazılır.
+- **ADR 0037:**
+  - Kalıp manuel onaya ve izin kararına genişler.
+  - T148-1…T148-4 henüz yazılmadı: `employees.admin_user_id` bağı ve manuel `flag` yazıcıları yok, `employees`'te
+    `admin_user_id` sütunu da yok.
+  - Bunlar M17 **Faz A'ya** alındı: M17-49 (bağ, tetikleyiciler, guardrail — T148-1/2), M17-50 (manuel `flag` yazıcıları ve
+    kanal ayrımı — T148-3 + Ç2), M17-51 (bağ ekranı ve ADR 0037 kapanışı — T148-4/6). Üçü de şube yöneticisinin doğduğu
+    M17-04'ten önce gelir.
+  - Kalıbın M17'deki genişlemesi ADR 0037'ye tarihli bir not olarak yazılır. Notu M17-51 yazar. Not şunları listeler:
+    1. manuel onay;
+    2. kanal ayrımı ve dört göz (sahibin `self_reviewed_own_entry` istisnasıyla — orkestratör önerisi);
+    3. talep onayı;
+    4. iptal;
+    5. kişi düzeyinde iş günü yazması;
+    6. izin kararı;
+    7. bağlı yöneticinin kendi kart alanlarını yazamaması: `fixed_hours`, ödeme tipi dönemleri, istihdam tipi, kayıt durumu,
+       `hire_date`, `termination_date`, `employees.day_cutoff`. Bunlar fazla mesaiyi, uygunluğu ya da geçmişin yeniden kovalanmasını değiştirir.
+  - **Açık konu 16 ve 17 kullanıcı kararıdır ve Faz A'nın kapısıdır.** ADR 0037 §10 M17-49…M17-51'e uygulanır. Eş mekândaki öz
+    kaydın biçimi açık konu 16'nın cevabıdır; cevap (a) ya da (b) ise ADR 0037'ye ya da ADR 0027'ye tarihli bir not düşer.
+  - ADR 0037'nin §10'daki kabul kriterlerinin kartlara eşlenmesi plan M17-49…M17-51'dedir.
+- **ADR 0042:** geç kalma ve donmuş vardiya aynen kalır. Roster'ın planlı vardiyası ayrı bir okumadır (Work Hours'un
+  *Planned Hours*'u) ve geç kalmayı beslemez (açık konu 8).
+- **ADR 0045:** uygulamanın Saatlerim'i (`OwnHours`) tek hesap yolunun bir okuyucusudur ve parity geçişinde değişir. Not
+  M17-32'de yazılır.
+- **ADR 0048** (bu dalda yok, **doğrulanamadı**; `state.md` `origin/ops/tappa-scoped-access`'i anar): BYPASSRLS insan
+  erişimi rolleri yeni kişisel veri tablosuna erişemez (K6; plan M17-05).
+- **ADR 0051:**
+  - Personel parolası ve parola linkleri (`employee_passwords`, `employee_password_links`), Faz H bu karttan önce gelirse,
+    arşivden çıkarmada iptal edilir (K3).
+  - Kişisel veri tablosunun BYPASSRLS rollerinden geri alınması bu ADR'nin `DO` bloğu desenini izler (ADR 0051 §2.2'nin
+    *"Gizli sütunlu tablolar BYPASSRLS rollerinden geri alınır"* maddesi).
+  - İşletme silmesi (M16-61) kişisel veriyi kapsamalıdır.
+- **ADR 0046:** uç nokta, sözleşme ve "tek algoritma" ilkesi kalır; algoritma parity olur. Alan anlamları açık konu 11'dedir.
+- **ADR 0050 (Önerildi):** K-14'ün *"tarih yok, çünkü roster yok"* gerekçesi roster gelince ortadan kalkar. *"Sıradaki vardiya"*
+  ayrı bir §9 ve ADR 0050 kararıdır (açık konu 9); M17 bunu değiştirmez.
+
+### 5.4 Ürün belgeleri
+
+- **`docs/handoff.md` §3:** konumlanma satırı bu ADR ile güncellendi.
+- **`docs/plan/roadmap.md`:** orkestratör M17'de günceller (M17-01):
+  - M17 satırı eklenir.
+  - *"MVP kapsamı dışında"* listesinden *"izin/tatil yönetimi · vardiya planlama"* çıkar.
+  - *"bordro hesabı"* ücret anlamıyla listede kalır.
+
+### 5.5 Bedeller
+
+- **İptal saati artırabilir** (Ç3): parity'de bir punch'ı düşürmek sonraki rolleri değiştirir. Şube yöneticisine belge gereği
+  anında iptal verilir. Dört göz alternatifi açık konu 14'tedir.
+- **Geçmiş rakamlar değişir.** Parity'ye geçen bir işletmenin geçmiş haftaları da yeniden okunur ve rakamları değişir. Bu bir
+  kez duyurulur; öncesinde gölge ölçümle sayılır (plan M17-37).
+- **Kademe düzenlemesi geçmişi kovalayabilir** (açık konu 4).
+- **İki algoritma.** Geçiş sırasında kodda iki algoritma birlikte durur. Bütün işletmeler geçince zincir okuyucusu kaldırılır.
+- **GDPR yükü artar.** Q13'ün anonimleştirmesi ve işletme silmesi (M16-61) yeni kişisel alanları kapsamalıdır.
+- **Kesişen değişiklik.** Panelin her yüzeyi yönetici kapsamını uygulamak zorundadır.
+- **Hacim büyük.** Plan 51 kart; ölçek M16'ya yakın.
+- **Faz ADR'leri.** Bir faz yeni bir güvenlik sınırı ya da şema kararı getirirse (ör. kapsam ve izin matrisi, kilit görüntüsü,
+  Faz F'nin veri sahipliği), o faz kendi ADR'siyle başlar. Numara faz açılırken okunur.
+
+---
+
+## 6. Yayın (öneri, karar değil)
+
+- **Anahtar.** Parity'ye geçiş işletme başına tek bir anahtarla olur.
+- **Tek fonksiyon.** Anahtarı bütün okuyucular aynı tek fonksiyondan sorar: panel raporu, anomali, CSV, `/v1/timesheets`,
+  Saatlerim, Work Hours, Overtime. Böylece bir işletmede eski ve yeni sayılar aynı anda görünmez.
+- **Açmadan önce:** gölge ölçüm.
+- **Açılış günü:** panel duyurusu ve entegrasyon rehberine not. Rehber notu, dış tüketicilere en az bir bordro dönemi önceden
+  verilir.
+- **Biçim.** Seçenekler ve öneri plan M17-32'de.
+
+---
+
+## 7. Kullanıcının kararıyla elenen alternatifler
+
+| Alternatif | Neden elendi |
+|---|---|
+| Zincir kalır, Work Hours zinciri okur | K1 |
+| Parity yalnız Work Hours'ta (iki algoritma) | K1; ADR 0046; HR-REF §4.7/10 |
+| İş günü kayıtta donar, ayrıca bir yeniden atama kaydı | K2 |
+| Arşiv tek yönlü kalır, yeniden işe alım yeni satırdır | K3 |
+| Rozetler palet tonları ve desenle çizilir | K4 |
+| PDF yerine yazdırma sayfası (print CSS) | K5 |
+| Asgari kişisel veri (kimlik ve pasaport numarası tutulmaz) | K6 |
