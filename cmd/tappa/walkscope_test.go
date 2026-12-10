@@ -32,6 +32,7 @@ var walkScopeListed = map[string]string{
 	"internal/adminauth/rowsession_test.go:TestOpenRowSession_HasItsTwoCallersAndTheOldInsertNone":        "subtrees: internal, cmd",
 	"internal/adminauth/signupclaim_test.go:TestClaimSignup_HasNoCallerOutsideTheProof":                   "subtrees: internal, cmd",
 	"internal/config/secretfields_test.go:readInternalTree":                                               "a subtree: internal (its one caller)",
+	"internal/db/adminscope_test.go:asGoStrings":                                                          "subtrees: internal, cmd, web, docs",
 	"internal/db/execmodetypes_test.go:constrainedProductFiles":                                           "skips every directory holding a go.mod file, which a nested checkout of this module does (T87 measured it)",
 	"internal/handler/api/suspension_db_test.go:TestSuspension_NoWorkerOrTriggerReadsIt":                  "subtrees: internal/webhook, internal/invite",
 	"internal/handler/brandupload_test.go:TestBrandUpload_TheGateIsBuiltOnceWithTheRulesSlots":            "subtrees: internal, cmd",

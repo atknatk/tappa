@@ -615,6 +615,16 @@ var (
 	ErrDepartmentInUse = errors.New("tenant: that department is still in use")
 )
 
+// ErrVenueInManagerScope: a manager's location scope names the venue (M17-03, ADR 0052 Ç1), so the
+// scope table's ON DELETE RESTRICT key refused the removal. A deleted branch must never leave its
+// manager seeing "everything"; the owner takes the venue out of that scope first. Its own word,
+// because the screen's count does not see scopes and "something was added while you were looking"
+// would be false.
+var ErrVenueInManagerScope = errors.New("tenant: that venue is in a manager's location scope")
+
+// venueScopeKey is migration 00122's key from admin_user_scopes to locations.
+const venueScopeKey = "admin_user_scopes_location_fk"
+
 // Audit actions for removal. Same vocabulary shape as the four above.
 const (
 	ActionLocationDeleted   = "location.deleted"
@@ -830,6 +840,9 @@ func (v *Venues) DeleteVenue(ctx context.Context, c DeleteCommand) error {
 				return ErrUnknownVenue
 			}
 			if isForeignKeyViolation(err) {
+				if isConstraint(err, venueScopeKey) {
+					return ErrVenueInManagerScope
+				}
 				return ErrVenueInUse
 			}
 			return fmt.Errorf("delete venue: %w", err)
@@ -919,6 +932,12 @@ func (v *Venues) DeleteDepartment(ctx context.Context, c DeleteCommand) error {
 func isForeignKeyViolation(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23503"
+}
+
+// isConstraint reports whether err is a PostgreSQL error naming constraint.
+func isConstraint(err error, constraint string) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.ConstraintName == constraint
 }
 
 // VenueCommand is a create or an update. The zero ID means "create".

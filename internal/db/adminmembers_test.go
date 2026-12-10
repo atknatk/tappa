@@ -13,6 +13,7 @@ package db
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -43,8 +44,10 @@ func amContractB(t *testing.T, ctx context.Context, tx pgx.Tx) {
 // business's ONLY owner; the unlink goes through both before contract B (the row unlinked, still
 // 'active' -- the business keeps a refused owner the contract precondition counts apart, §5.12) and
 // after (the row disabled: the business has NO active owner left, and that is allowed -- the person's
-// own decision). And no trigger on admin_users other than 00069's credential guard exists: an
-// invariant trigger added later must come with its definer exception and this list.
+// own decision). And no trigger on admin_users other than 00069's credential guard and 00122's mode
+// trigger exists: an invariant trigger added later must come with its definer exception and this list.
+// 00122's (M17-03) refuses nothing -- it only writes NEW.scope_mode / NEW.scope_gen (an owner 'all', a
+// revived manager 'locations') -- so the definer's unlink below goes through it, as it must.
 func TestAdminMembers_TheDefinersUnlinkIsNotStoppedByTheLastOwnerRule(t *testing.T) {
 	ctx, tx := opTx(t)
 	var triggers []string
@@ -56,9 +59,10 @@ func TestAdminMembers_TheDefinersUnlinkIsNotStoppedByTheLastOwnerRule(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(triggers) != 1 || triggers[0] != "admin_users_identity_credentials" {
-		t.Fatalf("admin_users carries the triggers %v, want only admin_users_identity_credentials -- a last-owner "+
-			"trigger must not stop tappa_identitydefiner's unlink (ADR 0031 §5.2, M14-16)", triggers)
+	if !slices.Equal(triggers, []string{"admin_users_identity_credentials", "admin_users_scope_mode_follows_role"}) {
+		t.Fatalf("admin_users carries the triggers %v, want only admin_users_identity_credentials and "+
+			"admin_users_scope_mode_follows_role (00122, which refuses nothing) -- a last-owner trigger must not stop "+
+			"tappa_identitydefiner's unlink (ADR 0031 §5.2, M14-16)", triggers)
 	}
 
 	for _, contract := range []bool{false, true} {

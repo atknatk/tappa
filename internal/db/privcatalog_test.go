@@ -256,7 +256,13 @@ SELECT line FROM (
 // (M16-20) gives tappa_app SELECT and UPDATE on live_qr_displays.last_seen_at; 00115 -- M16-23, ADR
 // 0026 Bedel 3 -- added activation_requests (the RLS five; tappa_app's column lists: SELECT every
 // column, INSERT seven, UPDATE the five state columns, no DELETE) and its INVOKER one-way trigger
-// function (execute=-); no resolver, no other role
+// function (execute=-); no resolver, no other role; 00122 -- M17-03, ADR 0052 Ç1 -- added
+// admin_user_scopes (the RLS five; tappa_app SELECT every column, INSERT four -- never id, scope_gen or
+// created_at --, table-level DELETE, no UPDATE), its INVOKER generation trigger function and
+// admin_users' INVOKER mode trigger function (execute=- both), and admin_users.scope_mode / scope_gen to
+// tappa_app's SELECT line and scope_mode alone to its UPDATE line; no other role reaches either (the
+// identity definer's and the resolvers' lines are unchanged), and unlinked_at stays outside tappa_app's
+// SELECT
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -313,9 +319,11 @@ column admin_sessions tappa_identitydefiner INSERT tenant_id,admin_user_id,token
 column admin_sessions tappa_identitydefiner SELECT id,tenant_id,admin_user_id,token_hash,revoked_at,authenticated_at
 column admin_sessions tappa_identitydefiner UPDATE revoked_at
 column admin_sessions tappa_resolver SELECT id,tenant_id,admin_user_id,token_hash,revoked_at,authenticated_at
+column admin_user_scopes tappa_app INSERT tenant_id,admin_user_id,location_id,created_by
+column admin_user_scopes tappa_app SELECT id,tenant_id,admin_user_id,location_id,scope_gen,created_by,created_at
 column admin_users tappa_app INSERT id,tenant_id,full_name,email,password_hash,role,status
-column admin_users tappa_app SELECT id,tenant_id,full_name,email,password_hash,role,status,created_at,last_login_at,identity_id
-column admin_users tappa_app UPDATE full_name,password_hash,role,status,last_login_at
+column admin_users tappa_app SELECT id,tenant_id,full_name,email,password_hash,role,status,created_at,last_login_at,identity_id,scope_mode,scope_gen
+column admin_users tappa_app UPDATE full_name,password_hash,role,status,last_login_at,scope_mode
 column admin_users tappa_identitydefiner INSERT tenant_id,full_name,email,password_hash,role,identity_id,linked_via,linked_at
 column admin_users tappa_identitydefiner SELECT id,tenant_id,email,password_hash,role,status,created_at,identity_id,linked_via,linked_at,unlinked_at
 column admin_users tappa_identitydefiner UPDATE email,password_hash,status,last_login_at,identity_id,linked_via,linked_at,unlinked_at
@@ -459,6 +467,8 @@ extension citext schema=public
 extension pgcrypto schema=public
 extension plpgsql schema=pg_catalog
 function activation_requests_state_is_one_way() owner=tappa_owner definer=false execute=-
+function admin_user_scopes_take_the_generation() owner=tappa_owner definer=false execute=-
+function admin_users_scope_mode_follows_role() owner=tappa_owner definer=false execute=-
 function admin_users_guard_identity_credentials() owner=tappa_owner definer=false execute=-
 function api_keys_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_devices_revocation_is_one_way() owner=tappa_owner definer=false execute=-
@@ -593,6 +603,7 @@ rel admin_identity_verifications r owner=tappa_owner rls=enable,force
 rel admin_invites r owner=tappa_owner rls=enable,force
 rel admin_signup_claims r owner=tappa_owner rls=enable,force
 rel admin_sessions r owner=tappa_owner rls=enable,force
+rel admin_user_scopes r owner=tappa_owner rls=enable,force
 rel admin_users r owner=tappa_owner rls=enable,force
 rel api_idempotency r owner=tappa_owner rls=enable,force
 rel api_keys r owner=tappa_owner rls=enable,force
@@ -649,6 +660,7 @@ superuser tappa_owner
 table admin_identity_events tappa_identitydefiner DELETE
 table admin_identity_verifications tappa_identitydefiner DELETE
 table admin_signup_claims tappa_identitydefiner DELETE
+table admin_user_scopes tappa_app DELETE
 table admin_sessions tappa_app SELECT
 table api_idempotency tappa_app DELETE
 table app_request_nonces tappa_app DELETE

@@ -15,6 +15,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -271,6 +272,9 @@ type Manager struct {
 	// gate is the process-wide ceiling on password work (workgate.go, backlog T86), shared with
 	// Resets, SignupClaims and AdminInvites through WithWorkGate.
 	gate *WorkGate
+	// scopeFn is Verify's scope read (nil = ReadScope). It exists so a test can make the read fail and
+	// see the request end as ErrScopeUnavailable, never as "all" (M17-03). Production never sets it.
+	scopeFn func(ctx context.Context, tx pgx.Tx, tenantID, adminUserID uuid.UUID) (permission.Scope, error)
 }
 
 // New builds a Manager. It refuses a wrong-sized HMAC key rather than degrading:
@@ -976,6 +980,12 @@ type Resolved struct {
 	// TestVerify_CarriesTheSuspensionTheStatementReturned (the mapping) and
 	// TestPanelSuspensionDB_TheNextPostOfTheSameSessionIsRefused (end to end).
 	Suspended *Suspension
+	// Scope is the membership's scope (M17-03, ADR 0052 Ç1), read by ReadScope in the same tenant
+	// transaction right after TouchAdminSession proved the session. A read that failed never reaches
+	// here: Verify answers ErrScopeUnavailable (a 503), so a Resolved always carries a scope the
+	// database returned -- an owner's 'all', a head-office manager's 'all', or a branch manager's
+	// 'locations' with its current locations (possibly none). Applying it is M17-04's.
+	Scope permission.Scope
 }
 
 // Suspension is a suspended business's two columns (tenants.suspended_at and
@@ -1076,14 +1086,33 @@ func (m *Manager) Verify(ctx context.Context, t Token) (Resolved, error) {
 		return Resolved{}, ErrNoSession
 	}
 
-	var row store.TouchAdminSessionRow
+	var (
+		row   store.TouchAdminSessionRow
+		scope permission.Scope
+	)
 	err = m.data.WithTenant(ctx, rs.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var e error
 		row, e = store.New(tx).TouchAdminSession(ctx, store.TouchAdminSessionParams{
 			ID: rs.ID, TenantID: rs.TenantID,
 		})
-		return e
+		if e != nil {
+			return e
+		}
+		// THE SCOPE, AFTER THE SESSION IS PROVED, IN THE SAME TRANSACTION (M17-03): an ordinary RLS read
+		// as tappa_app in the session's tenant. Its failure is its own class -- a 503 -- checked before
+		// pgx.ErrNoRows below, so a scope that cannot be read is never "not signed in" and never "all".
+		read := m.scopeFn
+		if read == nil {
+			read = ReadScope
+		}
+		if scope, e = read(ctx, tx, rs.TenantID, row.AdminUserID); e != nil {
+			return scopeUnavailable(e)
+		}
+		return nil
 	})
+	if errors.Is(err, ErrScopeUnavailable) {
+		return Resolved{}, fmt.Errorf("adminauth: verify: %w", err)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Revoked between the two statements, or the admin is no longer active.
 		return Resolved{}, ErrNoSession
@@ -1101,6 +1130,7 @@ func (m *Manager) Verify(ctx context.Context, t Token) (Resolved, error) {
 		TenantName:   row.TenantName,
 		switchBucket: m.switchBucketOf(row.IdentityID),
 		Suspended:    suspensionOf(row.SuspendedAt, row.SuspensionReason),
+		Scope:        scope,
 	}, nil
 }
 

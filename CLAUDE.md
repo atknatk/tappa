@@ -89,6 +89,10 @@ internal/liveqr/      canlı QR ekranı (ADR 0045 §2.5, M16-20): eşleşme kodu
                       anahtarlarla (HMAC-SHA256). Plaket kriptografisi DEĞİL. Karar vermez, log yazmaz.
 internal/adminauth/   panel yöneticisinin kimliği ve oturumu (ADR 0031); kimlik tablolarına
                       yalnız `identity_*` / `resolve_identity_*` ile gider
+internal/permission/  panelin sabit izin matrisi (M17-03, ADR 0052 Ç1): saf `Decide(actor, act, target) → Decision`;
+                      rol × kip (`all`|`locations`) × kapsam × eylem; kapalı eylem kümesi, kişi başına ek yetki yok.
+                      DB/HTTP bilmez; bilinmeyen rol/kip/eylem ve kapsam dışı hedef reddedilir. Handler'lara
+                      uygulanması M17-04'ün; ADR 0037 öz-karar kuralı matrisin üstündedir (M17-49).
 internal/operatorauth/ platform operatörü kimliği (ADR 0020): parola, TOTP, oturum,
                       çerez, limiter. Tenant kapsamsız; DB'ye yalnız op_* ile gider.
 internal/store/       sqlc ÜRETİMİ — elle dokunma
@@ -145,6 +149,8 @@ internal/sandbox/     sandbox simülasyonu (M11 API-11): `POST /v1/sandbox/taps`
                       sandbox`) import eder; ikizi `nosandbox.go` — prod derlemesinde yoktur (ADR 0028 §11).
 internal/db/virtualtags.go  sanal plaket izin listesi: sandbox'ta her çözümleme ve her eklemede gerçek
                       NXP UID'si (`0x04…`) reddedilir; prod/dev'de kapalı (ADR 0028 §11).
+internal/db/adminscope.go  kip ve kapsam yazmaları (ham SQL; yüklem `resolve_admin_owners_by_tenant` + hedef≠aktör + hedef
+                      yönetici); tek okuyucu `db/queries/adminscopes.sql` → `ReadAdminScope` (yalnız güncel nesil).
 deploy/sandbox/       sandbox manifestleri — UYGULANMADI (alan adı yok); adımlar deploy/README.md.
   — aşağıdakiler HENÜZ YOK, M11'de doğacak (ADR 0027/0028) —
 internal/db/holding.go  kapalı listedeki holding_* çağrıları, elle ve tipli (resolve.go

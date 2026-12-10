@@ -895,6 +895,13 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// them. The walk sets them aside first, inside the same rolled-back transaction.
 			down = qrLiveRowsSetAsideSQL + "\n" + down
 		}
+		if n == adminScopeMigration {
+			// M17-03: 00122's Down refuses while a membership is 'locations' or a scope row exists, and
+			// a revival another package's test commits (an invitation's acceptance of a refused manager)
+			// leaves a 'locations' row. The walk sets them aside first, inside the same rolled-back
+			// transaction.
+			down = adminScopeSetAsideSQL + "\n" + down
+		}
 		if n == clientMigration {
 			// M16-04: 00109's Down refuses while a row carries a client, and the tap page writes one on
 			// every row other packages' tests commit -- set aside the same way (clSetAside's statements).

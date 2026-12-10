@@ -330,6 +330,19 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Update: "decision,decided_at,decided_by,withdrawn_at,collected_at",
 		},
 	},
+	// 00122 (M17-03, ADR 0052 Ç1): a manager's location scope. tappa_app reads every column (scope_gen
+	// because the one reader compares it with the manager's), inserts a row by naming its tenant, manager,
+	// location and writer (id, scope_gen and created_at are the database's -- the generation trigger
+	// stamps scope_gen, clock_timestamp() created_at), deletes rows (a scope is set again by replacing
+	// its rows; each delete statement carries the owners' predicate), and never updates. No other role --
+	// the identity definer and the resolvers included -- reaches it.
+	"admin_user_scopes": {
+		"tappa_app": {
+			Select: "id,tenant_id,admin_user_id,location_id,scope_gen,created_by,created_at",
+			Insert: "tenant_id,admin_user_id,location_id,created_by",
+			Delete: true,
+		},
+	},
 	// 00052 (M11 API-4, ADR 0028 §1, §8): the Idempotency-Key ledger. tappa_app reads it, claims a
 	// key by naming the tenant, the API key, the idempotency key and the request hash, writes the
 	// result into status and result_ref alone, and deletes the expired rows (the lazy delete).
@@ -565,6 +578,13 @@ var m11Columns = []m11Column{
 	{"admin_users", "linked_via", map[string]string{"tappa_identitydefiner": "SIU"}},
 	{"admin_users", "linked_at", map[string]string{"tappa_identitydefiner": "SIU"}},
 	{"admin_users", "unlinked_at", map[string]string{"tappa_resolver": "S", "tappa_identitydefiner": "SU"}},
+	// 00122 (M17-03, ADR 0052 Ç1): the membership's scope mode and generation. tappa_app reads both (the
+	// one reader) and writes the mode alone, by name (admin_users has no table-level privilege for it --
+	// 00017, 00069); the generation's one writer is the mode trigger. No INSERT: a new membership takes the
+	// DEFAULT. The identity definer revives a row without naming either (the trigger changes NEW, which
+	// takes no privilege) -- ADR 0031's matrix does not widen; no resolver reads them.
+	{"admin_users", "scope_mode", map[string]string{"tappa_app": "SU"}},
+	{"admin_users", "scope_gen", map[string]string{"tappa_app": "S"}},
 	// 00069 (M14-03, R15): the instant of the session's password proof. admin_sessions hands
 	// tappa_app SELECT table-wide (00006) and UPDATE only on last_used_at and revoked_at (00011):
 	// never on this one. 00071 (M14-04, the orchestrator's decision on M14-03's audit) narrows
@@ -674,6 +694,11 @@ var m11Functions = map[string]m11FunctionACL{
 	// 00115 (M16-23): the activation request's one-way trigger function, EXECUTE in its owner alone,
 	// body asserting TG_RELID.
 	"activation_requests_state_is_one_way()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00122 (M17-03, ADR 0052 Ç1): the mode trigger on admin_users and the generation trigger on
+	// admin_user_scopes -- SECURITY INVOKER trigger functions (they change NEW; the second reads the
+	// manager's row as the writer, under RLS), EXECUTE in their owner alone, bodies asserting TG_RELID.
+	"admin_users_scope_mode_follows_role()":   {owner: "tappa_owner", execute: "tappa_owner"},
+	"admin_user_scopes_take_the_generation()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00071 (M14-04, ADR 0031 §5.2): the identity resolver (md.7's shape, tappa_resolver's) and the
 	// first four of the closed identity_* list -- EXECUTE to tappa_app alone
 	// (identitycatalog_test.go pins the signatures; identity_reconcile, M14-06b, is the one whose

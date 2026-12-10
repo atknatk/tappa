@@ -1006,10 +1006,27 @@ func (a *AdminAuth) protectWritingThroughSuspension() func(http.Handler) http.Ha
 // asks; not telling OURSELVES would mean an outage looking like a wave of expired
 // sessions.
 func (a *AdminAuth) requireLogin(w http.ResponseWriter, r *http.Request) {
+	if a.scopeUnavailable(w, r) {
+		return
+	}
 	if err := httpx.AdminOf(r).Err; err != nil {
 		a.log.Error("panel: could not resolve the admin session", "err", err)
 	}
 	a.redirect(w, adminLoginPath)
+}
+
+// scopeUnavailable answers a request whose session was proved but whose scope could not be read
+// (adminauth.ErrScopeUnavailable, M17-03, ADR 0052 Ç1): a 503 and the read-failure page, before any
+// handler ran -- never the sign-in page (an outage must not read as a lost password) and never the
+// request served as if the person could see everything. It reports whether it answered.
+func (a *AdminAuth) scopeUnavailable(w http.ResponseWriter, r *http.Request) bool {
+	err := httpx.AdminOf(r).Err
+	if !errors.Is(err, adminauth.ErrScopeUnavailable) {
+		return false
+	}
+	a.log.Error("panel: could not read the admin's scope", "err", err)
+	a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+	return true
 }
 
 // The failure screens. problemAdminRestart is ONE value used for several internal
@@ -1181,6 +1198,9 @@ func (a *AdminAuth) loginPageSignedIn(w http.ResponseWriter, r *http.Request) {
 // loginPageWithoutSession is LoginPage's answer to a panel cookie that did not
 // resolve to a live session. See LoginPage for the dead-cookie and outage rows.
 func (a *AdminAuth) loginPageWithoutSession(w http.ResponseWriter, r *http.Request) {
+	if a.scopeUnavailable(w, r) {
+		return
+	}
 	if err := httpx.AdminOf(r).Err; err != nil {
 		a.log.Error("panel: could not resolve the admin session on the sign-in page", "err", err)
 	} else {

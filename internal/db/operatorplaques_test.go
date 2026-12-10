@@ -223,6 +223,10 @@ var opAtVersionSkips = map[int]string{
 		"ACCESS EXCLUSIVE on tenants (DROP COLUMN)",
 	117: "tenants.staff_hours_weeks, its CHECK and tappa_app's UPDATE on it (M16-30) -- no operator object; its Down " +
 		"takes ACCESS EXCLUSIVE on tenants (DROP COLUMN)",
+	122: "admin_users.scope_mode / scope_gen, admin_user_scopes and their two trigger functions (M17-03) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on the table, admin_users, locations and tenants (the DROPs' keys and " +
+		"the column drops) and refuses while a membership is 'locations' or a scope row exists -- a revival another " +
+		"package's test commits makes one",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

@@ -122,6 +122,18 @@ type AdminUser struct {
 	LinkedVia    *string
 	LinkedAt     *time.Time
 	UnlinkedAt   *time.Time
+	ScopeMode    string
+	ScopeGen     int64
+}
+
+type AdminUserScope struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	AdminUserID uuid.UUID
+	LocationID  uuid.UUID
+	ScopeGen    int64
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
 }
 
 type ApiIdempotency struct {

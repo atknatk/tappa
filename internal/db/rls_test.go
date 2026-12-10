@@ -63,7 +63,10 @@ import (
 // (00111, M16-19) in liveqrdisplays_test.go (TestRLS_LiveQRDisplays_TenantIsolation), and
 // activation_requests (00115, M16-23) in activationrequests_test.go
 // (TestRLS_ActivationRequests_TenantIsolation), in the same filterless shape with a positive control
-// and an RLS-off control.
+// and an RLS-off control. admin_user_scopes (00122, M17-03) has its own in adminscope_test.go
+// (TestRLS_AdminUserScopes_TenantIsolation): filterless, with a positive control (A reads its own row),
+// a no-context read (0 rows), the owner-side premise that both tenants' rows exist, and the WITH CHECK
+// measured with the generation trigger set aside.
 
 // ---------------------------------------------------------------- pools -----
 

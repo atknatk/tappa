@@ -189,6 +189,10 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   dalında anar; **doğrulanamadı**.
 - **Faz ADR'leri:** bir faz yeni bir güvenlik sınırı ya da şema kararı getirirse (ör. Faz A'nın kapsamı ve izin matrisi, Faz D'nin
   kilit görüntüsü ve yayın anahtarı, Faz F'nin veri sahipliği), kendi ADR'siyle başlar. Numara faz açılırken okunur.
+  > **Not (2026-12-10, orkestratör kararı).** Faz A'nın ADR'si **ADR 0052**'dir: Ç1 (kapsam ve izin matrisi, kullanıcı onaylı) ve
+  > içindeki tarihli *"M17-03 uygulama notu (2026-12-10)"*. Faz A'nın sonraki kartları (M17-49, M17-50, M17-51, M17-04 … M17-11)
+  > uygulama kararlarını ADR 0052'ye tarihli not olarak ekler; ayrı bir Faz A ADR'si açılmaz. Faz D ve Faz F kendi ADR'lerini bu
+  > kurala göre açar.
 - **Migration:** `main`'in son migration'ı **00117**. M16 Faz H planı (`m16-mobil.md` *"Migration ve ADR numaraları"*)
   **00118–00121**'i ayırmış durumda, ayrıca commit anında numara alacak iki kart var (M16-61, koşullu M16-56).
   - Bu yüzden M17'nin migration'larına burada **numara verilmez**. Aşağıdaki tablo içerik önerisidir.
@@ -196,10 +200,20 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
     `for b in $(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes); do git ls-tree -r --name-only $b -- db/migrations; done | sort -u | tail -3`.
   - Depo goose'u `-allow-missing` olmadan koşar; yürütme sırası numara sırasıdır.
 - **Q numaraları:** M17'nin soruları `open-questions.md`'de **Q60–Q83**'tür (M17-01, 2026-12-09); *Açık sorular* #N = Q(59+N).
+  **Q84** = #25 (2026-12-10, M17-03 ikinci denetim turu).
+
+> **Kart düzeltmesi (2026-12-10, M17-03 uygulaması sırasında).** M17-03'ün migration'ı **`00122_scope_managers_to_locations.sql`**
+> (ölçüm: bütün yerel ve uzak dallarda son dosya `00117`; M16 Faz H **00118–00121**'i ayırmış — kullanılmadı). **Sıra kısıtı:**
+> depo goose'u `-allow-missing` olmadan koşar. M17 Faz A M16 Faz H'den **önce** `main`'e girerse veritabanı 00122'de olur ve
+> Faz H'nin 00118–00121'i sonradan uygulanamaz → birleştirme anında Faz H'nin (ya da M17'nin) dosyaları yeniden numaralanır.
+> Commit anında numara alacak M16-61 ve koşullu M16-56 da aynı ölçümü yapar. Aşağıdaki tablonun M17-03 satırı nesil sayacına
+> göre güncellendi (`scope_epoch` → `scope_gen bigint NOT NULL DEFAULT 0`; M17-03 kartının düzeltmesi); `Down` tabloda
+> yazıldığı gibidir (`locations` kipli satır ya da kapsam satırı varken reddeder; 2026-12-10 denetiminden beri ayrıca süper
+> kullanıcı ya da BYPASSRLS olmayan bir koşucuyu en başta reddeder).
 
 | Kart | İçerik (öneri) | `Down` |
 |---|---|---|
-| M17-03 | `admin_users.scope_mode` (`all` \| `locations`, `NOT NULL DEFAULT 'all'`; mevcut satırlar `all`) ve `scope_epoch` (`NOT NULL DEFAULT '-infinity'`); `tappa_app`'e `SELECT (scope_mode, scope_epoch)`, `UPDATE (scope_mode)`; `CHECK (role <> 'owner' OR scope_mode = 'all')`; `BEFORE INSERT OR UPDATE OF role, unlinked_at, scope_mode` tetikleyicisi: sahibe `all`, canlanan yöneticiye `locations` + `scope_epoch`, `all` → `locations` geçişinde yeni `scope_epoch`; kapsam tablosu (`admin_users` satırı × lokasyon, lokasyon FK `ON DELETE RESTRICT`; `created_at` yalnız DB varsayılanı `clock_timestamp()`, INSERT yetkisinin dışında). Kimlik tanımcısına yetki verilmez. "Son satır" tetikleyicisi yoktur | `locations` kipli satır ya da kapsam satırı varsa reddeder |
+| M17-03 | `admin_users.scope_mode` (`all` \| `locations`, `NOT NULL DEFAULT 'all'`; mevcut satırlar `all`) ve `scope_gen` (`bigint NOT NULL DEFAULT 0`, nesil sayacı — M17-03 kart düzeltmesi); `tappa_app`'e `SELECT (scope_mode, scope_gen)`, `UPDATE (scope_mode)`; `CHECK (role <> 'owner' OR scope_mode = 'all')`; `BEFORE INSERT OR UPDATE OF role, unlinked_at, scope_mode` tetikleyicisi: sahibe `all`, canlanan yöneticiye `locations` + yeni nesil, `all` → `locations` geçişinde yeni nesil; kapsam tablosu (`admin_users` satırı × lokasyon × nesil, satırın neslini tetikleyici yazar, lokasyon FK `ON DELETE RESTRICT`; `created_at` yalnız DB varsayılanı `clock_timestamp()`, INSERT yetkisinin dışında). Kimlik tanımcısına yetki verilmez. "Son satır" tetikleyicisi yoktur | `locations` kipli satır ya da kapsam satırı varsa reddeder |
 | M17-04 | `ALTER TABLE admin_users ALTER COLUMN scope_mode SET DEFAULT 'locations'` (şube yöneticisinin doğabildiği kartta) | varsayılanı `all`'a döndürür; durumdan ve `unlinked_at`'ten bağımsız herhangi bir `locations` kipli satır varken reddeder. Bu bir **kemerdir**: `Down` mevcut satırları değiştirmez, sızıntının kaynağı eski binary'dir (kontrol M17-11'in binary geri alma ön koşulu) |
 | M17-49 | ADR 0037 T148-1: `employees.admin_user_id` (sıcak tablo başına ayrı dosya, FK `NOT VALID`/`VALIDATE`, `CONCURRENTLY` indeks), bağ izi tetikleyicileri, karar tetikleyicileri (`transaction_reviews`, `punch_claim_decisions`, `transactions` manuel `BEFORE INSERT … WHEN (NEW.channel = 'manual')`). Manuel tetikleyici, yazanın kipi `locations` ise `ok`'u da, `site_tenant_id IS NOT NULL` satırı da (`flag` olsa bile) reddeder; bağlı merkez yöneticinin (`role = 'manager'`; bağlı sahip değil) kendi `site_tenant_id IS NOT NULL` manuel satırını her kipte reddeder (*Açık sorular* #6 → (a), kullanıcı kararı 2026-12-09); `site_tenant_id IS NOT NULL AND verdict = 'flag'` olan her satırı reddeder (türetme: holding'de beklemeye gönderme yok). Öz-kart kemeri: `employees`'te iki tetikleyici (INSERT ve UPDATE ayrı), ödeme dönemi tablosunda bağı fonksiyon arar | öneri (ADR 0037'de yazılı değil): bağ varken reddeder |
 | M17-50 | `tappa_check_transaction_review`'ın yeni tanımı. Manuel satırda üç kural: karar veren `role='owner'` ya da `scope_mode='all'` olmalı; dört göz (`entered_by ≠ reviewer_id`); tek istisna: yazan sahipse ve başka uygun onaylayıcı (başka bir `resolve_admin_owners_by_tenant` sahibi ya da aktif `all` yönetici) yoksa karar verebilir (`self_reviewed_own_entry` — kullanıcı kararı, 2026-12-09). `tappa_check_punch_claim_decision`'ın yeni tanımı: talep onayında karar veren `role='owner'` ya da `scope_mode='all'` olmalı; ret her kipte (#7 → (a), kullanıcı kararı 2026-12-09) | önceki tanımları birebir geri koyar |
@@ -245,7 +259,7 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
 | Kademe düzenlemesi kilitli haftaları sessizce yeniden kovalar | kilidin anlamı çöker | kademe tarihlidir (kullanıcı kararı 2026-12-09, ADR 0052 K2): değişiklik *"bu günden itibaren"* kırılma noktası, geçmiş kaymaz; erim kontrolü kademe yazmalarına da uygulanır (M17-28) |
 | Şube yöneticisi, manuel `flag` yazıcısından önce doğar | şube yöneticisi `ok` yazar, "şube ekler, merkez onaylar" boşa çıkar | M17-49…M17-51 M17-04'ten önce (Faz A); M17-49 ve M17-50 tek sevk; varsayılan `locations` M17-04'te |
 | İptal parity'de saati artırır | şube yöneticisi bir molayı iptal ederek saati büyütebilir | belge gereği anında iptal; dört göz alternatifi açık soru (ADR 0052 açık konu 14); iptal `audit_log`'da ve geçmiş görünümünde; öz-iptal reddi |
-| Kapsam satırının yokluğu "her şey" okunur ya da canlanan yönetici eski kapsamla döner | şube yöneticisi merkez olur | açık kip `all` \| `locations` (`locations` + sıfır satır = hiçbir şey); canlanmada `locations` + `scope_epoch`; lokasyon FK `RESTRICT`; kapsam okuma hatası 503 (M17-03, M17-04) |
+| Kapsam satırının yokluğu "her şey" okunur ya da canlanan yönetici eski kapsamla döner | şube yöneticisi merkez olur | açık kip `all` \| `locations` (`locations` + sıfır satır = hiçbir şey); canlanmada `locations` + yeni nesil (`scope_gen`, M17-03 kart düzeltmesi); lokasyon FK `RESTRICT`; kapsam okuma hatası 503 (M17-03, M17-04) |
 | Holding manuel satırının kararı sahaya sızar | sahanın `site_punches`'ında işverenin kararı | şube yöneticisi holding manuel satırı yazmaz; bağlı merkez yöneticisi kendi holding kaydını giremez (*Açık sorular* #6 → (a), kullanıcı kararı 2026-12-09); holding'de beklemeye gönderme yok (türetme — ADR 0052 Ç2 ve tabandaki açık konu 16 bağı) — bekleyen holding manuel satırı doğmaz; iki katman (M17-49, M17-50) |
 | Holding satırının iptali sahaya yansımaz | işveren ve saha farklı saat görür | holding satırı (`site_*` dolu) M17'de iptal edilemez (M17-29) |
 | Yeni yönetici merkez doğar | tanımcı kip sütununu anmadan yazar; varsayılan `all` olsaydı her yeni yönetici her şeyi görürdü | göçten sonra varsayılan `locations`, sahip için tetikleyici; "kapsam yok" uyarısı (M17-03, M17-04) |
@@ -419,6 +433,132 @@ CLAUDE.md §5 *"kod bundan sapıyorsa kod yanlıştır"* der. Kodu olmayan bir �
 ## M17-03 — Şubeye bağlı yönetici: kapsam şeması ve izin matrisi
 
 - **Bağımlılık:** M17-01, M17-02 (1. ölçüm)
+
+> **Kart düzeltmesi (2026-12-10, M17-03 uygulaması sırasında).** M17-02 ertelendi — kullanıcı kararı 2026-12-10: bu oturumdan üretime erişim yok; ölçüm Faz A main'e gitmeden önce kullanıcı tarafında koşulur. Tasarım sayıdan bağımsızdır: mevcut yönetici satırları göçte all (bugünkü davranış).
+
+> **Kart düzeltmesi (2026-12-10, M17-03 uygulaması sırasında) — uygulamanın kart metninden ayrıldığı yerler.**
+> - **Nesil sayacı seçildi** (kartın "Kart zaman damgası ile nesil sayacı arasında seçer"i): `admin_users.scope_epoch
+>   timestamptz` yerine `admin_users.scope_gen bigint NOT NULL DEFAULT 0` (+ `CHECK (scope_gen >= 0)`). Tetikleyici nesli
+>   canlanmada ve `all` → `locations` geçişinde bir artırır, başka hiçbir yazmada değiştirmez. Kapsam satırı nesli bir
+>   `BEFORE INSERT` tetikleyicisiyle (`admin_user_scopes_take_the_generation`, INVOKER) yöneticinin satırından alır;
+>   `admin_user_scopes.scope_gen` `tappa_app`'in INSERT yetkisinin dışındadır. Tek okuyucu (`ReadAdminScope`) yalnız
+>   `s.scope_gen = u.scope_gen` satırlarını sayar. Gerekçe: saat geri sıçradığında eski satırlar yeni epoch'un ardına düşüp
+>   yeniden sayılabilirdi (fail-open); aynı mikrosaniyedeki iki `clock_timestamp()` da sıra testini bulanıklaştırırdı.
+>   Aşağıda "`scope_epoch`" geçen her yer `scope_gen` okunur; `created_at` yine yalnız DB varsayılanıdır
+>   (`clock_timestamp()`, INSERT yetkisinin dışında) ama artık bir güvenlik kararının girdisi değildir. ADR 0052 Ç1'e tarihli
+>   not düşüldü.
+> - **Tekillik nesli de sayar:** `UNIQUE (tenant_id, admin_user_id, location_id, scope_gen)`. Kartın üç sütunlu UNIQUE'i,
+>   canlanmadan ya da yeniden şube yapılmadan sonra aynı lokasyonun yeniden verilmesini eski nesildeki (sayılmayan) satırla
+>   çakıştırırdı.
+> - **Kapsam satırı yalnız yöneticiye:** üretim tetikleyicisi sahip hedefli satırı da reddeder (`restrict_violation`);
+>   "owner kapsam satırı taşımaz" DB'de de durur.
+> - **Üç yazma sqlc değil, `internal/db/adminscope.go`'da ham SQL'dir** (`SetAdminScopeMode`, `InsertAdminScopeRow`,
+>   `DeleteAdminScopeRows`): yüklem `resolve_admin_owners_by_tenant`'ı çağırır ve hiçbir sqlc ifadesi bir `resolve_*`
+>   tanımcısını anamaz (`cmd/tappa` `TestResolverAccess_NoSqlcQueryNamesADefiner`); emsal `db.SignInOwners`. Okuyucu
+>   `db/queries/adminscopes.sql`'dedir. Kapalı liste taraması (`TestAdminScope_EveryStatementNamingTheScopeIsListed`) iki
+>   kaynağı birlikte okur: tabloyu anan ya da `scope_mode` yazan her sqlc ifadesi ve her üretim Go dizesi listededir
+>   (okuyucu + üç yazma; silme de listededir), yazmalar yüklemi taşır, hiçbiri `unlinked_at` anmaz. Silmenin yüklemi de
+>   aynıdır (daraltır ama kapsam yönetimi sahibin işidir).
+> - **Ürünün INSERT'i yönetici `all` iken reddeder** (`u.scope_mode = 'locations'` yüklemi): ters sıra ürün yolunda sessizce
+>   düşmez, sıfır satırla geri döner. Nesil mekanizması ham bir INSERT'te de ters sırayı düşürür (iki vaka da testli).
+> - **Sıra cümlesi koda uyduruldu** (`state.md` devri): `adminauth.Scopes.Set` sırası = sahiplerin kilidi
+>   (`LockActiveAdminOwners`) → aktör kilitli sahiplerde mi → hedef satırın kilidi (`LockAdminMember`) → mevcut kapsam
+>   (`ReadScope`) → **önce kip**, sonra hedefin bütün kapsam satırlarının silinmesi, sonra yeni satırlar (her yazmanın kendi
+>   yüklemi çözümleyiciyi kilitlerden **sonra** okur) → geri okuma + tek `audit_log` satırı
+>   (`admin.membership.scope_changed`). Değişmez: çözümleyici kilitten sonra (`TestScopes_TheOwnersAreReadAfterTheirLock`).
+>   Arayüz ve uç bu kartta yoktur; M17-04 `Scopes.Set`'i çağırır.
+> - **"Seçenek" tetikleyicisi seçilmedi.** Aktör işareti M17-05'indir ve henüz yoktur; bu kartta kip ve kapsam yazmalarının
+>   yetkisi yazmanın kendi yüklemindedir ve kapalı liste taramasıyla tek yola bağlıdır. M17-05/M17-49 onu açarsa `state.md`
+>   devrindeki koşullar geçerlidir: yalnız `UPDATE` ve `OLD.scope_mode = 'locations'` (çözümleyicinin `EXECUTE`'u tanımcıda
+>   yok — tanımcı yolu ve kayıt INSERT'i kırılmasın), tanımcı, kayıt, davet ve yeniden bağlama yollarıyla test.
+>   *(Koşullu "açarsa" geçersiz — aşağıdaki denetim turu düzeltmesi, orkestratör kararı 2026-12-10: tetikleyici isteğe bağlı
+>   değildir, sahibi M17-05'tir.)*
+> - **Rol yükselmesinde kapsam temizliği `adminauth.Memberships.Change`'dedir** (handler değil): `MakeOwner` hedef
+>   yöneticiyse rol yazmasından **önce** aynı işlemde `DeleteAdminScopeRows` koşar; tetikleyici rolle birlikte `all` yazar.
+>   Kapsamı olan yöneticinin terfi satırı biten kapsamı (`scope_mode_from`, `scope_locations_from`, `scope_rows_removed`)
+>   taşır; merkez yöneticinin terfi satırı M17-03'ten önceki haliyle bayt bayt aynıdır.
+> - **503:** `Verify` kapsamı `TouchAdminSession`'dan hemen sonra aynı işlemde okur; okuma hatası `ErrScopeUnavailable`'dır
+>   (neden metin olarak taşınır, sarılmaz: `pgx.ErrNoRows` nedeni "oturum yok" okunmasın). Panel kapısı (`requireLogin`) ve
+>   giriş sayfası onu 503 + mevcut okuma hatası sayfasıyla (`problemPanelUnavailable`) karşılar; sıradan bir oturum okuma
+>   hatası bugünkü gibi girişe yönlenir.
+> - **Lokasyon silme cümlesi:** kapsam anahtarı (`admin_user_scopes_location_fk`) `tenant.ErrVenueInManagerScope`'a ve kendi
+>   sözcüğüne (`venue-in-scope`, *"A manager's location scope still names this venue…"*) çevrilir; yarışın *"something was
+>   added"* cümlesi bu durum için yanlıştı. Kapsam satırları (her nesil) anahtarı tutar; `adminauth.Scopes.Set` (M17-04'ün
+>   kapsam yazması) her çağrıda hedefin bütün satırlarını — her nesil — silip yeniden yazar, görünen kapsam aynı olsa bile;
+>   eski nesil satırı silindiyse bu bir değişikliktir ve iz bırakır (denetim turu, aşağıda).
+> - **Matris paketi `internal/permission`'dır** (saf; `Decide(actor, act, target) → Decision`). Tablo hücreleri aynen; iki
+>   kesinleştirme: *"Ödeme tipi oku"* şube yöneticisi için kendi şubesindedir (kapsam her okumada uygulanır; hücredeki ✓
+>   "tip gizlenmez" demektir); *"Punch iptali"* eş mekân satırında herkese ✗ (holding satırı M17'de iptal edilemez —
+>   kullanıcı onaylı 2026-12-09, M17-29).
+> - **`internal/db/triggerexecute_test.go` değişmedi:** o dosya T138'in dokuz fonksiyonudur. Yeni iki tetikleyici
+>   fonksiyonunun `EXECUTE`'u `m11schema_test.go`'nun matrisinde ve `TestAdminScope_TheTriggerFunctionsAreTheOwnersAlone`'da
+>   (T138'in biçimi) sabitlenir.
+> - **CLAUDE.md §3 satırı yapıcı tarafından yazılmadı** (alt ajan CLAUDE.md'yi değiştirmez; önerilen satır rapordadır,
+>   orkestratör/kullanıcı aynı commit'e koyar).
+
+> **Kart düzeltmesi (2026-12-10, M17-03 denetim turu).**
+> - **00122'nin son yetki kontrolü adlı rollere bakar, "tappa_app dışındaki her role" değil.** Üretimde ADR 0048'in iki
+>   BYPASSRLS insan rolü (`tappa_readonly`, `tappa_readwrite`; ADR 0051 §1 madde 15) tablo düzeyi `SELECT` ve her yeni tabloya
+>   `SELECT` veren varsayılan ACL taşır; eski biçim Up'ı orada reddederdi (denetçi ölçtü). Kontrol artık `tappa_app`'in bütün
+>   maddelerini aynen, ayrıca `PUBLIC`, `tappa_resolver`, `tappa_identitydefiner`, `tappa_holdingdefiner` ve `tappa_feedwriter`'ı
+>   sınar (00107/00108/00111/00115 emsali). İki ops rolünün okuması amaçlıdır: tablo da iki sütun da kişisel veri taşımaz, yani
+>   "Kişisel veri" mirası (yalnız kişisel veri tabloları için REVOKE) uygulanmaz. Operatörün iki rolü dosyada adlandırılmaz
+>   (adlandıran migration opAtVersion için operatör migration'ıdır); erişimleri `m11schema_test.go` matrisi ve
+>   `privcatalog_test.go` ile sabittir. Test: `TestAdminScope00122_TheUpRunsBesideTheOpsRoles`.
+> - **Down'ın genişletme kontrolü kör bir koşucuyu reddeder** (00082'nin bekçisi): süper kullanıcı ya da BYPASSRLS olmayan bir
+>   koşucu FORCE RLS altında iki `EXISTS`'te de 0 satır görür ve dolu bir kapsamı düşürürdü; artık `insufficient_privilege` ile
+>   en başta reddedilir. Test: `TestAdminScope00122_TheDownRefusesARunnerThatCannotSeeEveryRow`.
+> - **`Scopes.Set` eski nesil satırlarını da temizler:** canlanma nesli ilerletir ama eski satırlar lokasyonun RESTRICT anahtarını
+>   tutmaya devam eder; görünen kapsamla aynı bir istek artık silme + yeniden yazma yolunu koşar, eski nesil satırı silindiyse tek
+>   normal iz satırını (`rows_removed` ile) yazar, silinmediyse `ErrMemberUnchanged` döner ve hiçbir şey değişmez. Test:
+>   `TestScopes_ASetClearsTheRowsOfAnEarlierGeneration`.
+> - **Kapalı liste taraması genişledi:** `scope_mode` sözcüğünü taşıyan her üretim dizesi (iki parçaya bölünmüş bir `UPDATE`'in
+>   yarısı, `Sprintf`'e verilen sütun adı) ve her sqlc ifadesi, listedeki yazmalar ve tek okuyucu dışında kırmızıdır; kontrol
+>   vakaları testin içindedir.
+> - **Faz A'nın ADR'si ADR 0052'dir — orkestratör kararı (2026-12-10).** Planın kuralı (*"Migration ve ADR numaraları"* →
+>   *"Faz ADR'leri"*) kapsamı ve izin matrisini getiren fazın kendi ADR'siyle başlamasını ister; önceki yapıcı Faz A'yı bu kuraldan
+>   kendi yetkisiyle muaf tutmuştu. Karar: Faz A'nın ADR'si ADR 0052'dir (Ç1, kullanıcı onaylı) ve bu kartın uygulama kararları ADR
+>   0052'nin içinde tarihli **"M17-03 uygulama notu (2026-12-10)"** olarak durur (ADR 0027 GRP-1, ADR 0028 API-2, ADR 0031 M14-16b
+>   emsali; Ç1'deki nesil notu oraya birleşti). Faz A'nın sonraki kartları notlarını oraya ekler; Faz D ve Faz F kendi ADR'lerini açar.
+> - **Kip/kapsam tetikleyicisinin sahibi M17-05'tir — orkestratör kararı (2026-12-10).** Yukarıdaki düzeltmenin *"M17-05/M17-49 onu
+>   açarsa…"* koşulu bu kararla geçersizdir: tetikleyici isteğe bağlı değildir; M17-05'in kabul kriteridir (aktör işaretini ve öz-kart
+>   tetikleyici kalıbını M17-05 kurar ve M17-04'ten önce koşar), M17-04'ün ön koşuludur; M17-49'un notu M17-05'i gösterir.
+
+> **Kart düzeltmesi (2026-12-10, M17-03 ikinci denetim turu).**
+> - **Kapalı liste taraması sağlamlaştı** (`internal/db/adminscope_test.go`): dizeler `dosya:satır:sütun` anahtarlı bir dilimde
+>   toplanır (eski haritada aynı satırdaki ikinci dize ya da başka paketteki aynı adlı sabit birincisini eziyordu); bir dize yalnız
+>   `internal/db/adminscope.go`'da **ve** listedeki adla bir yazmadır; sabit dize birleştirmeleri (`"scope_" + "mode"` dahil) bütün
+>   olarak da taranır; tarama `internal/` ve `cmd/`'ye ek olarak `web/` ve `docs/`'u yürür (ölçüm: `go list -deps ./cmd/...`
+>   bu dört dizinin paketlerini adlar; `test/`'i `cmd/` altındaki hiçbir binary import etmez). Kontroller ve mutasyonlar testin yorumundadır.
+> - **00122'nin Up kontrolünün daraltılmış yarısı** (`PUBLIC` + ürünün dört rolü) eksik fiilleri de sınar (kapsam tablosunda
+>   TRUNCATE, REFERENCES, TRIGGER; iki sütunda INSERT ve REFERENCES) ve olumsuz testini aldı:
+>   `TestAdminScope00122_TheUpRefusesAProductRoleOrPublicThatReachesTheScope` (adlı rollerin `EXISTS`'i, `PUBLIC`'in tablo maddesi
+>   ve `PUBLIC`'in sütun maddesi ayrı ayrı körleştirilince kırmızı; `PUBLIC` vakalarında dört rol yeniden adlandırılır ve fiil
+>   `tappa_app` maddelerinin sınamadığı SELECT'tir). Ops rolleri muafiyeti aynen; `scoped-access.sql`'in yazma yetkileri sorusu
+>   Q84'tedir (açık, M17-04'ü bloklar).
+> - **Zaten var olan kapsamı isteyen reddedilmiş aktör ya da sahip hedef `ErrScopeRefused` alır**, `ErrMemberUnchanged` değil
+>   (`Set` silmeyi her çağrıda koşar): `TestScopes_TheDatabaseRefusesWhatTheMatrixWouldRefuse`'a iki vaka.
+> - **Üçüncü tur (2026-12-10):** M17-05'in kip/kapsam tetikleyicisi şartnamesi rol yolunu kapsayacak biçimde düzeltildi
+>   (`admin_users` kolu `AFTER UPDATE … WHEN (OLD.scope_mode = 'locations' AND NEW.scope_mode = 'all')`, sütun listesiz — yükselt-indir
+>   aklaması; INSERT kolu `created_by = aktör` de ister; `tappa.admin_actor` redline kuralı sıkılaştı); M17-04'ün devri iddiasını
+>   şartnameyle sınırladı, indirmenin kipi sorusunu ve taramanın `web/`'deki etkisini aldı. Up kontrolünün testinde `PUBLIC` sütun
+>   vakası SELECT'e döndü (INSERT'i önce `tappa_app` maddesi cevaplıyordu — ölçüldü), ret mesajı kontrolün kendi cümlesiyle
+>   eşleşir, test `asCanCreateRoles` taşır. Tarama aynı dosyadaki dize sabitlerini de katlar (`asFold`; katlanmayanlar yorumunda).
+>   ADR 0052 uygulama notu madde 2 tetikleyicinin kapsamıyla sınırlandı.
+> - **Dördüncü tur (2026-12-10, yalnız metin):** M17-05'in `admin_users` kolu ikinci koşulu aldı — `NEW.id` aktörse reddeder
+>   (sahip kümesi ifadeden sonra okunduğu için `locations` yöneticisi kendi işaretiyle kendini yükseltip geçerdi); testleri
+>   (öz-yükseltme, aktör + hedef tek ifadede, koşulsuz mutasyon), kalan sınır (aynı işlemde kolun görmediği bir rol yazmasıyla
+>   sahip olmuş aktör — rol yazmasının kendi kapısının işi) ve M17-05'in ölçüp seçeceği `WHEN` genişletme seçeneği yazıldı;
+>   bakım yolu adlandırıldı (`tappa_owner` aynı işlemde `DISABLE`/`ENABLE TRIGGER`, testler `session_replication_role`) ve
+>   M17-04'ün ops çıkışı ona bağlandı. M17-04'ün devri düzeltildi: rol yolunu bugün yalnız `Memberships.Change`'in Go kontrolü
+>   korur, `SetAdminMemberRole` sahip yüklemi taşımaz ve taramadan kaçar. ADR 0052 uygulama notu madde 2'ye *"aktör hedef değildir"*
+>   ve işaretin atıf olduğu (Q84) eklendi; `asFold` yorumu adla çözülen tanımlayıcının kaçırabileceği hâlleri, 00122'nin yorumu
+>   testin sınadığı fiilleri doğru söyler.
+> - **Beşinci tur (2026-12-10, orkestratör, yalnız metin):** tek koşullu eski tarifi taşıyan iki yer (bu kartın *"Seçenek"*
+>   maddesi, M17-49'un devri) M17-05'in iki koşuluna bağlandı; kalan sınıra *"aynı ifadede"* hâli ve testine *"aktör de
+>   `locations` kipindeyken"* eklendi; bakım yolu işaretsiz yazmaların tamamını sayar ve her birine yolunu verir (elle blok ve
+>   M17-05'in üstündeki Down: `DISABLE`/`ENABLE TRIGGER` + commit'ten önce `tgenabled` kontrolü; testlerde DELETE/UPDATE:
+>   `replica`; kapsam satırı INSERT fikstürleri: aktör işareti, çünkü `replica` nesil tetikleyicisini de kapatır).
 - **Kırmızı çizgi:** §4.5, §6 · ADR 0031 (kimlik tabloları değişmez) · ADR 0037
 - **Araç:** agent `tappa-db-migrator` (şema) + yapıcı (matris) · **Mercek: iki**
 - **Commit:** `feat(adminauth): scope a manager to locations behind a fixed permission matrix`
@@ -508,7 +648,8 @@ kodda sabit bir matrisle söylemek.
     - Kapalı liste taraması: `admin_user_scopes`'a INSERT eden ve `scope_mode` yazan her sqlc ifadesi kapalı bir listededir;
       listede olmayan bir yazma kırmızıdır (M17-05'in pozitif listesinin eşi). Tarama ayrıca bu ifadelerin hiçbirinin
       `unlinked_at` anmadığını sınar.
-    - **Seçenek (kart seçer):** aktör işareti (M17-05) geldiğinde kip tetikleyicisi `locations` → `all` geçişini ve kapsam
+    - **Seçenek (kart seçer)** *(geçersiz — biçim ve koşullar M17-05'in kabul kriterindedir; `admin_users` kolu ayrıca aktörün
+      hedefin kendisi olmamasını ister):* aktör işareti (M17-05) geldiğinde kip tetikleyicisi `locations` → `all` geçişini ve kapsam
       satırı INSERT'ini aktör `resolve_admin_owners_by_tenant` kümesinde değilse reddeder. Bu, öz-kart kemerinin (M17-49)
       simetriğidir. Tetikleyici `SECURITY INVOKER`'dır ve panel yazmasında `tappa_app` olarak koşar; gövdesi `admin_users`'ı
       `unlinked_at` ile **sorgulayamaz** (ölçüldü, aşağıda), bu yüzden kümeyi çözümleyiciden alır. Kart seçmezse gerekçesini
@@ -642,6 +783,11 @@ kodda sabit bir matrisle söylemek.
   canlandırmayı görmez (`00085`'in SET listesinde `role` yok).
 
 ## M17-49 — Yönetici ↔ çalışan bağı ve öz-karar engeli (ADR 0037 T148-1/2)
+
+> **Devir notu (2026-12-10, M17-03 denetiminden; orkestratör kararıyla düzeltildi, 2026-12-10).** Öz-kart kemerinin simetriği olan
+> kip/kapsam tetikleyicisi (aktör `resolve_admin_owners_by_tenant` kümesinde değilse — `admin_users` kolunda ayrıca aktör hedefin
+> kendisiyse — `locations` → `all` ve kapsam satırı INSERT'i reddedilir) **bu kartta yazılmaz; sahibi M17-05'tir** (orkestratör kararı 2026-12-10: aktör işaretini M17-05 kurar ve M17-05
+> M17-04'ten önce koşar). Koşulları ve testleri M17-05'in kabul kriterindedir.
 
 - **Bağımlılık:** M17-01, M17-03 (kip sütunu), M17-05 (öz-kart alanları ve aktör işareti). #6 ve #7 cevaplandı (2026-12-09);
   kapı yok. M17-50 ile **aynı deploy'da** çıkar (ADR 0037 §10: bağlar varken T148-3 öncesine
@@ -966,10 +1112,49 @@ bağlı sahip ve bağsız hesapla koşan pin testi.
 
 ## M17-04 — Kapsamın panelin her yüzeyine uygulanması
 
+> **Devir notu (2026-12-10, M17-03 denetiminden).**
+> - **Kapsam güvenlik sınırı olmadan önce DB düzeyinde sahip kontrolü:** M17-03'ün "Seçenek" olarak bıraktığı INVOKER
+>   tetikleyicisi bu karttan önce (M17-05'in aktör işaretiyle) eklenir. **Sahibi M17-05'tir** (orkestratör kararı 2026-12-10);
+>   biçimi ve testleri M17-05'in kabul kriterindedir, burada yalnız ne kapsadığı: iki **genişletme** yolu — satırın son hâlinde
+>   `locations` → `all` (kip yazmasıyla da rol yükseltmesiyle de) ve kapsam satırı INSERT'i — aktör işareti
+>   `resolve_admin_owners_by_tenant` kümesinde değilse (ve `admin_users` kolunda aktör hedefin kendisiyse) reddedilir. Daraltan
+>   yollar (kapsam satırı DELETE'i, `all` → `locations`) kapsamı dışındadır; onları yalnız yazmanın kendi yüklemi ve kapalı liste
+>   taraması bağlar. İşaret bir atıftır, kimlik doğrulama değil. **Bugün** (M17-03 dördüncü denetim turunda düzeltildi):
+>   - kip yazması (`SetAdminScopeMode`) ve kapsam satırı INSERT'i (`InsertAdminScopeRow`) kendi sahip yüklemleri ve kapalı liste
+>     taramasıyla korunur;
+>   - **rol yolu bunların hiçbiriyle korunmaz:** `SetAdminMemberRole` (`db/queries/adminmembers.sql:51-60`) sahip yüklemi taşımaz
+>     ve tarama onu görmez (ne kapsam tablosunu ne `scope_mode`'u anar). Rol yükseltmesini yalnız `Memberships.Change`'in Go'daki
+>     sahip kontrolü (`internal/adminauth/membership.go:225-229`) korur; o yolda yönetici hedef için ayrıca rol yazmasından önce
+>     koşan `DeleteAdminScopeRows`'un yüklemi (`membership.go:306`). `tappa_app` `UPDATE (role)` tutar; **rol yazan yeni bir
+>     ifade taramadan kaçar.**
+>
+>   Sonuç değişmez: tetikleyici bu karttan önce gelir. Aşağıdaki *Bağımlılık*'ta açık ön koşul.
+> - **Karar bu karta (M17-03 üçüncü denetim turu; karar verilmedi):** sahibin bir sahibi yöneticiye indirmesi (*"Make manager"*)
+>   bugün kipi değiştirmez (`all` kalır). Bu kartın varsayılan değişikliğiyle birlikte (ADR 0052 Ç1: *"göçten sonra yeni yönetici
+>   `locations` doğar"*) indirmenin `locations` ve yeni bir nesil yazıp yazmayacağı burada sorulur ve kararlaştırılır.
+> - **Kapalı liste taraması `web/` ve `docs/`'u da yürür** (M17-03 ikinci denetim turu): bir templ form alanı adında, bir struct ya
+>   da JSON etiketinde ya da üretilmiş templ Go'sunda geçen çıplak `scope_mode` sözcüğü `TestAdminScope_EveryStatementNamingTheScopeIsListed`'i
+>   kırmızıya döndürür. Bu kartın yapıcısı meşru kullanımları taramanın listesine bilinçli ekler ya da başka adlar seçer.
+> - **Ops yetkisi — Q84 (açık, bu kartı bloklar; kullanıcı kararı):** ADR 0048'in `scoped-access.sql`'i yeniden koşulunca
+>   `tappa_app`'in yazma yetkilerini `tappa_readwrite`'a kopyalıyorsa bu BYPASSRLS insan rolü kapsam satırı ekleyip silebilir ve
+>   `scope_mode` yazabilir — sahip yüklemi ve iz olmadan. Kapsam güvenlik sınırı olmadan önce Q84 cevaplanır.
+> - **Aktör tek anlık görüntüden:** `Verify` rolü (`TouchAdminSession`) ve kapsamı (`ReadAdminScope`) READ COMMITTED altında iki
+>   ifadeyle okur. Bugün güvenlidir — (sahip, `locations`) matriste `kindNone`'dır, (yönetici, `all`) sahipten dardır — ama
+>   matris uygulanınca `ReadAdminScope` `u.role`'ü de döndürsün ki aktör tek ifadeden gelsin.
+> - **Yalnız eski nesil satırı kalan şube** silinirken de *"A manager's location scope still names this venue"* görünür; bu
+>   kartın arayüzü onu eyleme dönüştürmeli (yöneticiyi adlandırmak ya da `Scopes.Set` ile eski satırları temizletmek).
+> - **Ops:** dağıtımdan sonra denenen bir Down, yalnız reddedilmiş bir yönetici canlandı diye (tetikleyici `locations` yazar)
+>   reddedebilir; elle çıkış yolu o satırları `all` yapmaktır — M17-03 öncesi davranış. M17-05'in kolu yerine oturduktan sonra bu
+>   işaretsiz yazma reddedilir; yol M17-05'in kabul kriterindeki *"Bakım yolu"*dur (`tappa_owner` aynı işlemde kolu
+>   `DISABLE TRIGGER` / `ENABLE TRIGGER` ile kapatıp açar).
+
 - **Bağımlılık:** M17-03, M17-05 (probation eklemesi), M17-08, M17-10 (seçili şube orada saklanır), **M17-49, M17-50, M17-51**.
   #22 (Group sekmesi) ve #23 (tekil anahtar çakışmasının bedeli) cevaplandı (kullanıcı kararı 2026-12-09); sevk kapısı yok.
   Şube yöneticisi bu kartta doğar; o anda `ok` yazamaz, manuel `flag`'e karar veremez ve talep onaylayamaz (M17-49'un kemeri ve
   M17-50).
+  - **Ön koşul (orkestratör kararı 2026-12-10): M17-05'in kip/kapsam tetikleyicisi yerinde.** Kapsam bu kartta bir güvenlik sınırı
+    olur; ondan önce M17-05'in kabul kriterindeki INVOKER tetikleyicisi (iki genişletme yolu: satırın son hâlinde `locations` →
+    `all` ve kapsam satırı INSERT'i) uygulanmış ve testli olmalıdır. Q84 (ops yetkisi) da cevaplanmış olmalıdır.
   - **Varsayılan bu kartın migration'ında değişir:** `ALTER COLUMN scope_mode SET DEFAULT 'locations'`. Göçten sonra kimlik
     tanımcısının yazdığı yeni `manager` satırı kapsamsız ve `locations` kipinde doğar (M17-03'ün gerekçesi).
   - **Kişi düzeyi okuma ve davet:** kişinin şubesi bugünkü profil `location_id`'sidir (HR-REF §1.2.11'in "şubesi" güncel
@@ -1027,7 +1212,8 @@ sayfasında kapsamın kurulabilmesi.
   - **Kapsamı kurulmamış yönetici** (göçten sonra doğan, `locations` kipli ve satırsız; M17-03) bu sayfada *"kapsam yok — hiçbir
     şubeyi göremez"* diye işaretlenir. Sahip bunu görür ve bir dokunuşla şube atar ya da kipi `all` yapar.
   - Kipi `locations`'a çeviren ve kapsam kuran tek yazma **aynı işlemde önce kipi, sonra kapsam satırlarını** yazar
-    (M17-03'ün epoch sırası); ters sırada kapsam satırları sessizce düşerdi.
+    (M17-03'ün nesil sırası — `scope_gen`, M17-03 kart düzeltmesi); ters sırada kapsam satırları sayılmazdı (ürün yazması
+    yönetici `all` iken satırı zaten reddeder).
 - **Kapsam okuma hatası:** her kapsamlı yolda 503; hiçbir hata `all`'a düşmez (M17-03).
 - **Seçili şube.** Birden çok kapsamı olan yönetici için panel başlığında bir şube seçici olur. Seçim M17-10'da saklanır.
 - **Departmanlar:** ADR 0052 açık konu 5'in cevabına göre. Öneri: kapsamlı yönetici, şubesinin altındaki departmanları görür.
@@ -1099,6 +1285,12 @@ sayfasında kapsamın kurulabilmesi.
 
 ## M17-05 — Çalışan kartı şeması: istihdam ve kişisel alanlar, sözlükler, dönemli ödeme tipi
 
+> **Devir notu (2026-12-10, M17-03 denetiminden).** Aktör işareti (`tappa.admin_actor`) M17-03'ün bıraktığı kip/kapsam
+> tetikleyicisinin de girdisidir; M17-04 kapsamı güvenlik sınırı yapmadan önce o tetikleyici bu işaretle yazılır (M17-04'ün devir
+> notu). İşaretin kuralı onu da kapsasın: `admin_users` ve `admin_user_scopes` yazmaları panel işlem sarmalayıcısında koşar.
+> **Orkestratör kararı (2026-12-10): tetikleyicinin sahibi bu karttır** — işareti ve öz-kart tetikleyici kalıbını bu kart kurar ve
+> M17-04'ten önce koşar. Kabul kriteri aşağıda (*"Kip/kapsam tetikleyicisi"*).
+
 - **Bağımlılık:** M17-01, M17-02 (2. ölçüm). Öz-kart kemer tetikleyicisi M17-49'da yazılır.
 - **Kırmızı çizgi:** §4.1 (biyometrik alan yok), §4.5, §6, §7 (kişisel veri log yasağı)
 - **Araç:** agent `tappa-db-migrator` · agent `tappa-security-auditor` · **Mercek: iki**
@@ -1168,6 +1360,7 @@ tutarı yoktur (Ç6).
 
 **Dokunulan dosyalar ve tablolar.**
 - `db/migrations/<yeni>` (istihdam sütunları; kişisel tablo; sözlükler; ödeme dönemleri) ve `<yeni>` (`VALIDATE`)
+- `db/migrations/<yeni>` (kip/kapsam tetikleyicisi — orkestratör kararı 2026-12-10)
 - `db/queries/employees.sql` ve yeni sorgu dosyaları
 - `internal/domain/tenant` (yazım kuralları)
 - `internal/db/privcatalog_test.go`, `internal/db/appendonly_truncate_test.go` (gerekirse)
@@ -1202,6 +1395,13 @@ tutarı yoktur (Ç6).
       ve tek bir Go yardımcısında geçer; `tappa.admin_actor_source` yalnız `/v1` koşucusunda ve `db/migrations/`'ta geçer. R5b
       yalnız migration'lara baktığı için (`scripts/redline-check.sh:1385`, `R5B_SET_CONFIG`) yeni kural Go kaynağını da tarar.
       Migration'ın kuracağı ad `R5B_SET_CONFIG` listesine gerekçesiyle eklenir.
+      **Sıkılaştırma (2026-12-10, M17-03 üçüncü denetim turu):**
+      - **Kapsam R5c'nin bütün kapsamıdır** (`R5C_SCOPE`: `SRC` — `db/queries` dahil — ve kök `Makefile`), yalnız Go değil; desen
+        R5c'ninki gibi biçime değil ada bakar (harf duyarsız; tırnaklı ve boşluklu yazılış). Bir sqlc ifadesi işareti kuramaz.
+      - **Üçüncü argüman metinde `true` literalidir**, bağlama parametresi değil: kural `set_config('tappa.admin_actor', …, true)`
+        metnini ister; `$n` olsaydı bir çağrı `false` geçip işareti oturum düzeyinde bırakabilir, havuzdaki bağlantıyı kirletirdi.
+      - **Tek yardımcı doğrulanmış oturum öznesini alır** (`Verify`'dan geçmiş oturumun tipi), çıplak bir `uuid` değil: işareti
+        kuran kod, oturumu doğrulanmamış bir kimliği aktör yapamaz.
     - **Kuralın istisnaları:** `db/migrations/`'taki tetikleyici gövdesi `tappa.admin_actor`'ı `current_setting` ile **okur**
       (yazmaz); `_test.go` dosyaları işareti ve aktörü kurabilir (fail-closed testleri bunu ister). Kural yalnız bu iki
       istisnayı tanır; ikisi de kuralın kendi testinde birer vakadır.
@@ -1211,6 +1411,76 @@ tutarı yoktur (Ç6).
   - Sahip `self_decided` damgasıyla yazabilir. Tetikleyiciler sıcak tablo kuralına uyar; `employees`'te yalnız bağlı satırda ve bu
     sütunlar değiştiğinde koşar (`UPDATE OF …`, M17-49'un iki tetikleyicisi). Tap yolu `employees`'te yalnız `status` ve
     `activated_at`'i yazar (aktivasyon dokunuşu, `db/queries/invites.sql:251-253`); korunan sütunlara dokunmaz.
+- **Kip/kapsam tetikleyicisi (orkestratör kararı 2026-12-10; M17-03'ün bıraktığı, M17-04'ün ön koşulu; M17-03 üçüncü denetim
+  turunda düzeltildi).** Bu kart aktör işaretiyle birlikte **INVOKER** tetikleyici fonksiyonları yazar: sahibi `tappa_owner`,
+  `SET search_path = pg_catalog, pg_temp`, `REVOKE ALL … FROM PUBLIC`, `EXECUTE` yalnız sahipte (T138 biçimi; `m11schema_test.go`
+  matrisi ve `privCatalogAllowed`). Aktör `tappa.admin_actor`'dan okunur (`NULLIF(current_setting('tappa.admin_actor', true), '')`);
+  işaret yoksa ya da boşsa tetikleyici reddeder (fail-closed).
+  - **`admin_users` kolu:** `AFTER UPDATE ON admin_users FOR EACH ROW WHEN (OLD.scope_mode = 'locations' AND NEW.scope_mode =
+    'all')` — **sütun listesi yok.** İki koşulla reddeder (ürün yazmasının yüklemindeki iki aktör koşulunun eşi,
+    `internal/db/adminscope.go`): aktör `resolve_admin_owners_by_tenant(NEW.tenant_id)` kümesinde değilse **ya da `NEW.id` aktörse**
+    (M17-03 dördüncü denetim turu).
+    - *Neden ikinci koşul:* `AFTER` kolu sahip kümesini ifadeden **sonraki** durumdan okur. İşareti kendisi olan `locations`
+      yöneticisi M kendini yükseltirse (`SET role = 'owner'`) `follows_role` `'all'` yazar, `WHEN` tutar ve çözümleyici M'yi artık
+      aktif bir sahip olarak döndürür — ilk koşul tek başına geçerdi. İkinci koşul meşru bir yolu kırmaz: `OLD.scope_mode =
+      'locations'` olan satır asla sahip değildir (`admin_users_owner_scope_is_all`), yani bir sahip kendi satırında bu kolu
+      tetiklemez; aktörün kendi satırını da içeren çok satırlı bir ifade bütünüyle reddedilir.
+    - *Kalan sınır (adlandırılmış):* sahip kümesi ifadeden sonra okunduğu için, aynı işlemde daha önce **ya da aynı ifadede** bu
+      kolun görmediği bir yazmayla sahip olmuş bir aktör geçer — ör. `all` kipli bir merkez yöneticinin kendi rol yazması (`WHEN`
+      tutmaz), ya da onun satırını `locations` kipli hedefin satırıyla birlikte yükselten tek bir ifade (aktörün satırında `WHEN`
+      tutmaz; hedefin satırında çözümleyici aktörü ifadeden sonraki hâliyle sahip görür). Bu, rol
+      yazmasının kendi kapısının işidir, bu tetikleyicinin değil: `SetAdminMemberRole`'ün (`db/queries/adminmembers.sql:51-60`) sahip
+      yüklemi yoktur; bugün rol yükseltmesini yalnız `Memberships.Change`'in Go'daki sahip kontrolü
+      (`internal/adminauth/membership.go:225-229`) korur.
+    - *Seçenek — bu kart ölçer ve seçer (burada karar verilmedi):* `WHEN`'i `(OLD.scope_mode = 'locations' AND NEW.scope_mode =
+      'all') OR (OLD.role <> 'owner' AND NEW.role = 'owner')` olarak genişletmek, aynı iki koşulla. Kimlik tanımcılarında
+      `UPDATE (role)` yoktur (`00085:762-763`); ama `role` yazan her `op_*` yolu önce ölçülmelidir — işaretsiz bir operatör akışı
+      reddedilirdi.
+    - *Neden `AFTER` ve sütunsuz:* `UPDATE OF scope_mode` yalnız sütun ifadenin SET listesindeyse ateşler; bir `BEFORE`
+      tetikleyicisinin `NEW`'e yaptığı değişiklik sayılmaz. 00122'nin `admin_users_scope_mode_follows_role`'ü `SET role = 'owner'`
+      ifadesinde `NEW.scope_mode := 'all'` yazar, yani sütun listeli bir kol rol yolunu hiç görmezdi: `locations` yöneticisini
+      sahip yapmak (kip `all` olur, kol susar) ve geri yönetici yapmak (`follows_role`'ün ELSE kolu `all`'u korur) kapsamı
+      aklardı. `BEFORE` tetikleyicileri de ad sırasıyla koşar, `follows_role`'den önce koşan bir `BEFORE` kol `NEW`'in son hâlini
+      görmezdi. `AFTER` satırın son hâlini görür, ad sırasından bağımsızdır; `WHEN` çözümleyiciyi kipi `locations` → `all`
+      çevirmeyen her `admin_users` yazmasından (parola, durum, giriş izleri) ve kimlik tanımcılarının yazmalarından uzak tutar
+      (onlarda koşul tutmaz; çözümleyicinin `EXECUTE`'u tanımcıda yoktur).
+  - **`admin_user_scopes` kolu:** her `INSERT` satırında, aktör `resolve_admin_owners_by_tenant(NEW.tenant_id)` kümesinde değilse
+    **ya da `NEW.created_by` aktör değilse** reddeder.
+  - **Kapsamı dışında kalanlar:** kapsam satırı `DELETE`'i ve `all` → `locations` geçişi yalnız daraltır; onları yine yalnız
+    yazmanın kendi yüklemi ve M17-03'ün kapalı liste taraması bağlar.
+  - Kimlik tanımcısının canlandırma yolu (davet kabulü `00085`, `identity_relink_refused` `00072`; kipi `locations` yazar) ve M17-03'ün
+    kip tetikleyicisinin (`admin_users_scope_mode_follows_role`) kolları dokunulmadan kalır.
+  - **Bakım yolu (adlandırılır):** tetikleyiciler süper kullanıcı ve `tappa_owner` için de koşar. Kol yerine oturunca işaretsiz
+    yazmalar reddedilir — ör. M17-04'ün ops çıkışı (*"o satırları `all` yapmak"*, Down'dan önce), testlerin `adminScopeSetAsideSQL`'i
+    (`internal/db/adminscope_test.go`), `internal/adminauth/scope_db_test.go`'nun temizliğindeki ve `internal/db/adminscope_test.go`'daki
+    ham `SET scope_mode = 'all'` yazmaları ve aynı dosyadaki ham `INSERT INTO admin_user_scopes` fikstürleri (kart açılırken yeniden
+    sayılır). Bu kart her birinin yolunu yazar:
+    - **elle koşulan blok ya da M17-05'in üstünde kalan, genişleten bir Down** (ör. M17-04'ün Down'ından önceki elle çıkış —
+      o Down'ın kendisi satır yazmaz, `locations` satırı varken reddeder): `tappa_owner` aynı işlemde
+      `ALTER TABLE … DISABLE TRIGGER <kol>` koşar, yazar, `ENABLE TRIGGER <kol>` ile geri açar ve commit'ten önce
+      `pg_trigger.tgenabled = 'O'` değilse `RAISE` eder (`deploy/README.md`'ye adım, kendi `lock_timeout`'uyla). M17-05'in altındaki
+      Down'lar goose'ta kol düşürüldükten sonra koşar; onlara yol gerekmez;
+    - **testlerde DELETE + UPDATE** (`adminScopeSetAsideSQL`, temizlikteki `SET scope_mode = 'all'`): diğer testler gibi
+      `SET LOCAL session_replication_role = replica` (`internal/db/activationrequests_test.go` emsali);
+    - **testlerde kapsam satırı INSERT fikstürleri:** aktör işaretini **ve** `set_config('app.tenant_id', <tenant>, true)`'yu
+      birlikte kurar (kuralın `_test.go` istisnası; `resolve_admin_owners_by_tenant` bağlamın tenant'ı dışında satır döndürmez,
+      00081:108-110), `created_by` işaretteki oturum alabilen sahiptir — ya da fikstür işaretle `tappa_app` olarak koşar. `replica` burada işe
+      yaramaz: nesil tetikleyicisini de kapatır ve `scope_gen` `NOT NULL`, varsayılansızdır, yani INSERT düşer.
+  - **Testler** (gerçek Postgres, `tappa_app` olarak):
+    - her kol için ret (işaretsiz, boş işaret, yönetici aktör) ve olumlu kontrol (sahip aktör);
+    - **rol yolu:** `locations` kipli bir yöneticinin yalnız rol yazmasıyla (`SET role = 'owner'`) yükseltilmesi işaretsiz ve
+      yönetici işaretiyle reddediliyor, sahip işaretiyle geçiyor;
+    - **öz-yükseltme:** `locations` kipli yönetici M kendi işaretiyle kendini yükseltemiyor; aktör M de `locations` kipindeyken aktörü
+      ve hedefi birlikte yükselten tek bir ifade reddediliyor (`all` kipli aktör kalan sınırdır, yukarıda); `NEW.id` koşulunu kaldıran mutasyon testi kırmızıya döndürüyor;
+    - **aklama dizisi:** yükselt-sonra-indir (`role = 'owner'`, ardından `role = 'manager'`) sahip olmayan bir işaretle ilk adımda
+      reddediliyor; satır `locations` kipinde kalıyor;
+    - `created_by` aktörden farklı bir kapsam satırı sahip işaretiyle bile reddediliyor;
+    - tanımcı, davet, yeniden bağlama ve kayıt yollarının ve sıradan `admin_users` yazmalarının (parola, durum) etkilenmediği;
+    - **her kol ve her koşul için bir mutasyon** (kolu ya da koşulu kaldırmak testi kırmızıya döndürür; `AFTER` yerine
+      `BEFORE UPDATE OF scope_mode` yazmak rol yolu testini kırmızıya döndürür).
+  - Tetikleyici yerinde ve testliyken M17-03'ün kapalı liste taraması (`TestAdminScope_EveryStatementNamingTheScopeIsListed`) kalır;
+    iki genişletme yolunda tek koruma olmaktan çıkar. İşaret bir atıftır, kimlik doğrulama değil (00097 emsali): işareti kendisi
+    kurabilen bir rol bir sahibin id'sini yazabilir (Q84).
 - **Pozitif izin listesi silme yollarını da adlandırır:** işletme silmesi (M16-61), Q13 anonimleştirmesi ve dizinin doğum günü
   sayacı (M17-06) listede adıyla durur.
 - **Sevk kapısı:** kişisel tablo silme ve anonimleştirme yollarına girmeden (M16-61 ve Q13; M16-61 bugün `todo`, `m16-mobil.md`)
@@ -1747,7 +2017,7 @@ aynen kalır (ADR 0052 K1).
 ## Açık sorular
 
 Bu tablodaki *"#N"* bu tablonun sırasıdır; `open-questions.md`'deki karşılığı **Q(59+N)**'dir (Q60–Q83, M17-01 2026-12-09'da
-açtı). Kartlar soruya *"*Açık sorular* #N"* diye atıf yapmaya devam eder; Q karşılığı ikinci sütundadır. Kullanıcı 2026-12-09'da
+açtı; Q84 = #25, M17-03 ikinci denetim turu 2026-12-10'da açtı). Kartlar soruya *"*Açık sorular* #N"* diye atıf yapmaya devam eder; Q karşılığı ikinci sütundadır. Kullanıcı 2026-12-09'da
 cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladığı kart son sütundadır.
 
 | # | Q | Soru | ADR 0052 | Durum · bloklar |
@@ -1776,6 +2046,7 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 22 | Q81 | Group sekmesi şube kapsamlı yöneticiye | §5.2 (§9 satırı) | **cevaplandı (2026-12-09, kullanıcı): (a) gizlenir** — sahip ve merkez GRP-1'deki gibi görür; §9 cümlesi M17-04'te |
 | 23 | Q82 | Tekil anahtar çakışmasının bedeli (adlandırılmış bedel) | Ç1 · §5.5 | **cevaplandı (2026-12-09, kullanıcı): kabul** — tek tip cevap + değersiz audit satırı + aktör başına oran sınırı — M17-04 |
 | 24 | Q83 | Yöneticiyken kendi girdiği manuel kayda, sonra işletmenin tek onaylayıcısı kalan sahip karar verebilir mi | Ç2 | **cevaplandı (2026-12-09, kullanıcı): evet, `self_reviewed_own_entry` damgalı** — **yalnız** karar anında başka uygun onaylayıcı (yazandan başka aktif sahip ya da kipi `all` olan aktif yönetici) yokken; varsa dört göz aynen — M17-50 |
+| 25 | Q84 | ADR 0048'in `scoped-access.sql`'i kapsam tablosunun yazma yetkilerini `tappa_readwrite`'a kopyalar mı (M17-03 ikinci denetim turu, 2026-12-10); öneri (a): kopyalamaz — operatör kapısı | Ç1 (M17-03 uygulama notu, madde 4) | açık — **M17-04** |
 
 Kullanıcı ayrıca şunları onayladı (2026-12-09; ADR 0052 *Kabul notu*): kapsam ve kip yönetimi yalnız sahibin; geç kayıt
 sayacı (*"kilitten sonra N kayıt geldi"*, her hafta kilitlenebilir). Sahip istisnası #24'tedir.

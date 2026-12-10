@@ -30,8 +30,9 @@ type touchScript struct {
 }
 
 // scriptedDB resolves every token to one live session and answers TouchAdminSession
-// from its script. Nothing else is implemented: a second statement would panic on the
-// embedded nil Tx, which is the point -- Verify runs exactly one.
+// from its script, and (M17-03) the scope read that follows it from scope. Nothing else is
+// implemented: any other statement would panic on the embedded nil Tx, which is the point --
+// Verify runs exactly those two.
 type scriptedDB struct {
 	noIdentityData
 	tenant, admin, session uuid.UUID
@@ -40,9 +41,19 @@ type scriptedDB struct {
 	sql                    string
 	// tenantName is the business's name the statement answers ("" answers "Scripted Business").
 	tenantName string
-	// statements counts the statements run through the tenant transaction (M14-12: the shell's
+	// statements counts TouchAdminSession runs through the tenant transaction (M14-12: the shell's
 	// name costs none of its own).
 	statements int
+	// scope is the scope read's answer (zero: 'all', no locations); scopeStatements counts it.
+	scope           scopeScript
+	scopeStatements int
+}
+
+// scopeScript is one ReadAdminScope answer (M17-03): the mode and the locations, or an error.
+type scopeScript struct {
+	mode      string
+	locations []uuid.UUID
+	err       error
 }
 
 func (s *scriptedDB) WithTenant(ctx context.Context, tenantID uuid.UUID, fn db.TxFunc) error {
@@ -66,9 +77,31 @@ type scriptedTx struct {
 }
 
 func (t *scriptedTx) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	if strings.Contains(sql, "admin_user_scopes") {
+		t.db.scopeStatements++
+		return scopeRow{t.db}
+	}
 	t.db.sql = sql
 	t.db.statements++
 	return scriptedRow{t.db}
+}
+
+type scopeRow struct{ db *scriptedDB }
+
+func (r scopeRow) Scan(dest ...any) error {
+	if r.db.scope.err != nil {
+		return r.db.scope.err
+	}
+	if len(dest) != 2 {
+		return errors.New("scopeRow: ReadAdminScope no longer returns two columns")
+	}
+	mode := r.db.scope.mode
+	if mode == "" {
+		mode = "all"
+	}
+	*dest[0].(*string) = mode
+	*dest[1].(*[]uuid.UUID) = r.db.scope.locations
+	return nil
 }
 
 type scriptedRow struct{ db *scriptedDB }

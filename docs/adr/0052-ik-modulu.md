@@ -25,8 +25,11 @@
 
   Faz A'nın kapıları (açık konu 16, 17; plan *Açık sorular* #3, #22, #23) bu cevaplarla açıldı. Açık kalanlar §4'te ve
   `docs/plan/open-questions.md`'de Q numarasıyla durur.
-- **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (yalnız belge,
-  kod yok)
+- **M17-03 uygulama notu (2026-12-10).** Faz A'nın ADR'si bu ADR'dir: Ç1 ve en sondaki *"M17-03 uygulama notu"*
+  (orkestratör kararı 2026-12-10; Faz A'nın sonraki kartları notlarını oraya tarihli ekler). Not kararı değiştirmez; uygulamanın
+  keskinleştirdiği yerleri adıyla yazar.
+- **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
+  yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
 - **Kaynaklar:** müşterinin referans İK uygulamasının (RMS) iki belgesi. İkisi de **repoda yok** ve depo public olduğu için
   kopyalanmadı. Kurallar burada Tappa'nın gereksinimi olarak yeniden ifade edilir ve bölüm numarasıyla anılır:
@@ -272,6 +275,9 @@ Bu maddeler kaynakla çatışmaz ya da Tappa'nın kendi depolamasıyla aynı dav
 
       Kapsam okuması tek bir okuyucudadır ve yalnız `created_at >= scope_epoch` olan kapsam satırlarını sayar. Plan M17-03 saat
       geri sıçramasına karşı bir nesil sayacını seçenek olarak taşır; kart onu seçerse bu ADR'ye tarihli bir not düşülür.
+      **Not (2026-12-10):** kart nesil sayacını seçti (`admin_users.scope_gen`; kural ve anlam aynı) — en sondaki *"M17-03
+      uygulama notu (2026-12-10)"*, madde 1.
+
       Böylece kimlik tanımcısının satırı yerinde canlandıran iki yol eski kapsamla dönemez:
       - davet kabulü (`00085:766-778`);
       - reddedilmiş bağın yeniden kurulması (`identity_relink_refused`, `00072:944`, UPDATE `:1027-1029`).
@@ -699,7 +705,8 @@ Q60–Q83 aralığındadır; eşleme plan *Açık sorular* tablosundadır.
 - **Kesişen değişiklik.** Panelin her yüzeyi yönetici kapsamını uygulamak zorundadır.
 - **Hacim büyük.** Plan 51 kart; ölçek M16'ya yakın.
 - **Faz ADR'leri.** Bir faz yeni bir güvenlik sınırı ya da şema kararı getirirse (ör. kapsam ve izin matrisi, kilit görüntüsü,
-  Faz F'nin veri sahipliği), o faz kendi ADR'siyle başlar. Numara faz açılırken okunur.
+  Faz F'nin veri sahipliği), o faz kendi ADR'siyle başlar. Numara faz açılırken okunur. *(2026-12-10, orkestratör kararı: Faz A'nın
+  ADR'si bu ADR'dir — Ç1 ve en sondaki "M17-03 uygulama notu"; Faz D ve Faz F kendi ADR'lerini açar.)*
 
 ---
 
@@ -732,3 +739,67 @@ Q60–Q83 aralığındadır; eşleme plan *Açık sorular* tablosundadır.
 | Holding'de bağlı yöneticinin öz kaydı `flag` olur (saha kararı görür ya da `holding_feed` değişir) | açık konu 16 (2026-12-09) |
 | Şube onaylar; ekran ara durum gösterir ya da *"Approved"* der | açık konu 17 (2026-12-09) |
 | Group sekmesi şubeye süzülür ya da GRP-1 aynen kalır | plan *Açık sorular* #22 (2026-12-09) |
+
+---
+
+## M17-03 uygulama notu (2026-12-10)
+
+**Faz A'nın ADR'si bu ADR'dir** (orkestratör kararı 2026-12-10): kapsam ve izin matrisi kararı Ç1'de kayıtlı ve kullanıcı
+onaylıdır; uygulamanın kararları bu nottadır. Faz A'nın sonraki kartları (M17-49, M17-50, M17-51, M17-04 … M17-11) kendi tarihli
+notlarını buraya ekler; Faz D ve Faz F kendi ADR'lerini açar (plan *"Migration ve ADR numaraları"* → *"Faz ADR'leri"*).
+Uygulama: `db/migrations/00122_scope_managers_to_locations.sql`, `db/queries/adminscopes.sql`, `internal/db/adminscope.go`,
+`internal/adminauth/scope.go`, `internal/permission`. Kararın gövdesi değişmedi; uygulamanın keskinleştirdiği yerler, adıyla
+(ayrıntı ve testler: plan M17-03'ün kart düzeltmeleri):
+
+1. **Zaman damgası yerine nesil sayacı.** `admin_users.scope_epoch timestamptz` yerine `admin_users.scope_gen bigint NOT NULL
+   DEFAULT 0` (`CHECK (scope_gen >= 0)`). Kip tetikleyicisi (`admin_users_scope_mode_follows_role`) nesli canlanmada ve `all` →
+   `locations` geçişinde bir artırır, başka hiçbir yazmada değiştirmez. Kapsam satırı yazıldığı andaki nesli `BEFORE INSERT`
+   tetikleyicisiyle alır (`admin_user_scopes_take_the_generation`; `admin_user_scopes.scope_gen` `tappa_app`'in INSERT
+   yetkisinin dışındadır); tek okuyucu (`ReadAdminScope`) yalnız `s.scope_gen = u.scope_gen` satırlarını sayar; tekillik nesli de
+   sayar (`UNIQUE (tenant_id, admin_user_id, location_id, scope_gen)`). Gerekçe: saat geri sıçradığında (NTP) eski satırlar yeni
+   bir epoch'un ardına düşüp yeniden sayılabilirdi (fail-open); sayacın geri sıçrayacak saati yoktur. Ayrıca aynı mikrosaniyede
+   alınan iki `clock_timestamp()` eşit olabilir ve `created_at >= scope_epoch` kipten önce yazılmış bir satırı sayabilirdi, yani
+   sıra testi bulanık kalırdı; sayaçta kipten önce yazılan satır eski nesildedir ve hiç sayılmaz
+   (`TestAdminScope_AllToLocationsStartsANewGeneration`). Ç1'deki
+   *"`created_at >= scope_epoch`"* bu sayaçla okunur; `created_at` yine yalnız DB varsayılanıdır (`clock_timestamp()`) ama bir
+   güvenlik kararının girdisi değildir.
+2. **Üç yazma ham SQL'dir; yetkileri kendi yüklemlerindedir.** `SetAdminScopeMode`, `InsertAdminScopeRow` ve
+   `DeleteAdminScopeRows` (`internal/db/adminscope.go`) `resolve_admin_owners_by_tenant`'ı kendi ifadelerinde çağırır (aktör
+   oturum alabilen bir sahiptir, hedef aktörün kendisi değildir, hedef yöneticidir). sqlc değildirler, çünkü hiçbir sqlc ifadesi
+   bir `resolve_*` tanımcısını anamaz (`cmd/tappa` `TestResolverAccess_NoSqlcQueryNamesADefiner`; emsal `db.SignInOwners`).
+   Çözümleyici sahiplerin kilidinden **sonra** okunur: `adminauth.Scopes.Set` önce `LockActiveAdminOwners`'ı, sonra hedefin
+   `LockAdminMember`'ını alır, sonra yazar. `tappa_app`'in `UPDATE (scope_mode)` ve kapsam tablosundaki INSERT ile DELETE
+   yetkisini bu üç ifadeye bağlayan bugün yalnız kapalı liste taramasıdır (`internal/db`
+   `TestAdminScope_EveryStatementNamingTheScopeIsListed`). M17-05'in kip/kapsam tetikleyicisi (plan M17-05, orkestratör kararı
+   2026-12-10) iki **genişletme** yolunu DB'de de bağlayacaktır: kapsam satırı INSERT'i (aktör sahip kümesinde ve `created_by`
+   aktör olmalı) ve satırın son hâlinde `locations` → `all`, rol yükseltmesi dahil (aktör sahip kümesinde olmalı **ve hedefin
+   kendisi olmamalı** — kol sahip kümesini ifadeden sonra okur, yoksa yönetici kendini yükseltip geçerdi). Aktör işaretten okunur;
+   işaret bir atıftır, kimlik doğrulama değil: işareti kendisi kurabilen bir rol bir sahibin id'sini yazabilir (Q84). Kapsam
+   satırı DELETE'i ve `all` → `locations` yalnız daraltır ve tetikleyiciden sonra da yalnız yazmanın yüklemi ve taramayla bağlı
+   kalır.
+3. **Kapsam okunamazsa 503, asla `all`.** `adminauth.Manager.Verify` kapsamı `TouchAdminSession`'dan hemen sonra aynı tenant
+   işleminde okur (`ReadScope`); okuma hatası `ErrScopeUnavailable`'dır. Panel kapısı (`requireLogin`) ve giriş sayfası onu 503
+   ve okuma hatası sayfasıyla (`problemPanelUnavailable`) karşılar (`internal/handler/adminlogin.go`); `Resolved.Scope` yalnız
+   veritabanının döndürdüğü kapsamı taşır.
+4. **ADR 0048'in iki ops rolü kapsamı okuyabilir.** Üretimin BYPASSRLS insan rolleri (`tappa_readonly`, `tappa_readwrite`; ADR
+   0051 §1 madde 15) `admin_users`'taki tablo düzeyi SELECT'leri ve her yeni tabloya SELECT veren varsayılan ACL'leriyle iki yeni
+   sütunu ve kapsam tablosunu okur. Tablo da iki sütun da kişisel veri taşımaz;
+   planın REVOKE kuralı (*"Her kartın miras aldığı kısıtlar"* → *"Kişisel veri"*) yalnız kişisel veri tabloları içindir. 00122'nin
+   Up'ındaki son kontrol bu yüzden `tappa_app`'in maddelerini, `PUBLIC`'i ve ürünün dört rolünü (`tappa_resolver`,
+   `tappa_identitydefiner`, `tappa_holdingdefiner`, `tappa_feedwriter`) sınar, iki ops rolünü sınamaz
+   (`TestAdminScope00122_TheUpRunsBesideTheOpsRoles`, `TestAdminScope00122_TheUpRefusesAProductRoleOrPublicThatReachesTheScope`).
+   `scoped-access.sql`'in yeniden koşusunun yazma yetkilerini `tappa_readwrite`'a kopyalayıp kopyalamadığı açık sorudur (Q84).
+5. **Down kapsamı düşürmez.** Koşucu süper kullanıcı ya da BYPASSRLS değilse (FORCE RLS altında satırları göremez) en başta
+   `42501` ile reddeder (00082'nin bekçisi); herhangi bir kapsam satırı ya da `locations` kipli üyelik varken `55000` ile reddeder.
+   İkisinde de hiçbir şey değişmez.
+6. **Lokasyon anahtarı `ON DELETE RESTRICT`'tir** (`admin_user_scopes_location_fk`; her nesildeki satır anahtarı tutar). Silme yolu
+   (`tenant.Venues.DeleteVenue`) bu anahtarın reddini 500 değil `ErrVenueInManagerScope` ve kendi cümlesiyle gösterir.
+7. **Sahipliğe yükselme kapsamı aynı işlemde temizler.** `adminauth.Memberships.Change`'in *Make owner* kolu, hedef yöneticiyse
+   rol yazmasından önce `DeleteAdminScopeRows`'u koşar; kip tetikleyicisi rolle birlikte `all` yazar. *"Sahip kapsam taşımaz"* DB'de
+   de durur: `CHECK (role <> 'owner' OR scope_mode = 'all')` ve kapsam satırı tetikleyicisinin sahip hedefi reddi
+   (`restrict_violation`).
+8. **`Scopes.Set` eski nesil satırlarını da temizler.** Her çağrı hedefin bütün kapsam satırlarını — her nesli — siler ve isteneni
+   yeniden yazar: canlanma nesli ilerletir ama eski satırlar lokasyonun anahtarını tutmaya devam ederdi. Görünen kapsam aynıysa ve
+   eski nesil satırı silinmediyse sonuç `ErrMemberUnchanged`'dır (işlem geri alınır), silindiyse tek iz satırı (`rows_removed`).
+   Silmenin yüklemi her çağrıda koştuğu için, zaten var olan kapsamı isteyen reddedilmiş bir aktör ya da sahip hedef de
+   `ErrScopeRefused` alır (`TestScopes_TheDatabaseRefusesWhatTheMatrixWouldRefuse`).

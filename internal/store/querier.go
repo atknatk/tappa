@@ -6590,6 +6590,24 @@ type Querier interface {
 	// amount_due comes from the same function the frozen column is generated from, so a
 	// preview and the row it becomes cannot print different totals.
 	PreviewBillingPeriod(ctx context.Context, arg PreviewBillingPeriodParams) (PreviewBillingPeriodRow, error)
+	// adminscopes.sql -- a panel manager's location scope (M17-03, ADR 0052 Ç1; migration 00122): the ONE
+	// reader of admin_user_scopes.
+	//
+	// 🔴 THE ONLY sqlc STATEMENT THAT NAMES THE SCOPE TABLE, AND IT COUNTS ONLY THE CURRENT GENERATION.
+	// A scope row counts while its scope_gen equals its manager's (admin_users.scope_gen): the trigger of
+	// 00122 moves the manager's generation when a refused manager is revived and when head office is made a
+	// branch manager, so the rows of an earlier period never come back. The three writes (the mode, a row,
+	// the rows' removal) are raw SQL in internal/db/adminscope.go -- each carries the owners' predicate,
+	// resolve_admin_owners_by_tenant, which no sqlc statement may name (cmd/tappa
+	// TestResolverAccess_NoSqlcQueryNamesADefiner). internal/db TestAdminScope_EveryStatementNamingTheScopeIsListed
+	// holds every statement naming the table or writing scope_mode to that closed list.
+	//
+	// Nothing here names unlinked_at (R16: tappa_app cannot read it).
+	// One membership's mode and, when it is 'locations', the locations its current generation names (an
+	// empty list is a branch manager with no scope: "nothing", fail-closed; an 'all' membership always
+	// answers an empty list). pgx.ErrNoRows: no such membership in this business -- the caller treats that
+	// as a failure, never as "everything". One row, so the per-request read is one QueryRow.
+	ReadAdminScope(ctx context.Context, arg ReadAdminScopeParams) (ReadAdminScopeRow, error)
 	// How many slots of the bucket this business spent in the last hour, and when the oldest was spent
 	// (the next slot frees an hour after it). A slot is a trail row of one of @actions -- the ping's row
 	// is written BEFORE the request goes out, in the transaction that holds the lock, so a slot is spent

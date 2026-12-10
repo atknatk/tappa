@@ -143,6 +143,11 @@ var (
 		// nothing is wrong with the request: somebody was placed here between the screen
 		// counting zero and the press landing. §4.6 asks the manager be told which.
 		"venue-in-use", "department-in-use",
+		// "venue-in-scope" — a manager's location scope names the venue (M17-03), so its
+		// ON DELETE RESTRICT key refused the removal. A separate word from "venue-in-use":
+		// nothing was added while the manager looked, and what to do is different -- an
+		// owner takes the venue out of that scope first.
+		"venue-in-scope",
 		// "not-permitted" — the admin is not an owner. It is a SEPARATE word from every
 		// refusal above because nothing is wrong with the request or the row: the act
 		// itself is reserved (user decision, 2026-08-09).

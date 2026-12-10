@@ -90,6 +90,10 @@ templ AdminLocations(v LocationsView) {
 								// because nothing pointed at the row when it rendered; something
 								// does now. Nothing is wrong with the request and nothing was lost.
 								<p>Something was added to it while you were looking, so it is no longer empty and nothing was removed. Open it again to see what is there now.</p>
+							case "venue-in-scope":
+								// M17-03: the scope table's RESTRICT key. Nothing was removed; the
+								// sentence says who can clear the way, as "not-permitted" does.
+								<p>A manager's location scope still names this venue, so nothing was removed. An owner can take the venue out of that manager's scope, then remove it.</p>
 							case "not-permitted":
 								// 🔴 NOTHING IS WRONG WITH THE REQUEST OR THE ROW — the act is
 								// reserved. Saying "you cannot" without saying WHO can would leave
@@ -477,6 +481,8 @@ func problemVenueHeading(problem string) string {
 	switch problem {
 	case "venue-in-use", "department-in-use":
 		return "It is not empty any more"
+	case "venue-in-scope":
+		return "It is in a manager's scope"
 	case "not-permitted":
 		return "That is an owner's to remove"
 	case "confirm-required", "confirm-stale":

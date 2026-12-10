@@ -654,6 +654,12 @@ func (a *AdminAuth) deleteVenue(w http.ResponseWriter, r *http.Request) {
 		a.log.Warn("panel venue delete refused: no such venue in this tenant")
 		a.redirect(w, venueReturn("", "unknown-venue"))
 		return
+	case errors.Is(err, tenant.ErrVenueInManagerScope):
+		// M17-03: a manager's location scope names the venue. Nothing was removed; an owner takes the
+		// venue out of that scope first (ON DELETE RESTRICT -- a deleted branch never widens a manager).
+		a.log.Warn("panel venue delete refused: the venue is in a manager's location scope")
+		a.redirect(w, venueReturn("", "venue-in-scope"))
+		return
 	case errors.Is(err, tenant.ErrVenueInUse):
 		// 🔴 THE RACE, AND IT IS A SENTENCE RATHER THAN A FAILURE. The screen offered
 		// the control because nothing pointed at the venue when it rendered; something
