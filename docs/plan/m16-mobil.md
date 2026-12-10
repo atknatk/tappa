@@ -3960,6 +3960,16 @@ INSERT tutmaz.
 
 ## M16-61 — İşletme silmesinin tamamlanması (K-A, K-D) — uygulama tarafı
 
+> **Not (2026-12-10, M17-05 — sevk kapısı).** M17-05 yeni bir kişisel veri tablosu getirdi: `employee_personal_details`
+> (migration 00123; kimlik kartı ve pasaport numarası, doğum tarihi, cinsiyet, uyruk, adres, telefonlar, takma ad, tebrik dili
+> ve bayrağı — ADR 0052 K6; `tenant_id` + `employee_id` PK'si, RLS beşlisi, `tappa_app`'e SELECT, INSERT ve sütun listeli UPDATE,
+> **DELETE yok**; iki BYPASSRLS ops rolünden geri alınmış). Bu kart yazıldığında işletmenin silinmesi o tabloyu da **kapsar**: tenant'ın
+> bütün satırları silinir ya da alanları NULL'a (tebrik bayrağı varsayılanına) çekilir; silici bunun yetkisini kendi taşır
+> (`tappa_app`'in DELETE'i yoktur). Pozitif izin listesinde (`internal/domain/tenant/personaldetails_scan_test.go`,
+> `personalPlaces`) bu yolun adıyla ayrılmış bir yeri vardır; yazıldığında dosyası ve fonksiyonu oraya yazılır. M17-05'in sevk
+> kapısı: kişisel tablo bu kart ve Q13'ün anonimleştirmesi onu kapsamadan üretime çıkmaz (M17-11 denetler). Ölçüm (2026-12-10,
+> bütün dallar): bu kart henüz hiçbir dalda yok; yalnız M16-55'in silme **talebi** `m16-55-business-deletion` dalında.
+
 - **Bağımlılık:** M16-55 · Q13 + hukukçu + K-D sorusu · M16-50 (beşinci istisna onayı) · **Mercek: iki** (+ `tappa-security-auditor`, kimlik yüzeyi)
 - **Kırmızı çizgi:** §4.3, §4.5 (kimlik istisnası), §4.6, §4.7 + §7 · **Dal:** Faz H PR'ı Q13 / hukukçu beklerken birleştiyse `m16-store-erasure` (`main`'den) *[A4-D18]*
 - **Commit:** `feat(account): complete a business deletion`

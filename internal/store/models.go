@@ -211,6 +211,15 @@ type BillingPeriod struct {
 	CreatedAt          time.Time
 }
 
+type CompanyLabel struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Code      string
+	Name      string
+	IsActive  bool
+	CreatedAt time.Time
+}
+
 type Department struct {
 	ID         uuid.UUID
 	TenantID   uuid.UUID
@@ -224,24 +233,33 @@ type Department struct {
 }
 
 type Employee struct {
-	ID            uuid.UUID
-	TenantID      uuid.UUID
-	LocationID    *uuid.UUID
-	DepartmentID  *uuid.UUID
-	FullName      string
-	Role          *string
-	Email         *string
-	Status        string
-	InvitedAt     *time.Time
-	ActivatedAt   *time.Time
-	DeactivatedAt *time.Time
-	CreatedAt     time.Time
-	ExternalRef   *string
-	EmployeeCode  *string
-	FirstName     *string
-	LastName      *string
-	UpdatedAt     time.Time
-	DayCutoff     pgtype.Time
+	ID                  uuid.UUID
+	TenantID            uuid.UUID
+	LocationID          *uuid.UUID
+	DepartmentID        *uuid.UUID
+	FullName            string
+	Role                *string
+	Email               *string
+	Status              string
+	InvitedAt           *time.Time
+	ActivatedAt         *time.Time
+	DeactivatedAt       *time.Time
+	CreatedAt           time.Time
+	ExternalRef         *string
+	EmployeeCode        *string
+	FirstName           *string
+	LastName            *string
+	UpdatedAt           time.Time
+	DayCutoff           pgtype.Time
+	HireDate            pgtype.Date
+	TerminationDate     pgtype.Date
+	EmploymentType      *string
+	RegistrationStatus  *string
+	FixedHours          pgtype.Numeric
+	StandardHoursPerDay pgtype.Numeric
+	PositionID          *uuid.UUID
+	CompanyLabelID      *uuid.UUID
+	DefaultPayType      string
 }
 
 type EmployeeInvite struct {
@@ -258,6 +276,38 @@ type EmployeeInvite struct {
 	ConsentedAt *time.Time
 	// HMAC of the token held by the consenting browser (ADR 0026). Never the raw token.
 	ConsentBindingHash *string
+}
+
+type EmployeePayPeriod struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	PayType    string
+	StartDate  pgtype.Date
+	EndDate    pgtype.Date
+	CreatedAt  time.Time
+}
+
+type EmployeePersonalDetail struct {
+	EmployeeID       uuid.UUID
+	TenantID         uuid.UUID
+	Nickname         *string
+	Gender           *string
+	BirthDate        pgtype.Date
+	Nationality      *string
+	IDCardNumber     *string
+	PassportNumber   *string
+	Address          *string
+	PhonePrimary     *string
+	PhoneSecondary   *string
+	GreetingLanguage *string
+	GreetingsEnabled bool
+}
+
+type EmploymentTypeLabel struct {
+	TenantID       uuid.UUID
+	EmploymentType string
+	Label          string
 }
 
 type FeedCounter struct {
@@ -472,6 +522,14 @@ type PolicyVersion struct {
 	Document  []byte
 	CreatedAt time.Time
 	CreatedBy *uuid.UUID
+}
+
+type Position struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Name      string
+	IsActive  bool
+	CreatedAt time.Time
 }
 
 type PunchClaim struct {

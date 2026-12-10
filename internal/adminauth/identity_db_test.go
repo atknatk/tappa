@@ -171,6 +171,26 @@ func (w *idWorld) exec(sql string, args ...any) {
 	}
 }
 
+// execAside runs one statement with the session's ordinary triggers set aside for its transaction alone
+// (SET LOCAL session_replication_role = replica) -- the card's maintenance path for a test's own fixture
+// and cleanup writes (M17-05): 00126's arms refuse an unmarked widening, and these writes put rows back,
+// they do not widen through a product path. Never where a trigger is what the test is about.
+func (w *idWorld) execAside(sql string, args ...any) error {
+	ctx := context.Background()
+	tx, err := w.owner.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, sql, args...); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 func (w *idWorld) int(sql string, args ...any) int {
 	w.t.Helper()
 	var n int

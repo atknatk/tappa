@@ -423,3 +423,40 @@ func TestIdempotency_TwoKeysOverAFullSweepNeitherDeadlockNorWait(t *testing.T) {
 		t.Fatalf("an expired key behind 150 older rows, reused: err %v replayed %v work %d; want a first request", err, replayed, c2.Load())
 	}
 }
+
+// TestWrites_EveryWriteNamesItsSourceForItsTransactionAlone (M17-05): a /v1 write's transaction carries the
+// source marker -- the work reads tappa.admin_actor_source as 'api' -- and the marker ends with it: the next
+// transaction on the pool reads none (set_config's third argument is the literal true). The actor marker is
+// never set by the runner. MUTATION (measured): the runner's set_config removed -> the work reads an empty string, red.
+func TestWrites_EveryWriteNamesItsSourceForItsTransactionAlone(t *testing.T) {
+	d := appDB(t)
+	w := newWriteWorld(t, d)
+	var source, actor string
+	work := func(ctx context.Context, tx pgx.Tx) (apikey.Outcome, error) {
+		if err := tx.QueryRow(ctx, `SELECT coalesce(current_setting('tappa.admin_actor_source', true), ''),
+		                                   coalesce(current_setting('tappa.admin_actor', true), '')`).Scan(&source, &actor); err != nil {
+			return apikey.Outcome{}, err
+		}
+		return apikey.Outcome{Status: 200}, nil
+	}
+	if _, _, err := w.writes.Run(context.Background(), apikey.WriteRequest{Principal: w.p}, work); err != nil {
+		t.Fatal(err)
+	}
+	if source != "api" || actor != "" {
+		t.Errorf("inside the write the markers read source %q, actor %q; want api and none", source, actor)
+	}
+	for i := 0; i < 4; i++ {
+		if err := d.WithTenant(context.Background(), w.b.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			var after string
+			if err := tx.QueryRow(ctx, `SELECT coalesce(current_setting('tappa.admin_actor_source', true), '')`).Scan(&after); err != nil {
+				return err
+			}
+			if after != "" {
+				t.Errorf("a later transaction reads the source marker %q", after)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

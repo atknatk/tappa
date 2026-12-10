@@ -986,6 +986,9 @@ type Resolved struct {
 	// database returned -- an owner's 'all', a head-office manager's 'all', or a branch manager's
 	// 'locations' with its current locations (possibly none). Applying it is M17-04's.
 	Scope permission.Scope
+	// actor is the session's admin as Verify proved it (actor.go): unexported, so a Resolved built by
+	// hand carries the zero Actor and a panel write made with it is refused (M17-05).
+	actor Actor
 }
 
 // Suspension is a suspended business's two columns (tenants.suspended_at and
@@ -1131,6 +1134,7 @@ func (m *Manager) Verify(ctx context.Context, t Token) (Resolved, error) {
 		switchBucket: m.switchBucketOf(row.IdentityID),
 		Suspended:    suspensionOf(row.SuspendedAt, row.SuspensionReason),
 		Scope:        scope,
+		actor:        Actor{tenantID: rs.TenantID, adminUserID: row.AdminUserID},
 	}, nil
 }
 

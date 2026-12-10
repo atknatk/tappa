@@ -316,6 +316,9 @@ type Querier interface {
 	// RETURNING carries no tenant name (a RETURNING clause cannot join); the caller
 	// already knows which tenant it just closed a period for.
 	CloseBillingPeriod(ctx context.Context, arg CloseBillingPeriodParams) (CloseBillingPeriodRow, error)
+	// Ends a period covering a new start on the day before it. end_date >= start_date is the table's CHECK;
+	// the writer only ever closes a period that starts before the new start.
+	CloseEmployeePayPeriod(ctx context.Context, arg CloseEmployeePayPeriodParams) (uuid.UUID, error)
 	// THE COLLECTION, ONE STATEMENT: the approved, uncollected, unexpired request of this invitation and
 	// binding is stamped collected. It runs inside the consuming transaction (internal/invite
 	// ActivateApproved / ActivateDeviceApproved), so "the invitation was consumed on a manager's
@@ -1404,6 +1407,8 @@ type Querier interface {
 	// (GENERATED from public_key) and created_at are the database's. A key already registered -- live
 	// or revoked, in any tenant -- is refused by app_devices_key_digest_key (23505).
 	CreateAppDevice(ctx context.Context, arg CreateAppDeviceParams) (CreateAppDeviceRow, error)
+	// A code the business already has, in any case, is 23505 on company_labels_tenant_code_key.
+	CreateCompanyLabel(ctx context.Context, arg CreateCompanyLabelParams) (uuid.UUID, error)
 	// Adds a department INSIDE a venue.
 	//
 	// 🔴 THE VENUE IS SELECTED, NOT ASSIGNED, which is the shape MoveEmployee argues
@@ -1800,6 +1805,9 @@ type Querier interface {
 	// same clock. The timestamps this file WRITES stay now() (created_at's default, the
 	// retirement time): those record when the transaction happened, not a judgement.
 	CreatePasswordReset(ctx context.Context, arg CreatePasswordResetParams) (CreatePasswordResetRow, error)
+	// THE TENANT IS SELECTED, NOT ASSIGNED (CreateLocationFromAPI's shape: the belt reads a WHERE). A name
+	// the business already has, in any case, is 23505 on positions_tenant_name_key.
+	CreatePosition(ctx context.Context, arg CreatePositionParams) (uuid.UUID, error)
 	// sessions.sql -- the TENANT-SCOPED half of "proof of person" (CLAUDE.md
 	// section 5): issuing, refreshing, revoking and listing the persistent browser
 	// session that answers "who is this phone?".
@@ -1947,6 +1955,8 @@ type Querier interface {
 	// request) or the send failed (back-off). The request stays, due again at @due. Only under this
 	// worker's lease.
 	DeferInviteRequest(ctx context.Context, arg DeferInviteRequestParams) (*time.Time, error)
+	// A label in use is refused by employees_company_label_fk (ON DELETE RESTRICT, 23503) -- by name.
+	DeleteCompanyLabel(ctx context.Context, arg DeleteCompanyLabelParams) (uuid.UUID, error)
 	// The cleanup decision of 00108: a device's dead nonces (consumed, or expired) are deleted by the
 	// issuing path before it issues the next one. Fail-closed by construction -- a consumption needs a
 	// live row, so a deleted row can only ever be a reject. Never touches a live nonce.
@@ -2017,6 +2027,8 @@ type Querier interface {
 	// Every column here exists so the deleted row can be described, not so it can be
 	// restored -- there is no undelete.
 	DeleteLocation(ctx context.Context, arg DeleteLocationParams) (DeleteLocationRow, error)
+	// A position in use is refused by employees_position_fk (ON DELETE RESTRICT, 23503) -- by name.
+	DeletePosition(ctx context.Context, arg DeletePositionParams) (uuid.UUID, error)
 	// THE SWEEP (T130): at most @max_rows of this business's settled deliveries older than the retention,
 	// oldest first, SKIP LOCKED -- the Idempotency ledger's lazy delete (apiidempotency.sql) as the
 	// precedent, run by the delivery job in a short transaction of its own on the business's turn (K-19:
@@ -2620,6 +2632,21 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A
 	// foreign id returns no row, which the caller reads as "not on this roster".
 	GetEmployeeEmail(ctx context.Context, arg GetEmployeeEmailParams) (GetEmployeeEmailRow, error)
+	// employeecard.sql -- the employee card (M17-05, ADR 0052 K6): the employment fields on employees, the
+	// three dictionaries, the dated pay type and the personal details (00123, 00124).
+	//
+	// internal/domain/tenant is the one caller (employeecard.go, payperiods.go, employeepersonal.go); every
+	// statement binds its own subject's tenant_id to @tenant_id beside RLS (§4.5's belt -- the package's
+	// query_test.go), and a write's tenant is SELECTED from a row of that tenant, never assigned.
+	//
+	// 🔴 THE PERSONAL DETAILS ARE NAMED BY THREE STATEMENTS AND NO OTHER (GetEmployeePersonalDetails,
+	// InsertEmployeePersonalDetails, UpdateEmployeePersonalDetails): the tap path, /v1, the feed, the ledger's
+	// readers and the CSV / XLSX / PDF writers never name the table (internal/domain/tenant's
+	// TestPersonalDetails_EveryNamingIsOnTheClosedList).
+	// ---------------------------------------------------------------- the employment fields --
+	// The card's employment fields of one employee. The hours come as text: numeric is never a float here
+	// (CLAUDE.md §6), and the domain reads the decimal as written.
+	GetEmployeeEmployment(ctx context.Context, arg GetEmployeeEmploymentParams) (GetEmployeeEmploymentRow, error)
 	// Everything the DECISION engine needs to know about the person tapping
 	// (M5-05). It is a SECOND read of the same table rather than a widening of
 	// GetEmployeeActivationContext above, and the reason is that the two answer
@@ -2706,6 +2733,7 @@ type Querier interface {
 	// 'invited' person is sent an invitation by the queue (K-15: an activated person gets none; a
 	// deactivated one could never spend it).
 	GetEmployeeInviteStatus(ctx context.Context, arg GetEmployeeInviteStatusParams) (string, error)
+	GetEmployeePersonalDetails(ctx context.Context, arg GetEmployeePersonalDetailsParams) (GetEmployeePersonalDetailsRow, error)
 	// The staff app's "Usual shift" line and the switch that allows it (M16-45, ADR 0050 (iv); Q52
 	// (1) (a), (2) (c)): the person's department's shift, and their PROFILE location's shift and name.
 	// The profile, not a tapped venue: the line says "usual", there is no tap, and it computes no late
@@ -2719,6 +2747,7 @@ type Querier interface {
 	// A person with no home venue (K-14) still gets a row: the location's three columns are NULL, so
 	// only a department's shift can apply, and the line names no venue.
 	GetEmployeeUsualShift(ctx context.Context, arg GetEmployeeUsualShiftParams) (GetEmployeeUsualShiftRow, error)
+	GetEmploymentTypeLabel(ctx context.Context, arg GetEmploymentTypeLabelParams) (string, error)
 	// The recorded request after a claim found a row.
 	GetIdempotency(ctx context.Context, arg GetIdempotencyParams) (GetIdempotencyRow, error)
 	// GetIdempotency's twin for an OAuth grant (00106).
@@ -3612,6 +3641,9 @@ type Querier interface {
 	// FROM the inviter's own membership row: an active OWNER of this business (the panel's policy gate
 	// decided first; this is the belt -- no row, nothing written). tenant_id is the source row's own.
 	InsertAdminInvite(ctx context.Context, arg InsertAdminInviteParams) (InsertAdminInviteRow, error)
+	InsertEmployeePayPeriod(ctx context.Context, arg InsertEmployeePayPeriodParams) (uuid.UUID, error)
+	InsertEmployeePersonalDetails(ctx context.Context, arg InsertEmployeePersonalDetailsParams) (uuid.UUID, error)
+	InsertEmploymentTypeLabel(ctx context.Context, arg InsertEmploymentTypeLabelParams) (string, error)
 	// THE MANAGER'S OWN RECORD AT A PEER'S VENUE (M11 API-1c, ADR 0027 §9 "Manuel kayıt"; K-1a: the
 	// record is the EMPLOYER's). InsertManualTransaction's statement and its narrowing, with the
 	// venue a PEER's: site_tenant_id and site_location_id are set, location_id and tag_uid are NULL
@@ -4364,6 +4396,7 @@ type Querier interface {
 	// plan, transactions_tenant_occurred_idx filtering the 300 000 rows in the generic one, ~7 000-15 000
 	// buffers): once per statement, not once per checkout -- backlog T244.
 	ListCheckoutsWithoutCheckIn(ctx context.Context, arg ListCheckoutsWithoutCheckInParams) ([]ListCheckoutsWithoutCheckInRow, error)
+	ListCompanyLabels(ctx context.Context, tenantID uuid.UUID) ([]ListCompanyLabelsRow, error)
 	// §12: the business's live grants, newest first, each with its approver (the "Approver disabled"
 	// pill reads the membership's status -- the grant is the business's, §12) and whether it still has a
 	// live refresh token (none: "Expired -- reconnect from the app", the "Uygulama notları"). The app's
@@ -4427,6 +4460,9 @@ type Querier interface {
 	// text, so a detail of another shape reads false instead of failing the cast (ListAPIBudgetAlerts'
 	// lesson); deactivated is the detail's flag.
 	ListEmployeeDeletionRequests(ctx context.Context, arg ListEmployeeDeletionRequestsParams) ([]ListEmployeeDeletionRequestsRow, error)
+	// One person's periods, by start. The reader's order is the database's, never the order of the writes.
+	ListEmployeePayPeriods(ctx context.Context, arg ListEmployeePayPeriodsParams) ([]ListEmployeePayPeriodsRow, error)
+	ListEmploymentTypeLabels(ctx context.Context, tenantID uuid.UUID) ([]ListEmploymentTypeLabelsRow, error)
 	// One page of the queue, newest first.
 	//
 	// THE COLUMN LIST IS ListPanelTransactions' LIST, and the reason is section 4.7:
@@ -5387,6 +5423,8 @@ type Querier interface {
 	// DISPLAY order, never an evaluation order; the evaluator's canonical ordering
 	// lives in internal/policy and the panel re-derives it from there.
 	ListPolicyVersions(ctx context.Context, arg ListPolicyVersionsParams) ([]ListPolicyVersionsRow, error)
+	// ---------------------------------------------------------------------- the dictionaries --
+	ListPositions(ctx context.Context, tenantID uuid.UUID) ([]ListPositionsRow, error)
 	// The four LEGAL TEXTS (M7-06, migration 00020).
 	//
 	// 🔴 THE QUERY NAMES NO TENANT, AND THAT IS THE STRUCTURAL HALF OF section 4.5
@@ -6085,6 +6123,10 @@ type Querier interface {
 	// closed: a revoked device locks nothing (pgx.ErrNoRows) and is given no nonce. The lock needs
 	// UPDATE on a column of app_devices, which tappa_app holds (last_used_at, revoked_at; 00108).
 	LockAppDeviceForNonce(ctx context.Context, arg LockAppDeviceForNonceParams) (uuid.UUID, error)
+	// The same row, FOR NO KEY UPDATE until the card write's transaction ends: the change is decided
+	// against the values it locked (the trail names what changed), and two saves of one card serialise.
+	// NO KEY: a tap's foreign-key check (FOR KEY SHARE) does not wait on it.
+	LockEmployeeEmployment(ctx context.Context, arg LockEmployeeEmploymentParams) (LockEmployeeEmploymentRow, error)
 	// One employee, row-locked FOR UPDATE until the API write's transaction ends -- the mode
 	// LockEmployeeForEmailChange takes and for its reason: it conflicts with the FOR KEY SHARE a
 	// concurrent CreateInvite's foreign-key check holds, so an invitation being minted right now
@@ -6192,6 +6234,22 @@ type Querier interface {
 	// lock (a 200-request flood finished in 40 ms, all rate limited), which reads as
 	// "no difference". Use distinct sessions for the flood and one shot for the victim.
 	LockEmployeeForTap(ctx context.Context, arg LockEmployeeForTapParams) error
+	// -------------------------------------------------------------------------- the pay type --
+	// SERIALISE ONE PERSON'S PAY TYPE WRITES (M17-05): the write reads the periods, decides which to close
+	// and where the new one ends, and writes -- a read-then-decide. The EXCLUDE constraint
+	// (employee_pay_periods_no_overlap) is the guarantee that no two periods share a day; this lock is what
+	// makes the end dates the writer computes right, so two concurrent writes do not meet 23P01 for nothing.
+	// It is the transaction's first statement after the actor's mark (which takes no lock).
+	//
+	// THE KEY IS NAMESPACED ('pay-periods:' keeps it apart from LockEmployeeForTap's bare
+	// "<tenant>:<employee>" -- a pay type write never waits behind a tap) and taken by this statement alone.
+	// IT READS THE PERSON'S ROW (LockEmployeeForDeletionRequest's shape): a person not on this business's
+	// roster returns NO ROW and takes no lock.
+	LockEmployeePayPeriods(ctx context.Context, arg LockEmployeePayPeriodsParams) (LockEmployeePayPeriodsRow, error)
+	// ------------------------------------------------------------------- the personal details --
+	// SERIALISE ONE PERSON'S PERSONAL DETAILS WRITES: read-then-insert-or-update under a namespaced key
+	// ('personal-details:'), the person's row read in the same statement (no row, no lock).
+	LockEmployeePersonalDetails(ctx context.Context, arg LockEmployeePersonalDetailsParams) (LockEmployeePersonalDetailsRow, error)
 	// §5.3 step 2: the grant's row, locked -- every refresh of one grant runs behind this lock, which is
 	// what makes the tolerance (step 4) leave exactly one live pair (§5.3's "Eşzamanlılık kanıtı"). No
 	// row: the grant is revoked (invalid_grant). scopes are the grant's: a refresh may narrow the access
@@ -7012,6 +7070,7 @@ type Querier interface {
 	SetAdminMemberRole(ctx context.Context, arg SetAdminMemberRoleParams) (uuid.UUID, error)
 	// active <-> disabled. No row when the membership is not here or already holds @status.
 	SetAdminMemberStatus(ctx context.Context, arg SetAdminMemberStatusParams) (uuid.UUID, error)
+	SetCompanyLabelActive(ctx context.Context, arg SetCompanyLabelActiveParams) (uuid.UUID, error)
 	// The business-day cutoff of a DEPARTMENT: it applies to its employees whatever their
 	// profile branch, and beats the branch level
 	// (M15-02, migration 00064, ADR 0032 §A.2). NULL = inherit the next level up;
@@ -7051,6 +7110,10 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A
 	// foreign id matches nothing.
 	SetEmployeeEmail(ctx context.Context, arg SetEmployeeEmailParams) (SetEmployeeEmailRow, error)
+	// Writes the card's employment fields. NOT termination_date (its writer is M17-07's archive) and nothing
+	// else of the row. The hours arrive as decimal text the domain checked; the database's CHECKs (00124) are
+	// the authority on every value: the cross rule (probation => no registration status) by name.
+	SetEmployeeEmployment(ctx context.Context, arg SetEmployeeEmploymentParams) (uuid.UUID, error)
 	// Binds ONE person to the integrator's identity, or unbinds them (NULL) (M11 API-1, K-18:
 	// the owner links an existing employee to the RMS/ERP record before the API is switched
 	// on, so the first sync does not create a second row).
@@ -7070,6 +7133,8 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A foreign id
 	// matches nothing.
 	SetEmployeeExternalRef(ctx context.Context, arg SetEmployeeExternalRefParams) (SetEmployeeExternalRefRow, error)
+	// "The same start": the period's type changes in place, its dates do not.
+	SetEmployeePayPeriodType(ctx context.Context, arg SetEmployeePayPeriodTypeParams) (uuid.UUID, error)
 	// The business-day cutoff of a BRANCH: it applies to the employees whose PROFILE branch
 	// this is (employees.location_id) -- never to whoever taps one of its plaques
 	// (M15-02, migration 00064, ADR 0032 §A.2). NULL = inherit the next level up;
@@ -7126,6 +7191,7 @@ type Querier interface {
 	// belongs to another business or does not exist -- the same answer for both, on
 	// purpose: telling those two apart across a tenant boundary is a probe.
 	SetPolicyEnabled(ctx context.Context, arg SetPolicyEnabledParams) (SetPolicyEnabledRow, error)
+	SetPositionActive(ctx context.Context, arg SetPositionActiveParams) (uuid.UUID, error)
 	// Saves the accent. @accent is the canonical six upper-case hex digits
 	// (internal/brand.Color.Hex); the CHECK `^[0-9A-F]{6}$` and the column length refuse
 	// the nine other spellings measured in TestTenantBranding_ChecksRefuseHostileValues.
@@ -7419,6 +7485,9 @@ type Querier interface {
 	// name the panel's roster shows -- so a rename reaches the panel. updated_at moves through
 	// 00037's trigger (K-21): every column named here is a directory column.
 	UpdateEmployeeNamesFromAPI(ctx context.Context, arg UpdateEmployeeNamesFromAPIParams) (uuid.UUID, error)
+	UpdateEmployeePersonalDetails(ctx context.Context, arg UpdateEmployeePersonalDetailsParams) (uuid.UUID, error)
+	// The value never moves; only its label does.
+	UpdateEmploymentTypeLabel(ctx context.Context, arg UpdateEmploymentTypeLabelParams) (string, error)
 	// Rewrites a venue's configuration.
 	//
 	// 🔴 EVERY COLUMN IS ASSIGNED, INCLUDING THE ONES BEING CLEARED, and that is the

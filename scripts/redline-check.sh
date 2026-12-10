@@ -1362,6 +1362,11 @@ done
 # constraint operator_read_tickets_kind_check` (NOT VALID / VALIDATED dallari); EXECUTE kodu yok;
 # yetki/RLS/politika/sahiplik degistirmiyor. Pin dosyanin butun govdelerinin (op_* ve 00063'tan birebir
 # kopyalanan op_begin_read / op_read_audit dahil) ozetidir.
+# 00123 (M17-05, ADR 0052 K6, ADR 0051 §2'nin DO blogu deseni): Up'ta bir DO blogu, govdesinde 2 `revoke`
+# -- `REVOKE ALL ON public.employee_personal_details FROM tappa_readonly` ve `... FROM tappa_readwrite`, her
+# biri kendi `IF EXISTS (rolname = ...)` dalinda (rol yoksa -- dev, CI -- hicbir sey yapmaz). Statik, tablo
+# ve rol adi yazili, yalniz GERI ALIR (yetki vermez, RLS/politika/sahiplik degistirmez); EXECUTE kodu yok.
+# Pin dosyanin butun govdelerinin (on kosul ve son kosul DO'lari dahil) ozetidir.
 R5B_BODY_DDL='
 00027_move_legal_publishing_to_the_operator.sql ff642e7342eea75e9bd9e5a1f565ed86236a67bce4df45224a1f076ba82d6515
 00029_read_tenants_from_the_operator.sql 40dfbcc6552251d0262e558bafe6b232c9002f5aafa380ffd11dc05310258d1b
@@ -1376,13 +1381,18 @@ R5B_BODY_DDL='
 00077_invite_administrators.sql 5cb0b95eefc218083148f9d8c1c13573e3302c5fca5bbfb99f02765ee4349382
 00078_verify_signups_by_e_mail.sql c87177d2b719e11b4782e7737c73c2fba68311bfa8ebf029fbfb9094d4b21e4e
 00107_register_oauth_clients_from_the_operator.sql 36c1c7060e2d19e7fbed91b069804a292189b2a65a39abc7c0608836cbbee456
+00123_add_the_employee_card_tables.sql 5c5b8d0a583e46e61d696ef8c437e47c6d5b2f373bbf15c8e897f09b58a77b2c
 '
 
 # R5B_SET_CONFIG -- bir migration'in `set_config` ile kurabilecegi ayarlar (fix1, 2026-10-19). Sevk
 # edilen agacin yedi adi (olculdu: 00048 `app.tenant_id`, 00049 `tappa.feed_counters`, 00050
 # planlayici ve zaman asimi ayarlari); hicbiri dize ayirimini, rolu ya da RLS'i degistirmez. Yeni bir
 # ad yalniz okunup gerekcesi yazilarak eklenir.
-R5B_SET_CONFIG="app.tenant_id enable_bitmapscan enable_seqscan enable_sort jit lock_timeout tappa.feed_counters"
+#   tappa.admin_actor_source (M17-05): bir migration'in satir yazarken kurdugu acik kaynak isareti -- aktor
+#   okuyan tetikleyiciler (M17-49'un oz-kart kemerleri) bir aktor yerine onu kabul eder; dize ayirimini, rolu
+#   ya da RLS'i degistirmez, islem-yereldir. Aktorun kendisi (tappa.admin_actor) listede DEGILDIR: migration
+#   onu yalniz okur (R5d).
+R5B_SET_CONFIG="app.tenant_id enable_bitmapscan enable_seqscan enable_sort jit lock_timeout tappa.admin_actor_source tappa.feed_counters"
 
 for f in db/migrations/*.sql; do
   [[ -e $f ]] || continue
@@ -2278,6 +2288,137 @@ R5C_SCOPE=("${SRC[@]}" Makefile)
 report FAIL R5c "tappa.feed_counters migration disinda — TF001'in tek sayac kumesi kontrolunu atlatma yolu" \
   "$(scan_in R5C_SCOPE -i -e 'tappa\s*"?\s*\.\s*"?\s*feed_counters' --glob '!db/migrations/**' || true)"
 
+# R5d -- AKTOR ISARETI TEK YARDIMCININDIR (M17-05; docs/plan/m17-ik.md M17-05, ADR 0052 "M17-05 uygulama
+# notu"). Panel yazmasi kendi isleminde aktorunu islem-yerel `tappa.admin_actor` ayarina yazar; 00126'nin
+# kapsam kollari (ve M17-49'un oz-kart kemerleri) onu OKUR ve yoksa reddeder. Isaret bir ATIFTIR, kimlik
+# dogrulama degil (00097 emsali): onu kimin YAZABILDIGI kuralin kendisidir.
+#   * `tappa.admin_actor` urun kodunda YALNIZ internal/adminauth/actor.go'da ve YALNIZ
+#     `set_config('tappa.admin_actor', $n[::text], true)` biciminde, TEK kez gecer -- ucuncu arguman metinde
+#     `true` literali (bir parametre `false` gecip ayari havuzdaki baglantida birakabilirdi). O yardimci
+#     dogrulanmis oturumun tipini (adminauth.Actor; yalniz Verify uretir) alir, ciplak uuid degil.
+#   * `tappa.admin_actor_source` (API'nin ve migration'in acik isareti) YALNIZ /v1 yazma kosucusunda
+#     (internal/apikey/writes.go), `set_config('tappa.admin_actor_source', 'api', true)` biciminde, ve
+#     db/migrations/'ta gecer (R5B_SET_CONFIG'de).
+#   * IKI ISTISNA, baska yok (ikisi de kuralin testinde birer vaka): db/migrations/ -- tetikleyici govdesi
+#     aktoru `current_setting('tappa.admin_actor', ...)` ile OKUR, ya da 00126'nin katalog bekcisi adi veri
+#     olarak karsilastirir (R5D_GUARD); her GECIS sayilir, YORUMLAR DAHIL (2. denetim turu): SET, SET LOCAL,
+#     fonksiyonun SET cumlesi ve set_config reddedilir. Bir migration yorumu aktoru yalniz okuma biciminde
+#     anar -- yorumu satirdan ayirmak `SELECT '--'; SET LOCAL …` ve satirlara yayilan bir dizenin `--` ile
+#     baslayan satiriyla aşılıyordu (olculdu); bedeli ucuz bir yanlis alarm -- ve `_test.go` dosyalari
+#     (fail-closed testleri isareti ve aktoru kurar).
+#   * Kapsam R5c'ninki: SRC (db/queries dahil -- bir sqlc ifadesi isareti kuramaz) + kok Makefile; desen
+#     bicime degil ADA bakar (harf duyarsiz; tirnakli ve boslukli yazilis).
+#   ⚠️ KANIT DEGILDIR (R5c'nin siniri): parcalardan kurulan bir ad hicbir satir-grep'ine gorunmez.
+# Pin: cmd/tappa/scripttest TestRedline_R5d_TheActorMarkerIsTheOneHelpers.
+R5D_ACTOR_HELPER="internal/adminauth/actor.go"
+R5D_SOURCE_RUNNER="internal/apikey/writes.go"
+# Desenler kucuk harfe cevrilmis satira uygulanir; izinli bicimler (R5D_*_FORM) satirin KENDISINE.
+# Sayim SATIR DEGIL GECIS basinadir (1. denetim turu): izinli bir bicimi tasiyan satir butunuyle
+# atlanmaz -- ayni satira eklenen ikinci bir yazma da sayilir.
+R5D_SRC_ANY='tappa[[:space:]]*"?[[:space:]]*\.[[:space:]]*"?[[:space:]]*admin_actor_source'
+R5D_ACT_ANY='tappa[[:space:]]*"?[[:space:]]*\.[[:space:]]*"?[[:space:]]*admin_actor'
+R5D_SRC_FORM="set_config\\('tappa\\.admin_actor_source', 'api', true\\)"
+R5D_ACT_FORM="set_config\\('tappa\\.admin_actor', \\\$[0-9]+(::text)?, true\\)"
+R5D_READ="current_setting[[:space:]]*\\([[:space:]]*'tappa\\.admin_actor'[[:space:]]*,"
+# 00126'nin katalog bekcisi (1. denetim turu): pg_db_role_setting'te bir rol/veritabani varsayilani isareti
+# adlandiriyor mu -- adi bir VERI olarak okur, yazmaz. Tek bicim, birebir (kucuk harfli kod satirinda).
+R5D_GUARD="in \\('tappa\\.admin_actor', 'tappa\\.admin_actor_source'\\)"
+# r5d_count <ere> <metin>: desenin metindeki ust uste binmeyen gecis sayisi.
+r5d_count() {
+  local re=$1 rest=$2 n=0
+  while [[ $rest =~ $re ]]; do
+    n=$((n + 1))
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+  done
+  echo "$n"
+}
+# r5d_strip <ere> <metin>: desenin her gecisi silinmis metin (kaynak adi aktorun adini icerir).
+r5d_strip() {
+  local re=$1 rest=$2 out=""
+  while [[ $rest =~ $re ]]; do
+    out+=${rest%%"${BASH_REMATCH[0]}"*}
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+  done
+  printf '%s' "$out$rest"
+}
+r5d_hits=$(scan_in R5C_SCOPE -i -e 'tappa\s*"?\s*\.\s*"?\s*admin_actor' --glob '!*_test.go' || true)
+r5d_bad=""
+r5d_helper_count=0
+while IFS= read -r hit; do
+  [[ -n $hit ]] || continue
+  file=${hit%%:*}
+  rest=${hit#*:}
+  text=${rest#*:}
+  if [[ $file == db/migrations/* ]]; then
+    # Satirin TAMAMI okunur, yorumu dahil (2. denetim turu: `--`'dan kesmek bir dizenin icindeki `--`'da
+    # kesiyordu -- `SELECT '--'; SET LOCAL tappa.admin_actor = …` exit 0 veriyordu; yorum satirini atlamak
+    # satirlara yayilan bir dizenin `--` ile baslayan satirini atliyordu). Aktorun her gecisi bir
+    # current_setting('tappa.admin_actor', ...) OKUMASI ya da 00126'nin katalog bekcisi (R5D_GUARD) olmali
+    # -- SET / SET LOCAL / fonksiyonun SET cumlesi / set_config aktoru YAZAR ve reddedilir. Kaynak adi
+    # migration'da serbesttir (R5b'nin listesi).
+    lower=$(tr '[:upper:]' '[:lower:]' <<<"$text")
+    n_guard=$(r5d_count "$R5D_GUARD" "$lower")
+    lower=$(r5d_strip "$R5D_SRC_ANY" "$lower")
+    n_act=$(r5d_count "$R5D_ACT_ANY" "$lower")
+    n_read=$(( $(r5d_count "$R5D_READ" "$lower") + n_guard ))
+    (( n_act <= n_read )) || r5d_bad+="$hit  (migration: aktor yalniz current_setting('tappa.admin_actor', ...) ile okunur)"$'\n'
+    continue
+  fi
+  lower=$(tr '[:upper:]' '[:lower:]' <<<"$text")
+  n_src=$(r5d_count "$R5D_SRC_ANY" "$lower")
+  n_src_ok=0
+  [[ $file == "$R5D_SOURCE_RUNNER" ]] && n_src_ok=$(r5d_count "$R5D_SRC_FORM" "$text")
+  if (( n_src > n_src_ok )); then
+    r5d_bad+="$hit  (kaynak isareti yalniz $R5D_SOURCE_RUNNER'da, set_config(..., 'api', true) biciminde)"$'\n'
+  fi
+  lower=$(r5d_strip "$R5D_SRC_ANY" "$lower")
+  n_act=$(r5d_count "$R5D_ACT_ANY" "$lower")
+  n_act_ok=0
+  [[ $file == "$R5D_ACTOR_HELPER" ]] && n_act_ok=$(r5d_count "$R5D_ACT_FORM" "$text")
+  if (( n_act > n_act_ok )); then
+    r5d_bad+="$hit  (aktor isareti yalniz $R5D_ACTOR_HELPER'da, set_config(..., \$n, true) biciminde)"$'\n'
+  fi
+  r5d_helper_count=$((r5d_helper_count + n_act_ok))
+done <<<"$r5d_hits"
+if (( r5d_helper_count > 1 )); then
+  r5d_bad+="$R5D_ACTOR_HELPER: aktor isaretini $r5d_helper_count kez yaziyor -- tek yardimci, tek ifade"$'\n'
+fi
+report FAIL R5d "tappa.admin_actor tek yardimcinin disinda — dogrulanmamis bir kimligi aktor yapma yolu" "${r5d_bad%$'\n'}"
+
+# R5e -- URUN KODUNDA HER set_config ADINI TEK BIR DUZ DIZE SABITIYLE, KAPALI BIR LISTEDEN ALIR (M17-05, 2. denetim
+# turu; R5b'nin (5a) kurali migration disina). R5c ve R5d adi metinde arar; ad PARCALARDAN kurulursa (Go'da
+# `"SELECT set_config('tappa." + "admin_actor', $1, true)"`, SQL'de `set_config('tappa.' || 'admin_actor', …)`)
+# hicbiri onu gormez (olculdu, ikisi de exit 0). Bu kural adi okumaz, BICIMI okur: her `set_config(` gecisinin
+# hemen ardindan `'<ad>'` ve virgul gelmeli ve <ad> R5E_SET_CONFIG'de olmali. Birlestirme, degisken, parametre,
+# satir sonunda kalan ilk arguman ve listede olmayan ad reddedilir; yorum da sayilir (bir yorum cagrinin
+# bicimini yaziyorsa listeden bir adla yazar). Kapsam R5c'ninki (db/queries dahil), migration'lar haric (R5b'nin
+# kendi kurali) ve `_test.go` haric. Liste sevk edilen agactan olculdu (8 cagri, 6 ad: internal/db/tenant.go,
+# lockwait.go, adminauth/actor.go, apikey/writes.go); aktor ve kaynak isaretinin YERINI ayrica R5d bagler. Yeni
+# bir ad yalniz okunup gerekcesi yazilarak eklenir.
+#   ⚠️ KANIT DEGILDIR: `SET LOCAL` ayar adini bir TANIMLAYICI olarak alir ve bind parametresi almaz; Go'da
+#   parcalardan kurulan bir `SET` metni yine hicbir satir-grep'ine gorunmez (R5c'nin siniri).
+# Pin: cmd/tappa/scripttest TestRedline_R5e_EverySetConfigNamesAListedSetting.
+R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source"
+R5E_CALL='set_config"?[[:space:]]*\('
+R5E_NAMED="set_config\"?[[:space:]]*\\([[:space:]]*'([a-z0-9_.]+)'[[:space:]]*,"
+r5e_hits=$(scan_in R5C_SCOPE -i -e 'set_config"?\s*\(' --glob '!*_test.go' --glob '!db/migrations/**' || true)
+r5e_bad=""
+while IFS= read -r hit; do
+  [[ -n $hit ]] || continue
+  rest=${hit#*:}
+  text=${rest#*:}
+  lower=$(tr '[:upper:]' '[:lower:]' <<<"$text")
+  n_call=$(r5d_count "$R5E_CALL" "$lower")
+  n_ok=0
+  rest=$lower
+  while [[ $rest =~ $R5E_NAMED ]]; do
+    [[ " $R5E_SET_CONFIG " == *" ${BASH_REMATCH[1]} "* ]] && n_ok=$((n_ok + 1))
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+  done
+  (( n_call == n_ok )) || r5e_bad+="$hit  (set_config'in ilk argumani TEK bir duz dize sabiti ve R5E_SET_CONFIG'de olmali)"$'\n'
+done <<<"$r5e_hits"
+report FAIL R5e "set_config adi parcalardan, bir degiskenden ya da listede olmayan bir ad — hangi ayari kurdugu okunamaz" "${r5e_bad%$'\n'}"
+
 # --- R7: sir sizintisi -------------------------------------------------------
 # `code[_a-z]*hash` ve `"code"[[:space:]]*,` (M5-02): davet AKISINDA hash bir
 # TASIYICI (bearer) kimlik bilgisidir -- hash -> resolver -> tenant -> tuketim.
@@ -2594,6 +2735,27 @@ if [[ -d internal/handler ]]; then
 fi
 report FAIL R7 "Imza / nonce / challenge / acik anahtar / onay bagi uygulama yuzeyinin log cagrisinda (internal/handler/app*.go) — CLAUDE.md §7" \
   "$r7a_hits"
+
+# --- R7, KISISEL VERI KOLU (M17-05, ADR 0052 K6 + CLAUDE.md §7) --------------
+#
+# NEDEN: calisan kartinin kisisel alanlari -- kimlik karti ve pasaport numarasi, dogum tarihi, cinsiyet,
+# uyruk, telefonlar, takma ad, tebrik dili, adres -- log'a, hata mesajina ve audit `detail`'ine girmez
+# (00123'un employee_personal_details'i; internal/domain/tenant/employeepersonal.go audit'e yalniz ALAN
+# ADINI yazar ve ret yalniz alani adlandirir). Bu kol R7_PATTERN'in cagri seklini (log/slog/fmt cagrisi)
+# alanlarin ADLARIYLA tarar, SRC'nin tamaminda.
+# NE EKLENDI, NE EKLENEMEDI -- ONCE OLCULDU (2026-12-10, M17-05'in agaci, log/fmt cagrisi icinde): id_?card,
+# passport, birth_?date, nationality, phone_?(primary|secondary), greeting_?language, nickname, gender --
+# her biri 0 isabet: eklendi. Ciplak `address` (80 isabet: e-posta / IP / dinleme adresi) ve ciplak
+# `phone` (21 isabet: personel uygulamasi "phone" -- cihaz) EKLENEMEDI: gurultu agi asindirir (R7'nin
+# kendi dersi); adres ve telefon degerleri yalniz employeepersonal.go'dan akar ve o dosya hicbir log
+# cagrisi yapmaz (personaldetails_scan_test.go'nun kapali listesi tabloyu adlandiran her yeri sayar).
+# Dar Go secicisi `.Address` (buyuk harfle, alan erisimi -- PersonalDetails.Address) eklendi: log/fmt
+# cagrisi icinde 0 isabet (1. denetim turu, olculdu); harf duyarli, cunku kucuk harfli `address` gurultudur.
+# Pin: cmd/tappa/scripttest TestRedline_R7k_ThePersonalFieldsAreNotLogged.
+R7K_TRIGGERS='id_?card|passport|birth_?date|nationality|phone_?(primary|secondary)|greeting_?language|nickname|gender'
+R7K_PATTERN="(slog|log|fmt)\\.[A-Za-z]+\\((?:[^()]|\\([^()]*\\))*((?i:$R7K_TRIGGERS)|\\.Address\\b)"
+report FAIL R7 "Kisisel veri alani bir log / hata cagrisinda (kimlik, pasaport, dogum tarihi, cinsiyet, uyruk, telefon, takma ad, tebrik dili) — CLAUDE.md §7, ADR 0052 K6" \
+  "$(scan -U -e "$R7K_PATTERN" || true)"
 
 # --- R7, MOBIL LOG KOLU (M16-02, ADR 0045 §3 + CLAUDE.md §7) -----------------
 #

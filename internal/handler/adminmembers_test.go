@@ -24,7 +24,7 @@ func (c *countingMemberships) List(context.Context, uuid.UUID) ([]adminauth.Memb
 	return c.list, nil
 }
 
-func (c *countingMemberships) Change(_ context.Context, _, _, member uuid.UUID, act adminauth.MembershipAct) (adminauth.MembershipChange, error) {
+func (c *countingMemberships) Change(_ context.Context, _ adminauth.Actor, member uuid.UUID, act adminauth.MembershipAct) (adminauth.MembershipChange, error) {
 	c.changes = append(c.changes, act)
 	return adminauth.MembershipChange{Member: member}, nil
 }

@@ -902,6 +902,17 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// transaction.
 			down = adminScopeSetAsideSQL + "\n" + down
 		}
+		if n == employeeCardColumnsMigration {
+			// M17-05: 00124's Down refuses while an employee carries a filled card field, and the card's
+			// domain tests commit them. The walk sets them aside first, inside the same rolled-back
+			// transaction.
+			down = employeeCardColumnsSetAsideSQL + "\n" + down
+		}
+		if n == employeeCardTablesMigration {
+			// M17-05: 00123's Down refuses while one of the card's tables holds a row (the card's domain
+			// tests commit them) -- set aside the same way.
+			down = employeeCardTablesSetAsideSQL + "\n" + down
+		}
 		if n == clientMigration {
 			// M16-04: 00109's Down refuses while a row carries a client, and the tap page writes one on
 			// every row other packages' tests commit -- set aside the same way (clSetAside's statements).

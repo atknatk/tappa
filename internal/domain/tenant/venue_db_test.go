@@ -1199,6 +1199,11 @@ func TestVenues_AVenueInAManagersScopeIsRefusedWithItsOwnError(t *testing.T) {
 				return e
 			}
 		}
+		// The owner is the transaction's actor, as adminauth.Scopes.Set names it (M17-05: 00126 refuses a
+		// scope row whose writer is not the marked owner) -- the _test.go exception of redline R5d.
+		if _, e := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, owner.String()); e != nil {
+			return e
+		}
 		if _, e := db.SetAdminScopeMode(ctx, tx, f.tenantID, owner, manager, db.ScopeModeLocations); e != nil {
 			return e
 		}
@@ -1230,6 +1235,9 @@ func TestVenues_AVenueInAManagersScopeIsRefusedWithItsOwnError(t *testing.T) {
 		t.Fatalf("removing the venue once no scope names it: %v", err)
 	}
 	if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, e := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, owner.String()); e != nil {
+			return e
+		}
 		_, e := db.SetAdminScopeMode(ctx, tx, f.tenantID, owner, manager, db.ScopeModeAll)
 		return e
 	}); err != nil {

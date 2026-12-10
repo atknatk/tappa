@@ -139,9 +139,15 @@ func sameScope(a, b permission.Scope) bool {
 //     row naming the membership, the two modes and the two location lists -- never a name or an address.
 //
 // The caller (the panel, M17-04) has already decided the actor may manage scopes (internal/permission,
-// ActManagerScope).
-func (s *Scopes) Set(ctx context.Context, tenantID, actorID, memberID uuid.UUID, to permission.Scope) (ScopeChange, error) {
-	if tenantID == uuid.Nil || actorID == uuid.Nil || memberID == uuid.Nil {
+// ActManagerScope). The actor is the verified session's (M17-05, as Memberships.Change): it is marked
+// first in the transaction, because 00126's two arms refuse a scope row's INSERT and a 'locations' ->
+// 'all' unless the transaction names an owner; the zero Actor is ErrNoActor.
+func (s *Scopes) Set(ctx context.Context, actor Actor, memberID uuid.UUID, to permission.Scope) (ScopeChange, error) {
+	if !actor.Valid() {
+		return ScopeChange{}, ErrNoActor
+	}
+	tenantID, actorID := actor.TenantID(), actor.AdminUserID()
+	if memberID == uuid.Nil {
 		return ScopeChange{}, ErrMemberUnknown
 	}
 	want, err := normalScope(to)
@@ -150,6 +156,9 @@ func (s *Scopes) Set(ctx context.Context, tenantID, actorID, memberID uuid.UUID,
 	}
 	out := ScopeChange{Member: memberID, To: want}
 	err = s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := actor.Mark(ctx, tx); err != nil {
+			return err
+		}
 		q := store.New(tx)
 		owners, err := q.LockActiveAdminOwners(ctx, tenantID)
 		if err != nil {
@@ -217,7 +226,7 @@ func (s *Scopes) Set(ctx context.Context, tenantID, actorID, memberID uuid.UUID,
 		return err
 	})
 	if err != nil {
-		for _, known := range []error{ErrMemberUnknown, ErrMemberNotOwner, ErrMemberUnchanged, ErrScopeRefused} {
+		for _, known := range []error{ErrNoActor, ErrMemberUnknown, ErrMemberNotOwner, ErrMemberUnchanged, ErrScopeRefused} {
 			if errors.Is(err, known) {
 				return ScopeChange{}, known
 			}

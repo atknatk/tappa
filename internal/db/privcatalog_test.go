@@ -262,7 +262,17 @@ SELECT line FROM (
 // admin_users' INVOKER mode trigger function (execute=- both), and admin_users.scope_mode / scope_gen to
 // tappa_app's SELECT line and scope_mode alone to its UPDATE line; no other role reaches either (the
 // identity definer's and the resolvers' lines are unchanged), and unlinked_at stays outside tappa_app's
-// SELECT
+// SELECT; 00123 -- M17-05, ADR 0052 K6 (Q78 -> (a), the user's decision of 2026-12-10) -- added the
+// FIRST extension a migration creates, btree_gist (its operators, operator classes and support
+// functions are the extension's: extension members are read out of every line above, so its one line
+// is `extension btree_gist schema=public`), and five tenant tables with the RLS five: positions and
+// company_labels (tappa_app SELECT every column, INSERT and UPDATE by column -- never id or created_at
+// -- and table-level DELETE: a row in use is refused by 00124's employees keys), employment_type_labels
+// (SELECT, INSERT, UPDATE (label) -- no DELETE, the values are fixed), employee_personal_details (K6:
+// SELECT, INSERT, a column-listed UPDATE, no DELETE; no other role -- the two ops roles are taken back
+// where they exist) and employee_pay_periods (SELECT, INSERT, UPDATE (pay_type, end_date) -- a start never
+// moves, no DELETE); 00124 adds employees columns that tappa_app's table-level grant already covers (no
+// line moves); 00126 -- M17-05 -- added the two INVOKER scope-widening arms (execute=- both)
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -347,11 +357,23 @@ column audit_log tappa_app INSERT id,tenant_id,actor_id,action,target,detail
 column audit_log tappa_identitydefiner INSERT tenant_id,actor_id,action,target,detail
 column audit_log tappa_opdefiner INSERT tenant_id,actor_id,action,target,detail,at
 column billing_periods tappa_opdefiner SELECT tenant_id,period_month,period_from,period_to,timezone,plan,free_period,employee_count,unstamped_employees,unit_price,currency,amount_due,closed_at
+column company_labels tappa_app INSERT tenant_id,code,name,is_active
+column company_labels tappa_app SELECT id,tenant_id,code,name,is_active,created_at
+column company_labels tappa_app UPDATE code,name,is_active
 column employee_invites tappa_app UPDATE used_at,cancelled_at,consented_at,consent_binding_hash
 column employee_invites tappa_resolver SELECT id,tenant_id,employee_id,code_hash,expires_at,used_at,cancelled_at
+column employee_pay_periods tappa_app INSERT tenant_id,employee_id,pay_type,start_date,end_date
+column employee_pay_periods tappa_app SELECT id,tenant_id,employee_id,pay_type,start_date,end_date,created_at
+column employee_pay_periods tappa_app UPDATE pay_type,end_date
+column employee_personal_details tappa_app INSERT employee_id,tenant_id,nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled
+column employee_personal_details tappa_app SELECT employee_id,tenant_id,nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled
+column employee_personal_details tappa_app UPDATE nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled
 column employees tappa_feedwriter SELECT id,tenant_id,external_ref,employee_code
 column employees tappa_holdingdefiner SELECT id,tenant_id,full_name,status,external_ref,employee_code,first_name,last_name,updated_at
 column employees tappa_opdefiner SELECT tenant_id,status,activated_at,deactivated_at
+column employment_type_labels tappa_app INSERT tenant_id,employment_type,label
+column employment_type_labels tappa_app SELECT tenant_id,employment_type,label
+column employment_type_labels tappa_app UPDATE label
 column feed_counters tappa_app SELECT tenant_id,last_seq
 column feed_counters tappa_feedwriter INSERT tenant_id,last_seq
 column feed_counters tappa_feedwriter SELECT tenant_id,last_seq
@@ -412,6 +434,9 @@ column platform_admins tappa_operator SELECT id,email,display_name,status,passwo
 column platform_sessions tappa_opdefiner INSERT admin_id,token_hash,mfa_verified_at
 column platform_sessions tappa_opdefiner SELECT id,admin_id,token_hash,created_at,mfa_verified_at,last_used_at,revoked_at
 column platform_sessions tappa_opdefiner UPDATE last_used_at,revoked_at
+column positions tappa_app INSERT tenant_id,name,is_active
+column positions tappa_app SELECT id,tenant_id,name,is_active,created_at
+column positions tappa_app UPDATE name,is_active
 column punch_claim_decisions tappa_app INSERT tenant_id,claim_id,outcome,decided_by,approved_at,transaction_id,note
 column punch_claim_decisions tappa_app SELECT id,tenant_id,claim_id,outcome,decided_by,approved_at,transaction_id,note,created_at
 column punch_claims tappa_app INSERT tenant_id,employee_id,anchor_transaction_id,kind,claimed_at,prefilled_at
@@ -463,13 +488,16 @@ database tappa_identitydefiner CONNECT,TEMPORARY
 database tappa_opdefiner CONNECT,TEMPORARY
 database tappa_operator CONNECT,TEMPORARY
 database tappa_resolver CONNECT,TEMPORARY
+extension btree_gist schema=public
 extension citext schema=public
 extension pgcrypto schema=public
 extension plpgsql schema=pg_catalog
 function activation_requests_state_is_one_way() owner=tappa_owner definer=false execute=-
+function admin_user_scopes_need_an_owner() owner=tappa_owner definer=false execute=-
 function admin_user_scopes_take_the_generation() owner=tappa_owner definer=false execute=-
 function admin_users_scope_mode_follows_role() owner=tappa_owner definer=false execute=-
 function admin_users_guard_identity_credentials() owner=tappa_owner definer=false execute=-
+function admin_users_widening_needs_an_owner() owner=tappa_owner definer=false execute=-
 function api_keys_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_devices_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_request_nonces_consumption_is_one_way() owner=tappa_owner definer=false execute=-
@@ -611,9 +639,13 @@ rel app_devices r owner=tappa_owner rls=enable,force
 rel app_request_nonces r owner=tappa_owner rls=enable,force
 rel audit_log r owner=tappa_owner rls=enable,force
 rel billing_periods r owner=tappa_owner rls=enable,force
+rel company_labels r owner=tappa_owner rls=enable,force
 rel departments r owner=tappa_owner rls=enable,force
 rel employee_invites r owner=tappa_owner rls=enable,force
+rel employee_pay_periods r owner=tappa_owner rls=enable,force
+rel employee_personal_details r owner=tappa_owner rls=enable,force
 rel employees r owner=tappa_owner rls=enable,force
+rel employment_type_labels r owner=tappa_owner rls=enable,force
 rel feed_counters r owner=tappa_owner rls=enable,force
 rel goose_db_version r owner=tappa_owner rls=no-enable,no-force
 rel holding_members r owner=tappa_owner rls=enable,force
@@ -634,6 +666,7 @@ rel platform_sessions r owner=tappa_owner rls=enable,force
 rel policies r owner=tappa_owner rls=enable,force
 rel policy_attachments r owner=tappa_owner rls=enable,force
 rel policy_versions r owner=tappa_owner rls=enable,force
+rel positions r owner=tappa_owner rls=enable,force
 rel punch_claim_decisions r owner=tappa_owner rls=enable,force
 rel punch_claims r owner=tappa_owner rls=enable,force
 rel punch_events r owner=tappa_owner rls=enable,force
@@ -666,6 +699,7 @@ table api_idempotency tappa_app DELETE
 table app_request_nonces tappa_app DELETE
 table audit_log tappa_app SELECT
 table billing_periods tappa_app SELECT,INSERT
+table company_labels tappa_app DELETE
 table departments tappa_app SELECT,INSERT,UPDATE,DELETE
 table employee_invites tappa_app SELECT,INSERT
 table employees tappa_app SELECT,INSERT,UPDATE
@@ -677,6 +711,7 @@ table password_resets tappa_app SELECT
 table policies tappa_app SELECT,INSERT,UPDATE
 table policy_attachments tappa_app SELECT,INSERT,UPDATE,DELETE
 table policy_versions tappa_app SELECT,INSERT
+table positions tappa_app DELETE
 table sessions tappa_app SELECT,INSERT
 table tags tappa_app INSERT
 table tenant_branding tappa_app SELECT

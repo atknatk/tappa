@@ -72,7 +72,10 @@ internal/policy/      ⭐ policy motoru. Guardrail (kapatılamaz) + baseline +
 internal/domain/tap/  ⭐ tap karar motoru. §5 buranın spec'i. Saf fonksiyon,
                       DB/HTTP bilmez → tablo bazlı testlerle kanıtlanır.
 internal/domain/tenant/  tenant/lokasyon/departman/çalışan iş kuralları; dış API'nin yazma işleri
-                      (`PutVenueTx`, `staffapi.go`) ve punch akışının okuma ucu (`PunchFeed`, M11 API-7)
+                      (`PutVenueTx`, `staffapi.go`) ve punch akışının okuma ucu (`PunchFeed`, M11 API-7);
+                      çalışan kartı (M17-05): istihdam alanları ve sözlükler `employeecard.go`, dönemli ödeme tipi
+                      `payperiods.go`, kişisel alanlar yalnız `employeepersonal.go` (kapalı liste:
+                      `personaldetails_scan_test.go`; `/v1` okuyucuları onu çağırmaz)
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
@@ -88,7 +91,9 @@ internal/liveqr/      canlı QR ekranı (ADR 0045 §2.5, M16-20): eşleşme kodu
                       çerezi ve dönen QR token'ı; üçü tek `TAPPA_LIVE_QR_KEY`'den etiketle türeyen
                       anahtarlarla (HMAC-SHA256). Plaket kriptografisi DEĞİL. Karar vermez, log yazmaz.
 internal/adminauth/   panel yöneticisinin kimliği ve oturumu (ADR 0031); kimlik tablolarına
-                      yalnız `identity_*` / `resolve_identity_*` ile gider
+                      yalnız `identity_*` / `resolve_identity_*` ile gider. Panel yazmasının aktör işareti
+                      (`tappa.admin_actor`) ürün kodunda yalnız `actor.go`'nun `Actor.Mark`'ından kurulur; `Actor`'ı
+                      yalnız `Verify` üretir (M17-05, redline R5d; `_test.go` R5d'nin istisnasıdır).
 internal/permission/  panelin sabit izin matrisi (M17-03, ADR 0052 Ç1): saf `Decide(actor, act, target) → Decision`;
                       rol × kip (`all`|`locations`) × kapsam × eylem; kapalı eylem kümesi, kişi başına ek yetki yok.
                       DB/HTTP bilmez; bilinmeyen rol/kip/eylem ve kapsam dışı hedef reddedilir. Handler'lara
@@ -111,7 +116,9 @@ internal/apikey/      dış API anahtarı (M11 API-3): üretim, biçim kontrolü
                       taşıdığı olguyu (iptal, API erişimi) değerlendirir; owner paneli eylemleri.
                       Anahtar her yazdırma yolunda yer tutucu basar; log yok (ADR 0028 §3).
                       Idempotency çalıştırıcısı da buradadır (`Writes`: tek işlem — talep → iş →
-                      sonuç; ADR 0028 §8).
+                      sonuç; ADR 0028 §8). `/v1` yazma koşucusu (`Writes`) ürün kodunda `tappa.admin_actor_source`'u
+                      (`'api'`, işlem yerel) kuran tek yazardır; migration'lar dışında başka yazarı yoktur (M17-05,
+                      redline R5d).
 internal/handler/api/ /v1 yüzeyi (M11 API-4), ayrı host `TAPPA_API_HOST` — isteğe bağlı, yoksa
                       `/v1` her host'ta 404: iki yönlü host kapısı, kimlik zinciri, JSON hata,
                       64 KiB sınırı, askı kontrol noktası, openapi.yaml. Müşteri paneli import
@@ -519,6 +526,9 @@ başlayan bir test durumu olmalı.
   tüketir (1600 sınırı); mutasyonlar sütun düşürmeden ya da geri alınan işlemde koşulur.
   Bir Down'ı doğrudan koşan test önce `lockForDowns` alır — Down'ın `lock_timeout`'u
   paralel paketlerin yazarlarına takılıp sahte kırmızı verir (OP-15A, 2026-10-20).
+- **Eklenti migration'da kurulur** (`scripts/db-init` yalnız boş veri dizininde koşar; var olan bir veritabanına (üretim
+  dahil) bir daha ulaşmaz — `deploy.yml` `01-roles.sql`'i üretimin init betiği olarak bağlar); ilki `btree_gist` (00123, Q78
+  kullanıcı kararı). Yeni bir eklenti bağımlılık kararıdır (§1) ve `privCatalogAllowed`'a bilinçli satır ister.
 - Yeni bir tablo, fonksiyon, dizi, şema, eklenti, rol ya da yetki `internal/db/privcatalog_test.go`'daki
   `privCatalogAllowed` listesine **bilinçli** eklenir (liste katalogdan dökülür — `TAPPA_PRIVCATALOG_DUMP=1` —
   ve satır satır okunur). Redline metni okur; bu test migration'lardan sonraki **etkin** yetkiyi okur (T137).
@@ -536,7 +546,9 @@ başlayan bir test durumu olmalı.
 - Bağımlılıklar açıkça enjekte edilir (struct alanı), paket seviyesi singleton yok.
 - Arayüz **tüketici** tarafında tanımlanır, üretici tarafında değil.
 - Log: `log/slog`, yapılandırılmış. **Asla loglanmaz:** oturum token'ı, CMAC,
-  AES anahtarı, davet kodu, e-posta adresi (ADR 0022 §10), tam GPS koordinatı; operatör tarafında okuma bileti,
+  AES anahtarı, davet kodu, e-posta adresi (ADR 0022 §10), tam GPS koordinatı; çalışan kartının kişisel alanları —
+  kimlik kartı numarası, pasaport numarası, doğum tarihi, cinsiyet, uyruk, adres, telefon numaraları (ADR 0052 K6 — hata
+  mesajı ve `audit_log` `detail`'i dahil; audit satırı değişen alanın yalnız adını taşır); operatör tarafında okuma bileti,
   TOTP kodu ve sırrı, enrollment token'ı (ADR 0020/0021 — hata mesajı ve audit
   `detail`'i dahil); dış API tarafında API anahtarı ve hash'i, `Authorization` başlığı,
   webhook imza anahtarı (`tt_whsec_` önekli), webhook URL'si (host'u ve yolu dahil) ve

@@ -28,6 +28,8 @@
 - **M17-03 uygulama notu (2026-12-10).** Faz A'nın ADR'si bu ADR'dir: Ç1 ve en sondaki *"M17-03 uygulama notu"*
   (orkestratör kararı 2026-12-10; Faz A'nın sonraki kartları notlarını oraya tarihli ekler). Not kararı değiştirmez; uygulamanın
   keskinleştirdiği yerleri adıyla yazar.
+- **M17-05 uygulama notu (2026-12-10).** En sonda: Q78 → (a) (`btree_gist`, kullanıcı kararı), Q75 → (c) ertelendi (kullanıcı
+  kararı), kip/kapsam kolunun `WHEN` genişletmesi (orkestratör kararı) ve aktör işaretinin tasarımı.
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
@@ -803,3 +805,57 @@ Uygulama: `db/migrations/00122_scope_managers_to_locations.sql`, `db/queries/adm
    eski nesil satırı silinmediyse sonuç `ErrMemberUnchanged`'dır (işlem geri alınır), silindiyse tek iz satırı (`rows_removed`).
    Silmenin yüklemi her çağrıda koştuğu için, zaten var olan kapsamı isteyen reddedilmiş bir aktör ya da sahip hedef de
    `ErrScopeRefused` alır (`TestScopes_TheDatabaseRefusesWhatTheMatrixWouldRefuse`).
+
+## M17-05 uygulama notu (2026-12-10)
+
+Uygulama: `db/migrations/00123_add_the_employee_card_tables.sql`, `00124_add_the_employee_card_columns.sql`,
+`00125_validate_the_employee_card_columns.sql`, `00126_bind_scope_widening_to_the_actor.sql`, `db/queries/employeecard.sql`,
+`internal/domain/tenant/employeecard.go`, `payperiods.go`, `employeepersonal.go`, `internal/adminauth/actor.go`, `internal/apikey/writes.go`,
+`scripts/redline-check.sh` (R5d). K6 ve Ç6 değişmedi; uygulamanın kararları:
+
+1. **Dönemli ödeme tipinin çakışmazlığı veritabanının kısıtıdır (Q78 → (a), kullanıcı kararı 2026-12-10).**
+   `employee_pay_periods_no_overlap` = `EXCLUDE USING gist (tenant_id WITH =, employee_id WITH =, daterange(start_date, end_date, '[]')
+   WITH &&)`; `btree_gist` migration'ın oluşturduğu ilk eklentidir (`00123`; CLAUDE.md §1 ve §6 — kullanıcı onayı bu cevaptır). `'[]'`
+   aralığı `[start, end + 1)`'e indirgenir: bir sonraki dönemin ertesi gün başlaması bitişiktir, çakışma değildir. Kısıt her yalıtım
+   düzeyinde tutar (REPEATABLE READ'de ölçüldü; `TestEmployeeCard00123_TwoConcurrentOverlappingPeriodsCannotBothCommit`); yazıcı
+   (`Staff.SetPayType`) yine ad önekli kişi başına danışma kilidi alır (`'pay-periods:' || tenant || ':' || employee`) ki hesapladığı
+   bitişler dönemlerin o anki hâlinden okunsun; kilidi atlayan bir yazıcı 23P01'e çarpar — çakışmaya değil. 23P01 ve tek-başlangıç
+   anahtarının 23505'i adlarıyla `ErrPayPeriodOverlap`'tır. Yazım kuralı (aynı başlangıç yerinde; kapsayan dönemler bir gün önce kapanır;
+   yeni dönem bir sonrakinin başlangıcından bir gün öncesine kadar ya da açık) `planPayType`'tadır ve tablo bazlı sınanır.
+2. **Çalışan kodu tekilliği ertelendi (Q75 → (c), kullanıcı kararı 2026-12-10).** Kod indeksi ve sayaç yoktur; `employees.employee_code`
+   `00037`'deki gibi bir etikettir. M17-06'da (panel kodu yazarsa) ve Faz F'de (Q79) M17-02'nin sayısıyla yeniden açılır.
+3. **Kişisel alanlar ayrı ve dar bir tablodadır (K6).** `employee_personal_details`: `tappa_app`'e SELECT, INSERT, sütun listeli UPDATE,
+   DELETE yok; ürünün diğer rolleri ve PUBLIC erişemez; üretimin iki BYPASSRLS insan rolü (`tappa_readonly`, `tappa_readwrite`) aynı
+   migration'da her biri ayrı sınanan `DO` bloğuyla bütün yetkilerinden geri alınır ve migration'ın son kontrolü bu rollerin tabloda bir
+   yetkisi kalırsa reddeder. Tabloyu adlandıran kapalı liste `internal/domain/tenant`'ın `personaldetails_scan_test.go`'sundadır (üç
+   sqlc ifadesi, `employeepersonal.go`'nun dört fonksiyonu; kart handler'ı, M16-61, Q13 ve doğum günü sayacı adıyla ayrılmış). Audit
+   satırı değişen alanların adlarını taşır; `PersonalDetails`'in `String`/`GoString`'i değer basmaz, `LogValue`'su ve `MarshalJSON`'u
+   yalnız dolu alanların adlarını basar (üretimin log'u JSON'dur: `slog`'un JSON işleyicisi ve `json.Marshal` `String`'i okumaz —
+   denetim turu 1, 2026-12-10); ret alanı adlandırır, değeri değil (geçersiz UTF-8 de: Postgres 22021'in mesajı baytları taşırdı).
+   Pozitif izin listesi paket içi çağıranları da kapatır; `/v1` okuyucularının dosyaları yasak listededir.
+4. **Aktör işareti (`tappa.admin_actor`).** Bir panel yazması kendi işleminde aktörünü işlem yerel ayara yazar; bir atıftır, kimlik
+   doğrulama değil (00097 emsali, Q84). Yazanı üç yolla sınırlıdır: (i) **tip** — `adminauth.Actor`'ın dışa açık alanı ve kurucusu
+   yoktur, yalnız `Verify` onu `Resolved`'a koyar (`Resolved.Actor()`); elle kurulmuş bir `Resolved` sıfır aktör taşır ve yazma
+   `ErrNoActor` ile reddedilir; (ii) **tek yardımcı** — `Actor.Mark`, `set_config('tappa.admin_actor', $2::text, true)` (üçüncü
+   argüman metinde `true`) ve yalnız işlemin tenant bağlamı aktörün işletmesiyse yazar; (iii) **redline R5d** — ad üründe yalnız o
+   ifadede bir kez geçer; `tappa.admin_actor_source` yalnız `/v1` yazma koşucusunda (`set_config(…, 'api', true)`) ve migration'larda;
+   migration aktörü yalnız okur; `_test.go` iki istisnadan biridir. `Memberships.Change(ctx, actor, memberID, act)` ve `Scopes.Set(ctx,
+   actor, memberID, to)` aktörü çıplak bir id yerine alır ve işlemin ilk ifadesi olarak işaretler; işletme aktörün işletmesidir. Kart
+   yazmaları `CardActor` arayüzünü (tüketici tarafı) alır ve aynı şekilde işaretler.
+   **Kartın metninden sapma (denetim turu 1, 2026-12-10):** M17-05'in kabul kriteri işareti *"panel işlem sarmalayıcısı her yazma
+   işleminde"* kurar der; uygulamada işaret **üç yolda** kurulur — `Memberships.Change`, `Scopes.Set` ve kart yazmaları
+   (`Staff.withCard`). Gerekçe: tek bir panel işlem sarmalayıcısı yoktur (panel yazmaları her domain paketinin kendi `WithTenant`
+   çağrısındadır) ve işareti bugün yalnız `00126`'nın kolları okur; okuyanı olmayan bir işaret hiçbir şeyi bağlamaz. Korunan bir
+   sütunun her yazarı M17-49'da `Actor.Mark`'ı çağırır (kişinin gün dönümü yazarı bugün çağırmaz — M17-49'un tarihli notu); bir
+   tetikleyici işaretsiz yazmayı sistem yazması diye okumaz ve aktörü `NEW.tenant_id`'ye bağlar (işaret tenant taşımaz). `00126`'nın
+   Up'ı işareti ya da kaynağını adlandıran bir rol ya da veritabanı varsayılanını reddeder: `ALTER ROLE … SET tappa.admin_actor` her
+   işlemi işaretli başlatır ve kolları fail-open yapardı (`TestScopeArms00126_TheUpRefusesAStandingMarker`).
+5. **Kip/kapsam kolları (`00126`; orkestratör kararı 2026-12-10 — genişletme dahil).** INVOKER, sahibi `tappa_owner`, `EXECUTE` yalnız
+   sahipte. `admin_users_widening_needs_an_owner`: `AFTER UPDATE`, sütun listesi yok, `WHEN ((OLD.scope_mode = 'locations' AND
+   NEW.scope_mode = 'all') OR (OLD.role <> 'owner' AND NEW.role = 'owner'))`; aktör yoksa ya da boşsa, `resolve_admin_owners_by_tenant(NEW.
+   tenant_id)` kümesinde değilse ya da `NEW.id` ise 42501. Rol yarısı `role`'ü UPDATE ile yazan tek yolu (`SetAdminMemberRole`) bağlar ve
+   M17-03 notunun iki adlandırılmış kalan sınırını kapatır: `all` kipli bir yöneticinin kendi rol yazması ve aktörü ve hedefi birlikte
+   yükselten tek ifade. `admin_user_scopes_need_an_owner`: her `INSERT` satırında aktör sahip kümesinde değilse ya da `NEW.created_by`
+   aktör değilse 42501. Kapsam satırı DELETE'i ve `all` → `locations` dışarıdadır (yalnız daraltır). Bakım yolu tek kolu kapatıp açar ve
+   commit'ten önce `pg_trigger.tgenabled = 'O'`'yu ölçer (`deploy/README.md`).
+

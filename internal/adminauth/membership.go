@@ -207,11 +207,21 @@ func (s *Memberships) List(ctx context.Context, tenantID uuid.UUID) ([]Member, e
 	return out, nil
 }
 
-// Change applies act to the membership memberID of tenantID on behalf of actorID -- one transaction:
-// the owners' lock, the actor's and the invariant's checks, the write, a disable's session revocation
-// and the trail row. The caller (the panel) has already decided the actor may manage memberships.
-func (s *Memberships) Change(ctx context.Context, tenantID, actorID, memberID uuid.UUID, act MembershipAct) (MembershipChange, error) {
-	if tenantID == uuid.Nil || actorID == uuid.Nil || memberID == uuid.Nil {
+// Change applies act to the membership memberID of the actor's business on behalf of the actor -- one
+// transaction: the actor marked (actor.go), the owners' lock, the actor's and the invariant's checks, the
+// write, a disable's session revocation and the trail row. The caller (the panel) has already decided the
+// actor may manage memberships.
+//
+// THE ACTOR IS THE VERIFIED SESSION'S (M17-05), not a bare id: 00126's admin_users arm refuses a promotion
+// -- and any 'locations' -> 'all' -- unless the transaction names an owner, so the promotion below needs
+// the marker, and only Verify can hand one over. The business is the actor's own: there is no separate
+// tenant argument a caller could get wrong. The zero Actor is ErrNoActor before anything is read.
+func (s *Memberships) Change(ctx context.Context, actor Actor, memberID uuid.UUID, act MembershipAct) (MembershipChange, error) {
+	if !actor.Valid() {
+		return MembershipChange{}, ErrNoActor
+	}
+	tenantID, actorID := actor.TenantID(), actor.AdminUserID()
+	if memberID == uuid.Nil {
 		return MembershipChange{}, ErrMemberUnknown
 	}
 	switch act {
@@ -221,6 +231,9 @@ func (s *Memberships) Change(ctx context.Context, tenantID, actorID, memberID uu
 	}
 	out := MembershipChange{Member: memberID, Self: memberID == actorID}
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := actor.Mark(ctx, tx); err != nil {
+			return err
+		}
 		q := store.New(tx)
 		owners, err := q.LockActiveAdminOwners(ctx, tenantID)
 		if err != nil {
@@ -332,7 +345,7 @@ func (s *Memberships) Change(ctx context.Context, tenantID, actorID, memberID uu
 		return err
 	})
 	if err != nil {
-		for _, known := range []error{ErrMemberUnknown, ErrMemberNotOwner, ErrMemberSelf, ErrLastOwner, ErrMemberUnchanged} {
+		for _, known := range []error{ErrNoActor, ErrMemberUnknown, ErrMemberNotOwner, ErrMemberSelf, ErrLastOwner, ErrMemberUnchanged} {
 			if errors.Is(err, known) {
 				return MembershipChange{}, known
 			}

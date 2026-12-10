@@ -37,9 +37,14 @@ const adminScopeMigration = 122
 
 // adminScopeSetAsideSQL lifts 00122's Down refusal inside a walk's transaction -- every scope row and
 // every 'locations' membership (a revival another package's test committed makes one) -- so the Down
-// can run; the rollback brings them back.
-const adminScopeSetAsideSQL = `DELETE FROM public.admin_user_scopes;
-UPDATE public.admin_users SET scope_mode = 'all' WHERE scope_mode = 'locations';`
+// can run; the rollback brings them back. The 'locations' -> 'all' write is a widening 00126's arm refuses
+// unmarked, so it goes the card's maintenance path for tests (M17-05): the triggers set aside for these
+// two statements only (session_replication_role, transaction-local) and put back at once. In the walks
+// 00126's Down has run before this already.
+const adminScopeSetAsideSQL = `SET LOCAL session_replication_role = replica;
+DELETE FROM public.admin_user_scopes;
+UPDATE public.admin_users SET scope_mode = 'all' WHERE scope_mode = 'locations';
+SET LOCAL session_replication_role = origin;`
 
 // asUpReachRefusal opens the message of 00122's last Up assertion (the reach of tappa_app, PUBLIC and the
 // product's other roles); the Up's two precondition blocks say something else.
@@ -47,6 +52,32 @@ const asUpReachRefusal = "migration 00122 (M17-03): tappa_app must not write a s
 
 // asDownTables are the four tables 00122's Down LOCKs in one statement before it reads anything.
 var asDownTables = []string{"admin_user_scopes", "admin_users", "locations", "tenants"}
+
+// asArmsFile is 00126 (M17-05): the two scope-widening arms. Its trigger's WHEN names admin_users.scope_mode
+// and its other arm sits on admin_user_scopes, so 00122's Down cannot drop them under it: a test that walks
+// 00122 back takes 00126 away first (asWithoutTheArms), as goose would on the way down.
+const asArmsFile = "00126_bind_scope_widening_to_the_actor.sql"
+
+// asWithoutTheArms runs 00126's Down in the test's transaction (rolled back with it).
+func asWithoutTheArms(t *testing.T, ctx context.Context, tx pgx.Tx) {
+	t.Helper()
+	_, down := opMigrationSections(t, asArmsFile)
+	opRunSection(t, ctx, tx, down, "00126 Down")
+}
+
+// asMark names actor as the transaction's actor in tx, with tx's tenant context: what the panel's write
+// does first (adminauth.Actor.Mark, M17-05) -- the _test.go exception of redline R5d.
+func asMark(t *testing.T, ctx context.Context, tx pgx.Tx, tenant, actor uuid.UUID) {
+	t.Helper()
+	aiExec(t, ctx, tx, `SELECT set_config('app.tenant_id', $1, true), set_config('tappa.admin_actor', $2, true)`,
+		tenant.String(), actor.String())
+}
+
+// asUnmark clears both again (a superuser's tenant context must not leak into the test's next statements).
+func asUnmark(t *testing.T, ctx context.Context, tx pgx.Tx) {
+	t.Helper()
+	aiExec(t, ctx, tx, `SELECT set_config('app.tenant_id', '', true), set_config('tappa.admin_actor', '', true)`)
+}
 
 // ---------------------------------------------------------------- fixtures --
 
@@ -106,10 +137,11 @@ func asRead(t *testing.T, ctx context.Context, tx pgx.Tx, tenant, admin uuid.UUI
 	return row
 }
 
-// asSetMode, asInsert and asDelete run the product's three writes as tappa_app in tenant's context.
+// asSetMode, asInsert and asDelete run the product's three writes as tappa_app in tenant's context, with
+// the actor named as the transaction's actor first -- as adminauth.Scopes.Set does (M17-05).
 func asSetMode(t *testing.T, ctx context.Context, tx pgx.Tx, tenant, actor, target uuid.UUID, mode string) error {
 	t.Helper()
-	return aiApp(t, ctx, tx, tenant, func(app pgx.Tx) error {
+	return asAppAs(t, ctx, tx, tenant, actor, func(app pgx.Tx) error {
 		_, err := SetAdminScopeMode(ctx, app, tenant, actor, target, mode)
 		return err
 	})
@@ -117,7 +149,7 @@ func asSetMode(t *testing.T, ctx context.Context, tx pgx.Tx, tenant, actor, targ
 
 func asInsert(t *testing.T, ctx context.Context, tx pgx.Tx, tenant, actor, target, location uuid.UUID) error {
 	t.Helper()
-	return aiApp(t, ctx, tx, tenant, func(app pgx.Tx) error {
+	return asAppAs(t, ctx, tx, tenant, actor, func(app pgx.Tx) error {
 		_, err := InsertAdminScopeRow(ctx, app, tenant, actor, target, location)
 		return err
 	})
@@ -126,12 +158,27 @@ func asInsert(t *testing.T, ctx context.Context, tx pgx.Tx, tenant, actor, targe
 func asDelete(t *testing.T, ctx context.Context, tx pgx.Tx, tenant, actor, target uuid.UUID) (int64, error) {
 	t.Helper()
 	var n int64
-	err := aiApp(t, ctx, tx, tenant, func(app pgx.Tx) error {
+	err := asAppAs(t, ctx, tx, tenant, actor, func(app pgx.Tx) error {
 		var e error
 		n, e = DeleteAdminScopeRows(ctx, app, tenant, actor, target)
 		return e
 	})
 	return n, err
+}
+
+// asAppAs is aiApp with actor named as the transaction's actor for fn, and cleared after.
+func asAppAs(t *testing.T, ctx context.Context, tx pgx.Tx, tenant, actor uuid.UUID, fn func(app pgx.Tx) error) error {
+	t.Helper()
+	return aiApp(t, ctx, tx, tenant, func(app pgx.Tx) error {
+		if _, err := app.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, actor.String()); err != nil {
+			return err
+		}
+		if err := fn(app); err != nil {
+			return err
+		}
+		_, err := app.Exec(ctx, `SELECT set_config('tappa.admin_actor', '', true)`)
+		return err
+	})
 }
 
 // asMust fails the test on a write's error.
@@ -303,6 +350,7 @@ func TestAdminScope00122_EveryRowBeforeTheMigrationIsAll(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, asFile)
 	lockForDowns(t, ctx, tx, asDownTables)
+	asWithoutTheArms(t, ctx, tx)
 	aiExec(t, ctx, tx, adminScopeSetAsideSQL)
 	opRunSection(t, ctx, tx, down, "00122 Down")
 	tenant := aiTenant(t, ctx, tx)
@@ -348,7 +396,10 @@ func TestAdminScope_AnOwnerIsNeverScoped(t *testing.T) {
 	}
 
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		// A promotion: 00126's arm wants an owner other than the row as the actor (M17-05) -- the owner.
+		asMark(t, ctx, sp, w.tenant, w.owner)
 		aiExec(t, ctx, sp, `UPDATE admin_users SET role = 'owner' WHERE id = $1`, w.manager)
+		asUnmark(t, ctx, sp)
 		if mode, _ := asMode(t, ctx, sp, w.manager); mode != ScopeModeAll {
 			t.Errorf("a promoted branch manager reads %s, want all", mode)
 		}
@@ -421,8 +472,11 @@ func TestAdminScope_AnInvitationTakesARefusedManagerBackWithAnEmptyScope(t *test
 				w := asNewInviteWorld(t, ctx, sp)
 				if c.branch {
 					aiExec(t, ctx, sp, `UPDATE admin_users SET scope_mode = 'locations' WHERE id = $1`, w.refused)
+					// A scope row: 00126's arm wants its writer as the actor, an owner (M17-05).
+					asMark(t, ctx, sp, w.h, w.ownerH)
 					aiExec(t, ctx, sp, `INSERT INTO admin_user_scopes (tenant_id, admin_user_id, location_id, created_by) VALUES ($1, $2, $3, $4)`,
 						w.h, w.refused, w.locH, w.ownerH)
+					asUnmark(t, ctx, sp)
 					if got := asRead(t, ctx, sp, w.h, w.refused); !slices.Equal(got.Locations, []uuid.UUID{w.locH}) {
 						t.Fatalf("PREMISE: the branch manager's scope reads %v", got.Locations)
 					}
@@ -558,7 +612,7 @@ func TestAdminScope_AllToLocationsStartsANewGeneration(t *testing.T) {
 			if err := asInsert(t, ctx, sp, w.tenant, w.owner, m, w.locA); !errors.Is(err, pgx.ErrNoRows) {
 				t.Errorf("the product's insert while the manager is 'all' = %v, want no row", err)
 			}
-			if err := aiApp(t, ctx, sp, w.tenant, func(app pgx.Tx) error {
+			if err := asAppAs(t, ctx, sp, w.tenant, w.owner, func(app pgx.Tx) error {
 				_, err := app.Exec(ctx, `INSERT INTO admin_user_scopes (tenant_id, admin_user_id, location_id, created_by) VALUES ($1, $2, $3, $4)`,
 					w.tenant, m, w.locB, w.owner)
 				return err
@@ -1192,6 +1246,7 @@ func TestAdminScope00122_DownRefusesAScopeAndOtherwiseWalksBackAndUp(t *testing.
 		t.Fatalf("PREMISE: downTables found %v in 00122's Down, want %v", got, asDownTables)
 	}
 	lockForDowns(t, ctx, tx, asDownTables)
+	asWithoutTheArms(t, ctx, tx)
 	aiExec(t, ctx, tx, adminScopeSetAsideSQL)
 	catalogue := func(q pgx.Tx) string {
 		var s string
@@ -1304,6 +1359,7 @@ func TestAdminScope00122_TheUpRunsBesideTheOpsRoles(t *testing.T) {
 	asCanCreateRoles(t, ctx, tx)
 	up, down := opMigrationSections(t, asFile)
 	lockForDowns(t, ctx, tx, asDownTables)
+	asWithoutTheArms(t, ctx, tx)
 	aiExec(t, ctx, tx, adminScopeSetAsideSQL)
 	opRunSection(t, ctx, tx, down, "00122 Down")
 	for _, r := range []string{"tappa_readonly", "tappa_readwrite"} {
@@ -1346,6 +1402,7 @@ func TestAdminScope00122_TheUpRefusesAProductRoleOrPublicThatReachesTheScope(t *
 	asCanCreateRoles(t, ctx, tx)
 	up, down := opMigrationSections(t, asFile)
 	lockForDowns(t, ctx, tx, asDownTables)
+	asWithoutTheArms(t, ctx, tx)
 	aiExec(t, ctx, tx, adminScopeSetAsideSQL)
 	opRunSection(t, ctx, tx, down, "00122 Down")
 	acl := func(verb, to string) string {

@@ -49,7 +49,7 @@ var (
 // panelMemberships is what the panel needs of adminauth.Memberships, declared at the consumer.
 type panelMemberships interface {
 	List(ctx context.Context, tenantID uuid.UUID) ([]adminauth.Member, error)
-	Change(ctx context.Context, tenantID, actorID, memberID uuid.UUID, act adminauth.MembershipAct) (adminauth.MembershipChange, error)
+	Change(ctx context.Context, actor adminauth.Actor, memberID uuid.UUID, act adminauth.MembershipAct) (adminauth.MembershipChange, error)
 }
 
 var _ panelMemberships = (*adminauth.Memberships)(nil)
@@ -121,7 +121,8 @@ func (a *AdminAuth) membersChange(act adminauth.MembershipAct) http.HandlerFunc 
 			a.redirect(w, membersRedirect("problem", "confirm-owner"))
 			return
 		}
-		ch, err := a.memberships.Change(r.Context(), id.TenantID(), actor, memberID, act)
+		// The verified session's actor (M17-05): the write marks it inside its own transaction.
+		ch, err := a.memberships.Change(r.Context(), id.Admin.Actor(), memberID, act)
 		switch {
 		case err == nil:
 			a.log.Info("panel membership changed", "act", string(act), "tenant_id", id.TenantID(),

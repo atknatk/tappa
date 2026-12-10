@@ -44,12 +44,12 @@ func newScopeWorld(t *testing.T) *scopeWorld {
 	}
 	tenant := w.tenant
 	t.Cleanup(func() {
-		ctx := context.Background()
 		for _, sql := range []string{
 			`DELETE FROM admin_user_scopes WHERE tenant_id = $1`,
 			`UPDATE admin_users SET scope_mode = 'all' WHERE tenant_id = $1 AND scope_mode = 'locations'`,
 		} {
-			if _, err := w.owner.Exec(ctx, sql, tenant); err != nil {
+			// The maintenance path (M17-05): 'locations' -> 'all' is a widening 00126 refuses unmarked.
+			if err := w.execAside(sql, tenant); err != nil {
 				t.Errorf("cleanup %s: %v", sql, err)
 			}
 		}
@@ -136,7 +136,7 @@ func TestScopes_SetWritesTheModeThenTheRowsAndOneTrailRow(t *testing.T) {
 	l1, l2 := w.venue(), w.venue()
 	both := sortedIDs(l1, l2)
 
-	ch, err := w.sc.Set(ctx, w.tenant, w.owner1, m, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l2, l1, l2}})
+	ch, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l2, l1, l2}})
 	if err != nil {
 		t.Fatalf("Set(branch of two) = %v", err)
 	}
@@ -150,19 +150,19 @@ func TestScopes_SetWritesTheModeThenTheRowsAndOneTrailRow(t *testing.T) {
 		t.Errorf("the reader answers %+v", got)
 	}
 
-	if _, err := w.sc.Set(ctx, w.tenant, w.owner1, m, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l2}}); err != nil {
+	if _, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l2}}); err != nil {
 		t.Fatalf("Set(narrow) = %v", err)
 	}
 	if mode, gen, locs := w.state(m); mode != "locations" || gen != 1 || !slices.Equal(locs, []uuid.UUID{l2}) {
 		t.Errorf("after narrowing: %s / %d / %v, want locations / 1 / [%s]", mode, gen, locs, l2)
 	}
-	if _, err := w.sc.Set(ctx, w.tenant, w.owner1, m, permission.Scope{Mode: permission.ModeAll}); err != nil {
+	if _, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, permission.Scope{Mode: permission.ModeAll}); err != nil {
 		t.Fatalf("Set(head office) = %v", err)
 	}
 	if mode, _, locs := w.state(m); mode != "all" || len(locs) != 0 {
 		t.Errorf("head office: %s / %v, want all and no row", mode, locs)
 	}
-	if _, err := w.sc.Set(ctx, w.tenant, w.owner1, m, permission.Scope{Mode: permission.ModeAll}); !errors.Is(err, ErrMemberUnchanged) {
+	if _, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, permission.Scope{Mode: permission.ModeAll}); !errors.Is(err, ErrMemberUnchanged) {
 		t.Errorf("Set(the scope it has) = %v, want ErrMemberUnchanged", err)
 	}
 
@@ -212,7 +212,7 @@ func TestScopes_ASetClearsTheRowsOfAnEarlierGeneration(t *testing.T) {
 	ctx := context.Background()
 	m := w.person(w.tenant, "manager")
 	l := w.venue()
-	if _, err := w.sc.Set(ctx, w.tenant, w.owner1, m, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l}}); err != nil {
+	if _, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l}}); err != nil {
 		t.Fatal(err)
 	}
 	w.exec(`UPDATE admin_users SET unlinked_at = now() WHERE id = $1`, m)
@@ -228,7 +228,7 @@ func TestScopes_ASetClearsTheRowsOfAnEarlierGeneration(t *testing.T) {
 	}
 
 	before := len(w.details(w.tenant, ActionMembershipScopeChanged))
-	ch, err := w.sc.Set(ctx, w.tenant, w.owner1, m, permission.Scope{Mode: permission.ModeLocations})
+	ch, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, permission.Scope{Mode: permission.ModeLocations})
 	if err != nil {
 		t.Fatalf("Set(the empty scope the reader shows, an old row left) = %v, want the old row cleared", err)
 	}
@@ -250,7 +250,7 @@ func TestScopes_ASetClearsTheRowsOfAnEarlierGeneration(t *testing.T) {
 	if _, err := w.owner.Exec(ctx, `DELETE FROM locations WHERE id = $1`, l); err != nil {
 		t.Errorf("L is still held after the Set: %v", err)
 	}
-	if _, err := w.sc.Set(ctx, w.tenant, w.owner1, m, permission.Scope{Mode: permission.ModeLocations}); !errors.Is(err, ErrMemberUnchanged) {
+	if _, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, permission.Scope{Mode: permission.ModeLocations}); !errors.Is(err, ErrMemberUnchanged) {
 		t.Errorf("asking for the same scope again = %v, want ErrMemberUnchanged", err)
 	}
 	if n := len(w.details(w.tenant, ActionMembershipScopeChanged)); n != before+1 {
@@ -299,7 +299,7 @@ func TestScopes_TheDatabaseRefusesWhatTheMatrixWouldRefuse(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			before := w.snapshot(`SELECT coalesce(string_agg(scope_mode || scope_gen::text, ',' ORDER BY id), '') FROM admin_users WHERE tenant_id = $1`, w.tenant)
-			if _, err := w.sc.Set(ctx, w.tenant, c.actor, c.target, c.scope); !errors.Is(err, c.want) {
+			if _, err := w.sc.Set(ctx, testActor(w.tenant, c.actor), c.target, c.scope); !errors.Is(err, c.want) {
 				t.Fatalf("Set = %v, want %v", err, c.want)
 			}
 			if after := w.snapshot(`SELECT coalesce(string_agg(scope_mode || scope_gen::text, ',' ORDER BY id), '') FROM admin_users WHERE tenant_id = $1`, w.tenant); after != before {
@@ -314,7 +314,7 @@ func TestScopes_TheDatabaseRefusesWhatTheMatrixWouldRefuse(t *testing.T) {
 		t.Errorf("the refusals wrote %d trail rows", n)
 	}
 	// CONTROL: the same owner on the same manager goes through.
-	if _, err := w.sc.Set(ctx, w.tenant, w.owner1, m, branch); err != nil {
+	if _, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, branch); err != nil {
 		t.Errorf("CONTROL: the owner on its manager = %v", err)
 	}
 }
@@ -357,7 +357,7 @@ func TestScopes_TheOwnersAreReadAfterTheirLock(t *testing.T) {
 	}
 	setDone := make(chan error, 1)
 	go func() {
-		_, err := w.sc.Set(ctx, w.tenant, w.owner1, m, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l}})
+		_, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l}})
 		setDone <- err
 	}()
 	select {
@@ -407,7 +407,7 @@ func TestScopes_TheOwnersAreReadAfterTheirLock(t *testing.T) {
 	}
 
 	w.sc.beforeWrite = nil
-	if _, err := w.sc.Set(ctx, w.tenant, w.owner1, m, permission.Scope{Mode: permission.ModeAll}); !errors.Is(err, ErrScopeRefused) {
+	if _, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, permission.Scope{Mode: permission.ModeAll}); !errors.Is(err, ErrScopeRefused) {
 		t.Errorf("the refused owner's next Set = %v, want ErrScopeRefused", err)
 	}
 }
@@ -422,19 +422,19 @@ func TestMemberships_APromotionEndsTheScopeInTheSameTransaction(t *testing.T) {
 	branchMgr, headMgr, idle := w.person(w.tenant, "manager"), w.person(w.tenant, "manager"), w.person(w.tenant, "manager")
 	l := w.venue()
 	for _, m := range []uuid.UUID{branchMgr, idle} {
-		if _, err := w.sc.Set(ctx, w.tenant, w.owner1, m, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l}}); err != nil {
+		if _, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), m, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	w.exec(`UPDATE admin_users SET status = 'disabled' WHERE id = $1`, idle)
 
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, branchMgr, MemberMakeOwner); err != nil {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), branchMgr, MemberMakeOwner); err != nil {
 		t.Fatalf("promote the branch manager = %v", err)
 	}
 	if mode, _, locs := w.state(branchMgr); w.roleStatus(branchMgr) != "owner/active" || mode != "all" || len(locs) != 0 {
 		t.Errorf("the promoted branch manager is %s, %s, rows %v; want owner/active, all, none", w.roleStatus(branchMgr), mode, locs)
 	}
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, headMgr, MemberMakeOwner); err != nil {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), headMgr, MemberMakeOwner); err != nil {
 		t.Fatalf("promote the head-office manager = %v", err)
 	}
 	rows := w.details(w.tenant, ActionMembershipPromoted)
@@ -450,7 +450,7 @@ func TestMemberships_APromotionEndsTheScopeInTheSameTransaction(t *testing.T) {
 		t.Errorf("the head-office manager's promotion row = %q, want %q (unchanged by M17-03)", rows[1], want)
 	}
 
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, idle, MemberMakeOwner); !errors.Is(err, ErrMemberUnchanged) {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), idle, MemberMakeOwner); !errors.Is(err, ErrMemberUnchanged) {
 		t.Fatalf("promote a disabled manager = %v, want ErrMemberUnchanged", err)
 	}
 	if mode, _, locs := w.state(idle); mode != "locations" || !slices.Equal(locs, []uuid.UUID{l}) {
@@ -469,7 +469,7 @@ func TestVerifyDB_CarriesTheMembershipsScope(t *testing.T) {
 	row := w.linked(w.tenant, "active", "backfill", 48*time.Hour)
 	w.exec(`UPDATE admin_users SET role = 'manager' WHERE id = $1`, row)
 	l := w.venue()
-	if _, err := w.sc.Set(ctx, w.tenant, w.owner1, row, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l}}); err != nil {
+	if _, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), row, permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{l}}); err != nil {
 		t.Fatal(err)
 	}
 	in, err := m.AuthenticatePerson(ctx, w.email, w.pw, w.tenant, generousBudget())
@@ -486,7 +486,7 @@ func TestVerifyDB_CarriesTheMembershipsScope(t *testing.T) {
 		{"head office", &permission.Scope{Mode: permission.ModeAll}, permission.Scope{Mode: permission.ModeAll}},
 	} {
 		if step.set != nil {
-			if _, err := w.sc.Set(ctx, w.tenant, w.owner1, row, *step.set); err != nil {
+			if _, err := w.sc.Set(ctx, testActor(w.tenant, w.owner1), row, *step.set); err != nil {
 				t.Fatalf("%s: Set = %v", step.name, err)
 			}
 		}

@@ -239,7 +239,7 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   - **Faz A'nın kapıları açıldı (kullanıcı kararı 2026-12-09, M17-01).** *Açık sorular* #6 ve #7 (Faz A'nın başlama kapısı),
     #3 (M17-07'nin başlama kapısı), #22 ve #23 (M17-04'ün sevk kapıları) cevaplandı. Faz A'da başlama kapısı
     kalmadı; kartlar cevapları uygular (aşağıda her kartın kapsamında). Kart içi kullanıcı soruları sürer: Q78 (`btree_gist`,
-    M17-05), CLAUDE.md §5 *"Manuel kayıt"* cümlesi (M17-50), CLAUDE.md §9 GRP-1 cümlesi (M17-04).
+    M17-05 — **cevaplandı 2026-12-10: (a)**), CLAUDE.md §5 *"Manuel kayıt"* cümlesi (M17-50), CLAUDE.md §9 GRP-1 cümlesi (M17-04).
   - M17-49 ve M17-50 tek sevktir. Backlog T148 satırı orkestratörce
     *"M17-49…M17-51'e taşındı"* diye güncellenir.
 - **İş günü yayın anahtarı kalıcı açık** (`TAPPA_BUSINESS_DAY_FROM`, ADR 0052 K2). Bugün öyle; değişirse Faz D durur.
@@ -788,6 +788,22 @@ kodda sabit bir matrisle söylemek.
 > kip/kapsam tetikleyicisi (aktör `resolve_admin_owners_by_tenant` kümesinde değilse — `admin_users` kolunda ayrıca aktör hedefin
 > kendisiyse — `locations` → `all` ve kapsam satırı INSERT'i reddedilir) **bu kartta yazılmaz; sahibi M17-05'tir** (orkestratör kararı 2026-12-10: aktör işaretini M17-05 kurar ve M17-05
 > M17-04'ten önce koşar). Koşulları ve testleri M17-05'in kabul kriterindedir.
+>
+> **Not (2026-12-10, M17-05 denetim turu 1) — öz-kart kemerinin yazarları ve tetikleyicinin şekli.**
+> - **Korunan bir sütunun her yazarı `Actor.Mark`'ı çağırır** (işlemin ilk ifadesi; `internal/adminauth/actor.go`). Kart yazmaları
+>   çağırır (`Staff.withCard`, `internal/domain/tenant/employeecard.go`). Kişinin gün dönümü yazarı **henüz çağırmaz**:
+>   `internal/domain/tenant/daycutoff.go:1292` → `SetEmployeeDayCutoff` (`db/queries/employees.sql:1382-1386`); `employees.day_cutoff`
+>   M17-05'in korunan listesindedir, bu kart onu işaretli yapar. M17-07'nin `termination_date` yazarı işaretler. Kart, tetikleyiciyi
+>   kurmadan önce korunan sütunların bütün yazarlarını yeniden sayar.
+> - **Tetikleyici "işaret yok"u asla sistem yazması diye okumaz** (yukarıdaki fail-closed kural): işaretsiz bir yazar reddedilir;
+>   meşru sistem yazarı ya `tappa.admin_actor_source`'u kurar (`/v1` koşucusu, migration) ya da adlandırılmış bir istisnadır.
+> - **Aktörü `NEW.tenant_id`'ye bağlar**, `00126` gibi (`resolve_admin_owners_by_tenant(NEW.tenant_id)`; yönetici satırı `tenant_id =
+>   NEW.tenant_id` ile çözülür). İşaret tenant taşımaz; `Actor.Mark` tenant bağlamını yalnız yazdığı anda sınar ve `db.WithTenantIn`
+>   işaretli bir işlemin içinde `app.tenant_id`'yi değiştirebilir — `current_setting('app.tenant_id')`'ye güvenen bir gövde başka
+>   işletmenin aktörünü kabul ederdi.
+> - **`OLD`/`NEW` `IS DISTINCT FROM` ile karşılaştırılır.** `SetEmployeeEmployment` her kayıtta bütün kart sütunlarını yeniden yazar;
+>   `BEFORE UPDATE OF <korunan sütunlar>` yazılan her sütunda koşar, değişmese de. Fonksiyon yalnız gerçekten değişen korunan sütunda
+>   reddeder (ya da yazar yalnız değişen sütunları yazar); yoksa yalnız `position_id`'yi düzenleyen bağlı bir yönetici reddedilir.
 
 - **Bağımlılık:** M17-01, M17-03 (kip sütunu), M17-05 (öz-kart alanları ve aktör işareti). #6 ve #7 cevaplandı (2026-12-09);
   kapı yok. M17-50 ile **aynı deploy'da** çıkar (ADR 0037 §10: bağlar varken T148-3 öncesine
@@ -1147,6 +1163,18 @@ bağlı sahip ve bağsız hesapla koşan pin testi.
 >   reddedebilir; elle çıkış yolu o satırları `all` yapmaktır — M17-03 öncesi davranış. M17-05'in kolu yerine oturduktan sonra bu
 >   işaretsiz yazma reddedilir; yol M17-05'in kabul kriterindeki *"Bakım yolu"*dur (`tappa_owner` aynı işlemde kolu
 >   `DISABLE TRIGGER` / `ENABLE TRIGGER` ile kapatıp açar).
+>
+> **Devir notu (2026-12-10, M17-05 denetim turu 1) — `00126`'nın kapsamı dışında kalan iki işaretsiz `tappa_app` yazması.** Kollar
+> yalnız iki genişletme yolunu bağlar (`locations` → `all` ya da rol yükseltmesi olan `UPDATE`, ve kapsam satırı `INSERT`'i). Şu iki
+> yazma `tappa_app`'in yetkisiyle mümkündür, işaret istemez ve hiçbir tetikleyici onları sahibe bağlamaz; bu kart kapsamı güvenlik sınırı
+> yapmadan önce onları adıyla değerlendirir (yetkiler M17-05'te değişmedi):
+> - **`INSERT admin_users … role = 'owner'`:** `tappa_app` `INSERT (id, tenant_id, full_name, email, password_hash, role, status)` tutar
+>   (`privCatalogAllowed`); `admin_users_scope_mode_follows_role` (`00122`) yeni sahip satırına `'all'` yazar. Bugün bu ifadeyi taşıyan
+>   tek sorgu `CreateAdminUser`'dır (`db/queries/admins.sql:344`) ve üründe çağıranı yoktur; satır `INSERT`'tir, kollar `UPDATE`'tir.
+> - **`UPDATE status` devre dışı → aktif, bir sahip ya da `all` kipli yönetici satırında:** `Memberships.Change`'in `MemberEnable` kolu
+>   (`internal/adminauth/membership.go`, `SetAdminMemberStatus`). Sahip kontrolü yalnız Go'dadır (`LockActiveAdminOwners`); ifadenin
+>   kendi sahip yüklemi yoktur ve kolun `WHEN`'i `status`'u okumaz. Yol işareti yine kurar (`Change` her eylemde işaretler), ama bir
+>   tetikleyici onu okumaz.
 
 - **Bağımlılık:** M17-03, M17-05 (probation eklemesi), M17-08, M17-10 (seçili şube orada saklanır), **M17-49, M17-50, M17-51**.
   #22 (Group sekmesi) ve #23 (tekil anahtar çakışmasının bedeli) cevaplandı (kullanıcı kararı 2026-12-09); sevk kapısı yok.
@@ -1249,6 +1277,9 @@ sayfasında kapsamın kurulabilmesi.
 - Kip ve kapsam yazması aynı işlemde önce kipi, sonra kapsamı yazıyor; yeni kapsam satırı okumada sayılıyor (testli).
 - **Tekil anahtar çakışması (#23, bedel kabul):** e-posta ya da çalışan kodu çakışması tek tip cevap veriyor; audit satırında
   değer yok; aktör başına oran sınırı ölçüldü (sınırı aşan deneme reddediliyor).
+  > **Not (2026-12-10, M17-05 — Q75 → (c) ertelendi, kullanıcı kararı).** Çalışan kodunun tekil anahtarı yoktur; bu kriterin **kod
+  > yarısı bir kod anahtarı doğana dek boştur** (yalnız e-posta, K-24'ün 23505'i, uygulanır). Kod anahtarı M17-06'da ya da Faz F'de
+  > (Q79) doğarsa bu yarı o kartta aynı üç parçayla (tek tip cevap, değersiz audit, aktör başına oran) kurulur.
 - Göçten sonra yazılan yeni bir `manager` satırı `locations` kipinde ve kapsamsız doğuyor; mutasyon: varsayılanı `all`
   bırakmak testi kırmızıya döndürüyor.
 - Kapsamı kurulmamış yönetici Yöneticiler sayfasında işaretli; kendi oturumunda her kapsamlı liste boş.
@@ -1290,6 +1321,81 @@ sayfasında kapsamın kurulabilmesi.
 > notu). İşaretin kuralı onu da kapsasın: `admin_users` ve `admin_user_scopes` yazmaları panel işlem sarmalayıcısında koşar.
 > **Orkestratör kararı (2026-12-10): tetikleyicinin sahibi bu karttır** — işareti ve öz-kart tetikleyici kalıbını bu kart kurar ve
 > M17-04'ten önce koşar. Kabul kriteri aşağıda (*"Kip/kapsam tetikleyicisi"*).
+
+> **Kararlar (2026-12-10, M17-05 1. fazın ölçümünden sonra).**
+> - **Q78 → (a), kullanıcı kararı:** dönemli ödeme tipinin çakışmazlığı `EXCLUDE USING gist (tenant_id WITH =, employee_id WITH =,
+>   daterange(start_date, end_date, '[]') WITH &&)` (`employee_pay_periods_no_overlap`) ile; `btree_gist` migration'ın oluşturduğu ilk
+>   eklenti (CLAUDE.md §1 bağımlılık ve §6 eklenti kuralı — kullanıcı bu cevapla onayladı). Ölçüm (1. faz, PG16): kısıt REPEATABLE
+>   READ'de de iki eşzamanlı çakışan yazmanın ikincisini 23P01 ile reddeder; danışma kilitli bir tetikleyici REPEATABLE READ'de ikisini de
+>   commit ettirir. `privCatalogAllowed`'a tek bilinçli satır (`extension btree_gist schema=public`; eklenti üyesi fonksiyonlar ve
+>   operatörler katalog testlerinde ve yedek envanterlerinde zaten okunmaz). Down eklentiyi tablodan sonra düşürür. Yazıcı yine ad önekli
+>   kişi başına danışma kilidi alır (`'pay-periods:'||tenant||':'||employee`, tap yolunun öneksiz anahtarı asla) ki hesapladığı bitişler
+>   doğru olsun; garanti kısıttır; 23P01 adıyla `ErrPayPeriodOverlap`'tır, 500 değil.
+> - **Q75 → (c) ertelenir, kullanıcı kararı:** M17-05'te çalışan kodu indeksi de sayacı da yok. M17-02'nin üretim sayısı yok (kullanıcı
+>   kararı 2026-12-10: üretime erişim yok). Bugün kodu yalnız `/v1` yazar; (a) yeniden işe alımı kırar, (b) v1 sözleşmesinin kapalı hata
+>   kodu listesini değiştirir ve üretim migration'ı tekrar varsa düşer. Yeniden açılış yeri: M17-06 (panel kodu yazmaya başlarsa) ve Faz F
+>   (Q79), M17-02'nin sayısıyla. M17-04'ün #23 tek tip cevabının kod yarısı o zamana dek boştur (M17-04'e tarihli not).
+> - **Kip/kapsam tetikleyicisinin `WHEN` genişletmesi → evet, orkestratör kararı:** `admin_users` kolu `WHEN ((OLD.scope_mode =
+>   'locations' AND NEW.scope_mode = 'all') OR (OLD.role <> 'owner' AND NEW.role = 'owner'))`, aynı iki koşulla. Ölçüm (1. faz): `role`'ü
+>   UPDATE ile yazan tek yol `SetAdminMemberRole` (`Memberships.Change`, sahip aktör, hedef aktör değil); hiçbir `op_*` ve `identity_*`
+>   `UPDATE (role)` taşımaz; hiçbir migration rol yazmaz. Genişletme iki adlandırılmış kalan sınırı da kapatır (`all` kipli yöneticinin
+>   kendi rol yazması; aktörü ve hedefi birlikte yükselten tek ifade — aktörün satırı `NEW.id` koşuluyla reddedilir).
+>
+> **Uygulama (2026-12-10).** Migration'lar **00123–00126** (ölçüm: bütün yerel ve uzak dallarda son dosya 00122; M16 Faz H
+> **00118–00121**'i kullanıyor — `00121` `m16-55-business-deletion`'da). **Yeniden numaralandırma kaydı:** depo goose'u
+> `-allow-missing` olmadan koşar; M17 Faz A M16 Faz H'den önce `main`'e girerse Faz H'nin 00118–00121'i sonradan uygulanamaz → birleştirme
+> anında dosyalar yeniden numaralanır (M17-03'ün kart düzeltmesiyle aynı kısıt).
+> - `00123_add_the_employee_card_tables.sql`: `btree_gist`, `positions`, `company_labels`, `employment_type_labels`,
+>   `employee_personal_details`, `employee_pay_periods` (RLS beşlisi; dar GRANT'lar; kişisel tabloda iki ops rolüne ayrı ayrı `DO` bloğu;
+>   son kontrol `tappa_app`'in, PUBLIC'in, ürünün dört rolünün ve iki ops rolünün erişimini ölçer). Down satır varken reddeder.
+> - `00124_add_the_employee_card_columns.sql`: `employees`'e dokuz sütun, CHECK ve FK'ler `NOT VALID`, ilk ifade `lock_timeout`. Down dolu
+>   değer varken reddeder. `00125_validate_the_employee_card_columns.sql`: sekiz `VALIDATE`; Down `NOT VALID` hâline döner.
+> - `00126_bind_scope_widening_to_the_actor.sql`: iki INVOKER kol (`admin_users_widening_needs_an_owner`, `admin_user_scopes_need_an_owner`).
+> - **Aktör işareti:** `internal/adminauth/actor.go` — `Actor` (dışa açık alanı ve kurucusu yok; yalnız `Verify` `Resolved.Actor()`'a
+>   koyar) ve tek yardımcı `Actor.Mark` (`set_config('tappa.admin_actor', $2::text, true)`, yalnız işlemin tenant bağlamı aktörün işletmesiyse
+>   yazar). `Memberships.Change` ve `Scopes.Set` artık `(ctx, actor Actor, memberID, …)` alır ve işareti işlemin ilk ifadesi olarak kurar
+>   (handler `id.Admin.Actor()` verir); kart yazmaları (`internal/domain/tenant`) tüketici tarafında `CardActor` arayüzünü alır ve aynı
+>   şekilde işaretler. `/v1` yazma koşucusu (`internal/apikey/writes.go`) `set_config('tappa.admin_actor_source', 'api', true)` kurar.
+>   Redline **R5d** (`scripts/redline-check.sh`) kuralı R5c'nin kapsamında uygular; iki istisnası (`db/migrations/` yalnız okur, `_test.go`)
+>   pin testinde birer vakadır (`TestRedline_R5d_TheActorMarkerIsTheOneHelpers`). `tappa.admin_actor_source` `R5B_SET_CONFIG`'e gerekçesiyle
+>   eklendi. Seed ne işareti ne aktörü kullanır (admin satırı yalnız INSERT eder; kol UPDATE'tir): üçüncü istisna gerekmedi — M17-49'un
+>   yazar listesi seed bir kart alanı yazarsa yeniden bakar.
+> - **Bakım yolu, sayılmış:** testlerde `adminScopeSetAsideSQL` ve `scope_db_test.go`'nun temizliği `session_replication_role = replica`
+>   (yalnız o iki ifade); `internal/db/adminscope_test.go`'daki ürün yazmaları (`asSetMode`/`asInsert`/`asDelete`) ve ham kapsam satırı
+>   fikstürleri işaret + tenant ayarıyla; `adminscope_test.go`'daki dal yöneticisi yükseltmesi (`follows_role` sınanıyor) işaret + tenant
+>   ayarıyla, sahip aktörle; `group_db_test.go`'nun ve `membership_db_test.go`'nun sahipliğe geri döndürmesi replica ile (`follows_role`
+>   sınanmıyor); `00122`'nin Down testleri önce `00126`'nın Down'ını koşar (kolun `WHEN`'i `scope_mode`'a bağlı). Elle yol
+>   `deploy/README.md`'de (*"M17-05 — çalışan kartı (00123–00126)"*). İki paket dışı test (`internal/apikey/creator_db_test.go`,
+>   `internal/handler/apikeys_db_test.go`) üyelik yazmalarını panel yolunun kendi sqlc ifadeleriyle (`SetAdminMemberRole`,
+>   `SetAdminMemberStatus`) yapar, yükseltmede sahip işaretiyle: doğrulanmış oturumları yok, konuları API anahtarıdır. T174'ün uçtan uca
+>   iğnesi (panel düğmesiyle devre dışı bırakılan sahibin anahtarı çalışmaya devam eder) gerçek oturum ve basışla
+>   `internal/handler/adminmembers_db_test.go`'dadır (`TestAdminMembersDB_ADisabledOwnersAPIKeyKeepsWorking`).
+>
+> **Denetim turu 1 (2026-12-10) — kartın metninden ayrılan ve taşınan yerler.**
+> - **İşaret üç yolda kurulur, "her panel yazmasında" değil.** Kabul kriteri *"Panel işlem sarmalayıcısı her yazma işleminde aktörü …
+>   kurar"* der. Uygulamada tek bir panel işlem sarmalayıcısı yoktur (panel yazmaları her domain paketinin kendi `WithTenant` çağrısında
+>   koşar) ve işareti bugün yalnız `00126`'nın iki kolu okur. İşaret bu yüzden onu okuyan ya da okuyacak yazmaların yolunda kurulur:
+>   `Memberships.Change` ve `Scopes.Set` (kolların konusu) ve kart yazmaları (`Staff.withCard` — M17-49'un öz-kart kemerinin konusu).
+>   Panelin başka hiçbir yazması işaret kurmaz; onu okuyan bir tetikleyici doğduğunda yazarları önce sayılır ve işaretlenir. Korunan
+>   sütunların bugün işaretsiz kalan yazarı adıyla M17-49'un tarihli notundadır (kişinin gün dönümü).
+> - **Ad normalizasyonu (HR-REF §1.2.1 (3)) M17-06'ya taşındı.** Kuralı yalnız panelin İK formlarına uygulanır (yukarıdaki kapsam
+>   cümlesi) ve bu kartın formu yoktur; `/v1` yazmaları Faz F'ye kadar değişmez. M17-06'ya tarihli not.
+> - **Denetimin düzeltmeleri:** kişisel tablonun pozitif izin listesi paket içi çağıranları da kapatır (`/v1` okuyucuları —
+>   `apiread.go`, `staffapi.go`, `punchfeed.go`, `venueapi.go`, `apibusiness.go` — yasak listede); `PersonalDetails`'in `LogValue`'su ve
+>   `MarshalJSON`'u yalnız dolu alanların **adlarını** basar (üretimin log'u JSON'dur — `slog`'un JSON işleyicisi ve `json.Marshal`
+>   `String`'i okumaz); geçersiz UTF-8 alanı adlandırarak reddedilir (Postgres 22021'in mesajı baytları taşırdı); `hire_date` 1900–9999
+>   aralığında; 22003 sütunları adlandırır; R5d satır değil geçiş sayar ve migration yorumlarını okumaz (bir fonksiyonun `SET
+>   tappa.admin_actor` cümlesi ve `SET LOCAL` reddedilir); `00126`'nın Up'ı işareti ya da kaynağını adlandıran bir rol ya da veritabanı
+>   varsayılanını (`ALTER ROLE` / `ALTER DATABASE … SET`) reddeder — böyle bir varsayılan kolu fail-open yapardı
+>   (`TestScopeArms00126_TheUpRefusesAStandingMarker`); `Actor{` bileşik literali yalnız `Verify`'da, `markActorSQL` yalnız `Mark`'ta
+>   (`internal/adminauth/actor_shape_test.go`); `/v1` kaynak işaretinin davranış testi
+>   (`TestWrites_EveryWriteNamesItsSourceForItsTransactionAlone`).
+> - **Denetim turu 2 (2026-12-10):** R5d migration satırını yorumuyla birlikte okur (`--`'dan kesmek bir dizenin içindeki `--`'da
+>   kesiyordu; bir migration yorumu aktörü yalnız okuma biçiminde anar); yeni **R5e**: ürün kodunda (R5c'nin kapsamı, migration'lar ve
+>   `_test.go` hariç) her `set_config(` adını tek bir düz dize sabitiyle ve kapalı listeden alır (`R5E_SET_CONFIG`; parçalardan kurulan ad
+>   R5c'ye ve R5d'ye görünmüyordu); izin listesi taraması her `PersonalDetails`/`SetPersonalDetails` seçimini okur (yöntem değeri dahil);
+>   aktör şekli taraması `markActorSQL`'in değerini alan bir sabiti, alan alan kurulan, adresinden yazılan ve ikiz yapıdan dönüştürülen
+>   `Actor`'ı yakalar.
 
 - **Bağımlılık:** M17-01, M17-02 (2. ölçüm). Öz-kart kemer tetikleyicisi M17-49'da yazılır.
 - **Kırmızı çizgi:** §4.1 (biyometrik alan yok), §4.5, §6, §7 (kişisel veri log yasağı)
@@ -1499,6 +1605,23 @@ tutarı yoktur (Ç6).
 - `employees_tenant_email_key` (K-24) bu kartta değişmez.
 
 ## M17-06 — Çalışan kartı ekranları ve kişi dizini
+
+> **Not (2026-12-10, M17-05 — Q75 burada yeniden açılır).** Çalışan kodunun tekilliği ve otomatik üretimi (Q75) M17-05'te **ertelendi**
+> (kullanıcı kararı 2026-12-10, (c)): indeks de sayaç da yok, kodu bugün yalnız `/v1` yazar. Bu kart panelde kodu yazdıran bir alan ya da
+> sayaç getirirse Q75 **önce** yeniden sorulur, M17-02'nin üretim sayısıyla (işletme içi tekrar ve NULL sayısı); (a) tekillik yeniden işe
+> alımı kırar (ADR 0010/K-25 — eski satır kodu tutar), (b) kısmi tekillik `/v1` sözleşmesinin kapalı hata kodu listesini değiştirir.
+> Kişisel alanların okuma ve yazma girişi `Staff.PersonalDetails` / `Staff.SetPersonalDetails`'tır; kart handler'ı pozitif izin
+> listesinde (`internal/domain/tenant/personaldetails_scan_test.go`, `personalPlaces`) adıyla ayrılmış yerdedir — yazıldığında dosyası
+> ve fonksiyonu oraya yazılır. Dizinin doğum günü sayacı da aynı listede ayrılmıştır (değer değil yalnız sayı).
+>
+> **Not (2026-12-10, M17-05 denetim turu 1).**
+> - **Ad normalizasyonu (HR-REF §1.2.1 (3)) bu karttadır** — M17-05'ten taşındı: M17-05'in formu yoktu ve kural yalnız panelin İK
+>   formlarına uygulanır. `/v1` yazmaları Faz F'ye kadar değişmez (v1 sözleşmesi); normalizasyon panelin ekleme ve düzenleme formlarının
+>   sınırında (handler) ya da kart yazmasının domain'inde yapılır, `/v1`'in `Staff.PutEmployeeTx`'ine dokunmadan, ve iki yolun farkı testle sabitlenir.
+> - **Kart handler'ı bağlandığında** handler paketinde `var _ tenant.CardActor = adminauth.Actor{}` yazılır: `CardActor` tüketici
+>   tarafındadır (`internal/domain/tenant/employeecard.go`) ve `tenant` `adminauth`'u import edemez; derleme zamanı iddiası iki tipin
+>   ayrışmasını yakalar. Bugün `adminauth.Actor`'ı `CardActor` yapan tek ürün tipi olarak ad taraması tutar
+>   (`internal/adminauth/actor_shape_test.go`).
 
 - **Bağımlılık:** M17-04, M17-05, M17-07 (arşiv düğmeleri), M17-08 (birim geçmişi paneli). #3, #22 ve #23 cevaplandı
   (2026-12-09); kullanıcı kapısı yok.
@@ -1862,6 +1985,11 @@ PAGES §A.3'ün *"cihaz başına"*sının yerini alır.
     Davet kabulü reddedilmiş bir satırı `active` yapar (`00085:766-778`); M17-03'ün tetikleyicisi şemada durduğu için satır
     `locations` olur, ama eski binary kipi okumaz. Bu operasyonel bir kuraldır. Runbook bunu yazar: geri alma süresince hiçbir
     işletmede yönetici daveti yok, yönetici etkinleştirme yok.
+- **Ops rollerinin üyelikleri (M17-05 denetim turu 1, 2026-12-10):** Faz A `main`'e birleştirilmeden önce üretimde `tappa_readonly` ve
+  `tappa_readwrite`'ın rol üyelikleri (`pg_auth_members`; ör. `pg_read_all_data`, `pg_write_all_data`) ölçülür. `00123`'ün son kontrolü
+  `has_table_privilege` ile üyelik yoluyla gelen yetkiyi de sayar ve kişisel tabloda bu rollere bir yetki kalırsa reddeder; böyle bir üyelik
+  deploy'un migration adımını durdurur. Üyelik varsa birleştirmeden önce kullanıcıya sorulur (üyeliği kaldırmak ADR 0048/0051'in operatör
+  kapısıdır).
 - `state.md` M17 satırı: *"Faz A bitti"* (orkestratör).
 
 ---
@@ -1920,6 +2048,11 @@ PAGES §A.3'ün *"cihaz başına"*sının yerini alır.
 | M17-41 | Faz E kapanışı | büyük testler bir kez, `make check`/`make audit`, güvenlik denetimi | — | — | iki |
 
 # Faz F — Entegrasyon (kart listesi; ADR 0052 açık konu 1'e — D1–D6 — bloke)
+
+> **Not (2026-12-10, M17-05).** Q75 (çalışan kodunun tekilliği ve otomatik üretimi) M17-05'te ertelendi (kullanıcı kararı, (c)); Faz F'nin
+> veri sahipliği kararı (Q79, M17-42) kodun sahibini (RMS mi Taptime mı) belirleyince Q75 burada yeniden açılır, M17-02'nin sayısıyla. Bir
+> kod anahtarı `/v1` PUT'larının davranışını değiştirir (bugün kabul edilen bir PUT reddedilir; kapalı hata kodu listesine yeni bir kod) —
+> v1 sözleşme değişikliği olarak M17-43'te yazılır.
 
 | Kart | Başlık | Kapsam (tek satır) | Kaynak | D testleri | Mercek |
 |---|---|---|---|---|---|
@@ -2037,10 +2170,10 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 13 | Q72 | Personelin uygulamada vardiyasını ve iznini görmesi, izin istemesi (§9, ADR 0050) — **M17 dışı, karar bekliyor** | açık konu 9 | açık — bloklamaz (M17 dışı) |
 | 14 | Q73 | Yayın anahtarının biçimi | açık konu 10 | açık — M17-32 |
 | 15 | Q74 | `/v1/timesheets` alanlarının parity anlamı | açık konu 11 | açık — M17-32 |
-| 16 | Q75 | Çalışan kodu tekilliği (M17-02'nin sayısıyla öneri) | açık konu 12 | açık — **bloklamaz**: M17-05 öneriyle ilerler; cevap farklı gelirse kart tarihli blokla değişir |
+| 16 | Q75 | Çalışan kodu tekilliği (M17-02'nin sayısıyla öneri) | açık konu 12 | **cevaplandı (2026-12-10, kullanıcı): (c) ertelenir** — M17-05'te indeks ve sayaç yok; M17-06 ve Faz F'de (Q79) M17-02'nin sayısıyla yeniden açılır |
 | 17 | Q76 | **Şube yöneticisinin iptali için dört göz:** belge anında iptal veriyor (varsayılan). Alternatif: bekleyen öneri olsun, merkez onaylasın. Gerekçe: parity'de iptal saati artırabilir | açık konu 14 | açık — M17-29 |
 | 18 | Q77 | Yıllık hakkın oranlanması (belge açıkça karar verilmesini istiyor; öneri: oranlama yok) | açık konu 15 | açık — M17-21 |
-| 19 | Q78 | Dönemli ödeme tipi için `btree_gist` eklentisi mi, kod ve tetikleyici mi | — (M17-05) | açık — M17-05 |
+| 19 | Q78 | Dönemli ödeme tipi için `btree_gist` eklentisi mi, kod ve tetikleyici mi | — (M17-05) | **cevaplandı (2026-12-10, kullanıcı): (a)** — `EXCLUDE USING gist` + `btree_gist` (00123) |
 | 20 | Q79 | RMS ↔ Taptime veri sahipliği (D1–D6) | açık konu 1 | açık — Faz F |
 | 21 | Q80 | Holding satırı (`site_*` dolu) iptal edilebilir mi | Ç3 | **cevaplandı (2026-12-09, kullanıcı): M17'de iptal edilemez** (öneri onaylandı) — M17-29 |
 | 22 | Q81 | Group sekmesi şube kapsamlı yöneticiye | §5.2 (§9 satırı) | **cevaplandı (2026-12-09, kullanıcı): (a) gizlenir** — sahip ve merkez GRP-1'deki gibi görür; §9 cümlesi M17-04'te |

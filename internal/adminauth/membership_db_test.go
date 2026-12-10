@@ -154,7 +154,7 @@ func TestMemberships_DisablingDropsOnlyThisBusinesssSessions(t *testing.T) {
 	rowBBefore := w.snapshot(`SELECT row_to_json(u)::text FROM admin_users u WHERE id = $1`, inB)
 	trailBBefore := w.int(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, b)
 
-	ch, err := w.s.Change(context.Background(), a, w.owner1, inA, MemberDisable)
+	ch, err := w.s.Change(context.Background(), testActor(a, w.owner1), inA, MemberDisable)
 	if err != nil {
 		t.Fatalf("Change(disable) = %v", err)
 	}
@@ -196,7 +196,7 @@ func TestMemberships_DisablingDropsOnlyThisBusinesssSessions(t *testing.T) {
 		}
 	}
 
-	if _, err := w.s.Change(context.Background(), a, w.owner1, inA, MemberEnable); err != nil {
+	if _, err := w.s.Change(context.Background(), testActor(a, w.owner1), inA, MemberEnable); err != nil {
 		t.Fatalf("Change(enable) = %v", err)
 	}
 	if got := w.roleStatus(inA); got != "manager/active" {
@@ -221,14 +221,14 @@ func TestMemberships_DisablingDropsOnlyThisBusinesssSessions(t *testing.T) {
 func TestMemberships_EnablingRevokesASessionThatLandedWhileDisabled(t *testing.T) {
 	w := newMemberWorld(t)
 	mgr := w.person(w.tenant, "manager")
-	if _, err := w.s.Change(context.Background(), w.tenant, w.owner1, mgr, MemberDisable); err != nil {
+	if _, err := w.s.Change(context.Background(), testActor(w.tenant, w.owner1), mgr, MemberDisable); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
 	late := w.liveSession(w.tenant, mgr)
 	if w.touches(w.tenant, late) {
 		t.Fatal("CONTROL: a session of a disabled row passed TouchAdminSession")
 	}
-	ch, err := w.s.Change(context.Background(), w.tenant, w.owner1, mgr, MemberEnable)
+	ch, err := w.s.Change(context.Background(), testActor(w.tenant, w.owner1), mgr, MemberEnable)
 	if err != nil {
 		t.Fatalf("enable: %v", err)
 	}
@@ -257,14 +257,14 @@ func TestMemberships_OwnershipMovesInTwoAuditedSteps(t *testing.T) {
 	heir := w.person(w.tenant, "manager")
 	ctx := context.Background()
 
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, w.owner1, MemberMakeManager); !errors.Is(err, ErrLastOwner) {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), w.owner1, MemberMakeManager); !errors.Is(err, ErrLastOwner) {
 		t.Fatalf("stepping down as the only owner = %v, want ErrLastOwner", err)
 	}
 	if n := len(w.details(w.tenant, ActionMembershipDemoted)); n != 0 {
 		t.Fatalf("a refused step-down wrote %d trail row(s)", n)
 	}
 
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, heir, MemberMakeOwner); err != nil {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), heir, MemberMakeOwner); err != nil {
 		t.Fatalf("step 1 (make owner) = %v", err)
 	}
 	if got := w.details(w.tenant, ActionMembershipPromoted); len(got) != 1 ||
@@ -275,7 +275,7 @@ func TestMemberships_OwnershipMovesInTwoAuditedSteps(t *testing.T) {
 		t.Fatalf("between the steps: %s, want two active owners", got)
 	}
 
-	ch, err := w.s.Change(ctx, w.tenant, w.owner1, w.owner1, MemberMakeManager)
+	ch, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), w.owner1, MemberMakeManager)
 	if err != nil || !ch.Self {
 		t.Fatalf("step 2 (step down) = %+v, %v", ch, err)
 	}
@@ -287,7 +287,7 @@ func TestMemberships_OwnershipMovesInTwoAuditedSteps(t *testing.T) {
 		t.Fatalf("after the transfer: %s, want manager/active owner/active", got)
 	}
 	// The old owner acts no more.
-	if _, err := w.s.Change(ctx, w.tenant, w.owner1, heir, MemberDisable); !errors.Is(err, ErrMemberNotOwner) {
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), heir, MemberDisable); !errors.Is(err, ErrMemberNotOwner) {
 		t.Errorf("the former owner disabling the new one = %v, want ErrMemberNotOwner", err)
 	}
 }
@@ -323,7 +323,7 @@ func TestMemberships_TheLastActiveOwnerCannotBeDisabledOrDemoted(t *testing.T) {
 		{"another business's owner acting here", otherOwner, mgr, MemberDisable, ErrMemberNotOwner},
 		{"an unknown act", w.owner1, mgr, MembershipAct("delete"), ErrMemberAct},
 	} {
-		if _, err := w.s.Change(ctx, w.tenant, c.actor, c.member, c.act); !errors.Is(err, c.want) {
+		if _, err := w.s.Change(ctx, testActor(w.tenant, c.actor), c.member, c.act); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
@@ -356,7 +356,11 @@ func TestMemberships_TwoStepDownsRaceAndOneIsRefused(t *testing.T) {
 		}
 	}
 	for round := 0; round < 4; round++ {
-		w.exec(`UPDATE admin_users SET role = 'owner', status = 'active' WHERE id = ANY($1)`, []uuid.UUID{w.owner1, owner2})
+		// The round's reset puts the demoted owner back: a promotion 00126 refuses unmarked, so it goes
+		// the maintenance path (M17-05) -- the race below is what this test is about, not the trigger.
+		if err := w.execAside(`UPDATE admin_users SET role = 'owner', status = 'active' WHERE id = ANY($1)`, []uuid.UUID{w.owner1, owner2}); err != nil {
+			t.Fatalf("reset the round: %v", err)
+		}
 		arrived.Store(0)
 		var wg sync.WaitGroup
 		errs := make([]error, 2)
@@ -364,7 +368,7 @@ func TestMemberships_TwoStepDownsRaceAndOneIsRefused(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_, errs[i] = w.s.Change(context.Background(), w.tenant, who, who, MemberMakeManager)
+				_, errs[i] = w.s.Change(context.Background(), testActor(w.tenant, who), who, MemberMakeManager)
 			}()
 		}
 		wg.Wait()
@@ -411,7 +415,7 @@ func TestMemberships_TwoOwnersDisablingEachOtherRaceAndOneIsRefused(t *testing.T
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, errs[i] = w.s.Change(context.Background(), w.tenant, p[0], p[1], MemberDisable)
+			_, errs[i] = w.s.Change(context.Background(), testActor(w.tenant, p[0]), p[1], MemberDisable)
 		}()
 	}
 	wg.Wait()
@@ -433,3 +437,7 @@ func TestMemberships_TwoOwnersDisablingEachOtherRaceAndOneIsRefused(t *testing.T
 		t.Fatalf("%d active owners, want 1", n)
 	}
 }
+
+// testActor is a verified actor for a test of this package: production code gets one only from Verify
+// (Resolved.Actor); a test names the membership it acts as directly.
+func testActor(tenant, admin uuid.UUID) Actor { return Actor{tenantID: tenant, adminUserID: admin} }

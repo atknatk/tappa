@@ -17,6 +17,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/apikey"
+	"github.com/atknatk/tappa/internal/audit"
 )
 
 // keysNote is the sentence beside every press that disables or demotes an owner (backlog T174).
@@ -146,6 +149,73 @@ func TestAdminMembersDB_AnOwnerDisablesAManagerAndOnlyThatPersonIsSignedOut(t *t
 	}
 	if n := p.liveSessionsOf(t, elsewhere, theirs); n != 1 {
 		t.Errorf("the other business's person lost their session (%d live)", n)
+	}
+}
+
+// TestAdminMembersDB_ADisabledOwnersAPIKeyKeepsWorking pins T174 (user decision 2026-11-01; ADR 0028's note of
+// that day) end to end through the panel's own membership path -- a real session and real presses, so the
+// verified actor (M17-05) is what marks each write: the owner makes the manager an owner (the press, with
+// the tick), the new owner creates an API key and it authenticates, the owner disables the new owner (the
+// press) -- and the key still authenticates: a key is the business's, not its creator's. (The membership
+// cannot create a key as a manager -- keys are an owner's -- so the promotion comes first.) MUTATION
+// (measured): the disable also revoking the member's keys (adminauth.Memberships.Change) -> red.
+func TestAdminMembersDB_ADisabledOwnersAPIKeyKeepsWorking(t *testing.T) {
+	p := membersHarness(t, "M17-05 T174")
+	heir := p.addMember(t, p.tenantID, "manager", "Kira Keys")
+	if code, loc := p.press(t, membersMakeOwnerHref, heir, "confirm", "yes"); code != http.StatusSeeOther || loc != managersHref+"?done=made-owner" {
+		t.Fatalf("make owner: %d %q", code, loc)
+	}
+	owner, err := pgx.Connect(context.Background(), os.Getenv("DATABASE_MIGRATE_URL"))
+	if err != nil {
+		t.Fatalf("connect as the owner: %v", err)
+	}
+	if _, err := owner.Exec(context.Background(), `UPDATE tenants SET api_code = 'TKEYS', api_enabled_at = now() WHERE id = $1`, p.tenantID); err != nil {
+		t.Fatalf("open the API: %v", err)
+	}
+	if err := owner.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	trail, err := audit.New(p.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	macKey := []byte(strings.Repeat("t", 32))
+	keys, err := apikey.NewKeys(apikey.LivePrefix, macKey, p.data, trail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth, err := apikey.NewAuthenticator(apikey.LivePrefix, macKey, p.data, p.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := keys.Create(context.Background(), apikey.CreateCommand{TenantID: p.tenantID, ActorID: heir, Name: "Payroll"})
+	if err != nil {
+		t.Fatalf("the new owner creates a key: %v", err)
+	}
+	header := "Bearer " + created.Key.RevealToTheOwnerOnce()
+	authenticate := func() error {
+		tok, err := apikey.ParseBearer(header)
+		if err != nil {
+			return err
+		}
+		c, err := auth.Check(tok)
+		if err != nil {
+			return err
+		}
+		_, err = auth.Resolve(context.Background(), c)
+		return err
+	}
+	if err := authenticate(); err != nil {
+		t.Fatalf("PREMISE: the key before the press: %v", err)
+	}
+	if code, loc := p.press(t, membersDisableHref, heir); code != http.StatusSeeOther || loc != managersHref+"?done=disabled" {
+		t.Fatalf("disable: %d %q", code, loc)
+	}
+	if got := p.memberState(t, heir); got != "owner/disabled" {
+		t.Fatalf("the creator is %s", got)
+	}
+	if err := authenticate(); err != nil {
+		t.Errorf("the key of a creator disabled through the panel: %v, want it to keep working (T174)", err)
 	}
 }
 

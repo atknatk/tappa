@@ -343,6 +343,52 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Delete: true,
 		},
 	},
+	// 00123 (M17-05, ADR 0052 K6, Ç6): the employee card's tables. The two dictionaries: tappa_app reads
+	// every column, inserts and updates by column (id and created_at are the database's) and deletes -- a
+	// row a card names is refused by 00124's employees keys (ON DELETE RESTRICT). The employment-type
+	// labels: the values are fixed, only the label is inserted and edited, never deleted.
+	"positions": {
+		"tappa_app": {
+			Select: "id,tenant_id,name,is_active,created_at",
+			Insert: "tenant_id,name,is_active",
+			Update: "name,is_active",
+			Delete: true,
+		},
+	},
+	"company_labels": {
+		"tappa_app": {
+			Select: "id,tenant_id,code,name,is_active,created_at",
+			Insert: "tenant_id,code,name,is_active",
+			Update: "code,name,is_active",
+			Delete: true,
+		},
+	},
+	"employment_type_labels": {
+		"tappa_app": {
+			Select: "tenant_id,employment_type,label",
+			Insert: "tenant_id,employment_type,label",
+			Update: "label",
+		},
+	},
+	// The personal details (K6): SELECT, INSERT and a column-listed UPDATE, no DELETE (erasure is
+	// M16-61's / Q13's); no other role -- the feed writer and the holding definer included -- and the two
+	// BYPASSRLS ops roles are taken back in the same migration where they exist.
+	"employee_personal_details": {
+		"tappa_app": {
+			Select: "employee_id,tenant_id,nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled",
+			Insert: "employee_id,tenant_id,nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled",
+			Update: "nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled",
+		},
+	},
+	// The dated pay type (Ç6: never an amount): a period's start and employee never move, its type changes
+	// in place and its end closes; no DELETE. The EXCLUDE constraint (btree_gist) holds the non-overlap.
+	"employee_pay_periods": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,pay_type,start_date,end_date,created_at",
+			Insert: "tenant_id,employee_id,pay_type,start_date,end_date",
+			Update: "pay_type,end_date",
+		},
+	},
 	// 00052 (M11 API-4, ADR 0028 §1, §8): the Idempotency-Key ledger. tappa_app reads it, claims a
 	// key by naming the tenant, the API key, the idempotency key and the request hash, writes the
 	// result into status and result_ref alone, and deletes the expired rows (the lazy delete).
@@ -535,6 +581,19 @@ var m11Columns = []m11Column{
 	{"tenants", "staff_shift_visible", map[string]string{"tappa_app": "SU"}},
 	// 00117 (M16-30): the owner's My hours window -- the same column-by-column UPDATE.
 	{"tenants", "staff_hours_weeks", map[string]string{"tappa_app": "SU"}},
+	// 00124 (M17-05): the employee card's employment fields. employees hands tappa_app SELECT, INSERT and
+	// UPDATE table-wide (00003), which the new columns fall under -- the card writes them
+	// (internal/domain/tenant). No other role reads one: the feed writer's and the holding definer's
+	// employees grants are column lists that do not name them, and the tap path never reads them.
+	{"employees", "hire_date", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "termination_date", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "employment_type", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "registration_status", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "fixed_hours", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "standard_hours_per_day", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "position_id", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "company_label_id", map[string]string{"tappa_app": "SIU"}},
+	{"employees", "default_pay_type", map[string]string{"tappa_app": "SIU"}},
 	// 00064 (M15-02, ADR 0032 §A.5): the frozen business day of a tap. transactions' table-level
 	// SELECT and INSERT (00005), nothing else: written once by the tap's INSERT, never updated (§4.3).
 	// Neither feed writer reads it -- the punch event and the site projection carry no business day.
@@ -699,6 +758,11 @@ var m11Functions = map[string]m11FunctionACL{
 	// manager's row as the writer, under RLS), EXECUTE in their owner alone, bodies asserting TG_RELID.
 	"admin_users_scope_mode_follows_role()":   {owner: "tappa_owner", execute: "tappa_owner"},
 	"admin_user_scopes_take_the_generation()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00126 (M17-05): the two scope-widening arms -- SECURITY INVOKER trigger functions (they read the
+	// actor marker and call resolve_admin_owners_by_tenant as the writer), EXECUTE in their owner alone,
+	// bodies asserting TG_RELID.
+	"admin_users_widening_needs_an_owner()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"admin_user_scopes_need_an_owner()":     {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00071 (M14-04, ADR 0031 §5.2): the identity resolver (md.7's shape, tappa_resolver's) and the
 	// first four of the closed identity_* list -- EXECUTE to tappa_app alone
 	// (identitycatalog_test.go pins the signatures; identity_reconcile, M14-06b, is the one whose

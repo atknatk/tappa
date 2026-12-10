@@ -679,6 +679,34 @@ var storeSurface = map[string]string{
 	"DecideActivationRequest":             "(context.Context, DecideActivationRequestParams{Decision string; DecidedBy *uuid.UUID; TenantID uuid.UUID; ID uuid.UUID}) (DecideActivationRequestRow{ID uuid.UUID; EmployeeID uuid.UUID; Decision *string; DecidedAt *time.Time}, error)",
 	// M17-03 (migration 00122): the one reader of a manager's location scope.
 	"ReadAdminScope": "(context.Context, ReadAdminScopeParams{TenantID uuid.UUID; AdminUserID uuid.UUID}) (ReadAdminScopeRow{ScopeMode string; Locations []uuid.UUID}, error)",
+	// M17-05 (migrations 00123-00124): the employee card. The hours come back as decimal text (never a
+	// float); the personal details' three statements are the only ones naming their table (internal/
+	// domain/tenant's allow-list) and hand back the person's own fields to the card alone; no result carries
+	// bytes or a digest.
+	"GetEmployeeEmployment":         "(context.Context, GetEmployeeEmploymentParams{TenantID uuid.UUID; ID uuid.UUID}) (GetEmployeeEmploymentRow{ID uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date; EmploymentType *string; RegistrationStatus *string; FixedHours string; StandardHoursPerDay string; PositionID *uuid.UUID; CompanyLabelID *uuid.UUID; DefaultPayType string}, error)",
+	"LockEmployeeEmployment":        "(context.Context, LockEmployeeEmploymentParams{TenantID uuid.UUID; ID uuid.UUID}) (LockEmployeeEmploymentRow{ID uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date; EmploymentType *string; RegistrationStatus *string; FixedHours string; StandardHoursPerDay string; PositionID *uuid.UUID; CompanyLabelID *uuid.UUID; DefaultPayType string}, error)",
+	"SetEmployeeEmployment":         "(context.Context, SetEmployeeEmploymentParams{HireDate pgtype.Date; EmploymentType *string; RegistrationStatus *string; FixedHours string; StandardHoursPerDay string; PositionID *uuid.UUID; CompanyLabelID *uuid.UUID; DefaultPayType string; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"ListPositions":                 "(context.Context, uuid.UUID) ([]ListPositionsRow{ID uuid.UUID; Name string; IsActive bool}, error)",
+	"CreatePosition":                "(context.Context, CreatePositionParams{Name string; TenantID uuid.UUID}) (uuid.UUID, error)",
+	"SetPositionActive":             "(context.Context, SetPositionActiveParams{IsActive bool; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"DeletePosition":                "(context.Context, DeletePositionParams{TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"ListCompanyLabels":             "(context.Context, uuid.UUID) ([]ListCompanyLabelsRow{ID uuid.UUID; Code string; Name string; IsActive bool}, error)",
+	"CreateCompanyLabel":            "(context.Context, CreateCompanyLabelParams{Code string; Name string; TenantID uuid.UUID}) (uuid.UUID, error)",
+	"SetCompanyLabelActive":         "(context.Context, SetCompanyLabelActiveParams{IsActive bool; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"DeleteCompanyLabel":            "(context.Context, DeleteCompanyLabelParams{TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"ListEmploymentTypeLabels":      "(context.Context, uuid.UUID) ([]ListEmploymentTypeLabelsRow{EmploymentType string; Label string}, error)",
+	"GetEmploymentTypeLabel":        "(context.Context, GetEmploymentTypeLabelParams{TenantID uuid.UUID; EmploymentType string}) (string, error)",
+	"InsertEmploymentTypeLabel":     "(context.Context, InsertEmploymentTypeLabelParams{EmploymentType string; Label string; TenantID uuid.UUID}) (string, error)",
+	"UpdateEmploymentTypeLabel":     "(context.Context, UpdateEmploymentTypeLabelParams{Label string; TenantID uuid.UUID; EmploymentType string}) (string, error)",
+	"LockEmployeePayPeriods":        "(context.Context, LockEmployeePayPeriodsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockEmployeePayPeriodsRow{ID uuid.UUID; DefaultPayType string; Unlocked bool}, error)",
+	"ListEmployeePayPeriods":        "(context.Context, ListEmployeePayPeriodsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListEmployeePayPeriodsRow{ID uuid.UUID; PayType string; StartDate pgtype.Date; EndDate pgtype.Date}, error)",
+	"InsertEmployeePayPeriod":       "(context.Context, InsertEmployeePayPeriodParams{PayType string; StartDate pgtype.Date; EndDate pgtype.Date; TenantID uuid.UUID; EmployeeID uuid.UUID}) (uuid.UUID, error)",
+	"SetEmployeePayPeriodType":      "(context.Context, SetEmployeePayPeriodTypeParams{PayType string; TenantID uuid.UUID; EmployeeID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"CloseEmployeePayPeriod":        "(context.Context, CloseEmployeePayPeriodParams{EndDate pgtype.Date; TenantID uuid.UUID; EmployeeID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"LockEmployeePersonalDetails":   "(context.Context, LockEmployeePersonalDetailsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockEmployeePersonalDetailsRow{ID uuid.UUID; Unlocked bool}, error)",
+	"GetEmployeePersonalDetails":    "(context.Context, GetEmployeePersonalDetailsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetEmployeePersonalDetailsRow{EmployeeID uuid.UUID; Nickname *string; Gender *string; BirthDate pgtype.Date; Nationality *string; IDCardNumber *string; PassportNumber *string; Address *string; PhonePrimary *string; PhoneSecondary *string; GreetingLanguage *string; GreetingsEnabled bool}, error)",
+	"InsertEmployeePersonalDetails": "(context.Context, InsertEmployeePersonalDetailsParams{Nickname *string; Gender *string; BirthDate pgtype.Date; Nationality *string; IDCardNumber *string; PassportNumber *string; Address *string; PhonePrimary *string; PhoneSecondary *string; GreetingLanguage *string; GreetingsEnabled bool; TenantID uuid.UUID; EmployeeID uuid.UUID}) (uuid.UUID, error)",
+	"UpdateEmployeePersonalDetails": "(context.Context, UpdateEmployeePersonalDetailsParams{Nickname *string; Gender *string; BirthDate pgtype.Date; Nationality *string; IDCardNumber *string; PassportNumber *string; Address *string; PhonePrimary *string; PhoneSecondary *string; GreetingLanguage *string; GreetingsEnabled bool; TenantID uuid.UUID; EmployeeID uuid.UUID}) (uuid.UUID, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1225,11 +1253,14 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 34 -> 35 on 2026-12-10 (M17-03, migration 00122): db/queries/adminscopes.sql, the one reader of a
 	// manager's location scope (ReadAdminScope); it calls no definer -- the three scope writes carry
 	// resolve_admin_owners_by_tenant in their own predicate and so are raw SQL in internal/db/adminscope.go.
-	if files != 35 {
-		t.Fatalf("read %d .sql file(s) under db/queries; THIRTY-FIVE were there when this was "+
+	// 35 -> 36 on 2026-12-10 (M17-05, migrations 00123-00124): db/queries/employeecard.sql, the employee
+	// card's employment fields, dictionaries, pay periods and personal details; none calls a definer.
+	if files != 36 {
+		t.Fatalf("read %d .sql file(s) under db/queries; THIRTY-SIX were there when this was "+
 			"pinned (2026-12-10; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
-			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql and adminscopes.sql)", files)
+			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
+			"adminscopes.sql and employeecard.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1404,14 +1435,18 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// the caller's own business's rows; it calls no definer.
 	// 326 -> 327 on 2026-12-10 (M17-03, migration 00122): adminscopes.sql's ReadAdminScope, over the
 	// caller's own business's rows; it calls no definer.
-	if named != 327 {
+	// 327 -> 351 on 2026-12-10 (M17-05, migrations 00123-00124): employeecard.sql's twenty-four (the
+	// employment fields' read, lock and write; the three dictionaries' eleven; the pay periods' five, the
+	// per-person key among them; the personal details' four), each over the caller's own business's rows;
+	// none calls a definer.
+	if named != 351 {
 		t.Fatalf("%d named quer(ies) were seen across %d files; THREE HUNDRED AND TWENTY-SEVEN were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
-			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader). "+
+			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {
@@ -1632,8 +1667,11 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// 35 -> 36 (2026-12-10, M17-03, migration 00122): db/queries/adminscopes.sql adds adminscopes.sql.go --
 	// a manager's location scope (one method, ReadAdminScope, in storeSurface). Its result carries a mode
 	// and a list of venue ids -- no bytes, no digest; it reads no tags.
-	if len(out) != 36 {
-		t.Fatalf("parsed %d file(s) under %s; THIRTY-SIX were generated when this floor was last set "+
+	// 36 -> 37 (2026-12-10, M17-05, migrations 00123-00124): db/queries/employeecard.sql adds
+	// employeecard.sql.go -- the employee card (twenty-four methods, in storeSurface). No result carries
+	// bytes or a digest; none reads tags.
+	if len(out) != 37 {
+		t.Fatalf("parsed %d file(s) under %s; THIRTY-SEVEN were generated when this floor was last set "+
 			"(2026-12-10). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}

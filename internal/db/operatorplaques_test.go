@@ -227,6 +227,15 @@ var opAtVersionSkips = map[int]string{
 		"object; its Down takes ACCESS EXCLUSIVE on the table, admin_users, locations and tenants (the DROPs' keys and " +
 		"the column drops) and refuses while a membership is 'locations' or a scope row exists -- a revival another " +
 		"package's test commits makes one",
+	123: "btree_gist, the three dictionaries, employee_personal_details and employee_pay_periods (M17-05) -- no " +
+		"operator object; its Down takes ACCESS EXCLUSIVE on the five tables, employees and tenants (the DROPs' keys), " +
+		"drops the extension and refuses while a table holds a row -- rows the card's domain tests commit",
+	124: "the employee card's employment columns on employees, NOT VALID (M17-05) -- no operator object; its Down takes " +
+		"ACCESS EXCLUSIVE on employees, positions and company_labels and refuses while an employee carries a filled field",
+	125: "the validation of 00124's eight constraints (M17-05) -- no operator object; its Down drops and adds them again " +
+		"NOT VALID under ACCESS EXCLUSIVE on employees",
+	126: "the two scope-widening arms on admin_users and admin_user_scopes (M17-05) -- no operator object; its Down " +
+		"drops the two triggers and their functions",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

@@ -27,6 +27,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/store"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -525,8 +526,8 @@ func TestApiKeyPanel_AMalformedBudgetIsReadAsNone(t *testing.T) {
 }
 
 // TestApiKeyPanel_ADisabledCreatorIsMarkedAndTheKeyKeepsWorking (T174; user decision 2026-11-01,
-// ADR 0028's note of that day): the manager is made an owner, creates a key, and is disabled through
-// the panel's own membership path. The key still authenticates; the owner's list names the creator
+// ADR 0028's note of that day): the manager is made an owner, creates a key, and is disabled (the
+// membership writes as the panel's path makes them -- f.setMembership). The key still authenticates; the owner's list names the creator
 // and marks it "Creator disabled" on both renderings (the desk table and the list below it) with the
 // sentence that says the key keeps working; the owner's own key carries no marker (CONTROL) and no
 // creator's address is printed. The owner revokes it as before and it is refused from then on.
@@ -536,19 +537,11 @@ func TestApiKeyPanel_AMalformedBudgetIsReadAsNone(t *testing.T) {
 func TestApiKeyPanel_ADisabledCreatorIsMarkedAndTheKeyKeepsWorking(t *testing.T) {
 	f := newAPIKeysDBFixture(t)
 	ctx := context.Background()
-	trail, err := audit.New(f.data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	members, err := adminauth.NewMemberships(f.data, trail)
-	if err != nil {
-		t.Fatal(err)
-	}
 	creator := f.manager
 	// A name of its own: both fixture admins are "Keys Admin", which would let a list printing the
 	// OTHER admin's name pass. Written under the operator-tables lock like the fixture's rows.
 	release := holdPanelTablesLock(t)
-	err = f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE admin_users SET full_name = 'Payroll Owner' WHERE tenant_id = $1 AND id = $2`, f.tenantID, creator)
 		return err
 	})
@@ -556,9 +549,7 @@ func TestApiKeyPanel_ADisabledCreatorIsMarkedAndTheKeyKeepsWorking(t *testing.T)
 	if err != nil {
 		t.Fatalf("name the creator: %v", err)
 	}
-	if _, err := members.Change(ctx, f.tenantID, f.owner, creator, adminauth.MemberMakeOwner); err != nil {
-		t.Fatalf("make the creator an owner: %v", err)
-	}
+	f.setMembership(t, creator, "role", "owner")
 	theirs, err := f.keys.Create(ctx, apikey.CreateCommand{TenantID: f.tenantID, ActorID: creator, Name: "Payroll"})
 	if err != nil {
 		t.Fatalf("create by the second owner: %v", err)
@@ -566,9 +557,7 @@ func TestApiKeyPanel_ADisabledCreatorIsMarkedAndTheKeyKeepsWorking(t *testing.T)
 	if _, err := f.keys.Create(ctx, apikey.CreateCommand{TenantID: f.tenantID, ActorID: f.owner, Name: "ERP"}); err != nil {
 		t.Fatalf("create by the owner: %v", err)
 	}
-	if _, err := members.Change(ctx, f.tenantID, f.owner, creator, adminauth.MemberDisable); err != nil {
-		t.Fatalf("disable the creator: %v", err)
-	}
+	f.setMembership(t, creator, "status", "disabled")
 	authenticate := func() error {
 		tok, err := apikey.ParseBearer("Bearer " + theirs.Key.RevealToTheOwnerOnce())
 		if err != nil {
@@ -704,12 +693,8 @@ func TestApiKeyPanel_ARefusedCreatorIsMarkedAndTheKeyKeepsWorking(t *testing.T) 
 	create(f, demoted, "Stock")
 	goneKey := create(f, gone, "Rota")
 	create(f, f.owner, "ERP")
-	if _, err := members.Change(ctx, f.tenantID, f.owner, demoted, adminauth.MemberMakeManager); err != nil {
-		t.Fatalf("demote: %v", err)
-	}
-	if _, err := members.Change(ctx, f.tenantID, f.owner, gone, adminauth.MemberDisable); err != nil {
-		t.Fatalf("disable: %v", err)
-	}
+	f.setMembership(t, demoted, "role", "manager")
+	f.setMembership(t, gone, "status", "disabled")
 	f.refuseMembership(t, refused)
 
 	other := newAPIKeysDBFixture(t)
@@ -814,5 +799,34 @@ func TestApiKeyPanel_ARefusedCreatorIsMarkedAndTheKeyKeepsWorking(t *testing.T) 
 	}
 	if page := b.do(http.MethodGet, apiKeysHref, nil).Body.String(); strings.Contains(page, "it keeps working") {
 		t.Error("the sentence stays when no live key has a creator without access")
+	}
+}
+
+// setMembership changes one membership's role or status with the store statement the panel's membership
+// path runs (store.SetAdminMemberRole / SetAdminMemberStatus -- adminauth.Memberships.Change's writes), in
+// the business's context with the owner named as the transaction's actor (M17-05: 00126 refuses a promotion
+// that names no owner -- the _test.go exception of redline R5d). The path itself takes a verified session's
+// actor since M17-05, which this fixture has no session to give; its owner check and trail row are
+// internal/adminauth's tests'. What these tests pin is the API key list.
+func (f *apiKeysDBFixture) setMembership(t *testing.T, member uuid.UUID, column, value string) {
+	t.Helper()
+	err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, f.owner.String()); err != nil {
+			return err
+		}
+		q := store.New(tx)
+		var err error
+		switch column {
+		case "role":
+			_, err = q.SetAdminMemberRole(ctx, store.SetAdminMemberRoleParams{Role: value, TenantID: f.tenantID, ID: member})
+		case "status":
+			_, err = q.SetAdminMemberStatus(ctx, store.SetAdminMemberStatusParams{Status: value, TenantID: f.tenantID, ID: member})
+		default:
+			t.Fatalf("setMembership: no write for %q", column)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("set the membership's %s to %s: %v", column, value, err)
 	}
 }

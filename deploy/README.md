@@ -6169,6 +6169,52 @@ kubectl -n tappa rollout undo deployment/tappa
 
 ---
 
+## M17-05 — çalışan kartı (00123–00126): eklenti, kişisel tablo, kapsam kolları
+
+**`btree_gist` (00123).** Migration'ın oluşturduğu ilk eklentidir (kullanıcı kararı Q78 → (a), 2026-12-10):
+`employee_pay_periods_no_overlap` (`EXCLUDE USING gist`) onun üzerinde durur. `scripts/db-init/01-roles.sql`'e
+değil migration'a yazılmıştır: init betikleri yalnız boş veri dizininde koşar, üretime hiç ulaşmazdı. Bugünkü
+kümede migration `tappa_owner` (bootstrap superuser) ile koşar ve `postgres:17-alpine` contrib'i taşır; ileride
+managed bir sunucuya taşınırsa `btree_gist` **trusted** bir eklentidir — veritabanında `CREATE` yetkisi olan
+(sahibi) superuser olmayan bir rol de kurabilir. Düz döküm `CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA
+public;` satırını tablolardan önce, EXCLUDE kısıtını sonra taşır; geri yükleme `tappa_owner` ile koşar, ek adım
+gerekmez.
+
+**Kişisel tablo ve iki BYPASSRLS ops rolü (00123, ADR 0052 K6).** `employee_personal_details` oluşturulduğu
+migration'da `tappa_readonly` ve `tappa_readwrite`'tan (varsa) **bütün yetkileriyle** geri alınır (ADR 0051 §2'nin
+`DO` bloğu deseni; rol yoksa blok bir şey yapmaz). **Operatör kapısı:** `scoped-access.sql`'in (ADR 0048, bu dalda
+yok) yeniden koşusu tabloyu geri vermesin diye betiğe tablo için kalıcı istisna eklenir — `GRANT SELECT ON ALL
+TABLES` ve `tappa_app`'ın yazmalarının kopyası bu tabloyu atlar. Migration'ın son kontrolü iki rolden birinin
+tabloda yetkisi kalırsa (ör. bir rol üyeliği yoluyla) 55000 ile **reddeder**: kişisel veri bir BYPASSRLS insan
+rolüne açık kalarak deploy edilmez.
+
+**Kapsam kolları — bakım yolu (00126, M17-05).** `admin_users_widening_needs_an_owner` (bir üyeliği `locations`
+→ `all` ya da sahip olmayanı sahip yapan her `UPDATE`) ve `admin_user_scopes_need_an_owner` (her kapsam satırı
+`INSERT`'i) işlemin aktörünü okur ve aktör oturum alabilen, hedefin kendisi olmayan bir sahip değilse **reddeder**
+— süper kullanıcı ve `tappa_owner` için de. Elle bir genişletme (ör. M17-04'ün Down'ından önceki çıkış: *"o
+satırları `all` yapmak"*) bu yüzden **tek işlemde, tek kolu kapatıp açarak** yapılır ve commit'ten önce kolun
+geri açık olduğu ölçülür:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '1s';   -- admin_users her panel isteğinde okunur: 1 sn'de vazgeç, kuyruk kurma
+ALTER TABLE public.admin_users DISABLE TRIGGER admin_users_widening_needs_an_owner;
+UPDATE public.admin_users SET scope_mode = 'all' WHERE scope_mode = 'locations';   -- elle yazma, örnek
+ALTER TABLE public.admin_users ENABLE TRIGGER admin_users_widening_needs_an_owner;
+DO $$ BEGIN
+    IF (SELECT tgenabled FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.admin_users'::pg_catalog.regclass
+         AND tgname = 'admin_users_widening_needs_an_owner') IS DISTINCT FROM 'O' THEN
+        RAISE EXCEPTION 'admin_users_widening_needs_an_owner is not enabled; nothing is committed';
+    END IF;
+END $$;
+COMMIT;
+```
+
+Kapsam satırı ekleyen bir elle iş aynı kalıbı `admin_user_scopes` ve `admin_user_scopes_need_an_owner` ile kurar.
+`ALTER TABLE … DISABLE TRIGGER` tabloya ACCESS EXCLUSIVE alır: işlem kısa tutulur. `00126`'nın altındaki Down'lar
+goose'ta kollar düşürüldükten sonra koşar; onlara bu yol gerekmez. Testlerdeki karşılığı
+`TestScopeArms_TheMaintenancePathDisablesOneArmAndChecksItIsBack`'tir.
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI
