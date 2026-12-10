@@ -73,14 +73,27 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
 
 1. **K1 eşleştirme:** index parity, 5 dk süzgeci (out→in istisnasıyla), çapraz alan genişletmesi. Yön eşleştirmeyi
    belirlemez. Kaydedilen yön yalnız out→in istisnasında ve gün modalının görüntü eşleştirmesinde okunur, ayrıca iki inceleme
-   uyarısını üretir. Bu yorum teyide açıktır, alternatifi motorun otomatik yönü D'dir (açık konu 13). Saat için tek hesap yolu
-   vardır; varlık okuyucuları adlandırılmış istisnadır.
-2. **K2 iş günü:** okuma anında çözülür. Kişi başına geçmiş + tek gün istisnası. Kilit erimi kuralı uygulanır. İki yorum
-   teyide açık: kademe = kişinin varsayılanı; kesim dakika çözünürlüklüdür (tam saatli belgenin üst kümesi).
-3. **K3 arşiv:** arşivden çıkarma vardır. Alt karar (teyide açık): eski oturum, cihaz ve davetler canlanmaz.
+   uyarısını üretir. Yorum kullanıcı onaylıdır (2026-12-09): kaydedilen yön (`transactions.type`, çalışanın seçimi dahil)
+   okunur. Saat için tek hesap yolu vardır; varlık okuyucuları adlandırılmış istisnadır.
+2. **K2 iş günü:** okuma anında çözülür. Kişi başına geçmiş + tek gün istisnası. Kilit erimi kuralı uygulanır. Kullanıcı
+   onaylı (2026-12-09): kademe = kişinin varsayılanı ve **tarihlidir** (işletme, şube ve departman değişikliği *"bu günden
+   itibaren"* kırılma noktasıdır; geçmiş günler ve kilitli haftalar kaymaz); kesim dakika çözünürlüklüdür.
+3. **K3 arşiv:** arşivden çıkarma vardır. Alt karar (kullanıcı kararı 2026-12-09): oturum, cihaz, bekleyen davet, aktivasyon
+   isteği ve personel parolası aynı işlemde iptal; durum `invited`. API'nin yönettiği satır panelden arşivden çıkarılamaz; API de arşivden çıkarmaz — K-25'e göre yeniden işe alım yeni satır açar.
 4. **K4 rozet renkleri:** belgedeki gibi. CLAUDE.md §9'a İK yüzeyleri için sayılı istisna gelir.
 5. **K5 dışa aktarım:** PDF sunucuda üretilir (kütüphane ayrıca sorulur); XLSX stdlib ile.
 6. **K6 kişisel veri:** belgedeki gibi tutulur; CLAUDE.md §7 log yasağına eklenir.
+
+**M17-01'in cevapları (kullanıcı kararı 2026-12-09)** — ADR 0052 *Kabul notu*. Kartlar bunları da yeniden tartışmaz:
+
+- **Holding'de öz manuel kayıt yok** (*Açık sorular* #6 → (a)): bağlı merkez yöneticisi eş mekânda kendi kaydını giremez (bağlı
+  sahibi kapsamaz); kendi işletmesinde ADR 0037 aynen (`flag`).
+- **Şube talebi onaylayamaz** (#7 → (a)): yalnız reddeder ya da merkeze bırakır; çalışanın ekranı değişmez.
+- **Group sekmesi şube kapsamlı yöneticiye çizilmez** (#22 → (a)).
+- **Tekil anahtar çakışmasının bedeli kabul** (#23): tek tip cevap + değersiz audit satırı + aktör başına oran sınırı.
+- Kullanıcı onaylı: kapsam ve kip yönetimi yalnız sahibin; sahibin `self_reviewed_own_entry` istisnası — **yalnız** başka uygun
+  onaylayıcı (yazandan başka aktif sahip ya da kipi `all` olan aktif yönetici) yokken (#24); holding satırı iptal
+  edilemez (#21); geç kayıt sayacı (her hafta kilitlenebilir).
 
 Çatışmasız maddeler (Ç1–Ç7) ve uygulanmayanların listesi (ADR 0052 §3) de kartları bağlar. **Özellikle şu üçü:**
 
@@ -138,7 +151,7 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   - Hafta ve gün mantığı işletmenin diliminde (`tenants.timezone`) çalışır (HR-REF §0.3/2, §2.12/14, §3.4/17).
 - **Kapsam her yazmada ve okumada sunucuda uygulanır** (Ç1). Arayüz yalnız gizler ya da kapatır (HR-REF §0.3/3).
   - Kapsam kipi açıktır (`all` | `locations`). Satırın yokluğu yetki vermez.
-  - **Punch yazmalarının tek kuralı (ADR 0052 Ç1).** Manuel kayıt, iptal, `flag` kararı ve talep kararı için iki koşul birlikte
+  - **Punch yazmalarının tek kuralı (ADR 0052 Ç1).** Manuel kayıt, iptal, `flag` kararı ve talep reddi için iki koşul birlikte
     gerekir: çalışanın punch'ın iş günü haftasının Pazartesi'sindeki birim ataması kapsamdadır **ve** punch'ın lokasyonu
     kapsamdadır.
     - Manuel kayıtta seçilebilen lokasyonlar kapsamla sınırlıdır.
@@ -150,6 +163,9 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
     durumu, `hire_date`, `termination_date`) değiştiremez.
     - Kural her yerde **iki katmanda** zorlanır: alan kapısı ve DB tetikleyicisi (ADR 0037 §4).
     - Sahip `self_decided` damgasıyla geçer.
+    - Holding eş mekânında bağlı merkez yöneticisi (sahip değil) kendi manuel kaydını hiç giremez (kullanıcı kararı
+      2026-12-09); iki katman, M17-49 ve M17-50.
+  - **Talep onayı yalnız sahip ve merkezin** (kullanıcı kararı 2026-12-09); şube kapsamlı yönetici yalnız reddeder ya da bırakır.
   - **Kipin DB kemeri.** Kipi `locations` olan yazanın manuel satırı `ok` olamaz. Manuel `flag`'e yalnız `owner` ya da `all` kipli
     biri karar verir (M17-49).
   - **Yeni aktör sütunları** (`voided_by`, `created_by`, `decided_by` …) `NOT NULL` doğar ve `(…, tenant_id) → admin_users`
@@ -179,15 +195,14 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   - Her kart açılırken bütün dalların son numarası **yeniden ölçülür**:
     `for b in $(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes); do git ls-tree -r --name-only $b -- db/migrations; done | sort -u | tail -3`.
   - Depo goose'u `-allow-missing` olmadan koşar; yürütme sırası numara sırasıdır.
-- **Q numaraları:** `open-questions.md`'nin son sorusu **Q59**. M17'nin açık soruları orkestratör tarafından **Q60**'tan itibaren
-  açılır (M17-01).
+- **Q numaraları:** M17'nin soruları `open-questions.md`'de **Q60–Q83**'tür (M17-01, 2026-12-09); *Açık sorular* #N = Q(59+N).
 
 | Kart | İçerik (öneri) | `Down` |
 |---|---|---|
 | M17-03 | `admin_users.scope_mode` (`all` \| `locations`, `NOT NULL DEFAULT 'all'`; mevcut satırlar `all`) ve `scope_epoch` (`NOT NULL DEFAULT '-infinity'`); `tappa_app`'e `SELECT (scope_mode, scope_epoch)`, `UPDATE (scope_mode)`; `CHECK (role <> 'owner' OR scope_mode = 'all')`; `BEFORE INSERT OR UPDATE OF role, unlinked_at, scope_mode` tetikleyicisi: sahibe `all`, canlanan yöneticiye `locations` + `scope_epoch`, `all` → `locations` geçişinde yeni `scope_epoch`; kapsam tablosu (`admin_users` satırı × lokasyon, lokasyon FK `ON DELETE RESTRICT`; `created_at` yalnız DB varsayılanı `clock_timestamp()`, INSERT yetkisinin dışında). Kimlik tanımcısına yetki verilmez. "Son satır" tetikleyicisi yoktur | `locations` kipli satır ya da kapsam satırı varsa reddeder |
 | M17-04 | `ALTER TABLE admin_users ALTER COLUMN scope_mode SET DEFAULT 'locations'` (şube yöneticisinin doğabildiği kartta) | varsayılanı `all`'a döndürür; durumdan ve `unlinked_at`'ten bağımsız herhangi bir `locations` kipli satır varken reddeder. Bu bir **kemerdir**: `Down` mevcut satırları değiştirmez, sızıntının kaynağı eski binary'dir (kontrol M17-11'in binary geri alma ön koşulu) |
-| M17-49 | ADR 0037 T148-1: `employees.admin_user_id` (sıcak tablo başına ayrı dosya, FK `NOT VALID`/`VALIDATE`, `CONCURRENTLY` indeks), bağ izi tetikleyicileri, karar tetikleyicileri (`transaction_reviews`, `punch_claim_decisions`, `transactions` manuel `BEFORE INSERT … WHEN (NEW.channel = 'manual')`). Manuel tetikleyici, yazanın kipi `locations` ise `ok`'u da, `site_tenant_id IS NOT NULL` satırı da (`flag` olsa bile) reddeder. Öz-kart kemeri: `employees`'te iki tetikleyici (INSERT ve UPDATE ayrı), ödeme dönemi tablosunda bağı fonksiyon arar | öneri (ADR 0037'de yazılı değil): bağ varken reddeder |
-| M17-50 | `tappa_check_transaction_review`'ın yeni tanımı. Manuel satırda üç kural: karar veren `role='owner'` ya da `scope_mode='all'` olmalı; dört göz (`entered_by ≠ reviewer_id`); yazan karar verirse yalnız sahip olabilir (`self_reviewed_own_entry` — orkestratör önerisi) | önceki tanımı birebir geri koyar |
+| M17-49 | ADR 0037 T148-1: `employees.admin_user_id` (sıcak tablo başına ayrı dosya, FK `NOT VALID`/`VALIDATE`, `CONCURRENTLY` indeks), bağ izi tetikleyicileri, karar tetikleyicileri (`transaction_reviews`, `punch_claim_decisions`, `transactions` manuel `BEFORE INSERT … WHEN (NEW.channel = 'manual')`). Manuel tetikleyici, yazanın kipi `locations` ise `ok`'u da, `site_tenant_id IS NOT NULL` satırı da (`flag` olsa bile) reddeder; bağlı merkez yöneticinin (`role = 'manager'`; bağlı sahip değil) kendi `site_tenant_id IS NOT NULL` manuel satırını her kipte reddeder (*Açık sorular* #6 → (a), kullanıcı kararı 2026-12-09); `site_tenant_id IS NOT NULL AND verdict = 'flag'` olan her satırı reddeder (türetme: holding'de beklemeye gönderme yok). Öz-kart kemeri: `employees`'te iki tetikleyici (INSERT ve UPDATE ayrı), ödeme dönemi tablosunda bağı fonksiyon arar | öneri (ADR 0037'de yazılı değil): bağ varken reddeder |
+| M17-50 | `tappa_check_transaction_review`'ın yeni tanımı. Manuel satırda üç kural: karar veren `role='owner'` ya da `scope_mode='all'` olmalı; dört göz (`entered_by ≠ reviewer_id`); tek istisna: yazan sahipse ve başka uygun onaylayıcı (başka bir `resolve_admin_owners_by_tenant` sahibi ya da aktif `all` yönetici) yoksa karar verebilir (`self_reviewed_own_entry` — kullanıcı kararı, 2026-12-09). `tappa_check_punch_claim_decision`'ın yeni tanımı: talep onayında karar veren `role='owner'` ya da `scope_mode='all'` olmalı; ret her kipte (#7 → (a), kullanıcı kararı 2026-12-09) | önceki tanımları birebir geri koyar |
 | M17-05 | `employees`'e istihdam sütunları (ayrı dosya, `lock_timeout`, CHECK/FK `NOT VALID`) · kişisel veri tablosu · üç sözlük (pozisyon, şirket etiketi, istihdam tipi etiketi) · dönemli ödeme tipi tablosu · (karara bağlı) çalışan kodu sayacı | dolu değer ya da satır varsa reddeder |
 | M17-05 | yukarıdaki CHECK ve FK'lerin `VALIDATE`'i | `NOT VALID` hâline döner |
 | M17-07 | durum↔işten çıkış tarihi güvenlik ağı tetikleyicisi (`employees`, `lock_timeout`) | tetikleyiciyi düşürür |
@@ -207,17 +222,10 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   - Üçü de **M17-04'ten önce** gelir. Şube yöneticisi M17-04'te doğar ve o anda `ok` yazamaz, manuel `flag`'e karar veremez.
   - Bu yüzden Faz A ile Faz D arasında açık bir pencere kalmaz.
   - ADR 0037 §10'un kart tablosu ve kabul kriterleri bu üç kartta geçerlidir.
-  - **Faz A'nın başlama kapısı: *Açık sorular* #6 ve #7** (ADR 0052 açık konu 16, 17). M17-49 ve ona bağlı Faz A kartları iki
-    soru cevaplanmadan başlamaz. Cevapsız geçici davranış yazılmaz, kodlanmaz, sevk edilmez.
-  - **M17-07'nin başlama kapısı: *Açık sorular* #3** (K3 alt kararı, API satırı kuralı; orkestratör kararı). Cevapsız geçici
-    davranış yok. Dolaylı olarak M17-06 (M17-07'nin arşiv düğmelerini kullanır) ve M17-11 de #3'ü bekler.
-  - **M17-04'ün iki sevk kapısı: *Açık sorular* #22 ve #23.**
-    - #22 Group sekmesidir. Cevapsız geçici davranış yok: bugünkü kod sekmeyi iki role çizer
-      (`internal/handler/dashboard.go:93`), yani cevapsız sevk şube yöneticisine bütün işletmenin grup dokunuşlarını gösterir
-      (sızıntı); gizlemek ya da süzmek ise GRP-1'i (CLAUDE.md §9) sorulmadan değiştirir.
-    - #23 tekil anahtar çakışmasının bedelidir.
-    - M17-04'e bağlı M17-07, M17-06 ve M17-11 de bu yüzden ikisini bekler.
-  - Kapıdan önce yürüyebilenler: M17-03, M17-05, M17-09, M17-08, M17-10.
+  - **Faz A'nın kapıları açıldı (kullanıcı kararı 2026-12-09, M17-01).** *Açık sorular* #6 ve #7 (Faz A'nın başlama kapısı),
+    #3 (M17-07'nin başlama kapısı), #22 ve #23 (M17-04'ün sevk kapıları) cevaplandı. Faz A'da başlama kapısı
+    kalmadı; kartlar cevapları uygular (aşağıda her kartın kapsamında). Kart içi kullanıcı soruları sürer: Q78 (`btree_gist`,
+    M17-05), CLAUDE.md §5 *"Manuel kayıt"* cümlesi (M17-50), CLAUDE.md §9 GRP-1 cümlesi (M17-04).
   - M17-49 ve M17-50 tek sevktir. Backlog T148 satırı orkestratörce
     *"M17-49…M17-51'e taşındı"* diye güncellenir.
 - **İş günü yayın anahtarı kalıcı açık** (`TAPPA_BUSINESS_DAY_FROM`, ADR 0052 K2). Bugün öyle; değişirse Faz D durur.
@@ -234,11 +242,11 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
 | Parity geçişi geçmiş haftaların rakamlarını da değiştirir | müşteri ve bordro tüketicisi (KF-RMS, issue #36'nın bordro hesaplayıcısı) sayıların "kendiliğinden" değiştiğini görür | işletme başına anahtar; açılıştan önce gölge ölçüm; panel duyurusu; rehber notu en az bir dönem önceden (M17-32, M17-37) |
 | Kapsam kesişen bir değişikliktir; atlanan tek bir handler başka şubenin verisini sızdırır | §4.5'in tenant içi karşılığı: kişisel veri ve saat sızar | rota envanteri testi: sınıflandırılmamış rota kırmızı (M17-04); süzgeç sorguda, sınırdan önce |
 | Kişisel veri log'a, audit'e, CSV'ye ya da `/v1`'e sızar | GDPR; depo public | ayrı dar yetkili tablo; §7 metni; tap yolu ve `/v1` sorguları tabloyu anmaz (tarama testi); audit yalnız alan adı (M17-05) |
-| Kademe düzenlemesi kilitli haftaları sessizce yeniden kovalar | kilidin anlamı çöker | ADR 0052 açık konu 4; M17-28'in kararı; erim kontrolü kademe yazmalarına da uygulanır |
+| Kademe düzenlemesi kilitli haftaları sessizce yeniden kovalar | kilidin anlamı çöker | kademe tarihlidir (kullanıcı kararı 2026-12-09, ADR 0052 K2): değişiklik *"bu günden itibaren"* kırılma noktası, geçmiş kaymaz; erim kontrolü kademe yazmalarına da uygulanır (M17-28) |
 | Şube yöneticisi, manuel `flag` yazıcısından önce doğar | şube yöneticisi `ok` yazar, "şube ekler, merkez onaylar" boşa çıkar | M17-49…M17-51 M17-04'ten önce (Faz A); M17-49 ve M17-50 tek sevk; varsayılan `locations` M17-04'te |
 | İptal parity'de saati artırır | şube yöneticisi bir molayı iptal ederek saati büyütebilir | belge gereği anında iptal; dört göz alternatifi açık soru (ADR 0052 açık konu 14); iptal `audit_log`'da ve geçmiş görünümünde; öz-iptal reddi |
 | Kapsam satırının yokluğu "her şey" okunur ya da canlanan yönetici eski kapsamla döner | şube yöneticisi merkez olur | açık kip `all` \| `locations` (`locations` + sıfır satır = hiçbir şey); canlanmada `locations` + `scope_epoch`; lokasyon FK `RESTRICT`; kapsam okuma hatası 503 (M17-03, M17-04) |
-| Holding manuel satırının kararı sahaya sızar | sahanın `site_punches`'ında işverenin kararı | şube yöneticisi holding manuel satırı yazmaz (kesin); bağlı merkez yöneticinin kendi holding kaydı kullanıcı kararıdır (*Açık sorular* #6) ve Faz A'nın kapısıdır — cevapsız geçici davranış yok (M17-50) |
+| Holding manuel satırının kararı sahaya sızar | sahanın `site_punches`'ında işverenin kararı | şube yöneticisi holding manuel satırı yazmaz; bağlı merkez yöneticisi kendi holding kaydını giremez (*Açık sorular* #6 → (a), kullanıcı kararı 2026-12-09); holding'de beklemeye gönderme yok (türetme — ADR 0052 Ç2 ve tabandaki açık konu 16 bağı) — bekleyen holding manuel satırı doğmaz; iki katman (M17-49, M17-50) |
 | Holding satırının iptali sahaya yansımaz | işveren ve saha farklı saat görür | holding satırı (`site_*` dolu) M17'de iptal edilemez (M17-29) |
 | Yeni yönetici merkez doğar | tanımcı kip sütununu anmadan yazar; varsayılan `all` olsaydı her yeni yönetici her şeyi görürdü | göçten sonra varsayılan `locations`, sahip için tetikleyici; "kapsam yok" uyarısı (M17-03, M17-04) |
 | Sıcak tablo migration'ı kilitlenir | tap yolu bekler, kayıt zaman aşımına düşer (§4.6) | §6'nın sıcak tablo kuralı; `lock_timeout`; ayrı dosyalar |
@@ -271,9 +279,10 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
 | E | M17-38 … M17-41 | Fazla mesai — liste aşağıda | — |
 | F | M17-42 … M17-48 | Entegrasyon — liste aşağıda | — |
 
-**Faz A'nın yürütme sırası:** M17-03 → M17-05 → M17-09 → M17-08 → M17-10 → **[kapı: *Açık sorular* #6 ve #7]** → M17-49 →
-M17-50 → M17-51 → M17-04 **[sevk kapısı: #22 ve #23]** → M17-07 **[başlama kapısı: #3]** → M17-06 → M17-11. #3 M17-07'yi,
-dolayısıyla M17-06 ve M17-11'i de bekletir. #22 ve #23 M17-04'ün sevkini, dolayısıyla ona bağlı üç kartı da bekletir. Gerekçeler:
+**Faz A'nın yürütme sırası:** M17-03 → M17-05 → M17-09 → M17-08 → M17-10 → M17-49 → M17-50 → M17-51 → M17-04 → M17-07 →
+M17-06 → M17-11. Kullanıcı kapı sorularını 2026-12-09'da cevapladı (M17-01); sırada başlama kapısı kalmadı, yalnız kart
+bağımlılıkları var. Kart içi kullanıcı soruları sürer: Q78 (`btree_gist`, M17-05), CLAUDE.md §5 *"Manuel kayıt"* cümlesi
+(M17-50), CLAUDE.md §9 GRP-1 cümlesi (M17-04). Gerekçeler:
 - M17-49, M17-03'ün kip sütununu ve M17-05'in alanlarını okur (öz-kart kemeri M17-49'dadır).
 - M17-04 seçili şubeyi M17-10'da saklar; probation eklemesi M17-05'in alanını kullanır.
 - M17-07, M17-49'un öz-karar kuralını kullanır.
@@ -295,15 +304,19 @@ girişi 500'e düşürür.
 **Amaç.** Kapsam tersine dönüşünü ürün belgelerine yazmak. ADR 0052'nin teyide açık dört noktasını kullanıcıya sormak: K1
 yorumu, K2'nin iki yorumu, K3 alt kararı. Açık soruları açmak.
 
+**Uygulama (2026-12-09).** Kullanıcı açık soruları cevapladı; cevaplar ADR 0052'nin *Kabul notu*nda, bu dosyanın *Açık sorular*
+tablosunda ve `open-questions.md`'de (Q60–Q83) yazılı. ADR 0037'nin sonuna tarihli not düşüldü (§13).
+
 **Kapsam ve değişen metinler.**
 
 | Dosya | Bugün | Olacak | Kim |
 |---|---|---|---|
-| `docs/adr/0052-ik-modulu.md` | — | *Kabul edildi (2026-12-09)* | bu kart (yazıldı) |
+| `docs/adr/0052-ik-modulu.md` | — | *Kabul edildi (2026-12-09)*; *Kabul notu* — kullanıcı kararları (2026-12-09) | bu kart (yazıldı) |
+| `docs/adr/0037-yonetici-kendi-kaydina-karar-veremez.md` | — | §13 tarihli not: #6 (a) ve dar `self_reviewed_own_entry` istisnası (gövde değişmez) | orkestratörün talimatıyla bu kart (2026-12-09) |
 | `docs/handoff.md` §3, konumlanma satırı | *"Bordro/izin/vardiya planlama MVP'de YOK."* | ücret hesabı yok; İK modülü (saat olarak) M17'de, ADR 0052'ye atıf | bu kart (yazıldı) |
-| `docs/plan/roadmap.md` kilometre taşı tablosu | M17 satırı yok | M17 satırı: İK modülü, bu dosyaya bağlantı, 51 kart (plan) | orkestratör |
-| `docs/plan/roadmap.md` *"MVP kapsamı dışında"* (`:110-115`) | *"bordro hesabı · izin/tatil yönetimi · vardiya planlama (scheduling)"* | *"bordro hesabı (ücret; saat hesabı → M17)"*; izin ve vardiya planlama listeden çıkar (→ M17) | orkestratör |
-| `docs/plan/open-questions.md` | — | Q60+: bu dosyanın *Açık sorular* tablosundaki her satır (ADR 0052 açık konu 1–17, K1/K2 yorumları ve K3 alt kararının teyidi; açık konu 8 ve 9 M17 dışı ama numaralı) | orkestratör |
+| `docs/plan/roadmap.md` kilometre taşı tablosu | M17 satırı yok | M17 satırı: İK modülü, bu dosyaya bağlantı, 51 kart (plan) | orkestratör (yazıldı) |
+| `docs/plan/roadmap.md` *"MVP kapsamı dışında"* (`:110-115`) | *"bordro hesabı · izin/tatil yönetimi · vardiya planlama (scheduling)"* | *"bordro hesabı (ücret tutarı; …)"*; izin ve vardiya planlama *"(→ M17)"* işaretiyle güncellendi | orkestratör (yazıldı) |
+| `docs/plan/open-questions.md` | — | Q60–Q83: bu dosyanın *Açık sorular* tablosundaki her satır (#N → Q(59+N)); cevaplananlar *"cevaplandı (2026-12-09, kullanıcı)"*, açık kalanlar *"açık — bloklar M17-xx"* | orkestratörün talimatıyla bu kart (2026-12-09) |
 | `docs/plan/state.md` | — | M17 satırı ve oturum notu | orkestratör |
 
 **CLAUDE.md bu kartta değişmez.** Her paragraf onu uygulayan kodla aynı commit'te değişir (M15-01 ve M16-01'in deseni). Gerekçe:
@@ -319,30 +332,28 @@ CLAUDE.md §5 *"kod bundan sapıyorsa kod yanlıştır"* der. Kodu olmayan bir �
 | §5 — iptal | M17-29 |
 | §5 — parity, tek hesap yolu, unutulan giriş ve çıkışın anlamı | M17-32 |
 | §5 — talep kartının koşulu | M17-33 |
-| §9 *"Panelin 'Group' sekmesi"* (GRP-1) — *Açık sorular* #22'nin cevabına göre; (c)'de §9 değişmez | M17-04 |
+| §9 *"Panelin 'Group' sekmesi"* (GRP-1) — sekme şube kapsamlı yöneticiye çizilmez (#22 → (a), kullanıcı kararı 2026-12-09) | M17-04 |
 | §1 — PDF bağımlılığı (seçilirse) | M17-18 |
 
-**Kabul kriterleri.**
-- ADR 0052'nin durum satırı *Kabul edildi (2026-12-09)*.
-- K1 yorumu, K2'nin iki yorumu ve K3 alt kararı kullanıcıya soruldu. Cevap ADR 0052'ye tarihli bir *"Kabul notu"* olarak
-  yazıldı; cevaplanmayan *"açık — bloklar M17-xx"* diye işaretlendi.
-- Bu dosyanın *Açık sorular* tablosundaki her satır (ADR 0052 açık konu 1–17 ve teyitler) bir Q numarası taşıyor; kartı
-  blokladığı, kapı olduğu ya da öneriyle ilerlediği yazılı. Açık konu 8 ve 9 *"M17 dışı, karar bekliyor"* diye numaralı.
-- #6 ve #7 kullanıcıya tablodaki metinle soruldu; cevap gelmeden M17-49 açılmaz.
-- Etiketli **orkestratör önerileri** kullanıcıya gösterildi. Cevaplanan ADR 0052'ye tarihli not olarak yazıldı; cevaplanmayan
-  *"açık — bloklar M17-xx"* diye işaretlendi:
-  - sahibin kendi yazdığı satıra kararı (`self_reviewed_own_entry`);
-  - holding satırının iptal edilemezliği (*Açık sorular* #21);
-  - geç kayıt sayacı;
-  - Group sekmesi (*Açık sorular* #22);
-  - kapsam ve kip yönetiminin yalnız sahibe ait olması (mevcut kuralı korur);
-  - **adlandırılmış bedel:** işletme geneli tekil anahtar çakışması (*Açık sorular* #23).
-- **M17-01 kapı soruları cevaplanmadan da kapanır.** Soruların sorulmuş ve tabloda *"açık — bloklar M17-xx"* diye işaretlenmiş
-  olması yeter. Kapı öncesi kartlar (M17-03, M17-05, M17-09, M17-08, M17-10) M17-01'in kapanışıyla yürür; kapılar yalnız
-  adlandırdıkları kartları bekletir.
-- Roadmap ve handoff yukarıdaki tabloya eşit.
-- Diff'te CLAUDE.md değişikliği yok.
-- `go test -run 'TestEveryNamedTestExists' ./cmd/tappa/` yeşil; `bash scripts/redline-check.sh` temiz.
+**Kabul kriterleri — durum (2026-12-09, M17-01 uygulaması).** ✓ = karşılandı; ⏳ = orkestratörün işi, `state.md`'ye yazılır.
+- ✓ ADR 0052'nin durum satırı *Kabul edildi (2026-12-09)*.
+- ✓ K1 yorumu, K2'nin iki yorumu ve K3 alt kararı kullanıcıya soruldu ve cevaplandı. Cevap ADR 0052'ye tarihli bir *"Kabul
+  notu"* olarak yazıldı. Cevaplanmayan teyit kalmadı.
+- ✓ Bu dosyanın *Açık sorular* tablosundaki her satır bir Q numarası taşıyor (Q60–Q83, `open-questions.md`). Cevaplananlar
+  *"cevaplandı (2026-12-09)"*; açık kalanların blokladığı kart ya da *"bloklamaz"* yazılı. Açık konu 8 ve 9 *"M17 dışı, karar
+  bekliyor"* diye numaralı (Q71, Q72).
+- ✓ #6 ve #7 kullanıcıya soruldu ve cevaplandı: ikisi de (a). M17-49 açılabilir.
+- ✓ Etiketli orkestratör önerileri kullanıcıya gösterildi ve **onaylandı**; ADR 0052'de ve bu dosyada *"kullanıcı onaylı
+  (2026-12-09)"* diye işaretlendi: sahibin `self_reviewed_own_entry` istisnası **kullanıcının sorusunun kapsamına daraltılarak**
+  (#24: yalnız başka uygun onaylayıcı yokken); holding satırının iptal edilemezliği (#21);
+  geç kayıt sayacı; Group sekmesi (#22 → gizlenir); kapsam ve kip yönetiminin yalnız sahibe ait olması; tekil anahtar
+  çakışmasının bedeli (#23 → kabul).
+- ✓ Faz A'da başlama kapısı kalmadı; kartlar bağımlılıklarıyla yürür. Kart içi kullanıcı soruları sürer: Q78 (`btree_gist`,
+  M17-05), CLAUDE.md §5 *"Manuel kayıt"* cümlesi (M17-50), CLAUDE.md §9 GRP-1 cümlesi (M17-04).
+- ✓ Handoff (yazıldı). ✓ Roadmap (orkestratör yazdı: M17 satırı; *"MVP kapsamı dışında"* listesinde *"(→ M17)"* işaretleri).
+- ✓ Diff'te CLAUDE.md değişikliği yok.
+- ✓ `go test -run 'TestEveryNamedTestExists' ./cmd/tappa/` yeşil; `bash scripts/redline-check.sh` temiz (uygulama turunun
+  doğrulaması).
 
 **Tuzaklar.**
 - Depo public: kaynak belgelerden alıntı, müşterinin şirket ya da grup tanımı ve olay hikâyesi yazılmaz.
@@ -479,7 +490,7 @@ kodda sabit bir matrisle söylemek.
   - `locations` kipinde, kapsam satırı **sıfır** olan yönetici hiçbir kapsamlı veriyi görmez. Bu yasal ve fail-closed bir
     durumdur; "son satır" tetikleyicisi yoktur.
   - `owner` hep `all` kipindedir ve kapsam satırı taşımaz.
-  - **Kip ve kapsam yönetimi yalnız sahibindir** (*orkestratör önerisi — mevcut kuralı korur*: üyeliği genişletmek bugün
+  - **Kip ve kapsam yönetimi yalnız sahibindir** (*kullanıcı onaylı (2026-12-09); mevcut kuralı korur*: üyeliği genişletmek bugün
     yalnız sahibe açık, `internal/adminauth/membership.go:228-229`, `internal/handler/dashboard.go:309-316` *"both WIDEN"*).
   - Kapsam satırı INSERT'i ve her `scope_mode` yazması aktör yetkisini **kendi DB yükleminde** taşır (`SetOwnAdminPassword`
     emsali, `db/queries/admins.sql:384`). Yüklemin üç koşulu: aktör **oturum alabilen bir sahiptir**, yani
@@ -534,17 +545,17 @@ kodda sabit bir matrisle söylemek.
 | Çalışan düzenle, **taşı** (birim değişikliği), arşivle (deaktivasyon), arşivden çıkar | ✓ | ✓ | ✗ (HR-REF §1.3.5'in tablosu, §1.4: şube uygulamasında düzenleme ve arşiv yok) |
 | Ödeme tipi oku / yaz | ✓ / ✓ | ✓ / ✓ | ✓ / ✗ (tip her zaman okunur; HR-REF §1.2.4) |
 | Sözlükler (pozisyon, şirket, istihdam tipi etiketi) | ✓ | ✓ | ✗ |
-| Yönetici kapsamı ve kipi | ✓ (kendisi ve başka bir sahip hariç) | ✗ (*orkestratör önerisi — mevcut kuralı korur*: genişletme yalnız sahibin) | ✗ |
+| Yönetici kapsamı ve kipi | ✓ (kendisi ve başka bir sahip hariç) | ✗ (*kullanıcı onaylı (2026-12-09); mevcut kuralı korur*: genişletme yalnız sahibin) | ✗ |
 | Vardiya oku | ✓ | ✓ | kendi şubesi |
 | Vardiya planla, şablon, haftayı kopyala | ✓ | ✓ | kendi şubesi |
 | Kapak vardiyası için başka şubeden kişi arama | ✓ | ✓ | vardiya planlama yetkisiyle (HR-REF §1.2.11 istisnası); sonuç yalnız ad, kod ve departman adı |
 | İzin oku / işaretle / iptal | ✓ | ✓ | kendi şubesi |
 | İzin onay ve ret; izin tipi, hak, tatil yönetimi | ✓ | ✓ | ✗ |
 | Manuel punch ekle | ✓ (`ok`) | ✓ (`ok`) | kendi şubesi (`flag`, Ç2) |
-| Holding eş mekânında manuel punch | ✓ (`ok`) | ✓ (`ok`; bağlı yöneticinin **kendi** kaydı *Açık sorular* #6'ya bağlı) | ✗ (kesin, Ç2) |
+| Holding eş mekânında manuel punch | ✓ (`ok`) | ✓ (`ok`); bağlı merkez yöneticinin **kendi** kaydı ✗ (#6 → (a), kullanıcı kararı 2026-12-09); beklemeye gönderme yok (türetme — ADR 0052 Ç2 ve tabandaki açık konu 16 bağı) | ✗ (kesin, Ç2) |
 | **Dokunuş `flag` kararı** (`nfc`, `qr`, `qr_live`) | ✓ | ✓ | kendi şubesi (bugünkü yetki, kapsamla daraltılmış — Tappa eki, kart teyit eder) |
-| **Manuel `flag` kararı** (`manual`) | ✓ (kendi yazdığına da: `self_reviewed_own_entry` — *orkestratör önerisi, kullanıcı itiraz edebilir*) | ✓ (yazanı değilse — dört göz) | ✗ |
-| **Talep onay ve ret** | ✓ (onay manuel satırı `ok`) | ✓ (`ok`) | ret: kendi şubesi. **Onay: *Açık sorular* #7'nin cevabına bağlı** (seçenek (a) ✗; (b) ve (c) onay manuel satırı `flag` doğurur) |
+| **Manuel `flag` kararı** (`manual`) | ✓ (yazanı değilse; kendi yazdığına **yalnız** başka uygun onaylayıcı yokken: `self_reviewed_own_entry` — kullanıcı kararı 2026-12-09, #24) | ✓ (yazanı değilse — dört göz) | ✗ |
+| **Talep onay ve ret** | ✓ (onay manuel satırı `ok`) | ✓ (`ok`) | ret: kendi şubesi (kesin). **Onay ✗** (#7 → (a), kullanıcı kararı 2026-12-09): merkeze bırakır |
 | Punch iptali | ✓ | ✓ | kendi şubesi, anında (HR-REF §4.6; dört göz alternatifi açık soru) |
 | Hafta kilidi | ✓ | ✓ | ✗ |
 | İş günü geçmişi ve istisnası; **iş günü kademesi** (`locations`, `departments`, `employees.day_cutoff`) | ✓ | ✓ | ✗ (salt okunur; HR-REF §4.6 *"HR settings editors (head office)"*) |
@@ -632,8 +643,8 @@ kodda sabit bir matrisle söylemek.
 
 ## M17-49 — Yönetici ↔ çalışan bağı ve öz-karar engeli (ADR 0037 T148-1/2)
 
-- **Bağımlılık:** M17-01, M17-03 (kip sütunu), M17-05 (öz-kart alanları ve aktör işareti), **kapı: *Açık sorular* #6 ve #7**.
-  M17-50 ile **aynı deploy'da** çıkar (ADR 0037 §10: bağlar varken T148-3 öncesine
+- **Bağımlılık:** M17-01, M17-03 (kip sütunu), M17-05 (öz-kart alanları ve aktör işareti). #6 ve #7 cevaplandı (2026-12-09);
+  kapı yok. M17-50 ile **aynı deploy'da** çıkar (ADR 0037 §10: bağlar varken T148-3 öncesine
   dönmek elle girişi 500'e düşürür).
 - **Kırmızı çizgi:** §4.3 (`transactions`, `transaction_reviews`, `punch_claim_decisions` satırları değişmez; yalnız tetikleyiciler),
   §4.5, §4.6, §6 (sıcak tablo)
@@ -643,13 +654,17 @@ kodda sabit bir matrisle söylemek.
 **Amaç.** ADR 0037'nin kabul edilmiş ama yazılmamış bağını ve DB engelini, şube yöneticisi doğmadan önce kurmak. Backlog T148'in
 T148-1 ve T148-2'si bu karta taşındı.
 
-**Kapsam.** ADR 0037 §4 ve §10'un T148-1 ile T148-2 satırları. Bu kartın bilinçli eki, M17'nin kip sütununu okuyan iki kemerdir
-(aşağıda **M17 eki**).
-- **Başlama kapısı: *Açık sorular* #6 ve #7.** Bu kart ve ona bağlı Faz A kartları (M17-50, M17-51, M17-04, M17-07, M17-06,
-  M17-11) iki soru cevaplanmadan başlamaz. Cevapsız hiçbir geçici davranış yazılmaz, kodlanmaz, sevk edilmez. Gerekçe: ADR 0037'nin
-  öz-kayıt `flag`'i ile holding sızıntısı arasındaki seçim kullanıcınındır.
-- **Aynı sevk:** bu kartın manuel tetikleyicisi bağlı yöneticinin öz `ok`'unu reddeder. M17-50'nin `flag` yazıcısı olmadan sevk
-  edilirse öz-kayıt her yerde reddedilir; bu da bir sapma olur. Bu yüzden iki kart tek sevktir.
+**Kapsam.** ADR 0037 §4 ve §10'un T148-1 ile T148-2 satırları. Bu kartın bilinçli ekleri (aşağıda **M17 eki**): M17'nin kip
+sütununu okuyan iki kemer, holding öz-kayıt reddi (#6) ve holding `flag` reddi (türetme).
+- **#6'nın cevabı (kullanıcı kararı 2026-12-09): (a) giremez.** Bağlı **merkez yöneticisi** (`role = 'manager'`) holding eş
+  mekânında (`site_tenant_id IS NOT NULL`) kendi manuel kaydını **hiç** yazamaz, `flag` olarak da. Bu kesin bir kuraldır ve iki
+  katmanda durur: alan kapısı (M17-50) ve bu kartın manuel tetikleyicisi. Kendi işletmesinde ADR 0037 aynen: öz manuel giriş
+  `flag` doğar.
+  - **Bağlı sahibi kapsamaz.** Kullanıcının sorusu *"merkez yöneticisi"*ni sordu. Bağlı sahibin kendi eş mekân kaydı ADR 0037
+    §4 gereği `ok` doğar ve audit `detail`'i `self_decided: true` taşır; bekleyen satır doğmadığı için sahaya karar sızmaz.
+- **Aynı sevk:** bu kartın manuel tetikleyicisi bağlı yöneticinin kendi işletmesindeki öz `ok`'unu reddeder. M17-50'nin `flag`
+  yazıcısı olmadan sevk edilirse o öz-kayıt da reddedilir; orada kural `flag`'dir, bu da bir sapma olur. Bu yüzden iki kart tek
+  sevktir.
 - `employees.admin_user_id uuid NULL`, bileşik FK `(admin_user_id, tenant_id) → admin_users (id, tenant_id)`,
   `ON DELETE RESTRICT`.
   - Sıcak tablo başına ayrı dosya, ifade başına `lock_timeout`.
@@ -659,11 +674,16 @@ T148-1 ve T148-2'si bu karta taşındı.
 - **Karar tetikleyicileri:**
   - `tappa_check_transaction_review` (`00005:324`) ve `tappa_check_punch_claim_decision` (`00068`) bağlı yöneticinin kendi
     kaydına kararını reddeder.
-  - `transactions`'a `BEFORE INSERT … WHEN (NEW.channel = 'manual')` eklenir: bağlı yönetici kendi satırına `ok` yazamaz.
+  - `transactions`'a `BEFORE INSERT … WHEN (NEW.channel = 'manual')` eklenir: bağlı yönetici (`role = 'manager'`) kendi
+    satırına `ok` yazamaz; kendi satırı `site_tenant_id IS NOT NULL` ise `flag` de yazamaz (#6 → (a)). Bağlı sahip iki durumda
+    da geçer (`ok`, `self_decided`).
   - Tap yolu bu tetikleyiciyi çalıştırmaz: `WHEN` tanımdadır, tap INSERT'i fonksiyona girmez.
   - **M17 eki — DB kemeri** (ADR 0037 §4'ün *"alan kapısı ve tetikleyici"* deseni, ADR 0052 Ç2):
     - manuel tetikleyici, yazanın (`entered_by` → `admin_users`) kipi `locations` ise `ok`'u da reddeder: şube yöneticisinin
       satırı yalnız `flag` olabilir;
+    - aynı tetikleyici, `site_tenant_id IS NOT NULL AND verdict = 'flag'` olan **her** manuel satırı reddeder: holding'de
+      beklemeye gönderme yoktur (*türetme — ADR 0052 Ç2 ve tabandaki açık konu 16 bağı*). Böylece *"bekleyen holding manuel
+      satırı doğmaz"* iddiası alan kapısında ve DB'de durur;
     - aynı tetikleyici, yazanın kipi `locations` iken `site_tenant_id IS NOT NULL` olan satırı **`flag` olsa da** reddeder.
       Böylece şube yöneticisinin holding manuel kaydı yasağı iki katmanda durur (`00112:349-355`, `:404-408`);
     - `tappa_check_transaction_review` manuel satırda karar verenden `role = 'owner'` **ya da** `scope_mode = 'all'` ister.
@@ -720,7 +740,14 @@ T148-1 ve T148-2'si bu karta taşındı.
   - `locations` kipli bir yazanın `site_tenant_id IS NOT NULL` manuel INSERT'i `flag` olsa da reddediliyor;
   - öz-kart kemeri: bağlı yöneticinin kendi korunan alanına INSERT ve UPDATE reddediliyor; "bağı çöz + düzenle" tek ifadede de
     reddediliyor (`OLD` kolu); bağsız satırda işaretsiz `employees` INSERT'i geçiyor; ödeme dönemi tablosunda işaretsiz yazma
-    reddediliyor; aktivasyon dokunuşunun `employees` yazması tetikleyiciye girmiyor.
+    reddediliyor; aktivasyon dokunuşunun `employees` yazması tetikleyiciye girmiyor;
+  - **holding öz-kaydı (#6 → (a)):** bağlı bir merkez yöneticinin (`role = 'manager'`, `all` kipli) kendi `site_tenant_id IS
+    NOT NULL` manuel INSERT'i `ok` da `flag` de reddediliyor; aynı yöneticinin başkası için eş mekân kaydı `ok` geçiyor; kendi
+    işletmesindeki öz kaydı `flag` geçiyor. Mutasyon: tetikleyicinin holding kolunu kaldırmak testi kırmızıya döndürüyor;
+  - **olumlu kontrol — bağlı sahip:** bağlı sahibin kendi eş mekân manuel kaydı `ok` doğuyor ve audit `detail`'i
+    `self_decided: true` taşıyor (holding öz-kayıt reddi yalnız merkez yönetici içindir);
+  - **holding `flag` reddi:** `site_tenant_id IS NOT NULL AND verdict = 'flag'` olan her manuel INSERT, yazan sahip olsa da,
+    reddediliyor. Mutasyon: bu kolu kaldırmak testi kırmızıya döndürüyor.
 
   Her biri için alan kapısı atlanarak (doğrudan ifadeyle) ölçüldü.
 - ADR 0037 §10 kabul kriteri **7**'nin adlandırdığı testler (tap motoru, uç durum ve panelin politika motorunu çağırmadığı
@@ -729,8 +756,9 @@ T148-1 ve T148-2'si bu karta taşındı.
 **D testleri.** —
 
 **Tuzaklar.**
-- ADR 0037 §10 bu kartın uygulanmasını ister. Kart ADR 0037'nin kendi kalıbını genişletmez; tek eki M17'nin kip kemeridir. Kalıbın
-  genişlemesi M17-50'nindir. Holding'deki öz manuel kaydın biçimi *Açık sorular* #6'nın cevabıdır; kart cevaptan sonra başlar.
+- ADR 0037 §10 bu kartın uygulanmasını ister. Kart ADR 0037'nin kendi kalıbını genişletmez. Ekleri: M17'nin kip kemeri, holding
+  öz-kayıt reddi (#6, yalnız merkez yönetici) ve holding `flag` reddi (türetme). Kalıbın genişlemesi M17-50'nindir. Holding'deki öz manuel kaydın reddi #6'nın cevabıdır (kullanıcı kararı 2026-12-09) ve ADR 0037 §9
+  soru 2 (a)'nın holding alt kümesinde kullanıcı onaylı, daha sıkı bir sapmadır (ADR 0037 §13).
 - `employees` sıcak tablodur ve tap yolu her dokunuşta okur. ALTER'lar `lock_timeout = '1s'` ile başlar. Manuel tetikleyici yalnız
   manuel kanalda, öz-kart tetikleyicileri yalnız bağlı satırda ve korunan sütunlarda koşar.
 
@@ -749,7 +777,7 @@ T148-1 ve T148-2'si bu karta taşındı.
   - **pozitif kural:** `ok` ⇔ hepsi birlikte:
     - `entered_by` aktif (`status = 'active'`; `unlinked_at` okunmaz, R16) bir yönetici satırına çözülür;
     - yazan sahiptir ya da kipi `all`'dır, yani matriste *"manuel punch onayı"* yetkisi vardır;
-    - satır bağlı yöneticinin kendi kaydı değildir (eş mekânda #6'ya göre);
+    - satır bağlı yöneticinin kendi kaydı değildir (eş mekânda öz-kayıt zaten reddedilir, #6 → (a));
     - yazan *"beklemeye gönder"*i seçmemiştir.
   - Bunlardan biri tutmazsa `flag`; `entered_by` çözülmezse ret. DB kemeri M17-49'dadır.
   - Beklemeye gönderme bir parametredir (PAGES §B.14/5'in isteğe bağlı otomatik onayı). Onay yetkisi olan kişi *"Save"* yerine
@@ -758,26 +786,34 @@ T148-1 ve T148-2'si bu karta taşındı.
 - **Holding manuel satırı** (`InsertManualSiteTransaction`, `:609`):
   - **Kesin:** şube yöneticisi (kip `locations`) eş mekânda manuel kayıt yazamaz, alan kapısı reddeder. Sahip ve merkez
     yöneticinin satırı bugünkü gibi `ok` doğar. Bu ADR 0037 ile çelişmez.
-  - **Bloklu — ADR 0052 açık konu 16 (*Açık sorular* #6):** bağlı merkez yöneticinin eş mekândaki **kendi** kaydı.
-    - ADR 0037 bu kaydı `flag` ister (§9 soru 2 (a); §10'da T148-3 bu ifadeyi bir `flag` yazıcısı sayar; kabul kriteri 1).
-    - Ama bekleyen bir holding manuel satırının kararı `site_punches`'a yansır (`00112:404-408`).
-    - Seçenekler: (a) kayıt girilemez; (b) `flag` + `holding_feed`'in karar dalı manuel kanalı atlar (ADR 0027 değişikliği);
-      (c) `flag` + saha işverenin kararını görür.
-    - **Kapı:** kart #6 cevaplandıktan sonra başlar ve cevabı uygular. Geçici davranış yoktur.
-    - Holding'de *"beklemeye gönder"* de #6'ya bağlıdır.
-    - Cevap (b) ise holding tetikleyicisi değişir. Bu bir ADR 0027 değişikliğidir ve ayrı bir alt kart açılır. Cevap (a) ya da
-      (c) ise `00112`'ye dokunulmaz.
-  - DB kemeri: manuel tetikleyici holding satırında `flag`'i #6'nın cevabına göre kurar (M17-49'un tetikleyicisinin sonraki
-    tanımı).
-- **Talep onayı — bloklu kısım: ADR 0052 açık konu 17 (*Açık sorular* #7).**
-  - Tasarım şu: şube yöneticisi kendi şubesindeki talebi onaylayabilir, onayın yazdığı manuel satır `flag` doğar ve merkezin
-    kuyruğuna düşer. Talep kararı (`punch_claim_decisions`) şube yöneticisinin adıyla kalır.
-  - **Bağımlılık notu:** çalışanın uygulaması ve tarayıcısı onaylı talebi *"Approved at …"* gösterir
-    (`internal/domain/claim/open.go:36-41`, `:128-131`; Q50 (5) (b); Android metinleri). Ama saat merkez onaylayana kadar
-    sayılmaz; merkez reddederse hiç sayılmaz ve talep tek seferliktir.
-  - Bu ADR 0050'ye ve CLAUDE.md §9'a değer. **Kapı:** kart #7 cevaplandıktan sonra başlar ve cevabı uygular. (a)'da şube
-    yöneticisi yalnız reddeder ya da iletir; (b)'de ADR 0050 ve CLAUDE.md §9 metni bu kartta ya da bağlı bir kartta değişir;
-    (c)'de bedel kartta adlandırılır. Geçici davranış yoktur. Sahip ve merkezin talep onayı bugünkü gibi `ok` yazar.
+  - **Bağlı merkez yöneticinin eş mekândaki kendi kaydı — kullanıcı kararı 2026-12-09 (#6 → (a), ADR 0052 açık konu 16):
+    girilemez.** Kaydı sahip ya da başka bir merkez yöneticisi girer. Kural yalnız bağlı **merkez yöneticisi** (`role =
+    'manager'`) içindir; bağlı sahibin kendi eş mekân kaydı ADR 0037 §4 gereği `ok` + `self_decided` doğar.
+    - Alan kapısı `InsertManualSiteTransaction`'dan önce reddeder: hedef çalışan yazanın bağlı satırıysa açık bir cümle döner,
+      kayıt yazılmaz, tek bir ret audit satırı kalır (ADR 0037 §4'ün ret izi). DB kemeri M17-49'un manuel tetikleyicisidir.
+    - Gerekçe: bekleyen bir holding manuel satırının kararı `site_punches`'a yansırdı (`00112:404-408`). Bu yolla holding'e
+      hiçbir şey sızmaz; `00112`'ye ve ADR 0027'ye dokunulmaz.
+    - ADR 0037 §9 soru 2 (a)'nın holding alt kümesinde kullanıcı onaylı, daha sıkı bir sapmadır; ADR 0037'nin §13 notu bunu
+      kaydeder. §10'un T148-3 satırı `InsertManualSiteTransaction`'ı bir `flag` yazıcısı sayıyordu; M17'de bu ifade `flag`
+      yazmaz.
+    - **Holding'de *"beklemeye gönder"* yoktur.** Eş mekân satırı her zaman `ok` doğar (sahip ya da merkez yazar). Bekleyen bir
+      holding manuel satırı doğsaydı kararı sahaya yansırdı (*türetme — ADR 0052 Ç2 ve tabandaki açık konu 16 bağı*; kullanıcıya
+      ayrıca sorulmadı). DB kemeri M17-49'un manuel tetikleyicisindeki `site_tenant_id IS NOT NULL AND verdict = 'flag'` reddidir.
+- **Talep kararı — kullanıcı kararı 2026-12-09 (#7 → (a), ADR 0052 açık konu 17): şube onaylayamaz.**
+  - Şube kapsamlı yönetici kendi şubesindeki talebi yalnız **reddeder** (ret kesindir, bugünkü gibi) ya da merkeze **bırakır**.
+    Onay eylemi ona çizilmez; POST gelirse alan kapısı açık bir cümleyle reddeder ve hiçbir şey yazılmaz.
+  - Onayı yalnız sahip ve merkez (`all`) verir. Onayın yazdığı manuel satır bugünkü gibi `ok` doğar; şube onayından doğan
+    `flag` manuel satırı **yoktur**.
+  - Çalışanın ekranı değişmez (`internal/domain/claim/open.go:36-41`, `:128-131`; `internal/handler/myhours.go:71-75`). ADR
+    0050'ye ve CLAUDE.md §9'a dokunulmaz.
+  - **Merkeze bırakmak:** yeni bir veri durumu gerekmiyorsa talep merkezin kuyruğunda bekler; şube yöneticisi bir şey yazmaz.
+    Kart, kuyruğun merkezde talebi nasıl gösterdiğini ölçer. Görünür bir *"iletildi"* işareti gerekirse kart onu tasarlar; şema
+    değişikliği gerekiyorsa (ör. yeni bir sütun ya da olay satırı) adıyla yazar ve önce sorar.
+  - Matris: *"talep onayı"* yalnız sahip ve merkez; *"talep reddi"* kapsamlı. Talep kararının DB kemeri: `tappa_check_punch_claim_decision`
+    (`00068`) onay kararında karar verenden `role = 'owner'` ya da `scope_mode = 'all'` ister; ret her kipte geçer.
+    - Bu bir **tasarım ekidir** (kullanıcı yalnız *"şube onaylayamaz"* dedi). M17-49'un manuel tetikleyicisiyle örtüşür: talep
+      onayının yazdığı manuel satırın `entered_by`'ı karar verendir (`db/migrations/00068_*.sql:224-225`, ADR 0032 §C.4), bu
+      yüzden `locations` kipli birinin `ok` onay satırı manuel tetikleyicide de reddedilir.
 - **Kanal ayrımı SQL'de:**
   - **Kuyruk.** `ListFlaggedForReview` (`db/queries/reviews.sql:116-135`) bir kanal sınıfı parametresi alır: dokunuş (`nfc`, `qr`,
     `qr_live`), manuel ya da ikisi. Handler sınıfı matristen verir. Kapsam süzgeci M17-04'te eklenir.
@@ -787,12 +823,26 @@ T148-1 ve T148-2'si bu karta taşındı.
   - **Dört göz (kemer).** `tappa_check_transaction_review` manuel satırda `NEW.reviewer_id IS DISTINCT FROM t.entered_by` ister.
     İkisi de `admin_users` kimliği olduğu için aynı uzaydadır. Böylece yazdığı satıra sonradan merkez yetkisi alan biri de karar
     veremez.
-    - **Tek istisna sahiptir** (*orkestratör önerisi — kullanıcı itiraz edebilir*). Karar veren `role = 'owner'` ise kendi
-      yazdığı satıra karar verebilir.
+    - **Tek, dar istisna — kullanıcı kararı 2026-12-09 (ADR 0052 Ç2).** Karar veren kendi yazdığı satıra **yalnız** şu iki koşul
+      birlikte tutunca karar verebilir:
+      1. karar veren `role = 'owner'`dır;
+      2. karar anında **başka uygun onaylayıcı yoktur**. Uygun onaylayıcı, karar verenden (yazandan) başka bir kişidir ve iki
+         türü vardır: `resolve_admin_owners_by_tenant(@tenant_id)` kümesindeki bir sahip (oturum alabilen sahip, 00081) ya
+         da `role = 'manager' AND status = 'active' AND scope_mode = 'all'` olan bir yönetici satırı.
+
+      Başka uygun onaylayıcı varsa dört göz aynen geçerlidir; sahip de kendi yazdığına karar veremez. Kullanıcıya sorulan
+      durum budur: kişi yöneticiyken kayıt girdi, sonra işletmenin tek onaylayıcısı kaldı.
+    - **İki katman.** Alan kapısı uygun onaylayıcı kümesini okur ve kararı reddeder ya da geçirir. DB kemeri de aynı koşulu sınar:
+      `tappa_check_transaction_review` (`SECURITY INVOKER`, `tappa_app` olarak koşar) kümeyi `tappa_app`'in okuyabildiği
+      sütunlardan (`role`, `status`, `scope_mode`) ve `resolve_admin_owners_by_tenant`'tan kurar. `unlinked_at` okunmaz
+      (ADR 0031 R16; M17-03'ün ölçümü: INVOKER gövde onu sorgulayamaz). Küme sahiplerin kilidinden sonra okunur (M17-03'ün
+      sırası). Kart eşzamanlı bir `all` yükseltmesi ya da ikinci sahip yarışını ölçer.
+    - **Adlandırılmış bedel:** `tappa_app` `unlinked_at`'i okuyamadığı için bağı reddedilmiş bir `all` yönetici satırı uygun
+      onaylayıcı sayılır ve istisnayı kapatır. Çare: sahip o satırı devre dışı bırakır; istisna açılır. Sahipler
+      çözümleyiciden okunduğu için bağı reddedilmiş bir sahip sayılmaz.
     - Audit `detail`'ine **ayrı bir damga** düşer: `self_reviewed_own_entry: true`. ADR 0037'nin *"kendi kaydına karar"*
       damgası `self_decided`'dır ve iki olgu ayrı damgalanır.
-    - Gerekçe: yazan kişi sonradan işletmenin tek onaylayıcısı olabilir. Yasak o satırı sonsuza dek kararsız bırakırdı; ADR 0037
-      §2'nin sahip muafiyeti de aynı gerekçeyi taşır.
+    - Gerekçe: yasak, tek onaylayıcının yazdığı satırı sonsuza dek kararsız bırakırdı. Başka onaylayıcı varken bu gerekçe yoktur.
     - M17-49'un kemeri (karar veren `owner` ya da `all`) bu tetikleyicide birlikte durur.
 - **Hata eşleme** (ADR 0037 §10 T148-3): tetikleyicinin yeni mesajları 500 değil, ayrı cümlelerle eşlenir. Atıflar
   `internal/domain/manual/manual.go`, `internal/domain/claim/decide.go`, `internal/handler/review.go`, `claimqueue.go`; yapıcı
@@ -800,9 +850,14 @@ T148-1 ve T148-2'si bu karta taşındı.
 - **CLAUDE.md §5 *"Manuel kayıt"* bu kartta değişir.** Değişecek içerik:
   - onay yetkisi olmayanın satırı ya da beklemeye gönderilen satır `flag` doğar;
   - bağlı yöneticinin kendi elle girişi `flag` doğar (ADR 0037);
-  - manuel `flag`'e onu yazan karar veremez; sahip `self_reviewed_own_entry` damgasıyla verebilir;
-  - şube yöneticisi holding manuel kaydı yazmaz; bağlı yöneticinin eş mekândaki kendi kaydı #6'nın cevabıdır.
-  - Cümle **#6'nın cevabıyla birlikte** yazılır.
+  - manuel `flag`'e onu yazan karar veremez; başka uygun onaylayıcı yokken yalnız sahip `self_reviewed_own_entry` damgasıyla
+    verebilir;
+  - şube yöneticisi holding manuel kaydı yazmaz; bağlı merkez yöneticisi eş mekânda kendi kaydını giremez (#6 → (a), kullanıcı kararı
+    2026-12-09).
+  - **Önerilen cümle** (kullanıcıya sorulur): *"Bir yöneticinin elle girdiği kayıt, onay yetkisi yoksa ya da incelemeye
+    gönderilmişse `flag` doğar ve başka bir yetkilinin kuyruğuna düşer; panel hesabı kendi çalışan satırına bağlı yöneticinin
+    kendi elle girişi de `flag` doğar (ADR 0037). Manuel `flag`'e onu yazan karar veremez; kayda karar verebilecek başka
+    bir sahip ya da merkez yönetici yoksa sahip `self_reviewed_own_entry` damgasıyla verebilir. Şube yöneticisi eş mekânda manuel kayıt yazmaz; bağlı merkez yöneticisi eş mekânda kendi kaydını giremez."*
   - **Şart:** ADR 0037 §7 (*"'Manuel kayıt' maddesine bir cümle: kullanıcı onayı gerekir"*) ve §10 T148-6 (*"CLAUDE.md §5
     (onaylı metin)"*) gereği cümle **kullanıcının onayladığı metindir**. Orkestratör metni kullanıcıya sorar; onaysız metin
     yazılmaz, kart onay gelene dek `done` olmaz.
@@ -816,15 +871,25 @@ yeni tanımı), `internal/domain/manual`, `internal/domain/claim`, `internal/dom
 - Matriste onay yetkisi olmayan bir aktörün manuel satırı `flag` doğuyor, kuyrukta görünüyor, beklerken sayılmıyor (`Awaiting`).
   Onay sayılıyor, ret sayılmıyor. Bu matris testinde bir sahte şube yöneticisi aktörüyle ölçüldü; arayüz M17-04'te.
 - Onay yetkisi olan kişi *"beklemeye gönder"*i seçince satır `flag` doğuyor (parametre testi).
-- Talep onayı #7'nin cevabını uyguluyor. (b) ya da (c) seçildiyse şube onayı `flag` manuel satır yazıyor ve merkezin onayıyla
-  sayılıyor; (a) seçildiyse şube onayı reddediliyor.
-- Holding:
+- **Talep (#7 → (a)):** kapsamlı yöneticinin talep onayı alan kapısında ve `tappa_check_punch_claim_decision`'da reddediliyor,
+  hiçbir şey yazılmıyor; reddi geçiyor ve kesin; sahip ve merkezin onayı `ok` manuel satır yazıyor. Çalışanın uygulama ve
+  tarayıcı metinlerinde diff yok. Her biri için olumlu kontrol var.
+- **Holding (#6 → (a)):**
   - şube yöneticisinin eş mekân manuel kaydı reddediliyor;
-  - bağlı yöneticinin kendi kaydı #6'nın cevabını uyguluyor;
-  - `site_punches`'a düşen satırlar cevabın öngördüğü şekilde ölçüldü. (a) ve (b)'de manuel karar sahaya hiç düşmez; (c)'de
-    düştüğü ve adlandırıldığı ölçülür.
-- Dört gözün sahip istisnası ölçüldü: sahip kendi yazdığı manuel `flag`'e karar veriyor (`self_reviewed_own_entry`); merkez
-  yönetici kendi yazdığına karar veremiyor.
+  - bağlı merkez yöneticinin kendi eş mekân kaydı alan kapısında ve tetikleyicide reddediliyor (`ok` da `flag` de); kayıt yazılmıyor,
+    tek ret audit satırı kalıyor; başkası için girdiği eş mekân kaydı `ok` geçiyor;
+  - **olumlu kontrol:** bağlı sahibin kendi eş mekân kaydı `ok` doğuyor, audit `detail`'i `self_decided: true`;
+  - eş mekânda *"beklemeye gönder"* çizilmiyor ve parametre reddediliyor;
+  - `site_punches`'a bekleyen bir manuel satırın kararı hiç düşmüyor (ölçüldü).
+- **Dört gözün dar sahip istisnası** (#24) alan katmanında ve alan kapısı atlanarak doğrudan ifadeyle (tetikleyici) ölçüldü:
+  - **olumlu:** yöneticiyken manuel `flag` yazmış ve şimdi işletmenin tek onaylayıcısı olan sahip (başka sahip yok, aktif `all`
+    yönetici yok) kendi kaydına karar veriyor; audit `detail`'i `self_reviewed_own_entry: true` taşıyor;
+  - **olumsuz:** aynı kayıtta ikinci bir oturum alabilen sahip **ya da** aktif `all` kipli bir yönetici varken sahibin kendi
+    kaydına kararı iki katmanda da reddediliyor; diğer onaylayıcının kararı geçiyor;
+  - bağı reddedilmiş (oturum alamayan) ikinci bir sahip istisnayı kapatmıyor; bağı reddedilmiş bir `all` yönetici kapatıyor ve
+    sahip onu devre dışı bırakınca istisna açılıyor (adlandırılmış bedel);
+  - merkez yönetici kendi yazdığına hiçbir durumda karar veremiyor.
+  - Mutasyon: "başka uygun onaylayıcı yok" koşulunu tetikleyiciden kaldırmak olumsuz vakayı kırmızıya döndürüyor.
 - Kanal ayrımı SQL'de:
   - manuel karar yetkisi olmayan çağıranın `InsertTransactionReview`'ı manuel satırda sıfır satır dönüyor;
   - kuyruk sorgusu sınıfa göre süzüyor;
@@ -842,7 +907,8 @@ yeni tanımı), `internal/domain/manual`, `internal/domain/claim`, `internal/dom
 - `InsertManualTransaction`'ın başlığındaki *"verdict = 'ok' IS A DECISION"* gerekçesi (`transactions.sql:517-530`) bu kartta
   bilinçli olarak güncellenir. Q18'in *"toplam onaya kadar eksik kalır"* bedeli onay yetkisi olmayan için kabul edilir
   (ADR 0037 soru 2 (a)).
-- Talep onayının yeniden doğrulaması (ADR 0032 §C.3 — yeni çift gerçekten kapatır mı) değişmez; yalnız verdict değişir.
+- Talep onayının yeniden doğrulaması (ADR 0032 §C.3 — yeni çift gerçekten kapatır mı) değişmez. Talep onayının verdict'i de
+  değişmez (`ok`); değişen yalnız onayı kimin verebildiğidir (#7 → (a)).
 - Akış: manuel satırlar `punch_events`'e girmez (K-6). Bu kart onu değiştirmez.
 
 ## M17-51 — Bağ ekranı ve ADR 0037'nin kapanışı (T148-4/6)
@@ -869,9 +935,11 @@ belgelere yazmak.
   0031 ve 0032'ye notlar; `open-questions.md`'nin ADR 0037 §10'da adı geçen satırları (orkestratör); kod yorumları.
 - **ADR 0037'ye tarihli not** (bu kartta): kalıbın M17'deki genişlemesi. Not şu yedi noktayı listeler:
   1. manuel onay ve beklemeye gönderme (M17-50);
-  2. kanal ayrımı ve dört göz, sahibin `self_reviewed_own_entry` istisnasıyla (*orkestratör önerisi — kullanıcı itiraz edebilir*;
+  2. kanal ayrımı ve dört göz, sahibin `self_reviewed_own_entry` istisnası yalnız başka uygun onaylayıcı yokken (kullanıcı
+     kararı 2026-12-09, #24;
      M17-49, M17-50);
-  3. talep onayının `flag` doğurması (M17-50; *Açık sorular* #7'nin cevabına bağlı);
+  3. talep kararı: şube kapsamlı yönetici talebi onaylamaz, yalnız reddeder ya da merkeze bırakır (M17-50; #7 → (a), kullanıcı
+     kararı 2026-12-09);
   4. iptal (M17-29);
   5. kişi düzeyinde iş günü yazması (M17-28);
   6. izin kararı (M17-22);
@@ -879,8 +947,8 @@ belgelere yazmak.
      `hire_date`, `termination_date` ve kendi `employees.day_cutoff`'u (M17-05, M17-06, M17-28; kemer M17-49). Gerekçe: bunlar fazla mesaiyi, uygunluğu ya da geçmişin yeniden
      kovalanmasını değiştirir.
 
-  Not ayrıca **açık sapma adayını** adlandırır: bağlı yöneticinin eş mekândaki kendi manuel kaydı (ADR 0052 açık konu 16, *Açık sorular* #6).
-  Kart #6'nın cevabından sonra başladığı için not cevabı yazar.
+  Holding öz-kaydı sapması (#6 → (a)) ADR 0037'nin §13 notunda zaten yazılı (M17-01, 2026-12-09); bu kartın notu ona atıf
+  yapar, tekrar etmez.
 
 **Kabul kriterleri.** ADR 0037 §10'un T148-4 ve T148-6 test sütunları. ADR 0037 §10'un kabul kriterlerinden bu kart **4**'ün
 ifade yarısını (iki pinli yazıcı) ve **6**'yı karşılar. Kriter 6: Rules cümlesi davranışla aynıdır; `Match`'i bağlı yönetici,
@@ -899,14 +967,14 @@ bağlı sahip ve bağsız hesapla koşan pin testi.
 ## M17-04 — Kapsamın panelin her yüzeyine uygulanması
 
 - **Bağımlılık:** M17-03, M17-05 (probation eklemesi), M17-08, M17-10 (seçili şube orada saklanır), **M17-49, M17-50, M17-51**.
-  **Sevk kapıları: *Açık sorular* #22** (Group sekmesi) **ve #23** (tekil anahtar çakışmasının bedeli); ikisi de aşağıda.
-  Şube yöneticisi bu kartta doğar; o anda `ok` yazamaz ve manuel
-  `flag`'e karar veremez (M17-49'un kemeri ve M17-50).
+  #22 (Group sekmesi) ve #23 (tekil anahtar çakışmasının bedeli) cevaplandı (kullanıcı kararı 2026-12-09); sevk kapısı yok.
+  Şube yöneticisi bu kartta doğar; o anda `ok` yazamaz, manuel `flag`'e karar veremez ve talep onaylayamaz (M17-49'un kemeri ve
+  M17-50).
   - **Varsayılan bu kartın migration'ında değişir:** `ALTER COLUMN scope_mode SET DEFAULT 'locations'`. Göçten sonra kimlik
     tanımcısının yazdığı yeni `manager` satırı kapsamsız ve `locations` kipinde doğar (M17-03'ün gerekçesi).
   - **Kişi düzeyi okuma ve davet:** kişinin şubesi bugünkü profil `location_id`'sidir (HR-REF §1.2.11'in "şubesi" güncel
     değerdir). Taşıma, düzenleme ve deaktivasyon şube yöneticisine kapalıdır (aşağıda).
-  - **Punch yazmaları** (manuel kayıt, `flag` ve talep kararı) *"miras kısıtlar"*daki tek kurala uyar: o haftanın birim ataması
+  - **Punch yazmaları** (manuel kayıt, `flag` kararı ve talep reddi) *"miras kısıtlar"*daki tek kurala uyar: o haftanın birim ataması
     (M17-08) **ve** punch'ın lokasyonu kapsamda olmalı.
 - **Kırmızı çizgi:** §4.5 (tenant içi kapsam, kemer), §4.6 (kapsam dışı yazma 500 değil, açık bir ret)
 - **Araç:** yapıcı · agent `tappa-security-auditor` · **Mercek: iki**
@@ -940,10 +1008,10 @@ sayfasında kapsamın kurulabilmesi.
   - **Adlandırılmış bedel:** işletme geneli tekil anahtarlarda bu kural tutmaz. Başka şubedeki bir kişinin e-postası (K-24'ün
     23505'i) ya da çalışan kodu (*Açık sorular* #16) çakışma cevabıyla varlığını sızdırır.
   - Tek tip bir cevap — *"bu değer işletmede kullanılıyor"* — şubeyi söylemez ama varlığı saklamaz: adresi bilen bir şube
-    yöneticisine 23505, o kişinin işletmede (başka bir şubede) çalıştığını doğrular. Bu **kullanıcının kabul edeceği bir
-    bedeldir** (*Açık sorular* #23, M17-01 sorar). #23 kartın ikinci sevk kapısıdır: cevapsız kart sevk edilmez.
-  - Azaltma önerisi: değeri taşımayan bir audit satırı (yalnız alan adı ve aktör) ve aktör başına oran sınırı; adres
-    denemeyle taranamaz.
+    yöneticisine 23505, o kişinin işletmede (başka bir şubede) çalıştığını doğrular. **Kullanıcı bu bedeli kabul etti**
+    (#23, kullanıcı kararı 2026-12-09; ADR 0052 §5.5).
+  - Kart üçünü birlikte kurar: tek tip cevap; değeri taşımayan bir audit satırı (yalnız alan adı ve aktör); aktör başına oran
+    sınırı, böylece adres denemeyle taranamaz.
 - **Şube yöneticisine kapalı yazmalar** (M17-03'ün matrisi, ADR 0052 Ç1). Bunlar *"yalnız sahip veya merkez"* sınıfındadır,
   kapsamlı değil:
   - çalışanın taşınması, düzenlenmesi, arşivlenmesi (deaktivasyon) ve arşivden çıkarılması — HR-REF §1.3.5, §1.4;
@@ -963,14 +1031,16 @@ sayfasında kapsamın kurulabilmesi.
 - **Kapsam okuma hatası:** her kapsamlı yolda 503; hiçbir hata `all`'a düşmez (M17-03).
 - **Seçili şube.** Birden çok kapsamı olan yönetici için panel başlığında bir şube seçici olur. Seçim M17-10'da saklanır.
 - **Departmanlar:** ADR 0052 açık konu 5'in cevabına göre. Öneri: kapsamlı yönetici, şubesinin altındaki departmanları görür.
-- **Group sekmesi (holding; `internal/handler/dashboard.go:93`, bugün iki rol) — kartın sevk kapısı.** CLAUDE.md §9 GRP-1
-  (kullanıcı kararı 2026-10-19) sekmeyi *"owner ve manager"* için çizer. Şube yöneticisinin ne göreceği bir kullanıcı kararıdır
-  (*Açık sorular* #22): sekme gizlenir mi, şubeye mi süzülür, yoksa GRP-1 aynen mi kalır (Ç1'e sayılı istisna).
-  - **Cevapsız geçici davranış yok.** #22 cevapsızken her ara davranış ya bir sızıntıdır ya da bir GRP-1 değişikliğidir:
-    bugünkü kod sekmeyi iki role çizer, yani olduğu gibi bırakmak şube yöneticisine bütün işletmenin grup dokunuşlarını
-    gösterir (sorulmamış bir Ç1 istisnası); gizlemek ya da süzmek ise kullanıcı kararını sorulmadan değiştirir.
-  - Bu yüzden **M17-04, #22 cevaplanmadan sevk edilmez.** Kart cevabı uygular. (a) ya da (b) ise §9 cümlesini, (c) ise ADR
-    0052 Ç1'in istisna satırını kullanıcının onayladığı metinle bu kartta yazar.
+- **Group sekmesi (holding; `internal/handler/dashboard.go:93`, bugün iki rol) — kullanıcı kararı 2026-12-09 (#22 → (a)):
+  şube kapsamlı yöneticiye çizilmez.** Sahip ve merkez yönetici (`all`) sekmeyi GRP-1'deki gibi görür. Rota da sınıf 1'dir
+  (*yalnız sahip veya merkez*): şube yöneticisinin isteği hiçbir grup verisi okumadan, sınıf 1 rotalarının ortak **ret**
+  cevabıyla biter (rota envanterinin tek cevabı; boş durum değil). Üye olmayana verilen *"No group"* metni şube yöneticisine
+  gösterilmez; o metin holding'siz işletmenin cevabıdır ve şube yöneticisine grubun varlığı hakkında bir şey söylemez.
+  - **CLAUDE.md §9 GRP-1 cümlesi bu kartta değişir.** Bugünkü parça: *"Yalnız **canlı** bir holding üyesine çizilir (owner ve
+    manager), **salt-okur**: …"*. **Önerilen metin:** *"Yalnız **canlı** bir holding üyesine çizilir (owner ve merkez yönetici —
+    kipi `all`; şube kapsamlı yöneticiye çizilmez, kullanıcı kararı 2026-12-09, ADR 0052), **salt-okur**: …"*. Cümlenin geri
+    kalanı aynen kalır. Yazılan metin **kullanıcının onayladığı metindir** (§5'in *"Manuel kayıt"* cümlesi gibi); orkestratör
+    önerilen metni kullanıcıya sorar, onaysız yazılmaz, kart onay gelene dek `done` olmaz.
 
 **Dokunulan dosyalar.**
 - `internal/handler/*` (envanterdeki her handler)
@@ -987,15 +1057,12 @@ sayfasında kapsamın kurulabilmesi.
     satırını alamıyor — her biri için kendi şubesinde olumlu kontrol var;
   - **kendi şubesinde de** bir kişiyi taşıyamıyor ve deaktive edemiyor; mekân kanıtı, plaket, canlı QR ve iş günü kademesi
     yazamıyor — her biri için sahip ve merkezde olumlu kontrol var. (Arşivden çıkarma testi M17-07'de.)
-- **Group sekmesi *Açık sorular* #22'nin cevabını uyguluyor**: (a) şube yöneticisine gizlenir, (b) grup dokunuşları ve eş
-  mekân kayıt sayısı şubesine süzülür ya da (c) GRP-1 aynen kalır ve Ç1 istisnası yazılır. Hangisi olduğu cevaptan yazılır.
-  (b)'de başka şubenin dokunuşu ve personeli sayılmıyor (testli). Sahip ve merkezde olumlu kontrol: sekme GRP-1'deki gibi
-  çiziliyor. CLAUDE.md §9 GRP-1 cümlesi ya da ADR 0052 Ç1'in istisna satırı, kullanıcının onayladığı metinle aynı commit'te. #22
-  cevapsızsa kart sevk edilmez.
+- **Group sekmesi (#22 → (a)):** şube kapsamlı yöneticiye çizilmiyor; rotası veri okumadan sınıf 1'in ret cevabını veriyor ve
+  *"No group"* metnini göstermiyor (gerçek HTTP). Sahip ve merkezde olumlu kontrol: sekme GRP-1'deki gibi çiziliyor. CLAUDE.md
+  §9 GRP-1 cümlesi **kullanıcının onayladığı metinle** aynı commit'te; holding'siz işletmenin panel sayfaları bayt bayt aynı.
 - Kip ve kapsam yazması aynı işlemde önce kipi, sonra kapsamı yazıyor; yeni kapsam satırı okumada sayılıyor (testli).
-- E-posta ya da çalışan kodu çakışması *Açık sorular* #23'ün cevabını uyguluyor. Bedel kabul edildiyse tek tip cevap var, audit
-  satırında değer yok ve aktör başına oran sınırı ölçüldü. Kabul edilmediyse cevabın yolu kartta yazılı. #23 cevapsızsa kart
-  sevk edilmez.
+- **Tekil anahtar çakışması (#23, bedel kabul):** e-posta ya da çalışan kodu çakışması tek tip cevap veriyor; audit satırında
+  değer yok; aktör başına oran sınırı ölçüldü (sınırı aşan deneme reddediliyor).
 - Göçten sonra yazılan yeni bir `manager` satırı `locations` kipinde ve kapsamsız doğuyor; mutasyon: varsayılanı `all`
   bırakmak testi kırmızıya döndürüyor.
 - Kapsamı kurulmamış yönetici Yöneticiler sayfasında işaretli; kendi oturumunda her kapsamlı liste boş.
@@ -1027,9 +1094,8 @@ sayfasında kapsamın kurulabilmesi.
 - **Holding.** Eş personelin işverendeki satırları `site_*` sütunlarıyla işverende durur (ADR 0027 §9). Kapsam **işverenin** kendi
   lokasyonlarıyla çalışır; eş mekân kapsam dışıdır ve bir okuyucu daha gerektirmez.
 - `Make owner` ve davetler: kapsamlı yönetici kimseyi sahip yapamaz. Yönetici davet edip edemeyeceği matristedir (öneri: hayır).
-- Bu kart CLAUDE.md §5'i değiştirmez. §9'un GRP-1 cümlesini yalnız *Açık sorular* #22'nin cevabıyla ve kullanıcının onayladığı
-  metinle değiştirir. #22 cevapsızken geçici davranış yazılmaz: sekmeyi olduğu gibi bırakmak sızıntı, gizlemek ya da süzmek
-  sorulmamış bir GRP-1 değişikliğidir.
+- Bu kart CLAUDE.md §5'i değiştirmez. §9'un GRP-1 cümlesini #22'nin cevabıyla (gizlenir) değiştirir; metni kart önerir, yazılan
+  metin kullanıcının onayladığı metindir.
 
 ## M17-05 — Çalışan kartı şeması: istihdam ve kişisel alanlar, sözlükler, dönemli ödeme tipi
 
@@ -1164,8 +1230,8 @@ tutarı yoktur (Ç6).
 
 ## M17-06 — Çalışan kartı ekranları ve kişi dizini
 
-- **Bağımlılık:** M17-04, M17-05, M17-07 (arşiv düğmeleri), M17-08 (birim geçmişi paneli). Dolaylı kapılar: #3 (M17-07
-  üzerinden), #22 ve #23 (M17-04'ün sevki üzerinden).
+- **Bağımlılık:** M17-04, M17-05, M17-07 (arşiv düğmeleri), M17-08 (birim geçmişi paneli). #3, #22 ve #23 cevaplandı
+  (2026-12-09); kullanıcı kapısı yok.
 - **Kırmızı çizgi:** §4.5 (kapsam), §7 (kişisel veri ekranda yalnız yetkiliye)
 - **Araç:** yapıcı · skill `tappa-brand` · **Mercek: iki**
 - **Commit:** `feat(panel): show and edit the employee card`
@@ -1223,9 +1289,8 @@ buna dahildir.
 
 ## M17-07 — Arşiv ve arşivden çıkarma (ADR 0010 değişikliği)
 
-- **Bağımlılık:** M17-03, M17-05 (`termination_date`), M17-49 (öz-karar), M17-04 (şube yöneticisinin varlığı). **Kapı:**
-  *Açık sorular* #3, #6 ve #7 cevaplanmadan başlamaz; geçici davranış yazılmaz. M17-04'ün sevk kapıları üzerinden bu kart da
-  #22'yi ve #23'ü bekler.
+- **Bağımlılık:** M17-03, M17-05 (`termination_date`), M17-49 (öz-karar), M17-04 (şube yöneticisinin varlığı). #3a ve #3b
+  cevaplandı (kullanıcı kararı 2026-12-09); kapı yok.
 - **Kırmızı çizgi:** §4.5, §4.6 (deaktive kişinin dokunuşu yine kaydedilir — ADR 0010 §1), §5 satır 3–4
 - **Araç:** yapıcı · agent `tappa-security-auditor` · **Mercek: iki**
 - **Commit:** `feat(employees): archive with a termination date and allow unarchiving`
@@ -1241,7 +1306,9 @@ kurmak.
   - durum `deactivated`'a geçerken tarih yoksa bugün damgalanır;
   - durum `deactivated`'dan çıkarken tarih temizlenir. Arşivden çıkarma `invited`'a döndürür; başka bir yol `deactivated`'ı
     bugün terk etmez.
-- **Arşivden çıkarma.** Yeni yazma eylemi; matriste *"arşivden çıkar"* (sahip ve merkez yönetici). Onay deaktivasyonla aynı
+- **Arşivden çıkarma — kullanıcı kararı 2026-12-09 (#3a: hepsi iptal).** Yeni yazma eylemi; matriste *"arşivden çıkar"*
+  (sahip ve merkez yönetici). Aşağıdaki iptallerin **hepsi** aynı işlemde yapılır; durum `invited`'dır ve kişi yeni bir
+  aktivasyonla gelir. Onay deaktivasyonla aynı
   sunucu kapısından geçer. Tek işlemde, çalışan satırı kilitliyken:
   1. `status` `deactivated` → `invited`;
   2. `termination_date` NULL;
@@ -1264,14 +1331,15 @@ kurmak.
   kuralı aynen kalır. Arşivden çıkarmanın iptali bir deaktivasyon değildir. Ama ADR 0051 notundaki *"tek adlandırılmış istisna"*
   cümlesinin yanına bir satırla adlandırılır.
 - **API:** pasif çalışana `active:true` = yeni satır (K-25). Faz F'ye kadar aynen kalır ve kartta yazılır.
-- **API'nin yönettiği satır (ADR 0052 K3, öneri).** `external_ref` dolu bir satır panelden arşivden çıkarılmaz; düğme çizilmez,
-  POST açık bir cümleyle reddedilir. Gerekçe:
+- **API'nin yönettiği satır — kullanıcı kararı 2026-12-09 (#3b: panelden çıkarılamaz).** `external_ref` dolu bir satır panelden
+  arşivden çıkarılmaz; panel o satırda *"arşivden çıkar"* sunmaz (düğme çizilmez), POST açık bir cümleyle reddedilir. API de
+  arşivden çıkarmaz: K-25'e göre yeniden işe alım aynı ref'le yeni satır açar. Gerekçe:
   - K-25'e göre entegre sistem aynı ref'le yeni satır açar.
   - `employees_tenant_external_ref_key` (`00037:112-114`, `WHERE status <> 'deactivated'`) aynı ref'li aktif bir satırla
     çakışır (23505).
   - Dış sistem sonraki itişte kişiyi yeniden pasifleştirir (HR-REF §5.1).
-  Bu kural #3'ün sorusunun parçasıdır; kart cevaplanmış hâlini uygular. Cevap başka bir yol ise çakışma 23505'i adıyla tanınır
-  ve açık bir cümle olur, 500 değil.
+  Panel bir yoldan `external_ref` dolu satırı yine de `deactivated`'dan çıkarmaya kalkarsa (ör. bir hata), çakışma 23505'i
+  adıyla tanınır ve açık bir cümle olur, 500 değil.
 - **ADR 0037 (M17-49):** bağlı yönetici kendi bağlı satırını arşivden çıkaramaz.
 - **ADR 0026'ya not** (bu kartta): arşivden çıkarılan kişi `invited`'a döner ve aktivasyon akışından yeniden geçer; akış değişmez.
 
@@ -1294,8 +1362,10 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
   merkezde olumlu kontrol var. (M17-04'ten taşındı.)
 - **Onaylanmış ama toplanmamış** bir müdür onaylı aktivasyon isteği arşivden çıkarmadan sonra toplanamıyor; davet iptali bunu
   sağlıyor (testle pinlendi).
-- `external_ref` dolu satır #3'ün cevabına göre işleniyor. Cevap öneriyse düğme çizilmiyor, POST açık bir cümleyle reddediliyor ve
-  hiçbir şey yazılmıyor. Cevap başka bir yolsa `employees_tenant_external_ref_key` çakışması 23505'le adından tanınıyor, 500 değil.
+- **#3b:** `external_ref` dolu satırda *"arşivden çıkar"* çizilmiyor ve POST açık bir cümleyle reddediliyor; hiçbir şey
+  yazılmıyor. `employees_tenant_external_ref_key` çakışması 23505'le adından tanınıyor, 500 değil (kemer).
+- **#3a:** arşivden çıkarma oturumları, uygulama cihazlarını, bekleyen davetleri, aktivasyon isteklerini ve (varsa) personel
+  parolasını aynı işlemde iptal ediyor; işlem yarıda düşünce hiçbiri iptal edilmiş kalmıyor (tek işlem testi).
 - ADR 0051'in parola tabloları `main`'deyse, arşivden çıkarılan kişinin eski parolası ve canlı linkleri artık giriş açmıyor.
 - Güvenlik ağı tetikleyicisi iki yönde ölçüldü. Tetikleyici fonksiyonunda `EXECUTE` yalnız sahipte
   (`internal/db/triggerexecute_test.go`).
@@ -1304,8 +1374,7 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
 **D testleri.** —
 
 **Tuzaklar.**
-- **Alt karar #3'ün kapısıdır** (M17-01 sorar). Kart #3 cevaplanmadan başlamaz ve cevabı kapsamına yazarak açılır; "öneriyle
-  başla, sonra düzelt" yolu yoktur. Cevapsız geçici davranış yazılmaz.
+- **Alt karar kullanıcı kararıdır** (#3a, #3b; 2026-12-09). Kart onu yeniden tartışmaz; ADR 0010'un notu bu iki cevabı yazar.
 - `MoveEmployee`'nin *"status'e dokunmaz"* gerekçesi (`employees.sql:772-780`) korunur: durumu yalnız ilgili ifade yazar.
 - Bordroya dahil olma kuralı (HR-REF §1.2.3) grid'lerin işidir. Saf predikatı M17-09'dadır.
 - **`UPDATE OF` başka bir BEFORE tetikleyicisinin değiştirdiği sütunu görmez.** Sütun listeli tetikleyici yalnız ifadenin SET
@@ -1501,9 +1570,9 @@ PAGES §A.3'ün *"cihaz başına"*sının yerini alır.
 - ADR 0037'nin kabul kriterleri (§10) M17-49…M17-51'le sağlandı. Eşleme: 1 → M17-49 + M17-50; 2 → M17-50; 3 → M17-49;
   4 → M17-49 (iz) + M17-51 (iki yazıcı); 5 → M17-50; 6 → M17-51; 7 → M17-49'un kabul kriterindeki adlandırılmış testler ve bu
   kartın tam koşusu.
-  - Kriter 1'in eş mekân kolu *Açık sorular* #6'nın cevabıyla karşılanır. **#3, #6, #7, #22 ya da #23 cevapsızsa Faz A
-    kapanmaz.** #6 ve #7 Faz A'nın, #3 M17-07'nin başlama kapısıdır; #22 ve #23 M17-04'ün sevk kapılarıdır. Bu kart "açık"
-    yazarak yapılamaz.
+  - Kriter 1'in eş mekân kolu #6'nın cevabıyla karşılanır (kullanıcı kararı 2026-12-09: (a) — bağlı yöneticinin eş mekân öz
+    kaydı girilemez; ADR 0037 §13). #3, #6, #7, #22 ve #23 cevaplandı; kapanış bu cevapların her birinin kendi kartında
+    uygulandığını denetler (M17-07, M17-49, M17-50, M17-04).
   - Backlog T148 satırı orkestratörce kapatılır.
 - **Kişisel veri sevk kapısı:** kişisel tablo silme ve anonimleştirme yollarına girmeden (M16-61 ve Q13; M16-61 bugün `todo` —
   `m16-mobil.md`) üretime çıkmaz. M17-05'in kabul kriteri denetlendi; değilse Faz A `main`'e birleştirilmez.
@@ -1559,11 +1628,11 @@ PAGES §A.3'ün *"cihaz başına"*sının yerini alır.
 
 | Kart | Başlık | Kapsam (tek satır) | Kaynak | D testleri | Mercek |
 |---|---|---|---|---|---|
-| M17-27 | Parity motoru (saf) | ±24 sa genişletilmiş okuma; sayılabilir küme (`ok` + onaylı `flag` + `ok`/onaylı manuel; bekleyen, reddedilen ve iptal edilen hesaba girmez — iptal edilen gün listesinde de görünmez, Ç3; `reject`, `ignored` ve practice hiç girmez); 5 dk süzgeci ve out→in istisnası (**durum = kaydedilen yön**, ADR 0052 K1 yorumu; alternatif D — açık konu 13 bu kartı bloklar); parity; çapraz alan (**alan = `coalesce(location_id, site_location_id)`**, ikisi de yoksa boş — ADR 0052 K1); iki uyarı; ham ve bekleyen sayılar; yalnız bekleyen olan gün için boş kova; Tappa'nın `Awaiting` tanımı parity'de (öneri: sayılabilir ∪ bekleyen kümesinin parity'si eksi sayılabilir kümenin parity'si, alt sınır 0) | HR-REF §4.2.2, §4.3.2–§4.3.4, §4.7/1, §4.7/7–8 | DD-01…04, WH-01…17, RW-01…12 | iki |
-| M17-28 | İş günü geçmişi ve istisnası; dokunuş anı çözücüsü | şema; yazım (yerinde güncelleme, bölme, değer zaten aynıysa yazmama, ters aralık yok); çözücü (istisna › geçmiş › kademe); erim hesabı; kademe yorumunun kararı (ADR 0052 açık konu 4; kademe atamadan mı profilden mi — M17-08 tuzağı); **iki tablo tap yolunda okunur → sıcak tablo kuralı** (`lock_timeout`, ayrı dosyalar); **fail-soft korunur**: okunamayan ya da bozuk değer "iş günü yok" sayılır, uydurulmuş bir kesim değil (`internal/domain/checkin/checkin.go:1712-1717`'nin deseni); `tappa_app` ile koşan bir checkin DB testi eksik GRANT'i yakalar; **öz-yazma iki katmanda reddedilir**: bağlı yönetici kendi satırına geçmiş/istisna yazamaz, kendi `employees.day_cutoff`'unu değiştiremez — alan kapısı **ve** iki tabloda birer `BEFORE INSERT` tetikleyicisi (ADR 0037 §4'ün deseni, ADR 0052 Ç3), sahip `self_decided`; yazma yalnız sahip ve merkeze açık (M17-03); kilit erimi M17-31 gelince; tap motorunun yön kuralı aynı çözücüyü okur, geçmiş ve istisna yokken sonuç bugünküyle aynı; CLAUDE.md §5 iş günü paragrafı | HR-REF §1.1.6, §1.2.6, §4.1.3, §4.3.1, §4.6, §1.5/4–5, §4.7/2–4 | BD-01…05, SDH-01…09 | iki |
-| M17-29 | İptal kaydı | append-only tablo (kayıt başına tek satır, gerekçe zorunlu, `voided_by` `NOT NULL` + `admin_users`'a bileşik FK, ne zaman); tekil ve toplu iptal; **toplu iptalde kapsam dışı ya da başka tenant'ın id'si "yok"tan ayırt edilemez** (aynı "failed" sınıfı) ya da **bütün parti düşer** — kart birini seçer, ikisinde de varlık sızmaz; kilitli haftadaki punch "failed"; `audit_log`; **öz-iptal iki katmanda reddedilir** (alan kapısı + iptal tablosunda `BEFORE INSERT` tetikleyicisi, ADR 0037 §4; sahip `self_decided`); **holding satırı iptal edilemez** — iptal tetikleyicisi `site_tenant_id IS NOT NULL` satırı reddeder (`site_punches` append-only, tek yazarı `holding_feed`, `00112`; *orkestratör önerisi — kullanıcı itiraz edebilir*); **bekleyen `flag` satırının iptali** onu kuyruktan düşürür, iptal edilmiş satır onaylanamaz (karar ifadesi ve tetikleyici iptal edilmiş satırda sıfır satır ya da ret); iptal edilen punch gün modalının listesinde görünmez, geçmiş ve audit görünümünde görünür (Ç3); **bedel:** iptal parity'de saati artırabilir (ADR 0052 Ç3) — testte bir vaka; dört göz alternatifi *Açık sorular* #17; CLAUDE.md §5 *"Manuel kayıt"*ın iptal cümlesi | HR-REF §4.1.1, §4.2.2, §4.2.3, §4.6; PAGES §B.8.7, §B.14/6 | — | iki |
+| M17-27 | Parity motoru (saf) | ±24 sa genişletilmiş okuma; sayılabilir küme (`ok` + onaylı `flag` + `ok`/onaylı manuel; bekleyen, reddedilen ve iptal edilen hesaba girmez — iptal edilen gün listesinde de görünmez, Ç3; `reject`, `ignored` ve practice hiç girmez); 5 dk süzgeci ve out→in istisnası (**durum = kaydedilen yön**, `transactions.type`, çalışanın seçimi dahil; ADR 0052 K1 yorumu, kullanıcı onaylı 2026-12-09); parity; çapraz alan (**alan = `coalesce(location_id, site_location_id)`**, ikisi de yoksa boş — ADR 0052 K1); iki uyarı; ham ve bekleyen sayılar; yalnız bekleyen olan gün için boş kova; Tappa'nın `Awaiting` tanımı parity'de (öneri: sayılabilir ∪ bekleyen kümesinin parity'si eksi sayılabilir kümenin parity'si, alt sınır 0) | HR-REF §4.2.2, §4.3.2–§4.3.4, §4.7/1, §4.7/7–8 | DD-01…04, WH-01…17, RW-01…12 | iki |
+| M17-28 | İş günü geçmişi ve istisnası; dokunuş anı çözücüsü | şema; yazım (yerinde güncelleme, bölme, değer zaten aynıysa yazmama, ters aralık yok); çözücü (istisna › geçmiş › kademe); erim hesabı; **kademe tarihlidir** (kullanıcı kararı 2026-12-09, ADR 0052 K2): işletme, şube ve departman düzeyindeki `day_cutoff` değişikliği *"bu günden itibaren"* tarihli bir kırılma noktası olarak saklanır — **kademe düzeylerinin de tarihli geçmiş tabloları** bu kartın şemasıdır; geçişte her düzeye bugünkü değeriyle bir başlangıç satırı; geçmiş günler ve kilitli haftalar kaymaz, kademe yazmasının kilit kontrolü erimi kapsar; dakika çözünürlüğü korunur; kişi düzeyindeki `employees.day_cutoff`'un kişi geçmişiyle ilişkisini kart yazar; kademenin atamadan mı profilden mi okunduğu M17-08 tuzağıdır; **iki tablo tap yolunda okunur → sıcak tablo kuralı** (`lock_timeout`, ayrı dosyalar); **fail-soft korunur**: okunamayan ya da bozuk değer "iş günü yok" sayılır, uydurulmuş bir kesim değil (`internal/domain/checkin/checkin.go:1712-1717`'nin deseni); `tappa_app` ile koşan bir checkin DB testi eksik GRANT'i yakalar; **öz-yazma iki katmanda reddedilir**: bağlı yönetici kendi satırına geçmiş/istisna yazamaz, kendi `employees.day_cutoff`'unu değiştiremez — alan kapısı **ve** iki tabloda birer `BEFORE INSERT` tetikleyicisi (ADR 0037 §4'ün deseni, ADR 0052 Ç3), sahip `self_decided`; yazma yalnız sahip ve merkeze açık (M17-03); kilit erimi M17-31 gelince; tap motorunun yön kuralı aynı çözücüyü okur, geçmiş ve istisna yokken sonuç bugünküyle aynı; CLAUDE.md §5 iş günü paragrafı | HR-REF §1.1.6, §1.2.6, §4.1.3, §4.3.1, §4.6, §1.5/4–5, §4.7/2–4 | BD-01…05, SDH-01…09 | iki |
+| M17-29 | İptal kaydı | append-only tablo (kayıt başına tek satır, gerekçe zorunlu, `voided_by` `NOT NULL` + `admin_users`'a bileşik FK, ne zaman); tekil ve toplu iptal; **toplu iptalde kapsam dışı ya da başka tenant'ın id'si "yok"tan ayırt edilemez** (aynı "failed" sınıfı) ya da **bütün parti düşer** — kart birini seçer, ikisinde de varlık sızmaz; kilitli haftadaki punch "failed"; `audit_log`; **öz-iptal iki katmanda reddedilir** (alan kapısı + iptal tablosunda `BEFORE INSERT` tetikleyicisi, ADR 0037 §4; sahip `self_decided`); **holding satırı iptal edilemez** — iptal tetikleyicisi `site_tenant_id IS NOT NULL` satırı reddeder (`site_punches` append-only, tek yazarı `holding_feed`, `00112`; *kullanıcı onaylı (2026-12-09)*); **bekleyen `flag` satırının iptali** onu kuyruktan düşürür, iptal edilmiş satır onaylanamaz (karar ifadesi ve tetikleyici iptal edilmiş satırda sıfır satır ya da ret); iptal edilen punch gün modalının listesinde görünmez, geçmiş ve audit görünümünde görünür (Ç3); **bedel:** iptal parity'de saati artırabilir (ADR 0052 Ç3) — testte bir vaka; dört göz alternatifi *Açık sorular* #17; CLAUDE.md §5 *"Manuel kayıt"*ın iptal cümlesi | HR-REF §4.1.1, §4.2.2, §4.2.3, §4.6; PAGES §B.8.7, §B.14/6 | — | iki |
 | M17-30 | Gün modalında manuel kayıt, onay ve ret arayüzü | **kural M17-50'dedir** (onay yetkisi olmayanın satırı `flag`, dört göz, holding); bu kart yalnız arayüzü taşır: *autoApprove* seçeneği onay yetkisi olana (PAGES §B.14/5; düğme *"Save for review"* → *"Save"*), lokasyon formdan ve **yalnız kapsam içinden** seçilir (bugün profil şubesi, `transactions.sql:596`), kilit iş gününün haftasından okunur (Pazartesi 03:00 çıkışı önceki haftadır), gece ipucu, onay ve ret düğmeleri (dokunuş ve manuel `flag` ayrı yetkiyle); `MaxBackdate` (90 gün, `manual.go:218`) kalır | HR-REF §4.2.3; PAGES §B.8.7, §B.9, §B.14/5 | — | iki |
-| M17-31 | Hafta kilidi, anlık görüntü, kilit öncesi liste | birim × ISO hafta; kilit ve açma olayları append-only (kart ölçer); kilit anında görüntü; yeniden kilit yeniden dondurur; **geç kayıt sayacı** *"kilitten sonra N kayıt geldi"* (*orkestratör önerisi — kullanıcı itiraz edebilir*); **phantom'suz TOCTOU:** kilit birim başına advisory kilide bağlanır — kilit kontrolü yapan her yazma etkilediği her birimin `(tenant, birim)` anahtarını paylaşımlı alır (birim kimliği sırasıyla), kilitleme/açma özel alır, K2'nin açık uçlu erimi erimdeki bütün ev birimlerinin anahtarını alır; **kilit sırası (değişmez değişikliği, adlandırılmış) — ölçü:** birim kilidini bekleyen hiçbir işlem o anda tap'in alacağı **herhangi** bir kilitle çakışan bir kilit tutmaz; **somut kural:** kilit kontrolü yapan her yazma (manuel kayıt, onay ve ret, talep kararı, iptal, izin, iş günü geçmişi, `MoveEmployee`, ileride `/v1`'in atama yazması) birim kilidini işlemin **ilk ifadesi** olarak alır — herhangi bir INSERT, UPDATE ya da `FOR …` okumasından önce; **tap'in aldığı kilitlerin envanteri** (kart yeniden ölçer ve eksiği ekler): kişi kilidi (`LockEmployeeForTap`, `internal/domain/manual/manual.go:817-829`, `internal/domain/claim/decide.go:279`); `tags` `FOR UPDATE` (`AdvanceTagCounter`, `db/queries/tags.sql:33-38`); feed sayaçları, kendi ve saha (`00049:15-17`; `transaction_reviews` INSERT'inin AFTER tetikleyicileri `transaction_reviews_punch_feed` `00049:330` ve `transaction_reviews_holding_feed` `00046:387` aynı sayaçları kilitler — sayaç kilidini tutan bir onay birim kilidini bekleyemez); `holding_site_gate`'in üyelik satırları (`FOR SHARE`, `internal/domain/checkin/checkin.go:1894`, `:1918`); sahanın `tenants` satırı (`KEY SHARE`); `transactions`'ın her FK ebeveyni üzerinde `FOR KEY SHARE` (`tags` `00005:153-155`, `employees` `00005:156-158`, `locations` `00005:159-161`, `departments` `00005:162-164`, `policy_versions` `00008:127-129`, `tenants` `00005:51`); aktivasyon dokunuşunun `employees` üzerindeki `FOR NO KEY UPDATE`'i (daveti tüketen `UPDATE employees`, `db/queries/invites.sql:251-253`); dolayısıyla bu satırlarda `FOR NO KEY UPDATE`'ten güçlü her kilit (ör. `LockEmployeeForAPI`'nin `FOR UPDATE`'i, `db/queries/employees.sql:1132-1146`) — bu, manuel ve talep yolunda M15-05'in *"kişi kilidi ilk ifade"* değişmezini değiştirir; o değişmezin gerekçesi `created_at` sırasıdır (düzeltme ile dokunuşun sınıflandırması), kart bunu yeniden ölçer ve yazar; haftayı kilitleyen işlem hiçbir kişi kilidi ve envanterdeki kilitlerle çakışan hiçbir kilit almaz, böylece tap → kişi kilidi → birim kilidi zinciri oluşmaz; DB tetikleyicisi kemeri `pg_try_advisory_xact_lock_shared` ile **beklemeden** reddeder ve tanımda **`WHEN (NEW.channel = 'manual')`** taşır; **test "beklemez"i ölçer:** kilit (özel) tutulurken sınırlı sürede commit eden dokunuşlar: (1) eşzamanlı `nfc`/`qr`/`qr_live` INSERT'i; (2) **aynı kişi için bekleyen bir manuel yazma varken** gelen dokunuş; (3) bir yönetici yazması birim kilidini beklerken aynı kişinin `employees` satırına gelen dokunuş; (4) bir **onay** birim kilidini beklerken aynı tenant'ın — holding'de sahanın da — `ok` dokunuşu (feed sayacı ve holding kapısı yolu); dördünde de dokunuş sınırlı sürede commit ediyor ve 55P03 yok (§4.6); **anahtar biçimi:** birim anahtarı ad önekli (ör. `'hr_unit:' || tenant || ':' || unit`) ya da iki tamsayılı `pg_advisory_xact_lock(int4, int4)` biçimindedir, `LockEmployeeForTap`'in öneksiz `"<tenant>:<employee>"` biçimiyle (`db/queries/transactions.sql:233`) çakışmaz; kilidi durduran yazmalar (Ç5'in listesi); `MoveEmployee`'nin birim kilidi (M17-08'in notu); kilit çalışanın Pazartesi itibarıyla **ev biriminin** kilididir; kilit öncesi liste | HR-REF §4.1.4, §4.4.4, §4.7/13; PAGES §B.6, §B.14/1–2 | SDH-10 | iki |
+| M17-31 | Hafta kilidi, anlık görüntü, kilit öncesi liste | birim × ISO hafta; kilit ve açma olayları append-only (kart ölçer); kilit anında görüntü; yeniden kilit yeniden dondurur; **geç kayıt sayacı** *"kilitten sonra N kayıt geldi"*, her hafta kilitlenebilir (*kullanıcı onaylı (2026-12-09)*); **phantom'suz TOCTOU:** kilit birim başına advisory kilide bağlanır — kilit kontrolü yapan her yazma etkilediği her birimin `(tenant, birim)` anahtarını paylaşımlı alır (birim kimliği sırasıyla), kilitleme/açma özel alır, K2'nin açık uçlu erimi erimdeki bütün ev birimlerinin anahtarını alır; **kilit sırası (değişmez değişikliği, adlandırılmış) — ölçü:** birim kilidini bekleyen hiçbir işlem o anda tap'in alacağı **herhangi** bir kilitle çakışan bir kilit tutmaz; **somut kural:** kilit kontrolü yapan her yazma (manuel kayıt, onay ve ret, talep kararı, iptal, izin, iş günü geçmişi, `MoveEmployee`, ileride `/v1`'in atama yazması) birim kilidini işlemin **ilk ifadesi** olarak alır — herhangi bir INSERT, UPDATE ya da `FOR …` okumasından önce; **tap'in aldığı kilitlerin envanteri** (kart yeniden ölçer ve eksiği ekler): kişi kilidi (`LockEmployeeForTap`, `internal/domain/manual/manual.go:817-829`, `internal/domain/claim/decide.go:279`); `tags` `FOR UPDATE` (`AdvanceTagCounter`, `db/queries/tags.sql:33-38`); feed sayaçları, kendi ve saha (`00049:15-17`; `transaction_reviews` INSERT'inin AFTER tetikleyicileri `transaction_reviews_punch_feed` `00049:330` ve `transaction_reviews_holding_feed` `00046:387` aynı sayaçları kilitler — sayaç kilidini tutan bir onay birim kilidini bekleyemez); `holding_site_gate`'in üyelik satırları (`FOR SHARE`, `internal/domain/checkin/checkin.go:1894`, `:1918`); sahanın `tenants` satırı (`KEY SHARE`); `transactions`'ın her FK ebeveyni üzerinde `FOR KEY SHARE` (`tags` `00005:153-155`, `employees` `00005:156-158`, `locations` `00005:159-161`, `departments` `00005:162-164`, `policy_versions` `00008:127-129`, `tenants` `00005:51`); aktivasyon dokunuşunun `employees` üzerindeki `FOR NO KEY UPDATE`'i (daveti tüketen `UPDATE employees`, `db/queries/invites.sql:251-253`); dolayısıyla bu satırlarda `FOR NO KEY UPDATE`'ten güçlü her kilit (ör. `LockEmployeeForAPI`'nin `FOR UPDATE`'i, `db/queries/employees.sql:1132-1146`) — bu, manuel ve talep yolunda M15-05'in *"kişi kilidi ilk ifade"* değişmezini değiştirir; o değişmezin gerekçesi `created_at` sırasıdır (düzeltme ile dokunuşun sınıflandırması), kart bunu yeniden ölçer ve yazar; haftayı kilitleyen işlem hiçbir kişi kilidi ve envanterdeki kilitlerle çakışan hiçbir kilit almaz, böylece tap → kişi kilidi → birim kilidi zinciri oluşmaz; DB tetikleyicisi kemeri `pg_try_advisory_xact_lock_shared` ile **beklemeden** reddeder ve tanımda **`WHEN (NEW.channel = 'manual')`** taşır; **test "beklemez"i ölçer:** kilit (özel) tutulurken sınırlı sürede commit eden dokunuşlar: (1) eşzamanlı `nfc`/`qr`/`qr_live` INSERT'i; (2) **aynı kişi için bekleyen bir manuel yazma varken** gelen dokunuş; (3) bir yönetici yazması birim kilidini beklerken aynı kişinin `employees` satırına gelen dokunuş; (4) bir **onay** birim kilidini beklerken aynı tenant'ın — holding'de sahanın da — `ok` dokunuşu (feed sayacı ve holding kapısı yolu); dördünde de dokunuş sınırlı sürede commit ediyor ve 55P03 yok (§4.6); **anahtar biçimi:** birim anahtarı ad önekli (ör. `'hr_unit:' || tenant || ':' || unit`) ya da iki tamsayılı `pg_advisory_xact_lock(int4, int4)` biçimindedir, `LockEmployeeForTap`'in öneksiz `"<tenant>:<employee>"` biçimiyle (`db/queries/transactions.sql:233`) çakışmaz; kilidi durduran yazmalar (Ç5'in listesi); `MoveEmployee`'nin birim kilidi (M17-08'in notu); kilit çalışanın Pazartesi itibarıyla **ev biriminin** kilididir; kilit öncesi liste | HR-REF §4.1.4, §4.4.4, §4.7/13; PAGES §B.6, §B.14/1–2 | SDH-10 | iki |
 | M17-32 | Tek hesap yolu geçişi + CLAUDE.md §5 | panel raporu, anomali, CSV, `/v1/timesheets` (+ rehberin iki dili; ADR 0052 açık konu 11) ve `OwnHours` tek fonksiyondan, işletme başına anahtarla; anahtar kapalıyken çıktı bayt bayt aynı; **yönle kalan varlık okuyucuları adlandırılır ve ölçülür** (`internal/domain/ledger/floor.go`, `internal/domain/tenant/presence.go` — ADR 0052 K1): parity "açık" ile zincir "içeride" arasındaki fark sayılır, gerekirse ayrı soru; ADR 0011, 0032, 0045 ve 0046'ya notlar; yayın anahtarının biçimi kullanıcıya sorulur (aşağıda) | HR-REF §4.7/10; ADR 0052 K1, §6 | (WH ve RW uçtan uca) | iki |
 | M17-33 | Talep kartı parity'de | ADR 0052 açık konu 3'ün cevabına göre çapa ve gösterim koşulu; ADR 0032 Faz C ve ADR 0050 K-1 (uygulama girişi) aynı çapayı kullanır; CLAUDE.md §5 ve gerekirse §9 | ADR 0032 §C.1, §C.3 | — | iki |
 | M17-34 | Work Hours grid'i | satır kümesi (Pazartesi itibarıyla ev kadrosu ∪ dokunanlar, istihdam süzgeci); hücre önceliği (punch izni geçer; planlı izin işaretli); köşe rozeti (bekleyen › ≠2/4 › normal); inceleme halkası; elsewhere kutusu (eş mekân adı yalnız mevcut `holding_site_locations` ile); footer; zebra; sütun menüsü; kilit düğmesi ve bandı; şube görünümü (görüntülenen birim kapsamda olmalı; ziyaretçi satırı yalnız bu birimin punch'larıyla görünür — HR-REF §4.3.6); sıralama toplam azalan, eşitlikte ad; sunucunun döndürdüğü görünüm modeli PAGES §B.11'in alanlarını karşılar (satır, gün hücresi, uyarı, izin, planlı vardiya, kilit) | HR-REF §4.3.5–§4.3.7, §4.5.1, §4.5.3; PAGES §B.2–§B.6, §B.10, §B.11, §B.13, §B.14/7–8 | EW-01…05 | iki |
@@ -1631,7 +1700,7 @@ işletmede golden'ı olan yüzeyler bayt bayt aynı kalır: Reports, Anomalies, 
 yeni golden'ları. Yeni sayfalar ve
 formlar eklenir. Manuel kaydın verdict kuralı Faz A'da değişir (M17-50).
 - Sahip ve merkez yönetici için sonuç yine `ok`. İstisna: bağlı bir merkez yöneticinin **kendi** kaydı ADR 0037 gereği `flag`
-  doğar; eş mekândaki kendi kaydı *Açık sorular* #6'ya bağlıdır.
+  doğar; eş mekândaki kendi kaydı hiç girilemez (#6 → (a), kullanıcı kararı 2026-12-09).
 - Onay yetkisi olmayan aktör için sonuç `flag`.
 
 **Faz D, sırayla:**
@@ -1675,36 +1744,41 @@ aynen kalır (ADR 0052 K1).
 - **Açılış günü:** panel duyurusu (*"records are now counted by punch order …"*, metin M17-37'de) ve entegrasyon rehberi notu.
   Rehber notu, `/v1/timesheets` tüketicilerine en az bir bordro dönemi önceden verilir.
 
-## Açık sorular (orkestratör Q60'tan itibaren açar)
+## Açık sorular
 
-Bu tablodaki *"#N"* yalnız bu tablonun sırasıdır, `open-questions.md`'nin Q numarası değildir. Kartlar soruya *"*Açık sorular* #N"*
-diye atıf yapar. Orkestratör satırları Q60'tan başlayarak açınca kartlardaki atıfları Q numarasıyla günceller.
+Bu tablodaki *"#N"* bu tablonun sırasıdır; `open-questions.md`'deki karşılığı **Q(59+N)**'dir (Q60–Q83, M17-01 2026-12-09'da
+açtı). Kartlar soruya *"*Açık sorular* #N"* diye atıf yapmaya devam eder; Q karşılığı ikinci sütundadır. Kullanıcı 2026-12-09'da
+cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladığı kart son sütundadır.
 
-| # | Soru | ADR 0052 | Bloklar |
-|---|---|---|---|
-| 1 | **K1 yorumunun teyidi:** kaydedilen yön, kaynağın cihaz durumunun karşılığıdır; 5 dk süzgecinin out→in istisnası ve gün modalının görüntü eşleştirmesi onu okur (çalışanın seçimi dahil). Alternatif: motorun otomatik yönü D | §2.1 K1 · açık konu 13 | M17-27, M17-35 |
-| 2 | K2 yorumlarının teyidi: kademe = kişinin varsayılanı; kesim dakika çözünürlüklüdür | §2.1 K2 | M17-28 |
-| 3 | K3 alt kararının teyidi: arşivden çıkarmada iptaller (oturum, cihaz, davet, istek, parola), `invited`'a dönüş; API'nin yönettiği satır panelden arşivden çıkarılmaz | §2.1 K3 | **M17-07'nin başlama kapısı** (orkestratör kararı): cevapsız başlamaz, geçici davranış yok. Dolaylı: M17-06 (M17-07'ye bağlı) ve M17-11 (Faz A kapanmaz) |
-| 4 | PDF kütüphanesi (bağımlılık mı, elle mi) | açık konu 2 | M17-18, M17-36 (kişi PDF'i) |
-| 5 | Talep kartının parity'deki koşulu (§9) | açık konu 3 | M17-33, M17-37 |
-| 6 | **Kullanıcıya gidecek soru:** *"Panel hesabı kendi çalışan satırına bağlı bir merkez yöneticisi, bir holding ortağının mekânında kendi saatini elle girerse ne olsun?"* — **(a) giremez:** sahip ya da başka bir merkez yöneticisi girer; holding'e hiçbir şey sızmaz, ADR 0027'ye dokunulmaz; bedel: ADR 0037'den daha sıkı, tek yöneticili işletmede bu saat sahibe kalır. **(b) işaretli yazılır, saha kararı görmez:** ADR 0037 aynen; bedel: holding tetikleyicisi (`holding_feed`) değişir — ADR 0027 değişikliği. **(c) işaretli yazılır, saha kararı görür:** ADR 0037 aynen, kod değişmez; bedel: saha, işverenin bir yöneticisinin kendi kaydına verilen *approved/rejected* kararını görür. Şube yöneticisinin holding manuel yazmaması bu sorudan bağımsız ve kesindir | açık konu 16 | **Faz A kapısı:** M17-49 ve sonrası (M17-50, M17-51, M17-04, M17-07, M17-06, M17-11) başlamaz; geçici davranış yok |
-| 7 | **Kullanıcıya gidecek soru:** *"Şube müdürü bir çalışanın unutulan saat talebini onaylarsa saat merkez onaylayana kadar sayılmaz. Çalışanın ekranı bu arada ne desin?"* — bugün uygulama *"Approved at …"* der (`internal/domain/claim/open.go:36-41`, `:128-131`; Q50 (5) (b); `claim.Sent`'i yalnız `internal/handler/appclaims.go` çağırır), tarayıcının Saatlerim'i *"Your missing-time request was approved"* der (`internal/handler/myhours.go:71-75`). **(a) şube müdürü onaylayamaz,** yalnız reddeder ya da merkeze iletir; ekran değişmez; bedel: merkezin iş yükü. **(b) ekran ara bir durum gösterir** (*"sent to head office"*); bedel: ADR 0050 ve CLAUDE.md §9 metin değişikliği, iki platform ve tarayıcı. **(c) bedel olarak kabul:** ekran *"Approved"* der; bedel: çalışan sayılmayan bir saati onaylı sanabilir, merkez reddederse talep hakkı da biter | açık konu 17 | **Faz A kapısı:** #6 ile aynı; geçici davranış yok |
-| 8 | Kademe değişikliği ve geçmiş | açık konu 4 | M17-28 |
-| 9 | Şube yöneticisi departmanları görür mü (öneri: evet, şubesinin altındakileri) | açık konu 5 | **bloklamaz** — M17-04 öneriyle ilerler; cevap farklı gelirse kart tarihli blokla değişir |
-| 10 | Resmi tatil kredisi varsayılanı | açık konu 6 | M17-24, M17-38 |
-| 11 | Hastalıkta dinlenme günü; izinli güne gelen dokunuş | açık konu 7 | M17-22 |
-| 12 | Roster'a göre geç kalma (CLAUDE.md §5, ADR 0042) — **M17 dışı, karar bekliyor** | açık konu 8 | — (M17'de geç kalma değişmez) |
-| 13 | Personelin uygulamada vardiyasını ve iznini görmesi, izin istemesi (§9, ADR 0050) — **M17 dışı, karar bekliyor** | açık konu 9 | — |
-| 14 | Yayın anahtarının biçimi | açık konu 10 | M17-32 |
-| 15 | `/v1/timesheets` alanlarının parity anlamı | açık konu 11 | M17-32 |
-| 16 | Çalışan kodu tekilliği (M17-02'nin sayısıyla öneri) | açık konu 12 | **bloklamaz** — M17-05 öneriyle ilerler; cevap farklı gelirse kart tarihli blokla değişir |
-| 17 | **Şube yöneticisinin iptali için dört göz:** belge anında iptal veriyor (varsayılan). Alternatif: bekleyen öneri olsun, merkez onaylasın. Gerekçe: parity'de iptal saati artırabilir | açık konu 14 | M17-29 |
-| 18 | Yıllık hakkın oranlanması (belge açıkça karar verilmesini istiyor; öneri: oranlama yok) | açık konu 15 | M17-21 |
-| 19 | Dönemli ödeme tipi için `btree_gist` eklentisi mi, kod ve tetikleyici mi | — (M17-05) | M17-05 |
-| 20 | RMS ↔ Taptime veri sahipliği (D1–D6) | açık konu 1 | Faz F |
-| 21 | **Holding satırı (`site_*` dolu) iptal edilebilir mi?** Orkestratör önerisi: M17'de **hayır** — `site_punches` append-only ve tek yazarı `holding_feed`; iptal sahaya yansımaz, işveren ve saha farklı saat görür. Alternatif: iptal edilebilir ve izdüşüme bir iptal olayı yazılır — ADR 0027 değişikliği ve kullanıcı onayı (aynı tür: #6 (b)) | Ç3 | **bloklamaz** — M17-29 öneriyle ilerler; cevap farklı gelirse kart tarihli blokla değişir |
-| 22 | **Group sekmesi şube yöneticisine:** CLAUDE.md §9 GRP-1 (kullanıcı kararı 2026-10-19) sekmeyi *"owner ve manager"* için çizer. Şube yöneticisi için: (a) gizlenir (öneri); (b) şubeye süzülür — son 30 günün grup dokunuşları yalnız şubesinin plaketlerinden, *"kendi personelinin eş mekân kayıt sayısı"* yalnız şubesinin personelinden (grup adı ve üye listesi aynen); (c) GRP-1 aynen kalır — şube yöneticisi de sekmeyi bugünkü gibi bütün işletme verisiyle görür; bu Ç1'e sayılı bir istisnadır, bedeli tenant içi kapsam sızıntısıdır. (a) ve (b) §9 cümlesini değiştirir, (c) Ç1'e (ADR 0052) bir istisna satırı ekler; metin kullanıcının onayladığı cümledir. Cevapsız her ara davranış ya sızıntıdır (bugünkü kod sekmeyi iki role çizer, `internal/handler/dashboard.go:93`: şube yöneticisi bütün işletmenin grup dokunuşlarını görür) ya da sorulmamış bir GRP-1 değişikliği | §5.2 (§9 satırı) | **M17-04'ün sevk kapısı:** cevapsız M17-04 sevk edilmez, geçici davranış yok. Dolaylı: M17-07, M17-06 (M17-04'e bağlı) ve M17-11 (Faz A kapanmaz) |
-| 23 | **Tekil anahtar çakışmasının bedeli (adlandırılmış bedel, kullanıcı kabul eder):** şube yöneticisi kendi şubesine kişi eklerken e-posta (K-24'ün 23505'i) ya da çalışan kodu (#16) başka şubedeki bir satırla çakışırsa, tek tip cevap (*"bu değer işletmede kullanılıyor"*) şubeyi söylemez ama adresi bilen yöneticiye o kişinin işletmede çalıştığını doğrular. Azaltma önerisi: değeri taşımayan audit satırı + aktör başına oran sınırı. Kabul edilmezse M17-04 bu yolu yeniden tasarlar ve kullanıcıya yeniden sorar | Ç1 | **M17-04'ün sevk kapısı** (#22 ile birlikte): cevapsız M17-04 sevk edilmez, geçici davranış yok. Dolaylı: M17-07, M17-06 ve M17-11 |
+| # | Q | Soru | ADR 0052 | Durum · bloklar |
+|---|---|---|---|---|
+| 1 | Q60 | K1 yorumunun teyidi: 5 dk istisnası ve görüntü eşleştirmesi hangi yönü okur | §2.1 K1 · açık konu 13 | **cevaplandı (2026-12-09, kullanıcı): kaydedilen yön** (`transactions.type`, çalışanın seçimi dahil) — M17-27, M17-35 bloklu değil |
+| 2 | Q61 | K2 yorumlarının teyidi: kademe = kişinin varsayılanı; dakika çözünürlüğü | §2.1 K2 | **cevaplandı (2026-12-09, kullanıcı): onaylandı; kademe tarihli** (#8 ile birlikte) — M17-28 |
+| 3 | Q62 | K3 alt kararı: (a) arşivden çıkarmada iptaller; (b) API'nin yönettiği satır panelden arşivden çıkarılır mı | §2.1 K3 | **cevaplandı (2026-12-09, kullanıcı): (3a) hepsi iptal, durum `invited`; (3b) panelden arşivden çıkarılamaz; API de arşivden çıkarmaz — K-25'e göre yeniden işe alım yeni satır açar** — M17-07 |
+| 4 | Q63 | PDF kütüphanesi (bağımlılık mı, elle mi) | açık konu 2 | açık — M17-18, M17-36 (kişi PDF'i) |
+| 5 | Q64 | Talep kartının parity'deki koşulu (§9) | açık konu 3 | açık — M17-33, M17-37 |
+| 6 | Q65 | Bağlı merkez yöneticisinin holding eş mekânındaki kendi manuel kaydı | açık konu 16 | **cevaplandı (2026-12-09, kullanıcı): (a) giremez** — kaydı sahip ya da başka bir merkez yöneticisi girer; ADR 0037'ye tarihli not — M17-49, M17-50 |
+| 7 | Q66 | Şube müdürünün onayladığı talep ve çalışanın ekranı | açık konu 17 | **cevaplandı (2026-12-09, kullanıcı): (a) şube onaylayamaz** — yalnız reddeder ya da merkeze bırakır; ekran değişmez — M17-50 |
+| 8 | Q67 | Kademe değişikliği ve geçmiş | açık konu 4 | **cevaplandı (2026-12-09, kullanıcı): kademe tarihli** — işletme, şube, departman değişikliği *"bu günden itibaren"*; geçmiş ve kilitli haftalar kaymaz — M17-28 (şema) |
+| 9 | Q68 | Şube yöneticisi departmanları görür mü (öneri: evet, şubesinin altındakileri) | açık konu 5 | açık — **bloklamaz**: M17-04 öneriyle ilerler; cevap farklı gelirse kart tarihli blokla değişir |
+| 10 | Q69 | Resmi tatil kredisi varsayılanı | açık konu 6 | açık — M17-24, M17-38 |
+| 11 | Q70 | Hastalıkta dinlenme günü; izinli güne gelen dokunuş | açık konu 7 | açık — M17-22 |
+| 12 | Q71 | Roster'a göre geç kalma (CLAUDE.md §5, ADR 0042) — **M17 dışı, karar bekliyor** | açık konu 8 | açık — bloklamaz (M17'de geç kalma değişmez) |
+| 13 | Q72 | Personelin uygulamada vardiyasını ve iznini görmesi, izin istemesi (§9, ADR 0050) — **M17 dışı, karar bekliyor** | açık konu 9 | açık — bloklamaz (M17 dışı) |
+| 14 | Q73 | Yayın anahtarının biçimi | açık konu 10 | açık — M17-32 |
+| 15 | Q74 | `/v1/timesheets` alanlarının parity anlamı | açık konu 11 | açık — M17-32 |
+| 16 | Q75 | Çalışan kodu tekilliği (M17-02'nin sayısıyla öneri) | açık konu 12 | açık — **bloklamaz**: M17-05 öneriyle ilerler; cevap farklı gelirse kart tarihli blokla değişir |
+| 17 | Q76 | **Şube yöneticisinin iptali için dört göz:** belge anında iptal veriyor (varsayılan). Alternatif: bekleyen öneri olsun, merkez onaylasın. Gerekçe: parity'de iptal saati artırabilir | açık konu 14 | açık — M17-29 |
+| 18 | Q77 | Yıllık hakkın oranlanması (belge açıkça karar verilmesini istiyor; öneri: oranlama yok) | açık konu 15 | açık — M17-21 |
+| 19 | Q78 | Dönemli ödeme tipi için `btree_gist` eklentisi mi, kod ve tetikleyici mi | — (M17-05) | açık — M17-05 |
+| 20 | Q79 | RMS ↔ Taptime veri sahipliği (D1–D6) | açık konu 1 | açık — Faz F |
+| 21 | Q80 | Holding satırı (`site_*` dolu) iptal edilebilir mi | Ç3 | **cevaplandı (2026-12-09, kullanıcı): M17'de iptal edilemez** (öneri onaylandı) — M17-29 |
+| 22 | Q81 | Group sekmesi şube kapsamlı yöneticiye | §5.2 (§9 satırı) | **cevaplandı (2026-12-09, kullanıcı): (a) gizlenir** — sahip ve merkez GRP-1'deki gibi görür; §9 cümlesi M17-04'te |
+| 23 | Q82 | Tekil anahtar çakışmasının bedeli (adlandırılmış bedel) | Ç1 · §5.5 | **cevaplandı (2026-12-09, kullanıcı): kabul** — tek tip cevap + değersiz audit satırı + aktör başına oran sınırı — M17-04 |
+| 24 | Q83 | Yöneticiyken kendi girdiği manuel kayda, sonra işletmenin tek onaylayıcısı kalan sahip karar verebilir mi | Ç2 | **cevaplandı (2026-12-09, kullanıcı): evet, `self_reviewed_own_entry` damgalı** — **yalnız** karar anında başka uygun onaylayıcı (yazandan başka aktif sahip ya da kipi `all` olan aktif yönetici) yokken; varsa dört göz aynen — M17-50 |
+
+Kullanıcı ayrıca şunları onayladı (2026-12-09; ADR 0052 *Kabul notu*): kapsam ve kip yönetimi yalnız sahibin; geç kayıt
+sayacı (*"kilitten sonra N kayıt geldi"*, her hafta kilitlenebilir). Sahip istisnası #24'tedir.
 
 ## Sonra (numarasız — kart açılınca sıradaki numarayı alır)
 

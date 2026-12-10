@@ -234,3 +234,26 @@ Migration yok. Tap, sonuç ve aktivasyon ekranına dokunulmadı. Satırlar uygul
 Atlatma zinciri ve mekân ağı (kod okundu) · `punch_claim_decisions` tetikleyicisinin yeni hali · **`flag` + `manual`:** giriş satırı, hiç dokunulmamış vardiya (giriş + çıkış manuel; soru 2 (a)'yı üstün kılan durum), `CorrectionsOnlyShorten` düzeltme şekli (`manual.go:89-112`), yazma yolu, peer mekânı kolu · `ALTER`'ların canlı kilit süresi · guardrail değişikliği ve ekranlar · When I Work üst rolleri, Homebase, ADP, Gusto.
 
 Prototip (geçici DB, depoya girmedi): bağlı yönetici onay, ret ve kendi manueli reddedildi; sahip üçünde geçti; bağsız hesap geçti; yöneticinin başkasına kararı geçti. Tetikleyicide `flag`'e izin veren kol (soru 2'nin önerisi) denenmedi: prototip o manueli düz reddediyordu. Tek şekilli `flag` + `manual` çıkışı gerçek `ledger.Reader` ile okundu (satır doğrudan yazıldı); deneme testi silindi.
+
+## 13. Not — M17'nin kullanıcı kararları (2026-12-09)
+
+Bu not gövdeyi değiştirmez. Kararlar [ADR 0052](0052-ik-modulu.md)'nin kabul notundadır; uygulaması plan
+[m17-ik.md](../plan/m17-ik.md) M17-49…M17-51'dedir (T148-1…T148-4/6 oraya taşındı).
+
+- **§9 soru 2 (a)'nın holding alt kümesinde daha sıkı bir sapma — kullanıcı onaylı.** Panel hesabı kendi çalışan satırına bağlı
+  bir **merkez yöneticisi** (`role = 'manager'`), bir holding ortağının mekânında (`site_*` dolu satır) kendi manuel kaydını
+  **giremez**; o kaydı sahip ya da başka bir merkez yöneticisi girer. Bağlı **sahibi** kapsamaz (kullanıcının sorusu merkez
+  yöneticisini sordu): sahibin kendi eş mekân kaydı §4 gereği `ok` doğar ve `self_decided: true` taşır. Gerekçe: bekleyen bir holding manuel satırının kararı sahanın `site_punches`'ına yansır
+  (`00112:404-408`); bu yolla holding'e hiçbir şey sızmaz ve ADR 0027'ye dokunulmaz. Kendi işletmesinde soru 2 (a) **aynen**
+  uygulanır: öz manuel giriş `flag` doğar. Holding'de beklemeye gönderme de yoktur (türetme, ADR 0052 Ç2). Ret iki katmandadır:
+  alan kapısı ve manuel tetikleyici (M17-49, M17-50).
+- **Sahibin kendi yazdığı manuel `flag`'e kararı — kullanıcı kararı, dar.** M17'nin dört göz kuralı (manuel `flag`'e onu yazan
+  karar veremez) tek bir istisna tanır: karar veren sahiptir ve karar anında kayda karar verebilecek **başka uygun onaylayıcı
+  yoktur** (yazandan başka aktif sahip ya da kipi `all` olan aktif yönetici). Kullanıcıya sorulan durum budur: kişi
+  yöneticiyken kaydı girdi, sonra işletmenin tek onaylayıcısı kaldı. Başka uygun onaylayıcı varsa dört göz aynen geçerlidir.
+  Audit `detail`'i `self_reviewed_own_entry: true` taşır; bu, §4'ün tablosundaki (`:111`) `self_decided` damgasından ayrı bir
+  damgadır. Gerekçe §2'nin sahip varsayılanıyla aynıdır (M17-50).
+- **Şube kapsamlı yönetici talebi onaylayamaz** (ADR 0052 açık konu 17 → (a)). Yalnız reddeder ya da merkeze bırakır; öz-karar
+  kuralı bunun üstünde aynen durur.
+- Kalıbın M17'deki genişlemesini (manuel onay, kanal ayrımı, iptal, kişi düzeyinde iş günü yazması, izin kararı, öz-kart
+  alanları) anlatan not M17-51'de yazılır.
