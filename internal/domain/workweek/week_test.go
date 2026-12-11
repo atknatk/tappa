@@ -169,6 +169,8 @@ func TestWeek_DSTWeeks(t *testing.T) {
 
 // TestStartOfDay_DSTDays: a day is 24 hours, or 23 / 25 on a DST day -- and in a zone whose clocks change AT
 // midnight its first instant is not what time.Date answers for 00:00 (measured: the day before).
+// Every midnight-transition case is a PAST date: a future transition is a forecast that tzdata
+// releases revise (CI's zoneinfo had no 2026-11-01 change in Havana), so it cannot pin anything.
 func TestStartOfDay_DSTDays(t *testing.T) {
 	tests := []struct {
 		name, zone, day string
@@ -179,8 +181,8 @@ func TestStartOfDay_DSTDays(t *testing.T) {
 		{"Malta, spring forward (02:00 -> 03:00)", "Europe/Malta", "2026-03-29", "2026-03-28T23:00:00Z", 23 * time.Hour},
 		{"Malta, fall back (03:00 -> 02:00)", "Europe/Malta", "2026-10-25", "2026-10-24T22:00:00Z", 25 * time.Hour},
 		{"Sao Paulo, midnight skipped: the day begins at 01:00", "America/Sao_Paulo", "2018-11-04", "2018-11-04T03:00:00Z", 23 * time.Hour},
-		{"Havana, midnight skipped: the day begins at 01:00", "America/Havana", "2026-03-08", "2026-03-08T05:00:00Z", 23 * time.Hour},
-		{"Havana, midnight repeated: the day begins at the first one", "America/Havana", "2026-11-01", "2026-11-01T04:00:00Z", 25 * time.Hour},
+		{"Havana, midnight skipped: the day begins at 01:00", "America/Havana", "2024-03-10", "2024-03-10T05:00:00Z", 23 * time.Hour},
+		{"Havana, midnight repeated: the day begins at the first one", "America/Havana", "2024-11-03", "2024-11-03T04:00:00Z", 25 * time.Hour},
 		{"Amman, midnight repeated and time.Date answers the second", "Asia/Amman", "2021-10-29", "2021-10-28T21:00:00Z", 25 * time.Hour},
 		{"Tehran, a Monday whose midnight was skipped", "Asia/Tehran", "2021-03-22", "2021-03-21T20:30:00Z", 23 * time.Hour},
 	}
