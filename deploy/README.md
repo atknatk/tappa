@@ -31,9 +31,10 @@ Hedef: `https://taptime.mt` · küme: k3s v1.35.4, tek node
 | `examples/secret.example.yaml` | **şablon**, değer yok, adı **canlıyla çakışmaz** | **operatör** (kopyasını) |
 | `examples/externalsecret.example.yaml` | **önerilen** yol: Infisical + external-secrets | **operatör** |
 | `k8s/12-networkpolicy.yaml` | 5432'ye yalnız Tappa pod'ları | `deploy.yml` |
-| `k8s/10-postgres.yaml` | StatefulSet + PVC (`local-path`) + headless Service | `deploy.yml` |
+| `k8s/10-postgres.yaml` | StatefulSet + PVC (`local-path`) + headless Service — **küme içi eski DB** | **hiç kimse** — 2026-12-11'den beri deploy yolunda **değil**: DB db1'de (`10.0.0.20:5432`, sunucu planı Faz 2), StatefulSet 0'a indirildi ve silinecek; dosya kayıt için duruyor. 🔴 Elle `apply` etme: eski DB'yi 1 replikayla geri getirir |
 | `k8s/20-app.yaml` | Deployment + Service | `deploy.yml` |
 | `k8s/30-migrate-job.yaml` | goose Job (`tappa_owner`) | `deploy.yml` |
+| `k8s/36-db-role-check-job.yaml` | `db-role` kapısının kısa ömürlü Job'ı — `pg_stat_activity` sorgusu db1'e **ağdan**, sahibin DSN'iyle (migration Job'ının `secretKeyRef`'i); bkz. *"db-role kapısı (db1)"* | `scripts/verify-deployment.sh db-role` (sil → yarat → bekle → oku → sil) |
 | `k8s/40-ingress.yaml` | Ingress (`nginx`, `letsencrypt-prod`) — `taptime.mt` (`tappa`, `tappa-panel`) | `deploy.yml` |
 | `k8s/41-operator-ingress.yaml` | operatör host'u `ops.taptime.mt`'nin iki Ingress'i (`/` 24k, `/operator/legal` Exact 320k; K4: IP kısıtı **yok** — karar 2026-10-14) — T112 | `deploy.yml`, **yalnız yüzey yapılandırılmışken** (`tappa-secrets`'ta `TAPPA_OPERATOR_HOST` 0 bayttan büyükken; değeri okunmaz) ve rollout beklendikten **sonra** — T119 (silmek **operatör**: deploy kimliğinde `delete` yok; yüzey kapanırken — *"Geri alma — yüzeyi kapat"*) |
 | `k8s/42-api-ingress.yaml` | entegrasyon API'sinin host'u `api.taptime.mt`'nin Ingress'i (yalnız `/v1`, 80k, kendi sertifikası `api-taptime-tls`) — M11 API-13a; `05-config.yaml`'ın `TAPPA_API_HOST`'u ile **aynı değişiklikte** | `deploy.yml` (rollout beklemesinden **sonra**) |
@@ -48,8 +49,9 @@ Hedef: `https://taptime.mt` · küme: k3s v1.35.4, tek node
 | `../scripts/verify-image.sh` | push öncesi imaj kapısı (izlenebilirlik/tzdata/goose/uid); push sonrası `--access`: CI kimliğiyle çekilir, kimliksiz reddedilir (OPS-2) | `deploy.yml` |
 
 Rol ayrımının tanımı **tek yerdedir**: `scripts/db-init/01-roles.sql`. `deploy.yml`
-ConfigMap'i o dosyadan `--from-file` ile üretir; üretim için ikinci bir kopya
-**yoktur**.
+ConfigMap'i o dosyadan `--from-file` ile üretiyordu; üretim için ikinci bir kopya
+**yoktur**. ⚠️ **2026-12-11'den beri `deploy.yml` `tappa-db-init`'i KURMAZ:** tek tüketicisi
+`10-postgres.yaml`'dı ve DB artık db1'de; db1'deki roller deploy'un işi değildir.
 
 🔴 **`01-roles.sql` `tappa_app`'i `NOLOGIN` ve parolasız yaratır.** Girişi açan iki
 dosya var ve ikisi de onun dışında: üretimde `deploy/k8s/postgres-init/02-app-password.sh`
@@ -85,7 +87,8 @@ küme kapsamlı olanlar **hâlâ 3**, çünkü `CronJob` namespace'li):
 > ölçümü orkestratörün küme adımlarında.
 > ⚠️ 2026-10-10 (T112): `41-operator-ingress.yaml`'ın iki `Ingress`'i (namespace'li) →
 > ⚠️ 2026-10-26 (M14-10a): `40-ingress.yaml`'ın üçüncü `Ingress`'i (`tappa-panel`, namespace'li) →
-> **Güncel sayım: 21/3/18** (toplam / küme kapsamlı / namespace'li). Bu satır artık elle
+> ⚠️ 2026-12-11 (db1): `36-db-role-check-job.yaml`'ın `Job`'ı (namespace'li) →
+> **Güncel sayım: 22/3/19** (toplam / küme kapsamlı / namespace'li). Bu satır artık elle
 > tutulmuyor: `TestPackaging_TheReadmeCountsTheManifestObjects` dosyalardaki sütun-0 `kind:`
 > satırlarını sayar (yukarıdaki `grep`'in aynısı), türleri kapsamına göre ayırır ve bu çapayı
 > arar — bir manifest eklenip sayı güncellenmezse kırmızı. `--dry-run=client` ölçümü yine
@@ -100,7 +103,8 @@ küme kapsamlı olanlar **hâlâ 3**, çünkü `CronJob` namespace'li):
 |---|---|
 | örnek `Secret`'ı ezer mi | **hayır** — örnekler `deploy/examples/`'da (bu doğruydu) |
 | RBAC | **uygular** — ve bunu yapabilmesi için **cluster-admin** kubeconfig gerekir; deploy'un kendi kimliğinde `rbac.authorization.k8s.io` yetkisi **yoktur** |
-| `tappa-db-init` ConfigMap'i | **üretmez** — onu yalnız `deploy.yml` `--from-file` ile kurar → `tappa-postgres-0` kalıcı `ContainerCreating` (`configmap "tappa-db-init" not found`) |
+| `10-postgres.yaml` | 🔴 **küme içi eski DB'yi geri getirir** (StatefulSet 1 replika + PVC) — 2026-12-11'den beri DB db1'de ve bu dosya hiçbir deploy yolunda değil; `tappa-db-init` ConfigMap'ini de artık kimse kurmaz, yani pod `ContainerCreating`'de kalır (`configmap "tappa-db-init" not found`) |
+| `36-db-role-check-job.yaml` | **uygulanır** ve `db-role` sorgusunu bir kez koşar (zararsız; sonucu Job'ın logunda, yargıyı `verify-deployment.sh db-role` verir); `ttlSecondsAfterFinished: 600` sonra siler |
 | imaj etiketleri | **`:deploy-placeholder`** kalır → `ImagePullBackOff`, migration Job'ı **Failed** |
 | çalışan bir kurulumda | rollout'u **kilitler** — Deployment'ı olmayan bir etikete geri alır |
 | `50-backup.yaml`'ın CronJob'ı | **uygulanır, ve iki eksikle**: `configmap/tappa-backup-scripts` (onu `deploy.yml` kurar) ve `secret/tappa-backup-target` (operatörün) yoksa gece 02:30'da pod `ContainerCreating`'de kalır ve Job `activeDeadlineSeconds: 3600` dolunca **Failed** olur. Yani sessiz değil — ama *"yedeğim var"* sanılan bir CronJob bırakır |
@@ -112,10 +116,40 @@ temizlendi (bozuk StatefulSet + `ImagePullBackOff` + Failed Job + bağlı 20Gi P
 
 **Elle deploy etmek gerekiyorsa** `.github/workflows/deploy.yml`'in adımlarını sırayla
 izle: namespace → **`01-rbac.yaml`** (bir kez, cluster-admin ile) → `tappa-secrets`
-(elle) → `harbor-pull` (elle — operatör adımı 4 (c); OPS-2) → ConfigMap'ler (`--from-file` dahil) → Postgres → NetworkPolicy → migration
-Job (**bekle**) → Deployment → Ingress'ler (`40`; rollout'u bekle; sonra `41`, `42` ve `43` — `41` yalnız
-operatör yüzeyi yapılandırılmışsa; *"Uygulandı: K2"*, T119; `43` *"T71"*). Tek tek `apply` etmek güvenlidir; **dizini toptan**
-`apply` etmek değildir.
+(elle) → `harbor-pull` (elle — operatör adımı 4 (c); OPS-2) → ConfigMap'ler (`--from-file` dahil) → NetworkPolicy → migration
+Job (**bekle**) → Deployment ve `40` (rollout'u bekle) → `db-role` kapısı (`scripts/verify-deployment.sh db-role tappa`)
+→ `41`, `42` ve `43` (`41` yalnız operatör yüzeyi yapılandırılmışsa; *"Uygulandı: K2"*, T119; `43` *"T71"*). Tek tek `apply` etmek güvenlidir; **dizini toptan**
+`apply` etmek değildir. (2026-12-11'e kadar ConfigMap'lerden sonra *"Postgres"* — `tappa-db-init` +
+`10-postgres.yaml` + `rollout status statefulset/tappa-postgres` — vardı; DB db1'e taşındı, üçü de kalktı.)
+
+### `db-role` kapısı (db1, 2026-12-11)
+
+*"Gate — the running server must not be connected as the migration role"* rollout'un hemen ardından
+`pg_stat_activity`'de `tappa_app`/`tappa_operator` dışında bir rolle açık **ağ** bağlantısı arar (sahibin DSN'i
+yanlışlıkla `DATABASE_URL`'e yazılırsa RLS boşa düşer). Eskiden `kubectl exec statefulset/tappa-postgres` ile
+psql koşardı; DB db1'e (`10.0.0.20:5432`) taşınınca exec edilecek pod kalmadı. Şimdi
+`scripts/verify-deployment.sh db-role`:
+
+1. `job/tappa-db-role-check`'i siler (`--wait=true`), `deploy/k8s/36-db-role-check-job.yaml`'ı `apply` eder;
+2. Job'ı 36 × 5 sn yoklar (`.status.succeeded`/`.status.failed`; Job'ın kendi `activeDeadlineSeconds: 150`'si);
+3. pod'un `db-role` konteynerinin çıkış kodunu ve logunu okur, Job'ı yine siler;
+4. yargı: işaret satırı `db-role-check:offender-query-ran` yoksa **koşmadı** (çıkış 2); ondan önce boş olmayan
+   her satır **ihlal** (çıkış 1, satırlar basılır); `db-role-check:summary-query-ran` yoksa ya da çıkış kodu
+   0 değilse **koşmadı** (2); ikisi de var ve kod 0 ise **geçti** (0). Job yaratılamaz/bitmezse de 2 —
+   *"koşmadı"* asla geçiş sayılmaz.
+
+Job migration Job'ının yerleşimini (`tier: prod` + taint toleransı), `postgres:17-alpine`'ını ve **sahip DSN'ini**
+(`tappa-secrets` / `DATABASE_MIGRATE_URL`, yeni sır yok) kullanır. Parola **asla argüman olmaz**: konteyner
+DSN'i kabuk genişletmesiyle böler, psql'e parolasız URI'yi argüman, yüzde-çözülmüş parolayı `PGPASSWORD`
+olarak verir (libpq `PGDATABASE`'deki URI'yi açmaz). Kendi bağlantısı da sahip rolüyle ağdan geldiği için iki
+sorgu tek oturumda `pid <> pg_backend_pid()` taşır (ölçüldü 2026-12-11, `postgres:17-alpine`, uid 65532,
+salt-okur kök: yalnızken ihlal yok; ikinci bir `tappa_owner` bağlantısı açıkken yalnız o). Deploy kimliğinin
+`pods/exec` yetkisi (ve artık hiçbir adımın dokunmadığı `statefulsets`) bu yüzden dosyadan **kalktı**
+(`01-rbac.yaml`); Job yolu zaten var olan `jobs` / `pods: list` / `pods/log` fiilleriyle yürür, yani yeni akış
+dosya yeniden uygulanmadan da çalışır — ama yetkinin kümeden **gerçekten** düşmesi için operatör
+`01-rbac.yaml`'ı cluster-admin ile yeniden `apply` etmeli (operatör adımı 3). `12-networkpolicy.yaml` yalnız küme içi
+Postgres pod'larının **ingress**'ini süzer; db1'e çıkışı kısıtlamaz. ⚠️ `all` kipi elle koşulunca da bu Job'ı
+yaratır.
 
 ---
 
@@ -9753,7 +9787,8 @@ kişisel veriyle koşan bir DB testi aynı süreç log'una yazar.
     havuzunda uçtan uca ölçüldü: bu kurallarla (`jobs: create` + `pods/log: get`)
     yaratılan bir Job, aynı kimliğin **listeleyemediği** bir Secret'ın değerini
     `secretKeyRef` ile alıp loguna bastı. **İki cümlelik sonucu:** `secrets: get`
-    (tek isim) ve `pods/exec: create` (tek pod adı) **yeni bir erişim açmıyor**;
+    (tek isim) ve `pods/exec: create` (tek pod adı; **2026-12-11'de kalktı** — `db-role` kapısı artık Job'la
+    koşuyor) **yeni bir erişim açmıyor**;
     daraltmanın kazandırdığı şey yıkıcı yarının kaldırılmasıdır. Gerçekten daraltmanın
     tek yolu deploy kimliğini `tappa-secrets` ile **aynı namespace'ten çıkarmaktır**
     (ayrı bir migration namespace'i) — yapılmadı, çünkü tek-node tek-namespace bir

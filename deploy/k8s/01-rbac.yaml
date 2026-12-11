@@ -41,9 +41,9 @@
 #       the Secret that step wrote; that is a fact about the cluster, recorded in
 #       deploy/README.md, not here.)
 #   pods create/update/patch/watch/get — no step creates a Pod (Pods come from the
-#       Deployment, StatefulSet and Job controllers, which use their OWN credentials).
-#       `get` measured unnecessary too: `kubectl logs job/...`, `kubectl exec
-#       statefulset/...` and `kubectl get pods` all resolve through LIST.
+#       Deployment and Job controllers, which use their OWN credentials).
+#       `get` measured unnecessary too: `kubectl logs job/...` and `kubectl get pods` resolve
+#       through LIST. (So did `kubectl exec statefulset/...`, the db-role gate's old form.)
 #   pods delete — the step that used it ("Recover pods stuck on a stale pull
 #       credential") is gone; its premise was a stale pull credential and there is no
 #       pull credential now.
@@ -83,11 +83,12 @@
 # sandbox with the rules below and nothing else: a Job created by this identity, with
 # `secretKeyRef` into a Secret this identity may not list, printed the value into a log
 # this identity may read.
-#   So `secrets: get` on one name and `pods/exec: create` on one pod DO NOT widen what
-# is reachable. What the narrowing removes is the DESTRUCTIVE half — this identity can
-# no longer create, overwrite or delete `tappa-secrets`, i.e. it cannot destroy the one
-# value in this system that cannot be regenerated (losing TAPPA_TAG_KEK means physically
-# re-encoding every wall plaque). deploy/README.md counts the remainder as a limit.
+#   So `secrets: get` on one name DOES NOT widen what is reachable (nor did `pods/exec:
+# create` on one pod, which the db-role gate held until 2026-12-11 and no longer needs).
+# What the narrowing removes is the DESTRUCTIVE half — this identity can no longer create,
+# overwrite or delete `tappa-secrets`, i.e. it cannot destroy the one value in this system
+# that cannot be regenerated (losing TAPPA_TAG_KEK means physically re-encoding every wall
+# plaque). deploy/README.md counts the remainder as a limit.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -138,15 +139,16 @@ rules:
     resourceNames: ["tappa-secrets", "harbor-pull"]
     verbs: ["get"]
 
-  # STEP "Apply configuration and database":
+  # STEP "Apply configuration":
   #   kubectl apply -f deploy/k8s/05-config.yaml                 -> get + create/patch
-  #   kubectl create configmap tappa-db-init --from-file ... | kubectl apply -f -
+  #   kubectl create configmap tappa-backup-scripts --from-file ... | kubectl apply -f -
   # `get` is not decoration: measured with it removed, apply fails before it patches.
+  # (Until 2026-12-11 the same step also built `tappa-db-init` for 10-postgres.yaml; the
+  # database is db1 now and neither is on the deploy path.)
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "create", "patch"]
 
-  # STEP "Apply configuration and database" (Service in 10-postgres.yaml) and
   # STEP "Roll out the server" (Service in 20-app.yaml)  -> get + create/patch
   # `list` is for the last step, `kubectl get pods,svc,ingress -o wide`; measured with
   # it removed that command exits 1 with "services is forbidden".
@@ -156,69 +158,43 @@ rules:
 
   # STEPS "Migrate", "Gate — db-role" and "Report what is running". Every one of them
   # reaches a Pod through a LIST: `kubectl logs job/tappa-migrate -c ...` resolves the
-  # Job's pods, `kubectl exec statefulset/tappa-postgres` picks the first pod of the
-  # set, `kubectl get pods -o wide` lists them. Measured: with `get` removed and only
-  # `list` left, all three still work.
+  # Job's pods, `kubectl get pods -o wide` lists them. Measured: with `get` removed and only
+  # `list` left, both still work. Since 2026-12-11 the db-role gate reads its check Job the
+  # same two ways: `kubectl logs job/tappa-db-role-check -c db-role` and `kubectl get pod
+  # -l job-name=tappa-db-role-check -o jsonpath=...` (the container's exit code) -- LIST
+  # and the pods/log below, no new verb (read, not measured against the live API).
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["list"]
 
-  # STEP "Migrate" (migrate_logs, both containers by name) and STEP "Report what is
-  # running". This is the log of the container that runs DDL as tappa_owner; without
-  # it a failed migration reports only that it failed.
+  # STEP "Migrate" (migrate_logs, both containers by name), STEP "Gate — db-role" (the check
+  # Job's log carries the query's rows) and STEP "Report what is running". This is the log
+  # of the container that runs DDL as tappa_owner; without it a failed migration reports
+  # only that it failed.
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]
 
-  # STEP "Gate — the running server must not be connected as the migration role":
-  #   scripts/verify-deployment.sh db-role -> kubectl exec -i statefulset/tappa-postgres
-  #
-  # 🔴 THIS IS THE PERMISSION T44 WAS OPENED ABOUT, AND THE CHOICE BETWEEN GRANTING IT
-  # AND REWRITING THE GATE WAS MEASURED, NOT ASSUMED.
-  #
-  # The gate had NEVER RUN in production. `pods/exec` is a separate subresource and was
-  # absent from the hand-made Role; every earlier deploy died in the migration step, so
-  # the last step was never reached. The gate behaved correctly when it finally was
-  # ("the pg_stat_activity query did not run, so NOTHING was checked. This is not a
-  # pass.", exit 2) — the fault was the permission, not the gate.
-  #
-  # WHAT WAS ELIMINATED: rewriting the gate to run its SQL from a short-lived Job
-  # instead of an exec. It removes NO privilege — this identity can already create
-  # Jobs, which is how the migration runs — and it costs, concretely: a new pod spec
-  # authored inside the workflow, the database password routed through a CI-written
-  # manifest (a NEW §4.7 handling path where there is none today; the exec form reads
-  # PGPASSWORD from the Postgres container's own environment and never touches it), a
-  # wait loop, a log read and a cleanup — roughly forty lines of new shell in the file
-  # whose review record is five REDs caused by new shell branches. Strictly more
-  # secret-handling surface for strictly zero privilege removed.
-  #
-  # WHAT GRANTING IT COSTS, COUNTED: exec is a shell inside a container. Scoped by
-  # `resourceNames` it is a shell in EXACTLY ONE pod — the database. It is NOT a shell
-  # in the application pod, whose environment holds TAPPA_TAG_KEK; measured in the
-  # sandbox, `kubectl exec deployment/tappa` under these rules is refused with
-  # "cannot create resource pods/exec", while `kubectl exec statefulset/tappa-postgres`
-  # succeeds. The StatefulSet's pod name is deterministic (`tappa-postgres-0`,
-  # replicas: 1); if the set is ever scaled, exec on the new ordinal is refused and the
-  # gate fails CLOSED, which is the correct direction.
-  #
-  # ⚠️ AND THE ONE MEASUREMENT THAT MAKES THE ABOVE HONEST RATHER THAN COMFORTING:
-  # `kubectl auth can-i` CANNOT ANSWER THIS QUESTION AND SAYS "yes" ANYWAY.
-  #   kubectl auth can-i create pods/exec       --as=<sa> -n tappa   -> yes
-  #   kubectl auth can-i create pods/portforward --as=<sa> -n tappa  -> yes
-  #   kubectl auth can-i create pods/nonsense    --as=<sa> -n tappa  -> yes   (!)
-  #   kubectl auth can-i create pods --subresource=exec --as=<sa>    -> no
-  #   kubectl auth can-i create pods --subresource=nonsense --as=<sa> -> no  (control)
-  # The slash form collapses to the parent resource, so it answers about `pods`. That
-  # is why no `kubectl auth can-i` preflight was added to deploy.yml: a gate built on a
-  # command that says "yes" about a permission the deploy does not have is a fail-open
-  # gate, and this card has produced five of those. Use --subresource, or read this file.
-  - apiGroups: [""]
-    resources: ["pods/exec"]
-    resourceNames: ["tappa-postgres-0"]
-    verbs: ["create"]
+  # 🔴 NO pods/exec ANY MORE (2026-12-11). Until then this file granted `create` on
+  # pods/exec, scoped by resourceNames to ["tappa-postgres-0"], for ONE step: the db-role gate
+  # ran psql by `kubectl exec -i statefulset/tappa-postgres` (backlog T44 opened over its
+  # absence, and chose the grant over "a short-lived Job instead of an exec" because the Job
+  # removed no privilege and added a password path). Since the server plan's Faz 2 the
+  # database is db1 (10.0.0.20:5432), the StatefulSet is gone and there is no pod to exec
+  # into; the gate's SQL runs from deploy/k8s/36-db-role-check-job.yaml, which the jobs rule
+  # below already covers, and its owner DSN takes the migration Job's secretKeyRef path. So
+  # the grant is removed: a shell into a pod of this namespace is no longer something this
+  # identity can open at all.
+  # ⚠️ TO SEE THAT IN THE CLUSTER, `kubectl auth can-i create pods/exec` IS THE WRONG
+  # QUESTION: the slash form collapses to the parent resource and answers "yes" for any
+  # subresource, even a nonsense one (measured, kubectl v1.36.1 / k3s v1.35.4 -- deploy/README.md,
+  # limit 17). Ask `kubectl auth can-i create pods --subresource=exec --as=<sa> -n tappa` ->
+  # no, or read `kubectl auth can-i --list`.
 
-  # STEPS "Apply configuration and database" and "Roll out the server":
+  # STEP "Roll out the server":
   #   apply -> get + create/patch ; rollout status -> list + watch
+  # (statefulsets left this rule on 2026-12-11: the deploy applies no StatefulSet and waits
+  # for none since 10-postgres.yaml left the deploy path -- the database is db1.)
   #
   # 🔴 `watch` IS LOAD-BEARING AND ITS ABSENCE IS FAIL-OPEN, WHICH IS WHY IT IS
   # SPELLED OUT. Measured three ways on a healthy, finished rollout:
@@ -232,11 +208,15 @@ rules:
   # The middle row is the dangerous one: a gate that reports success because it never
   # observed the thing it claims to have waited for.
   - apiGroups: ["apps"]
-    resources: ["deployments", "statefulsets"]
+    resources: ["deployments"]
     verbs: ["get", "list", "watch", "create", "patch"]
 
   # STEP "Migrate": delete the previous Job (its pod template is immutable), apply this
   # commit's, then poll `.status.succeeded` / `.status.failed`.
+  # STEP "Gate — db-role" (since 2026-12-11) does the same to tappa-db-role-check
+  # (36-db-role-check-job.yaml): delete --wait=true, apply (a GET that 404s, then create),
+  # poll, and a final delete --wait=false. The same three verbs; the finalizer note below
+  # holds for that Job too.
   # `delete` does not need `pods: delete`: the Job's pods are removed by the garbage
   # collector through their owner reference. Measured — the sandbox identity has no
   # pod-delete permission at all and `kubectl delete job --wait=true` still returned 0.
@@ -278,7 +258,7 @@ rules:
     resources: ["ingresses"]
     verbs: ["get", "list", "create", "patch"]
 
-  # STEP "Apply configuration and database" (12-networkpolicy.yaml). Nothing lists or
+  # STEP "Apply configuration" (12-networkpolicy.yaml). Nothing lists or
   # watches it, so nothing more than apply needs.
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]

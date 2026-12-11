@@ -1,0 +1,180 @@
+# Tappa — the db-role gate's query, run as a short-lived Job (2026-12-11, db1).
+#
+# 🔴 WHY THIS FILE EXISTS. The gate "the running server must not be connected as the migration
+# role" (scripts/verify-deployment.sh db-role, check_db_role) used to `kubectl exec` psql inside
+# statefulset/tappa-postgres. Since the server plan's Faz 2 the database is NOT in the cluster:
+# it is db1, 10.0.0.20:5432 (#53 pointed the server's and the migration Job's wait-for-postgres
+# at it), and the StatefulSet is scaled to 0 and goes away. An exec into a pod that does not
+# exist cannot run the query, so the gate would answer "did not run" (exit 2) on every deploy.
+# The same SQL now runs from this Job, over the network, as the OWNER.
+#
+# ⚠️ THE TRADE 01-rbac.yaml USED TO REJECT, AND WHY IT IS TAKEN NOW. 01-rbac.yaml once
+# eliminated exactly this shape (a Job instead of an exec) because it removed no privilege and
+# routed the password through a new path. Both halves changed: there is no database pod left to
+# exec into, and `pods/exec` is REMOVED from the deploy identity with this file. The password
+# takes the path the migration Job's already takes -- a secretKeyRef the kubelet resolves, never
+# a value in this file, in the workflow or in an argument (see the container's comments).
+#
+# WHO APPLIES IT: scripts/verify-deployment.sh db-role (deploy.yml's "Gate — the running server
+# must not be connected as the migration role"), delete-then-apply like 30-migrate-job.yaml, and
+# deletes it again once it has read the result. Applied by hand it runs the check once; its log
+# says what the gate would say (the script does the judging, see check_db_role).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  # A FIXED NAME, deleted and re-created by the script: 30-migrate-job.yaml's reason (a Job's
+  # pod template is immutable; one name keeps this file applicable by hand).
+  name: tappa-db-role-check
+  namespace: tappa
+  labels:
+    app.kubernetes.io/name: tappa
+    app.kubernetes.io/component: db-role-check
+spec:
+  # ONE attempt. A retry would be a second pod whose connection is just as much "the gate's own"
+  # as the first; a transient failure is the script's "did not run" (exit 2, never a pass), and
+  # a re-run of the deploy is the retry.
+  backoffLimit: 0
+  # Longer than the in-pod wait below (20 tries of at most 3 + 2 s), shorter than the script's
+  # own patience (check_db_role polls for 180 s): a Job that cannot finish is FAILED by the API
+  # server, and the script reads that as "did not run".
+  activeDeadlineSeconds: 150
+  # The script deletes it after reading it; this is the backstop when the script dies first.
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tappa
+        app.kubernetes.io/component: db-role-check
+    spec:
+      restartPolicy: Never
+      # It calls no Kubernetes API (audit B10, as 30-migrate-job.yaml).
+      automountServiceAccountToken: false
+      # The migration Job's placement (30-migrate-job.yaml): db1's node, tier=prod and its taint,
+      # so this pod reaches 10.0.0.20:5432 from where the migration Job does -- whatever db1's
+      # pg_hba admits for the one admits for the other.
+      nodeSelector:
+        tier: prod
+      tolerations:
+        - key: tier
+          operator: Equal
+          value: prod
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: db-role
+          # The wait-for-postgres initContainers' image and pin (30-migrate-job.yaml, 20-app.yaml):
+          # the shipped images are FROM scratch, so psql comes from here. Public, so no pull secret;
+          # already on the node because both pod specs above need it.
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          env:
+            # 🔴 THE MIGRATION JOB'S OWNER DSN, THE SAME SECRET AND KEY (30-migrate-job.yaml's
+            # GOOSE_DBSTRING) -- no new secret. Resolved by the kubelet; its value is in no file, no
+            # workflow line and no argument.
+            - name: TAPPA_DB_ROLE_CHECK_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: tappa-secrets
+                  key: DATABASE_MIGRATE_URL
+          # 🔴 THE PASSWORD NEVER BECOMES AN ARGUMENT (CLAUDE.md §4.7, 30-migrate-job.yaml's
+          # GOOSE_DBSTRING note). `psql -d "$DSN"` would put it into psql's argv, readable by `ps`
+          # in this pod. libpq reads a password from PGPASSWORD, but it does NOT expand a URI held
+          # in PGDATABASE (only the dbname ARGUMENT is expanded), so the DSN is split here, with
+          # shell parameter expansion (no process sees it): psql gets the URI WITHOUT the password
+          # as its argument and the password, percent-decoded, in PGPASSWORD. The split follows
+          # libpq's own URI rule: the userinfo ends at the FIRST '@' and must hold a ':'. The
+          # decode is awk reading stdin -- never awk -v, which would be an argument again. Nothing
+          # here prints the DSN, the password or the argument-free URI's userinfo.
+          # Exit codes this container gives the script: psql's own (0 both queries ran; 1, 2 a
+          # connection that failed; 3 a statement that failed under ON_ERROR_STOP), 64 the DSN
+          # could not be split, 65 the database never answered pg_isready. The script judges
+          # by the two marker rows below AND this code; any disagreement is "did not run".
+          # (No backslash anywhere in this script: pin (c) refuses one in a manifest -- hence the
+          # marker rows are SELECTs, not psql meta-commands.)
+          command:
+            - sh
+            - -cu
+            - |
+              dsn=${TAPPA_DB_ROLE_CHECK_DSN:-}
+              case $dsn in
+                postgres://*) scheme=postgres ;;
+                postgresql://*) scheme=postgresql ;;
+                *) echo "db-role-check: the owner DSN is not a postgres:// URI; nothing was asked" >&2; exit 64 ;;
+              esac
+              rest=${dsn#*://}
+              case $rest in
+                *@*) ;;
+                *) echo "db-role-check: the owner DSN carries no user and password; nothing was asked" >&2; exit 64 ;;
+              esac
+              userinfo=${rest%%@*}
+              target=${rest#*@}
+              case $userinfo in
+                */* | *'?'*) echo "db-role-check: the owner DSN's first '@' is not in its userinfo; nothing was asked" >&2; exit 64 ;;
+                ?*:?*) ;;
+                *) echo "db-role-check: the owner DSN carries no user or no password; nothing was asked" >&2; exit 64 ;;
+              esac
+              case $target in
+                *password=*) echo "db-role-check: the owner DSN carries a password parameter; it would be an argument, so nothing was asked" >&2; exit 64 ;;
+              esac
+              user=${userinfo%%:*}
+              if ! PGPASSWORD=$(printf '%s' "${userinfo#*:}" | awk '
+                BEGIN { h = "0123456789abcdef"; bad = 0 }
+                {
+                  if (NR > 1) bad = 1
+                  s = $0; o = ""
+                  while (length(s) > 0 && !bad) {
+                    c = substr(s, 1, 1)
+                    if (c != "%") { o = o c; s = substr(s, 2) }
+                    else if (length(s) < 3) { bad = 1 }
+                    else {
+                      a = index(h, tolower(substr(s, 2, 1))); b = index(h, tolower(substr(s, 3, 1)))
+                      if (a == 0 || b == 0 || (a == 1 && b == 1)) { bad = 1 }
+                      else { o = o sprintf("%c", (a - 1) * 16 + b - 1); s = substr(s, 4) }
+                    }
+                  }
+                }
+                END { if (bad || NR != 1) exit 1; printf "%s", o }'); then
+                echo "db-role-check: the owner DSN's password is not valid percent-encoding; nothing was asked" >&2
+                exit 64
+              fi
+              export PGPASSWORD
+              conn="$scheme://$user@$target"
+              unset dsn rest userinfo TAPPA_DB_ROLE_CHECK_DSN
+              # 30-migrate-job.yaml's wait, kept short: the in-cluster NetworkPolicy race (T41) is
+              # gone with the in-cluster database, but a dial that loses a moment's race must not
+              # turn the gate red.
+              tries=0
+              until pg_isready -d "$conn" -t 3 >/dev/null 2>&1; do
+                tries=$((tries + 1))
+                if [ "$tries" -ge 20 ]; then
+                  echo "db-role-check: the database did not answer pg_isready in 20 tries; nothing was asked" >&2
+                  exit 65
+                fi
+                sleep 2
+              done
+              # ONE session, so `pid <> pg_backend_pid()` excludes this Job's own connection from
+              # both queries (a second session could still see the first one's exiting backend).
+              # The marker rows are printed only if the statement before them ran (ON_ERROR_STOP).
+              exec psql -X -v ON_ERROR_STOP=1 -At -d "$conn" <<'SQL'
+              SELECT usename || ' from ' || host(client_addr) FROM pg_stat_activity WHERE datname = current_database() AND client_addr IS NOT NULL AND pid <> pg_backend_pid() AND usename NOT IN ('tappa_app', 'tappa_operator');
+              SELECT 'db-role-check:offender-query-ran';
+              SELECT usename, count(*) FROM pg_stat_activity WHERE datname = current_database() AND client_addr IS NOT NULL AND pid <> pg_backend_pid() GROUP BY 1;
+              SELECT 'db-role-check:summary-query-ran';
+              SQL
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
