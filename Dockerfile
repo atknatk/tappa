@@ -73,7 +73,9 @@
 # crashes an HTTP/1 server; govulncheck reports it as called from the server path; fixed in
 # 1.26.11; backlog T288). Index digest of golang:1.26.11-bookworm on Docker Hub, measured
 # 2026-11-11 (lists linux/amd64, GOLANG_VERSION=1.26.11). CI and deploy.yml pin the same version.
-ARG GO_IMAGE=golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0
+# 2026-12-11: 1.26.11 -> 1.26.12 for GO-2026-7052/7051 (net/http). Index digest of
+# golang:1.26.12-bookworm on Docker Hub, measured 2026-12-11 (docker buildx imagetools inspect).
+ARG GO_IMAGE=golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
 
 # ---------------------------------------------------------------------- build --
 FROM ${GO_IMAGE} AS build
