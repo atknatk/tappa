@@ -94,7 +94,7 @@ func trimmedCode(s workflowStep) []string {
 //
 // MUTANT (measured, OPS-2): `environment: production` deleted; APP_IMAGE set back to
 // docker.io/atknatk/tappa; the access gate moved after "Install kubectl"; the logout deleted; the
-// pull-Secret preflight moved after "Apply configuration and database"; `if: always()` on the
+// pull-Secret preflight moved after "Apply configuration"; `if: always()` on the
 // access gate; a `DOCKERHUB_TOKEN` secret added to the login -> each red.
 func TestPackaging_TheDeployPushesToThePrivateRegistry(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "deploy.yml"))
@@ -183,7 +183,7 @@ func TestPackaging_TheDeployPushesToThePrivateRegistry(t *testing.T) {
 	}
 	app, pull := stepIndex(t, steps, appSecretStep), stepIndex(t, steps, pullSecretStep)
 	surface := slices.IndexFunc(steps, func(s workflowStep) bool { return s.id == "opsurface" })
-	apply := stepIndex(t, steps, "Apply configuration and database")
+	apply := stepIndex(t, steps, "Apply configuration")
 	if pull != app+1 || surface < 0 || pull >= surface || pull >= apply {
 		t.Errorf("the application Secret's preflight %d, the pull Secret's %d, operator-surface %d, the first apply %d: "+
 			"want the pull Secret's right after the application Secret's and before anything else is applied", app, pull, surface, apply)

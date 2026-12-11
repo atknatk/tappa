@@ -272,7 +272,8 @@ func TestPackaging_TheDeployCarriesNoContinueOnError(t *testing.T) {
 // scriptRig runs scripts/verify-deployment.sh with stub `kubectl`, `curl`, `sleep`, `tailscale`
 // and `timeout` first on PATH. The stubs record every call and answer from files in dir:
 // kubectl by the resource it is asked about (secret harbor-pull — OPS-2's pull-secret mode, key
-// "pullsecret" — any other secret, ingress, exec, config view; KEY.err, when present, goes to
+// "pullsecret" — any other secret, ingress, config view, and the db-role gate's check Job:
+// "jobdelete", "jobapply", "jobstate", "jobpod", "joblogs"; KEY.err, when present, goes to
 // stderr), curl by URL —
 // each, when a sequence is set, by the call's number — and sleep returns at once, recording its
 // argument, so the probe's real default pause is exercised without waiting. tailscale and
@@ -289,7 +290,11 @@ case " $* " in
   *" secret harbor-pull "*) key=pullsecret ;;
   *" secret "*) key=secret ;;
   *" ingress "*) key=ingress ;;
-  *" exec "*) key=exec; cat >/dev/null ;;
+  *" delete job "*) key=jobdelete ;;
+  *" apply -f "*) key=jobapply ;;
+  *" get job "*) key=jobstate ;;
+  *" get pod "*) key=jobpod ;;
+  *" logs "*) key=joblogs ;;
   *" config view "*) key=config ;;
   *) echo "stub kubectl: unexpected call: $*" >&2; exit 97 ;;
 esac
@@ -824,8 +829,9 @@ func TestVerifyDeployment_TheSecretCallScanClassifiesEveryShape(t *testing.T) {
 // api-host (M11, merged in API-13b), redirect-hosts (T261), db-role, all, T134's kubeconfig-server and tailnet (with
 // the stub tailscale, and for "no CLI" a PATH without any tailscale), and an unknown one — is
 // run against the stub kubectl through every branch
-// (each pass, VIOLATION, UNCHECKED, notice and warning; the 404 loop's end; db-role's two
-// "did not run" exits), and the stub records every argv. PART I — the runs, then two
+// (each pass, VIOLATION, UNCHECKED, notice and warning; the 404 loop's end; db-role's "did not
+// run" exits, its check Job's among them — 2026-12-11, the gate no longer execs), and the stub
+// records every argv. PART I — the runs, then two
 // readings: every recorded call whose arguments mention a secret (any case) is exactly
 // `-n <ns> describe secret tappa-secrets` (CONTROL: at least one is), whatever spelling
 // produced it; and every annotation the script can print (each `echo "::error::…"`,
@@ -896,8 +902,8 @@ func TestVerifyDeployment_EveryBranchTouchesTheSecretOnlyByDescribe(t *testing.T
 		rig.set("secret.out", on)
 		rig.set("ingress.out", "")
 		rig.set("pullsecret.out", pullSecretAnswer(authsFor(harborRegistry, `{"auth":"eDp5"}`)))
-		rig.clear("secret.rc", "ingress.rc", "exec.out", "exec.rc", "exec.1.out", "exec.1.rc", "exec.2.out", "exec.2.rc",
-			"pullsecret.rc", "pullsecret.err")
+		rig.clear("secret.rc", "ingress.rc", "pullsecret.rc", "pullsecret.err")
+		rig.dbRoleHealthy()
 	}
 	pullFails := func(errText string) {
 		rig.set("pullsecret.rc", "1")
@@ -945,14 +951,19 @@ func TestVerifyDeployment_EveryBranchTouchesTheSecretOnlyByDescribe(t *testing.T
 			rig.curlAnswer(redirAsk(redirHosts[0]), "HTTP/2 301 \r\nlocation: https://"+base.Host+"\r\n\r\n", "0")
 		}, []string{"redirect-hosts"}},
 		{"db-role: pass", func() {}, []string{"db-role", ns}},
-		{"db-role: an offender", func() { rig.set("exec.out", "tappa_owner from 10.42.0.9\n") }, []string{"db-role", ns}},
-		{"db-role: the query does not run", func() { rig.set("exec.rc", "3") }, []string{"db-role", ns}},
-		{"db-role: the summary does not run", func() {
-			rig.set("exec.1.out", "")
-			rig.set("exec.1.rc", "0")
-			rig.set("exec.2.out", "")
-			rig.set("exec.2.rc", "3")
+		{"db-role: an offender", func() {
+			rig.set("joblogs.out", dbRoleLog("tappa_owner from 10.42.0.9\n", "tappa_app|1\ntappa_owner|1\n", true, true))
 		}, []string{"db-role", ns}},
+		{"db-role: the query does not run", func() { rig.dbRoleJobEnded("3", "ERROR:  permission denied\n") }, []string{"db-role", ns}},
+		{"db-role: the summary does not run", func() {
+			rig.dbRoleJobEnded("3", dbRoleLog("", "ERROR:  column does not exist\n", true, false))
+		}, []string{"db-role", ns}},
+		{"db-role: the previous Job cannot be deleted", func() { rig.set("jobdelete.1.rc", "1") }, []string{"db-role", ns}},
+		{"db-role: the Job cannot be created", func() { rig.set("jobapply.rc", "1") }, []string{"db-role", ns}},
+		{"db-role: the Job never finishes", func() { rig.set("jobstate.out", "/") }, []string{"db-role", ns}},
+		{"db-role: the Job failed with no exit code", func() { rig.dbRoleJobEnded("", "") }, []string{"db-role", ns}},
+		{"db-role: the log cannot be read", func() { rig.set("joblogs.rc", "1") }, []string{"db-role", ns}},
+		{"db-role: the exit code contradicts the markers", func() { rig.set("jobpod.out", "db-role=2;") }, []string{"db-role", ns}},
 		{"kubeconfig-server: pass", func() {}, []string{"kubeconfig-server", "10.43.0.1", "443"}},
 		{"kubeconfig-server: no current context", func() { rig.set("config.1.rc", "1") }, []string{"kubeconfig-server", "10.43.0.1", "443"}},
 		{"kubeconfig-server: proxy-url unreadable", func() { rig.set("config.2.rc", "1") }, []string{"kubeconfig-server", "10.43.0.1", "443"}},
@@ -993,7 +1004,7 @@ func TestVerifyDeployment_EveryBranchTouchesTheSecretOnlyByDescribe(t *testing.T
 			rig.set("secret.out", off)
 			rig.set("ingress.out", both)
 			rig.curlAnswers(opRoot, product)
-			rig.set("exec.rc", "3")
+			rig.dbRoleJobEnded("2", "psql: error: connection to server failed\n")
 			kubeconfig("https://144.76.158.60:6443", "", "")
 			rig.curlAnswers(apiGuide, timeout)
 		}, []string{"all"}},
@@ -1198,7 +1209,8 @@ func TestVerifyDeployment_AllRunsEveryGate(t *testing.T) {
 		rig.set("secret.out", describeOutput(map[string]int{hostVar: 14}, ""))
 		rig.set("ingress.out", "ingress.networking.k8s.io/tappa-operator\n")
 		rig.set("pullsecret.out", pullSecretAnswer(authsFor(harborRegistry, `{"auth":"Y2FuYXJ5"}`)))
-		rig.clear("secret.rc", "ingress.rc", "exec.out", "exec.rc", "pullsecret.rc", "pullsecret.err")
+		rig.clear("secret.rc", "ingress.rc", "pullsecret.rc", "pullsecret.err")
+		rig.dbRoleHealthy()
 	}
 	// pull-secret (OPS-2) is the last word; every row but its own two leaves it passing, and
 	// those two replace it with withPull.
@@ -1299,15 +1311,15 @@ func TestVerifyDeployment_AllRunsEveryGate(t *testing.T) {
 		}
 		var kinds []string
 		for _, c := range rig.kubectlCalls() {
-			for _, k := range []string{"secret", "ingress", "exec", "view"} {
+			for _, k := range []string{"secret", "ingress", "logs", "view"} {
 				if slices.Contains(c, k) {
 					kinds = append(kinds, k)
 				}
 			}
 		}
-		if !slices.Contains(kinds, "secret") || !slices.Contains(kinds, "exec") || !slices.Contains(kinds, "view") {
-			t.Errorf("%s: kubectl calls %v; want the operator-surface read, the db-role exec and the kubeconfig-server "+
-				"config view", tc.name, kinds)
+		if !slices.Contains(kinds, "secret") || !slices.Contains(kinds, "logs") || !slices.Contains(kinds, "view") {
+			t.Errorf("%s: kubectl calls %v; want the operator-surface read, the db-role check Job's log and the "+
+				"kubeconfig-server config view", tc.name, kinds)
 		}
 		if _, err := os.Stat(filepath.Join(rig.dir, "tailscale.calls")); err == nil {
 			t.Errorf("%s: `all` called tailscale; the tailnet gate is not part of it", tc.name)
