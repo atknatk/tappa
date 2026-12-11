@@ -4,7 +4,8 @@
 -- comparison of empty tables proves little: section 6 (the punch feed's counters) only has something
 -- to judge where a tenant has a counter that moved, and the row counts only bite where there are rows.
 -- test/fixtures/seed.sql is master data and writes none of the append-only tables (its header says
--- why), so this file puts at least one row into each of the twelve append-only tables
+-- why) but the unit history's starting rows of its own employees (M17-08), so this file puts at least one
+-- row into each of the thirteen append-only tables
 -- pg-restore-verify.sh's trunc_tables names, and moves one tenant's feed counter, the way the product
 -- writes them: transactions through the punch_feed trigger (punch_events and feed_counters are never
 -- written here by hand), a review through its validation trigger, a claim and its decision through
@@ -106,6 +107,15 @@ INSERT INTO billing_periods (tenant_id, period_month, period_from, period_to, ti
 VALUES ('c4a10000-0000-4000-8000-000000000001', date '2026-10-01', timestamptz '2026-09-30 22:00:00+00',
         timestamptz '2026-10-31 23:00:00+00', 'Europe/Malta', 'founding', true, 1, 1.50,
         'c4a10000-0000-4000-8000-000000000041');
+
+-- The unit history (00127, M17-08): the cook's starting row, the way the migration's backfill and the
+-- seed write it -- source 'backfill', no writer (a panel row needs the transaction's verified actor, which
+-- only the product's one helper marks), from the Monday of the week the employee row was created in.
+INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, department_id, effective_from, source)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id,
+       date_trunc('week', e.created_at AT TIME ZONE t.timezone)::date, 'backfill'
+FROM employees AS e JOIN tenants AS t ON t.id = e.tenant_id
+WHERE e.id = 'c4a10000-0000-4000-8000-000000000031';
 
 -- The plan history (00097, T27), the way the product writes it: a plan change on tenants, and the
 -- tenants_plan_history trigger writes the tenant's first row (its founding plan, since signup) and

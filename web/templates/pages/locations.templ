@@ -94,6 +94,10 @@ templ AdminLocations(v LocationsView) {
 								// M17-03: the scope table's RESTRICT key. Nothing was removed; the
 								// sentence says who can clear the way, as "not-permitted" does.
 								<p>A manager's location scope still names this venue, so nothing was removed. An owner can take the venue out of that manager's scope, then remove it.</p>
+							case "venue-in-history", "department-in-history":
+								// M17-08: 00127's RESTRICT keys. Nothing was removed, and the sentence
+								// says it stays so: there is nothing to clear first.
+								<p>Someone's placement history names it, so nothing was removed. A venue or department that somebody was placed in is kept, even when nobody works there any more.</p>
 							case "not-permitted":
 								// 🔴 NOTHING IS WRONG WITH THE REQUEST OR THE ROW — the act is
 								// reserved. Saying "you cannot" without saying WHO can would leave
@@ -483,6 +487,8 @@ func problemVenueHeading(problem string) string {
 		return "It is not empty any more"
 	case "venue-in-scope":
 		return "It is in a manager's scope"
+	case "venue-in-history", "department-in-history":
+		return "It is in someone's history"
 	case "not-permitted":
 		return "That is an owner's to remove"
 	case "confirm-required", "confirm-stale":

@@ -281,7 +281,10 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		// 🔴 THE ACTOR COMES FROM THE SIGNED SESSION. There is no field on this form for
 		// it and there could not be: audit_log.actor_id may only hold an admin resolved
 		// from a cookie, never a value a request supplied.
-		ActorID:      id.Admin.AdminUserID,
+		ActorID: id.Admin.AdminUserID,
+		// M17-08: the verified session itself (only Verify makes an adminauth.Actor) --
+		// the first unit row names it as its writer.
+		Actor:        id.Admin.Actor(),
 		FullName:     posted.FullName,
 		Role:         posted.Role,
 		Email:        posted.Email,
@@ -767,6 +770,7 @@ func (a *AdminAuth) employeeMove(w http.ResponseWriter, r *http.Request) {
 		TenantID:     id.TenantID(),
 		EmployeeID:   employeeID,
 		ActorID:      id.Admin.AdminUserID,
+		Actor:        id.Admin.Actor(), // M17-08: a unit row's writer
 		LocationID:   locationID,
 		DepartmentID: departmentID,
 	})

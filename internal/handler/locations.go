@@ -148,6 +148,10 @@ var (
 		// nothing was added while the manager looked, and what to do is different -- an
 		// owner takes the venue out of that scope first.
 		"venue-in-scope",
+		// "venue-in-history" / "department-in-history" — an employee's dated unit history names the row
+		// (M17-08, 00127's ON DELETE RESTRICT keys). Separate words again: nothing was added while the
+		// manager looked, and unlike a scope nothing can clear the way -- a unit seen in history stays.
+		"venue-in-history", "department-in-history",
 		// "not-permitted" — the admin is not an owner. It is a SEPARATE word from every
 		// refusal above because nothing is wrong with the request or the row: the act
 		// itself is reserved (user decision, 2026-08-09).

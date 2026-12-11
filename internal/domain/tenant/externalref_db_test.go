@@ -152,7 +152,7 @@ func TestStaffDB_AnAddressLeftByADeactivatedPersonIsFree(t *testing.T) {
 	f.setStoredEmail(t, f.tenantID, f.employeeID, address)
 
 	add := func(name, email string) (Person, error) {
-		return f.staff.Add(ctx, AddCommand{TenantID: f.tenantID, ActorID: f.actorID, FullName: name, Email: email, LocationID: f.locationID})
+		return f.staff.Add(ctx, AddCommand{TenantID: f.tenantID, ActorID: f.actorID, Actor: f.actor(), FullName: name, Email: email, LocationID: f.locationID})
 	}
 	if _, err := add("Joe Camilleri", address); !errors.Is(err, ErrEmailTaken) {
 		t.Errorf("adding a person with a LIVE colleague's address answered %v, want ErrEmailTaken", err)

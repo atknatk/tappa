@@ -236,6 +236,9 @@ var opAtVersionSkips = map[int]string{
 		"NOT VALID under ACCESS EXCLUSIVE on employees",
 	126: "the two scope-widening arms on admin_users and admin_user_scopes (M17-05) -- no operator object; its Down " +
 		"drops the two triggers and their functions",
+	127: "employee_unit_assignments, its append-only triggers and its actor check (M17-08) -- no operator object; its " +
+		"Down takes ACCESS EXCLUSIVE on the table, employees, locations, departments, admin_users and tenants (the " +
+		"DROP's keys) and refuses while a panel row exists -- rows the staff domain's tests commit",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

@@ -1473,3 +1473,42 @@ SELECT EXISTS (
       AND a.target = @employee_target::text
       AND a.at > now() - make_interval(secs => @window_seconds::int)
 ) AS recent;
+
+-- name: InsertEmployeeUnitAssignment :one
+-- One dated row of the person's home-unit history (M17-08, migration 00127): the unit the employees row
+-- holds NOW, from @effective_from (a Monday the caller worked out in the business's zone --
+-- internal/domain/tenant's writer). Written in the same transaction as CreateEmployee or MoveEmployee, right
+-- after it, so the pair copied here is the pair that statement just validated (the department belongs to the
+-- venue); nothing a request supplied is the unit.
+--
+-- A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows: an API-managed employee, K-14, is unit-less). The
+-- panel never writes such a person, so the writer reads zero rows as a fault.
+--
+-- created_by IS THE TRANSACTION'S ACTOR, and 00127's trigger refuses anything else (42501); source is not
+-- named -- tappa_app cannot write it, and its DEFAULT is 'panel'. id and created_at are the database's.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, and that row is
+-- matched by @tenant_id as a top-level conjunct, on top of RLS and the composite keys.
+INSERT INTO employee_unit_assignments (
+    tenant_id, employee_id, location_id, department_id, effective_from, created_by
+)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id, @effective_from::date, @created_by::uuid
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @employee_id
+  AND e.location_id IS NOT NULL
+RETURNING id, location_id, department_id, effective_from, created_at;
+
+-- name: ListEmployeeUnitAssignmentsUpTo :many
+-- The rows the unit resolver chooses from on day @as_of (M17-08): every row of the business already in force
+-- on that day (effective_from <= @as_of). internal/domain/tenant hands them, per employee, to
+-- internal/domain/workweek's Resolve -- the latest start, then the newest created_at, then the largest id --
+-- so the rule is written once; a week asks with its Monday, a month with its last day.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+-- employee_unit_assignments_tenant_employee_from_idx.
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = @tenant_id
+  AND a.effective_from <= @as_of::date
+ORDER BY a.employee_id, a.effective_from, a.created_at, a.id;

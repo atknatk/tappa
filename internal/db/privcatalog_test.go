@@ -272,7 +272,10 @@ SELECT line FROM (
 // SELECT, INSERT, a column-listed UPDATE, no DELETE; no other role -- the two ops roles are taken back
 // where they exist) and employee_pay_periods (SELECT, INSERT, UPDATE (pay_type, end_date) -- a start never
 // moves, no DELETE); 00124 adds employees columns that tappa_app's table-level grant already covers (no
-// line moves); 00126 -- M17-05 -- added the two INVOKER scope-widening arms (execute=- both)
+// line moves); 00126 -- M17-05 -- added the two INVOKER scope-widening arms (execute=- both); 00127 --
+// M17-08 -- added employee_unit_assignments (the RLS five, append-only for every role: tappa_app SELECT every
+// column, INSERT six -- never id, source or created_at --, no UPDATE, DELETE or TRUNCATE; no other role) and
+// its INVOKER actor-check trigger function (execute=-)
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -368,6 +371,8 @@ column employee_pay_periods tappa_app UPDATE pay_type,end_date
 column employee_personal_details tappa_app INSERT employee_id,tenant_id,nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled
 column employee_personal_details tappa_app SELECT employee_id,tenant_id,nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled
 column employee_personal_details tappa_app UPDATE nickname,gender,birth_date,nationality,id_card_number,passport_number,address,phone_primary,phone_secondary,greeting_language,greetings_enabled
+column employee_unit_assignments tappa_app INSERT tenant_id,employee_id,location_id,department_id,effective_from,created_by
+column employee_unit_assignments tappa_app SELECT id,tenant_id,employee_id,location_id,department_id,effective_from,source,created_by,created_at
 column employees tappa_feedwriter SELECT id,tenant_id,external_ref,employee_code
 column employees tappa_holdingdefiner SELECT id,tenant_id,full_name,status,external_ref,employee_code,first_name,last_name,updated_at
 column employees tappa_opdefiner SELECT tenant_id,status,activated_at,deactivated_at
@@ -501,6 +506,7 @@ function admin_users_widening_needs_an_owner() owner=tappa_owner definer=false e
 function api_keys_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_devices_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_request_nonces_consumption_is_one_way() owner=tappa_owner definer=false execute=-
+function employee_unit_assignments_name_the_actor() owner=tappa_owner definer=false execute=-
 function feed_open_counter() owner=tappa_feedwriter definer=true execute=tappa_feedwriter
 function holding_advance_tag_counter(character,integer) owner=tappa_holdingdefiner definer=true execute=tappa_app,tappa_holdingdefiner
 function holding_directory(timestamp with time zone,uuid) owner=tappa_holdingdefiner definer=true execute=tappa_app,tappa_holdingdefiner
@@ -644,6 +650,7 @@ rel departments r owner=tappa_owner rls=enable,force
 rel employee_invites r owner=tappa_owner rls=enable,force
 rel employee_pay_periods r owner=tappa_owner rls=enable,force
 rel employee_personal_details r owner=tappa_owner rls=enable,force
+rel employee_unit_assignments r owner=tappa_owner rls=enable,force
 rel employees r owner=tappa_owner rls=enable,force
 rel employment_type_labels r owner=tappa_owner rls=enable,force
 rel feed_counters r owner=tappa_owner rls=enable,force

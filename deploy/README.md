@@ -6215,6 +6215,64 @@ Kapsam satırı ekleyen bir elle iş aynı kalıbı `admin_user_scopes` ve `admi
 goose'ta kollar düşürüldükten sonra koşar; onlara bu yol gerekmez. Testlerdeki karşılığı
 `TestScopeArms_TheMaintenancePathDisablesOneArmAndChecksItIsBack`'tir.
 
+## M17-08 — tarihli birim geçmişi (00127)
+
+**Ne yapar.** `employee_unit_assignments` tablosunu (append-only, `tappa_forbid_mutation` owner için de) kurar ve lokasyonu dolu
+her çalışana bugünkü biriminden, satırının `created_at` haftasının Pazartesi'sinden (işletme diliminde) tek bir `backfill`
+satırı yazar. Lokasyonsuz (API'nin yönettiği, K-14) çalışan birimsiz kalır. Migration'ın son bloğu kapsama sorgusu 0 değilse
+**reddeder** (hiçbir şey değişmez).
+
+**Kilitler (ölçüldü, 2026-12-11).** Geri doldurma `employees`'ten yalnız okur; ama tablonun bileşik anahtarları `employees`,
+`locations`, `departments`, `admin_users` ve `tenants` üzerinde commit'e dek SHARE ROW EXCLUSIVE alır. Bu sürede o tabloların
+yazarları (aktivasyonun `UPDATE employees`'i, panel taşıması, giriş damgası) bekler; dokunuşun `FOR KEY SHARE`'i beklemez. Süre
+Up'ın süresidir: geliştirmede 36 çalışanla 13–20 ms, 4 022 çalışanla 31 ms, 50 036 sentetik çalışanla 1,1 sn. İlk ifade
+`lock_timeout = '1s'`: uzun bir işlemin arkasında kuyruk kurmaz, Job 55P03 ile düşer — *"Migration Job'ı `Failed` → rollout
+YAPILMAZ"*; trafik sakinken Job yeniden koşturulur.
+
+**Job log'undan oku (salt okuma).** Up bir NOTICE basar: *"migration 00127 (M17-08): N starting unit row(s) written; M employee(s)
+without a home venue (API-managed, K-14) stay without a unit"*. İki sayı da üretimin ölçümüdür (M17-02'nin 2. ölçümünün
+birimsiz yarısı) — plan M17-08'in kart düzeltmesine tarihiyle yazılır. Satır ad, kimlik ya da e-posta taşımaz.
+
+**Rollout penceresi (adlandırılmış bedel).** Migration rollout'tan önce koşar; o pencerede **eski** pod'un eklediği kişi başlangıç
+satırsız kalır, eski pod'un taşıması atama yazmaz. Rollout bittikten sonra, `tappa_owner` ile:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '1s';   -- employees sıcak tablodur: 1 sn'de vazgeç, kuyruk kurma
+-- (1) kapsama: lokasyonu dolu olup hiç satırı olmayan çalışan -- 0 beklenir
+SELECT count(*) FROM public.employees AS e
+ WHERE e.location_id IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM public.employee_unit_assignments AS a
+                    WHERE a.tenant_id = e.tenant_id AND a.employee_id = e.id);
+-- (2) yalnız (1) 0 değilse: migration'ın geri doldurma ifadesi, AYNI metin (NOT EXISTS'i onu tekrar koşulabilir yapar;
+--     kişi başına tek başlangıç satırı employee_unit_assignments_one_backfill_key ile de bağlı)
+INSERT INTO public.employee_unit_assignments (tenant_id, employee_id, location_id, department_id, effective_from, source)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id,
+       date_trunc('week', e.created_at AT TIME ZONE t.timezone)::date, 'backfill'
+FROM public.employees AS e JOIN public.tenants AS t ON t.id = e.tenant_id
+WHERE e.location_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM public.employee_unit_assignments AS a
+                   WHERE a.tenant_id = e.tenant_id AND a.employee_id = e.id);
+COMMIT;
+```
+
+Pencerede eski pod'un yaptığı bir **taşıma** bu ifadeyle düzelmez (kişinin zaten bir satırı vardır): bugünkü yerleşimi hiçbir
+satırda görünmeyen çalışan sayısı salt okuma ile okunur ve kişinin bir sonraki panel taşıması ya da M17-06'nın ekranı onu kapatır;
+elle panel satırı yazılmaz (panel satırı işlemin doğrulanmış aktörünü ister):
+
+```sql
+SELECT e.tenant_id, count(*) FROM public.employees AS e
+ WHERE e.location_id IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM public.employee_unit_assignments AS a
+                    WHERE a.tenant_id = e.tenant_id AND a.employee_id = e.id
+                      AND a.location_id = e.location_id AND a.department_id IS NOT DISTINCT FROM e.department_id)
+ GROUP BY e.tenant_id;
+```
+
+**Geri alma.** `Down` panel satırı (bir eklemenin ya da taşımanın tarihli satırı) varken reddeder: o satırlar bir yöneticinin
+kararıdır ve geri yazılamaz. Tabloya düzeltme **yeni satırdır**; UPDATE/DELETE için bir bakım yolu yoktur ve yazılmaz. Geçmişte
+görünen bir lokasyon ya da departman silinemez (panel: *"It is in someone's history"*).
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI

@@ -56,6 +56,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -64,6 +65,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -297,6 +299,9 @@ type Staff struct {
 	// repeat check and the trail write (staffdeletion.go) -- a test's window for a concurrent
 	// request to reach the same check. nil in production.
 	afterDeletionChecked func(ctx context.Context)
+	// now is the server's clock the unit history's Mondays are worked out from (units.go), in the
+	// business's zone. time.Now in production; a test sets an instant.
+	now func() time.Time
 }
 
 // NewStaff wires it. A nil database or a nil trail is REFUSED rather than
@@ -315,7 +320,7 @@ func NewStaff(data Database, trail Trail, log *slog.Logger) (*Staff, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Staff{data: data, trail: trail, log: log}, nil
+	return &Staff{data: data, trail: trail, log: log, now: time.Now}, nil
 }
 
 // Person loads one employee for the action card.
@@ -359,6 +364,11 @@ type AddCommand struct {
 	// ActorID is the ADMIN doing the adding, from the signed panel session and NEVER
 	// from the request (requireActor's argument).
 	ActorID uuid.UUID
+	// Actor is the same admin as the verified panel session (adminauth.Actor in
+	// production; M17-08): the first unit row names it as its writer and the
+	// transaction marks it first. It must be TenantID's and ActorID's, or nothing is
+	// written (ErrNoCardActor).
+	Actor CardActor
 
 	// FullName is the only text that is REQUIRED, because full_name is the only one
 	// of the three that is NOT NULL.
@@ -395,6 +405,9 @@ type addDetail struct {
 	DepartmentID string `json:"department_id"`
 	HasEmail     bool   `json:"has_email"`
 	HasRole      bool   `json:"has_role"`
+	// UnitFrom is the Monday the first unit row counts from (M17-08), in the
+	// business's zone: the hire week's.
+	UnitFrom string `json:"unit_from"`
 	// Status is what the row was BORN with, read back from the database rather than
 	// assumed. It is the whole point of recording this act: 'invited' means the
 	// person still has to activate, and anything else here would be evidence that the
@@ -444,6 +457,9 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 	if err := requireActor(c.TenantID, c.ActorID); err != nil {
 		return Person{}, err
 	}
+	if err := unitActor(c.Actor, c.TenantID, c.ActorID); err != nil {
+		return Person{}, err
+	}
 	// A ZERO VENUE IS REFUSED HERE RATHER THAN SENT TO THE DATABASE, where it would
 	// match no location and come back as the same sentinel anyway. Doing it early
 	// keeps "the manager picked nothing" and "the manager picked something that is
@@ -459,7 +475,13 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 	}
 
 	var out Person
+	var unitFrom workweek.Date
 	err = s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// THE ACTOR IS NAMED FIRST (M17-08): 00127's trigger checks that the unit row's
+		// writer is the transaction's verified actor.
+		if err := c.Actor.Mark(ctx, tx); err != nil {
+			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
+		}
 		q := store.New(tx)
 		row, err := q.CreateEmployee(ctx, store.CreateEmployeeParams{
 			TenantID:     c.TenantID,
@@ -497,6 +519,22 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 			LocationID:   row.LocationID,
 			DepartmentID: row.DepartmentID,
 		}
+		// THE FIRST UNIT ROW, in this transaction (M17-08): from the hire week's
+		// Monday -- the add form carries no hire date, so this week's -- in the
+		// business's zone. The panel always places the people it adds, so no row is
+		// a fault, not a unit-less person.
+		today, err := s.businessToday(ctx, q, c.TenantID)
+		if err != nil {
+			return err
+		}
+		unitFrom = workweek.HireWeek(workweek.Date{}, today).Monday()
+		written, err := writeUnit(ctx, q, c.Actor, c.TenantID, row.ID, unitFrom)
+		if err != nil {
+			return err
+		}
+		if !written {
+			return errors.New("the new employee has no home venue to date a unit from")
+		}
 		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: c.TenantID,
 			ActorID:  &c.ActorID,
@@ -508,6 +546,7 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 				HasEmail:     email != nil,
 				HasRole:      role != nil,
 				Status:       row.Status,
+				UnitFrom:     unitFrom.String(),
 			},
 		}); err != nil {
 			return err
@@ -887,6 +926,10 @@ type MoveCommand struct {
 	TenantID   uuid.UUID
 	EmployeeID uuid.UUID
 	ActorID    uuid.UUID
+	// Actor is the same admin as the verified panel session (adminauth.Actor in
+	// production; M17-08): a unit row the move writes names it as its writer. It must
+	// be TenantID's and ActorID's, or nothing is written (ErrNoCardActor).
+	Actor CardActor
 	// LocationID is the destination venue. It is REQUIRED: a move places somebody,
 	// and the panel never takes a venue away (K-14's venue-less rows are API-managed;
 	// moving one gives it a home venue).
@@ -911,6 +954,9 @@ type moveDetail struct {
 	ToLocationID     string `json:"to_location_id"`
 	FromDepartmentID string `json:"from_department_id"`
 	ToDepartmentID   string `json:"to_department_id"`
+	// UnitFrom is the Monday the move's unit row counts from (M17-08): the next
+	// Monday in the business's zone. "" when the move wrote none (the same unit).
+	UnitFrom string `json:"unit_from"`
 }
 
 // Move re-places somebody and records it, in ONE transaction.
@@ -923,8 +969,18 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 	if err := c.validate(); err != nil {
 		return Person{}, err
 	}
+	if err := unitActor(c.Actor, c.TenantID, c.ActorID); err != nil {
+		return Person{}, err
+	}
 	var out Person
 	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// THE ACTOR IS NAMED FIRST (M17-08): a unit row's writer is the transaction's
+		// verified actor (00127's trigger). It takes no lock. ⚠️ M17-31: the week
+		// lock's unit advisory locks become this transaction's first LOCK, before the
+		// read below and MoveEmployee's row lock (the card's hand-off note).
+		if err := c.Actor.Mark(ctx, tx); err != nil {
+			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
+		}
 		q := store.New(tx)
 		before, err := q.GetPanelEmployeeForAction(ctx, store.GetPanelEmployeeForActionParams{
 			TenantID: c.TenantID,
@@ -960,6 +1016,25 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 		out.LocationID = row.LocationID
 		out.DepartmentID = row.DepartmentID
 
+		// THE DATED UNIT (M17-08): a changed unit counts from the NEXT Monday in the
+		// business's zone -- this week stays with the old unit (HR-REF §1.2.2). The
+		// same unit, or no venue (no unit), writes nothing.
+		var unitFrom workweek.Date
+		if row.LocationID != nil && !sameUnit(before.LocationID, before.DepartmentID, row.LocationID, row.DepartmentID) {
+			today, err := s.businessToday(ctx, q, c.TenantID)
+			if err != nil {
+				return err
+			}
+			from := workweek.TransferWeek(today).Monday()
+			written, err := writeUnit(ctx, q, c.Actor, c.TenantID, c.EmployeeID, from)
+			if err != nil {
+				return err
+			}
+			if written {
+				unitFrom = from
+			}
+		}
+
 		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: c.TenantID,
 			ActorID:  &c.ActorID,
@@ -970,6 +1045,7 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 				ToLocationID:     idText(row.LocationID),
 				FromDepartmentID: idText(before.DepartmentID),
 				ToDepartmentID:   idText(row.DepartmentID),
+				UnitFrom:         unitFrom.String(),
 			},
 		}); err != nil {
 			return err

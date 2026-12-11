@@ -30,6 +30,8 @@
   keskinleştirdiği yerleri adıyla yazar.
 - **M17-05 uygulama notu (2026-12-10).** En sonda: Q78 → (a) (`btree_gist`, kullanıcı kararı), Q75 → (c) ertelendi (kullanıcı
   kararı), kip/kapsam kolunun `WHEN` genişletmesi (orkestratör kararı) ve aktör işaretinin tasarımı.
+- **M17-08 uygulama notu (2026-12-11).** En sonda: tarihli birim geçmişi (append-only), yalnız başlangıç satırını yazan geri
+  doldurma (M17-02 ertelendi), panel satırını doğrulanmış aktöre bağlayan tetikleyici ve geçmişte görünen birimin silinemezliği.
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
@@ -858,4 +860,31 @@ Uygulama: `db/migrations/00123_add_the_employee_card_tables.sql`, `00124_add_the
    yükselten tek ifade. `admin_user_scopes_need_an_owner`: her `INSERT` satırında aktör sahip kümesinde değilse ya da `NEW.created_by`
    aktör değilse 42501. Kapsam satırı DELETE'i ve `all` → `locations` dışarıdadır (yalnız daraltır). Bakım yolu tek kolu kapatıp açar ve
    commit'ten önce `pg_trigger.tgenabled = 'O'`'yu ölçer (`deploy/README.md`).
+
+## M17-08 uygulama notu (2026-12-11)
+
+Uygulama: `db/migrations/00127_date_every_employees_home_unit.sql`, `db/queries/employees.sql` (`InsertEmployeeUnitAssignment`,
+`ListEmployeeUnitAssignmentsUpTo`), `internal/domain/tenant/units.go`, `staff.go` (`Add`, `Move`), `venue.go` (silme reddi). Kararın
+gövdesi (HR-REF §1.2.1 (4), §1.2.2, §1.2.5, §1.5/7; Ç1'in *"punch'ın iş günü haftasının Pazartesi'sindeki birim ataması"*) değişmedi;
+uygulamanın keskinleştirdiği yerler (ayrıntı, ölçümler ve testler: plan M17-08'in tarihli blokları):
+
+1. **Birim = `(location_id, department_id)` çifti; geçmiş append-only.** `employee_unit_assignments` her satırı *"bu Pazartesi'den
+   itibaren bu birim"* der (`effective_from` CHECK ile ISO Pazartesi). `tappa_forbid_mutation` UPDATE/DELETE'i owner için de,
+   TRUNCATE'i de reddeder (CLAUDE.md §4.3 ailesinin on üçüncü tablosu). Birimin satırları `ON DELETE RESTRICT` ile tutulur:
+   geçmişte görünen lokasyon ya da departman silinemez (HR-REF §1.1.3); panel bunu kendi cümlesiyle söyler.
+2. **Tek çözücü.** Bir gündeki birim `internal/domain/workweek`'in `Resolve`'udur (en geç başlangıç; eşitlikte en yeni `created_at`,
+   sonra en büyük `id`) — kişi başına, Go'da, SQL'de ikinci kopyası olmadan. Hafta Pazartesi'sinde, ay son takvim gününde okunur
+   (M17-09'un adlandırılmış bedeli: 06-29'dan geçerli taşıma bütün Haziran'ı taşır). `created_at` yalnız veritabanının
+   `clock_timestamp()`'idir (uygulama yazamaz).
+3. **Yazanlar ve aktör.** İlk satırı ekleme yazar (işe giriş haftasının — formda tarih olmadığı için bu haftanın — Pazartesi'si),
+   birim değiştiren taşıma sonraki Pazartesi'den bir satır yazar; ikisi de işletme diliminde ve aynı işlemde. Satırın yazarı
+   doğrulanmış panel aktörüdür: komutlar `Actor` (üretimde `adminauth.Actor`) taşır, işlem önce onu işaretler ve
+   `employee_unit_assignments_name_the_actor` panel satırının `created_by`'ını işaretle karşılaştırır (owner için de; M17-05 notu
+   madde 4–5'in deseni — işaret bir atıftır, Q84). `tappa_app` `source`'u yazamaz; aktörsüz `backfill` satırını yalnız sahip yazar
+   (migration, seed, runbook) — `CHECK ((source = 'panel') = (created_by IS NOT NULL))`.
+4. **Geri doldurma yalnız başlangıç satırı** (M17-02 ertelendi, kullanıcı kararı 2026-12-10): lokasyonu dolu her çalışan için
+   `created_at` haftasının Pazartesi'sinden bugünkü birim; lokasyonsuz (K-14) çalışan birimsiz kalır ve sayılır; kapsama sorgusu
+   migration'ın sonunda 0 değilse migration reddedilir. `employee.moved` geçmişi kurulmadı; sonraki bir kart ekleme yoluyla kurabilir,
+   yalnız kişinin ilk panel satırından önceki Pazartesi'lerde (planın kart düzeltmesi sınırları yazar).
+5. **`Down`** panel satırı varken reddeder; geri doldurma satırları Up ile yeniden yazılır.
 

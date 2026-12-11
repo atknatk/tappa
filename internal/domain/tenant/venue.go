@@ -625,6 +625,16 @@ var ErrVenueInManagerScope = errors.New("tenant: that venue is in a manager's lo
 // venueScopeKey is migration 00122's key from admin_user_scopes to locations.
 const venueScopeKey = "admin_user_scopes_location_fk"
 
+// ErrVenueInUnitHistory / ErrDepartmentInUnitHistory: an employee's dated unit history names the row
+// (M17-08, migration 00127's ON DELETE RESTRICT keys), so it cannot be deleted -- a unit seen in history
+// stays (HR-REF §1.1.3), even once nobody works there any more. Their own words, because the screen's
+// count does not read the history (M17-03's scope refusal set the precedent), and "something was added
+// while you were looking" would be false: the history was there all along, and it does not go away.
+var (
+	ErrVenueInUnitHistory      = errors.New("tenant: an employee's unit history names that venue")
+	ErrDepartmentInUnitHistory = errors.New("tenant: an employee's unit history names that department")
+)
+
 // Audit actions for removal. Same vocabulary shape as the four above.
 const (
 	ActionLocationDeleted   = "location.deleted"
@@ -843,6 +853,9 @@ func (v *Venues) DeleteVenue(ctx context.Context, c DeleteCommand) error {
 				if isConstraint(err, venueScopeKey) {
 					return ErrVenueInManagerScope
 				}
+				if isUnitHistoryKey(err, venueUnitHistoryKey) {
+					return ErrVenueInUnitHistory
+				}
 				return ErrVenueInUse
 			}
 			return fmt.Errorf("delete venue: %w", err)
@@ -891,6 +904,9 @@ func (v *Venues) DeleteDepartment(ctx context.Context, c DeleteCommand) error {
 				return ErrUnknownDepartment
 			}
 			if isForeignKeyViolation(err) {
+				if isUnitHistoryKey(err, departmentUnitHistoryKey) {
+					return ErrDepartmentInUnitHistory
+				}
 				return ErrDepartmentInUse
 			}
 			return fmt.Errorf("delete department: %w", err)

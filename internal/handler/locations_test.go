@@ -3143,6 +3143,51 @@ func TestVenueRemoval_TheRaceIsASentenceAndNotAFailure(t *testing.T) {
 	}
 }
 
+// TestVenueRemoval_AUnitInSomeonesHistoryIsItsOwnSentence (M17-08): the domain refusing a removal because
+// an employee's dated unit history names the venue or the department (00127's ON DELETE RESTRICT keys)
+// answers a sentence of its own -- the row stays, and nothing can clear the way -- not a 500, not the race's
+// "something was added" and not the scope's "an owner can take it out".
+func TestVenueRemoval_AUnitInSomeonesHistoryIsItsOwnSentence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		action string
+		err    error
+		word   string
+	}{
+		{"a venue in the history", venueDeleteHref, tenant.ErrVenueInUnitHistory, "venue-in-history"},
+		{"a department in the history", departmentDeleteHref, tenant.ErrDepartmentInUnitHistory, "department-in-history"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := twoVenues()
+			id, param := f.firstVenueID(), "venue"
+			if tc.action == departmentDeleteHref {
+				id, param = f.firstDepartmentID(), "department"
+			}
+			f.refs = map[uuid.UUID]tenant.References{id: {}} // the screen's count does not read the history
+			f.deleteErr = tc.err
+			b := venueBrowser(t, f)
+			armed := htmlOf(t, b.do(http.MethodGet, locationsHref+"?"+param+"="+id.String()+"&confirm=remove", nil))
+			token := confirmTokenFrom(t, armed)
+			rec := b.do(http.MethodPost, tc.action, url.Values{"id": {id.String()}, confirmField: {token}})
+			if rec.Code == http.StatusInternalServerError {
+				t.Fatal("a unit in someone's history answered 500")
+			}
+			loc := rec.Header().Get("Location")
+			if !strings.Contains(loc, "problem="+tc.word) {
+				t.Fatalf("redirected to %q, want the %s word", loc, tc.word)
+			}
+			body := htmlOf(t, b.do(http.MethodGet, loc, nil))
+			if !strings.Contains(body, "placement history names it, so nothing was removed") ||
+				!strings.Contains(body, "It is in someone&#39;s history") {
+				t.Errorf("the page does not say the history keeps the row:\n%s", body)
+			}
+			if strings.Contains(body, "no longer empty") || strings.Contains(body, "location scope") {
+				t.Error("the page tells another refusal's story for a unit in the history")
+			}
+		})
+	}
+}
+
 // TestVenueRemoval_AForeignIdIsRefused (§4.5). The sentence is TRUE here: the domain
 // really did look, and really found nothing in this business.
 func TestVenueRemoval_AForeignIdIsRefused(t *testing.T) {

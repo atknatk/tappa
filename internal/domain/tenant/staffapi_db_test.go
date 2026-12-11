@@ -580,7 +580,7 @@ func TestEmployeesPutDomain_ConcurrentNewRefOpensOneRow(t *testing.T) {
 func TestStaffAdd_TheNameRuleIsTheVenueRule(t *testing.T) {
 	f := newStaffFixture(t)
 	add := func(name string) (Person, error) {
-		return f.staff.Add(context.Background(), AddCommand{TenantID: f.tenantID, ActorID: f.actorID, FullName: name, LocationID: f.locationID})
+		return f.staff.Add(context.Background(), AddCommand{TenantID: f.tenantID, ActorID: f.actorID, Actor: f.actor(), FullName: name, LocationID: f.locationID})
 	}
 	for _, name := range []string{
 		"Ma\u0007ria", "Ma\u001bria", "Maria\tBorg", "Maria\u2028Borg", "Ma\u202eria", "Ma\u200bria", "Ma\u2060ria", "\u200dMaria",

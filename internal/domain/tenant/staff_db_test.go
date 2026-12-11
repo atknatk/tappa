@@ -27,6 +27,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // staffFixture is one tenant with two venues, one department and one employee, plus
@@ -47,6 +48,9 @@ type staffFixture struct {
 	foreignTenant   uuid.UUID
 	foreignVenue    uuid.UUID
 	foreignEmployee uuid.UUID
+	// foreignActorID is an admin of the other tenant (M17-08: a unit row's writer is a real
+	// admin of the row's business -- 00127's composite key).
+	foreignActorID uuid.UUID
 }
 
 func newStaffFixture(t *testing.T) *staffFixture {
@@ -74,11 +78,35 @@ func newStaffFixture(t *testing.T) *staffFixture {
 		tenantID: uuid.New(), locationID: uuid.New(), otherVenue: uuid.New(),
 		departmentID: uuid.New(), employeeID: uuid.New(), actorID: uuid.New(),
 		foreignTenant: uuid.New(), foreignVenue: uuid.New(), foreignEmployee: uuid.New(),
+		foreignActorID: uuid.New(),
 	}
 	f.seedTenant(t, f.tenantID, f.locationID, f.otherVenue, f.departmentID, f.employeeID)
 	f.seedTenant(t, f.foreignTenant, f.foreignVenue, uuid.New(), uuid.New(), f.foreignEmployee)
+	// M17-08: the actor is a real admin of its business -- a unit row names it as its writer (00127's
+	// (created_by, tenant_id) key). Before M17-08 the actor was only an audit_log id, which has no key.
+	f.seedAdmin(t, f.tenantID, f.actorID)
+	f.seedAdmin(t, f.foreignTenant, f.foreignActorID)
 	return f
 }
+
+// seedAdmin writes one owner row with the given id into tenantID.
+func (f *staffFixture) seedAdmin(t *testing.T, tenantID, adminID uuid.UUID) {
+	t.Helper()
+	err := f.data.WithTenant(context.Background(), tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, e := tx.Exec(ctx,
+			`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
+			 VALUES ($1, $2, 'staff-actor', $3, $4, 'owner', 'active')`,
+			adminID, tenantID, "staff-actor-"+adminID.String()+"@iso.example", fixtures.UnusablePasswordHash)
+		return e
+	})
+	if err != nil {
+		t.Fatalf("fixture admin: %v", err)
+	}
+}
+
+// actor is the fixture's verified actor of its own business (testCardActor: it marks the transaction the
+// way adminauth.Actor does).
+func (f *staffFixture) actor() testCardActor { return newTestCardActor(f.tenantID, f.actorID) }
 
 func (f *staffFixture) seedTenant(t *testing.T, tenantID, venue, otherVenue, department, employee uuid.UUID) {
 	t.Helper()
@@ -345,7 +373,7 @@ func TestStaffDB_MoveAndItsTrailShareOneTransaction(t *testing.T) {
 		t.Fatalf("NewStaff: %v", err)
 	}
 	if _, err := broken.Move(ctx, MoveCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: f.actor(),
 		LocationID: f.otherVenue, DepartmentID: &f.departmentID,
 	}); err == nil {
 		t.Fatal("a failing trail was reported as success")
@@ -355,7 +383,7 @@ func TestStaffDB_MoveAndItsTrailShareOneTransaction(t *testing.T) {
 	}
 
 	if _, err := f.staff.Move(ctx, MoveCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: f.actor(),
 		LocationID: f.otherVenue, DepartmentID: &f.departmentID,
 	}); err != nil {
 		t.Fatalf("Move: %v", err)
@@ -388,7 +416,7 @@ func TestStaffDB_MoveAndItsTrailShareOneTransaction(t *testing.T) {
 func TestStaffDB_MovingToTheSamePlaceWritesNothing(t *testing.T) {
 	f := newStaffFixture(t)
 	_, err := f.staff.Move(context.Background(), MoveCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: f.actor(),
 		LocationID: f.locationID,
 	})
 	if !errors.Is(err, ErrSamePlacement) {
@@ -410,7 +438,7 @@ func TestStaffDB_ADeactivatedPersonCanStillBeMoved(t *testing.T) {
 		t.Fatalf("Deactivate: %v", err)
 	}
 	if _, err := f.staff.Move(ctx, MoveCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: f.actor(),
 		LocationID: f.otherVenue,
 	}); err != nil {
 		t.Fatalf("Move after deactivation: %v", err)
@@ -463,7 +491,7 @@ func TestStaffDB_AForeignVenueIsRefused(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := f.staff.Move(ctx, MoveCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: f.actor(),
 		LocationID: f.foreignVenue,
 	})
 	if !errors.Is(err, ErrUnknownPlacement) {
@@ -490,7 +518,7 @@ func TestStaffDB_AForeignVenueIsRefused(t *testing.T) {
 		t.Fatalf("seed foreign department: %v", err)
 	}
 	_, err = f.staff.Move(ctx, MoveCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: f.actor(),
 		LocationID: f.otherVenue, DepartmentID: &foreignDepartment,
 	})
 	if !errors.Is(err, ErrUnknownPlacement) {
@@ -522,7 +550,7 @@ func TestStaffDB_ADepartmentOfAnotherVenueIsRefused(t *testing.T) {
 	// refusal below is about the pairing and not about a department the query cannot
 	// see at all.
 	if _, err := f.staff.Move(ctx, MoveCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: f.actor(),
 		LocationID: f.otherVenue, DepartmentID: &f.departmentID,
 	}); err != nil {
 		t.Fatalf("the control move (venue and its OWN department) failed: %v", err)
@@ -530,7 +558,7 @@ func TestStaffDB_ADepartmentOfAnotherVenueIsRefused(t *testing.T) {
 
 	// NOW THE MISMATCH: the same department, the other venue of the same tenant.
 	_, err := f.staff.Move(ctx, MoveCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: f.actor(),
 		LocationID: f.locationID, DepartmentID: &f.departmentID,
 	})
 	if !errors.Is(err, ErrUnknownPlacement) {
@@ -564,7 +592,7 @@ func TestStaffDB_AnUnknownIdIsARefusalNotAFailure(t *testing.T) {
 		t.Errorf("Deactivate returned %v, want ErrUnknownEmployee", err)
 	}
 	if _, err := f.staff.Move(ctx, MoveCommand{
-		TenantID: f.tenantID, EmployeeID: ghost, ActorID: f.actorID, LocationID: f.otherVenue,
+		TenantID: f.tenantID, EmployeeID: ghost, ActorID: f.actorID, Actor: f.actor(), LocationID: f.otherVenue,
 	}); !errors.Is(err, ErrUnknownEmployee) {
 		t.Errorf("Move returned %v, want ErrUnknownEmployee", err)
 	}

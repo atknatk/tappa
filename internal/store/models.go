@@ -304,6 +304,18 @@ type EmployeePersonalDetail struct {
 	GreetingsEnabled bool
 }
 
+type EmployeeUnitAssignment struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	Source        string
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
+}
+
 type EmploymentTypeLabel struct {
 	TenantID       uuid.UUID
 	EmploymentType string

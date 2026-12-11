@@ -913,6 +913,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// tests commit them) -- set aside the same way.
 			down = employeeCardTablesSetAsideSQL + "\n" + down
 		}
+		if n == unitMigration {
+			// M17-08: 00127's Down refuses while a panel row exists, and the staff domain's tests commit
+			// them (every Add, every unit-changing Move) -- set aside the same way.
+			down = unitSetAsideSQL + "\n" + down
+		}
 		if n == clientMigration {
 			// M16-04: 00109's Down refuses while a row carries a client, and the tap page writes one on
 			// every row other packages' tests commit -- set aside the same way (clSetAside's statements).

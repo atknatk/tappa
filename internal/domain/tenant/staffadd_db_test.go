@@ -36,6 +36,7 @@ func (f *staffFixture) addCmd(name string) AddCommand {
 	return AddCommand{
 		TenantID:   f.tenantID,
 		ActorID:    f.actorID,
+		Actor:      f.actor(),
 		FullName:   name,
 		LocationID: f.locationID,
 	}
@@ -278,7 +279,8 @@ func TestStaffDB_TheSameEmailInAnotherBusinessIsFine(t *testing.T) {
 
 	theirs := AddCommand{
 		TenantID:   f.foreignTenant,
-		ActorID:    uuid.New(),
+		ActorID:    f.foreignActorID,
+		Actor:      newTestCardActor(f.foreignTenant, f.foreignActorID),
 		FullName:   "Works Two Jobs",
 		Email:      "two.jobs@example.mt",
 		LocationID: f.foreignVenue,

@@ -610,4 +610,25 @@ VALUES
      'owner', 'active', now() - interval '90 days')
 ON CONFLICT (id) DO NOTHING;
 
+-- -------------------------------------------------------- employee_unit_assignments
+-- M17-08 (migration 00127): every employee with a home venue carries a dated home-unit history, and the
+-- migration's backfill wrote the STARTING row of every employee that existed when it ran. This file runs
+-- AFTER the migrations, so its employees get the same starting row, written the same way: source
+-- 'backfill' (no writer), the unit the row holds, from the Monday of the week the row was created in, in the
+-- business's zone (Malta). KF: 25 rows, all venue units (KF models no departments); KM: 11 rows -- 10
+-- department units and Joseph Buttigieg's venue unit. No employee here is without a home venue.
+-- IDEMPOTENT: an employee who already has a row gets none (and 00127's unique index admits one starting
+-- row per employee). The table is append-only for every role: this file only ever inserts into it.
+INSERT INTO employee_unit_assignments
+    (tenant_id, employee_id, location_id, department_id, effective_from, source)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id,
+       date_trunc('week', e.created_at AT TIME ZONE t.timezone)::date,
+       'backfill'
+FROM employees AS e
+JOIN tenants AS t ON t.id = e.tenant_id
+WHERE e.tenant_id IN ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001')
+  AND e.location_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM employee_unit_assignments AS a
+                   WHERE a.tenant_id = e.tenant_id AND a.employee_id = e.id);
+
 COMMIT;

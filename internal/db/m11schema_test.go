@@ -389,6 +389,17 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Update: "pay_type,end_date",
 		},
 	},
+	// 00127 (M17-08, ADR 0052): the dated home-unit history -- append-only for every role
+	// (tappa_forbid_mutation, row and TRUNCATE). tappa_app reads every column and inserts a row by naming
+	// the employee, the unit, the Monday and the writer; id, source (DEFAULT 'panel': every row it writes
+	// is a panel row) and created_at (clock_timestamp(), a resolver tie-break) are the database's; no
+	// UPDATE, no DELETE. No other role reaches it.
+	"employee_unit_assignments": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,location_id,department_id,effective_from,source,created_by,created_at",
+			Insert: "tenant_id,employee_id,location_id,department_id,effective_from,created_by",
+		},
+	},
 	// 00052 (M11 API-4, ADR 0028 §1, §8): the Idempotency-Key ledger. tappa_app reads it, claims a
 	// key by naming the tenant, the API key, the idempotency key and the request hash, writes the
 	// result into status and result_ref alone, and deletes the expired rows (the lazy delete).
@@ -763,6 +774,9 @@ var m11Functions = map[string]m11FunctionACL{
 	// bodies asserting TG_RELID.
 	"admin_users_widening_needs_an_owner()": {owner: "tappa_owner", execute: "tappa_owner"},
 	"admin_user_scopes_need_an_owner()":     {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00127 (M17-08): the unit history's actor check -- a SECURITY INVOKER trigger function (it reads the
+	// actor marker and no table), EXECUTE in its owner alone, body asserting TG_RELID.
+	"employee_unit_assignments_name_the_actor()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00071 (M14-04, ADR 0031 §5.2): the identity resolver (md.7's shape, tappa_resolver's) and the
 	// first four of the closed identity_* list -- EXECUTE to tappa_app alone
 	// (identitycatalog_test.go pins the signatures; identity_reconcile, M14-06b, is the one whose

@@ -660,6 +660,12 @@ func (a *AdminAuth) deleteVenue(w http.ResponseWriter, r *http.Request) {
 		a.log.Warn("panel venue delete refused: the venue is in a manager's location scope")
 		a.redirect(w, venueReturn("", "venue-in-scope"))
 		return
+	case errors.Is(err, tenant.ErrVenueInUnitHistory):
+		// M17-08: an employee's dated unit history names the venue (00127's ON DELETE RESTRICT key).
+		// Nothing was removed and nothing will clear the way: a unit seen in history stays.
+		a.log.Warn("panel venue delete refused: an employee's unit history names the venue")
+		a.redirect(w, venueReturn("", "venue-in-history"))
+		return
 	case errors.Is(err, tenant.ErrVenueInUse):
 		// 🔴 THE RACE, AND IT IS A SENTENCE RATHER THAN A FAILURE. The screen offered
 		// the control because nothing pointed at the venue when it rendered; something
@@ -734,6 +740,11 @@ func (a *AdminAuth) deleteDepartment(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, tenant.ErrUnknownDepartment):
 		a.log.Warn("panel department delete refused: no such department in this tenant")
 		a.redirect(w, venueReturn("", "unknown-department"))
+		return
+	case errors.Is(err, tenant.ErrDepartmentInUnitHistory):
+		// M17-08: the department's twin of venue-in-history.
+		a.log.Warn("panel department delete refused: an employee's unit history names the department")
+		a.redirect(w, venueReturn("", "department-in-history"))
 		return
 	case errors.Is(err, tenant.ErrDepartmentInUse):
 		a.log.Warn("panel department delete refused: something was placed here after the screen rendered")

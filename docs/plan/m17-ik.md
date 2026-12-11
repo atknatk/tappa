@@ -1788,6 +1788,115 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
 
 ## M17-08 — Birim modeli ve tarihli birim ataması (geri doldurmalı)
 
+> **Kart düzeltmesi (2026-12-11, M17-08 uygulaması sırasında) — M17-02 ertelendi.** Kart M17-02'nin 2. ve 3. ölçümüne
+> bağlıdır; kullanıcı M17-02'yi erteledi (2026-12-10: bu oturumdan üretime erişim yok; ölçüm Faz A `main`'e gitmeden önce
+> kullanıcı tarafında koşulur — M17-03'ün düzeltmesiyle aynı karar).
+> - **Geri doldurma yalnız başlangıç satırını yazar.** Lokasyonu dolu her çalışana (aktif, davetli, deaktive) bugünkü
+>   biriminden, satırın `created_at` haftasının Pazartesi'sinden (işletme diliminde) tek bir `backfill` satırı. `audit_log`'daki
+>   `employee.moved` geçmişinden ara satır **kurulmaz**: kurmayı gerekçelendirecek 3. ölçüm yok. Aşağıdaki *"M17-02'nin 3.
+>   ölçümü … gösterirse"* maddesi bu yüzden bu kartta uygulanmadı.
+> - **Sonraki bir kart ne yapabilir, ne yapamaz.** M17-02'nin ölçümleri geçmişin geri kurulmaya değer olduğunu gösterirse ara
+>   satırları sonraki bir kart ekler. Append-only buna izin verir, sınırlarıyla:
+>   - **Yapabilir:** başlangıç satırından *önceki* ya da onunla *aynı* Pazartesi'ye tarihli satır **eklemek** (yasak olan yalnız
+>     UPDATE, DELETE ve TRUNCATE). Çözücü önce başlangıca, eşitlikte en yeni `created_at`'e bakar: başlangıç satırıyla aynı
+>     Pazartesi'ye sonradan yazılan satır onu **geçer**, `employee.moved` satırlarından hesaplanan ara satırlar kendi
+>     Pazartesi'lerinden geçerli olur. Geçmiş, başlangıç satırına dokunmadan yeniden kurulabilir.
+>   - **Yapamaz:** başlangıç satırını silmek ya da değiştirmek (tabloda kalır, yalnız sıralamayla geçilir); kurulan satırın
+>     `created_at`'ini seçmek (veritabanının `clock_timestamp()`'i). Bu yüzden kişinin ilk **panel** satırıyla aynı ya da ondan
+>     sonraki bir Pazartesi'ye tarihli kurulan satır, gerçek bir taşımayı (panel satırını) **ezer**: kurulum, kişinin ilk panel
+>     satırından önceki Pazartesi'lerle sınırlıdır. Kurulan satırlar `backfill` kaynağıyla da yazılamaz (kişi başına tek
+>     başlangıç satırı, `employee_unit_assignments_one_backfill_key`); kart üçüncü bir kaynak değeri (`source` CHECK'inin
+>     değişikliği; yazarı yok, `(source = 'panel') = (created_by IS NOT NULL)` aynen) ve kendi `Down` kuralını açar. M17-31'in kilitli
+>     haftaları varsa geçmiş bir haftanın birimini değiştirmek kilit görüntüsüyle çelişir: kart M17-31'den önce koşar ya da
+>     kilitli haftalara dokunmaz. Taşımanın Pazartesi'si `audit_log.at`'ten işletme diliminde hesaplanır (M17-08 öncesi
+>     `employee.moved` satırlarında `unit_from` yoktur; sonrakilerde vardır).
+> - **Eksik sayılarla başka karar verilmedi.** 2. ölçümün birimsiz sayısı (`location_id IS NULL`) üretim olmadan bilinemez:
+>   migration koşarken NOTICE ile basar (*"… employee(s) without a home venue (API-managed, K-14) stay without a unit"*). Seed'de
+>   ölçüldü (2026-12-11, migration'dan sonra yüklenen ve migration'dan önce yüklenip geri doldurulan iki yol aynı sonucu verdi):
+>   **Kebab Factory** 25 çalışan → 25 başlangıç satırı, hepsi lokasyon birimi (departman yok), birimsiz 0; **Kebab Manufacturing**
+>   11 çalışan → 11 satır (10 departman birimi, 1 lokasyon birimi — departmansız Joseph Buttigieg), birimsiz 0.
+
+> **Uygulama (2026-12-11).** Migration **`00127_date_every_employees_home_unit.sql`** (ölçüm: `git ls-remote --heads origin`'in
+> 171 dalının hepsi getirildi, bütün yerel ve uzak dallarda son dosya 00126; M16 Faz H 00118–00121'i kullanıyor). **Yeniden
+> numaralandırma kaydı:** M17-03/M17-05'teki kısıtın aynısı — goose `-allow-missing`siz koşar; M17 Faz A M16 Faz H'den önce
+> `main`'e girerse Faz H'nin 00118–00121'i sonradan uygulanamaz, birleştirmede dosyalar yeniden numaralanır.
+> - **Tablo `employee_unit_assignments`:** `id`, `tenant_id`, `employee_id`, `location_id` (NOT NULL), `department_id`,
+>   `effective_from date`, `source` (`panel` \| `backfill`, varsayılan `panel`), `created_by`, `created_at` (`clock_timestamp()`:
+>   bir çözücü girdisi, aynı işlemdeki iki satırı da sıralar). CHECK'ler `employee_unit_assignments_from_a_monday`
+>   (`EXTRACT(ISODOW …) = 1`), `employee_unit_assignments_source_known`, `employee_unit_assignments_panel_rows_name_a_writer`
+>   (`(source = 'panel') = (created_by IS NOT NULL)`); bileşik FK'ler çalışana, lokasyona, departmana (MATCH SIMPLE) ve
+>   `(created_by, tenant_id) → admin_users`, hepsi `ON DELETE RESTRICT`; `(tenant_id, employee_id, effective_from)` indeksi ve
+>   kişi başına tek başlangıç satırı (`employee_unit_assignments_one_backfill_key`, kısmi UNIQUE). §6 beşlisi; `tappa_app`'e
+>   SELECT (her sütun) ve INSERT (altı sütun — `id`, `source`, `created_at` hariç: uygulamanın yazdığı her satır panel
+>   satırıdır), UPDATE/DELETE yok. Append-only: `tappa_forbid_mutation` satır (UPDATE/DELETE, owner dahil) ve TRUNCATE
+>   tetikleyicisi; tablo `appendonly_truncate_test.go`'nun `truncateTargets`'ında, `redline-check.sh`'in `APPEND_ONLY`'sinde ve
+>   `pg-restore-verify.sh`'in `trunc_tables`'ında (on üçüncü). İki ops rolüne geri alma yok (kişisel veri değil — M17-03 emsali).
+> - **Aktör (`created_by`) — en küçük doğru yol.** İki yazarın (`Staff.Add`, `Staff.Move`) bugüne dek doğrulanmış aktörü yoktu:
+>   komutlar yalnız audit için çıplak bir `ActorID uuid` taşıyordu. Komutlar `Actor CardActor` alanını aldı (M17-05'in tüketici
+>   tarafı arayüzü; üretimde `adminauth.Actor`, handler `id.Admin.Actor()` verir); `ActorID` audit satırı için kalır ve ikisi aynı
+>   admin olmak zorundadır, değilse `ErrNoCardActor` ve hiçbir şey yazılmaz. İşlemin ilk ifadesi `Actor.Mark`'tır (kilit almaz);
+>   `created_by = Actor.AdminUserID()`. DB kemeri `employee_unit_assignments_name_the_actor` (BEFORE INSERT … `WHEN (NEW.source =
+>   'panel')`, INVOKER, `EXECUTE` yalnız sahipte): panel satırının yazarı işlemin işaretli aktörü değilse 42501 — owner için de
+>   (00126'nın deseni; Up, işareti adlandıran rol/veritabanı varsayılanını 00126 gibi reddeder). Çıplak uuid yolu açılmadı; R5d ve
+>   aktör şekli taraması değişmedi. Seed ve `restore-chain.sql` işaret kuramaz (R5d) — onların satırları `backfill`'dir.
+> - **Pazartesi.** İşletme dilimindeki bugün (`GetTenantClock`; sunucu saati `Staff.now`): `Add` → `workweek.HireWeek(Date{},
+>   bugün)` (ekleme formunda işe giriş tarihi yok → bu haftanın Pazartesi'si), `Move` → `workweek.TransferWeek(bugün)`. Dilim
+>   yüklenemezse `ErrNoUnitDay`: append-only bir tarih UTC tahminiyle yazılmaz. Geri doldurma aynı kuralı SQL'de yazar
+>   (`date_trunc('week', created_at AT TIME ZONE timezone)::date`); test SQL'in cevabını `workweek.WeekAt` ile karşılaştırır.
+>   Taşıma, birim değişince (çift karşılaştırması; aynı yerleşim zaten `ErrSamePlacement`) ya da lokasyonsuz bir satıra ilk kez
+>   lokasyon verilince satır yazar; audit `detail`'i `unit_from`'u taşır (eklemede ve taşımada).
+> - **Çözücü — tek fonksiyon.** `Staff.UnitsOn(ctx, tenant, gün)`: `ListEmployeeUnitAssignmentsUpTo` (gün ≤ satırlar) +
+>   `ResolveUnits` (kişi başına `workweek.Resolve` — kural tek yerde, SQL'de ikinci kopyası yok). `WeekUnits` Pazartesi'yi,
+>   `MonthUnits` `Month.Last()`'i seçer. M17-09'un adlandırılmış bedeli (06-29'dan geçerli taşıma bütün Haziran'ı taşır) testte bir
+>   satırdır.
+> - **Silme reddi.** 00127'nin RESTRICT anahtarları adlarıyla `tenant.ErrVenueInUnitHistory` / `ErrDepartmentInUnitHistory`'ye
+>   çevrilir; panel sözcükleri `venue-in-history` / `department-in-history`, başlık *"It is in someone's history"*, cümle
+>   *"Someone's placement history names it, so nothing was removed. A venue or department that somebody was placed in is kept,
+>   even when nobody works there any more."* Ekranın sayımı geçmişi okumaz (M17-03'ün kapsam reddi emsali): kontrol sunulur, basış
+>   kendi cümlesiyle reddedilir, 500 değil.
+> - **`Down`** panel satırı varken 55000 ile reddeder; koşucu süper kullanıcı ya da BYPASSRLS değilse en başta 42501 (00082'nin
+>   bekçisi; Up'ta da: kör bir koşucu hiçbir çalışanı görmez ve kapsama sorgusunu boş geçerdi). Yürüyüşler panel satırlarını
+>   aynı işlemde kenara koyar (`unitSetAsideSQL`; `aiLaterMigrations`), operatör yürüyüşü dosyayı atlar (`opAtVersionSkips`).
+> - **Kilit ölçümü (PostgreSQL 16, 2026-12-11).** Geri doldurma `employees`'ten yalnız okur (ACCESS SHARE), ama CREATE TABLE'ın
+>   dört bileşik anahtarı ebeveynlerine — `employees`, `locations`, `departments`, `admin_users` (ve `tenants`) — commit'e dek
+>   SHARE ROW EXCLUSIVE alır (pg_locks ile ölçüldü). Bu, o tabloların yazarlarını (aktivasyonun `UPDATE employees`'i, panel
+>   taşıması, giriş damgası) işlem boyunca bekletir; dokunuşun `FOR KEY SHARE`'ini bekletmez (ölçüldü: aynı anda `FOR KEY SHARE`
+>   geçti, `UPDATE employees` 500 ms `lock_timeout`'la 55P03 aldı). Süre = Up'ın süresi: seed boyunda (36 çalışan) 13–20 ms;
+>   geliştirme veritabanında (4 022 çalışan, 743'ü lokasyonlu) 31 ms; 50 036 sentetik çalışanla 1,1 sn (fsync kapalı; üretimde
+>   daha uzun olabilir). İlk ifade `lock_timeout = '1s'`. Down DROP ile altı tabloya ACCESS EXCLUSIVE alır, tek LOCK ifadesiyle
+>   önce. Üretimin süresi üretim olmadan bilinemez; runbook (*"M17-08"*) onu Job log'undan okur.
+> - **Testler.** `internal/db/unitassignment_test.go`: `TestUnitAssignments00127_TheFiveAndTheReach`,
+>   `TestRLS_EmployeeUnitAssignments_TenantIsolation` (filtresiz), `TestUnitAssignments00127_RowsAreAppendOnlyForEveryRole`,
+>   `TestUnitAssignments00127_TheChecksAndTheKeys`, `TestUnitAssignments00127_APanelRowNamesTheTransactionsActor`,
+>   `TestUnitAssignments00127_AUnitSeenInHistoryIsNotDeleted`, `TestUnitAssignments00127_OpensWithASecondsLockTimeout`,
+>   `TestUnitAssignments00127_TheBackfillAndTheDown` (aktif/davetli/deaktive, iki dilim, UTC'de Pazar olan Malta Pazartesi'si,
+>   birimsiz API satırı, kapsama sorgusu = 0, Down reddi). `internal/domain/tenant`: `TestUnitsDB_AddDatesTheFirstUnitFromTheHireWeeksMonday`,
+>   `TestUnitsDB_AMoveDatesTheNewUnitFromTheNextMonday` (Çarşamba 2026-12-02 → 2026-12-07), `TestUnitsDB_ARefusedMoveWritesNoUnitRow`,
+>   `TestUnitsDB_TheResolverReadsTheWeekAndTheMonth`, `TestUnitsDB_AUnitInTheHistoryIsNotDeleted`,
+>   `TestResolveUnits_TheLatestStartThenTheNewestRowThenTheLargestID`, `TestUnit_KeyIsTheDepartmentElseTheVenue`,
+>   `TestSameUnit_ThePairAndNoVenue`. `internal/handler`: `TestVenueRemoval_AUnitInSomeonesHistoryIsItsOwnSentence`.
+> - **Seed.** `seed.sql` migration'lardan sonra koştuğu için kendi çalışanlarına aynı başlangıç satırını aynı biçimde yazar
+>   (`backfill`, idempotent); `restore-chain.sql` on üçüncü append-only tabloya bir satır koyar.
+> - **Devir notları.**
+>   - **M17-31 (hafta kilidi):** `Staff.Move`'un bugünkü sırası `Actor.Mark` (kilit yok) → `GetPanelEmployeeForAction` (düz okuma)
+>     → `MoveEmployee` (satır kilidi) → `InsertEmployeeUnitAssignment`. Eski ve yeni birimin advisory kilidi (paylaşımlı, birim
+>     kimliği sırasıyla) işlemin **ilk kilidi** olur — kişi kilidinden ve `MoveEmployee`'nin satır kilidinden önce; eski birimi
+>     bilmek için düz okuma kilitten önce kalabilir, kilitten sonra yeniden okunur. `Staff.Add`'in ilk satırı da bir birimin
+>     haftasını değiştirir (bu haftanın Pazartesi'si — kilitli olabilir): M17-31 eklemenin kilit davranışını da seçer.
+>   - **M17-43 (`/v1`):** `/v1` lokasyon yazarsa atamayı da yazar (sonraki Pazartesi, `InsertEmployeeUnitAssignment`'ın biçimi) ve
+>     birim kilidini ilk ifade olarak, `LockEmployeeForAPI`'nin `FOR UPDATE`'inden önce alır. `/v1` yazmasının doğrulanmış panel
+>     aktörü yoktur: panel satırı yazamaz (tetikleyici); kart üçüncü bir kaynak (`api`) ve yazarsız satır kuralını açar.
+>   - **M17-28 (iş günü):** profil (`employees.location_id`) taşımada **hemen**, atama **sonraki Pazartesi'den** değişir; iki değer
+>     bir haftaya dek farklı olabilir (`TestUnitsDB_AMoveDatesTheNewUnitFromTheNextMonday` ikisini birlikte ölçer). Kademenin hangisini
+>     okuyacağı M17-28'in kararıdır.
+>   - **M17-06 (kart ekranları):** taşıma yardım metni (*"from next Monday"*) ve birim geçmişi paneli; tek okuyucu bugün çözücüdür.
+>     Kart sonradan ilk satırdan önceki bir `hire_date` yazarsa aradaki haftalar birimsizdir: daha erken bir satır **eklemek**
+>     append-only'ye uygundur (çözücü onu yalnız sonraki satıra dek okur) — karar M17-06'nın.
+>   - **Dağıtım penceresi:** migration rollout'tan önce koşar; o pencerede eski pod'un eklediği kişi başlangıç satırsız kalır ve
+>     eski pod'un taşıması atama yazmaz. Runbook kapsama sorgusunu rollout'tan sonra koşturur ve geri doldurma ifadesini (aynı
+>     metin, `NOT EXISTS`'li) yeniden koşmayı tarif eder; pencere içindeki taşıma elle düzeltilmez, kişinin bir sonraki taşıması
+>     ya da M17-06'nın ekranı onu kapatır (adlandırılmış bedel).
+
 - **Bağımlılık:** M17-01, M17-02 (2. ve 3. ölçüm), M17-09 (Pazartesi ve çözücü — paralel yazılabilir, önce birleşir)
 - **Kırmızı çizgi:** §4.3 deseni (append-only geçmiş), §4.5, §6
 - **Araç:** agent `tappa-db-migrator` · **Mercek: iki**

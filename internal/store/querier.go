@@ -3643,6 +3643,21 @@ type Querier interface {
 	InsertAdminInvite(ctx context.Context, arg InsertAdminInviteParams) (InsertAdminInviteRow, error)
 	InsertEmployeePayPeriod(ctx context.Context, arg InsertEmployeePayPeriodParams) (uuid.UUID, error)
 	InsertEmployeePersonalDetails(ctx context.Context, arg InsertEmployeePersonalDetailsParams) (uuid.UUID, error)
+	// One dated row of the person's home-unit history (M17-08, migration 00127): the unit the employees row
+	// holds NOW, from @effective_from (a Monday the caller worked out in the business's zone --
+	// internal/domain/tenant's writer). Written in the same transaction as CreateEmployee or MoveEmployee, right
+	// after it, so the pair copied here is the pair that statement just validated (the department belongs to the
+	// venue); nothing a request supplied is the unit.
+	//
+	// A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows: an API-managed employee, K-14, is unit-less). The
+	// panel never writes such a person, so the writer reads zero rows as a fault.
+	//
+	// created_by IS THE TRANSACTION'S ACTOR, and 00127's trigger refuses anything else (42501); source is not
+	// named -- tappa_app cannot write it, and its DEFAULT is 'panel'. id and created_at are the database's.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, and that row is
+	// matched by @tenant_id as a top-level conjunct, on top of RLS and the composite keys.
+	InsertEmployeeUnitAssignment(ctx context.Context, arg InsertEmployeeUnitAssignmentParams) (InsertEmployeeUnitAssignmentRow, error)
 	InsertEmploymentTypeLabel(ctx context.Context, arg InsertEmploymentTypeLabelParams) (string, error)
 	// THE MANAGER'S OWN RECORD AT A PEER'S VENUE (M11 API-1c, ADR 0027 §9 "Manuel kayıt"; K-1a: the
 	// record is the EMPLOYER's). InsertManualTransaction's statement and its narrowing, with the
@@ -4462,6 +4477,14 @@ type Querier interface {
 	ListEmployeeDeletionRequests(ctx context.Context, arg ListEmployeeDeletionRequestsParams) ([]ListEmployeeDeletionRequestsRow, error)
 	// One person's periods, by start. The reader's order is the database's, never the order of the writes.
 	ListEmployeePayPeriods(ctx context.Context, arg ListEmployeePayPeriodsParams) ([]ListEmployeePayPeriodsRow, error)
+	// The rows the unit resolver chooses from on day @as_of (M17-08): every row of the business already in force
+	// on that day (effective_from <= @as_of). internal/domain/tenant hands them, per employee, to
+	// internal/domain/workweek's Resolve -- the latest start, then the newest created_at, then the largest id --
+	// so the rule is written once; a week asks with its Monday, a month with its last day.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx.
+	ListEmployeeUnitAssignmentsUpTo(ctx context.Context, arg ListEmployeeUnitAssignmentsUpToParams) ([]ListEmployeeUnitAssignmentsUpToRow, error)
 	ListEmploymentTypeLabels(ctx context.Context, tenantID uuid.UUID) ([]ListEmploymentTypeLabelsRow, error)
 	// One page of the queue, newest first.
 	//
