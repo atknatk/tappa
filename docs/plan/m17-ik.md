@@ -1636,7 +1636,8 @@ buna dahildir.
 - **Kart sayfası** (HR-REF §1.3.2):
   - başlık (ad, durum rozeti, `kod · şirket · pozisyon`);
   - kişisel bilgiler;
-  - istihdam bilgileri (işten çıkış tarihi arşivliyse);
+  - istihdam bilgileri (işten çıkış tarihi arşivliyse; işten çıkış tarihi dahil son çalışma günüdür, etiket *son çalışma günü* —
+    M17-07'nin devir notu, 2026-12-11);
   - ödeme tipi paneli (yalnız tip, tutar yok);
   - birim geçmişi (M17-08'den);
   - **son etkinlikler** (HR-REF §1.3.2/8): ödeme tipi kayıtları ve iş günü geçmişi/istisnası olayları, en yeniden eskiye,
@@ -1681,6 +1682,12 @@ buna dahildir.
   sütunları yazar; gerçek DB testiyle ölçülür.
 
 ## M17-07 — Arşiv ve arşivden çıkarma (ADR 0010 değişikliği)
+
+> **Devir notu (2026-12-11, M17-09 denetiminden).** `termination_date` dahil son çalışma günüdür (HR-REF §1.2.3'ün predikatı ancak
+> böyle okununca *"dönemde en az bir gün istihdamda"* olur). Bu kartın yazarı `termination_date ≥ hire_date`'i doğrular: ters bir
+> pencerede `workweek.Employment.Employed` hiçbir gün görmez ama belgenin birebir predikatı `InPayroll` arşivlenmiş kişiyi bordroya
+> dahil eder (ölçüldü: giriş 09-10, çıkış 09-09, Eylül → dahil); 00124'te bu CHECK yoktur. M17-06'nın formu alanı *"son çalışma günü"*
+> diye adlandırır.
 
 - **Bağımlılık:** M17-03, M17-05 (`termination_date`), M17-49 (öz-karar), M17-04 (şube yöneticisinin varlığı). #3a ve #3b
   cevaplandı (kullanıcı kararı 2026-12-09); kapı yok.
@@ -1804,6 +1811,10 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
   - Grid'ler `X = haftanın Pazartesi`'si ile okur.
   - **Aylık atama** (Overtime sayfası, M17-40) `X = ayın son günü` ile okur. Bu, cari ay için de geçerlidir: ay içinde
     sonraki bir tarihli taşıma bütün ayı taşır (HR-REF §1.2.5).
+    *(M17-09 notu, 2026-12-11: Perşembe kuralında ayın son takvim günü bir sonraki ayın haftasına düşebilir — 2026-06-30
+    Temmuz'un 06-29 haftasındadır. Belgenin kuralı uygulanır (kullanıcı kararı 2026-12-09: belge geçerlidir): 06-29 tarihli bir
+    taşıma, Haziran'ın sahiplendiği haftaların hepsi eski birimde geçtiği hâlde bütün Haziran'ı taşır. Adlandırılmış bedel; test
+    bu vakayı bir satır olarak taşır.)*
   - Çözücü iki okumayı da aynı fonksiyondan verir ve ikisi de testlidir.
 - **Yazanlar.**
   - `CreateEmployee` (`employees.sql:860`) aynı işlemde ilk atamayı yazar: işe giriş haftasının Pazartesi'si, yoksa bu haftanın
@@ -1855,6 +1866,60 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
 
 ## M17-09 — Hafta, ay ve kontrat yardımcıları (saf)
 
+> **Uygulama (2026-12-10).** Paket **`internal/domain/workweek`** (kartın önerisi). Ad paketin birimidir: çalışma haftası
+> (Pazartesi–Pazar); ay haftaların kümesidir, plan kilidi haftanındır, kontrat haftalıktır, izin günleri bir haftanın ya da ayın
+> penceresine açılır. Saf: kapanışı yalnız standart kütüphane (`go list -deps`; kalıcı test
+> `TestWorkweek_LinksOnlyTheStandardLibrary`, pozitif kontrolü `internal/db`'nin pgx'i). Kapsam **%100**. D testleri: PW-01…04
+> `TestMonth_PayrollWeeksAndReadWindow`, PW-05 `TestEmployment_WeeksOfAMonth`, PW-06 `TestWeekAt_PayrollWeekStart`, PW-07
+> `TestLeaveDays_ClipsAndCountsADayOnce`, SL-01…05 `TestWeek_PlanLock`, LR-01…03 `TestContract_LeaveMinutes`, OT-06'nın eşiği
+> `TestCentiHours_Minutes`; DST `TestWeek_DSTWeeks` ve `TestStartOfDay_DSTDays`. Vaka kimlikleri satır adıdır; çok parçalı bir
+> vaka (LR-01'in dört üçlüsü, PW-04'ün iki ayı, PW-05'in iki senaryosu, PW-07'nin (a)/(b)'si) tek satırın parçalarıdır.
+> - **API.** `Date` (değer türü: `Valid`, `Weekday`, `AddDays`, `Compare`/`Before`/`After`, `Zero`, `String`), `ParseDate`
+>   (hatası girdiyi yankılamaz — tarih doğum tarihi olabilir, CLAUDE.md §7), `DateIn` (anın işletme dilimindeki günü),
+>   `StartOfDay` (günün ilk anı), `Range` (iki ucu dahil). `Week` (yalnız Pazartesi'yle kurulur): `WeekOf`, `WeekAt`, `HireWeek`
+>   (işe giriş haftası, yoksa bugünün), `TransferWeek` (sonraki Pazartesi), `Monday`/`Sunday`/`Days`/`Next`/`Prev`/`Range`/
+>   `Contains`, `OwningMonth` (Perşembe kuralı), `LockInstant`, `Locked` (`now ≥ kilit anı`). `Month`: `MonthOf` (takvim ayı),
+>   `First`/`Last`/`Next`/`Prev`/`Range`, `Weeks`, `ReadWindow`. `Employment` (`Employed`, `CountsDeficit`, `InPayroll`),
+>   `SumByWeek`, `LeaveDays`. `Effective` + `Resolve[T]` (genel çözücü). `CentiHours` (`ParseCentiHours`, `Minutes`),
+>   `Contract` (`WeeklyThreshold`, `LeaveDayMinutes`, `LeaveMinutes`), `DefaultLeaveDivisor` (6), `DefaultStandardDay` (8 sa).
+> - **`Date` kararı — taşıma gerekti, en küçüğüyle.** `ledger.Date` taşınmadan yeniden kullanılamadı: `internal/domain/ledger`
+>   pgx'i, `internal/db`'yi ve `internal/store`'u bağlar (`go list -deps ./internal/domain/ledger`), kabul kriterinin *"DB import
+>   etmiyor"*unu kırardı. Tür, `Zero` ve `String` **değişmeden** `workweek.Date`'e taşındı; `ledger.Date` bir takma addır
+>   (`type Date = workweek.Date`), `ledger.ParseDate` yerinde. Hiçbir çağıran değişmedi. İki test dosyası değişti:
+>   `anomaly_test.go`'nun reflect izin listesi türü artık `workweek.Date` adıyla görür; `report_test.go`'nun yedi anahtarsız
+>   `Date{…}` sabiti anahtarlı yazıldı (`go vet`'in *composites* denetimi türü artık başka paketin türü sayar).
+> - **Kararlar ve kart düzeltmeleri.**
+>   - **Kilit anı gece yarısında saat değiştiren dilimde de doğru.** `StartOfDay`, `time.Date`'in 00:00 cevabını sınar ve günün ilk
+>     anı değilse iki günü ikiye bölerek arar. Ölçüldü: `America/Sao_Paulo` 2018-11-04 ve `America/Havana` 2026-03-08 önceki günün
+>     23:00'ünü, `Asia/Amman` 2021-10-29 ikinci gece yarısını döndürür; `Asia/Tehran` 2021-03-22 bir Pazartesi'dir (kilit
+>     2021-03-21T20:30Z). Malta'da saat 02:00/03:00'te değiştiği için cevap hep yerel 00:00'dır.
+>   - **İşten çıkış tarihi son çalışılan gündür (dahil)** — HR-REF §1.2.3 predikatının (`terminationDate ≥ start`) okuması.
+>     Tersine dönmüş pencere (çıkış < giriş) hiçbir haftada istihdam değildir. `InPayroll` belgenin predikatıdır, kelimesi kelimesine.
+>   - **Sıfır değer "yok"tur.** `Contract.Weekly ≤ 0` kontrat yok, `StandardDay ≤ 0` standart gün yok (LR'nin *null*'u); bölen
+>     `< 1` ise varsayılan 6. Tappa'da `standard_hours_per_day` `NOT NULL DEFAULT 8` olduğu için standart günün *null*'u şemada
+>     oluşmaz; vaka saf fonksiyonun girdisi olarak test edilir. Sıfır uçlu `Range` gün tutmaz.
+>   - **Yuvarlama tamsayıdır**, belgenin float'ı değil: dakika `(c×60+50)/100` hiçbir zaman tam yarıma düşmez; izin günü
+>     `(c×60+50·n)/(100·n)` düşebilir (40,05 sa → 400,5 → **401**) ve yarım yukarı yuvarlanır; önce gün, sonra çarpım (3 gün →
+>     1203, `round(1201,5)` değil). Belgenin bütün vakalarında float ile aynı sonucu verir (ölçüldü).
+>   - **Ölçüm — OT-06'nın gerekçesi doğrudan çarpımda oluşmuyor.** 40,10 × 60 IEEE-754 double'da **tam 2406**'dır (Go ve JS,
+>     ölçüldü); belgenin ve bu kartın *Tuzaklar*'ındaki 2406,0000000000005 doğrudan çarpımın sonucu değildir (referansın başka bir
+>     yolu olmalı). Beklenen değer (2406) değişmez. Toz başka değerlerde gerçektir (8,20 × 60 = 491,99999999999994), kural aynen
+>     geçerli. Belge düzeltilmedi; rapor edildi.
+>   - **PW-07'nin penceresi takvim ayıdır.** *"window July 2026"* 31 gün bekler, yani 07-01…07-31 — PW-01'in okuma penceresi
+>     (06-29 → 08-02) değil; o pencerede aynı talep 35 gündür (testte ayrı satır). `LeaveDays` pencereden bağımsızdır; haftalık
+>     krediyi hesaplayan çağıran (M17-38) haftayı ya da okuma penceresini verir, takvim ayını değil. Belgeyle çelişki değil, M17-38'e not.
+>   - **Aylık ev biriminin günü (M17-40'a not).** HR-REF §1.2.5 ve M17-08 aylık atamayı **ayın son takvim gününde** okur
+>     (`Month.Last`). Perşembe kuralında o gün sonraki ayın haftasında olabilir: 2026-06-30, Temmuz'un 06-29 haftasındadır. 06-29'dan
+>     geçerli bir taşıma bütün Haziran'ı yeni birime taşır, oysa Haziran'ın sahiplendiği haftaların (06-01…06-28) hepsi eski
+>     birimdedir. Belgenin kuralı uygulanır — M17-08'in notunda adlandırılmış bedel; M17-40 onu taşır.
+>   - **`payperiods.go`'da çözücü yok:** yalnız yazma planlayıcısı (`planPayType`) var ve yorumu okumayı bu karta bırakır — çoğaltma
+>     yok, dosyaya dokunulmadı. Ödeme dönemi tarihleri gece yarısı UTC `time.Time`'dır (`civilDay`); okuyucuyu bağlayan kart
+>     (M17-38'in uygunluğu) `workweek.DateIn(…, time.UTC)` ve `Resolve` ile okur.
+>   - **`ledger.WeekOf`** (rapor haftası) Pazartesi'yi kendisi, gece yarısı `time.Date` ile hesaplar: Malta'da doğru, gece yarısında
+>     saat değiştiren dilimlerde pencere kayar (ölçüldü: America/Sao_Paulo 2018-11-04 ve America/Havana 2026-03-08'de `From`
+>     Pazartesi 23:00 — 23 saat geç). Tek hesap yolu geçişi (M17-32) onu `workweek`'e bağlayabilir; bu kart dokunmadı.
+> - **CLAUDE.md §3 satırı:** yapıcı yazmadı; orkestratör kullanıcı onayıyla (2026-12-11) aynı commit'e ekledi.
+
 - **Bağımlılık:** M17-01
 - **Kırmızı çizgi:** — (saf; §6'nın *"float yok"* ve *"UTC/yerel"* kuralları)
 - **Araç:** yapıcı · **Mercek: tek**
@@ -1897,7 +1962,12 @@ kullanılır; kart taşıma gerekip gerekmediğini ölçer.
 
 **Tuzaklar.**
 - Pazartesi'yi UTC'de hesaplamak Pazartesi'nin ilk saatlerini Pazar'a düşürür (PW-06).
-- `fixed_hours × 60`'ı float'la hesaplamak 2406,0000000000005 üretir (OT-06'nın kendi örneği). Tamsayı yüzde-saat zorunludur.
+- `fixed_hours × 60`'ı float'la hesaplamak hata üretir: `8.20 × 60` float64'te 491.99999999999994'tür (ölçüldü). OT-06'nın kendi
+  örneği (2406,0000000000005) float64 çarpımında tekrarlanmaz — 40.10 × 60 tam 2406 çıkar; kural yine geçerlidir. Tamsayı
+  yüzde-saat zorunludur.
+- **Gölge karşılaştırma uyarısı (M17-09 denetimi):** izin günü değeri planın kuralıyla `(c×60+300)/600` (n = 6), yarımda yukarı
+  yuvarlar; referans sistemin float `round(x/6×60)`'ından yalnız tam yarımlarda ayrılır (numeric(6,2)'nin 100.000 yarım değerinden 11.696'sı;
+  ör. 41,05 sa → burada 411, referansta 410). Planın kuralı bağlayıcıdır; zincir↔referans gölge farkı bu satırları ayrıca sayar.
 - İzin günü değerinin bölenini sabit 6 yazmak işletme ayarını (Ç7, Faz C) kapatır. Bölen parametredir.
 
 ## M17-10 — Yönetici tercihleri (seçili birim, sütun görünürlüğü)
@@ -2031,7 +2101,7 @@ PAGES §A.3'ün *"cihaz başına"*sının yerini alır.
 | M17-29 | İptal kaydı | append-only tablo (kayıt başına tek satır, gerekçe zorunlu, `voided_by` `NOT NULL` + `admin_users`'a bileşik FK, ne zaman); tekil ve toplu iptal; **toplu iptalde kapsam dışı ya da başka tenant'ın id'si "yok"tan ayırt edilemez** (aynı "failed" sınıfı) ya da **bütün parti düşer** — kart birini seçer, ikisinde de varlık sızmaz; kilitli haftadaki punch "failed"; `audit_log`; **öz-iptal iki katmanda reddedilir** (alan kapısı + iptal tablosunda `BEFORE INSERT` tetikleyicisi, ADR 0037 §4; sahip `self_decided`); **holding satırı iptal edilemez** — iptal tetikleyicisi `site_tenant_id IS NOT NULL` satırı reddeder (`site_punches` append-only, tek yazarı `holding_feed`, `00112`; *kullanıcı onaylı (2026-12-09)*); **bekleyen `flag` satırının iptali** onu kuyruktan düşürür, iptal edilmiş satır onaylanamaz (karar ifadesi ve tetikleyici iptal edilmiş satırda sıfır satır ya da ret); iptal edilen punch gün modalının listesinde görünmez, geçmiş ve audit görünümünde görünür (Ç3); **bedel:** iptal parity'de saati artırabilir (ADR 0052 Ç3) — testte bir vaka; dört göz alternatifi *Açık sorular* #17; CLAUDE.md §5 *"Manuel kayıt"*ın iptal cümlesi | HR-REF §4.1.1, §4.2.2, §4.2.3, §4.6; PAGES §B.8.7, §B.14/6 | — | iki |
 | M17-30 | Gün modalında manuel kayıt, onay ve ret arayüzü | **kural M17-50'dedir** (onay yetkisi olmayanın satırı `flag`, dört göz, holding); bu kart yalnız arayüzü taşır: *autoApprove* seçeneği onay yetkisi olana (PAGES §B.14/5; düğme *"Save for review"* → *"Save"*), lokasyon formdan ve **yalnız kapsam içinden** seçilir (bugün profil şubesi, `transactions.sql:596`), kilit iş gününün haftasından okunur (Pazartesi 03:00 çıkışı önceki haftadır), gece ipucu, onay ve ret düğmeleri (dokunuş ve manuel `flag` ayrı yetkiyle); `MaxBackdate` (90 gün, `manual.go:218`) kalır | HR-REF §4.2.3; PAGES §B.8.7, §B.9, §B.14/5 | — | iki |
 | M17-31 | Hafta kilidi, anlık görüntü, kilit öncesi liste | birim × ISO hafta; kilit ve açma olayları append-only (kart ölçer); kilit anında görüntü; yeniden kilit yeniden dondurur; **geç kayıt sayacı** *"kilitten sonra N kayıt geldi"*, her hafta kilitlenebilir (*kullanıcı onaylı (2026-12-09)*); **phantom'suz TOCTOU:** kilit birim başına advisory kilide bağlanır — kilit kontrolü yapan her yazma etkilediği her birimin `(tenant, birim)` anahtarını paylaşımlı alır (birim kimliği sırasıyla), kilitleme/açma özel alır, K2'nin açık uçlu erimi erimdeki bütün ev birimlerinin anahtarını alır; **kilit sırası (değişmez değişikliği, adlandırılmış) — ölçü:** birim kilidini bekleyen hiçbir işlem o anda tap'in alacağı **herhangi** bir kilitle çakışan bir kilit tutmaz; **somut kural:** kilit kontrolü yapan her yazma (manuel kayıt, onay ve ret, talep kararı, iptal, izin, iş günü geçmişi, `MoveEmployee`, ileride `/v1`'in atama yazması) birim kilidini işlemin **ilk ifadesi** olarak alır — herhangi bir INSERT, UPDATE ya da `FOR …` okumasından önce; **tap'in aldığı kilitlerin envanteri** (kart yeniden ölçer ve eksiği ekler): kişi kilidi (`LockEmployeeForTap`, `internal/domain/manual/manual.go:817-829`, `internal/domain/claim/decide.go:279`); `tags` `FOR UPDATE` (`AdvanceTagCounter`, `db/queries/tags.sql:33-38`); feed sayaçları, kendi ve saha (`00049:15-17`; `transaction_reviews` INSERT'inin AFTER tetikleyicileri `transaction_reviews_punch_feed` `00049:330` ve `transaction_reviews_holding_feed` `00046:387` aynı sayaçları kilitler — sayaç kilidini tutan bir onay birim kilidini bekleyemez); `holding_site_gate`'in üyelik satırları (`FOR SHARE`, `internal/domain/checkin/checkin.go:1894`, `:1918`); sahanın `tenants` satırı (`KEY SHARE`); `transactions`'ın her FK ebeveyni üzerinde `FOR KEY SHARE` (`tags` `00005:153-155`, `employees` `00005:156-158`, `locations` `00005:159-161`, `departments` `00005:162-164`, `policy_versions` `00008:127-129`, `tenants` `00005:51`); aktivasyon dokunuşunun `employees` üzerindeki `FOR NO KEY UPDATE`'i (daveti tüketen `UPDATE employees`, `db/queries/invites.sql:251-253`); dolayısıyla bu satırlarda `FOR NO KEY UPDATE`'ten güçlü her kilit (ör. `LockEmployeeForAPI`'nin `FOR UPDATE`'i, `db/queries/employees.sql:1132-1146`) — bu, manuel ve talep yolunda M15-05'in *"kişi kilidi ilk ifade"* değişmezini değiştirir; o değişmezin gerekçesi `created_at` sırasıdır (düzeltme ile dokunuşun sınıflandırması), kart bunu yeniden ölçer ve yazar; haftayı kilitleyen işlem hiçbir kişi kilidi ve envanterdeki kilitlerle çakışan hiçbir kilit almaz, böylece tap → kişi kilidi → birim kilidi zinciri oluşmaz; DB tetikleyicisi kemeri `pg_try_advisory_xact_lock_shared` ile **beklemeden** reddeder ve tanımda **`WHEN (NEW.channel = 'manual')`** taşır; **test "beklemez"i ölçer:** kilit (özel) tutulurken sınırlı sürede commit eden dokunuşlar: (1) eşzamanlı `nfc`/`qr`/`qr_live` INSERT'i; (2) **aynı kişi için bekleyen bir manuel yazma varken** gelen dokunuş; (3) bir yönetici yazması birim kilidini beklerken aynı kişinin `employees` satırına gelen dokunuş; (4) bir **onay** birim kilidini beklerken aynı tenant'ın — holding'de sahanın da — `ok` dokunuşu (feed sayacı ve holding kapısı yolu); dördünde de dokunuş sınırlı sürede commit ediyor ve 55P03 yok (§4.6); **anahtar biçimi:** birim anahtarı ad önekli (ör. `'hr_unit:' || tenant || ':' || unit`) ya da iki tamsayılı `pg_advisory_xact_lock(int4, int4)` biçimindedir, `LockEmployeeForTap`'in öneksiz `"<tenant>:<employee>"` biçimiyle (`db/queries/transactions.sql:233`) çakışmaz; kilidi durduran yazmalar (Ç5'in listesi); `MoveEmployee`'nin birim kilidi (M17-08'in notu); kilit çalışanın Pazartesi itibarıyla **ev biriminin** kilididir; kilit öncesi liste | HR-REF §4.1.4, §4.4.4, §4.7/13; PAGES §B.6, §B.14/1–2 | SDH-10 | iki |
-| M17-32 | Tek hesap yolu geçişi + CLAUDE.md §5 | panel raporu, anomali, CSV, `/v1/timesheets` (+ rehberin iki dili; ADR 0052 açık konu 11) ve `OwnHours` tek fonksiyondan, işletme başına anahtarla; anahtar kapalıyken çıktı bayt bayt aynı; **yönle kalan varlık okuyucuları adlandırılır ve ölçülür** (`internal/domain/ledger/floor.go`, `internal/domain/tenant/presence.go` — ADR 0052 K1): parity "açık" ile zincir "içeride" arasındaki fark sayılır, gerekirse ayrı soru; ADR 0011, 0032, 0045 ve 0046'ya notlar; yayın anahtarının biçimi kullanıcıya sorulur (aşağıda) | HR-REF §4.7/10; ADR 0052 K1, §6 | (WH ve RW uçtan uca) | iki |
+| M17-32 | Tek hesap yolu geçişi + CLAUDE.md §5 | panel raporu, anomali, CSV, `/v1/timesheets` (+ rehberin iki dili; ADR 0052 açık konu 11) ve `OwnHours` tek fonksiyondan, işletme başına anahtarla; anahtar kapalıyken çıktı bayt bayt aynı; **yönle kalan varlık okuyucuları adlandırılır ve ölçülür** (`internal/domain/ledger/floor.go`, `internal/domain/tenant/presence.go` — ADR 0052 K1): parity "açık" ile zincir "içeride" arasındaki fark sayılır, gerekirse ayrı soru; ADR 0011, 0032, 0045 ve 0046'ya notlar; yayın anahtarının biçimi kullanıcıya sorulur (aşağıda); M17-09 notu: `ledger.WeekOf` Pazartesi'yi gece yarısı `time.Date` ile kurar — gece yarısı saat değiştiren dilimlerde pencere kayar (ölçüldü: America/Sao_Paulo 2018-11-04 ve America/Havana 2026-03-08'de `From` Pazartesi 23:00, 23 saat geç; Malta'da doğru), `workweek.WeekAt`'e geçer | HR-REF §4.7/10; ADR 0052 K1, §6 | (WH ve RW uçtan uca) | iki |
 | M17-33 | Talep kartı parity'de | ADR 0052 açık konu 3'ün cevabına göre çapa ve gösterim koşulu; ADR 0032 Faz C ve ADR 0050 K-1 (uygulama girişi) aynı çapayı kullanır; CLAUDE.md §5 ve gerekirse §9 | ADR 0032 §C.1, §C.3 | — | iki |
 | M17-34 | Work Hours grid'i | satır kümesi (Pazartesi itibarıyla ev kadrosu ∪ dokunanlar, istihdam süzgeci); hücre önceliği (punch izni geçer; planlı izin işaretli); köşe rozeti (bekleyen › ≠2/4 › normal); inceleme halkası; elsewhere kutusu (eş mekân adı yalnız mevcut `holding_site_locations` ile); footer; zebra; sütun menüsü; kilit düğmesi ve bandı; şube görünümü (görüntülenen birim kapsamda olmalı; ziyaretçi satırı yalnız bu birimin punch'larıyla görünür — HR-REF §4.3.6); sıralama toplam azalan, eşitlikte ad; sunucunun döndürdüğü görünüm modeli PAGES §B.11'in alanlarını karşılar (satır, gün hücresi, uyarı, izin, planlı vardiya, kilit) | HR-REF §4.3.5–§4.3.7, §4.5.1, §4.5.3; PAGES §B.2–§B.6, §B.10, §B.11, §B.13, §B.14/7–8 | EW-01…05 | iki |
 | M17-35 | Gün modalı ve manuel punch diyaloğu | çerçeve; *"Day starts at"* (iki uç sunucudan; *yalnız bu gün* / *bu günden itibaren* seçimi — PAGES §B.14/4); inceleme paneli; izin bileşeni (M17-25); planlı vardiyalar; elsewhere modu; punch listesi (gösterim eşlemesi yönle, hesap parity ile); onay, ret ve iptal; önerilen giriş; diyalog işletme diliminde saat alır (PAGES §B.14/9) | HR-REF §4.5.2; PAGES §B.8, §B.9, §B.14/9 | SC-01…07 | iki |
@@ -2042,9 +2112,9 @@ PAGES §A.3'ün *"cihaz başına"*sının yerini alır.
 
 | Kart | Başlık | Kapsam (tek satır) | Kaynak | D testleri | Mercek |
 |---|---|---|---|---|---|
-| M17-38 | Fazla mesai motoru (saf, sunucu) | haftalık bakiye (eşik, kredi tavanı, kısmi istihdam haftasında kesinti yok); aylık netleştirme; uygunluk (dönemli ödeme tipi aylık + tam zamanlı + kontrat saati > 0); istisnalar (`no_punches`, `no_fixed_hours`); bitmemiş hafta netlenmez; tatil kredisi ayarı | HR-REF §3.2.7, §4.4.1–§4.4.3, §4.7/11–12, §4.7/15 | OT-01…09, MN-01…11 | iki |
+| M17-38 | Fazla mesai motoru (saf, sunucu) | haftalık bakiye (eşik, kredi tavanı, kısmi istihdam haftasında kesinti yok); aylık netleştirme; uygunluk (dönemli ödeme tipi aylık + tam zamanlı + kontrat saati > 0); istisnalar (`no_punches`, `no_fixed_hours`); bitmemiş hafta netlenmez; tatil kredisi ayarı; M17-09 notu: izin günleri haftaya ya da ayın `ReadWindow`'una açılır, takvim ayına değil (PW-07'nin penceresi takvim ayıdır; `ReadWindow` aynı istekte 35 gün verir) ve uygunluk okuması `payperiods.go`'nun gece yarısı UTC `civilDay`'ini `workweek.DateIn(…, time.UTC)` + `Resolve` ile okur; kişi kümesi için M17-40'ın notu | HR-REF §3.2.7, §4.4.1–§4.4.3, §4.7/11–12, §4.7/15 | OT-01…09, MN-01…11 | iki |
 | M17-39 | Work Hours ve Shifts'in Fixed / Overtime / Planned / Difference sütunları aynı fonksiyondan | ev satırı (çalışılan − Fixed, işaretli) ve ziyaretçi satırı (bütün saat); Planned birimin planından; Shifts grid'inin Fixed ve Overtime'ı sunucuya taşınır (PAGES §A.13'ün önerisi) | HR-REF §4.3.7; PAGES §A.13, §B.5.2, §B.12, §B.14/3 | GC-01…04 | iki |
-| M17-40 | Overtime sayfası | ay adımlayıcı; hafta hücreleri (*in progress*, *partial*, *—*, izin satırı); Month Net; uygunsuz satırlar ve nedenleri; şube ve merkez; satırın ev birimi **ayın son günündeki** atamadır (M17-08'in aylık okuması, HR-REF §1.2.5); önbellek anahtarı şube + ay | HR-REF §1.2.5, §4.5.3; PAGES §C.1–§C.8 | — | iki |
+| M17-40 | Overtime sayfası | ay adımlayıcı; hafta hücreleri (*in progress*, *partial*, *—*, izin satırı); Month Net; uygunsuz satırlar ve nedenleri; şube ve merkez; satırın ev birimi **ayın son günündeki** atamadır (M17-08'in aylık okuması, HR-REF §1.2.5; M17-09 notu: o gün sonraki ayın haftasında olabilir — M17-08'deki adlandırılmış bedel); kişi kümesi (`InPayroll`) takvim ayı yerine ayın `ReadWindow`'u üzerinde sorulmazsa sınır haftasının fazla mesaisi hiçbir ayda sayılmaz (M17-09 denetimi ölçtü: 2026-06-30 çıkış, 08-01 giriş) — kart belgeye karşı ölçer ve seçer, bordro ihracı (§1.2.3) takvim ayında kalır; önbellek anahtarı şube + ay | HR-REF §1.2.5, §4.5.3; PAGES §C.1–§C.8 | — | iki |
 | M17-41 | Faz E kapanışı | büyük testler bir kez, `make check`/`make audit`, güvenlik denetimi | — | — | iki |
 
 # Faz F — Entegrasyon (kart listesi; ADR 0052 açık konu 1'e — D1–D6 — bloke)

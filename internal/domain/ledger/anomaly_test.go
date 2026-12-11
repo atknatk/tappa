@@ -330,7 +330,9 @@ func anomalyBannedKind(rt reflect.Type) string {
 		return anomalyBannedKind(rt.Elem())
 	case reflect.Struct:
 		switch rt.String() {
-		case "ledger.Period", "ledger.Date",
+		// ledger.Date is an alias of workweek.Date since M17-09 (three ints, its fields walked
+		// below like any other), so reflect names it by its home package.
+		case "ledger.Period", "workweek.Date",
 			"ledger.AnomalyTotals", "ledger.MaskedOpenTally", "ledger.Anomalies",
 			"ledger.AnomalyPerson", "ledger.AnomalyVenue", "ledger.AnomalyPlaque",
 			"ledger.AnomalyPair", "ledger.AnomalyOpen", "ledger.AnomalyPolicyRule",

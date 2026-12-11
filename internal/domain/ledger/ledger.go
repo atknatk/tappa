@@ -47,6 +47,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -97,23 +98,14 @@ func NewReader(data Database, log *slog.Logger) (*Reader, error) {
 // zone is the tenant's and lives in the database. Carrying the intent as a
 // time.Time would mean picking a zone at parse time, in the handler, from
 // nothing.
-type Date struct {
-	Year  int
-	Month time.Month
-	Day   int
-}
-
-// Zero reports whether no day was asked for. The zero Date means "the tenant's
-// today", which cannot be computed until the tenant's zone has been read.
-func (d Date) Zero() bool { return d.Year == 0 && d.Month == 0 && d.Day == 0 }
-
-// String renders the ISO form the date input and the query string use.
-func (d Date) String() string {
-	if d.Zero() {
-		return ""
-	}
-	return fmt.Sprintf("%04d-%02d-%02d", d.Year, int(d.Month), d.Day)
-}
+//
+// IT IS AN ALIAS SINCE M17-09: the type, its Zero and its String moved, unchanged,
+// to internal/domain/workweek, the HR module's pure calendar arithmetic -- which
+// must not link this package's database driver (measured with go list -deps).
+// Every caller of ledger.Date compiles as before. Here the zero Date still means
+// "no day was asked for": the tenant's today, which cannot be computed until the
+// tenant's zone has been read.
+type Date = workweek.Date
 
 // ParseDate reads the ISO form. An empty string is the zero Date rather than an
 // error: "no date given" is a legitimate request, and it means today.

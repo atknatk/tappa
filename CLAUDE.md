@@ -76,6 +76,13 @@ internal/domain/tenant/  tenant/lokasyon/departman/çalışan iş kuralları; d�
                       çalışan kartı (M17-05): istihdam alanları ve sözlükler `employeecard.go`, dönemli ödeme tipi
                       `payperiods.go`, kişisel alanlar yalnız `employeepersonal.go` (kapalı liste:
                       `personaldetails_scan_test.go`; `/v1` okuyucuları onu çağırmaz)
+internal/domain/workweek/  İK'nın takvim ve kontrat aritmetiği (M17-09, ADR 0052): `Date` değer türü (`ledger.Date` onun
+                      takma adıdır), Pazartesi–Pazar haftası (bir anın haftası işletme diliminde), plan kilidi anı (DST'ye
+                      duyarlı), Perşembe kuralıyla ay ve okuma penceresi, istihdam penceresi ve bordro predikatı, izin
+                      günlerinin pencereye açılması, genel etkin tarihli çözücü (`Resolve`: en geç başlayan; eşitlikte en yeni
+                      `created_at`, sonra en büyük `id` (uuid bayt sırası); ters aralık yok sayılır), kontrat (yüzde-saat,
+                      izin günü değeri — bölen parametre, varsayılan 6 —, haftalık eşik). Saf: yalnız stdlib (`go list -deps`
+                      testi), float yok, saat dilimi ve "şimdi" argümandır.
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt

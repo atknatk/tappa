@@ -132,18 +132,18 @@ func TestWeekOf_StartsOnMondayInTheTenantsOwnZone(t *testing.T) {
 		name string
 		day  Date
 	}{
-		{name: "the Monday itself", day: Date{2026, time.August, 3}},
-		{name: "midweek", day: Date{2026, time.August, 5}},
+		{name: "the Monday itself", day: Date{Year: 2026, Month: time.August, Day: 3}},
+		{name: "midweek", day: Date{Year: 2026, Month: time.August, Day: 5}},
 		// 🔴 SUNDAY IS THE SEVENTH DAY, NOT THE FIRST. Go's time.Weekday counts from
 		// Sunday, so the naive shift puts 9 August in the FOLLOWING week and a night
 		// worker's Sunday shift lands in a report their manager is not looking at.
-		{name: "the Sunday at the end", day: Date{2026, time.August, 9}},
+		{name: "the Sunday at the end", day: Date{Year: 2026, Month: time.August, Day: 9}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			p := WeekOf(c.day, zone)
-			if p.FirstDay != (Date{2026, time.August, 3}) {
+			if p.FirstDay != (Date{Year: 2026, Month: time.August, Day: 3}) {
 				t.Fatalf("FirstDay = %s, want 2026-08-03 (the Monday)", p.FirstDay)
 			}
 			// August is CEST (UTC+2), so local midnight is 22:00 UTC the day before.
@@ -169,12 +169,12 @@ func TestWeekOf_StartsOnMondayInTheTenantsOwnZone(t *testing.T) {
 func TestWeekOf_ADSTWeekIsNotSevenTimesTwentyFourHours(t *testing.T) {
 	t.Parallel()
 	zone := malta(t)
-	p := WeekOf(Date{2026, time.October, 21}, zone)
+	p := WeekOf(Date{Year: 2026, Month: time.October, Day: 21}, zone)
 	if got := p.To.Sub(p.From); got != 169*time.Hour {
 		t.Fatalf("the fall-back week is %v long, want 169h -- a fixed 7x24h window "+
 			"would end an hour before local midnight", got)
 	}
-	spring := WeekOf(Date{2026, time.March, 25}, zone)
+	spring := WeekOf(Date{Year: 2026, Month: time.March, Day: 25}, zone)
 	if got := spring.To.Sub(spring.From); got != 167*time.Hour {
 		t.Fatalf("the spring-forward week is %v long, want 167h", got)
 	}
@@ -440,7 +440,7 @@ func TestAccumulate_AttributesAnOvernightIntervalToTheDayItSTARTED(t *testing.T)
 func TestAccumulate_DailyColumnsSurviveTheDSTSeam(t *testing.T) {
 	t.Parallel()
 	zone := malta(t)
-	p := WeekOf(Date{2026, time.October, 21}, zone) // Mon 19 - Sun 25 October
+	p := WeekOf(Date{Year: 2026, Month: time.October, Day: 21}, zone) // Mon 19 - Sun 25 October
 	evs := []reportEvent{
 		ev(maria, "Maria Borg", "in", at(t, zone, 2026, time.October, 25, 12, 0)),
 		ev(maria, "Maria Borg", "out", at(t, zone, 2026, time.October, 25, 18, 0)),
