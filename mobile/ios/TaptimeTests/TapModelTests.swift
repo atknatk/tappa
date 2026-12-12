@@ -389,8 +389,8 @@ final class TapModelTests: XCTestCase {
 
     // MARK: Back in front
 
-    /// The result has no button (§9); an iPhone 7-X could not go on from it, so the app comes back
-    /// on its tap screen.
+    /// An iPhone 7-X cannot go on from the result without its button, so the app comes back on its
+    /// tap screen.
     func testBackInFrontTheResultGivesWayToTheTapScreen() async throws {
         await app.launch()
         await app.open(plaque)
@@ -433,6 +433,183 @@ final class TapModelTests: XCTestCase {
         app.scenePhase(.active)
         try await waitFor { view?.source == .home }
         XCTAssertEqual(view?.source, .home, "seen once, the next return goes home")
+    }
+
+    /// "Go to Today" on the result (App Store review, 2026-12-11): the staff home on its Today tab,
+    /// as the return to the front lands, for a flagged tap as for any other. The result, seen, never
+    /// comes back: the next return goes home again.
+    func testGoToTodayOnTheResultGoesHomeAndTheResultStaysGone() async throws {
+        server.tapBody["verdict"] = "flag"
+        await app.launch()
+        await app.open(plaque)
+        await tap.press(want: "in")
+        guard case .result(let r) = tap.screen else {
+            return XCTFail("\(tap.screen)")
+        }
+        XCTAssertEqual(r.verdict, "flag")
+        app.staff.tab = .settings // a plaque link can open over any tab
+
+        await app.goToToday()
+
+        XCTAssertEqual(activation.screen, .activated)
+        XCTAssertEqual(view?.source, .home, "the staff shell (TapRootView: a .home tap screen)")
+        XCTAssertEqual(app.staff.tab, .today)
+        // Launch, the quiet one after the recorded tap, and the button's.
+        XCTAssertEqual(mePaths, 3)
+        app.scenePhase(.background)
+        app.scenePhase(.active)
+        try await waitFor { mePaths == 4 }
+        XCTAssertEqual(view?.source, .home, "the next return goes home; the result is not shown again")
+        XCTAssertEqual(server.taps.count, 1, "nothing was sent again")
+    }
+
+    /// A result that came back while the app was away, shown once on the return: "Go to Today" takes
+    /// it away for good -- the unseen-result bookkeeping does not bring it back on the next return.
+    func testGoToTodayAfterAnUnseenResultLeavesNothingToShowAgain() async throws {
+        location.hold = true
+        await app.launch()
+        await app.open(plaque)
+        let pressing = Task { await tap.press(want: "in") }
+        try await waitFor { location.reads.count == 1 }
+        app.scenePhase(.background)
+        location.deliver()
+        await pressing.value
+        app.scenePhase(.active)
+        guard case .result = tap.screen else {
+            return XCTFail("the unseen result is shown first: \(tap.screen)")
+        }
+        try await waitFor { mePaths == 3 } // the return's catch-up (M16-46 [G46-f])
+
+        await app.goToToday()
+        XCTAssertEqual(view?.source, .home)
+        XCTAssertFalse(tap.showUnseenResult(), "nothing is left to show")
+        app.scenePhase(.background)
+        app.scenePhase(.active)
+        try await waitFor { mePaths == 5 }
+        XCTAssertEqual(view?.source, .home)
+    }
+
+    /// An activated phone hands an activation link to Safari, as before it was a Universal Link
+    /// (user's decision, 2026-12-11): from home (Today) and from a result, exactly that URL --
+    /// nothing sent, the screen, the device and its record as they were.
+    func testOnTheTapScreensAnActivationLinkOpensInSafari() async {
+        let invite = URL(string: "https://taptime.mt/activate?code=\(FakeAppServer.code)")!
+        await app.launch()
+        let record = store.record
+        let home = tap.screen
+        var sent = server.seen.count
+        app.linkArrived()
+        await app.open(invite)
+        XCTAssertEqual(browser.opened, [invite])
+        XCTAssertEqual(server.seen.count, sent, "nothing is sent")
+        XCTAssertEqual(activation.screen, .activated)
+        XCTAssertEqual(tap.screen, home)
+        XCTAssertEqual(store.record, record)
+        XCTAssertEqual(activation.device?.identity.deviceID, deviceID)
+
+        await app.open(plaque)
+        await tap.press(want: "in")
+        guard case .result = tap.screen else {
+            return XCTFail("\(tap.screen)")
+        }
+        let result = tap.screen
+        sent = server.seen.count
+        app.scenePhase(.background) // the person went to Mail for the link
+        app.linkArrived()
+        await app.open(invite)
+        app.scenePhase(.active)
+        XCTAssertEqual(browser.opened, [invite, invite])
+        XCTAssertEqual(server.seen.count, sent)
+        XCTAssertEqual(tap.screen, result, "the result stays")
+        XCTAssertEqual(activation.device?.identity.deviceID, deviceID)
+    }
+
+    /// A code that is there but unreadable is still an invitation's link, not the paste's error: on an
+    /// activated phone it goes to Safari as written (the server's page judges it) -- nothing sent,
+    /// the screen, the device and its record as they were (Android's `?code=short` twin).
+    func testOnTheTapScreensAnUnreadableCodeOpensInSafariToo() async {
+        let short = URL(string: "https://taptime.mt/activate?code=short")!
+        await app.launch()
+        let record = store.record
+        let home = tap.screen
+        let sent = server.seen.count
+        app.linkArrived()
+        await app.open(short)
+        XCTAssertEqual(browser.opened, [short])
+        XCTAssertEqual(server.seen.count, sent, "nothing is sent")
+        XCTAssertEqual(activation.screen, .activated)
+        XCTAssertNil(activation.codeError)
+        XCTAssertEqual(tap.screen, home)
+        XCTAssertEqual(store.record, record)
+        XCTAssertEqual(activation.device?.identity.deviceID, deviceID)
+    }
+
+    /// Should iOS hand the app its own link straight back instead of opening Safari (M16-18 has not
+    /// measured it), the same link arriving again before the app has left the front is not handed
+    /// again; after the app has been away, it is.
+    func testAnActivationLinkHandedToSafariDoesNotLoop() async {
+        let invite = URL(string: "https://taptime.mt/activate?code=\(FakeAppServer.code)")!
+        await app.launch()
+        await app.open(invite)
+        await app.open(invite)
+        XCTAssertEqual(browser.opened, [invite])
+        app.scenePhase(.background)
+        await app.open(invite)
+        XCTAssertEqual(browser.opened, [invite, invite])
+    }
+
+    /// Only this server's activation link, rebuilt from its origin and checked query, goes to Safari;
+    /// bare /activate -- the web wizard's first page, no invitation -- goes too, as <base>/activate.
+    func testOnlyTheServersActivationLinkGoesToSafari() async {
+        await app.launch()
+        for s in ["https://example.com/activate?code=\(FakeAppServer.code)", "http://taptime.mt/activate?code=x",
+                  "https://taptime.mt:8443/activate?code=x", "https://example.com/activate", "https://taptime.mt:8443/activate"] {
+            await app.open(URL(string: s)!)
+        }
+        XCTAssertTrue(browser.opened.isEmpty, "\(browser.opened)")
+        await app.open(URL(string: "https://taptime.mt/activate")!)
+        XCTAssertEqual(browser.opened, [URL(string: "https://taptime.mt/activate")!])
+        XCTAssertEqual(ActivationLinkURL.browserURL(of: URL(string: "https://TAPTIME.mt/activate?code=a%2Bb")!,
+                                                    base: URL(string: "https://taptime.mt")!)?.absoluteString,
+                       "https://taptime.mt/activate?code=a%2Bb")
+        XCTAssertEqual(activation.screen, .activated)
+        XCTAssertEqual(view?.source, .home)
+    }
+
+    /// An activation link that LAUNCHED an activated phone: the tap screen is drawn first -- one
+    /// /me and nothing else sent -- and the link then goes to Safari, once.
+    func testAColdLaunchFromAnActivationLinkDrawsHomeThenOpensSafari() async {
+        let invite = URL(string: "https://taptime.mt/activate?code=\(FakeAppServer.code)")!
+        let record = store.record
+        app.linkArrived()
+        await app.open(invite)
+        XCTAssertTrue(server.seen.isEmpty, "nothing before the record is read")
+        await app.launch()
+        XCTAssertEqual(view?.source, .home)
+        XCTAssertEqual(view?.employeeName, "Maria Borg")
+        XCTAssertEqual(browser.opened, [invite])
+        XCTAssertEqual(server.seen.map(\.path), [AppClient.Path.me])
+        XCTAssertEqual(activation.screen, .activated)
+        XCTAssertEqual(activation.device?.identity.deviceID, deviceID)
+        XCTAssertEqual(store.record, record)
+    }
+
+    /// The same launch on a phone the server has signed out: home's 401 is the code screen, so the
+    /// link is the paste there -- the wizard, not Safari. The record stays until a new activation
+    /// completes.
+    func testAColdLaunchOfASignedOutPhoneFromAnActivationLinkStartsTheWizard() async {
+        let invite = URL(string: "https://taptime.mt/activate?code=\(FakeAppServer.code)")!
+        server.devicesSignedOut.insert(deviceID)
+        let record = store.record
+        await app.open(invite)
+        await app.launch()
+        XCTAssertTrue(browser.opened.isEmpty, "\(browser.opened)")
+        XCTAssertEqual(activation.screen, .welcome)
+        XCTAssertEqual(activation.invite?.employeeName, "Maria Borg")
+        XCTAssertEqual(server.seen.first?.path, AppClient.Path.me, "home asked first")
+        XCTAssertEqual(server.seen.last?.path, AppClient.Path.lookup)
+        XCTAssertEqual(Set(server.seen.map(\.path)), [AppClient.Path.me, AppClient.Path.lookup])
+        XCTAssertEqual(store.record, record)
     }
 
     /// A plaque link wins over an unseen result too.

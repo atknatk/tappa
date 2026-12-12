@@ -440,13 +440,17 @@ struct SecondaryButton: View {
 /// M16-23: waiting for the manager's approval. The code to show them while the request is open (the
 /// screen's `.task` polls the status every few seconds and stops when the screen goes); the request's
 /// end when it came -- rejected or expired -- with the way to a new request. The button takes
-/// primaryLook's Taptime green: not one of the accent's counted slots (§9).
+/// primaryLook's Taptime green: not one of the accent's counted slots (§9). While the request is
+/// open, a small ink link opens the panel's People page for a manager holding this phone (App Store
+/// review, 2026-12-11: the reviewer waited out every code without the panel).
 struct WaitingScreen: View {
     @ObservedObject var model: ActivationModel
     let look: BrandLook
     let buttonLook: BrandLook
     let ended: Copy.Problem?
     let notice: Copy.Problem?
+    /// "Are you the manager? Approve it on this phone": the People page in Safari (AppModel.openPeople).
+    let openPeople: () -> Void
 
     var body: some View {
         ScreenFrame(look: look) {
@@ -486,6 +490,15 @@ struct WaitingScreen: View {
                     .font(Typeface.display(15))
                     .foregroundColor(Palette.ink.opacity(0.7))
                     .frame(maxWidth: .infinity)
+                // Underlined ink, no fill, so never the accent's slot (ADR 0023 §2); 44 pt tall.
+                Button(action: openPeople) {
+                    Text(Copy.Approval.approveHere)
+                        .font(Typeface.display(15))
+                        .underline()
+                        .foregroundColor(Palette.ink)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
             }
             BackButton(title: Copy.Approval.back) { model.back() }
         }
@@ -501,6 +514,10 @@ struct DoneScreen: View {
     let name: String
     let secondDevice: Bool
     let look: BrandLook
+    /// "Go to Today"'s look -- primaryLook's Taptime green, never the accent (§9).
+    let buttonLook: BrandLook
+    /// "Go to Today" (App Store review, 2026-12-11): the staff home on Today (AppModel.goToToday).
+    let toToday: () -> Void
 
     var body: some View {
         ScreenFrame(look: look) {
@@ -523,6 +540,7 @@ struct DoneScreen: View {
                 .font(Typeface.display(18))
                 .foregroundColor(Palette.ink.opacity(0.7))
                 .frame(maxWidth: .infinity)
+            PrimaryButton(title: Copy.Done.toToday, look: buttonLook, action: toToday)
         }
     }
 }

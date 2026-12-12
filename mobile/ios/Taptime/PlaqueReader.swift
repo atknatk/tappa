@@ -138,26 +138,51 @@ enum TapLink: Equatable {
     }
 }
 
-/// The one origin check of the two links: https, this host, no port, no user, no password, no
-/// fragment, the path exactly `path`, a non-empty query (percent-encoding untouched).
+/// AN /activate LINK THE APP DOES NOT TAKE (user's decision, 2026-12-11): an invitation on an
+/// activated phone, and in every state a link without a code -- a page of the web wizard
+/// (`?step=2`, `?cookiecheck=..`, bare /activate). It goes to Safari, where it went before
+/// /activate was a Universal Link -- rebuilt from this server's origin and the checked query, like
+/// the two links above, never handed to the system as it arrived. The query goes as written: the
+/// server's page judges it. Unlike theirs, it may be empty: bare /activate is the web wizard's
+/// first page, and goes as <base>/activate.
+enum ActivationLinkURL {
+    static func browserURL(of url: URL, base: URL) -> URL? {
+        guard let host = base.host, let query = checkedQuery(of: url, host: host, path: InviteCode.path) else {
+            return nil
+        }
+        return routeURL(base: base, path: InviteCode.path, query: query)
+    }
+}
+
+/// A plaque or live QR link carries its proof in the query: without one it is no link of ours.
 private func routeQuery(of url: URL, host: String, path: String) -> String? {
-    guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
-          comps.scheme?.lowercased() == "https",
-          comps.host?.lowercased() == host.lowercased(),
-          comps.port == nil, comps.user == nil, comps.password == nil, comps.fragment == nil,
-          comps.percentEncodedPath == path,
-          let query = comps.percentEncodedQuery, !query.isEmpty else {
+    guard let query = checkedQuery(of: url, host: host, path: path), !query.isEmpty else {
         return nil
     }
     return query
 }
 
+/// The one origin check of the links: https, this host, no port, no user, no password, no
+/// fragment, the path exactly `path`. Gives the query as written (percent-encoding untouched),
+/// "" when there is none.
+private func checkedQuery(of url: URL, host: String, path: String) -> String? {
+    guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+          comps.scheme?.lowercased() == "https",
+          comps.host?.lowercased() == host.lowercased(),
+          comps.port == nil, comps.user == nil, comps.password == nil, comps.fragment == nil,
+          comps.percentEncodedPath == path else {
+        return nil
+    }
+    return comps.percentEncodedQuery ?? ""
+}
+
+/// An empty query rebuilds as no query at all: <base><path>, never a dangling "?".
 private func routeURL(base: URL, path: String, query: String) -> URL? {
     guard var comps = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
         return nil
     }
     comps.percentEncodedPath = path
-    comps.percentEncodedQuery = query
+    comps.percentEncodedQuery = query.isEmpty ? nil : query
     comps.fragment = nil
     return comps.url
 }

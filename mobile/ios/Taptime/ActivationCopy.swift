@@ -100,6 +100,7 @@ enum Copy {
         static let back = "Back"
         static let askAgain = "Ask again" // [M16-23] -- after a rejection
         static let newCode = "Get a new code" // [M16-23] -- after the code ran out
+        static let approveHere = "Are you the manager? Approve it on this phone" // [app] review 2026-12-11
     }
 
     enum Done {
@@ -111,6 +112,7 @@ enum Copy {
         static let clockBody = "To check in, tap the plaque again — that next tap counts."
         static let otherOut = "Your other phone has been signed out. Only this one works now."
         static let close = "You can close the app." // [adapted: "You can close this page."]
+        static let toToday = "Go to Today" // [app] review 2026-12-11
     }
 
     struct Problem: Equatable {
@@ -195,6 +197,24 @@ enum Copy {
 enum InviteCode {
     /// The path of the activation link (internal/invite activationURL: <base>/activate?code=..).
     static let path = "/activate"
+
+    /// Whether an opened URL is an activation link by its path -- exactly /activate, never
+    /// /activate/approval/... or another route under it (a Universal Link since 2026-12-11, Q40's
+    /// second half reversed). The scheme, the host and the code are parse's to judge, so a link that
+    /// fails them gets the paste's own answer.
+    static func isLink(_ url: URL) -> Bool {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath == path
+    }
+
+    /// Whether an /activate link carries an invitation at all: a `code` parameter with a value (the
+    /// first one, the one parse reads). The web wizard's own pages -- bare /activate, `?step=2`,
+    /// `?step=3`, `?cookiecheck=..`, `?from=..` -- carry none: they are pages of a wizard running in
+    /// Safari, not invitations, and go back to Safari in every state (AppModel.open). Whether the
+    /// value is a readable code is still parse's to judge.
+    static func carriesCode(_ url: URL) -> Bool {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return !(items.first(where: { $0.name == "code" })?.value ?? "").isEmpty
+    }
 
     /// The invite code inside what the person pasted: the activation link or the bare code. A link
     /// counts only if it is THIS server's -- https, the app's own host, the /activate path -- so a

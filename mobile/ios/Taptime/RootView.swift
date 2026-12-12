@@ -33,7 +33,7 @@ private struct RootContent: View {
         case .checking:
             ScreenFrame(look: BrandLook(.taptime)) { EmptyView() }
         case .activated:
-            TapRootView(model: tap, staff: app.staff)
+            TapRootView(model: tap, staff: app.staff) { Task { await app.goToToday() } }
         case .notSetUp(let url):
             NotSetUpScreen(model: activation, url: url) { app.openInBrowser($0) }
         case .code(let notice):
@@ -51,9 +51,13 @@ private struct RootContent: View {
                 TapStepScreen(model: activation, invite: invite, look: look, buttonLook: button, problem: problem)
             }
         case .waiting(let ended, let notice):
-            WaitingScreen(model: activation, look: look, buttonLook: button, ended: ended, notice: notice)
+            WaitingScreen(model: activation, look: look, buttonLook: button, ended: ended, notice: notice) {
+                app.openPeople()
+            }
         case .done(let name, let second):
-            DoneScreen(name: name, secondDevice: second, look: look)
+            DoneScreen(name: name, secondDevice: second, look: look, buttonLook: button) {
+                Task { await app.goToToday() }
+            }
         case .problem(let p, let retry):
             ProblemScreen(model: activation, problem: p, retry: retry, look: button)
         }

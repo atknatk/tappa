@@ -225,6 +225,9 @@ final class FakeAppServer {
     }
 
     static let code = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+    /// A second invitation lookup answers (another person's): an activation link opened over a
+    /// wizard that holds the first. Nothing past lookup accepts it.
+    static let otherCode = "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8"
 
     /// The server's clock. The phone's clock is the test's `local`.
     var now: Date
@@ -306,8 +309,14 @@ final class FakeAppServer {
         }
         switch path {
         case AppClient.Path.lookup:
-            guard fields(body) == ["code"], (json(body)["code"] as? String) == FakeAppServer.code else {
+            let c = json(body)["code"] as? String
+            guard fields(body) == ["code"], c == FakeAppServer.code || c == FakeAppServer.otherCode else {
                 return reply(400, error: "invalid_invite")
+            }
+            if c == FakeAppServer.otherCode {
+                var other = lookupBody
+                other["employeeName"] = "Joe Camilleri"
+                return reply(200, object: other)
             }
             return reply(200, object: lookupBody)
         case AppClient.Path.bind:

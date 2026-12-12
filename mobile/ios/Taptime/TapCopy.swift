@@ -72,6 +72,7 @@ enum TapCopy {
         static let close = "You can close the app." // [adapted: "You can close this page."]
         static let ignored = "You tapped a moment ago, so this one was not counted. Tell your manager if that looks wrong."
         static let rejected = "This tap was recorded but not counted. Tell your manager if that looks wrong."
+        static let toToday = "Go to Today" // [app] review 2026-12-11
 
         /// The closing sentences under the docket, one list per verdict (result.templ closing).
         static func closing(verdict: String) -> [String] {

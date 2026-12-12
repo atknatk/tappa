@@ -2,7 +2,11 @@ import Foundation
 
 // THE APP'S ACTIVATION, screen by screen (ADR 0026's two steps for a device key; ADR 0045 §2.3;
 // M16-16, the twin of Android's M16-12). The browser wizard's order, with the code entry in front
-// because the invite link opens the browser, not the app (Q40):
+// because the invite link opened the browser, not the app (Q40). Since 2026-12-11 the link opens
+// the app too (Q40's second half reversed): it lands on the code entry as if pasted
+// (activationLinkOpened), so the entry stays the one way in -- on a phone not yet activated; an
+// activated one hands the link to Safari (AppModel.open), as every phone does a link without a
+// code (a page of the web wizard, not an invitation):
 //
 //   code     the person pastes the link; the app keeps only the code        → lookup
 //   welcome  who this is for, what is recorded, "Agree and continue"        → a NEW key, bind
@@ -83,14 +87,18 @@ final class ActivationModel: ObservableObject {
     /// Where a plaque link that waited (queuedURL) is sent when the work it waited for is done:
     /// AppModel.open, so it is routed as if it had just arrived. nil: straight back here.
     var onQueuedURL: ((URL) -> Void)?
-    /// A plaque link that arrived while the model was busy or still reading the record. ONE slot:
-    /// it is handled once, after the work, and a second arrival of the link replaces it rather than
-    /// queueing it twice (M16-17 review: it used to be dropped).
+    /// A plaque (or activation) link that arrived while the model was busy or still reading the
+    /// record. ONE slot: it is handled once, after the work, and a second arrival of the link
+    /// replaces it rather than queueing it twice (M16-17 review: it used to be dropped).
     private var queuedURL: URL?
 
     private let client: AppClient
     /// The server's origin (the terms sheet links its legal pages).
     var baseURL: URL { client.baseURL }
+    /// The panel's People page on this same origin, where the open approval requests are listed with
+    /// their codes (the waiting screen's "Are you the manager? …", App Store review 2026-12-11). Not
+    /// a Universal Link -- the app claims only /t, /q and /activate -- so it opens in Safari.
+    var peopleURL: URL { client.baseURL.appendingPathComponent("admin/employees") }
     private let keys: DeviceKeyFactory
     private let store: ActivationStore
     private let reader: PlaqueReading
@@ -216,6 +224,55 @@ final class ActivationModel: ObservableObject {
         } catch {
             screen = .problem(problem(for: error), retry: .toCode)
         }
+    }
+
+    /// True while the activation screens are the app's -- anything but the tap screens and
+    /// "Activation complete": an activation link opened now is the paste flow's; otherwise it goes
+    /// to Safari (AppModel.open). An unreadable key (.problem(keyUnreadable)) is an activation
+    /// screen: the record exists but cannot sign, so the wizard is the way back, and the record is
+    /// replaced only when a new activation completes. A link without a code is never taken: it is
+    /// a page of the web wizard and goes to Safari in every state (AppModel.open).
+    var takesActivationLink: Bool {
+        switch screen {
+        case .activated, .done:
+            return false
+        default:
+            return true
+        }
+    }
+
+    /// An activation link opened in the app (a Universal Link since 2026-12-11): exactly as if it
+    /// had been pasted on "Set up this phone" and Continue pressed -- the same parse, the same "That
+    /// isn't an activation link", the same lookup and its problems. A wizard already working
+    /// through THIS invitation keeps its place; another invitation takes over as a pasted one does
+    /// (a new lookup, then welcome; the earlier bind is replaced at the next "Agree and continue").
+    /// The device and the record are not touched: only a new activation's success replaces them.
+    /// A link without a code is no invitation (InviteCode.carriesCode): it changes nothing here --
+    /// not the screen, not the wizard, not an open approval; AppModel.open hands it to Safari.
+    func activationLinkOpened(_ url: URL) async {
+        guard InviteCode.carriesCode(url) else {
+            return
+        }
+        if busy || screen == .checking {
+            queuedURL = url
+            return
+        }
+        let link = url.absoluteString
+        if inWizard, let host = client.baseURL.host, let c = InviteCode.parse(link, host: host), c == code {
+            return
+        }
+        switch screen {
+        case .code:
+            break
+        default:
+            approval = nil // the waiting screen's request, as Back from it drops it
+            enterActivation(notice: nil)
+        }
+        guard case .code = screen else {
+            return // no secure chip: there is no code screen to paste on
+        }
+        codeInput = link
+        await submitCode()
     }
 
     /// "Agree and continue": a fresh key, then bind.
@@ -517,6 +574,8 @@ final class ActivationModel: ObservableObject {
         queuedURL = nil
         if let route = onQueuedURL {
             route(url)
+        } else if InviteCode.isLink(url) {
+            Task { await self.activationLinkOpened(url) }
         } else {
             Task { await self.plaqueURLOpened(url) }
         }

@@ -16,6 +16,7 @@ final class ActivationModelTests: XCTestCase {
     var model: ActivationModel!
     var tap: TapModel!
     var app: AppModel!
+    var browser: FakeBrowser!
     var shareSuite = "taptime.tests.\(UUID().uuidString)"
 
     override func setUp() async throws {
@@ -32,7 +33,8 @@ final class ActivationModelTests: XCTestCase {
         model = ActivationModel(client: client, keys: keys, store: store, reader: reader)
         tap = TapModel(client: client, reader: reader, location: FakeLocation(), browser: FakeBrowser(), now: { l })
         let shared = PresenceShareStore(defaults: UserDefaults(suiteName: shareSuite)!)
-        app = AppModel(activation: model, tap: tap, browser: FakeBrowser(),
+        browser = FakeBrowser()
+        app = AppModel(activation: model, tap: tap, browser: browser,
                        presence: PresenceSync(store: shared, reload: {}, counter: FakeCounter(), enabled: { true }),
                        reminder: FakeReminder())
     }
@@ -241,7 +243,7 @@ final class ActivationModelTests: XCTestCase {
         XCTAssertTrue(server.taps.isEmpty)
     }
 
-    /// "Activation complete" has no button; back in front, the app opens on its tap screen.
+    /// Back in front after "Activation complete", the app opens on its tap screen.
     func testAfterActivationTheAppComesBackOnItsTapScreen() async throws {
         await app.launch()
         await walkToTheTapStepFromHere()
@@ -252,6 +254,42 @@ final class ActivationModelTests: XCTestCase {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         XCTAssertEqual(greeted, "Maria Borg")
+    }
+
+    /// "Go to Today" on "Activation complete" (App Store review, 2026-12-11): the staff home -- the
+    /// return to the front's landing -- on its Today tab, never an empty or checking screen. The
+    /// manager's approval is the reviewer's way in, so it is the way walked here.
+    func testGoToTodayOnActivationCompleteLandsOnToday() async throws {
+        await walkToWaiting()
+        server.statusScript = ["approved"]
+        await model.pollApproval()
+        XCTAssertEqual(model.screen, .done(name: "Maria Borg", secondDevice: false))
+        app.staff.tab = .settings // what a person who signed this phone out from Settings left behind
+        let reads = server.seen.filter { $0.path == AppClient.Path.me }.count
+
+        await app.goToToday()
+
+        XCTAssertEqual(model.screen, .activated)
+        guard case .tap(let v, nil) = tap.screen else {
+            return XCTFail("\(tap.screen)")
+        }
+        XCTAssertEqual(v.source, .home, "the staff shell (TapRootView: a .home tap screen)")
+        XCTAssertEqual(v.employeeName, "Maria Borg")
+        XCTAssertEqual(v.direction, "in", "/me's answer (offline would be the stored name and the neutral Tap)")
+        XCTAssertEqual(app.staff.tab, .today)
+        XCTAssertEqual(server.seen.filter { $0.path == AppClient.Path.me }.count, reads + 1, "one /me, as the return does")
+    }
+
+    /// While the request is open, "Are you the manager? Approve it on this phone" opens the panel's
+    /// People page on the app's own origin in Safari -- nothing else is opened, nothing is sent.
+    func testTheManagerLinkOpensThePeoplePageOnTheAppsOrigin() async {
+        await walkToWaiting()
+        let sent = server.seen.count
+        XCTAssertEqual(model.peopleURL.absoluteString, "https://taptime.mt/admin/employees")
+        app.openPeople()
+        XCTAssertEqual(browser.opened, [URL(string: "https://taptime.mt/admin/employees")!])
+        XCTAssertEqual(model.screen, .waiting(ended: nil, notice: nil), "the code stays on screen")
+        XCTAssertEqual(server.seen.count, sent)
     }
 
     private func walkToTheTapStepFromHere() async {
@@ -289,6 +327,271 @@ final class ActivationModelTests: XCTestCase {
         await model.start()
         XCTAssertEqual(model.screen, .problem(Copy.Problems.noSecureChip, retry: .none))
         XCTAssertTrue(server.seen.isEmpty)
+    }
+
+    // MARK: The activation link opens the app (Universal Link since 2026-12-11, Q40's second half)
+
+    private var invite: URL { URL(string: "https://taptime.mt/activate?code=\(FakeAppServer.code)")! }
+    private var otherInvite: URL { URL(string: "https://taptime.mt/activate?code=\(FakeAppServer.otherCode)")! }
+    /// A well-formed code lookup does not know.
+    private var unknownInvite: URL {
+        URL(string: "https://taptime.mt/activate?code=QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8")!
+    }
+
+    /// The codes lookup was sent, in order.
+    private var lookups: [String] {
+        server.seen.filter { $0.path == AppClient.Path.lookup }.compactMap {
+            ((try? JSONSerialization.jsonObject(with: $0.body)) as? [String: Any])?["code"] as? String
+        }
+    }
+
+    /// Exactly /activate, the path internal/invite activationURL builds; nothing under it, nothing
+    /// beside it, and never a plaque's or a live QR's.
+    func testOnlyTheExactActivatePathIsAnActivationLink() {
+        XCTAssertTrue(InviteCode.isLink(invite))
+        XCTAssertTrue(InviteCode.isLink(URL(string: "https://taptime.mt/activate")!), "the path decides; parse judges the rest")
+        for s in ["https://taptime.mt/t?tag=04A1B2C3D4E5F6&ctr=000012&cmac=8899AABBCCDDEEFF", "https://taptime.mt/t?tag=04A1B2C3D4E5F6",
+                  "https://taptime.mt/q?t=AQ00112233-_abcXYZ", "https://taptime.mt/activate/approval",
+                  "https://taptime.mt/activate/approval/status", "https://taptime.mt/activate/", "https://taptime.mt/activatex?code=x",
+                  "https://taptime.mt/api/activate", "https://taptime.mt/Activate?code=x", "https://taptime.mt/"] {
+            XCTAssertFalse(InviteCode.isLink(URL(string: s)!), s)
+        }
+    }
+
+    /// On "Set up this phone" the link is a paste and Continue: lookup, then welcome.
+    func testAnActivationLinkOnTheCodeScreenIsAPaste() async {
+        await app.launch()
+        XCTAssertEqual(model.screen, .code(notice: nil))
+        app.linkArrived()
+        await app.open(invite)
+        XCTAssertEqual(model.screen, .welcome)
+        XCTAssertEqual(model.invite?.employeeName, "Maria Borg")
+        XCTAssertEqual(lookups, [FakeAppServer.code])
+        XCTAssertNil(model.codeError)
+    }
+
+    /// From "This app isn't set up yet" and from a problem screen, the link starts the wizard too.
+    func testAnActivationLinkStartsTheWizardFromNotSetUpAndFromAProblem() async {
+        await app.launch()
+        await app.open(plaque)
+        guard case .notSetUp = model.screen else {
+            return XCTFail("\(model.screen)")
+        }
+        await app.open(invite)
+        XCTAssertEqual(model.screen, .welcome)
+
+        await app.open(unknownInvite)
+        XCTAssertEqual(model.screen, .problem(Copy.Problems.badLink, retry: .toCode), "the paste's own lookup problem")
+        await app.open(invite)
+        XCTAssertEqual(model.screen, .welcome)
+        XCTAssertEqual(lookups, [FakeAppServer.code, "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8", FakeAppServer.code])
+        XCTAssertNil(model.device, "nothing was activated")
+    }
+
+    /// A link parse refuses -- a bad code, another host -- gets the paste's "That isn't an activation
+    /// link" on the code screen, and nothing is sent.
+    func testAnUnparsableActivationLinkIsThePastesError() async {
+        await app.launch()
+        await app.open(plaque)
+        await app.open(URL(string: "https://taptime.mt/activate?code=short")!)
+        XCTAssertEqual(model.screen, .code(notice: nil))
+        XCTAssertEqual(model.codeError, Copy.Code.notALink)
+        await app.open(URL(string: "https://example.com/activate?code=\(FakeAppServer.code)")!)
+        XCTAssertEqual(model.screen, .code(notice: nil))
+        XCTAssertEqual(model.codeError, Copy.Code.notALink)
+        XCTAssertTrue(lookups.isEmpty, "nothing is sent")
+        XCTAssertEqual(model.codeInput, "https://example.com/activate?code=\(FakeAppServer.code)", "the field holds the link, as a paste")
+    }
+
+    /// The wizard holding ANOTHER invitation: as a paste of the new link -- its lookup, then welcome
+    /// for the new person. Nothing is bound until "Agree and continue".
+    func testAnotherInvitationOverTheWizardIsLookedUpAsAPaste() async {
+        await app.launch()
+        await walkToTheTapStepFromHere()
+        XCTAssertEqual(model.screen, .tap(problem: nil))
+        let bound = server.boundKeys.count
+        await app.open(otherInvite)
+        XCTAssertEqual(model.screen, .welcome)
+        XCTAssertEqual(model.invite?.employeeName, "Joe Camilleri")
+        XCTAssertEqual(lookups, [FakeAppServer.code, FakeAppServer.otherCode])
+        XCTAssertEqual(server.boundKeys.count, bound)
+    }
+
+    /// The wizard already working through THIS invitation keeps its place -- the waiting screen its
+    /// open request -- and nothing is sent.
+    func testTheSameInvitationKeepsTheWizardsPlace() async {
+        server.lookupBody["managerApproval"] = true
+        await app.launch()
+        await walkToTheTapStepFromHere()
+        var sent = server.seen.count
+        await app.open(invite)
+        XCTAssertEqual(model.screen, .tap(problem: nil))
+        XCTAssertEqual(server.seen.count, sent)
+
+        await model.askApproval()
+        XCTAssertEqual(model.screen, .waiting(ended: nil, notice: nil))
+        sent = server.seen.count
+        await app.open(invite)
+        XCTAssertEqual(model.screen, .waiting(ended: nil, notice: nil))
+        XCTAssertEqual(model.approval?.pairingCode, FakeAppServer.pairingCode)
+        XCTAssertEqual(server.seen.count, sent)
+    }
+
+    /// A link that LAUNCHED the app waits for the record, then is the paste.
+    func testAColdLaunchFromAnActivationLinkStartsTheWizard() async {
+        await app.open(invite)
+        XCTAssertEqual(model.screen, .checking)
+        XCTAssertTrue(server.seen.isEmpty, "nothing before the record is read")
+        await app.launch()
+        XCTAssertEqual(model.screen, .welcome)
+        XCTAssertEqual(lookups, [FakeAppServer.code])
+    }
+
+    /// On "Activation complete" the link goes to Safari, as before it was a Universal Link (user's
+    /// decision, 2026-12-11; the tap screens in TapModelTests): exactly that URL, nothing sent, the
+    /// screen, the device and its record as they were.
+    func testOnActivationCompleteAnActivationLinkOpensInSafari() async throws {
+        await app.launch()
+        await walkToTheTapStepFromHere()
+        await model.plaqueURLOpened(plaque)
+        let done = ActivationModel.Screen.done(name: "Maria Borg", secondDevice: false)
+        XCTAssertEqual(model.screen, done)
+        let record = try XCTUnwrap(store.record)
+        let device = model.device?.identity.deviceID
+        let sent = server.seen.count
+        app.linkArrived()
+        await app.open(invite)
+        XCTAssertEqual(browser.opened, [invite])
+        XCTAssertEqual(server.seen.count, sent, "nothing is sent")
+        XCTAssertEqual(model.screen, done)
+        XCTAssertEqual(store.record, record)
+        XCTAssertEqual(model.device?.identity.deviceID, device)
+    }
+
+    // MARK: An /activate link without a code is a page of the web wizard: Safari in every state
+
+    /// The web wizard's own pages, as its redirects build them: no `code`, or an empty one.
+    private let wizardPages = ["https://taptime.mt/activate?step=2", "https://taptime.mt/activate?step=3",
+                               "https://taptime.mt/activate?cookiecheck=1", "https://taptime.mt/activate?from=t",
+                               "https://taptime.mt/activate?code=", "https://taptime.mt/activate?code&step=2"]
+
+    /// A `code` with a value carries an invitation -- readable or not is parse's to judge; the
+    /// wizard's pages and bare /activate carry none.
+    func testOnlyALinkWithACodeCarriesAnInvitation() {
+        XCTAssertTrue(InviteCode.carriesCode(invite))
+        XCTAssertTrue(InviteCode.carriesCode(URL(string: "https://taptime.mt/activate?code=short")!))
+        XCTAssertTrue(InviteCode.carriesCode(URL(string: "https://taptime.mt/activate?step=2&code=\(FakeAppServer.code)")!))
+        for s in wizardPages + ["https://taptime.mt/activate", "https://taptime.mt/activate?"] {
+            XCTAssertFalse(InviteCode.carriesCode(URL(string: s)!), s)
+        }
+    }
+
+    /// On the waiting screen a code-less link opens in Safari: the screen and the open request stay
+    /// -- the manager can still approve it -- nothing is sent, nothing is activated. The model's
+    /// own door (the queued link's fallback) changes nothing either.
+    func testACodelessLinkOnTheWaitingScreenKeepsTheRequestAndOpensSafari() async {
+        server.lookupBody["managerApproval"] = true
+        await app.launch()
+        await walkToTheTapStepFromHere()
+        await model.askApproval()
+        XCTAssertEqual(model.screen, .waiting(ended: nil, notice: nil))
+        let sent = server.seen.count
+        app.linkArrived()
+        for s in wizardPages {
+            await app.open(URL(string: s)!)
+        }
+        XCTAssertEqual(browser.opened, wizardPages.map { URL(string: $0)! })
+        await model.activationLinkOpened(URL(string: "https://taptime.mt/activate?step=3")!)
+        XCTAssertEqual(model.screen, .waiting(ended: nil, notice: nil))
+        XCTAssertEqual(model.approval?.pairingCode, FakeAppServer.pairingCode)
+        XCTAssertEqual(server.seen.count, sent, "nothing is sent")
+        XCTAssertNil(model.device)
+        XCTAssertNil(store.record)
+    }
+
+    /// In the wizard's middle -- the tap step -- bare /activate goes to Safari as <base>/activate;
+    /// the step stays, its bound key with it.
+    func testBareActivateInTheWizardOpensSafari() async {
+        await app.launch()
+        await walkToTheTapStepFromHere()
+        XCTAssertEqual(model.screen, .tap(problem: nil))
+        let bound = server.boundKeys
+        let sent = server.seen.count
+        await app.open(URL(string: "https://taptime.mt/activate")!)
+        XCTAssertEqual(browser.opened, [URL(string: "https://taptime.mt/activate")!])
+        XCTAssertEqual(model.screen, .tap(problem: nil))
+        XCTAssertEqual(model.invite?.employeeName, "Maria Borg")
+        XCTAssertEqual(server.boundKeys, bound)
+        XCTAssertEqual(server.seen.count, sent)
+    }
+
+    /// On "Set up this phone" a code-less link is no paste: Safari, the field untouched, no error,
+    /// nothing sent -- and the same when it LAUNCHED the app.
+    func testACodelessLinkOnTheCodeScreenOpensSafari() async {
+        let bare = URL(string: "https://taptime.mt/activate")!
+        await app.open(bare)
+        await app.launch()
+        XCTAssertEqual(model.screen, .code(notice: nil))
+        XCTAssertEqual(browser.opened, [bare])
+        model.codeInput = "half-typed"
+        await app.open(URL(string: "https://taptime.mt/activate?step=2")!)
+        await app.open(bare)
+        XCTAssertEqual(browser.opened, [bare, URL(string: "https://taptime.mt/activate?step=2")!, bare])
+        XCTAssertEqual(model.screen, .code(notice: nil))
+        XCTAssertEqual(model.codeInput, "half-typed")
+        XCTAssertNil(model.codeError)
+        XCTAssertTrue(server.seen.isEmpty)
+    }
+
+    /// Bare /activate rebuilds without a dangling "?"; the origin rule stays the plaque's, and the
+    /// plaque and the live QR still need their query.
+    func testACodelessLinkIsRebuiltOnTheServersOriginOnly() {
+        let base = URL(string: "https://taptime.mt")!
+        XCTAssertEqual(ActivationLinkURL.browserURL(of: URL(string: "https://taptime.mt/activate")!, base: base)?.absoluteString,
+                       "https://taptime.mt/activate")
+        XCTAssertEqual(ActivationLinkURL.browserURL(of: URL(string: "https://TAPTIME.mt/activate?")!, base: base)?.absoluteString,
+                       "https://taptime.mt/activate")
+        XCTAssertEqual(ActivationLinkURL.browserURL(of: URL(string: "https://taptime.mt/activate?step=2")!, base: base)?.absoluteString,
+                       "https://taptime.mt/activate?step=2")
+        for s in ["https://example.com/activate", "http://taptime.mt/activate", "https://taptime.mt:8443/activate",
+                  "https://u@taptime.mt/activate", "https://taptime.mt/activate#x", "https://taptime.mt/activate/approval"] {
+            XCTAssertNil(ActivationLinkURL.browserURL(of: URL(string: s)!, base: base), s)
+        }
+        for s in ["https://taptime.mt/t", "https://taptime.mt/t?"] {
+            XCTAssertNil(PlaqueURL.sunQuery(of: URL(string: s)!, host: "taptime.mt"), s)
+        }
+        for s in ["https://taptime.mt/q", "https://taptime.mt/q?"] {
+            XCTAssertNil(LiveQRURL.query(of: URL(string: s)!, host: "taptime.mt"), s)
+        }
+    }
+
+    /// Plaque and live QR links keep their routes in every state, the activation link beside them.
+    func testPlaqueAndLiveQRLinksKeepTheirRoutes() async throws {
+        await app.launch()
+        await app.open(liveURL)
+        guard case .notSetUp = model.screen else {
+            return XCTFail("not set up, a live QR: \(model.screen)")
+        }
+        await app.open(invite)
+        await app.open(plaque)
+        XCTAssertEqual(model.screen, .problem(Copy.Problems.notReady, retry: .toWelcome), "welcome: finish the steps first")
+        model.retry(.toWelcome)
+        await model.agree()
+        model.ready()
+        await app.open(liveURL)
+        XCTAssertEqual(model.screen, .done(name: "Maria Borg", secondDevice: false), "the tap step: the live QR completes")
+        XCTAssertEqual(server.completedLiveQR, [liveQuery])
+        await app.open(plaque)
+        XCTAssertEqual(model.screen, .activated)
+        guard case .tap(let v, nil) = tap.screen else {
+            return XCTFail("\(tap.screen)")
+        }
+        XCTAssertEqual(v.locationName, "St Julians", "activated: the plaque's tap screen")
+        await app.open(liveURL)
+        guard case .tap(let w, nil) = tap.screen, case .plaque(let link, _) = w.source, case .liveQR = link else {
+            return XCTFail("activated, a live QR: \(tap.screen)")
+        }
+        XCTAssertTrue(server.taps.isEmpty, "nothing was recorded by opening a link")
     }
 
     // MARK: The phone that cannot tap (M16-23)
