@@ -13,9 +13,24 @@ on:
   push:
   pull_request:
 
-# Ayni ref'e ust uste itmeler eski kosuyu iptal etsin — runner israfini onler.
+# Ayni DALA ust uste itmeler eski kosuyu iptal etsin — runner israfini onler.
+#
+# Grup ref'e degil DALA baglidir (2026-11-30): eskiden `ci-${{ github.ref }}`
+# idi; acik PR'i olan bir dala push, ayni SHA icin iki kosu baslatiyordu (push:
+# refs/heads/<dal>, pull_request: refs/pull/<n>/merge — iki ayri grup). Olcum
+# 2026-11-23..30 (k8s-devir ci-runner-plan/measurements/2026-11-30-ci-demand/
+# runs.jsonl): 40 SHA iki kez kostu, ~760 dk GitHub-hosted (ucretli) dakika.
+# Simdi push'un dali (`ref_name`) ile PR'in kaynak dali (`head_ref`) ayni grupta:
+# ikisinden biri kosar, digeri iptal olur — SHA basina tek kosu.
+#
+# Korunan: her dal push'u CI alir (§10 "dal bedava: tam CI dogrulamasi verir");
+# PR'i olmayan dal (olcumde 33 SHA) tek basina kosar. `main` grubu yine
+# yalniz bu deponun main push'larindan olusur: grup kaynak DEPOYU da tasir,
+# yani bir fork'un `main` dalindan acilan PR bu deponun main kosusunu (deploy'un
+# bekledigi kosu) iptal EDEMEZ.
+# Geri alma: grubu `ci-${{ github.ref }}`'e dondur.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 # En az yetki: is akisi salt okur, hicbir sey yazmaz.
@@ -119,7 +134,9 @@ jobs:
           # brandupload/policyactions MaxBytesReader kullaniyor; "Fixed in:
           # net/http@go1.26.11") `make audit`i kirmiziya cevirdi (T288). Kod
           # degisikligi yok; Dockerfile ve deploy.yml ayni surumu pinliyor.
-          go-version: "1.26.11"
+          go-version: "1.26.12"
+          # 2026-12-11: 1.26.11 -> 1.26.12 — GO-2026-7052 (httputil ReverseProxy trailers) +
+          # GO-2026-7051 (net/http IDNA): govulncheck `make audit`i kirmiziya cevirdi (tappa #54).
           # Modul onbellegi go.sum'a gore (setup-go varsayilani; "modul onbellegi"
           # kart adim 1).
           cache: true

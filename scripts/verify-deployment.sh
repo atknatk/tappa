@@ -379,8 +379,31 @@ check_operator_host() {
   return 1
 }
 
+# The db-role gate's Job (deploy/k8s/36-db-role-check-job.yaml): its name, its one container, and
+# the two marker rows its SQL prints, each only if the statement before it ran (ON_ERROR_STOP).
+# They are spelled in both files; TestPackaging_TheDBRoleCheckJobRunsTheGatesSQL pins the pair.
+DB_ROLE_JOB="tappa-db-role-check"
+DB_ROLE_CONTAINER="db-role"
+DB_ROLE_MARK_OFFENDERS="db-role-check:offender-query-ran"
+DB_ROLE_MARK_SUMMARY="db-role-check:summary-query-ran"
+# How long the gate waits for the Job: 36 polls 5 s apart (180 s), past the Job's own
+# activeDeadlineSeconds (150), so a Job that cannot finish is reported as failed by the API
+# server rather than cut short here. The stub sleep in the tests makes the polls instant.
+DB_ROLE_JOB_POLLS=36
+
+# db_role_unrun prints the one shape every "could not check" answer of this gate takes, and the
+# check Job's log after it when there is one: the log is psql's and the container's own
+# messages, which carry no value of the DSN (36-db-role-check-job.yaml never prints it).
+db_role_unrun() {
+  local what=$1
+  echo "::error::db-role: ${what}, so NOTHING was checked. This is not a pass." >&2
+  if [[ -n ${2:-} ]]; then
+    printf '%s\n' "--- the check Job's log ---" "$2" >&2
+  fi
+}
+
 check_db_role() {
-  local ns=${1:-tappa} offenders
+  local ns=${1:-tappa} manifest rc=0
   # 🔴 WHAT THIS COVERS THAT internal/config CANNOT. config.Load refuses only the
   # case where the application DSN and the migration DSN are EQUAL. If somebody types
   # the owner DSN into the application's variable *alone* -- a plausible slip in
@@ -393,13 +416,26 @@ check_db_role() {
   # (The migration variable is not spelled out anywhere in this file on purpose:
   # redline R5 reads that name under scripts/ as "the application connects with the
   # migration role", which is the correct default. scripts/seed.sh avoids it for the
-  # same reason and says so.)
+  # same reason and says so. The check Job's manifest, under deploy/, names it.)
   #
   # The database can. Every pooled connection appears in pg_stat_activity under the
   # role that opened it, and a NETWORK connection (client_addr not null) at this
-  # point in a deploy is the server: the migration Job has completed and its pod is
-  # gone, and a `kubectl exec` psql arrives over the unix socket (client_addr null),
-  # so this query does not accuse itself.
+  # point in a deploy is the server: the migration Job has completed and its connection
+  # is gone.
+  #
+  # 🔴 THE QUERY RUNS FROM A SHORT-LIVED JOB NOW, OVER THE NETWORK, AND THAT IS WHY IT
+  # EXCLUDES ITS OWN pid (2026-12-11). It used to be a `kubectl exec` psql inside
+  # statefulset/tappa-postgres, which arrived over the unix socket (client_addr null) and so
+  # could not accuse itself. Since the server plan's Faz 2 the database is db1
+  # (10.0.0.20:5432) and the StatefulSet is gone, so there is no pod to exec into: the
+  # SQL runs in deploy/k8s/36-db-role-check-job.yaml, which connects as the owner -- a
+  # NETWORK connection under tappa_owner, exactly what the offender query looks for. Both
+  # queries run in ONE session and carry `pid <> pg_backend_pid()`, which removes that one
+  # connection and nothing else (a second session could still see the first one's exiting
+  # backend, hence one session). Measured 2026-12-11 against a postgres:17-alpine server,
+  # the Job's container run as uid 65532 with a read-only root: alone, no offender; with
+  # another tappa_owner connection open from a second container, exactly that one
+  # ("tappa_owner from <its address>"), the Job's own absent.
   #
   # ⚠️ THAT SENTENCE USED TO SAY "can ONLY be the server", AND M8-02 FAZ C MADE IT
   # SLIGHTLY LESS TRUE (2026-08-16). Both pod specs now carry a wait-for-postgres
@@ -409,10 +445,13 @@ check_db_role() {
   # not luck: an initContainer must terminate before its pod's main container is
   # created, and this gate runs after `kubectl rollout status` has already reported
   # the new pod Ready — so every such connection is long closed, and pg_stat_activity
-  # only lists LIVE backends. The narrower true statement is therefore: at this point
-  # a live network connection under a non-tappa_app role should not exist. Anything
-  # that makes this gate run EARLIER (or any workload that holds a tappa_owner
-  # connection open) breaks that, and this note is where to start looking.
+  # only lists LIVE backends (pg_isready never authenticates either, and a backend with
+  # no user yet is not matched by NOT IN). The check Job's own pg_isready wait has closed
+  # before its psql starts. The narrower true statement is therefore: at this point a
+  # live network connection under a non-tappa_app role, other than the check's own,
+  # should not exist. Anything that makes this gate run EARLIER (or any workload that
+  # holds a tappa_owner connection open to db1's tappa database) breaks that, and this
+  # note is where to start looking.
   #
   # ⚠️ IT IS A DEPLOY-TIME GATE, NOT A RUNTIME ONE. It cannot catch a value changed
   # after the deploy. The in-process check is a counted limit; see the M8-02 card.
@@ -424,11 +463,11 @@ check_db_role() {
   # is exactly these two roles; tappa_owner, a superuser or any other role is still a
   # violation. The first deploy after OP-7 failed this gate on tappa_operator alone
   # (deploy run 37898970535; pg_stat_activity: tappa_app 1, tappa_operator 1).
-  local sql_offenders="SELECT usename || ' from ' || host(client_addr) FROM pg_stat_activity WHERE datname = current_database() AND client_addr IS NOT NULL AND usename NOT IN ('tappa_app', 'tappa_operator');"
-  local sql_summary="SELECT usename, count(*) FROM pg_stat_activity WHERE datname = current_database() AND client_addr IS NOT NULL GROUP BY 1;"
-
-  # PGPASSWORD is read from the container's OWN environment, so the password is
-  # never an argument here and never reaches a CI log (CLAUDE.md §4.7).
+  #
+  # THE SQL AND THE PASSWORD LIVE IN THE JOB'S MANIFEST. The offender query (the old one plus
+  # the pid clause), then a marker row, then the summary (likewise), then a second marker row;
+  # its header says how the owner DSN reaches psql without the password ever being an
+  # argument or a log line (CLAUDE.md §4.7) -- this file never sees it.
   #
   # 🔴 -v ON_ERROR_STOP=1 IS WHAT MAKES THIS A GATE AT ALL, AND ITS ABSENCE WAS THE
   # THIRD INSTANCE OF THE DEFECT THIS FILE'S OWN HEADER DESCRIBES. Measured against a
@@ -438,21 +477,93 @@ check_db_role() {
   # psql reports a failed statement on stderr and still exits 0 unless told not to,
   # so if pg_stat_activity's shape or this role's permission on it ever changed, the
   # gate would compare NOTHING and report "every network connection is tappa_app" --
-  # green, on no evidence. Healthy query measured both ways: exit 0.
-  psql_as_owner() {
-    kubectl -n "$ns" exec -i statefulset/tappa-postgres -- \
-      sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U tappa_owner -d tappa -At'
-  }
+  # green, on no evidence. Healthy query measured both ways: exit 0. The Job keeps the
+  # flag, and it is what makes the marker rows mean anything: a row is printed only if
+  # every statement before it ran (measured 2026-12-11: a broken summary printed the
+  # first marker, not the second, and the container exited 3).
+  #
+  # HOW THE ANSWER IS READ -- every path that is not a clean pass or a found offender is
+  # "did not run" (exit 2), never a pass:
+  #   delete the previous Job (--wait) · apply the manifest   either fails      -> 2
+  #   poll .status.succeeded/.status.failed, 36 x 5 s          neither by then   -> 2
+  #   the pod's container exit code (exactly one pod, terminated, named db-role)
+  #                                                            unreadable        -> 2
+  #   its log (kubectl logs job/... -c db-role)                unreadable        -> 2
+  #   no first marker (the offender query never completed)                       -> 2
+  #   any non-empty line before the first marker -- an offender row, or anything
+  #     the container said in their place (fail closed)                          -> 1
+  #   no second marker (the summary did not run)                                 -> 2
+  #   both markers but an exit code other than 0 (a result its code contradicts) -> 2
+  #   both markers, exit 0, nothing before the first                             -> 0
+  # The Job is deleted again whatever the answer (best effort; ttlSecondsAfterFinished is
+  # the backstop). `all`, run by hand, therefore CREATES this Job in the namespace too --
+  # with the operator's kubeconfig, the same Job the deploy creates.
+  manifest="$(dirname "${BASH_SOURCE[0]}")/../deploy/k8s/36-db-role-check-job.yaml"
+  if [[ ! -f $manifest ]]; then
+    db_role_unrun "the check Job's manifest (deploy/k8s/36-db-role-check-job.yaml) is not beside this script"
+    return 2
+  fi
+  # A Job's pod template is immutable and the name is fixed (30-migrate-job.yaml's reason), so
+  # the previous one is removed rather than applied over. --wait makes the delete synchronous.
+  if ! kubectl -n "$ns" delete job "$DB_ROLE_JOB" --ignore-not-found --wait=true >&2; then
+    db_role_unrun "the previous check Job (job/${DB_ROLE_JOB}) could not be deleted"
+    return 2
+  fi
+  if ! kubectl -n "$ns" apply -f "$manifest" >&2; then
+    db_role_unrun "the check Job (job/${DB_ROLE_JOB}) could not be created"
+    return 2
+  fi
+  db_role_read "$ns" || rc=$?
+  kubectl -n "$ns" delete job "$DB_ROLE_JOB" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  return "$rc"
+}
 
-  # The failure is caught EXPLICITLY rather than left to `set -e`, so the operator is
-  # told the gate could not run instead of reading a bare non-zero exit.
-  if ! offenders=$(printf '%s\n' "$sql_offenders" | psql_as_owner | sed '/^$/d'); then
-    echo "::error::db-role: the pg_stat_activity query did not run, so NOTHING was checked. This is not a pass." >&2
+# db_role_read waits for the check Job, reads its container's exit code and log, and judges
+# them (check_db_role's table). Its own function so that check_db_role deletes the Job on
+# every one of its returns.
+db_role_read() {
+  local ns=$1 state code logs line offenders='' summary='' m1=0 m2=0 try=0
+  local code_re="^${DB_ROLE_CONTAINER}=([0-9]+);$"
+  # ⚠️ NOT `kubectl wait --for=condition=complete`: it waits for a condition a failed Job
+  # never reaches (the migration step's note), and here a FAILED Job is an expected answer --
+  # the container exits non-zero when a statement fails. Both counts are polled.
+  while :; do
+    try=$((try + 1))
+    state=$(kubectl -n "$ns" get job "$DB_ROLE_JOB" -o jsonpath='{.status.succeeded}/{.status.failed}' 2>/dev/null) || state=
+    case $state in
+      [1-9]*/* | */[1-9]*) break ;;
+    esac
+    if (( try >= DB_ROLE_JOB_POLLS )); then
+      logs=$(kubectl -n "$ns" logs "job/$DB_ROLE_JOB" -c "$DB_ROLE_CONTAINER" 2>/dev/null) || logs=
+      db_role_unrun "the check Job (job/${DB_ROLE_JOB}) did not finish in ${DB_ROLE_JOB_POLLS} polls 5 s apart (state '${state}')" "$logs"
+      return 2
+    fi
+    sleep 5
+  done
+  code=$(kubectl -n "$ns" get pod -l "job-name=$DB_ROLE_JOB" -o jsonpath='{range .items[*]}{range .status.containerStatuses[*]}{.name}={.state.terminated.exitCode};{end}{end}' 2>/dev/null) || code=
+  if [[ ! $code =~ $code_re ]]; then
+    db_role_unrun "the check Job finished but its container's exit code could not be read (want exactly one terminated ${DB_ROLE_CONTAINER} container, read '${code}')"
+    return 2
+  fi
+  code=${BASH_REMATCH[1]}
+  if ! logs=$(kubectl -n "$ns" logs "job/$DB_ROLE_JOB" -c "$DB_ROLE_CONTAINER" 2>/dev/null); then
+    db_role_unrun "the check Job's log could not be read (its container exited ${code})"
+    return 2
+  fi
+  while IFS= read -r line; do
+    if (( m1 == 0 )); then
+      if [[ $line == "$DB_ROLE_MARK_OFFENDERS" ]]; then m1=1; elif [[ -n $line ]]; then offenders+="$line"$'\n'; fi
+    elif (( m2 == 0 )); then
+      if [[ $line == "$DB_ROLE_MARK_SUMMARY" ]]; then m2=1; elif [[ -n $line ]]; then summary+="$line"$'\n'; fi
+    fi
+  done <<<"$logs"
+  if (( m1 == 0 )); then
+    db_role_unrun "the pg_stat_activity query did not run (the check Job's container exited ${code})" "$logs"
     return 2
   fi
   if [[ -n $offenders ]]; then
     echo "::error::a network connection to the tappa database is open as a role other than tappa_app or tappa_operator. RLS is not enforced for the schema owner, so tenant isolation is void for whatever opened it:" >&2
-    printf '%s\n' "$offenders" >&2
+    printf '%s' "$offenders" >&2
     return 1
   fi
   # The summary is informational, but it runs as the same role against the same
@@ -460,10 +571,16 @@ check_db_role() {
   # either. Failing here is CORRECT; failing SILENTLY is not -- measured before this
   # line existed, a broken summary killed the script with a bare exit 3 and no
   # explanation, which reads like a crash rather than a refusal.
-  if ! printf '%s\n' "$sql_summary" | psql_as_owner; then
+  if (( m2 == 0 )); then
     echo "::error::db-role: the offender query passed but the summary query did not run, so this result is NOT trustworthy." >&2
+    printf '%s\n' "--- the check Job's log ---" "$logs" >&2
     return 2
   fi
+  if (( code != 0 )); then
+    db_role_unrun "both queries printed their marker but the check Job's container exited ${code}; a result its own exit code contradicts is not one" "$logs"
+    return 2
+  fi
+  printf '%s' "$summary"
   echo "db-role: every network connection to the database is tappa_app or tappa_operator"
 }
 

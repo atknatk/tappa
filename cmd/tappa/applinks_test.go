@@ -81,7 +81,8 @@ func TestAppRouter_TheAppFilesAnswerOnTheCanonicalHostOnly(t *testing.T) {
 
 // TestPackaging_TheAppValuesAreTheHandedOverOnes: tappa-config carries both app variables, each with
 // exactly the value the user handed over and nothing invented in a public repository (Q35): the iOS
-// Team ID since the device tour (2026-11-18), the Android signer still EMPTY until its key is fixed.
+// Team ID since the device tour (2026-11-18), the Android signer since 2026-11-30 (Play App Signing's
+// app-signing-key digest alone; never the upload key's -- M16-28).
 // Neither is an env entry of the serving container (which would override the ConfigMap). The
 // shipped ConfigMap still loading with them is TestPackaging_TheConfigMapsMailSettingsLoadInProduction's.
 // It used to pin both empty and stayed green while a second, empty key under the same name shadowed
@@ -93,8 +94,9 @@ func TestPackaging_TheAppValuesAreTheHandedOverOnes(t *testing.T) {
 	}
 	env := containerEnvEntries(t, readK8s(t, "20-app.yaml"), servingContainer)
 	want := map[string]string{
-		config.EnvAppAppleTeamID:         "P6PM935BK2", // Everva Bilisim A.S., handed over 2026-11-18
-		config.EnvAppAndroidSignerSHA256: "",           // until the Android signer is fixed (M16-14/M16-28)
+		config.EnvAppAppleTeamID: "P6PM935BK2", // Everva Bilisim A.S., handed over 2026-11-18
+		// Play App Signing's app-signing-key digest alone, set 2026-11-30 (docs/store/google-play.md §3 step 4)
+		config.EnvAppAndroidSignerSHA256: "B9:F1:82:3F:20:76:55:43:2B:60:98:0D:EF:DE:BD:4C:94:E7:AD:FC:85:E5:89:1C:67:6C:A8:6F:5F:63:D2:73",
 	}
 	for _, name := range []string{config.EnvAppAppleTeamID, config.EnvAppAndroidSignerSHA256} {
 		v, ok := cm[name]

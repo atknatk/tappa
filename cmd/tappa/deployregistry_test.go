@@ -94,7 +94,7 @@ func trimmedCode(s workflowStep) []string {
 //
 // MUTANT (measured, OPS-2): `environment: production` deleted; APP_IMAGE set back to
 // docker.io/atknatk/tappa; the access gate moved after "Install kubectl"; the logout deleted; the
-// pull-Secret preflight moved after "Apply configuration and database"; `if: always()` on the
+// pull-Secret preflight moved after "Apply configuration"; `if: always()` on the
 // access gate; a `DOCKERHUB_TOKEN` secret added to the login -> each red.
 func TestPackaging_TheDeployPushesToThePrivateRegistry(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "deploy.yml"))
@@ -183,7 +183,7 @@ func TestPackaging_TheDeployPushesToThePrivateRegistry(t *testing.T) {
 	}
 	app, pull := stepIndex(t, steps, appSecretStep), stepIndex(t, steps, pullSecretStep)
 	surface := slices.IndexFunc(steps, func(s workflowStep) bool { return s.id == "opsurface" })
-	apply := stepIndex(t, steps, "Apply configuration and database")
+	apply := stepIndex(t, steps, "Apply configuration")
 	if pull != app+1 || surface < 0 || pull >= surface || pull >= apply {
 		t.Errorf("the application Secret's preflight %d, the pull Secret's %d, operator-surface %d, the first apply %d: "+
 			"want the pull Secret's right after the application Secret's and before anything else is applied", app, pull, surface, apply)
@@ -204,8 +204,8 @@ func TestPackaging_TheDeployPushesToThePrivateRegistry(t *testing.T) {
 // index digest on Docker Hub (measured 2026-10-19; moved to 1.26.10 on 2026-10-21 for
 // GO-2026-6809, to 1.26.11 on 2026-11-11 for GO-2026-6859), the same bytes Harbor's proxy cache serves.
 const (
-	goImageVersion = "1.26.11"
-	goImageDigest  = "sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0"
+	goImageVersion = "1.26.12"
+	goImageDigest  = "sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff"
 	harborProxy    = harborRegistry + "/dockerhub"
 )
 
