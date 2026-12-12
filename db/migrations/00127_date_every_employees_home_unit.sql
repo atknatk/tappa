@@ -106,8 +106,9 @@ CREATE TABLE employee_unit_assignments (
     -- The writer is an admin of the same business (MATCH SIMPLE: a backfill row has none).
     CONSTRAINT employee_unit_assignments_created_by_fk FOREIGN KEY (created_by, tenant_id)
         REFERENCES admin_users (id, tenant_id) ON DELETE RESTRICT,
-    -- ISO day of week 1 = Monday, whatever the server's DateStyle or locale.
-    CONSTRAINT employee_unit_assignments_from_a_monday CHECK (EXTRACT(ISODOW FROM effective_from) = 1),
+    -- ISO day of week 1 = Monday, whatever the server's DateStyle or locale. isfinite first: EXTRACT of
+    -- 'infinity' / '-infinity' is NULL, and a NULL CHECK passes -- an infinite date is no Monday.
+    CONSTRAINT employee_unit_assignments_from_a_monday CHECK (isfinite(effective_from) AND EXTRACT(ISODOW FROM effective_from) = 1),
     CONSTRAINT employee_unit_assignments_source_known CHECK (source IN ('panel', 'backfill')),
     CONSTRAINT employee_unit_assignments_panel_rows_name_a_writer CHECK ((source = 'panel') = (created_by IS NOT NULL))
 );
@@ -138,6 +139,8 @@ CREATE TRIGGER employee_unit_assignments_no_truncate
 -- SECURITY INVOKER, owned by tappa_owner, search_path pinned, EXECUTE in the owner alone (T138's shape; a
 -- trigger fires without an EXECUTE check). It reads no table. No marker, an empty one, or one that is not
 -- created_by refuses (42501); a marker that is not a uuid fails the cast (22P02) -- refused either way.
+-- AFTER INSERT, like 00126's arms: it reads the row as stored, after every BEFORE trigger, so a BEFORE
+-- trigger that sorts after it cannot rewrite created_by (or source) past the check.
 -- +goose StatementBegin
 CREATE FUNCTION public.employee_unit_assignments_name_the_actor()
     RETURNS trigger
@@ -148,27 +151,27 @@ AS $$
 DECLARE
     v_actor uuid;
 BEGIN
-    IF TG_WHEN <> 'BEFORE' OR TG_LEVEL <> 'ROW' OR TG_OP <> 'INSERT'
+    IF TG_WHEN <> 'AFTER' OR TG_LEVEL <> 'ROW' OR TG_OP <> 'INSERT'
        OR TG_RELID <> 'public.employee_unit_assignments'::pg_catalog.regclass THEN
         RAISE EXCEPTION 'employee_unit_assignments_name_the_actor: bound to a table or an event it is not for'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
     IF NEW.source <> 'panel' THEN
-        RETURN NEW;
+        RETURN NULL;
     END IF;
     v_actor := NULLIF(pg_catalog.current_setting('tappa.admin_actor', true), '')::uuid;
     IF v_actor IS NULL OR NEW.created_by IS DISTINCT FROM v_actor THEN
         RAISE EXCEPTION 'a unit assignment written from the panel names the transaction''s verified actor as its writer'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
-    RETURN NEW;
+    RETURN NULL;
 END;
 $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION public.employee_unit_assignments_name_the_actor() FROM PUBLIC;
 
 CREATE TRIGGER employee_unit_assignments_name_the_actor
-    BEFORE INSERT ON employee_unit_assignments
+    AFTER INSERT ON employee_unit_assignments
     FOR EACH ROW
     WHEN (NEW.source = 'panel')
     EXECUTE FUNCTION public.employee_unit_assignments_name_the_actor();

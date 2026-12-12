@@ -869,8 +869,9 @@ gövdesi (HR-REF §1.2.1 (4), §1.2.2, §1.2.5, §1.5/7; Ç1'in *"punch'ın iş 
 uygulamanın keskinleştirdiği yerler (ayrıntı, ölçümler ve testler: plan M17-08'in tarihli blokları):
 
 1. **Birim = `(location_id, department_id)` çifti; geçmiş append-only.** `employee_unit_assignments` her satırı *"bu Pazartesi'den
-   itibaren bu birim"* der (`effective_from` CHECK ile ISO Pazartesi). `tappa_forbid_mutation` UPDATE/DELETE'i owner için de,
-   TRUNCATE'i de reddeder (CLAUDE.md §4.3 ailesinin on üçüncü tablosu). Birimin satırları `ON DELETE RESTRICT` ile tutulur:
+   itibaren bu birim"* der (`effective_from` CHECK ile sonlu bir ISO Pazartesi). `tappa_forbid_mutation` UPDATE/DELETE'i owner için
+   de, TRUNCATE'i de reddeder: tablo `tappa_forbid_mutation` ailesindendir (on üçüncü tablo; CLAUDE.md §4.3 ise yalnız `transactions`'ı
+   ve onun hukuki delil izdüşümlerini kapsar). Birimin satırları `ON DELETE RESTRICT` ile tutulur:
    geçmişte görünen lokasyon ya da departman silinemez (HR-REF §1.1.3); panel bunu kendi cümlesiyle söyler.
 2. **Tek çözücü.** Bir gündeki birim `internal/domain/workweek`'in `Resolve`'udur (en geç başlangıç; eşitlikte en yeni `created_at`,
    sonra en büyük `id`) — kişi başına, Go'da, SQL'de ikinci kopyası olmadan. Hafta Pazartesi'sinde, ay son takvim gününde okunur
@@ -879,7 +880,8 @@ uygulamanın keskinleştirdiği yerler (ayrıntı, ölçümler ve testler: plan 
 3. **Yazanlar ve aktör.** İlk satırı ekleme yazar (işe giriş haftasının — formda tarih olmadığı için bu haftanın — Pazartesi'si),
    birim değiştiren taşıma sonraki Pazartesi'den bir satır yazar; ikisi de işletme diliminde ve aynı işlemde. Satırın yazarı
    doğrulanmış panel aktörüdür: komutlar `Actor` (üretimde `adminauth.Actor`) taşır, işlem önce onu işaretler ve
-   `employee_unit_assignments_name_the_actor` panel satırının `created_by`'ını işaretle karşılaştırır (owner için de; M17-05 notu
+   `employee_unit_assignments_name_the_actor` (AFTER INSERT, satırı saklandığı hâliyle okur) panel satırının `created_by`'ını
+   işaretle karşılaştırır (owner için de; M17-05 notu
    madde 4–5'in deseni — işaret bir atıftır, Q84). `tappa_app` `source`'u yazamaz; aktörsüz `backfill` satırını yalnız sahip yazar
    (migration, seed, runbook) — `CHECK ((source = 'panel') = (created_by IS NOT NULL))`.
 4. **Geri doldurma yalnız başlangıç satırı** (M17-02 ertelendi, kullanıcı kararı 2026-12-10): lokasyonu dolu her çalışan için

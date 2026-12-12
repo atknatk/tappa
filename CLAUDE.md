@@ -75,7 +75,11 @@ internal/domain/tenant/  tenant/lokasyon/departman/çalışan iş kuralları; d�
                       (`PutVenueTx`, `staffapi.go`) ve punch akışının okuma ucu (`PunchFeed`, M11 API-7);
                       çalışan kartı (M17-05): istihdam alanları ve sözlükler `employeecard.go`, dönemli ödeme tipi
                       `payperiods.go`, kişisel alanlar yalnız `employeepersonal.go` (kapalı liste:
-                      `personaldetails_scan_test.go`; `/v1` okuyucuları onu çağırmaz)
+                      `personaldetails_scan_test.go`; `/v1` okuyucuları onu çağırmaz); çalışanın tarihli ev birimi
+                      (M17-08): `units.go` — birim `(location_id, department_id)`, yalnız ekleme alan
+                      `employee_unit_assignments`; yazarlar `Add` (bu haftanın Pazartesi'si; ekleme formunda işe giriş
+                      tarihi yok) ve `Move` (birim değişince sonraki Pazartesi), işletme diliminde, doğrulanmış aktörü
+                      işaretleyerek; tek çözücü `UnitsOn` (`workweek.Resolve`; hafta Pazartesi'de, ay son günde okunur)
 internal/domain/workweek/  İK'nın takvim ve kontrat aritmetiği (M17-09, ADR 0052): `Date` değer türü (`ledger.Date` onun
                       takma adıdır), Pazartesi–Pazar haftası (bir anın haftası işletme diliminde), plan kilidi anı (DST'ye
                       duyarlı), Perşembe kuralıyla ay ve okuma penceresi, istihdam penceresi ve bordro predikatı, izin

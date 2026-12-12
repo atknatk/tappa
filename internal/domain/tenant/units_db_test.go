@@ -165,6 +165,43 @@ func TestUnitsDB_AMoveDatesTheNewUnitFromTheNextMonday(t *testing.T) {
 	}
 }
 
+// TestUnitsDB_AVenuelessPersonsFirstMoveCountsFromTheNextMonday (K-14; audit round 1): an API-managed
+// person has no home venue and no unit row (the backfill and Add never write one). The panel's first move gives
+// them a venue AND their first unit row -- from the NEXT Monday, like every move (a Wednesday 2026-12-02 move
+// counts from 2026-12-07), panel, naming the actor: they are unit-less until then, by the rule.
+func TestUnitsDB_AVenuelessPersonsFirstMoveCountsFromTheNextMonday(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	person := uuid.New()
+	if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status, external_ref)
+		                        VALUES ($1, $2, NULL, 'Managed By The API', 'invited', $3)`, person, f.tenantID, "k14-"+person.String()[:8])
+		return err
+	}); err != nil {
+		t.Fatalf("fixture: %v", err)
+	}
+	if rows := f.unitRows(t, person); len(rows) != 0 {
+		t.Fatalf("PREMISE: a venue-less person has %d unit rows, want none", len(rows))
+	}
+	f.at(t, "2026-12-02T10:00:00Z")
+	if _, err := f.staff.Move(ctx, MoveCommand{TenantID: f.tenantID, EmployeeID: person, ActorID: f.actorID, Actor: f.actor(),
+		LocationID: f.locationID}); err != nil {
+		t.Fatalf("Move: %v", err)
+	}
+	rows := f.unitRows(t, person)
+	if len(rows) != 1 {
+		t.Fatalf("%d unit rows after the first move, want 1", len(rows))
+	}
+	wantPanelRow(t, "the first move's row", rows[0], f.locationID, nil, "2026-12-07", f.actorID)
+	got, err := f.staff.WeekUnits(ctx, f.tenantID, workweek.WeekAt(instant(t, "2026-12-02T10:00:00Z"), time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got[person]; ok {
+		t.Error("the move's own week names a unit for the person; they are unit-less until the next Monday")
+	}
+}
+
 // TestUnitsDB_ARefusedMoveWritesNoUnitRow: the same placement is the same unit and is refused
 // (ErrSamePlacement) -- no row; a move to another business's venue is refused -- no row; a move or an add
 // without the verified actor of the command's business and admin is ErrNoCardActor before anything is

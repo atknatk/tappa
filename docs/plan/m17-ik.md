@@ -1823,7 +1823,8 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
 > - **Tablo `employee_unit_assignments`:** `id`, `tenant_id`, `employee_id`, `location_id` (NOT NULL), `department_id`,
 >   `effective_from date`, `source` (`panel` \| `backfill`, varsayılan `panel`), `created_by`, `created_at` (`clock_timestamp()`:
 >   bir çözücü girdisi, aynı işlemdeki iki satırı da sıralar). CHECK'ler `employee_unit_assignments_from_a_monday`
->   (`EXTRACT(ISODOW …) = 1`), `employee_unit_assignments_source_known`, `employee_unit_assignments_panel_rows_name_a_writer`
+>   (`isfinite(effective_from) AND EXTRACT(ISODOW …) = 1` — `infinity`'nin ISODOW'u NULL'dır ve NULL bir CHECK geçerdi; denetim
+>   turu 1), `employee_unit_assignments_source_known`, `employee_unit_assignments_panel_rows_name_a_writer`
 >   (`(source = 'panel') = (created_by IS NOT NULL)`); bileşik FK'ler çalışana, lokasyona, departmana (MATCH SIMPLE) ve
 >   `(created_by, tenant_id) → admin_users`, hepsi `ON DELETE RESTRICT`; `(tenant_id, employee_id, effective_from)` indeksi ve
 >   kişi başına tek başlangıç satırı (`employee_unit_assignments_one_backfill_key`, kısmi UNIQUE). §6 beşlisi; `tappa_app`'e
@@ -1835,9 +1836,11 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
 >   komutlar yalnız audit için çıplak bir `ActorID uuid` taşıyordu. Komutlar `Actor CardActor` alanını aldı (M17-05'in tüketici
 >   tarafı arayüzü; üretimde `adminauth.Actor`, handler `id.Admin.Actor()` verir); `ActorID` audit satırı için kalır ve ikisi aynı
 >   admin olmak zorundadır, değilse `ErrNoCardActor` ve hiçbir şey yazılmaz. İşlemin ilk ifadesi `Actor.Mark`'tır (kilit almaz);
->   `created_by = Actor.AdminUserID()`. DB kemeri `employee_unit_assignments_name_the_actor` (BEFORE INSERT … `WHEN (NEW.source =
->   'panel')`, INVOKER, `EXECUTE` yalnız sahipte): panel satırının yazarı işlemin işaretli aktörü değilse 42501 — owner için de
->   (00126'nın deseni; Up, işareti adlandıran rol/veritabanı varsayılanını 00126 gibi reddeder). Çıplak uuid yolu açılmadı; R5d ve
+>   `created_by = Actor.AdminUserID()`. DB kemeri `employee_unit_assignments_name_the_actor` (AFTER INSERT … `WHEN (NEW.source =
+>   'panel')`, `RETURN NULL`, INVOKER, `EXECUTE` yalnız sahipte): panel satırının yazarı işlemin işaretli aktörü değilse 42501 — owner
+>   için de (00126'nın kollarının deseni). AFTER (denetim turu 1): satırı saklandığı hâliyle, bütün BEFORE tetikleyicilerinden sonra
+>   okur; adına göre ondan sonra sıralanan bir BEFORE tetikleyicisi `created_by`'ı kontrolü geçtikten sonra değiştiremez. Up,
+>   işareti adlandıran rol/veritabanı varsayılanını 00126 gibi reddeder. Çıplak uuid yolu açılmadı; R5d ve
 >   aktör şekli taraması değişmedi. Seed ve `restore-chain.sql` işaret kuramaz (R5d) — onların satırları `backfill`'dir.
 > - **Pazartesi.** İşletme dilimindeki bugün (`GetTenantClock`; sunucu saati `Staff.now`): `Add` → `workweek.HireWeek(Date{},
 >   bugün)` (ekleme formunda işe giriş tarihi yok → bu haftanın Pazartesi'si), `Move` → `workweek.TransferWeek(bugün)`. Dilim
@@ -1870,11 +1873,23 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
 >   `TestUnitAssignments00127_TheChecksAndTheKeys`, `TestUnitAssignments00127_APanelRowNamesTheTransactionsActor`,
 >   `TestUnitAssignments00127_AUnitSeenInHistoryIsNotDeleted`, `TestUnitAssignments00127_OpensWithASecondsLockTimeout`,
 >   `TestUnitAssignments00127_TheBackfillAndTheDown` (aktif/davetli/deaktive, iki dilim, UTC'de Pazar olan Malta Pazartesi'si,
->   birimsiz API satırı, kapsama sorgusu = 0, Down reddi). `internal/domain/tenant`: `TestUnitsDB_AddDatesTheFirstUnitFromTheHireWeeksMonday`,
->   `TestUnitsDB_AMoveDatesTheNewUnitFromTheNextMonday` (Çarşamba 2026-12-02 → 2026-12-07), `TestUnitsDB_ARefusedMoveWritesNoUnitRow`,
+>   birimsiz API satırı, kapsama sorgusu = 0, Down reddi), `TestUnitAssignments00127_TheUpRefusesWhatItCannotStandBeside` (denetim
+>   turu 1: Up'ın dört reddi — tablo zaten var; aktörü ya da kaynağını adlandıran rol/veritabanı varsayılanı, büyük harfli dahil;
+>   `tappa_app`'in `UPDATE (effective_from)`'u ve bir ürün rolünün varsayılan ACL'den gelen SELECT'i; geri doldurmadan sonra
+>   satırsız kalan bir çalışan — ve KONTROL). `internal/domain/tenant`: `TestUnitsDB_AddDatesTheFirstUnitFromTheHireWeeksMonday`,
+>   `TestUnitsDB_AMoveDatesTheNewUnitFromTheNextMonday` (Çarşamba 2026-12-02 → 2026-12-07),
+>   `TestUnitsDB_AVenuelessPersonsFirstMoveCountsFromTheNextMonday` (K-14: ilk taşıma ilk satırı sonraki Pazartesi'den yazar),
+>   `TestUnitsDB_ARefusedMoveWritesNoUnitRow`,
 >   `TestUnitsDB_TheResolverReadsTheWeekAndTheMonth`, `TestUnitsDB_AUnitInTheHistoryIsNotDeleted`,
 >   `TestResolveUnits_TheLatestStartThenTheNewestRowThenTheLargestID`, `TestUnit_KeyIsTheDepartmentElseTheVenue`,
 >   `TestSameUnit_ThePairAndNoVenue`. `internal/handler`: `TestVenueRemoval_AUnitInSomeonesHistoryIsItsOwnSentence`.
+> - **Envanter kayıtları.** `cmd/tappa/storekeyshape_test.go`: adlı sorgu sayısı 351 → 353 ve iki sorgunun imzası `storeSurface`'te
+>   (ikisi de ad, bayt ya da özet döndürmez; tanımcı çağırmaz). `internal/db/m11schema_test.go`: `InsertEmployeeUnitAssignment`
+>   `employeeLocationReaders`'ta — çalışanın ev lokasyonunu satıra kopyalar, lokasyonsuz (K-14) çalışana satır yazmaz (sıfır satır:
+>   birimsiz, tahmin edilmiş bir lokasyon asla); tablo ve tetikleyici fonksiyonu matriste. `privcatalog_test.go` (dört satır),
+>   `appendonly_truncate_test.go`, `scriptguards_test.go`, `redline-check.sh`, `pg-restore-verify.sh` (on üç tablo),
+>   `operatorplaques_test.go` (`opAtVersionSkips`), `adminidentity_test.go` (`aiLaterMigrations`), `identitypassword_test.go`
+>   (`laterDownLocks`).
 > - **Seed.** `seed.sql` migration'lardan sonra koştuğu için kendi çalışanlarına aynı başlangıç satırını aynı biçimde yazar
 >   (`backfill`, idempotent); `restore-chain.sql` on üçüncü append-only tabloya bir satır koyar.
 > - **Devir notları.**
@@ -1883,9 +1898,25 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
 >     kimliği sırasıyla) işlemin **ilk kilidi** olur — kişi kilidinden ve `MoveEmployee`'nin satır kilidinden önce; eski birimi
 >     bilmek için düz okuma kilitten önce kalabilir, kilitten sonra yeniden okunur. `Staff.Add`'in ilk satırı da bir birimin
 >     haftasını değiştirir (bu haftanın Pazartesi'si — kilitli olabilir): M17-31 eklemenin kilit davranışını da seçer.
+>     (a) **Geriye tarihli panel satırı.** Hafta kilidi geçmişe dayanmadan önce, `effective_from`'u **bu haftanın Pazartesi'sinden
+>     önce** olan bir panel satırı reddedilmelidir (DB'de, işletme diliminde): geriye tarihli bir satır hiçbir UPDATE olmadan geçmiş
+>     haftaların çözümünü değiştirir. Bugünün yazarları yalnız bu ya da sonraki Pazartesi'yi yazar; kural bu kartta DB'de yoktur.
+>     M17-06'nın olası daha erken işe giriş satırı (aşağıda) bu kuralla karşılaşır; iki kart birlikte karar verir.
+>     (b) **Departman lokasyonun altındadır** kuralı bir DB anahtarıyla değil, yazarın sorgusunda tutulur
+>     (`InsertEmployeeUnitAssignment` çifti `MoveEmployee`/`CreateEmployee`'nin az önce doğruladığı `employees` satırından kopyalar
+>     — `employees`'in aynası): kilit birimi çiftten okuyan bir yazar bunu bilmelidir.
 >   - **M17-43 (`/v1`):** `/v1` lokasyon yazarsa atamayı da yazar (sonraki Pazartesi, `InsertEmployeeUnitAssignment`'ın biçimi) ve
 >     birim kilidini ilk ifade olarak, `LockEmployeeForAPI`'nin `FOR UPDATE`'inden önce alır. `/v1` yazmasının doğrulanmış panel
->     aktörü yoktur: panel satırı yazamaz (tetikleyici); kart üçüncü bir kaynak (`api`) ve yazarsız satır kuralını açar.
+>     aktörü yoktur: panel satırı yazamaz (tetikleyici); kart üçüncü bir kaynak (`api`) ve yazarsız satır kuralını açar. Bunun iki
+>     yarısı vardır: `tappa_app`'e `source` sütununda INSERT yetkisi **ve** `source = 'api'`'yi `tappa.admin_actor_source = 'api'`'ye
+>     bağlayan bir tetikleyici kolu (yazmayı `/v1` koşucusunun işaretine bağlar). Kol olmadan panel yolu da yazarsız `api` satırı
+>     yazabilir. **Üçüncü parça (M17-08 güvenlik denetimi, 2026-12-12):** `source` sütun yetkisi `tappa_app`'e `source = 'backfill'`
+>     yazmayı da açar — CHECK yazarsız `backfill`'i kabul eder ve `one_backfill_key` çalışan başına birine izin verir; panelden
+>     eklenen her çalışanın `backfill` satırı yoktur, yani uygulama onlar için herhangi bir sonlu Pazartesi'ye (geçmiş dahil)
+>     migration yazmış gibi duran yazarsız bir başlangıç satırı yazabilir ve geçmiş haftaları sessizce değiştirir. Kart ya
+>     `source = 'backfill'`'i sahip dışında reddeden bir kol ekler (aynı AFTER biçimi) ya da `source` yetkisini hiç vermez ve
+>     sütunun varsayılanını işarete bağlar (`CASE WHEN current_setting('tappa.admin_actor_source', true) = 'api' THEN 'api' ELSE
+>     'panel' END`); hangisi olduğunu kart seçer ve testler.
 >   - **M17-28 (iş günü):** profil (`employees.location_id`) taşımada **hemen**, atama **sonraki Pazartesi'den** değişir; iki değer
 >     bir haftaya dek farklı olabilir (`TestUnitsDB_AMoveDatesTheNewUnitFromTheNextMonday` ikisini birlikte ölçer). Kademenin hangisini
 >     okuyacağı M17-28'in kararıdır.
@@ -1893,9 +1924,11 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
 >     Kart sonradan ilk satırdan önceki bir `hire_date` yazarsa aradaki haftalar birimsizdir: daha erken bir satır **eklemek**
 >     append-only'ye uygundur (çözücü onu yalnız sonraki satıra dek okur) — karar M17-06'nın.
 >   - **Dağıtım penceresi:** migration rollout'tan önce koşar; o pencerede eski pod'un eklediği kişi başlangıç satırsız kalır ve
->     eski pod'un taşıması atama yazmaz. Runbook kapsama sorgusunu rollout'tan sonra koşturur ve geri doldurma ifadesini (aynı
->     metin, `NOT EXISTS`'li) yeniden koşmayı tarif eder; pencere içindeki taşıma elle düzeltilmez, kişinin bir sonraki taşıması
->     ya da M17-06'nın ekranı onu kapatır (adlandırılmış bedel).
+>     eski pod'un taşıması atama yazmaz. Runbook geri doldurma ifadesini (aynı metin, `NOT EXISTS`'li) rollout'tan **hemen sonra**
+>     yeniden koşturur. Eski pod'un eklediği kişiyi yeni pod yeniden koşudan önce taşırsa, kişinin ilk satırı taşımanın
+>     Pazartesi'sidir ve o Pazartesi'ye dek birimsizdir; yeniden koşu onu atlar (`NOT EXISTS`) — runbook bunları salt okuma bir
+>     sayımla gösterir (en erken satırı kendi `created_at` Pazartesi'sinden sonra başlayanlar). Pencere içindeki taşıma elle
+>     düzeltilmez, kişinin bir sonraki taşıması ya da M17-06'nın ekranı onu kapatır (adlandırılmış bedel).
 
 - **Bağımlılık:** M17-01, M17-02 (2. ve 3. ölçüm), M17-09 (Pazartesi ve çözücü — paralel yazılabilir, önce birleşir)
 - **Kırmızı çizgi:** §4.3 deseni (append-only geçmiş), §4.5, §6

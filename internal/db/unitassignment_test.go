@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -104,8 +105,8 @@ func unitWantConstraint(t *testing.T, err error, code, constraint, what string) 
 // reads every column and inserts six -- never id, source or created_at -- and holds no UPDATE, DELETE,
 // TRUNCATE, TRIGGER or REFERENCES; PUBLIC and every other product role reach nothing; the three triggers
 // are bound as the card says (row UPDATE OR DELETE and statement TRUNCATE to tappa_forbid_mutation, a row
-// BEFORE INSERT WHEN source = 'panel' to the actor check), and the actor check is an INVOKER function only
-// its owner may execute.
+// AFTER INSERT WHEN source = 'panel' to the actor check -- 00126's shape, so it reads the row as stored), and
+// the actor check is an INVOKER function only its owner may execute.
 func TestUnitAssignments00127_TheFiveAndTheReach(t *testing.T) {
 	ctx, tx := opTx(t)
 	const tb = "employee_unit_assignments"
@@ -167,7 +168,7 @@ func TestUnitAssignments00127_TheFiveAndTheReach(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"CREATE TRIGGER employee_unit_assignments_name_the_actor BEFORE INSERT ON public.employee_unit_assignments FOR EACH ROW WHEN ((new.source = 'panel'::text)) EXECUTE FUNCTION employee_unit_assignments_name_the_actor()",
+		"CREATE TRIGGER employee_unit_assignments_name_the_actor AFTER INSERT ON public.employee_unit_assignments FOR EACH ROW WHEN ((new.source = 'panel'::text)) EXECUTE FUNCTION employee_unit_assignments_name_the_actor()",
 		"CREATE TRIGGER employee_unit_assignments_no_mutation BEFORE DELETE OR UPDATE ON public.employee_unit_assignments FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 		"CREATE TRIGGER employee_unit_assignments_no_truncate BEFORE TRUNCATE ON public.employee_unit_assignments FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",
 	} {
@@ -249,7 +250,8 @@ func TestUnitAssignments00127_RowsAreAppendOnlyForEveryRole(t *testing.T) {
 }
 
 // TestUnitAssignments00127_TheChecksAndTheKeys: a row starts on a Monday (23514 on
-// employee_unit_assignments_from_a_monday for every other weekday, a Monday passes); a panel row names a
+// employee_unit_assignments_from_a_monday for every other weekday and for 'infinity' and '-infinity' -- their
+// ISODOW is NULL, and a NULL CHECK would pass; a Monday passes); a panel row names a
 // writer and a backfill row names none (23514 on employee_unit_assignments_panel_rows_name_a_writer, both
 // ways); the source is one of two; the writer, the employee and the unit are this business's (23503 on the
 // composite keys -- another business's admin, venue or department is refused).
@@ -262,15 +264,22 @@ func TestUnitAssignments00127_TheChecksAndTheKeys(t *testing.T) {
 		unitWantConstraint(t, unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, w.venue, nil, day, w.owner),
 			sqlstateCheckViolation, "employee_unit_assignments_from_a_monday", "a row from "+day)
 	}
+	for _, day := range []string{"infinity", "-infinity"} {
+		unitWantConstraint(t, unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, w.venue, nil, day, w.owner),
+			sqlstateCheckViolation, "employee_unit_assignments_from_a_monday", "a row from "+day)
+	}
 	if err := unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, w.venue, nil, "2026-12-07", w.owner); err != nil {
 		t.Fatalf("a row from Monday 2026-12-07: %v", err)
 	}
-	// The owner's own inserts name source; the actor check fires first on a panel row (a BEFORE trigger), so
-	// the CHECK's panel half is measured with the triggers set aside -- the CHECK holds on its own.
+	// The owner's own inserts name source. The CHECK is evaluated before the AFTER actor check, so a panel row
+	// naming no writer meets the CHECK itself (no marker set); and with the triggers set aside it still does --
+	// the CHECK holds on its own.
 	const owned = `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, department_id, effective_from, source, created_by)
 	               VALUES ($1, $2, $3, NULL, '2026-12-14', $4, $5)`
 	unitWantConstraint(t, opTry(t, ctx, tx, owned, w.tenant, w.employee, w.venue, "backfill", w.owner),
 		sqlstateCheckViolation, "employee_unit_assignments_panel_rows_name_a_writer", "a backfill row naming a writer")
+	unitWantConstraint(t, opTry(t, ctx, tx, owned, w.tenant, w.employee, w.venue, "panel", nil),
+		sqlstateCheckViolation, "employee_unit_assignments_panel_rows_name_a_writer", "a panel row naming no writer")
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 		aiExec(t, ctx, sp, `SET LOCAL session_replication_role = replica`)
 		unitWantConstraint(t, opTry(t, ctx, sp, owned, w.tenant, w.employee, w.venue, "panel", nil),
@@ -301,7 +310,10 @@ func TestUnitAssignments00127_TheChecksAndTheKeys(t *testing.T) {
 // marked actor, for tappa_app and for the owner alike (42501 otherwise): no marker, an empty one, another
 // admin's -- even one of this business -- are refused, and a marker that is not a uuid fails its cast
 // (22P02); the marked writer passes. tappa_app cannot name source, id or created_at at all (42501, the column
-// grant), so every row it writes is a panel row. A backfill row, the owner's, needs no actor.
+// grant), so every row it writes is a panel row. A backfill row, the owner's, needs no actor. The check is an
+// AFTER trigger (audit round 1): a BEFORE trigger that sorts after its name and rewrites created_by to a
+// colleague is still refused -- the check reads the row as stored. (With the check as a BEFORE trigger the
+// rewrite ran after it and the colleague's row landed: the mutation below.)
 func TestUnitAssignments00127_APanelRowNamesTheTransactionsActor(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := unitNewWorld(t, ctx, tx)
@@ -331,6 +343,15 @@ func TestUnitAssignments00127_APanelRowNamesTheTransactionsActor(t *testing.T) {
 	// The owner too: a panel row needs the marker.
 	opWant(t, opTry(t, ctx, tx, unitPanelInsert, w.tenant, w.employee, w.venue, nil, "2026-12-07", w.owner),
 		sqlstateInsufficientPrivi, "the owner's panel row with no marker")
+	// A later BEFORE trigger rewrites the writer after the marked one was named.
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		aiExec(t, ctx, sp, fmt.Sprintf(`CREATE FUNCTION public.zz_unit_rewrite_writer() RETURNS trigger LANGUAGE plpgsql AS $f$
+		    BEGIN NEW.created_by := %s; RETURN NEW; END $f$`, pgQuote(colleague.String())+"::uuid"))
+		aiExec(t, ctx, sp, `CREATE TRIGGER zz_unit_rewrite_writer BEFORE INSERT ON public.employee_unit_assignments
+		                    FOR EACH ROW EXECUTE FUNCTION public.zz_unit_rewrite_writer()`)
+		opWant(t, unitApp(t, ctx, sp, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, w.venue, nil, "2026-12-14", w.owner),
+			sqlstateInsufficientPrivi, "a later BEFORE trigger rewriting the marked writer to a colleague")
+	})
 	if err := unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, w.venue, nil, "2026-12-07", w.owner); err != nil {
 		t.Fatalf("tappa_app marking the writer it names: %v", err)
 	}
@@ -554,6 +575,94 @@ func TestUnitAssignments00127_TheBackfillAndTheDown(t *testing.T) {
 	})
 }
 
+// TestUnitAssignments00127_TheUpRefusesWhatItCannotStandBeside (audit round 1): every refusal of 00127's Up
+// is its own 55000 with its own sentence, and changes nothing (each run is rolled back):
+//   - the table already there (the Up at HEAD);
+//   - a standing actor marker -- a role default of the actor, the same in upper case, a database default of
+//     its source (00126's rule: a standing marker would be read as every transaction's);
+//   - a reach the table must not have -- tappa_app's UPDATE (effective_from), handed to it right after the
+//     Up's own GRANT by an event trigger, and a product role's SELECT through the schema's default ACL;
+//   - a gap after the backfill -- an event trigger arms a BEFORE INSERT trigger on the new table that drops
+//     one employee's starting row, and the coverage block finds that employee;
+//
+// and the CONTROL: with none of them, the same Up runs.
+func TestUnitAssignments00127_TheUpRefusesWhatItCannotStandBeside(t *testing.T) {
+	ctx, tx := opTx(t)
+	up, down := opMigrationSections(t, unitFile)
+	lockForDowns(t, ctx, tx, unitDownTables)
+	want := func(t *testing.T, err error, sentence, what string) {
+		t.Helper()
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != sqlstatePrerequisiteState || !strings.Contains(pg.Message, sentence) {
+			t.Fatalf("the Up beside %s = %v, want 55000 with %q", what, err, sentence)
+		}
+	}
+	t.Run("the table is already there", func(t *testing.T) {
+		want(t, holdingNestedRun(t, ctx, tx, up), "and one of them is already there", "the table at HEAD")
+	})
+
+	aiExec(t, ctx, tx, unitSetAsideSQL)
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		opRunSection(t, ctx, sp, down, "00127 Down")
+		w := unitNewWorld(t, ctx, sp)
+
+		for _, c := range []struct{ what, setup string }{
+			{"a role default of the actor", `ALTER ROLE tappa_app SET tappa.admin_actor = '00000000-0000-0000-0000-000000000001'`},
+			{"a role default of the actor, upper case", `ALTER ROLE tappa_app SET "TAPPA.ADMIN_ACTOR" = 'x'`},
+			{"a database default of the source", `DO $d$ BEGIN EXECUTE format('ALTER DATABASE %I SET tappa.admin_actor_source = %L', current_database(), 'api'); END $d$`},
+		} {
+			t.Run(c.what, func(t *testing.T) {
+				aiSavepoint(t, ctx, sp, func(sp2 pgx.Tx) {
+					aiExec(t, ctx, sp2, c.setup)
+					want(t, holdingNestedRun(t, ctx, sp2, up), "a role or database default (ALTER ROLE / ALTER DATABASE ... SET) names the actor marker", c.what)
+				})
+			})
+		}
+
+		t.Run("tappa_app UPDATE on effective_from", func(t *testing.T) {
+			aiSavepoint(t, ctx, sp, func(sp2 pgx.Tx) {
+				aiExec(t, ctx, sp2, `CREATE FUNCTION public.zz_unit_widen() RETURNS event_trigger LANGUAGE plpgsql AS $f$
+				    BEGIN
+				        IF to_regclass('public.employee_unit_assignments') IS NOT NULL
+				           AND current_setting('zz_unit.widened', true) IS DISTINCT FROM 'yes' THEN
+				            PERFORM set_config('zz_unit.widened', 'yes', true);
+				            EXECUTE 'GRANT UPDATE (effective_from) ON public.employee_unit_assignments TO tappa_app';
+				        END IF;
+				    END $f$`)
+				aiExec(t, ctx, sp2, `CREATE EVENT TRIGGER zz_unit_widen ON ddl_command_end WHEN TAG IN ('GRANT') EXECUTE FUNCTION public.zz_unit_widen()`)
+				want(t, holdingNestedRun(t, ctx, sp2, up), "tappa_app must not update, delete, truncate, trigger or reference employee_unit_assignments", "tappa_app's UPDATE")
+			})
+		})
+		t.Run("a product role through the default ACL", func(t *testing.T) {
+			aiSavepoint(t, ctx, sp, func(sp2 pgx.Tx) {
+				aiExec(t, ctx, sp2, `ALTER DEFAULT PRIVILEGES FOR ROLE tappa_owner IN SCHEMA public GRANT SELECT ON TABLES TO tappa_resolver`)
+				want(t, holdingNestedRun(t, ctx, sp2, up), "tappa_app must not update, delete, truncate, trigger or reference employee_unit_assignments", "tappa_resolver's SELECT")
+			})
+		})
+		t.Run("a gap after the backfill", func(t *testing.T) {
+			aiSavepoint(t, ctx, sp, func(sp2 pgx.Tx) {
+				aiExec(t, ctx, sp2, fmt.Sprintf(`CREATE FUNCTION public.zz_unit_gap_skip() RETURNS trigger LANGUAGE plpgsql AS $f$
+				    BEGIN IF NEW.employee_id = %s::uuid THEN RETURN NULL; END IF; RETURN NEW; END $f$`, pgQuote(w.employee.String())))
+				aiExec(t, ctx, sp2, `CREATE FUNCTION public.zz_unit_gap_arm() RETURNS event_trigger LANGUAGE plpgsql AS $f$
+				    BEGIN
+				        IF EXISTS (SELECT 1 FROM pg_event_trigger_ddl_commands()
+				                    WHERE object_identity = 'public.employee_unit_assignments') THEN
+				            EXECUTE 'CREATE TRIGGER zz_unit_gap BEFORE INSERT ON public.employee_unit_assignments
+				                     FOR EACH ROW EXECUTE FUNCTION public.zz_unit_gap_skip()';
+				        END IF;
+				    END $f$`)
+				aiExec(t, ctx, sp2, `CREATE EVENT TRIGGER zz_unit_gap ON ddl_command_end WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION public.zz_unit_gap_arm()`)
+				want(t, holdingNestedRun(t, ctx, sp2, up), "1 employee(s) with a home venue have no unit assignment after the backfill", "a dropped starting row")
+			})
+		})
+		t.Run("CONTROL: none of them", func(t *testing.T) {
+			if err := holdingNestedRun(t, ctx, sp, up); err != nil {
+				t.Fatalf("the Up with nothing in its way: %v", err)
+			}
+		})
+	})
+}
+
 // uuidPtrEqual reports whether two optional ids are the same (both absent, or equal).
 func uuidPtrEqual(a, b *uuid.UUID) bool {
 	if a == nil || b == nil {
@@ -561,3 +670,6 @@ func uuidPtrEqual(a, b *uuid.UUID) bool {
 	}
 	return *a == *b
 }
+
+// pgQuote is a SQL string literal of s (test fixtures only: the values are uuids this file made).
+func pgQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }

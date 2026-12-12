@@ -6236,7 +6236,8 @@ without a home venue (API-managed, K-14) stay without a unit"*. İki sayı da ü
 birimsiz yarısı) — plan M17-08'in kart düzeltmesine tarihiyle yazılır. Satır ad, kimlik ya da e-posta taşımaz.
 
 **Rollout penceresi (adlandırılmış bedel).** Migration rollout'tan önce koşar; o pencerede **eski** pod'un eklediği kişi başlangıç
-satırsız kalır, eski pod'un taşıması atama yazmaz. Rollout bittikten sonra, `tappa_owner` ile:
+satırsız kalır, eski pod'un taşıması atama yazmaz. Rollout biter bitmez — **hemen**, yeni pod o kişiyi taşımadan önce — `tappa_owner`
+ile (2) koşulur; (1) 0 ise (2) bir şey yazmaz:
 
 ```sql
 BEGIN;
@@ -6258,7 +6259,21 @@ WHERE e.location_id IS NOT NULL
 COMMIT;
 ```
 
-Pencerede eski pod'un yaptığı bir **taşıma** bu ifadeyle düzelmez (kişinin zaten bir satırı vardır): bugünkü yerleşimi hiçbir
+Yeniden koşudan **önce** yeni pod, eski pod'un eklediği bir kişiyi taşıdıysa, kişinin ilk satırı taşımanın Pazartesi'sidir: o
+Pazartesi'ye dek birimsizdir ve (2) onu atlar (kişinin zaten bir satırı vardır, `NOT EXISTS`). Bunlar salt okuma bir sayımla
+görünür — en erken satırı kendi `created_at` haftasının Pazartesi'sinden (işletme diliminde) sonra başlayan çalışanlar (rollout'tan
+sonra eklenenler için de 0'dır: eklemenin ilk satırı bu haftanın Pazartesi'sidir). Lokasyonsuz doğup (K-14, API) sonradan panelden
+lokasyon alan kişi de sayılır ve onun için doğru cevap budur; sayı rapora yazılır, kişi o Pazartesi'den itibaren doğrudur:
+
+```sql
+SELECT e.tenant_id, count(*) FROM public.employees AS e JOIN public.tenants AS t ON t.id = e.tenant_id
+ WHERE (SELECT min(a.effective_from) FROM public.employee_unit_assignments AS a
+         WHERE a.tenant_id = e.tenant_id AND a.employee_id = e.id)
+       > date_trunc('week', e.created_at AT TIME ZONE t.timezone)::date
+ GROUP BY e.tenant_id;
+```
+
+Pencerede eski pod'un yaptığı bir **taşıma** da (2) ile düzelmez (kişinin zaten bir satırı vardır): bugünkü yerleşimi hiçbir
 satırda görünmeyen çalışan sayısı salt okuma ile okunur ve kişinin bir sonraki panel taşıması ya da M17-06'nın ekranı onu kapatır;
 elle panel satırı yazılmaz (panel satırı işlemin doğrulanmış aktörünü ister):
 

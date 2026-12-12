@@ -1557,6 +1557,10 @@ var employeeLocationReaders = []string{
 	// usual shift reads the home venue's shift and name, NULL for none (LEFT JOIN; a department's
 	// shift can still apply).
 	"ListOpenActivationRequests", "GetEmployeeUsualShift",
+	// M17-08: the dated home unit's writer copies the employee's home venue (and department) into the row
+	// in the transaction that placed them; an employee with no home venue gets NO row -- the statement
+	// carries e.location_id IS NOT NULL and returns zero rows: unit-less (K-14), never a guessed venue.
+	"InsertEmployeeUnitAssignment",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees
