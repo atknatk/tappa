@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -385,6 +386,17 @@ func TestPersonalDetails_ARefusalNamesTheFieldNotTheValue(t *testing.T) {
 
 // TestPersonalDetails_PrintNoValue: a PersonalDetails printed by accident -- %v, %+v, %#v, %s, in an
 // error -- names the set fields and carries no value.
+// printsValue reports whether out carries the value v. The birth year is matched as a NUMBER of its own --
+// not inside a longer run of digits -- because a slog line's own timestamp carries nanoseconds, and those
+// can hold the four digits (measured flake: "...24.439198588Z" contains "1985"). A year printed as a value
+// (1985-02-03, time.Date(1985, ...), "1985") always stands between non-digits.
+func printsValue(out, v string) bool {
+	if v != "1985" {
+		return strings.Contains(out, v)
+	}
+	return regexp.MustCompile(`(^|[^0-9])1985([^0-9]|$)`).MatchString(out)
+}
+
 func TestPersonalDetails_PrintNoValue(t *testing.T) {
 	str := func(s string) *string { return &s }
 	birth := day("1985-02-03")
@@ -392,7 +404,7 @@ func TestPersonalDetails_PrintNoValue(t *testing.T) {
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 		out := fmt.Sprintf(verb, p)
 		for _, v := range []string{"Zed-nick", "ID-zzz-999", "1985", "Triq-zzz"} {
-			if strings.Contains(out, v) {
+			if printsValue(out, v) {
 				t.Errorf("%s prints the value %q: %s", verb, v, out)
 			}
 		}
@@ -419,7 +431,7 @@ func TestPersonalDetails_PrintNoValue(t *testing.T) {
 	}
 	for _, out := range []string{buf.String(), string(marshalled), string(event)} {
 		for _, v := range []string{"Zed-nick", "ID-zzz-999", "1985", "Triq-zzz"} {
-			if strings.Contains(out, v) {
+			if printsValue(out, v) {
 				t.Errorf("a JSON / slog rendering carries the value %q: %s", v, out)
 			}
 		}
