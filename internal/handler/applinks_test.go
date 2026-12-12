@@ -64,10 +64,9 @@ func appLinksDo(h http.Handler, method, host, target string) *httptest.ResponseR
 // HEAD writing the body -> red here; the host check disabled -> red in
 // TestAppLinks_OtherHostsAreNotServed and cmd/tappa. (Measured 2026-12-11, reverted:) ActivationPath
 // dropped from appLinkPaths, linked as ActivationPath+"*", or ActivationStatusPath added -> each red
-// here, in TestAppLinks_LinksOnlyTheTapTheLiveQRAndTheInvitation and in [H54-d]'s
-// TestAppMode_TheAppLinksStayTheTapTheLiveQRAndTheInvitation. (Measured 2026-12-11, the query
-// requirement, reverted:) /activate's needQuery dropped, presentValue "*" (an empty code would
-// match), the code also required on /t, or the item named "step" -> each red in the same three.
+// here and in TestAppLinks_LinksOnlyTheTapTheLiveQRAndTheInvitation. (Measured 2026-12-11, the
+// query requirement, reverted:) /activate's needQuery dropped, presentValue "*" (an empty code
+// would match), the code also required on /t, or the item named "step" -> each red in the same two.
 func TestAppLinks_ConfiguredServesTheExactFiles(t *testing.T) {
 	h := appLinksRouter(t, "https://taptime.mt", fakeTeamID, []string{fakeCertA, fakeCertB})
 	for _, tc := range []struct{ path, body string }{
