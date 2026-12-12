@@ -93,15 +93,43 @@ says so (`2fe7da76`); the no-reader words name *this device* (`94d323da`); `UIRe
 and build 3 (`fa5cda0d`) — set before the first release, because an update cannot later exclude devices a
 released version supported. Build 1.0.0 (3) was uploaded on 2026-12-01 (`VALID`, required capabilities
 `arm64, nfc`) and attached to version 1.0.0, which stands in `PREPARE_FOR_SUBMISSION`; the submission `628745ac`
-is `UNRESOLVED_ISSUES` (its item `REJECTED`). The review notes, contact and demo sign-in are unchanged. The
-reviewer most likely used Alex Morgan's link on the iPad (the dead end came after activation), so the spare
-(Sam Taylor) is the one left.
+is `UNRESOLVED_ISSUES` (its item `REJECTED`). The contact and demo sign-in are unchanged. *Correction
+(2026-12-11):* the 2026-12-01 session did update the review notes and replied in the Resolution Center (read in
+App Store Connect on 2026-12-11). The guess that the reviewer activated on an iPad is wrong too: the production
+records show no invitation consented or used, and no app device, before 2026-12-07 (see *Rejected again* below).
 
 **Resubmitted 2026-12-07 20:30 UTC** (ASC API, the user's go-ahead): `PATCH /v1/reviewSubmissions/{id}` with
 `submitted: true` alone is refused while the item stays `REJECTED` (409 *"Version is not ready to be submitted
 yet"*); first `PATCH /v1/reviewSubmissionItems/{id}` with `resolved: true` (item → `READY_FOR_REVIEW`), then the
 submission → `WAITING_FOR_REVIEW`. Same submission `628745ac`, version 1.0.0 with build 3, release
-`AFTER_APPROVAL`; no Resolution Center reply was sent and the review notes were not changed.
+`AFTER_APPROVAL`. No new Resolution Center reply was sent with it; the notes were the ones the 2026-12-01 session
+wrote.
+
+**Rejected again 2026-12-11** — the same Guideline 5.6 text word for word (*"features that appear to have been
+intentionally hidden during the review process"*), naming no feature. The demo business's records (production,
+read-only, 2026-12-11) show the reviewer never got into the app:
+- no app device, and no invitation used, ever;
+- on 2026-12-07 03:19–04:59 UTC (before the resubmission), both invitations were consented: Alex Morgan from the
+  app, Sam Taylor from a browser. *"My phone can't tap"* asked for a manager's approval four times, and each
+  request expired after its 15 minutes undecided;
+- the *App Review* manager account never signed in: no session and no failed sign-in;
+- nothing at all in either review window (2026-11-30 → 12-01, 2026-12-07 20:30 UTC → 12-11). The app most likely
+  never got past *Set up this phone*: the link has to be carried from the notes into the app by hand (opened in
+  Safari it starts the web version), and the Sign-In Information has no field in the app.
+
+From Apple's side, everything in the screenshots was unreachable. The user's decisions (2026-12-11):
+- reply in the Resolution Center first and ask which feature looked hidden; the user approves the text before it
+  goes. **Sent 2026-12-11** (the user's *"gönder"*; App Store Connect shows it as 10:07 PM): the records above in
+  short, an apology that the notes did not say the Sign-In Information is for the web panel and that the reviewer
+  acts as the manager, the five one-iPhone steps, the question, and the promise of build 4, a screen recording
+  and a call if they prefer;
+- build 4 (iOS 1.0.0 (4); Android versionCode 4, not yet uploaded), with the §9 decisions now in CLAUDE.md §9:
+  - a *"Are you the manager? Approve it on this phone"* link on the approval wait;
+  - a *"Go to Today"* button on *Activation complete* and on the tap result screen;
+- screenshot 6 (the missing-time card, which cannot appear within one review session) is dropped;
+- the user enters past manual records for Alex Morgan in the panel so Today and My hours are not empty;
+- a screen recording of the full path on an iPhone with a real plaque;
+- the notes rewritten as one-iPhone steps.
 
 ```
 Taptime is a commercial time-and-attendance service that businesses subscribe to on the web (Guideline 3.1.3(c)). It is not an internal app for one organisation: any business can open an account at taptime.mt/signup and invite its own staff, who then use this app. There is nothing to buy in the app.

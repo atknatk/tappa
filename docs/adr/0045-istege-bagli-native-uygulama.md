@@ -118,6 +118,44 @@ Bu alt bölüm **plan önerisidir** *(Plan önerisi — kullanıcı 2026-11-12'd
   aktivasyonu uygulama cihazlarını iptal eder; **deaktivasyon hiçbirini iptal etmez** (2026-08-07). Davet linki
   (`/activate`) uygulamaya **bağlanmaz**: tarayıcıda açılır, uygulama aktivasyonu kendi ekranından davet **kodunu** alır.
 
+  > **Değişiklik (kullanıcı kararı, 2026-12-11 — Q40'ın ikinci yarısı).** Davet linki artık uygulamaya **bağlanır**.
+  > - **Ne bağlanır:** Universal Link / App Link olan yalnız tam `/activate` yoludur. `/activate/...` altındaki
+  >   onay ve toplama yolları tarayıcıda kalır.
+  > - **Uygulama kurulu telefonda:** Link uygulamanın aktivasyon sihirbazını açar, linkin "Set up this phone"a
+  >   yapıştırılmasıyla aynı şekilde.
+  > - **Uygulama yoksa:** Tarayıcı aktivasyonu aynen kalır.
+  >
+  > **Gerekçe:** Apple 5.6 reddi. Canlı kayıtlar inceleyicinin notlardaki linki uygulamaya hiç taşıyamadığını
+  > gösterdi (`docs/store/app-store.md`, *Rejected again*).
+  >
+  > **Bedel:** Uygulaması kurulu bir çalışan aynı linkle tarayıcıda değil uygulamada kurulur. Tarayıcıyı isteyen
+  > linki Safari'de açmayı seçer.
+  >
+  > **Değişmeyenler:** Q40'ın ilk yarısı aynen kalır: kişi başına tek "kim", iki aktivasyon birbirini iptal eder.
+  > Android'in listesi manifest'tir ve `/activate` filtresi uygulamanın yolu işlediği build ile gelir.
+  >
+  > **Aktive telefonda davet linki** (kullanıcı kararı, aynı gün): Uygulama sihirbazı **açmaz**, linki
+  > tarayıcıya verir; tarayıcı web sihirbazını açar, yani davranış değişiklikten öncekinin aynısıdır.
+  > - iOS bunu `SystemBrowser` ile yapar. iOS'un, uygulamanın kendi Universal Link'ini Safari'de açtığı
+  >   **henüz cihazda ölçülmedi** (M16-18). iOS linki uygulamaya geri verirse uygulamanın döngü koruması
+  >   linki ikinci kez göndermez; o durumda Safari hiç açılmaz ve bu karar karşılanmamış olur.
+  > - Android bunu `CATEGORY_APP_BROWSER` seçicisiyle yapar.
+  > - Cihaz, kayıt ve ekran değişmez; sunucuya istek gitmez; yeni metin yoktur.
+  > - Anahtarı okunamayan telefon (kayıt var ama imzalayamıyor) aktivasyon ekranındaki telefon sayılır:
+  >   link sihirbazı açar. Yeni aktivasyon tamamlanana dek hiçbir şey değişmez.
+  >
+  > **Kodsuz `/activate` adresi davet değildir** (bağımsız denetim, aynı gün): Web sihirbazının kendi
+  > adresleri (`?step=2`, `?step=3`, `?cookiecheck=…`, `?from=…`, çıplak `/activate`) tarayıcıda kalmalı.
+  > - **Sunucu:** AASA ve assetlinks bileşeni `{"/":"/activate","?":{"code":"?*"}}`'dir. iOS 15+ ve
+  >   Android 15+ kodsuz adresi uygulamaya hiç vermez.
+  > - **Android ≤14:** manifest sorguya göre süzemez. Chrome, `/activate/approval`'dan
+  >   `/activate?step=3`'e dönüşü uygulamaya verebilir; bu yüzden iki uygulama da kodsuz adresi her
+  >   durumda tarayıcıya geri verir. Sihirbaza, bağa ve açık onay isteğine dokunmaz.
+  > - **Kodlu ama okunamayan link:** aktive olmamış telefonda yapıştırmanın *"That isn't an activation link…"* uyarısını alır; aktive telefonda tarayıcıya gider.
+  >
+  > **Gerekçe:** Sihirbazdan çalışan tap ekranlarına dönüş yolu yoktur. Sihirbaz açıkken yapılan bir plaket
+  > dokunuşu da giriş yerine yeni aktivasyonu tamamlayıp çalışan cihazı kapatabilirdi.
+
   > **M16-07 uygulama notu (2026-11-14).** Ölçülen şekil: iki yarı da davetin **tüketildiği transaction'dadır** — geri
   > alınan bir aktivasyon hiçbir şeyi iptal etmez. Tarayıcı yarısı: `invite.Manager.Activate` tüketimden sonra aynı
   > transaction'da `RevokeAppDevicesForEmployee`'yi koşar (sayısı `activation.completed` satırının

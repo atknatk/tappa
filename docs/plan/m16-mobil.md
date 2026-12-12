@@ -875,6 +875,7 @@ ikilisinden sunmak; yalnız `/t` (ve Faz D'nin canlı QR yolu — M16-20 ekler) 
 - Faz D'de canlı QR yolu eklenince (M16-20) iki dosyanın yol listesi **o kartta** güncellenir.
 - `/activate` uygulamaya **bağlanmaz** (öneri): davet linki tarayıcıda açılır, uygulama aktivasyonu kendi ekranından
   davet kodunu alır — tarayıcı aktivasyonu uygulama kurulu diye değişmesin (Q40 ile birlikte karar).
+  **→ Değişti (kullanıcı, 2026-12-11):** tam `/activate` artık bağlanır, yalnız boş olmayan `?code=` ile (`"?":{"code":"?*"}`; sihirbazın kendi sayfaları tarayıcıda kalır) (Apple 5.6 reddi; ADR 0045 §2.3 notu).
 
 > **Kart düzeltmesi (2026-11-14, M16-08 uygulaması sırasında).** Uygulandığı biçim ve kartın metinden saptığı yerler:
 > (1) **İki env, birbirinden bağımsız** (küme değil): `TAPPA_APP_APPLE_TEAM_ID` (10 büyük harf/rakam; app ID
@@ -1065,7 +1066,7 @@ taramasından geçen boş bir personel uygulaması.
 - `NDEF_DISCOVERED` filtresi `https://taptime.mt/t` için; uygulama tarayıcıdan önce seçilir (**doğrula** gerçek
   cihazda, M16-14); App Link (`autoVerify`) QR/bağlantı açılışları için.
 - Ekran tarayıcı tap ekranının eşi: ad, tahmini yön düğmesi, *"Not right?"*, tenant logosu + accent slotu; sonuç
-  ekranı düğmesiz (§9). Farklılık varsa kullanıcıya sorulur.
+  ekranı düğmesiz (§9; **2026-12-11'den beri tek düğme *"Go to Today"*** — CLAUDE.md §9). Farklılık varsa kullanıcıya sorulur.
 - Konum yalnız düğmeye basıldığında, tek seferlik; izin reddi akışı tarayıcıdaki *"konumsuz"* yolun aynısı (kayıt
   yine yazılır, §4.6). **Doğrula:** platform `LocationManager.getCurrentLocation` API 30+'dır; minSdk 26 ile 26–29
   arasında `requestSingleUpdate` (API 30'da kullanımdan kalktı) gerekir. Fused Location Provider Play Services ister ve
@@ -1202,7 +1203,7 @@ kanıtıyla kaydettirmek (P6'nın kapanışı).
 - Konum: *When-In-Use*, düğmeye basınca tek seferlik (`requestLocation`; `startUpdatingLocation` ve
   `CLLocationUpdate` M16-02'nin R2'sine takılır); `sourceInformation
   .isSimulatedBySoftware` (iOS 15+) true ise bayrak (**doğrula**).
-- Sonuç ekranı düğmesiz; *"tarayıcıda aç"* çıkışı yalnız hata/aktive değil ekranında (ADR 0045 Bedel 8; §9 sorusu).
+- Sonuç ekranı düğmesiz (**2026-12-11'den beri tek düğme *"Go to Today"*** — CLAUDE.md §9); *"tarayıcıda aç"* çıkışı yalnız hata/aktive değil ekranında (ADR 0045 Bedel 8; §9 sorusu).
 - CLAUDE.md §9'a uygulama ekranlarının eşlik cümlesi (bu kartla ya da M16-13 ile — ilk biten).
 - Konum çağrısı (`requestLocation`) **yalnız tap akışı dosyasında**; bir çağrı-yeri izin listesi testi bunu pinler
   (M16-02 denetimi: periyodik bir `requestLocation` takibe dönüşür, R2'nin periyodik ağı yalnız aynı dosyayı görür).
@@ -1515,7 +1516,7 @@ göstermesi.
 > (aktör; tekrar `Already`, satır yazmaz), `.pairing_refused`.
 > (9) **`label` eklenmedi (SEÇİM):** liste ekranı eklenme / eşleşme / iptal / son görülme zamanıyla ayırt eder.
 > **`last_seen_at` eklendi** (düzeltme turu, aşağıda; migration **00114**, sonraki ayırmalar birer kaydı).
-> (10) **`/.well-known`:** `appLinkPaths` = `[/t, /q]` (iki dosya tek listeden). **Android manifesti değişmedi**: `/q`'yu
+> (10) **`/.well-known`:** `appLinkPaths` = `[/t, /q]` (iki dosya tek listeden; 2026-12-11'den beri `[/t, /q, /activate]`, `/activate` **yalnız boş olmayan `?code=` ile**: bileşeni `{"/":"/activate","?":{"code":"?*"}}` — `?*` en az bir karakter, eksik ya da boş `code` eşleşmez; sihirbazın kendi `/activate` sayfaları (çıplak, `?step=`, `?cookiecheck=`, `?from=`) tarayıcıda kalır; parametre adı `invite.ActivationCodeParam`, davet linkini kuran sabit). **Android manifesti değişmedi**: `/q`'yu
 > karşılayamayan uygulamaya bağlamamak için manifest filtresi M16-22'de genişler (M16-08'in sıra kuralı). ⚠️ **iOS'ta
 > sıra kuralı:** `05-config.yaml` Team ID'yi taşıyor; `/q` AASA'ya girdiği için bu dal canlıya çıktığında kurulu iOS
 > uygulaması bir canlı QR okumasını yakalar ve bugün *"bad URL"* der (`TapFlow.swift`, `PlaqueURL.sunQuery`). Bugün bu
@@ -2667,7 +2668,7 @@ kehanetsiz, ayrı bütçeli, **varsayılan kapalı**; tamamlanma (tarayıcıda y
   way. It works for <TTL>. No email after a few minutes? Ask your manager for an invite."*) — sunucunun cevabından bağımsız;
   429'da *"Too many tries from this network — wait a few minutes or use mobile data."* (M16-35'in NAT bedeli) → link
   geldiğinde bugünkü yapıştırma yolu (iOS `InviteCode`, `ActivationCopy.swift:160-184`; Android `activation/Inputs.kt:9`).
-- **Linkin uygulamaya yolu:** `/activate` Universal Link / App Link'e bağlı değildir (Q40, M16-08); e-postadaki link aynı
+- **Linkin uygulamaya yolu:** `/activate` Universal Link / App Link'e bağlı değildir (Q40, M16-08; **2026-12-11'den beri bağlıdır**, yalnız boş olmayan `?code=` ile — ADR 0045 §2.3 notu); e-postadaki link aynı
   telefonda tarayıcıyı açar ve kişi orada da tamamlayabilir (M16-35: tamamlanma iki yolda). Uygulamayı isteyen için ekran
   *"or copy the link and paste it here"* der (ADR 0049 §4 bedel 1).
 - Adres cihazda saklanmaz ve loglanmaz. [G36-a] Android, [G36-b] iOS: sahte logger ile adresin hiçbir log çağrısına girmediği;
@@ -3774,7 +3775,7 @@ göndermez; **talepten önce basılmış bir parola kodu tamamlanamaz**; yeni bi
 
 *Testler.* [H54-a] Kapalı `href` kümesi — her sihirbaz adımı, `/signup/sent`, `SignupDone`, her yasal sayfa **ve `/account-deletion?client=app`**: yalnız
 `/signup*`, `/legal/*?client=app`, `/account-deletion?client=app`, `layout.CreditURL`, dış yasal bağlantılar, `mailto:`, çapalar. [H54-b] Bayraksız bayt bayt
-aynı. [H54-c] Bayrak kontrol gevşetmez. [H54-d] `appLinkPaths` tam `{/t, /q}`. **[H54-e]** bayrak bir adımdan ötekine çerezle taşınır.
+aynı. [H54-c] Bayrak kontrol gevşetmez. [H54-d] `appLinkPaths` tam `{/t, /q}` (2026-12-11'den beri `{/t, /q, /activate}`; `/activate` yalnız `"?":{"code":"?*"}` ile, `/t` ve `/q` sorgu şartsız). **[H54-e]** bayrak bir adımdan ötekine çerezle taşınır.
 
 ## M16-55 — İşletme hesabını silme talebi: tablo, sayfa, bildirimler, operatör onayı
 
