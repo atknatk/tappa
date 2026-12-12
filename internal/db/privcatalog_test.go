@@ -275,7 +275,9 @@ SELECT line FROM (
 // line moves); 00126 -- M17-05 -- added the two INVOKER scope-widening arms (execute=- both); 00127 --
 // M17-08 -- added employee_unit_assignments (the RLS five, append-only for every role: tappa_app SELECT every
 // column, INSERT six -- never id, source or created_at --, no UPDATE, DELETE or TRUNCATE; no other role) and
-// its INVOKER actor-check trigger function (execute=-)
+// its INVOKER actor-check trigger function (execute=-); 00128 -- M17-10 -- added admin_preferences (the RLS
+// five: tappa_app SELECT every column, INSERT four -- never updated_at --, UPDATE (value) alone, no DELETE; no
+// other role) and its INVOKER clock trigger function (execute=-)
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -323,6 +325,9 @@ column admin_invites tappa_app UPDATE cancelled_at
 column admin_invites tappa_identitydefiner SELECT id,tenant_id,email,full_name,role,token_hash,expires_at,used_at,cancelled_at
 column admin_invites tappa_identitydefiner UPDATE used_at
 column admin_invites tappa_resolver SELECT id,tenant_id,role,token_hash,expires_at,used_at,cancelled_at
+column admin_preferences tappa_app INSERT tenant_id,admin_user_id,key,value
+column admin_preferences tappa_app SELECT tenant_id,admin_user_id,key,value,updated_at
+column admin_preferences tappa_app UPDATE value
 column admin_signup_claims tappa_identitydefiner INSERT token_hash,email,draft,password_hash,expires_at
 column admin_signup_claims tappa_identitydefiner SELECT id,token_hash,email,draft,password_hash,expires_at,used_at
 column admin_signup_claims tappa_identitydefiner UPDATE used_at
@@ -498,6 +503,7 @@ extension citext schema=public
 extension pgcrypto schema=public
 extension plpgsql schema=pg_catalog
 function activation_requests_state_is_one_way() owner=tappa_owner definer=false execute=-
+function admin_preferences_stamp_updated_at() owner=tappa_owner definer=false execute=-
 function admin_user_scopes_need_an_owner() owner=tappa_owner definer=false execute=-
 function admin_user_scopes_take_the_generation() owner=tappa_owner definer=false execute=-
 function admin_users_scope_mode_follows_role() owner=tappa_owner definer=false execute=-
@@ -635,6 +641,7 @@ rel admin_identity_events r owner=tappa_owner rls=enable,force
 rel admin_identity_resets r owner=tappa_owner rls=enable,force
 rel admin_identity_verifications r owner=tappa_owner rls=enable,force
 rel admin_invites r owner=tappa_owner rls=enable,force
+rel admin_preferences r owner=tappa_owner rls=enable,force
 rel admin_signup_claims r owner=tappa_owner rls=enable,force
 rel admin_sessions r owner=tappa_owner rls=enable,force
 rel admin_user_scopes r owner=tappa_owner rls=enable,force

@@ -86,6 +86,14 @@ type AdminInvite struct {
 	CancelledAt *time.Time
 }
 
+type AdminPreference struct {
+	TenantID    uuid.UUID
+	AdminUserID uuid.UUID
+	Key         string
+	Value       []byte
+	UpdatedAt   time.Time
+}
+
 type AdminSession struct {
 	ID              uuid.UUID
 	TenantID        uuid.UUID

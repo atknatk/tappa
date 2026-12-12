@@ -192,6 +192,11 @@ var keyFieldExemptions = map[string]string{
 	"policy.Anomaly.Key":                 "a closed-set context name",
 	"policy.Context.Keys":                "context names to values, no secret in the closed set",
 	"mail.mailbox.key":                   "an HMAC digest of an address (RecipientCap's map key), not a key",
+	// M17-10 (00128): admin_preferences.key, the preference's NAME from a closed set of five (CHECK
+	// admin_preferences_key_known: shifts.unit, shifts.columns, workhours.unit, workhours.columns, panel.branch).
+	"store.AdminPreference.Key":            "admin_preferences.key: a preference's name from a closed set of five, no secret",
+	"store.ReadAdminPreferenceParams.Key":  "admin_preferences.key going into the read: a preference's closed-set name, no secret",
+	"store.WriteAdminPreferenceParams.Key": "admin_preferences.key going into the upsert: a preference's closed-set name, no secret",
 	// A comparison value, not a proof: no definer takes it to find a row by.
 	"apikey.WriteRequest.RequestHash": "SHA-256 of the request's method, route and body, the idempotency ledger's comparison value " +
 		"(a replay with another body is refused by it); it opens nothing",

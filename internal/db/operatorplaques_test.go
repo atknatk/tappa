@@ -239,6 +239,8 @@ var opAtVersionSkips = map[int]string{
 	127: "employee_unit_assignments, its append-only triggers and its actor check (M17-08) -- no operator object; its " +
 		"Down takes ACCESS EXCLUSIVE on the table, employees, locations, departments, admin_users and tenants (the " +
 		"DROP's keys) and refuses while a panel row exists -- rows the staff domain's tests commit",
+	128: "admin_preferences and its clock trigger (M17-10) -- no operator object; its Down takes ACCESS EXCLUSIVE " +
+		"on the table, admin_users and tenants (the DROP's keys) and drops the rows with it (configuration)",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

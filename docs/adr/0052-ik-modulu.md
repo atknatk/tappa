@@ -32,6 +32,8 @@
   kararı), kip/kapsam kolunun `WHEN` genişletmesi (orkestratör kararı) ve aktör işaretinin tasarımı.
 - **M17-08 uygulama notu (2026-12-11).** En sonda: tarihli birim geçmişi (append-only), yalnız başlangıç satırını yazan geri
   doldurma (M17-02 ertelendi), panel satırını doğrulanmış aktöre bağlayan tetikleyici ve geçmişte görünen birimin silinemezliği.
+- **M17-10 uygulama notu (2026-12-12).** En sonda: üyelik başına tercih tablosu, okuyucunun kapsamla kesişmesinin izin matrisi
+  olması ve varsayılanın tanımı; tercih bir yetki değildir.
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
@@ -890,3 +892,29 @@ uygulamanın keskinleştirdiği yerler (ayrıntı, ölçümler ve testler: plan 
    yalnız kişinin ilk panel satırından önceki Pazartesi'lerde (planın kart düzeltmesi sınırları yazar).
 5. **`Down`** panel satırı varken reddeder; geri doldurma satırları Up ile yeniden yazılır.
 
+## M17-10 uygulama notu (2026-12-12)
+
+Uygulama: `db/migrations/00128_remember_manager_preferences.sql`, `db/queries/adminpreferences.sql`,
+`internal/adminauth/preferences.go`. Ç1'in *"seçili şubesi yoksa hiçbir şey görmez"* cümlesi ve planın M17-10 kartı değişmedi;
+uygulamanın keskinleştirdiği yerler (ayrıntı ve testler: plan M17-10'un tarihli bloğu):
+
+1. **Tercih üyeliğe bağlıdır ve bir yetki değildir.** `admin_preferences` satırı bir `admin_users` satırının (bir işletmedeki üyeliğin)
+   seçimidir; ADR 0031'in tek kimlikli kişisi iki işletmede iki ayrı takım taşır. Okuyucu saklı birimi yalnız **izin matrisi**
+   (`permission.Decide`) anahtarın okumasına — `shifts.unit` → `shift.read`, `workhours.unit` → `workhours.read`, `panel.branch` →
+   `employee.read` — o birimin lokasyonunda **bugün** izin verirse sunar; aksi hâlde hata vermeden varsayılana düşer. Kapsamla kesişme
+   böylece ayrı bir kural değil, panelin uyguladığı matrisin kendisidir. Okuyucunun cevabı hiçbir okumayı açmaz: sayfa her istekte
+   kapsamla süzer (M17-04), daralan bir kapsam eski seçim üzerinden sızmaz.
+2. **Varsayılan.** Kapsamı tek lokasyon olan şube yöneticisi → o lokasyonun kendi birimi; birden çok lokasyonlu → **seçim yok** (her
+   kapsamlı okuma boş, seçici açılır; Ç1'in *"asla her şey"*i — kapsamın ilk lokasyonu da değil); merkez ve sahip → işletmenin ilk birimi,
+   panelin tek sırasında (lokasyon adı, id; lokasyonun kendi birimi departmanlarından önce). Varsayılan da matristen geçer; bilinmeyen rol ya
+   da kip, kapsamı boş yönetici ve birimi olmayan işletme seçim almaz.
+3. **Üyelik doğrulanmış oturumdandır.** Okuyucu ve yazıcı `Resolved`'ın `Actor`'ını (yalnız `Verify` yapar) okur; istekten üyelik id'si
+   alınmaz. Yazıcı okuyucunun sunmayacağı birimi tek bir cevapla (`ErrPreferenceRefused`) reddeder — kapsam dışı, başka işletmenin ya da
+   silinmiş birim aynı cevabı alır. Tablo için aktör işareti ve `audit_log` satırı yoktur: işareti okuyan tetikleyici yoktur ve tercih
+   kimsenin verisini değiştirmez.
+4. **Şema.** Kapalı anahtar kümesi ve değerin boyutu (`octet_length(value::text) <= 2048`, nesne) veritabanındadır; değer biçimi Go'dadır
+   (birim: M17-08'in `(location, department)` çifti; sütunlar: ad → görünür haritası, sözlük ızgaranın — M17-16, M17-34). `updated_at`'in
+   tek yazarı veritabanıdır (varsayılan ve tetikleyici), `tappa_app` yalnız `value`'yu günceller (kartın `UPDATE (value, updated_at)`'inden
+   dar); üyelik anahtarı `ON DELETE RESTRICT`, birim değerin içinde bir id'dir (FK değil: tercih geçmiş değildir, silmeyi durdurmaz).
+   Kişisel veri yoktur — tablonun tek yazarı Go yazıcısı kaldıkça (veritabanı yalnız anahtar kümesini, nesne türünü ve boyutu
+   sınar); üretimin iki ops rolü geri alınmaz (M17-03 notu madde 4'ün gerekçesi). `Down` tabloyu düşürür.

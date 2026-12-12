@@ -1176,6 +1176,16 @@ bağlı sahip ve bağsız hesapla koşan pin testi.
 >   kendi sahip yüklemi yoktur ve kolun `WHEN`'i `status`'u okumaz. Yol işareti yine kurar (`Change` her eylemde işaretler), ama bir
 >   tetikleyici onu okumaz.
 
+> **Devir notu (2026-12-12, M17-10'dan).**
+> - **Seçim yoksa boş liste, testli.** `adminauth.Preferences.Unit` `Selected == false` döndürdüğünde (çok lokasyonlu şube
+>   yöneticisi, kapsamı boş yönetici) şube seçicisine bağlı her kapsamlı liste boştur; bu kart bunu bir testle gösterir (M17-10'un
+>   3. kabul kriterinin *"boş okuma"* yarısı tüketicinindir). Sıfır `Unit` `uuid.Nil` taşır ve kapalı başarısız olur; bir sayfa onu
+>   asla "süzgeç yok" diye okumaz.
+> - **Rol ve kapsamın kaynağı (M17-10 güvenlik merceği, N1).** `memberOf` matris aktörünü dışa açık `Resolved.Role` ve
+>   `Resolved.Scope`'tan kurar; üyelik ise mühürlü `Actor`'dan gelir. Sayfanın kapsam süzgecini bağlayan bu kart, rol ve kapsamın
+>   `Actor`'ın yanında mühürlenip mühürlenmeyeceğine karar verir — sayfa süzgeci ve tercihler tek kaynaktan okusun. Bugün hiçbir
+>   ürün kodu bu iki alanı atamaz.
+
 - **Bağımlılık:** M17-03, M17-05 (probation eklemesi), M17-08, M17-10 (seçili şube orada saklanır), **M17-49, M17-50, M17-51**.
   #22 (Group sekmesi) ve #23 (tekil anahtar çakışmasının bedeli) cevaplandı (kullanıcı kararı 2026-12-09); sevk kapısı yok.
   Şube yöneticisi bu kartta doğar; o anda `ok` yazamaz, manuel `flag`'e karar veremez ve talep onaylayamaz (M17-49'un kemeri ve
@@ -2114,6 +2124,87 @@ kullanılır; kart taşıma gerekip gerekmediğini ölçer.
 
 ## M17-10 — Yönetici tercihleri (seçili birim, sütun görünürlüğü)
 
+> **Uygulama (2026-12-12).** Migration **`00128_remember_manager_preferences.sql`** (ölçüm: `git ls-remote --heads origin`'in
+> 171 dalı yerelde; bayat iki dal — `main`, `m16-store` — getirildi; bütün yerel ve uzak dallarda son dosya 00127; M16 Faz H
+> 00118–00121'i kullanıyor). **Yeniden numaralandırma kaydı:** M17-03/M17-05/M17-08'deki kısıtın aynısı — goose `-allow-missing`siz
+> koşar; M17 Faz A M16 Faz H'den önce `main`'e girerse Faz H'nin 00118–00121'i sonradan uygulanamaz, birleştirmede dosyalar yeniden
+> numaralanır.
+> - **Tablo `admin_preferences`:** `tenant_id`, `admin_user_id`, `key`, `value jsonb`, `updated_at`. Kartın
+>   `UNIQUE (tenant_id, admin_user_id, key)`'i **birincil anahtardır** (`admin_preferences_pkey`; `tenant_id` önde — §6'nın indeksi,
+>   yazmanın `ON CONFLICT` hedefi). CHECK'ler: `admin_preferences_key_known` (kapalı beş anahtar), `admin_preferences_value_is_an_object`
+>   (`jsonb_typeof = 'object'`), `admin_preferences_value_small` (`octet_length(value::text) <= 2048` — jsonb'nin saklanan boyutu değil:
+>   TOAST sıkıştırması onu sıkıştırılmış baytların sınırı yapardı; mutasyonla ölçüldü). Bileşik FK `(admin_user_id, tenant_id) →
+>   admin_users` **`ON DELETE RESTRICT`**: `admin_users`'a giden her anahtar gibi; üyelik satırı bugün silinmez (bağı çözülür ya da
+>   pasifleşir), bir gün silen yol (işletme silmesi, M16-61/Q13) bu tabloyu adıyla anar — sessiz `CASCADE` yok. Birim bir FK değil,
+>   değerin içinde bir id'dir: tercih geçmiş değildir, lokasyon silinmesini durdurmaz; silinmiş birim okuyucuda "geçersiz" sayılır.
+>   §6 beşlisi; `tappa_app`'e SELECT (her sütun), INSERT (dört sütun, `updated_at` hariç), **`UPDATE (value)`** — kartın
+>   `UPDATE (value, updated_at)`'inden dar: `updated_at`'in tek yazarı veritabanıdır (`DEFAULT clock_timestamp()` ve `BEFORE INSERT OR
+>   UPDATE` tetikleyicisi `admin_preferences_stamp_updated_at`, INVOKER, `EXECUTE` yalnız sahipte). Hiçbir güvenlik ya da saklama
+>   kararı onu okumaz (CLAUDE.md §6'nın kuralı bunu istemez); dar yetki bir tetikleyiciye mal olur ve sütun tek şey söyler. DELETE yok
+>   (tercih değiştirilir, silinmez). Ürünün diğer rolleri ve PUBLIC erişemez (Up'ın son kontrolü adlı rolleri sınar); üretimin iki ops
+>   rolü okuyabilir — kişisel veri yok (00122'nin gerekçesi). **Bu iddia Go yazıcısı tablonun tek yazarı kaldıkça tutar** (güvenlik
+>   merceği N3, 2026-12-12): DB yalnız anahtar kümesini, nesne tipini ve boyutu zorlar; değerin biçimini değil. `Down` tabloyu düşürür
+>   (yapılandırma, kanıt değil), kilitleri önce alır.
+> - **Sorgular** (`db/queries/adminpreferences.sql`): `ReadAdminPreference`, `WriteAdminPreference` (tek ifadeli `INSERT … ON CONFLICT
+>   … DO UPDATE SET value`; `DO UPDATE`'in `WHERE`'i üyeliği yeniden adlandırır — kuşak), `ListPanelUnits` (işletmenin birimleri panelin
+>   **tek** sırasında: lokasyon adı, id — `ListPanelLocations`'ın sırası; her lokasyonun kendi birimi departmanlarından önce,
+>   departmanlar adı, id ve **lokasyonlarının altında gruplu** (`ListPanelDepartments` lokasyon id'sini sıralamaz: aynı adlı iki
+>   lokasyonun departmanları orada karışır, burada karışmaz); iki `UNION ALL` kolu parantezli, çünkü §4.5 kuşağının `WHERE` okuyucusu parantezsiz ilk kolun
+>   cümlesini `UNION`'a taşıyordu — ölçüldü). Kapsamlı bir liste **değildir**; okuyucu her satırı matristen geçirir.
+> - **Okuyucu `internal/adminauth/preferences.go`'dadır** (kart *"adminauth ya da tercih paketi"* diyor): üyelik `Resolved`'ın
+>   `Actor`'ından okunur (yalnız `Verify` yapar; elle kurulmuş `Resolved` → `ErrNoActor`), kapsam `Verify`'ın okuduğu `Resolved.Scope`'tur
+>   ve adminauth'un §4.5 kuşağı (`query_test.go`) yeni sorguları kendiliğinden tarar. **Kapsamla kesişme matristir:** saklı birim yalnız
+>   `permission.Decide` anahtarın okumasını o birimin lokasyonunda bugün izin verirse sunulur (`shifts.unit` → `shift.read`,
+>   `workhours.unit` → `workhours.read`, `panel.branch` → `employee.read`); aksi hâlde hata vermeden varsayılana düşer. **Varsayılan:**
+>   tek lokasyonlu şube yöneticisi → o lokasyonun kendi birimi; çok lokasyonlu → **seçim yok** (`UnitChoice.Selected = false`: her kapsamlı
+>   okuma boş, seçici açılır — kapsamın ilk lokasyonu asla); merkez ve sahip → `ListPanelUnits`'in ilk satırı (ilk lokasyonun kendi
+>   birimi). Varsayılan da matristen geçer, yani hiçbir zaman kapsam dışı değildir; bilinmeyen rol/kip, kapsamı boş şube yöneticisi,
+>   birimi olmayan işletme → seçim yok. `panel.branch` aynı kurala yalnız lokasyonlar üzerinde uyar (şube bir lokasyondur); merkezin onu
+>   okuyup okumayacağı M17-04'ündür. **Tercih yetki değildir:** okuyucu hiçbir okumayı açmaz; sayfa her istekte kapsamla süzer (M17-04).
+> - **Değer biçimleri** (Go'da doğrulanır, DB yalnız nesne ve boyut): birim `{"location": id}` ya da `{"location": id, "department": id}`
+>   (M17-08'in çifti; `panel.branch`'te departman yok); sütunlar `{"columns": {"<ad>": true|false, …}}` — en çok 32 ad, her biri
+>   `^[a-z][a-z0-9_]{0,31}$`. Haritanın anmadığı sütun ızgaranın varsayılanını korur; **sütun sözlüğü ızgaranındır** (M17-16, M17-34),
+>   bu kart yalnız biçimi sabitler. Okuma **tam** eşleşir: alan adları birebir (`location`, yalnız birim anahtarlarında isteğe bağlı
+>   `department`, `columns` — `encoding/json`'un büyük/küçük harf duyarsız eşleşmesi kullanılmaz), her id kanonik küçük harfli uuid
+>   metni (`uuid.Parse(s).String() == s`; `urn:uuid:`, süslü parantez, büyük harf okunmaz), her sütun değeri bir JSON boolean'ı (`null`
+>   false değildir); bilinmeyen alan, fazladan veri ya da bunların dışındaki her biçim "saklı değer yok" sayılır (denetim düzeltmesi,
+>   2026-12-12). Yinelenen anahtar okuyucuya ulaşmaz: jsonb saklarken sonuncuyu tutar. Yazıcı
+>   (`SetUnit`) okuyucunun sunmayacağı birimi — kapsam dışı, başka işletmenin, artık olmayan — **tek cevapla** reddeder
+>   (`ErrPreferenceRefused`; cevap kapsam dışı birimin varlığını söylemez) ve hiçbir şey yazmaz.
+> - **Aktör işareti ve audit yok:** yazma, çağıranın kendi satırında tek ifadedir ve bu tablo için işareti okuyan tetikleyici yoktur
+>   (okuyanı olmayan işaret hiçbir şeyi bağlamaz — M17-05 notu); tercih kimsenin verisini değiştirmez, `audit_log` satırı yazılmaz.
+> - **Arayüz bu kartta yok.** "Dokunulan dosyalar"daki `internal/handler/*` (seçici ve sütun menüsü) tüketici kartlarındadır:
+>   M17-04 (`panel.branch` — başlıktaki şube seçici), M17-16 (`shifts.unit`, `shifts.columns`), M17-34 (`workhours.unit`,
+>   `workhours.columns`). Bu kartın tüketicisi olmayan bir ekran kurmak, sözlüğü ve kapsam süzgecini (M17-04) önceden varsaymak olurdu.
+> - **Testler.** `internal/db/adminpreferences_test.go`: `TestAdminPreferences00128_TheFiveAndTheReach`,
+>   `TestRLS_AdminPreferences_TenantIsolation` (filtresiz; `WITH CHECK` `RETURNING`'siz bir INSERT'le tek başına ölçülür),
+>   `TestAdminPreferences00128_TheKeySetAndTheSizeAreTheDatabases` (kapalı küme dışı anahtar, 2 049 baytlık ve 100 011 baytlık değer,
+>   nesne olmayan değer — olumlu kontroller: beş anahtar, tam 2 048 bayt, Go yazıcısının en geniş değeri),
+>   `TestAdminPreferences00128_TheAppWritesTheValueAloneAndTheClockIsTheDatabases`,
+>   `TestAdminPreferences00128_TheMemberIsOfTheRowsBusinessAndIsKept`, `TestAdminPreferences00128_OpensWithASecondsLockTimeout`,
+>   `TestAdminPreferences00128_TheDownAndTheUp`. `internal/adminauth`: `TestChooseUnit_TheStoredUnitWhileTheMatrixAllowsItElseTheScopesDefault`,
+>   `TestChooseUnit_ABranchIsAVenue`, `TestUnitKeys_EachHasTheReadItsPageMakes`, `TestPreferenceKeys_AreThe00128CheckExactly`,
+>   `TestUnitValue_OnlyTheShapeTheWriterWritesIsRead`, `TestColumnsValue_AShortListOfShortNames`,
+>   `TestPreferences_ARequestWithoutAVerifiedActorOrAKnownKeyIsRefusedBeforeTheDatabase` ve gerçek Postgres:
+>   `TestPreferencesDB_ANarrowedScopeFallsBackAndNeverOffersTheOldChoice` (kabul kriteri: {L1, L2} → saklı L2 departmanı; {L1} → L1;
+>   {L1, L3} → seçim yok; L2 geri → saklı seçim; kapsam satırı yok → seçim yok; satır hiç değişmez), `TestPreferencesDB_TheDefaults`,
+>   `TestPreferencesDB_TheWriterRefusesWhatTheReaderWouldNotOffer`, `TestPreferencesDB_OneMembershipsChoiceIsItsOwn`.
+> - **Envanter kayıtları.** `cmd/tappa/storekeyshape_test.go`: sorgu dosyası 36 → 37, üretilmiş dosya 37 → 38, adlı sorgu 353 → 356, üç
+>   imza `storeSurface`'te (`ReadAdminPreference` üyenin kendi jsonb değerini bayt olarak döndürür — anahtar ya da özet değil; hiçbiri
+>   tanımcı çağırmaz). `internal/db`: `privCatalogAllowed` (beş satır), `m11schema_test.go` (tablo ve fonksiyon), `operatorplaques_test.go`
+>   (`opAtVersionSkips[128]`), `identitypassword_test.go` (`laterDownLocks`), `rls_test.go` (yorum). `employeeLocationReaders`'a girmez
+>   (sorgular `employees`'i anmaz). `internal/config/secretfields_test.go`: `keyFieldExemptions`'a üç satır — sqlc'nin `Key` alanları
+>   (`store.AdminPreference`, `ReadAdminPreferenceParams`, `WriteAdminPreferenceParams`) kapalı kümeden bir tercih **adıdır**, sır değil
+>   (kartın sütun adı `key` korundu).
+> - **Devir notları.**
+>   - **M17-04:** başlıktaki şube seçici `Preferences.Unit(ctx, resolved, PrefPanelBranch)` okur; okuma hatası kapsam okuma hatası gibi
+>     503'tür; `Selected = false` her kapsamlı listeyi boş yapar. Tercih yazan uç (`SetUnit`/`SetColumns`) yeni bir panel yazmasıdır:
+>     ADR 0025'e göre `mountWriting`'in ana grubundadır (askıda reddedilir); istisna listesini genişletmek kullanıcıya sorulur.
+>   - **M17-16 / M17-34:** seçicinin gösterdiği birim listesi kapsamla **sorguda** süzülür (M17-04'ün kuralı); `ListPanelUnits` süzülmemiş
+>     listedir ve çizilmez. Sütun adları ızgaranın sözlüğüdür; bu kartın biçimine (≤ 32 ad, `^[a-z][a-z0-9_]{0,31}$`) uyar.
+>   - **M16-61 / Q13 (işletme silmesi):** `admin_preferences` satırları `admin_users`'ı `RESTRICT` ile tutar; silme yolu onları adıyla siler.
+
+
 - **Bağımlılık:** M17-03
 - **Kırmızı çizgi:** §4.5, §6
 - **Araç:** agent `tappa-db-migrator` · **Mercek: iki** (yeni tablo)
@@ -2222,6 +2313,11 @@ PAGES §A.3'ün *"cihaz başına"*sının yerini alır.
 | M17-18 | Roster PDF'i (sunucu) | toplamlı ve toplamsız iki varyant, A4 yatay, 19 karakteri aşan adların kısaltılması ve çakışınca tam ada dönüş, ücret yok — **blok: ADR 0052 açık konu 2 (bağımlılık sorusu)**; seçilirse CLAUDE.md §1 bu kartta | PAGES §A.9 | — | tek |
 | M17-19 | Faz B kapanışı | büyük testler bir kez, `make check`/`make audit`, güvenlik denetimi faz diff'inde | — | — | iki |
 
+> **Devir notu (2026-12-12, M17-10'dan) — M17-16.** Birim seçici `adminauth.Preferences.Unit(…, PrefShiftsUnit)` okur. `Selected ==
+> false` iken grid boştur ve seçici açıktır; kart bunu bir testle gösterir (M17-10'un 3. kabul kriterinin *"boş okuma"* yarısı). Sıfır
+> `Unit` `uuid.Nil` taşır ve kapalı başarısız olur. Seçicinin gösterdiği birimler kapsamla sorguda süzülür; `ListPanelUnits` süzülmemiş
+> listedir.
+
 # Faz C — İzin (kart listesi; ayrıntı faz başında)
 
 | Kart | Başlık | Kapsam (tek satır) | Kaynak | D testleri | Mercek |
@@ -2249,6 +2345,10 @@ PAGES §A.3'ün *"cihaz başına"*sının yerini alır.
 | M17-35 | Gün modalı ve manuel punch diyaloğu | çerçeve; *"Day starts at"* (iki uç sunucudan; *yalnız bu gün* / *bu günden itibaren* seçimi — PAGES §B.14/4); inceleme paneli; izin bileşeni (M17-25); planlı vardiyalar; elsewhere modu; punch listesi (gösterim eşlemesi yönle, hesap parity ile); onay, ret ve iptal; önerilen giriş; diyalog işletme diliminde saat alır (PAGES §B.14/9) | HR-REF §4.5.2; PAGES §B.8, §B.9, §B.14/9 | SC-01…07 | iki |
 | M17-36 | XLSX dışa aktarım, özel aralık ve çalışan kartının Work Hours tablosu | stdlib (`archive/zip` + `encoding/xml`); tek sayfa, birim adlı; günlük sütunlar, toplam, imza sütunu; alfabetik; dondurulmuş başlık ve ad sütunu; ücret sütunu yok; **çalışan kartının Work Hours tablosu** (HR-REF §1.3.2/7: tarih aralığı, varsayılan son 30 gün; iş günü, çiftler, saat, alan, ilerleme, gün modalına bağlantı; Excel aynı yazıcıyla; kişi **PDF**'i M17-18'in kütüphane kararına bağlı) | PAGES §B.7; HR-REF §1.3.2/7 | — | tek |
 | M17-37 | Faz D kapanışı ve parity yayını | büyük testler bir kez; işletme başına gölge ölçüm (M17-02'nin yöntemi); duyuru ve rehber notu; işletme başına açılış (kullanıcı kararı); bütün işletmeler geçince zincir okuyucusunun kaldırılması ayrı ve sonraki bir karttır | ADR 0052 §6 | — | iki |
+
+> **Devir notu (2026-12-12, M17-10'dan) — M17-34.** Birim seçici `adminauth.Preferences.Unit(…, PrefWorkHoursUnit)` okur. `Selected ==
+> false` iken grid boştur ve seçici açıktır; kart bunu bir testle gösterir (M17-10'un 3. kabul kriterinin *"boş okuma"* yarısı). Sıfır
+> `Unit` `uuid.Nil` taşır ve kapalı başarısız olur. Seçicinin gösterdiği birimler kapsamla sorguda süzülür.
 
 # Faz E — Fazla mesai (kart listesi; ayrıntı faz başında)
 

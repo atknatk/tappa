@@ -133,7 +133,13 @@ const (
 // red as predicted (CI run 44256973388: 40 x 25ms = 1s, not below 1s). 20ms holds
 // until 50 relations. The retry budget barely moves: probeBackoff caps at 200ms
 // after attempt 10 instead of 8, so 180 attempts still span ~33s.
-const probeLockTimeout = 20 * time.Millisecond
+//
+// 20 -> 15ms (2026-12-12): M17-10's admin_preferences (00128, a tenant table with
+// keys to tenants and admin_users) took the closure to exactly 50, and the gate went
+// red as predicted (50 x 20ms = 1s, not below 1s; measured on the M17-10 scratch
+// database). 15ms holds until 66 relations -- room for M17's later tenant tables;
+// probeBackoff now caps at 200ms after attempt 14, the same ~33s budget.
+const probeLockTimeout = 15 * time.Millisecond
 
 // probeAttempts is the retry budget, and it is dated rather than derived because
 // nothing mechanical can pin "generous enough".
