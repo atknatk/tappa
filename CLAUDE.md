@@ -105,6 +105,10 @@ internal/adminauth/   panel yöneticisinin kimliği ve oturumu (ADR 0031); kimli
                       yalnız `identity_*` / `resolve_identity_*` ile gider. Panel yazmasının aktör işareti
                       (`tappa.admin_actor`) ürün kodunda yalnız `actor.go`'nun `Actor.Mark`'ından kurulur; `Actor`'ı
                       yalnız `Verify` üretir (M17-05, redline R5d; `_test.go` R5d'nin istisnasıdır).
+                      `preferences.go`: üyeliğin kendi tercihleri (M17-10, 00128) — seçili birim, seçili şube, sütun
+                      görünürlüğü; saklı birim yalnız izin matrisi bugün izin verirse sunulur, değilse varsayılan (tek
+                      lokasyon → o; çok lokasyon → seçim yok; merkez/sahip → ilk birim). Tercih yetki değildir; üyelik
+                      yalnız `Verify`'ın `Actor`'ından.
 internal/permission/  panelin sabit izin matrisi (M17-03, ADR 0052 Ç1): saf `Decide(actor, act, target) → Decision`;
                       rol × kip (`all`|`locations`) × kapsam × eylem; kapalı eylem kümesi, kişi başına ek yetki yok.
                       DB/HTTP bilmez; bilinmeyen rol/kip/eylem ve kapsam dışı hedef reddedilir. Handler'lara
