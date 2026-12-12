@@ -3,9 +3,9 @@ package handler
 // appmode_test.go -- M16-54 (ADR 0051 §2.6): the sign-up wizard and the legal pages in the native
 // app's in-app browser. [H54-a] the app's pages link only inside a closed set; [H54-b] without the
 // flag every page is the golden; [H54-c] the flag loosens no check; [H54-d] the app's App Link
-// paths stay {/t, /q}; [H54-e] the flag travels from step to step in the signed state cookie, and
-// the app's view cookie (appview.go, the review round of 2026-11-28) keeps it once the wizard's own
-// cookies have run out.
+// paths stay {/t, /q, /activate} (/activate since 2026-12-11); [H54-e] the flag travels from step to
+// step in the signed state cookie, and the app's view cookie (appview.go, the review round of
+// 2026-11-28) keeps it once the wizard's own cookies have run out.
 //
 // /account-deletion (M16-55's page, ADR 0051 §2.9) does not exist yet: when it is mounted, its
 // ?client=app render joins appModeRenders and so [H54-a] (the M16-54 card names it there).
@@ -667,26 +667,31 @@ func TestAppMode_OnlyRenderCodeReadsTheFlag(t *testing.T) {
 
 // ------------------------------------------------------------------------- [H54-d] --
 
-// TestAppMode_TheAppLinksStayTheTapAndTheLiveQR [H54-d]: the paths the app claims from the browser
-// (Universal Links / App Links) are exactly {/t, /q}, as written; the pages the app opens in its
-// in-app browser -- the wizard, the legal documents, /account-deletion -- are not among them, so the
-// in-app browser is never handed back to the app; and both served files list exactly those two.
-func TestAppMode_TheAppLinksStayTheTapAndTheLiveQR(t *testing.T) {
+// TestAppMode_TheAppLinksStayTheTapTheLiveQRAndTheInvitation [H54-d]: the paths the app claims from
+// the browser (Universal Links / App Links) are exactly {/t, /q, /activate}, as written -- the
+// invitation page since the user's decision of 2026-12-11 (applinks.go), and only with its code in
+// the query, so the browser wizard's own /activate pages stay the browser's; the pages the app opens
+// in its in-app browser -- the sign-up wizard, the legal documents, /account-deletion -- are not
+// among them, so the in-app browser is never handed back to the app; and both served files list
+// exactly those three, /activate's with "?": {"code": "?*"} and the other two with no "?" key.
+func TestAppMode_TheAppLinksStayTheTapTheLiveQRAndTheInvitation(t *testing.T) {
 	t.Parallel()
-	if want := []string{"/t", "/q"}; !slices.Equal(appLinkPaths, want) {
-		t.Fatalf("appLinkPaths = %v, want %v", appLinkPaths, want)
+	if want := []appLinkPath{{path: "/t"}, {path: "/q"}, {path: "/activate", needQuery: "code"}}; !slices.Equal(appLinkPaths, want) {
+		t.Fatalf("appLinkPaths = %+v, want %+v", appLinkPaths, want)
 	}
-	for _, p := range appLinkPaths {
+	for _, l := range appLinkPaths {
 		for _, page := range []string{signupPath, "/legal/privacy", "/account-deletion"} {
-			if page == p || strings.HasPrefix(page, p+"/") {
-				t.Errorf("the app link %s would take %s from the in-app browser", p, page)
+			if page == l.path || strings.HasPrefix(page, l.path+"/") {
+				t.Errorf("the app link %s would take %s from the in-app browser", l.path, page)
 			}
 		}
 	}
 	h := appLinksRouter(t, "https://taptime.mt", fakeTeamID, []string{fakeCertA})
 	for _, path := range []string{AppleAppSiteAssociationPath, AssetLinksPath} {
 		body := appLinksDo(h, http.MethodGet, "taptime.mt", path).Body.String()
-		if n := strings.Count(body, `{"/":`); n != 2 || !strings.Contains(body, `{"/":"/t"}`) || !strings.Contains(body, `{"/":"/q"}`) {
+		if n := strings.Count(body, `{"/":`); n != 3 || strings.Count(body, `"?":`) != 1 ||
+			!strings.Contains(body, `{"/":"/t"}`) || !strings.Contains(body, `{"/":"/q"}`) ||
+			!strings.Contains(body, `{"/":"/activate","?":{"code":"?*"}}`) {
 			t.Errorf("%s lists %d path(s): %s", path, n, body)
 		}
 	}

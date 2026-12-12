@@ -386,9 +386,15 @@ func (m *Manager) IssueAndDeliver(ctx context.Context, p IssueParams, ch Channel
 // encoding change becomes a broken link.
 func (m *Manager) activationURL(c Code) string {
 	q := url.Values{}
-	q.Set("code", c.reveal())
+	q.Set(ActivationCodeParam, c.reveal())
 	return m.baseURL + "/activate?" + q.Encode()
 }
+
+// ActivationCodeParam is the invitation link's query item: activationURL writes the code under
+// it, internal/handler's /activate page reads it, and the app association files link /activate
+// to the app only when the URL carries it (internal/handler applinks.go). One constant, so the
+// link that is sent, the page that spends it and the app link that claims it cannot disagree.
+const ActivationCodeParam = "code"
 
 // Context is what a valid code resolves to: everything the activation page must
 // render, plus the ids the caller needs to audit and to consume.

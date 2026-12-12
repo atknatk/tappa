@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/liveqr"
 )
 
@@ -21,17 +22,43 @@ import (
 // for a plaque: without the app, or without these files, the URL opens the browser exactly as
 // before -- the plaque is never re-encoded (ADR 0045).
 //
-// WHAT IS LINKED IS appLinkPaths AND NOTHING ELSE: the plaque tap path, TapPath, and the live QR's,
+// WHAT IS LINKED IS appLinkPaths AND NOTHING ELSE: the plaque tap path, TapPath; the live QR's,
 // liveqr.LiveQRTapPath (/q -- M16-20, M16-08's Phase D item: a phone with the app installed that
-// scans a venue screen opens the app). /activate is NOT (Q40, user decision 2026-11-14): an
-// invitation link opens in the browser and the app takes the invitation code on its own screen, so
-// browser activation does not change because an app happens to be installed.
+// scans a venue screen opens the app); and the invitation link's page, ActivationPath (/activate --
+// user decision 2026-12-11, after App Review twice never got the review notes' invitation link into
+// the app). With the app installed an invitation link opens the app's activation wizard; without
+// it, the browser wizard exactly as before. That reverses Q40's second half (2026-11-14), which had
+// kept /activate in the browser so that browser activation did not change because an app happened
+// to be installed; Q40 (a) -- one "who" credential per person, app and browser activation revoking
+// each other -- is unchanged.
+//
+// EACH ENTRY IS ONE EXACT PATH, no wildcard: a component's "/" pattern without "*" matches that path
+// alone, so nothing under /activate/ is linked -- the waiting screen's poll, the completion screen,
+// the logo and the manager-approval pages with their collect and status routes stay the browser
+// wizard's.
+//
+// /activate IS LINKED ONLY WITH ITS CODE: its component carries "?": {"code": "?*"} -- the query item
+// invite.ActivationCodeParam with a value of at least one character -- because the browser wizard's
+// own pages live on the same path: the bare /activate it lands on, ?cookiecheck= (cookieCheckURL),
+// ?step=1..3 (the wizard's steps and Back links, and the manager-approval page's Back link and
+// redirects), ?from=tap and ?from=signedout (landWithoutLink's screens). Without the "?" key every
+// one of those URLs would be the app's as well, and wherever a platform hands a linked URL to the
+// app a browser wizard's own page could leave the browser it belongs to. A missing or empty code
+// matches nothing ("?*" is one or more characters). /t and /q carry no "?" key, so any query
+// matches: the plaque's SUN data, the live QR's token.
+//
+// The syntax is the two platforms' own and the same on both: Apple, applinks.Details.Components (a
+// "?" dictionary whose keys are query item names and values patterns; "?*" matches "at least one
+// character"); Android, Dynamic App Links' dynamic_app_link_components ("?": a dictionary of query
+// keys to patterns, "a match must be found for every dictionary entry"; "?*" matches one or more
+// characters).
 //
 // ⚠️ ANDROID'S LIST IS ALSO THE MANIFEST (M16-08's card note 4): the Dynamic App Links extension
 // below can narrow the manifest's intent filter, never widen it, and Android 14 and earlier read the
-// manifest alone. mobile/android's filters name /t and, since the app handles a live QR (M16-22),
-// /q -- the M16-08 order rule ("a platform's list grows only once its app handles the path")
-// applied to the manifest side: the /q filter came with the app's live QR read, not before it.
+// manifest alone. mobile/android's filters name /t, /q since the app handles a live QR (M16-22), and
+// /activate since the app routes an invitation link into its wizard (the same build) -- the M16-08
+// order rule ("a platform's list grows only once its app handles the path") applied to the manifest
+// side: each filter came with the app's handling of its path, not before it.
 //
 // EACH FILE IS SERVED ONLY WHILE ITS PLATFORM IS CONFIGURED (internal/config: Config.AppAppleTeamID,
 // Config.AppAndroidSignerSHA256, each optional on its own). Unconfigured, the route is not mounted and
@@ -66,8 +93,31 @@ const (
 const AppBundleID = "mt.taptime.app"
 
 // appLinkPaths are the URL paths the app may open (the package doc). Both files are built from
-// this one list, so the two platforms cannot link different paths.
-var appLinkPaths = []string{TapPath, liveqr.LiveQRTapPath}
+// this one list, so the two platforms cannot link different paths or different query requirements.
+var appLinkPaths = []appLinkPath{
+	{path: TapPath},
+	{path: liveqr.LiveQRTapPath},
+	{path: ActivationPath, needQuery: invite.ActivationCodeParam},
+}
+
+// appLinkPath is one linked path and, when the path is the app's only with one query item, that
+// item's name. needQuery "" writes no "?" key (any query matches).
+type appLinkPath struct {
+	path      string
+	needQuery string
+}
+
+// presentValue is the pattern for "this query item is there and not empty": "?" is any single
+// character and "*" zero or more, so "?*" is one or more (both platforms define it so).
+const presentValue = "?*"
+
+// query is the component's "?" dictionary: nil -- the key omitted -- when no item is required.
+func (l appLinkPath) query() map[string]string {
+	if l.needQuery == "" {
+		return nil
+	}
+	return map[string]string{l.needQuery: presentValue}
+}
 
 // appLinksCacheControl lets a cache keep the file for five minutes. It is short because the body
 // changes with a deploy (a new certificate, a path M16-20 adds) and a stale association is
@@ -140,8 +190,9 @@ func (a *AppLinks) serve(body []byte) http.HandlerFunc {
 }
 
 // The apple-app-site-association shape (Apple, "Supporting associated domains": applinks.details,
-// each with appIDs and components; a component's "/" key is a path pattern, and a component with
-// no "?" key matches any query -- the plaque URL's query is the SUN data).
+// each with appIDs and components; a component's "/" key is a path pattern and its "?" key a
+// dictionary of query item names to value patterns; a component with no "?" key matches any query
+// -- the plaque URL's query is the SUN data).
 type appleAssociation struct {
 	AppLinks appleAppLinks `json:"applinks"`
 }
@@ -156,13 +207,14 @@ type appleDetail struct {
 }
 
 type appleComponent struct {
-	Path string `json:"/"`
+	Path  string            `json:"/"`
+	Query map[string]string `json:"?,omitempty"`
 }
 
 func appleAppSiteAssociation(teamID string) ([]byte, error) {
 	var components []appleComponent
-	for _, p := range appLinkPaths {
-		components = append(components, appleComponent{Path: p})
+	for _, l := range appLinkPaths {
+		components = append(components, appleComponent{Path: l.path, Query: l.query()})
 	}
 	body, err := json.Marshal(appleAssociation{AppLinks: appleAppLinks{Details: []appleDetail{{
 		AppIDs:     []string{teamID + "." + AppBundleID},
@@ -180,7 +232,9 @@ func appleAppSiteAssociation(teamID string) ([]byte, error) {
 // services) merges it with the app manifest's intent filters and opens the app only for a matching
 // path ("If no matches are found in the list of declared components, the URL won't open the app").
 // Android 14 and earlier ignore the extension, so the manifest's own intent filter (M16-11) must
-// name the same paths; the extension can narrow the manifest's scope, never widen it.
+// name the same paths; the extension can narrow the manifest's scope, never widen it. The
+// /activate component's "?" requirement is such a narrowing, and so it reaches Android 15+ alone:
+// the manifest's /activate filter names the path and no query.
 type assetStatement struct {
 	Relation           []string                   `json:"relation"`
 	Target             assetTarget                `json:"target"`
@@ -198,15 +252,16 @@ type assetExtensions struct {
 }
 
 type assetComponent struct {
-	Path string `json:"/"`
+	Path  string            `json:"/"`
+	Query map[string]string `json:"?,omitempty"`
 }
 
 const handleAllURLs = "delegate_permission/common.handle_all_urls"
 
 func assetLinks(certs []string) ([]byte, error) {
 	var components []assetComponent
-	for _, p := range appLinkPaths {
-		components = append(components, assetComponent{Path: p})
+	for _, l := range appLinkPaths {
+		components = append(components, assetComponent{Path: l.path, Query: l.query()})
 	}
 	body, err := json.Marshal([]assetStatement{{
 		Relation: []string{handleAllURLs},

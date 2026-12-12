@@ -619,7 +619,7 @@ func factDerivations(t *testing.T) map[pages.Fact]func() string {
 			if !registered(dashboardSrc, "Post", "employeeAddHref") {
 				return "dashboard.go no longer registers POST employeeAddHref, so people cannot be added from the dashboard"
 			}
-			if !registered(activateSrc, "Get", `"/activate"`) {
+			if !registered(activateSrc, "Get", "ActivationPath") || ActivationPath != "/activate" {
 				return "activate.go no longer registers GET /activate, so an invitation link opens nothing"
 			}
 			return ""
