@@ -87,6 +87,8 @@ class TapCopyTest {
         "p_not_set_up_title" to "This app isn't set up yet",
         "p_not_set_up_message" to "This app hasn't been set up for Taptime yet, so it can't record this tap.",
         "p_not_set_up_hint" to "Open the tap in your browser instead, or set up the app with the link your workplace sent you.",
+        // The result's one button (user decision 2026-12-11): the browser's result page has none.
+        "result_to_today" to "Go to Today",
     )
 
     @Test

@@ -81,6 +81,9 @@ class IosCopyTest {
         "p_no_nfc_title", "p_no_nfc_message", "p_no_nfc_hint",
         "tp_live_server_hint", "tp_live_too_many_hint", "tp_live_stale_hint",
         "tp_live_foreign_title", "tp_live_foreign_message", "tp_live_foreign_hint",
+        // 2026-12-11 (App Store 5.6): the manager's link on the waiting screen (Approval.approveHere)
+        // and "Go to Today" on Activation complete (Done.toToday) and on the result (Result.toToday).
+        "approval_approve_here", "activated_to_today", "result_to_today",
     )
 
     /** Built by `+` on iOS ("Not right? " + button(o)): held by its literal parts. */

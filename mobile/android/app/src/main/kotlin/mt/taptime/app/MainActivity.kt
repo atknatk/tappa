@@ -24,7 +24,9 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import mt.taptime.app.activation.ActivationFlow
 import mt.taptime.app.activation.ApprovalPoll
+import mt.taptime.app.activation.InviteArrival
 import mt.taptime.app.activation.InviteCode
+import mt.taptime.app.activation.ManagerPanel
 import mt.taptime.app.activation.PendingActivation
 import mt.taptime.app.activation.TapLink
 import mt.taptime.app.activation.Problem
@@ -97,6 +99,15 @@ import mt.taptime.app.wire.TapReply
 // consent bound) a live QR read FINISHES the activation (M16-23): its query goes to
 // activate/complete as `liveQR` -- the way a phone without an NFC reader activates. A static
 // plaque QR (`<base>/t?tag=` without SUN) still needs a touch, as today.
+//
+// AN INVITATION LINK (user decision 2026-12-11, Q40's second half reversed) is an App Link to
+// <base>/activate?code=..: on a phone without a device, or while an activation screen shows, it
+// goes to the wizard exactly as if pasted on "Set up this phone" (openInvitation); otherwise -- a
+// phone with a device, outside the wizard -- it goes to the browser, where it went before the
+// link was an App Link, and the app's screen, device and server are left as they were. A link under
+// the same path that names no code (the browser wizard's ?step=, ?cookiecheck=, bare /activate)
+// goes to the browser in every state (InviteArrival says why). /t and /q are routed as before, in
+// every state.
 //
 // STATE IS HELD HERE, IN MEMORY, AND NOWHERE ELSE. The manifest keeps this activity across
 // configuration changes (android:configChanges), so a rotation does not rebuild it and the
@@ -191,6 +202,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var switches: PrefsStaffSwitches
     private lateinit var presence: PresenceSync
     private lateinit var appClient: AppClient
+    private lateinit var deviceState: PrefsDeviceState
     // The first onResume follows onCreate's own /me; every later one syncs (M16-46: each return to
     // the front reads /me again, apart from what the screen shows).
     private var resumedOnce = false
@@ -234,6 +246,7 @@ class MainActivity : ComponentActivity() {
         val client = AppClient(HttpUrlTransport(BuildConfig.BASE_URL), ServerClock(), OrgJsonDecoder)
         val keys = KeystoreKeys(applicationContext)
         val state = PrefsDeviceState(applicationContext)
+        deviceState = state
         flow = ActivationFlow(client, keys, state)
         tapFlow = TapFlow(client, keys, state, BuildConfig.BASE_URL)
         location = TapLocation(applicationContext)
@@ -250,16 +263,34 @@ class MainActivity : ComponentActivity() {
         // the person's 60-second debounce over their real next tap (tap.js keeps a restored NFC page
         // as it was for the same reason). Such a launch is the launcher's. A live QR URL likewise
         // (M16-22): reopened, its token is long past its window, and a press could only record
-        // sys:live-qr-expired's flag -- a fresh code comes from the screen.
+        // sys:live-qr-expired's flag -- a fresh code comes from the screen. An invitation link too:
+        // the wizard it opened lived in memory only, and reopened it would ask the server about an
+        // invitation that may be spent by now, in place of the home screen.
         val replayed = savedInstanceState != null || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        val plaque = if (replayed) null else plaqueUrlOf(intent)
-        if (plaque != null) startTap(plaque) else home()
+        val url = if (replayed) null else plaqueUrlOf(intent)
+        when {
+            url == null -> home()
+            // The launch check speaks first, as on iOS (the link waits for it): no device, or signed
+            // out, its screen is the activation entry, which takes the link as a paste; a working
+            // device's staff screen stays, and the link goes to the browser.
+            InviteCode.isLink(url, BuildConfig.BASE_URL) -> {
+                home()
+                afterWork { routeInvitation(url) }
+            }
+            else -> startTap(url)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         val url = plaqueUrlOf(intent) ?: return
+        if (InviteCode.isLink(url, BuildConfig.BASE_URL)) {
+            // An answer in flight (the launch check, a lookup, a bind, a press) decides the screen
+            // first and the link is routed on what it drew, as iOS queues a link while busy.
+            afterWork { routeInvitation(url) }
+            return
+        }
         when (val s = screen) {
             // A press in flight: its answer decides the screen. The new touch is not lost on the
             // plaque (its counter is the next one); the person taps again if they meant to.
@@ -344,9 +375,10 @@ class MainActivity : ComponentActivity() {
                 val leave = { main.removeCallbacks(pollTick); screen = Screen.Tap(s.pending); updateReader() }
                 BackHandler(enabled = !s.busy) { leave() }
                 WaitingScreen(s.pending.facts.brand, s.approval?.pairingCode, s.ended, s.notice, s.busy,
-                    onAskAgain = { askApproval(s.pending) { screen = s.copy(busy = true) } }, onBack = leave)
+                    onAskAgain = { askApproval(s.pending) { screen = s.copy(busy = true) } },
+                    onApproveHere = ::openPeople, onBack = leave)
             }
-            is Screen.Activated -> ActivatedScreen(s.name, s.secondDevice, s.brand)
+            is Screen.Activated -> ActivatedScreen(s.name, s.secondDevice, s.brand) { toToday(s) }
             is Screen.SetUp -> SetUpScreen(s.name, null, hasReader = nfc != null)
             is Screen.Home -> {
                 BackHandler(enabled = s.claims != null && !s.busy) { screen = s.copy(claims = null, notice = null, problem = null) }
@@ -406,7 +438,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Blocked -> BlockedScreen(s.problem)
             is Screen.Retryable -> RetryScreen(s.problem) { home() }
             is Screen.Plaque -> PlaqueTapScreen(s.ready.facts, s.busy) { want -> press(s.ready, want) }
-            is Screen.Result -> ResultScreen(s.reply)
+            is Screen.Result -> ResultScreen(s.reply) { toToday(s) }
             // The buttons are Buttons.of's (the iOS twin's): "Open in browser" only while the URL is
             // certainly unspent; "Try again" after a lost press goes HOME and resends nothing.
             is Screen.TapTrouble -> TapProblemScreen(
@@ -434,6 +466,16 @@ class MainActivity : ComponentActivity() {
             applyPresence(r)
             loadWeek()
         }
+    }
+
+    // "Go to Today" on Activation complete and on a tap's result (user decision 2026-12-11): the
+    // launch's own path, so the staff home opens on Today exactly as a start of the app opens it --
+    // /me read, the reminder and the widget caught up, the week's card loaded. A result lives only in
+    // [screen] (nothing keeps it for later), so once left it cannot come back. The live screen
+    // decides: a second press in the same frame finds Loading and sends no second /me.
+    private fun toToday(from: Screen) {
+        if (screen !== from) return
+        home()
     }
 
     // --- the staff app's own screens (M16-44/46/47/48) -----------------------------------------
@@ -632,10 +674,22 @@ class MainActivity : ComponentActivity() {
     }
 
     // The privacy notice (M16-38; App Store 5.1.1(i)): the same server's /legal/privacy, in the
-    // browser (a plain VIEW: the app's App Links are /t and /q only). No browser: nowhere to go.
+    // browser (a plain VIEW: the app's App Links are the exact paths /t, /q and /activate). No
+    // browser: nowhere to go.
     private fun openPrivacy() {
         try {
             open("/legal/privacy")
+        } catch (_: ActivityNotFoundException) {
+        }
+    }
+
+    // The waiting screen's "Are you the manager? …" (user decision 2026-12-11): the panel's People
+    // page on the AppClient's own server (BuildConfig.BASE_URL, never a second host), in the browser
+    // -- a plain VIEW: the app's App Links are the exact paths /t, /q and /activate. The poll pauses with the activity
+    // and picks up on the way back (onResume). No browser: nowhere to go, the code is still on screen.
+    private fun openPeople() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ManagerPanel.peopleUrl(BuildConfig.BASE_URL))))
         } catch (_: ActivityNotFoundException) {
         }
     }
@@ -697,6 +751,10 @@ class MainActivity : ComponentActivity() {
     // one, as the browser's consent POST moves the binding.
     private fun back(p: PendingActivation) {
         screen = Screen.Welcome(p.code, p.facts)
+        abandon(p)
+    }
+
+    private fun abandon(p: PendingActivation) {
         LateWork.submit(worker, isDestroyed) {
             // A key that cannot be deleted now is an unused Keystore entry, not a failure the
             // person can act on; an uncaught exception here would end the app.
@@ -705,6 +763,56 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {
             }
         }
+    }
+
+    // --- an invitation link (user decision 2026-12-11) -------------------------------------------
+
+    // The device record is read only for a link that names a code (InviteArrival asks lazily). The
+    // browser gets the URL as it arrived and nothing else happens: no screen, no request, the device
+    // as it was (user decision 2026-12-11).
+    private fun routeInvitation(url: String) {
+        when (InviteArrival.route(url, BuildConfig.BASE_URL, inActivation = inActivation(screen)) { deviceState.active() != null }) {
+            InviteArrival.Route.WIZARD -> openInvitation(url)
+            InviteArrival.Route.BROWSER -> openInBrowser(url)
+            null -> Unit
+        }
+    }
+
+    // The activation screens: the wizard, and what leads only into it -- the launch check's unreadable
+    // key (iOS's activation .problem) and a tap's "This phone was signed out" (iOS moves to the code
+    // screen with that notice). The clock problem and a tap's other troubles are the working
+    // device's, as on iOS (its tap screens).
+    private fun inActivation(s: Screen): Boolean = when (s) {
+        is Screen.Code, is Screen.Welcome, is Screen.Ready, is Screen.Tap, is Screen.Waiting, is Screen.Blocked -> true
+        is Screen.Retryable -> s.problem == Problem.KEY_UNREADABLE
+        is Screen.TapTrouble -> s.problem == TapProblem.SIGNED_OUT
+        else -> false
+    }
+
+    // The paste flow, with the link as what was pasted (submitCode): the same reader, the same "That
+    // isn't an activation link", the same lookup and its problems. A wizard already holding a bind
+    // for ANOTHER invitation drops it first -- what Back to "Set up this phone" does on the way to a
+    // new paste -- and its poll and plaque reader stop with its screen. A phone that cannot hold a
+    // hardware key (Blocked) has no code screen to paste on: it stays, as on iOS. Reached only for
+    // a link that names a code (InviteArrival.route).
+    private fun openInvitation(url: String) {
+        fun over(busy: Boolean, held: String) = InviteArrival.takesOver(busy, held, url, BuildConfig.BASE_URL)
+        when (val s = screen) {
+            is Screen.Blocked -> return
+            is Screen.Code -> if (s.busy) return
+            is Screen.Welcome -> if (!over(s.busy, s.code)) return
+            is Screen.Ready -> if (over(false, s.pending.code)) abandon(s.pending) else return
+            is Screen.Tap -> if (over(s.busy, s.pending.code)) abandon(s.pending) else return
+            is Screen.Waiting -> if (over(s.busy, s.pending.code)) {
+                main.removeCallbacks(pollTick)
+                abandon(s.pending)
+            } else {
+                return
+            }
+            else -> Unit
+        }
+        submitCode(url)
+        updateReader()
     }
 
     private fun onPlaque(url: String) {
@@ -885,7 +993,8 @@ class MainActivity : ComponentActivity() {
     // would come straight back here -- this app is the URL's App Link -- so the intent carries a
     // selector that only browsers answer (CATEGORY_APP_BROWSER); the browser receives the URL.
     // Offered only while the URL is certainly unspent (Buttons.of): never after a press whose
-    // answer was lost.
+    // answer was lost. An invitation link on a phone with a device goes the same way (routeInvitation):
+    // the browser's wizard, as before /activate was an App Link.
     private fun openInBrowser(url: String) {
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
@@ -903,6 +1012,10 @@ class MainActivity : ComponentActivity() {
     // the flow with the server-side text: nothing was activated or recorded, and the person
     // starts again -- at the code screen during activation, with a new touch during a tap. The
     // exception is not shown or logged -- its message is not ours.
+    // [then] runs on the UI thread once every answer already asked for has been drawn: the worker is
+    // one thread, in order, and each answer comes back through runOnUiThread in the same order.
+    private fun afterWork(then: () -> Unit) = work({ }) { then() }
+
     private fun <T> work(task: () -> T, failed: () -> Screen = { Screen.Code(Problem.SERVER) }, done: (T) -> Unit) {
         LateWork.submit(worker, isDestroyed || isFinishing) {
             val r = try {

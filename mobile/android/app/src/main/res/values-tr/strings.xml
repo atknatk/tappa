@@ -63,6 +63,7 @@
     <string name="approval_footnote">Kod 15 dakika geçerli.</string>
     <string name="approval_ask_again">Yeniden iste</string>
     <string name="approval_new_code">Yeni kod al</string>
+    <string name="approval_approve_here">Müdür sen misin? Bu telefonda onayla</string>
     <string name="setup_label">Kurulum</string>
     <string name="stamp_activated">Aktif</string>
     <string name="activated_title">Aktivasyon tamamlandı</string>
@@ -71,6 +72,7 @@
     <string name="activated_notice_body">Giriş yapmak için plakete yeniden dokun; o sonraki dokunuş sayılır.</string>
     <string name="activated_other_out">Diğer telefonunun oturumu kapatıldı. Artık yalnız bu çalışır.</string>
     <string name="close_page">Uygulamayı kapatabilirsin.</string>
+    <string name="activated_to_today">Bugün\'e git</string>
     <string name="setup_already_title">Bu telefon zaten kurulu</string>
     <string name="setup_signed_in_as">%1$s olarak oturum açık</string>
     <string name="setup_already_notice">Giriş için bir plakete dokun. Burada yapacak başka bir şey yok.</string>
@@ -155,6 +157,7 @@
     <string name="result_close">Uygulamayı kapatabilirsin.</string>
     <string name="result_ignored">Az önce dokundun, bu yüzden bu sayılmadı. Yanlış görünüyorsa müdürüne söyle.</string>
     <string name="result_rejected">Bu dokunuş kaydedildi ama sayılmadı. Yanlış görünüyorsa müdürüne söyle.</string>
+    <string name="result_to_today">Bugün\'e git</string>
     <string name="tp_bad_link_title">Bu bağlantı çalışmadı</string>
     <string name="tp_bad_link_message">Taptime, telefonunu kapıdaki plakete tuttuğunda açılır.</string>
     <string name="tp_bad_link_hint">Plakete yeniden dokunmayı dene.</string>

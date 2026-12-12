@@ -312,7 +312,7 @@ code ─▶ lookup ─▶ 1 Welcome ──"Agree and continue"──▶ bind ─
 
 | Step | Request | What the app does |
 |---|---|---|
-| code | — | Q40: the invitation link opens the browser, not the app. The person pastes the link (or the code); `InviteCode` reads the 43-character code out of `?code=` — only of **this server's** activation link (the base URL's scheme and host, path exactly `/activate`; a look-alike host's code is never sent). Held in memory only. |
+| code | — | Since 2026-12-11 the invitation link is an App Link (exact `/activate`; Q40's second half changed, ADR 0045 §2.3 note): on a phone that isn't activated it opens the wizard as if pasted here and Continue pressed; on an activated phone the app hands it to the browser (`openInBrowser`), and the device and screen stay. The person can still paste the link (or the code); `InviteCode` reads the 43-character code out of `?code=` — only of **this server's** activation link (the base URL's scheme and host, path exactly `/activate`; a look-alike host's code is never sent). Held in memory only. |
 | lookup | `POST /app/v1/activate/lookup` (unsigned) | the consent screen's facts: employer, person, venue, Wi-Fi, brand. Spends nothing. |
 | 1 → 2 | `POST /app/v1/activate/bind` (unsigned) | a **new** Keystore key (every activation binds a fresh pair, M16-07); its raw point as `publicKey`, `consent: true`. The server answers an activation id and a challenge. Nothing is spent, no device exists yet. |
 | 3 | `POST /app/v1/activate/complete` | NFC reader mode is on **only** while step 3 is on screen and in the foreground. The plaque's URL must be this app's `<base>/t` (`PlaqueRead`), its query goes as `sun`; the request is signed in the nonce-signed format with `App-Device-Id` = activation id, `App-Nonce` = challenge. The server runs `CompleteByTap`'s order (`internal/handler/appactivate.go`); the app judges nothing about the chip. |
@@ -479,7 +479,7 @@ the ones listed under *Android only* and *platform word*). What differs from the
    activation link your workplace sent you."*, the field label *"Activation link"*,
    *"Continue"*, and inline under the field when the paste is not this server's link or a code:
    *"That isn't an activation link. Copy the whole link from the message your workplace sent and
-   paste it here."* (Q40: the link is not the app's.)
+   paste it here."* The same words answer an App Link to `/activate` whose code can't be read, on a phone that isn't activated; a link with no code at all goes to the browser.
 2. **R1** — the browser's closing promise of what is never collected names a noun that is an R1
    trigger, and R1 has no waiver under `mobile/`. It reads *"No finger scans, no face, no
    voice."* in the panel and the terms, as on iOS; the user kept it (2026-11-18).
@@ -489,8 +489,10 @@ the ones listed under *Android only* and *platform word*). What differs from the
    browser"* has no app twin.
 5. **Adapted, problem hints** — *"Wait a little and try again."* (too many), *"Try again in a
    minute."* (server), *"Go through the steps again, then tap the plaque."* (not ready): the
-   browser's *"open your link again"* would send the person to the browser (Q40). The activated
-   screens say *"You can close the app."*
+   browser's *"open your link again"* would send the person to the browser. *"Activation
+   complete"* keeps *"You can close the app."* and, since 2026-12-11, one button, *"Go to Today"*
+   (§9 decision). The waiting screen, while the request is open, has the link *"Are you the
+   manager? Approve it on this phone"*, which opens the panel's `/admin/employees` in the browser.
 6. **App-only** — *"Can't reach Taptime"* / *"Check your connection and try again."* (no answer).
 7. **Platform word** — the lines iOS writes with *"iPhone"* say *"phone"* here:
    *"This
@@ -521,7 +523,7 @@ GET /t and POST /api/checkin's twin over M16-07's wire contract. The server deci
 
 ```
 plaque URL ─▶ tap/start (signed read) ─▶ Tap screen ──press──▶ one reading ─▶ /nonce ─▶ /tap ─▶ Result
- (NFC or App Link)   nothing written,        name, venue,      (TapLocation,     nonce-signed       no button
+ (NFC or App Link)   nothing written,        name, venue,      (TapLocation,     nonce-signed       "Go to Today"
                      no counter advanced     one button        ≤ 8 s)
 ```
 
@@ -535,8 +537,9 @@ placeholder from `BASE_URL`, so a debug build pointed elsewhere takes that host'
   dispatch picks the app before the browser is **to be measured on a real phone** (M16-14).
 - **`VIEW` + `BROWSABLE`, `autoVerify="true"`** — the same URL as a link: a QR scanned by the
   camera, a link in a message. Verified against `/.well-known/assetlinks.json` (M16-08).
-  `/activate` is not the app's (Q40). M16-22 adds a third filter, VIEW only, for a venue screen's
-  live QR (`/q`) — see *QR codes* below.
+  M16-22 adds a third filter, VIEW only, for a venue screen's live QR (`/q`) — see *QR codes*
+  below. A fourth, VIEW only, takes the invitation link, exactly `/activate` (2026-12-11; Q40's
+  second half changed). An NFC read is still `/t` only.
 
 The URL reaches `TapFlow.start` (or, during activation step 2/3, the activation's complete — the
 browser's consented activation takes `GET /t` the same way). `PlaqueRead` re-checks scheme, host,
@@ -569,7 +572,7 @@ over the values.
 | Screen | What is on it | Browser source |
 |---|---|---|
 | Tap | header (wordmark; ink beside an accent) · docket *"Tapping"* / *"Hello Maria"* / the tapped venue · **one button**: *"Clock in"*, *"Clock out"* or *"Tap"*, in the tenant accent · under a predicted direction only, *"Not right? Clock out"* (ink, underlined, no accent). While the press is under way both are disabled and the button says *"Tapping…"*. | `tap.templ`, `view.go`, `tap.js` |
-| Result | header (wordmark, **no accent**) · docket: venue, headline (*"Clocked in"* / *"Clocked out"* / *"Tapped"* / *"Already tapped"* / *"Not counted"*), the time in mono, the practice line · closing: on `ok` the brand line and *"All done — you can close the app."*; on `flag` *"You can close the app."*; on `ignored` / `reject` the browser's sentence and *"You can close the app."* **No button** (§9). | `result.templ` |
+| Result | header (wordmark, **no accent**) · docket: venue, headline (*"Clocked in"* / *"Clocked out"* / *"Tapped"* / *"Already tapped"* / *"Not counted"*), the time in mono, the practice line · closing: on `ok` the brand line and *"All done — you can close the app."*; on `flag` *"You can close the app."*; on `ignored` / `reject` the browser's sentence and *"You can close the app."* **One button, *"Go to Today"*** (the staff home's Today tab; §9 decision 2026-12-11, not an accent slot), under the closing. | `result.templ` |
 | Tap problem | the browser's tap problem texts in a notice, with the iOS twin's buttons (`Buttons.of`, below) | `tap.go` `tapProblem*` |
 | Not set up | its own problem screen, as iOS's `NotSetUpScreen`: *"This app isn't set up yet"* + **"Open in browser"** + *"Set up this phone"* (the code screen) | adapted from `activate.go`'s *"Finish setup in this browser"* |
 | Signed out | the problem screen *"This phone was signed out"* + **"Open in browser"** + *"Start again"* (activation) | `activate.go` |

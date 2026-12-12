@@ -28,8 +28,9 @@ import mt.taptime.app.wire.TapStartReply
 //	         right? …" for the other one. The person's name is on screen before anything is recorded:
 //	         ADR 0045's accepted shared-phone risk is mitigated by exactly this (user decision
 //	         2026-11-18, M16-12 hand-over (5)).
-//	result   the venue, the headline and the time, the closing. NO BUTTON (§9): the next action is a
-//	         new physical touch of the plaque.
+//	result   the venue, the headline and the time, the closing, and under everything ONE button, "Go
+//	         to Today" (user decision 2026-12-11; until then none, §9): the next action is still a new
+//	         physical touch of the plaque, the button only leaves the result for the staff home.
 //	problem  the browser's tap problem texts; "Try again" where nothing could have reached the record,
 //	         "Open in browser" only where the app cannot go on (not set up, signed out, can't reach).
 //
@@ -78,9 +79,9 @@ fun PlaqueTapScreen(facts: TapStartReply, busy: Boolean, onPress: (String) -> Un
     }
 }
 
-/** The result screen: no accent, no button (§9). */
+/** The result screen: no accent (§9); its one button, below everything, goes to Today. */
 @Composable
-fun ResultScreen(r: TapReply) {
+fun ResultScreen(r: TapReply, onToday: () -> Unit) {
     Page({ tapHeader(null) }) {
         Panel(docket = true) {
             if (r.venue.isNotEmpty()) DocketLabel(r.venue, name = true)
@@ -95,6 +96,7 @@ fun ResultScreen(r: TapReply) {
                 Body(line(l), muted = true)
             }
         }
+        PrimaryButton(stringResource(R.string.result_to_today), accent = null, enabled = true, onClick = onToday)
     }
 }
 

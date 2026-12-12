@@ -74,7 +74,7 @@ class ScreenshotActivity : ComponentActivity() {
     private fun Render(d: DemoData) {
         when (val s = shot) {
             Shot.TAP -> PlaqueTapScreen(d.tapStart, busy = false) { shot = Shot.RESULT }
-            Shot.RESULT -> ResultScreen(d.tapAnswer)
+            Shot.RESULT -> ResultScreen(d.tapAnswer) { shot = Shot.TODAY }
             Shot.TODAY, Shot.MISSING, Shot.HOURS, Shot.SETTINGS -> {
                 val me = d.me(missing = s == Shot.MISSING)
                 val tab = when (s) {

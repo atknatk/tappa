@@ -132,10 +132,11 @@ class MergedManifestTest {
 
     // M16-13: the plaque opens the app -- an NFC read (NDEF_DISCOVERED) and an App Link (VIEW,
     // autoVerify) -- for this build's BASE_URL host and the path /t. M16-22: a venue screen's live QR
-    // opens it too -- an App Link (VIEW, autoVerify) to /q, and never an NFC read. Nothing else: the
-    // activation link (/activate) stays the browser's (Q40).
+    // opens it too -- an App Link (VIEW, autoVerify) to /q, and never an NFC read. 2026-12-11 (Q40's
+    // second half reversed): the invitation link -- an App Link to EXACTLY /activate, never an NFC
+    // read; nothing under /activate/ (the approval pages, the status poll) is the app's. Nothing else.
     @Test
-    fun thePlaqueRouteOpensTheAppAndNothingElseDoes() {
+    fun thePlaqueTheLiveQrAndTheInvitationOpenTheAppAndNothingElseDoes() {
         val host = java.net.URI(BuildConfig.BASE_URL).host
         val activity = merged.elements("activity").single { it.getAttributeNS(androidNs, "name").endsWith(".MainActivity") }
         val filters = activity.getElementsByTagName("intent-filter").let { n -> (0 until n.length).map { n.item(it) as Element } }
@@ -143,26 +144,26 @@ class MergedManifestTest {
         fun actions(f: Element) = f.children("action").map { it.getAttributeNS(androidNs, "name") }.toSet()
         fun path(f: Element) = f.children("data").single().getAttributeNS(androidNs, "path")
         val withData = filters.filter { it.children("data").isNotEmpty() }
-        assertEquals("three filters carry a URL", 3, withData.size)
+        assertEquals("four filters carry a URL", 4, withData.size)
         for (f in withData) {
             val data = f.children("data").single()
             assertEquals("https", data.getAttributeNS(androidNs, "scheme"))
             assertEquals(host, data.getAttributeNS(androidNs, "host"))
-            assertTrue(path(f), path(f) == "/t" || path(f) == "/q")
+            assertTrue(path(f), path(f) == "/t" || path(f) == "/q" || path(f) == "/activate")
             assertEquals("no prefix or pattern can widen the path", "", data.getAttributeNS(androidNs, "pathPrefix") + data.getAttributeNS(androidNs, "pathPattern"))
         }
         val nfc = withData.single { actions(it) == setOf("android.nfc.action.NDEF_DISCOVERED") }
         assertEquals("an NFC read is the plaque's only", "/t", path(nfc))
         assertTrue("android.intent.category.DEFAULT" in nfc.children("category").map { it.getAttributeNS(androidNs, "name") })
         val links = withData.filter { actions(it) == setOf("android.intent.action.VIEW") }
-        assertEquals("the App Links: the plaque and the live QR", setOf("/t", "/q"), links.map(::path).toSet())
+        assertEquals("the App Links: the plaque, the live QR and the invitation", setOf("/t", "/q", "/activate"), links.map(::path).toSet())
         for (link in links) {
             assertEquals("true", link.getAttributeNS(androidNs, "autoVerify"))
             assertEquals(setOf("android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"),
                 link.children("category").map { it.getAttributeNS(androidNs, "name") }.toSet())
         }
         // No other component of the merged manifest takes a URL.
-        assertEquals("data elements in the merged manifest", 3, merged.elements("data").size)
+        assertEquals("data elements in the merged manifest", 4, merged.elements("data").size)
     }
 
     // M16-22 (Q36 (c)): the live QR is read by the SYSTEM camera; the app has no QR reader, so it

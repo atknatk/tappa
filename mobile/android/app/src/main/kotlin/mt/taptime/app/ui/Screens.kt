@@ -228,12 +228,13 @@ fun TapScreen(facts: LookupReply, nfc: NfcState, problem: Problem?, busy: Boolea
  * M16-23: waiting for the manager's approval -- the code to show them, and the request's end when it
  * came (rejected, expired) with the way to a new request. [notice] is the last poll's passing trouble;
  * the polling goes on under it. The button takes Taptime's green: this is not one of the accent's
- * counted slots (§9).
+ * counted slots (§9). While the request is open, [onApproveHere] is the manager's own way in, on this
+ * phone (user decision 2026-12-11): a link, ink like "My phone can't tap", never the accent.
  */
 @Composable
 fun WaitingScreen(
     brand: Brand, pairingCode: String?, ended: Problem?, notice: Problem?, busy: Boolean,
-    onAskAgain: () -> Unit, onBack: () -> Unit,
+    onAskAgain: () -> Unit, onApproveHere: () -> Unit, onBack: () -> Unit,
 ) {
     Page({ header(brand) }) {
         Panel {
@@ -250,13 +251,18 @@ fun WaitingScreen(
             if (pairingCode != null) PairingCodeText(PairingCode.grouped(pairingCode))
             Body(stringResource(R.string.approval_status), center = true, muted = true)
             Body(stringResource(R.string.approval_footnote), small = true, muted = true, center = true)
+            CorrectionLink(stringResource(R.string.approval_approve_here), enabled = !busy, onClick = onApproveHere)
         }
         QuietLink(stringResource(R.string.back), enabled = !busy, onClick = onBack)
     }
 }
 
+/**
+ * Activation complete. Its one button (user decision 2026-12-11) goes to the staff home's Today tab;
+ * "You can close the app." above it stays. Taptime's green, not an accent slot (§9).
+ */
 @Composable
-fun ActivatedScreen(name: String, secondDevice: Boolean, brand: Brand) {
+fun ActivatedScreen(name: String, secondDevice: Boolean, brand: Brand, onToday: () -> Unit) {
     Page({ header(brand) }) {
         Panel(docket = true) {
             SetupStampRow()
@@ -266,6 +272,7 @@ fun ActivatedScreen(name: String, secondDevice: Boolean, brand: Brand) {
         Notice(Tone.OK, stringResource(R.string.activated_notice_title), stringResource(R.string.activated_notice_body))
         if (secondDevice) Notice(Tone.WARN, null, stringResource(R.string.activated_other_out))
         Body(stringResource(R.string.close_page), muted = true, center = true)
+        PrimaryButton(stringResource(R.string.activated_to_today), accent = null, enabled = true, onClick = onToday)
     }
 }
 

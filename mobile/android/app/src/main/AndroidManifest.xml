@@ -81,8 +81,8 @@
               THE PLAQUE (M16-13, ADR 0045 §2.1: same plaque, same URL). An NFC read of the plaque's
               URI record: https://<host>/t?tag=..&ctr=..&cmac=.., is dispatched here; with the
               app installed, Android's tag dispatch prefers an app's NDEF_DISCOVERED filter to the
-              browser (to be measured on a real phone, M16-14). The path is exactly /t: the
-              activation link (/activate) is not the app's (Q40).
+              browser (to be measured on a real phone, M16-14). The path is exactly /t: an NFC read
+              is a plaque's and nothing else (the invitation link below is an App Link only).
             -->
             <intent-filter>
                 <action android:name="android.nfc.action.NDEF_DISCOVERED" />
@@ -112,6 +112,28 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="${plaqueHost}" android:path="/q" />
+            </intent-filter>
+            <!--
+              AN INVITATION LINK (user decision 2026-12-11, Q40's second half reversed: App Review
+              never got the review notes' link into the app). https://<host>/activate?code=.., the
+              link internal/invite builds (activationURL), opens the app's activation wizard as if
+              pasted on "Set up this phone" (MainActivity.openInvitation) on a phone that is not
+              activated; an activated phone hands it to the browser. The path is EXACTLY
+              /activate (android:path, no prefix): /activate/approval/.., /activate/status and the
+              wizard's other routes stay the browser's. The query is not filtered here (Android 14
+              and older read only this list), so the browser wizard's own /activate?step=.. pages
+              can arrive too: a link without a code goes straight back to the browser
+              (InviteArrival.route). Q40 (a) is unchanged: one "who" credential
+              per person. Verified against the same /.well-known/assetlinks.json
+              (internal/handler/applinks.go), which can narrow this filter and never widen it: this
+              manifest is Android's list of linked paths, and it grows only once the app handles a
+              path: /q came with M16-22's live QR handling, /activate with this routing.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${plaqueHost}" android:path="/activate" />
             </intent-filter>
         </activity>
 
