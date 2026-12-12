@@ -918,6 +918,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// them (every Add, every unit-changing Move) -- set aside the same way.
 			down = unitSetAsideSQL + "\n" + down
 		}
+		if n == managerLinkMigration || n == managerLinkBeltMigration || n == managerLinkDecisionsMigration {
+			// M17-49: 00129's, 00132's and 00133's Downs refuse while an employee row is linked, and the card's
+			// domain tests commit links -- set aside the same way (unlinked in the walk's transaction).
+			down = managerLinkSetAsideSQL + ";\n" + down
+		}
 		if n == clientMigration {
 			// M16-04: 00109's Down refuses while a row carries a client, and the tap page writes one on
 			// every row other packages' tests commit -- set aside the same way (clSetAside's statements).
@@ -985,6 +990,10 @@ var aiLaterSkips = map[int]string{
 	91: "transactions_tenant_employee_directed_idx (T157), CONCURRENTLY on transactions",
 	92: "transactions_tenant_employee_practice_idx (T157), CONCURRENTLY on transactions",
 	94: "transactions_tenant_employee_checkin_idx (T157), CONCURRENTLY on transactions",
+	// M17-49: the link's partial index on employees. No identity test reads employees' indexes (aiCatalogue reads
+	// admin_users', admin_sessions' and admin_identities'; ipCatalogue none): a walk that leaves it out ends with
+	// employees.admin_user_id back (00129's Up) and its index absent, which none of them sees.
+	131: "employees_tenant_admin_user_idx (M17-49), CONCURRENTLY on employees",
 }
 
 // TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables reads each file aiLaterSkips names: it is
@@ -998,6 +1007,7 @@ func TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables(t *testing.T) {
 	}
 	stmt := regexp.MustCompile(`(?is)^(?:DROP INDEX CONCURRENTLY IF EXISTS public\.[a-z_0-9]+|CREATE INDEX CONCURRENTLY [a-z_0-9]+\s+ON public\.([a-z_0-9]+) .*)$`)
 	identity := regexp.MustCompile(`(?i)\badmin_[a-z_]+|\bidentity_[a-z_]+|\btappa_identitydefiner\b`)
+	employeesAdminLink := regexp.MustCompile(`(?i)\badmin_user_id\b`)
 	seen := map[int]bool{}
 	for _, e := range entries {
 		head, _, ok := strings.Cut(e.Name(), "_")
@@ -1023,7 +1033,9 @@ func TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables(t *testing.T) {
 		}
 		up, down := opMigrationSections(t, e.Name())
 		body := opStatementsOnly(strings.Replace(up, "-- +goose Up", "", 1) + strings.Replace(down, "-- +goose Down", "", 1))
-		if m := identity.FindString(body); m != "" {
+		// employees.admin_user_id (00129, M17-49) is a column of employees -- the link to a panel login -- and names
+		// no identity table or function; it is read out before the match (the one named exception).
+		if m := identity.FindString(employeesAdminLink.ReplaceAllString(body, "")); m != "" {
 			t.Errorf("%s is skipped by the identity walks but its statements name %q", e.Name(), m)
 		}
 		for _, s := range strings.Split(body, ";") {
@@ -1032,7 +1044,7 @@ func TestAILaterSkips_AreConcurrentIndexesOffTheIdentityTables(t *testing.T) {
 			}
 			if m := stmt.FindStringSubmatch(s); m == nil {
 				t.Errorf("%s: %q is not a CONCURRENTLY index statement", e.Name(), s)
-			} else if m[1] != "" && m[1] != "transactions" {
+			} else if m[1] != "" && m[1] != "transactions" && m[1] != "employees" {
 				t.Errorf("%s: an index on %s -- check that no identity test pins its catalogue, then widen this", e.Name(), m[1])
 			}
 		}

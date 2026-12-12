@@ -162,6 +162,7 @@ func TestShiftSnapshot00095_TheCheckAdmitsTheTapsThreeShapesAndRefusesEveryOther
 	d := appDB(t)
 	w := bdNewWorld(t, d)
 	person := bdEmployee(t, d, w, &w.branchA, nil)
+	writer := bdWriter(t, d, w) // a manual row's writer (00133, M17-49)
 	rollback := errors.New("roll back")
 	type snap struct {
 		source     *string
@@ -214,12 +215,16 @@ func TestShiftSnapshot00095_TheCheckAdmitsTheTapsThreeShapesAndRefusesEveryOther
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := d.WithTenant(context.Background(), w.tenant, func(ctx context.Context, tx pgx.Tx) error {
-				_, e := store.New(tx).InsertTransaction(ctx, store.InsertTransactionParams{
+				p := store.InsertTransactionParams{
 					TenantID: w.tenant, EmployeeID: &person, LocationID: &w.branchA, Type: tc.direction,
 					OccurredAt: time.Now().UTC(), Verdict: tc.verdict, Channel: tc.channel,
 					ShiftSource: tc.snap.source, ShiftStart: tc.snap.start, ShiftEnd: tc.snap.end,
 					ShiftOvernight: tc.snap.overnight, ShiftTimezone: tc.snap.zone,
-				})
+				}
+				if tc.channel == "manual" {
+					p.EnteredBy = &writer
+				}
+				_, e := store.New(tx).InsertTransaction(ctx, p)
 				if e != nil {
 					return e
 				}

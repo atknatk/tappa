@@ -216,7 +216,7 @@ func guardrailScenarios() []gscenario {
 		{"10 self-review -> deny", func(rng *rand.Rand) Context {
 			id := uuid.New()
 			return Context{Action: ActionTapApprove, Resources: []string{"employee/x"},
-				ReviewerID: &id, SubjectEmployeeID: &id, Keys: map[ContextKey]any{}}
+				ReviewerID: &id, SubjectAdminID: &id, Keys: map[ContextKey]any{}}
 		}},
 	}
 }

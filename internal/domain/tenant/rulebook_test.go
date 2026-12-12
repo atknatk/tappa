@@ -346,6 +346,9 @@ func TestGuardrailGuards_ReCheckedWhenTheShippedSetChanges(t *testing.T) {
 		"sys:person-debounce", "sys:cross-tenant-qr-site-ip",
 		"sys:cross-tenant-live-qr", "sys:live-qr-expired",
 		"sys:policy-edit-owner-only",
+		// M17-49 (T148-2, ADR 0037 §10): re-checked when the guarantee began to read the
+		// link and the role. guardsWords' probe carries ReviewerID == SubjectAdminID and no
+		// role, which the guarantee refuses (fail-closed), so it is still drawn with the panel.
 		"sys:no-self-review",
 	}
 	var got []string

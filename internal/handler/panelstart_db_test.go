@@ -241,7 +241,7 @@ func TestPanelLandingDB_ManualRecordsKeepTheDatePickerOffered(t *testing.T) {
 
 	// A manager types last week in. NO PLAQUE IS INVOLVED.
 	employeeID := uuid.New()
-	adminID := uuid.New()
+	adminID := seedManualWriter(t, p.data, p.tenantID, uuid.New()) // 00133 (M17-49): an active login of the business
 	mustExec(t, p, p.tenantID,
 		`INSERT INTO employees (id, tenant_id, location_id, full_name, status)
 		 VALUES ($1, $2, $3, 'Typed Person', 'active')`, employeeID, p.tenantID, locationID)

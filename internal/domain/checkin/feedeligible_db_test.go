@@ -12,6 +12,8 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/store"
+
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // TestFeedEligible_IsPunchFeedsEntryRule holds feedEligible -- insert's choice of the savepoint and
@@ -44,7 +46,7 @@ func TestFeedEligible_IsPunchFeedsEntryRule(t *testing.T) {
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	// entered_by carries no key (a manual row's author is the trail's), so a fresh id stands in.
+	// entered_by carries no key, but since 00133 (M17-49) a manual row's writer is an active login of its business.
 	tenant, venue, employee, manager := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	for _, s := range []struct {
 		sql  string
@@ -55,6 +57,8 @@ func TestFeedEligible_IsPunchFeedsEntryRule(t *testing.T) {
 		{`INSERT INTO locations (id, tenant_id, name) VALUES ($1, $2, 'm16-19 venue')`, []any{venue, tenant}},
 		{`INSERT INTO employees (id, tenant_id, location_id, full_name, status) VALUES ($1, $2, $3, 'Maria Borg', 'active')`,
 			[]any{employee, tenant, venue}},
+		{`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'Manager', $3, $4, 'owner')`,
+			[]any{manager, tenant, "writer-" + manager.String() + "@example.test", fixtures.UnusablePasswordHash}},
 		{`SET LOCAL ROLE tappa_app`, nil},
 		{`SELECT set_config('app.tenant_id', $1, true)`, []any{tenant.String()}},
 	} {

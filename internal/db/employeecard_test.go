@@ -45,6 +45,12 @@ UPDATE public.employees SET hire_date = NULL, termination_date = NULL, employmen
     OR default_pay_type <> 'hourly';
 SET LOCAL session_replication_role = origin;`
 
+// cardPaySourceSQL names a system source for the test's transaction (M17-49): employee_pay_periods' belt (00132)
+// refuses a period written with neither an actor nor a source -- for EVERY writer, the owner included. These
+// tests are about the table's own rules, not the belt, so they write as a migration would (the belt's own
+// tests: managerlink_test.go). Transaction-local: it ends with the test's transaction.
+const cardPaySourceSQL = `SELECT set_config('tappa.admin_actor_source', 'migration', true)`
+
 // employeeCardTablesSetAsideSQL lifts 00123's Down refusal: every row of the five tables (none is
 // append-only, no trigger guards a delete; 00124's Down -- the employees keys -- ran before it).
 const employeeCardTablesSetAsideSQL = `DELETE FROM public.employee_pay_periods;
@@ -192,6 +198,7 @@ func TestEmployeeCard00123_TheFiveAndTheReach(t *testing.T) {
 // is refused by the policy's WITH CHECK.
 func TestRLS_EmployeeCardTables_TenantIsolation(t *testing.T) {
 	ctx, tx := opTx(t)
+	aiExec(t, ctx, tx, cardPaySourceSQL)
 	a, b := cardNewWorld(t, ctx, tx), cardNewWorld(t, ctx, tx)
 	for _, w := range []cardWorld{a, b} {
 		aiExec(t, ctx, tx, `INSERT INTO positions (tenant_id, name) VALUES ($1, 'Cook')`, w.tenant)
@@ -323,6 +330,7 @@ func TestEmployeeCard00124_ADictionaryRowInUseIsNotDeleted(t *testing.T) {
 // start is refused by the CHECK before anything else.
 func TestEmployeeCard00123_PayPeriodsNeverShareADay(t *testing.T) {
 	ctx, tx := opTx(t)
+	aiExec(t, ctx, tx, cardPaySourceSQL)
 	w, other := cardNewWorld(t, ctx, tx), cardNewWorld(t, ctx, tx)
 	second := uuid.New()
 	aiExec(t, ctx, tx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at)
@@ -411,6 +419,9 @@ func TestEmployeeCard00123_TwoConcurrentOverlappingPeriodsCannotBothCommit(t *te
 		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenant.String()); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := tx.Exec(ctx, cardPaySourceSQL); err != nil {
+			t.Fatal(err)
+		}
 		return tx
 	}
 	insert := `INSERT INTO employee_pay_periods (tenant_id, employee_id, pay_type, start_date) VALUES ($1, $2, $3, $4::date)`
@@ -472,6 +483,7 @@ func TestEmployeeCard00123_TwoConcurrentOverlappingPeriodsCannotBothCommit(t *te
 // -- goose's order), lifting the two refusals first.
 func cardToAt122(t *testing.T, ctx context.Context, tx pgx.Tx) (up123 string) {
 	t.Helper()
+	mlWithoutTheBelt(t, ctx, tx) // M17-49: 00132's belt names the card columns 00124's Down drops
 	asWithoutTheArms(t, ctx, tx)
 	_, down125 := opMigrationSections(t, cardValidateFile)
 	_, down124 := opMigrationSections(t, cardColumnsFile)
@@ -584,6 +596,7 @@ func TestEmployeeCard_DownsRefuseAFilledValueOrARowAndOtherwiseWalkBackAndUp(t *
 		return s
 	}
 	head := catalogue(tx)
+	mlWithoutTheBelt(t, ctx, tx) // M17-49: 00132's belt names the card columns 00124's Down drops
 	asWithoutTheArms(t, ctx, tx)
 	_, down125 := opMigrationSections(t, cardValidateFile)
 	up125, _ := opMigrationSections(t, cardValidateFile)

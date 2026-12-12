@@ -43,13 +43,16 @@ type t138World struct {
 	tenant, location, employee, tx, adminSession uuid.UUID
 	live, stamped, stock                         string
 	operator                                     uuid.UUID
+	// manager is a manager login linked to employee (M17-49, 00129): the one whose review of the flagged
+	// transaction tappa_check_transaction_review refuses since 00133 (ADR 0037 §10 T148-1).
+	manager uuid.UUID
 }
 
 func t138NewWorld(t *testing.T, ctx context.Context, tx pgx.Tx) t138World {
 	t.Helper()
 	w := t138World{
 		tenant: uuid.New(), location: uuid.New(), employee: uuid.New(), tx: uuid.New(), adminSession: uuid.New(),
-		live: randUID(t), stamped: randUID(t), stock: randUID(t),
+		live: randUID(t), stamped: randUID(t), stock: randUID(t), manager: uuid.New(),
 	}
 	admin := uuid.New()
 	for _, s := range []struct {
@@ -81,6 +84,9 @@ func t138NewWorld(t *testing.T, ctx context.Context, tx pgx.Tx) t138World {
 			[]any{admin, w.tenant, "t138-" + admin.String() + "@example.test", fixtures.UnusablePasswordHash}},
 		{`INSERT INTO admin_sessions (id, tenant_id, admin_user_id, token_hash, revoked_at) VALUES ($1, $2, $3, $4, clock_timestamp())`,
 			[]any{w.adminSession, w.tenant, admin, "t138-" + uuid.NewString()}},
+		{`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 't138 manager', $3, $4, 'manager')`,
+			[]any{w.manager, w.tenant, "t138-" + w.manager.String() + "@example.test", fixtures.UnusablePasswordHash}},
+		{`UPDATE employees SET admin_user_id = $2 WHERE id = $1`, []any{w.employee, w.manager}},
 	} {
 		if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {
 			t.Fatalf("world: %s: %v", s.sql, err)
@@ -143,10 +149,13 @@ func TestTriggerExecute00061_EachOfTheNineFiresForARoleThatMayNotExecuteIt(t *te
 		{"public.tappa_forbid_unencoded_activation()", "tappa_app", "",
 			`UPDATE tags SET status = 'active', location_id = $2 WHERE uid = $1`, []any{w.stock, w.location},
 			sqlstateRestrictViolation, "cannot go into service on tags"},
+		// M17-49 (00133, ADR 0037 §10 T148-1): the reviewer is the manager login LINKED to the flagged record's
+		// employee -- the real pair since the link exists; before it, this case could only forge an admin id
+		// equal to the employee's (00005's clause, which 00133 keeps).
 		{"public.tappa_check_transaction_review()", "tappa_app", "",
 			`INSERT INTO transaction_reviews (id, tenant_id, transaction_id, reviewer_id, outcome) VALUES ($1, $2, $3, $4, 'approved')`,
-			[]any{uuid.New(), w.tenant, w.tx, w.employee},
-			sqlstateCheckViolation, "self-review forbidden"},
+			[]any{uuid.New(), w.tenant, w.tx, w.manager},
+			sqlstateCheckViolation, "self-review forbidden: the reviewer's login is linked to the reviewed employee"},
 		{"public.tappa_audit_at_is_the_wall_clock()", "tappa_opdefiner", `GRANT INSERT (at) ON public.operator_audit_log TO tappa_opdefiner`,
 			`INSERT INTO operator_audit_log (kind, target_admin_id, at) VALUES ('login_failed', $1, $2)`, []any{w.operator, marker},
 			"", ""},
@@ -278,4 +287,61 @@ func TestTriggerExecute00061_DownKeepsTheRevokeAndUpIsIdempotent(t *testing.T) {
 			opWant(t, holdingNestedRun(t, ctx, sp, c.setup+`;`+c.section), sqlstatePrerequisiteState, c.what)
 		}
 	})
+}
+
+// TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem: 00132's and 00133's new trigger
+// functions are T138's shape (EXECUTE in their owner alone), so the same question is asked of them: a write by
+// tappa_app, which may NOT execute any of them (has_function_privilege false, read in the same savepoint), fires
+// each -- the refusal is the trigger's own (its SQLSTATE and its message) or, for the trail, its effect (a row in
+// audit_log). The redefined 00005 and 00068 functions keep their REVOKE (privcatalog_test.go's lines).
+func TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem(t *testing.T) {
+	ctx, tx := opTx(t)
+	w := t138NewWorld(t, ctx, tx)
+	other := uuid.New()
+	aiExec(t, ctx, tx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status) VALUES ($1, $2, $3, 'Other', 'active')`,
+		other, w.tenant, w.location)
+	cases := []struct {
+		fn, sql string
+		args    []any
+		code    string // "" for the trail, read by its effect
+		msg     string
+	}{
+		{"public.employees_record_the_manager_link()", `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, []any{other, w.manager}, "", ""},
+		{"public.employees_belt_the_own_card()", `UPDATE employees SET hire_date = '2026-01-05' WHERE id = $1`, []any{w.employee},
+			sqlstateInsufficientPrivi, "needs a panel actor or a system source"},
+		{"public.employee_pay_periods_belt_the_own_card()",
+			`INSERT INTO employee_pay_periods (tenant_id, employee_id, pay_type, start_date) VALUES ($1, $2, 'hourly', '2026-01-01')`,
+			[]any{w.tenant, other}, sqlstateInsufficientPrivi, "a pay period needs a panel actor or a system source"},
+		{"public.tappa_check_manual_transaction()",
+			`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type, entered_by, trust)
+			 VALUES ($1, $2, $3, now(), 'ok', 'manual', 'in', $4, 0)`,
+			[]any{w.tenant, other, w.location, uuid.New()}, sqlstateCheckViolation, "names an active manager login of its own business as its writer"},
+	}
+	for _, c := range cases {
+		holdingSavepoint(t, tx, false, func(sp pgx.Tx) {
+			var may bool
+			if err := sp.QueryRow(ctx, `SELECT has_function_privilege('tappa_app', $1, 'EXECUTE')`, c.fn).Scan(&may); err != nil {
+				t.Fatal(err)
+			}
+			if may {
+				t.Fatalf("PREMISE (%s): tappa_app may EXECUTE it", c.fn)
+			}
+			err := aiApp(t, ctx, sp, w.tenant, func(app pgx.Tx) error {
+				_, e := app.Exec(ctx, c.sql, c.args...)
+				return e
+			})
+			if c.code == "" {
+				if err != nil {
+					t.Fatalf("%s: %v", c.fn, err)
+				}
+				if n := opInt(t, ctx, sp, `SELECT count(*) FROM audit_log WHERE action = 'employee.manager_link_changed' AND target = $1`, other.String()); n != 1 {
+					t.Errorf("%s: the link wrote %d trail rows, want 1 -- the trail trigger did not fire", c.fn, n)
+				}
+				return
+			}
+			if code, msg := opCode(err); code != c.code || !strings.Contains(msg, c.msg) {
+				t.Errorf("%s: %s %q (%v), want the trigger's %s %q", c.fn, code, msg, err, c.code, c.msg)
+			}
+		})
+	}
 }

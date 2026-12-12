@@ -438,7 +438,7 @@ func TestGuardrails_EachFiresOnItsOwnCondition(t *testing.T) {
 		{
 			name: "11 self-review -> deny",
 			build: func() Context {
-				return Context{Action: ActionTapApprove, Resources: []string{"employee/x"}, ReviewerID: &reviewer, SubjectEmployeeID: &reviewer}
+				return Context{Action: ActionTapApprove, Resources: []string{"employee/x"}, ReviewerID: &reviewer, SubjectAdminID: &reviewer}
 			},
 			wantSid: "sys:no-self-review", wantEff: EffectDeny,
 		},
@@ -716,14 +716,58 @@ func TestGuardrails_PolicyEditOwnerNotBlocked(t *testing.T) {
 	}
 }
 
-// TestGuardrails_SelfReviewOnlyWhenSamePerson: distinct reviewer/subject do not
-// trip self-review.
+// TestGuardrails_SelfReviewOnlyWhenSamePerson is T148-2's table (ADR 0037 §10): the
+// guarantee reads the LINK -- the login the record's employee row is linked to
+// (SubjectAdminID, employees.admin_user_id) -- and the deciding login's ROLE.
+//   - a manager deciding their own linked record: deny;
+//   - the owner deciding their own linked record: not this guarantee (ADR 0037 §2);
+//   - no role on a self-decision: deny (fail-closed, sys:policy-edit-owner-only's reading);
+//   - another person's record, with any role or none: not this guarantee;
+//   - an unlinked record (no SubjectAdminID): not this guarantee -- the unlinked login
+//     behaves as before M17-49 (ADR 0037 §10 criterion 3).
+//
+// Each case runs on every decision action (approve, manual record, review) and on the
+// authorization path alone (Evaluate's guardrail stage): a case that does not fire must
+// not end on sys:no-self-review, one that fires must end there with deny.
 func TestGuardrails_SelfReviewOnlyWhenSamePerson(t *testing.T) {
-	a := uuid.New()
-	b := uuid.New()
-	c := Context{Action: ActionTapApprove, Resources: []string{"employee/x"}, ReviewerID: &a, SubjectEmployeeID: &b}
-	if d := Evaluate(defaultSet(), c); d.MatchedSid == "sys:no-self-review" {
-		t.Fatalf("distinct reviewer/subject must not trip self-review, got %+v", d)
+	me, other := uuid.New(), uuid.New()
+	role := func(r string) map[ContextKey]any {
+		if r == "" {
+			return map[ContextKey]any{}
+		}
+		return map[ContextKey]any{CtxActorRole: r}
+	}
+	tests := []struct {
+		name     string
+		reviewer *uuid.UUID
+		subject  *uuid.UUID
+		keys     map[ContextKey]any
+		fires    bool
+	}{
+		{"a manager, their own linked record", &me, &me, role("manager"), true},
+		{"the owner, their own linked record", &me, &me, role("owner"), false},
+		{"no role, their own linked record (fail-closed)", &me, &me, role(""), true},
+		{"a role that is not a string, their own linked record (fail-closed)", &me, &me, map[ContextKey]any{CtxActorRole: 1}, true},
+		{"an unknown role, their own linked record", &me, &me, role("auditor"), true},
+		{"a manager, another person's record", &me, &other, role("manager"), false},
+		{"no role, another person's record", &me, &other, role(""), false},
+		{"a manager, an unlinked record", &me, nil, role("manager"), false},
+		{"no role, an unlinked record", &me, nil, role(""), false},
+		{"no reviewer", nil, &me, role("manager"), false},
+	}
+	for _, tc := range tests {
+		for _, a := range []Action{ActionTapApprove, ActionRecordManual, ActionRecordReview} {
+			t.Run(tc.name+"/"+string(a), func(t *testing.T) {
+				c := Context{Action: a, Resources: []string{"employee/x"}, ReviewerID: tc.reviewer, SubjectAdminID: tc.subject, Keys: tc.keys}
+				d := Evaluate(defaultSet(), c)
+				if tc.fires && (d.MatchedSid != "sys:no-self-review" || d.Effect != EffectDeny || d.Layer != LayerGuardrail) {
+					t.Fatalf("want sys:no-self-review / deny, got %+v", d)
+				}
+				if !tc.fires && d.MatchedSid == "sys:no-self-review" {
+					t.Fatalf("must not trip self-review, got %+v", d)
+				}
+			})
+		}
 	}
 }
 

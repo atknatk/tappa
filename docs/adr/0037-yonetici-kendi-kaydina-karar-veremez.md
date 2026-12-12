@@ -257,3 +257,8 @@ Bu not gövdeyi değiştirmez. Kararlar [ADR 0052](0052-ik-modulu.md)'nin kabul 
   kuralı bunun üstünde aynen durur.
 - Kalıbın M17'deki genişlemesini (manuel onay, kanal ayrımı, iptal, kişi düzeyinde iş günü yazması, izin kararı, öz-kart
   alanları) anlatan not M17-51'de yazılır.
+- **M17-49 (2026-12-12): T148-1 ve T148-2 uygulandı** — migration 00129–00133 ve `sys:no-self-review`'ın alan adı ile rolü. Bu not
+  gövdeyi değiştirmez; uygulamanın kararları ADR 0052'nin *"M17-49 uygulama notu"*ndadır. Tek sapma: `self_decided` damgası §10'un
+  T148-3 satırındaki gibi alan katmanındadır (M17-50), tetikleyicide değil. Öz-kart alanlarına `standard_hours_per_day` kullanıcı
+  kararıyla (2026-12-12) eklendi (ADR 0052 notu madde 4) — kalıbın kapsamıdır, bu ADR'den sapma değil. "Bağı çöz → karar ver → yeniden
+  bağla" dizisi §5'in kabul edilmiş bedeli olarak kalır (ADR 0052 notu madde 8).

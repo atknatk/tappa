@@ -12,6 +12,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // spRow is one employer row naming a site, as a test writes it.
@@ -40,15 +42,19 @@ type spRow struct {
 func spInsert(t *testing.T, ctx context.Context, tx pgx.Tx, r spRow) (uuid.UUID, error) {
 	t.Helper()
 	var id uuid.UUID
+	var writer any
+	if r.channel == "manual" {
+		writer = holdingManualWriter(t, ctx, tx, r.employer) // 00133 (M17-49): a manual record names its writer
+	}
 	err := holdingAppIn(t, ctx, tx, r.employer, func(sp pgx.Tx) error {
 		return sp.QueryRow(ctx, `
 			INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr,
-			                          matched_sid, policy_context, site_tenant_id, site_location_id, site_tag_uid)
+			                          matched_sid, policy_context, site_tenant_id, site_location_id, site_tag_uid, entered_by)
 			VALUES ($1, $2, coalesce(NULLIF($3, '')::timestamptz, now()), $4, $5, NULLIF($6, ''), $7, $8,
-			        NULLIF($9, ''), NULLIF($10, '')::jsonb, $11, $12, $13)
+			        NULLIF($9, ''), NULLIF($10, '')::jsonb, $11, $12, $13, $14)
 			RETURNING id`,
 			r.employer, nilUUID(r.employee), r.occurredAt, r.verdict, r.channel, r.kind, r.sunValid, r.ctr,
-			r.matchedSid, r.policyContext, r.siteTenant, r.siteVenue, r.siteTag).Scan(&id)
+			r.matchedSid, r.policyContext, r.siteTenant, r.siteVenue, r.siteTag, writer).Scan(&id)
 	})
 	return id, err
 }
@@ -254,7 +260,13 @@ type spCell struct {
 	row     func(w holdingWorld, employee uuid.UUID) spRow
 	review  string   // "" none, else approved / rejected
 	want    []string // the projection's outcomes for the row, oldest first; nil = not written
-	written bool     // the employer's row is written (always, §4.6)
+	written bool     // the employer's row is written (every tap cell, §4.6)
+	// refusedBy names the check that refuses a cell the schema no longer admits since M17-49 (00133): a
+	// MANUAL record at a partner's venue is never written pending (manual_record_site_pending -- the user's
+	// decision on open topic 16 and its derivation, ADR 0052 Ç2), so holding_feed's pending/decided manual
+	// branch has no row to map. A manager's typed record is no tap: §4.6's "kayıt asla kaybolmaz" is the tap's,
+	// and the domain refuses that entry with its own sentence (M17-50). "" for every written cell.
+	refusedBy string
 }
 
 // spCells walks every cell the schema admits: nfc and qr x ok / flag / reject (two rules) /
@@ -273,15 +285,15 @@ func spCells() []spCell {
 	for _, ch := range []string{"nfc", "qr"} {
 		sun := ch == "nfc"
 		cells = append(cells,
-			spCell{ch + "/ok", tap(ch, "ok", "in", sun, "base:ip-or-gps"), "", []string{"counted"}, true},
-			spCell{ch + "/flag", tap(ch, "flag", "in", sun, "base:no-evidence-review"), "", []string{"pending_review"}, true},
-			spCell{ch + "/flag/approved", tap(ch, "flag", "out", sun, "base:no-evidence-review"), "approved", []string{"pending_review", "approved"}, true},
-			spCell{ch + "/flag/rejected", tap(ch, "flag", "in", sun, "base:no-evidence-review"), "rejected", []string{"pending_review", "rejected"}, true},
-			spCell{ch + "/reject/tag-not-active", tap(ch, "reject", "", false, "sys:tag-not-active"), "", []string{"refused_tag_not_active"}, true},
-			spCell{ch + "/reject/sun-invalid", tap(ch, "reject", "", false, "sys:sun-invalid"), "", []string{"refused"}, true},
-			spCell{ch + "/reject/deactivated", tap(ch, "reject", "", sun, "sys:employee-deactivated"), "", []string{"refused"}, true},
-			spCell{ch + "/reject/no-rule", tap(ch, "reject", "", false, ""), "", []string{"refused"}, true},
-			spCell{ch + "/ignored", tap(ch, "ignored", "", sun, "sys:person-debounce"), "", nil, true},
+			spCell{ch + "/ok", tap(ch, "ok", "in", sun, "base:ip-or-gps"), "", []string{"counted"}, true, ""},
+			spCell{ch + "/flag", tap(ch, "flag", "in", sun, "base:no-evidence-review"), "", []string{"pending_review"}, true, ""},
+			spCell{ch + "/flag/approved", tap(ch, "flag", "out", sun, "base:no-evidence-review"), "approved", []string{"pending_review", "approved"}, true, ""},
+			spCell{ch + "/flag/rejected", tap(ch, "flag", "in", sun, "base:no-evidence-review"), "rejected", []string{"pending_review", "rejected"}, true, ""},
+			spCell{ch + "/reject/tag-not-active", tap(ch, "reject", "", false, "sys:tag-not-active"), "", []string{"refused_tag_not_active"}, true, ""},
+			spCell{ch + "/reject/sun-invalid", tap(ch, "reject", "", false, "sys:sun-invalid"), "", []string{"refused"}, true, ""},
+			spCell{ch + "/reject/deactivated", tap(ch, "reject", "", sun, "sys:employee-deactivated"), "", []string{"refused"}, true, ""},
+			spCell{ch + "/reject/no-rule", tap(ch, "reject", "", false, ""), "", []string{"refused"}, true, ""},
+			spCell{ch + "/ignored", tap(ch, "ignored", "", sun, "sys:person-debounce"), "", nil, true, ""},
 		)
 	}
 	manual := func(verdict, kind string) func(w holdingWorld, e uuid.UUID) spRow {
@@ -292,11 +304,11 @@ func spCells() []spCell {
 		}
 	}
 	cells = append(cells,
-		spCell{"manual/ok", manual("ok", "in"), "", []string{"employer_manual"}, true},
-		spCell{"manual/flag", manual("flag", "out"), "", []string{"employer_manual"}, true},
-		spCell{"manual/flag/approved", manual("flag", "in"), "approved", []string{"approved", "employer_manual"}, true},
-		spCell{"manual/reject", manual("reject", ""), "", []string{"employer_manual"}, true},
-		spCell{"manual/ignored", manual("ignored", ""), "", nil, true},
+		spCell{"manual/ok", manual("ok", "in"), "", []string{"employer_manual"}, true, ""},
+		spCell{"manual/flag", manual("flag", "out"), "", nil, false, "manual_record_site_pending"},
+		spCell{"manual/flag/approved", manual("flag", "in"), "approved", nil, false, "manual_record_site_pending"},
+		spCell{"manual/reject", manual("reject", ""), "", []string{"employer_manual"}, true, ""},
+		spCell{"manual/ignored", manual("ignored", ""), "", nil, true, ""},
 	)
 	return cells
 }
@@ -309,6 +321,16 @@ func spMappingFindings(t *testing.T, ctx context.Context, q pgx.Tx, w holdingWor
 	for _, c := range spCells() {
 		e := holdingNewEmployee(t, ctx, q, w.km, "active")
 		id, err := spInsert(t, ctx, q, c.row(w, e))
+		if c.refusedBy != "" {
+			var pg *pgconn.PgError
+			if !errors.As(err, &pg) || pg.ConstraintName != c.refusedBy {
+				out = append(out, fmt.Sprintf("%s: the employer's row answered %v, want the refusal of %s", c.name, err, c.refusedBy))
+			}
+			if n := spCount(t, ctx, q, w.kf, "employee_id = $2", e); n != 0 {
+				out = append(out, fmt.Sprintf("%s: a refused row reached the site (%d rows)", c.name, n))
+			}
+			continue
+		}
 		if err != nil {
 			out = append(out, fmt.Sprintf("%s: the EMPLOYER's row was not written (§4.6): %v", c.name, err))
 			continue

@@ -88,6 +88,7 @@ func newManualFixture(t *testing.T) *manualFixture {
 	}
 	f.seed(t, f.tenantID, f.locationID, f.departmentID, f.employeeID)
 	f.seed(t, f.foreignTenant, uuid.New(), uuid.New(), f.foreignEmployee)
+	seedManualWriter(t, data, f.tenantID, f.actorID) // 00133 (M17-49): the actor is an active login of the business
 	return f
 }
 
@@ -322,10 +323,11 @@ func TestManualDB_TheSchemaREFUSESADirectedRefusalNow(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			var insertErr error
 			err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+				// entered_by: the fixture's actor, an active login of the business (00133, M17-49).
 				_, insertErr = tx.Exec(ctx,
-					`INSERT INTO transactions (tenant_id, employee_id, type, occurred_at, verdict, channel)
-					 VALUES ($1, $2, $3, now(), $4, 'manual')`,
-					f.tenantID, f.employeeID, c.direction, c.verdict)
+					`INSERT INTO transactions (tenant_id, employee_id, type, occurred_at, verdict, channel, entered_by)
+					 VALUES ($1, $2, $3, now(), $4, 'manual', $5)`,
+					f.tenantID, f.employeeID, c.direction, c.verdict, f.actorID)
 				return sentinel
 			})
 			if err != nil && !errors.Is(err, sentinel) {
@@ -417,9 +419,11 @@ func TestManualDB_TheCompositeForeignKeyFiresOnItsOWN(t *testing.T) {
 	sentinel := errors.New("rollback")
 	var code, msg string
 	err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// entered_by: the fixture's actor, an active login of the business (00133, M17-49) -- with it the
+		// manual record's check leaves a foreign person to the key.
 		_, e := tx.Exec(ctx,
-			`INSERT INTO transactions (tenant_id, employee_id, type, occurred_at, verdict, channel)
-			 VALUES ($1, $2, 'out', now(), 'ok', 'manual')`, f.tenantID, f.foreignEmployee)
+			`INSERT INTO transactions (tenant_id, employee_id, type, occurred_at, verdict, channel, entered_by)
+			 VALUES ($1, $2, 'out', now(), 'ok', 'manual', $3)`, f.tenantID, f.foreignEmployee, f.actorID)
 		if e != nil {
 			msg = e.Error()
 			if i := strings.Index(msg, "SQLSTATE "); i >= 0 && len(msg) >= i+14 {

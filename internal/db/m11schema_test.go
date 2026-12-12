@@ -616,6 +616,10 @@ var m11Columns = []m11Column{
 	{"employees", "position_id", map[string]string{"tappa_app": "SIU"}},
 	{"employees", "company_label_id", map[string]string{"tappa_app": "SIU"}},
 	{"employees", "default_pay_type", map[string]string{"tappa_app": "SIU"}},
+	// 00129 (M17-49, ADR 0037 §4): the link to the same person's panel login. The same table-wide grant covers it
+	// (ADR 0037 §4 chose no column list; the two writers are pinned in the binary, M17-51) and no other role
+	// reaches it -- 00129's Up asserts both.
+	{"employees", "admin_user_id", map[string]string{"tappa_app": "SIU"}},
 	// 00064 (M15-02, ADR 0032 §A.5): the frozen business day of a tap. transactions' table-level
 	// SELECT and INSERT (00005), nothing else: written once by the tap's INSERT, never updated (§4.3).
 	// Neither feed writer reads it -- the punch event and the site projection carry no business day.
@@ -791,6 +795,17 @@ var m11Functions = map[string]m11FunctionACL{
 	// 00128 (M17-10): the preferences' clock -- a SECURITY INVOKER trigger function (it writes NEW.updated_at
 	// and reads no table), EXECUTE in its owner alone, body asserting TG_RELID.
 	"admin_preferences_stamp_updated_at()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00132 (M17-49, ADR 0037 T148-1): the link's trail on employees (it writes the tenant's own audit_log as the
+	// writer) and the self-card belt on employees and on employee_pay_periods (they read the actor marker, the
+	// row's link and the actor's role as the writer) -- SECURITY INVOKER trigger functions, EXECUTE in their
+	// owner alone, bodies asserting TG_RELID.
+	"employees_record_the_manager_link()":      {owner: "tappa_owner", execute: "tappa_owner"},
+	"employees_belt_the_own_card()":            {owner: "tappa_owner", execute: "tappa_owner"},
+	"employee_pay_periods_belt_the_own_card()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00133 (M17-49): the manual record's check on transactions (WHEN channel = 'manual') -- a SECURITY INVOKER
+	// trigger function that reads the record's link and its writer's membership as the writer, EXECUTE in its
+	// owner alone, body asserting TG_RELID and the channel.
+	"tappa_check_manual_transaction()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00071 (M14-04, ADR 0031 §5.2): the identity resolver (md.7's shape, tappa_resolver's) and the
 	// first four of the closed identity_* list -- EXECUTE to tappa_app alone
 	// (identitycatalog_test.go pins the signatures; identity_reconcile, M14-06b, is the one whose

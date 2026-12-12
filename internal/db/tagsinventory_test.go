@@ -897,12 +897,24 @@ func TestTags00013_LastSeenIsAbsentNotZeroForANeverTappedPlaque(t *testing.T) {
 	//
 	// channel='manual' with no tag_uid is the real shape (a manager types a shift;
 	// there was no plaque), and it is exactly what the query's IS NOT NULL predicate
-	// exists to exclude.
-	if _, err := execAs(t, app, fx.tenantID,
-		`INSERT INTO transactions (tenant_id, location_id, tag_uid, occurred_at, verdict, channel)
-		 VALUES ($1, $2, NULL, now(), 'reject', 'manual')`,
-		fx.tenantID, fx.locationID); err != nil {
-		t.Fatalf("insert manual row: %v", err)
+	// exists to exclude. M17-49 (00133): a manual record names its person and an active
+	// login of the business as its writer, so the row is the product's shape in full.
+	person, writer := uuid.New(), uuid.New()
+	address := "owner-" + writer.String() + "@example.test"
+	for _, s := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO employees (id, tenant_id, location_id, full_name, status) VALUES ($1, $2, $3, 'tags-00013 person', 'active')`,
+			[]any{person, fx.tenantID, fx.locationID}},
+		{`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'tags-00013 owner', $3, $4, 'owner')`,
+			[]any{writer, fx.tenantID, address, fixtures.UnusablePasswordHash}},
+		{`INSERT INTO transactions (tenant_id, employee_id, location_id, tag_uid, occurred_at, verdict, channel, type, entered_by)
+		  VALUES ($1, $2, $3, NULL, now(), 'ok', 'manual', 'in', $4)`, []any{fx.tenantID, person, fx.locationID, writer}},
+	} {
+		if _, err := execAs(t, app, fx.tenantID, s.sql, s.args...); err != nil {
+			t.Fatalf("insert manual row: %s: %v", s.sql, err)
+		}
 	}
 
 	var rows []store.ListTagLastSeenRow

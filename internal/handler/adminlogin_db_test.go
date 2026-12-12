@@ -164,6 +164,9 @@ type panelHarnessOptions struct {
 	// harness keeps the real one) -- so a test can act inside the Manager's own transaction, right
 	// before one statement (T179).
 	wrapAdminData func(*db.DB) adminauth.Database
+	// businessDays wires the business day block with the REAL tenant.DayCutoffs over this database,
+	// as cmd/tappa does -- so a person-level write runs with the verified session's actor (M17-49).
+	businessDays bool
 }
 
 func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
@@ -322,6 +325,17 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 			panelSvc = o.wrapClaims(svc)
 		}
 		opts = append(opts, PunchClaims(records, panelSvc))
+	}
+	if o.businessDays {
+		dir, err := tenant.NewDirectory(data, nil)
+		if err != nil {
+			t.Fatalf("tenant.NewDirectory: %v", err)
+		}
+		days, err := tenant.NewDayCutoffs(data, trail, dir, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatalf("tenant.NewDayCutoffs: %v", err)
+		}
+		opts = append(opts, BusinessDays(days))
 	}
 	if o.invitations != nil {
 		cfg.InviteDelivery = config.InviteDeliveryEmail

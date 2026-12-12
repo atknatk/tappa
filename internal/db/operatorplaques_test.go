@@ -241,6 +241,16 @@ var opAtVersionSkips = map[int]string{
 		"DROP's keys) and refuses while a panel row exists -- rows the staff domain's tests commit",
 	128: "admin_preferences and its clock trigger (M17-10) -- no operator object; its Down takes ACCESS EXCLUSIVE " +
 		"on the table, admin_users and tenants (the DROP's keys) and drops the rows with it (configuration)",
+	129: "employees.admin_user_id and its key to admin_users, NOT VALID (M17-49) -- no operator object; its Down takes " +
+		"ACCESS EXCLUSIVE on employees and admin_users and refuses while an employee row is linked",
+	130: "the validation of 00129's key (M17-49) -- no operator object; its Down drops and adds it again NOT VALID under " +
+		"ACCESS EXCLUSIVE on employees",
+	131: "employees_tenant_admin_user_idx (M17-49) -- no operator object; a NO TRANSACTION file whose Up and Down are " +
+		"CONCURRENTLY (they cannot run inside a test's transaction)",
+	132: "the link's trail and the self-card belt on employees and employee_pay_periods (M17-49) -- no operator object; " +
+		"its Down takes ACCESS EXCLUSIVE on both tables and refuses while an employee row is linked",
+	133: "the linked manager's refusals in the two decision checks and the manual record's check (M17-49) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on transactions and refuses while an employee row is linked",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

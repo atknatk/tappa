@@ -268,6 +268,7 @@ type Employee struct {
 	PositionID          *uuid.UUID
 	CompanyLabelID      *uuid.UUID
 	DefaultPayType      string
+	AdminUserID         *uuid.UUID
 }
 
 type EmployeeInvite struct {

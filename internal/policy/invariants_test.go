@@ -126,7 +126,7 @@ func TestInvariant_NoBodyDerivedContextKey(t *testing.T) {
 	wantFields := map[string]bool{
 		"Action": true, "Resources": true, "Keys": true,
 		"SessionTenantID": true, "TagTenantID": true,
-		"SecondsSincePersonLastTap": true, "ReviewerID": true, "SubjectEmployeeID": true,
+		"SecondsSincePersonLastTap": true, "ReviewerID": true, "SubjectAdminID": true,
 		// ADR 0027 §7 (M11 API-1b): whether the two tenants are peers in one holding --
 		// a membership fact the database answers (holding_peer), never a person's body.
 		"SameHolding": true,

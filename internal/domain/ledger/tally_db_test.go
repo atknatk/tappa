@@ -68,9 +68,11 @@ func TestTally_CountsWhatTheListShows(t *testing.T) {
 		if venue == "Kitchen" {
 			department = dept
 		}
-		b.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, department_id, occurred_at, type, verdict, channel)
-		        VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8)`,
-			b.id, who, b.venues[venue], department, at(fmt.Sprintf("%02d:%02d:00", 1+i/3, (i*7)%60)), kind, v, channels[i%len(channels)])
+		channel := channels[i%len(channels)]
+		b.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, department_id, occurred_at, type, verdict, channel, entered_by)
+		        VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, $9)`,
+			b.id, who, b.venues[venue], department, at(fmt.Sprintf("%02d:%02d:00", 1+i/3, (i*7)%60)), kind, v, channel,
+			writerFor(t, data, b.id, channel))
 	}
 	// The days either side: not in the count.
 	b.tap(passTap{who: staying, venue: "Bar", at: hLocal(t, "2026-09-01", "23:59:00"), kind: "in"})

@@ -253,17 +253,20 @@ type holdingRow struct {
 
 func holdingInsertRow(t *testing.T, ctx context.Context, tx pgx.Tx, r holdingRow) error {
 	t.Helper()
-	var kind any
+	var kind, writer any
 	if r.kind != "" {
 		kind = r.kind
+	}
+	if r.channel == "manual" {
+		writer = holdingManualWriter(t, ctx, tx, r.employer) // 00133 (M17-49): a manual record names its writer
 	}
 	return holdingAppIn(t, ctx, tx, r.employer, func(sp pgx.Tx) error {
 		_, err := sp.Exec(ctx, `
 			INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr,
-			                          site_tenant_id, site_location_id, site_tag_uid, location_id, tag_uid)
-			VALUES ($1, $2, now(), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			                          site_tenant_id, site_location_id, site_tag_uid, location_id, tag_uid, entered_by)
+			VALUES ($1, $2, now(), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			r.employer, r.employee, r.verdict, r.channel, kind, r.sunValid, r.ctr,
-			r.siteTenant, r.siteVenue, r.siteTag, r.localVenue, r.localTag)
+			r.siteTenant, r.siteVenue, r.siteTag, r.localVenue, r.localTag, writer)
 		return err
 	})
 }
@@ -304,7 +307,9 @@ func TestHoldingCheck_ChannelRules(t *testing.T) {
 		sunValid: refuse, ctr: ptr(int32(5)), siteTenant: &w.kf, siteTag: &w.kfLoose}); err != nil {
 		t.Errorf("the refusal of a KF plaque with no wall was not written: %v", err)
 	}
-	if err := holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "flag", kind: "in",
+	// M17-49 (00133): a manual record at a partner's venue is written 'ok' -- a pending one is never born
+	// (manual_record_site_pending, the user's decision on open topic 16 and its derivation, ADR 0052 Ç2).
+	if err := holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "ok", kind: "in",
 		siteTenant: &w.kf, siteVenue: &w.kfVenue}); err != nil {
 		t.Errorf("a manual record for KF's venue was not written: %v", err)
 	}
@@ -317,6 +322,11 @@ func TestHoldingCheck_ChannelRules(t *testing.T) {
 
 	holdingLockedSavepoint(t, tx, func(sp pgx.Tx) {
 		if _, err := sp.Exec(ctx, `ALTER TABLE transactions DISABLE TRIGGER transactions_holding_site_gate`); err != nil {
+			t.Fatal(err)
+		}
+		// M17-49 (00133): the manual record's check is a BEFORE trigger too and refuses a pending manual row at
+		// a partner's venue first -- off with the gate, so each refusal below is its CHECK's own.
+		if _, err := sp.Exec(ctx, `ALTER TABLE transactions DISABLE TRIGGER transactions_manual_names_its_writer`); err != nil {
 			t.Fatal(err)
 		}
 		kmVenue := uuid.New()
@@ -566,7 +576,7 @@ func holdingOutsiderProbes(t *testing.T, ctx context.Context, tx pgx.Tx, w holdi
 	}
 	// The gate: KM names C's venue on a manual record and C's plaque on a QR; C names KF's.
 	gate = append(gate,
-		leak(holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "flag", kind: "in",
+		leak(holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "ok", kind: "in",
 			siteTenant: &w.c, siteVenue: &w.cVenue}) == nil, "KM's manual record named C's venue"),
 		leak(holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "qr", verdict: "flag", kind: "in",
 			siteTenant: &w.c, siteTag: &w.cTag}) == nil, "KM's QR row named C's plaque"),
@@ -694,16 +704,17 @@ func TestHoldingFunctions_ReturnNothingForAnOutsiderOrAnOutsiderKey(t *testing.T
 // record naming C's venue is refused at the gate, and NO row anywhere names C as a site. (The
 // projection's half -- "C's site_punches is 0" -- is API-1c's: site_punches is born there; the
 // gate is what keeps the row from existing at all, so there is nothing for a projection to
-// carry.) CONTROL: KM's manual record for KF's venue is written.
+// carry.) CONTROL: KM's manual record for KF's venue is written. Every manual site row here is 'ok':
+// since M17-49 a pending one is refused by 00133's own check and is never born.
 func TestHoldingManual_PeerManagerCannotNameAnOutsiderLocation(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := holdingWorldTx(t, ctx, tx, "")
-	holdingWantGate(t, holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "flag", kind: "in",
+	holdingWantGate(t, holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "ok", kind: "in",
 		siteTenant: &w.c, siteVenue: &w.cVenue}), "KM's manual record at C's venue")
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM transactions WHERE site_tenant_id = $1`, w.c); n != 0 {
 		t.Errorf("%d rows name C as a site", n)
 	}
-	if err := holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "flag", kind: "in",
+	if err := holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "ok", kind: "in",
 		siteTenant: &w.kf, siteVenue: &w.kfVenue}); err != nil {
 		t.Errorf("CONTROL: KM's manual record at KF's venue: %v", err)
 	}
@@ -981,7 +992,7 @@ func TestHoldingWindow_GateArms(t *testing.T) {
 			return holdingRow{channel: "qr", verdict: "ok", kind: "in", sunValid: ptr(true), ctr: ptr(int32(100)), siteTenant: &w.kf, siteVenue: &w.kfVenue, siteTag: &w.kfTag}
 		}, false},
 		{"ManualAfterLeftIsRefused", func(w holdingWorld) holdingRow {
-			return holdingRow{channel: "manual", verdict: "flag", kind: "in", siteTenant: &w.kf, siteVenue: &w.kfVenue}
+			return holdingRow{channel: "manual", verdict: "ok", kind: "in", siteTenant: &w.kf, siteVenue: &w.kfVenue}
 		}, false},
 		// 00112 (M16-19): a live QR refusal is a refusal on a tap channel -- the tolerant arm, so a
 		// membership ending between the decision and the write does not cost the record (§4.6).
@@ -1719,7 +1730,7 @@ func TestHolding00043And00044_DownGiveBackAndUpTakesItAgain(t *testing.T) {
 		holdingBelow46(t, ctx, sp)
 		head := read(sp)
 		w := holdingWorldTx(t, ctx, sp, "")
-		if err := holdingInsertRow(t, ctx, sp, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "flag", kind: "in",
+		if err := holdingInsertRow(t, ctx, sp, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "ok", kind: "in",
 			siteTenant: &w.kf, siteVenue: &w.kfVenue}); err != nil {
 			t.Fatal(err)
 		}
@@ -2303,7 +2314,7 @@ func TestHoldingWindow_ManualAfterLeftIsRefused(t *testing.T) {
 	ctx, tx := opTx(t)
 	for _, left := range []string{"", "10 seconds"} {
 		w := holdingWorldTx(t, ctx, tx, left)
-		err := holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "flag", kind: "in",
+		err := holdingInsertRow(t, ctx, tx, holdingRow{employer: w.km, employee: w.kmEmployee, channel: "manual", verdict: "ok", kind: "in",
 			siteTenant: &w.kf, siteVenue: &w.kfVenue})
 		if left == "" {
 			if err != nil {

@@ -193,6 +193,7 @@ func TestTxClient00109_TheCheckAdmitsNullAndTheTwoClientsAndRefusesEveryOther(t 
 	d := appDB(t)
 	w := bdNewWorld(t, d)
 	person := bdEmployee(t, d, w, &w.branchA, nil)
+	writer := bdWriter(t, d, w)
 	rollback := errors.New("roll back")
 	type row struct {
 		name, verdict, channel string
@@ -233,7 +234,7 @@ func TestTxClient00109_TheCheckAdmitsNullAndTheTwoClientsAndRefusesEveryOther(t 
 					OccurredAt: time.Now().UTC(), Verdict: tc.verdict, Channel: tc.channel, Client: tc.client,
 				}
 				if tc.channel == "manual" {
-					p.EnteredBy = &person // any uuid: entered_by is not a key
+					p.EnteredBy = &writer // an active login of the business (00133, M17-49)
 				}
 				row, e := store.New(tx).InsertTransaction(ctx, p)
 				if e != nil {
@@ -660,8 +661,9 @@ func TestTxClient00109And00110_DownsRefuseAClientAndOtherwiseGiveBack(t *testing
 			if code, name := m11Constraint(err); code != "23514" || name != clientCheck {
 				t.Errorf("a NEW 'ios' under the NOT VALID CHECK answered %v, want 23514 on %s", err, clientCheck)
 			}
+			writer := holdingNewAdmin(t, ctx, sp, tenant) // a manual record's writer is an active login of its business (00133)
 			err = ssTry(t, ctx, sp, fmt.Sprintf(`INSERT INTO transactions (tenant_id, employee_id, location_id, type, occurred_at, verdict, channel, entered_by, client)
-			                                     VALUES ('%s', '%s', '%s', 'in', now(), 'ok', 'manual', '%s', 'browser')`, tenant, person, venue, person))
+			                                     VALUES ('%s', '%s', '%s', 'in', now(), 'ok', 'manual', '%s', 'browser')`, tenant, person, venue, writer))
 			if code, name := m11Constraint(err); code != "23514" || name != clientManualCheck {
 				t.Errorf("a NEW manual row with a client under the NOT VALID CHECK answered %v, want 23514 on %s", err, clientManualCheck)
 			}

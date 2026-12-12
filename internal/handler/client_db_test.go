@@ -127,7 +127,7 @@ func TestCheckinDB_TheClientIsNotReadFromTheRequest(t *testing.T) {
 func TestCheckinDB_TheServiceWritesNoClientOnAManualRecordOrAZeroClient(t *testing.T) {
 	h := newTapHarness(t)
 	svc := h.checkinService(t)
-	author := uuid.New()
+	author := seedManualWriter(t, h.data, h.tenantID, uuid.New()) // 00133 (M17-49): an active login of the business
 	tests := []struct {
 		name    string
 		channel tap.Channel

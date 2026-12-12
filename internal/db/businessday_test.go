@@ -673,6 +673,9 @@ func TestBusinessDay00064_DownRefusesAFrozenDayAndOtherwiseGivesBack00063(t *tes
 		t.Fatalf("PREMISE: downTables found %v in 00064's Down", tables)
 	}
 	tables = append(tables, downTables(down66)...)
+	// M17-49: 00132's belt names employees.day_cutoff in its UPDATE OF list, so the walk takes 00132's Down
+	// first (mlWithoutTheBelt) and its tables are locked with the rest.
+	tables = append(tables, mlBeltDownTables(t)...)
 	slices.Sort(tables)
 	tables = slices.Compact(tables)
 	lockForDowns(t, ctx, tx, tables)
@@ -770,6 +773,7 @@ func TestBusinessDay00064_DownRefusesAFrozenDayAndOtherwiseGivesBack00063(t *tes
 					}
 				}
 			}
+			mlWithoutTheBelt(t, ctx, sp)
 			opRunSection(t, ctx, sp, down, "00064 Down")
 			at63 := bdRead(t, ctx, sp)
 			// 00024's list, plus 00116's staff_shift_visible: this test runs 00064's Down ALONE, at HEAD,

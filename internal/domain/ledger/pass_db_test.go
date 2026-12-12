@@ -107,9 +107,9 @@ func (p *passTenant) tap(r passTap) {
 	if r.venue != "" {
 		venue = p.venues[r.venue]
 	}
-	p.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, type, verdict, channel, practice, queued)
-	        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6 = 'flag')`,
-		p.id, who, venue, r.at, kind, r.verdict, r.channel, r.practice)
+	p.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, type, verdict, channel, practice, queued, entered_by)
+	        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $6 = 'flag', $9)`,
+		p.id, who, venue, r.at, kind, r.verdict, r.channel, r.practice, writerFor(p.t, p.data, p.id, r.channel))
 }
 
 // readerAt is a Reader standing at a fixed instant.

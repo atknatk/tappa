@@ -190,7 +190,8 @@ func sameUnit(aLoc, aDep, bLoc, bDep *uuid.UUID) bool {
 }
 
 // unitActor checks that a write's verified actor is the command's tenant and actor: the audit row names
-// ActorID and the unit row names a, so the two must be one admin.
+// ActorID and the unit row names a, so the two must be one admin. A person's day cutoff (DayCutoffs.Set,
+// M17-49) asks the same of its command: its trail row names ActorID and its transaction is marked with a.
 func unitActor(a CardActor, tenantID, actorID uuid.UUID) error {
 	if a == nil || a.TenantID() == uuid.Nil || a.AdminUserID() == uuid.Nil ||
 		a.TenantID() != tenantID || a.AdminUserID() != actorID {

@@ -146,8 +146,15 @@ func TestPeerTapPageDB_AFailedPredictionReadNeverDropsThePage(t *testing.T) {
 		if _, err := fixtures.GiveFarDayCutoff(ctx, tx, f.km, f.emp, time.Now()); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO transactions (tenant_id, employee_id, occurred_at, created_at, verdict, channel, type, practice)
-		                        VALUES ($1, $2, now() - interval '1 hour', now() - interval '1 hour', 'ok', 'manual', 'in', false)`, f.km, f.emp)
+		// 00133 (M17-49): a manual record names an active login of its business as its writer.
+		writer := uuid.New()
+		if _, err := tx.Exec(ctx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
+		                           VALUES ($1, $2, 'Manual Writer', $3, $4, 'owner')`,
+			writer, f.km, "writer-"+writer.String()+"@example.test", fixtures.UnusablePasswordHash); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO transactions (tenant_id, employee_id, occurred_at, created_at, verdict, channel, type, practice, entered_by)
+		                        VALUES ($1, $2, now() - interval '1 hour', now() - interval '1 hour', 'ok', 'manual', 'in', false, $3)`, f.km, f.emp, writer)
 		return err
 	}); err != nil {
 		t.Fatalf("fixture: %v", err)

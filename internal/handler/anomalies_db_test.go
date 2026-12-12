@@ -194,10 +194,18 @@ func seedAnomalyTenant(t *testing.T, p *panelHarness, tenantID uuid.UUID, label 
 				return fmt.Errorf("employee %s: %w", who.name, e)
 			}
 		}
+		// 00133 (M17-49): a manual record names an active login of its business as its writer.
+		writer := uuid.New()
+		if _, e := tx.Exec(ctx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
+		                         VALUES ($1, $2, 'Manual Writer', $3, $4, 'owner')`,
+			writer, tenantID, "writer-"+writer.String()+"@example.test", fixtures.UnusablePasswordHash); e != nil {
+			return fmt.Errorf("the manual writer: %w", e)
+		}
 		for i, r := range rows {
 			channel := "nfc"
+			var enteredBy any
 			if r.manual {
-				channel = "manual"
+				channel, enteredBy = "manual", writer
 			}
 			// THE SNAPSHOT IS BUILT HERE RATHER THAN IN THE QUERY'S OWN WORDS, so the
 			// test and the query agree only through the key names migration 0008 froze.
@@ -240,12 +248,12 @@ func seedAnomalyTenant(t *testing.T, p *panelHarness, tenantID uuid.UUID, label 
 				   (tenant_id, employee_id, location_id, tag_uid, type, occurred_at, source_ip,
 				    ip_match, gps_lat, gps_lng, gps_match, sun_valid, trust, verdict,
 				    channel, practice, queued, policy_context, matched_sid, policy_layer,
-				    policy_version_id)
+				    policy_version_id, entered_by)
 				 VALUES ($1,$2,$3,$4,$5,$6,$7::inet,$8,$9::numeric,$10::numeric,$11,true,100,
-				         'ok',$12,$13,false,$14,$15,$16,$17)`,
+				         'ok',$12,$13,false,$14,$15,$16,$17,$18)`,
 				tenantID, r.who, f.locationID, f.tagUID, r.dir, r.at, theIP,
 				ipMatch, theLat, theLng, gpsMatch, channel, r.practice,
-				snapshot, sid, layer, versionID); e != nil {
+				snapshot, sid, layer, versionID, enteredBy); e != nil {
 				return fmt.Errorf("transaction %d: %w", i, e)
 			}
 		}

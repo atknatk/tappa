@@ -129,18 +129,21 @@ type feedRow struct {
 // feedInsert writes r and returns its id.
 func feedInsert(t *testing.T, ctx context.Context, tx pgx.Tx, r feedRow) (uuid.UUID, error) {
 	t.Helper()
-	var kind any
+	var kind, writer any
 	if r.kind != "" {
 		kind = r.kind
+	}
+	if r.channel == "manual" {
+		writer = holdingManualWriter(t, ctx, tx, r.tenant) // 00133 (M17-49): a manual record names its writer
 	}
 	var id uuid.UUID
 	err := holdingAppIn(t, ctx, tx, r.tenant, func(sp pgx.Tx) error {
 		return sp.QueryRow(ctx, `
 			INSERT INTO transactions (tenant_id, employee_id, location_id, tag_uid, occurred_at, verdict, channel, type, practice,
-			                          site_tenant_id, site_location_id, site_tag_uid, ctr, sun_valid, direction_source)
-			VALUES ($1, $2, $3, $4, now() - interval '5 seconds', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+			                          site_tenant_id, site_location_id, site_tag_uid, ctr, sun_valid, direction_source, entered_by)
+			VALUES ($1, $2, $3, $4, now() - interval '5 seconds', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
 			r.tenant, r.employee, r.location, r.tag, r.verdict, r.channel, kind, r.practice,
-			r.site, r.siteLocation, r.siteTag, r.ctr, r.sunValid, r.source).Scan(&id)
+			r.site, r.siteLocation, r.siteTag, r.ctr, r.sunValid, r.source, writer).Scan(&id)
 	})
 	return id, err
 }

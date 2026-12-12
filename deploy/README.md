@@ -6213,7 +6213,8 @@ COMMIT;
 ```
 
 Kapsam satırı ekleyen bir elle iş aynı kalıbı `admin_user_scopes` ve `admin_user_scopes_need_an_owner` ile kurar.
-`ALTER TABLE … DISABLE TRIGGER` tabloya ACCESS EXCLUSIVE alır: işlem kısa tutulur. `00126`'nın altındaki Down'lar
+`ALTER TABLE … DISABLE TRIGGER` tabloya commit'e dek SHARE ROW EXCLUSIVE alır (ölçüldü, 2026-12-12: okumalar geçer, tablonun
+yazarları bekler): işlem kısa tutulur. `00126`'nın altındaki Down'lar
 goose'ta kollar düşürüldükten sonra koşar; onlara bu yol gerekmez. Testlerdeki karşılığı
 `TestScopeArms_TheMaintenancePathDisablesOneArmAndChecksItIsBack`'tir.
 
@@ -6289,6 +6290,55 @@ SELECT e.tenant_id, count(*) FROM public.employees AS e
 **Geri alma.** `Down` panel satırı (bir eklemenin ya da taşımanın tarihli satırı) varken reddeder: o satırlar bir yöneticinin
 kararıdır ve geri yazılamaz. Tabloya düzeltme **yeni satırdır**; UPDATE/DELETE için bir bakım yolu yoktur ve yazılmaz. Geçmişte
 görünen bir lokasyon ya da departman silinemez (panel: *"It is in someone's history"*).
+
+## M17-49 — yönetici ↔ çalışan bağı ve öz-karar engeli (00129–00133)
+
+**Ne yapar.** `employees.admin_user_id` (00129, bileşik anahtar `admin_users (id, tenant_id)`, `NOT VALID`; 00130 `VALIDATE`;
+00131 kısmi indeksi `CONCURRENTLY` kurar), bağın `audit_log` izi ve öz-kart kemeri (00132: `employees`'te iki AFTER, iki BEFORE
+tetikleyici; `employee_pay_periods`'ta bir BEFORE tetikleyici) ve öz-karar retleri (00133: `tappa_check_transaction_review` ile
+`tappa_check_punch_claim_decision`'ın yeni gövdeleri ve `transactions`'ta `WHEN (NEW.channel = 'manual')` tetikleyicisi). Bugün
+hiçbir satır bağlı değildir ve hiçbir ürün ifadesi bağı yazmaz (bağ ekranı M17-51'dir): bağ yokken davranış değişmez — tek fark,
+bir manuel kaydın `entered_by`'ının bu işletmenin **aktif** bir yönetici satırı olması gerektiğidir (ürün yolu zaten böyle yazar).
+
+**Kilitler (ölçüldü, 2026-12-12, geliştirme seed'i).** 00129'un `ALTER`'ı `employees`'e ACCESS EXCLUSIVE, `admin_users`'a SHARE ROW
+EXCLUSIVE alır; sütun değersiz ve anahtar `NOT VALID` olduğu için katalog değişikliğidir (7 ms). 00130 satırları SHARE UPDATE
+EXCLUSIVE altında tarar (dokunuş ve panel yazması geçer; 2 ms). 00131 işlem dışında ve `CONCURRENTLY`'dir (2 ms). 00132 ve 00133'ün
+`CREATE TRIGGER`'ları `employees` / `employee_pay_periods` ve `transactions` üzerinde commit'e dek SHARE ROW EXCLUSIVE tutar — o kısa
+sürede yazarlar (00133'te **her dokunuşun INSERT'i**) bekler (4 ms ve 3 ms). Her işlemli dosyanın ilk ifadesi `lock_timeout = '1s'`:
+uzun bir işlemin arkasında kuyruk kurmaz, Job 55P03 ile düşer — *"Migration Job'ı `Failed` → rollout YAPILMAZ"*; trafik sakinken
+Job yeniden koşturulur.
+
+**Öz-kart kemeri — bakım yolu (00132).** Bağlı bir satırın korunan alanını (`fixed_hours`, `standard_hours_per_day` — kullanıcı
+kararı 2026-12-12 —, `employment_type`, `registration_status`, `hire_date`, `termination_date`, `day_cutoff`) ya da herhangi bir kişinin ödeme dönemini yazan her
+ifade, işlemde panelin doğrulanmış aktörünü **ya da** bir sistem kaynağını (`/v1` yazma koşucusu, migration) ister — süper
+kullanıcı ve `tappa_owner` için de; ikisi birden ya da hiçbiri reddedilir. İki işaretin adı bu runbook'ta yazılmaz (redline R5d:
+yalnız tek yardımcı, `/v1` koşucusu ve migration'lar). Elle bir düzeltme bu yüzden 00126'nın kalıbıyla, **tek işlemde, tek
+tetikleyiciyi kapatıp açarak** yapılır ve commit'ten önce geri açık olduğu ölçülür:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '1s';   -- employees her dokunuşta okunur: 1 sn'de vazgeç, kuyruk kurma
+ALTER TABLE public.employees DISABLE TRIGGER employees_own_card_on_update;
+-- elle yazma, örnek: UPDATE public.employees SET hire_date = '2026-01-05' WHERE tenant_id = … AND id = …;
+ALTER TABLE public.employees ENABLE TRIGGER employees_own_card_on_update;
+DO $$ BEGIN
+    IF (SELECT tgenabled FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.employees'::pg_catalog.regclass
+         AND tgname = 'employees_own_card_on_update') IS DISTINCT FROM 'O' THEN
+        RAISE EXCEPTION 'employees_own_card_on_update is not enabled; nothing is committed';
+    END IF;
+END $$;
+COMMIT;
+```
+
+Bağlı satır **ekleyen** bir elle iş `employees_own_card_on_insert`'i, bir ödeme dönemi yazan `employee_pay_periods`'un
+`employee_pay_periods_own_card`'ını aynı kalıpla kapatıp açar. `ALTER TABLE … DISABLE TRIGGER` tabloya commit'e dek SHARE ROW
+EXCLUSIVE alır (ölçüldü, 2026-12-12, `employees`'te: okuma, `FOR SHARE` ve `FOR KEY SHARE` geçer — dokunuşun kişi okuması ve
+`transactions`'ın anahtar denetimi beklemez —, `UPDATE` bekler — panel yazması, aktivasyon, taşıma): işlem kısa tutulur. Bir rol ya da veritabanı varsayılanıyla **kalıcı** bir aktör/kaynak
+kurulmaz: 00126 ve 00132'nin Up'ları böyle bir varsayılan varken reddeder (her oturum hazır bir aktörle başlar, kemer açık kalırdı).
+
+**Geri alma.** 00133, 00132 ve 00129'un Down'ları **bir satır bağlıyken reddeder** (bağ sahibin kararıdır, geri yazılamaz; bağ
+varken onu okuyan retler de kalır). Bağlar varken önceki binary'ye dönmek elle girişi 500'e düşürebilir (ADR 0037 §10): geri dönüş
+şemanın değil binary'nin yoludur. 00131'in Down'ı yalnız indeksi düşürür (UNIQUE değil, veri kaybı yok).
 
 ## Yedek ve geri yükleme
 

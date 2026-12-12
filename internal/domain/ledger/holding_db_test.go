@@ -199,14 +199,18 @@ func (w *hWorld) row(r hRow) uuid.UUID {
 	if r.context != "" {
 		pc = r.context
 	}
+	var writer any // 00133 (M17-49): a manual record names an active login of its business
+	if r.channel == "manual" {
+		writer = w.admin[r.employer]
+	}
 	var id uuid.UUID
 	if err := w.owner.QueryRow(w.ctx, `
 		INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, ip_match, gps_match, trust,
-		                          queued, policy_context, site_tenant_id, site_location_id, site_tag_uid)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $5 = 'nfc' THEN 1000 END, $8, $9, $10, $4 = 'flag', $11::jsonb, $12, $13, $14)
+		                          queued, policy_context, site_tenant_id, site_location_id, site_tag_uid, entered_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $5 = 'nfc' THEN 1000 END, $8, $9, $10, $4 = 'flag', $11::jsonb, $12, $13, $14, $15)
 		RETURNING id`,
 		r.employer, r.employee, r.at, r.verdict, r.channel, kind, sun, r.ipMatch, r.gpsMatch, r.trust, pc,
-		r.site, w.venue[r.site], tag).Scan(&id); err != nil {
+		r.site, w.venue[r.site], tag, writer).Scan(&id); err != nil {
 		w.t.Fatalf("the employer's row: %v", err)
 	}
 	return id
@@ -862,12 +866,16 @@ func TestEmployerReaders_APartnerVenueRowCarriesNoEvidenceSentence(t *testing.T)
 		if c.manual {
 			channel, sun, ctr, siteTag, tag = "manual", nil, nil, nil, nil
 		}
+		var writer any // 00133 (M17-49): a manual record names an active login of its business
+		if c.manual {
+			writer = w.admin[w.km]
+		}
 		const insertRow = `
 			INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, trust, queued, note,
-			                          policy_layer, matched_sid, location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid)
+			                          policy_layer, matched_sid, location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid, entered_by)
 			VALUES ($1, $2, $3, $4, $5, 'in', $6, $7, 50, $4 = 'flag', $8, CASE WHEN $9 <> '' THEN 'guardrail' END, NULLIF($9, ''),
-			        $10, $11, $12, $13, $14) RETURNING id`
-		args := []any{w.km, w.staff[w.km][0], at, verdict, channel, sun, ctr, c.note, c.sid, venue, tag, siteTenant, siteVenue, siteTag}
+			        $10, $11, $12, $13, $14, $15) RETURNING id`
+		args := []any{w.km, w.staff[w.km][0], at, verdict, channel, sun, ctr, c.note, c.sid, venue, tag, siteTenant, siteVenue, siteTag, writer}
 		if _, err := w.inContext(insertRow, args, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, insertRow, args...).Scan(&id)
 		}); err != nil {
@@ -1137,11 +1145,15 @@ func TestAnomalies_EveryEvidenceFigureLeavesThePartnerOut(t *testing.T) {
 		if channel == "manual" {
 			sun, ctr, ip, gps, ctx, siteTag, tag = nil, nil, nil, nil, nil, nil, nil
 		}
+		var writer any // 00133 (M17-49): a manual record names an active login of its business
+		if channel == "manual" {
+			writer = w.admin[w.km]
+		}
 		w.exec(`INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, ip_match, gps_match, trust,
-		                                  policy_context, location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid)
-		        VALUES ($1, $2, $3, 'ok', $4, 'in', $5, $6, $7, $8, 50, $9::jsonb, $10, $11, $12, $13, $14)`,
+		                                  policy_context, location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid, entered_by)
+		        VALUES ($1, $2, $3, 'ok', $4, 'in', $5, $6, $7, $8, 50, $9::jsonb, $10, $11, $12, $13, $14, $15)`,
 			w.km, employee, hLocal(t, "2026-05-13", fmt.Sprintf("%02d:%02d:00", 6+n/60, n%60)), channel, sun, ctr, ip, gps, ctx,
-			venue, tag, siteTenant, siteVenue, siteTag)
+			venue, tag, siteTenant, siteVenue, siteTag, writer)
 	}
 	insert(aaa, false, false, "nfc")
 	insert(zzz, false, false, "nfc")
@@ -1204,11 +1216,15 @@ func TestAnomalies_EveryEvidenceFigureLeavesThePartnerOut(t *testing.T) {
 		if channel == "manual" {
 			sun, ctr, siteTag, tag = nil, nil, nil, nil
 		}
+		var writer any // 00133 (M17-49): a manual record names an active login of its business
+		if channel == "manual" {
+			writer = w.admin[w.km]
+		}
 		w.exec(`INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, ip_match, gps_match, trust,
-		                                  location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid)
-		        VALUES ($1, $2, $3, 'ok', $4, 'in', $5, $6, $7, $8, 50, $9, $10, $11, $12, $13)`,
+		                                  location_id, tag_uid, site_tenant_id, site_location_id, site_tag_uid, entered_by)
+		        VALUES ($1, $2, $3, 'ok', $4, 'in', $5, $6, $7, $8, 50, $9, $10, $11, $12, $13, $14)`,
 			w.km, w.staff[w.km][2], hLocal(t, "2026-05-20", fmt.Sprintf("08:%02d:00", k)), channel, sun, ctr, ip, gps,
-			venue, tag, siteTenant, siteVenue, siteTag)
+			venue, tag, siteTenant, siteVenue, siteTag, writer)
 	}
 	yes, no := hBool(true), hBool(false)
 	shapes := []struct{ ip, gps *bool }{{yes, yes}, {yes, no}, {yes, nil}, {no, yes}, {no, no}, {no, nil}, {nil, no}}

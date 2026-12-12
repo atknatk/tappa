@@ -159,8 +159,8 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
     - Faz D'den önce (M17-28 gelene dek) punch'ın iş günü, satırın `business_day_start`'ından okunur; o yoksa işletme
       dilimindeki takvim gününden.
   - **ADR 0037'nin öz-karar kuralı** matrisin üstündedir. Bağlı yönetici kendi kaydına karar veremez, onu iptal edemez, kendi iş
-    günü geçmişine, istisnasına ya da kesimine yazamaz, kendi kart alanlarını (`fixed_hours`, ödeme tipi, istihdam tipi, kayıt
-    durumu, `hire_date`, `termination_date`) değiştiremez.
+    günü geçmişine, istisnasına ya da kesimine yazamaz, kendi kart alanlarını (`fixed_hours`, `standard_hours_per_day` — kullanıcı
+    kararı 2026-12-12 —, ödeme tipi, istihdam tipi, kayıt durumu, `hire_date`, `termination_date`) değiştiremez.
     - Kural her yerde **iki katmanda** zorlanır: alan kapısı ve DB tetikleyicisi (ADR 0037 §4).
     - Sahip `self_decided` damgasıyla geçer.
     - Holding eş mekânında bağlı merkez yöneticisi (sahip değil) kendi manuel kaydını hiç giremez (kullanıcı kararı
@@ -704,7 +704,7 @@ kodda sabit bir matrisle söylemek.
 | **Plaket işlemleri** (montaj, değiştirme, sökme, kayıp/emekli) | ✓ | ✓ | ✗ |
 | **Canlı QR ekranı** ekleme ve kaldırma | ✓ | ✓ | ✗ |
 | Lokasyon ve departman oluşturma, adlandırma, silme | ✓ | ✓ | ✗ |
-| Bağlı yöneticinin **kendi** kart alanları (`fixed_hours`, ödeme tipi dönemleri, istihdam tipi, kayıt durumu, `hire_date`, `termination_date`, kendi `day_cutoff`'u) | sahip: ✓ (`self_decided`) | ✗ (ADR 0037 kalıbı; fazla mesai, uygunluk ve yeniden kovalama doğurur) | ✗ |
+| Bağlı yöneticinin **kendi** kart alanları (`fixed_hours`, `standard_hours_per_day` — kullanıcı kararı 2026-12-12 —, ödeme tipi dönemleri, istihdam tipi, kayıt durumu, `hire_date`, `termination_date`, kendi `day_cutoff`'u) | sahip: ✓ (`self_decided`) | ✗ (ADR 0037 kalıbı; fazla mesai, uygunluk ve yeniden kovalama doğurur) | ✗ |
 | Work Hours dışa aktarım, Overtime sayfası | ✓ | ✓ | kendi şubesi |
 
 **Dokunulan dosyalar ve tablolar.**
@@ -784,6 +784,121 @@ kodda sabit bir matrisle söylemek.
 
 ## M17-49 — Yönetici ↔ çalışan bağı ve öz-karar engeli (ADR 0037 T148-1/2)
 
+> **Uygulama (2026-12-12).** Migration'lar **00129–00133** (ölçüm: `git ls-remote --heads origin` 172 dal; yerelde eksik iki uç —
+> `aasa-invite-link`, `m16-store` — çekildi; bu dal dışındaki en yüksek dosya `00121`, bu dalda `00128`). Dosyalar:
+> `00129_link_manager_logins_to_employees.sql` (sütun + `NOT VALID` anahtar), `00130_validate_the_manager_link.sql` (`VALIDATE`),
+> `00131_index_the_manager_link.sql` (`NO TRANSACTION`, `CONCURRENTLY`, kısmi indeks `(tenant_id, admin_user_id) WHERE admin_user_id
+> IS NOT NULL`), `00132_trail_the_manager_link_and_belt_the_own_card.sql` (bağ izi + öz-kart kemeri), `00133_refuse_self_decisions.sql`
+> (iki karar tetikleyicisinin yeni gövdesi + manuel tetikleyici); `internal/policy` (T148-2), `internal/domain/tenant/daycutoff.go`
+> (işaret), `internal/handler/daycutoff.go`; testler `internal/db/managerlink_test.go`, `internal/domain/tenant/owncard_db_test.go`.
+> Kararlar ve sapmalar, gerekçesiyle:
+> - **🔴 Kullanıcı kararı 2026-12-12 — `standard_hours_per_day` korunan listede.** M17-05'in listesine `employees.standard_hours_per_day`
+>   eklendi: `fixed_hours` 0 iken izin gününün değeri (`workweek.Contract.LeaveDayMinutes`, `internal/domain/workweek/contract.go`)
+>   ona düşer, yani bağlı yöneticinin kendi izin günü değerini değiştirmesi olurdu. `default_pay_type` listede **değildir** (kararın
+>   kendisi). 00132 sütunu kemerin `UPDATE OF` listesine ve "gerçekten değişti" denetimine (UPDATE'te `IS DISTINCT FROM OLD`,
+>   INSERT'te doğduğu 8'den farklı) ekler; tek yazarı `SetEmployeeEmployment`'tır (`Staff.withCard`, işaretli; yeniden sayıldı:
+>   seed, `/v1`, tap/aktivasyon ve fikstürler yazmaz). Testler: `TestOwnCardBelt00132_ALinkedManagerCannotChangeTheirOwnFields`
+>   (`mlProtected`: UPDATE ve INSERT), `…_OnlyAReallyChangedFieldCounts`, `…_TheStandardDayIsInTheUpdateOfList` (sütunu listeden
+>   çıkaran mutant ısırır) ve mutasyon setinde "gerçekten değişti" denetiminden çıkaran mutant.
+> - **Sütunun yetkisi.** `tappa_app`'ın `employees`'teki tablo düzeyi SELECT/INSERT/UPDATE'i (`00003`) yeni sütunu kapsar; PostgreSQL'de
+>   sütun düzeyi REVOKE tablo düzeyi yetkiyi daraltamaz ve daraltmak `employees`'in yetkilerini sütun listesine çevirmek olurdu — ADR
+>   0037 §4 bunu (definer ve sütun listesi) reddetti (Tehdit 1'e karşı kazanç yok). 00129'un Up'ı `tappa_app`'ın üç fiilini ve PUBLIC ile
+>   ürünün dört tanımcı/yazar rolünün sütuna hiç erişmediğini sınar. Bugün hiçbir ürün ifadesi sütunu yazmaz; iki pinli yazar (sahibin bağ
+>   ifadesi, `CreateEmployee`'de taşıma) ve tarama testi M17-51'indir.
+> - **Bağ izi.** Tek fonksiyon (`employees_record_the_manager_link`), iki tetikleyici (`employees_manager_link_born`: `AFTER INSERT … WHEN
+>   (NEW.admin_user_id IS NOT NULL)`; `employees_manager_link_changed`: `AFTER UPDATE OF admin_user_id … WHEN (OLD … IS DISTINCT FROM
+>   NEW …)`); `audit_log` satırı `action = 'employee.manager_link_changed'`, `target` = çalışan id'si, `detail = {"from", "to"}`,
+>   `actor_id` NULL. Satırı `tappa_app` silemez/değiştiremez (42501), sahibi `audit_log`'un append-only tetikleyicisi reddeder.
+> - **Karar tetikleyicileri (00133).** `tappa_check_transaction_review` ve `tappa_check_punch_claim_decision` aynı imza ve tetikleyiciyle
+>   yeniden tanımlandı; 00005/00068'in sahte kimlikte tutan maddeleri olduğu gibi kaldı. Bağlı yöneticinin kendi kaydına kararı (onay ve
+>   ret) reddedilir; mesajlar alanın bugünkü eşleme öneklerini taşır. Alanda bugün: bağlı yöneticinin öz-incelemesinin reddi
+>   (`self-review forbidden …`) → `ErrSelfReview`, öz-talebinin **reddinin** reddi (`… the decider is the claimant …`) →
+>   `ErrSelfDecision` — ikisi kendi cümlesini verir. **Talep onayının** reddi (onay önce manuel satırını yazar ve onu manuel tetikleyici
+>   reddeder: bağlı yöneticinin kendisininkini `manual_record_self_ok`, şube yöneticisininkini `manual_record_ok_writer`), manuel
+>   INSERT'in bütün retleri ve manuel kayda incelemenin reddi (`manual_review_needs_head_office`) **M17-50'ye kadar 500'dür**. Manuel
+>   satıra karar **aktif** (`status = 'active'`) bir sahip ya da aktif `all` kipli yönetici ister (`CONSTRAINT
+>   manual_review_needs_head_office`; yönetici satırına çözülmeyen, rolü NULL ya da pasif karar veren de reddedilir — fail-closed;
+>   `TestSelfDecisions00133_ABranchManagerDecidesNoManualRecord`, mutasyon setinde "aktif" koşulunu çıkaran mutant). Tap kaydının
+>   incelemesi değişmez: karar verenin üyeliğini ve durumunu okumaz (M17-50'nin devri). Şube yöneticisinin başkasının talebini
+>   **reddi** bugün geçer (kayıt yazılmaz, fonksiyon kip okumaz) — M17-50.
+> - **Manuel tetikleyici** (`transactions_manual_names_its_writer`, `BEFORE INSERT … WHEN (NEW.channel = 'manual')`): kollar sırasıyla
+>   ve her biri `CONSTRAINT` adıyla — `manual_record_writer` (`entered_by` bu işletmenin **aktif** yönetici satırı değil: yok, başka
+>   işletmenin, pasif, NULL), `manual_record_self_site`, `manual_record_branch_site`, `manual_record_site_pending`,
+>   `manual_record_ok_writer`, `manual_record_self_ok`. Kollar örtüşür (ör. eş mekânda öz `flag`'i hem `self_site` hem `site_pending`
+>   reddederdi); kart her kolu istediği için sıra özelden genele kuruldu ve her test reddi koluna adıyla bağlar, böylece kartın adlandırdığı
+>   mutasyonlar (holding kolu, holding `flag` kolu) başka bir kol aynı satırı reddetse de kırmızıya döner. Tap kanalları fonksiyona girmez:
+>   gövdesi her şeyi reddeden bir fonksiyonla değiştirildiğinde `nfc`, `qr`, `qr_live` satırı yine yazılır (ölçüldü). `WHEN` bir gün
+>   kaybolursa fonksiyon manuel olmayan satırı **atlar, reddetmez** (§4.6: kayıt kaybolmaz; `TestSelfDecisions00133_WithoutItsWhenATapIsStillWritten`
+>   tetikleyiciyi `WHEN`'siz yeniden kurup ölçer, ilk turun reddeden bekçisi mutant olarak ısırır).
+> - **Öz-kart kemeri (00132).** `employees_belt_the_own_card`: `employees_own_card_on_insert` (`BEFORE INSERT … WHEN (NEW.admin_user_id
+>   IS NOT NULL)`) ve `employees_own_card_on_update` (`BEFORE UPDATE OF fixed_hours, standard_hours_per_day, employment_type,
+>   registration_status, hire_date, termination_date, day_cutoff … WHEN (OLD.admin_user_id IS NOT NULL OR NEW.admin_user_id IS NOT
+>   NULL)`). Fonksiyon önce yalnız
+>   **gerçekten değişen** korunan alana bakar (UPDATE'te `IS DISTINCT FROM OLD`, INSERT'te sütunun doğduğu değerden farklı); değişen
+>   yoksa geçirir. Sonra fail-closed: işaret de kaynak da yoksa, ikisi birlikteyse, kaynak `api`/`migration` dışındaysa, aktör `NEW.tenant_id`'de
+>   `status = 'active'` bir yönetici satırına çözülmüyorsa ve aktör `OLD`'un ya da `NEW`'in bağlı girişi olup sahip değilse 42501.
+>   `employee_pay_periods_belt_the_own_card`: `BEFORE INSERT OR UPDATE`, her yazmada aynı fail-closed kurallar; bağ ve aktörün rolü tek
+>   ifadede `FOR SHARE OF e` ile okunur; aktör `NEW.tenant_id`'ye bağlıdır (C'nin bağlamında C'nin sahibiyle KM'nin kişisine yazılan
+>   dönem reddedilir — `TestOwnCardBelt00132_ThePayPeriodsAreBeltedForEveryWriter`; bağı bağlama çeviren mutant ısırır). DELETE kolu yok (`tappa_app`'ın DELETE yetkisi yok). Kaynak iki değeri kabul eder: `/v1`
+>   koşucusunun `api`'si ve migration'ların `migration`'ı; bilinmeyen değer reddedilir.
+> - **Yazarlar yeniden sayıldı (ölçüldü).** Korunan sütunu yazan ürün ifadeleri: `SetEmployeeEmployment` (`db/queries/employeecard.sql`;
+>   `Staff.withCard` işaretli) ve `SetEmployeeDayCutoff` (`employees.sql`; **artık işaretli**: `SetCutoffCommand.Actor`, kişi düzeyinde
+>   işlemin ilk ifadesi `Actor.Mark`, aktör komutun işletmesi ve `ActorID`'si değilse `ErrNoCardActor`; diğer düzeyler korunan alan yazmaz
+>   ve aktör istemez). Panel oturumun doğrulanmış aktörünü geçirir (`internal/handler/daycutoff.go`, `Actor: id.Admin.Actor()`):
+>   `TestBusinessDayDB_APersonsCutoffIsWrittenWithTheSessionsActor` gerçek oturumla sahibin kendi bağlı satırına kişi düzeyinde yazar
+>   (iz satırı oturumun yöneticisini adlandırır); satır çıkarılınca basış 500'dür. `ErrNoCardActor` eşlenmedi (500 sorun sayfası —
+>   doğrulanmış oturumda olamaz). `termination_date`'in yazarı yok (M17-07). `CreateEmployee`/`CreateEmployeeFromAPI` korunan sütun ve bağ yazmaz
+>   (bağsız → `WHEN` yanlış). Tap ve aktivasyon yolu: `status`/`activated_at` (`invites.sql`'in aktivasyonu, kilidi `invitequeue.sql`'in
+>   `FOR SHARE`'i), deaktivasyon, taşıma, adres, dış referans, `/v1` upsert'ü — hiçbiri korunan sütun değil; kemer fonksiyonu her şeyi
+>   reddedecek şekilde değiştirildiğinde de geçtikleri ölçüldü (aktivasyon ürünün kendi ifadesiyle: `store.ConsumeInviteAndActivate`
+>   onaylı bir davette `tappa_app` olarak koşar, yani SET listesinin bir gün korunan bir sütunu yazması bu testi kırmızıya çevirir). Ödeme dönemi: yalnız `Staff.SetPayType`'ın üç ifadesi (işaretli); `/v1`,
+>   sandbox, seed ve migration yazmaz. Tanımcılar `employees`'e yazmaz. `test/fixtures/daycutoff.go`'nun yazdığı test çalışanı bağsızdır.
+> - **Seed.** Ölçüldü: seed bağ, ödeme dönemi ve korunan alan yazmaz; kemerin `WHEN`'i seed'in `employees` INSERT'lerini dışarıda tutar.
+>   Seçilen yol **seed'lenmiş sahibin aktörüdür** (kemer onu sıradan bir sahip gibi okur, özel kol gerekmez) ve bugün kurulacak bir şeyi
+>   yoktur; seçilmeyen yol (R5d'de adıyla bir seed istisnası) yoktur. `TestSeed_WritesNoLinkNoPayPeriodAndNoProtectedField` seed'in bu
+>   hâlini pinler: seed bir gün bunlardan birini yazarsa test kırmızıdır (kemer de reddeder) ve yol o gün kurulur.
+> - **Bakım yolu.** Redline R5d kaynak işaretini yalnız `/v1` koşucusuna ve migration'lara bırakır; runbook onu adlandıramaz. Elle düzeltme
+>   00126'nın yolunu izler: tek işlemde tek tetikleyiciyi kapat, yaz, aç, commit'ten önce `tgenabled = 'O'` ölç (`deploy/README.md`,
+>   *"M17-49"*; `TestOwnCardBelt00132_TheMaintenancePathDisablesOneTriggerAndChecksItIsBack`). `ALTER TABLE … DISABLE TRIGGER` commit'e
+>   dek SHARE ROW EXCLUSIVE alır (ölçüldü: okuma, `FOR SHARE`, `FOR KEY SHARE` geçer; `UPDATE` bekler); runbook'un iki cümlesi (bu
+>   kartın ve 00126'nın bölümü) ACCESS EXCLUSIVE diyordu, düzeltildi.
+> - **T148-2.** `policy.Context.SubjectEmployeeID` → `SubjectAdminID` (kaydın çalışan satırının bağlı olduğu giriş; aynı id uzayı).
+>   `sys:no-self-review` yalnız `ReviewerID == SubjectAdminID` iken ve rol (`actor:role`) `owner` değilken ateşler; rol yoksa ya da
+>   string değilse ateşler (fail-closed). Guardrail sayısı ve `sys:` sınıfı aynı; Rules ekranının planlı basamağı M17-51'e (T148-6) kalır.
+> - **🔴 Sapma — `self_decided` damgası bu kartta yazılmadı.** Kabul listesindeki *"bağlı sahibin kendi eş mekân manuel kaydı `ok` doğuyor
+>   ve audit `detail`'i `self_decided: true` taşıyor"* maddesinin DB yarısı (kayıt `ok` geçer) ölçüldü
+>   (`TestSelfDecisions00133_HoldingManualRecords`). Damga ise alanın iz satırının `detail`'idir (ADR 0037 §4 tablosu, §10 T148-3:
+>   *"`review`, `claim`, `manual`: … `self_decided`"*); doğrudan ifade iz satırı yazmaz, tetikleyiciye ikinci bir audit yazarı eklemek
+>   M17-50'nin alan satırıyla ikiz satır doğururdu. M17-50'nin kabul kriteri aynı maddeyi alan katmanında taşır (aşağıdaki devir).
+> - **Bağ yokken davranış.** Tek görünür fark: her manuel satırın `entered_by`'ı bu işletmenin aktif yönetici satırı olmalı (ürün yolu
+>   zaten böyle yazar). Başka paketlerin test fikstürleri buna göre düzeltildi (manuel satır aktif bir sahip adlandırır; eş mekânda
+>   `flag` manuel satırı artık doğmaz — `TestSitePunches_OutcomeMappingIsTotal`'ın iki manuel `flag` hücresi reddi bekler,
+>   `TestHoldingCheck_ChannelRules` CHECK'leri kapıyla birlikte manuel tetikleyiciyi de kapatarak ölçer); eski Down'ları HEAD'de tek
+>   başına koşan testler (00064, 00124) önce 00132'nin Down'ını koşar (kemerin `UPDATE OF` listesi o sütunlara bağlıdır); kimlik
+>   yürüyüşleri bağları işlem içinde kenara alır (`managerLinkSetAsideSQL`); `aiLaterSkips`'e 00131 (ve `admin_user_id` sütun adına
+>   adlandırılmış istisna), `opAtVersionSkips`'e 00129–00133.
+>
+> **Devir — M17-50'ye.** (1) Hata eşleme constraint adlarıyla: manuel tetikleyicinin altı adı ve `manual_review_needs_head_office` bugün
+> 500'dür; talep onayının manuel satırındaki ret de. (2) `self_decided: true` damgası (sahibin üç yolda kendi kaydı) alan iz satırına
+> yazılır. (3) Dört göz ve talep onayının sahip/merkez kemeri 00133'ün gövdelerinin üstüne `CREATE OR REPLACE` ile yazılır; manuel
+> tetikleyicinin sonraki tanımı da orada. (4) **Deploy'dan önce:** canlanan ve yeniden davet edilen yöneticiler `scope_mode =
+> 'locations'` olur (00122'nin tetikleyicisi, `unlinked_at` NOT NULL → NULL: 00072, 00077, 00085'in yolları) ve kapsam satırı olmadan
+> doğar; onların sıradan manuel girişi (`ok`) `manual_record_ok_writer`'a, talep onayı da onayın manuel satırında aynı kola takılır —
+> **bugün 500**. M17-50 bunu deploy'dan önce cümleye ya da `flag` yoluna çevirir. (5) Şube yöneticisinin başkasının talebini **reddi**
+> bugün geçer (kayıt yok; talep fonksiyonu kip okumaz) — kartın #7 → (a) kuralı. (6) **Tap kaydının incelemesi** karar verenin üyeliğini
+> ve durumunu okumaz (yalnız manuel kayıt kolu `status = 'active'` ve NULL rolü reddeder): M17-50'nin `CREATE OR REPLACE`'i **her**
+> inceleme için `a.status = 'active'` + NULL rol reddi ekler; `reviewer_id`'ye `admin_users (id, tenant_id)` bileşik anahtarı ayrıca
+> düşünülür (backlog adayı; tarihsel satırlar `NOT VALID` + ayrı `VALIDATE` ister).
+> **Devir — M17-51'e.** Bağın iki yazarı `tappa_app`'ın tablo düzeyi yetkisiyle yazar; eklemede taşıma korunan alan yazmadığı için kemerden
+> geçer (ölçüldü); bağın aktörlü audit satırını uygulama ayrıca yazar (DB satırı `actor_id` NULL). (a) **Kabul edilmiş bedel (ADR 0037
+> §5):** "bağı çöz → düzenle/karar ver → yeniden bağla" dizisi kemerden ve bütün denetimlerden geçer (bağsız satır kemere girmez;
+> her adım ayrı ifadedir) — bağ ekranının sahip kapısı ve iz satırı onu görünür kılar, DB engellemez. (b) Bağın yazarlarını süzen tarama
+> testi **ilk bağ yazarıyla birlikte ya da ondan önce** gelir. (c) **Öneri (karar M17-51'in):** 00126 biçiminde bir DB kemeri —
+> `BEFORE UPDATE OF admin_user_id` tetikleyicisi, aktör `NEW.tenant_id`'nin aktif bir sahibine (`resolve_admin_owners_by_tenant`)
+> çözülmüyorsa reddeder; eklemede taşıma (`CreateEmployee`'nin bağlı doğurduğu satır) serbest kalır. **Devir — M17-06/M17-28/M17-07'ye.**
+> Kart alanlarının ve kişinin gün dönümünün alan kapısı onlarındır; bugün kemerin reddi (42501) bu yollarda 500'dür. M17-07'nin
+> `termination_date` yazımı SET listesinde olmalıdır (`UPDATE OF` başka bir BEFORE tetikleyicisinin değiştirdiği sütunu görmez).
+
 > **Devir notu (2026-12-10, M17-03 denetiminden; orkestratör kararıyla düzeltildi, 2026-12-10).** Öz-kart kemerinin simetriği olan
 > kip/kapsam tetikleyicisi (aktör `resolve_admin_owners_by_tenant` kümesinde değilse — `admin_users` kolunda ayrıca aktör hedefin
 > kendisiyse — `locations` → `all` ve kapsam satırı INSERT'i reddedilir) **bu kartta yazılmaz; sahibi M17-05'tir** (orkestratör kararı 2026-12-10: aktör işaretini M17-05 kurar ve M17-05
@@ -851,7 +966,7 @@ sütununu okuyan iki kemer, holding öz-kayıt reddi (#6) ve holding `flag` redd
     - `tappa_check_transaction_review` manuel satırda karar verenden `role = 'owner'` **ya da** `scope_mode = 'all'` ister.
     - Kanal ayrımı ve dört göz M17-50'dedir; aynı tetikleyicinin sonraki tanımı orada yazılır.
   - **M17 eki — öz-kart kemeri:** `employees`'te **iki** tetikleyici ve ödeme dönemi tablosunda bir tetikleyici; korunan
-    sütunlar M17-05'in öz-kart sütunlarıdır.
+    sütunlar M17-05'in öz-kart sütunlarıdır ve `standard_hours_per_day` (kullanıcı kararı 2026-12-12).
     - Aktörü M17-05'in işlem yerel işaretinden okur. Aktör bağlı yöneticinin kendi satırıysa ve aktör sahip değilse reddeder.
     - Ret koşulları (fail-closed):
       - aktör de işaret de yoksa;
@@ -925,6 +1040,22 @@ sütununu okuyan iki kemer, holding öz-kayıt reddi (#6) ve holding `flag` redd
   manuel kanalda, öz-kart tetikleyicileri yalnız bağlı satırda ve korunan sütunlarda koşar.
 
 ## M17-50 — Manuel `flag` yazıcıları, kanal ayrımı, dört göz ve talep onayı (ADR 0037 T148-3 + Ç2)
+
+> **Devir notu (2026-12-12, M17-49'dan).** DB kemeri yerinde (00133): manuel tetikleyicinin retleri `CONSTRAINT` adlarıyla
+> (`manual_record_writer`, `manual_record_self_site`, `manual_record_branch_site`, `manual_record_site_pending`,
+> `manual_record_ok_writer`, `manual_record_self_ok`) ve inceleme tetikleyicisinin manuel kemeri `manual_review_needs_head_office` —
+> bugün alanda eşlenmez (500; talep onayının manuel satırındaki ret de); **hata eşleme bu karttadır** ve adla yapılır. Bağlı yöneticinin
+> öz-incelemesi `self-review forbidden …`, öz-talep reddi `… the decider is the claimant …` önekini taşır: bugünkü eşleme onları
+> `ErrSelfReview` / `ErrSelfDecision`'a düşürür. **Deploy'dan önce kapatılacak üç açık** (M17-49'un devri, ayrıntısı orada):
+> (a) canlanan ve yeniden davet edilen yöneticiler `scope_mode = 'locations'` olur (00122; 00072/00077/00085'in `unlinked_at = NULL`
+> yolları) — sıradan manuel girişleri `manual_record_ok_writer`'a, talep onayları onayın manuel satırında aynı kola takılır, bugün
+> 500; bu kart onları cümleye ya da `flag` yoluna çevirir. (b) Şube yöneticisinin talep **reddi** bugün geçer. (c) Tap kaydının
+> incelemesi karar verenin üyeliğini ve durumunu okumaz: bu kartın `CREATE OR REPLACE`'i her inceleme için `a.status = 'active'` + NULL
+> rol reddi ekler; `reviewer_id`'ye bileşik anahtar ayrıca düşünülür (backlog).
+> **`self_decided: true` damgası DB'de yazılmaz**: sahibin üç yolda kendi kaydının iz satırına bu kart yazar (M17-49'un kabul listesindeki
+> holding maddesinin damga yarısı buraya taşındı). Dört göz ve talep onayının sahip/merkez kemeri 00133'ün gövdelerinin üstüne yeni bir
+> migration'da `CREATE OR REPLACE` ile yazılır; 00133'ün Down'ı 00005/00068 gövdelerine döner. Manuel satırın `entered_by`'ı her zaman
+> aktif bir yönetici satırıdır (tetikleyici aksini reddeder); eş mekânda `flag` manuel satır DB'de doğmaz.
 
 - **Bağımlılık:** M17-03 (matris), M17-49 (aynı deploy)
 - **Kırmızı çizgi:** §4.3, §4.5, §4.6 (bekleyen manuel kayıt kaybolmaz, kuyrukta bekler), §5 (*"Manuel kayıt"*)
@@ -1075,6 +1206,17 @@ yeni tanımı), `internal/domain/manual`, `internal/domain/claim`, `internal/dom
 
 ## M17-51 — Bağ ekranı ve ADR 0037'nin kapanışı (T148-4/6)
 
+> **Devir notu (2026-12-12, M17-49'dan).** `employees.admin_user_id` `tappa_app`'ın tablo düzeyi yetkisiyle yazılır (sütun listesi yok —
+> ADR 0037 §4); bugün hiçbir ürün ifadesi yazmaz, **iki pinli yazar ve tarama testi bu karttadır**. Her değişim DB'de bir `audit_log` satırı
+> bırakır (`employee.manager_link_changed`, `detail = {"from","to"}`, `actor_id` NULL); aktörlü satırı uygulama ayrıca yazar. Eklemede
+> taşıma (yeni satır bağlı doğar, korunan alan yazılmaz) öz-kart kemerinden geçer (ölçüldü: `TestOwnCardBelt00132_ALinkedManagerCannotChangeTheirOwnFields`'in
+> son kontrolü). Bağlı yöneticinin "bağı çöz + korunan alanı düzenle"si tek ifadede reddedilir; yalnız bağı çözmek korunan yazma değildir —
+> bağ ekranının sahip kapısı bu karttadır. Kısmi indeks `employees_tenant_admin_user_idx (tenant_id, admin_user_id) WHERE admin_user_id IS
+> NOT NULL` "bu girişe bağlı satır" okumalarına hizmet eder. **Kabul edilmiş bedel (ADR 0037 §5):** ayrı ifadelerle "bağı çöz →
+> düzenle/karar ver → yeniden bağla" kemerden ve bütün denetimlerden geçer. **Tarama testi ilk bağ yazarıyla birlikte ya da ondan önce**
+> gelir. **Öneri (karar bu kartın):** 00126 biçiminde DB kemeri — `BEFORE UPDATE OF admin_user_id`, aktör `NEW.tenant_id`'nin aktif bir
+> sahibine (`resolve_admin_owners_by_tenant`) çözülmüyorsa ret; eklemede taşıma serbest.
+
 - **Bağımlılık:** M17-49, M17-50
 - **Kırmızı çizgi:** §4.5, §4.6 · CLAUDE.md §9 değil (panel)
 - **Araç:** yapıcı · skill `tappa-brand` · **Mercek: iki**
@@ -1105,8 +1247,9 @@ belgelere yazmak.
   4. iptal (M17-29);
   5. kişi düzeyinde iş günü yazması (M17-28);
   6. izin kararı (M17-22);
-  7. bağlı yöneticinin kendi kart alanlarını yazamaması: `fixed_hours`, ödeme tipi dönemleri, istihdam tipi, kayıt durumu,
-     `hire_date`, `termination_date` ve kendi `employees.day_cutoff`'u (M17-05, M17-06, M17-28; kemer M17-49). Gerekçe: bunlar fazla mesaiyi, uygunluğu ya da geçmişin yeniden
+  7. bağlı yöneticinin kendi kart alanlarını yazamaması: `fixed_hours`, `standard_hours_per_day` (kullanıcı kararı 2026-12-12),
+     ödeme tipi dönemleri, istihdam tipi, kayıt durumu, `hire_date`, `termination_date` ve kendi `employees.day_cutoff`'u (M17-05,
+     M17-06, M17-28; kemer M17-49). Gerekçe: bunlar fazla mesaiyi, uygunluğu, izin gününün değerini ya da geçmişin yeniden
      kovalanmasını değiştirir.
 
   Holding öz-kaydı sapması (#6 → (a)) ADR 0037'nin §13 notunda zaten yazılı (M17-01, 2026-12-09); bu kartın notu ona atıf
@@ -1497,8 +1640,11 @@ tutarı yoktur (Ç6).
   Mutasyon: CSV yazıcısının ya da bir ledger sorgusunun tabloyu anması testi kırmızıya döndürüyor.
 - `DO` bloğu iki rol için ayrı ayrı var. Rolleri olan geçici bir veritabanında migration'dan sonra iki rolün tabloda **hiçbir**
   yetkisi olmadığı ölçüldü (`has_table_privilege`, SELECT/INSERT/UPDATE/DELETE). Rolsüz dev'de blok hatasız geçiyor.
-- **Öz-kart alanları (ADR 0037 kalıbı).** Bağlı yönetici kendi çalışan satırında şu alanları yazamaz: `fixed_hours`, ödeme tipi
-  dönemleri, istihdam tipi, kayıt durumu, `hire_date`, `termination_date`, `employees.day_cutoff`.
+- **Öz-kart alanları (ADR 0037 kalıbı).** Bağlı yönetici kendi çalışan satırında şu alanları yazamaz: `fixed_hours`,
+  `standard_hours_per_day`, ödeme tipi dönemleri, istihdam tipi, kayıt durumu, `hire_date`, `termination_date`,
+  `employees.day_cutoff`.
+  - `standard_hours_per_day` listeye **kullanıcı kararıyla (2026-12-12)** M17-49'da eklendi: `fixed_hours` 0 iken izin gününün
+    değeri (`workweek.Contract.LeaveDayMinutes`) ona düşer. `default_pay_type` listede değildir.
   - `hire_date` ve `termination_date` da listededir: istihdam penceresi kısmi haftayı, kısmi hafta "kesinti yok"u, o da fazla
     mesaiyi belirler.
   - Bu kart alanları ve **aktör işaretini** kurar.
@@ -1675,8 +1821,8 @@ buna dahildir.
   - kapsam dışı kişinin kartı açılmıyor (var olmayanla aynı cevap);
   - şube yöneticisi düzenleme, taşıma ve arşiv düğmelerini görmüyor, POST'u reddediliyor;
   - *probation* çapraz kuralı sunucuda zorlanıyor;
-  - bağlı yönetici kendi kartında `fixed_hours`, ödeme tipi, istihdam tipi, kayıt durumu, işe giriş ve çıkış tarihi ve kendi iş
-    günü kesimi alanlarını düzenleyemiyor. Form alanları salt okunur, POST reddediliyor; M17-49'un tetikleyicisi ikinci katman.
+  - bağlı yönetici kendi kartında `fixed_hours`, standart gün saati (`standard_hours_per_day`, kullanıcı kararı 2026-12-12),
+    ödeme tipi, istihdam tipi, kayıt durumu, işe giriş ve çıkış tarihi ve kendi iş günü kesimi alanlarını düzenleyemiyor. Form alanları salt okunur, POST reddediliyor; M17-49'un tetikleyicisi ikinci katman.
     Sahip `self_decided` damgasıyla düzenleyebiliyor.
 - Dizinin durum süzgeci sunucuda çalışıyor. Sayaçlar süzülmüş kümeden hesaplanıyor.
 - Kişisel alanlar HTML'de yalnız yetkili görünümde var. Log ve audit'te değer yok.

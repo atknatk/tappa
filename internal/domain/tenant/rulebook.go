@@ -955,8 +955,9 @@ const (
 // guardsWords says whether g guards taps or the panel, by asking g's own Match.
 //
 // A guarantee guards THE PANEL when it fires on ONE synthetic probe: an action other
-// than tap:record, with ReviewerID == SubjectEmployeeID and no tag, session, channel or
-// tap key at all. Every tap guarantee shipped today reads one of those tap facts and
+// than tap:record, with ReviewerID == SubjectAdminID (a linked self-decision with no
+// role -- M17-49, T148-2: sys:no-self-review fires on it, fail-closed) and no tag,
+// session, channel or tap key at all. Every tap guarantee shipped today reads one of those tap facts and
 // stays silent on it; the two panel guarantees fire on it. That is all the probe
 // tests: a future guarantee keyed on some OTHER panel fact would read as "taps" here,
 // so TestGuardrailGuards_ReCheckedWhenTheShippedSetChanges pins today's sid set and
@@ -971,7 +972,7 @@ func guardsWords(g policy.Guardrail) string {
 		if a == policy.ActionTapRecord {
 			continue
 		}
-		if g.Match(policy.Context{Action: a, ReviewerID: &same, SubjectEmployeeID: &same}) {
+		if g.Match(policy.Context{Action: a, ReviewerID: &same, SubjectAdminID: &same}) {
 			return GuardsPanel
 		}
 	}

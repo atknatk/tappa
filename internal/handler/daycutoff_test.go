@@ -223,6 +223,12 @@ func TestBusinessDay_TheFirstPressWritesNothingAndTheConfirmedOneWritesOnce(t *t
 		got.SubjectID != venue || got.Value == nil || *got.Value != 5*time.Hour {
 		t.Fatalf("Set got %+v", got)
 	}
+	// M17-49: the command carries the session's own adminauth.Actor (a person's cutoff is a protected card
+	// field; the domain marks the write with it). This double's session is hand-built, so its Actor is the
+	// zero one -- the value is measured end to end in TestBusinessDayDB_APersonsCutoffIsWrittenWithTheSessionsActor.
+	if _, ok := got.Actor.(adminauth.Actor); !ok {
+		t.Fatalf("Set got no session actor (%T)", got.Actor)
+	}
 	// The cookie was cleared on the way in: the same form again is refused and writes nothing.
 	rec = b.do(http.MethodPost, businessDayApplyHref, form)
 	if !strings.Contains(rec.Header().Get("Location"), "day=confirm-required") {

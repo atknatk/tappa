@@ -1116,7 +1116,7 @@ func TestCheckinDB_ManualChannelRefusesAMissingAuthor(t *testing.T) {
 
 	// POSITIVE CONTROL: with an author it is accepted, so the refusal above is
 	// about entered_by and not about the manual channel being unsupported.
-	author := uuid.New()
+	author := seedManualWriter(t, h.data, h.tenantID, uuid.New()) // 00133 (M17-49): an active login of the business
 	if _, err := svc.Record(context.Background(), checkinRequestForTest(h, tap.ChannelManual, &author)); err != nil {
 		t.Fatalf("a manual record WITH an author was refused: %v", err)
 	}
@@ -1964,11 +1964,12 @@ func (h *tapHarness) seedAgedRecord(t *testing.T, employeeID uuid.UUID, age time
 // in for a capability the product lacks any more.
 func (h *tapHarness) seedRecordWithSplitClocks(t *testing.T, employeeID uuid.UUID, occurredAgo, createdAgo time.Duration, channel, direction string) {
 	t.Helper()
+	var enteredBy *uuid.UUID // a manual row names who entered it: an active login of the business (00133, M17-49)
+	if channel == "manual" {
+		writer := seedManualWriter(t, h.data, h.tenantID, uuid.New())
+		enteredBy = &writer
+	}
 	err := ownerTenantTx(t, h.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		enteredBy := &employeeID // a manual row must name who entered it
-		if channel != "manual" {
-			enteredBy = nil
-		}
 		_, e := tx.Exec(ctx,
 			`INSERT INTO transactions (tenant_id, employee_id, location_id, tag_uid, type,
 			                           occurred_at, created_at, verdict, channel, trust, entered_by)

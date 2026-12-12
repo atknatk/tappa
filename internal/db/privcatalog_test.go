@@ -277,7 +277,13 @@ SELECT line FROM (
 // column, INSERT six -- never id, source or created_at --, no UPDATE, DELETE or TRUNCATE; no other role) and
 // its INVOKER actor-check trigger function (execute=-); 00128 -- M17-10 -- added admin_preferences (the RLS
 // five: tappa_app SELECT every column, INSERT four -- never updated_at --, UPDATE (value) alone, no DELETE; no
-// other role) and its INVOKER clock trigger function (execute=-)
+// other role) and its INVOKER clock trigger function (execute=-); 00129-00133 -- M17-49, ADR 0037 T148-1 --
+// add employees.admin_user_id, which tappa_app's table-level grant already covers (no line moves: ADR 0037
+// §4 chose no column list) and no other role reaches, and four INVOKER trigger functions (execute=- each):
+// the link's trail (employees_record_the_manager_link), the self-card belt on employees
+// (employees_belt_the_own_card) and on employee_pay_periods (employee_pay_periods_belt_the_own_card), and the
+// manual record's check (tappa_check_manual_transaction); 00133 redefines tappa_check_transaction_review and
+// tappa_check_punch_claim_decision with CREATE OR REPLACE and REVOKEs them again (their lines do not move)
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -512,7 +518,10 @@ function admin_users_widening_needs_an_owner() owner=tappa_owner definer=false e
 function api_keys_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_devices_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_request_nonces_consumption_is_one_way() owner=tappa_owner definer=false execute=-
+function employee_pay_periods_belt_the_own_card() owner=tappa_owner definer=false execute=-
 function employee_unit_assignments_name_the_actor() owner=tappa_owner definer=false execute=-
+function employees_belt_the_own_card() owner=tappa_owner definer=false execute=-
+function employees_record_the_manager_link() owner=tappa_owner definer=false execute=-
 function feed_open_counter() owner=tappa_feedwriter definer=true execute=tappa_feedwriter
 function holding_advance_tag_counter(character,integer) owner=tappa_holdingdefiner definer=true execute=tappa_app,tappa_holdingdefiner
 function holding_directory(timestamp with time zone,uuid) owner=tappa_holdingdefiner definer=true execute=tappa_app,tappa_holdingdefiner
@@ -614,6 +623,7 @@ function resolve_tag_by_uid(character) owner=tappa_resolver definer=true execute
 function sessions_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function tappa_audit_at_is_the_wall_clock() owner=tappa_owner definer=false execute=-
 function tappa_billing_amount_due(boolean,numeric,integer) owner=tappa_owner definer=false execute=tappa_app,tappa_opdefiner
+function tappa_check_manual_transaction() owner=tappa_owner definer=false execute=-
 function tappa_check_punch_claim() owner=tappa_owner definer=false execute=-
 function tappa_check_punch_claim_decision() owner=tappa_owner definer=false execute=-
 function tappa_check_transaction_review() owner=tappa_owner definer=false execute=-

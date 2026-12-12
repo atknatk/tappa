@@ -156,10 +156,16 @@ type Context struct {
 	// person has no previous tap, so sys:person-debounce never fires on a first
 	// tap.
 	SecondsSincePersonLastTap *float64
-	// ReviewerID and SubjectEmployeeID drive sys:no-self-review: an actor may not
-	// approve a transaction that is their own. Both nil for a non-review request.
-	ReviewerID        *uuid.UUID
-	SubjectEmployeeID *uuid.UUID
+	// ReviewerID and SubjectAdminID drive sys:no-self-review: a linked manager may not
+	// decide a record that is their own (ADR 0037 §4, T148-2). ReviewerID is the deciding
+	// login (admin_users.id); SubjectAdminID is the login the record's employee row is
+	// LINKED to (employees.admin_user_id, migration 00129) -- the same id space, so the
+	// two compare. Before M17-49 the second was the record's employees.id, an id of
+	// another table that no reviewer could ever equal (ADR 0037 §1.1). The deciding
+	// login's role is Keys[CtxActorRole]. Both nil for a non-review request, and
+	// SubjectAdminID nil for an unlinked employee row: no link, no self-decision to see.
+	ReviewerID     *uuid.UUID
+	SubjectAdminID *uuid.UUID
 }
 
 // Guardrail is one code-embedded, immutable system rule (ADR 0004 §4-§5). It is

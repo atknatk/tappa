@@ -34,6 +34,9 @@
   doldurma (M17-02 ertelendi), panel satırını doğrulanmış aktöre bağlayan tetikleyici ve geçmişte görünen birimin silinemezliği.
 - **M17-10 uygulama notu (2026-12-12).** En sonda: üyelik başına tercih tablosu, okuyucunun kapsamla kesişmesinin izin matrisi
   olması ve varsayılanın tanımı; tercih bir yetki değildir.
+- **M17-49 uygulama notu (2026-12-12).** En sonda: yönetici ↔ çalışan bağı (`employees.admin_user_id`), bağ izi, öz-kart kemeri, öz-karar
+  retleri ve manuel satırın DB kemeri (ADR 0037 T148-1/2); `self_decided` damgası M17-50'ye devredildi; **kullanıcı kararı 2026-12-12:**
+  `standard_hours_per_day` öz-kart alanları listesine eklendi.
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
@@ -658,8 +661,9 @@ Q60–Q83 aralığındadır; eşleme plan *Açık sorular* tablosundadır.
     4. iptal;
     5. kişi düzeyinde iş günü yazması;
     6. izin kararı;
-    7. bağlı yöneticinin kendi kart alanlarını yazamaması: `fixed_hours`, ödeme tipi dönemleri, istihdam tipi, kayıt durumu,
-       `hire_date`, `termination_date`, `employees.day_cutoff`. Bunlar fazla mesaiyi, uygunluğu ya da geçmişin yeniden kovalanmasını değiştirir.
+    7. bağlı yöneticinin kendi kart alanlarını yazamaması: `fixed_hours`, `standard_hours_per_day` (kullanıcı kararı 2026-12-12),
+       ödeme tipi dönemleri, istihdam tipi, kayıt durumu, `hire_date`, `termination_date`, `employees.day_cutoff`. Bunlar fazla
+       mesaiyi, uygunluğu, izin gününün değerini ya da geçmişin yeniden kovalanmasını değiştirir.
   - **Açık konu 16 ve 17 cevaplandı (kullanıcı kararı 2026-12-09).** ADR 0037 §10 M17-49…M17-51'e uygulanır. Eş mekândaki öz
     kayıt girilemez (açık konu 16 → (a)); bu, ADR 0037 §9 soru 2 (a)'nın holding alt kümesinde kullanıcı onaylı, daha sıkı bir
     sapmadır. ADR 0037'nin sonuna tarihli not düşüldü (2026-12-09); kalıbın genişlemesini anlatan not yine M17-51'indir.
@@ -918,3 +922,44 @@ uygulamanın keskinleştirdiği yerler (ayrıntı ve testler: plan M17-10'un tar
    dar); üyelik anahtarı `ON DELETE RESTRICT`, birim değerin içinde bir id'dir (FK değil: tercih geçmiş değildir, silmeyi durdurmaz).
    Kişisel veri yoktur — tablonun tek yazarı Go yazıcısı kaldıkça (veritabanı yalnız anahtar kümesini, nesne türünü ve boyutu
    sınar); üretimin iki ops rolü geri alınmaz (M17-03 notu madde 4'ün gerekçesi). `Down` tabloyu düşürür.
+
+## M17-49 uygulama notu (2026-12-12)
+
+Uygulama: `db/migrations/00129_link_manager_logins_to_employees.sql`, `00130_validate_the_manager_link.sql`,
+`00131_index_the_manager_link.sql`, `00132_trail_the_manager_link_and_belt_the_own_card.sql`, `00133_refuse_self_decisions.sql`,
+`internal/policy` (`sys:no-self-review`), `internal/domain/tenant/daycutoff.go`. ADR 0037'nin gövdesi (§4) ve Ç2 değişmedi; uygulamanın
+keskinleştirdiği yerler (ayrıntı, ölçümler ve testler: plan M17-49'un tarihli bloğu):
+
+1. **Bağ ve yetkisi.** `employees.admin_user_id uuid NULL`, `(admin_user_id, tenant_id) → admin_users (id, tenant_id) ON DELETE RESTRICT`
+   (çapraz tenant bağını anahtar reddeder), `NOT VALID` + ayrı `VALIDATE`, `CONCURRENTLY` kısmi indeks. `tappa_app` sütunu `00003`'ün
+   tablo düzeyi yetkisiyle okur ve yazar: sütun düzeyi REVOKE bunu daraltamaz ve ADR 0037 §4 sütun listesini reddetti. Ürünün diğer
+   rolleri ve PUBLIC sütuna erişmez (Up sınar). Her değişim `audit_log`'da `actor_id` NULL bir satır bırakır (iki AFTER tetikleyici).
+2. **Öz-karar retleri.** İnceleme ve talep kararı tetikleyicileri bağlı yöneticinin (sahip değil) kendi kaydına kararını — onay ve ret —
+   reddeder; bağ ve karar verenin üyeliği tek ifadede, çalışan satırı `FOR SHARE` ile okunur. Manuel satıra karar **aktif** bir sahip ya
+   da aktif `all` kipli yönetici ister (çözülmeyen, rolü NULL ya da pasif karar veren reddedilir); tap kaydının incelemesi değişmez —
+   karar verenin üyeliğini ve durumunu okumaz (M17-50'ye devir). Mesajlar alanın bugünkü eşleme öneklerini taşır: öz-inceleme reddi
+   `ErrSelfReview`, öz-talep reddinin reddi `ErrSelfDecision` olur; talep onayının (onayın manuel satırında) ve manuel INSERT'in retleri
+   ile manuel kayda incelemenin reddi M17-50'ye kadar 500'dür. Şube yöneticisinin başkasının talebini reddi bugün geçer (M17-50).
+3. **Manuel satırın kemeri** (`WHEN (NEW.channel = 'manual')`, tap kanalları fonksiyona girmez — ölçüldü): `entered_by` bu işletmenin
+   aktif yönetici satırı olmalı (pozitif kuralın kökü); bağlı yöneticinin öz kaydı eş mekânda hiç (`ok`/`flag`), kendi işletmesinde
+   `ok` olarak yazılamaz; `locations` kipli yazan eş mekânda yazamaz ve `ok` yazamaz; eş mekânda `flag` manuel satırı kimse yazamaz.
+   Her ret kendi `CONSTRAINT` adını taşır (alan eşlemesi M17-50'de adla yapılır). Bağlı sahip her kolu geçer. `WHEN` kaybolsa da
+   fonksiyon manuel olmayan satırı atlar, reddetmez (§4.6). Canlanan ve yeniden davet edilen yöneticiler `locations` kipine düşer
+   (00122) ve sıradan `ok` girişleri `manual_record_ok_writer`'a takılır — M17-50 bunu deploy'dan önce kapatır.
+4. **Öz-kart kemeri** (Ç'nin *"öz-kart alanları"*, M17-05'in listesi ve **kullanıcı kararı 2026-12-12** ile `standard_hours_per_day`:
+   `fixed_hours` 0 iken izin gününün değeri ona düşer — `workweek.Contract.LeaveDayMinutes`; `default_pay_type` listede değil): bağlı
+   yönetici kendi `fixed_hours`, `standard_hours_per_day`, `employment_type`, `registration_status`, `hire_date`, `termination_date`,
+   `day_cutoff` alanlarını ve ödeme dönemlerini yazamaz; sahip yazar.
+   Fail-closed (işaret yok, ikisi birden, bilinmeyen kaynak, aktör `NEW.tenant_id`'de aktif bir yönetici satırı değil). Yalnız gerçekten
+   değişen alan sayılır. Aktör işaretinin bir **atıf** olduğu (Q84) ve kemerin ele geçirilmiş `tappa_app`'a değil unutulmuş bir kapıya
+   karşı olduğu (ADR 0037 §5) aynen geçerlidir. Kişinin gün dönümü yazarı artık işaretlidir.
+5. **Seed** kemerin gördüğü bir yazar değildir (ölçüldü, testle pinli); seçilen yol seed'lenmiş sahibin aktörüdür ve bugün kurulacak bir
+   şeyi yoktur; R5d'ye seed istisnası eklenmedi.
+6. **`sys:no-self-review` (T148-2).** `Context.SubjectAdminID` (kaydın çalışan satırının bağlı olduğu giriş); `actor:role` sahip değilse ya
+   da yoksa ateşler. Guardrail sayısı ve `sys:` sınıfı değişmedi.
+7. **Sapma (adlandırılmış).** `self_decided: true` damgası DB'de yazılmaz; alanın iz satırına M17-50 yazar (ADR 0037 §10 T148-3).
+8. **Bağın kabul edilmiş bedeli ve M17-51'e öneri.** Ayrı ifadelerle "bağı çöz → düzenle/karar ver → yeniden bağla" kemerden ve bütün
+   denetimlerden geçer (ADR 0037 §5'in kabul edilmiş bedeli). Bağ yazarlarının tarama testi ilk bağ yazarıyla birlikte ya da önce gelir;
+   00126 biçiminde bir `BEFORE UPDATE OF admin_user_id` kemeri (aktör `NEW.tenant_id`'nin aktif sahibi değilse ret, eklemede taşıma
+   serbest) M17-51'e öneri olarak yazıldı; karar onundur.
+

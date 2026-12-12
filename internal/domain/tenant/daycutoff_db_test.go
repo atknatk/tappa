@@ -140,7 +140,7 @@ func (f *cutoffFixture) set(level CutoffLevel, subject uuid.UUID, value *time.Du
 	if err != nil {
 		return CutoffChange{}, err
 	}
-	return f.cutoffs.Set(context.Background(), SetCutoffCommand{TenantID: f.tenant, ActorID: f.actor, Level: level, SubjectID: subject, Value: value, ExpectedVersion: v})
+	return f.cutoffs.Set(context.Background(), SetCutoffCommand{TenantID: f.tenant, ActorID: f.actor, Actor: newTestCardActor(f.tenant, f.actor), Level: level, SubjectID: subject, Value: value, ExpectedVersion: v})
 }
 
 func (f *cutoffFixture) review(level CutoffLevel, subject uuid.UUID, value *time.Duration, now time.Time) CutoffReview {
@@ -734,7 +734,7 @@ func TestDayCutoffDB_TwoConfirmationsOfOneVersionWriteOnce(t *testing.T) {
 		done.Add(1)
 		go func(i int, v *time.Duration) {
 			defer done.Done()
-			_, errs[i] = f.cutoffs.Set(context.Background(), SetCutoffCommand{TenantID: f.tenant, ActorID: f.actor,
+			_, errs[i] = f.cutoffs.Set(context.Background(), SetCutoffCommand{TenantID: f.tenant, ActorID: f.actor, Actor: newTestCardActor(f.tenant, f.actor),
 				Level: CutoffBranch, SubjectID: sliema, Value: v, ExpectedVersion: reviewed})
 		}(i, v)
 	}
@@ -755,11 +755,11 @@ func TestDayCutoffDB_TwoConfirmationsOfOneVersionWriteOnce(t *testing.T) {
 	if wrote != 1 || stale != 1 || len(rows) != 1 || !strings.Contains(rows[0], `"from": ""`) {
 		t.Fatalf("wrote %d, stale %d, trail %v -- want one write from inherit and one confirm-stale", wrote, stale, rows)
 	}
-	if _, err := f.cutoffs.Set(context.Background(), SetCutoffCommand{TenantID: f.tenant, ActorID: f.actor,
+	if _, err := f.cutoffs.Set(context.Background(), SetCutoffCommand{TenantID: f.tenant, ActorID: f.actor, Actor: newTestCardActor(f.tenant, f.actor),
 		Level: CutoffBranch, SubjectID: sliema, Value: dur(8, 0), ExpectedVersion: reviewed}); !errors.Is(err, ErrDayCutoffStale) {
 		t.Fatalf("the old version after a write: %v, want ErrDayCutoffStale", err)
 	}
-	if _, err := f.cutoffs.Set(context.Background(), SetCutoffCommand{TenantID: f.tenant, ActorID: f.actor,
+	if _, err := f.cutoffs.Set(context.Background(), SetCutoffCommand{TenantID: f.tenant, ActorID: f.actor, Actor: newTestCardActor(f.tenant, f.actor),
 		Level: CutoffBranch, SubjectID: sliema, Value: dur(8, 0)}); err == nil {
 		t.Fatal("a write with no reviewed version went through")
 	}

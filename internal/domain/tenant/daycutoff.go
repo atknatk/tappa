@@ -447,8 +447,14 @@ type CutoffReviewCommand struct {
 // change was reviewed against (CutoffReview.Version); Set re-checks it in its own
 // transaction and writes nothing when it no longer holds (ErrDayCutoffStale).
 type SetCutoffCommand struct {
-	TenantID        uuid.UUID
-	ActorID         uuid.UUID
+	TenantID uuid.UUID
+	ActorID  uuid.UUID
+	// Actor is the same admin as the verified panel session (adminauth.Actor in production; M17-49).
+	// A PERSON's cutoff is a protected card field (M17-05's list): the write names Actor as its
+	// transaction's actor first, and 00132's belt refuses it for the person's own linked manager login.
+	// It must be TenantID's and ActorID's, or a person-level write is ErrNoCardActor. The other levels
+	// write no protected field and ignore it (no trigger reads the marker there).
+	Actor           CardActor
 	Level           CutoffLevel
 	SubjectID       uuid.UUID
 	Value           *time.Duration
@@ -1251,8 +1257,21 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 	if c.Level == CutoffBusiness {
 		c.SubjectID = c.TenantID
 	}
+	if c.Level == CutoffPerson {
+		if err := unitActor(c.Actor, c.TenantID, c.ActorID); err != nil {
+			return CutoffChange{}, err
+		}
+	}
 	var out CutoffChange
 	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// 🔴 A PERSON'S CUTOFF NAMES ITS ACTOR FIRST (M17-49; the M17-05 hand-off note): employees.day_cutoff
+		// is a protected card field, and 00132's belt reads the transaction's actor and refuses a write with
+		// none (fail-closed) or one by the person's own linked manager login.
+		if c.Level == CutoffPerson {
+			if err := c.Actor.Mark(ctx, tx); err != nil {
+				return fmt.Errorf("%w: %w", ErrNoCardActor, err)
+			}
+		}
 		q := store.New(tx)
 		w, err := load(ctx, q, c.TenantID, peopleFilter(c.Level, c.SubjectID))
 		if err != nil {

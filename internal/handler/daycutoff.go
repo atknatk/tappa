@@ -355,6 +355,9 @@ func (a *AdminAuth) businessDayApply(w http.ResponseWriter, r *http.Request) {
 	a.short.clear(w, adminConfirmCookieName)
 	change, err := a.businessDays.Set(r.Context(), tenant.SetCutoffCommand{
 		TenantID: id.TenantID(), ActorID: id.Admin.AdminUserID, Level: f.level, SubjectID: f.subject, Value: f.value,
+		// M17-49: the verified session itself (only Verify makes an adminauth.Actor) -- a person's
+		// cutoff is a protected card field and its write is marked with it.
+		Actor: id.Admin.Actor(),
 		// Re-checked inside the write's own transaction, under the row lock: the check above
 		// is the early answer, this one is the guarantee.
 		ExpectedVersion: version,

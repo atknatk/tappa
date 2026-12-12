@@ -354,3 +354,57 @@ func TestBusinessDayDB_TheOwnersCheckAndItsNoticeFollowTheConflict(t *testing.T)
 		}
 	}
 }
+
+// TestBusinessDayDB_APersonsCutoffIsWrittenWithTheSessionsActor (M17-49): a person's business day is a
+// protected card field (00132's belt), so the write must carry the VERIFIED session's actor -- the
+// handler's `Actor: id.Admin.Actor()`, which only a real sign-in makes (adminauth.Verify), so this runs
+// on the panel harness rather than on dayDBFixture's double of the session. The person is the signed-in
+// owner's own LINKED employee row: the belt runs on it and reads the transaction's actor. The review
+// writes nothing; the confirmed press lands on day=saved; the row holds 06:00 and the one trail row names
+// the session's admin. Without the handler's actor the domain refuses before its transaction
+// (ErrNoCardActor) and the press is the 500 problem page, nothing written.
+func TestBusinessDayDB_APersonsCutoffIsWrittenWithTheSessionsActor(t *testing.T) {
+	p := newPanelHarnessWith(t, panelHarnessOptions{businessDays: true})
+	p.signIn(t)
+	venue, person := uuid.New(), uuid.New()
+	if err := p.data.WithTenant(context.Background(), p.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, e := tx.Exec(ctx, `INSERT INTO locations (id, tenant_id, name) VALUES ($1, $2, 'Day Bar')`, venue, p.tenantID); e != nil {
+			return e
+		}
+		_, e := tx.Exec(ctx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at, admin_user_id)
+		                      VALUES ($1, $2, $3, 'Day Person', 'active', now(), $4)`, person, p.tenantID, venue, p.adminID)
+		return e
+	}); err != nil {
+		t.Fatalf("the owner's linked employee row: %v", err)
+	}
+	read := func() (cutoff string, rows int, actor *uuid.UUID) {
+		t.Helper()
+		err := p.data.WithTenant(context.Background(), p.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			if e := tx.QueryRow(ctx, `SELECT coalesce(to_char(day_cutoff, 'HH24:MI'), '') FROM employees WHERE tenant_id = $1 AND id = $2`,
+				p.tenantID, person).Scan(&cutoff); e != nil {
+				return e
+			}
+			return tx.QueryRow(ctx, `SELECT count(*), max(actor_id::text)::uuid FROM audit_log WHERE tenant_id = $1 AND action = $2 AND target = $3`,
+				p.tenantID, tenant.ActionEmployeeDayCutoffUpdated, person.String()).Scan(&rows, &actor)
+		})
+		if err != nil {
+			t.Fatalf("read the person's cutoff and trail: %v", err)
+		}
+		return cutoff, rows, actor
+	}
+	res, body := p.post(t, businessDayHref, url.Values{"level": {"person"}, "id": {person.String()}, "cutoff": {"06:00"}})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("the person-level review answered %d", res.StatusCode)
+	}
+	if cutoff, rows, _ := read(); cutoff != "" || rows != 0 {
+		t.Fatalf("the review wrote: cutoff %q, %d trail row(s)", cutoff, rows)
+	}
+	res, _ = p.post(t, businessDayApplyHref, formOf(t, body, businessDayApplyHref))
+	if res.StatusCode != http.StatusSeeOther || !strings.Contains(res.Header.Get("Location"), "day=saved") {
+		t.Fatalf("the confirmed person-level press answered %d -> %q", res.StatusCode, res.Header.Get("Location"))
+	}
+	cutoff, rows, actor := read()
+	if cutoff != "06:00" || rows != 1 || actor == nil || *actor != p.adminID {
+		t.Fatalf("stored %q with %d trail row(s) naming %v, want 06:00, one row, the session's admin %s", cutoff, rows, actor, p.adminID)
+	}
+}
