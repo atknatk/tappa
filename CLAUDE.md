@@ -105,6 +105,10 @@ internal/adminauth/   panel yöneticisinin kimliği ve oturumu (ADR 0031); kimli
                       yalnız `identity_*` / `resolve_identity_*` ile gider. Panel yazmasının aktör işareti
                       (`tappa.admin_actor`) ürün kodunda yalnız `actor.go`'nun `Actor.Mark`'ından kurulur; `Actor`'ı
                       yalnız `Verify` üretir (M17-05, redline R5d; `_test.go` R5d'nin istisnasıdır).
+                      Korunan kart alanlarının (`fixed_hours`, `standard_hours_per_day`, `employment_type`,
+                      `registration_status`, `hire_date`, `termination_date`, kişinin `day_cutoff`'u, ödeme dönemleri)
+                      her yazarı işlemin ilk ifadesi olarak `Actor.Mark`'ı çağırır; 00132'nin öz-kart kemeri işaretsiz
+                      yazmayı reddeder ve bağlı yöneticinin kendi satırını korur (M17-49).
                       `preferences.go`: üyeliğin kendi tercihleri (M17-10, 00128) — seçili birim, seçili şube, sütun
                       görünürlüğü; saklı birim yalnız izin matrisi bugün izin verirse sunulur, değilse varsayılan (tek
                       lokasyon → o; çok lokasyon → seçim yok; merkez/sahip → ilk birim). Tercih yetki değildir; üyelik
@@ -529,6 +533,9 @@ başlayan bir test durumu olmalı.
 - **`audit_log.at` yalnız veritabanının `DEFAULT now()`'ıdır:** `tappa_app`'in INSERT'i sütun listesidir,
   `at` hariç (00053, ADR 0028 API-6). K-25 pasifleştirme bütçesi o sütundan sayılır; `at`'i yazması
   gereken bir test bunu owner bağlantısıyla yapar.
+- Manuel satırın (`channel='manual'`) `entered_by`'ı satırın işletmesinin **aktif** bir `admin_users` satırıdır;
+  00133'ün tetikleyicisi aksini reddeder — test fikstürleri de bir yazar adlandırır. `employees.admin_user_id` (00129)
+  panel girişini aynı kişinin çalışan satırına bağlar; her değişimi DB tetikleyicisi `audit_log`'a yazar.
 - Zaman: DB'de her şey `timestamptz`, **UTC**. Yerel saate çevirme sadece render
   katmanında. Gece vardiyası bug'larının kaynağı budur.
 - Para/saat hesabı `float` ile yapılmaz.
