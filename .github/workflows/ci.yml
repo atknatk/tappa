@@ -134,7 +134,16 @@ jobs:
           # brandupload/policyactions MaxBytesReader kullaniyor; "Fixed in:
           # net/http@go1.26.11") `make audit`i kirmiziya cevirdi (T288). Kod
           # degisikligi yok; Dockerfile ve deploy.yml ayni surumu pinliyor.
-          go-version: "1.26.11"
+          # 2026-12-12: 1.26.11 -> 1.26.12 — bes stdlib acigi, besi de cagriliyor:
+          # GO-2026-7052 (net/http/httputil, ReverseProxy trailer CPU'su) ·
+          # GO-2026-7051 (net/http, IDNA CPU'su) · GO-2026-7049 (net/http, HTTPS
+          # proxy uzerinden HTTP/2 baglantisi hedefin adiyla havuzlaniyor) ·
+          # GO-2026-7039 (mime/multipart, Content-Disposition bellegi) ·
+          # GO-2026-7037 (medya tipi ayristirma); izler VIES istemcisi,
+          # brandupload ve form okuma; hepsinin "Fixed in" satiri go1.26.12.
+          # `make audit`i kirmiziya cevirdi. Kod degisikligi yok; Dockerfile ve
+          # deploy.yml ayni surumu pinliyor.
+          go-version: "1.26.12"
           # Modul onbellegi go.sum'a gore (setup-go varsayilani; "modul onbellegi"
           # kart adim 1).
           cache: true
