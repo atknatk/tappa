@@ -220,8 +220,9 @@ data:
   TAPPA_ADMIN_IDENTITY: "on"
 
   # 🟡 THE NATIVE APP'S ASSOCIATION FILES (M16-08, ADR 0045). Each value, when set, makes taptime.mt
-  # serve one file that lets the installed app open a plaque's URL (/t, and nothing else) instead of
-  # the browser: TAPPA_APP_APPLE_TEAM_ID -> /.well-known/apple-app-site-association (iOS Universal
+  # serve one file that lets the installed app open three paths instead of the browser -- a plaque's /t,
+  # the live QR's /q and the invitation's /activate with a non-empty ?code= (nothing else; ADR 0045):
+  # TAPPA_APP_APPLE_TEAM_ID -> /.well-known/apple-app-site-association (iOS Universal
   # Links; app ID <Team ID>.mt.taptime.app), TAPPA_APP_ANDROID_SIGNER_SHA256 ->
   # /.well-known/assetlinks.json (Android App Links; package mt.taptime.app). EMPTY = that file is
   # 404 and the server starts as before -- the app is optional. NEVER INVENTED: the Team ID is the
@@ -240,7 +241,9 @@ data:
   # reviewer scans a plaque's printed QR, /t?tag=, with the camera and must land in the app, not the
   # browser): Play App Signing's app-signing-key digest ALONE, as docs/store/google-play.md §3 step 4
   # records it (Play Console, Setup, App integrity, App signing) -- never the upload key's. The app's
-  # verified VIEW filter is exactly /t, so the query-less QR form opens it (M16-08 note 7, M16-28).
+  # verified VIEW filters are /t (so the query-less QR form opens it; M16-08 note 7, M16-28), /q and
+  # /activate; Android 14 and older cannot filter by query, so the app hands a code-less /activate back
+  # to the browser (ADR 0045, Q40 note of 2026-12-11).
   # TestPackaging_TheAppValuesAreTheHandedOverOnes pins both.
   TAPPA_APP_APPLE_TEAM_ID: "P6PM935BK2"
   TAPPA_APP_ANDROID_SIGNER_SHA256: "B9:F1:82:3F:20:76:55:43:2B:60:98:0D:EF:DE:BD:4C:94:E7:AD:FC:85:E5:89:1C:67:6C:A8:6F:5F:63:D2:73"
