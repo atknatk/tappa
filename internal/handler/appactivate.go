@@ -12,10 +12,10 @@ import (
 	"github.com/atknatk/tappa/internal/sun"
 )
 
-// THE APP'S ACTIVATION (ADR 0026's two steps for a device key; ADR 0045 §2.3; M16-07). The invite
-// link is NOT linked to the app (Q40, M16-08): it opens the browser wizard, and the app's own
-// activation screen takes the invite CODE the person types or pastes. From the code on, the app
-// walks the wizard's steps through three routes:
+// THE APP'S ACTIVATION (ADR 0026's two steps for a device key; ADR 0045 §2.3; M16-07). The app's
+// activation screen takes the invite CODE: from the invite link, which opens the app on a phone that
+// has it (applinks.go, user decision 2026-12-11; until then Q40 kept the link in the browser), or
+// typed or pasted. From the code on, the app walks the wizard's steps through three routes:
 //
 //	lookup    the invitation's facts for the consent screen -- the employer (GDPR Art. 13's
 //	          controller), the person, the venue, the brand. Spends nothing.

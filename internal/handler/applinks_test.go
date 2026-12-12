@@ -2,15 +2,18 @@ package handler
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/liveqr"
 )
 
@@ -25,12 +28,12 @@ const (
 
 // The two bodies, byte for byte, for fakeTeamID and [fakeCertA, fakeCertB].
 const (
-	goldenAppleAssociation = `{"applinks":{"details":[{"appIDs":["ABCDE12345.mt.taptime.app"],"components":[{"/":"/t"},{"/":"/q"}]}]}}`
+	goldenAppleAssociation = `{"applinks":{"details":[{"appIDs":["ABCDE12345.mt.taptime.app"],"components":[{"/":"/t"},{"/":"/q"},{"/":"/activate","?":{"code":"?*"}}]}]}}`
 	goldenAssetLinks       = `[{"relation":["delegate_permission/common.handle_all_urls"],` +
 		`"target":{"namespace":"android_app","package_name":"mt.taptime.app","sha256_cert_fingerprints":[` +
 		`"14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5",` +
 		`"00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"]},` +
-		`"relation_extensions":{"delegate_permission/common.handle_all_urls":{"dynamic_app_link_components":[{"/":"/t"},{"/":"/q"}]}}}]`
+		`"relation_extensions":{"delegate_permission/common.handle_all_urls":{"dynamic_app_link_components":[{"/":"/t"},{"/":"/q"},{"/":"/activate","?":{"code":"?*"}}]}}}]`
 )
 
 func appLinksRouter(t *testing.T, baseURL, teamID string, prints []string) http.Handler {
@@ -58,9 +61,13 @@ func appLinksDo(h http.Handler, method, host, target string) *httptest.ResponseR
 // host is accepted in the spellings httpx.OnHost reduces (a port, one trailing dot, case).
 //
 // MUTANTS (measured 2026-11-14, reverted): Content-Type "text/plain" -> red here and in cmd/tappa;
-// "/activate" added to appLinkPaths -> red here and in TestAppLinks_LinksOnlyThePlaqueTapPath; HEAD
-// writing the body -> red here; the host check disabled -> red in TestAppLinks_OtherHostsAreNotServed
-// and cmd/tappa.
+// HEAD writing the body -> red here; the host check disabled -> red in
+// TestAppLinks_OtherHostsAreNotServed and cmd/tappa. (Measured 2026-12-11, reverted:) ActivationPath
+// dropped from appLinkPaths, linked as ActivationPath+"*", or ActivationStatusPath added -> each red
+// here, in TestAppLinks_LinksOnlyTheTapTheLiveQRAndTheInvitation and in [H54-d]'s
+// TestAppMode_TheAppLinksStayTheTapTheLiveQRAndTheInvitation. (Measured 2026-12-11, the query
+// requirement, reverted:) /activate's needQuery dropped, presentValue "*" (an empty code would
+// match), the code also required on /t, or the item named "step" -> each red in the same three.
 func TestAppLinks_ConfiguredServesTheExactFiles(t *testing.T) {
 	h := appLinksRouter(t, "https://taptime.mt", fakeTeamID, []string{fakeCertA, fakeCertB})
 	for _, tc := range []struct{ path, body string }{
@@ -106,11 +113,17 @@ func TestAppLinks_ConfiguredServesTheExactFiles(t *testing.T) {
 	}
 }
 
-// TestAppLinks_LinksOnlyThePlaqueTapPath reads both files as JSON (not as golden text): one app ID,
-// TeamID.mt.taptime.app; one package, mt.taptime.app; and the path list is exactly [/t, /q] on both
-// platforms -- the plaque tap and, since M16-20 (M16-08's Phase D item), the live QR's -- and
-// /activate is not linked (Q40). The name predates /q and is kept (docs name it).
-func TestAppLinks_LinksOnlyThePlaqueTapPath(t *testing.T) {
+// TestAppLinks_LinksOnlyTheTapTheLiveQRAndTheInvitation reads both files as JSON (not as golden
+// text): one app ID, TeamID.mt.taptime.app; one package, mt.taptime.app; and the path list is
+// exactly [/t, /q, /activate] on both platforms -- the plaque tap; since M16-20 (M16-08's Phase D
+// item) the live QR's; since the user's decision of 2026-12-11 (App Review) the invitation link's
+// page. Every path is one exact path, no "*" or "?" wildcard, so nothing under /activate/ is
+// linked: the waiting screen's poll, the completion screen, the logo and the manager-approval
+// routes stay the browser wizard's. /activate's component carries exactly "?": {"code": "?*"} --
+// the invitation's code, present and not empty, under invite.ActivationCodeParam, the name the
+// invite builder writes -- so the browser wizard's own /activate pages (bare, ?step=, ?cookiecheck=,
+// ?from=) are not the app's; /t and /q carry no query requirement.
+func TestAppLinks_LinksOnlyTheTapTheLiveQRAndTheInvitation(t *testing.T) {
 	h := appLinksRouter(t, "https://taptime.mt", fakeTeamID, []string{fakeCertA})
 
 	var apple appleAssociation
@@ -124,9 +137,14 @@ func TestAppLinks_LinksOnlyThePlaqueTapPath(t *testing.T) {
 	if !slices.Equal(d.AppIDs, []string{fakeTeamID + ".mt.taptime.app"}) {
 		t.Errorf("apple appIDs %v", d.AppIDs)
 	}
-	var applePaths []string
+	type linked struct {
+		paths   []string
+		queries map[string]map[string]string
+	}
+	apples := linked{queries: map[string]map[string]string{}}
 	for _, c := range d.Components {
-		applePaths = append(applePaths, c.Path)
+		apples.paths = append(apples.paths, c.Path)
+		apples.queries[c.Path] = c.Query
 	}
 
 	var android []assetStatement
@@ -138,20 +156,45 @@ func TestAppLinks_LinksOnlyThePlaqueTapPath(t *testing.T) {
 		!slices.Equal(android[0].Relation, []string{"delegate_permission/common.handle_all_urls"}) {
 		t.Fatalf("android statement %+v", android)
 	}
-	var androidPaths []string
+	androids := linked{queries: map[string]map[string]string{}}
 	for _, c := range android[0].RelationExtensions["delegate_permission/common.handle_all_urls"].Components {
-		androidPaths = append(androidPaths, c.Path)
+		androids.paths = append(androids.paths, c.Path)
+		androids.queries[c.Path] = c.Query
 	}
 
-	for name, paths := range map[string][]string{"apple": applePaths, "android": androidPaths} {
-		if !slices.Equal(paths, []string{TapPath, liveqr.LiveQRTapPath}) || TapPath != "/t" || liveqr.LiveQRTapPath != "/q" {
-			t.Errorf("%s links %v, want exactly [/t /q]", name, paths)
+	if TapPath != "/t" || liveqr.LiveQRTapPath != "/q" || ActivationPath != "/activate" {
+		t.Fatalf("the linked routes moved: %s, %s, %s", TapPath, liveqr.LiveQRTapPath, ActivationPath)
+	}
+	if invite.ActivationCodeParam != "code" {
+		t.Fatalf("the invitation's query item is %q, want code", invite.ActivationCodeParam)
+	}
+	browserOnly := []string{ActivationStatusPath, ActivationCompletePath, ActivationApprovalPath,
+		ActivationApprovalCollectPath, ActivationApprovalStatusPath, LiveScreenPath}
+	for name, got := range map[string]linked{"apple": apples, "android": androids} {
+		if want := []string{"/t", "/q", "/activate"}; !slices.Equal(got.paths, want) {
+			t.Errorf("%s links %v, want exactly %v", name, got.paths, want)
 		}
-		if slices.Contains(paths, LiveScreenPath) {
-			t.Errorf("%s links the live QR SCREEN page; only the code it shows (/q) is the app's", name)
+		for _, p := range got.paths {
+			if strings.ContainsAny(p, "*?") {
+				t.Errorf("%s links the pattern %q: every path must be one exact path", name, p)
+			}
+			if strings.HasPrefix(p, ActivationPath+"/") {
+				t.Errorf("%s links %s, under the invitation page: only %s itself is the app's", name, p, ActivationPath)
+			}
 		}
-		if slices.Contains(paths, ActivationStatusPath) || slices.Contains(paths, "/activate") {
-			t.Errorf("%s links the activation path (Q40)", name)
+		for _, page := range browserOnly {
+			if slices.Contains(got.paths, page) {
+				t.Errorf("%s links %s, a browser-only page", name, page)
+			}
+		}
+		if q := got.queries[ActivationPath]; !maps.Equal(q, map[string]string{invite.ActivationCodeParam: "?*"}) {
+			t.Errorf("%s: %s requires the query %v, want exactly {%q: \"?*\"} -- the code, present and not empty",
+				name, ActivationPath, q, invite.ActivationCodeParam)
+		}
+		for _, p := range []string{TapPath, liveqr.LiveQRTapPath} {
+			if q := got.queries[p]; q != nil {
+				t.Errorf("%s: %s requires the query %v, want none (any query matches)", name, p, q)
+			}
 		}
 	}
 }
