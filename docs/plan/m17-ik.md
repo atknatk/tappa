@@ -1364,7 +1364,7 @@ bağlı sahip ve bağsız hesapla koşan pin testi.
 > - **Kapalı liste taraması `web/` ve `docs/`'u da yürür** (M17-03 ikinci denetim turu): bir templ form alanı adında, bir struct ya
 >   da JSON etiketinde ya da üretilmiş templ Go'sunda geçen çıplak `scope_mode` sözcüğü `TestAdminScope_EveryStatementNamingTheScopeIsListed`'i
 >   kırmızıya döndürür. Bu kartın yapıcısı meşru kullanımları taramanın listesine bilinçli ekler ya da başka adlar seçer.
-> - **Ops yetkisi — Q84 (açık, bu kartı bloklar; kullanıcı kararı):** ADR 0048'in `scoped-access.sql`'i yeniden koşulunca
+> - **Ops yetkisi — Q84 (cevaplandı (a), kullanıcı kararı 2026-12-14: betik bu yazma yetkilerini — ve aynı sınıftan `employees (admin_user_id)` UPDATE'ini — kopyalamaz; betiğin değişikliği `ops/tappa-scoped-access` dalında ve üretimdeki ölçüm kullanıcıdadır; bu kart onu bekleyen ops adımı olarak `deploy/README.md`'ye yazar):** _Önceki metin:_ ADR 0048'in `scoped-access.sql`'i yeniden koşulunca
 >   `tappa_app`'in yazma yetkilerini `tappa_readwrite`'a kopyalıyorsa bu BYPASSRLS insan rolü kapsam satırı ekleyip silebilir ve
 >   `scope_mode` yazabilir — sahip yüklemi ve iz olmadan. Kapsam güvenlik sınırı olmadan önce Q84 cevaplanır.
 > - **Aktör tek anlık görüntüden:** `Verify` rolü (`TouchAdminSession`) ve kapsamı (`ReadAdminScope`) READ COMMITTED altında iki
