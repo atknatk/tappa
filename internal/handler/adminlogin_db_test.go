@@ -167,6 +167,9 @@ type panelHarnessOptions struct {
 	// businessDays wires the business day block with the REAL tenant.DayCutoffs over this database,
 	// as cmd/tappa does -- so a person-level write runs with the verified session's actor (M17-49).
 	businessDays bool
+	// scribe, when set, is the rule writer double the panel is given (default: one that permits) -- so a test can
+	// refuse the invitation gate (M17-51 round 1).
+	scribe *fakeScribe
 }
 
 func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
@@ -314,6 +317,8 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 		t.Fatalf("adminauth.NewMemberships: %v", err)
 	}
 	opts = append(opts, AdminMemberships(memberships))
+	// The real manager link (M17-51), as cmd/tappa always gives it.
+	opts = append(opts, ManagerLinks(staff))
 	if o.claims {
 		svc, err := claim.New(data, trail, entries, fixtures.BusinessDaySwitchOn(), slog.New(slog.DiscardHandler))
 		if err != nil {
@@ -365,7 +370,11 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 	if o.wrapTrail != nil {
 		panelTrail = o.wrapTrail(trail)
 	}
-	h, err := NewAdminAuth(admins, panelTrail, records, records, reviewer, staff, invites, venues, plaques, entries, rules, newFakeScribe(), books, newFakeAccount(), newFakeBrands(), newFakeBrandWriter(), nil, resetFlow, cfg, panelLog, opts...)
+	scribe := o.scribe
+	if scribe == nil {
+		scribe = newFakeScribe()
+	}
+	h, err := NewAdminAuth(admins, panelTrail, records, records, reviewer, staff, invites, venues, plaques, entries, rules, scribe, books, newFakeAccount(), newFakeBrands(), newFakeBrandWriter(), nil, resetFlow, cfg, panelLog, opts...)
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
 	}

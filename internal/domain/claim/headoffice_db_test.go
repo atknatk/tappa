@@ -33,7 +33,29 @@ func (w *world) login(role, mode string) uuid.UUID {
 
 func (w *world) linkTo(admin uuid.UUID) {
 	w.t.Helper()
-	w.exec(`UPDATE employees SET admin_user_id = $2 WHERE id = $1`, w.who, admin)
+	w.ownerLink(&admin)
+}
+
+// ownerLink changes the claimant's link (nil: unlinks) as the business's owner would (M17-51, 00135): one
+// transaction in the business's context with the world's owner as the actor.
+func (w *world) ownerLink(admin *uuid.UUID) {
+	w.t.Helper()
+	tx, err := w.owner.Begin(w.ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	if _, err := tx.Exec(w.ctx, `SELECT set_config('app.tenant_id', $1::uuid::text, true),
+	        set_config('tappa.admin_actor', (SELECT id::text FROM admin_users WHERE tenant_id = $1::uuid AND role = 'owner'
+	                                          AND status = 'active' AND unlinked_at IS NULL ORDER BY id LIMIT 1), true)`, w.tenant); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := tx.Exec(w.ctx, `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, w.who, admin); err != nil {
+		w.t.Fatalf("link as the owner: %v", err)
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 func (w *world) decideAs(by, claim uuid.UUID, o Outcome) (Decided, error) {
@@ -144,7 +166,7 @@ func TestDecideDB_ALinkWrittenAfterTheGateIsStillRefusedAndTrailed(t *testing.T)
 		layer string
 	}{{Approved, "domain"}, {Rejected, "database"}} {
 		o := step.o
-		w.exec(`UPDATE employees SET admin_user_id = NULL WHERE id = $1`, w.who)
+		w.ownerLink(nil)
 		if _, err := w.decideAs(head, c.ID, o); !errors.Is(err, ErrSelfDecision) {
 			t.Fatalf("the %s with the link written after the gate: %v, want ErrSelfDecision", o, err)
 		}
@@ -173,7 +195,7 @@ func TestDecideDB_ALinkedOwnerDecidesTheirOwnClaimStamped(t *testing.T) {
 	if len(decided) != 1 || decided[0]["self_decided"] != true || len(entered) != 1 || entered[0]["self_decided"] != true {
 		t.Errorf("claim.decided %v, record.entered %v: want self_decided on both", decided, entered)
 	}
-	w.exec(`UPDATE employees SET admin_user_id = NULL WHERE id = $1`, w.who)
+	w.ownerLink(nil)
 	c2 := w.mustSubmit(w.tapAt("in", w.at(1, 9, 0), w.home), KindOut, w.at(1, 17, 0))
 	if _, err := w.decideAs(w.admin, c2.ID, Rejected); err != nil {
 		t.Fatal(err)

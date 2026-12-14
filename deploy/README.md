@@ -6340,6 +6340,58 @@ kurulmaz: 00126 ve 00132'nin Up'ları böyle bir varsayılan varken reddeder (he
 varken onu okuyan retler de kalır). Bağlar varken önceki binary'ye dönmek elle girişi 500'e düşürebilir (ADR 0037 §10): geri dönüş
 şemanın değil binary'nin yoludur. 00131'in Down'ı yalnız indeksi düşürür (UNIQUE değil, veri kaybı yok).
 
+## M17-51 — bağı yalnız sahip değiştirir (00135)
+
+**Ne yapar.** `employees`'te tek bir INVOKER fonksiyona (`employees_the_link_needs_an_owner()`) bağlı iki tetikleyici kurar;
+ikisi de `23514` (`manager_link_needs_an_owner`) ile reddeder, süper kullanıcı ve `tappa_owner` için de koşar. Sistem kaynağı
+işaretliyse (`/v1` koşucusu, migration) ikisi de önce reddeder.
+- `employees_the_link_needs_an_owner` — `BEFORE UPDATE OF admin_user_id`, `WHEN` değer değişiyorsa: işlemin aktör işareti
+  işletmenin oturum alabilen bir sahibi olmalıdır (`resolve_admin_owners_by_tenant(NEW.tenant_id)`, işlemin tenant bağlamında).
+- `employees_the_born_link_needs_an_owner_or_the_carry` — `BEFORE INSERT`, `WHEN NEW.admin_user_id IS NOT NULL`: bağlı doğan
+  satır ya panelin eklemesindeki **taşımadır** (ADR 0037 §6; DB aynı adresli pasif ve bağlı satırların
+  `deactivated_at DESC NULLS LAST, id DESC` ilkinin bağını kendisi hesaplar — adresi citext olarak, `OPERATOR(public.=)` ile —
+  ve eşitse kabul eder, aktör kim olursa olsun) ya da aynı sahip koşulunu sağlar. Bağsız doğan satıra hiç girmez.
+
+Bugün ürün yolunda bağı yalnız sahibin bağ ekranı (`SetEmployeeManagerLink`) ve panelin eklemesindeki taşıma (`CreateEmployee`)
+yazar, yani davranış değişmez. Düz `pg_dump` tetikleyicileri veriden **sonra** (post-data) kurar: geri yükleme bu kemere takılmaz.
+
+**Kilit.** `CREATE TRIGGER` `employees`'e commit'e dek SHARE ROW EXCLUSIVE alır. Dosyanın ilk ifadesi `lock_timeout = '1s'`dir;
+M17-49'un kalıbı aynen geçerlidir (Job 55P03 ile düşerse trafik sakinken yeniden koşturulur). Fonksiyon satır kilitlemez; yalnız
+çözümleyicinin `SELECT`'ini ve (INSERT'te) taşımanın kilitsiz `SELECT`'ini okur.
+
+**Bakım yolu.** Elle bir bağ değişikliği şunlar için gerekebilir:
+- Q13 anonimleştirmesinde bağı NULL'lamak;
+- yanlış bir bağı ops olarak düzeltmek;
+- bağlı bir satırı silmeden önce bağı çözmek.
+
+Yol, M17-49'un öz-kart kemerinin kalıbıdır: tek işlem, tek tetikleyici kapatılıp açılır ve commit'ten önce geri açık olduğu
+ölçülür. Aktör işaretinin adı burada yazılmaz (redline R5d). Aşağıdaki örnek bir UPDATE içindir; elle **bağlı bir satır
+eklemek** gerekirse (örn. geri yüklemeden tek satır) aynı blokta tetikleyici adı
+`employees_the_born_link_needs_an_owner_or_the_carry` olur — yalnız o kapatılır ve onun açık olduğu ölçülür.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '1s';   -- employees her dokunuşta okunur: 1 sn'de vazgeç, kuyruk kurma
+ALTER TABLE public.employees DISABLE TRIGGER employees_the_link_needs_an_owner;
+-- elle yazma, örnek: UPDATE public.employees SET admin_user_id = NULL WHERE tenant_id = … AND id = …;
+ALTER TABLE public.employees ENABLE TRIGGER employees_the_link_needs_an_owner;
+DO $$ BEGIN
+    IF (SELECT tgenabled FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.employees'::pg_catalog.regclass
+         AND tgname = 'employees_the_link_needs_an_owner') IS DISTINCT FROM 'O' THEN
+        RAISE EXCEPTION 'employees_the_link_needs_an_owner is not enabled; nothing is committed';
+    END IF;
+END $$;
+COMMIT;
+```
+
+- Bağın izi (00132'nin `employee.manager_link_changed` satırı, `actor_id` NULL) bu yolda da yazılır.
+- Bağı çözerken aynı ifade bağlı satırın korunan bir alanını da değiştirirse 00132'nin öz-kart kemeri ayrıca reddeder. Onun bakım
+  yolu yukarıdaki M17-49 bölümündedir.
+- Kalıbın pin testi: `TestManagerLinkOwner00135_TheMaintenancePathDisablesOneTriggerAndChecksItIsBack`.
+
+**Geri alma.** 00135'in Down'ı yalnız iki tetikleyiciyi ve fonksiyonu düşürür. Saklı hiçbir şeyi genişletmez ve satır varken
+reddetmez. Down 00129'un Down'ından önce koşar: 00129 bağlı satır varken zaten reddeder.
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI

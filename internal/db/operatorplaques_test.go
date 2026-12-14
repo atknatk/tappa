@@ -251,6 +251,8 @@ var opAtVersionSkips = map[int]string{
 		"its Down takes ACCESS EXCLUSIVE on both tables and refuses while an employee row is linked",
 	133: "the linked manager's refusals in the two decision checks and the manual record's check (M17-49) -- no operator " +
 		"object; its Down takes ACCESS EXCLUSIVE on transactions and refuses while an employee row is linked",
+	135: "the manager link's owner arm on employees (M17-51) -- no operator object; its Down drops the trigger and its " +
+		"function, a strong lock on employees, which no holding or operator Down walk takes first",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

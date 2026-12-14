@@ -86,12 +86,13 @@ func t138NewWorld(t *testing.T, ctx context.Context, tx pgx.Tx) t138World {
 			[]any{w.adminSession, w.tenant, admin, "t138-" + uuid.NewString()}},
 		{`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 't138 manager', $3, $4, 'manager')`,
 			[]any{w.manager, w.tenant, "t138-" + w.manager.String() + "@example.test", fixtures.UnusablePasswordHash}},
-		{`UPDATE employees SET admin_user_id = $2 WHERE id = $1`, []any{w.employee, w.manager}},
 	} {
 		if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {
 			t.Fatalf("world: %s: %v", s.sql, err)
 		}
 	}
+	// The link, as the owner (00135, M17-51: a link needs an owner actor).
+	mlOwnerLink(t, ctx, tx, w.employee, w.manager)
 	w.operator = opNewActive(t, ctx, tx).id
 	return w
 }
@@ -290,7 +291,7 @@ func TestTriggerExecute00061_DownKeepsTheRevokeAndUpIsIdempotent(t *testing.T) {
 }
 
 // TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem: 00132's and 00133's new trigger
-// functions are T138's shape (EXECUTE in their owner alone), so the same question is asked of them: a write by
+// functions -- and 00135's (M17-51) -- are T138's shape (EXECUTE in their owner alone), so the same question is asked of them: a write by
 // tappa_app, which may NOT execute any of them (has_function_privilege false, read in the same savepoint), fires
 // each -- the refusal is the trigger's own (its SQLSTATE and its message) or, for the trail, its effect (a row in
 // audit_log). The redefined 00005 and 00068 functions keep their REVOKE (privcatalog_test.go's lines).
@@ -300,22 +301,30 @@ func TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem(t *
 	other := uuid.New()
 	aiExec(t, ctx, tx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status) VALUES ($1, $2, $3, 'Other', 'active')`,
 		other, w.tenant, w.location)
+	var owner uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM admin_users WHERE tenant_id = $1 AND role = 'owner'`, w.tenant).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		fn, sql string
 		args    []any
 		code    string // "" for the trail, read by its effect
 		msg     string
+		actor   uuid.UUID // the transaction's actor marker, when the write needs one to reach the trigger
 	}{
-		{"public.employees_record_the_manager_link()", `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, []any{other, w.manager}, "", ""},
+		// Since 00135 (M17-51) a link needs an owner actor: the trail's case names the business's owner.
+		{"public.employees_record_the_manager_link()", `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, []any{other, w.manager}, "", "", owner},
+		{"public.employees_the_link_needs_an_owner()", `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, []any{other, w.manager},
+			sqlstateCheckViolation, "needs an owner as the transaction's actor, and none is set", uuid.Nil},
 		{"public.employees_belt_the_own_card()", `UPDATE employees SET hire_date = '2026-01-05' WHERE id = $1`, []any{w.employee},
-			sqlstateInsufficientPrivi, "needs a panel actor or a system source"},
+			sqlstateInsufficientPrivi, "needs a panel actor or a system source", uuid.Nil},
 		{"public.employee_pay_periods_belt_the_own_card()",
 			`INSERT INTO employee_pay_periods (tenant_id, employee_id, pay_type, start_date) VALUES ($1, $2, 'hourly', '2026-01-01')`,
-			[]any{w.tenant, other}, sqlstateInsufficientPrivi, "a pay period needs a panel actor or a system source"},
+			[]any{w.tenant, other}, sqlstateInsufficientPrivi, "a pay period needs a panel actor or a system source", uuid.Nil},
 		{"public.tappa_check_manual_transaction()",
 			`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type, entered_by, trust)
 			 VALUES ($1, $2, $3, now(), 'ok', 'manual', 'in', $4, 0)`,
-			[]any{w.tenant, other, w.location, uuid.New()}, sqlstateCheckViolation, "names an active manager login of its own business as its writer"},
+			[]any{w.tenant, other, w.location, uuid.New()}, sqlstateCheckViolation, "names an active manager login of its own business as its writer", uuid.Nil},
 	}
 	for _, c := range cases {
 		holdingSavepoint(t, tx, false, func(sp pgx.Tx) {
@@ -327,6 +336,11 @@ func TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem(t *
 				t.Fatalf("PREMISE (%s): tappa_app may EXECUTE it", c.fn)
 			}
 			err := aiApp(t, ctx, sp, w.tenant, func(app pgx.Tx) error {
+				if c.actor != uuid.Nil {
+					if _, e := app.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, c.actor.String()); e != nil {
+						return e
+					}
+				}
 				_, e := app.Exec(ctx, c.sql, c.args...)
 				return e
 			})

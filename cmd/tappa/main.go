@@ -942,6 +942,9 @@ func run() error {
 		return err
 	}
 	panelOptions = append(panelOptions, handler.AdminMemberships(memberships))
+	// THE MANAGER LINK (M17-51, ADR 0037 §4): the owner's link screen, the Managers page's link column, the panel
+	// home's band -- the employees' own service, whose Link and Unlink are one of the link's two writers.
+	panelOptions = append(panelOptions, handler.ManagerLinks(staff))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, slog.Default())

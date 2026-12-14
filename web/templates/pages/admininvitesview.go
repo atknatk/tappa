@@ -1,5 +1,10 @@
 package pages
 
+import (
+	"strconv"
+	"strings"
+)
+
 // The MANAGER INVITATION screens' view models (M14-15, ADR 0031 §5.11).
 //
 // 🔴 NO VIEW HERE HAS A FIELD AN INVITATION LINK OR ITS TOKEN COULD TRAVEL IN on the OWNER's side:
@@ -37,6 +42,80 @@ type ManagersView struct {
 	MakeOwnerHref, MakeManagerHref string
 	// APIKeysHref is the API Keys section, linked from KeysNote.
 	APIKeysHref string
+
+	// DraftName and DraftEmail prefill the invitation form from an employee's card (M17-51, "Invite as manager"):
+	// read by the server from the row the link names, never carried in the URL.
+	DraftName, DraftEmail string
+
+	// The link column (M17-51, ADR 0037 §4): drawn only when the links were read (LinksShown). NotLinked counts the
+	// memberships with no linked row that is not deactivated; NotLinkedView lists only those.
+	LinksShown, LinksFailed bool
+	NotLinked               int
+	NotLinkedView           bool
+	NotLinkedHref           string
+	LinkHref, UnlinkHref    string
+}
+
+// DecidedSentence is ADR 0037 §4's line: how many times the sign-in decided this person's records.
+func (c ManagerLinkConfirm) DecidedSentence() string {
+	switch c.SelfDecisions {
+	case 0:
+		return "If this link is right, this person has never decided their own records."
+	case 1:
+		return "If this link is right, this person has decided their own records once."
+	}
+	return "If this link is right, this person has decided their own records " + strconv.Itoa(c.SelfDecisions) + " times."
+}
+
+// BackToAllHref is the Managers page without the not-linked view.
+func (v ManagersView) BackToAllHref() string {
+	if i := strings.IndexByte(v.NotLinkedHref, '?'); i >= 0 {
+		return v.NotLinkedHref[:i]
+	}
+	return v.NotLinkedHref
+}
+
+// ManagerLinkedRow is an employee row linked to a membership.
+type ManagerLinkedRow struct {
+	ID, Name string
+}
+
+// ManagerLinkView is the owner's link screen (M17-51): the rows to pick for one login, or -- Confirm set -- the
+// confirmation of one pair.
+type ManagerLinkView struct {
+	PanelChrome
+	Member     ManagerLinkMember
+	Candidates []ManagerLinkCandidate
+	Confirm    *ManagerLinkConfirm
+	// PickHref is the GET the pick list submits to; LinkHref the link POST; UnlinkHref the unlink POST (offered when
+	// the row is linked to another sign-in: a link press never moves a link); BackHref the Managers page.
+	PickHref, LinkHref, UnlinkHref, BackHref string
+}
+
+// ManagerLinkMember is the login side of a link.
+type ManagerLinkMember struct {
+	ID, Name, Email, Role string
+}
+
+// ManagerLinkCandidate is one employee row on the pick list.
+type ManagerLinkCandidate struct {
+	ID, Name, Email string
+	// SameAddress: the row's address is the login's (a suggestion only). LinkedHere: already linked to this login.
+	// LinkedElse: linked to another login (picking it moves the link).
+	SameAddress, LinkedHere, LinkedElse bool
+}
+
+// ManagerLinkConfirm is the confirmation screen's reading (ADR 0037 §4).
+type ManagerLinkConfirm struct {
+	RowID, RowName, RowEmail string
+	// SelfDecisions is how many records and claims of the row the login decided.
+	SelfDecisions int
+	// AlsoLinked are other rows that are not deactivated and are linked to the same login (the warning).
+	AlsoLinked []string
+	// ReplacesName is the login the row is linked to now, when it is another one: the screen offers the unlink only.
+	ReplacesName string
+	// AlreadyThis: the row is already linked to this login.
+	AlreadyThis bool
 }
 
 // ManagerMemberRow is one membership of the business. The Can* fields draw the presses the service
@@ -58,6 +137,8 @@ type ManagerMemberRow struct {
 	// KeysNote: the row is an owner a press here would disable or demote -- the page says that the API
 	// keys this person created keep working (backlog T174).
 	KeysNote bool
+	// Linked are the employee rows linked to this membership that are not deactivated (M17-51).
+	Linked []ManagerLinkedRow
 }
 
 // ManagerInviteRow is one invitation on the list.

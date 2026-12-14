@@ -158,6 +158,13 @@ templ AdminEmployees(v EmployeesView) {
 							<p>That person is not on this business's roster. Nothing was changed.</p>
 						case "already-deactivated":
 							<p>They were already deactivated, so nothing was written and nothing was recorded twice.</p>
+						case "own-linked-row":
+							// M17-51 (ADR 0037 §6). No "the attempt was recorded": the word arrives in a query
+							// string anybody can type (the "not-permitted" rule below).
+							<p>
+								Nothing was changed. This person is linked to your own sign-in, so the business
+								owner deactivates them.
+							</p>
 						case "unknown-placement":
 							// 🔴 TWO CAUSES, ONE SENTENCE, AND BOTH ARE NAMED. The statement
 							// refuses a venue or department that is not this business's AND a
@@ -506,6 +513,8 @@ func problemRosterHeading(problem string) string {
 		return "We could not find that person"
 	case "already-deactivated":
 		return "Already deactivated"
+	case "own-linked-row":
+		return "Only the owner can do that"
 	case "unknown-placement":
 		return "That placement does not fit"
 	case "no-change":

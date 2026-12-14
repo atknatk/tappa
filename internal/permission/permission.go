@@ -97,6 +97,7 @@ const (
 	ActVenuesDepartments Act = "venues.manage"       // create, rename, delete a location or a department
 	ActOwnCardFields     Act = "card.own_fields"     // a linked admin's OWN protected card fields (ADR 0037)
 	ActWorkHours         Act = "workhours.read"      // the Work Hours export and the Overtime page
+	ActManagerLink       Act = "manager.link"        // link a panel login to its person's employee row (ADR 0037, M17-51)
 )
 
 // Acts returns the closed set, in the table's order (a fresh slice: no package-level state to mutate).
@@ -106,7 +107,7 @@ func Acts() []Act {
 		ActManagerScope, ActShiftRead, ActShiftPlan, ActCoverSearch, ActLeaveRead, ActLeaveMark, ActLeaveDecide,
 		ActLeaveSettings, ActManualPunchAdd, ActTapFlagDecide, ActManualFlagDecide, ActClaimApprove, ActClaimReject,
 		ActPunchVoid, ActWeekLock, ActBusinessDayWrite, ActVenueEvidence, ActPlaques, ActLiveQRScreens,
-		ActVenuesDepartments, ActOwnCardFields, ActWorkHours,
+		ActVenuesDepartments, ActOwnCardFields, ActWorkHours, ActManagerLink,
 	}
 }
 
@@ -306,6 +307,16 @@ func Decide(actor Actor, act Act, target Target) Decision {
 	case ActOwnCardFields:
 		if k == kindOwner {
 			return Decision{Allow: true, SelfDecided: true}
+		}
+		return Decision{}
+
+	case ActManagerLink:
+		// The owner alone, on any membership and any row (ADR 0037 §4: the link is the owner's statement; a
+		// scoped manager -- and head office -- never links, M17-51). The owner's own row too: an owner linked to
+		// their own row decides it with self_decided (ADR 0037 §4's table), so linking narrows nothing for them
+		// and widens nothing either. The database's belt is 00135.
+		if k == kindOwner {
+			return allow
 		}
 		return Decision{}
 	}

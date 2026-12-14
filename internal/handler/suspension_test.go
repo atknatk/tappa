@@ -196,6 +196,8 @@ func suspensionExceptions(identity bool) map[string]string {
 		// M14-16: the two membership presses that narrow who can act for the business.
 		out["POST "+membersDisableHref] = "disabling a membership (a defence, K-26's reasoning; ADR 0025's M14 note, M14-16)"
 		out["POST "+membersMakeManagerHref] = "making an owner a manager (a defence, K-26's reasoning; ADR 0025's M14 note, M14-16)"
+		// M17-51 (ADR 0037 §4): linking a sign-in to its employee record narrows what the manager may decide.
+		out["POST "+managersLinkHref] = "linking a manager to their employee record (a defence, K-26's reasoning; ADR 0037 §4, M17-51)"
 	}
 	return out
 }
@@ -225,7 +227,7 @@ func refusalEvents(tr *fakeTrail) []audit.Event {
 //	                            everybody would pass the first row
 //
 // and an exception, suspended, answers neither 403 nor a refusal row. Every exception
-// must be a route the router serves, and there must be exactly twelve -- twenty-three with
+// must be a route the router serves, and there must be exactly fourteen -- twenty-six with
 // the panel identity flag on, which mounts its surfaces (ADR 0025's M14 note); the walk runs
 // under both.
 //
@@ -238,10 +240,10 @@ func refusalEvents(tr *fakeTrail) []audit.Event {
 // code review's -- no completeness claim.
 func TestSuspensionRoutes_EveryPanelWriteIsGatedOrANamedException(t *testing.T) {
 	tenant, admin, session := uuid.New(), uuid.New(), uuid.New()
-	for identity, want := range map[bool]int{false: 14, true: 25} {
+	for identity, want := range map[bool]int{false: 14, true: 26} {
 		if n := len(suspensionExceptions(identity)); n != want {
 			t.Fatalf("the exception list (identity flag %v) has %d entries; ADR 0025 §3 names eight, "+
-				"K-26 three, T59 one, ADR 0047 two (an app consent's refusal; a connected app's Disconnect, K-26) and, under the flag, its M14 note's eleven so far (M14-10, M14-11, M14-18's five, M14-16's two, M14-22's two)", identity, n)
+				"K-26 three, T59 one, ADR 0047 two (an app consent's refusal; a connected app's Disconnect, K-26) and, under the flag, its M14 note's eleven so far (M14-10, M14-11, M14-18's five, M14-16's two, M14-22's two) and ADR 0037 §4's link (M17-51)", identity, n)
 		}
 	}
 
@@ -912,7 +914,7 @@ func TestSuspensionChain_TheGateIsTheLastRingOfProtectWriting(t *testing.T) {
 	sort.Strings(exempt)
 	want := []string{"Post accountKeepAll", "Post accountLinkConfirm", "Post accountLinkRequest", "Post accountPasswordSave", "Post accountSignOutEverywhere", "Post accountUndo",
 		"Post accountUnlink", "Post accountVerifyConfirm", "Post accountVerifyRequest", "Post adminSwitch", "Post apiKeyRevoke", "Post apiKeyRevokeAll", "Post appDisconnect", "Post employeeAdd",
-		"Post employeeInvite", "Post employeeSignOutPhones", "Post manualEntryRecord", "Post manualEntryReview", "Post oauthDeny"}
+		"Post employeeInvite", "Post employeeSignOutPhones", "Post managerLink", "Post manualEntryRecord", "Post manualEntryReview", "Post oauthDeny"}
 	if !slices.Equal(exempt, want) {
 		t.Errorf("the exempt group registers %v, want exactly %v", exempt, want)
 	}

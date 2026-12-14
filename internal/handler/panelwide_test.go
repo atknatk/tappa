@@ -187,7 +187,7 @@ var panelMeasuredTemplates = map[string]int{
 	"pages/manualentry.templ":    1, // a record typed by hand
 	"pages/billing.templ":        2, // Billing and freezing a month
 	"pages/apikeys.templ":        1, // Developers
-	"pages/admininvites.templ":   1, // Managers
+	"pages/admininvites.templ":   2, // Managers and its link screen (M17-51)
 	"pages/linkbusinesses.templ": 1, // Your other businesses
 	"pages/policychange.templ":   2, // a rule change and a rule version
 	"pages/employees.templ":      2, // the invitation, shown and e-mailed

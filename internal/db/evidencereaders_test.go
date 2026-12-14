@@ -71,6 +71,8 @@ var evidenceReaders = map[string]evidenceReaderClass{
 			"the verdict and the review; a partner row's venue is named by holding_site_locations, no evidence column is selected"},
 	"CountOwnWaiting":     {"residue", "", 0, "the staff app's waiting line (M16-31): a count of the person's own undecided flags -- the verdict residue (§13 item 5)"},
 	"CountPendingFlagged": {"residue", "", 0, "a count of flags to decide; a flag's existence is the verdict residue (§13 item 5)"},
+	"CountAwaitingAnotherDecider": {"residue", "", 0,
+		"M17-51: the panel's band -- a count of undecided flags whose person is linked to another manager's sign-in; a partner row's flag is counted, the verdict residue (§13 item 5), no evidence column is read"},
 	"CountPanelTransactionsByVerdict": {"residue", "", 0,
 		"the day's records by verdict under the list's own filters (M12-16); a partner-venue row's verdict is counted -- the verdict residue (§13 item 5); no evidence column is read"},
 	"ListRecentTapsForEmployee": {"residue", "", 0,

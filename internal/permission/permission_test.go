@@ -106,6 +106,7 @@ var expected = []matrixRow{
 	{ActVenuesDepartments, yes, yes, no, no, no, no, no, no},
 	{ActOwnCardFields, selfDec, no, no, no, no, no, no, no},
 	{ActWorkHours, yes, yes, yes, no, no, no, no, no},
+	{ActManagerLink, yes, no, no, no, no, no, no, no},
 }
 
 // TestMatrix_IsTheCardsTable: every act in every column. MUTATION (measured): moving
@@ -200,6 +201,13 @@ func TestMatrix_TheCellsAboutOneselfAndPeerVenues(t *testing.T) {
 
 		{"a branch manager's own card fields", branch, ActOwnCardFields, atA, no},
 		{"head office's own card fields", head, ActOwnCardFields, atA, no},
+
+		// M17-51: the link is the owner's alone -- on itself, on another owner, on a manager.
+		{"an owner linking a manager", owner, ActManagerLink, Target{}, yes},
+		{"an owner linking itself", owner, ActManagerLink, Target{SelfMember: true, OwnRecord: true}, yes},
+		{"an owner linking another owner", owner, ActManagerLink, Target{OwnerMember: true}, yes},
+		{"head office linking itself", head, ActManagerLink, Target{SelfMember: true, OwnRecord: true}, no},
+		{"a branch manager linking in scope", branch, ActManagerLink, atA, no},
 	} {
 		if got := answer(Decide(c.actor, c.act, c.target)); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)

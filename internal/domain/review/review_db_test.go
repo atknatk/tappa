@@ -94,12 +94,53 @@ func (w *rvWorld) admin(role, mode, status string) uuid.UUID {
 func (w *rvWorld) person(linkTo uuid.UUID) uuid.UUID {
 	w.t.Helper()
 	id := uuid.New()
-	w.exec(`INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at) VALUES ($1, $2, $3, 'M17-50 Person', 'active', now())`,
-		id, w.tenant, w.venue)
+	// Born linked, as the business's owner (M17-51: 00135 refuses a link no owner wrote, the carry aside).
+	var link *uuid.UUID
 	if linkTo != uuid.Nil {
-		w.exec(`UPDATE employees SET admin_user_id = $2 WHERE id = $1`, id, linkTo)
+		link = &linkTo
+	}
+	tx, err := w.owner.Begin(w.ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	// 00135's born arm (M17-51 round 1): a row born linked is the carry or an owner's act -- this business's owner
+	// marks the transaction first.
+	if _, err := tx.Exec(w.ctx, `SELECT set_config('app.tenant_id', $1::uuid::text, true),
+	        set_config('tappa.admin_actor', (SELECT id::text FROM admin_users WHERE tenant_id = $1::uuid AND role = 'owner'
+	                                          AND status = 'active' AND unlinked_at IS NULL ORDER BY id LIMIT 1), true)`, w.tenant); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := tx.Exec(w.ctx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at, admin_user_id) VALUES ($1, $2, $3, 'M17-50 Person', 'active', now(), $4)`,
+		id, w.tenant, w.venue, link); err != nil {
+		w.t.Fatalf("a linked person: %v", err)
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		w.t.Fatal(err)
 	}
 	return id
+}
+
+// ownerLink changes person's link to admin as the business's owner would (M17-51, 00135): one transaction in the
+// business's context with an active owner who can sign in as the actor.
+func (w *rvWorld) ownerLink(person, admin uuid.UUID) {
+	w.t.Helper()
+	tx, err := w.owner.Begin(w.ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	if _, err := tx.Exec(w.ctx, `SELECT set_config('app.tenant_id', $1::uuid::text, true),
+	        set_config('tappa.admin_actor', (SELECT id::text FROM admin_users WHERE tenant_id = $1::uuid AND role = 'owner'
+	                                          AND status = 'active' AND unlinked_at IS NULL ORDER BY id LIMIT 1), true)`, w.tenant); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := tx.Exec(w.ctx, `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, person, admin); err != nil {
+		w.t.Fatalf("link as the owner: %v", err)
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 // record writes a flagged record of person: a tap (qr) when by is uuid.Nil, else a manual one entered by by.
@@ -378,7 +419,7 @@ func TestReviewDB_TheDatabasesRefusalIsTrailedToo(t *testing.T) {
 	head := w.admin("manager", "all", "active")
 	person := w.person(uuid.Nil)
 	rec := w.record(person, uuid.Nil)
-	w.rv.afterGate = func() { w.exec(`UPDATE employees SET admin_user_id = $2 WHERE id = $1`, person, head) }
+	w.rv.afterGate = func() { w.ownerLink(person, head) }
 	t.Cleanup(func() { w.rv.afterGate = nil })
 	if err := w.decide(rec, head, Approved, true); !errors.Is(err, ErrSelfReview) {
 		t.Fatalf("a link written after the gate: %v, want ErrSelfReview from the trigger", err)

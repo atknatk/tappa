@@ -290,6 +290,10 @@ templ RosterActions(v RosterActionsView) {
 				} else if ownerOnlyAlone(v.CanChangeEmail, v.ExternalRefAction, v.CanChangeExternalRef) {
 					<p class="text-xs text-ink/85">Only the business owner can change an address.</p>
 				}
+				if v.ManagerInviteHref != "" {
+					// M17-51: the owner's shortcut to the Managers page, the form filled with this person.
+					<a class="btn btn--line self-start" href={ templ.SafeURL(v.ManagerInviteHref) }>Invite as manager<span class="sr-only">{ " — " + v.Name }</span></a>
+				}
 			</div>
 			// THE INTEGRATION IDENTITY (M11 API-1, K-18). The customer's HR/ERP system
 			// addresses this person by it once the API is on, so binding the people who

@@ -607,6 +607,8 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		CanChangeExternalRef: mayChangeExternalRef(httpx.AdminOf(r)),
 		ExternalRefAction:    employeeExternalRefHref,
 		Initials:             components.Initials(person.Name),
+		// M17-51 (ADR 0037 §10 T148-4): the owner's "Invite as manager" -- the employee's id, never an address.
+		ManagerInviteHref: a.managerInviteHref(r, person.ID, person.Deactivated()),
 	}
 	// M15-07: the person's business day -- the value the tap uses, its source, the form.
 	v.BusinessDay = a.personBusinessDay(r, person.ID, hidden)

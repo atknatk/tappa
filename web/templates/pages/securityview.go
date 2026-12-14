@@ -210,12 +210,13 @@ const (
 	// Derived from migration 00005 and every migration after it.
 	//
 	// 🔴 IT SAYS NOTHING ABOUT WHO DECIDES (LP-07 security review, 2026-10-22). The
-	// first version also said "nobody can decide on their own record", and that is not
-	// what the product does: a reviewer is an admin_users id and a record's subject an
-	// employees id, so the self-review trigger compares two id spaces that never meet,
-	// review.ErrSelfReview is "unreachable today" by its own comment, and
-	// sys:no-self-review never runs because the review path calls no policy engine. A
-	// manager who is also an employee can decide their own flag.
+	// first version also said "nobody can decide on their own record", and that was not
+	// what the product did then. Since ADR 0037 (M17-49, M17-50, M17-51; closed
+	// 2026-12-14) a manager whose sign-in the owner LINKED to their employee row cannot
+	// decide that row's records -- but an unlinked sign-in still can (ADR 0037 §8: the
+	// largest remaining risk), the owner may decide their own, and ADR 0037 §5 says the
+	// rule is a business rule and a belt, not a guarantee for public text. So the
+	// sentence still says nothing about who decides.
 	FactReviewIsOnceAndFinal Fact = "schema:transaction_reviews unique+no_mutation"
 	// transactions cannot be changed or deleted, by the application (UPDATE and DELETE
 	// revoked) or by the owner (a trigger). Derived from migration 00005 and every
@@ -437,10 +438,10 @@ func SecurityCopy(f SecurityFigures) SecurityText {
 		{Sid: "sys:cross-tenant-qr-site-ip", Phrase: "hold a QR scan at a partner business to that venue's own network"},
 		{Sid: "sys:policy-edit-owner-only", Phrase: "keep rule changes to an owner"},
 	}
-	// sys:no-self-review is the one guardrail the page does not describe: the review
-	// path never asks the engine, so describing it would describe nothing that happens
-	// (see FactReviewIsOnceAndFinal).
-	unnamed := []SecurityNamed{{Sid: "sys:no-self-review", Phrase: "not described: the review path does not run it"}}
+	// sys:no-self-review is the one guardrail the page does not describe: it binds only a
+	// sign-in the owner linked to its employee row, and ADR 0037 §5 keeps it out of public
+	// text as a guarantee (see FactReviewIsOnceAndFinal).
+	unnamed := []SecurityNamed{{Sid: "sys:no-self-review", Phrase: "not described: it binds only a linked sign-in (ADR 0037 §5)"}}
 	// M16-21 (ADR 0045 §2.5): the four live QR guardrails are in the engine, and the page does not
 	// describe them yet -- no deployment shows a live QR code until TAPPA_LIVE_QR_KEY is set (the
 	// M16-24 deploy rule), and what the public pages say about the venue screen is a decision of its

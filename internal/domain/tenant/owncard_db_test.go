@@ -34,6 +34,14 @@ func ownCardManager(t *testing.T, f *staffFixture, tenantID, employee uuid.UUID)
 			id, tenantID, "own-card-"+id.String()+"@iso.example", fixtures.UnusablePasswordHash); e != nil {
 			return e
 		}
+		// The link is the owner's act (M17-51, 00135): the business's owner marks the transaction first.
+		owner := f.actorID
+		if tenantID == f.foreignTenant {
+			owner = f.foreignActorID
+		}
+		if e := newTestCardActor(tenantID, owner).Mark(ctx, tx); e != nil {
+			return e
+		}
 		_, e := tx.Exec(ctx, `UPDATE employees SET admin_user_id = $2 WHERE tenant_id = $3 AND id = $1`, employee, id, tenantID)
 		return e
 	})

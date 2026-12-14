@@ -330,6 +330,8 @@ Kodda gömülü, `sys:` ad alanı.
 | 9 | `sys:policy-edit-owner-only` | `policy:edit` yalnız tenant owner'ında → aksi `deny` | K2 |
 | 10 | `sys:no-self-review` | `reviewer_id == transaction.employee_id` → `deny` | Y-C |
 
+> **Not (2026-12-14, ADR 0037 T148-6):** satır 10'un koşulu artık *"karar veren giriş = kaydın kişisinin bağlı girişi (`employees.admin_user_id`) ∧ rol `owner` değil"*dir. Eski karşılaştırma iki ayrı kimlik uzayını karşılaştırıyordu ve hiç tutmuyordu (ADR 0037 §1). Sıra numaraları bugünkü listede farklıdır; tek kaynak `policy.Guardrails()`'tır.
+
 > **Kart düzeltmesi (2026-08-02, [ADR 0007](../adr/0007-guardrail-sirasi-ve-guvenlik-uyarisi.md),
 > M5-10'un 4. denetim turu).** **Yukarıdaki tablonun 4–7 bandı yanlıştı ve
 > düzeltildi.** [M5-10](m5-tap-akisi.md) tazelik penceresini yapılandırılabilir
@@ -353,6 +355,8 @@ Kodda gömülü, `sys:` ad alanı.
 > | 8 | `sys:person-debounce` | Aynı kişi pencere içinde → `ignore` | §5 satır 5 |
 > | 9 | `sys:policy-edit-owner-only` | `policy:edit` yalnız tenant owner'ında → aksi `deny` | K2 |
 > | 10 | `sys:no-self-review` | `reviewer_id == transaction.employee_id` → `deny` | Y-C |
+>
+> *(Satır 10'un bugünkü koşulu: yukarıdaki 2026-12-14 notu.)*
 >
 > 1–3 ve 8–10 değişmedi. Kodda tek kaynak `policy.Guardrails()` slice'ıdır ve
 > `TestGuardrails_NormativeOrder` bu on satırı birebir pinler.

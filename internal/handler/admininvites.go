@@ -202,17 +202,20 @@ func (a *AdminAuth) managersPage(w http.ResponseWriter, r *http.Request) {
 	v.Kicker = "Owner only · who else runs this business in Taptime"
 	// The invitations' words and the memberships' (M14-16) are two closed tables; a word in neither
 	// prints nothing.
-	for _, done := range []map[string]string{managersDone, membersDone} {
+	for _, done := range []map[string]string{managersDone, membersDone, linksDone} {
 		if word := oneOfWords(strings.TrimSpace(r.URL.Query().Get("done")), managersWords(done)...); word != "" {
 			v.Done = done[word]
 		}
 	}
-	for _, problem := range []map[string]string{managersProblem, membersProblem} {
+	for _, problem := range []map[string]string{managersProblem, membersProblem, linksProblem} {
 		if word := oneOfWords(strings.TrimSpace(r.URL.Query().Get("problem")), managersWords(problem)...); word != "" {
 			v.Problem = problem[word]
 		}
 	}
 	a.membersView(r, id, &v)
+	// M17-51: the link column and the not-linked view, and the form's prefill from an employee's card.
+	a.linksView(r, id, &v)
+	a.inviteDraft(r, id, &v)
 	list, err := a.adminInvites.List(r.Context(), id.TenantID())
 	if err != nil {
 		a.log.Error("panel: could not read the invitations", "err", err)

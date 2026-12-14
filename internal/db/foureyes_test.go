@@ -186,7 +186,7 @@ func TestFourEyes00134_TheOwnersNarrowException(t *testing.T) {
 	t.Run("an all manager linked to the record's person", func(t *testing.T) {
 		w, o, record := feSoleOwnerOfHerEntry(t, ctx, tx)
 		m := mlAdmin(t, ctx, tx, w.tenant, "manager", "active")
-		aiExec(t, ctx, tx, `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, w.person, m)
+		mlOwnerLink(t, ctx, tx, w.person, m)
 		other := mlEmployee(t, ctx, tx, w.tenant, w.venue)
 		othersRecord := w.manualFlagOf(t, ctx, tx, other, o)
 		mlPasses(t, w.review(t, ctx, tx, record, o, "approved"),
@@ -197,7 +197,7 @@ func TestFourEyes00134_TheOwnersNarrowException(t *testing.T) {
 	t.Run("an owner linked to the record's person", func(t *testing.T) {
 		w, o, record := feSoleOwnerOfHerEntry(t, ctx, tx)
 		o2 := mlAdmin(t, ctx, tx, w.tenant, "owner", "active")
-		aiExec(t, ctx, tx, `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, w.person, o2)
+		mlOwnerLink(t, ctx, tx, w.person, o2)
 		mlRefused(t, w.review(t, ctx, tx, record, o, "approved"), mlCodeCheck, "manual_review_four_eyes", feFourEyes,
 			"an owner linked to the record's person can decide it (self_decided), so closes the exception")
 		mlPasses(t, w.review(t, ctx, tx, record, o2, "approved"), "CONTROL: the linked owner decides it")
@@ -348,10 +348,10 @@ func TestFourEyes00134_EveryArmHasAProbeThatBites(t *testing.T) {
 	beside, ob, besideRecord := feSoleOwnerOfHerEntry(t, ctx, tx)
 	mlAdmin(t, ctx, tx, beside.tenant, "owner", "active") // a second owner who can sign in
 	linkedBeside, ol, linkedRecord := feSoleOwnerOfHerEntry(t, ctx, tx)
-	aiExec(t, ctx, tx, `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, linkedBeside.person,
+	mlOwnerLink(t, ctx, tx, linkedBeside.person,
 		mlAdmin(t, ctx, tx, linkedBeside.tenant, "manager", "active")) // an 'all' manager linked to the record's person
 	ownerLinked, oo, ownerLinkedRecord := feSoleOwnerOfHerEntry(t, ctx, tx)
-	aiExec(t, ctx, tx, `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, ownerLinked.person,
+	mlOwnerLink(t, ctx, tx, ownerLinked.person,
 		mlAdmin(t, ctx, tx, ownerLinked.tenant, "owner", "active")) // a second owner linked to the record's person
 	answer := func(err error) string {
 		var pg *pgconn.PgError

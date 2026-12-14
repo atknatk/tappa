@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
@@ -198,6 +199,8 @@ var (
 		// there and driven by a test. A confirmation minted for another person is the shared
 		// "confirm-stale" above, whose sentence names no act.
 		"signout-confirm-required", "no-phones", "signout-deactivated",
+		// M17-51 (ADR 0037 §6): a manager's press on their own linked row, produced by employeeDeactivate.
+		"own-linked-row",
 	}
 )
 
@@ -320,6 +323,26 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		a.addFormAgain(w, r, posted, "email",
 			"Somebody in this business already has that address — and capitals make no "+
 				"difference, so changing them will not help. Leave it blank if they do not need one.")
+		return
+	case errors.Is(err, tenant.ErrEmailIsAnAdministrators):
+		// ADR 0037 §6 (M17-51): a manager does not open a row on a panel login's address -- with the
+		// carry and the deactivation refusal, the "deactivate my linked row, add a fresh one" route is
+		// closed. The refusal is trailed in its own transaction (the domain's rolled back); the address
+		// is not in the row (§7).
+		a.log.Warn("panel employee add refused: the address is a panel login's")
+		a.record(r.Context(), audit.Event{TenantID: id.TenantID(), ActorID: &id.Admin.AdminUserID,
+			Action: tenant.ActionAdministratorAddressRefused, Target: employeeAddHref})
+		a.addFormAgain(w, r, posted, "email",
+			"That address belongs to somebody who signs in to this panel. Only the owner can add a "+
+				"person with it. Use a different address, or leave it blank.")
+		return
+	case errors.Is(err, tenant.ErrBornLinkRefused):
+		// 00135's born arm (M17-51): the address carries a link the database would not renew for this actor. Fail
+		// closed with a sentence; the database's own trail is rolled back with the insert.
+		a.log.Warn("panel employee add refused: the address carries a manager link")
+		a.addFormAgain(w, r, posted, "email",
+			"That address was linked to somebody who signs in to this panel. Only the owner can add a "+
+				"person with it. Use a different address, or leave it blank.")
 		return
 	case errors.Is(err, tenant.ErrUnknownPlacement):
 		// THE VENUE OR THE DEPARTMENT DID NOT RESOLVE INSIDE THIS BUSINESS. That covers
@@ -643,6 +666,13 @@ func (a *AdminAuth) employeeDeactivate(w http.ResponseWriter, r *http.Request) {
 		a.log.Info("panel deactivation: the employee was already deactivated",
 			"employee_id", employeeID)
 		a.redirect(w, rosterReturn(f, employeeID, "", "already-deactivated"))
+	case errors.Is(err, tenant.ErrOwnLinkedRow):
+		// ADR 0037 §6 (M17-51): the row is linked to this manager's own login; an owner deactivates it.
+		// Trailed in its own transaction -- the domain's rolled back.
+		a.log.Warn("panel deactivation refused: the manager's own linked row", "employee_id", employeeID)
+		a.record(r.Context(), audit.Event{TenantID: id.TenantID(), ActorID: &id.Admin.AdminUserID,
+			Action: tenant.ActionOwnRowDeactivationRefused, Target: employeeID.String()})
+		a.redirect(w, rosterReturn(f, employeeID, "", "own-linked-row"))
 	default:
 		// A real failure is a real failure. Redirecting it into "already deactivated"
 		// would tell a manager the person's taps are being refused when nothing was

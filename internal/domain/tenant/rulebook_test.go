@@ -1265,45 +1265,81 @@ func TestAssemble_OnlyTheVersionCeilingCanFabricateAnUnknownState(t *testing.T) 
 	}
 }
 
-// TestGuardrailPlanned_TheSelfReviewPlateSaysItIsNotEnforced is ADR 0037's T148-0: sys:no-self-review
-// does not run, so its words say so, it alone is planned, and it is the last guarantee because the
-// Rules page's introduction says "the last one below". When T148-2 and T148-3 make it run, this test
-// goes with the entry in guardrailStage.
-func TestGuardrailPlanned_TheSelfReviewPlateSaysItIsNotEnforced(t *testing.T) {
+// TestRulesScreen_TheSelfReviewSentenceIsWhatMatchDoes is ADR 0037 §10 criterion 6 (M17-51, T148-6): the Rules
+// screen's words for sys:no-self-review are the guarantee's behaviour. The guarantee's own Match runs for a linked
+// manager (deny -- "cannot approve or reject that record"), a linked owner (no deny -- "An owner may decide their
+// own"), an unlinked sign-in (no deny -- "is not covered") and another person's record (no deny); each case is tied
+// to the clause of the Rule that says it. Nothing is planned any more (T148-0's stage is gone), and no plate says
+// "nobody" or "not enforced". MUTATION (measured, M17-51, overlay): the owner's pass dropped from the guarantee's
+// Match -> red; the link comparison dropped -> red; the Rule's "not covered" clause removed -> red; (round 1) the
+// absent role read as an owner -> red.
+func TestRulesScreen_TheSelfReviewSentenceIsWhatMatchDoes(t *testing.T) {
 	t.Parallel()
 	gs := testRulebook(t).guardrails()
-	// 15 since M16-21's four live QR guarantees (ADR 0045 §2.5).
+	// 15 since M16-21's four live QR guarantees (ADR 0045 §2.5); ADR 0037 changes the words, not the count.
 	if len(gs) != 15 {
-		t.Fatalf("%d guarantees; ADR 0037 changes the words and not the count", len(gs))
+		t.Fatalf("%d guarantees, want 15", len(gs))
 	}
-	last := gs[len(gs)-1]
-	if last.Sid != "sys:no-self-review" {
-		t.Fatalf("the last guarantee is %s; the page says the last one is the planned one", last.Sid)
-	}
-	const (
-		wantWhen = "Planned: a manager decides their own record"
-		wantRule = "Not enforced yet. Taptime does not yet know which manager login belongs to which " +
-			"employee, so someone who is both can decide their own flagged record or type their own " +
-			"hours. Each decision is recorded with who made it."
-	)
-	if last.When != wantWhen {
-		t.Errorf("When = %q, want %q", last.When, wantWhen)
-	}
-	if last.Rule != wantRule {
-		t.Errorf("Rule = %q, want %q", last.Rule, wantRule)
-	}
-	for _, g := range gs {
-		if g.Sid == last.Sid {
-			if g.Stage != GuardrailPlanned {
-				t.Errorf("%s has stage %q, want %q", g.Sid, g.Stage, GuardrailPlanned)
-			}
-		} else if g.Stage != "" {
-			t.Errorf("%s is enforced and has stage %q", g.Sid, g.Stage)
+	var plate *Guardrail
+	for i := range gs {
+		if gs[i].Sid == "sys:no-self-review" {
+			plate = &gs[i]
 		}
-		for _, words := range []string{g.When, g.Rule} {
-			if strings.Contains(strings.ToLower(words), "nobody approves") {
-				t.Errorf("%s still promises %q", g.Sid, words)
+		for _, words := range []string{gs[i].When, gs[i].Rule} {
+			low := strings.ToLower(words)
+			for _, refused := range []string{"nobody", "not enforced", "planned"} {
+				// "nobody" is ADR 0037's ban on the self-review plate; another plate's "nobody identified" is its own.
+				if refused == "nobody" && gs[i].Sid != "sys:no-self-review" {
+					continue
+				}
+				if strings.Contains(low, refused) {
+					t.Errorf("%s says %q: %q", gs[i].Sid, refused, words)
+				}
 			}
+		}
+	}
+	if plate == nil {
+		t.Fatal("sys:no-self-review is not on the Rules screen")
+	}
+	var match func(policy.Context) bool
+	for _, g := range policy.Guardrails(policy.DefaultParams()) {
+		if g.Sid == plate.Sid {
+			match = g.Match
+		}
+	}
+	if match == nil {
+		t.Fatal("the engine ships no sys:no-self-review")
+	}
+	if plate.When != "A linked manager decides their own record" {
+		t.Errorf("When = %q", plate.When)
+	}
+	me, other := uuid.New(), uuid.New()
+	decide := func(reviewer, subject *uuid.UUID, role string) policy.Context {
+		c := policy.Context{Action: policy.ActionRecordReview, ReviewerID: reviewer, SubjectAdminID: subject, Keys: map[policy.ContextKey]any{}}
+		if role != "" {
+			c.Keys[policy.CtxActorRole] = role
+		}
+		return c
+	}
+	for _, c := range []struct {
+		who    string
+		ctx    policy.Context
+		denied bool
+		clause string
+	}{
+		{"a linked manager on their own record", decide(&me, &me, "manager"), true,
+			"a manager whose sign-in you linked to their own employee record cannot approve or reject that record or decide its time claim"},
+		{"a linked owner on their own record", decide(&me, &me, "owner"), false, "An owner may decide their own, and the trail says so."},
+		{"an unlinked sign-in on their own record", decide(&me, nil, "manager"), false, "A sign-in you have not linked is not covered"},
+		{"a linked manager on another person's record", decide(&me, &other, "manager"), false, "their own employee record"},
+		// Round 1 (LOW 7): no role on a linked self-decision is denied -- fail-closed; only an OWNER passes.
+		{"a linked sign-in on their own record, no role", decide(&me, &me, ""), true, "An owner may decide their own"},
+	} {
+		if got := match(c.ctx); got != c.denied {
+			t.Errorf("%s: Match = %v, want %v", c.who, got, c.denied)
+		}
+		if !strings.Contains(plate.Rule, c.clause) {
+			t.Errorf("%s: the Rule does not say %q: %q", c.who, c.clause, plate.Rule)
 		}
 	}
 }

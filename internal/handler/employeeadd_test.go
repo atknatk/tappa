@@ -267,6 +267,8 @@ func TestEmployeeAdd_ARejectedFormComesBackFilledIn(t *testing.T) {
 		{"role refused", tenant.ErrEmployeeRole, "role", "job title is too long"},
 		{"email taken", tenant.ErrEmailTaken, "email", "capitals make no"},
 		{"placement refused", tenant.ErrUnknownPlacement, "location_id", "belongs to this business"},
+		// M17-51 round 3: 00135's born arm refusing the carried link (a READ COMMITTED race) is a sentence, not a 500.
+		{"carried link refused", tenant.ErrBornLinkRefused, "email", "That address was linked to somebody who signs in"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

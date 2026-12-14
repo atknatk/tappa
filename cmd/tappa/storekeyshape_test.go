@@ -286,7 +286,7 @@ var storeSurface = map[string]string{
 	// unchanged and carries no digest.
 	"CreateAdminUser":             "(context.Context, CreateAdminUserParams{FullName string; Email *string; PasswordHash string; Role string; TenantID uuid.UUID}) (CreateAdminUserRow{ID uuid.UUID; TenantID uuid.UUID; FullName string; Role string; Status string; CreatedAt time.Time}, error)",
 	"CreateDepartment":            "(context.Context, CreateDepartmentParams{TenantID uuid.UUID; Name string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; LocationID uuid.UUID}) (Department{ID uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID; Name string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; CreatedAt time.Time; DayCutoff pgtype.Time}, error)",
-	"CreateEmployee":              "(context.Context, CreateEmployeeParams{TenantID uuid.UUID; FullName string; Role *string; Email *string; DepartmentID *uuid.UUID; LocationID uuid.UUID}) (CreateEmployeeRow{ID uuid.UUID; TenantID uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName string; Role *string; Status string; CreatedAt time.Time}, error)",
+	"CreateEmployee":              "(context.Context, CreateEmployeeParams{TenantID uuid.UUID; FullName string; Role *string; Email *string; DepartmentID *uuid.UUID; LocationID uuid.UUID}) (CreateEmployeeRow{ID uuid.UUID; TenantID uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; FullName string; Role *string; Status string; CreatedAt time.Time; AdminUserID *uuid.UUID}, error)",
 	"CreateInvite":                "(context.Context, CreateInviteParams{TenantID uuid.UUID; EmployeeID uuid.UUID; CodeHash string; ExpiresAt time.Time}) (CreateInviteRow{ID uuid.UUID; TenantID uuid.UUID; EmployeeID uuid.UUID; CreatedAt time.Time; ExpiresAt time.Time; UsedAt *time.Time}, error)",
 	"CreateLocation":              "(context.Context, CreateLocationParams{Name string; StaticIps []netip.Prefix; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; WifiSsid *string; TenantID uuid.UUID}) (CreateLocationRow{ID uuid.UUID; TenantID uuid.UUID; Name string; StaticIps []netip.Prefix; GpsLat pgtype.Numeric; GpsLng pgtype.Numeric; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; Overnight bool; WifiSsid *string; CreatedAt time.Time}, error)",
 	"CreatePasswordReset":         "(context.Context, CreatePasswordResetParams{TokenHash string; ExpiresAt time.Time; AdminUserID uuid.UUID; TenantID uuid.UUID}) (CreatePasswordResetRow{ID uuid.UUID; TenantID uuid.UUID; AdminUserID uuid.UUID; CreatedAt time.Time; ExpiresAt time.Time; RetiredCount int64}, error)",
@@ -726,6 +726,18 @@ var storeSurface = map[string]string{
 	"ReadReviewTarget":        "(context.Context, ReadReviewTargetParams{TenantID uuid.UUID; ID uuid.UUID}) (ReadReviewTargetRow{EmployeeID *uuid.UUID; Channel string; EnteredBy *uuid.UUID; Verdict string; Type *string; OccurredAt time.Time}, error)",
 	"ReadMembershipOnPerson":  "(context.Context, ReadMembershipOnPersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID; AdminUserID uuid.UUID}) (ReadMembershipOnPersonRow{Role string; Status string; OwnRecord bool}, error)",
 	"ListOtherActiveManagers": "(context.Context, ListOtherActiveManagersParams{TenantID uuid.UUID; AdminUserID uuid.UUID; EmployeeID uuid.UUID}) ([]uuid.UUID, error)", // M17-50 fix round 1: the record's person, whose linked manager is no approver of it
+	// M17-51 (migration 00135): the owner's link screen. The row's lock and the row read hand back the person's id,
+	// name, address, status and link; the writer hands back the row's id; the member read a login's name, address,
+	// role and status; the two lists ids, names, addresses, statuses, links and one boolean; the two counts
+	// integers. No evidence, no plaque, no key, no digest. CreateEmployee's row adds the carried link (ADR 0037 §6).
+	"LockEmployeeForLink":         "(context.Context, LockEmployeeForLinkParams{TenantID uuid.UUID; ID uuid.UUID}) (LockEmployeeForLinkRow{ID uuid.UUID; FullName string; Email *string; Status string; AdminUserID *uuid.UUID}, error)",
+	"SetEmployeeManagerLink":      "(context.Context, SetEmployeeManagerLinkParams{AdminUserID *uuid.UUID; TenantID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	"GetLinkMember":               "(context.Context, GetLinkMemberParams{TenantID uuid.UUID; ID uuid.UUID}) (GetLinkMemberRow{ID uuid.UUID; FullName string; Email *string; Role string; Status string}, error)",
+	"ListLinkedEmployees":         "(context.Context, uuid.UUID) ([]ListLinkedEmployeesRow{AdminUserID *uuid.UUID; ID uuid.UUID; FullName string; Status string}, error)",
+	"ListLinkCandidates":          "(context.Context, ListLinkCandidatesParams{MemberEmail *string; TenantID uuid.UUID}) ([]ListLinkCandidatesRow{ID uuid.UUID; FullName string; Email *string; AdminUserID *uuid.UUID; SameAddress bool}, error)",
+	"CountSelfDecisions":          "(context.Context, CountSelfDecisionsParams{TenantID uuid.UUID; AdminUserID uuid.UUID; EmployeeID uuid.UUID}) (int32, error)",
+	"CountAwaitingAnotherDecider": "(context.Context, CountAwaitingAnotherDeciderParams{TenantID uuid.UUID; ReaderID uuid.UUID}) (CountAwaitingAnotherDeciderRow{Records int32; Claims int32}, error)",
+	"GetLinkRow":                  "(context.Context, GetLinkRowParams{TenantID uuid.UUID; ID uuid.UUID}) (GetLinkRowRow{ID uuid.UUID; FullName string; Email *string; Status string; AdminUserID *uuid.UUID}, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1277,9 +1289,11 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 36 -> 37 on 2026-12-12 (M17-10, migration 00128): db/queries/adminpreferences.sql, a panel member's own
 	// preferences (the read, the one-statement upsert) and the business's units in the panel's order; none
 	// calls a definer.
-	if files != 37 {
-		t.Fatalf("read %d .sql file(s) under db/queries; THIRTY-SEVEN were there when this was "+
-			"pinned (2026-12-12; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
+	// 37 -> 38 on 2026-12-14 (M17-51, migration 00135): db/queries/managerlinks.sql, the owner's link screen
+	// (the row's lock, the one link writer, the screen's reads, the band's count); none calls a definer.
+	if files != 38 {
+		t.Fatalf("read %d .sql file(s) under db/queries; THIRTY-EIGHT were there when this was "+
+			"pinned (2026-12-14; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
 			"adminscopes.sql, employeecard.sql and adminpreferences.sql)", files)
@@ -1470,14 +1484,17 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 356 -> 359 on 2026-12-13 (M17-50, migration 00134): reviews.sql's ReadReviewTarget and adminmembers.sql's
 	// ReadMembershipOnPerson and ListOtherActiveManagers -- the review's target, a member's role and link to a
 	// person, and the other active managers' ids, each over the caller's own business's rows; none calls a definer.
-	if named != 359 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; THREE HUNDRED AND FIFTY-NINE were "+
+	// 359 -> 367 on 2026-12-14 (M17-51, migration 00135): managerlinks.sql's eight -- the row's lock, the owner's
+	// link writer, the member and row reads, the two lists and the two counts of the link screen and the band, each
+	// over the caller's own business's rows; none calls a definer.
+	if named != 367 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; THREE HUNDRED AND SIXTY-SEVEN were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
-			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads). "+
+			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {
@@ -1705,9 +1722,11 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// adminpreferences.sql.go -- a panel member's own preferences (three methods, in storeSurface). One
 	// result carries bytes: ReadAdminPreference's value, the member's own jsonb preference (a unit's ids or
 	// a column map) -- no key, no digest; none reads tags.
-	if len(out) != 38 {
-		t.Fatalf("parsed %d file(s) under %s; THIRTY-EIGHT were generated when this floor was last set "+
-			"(2026-12-12). If sqlc genuinely emits a different number now, change this number "+
+	// 38 -> 39 (2026-12-14, M17-51, migration 00135): db/queries/managerlinks.sql adds managerlinks.sql.go -- the
+	// owner's link screen (eight methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	if len(out) != 39 {
+		t.Fatalf("parsed %d file(s) under %s; THIRTY-NINE were generated when this floor was last set "+
+			"(2026-12-14). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
 	return out, fset

@@ -109,10 +109,18 @@ func (q *Queries) CountPanelEmployeesByStatus(ctx context.Context, arg CountPane
 
 const createEmployee = `-- name: CreateEmployee :one
 INSERT INTO employees (
-    tenant_id, location_id, department_id, full_name, role, email
+    tenant_id, location_id, department_id, full_name, role, email, admin_user_id
 )
 SELECT $1, l.id, d.id, $2,
-       $3, $4::citext
+       $3, $4::citext,
+       (SELECT c.admin_user_id
+          FROM employees c
+         WHERE c.tenant_id = $1
+           AND c.email = $4::citext
+           AND c.status = 'deactivated'
+           AND c.admin_user_id IS NOT NULL
+         ORDER BY c.deactivated_at DESC NULLS LAST, c.id DESC
+         LIMIT 1)
 FROM locations l
 LEFT JOIN departments d
        ON d.tenant_id = $1
@@ -121,7 +129,7 @@ LEFT JOIN departments d
 WHERE l.tenant_id = $1
   AND l.id = $6
   AND ($5::uuid IS NULL OR d.id IS NOT NULL)
-RETURNING id, tenant_id, location_id, department_id, full_name, role, status, created_at
+RETURNING id, tenant_id, location_id, department_id, full_name, role, status, created_at, admin_user_id
 `
 
 type CreateEmployeeParams struct {
@@ -142,6 +150,7 @@ type CreateEmployeeRow struct {
 	Role         *string
 	Status       string
 	CreatedAt    time.Time
+	AdminUserID  *uuid.UUID
 }
 
 // Puts somebody on the roster (M6-13). It is the ONLY way a row enters `employees`
@@ -226,6 +235,15 @@ type CreateEmployeeRow struct {
 // from it without the build saying so. The braces (RLS) are asserted separately, and
 // an audit confirmed them independently: an INSERT with a forged tenant_id is refused
 // by the policy's WITH CHECK, not merely by the predicate above.
+//
+// 🔴 THE CARRY (M17-51, ADR 0037 §6) -- ONE OF THE LINK'S TWO WRITERS. A row opened with the address of a
+// DEACTIVATED row the owner had linked to a panel login is born linked to the same login: a linked manager who
+// (through the owner) leaves and comes back on the same address cannot shed their link by a new row. It is not an
+// automatic link -- it copies the owner's earlier decision and only restricts. Several deactivated linked rows with
+// the address: the newest deactivated_at wins (NULLS LAST), on a tie the greatest id. No address, a live row of
+// the address (the unique index refuses the insert anyway) or no linked row: NULL, as before. The API's
+// CreateEmployeeFromAPI does NOT carry (ADR 0037 §6: the owner links an API-made row). 00132 trails a row born
+// linked; internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes pins the two writers.
 func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) (CreateEmployeeRow, error) {
 	row := q.db.QueryRow(ctx, createEmployee,
 		arg.TenantID,
@@ -245,6 +263,7 @@ func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) 
 		&i.Role,
 		&i.Status,
 		&i.CreatedAt,
+		&i.AdminUserID,
 	)
 	return i, err
 }

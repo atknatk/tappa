@@ -371,6 +371,10 @@ func TestBusinessDayDB_APersonsCutoffIsWrittenWithTheSessionsActor(t *testing.T)
 		if _, e := tx.Exec(ctx, `INSERT INTO locations (id, tenant_id, name) VALUES ($1, $2, 'Day Bar')`, venue, p.tenantID); e != nil {
 			return e
 		}
+		// 00135's born arm (M17-51): a row born linked is an owner's act -- the owner marks the transaction.
+		if _, e := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, p.adminID.String()); e != nil {
+			return e
+		}
 		_, e := tx.Exec(ctx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at, admin_user_id)
 		                      VALUES ($1, $2, $3, 'Day Person', 'active', now(), $4)`, person, p.tenantID, venue, p.adminID)
 		return e

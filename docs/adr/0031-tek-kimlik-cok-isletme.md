@@ -122,6 +122,10 @@ kayıtlar işletme başına kalır.
 - Operatör kimliği ayrı (ADR 0020); operatör kimlik gücü almaz.
 - Holding üyeliği kimlik ya da üyelik ima etmez.
 - Çalışan kimliği (`employees` / `sessions` / `tappa_session`) ve tap yolu etkilenmez.
+  > **Not (2026-12-14, ADR 0037 T148-6).** Bu madde M14 için doğrudur ve değişmez. Bir panel girişini aynı kişinin çalışan satırına
+  > bağlamak ayrı bir karardır: ADR 0037'deki `employees.admin_user_id` (M17-49, migration 00129). Bağı yalnız işletmenin sahibi
+  > kurar (M17-51, 00135). Bağ tenant içidir, kimlik tablolarına dokunmaz ve §5.2'nin kapalı listesine fonksiyon eklemez. Tap yolu
+  > ve çalışan oturumu yine etkilenmez.
 
 ## 4. Değerlendirilen seçenekler
 

@@ -532,7 +532,10 @@ func TestAppRoutes_EveryNonReadRouteHasOneOfFourClasses(t *testing.T) {
 		// M14-22: the link by e-mail's request and press replace M14-18's two-password "Link a business".
 		"POST /admin/account/link-businesses": true, "POST /admin/account/link-businesses/confirm": true,
 		// M14-16: the two narrowing membership presses.
-		"POST /admin/account/managers/disable": true, "POST /admin/account/managers/make-manager": true}
+		"POST /admin/account/managers/disable": true, "POST /admin/account/managers/make-manager": true,
+		// M17-51 (ADR 0037 §4, ADR 0025's M17-51 note): linking a manager's sign-in to their employee row narrows
+		// what that manager may decide -- K-26's defence; unlinking widens it and stays in class 1.
+		"POST /admin/account/managers/link": true}
 	// Named routes that exist only with the optional surfaces on.
 	outsidePanelWhenOn := map[string]string{
 		"POST " + handler.DevSimulateTapPath: "devtools",

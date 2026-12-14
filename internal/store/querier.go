@@ -792,6 +792,10 @@ type Querier interface {
 	// (counter_gaps -- K-1i hands the employer the gap --, other_venue, training, manager_typed,
 	// unanswerable) count every row. The inventory is TestEvidenceReaders_EveryOneIsClassified.
 	CountAnomalySignals(ctx context.Context, arg CountAnomalySignalsParams) (CountAnomalySignalsRow, error)
+	// The band "N records you must decide" (ADR 0037 §4): flagged records nobody has decided and claims with no decision
+	// whose person's row is linked to a MANAGER login other than the reader -- that manager cannot decide them (00133), so
+	// they wait for an owner or another head-office manager. Practice rows excluded.
+	CountAwaitingAnotherDecider(ctx context.Context, arg CountAwaitingAnotherDeciderParams) (CountAwaitingAnotherDeciderRow, error)
 	// How many times this level's cutoff has been changed: the trail rows of its one action for
 	// this subject (tenant.DayCutoffs.Set writes exactly one per change, in the write's own
 	// transaction). It is the VERSION a review's confirmation is bound to beside the value on
@@ -1285,6 +1289,10 @@ type Querier interface {
 	// A seq scan of a three-row table is the planner's answer at that size and says nothing about a
 	// business with a year of decisions. One observation with its conditions, not a property.
 	CountReviewsSince(ctx context.Context, arg CountReviewsSinceParams) (int32, error)
+	// How many times the login decided a record of the employee row in the past (ADR 0037 §4's confirmation screen: "if
+	// this link is right, they have decided their own record N times"): the flagged records it reviewed and the claims it
+	// decided whose person is this row. Read only to say it; nothing is relabelled (ADR 0037 §4: no report label).
+	CountSelfDecisions(ctx context.Context, arg CountSelfDecisionsParams) (int32, error)
 	// HOW MANY PLAQUES THIS BUSINESS HAS, AND HOW MANY OF THEM A TAP CAN ACTUALLY USE.
 	//
 	// IT EXISTS FOR ONE SENTENCE ON ONE SCREEN (M7-03 phase B): the panel's landing
@@ -1521,6 +1529,15 @@ type Querier interface {
 	// from it without the build saying so. The braces (RLS) are asserted separately, and
 	// an audit confirmed them independently: an INSERT with a forged tenant_id is refused
 	// by the policy's WITH CHECK, not merely by the predicate above.
+	//
+	// 🔴 THE CARRY (M17-51, ADR 0037 §6) -- ONE OF THE LINK'S TWO WRITERS. A row opened with the address of a
+	// DEACTIVATED row the owner had linked to a panel login is born linked to the same login: a linked manager who
+	// (through the owner) leaves and comes back on the same address cannot shed their link by a new row. It is not an
+	// automatic link -- it copies the owner's earlier decision and only restricts. Several deactivated linked rows with
+	// the address: the newest deactivated_at wins (NULLS LAST), on a tie the greatest id. No address, a live row of
+	// the address (the unique index refuses the insert anyway) or no linked row: NULL, as before. The API's
+	// CreateEmployeeFromAPI does NOT carry (ADR 0037 §6: the owner links an API-made row). 00132 trails a row born
+	// linked; internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes pins the two writers.
 	CreateEmployee(ctx context.Context, arg CreateEmployeeParams) (CreateEmployeeRow, error)
 	// Opens the employee for a ref this business holds no live row under (a new person, or a
 	// re-hire: ADR 0010). location_id stays NULL -- K-14: the integrator names no home venue, the
@@ -2941,6 +2958,12 @@ type Querier interface {
 	// The most recent row under the ref, live or not: what GET /v1/employees/{ref} answers when
 	// no live row holds the ref (the deactivated one; ADR 0010 -- a ref's history is its rows).
 	GetLatestEmployeeByExternalRef(ctx context.Context, arg GetLatestEmployeeByExternalRefParams) (uuid.UUID, error)
+	// One membership of this business as the link screen shows it: its name, address, role and status. No row: no
+	// membership here.
+	GetLinkMember(ctx context.Context, arg GetLinkMemberParams) (GetLinkMemberRow, error)
+	// One employee row as the Managers page reads it for "Invite as manager" (ADR 0037 §10 T148-4: the URL carries the
+	// employee's id, never an address -- the server reads the name and the address here). No row: not this business's.
+	GetLinkRow(ctx context.Context, arg GetLinkRowParams) (GetLinkRowRow, error)
 	// ===========================================================================================
 	// THE INTEGRATION API'S EMPLOYEE (M11 API-6; ADR 0028 §9, K-14, K-15, K-16, K-18, K-21, K-24).
 	// internal/domain/tenant (staffapi.go) is the one caller; it runs these inside the API's write
@@ -4591,6 +4614,14 @@ type Querier interface {
 	// occurred_at) / Index Scan using transactions_tenant_employee_occurred_idx (loops=25,
 	// 2 rows each, Filter NOT practice), 0.6 ms with the probe's own id array built in.
 	ListLastTapsForEmployees(ctx context.Context, arg ListLastTapsForEmployeesParams) ([]ListLastTapsForEmployeesRow, error)
+	// The employee rows the owner may pick for a link: every row that is not deactivated, by name, with its address
+	// (the owner's own page; the confirmation shows both sides' address, ADR 0037 §4) and its current link. same_address
+	// marks a row whose address is the login's own (ADR 0037 §3: a suggestion, never an automatic link).
+	ListLinkCandidates(ctx context.Context, arg ListLinkCandidatesParams) ([]ListLinkCandidatesRow, error)
+	// Every employee row linked to a login, with its status: the Managers page's "linked to" / "not linked" (computed in
+	// the domain over the rows that are NOT deactivated -- a login linked to a deactivated row alone is not shown as
+	// linked, ADR 0037 §10 T148-4). Bounded: a business's panel people are a handful, and a login has few rows.
+	ListLinkedEmployees(ctx context.Context, tenantID uuid.UUID) ([]ListLinkedEmployeesRow, error)
 	// The resets of one administrator that could still be spent RIGHT NOW: not consumed,
 	// not retired, not expired.
 	//
@@ -6259,6 +6290,20 @@ type Querier interface {
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
 	LockEmployeeForExternalRefChange(ctx context.Context, arg LockEmployeeForExternalRefChangeParams) (LockEmployeeForExternalRefChangeRow, error)
+	// M17-51 (ADR 0037 §4, §6, §9 question 3 (a), §10 T148-4): the link between a panel login and the employee row of the
+	// same person (employees.admin_user_id, 00129) -- the owner's link screen, its reads and its one writer.
+	//
+	// 🔴 THE LINK HAS EXACTLY TWO WRITERS (ADR 0037 §4): SetEmployeeManagerLink below (the owner's screen) and the carry in
+	// employees.sql's CreateEmployee. internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes refuses a third statement in
+	// db/queries and any Go string that writes the column; 00135 refuses a change whose transaction names no owner who can
+	// sign in; 00132 trails every change.
+	//
+	// TENANT SCOPE (§4.5, belt + braces on RLS): every table reference below binds its tenant_id to @tenant_id.
+	// The employee row the owner links or unlinks, locked FOR NO KEY UPDATE -- the lock the UPDATE below takes anyway,
+	// taken FIRST (ADR 0052's M17-50 note (c)): 00134's review trigger locks the record's person FOR SHARE and only then
+	// the owners' rows, so a link writer that holds the employee row first and never an owner row cannot close a cycle
+	// with it. A tap's FOR KEY SHARE (the transactions key) is not blocked by this mode. No row: not this business's.
+	LockEmployeeForLink(ctx context.Context, arg LockEmployeeForLinkParams) (LockEmployeeForLinkRow, error)
 	// The same state, FOR SHARE, inside the minting transaction after the retirements and before
 	// the insert: FOR SHARE conflicts with the FOR NO KEY UPDATE an activation's UPDATE employees
 	// and a deactivation take, and with the FOR UPDATE an address change takes, so none of them can
@@ -7240,6 +7285,10 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A foreign id
 	// matches nothing.
 	SetEmployeeExternalRef(ctx context.Context, arg SetEmployeeExternalRefParams) (SetEmployeeExternalRefRow, error)
+	// THE OWNER'S LINK STATEMENT -- one of the link's two writers. admin_user_id NULL is the unlink. The composite key
+	// (00129) refuses a login of another business; 00135 refuses a transaction whose actor is no owner of this business
+	// who can sign in (the domain marks the verified actor first); 00132 writes the trail row.
+	SetEmployeeManagerLink(ctx context.Context, arg SetEmployeeManagerLinkParams) (uuid.UUID, error)
 	// "The same start": the period's type changes in place, its dates do not.
 	SetEmployeePayPeriodType(ctx context.Context, arg SetEmployeePayPeriodTypeParams) (uuid.UUID, error)
 	// The business-day cutoff of a BRANCH: it applies to the employees whose PROFILE branch

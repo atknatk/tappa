@@ -334,7 +334,10 @@ type RosterActionsView struct {
 	// mayChangeEmployeeEmail); a manager sees the address and the sentence that says
 	// who can change it, never a form the server would refuse.
 	CanChangeEmail bool
-	EmailAction    string
+	// ManagerInviteHref is "Invite as manager" (M17-51): the Managers page with this person's name and address read
+	// by the server. Empty for anybody the Managers page would refuse, and for a deactivated person.
+	ManagerInviteHref string
+	EmailAction       string
 
 	// ExternalRef is the integration identity on file, "" when unbound (M11 API-1,
 	// K-18). It is the customer's own HR/ERP key for this person -- data, not a

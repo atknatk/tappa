@@ -160,6 +160,10 @@ func (a *AdminAuth) transactionsSection(w http.ResponseWriter, r *http.Request) 
 	}
 
 	v.KeyBudget = a.keyBudgetBanner(r, id)
+	// ADR 0037 §4's band (M17-51) is the panel home's: The Pass only.
+	if pass {
+		v.SelfReview = a.selfReviewBand(r, id)
+	}
 
 	// THE SCRIPTED POLICY IS NAMED HERE, on the one page that loads a script.
 	a.renderScripted(w, r, http.StatusOK, v.PanelChrome, pages.AdminTransactions(v))

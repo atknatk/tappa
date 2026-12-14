@@ -802,6 +802,10 @@ var m11Functions = map[string]m11FunctionACL{
 	"employees_record_the_manager_link()":      {owner: "tappa_owner", execute: "tappa_owner"},
 	"employees_belt_the_own_card()":            {owner: "tappa_owner", execute: "tappa_owner"},
 	"employee_pay_periods_belt_the_own_card()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00135 (M17-51, ADR 0037 T148-4): the link's owner arm on employees -- a SECURITY INVOKER trigger function (it
+	// reads the actor marker and calls resolve_admin_owners_by_tenant as the writer), EXECUTE in its owner alone,
+	// body asserting TG_RELID.
+	"employees_the_link_needs_an_owner()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00133 (M17-49): the manual record's check on transactions (WHEN channel = 'manual') -- a SECURITY INVOKER
 	// trigger function that reads the record's link and its writer's membership as the writer, EXECUTE in its
 	// owner alone, body asserting TG_RELID and the channel.

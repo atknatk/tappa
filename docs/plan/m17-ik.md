@@ -1286,11 +1286,60 @@ bağlı sahip ve bağsız hesapla koşan pin testi.
 
 **D testleri.** —
 
+> **Kart düzeltmesi (2026-12-14, yapıcı; kartın ve ADR 0037'nin önerisinden dört dar sapma).**
+> 1. **Bağı çözmek askıda kapalıdır.** Kart yalnız askıda bağ kurmayı ister. Çözmek kararı genişletir, bu yüzden istisna
+>    listesine girmez (ADR 0025'in M17-51 notu).
+> 2. **Pasif bir satıra bağ kurulmaz** (`ErrAlreadyDeactivated`). *"Bağlı değil"* aktif satır üzerinden hesaplandığı için pasif
+>    satıra bağ bir şey korumaz. Taşıma zaten en yeni pasif satırın bağını alır. Pasif satırın bağını çözmek açıktır.
+> 3. **"Invite as manager" matrisin `manager.link` hücresinden de geçer** (`mayInvite` ∧ `mayLink`). ADR 0037 §10 yalnız
+>    `mayInvite`'i adlandırır. Davet edenin bağ kuramayacağı bir bağın davetini çizmemek daraltmadır.
+> 4. **Band The Pass'te çizilir**, karar yetkisi olan okuyucuya (`mayDecideManual`). Kart yeri adlandırmıyordu.
+>
+> **Kart düzeltmesi (2026-12-14, denetimin 1. turu; orkestratör kararı).**
+> 5. **Bağ basışı bağ taşımaz.** Askıda açık rota (madde 1) başka girişe bağlı bir satırı yeniden bağlarken eski bağı
+>    çözüyordu — askının durdurduğu genişleme. Artık yalnız bağsız satır bağlanır; bağlı satır `ErrRowAlreadyLinked`
+>    (`problem=link-linked`, *"Unlink them first"*) alır ve onay ekranı bağ düğmesi yerine eski girişin çözme düğmesini çizer.
+>    Değiştirmek = çöz (askıda kapalı) + bağla. Kartın *"onay ekranı satırın başka girişe bağlıysa onu gösterir"* cümlesi bu
+>    uyarıya dönüştü. **2. tur:** bağ basışı hiç çözmez — domain'de `Link` ve `Unlink` ayrı yöntemlerdir, `Link` sıfır uuid'i
+>    `ErrUnknownMember` sayar ve NULL yazamaz; handler sıfır uuid'i `problem=unreadable` ile geri çevirir (askıda açık rotadan
+>    `member_id=00000000-…` ile çözme ölçülmüştü).
+> 6. **Hedef aktif üyeliktir.** Devre dışı giriş seçim, onay ve basışta `ErrUnknownMember` alır (devre dışı "tuzak" girişe
+>    bağlamak madde 5'in ikinci yoluydu).
+> 7. **00135'in INSERT kolu.** İlk sürümde INSERT serbestti (taşıma orada olduğu için). Artık
+>    `employees_the_born_link_needs_an_owner_or_the_carry` (`BEFORE INSERT`, `WHEN NEW.admin_user_id IS NOT NULL`) bağlı doğan
+>    satırı yalnız DB'nin kendisinin hesapladığı taşımaya eşitse ya da aktör oturum alabilen bir sahipse kabul eder. Test
+>    fikstürlerinin bağlı doğan satırları sahibi aktör olarak işaretler.
+> 8. **Tarama bir sözcük ağıdır.** İlk tarama yapısaldı (`SET admin_user_id`, INSERT sütun listesi) ve rakamlı takma adı, SET'teki
+>    alt sorguyu, `ON CONFLICT`'i, MERGE'ü, tırnaklı tabloyu kaçırıyordu. Artık `employees`'e yazan ve `admin_user_id`'yi anan her
+>    ifade iki yazardan biri ya da dosyalanmış bir okuyucu olmalıdır; sütun listesiz `INSERT INTO employees` reddedilir. Her biçim
+>    testte bir CONTROL vakasıdır.
+>
+> **Kart düzeltmesi (2026-12-14, denetimin 2. turu; orkestratör kararı).**
+> 9. **00135'in adres karşılaştırması citext'tir** (`OPERATOR(public.=)`). Çıplak `=` fonksiyonun `search_path`'inde
+>    büyük/küçük harfe duyarlıydı; yöneticinin eklemesi yalnız harfleri farklı adreste reddediliyordu. Taşıma testleri artık
+>    yönetici aktörüyle de koşar; uyuşmazlık panelde cümledir (`ErrBornLinkRefused`).
+> 10. **Tarama yorumları ayıklar**, boşluksuz tırnaklı tabloyu ve `U&"`'yu yakalar; üretim Go'sunda `employees`'e yazan her
+>     dizgi dosyalanmalıdır (bugün sıfır).
+> 11. **Kilit sırası davranışla sabittir (bir yarısı):** `Staff.afterLinkMarked` test penceresi gerçek `Link`'i aktör
+>     işaretinden sonra, hiçbir kilitten önce durdurur; sahibin oturumu kişiyi tutar, bağ onun arkasında bekler ve sahibin
+>     kendi kararı sahip satırlarını ister. Bağ çalışan satırından önce bir sahip satırı kilitlerse 40P01 — test bunu
+>     kanıtlar (3. tur). Çalışan satırından sonraki kilitler ölçülmez; bugün orada, yazmanın FK denetiminin hedef `admin_users` satırına aldığı `FOR KEY SHARE` dışında kilit yoktur.
+
 **Tuzaklar.**
 - Bağ sahibin kararıdır, otomatik bağ yoktur (ADR 0037 §9 soru 3). Kapsamlı yönetici bağ kuramaz (matris).
 - Rules ekranının guardrail sayısı ve *"cannot be switched off"* cümleleri ADR 0037 §10 T148-6'nın listesiyle doğrulanır.
 
 ## M17-04 — Kapsamın panelin her yüzeyine uygulanması
+
+> **Devir notu (2026-12-14, M17-51'den).**
+> - **`permission.ActManagerLink`** (`manager.link`) vardır ve yalnız sahibe açıktır. Handler kapısı `mayLink`'tir
+>   (`internal/handler/managerlink.go`: `mayInvite` ∧ matris). Bağ ekranı ve iki basış zaten sahip-yalnızdır, kapsamın onlara
+>   ekleyeceği bir süzgeç yok.
+> - **Band kapsamı okumaz.** `CountAwaitingAnotherDecider` (`db/queries/managerlinks.sql`) işletmenin bütün kişilerini sayar.
+>   Bugün okuyucusu yalnız `mayDecideManual`'dır (sahip ya da `all` yönetici). Kapsamlı bir okuyucuya açılırsa sayım kapsamla
+>   süzülür.
+> - **Seçim listesi** (`ListLinkCandidates`) ve **Managers'ın bağ satırları** (`ListLinkedEmployees`) da kapsamsızdır. İkisinin
+>   tek okuyucusu sahiptir.
 
 > **Devir notu (2026-12-10, M17-03 denetiminden).**
 > - **Kapsam güvenlik sınırı olmadan önce DB düzeyinde sahip kontrolü:** M17-03'ün "Seçenek" olarak bıraktığı INVOKER

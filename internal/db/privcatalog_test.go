@@ -283,7 +283,9 @@ SELECT line FROM (
 // the link's trail (employees_record_the_manager_link), the self-card belt on employees
 // (employees_belt_the_own_card) and on employee_pay_periods (employee_pay_periods_belt_the_own_card), and the
 // manual record's check (tappa_check_manual_transaction); 00133 redefines tappa_check_transaction_review and
-// tappa_check_punch_claim_decision with CREATE OR REPLACE and REVOKEs them again (their lines do not move)
+// tappa_check_punch_claim_decision with CREATE OR REPLACE and REVOKEs them again (their lines do not move);
+// 00135 -- M17-51, ADR 0037 T148-4 -- adds the link's INVOKER owner arm (employees_the_link_needs_an_owner,
+// execute=-)
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -522,6 +524,7 @@ function employee_pay_periods_belt_the_own_card() owner=tappa_owner definer=fals
 function employee_unit_assignments_name_the_actor() owner=tappa_owner definer=false execute=-
 function employees_belt_the_own_card() owner=tappa_owner definer=false execute=-
 function employees_record_the_manager_link() owner=tappa_owner definer=false execute=-
+function employees_the_link_needs_an_owner() owner=tappa_owner definer=false execute=-
 function feed_open_counter() owner=tappa_feedwriter definer=true execute=tappa_feedwriter
 function holding_advance_tag_counter(character,integer) owner=tappa_holdingdefiner definer=true execute=tappa_app,tappa_holdingdefiner
 function holding_directory(timestamp with time zone,uuid) owner=tappa_holdingdefiner definer=true execute=tappa_app,tappa_holdingdefiner

@@ -28,10 +28,11 @@ import (
 //     and the Rules drawing's label says "Taptime's guardrails", the panel's own heading.
 //     Since backlog T150 (2026-11-09) the panel's Rules screen heads the same list
 //     "Taptime's guardrails" too (pages/policies.templ): one word on both sides.
-//   - "Nobody can decide on their own record." (U10) is gone. The self-review guard
-//     never meets a real review today: a reviewer is an admin_users id and a record's
-//     subject an employees id (LP-07's security review, backlog T148). The Spike says
-//     instead that a decision is made once and stored beside the record.
+//   - "Nobody can decide on their own record." (U10) is gone, and stays gone after ADR 0037
+//     closed (2026-12-14): the self-review guard binds only a sign-in the owner linked to
+//     its employee row, an unlinked sign-in can still decide its own record, and the owner
+//     may (ADR 0037 §5, §8). The Spike says instead that a decision is made once and stored
+//     beside the record.
 //   - "The link is shown once, on the next screen. Taptime keeps no copy of it." (U5)
 //     names both delivery modes: with e-mail delivery the link is mailed and not shown,
 //     and what is kept is a keyed hash, not nothing.

@@ -149,6 +149,11 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 	a.mountGated(r, adminauth.SurfaceAdminInvites, func(r chi.Router) {
 		r.Get(managersHref, a.managersPage)
 	})
+	// THE LINK SCREEN (M17-51, ADR 0037 §4): a read -- the pick list and the confirmation; owner-only inside the
+	// handler. Mounted with the membership list it hangs off (SurfaceMembershipManagement).
+	a.mountGated(r, adminauth.SurfaceMembershipManagement, func(r chi.Router) {
+		r.Get(managersLinkHref, a.managerLinkPage)
+	})
 	// THE LINK BY E-MAIL'S PAGE (M14-22): a read -- the state, and in the browser holding the mailed
 	// link the one press; it spends nothing. Mounted only while TAPPA_ADMIN_IDENTITY is on.
 	a.mountGated(r, adminauth.SurfaceAccountIdentity, func(r chi.Router) {
@@ -313,6 +318,9 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		a.mountGated(r, adminauth.SurfaceMembershipManagement, func(r chi.Router) {
 			r.Post(membersEnableHref, a.membersChange(adminauth.MemberEnable))
 			r.Post(membersMakeOwnerHref, a.membersChange(adminauth.MemberMakeOwner))
+			// M17-51 (ADR 0037 §4: "çözmek durur"): unlinking gives a manager their own decisions back -- it
+			// widens, so a suspension stops it. Its narrowing twin, linking, is in the sibling group below.
+			r.Post(managersUnlinkHref, a.managerUnlink)
 		})
 		// 🔴 THE SIGN-IN ADDRESS CHANGE'S REQUEST AND PRESS (T173), HERE in the group a suspension stops
 		// (K-E15 (a), the user's decision of 2026-11-12): ADR 0025's closed list of exceptions does not
@@ -477,6 +485,9 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		a.mountGated(r, adminauth.SurfaceMembershipManagement, func(r chi.Router) {
 			r.Post(membersDisableHref, a.membersChange(adminauth.MemberDisable))
 			r.Post(membersMakeManagerHref, a.membersChange(adminauth.MemberMakeManager))
+			// M17-51 (ADR 0037 §4: "Bağ kurmak daraltır, K-26 zinciriyle askıda da geçer"): linking takes a
+			// manager's own decisions away -- a defence, like disabling them.
+			r.Post(managersLinkHref, a.managerLink)
 		})
 	})
 }

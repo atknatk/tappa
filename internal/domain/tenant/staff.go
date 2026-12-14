@@ -299,6 +299,10 @@ type Staff struct {
 	// repeat check and the trail write (staffdeletion.go) -- a test's window for a concurrent
 	// request to reach the same check. nil in production.
 	afterDeletionChecked func(ctx context.Context)
+	// afterLinkMarked, when set, runs inside a link or unlink transaction right after the actor is marked and
+	// BEFORE any lock (managerlink.go) -- a test's window to let a concurrent decision hold the person first and
+	// measure that no lock the link takes before the employee row conflicts with the decision's owner lock. nil in production.
+	afterLinkMarked func(ctx context.Context)
 	// now is the server's clock the unit history's Mondays are worked out from (units.go), in the
 	// business's zone. time.Now in production; a test sets an instant.
 	now func() time.Time
@@ -483,6 +487,14 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
 		}
 		q := store.New(tx)
+		// ADR 0037 §6 (M17-51): a manager does not add a row with the address of a panel login of this business --
+		// the second half of "deactivate my linked row, open a fresh unlinked one". An owner may (the carry below
+		// keeps a link the owner made). The role is read only for an administrator's address.
+		if email != nil {
+			if err := refuseAdministratorAddress(ctx, q, c.TenantID, c.ActorID, *email); err != nil {
+				return err
+			}
+		}
 		row, err := q.CreateEmployee(ctx, store.CreateEmployeeParams{
 			TenantID:     c.TenantID,
 			LocationID:   c.LocationID,
@@ -492,25 +504,7 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 			Email:        email,
 		})
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				// The INSERT ... SELECT matched no location inside this tenant, so the
-				// venue is foreign, invented or gone -- or the department did not resolve
-				// to one inside the chosen venue. CreateDepartment's shape: a refusal with
-				// a sentence rather than a 23503 the handler reads out of a driver string.
-				return ErrUnknownPlacement
-			}
-			if isEmailTaken(err) {
-				return ErrEmailTaken
-			}
-			if isForeignKeyViolation(err) {
-				// 🔴 THE COMPOSITE KEYS ANSWERING RATHER THAN THE PREDICATE. Reaching here
-				// means the SELECT admitted the pair and the KEY refused it, which is the
-				// race (a venue removed between the two) or a defect in the predicate
-				// above. Either way it is the manager's placement that cannot be written,
-				// so they are told that -- not shown a 500 -- and §4.5 held either way.
-				return ErrUnknownPlacement
-			}
-			return fmt.Errorf("create employee: %w", err)
+			return createEmployeeError(err)
 		}
 		out = Person{
 			ID:           row.ID,
@@ -744,6 +738,34 @@ func optionalRole(raw string) (*string, error) {
 	return &s, nil
 }
 
+// createEmployeeError maps the panel add's CreateEmployee failure to the sentence it owes the manager (a function of
+// its own so the mapping is tested without a database: M17-51 round 3).
+func createEmployeeError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The INSERT ... SELECT matched no location inside this tenant, so the
+		// venue is foreign, invented or gone -- or the department did not resolve
+		// to one inside the chosen venue. CreateDepartment's shape: a refusal with
+		// a sentence rather than a 23503 the handler reads out of a driver string.
+		return ErrUnknownPlacement
+	}
+	if isEmailTaken(err) {
+		return ErrEmailTaken
+	}
+	if isLinkArm(err) {
+		// 00135's born arm (M17-51): see ErrBornLinkRefused.
+		return ErrBornLinkRefused
+	}
+	if isForeignKeyViolation(err) {
+		// 🔴 THE COMPOSITE KEYS ANSWERING RATHER THAN THE PREDICATE. Reaching here
+		// means the SELECT admitted the pair and the KEY refused it, which is the
+		// race (a venue removed between the two) or a defect in the predicate
+		// above. Either way it is the manager's placement that cannot be written,
+		// so they are told that -- not shown a 500 -- and §4.5 held either way.
+		return ErrUnknownPlacement
+	}
+	return fmt.Errorf("create employee: %w", err)
+}
+
 // optionalEmail cleans an address. "" means absent and yields nil.
 //
 // 🔴 THE ""-TO-nil FOLD IS THE WHOLE FUNCTION AND IT IS NOT COSMETIC. The unique
@@ -866,6 +888,12 @@ func (s *Staff) Deactivate(ctx context.Context, c DeactivateCommand) (Person, er
 	var out Person
 	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
+		// ADR 0037 §6 (M17-51): a manager does not deactivate the row linked to their own login (the first of the
+		// three presses that would shed the link); an owner may. The row is locked first, so the link read is the
+		// one the UPDATE below sees; admin_users is read plainly (managerlink.go's lock order).
+		if err := refuseOwnLinkedRow(ctx, q, c.TenantID, c.ActorID, c.EmployeeID); err != nil {
+			return err
+		}
 		// THE READ IS INSIDE THE WRITE'S TRANSACTION so the trail's "previous status"
 		// is the status of the row the UPDATE is about to change, not of a snapshot
 		// taken a round trip earlier.
@@ -1126,7 +1154,11 @@ func wrap(op string, err error) error {
 		errors.Is(err, ErrExternalRef),
 		errors.Is(err, ErrExternalRefTaken),
 		errors.Is(err, ErrSameExternalRef),
-		errors.Is(err, ErrExternalRefRequired):
+		errors.Is(err, ErrExternalRefRequired),
+		// M17-51's two remedies (ADR 0037 §6, managerlink.go).
+		errors.Is(err, ErrOwnLinkedRow),
+		errors.Is(err, ErrEmailIsAnAdministrators),
+		errors.Is(err, ErrBornLinkRefused):
 		return err
 	default:
 		return fmt.Errorf("tenant: %s: %w", op, err)

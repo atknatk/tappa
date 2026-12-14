@@ -1440,3 +1440,39 @@ satırını yazar. Liste **bayrak `off` iken on iki, `on` iken yirmi üç rotad�
   taşır (`suspensionExceptions`). Ret rotası 2. fazda, Disconnect 3. fazda listeye girdi; `cmd/tappa`'nın
   sınıf kümesine Disconnect 4. fazda eklendi (o güne dek sınıf 1 sayılıyordu — test yeşildi, çünkü sınıf
   1'in sayısı alt sınırla denetlenir; sınıflama yanlıştı, davranış değil).
+
+## Not (2026-12-14, M17-51) — yöneticinin bağını kurmak istisna listesinde
+
+*Bu not yalnız ekler; yukarıdaki metin ve ekler değişmedi.* Kaynak:
+[ADR 0037](0037-yonetici-kendi-kaydina-karar-veremez.md) §4 ve §14, [m17-ik.md](../plan/m17-ik.md) M17-51.
+
+- **`POST /admin/account/managers/link`**: sahip bir yöneticinin panel girişini o kişinin çalışan satırına bağlar. Bu basış
+  K-26'nın savunma yazmaları sınıfındadır. Bağ, o yöneticinin kendi kaydına, talebine ve elle girişine kararını **daraltır**.
+  Askıdaki bir işletmenin sahibi de bu savunmayı kurabilmelidir. Rota kardeş gruptadır
+  (`protectWritingThroughSuspension`) ve bayrak `on` iken `mountGated(SurfaceMembershipManagement)` ile kurulur. M14-16'nın iki
+  daraltan üyelik basışının yanında durur.
+- **Açık rota yalnız BAĞSIZ satırı bağlar** (M17-51 denetiminin 1. turu): satır başka bir girişe bağlıysa basış
+  `problem=link-linked` döner (*"unlink first"*) ve hiçbir şey yazmaz. Bağı değiştirmek = çözmek (askıda reddedilir) + bağlamak.
+  Gerekçe ölçüldü: askıda "yeniden bağla" eski yöneticinin bağını **çözüyordu** — yani askının durdurduğu genişlemeyi açık rotadan
+  yapıyordu. Hedef de bu işletmenin **aktif** bir üyeliği olmalıdır; devre dışı bir giriş `problem=link-unknown` alır (devre dışı bir
+  "tuzak" girişe bağlamak aynı genişlemenin ikinci yoluydu). Açık rota **hiçbir zaman çözmez** (2. tur): sıfır uuid
+  (`member_id=00000000-…`) uuid olarak ayrışır ve eskiden "çöz" demekti; artık handler onu `problem=unreadable` ile reddeder ve
+  domain'in `Link`'i onu `ErrUnknownMember` sayar — çözme ayrı `Unlink` yöntemidir ve yalnız askı halkalı rotadan çağrılır.
+  Pinler: `TestManagerLinkDB_WhileSuspendedLinkingPassesAndUnlinkingIsStopped` (askıda yeniden bağlama ve sıfır uuid
+  reddedilir, bağ kalır), `TestManagerLinkDB_TheLinkRouteNeverUnlinks` ve `TestManagerLinkDB_ADisabledLoginCannotBeTheTarget`.
+- **İstisna OLMAYAN:** `POST /admin/account/managers/unlink`, yani bağı çözmek. Çözmek yöneticinin kararını genişletir, bu yüzden
+  askı halkalı `ProtectWriting`'dedir: askıda 403 ve bir `tenant.write_refused` satırı. Seçim ve onay ekranları (`GET
+  /admin/account/managers/link`) okumadır.
+- **Kabul edilen risk, adıyla** (M14-16'nın riskiyle aynı biçim; ADR 0052'nin M17-50 notu (g)): sahibin kendi manuel `flag`'ine
+  kararı yalnız başka uygun onaylayıcı yokken açılır. Kaydın kişisine bağlı bir yönetici onaylayıcı sayılmaz. Bu yüzden askıda
+  bağsız bir satıra bağ kurmak, sahibin bu istisnaya ulaşmasını sağlayabilir. Aynı sonuca askıda öteki onaylayıcıyı devre dışı
+  bırakarak da ulaşılır (M14-16). İkisi de izlidir: bağın aktörlü satırı ve DB satırı, üyeliğin devre dışı bırakılma satırı. Askıda
+  hiçbir yöneticinin **var olan** bağı çözülemez ve taşınamaz (yukarıdaki madde); risk yalnız bağsız satıra yeni bağdır.
+  Bir yol daha, adıyla (3. tur): panelin çalışan eklemesi de askıda açıktır ve yeni satır **taşımayla** bağlı doğabilir
+  (ADR 0037 §6: aynı adresli en yeni pasif ve bağlı satırın bağı). Taşıma yalnız sahibin daha önce kurduğu bağın değerini yeni
+  satıra kopyalar; yeni bir bağ değeri yaratmaz, var olan bir bağı çözmez ya da değiştirmez (00135'in INSERT kolu taşıma
+  dışındaki her bağlı doğumu sahip olmayana kapatır).
+- Liste **bayrak `off` iken on dört, `on` iken yirmi altı rotadır** (ölçüldü, 2026-12-14). Kaynaklar:
+  - `cmd/tappa`'nın `TestAppRoutes_EveryNonReadRouteHasOneOfFourClasses` log'u: sınıf 2 = 14 / 26;
+  - `internal/handler`'ın `TestSuspensionRoutes_EveryPanelWriteIsGatedOrANamedException`'ı (`suspensionExceptions`);
+  - askıdaki gerçek HTTP: `TestManagerLinkDB_WhileSuspendedLinkingPassesAndUnlinkingIsStopped`.

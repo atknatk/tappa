@@ -738,6 +738,12 @@ karşılaştırmayı yaparsa aynı boşluğu taşır. Bu ADR **bir öz-onay güv
 yönetici hem çalışan kimliği taşıyorsa kendi talebini onaylayabilir. Kapanması M14'ün kimlik birleşmesine
 (ADR 0031, M14 dalı) bağlıdır; o zamana kadar her karar `audit_log`'da kimin verdiğiyle görünür.
 
+> **Not (2026-12-14, ADR 0037 T148-6).** Boşluk ADR 0031 ile değil ADR 0037 ile kapandı. Sahip, panel girişini çalışan satırına
+> bağlar (`employees.admin_user_id`). Bağlı yönetici kendi talebine karar veremez: bunu alan kapısı ve
+> `tappa_check_punch_claim_decision`'ın öz-karar kolu (00133, 00134) uygular. Bağlı sahip kendi talebine karar verebilir ve iz
+> bunu `self_decided` ile damgalar. **Bağlanmamış giriş kapsanmaz**: o giriş için bu paragraftaki sınır aynen geçerlidir. Şube
+> kapsamlı yönetici talebi onaylamaz (M17-50).
+
 **ADR 0011 ile çatışma yok:** çıkış talebi Q18'in kendi vakasıdır (*"kapanmamış in 09:00 + müdür out
 17:00 → 8 sa, açık 0"*). Giriş talebi yetim bir çıkışın önüne bir `in` koyar; ADR 0011'in tuzağı ancak
 arada yanlış bir `in` varsa kurulur ve pencere (*"önceki yönlü olaydan sonra"*) bunu dışarıda bırakır.

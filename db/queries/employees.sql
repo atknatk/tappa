@@ -940,11 +940,28 @@ RETURNING e.id, e.full_name, e.location_id, e.department_id;
 -- from it without the build saying so. The braces (RLS) are asserted separately, and
 -- an audit confirmed them independently: an INSERT with a forged tenant_id is refused
 -- by the policy's WITH CHECK, not merely by the predicate above.
+--
+-- 🔴 THE CARRY (M17-51, ADR 0037 §6) -- ONE OF THE LINK'S TWO WRITERS. A row opened with the address of a
+-- DEACTIVATED row the owner had linked to a panel login is born linked to the same login: a linked manager who
+-- (through the owner) leaves and comes back on the same address cannot shed their link by a new row. It is not an
+-- automatic link -- it copies the owner's earlier decision and only restricts. Several deactivated linked rows with
+-- the address: the newest deactivated_at wins (NULLS LAST), on a tie the greatest id. No address, a live row of
+-- the address (the unique index refuses the insert anyway) or no linked row: NULL, as before. The API's
+-- CreateEmployeeFromAPI does NOT carry (ADR 0037 §6: the owner links an API-made row). 00132 trails a row born
+-- linked; internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes pins the two writers.
 INSERT INTO employees (
-    tenant_id, location_id, department_id, full_name, role, email
+    tenant_id, location_id, department_id, full_name, role, email, admin_user_id
 )
 SELECT @tenant_id, l.id, d.id, @full_name,
-       sqlc.narg('role'), sqlc.narg('email')::citext
+       sqlc.narg('role'), sqlc.narg('email')::citext,
+       (SELECT c.admin_user_id
+          FROM employees c
+         WHERE c.tenant_id = @tenant_id
+           AND c.email = sqlc.narg('email')::citext
+           AND c.status = 'deactivated'
+           AND c.admin_user_id IS NOT NULL
+         ORDER BY c.deactivated_at DESC NULLS LAST, c.id DESC
+         LIMIT 1)
 FROM locations l
 LEFT JOIN departments d
        ON d.tenant_id = @tenant_id
@@ -953,7 +970,7 @@ LEFT JOIN departments d
 WHERE l.tenant_id = @tenant_id
   AND l.id = @location_id
   AND (sqlc.narg('department_id')::uuid IS NULL OR d.id IS NOT NULL)
-RETURNING id, tenant_id, location_id, department_id, full_name, role, status, created_at;
+RETURNING id, tenant_id, location_id, department_id, full_name, role, status, created_at, admin_user_id;
 
 -- name: GetEmployeeEmail :one
 -- The address on file for ONE person (M10 EM-6): what the action card shows.

@@ -103,6 +103,7 @@ templ managersMembers(v ManagersView) {
 		if v.MembersFailed {
 			<p class="text-sm text-ink/70">The people of this business could not be read just now. Reload the page in a moment.</p>
 		} else {
+			@managersLinkIntro(v)
 			if v.OnlyOwner {
 				@components.PanelNotice(components.ToneWarn, "You are the only owner") {
 					<p>To step down, make someone an owner first. Until then, the owner's seat stays with you.</p>
@@ -126,6 +127,7 @@ templ managersMembers(v ManagersView) {
 									This owner cannot sign in to this business, so they do not count as one of its owners.
 								</p>
 							}
+							@memberLinks(v, row)
 							if row.KeysNote {
 								<p class="mb-1 max-w-xl text-xs leading-normal text-ink/70">
 									Disabling or demoting this owner does not stop the API keys they created: those keep
@@ -172,6 +174,166 @@ templ managersMembers(v ManagersView) {
 	</section>
 }
 
+// managersLinkIntro is the link column's heading line (M17-51, ADR 0037 §4): what a link does, how many people are
+// not linked, and the not-linked view.
+templ managersLinkIntro(v ManagersView) {
+	if v.LinksFailed {
+		<p class="text-sm text-ink/70">Which employee each person is could not be read just now. Reload the page in a moment.</p>
+	} else if v.LinksShown {
+		<p class="max-w-2xl text-sm leading-normal text-ink/70">
+			Link each person to their own employee record. A linked manager cannot decide their own flagged records or
+			time claims, and their own hand-typed hours wait for someone else.
+			if v.NotLinked > 0 && !v.NotLinkedView {
+				<a class="hit-link font-bold text-ink underline underline-offset-4 hover:text-tappa-green" href={ templ.SafeURL(v.NotLinkedHref) }>Show the { itoa(v.NotLinked) } not linked</a>
+			} else if v.NotLinkedView {
+				<a class="hit-link font-bold text-ink underline underline-offset-4 hover:text-tappa-green" href={ templ.SafeURL(v.BackToAllHref()) }>Show everyone</a>
+			}
+		</p>
+		if v.NotLinkedView && v.NotLinked == 0 {
+			<p class="text-sm text-ink/70">Everyone here is linked to an employee record.</p>
+		}
+	}
+}
+
+// memberLinks is one membership's link: the linked employee records, each with Unlink, or "Not linked", and the
+// press that opens the link screen.
+templ memberLinks(v ManagersView, row ManagerMemberRow) {
+	if v.LinksShown {
+		<div class="flex flex-col gap-1">
+			if len(row.Linked) == 0 {
+				<p class="flex flex-wrap items-center gap-2 text-xs text-ink/85">
+					<span class="mono-pill border-line">Not linked</span>
+					<a class="hit-link font-bold text-ink underline underline-offset-4 hover:text-tappa-green" href={ templ.SafeURL(v.LinkHref + "?member=" + row.ID) }>Link to an employee<span class="sr-only">{ " — " + row.Name }</span></a>
+				</p>
+			} else {
+				for _, l := range row.Linked {
+					<form method="post" action={ templ.URL(components.Bound(ctx, v.UnlinkHref)) } class="flex flex-wrap items-center gap-2 text-xs text-ink/85">
+						<input type="hidden" name="employee_id" value={ l.ID }/>
+						<span>Linked to <span class="font-bold text-ink">{ l.Name }</span></span>
+						<button class="hit-link font-bold text-ink underline underline-offset-4 hover:text-tomato" type="submit">Unlink<span class="sr-only">{ " " + l.Name }</span></button>
+					</form>
+				}
+			}
+		</div>
+	}
+}
+
+// AdminManagerLink is the owner's link screen (M17-51, ADR 0037 §4): pick the employee record of one sign-in, then
+// confirm with both sides in view.
+templ AdminManagerLink(v ManagerLinkView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="panel-measure flex flex-col gap-5 md:gap-6">
+			<section class="panel-card" aria-labelledby="link-title">
+				<div class="flex min-w-0 flex-col gap-1.5">
+					<h2 id="link-title" class="font-display text-[19px] font-bold leading-tight tracking-[-0.02em] text-ink md:text-xl desk:text-[22px]">Link { v.Member.Name } to an employee</h2>
+					<p class="break-all font-mono text-xs text-ink/70">{ v.Member.Role } · { v.Member.Email }</p>
+				</div>
+				if v.Confirm != nil {
+					@managerLinkConfirm(v)
+				} else {
+					@managerLinkPick(v)
+				}
+				<p>
+					<a class="hit-link font-bold text-ink underline underline-offset-4 hover:text-tappa-green" href={ templ.SafeURL(v.BackHref) }>Back to managers</a>
+				</p>
+			</section>
+		</div>
+	}
+}
+
+// managerLinkPick is the pick list: every employee who is not deactivated, a matching address marked as a
+// suggestion. A GET: picking writes nothing.
+templ managerLinkPick(v ManagerLinkView) {
+	if len(v.Candidates) == 0 {
+		<p class="text-sm text-ink/70">This business has no employee to link. Add the person under People first.</p>
+	} else {
+		<form method="get" action={ templ.URL(v.PickHref) } class="flex flex-col gap-3">
+			<input type="hidden" name="member" value={ v.Member.ID }/>
+			<fieldset class="flex flex-col">
+				<legend class="lbl mb-2">Which employee is this person?</legend>
+				for _, c := range v.Candidates {
+					<label class="flex min-h-11 items-center gap-3 border-t border-dashed border-line py-2 text-sm text-ink">
+						<input type="radio" name="employee" value={ c.ID } required class="min-h-11 w-11 accent-tappa-green"/>
+						<span class="flex min-w-0 flex-col">
+							<span class="break-words font-display text-[15px] font-bold">{ c.Name }</span>
+							if c.Email != "" {
+								<span class="break-all font-mono text-xs text-ink/70">{ c.Email }</span>
+							}
+							if c.SameAddress {
+								<span class="text-xs text-ink/85">Same address as this sign-in</span>
+							}
+							if c.LinkedHere {
+								<span class="text-xs text-ink/85">Already linked to this sign-in</span>
+							} else if c.LinkedElse {
+								<span class="text-xs text-ink/85">Linked to another sign-in</span>
+							}
+						</span>
+					</label>
+				}
+			</fieldset>
+			<button class="btn btn--line w-full md:w-auto md:self-start" type="submit">Continue</button>
+		</form>
+	}
+}
+
+// managerLinkConfirm is the confirmation (ADR 0037 §4): both sides' name and address, how many times the sign-in
+// decided this person's records, and the warnings. The press is a POST with a tick.
+templ managerLinkConfirm(v ManagerLinkView) {
+	<dl class="grid grid-cols-1 gap-3 md:grid-cols-2">
+		<div class="flex min-w-0 flex-col gap-1 rounded-xl border border-line p-3">
+			<dt class="lbl">Sign-in</dt>
+			<dd class="break-words font-display text-[15px] font-bold text-ink">{ v.Member.Name }</dd>
+			<dd class="break-all font-mono text-xs text-ink/70">{ v.Member.Email }</dd>
+		</div>
+		<div class="flex min-w-0 flex-col gap-1 rounded-xl border border-line p-3">
+			<dt class="lbl">Employee</dt>
+			<dd class="break-words font-display text-[15px] font-bold text-ink">{ v.Confirm.RowName }</dd>
+			if v.Confirm.RowEmail != "" {
+				<dd class="break-all font-mono text-xs text-ink/70">{ v.Confirm.RowEmail }</dd>
+			} else {
+				<dd class="font-mono text-xs text-ink/70">No address on file</dd>
+			}
+		</div>
+	</dl>
+	<p class="text-sm leading-normal text-ink/85">{ v.Confirm.DecidedSentence() }</p>
+	if v.Confirm.ReplacesName != "" {
+		@components.PanelNotice(components.ToneWarn, "This employee is linked to someone else") {
+			<p>{ v.Confirm.ReplacesName } is linked to this employee. Unlink them first, then link this sign-in.</p>
+		}
+		<form method="post" action={ templ.URL(components.Bound(ctx, v.UnlinkHref)) } class="flex">
+			<input type="hidden" name="employee_id" value={ v.Confirm.RowID }/>
+			<button class="btn btn--line w-full md:w-auto" type="submit">Unlink { v.Confirm.ReplacesName }</button>
+		</form>
+	}
+	if len(v.Confirm.AlsoLinked) > 0 {
+		@components.PanelNotice(components.ToneWarn, "This sign-in is already linked") {
+			<p>
+				It is also linked to:
+				for i, n := range v.Confirm.AlsoLinked {
+					if i > 0 {
+						{ ", " }
+					}
+					<span class="font-bold">{ n }</span>
+				}
+				. Two active employees linked to one sign-in is usually a mistake.
+			</p>
+		}
+	}
+	if v.Confirm.AlreadyThis {
+		<p class="text-sm text-ink/70">They are already linked. There is nothing to confirm.</p>
+	} else if v.Confirm.ReplacesName == "" {
+		<form method="post" action={ templ.URL(components.Bound(ctx, v.LinkHref)) } class="flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
+			<input type="hidden" name="member_id" value={ v.Member.ID }/>
+			<input type="hidden" name="employee_id" value={ v.Confirm.RowID }/>
+			<label class="flex min-h-11 items-center gap-2 text-sm text-ink">
+				<input type="checkbox" name="confirm" value="yes" required class="min-h-11 w-11 accent-tappa-green"/>
+				Yes, this employee is this person
+			</label>
+			<button class="btn btn--primary w-full rounded-xl md:w-auto" type="submit">Link</button>
+		</form>
+	}
+}
+
 // memberPress is one press on one membership: a form with the membership's id and one button --
 // the destructive look for a press that takes access away.
 templ memberPress(href, id string, danger bool, label, name string) {
@@ -188,14 +350,14 @@ templ memberPress(href, id string, danger bool, label, name string) {
 // managersInviteForm is the name and the address. Stacked on a phone, side by side from the tablet up.
 templ managersInviteForm(v ManagersView) {
 	<form method="post" action={ templ.URL(components.Bound(ctx, v.InviteHref)) } class="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end">
-		<p class="text-sm leading-normal text-ink/85 md:basis-full">A manager can currently decide their own flagged record and type their own hours.</p>
+		<p class="text-sm leading-normal text-ink/85 md:basis-full">Until you link a manager's sign-in to their employee record, they can decide their own flagged records.</p>
 		<div class="field-stack md:flex-1">
 			<label class="lbl" for="manager-name">Their name</label>
-			<input class="field-input" id="manager-name" type="text" name="full_name" required maxlength={ itoa(v.NameMaxLength) } autocomplete="off"/>
+			<input class="field-input" id="manager-name" type="text" name="full_name" value={ v.DraftName } required maxlength={ itoa(v.NameMaxLength) } autocomplete="off"/>
 		</div>
 		<div class="field-stack md:flex-1">
 			<label class="lbl" for="manager-email">Their email</label>
-			<input class="field-input field-input--mono" id="manager-email" type="email" name="email" required autocomplete="off"/>
+			<input class="field-input field-input--mono" id="manager-email" type="email" name="email" value={ v.DraftEmail } required autocomplete="off"/>
 		</div>
 		<button class="btn btn--primary w-full rounded-xl md:w-auto" type="submit">Send invitation</button>
 	</form>

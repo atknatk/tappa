@@ -42,6 +42,8 @@ const (
 	mlIndexFile    = "00131_index_the_manager_link.sql"
 	mlBeltFile     = "00132_trail_the_manager_link_and_belt_the_own_card.sql"
 	mlDecisionFile = "00133_refuse_self_decisions.sql"
+	// mlOwnerArmFile is M17-51's: a link change needs an owner actor (00135).
+	mlOwnerArmFile = "00135_the_manager_link_needs_an_owner.sql"
 )
 
 // mlProtected are the self-card belt's fields on employees (M17-05's list, with standard_hours_per_day added
@@ -87,10 +89,43 @@ func mlEmployee(t *testing.T, ctx context.Context, tx pgx.Tx, tenant, venue uuid
 	return id
 }
 
-// mlLink links an employee row to a login, as the owner (no product statement writes the link before M17-51).
+// mlLink links an employee row to a login, as the owner (mlOwnerLink: since 00135 a link needs an owner actor).
 func mlLink(t *testing.T, ctx context.Context, tx pgx.Tx, employee, admin uuid.UUID) {
 	t.Helper()
-	aiExec(t, ctx, tx, `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, employee, admin)
+	mlOwnerLink(t, ctx, tx, employee, admin)
+}
+
+// mlOwnerLink writes employees.admin_user_id (admin: a uuid.UUID, or nil to unlink) the way 00135 admits it -- an
+// active owner of the row's business who can sign in named as the actor, in that business's context -- on the
+// caller's owner transaction, and puts the three settings back as they were, so the rest of the transaction runs
+// in the context it had (a fail-closed probe after it still meets no actor).
+func mlOwnerLink(t *testing.T, ctx context.Context, q opQuerier, employee uuid.UUID, admin any) {
+	t.Helper()
+	var tenant, owner uuid.UUID
+	if err := q.QueryRow(ctx, `SELECT e.tenant_id, a.id FROM employees e
+	                             JOIN admin_users a ON a.tenant_id = e.tenant_id AND a.role = 'owner' AND a.status = 'active'
+	                                               AND a.unlinked_at IS NULL
+	                            WHERE e.id = $1 ORDER BY a.id LIMIT 1`, employee).Scan(&tenant, &owner); err != nil {
+		t.Fatalf("PREMISE: the employee row's business has no active owner to link as (00135): %v", err)
+	}
+	var prevTenant, prevActor, prevSource string
+	if err := q.QueryRow(ctx, `SELECT coalesce(current_setting('app.tenant_id', true), ''),
+	                                  coalesce(current_setting('tappa.admin_actor', true), ''),
+	                                  coalesce(current_setting('tappa.admin_actor_source', true), '')`).Scan(&prevTenant, &prevActor, &prevSource); err != nil {
+		t.Fatal(err)
+	}
+	set := func(tenantGUC, actor, source string) {
+		t.Helper()
+		if _, err := q.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('tappa.admin_actor', $2, true),
+		                                 set_config('tappa.admin_actor_source', $3, true)`, tenantGUC, actor, source); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(tenant.String(), owner.String(), "")
+	if _, err := q.Exec(ctx, `UPDATE employees SET admin_user_id = $2 WHERE id = $1`, employee, admin); err != nil {
+		t.Fatalf("link %s as the owner: %v", employee, err)
+	}
+	set(prevTenant, prevActor, prevSource)
 }
 
 func mlNewWorld(t *testing.T, ctx context.Context, tx pgx.Tx) mlWorld {
@@ -542,13 +577,23 @@ func TestOwnCardBelt00132_ALinkedManagerCannotChangeTheirOwnFields(t *testing.T)
 		mlPasses(t, mlExec(t, ctx, tx, w.km, mlActor(w.owner), insert, w.km, w.kmVenue, w.head),
 			"CONTROL: the owner writes a row born linked to the manager with a "+f.col)
 	}
-	mlPasses(t, mlExec(t, ctx, tx, w.km, mlActor(w.head), `INSERT INTO employees (tenant_id, location_id, full_name, admin_user_id) VALUES ($1, $2, 'X', $3)`,
-		w.km, w.kmVenue, w.head), "CONTROL: a row born linked to its writer with no protected value (the carry, M17-51)")
+	// The carry (M17-51): a deactivated row of the address linked to the manager by the owner, then the manager's own
+	// add of the address -- born linked to its writer with no protected value, which 00132 lets through (and 00135's
+	// born arm, as the carry).
+	carried := "carried-" + uuid.NewString()[:8] + "@iso.example"
+	aiExec(t, ctx, tx, `SELECT set_config('app.tenant_id', $1, true), set_config('tappa.admin_actor', $2, true)`, w.km.String(), w.owner.String())
+	aiExec(t, ctx, tx, `INSERT INTO employees (tenant_id, location_id, full_name, email, status, deactivated_at, admin_user_id)
+	        VALUES ($1, $2, 'Gone', $3, 'deactivated', now(), $4)`, w.km, w.kmVenue, carried, w.head)
+	aiExec(t, ctx, tx, `SELECT set_config('app.tenant_id', '', true), set_config('tappa.admin_actor', '', true)`)
+	mlPasses(t, mlExec(t, ctx, tx, w.km, mlActor(w.head), `INSERT INTO employees (tenant_id, location_id, full_name, email, admin_user_id) VALUES ($1, $2, 'X', $3, $4)`,
+		w.km, w.kmVenue, carried, w.head), "CONTROL: a row born linked to its writer with no protected value (the carry, M17-51)")
 }
 
 // TestOwnCardBelt00132_UnlinkAndEditInOneStatementIsRefused: the OLD arm -- a linked manager unlinking their
 // row and changing a protected field in ONE statement is refused (the function checks the actor against the
-// old link too); unlinking alone is no protected write and passes (the link screen's rule is M17-51's).
+// old link too). Unlinking alone is no protected write: 00132 lets it through, and since M17-51 00135 refuses it
+// for anybody but an owner (manager_link_needs_an_owner) -- the self-card belt's message stays on the two
+// statements above because its trigger sorts first.
 func TestOwnCardBelt00132_UnlinkAndEditInOneStatementIsRefused(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := mlNewWorld(t, ctx, tx)
@@ -556,8 +601,11 @@ func TestOwnCardBelt00132_UnlinkAndEditInOneStatementIsRefused(t *testing.T) {
 		mlCodePriv, "", mlOwnCardField, "unlink and edit in one statement")
 	mlRefused(t, mlExec(t, ctx, tx, w.km, mlActor(w.head), `UPDATE employees SET admin_user_id = $2, hire_date = '2026-01-05' WHERE id = $1`, w.eHead, w.head2),
 		mlCodePriv, "", mlOwnCardField, "relink to another and edit in one statement")
-	mlPasses(t, mlExec(t, ctx, tx, w.km, mlActor(w.head), `UPDATE employees SET admin_user_id = NULL WHERE id = $1`, w.eHead),
-		"CONTROL: the unlink alone writes no protected field")
+	mlRefused(t, mlExec(t, ctx, tx, w.km, mlActor(w.head), `UPDATE employees SET admin_user_id = NULL WHERE id = $1`, w.eHead),
+		mlCodeCheck, "manager_link_needs_an_owner", "needs an owner of the row's business who can sign in",
+		"the unlink alone: no protected field, and 00135's (M17-51) -- a manager does not unlink")
+	mlPasses(t, mlExec(t, ctx, tx, w.km, mlActor(w.owner), `UPDATE employees SET admin_user_id = NULL WHERE id = $1`, w.eHead),
+		"CONTROL: the owner's unlink alone writes no protected field")
 }
 
 // TestOwnCardBelt00132_TheBeltIsFailClosed: on a linked row's protected field the belt refuses no marker, an
@@ -1187,6 +1235,7 @@ func mlCatalogue(t *testing.T, ctx context.Context, q opQuerier) string {
 		                            coalesce(p.proacl::text, '-') || ' ' || md5(p.prosrc), E'\n' ORDER BY p.oid::regprocedure::text), '')
 		   FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
 		    AND p.proname IN ('employees_record_the_manager_link', 'employees_belt_the_own_card', 'employee_pay_periods_belt_the_own_card',
+		                      'employees_the_link_needs_an_owner',
 		                      'tappa_check_manual_transaction', 'tappa_check_transaction_review', 'tappa_check_punch_claim_decision')`,
 		`SELECT coalesce(string_agg(pg_get_triggerdef(oid), E'\n' ORDER BY tgname), '') FROM pg_trigger
 		  WHERE NOT tgisinternal AND tgrelid IN ('public.employees'::regclass, 'public.employee_pay_periods'::regclass,
@@ -1215,6 +1264,7 @@ func TestManagerLink_UpsRefuseASecondRunAndDownsRefuseUnderALink(t *testing.T) {
 		{mlLinkFile, "migration 00129 (M17-49) adds employees.admin_user_id, and it is already there"},
 		{mlBeltFile, "migration 00132 (M17-49) creates the link's trail and the self-card belt"},
 		{mlDecisionFile, "migration 00133 (M17-49) creates tappa_check_manual_transaction"},
+		{mlOwnerArmFile, "migration 00135 (M17-51) creates the manager link's owner arm, and it is already there"},
 	} {
 		up, _ := opMigrationSections(t, f.file)
 		err := holdingNestedRun(t, ctx, tx, up)
@@ -1256,6 +1306,9 @@ func TestManagerLink_TheDownsWalkBackAndTheUpsComeBack(t *testing.T) {
 	ctx, tx := opTx(t)
 	lockForDowns(t, ctx, tx, mlDownTables)
 	head := mlCatalogue(t, ctx, tx)
+	// M17-51's 00135 sits on the column (its trigger is UPDATE OF admin_user_id): its Down first, its Up last.
+	_, d135 := opMigrationSections(t, mlOwnerArmFile)
+	opRunSection(t, ctx, tx, d135, "00135 Down")
 	// Links other packages' tests committed, set aside inside the transaction (rolled back with it).
 	aiExec(t, ctx, tx, managerLinkSetAsideSQL)
 	_, d134 := opMigrationSections(t, feFile)
@@ -1325,6 +1378,8 @@ func TestManagerLink_TheDownsWalkBackAndTheUpsComeBack(t *testing.T) {
 	opRunSection(t, ctx, tx, up133, "00133 Up")
 	up134, _ := opMigrationSections(t, feFile)
 	opRunSection(t, ctx, tx, up134, "00134 Up")
+	up135, _ := opMigrationSections(t, mlOwnerArmFile)
+	opRunSection(t, ctx, tx, up135, "00135 Up")
 	if got := mlCatalogue(t, ctx, tx); got != head {
 		t.Errorf("after the Downs and the Ups the catalogue is\n%s\nwant HEAD's\n%s", got, head)
 	}
@@ -1333,7 +1388,22 @@ func TestManagerLink_TheDownsWalkBackAndTheUpsComeBack(t *testing.T) {
 // managerLinkSetAsideSQL unlinks every linked employee row -- a walk's set-aside, inside its rolled-back
 // transaction (00129, 00132 and 00133's Downs refuse while a link exists, and the card's domain tests commit
 // links). The trail's trigger writes a row per unlink, rolled back with the rest.
-const managerLinkSetAsideSQL = `UPDATE public.employees SET admin_user_id = NULL WHERE admin_user_id IS NOT NULL`
+//
+// Since 00135 (M17-51) an unlink needs an owner actor; the set-aside is the arm's named maintenance path instead
+// (deploy/README.md, "M17-51"): the one trigger disabled for the write and enabled again -- when it is there (a walk
+// below 00135 has dropped it).
+const managerLinkSetAsideSQL = `DO $set_aside$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.employees'::pg_catalog.regclass
+                AND tgname = 'employees_the_link_needs_an_owner') THEN
+        ALTER TABLE public.employees DISABLE TRIGGER employees_the_link_needs_an_owner;
+        UPDATE public.employees SET admin_user_id = NULL WHERE admin_user_id IS NOT NULL;
+        ALTER TABLE public.employees ENABLE TRIGGER employees_the_link_needs_an_owner;
+    ELSE
+        UPDATE public.employees SET admin_user_id = NULL WHERE admin_user_id IS NOT NULL;
+    END IF;
+END
+$set_aside$`
 
 // --------------------------------------------- other tests' manual fixtures --
 
