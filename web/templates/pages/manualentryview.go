@@ -245,6 +245,12 @@ func manualProblemHeading(problem string) string {
 		return "Nothing was recorded — the record was not confirmed"
 	case "unavailable":
 		return "Nothing was recorded — this action is unavailable right now"
+	case "own-partner":
+		return "Nothing was recorded — your own record at a partner venue"
+	case "branch-partner", "hold-partner":
+		return "Nothing was recorded — a partner venue's record"
+	case "writer", "changed":
+		return "Nothing was recorded — your access changed"
 	default:
 		return "Nothing was recorded"
 	}

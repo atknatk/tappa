@@ -28,13 +28,16 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -91,7 +94,26 @@ var (
 	// because M6-05 and M7 bring the two identity spaces closer together and a
 	// bare 500 at that point would be indistinguishable from an outage.
 	ErrSelfReview = errors.New("review: a reviewer may not decide their own record")
+	// ErrManualNeedsHeadOffice: the record is a MANUAL one and the caller may not decide manual records
+	// (ADR 0052 Ç1/Ç2 "şube ekler, merkez onaylar": only an owner or a manager of the whole business --
+	// the matrix's ActManualFlagDecide). Nothing is written. InsertTransactionReview matches no manual row
+	// without the authority; 00133's manual_review_needs_head_office belts it.
+	ErrManualNeedsHeadOffice = errors.New("review: only an owner or a manager of the whole business decides a manual record")
+	// ErrFourEyes: the caller WROTE this manual record and so does not decide it (M17-50, ADR 0052 Ç2) --
+	// unless they are an owner and nobody else could (no other owner who can sign in, no other active
+	// manager of the whole business). Nothing is written; one trail row is left. 00134:
+	// manual_review_four_eyes.
+	ErrFourEyes = errors.New("review: a manual record is decided by somebody other than its writer")
+	// ErrNotAReviewer: the reviewer is no ACTIVE manager login of the record's business (00134:
+	// review_needs_active_reviewer). The panel's session makes it unreachable; it is mapped so a disabled
+	// membership racing its own decision reads as a sentence, not a 500.
+	ErrNotAReviewer = errors.New("review: the reviewer is not an active manager login of this business")
 )
+
+// ActionRefused is the trail row of a refused attempt to decide one's OWN record or one's own manual entry
+// (ADR 0037 §4 "Ret izi", §10 criterion 5; M17-50's four eyes): written after the refused transaction
+// rolled back, in its own.
+const ActionRefused = "review.refused"
 
 // DecidedError is ErrAlreadyDecided WITH the two facts a screen needs in order to
 // say something true: who decided the record, and what they decided.
@@ -190,6 +212,10 @@ type Decision struct {
 	// stores what it is given and makes no claim about how it is encoded on the way
 	// out, because that depends on the renderer — templ escapes, a CSV does not.
 	Note string
+	// MayDecideManual is the permission matrix's ActManualFlagDecide for the signed-in admin (an owner or
+	// a manager in 'all' mode), given by the handler from the session (M17-50, ADR 0052 Ç1 "Kanal
+	// ayrımı"). It is the statement's parameter: without it a manual record matches no row.
+	MayDecideManual bool
 }
 
 // detail is the audit row's jsonb payload.
@@ -209,6 +235,26 @@ type detail struct {
 	Verdict  string `json:"reviewed_verdict"`
 	ReviewID string `json:"review_id"`
 	HasNote  bool   `json:"has_note"`
+	// SelfDecided: an owner decided a record of their own linked employee row (ADR 0037 §4, §10 criterion
+	// 2); absent otherwise.
+	SelfDecided bool `json:"self_decided,omitempty"`
+	// SelfReviewedOwnEntry: an owner decided a manual record they wrote themselves, because no other
+	// eligible approver existed (ADR 0052 Ç2's narrow exception, M17-50); absent otherwise. A separate
+	// stamp from self_decided: two facts.
+	SelfReviewedOwnEntry bool `json:"self_reviewed_own_entry,omitempty"`
+}
+
+// refusalDetail is ActionRefused's detail (ADR 0037 §4: employee_id, the direction, occurred_at, the path;
+// no note): ids, closed words and the record's instant.
+type refusalDetail struct {
+	RecordID   string `json:"record_id"`
+	EmployeeID string `json:"employee_id,omitempty"`
+	Direction  string `json:"direction,omitempty"`
+	OccurredAt string `json:"occurred_at,omitempty"`
+	Path       string `json:"path"`
+	Outcome    string `json:"outcome"`
+	Reason     string `json:"reason"`
+	Layer      string `json:"layer"`
 }
 
 // Reviewer records decisions. Dependencies are injected as struct fields (§7).
@@ -221,6 +267,10 @@ type Reviewer struct {
 	// commit it puts the business -- and, for a record on a holding peer's plaque, the site's business
 	// too -- into the set. nil until NoticeWorkTo.
 	work WorkNoticer
+	// afterGate is injectable for tests only: it runs inside Record's transaction after the domain's gate
+	// passed and before the INSERT -- the one place a test can change the facts the gate read (a link written
+	// meanwhile) and so reach the database's own refusal (ADR 0037 §4: "iki ret yolu").
+	afterGate func()
 }
 
 // WorkNoticer is K-19's "tenants with work" set (internal/webhook.Worker), declared at the consumer
@@ -269,13 +319,23 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 	}
 
 	var site *uuid.UUID
+	var refused *refusalDetail
 	err := r.data.WithTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
+		g, err := r.gate(ctx, tx, q, d)
+		refused = g.refused
+		if err != nil {
+			return err
+		}
+		if r.afterGate != nil {
+			r.afterGate()
+		}
 		params := store.InsertTransactionReviewParams{
-			TenantID:      d.TenantID,
-			TransactionID: d.TransactionID,
-			ReviewerID:    d.ReviewerID,
-			Outcome:       string(d.Outcome),
+			TenantID:        d.TenantID,
+			TransactionID:   d.TransactionID,
+			ReviewerID:      d.ReviewerID,
+			Outcome:         string(d.Outcome),
+			MayDecideManual: d.MayDecideManual,
 		}
 		if d.Note != "" {
 			n := d.Note
@@ -283,7 +343,12 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 		}
 		row, err := q.InsertTransactionReview(ctx, params)
 		if err != nil {
-			return classify(err)
+			err = classify(err)
+			if refused != nil && (errors.Is(err, ErrSelfReview) || errors.Is(err, ErrFourEyes)) {
+				refused.Layer = "database"
+				refused.Reason = reasonOf(err)
+			}
+			return err
 		}
 		// THE TRAIL IS WRITTEN SECOND AND INSIDE THE SAME TRANSACTION. If it fails,
 		// the review row above is rolled back with it -- see Trail's comment for why
@@ -299,9 +364,11 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 				// above could not have produced a row otherwise. Stating it in the
 				// trail means an investigator reading audit_log alone can see WHICH
 				// engine verdict a human overrode without joining back.
-				Verdict:  "flag",
-				ReviewID: row.ID.String(),
-				HasNote:  d.Note != "",
+				Verdict:              "flag",
+				ReviewID:             row.ID.String(),
+				HasNote:              d.Note != "",
+				SelfDecided:          g.selfDecided,
+				SelfReviewedOwnEntry: g.selfReviewed,
 			},
 		}); err != nil {
 			return err
@@ -322,7 +389,11 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 			// else. The read below therefore runs on its own, AFTER the rollback.
 			return r.describeExisting(ctx, d)
 		}
-		if errors.Is(err, ErrNotReviewable) || errors.Is(err, ErrSelfReview) {
+		if (errors.Is(err, ErrSelfReview) || errors.Is(err, ErrFourEyes)) && refused != nil {
+			r.trailRefusal(ctx, d, *refused)
+		}
+		if errors.Is(err, ErrNotReviewable) || errors.Is(err, ErrSelfReview) || errors.Is(err, ErrFourEyes) ||
+			errors.Is(err, ErrManualNeedsHeadOffice) || errors.Is(err, ErrNotAReviewer) {
 			return err
 		}
 		return fmt.Errorf("review: record decision: %w", err)
@@ -399,7 +470,14 @@ func classify(err error) error {
 			// unique_violation on transaction_reviews_txn_key: somebody decided this
 			// record first. 00005 makes that a ONE-TIME event on purpose.
 			return ErrAlreadyDecided
+		case pg.Code == "23514" && pg.ConstraintName == "manual_review_four_eyes":
+			return ErrFourEyes
+		case pg.Code == "23514" && pg.ConstraintName == "manual_review_needs_head_office":
+			return ErrManualNeedsHeadOffice
+		case pg.Code == "23514" && pg.ConstraintName == "review_needs_active_reviewer":
+			return ErrNotAReviewer
 		case pg.Code == "23514" && containsSelfReview(pg.Message):
+
 			// check_violation raised by tappa_check_transaction_review. The trigger
 			// raises the same SQLSTATE for "not a flag", but that branch is
 			// unreachable through this query (the SELECT already filtered it), so
@@ -418,4 +496,155 @@ const selfReviewMessage = "self-review forbidden"
 
 func containsSelfReview(msg string) bool {
 	return strings.HasPrefix(msg, selfReviewMessage)
+}
+
+// gated is what gate learned for the decision's trail row.
+type gated struct {
+	selfDecided  bool
+	selfReviewed bool
+	// refused is the refusal row's detail, set once the record was read (a refusal before it leaves none).
+	refused *refusalDetail
+}
+
+// gate is the decision's domain gate on WHO decides WHICH record (M17-50; ADR 0037 §4; ADR 0052 Ç1, Ç2),
+// read in the decision's transaction. The database re-checks every arm (00133, 00134); this read names the
+// refusal and computes the trail's stamps.
+//
+//	the record this business's flag                               else ErrNotReviewable
+//	the reviewer an active membership of this business            else ErrNotAReviewer
+//	not the reviewer's OWN record (a linked manager; an owner
+//	  passes, stamped self_decided -- ADR 0037 §4)                else ErrSelfReview (+ one trail row)
+//	a manual record: the caller may decide manual records         else ErrManualNeedsHeadOffice
+//	  (the handler's matrix answer AND the membership read here)
+//	a manual record: not its writer (four eyes), save the owner
+//	  with no other eligible approver (self_reviewed_own_entry)   else ErrFourEyes (+ one trail row)
+func (r *Reviewer) gate(ctx context.Context, tx pgx.Tx, q *store.Queries, d Decision) (gated, error) {
+	var g gated
+	t, err := q.ReadReviewTarget(ctx, store.ReadReviewTargetParams{TenantID: d.TenantID, ID: d.TransactionID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return g, ErrNotReviewable
+	}
+	if err != nil {
+		return g, fmt.Errorf("read the record: %w", err)
+	}
+	if t.Verdict != "flag" {
+		return g, ErrNotReviewable
+	}
+	employee := uuid.Nil
+	if t.EmployeeID != nil {
+		employee = *t.EmployeeID
+	}
+	g.refused = &refusalDetail{RecordID: d.TransactionID.String(), Path: "review", Outcome: string(d.Outcome), Layer: "domain"}
+	if t.EmployeeID != nil {
+		g.refused.EmployeeID = employee.String()
+	}
+	if t.Type != nil {
+		g.refused.Direction = *t.Type
+	}
+	g.refused.OccurredAt = t.OccurredAt.UTC().Format(time.RFC3339)
+	m, err := q.ReadMembershipOnPerson(ctx, store.ReadMembershipOnPersonParams{
+		TenantID: d.TenantID, EmployeeID: employee, AdminUserID: d.ReviewerID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return g, ErrNotAReviewer
+	}
+	if err != nil {
+		return g, fmt.Errorf("read the reviewer: %w", err)
+	}
+	if m.Status != "active" {
+		return g, ErrNotAReviewer
+	}
+	owner := m.Role == string(permission.RoleOwner)
+	if m.OwnRecord && !owner {
+		g.refused.Reason = reasonOf(ErrSelfReview)
+		return g, ErrSelfReview
+	}
+	g.selfDecided = m.OwnRecord && owner
+	if t.Channel != "manual" {
+		return g, nil
+	}
+	scope, err := adminauth.ReadScope(ctx, tx, d.TenantID, d.ReviewerID)
+	if err != nil {
+		return g, fmt.Errorf("read the reviewer: %w", err)
+	}
+	actor := permission.Actor{Role: permission.Role(m.Role), Scope: scope}
+	if !d.MayDecideManual || !permission.Decide(actor, permission.ActManualFlagDecide, permission.Target{}).Allow {
+		return g, ErrManualNeedsHeadOffice
+	}
+	own := t.EnteredBy != nil && *t.EnteredBy == d.ReviewerID
+	other := false
+	if own && owner {
+		if other, err = otherApprover(ctx, tx, q, d, employee); err != nil {
+			return g, err
+		}
+	}
+	dec := permission.Decide(actor, permission.ActManualFlagDecide, permission.Target{OwnEntry: own, OtherApprover: other})
+	if !dec.Allow {
+		g.refused.Reason = reasonOf(ErrFourEyes)
+		return g, ErrFourEyes
+	}
+	g.selfReviewed = dec.SelfReviewed
+	return g, nil
+}
+
+// otherApprover reports whether an eligible approver other than the reviewer exists (ADR 0052 Ç2's narrow
+// exception): an owner who can sign in (resolve_admin_owners_by_tenant, 00081 -- a refused owner does not
+// count) or an active manager in 'all' mode (unlinked_at unread, R16 -- a refused one counts, the named
+// cost) whose login is not linked to the record's person (that one cannot decide this record, so is no
+// approver of it -- the card's correction of 2026-12-13). An owner linked to the person stays in the set: an
+// owner decides their own record (self_decided). The trigger reads the same set again after the owners'
+// lock (00134).
+func otherApprover(ctx context.Context, tx pgx.Tx, q *store.Queries, d Decision, person uuid.UUID) (bool, error) {
+	owners, err := db.SignInOwners(ctx, tx, d.TenantID)
+	if err != nil {
+		return false, err
+	}
+	for _, o := range owners {
+		if o != d.ReviewerID {
+			return true, nil
+		}
+	}
+	managers, err := q.ListOtherActiveManagers(ctx, store.ListOtherActiveManagersParams{TenantID: d.TenantID, AdminUserID: d.ReviewerID, EmployeeID: person})
+	if err != nil {
+		return false, fmt.Errorf("read the other approvers: %w", err)
+	}
+	// Each one's mode through the one scope reader: a business has a handful of managers, and this runs only
+	// for an owner deciding a manual record they wrote.
+	for _, m := range managers {
+		scope, err := adminauth.ReadScope(ctx, tx, d.TenantID, m)
+		if err != nil {
+			return false, fmt.Errorf("read the other approvers: %w", err)
+		}
+		if scope.Mode == permission.ModeAll {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// reasonOf is the refusal row's closed word.
+func reasonOf(err error) string {
+	switch {
+	case errors.Is(err, ErrFourEyes):
+		return "own_entry"
+	case errors.Is(err, ErrSelfReview):
+		return "own_record"
+	}
+	return ""
+}
+
+// trailRefusal writes ONE trail row for a refused attempt at one's own record or own manual entry, in its
+// own transaction after the refused one rolled back (ADR 0037 §4). A failure is logged, never swallowed;
+// the answer stays the refusal.
+func (r *Reviewer) trailRefusal(ctx context.Context, d Decision, detail refusalDetail) {
+	err := r.data.WithTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := r.trail.RecordTx(ctx, tx, audit.Event{
+			TenantID: d.TenantID, ActorID: &d.ReviewerID, Action: ActionRefused, Target: d.TransactionID.String(), Detail: detail,
+		})
+		return err
+	})
+	if err != nil {
+		r.log.Error("review: the refused decision's trail row could not be written", "err", err,
+			"transaction_id", d.TransactionID, "reviewer_id", d.ReviewerID)
+	}
 }

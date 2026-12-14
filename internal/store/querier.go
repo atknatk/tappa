@@ -1162,6 +1162,14 @@ type Querier interface {
 	// rather than a theoretical one. Bounding it properly is an index question (a
 	// partial index on the pending set is not expressible, because "pending" spans two
 	// tables) or a schema question, i.e. a migration -- deliberately not this task's.
+	// 🔴 THE CHANNEL CLASS (M17-50, ADR 0052 Ç1 "Kanal ayrımı"): deciding a flagged TAP (nfc, qr, qr_live)
+	// and deciding a flagged MANUAL record are two acts of the permission matrix (internal/permission's
+	// ActTapFlagDecide, ActManualFlagDecide), and the split is carried HERE, in the statement, not by a Go
+	// filter after it: @channel_class is 'tap', 'manual' or 'both', chosen by the handler from the matrix
+	// (internal/handler's reviewChannelClass), and any other value matches NOTHING (fail-closed). The scope
+	// filter (a branch manager's locations) is M17-04's and is not here. The class is a filter, not a bound:
+	// the index walk and its LIMIT are unchanged.
+	//
 	// How many flagged records are still waiting, COUNTED UP TO A CAP.
 	//
 	// 🔴 IT IS CAPPED BECAUSE AN UNCAPPED COUNT IS A SEQUENTIAL SCAN. There is no index
@@ -3661,10 +3669,14 @@ type Querier interface {
 	InsertEmploymentTypeLabel(ctx context.Context, arg InsertEmploymentTypeLabelParams) (string, error)
 	// THE MANAGER'S OWN RECORD AT A PEER'S VENUE (M11 API-1c, ADR 0027 §9 "Manuel kayıt"; K-1a: the
 	// record is the EMPLOYER's). InsertManualTransaction's statement and its narrowing, with the
-	// venue a PEER's: site_tenant_id and site_location_id are set, location_id and tag_uid are NULL
-	// (K-30: a row naming a site names no local venue and no plaque). Everything above that statement
-	// says about verdict, channel, practice, queued, the absent evidence columns, trust and the
-	// deactivated employee holds here word for word.
+	// venue a PEER's -- and verdict still the LITERAL 'ok' (M17-50): a pending holding manual row is never
+	// born, because its decision would reach the site's projection (00112's holding_feed, ADR 0052 Ç2 and
+	// open topic 16 -> (a)); internal/domain/manual refuses a branch manager, a linked head-office
+	// manager's own record and a "send for review" here, and 00133's trigger refuses them again.
+	// site_tenant_id and site_location_id are set, location_id and tag_uid are NULL (K-30: a row naming a
+	// site names no local venue and no plaque). Everything above that statement says about channel,
+	// practice, the absent evidence columns, trust and the deactivated employee holds here word for word;
+	// queued is the literal false that goes with the literal 'ok'.
 	//
 	// 🔴 WHERE THE TWO SITE VALUES COME FROM. Not the form: the form posts a location id, and the
 	// caller resolves it through holding_site_locations -- the closed list's reader of a PEER's venues
@@ -3688,10 +3700,10 @@ type Querier interface {
 	// narrowing in a Go file where the next edit can widen it silently. Here the narrowing
 	// IS the statement:
 	//
-	//	verdict   literal 'ok'      this path cannot produce reject, flag or ignored
+	//	verdict   'ok' or 'flag'    from one boolean; this path cannot produce reject or ignored
 	//	channel   literal 'manual'  and therefore cannot masquerade as a tap
 	//	practice  literal false     a manager's keystroke is nobody's training tap
-	//	queued    literal false     queued is the APPROVAL queue (00005: flag -> true)
+	//	queued    = the flag        queued is the APPROVAL queue (00005: flag -> true)
 	//	tag_uid / ctr / sun_valid / source_ip / ip_match /
 	//	gps_lat / gps_lng / gps_match / the four policy columns
 	//	                            NOT IN THE COLUMN LIST AT ALL -> NULL
@@ -3705,17 +3717,25 @@ type Querier interface {
 	// never applied, and internal/domain/checkin's insertParams already refuses to write
 	// it for the same reason.
 	//
-	// 🔴 verdict = 'ok' IS A DECISION, NOT A DEFAULT, and it is the one thing here worth
-	// arguing with. Section 4.6 says a tap with insufficient evidence is flagged, and a
-	// manual record has NO machine evidence at all -- so `flag` looks like the careful
-	// answer. It is not: Q18 says the record "always rests on a human's declaration", and
-	// the declaration IS the evidence, carried by entered_by, which names somebody
-	// answerable. A flagged manual record would sit in the approval queue forever (the
-	// person who would approve it is the person who wrote it), its hours would stay out
-	// of the payroll total (internal/domain/ledger's endpointState), and the manager
-	// closing a forgotten checkout would find the total still short -- which is the exact
-	// failure Q18 exists to prevent. What makes the row honest is not a worse verdict but
-	// the CHANNEL, which every report already separates.
+	// 🔴 verdict IS 'ok' OR 'flag' AND NOTHING ELSE, AND WHICH ONE IS A DECISION MADE ABOVE THIS STATEMENT
+	// (M17-50, ADR 0052 Ç2; ADR 0037 §9 question 2 (a)). It used to be the literal 'ok', argued as "the
+	// declaration IS the evidence, carried by entered_by" -- with the corollary that a flagged manual record
+	// would sit in the queue forever because "the person who would approve it is the person who wrote it".
+	// That corollary no longer holds: since M17-50 a manual flag is decided by SOMEBODY ELSE (four eyes,
+	// 00134's manual_review_four_eyes), so a flag is no longer a dead end. The rule that chooses is one pure
+	// function, internal/domain/manual.VerdictFor: 'ok' only when the writer is an active owner or an
+	// active manager of the whole business ('all' mode), the record is not a linked manager's OWN, and the
+	// writer did not ask to send it for review; otherwise 'flag'. Q18's cost ("the total stays short until
+	// somebody approves it") is ACCEPTED for those writers (ADR 0037 §9 question 2 (a)) and is exactly the
+	// Awaiting state the report already has (internal/domain/ledger's endpointState); for the approvers'
+	// own ordinary records it does not arise, because those are still written 'ok'.
+	//
+	// THE NARROWING STAYS IN THE STATEMENT: the only input is a boolean (@pending), and the CASE below can
+	// produce 'ok' or 'flag' and nothing else -- never reject or ignored. queued follows the verdict, as the
+	// tap engine writes it (queued = verdict is flag). The database belts the choice (00133's
+	// transactions_manual_names_its_writer): an 'ok' needs an owner or an 'all' writer
+	// (manual_record_ok_writer), a linked manager's own record is never 'ok' (manual_record_self_ok).
+	// What makes the row honest is still, first of all, the CHANNEL, which every report separates.
 	//
 	// 🔴 trust IS PASSED AND IT IS THE BASELINE (section 5: 20 + 50 IP + 30 GPS). It
 	// measures EVIDENCE, not outcome (M4-06), so a record with neither place-proof scores
@@ -3771,8 +3791,7 @@ type Querier interface {
 	// 🔴 type IS A PARAMETER AND IT IS THE ONLY ONE THAT SHAPES THE RECORD'S MEANING.
 	// It is cast to text (not sqlc.narg), so Go cannot pass NULL; transactions_type_check
 	// refuses anything but 'in'/'out'; and transactions_ok_has_direction refuses a NULL
-	// one anyway because verdict is the literal 'ok' above. Three layers, none of them a
-	// Go `if`.
+	// one anyway on an 'ok' row. Three layers, none of them a Go `if`.
 	//
 	// THE THREE OTHER PARAMETERS ARE CAST FOR THE SAME REASON, and it is a real
 	// difference rather than decoration: trust, entered_by and employee_id are nullable
@@ -3783,9 +3802,11 @@ type Querier interface {
 	InsertManualTransaction(ctx context.Context, arg InsertManualTransactionParams) (InsertManualTransactionRow, error)
 	// THE MANAGER'S RECORD THAT ANSWERS AN EMPLOYEE'S CLAIM, FILED AT THE CLAIM'S ANCHOR'S VENUE (M15-16,
 	// ADR 0032 §C.4: "mekân = çapanın mekânı"). InsertManualTransaction's statement and its narrowing --
-	// verdict 'ok', channel 'manual', practice and queued false, no evidence column named, trust a
-	// parameter, entered_by required -- word for word, with ONE difference: location_id is READ FROM THE
-	// ANCHOR ROW rather than from the employee row.
+	// verdict 'ok' or 'flag' from one boolean, channel 'manual', practice false, queued the flag, no evidence
+	// column named, trust a parameter, entered_by required -- word for word, with ONE difference: location_id
+	// is READ FROM THE ANCHOR ROW rather than from the employee row. A claim's approval passes @pending
+	// false (its record is 'ok' -- ADR 0052 open topic 17 -> (a): only head office approves, and
+	// internal/domain/manual refuses rather than write a pending approval).
 	//
 	// 🔴 WHY THE ANCHOR AND NOT THE HOME VENUE. InsertManualTransaction files at the person's home venue
 	// and calls that a COUNTED LIMIT: "there is no tapped location here". For a claim there IS one -- the
@@ -3978,6 +3999,13 @@ type Querier interface {
 	// SELECT's own scope predicate. They are the same value and neither is redundant --
 	// the first says which tenant owns the review, the second says which tenant's
 	// records may be read to build it.
+	//
+	// 🔴 A MANUAL RECORD MATCHES ONLY WHEN THE CALLER MAY DECIDE ONE (M17-50, ADR 0052 Ç1 "Kanal ayrımı"):
+	// @may_decide_manual is the permission matrix's ActManualFlagDecide for the signed-in admin (an owner or
+	// a manager in 'all' mode), passed by the handler. Without it a manual record is ZERO ROWS, like a
+	// foreign one, and the domain reads the record's channel to say why (review.ErrManualNeedsHeadOffice).
+	// The database belts it (00133's manual_review_needs_head_office) and adds four eyes (00134's
+	// manual_review_four_eyes).
 	//
 	// UNIQUE (transaction_id) means a second decision on the same record raises 23505.
 	// That is deliberate (00005: "a record is decided ONCE") and the caller must
@@ -4486,7 +4514,8 @@ type Querier interface {
 	// employee_unit_assignments_tenant_employee_from_idx.
 	ListEmployeeUnitAssignmentsUpTo(ctx context.Context, arg ListEmployeeUnitAssignmentsUpToParams) ([]ListEmployeeUnitAssignmentsUpToRow, error)
 	ListEmploymentTypeLabels(ctx context.Context, tenantID uuid.UUID) ([]ListEmploymentTypeLabelsRow, error)
-	// One page of the queue, newest first.
+	// One page of the queue, newest first, of one channel class (CountPendingFlagged's paragraph on
+	// @channel_class: the badge and the list are the same set).
 	//
 	// THE COLUMN LIST IS ListPanelTransactions' LIST, and the reason is section 4.7:
 	// gps_lat, gps_lng, source_ip and policy_context are absent here for exactly the
@@ -4692,6 +4721,14 @@ type Querier interface {
 	// EXPLAIN (ANALYZE, BUFFERS): M15-05's before/after measurement is in CountMaskedOpenCheckIns'
 	// header -- the two statements share the next-record lookup and were measured together.
 	ListOpenCheckIns(ctx context.Context, arg ListOpenCheckInsParams) ([]ListOpenCheckInsRow, error)
+	// The ACTIVE managers of this business other than @admin_user_id, in id order: the candidates for "another
+	// head-office manager" in ADR 0052 Ç2's narrow owner exception (the other half is the owners who can sign in,
+	// internal/db.SignInOwners). Their mode is read through the one scope reader (adminauth.ReadScope ->
+	// ReadAdminScope; internal/db TestAdminScope_EveryStatementNamingTheScopeIsListed), not here. unlinked_at is
+	// not read (R16): a refused manager counts -- the named cost. A manager whose login is linked to the
+	// record's person (@employee_id) is not one: they cannot decide that record (ADR 0037 §4), so they are no
+	// approver of it (the card's correction of 2026-12-13; 00134's trigger reads the same).
+	ListOtherActiveManagers(ctx context.Context, arg ListOtherActiveManagersParams) ([]uuid.UUID, error)
 	// The person's own recent claims for the staff app's "Missing times" screen (M16-43, Q50 (5) (b)):
 	// what was asked, about which record, and whether a manager has decided. The decision's note and
 	// its decider are NOT selected -- the person sees the answer to their own request, nothing about
@@ -6722,6 +6759,20 @@ type Querier interface {
 	// answers an empty list). pgx.ErrNoRows: no such membership in this business -- the caller treats that
 	// as a failure, never as "everything". One row, so the per-request read is one QueryRow.
 	ReadAdminScope(ctx context.Context, arg ReadAdminScopeParams) (ReadAdminScopeRow, error)
+	// A decider's or a writer's membership of THIS business and whether a person is their own (M17-50, ADR
+	// 0037 §4, ADR 0052 Ç2): the role and the status the domain's gates read (manual.VerdictFor, the claim's and
+	// the review's gates), and own_record -- the person's employee row is linked to this
+	// membership (employees.admin_user_id, 00129). No row: the id is no membership of this business, which the
+	// caller refuses ("entered_by çözülmezse ret"). A person of another business, or none, is own_record false
+	// (the LEFT JOIN carries the tenant), never a foreign read. The database re-reads all of it under the
+	// person's FOR SHARE in its triggers (00133, 00134): this read names the refusal, the trigger is the belt.
+	ReadMembershipOnPerson(ctx context.Context, arg ReadMembershipOnPersonParams) (ReadMembershipOnPersonRow, error)
+	// What the review's domain gates read about the record before the INSERT (M17-50): its person (whose
+	// link decides "own record"), its channel (tap or manual: the class), its writer (four eyes on a manual
+	// record), its verdict, and its direction and instant (a refused attempt's trail row names them -- ADR
+	// 0037 §4). No evidence column; the row is this business's (explicit predicate + RLS), and an id of
+	// another business or none at all is no row.
+	ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error)
 	// How many slots of the bucket this business spent in the last hour, and when the oldest was spent
 	// (the next slot frees an hour after it). A slot is a trail row of one of @actions -- the ping's row
 	// is written BEFORE the request goes out, in the transaction that holds the lock, so a slot is spent

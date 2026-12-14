@@ -59,6 +59,56 @@ func (q *Queries) ListAdminMembers(ctx context.Context, tenantID uuid.UUID) ([]L
 	return items, nil
 }
 
+const listOtherActiveManagers = `-- name: ListOtherActiveManagers :many
+SELECT a.id
+FROM admin_users a
+WHERE a.tenant_id = $1
+  AND a.id <> $2::uuid
+  AND a.role = 'manager'
+  AND a.status = 'active'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM employees e
+      WHERE e.tenant_id = $1
+        AND e.id = $3::uuid
+        AND e.admin_user_id = a.id
+  )
+ORDER BY a.id
+`
+
+type ListOtherActiveManagersParams struct {
+	TenantID    uuid.UUID
+	AdminUserID uuid.UUID
+	EmployeeID  uuid.UUID
+}
+
+// The ACTIVE managers of this business other than @admin_user_id, in id order: the candidates for "another
+// head-office manager" in ADR 0052 Ç2's narrow owner exception (the other half is the owners who can sign in,
+// internal/db.SignInOwners). Their mode is read through the one scope reader (adminauth.ReadScope ->
+// ReadAdminScope; internal/db TestAdminScope_EveryStatementNamingTheScopeIsListed), not here. unlinked_at is
+// not read (R16): a refused manager counts -- the named cost. A manager whose login is linked to the
+// record's person (@employee_id) is not one: they cannot decide that record (ADR 0037 §4), so they are no
+// approver of it (the card's correction of 2026-12-13; 00134's trigger reads the same).
+func (q *Queries) ListOtherActiveManagers(ctx context.Context, arg ListOtherActiveManagersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOtherActiveManagers, arg.TenantID, arg.AdminUserID, arg.EmployeeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockActiveAdminOwners = `-- name: LockActiveAdminOwners :many
 
 SELECT id
@@ -129,6 +179,43 @@ func (q *Queries) LockAdminMember(ctx context.Context, arg LockAdminMemberParams
 	row := q.db.QueryRow(ctx, lockAdminMember, arg.TenantID, arg.ID)
 	var i LockAdminMemberRow
 	err := row.Scan(&i.ID, &i.Role, &i.Status)
+	return i, err
+}
+
+const readMembershipOnPerson = `-- name: ReadMembershipOnPerson :one
+SELECT a.role, a.status,
+       coalesce(e.admin_user_id = a.id, false)::boolean AS own_record
+FROM admin_users a
+LEFT JOIN employees e
+       ON e.tenant_id = $1
+      AND e.id = $2::uuid
+WHERE a.tenant_id = $1
+  AND a.id = $3::uuid
+`
+
+type ReadMembershipOnPersonParams struct {
+	TenantID    uuid.UUID
+	EmployeeID  uuid.UUID
+	AdminUserID uuid.UUID
+}
+
+type ReadMembershipOnPersonRow struct {
+	Role      string
+	Status    string
+	OwnRecord bool
+}
+
+// A decider's or a writer's membership of THIS business and whether a person is their own (M17-50, ADR
+// 0037 §4, ADR 0052 Ç2): the role and the status the domain's gates read (manual.VerdictFor, the claim's and
+// the review's gates), and own_record -- the person's employee row is linked to this
+// membership (employees.admin_user_id, 00129). No row: the id is no membership of this business, which the
+// caller refuses ("entered_by çözülmezse ret"). A person of another business, or none, is own_record false
+// (the LEFT JOIN carries the tenant), never a foreign read. The database re-reads all of it under the
+// person's FOR SHARE in its triggers (00133, 00134): this read names the refusal, the trigger is the belt.
+func (q *Queries) ReadMembershipOnPerson(ctx context.Context, arg ReadMembershipOnPersonParams) (ReadMembershipOnPersonRow, error) {
+	row := q.db.QueryRow(ctx, readMembershipOnPerson, arg.TenantID, arg.EmployeeID, arg.AdminUserID)
+	var i ReadMembershipOnPersonRow
+	err := row.Scan(&i.Role, &i.Status, &i.OwnRecord)
 	return i, err
 }
 

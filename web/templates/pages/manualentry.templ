@@ -107,6 +107,18 @@ templ AdminManualEntry(v ManualEntryView) {
 							<p class="mt-1">Start this one again and confirm from its own summary — one confirmation at a time.</p>
 						case "unavailable":
 							<p>Nothing was written. We could not prepare the confirmation step, so the record was not offered for confirmation either. Try again in a moment.</p>
+						case "own-partner":
+							// M17-50, the user's decision of 2026-12-09 (ADR 0052 open topic 16 -> (a)).
+							<p>Your panel login is linked to { v.Name }, so you cannot enter their record at a partner venue. Nothing was written; the owner or another manager of the whole business enters it.</p>
+						case "branch-partner":
+							<p>A branch manager does not enter records at a partner venue. Nothing was written; the owner or a manager of the whole business enters it.</p>
+						case "hold-partner":
+							<p>A record at a partner venue cannot be sent for review. Nothing was written.</p>
+						case "writer":
+							<p>Your panel login is no longer an active manager of this business, so nothing was written.</p>
+						case "changed":
+							// A race the domain lost: the writer's mode or link changed between its read and the INSERT.
+							<p>Your access to this record changed while it was being saved, so nothing was written. Enter it again.</p>
 						default:
 							<p>Nothing was written.</p>
 					}

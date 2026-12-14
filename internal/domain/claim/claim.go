@@ -131,8 +131,16 @@ var (
 	ErrStillOpen = errors.New("claim: that check-in is still open; the next tap closes it")
 	// ErrAlreadyDecided: the claim already carries a decision (ADR 0009: final).
 	ErrAlreadyDecided = errors.New("claim: already decided")
-	// ErrSelfDecision: the decider is the claimant -- unreachable today (the package doc, G-O1).
+	// ErrSelfDecision: the decider is the claimant -- their panel login is linked to the claimant's
+	// employee row (ADR 0037, M17-49's link) and they are not an owner; an approval and a rejection alike.
+	// Nothing is written; the refused attempt leaves one trail row (ActionDecideRefused).
 	ErrSelfDecision = errors.New("claim: a claim cannot be decided by its claimant")
+	// ErrApprovalNeedsHeadOffice: an approval is head office's -- an owner or a manager of the whole
+	// business (ADR 0052 open topic 17 -> (a), the user's decision of 2026-12-09). A branch manager
+	// rejects or leaves the claim to head office; their approval POST is refused and nothing is written
+	// (00134: claim_approval_needs_head_office; the approval's manual row: 00133's manual_record_ok_writer).
+	ErrApprovalNeedsHeadOffice = errors.New("claim: only an owner or a manager of the whole business approves a claim")
+
 	// ErrNeedsConfirmation: the approval's moment is outside the shift's band, or there is no shift
 	// (§C.4, K3, G-Y1): nothing was written; the decision must be posted again with this assessment's Confirmation.
 	ErrNeedsConfirmation = errors.New("claim: this approval needs the confirmation step")

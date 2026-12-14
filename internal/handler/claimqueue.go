@@ -11,10 +11,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/claim"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
 
@@ -96,7 +98,8 @@ var problemClaimsUnavailable = pages.ProblemView{
 }
 
 // claimProblems is the closed vocabulary of ?problem= (a reflected parameter is never echoed).
-var claimProblems = []string{"unreadable", "edit", "decided", "unknown", "resolved", "expired", "outside", "partnership", "novenue", "refused"}
+var claimProblems = []string{"unreadable", "edit", "decided", "unknown", "resolved", "expired", "outside", "partnership", "novenue",
+	"own", "head-office", "refused"}
 
 // claimsSection serves GET /admin/review/claims.
 func (a *AdminAuth) claimsSection(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +205,11 @@ func (a *AdminAuth) renderClaims(w http.ResponseWriter, r *http.Request, st clai
 			return
 		}
 		f := claimFocusView(in, personName(c.EmployeeName), zone)
+		// Only head office approves a claim (open topic 17 -> (a)): a branch manager is not drawn Approve or
+		// the Edit, and is told why; Reject stays. The mode is the session's, read by adminauth.ReadScope.
+		if !mayApproveClaim(id.Admin) {
+			withoutApproval(&f)
+		}
 		f.Note = st.note
 		if c.ID == st.focus {
 			f.EditOpen = f.EditOpen || st.editOpen
@@ -476,8 +484,14 @@ func (a *AdminAuth) claimDecisionError(w http.ResponseWriter, r *http.Request, c
 		word = "partnership"
 	case errors.Is(err, claim.ErrNoVenue):
 		word = "novenue"
-	case errors.Is(err, claim.ErrSelfDecision), errors.Is(err, claim.ErrRefused), errors.Is(err, claim.ErrNeedsConfirmation):
-		// Self-decision is unreachable today (G-O1: two id spaces) and gets no screen of its own.
+	case errors.Is(err, claim.ErrSelfDecision):
+		// ADR 0037 §4 (M17-50): the claimant's employee row is linked to this login. The domain left one
+		// trail row; the claim waits for somebody else.
+		word = "own"
+	case errors.Is(err, claim.ErrApprovalNeedsHeadOffice):
+		// Open topic 17 -> (a): a branch manager rejects or leaves the claim; approval is head office's.
+		word = "head-office"
+	case errors.Is(err, claim.ErrRefused), errors.Is(err, claim.ErrNeedsConfirmation):
 		word = "refused"
 	}
 	if word == "" {
@@ -494,6 +508,23 @@ func (a *AdminAuth) claimDecisionError(w http.ResponseWriter, r *http.Request, c
 }
 
 // --- the focus, in words -----------------------------------------------------------------------
+
+// mayApproveClaim is the matrix's answer for the session (ActClaimApprove: an owner or a manager in 'all' mode).
+func mayApproveClaim(admin adminauth.Resolved) bool {
+	return permission.Decide(reviewActor(admin), permission.ActClaimApprove, permission.Target{}).Allow
+}
+
+// claimHeadOfficeLine is what a branch manager reads instead of Approve.
+const claimHeadOfficeLine = "Approval is for head office: the owner or a manager of the whole business approves a claim. You can reject it or leave it for them."
+
+// withoutApproval takes Approve and the Edit off the focus and, unless the claim's state already says why only
+// Reject is left, says that approval is head office's.
+func withoutApproval(f *pages.ClaimFocusView) {
+	f.CanApprove, f.EditOpen = false, false
+	if f.StateLine == "" {
+		f.StateLine = claimHeadOfficeLine
+	}
+}
 
 // claimFocusView maps the domain's inspection onto the focus.
 func claimFocusView(in claim.Inspection, who string, zone *time.Location) pages.ClaimFocusView {

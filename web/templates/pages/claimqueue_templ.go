@@ -1266,6 +1266,10 @@ func claimProblemHeading(p string) string {
 		return "The partnership has ended"
 	case "novenue":
 		return "No venue to record it at"
+	case "own":
+		return "This claim is your own"
+	case "head-office":
+		return "Approval is for head office"
 	case "unreadable", "edit":
 		return "We could not read that"
 	case "edit-closed":
@@ -1293,6 +1297,10 @@ func claimProblemLine(p string) string {
 		return "The partnership with that venue has ended, so the record cannot be filed there. Nothing was recorded; only Reject is left."
 	case "novenue":
 		return "There is no venue to file this record at: the record has no venue and the person has no home venue. Nothing was recorded; only Reject is left."
+	case "own":
+		return "Your panel login is linked to this person, so you cannot decide their claim. Nothing was recorded; the owner or another manager decides it."
+	case "head-office":
+		return "Only the owner or a manager of the whole business approves a claim. Nothing was recorded; you can reject it or leave it for head office."
 	case "outside":
 		return "That time is outside what can be recorded for this claim. Nothing was recorded."
 	case "edit":

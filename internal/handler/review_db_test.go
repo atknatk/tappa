@@ -553,7 +553,7 @@ func TestReviewDB_ConcurrentDecisionsProduceExactlyOneWinner(t *testing.T) {
 	const racers = 10
 	reviewers := make([]uuid.UUID, racers)
 	for i := range reviewers {
-		reviewers[i] = uuid.New()
+		reviewers[i] = reviewingManager(t, p, p.tenantID)
 	}
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -851,7 +851,7 @@ func TestReviewDB_ADoubleClickIsNotBlamedOnSomebodyElse(t *testing.T) {
 
 	t.Run("a different manager: it was SOMEBODY ELSE", func(t *testing.T) {
 		target := flagged[1]
-		other := uuid.New()
+		other := reviewingManager(t, p, p.tenantID)
 		if err := decide(target, other, review.Approved); err != nil {
 			t.Fatalf("the first decision failed: %v", err)
 		}
@@ -1003,10 +1003,12 @@ func TestReviewDB_DecidedTodayCountsThisBusinesssDayOnly(t *testing.T) {
 
 	decide := func(tenant, txn uuid.UUID, at *time.Time) {
 		t.Helper()
+		// Since 00134 every review is an active membership's decision (review_needs_active_reviewer).
+		reviewerID := reviewingManager(t, p, tenant)
 		if err := p.data.WithTenant(ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
 			_, e := tx.Exec(ctx,
 				`INSERT INTO transaction_reviews (tenant_id, transaction_id, reviewer_id, outcome, reviewed_at)
-				 VALUES ($1, $2, $3, 'approved', coalesce($4, now()))`, tenant, txn, uuid.New(), at)
+				 VALUES ($1, $2, $3, 'approved', coalesce($4, now()))`, tenant, txn, reviewerID, at)
 			return e
 		}); err != nil {
 			t.Fatalf("review: %v", err)
@@ -1026,7 +1028,7 @@ func TestReviewDB_DecidedTodayCountsThisBusinesssDayOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := r.Queue(ctx, a.tenantID, nil)
+	page, err := r.Queue(ctx, a.tenantID, ledger.ChannelsBoth, nil)
 	after := time.Now()
 	if err != nil {
 		t.Fatalf("Queue: %v", err)
@@ -1082,4 +1084,22 @@ func TestReviewDB_DecidedTodayCountsThisBusinesssDayOnly(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// reviewingManager adds an active manager login of tenant and returns its id: since 00134
+// (review_needs_active_reviewer, M17-50) a review is an active membership's decision, so a racer or a
+// second manager is a real admin_users row, not a bare uuid.
+func reviewingManager(t *testing.T, p *panelHarness, tenant uuid.UUID) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	if err := p.data.WithTenant(context.Background(), tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, e := tx.Exec(ctx,
+			`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
+			 VALUES ($1, $2, 'Reviewing Manager', $3, $4, 'manager', 'active')`,
+			id, tenant, "reviewer-"+id.String()+"@e2e.example", ownerDigest)
+		return e
+	}); err != nil {
+		t.Fatalf("a reviewing manager: %v", err)
+	}
+	return id
 }

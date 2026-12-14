@@ -905,10 +905,14 @@ type InsertManualSiteTransactionRow struct {
 
 // THE MANAGER'S OWN RECORD AT A PEER'S VENUE (M11 API-1c, ADR 0027 §9 "Manuel kayıt"; K-1a: the
 // record is the EMPLOYER's). InsertManualTransaction's statement and its narrowing, with the
-// venue a PEER's: site_tenant_id and site_location_id are set, location_id and tag_uid are NULL
-// (K-30: a row naming a site names no local venue and no plaque). Everything above that statement
-// says about verdict, channel, practice, queued, the absent evidence columns, trust and the
-// deactivated employee holds here word for word.
+// venue a PEER's -- and verdict still the LITERAL 'ok' (M17-50): a pending holding manual row is never
+// born, because its decision would reach the site's projection (00112's holding_feed, ADR 0052 Ç2 and
+// open topic 16 -> (a)); internal/domain/manual refuses a branch manager, a linked head-office
+// manager's own record and a "send for review" here, and 00133's trigger refuses them again.
+// site_tenant_id and site_location_id are set, location_id and tag_uid are NULL (K-30: a row naming a
+// site names no local venue and no plaque). Everything above that statement says about channel,
+// practice, the absent evidence columns, trust and the deactivated employee holds here word for word;
+// queued is the literal false that goes with the literal 'ok'.
 //
 // 🔴 WHERE THE TWO SITE VALUES COME FROM. Not the form: the form posts a location id, and the
 // caller resolves it through holding_site_locations -- the closed list's reader of a PEER's venues
@@ -953,15 +957,15 @@ INSERT INTO transactions (
     trust, verdict, note, channel, entered_by, practice, queued
 )
 SELECT $1, e.id, COALESCE(e.location_id, l.id), e.department_id, $2::text,
-       $3, $4::smallint, 'ok', $5::text, 'manual',
-       $6::uuid, false, false
+       $3, $4::smallint, CASE WHEN $5::boolean THEN 'flag' ELSE 'ok' END,
+       $6::text, 'manual', $7::uuid, false, $5::boolean
 FROM employees e
 LEFT JOIN locations l
        ON l.tenant_id = $1
-      AND l.id = $7::uuid
+      AND l.id = $8::uuid
       AND e.location_id IS NULL
 WHERE e.tenant_id = $1
-  AND e.id = $8::uuid
+  AND e.id = $9::uuid
   AND (e.location_id IS NOT NULL OR l.id IS NOT NULL)
 RETURNING id, occurred_at, created_at, type, verdict, channel, trust, practice, queued
 `
@@ -971,6 +975,7 @@ type InsertManualTransactionParams struct {
 	Type       string
 	OccurredAt time.Time
 	Trust      int16
+	Pending    bool
 	Note       *string
 	EnteredBy  uuid.UUID
 	LocationID *uuid.UUID
@@ -1000,10 +1005,10 @@ type InsertManualTransactionRow struct {
 // narrowing in a Go file where the next edit can widen it silently. Here the narrowing
 // IS the statement:
 //
-//	verdict   literal 'ok'      this path cannot produce reject, flag or ignored
+//	verdict   'ok' or 'flag'    from one boolean; this path cannot produce reject or ignored
 //	channel   literal 'manual'  and therefore cannot masquerade as a tap
 //	practice  literal false     a manager's keystroke is nobody's training tap
-//	queued    literal false     queued is the APPROVAL queue (00005: flag -> true)
+//	queued    = the flag        queued is the APPROVAL queue (00005: flag -> true)
 //	tag_uid / ctr / sun_valid / source_ip / ip_match /
 //	gps_lat / gps_lng / gps_match / the four policy columns
 //	                            NOT IN THE COLUMN LIST AT ALL -> NULL
@@ -1017,17 +1022,25 @@ type InsertManualTransactionRow struct {
 // never applied, and internal/domain/checkin's insertParams already refuses to write
 // it for the same reason.
 //
-// 🔴 verdict = 'ok' IS A DECISION, NOT A DEFAULT, and it is the one thing here worth
-// arguing with. Section 4.6 says a tap with insufficient evidence is flagged, and a
-// manual record has NO machine evidence at all -- so `flag` looks like the careful
-// answer. It is not: Q18 says the record "always rests on a human's declaration", and
-// the declaration IS the evidence, carried by entered_by, which names somebody
-// answerable. A flagged manual record would sit in the approval queue forever (the
-// person who would approve it is the person who wrote it), its hours would stay out
-// of the payroll total (internal/domain/ledger's endpointState), and the manager
-// closing a forgotten checkout would find the total still short -- which is the exact
-// failure Q18 exists to prevent. What makes the row honest is not a worse verdict but
-// the CHANNEL, which every report already separates.
+// 🔴 verdict IS 'ok' OR 'flag' AND NOTHING ELSE, AND WHICH ONE IS A DECISION MADE ABOVE THIS STATEMENT
+// (M17-50, ADR 0052 Ç2; ADR 0037 §9 question 2 (a)). It used to be the literal 'ok', argued as "the
+// declaration IS the evidence, carried by entered_by" -- with the corollary that a flagged manual record
+// would sit in the queue forever because "the person who would approve it is the person who wrote it".
+// That corollary no longer holds: since M17-50 a manual flag is decided by SOMEBODY ELSE (four eyes,
+// 00134's manual_review_four_eyes), so a flag is no longer a dead end. The rule that chooses is one pure
+// function, internal/domain/manual.VerdictFor: 'ok' only when the writer is an active owner or an
+// active manager of the whole business ('all' mode), the record is not a linked manager's OWN, and the
+// writer did not ask to send it for review; otherwise 'flag'. Q18's cost ("the total stays short until
+// somebody approves it") is ACCEPTED for those writers (ADR 0037 §9 question 2 (a)) and is exactly the
+// Awaiting state the report already has (internal/domain/ledger's endpointState); for the approvers'
+// own ordinary records it does not arise, because those are still written 'ok'.
+//
+// THE NARROWING STAYS IN THE STATEMENT: the only input is a boolean (@pending), and the CASE below can
+// produce 'ok' or 'flag' and nothing else -- never reject or ignored. queued follows the verdict, as the
+// tap engine writes it (queued = verdict is flag). The database belts the choice (00133's
+// transactions_manual_names_its_writer): an 'ok' needs an owner or an 'all' writer
+// (manual_record_ok_writer), a linked manager's own record is never 'ok' (manual_record_self_ok).
+// What makes the row honest is still, first of all, the CHANNEL, which every report separates.
 //
 // 🔴 trust IS PASSED AND IT IS THE BASELINE (section 5: 20 + 50 IP + 30 GPS). It
 // measures EVIDENCE, not outcome (M4-06), so a record with neither place-proof scores
@@ -1083,8 +1096,7 @@ type InsertManualTransactionRow struct {
 // 🔴 type IS A PARAMETER AND IT IS THE ONLY ONE THAT SHAPES THE RECORD'S MEANING.
 // It is cast to text (not sqlc.narg), so Go cannot pass NULL; transactions_type_check
 // refuses anything but 'in'/'out'; and transactions_ok_has_direction refuses a NULL
-// one anyway because verdict is the literal 'ok' above. Three layers, none of them a
-// Go `if`.
+// one anyway on an 'ok' row. Three layers, none of them a Go `if`.
 //
 // THE THREE OTHER PARAMETERS ARE CAST FOR THE SAME REASON, and it is a real
 // difference rather than decoration: trust, entered_by and employee_id are nullable
@@ -1098,6 +1110,7 @@ func (q *Queries) InsertManualTransaction(ctx context.Context, arg InsertManualT
 		arg.Type,
 		arg.OccurredAt,
 		arg.Trust,
+		arg.Pending,
 		arg.Note,
 		arg.EnteredBy,
 		arg.LocationID,
@@ -1124,15 +1137,15 @@ INSERT INTO transactions (
     trust, verdict, note, channel, entered_by, practice, queued
 )
 SELECT $1, e.id, a.location_id, e.department_id, $2::text,
-       $3, $4::smallint, 'ok', $5::text, 'manual',
-       $6::uuid, false, false
+       $3, $4::smallint, CASE WHEN $5::boolean THEN 'flag' ELSE 'ok' END,
+       $6::text, 'manual', $7::uuid, false, $5::boolean
 FROM transactions a
 JOIN employees e
   ON e.id = a.employee_id
  AND e.tenant_id = $1
 WHERE a.tenant_id = $1
-  AND a.id = $7::uuid
-  AND a.employee_id = $8::uuid
+  AND a.id = $8::uuid
+  AND a.employee_id = $9::uuid
   AND a.location_id IS NOT NULL
 RETURNING id, occurred_at, created_at, type, verdict, channel, trust, practice, queued
 `
@@ -1142,6 +1155,7 @@ type InsertManualTransactionAtAnchorParams struct {
 	Type       string
 	OccurredAt time.Time
 	Trust      int16
+	Pending    bool
 	Note       *string
 	EnteredBy  uuid.UUID
 	AnchorID   uuid.UUID
@@ -1162,9 +1176,11 @@ type InsertManualTransactionAtAnchorRow struct {
 
 // THE MANAGER'S RECORD THAT ANSWERS AN EMPLOYEE'S CLAIM, FILED AT THE CLAIM'S ANCHOR'S VENUE (M15-16,
 // ADR 0032 §C.4: "mekân = çapanın mekânı"). InsertManualTransaction's statement and its narrowing --
-// verdict 'ok', channel 'manual', practice and queued false, no evidence column named, trust a
-// parameter, entered_by required -- word for word, with ONE difference: location_id is READ FROM THE
-// ANCHOR ROW rather than from the employee row.
+// verdict 'ok' or 'flag' from one boolean, channel 'manual', practice false, queued the flag, no evidence
+// column named, trust a parameter, entered_by required -- word for word, with ONE difference: location_id
+// is READ FROM THE ANCHOR ROW rather than from the employee row. A claim's approval passes @pending
+// false (its record is 'ok' -- ADR 0052 open topic 17 -> (a): only head office approves, and
+// internal/domain/manual refuses rather than write a pending approval).
 //
 // 🔴 WHY THE ANCHOR AND NOT THE HOME VENUE. InsertManualTransaction files at the person's home venue
 // and calls that a COUNTED LIMIT: "there is no tapped location here". For a claim there IS one -- the
@@ -1185,6 +1201,7 @@ func (q *Queries) InsertManualTransactionAtAnchor(ctx context.Context, arg Inser
 		arg.Type,
 		arg.OccurredAt,
 		arg.Trust,
+		arg.Pending,
 		arg.Note,
 		arg.EnteredBy,
 		arg.AnchorID,

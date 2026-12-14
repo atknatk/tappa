@@ -219,7 +219,7 @@ func TestPendingDB_TheClaimCountIsThisBusinesssOwn(t *testing.T) {
 	}
 	count := func(tenant uuid.UUID) ledger.ClaimCount {
 		t.Helper()
-		p, err := reader.Pending(w.ctx, tenant)
+		p, err := reader.Pending(w.ctx, tenant, ledger.ChannelsBoth)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -287,7 +287,7 @@ func TestPendingDB_TheClaimCountStopsAtItsCap(t *testing.T) {
 		at := w.at(0, 9, 0).Add(time.Duration(i) * time.Minute)
 		w.claimDirect(w.rowWith("in", at, "nfc", nil), KindOut, at.Add(30*time.Second))
 	}
-	p, err := reader.Pending(w.ctx, w.tenant)
+	p, err := reader.Pending(w.ctx, w.tenant, ledger.ChannelsBoth)
 	if err != nil {
 		t.Fatal(err)
 	}

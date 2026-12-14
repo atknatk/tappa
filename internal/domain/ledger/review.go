@@ -59,6 +59,23 @@ const PendingCap = 100
 // panel is a difference a reader has to learn for no reason.
 const QueuePageSize = PageSize
 
+// ChannelClass is which flagged records a queue read covers (M17-50, ADR 0052 Ç1 "Kanal ayrımı"): deciding
+// a flagged TAP and deciding a flagged MANUAL record are two acts of the permission matrix, and the split
+// is a parameter of the statement (db/queries/reviews.sql), never a filter after it. The handler chooses
+// the class from the signed-in admin's matrix answers. Any other value reads NOTHING (the statement's
+// ELSE false) -- a forgotten class is an empty queue, never every record.
+type ChannelClass string
+
+const (
+	// ChannelsTap: nfc, qr and qr_live -- a branch manager's (ActTapFlagDecide without
+	// ActManualFlagDecide).
+	ChannelsTap ChannelClass = "tap"
+	// ChannelsManual: manual records only.
+	ChannelsManual ChannelClass = "manual"
+	// ChannelsBoth: both -- an owner's and a head-office manager's.
+	ChannelsBoth ChannelClass = "both"
+)
+
 // Pending is the size of the approval queue AS FAR AS IT WAS COUNTED.
 //
 // 🔴 Capped IS NOT A DISPLAY DETAIL, IT IS THE HONESTY OF THE NUMBER. N is exact
@@ -90,12 +107,13 @@ type ClaimCount struct {
 // tell every manager that nothing is waiting, which is the §4.6 class M5-11 closed:
 // the product may not state something it has not measured. The caller decides what
 // an unknown count looks like on screen; this returns the error.
-func (r *Reader) Pending(ctx context.Context, tenantID uuid.UUID) (Pending, error) {
+func (r *Reader) Pending(ctx context.Context, tenantID uuid.UUID, class ChannelClass) (Pending, error) {
 	var out Pending
 	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
 		n, err := q.CountPendingFlagged(ctx, store.CountPendingFlaggedParams{
-			TenantID: tenantID,
+			TenantID:     tenantID,
+			ChannelClass: string(class),
 			// ONE MORE THAN THE CAP, so "is there a hundred and first" is answered by
 			// the same query rather than guessed from equality. Counting exactly
 			// PendingCap cannot tell a queue of exactly 100 from a queue of 9 000.
@@ -207,7 +225,7 @@ type Decided struct {
 // come from the same snapshot as the rows, or a page could render its times against
 // a zone that changed between the two round trips. (M12-25 adds a third, the
 // "decided today" count, in a savepoint -- see decidedToday.)
-func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, after *Cursor) (QueuePage, error) {
+func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, class ChannelClass, after *Cursor) (QueuePage, error) {
 	var out QueuePage
 	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
@@ -216,9 +234,11 @@ func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, after *Cursor) (
 			return fmt.Errorf("load tenant clock: %w", err)
 		}
 		params := store.ListFlaggedForReviewParams{
-			TenantID: tenantID,
-			PageSize: QueuePageSize + 1, // one extra: see below
+			TenantID:     tenantID,
+			ChannelClass: string(class),
+			PageSize:     QueuePageSize + 1, // one extra: see below
 		}
+
 		if after != nil {
 			at, id := after.At, after.ID
 			params.CursorAt = &at

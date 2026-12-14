@@ -25,14 +25,21 @@ FROM (
           FROM transaction_reviews r
           WHERE r.tenant_id = $1
       )
+      AND CASE $2::text
+            WHEN 'both'   THEN true
+            WHEN 'tap'    THEN t.channel IN ('nfc', 'qr', 'qr_live')
+            WHEN 'manual' THEN t.channel = 'manual'
+            ELSE false
+          END
     ORDER BY t.occurred_at DESC, t.id DESC
-    LIMIT $2::int
+    LIMIT $3::int
 ) AS capped
 `
 
 type CountPendingFlaggedParams struct {
-	TenantID uuid.UUID
-	Cap      int32
+	TenantID     uuid.UUID
+	ChannelClass string
+	Cap          int32
 }
 
 // reviews.sql -- the FLAGGED approval queue (M6-04): two reads and one write.
@@ -88,6 +95,14 @@ type CountPendingFlaggedParams struct {
 // rather than a theoretical one. Bounding it properly is an index question (a
 // partial index on the pending set is not expressible, because "pending" spans two
 // tables) or a schema question, i.e. a migration -- deliberately not this task's.
+// 🔴 THE CHANNEL CLASS (M17-50, ADR 0052 Ç1 "Kanal ayrımı"): deciding a flagged TAP (nfc, qr, qr_live)
+// and deciding a flagged MANUAL record are two acts of the permission matrix (internal/permission's
+// ActTapFlagDecide, ActManualFlagDecide), and the split is carried HERE, in the statement, not by a Go
+// filter after it: @channel_class is 'tap', 'manual' or 'both', chosen by the handler from the matrix
+// (internal/handler's reviewChannelClass), and any other value matches NOTHING (fail-closed). The scope
+// filter (a branch manager's locations) is M17-04's and is not here. The class is a filter, not a bound:
+// the index walk and its LIMIT are unchanged.
+//
 // How many flagged records are still waiting, COUNTED UP TO A CAP.
 //
 // 🔴 IT IS CAPPED BECAUSE AN UNCAPPED COUNT IS A SEQUENTIAL SCAN. There is no index
@@ -102,7 +117,7 @@ type CountPendingFlaggedParams struct {
 // the caller renders "100+" and never a wrong exact figure. What it does NOT do is
 // hide a record -- the list below pages through every one of them.
 func (q *Queries) CountPendingFlagged(ctx context.Context, arg CountPendingFlaggedParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countPendingFlagged, arg.TenantID, arg.Cap)
+	row := q.db.QueryRow(ctx, countPendingFlagged, arg.TenantID, arg.ChannelClass, arg.Cap)
 	var pending int32
 	err := row.Scan(&pending)
 	return pending, err
@@ -229,15 +244,17 @@ FROM transactions t
 WHERE t.tenant_id = $1
   AND t.id = $5::uuid
   AND t.verdict = 'flag'
+  AND (t.channel <> 'manual' OR $6::boolean)
 RETURNING id, reviewed_at
 `
 
 type InsertTransactionReviewParams struct {
-	TenantID      uuid.UUID
-	ReviewerID    uuid.UUID
-	Outcome       string
-	Note          *string
-	TransactionID uuid.UUID
+	TenantID        uuid.UUID
+	ReviewerID      uuid.UUID
+	Outcome         string
+	Note            *string
+	TransactionID   uuid.UUID
+	MayDecideManual bool
 }
 
 type InsertTransactionReviewRow struct {
@@ -274,6 +291,13 @@ type InsertTransactionReviewRow struct {
 // the first says which tenant owns the review, the second says which tenant's
 // records may be read to build it.
 //
+// 🔴 A MANUAL RECORD MATCHES ONLY WHEN THE CALLER MAY DECIDE ONE (M17-50, ADR 0052 Ç1 "Kanal ayrımı"):
+// @may_decide_manual is the permission matrix's ActManualFlagDecide for the signed-in admin (an owner or
+// a manager in 'all' mode), passed by the handler. Without it a manual record is ZERO ROWS, like a
+// foreign one, and the domain reads the record's channel to say why (review.ErrManualNeedsHeadOffice).
+// The database belts it (00133's manual_review_needs_head_office) and adds four eyes (00134's
+// manual_review_four_eyes).
+//
 // UNIQUE (transaction_id) means a second decision on the same record raises 23505.
 // That is deliberate (00005: "a record is decided ONCE") and the caller must
 // translate it, never swallow it: silently treating it as success would tell the
@@ -286,6 +310,7 @@ func (q *Queries) InsertTransactionReview(ctx context.Context, arg InsertTransac
 		arg.Outcome,
 		arg.Note,
 		arg.TransactionID,
+		arg.MayDecideManual,
 	)
 	var i InsertTransactionReviewRow
 	err := row.Scan(&i.ID, &i.ReviewedAt)
@@ -310,18 +335,25 @@ WHERE t.tenant_id = $1
       FROM transaction_reviews r
       WHERE r.tenant_id = $1
   )
-  AND ($2::timestamptz IS NULL
-       OR (t.occurred_at, t.id) < ($2::timestamptz,
-                                   $3::uuid))
+  AND CASE $2::text
+        WHEN 'both'   THEN true
+        WHEN 'tap'    THEN t.channel IN ('nfc', 'qr', 'qr_live')
+        WHEN 'manual' THEN t.channel = 'manual'
+        ELSE false
+      END
+  AND ($3::timestamptz IS NULL
+       OR (t.occurred_at, t.id) < ($3::timestamptz,
+                                   $4::uuid))
 ORDER BY t.occurred_at DESC, t.id DESC
-LIMIT $4::int
+LIMIT $5::int
 `
 
 type ListFlaggedForReviewParams struct {
-	TenantID uuid.UUID
-	CursorAt *time.Time
-	CursorID *uuid.UUID
-	PageSize int32
+	TenantID     uuid.UUID
+	ChannelClass string
+	CursorAt     *time.Time
+	CursorID     *uuid.UUID
+	PageSize     int32
 }
 
 type ListFlaggedForReviewRow struct {
@@ -347,7 +379,8 @@ type ListFlaggedForReviewRow struct {
 	MatchedSid     *string
 }
 
-// One page of the queue, newest first.
+// One page of the queue, newest first, of one channel class (CountPendingFlagged's paragraph on
+// @channel_class: the badge and the list are the same set).
 //
 // THE COLUMN LIST IS ListPanelTransactions' LIST, and the reason is section 4.7:
 // gps_lat, gps_lng, source_ip and policy_context are absent here for exactly the
@@ -381,6 +414,7 @@ type ListFlaggedForReviewRow struct {
 func (q *Queries) ListFlaggedForReview(ctx context.Context, arg ListFlaggedForReviewParams) ([]ListFlaggedForReviewRow, error) {
 	rows, err := q.db.Query(ctx, listFlaggedForReview,
 		arg.TenantID,
+		arg.ChannelClass,
 		arg.CursorAt,
 		arg.CursorID,
 		arg.PageSize,
@@ -422,4 +456,44 @@ func (q *Queries) ListFlaggedForReview(ctx context.Context, arg ListFlaggedForRe
 		return nil, err
 	}
 	return items, nil
+}
+
+const readReviewTarget = `-- name: ReadReviewTarget :one
+SELECT t.employee_id, t.channel, t.entered_by, t.verdict, t.type, t.occurred_at
+FROM transactions t
+WHERE t.tenant_id = $1
+  AND t.id = $2
+`
+
+type ReadReviewTargetParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type ReadReviewTargetRow struct {
+	EmployeeID *uuid.UUID
+	Channel    string
+	EnteredBy  *uuid.UUID
+	Verdict    string
+	Type       *string
+	OccurredAt time.Time
+}
+
+// What the review's domain gates read about the record before the INSERT (M17-50): its person (whose
+// link decides "own record"), its channel (tap or manual: the class), its writer (four eyes on a manual
+// record), its verdict, and its direction and instant (a refused attempt's trail row names them -- ADR
+// 0037 §4). No evidence column; the row is this business's (explicit predicate + RLS), and an id of
+// another business or none at all is no row.
+func (q *Queries) ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error) {
+	row := q.db.QueryRow(ctx, readReviewTarget, arg.TenantID, arg.ID)
+	var i ReadReviewTargetRow
+	err := row.Scan(
+		&i.EmployeeID,
+		&i.Channel,
+		&i.EnteredBy,
+		&i.Verdict,
+		&i.Type,
+		&i.OccurredAt,
+	)
+	return i, err
 }

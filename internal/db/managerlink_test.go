@@ -800,9 +800,9 @@ func TestSelfDecisions00133_ABranchManagerWritesManualRecordsFlaggedOnly(t *test
 // TestSelfDecisions00133_ABranchManagerDecidesNoManualRecord (M17 addition): on a MANUAL flagged record the
 // reviewer must be an ACTIVE owner or an ACTIVE 'all' manager -- a branch manager's approval and rejection are
 // refused, and so are a DISABLED 'all' manager's and a reviewer that is no membership of the business
-// (fail-closed). CONTROLS: an active owner and an active 'all' manager pass; a TAP record's review is untouched
-// -- a branch manager's and a disabled manager's pass, as before M17-49 (the tap record's membership and status
-// check is M17-50's, the card's hand-off).
+// (fail-closed). CONTROLS: an active owner and an active 'all' manager pass; a TAP record's review by a branch
+// manager passes. Since 00134 (M17-50, the card's hand-off (c)) a TAP record's reviewer must be an active
+// membership too: a disabled manager's and a non-member's tap review are refused (review_needs_active_reviewer).
 func TestSelfDecisions00133_ABranchManagerDecidesNoManualRecord(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := mlNewWorld(t, ctx, tx)
@@ -819,7 +819,13 @@ func TestSelfDecisions00133_ABranchManagerDecidesNoManualRecord(t *testing.T) {
 		mlPasses(t, mlExec(t, ctx, tx, w.km, mlMark{}, mlReviewSQL, w.km, manual, w.owner, outcome), "CONTROL: an owner's "+outcome)
 		mlPasses(t, mlExec(t, ctx, tx, w.km, mlMark{}, mlReviewSQL, w.km, manual, w.head2, outcome), "CONTROL: an active 'all' manager's "+outcome)
 		mlPasses(t, mlExec(t, ctx, tx, w.km, mlMark{}, mlReviewSQL, w.km, tap, w.branch, outcome), "CONTROL: a branch manager's "+outcome+" of a tap record")
-		mlPasses(t, mlExec(t, ctx, tx, w.km, mlMark{}, mlReviewSQL, w.km, tap, w.disabled, outcome), "CONTROL: a disabled manager's "+outcome+" of a tap record")
+		for _, c := range []struct {
+			who string
+			id  uuid.UUID
+		}{{"a disabled manager", w.disabled}, {"no membership", uuid.New()}} {
+			mlRefused(t, mlExec(t, ctx, tx, w.km, mlMark{}, mlReviewSQL, w.km, tap, c.id, outcome), mlCodeCheck,
+				"review_needs_active_reviewer", "the reviewer is not an active manager login", c.who+"'s "+outcome+" of a tap record")
+		}
 	}
 }
 
@@ -1002,8 +1008,10 @@ func TestSelfDecisions00133_EveryArmHasAProbeThatBites(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := mlNewWorld(t, ctx, tx)
 	manualFn := mlFunction(t, mlDecisionFile, "tappa_check_manual_transaction")
-	reviewFn := mlFunction(t, mlDecisionFile, "tappa_check_transaction_review")
-	claimFn := mlFunction(t, mlDecisionFile, "tappa_check_punch_claim_decision")
+	// Since M17-50 the two decision functions' live bodies are 00134's (00133's clauses kept word for word):
+	// the mutants are cut from the live text.
+	reviewFn := mlFunction(t, feFile, "tappa_check_transaction_review")
+	claimFn := mlFunction(t, feFile, "tappa_check_punch_claim_decision")
 	beltFn := mlFunction(t, mlBeltFile, "employees_belt_the_own_card")
 	payFn := mlFunction(t, mlBeltFile, "employee_pay_periods_belt_the_own_card")
 	record := mlFlagged(t, ctx, tx, w, w.eHead)
@@ -1250,10 +1258,14 @@ func TestManagerLink_TheDownsWalkBackAndTheUpsComeBack(t *testing.T) {
 	head := mlCatalogue(t, ctx, tx)
 	// Links other packages' tests committed, set aside inside the transaction (rolled back with it).
 	aiExec(t, ctx, tx, managerLinkSetAsideSQL)
+	_, d134 := opMigrationSections(t, feFile)
 	_, d133 := opMigrationSections(t, mlDecisionFile)
 	_, d132 := opMigrationSections(t, mlBeltFile)
 	_, d130 := opMigrationSections(t, mlValidateFile)
 	_, d129 := opMigrationSections(t, mlLinkFile)
+	// M17-50's 00134 sits on 00133's two decision bodies: its Down first (TestFourEyes00134_TheDownGivesBack00133sBodies
+	// pins what it gives back), its Up last.
+	opRunSection(t, ctx, tx, d134, "00134 Down")
 	opRunSection(t, ctx, tx, d133, "00133 Down")
 	body := func(fn string) string {
 		var s string
@@ -1311,6 +1323,8 @@ func TestManagerLink_TheDownsWalkBackAndTheUpsComeBack(t *testing.T) {
 	opRunSection(t, ctx, tx, up132, "00132 Up")
 	up133, _ := opMigrationSections(t, mlDecisionFile)
 	opRunSection(t, ctx, tx, up133, "00133 Up")
+	up134, _ := opMigrationSections(t, feFile)
+	opRunSection(t, ctx, tx, up134, "00134 Up")
 	if got := mlCatalogue(t, ctx, tx); got != head {
 		t.Errorf("after the Downs and the Ups the catalogue is\n%s\nwant HEAD's\n%s", got, head)
 	}
@@ -1338,21 +1352,35 @@ func bdWriter(t *testing.T, d *DB, w bdWorld) uuid.UUID {
 }
 
 // holdingManualWriter is the writer a holding fixture's manual row names (00133: an active login of the
-// row's own business): tenant's oldest active owner, written by the owner (q is the test's owner
-// transaction) when the business has none.
+// row's own business): the business's DEDICATED fixture writer -- an active owner named holdingWriterName,
+// written by the owner (q is the test's owner transaction) on first use.
+//
+// 🔴 NEVER "the oldest owner" (M17-50 fix round 1): two owners born in one transaction share created_at, so
+// that pick was the uuid order -- and when it fell on the owner a test then REVIEWS the row with, 00134's
+// four eyes (manual_review_four_eyes) refused the review (TestFeed_FlagApprovalManualPractice, 4 of 12
+// runs). The dedicated writer is never anybody's reviewer: no test reviews as it.
 func holdingManualWriter(t *testing.T, ctx context.Context, q opQuerier, tenant uuid.UUID) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
-	err := q.QueryRow(ctx, `SELECT id FROM admin_users WHERE tenant_id = $1 AND role = 'owner' AND status = 'active'
-	                        ORDER BY created_at, id LIMIT 1`, tenant).Scan(&id)
+	err := q.QueryRow(ctx, `SELECT id FROM admin_users WHERE tenant_id = $1 AND full_name = $2 AND role = 'owner' AND status = 'active'`,
+		tenant, holdingWriterName).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return holdingNewAdmin(t, ctx, q, tenant)
+		id = uuid.New()
+		if _, err := q.Exec(ctx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
+		                         VALUES ($1, $2, $3, $4, $5, 'owner')`,
+			id, tenant, holdingWriterName, "m1750w-"+id.String()+"@example.test", opFakeDigest("w")); err != nil {
+			t.Fatalf("a manual record's writer: %v", err)
+		}
+		return id
 	}
 	if err != nil {
 		t.Fatalf("a manual record's writer: %v", err)
 	}
 	return id
 }
+
+// holdingWriterName names the dedicated fixture writer (holdingManualWriter).
+const holdingWriterName = "m17-50 manual fixture writer"
 
 // mlWithoutTheBelt runs 00132's Down in the test's transaction (rolled back with it), every link set aside
 // first. A test that runs an OLDER Down at HEAD on its own -- 00064's drops employees.day_cutoff, 00124's the card

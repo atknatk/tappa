@@ -123,6 +123,10 @@ var tablesLockRowOutside = map[string]rowOutsideKind{
 	"../../internal/domain/ledger": rowOutsidePlain,
 	"../../internal/domain/legal":  rowOutsidePlain,
 	"../../internal/domain/manual": rowOutsidePlain,
+	// M17-50: review_db_test.go's world commits its business's owner and managers, each one plain INSERT INTO
+	// admin_users through the owner connection, no lock (the promotion scenario, which UPDATEs a row, is
+	// internal/db's, under its exclusive rule).
+	"../../internal/domain/review": rowOutsidePlain,
 	"../../internal/domain/tenant": rowOutsidePlain,
 	"../../internal/apikey":        rowOutsidePlain,
 	"../../internal/egress":        rowOutsidePlain,

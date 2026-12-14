@@ -86,6 +86,8 @@ type panelRecorder interface {
 	Bounds(at time.Time) error
 	Backdated(at time.Time) bool
 	Record(ctx context.Context, e manual.Entry) (manual.Recorded, error)
+	// Preview is the verdict the record would be written with, or the writer's refusal (M17-50).
+	Preview(ctx context.Context, e manual.Entry) (manual.Verdict, error)
 }
 
 // The three URLs, built from the TRANSACTIONS section's own address rather than
@@ -131,6 +133,7 @@ const maxManualNote = maxReviewNote
 var manualProblemWords = []string{
 	"unreadable", "unknown", "direction", "when", "future", "too-old",
 	"confirm-required", "confirm-stale", "unavailable", "venue",
+	"own-partner", "branch-partner", "hold-partner", "writer", "changed",
 }
 
 // manualDirections is the direction control's options AND the validator's list, and it
@@ -211,6 +214,23 @@ func (a *AdminAuth) manualEntryReview(w http.ResponseWriter, r *http.Request) {
 		a.renderManualForm(w, r, subject, f, problem)
 		return
 	}
+	// THE VERDICT THE RECORD WILL BE WRITTEN WITH (M17-50), read for this writer and this person: the
+	// docket below draws it, and a writer the domain would refuse is told so now, before a confirmation
+	// is minted for a record that could only fail.
+	id := httpx.AdminOf(r)
+	verdict, err := a.entries.Preview(r.Context(), manual.Entry{TenantID: id.TenantID(), EmployeeID: f.employeeID,
+		EnteredBy: id.Admin.AdminUserID, SiteLocationID: manualSiteOf(f)})
+	if p := manualWriterProblem(err); p != "" {
+		a.log.Info("panel manual entry refused: the writer may not enter this record",
+			"employee_id", f.employeeID, "reason", p)
+		a.renderManualForm(w, r, subject, f, p)
+		return
+	}
+	if err != nil {
+		a.log.Error("panel: could not read the manual record's verdict", "err", err)
+		a.renderManualForm(w, r, subject, f, "unavailable")
+		return
+	}
 
 	token, err := a.setConfirmation(w, r, confirmActionRecordManual,
 		manualConfirmSubject(f.employeeID, f.direction, at, manualVenueOf(subject, f), manualSiteOf(f)))
@@ -238,7 +258,7 @@ func (a *AdminAuth) manualEntryReview(w http.ResponseWriter, r *http.Request) {
 	v.WhenLocal = at.In(zone).Format("Monday 2 January 2006, 15:04")
 	v.WhenUTC = at.UTC().Format(time.RFC3339)
 	v.Backdated = a.entries.Backdated(at)
-	v.Preview = manualPreview(subject, v, at, zone)
+	v.Preview = manualPreview(subject, v, verdict.Value, at, zone)
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminManualEntry(v))
 }
 
@@ -394,6 +414,10 @@ func (a *AdminAuth) manualEntryRecord(w http.ResponseWriter, r *http.Request) {
 		a.renderManualForm(w, r, subject, f, "direction")
 	case errors.Is(err, manual.ErrVenue):
 		a.renderManualForm(w, r, subject, f, "venue")
+	case manualWriterProblem(err) != "":
+		// M17-50: the writer's refusals, by the domain's gate or by 00133's trigger (mapped there by
+		// CONSTRAINT name). Nothing was written; an attempt at one's own record left one trail row.
+		a.renderManualForm(w, r, subject, f, manualWriterProblem(err))
 	default:
 		// A real failure is a real failure. Redirecting it into one of the refusals
 		// above would tell a manager their record was rejected when nothing was asked,
@@ -528,6 +552,23 @@ func manualInstant(f manualForm, zoneName string) (time.Time, string) {
 		return time.Time{}, "when"
 	}
 	return at.UTC(), ""
+}
+
+// manualWriterProblem names the writer's refusal (M17-50), or "".
+func manualWriterProblem(err error) string {
+	switch {
+	case errors.Is(err, manual.ErrOwnRecordAtPartnerVenue):
+		return "own-partner"
+	case errors.Is(err, manual.ErrBranchAtPartnerVenue):
+		return "branch-partner"
+	case errors.Is(err, manual.ErrNoHoldAtPartnerVenue):
+		return "hold-partner"
+	case errors.Is(err, manual.ErrWriterUnresolved):
+		return "writer"
+	case errors.Is(err, manual.ErrNotApprover), errors.Is(err, manual.ErrOwnRecord):
+		return "changed"
+	}
+	return ""
 }
 
 // manualBoundsProblem names the refusal the domain returned, or "".
@@ -741,14 +782,15 @@ func (a *AdminAuth) manualView(r *http.Request, s manual.Subject, employeeID uui
 // written, built from the values the review step resolved.
 //
 // IT FOLLOWS docketView FIELD FOR FIELD FOR A MANUAL ROW, so the picture is the ledger's
-// and not a guess: the statement writes verdict 'ok', channel 'manual', no plaque, no
+// and not a guess: the statement writes the verdict the domain chose (manual.Recorder.Preview,
+// M17-50: 'ok' or 'flag'), channel 'manual', no plaque, no
 // counter, NULL evidence (sign prints that as "n/a", never "no") and the domain's base
 // score (tap.TrustBase, the value internal/domain/manual writes); the time is the ledger's
 // clock format in the business's zone. A record at a partner business's venue is drawn
 // as the ledger draws one (K-39): that venue's name, marked, and no score or sign.
 //
 // The department is the person's, which is what both write statements read.
-func manualPreview(s manual.Subject, v pages.ManualEntryView, at time.Time, zone *time.Location) components.DocketView {
+func manualPreview(s manual.Subject, v pages.ManualEntryView, verdict string, at time.Time, zone *time.Location) components.DocketView {
 	d := components.DocketView{
 		Venue:      s.LocationName,
 		Department: s.DepartmentName,
@@ -759,7 +801,7 @@ func manualPreview(s manual.Subject, v pages.ManualEntryView, at time.Time, zone
 		IPSign:     sign(nil),
 		GPSSign:    sign(nil),
 		Channel:    string(tap.ChannelManual),
-		Verdict:    "ok",
+		Verdict:    verdict,
 		Manual:     true,
 		Note:       v.Note,
 	}

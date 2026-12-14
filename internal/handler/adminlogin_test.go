@@ -27,6 +27,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/session"
 )
 
@@ -208,7 +209,16 @@ func (f *fakeAdmins) Verify(_ context.Context, _ adminauth.Token) (adminauth.Res
 	if f.verify == nil {
 		return adminauth.Resolved{}, adminauth.ErrNoSession
 	}
-	return f.verify()
+	r, err := f.verify()
+	if err == nil && r.Scope.Mode == "" {
+		// THE REAL Verify NEVER ANSWERS WITHOUT A SCOPE (adminauth.Resolved.Scope: a failed read is
+		// ErrScopeUnavailable, a 503). A fake that builds a Resolved by hand and names no scope is an
+		// owner's or a head-office manager's -- 'all', the mode every membership had before M17-03 --
+		// so the matrix (M17-50's review queue class, its manual authority) sees what production would.
+		// A test about a branch manager names 'locations' itself.
+		r.Scope.Mode = permission.ModeAll
+	}
+	return r, err
 }
 
 // verifiedCount is how many times the panel resolved a session — i.e. how many
@@ -381,7 +391,10 @@ type fakeLedger struct {
 	// isolation assertions read.
 	queueTenant   []uuid.UUID
 	pendingTenant []uuid.UUID
-	queueCursors  []*ledger.Cursor
+	// queueClasses / pendingClasses: the channel class each read was asked for (M17-50).
+	queueClasses   []ledger.ChannelClass
+	pendingClasses []ledger.ChannelClass
+	queueCursors   []*ledger.Cursor
 
 	// M6-04 round 6: what the database would say a record was decided as. The
 	// confirmation banner is checked against this rather than believed from the URL.
@@ -564,9 +577,10 @@ func (f *fakeLedger) lastRosterFilter(t *testing.T) ledger.RosterFilter {
 	return f.rosterFilters[len(f.rosterFilters)-1]
 }
 
-func (f *fakeLedger) Queue(_ context.Context, tenantID uuid.UUID, after *ledger.Cursor) (ledger.QueuePage, error) {
+func (f *fakeLedger) Queue(_ context.Context, tenantID uuid.UUID, class ledger.ChannelClass, after *ledger.Cursor) (ledger.QueuePage, error) {
 	f.mu.Lock()
 	f.queueTenant = append(f.queueTenant, tenantID)
+	f.queueClasses = append(f.queueClasses, class)
 	f.queueCursors = append(f.queueCursors, after)
 	q, err := f.queue, f.queueErr
 	f.mu.Unlock()
@@ -620,10 +634,11 @@ func (f *fakeLedger) Group(_ context.Context, tenantID uuid.UUID) (ledger.GroupS
 	return f.group, nil
 }
 
-func (f *fakeLedger) Pending(_ context.Context, tenantID uuid.UUID) (ledger.Pending, error) {
+func (f *fakeLedger) Pending(_ context.Context, tenantID uuid.UUID, class ledger.ChannelClass) (ledger.Pending, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pendingTenant = append(f.pendingTenant, tenantID)
+	f.pendingClasses = append(f.pendingClasses, class)
 	if f.pendingErr != nil {
 		return ledger.Pending{}, f.pendingErr
 	}
@@ -1187,6 +1202,24 @@ type fakeRecorder struct {
 	// backdated is what Backdated answers, so the confirmation screen's "this is a
 	// past moment" line can be driven both ways.
 	backdated bool
+	// previewErr and previewVerdict are what Preview answers (M17-50); the zero value is an 'ok'
+	// record -- the owner's and head office's verdict, what every record was before M17-50.
+	previewErr     error
+	previewVerdict string
+	previewed      []manual.Entry
+}
+
+func (f *fakeRecorder) Preview(_ context.Context, e manual.Entry) (manual.Verdict, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.previewed = append(f.previewed, e)
+	if f.previewErr != nil {
+		return manual.Verdict{}, f.previewErr
+	}
+	if f.previewVerdict != "" {
+		return manual.Verdict{Value: f.previewVerdict}, nil
+	}
+	return manual.Verdict{Value: "ok"}, nil
 }
 
 func (f *fakeRecorder) Subject(_ context.Context, _, employeeID uuid.UUID) (manual.Subject, error) {

@@ -2047,7 +2047,7 @@ func TestCheckinDB_AFlaggedTapWithASilentScreenIsStillFlaggedQueuedAndNotCounted
 	if err != nil {
 		t.Fatal(err)
 	}
-	queue, err := reader.Queue(context.Background(), h.tenantID, nil)
+	queue, err := reader.Queue(context.Background(), h.tenantID, ledger.ChannelsBoth, nil)
 	if err != nil {
 		t.Fatalf("the queue: %v", err)
 	}

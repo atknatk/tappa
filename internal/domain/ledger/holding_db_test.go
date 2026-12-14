@@ -286,7 +286,7 @@ func TestEmployerReaders_NineReadersNameTheSite(t *testing.T) {
 			t.Error("the row is not on its day's page")
 		})
 		t.Run(dir.name+"/2 ListFlaggedForReview", func(t *testing.T) {
-			q, err := w.r.Queue(w.ctx, dir.employer, nil)
+			q, err := w.r.Queue(w.ctx, dir.employer, ChannelsBoth, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -737,7 +737,7 @@ func TestSitePanel_CannotReview(t *testing.T) {
 	if err := review(w.kf, w.admin[w.kf]); !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("KF's review of KM's record: %v, want no row (pgx.ErrNoRows -- review.ErrNotReviewable)", err)
 	}
-	q, err := w.r.Queue(w.ctx, w.kf, nil)
+	q, err := w.r.Queue(w.ctx, w.kf, ChannelsBoth, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -896,7 +896,7 @@ func TestEmployerReaders_APartnerVenueRowCarriesNoEvidenceSentence(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	queue, err := w.r.Queue(w.ctx, w.km, nil)
+	queue, err := w.r.Queue(w.ctx, w.km, ChannelsBoth, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

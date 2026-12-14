@@ -963,3 +963,44 @@ keskinleştirdiği yerler (ayrıntı, ölçümler ve testler: plan M17-49'un tar
    00126 biçiminde bir `BEFORE UPDATE OF admin_user_id` kemeri (aktör `NEW.tenant_id`'nin aktif sahibi değilse ret, eklemede taşıma
    serbest) M17-51'e öneri olarak yazıldı; karar onundur.
 
+
+## M17-50 uygulama notu (2026-12-13)
+
+Uygulama: `db/migrations/00134_four_eyes_and_head_office_claim_approval.sql`, `internal/domain/manual/verdict.go` (saf `VerdictFor`,
+`PartnerGate`, ret izi), `internal/domain/review`, `internal/domain/claim/decide.go`, `db/queries/reviews.sql` ve `transactions.sql`'in
+kanal sınıfı ile `verdict` parametresi. Ç1, Ç2 ve açık konu 17 → (a) değişmedi; uygulamanın keskinleştirdiği yerler (ayrıntı, ölçümler
+ve testler: plan M17-50 ve tarihli kart düzeltmesi):
+
+1. **Dört göz ve dar sahip istisnası iki katmanda.** Alan kapısı ve 00134'ün tetikleyicisi aynı kümeyi okur: kayda karar verebilecek,
+   yazandan başka bir sahip (`resolve_admin_owners_by_tenant`) ya da aktif, `all` kipli ve **kaydın kişisine bağlı olmayan** bir yönetici
+   (kart düzeltmesi 2026-12-13: bağlı yönetici o kayda öz-karar kuralı yüzünden karar veremez, yani onaylayıcı değildir). Kaydın kişisine
+   bağlı **sahip** kümede kalır: `self_decided` ile karar verebilir. Tetikleyici kümeyi sahiplerin `FOR SHARE` kilidinden sonra okur;
+   `Memberships.Change` ve `Scopes.Set` ile yarışı ölçüldü.
+2. **Her karar aktif bir üyeliğin.** İncelemede `review_needs_active_reviewer`, talep kararında — ret dahil —
+   `claim_decision_needs_active_decider` (inceleme koluyla simetrik); onayda ayrıca `claim_approval_needs_head_office`.
+
+**Adlandırılmış bedeller ve kalıntılar:**
+
+- **(a) Davet kabulü sahiplerin kilidiyle sıralanmaz.** Yeni bir sahip ya da `all` yönetici doğuran davet kabulü (`AdminInvites.AcceptNew`,
+  `AcceptWithSession`) sahip satırlarını kilitlemez; sahibin kendi kaydına istisnayla verdiği karar ile eşzamanlı bir kabul birbirini
+  görmeden işleyebilir. Ağırlığı düşüktür (güvenlik merceğinin notu): daveti sahip açar, ve sahip istisnayı meşru yoldan da açabilir
+  (diğer onaylayıcıyı devre dışı bırakarak). Bu turda ölçülmedi.
+- **(b) Bağı reddedilmiş `all` yönetici istisnayı kapatır.** `tappa_app` `unlinked_at`'i okuyamaz (ADR 0031 R16); çare sahibin o satırı
+  devre dışı bırakmasıdır (kartta yazılı; iki katmanda ölçüldü).
+- **(c) Kilit sırası.** İnceleme tetikleyicisi önce kaydın kişisini (`employees FOR SHARE`), sonra sahip satırlarını (`FOR SHARE`) kilitler.
+  Sahip kilidini alıp sonra `employees.admin_user_id` yazan gelecekteki bir bağ yazarı (M17-51) bu sırayı bilerek seçmelidir; ters sıra
+  bir karar ile bağ yazması arasında 40P01 doğurur.
+- **(d) Önizleme her POST'ta ret izi yazar.** Panelin inceleme adımındaki `manual.Recorder.Preview` reddettiği her denemeye bir
+  `record.entry_refused` satırı bırakır (form `Record`'a hiç ulaşmaz; o satır denemenin tek izidir); aynı formun tekrar tekrar
+  gönderilmesi satır sayısını artırır.
+- **(e) Şubenin talep onayı reddi iz bırakmaz.** ADR 0037 §4'ün ret izi öz-karar içindir; şube yöneticisinin onay denemesi açık bir
+  cümleyle reddedilir, hiçbir şey yazılmaz ve audit satırı da kalmaz (onay düğmesi ona zaten çizilmez).
+- **(f) Karar veren işlemin aktörüne bağlı değil.** `reviewer_id` ve `decided_by` alanın verdiği oturum kimliğidir; tetikleyiciler onu
+  `tappa.admin_actor` ile karşılaştırmaz. Sonraki kartın işi: backlog T326.
+- **(g) Bağ da istisnanın kaldıracıdır.** Kaydın kişisine bağlı `all` yönetici onaylayıcı sayılmadığı için (madde 1),
+  `employees.admin_user_id`'yi o yöneticiye yazmak sahibin istisnasını açar. Güvenlik merceği ölçtü (`tappa_app` olarak): sahibin kendi
+  manuel `flag`'ine kararı `manual_review_four_eyes` ile reddediliyor; `UPDATE employees SET admin_user_id = <all yönetici>` sonrası aynı
+  INSERT geçiyor. Bugün ürün yolu yoktur (00129'dan beri sütuna yazan ürün ifadesi yok; bağ ekranı M17-51'dedir); 00132 bağ değişimine iz
+  satırı yazar, ama ham bir yazmada `actor_id` NULL'dur. Sahip aynı sonuca meşru yoldan (diğer onaylayıcının kipini daraltmak ya da onu
+  devre dışı bırakmak) zaten ulaşır. M17-51'e devir: bağ yazarı işlemin ilk ifadesi olarak `Actor.Mark`'ı çağırır (iz satırının
+  `actor_id`'si dolu) ve (c)'deki kilit sırasına uyar (plan M17-51'in tarihli devir notu).

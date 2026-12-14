@@ -262,3 +262,9 @@ Bu not gövdeyi değiştirmez. Kararlar [ADR 0052](0052-ik-modulu.md)'nin kabul 
   T148-3 satırındaki gibi alan katmanındadır (M17-50), tetikleyicide değil. Öz-kart alanlarına `standard_hours_per_day` kullanıcı
   kararıyla (2026-12-12) eklendi (ADR 0052 notu madde 4) — kalıbın kapsamıdır, bu ADR'den sapma değil. "Bağı çöz → karar ver → yeniden
   bağla" dizisi §5'in kabul edilmiş bedeli olarak kalır (ADR 0052 notu madde 8).
+- **M17-50 (2026-12-13): T148-3 uygulandı** — migration 00134, `internal/domain/manual`'ın saf `VerdictFor`'u, inceleme ve talep
+  kararının alan kapıları; kararlar ADR 0052'nin *"M17-50 uygulama notu"*ndadır. §10'un T148-3 satırı `InsertManualSiteTransaction`'ı
+  bir `flag` yazıcısı sayıyordu; M17'de bu ifade **geçersizdir**: holding'de *"beklemeye gönder"* yoktur, eş mekân manuel satırı her
+  zaman `ok` doğar (sahip ya da merkez yazar) ve `flag` eş mekân satırını M17-49'un manuel tetikleyicisi reddeder
+  (`manual_record_site_pending`). Bağlı merkez yöneticisinin eş mekândaki kendi kaydı (yukarıdaki ilk madde) alan kapısında ve
+  tetikleyicide reddedilir; ret izi bırakır.

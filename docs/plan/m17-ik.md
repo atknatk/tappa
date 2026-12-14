@@ -1133,6 +1133,19 @@ sütununu okuyan iki kemer, holding öz-kayıt reddi (#6) ve holding `flag` redd
     - **Adlandırılmış bedel:** `tappa_app` `unlinked_at`'i okuyamadığı için bağı reddedilmiş bir `all` yönetici satırı uygun
       onaylayıcı sayılır ve istisnayı kapatır. Çare: sahip o satırı devre dışı bırakır; istisna açılır. Sahipler
       çözümleyiciden okunduğu için bağı reddedilmiş bir sahip sayılmaz.
+
+      > **Kart düzeltmesi (2026-12-13, M17-50 uygulaması sırasında).** Uygun onaylayıcı kümesindeki `all` kipli yönetici,
+      > **kaydın kişisine bağlı** yönetici olamaz: `employees.admin_user_id` o yöneticiyi gösteriyorsa ADR 0037 §4'ün öz-karar
+      > kuralı (00133'ün bağ maddesi) onu o kayda karar vermekten zaten men eder, yani o kayıt için onaylayıcı değildir; onu
+      > sayan küme istisnayı, kimsenin karar veremediği bir kayıtta kapatırdı. İki katmanda da süzgeç aynıdır:
+      > `NOT EXISTS (SELECT 1 FROM employees e WHERE e.id = <kaydın employee_id'si> AND e.tenant_id = NEW.tenant_id AND
+      > e.admin_user_id = m.id)` (00134'te `m.id IS DISTINCT FROM v_link` — bağ, kişi `FOR SHARE` tutularak aynı ifadede okunur;
+      > alanda `ListOtherActiveManagers`'ın `employee_id` parametresi). **Kaydın kişisine bağlı sahip kümede kalır:** sahip kendi
+      > kaydına `self_decided` damgasıyla karar verebilir (ADR 0037 §4'ün sahip varsayılanı), yani o kayıt için gerçek bir
+      > onaylayıcıdır; onu düşürmek, kayda karar verebilecek ikinci bir kişi varken yazanın kendi kaydına karar vermesine izin
+      > verir — dört gözü daraltır. Ölçüm: `internal/db/foureyes_test.go` `TestFourEyes00134_TheOwnersNarrowException` (iki yeni
+      > alt vaka) ve mutasyon seti; `internal/domain/review/review_db_test.go`
+      > `TestReviewDB_TheRecordsOwnPersonsLoginIsNoOtherApprover`. Kaynak: güvenlik merceğinin R6 notu, orkestratör kararı.
     - Audit `detail`'ine **ayrı bir damga** düşer: `self_reviewed_own_entry: true`. ADR 0037'nin *"kendi kaydına karar"*
       damgası `self_decided`'dır ve iki olgu ayrı damgalanır.
     - Gerekçe: yasak, tek onaylayıcının yazdığı satırı sonsuza dek kararsız bırakırdı. Başka onaylayıcı varken bu gerekçe yoktur.
@@ -1216,6 +1229,14 @@ yeni tanımı), `internal/domain/manual`, `internal/domain/claim`, `internal/dom
 > düzenle/karar ver → yeniden bağla" kemerden ve bütün denetimlerden geçer. **Tarama testi ilk bağ yazarıyla birlikte ya da ondan önce**
 > gelir. **Öneri (karar bu kartın):** 00126 biçiminde DB kemeri — `BEFORE UPDATE OF admin_user_id`, aktör `NEW.tenant_id`'nin aktif bir
 > sahibine (`resolve_admin_owners_by_tenant`) çözülmüyorsa ret; eklemede taşıma serbest.
+
+> **Devir notu (2026-12-13, M17-50'den).** Bağ, dört gözün dar sahip istisnasının da kaldıracıdır: kaydın kişisine bağlı `all`
+> yönetici onaylayıcı sayılmaz (M17-50'nin 2026-12-13 kart düzeltmesi), yani `employees.admin_user_id`'yi ona yazmak sahibin kendi
+> manuel `flag`'ine kararını açar (güvenlik merceği ölçtü; ADR 0052 M17-50 notu (g)). Bu yüzden bu kartın bağ yazarı: (1) işlemin **ilk
+> ifadesi** olarak `Actor.Mark`'ı çağırır, böylece 00132'nin `employee.manager_link_changed` satırı ve aktörlü satır yazarı adlandırır
+> (ham yazmada `actor_id` NULL'dur); (2) ADR 0052 M17-50 notu (c)'deki kilit sırasına uyar — inceleme tetikleyicisi önce kaydın kişisini
+> (`employees FOR SHARE`), sonra sahip satırlarını (`FOR SHARE`) kilitler; sahip kilidini alıp sonra `employees.admin_user_id` yazan bir
+> yazar bu sırayı ters kurarsa bir karar ile bağ yazması arasında 40P01 doğar.
 
 - **Bağımlılık:** M17-49, M17-50
 - **Kırmızı çizgi:** §4.5, §4.6 · CLAUDE.md §9 değil (panel)

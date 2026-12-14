@@ -11,9 +11,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/review"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -66,8 +68,8 @@ type panelReviewer interface {
 // panelLedger on purpose: the two sections read different things, and one wide
 // interface would let a change to the day view break the queue's wiring silently.
 type panelQueue interface {
-	Queue(ctx context.Context, tenantID uuid.UUID, after *ledger.Cursor) (ledger.QueuePage, error)
-	Pending(ctx context.Context, tenantID uuid.UUID) (ledger.Pending, error)
+	Queue(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass, after *ledger.Cursor) (ledger.QueuePage, error)
+	Pending(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass) (ledger.Pending, error)
 	// Decision is read ONLY to confirm a decision the caller says they just made.
 	// See the confirmation branch in reviewSection for why a banner printed from a
 	// query string alone was a claim rather than a measurement.
@@ -139,7 +141,13 @@ func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
 	after := reviewCursor(r)
 
-	page, err := a.queue.Queue(r.Context(), id.TenantID(), after)
+	class, ok := reviewChannelClass(id.Admin)
+	if !ok {
+		a.log.Error("panel: the review queue has no channel class for this membership", "role", id.Admin.Role)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		return
+	}
+	page, err := a.queue.Queue(r.Context(), id.TenantID(), class, after)
 	if err != nil {
 		// §4.6: say the read failed. Do NOT fall through to an empty queue — "every
 		// flagged tap has been decided" is a claim, and a database timeout is not
@@ -158,7 +166,7 @@ func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
 		Action:  reviewHref,
 		Queried: page.Queried,
 		Done:    a.confirmedDecision(r),
-		Problem: oneOfWords(r.URL.Query().Get("problem"), "taken", "gone", "yours", "unreadable"),
+		Problem: oneOfWords(r.URL.Query().Get("problem"), "taken", "gone", "yours", "own", "own-entry", "head-office", "unreadable"),
 		// Was is WHICH decision the caller had already recorded. It only means
 		// anything beside problem=yours; the template gates on that rather than on
 		// this being non-empty, so a hand-edited URL cannot make the page describe a
@@ -420,11 +428,12 @@ func (a *AdminAuth) reviewDecision(w http.ResponseWriter, r *http.Request) {
 
 	note, clipped := reviewNote(r.PostFormValue("note"))
 	err = a.reviewer.Record(r.Context(), review.Decision{
-		TenantID:      id.TenantID(),
-		TransactionID: txnID,
-		ReviewerID:    id.Admin.AdminUserID,
-		Outcome:       outcome,
-		Note:          note,
+		TenantID:        id.TenantID(),
+		TransactionID:   txnID,
+		ReviewerID:      id.Admin.AdminUserID,
+		Outcome:         outcome,
+		Note:            note,
+		MayDecideManual: mayDecideManual(id.Admin),
 	})
 	var decided *review.DecidedError
 	switch {
@@ -458,6 +467,18 @@ func (a *AdminAuth) reviewDecision(w http.ResponseWriter, r *http.Request) {
 		a.log.Info("panel review: the record was already decided by somebody else",
 			"transaction_id", txnID)
 		a.redirect(w, reviewHref+"?problem=taken")
+	case errors.Is(err, review.ErrSelfReview):
+		// ADR 0037 §4: the record is the manager's own (their login is linked to its employee row). The
+		// domain left one trail row; the record stays in the queue for somebody else.
+		a.log.Info("panel review refused: the record is the reviewer's own", "transaction_id", txnID)
+		a.redirect(w, reviewHref+"?problem=own")
+	case errors.Is(err, review.ErrFourEyes):
+		// M17-50: the manager wrote this manual record; somebody else decides it.
+		a.log.Info("panel review refused: the reviewer wrote this manual record", "transaction_id", txnID)
+		a.redirect(w, reviewHref+"?problem=own-entry")
+	case errors.Is(err, review.ErrManualNeedsHeadOffice):
+		a.log.Info("panel review refused: a manual record needs head office", "transaction_id", txnID)
+		a.redirect(w, reviewHref+"?problem=head-office")
 	case isReviewGone(err):
 		a.log.Warn("panel review refused: not a reviewable record", "transaction_id", txnID)
 		a.redirect(w, reviewHref+"?problem=gone")
@@ -470,15 +491,42 @@ func (a *AdminAuth) reviewDecision(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// isReviewTaken / isReviewGone name the two refusals the screen can explain.
+// isReviewTaken / isReviewGone name two of the refusals the screen can explain.
 //
-// THE SELF-REVIEW CASE IS FOLDED INTO "gone" rather than given a sentence of its
-// own: it is unreachable today (a reviewer id comes from admin_users and the
-// reviewed party from employees, two different id spaces) and inventing a screen
-// for it would be describing a state the product cannot produce.
+// SINCE M17-50 THE SELF-REVIEW CASE HAS A SENTENCE OF ITS OWN ("own"): ADR 0037's link made it
+// reachable (a manager's login linked to the record's employee row). The reviewer that is no active
+// membership (review.ErrNotAReviewer) folds into "gone": the session that posted it was live a moment
+// ago, and the record is not theirs to decide.
 func isReviewTaken(err error) bool { return errors.Is(err, review.ErrAlreadyDecided) }
 func isReviewGone(err error) bool {
-	return errors.Is(err, review.ErrNotReviewable) || errors.Is(err, review.ErrSelfReview)
+	return errors.Is(err, review.ErrNotReviewable) || errors.Is(err, review.ErrNotAReviewer)
+}
+
+// mayDecideManual is the permission matrix's ActManualFlagDecide for the session's admin, on no particular
+// record (M17-50): an owner or a manager in 'all' mode. Whose entry it is (four eyes) is the domain's and
+// the database's question.
+func mayDecideManual(admin adminauth.Resolved) bool {
+	return permission.Decide(reviewActor(admin), permission.ActManualFlagDecide, permission.Target{}).Allow
+}
+
+// reviewChannelClass is which flagged records the session's queue and its badge show (M17-50, ADR 0052
+// Ç1 "Kanal ayrımı"): both classes for whoever may decide a manual record, the tap class for a branch
+// manager (ActTapFlagDecide without ActManualFlagDecide; the scope filter is M17-04's). An admin the matrix
+// knows neither way has no class (false): the caller says the read could not be made rather than show an
+// empty queue (§4.6: "nothing waits" would be a claim nobody measured) -- never every record.
+func reviewChannelClass(admin adminauth.Resolved) (ledger.ChannelClass, bool) {
+	if mayDecideManual(admin) {
+		return ledger.ChannelsBoth, true
+	}
+	a := reviewActor(admin)
+	if a.Role == permission.RoleManager && a.Scope.Mode == permission.ModeLocations {
+		return ledger.ChannelsTap, true
+	}
+	return "", false
+}
+
+func reviewActor(admin adminauth.Resolved) permission.Actor {
+	return permission.Actor{Role: permission.Role(admin.Role), Scope: admin.Scope}
 }
 
 // reviewNote validates the manager's sentence at the boundary (§7), so the domain
@@ -659,7 +707,12 @@ func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup b
 	// THE LINK BY E-MAIL'S BANNER (M14-22): every section of a linked sign-in while another business
 	// of its address is on no sign-in (accountlinkbusinesses.go). Nothing is read for anybody else.
 	c.AddBusiness = a.addBusinessBanner(r, id)
-	p, err := a.queue.Pending(r.Context(), id.TenantID())
+	class, ok := reviewChannelClass(id.Admin)
+	if !ok {
+		// The badge stays unknown (Known false), never 0.
+		return c
+	}
+	p, err := a.queue.Pending(r.Context(), id.TenantID(), class)
 	if err != nil {
 		a.log.Error("panel: could not count the review queue", "err", err)
 		return c

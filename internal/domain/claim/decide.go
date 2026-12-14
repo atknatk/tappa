@@ -12,8 +12,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/manual"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -66,6 +68,25 @@ type decideDetail struct {
 	Edited               bool   `json:"edited"`
 	RequiredConfirmation bool   `json:"required_confirmation"`
 	HasNote              bool   `json:"has_note"`
+	// SelfDecided: an owner decided a claim of their own linked employee row (ADR 0037 §4, §10 criterion
+	// 2); absent otherwise.
+	SelfDecided bool `json:"self_decided,omitempty"`
+}
+
+// ActionDecideRefused is the trail row of a refused attempt to decide one's OWN claim (ADR 0037 §4 "Ret
+// izi", §10 criterion 5): written after the refused transaction rolled back, in its own.
+const ActionDecideRefused = "claim.decide_refused"
+
+// refusalDetail is ActionDecideRefused's detail (ADR 0037 §4: employee_id, the direction, occurred_at, the
+// path; no note): ids, closed words and the claim's instant.
+type refusalDetail struct {
+	ClaimID    string `json:"claim_id"`
+	EmployeeID string `json:"employee_id"`
+	Direction  string `json:"direction"`
+	OccurredAt string `json:"occurred_at"`
+	Path       string `json:"path"`
+	Outcome    string `json:"outcome"`
+	Layer      string `json:"layer"`
 }
 
 // State is where a claim stands for its decision.
@@ -232,7 +253,10 @@ func (s *Service) Inspect(ctx context.Context, tenantID, claimID uuid.UUID, at *
 // person's -- manual.Recorder.Within: the person's tap lock first, the race retry, then:
 //
 //	the claim undecided (ADR 0009)                                else ErrAlreadyDecided
-//	the decider is not the claimant (unreachable today, G-O1)     else ErrSelfDecision
+//	the decider an active membership of this business             else ErrRefused
+//	the decider not the claimant (their linked row; an owner
+//	  passes, stamped self_decided -- ADR 0037 §4)                else ErrSelfDecision (+ one trail row)
+//	an approval's decider is head office (owner or 'all')         else ErrApprovalNeedsHeadOffice
 //	reject: the decision row and its trail row.
 //	approve, at the claimed moment or the Edit:
 //	  the anchor still misses that half (the reader's class)      else ErrResolved
@@ -276,8 +300,9 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 	}
 
 	var out Decided
+	var refused *refusalDetail
 	err := s.rec.Within(ctx, d.TenantID, employeeID, func(ctx context.Context, tx pgx.Tx, write manual.Write) error {
-		out = Decided{}
+		out, refused = Decided{}, nil
 		now := s.clock()
 		q := store.New(tx)
 		c, err := q.GetPunchClaimForDecision(ctx, store.GetPunchClaimForDecisionParams{TenantID: d.TenantID, ID: d.ClaimID})
@@ -287,13 +312,23 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 		if c.DecidedOutcome != nil {
 			return ErrAlreadyDecided
 		}
+		refused = &refusalDetail{ClaimID: c.ID.String(), EmployeeID: c.EmployeeID.String(),
+			Direction: string(Kind(c.Kind).direction()), OccurredAt: rfc3339(c.ClaimedAt), Path: "claim",
+			Outcome: string(d.Outcome), Layer: "domain"}
 		// 🔴 NOT A GUARANTEE (the package doc, G-O1): an admin_users id is never an employees id
-		// today, so this never holds; M14's single identity is what can make it mean something.
+		// today, so this never holds; the link below is what can.
 		if d.DecidedBy == c.EmployeeID {
 			return ErrSelfDecision
 		}
+		// THE DECIDER, READ UNDER THE PERSON'S LOCK (M17-50; ADR 0037 §4; open topic 17 -> (a)): their
+		// membership and whether the claimant's employee row is linked to it. The database re-reads both
+		// under the person's FOR SHARE (00133, 00134); this read names the refusal.
+		selfDecided, err := gateDecider(ctx, tx, d, c.EmployeeID)
+		if err != nil {
+			return err
+		}
 		detail := decideDetail{ClaimID: c.ID.String(), AnchorID: c.AnchorTransactionID.String(), Kind: c.Kind,
-			Outcome: string(d.Outcome), ClaimedAt: rfc3339(c.ClaimedAt), HasNote: d.Note != ""}
+			Outcome: string(d.Outcome), ClaimedAt: rfc3339(c.ClaimedAt), HasNote: d.Note != "", SelfDecided: selfDecided}
 		params := store.InsertPunchClaimDecisionParams{Outcome: string(d.Outcome), DecidedBy: d.DecidedBy,
 			ClaimID: c.ID, TenantID: d.TenantID}
 		if d.Note != "" {
@@ -330,8 +365,9 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 			if s.afterCheck != nil {
 				s.afterCheck()
 			}
+			// MustApprove: an approval's record is 'ok' or nothing (open topic 17 -> (a)) -- never pending.
 			entry := manual.Entry{TenantID: d.TenantID, EmployeeID: c.EmployeeID, EnteredBy: d.DecidedBy,
-				Direction: Kind(c.Kind).direction(), At: at.UTC(), Note: ClaimApprovedNote}
+				Direction: Kind(c.Kind).direction(), At: at.UTC(), Note: ClaimApprovedNote, MustApprove: true}
 			switch {
 			case ev.anchor.siteLocationID != nil:
 				entry.SiteLocationID = *ev.anchor.siteLocationID
@@ -349,7 +385,7 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 			case errors.Is(err, manual.ErrFuture):
 				return ErrOutsideWindow
 			case err != nil:
-				return err
+				return approvalRecordError(err, refused)
 			}
 			id, approvedAt := rec.ID, rec.At
 			params.TransactionID, params.ApprovedAt = &id, &approvedAt
@@ -360,7 +396,11 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 		}
 		row, err := q.InsertPunchClaimDecision(ctx, params)
 		if err != nil {
-			return insertDecisionError(err)
+			err = insertDecisionError(err)
+			if errors.Is(err, ErrSelfDecision) {
+				refused.Layer = "database"
+			}
+			return err
 		}
 		out.ID, out.Outcome = row.ID, d.Outcome
 		out.AuditID, err = s.trail.RecordTx(ctx, tx, audit.Event{
@@ -372,6 +412,9 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 		if errors.Is(err, ErrNeedsConfirmation) {
 			return Decided{Assessment: out.Assessment}, ErrNeedsConfirmation
 		}
+		if errors.Is(err, ErrSelfDecision) && refused != nil {
+			s.trailRefusal(ctx, d, *refused)
+		}
 		if isTyped(err) {
 			return Decided{}, err
 		}
@@ -382,7 +425,10 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 	return out, nil
 }
 
-// insertDecisionError maps InsertPunchClaimDecision's refusals.
+// insertDecisionError maps InsertPunchClaimDecision's refusals. The trigger's newer arms are mapped by
+// CONSTRAINT name (00134: claim_approval_needs_head_office, claim_decision_needs_active_decider -- the latter
+// is the domain gate's belt, refused as any other refusal); 00068's and 00133's self-decision arms keep
+// their message prefix (they carry no name).
 func insertDecisionError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrUnknownClaim
@@ -390,12 +436,86 @@ func insertDecisionError(err error) error {
 	switch code, constraint, msg := pgCode(err); {
 	case code == "23505" && constraint == "punch_claim_decisions_one_per_claim":
 		return ErrAlreadyDecided
+	case code == "23514" && constraint == "claim_approval_needs_head_office":
+		return ErrApprovalNeedsHeadOffice
+	case code == "23514" && constraint == "claim_decision_needs_active_decider":
+		return ErrRefused
 	case code == "23514" && strings.Contains(msg, "the decider is the claimant"):
 		return ErrSelfDecision
 	case code == "23514":
 		return ErrRefused
 	}
 	return err
+}
+
+// gateDecider is the decision's gate on WHO decides (M17-50): an active membership of this business; not
+// the claimant (a linked manager deciding their own claim -- ADR 0037: an owner passes, stamped
+// self_decided); and, for an approval, head office (the matrix's ActClaimApprove: an owner or an 'all'
+// manager). A rejection passes in every mode (ActClaimReject's scope filter is M17-04's). It answers
+// whether the decision is an owner's own (self_decided).
+func gateDecider(ctx context.Context, tx pgx.Tx, d Decision, claimant uuid.UUID) (bool, error) {
+	m, err := store.New(tx).ReadMembershipOnPerson(ctx, store.ReadMembershipOnPersonParams{
+		TenantID: d.TenantID, EmployeeID: claimant, AdminUserID: d.DecidedBy,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrRefused
+	}
+	if err != nil {
+		return false, fmt.Errorf("read the decider: %w", err)
+	}
+	if m.Status != "active" {
+		return false, ErrRefused
+	}
+	owner := m.Role == string(permission.RoleOwner)
+	if m.OwnRecord && !owner {
+		return false, ErrSelfDecision
+	}
+	if d.Outcome == Approved {
+		scope, err := adminauth.ReadScope(ctx, tx, d.TenantID, d.DecidedBy)
+		if err != nil {
+			return false, fmt.Errorf("read the decider: %w", err)
+		}
+		actor := permission.Actor{Role: permission.Role(m.Role), Scope: scope}
+		if !permission.Decide(actor, permission.ActClaimApprove, permission.Target{}).Allow {
+			return false, ErrApprovalNeedsHeadOffice
+		}
+	}
+	return m.OwnRecord && owner, nil
+}
+
+// approvalRecordError maps the approval's manual record's refusals (internal/domain/manual's writer
+// gates and 00133's manual trigger, by name there) to this package's sentences. They are reachable only
+// in a race with the decider's membership or link (gateDecider read them first under the same lock).
+func approvalRecordError(err error, refused *refusalDetail) error {
+	switch {
+	case errors.Is(err, manual.ErrOwnRecord), errors.Is(err, manual.ErrOwnRecordAtPartnerVenue):
+		// The manual writer's own read (same transaction) or the trigger: only the latter is the database's.
+		if refused != nil && manual.RefusedByDatabase(err) {
+			refused.Layer = "database"
+		}
+		return ErrSelfDecision
+	case errors.Is(err, manual.ErrNotApprover), errors.Is(err, manual.ErrBranchAtPartnerVenue):
+		return ErrApprovalNeedsHeadOffice
+	case errors.Is(err, manual.ErrWriterUnresolved), errors.Is(err, manual.ErrNoHoldAtPartnerVenue):
+		return ErrRefused
+	}
+	return err
+}
+
+// trailRefusal writes ONE trail row for a refused attempt at one's own claim, in its own transaction after
+// the refused one rolled back (ADR 0037 §4). A failure is logged, never swallowed; the answer stays the
+// refusal.
+func (s *Service) trailRefusal(ctx context.Context, d Decision, detail refusalDetail) {
+	err := s.data.WithTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := s.trail.RecordTx(ctx, tx, audit.Event{
+			TenantID: d.TenantID, ActorID: &d.DecidedBy, Action: ActionDecideRefused, Target: detail.EmployeeID, Detail: detail,
+		})
+		return err
+	})
+	if err != nil {
+		s.log.Error("claim: the refused decision's trail row could not be written", "err", err,
+			"claim_id", d.ClaimID, "decided_by", d.DecidedBy)
+	}
 }
 
 // ConfirmationSubject is what a confirmation step binds (M15-18): the claim, the moment it shows and

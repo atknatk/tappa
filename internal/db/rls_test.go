@@ -194,7 +194,6 @@ func buildFixture(t *testing.T, d *DB) fixture {
 		tokenHash:      "hash-" + uuid.NewString(),
 		tagUID:         randUID(t),
 		reviewID:       uuid.New(),
-		reviewerID:     uuid.New(),
 		auditID:        uuid.New(),
 		adminUserID:    uuid.New(),
 		adminEmail:     "admin-" + uuid.NewString() + "@iso.example",
@@ -213,6 +212,8 @@ func buildFixture(t *testing.T, d *DB) fixture {
 		billingID:      uuid.New(),
 	}
 	fx.vatNumber = "VAT-" + fx.tenantID.String()
+	// The reviewer is the fixture's own owner (00134: an active membership of the business).
+	fx.reviewerID = fx.adminUserID
 
 	// All inserts run inside ONE tenant-scoped transaction (WITH CHECK confirms
 	// each tenant_id matches the context). Order follows the FK chain.
@@ -254,19 +255,20 @@ func buildFixture(t *testing.T, d *DB) fixture {
 		{`INSERT INTO transactions (tenant_id, employee_id, location_id, tag_uid, occurred_at, verdict, channel)
 		  VALUES ($1, $2, $3, $4, now(), 'flag', 'nfc') RETURNING id`,
 			[]any{fx.tenantID, fx.employeeID, fx.locationID, fx.tagUID, fixtureInto{&fx.txUnreviewedID}}},
+		// admin_users (M1-11) -- panel identity, separate from employees. password_hash
+		// is a SHAPE-VALID placeholder that hashes nothing (fixtures.UnusablePasswordHash);
+		// this fixture never authenticates. It comes BEFORE the review: since 00134 a
+		// reviewer is an active membership of the record's business (review_needs_active_reviewer). It used to be 'x', which migration 00018 no
+		// longer permits -- the column must hold a digest bcrypt will actually process.
+		{`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
+		  VALUES ($1, $2, 'iso-admin', $3, $4, 'owner')`,
+			[]any{fx.adminUserID, fx.tenantID, fx.adminEmail, fixtures.UnusablePasswordHash}},
 		{`INSERT INTO transaction_reviews (id, tenant_id, transaction_id, reviewer_id, outcome)
 		  VALUES ($1, $2, $3, $4, 'approved')`,
 			[]any{fx.reviewID, fx.tenantID, &fx.txReviewedID, fx.reviewerID}},
 		{`INSERT INTO audit_log (id, tenant_id, action)
 		  VALUES ($1, $2, 'iso.fixture')`,
 			[]any{fx.auditID, fx.tenantID}},
-		// admin_users (M1-11) -- panel identity, separate from employees. password_hash
-		// is a SHAPE-VALID placeholder that hashes nothing (fixtures.UnusablePasswordHash);
-		// this fixture never authenticates. It used to be 'x', which migration 00018 no
-		// longer permits -- the column must hold a digest bcrypt will actually process.
-		{`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
-		  VALUES ($1, $2, 'iso-admin', $3, $4, 'owner')`,
-			[]any{fx.adminUserID, fx.tenantID, fx.adminEmail, fixtures.UnusablePasswordHash}},
 		// password_resets (M1-11) -- single-use; expires_at is NOT NULL.
 		{`INSERT INTO password_resets (id, tenant_id, admin_user_id, token_hash, expires_at)
 		  VALUES ($1, $2, $3, $4, now() + interval '1 hour')`,
@@ -569,8 +571,8 @@ func TestRLS_WriteWithCheck_AllTables(t *testing.T) {
 				return e
 			},
 			func(ctx context.Context, tx pgx.Tx) error {
-				// B reviews its OWN flag transaction; reviewer != employee.
-				_, e := tx.Exec(ctx, `INSERT INTO transaction_reviews (id, tenant_id, transaction_id, reviewer_id, outcome) VALUES ($1, $2, $3, $4, 'approved')`, uuid.New(), b.tenantID, b.txUnreviewedID, uuid.New())
+				// B reviews its OWN flag transaction; reviewer != employee, and B's active owner (00134).
+				_, e := tx.Exec(ctx, `INSERT INTO transaction_reviews (id, tenant_id, transaction_id, reviewer_id, outcome) VALUES ($1, $2, $3, $4, 'approved')`, uuid.New(), b.tenantID, b.txUnreviewedID, b.reviewerID)
 				return e
 			}},
 		// THE DIGEST MUST BE ONE MIGRATION 00018 ACCEPTS, AND THE ARM THAT ENFORCES

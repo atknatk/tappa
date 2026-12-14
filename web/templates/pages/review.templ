@@ -93,6 +93,14 @@ templ AdminReview(v ReviewView) {
 							<p class="mt-1">A record is decided once, so the second press changed nothing.</p>
 						case "taken":
 							<p>Somebody else decided that record first. A record is decided once, so nothing was written for yours.</p>
+						case "own":
+							// ADR 0037 §4 (M17-50): the manager's login is linked to the record's person.
+							<p>Your panel login is linked to this person, so you cannot decide their record. Nothing was written; the owner or another manager decides it.</p>
+						case "own-entry":
+							// M17-50, four eyes: the manager wrote this manual record.
+							<p>You entered this record yourself, so somebody else decides it. Nothing was written; it stays in the queue for the owner or another manager of the whole business.</p>
+						case "head-office":
+							<p>Only the owner or a manager of the whole business decides a manually entered record. Nothing was written; it stays in their queue.</p>
 						default:
 							<p>That record is not waiting for a decision any more. Nothing was written.</p>
 					}
@@ -291,6 +299,12 @@ func problemHeading(problem string) string {
 		return "You already decided this one"
 	case "taken":
 		return "Already decided"
+	case "own":
+		return "This record is your own"
+	case "own-entry":
+		return "You entered this record"
+	case "head-office":
+		return "Manual records are for head office"
 	case "unreadable":
 		return "We could not read that"
 	default:

@@ -201,7 +201,8 @@ func utcOrNil(t *time.Time) *time.Time {
 // isTyped reports whether err is one of this package's sentences.
 func isTyped(err error) bool {
 	for _, e := range []error{ErrUnknownAnchor, ErrUnknownClaim, ErrNotActive, ErrResolved, ErrOutsideWindow, ErrExpired,
-		ErrAlreadySent, ErrStillOpen, ErrAlreadyDecided, ErrSelfDecision, ErrNeedsConfirmation, ErrRefused, ErrPartnershipEnded, ErrNoVenue} {
+		ErrAlreadySent, ErrStillOpen, ErrAlreadyDecided, ErrSelfDecision, ErrApprovalNeedsHeadOffice, ErrNeedsConfirmation, ErrRefused,
+		ErrPartnershipEnded, ErrNoVenue} {
 		if errors.Is(err, e) {
 			return true
 		}
