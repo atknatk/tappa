@@ -481,7 +481,11 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   tek transaction: tarayıcıda `POST /activate/approval/collect`'te (*Check now* ya da onayı gören
   sayfa betiği), uygulamada onaylı isteği okuyan `approval/status` çağrısında. İkisi de
   **`transactions` yazmaz**.
-- **Manuel kayıt:** `channel='manual'` + `entered_by` dolu; raporlarda ayrı görünür.
+- **Manuel kayıt:** `channel='manual'` + `entered_by` dolu; raporlarda ayrı görünür. Bir yöneticinin elle girdiği kayıt, onay yetkisi yoksa ya da incelemeye
+  gönderilmişse `flag` doğar ve başka bir yetkilinin kuyruğuna düşer. Panel hesabı kendi çalışan satırına bağlı
+  yöneticinin kendi elle girişi de `flag` doğar (ADR 0037). Manuel `flag`'e onu yazan karar veremez; kayda karar
+  verebilecek başka bir sahip ya da merkez yönetici yoksa sahip `self_reviewed_own_entry` damgasıyla karar verebilir.
+  Şube yöneticisi eş mekânda manuel kayıt yazmaz; bağlı merkez yöneticisi eş mekânda kendi kaydını giremez.
 - **API'nin açtığı lokasyon** (`PUT /v1/locations`, M11) kanıtsız doğar: panelden IP/GPS tanımlanana
   kadar dokunuşları satır 7'ye (`flag`) düşer, kayıt yine yazılır. Lokasyonun `active` etiketi karar
   motoruna girmez (K-20).
