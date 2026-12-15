@@ -22,6 +22,8 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/review"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // admin adds a login of KM: role and mode ("locations" narrows an 'all' manager; no actor needed), active or not.
@@ -34,6 +36,9 @@ func (w *manualWorld) admin(role, mode, status string) uuid.UUID {
 	// One plain INSERT of a fresh row, the mode in it (cmd/opadmin TestTablesLock_AdminRowsAreWrittenUnderTheHolder).
 	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status, scope_mode) VALUES ($1, $2, 'M17-50', $3, $4, $5, $6, $7)`,
 		id, w.km, "m1750-"+id.String()[:12]+"@example.test", "$2a$12$"+strings.Repeat("h", 53), role, status, mode)
+	if mode == "locations" {
+		scopeTo(w.t, w.ctx, w.owner, w.km, id, w.employee)
+	}
 	return id
 }
 
@@ -297,7 +302,7 @@ func TestManualVerdictDB_APendingRecordAwaitsIsWorkedOnceApprovedAndUncountedOnc
 				t.Fatal(err)
 			}
 			for class, want := range map[ledger.ChannelClass]bool{ledger.ChannelsBoth: true, ledger.ChannelsManual: true, ledger.ChannelsTap: false, "": false} {
-				q, err := reader.Queue(w.ctx, w.km, class, nil)
+				q, err := reader.Queue(w.ctx, w.km, class, permission.ViewAll(), nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -308,7 +313,7 @@ func TestManualVerdictDB_APendingRecordAwaitsIsWorkedOnceApprovedAndUncountedOnc
 			// The badge's count (CountPendingFlagged) takes the same class: the pending manual record is one
 			// for both and manual, none for the tap class (the world's only flag).
 			for class, want := range map[ledger.ChannelClass]int{ledger.ChannelsBoth: 1, ledger.ChannelsManual: 1, ledger.ChannelsTap: 0, "": 0} {
-				p, err := reader.Pending(w.ctx, w.km, class)
+				p, err := reader.Pending(w.ctx, w.km, class, permission.ViewAll())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -316,7 +321,7 @@ func TestManualVerdictDB_APendingRecordAwaitsIsWorkedOnceApprovedAndUncountedOnc
 					t.Errorf("the %q badge counts %d pending flags, want %d", class, p.N, want)
 				}
 			}
-			day := ledger.ReportFilter{Day: workweek.DateIn(in, zone)}
+			day := ledger.ReportFilter{View: permission.ViewAll(), Day: workweek.DateIn(in, zone)}
 			hours, err := reader.Hours(w.ctx, w.km, day)
 			if err != nil {
 				t.Fatal(err)
@@ -480,5 +485,133 @@ func TestManualVerdictDB_MustApproveRefusesBeforeTheDatabase(t *testing.T) {
 	rec, err := w.rec.Record(w.ctx, Entry{TenantID: w.km, EmployeeID: w.person(uuid.Nil), EnteredBy: head, Direction: In, At: at, MustApprove: true})
 	if err != nil || rec.Verdict != "ok" {
 		t.Errorf("CONTROL: a head-office manager's MustApprove record: %+v %v, want ok", rec, err)
+	}
+}
+
+// scopeTo gives a fresh 'locations' manager the person's home venue (M17-04: since 00136 a scopeless branch manager
+// sees no branch, and these tests mean one who sees the person's).
+func scopeTo(t *testing.T, ctx context.Context, owner *pgx.Conn, tenantID, manager, employee uuid.UUID) {
+	t.Helper()
+	var by uuid.UUID
+	var home *uuid.UUID
+	if err := owner.QueryRow(ctx, `SELECT (SELECT id FROM admin_users WHERE tenant_id = $1 AND role = 'owner' AND status = 'active' AND unlinked_at IS NULL ORDER BY id LIMIT 1),
+	        (SELECT location_id FROM employees WHERE tenant_id = $1 AND id = $2)`, tenantID, employee).Scan(&by, &home); err != nil {
+		t.Fatalf("the owner and the person's home: %v", err)
+	}
+	if home == nil {
+		t.Fatal("PREMISE: the person has no home venue to scope a branch manager to")
+	}
+	if err := giveScopeAs(ctx, owner, tenantID, manager, by, *home); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestManualRecordDB_AnotherBranchsPersonIsAnUnknownEmployee (M17-04, ADR 0052 Ç1): a branch manager's hand-typed
+// record of a person of ANOTHER branch is ErrUnknownEmployee -- the answer a person who does not exist gets -- and
+// nothing is written: no record, no audit row. CONTROL: a branch manager of the person's branch writes it ('flag').
+func TestManualRecordDB_AnotherBranchsPersonIsAnUnknownEmployee(t *testing.T) {
+	w := newManualWorld(t)
+	var elsewhere uuid.UUID
+	if err := w.owner.QueryRow(w.ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'm17-04 elsewhere') RETURNING id`, w.km).Scan(&elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	stranger := uuid.New()
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status) VALUES ($1, $2, 'M17-04', $3, $4, 'manager', 'active')`,
+		stranger, w.km, "m1704-"+stranger.String()[:12]+"@example.test", "$2a$12$"+strings.Repeat("h", 53))
+	if err := giveScopeAs(w.ctx, w.owner, w.km, stranger, w.kmAdmin, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	person := w.person(uuid.Nil)
+	at := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	rows := func() int64 {
+		return w.count(`SELECT count(*) FROM transactions WHERE tenant_id = $1 AND employee_id = $2`, w.km, person)
+	}
+	trail := func() int64 {
+		return w.count(`SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND actor_id = $2`, w.km, stranger)
+	}
+	if _, err := w.rec.Record(w.ctx, Entry{TenantID: w.km, EmployeeID: person, EnteredBy: stranger, Direction: In, At: at}); !errors.Is(err, ErrUnknownEmployee) {
+		t.Fatalf("another branch's person: %v, want ErrUnknownEmployee", err)
+	}
+	if n, a := rows(), trail(); n != 0 || a != 0 {
+		t.Errorf("the refusal wrote %d records and %d audit rows", n, a)
+	}
+	branch := w.admin("manager", "locations", "active")
+	rec, err := w.rec.Record(w.ctx, Entry{TenantID: w.km, EmployeeID: person, EnteredBy: branch, Direction: In, At: at})
+	if err != nil || rec.Verdict != "flag" {
+		t.Errorf("CONTROL: the person's branch manager: %+v %v, want a 'flag' record", rec, err)
+	}
+}
+
+// giveScopeAs gives manager the listed branches in one transaction of conn, marked with owner as its actor (the
+// _test.go exemption of redline R5d; test/fixtures GiveScope writes the rows).
+func giveScopeAs(ctx context.Context, conn *pgx.Conn, tenantID, manager, owner uuid.UUID, locations ...uuid.UUID) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, owner.String()); err != nil {
+		return err
+	}
+	if err := fixtures.GiveScope(ctx, tx, tenantID, manager, owner, locations...); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// TestManualRecordDB_BothHalvesOfTheBranchRule (M17-04, ADR 0052 Ç1's one rule): a branch manager's hand-typed record
+// needs the venue it is filed at AND the person's unit in the record's week in scope. The branch manager is the home
+// venue's:
+//   - the UNIT half: a person whose profile venue is home but whose unit has been another venue since 2020 is
+//     ErrUnknownEmployee, nothing written (the profile alone would have allowed it);
+//   - the VENUE half: a person with no profile venue whose unit is home, filed at another venue, is ErrUnknownEmployee;
+//     filed at home it is written ('flag', the CONTROL).
+func TestManualRecordDB_BothHalvesOfTheBranchRule(t *testing.T) {
+	w := newManualWorld(t)
+	var home, elsewhere uuid.UUID
+	if err := w.owner.QueryRow(w.ctx, `SELECT location_id FROM employees WHERE id = $1`, w.employee).Scan(&home); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.owner.QueryRow(w.ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'm17-04 elsewhere') RETURNING id`, w.km).Scan(&elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	moved := w.person(uuid.Nil)
+	floating := uuid.New()
+	w.exec(`INSERT INTO employees (id, tenant_id, external_ref, full_name, status, invited_at) VALUES ($1, $2, $3, 'M17-04 Floating', 'active', now())`,
+		floating, w.km, "m1704-"+floating.String()[:8])
+	tx, err := w.owner.Begin(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	if _, err := tx.Exec(w.ctx, `SELECT set_config('app.tenant_id', $1::uuid::text, true), set_config('tappa.admin_actor', $2, true)`, w.km, w.kmAdmin.String()); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []struct{ who, venue uuid.UUID }{{moved, elsewhere}, {floating, home}} {
+		if _, err := tx.Exec(w.ctx, `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, created_by)
+		                             VALUES ($1, $2, $3, '2020-01-06', $4)`, w.km, u.who, u.venue, w.kmAdmin); err != nil {
+			t.Fatalf("a unit row: %v", err)
+		}
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	branch := w.admin("manager", "locations", "active")
+	at := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	written := func(person uuid.UUID) int64 {
+		return w.count(`SELECT count(*) FROM transactions WHERE tenant_id = $1 AND employee_id = $2`, w.km, person)
+	}
+	if _, err := w.rec.Record(w.ctx, Entry{TenantID: w.km, EmployeeID: moved, EnteredBy: branch, Direction: In, At: at}); !errors.Is(err, ErrUnknownEmployee) {
+		t.Errorf("the unit half: a home-profile person whose unit is elsewhere: %v, want ErrUnknownEmployee", err)
+	}
+	if _, err := w.rec.Record(w.ctx, Entry{TenantID: w.km, EmployeeID: floating, EnteredBy: branch, Direction: In, At: at, LocationID: elsewhere}); !errors.Is(err, ErrUnknownEmployee) {
+		t.Errorf("the venue half: a home-unit person filed elsewhere: %v, want ErrUnknownEmployee", err)
+	}
+	if n, m := written(moved), written(floating); n+m != 0 {
+		t.Errorf("the refusals wrote %d + %d records", n, m)
+	}
+	rec, err := w.rec.Record(w.ctx, Entry{TenantID: w.km, EmployeeID: floating, EnteredBy: branch, Direction: In, At: at, LocationID: home})
+	if err != nil || rec.Verdict != "flag" {
+		t.Errorf("CONTROL: a home-unit person filed at home: %+v %v, want a 'flag' record", rec, err)
 	}
 }

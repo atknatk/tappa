@@ -203,6 +203,8 @@ SELECT l.id, l.name, l.static_ips, l.gps_lat, l.gps_lng,
            AND d.location_id = l.id) AS department_count
 FROM locations l
 WHERE l.tenant_id = @tenant_id
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager's venues are the request's view -- before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR l.id = ANY(sqlc.arg('scope_locations')::uuid[]))
 ORDER BY l.name, l.id
 LIMIT @row_limit;
 

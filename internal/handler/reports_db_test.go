@@ -32,6 +32,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -427,7 +428,7 @@ func TestPanelReportsDB_TheRollReadsTitlesAndHomesOfItsOwnTenantOnly(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	scr, err := r.Hours(ctx, p.tenantID, ledger.ReportFilter{Day: week.FirstDay})
+	scr, err := r.Hours(ctx, p.tenantID, ledger.ReportFilter{View: permission.ViewAll(), Day: week.FirstDay})
 	if err != nil {
 		t.Fatalf("Hours: %v", err)
 	}

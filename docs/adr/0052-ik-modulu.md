@@ -37,6 +37,8 @@
 - **M17-49 uygulama notu (2026-12-12).** En sonda: yönetici ↔ çalışan bağı (`employees.admin_user_id`), bağ izi, öz-kart kemeri, öz-karar
   retleri ve manuel satırın DB kemeri (ADR 0037 T148-1/2); `self_decided` damgası M17-50'ye devredildi; **kullanıcı kararı 2026-12-12:**
   `standard_hours_per_day` öz-kart alanları listesine eklendi.
+- **M17-04 uygulama notu (2026-12-14).** En sonda: kapsam panelin her yüzeyinde (rota envanteri, sorgu içi süzgeç, yazma içi
+  kontrol), yeni yöneticinin `locations` doğması (00136) ve Down kemeri, okumaların punch kuralı, Q84 → (a)'nın bekleyen ops adımı.
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
@@ -1004,3 +1006,136 @@ ve testler: plan M17-50 ve tarihli kart düzeltmesi):
   satırı yazar, ama ham bir yazmada `actor_id` NULL'dur. Sahip aynı sonuca meşru yoldan (diğer onaylayıcının kipini daraltmak ya da onu
   devre dışı bırakmak) zaten ulaşır. M17-51'e devir: bağ yazarı işlemin ilk ifadesi olarak `Actor.Mark`'ı çağırır (iz satırının
   `actor_id`'si dolu) ve (c)'deki kilit sırasına uyar (plan M17-51'in tarihli devir notu).
+
+## M17-04 uygulama notu (2026-12-14)
+
+Uygulama: `db/migrations/00136_a_new_manager_is_born_a_branch_manager.sql`, `internal/handler/scope.go` (rota envanteri, `scopeGate`,
+`viewOf`, şube seçici, çakışma bütçesi), `db/queries/*.sql`'in 35 ifadesindeki kapsam yüklemi, `internal/domain/tenant/punchscope.go`
+(`PunchTarget`, `PunchTargetAt`, `PersonInScopeTx`) ve punch/kişi yazmalarının işlem içi kontrolü. Ç1 değişmedi; uygulamanın
+keskinleştirdiği yerler (ayrıntı ve ölçümler: plan M17-04 ve tarihli kart düzeltmesi):
+
+1. **Rota envanteri tek tablo, üç sınıf.** `panelRouteScopes` her panel rotasını *sahip/merkez*, *kapsamlı* ya da *kapsamdan bağımsız*
+   sınıfına yazar; `scopeGate` eşleşen chi desenini okur. Sınıf 1 şube yöneticisine tek bir ret sayfası verir (Group sekmesi dahil;
+   *"No group"* değil), sınıflandırılmamış rota **herkese** 500'dür — kusur açık yöne karar vermez. Uygulama genelindeki yürüyüş
+   `cmd/tappa`'dadır (`TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`). Yazma zincirlerinde `scopeGate` form bağından sonra,
+   askı halkasından **önce** durur — askı halkası ADR 0025 §3'ün dediği gibi son halka kalır
+   (`TestSuspensionChain_TheGateIsTheLastRingOfProtectWriting`).
+2. **Süzgeç sorgunun içinde, üç biçimden biriyle.** `scope_all` (açık bit) ve `scope_locations` (dizi) yalnız şu biçimlerde geçer: yer
+   (`x.location_id = ANY(…)`), mekân (`l.id = ANY(…)`, yalnız `locations l`) ve punch. Boş dizi her zaman boş sonuçtur; tarama testi
+   (`TestScopeFilter_EveryScopedQueryUsesTheOnePredicate`) başka her kullanımı kırmızı sayar. Tek adlandırılmış istisna
+   `CountPendingPunchClaims`'in açık bite göre plan seçen `CASE`'idir.
+3. **Okumaların punch kuralı yazmalarınkinden basittir (R1).** Bir punch, lokasyonu **ve** kişinin **bugünkü** profil şubesi kapsamdaysa
+   görünürdür (`EXISTS` `public.employees` üzerinden, alt sorgu kendi `tenant_id = @tenant_id` yüklemiyle — §4.5 kemer taraması alt
+   sorguyu da okur). Yazmalar M17-08'in o haftaki birimini okur (`PunchTarget`); birim satırı yoksa profil şubesine düşer. Fark
+   adlandırılmış bir kalıntıdır: geçmiş bir haftada şube değiştiren kişinin eski punch'ları bugün yeni şubenin yöneticisine görünmez,
+   eski şubeninkine de görünmez — yalnız merkeze. Ev şubesi olmayan kişi (K-14) yalnız merkezindir.
+4. **Kapsam dışı hedef = var olmayan hedef.** Her kapsamlı yazma kontrolü kendi işleminde, rolü ve kapsamı tek ifadeden okuyarak
+   (`adminauth.ReadActor`) yapar: inceleme `ErrNotReviewable`, talep `ErrUnknownClaim`, manuel kayıt `ErrUnknownEmployee`, telefon
+   onayı `ErrUnknownApproval`, ekleme `ErrUnknownPlacement` (kapsamdaki şubede `probation` doğar), davet ve oturum kapatma
+   `ErrUnknownEmployee` (davetin basım işleminin ilk adımı `IssueParams.Gate`). Hiçbiri kayıt ya da audit satırı bırakmaz.
+   Telefon onayının eylemi matriste ayrı bir eylem değil, kişi okumasıdır (`ActEmployeeRead`, kişinin profil şubesi).
+5. **Aktör tek anlık görüntüden.** `Verify` rolü artık oturum satırından değil, kapsamla aynı ifadeden alır (`ReadActor`; M17-03
+   denetiminin devri). Rol ve kapsam `Actor`'ın içine mühürlenmedi: `Resolved`'u ürün kodunda yalnız `Verify` üretir ve sayfa
+   süzgeci, tercihler ve yazmanın işlem içi kontrolü aynı satırı okur (M17-10 N1'in cevabı).
+6. **Varsayılan `locations` (00136); Down bir kemerdir.** Down yalnız DEFAULT'u geri alır ve herhangi bir `locations` satırı varken
+   55000 ile reddeder; kontrol binary geri almanın ön koşuludur (M17-11). *"Make manager"* kipi yazmaz ve nesil oynatmaz (kullanıcı
+   kararı 2026-12-14; `TestMemberships_MakeManagerKeepsAll`).
+7. **Tekil anahtar çakışmasının bedeli (#23, §5.5) yalnız şube yöneticisinde.** Tek tip cümle herkes içindir; değersiz audit satırı
+   (`employee.unique_key_collision`, yalnız alan adı ve aktör) ve aktör başına bütçe (saatte 20) yalnız şube yöneticisine uygulanır —
+   merkez zaten her kişiyi görür.
+8. **Q84 → (a).** `scoped-access.sql` `admin_user_scopes` INSERT'ini (tablo ya da sütun düzeyinde) ve DELETE'ini, `admin_users
+   (scope_mode)` ve `employees (admin_user_id)` UPDATE'ini `tappa_readwrite`'a kopyalamaz. **Orkestratör genişletmesi (kullanıcının
+   (a)'sının üstüne, 2026-12-14):** `admin_users (role)` UPDATE'i de kopyalanmaz — aynı genişleme sınıfı, birini `owner` yapmak onu
+   `all` yapar. Betik `ops/tappa-scoped-access` dalındadır ve bu kart ona dokunmadı; üretimdeki salt okuma ölçümü (sütun düzeyindeki
+   INSERT dahil) bekleyen ops adımı olarak `deploy/README.md`'de (*"M17-04 — kapsam panelin her yüzeyinde (00136)"*). 00126'nın kollarının
+   DEFINER çözümleyiciyi okuması ve betiğin definer'lara `EXECUTE` vermemesi bugün rastlantısal bir kemerdir; güvence değildir.
+9. **Denetim turu 1'in keskinleştirmeleri.** (i) Kapsamı yazmanın içinde okuyan yazmalarda okumanın kesintisi
+   (`adminauth.ScopeUnavailable`) 503'tür, başka her hata 500 kalır: çalışan ekleme, telefon onayı, telefonların çıkışı, manuel kayıt,
+   inceleme kararı, talep kararı (`writeFailed`) ve davetin üç yolu — yalnız hiçbir şey basılmadıysa (`inviteFailed`, denetim turu 2). (ii) Talep kararı kapsamı *"zaten karar verilmiş"*ten önce okur; inceleme ve talep bandı kaydı görünümden okur
+   (`GetTransactionReviewInView`, `claim.InspectIn`) — başka şubenin kimliği hiçbir yolda bir sonuç ya da varlık sızdırmaz. (iii) Uyarı
+   satırının plaket sayısı yalnız merkezin görünümünde okunur; son dokunuş şeridi punch kuralını taşır. (iv) Sahibin şube silmesi eski
+   nesil kapsam satırlarını önce siler (`db.DeleteStaleAdminScopeRowsAt`, iz `stale_scope_rows`); güncel nesil satırı yine reddeder.
+10. **Denetim turu 2'nin keskinleştirmeleri.** (i) Sınıf 1 rotalarının kümesi testte harfiyen çivilidir. (ii) *"Rules"* sekmesi
+   şube yöneticisine çizilmez. (iii) Plaketin *"last seen"*i punch kuralını taşır; şube görünümü eş tenant'ın izdüşümünü okumaz.
+   (iv) Talep odağında görünümün göstermediği komşu kayıt yalnız *"another record"*dı — denetim turu 5 bunu kaldırdı: şube
+   görünümünde komşular görünümün zincirinden seçilir, gösterilmeyen kayıt atlanır (madde 13). (v) Q84 ölçümü `admin_user_scopes` UPDATE'ini,
+   `admin_users (scope_gen)` UPDATE'ini ve `tappa_app`/`tappa_owner` üyeliğini (`SET ROLE` yolu) de sorar.
+11. **Denetim turu 3'ün keskinleştirmeleri.** (i) Şube yöneticisinin talep onayı, hiçbir şey okunmadan ve `at`'ten bağımsız tek
+   cevapla reddedilir; şube görünümünde `InspectIn` pencere vermez ve durumu zincirden değil talebin kendi satırından okur — karar
+   verilmişse *decided*, talep edilen an `manual.MaxBackdate`'ten eskiyse *expired*, değilse *pending* (denetim turu 4: gizli komşu
+   olmasa da; iş gününün komşu olmayan gizli girişi ve süre sınamasının pencereden sonra gelmesi de durumu belirliyordu).
+   (ii) Mekân ve departman formlarının dördü de yalnız merkeze çizilir; şube yöneticisine adresle açılsalar da tek cümle düşer ve iş
+   günü kartı okunmaz. (iii) Q84: `admin_users (role)` INSERT'i ve bu yetkileri taşıyan her role (zincirle) üyelik de ölçülür.
+12. **Denetim turu 4'ün keskinleştirmesi.** Bir şube görünümünün satırı eşlediği zincir yalnız o görünümün gösterdiği kayıtlardır:
+   Odd shapes'in açık girişleri, maskeleme sayımı ve girişi eksik çıkışları komşu kaydı (ve iş gününün girişini, alıştırma
+   dokunuşunu) yalnız görünümün mekânlarından okur — raporun eşlemesi gibi; *"on the floor now"* da (`CountOnTheFloorByVenue`)
+   kişinin son girişini ve onu bitiren çıkışı yalnız görünümün kayıtlarından alır. Başka şubenin kaydı görünen bir satırı ne
+   kapatır ne açar, dolayısıyla o satır üzerinden zamanlanamaz. Merkezin çıktısı ve planı değişmez (ölçü kartta).
+   **Adlandırılmış bedel:** başka şubede çıkış yapan kişi, girişi `tap.StaleOpenIn` yaşına gelene dek bu şubenin "on the floor"
+   sayımında görünür — şube yöneticisi başka şubenin kaydını öğrenmez.
+13. **Denetim turu 5–9'un keskinleştirmeleri.** (i) Odd shapes'in plaket satırı şube görünümünde yalnız görünümün
+   punch'larından hesaplanır (`ListAnomalyPlaquesInView`, denetim turları 6–9). **Satırın bütün sayıları görünümün kendi
+   sayaçlarındandır:** kayıt ve boşluk sayıları, en büyük boşluk, seçilen sıçrama (en büyük boşluk, eşitlikte yüksek sayaç), "from"u ve
+   ondan önceki okumanın saati. Bir okumanın boşluğu, sayacından görünümün aynı plaketteki bir önceki doğrulanmış (SUN geçerli)
+   okumasının sayacı ile bir eksiğidir (sayaca göre sıralı; önceki okuma haftanın başından `CounterJumpLookback` geriye kadar aranır).
+   Dokunuş anında donan `tap:ctrGap` hiçbir sayıya girmez: o, plaketin son kabul edilmiş okumasına (başka şubenin kişisininki
+   olabilir) göre donar; "from" = to − gap − 1 o gizli okumanın tam sayacını verirdi (denetim turu 6 ölçtü), ve donmuş boşluğu taşıyan
+   görünür okuma, gizli bir okumanın iki görünür okumanın hangisinden hemen önce olduğunu söylerdi (denetim turu 8 ölçtü:
+   `base:ctr-gap-review` kapalıyken verdict ve not bu biti taşımaz). **Satırın var olup olmadığını kişinin donmuş boşluk biti
+   söyler** (denetim turu 9): satır yalnız görünümün o hafta o mekândaki okumalarından görünüm boşluğu > 0 olan biri, görünümün o
+   haftaki punch'ları arasında en az bir donmuş `tap:ctrGap` > 0 taşıyan bir kişiye aitse durur. O kişi kümesi
+   `ListAnomalyPeople` satırı `counter_gaps` > 0 olan kişilerin yüklemiyle yazılır (aynı işletme, pencere, kişi, CASE koruması ve
+   kapsam) ve iki kümenin eşitliğini okuma değil test sabitler (denetim turu 10, `TestScopeFilterDB_ThePlaqueGateIsThePeopleBit`:
+   her verdict, SUN geçerli ya da değil, practice, pencerenin iki sınırı, ≤ 0 anlık görüntü; boşluk > 0 okumanın kendisi bitli
+   kişinin olmalı). Dolayısıyla satırın var olma biti şubenin zaten okuduğu bu kişi-hafta bitinin (kurallar ne karar verirse
+   versin — kalıntı (e); `CountAnomalySignals` da taşır) ve görünümün kendi okumalarının fonksiyonudur. **50 satır sınırı:**
+   `gapped`'in sınırı yoktur, `ListAnomalyPeople`'ın listesi en çok `AnomalyRowCap` (50) kişi gösterir (sayfa listenin kısaltıldığını
+   söyler); sınırın ötesinde bir plaket satırı şubeye sayfanın listelemediği bir kişinin hafta bitini söyleyebilir — kalıntı
+   (e)'yle aynı kişi × hafta türünden, hiçbir zaman daha ince değil. Denetim turu 8'in plaket-hafta başına kapısı
+   (satır, o plaketteki okumalardan biri donmuş boşluk taşıyorsa) kişinin bitinden inceydi: görünür bir kişi bir haftada iki plaket
+   okuduğunda, satırı hangi plaketin aldığı gizli kabul edilmiş bir okumanın hangi plakette olduğunu söylüyordu (denetim turu 9 ölçtü;
+   `TestScopeFilterDB_ThePersonsBitPlacesNoHiddenRead`). Donmuş boşluk kapısı hiç olmasa sayaç bu işletmenin defterine satır
+   yazmayan okumalarla da ilerlediği için (aktivasyon dokunuşu — ADR 0026 —, holding eşinin okuması) her yeni çalışanın aktivasyonu
+   bir eksik sayfa okunurdu. **Adlandırılmış bedel (denetim turu 9):** aynı kişinin o hafta başka bir yerde (başka plakette, başka
+   günde) donmuş boşluğu varsa, bir plaketteki aktivasyon ya da satır yazmayan okuma gürültüsü şubeye merkezin listelemediği bir
+   satır (tek sayfalık boşluk) verir. Verdict ve not biti yalnız `base:ctr-gap-review` karar verdiğinde taşır. Merkez `ListAnomalyPlaques` + `ListAnomalyPlaqueJumps`'ı (donmuş boşluk) olduğu gibi okur.
+   **Adlandırılmış farklar — her mekânı ve her ev şubesini kapsayan bir görünümde bile:** bu işletmede satır yazmayan her kabul
+   edilmiş ilerleme (aktivasyon dokunuşu, holding eşinin okuması) ve ev şubesi olmayan kişinin (K-14; hiçbir görünümde değildir)
+   okuması şubenin değerinde eksik sayfa sayılır — daha büyük boşluk, daha erken
+   "from", merkezin *"not on record"* dediği yerde önceki okumanın saati; seçilen sıçrama da farklı olabilir. Görünümde önceki
+   doğrulanmış okuması olmayan donmuş boşluklu okumanın (bu şubede montajdan sonraki ilk okuma ya da önceki okuma
+   `CounterJumpLookback`'ten eski) değeri yoktur, sayılmaz; haftada değeri olan başka okuma yoksa şubeye satır düşmez, merkezin satırı
+   durur. Şubenin değeri başka şubenin kişilerinin aradaki okumalarını da içerir (kimin olduğunu söylemeden); yalnız başka şubenin
+   kişisinin açığa çıkardığı boşluğu merkez görür, şube görmez. **Önceki okumanın saati** merkezin kuralıdır, görünümün okumalarına
+   uygulanır: sıçramadan önceki (beyan edilen saati sıçramanınkinden sonra olmayan — eşit saat sayılır —, eşitlikte yüksek sayaçlı)
+   en son doğrulanmış okuma "from"un kendisiyse saati basılır, değilse *"not on record"* (beyan edilen saatler sayaç sırasında
+   olmayabilir). Plaket listesinin ve kartının *"Last seen"* ve *"Chip reads"* değerleri şube görünümünde yalnız şubenin çağırdığı tek
+   ifadedendir (`ListTagViewCounters`, denetim turları 6–9): görünümün son punch'ının saati — merkezin `ListTagLastSeen`'i gibi her tür
+   punch, reddedilmiş ya da SUN'u doğrulanmamış okuma dahil — ve görünümün doğrulanmış okumalarının en büyük sayacı,
+   hiç yoksa 0 (hiç okunmamış plaketin yazdığı); `tags.last_ctr` başka şubenin kişisinin okumasıyla da ilerler. Merkez
+   `ListTagLastSeen`'i (her dokunuş), holding izdüşümünü ve `tags.last_ctr`'ı M17-04 öncesi ifade metni ve planıyla okur.
+   (ii) Talep odağının Before/After'ı şube görünümünde görünümün zincirinden seçilir (`ListPunchClaimChain` yer yükleminde):
+   gösterilmeyen kayıt atlanır, en yakın gösterilen kayıt komşudur; *"another record"* ve gizli komşu işareti kalktı. Maskeli komşu,
+   şubenin kendi yazabildiği iki kayıt (kendi manuel girişleri) arasındaki yeriyle gizli kaydın saatini doğrusal aramaya açıyordu.
+   Formun önerdiği saat şube görünümünde hiç söylenmez (öneri, gönderimdeki pencereye, yani bütün zincire bağlıydı). Şube
+   görünümü bütün işletmenin zincirini hiç okumaz (durumu talebin satırından, komşuları görünümün zincirinden); zincir okumasının
+   satır sınırına şubede yalnız görünümün kendi kayıtları ulaşır.
+
+**Adlandırılmış kalıntılar:** (a) M17-51'in bandı (`CountAwaitingAnotherDecider`), bağ adayları ve Managers'ın bağ satırları kapsamsız
+kalır — okuyucuları sahip ya da `all` yöneticidir. (b) İş günü ayarı ekranındaki açık giriş sayımı merkezin okumasıdır (`headOfficeView`);
+rotası sınıf 1'dir. (c) Holding eş mekânının satırları yalnız merkezin görünümüne girer. (d) M17-05'in iki işaretsiz `tappa_app` yazması
+değerlendirildi ve olduğu gibi bırakıldı: sahip `INSERT`'inin üründe çağıranı yok ve doğan satır sahip satırıdır (bir yöneticinin
+kapsamını genişletmez); `MemberEnable` bir üyeliği eski kipine döndürür, genişletmez, ve Go'daki sahip kontrolünün arkasındadır.
+(e) Dokunuş anında kişinin ya da plaketin bütün kaydı üzerinden hesaplanıp değişmez `transactions` satırında donan değerler
+(`internal/domain/tap`; fişte ve kayıt notunda): yön ve *"previous check-in left open (no checkout recorded)"* notu (görünür girişi
+olmayan görünür bir çıkış ya da o not başka şubedeki açık bir girişin varlığını söyler); kayıt notunun sayaç boşluğu cümlesi (boşluk,
+plaketin son kabul edilmiş okumasına göre donar — o okuma başka şubenin kişisininki olabilir; aynı donmuş boşluk, `base:ctr-gap-review`
+karar verdiğinde görünür kaydın verdict'ini ve notunu da belirler, dolayısıyla onay kuyruğunu, The Pass'in sayısını ve
+`ListAnomalyPolicySids`'i; kurallardan bağımsız taşıyıcıları Odd shapes'in `ListAnomalyPeople.counter_gaps`'i ve
+`CountAnomalySignals`'ıdır (kişi-hafta başına; şube plaket satırının var olup olmadığı bu kişi bitinin ve görünümün kendi okumalarının
+fonksiyonudur — M17-04 notu 13(i); kişi listesinin 50 satır sınırının ötesinde plaket satırı listelenmeyen bir kişinin bu bitini
+söyleyebilir, aynı kişi × hafta türünden, daha ince değil)); SUN geçerliliği de aynı biçimde son kabul edilmiş okumaya göre donar (sonraki gizli bir okuma görünür, açık bir
+sayfanın kaydını REJECTED yapabilir — §4.4'ün sonucu); debounce'un `ignored` satırı (60 sn
+içindeki öncül başka şubedeki bir dokunuş olabilir); *"direction chosen by employee"* (tahmin edilen yön bütün zincirden). Panelin
+yazmalarıyla aranabilir değildir (şubenin yazdığı bir kayıt donmuş değeri değiştirmez; şubenin kendi personelinin dokunuşları onu yeniden
+örnekler); kod değişmedi (denetim turları 5–10, orkestratör kararı).

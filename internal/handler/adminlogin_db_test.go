@@ -319,6 +319,16 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 	opts = append(opts, AdminMemberships(memberships))
 	// The real manager link (M17-51), as cmd/tappa always gives it.
 	opts = append(opts, ManagerLinks(staff))
+	// The real preferences and scope service (M17-04), as cmd/tappa always gives them.
+	prefs, err := adminauth.NewPreferences(data)
+	if err != nil {
+		t.Fatalf("adminauth.NewPreferences: %v", err)
+	}
+	scopes, err := adminauth.NewScopes(data, trail)
+	if err != nil {
+		t.Fatalf("adminauth.NewScopes: %v", err)
+	}
+	opts = append(opts, PanelPreferences(prefs), ManagerScopes(scopes))
 	if o.claims {
 		svc, err := claim.New(data, trail, entries, fixtures.BusinessDaySwitchOn(), slog.New(slog.DiscardHandler))
 		if err != nil {

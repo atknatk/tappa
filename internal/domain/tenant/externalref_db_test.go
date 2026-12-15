@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // externalref_db_test.go -- M11 API-1's panel writes (K-18) and K-24's address rule through the
@@ -194,7 +196,7 @@ func TestVenuesDB_ExternalRefIsBoundTrailedAndRefusedByName(t *testing.T) {
 	if err != nil || ven.ExternalRef != ref {
 		t.Errorf("Venue reads the ref %q (%v), want %q", ven.ExternalRef, err, ref)
 	}
-	screen, err := f.venues.Screen(ctx, f.tenantID)
+	screen, err := f.venues.Screen(ctx, f.tenantID, permission.ViewAll())
 	if err != nil {
 		t.Fatal(err)
 	}

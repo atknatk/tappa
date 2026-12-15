@@ -202,12 +202,12 @@ func (a *AdminAuth) managersPage(w http.ResponseWriter, r *http.Request) {
 	v.Kicker = "Owner only · who else runs this business in Taptime"
 	// The invitations' words and the memberships' (M14-16) are two closed tables; a word in neither
 	// prints nothing.
-	for _, done := range []map[string]string{managersDone, membersDone, linksDone} {
+	for _, done := range []map[string]string{managersDone, membersDone, linksDone, scopesDone} {
 		if word := oneOfWords(strings.TrimSpace(r.URL.Query().Get("done")), managersWords(done)...); word != "" {
 			v.Done = done[word]
 		}
 	}
-	for _, problem := range []map[string]string{managersProblem, membersProblem, linksProblem} {
+	for _, problem := range []map[string]string{managersProblem, membersProblem, linksProblem, scopesProblem} {
 		if word := oneOfWords(strings.TrimSpace(r.URL.Query().Get("problem")), managersWords(problem)...); word != "" {
 			v.Problem = problem[word]
 		}

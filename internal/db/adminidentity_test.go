@@ -895,6 +895,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// them. The walk sets them aside first, inside the same rolled-back transaction.
 			down = qrLiveRowsSetAsideSQL + "\n" + down
 		}
+		if n == aNewManagerMigration {
+			// M17-04: 00136's Down refuses while a membership is 'locations' -- every manager written without a
+			// mode since 00136. The walk sets them aside first, inside the same rolled-back transaction.
+			down = adminScopeSetAsideSQL + "\n" + down
+		}
 		if n == adminScopeMigration {
 			// M17-03: 00122's Down refuses while a membership is 'locations' or a scope row exists, and
 			// a revival another package's test commits (an invitation's acceptance of a refused manager)

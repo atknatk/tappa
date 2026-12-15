@@ -33,6 +33,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -1232,7 +1233,7 @@ func TestHours_RefusesToAnswerWhenTheDatabaseDoesNOT(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewReader: %v", err)
 	}
-	got, err := r.Hours(context.Background(), uuid.New(), ReportFilter{})
+	got, err := r.Hours(context.Background(), uuid.New(), ReportFilter{View: permission.ViewAll()})
 	if err == nil {
 		t.Fatal("a failed read answered with a report; §4.6: a timeout is not evidence " +
 			"that nobody worked")

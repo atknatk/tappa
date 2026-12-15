@@ -85,7 +85,9 @@ templ VenueDetail(d VenueDetailView) {
 				<p class="lbl">Venue</p>
 				<h2 id="venue-h" class="break-words font-display text-2xl font-bold tracking-tight md:text-[26px] desk:text-3xl">{ d.Venue.Name }</h2>
 			</div>
-			<a class="btn btn--line" href={ templ.URL(d.Venue.EditHref) }>Edit venue</a>
+			if d.Venue.EditHref != "" {
+				<a class="btn btn--line" href={ templ.URL(d.Venue.EditHref) }>Edit venue</a>
+			}
 		</div>
 		if d.Venue.NoProofOfPlace {
 			// 🔴 THE ONE SENTENCE THIS SCREEN EXISTS TO SAY (CLAUDE.md §5, rows 6 and 7),
@@ -300,10 +302,12 @@ templ venueLiveQR(q LiveQRBlockView) {
 	<div id="live-qr" class="flex flex-col gap-2.5 rounded-[18px] border border-line bg-paper px-4 py-4 md:px-6 md:py-[18px]">
 		<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2">
 			<h3 class="font-display text-base font-bold tracking-tight">Live QR screens</h3>
-			<form method="post" action={ templ.URL(Bound(ctx, q.AddAction)) }>
-				<input type="hidden" name="location_id" value={ q.VenueID }/>
-				<button type="submit" class="btn btn--line">Add a live QR screen</button>
-			</form>
+			if q.AddAction != "" {
+				<form method="post" action={ templ.URL(Bound(ctx, q.AddAction)) }>
+					<input type="hidden" name="location_id" value={ q.VenueID }/>
+					<button type="submit" class="btn btn--line">Add a live QR screen</button>
+				</form>
+			}
 		</div>
 		<p class="text-[13px] leading-snug text-ink/70">
 			A tablet or TV at this venue can show a QR code that changes every 20 seconds, for staff whose phones cannot tap the plaque.
@@ -353,7 +357,9 @@ templ venueDepartments(d VenueDetailView) {
 					</span>
 				}
 			</h3>
-			<a class="inline-flex min-h-11 items-center text-[13px] font-bold text-ink underline underline-offset-4" href={ templ.URL(d.AddDepartmentHref) }>Add a department</a>
+			if d.AddDepartmentHref != "" {
+				<a class="inline-flex min-h-11 items-center text-[13px] font-bold text-ink underline underline-offset-4" href={ templ.URL(d.AddDepartmentHref) }>Add a department</a>
+			}
 		</div>
 		for _, dep := range d.Departments {
 			<div class="flex min-h-11 flex-wrap items-center justify-between gap-x-3 border-t border-dashed border-line">
@@ -367,7 +373,9 @@ templ venueDepartments(d VenueDetailView) {
 						Uses the venue's shift
 					}
 				</span>
-				<a class="inline-flex min-h-11 items-center text-[13px] font-bold text-ink underline underline-offset-4" href={ templ.URL(dep.EditHref) }>Edit { dep.Name }</a>
+				if dep.EditHref != "" {
+					<a class="inline-flex min-h-11 items-center text-[13px] font-bold text-ink underline underline-offset-4" href={ templ.URL(dep.EditHref) }>Edit { dep.Name }</a>
+				}
 			</div>
 		}
 		if len(d.Departments) == 0 && d.Venue.DepartmentCount == 0 {

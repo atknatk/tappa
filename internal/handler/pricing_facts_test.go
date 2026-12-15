@@ -600,9 +600,9 @@ func TestPricingFacts_SayNoWhenTheFactIsAbsent(t *testing.T) {
 		{"a new employee arrives already activated", stampViolation, func(s *billingFactSources) {
 			p := filepath.Join("db", "queries", "employees.sql")
 			s.SQL = maps.Clone(s.SQL)
-			// M17-51: the panel's add names the carried link last (ADR 0037 §6).
-			s.SQL[p] = strings.Replace(s.SQL[p], "tenant_id, location_id, department_id, full_name, role, email, admin_user_id\n)",
-				"tenant_id, location_id, department_id, full_name, role, email, admin_user_id, activated_at\n)", 1)
+			// M17-51: the panel's add names the carried link; M17-04: then the employment type (a branch's add is born probation).
+			s.SQL[p] = strings.Replace(s.SQL[p], "tenant_id, location_id, department_id, full_name, role, email, admin_user_id, employment_type\n)",
+				"tenant_id, location_id, department_id, full_name, role, email, admin_user_id, employment_type, activated_at\n)", 1)
 		}},
 		{"a later migration backdates people", stampViolation, func(s *billingFactSources) {
 			s.SQL = maps.Clone(s.SQL)

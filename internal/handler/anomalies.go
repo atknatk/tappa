@@ -196,6 +196,11 @@ const maxAnomalyRows = ledger.AnomalyRowCap
 func (a *AdminAuth) anomaliesSection(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
 	f := parseAnomalyFilter(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	f.View = view
 
 	screen, err := a.ledger.Anomalies(r.Context(), id.TenantID(), f)
 	if err != nil {
@@ -207,6 +212,7 @@ func (a *AdminAuth) anomaliesSection(w http.ResponseWriter, r *http.Request) {
 
 	v := pages.AnomaliesView{PanelChrome: a.chrome(r, pages.TabAnomalies)}
 	fillAnomaliesView(&v, screen, time.Now())
+	v.PlaquesInView = !view.All()
 	v.Release = a.businessDayRelease(time.Now(), screen.Zone)
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminAnomalies(v))
 }

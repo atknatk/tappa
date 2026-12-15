@@ -35,6 +35,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // forgottenCheckout is the scenario's business after the forgotten check-in and before the tap.
@@ -96,7 +97,7 @@ func newForgottenCheckout(t *testing.T) *forgottenCheckout {
 // paid is the person's counted hours on the check-in's local day, by the panel's own reader.
 func (f *forgottenCheckout) paid(t *testing.T) time.Duration {
 	t.Helper()
-	r, err := f.reader.Hours(context.Background(), f.h.tenantID, ledger.ReportFilter{Day: f.day})
+	r, err := f.reader.Hours(context.Background(), f.h.tenantID, ledger.ReportFilter{View: permission.ViewAll(), Day: f.day})
 	if err != nil || !r.Queried {
 		t.Fatalf("the report: %v (queried %v)", err, r.Queried)
 	}
@@ -122,7 +123,7 @@ func (f *forgottenCheckout) paid(t *testing.T) time.Duration {
 // and whether it carries the "claim pending" mark.
 func (f *forgottenCheckout) listed(t *testing.T) (open, pending bool) {
 	t.Helper()
-	s, err := f.reader.Anomalies(context.Background(), f.h.tenantID, ledger.ReportFilter{Day: f.day})
+	s, err := f.reader.Anomalies(context.Background(), f.h.tenantID, ledger.ReportFilter{View: permission.ViewAll(), Day: f.day})
 	if err != nil {
 		t.Fatalf("the anomaly list: %v", err)
 	}

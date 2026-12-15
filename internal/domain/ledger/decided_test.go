@@ -16,6 +16,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 func TestLocalMidnight_IsTheBusinesssDayNotUTCs(t *testing.T) {
@@ -123,7 +124,7 @@ func TestQueueDB_AFailedDecidedCountCostsTheFigureAndNeverTheQueue(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, err := healthy.Queue(ctx, tenantID, ChannelsBoth, nil)
+	ok, err := healthy.Queue(ctx, tenantID, ChannelsBoth, permission.ViewAll(), nil)
 	if err != nil {
 		t.Fatalf("Queue: %v", err)
 	}
@@ -136,7 +137,7 @@ func TestQueueDB_AFailedDecidedCountCostsTheFigureAndNeverTheQueue(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := broken.Queue(ctx, tenantID, ChannelsBoth, nil)
+	got, err := broken.Queue(ctx, tenantID, ChannelsBoth, permission.ViewAll(), nil)
 	if err != nil {
 		t.Fatalf("Queue returned %v: a failed count took the queue away -- the savepoint in decidedToday is what stops that", err)
 	}

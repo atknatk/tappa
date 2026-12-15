@@ -63,6 +63,9 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       `suspension.go`, `ProtectWriting`'in son halkası; askıda açık
                       yazmalar `mountWriting`'in adlı kardeş grubunda; webhook sınıfları
                       `endpoints.OpenWhileSuspended`'dan. /v1'in kapısı `api/suspension.go`.
+                      Kapsam (M17-04, ADR 0052 Ç1): `scope.go` — rota envanteri (`panelRouteScopes`, üç sınıf;
+                      sınıflanmamış rota herkese 500), `scopeGate`, isteğin görünümü (`viewOf`), şube seçici;
+                      yazmada kapsam okuması düşerse 503 (`writeFailed`).
 internal/handler/operator/  platform operatörü yüzeyi (/operator, ayrı host); müşteri
                       paneli bu paketi import etmez. DB'si db.OperatorDB (ADR 0020/0021).
                       Askı ekranı (OP-15C, ADR 0025 §5) genel bakışta.
@@ -79,7 +82,9 @@ internal/domain/tenant/  tenant/lokasyon/departman/çalışan iş kuralları; d�
                       (M17-08): `units.go` — birim `(location_id, department_id)`, yalnız ekleme alan
                       `employee_unit_assignments`; yazarlar `Add` (bu haftanın Pazartesi'si; ekleme formunda işe giriş
                       tarihi yok) ve `Move` (birim değişince sonraki Pazartesi), işletme diliminde, doğrulanmış aktörü
-                      işaretleyerek; tek çözücü `UnitsOn` (`workweek.Resolve`; hafta Pazartesi'de, ay son günde okunur)
+                      işaretleyerek; tek çözücü `UnitsOn` (`workweek.Resolve`; hafta Pazartesi'de, ay son günde okunur);
+                      punch yazmasının kapsam hedefi `punchscope.go` (M17-04: `PunchTarget` — punch'ın lokasyonu ve
+                      kişinin o haftaki birimi; `PersonInScopeTx` — kişi yazmalarının işlem içi kontrolü)
 internal/domain/workweek/  İK'nın takvim ve kontrat aritmetiği (M17-09, ADR 0052): `Date` değer türü (`ledger.Date` onun
                       takma adıdır), Pazartesi–Pazar haftası (bir anın haftası işletme diliminde), plan kilidi anı (DST'ye
                       duyarlı), Perşembe kuralıyla ay ve okuma penceresi, istihdam penceresi ve bordro predikatı, izin
@@ -116,7 +121,9 @@ internal/adminauth/   panel yöneticisinin kimliği ve oturumu (ADR 0031); kimli
 internal/permission/  panelin sabit izin matrisi (M17-03, ADR 0052 Ç1): saf `Decide(actor, act, target) → Decision`;
                       rol × kip (`all`|`locations`) × kapsam × eylem; kapalı eylem kümesi, kişi başına ek yetki yok.
                       DB/HTTP bilmez; bilinmeyen rol/kip/eylem ve kapsam dışı hedef reddedilir. Handler'lara
-                      uygulanması M17-04'ün; ADR 0037 öz-karar kuralı matrisin üstündedir (M17-49).
+                      uygulanması M17-04'ün; ADR 0037 öz-karar kuralı matrisin üstündedir (M17-49). `view.go`:
+                      okumanın görünümü (`View`: hepsi ya da seçili şube; boş görünüm boş liste) — sorgular
+                      `scope_all` + `scope_locations` olarak taşır, süzgeç sorgunun içindedir.
 internal/operatorauth/ platform operatörü kimliği (ADR 0020): parola, TOTP, oturum,
                       çerez, limiter. Tenant kapsamsız; DB'ye yalnız op_* ile gider.
 internal/store/       sqlc ÜRETİMİ — elle dokunma
@@ -177,6 +184,9 @@ internal/db/virtualtags.go  sanal plaket izin listesi: sandbox'ta her çözümle
                       NXP UID'si (`0x04…`) reddedilir; prod/dev'de kapalı (ADR 0028 §11).
 internal/db/adminscope.go  kip ve kapsam yazmaları (ham SQL; yüklem `resolve_admin_owners_by_tenant` + hedef≠aktör + hedef
                       yönetici); tek okuyucu `db/queries/adminscopes.sql` → `ReadAdminScope` (yalnız güncel nesil).
+                      Dördüncü yazar `DeleteStaleAdminScopeRowsAt` (M17-04): sahibin şube silmesinden önce yalnız
+                      sayılmayan satırları siler — eski nesil (`scope_gen` < yöneticininki) **ya da** kipi `all` olan
+                      yöneticinin her satırı (okuyucu satırı yalnız `locations`'ta sayar; `all`→`locations` nesli artırır).
 deploy/sandbox/       sandbox manifestleri — UYGULANMADI (alan adı yok); adımlar deploy/README.md.
   — aşağıdakiler HENÜZ YOK, M11'de doğacak (ADR 0027/0028) —
 internal/db/holding.go  kapalı listedeki holding_* çağrıları, elle ve tipli (resolve.go
@@ -643,7 +653,7 @@ değişiklik yine önce sorulur.
 
 **Holding plaketinde marka plaketin tenant'ınındır (M11 — ADR 0027 §10, kullanıcı kararı K-1c).** Bir holding dokunuşunda (KM çalışanı KF plaketinde) tap ekranı **KF'nin** logosunu ve accent'ini, sonuç ekranı **KF'nin** logosunu taşır — oturumun tenant'ınınkini değil; logo yalnız VIES-doğrulanmış saha tenant'ında ve `holding_logo` ile. Slotlar, sayılı istisna ve sonuç ekranında accent olmaması aynen geçerlidir; değişen yalnız markanın **sahibidir**. Aktivasyon ailesi değişmez (aktivasyon yalnız kendi tenant'ının plaketinde — ADR 0026). **Saha ve işveren panelinde holding (API-1c — ADR 0027 §9):** sahanın raporu eş personelin dokunuşlarını **süresiz** listeler (süre işverende). İşverenin panelinde eş mekân satırı (K-39) için gösterilmeyenler: fişte ve onay kuyruğunda güven puanı, IP/GPS işaretleri ve **kanıt anlatan kuralın notu** (sid'e göre kapalı küme: `base:`/`own:` × `ip-or-gps-ok`, `gps-only-allow`, `no-evidence-review`, `qr-requires-ip`, `gps-conflict-review`, ve `sys:cross-tenant-qr-site-ip`) — yerine *"Decided by your rules at a partner venue — evidence is not shown."*; manuel kaydın notu ve kanıt dışı notlar (kayıp plaket, sayaç boşluğu, farklı şube, yön) korunur — kural önceliği üzerinden kalan artık ADR 0027 §13 madde 5 (e). Anomali ekranında eş satırları hiçbir kanıt sayısına girmez; kural dağılımında tek, adsız ve **hep sonda** duran bir kovadır (eş satırları kural sorgusuna girmez). Okuyucuların envanteri `TestEvidenceReaders_EveryOneIsClassified`'tadır; holding'siz işletmenin rapor ve anomali sayfası bayt bayt aynıdır (şablon: `TestHoldinglessPanels_AreByteIdenticalToTheGolden`, handler: `TestHoldinglessViews_AreByteIdenticalToTheGolden`). Verdict kaşesi, `NoteIsTenants` etiketi ve kural önceliği adlandırılmış artıktır (ADR 0027 §13 madde 5).
 
-**Panelin "Group" sekmesi (M11 GRP-1 — ADR 0027 GRP-1 notu, kullanıcı kararı 2026-10-19).** Yalnız **canlı** bir holding üyesine çizilir (owner ve manager), **salt-okur**: grup adı, canlı üyelerin adı/şirket kodu/katılma tarihi, son 30 günde bu işletmenin plaketlerindeki grup dokunuşları (Reports'un okuyucusu — neden, GPS, IP, not, e-posta asla) ve kendi personelinin eş mekân kayıt **sayısı**. Ayrılmış üye görünmez; üye olmayana rota "No group" boş durumunu verir. Holding'in yönetimi operatördedir; holding'siz işletmenin panel sayfaları bayt bayt aynıdır.
+**Panelin "Group" sekmesi (M11 GRP-1 — ADR 0027 GRP-1 notu, kullanıcı kararı 2026-10-19).** Yalnız **canlı** bir holding üyesine çizilir (owner ve merkez yönetici — kipi `all`; şube kapsamlı yöneticiye çizilmez, kullanıcı kararı 2026-12-09, ADR 0052), **salt-okur**: grup adı, canlı üyelerin adı/şirket kodu/katılma tarihi, son 30 günde bu işletmenin plaketlerindeki grup dokunuşları (Reports'un okuyucusu — neden, GPS, IP, not, e-posta asla) ve kendi personelinin eş mekân kayıt **sayısı**. Ayrılmış üye görünmez; üye olmayana rota "No group" boş durumunu verir. Holding'in yönetimi operatördedir; holding'siz işletmenin panel sayfaları bayt bayt aynıdır.
 
 ## 10. Çalışma şekli
 

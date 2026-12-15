@@ -277,6 +277,10 @@ type RosterActionsView struct {
 	// TestEmployeesSection_OffersNoActionTheServerWouldRefuse exists to catch.
 	RecordHref string
 
+	// HeadOfficeOnly is true for a branch manager (M17-04, ADR 0052 Ç1): moving and deactivating a person are the
+	// owner's or head office's, so the card draws neither form -- one sentence says who can -- instead of buttons
+	// the server would refuse.
+	HeadOfficeOnly bool
 	// CanDeactivate is false for somebody already deactivated — pressing it again
 	// writes nothing, and offering it would suggest otherwise.
 	CanDeactivate bool

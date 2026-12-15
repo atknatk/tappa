@@ -327,7 +327,9 @@ templ formDepartments(side VenueFormSide) {
 	<section aria-labelledby="vf-dept-h" class="flex flex-col gap-2.5 rounded-[18px] border border-line bg-paper px-[22px] py-5">
 		<div class="flex flex-wrap items-baseline justify-between gap-x-3">
 			<h2 id="vf-dept-h" class="font-display text-lg font-bold tracking-tight">Departments ({ departmentCountText(side.DepartmentCount) })</h2>
-			<a class="inline-flex min-h-11 items-center text-[13px] font-bold text-ink underline underline-offset-4" href={ templ.URL(side.AddDepartmentHref) }>Add a department</a>
+			if side.AddDepartmentHref != "" {
+				<a class="inline-flex min-h-11 items-center text-[13px] font-bold text-ink underline underline-offset-4" href={ templ.URL(side.AddDepartmentHref) }>Add a department</a>
+			}
 		</div>
 		<p class="text-xs leading-snug text-ink/70">A department's shift is what lateness is measured against — it replaces the venue's shift for the people in it.</p>
 		for _, dep := range side.Departments {
@@ -340,7 +342,9 @@ templ formDepartments(side VenueFormSide) {
 						Uses the venue's shift
 					}
 				</span>
-				<a class="inline-flex min-h-11 items-center text-[13px] font-bold text-ink underline underline-offset-4" href={ templ.URL(dep.EditHref) }>Edit { dep.Name }</a>
+				if dep.EditHref != "" {
+					<a class="inline-flex min-h-11 items-center text-[13px] font-bold text-ink underline underline-offset-4" href={ templ.URL(dep.EditHref) }>Edit { dep.Name }</a>
+				}
 			</div>
 		}
 	</section>

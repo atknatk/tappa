@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -189,7 +190,7 @@ func TestRosterFilter_ZeroValueNarrowsNothing(t *testing.T) {
 	// why Narrowed() can stay honest about what it means without the screen having to
 	// lie. TestPanelEmployeesDB_ACursorPastTheEndDoesNotClaimTheBusinessIsEmpty holds
 	// the other end.
-	if (RosterFilter{AfterID: &id}).Narrowed() {
+	if (RosterFilter{View: permission.ViewAll(), AfterID: &id}).Narrowed() {
 		t.Error("a paging cursor counts as a filter; it is a position, not a narrowing")
 	}
 }

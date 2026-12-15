@@ -17,6 +17,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/session"
 	"github.com/atknatk/tappa/web/templates/components"
 )
@@ -64,7 +65,7 @@ type (
 		MintNextTapForDevelopment(ctx context.Context, uid string) (string, error)
 	}
 	devPlaques interface {
-		Screen(ctx context.Context, tenantID uuid.UUID) (tenant.PlaqueScreen, error)
+		Screen(ctx context.Context, tenantID uuid.UUID, view permission.View) (tenant.PlaqueScreen, error)
 	}
 )
 
@@ -139,7 +140,8 @@ func (d *DevTap) Simulate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	screen, err := d.plaques.Screen(r.Context(), tenantID)
+	// The dev surface is the business's whole plaque list (no panel session, no scope).
+	screen, err := d.plaques.Screen(r.Context(), tenantID, permission.ViewAll())
 	if err != nil {
 		d.log.Error("dev tap: listing plaques failed", "err", err)
 		http.Error(w, "dev tap: could not list plaques", http.StatusInternalServerError)

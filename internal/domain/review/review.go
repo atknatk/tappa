@@ -37,6 +37,7 @@ import (
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -554,6 +555,24 @@ func (r *Reviewer) gate(ctx context.Context, tx pgx.Tx, q *store.Queries, d Deci
 	if m.Status != "active" {
 		return g, ErrNotAReviewer
 	}
+	// THE SCOPE, IN THIS TRANSACTION (M17-04, ADR 0052 Ç1's one rule): the punch's venue and the person's unit on the
+	// Monday of its week must both be in a branch manager's scope. Out of scope answers EXACTLY as a record that does
+	// not exist (ErrNotReviewable -- "gone"): no row, no trail row, nothing that says another branch has a record.
+	scope, err := adminauth.ReadScope(ctx, tx, d.TenantID, d.ReviewerID)
+	if err != nil {
+		return g, fmt.Errorf("read the reviewer: %w", adminauth.ScopeUnavailable(err))
+	}
+	actor := permission.Actor{Role: permission.Role(m.Role), Scope: scope}
+	if !permission.HeadOffice(actor) {
+		target, err := tenant.PunchTargetAt(ctx, q, d.TenantID, t.EmployeeID, t.LocationID, t.PeerVenue, t.BusinessDayStart, t.OccurredAt)
+		if err != nil {
+			return g, err
+		}
+		if !permission.Decide(actor, permission.ActTapFlagDecide, target).Allow {
+			g.refused = nil
+			return g, ErrNotReviewable
+		}
+	}
 	owner := m.Role == string(permission.RoleOwner)
 	if m.OwnRecord && !owner {
 		g.refused.Reason = reasonOf(ErrSelfReview)
@@ -563,11 +582,6 @@ func (r *Reviewer) gate(ctx context.Context, tx pgx.Tx, q *store.Queries, d Deci
 	if t.Channel != "manual" {
 		return g, nil
 	}
-	scope, err := adminauth.ReadScope(ctx, tx, d.TenantID, d.ReviewerID)
-	if err != nil {
-		return g, fmt.Errorf("read the reviewer: %w", err)
-	}
-	actor := permission.Actor{Role: permission.Role(m.Role), Scope: scope}
 	if !d.MayDecideManual || !permission.Decide(actor, permission.ActManualFlagDecide, permission.Target{}).Allow {
 		return g, ErrManualNeedsHeadOffice
 	}
@@ -613,7 +627,7 @@ func otherApprover(ctx context.Context, tx pgx.Tx, q *store.Queries, d Decision,
 	for _, m := range managers {
 		scope, err := adminauth.ReadScope(ctx, tx, d.TenantID, m)
 		if err != nil {
-			return false, fmt.Errorf("read the other approvers: %w", err)
+			return false, fmt.Errorf("read the other approvers: %w", adminauth.ScopeUnavailable(err))
 		}
 		if scope.Mode == permission.ModeAll {
 			return true, nil

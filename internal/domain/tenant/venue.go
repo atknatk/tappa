@@ -93,7 +93,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/netx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -416,7 +418,10 @@ func NewVenues(data Database, trail Trail, log *slog.Logger) (*Venues, error) {
 // THE TWO READS SHARE ONE TRANSACTION so the departments a manager sees belong to
 // the venues listed beside them -- two round trips could straddle another
 // manager's create and show a department under a venue that is not on the page.
-func (v *Venues) Screen(ctx context.Context, tenantID uuid.UUID) (VenueScreen, error) {
+//
+// The view (M17-04, ADR 0052 Ç1 and açık konu 5's recommendation) filters both reads inside their statements, before
+// the LIMIT: a branch manager's venues and the departments under them. Its zero value shows nothing.
+func (v *Venues) Screen(ctx context.Context, tenantID uuid.UUID, view permission.View) (VenueScreen, error) {
 	if tenantID == uuid.Nil {
 		return VenueScreen{}, errors.New("tenant: tenant id is required")
 	}
@@ -428,8 +433,10 @@ func (v *Venues) Screen(ctx context.Context, tenantID uuid.UUID) (VenueScreen, e
 		// dropped before the caller sees it. A COUNT(*) would be a second statement
 		// answering a question one row already answers.
 		locs, err := q.ListPanelLocations(ctx, store.ListPanelLocationsParams{
-			TenantID: tenantID,
-			RowLimit: venuePageLimit + 1,
+			TenantID:       tenantID,
+			RowLimit:       venuePageLimit + 1,
+			ScopeAll:       view.All(),
+			ScopeLocations: view.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("list venues: %w", err)
@@ -454,8 +461,10 @@ func (v *Venues) Screen(ctx context.Context, tenantID uuid.UUID) (VenueScreen, e
 		}
 
 		deps, err := q.ListPanelDepartments(ctx, store.ListPanelDepartmentsParams{
-			TenantID: tenantID,
-			RowLimit: venuePageLimit + 1,
+			TenantID:       tenantID,
+			RowLimit:       venuePageLimit + 1,
+			ScopeAll:       view.All(),
+			ScopeLocations: view.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("list departments: %w", err)
@@ -817,6 +826,10 @@ type deletedDetail struct {
 	// keeps omitempty because it is not evidence about the removed row's
 	// configuration — it is absent for a venue by definition, not by omission.
 	LocationID string `json:"location_id,omitempty"`
+	// StaleScopeRows is how many earlier-generation scope rows naming the venue went with it (M17-04): rows no read
+	// counted, kept only by the RESTRICT key. omitempty: it is not evidence about the venue's configuration, and
+	// absent means none.
+	StaleScopeRows int64 `json:"stale_scope_rows,omitempty"`
 }
 
 // DeleteVenue removes a venue and records that it did, in ONE transaction.
@@ -841,6 +854,14 @@ func (v *Venues) DeleteVenue(ctx context.Context, c DeleteCommand) error {
 	}
 	err := v.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
+		// M17-04 (the M17-03 hand-over): an earlier generation's scope rows count for nobody but still hold the
+		// scope table's RESTRICT key, so "a manager's scope still names this venue" had no answer the owner could
+		// act on. They go first, in this transaction (an owner's act -- for anybody else the statement removes
+		// nothing); a CURRENT scope naming the venue still refuses the removal below.
+		stale, _, err := db.DeleteStaleAdminScopeRowsAt(ctx, tx, c.TenantID, c.ActorID, c.ID)
+		if err != nil {
+			return fmt.Errorf("delete venue: %w", err)
+		}
 		row, err := q.DeleteLocation(ctx, store.DeleteLocationParams{
 			TenantID: c.TenantID, ID: c.ID,
 		})
@@ -861,12 +882,13 @@ func (v *Venues) DeleteVenue(ctx context.Context, c DeleteCommand) error {
 			return fmt.Errorf("delete venue: %w", err)
 		}
 		detail := deletedDetail{
-			Name:      row.Name,
-			StaticIPs: ipStrings(row.StaticIps),
-			GPS:       gpsText(gpsOf(row.GpsLat, row.GpsLng)),
-			Shift:     shiftText(shiftOf(row.ShiftStart, row.ShiftEnd, row.Overnight)),
-			WiFiSSID:  deref(row.WifiSsid),
-			CreatedAt: row.CreatedAt,
+			Name:           row.Name,
+			StaticIPs:      ipStrings(row.StaticIps),
+			GPS:            gpsText(gpsOf(row.GpsLat, row.GpsLng)),
+			Shift:          shiftText(shiftOf(row.ShiftStart, row.ShiftEnd, row.Overnight)),
+			WiFiSSID:       deref(row.WifiSsid),
+			CreatedAt:      row.CreatedAt,
+			StaleScopeRows: stale,
 		}
 		if _, err := v.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: c.TenantID,

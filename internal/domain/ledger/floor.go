@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -82,17 +83,17 @@ type FloorVenue struct {
 //
 // ONE CLOCK READING FOR ALL OF THEM, taken here, so two widgets on one page cannot disagree about
 // what "now" was.
-func (r *Reader) passWidgets(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, out *Screen) {
+func (r *Reader) passWidgets(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, out *Screen) {
 	now := r.now()
 	out.AsOf = now
 	out.Floor = widget(ctx, r, tx, tenantID, "floor", Floor{State: ReadFailed}, func(sp pgx.Tx) (Floor, error) {
-		return floorAt(ctx, sp, tenantID, now)
+		return floorAt(ctx, sp, tenantID, view, now)
 	})
 	out.Tape = widget(ctx, r, tx, tenantID, "tape", Tape{State: ReadFailed}, func(sp pgx.Tx) (Tape, error) {
-		return tapeAt(ctx, sp, tenantID, now, out.Zone)
+		return tapeAt(ctx, sp, tenantID, view, now, out.Zone)
 	})
 	out.LeftOpen = widget(ctx, r, tx, tenantID, "left open", LeftOpen{State: ReadFailed}, func(sp pgx.Tx) (LeftOpen, error) {
-		return leftOpenAt(ctx, store.New(sp), tenantID, now, out.Zone)
+		return leftOpenAt(ctx, store.New(sp), tenantID, view, now, out.Zone)
 	})
 }
 
@@ -118,11 +119,13 @@ func widget[T any](ctx context.Context, r *Reader, tx pgx.Tx, tenantID uuid.UUID
 }
 
 // floorAt counts the people on the floor at now.
-func floorAt(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, now time.Time) (Floor, error) {
+func floorAt(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, now time.Time) (Floor, error) {
 	since := now.Add(-tap.StaleOpenIn)
 	rows, err := store.New(tx).CountOnTheFloorByVenue(ctx, store.CountOnTheFloorByVenueParams{
-		TenantID: tenantID,
-		Since:    since,
+		TenantID:       tenantID,
+		Since:          since,
+		ScopeAll:       view.All(),
+		ScopeLocations: view.Locations(),
 	})
 	if err != nil {
 		return Floor{}, fmt.Errorf("count the floor: %w", err)

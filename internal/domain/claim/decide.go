@@ -15,6 +15,7 @@ import (
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/manual"
+	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -120,22 +121,12 @@ type evaluation struct {
 
 // evaluate judges an approval of claim c at `at`, read in the person's tenant (Decide: under the lock).
 func (s *Service) evaluate(ctx context.Context, q *store.Queries, tenantID uuid.UUID, c store.GetPunchClaimForDecisionRow, at, now time.Time) (evaluation, error) {
-	ev := evaluation{index: -1}
-	p, err := s.readPerson(ctx, q, tenantID, c.EmployeeID, now)
-	if err != nil {
-		return ev, fmt.Errorf("read the person: %w", err)
-	}
-	ev.anchor, err = s.readAnchor(ctx, q, tenantID, c.EmployeeID, c.AnchorTransactionID, p.zone)
-	if err != nil {
-		return ev, fmt.Errorf("read the anchor: %w", err)
+	ev, p, err := s.assessAnchor(ctx, q, tenantID, c, at, now)
+	if err != nil || ev.state == StateDecided {
+		return ev, err
 	}
 	kind := Kind(c.Kind)
-	ev.assessment = Assess(kind, ev.anchor.at, at, ev.anchor.shift, c.PrefilledAt).WithAnchorChosen(ev.anchor.chosen())
-	if c.DecidedOutcome != nil {
-		ev.state = StateDecided
-		return ev, nil
-	}
-	ev.chain, err = chainAround(ctx, q, tenantID, c.EmployeeID, ev.anchor.at)
+	ev.chain, err = chainAround(ctx, q, tenantID, c.EmployeeID, ev.anchor.at, permission.ViewAll())
 	if err != nil {
 		return ev, err
 	}
@@ -165,6 +156,26 @@ func (s *Service) evaluate(ctx context.Context, q *store.Queries, tenantID uuid.
 	return ev, nil
 }
 
+// assessAnchor is the part of evaluate that reads no chain: the person, the anchor and the assessment of approving
+// at `at`, and StateDecided for a decided claim (any other state is evaluate's, from the chain). A branch's focus reads
+// only this (M17-04 audit round 5 follow-up): nothing it shows comes from the whole business's chain.
+func (s *Service) assessAnchor(ctx context.Context, q *store.Queries, tenantID uuid.UUID, c store.GetPunchClaimForDecisionRow, at, now time.Time) (evaluation, person, error) {
+	ev := evaluation{index: -1}
+	p, err := s.readPerson(ctx, q, tenantID, c.EmployeeID, now)
+	if err != nil {
+		return ev, p, fmt.Errorf("read the person: %w", err)
+	}
+	ev.anchor, err = s.readAnchor(ctx, q, tenantID, c.EmployeeID, c.AnchorTransactionID, p.zone)
+	if err != nil {
+		return ev, p, fmt.Errorf("read the anchor: %w", err)
+	}
+	ev.assessment = Assess(Kind(c.Kind), ev.anchor.at, at, ev.anchor.shift, c.PrefilledAt).WithAnchorChosen(ev.anchor.chosen())
+	if c.DecidedOutcome != nil {
+		ev.state = StateDecided
+	}
+	return ev, p, nil
+}
+
 // Inspection is what the queue's focus shows about one claim (ADR 0032 §C.4): the claim, its anchor
 // and the anchor's neighbours, where it stands, and the assessment of approving it at the assessed
 // moment -- computed here, rendered there.
@@ -178,8 +189,14 @@ type Inspection struct {
 	// Anchor is the record the claim names; Before and After are the directed records right before
 	// and after it in the chain -- After only within the StaleOpenIn the claim is judged in (a record
 	// later than that bounds no window). nil for none, and when the claim is decided (not read then).
+	// In a branch view both come from the chain of the records the view shows: a record it does not show is skipped,
+	// and the nearest shown one is the neighbour (M17-04 audit round 5).
 	Anchor        Event
 	Before, After *Event
+	// BranchView: the claim was read in a branch's view (M17-04 audit rounds 3-5). Window is then nil, State is the
+	// claim row's own -- decided, expired by the claimed moment, else pending -- never the chain's, and the focus does
+	// not say what the form offered (the offer followed the window at the claim's sending, over the whole chain).
+	BranchView bool
 	// AnchorChose is true when the PERSON chose the anchor's direction ("Not right?" -- ADR 0032
 	// §B.4: direction_source = employee), read through tap.RecordedDirectionSource; false for the
 	// engine's choice, a manual row (whose stored value is not believed) and a pre-M15 NULL.
@@ -191,8 +208,16 @@ type Inspection struct {
 }
 
 // Inspect reads one claim for the queue, assessed at `at` (nil: the claimed moment). It writes
-// nothing and takes no lock -- Decide judges again under it.
+// nothing and takes no lock -- Decide judges again under it. It is InspectIn with the whole business's view.
 func (s *Service) Inspect(ctx context.Context, tenantID, claimID uuid.UUID, at *time.Time) (Inspection, error) {
+	return s.InspectIn(ctx, tenantID, claimID, permission.ViewAll(), at)
+}
+
+// InspectIn is Inspect inside a panel view (M17-04 audit D2): a claim the view does not show -- its anchor punch at
+// a venue outside it, or a person whose home is outside it (the read side's punch rule, the claim queue's own) --
+// is ErrUnknownClaim, exactly a claim that does not exist. The panel reads every claim through it: the focus, the
+// decision banner, the Edit and the confirmation step.
+func (s *Service) InspectIn(ctx context.Context, tenantID, claimID uuid.UUID, view permission.View, at *time.Time) (Inspection, error) {
 	if tenantID == uuid.Nil || claimID == uuid.Nil {
 		return Inspection{}, ErrUnknownClaim
 	}
@@ -207,11 +232,28 @@ func (s *Service) Inspect(ctx context.Context, tenantID, claimID uuid.UUID, at *
 		if err != nil {
 			return fmt.Errorf("read the claim: %w", err)
 		}
+		if !view.All() {
+			shown, err := claimShown(ctx, q, tenantID, c.EmployeeID, c.AnchorTransactionID, view)
+			if err != nil {
+				return err
+			}
+			if !shown {
+				return ErrUnknownClaim
+			}
+		}
 		moment := c.ClaimedAt
 		if at != nil {
 			moment = *at
 		}
-		ev, err := s.evaluate(ctx, q, tenantID, c, moment, now)
+		// A BRANCH VIEW NEVER READS THE WHOLE CHAIN (M17-04 audit round 5 follow-up): its state is the claim's own row's
+		// and its neighbours the view's chain's (below), so the whole business's chain would decide nothing it shows --
+		// and reading it, the chain's row limit (errChainTooLong) would be reached by records the view does not show.
+		var ev evaluation
+		if view.All() {
+			ev, err = s.evaluate(ctx, q, tenantID, c, moment, now)
+		} else {
+			ev, _, err = s.assessAnchor(ctx, q, tenantID, c, moment, now)
+		}
 		if err != nil {
 			return err
 		}
@@ -236,6 +278,46 @@ func (s *Service) Inspect(ctx context.Context, tenantID, claimID uuid.UUID, at *
 			if ev.index+1 < len(events) {
 				a := events[ev.index+1]
 				out.After = &a
+			}
+		}
+		if !view.All() {
+			// THE NEIGHBOURS ARE THE VIEW'S CHAIN'S (M17-04 audit round 5): a record the view does not show is skipped,
+			// not masked -- masked, its place between two records the branch can write (its own manual entries) was a
+			// line search for its time. The chain is read again in the view, over the same hours; the anchor is shown
+			// (claimShown), so it is in it.
+			// A decided claim reads no neighbours, as for head office (evaluate stops before the chain).
+			out.Before, out.After, out.BranchView = nil, nil, true
+			vc := Chain{}
+			if out.Decided == nil {
+				vc, err = chainAround(ctx, q, tenantID, c.EmployeeID, ev.anchor.at, view)
+				if err != nil {
+					return err
+				}
+			}
+			if i := vc.Index(ev.anchor.id); i >= 0 {
+				out.Anchor = vc.events[i]
+				if i > 0 {
+					b := vc.events[i-1]
+					out.Before = &b
+				}
+				if i+1 < len(vc.events) {
+					a := vc.events[i+1]
+					out.After = &a
+				}
+			}
+			// IN A BRANCH VIEW THE STATE NEVER COMES FROM THE CHAIN (M17-04 audit round 4): the chain holds records the
+			// view does not show -- a neighbour, an earlier check-in of the business day (dayHasIn), a record that moves
+			// the window and with it whether the moment is checked for expiry at all -- and any state read from it
+			// would say something of them. A branch only rejects, which reads no state; so the state is what the
+			// claim's own row says: decided, or expired by its claimed moment, or pending. No window either.
+			out.Window = nil
+			switch {
+			case out.Decided != nil:
+				out.State = StateDecided
+			case now.Sub(c.ClaimedAt) > manual.MaxBackdate:
+				out.State = StateExpired
+			default:
+				out.State = StatePending
 			}
 		}
 		return nil
@@ -308,6 +390,11 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 		c, err := q.GetPunchClaimForDecision(ctx, store.GetPunchClaimForDecisionParams{TenantID: d.TenantID, ID: d.ClaimID})
 		if err != nil {
 			return fmt.Errorf("read the claim again: %w", err)
+		}
+		// THE SCOPE BEFORE "ALREADY DECIDED" (M17-04 audit D2): another branch's claim answers exactly as a claim that
+		// does not exist, decided or not -- "already decided" would say there is one.
+		if err := deciderInScope(ctx, tx, d, c.EmployeeID, c.AnchorTransactionID); err != nil {
+			return err
 		}
 		if c.DecidedOutcome != nil {
 			return ErrAlreadyDecided
@@ -452,9 +539,10 @@ func insertDecisionError(err error) error {
 // the claimant (a linked manager deciding their own claim -- ADR 0037: an owner passes, stamped
 // self_decided); and, for an approval, head office (the matrix's ActClaimApprove: an owner or an 'all'
 // manager). A rejection passes in every mode (ActClaimReject's scope filter is M17-04's). It answers
-// whether the decision is an owner's own (self_decided).
+// whether the decision is an owner's own (self_decided). The scope is deciderInScope's, asked before it.
 func gateDecider(ctx context.Context, tx pgx.Tx, d Decision, claimant uuid.UUID) (bool, error) {
-	m, err := store.New(tx).ReadMembershipOnPerson(ctx, store.ReadMembershipOnPersonParams{
+	q := store.New(tx)
+	m, err := q.ReadMembershipOnPerson(ctx, store.ReadMembershipOnPersonParams{
 		TenantID: d.TenantID, EmployeeID: claimant, AdminUserID: d.DecidedBy,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -466,21 +554,101 @@ func gateDecider(ctx context.Context, tx pgx.Tx, d Decision, claimant uuid.UUID)
 	if m.Status != "active" {
 		return false, ErrRefused
 	}
+	scope, err := adminauth.ReadScope(ctx, tx, d.TenantID, d.DecidedBy)
+	if err != nil {
+		return false, fmt.Errorf("read the decider: %w", adminauth.ScopeUnavailable(err))
+	}
+	actor := permission.Actor{Role: permission.Role(m.Role), Scope: scope}
 	owner := m.Role == string(permission.RoleOwner)
 	if m.OwnRecord && !owner {
 		return false, ErrSelfDecision
 	}
 	if d.Outcome == Approved {
-		scope, err := adminauth.ReadScope(ctx, tx, d.TenantID, d.DecidedBy)
-		if err != nil {
-			return false, fmt.Errorf("read the decider: %w", err)
-		}
-		actor := permission.Actor{Role: permission.Role(m.Role), Scope: scope}
 		if !permission.Decide(actor, permission.ActClaimApprove, permission.Target{}).Allow {
 			return false, ErrApprovalNeedsHeadOffice
 		}
 	}
 	return m.OwnRecord && owner, nil
+}
+
+// claimShown is the read side's punch rule for one claim: its anchor punch at a venue of the view AND its person's
+// home venue in the view. A peer venue's anchor, an anchor with no venue or a person with none is not shown.
+func claimShown(ctx context.Context, q *store.Queries, tenantID, person, anchor uuid.UUID, view permission.View) (bool, error) {
+	if shown, err := recordShown(ctx, q, tenantID, anchor, view); err != nil || !shown {
+		return false, err
+	}
+	who, err := q.GetPanelEmployeeForAction(ctx, store.GetPanelEmployeeForActionParams{TenantID: tenantID, ID: person})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read the claim's person: %w", err)
+	}
+	return who.LocationID != nil && view.Shows(*who.LocationID), nil
+}
+
+// recordShown is the place half of the punch rule for one record of a person the view already shows: its venue is the
+// view's (a peer's venue, or none, is not).
+func recordShown(ctx context.Context, q *store.Queries, tenantID, id uuid.UUID, view permission.View) (bool, error) {
+	t, err := q.ReadReviewTarget(ctx, store.ReadReviewTargetParams{TenantID: tenantID, ID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read a record of the claim's person: %w", err)
+	}
+	return targetShown(t, view), nil
+}
+
+// targetShown is recordShown's rule on the row read. A peer's venue is head office's; 00043's
+// transactions_site_excludes_the_local_venue already gives such a row no local venue, so `!PeerVenue` is the belt
+// that holds if that CHECK ever went.
+func targetShown(t store.ReadReviewTargetRow, view permission.View) bool {
+	return !t.PeerVenue && t.LocationID != nil && view.Shows(*t.LocationID)
+}
+
+// deciderInScope is ADR 0052 Ç1's one rule for a claim's decision (M17-04): a branch manager decides only a claim
+// whose anchor's venue AND whose person's unit on the Monday of the anchor's week are in its scope; any other claim
+// answers ErrUnknownClaim -- exactly a claim that does not exist: no decision, no trail row. It is asked before
+// anything else the claim's row could reveal (already decided, the claimant). A decider with no active membership
+// passes here: gateDecider refuses it next.
+func deciderInScope(ctx context.Context, tx pgx.Tx, d Decision, claimant, anchor uuid.UUID) error {
+	q := store.New(tx)
+	m, err := q.ReadMembershipOnPerson(ctx, store.ReadMembershipOnPersonParams{
+		TenantID: d.TenantID, EmployeeID: claimant, AdminUserID: d.DecidedBy,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the decider: %w", err)
+	}
+	if m.Status != "active" {
+		return nil
+	}
+	scope, err := adminauth.ReadScope(ctx, tx, d.TenantID, d.DecidedBy)
+	if err != nil {
+		return fmt.Errorf("read the decider: %w", adminauth.ScopeUnavailable(err))
+	}
+	actor := permission.Actor{Role: permission.Role(m.Role), Scope: scope}
+	if permission.HeadOffice(actor) {
+		return nil
+	}
+	t, err := q.ReadReviewTarget(ctx, store.ReadReviewTargetParams{TenantID: d.TenantID, ID: anchor})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUnknownClaim
+	}
+	if err != nil {
+		return fmt.Errorf("read the claim's record: %w", err)
+	}
+	target, err := tenant.PunchTargetAt(ctx, q, d.TenantID, t.EmployeeID, t.LocationID, t.PeerVenue, t.BusinessDayStart, t.OccurredAt)
+	if err != nil {
+		return err
+	}
+	if !permission.Decide(actor, permission.ActClaimReject, target).Allow {
+		return ErrUnknownClaim
+	}
+	return nil
 }
 
 // approvalRecordError maps the approval's manual record's refusals (internal/domain/manual's writer

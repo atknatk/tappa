@@ -16,6 +16,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -213,6 +214,28 @@ func TestAnchorOf_TheDirectionsSourceIsReadThroughTheReaderRule(t *testing.T) {
 		a := anchorOf(store.GetPunchClaimAnchorRow{ID: uuid.New(), Type: tc.typ, Channel: tc.channel, DirectionSource: tc.stored}, "UTC")
 		if got := a.sourceKnown && a.source == tap.DirectionEmployee; got != tc.chose {
 			t.Errorf("%s: chose = %v, want %v", tc.name, got, tc.chose)
+		}
+	}
+}
+
+// TestTargetShown_APeersVenueIsNeverTheBranchs (M17-04 audit round 3): the rule on its own, beside the CHECK that
+// makes it a belt in the database -- a row at a peer's venue is not the branch's even if it named the branch's venue;
+// a row at the branch's venue is (CONTROL); a row with no venue is not.
+func TestTargetShown_APeersVenueIsNeverTheBranchs(t *testing.T) {
+	home, other := uuid.New(), uuid.New()
+	view := permission.ViewOf(home)
+	for _, c := range []struct {
+		what string
+		row  store.ReadReviewTargetRow
+		want bool
+	}{
+		{"at the branch's venue (CONTROL)", store.ReadReviewTargetRow{LocationID: &home}, true},
+		{"at another branch's venue", store.ReadReviewTargetRow{LocationID: &other}, false},
+		{"no venue", store.ReadReviewTargetRow{}, false},
+		{"a peer's row naming the branch's venue", store.ReadReviewTargetRow{LocationID: &home, PeerVenue: true}, false},
+	} {
+		if got := targetShown(c.row, view); got != c.want {
+			t.Errorf("%s: shown %v, want %v", c.what, got, c.want)
 		}
 	}
 }

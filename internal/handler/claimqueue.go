@@ -59,13 +59,13 @@ import (
 
 // panelClaims is the slice of internal/domain/claim the queue needs, declared at the consumer (§7).
 type panelClaims interface {
-	Inspect(ctx context.Context, tenantID, claimID uuid.UUID, at *time.Time) (claim.Inspection, error)
+	InspectIn(ctx context.Context, tenantID, claimID uuid.UUID, view permission.View, at *time.Time) (claim.Inspection, error)
 	Decide(ctx context.Context, d claim.Decision) (claim.Decided, error)
 }
 
 // panelClaimQueue is the list read (internal/domain/ledger, the panel's read side).
 type panelClaimQueue interface {
-	Claims(ctx context.Context, tenantID uuid.UUID) (ledger.ClaimQueue, error)
+	Claims(ctx context.Context, tenantID uuid.UUID, view permission.View) (ledger.ClaimQueue, error)
 }
 
 // PunchClaims gives the panel the claim queue: the list (ledger) and the claim service (Inspect,
@@ -144,7 +144,11 @@ type claimStep struct {
 // renderClaims reads the list and the focused claim and draws the page.
 func (a *AdminAuth) renderClaims(w http.ResponseWriter, r *http.Request, st claimPageState) {
 	id := httpx.AdminOf(r)
-	page, err := a.claimQueue.Claims(r.Context(), id.TenantID())
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	page, err := a.claimQueue.Claims(r.Context(), id.TenantID(), view)
 	if err != nil {
 		// §4.6: a failed read is said, never drawn as an empty queue.
 		a.log.Error("panel: could not read the claim queue", "err", err)
@@ -198,7 +202,7 @@ func (a *AdminAuth) renderClaims(w http.ResponseWriter, r *http.Request, st clai
 			v.Pager.NextHref = v.Items[i+1].FocusHref
 		}
 		c := page.Claims[i]
-		in, err := a.claims.Inspect(r.Context(), id.TenantID(), c.ID, nil)
+		in, err := a.claims.InspectIn(r.Context(), id.TenantID(), c.ID, view, nil)
 		if err != nil {
 			a.log.Error("panel: could not read the claim in focus", "err", err, "claim_id", c.ID)
 			a.renderProblem(w, r, http.StatusInternalServerError, readFailedProblem(r))
@@ -234,7 +238,12 @@ func (a *AdminAuth) confirmedClaimDecision(r *http.Request) string {
 	if err != nil {
 		return ""
 	}
-	in, err := a.claims.Inspect(r.Context(), httpx.AdminOf(r).TenantID(), claimID, nil)
+	// IN THE VIEW (M17-04 audit D2): another branch's decided claim is not confirmed -- the banner would say it exists.
+	view, err := a.viewOf(r)
+	if err != nil {
+		return ""
+	}
+	in, err := a.claims.InspectIn(r.Context(), httpx.AdminOf(r).TenantID(), claimID, view, nil)
 	if err != nil {
 		if !errors.Is(err, claim.ErrUnknownClaim) {
 			a.log.Error("panel: could not verify the claim decision being confirmed", "err", err)
@@ -288,13 +297,29 @@ func (a *AdminAuth) claimDecision(w http.ResponseWriter, r *http.Request) {
 	back := func(problem string) {
 		a.redirect(w, claimsHref+"?problem="+problem+"&focus="+claimID.String())
 	}
+	if outcome == claim.Approved && !mayApproveClaim(id.Admin) {
+		// BEFORE THE EDIT AND THE STEP READ ANYTHING (M17-04 audit round 3): a branch manager's approval is refused
+		// whatever its `at` -- otherwise the Edit's in/outside-the-window answer was an oracle on the window's bound,
+		// which can be another branch's record the branch's focus does not show. One answer for every claim id.
+		a.log.Info("panel claim decision refused", "claim_id", claimID, "reason", "head-office")
+		back("head-office")
+		return
+	}
 
 	d := claim.Decision{TenantID: id.TenantID(), ClaimID: claimID, DecidedBy: id.Admin.AdminUserID, Outcome: outcome, Note: note}
 	if outcome == claim.Approved {
+		// The Edit and the step read the claim IN THE VIEW (M17-04 audit D2): another branch's claim answers "unknown"
+		// before its window or its shift is said.
+		view, err := a.viewOf(r)
+		if err != nil {
+			a.log.Error("panel: could not decide the request's scope", "err", err)
+			a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelWriteFailed)
+			return
+		}
 		if strings.TrimSpace(r.PostFormValue(claimShownField)) != "" {
 			// THE STEP'S PRESS. Its moment counts only with its signature (DÜŞÜK-2): otherwise nothing
 			// is decided, and the focus says why (D-5).
-			step, err := a.claimStepPress(r, id.TenantID(), claimID)
+			step, err := a.claimStepPress(r, id.TenantID(), claimID, view)
 			if err != nil {
 				a.claimDecisionError(w, r, claimID, back, err)
 				return
@@ -307,7 +332,7 @@ func (a *AdminAuth) claimDecision(w http.ResponseWriter, r *http.Request) {
 			}
 			d.At, d.Confirmation = &step.at, step.subject
 		} else {
-			at, st, err := a.claimEdit(r, id.TenantID(), claimID)
+			at, st, err := a.claimEdit(r, id.TenantID(), claimID, view)
 			if err != nil {
 				a.claimDecisionError(w, r, claimID, back, err)
 				return
@@ -371,12 +396,12 @@ type claimStepResult struct {
 // this moment and the shift the server assesses it against now, in this session. Otherwise the press
 // decides nothing (security DÜŞÜK-2): an absent, forged or expired value is "step-expired", a value
 // minted for another moment or another shift is "step-changed".
-func (a *AdminAuth) claimStepPress(r *http.Request, tenantID, claimID uuid.UUID) (claimStepResult, error) {
+func (a *AdminAuth) claimStepPress(r *http.Request, tenantID, claimID uuid.UUID, view permission.View) (claimStepResult, error) {
 	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(r.PostFormValue(claimShownField)))
 	if err != nil {
 		return claimStepResult{why: "unreadable"}, nil
 	}
-	in, err := a.claims.Inspect(r.Context(), tenantID, claimID, &t)
+	in, err := a.claims.InspectIn(r.Context(), tenantID, claimID, view, &t)
 	if err != nil {
 		return claimStepResult{}, err
 	}
@@ -408,7 +433,7 @@ func (a *AdminAuth) claimEditValue(ctx context.Context, tenantID uuid.UUID, t, c
 // favour of the claimed moment (D-1/M4: that would write a moment the manager replaced -- §4.3, a
 // record nobody can take back): it answers the form again, with the time kept and the times that fit
 // named (D-3); with no window at all the claim takes no other time (D-2).
-func (a *AdminAuth) claimEdit(r *http.Request, tenantID, claimID uuid.UUID) (*time.Time, claimPageState, error) {
+func (a *AdminAuth) claimEdit(r *http.Request, tenantID, claimID uuid.UUID, view permission.View) (*time.Time, claimPageState, error) {
 	edit := strings.TrimSpace(r.PostFormValue("at"))
 	if edit == "" {
 		return nil, claimPageState{}, nil
@@ -418,7 +443,7 @@ func (a *AdminAuth) claimEdit(r *http.Request, tenantID, claimID uuid.UUID) (*ti
 	if !ok {
 		return nil, refused, nil
 	}
-	in, err := a.claims.Inspect(r.Context(), tenantID, claimID, nil)
+	in, err := a.claims.InspectIn(r.Context(), tenantID, claimID, view, nil)
 	if err != nil {
 		return nil, claimPageState{}, err
 	}
@@ -455,7 +480,8 @@ func claimWindowPhrase(w claim.Window, say func(time.Time) string) string {
 
 // claimZone is the business's zone, read with the queue (the same snapshot rule the list keeps).
 func (a *AdminAuth) claimZone(ctx context.Context, tenantID uuid.UUID) (*time.Location, error) {
-	page, err := a.claimQueue.Claims(ctx, tenantID)
+	// The zone alone is wanted: the empty view reads no claim (M17-04) and the zone rides on the same snapshot.
+	page, err := a.claimQueue.Claims(ctx, tenantID, permission.View{})
 	if err != nil {
 		return nil, err
 	}
@@ -496,7 +522,7 @@ func (a *AdminAuth) claimDecisionError(w http.ResponseWriter, r *http.Request, c
 	}
 	if word == "" {
 		a.log.Error("panel: could not record the claim decision", "err", err, "claim_id", claimID)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 		return
 	}
 	a.log.Info("panel claim decision refused", "claim_id", claimID, "reason", word)
@@ -562,6 +588,12 @@ func claimFocusView(in claim.Inspection, who string, zone *time.Location) pages.
 		f.Offered = claimMoment(*in.Prefilled, zone) + ", the shift's " + end
 	} else {
 		f.Offered = "no time: there was no shift time inside what could be claimed, so they typed it"
+	}
+	if in.BranchView {
+		// Whether the form offered a time depended on the window at the claim's sending, over the person's whole chain
+		// -- records a branch's view may not show (M17-04 audit rounds 3 and 5): neither the offer nor its "default"
+		// is said in a branch's view.
+		f.Offered, f.DefaultUnchanged = "not shown in a branch's view", false
 	}
 	switch {
 	case in.State == claim.StatePending:

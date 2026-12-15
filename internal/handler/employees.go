@@ -14,6 +14,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -184,6 +185,11 @@ func (a *AdminAuth) employeesView(w http.ResponseWriter, r *http.Request, reject
 	if rejected != nil {
 		f = rosterFilterFrom(r.PostForm)
 	}
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return pages.EmployeesView{}, false
+	}
+	f.View = view
 
 	screen, err := a.ledger.Roster(r.Context(), id.TenantID(), f)
 	if err != nil {
@@ -261,7 +267,7 @@ func (a *AdminAuth) employeesView(w http.ResponseWriter, r *http.Request, reject
 	// one option list and one extra charged request when a manager opens it.
 	// THE PHONES WAITING FOR APPROVAL (M16-23): read beside the roster, never instead of it -- a
 	// failed read says so on the card (§4.6) and the list below still stands.
-	if pending, err := a.staff.PendingApprovals(r.Context(), id.TenantID()); err != nil {
+	if pending, err := a.staff.PendingApprovals(r.Context(), id.TenantID(), view); err != nil {
 		a.log.Error("panel: could not read the phones waiting for approval", "err", err)
 		v.ApprovalsUnread = true
 	} else {
@@ -470,7 +476,17 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 	if err != nil {
 		return nil, firstWord(problem, "unknown")
 	}
+	view, err := a.viewOf(r)
+	if err != nil {
+		a.log.Error("panel: could not decide the request's scope for the action card", "err", err)
+		return nil, firstWord(problem, "actions-unavailable")
+	}
 	person, err := a.staff.Person(r.Context(), httpx.AdminOf(r).TenantID(), employeeID)
+	// THE VIEW (M17-04): a person whose home venue the view does not show is answered EXACTLY as a person who does not
+	// exist -- no card, the same word.
+	if err == nil && !view.All() && (person.LocationID == nil || !view.Shows(*person.LocationID)) {
+		err = tenant.ErrUnknownEmployee
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, tenant.ErrUnknownEmployee):
@@ -509,7 +525,7 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 	if errors.Is(err, tenant.ErrUnknownEmployee) {
 		return nil, firstWord(problem, "unknown")
 	}
-	recent := a.ledger.RecentTaps(r.Context(), httpx.AdminOf(r).TenantID(), person.ID)
+	recent := a.ledger.RecentTaps(r.Context(), httpx.AdminOf(r).TenantID(), person.ID, view)
 
 	hidden := []components.FormField{{Name: "id", Value: person.ID.String()}}
 	for key, values := range rosterQuery(f) {
@@ -575,10 +591,12 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		InviteLabel:   inviteLabel(person.Status),
 		InviteAction:  employeeInviteHref,
 		CanDeactivate: !person.Deactivated(),
-		Confirming:    confirming,
-		ConfirmToken:  confirmToken,
-		ConfirmField:  confirmField,
-		ConfirmHref:   confirmDeactivateHref(f, person.ID),
+		// M17-04: a branch manager is drawn neither the move nor the deactivation (both head office's).
+		HeadOfficeOnly: permission.Branch(reviewActor(httpx.AdminOf(r).Admin)),
+		Confirming:     confirming,
+		ConfirmToken:   confirmToken,
+		ConfirmField:   confirmField,
+		ConfirmHref:    confirmDeactivateHref(f, person.ID),
 		// M6-08. It is built here rather than in the template for the reason every
 		// other href on this card is: the section owns its own addresses, and a
 		// hand-written target is what M6-04 measured going dead with the whole package

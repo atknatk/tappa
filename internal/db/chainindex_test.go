@@ -138,11 +138,13 @@ func TestChainLookups_ReadTheirPartialIndexes(t *testing.T) {
 		args            string
 		lookups         map[string]string
 	}{
-		{"ListOpenCheckIns", "listOpenCheckIns", "$1, $2, $3, 51",
+		// M17-04: head office's view (scope_all) -- the plan pinned is the unfiltered one. The view's two parameters come
+		// right after the tenant: the chain's own subqueries name them first (audit round 4).
+		{"ListOpenCheckIns", "listOpenCheckIns", "$1, true, '{}'::uuid[], $2, $3, 51",
 			map[string]string{"n": directed, "p": practice}},
-		{"CountMaskedOpenCheckIns", "countMaskedOpenCheckIns", "$1, $2, $3",
+		{"CountMaskedOpenCheckIns", "countMaskedOpenCheckIns", "$1, true, '{}'::uuid[], $2, $3",
 			map[string]string{"n": directed, "p": practice}},
-		{"ListCheckoutsWithoutCheckIn", "listCheckoutsWithoutCheckIn", "$1, $2, $3, 51",
+		{"ListCheckoutsWithoutCheckIn", "listCheckoutsWithoutCheckIn", "$1, true, '{}'::uuid[], $2, $3, 51",
 			map[string]string{"pv": directed, "i": checkin}},
 	}
 	alias := regexp.MustCompile(`\btransactions ([a-z]+)\b`)
@@ -174,8 +176,8 @@ func TestChainLookups_ReadTheirPartialIndexes(t *testing.T) {
 						t.Fatalf("%s: %v", s, err)
 					}
 				}
-				q := fmt.Sprintf(`EXPLAIN (COSTS OFF) EXECUTE %s('00000000-0000-4000-8000-00000000f157', date_trunc('day', now()) - interval '7 days', now()%s)`,
-					name, strings.TrimPrefix(tc.args, "$1, $2, $3"))
+				q := fmt.Sprintf(`EXPLAIN (COSTS OFF) EXECUTE %s(%s)`, name, strings.NewReplacer(
+					"$1", "'00000000-0000-4000-8000-00000000f157'", "$2", "date_trunc('day', now()) - interval '7 days'", "$3", "now()").Replace(tc.args))
 				rows, err := tx.Query(ctx, q)
 				if err != nil {
 					t.Fatalf("%s: %v", q, err)
@@ -208,7 +210,11 @@ func TestChainLookups_ReadTheirPartialIndexes(t *testing.T) {
 						if strings.Contains(next, "->") {
 							break
 						}
-						if f := strings.TrimSpace(next); strings.Contains(f, "Filter:") && !chainPolicyOnly(f) {
+						f := strings.TrimSpace(next)
+						if run.mode == "force_generic_plan" && chainScopeOnly.MatchString(f) {
+							continue // the view's place predicate, unfolded; see chainScopeOnly
+						}
+						if strings.Contains(f, "Filter:") && !chainPolicyOnly(f) {
 							t.Errorf("%s/%s filters rows of %s on %s: %q", run.role, run.mode, m[3], m[2], f)
 						}
 					}
@@ -228,6 +234,14 @@ func TestChainLookups_ReadTheirPartialIndexes(t *testing.T) {
 		}
 	}
 }
+
+// chainScopeOnly is the view's place predicate on a chain scan (M17-04 audit round 4: the chain is the view's) as the
+// GENERIC plan prints it -- scope_all is a parameter there, so `true OR …` cannot fold; a custom plan folds it away
+// and must show no filter. On head office's path it removes no row: measured 2026-12-15 with EXPLAIN (ANALYZE,
+// BUFFERS) on a generic plan, 40 people x two years, the four readers read the same buffers before and after
+// (ListOpenCheckIns 1320, CountMaskedOpenCheckIns 191, ListCheckoutsWithoutCheckIn 2267, CountOnTheFloorByVenue 263)
+// on the same indexes, and the chain scans report no "Rows Removed by Filter".
+var chainScopeOnly = regexp.MustCompile(`^Filter: \(\$\d+ OR \(location_id = ANY \(\$\d+\)\)\)$`)
 
 // chainPolicy is transactions' policy expression as EXPLAIN prints it on a scan.
 const chainPolicy = "(NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid"
@@ -282,9 +296,25 @@ func chainGuarded(plan []string, i int) bool {
 		if !guarded {
 			continue
 		}
-		for _, d := range plan[j+1:] {
+		rest := plan[j+1:]
+		for k := 0; k < len(rest); k++ {
+			d := rest[k]
 			if strings.Contains(d, "->") && chainCol(d) <= c && j > 0 {
 				break
+			}
+			// M17-04: a SubPlan under the guard (the branch view's EXISTS over employees) is its own query: its
+			// scans are accepted when the SubPlan carries its OWN row-security predicate, never on this guard.
+			if strings.TrimSpace(d) != "" && strings.HasPrefix(strings.TrimSpace(d), "SubPlan ") {
+				indent := len(d) - len(strings.TrimLeft(d, " "))
+				end := k + 1
+				for end < len(rest) && len(rest[end])-len(strings.TrimLeft(rest[end], " ")) > indent {
+					end++
+				}
+				if !strings.Contains(strings.Join(rest[k+1:end], "\n"), chainPolicy) {
+					return false
+				}
+				k = end - 1
+				continue
 			}
 			// A relation scan (a Bitmap Index Scan names an index, not a relation).
 			if strings.Contains(d, " Scan") && strings.Contains(d, " on ") && !strings.Contains(d, "Bitmap Index Scan") &&

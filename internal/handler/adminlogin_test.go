@@ -340,7 +340,32 @@ func (f *fakeTrail) total() int {
 // false, and the transactions template deliberately renders NOTHING in that state
 // (§4.6: the product may not say "no taps" without having asked) — so a test using
 // the zero fake would be reading a blank section and would not notice.
+// seenViews is a fake's log of the views its view-taking reads were asked in (M17-04 audit Y3): which read, in
+// which view. Its own lock: the fakes' locks are taken inside some of the methods that log.
+type seenViews struct {
+	mu  sync.Mutex
+	log []seenView
+}
+
+type seenView struct {
+	what string
+	view permission.View
+}
+
+func (s *seenViews) add(what string, v permission.View) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.log = append(s.log, seenView{what, v})
+}
+
+func (s *seenViews) all() []seenView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]seenView(nil), s.log...)
+}
+
 type fakeLedger struct {
+	seen   seenViews // the view every view-taking read was asked in (M17-04)
 	mu     sync.Mutex
 	page   ledger.Page
 	opts   ledger.Options
@@ -401,6 +426,10 @@ type fakeLedger struct {
 	decisions      map[uuid.UUID]string
 	decisionErr    error
 	decisionTenant []uuid.UUID
+	// decisionViews is the view each Decision was asked in; decisionVenue puts a decided record at a venue (a view
+	// that does not show it reads no decision -- the ledger's punch rule, reduced to one venue).
+	decisionViews []permission.View
+	decisionVenue map[uuid.UUID]uuid.UUID
 
 	// M6-05 phase A's read side. Same rule as page and queue: it defaults to
 	// "asked, and nobody is on the books", because an unqueried zero value renders
@@ -488,6 +517,7 @@ func newFakeLedger() *fakeLedger {
 // Anomalies is M6-11's read. It records who was asked and for which week, which is what
 // the isolation and week-picker assertions read.
 func (f *fakeLedger) Anomalies(_ context.Context, tenantID uuid.UUID, filter ledger.ReportFilter) (ledger.AnomalyScreen, error) {
+	f.seen.add("anomalies", filter.View)
 	f.mu.Lock()
 	f.anomaliesTenant = append(f.anomaliesTenant, tenantID)
 	f.anomaliesFilters = append(f.anomaliesFilters, filter)
@@ -516,6 +546,7 @@ func (f *fakeLedger) lastAnomalyFilter(t *testing.T) ledger.ReportFilter {
 // Hours is M6-07 phase A's read. It records who was asked and for which week, which
 // is what the isolation and week-picker assertions read.
 func (f *fakeLedger) Hours(_ context.Context, tenantID uuid.UUID, filter ledger.ReportFilter) (ledger.ReportScreen, error) {
+	f.seen.add("hours", filter.View)
 	f.mu.Lock()
 	f.hoursTenant = append(f.hoursTenant, tenantID)
 	f.hoursFilters = append(f.hoursFilters, filter)
@@ -544,6 +575,7 @@ func (f *fakeLedger) lastHoursFilter(t *testing.T) ledger.ReportFilter {
 // Roster is M6-05 phase A's read. It records who was asked and with what, which is
 // what the isolation and filter assertions read.
 func (f *fakeLedger) Roster(_ context.Context, tenantID uuid.UUID, filter ledger.RosterFilter) (ledger.RosterScreen, error) {
+	f.seen.add("roster", filter.View)
 	f.mu.Lock()
 	f.rosterTenant = append(f.rosterTenant, tenantID)
 	f.rosterFilters = append(f.rosterFilters, filter)
@@ -559,7 +591,8 @@ func (f *fakeLedger) Roster(_ context.Context, tenantID uuid.UUID, filter ledger
 }
 
 // RecentTaps is M12-19's read. It records who was asked about whom.
-func (f *fakeLedger) RecentTaps(_ context.Context, tenantID, employeeID uuid.UUID) ledger.RecentTaps {
+func (f *fakeLedger) RecentTaps(_ context.Context, tenantID, employeeID uuid.UUID, view permission.View) ledger.RecentTaps {
+	f.seen.add("recent taps", view)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.recentAsked = append(f.recentAsked, tenantID, employeeID)
@@ -577,7 +610,8 @@ func (f *fakeLedger) lastRosterFilter(t *testing.T) ledger.RosterFilter {
 	return f.rosterFilters[len(f.rosterFilters)-1]
 }
 
-func (f *fakeLedger) Queue(_ context.Context, tenantID uuid.UUID, class ledger.ChannelClass, after *ledger.Cursor) (ledger.QueuePage, error) {
+func (f *fakeLedger) Queue(_ context.Context, tenantID uuid.UUID, class ledger.ChannelClass, view permission.View, after *ledger.Cursor) (ledger.QueuePage, error) {
+	f.seen.add("review queue", view)
 	f.mu.Lock()
 	f.queueTenant = append(f.queueTenant, tenantID)
 	f.queueClasses = append(f.queueClasses, class)
@@ -595,10 +629,15 @@ func (f *fakeLedger) Queue(_ context.Context, tenantID uuid.UUID, class ledger.C
 
 // decisions is what the fake claims is on record, keyed by transaction id. Empty by
 // default, which is the honest zero value: nothing has been decided.
-func (f *fakeLedger) Decision(_ context.Context, tenantID, txnID uuid.UUID) (string, bool, error) {
+func (f *fakeLedger) Decision(_ context.Context, tenantID, txnID uuid.UUID, view permission.View) (string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.decisionTenant = append(f.decisionTenant, tenantID)
+	f.decisionViews = append(f.decisionViews, view)
+	f.seen.add("decision banner", view)
+	if v, ok := f.decisionVenue[txnID]; ok && !view.Shows(v) {
+		return "", false, nil
+	}
 	if f.decisionErr != nil {
 		return "", false, f.decisionErr
 	}
@@ -634,7 +673,8 @@ func (f *fakeLedger) Group(_ context.Context, tenantID uuid.UUID) (ledger.GroupS
 	return f.group, nil
 }
 
-func (f *fakeLedger) Pending(_ context.Context, tenantID uuid.UUID, class ledger.ChannelClass) (ledger.Pending, error) {
+func (f *fakeLedger) Pending(_ context.Context, tenantID uuid.UUID, class ledger.ChannelClass, view permission.View) (ledger.Pending, error) {
+	f.seen.add("badge", view)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pendingTenant = append(f.pendingTenant, tenantID)
@@ -678,7 +718,8 @@ func (f *fakeReviewer) recorded() []review.Decision {
 // transaction — a fake accepts whatever it is told, so those live in
 // employeeactions_db_test.go against real Postgres.
 type fakeStaff struct {
-	mu sync.Mutex
+	seen seenViews // the view every view-taking read was asked in (M17-04)
+	mu   sync.Mutex
 	// The manager-approved activation (M16-23): what PendingApprovals answers, and every press.
 	approvals    []tenant.PendingApproval
 	approvalsErr error
@@ -867,7 +908,8 @@ func (f *fakeStaff) SignOutPhones(_ context.Context, c tenant.SignOutCommand) (t
 
 // PendingApprovals answers the configured open requests (M16-23); DecideApproval records the press
 // and answers decideErr, or the decision.
-func (f *fakeStaff) PendingApprovals(context.Context, uuid.UUID) ([]tenant.PendingApproval, error) {
+func (f *fakeStaff) PendingApprovals(_ context.Context, _ uuid.UUID, view permission.View) ([]tenant.PendingApproval, error) {
+	f.seen.add("phone approvals", view)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.approvals, f.approvalsErr
@@ -937,7 +979,8 @@ func (f *fakeStaff) commands() ([]tenant.DeactivateCommand, []tenant.MoveCommand
 // Postgres) and internal/db/venuewrites_test.go (the RLS layer underneath them, with
 // no tenant predicate of its own).
 type fakeVenues struct {
-	mu sync.Mutex
+	seen seenViews // the view every view-taking read was asked in (M17-04)
+	mu   sync.Mutex
 	// venueRefs records the external-ref changes asked (M11 API-1); venueRefErr fails
 	// them.
 	venueRefs   []tenant.ExternalRefCommand
@@ -977,7 +1020,8 @@ type fakeVenues struct {
 	confirmSeen  [][4]string
 }
 
-func (f *fakeVenues) Screen(_ context.Context, _ uuid.UUID) (tenant.VenueScreen, error) {
+func (f *fakeVenues) Screen(_ context.Context, _ uuid.UUID, view permission.View) (tenant.VenueScreen, error) {
+	f.seen.add("venues", view)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.screenErr != nil {
@@ -1297,6 +1341,7 @@ func (f *fakeRecorder) entries() []manual.Entry {
 }
 
 type fakePlaques struct {
+	seen      seenViews // the view every view-taking read was asked in (M17-04)
 	mu        sync.Mutex
 	screen    tenant.PlaqueScreen
 	screenErr error
@@ -1333,7 +1378,8 @@ type fakePlaques struct {
 	confirmSeen  [][4]string
 }
 
-func (f *fakePlaques) Screen(_ context.Context, _ uuid.UUID) (tenant.PlaqueScreen, error) {
+func (f *fakePlaques) Screen(_ context.Context, _ uuid.UUID, view permission.View) (tenant.PlaqueScreen, error) {
+	f.seen.add("plaques", view)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.screenErr != nil {
@@ -1566,6 +1612,7 @@ func (f *fakeLedger) snapshot(filter ledger.Filter) ledger.Page {
 }
 
 func (f *fakeLedger) record(tenantID uuid.UUID, filter ledger.Filter) {
+	f.seen.add("records", filter.View)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, filter)

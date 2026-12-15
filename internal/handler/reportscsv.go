@@ -185,6 +185,11 @@ const reportCSVBOM = "\uFEFF"
 func (a *AdminAuth) reportsExport(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
 	f := parseReportFilter(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	f.View = view
 
 	screen, err := a.ledger.Hours(r.Context(), id.TenantID(), f)
 	if err != nil {

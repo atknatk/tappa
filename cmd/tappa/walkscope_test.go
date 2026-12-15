@@ -32,6 +32,7 @@ var walkScopeListed = map[string]string{
 	"internal/adminauth/identity_shape_test.go:TestOpenIdentitySession_HasNoCallerOutsideTheVerifiedType": "subtrees: internal, cmd",
 	"internal/adminauth/rowsession_test.go:TestOpenRowSession_HasItsTwoCallersAndTheOldInsertNone":        "subtrees: internal, cmd",
 	"internal/adminauth/signupclaim_test.go:TestClaimSignup_HasNoCallerOutsideTheProof":                   "subtrees: internal, cmd",
+	"internal/db/scopefilter_test.go:TestScopeFilter_TheGoFieldsAreAViewsOwnMethods":                      "a subtree: internal",
 	"internal/config/secretfields_test.go:readInternalTree":                                               "a subtree: internal (its one caller)",
 	"internal/domain/tenant/personaldetails_scan_test.go:personalRepoGo":                                  "subtrees: cmd, internal, test",
 	"internal/db/adminscope_test.go:asGoStrings":                                                          "subtrees: internal, cmd, web, docs",

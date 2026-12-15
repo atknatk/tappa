@@ -17,7 +17,12 @@
 -- empty list is a branch manager with no scope: "nothing", fail-closed; an 'all' membership always
 -- answers an empty list). pgx.ErrNoRows: no such membership in this business -- the caller treats that
 -- as a failure, never as "everything". One row, so the per-request read is one QueryRow.
-SELECT u.scope_mode,
+--
+-- M17-04: and the membership's ROLE, from the same row of the same statement -- the matrix's actor (role x mode x
+-- scope) is one snapshot, never a role read by one statement and a scope by another (READ COMMITTED takes a snapshot
+-- per statement).
+SELECT u.role,
+       u.scope_mode,
        coalesce(array_agg(s.location_id ORDER BY s.location_id) FILTER (WHERE s.location_id IS NOT NULL),
                 '{}')::uuid[] AS locations
 FROM admin_users AS u
@@ -28,4 +33,4 @@ LEFT JOIN admin_user_scopes AS s
       AND u.scope_mode = 'locations'
 WHERE u.tenant_id = @tenant_id
   AND u.id = @admin_user_id
-GROUP BY u.id, u.scope_mode;
+GROUP BY u.id, u.role, u.scope_mode;

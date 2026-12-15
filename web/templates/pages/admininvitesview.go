@@ -42,6 +42,8 @@ type ManagersView struct {
 	MakeOwnerHref, MakeManagerHref string
 	// APIKeysHref is the API Keys section, linked from KeysNote.
 	APIKeysHref string
+	// ScopeHref is the owner's mode-and-scope press (M17-04); empty: no press is drawn.
+	ScopeHref string
 
 	// DraftName and DraftEmail prefill the invitation form from an employee's card (M17-51, "Invite as manager"):
 	// read by the server from the row the link names, never carried in the URL.
@@ -139,6 +141,31 @@ type ManagerMemberRow struct {
 	KeysNote bool
 	// Linked are the employee rows linked to this membership that are not deactivated (M17-51).
 	Linked []ManagerLinkedRow
+	// Scope is a manager's branches (M17-04); the zero value (an owner's row) draws nothing.
+	Scope ManagerScopeRow
+}
+
+// ManagerScopeRow is what a manager sees and the owner's press that changes it (M17-04, ADR 0052 Ç1).
+type ManagerScopeRow struct {
+	// Shown: a manager's row whose scope was read.
+	Shown bool
+	// Failed: the scope could not be read -- the row says so and offers no press.
+	Failed bool
+	// All: head office -- every branch.
+	All bool
+	// None: a branch manager with no branch: sees no branch, and the page marks it.
+	None bool
+	// Names are the branches a branch manager sees, in the venue list's order.
+	Names []string
+	// Options are the press's checkboxes: every venue, the scope's ticked. Empty: no press is drawn.
+	Options []ManagerScopeOption
+}
+
+// ManagerScopeOption is one venue of the scope press.
+type ManagerScopeOption struct {
+	ID      string
+	Name    string
+	Checked bool
 }
 
 // ManagerInviteRow is one invitation on the list.

@@ -1205,7 +1205,7 @@ func TestBelt_Tags00013_PanelQueriesCarryTheirOwnTenantPredicate(t *testing.T) {
 		var rows []store.ListTagsForTenantRow
 		if err := inA(func(ctx context.Context, q *store.Queries) error {
 			var e error
-			rows, e = q.ListTagsForTenant(ctx, b.tenantID)
+			rows, e = q.ListTagsForTenant(ctx, store.ListTagsForTenantParams{TenantID: b.tenantID, ScopeAll: true})
 			return e
 		}); err != nil {
 			t.Fatalf("list with B's id from A's context: %v", err)
@@ -1216,7 +1216,7 @@ func TestBelt_Tags00013_PanelQueriesCarryTheirOwnTenantPredicate(t *testing.T) {
 		}
 		if err := inA(func(ctx context.Context, q *store.Queries) error {
 			var e error
-			rows, e = q.ListTagsForTenant(ctx, a.tenantID)
+			rows, e = q.ListTagsForTenant(ctx, store.ListTagsForTenantParams{TenantID: a.tenantID, ScopeAll: true})
 			return e
 		}); err != nil {
 			t.Fatalf("control: %v", err)
@@ -1315,7 +1315,7 @@ func TestBelt_Tags00013_PanelQueriesCarryTheirOwnTenantPredicate(t *testing.T) {
 		var any bool
 		if err := inA(func(ctx context.Context, q *store.Queries) error {
 			var e error
-			any, e = q.TenantHasAnyTransaction(ctx, b.tenantID)
+			any, e = q.TenantHasAnyTransaction(ctx, store.TenantHasAnyTransactionParams{TenantID: b.tenantID, ScopeAll: true})
 			return e
 		}); err != nil {
 			t.Fatalf("probe with B's id from A's context: %v", err)
@@ -1329,7 +1329,7 @@ func TestBelt_Tags00013_PanelQueriesCarryTheirOwnTenantPredicate(t *testing.T) {
 		// would also be produced by a fixture that never inserted anything.
 		if err := inA(func(ctx context.Context, q *store.Queries) error {
 			var e error
-			any, e = q.TenantHasAnyTransaction(ctx, a.tenantID)
+			any, e = q.TenantHasAnyTransaction(ctx, store.TenantHasAnyTransactionParams{TenantID: a.tenantID, ScopeAll: true})
 			return e
 		}); err != nil {
 			t.Fatalf("control: %v", err)

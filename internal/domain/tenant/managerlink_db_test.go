@@ -17,10 +17,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
-// mlAdmin writes an active login of the fixture's business with role.
+// mlAdmin writes an active login of the fixture's business with role. A manager is then made head office ('all')
+// by the fixture's owner, through 00126's arm (M17-04: 00136 bears a manager as a scopeless branch manager, and
+// tappa_app cannot write the mode on INSERT) -- the _test.go exception of redline R5d.
 func (f *staffFixture) mlAdmin(t *testing.T, role string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
@@ -28,6 +31,13 @@ func (f *staffFixture) mlAdmin(t *testing.T, role string) uuid.UUID {
 		_, e := tx.Exec(ctx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
 		                      VALUES ($1, $2, 'link-login', $3, $4, $5, 'active')`,
 			id, f.tenantID, "link-"+id.String()+"@iso.example", fixtures.UnusablePasswordHash, role)
+		if e != nil || role != "manager" {
+			return e
+		}
+		if _, e := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, f.actorID.String()); e != nil {
+			return e
+		}
+		_, e = db.SetAdminScopeMode(ctx, tx, f.tenantID, f.actorID, id, db.ScopeModeAll)
 		return e
 	}); err != nil {
 		t.Fatalf("a %s login: %v", role, err)

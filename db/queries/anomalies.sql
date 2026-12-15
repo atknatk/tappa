@@ -152,7 +152,10 @@ SELECT
 FROM transactions t
 WHERE t.tenant_id = @tenant_id
   AND t.occurred_at >= @from_at
-  AND t.occurred_at < @to_at;
+  AND t.occurred_at < @to_at
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))));
 
 -- name: ListAnomalyPeople :many
 -- One row per employee who carries at least one signal in the window.
@@ -191,6 +194,9 @@ WHERE t.tenant_id = @tenant_id
   AND t.occurred_at >= @from_at
   AND t.occurred_at < @to_at
   AND t.employee_id IS NOT NULL
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 GROUP BY t.employee_id, e.full_name
 HAVING count(*) FILTER (WHERE t.gps_match AND NOT t.ip_match AND t.site_tenant_id IS NULL) > 0
     OR count(*) FILTER (WHERE t.policy_context ->> 'tap:gpsConflict' = 'true' AND t.site_tenant_id IS NULL) > 0
@@ -298,6 +304,9 @@ WHERE t.tenant_id = @tenant_id
   AND t.occurred_at >= @from_at
   AND t.occurred_at < @to_at
   AND (t.location_id IS NOT NULL OR t.site_location_id IS NOT NULL)
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 GROUP BY coalesce(t.location_id, t.site_location_id), l.name
 ORDER BY
     count(*) FILTER (WHERE t.gps_match AND NOT t.ip_match AND t.site_tenant_id IS NULL) DESC,
@@ -343,6 +352,11 @@ WHERE t.tenant_id = @tenant_id
   AND t.occurred_at >= @from_at
   AND t.occurred_at < @to_at
   AND t.tag_uid IS NOT NULL
+  -- HEAD OFFICE'S READ (M17-04 audit round 6): the gap here is the one frozen at tap time against tags.last_ctr, which
+  -- another branch's person's read moves, so a branch view reads ListAnomalyPlaquesInView instead (the view's own
+  -- consecutive counters). The punch predicate stays as a belt: were a branch's view passed here, the rows would at
+  -- least be its punches -- but their frozen gaps would still speak of hidden reads.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 GROUP BY t.tag_uid, l.name
 HAVING count(*) FILTER (
            WHERE CASE
@@ -352,6 +366,154 @@ HAVING count(*) FILTER (
                  END > 0
        ) > 0
 ORDER BY largest_gap DESC, counter_gaps DESC, t.tag_uid
+LIMIT @row_limit;
+
+-- name: ListAnomalyPlaquesInView :many
+-- A BRANCH VIEW'S plaque rows (M17-04 audit rounds 6-8): ListAnomalyPlaques' row and ListAnomalyPlaqueJumps' jump in
+-- one read.
+--
+-- 🔴 WHAT THE ROW SAYS: THE VIEW'S COUNTERS (round 6). Every number -- the gaps, the largest, the jump picked (largest
+-- gap, ties to the higher counter), its "from" and the earlier read's time -- comes from the view's own verified reads
+-- (SUN valid) of the plaque, ordered by counter: a read's gap is its counter less the view's previous verified read's
+-- less one. The frozen tap:ctrGap is not used for any of them: it was frozen against tags.last_ctr, the plaque's last
+-- accepted read, which can be another branch's person's -- "from" = to - gap - 1 would be that hidden read's exact
+-- counter (round 6 measured "#95 -> #101"), and which visible read carries a frozen gap places a hidden read between
+-- two visible ones (round 8 measured it with base:ctr-gap-review off, where the verdict and the note carry nothing).
+--
+-- 🔴 WHETHER THERE IS A ROW: THE VIEW'S GAP, READ BY A PERSON THE VIEW ALREADY KNOWS HAS A FROZEN GAP (round 9). A row
+-- stands only if one of the view's reads of the plaque at the venue in the window has a view gap > 0 AND was taken by
+-- a person with at least one frozen tap:ctrGap > 0 among the view's punches in the window (`gapped`, written as
+-- ListAnomalyPeople's counter_gaps predicate; round 10 pins the two sets equal by test --
+-- TestScopeFilterDB_ThePlaqueGateIsThePeopleBit: any verdict, SUN valid or not, practice, the window's two bounds, a
+-- snapshot <= 0 -- not by reading). So whether there is a row is a function of the person-window bit ListAnomalyPeople's
+-- counter_gaps and CountAnomalySignals carry whatever the rules decide (ADR 0052 M17-04 residual (e)) and of the view's
+-- own reads. ⚠️ THE 50-ROW CAP: `gapped` has no limit, ListAnomalyPeople's list shows at most AnomalyRowCap (50) people
+-- (the page then says the list is shortened). Past the cap a plaque row can tell the branch a person's week bit the page
+-- does not list -- the same per-person x week kind as residual (e), never finer. Round 8 gated on a
+-- frozen gap per plaque, which is finer than the person's bit: one person reading two plaques in a week, the plaque
+-- that got the row placed a hidden accepted read (round 9 measured it, TestScopeFilterDB_ThePersonsBitPlacesNoHiddenRead).
+-- Without a frozen-gap gate at all every new hire's activation tap (ADR 0026: the counter advances, no row is written)
+-- would read as one missing page. NAMED COST: that noise still makes a row when the same person has a frozen gap
+-- elsewhere in the window (another plaque, another week day) -- a one-page gap head office does not list.
+--
+-- NAMED DIFFERENCES FROM HEAD OFFICE, even for a view covering every venue and every home:
+--   * any accepted advance that wrote no row here -- an activation tap, a holding peer's read -- counts as missing pages
+--     in the VALUE: a larger gap, an earlier "from", an earlier read's time where head office has none; the jump
+--     picked may differ;
+--   * a frozen-gap read with no earlier verified read of the view from @lookback_from on -- the first read after a
+--     mount, or the previous one older than the bound (the caller's: the week's start less
+--     ledger.CounterJumpLookback, ListAnomalyPlaqueJumps' bound) -- has no value: it is not counted, and the plaque
+--     has no row only if no other read of the week has a value;
+--   * the value counts another branch's reads in between too, and the reads of a person with no home venue (K-14: in
+--     no view), without saying whose.
+--
+-- THE EARLIER READ'S TIME is head office's rule over the view: the latest verified read of the view before the jump by
+-- declared time (occurred_at <= the jump's, ties to the higher counter) from @lookback_from on; the caller prints its
+-- time only when its counter IS "from" (declared times can be out of counter order).
+--
+-- The row's record count is every punch of the view on the plaque in the week, as ListAnomalyPlaques'. Head office
+-- reads ListAnomalyPlaques and ListAnomalyPlaqueJumps.
+--
+-- `placed` IS MATERIALIZED (round 9): inlined, its correlated lookup ran once per punched row of the join below rather
+-- than once per jump (EXPLAIN, see the card's round 9 block).
+WITH gapped AS (
+    -- The row's gate: the view's people whose punches in the window carry a frozen gap -- ListAnomalyPeople's
+    -- counter_gaps > 0 people (same tenant, window, employee, CASE guard and scope; the test pins the sets equal). No
+    -- LIMIT here, unlike that list's 50 rows (the header's cap paragraph).
+    SELECT DISTINCT t.employee_id                                  AS employee_id
+    FROM transactions t
+    WHERE t.tenant_id = @tenant_id
+      AND t.occurred_at >= @from_at
+      AND t.occurred_at < @to_at
+      AND t.employee_id IS NOT NULL
+      AND CASE
+              WHEN jsonb_typeof(t.policy_context -> 'tap:ctrGap') = 'number'
+              THEN (t.policy_context -> 'tap:ctrGap')::numeric
+              ELSE 0
+          END > 0
+      AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
+), verified AS (
+    SELECT
+        t.id                                                       AS id,
+        (t.ctr - lag(t.ctr) OVER w - 1)::int                       AS gap
+    FROM transactions t
+    WHERE t.tenant_id = @tenant_id
+      AND t.occurred_at >= @lookback_from
+      AND t.occurred_at < @to_at
+      AND t.tag_uid IS NOT NULL
+      AND t.sun_valid
+      AND t.ctr IS NOT NULL
+      AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
+    WINDOW w AS (PARTITION BY t.tag_uid ORDER BY t.ctr, t.id)
+), punched AS (
+    SELECT
+        t.tag_uid                                                  AS tag_uid,
+        l.name                                                     AS location_name,
+        t.ctr                                                      AS ctr,
+        t.occurred_at                                              AS occurred_at,
+        coalesce(v.gap, 0)                                         AS gap,
+        -- IN, not a correlated EXISTS: one hashed pass over the window (round 9 measured EXISTS once per punched row).
+        coalesce(t.employee_id IN (SELECT g.employee_id FROM gapped g), false) AS gapped
+    FROM transactions t
+    LEFT JOIN verified v
+           ON v.id = t.id
+    LEFT JOIN locations l
+           ON l.id = t.location_id
+          AND l.tenant_id = t.tenant_id
+    WHERE t.tenant_id = @tenant_id
+      AND t.occurred_at >= @from_at
+      AND t.occurred_at < @to_at
+      AND t.tag_uid IS NOT NULL
+      AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
+), jump AS (
+    -- The row's largest gap, ties broken by the higher counter (ListAnomalyPlaqueJumps' pick). A row whose largest gap
+    -- is 0 picks a read with no gap -- the HAVING below drops that row whole.
+    SELECT DISTINCT ON (p.tag_uid, p.location_name)
+        p.tag_uid, p.location_name, p.ctr, p.occurred_at
+    FROM punched p
+    ORDER BY p.tag_uid, p.location_name, p.gap DESC, p.ctr DESC
+), placed AS MATERIALIZED (
+    -- The earlier read's id (the header): head office's rule over the view's reads, once per jump.
+    SELECT
+        j.tag_uid, j.location_name, j.ctr, j.occurred_at,
+        (
+            SELECT q.id
+            FROM transactions q
+            WHERE q.tenant_id = @tenant_id
+              AND q.tag_uid = j.tag_uid
+              AND q.sun_valid
+              AND q.ctr < j.ctr
+              AND q.occurred_at >= @lookback_from
+              AND q.occurred_at <= j.occurred_at
+              AND (sqlc.arg('scope_all')::boolean OR (q.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = q.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
+            ORDER BY q.occurred_at DESC, q.ctr DESC
+            LIMIT 1
+        )                                                          AS previous_id
+    FROM jump j
+)
+SELECT
+    p.tag_uid                                                      AS tag_uid,
+    p.location_name                                                AS location_name,
+    count(*)                                                       AS records,
+    count(*) FILTER (WHERE p.gap > 0)                              AS counter_gaps,
+    max(p.gap)::int                                                AS largest_gap,
+    j.ctr                                                          AS revealed_ctr,
+    j.occurred_at                                                  AS revealed_at,
+    pr.ctr                                                         AS previous_ctr,
+    pr.occurred_at                                                 AS previous_at
+FROM punched p
+JOIN placed j
+  ON j.tag_uid = p.tag_uid
+ AND j.location_name IS NOT DISTINCT FROM p.location_name
+-- Joined back by its key, as ListAnomalyPlaqueJumps' (sqlc types a LEFT JOIN's columns nullable), with the same bound.
+LEFT JOIN transactions pr
+       ON pr.id = j.previous_id
+      AND pr.tenant_id = @tenant_id
+      AND pr.tag_uid = j.tag_uid
+      AND pr.occurred_at >= @lookback_from
+GROUP BY p.tag_uid, p.location_name, j.ctr, j.occurred_at, pr.ctr, pr.occurred_at
+HAVING count(*) FILTER (WHERE p.gap > 0 AND p.gapped) > 0
+ORDER BY largest_gap DESC, counter_gaps DESC, p.tag_uid
 LIMIT @row_limit;
 
 -- name: ListAnomalyPlaqueJumps :many
@@ -410,6 +572,10 @@ WITH jump AS (
       AND t.tag_uid IS NOT NULL
       AND t.tag_uid = ANY (@tag_uids::text[])
       AND t.ctr IS NOT NULL
+      -- HEAD OFFICE'S READ (M17-04 audit round 6), as ListAnomalyPlaques: the gap is the frozen one, and "from" =
+      -- to - gap - 1 is the counter of the plaque's previous accepted read, whoever took it. A branch view reads
+      -- ListAnomalyPlaquesInView; the punch predicate here and on the previous read below is a belt.
+      AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
       AND CASE
               WHEN jsonb_typeof(t.policy_context -> 'tap:ctrGap') = 'number'
               THEN (t.policy_context -> 'tap:ctrGap')::numeric
@@ -430,6 +596,7 @@ WITH jump AS (
               AND q.ctr < j.revealed_ctr
               AND q.occurred_at >= @lookback_from
               AND q.occurred_at <= j.revealed_at
+              AND (sqlc.arg('scope_all')::boolean OR (q.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = q.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
             ORDER BY q.occurred_at DESC, q.ctr DESC
             LIMIT 1
         )                                                          AS previous_id
@@ -492,6 +659,9 @@ WHERE t.tenant_id = @tenant_id
   AND t.occurred_at >= @from_at
   AND t.occurred_at < @to_at
   AND t.site_tenant_id IS NULL
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 GROUP BY t.matched_sid, t.policy_layer
 ORDER BY count(*) DESC, t.matched_sid NULLS FIRST, t.policy_layer NULLS FIRST
 LIMIT @row_limit;
@@ -577,6 +747,9 @@ WITH ordered AS (
       AND (t.location_id IS NOT NULL OR t.site_location_id IS NOT NULL)
       AND t.type IS NOT NULL
       AND NOT t.practice
+      -- The scope (M17-04): the pairs are read among the view's punches alone (before the LIMIT): a branch never
+      -- learns that one of its people tapped beside another branch's person.
+      AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 ), pairs AS (
     SELECT
         least(o.employee_id, o.prev_employee_id)                   AS first_id,
@@ -723,6 +896,7 @@ SELECT
           AND p.employee_id = t.employee_id
           AND p.practice
           AND p.occurred_at > t.occurred_at
+          AND (sqlc.arg('scope_all')::boolean OR p.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
     )                                                              AS was_maskable
 FROM transactions t
 LEFT JOIN LATERAL (
@@ -733,6 +907,9 @@ LEFT JOIN LATERAL (
       AND n.type IS NOT NULL
       AND NOT n.practice
       AND (n.occurred_at, n.id) > (t.occurred_at, t.id)
+      -- THE CHAIN IS THE VIEW'S (M17-04 audit round 4): a branch pairs only the records it shows, so another branch's
+      -- record can neither close a shown check-in nor be timed through one.
+      AND (sqlc.arg('scope_all')::boolean OR n.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
     ORDER BY n.occurred_at, n.id
     LIMIT 1
 ) nx ON true
@@ -750,6 +927,9 @@ WHERE t.tenant_id = @tenant_id
   AND (nx.type IS DISTINCT FROM 'out'
        OR public.tappa_checkout_class(t.occurred_at, false, false, false, nx.occurred_at, nx.business_day_start)
           IS DISTINCT FROM 'closes')
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 ORDER BY t.occurred_at, t.id
 LIMIT @row_limit;
 
@@ -838,6 +1018,9 @@ LEFT JOIN LATERAL (
       AND n.type IS NOT NULL
       AND NOT n.practice
       AND (n.occurred_at, n.id) > (t.occurred_at, t.id)
+      -- THE CHAIN IS THE VIEW'S (M17-04 audit round 4): a branch pairs only the records it shows, so another branch's
+      -- record can neither close a shown check-in nor be timed through one.
+      AND (sqlc.arg('scope_all')::boolean OR n.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
     ORDER BY n.occurred_at, n.id
     LIMIT 1
 ) nx ON true
@@ -858,7 +1041,11 @@ WHERE t.tenant_id = @tenant_id
         AND p.employee_id = t.employee_id
         AND p.practice
         AND p.occurred_at > t.occurred_at
-  );
+        AND (sqlc.arg('scope_all')::boolean OR p.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+  )
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))));
 
 -- name: ListCheckoutsWithoutCheckIn :many
 -- Checkouts in the window with no open check-in for them to close -- the person's previous
@@ -963,6 +1150,8 @@ LEFT JOIN LATERAL (
       AND pv.type IS NOT NULL
       AND NOT pv.practice
       AND (pv.occurred_at, pv.id) < (o.occurred_at, o.id)
+      -- THE CHAIN IS THE VIEW'S (M17-04 audit round 4), as ListOpenCheckIns' nx.
+      AND (sqlc.arg('scope_all')::boolean OR pv.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
     ORDER BY pv.occurred_at DESC, pv.id DESC
     LIMIT 1
 ) p ON true
@@ -978,6 +1167,7 @@ CROSS JOIN LATERAL (
               AND i.type = 'in'
               AND NOT i.practice
               AND (i.occurred_at, i.id) < (o.occurred_at, o.id)
+              AND (sqlc.arg('scope_all')::boolean OR i.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
             ORDER BY i.occurred_at DESC, i.id DESC
             LIMIT 1
         ) >= o.business_day_start, false),
@@ -999,6 +1189,9 @@ WHERE o.tenant_id = @tenant_id
   AND o.employee_id IS NOT NULL
   AND o.business_day_start IS NOT NULL
   AND c.class IN ('other_day', 'orphan')
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR (o.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = o.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 ORDER BY o.occurred_at, o.id
 LIMIT @row_limit;
 
@@ -1025,5 +1218,8 @@ LEFT JOIN employees e
 WHERE a.tenant_id = @tenant_id
   AND a.action = 'employee.deletion_requested'
   AND a.at > now() - make_interval(days => @window_days::int)
+  -- The scope (M17-04): a request names a person; a branch reads its own people's (the home venue), before the
+  -- LIMIT. A request whose person row is gone matches no list and is head office's alone.
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
 ORDER BY a.at DESC, a.id DESC
 LIMIT @row_limit;

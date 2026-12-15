@@ -393,6 +393,14 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 			// set aside inside the transaction (their tables are held -- downTables names them).
 			ecLiftDownRefusals(t, ctx, tx)
 		}
+		if f.n == aNewManagerMigration {
+			// M17-04: 00136's Down (and 00122's after it) refuses while a membership is 'locations' -- every
+			// manager another package's test writes without a mode since 00136. Set aside inside the transaction
+			// (admin_users is held: 00136's Down names it), back with the rollback.
+			if _, err := tx.Exec(ctx, adminScopeSetAsideSQL); err != nil {
+				t.Fatalf("set aside the 'locations' memberships 00136's Down refuses over, inside the transaction: %v", err)
+			}
+		}
 		if f.n != opSuspensionMigration {
 			continue
 		}
@@ -1837,7 +1845,7 @@ func TestOpReadTenantPlaques_MatchesTheTenantsOwnList(t *testing.T) {
 			return err
 		}
 		var e error
-		own, e = store.New(sp).ListTagsForTenant(ctx, f.id)
+		own, e = store.New(sp).ListTagsForTenant(ctx, store.ListTagsForTenantParams{TenantID: f.id, ScopeAll: true})
 		return e
 	}); err != nil {
 		t.Fatalf("the tenant's own list as tappa_app: %v", err)

@@ -345,7 +345,12 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	must(err)
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, log)
 	must(err)
-	panelOptions := append([]handler.AdminAuthOption{handler.IntegrationKeys(apiKeys), handler.OAuthConsent(oauthServer)}, liveQROptions...)
+	panelPrefs, err := adminauth.NewPreferences(data)
+	must(err)
+	managerScopes, err := adminauth.NewScopes(data, trail)
+	must(err)
+	panelOptions := append([]handler.AdminAuthOption{handler.IntegrationKeys(apiKeys), handler.OAuthConsent(oauthServer),
+		handler.PanelPreferences(panelPrefs), handler.ManagerScopes(managerScopes)}, liveQROptions...)
 	panel, err := handler.NewAdminAuth(admins, trail, records, records, reviewer, staff, invites, venues, plaques, entries, rules, ruleWriter, books, accounts, brandReader, brandWriter, nil, resetFlow, cfg, log, panelOptions...)
 	must(err)
 	logos, err := handler.NewBrandLogos(brandReader, panel, tap, log)
@@ -769,4 +774,74 @@ func TestAppRouter_IsTheOnlyComposition(t *testing.T) {
 	if len(composes[0].call.Args) != len(params) {
 		t.Errorf("run() passes appRouter %d argument(s) for %d parameter(s)", len(composes[0].call.Args), len(params))
 	}
+}
+
+// TestRouteInventory_EveryPanelRouteIsInExactlyOneClass is M17-04's route inventory (docs/plan/m17-ik.md M17-04, ADR
+// 0052 Ç1), over the router run() serves with every optional surface configured: every GET and POST the panel
+// mounts behind a session is in exactly one of the inventory's three classes (head-office, scoped, free --
+// internal/handler scope.go), and every inventory entry is a route the panel really mounts. The panel's routes
+// that run before a session (sign-in, sign-out, the e-mailed links' landings) are named here, each with its reason: the scope gate is not on
+// their chain because there is no manager to scope. A route in neither list is red, and so is a stale entry.
+// internal/handler TestScopeGate_RefusesWhatItsClassRefuses measures that the gate refuses an unclassified route
+// for everybody.
+func TestRouteInventory_EveryPanelRouteIsInExactlyOneClass(t *testing.T) {
+	beforeSession := map[string]string{
+		"GET /admin/login": "sign-in", "POST /admin/login": "sign-in",
+		"GET /admin/login/choose": "sign-in", "POST /admin/login/choose": "sign-in",
+		"POST /admin/logout": "sign-out",
+		// The e-mailed links' landings (M14-18, M14-22, T173): a cookie and a redirect, no session read.
+		"GET /admin/verify-email": "a link's landing", "GET /admin/link-businesses": "a link's landing",
+		"GET /admin/change-email": "a link's landing",
+	}
+	cfg := walkConfig(t, true)
+	f := buildAppFeatures(t, cfg, true)
+	inventory := handler.PanelRouteInventory()
+	// The panel's own routes, and the business's logo the panel's chrome draws (the logos feature mounts it behind
+	// the panel's Protect chain, the scope gate included).
+	r := chi.NewRouter()
+	mounted := 0
+	for _, feat := range f.named() {
+		if feat.name == "panel" || feat.name == "logos" {
+			feat.m.Mount(r)
+			mounted++
+		}
+	}
+	if mounted != 2 {
+		t.Fatal("PREMISE: the walk's features have no panel or no logos")
+	}
+	counts := map[string]int{}
+	walked := map[string]bool{}
+	for _, mr := range walkOf(t, r) {
+		if !strings.HasPrefix(mr, "GET ") && !strings.HasPrefix(mr, "POST ") || strings.HasPrefix(mr, "GET /t/") {
+			continue // the tap screen's logo route is the tap's chain, not the panel's
+		}
+		walked[mr] = true
+		class, classified := inventory[mr]
+		_, before := beforeSession[mr]
+		switch {
+		case classified && before:
+			t.Errorf("%s is both in the inventory (%s) and named as a route before a session", mr, class)
+		case classified:
+			counts[class]++
+		case before:
+			counts["before a session"]++
+		default:
+			t.Errorf("%s is a panel route in no class of the scope inventory (internal/handler scope.go routeScopes)", mr)
+		}
+	}
+	for mr := range inventory {
+		if !walked[mr] {
+			t.Errorf("the inventory names %s, which the panel does not mount", mr)
+		}
+	}
+	for mr := range beforeSession {
+		if !walked[mr] {
+			t.Errorf("the route before a session %s is not mounted", mr)
+		}
+	}
+	if counts["head-office"] < 20 || counts["scoped"] < 10 || counts["free"] < 5 {
+		t.Fatalf("classes %v: the panel's routes were not walked", counts)
+	}
+	t.Logf("panel routes: head-office %d · scoped %d · free %d · before a session %d",
+		counts["head-office"], counts["scoped"], counts["free"], counts["before a session"])
 }

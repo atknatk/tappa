@@ -92,15 +92,17 @@ func (r scopeRow) Scan(dest ...any) error {
 	if r.db.scope.err != nil {
 		return r.db.scope.err
 	}
-	if len(dest) != 2 {
-		return errors.New("scopeRow: ReadAdminScope no longer returns two columns")
+	if len(dest) != 3 {
+		return errors.New("scopeRow: ReadAdminScope no longer returns three columns")
 	}
 	mode := r.db.scope.mode
 	if mode == "" {
 		mode = "all"
 	}
-	*dest[0].(*string) = mode
-	*dest[1].(*[]uuid.UUID) = r.db.scope.locations
+	// M17-04: the role comes with the scope, from the same row -- the session's role, as the database holds it.
+	*dest[0].(*string) = r.db.role
+	*dest[1].(*string) = mode
+	*dest[2].(*[]uuid.UUID) = r.db.scope.locations
 	return nil
 }
 

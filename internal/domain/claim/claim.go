@@ -56,6 +56,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -324,10 +325,13 @@ func shiftOf(start, end pgtype.Time, overnight bool, zone string) *tap.Shift {
 	}
 }
 
-// readChain reads the person's chain in [from, to] and the record right before it.
-func readChain(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, from, to time.Time) (Chain, error) {
+// readChain reads the person's chain in [from, to] and the record right before it, of the records the view shows:
+// every judgement reads the whole business's (permission.ViewAll); only a branch's claim focus reads its own (M17-04
+// audit round 5: the neighbours it draws).
+func readChain(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, from, to time.Time, view permission.View) (Chain, error) {
 	rows, err := q.ListPunchClaimChain(ctx, store.ListPunchClaimChainParams{
 		TenantID: tenantID, EmployeeID: employeeID, FromAt: from, ToAt: to, RowLimit: chainRowLimit,
+		ScopeAll: view.All(), ScopeLocations: view.Locations(),
 	})
 	if err != nil {
 		return Chain{}, fmt.Errorf("read the chain: %w", err)
@@ -354,8 +358,8 @@ func readChain(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.
 
 // chainAround is the chain a claim on the record at `at` is judged on: the anchor's business day and
 // the 18 hours on either side (WindowOf and Closes read nothing further).
-func chainAround(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, at time.Time) (Chain, error) {
-	return readChain(ctx, q, tenantID, employeeID, at.Add(-chainBefore), at.Add(tap.StaleOpenIn))
+func chainAround(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, at time.Time, view permission.View) (Chain, error) {
+	return readChain(ctx, q, tenantID, employeeID, at.Add(-chainBefore), at.Add(tap.StaleOpenIn), view)
 }
 
 // pgCode is the SQLSTATE and constraint of a database error, or "".

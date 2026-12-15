@@ -28,6 +28,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // tsWeek is the period the cases read: Monday 2 November 2026 to Sunday 8 November, inclusive.
@@ -445,7 +446,7 @@ func TestTimesheets_TheWeekIsThePanelReportsWeek(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := reader.Hours(w.ctx, w.kf.id, ledger.ReportFilter{Day: ledger.Date{Year: 2026, Month: time.November, Day: 5}})
+	report, err := reader.Hours(w.ctx, w.kf.id, ledger.ReportFilter{View: permission.ViewAll(), Day: ledger.Date{Year: 2026, Month: time.November, Day: 5}})
 	if err != nil {
 		t.Fatal(err)
 	}

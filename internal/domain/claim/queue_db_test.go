@@ -17,6 +17,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -117,7 +118,7 @@ func TestClaimQueueDB_ListsTheUndecidedClaimsOfThisBusinessOldestFirst(t *testin
 	if _, err := w.decide(b.ID, Rejected, nil, false); err != nil {
 		t.Fatal(err)
 	}
-	q, err := reader.Claims(w.ctx, w.tenant)
+	q, err := reader.Claims(w.ctx, w.tenant, permission.ViewAll())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +140,7 @@ func TestClaimQueueDB_ListsTheUndecidedClaimsOfThisBusinessOldestFirst(t *testin
 			t.Error("another business's claim is on this business's queue")
 		}
 	}
-	oq, err := reader.Claims(w.ctx, other.tenant)
+	oq, err := reader.Claims(w.ctx, other.tenant, permission.ViewAll())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +173,7 @@ func TestAnomaliesDB_TheClaimPendingMarkIsBoundByTheRecordsIDNotItsTime(t *testi
 	if _, err := w.decide(rejected.ID, Rejected, nil, false); err != nil {
 		t.Fatal(err)
 	}
-	screen, err := reader.Anomalies(w.ctx, w.tenant, ledger.ReportFilter{Day: ledger.Date{Year: w.monday.Year(), Month: w.monday.Month(), Day: w.monday.Day()}})
+	screen, err := reader.Anomalies(w.ctx, w.tenant, ledger.ReportFilter{View: permission.ViewAll(), Day: ledger.Date{Year: w.monday.Year(), Month: w.monday.Month(), Day: w.monday.Day()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +220,7 @@ func TestPendingDB_TheClaimCountIsThisBusinesssOwn(t *testing.T) {
 	}
 	count := func(tenant uuid.UUID) ledger.ClaimCount {
 		t.Helper()
-		p, err := reader.Pending(w.ctx, tenant, ledger.ChannelsBoth)
+		p, err := reader.Pending(w.ctx, tenant, ledger.ChannelsBoth, permission.ViewAll())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -287,7 +288,7 @@ func TestPendingDB_TheClaimCountStopsAtItsCap(t *testing.T) {
 		at := w.at(0, 9, 0).Add(time.Duration(i) * time.Minute)
 		w.claimDirect(w.rowWith("in", at, "nfc", nil), KindOut, at.Add(30*time.Second))
 	}
-	p, err := reader.Pending(w.ctx, w.tenant, ledger.ChannelsBoth)
+	p, err := reader.Pending(w.ctx, w.tenant, ledger.ChannelsBoth, permission.ViewAll())
 	if err != nil {
 		t.Fatal(err)
 	}

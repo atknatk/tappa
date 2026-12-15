@@ -703,13 +703,17 @@ SELECT l.id, l.name, l.static_ips, l.gps_lat, l.gps_lng,
            AND d.location_id = l.id) AS department_count
 FROM locations l
 WHERE l.tenant_id = $1
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager's venues are the request's view -- before the LIMIT.
+  AND ($2::boolean OR l.id = ANY($3::uuid[]))
 ORDER BY l.name, l.id
-LIMIT $2
+LIMIT $4
 `
 
 type ListPanelLocationsParams struct {
-	TenantID uuid.UUID
-	RowLimit int32
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	RowLimit       int32
 }
 
 type ListPanelLocationsRow struct {
@@ -781,7 +785,12 @@ type ListPanelLocationsRow struct {
 // bound rests on, and it does not move.) The bound below is therefore a CEILING that says
 // so when it is reached, not a pager.
 func (q *Queries) ListPanelLocations(ctx context.Context, arg ListPanelLocationsParams) ([]ListPanelLocationsRow, error) {
-	rows, err := q.db.Query(ctx, listPanelLocations, arg.TenantID, arg.RowLimit)
+	rows, err := q.db.Query(ctx, listPanelLocations,
+		arg.TenantID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

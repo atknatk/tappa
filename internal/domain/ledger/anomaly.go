@@ -80,6 +80,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -539,9 +540,11 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 		}
 
 		signals, err := q.CountAnomalySignals(ctx, store.CountAnomalySignalsParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
+			TenantID:       tenantID,
+			FromAt:         period.From,
+			ToAt:           period.To,
 		})
 		if err != nil {
 			return fmt.Errorf("count anomaly signals: %w", err)
@@ -566,10 +569,12 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 		}
 
 		people, err := q.ListAnomalyPeople(ctx, store.ListAnomalyPeopleParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
-			RowLimit: anomalyReadLimit(),
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
+			TenantID:       tenantID,
+			FromAt:         period.From,
+			ToAt:           period.To,
+			RowLimit:       anomalyReadLimit(),
 		})
 		if err != nil {
 			return fmt.Errorf("list anomaly people: %w", err)
@@ -592,10 +597,12 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 		}
 
 		venues, err := q.ListAnomalyVenues(ctx, store.ListAnomalyVenuesParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
-			RowLimit: anomalyReadLimit(),
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
+			TenantID:       tenantID,
+			FromAt:         period.From,
+			ToAt:           period.To,
+			RowLimit:       anomalyReadLimit(),
 		})
 		if err != nil {
 			return fmt.Errorf("list anomaly venues: %w", err)
@@ -620,63 +627,82 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 			})
 		}
 
-		plaques, err := q.ListAnomalyPlaques(ctx, store.ListAnomalyPlaquesParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
-			RowLimit: anomalyReadLimit(),
-		})
-		if err != nil {
-			return fmt.Errorf("list anomaly plaques: %w", err)
-		}
-		plaques, body.MorePlaques = trimAnomalyRows(plaques)
-		body.Plaques = make([]AnomalyPlaque, 0, len(plaques))
-		for _, p := range plaques {
-			body.Plaques = append(body.Plaques, AnomalyPlaque{
-				TagUID:       deref(p.TagUid),
-				LocationName: deref(p.LocationName),
-				Records:      int(p.Records),
-				CounterGaps:  int(p.CounterGaps),
-				LargestGap:   int(p.LargestGap),
+		// A BRANCH VIEW'S PLAQUE ROWS ARE ITS OWN COUNTERS' (M17-04 audit round 6): the gap a record carries was frozen
+		// against the plaque's last accepted read, which can be another branch's person's -- "from" would be that hidden
+		// read's counter. The branch reads its rows and jumps in one statement from its own consecutive counters
+		// (readViewPlaques); head office reads the frozen gaps, as before.
+		if !f.View.All() {
+			body.Plaques, body.MorePlaques, err = readViewPlaques(ctx, q, tenantID, f.View, period)
+			if err != nil {
+				return err
+			}
+		} else {
+			plaques, err := q.ListAnomalyPlaques(ctx, store.ListAnomalyPlaquesParams{
+				ScopeAll:       f.View.All(),
+				ScopeLocations: f.View.Locations(),
+				TenantID:       tenantID,
+				FromAt:         period.From,
+				ToAt:           period.To,
+				RowLimit:       anomalyReadLimit(),
 			})
-		}
-		// M11 API-1c: the gaps a holding peer's staff revealed on THIS business's plaques (K-1i,
-		// from the projection -- ADR 0027 §9). Added to the plaque's own row; a business in no
-		// holding reads an empty list and the listing above is unchanged.
-		sitePlaques, err := q.ListSitePlaqueGaps(ctx, store.ListSitePlaqueGapsParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
-			RowLimit: anomalyReadLimit(),
-		})
-		if err != nil {
-			return fmt.Errorf("list the site's plaque gaps: %w", err)
-		}
-		var moreSite bool
-		sitePlaques, moreSite = trimAnomalyRows(sitePlaques)
-		if len(sitePlaques) > 0 {
-			body.Plaques, body.MorePlaques = mergeSitePlaques(body.Plaques, sitePlaques, body.MorePlaques || moreSite)
-		}
+			if err != nil {
+				return fmt.Errorf("list anomaly plaques: %w", err)
+			}
+			plaques, body.MorePlaques = trimAnomalyRows(plaques)
+			body.Plaques = make([]AnomalyPlaque, 0, len(plaques))
+			for _, p := range plaques {
+				body.Plaques = append(body.Plaques, AnomalyPlaque{
+					TagUID:       deref(p.TagUid),
+					LocationName: deref(p.LocationName),
+					Records:      int(p.Records),
+					CounterGaps:  int(p.CounterGaps),
+					LargestGap:   int(p.LargestGap),
+				})
+			}
+			// M11 API-1c: the gaps a holding peer's staff revealed on THIS business's plaques (K-1i,
+			// from the projection -- ADR 0027 §9). Added to the plaque's own row; a business in no
+			// holding reads an empty list and the listing above is unchanged.
+			// THE HOLDING'S READS ARE HEAD OFFICE'S (M17-04, ADR 0052 Ç1 and #22 -> (a)): a branch manager's view
+			// reads no peer's punch -- the site projection is the holding's surface, and no branch scope contains it.
+			sitePlaques, err := holdingRows(f.View, func() ([]store.ListSitePlaqueGapsRow, error) {
+				return q.ListSitePlaqueGaps(ctx, store.ListSitePlaqueGapsParams{
+					TenantID: tenantID,
+					FromAt:   period.From,
+					ToAt:     period.To,
+					RowLimit: anomalyReadLimit(),
+				})
+			})
+			if err != nil {
+				return fmt.Errorf("list the site's plaque gaps: %w", err)
+			}
+			var moreSite bool
+			sitePlaques, moreSite = trimAnomalyRows(sitePlaques)
+			if len(sitePlaques) > 0 {
+				body.Plaques, body.MorePlaques = mergeSitePlaques(body.Plaques, sitePlaques, body.MorePlaques || moreSite)
+			}
 
-		// M12-24: the counters around each listed plaque's largest gap, in a savepoint -- a failed
-		// read leaves the gap list standing and says "could not be read" for the counters.
-		if len(body.Plaques) > 0 {
-			if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
-				return readPlaqueJumps(ctx, q, tenantID, period, body.Plaques)
-			}); err != nil {
-				for i := range body.Plaques {
-					body.Plaques[i].JumpState, body.Plaques[i].JumpFrom, body.Plaques[i].JumpTo = CounterJumpFailed, 0, 0
-					body.Plaques[i].JumpAt, body.Plaques[i].JumpPreviousAt = time.Time{}, nil
+			// M12-24: the counters around each listed plaque's largest gap, in a savepoint -- a failed
+			// read leaves the gap list standing and says "could not be read" for the counters.
+			if len(body.Plaques) > 0 {
+				if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
+					return readPlaqueJumps(ctx, q, tenantID, f.View, period, body.Plaques)
+				}); err != nil {
+					for i := range body.Plaques {
+						body.Plaques[i].JumpState, body.Plaques[i].JumpFrom, body.Plaques[i].JumpTo = CounterJumpFailed, 0, 0
+						body.Plaques[i].JumpAt, body.Plaques[i].JumpPreviousAt = time.Time{}, nil
+					}
+					r.log.Error("ledger: could not read the plaque counters around the largest gaps; the gap list "+
+						"stands without them", "err", err, "tenant_id", tenantID)
 				}
-				r.log.Error("ledger: could not read the plaque counters around the largest gaps; the gap list "+
-					"stands without them", "err", err, "tenant_id", tenantID)
 			}
 		}
 
 		pairs, err := q.ListTapsTakenTogether(ctx, store.ListTapsTakenTogetherParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
+			TenantID:       tenantID,
+			FromAt:         period.From,
+			ToAt:           period.To,
 			// THE RESOLVED ZONE'S NAME, NOT THE STORED ONE. loadZone has already
 			// fallen back to UTC if the tenant's string does not load, and passing the
 			// unresolved string would let Postgres bucket days in a zone Go refused --
@@ -711,10 +737,12 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 		}
 
 		open, err := q.ListOpenCheckIns(ctx, store.ListOpenCheckInsParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
-			RowLimit: anomalyReadLimit(),
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
+			TenantID:       tenantID,
+			FromAt:         period.From,
+			ToAt:           period.To,
+			RowLimit:       anomalyReadLimit(),
 		})
 		if err != nil {
 			return fmt.Errorf("list open check-ins: %w", err)
@@ -736,10 +764,12 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 		// for them to close (ADR 0032 §A.6, (b) and (c); never (d) or (e)). The open list's
 		// shape: the window, the cap read one past, oldest first.
 		inMissing, err := q.ListCheckoutsWithoutCheckIn(ctx, store.ListCheckoutsWithoutCheckInParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
-			RowLimit: anomalyReadLimit(),
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
+			TenantID:       tenantID,
+			FromAt:         period.From,
+			ToAt:           period.To,
+			RowLimit:       anomalyReadLimit(),
 		})
 		if err != nil {
 			return fmt.Errorf("list checkouts without a check-in: %w", err)
@@ -804,11 +834,13 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 
 		// M11 API-1c: this business's lost plaques a holding peer's staff touched (ADR 0027 §9),
 		// by the server's clock. A business in no holding reads an empty list.
-		lost, err := q.ListSiteLostPlaqueAlerts(ctx, store.ListSiteLostPlaqueAlertsParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
-			RowLimit: anomalyReadLimit(),
+		lost, err := holdingRows(f.View, func() ([]store.ListSiteLostPlaqueAlertsRow, error) {
+			return q.ListSiteLostPlaqueAlerts(ctx, store.ListSiteLostPlaqueAlertsParams{
+				TenantID: tenantID,
+				FromAt:   period.From,
+				ToAt:     period.To,
+				RowLimit: anomalyReadLimit(),
+			})
 		})
 		if err != nil {
 			return fmt.Errorf("list the site's lost plaque alerts: %w", err)
@@ -825,9 +857,11 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 		}
 
 		masked, err := q.CountMaskedOpenCheckIns(ctx, store.CountMaskedOpenCheckInsParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
+			TenantID:       tenantID,
+			FromAt:         period.From,
+			ToAt:           period.To,
 		})
 		if err != nil {
 			return fmt.Errorf("count masked open check-ins: %w", err)
@@ -838,10 +872,12 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 		}
 
 		rules, err := q.ListAnomalyPolicySids(ctx, store.ListAnomalyPolicySidsParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
-			RowLimit: anomalyReadLimit(),
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
+			TenantID:       tenantID,
+			FromAt:         period.From,
+			ToAt:           period.To,
+			RowLimit:       anomalyReadLimit(),
 		})
 		if err != nil {
 			return fmt.Errorf("list anomaly policy sids: %w", err)
@@ -865,9 +901,11 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 		// M16-37: the deletion requests of the last 90 days, from the trail. A failed read fails the
 		// screen with the rest (§4.6): an empty list would say "nobody asked".
 		deletions, err := q.ListRecentDeletionRequests(ctx, store.ListRecentDeletionRequestsParams{
-			TenantID:   tenantID,
-			WindowDays: DeletionRequestWindow,
-			RowLimit:   anomalyReadLimit(),
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
+			TenantID:       tenantID,
+			WindowDays:     DeletionRequestWindow,
+			RowLimit:       anomalyReadLimit(),
 		})
 		if err != nil {
 			return fmt.Errorf("list recent deletion requests: %w", err)
@@ -896,18 +934,21 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 // ListAnomalyPlaqueJumps. A row of this business's own records whose gap is the row's
 // LargestGap is CounterJumpRead; a row with none -- or with a smaller one, because the
 // projection's gap (a holding peer's tap on this plaque) is the larger -- is
-// CounterJumpElsewhere. The previous read's time is kept only when its counter IS JumpFrom.
-func readPlaqueJumps(ctx context.Context, q *store.Queries, tenantID uuid.UUID, period Period, plaques []AnomalyPlaque) error {
+// CounterJumpElsewhere. The previous read's time is kept only when its counter IS JumpFrom. Head office's: a branch
+// view reads readViewPlaques instead (M17-04 audit round 6), and the statement's punch predicate is a belt.
+func readPlaqueJumps(ctx context.Context, q *store.Queries, tenantID uuid.UUID, view permission.View, period Period, plaques []AnomalyPlaque) error {
 	uids := make([]string, 0, len(plaques))
 	for _, p := range plaques {
 		uids = append(uids, p.TagUID)
 	}
 	rows, err := q.ListAnomalyPlaqueJumps(ctx, store.ListAnomalyPlaqueJumpsParams{
-		TenantID:     tenantID,
-		LookbackFrom: period.From.Add(-CounterJumpLookback),
-		FromAt:       period.From,
-		ToAt:         period.To,
-		TagUids:      uids,
+		TenantID:       tenantID,
+		ScopeAll:       view.All(),
+		ScopeLocations: view.Locations(),
+		LookbackFrom:   period.From.Add(-CounterJumpLookback),
+		FromAt:         period.From,
+		ToAt:           period.To,
+		TagUids:        uids,
 	})
 	if err != nil {
 		return fmt.Errorf("list the plaque counters around the largest gaps: %w", err)
@@ -934,6 +975,53 @@ func readPlaqueJumps(ctx context.Context, q *store.Queries, tenantID uuid.UUID, 
 		}
 	}
 	return nil
+}
+
+// readViewPlaques is a branch view's plaque rows (M17-04 audit rounds 6-9, ListAnomalyPlaquesInView): a row stands
+// when a read with a view gap was taken by a person whose punches in the view carry a frozen gap in the period -- the
+// bit ListAnomalyPeople's counter_gaps already gives the branch (below People's AnomalyRowCap; past it the row can name a
+// person the page does not list -- the same person x week class as residual (e), see the SQL header), never a
+// per-plaque one; every number -- the gaps, the largest, the jump, its "from" -- comes from the view's own verified
+// reads: a read's gap is its counter less the view's previous verified read's less one. A read the view does not show
+// reads as a page nobody posted. The earlier read's time is head office's rule over the view: printed only when the
+// latest earlier read by declared time IS "from".
+// No holding peer's gap is merged (the projection is head office's).
+func readViewPlaques(ctx context.Context, q *store.Queries, tenantID uuid.UUID, view permission.View, period Period) ([]AnomalyPlaque, bool, error) {
+	rows, err := q.ListAnomalyPlaquesInView(ctx, store.ListAnomalyPlaquesInViewParams{
+		TenantID:       tenantID,
+		ScopeAll:       view.All(),
+		ScopeLocations: view.Locations(),
+		LookbackFrom:   period.From.Add(-CounterJumpLookback),
+		FromAt:         period.From,
+		ToAt:           period.To,
+		RowLimit:       anomalyReadLimit(),
+	})
+	if err != nil {
+		return nil, false, fmt.Errorf("list the view's anomaly plaques: %w", err)
+	}
+	rows, more := trimAnomalyRows(rows)
+	out := make([]AnomalyPlaque, 0, len(rows))
+	for _, r := range rows {
+		p := AnomalyPlaque{
+			TagUID:       deref(r.TagUid),
+			LocationName: deref(r.LocationName),
+			Records:      int(r.Records),
+			CounterGaps:  int(r.CounterGaps),
+			LargestGap:   int(r.LargestGap),
+		}
+		// The statement joins every row to its jump, so it is there; were it missing the screen claims nothing
+		// (CounterJumpNotRead) rather than "elsewhere", which names a holding peer.
+		if r.RevealedCtr != nil {
+			p.JumpState, p.JumpTo, p.JumpAt = CounterJumpRead, int(*r.RevealedCtr), r.RevealedAt
+			p.JumpFrom = p.JumpTo - p.LargestGap - 1
+			if r.PreviousCtr != nil && r.PreviousAt != nil && int(*r.PreviousCtr) == p.JumpFrom {
+				when := *r.PreviousAt
+				p.JumpPreviousAt = &when
+			}
+		}
+		out = append(out, p)
+	}
+	return out, more, nil
 }
 
 // togetherOn maps a pair's local days onto the week: one boolean per Period.DayLabels entry.
@@ -1089,7 +1177,7 @@ type LeftOpen struct {
 }
 
 // leftOpenAt counts yesterday's open check-ins as of now, in zone.
-func leftOpenAt(ctx context.Context, q *store.Queries, tenantID uuid.UUID, now time.Time, zone *time.Location) (LeftOpen, error) {
+func leftOpenAt(ctx context.Context, q *store.Queries, tenantID uuid.UUID, view permission.View, now time.Time, zone *time.Location) (LeftOpen, error) {
 	if zone == nil {
 		zone = time.UTC
 	}
@@ -1098,10 +1186,12 @@ func leftOpenAt(ctx context.Context, q *store.Queries, tenantID uuid.UUID, now t
 	// AddDate, not -24h: a DST day is 23 or 25 hours long.
 	yesterday := today.AddDate(0, 0, -1)
 	rows, err := q.ListOpenCheckIns(ctx, store.ListOpenCheckInsParams{
-		TenantID: tenantID,
-		FromAt:   yesterday,
-		ToAt:     today,
-		RowLimit: anomalyReadLimit(),
+		TenantID:       tenantID,
+		FromAt:         yesterday,
+		ToAt:           today,
+		RowLimit:       anomalyReadLimit(),
+		ScopeAll:       view.All(),
+		ScopeLocations: view.Locations(),
 	})
 	if err != nil {
 		return LeftOpen{}, fmt.Errorf("list yesterday's open check-ins: %w", err)

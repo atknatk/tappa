@@ -187,8 +187,8 @@ func (h *liveHarness) approve(t *testing.T, tenantID uuid.UUID, txn any) {
 	release := holdPanelTablesLock(t)
 	defer release()
 	if _, err := h.owner.Exec(context.Background(),
-		`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
-		 VALUES ($1, $2, 'm16-21 manager', $3, $4, 'manager', 'active')`,
+		`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status, scope_mode)
+		 VALUES ($1, $2, 'm16-21 manager', $3, $4, 'manager', 'active', 'all')`,
 		admin, tenantID, "m1621-"+uuid.NewString()+"@iso.example", fixtures.UnusablePasswordHash); err != nil {
 		t.Fatalf("a manager: %v", err)
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -56,7 +57,8 @@ type ClaimQueue struct {
 }
 
 // Claims reads the undecided claims, oldest first, with the tenant's zone from the same snapshot.
-func (r *Reader) Claims(ctx context.Context, tenantID uuid.UUID) (ClaimQueue, error) {
+// The view (M17-04) filters the list inside its statement, before the LIMIT.
+func (r *Reader) Claims(ctx context.Context, tenantID uuid.UUID, view permission.View) (ClaimQueue, error) {
 	var out ClaimQueue
 	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
@@ -64,7 +66,9 @@ func (r *Reader) Claims(ctx context.Context, tenantID uuid.UUID) (ClaimQueue, er
 		if err != nil {
 			return fmt.Errorf("load tenant clock: %w", err)
 		}
-		rows, err := q.ListPendingPunchClaims(ctx, store.ListPendingPunchClaimsParams{TenantID: tenantID, RowLimit: ClaimQueueCap + 1})
+		rows, err := q.ListPendingPunchClaims(ctx, store.ListPendingPunchClaimsParams{
+			TenantID: tenantID, RowLimit: ClaimQueueCap + 1, ScopeAll: view.All(), ScopeLocations: view.Locations(),
+		})
 		if err != nil {
 			return fmt.Errorf("list pending punch claims: %w", err)
 		}

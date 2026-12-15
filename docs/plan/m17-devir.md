@@ -18,10 +18,10 @@
 
 - Dal: **`claude/ecstatic-goodall-u9wq6y`**. `main`'e birleştirme yok: `main` üretime deploy eder ve birleştirme kullanıcının
   deploy kararıdır (CLAUDE.md §10).
-- **Faz A** (14 kart): done 01, 03, 05, 08, 09, 10, 49, 50, 51 (2026-12-14) · deferred 02 · kalan yürütme sırası **04 → 07 → 06 → 11**.
+- **Faz A** (14 kart): done 01, 03, 05, 08, 09, 10, 49, 50, 51 (2026-12-14), 04 (2026-12-15) · deferred 02 · kalan yürütme sırası **07 → 06 → 11**.
 - **Yayın engeli (kalktı, 2026-12-14):** M17-49 ile M17-50 aynı deploy'da çıkar — ikisi de bu dalda done.
 - **Bloklayanlar:**
-  - Q84 (ops kararı) → M17-04;
+  - ~~Q84 (ops kararı) → M17-04~~ cevaplandı (a), M17-04 done; betik değişikliği (`ops/tappa-scoped-access`) ve üretim ölçümü kullanıcıda;
   - M17-02 (üretimde salt okuma ölçümü; kullanıcı koşar) → Faz A `main`'den önce;
   - Q79 (veri sahipliği D1–D6) → Faz F; Q63 → M17-18; Q64 → M17-33/37; Q69 → M17-24/38; Q70 → M17-22; Q73, Q74 → M17-32;
     Q76 → M17-29; Q77 → M17-21. Q68 bloklamaz (M17-04 öneriyle ilerler). Q71, Q72 M17 dışı.

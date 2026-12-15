@@ -43,6 +43,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // manualFixture is one tenant with a venue, a department and an employee, plus a
@@ -638,7 +639,7 @@ func TestManualDB_ClosesTheOpenEntryQ18SaysNobodyWillCloseForYou(t *testing.T) {
 	if _, err := f.recorder.Record(context.Background(), f.entry(in.UTC(), manual.In)); err != nil {
 		t.Fatalf("recording the check-in: %v", err)
 	}
-	before, err := reader.Hours(context.Background(), f.tenantID, ledger.ReportFilter{Day: day})
+	before, err := reader.Hours(context.Background(), f.tenantID, ledger.ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatalf("reading the report: %v", err)
 	}
@@ -657,7 +658,7 @@ func TestManualDB_ClosesTheOpenEntryQ18SaysNobodyWillCloseForYou(t *testing.T) {
 	if _, err := f.recorder.Record(context.Background(), f.entry(out.UTC(), manual.Out)); err != nil {
 		t.Fatalf("recording the checkout: %v", err)
 	}
-	after, err := reader.Hours(context.Background(), f.tenantID, ledger.ReportFilter{Day: day})
+	after, err := reader.Hours(context.Background(), f.tenantID, ledger.ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatalf("re-reading the report: %v", err)
 	}

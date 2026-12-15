@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -25,6 +26,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/claim"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
 
@@ -32,6 +34,18 @@ import (
 type fakeClaim struct {
 	in    claim.Inspection
 	shift *tap.Shift
+	// venue is the claim's branch for a view (uuid.Nil: panelTestLocation) -- the domain's punch rule, reduced to
+	// one venue.
+	venue uuid.UUID
+}
+
+// shownIn is the fake's view filter: the claim's venue is in the view.
+func (c *fakeClaim) shownIn(view permission.View) bool {
+	v := c.venue
+	if v == uuid.Nil {
+		v = panelTestLocation
+	}
+	return view.Shows(v)
 }
 
 // fakeClaimQueue is the claim service and the list in one value.
@@ -45,6 +59,11 @@ type fakeClaimQueue struct {
 	err      error // returned by Decide instead of judging, when set
 	listErr  error
 	inspects int
+	views    []permission.View // the view each InspectIn was asked in
+	seen     seenViews
+	// decideIn, when set, is the decider's view the domain's Decide reads from the admin's row: a claim it does not
+	// show is ErrUnknownClaim, as for an id that does not exist (TestDecideDB_AnotherBranchsClaimIsUnknown).
+	decideIn *permission.View
 }
 
 func newFakeClaimQueue(zone *time.Location, cs ...*fakeClaim) *fakeClaimQueue {
@@ -60,7 +79,8 @@ func (f *fakeClaimQueue) find(id uuid.UUID) *fakeClaim {
 	return nil
 }
 
-func (f *fakeClaimQueue) Claims(_ context.Context, tenantID uuid.UUID) (ledger.ClaimQueue, error) {
+func (f *fakeClaimQueue) Claims(_ context.Context, tenantID uuid.UUID, view permission.View) (ledger.ClaimQueue, error) {
+	f.seen.add("claim queue", view)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.listErr != nil {
@@ -71,7 +91,7 @@ func (f *fakeClaimQueue) Claims(_ context.Context, tenantID uuid.UUID) (ledger.C
 		return q, nil
 	}
 	for _, c := range f.claims {
-		if _, ok := f.decided[c.in.ClaimID]; ok {
+		if _, ok := f.decided[c.in.ClaimID]; ok || !c.shownIn(view) {
 			continue
 		}
 		q.Claims = append(q.Claims, ledger.PendingClaim{ID: c.in.ClaimID, EmployeeID: c.in.EmployeeID, EmployeeName: "Ahmet Demir",
@@ -80,12 +100,13 @@ func (f *fakeClaimQueue) Claims(_ context.Context, tenantID uuid.UUID) (ledger.C
 	return q, nil
 }
 
-func (f *fakeClaimQueue) Inspect(_ context.Context, tenantID, claimID uuid.UUID, at *time.Time) (claim.Inspection, error) {
+func (f *fakeClaimQueue) InspectIn(_ context.Context, tenantID, claimID uuid.UUID, view permission.View, at *time.Time) (claim.Inspection, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.inspects++
+	f.views = append(f.views, view)
 	c := f.find(claimID)
-	if c == nil || tenantID != panelTestTenant {
+	if c == nil || tenantID != panelTestTenant || !c.shownIn(view) {
 		return claim.Inspection{}, claim.ErrUnknownClaim
 	}
 	in := c.in
@@ -110,7 +131,7 @@ func (f *fakeClaimQueue) Decide(_ context.Context, d claim.Decision) (claim.Deci
 		return claim.Decided{}, f.err
 	}
 	c := f.find(d.ClaimID)
-	if c == nil || d.TenantID != panelTestTenant {
+	if c == nil || d.TenantID != panelTestTenant || (f.decideIn != nil && !c.shownIn(*f.decideIn)) {
 		return claim.Decided{}, claim.ErrUnknownClaim
 	}
 	if _, ok := f.decided[d.ClaimID]; ok {
@@ -145,10 +166,11 @@ func claimPanel(t *testing.T, admins *fakeAdmins, claims *fakeClaimQueue) *brows
 	return claimPanelWith(t, admins, claims, newFakeLedger())
 }
 
-// claimPanelWith is claimPanel over a ledger the caller set up (the badge's counts).
-func claimPanelWith(t *testing.T, admins *fakeAdmins, claims *fakeClaimQueue, records *fakeLedger) *browser {
+// claimPanelWith is claimPanel over a ledger the caller set up (the badge's counts), and any further options (a
+// branch manager's selected branch).
+func claimPanelWith(t *testing.T, admins *fakeAdmins, claims *fakeClaimQueue, records *fakeLedger, more ...AdminAuthOption) *browser {
 	t.Helper()
-	opts := []AdminAuthOption{}
+	opts := append([]AdminAuthOption{}, more...)
 	if claims != nil {
 		opts = append(opts, PunchClaims(claims, claims))
 	}
@@ -483,6 +505,45 @@ func TestClaimQueue_TheNextRecordIsNoneWithin18Hours(t *testing.T) {
 	page := htmlOf(t, b.do(http.MethodGet, claimsHref, nil))
 	if !strings.Contains(page, "none within 18 h") {
 		t.Error("an absent next record does not say how far the read looked")
+	}
+}
+
+// TestClaimFocus_ABranchViewHidesTheOffer (M17-04 audit rounds 3 and 5): whether the form offered a time depended on
+// the window at the claim's sending, over the person's whole chain, so in a branch's view neither the offer nor
+// "Default not changed" is drawn; in head office's both are (CONTROL).
+func TestClaimFocus_ABranchViewHidesTheOffer(t *testing.T) {
+	end := claimDay(0, 17, 0)
+	c := outClaim(claimDay(0, 9, 5), end, &end)
+	for _, branch := range []bool{false, true} {
+		in := c.in
+		in.BranchView = branch
+		in.Assessment.DefaultUnchanged = true
+		f := claimFocusView(in, "Maria Borg", time.UTC)
+		offered := strings.Contains(f.Offered, "17:00")
+		if offered == branch || f.DefaultUnchanged == branch {
+			t.Errorf("branch view %v: offered %q, default unchanged %v", branch, f.Offered, f.DefaultUnchanged)
+		}
+	}
+}
+
+// TestClaimFocus_TheNeighboursArePrinted pins the focus's two neighbour lines (the pin lost with the hidden-neighbour
+// test in M17-04 audit round 5): a neighbour prints its direction, its moment and its channel; none prints the
+// "none" words -- the page, in both views.
+func TestClaimFocus_TheNeighboursArePrinted(t *testing.T) {
+	neighbour := regexp.MustCompile(`(?s)Record (before|after)</dt>\s*<dd[^>]*>(.*?)</dd>`)
+	for _, branch := range []bool{false, true} {
+		c := outClaim(claimDay(0, 9, 5), claimDay(0, 17, 0), nil)
+		c.in.BranchView = branch
+		c.in.Before = &claim.Event{ID: uuid.New(), Direction: tap.TypeOut, At: claimDay(-1, 20, 0), Channel: tap.ChannelNFC}
+		page := htmlOf(t, claimPanel(t, claimAdmins("manager", false), newFakeClaimQueue(time.UTC, c)).do(http.MethodGet, claimsHref, nil))
+		got := map[string]string{}
+		for _, m := range neighbour.FindAllStringSubmatch(page, -1) {
+			got[m[1]] = strings.Join(strings.Fields(m[2]), " ")
+		}
+		want := map[string]string{"before": "OUT " + claimMoment(claimDay(-1, 20, 0), time.UTC) + " · plaque tap", "after": "none within 18 h"}
+		if !maps.Equal(got, want) {
+			t.Errorf("branch view %v: the neighbours print %q, want %q", branch, got, want)
+		}
 	}
 }
 

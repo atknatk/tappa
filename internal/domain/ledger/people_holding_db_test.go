@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -33,7 +34,7 @@ func TestPeopleReaders_APartnerVenueTapIsTheEmployersOutcomeOnly(t *testing.T) {
 		w.row(hRow{employer: dir.employer, site: dir.site, employee: e, at: at.Add(time.Hour), verdict: "reject"})
 
 		t.Run(dir.name+"/ListLastTapsForEmployees", func(t *testing.T) {
-			s, err := w.r.Roster(w.ctx, dir.employer, RosterFilter{})
+			s, err := w.r.Roster(w.ctx, dir.employer, RosterFilter{View: permission.ViewAll()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -55,7 +56,7 @@ func TestPeopleReaders_APartnerVenueTapIsTheEmployersOutcomeOnly(t *testing.T) {
 			}
 			// The site's People screen does not hold the employer's staff, and its connection reads
 			// none of the employer's records even when handed the employer's ids.
-			site, err := w.r.Roster(w.ctx, dir.site, RosterFilter{})
+			site, err := w.r.Roster(w.ctx, dir.site, RosterFilter{View: permission.ViewAll()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -77,7 +78,7 @@ func TestPeopleReaders_APartnerVenueTapIsTheEmployersOutcomeOnly(t *testing.T) {
 			}
 		})
 		t.Run(dir.name+"/ListRecentTapsForEmployee", func(t *testing.T) {
-			got := w.r.RecentTaps(w.ctx, dir.employer, e)
+			got := w.r.RecentTaps(w.ctx, dir.employer, e, permission.ViewAll())
 			if got.State != Measured || len(got.Taps) != 2 {
 				t.Fatalf("the employer's strip: %v with %+v, want both partner-venue records", got.State, got.Taps)
 			}
@@ -90,7 +91,7 @@ func TestPeopleReaders_APartnerVenueTapIsTheEmployersOutcomeOnly(t *testing.T) {
 					t.Errorf("tap %d: %+v, want %+v (day, direction, time and word only)", i, g, w)
 				}
 			}
-			if site := w.r.RecentTaps(w.ctx, dir.site, e); site.State != Measured || len(site.Taps) != 0 {
+			if site := w.r.RecentTaps(w.ctx, dir.site, e, permission.ViewAll()); site.State != Measured || len(site.Taps) != 0 {
 				t.Errorf("the site reads the employer's person's strip: %+v", site)
 			}
 		})

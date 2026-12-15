@@ -16,6 +16,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/netx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -238,8 +239,12 @@ const maxSSIDBytes = 32
 // one edit card.
 func (a *AdminAuth) locationsSection(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
 
-	screen, err := a.venues.Screen(r.Context(), id.TenantID())
+	screen, err := a.venues.Screen(r.Context(), id.TenantID(), view)
 	if err != nil {
 		// §4.6: say the read failed. Do NOT fall through to an empty list — "this
 		// business has no venues" is a claim about a business, and a timeout is not
@@ -253,7 +258,7 @@ func (a *AdminAuth) locationsSection(w http.ResponseWriter, r *http.Request) {
 	// reads fail independently — folding a plaque timeout into an empty plaque list
 	// would tell a manager their stock is empty on the strength of a database that
 	// did not answer.
-	plaques, err := a.locationsPlaques(r)
+	plaques, err := a.locationsPlaques(r, view)
 	if err != nil {
 		a.log.Error("panel: could not read the plaques", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
@@ -352,6 +357,11 @@ func (a *AdminAuth) locationsSection(w http.ResponseWriter, r *http.Request) {
 	// answered last: a card that was asked for and not found is the sentence to say.
 	if v.Problem == "" && v.Done == "" {
 		v.Problem = unresolvedCardProblem(r, v)
+		if !a.headOffice(r) && formsAsked(r) {
+			// One answer for every ?venue= / ?department= -- the branch's own, another's, "new", a stranger's id --
+			// so the address is no oracle on what exists (M17-04 audit round 3).
+			v.Problem = formsAreHeadOffices
+		}
 		if v.Problem == "" {
 			v.Problem = atProblem
 		}
@@ -362,6 +372,9 @@ func (a *AdminAuth) locationsSection(w http.ResponseWriter, r *http.Request) {
 		a.log.Error("panel: could not read the venue's live QR screens", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
 		return
+	}
+	if permission.Branch(reviewActor(httpx.AdminOf(r).Admin)) {
+		withoutHeadOfficeControls(&v)
 	}
 
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminLocations(v))
@@ -393,6 +406,16 @@ func bindFormTargets(v *pages.LocationsView) {
 // is legitimately withheld because a department must sit in a venue, and the empty
 // state below already says so in words. Reporting it as "unknown" would blame the
 // manager for a state the screen explains.
+// formsAreHeadOffices is the answer a branch manager gets to an address naming a venue or department form; it is set
+// by locationsSection alone, so it is not in venueProblemWords (no ?problem= can print it).
+const formsAreHeadOffices = "forms-head-office"
+
+// formsAsked reports whether the address names a venue or department form.
+func formsAsked(r *http.Request) bool {
+	q := r.URL.Query()
+	return strings.TrimSpace(q.Get("venue")) != "" || strings.TrimSpace(q.Get("department")) != ""
+}
+
 func unresolvedCardProblem(r *http.Request, v pages.LocationsView) string {
 	q := r.URL.Query()
 	venue := strings.TrimSpace(q.Get("venue"))
@@ -717,6 +740,13 @@ func isUUID(s string) bool {
 func (a *AdminAuth) venueForms(w http.ResponseWriter, r *http.Request, screen tenant.VenueScreen) (*components.VenueFormView, *components.DepartmentFormView, error) {
 	q := r.URL.Query()
 	id := httpx.AdminOf(r)
+	if !a.headOffice(r) {
+		// THE FOUR FORMS ARE HEAD OFFICE'S (M17-04 audit round 3): every one of their POSTs is class 1, and the edit
+		// form's business-day card reviews the cutoff against the whole business -- another branch's venue and
+		// shift band. A branch manager is drawn none of them, whatever the address names; locationsSection answers
+		// such an address with one sentence (formsAreHeadOffices).
+		return nil, nil, nil
+	}
 
 	if raw := strings.TrimSpace(q.Get("venue")); raw != "" {
 		if raw == "new" {
@@ -1486,6 +1516,11 @@ func (a *AdminAuth) venueByID(r *http.Request, tenantID, venueID uuid.UUID, scre
 		if v.ID == venueID {
 			return v, true, nil
 		}
+	}
+	// A BRANCH MANAGER'S PAGE LISTS EVERY ROW OF ITS VIEW (M17-04): a row the list did not hold is another branch's
+	// and is answered as one that does not exist -- the by-id read below is head office's (a row past the cap).
+	if !a.headOffice(r) {
+		return tenant.Venue{}, false, nil
 	}
 	ven, err := a.venues.Venue(r.Context(), tenantID, venueID)
 	switch {

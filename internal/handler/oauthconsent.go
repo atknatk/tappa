@@ -137,9 +137,9 @@ func (a *AdminAuth) issuer() string { return a.baseURL }
 // cookie path and reads no session: internal/handler/oauthapi mounts it.
 func (a *AdminAuth) mountOAuthReads(r chi.Router) {
 	r.With(a.floodGate("admin_oauth"), a.oauthRequestGate,
-		httpx.RequireAdmin(a.cookies, a.admins, http.HandlerFunc(a.oauthSignInFirst)), a.sessionGate).
+		httpx.RequireAdmin(a.cookies, a.admins, http.HandlerFunc(a.oauthSignInFirst)), a.sessionGate, a.scopeGate).
 		Get(oauthAuthorizeHref, a.oauthConsentPage)
-	r.With(a.floodGate("admin_oauth"), a.requireAdmin(), a.sessionGate, a.mintGate(armsAlways)).
+	r.With(a.floodGate("admin_oauth"), a.requireAdmin(), a.sessionGate, a.scopeGate, a.mintGate(armsAlways)).
 		Get(oauthContinueHref, a.oauthContinue)
 }
 

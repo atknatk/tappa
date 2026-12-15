@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // groupOrderBase picks the instant the order test's four rows start at: a minute ago, unless a
@@ -84,7 +86,7 @@ func TestPartnerTaps_ReportsListTheEarliestFirstAndGroupTheLatest(t *testing.T) 
 	}
 
 	local := base.In(w.mustZone(t))
-	report, err := w.r.Hours(w.ctx, w.kf, ReportFilter{Day: Date{Year: local.Year(), Month: local.Month(), Day: local.Day()}})
+	report, err := w.r.Hours(w.ctx, w.kf, ReportFilter{View: permission.ViewAll(), Day: Date{Year: local.Year(), Month: local.Month(), Day: local.Day()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,4 +182,59 @@ func (w *hWorld) mustZone(t *testing.T) *time.Location {
 		t.Fatal(err)
 	}
 	return zone
+}
+
+// TestHoldingReads_AreHeadOfficesAlone (M17-04, ADR 0052 Ç1 and #22 -> (a); audit round 2, item 3): the reads of the
+// holding's site projection on KF's panel -- The Roll's partner section, Odd shapes' gap row for KF's plaque that a
+// KM tap revealed, and the lost-plaque alert of KF's plaque a KM tap touched -- are head office's. A view of KF's
+// own venue (a branch manager's, the venue the taps were at) reads none of them; head office's reads each (CONTROL).
+func TestHoldingReads_AreHeadOfficesAlone(t *testing.T) {
+	w := newHWorld(t)
+	base := groupOrderBase(t, time.Now())
+	venue := w.venue[w.kf]
+	w.row(hRow{employer: w.km, site: w.kf, employee: w.employee(w.km), at: base, verdict: "ok", kind: "in"})
+	gap := w.tag(w.kf, venue)
+	if _, err := w.owner.Exec(w.ctx, `
+		INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, queued, policy_context,
+		                          site_tenant_id, site_location_id, site_tag_uid)
+		VALUES ($1, $2, now(), 'flag', 'nfc', 'in', true, 1000, true, '{"tap:ctrGap": 7}', $3, $4, $5)`,
+		w.km, w.staff[w.km][0], w.kf, venue, gap); err != nil {
+		t.Fatal(err)
+	}
+	lost := w.tag(w.kf, venue)
+	w.exec(`UPDATE tags SET status = 'lost' WHERE uid = $1`, lost)
+	if _, err := w.owner.Exec(w.ctx, `
+		INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, sun_valid, ctr, matched_sid,
+		                          site_tenant_id, site_location_id, site_tag_uid)
+		VALUES ($1, $2, now(), 'reject', 'nfc', false, 1500, 'sys:tag-not-active', $3, $4, $5)`,
+		w.km, w.staff[w.km][0], w.kf, venue, lost); err != nil {
+		t.Fatal(err)
+	}
+	local := base.In(w.mustZone(t))
+	day := Date{Year: local.Year(), Month: local.Month(), Day: local.Day()}
+	for _, c := range []struct {
+		name  string
+		view  permission.View
+		reads bool
+	}{
+		{"head office", permission.ViewAll(), true},
+		{"KF's own venue's branch", permission.ViewOf(venue), false},
+	} {
+		roll, err := w.r.Hours(w.ctx, w.kf, ReportFilter{View: c.view, Day: day})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(roll.Partners.Taps) > 0; got != c.reads {
+			t.Errorf("%s: The Roll's partner section has %d taps, want them read: %v", c.name, len(roll.Partners.Taps), c.reads)
+		}
+		odd, err := w.r.Anomalies(w.ctx, w.kf, ReportFilter{View: c.view})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gapRow := slices.ContainsFunc(odd.Plaques, func(p AnomalyPlaque) bool { return p.TagUID == gap })
+		alert := slices.ContainsFunc(odd.LostPlaques, func(l AnomalyLostPlaque) bool { return l.TagUID == lost })
+		if gapRow != c.reads || alert != c.reads {
+			t.Errorf("%s: the KM tap's gap row %v and lost-plaque alert %v, want %v", c.name, gapRow, alert, c.reads)
+		}
+	}
 }

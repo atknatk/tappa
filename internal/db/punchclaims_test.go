@@ -88,6 +88,8 @@ func pcBuildWorld(t *testing.T, d *DB) pcWorld {
 	}); err != nil {
 		t.Fatalf("pcBuildWorld: %v", err)
 	}
+	// The two managers write 'ok' manual records: head office (M17-04: 00136 bears them 'locations').
+	asHeadOfficeForTest(t, w.admin, w.admin2)
 	return w
 }
 
@@ -633,6 +635,7 @@ func TestPunchClaimDecisions_TheApprovalIsTheClaimedHalf(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("an admin row with the claimant's id: %v", err)
 	}
+	asHeadOfficeForTest(t, w.employee)
 	twin := pcManual(t, app, w, w.employee, "out", at, w.employee)
 
 	for _, c := range []struct {

@@ -424,7 +424,7 @@ func (a *AdminAuth) manualEntryRecord(w http.ResponseWriter, r *http.Request) {
 		// and would hide an outage behind a plausible sentence.
 		a.log.Error("panel: could not record the manual entry", "err", err,
 			"employee_id", f.employeeID)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 	}
 }
 
@@ -726,7 +726,20 @@ func manualRecordReturn(rec manual.Recorded, zoneName string) string {
 // comes to read a claim about a screen they were not looking at.
 func (a *AdminAuth) manualSubject(w http.ResponseWriter, r *http.Request, employeeID uuid.UUID, onFailure pages.ProblemView) (manual.Subject, bool) {
 	id := httpx.AdminOf(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return manual.Subject{}, false
+	}
 	subject, err := a.entries.Subject(r.Context(), id.TenantID(), employeeID)
+	// THE VIEW (M17-04): a person whose home venue the view does not show answers EXACTLY as a person who does not
+	// exist; a branch manager is offered no partner venue (a peer venue is head office's, ADR 0052 Ç1). The write
+	// checks again inside its own transaction (manual.writerInScope).
+	if err == nil && !view.All() {
+		if subject.LocationID == nil || !view.Shows(*subject.LocationID) {
+			err = manual.ErrUnknownEmployee
+		}
+		subject.PartnerVenues = nil
+	}
 	switch {
 	case err == nil:
 		return subject, true

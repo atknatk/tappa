@@ -290,6 +290,19 @@ type AdminAuth struct {
 	liveQRScreenURL string
 	liveQRCreates   *httpx.Limiter
 
+	// prefs reads a branch manager's selected branch (M17-10's panel.branch) for the request's scoped reads and
+	// writes it from the header's picker (M17-04, scope.go). Given by the PanelPreferences option; nil: a branch
+	// manager has no selection and every scoped read of theirs is empty (fail-closed).
+	prefs panelPreferences
+	// scopes is the owner's mode-and-scope press on the Managers page (M17-04); nil: the press is not offered.
+	scopes managerScopes
+	// routes is the scope inventory scopeGate reads: panelRouteScopes, the one table (nil reads it too). A test that
+	// mounts a probe route of its own classifies it on a copy (withProbeRoutes); product code never changes it.
+	routes map[string]scopeClass
+	// collisions is the per-actor budget on answering a business-wide unique-key collision (M17-04, ADR 0052
+	// §5.5: an address already used in another branch -- the named, accepted cost; scope.go).
+	collisions *httpx.Limiter
+
 	// brands reads the business's brand for the chrome of every panel section (M10
 	// WL-8, panelbrand.go): one more read per panel request. It is a field of its own,
 	// not a method on accounts, for the reason WL-6 gave the reader its own type
@@ -615,6 +628,7 @@ func NewAdminAuth(admins adminAuthenticator, rec auditRecorder, records panelLed
 		brandUploadLimiter: newLimiter(brandUploadLimit, brandUploadPeriod),
 		brandWriteLimiter:  newLimiter(brandWriteLimit, brandWritePeriod),
 		brandUploadTimeout: brandUploadReadTimeout,
+		collisions:         newLimiter(collisionLimit, collisionPeriod),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -738,6 +752,7 @@ func (a *AdminAuth) Mount(r chi.Router) {
 		r.Use(a.sameOriginGate)
 		r.Use(a.requireAdmin())
 		r.Use(a.sessionGate)
+		r.Use(a.scopeGate) // M17-04: the plaques are head office's
 		r.Get(plaqueEncodeBusinessHref, a.plaqueEncodeBusiness)
 	})
 
@@ -924,7 +939,9 @@ func (a *AdminAuth) Protect() func(http.Handler) http.Handler {
 		// budget. The shield must precede the resolver (it is what bounds the cost
 		// of an anonymous caller) and the session budget must follow it (it needs
 		// an identity to key on).
-		return a.floodGate("admin_panel")(a.requireAdmin()(a.sessionGate(next)))
+		//
+		// scopeGate is LAST (M17-04): it needs the identity, and a route it refuses reads nothing.
+		return a.floodGate("admin_panel")(a.requireAdmin()(a.sessionGate(a.scopeGate(next))))
 	}
 }
 
@@ -971,7 +988,9 @@ func (a *AdminAuth) ProtectWriting() func(http.Handler) http.Handler {
 				a.requireAdmin()(
 					a.sessionGate(
 						a.formBindingGate(
-							a.suspensionGate(next))))))
+							// M17-04: the scope's class before the suspension ring, so that ring stays the last.
+							a.scopeGate(
+								a.suspensionGate(next)))))))
 	}
 }
 
@@ -997,7 +1016,8 @@ func (a *AdminAuth) protectWritingThroughSuspension() func(http.Handler) http.Ha
 			a.sameOriginGate(
 				a.requireAdmin()(
 					a.sessionGate(
-						a.formBindingGate(next)))))
+						a.formBindingGate(
+							a.scopeGate(next))))))
 	}
 }
 

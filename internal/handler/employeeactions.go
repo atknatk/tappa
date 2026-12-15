@@ -16,6 +16,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -95,7 +96,7 @@ type panelStaff interface {
 	ChangeExternalRef(ctx context.Context, c tenant.ExternalRefCommand) (tenant.ExternalRefChange, error)
 	// The manager-approved activation (M16-23, employeeapproval.go): the open requests the people
 	// section lists, and one press of Approve or Reject.
-	PendingApprovals(ctx context.Context, tenantID uuid.UUID) ([]tenant.PendingApproval, error)
+	PendingApprovals(ctx context.Context, tenantID uuid.UUID, view permission.View) ([]tenant.PendingApproval, error)
 	DecideApproval(ctx context.Context, c tenant.DecideApprovalCommand) (tenant.DecidedApproval, error)
 }
 
@@ -279,6 +280,25 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		departmentID = &parsed
 	}
 
+	// THE COLLISION BUDGET (M17-04, #23 -> the user's accepted cost; ADR 0052 §5.5): a branch manager whose
+	// addresses have already met the business-wide key collisionLimit times this period may not try another one --
+	// an address list cannot be walked through this form. Head office sees every person anyway; the budget is the
+	// scope boundary's. One locked step admits the try (Reserve, backlog T90): a try in flight holds a unit, a
+	// collision keeps it, anything else gives it back.
+	branch := permission.Branch(reviewActor(id.Admin))
+	var collisionHold *httpx.Reservation
+	if branch && strings.TrimSpace(posted.Email) != "" {
+		res, within, _, _ := a.collisions.Reserve(collisionKey(id))
+		if !within {
+			a.log.Warn("panel employee add refused: the actor's collision budget is spent", "actor_id", id.Admin.AdminUserID)
+			a.addFormAgain(w, r, posted, "email",
+				"Too many of the addresses you tried are already in use. Try again later, or leave the address blank.")
+			return
+		}
+		collisionHold = res
+		defer collisionHold.Refund()
+	}
+
 	person, err := a.staff.Add(r.Context(), tenant.AddCommand{
 		TenantID: id.TenantID(),
 		// 🔴 THE ACTOR COMES FROM THE SIGNED SESSION. There is no field on this form for
@@ -315,11 +335,23 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		a.log.Warn("panel employee add refused: the role cannot be stored")
 		a.addFormAgain(w, r, posted, "role", "That job title is too long. Shorten it, or leave it blank.")
 		return
-	case errors.Is(err, tenant.ErrEmailTaken):
+	case errors.Is(err, tenant.ErrEmailTaken),
+		// A BRANCH MANAGER'S ADDRESS ORACLE IS CLOSED (M17-04 audit S1): for them an administrator's address and a
+		// carried link are the SAME answer as a taken address -- one sentence, one charge to the budget, one
+		// value-free trail row -- so the Managers list cannot be walked through this form. Head office and the owner
+		// keep the two named sentences below.
+		branch && (errors.Is(err, tenant.ErrEmailIsAnAdministrators) || errors.Is(err, tenant.ErrBornLinkRefused)):
 		// 🔴 THE CASE SENTENCE IS PART OF THE REFUSAL, NOT A FOOTNOTE. `email` is
 		// citext: a manager who retypes the address with a different capital gets
 		// refused again and has no way to know why unless the product says so.
 		a.log.Warn("panel employee add refused: that email is already used in this tenant")
+		// ONE UNIFORM ANSWER (it names no branch and no person), and for a branch manager a trail row that carries the
+		// field's NAME and the actor -- never the value -- and one charge to the actor's budget (M17-04, #23).
+		if branch {
+			keepOrCharge(a.collisions, collisionHold, collisionKey(id))
+			a.record(r.Context(), audit.Event{TenantID: id.TenantID(), ActorID: &id.Admin.AdminUserID,
+				Action: ActionUniqueKeyCollision, Target: employeeAddHref, Detail: collisionDetail{Field: "email"}})
+		}
 		a.addFormAgain(w, r, posted, "email",
 			"Somebody in this business already has that address — and capitals make no "+
 				"difference, so changing them will not help. Leave it blank if they do not need one.")
@@ -357,7 +389,7 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	default:
 		a.log.Error("panel: could not add the employee", "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 		return
 	}
 
@@ -437,6 +469,11 @@ func (a *AdminAuth) employeeInvite(w http.ResponseWriter, r *http.Request) {
 	// invite would be a way around the manager-only deactivation). Offering a control
 	// whose result is a dead credential is the failure this section is watched for.
 	person, err := a.staff.Person(r.Context(), id.TenantID(), employeeID)
+	// THE SCOPE (M17-04): another branch's person is answered as nobody -- here, early, and again inside the minting
+	// transaction (personGate).
+	if err == nil && permission.Branch(reviewActor(id.Admin)) && !mayWriteIn(id, permission.ActEmployeeRead, locationsOf(person.LocationID)...) {
+		err = tenant.ErrUnknownEmployee
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, tenant.ErrUnknownEmployee):
@@ -445,7 +482,7 @@ func (a *AdminAuth) employeeInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	default:
 		a.log.Error("panel: could not read the employee before inviting", "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 		return
 	}
 	if !person.Invitable() {
@@ -475,7 +512,13 @@ func (a *AdminAuth) employeeInvite(w http.ResponseWriter, r *http.Request) {
 	inv, err := a.invites.IssueAndDeliver(r.Context(), invite.IssueParams{
 		TenantID:   id.TenantID(),
 		EmployeeID: employeeID,
+		Gate:       personGate(id, employeeID),
 	}, ch)
+	if errors.Is(err, tenant.ErrUnknownEmployee) {
+		a.log.Warn("panel invite refused: no such employee in this tenant")
+		a.redirect(w, rosterReturn(f, uuid.Nil, "", "unknown"))
+		return
+	}
 	if err != nil {
 		// 🔴 THE ERROR IS LOGGED WITHOUT ITS CAUSE'S TEXT BEING TRUSTED WITH THE LINK.
 		// invite.IssueAndDeliver wraps delivery failures with the INVITE ID and never
@@ -501,7 +544,7 @@ func (a *AdminAuth) employeeInvite(w http.ResponseWriter, r *http.Request) {
 		// internal/invite refuses on purpose, because a delivered code that was never
 		// committed is worse than a committed one that was never delivered.
 		a.log.Error("panel: could not issue the invitation", "employee_id", employeeID, "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, inviteFailure(inv))
+		a.inviteFailed(w, r, inv, err)
 		return
 	}
 	if !sink.shown {
@@ -743,7 +786,7 @@ func (a *AdminAuth) employeeSignOutPhones(w http.ResponseWriter, r *http.Request
 		a.redirect(w, rosterReturn(f, employeeID, "", "no-phones"))
 	default:
 		a.log.Error("panel: could not sign the employee's phones out", "err", err, "employee_id", employeeID)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 	}
 }
 

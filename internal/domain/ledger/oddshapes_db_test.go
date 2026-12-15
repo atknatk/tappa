@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // TestRLS_OddShapes_TenantIsolation: B (C in hWorld) has a record of every evidence shape at its
@@ -163,7 +164,7 @@ func TestAnomalies_ThePlaqueJumpNamesItsCounters(t *testing.T) {
 	w.jumpTap(q, hLocal(t, "2026-02-12", "10:00:00"), 50, 7, true)
 	w.jumpTap(r, hLocal(t, "2026-02-12", "08:00:00"), 10, 0, true)
 	w.jumpTap(r, hLocal(t, "2026-02-12", "09:00:00"), 20, 5, true)
-	a, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{Day: Date{Year: 2026, Month: time.February, Day: 11}})
+	a, err := w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: Date{Year: 2026, Month: time.February, Day: 11}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +211,7 @@ func TestAnomalies_ThePlaqueJumpNamesItsCounters(t *testing.T) {
 	                                  site_tenant_id, site_location_id, site_tag_uid)
 	        VALUES ($1, $2, now() - interval '1 minute', 'ok', 'nfc', 'in', true, 791, false, '{"tap:ctrGap": 90}', $3, $4, $5)`,
 		w.kf, w.staff[w.kf][0], w.km, w.venue[w.km], s)
-	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{})
+	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func TestAnomalies_AFailedCounterReadLeavesThePageStanding(t *testing.T) {
 	w := newHWorld(t)
 	uid := w.tag(w.km, w.venue[w.km])
 	w.jumpTap(uid, hLocal(t, "2026-01-13", "09:00:00"), 30, 4, true)
-	day := ReportFilter{Day: Date{Year: 2026, Month: time.January, Day: 13}}
+	day := ReportFilter{View: permission.ViewAll(), Day: Date{Year: 2026, Month: time.January, Day: 13}}
 
 	logs := &logCounter{}
 	failing, err := NewReader(failingData{inner: w.data, match: "name: ListAnomalyPlaqueJumps"}, slog.New(logs))

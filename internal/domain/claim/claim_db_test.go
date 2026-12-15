@@ -32,6 +32,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 	"github.com/atknatk/tappa/test/fixtures"
 )
@@ -704,7 +705,7 @@ func TestDecideDB_TheThirdEyesCasePaysMondayEightHours(t *testing.T) {
 	thuOrphan := w.tapAt("out", w.at(3, 17, 0), w.home)
 	week := func() ledger.PersonHours {
 		t.Helper()
-		r, err := reader.Hours(w.ctx, w.tenant, ledger.ReportFilter{Day: ledger.Date{Year: w.monday.Year(), Month: w.monday.Month(), Day: w.monday.Day()}})
+		r, err := reader.Hours(w.ctx, w.tenant, ledger.ReportFilter{View: permission.ViewAll(), Day: ledger.Date{Year: w.monday.Year(), Month: w.monday.Month(), Day: w.monday.Day()}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -866,7 +867,7 @@ func TestPunchClaimQueries_TheNewStatementsCarryTheirOwnTenantPredicate(t *testi
 			errs = append(errs, fmt.Errorf("GetPunchClaimAnchor: %w", e))
 		}
 		if rows, e := q.ListPunchClaimChain(ctx, store.ListPunchClaimChainParams{TenantID: tenant, EmployeeID: b.who,
-			FromAt: b.at(0, 0, 0), ToAt: b.at(1, 0, 0), RowLimit: 10}); e != nil || len(rows) == 0 {
+			FromAt: b.at(0, 0, 0), ToAt: b.at(1, 0, 0), RowLimit: 10, ScopeAll: true}); e != nil || len(rows) == 0 {
 			errs = append(errs, fmt.Errorf("ListPunchClaimChain: %d rows, %v", len(rows), e))
 		}
 		if rows, e := q.ListPunchClaimedAnchors(ctx, store.ListPunchClaimedAnchorsParams{TenantID: tenant, EmployeeID: b.who,
@@ -895,14 +896,14 @@ func TestPunchClaimQueries_TheNewStatementsCarryTheirOwnTenantPredicate(t *testi
 		}
 		// M15-18: the panel's two reads (internal/domain/ledger calls them) -- the queue and the
 		// pending mark.
-		if rows, e := q.ListPendingPunchClaims(ctx, store.ListPendingPunchClaimsParams{TenantID: tenant, RowLimit: 10}); e != nil || len(rows) == 0 {
+		if rows, e := q.ListPendingPunchClaims(ctx, store.ListPendingPunchClaimsParams{ScopeAll: true, TenantID: tenant, RowLimit: 10}); e != nil || len(rows) == 0 {
 			errs = append(errs, fmt.Errorf("ListPendingPunchClaims: %d rows, %v", len(rows), e))
 		}
 		if rows, e := q.ListPendingPunchClaimAnchors(ctx, store.ListPendingPunchClaimAnchorsParams{TenantID: tenant,
 			AnchorIds: []uuid.UUID{in}}); e != nil || len(rows) == 0 {
 			errs = append(errs, fmt.Errorf("ListPendingPunchClaimAnchors: %d rows, %v", len(rows), e))
 		}
-		if n, e := q.CountPendingPunchClaims(ctx, store.CountPendingPunchClaimsParams{TenantID: tenant, Cap: 10}); e != nil || n == 0 {
+		if n, e := q.CountPendingPunchClaims(ctx, store.CountPendingPunchClaimsParams{ScopeAll: true, TenantID: tenant, Cap: 10}); e != nil || n == 0 {
 			errs = append(errs, fmt.Errorf("CountPendingPunchClaims: 0 rows (counted %d), %v", n, e))
 		}
 		return errs
@@ -930,7 +931,9 @@ func TestDecideDB_TheSelfDecisionCheckFiresOnlyOnAForgedIdentity(t *testing.T) {
 	w := newWorld(t)
 	in := w.tapAt("in", w.at(0, 9, 0), w.home)
 	c := w.mustSubmit(in, KindOut, w.at(0, 17, 0))
-	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'Forged', $3, $4, 'manager')`,
+	// Head office ('all'): a branch manager with no scope would be refused by the scope first (M17-04 audit D2: the
+	// scope is asked before anything the claim's row could reveal), and this test is about the line after it.
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, scope_mode) VALUES ($1, $2, 'Forged', $3, $4, 'manager', 'all')`,
 		w.who, w.tenant, "f-"+w.who.String()[:12]+"@example.test", "$2a$12$"+strings.Repeat("h", 53))
 	for _, o := range []Outcome{Approved, Rejected} {
 		if _, err := w.svc.Decide(w.ctx, Decision{TenantID: w.tenant, ClaimID: c.ID, DecidedBy: w.who, Outcome: o}); !errors.Is(err, ErrSelfDecision) {

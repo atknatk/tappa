@@ -225,12 +225,17 @@ func TestClaimQueue_ABranchManagerIsDrawnRejectAndNotApprove(t *testing.T) {
 		{"manager", permission.ModeLocations, false},
 	} {
 		t.Run(c.role+"/"+string(c.mode), func(t *testing.T) {
+			scope := permission.Scope{Mode: c.mode}
+			if c.mode == permission.ModeLocations {
+				scope.Locations = []uuid.UUID{panelTestLocation} // the claim's branch, selected (M17-04: the queue is the view's)
+			}
 			admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
 				return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
-					Role: c.role, FullName: "KF Admin", Scope: permission.Scope{Mode: c.mode}}, nil
+					Role: c.role, FullName: "KF Admin", Scope: scope}, nil
 			}}
 			cl := outClaim(claimDay(0, 9, 5), claimDay(0, 17, 0), nil)
-			b := claimPanel(t, admins, newFakeClaimQueue(time.UTC, cl))
+			b := claimPanelWith(t, admins, newFakeClaimQueue(time.UTC, cl), newFakeLedger(),
+				PanelPreferences(&fakePrefs{choice: adminauth.UnitChoice{Selected: true, Unit: adminauth.PanelUnit{LocationID: panelTestLocation}}}))
 			page := htmlOf(t, b.do(http.MethodGet, claimsHref, nil))
 			main := page[strings.Index(page, "<main"):strings.Index(page, "</main>")]
 			for what, has := range map[string]bool{

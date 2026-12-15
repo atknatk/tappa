@@ -58,6 +58,11 @@ func emailBrowser(t *testing.T, role string, staff *fakeStaff, trail *fakeTrail)
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
 	}
+	if role != adminRoleOwner && role != "manager" {
+		// A role the product does not define is refused by the scope gate first (M17-04, class 1); these arms probe
+		// the handler's OWN allow-list behind it, so the two routes are classified free for them alone.
+		withProbeRoutes(h, scopeFree, "POST "+employeeEmailHref, "POST "+employeeExternalRefHref)
+	}
 	r := chi.NewRouter()
 	h.Mount(r)
 	registerPanel(r, h)
@@ -154,9 +159,14 @@ func TestEmployeeEmail_OnlyAnOwnerReachesTheDomain(t *testing.T) {
 				t.Fatalf("the refused POST made %d Person read(s), %d address read(s) and %d change(s); "+
 					"a refusal must cost the trail row and nothing on the staff surface", persons, reads, changes)
 			}
-			// THE WORD IS RENDERED AS A SENTENCE (§4.6), not merely carried.
-			if page := htmlOf(t, b.do(http.MethodGet, loc, nil)); !strings.Contains(page, "Only the business owner can change an employee") {
-				t.Errorf("the page at %s does not say who may change an address", loc)
+			// THE WORD IS RENDERED AS A SENTENCE (§4.6), not merely carried. A role the product does not define has no
+			// view of the roster since M17-04 (the read-failure page, never "all"), so only the manager reads it.
+			if refused.role == "manager" {
+				if page := htmlOf(t, b.do(http.MethodGet, loc, nil)); !strings.Contains(page, "Only the business owner can change an employee") {
+					t.Errorf("the page at %s does not say who may change an address", loc)
+				}
+			} else if res := b.do(http.MethodGet, loc, nil); res.Code != http.StatusServiceUnavailable {
+				t.Errorf("a %q session read the roster: %d, want 503 (no view)", refused.role, res.Code)
 			}
 			if n := len(staff.emailCommands()); n != 0 {
 				t.Fatalf("a %q session's change reached the domain %d time(s), want 0", refused.role, n)

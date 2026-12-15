@@ -834,10 +834,11 @@ func TestSuspensionChain_TheGateIsTheLastRingOfProtectWriting(t *testing.T) {
 	// M14-10a (ADR 0031 §5.5): the form binding is a ring of BOTH chains, after the
 	// session budget and BEFORE the suspension ring, so a stale page's POST is refused
 	// without the suspension gate writing its refusal row into the other business.
-	if got, want := ringsOf("ProtectWriting"), []string{"floodGate", "sameOriginGate", "requireAdmin", "sessionGate", "formBindingGate", "suspensionGate"}; !slices.Equal(got, want) {
+	// M17-04: the scope's class (scopeGate) is the ring before the suspension ring, in both chains.
+	if got, want := ringsOf("ProtectWriting"), []string{"floodGate", "sameOriginGate", "requireAdmin", "sessionGate", "formBindingGate", "scopeGate", "suspensionGate"}; !slices.Equal(got, want) {
 		t.Errorf("ProtectWriting is %v, want %v", got, want)
 	}
-	if got, want := ringsOf("protectWritingThroughSuspension"), []string{"floodGate", "sameOriginGate", "requireAdmin", "sessionGate", "formBindingGate"}; !slices.Equal(got, want) {
+	if got, want := ringsOf("protectWritingThroughSuspension"), []string{"floodGate", "sameOriginGate", "requireAdmin", "sessionGate", "formBindingGate", "scopeGate"}; !slices.Equal(got, want) {
 		t.Errorf("protectWritingThroughSuspension is %v, want %v", got, want)
 	}
 	// The declaration's name is not a selector, so the one selector is mountWriting's

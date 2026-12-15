@@ -161,6 +161,11 @@ const maxOpenRows = 100
 func (a *AdminAuth) reportsSection(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
 	f := parseReportFilter(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	f.View = view
 
 	screen, err := a.ledger.Hours(r.Context(), id.TenantID(), f)
 	if err != nil {

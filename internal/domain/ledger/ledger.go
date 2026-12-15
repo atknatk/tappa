@@ -48,6 +48,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -162,6 +163,10 @@ type Filter struct {
 	Channel string
 	// After is the keyset cursor. nil starts at the newest record of the day.
 	After *Cursor
+	// View is the request's scope (M17-04, ADR 0052 Ç1): every statement of the read filters by it, inside the
+	// statement and before its LIMIT. Its zero value shows NOTHING -- a caller that forgets it reads an empty page,
+	// never another branch's records.
+	View permission.View
 }
 
 // Record is one docket.
@@ -519,17 +524,17 @@ func (r *Reader) Screen(ctx context.Context, tenantID uuid.UUID, f Filter) (Scre
 		if out.Page, err = r.page(ctx, tx, q, tenantID, f, clock.Timezone); err != nil {
 			return err
 		}
-		if out.Options, err = options(ctx, q, tenantID); err != nil {
+		if out.Options, err = options(ctx, q, tenantID, f.View); err != nil {
 			return err
 		}
-		out.Plaques, out.History = r.advisories(ctx, tx, tenantID)
+		out.Plaques, out.History = r.advisories(ctx, tx, tenantID, f.View)
 		// The day's tally, in the page's transaction and its own savepoint: a failed count costs
 		// the summary line, never the records already read.
 		out.Tally = widget(ctx, r, tx, tenantID, "verdict tally", VerdictTally{State: ReadFailed}, func(sp pgx.Tx) (VerdictTally, error) {
 			return tally(ctx, store.New(sp), tenantID, f, out.Day, out.Zone)
 		})
 		if f.Date.Zero() {
-			r.passWidgets(ctx, tx, tenantID, &out)
+			r.passWidgets(ctx, tx, tenantID, f.View, &out)
 		}
 		return nil
 	})
@@ -605,7 +610,7 @@ func (r *Reader) Screen(ctx context.Context, tenantID uuid.UUID, f Filter) (Scre
 // tenant context is ever established INSIDE a savepoint, rolling back would unset it
 // and §4.5 would open silently — RLS reads the GUC, and NULLIF makes an unset one a
 // policy that matches nothing rather than an error.
-func (r *Reader) advisories(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (Plaques, History) {
+func (r *Reader) advisories(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View) (Plaques, History) {
 	var plaques Plaques
 	// IN THE SAME TRANSACTION AND TENANT CONTEXT AS EVERYTHING ELSE — see Screen's
 	// doc comment for what that does and does not buy.
@@ -615,7 +620,13 @@ func (r *Reader) advisories(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) 
 	// no second of is a CONNECTION and a TRANSACTION — WithTenant is already open, so
 	// there is no second pool checkout and no second `SET LOCAL`. The statement's own
 	// price is measured in db/queries/tags.sql (heap access, ~0.2 ms at 15 plaques).
-	if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
+	//
+	// NOT IN A BRANCH VIEW (M17-04 audit O2): the plaque stock is head office's (the matrix: ActPlaques), and the count
+	// is the business's, not a branch's. A branch view leaves Queried false -- the landing says nothing about plaques,
+	// as it does when the read failed -- rather than show another branch's plaques in a count.
+	if !view.All() {
+		plaques = Plaques{}
+	} else if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
 		row, err := q.CountTenantPlaques(ctx, tenantID)
 		if err != nil {
 			return err
@@ -639,7 +650,9 @@ func (r *Reader) advisories(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) 
 	// (db/queries/transactions.sql measures it, and says what its heap fetch depends
 	// on). It answers whether "Pick another day above" is worth saying.
 	if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
-		any, err := q.TenantHasAnyTransaction(ctx, tenantID)
+		any, err := q.TenantHasAnyTransaction(ctx, store.TenantHasAnyTransactionParams{
+			TenantID: tenantID, ScopeAll: view.All(), ScopeLocations: view.Locations(),
+		})
 		if err != nil {
 			return err
 		}
@@ -707,6 +720,9 @@ func (r *Reader) page(ctx context.Context, tx pgx.Tx, q *store.Queries, tenantID
 		EmployeeName: nameFilter(f),
 		Channel:      channelFilter(f),
 		PageSize:     PageSize + 1, // one extra: see below
+		// The scope (M17-04): inside the statement, before its LIMIT.
+		ScopeAll:       f.View.All(),
+		ScopeLocations: f.View.Locations(),
 	}
 	if f.Verdict != "" {
 		v := f.Verdict
@@ -783,13 +799,15 @@ func channelFilter(f Filter) *string {
 func tally(ctx context.Context, q *store.Queries, tenantID uuid.UUID, f Filter, day Date, zone *time.Location) (VerdictTally, error) {
 	from, to := dayWindow(day, zone)
 	row, err := q.CountPanelTransactionsByVerdict(ctx, store.CountPanelTransactionsByVerdictParams{
-		TenantID:     tenantID,
-		FromAt:       from,
-		ToAt:         to,
-		LocationID:   f.LocationID,
-		DepartmentID: f.DepartmentID,
-		EmployeeName: nameFilter(f),
-		Channel:      channelFilter(f),
+		TenantID:       tenantID,
+		FromAt:         from,
+		ToAt:           to,
+		LocationID:     f.LocationID,
+		DepartmentID:   f.DepartmentID,
+		EmployeeName:   nameFilter(f),
+		Channel:        channelFilter(f),
+		ScopeAll:       f.View.All(),
+		ScopeLocations: f.View.Locations(),
 	})
 	if err != nil {
 		return VerdictTally{}, fmt.Errorf("count the day by verdict: %w", err)
@@ -871,7 +889,11 @@ func atSite(rec *Record, venue *uuid.UUID, tag *string) {
 const policyLayerTenant = "tenant"
 
 // options loads the three id-valued filters' contents.
-func options(ctx context.Context, q *store.Queries, tenantID uuid.UUID) (Options, error) {
+//
+// THE VIEW FILTERS THE OPTIONS (M17-04): a branch manager is offered its own venues and the departments under them
+// -- another branch's name is not a choice. The two lists are unbounded (no LIMIT to come before), so the view is
+// applied here, to rows the business's own small lists already returned.
+func options(ctx context.Context, q *store.Queries, tenantID uuid.UUID, view permission.View) (Options, error) {
 	var out Options
 
 	locs, err := q.ListLocationsForTenant(ctx, tenantID)
@@ -880,6 +902,9 @@ func options(ctx context.Context, q *store.Queries, tenantID uuid.UUID) (Options
 	}
 	out.Locations = make([]Option, 0, len(locs))
 	for _, l := range locs {
+		if !view.Shows(l.ID) {
+			continue
+		}
 		out.Locations = append(out.Locations, Option{ID: l.ID, Label: l.Name})
 	}
 
@@ -889,6 +914,9 @@ func options(ctx context.Context, q *store.Queries, tenantID uuid.UUID) (Options
 	}
 	out.Departments = make([]Option, 0, len(deps))
 	for _, d := range deps {
+		if !view.Shows(d.LocationID) {
+			continue
+		}
 		out.Departments = append(out.Departments, Option{ID: d.ID, Label: d.Name, Group: d.LocationName})
 	}
 	return out, nil

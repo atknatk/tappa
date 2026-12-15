@@ -58,7 +58,7 @@
 -- ActTapFlagDecide, ActManualFlagDecide), and the split is carried HERE, in the statement, not by a Go
 -- filter after it: @channel_class is 'tap', 'manual' or 'both', chosen by the handler from the matrix
 -- (internal/handler's reviewChannelClass), and any other value matches NOTHING (fail-closed). The scope
--- filter (a branch manager's locations) is M17-04's and is not here. The class is a filter, not a bound:
+-- filter (a branch manager's locations, M17-04) sits beside it. The class is a filter, not a bound:
 -- the index walk and its LIMIT are unchanged.
 --
 -- How many flagged records are still waiting, COUNTED UP TO A CAP.
@@ -91,6 +91,10 @@ FROM (
             WHEN 'manual' THEN t.channel = 'manual'
             ELSE false
           END
+      -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager's badge counts the records of the request's view alone --
+      -- the punch's venue AND the person's home venue both in it (the punch writes' one rule, read on the current
+      -- home venue) -- inside the statement, before the cap: another branch's waiting record never moves the number.
+      AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
     ORDER BY t.occurred_at DESC, t.id DESC
     LIMIT sqlc.arg('cap')::int
 ) AS capped;
@@ -151,6 +155,8 @@ WHERE t.tenant_id = @tenant_id
         WHEN 'manual' THEN t.channel = 'manual'
         ELSE false
       END
+  -- The scope (M17-04): CountPendingFlagged's predicate, before the LIMIT -- the badge and the list are one set.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
   AND (sqlc.narg('cursor_at')::timestamptz IS NULL
        OR (t.occurred_at, t.id) < (sqlc.narg('cursor_at')::timestamptz,
                                    sqlc.narg('cursor_id')::uuid))
@@ -178,6 +184,22 @@ SELECT r.reviewer_id, r.outcome
 FROM transaction_reviews r
 WHERE r.tenant_id = @tenant_id
   AND r.transaction_id = sqlc.arg('transaction_id')::uuid;
+
+-- name: GetTransactionReviewInView :one
+-- The decision banner's read-back (internal/domain/ledger Reader.Decision, M17-04 audit D2): how a record was decided,
+-- only when the record is one the panel's view shows -- the read side's PUNCH shape on the record (its venue in the
+-- view AND its person's home in it; internal/db/scopefilter_test.go). Another branch's record matches nothing, so
+-- "?done=approved&for=<id>" confirms nothing about it. GetTransactionReview above stays the decision path's own read
+-- (the domain asks the scope there itself).
+--
+-- TENANT SCOPE (section 4.5, belt + braces): both tables by @tenant_id, on top of RLS.
+SELECT r.outcome
+FROM transaction_reviews r
+JOIN transactions t ON t.tenant_id = r.tenant_id AND t.id = r.transaction_id
+WHERE r.tenant_id = @tenant_id
+  AND t.tenant_id = @tenant_id
+  AND r.transaction_id = sqlc.arg('transaction_id')::uuid
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))));
 
 -- name: InsertTransactionReview :one
 -- THE decision. One row, append-only, and it is the ONLY write this flow makes to
@@ -236,7 +258,12 @@ RETURNING id, reviewed_at;
 -- record), its verdict, and its direction and instant (a refused attempt's trail row names them -- ADR
 -- 0037 §4). No evidence column; the row is this business's (explicit predicate + RLS), and an id of
 -- another business or none at all is no row.
-SELECT t.employee_id, t.channel, t.entered_by, t.verdict, t.type, t.occurred_at
+--
+-- M17-04: and the three facts the scope check reads (ADR 0052 Ç1's one rule): the punch's venue, whether it is a peer
+-- venue's row (no branch scope contains one), and its business-day anchor (the week whose Monday names the person's
+-- unit).
+SELECT t.employee_id, t.channel, t.entered_by, t.verdict, t.type, t.occurred_at,
+       t.location_id, (t.site_tenant_id IS NOT NULL)::boolean AS peer_venue, t.business_day_start
 FROM transactions t
 WHERE t.tenant_id = @tenant_id
   AND t.id = @id;
@@ -286,5 +313,9 @@ WHERE tenant_id = @tenant_id
 -- business with a year of decisions. One observation with its conditions, not a property.
 SELECT count(*)::int AS decided
 FROM transaction_reviews r
+JOIN transactions t ON t.tenant_id = r.tenant_id AND t.id = r.transaction_id
 WHERE r.tenant_id = @tenant_id
-  AND r.reviewed_at >= @since;
+  AND r.reviewed_at >= @since
+  -- The scope (M17-04, ADR 0052 Ç1): "decided today" counts the decisions on the records the request's view shows
+  -- (the queue's predicate) -- another branch's decisions never move the figure.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))));

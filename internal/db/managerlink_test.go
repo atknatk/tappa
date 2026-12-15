@@ -76,8 +76,10 @@ type mlWorld struct {
 func mlAdmin(t *testing.T, ctx context.Context, tx pgx.Tx, tenant uuid.UUID, role, status string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
-	aiExec(t, ctx, tx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
-	                    VALUES ($1, $2, 'M17-49 Admin', $3, $4, $5, $6)`, id, tenant, aiEmail(), opFakeDigest("a"), role, status)
+	// Born 'all' (head office), as every membership was before 00136 (M17-04): a test that means a branch manager
+	// narrows it.
+	aiExec(t, ctx, tx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status, scope_mode)
+	                    VALUES ($1, $2, 'M17-49 Admin', $3, $4, $5, $6, 'all')`, id, tenant, aiEmail(), opFakeDigest("a"), role, status)
 	return id
 }
 

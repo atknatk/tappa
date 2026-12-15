@@ -10,6 +10,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // The WALL PLAQUES' WRITES — M6-06 PHASE B. MOUNT a plaque Tappa loaded, REPLACE the
@@ -95,7 +96,7 @@ import (
 // the plaque side break the venue side's wiring with no compile error at the call
 // site.
 type panelPlaques interface {
-	Screen(ctx context.Context, tenantID uuid.UUID) (tenant.PlaqueScreen, error)
+	Screen(ctx context.Context, tenantID uuid.UUID, view permission.View) (tenant.PlaqueScreen, error)
 	// Plaque resolves ONE plaque by uid. It is the fallback behind the capped
 	// Screen list: a row past plaquePageLimit is still the tenant's.
 	Plaque(ctx context.Context, tenantID uuid.UUID, uid string) (tenant.Plaque, error)

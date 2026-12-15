@@ -28,6 +28,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 	"github.com/atknatk/tappa/test/fixtures"
 )
@@ -83,6 +84,7 @@ func (w *holdingWorld) listedWithoutCheckIn(tenant, employee uuid.UUID) map[time
 	out := map[time.Time]bool{}
 	if err := w.data.WithTenant(w.ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := store.New(tx).ListCheckoutsWithoutCheckIn(ctx, store.ListCheckoutsWithoutCheckInParams{
+			ScopeAll: true,
 			TenantID: tenant, FromAt: maltaWall(w.t, monday, 0, 0), ToAt: maltaWall(w.t, tuesday+2, 0, 0), RowLimit: 500})
 		for _, r := range rows {
 			if r.EmployeeID != nil && *r.EmployeeID == employee {
@@ -306,7 +308,7 @@ func TestHoldingTap_AChosenDirectionAtAPeersPlaqueIsTheEmployersAndKeepsItsNote(
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := reader.Day(w.ctx, w.km, ledger.Filter{Date: ledger.Date{Year: 2026, Month: time.October, Day: tuesday}})
+	page, err := reader.Day(w.ctx, w.km, ledger.Filter{View: permission.ViewAll(), Date: ledger.Date{Year: 2026, Month: time.October, Day: tuesday}})
 	if err != nil {
 		t.Fatal(err)
 	}

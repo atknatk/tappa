@@ -36,6 +36,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -157,6 +158,9 @@ type RosterFilter struct {
 	// name. The NAME half of the keyset is read from the database — see the block
 	// above for why it is not carried here.
 	AfterID *uuid.UUID
+	// View is the request's scope (M17-04, ADR 0052 Ç1): the people whose home venue it shows, inside every
+	// statement and before the page's LIMIT; the chips count the same people. Its zero value shows NOBODY.
+	View permission.View
 }
 
 // Narrowed reports whether anything is filtering the roster. The empty state uses
@@ -352,6 +356,9 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 			DepartmentID: narrow.department,
 			FullName:     narrow.name,
 			PageSize:     RosterPageSize + 1, // one extra: see below
+			// The scope (M17-04): inside the statement, before its LIMIT.
+			ScopeAll:       narrow.view.All(),
+			ScopeLocations: narrow.view.Locations(),
 		}
 		if f.Status != "" {
 			s := f.Status
@@ -367,8 +374,10 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 		// with an error page would turn a stale link into a dead end.
 		if f.AfterID != nil {
 			name, err := q.GetRosterCursorAnchor(ctx, store.GetRosterCursorAnchorParams{
-				TenantID: tenantID,
-				ID:       *f.AfterID,
+				TenantID:       tenantID,
+				ID:             *f.AfterID,
+				ScopeAll:       narrow.view.All(),
+				ScopeLocations: narrow.view.Locations(),
 			})
 			switch {
 			case err == nil:
@@ -411,7 +420,7 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 		// failure leaves every row without one and the page saying it could not read them.
 		out.LastTaps = ReadFailed
 		if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
-			return lastTaps(ctx, q, tenantID, out.People)
+			return lastTaps(ctx, q, tenantID, narrow.view, out.People)
 		}); err != nil {
 			for i := range out.People {
 				out.People[i].LastTap = nil
@@ -422,7 +431,7 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 			out.LastTaps = Measured
 		}
 
-		if out.Options, err = options(ctx, q, tenantID); err != nil {
+		if out.Options, err = options(ctx, q, tenantID, f.View); err != nil {
 			return err
 		}
 
@@ -453,7 +462,7 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 
 // lastTaps fills each person's LastTap from ListLastTapsForEmployees. A page with nobody on it
 // asks nothing and is measured: there is no row whose tap could be unknown.
-func lastTaps(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people []Person) error {
+func lastTaps(ctx context.Context, q *store.Queries, tenantID uuid.UUID, view permission.View, people []Person) error {
 	if len(people) == 0 {
 		return nil
 	}
@@ -464,8 +473,10 @@ func lastTaps(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people 
 		at[p.ID] = i
 	}
 	rows, err := q.ListLastTapsForEmployees(ctx, store.ListLastTapsForEmployeesParams{
-		TenantID:    tenantID,
-		EmployeeIds: ids,
+		TenantID:       tenantID,
+		EmployeeIds:    ids,
+		ScopeAll:       view.All(),
+		ScopeLocations: view.Locations(),
 	})
 	if err != nil {
 		return fmt.Errorf("list last taps: %w", err)
@@ -487,10 +498,11 @@ type rosterNarrowing struct {
 	location   *uuid.UUID
 	department *uuid.UUID
 	name       *string
+	view       permission.View
 }
 
 func rosterNarrowingOf(f RosterFilter) rosterNarrowing {
-	n := rosterNarrowing{location: f.LocationID, department: f.DepartmentID}
+	n := rosterNarrowing{location: f.LocationID, department: f.DepartmentID, view: f.View}
 	if f.Name != "" {
 		escaped := escapeLike(f.Name)
 		n.name = &escaped
@@ -509,6 +521,9 @@ func statusTally(ctx context.Context, q *store.Queries, tenantID uuid.UUID, n ro
 		LocationID:   n.location,
 		DepartmentID: n.department,
 		FullName:     n.name,
+		// The scope (M17-04): "everyone" is everyone the view shows.
+		ScopeAll:       n.view.All(),
+		ScopeLocations: n.view.Locations(),
 	})
 	if err != nil {
 		return StatusTally{}, fmt.Errorf("count employees by status: %w", err)
@@ -605,12 +620,16 @@ type RecentTap struct {
 // employeeID only narrows inside tenantID: a foreign or unknown id finds nothing and answers a
 // Measured empty strip, which is true of this tenant (no record of that id). The card itself is
 // built from tenant.Staff.Person, which already answers "not on this roster".
-func (r *Reader) RecentTaps(ctx context.Context, tenantID, employeeID uuid.UUID) RecentTaps {
+//
+// The view (M17-04) filters the strip inside its statement, before the LIMIT.
+func (r *Reader) RecentTaps(ctx context.Context, tenantID, employeeID uuid.UUID, view permission.View) RecentTaps {
 	var out RecentTaps
 	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := store.New(tx).ListRecentTapsForEmployee(ctx, store.ListRecentTapsForEmployeeParams{
-			TenantID:   tenantID,
-			EmployeeID: &employeeID,
+			TenantID:       tenantID,
+			EmployeeID:     &employeeID,
+			ScopeAll:       view.All(),
+			ScopeLocations: view.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("list recent taps: %w", err)

@@ -31,15 +31,21 @@ FROM (
             WHEN 'manual' THEN t.channel = 'manual'
             ELSE false
           END
+      -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager's badge counts the records of the request's view alone --
+      -- the punch's venue AND the person's home venue both in it (the punch writes' one rule, read on the current
+      -- home venue) -- inside the statement, before the cap: another branch's waiting record never moves the number.
+      AND ($3::boolean OR (t.location_id = ANY($4::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($4::uuid[]))))
     ORDER BY t.occurred_at DESC, t.id DESC
-    LIMIT $3::int
+    LIMIT $5::int
 ) AS capped
 `
 
 type CountPendingFlaggedParams struct {
-	TenantID     uuid.UUID
-	ChannelClass string
-	Cap          int32
+	TenantID       uuid.UUID
+	ChannelClass   string
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	Cap            int32
 }
 
 // reviews.sql -- the FLAGGED approval queue (M6-04): two reads and one write.
@@ -100,7 +106,7 @@ type CountPendingFlaggedParams struct {
 // ActTapFlagDecide, ActManualFlagDecide), and the split is carried HERE, in the statement, not by a Go
 // filter after it: @channel_class is 'tap', 'manual' or 'both', chosen by the handler from the matrix
 // (internal/handler's reviewChannelClass), and any other value matches NOTHING (fail-closed). The scope
-// filter (a branch manager's locations) is M17-04's and is not here. The class is a filter, not a bound:
+// filter (a branch manager's locations, M17-04) sits beside it. The class is a filter, not a bound:
 // the index walk and its LIMIT are unchanged.
 //
 // How many flagged records are still waiting, COUNTED UP TO A CAP.
@@ -117,7 +123,13 @@ type CountPendingFlaggedParams struct {
 // the caller renders "100+" and never a wrong exact figure. What it does NOT do is
 // hide a record -- the list below pages through every one of them.
 func (q *Queries) CountPendingFlagged(ctx context.Context, arg CountPendingFlaggedParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countPendingFlagged, arg.TenantID, arg.ChannelClass, arg.Cap)
+	row := q.db.QueryRow(ctx, countPendingFlagged,
+		arg.TenantID,
+		arg.ChannelClass,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+		arg.Cap,
+	)
 	var pending int32
 	err := row.Scan(&pending)
 	return pending, err
@@ -126,13 +138,19 @@ func (q *Queries) CountPendingFlagged(ctx context.Context, arg CountPendingFlagg
 const countReviewsSince = `-- name: CountReviewsSince :one
 SELECT count(*)::int AS decided
 FROM transaction_reviews r
+JOIN transactions t ON t.tenant_id = r.tenant_id AND t.id = r.transaction_id
 WHERE r.tenant_id = $1
   AND r.reviewed_at >= $2
+  -- The scope (M17-04, ADR 0052 Ç1): "decided today" counts the decisions on the records the request's view shows
+  -- (the queue's predicate) -- another branch's decisions never move the figure.
+  AND ($3::boolean OR (t.location_id = ANY($4::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($4::uuid[]))))
 `
 
 type CountReviewsSinceParams struct {
-	TenantID uuid.UUID
-	Since    time.Time
+	TenantID       uuid.UUID
+	Since          time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
 }
 
 // How many flagged records a manager of THIS business decided since @since (M12-25): The Spike's
@@ -168,7 +186,12 @@ type CountReviewsSinceParams struct {
 // A seq scan of a three-row table is the planner's answer at that size and says nothing about a
 // business with a year of decisions. One observation with its conditions, not a property.
 func (q *Queries) CountReviewsSince(ctx context.Context, arg CountReviewsSinceParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countReviewsSince, arg.TenantID, arg.Since)
+	row := q.db.QueryRow(ctx, countReviewsSince,
+		arg.TenantID,
+		arg.Since,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
 	var decided int32
 	err := row.Scan(&decided)
 	return decided, err
@@ -235,6 +258,42 @@ func (q *Queries) GetTransactionReview(ctx context.Context, arg GetTransactionRe
 	var i GetTransactionReviewRow
 	err := row.Scan(&i.ReviewerID, &i.Outcome)
 	return i, err
+}
+
+const getTransactionReviewInView = `-- name: GetTransactionReviewInView :one
+SELECT r.outcome
+FROM transaction_reviews r
+JOIN transactions t ON t.tenant_id = r.tenant_id AND t.id = r.transaction_id
+WHERE r.tenant_id = $1
+  AND t.tenant_id = $1
+  AND r.transaction_id = $2::uuid
+  AND ($3::boolean OR (t.location_id = ANY($4::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($4::uuid[]))))
+`
+
+type GetTransactionReviewInViewParams struct {
+	TenantID       uuid.UUID
+	TransactionID  uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+}
+
+// The decision banner's read-back (internal/domain/ledger Reader.Decision, M17-04 audit D2): how a record was decided,
+// only when the record is one the panel's view shows -- the read side's PUNCH shape on the record (its venue in the
+// view AND its person's home in it; internal/db/scopefilter_test.go). Another branch's record matches nothing, so
+// "?done=approved&for=<id>" confirms nothing about it. GetTransactionReview above stays the decision path's own read
+// (the domain asks the scope there itself).
+//
+// TENANT SCOPE (section 4.5, belt + braces): both tables by @tenant_id, on top of RLS.
+func (q *Queries) GetTransactionReviewInView(ctx context.Context, arg GetTransactionReviewInViewParams) (string, error) {
+	row := q.db.QueryRow(ctx, getTransactionReviewInView,
+		arg.TenantID,
+		arg.TransactionID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
+	var outcome string
+	err := row.Scan(&outcome)
+	return outcome, err
 }
 
 const insertTransactionReview = `-- name: InsertTransactionReview :one
@@ -341,19 +400,23 @@ WHERE t.tenant_id = $1
         WHEN 'manual' THEN t.channel = 'manual'
         ELSE false
       END
-  AND ($3::timestamptz IS NULL
-       OR (t.occurred_at, t.id) < ($3::timestamptz,
-                                   $4::uuid))
+  -- The scope (M17-04): CountPendingFlagged's predicate, before the LIMIT -- the badge and the list are one set.
+  AND ($3::boolean OR (t.location_id = ANY($4::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($4::uuid[]))))
+  AND ($5::timestamptz IS NULL
+       OR (t.occurred_at, t.id) < ($5::timestamptz,
+                                   $6::uuid))
 ORDER BY t.occurred_at DESC, t.id DESC
-LIMIT $5::int
+LIMIT $7::int
 `
 
 type ListFlaggedForReviewParams struct {
-	TenantID     uuid.UUID
-	ChannelClass string
-	CursorAt     *time.Time
-	CursorID     *uuid.UUID
-	PageSize     int32
+	TenantID       uuid.UUID
+	ChannelClass   string
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	CursorAt       *time.Time
+	CursorID       *uuid.UUID
+	PageSize       int32
 }
 
 type ListFlaggedForReviewRow struct {
@@ -415,6 +478,8 @@ func (q *Queries) ListFlaggedForReview(ctx context.Context, arg ListFlaggedForRe
 	rows, err := q.db.Query(ctx, listFlaggedForReview,
 		arg.TenantID,
 		arg.ChannelClass,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.CursorAt,
 		arg.CursorID,
 		arg.PageSize,
@@ -459,7 +524,8 @@ func (q *Queries) ListFlaggedForReview(ctx context.Context, arg ListFlaggedForRe
 }
 
 const readReviewTarget = `-- name: ReadReviewTarget :one
-SELECT t.employee_id, t.channel, t.entered_by, t.verdict, t.type, t.occurred_at
+SELECT t.employee_id, t.channel, t.entered_by, t.verdict, t.type, t.occurred_at,
+       t.location_id, (t.site_tenant_id IS NOT NULL)::boolean AS peer_venue, t.business_day_start
 FROM transactions t
 WHERE t.tenant_id = $1
   AND t.id = $2
@@ -471,12 +537,15 @@ type ReadReviewTargetParams struct {
 }
 
 type ReadReviewTargetRow struct {
-	EmployeeID *uuid.UUID
-	Channel    string
-	EnteredBy  *uuid.UUID
-	Verdict    string
-	Type       *string
-	OccurredAt time.Time
+	EmployeeID       *uuid.UUID
+	Channel          string
+	EnteredBy        *uuid.UUID
+	Verdict          string
+	Type             *string
+	OccurredAt       time.Time
+	LocationID       *uuid.UUID
+	PeerVenue        bool
+	BusinessDayStart *time.Time
 }
 
 // What the review's domain gates read about the record before the INSERT (M17-50): its person (whose
@@ -484,6 +553,10 @@ type ReadReviewTargetRow struct {
 // record), its verdict, and its direction and instant (a refused attempt's trail row names them -- ADR
 // 0037 §4). No evidence column; the row is this business's (explicit predicate + RLS), and an id of
 // another business or none at all is no row.
+//
+// M17-04: and the three facts the scope check reads (ADR 0052 Ç1's one rule): the punch's venue, whether it is a peer
+// venue's row (no branch scope contains one), and its business-day anchor (the week whose Monday names the person's
+// unit).
 func (q *Queries) ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error) {
 	row := q.db.QueryRow(ctx, readReviewTarget, arg.TenantID, arg.ID)
 	var i ReadReviewTargetRow
@@ -494,6 +567,9 @@ func (q *Queries) ReadReviewTarget(ctx context.Context, arg ReadReviewTargetPara
 		&i.Verdict,
 		&i.Type,
 		&i.OccurredAt,
+		&i.LocationID,
+		&i.PeerVenue,
+		&i.BusinessDayStart,
 	)
 	return i, err
 }

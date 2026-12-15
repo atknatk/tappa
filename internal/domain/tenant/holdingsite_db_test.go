@@ -20,6 +20,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -130,7 +131,7 @@ func TestSitePunches_LastSeenIgnoresDeclaredTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen, err := plaques.Screen(f.ctx, f.kf)
+	screen, err := plaques.Screen(f.ctx, f.kf, permission.ViewAll())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +144,17 @@ func TestSitePunches_LastSeenIgnoresDeclaredTime(t *testing.T) {
 		}
 		if d := time.Since(*p.LastSeen); d < -time.Minute || d > time.Hour {
 			t.Errorf("last seen %v -- a declared time reached the screen, not the server's clock", *p.LastSeen)
+		}
+		// M17-04 audit round 2, item 9: the projection is head office's -- a branch manager of the very venue reads
+		// no peer's tap, so the plaque was never seen in that view.
+		branch, err := plaques.Screen(f.ctx, f.kf, permission.ViewOf(v))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range branch.Plaques {
+			if b.UID == uid && b.LastSeen != nil {
+				t.Errorf("the branch view's 'last seen' is %v -- a peer's tap, which only head office reads", *b.LastSeen)
+			}
 		}
 		return
 	}

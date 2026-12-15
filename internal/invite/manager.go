@@ -213,6 +213,10 @@ type IssueParams struct {
 	// has an address is refused with ErrHasAddress (nothing minted). It cannot be set
 	// together with an EmailChannel. The panel mode never sets it.
 	OnlyWithoutAddress bool
+	// Gate, when set, runs FIRST inside the minting transaction (M17-04): the caller's in-write check (the panel's
+	// scope -- internal/domain/tenant PersonInScopeTx). An error from it rolls the press back like any refusal:
+	// nothing minted, no sibling retired, no trail row.
+	Gate func(ctx context.Context, tx pgx.Tx) error
 }
 
 // IssueAndDeliver mints a code, stores its hash and hands the activation link to
@@ -294,6 +298,11 @@ func (m *Manager) IssueAndDeliver(ctx context.Context, p IssueParams, ch Channel
 	var to Recipient
 	err = m.data.WithTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
+		if p.Gate != nil {
+			if e := p.Gate(ctx, tx); e != nil {
+				return e
+			}
+		}
 		if toOwnAddress {
 			if e := checkLimits(ctx, q, p); e != nil {
 				return e

@@ -39,6 +39,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/review"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -1028,7 +1029,7 @@ func TestReviewDB_DecidedTodayCountsThisBusinesssDayOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := r.Queue(ctx, a.tenantID, ledger.ChannelsBoth, nil)
+	page, err := r.Queue(ctx, a.tenantID, ledger.ChannelsBoth, permission.ViewAll(), nil)
 	after := time.Now()
 	if err != nil {
 		t.Fatalf("Queue: %v", err)
@@ -1076,7 +1077,7 @@ func TestReviewDB_DecidedTodayCountsThisBusinesssDayOnly(t *testing.T) {
 
 	// THE STORE STATEMENT ITSELF in A's context, asked for B's tenant: RLS leaves nothing.
 	if err := p.data.WithTenant(ctx, a.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		n, e := store.New(tx).CountReviewsSince(ctx, store.CountReviewsSinceParams{TenantID: other, Since: yesterday})
+		n, e := store.New(tx).CountReviewsSince(ctx, store.CountReviewsSinceParams{ScopeAll: true, TenantID: other, Since: yesterday})
 		if e == nil && n != 0 {
 			t.Errorf("§4.5 BREACH: CountReviewsSince(B) in A's context answered %d", n)
 		}
@@ -1101,5 +1102,6 @@ func reviewingManager(t *testing.T, p *panelHarness, tenant uuid.UUID) uuid.UUID
 	}); err != nil {
 		t.Fatalf("a reviewing manager: %v", err)
 	}
+	headOfficeAll(t, id)
 	return id
 }

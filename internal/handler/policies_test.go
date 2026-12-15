@@ -34,6 +34,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/policy"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
@@ -1781,7 +1782,7 @@ func policyShellBaseline(t *testing.T) string {
 		// identity flag is off under adminTestConfig, so no switch link.
 		Business: pages.PanelBusiness{Name: policyTestBusinessName},
 	}
-	p, err := newFakeLedger().Pending(context.Background(), panelTestTenant, "both")
+	p, err := newFakeLedger().Pending(context.Background(), panelTestTenant, "both", permission.ViewAll())
 	if err != nil {
 		t.Fatalf("the fake queue reader failed: %v", err)
 	}

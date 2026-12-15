@@ -244,7 +244,7 @@ func TestCountOnTheFloorByVenue_AgreesWithTheAntiJoinItReplaced(t *testing.T) {
 		}
 		if mode.name == "index scans off" {
 			// PREMISE: the second pass really sorts -- no index is read anywhere in the statement.
-			rows, err := tx.Query(ctx, `EXPLAIN (COSTS OFF) `+shipped+` /* `+mode.name+` */`, all[1].tenant, base)
+			rows, err := tx.Query(ctx, `EXPLAIN (COSTS OFF) `+shipped+` /* `+mode.name+` */`, all[1].tenant, base, true, []string{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -263,7 +263,13 @@ func TestCountOnTheFloorByVenue_AgreesWithTheAntiJoinItReplaced(t *testing.T) {
 				// The mode is in the text so pgx prepares, and the planner plans, each mode's statement
 				// under that mode's settings (T245: a statement prepared in the first pass keeps its
 				// plan in the second).
-				rows, err := tx.Query(ctx, stmt+` /* `+mode.name+` */`, w.tenant, since)
+				args := []any{w.tenant, since}
+				if stmt == shipped {
+					// M17-04: the shipped statement carries the view; head office's (scope_all) reads what the
+					// statement it replaced read.
+					args = append(args, true, []string{})
+				}
+				rows, err := tx.Query(ctx, stmt+` /* `+mode.name+` */`, args...)
 				if err != nil {
 					t.Fatalf("%s (%s) since %s: %v", sh.name, mode.name, since.Format(time.RFC3339Nano), err)
 				}
@@ -385,7 +391,7 @@ func TestCountOnTheFloorByVenue_ProbesEachEntryInsteadOfTheOutHistory(t *testing
 					t.Fatalf("%s: %v", s, err)
 				}
 			}
-			args := `('` + tenant + `', now() - interval '18 hours')`
+			args := `('` + tenant + `', now() - interval '18 hours', true, '{}'::uuid[])`
 			rows, err := tx.Query(ctx, `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SUMMARY OFF) EXECUTE t272_floor`+args)
 			if err != nil {
 				t.Fatal(err)

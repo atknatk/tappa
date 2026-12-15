@@ -441,6 +441,12 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) ls ON TRUE
 WHERE e.tenant_id = @tenant_id
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager's people are the people whose home venue (the profile's
+  -- location_id) is in the request's view -- inside the statement, BEFORE the LIMIT, so a page is never filled with
+  -- rows a Go filter would then drop. The view's two halves are separate parameters: scope_all is head office's
+  -- explicit "every location"; the list is the branch; an empty list matches nothing (internal/db
+  -- TestScopeFilter_EveryScopedQueryUsesTheOnePredicate).
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
   AND (sqlc.narg('status')::text IS NULL
        OR e.status = sqlc.narg('status')::text)
   AND (sqlc.narg('location_id')::uuid IS NULL
@@ -499,6 +505,11 @@ LIMIT sqlc.arg('page_size')::int;
 -- over Function Scan on unnest; per id Limit / Incremental Sort (Presorted Key
 -- occurred_at) / Index Scan using transactions_tenant_employee_occurred_idx (loops=25,
 -- 2 rows each, Filter NOT practice), 0.6 ms with the probe's own id array built in.
+--
+-- THE VIEW (M17-04 audit, ADR 0052 Ç1's punch rule): a branch view's last tap is the newest punch AT A VENUE OF THE
+-- VIEW of a person whose profile venue is in it -- the PUNCH shape every other punch read carries
+-- (internal/db/scopefilter_test.go). A tap at another branch is not this branch's to show, so the probe walks on to
+-- the newest one that is; a person with none shows "no tap yet". 'all' reads as before.
 SELECT p.employee_id::uuid AS employee_id, lt.occurred_at, lt.verdict, lt.channel
 FROM unnest(@employee_ids::uuid[]) AS p(employee_id)
 CROSS JOIN LATERAL (
@@ -507,6 +518,7 @@ CROSS JOIN LATERAL (
     WHERE t.tenant_id = @tenant_id
       AND t.employee_id = p.employee_id
       AND NOT t.practice
+      AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
     ORDER BY t.occurred_at DESC, t.id DESC
     LIMIT 1
 ) lt;
@@ -551,10 +563,12 @@ CROSS JOIN LATERAL (
 -- required even though RLS is on. A foreign id returns no row, which the caller reads
 -- as "no cursor" and answers with the first page -- more of the caller's OWN roster,
 -- never somebody else's.
-SELECT full_name
-FROM employees
-WHERE tenant_id = @tenant_id
-  AND id = @id;
+SELECT e.full_name
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @id
+  -- The scope (M17-04): a cursor naming another branch's person anchors nothing.
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]));
 
 -- name: CountPanelEmployeesByStatus :many
 -- How many people the roster holds per lifecycle status (M12-17, panel redesign D3):
@@ -608,6 +622,8 @@ SELECT e.status,
        )::bigint AS matching
 FROM employees e
 WHERE e.tenant_id = @tenant_id
+  -- The scope (M17-04): "everyone" is everyone the request may see -- another branch's people are not counted.
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
 GROUP BY e.status
 ORDER BY e.status;
 
@@ -950,7 +966,7 @@ RETURNING e.id, e.full_name, e.location_id, e.department_id;
 -- CreateEmployeeFromAPI does NOT carry (ADR 0037 §6: the owner links an API-made row). 00132 trails a row born
 -- linked; internal/db TestManagerLink_TheTwoWritersAreTheOnlyOnes pins the two writers.
 INSERT INTO employees (
-    tenant_id, location_id, department_id, full_name, role, email, admin_user_id
+    tenant_id, location_id, department_id, full_name, role, email, admin_user_id, employment_type
 )
 SELECT @tenant_id, l.id, d.id, @full_name,
        sqlc.narg('role'), sqlc.narg('email')::citext,
@@ -961,7 +977,10 @@ SELECT @tenant_id, l.id, d.id, @full_name,
            AND c.status = 'deactivated'
            AND c.admin_user_id IS NOT NULL
          ORDER BY c.deactivated_at DESC NULLS LAST, c.id DESC
-         LIMIT 1)
+         LIMIT 1),
+       -- M17-04: a branch manager's add is born on probation (ADR 0052 Ç1, the matrix's ProbationOnly); NULL for
+       -- head office's add, as before. A protected card column: Staff.Add marks the actor first (M17-05).
+       sqlc.narg('employment_type')::text
 FROM locations l
 LEFT JOIN departments d
        ON d.tenant_id = @tenant_id
@@ -1529,3 +1548,18 @@ FROM employee_unit_assignments a
 WHERE a.tenant_id = @tenant_id
   AND a.effective_from <= @as_of::date
 ORDER BY a.employee_id, a.effective_from, a.created_at, a.id;
+
+-- name: ListPersonUnitAssignmentsUpTo :many
+-- ListEmployeeUnitAssignmentsUpTo for ONE person (M17-04): the rows a punch write's scope check hands to the same
+-- resolver (internal/domain/tenant ResolveUnits -> workweek.Resolve) -- the rule is still written once; only the
+-- set of rows is narrower. Read inside the write's own transaction (ADR 0052 Ç1's one rule: the person's unit on the
+-- Monday of the punch's week).
+--
+-- TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+-- employee_unit_assignments_tenant_employee_from_idx.
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = @tenant_id
+  AND a.employee_id = @employee_id
+  AND a.effective_from <= @as_of::date
+ORDER BY a.effective_from, a.created_at, a.id;

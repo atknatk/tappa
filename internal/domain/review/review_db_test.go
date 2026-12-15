@@ -25,6 +25,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 type rvWorld struct {
@@ -88,6 +89,16 @@ func (w *rvWorld) admin(role, mode, status string) uuid.UUID {
 	// One plain INSERT of a fresh row, the mode in it (cmd/opadmin TestTablesLock_AdminRowsAreWrittenUnderTheHolder).
 	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status, scope_mode) VALUES ($1, $2, 'M17-50', $3, $4, $5, $6, $7)`,
 		id, w.tenant, "rv-"+id.String()[:12]+"@example.test", "$2a$12$"+strings.Repeat("h", 53), role, status, mode)
+	if mode == "locations" {
+		// A branch manager of the world's venue (M17-04: since 00136 a scopeless one sees no branch).
+		var owner uuid.UUID
+		if err := w.owner.QueryRow(w.ctx, `SELECT id FROM admin_users WHERE tenant_id = $1 AND role = 'owner' AND status = 'active' AND unlinked_at IS NULL ORDER BY id LIMIT 1`, w.tenant).Scan(&owner); err != nil {
+			w.t.Fatalf("a branch manager needs the world's owner first: %v", err)
+		}
+		if err := giveScopeAs(w.ctx, w.owner, w.tenant, id, owner, w.venue); err != nil {
+			w.t.Fatal(err)
+		}
+	}
 	return id
 }
 
@@ -469,4 +480,156 @@ func TestReviewDB_TheRecordsOwnPersonsLoginIsNoOtherApprover(t *testing.T) {
 			t.Errorf("review.recorded: %v, want self_decided", rows)
 		}
 	})
+}
+
+// TestReviewDB_AnotherBranchsRecordIsAnsweredAsGone (M17-04, ADR 0052 Ç1's one rule for a punch write): a branch
+// manager decides a flagged record only when its punch location AND the person's unit on the punch's Monday are in
+// the scope. A record of another branch, and a record at the manager's branch of a person of another branch, are
+// both ErrNotReviewable -- the answer a record that does not exist gets -- with no decision and no audit row of any
+// kind. CONTROLS: the same manager decides a record of its own branch's person at its branch; head office decides
+// the other two.
+func TestReviewDB_AnotherBranchsRecordIsAnsweredAsGone(t *testing.T) {
+	w := newRVWorld(t)
+	owner := w.admin("owner", "all", "active")
+	head := w.admin("manager", "all", "active")
+	var other uuid.UUID
+	if err := w.owner.QueryRow(w.ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'm17-04 other branch') RETURNING id`, w.tenant).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	// A manager of the OTHER branch only (born 'locations' by 00136's default, the scope row written by the owner).
+	branch := uuid.New()
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status) VALUES ($1, $2, 'M17-04', $3, $4, 'manager', 'active')`,
+		branch, w.tenant, "rv-"+branch.String()[:12]+"@example.test", "$2a$12$"+strings.Repeat("h", 53))
+	if err := giveScopeAs(w.ctx, w.owner, w.tenant, branch, owner, other); err != nil {
+		t.Fatal(err)
+	}
+	at := func(person, venue uuid.UUID) uuid.UUID {
+		var id uuid.UUID
+		if err := w.owner.QueryRow(w.ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type)
+		                                  VALUES ($1, $2, $3, now() - interval '2 hours', 'flag', 'nfc', 'in') RETURNING id`, w.tenant, person, venue).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	homeHere := w.person(uuid.Nil) // home: w.venue
+	var homeThere uuid.UUID
+	if err := w.owner.QueryRow(w.ctx, `INSERT INTO employees (tenant_id, location_id, full_name, status, invited_at) VALUES ($1, $2, 'M17-04 There', 'active', now()) RETURNING id`,
+		w.tenant, other).Scan(&homeThere); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		what   string
+		record uuid.UUID
+	}{
+		{"another branch's record", at(homeHere, w.venue)},
+		{"another branch's person at the manager's branch", at(homeHere, other)},
+	} {
+		before := len(w.trail(Action, c.record)) + len(w.trail(ActionRefused, c.record))
+		if err := w.decide(c.record, branch, Approved, false); !errors.Is(err, ErrNotReviewable) {
+			t.Errorf("%s: %v, want ErrNotReviewable", c.what, err)
+		}
+		if d := w.decisions(c.record); d != 0 {
+			t.Errorf("%s: %d decisions written", c.what, d)
+		}
+		if after := len(w.trail(Action, c.record)) + len(w.trail(ActionRefused, c.record)); after != before {
+			t.Errorf("%s: the refusal wrote %d audit rows", c.what, after-before)
+		}
+		if err := w.decide(c.record, head, Rejected, true); err != nil {
+			t.Errorf("CONTROL: head office decides %s: %v", c.what, err)
+		}
+	}
+	own := at(homeThere, other)
+	if err := w.decide(own, branch, Approved, false); err != nil {
+		t.Errorf("CONTROL: the branch manager decides its own branch's record: %v", err)
+	}
+}
+
+// giveScopeAs gives manager the listed branches in one transaction of conn, marked with owner as its actor (the
+// _test.go exemption of redline R5d; test/fixtures GiveScope writes the rows).
+func giveScopeAs(ctx context.Context, conn *pgx.Conn, tenantID, manager, owner uuid.UUID, locations ...uuid.UUID) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, owner.String()); err != nil {
+		return err
+	}
+	if err := fixtures.GiveScope(ctx, tx, tenantID, manager, owner, locations...); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// TestReviewDB_BothHalvesOfTheBranchRule (M17-04 audit round 2, item 4; ADR 0052 Ç1's one rule, as the manual and
+// claim writers' tests pin it): a branch manager of `other` decides a flagged record only when the punch's venue AND
+// the person's unit on the punch's Monday are both in scope.
+//   - the VENUE half: the branch's own person (profile and unit `other`) at the business's first venue -- refused;
+//   - the UNIT half: a person whose profile is `other` but whose unit since 2020 is the first venue, at `other` --
+//     refused (the profile alone would have allowed it);
+//   - CONTROL: the branch's own person at `other` is decided.
+//
+// Each refusal is ErrNotReviewable and writes no decision.
+func TestReviewDB_BothHalvesOfTheBranchRule(t *testing.T) {
+	w := newRVWorld(t)
+	owner := w.admin("owner", "all", "active")
+	var other uuid.UUID
+	if err := w.owner.QueryRow(w.ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'm17-04 other branch') RETURNING id`, w.tenant).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	branch := uuid.New()
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status) VALUES ($1, $2, 'M17-04', $3, $4, 'manager', 'active')`,
+		branch, w.tenant, "rv-"+branch.String()[:12]+"@example.test", "$2a$12$"+strings.Repeat("h", 53))
+	if err := giveScopeAs(w.ctx, w.owner, w.tenant, branch, owner, other); err != nil {
+		t.Fatal(err)
+	}
+	person := func(name string) uuid.UUID {
+		var id uuid.UUID
+		if err := w.owner.QueryRow(w.ctx, `INSERT INTO employees (tenant_id, location_id, full_name, status, invited_at) VALUES ($1, $2, $3, 'active', now()) RETURNING id`,
+			w.tenant, other, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	ours, moved := person("M17-04 Ours"), person("M17-04 Moved")
+	// moved's unit is the first venue since 2020 (the owner, marked as the actor, writes the dated row).
+	tx, err := w.owner.Begin(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(w.ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, owner.String()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(w.ctx, `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, created_by)
+	                             VALUES ($1, $2, $3, '2020-01-06', $4)`, w.tenant, moved, w.venue, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	at := func(p, venue uuid.UUID) uuid.UUID {
+		var id uuid.UUID
+		if err := w.owner.QueryRow(w.ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type)
+		                                  VALUES ($1, $2, $3, now() - interval '2 hours', 'flag', 'nfc', 'in') RETURNING id`, w.tenant, p, venue).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	for _, c := range []struct {
+		what   string
+		record uuid.UUID
+	}{
+		{"the venue half: the branch's own person at another venue", at(ours, w.venue)},
+		{"the unit half: a person whose unit is elsewhere, at the branch", at(moved, other)},
+	} {
+		if err := w.decide(c.record, branch, Approved, false); !errors.Is(err, ErrNotReviewable) {
+			t.Errorf("%s: %v, want ErrNotReviewable", c.what, err)
+		}
+		if d := w.decisions(c.record); d != 0 {
+			t.Errorf("%s: %d decisions written", c.what, d)
+		}
+	}
+	if err := w.decide(at(ours, other), branch, Approved, false); err != nil {
+		t.Errorf("CONTROL: the branch manager decides its own person's record at its branch: %v", err)
+	}
 }

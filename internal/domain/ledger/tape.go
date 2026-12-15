@@ -46,6 +46,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -104,7 +105,7 @@ type tapeVenueRef struct {
 }
 
 // tapeAt reads and builds today's tape as of now, in zone.
-func tapeAt(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, now time.Time, zone *time.Location) (Tape, error) {
+func tapeAt(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, now time.Time, zone *time.Location) (Tape, error) {
 	if zone == nil {
 		zone = time.UTC
 	}
@@ -115,6 +116,9 @@ func tapeAt(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, now time.Time, z
 		FromAt:   midnight.Add(-tap.StaleOpenIn),
 		UntilAt:  now,
 		RowLimit: readLimit(TapeEventCap),
+		// The scope (M17-04): inside the statement, before its LIMIT.
+		ScopeAll:       view.All(),
+		ScopeLocations: view.Locations(),
 	})
 	if err != nil {
 		return Tape{}, fmt.Errorf("list today's shift events: %w", err)

@@ -34,6 +34,11 @@ import (
 // with a 503 -- never as signed out (an outage would read as a lost password) and never as "everything".
 var ErrScopeUnavailable = errors.New("adminauth: the membership's scope could not be read")
 
+// ScopeUnavailable classifies a failed scope read inside a write (M17-04 audit D5): the write's own transaction reads
+// the actor's scope, and a failure there is the same outage as Verify's -- the panel answers 503, never 500 and never
+// "all". The cause is kept as text (scopeUnavailable's reason).
+func ScopeUnavailable(cause error) error { return scopeUnavailable(cause) }
+
 // scopeUnavailable classifies a failed scope read. The cause is kept as TEXT, not wrapped: a cause of
 // pgx.ErrNoRows must not let a caller's errors.Is(err, pgx.ErrNoRows) read a 503 as "signed out".
 func scopeUnavailable(cause error) error {
@@ -44,20 +49,28 @@ func scopeUnavailable(cause error) error {
 // only the current generation's rows) in the caller's tenant transaction. A mode the code does not know,
 // or locations on an 'all' membership, is an error -- never a scope.
 func ReadScope(ctx context.Context, tx pgx.Tx, tenantID, adminUserID uuid.UUID) (permission.Scope, error) {
+	a, err := ReadActor(ctx, tx, tenantID, adminUserID)
+	return a.Scope, err
+}
+
+// ReadActor is ReadScope with the membership's role (M17-04): the matrix's actor from ONE row of ONE statement, so
+// the role and the scope a decision reads are the same snapshot.
+func ReadActor(ctx context.Context, tx pgx.Tx, tenantID, adminUserID uuid.UUID) (permission.Actor, error) {
 	row, err := store.New(tx).ReadAdminScope(ctx, store.ReadAdminScopeParams{TenantID: tenantID, AdminUserID: adminUserID})
 	if err != nil {
-		return permission.Scope{}, fmt.Errorf("adminauth: read scope: %w", err)
+		return permission.Actor{}, fmt.Errorf("adminauth: read scope: %w", err)
 	}
+	role := permission.Role(row.Role)
 	switch permission.Mode(row.ScopeMode) {
 	case permission.ModeAll:
 		if len(row.Locations) != 0 {
-			return permission.Scope{}, errors.New("adminauth: read scope: an 'all' membership answered locations")
+			return permission.Actor{}, errors.New("adminauth: read scope: an 'all' membership answered locations")
 		}
-		return permission.Scope{Mode: permission.ModeAll}, nil
+		return permission.Actor{Role: role, Scope: permission.Scope{Mode: permission.ModeAll}}, nil
 	case permission.ModeLocations:
-		return permission.Scope{Mode: permission.ModeLocations, Locations: row.Locations}, nil
+		return permission.Actor{Role: role, Scope: permission.Scope{Mode: permission.ModeLocations, Locations: row.Locations}}, nil
 	}
-	return permission.Scope{}, errors.New("adminauth: read scope: a mode this build does not know")
+	return permission.Actor{}, errors.New("adminauth: read scope: a mode this build does not know")
 }
 
 // The trail's action for a scope change (its target is the membership's id).
@@ -232,6 +245,24 @@ func (s *Scopes) Set(ctx context.Context, actor Actor, memberID uuid.UUID, to pe
 			}
 		}
 		return ScopeChange{}, fmt.Errorf("adminauth: set scope: %w", err)
+	}
+	return out, nil
+}
+
+// Read is memberID's scope as the matrix reads it (ReadScope, the one reader), for the Managers page (M17-04). An
+// unknown membership is ErrMemberUnknown; any other failure is an error, never "all".
+func (s *Scopes) Read(ctx context.Context, tenantID, memberID uuid.UUID) (permission.Scope, error) {
+	var out permission.Scope
+	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = ReadScope(ctx, tx, tenantID, memberID)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return permission.Scope{}, ErrMemberUnknown
+	}
+	if err != nil {
+		return permission.Scope{}, fmt.Errorf("adminauth: read a member's scope: %w", err)
 	}
 	return out, nil
 }

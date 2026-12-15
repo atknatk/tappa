@@ -13,6 +13,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -59,7 +60,7 @@ type panelLedger interface {
 	Roster(ctx context.Context, tenantID uuid.UUID, f ledger.RosterFilter) (ledger.RosterScreen, error)
 	// RecentTaps is M12-19's: one person's last seven records for the People card. It answers a
 	// tri-state rather than an error, because a failed strip must not cost the card.
-	RecentTaps(ctx context.Context, tenantID, employeeID uuid.UUID) ledger.RecentTaps
+	RecentTaps(ctx context.Context, tenantID, employeeID uuid.UUID, view permission.View) ledger.RecentTaps
 	// Hours is M6-07's, and it is here for the same reason Roster is: same package,
 	// same concrete reader, and one interface is what stops a second identical
 	// argument appearing in the constructor.
@@ -115,6 +116,11 @@ var (
 func (a *AdminAuth) transactionsSection(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
 	f := parseTransactionFilter(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	f.View = view
 
 	screen, err := a.ledger.Screen(r.Context(), id.TenantID(), f)
 	if err != nil {
@@ -135,7 +141,7 @@ func (a *AdminAuth) transactionsSection(w http.ResponseWriter, r *http.Request) 
 	v.Summary = tallySummary(screen.Tally)
 	v.TallyFailed = screen.Tally.State == ledger.ReadFailed
 	if pass {
-		a.fillPass(r.Context(), &v, screen, id)
+		a.fillPass(r.Context(), &v, screen, id, view)
 	} else {
 		fillLedger(&v, screen.Page, f, time.Now())
 	}
@@ -198,6 +204,11 @@ func (a *AdminAuth) keyBudgetBanner(r *http.Request, id httpx.AdminIdentity) pag
 func (a *AdminAuth) transactionDockets(w http.ResponseWriter, r *http.Request) {
 	id := httpx.AdminOf(r)
 	f := parseTransactionFilter(r)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	f.View = view
 
 	page, err := a.ledger.Day(r.Context(), id.TenantID(), f)
 	if err != nil {

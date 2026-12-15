@@ -13,7 +13,8 @@ import (
 
 const readAdminScope = `-- name: ReadAdminScope :one
 
-SELECT u.scope_mode,
+SELECT u.role,
+       u.scope_mode,
        coalesce(array_agg(s.location_id ORDER BY s.location_id) FILTER (WHERE s.location_id IS NOT NULL),
                 '{}')::uuid[] AS locations
 FROM admin_users AS u
@@ -24,7 +25,7 @@ LEFT JOIN admin_user_scopes AS s
       AND u.scope_mode = 'locations'
 WHERE u.tenant_id = $1
   AND u.id = $2
-GROUP BY u.id, u.scope_mode
+GROUP BY u.id, u.role, u.scope_mode
 `
 
 type ReadAdminScopeParams struct {
@@ -33,6 +34,7 @@ type ReadAdminScopeParams struct {
 }
 
 type ReadAdminScopeRow struct {
+	Role      string
 	ScopeMode string
 	Locations []uuid.UUID
 }
@@ -54,9 +56,13 @@ type ReadAdminScopeRow struct {
 // empty list is a branch manager with no scope: "nothing", fail-closed; an 'all' membership always
 // answers an empty list). pgx.ErrNoRows: no such membership in this business -- the caller treats that
 // as a failure, never as "everything". One row, so the per-request read is one QueryRow.
+//
+// M17-04: and the membership's ROLE, from the same row of the same statement -- the matrix's actor (role x mode x
+// scope) is one snapshot, never a role read by one statement and a scope by another (READ COMMITTED takes a snapshot
+// per statement).
 func (q *Queries) ReadAdminScope(ctx context.Context, arg ReadAdminScopeParams) (ReadAdminScopeRow, error) {
 	row := q.db.QueryRow(ctx, readAdminScope, arg.TenantID, arg.AdminUserID)
 	var i ReadAdminScopeRow
-	err := row.Scan(&i.ScopeMode, &i.Locations)
+	err := row.Scan(&i.Role, &i.ScopeMode, &i.Locations)
 	return i, err
 }

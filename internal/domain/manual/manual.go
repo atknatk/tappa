@@ -338,6 +338,8 @@ type Subject struct {
 	// NeedsVenue is true when the person has no home venue (K-14): the record is then
 	// filed at the venue the manager chooses from Venues, and only then.
 	NeedsVenue bool
+	// LocationID is the person's home venue (nil: none) -- what the panel's view is asked about (M17-04).
+	LocationID *uuid.UUID
 	// Venues is this business's venues, loaded only when NeedsVenue.
 	Venues []Venue
 	// PartnerVenues are the venues of the OTHER members of this business's holding (M11 API-1c,
@@ -567,6 +569,7 @@ func (r *Recorder) Subject(ctx context.Context, tenantID, employeeID uuid.UUID) 
 			LocationName:   deref(row.LocationName),
 			DepartmentName: deref(row.DepartmentName),
 			NeedsVenue:     row.LocationID == nil,
+			LocationID:     row.LocationID,
 			Zone:           clock.Timezone,
 		}
 		partners, err := db.HoldingOn(tx).SiteLocations(ctx)
@@ -928,6 +931,9 @@ func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool
 	// person is their own. The verdict is VerdictFor's (or PartnerGate's), never a literal here.
 	w, err := readWriter(ctx, tx, e)
 	if err != nil {
+		return err
+	}
+	if err := writerInScope(ctx, q, e, w, who.LocationID); err != nil {
 		return err
 	}
 	if e.SiteLocationID != uuid.Nil {

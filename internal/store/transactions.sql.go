@@ -67,6 +67,10 @@ WHERE t.tenant_id = $1
             AND x.type = 'in'
             AND NOT x.practice
             AND x.occurred_at >= $2
+            -- THE CHAIN IS THE VIEW'S (M17-04 audit round 4, Odd shapes' rule): a branch takes a person's last check-in,
+            -- and the checkout that ends it, only from the records it shows. Named cost: a person who checked in here
+            -- and out at another branch stays on this branch's floor until the entry is StaleOpenIn old.
+            AND ($3::boolean OR x.location_id = ANY($4::uuid[]))
           ORDER BY x.employee_id, x.occurred_at DESC, x.id DESC
       ) e
       WHERE e.tenant_id = $1
@@ -78,6 +82,7 @@ WHERE t.tenant_id = $1
                   AND o.type = 'out'
                   AND NOT o.practice
                   AND o.occurred_at > e.occurred_at
+                  AND ($3::boolean OR o.location_id = ANY($4::uuid[]))
             )
         AND NOT EXISTS (
                 SELECT 1
@@ -87,15 +92,19 @@ WHERE t.tenant_id = $1
                   AND p.type = 'out'
                   AND p.practice
                   AND p.occurred_at > e.occurred_at
+                  AND ($3::boolean OR p.location_id = ANY($4::uuid[]))
             )
   )
+  AND ($3::boolean OR (t.location_id = ANY($4::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($4::uuid[]))))
 GROUP BY t.location_id, t.site_location_id, l.name
 ORDER BY count(*) DESC, l.name, t.location_id, t.site_location_id
 `
 
 type CountOnTheFloorByVenueParams struct {
-	TenantID uuid.UUID
-	Since    time.Time
+	TenantID       uuid.UUID
+	Since          time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
 }
 
 type CountOnTheFloorByVenueRow struct {
@@ -180,8 +189,16 @@ type CountOnTheFloorByVenueRow struct {
 //
 // The 2026-10-20 plan (seed tenant, 72 rows) read 78 pages with the old anti-join; it is
 // superseded by T272's numbers above.
+// 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+// by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+// the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
 func (q *Queries) CountOnTheFloorByVenue(ctx context.Context, arg CountOnTheFloorByVenueParams) ([]CountOnTheFloorByVenueRow, error) {
-	rows, err := q.db.Query(ctx, countOnTheFloorByVenue, arg.TenantID, arg.Since)
+	rows, err := q.db.Query(ctx, countOnTheFloorByVenue,
+		arg.TenantID,
+		arg.Since,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -275,16 +292,20 @@ WHERE t.tenant_id = $1
        OR t.employee_id IN (SELECT id FROM matched_employees))
   AND ($7::text IS NULL
        OR t.channel = $7::text)
+  -- The scope (M17-04): ListPanelTransactions' predicate -- the counts and the list are one set.
+  AND ($8::boolean OR (t.location_id = ANY($9::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($9::uuid[]))))
 `
 
 type CountPanelTransactionsByVerdictParams struct {
-	TenantID     uuid.UUID
-	FromAt       time.Time
-	ToAt         time.Time
-	LocationID   *uuid.UUID
-	DepartmentID *uuid.UUID
-	EmployeeName *string
-	Channel      *string
+	TenantID       uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
+	LocationID     *uuid.UUID
+	DepartmentID   *uuid.UUID
+	EmployeeName   *string
+	Channel        *string
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
 }
 
 type CountPanelTransactionsByVerdictRow struct {
@@ -338,6 +359,8 @@ func (q *Queries) CountPanelTransactionsByVerdict(ctx context.Context, arg Count
 		arg.DepartmentID,
 		arg.EmployeeName,
 		arg.Channel,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 	)
 	var i CountPanelTransactionsByVerdictRow
 	err := row.Scan(
@@ -353,17 +376,21 @@ func (q *Queries) CountPanelTransactionsByVerdict(ctx context.Context, arg Count
 
 const countPracticeTaps = `-- name: CountPracticeTaps :one
 SELECT count(*) AS practice_taps
-FROM transactions
-WHERE tenant_id = $1
-  AND practice
-  AND occurred_at >= $2
-  AND occurred_at < $3
+FROM transactions t
+WHERE t.tenant_id = $1
+  AND t.practice
+  AND t.occurred_at >= $2
+  AND t.occurred_at < $3
+  -- The scope (M17-04): ListWorkedShiftEvents' predicate.
+  AND ($4::boolean OR (t.location_id = ANY($5::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($5::uuid[]))))
 `
 
 type CountPracticeTapsParams struct {
-	TenantID uuid.UUID
-	FromAt   time.Time
-	ToAt     time.Time
+	TenantID       uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
 }
 
 // How many TRAINING taps fall in the reporting period (M6-07 phase A).
@@ -380,7 +407,13 @@ type CountPracticeTapsParams struct {
 //
 // TENANT SCOPE (section 4.5): explicit predicate beside RLS, tenant from the session.
 func (q *Queries) CountPracticeTaps(ctx context.Context, arg CountPracticeTapsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countPracticeTaps, arg.TenantID, arg.FromAt, arg.ToAt)
+	row := q.db.QueryRow(ctx, countPracticeTaps,
+		arg.TenantID,
+		arg.FromAt,
+		arg.ToAt,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
 	var practice_taps int64
 	err := row.Scan(&practice_taps)
 	return practice_taps, err
@@ -1591,25 +1624,31 @@ WHERE t.tenant_id = $1
        OR t.verdict = $7::text)
   AND ($8::text IS NULL
        OR t.channel = $8::text)
-  AND ($9::timestamptz IS NULL
-       OR (t.occurred_at, t.id) < ($9::timestamptz,
-                                   $10::uuid))
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+  -- by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+  -- the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
+  AND ($9::boolean OR (t.location_id = ANY($10::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($10::uuid[]))))
+  AND ($11::timestamptz IS NULL
+       OR (t.occurred_at, t.id) < ($11::timestamptz,
+                                   $12::uuid))
 ORDER BY t.occurred_at DESC, t.id DESC
-LIMIT $11::int
+LIMIT $13::int
 `
 
 type ListPanelTransactionsParams struct {
-	TenantID     uuid.UUID
-	FromAt       time.Time
-	ToAt         time.Time
-	LocationID   *uuid.UUID
-	DepartmentID *uuid.UUID
-	EmployeeName *string
-	Verdict      *string
-	Channel      *string
-	CursorAt     *time.Time
-	CursorID     *uuid.UUID
-	PageSize     int32
+	TenantID       uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
+	LocationID     *uuid.UUID
+	DepartmentID   *uuid.UUID
+	EmployeeName   *string
+	Verdict        *string
+	Channel        *string
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	CursorAt       *time.Time
+	CursorID       *uuid.UUID
+	PageSize       int32
 }
 
 type ListPanelTransactionsRow struct {
@@ -1844,6 +1883,8 @@ func (q *Queries) ListPanelTransactions(ctx context.Context, arg ListPanelTransa
 		arg.EmployeeName,
 		arg.Verdict,
 		arg.Channel,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.CursorAt,
 		arg.CursorID,
 		arg.PageSize,
@@ -1897,13 +1938,17 @@ LEFT JOIN transaction_reviews rv
 WHERE t.tenant_id = $1
   AND t.employee_id = $2
   AND NOT t.practice
+  -- The scope (M17-04, ADR 0052 Ç1): the records the request's view shows, before the LIMIT.
+  AND ($3::boolean OR (t.location_id = ANY($4::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($4::uuid[]))))
 ORDER BY t.occurred_at DESC, t.id DESC
 LIMIT 7
 `
 
 type ListRecentTapsForEmployeeParams struct {
-	TenantID   uuid.UUID
-	EmployeeID *uuid.UUID
+	TenantID       uuid.UUID
+	EmployeeID     *uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
 }
 
 type ListRecentTapsForEmployeeRow struct {
@@ -1945,7 +1990,12 @@ type ListRecentTapsForEmployeeRow struct {
 // review side a Seq Scan of an EMPTY transaction_reviews -- on a populated one it is the
 // UNIQUE (transaction_id) probe ListPanelTransactions measures. 0.5 ms.
 func (q *Queries) ListRecentTapsForEmployee(ctx context.Context, arg ListRecentTapsForEmployeeParams) ([]ListRecentTapsForEmployeeRow, error) {
-	rows, err := q.db.Query(ctx, listRecentTapsForEmployee, arg.TenantID, arg.EmployeeID)
+	rows, err := q.db.Query(ctx, listRecentTapsForEmployee,
+		arg.TenantID,
+		arg.EmployeeID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2152,15 +2202,21 @@ WHERE t.tenant_id = $1
   AND NOT t.practice
   AND t.occurred_at >= $2
   AND t.occurred_at <  $3
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+  -- by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+  -- the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
+  AND ($4::boolean OR (t.location_id = ANY($5::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($5::uuid[]))))
 ORDER BY t.employee_id, t.occurred_at, t.id
-LIMIT $4::int
+LIMIT $6::int
 `
 
 type ListWorkedShiftEventsParams struct {
-	TenantID uuid.UUID
-	FromAt   time.Time
-	UntilAt  time.Time
-	RowLimit int32
+	TenantID       uuid.UUID
+	FromAt         time.Time
+	UntilAt        time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	RowLimit       int32
 }
 
 type ListWorkedShiftEventsRow struct {
@@ -2353,6 +2409,8 @@ func (q *Queries) ListWorkedShiftEvents(ctx context.Context, arg ListWorkedShift
 		arg.TenantID,
 		arg.FromAt,
 		arg.UntilAt,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -2665,8 +2723,16 @@ func (q *Queries) SecondsSinceLastRecordedTap(ctx context.Context, arg SecondsSi
 const tenantHasAnyTransaction = `-- name: TenantHasAnyTransaction :one
 SELECT EXISTS (
     SELECT 1 FROM transactions x WHERE x.tenant_id = $1
+      -- The scope (M17-04): "no record yet" is said of the request's view.
+      AND ($2::boolean OR (x.location_id = ANY($3::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = x.employee_id AND se.location_id = ANY($3::uuid[]))))
 ) AS any_record
 `
+
+type TenantHasAnyTransactionParams struct {
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+}
 
 // Does this business have a record -- ANY record, on ANY day (M7-03 phase B)?
 //
@@ -2703,8 +2769,8 @@ SELECT EXISTS (
 // makes it cheaper than the plaque count beside it, which fetched five heap blocks.
 //
 // TENANT SCOPE (section 4.5): explicit predicate beside RLS.
-func (q *Queries) TenantHasAnyTransaction(ctx context.Context, tenantID uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, tenantHasAnyTransaction, tenantID)
+func (q *Queries) TenantHasAnyTransaction(ctx context.Context, arg TenantHasAnyTransactionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, tenantHasAnyTransaction, arg.TenantID, arg.ScopeAll, arg.ScopeLocations)
 	var any_record bool
 	err := row.Scan(&any_record)
 	return any_record, err

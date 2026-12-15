@@ -6392,6 +6392,124 @@ COMMIT;
 **Geri alma.** 00135'in Down'ı yalnız iki tetikleyiciyi ve fonksiyonu düşürür. Saklı hiçbir şeyi genişletmez ve satır varken
 reddetmez. Down 00129'un Down'ından önce koşar: 00129 bağlı satır varken zaten reddeder.
 
+## M17-04 — kapsam panelin her yüzeyinde (00136)
+
+**Ne yapar.** `ALTER TABLE admin_users ALTER COLUMN scope_mode SET DEFAULT 'locations'`: bu dosyadan sonra kipi adlandırmadan
+yazılan bir `manager` satırı (davet kabulü dahil) **kapsamsız şube yöneticisi** doğar — sahip ona şube atayana ya da kipini
+`all` yapana dek hiçbir şube görmez. Var olan satırlar değişmez; sahip satırı 00122'nin tetikleyicisiyle hep `all`'dır. Yalnız
+katalog değişir (sabit bir DEFAULT, satır yeniden yazılmaz); `ALTER` `admin_users`'a ACCESS EXCLUSIVE alır ve dosyanın ilk ifadesi
+`lock_timeout = '1s'`dir (Job 55P03 ile düşerse trafik sakinken yeniden koşturulur).
+
+**Geri alma — Down bir kemerdir, kontrol değil.** Down yalnız DEFAULT'u `all`'a döndürür ve **herhangi bir** `locations` kipli satır
+varken (durumundan ve `unlinked_at`'ten bağımsız) `55000` ile reddeder; koşan rol süper kullanıcı ya da BYPASSRLS değilse `42501`.
+Sızıntının kaynağı Down değil, **kapsamı bilmeyen eski binary**'dir: o binary bir şube yöneticisine bütün işletmeyi gösterir. Binary'yi
+M17-04 öncesine geri almanın ön koşulu bu yüzden `locations` kipli satır kalmamasıdır (M17-11'in geri alma adımı). Elle çıkış: o
+satırları `all` yapmak — yukarıdaki M17-05 bölümünün *"Kapsam kolları — bakım yolu"* kalıbı (`admin_users_widening_needs_an_owner`
+kapatılıp açılır); salt okuma ölçüsü:
+
+```sql
+SELECT count(*) FROM public.admin_users WHERE scope_mode = 'locations';   -- 0 değilse geri alma yapılmaz
+```
+
+### 🔴 Bekleyen ops adımı — Q84 (kullanıcı kararı 2026-12-14 → (a); orkestratör genişletmesi 2026-12-14)
+
+ADR 0048'in `scoped-access.sql`'i (`ops/tappa-scoped-access` dalı; bu dalda yok, bu kart ona **dokunmaz**) yeniden koşulduğunda
+`tappa_app`'in yazma yetkilerini BYPASSRLS insan rolü `tappa_readwrite`'a **aynı düzeyde** (tablo ya da sütun) kopyalar — betiğin
+başlığı ve "Writing, part 1–3" blokları bunu söyler; `admin_user_scopes` üzerindeki `INSERT` `tappa_app`'te **sütun düzeyindedir**
+ve betik onu sütun düzeyinde kopyalar (part 2). Kopyalanırsa o rol bir yöneticinin kapsamını **sahip yüklemi ve iz olmadan**
+genişletebilir. Kapsam M17-04'te bir güvenlik sınırıdır; bu yüzden betik şu sekiz yetkiyi **kopyalamaz** ve iki rolü de bunlardan
+birini taşıyan **hiçbir** role (`tappa_app`, `tappa_owner`, `tappa_identitydefiner` dahil; mirassız üyelik de) **üye yapmaz**:
+
+- `admin_user_scopes` üzerinde `INSERT` (tablo **ya da sütun** düzeyinde),
+- `admin_user_scopes` üzerinde `DELETE`,
+- `admin_user_scopes` üzerinde `UPDATE` (tablo **ya da sütun** düzeyinde) — **denetim turu 2'nin genişletmesi**: bir satırın
+  `location_id`'si ya da `scope_gen`'i yerinde değişirse kapsam genişler, ve 00126'nın kolları yalnız `INSERT`'i görür,
+- `admin_users (scope_gen)` üzerinde `UPDATE` — aynı genişletme: eski nesil satırları güncel neslin sayılır (okuyucu yalnız
+  güncel nesli sayar),
+- `admin_users (scope_mode)` üzerinde `UPDATE`,
+- `admin_users (role)` üzerinde `UPDATE` — **orkestratör genişletmesi** (kullanıcının (a)'sı dört yetkiyi saydı): aynı genişleme
+  sınıfıdır, birini `owner` yapmak onu `all` yapar (00122'nin `admin_users_scope_mode_follows_role`'ü),
+- `admin_users (role)` üzerinde `INSERT` — **denetim turu 3'ün genişletmesi**: `role = 'owner'` ile yazılan satır `all` doğar
+  (aynı tetikleyici `BEFORE INSERT OR UPDATE OF role, …`), ve 00126'nın `admin_users_widening_needs_an_owner`'ı yalnız
+  `AFTER UPDATE`'tir — INSERT'i görmez. `tappa_app` bu sütunda INSERT taşır (bu yüzden betik kopyalar), `tappa_identitydefiner`
+  ve `tappa_owner` da (M17-04 geliştirme DB'sinde 2026-12-15 ölçüldü),
+- `employees (admin_user_id)` üzerinde `UPDATE` (aynı sınıf: bağ, öz-karar kurallarının kaldıracı — M17-49/M17-51).
+
+İki UPDATE (`admin_user_scopes`, `admin_users (scope_gen)`) `tappa_app`'te **yoktur** (00122 kendi son koşuluyla reddeder; M17-04
+geliştirme DB'sinde 2026-12-14 ölçüldü) — betik onları kopyalayamaz; ölçüme girmeleri, rolün yetkiyi başka bir yoldan (elle `GRANT`,
+üyelik) almadığını doğrulamak içindir: `admin_user_scopes`'ta UPDATE tetikleyicisi yoktur (yalnız 00122'nin BEFORE INSERT'i ve
+00126'nın AFTER INSERT'i), `admin_users_widening_needs_an_owner` da yalnız `locations`→`all` ve sahip olmayan→`owner` geçişini görür.
+Üyelik yolu da aynı geliştirme DB'sinde ölçüldü (geri alınan işlemde, geçici rol): `GRANT tappa_app TO … WITH INHERIT FALSE` sonrası
+`has_any_column_privilege(…, 'admin_user_scopes', 'INSERT')` **false**, `pg_has_role(…, 'tappa_app', 'MEMBER')` **true**, ve
+`SET ROLE tappa_app` ardından aynı yetki **true**. Aradaki bir rolden geçen üyelik de (2026-12-15, geri alınan işlemde:
+`GRANT tappa_app TO ara WITH INHERIT FALSE; GRANT ara TO sonda`) `sonda`'nın `has_*`'ını false bırakır; aşağıdaki üçüncü sorgu
+onu `via = tappa_app` satırıyla bulur; aşağıdaki üç sorgunun kendisi de geri alınan işlemde, geçici bir `tappa_readwrite → ara →
+tappa_identitydefiner` (ara halka `INHERIT FALSE`) zinciriyle koşuldu: ilk ikisi 0, üçüncüsü `via = tappa_identitydefiner`,
+`role_insert = true` tek satır döndürdü. Bu yüzden üyelik tek tek adlı rollerle değil, zincirin her halkasının yetkisiyle ölçülür.
+
+Betiğin değişikliği o daldadır; üretimdeki ölçüm kullanıcıdadır. **Ölçüm (salt okuma, `tappa_owner` ya da superuser ile; rol
+yoksa sorgular boş döner):**
+
+```sql
+-- Tablo düzeyi: 0 satır beklenir.
+SELECT grantee, table_name, privilege_type
+  FROM information_schema.role_table_grants
+ WHERE grantee IN ('tappa_readonly', 'tappa_readwrite')
+   AND table_schema = 'public'
+   AND ((table_name = 'admin_user_scopes' AND privilege_type IN ('INSERT', 'DELETE'))
+     OR (table_name = 'admin_user_scopes' AND privilege_type = 'UPDATE')
+     OR (table_name IN ('admin_users', 'employees') AND privilege_type = 'UPDATE'));
+
+-- Sütun düzeyi: 0 satır beklenir. (role_table_grants sütun yetkisini GÖRMEZ; admin_user_scopes'un INSERT'i burada çıkar.)
+SELECT grantee, table_name, column_name, privilege_type
+  FROM information_schema.column_privileges
+ WHERE grantee IN ('tappa_readonly', 'tappa_readwrite')
+   AND table_schema = 'public'
+   AND ((table_name = 'admin_user_scopes' AND privilege_type IN ('INSERT', 'UPDATE'))
+     OR (table_name = 'admin_users' AND privilege_type = 'UPDATE' AND column_name IN ('scope_mode', 'scope_gen', 'role'))
+     OR (table_name = 'admin_users' AND privilege_type = 'INSERT' AND column_name = 'role')
+     OR (table_name = 'employees' AND privilege_type = 'UPDATE' AND column_name = 'admin_user_id'));
+
+-- Kendisi ve üyesi olduğu HER rol, zincirin her halkası (mirasla ya da mirassız): 0 satır beklenir.
+-- has_table_privilege(..., 'INSERT') sütun yetkisini SAYMAZ; INSERT'i ve UPDATE'i has_any_column_privilege okur.
+-- 🔴 has_*_privilege(rol, …) yalnız MİRASI sayar: `GRANT tappa_app TO tappa_readwrite WITH INHERIT FALSE` ile rolün her has_*'ı
+-- false döner ama `SET ROLE tappa_app` hepsini verir. Bu yüzden yetki, rolün kendisinde değil, pg_auth_members'tan özyinelemeyle
+-- bulunan her rolde (via) sorulur; satır, hangi halkadan geldiğini söyler (via = rolün kendisi: doğrudan yetki).
+WITH RECURSIVE up(member, via) AS (
+    SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+    UNION
+    SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+)
+SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userbyid(up.via) AS via,
+       has_any_column_privilege(up.via, 'public.admin_user_scopes', 'INSERT')       AS scopes_insert,
+       has_table_privilege(up.via, 'public.admin_user_scopes', 'DELETE')            AS scopes_delete,
+       has_any_column_privilege(up.via, 'public.admin_user_scopes', 'UPDATE')       AS scopes_update,
+       has_column_privilege(up.via, 'public.admin_users', 'scope_mode', 'UPDATE')   AS scope_mode_update,
+       has_column_privilege(up.via, 'public.admin_users', 'scope_gen', 'UPDATE')    AS scope_gen_update,
+       has_column_privilege(up.via, 'public.admin_users', 'role', 'UPDATE')         AS role_update,
+       has_column_privilege(up.via, 'public.admin_users', 'role', 'INSERT')         AS role_insert,
+       has_column_privilege(up.via, 'public.employees', 'admin_user_id', 'UPDATE')  AS link_update
+  FROM up
+ WHERE has_any_column_privilege(up.via, 'public.admin_user_scopes', 'INSERT')
+    OR has_table_privilege(up.via, 'public.admin_user_scopes', 'DELETE')
+    OR has_any_column_privilege(up.via, 'public.admin_user_scopes', 'UPDATE')
+    OR has_column_privilege(up.via, 'public.admin_users', 'scope_mode', 'UPDATE')
+    OR has_column_privilege(up.via, 'public.admin_users', 'scope_gen', 'UPDATE')
+    OR has_column_privilege(up.via, 'public.admin_users', 'role', 'UPDATE')
+    OR has_column_privilege(up.via, 'public.admin_users', 'role', 'INSERT')
+    OR has_column_privilege(up.via, 'public.employees', 'admin_user_id', 'UPDATE');
+```
+
+Üç sorgudan biri satır döndürürse o yetki `REVOKE` edilir ve betik düzeltilir; M17-04 öncesinde bu
+ölçüm yapılmadan kapsam sınırı canlıda güvenilir sayılmaz.
+
+**Rastlantısal bir kemer — güvence değil.** Bugün bir kopya bile tek başına genişletemeyebilir: 00126'nın iki kolu
+(`admin_users_widening_needs_an_owner`, `admin_user_scopes_need_an_owner`) sahibi `public.resolve_admin_owners_by_tenant`'tan okur
+— 00081'in SECURITY DEFINER çözümleyicisi —, ve betik hiçbir SECURITY DEFINER fonksiyona `EXECUTE` vermez, son koşulu da bir rol
+birini çalıştırabiliyorsa bitmeyi reddeder (betiğin başlığı, "EXECUTE on SECURITY DEFINER functions"; dal metninden okundu, üretimde
+ölçülmedi). Bu iki ayrı kararın yan etkisidir — biri değişirse kemer sessizce kalkar —, o yüzden sınırın güvencesi yukarıdaki
+sekiz yetkinin ve onları taşıyan her role üyeliğin **yokluğu** ve onun ölçümüdür.
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI

@@ -68,12 +68,12 @@ type panelReviewer interface {
 // panelLedger on purpose: the two sections read different things, and one wide
 // interface would let a change to the day view break the queue's wiring silently.
 type panelQueue interface {
-	Queue(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass, after *ledger.Cursor) (ledger.QueuePage, error)
-	Pending(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass) (ledger.Pending, error)
+	Queue(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass, view permission.View, after *ledger.Cursor) (ledger.QueuePage, error)
+	Pending(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass, view permission.View) (ledger.Pending, error)
 	// Decision is read ONLY to confirm a decision the caller says they just made.
 	// See the confirmation branch in reviewSection for why a banner printed from a
 	// query string alone was a claim rather than a measurement.
-	Decision(ctx context.Context, tenantID, transactionID uuid.UUID) (string, bool, error)
+	Decision(ctx context.Context, tenantID, transactionID uuid.UUID, view permission.View) (string, bool, error)
 }
 
 // reviewHref is the section's own URL, READ FROM THE SECTION TABLE rather than
@@ -147,7 +147,11 @@ func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
 		return
 	}
-	page, err := a.queue.Queue(r.Context(), id.TenantID(), class, after)
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	page, err := a.queue.Queue(r.Context(), id.TenantID(), class, view, after)
 	if err != nil {
 		// §4.6: say the read failed. Do NOT fall through to an empty queue — "every
 		// flagged tap has been decided" is a claim, and a database timeout is not
@@ -279,7 +283,12 @@ func (a *AdminAuth) confirmedDecision(r *http.Request) string {
 	if err != nil {
 		return ""
 	}
-	got, ok, err := a.queue.Decision(r.Context(), httpx.AdminOf(r).TenantID(), txnID)
+	// IN THE VIEW (M17-04 audit D2): another branch's decided record is not confirmed -- the banner would say it exists.
+	view, err := a.viewOf(r)
+	if err != nil {
+		return ""
+	}
+	got, ok, err := a.queue.Decision(r.Context(), httpx.AdminOf(r).TenantID(), txnID, view)
 	if err != nil {
 		// A failed check is NOT a confirmation. The section still renders — the queue
 		// is the page's job and it answered — but nothing is claimed about a decision
@@ -487,7 +496,7 @@ func (a *AdminAuth) reviewDecision(w http.ResponseWriter, r *http.Request) {
 		// would tell a manager their decision was refused when in fact the database
 		// was unreachable — and would hide an outage behind a plausible sentence.
 		a.log.Error("panel: could not record the review", "err", err)
-		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+		a.writeFailed(w, r, err)
 	}
 }
 
@@ -675,6 +684,12 @@ func (a *AdminAuth) chrome(r *http.Request, tab pages.PanelTab) pages.PanelChrom
 	// for a business in no group (the brand's rule above: the chrome falls back to what it was before
 	// the feature, the error is logged) -- the section itself stays reachable by its address, and its
 	// own read fails loudly (group.go).
+	//
+	// A BRANCH MANAGER'S CHROME READS NO GROUP (M17-04, #22 -> (a)): the tab is head office's (class 1), so the
+	// question is not asked and the tab is not drawn.
+	if !permission.HeadOffice(reviewActor(httpx.AdminOf(r).Admin)) {
+		return a.chromeInGroup(r, tab, false)
+	}
 	in, err := a.ledger.InGroup(r.Context(), httpx.AdminOf(r).TenantID())
 	if err != nil {
 		a.log.Error("panel: could not read whether the business is in a group", "err", err)
@@ -688,12 +703,13 @@ func (a *AdminAuth) chrome(r *http.Request, tab pages.PanelTab) pages.PanelChrom
 func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup bool) pages.PanelChrome {
 	id := httpx.AdminOf(r)
 	c := pages.PanelChrome{
-		FullName: id.Admin.FullName,
-		Role:     id.Admin.Role,
-		Tab:      tab,
-		Brand:    a.panelBrand(r.Context(), id.TenantID()),
-		Business: a.panelBusiness(id),
-		InGroup:  inGroup,
+		FullName:      id.Admin.FullName,
+		Role:          id.Admin.Role,
+		BranchManager: id.Live() && permission.Branch(reviewActor(id.Admin)),
+		Tab:           tab,
+		Brand:         a.panelBrand(r.Context(), id.TenantID()),
+		Business:      a.panelBusiness(id),
+		InGroup:       inGroup,
 	}
 	// THE SUSPENSION STRIP (ADR 0025 §3) is built here for the reason the badge and the
 	// brand are: it sits in the chrome, so every section gets it from this one place.
@@ -707,12 +723,21 @@ func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup b
 	// THE LINK BY E-MAIL'S BANNER (M14-22): every section of a linked sign-in while another business
 	// of its address is on no sign-in (accountlinkbusinesses.go). Nothing is read for anybody else.
 	c.AddBusiness = a.addBusinessBanner(r, id)
+	// THE BRANCH SELECTOR (M17-04): a branch manager of several branches; nothing is read for anybody else.
+	c.Branch = a.branchSelector(r)
 	class, ok := reviewChannelClass(id.Admin)
 	if !ok {
 		// The badge stays unknown (Known false), never 0.
 		return c
 	}
-	p, err := a.queue.Pending(r.Context(), id.TenantID(), class)
+	// THE BADGE COUNTS THE VIEW (M17-04): a branch manager's figure never moves for another branch's record. A
+	// view that cannot be decided leaves the badge unknown, never "all".
+	view, err := a.viewOf(r)
+	if err != nil {
+		a.log.Error("panel: could not decide the request's scope for the review badge", "err", err)
+		return c
+	}
+	p, err := a.queue.Pending(r.Context(), id.TenantID(), class, view)
 	if err != nil {
 		a.log.Error("panel: could not count the review queue", "err", err)
 		return c

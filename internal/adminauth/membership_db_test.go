@@ -69,11 +69,12 @@ func (w *memberWorld) tenant2(name string) uuid.UUID {
 	return w.idWorld.tenant(name)
 }
 
-// person inserts a membership of a fresh address (no identity) with role.
+// person inserts a membership of a fresh address (no identity) with role -- in 'all' mode: these worlds mean head
+// office (M17-04: since 00136 a row born without a mode is a scopeless branch manager).
 func (w *memberWorld) person(tenant uuid.UUID, role string) uuid.UUID {
 	w.t.Helper()
 	id := uuid.New()
-	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'M14-16 Person', $3, $4, $5)`,
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, scope_mode) VALUES ($1, $2, 'M14-16 Person', $3, $4, $5, 'all')`,
 		id, tenant, "m14-16-"+uuid.NewString()+"@identity.example", w.digest, role)
 	return id
 }
@@ -441,3 +442,41 @@ func TestMemberships_TwoOwnersDisablingEachOtherRaceAndOneIsRefused(t *testing.T
 // testActor is a verified actor for a test of this package: production code gets one only from Verify
 // (Resolved.Actor); a test names the membership it acts as directly.
 func testActor(tenant, admin uuid.UUID) Actor { return Actor{tenantID: tenant, adminUserID: admin} }
+
+// TestMemberships_MakeManagerKeepsAll (M17-04, the user's decision of 2026-12-14; 00136's comment cites it): "Make
+// manager" demotes an owner to a manager that is still head office -- the press writes no mode and moves no
+// generation, and no scope row appears; the owner narrows it on the Managers page. A manager row born WITHOUT a mode
+// after 00136 is the other half: a branch manager with no branch ('locations', no row), while an owner row born the
+// same way is 'all' (00122's trigger).
+func TestMemberships_MakeManagerKeepsAll(t *testing.T) {
+	w := newMemberWorld(t)
+	ctx := context.Background()
+	heir := w.person(w.tenant, "owner")
+	modeGen := func(id uuid.UUID) string {
+		return w.snapshot(`SELECT scope_mode || '/' || scope_gen || '/' || (SELECT count(*) FROM admin_user_scopes s WHERE s.admin_user_id = a.id)
+		                     FROM admin_users a WHERE a.id = $1`, id)
+	}
+	before := modeGen(heir)
+	if _, err := w.s.Change(ctx, testActor(w.tenant, w.owner1), heir, MemberMakeManager); err != nil {
+		t.Fatalf("make manager: %v", err)
+	}
+	if got := w.roleStatus(heir); got != "manager/active" {
+		t.Fatalf("after the press: %s, want manager/active", got)
+	}
+	if after := modeGen(heir); after != before || !strings.HasPrefix(after, "all/") || !strings.HasSuffix(after, "/0") {
+		t.Errorf("the demoted owner's mode/generation/rows: %s, was %s -- want 'all', the same generation, no row", after, before)
+	}
+
+	born := uuid.New()
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'M17-04 Born', $3, $4, 'manager')`,
+		born, w.tenant, "m17-04-"+uuid.NewString()+"@identity.example", w.digest)
+	if got := modeGen(born); !strings.HasPrefix(got, "locations/") || !strings.HasSuffix(got, "/0") {
+		t.Errorf("a manager born without a mode: %s, want 'locations' and no scope row", got)
+	}
+	owner := uuid.New()
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role) VALUES ($1, $2, 'M17-04 Owner', $3, $4, 'owner')`,
+		owner, w.tenant, "m17-04-"+uuid.NewString()+"@identity.example", w.digest)
+	if got := modeGen(owner); !strings.HasPrefix(got, "all/") {
+		t.Errorf("an owner born without a mode: %s, want 'all'", got)
+	}
+}

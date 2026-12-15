@@ -35,6 +35,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -1010,6 +1011,9 @@ func splitCount(ctx context.Context, q *store.Queries, tenantID uuid.UUID, zone 
 		// keeps such an entry in view without reaching into tomorrow.
 		ToAt:     now.Add(time.Minute),
 		RowLimit: openCheckInLimit + 1,
+		// The business-day settings are head office's (M17-04, ADR 0052 Ç1): the count is of every venue's people.
+		ScopeAll:       headOfficeView.All(),
+		ScopeLocations: headOfficeView.Locations(),
 	})
 	if err != nil {
 		return 0, false, fmt.Errorf("list the open check-ins: %w", err)
@@ -1346,3 +1350,6 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 		"actor_id", c.ActorID, "from", ClockText(out.From), "to", ClockText(out.To))
 	return out, nil
 }
+
+// headOfficeView is the scope of a read only head office makes (M17-04): every location of the business.
+var headOfficeView = permission.ViewAll()

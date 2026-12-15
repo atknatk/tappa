@@ -293,6 +293,11 @@ type PanelSection struct {
 	// business has left. The chrome reads the membership once per panel request (PanelChrome.InGroup) --
 	// on the Group section itself not at all: the section's own read answers it (chromeInGroup).
 	GroupOnly bool
+
+	// HeadOfficeOnly hides this section's TAB from a branch manager (M17-04, ADR 0052 Ç1): its route is class 1 --
+	// the owner's and head office's -- and a branch manager is answered 403 before the handler runs, so a tab would
+	// be "clickable but forbidden" (the OwnerOnly shape: what is drawn, not what is routed).
+	HeadOfficeOnly bool
 }
 
 // PanelSections is the panel's sections, in the order CLAUDE.md §9 and
@@ -349,7 +354,8 @@ var PanelSections = []PanelSection{
 	{
 		Tab: TabPolicies, Label: "Rules", Href: "/admin/policies", Task: "M6-09",
 		Short: "Rules", Icon: components.IconRules,
-		Blurb: "The rules this business is allowed to change — shown beside the ones no business can.",
+		Blurb:          "The rules this business is allowed to change — shown beside the ones no business can.",
+		HeadOfficeOnly: true,
 	},
 	{
 		// 🔴 IT COMES AFTER THE OPERATIONAL RUN, AND THE ORDER IS AN ARGUMENT RATHER THAN
@@ -460,6 +466,10 @@ type PanelChrome struct {
 	// chrome exactly as it was before GRP-1.
 	InGroup bool
 
+	// BranchManager hides the HeadOfficeOnly tabs (M17-04): true for a manager whose mode is 'locations'. The zero
+	// value -- the owner, head office, a page with no signed-in member -- draws every tab as before.
+	BranchManager bool
+
 	// THE SECTION'S OWN HEADING (M12-01). Every board of the redesign opens its page the same
 	// way -- a mono eyebrow line, a big title, sometimes a trail back to the parent page and a
 	// control to the right ("New person", "Freeze September 2026", "Review this change") -- and
@@ -493,6 +503,11 @@ type PanelChrome struct {
 	// finds a shift the business day cuts (M15-08 step 3a). The zero value draws nothing; a
 	// manager's chrome never carries it.
 	BusinessDayCheck PanelBusinessDayCheck
+
+	// Branch is a branch manager's selector of the branch the panel reads (M17-04; M17-10's panel.branch): drawn
+	// only for a manager of more than one branch. The zero value draws nothing, so the owner's and head office's
+	// chrome is byte-for-byte what it was before M17-04.
+	Branch PanelBranch
 
 	// AddBusiness is the banner a linked sign-in sees on every section while another business uses
 	// its e-mail address and is on no sign-in (M14-22, linkbusinesses.templ). The zero value draws
@@ -752,3 +767,22 @@ func initialOf(name string) string {
 	}
 	return ""
 }
+
+// PanelBranch is the header's branch selector (M17-04). Options are the manager's branches, in scope only;
+// Chosen is false when no branch is selected and every scoped list of the page is empty.
+type PanelBranch struct {
+	Action  string
+	Back    string
+	Chosen  bool
+	Options []PanelBranchOption
+}
+
+// PanelBranchOption is one branch of the selector.
+type PanelBranchOption struct {
+	ID       string
+	Name     string
+	Selected bool
+}
+
+// Shown reports whether the selector is drawn: a choice exists only between two branches or more.
+func (b PanelBranch) Shown() bool { return b.Action != "" && len(b.Options) > 1 }

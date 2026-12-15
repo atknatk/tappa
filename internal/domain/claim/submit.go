@@ -11,6 +11,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/manual"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -117,7 +118,7 @@ func (s *Service) Submit(ctx context.Context, c Claim) (Submitted, error) {
 		if c.ClaimedAt.IsZero() {
 			return ErrOutsideWindow
 		}
-		chain, err := chainAround(ctx, q, c.TenantID, c.EmployeeID, a.at)
+		chain, err := chainAround(ctx, q, c.TenantID, c.EmployeeID, a.at, permission.ViewAll())
 		if err != nil {
 			return err
 		}

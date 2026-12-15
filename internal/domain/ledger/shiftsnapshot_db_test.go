@@ -23,6 +23,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -109,7 +110,7 @@ func TestHoursDB_EditingAVenuesShiftDoesNotMoveASnapshottedWeek(t *testing.T) {
 		return 0, 0
 	}
 
-	before, err := reader.Hours(ctx, tenantID, ReportFilter{Day: day})
+	before, err := reader.Hours(ctx, tenantID, ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatalf("Hours: %v", err)
 	}
@@ -129,7 +130,7 @@ func TestHoursDB_EditingAVenuesShiftDoesNotMoveASnapshottedWeek(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("edit the venue's shift: %v", err)
 	}
-	after, err := reader.Hours(ctx, tenantID, ReportFilter{Day: day})
+	after, err := reader.Hours(ctx, tenantID, ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatalf("Hours: %v", err)
 	}

@@ -34,6 +34,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -72,10 +73,12 @@ type Writer struct {
 	Active bool   // status = 'active'
 	// OwnRecord: the record's person's employee row is linked to this membership (ADR 0037's link, 00129).
 	OwnRecord bool
+	// Locations is a 'locations' membership's scope (M17-04), from the same scope read as Mode.
+	Locations []uuid.UUID
 }
 
 func (w Writer) actor() permission.Actor {
-	return permission.Actor{Role: permission.Role(w.Role), Scope: permission.Scope{Mode: permission.Mode(w.Mode)}}
+	return permission.Actor{Role: permission.Role(w.Role), Scope: permission.Scope{Mode: permission.Mode(w.Mode), Locations: w.Locations}}
 }
 
 // resolved: an active membership whose role and mode the matrix knows (an owner in 'all', a manager in either).
@@ -150,9 +153,10 @@ func readWriter(ctx context.Context, tx pgx.Tx, e Entry) (Writer, error) {
 	if w.Active {
 		scope, err := adminauth.ReadScope(ctx, tx, e.TenantID, e.EnteredBy)
 		if err != nil {
-			return Writer{}, fmt.Errorf("read the writer: %w", err)
+			return Writer{}, fmt.Errorf("read the writer: %w", adminauth.ScopeUnavailable(err))
 		}
 		w.Mode = string(scope.Mode)
+		w.Locations = scope.Locations
 	}
 	return w, nil
 }
@@ -296,4 +300,39 @@ func (r *Recorder) Preview(ctx context.Context, e Entry) (Verdict, error) {
 	default:
 		return Verdict{}, fmt.Errorf("manual: preview: %w", err)
 	}
+}
+
+// writerInScope is ADR 0052 Ç1's one rule for a branch manager's manual record (M17-04), in the write's transaction:
+// the venue the record is filed at AND the person's unit on the Monday of the record's week must both be in the
+// writer's scope. Anything else answers ErrUnknownEmployee -- exactly a person who does not exist: no row, no trail
+// row. Head office passes untouched; a peer venue's record is PartnerGate's (ErrBranchAtPartnerVenue, M17-49).
+func writerInScope(ctx context.Context, q *store.Queries, e Entry, w Writer, home *uuid.UUID) error {
+	actor := w.actor()
+	if !w.Active || permission.HeadOffice(actor) || e.SiteLocationID != uuid.Nil {
+		return nil
+	}
+	venue := home
+	switch {
+	case e.AnchorID != uuid.Nil:
+		t, err := q.ReadReviewTarget(ctx, store.ReadReviewTargetParams{TenantID: e.TenantID, ID: e.AnchorID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnknownEmployee
+		}
+		if err != nil {
+			return fmt.Errorf("read the anchor's venue: %w", err)
+		}
+		venue = t.LocationID
+	case home == nil && e.LocationID != uuid.Nil:
+		l := e.LocationID
+		venue = &l
+	}
+	person := e.EmployeeID
+	target, err := tenant.PunchTargetAt(ctx, q, e.TenantID, &person, venue, false, nil, e.At)
+	if err != nil {
+		return err
+	}
+	if !permission.Decide(actor, permission.ActManualPunchAdd, target).Allow {
+		return ErrUnknownEmployee
+	}
+	return nil
 }

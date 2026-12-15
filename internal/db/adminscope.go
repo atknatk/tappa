@@ -97,6 +97,41 @@ const deleteAdminScopeRowsSQL = `WITH target AS (
 )
 SELECT (SELECT count(*) FROM target) AS allowed, (SELECT count(*) FROM gone) AS deleted`
 
+// deleteStaleAdminScopeRowsAtSQL removes the scope rows that name one venue and count for nobody -- an EARLIER
+// generation's (ReadAdminScope reads the current generation alone), or any row of a manager now in 'all' (the reader
+// joins rows only for 'locations', and 00122 bumps the generation when 'all' goes back to 'locations', so they never
+// count again) -- rows which only hold the venue's RESTRICT key -- under
+// the same predicate: the actor is an owner who can sign in, the rows are a manager's and not the actor's own. It
+// narrows nothing anybody can see (M17-04: the venue removal's "a manager's scope still names this venue" was
+// otherwise unanswerable when only an old generation named it -- the M17-03 hand-over). allowed is 0 when the actor
+// is not such an owner; nothing is removed then.
+const deleteStaleAdminScopeRowsAtSQL = `WITH owner AS (
+    SELECT 1 FROM resolve_admin_owners_by_tenant($1) AS o WHERE o.admin_user_id = $2
+), gone AS (
+    DELETE FROM admin_user_scopes AS s
+    USING admin_users AS u
+    WHERE s.tenant_id = $1
+      AND u.tenant_id = $1
+      AND u.id = s.admin_user_id
+      AND u.id <> $2
+      AND u.role = 'manager'
+      AND s.location_id = $3
+      AND (s.scope_gen < u.scope_gen OR u.scope_mode = 'all')
+      AND EXISTS (SELECT 1 FROM owner)
+    RETURNING s.location_id
+)
+SELECT (SELECT count(*) FROM owner) AS allowed, (SELECT count(*) FROM gone) AS deleted`
+
+// DeleteStaleAdminScopeRowsAt removes, on behalf of actor, the earlier-generation scope rows that name location and
+// returns how many it removed. allowed is false when actor is not an owner who can sign in (nothing was removed).
+func DeleteStaleAdminScopeRowsAt(ctx context.Context, q AdminScopeQuerier, tenantID, actorID, locationID uuid.UUID) (deleted int64, allowed bool, err error) {
+	var n int64
+	if err := q.QueryRow(ctx, deleteStaleAdminScopeRowsAtSQL, tenantID, actorID, locationID).Scan(&n, &deleted); err != nil {
+		return 0, false, fmt.Errorf("db: delete stale admin scope rows: %w", err)
+	}
+	return deleted, n > 0, nil
+}
+
 // AdminScopeQuerier is the slice of a pgx transaction these writes need (pgx.Tx satisfies it).
 type AdminScopeQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row

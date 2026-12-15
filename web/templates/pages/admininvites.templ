@@ -1,6 +1,8 @@
 package pages
 
 import (
+	"strings"
+
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/layout"
 )
@@ -128,6 +130,7 @@ templ managersMembers(v ManagersView) {
 								</p>
 							}
 							@memberLinks(v, row)
+							@memberScope(v, row)
 							if row.KeysNote {
 								<p class="mb-1 max-w-xl text-xs leading-normal text-ink/70">
 									Disabling or demoting this owner does not stop the API keys they created: those keep
@@ -172,6 +175,47 @@ templ managersMembers(v ManagersView) {
 			</ul>
 		}
 	</section>
+}
+
+// memberScope is a manager's branches (M17-04, ADR 0052 Ç1): every branch (head office), the branches named, or --
+// marked -- none at all; and the owner's press that sets the mode and the branches in one save.
+templ memberScope(v ManagersView, row ManagerMemberRow) {
+	if row.Scope.Shown {
+		if row.Scope.Failed {
+			<p class="text-xs text-ink/70">Which branches this manager sees could not be read just now. Reload the page in a moment.</p>
+		} else if row.Scope.All {
+			<p class="text-xs text-ink/70">Head office: sees every branch.</p>
+		} else if row.Scope.None {
+			<p class="text-xs font-bold text-tomato">No branches: this manager sees no branch until you choose some.</p>
+		} else {
+			<p class="text-xs text-ink/70">Branch manager: { joinNames(row.Scope.Names) }</p>
+		}
+		if v.ScopeHref != "" && len(row.Scope.Options) > 0 {
+			<details class="text-sm text-ink">
+				<summary class="hit-link min-h-11 cursor-pointer font-bold underline underline-offset-4">Change branches<span class="sr-only">{ " — " + row.Name }</span></summary>
+				<form method="post" action={ templ.URL(components.Bound(ctx, v.ScopeHref)) } class="flex flex-col gap-2 py-2">
+					<input type="hidden" name="member_id" value={ row.ID }/>
+					<label class="flex min-h-11 items-center gap-2">
+						<input type="radio" name="mode" value="all" checked?={ row.Scope.All } class="accent-tappa-green"/>
+						Head office: every branch
+					</label>
+					<label class="flex min-h-11 items-center gap-2">
+						<input type="radio" name="mode" value="locations" checked?={ !row.Scope.All } class="accent-tappa-green"/>
+						Only these branches:
+					</label>
+					<div class="flex flex-col pl-6">
+						for _, o := range row.Scope.Options {
+							<label class="flex min-h-11 items-center gap-2">
+								<input type="checkbox" name="location" value={ o.ID } checked?={ o.Checked } class="accent-tappa-green"/>
+								{ o.Name }
+							</label>
+						}
+					</div>
+					<button class="btn btn--line w-full md:w-auto" type="submit">Save branches</button>
+				</form>
+			</details>
+		}
+	}
 }
 
 // managersLinkIntro is the link column's heading line (M17-51, ADR 0037 §4): what a link does, how many people are
@@ -469,4 +513,9 @@ templ AdminInviteAccepted(v InviteAcceptedView) {
 			</div>
 		</main>
 	}
+}
+
+// joinNames prints a list of branch names for a sentence.
+func joinNames(names []string) string {
+	return strings.Join(names, ", ")
 }

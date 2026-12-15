@@ -122,6 +122,9 @@ WHERE r.tenant_id = @tenant_id
   AND i.expires_at > now()
   AND i.consent_binding_hash = r.binding_hash
   AND e.status <> 'deactivated'
+  -- The scope (M17-04, ADR 0052 Ç1): a branch manager approves its own branch's phones -- the person's home venue
+  -- in the request's view.
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
 ORDER BY r.created_at, r.id;
 
 -- name: LockActivationRequestForDecision :one
@@ -139,7 +142,9 @@ SELECT r.id, r.employee_id, r.client, r.decision, r.withdrawn_at,
        (e.status = 'deactivated')::boolean AS employee_deactivated,
        (i.used_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at > now()
         AND i.consent_binding_hash = r.binding_hash)::boolean AS invite_usable,
-       (e.email IS NOT NULL AND a.email IS NOT NULL AND e.email = a.email)::boolean AS self
+       (e.email IS NOT NULL AND a.email IS NOT NULL AND e.email = a.email)::boolean AS self,
+       -- M17-04: the person's home venue, which a branch manager's scope is asked about (inside the decision).
+       e.location_id AS employee_location_id
 FROM activation_requests r
 JOIN employees e
   ON e.id = r.employee_id

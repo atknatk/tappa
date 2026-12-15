@@ -31,6 +31,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/liveqr"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/session"
 	"github.com/atknatk/tappa/internal/store"
 	"github.com/atknatk/tappa/test/fixtures"
@@ -170,10 +171,45 @@ func (h *nfcHarness) manager(t *testing.T, tenantID uuid.UUID, email string) uui
 	defer release()
 	owner := holdingOwner(t)
 	if _, err := owner.Exec(context.Background(),
-		`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
-		 VALUES ($1, $2, 'm16-23 manager', $3, $4, 'manager', 'active')`,
+		`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status, scope_mode)
+		 VALUES ($1, $2, 'm16-23 manager', $3, $4, 'manager', 'active', 'all')`,
 		id, tenantID, email, fixtures.UnusablePasswordHash); err != nil {
 		t.Fatalf("a manager: %v", err)
+	}
+	return id
+}
+
+// branchManagerAt commits an owner and a manager of tenantID scoped by that owner to venue (M17-04).
+func (h *nfcHarness) branchManagerAt(t *testing.T, tenantID, venue uuid.UUID) uuid.UUID {
+	t.Helper()
+	ownerID, id := uuid.New(), uuid.New()
+	release := holdPanelTablesLock(t)
+	defer release()
+	owner := holdingOwner(t)
+	ctx := context.Background()
+	for _, row := range []struct {
+		id   uuid.UUID
+		role string
+	}{{ownerID, "owner"}, {id, "manager"}} {
+		if _, err := owner.Exec(ctx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
+		                             VALUES ($1, $2, 'm17-04 login', $3, $4, $5, 'active')`,
+			row.id, tenantID, "m1704-"+row.id.String()+"@iso.example", fixtures.UnusablePasswordHash, row.role); err != nil {
+			t.Fatalf("a %s: %v", row.role, err)
+		}
+	}
+	tx, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, ownerID.String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixtures.GiveScope(ctx, tx, tenantID, id, ownerID, venue); err != nil {
+		t.Fatalf("the manager's scope: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 	return id
 }
@@ -285,7 +321,7 @@ func TestNFCLessDB_ManagerApprovalActivatesTheBrowserThatAsked(t *testing.T) {
 		t.Fatalf("status = %q, want waiting", got)
 	}
 
-	pending, err := h.staff.PendingApprovals(context.Background(), h.tenantID)
+	pending, err := h.staff.PendingApprovals(context.Background(), h.tenantID, permission.ViewAll())
 	if err != nil || len(pending) != 1 || pending[0].ID != reqID || pending[0].PairingCode.Digits() != pairing {
 		t.Fatalf("the panel lists %+v (%v), want the one request with its code", pending, err)
 	}
@@ -446,7 +482,7 @@ func TestNFCLessDB_ARejectedOrExpiredRequestActivatesNothing(t *testing.T) {
 	if got := h.approvalState(t, c); got != "expired" {
 		t.Fatalf("status of an aged request = %q, want expired", got)
 	}
-	if pending, err := h.staff.PendingApprovals(context.Background(), h.tenantID); err != nil || len(pending) != 0 {
+	if pending, err := h.staff.PendingApprovals(context.Background(), h.tenantID, permission.ViewAll()); err != nil || len(pending) != 0 {
 		t.Fatalf("the panel lists %d (%v), want none", len(pending), err)
 	}
 	if _, err := h.staff.DecideApproval(context.Background(), tenant.DecideApprovalCommand{
@@ -547,7 +583,7 @@ func TestAppNFCLessDB_ManagerApprovalCreatesTheDeviceOnTheNextStatusRead(t *test
 	if s := status(); s.State != "waiting" || s.PairingCode != waiting.PairingCode {
 		t.Fatalf("status = %+v, want waiting with the same code", s)
 	}
-	pending, err := staff.PendingApprovals(context.Background(), h.tenantID)
+	pending, err := staff.PendingApprovals(context.Background(), h.tenantID, permission.ViewAll())
 	if err != nil || len(pending) != 1 || pending[0].Client != "app" {
 		t.Fatalf("the panel lists %+v (%v)", pending, err)
 	}
@@ -697,15 +733,98 @@ func TestNFCLessDB_ThePanelSaysWhenAnApprovalReplacesAPhone(t *testing.T) {
 	h := newNFCLessHarness(t)
 	c, _ := h.consented(t)
 	h.ask(t, c)
-	pending, err := h.staff.PendingApprovals(context.Background(), h.tenantID)
+	pending, err := h.staff.PendingApprovals(context.Background(), h.tenantID, permission.ViewAll())
 	if err != nil || len(pending) != 1 || pending[0].ReplacesPhone {
 		t.Fatalf("a person with no phone: %+v (%v), want one row without ReplacesPhone", pending, err)
 	}
 	if _, err := h.sessions.Issue(context.Background(), session.IssueParams{TenantID: h.tenantID, EmployeeID: h.employeeID}); err != nil {
 		t.Fatalf("a live session: %v", err)
 	}
-	pending, err = h.staff.PendingApprovals(context.Background(), h.tenantID)
+	pending, err = h.staff.PendingApprovals(context.Background(), h.tenantID, permission.ViewAll())
 	if err != nil || len(pending) != 1 || !pending[0].ReplacesPhone {
 		t.Fatalf("a person with a live session: %+v (%v), want ReplacesPhone", pending, err)
 	}
+}
+
+// TestNFCLessDB_AnotherBranchsManagerSeesAndDecidesNoApproval (M17-04, ADR 0052 Ç1): a phone approval is a person
+// write, the scope is the requester's home venue. A manager of another branch does not see the request in its list
+// and its decision -- approve or reject -- is ErrUnknownApproval, the answer a request that does not exist gets: no
+// decision, no trail row. CONTROL: the home branch's manager sees it and approves it.
+func TestNFCLessDB_AnotherBranchsManagerSeesAndDecidesNoApproval(t *testing.T) {
+	h := newNFCLessHarness(t)
+	c, _ := h.consented(t)
+	if resp, _ := h.ask(t, c); resp.Request.URL.Path != ActivationApprovalPath {
+		t.Fatalf("ask landed at %s, want the approval page", resp.Request.URL)
+	}
+	reqID, _ := h.request(t)
+	var elsewhere uuid.UUID
+	if err := h.data.WithTenant(context.Background(), h.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'm17-04 elsewhere') RETURNING id`, h.tenantID).Scan(&elsewhere)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	there, here := h.branchManagerAt(t, h.tenantID, elsewhere), h.branchManagerAt(t, h.tenantID, h.locationID)
+	if pending, err := h.staff.PendingApprovals(context.Background(), h.tenantID, permission.ViewOf(elsewhere)); err != nil || len(pending) != 0 {
+		t.Errorf("another branch's list: %+v (%v), want empty", pending, err)
+	}
+	for _, approve := range []bool{true, false} {
+		if _, err := h.staff.DecideApproval(context.Background(), tenant.DecideApprovalCommand{
+			TenantID: h.tenantID, RequestID: reqID, ActorID: there, Approve: approve,
+		}); !errors.Is(err, tenant.ErrUnknownApproval) {
+			t.Errorf("another branch's manager, approve=%v: %v, want ErrUnknownApproval", approve, err)
+		}
+	}
+	h.assertAudit(t, tenant.ActionActivationApproved, 0)
+	h.assertAudit(t, tenant.ActionActivationRejected, 0)
+	h.assertCount(t, `SELECT count(*) FROM activation_requests WHERE tenant_id = $1 AND employee_id = $2 AND decision IS NOT NULL`, 0, "decided requests")
+	if pending, err := h.staff.PendingApprovals(context.Background(), h.tenantID, permission.ViewOf(h.locationID)); err != nil || len(pending) != 1 {
+		t.Errorf("CONTROL: the home branch's list: %+v (%v), want the request", pending, err)
+	}
+	if _, err := h.staff.DecideApproval(context.Background(), tenant.DecideApprovalCommand{
+		TenantID: h.tenantID, RequestID: reqID, ActorID: here, Approve: true,
+	}); err != nil {
+		t.Errorf("CONTROL: the home branch's manager approves: %v", err)
+	}
+}
+
+// headOfficeAll makes the listed managers head office ('all') through the owner connection, under the panel's
+// tables lock: tappa_app may not write scope_mode, and since 00136 a manager it writes is born a branch manager
+// with no branch (M17-04). The widening arm (00126) wants an owner actor the fixture has none of, so the one UPDATE
+// runs with the triggers off in its own transaction (internal/db's asHeadOfficeForTest). For tests whose manager
+// means head office.
+func headOfficeAll(t *testing.T, ids ...uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	release := holdPanelTablesLock(t)
+	defer release()
+	tx, err := holdingOwner(t).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE admin_users SET scope_mode = 'all' WHERE id = ANY($1) AND role = 'manager'`, ids); err != nil {
+		t.Fatalf("head office: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// tapOwner commits an active owner of the tap harness's business: the acting account of a staff write (since
+// M17-04 such a write reads its actor's scope, and a uuid that names nobody is refused).
+func tapOwner(t *testing.T, h *tapHarness) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	release := holdPanelTablesLock(t)
+	defer release()
+	if _, err := holdingOwner(t).Exec(context.Background(),
+		`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
+		 VALUES ($1, $2, 'm17-04 owner', $3, $4, 'owner', 'active')`,
+		id, h.tenantID, "m1704-"+id.String()+"@iso.example", fixtures.UnusablePasswordHash); err != nil {
+		t.Fatalf("an owner: %v", err)
+	}
+	return id
 }

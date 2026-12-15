@@ -64,8 +64,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -487,6 +489,18 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
 		}
 		q := store.New(tx)
+		// THE SCOPE, INSIDE THE WRITE (M17-04, ADR 0052 Ç1): a branch manager adds a person only to a venue of its
+		// scope, and the person is born on probation (the matrix's ProbationOnly). A venue outside the scope answers
+		// ErrUnknownPlacement -- exactly a venue that is not this business's: no row, no trail row. It runs BEFORE the
+		// administrator-address refusal, so an out-of-scope venue answers nothing about the address (M17-04 audit S1).
+		actor, err := adminauth.ReadActor(ctx, tx, c.TenantID, c.ActorID)
+		if err != nil {
+			return fmt.Errorf("read the adding account: %w", adminauth.ScopeUnavailable(err))
+		}
+		dec := permission.Decide(actor, permission.ActEmployeeAdd, permission.Target{Locations: []uuid.UUID{c.LocationID}})
+		if !dec.Allow {
+			return ErrUnknownPlacement
+		}
 		// ADR 0037 §6 (M17-51): a manager does not add a row with the address of a panel login of this business --
 		// the second half of "deactivate my linked row, open a fresh unlinked one". An owner may (the carry below
 		// keeps a link the owner made). The role is read only for an administrator's address.
@@ -495,13 +509,19 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 				return err
 			}
 		}
+		var employment *string
+		if dec.ProbationOnly {
+			p := EmploymentProbation
+			employment = &p
+		}
 		row, err := q.CreateEmployee(ctx, store.CreateEmployeeParams{
-			TenantID:     c.TenantID,
-			LocationID:   c.LocationID,
-			DepartmentID: c.DepartmentID,
-			FullName:     name,
-			Role:         role,
-			Email:        email,
+			TenantID:       c.TenantID,
+			LocationID:     c.LocationID,
+			DepartmentID:   c.DepartmentID,
+			FullName:       name,
+			Role:           role,
+			Email:          email,
+			EmploymentType: employment,
 		})
 		if err != nil {
 			return createEmployeeError(err)

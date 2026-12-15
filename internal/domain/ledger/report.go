@@ -38,6 +38,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -485,6 +486,10 @@ type ReportScreen struct {
 // week. The zero Date means the week the tenant is in now.
 type ReportFilter struct {
 	Day Date
+	// View is the request's scope (M17-04, ADR 0052 Ç1): every statement of The Roll, its CSV and Odd shapes
+	// filters by it, inside the statement and before its LIMIT; a holding peer's reads are head office's alone. Its
+	// zero value shows NOTHING.
+	View permission.View
 }
 
 // Hours loads one week of worked hours.
@@ -524,15 +529,20 @@ func (r *Reader) Hours(ctx context.Context, tenantID uuid.UUID, f ReportFilter) 
 			// answered without a COUNT over the week -- the same trick the two paged
 			// sections use, applied to a total rather than to a page.
 			RowLimit: readLimit(ReportEventCap),
+			// The scope (M17-04): inside the statement, before its LIMIT.
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("list worked shift events: %w", err)
 		}
 
 		practice, err := q.CountPracticeTaps(ctx, store.CountPracticeTapsParams{
-			TenantID: tenantID,
-			FromAt:   period.From,
-			ToAt:     period.To,
+			TenantID:       tenantID,
+			FromAt:         period.From,
+			ToAt:           period.To,
+			ScopeAll:       f.View.All(),
+			ScopeLocations: f.View.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("count practice taps: %w", err)
@@ -550,8 +560,11 @@ func (r *Reader) Hours(ctx context.Context, tenantID uuid.UUID, f ReportFilter) 
 			return err
 		}
 		evs, unattributable := events(rows, clock.Timezone, sites)
-		if out.Partners, err = partnerTaps(ctx, q, tenantID, period, false); err != nil {
-			return err
+		// The holding's partner section is head office's (M17-04): a branch manager's view reads no peer's punch.
+		if f.View.All() {
+			if out.Partners, err = partnerTaps(ctx, q, tenantID, period, false); err != nil {
+				return err
+			}
 		}
 		homes, homesRead := r.rollHomes(ctx, tx, tenantID, evs)
 		for i := range evs {
@@ -1282,4 +1295,13 @@ func dayIndex(at time.Time, p Period, zone *time.Location) int {
 	a := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	b := time.Date(p.FirstDay.Year, p.FirstDay.Month, p.FirstDay.Day, 0, 0, 0, 0, time.UTC)
 	return int(a.Sub(b) / (24 * time.Hour))
+}
+
+// holdingRows runs a read of the holding's site projection for head office's view alone (M17-04): a branch manager's
+// view answers no row without asking -- the projection names a peer's punches, and no branch scope contains a peer.
+func holdingRows[T any](view permission.View, read func() ([]T, error)) ([]T, error) {
+	if !view.All() {
+		return nil, nil
+	}
+	return read()
 }

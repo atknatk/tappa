@@ -55,12 +55,17 @@ FROM transactions t
 WHERE t.tenant_id = $1
   AND t.occurred_at >= $2
   AND t.occurred_at < $3
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND ($4::boolean OR (t.location_id = ANY($5::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($5::uuid[]))))
 `
 
 type CountAnomalySignalsParams struct {
-	TenantID uuid.UUID
-	FromAt   time.Time
-	ToAt     time.Time
+	TenantID       uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
 }
 
 type CountAnomalySignalsRow struct {
@@ -192,7 +197,13 @@ type CountAnomalySignalsRow struct {
 // (counter_gaps -- K-1i hands the employer the gap --, other_venue, training, manager_typed,
 // unanswerable) count every row. The inventory is TestEvidenceReaders_EveryOneIsClassified.
 func (q *Queries) CountAnomalySignals(ctx context.Context, arg CountAnomalySignalsParams) (CountAnomalySignalsRow, error) {
-	row := q.db.QueryRow(ctx, countAnomalySignals, arg.TenantID, arg.FromAt, arg.ToAt)
+	row := q.db.QueryRow(ctx, countAnomalySignals,
+		arg.TenantID,
+		arg.FromAt,
+		arg.ToAt,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
 	var i CountAnomalySignalsRow
 	err := row.Scan(
 		&i.Records,
@@ -224,6 +235,9 @@ LEFT JOIN LATERAL (
       AND n.type IS NOT NULL
       AND NOT n.practice
       AND (n.occurred_at, n.id) > (t.occurred_at, t.id)
+      -- THE CHAIN IS THE VIEW'S (M17-04 audit round 4): a branch pairs only the records it shows, so another branch's
+      -- record can neither close a shown check-in nor be timed through one.
+      AND ($2::boolean OR n.location_id = ANY($3::uuid[]))
     ORDER BY n.occurred_at, n.id
     LIMIT 1
 ) nx ON true
@@ -233,8 +247,8 @@ CROSS JOIN LATERAL (
                IS DISTINCT FROM 'closes') AS open
 ) s
 WHERE t.tenant_id = $1
-  AND t.occurred_at >= $2
-  AND t.occurred_at < $3
+  AND t.occurred_at >= $4
+  AND t.occurred_at < $5
   AND t.type = 'in'
   AND NOT t.practice
   AND EXISTS (
@@ -244,13 +258,19 @@ WHERE t.tenant_id = $1
         AND p.employee_id = t.employee_id
         AND p.practice
         AND p.occurred_at > t.occurred_at
+        AND ($2::boolean OR p.location_id = ANY($3::uuid[]))
   )
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND ($2::boolean OR (t.location_id = ANY($3::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($3::uuid[]))))
 `
 
 type CountMaskedOpenCheckInsParams struct {
-	TenantID uuid.UUID
-	FromAt   time.Time
-	ToAt     time.Time
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
 }
 
 type CountMaskedOpenCheckInsRow struct {
@@ -335,7 +355,13 @@ type CountMaskedOpenCheckInsRow struct {
 // The outer scan of the week is unchanged (~7 000-10 000 buffers, the 300 000 rows filtered once per
 // statement) -- backlog T244.
 func (q *Queries) CountMaskedOpenCheckIns(ctx context.Context, arg CountMaskedOpenCheckInsParams) (CountMaskedOpenCheckInsRow, error) {
-	row := q.db.QueryRow(ctx, countMaskedOpenCheckIns, arg.TenantID, arg.FromAt, arg.ToAt)
+	row := q.db.QueryRow(ctx, countMaskedOpenCheckIns,
+		arg.TenantID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+		arg.FromAt,
+		arg.ToAt,
+	)
 	var i CountMaskedOpenCheckInsRow
 	err := row.Scan(&i.StillOpen, &i.ClosedByItsCheckout)
 	return i, err
@@ -368,6 +394,9 @@ WHERE t.tenant_id = $1
   AND t.occurred_at >= $2
   AND t.occurred_at < $3
   AND t.employee_id IS NOT NULL
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND ($4::boolean OR (t.location_id = ANY($5::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($5::uuid[]))))
 GROUP BY t.employee_id, e.full_name
 HAVING count(*) FILTER (WHERE t.gps_match AND NOT t.ip_match AND t.site_tenant_id IS NULL) > 0
     OR count(*) FILTER (WHERE t.policy_context ->> 'tap:gpsConflict' = 'true' AND t.site_tenant_id IS NULL) > 0
@@ -391,14 +420,16 @@ ORDER BY
     count(*) FILTER (WHERE t.gps_match AND NOT t.ip_match AND t.site_tenant_id IS NULL) DESC,
     e.full_name,
     t.employee_id
-LIMIT $4
+LIMIT $6
 `
 
 type ListAnomalyPeopleParams struct {
-	TenantID uuid.UUID
-	FromAt   time.Time
-	ToAt     time.Time
-	RowLimit int32
+	TenantID       uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	RowLimit       int32
 }
 
 type ListAnomalyPeopleRow struct {
@@ -426,6 +457,8 @@ func (q *Queries) ListAnomalyPeople(ctx context.Context, arg ListAnomalyPeoplePa
 		arg.TenantID,
 		arg.FromAt,
 		arg.ToAt,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -476,6 +509,10 @@ WITH jump AS (
       AND t.tag_uid IS NOT NULL
       AND t.tag_uid = ANY ($5::text[])
       AND t.ctr IS NOT NULL
+      -- HEAD OFFICE'S READ (M17-04 audit round 6), as ListAnomalyPlaques: the gap is the frozen one, and "from" =
+      -- to - gap - 1 is the counter of the plaque's previous accepted read, whoever took it. A branch view reads
+      -- ListAnomalyPlaquesInView; the punch predicate here and on the previous read below is a belt.
+      AND ($6::boolean OR (t.location_id = ANY($7::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($7::uuid[]))))
       AND CASE
               WHEN jsonb_typeof(t.policy_context -> 'tap:ctrGap') = 'number'
               THEN (t.policy_context -> 'tap:ctrGap')::numeric
@@ -496,6 +533,7 @@ WITH jump AS (
               AND q.ctr < j.revealed_ctr
               AND q.occurred_at >= $2
               AND q.occurred_at <= j.revealed_at
+              AND ($6::boolean OR (q.location_id = ANY($7::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = q.employee_id AND se.location_id = ANY($7::uuid[]))))
             ORDER BY q.occurred_at DESC, q.ctr DESC
             LIMIT 1
         )                                                          AS previous_id
@@ -519,11 +557,13 @@ ORDER BY j.tag_uid, j.location_name
 `
 
 type ListAnomalyPlaqueJumpsParams struct {
-	TenantID     uuid.UUID
-	LookbackFrom time.Time
-	FromAt       time.Time
-	ToAt         time.Time
-	TagUids      []string
+	TenantID       uuid.UUID
+	LookbackFrom   time.Time
+	FromAt         time.Time
+	ToAt           time.Time
+	TagUids        []string
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
 }
 
 type ListAnomalyPlaqueJumpsRow struct {
@@ -589,6 +629,8 @@ func (q *Queries) ListAnomalyPlaqueJumps(ctx context.Context, arg ListAnomalyPla
 		arg.FromAt,
 		arg.ToAt,
 		arg.TagUids,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 	)
 	if err != nil {
 		return nil, err
@@ -643,6 +685,11 @@ WHERE t.tenant_id = $1
   AND t.occurred_at >= $2
   AND t.occurred_at < $3
   AND t.tag_uid IS NOT NULL
+  -- HEAD OFFICE'S READ (M17-04 audit round 6): the gap here is the one frozen at tap time against tags.last_ctr, which
+  -- another branch's person's read moves, so a branch view reads ListAnomalyPlaquesInView instead (the view's own
+  -- consecutive counters). The punch predicate stays as a belt: were a branch's view passed here, the rows would at
+  -- least be its punches -- but their frozen gaps would still speak of hidden reads.
+  AND ($4::boolean OR (t.location_id = ANY($5::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($5::uuid[]))))
 GROUP BY t.tag_uid, l.name
 HAVING count(*) FILTER (
            WHERE CASE
@@ -652,14 +699,16 @@ HAVING count(*) FILTER (
                  END > 0
        ) > 0
 ORDER BY largest_gap DESC, counter_gaps DESC, t.tag_uid
-LIMIT $4
+LIMIT $6
 `
 
 type ListAnomalyPlaquesParams struct {
-	TenantID uuid.UUID
-	FromAt   time.Time
-	ToAt     time.Time
-	RowLimit int32
+	TenantID       uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	RowLimit       int32
 }
 
 type ListAnomalyPlaquesRow struct {
@@ -686,6 +735,8 @@ func (q *Queries) ListAnomalyPlaques(ctx context.Context, arg ListAnomalyPlaques
 		arg.TenantID,
 		arg.FromAt,
 		arg.ToAt,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -712,6 +763,215 @@ func (q *Queries) ListAnomalyPlaques(ctx context.Context, arg ListAnomalyPlaques
 	return items, nil
 }
 
+const listAnomalyPlaquesInView = `-- name: ListAnomalyPlaquesInView :many
+WITH gapped AS (
+    -- The row's gate: the view's people whose punches in the window carry a frozen gap -- ListAnomalyPeople's
+    -- counter_gaps > 0 people (same tenant, window, employee, CASE guard and scope; the test pins the sets equal). No
+    -- LIMIT here, unlike that list's 50 rows (the header's cap paragraph).
+    SELECT DISTINCT t.employee_id                                  AS employee_id
+    FROM transactions t
+    WHERE t.tenant_id = $1
+      AND t.occurred_at >= $4
+      AND t.occurred_at < $5
+      AND t.employee_id IS NOT NULL
+      AND CASE
+              WHEN jsonb_typeof(t.policy_context -> 'tap:ctrGap') = 'number'
+              THEN (t.policy_context -> 'tap:ctrGap')::numeric
+              ELSE 0
+          END > 0
+      AND ($6::boolean OR (t.location_id = ANY($7::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($7::uuid[]))))
+), verified AS (
+    SELECT
+        t.id                                                       AS id,
+        (t.ctr - lag(t.ctr) OVER w - 1)::int                       AS gap
+    FROM transactions t
+    WHERE t.tenant_id = $1
+      AND t.occurred_at >= $2
+      AND t.occurred_at < $5
+      AND t.tag_uid IS NOT NULL
+      AND t.sun_valid
+      AND t.ctr IS NOT NULL
+      AND ($6::boolean OR (t.location_id = ANY($7::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($7::uuid[]))))
+    WINDOW w AS (PARTITION BY t.tag_uid ORDER BY t.ctr, t.id)
+), punched AS (
+    SELECT
+        t.tag_uid                                                  AS tag_uid,
+        l.name                                                     AS location_name,
+        t.ctr                                                      AS ctr,
+        t.occurred_at                                              AS occurred_at,
+        coalesce(v.gap, 0)                                         AS gap,
+        -- IN, not a correlated EXISTS: one hashed pass over the window (round 9 measured EXISTS once per punched row).
+        coalesce(t.employee_id IN (SELECT g.employee_id FROM gapped g), false) AS gapped
+    FROM transactions t
+    LEFT JOIN verified v
+           ON v.id = t.id
+    LEFT JOIN locations l
+           ON l.id = t.location_id
+          AND l.tenant_id = t.tenant_id
+    WHERE t.tenant_id = $1
+      AND t.occurred_at >= $4
+      AND t.occurred_at < $5
+      AND t.tag_uid IS NOT NULL
+      AND ($6::boolean OR (t.location_id = ANY($7::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($7::uuid[]))))
+), jump AS (
+    -- The row's largest gap, ties broken by the higher counter (ListAnomalyPlaqueJumps' pick). A row whose largest gap
+    -- is 0 picks a read with no gap -- the HAVING below drops that row whole.
+    SELECT DISTINCT ON (p.tag_uid, p.location_name)
+        p.tag_uid, p.location_name, p.ctr, p.occurred_at
+    FROM punched p
+    ORDER BY p.tag_uid, p.location_name, p.gap DESC, p.ctr DESC
+), placed AS MATERIALIZED (
+    -- The earlier read's id (the header): head office's rule over the view's reads, once per jump.
+    SELECT
+        j.tag_uid, j.location_name, j.ctr, j.occurred_at,
+        (
+            SELECT q.id
+            FROM transactions q
+            WHERE q.tenant_id = $1
+              AND q.tag_uid = j.tag_uid
+              AND q.sun_valid
+              AND q.ctr < j.ctr
+              AND q.occurred_at >= $2
+              AND q.occurred_at <= j.occurred_at
+              AND ($6::boolean OR (q.location_id = ANY($7::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = q.employee_id AND se.location_id = ANY($7::uuid[]))))
+            ORDER BY q.occurred_at DESC, q.ctr DESC
+            LIMIT 1
+        )                                                          AS previous_id
+    FROM jump j
+)
+SELECT
+    p.tag_uid                                                      AS tag_uid,
+    p.location_name                                                AS location_name,
+    count(*)                                                       AS records,
+    count(*) FILTER (WHERE p.gap > 0)                              AS counter_gaps,
+    max(p.gap)::int                                                AS largest_gap,
+    j.ctr                                                          AS revealed_ctr,
+    j.occurred_at                                                  AS revealed_at,
+    pr.ctr                                                         AS previous_ctr,
+    pr.occurred_at                                                 AS previous_at
+FROM punched p
+JOIN placed j
+  ON j.tag_uid = p.tag_uid
+ AND j.location_name IS NOT DISTINCT FROM p.location_name
+LEFT JOIN transactions pr
+       ON pr.id = j.previous_id
+      AND pr.tenant_id = $1
+      AND pr.tag_uid = j.tag_uid
+      AND pr.occurred_at >= $2
+GROUP BY p.tag_uid, p.location_name, j.ctr, j.occurred_at, pr.ctr, pr.occurred_at
+HAVING count(*) FILTER (WHERE p.gap > 0 AND p.gapped) > 0
+ORDER BY largest_gap DESC, counter_gaps DESC, p.tag_uid
+LIMIT $3
+`
+
+type ListAnomalyPlaquesInViewParams struct {
+	TenantID       uuid.UUID
+	LookbackFrom   time.Time
+	RowLimit       int32
+	FromAt         time.Time
+	ToAt           time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+}
+
+type ListAnomalyPlaquesInViewRow struct {
+	TagUid       *string
+	LocationName *string
+	Records      int64
+	CounterGaps  int64
+	LargestGap   int32
+	RevealedCtr  *int32
+	RevealedAt   time.Time
+	PreviousCtr  *int32
+	PreviousAt   *time.Time
+}
+
+// A BRANCH VIEW'S plaque rows (M17-04 audit rounds 6-8): ListAnomalyPlaques' row and ListAnomalyPlaqueJumps' jump in
+// one read.
+//
+// 🔴 WHAT THE ROW SAYS: THE VIEW'S COUNTERS (round 6). Every number -- the gaps, the largest, the jump picked (largest
+// gap, ties to the higher counter), its "from" and the earlier read's time -- comes from the view's own verified reads
+// (SUN valid) of the plaque, ordered by counter: a read's gap is its counter less the view's previous verified read's
+// less one. The frozen tap:ctrGap is not used for any of them: it was frozen against tags.last_ctr, the plaque's last
+// accepted read, which can be another branch's person's -- "from" = to - gap - 1 would be that hidden read's exact
+// counter (round 6 measured "#95 -> #101"), and which visible read carries a frozen gap places a hidden read between
+// two visible ones (round 8 measured it with base:ctr-gap-review off, where the verdict and the note carry nothing).
+//
+// 🔴 WHETHER THERE IS A ROW: THE VIEW'S GAP, READ BY A PERSON THE VIEW ALREADY KNOWS HAS A FROZEN GAP (round 9). A row
+// stands only if one of the view's reads of the plaque at the venue in the window has a view gap > 0 AND was taken by
+// a person with at least one frozen tap:ctrGap > 0 among the view's punches in the window (`gapped`, written as
+// ListAnomalyPeople's counter_gaps predicate; round 10 pins the two sets equal by test --
+// TestScopeFilterDB_ThePlaqueGateIsThePeopleBit: any verdict, SUN valid or not, practice, the window's two bounds, a
+// snapshot <= 0 -- not by reading). So whether there is a row is a function of the person-window bit ListAnomalyPeople's
+// counter_gaps and CountAnomalySignals carry whatever the rules decide (ADR 0052 M17-04 residual (e)) and of the view's
+// own reads. ⚠️ THE 50-ROW CAP: `gapped` has no limit, ListAnomalyPeople's list shows at most AnomalyRowCap (50) people
+// (the page then says the list is shortened). Past the cap a plaque row can tell the branch a person's week bit the page
+// does not list -- the same per-person x week kind as residual (e), never finer. Round 8 gated on a
+// frozen gap per plaque, which is finer than the person's bit: one person reading two plaques in a week, the plaque
+// that got the row placed a hidden accepted read (round 9 measured it, TestScopeFilterDB_ThePersonsBitPlacesNoHiddenRead).
+// Without a frozen-gap gate at all every new hire's activation tap (ADR 0026: the counter advances, no row is written)
+// would read as one missing page. NAMED COST: that noise still makes a row when the same person has a frozen gap
+// elsewhere in the window (another plaque, another week day) -- a one-page gap head office does not list.
+//
+// NAMED DIFFERENCES FROM HEAD OFFICE, even for a view covering every venue and every home:
+//   - any accepted advance that wrote no row here -- an activation tap, a holding peer's read -- counts as missing pages
+//     in the VALUE: a larger gap, an earlier "from", an earlier read's time where head office has none; the jump
+//     picked may differ;
+//   - a frozen-gap read with no earlier verified read of the view from @lookback_from on -- the first read after a
+//     mount, or the previous one older than the bound (the caller's: the week's start less
+//     ledger.CounterJumpLookback, ListAnomalyPlaqueJumps' bound) -- has no value: it is not counted, and the plaque
+//     has no row only if no other read of the week has a value;
+//   - the value counts another branch's reads in between too, and the reads of a person with no home venue (K-14: in
+//     no view), without saying whose.
+//
+// THE EARLIER READ'S TIME is head office's rule over the view: the latest verified read of the view before the jump by
+// declared time (occurred_at <= the jump's, ties to the higher counter) from @lookback_from on; the caller prints its
+// time only when its counter IS "from" (declared times can be out of counter order).
+//
+// The row's record count is every punch of the view on the plaque in the week, as ListAnomalyPlaques'. Head office
+// reads ListAnomalyPlaques and ListAnomalyPlaqueJumps.
+//
+// `placed` IS MATERIALIZED (round 9): inlined, its correlated lookup ran once per punched row of the join below rather
+// than once per jump (EXPLAIN, see the card's round 9 block).
+// Joined back by its key, as ListAnomalyPlaqueJumps' (sqlc types a LEFT JOIN's columns nullable), with the same bound.
+func (q *Queries) ListAnomalyPlaquesInView(ctx context.Context, arg ListAnomalyPlaquesInViewParams) ([]ListAnomalyPlaquesInViewRow, error) {
+	rows, err := q.db.Query(ctx, listAnomalyPlaquesInView,
+		arg.TenantID,
+		arg.LookbackFrom,
+		arg.RowLimit,
+		arg.FromAt,
+		arg.ToAt,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAnomalyPlaquesInViewRow{}
+	for rows.Next() {
+		var i ListAnomalyPlaquesInViewRow
+		if err := rows.Scan(
+			&i.TagUid,
+			&i.LocationName,
+			&i.Records,
+			&i.CounterGaps,
+			&i.LargestGap,
+			&i.RevealedCtr,
+			&i.RevealedAt,
+			&i.PreviousCtr,
+			&i.PreviousAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAnomalyPolicySids = `-- name: ListAnomalyPolicySids :many
 SELECT
     t.matched_sid                                                  AS matched_sid,
@@ -722,16 +982,21 @@ WHERE t.tenant_id = $1
   AND t.occurred_at >= $2
   AND t.occurred_at < $3
   AND t.site_tenant_id IS NULL
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND ($4::boolean OR (t.location_id = ANY($5::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($5::uuid[]))))
 GROUP BY t.matched_sid, t.policy_layer
 ORDER BY count(*) DESC, t.matched_sid NULLS FIRST, t.policy_layer NULLS FIRST
-LIMIT $4
+LIMIT $6
 `
 
 type ListAnomalyPolicySidsParams struct {
-	TenantID uuid.UUID
-	FromAt   time.Time
-	ToAt     time.Time
-	RowLimit int32
+	TenantID       uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	RowLimit       int32
 }
 
 type ListAnomalyPolicySidsRow struct {
@@ -764,6 +1029,8 @@ func (q *Queries) ListAnomalyPolicySids(ctx context.Context, arg ListAnomalyPoli
 		arg.TenantID,
 		arg.FromAt,
 		arg.ToAt,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -821,19 +1088,24 @@ WHERE t.tenant_id = $1
   AND t.occurred_at >= $2
   AND t.occurred_at < $3
   AND (t.location_id IS NOT NULL OR t.site_location_id IS NOT NULL)
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND ($4::boolean OR (t.location_id = ANY($5::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($5::uuid[]))))
 GROUP BY coalesce(t.location_id, t.site_location_id), l.name
 ORDER BY
     count(*) FILTER (WHERE t.gps_match AND NOT t.ip_match AND t.site_tenant_id IS NULL) DESC,
     l.name,
     coalesce(t.location_id, t.site_location_id)
-LIMIT $4
+LIMIT $6
 `
 
 type ListAnomalyVenuesParams struct {
-	TenantID uuid.UUID
-	FromAt   time.Time
-	ToAt     time.Time
-	RowLimit int32
+	TenantID       uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	RowLimit       int32
 }
 
 type ListAnomalyVenuesRow struct {
@@ -899,6 +1171,8 @@ func (q *Queries) ListAnomalyVenues(ctx context.Context, arg ListAnomalyVenuesPa
 		arg.TenantID,
 		arg.FromAt,
 		arg.ToAt,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -948,6 +1222,8 @@ LEFT JOIN LATERAL (
       AND pv.type IS NOT NULL
       AND NOT pv.practice
       AND (pv.occurred_at, pv.id) < (o.occurred_at, o.id)
+      -- THE CHAIN IS THE VIEW'S (M17-04 audit round 4), as ListOpenCheckIns' nx.
+      AND ($2::boolean OR pv.location_id = ANY($3::uuid[]))
     ORDER BY pv.occurred_at DESC, pv.id DESC
     LIMIT 1
 ) p ON true
@@ -963,6 +1239,7 @@ CROSS JOIN LATERAL (
               AND i.type = 'in'
               AND NOT i.practice
               AND (i.occurred_at, i.id) < (o.occurred_at, o.id)
+              AND ($2::boolean OR i.location_id = ANY($3::uuid[]))
             ORDER BY i.occurred_at DESC, i.id DESC
             LIMIT 1
         ) >= o.business_day_start, false),
@@ -977,22 +1254,27 @@ LEFT JOIN locations l
        ON l.id = o.location_id
       AND l.tenant_id = o.tenant_id
 WHERE o.tenant_id = $1
-  AND o.occurred_at >= $2
-  AND o.occurred_at < $3
+  AND o.occurred_at >= $4
+  AND o.occurred_at < $5
   AND o.type = 'out'
   AND NOT o.practice
   AND o.employee_id IS NOT NULL
   AND o.business_day_start IS NOT NULL
   AND c.class IN ('other_day', 'orphan')
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND ($2::boolean OR (o.location_id = ANY($3::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = o.employee_id AND se.location_id = ANY($3::uuid[]))))
 ORDER BY o.occurred_at, o.id
-LIMIT $4
+LIMIT $6
 `
 
 type ListCheckoutsWithoutCheckInParams struct {
-	TenantID uuid.UUID
-	FromAt   time.Time
-	ToAt     time.Time
-	RowLimit int32
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
+	RowLimit       int32
 }
 
 type ListCheckoutsWithoutCheckInRow struct {
@@ -1099,6 +1381,8 @@ type ListCheckoutsWithoutCheckInRow struct {
 func (q *Queries) ListCheckoutsWithoutCheckIn(ctx context.Context, arg ListCheckoutsWithoutCheckInParams) ([]ListCheckoutsWithoutCheckInRow, error) {
 	rows, err := q.db.Query(ctx, listCheckoutsWithoutCheckIn,
 		arg.TenantID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.FromAt,
 		arg.ToAt,
 		arg.RowLimit,
@@ -1145,6 +1429,7 @@ SELECT
           AND p.employee_id = t.employee_id
           AND p.practice
           AND p.occurred_at > t.occurred_at
+          AND ($2::boolean OR p.location_id = ANY($3::uuid[]))
     )                                                              AS was_maskable
 FROM transactions t
 LEFT JOIN LATERAL (
@@ -1155,6 +1440,9 @@ LEFT JOIN LATERAL (
       AND n.type IS NOT NULL
       AND NOT n.practice
       AND (n.occurred_at, n.id) > (t.occurred_at, t.id)
+      -- THE CHAIN IS THE VIEW'S (M17-04 audit round 4): a branch pairs only the records it shows, so another branch's
+      -- record can neither close a shown check-in nor be timed through one.
+      AND ($2::boolean OR n.location_id = ANY($3::uuid[]))
     ORDER BY n.occurred_at, n.id
     LIMIT 1
 ) nx ON true
@@ -1165,22 +1453,27 @@ LEFT JOIN locations l
        ON l.id = t.location_id
       AND l.tenant_id = t.tenant_id
 WHERE t.tenant_id = $1
-  AND t.occurred_at >= $2
-  AND t.occurred_at < $3
+  AND t.occurred_at >= $4
+  AND t.occurred_at < $5
   AND t.type = 'in'
   AND NOT t.practice
   AND (nx.type IS DISTINCT FROM 'out'
        OR public.tappa_checkout_class(t.occurred_at, false, false, false, nx.occurred_at, nx.business_day_start)
           IS DISTINCT FROM 'closes')
+  -- The scope (M17-04, ADR 0052 Ç1): the punches of the request's view (transactions.sql's ListPanelTransactions
+  -- paragraph), before the LIMIT.
+  AND ($2::boolean OR (t.location_id = ANY($3::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($3::uuid[]))))
 ORDER BY t.occurred_at, t.id
-LIMIT $4
+LIMIT $6
 `
 
 type ListOpenCheckInsParams struct {
-	TenantID uuid.UUID
-	FromAt   time.Time
-	ToAt     time.Time
-	RowLimit int32
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	FromAt         time.Time
+	ToAt           time.Time
+	RowLimit       int32
 }
 
 type ListOpenCheckInsRow struct {
@@ -1263,6 +1556,8 @@ type ListOpenCheckInsRow struct {
 func (q *Queries) ListOpenCheckIns(ctx context.Context, arg ListOpenCheckInsParams) ([]ListOpenCheckInsRow, error) {
 	rows, err := q.db.Query(ctx, listOpenCheckIns,
 		arg.TenantID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.FromAt,
 		arg.ToAt,
 		arg.RowLimit,
@@ -1307,14 +1602,19 @@ LEFT JOIN employees e
 WHERE a.tenant_id = $1
   AND a.action = 'employee.deletion_requested'
   AND a.at > now() - make_interval(days => $2::int)
+  -- The scope (M17-04): a request names a person; a branch reads its own people's (the home venue), before the
+  -- LIMIT. A request whose person row is gone matches no list and is head office's alone.
+  AND ($3::boolean OR e.location_id = ANY($4::uuid[]))
 ORDER BY a.at DESC, a.id DESC
-LIMIT $3
+LIMIT $5
 `
 
 type ListRecentDeletionRequestsParams struct {
-	TenantID   uuid.UUID
-	WindowDays int32
-	RowLimit   int32
+	TenantID       uuid.UUID
+	WindowDays     int32
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	RowLimit       int32
 }
 
 type ListRecentDeletionRequestsRow struct {
@@ -1335,7 +1635,13 @@ type ListRecentDeletionRequestsRow struct {
 // 4.5): explicit tenant_id on both tables beside RLS. Rides audit_log_tenant_at_idx (tenant_id, at
 // DESC). @row_limit is the screen's cap plus one (ledger.anomalyReadLimit).
 func (q *Queries) ListRecentDeletionRequests(ctx context.Context, arg ListRecentDeletionRequestsParams) ([]ListRecentDeletionRequestsRow, error) {
-	rows, err := q.db.Query(ctx, listRecentDeletionRequests, arg.TenantID, arg.WindowDays, arg.RowLimit)
+	rows, err := q.db.Query(ctx, listRecentDeletionRequests,
+		arg.TenantID,
+		arg.WindowDays,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1387,19 +1693,22 @@ WITH ordered AS (
       AND (t.location_id IS NOT NULL OR t.site_location_id IS NOT NULL)
       AND t.type IS NOT NULL
       AND NOT t.practice
+      -- The scope (M17-04): the pairs are read among the view's punches alone (before the LIMIT): a branch never
+      -- learns that one of its people tapped beside another branch's person.
+      AND ($6::boolean OR (t.location_id = ANY($7::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($7::uuid[]))))
 ), pairs AS (
     SELECT
         least(o.employee_id, o.prev_employee_id)                   AS first_id,
         greatest(o.employee_id, o.prev_employee_id)                AS second_id,
         o.location_id,
-        (o.occurred_at AT TIME ZONE $6::text)::date             AS local_day,
+        (o.occurred_at AT TIME ZONE $8::text)::date             AS local_day,
         extract(epoch FROM (o.occurred_at - o.prev_occurred_at))   AS apart_seconds
     FROM ordered o
     WHERE o.tenant_id = $1
       AND o.prev_employee_id IS NOT NULL
       AND o.prev_employee_id <> o.employee_id
       AND o.occurred_at - o.prev_occurred_at
-            < make_interval(secs => $7::double precision)
+            < make_interval(secs => $9::double precision)
 )
 SELECT
     a.full_name                                                    AS first_employee_name,
@@ -1427,13 +1736,15 @@ LIMIT $3
 `
 
 type ListTapsTakenTogetherParams struct {
-	TenantID      uuid.UUID
-	MinDays       int32
-	RowLimit      int32
-	FromAt        time.Time
-	ToAt          time.Time
-	Zone          string
-	WithinSeconds float64
+	TenantID       uuid.UUID
+	MinDays        int32
+	RowLimit       int32
+	FromAt         time.Time
+	ToAt           time.Time
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	Zone           string
+	WithinSeconds  float64
 }
 
 type ListTapsTakenTogetherRow struct {
@@ -1533,6 +1844,8 @@ func (q *Queries) ListTapsTakenTogether(ctx context.Context, arg ListTapsTakenTo
 		arg.RowLimit,
 		arg.FromAt,
 		arg.ToAt,
+		arg.ScopeAll,
+		arg.ScopeLocations,
 		arg.Zone,
 		arg.WithinSeconds,
 	)

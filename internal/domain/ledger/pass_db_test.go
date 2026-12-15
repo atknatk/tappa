@@ -19,6 +19,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -198,7 +199,7 @@ func TestFloor_CountsEachPersonOnceAtTheirLatestOpenCheckIn(t *testing.T) {
 	// A refusal with no person and no direction is not anybody on the floor.
 	b.tap(passTap{venue: "Bar", at: now.Add(-time.Minute), verdict: "reject"})
 
-	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{})
+	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +305,7 @@ func TestRLS_Floor_AnotherTenantsPeopleAreNotOnThisFloor(t *testing.T) {
 		var rows []store.CountOnTheFloorByVenueRow
 		if err := data.WithTenant(context.Background(), ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
 			var err error
-			rows, err = store.New(tx).CountOnTheFloorByVenue(ctx, store.CountOnTheFloorByVenueParams{TenantID: b.id, Since: now.Add(-tap.StaleOpenIn)})
+			rows, err = store.New(tx).CountOnTheFloorByVenue(ctx, store.CountOnTheFloorByVenueParams{ScopeAll: true, TenantID: b.id, Since: now.Add(-tap.StaleOpenIn)})
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -340,7 +341,7 @@ func TestPass_AFailedWidgetCostsItsFigureAndNeverThePage(t *testing.T) {
 		t.Run(c.statement, func(t *testing.T) {
 			var logged logCounter
 			s, err := readerAt(t, failOneStatementDB{real: data, name: c.statement}, now, slog.New(&logged)).
-				Screen(context.Background(), b.id, Filter{})
+				Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 			if err != nil {
 				t.Fatalf("a failed widget took the page: %v", err)
 			}
@@ -354,7 +355,7 @@ func TestPass_AFailedWidgetCostsItsFigureAndNeverThePage(t *testing.T) {
 				t.Error("the failure was not logged")
 			}
 			// Every OTHER widget was measured: the failure was contained by its own savepoint.
-			healthy, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{})
+			healthy, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -392,7 +393,7 @@ func passStates(s Screen) []struct {
 func TestPass_ALedgerDayReadsNoNowWidget(t *testing.T) {
 	data := passDB(t)
 	b := newPassTenant(t, data, "Ledger day", "Door")
-	s, err := readerAt(t, data, time.Now(), nil).Screen(context.Background(), b.id, Filter{Date: Date{Year: 2026, Month: time.September, Day: 1}})
+	s, err := readerAt(t, data, time.Now(), nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll(), Date: Date{Year: 2026, Month: time.September, Day: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +428,7 @@ func TestTape_IsReadFromTodaysRecordsAsOfNow(t *testing.T) {
 	trainee := b.person("Trainee", "Bar")
 	b.tap(passTap{who: trainee, venue: "Bar", at: hLocal(t, "2026-09-02", "09:00:00"), kind: "in", practice: true})
 
-	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{})
+	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,6 +478,7 @@ func TestRLS_Tape_AnotherTenantsShiftsAreNotOnThisTape(t *testing.T) {
 		if err := data.WithTenant(context.Background(), ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
 			var err error
 			rows, err = store.New(tx).ListWorkedShiftEvents(ctx, store.ListWorkedShiftEventsParams{
+				ScopeAll: true,
 				TenantID: asked, FromAt: now.Add(-2 * time.Hour), UntilAt: now, RowLimit: 10})
 			return err
 		}); err != nil {
@@ -511,7 +513,7 @@ func TestRLS_Tape_AnotherTenantsShiftsAreNotOnThisTape(t *testing.T) {
 	if slices.Contains(seen, bWho) {
 		t.Error("RLS: A's tenant-filter-free read sees B's record")
 	}
-	s, err := readerAt(t, data, now, nil).Screen(context.Background(), a.id, Filter{})
+	s, err := readerAt(t, data, now, nil).Screen(context.Background(), a.id, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +545,7 @@ func TestLeftOpen_CountsYesterdaysCheckInsNoCheckoutClosed(t *testing.T) {
 	night := in("Closed after midnight", "2026-09-01", "20:00:00", "ok", false)
 	b.tap(passTap{who: night, venue: "Door", at: hLocal(t, "2026-09-02", "02:00:00"), kind: "out"})
 
-	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{})
+	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -567,7 +569,7 @@ func TestLeftOpen_SaysNPlusPastTheCap(t *testing.T) {
 			b.id, who, b.venues["Door"], hLocal(t, "2026-09-01", "08:00:00"), offset, n)
 	}
 	read := func() LeftOpen {
-		s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{})
+		s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -599,7 +601,7 @@ func TestRLS_LeftOpen_AnotherTenantsOpenCheckInsAreNotCounted(t *testing.T) {
 	count := func(ctxTenant, asked uuid.UUID) int {
 		var n int
 		if err := data.WithTenant(context.Background(), ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
-			rows, err := store.New(tx).ListOpenCheckIns(ctx, store.ListOpenCheckInsParams{TenantID: asked, FromAt: from, ToAt: now, RowLimit: 10})
+			rows, err := store.New(tx).ListOpenCheckIns(ctx, store.ListOpenCheckInsParams{ScopeAll: true, TenantID: asked, FromAt: from, ToAt: now, RowLimit: 10})
 			n = len(rows)
 			return err
 		}); err != nil {

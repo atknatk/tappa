@@ -18,6 +18,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 type shadowEmployeesDB struct{ real *db.DB }
@@ -80,7 +81,7 @@ func TestHoursDB_AFailedRosterReadCostsTheMarksAndNeverTheHours(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, err := healthy.Hours(ctx, tenantID, ReportFilter{Day: day})
+	ok, err := healthy.Hours(ctx, tenantID, ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatalf("Hours: %v", err)
 	}
@@ -96,7 +97,7 @@ func TestHoursDB_AFailedRosterReadCostsTheMarksAndNeverTheHours(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := broken.Hours(ctx, tenantID, ReportFilter{Day: day})
+	got, err := broken.Hours(ctx, tenantID, ReportFilter{View: permission.ViewAll(), Day: day})
 	if err != nil {
 		t.Fatalf("Hours returned %v: a failed roster read took the week's hours away -- the savepoint in rollHomes is what stops that", err)
 	}

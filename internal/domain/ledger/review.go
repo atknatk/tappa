@@ -26,6 +26,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -107,7 +108,10 @@ type ClaimCount struct {
 // tell every manager that nothing is waiting, which is the §4.6 class M5-11 closed:
 // the product may not state something it has not measured. The caller decides what
 // an unknown count looks like on screen; this returns the error.
-func (r *Reader) Pending(ctx context.Context, tenantID uuid.UUID, class ChannelClass) (Pending, error) {
+//
+// The view (M17-04) filters both figures inside their statements: a branch manager's badge never counts another
+// branch's record or claim. Its zero value counts nothing.
+func (r *Reader) Pending(ctx context.Context, tenantID uuid.UUID, class ChannelClass, view permission.View) (Pending, error) {
 	var out Pending
 	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
@@ -117,7 +121,9 @@ func (r *Reader) Pending(ctx context.Context, tenantID uuid.UUID, class ChannelC
 			// ONE MORE THAN THE CAP, so "is there a hundred and first" is answered by
 			// the same query rather than guessed from equality. Counting exactly
 			// PendingCap cannot tell a queue of exactly 100 from a queue of 9 000.
-			Cap: int32(PendingCap) + 1,
+			Cap:            int32(PendingCap) + 1,
+			ScopeAll:       view.All(),
+			ScopeLocations: view.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("count pending flagged: %w", err)
@@ -129,7 +135,9 @@ func (r *Reader) Pending(ctx context.Context, tenantID uuid.UUID, class ChannelC
 		// THE CLAIMS ARE COUNTED IN A SAVEPOINT of the same transaction: a failure costs their figure
 		// ("not counted") and never the flagged badge. Capped like the flags, PendingCap + 1.
 		if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
-			c, err := q.CountPendingPunchClaims(ctx, store.CountPendingPunchClaimsParams{TenantID: tenantID, Cap: int32(PendingCap) + 1})
+			c, err := q.CountPendingPunchClaims(ctx, store.CountPendingPunchClaimsParams{
+				TenantID: tenantID, Cap: int32(PendingCap) + 1, ScopeAll: view.All(), ScopeLocations: view.Locations(),
+			})
 			if err != nil {
 				return err
 			}
@@ -162,13 +170,16 @@ func (r *Reader) Pending(ctx context.Context, tenantID uuid.UUID, class ChannelC
 // queue below it contradicted the banner -- but the product was stating something it
 // had not looked up, which is the class M5-11 closed.
 //
-// IT ADDS NO SQL: GetTransactionReview already exists for internal/domain/review's
-// "who decided this" answer, and this is the second reader of it.
-func (r *Reader) Decision(ctx context.Context, tenantID, transactionID uuid.UUID) (outcome string, ok bool, err error) {
+// IN THE VIEW (M17-04 audit D2): GetTransactionReviewInView reads it only for a record the view shows (the punch
+// rule), so another branch's decided record is ok=false -- nothing is confirmed about it. (It used to share
+// GetTransactionReview with internal/domain/review's "who decided this" answer; that one is the decision path's.)
+func (r *Reader) Decision(ctx context.Context, tenantID, transactionID uuid.UUID, view permission.View) (outcome string, ok bool, err error) {
 	e := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		row, err := store.New(tx).GetTransactionReview(ctx, store.GetTransactionReviewParams{
-			TenantID:      tenantID,
-			TransactionID: transactionID,
+		got, err := store.New(tx).GetTransactionReviewInView(ctx, store.GetTransactionReviewInViewParams{
+			TenantID:       tenantID,
+			TransactionID:  transactionID,
+			ScopeAll:       view.All(),
+			ScopeLocations: view.Locations(),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -176,7 +187,7 @@ func (r *Reader) Decision(ctx context.Context, tenantID, transactionID uuid.UUID
 		if err != nil {
 			return fmt.Errorf("read the decision: %w", err)
 		}
-		outcome, ok = row.Outcome, true
+		outcome, ok = got, true
 		return nil
 	})
 	if e != nil {
@@ -225,7 +236,9 @@ type Decided struct {
 // come from the same snapshot as the rows, or a page could render its times against
 // a zone that changed between the two round trips. (M12-25 adds a third, the
 // "decided today" count, in a savepoint -- see decidedToday.)
-func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, class ChannelClass, after *Cursor) (QueuePage, error) {
+//
+// The view (M17-04) filters the page inside its statement, before the LIMIT, and the "decided today" figure too.
+func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, class ChannelClass, view permission.View, after *Cursor) (QueuePage, error) {
 	var out QueuePage
 	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
@@ -237,6 +250,9 @@ func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, class ChannelCla
 			TenantID:     tenantID,
 			ChannelClass: string(class),
 			PageSize:     QueuePageSize + 1, // one extra: see below
+			// The scope (M17-04): inside the statement, before its LIMIT.
+			ScopeAll:       view.All(),
+			ScopeLocations: view.Locations(),
 		}
 
 		if after != nil {
@@ -269,7 +285,7 @@ func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, class ChannelCla
 			last := out.Records[len(out.Records)-1]
 			out.Next = &Cursor{At: last.OccurredAt, ID: last.ID}
 		}
-		out.Decided = r.decidedToday(ctx, tx, tenantID, out.Zone, time.Now())
+		out.Decided = r.decidedToday(ctx, tx, tenantID, view, out.Zone, time.Now())
 		return nil
 	})
 	if err != nil {
@@ -285,11 +301,13 @@ func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, class ChannelCla
 //
 // THE MIDNIGHT IS BUILT WITH time.Date IN THE ZONE, not by subtracting hours: on a DST day
 // the local day is 23 or 25 hours long, and the day's start is still its 00:00.
-func (r *Reader) decidedToday(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, zone *time.Location, now time.Time) Decided {
+func (r *Reader) decidedToday(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, zone *time.Location, now time.Time) Decided {
 	since := localMidnight(now, zone)
 	var out Decided
 	if err := inSavepoint(ctx, tx, func(q *store.Queries) error {
-		n, err := q.CountReviewsSince(ctx, store.CountReviewsSinceParams{TenantID: tenantID, Since: since})
+		n, err := q.CountReviewsSince(ctx, store.CountReviewsSinceParams{
+			TenantID: tenantID, Since: since, ScopeAll: view.All(), ScopeLocations: view.Locations(),
+		})
 		if err != nil {
 			return err
 		}

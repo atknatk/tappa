@@ -48,6 +48,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/checkin"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/policy"
 	"github.com/atknatk/tappa/internal/session"
 	"github.com/atknatk/tappa/internal/sun"
@@ -2047,14 +2048,14 @@ func TestCheckinDB_AFlaggedTapWithASilentScreenIsStillFlaggedQueuedAndNotCounted
 	if err != nil {
 		t.Fatal(err)
 	}
-	queue, err := reader.Queue(context.Background(), h.tenantID, ledger.ChannelsBoth, nil)
+	queue, err := reader.Queue(context.Background(), h.tenantID, ledger.ChannelsBoth, permission.ViewAll(), nil)
 	if err != nil {
 		t.Fatalf("the queue: %v", err)
 	}
 	if !slices.ContainsFunc(queue.Records, func(r ledger.Record) bool { return r.ID == rec.ID }) {
 		t.Errorf("the flagged tap %s is not in the manager's queue", rec.ID)
 	}
-	hours, err := reader.Hours(context.Background(), h.tenantID, ledger.ReportFilter{})
+	hours, err := reader.Hours(context.Background(), h.tenantID, ledger.ReportFilter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatalf("the hours: %v", err)
 	}

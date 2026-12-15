@@ -40,6 +40,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // shadowTagsDB is the production Database with one statement inserted at the top of
@@ -103,7 +104,7 @@ func TestAdvisoriesDB_AFailedAdviceCostsTheSentenceAndNeverTheRecords(t *testing
 		t.Fatalf("NewReader: %v", err)
 	}
 
-	screen, err := broken.Screen(ctx, tenantID, Filter{})
+	screen, err := broken.Screen(ctx, tenantID, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatalf("Screen returned %v.\n"+
 			"A failed ADVISORY read took the whole evidence page away: the day's records "+
@@ -144,7 +145,7 @@ func TestAdvisoriesDB_AFailedAdviceCostsTheSentenceAndNeverTheRecords(t *testing
 	if err != nil {
 		t.Fatalf("NewReader (control): %v", err)
 	}
-	ctrl, err := healthy.Screen(ctx, tenantID, Filter{})
+	ctrl, err := healthy.Screen(ctx, tenantID, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatalf("control Screen: %v", err)
 	}
@@ -158,6 +159,21 @@ func TestAdvisoriesDB_AFailedAdviceCostsTheSentenceAndNeverTheRecords(t *testing
 	}
 	if n := quiet.errors(); n != 0 {
 		t.Errorf("control logged %d error(s) on a healthy read, want 0", n)
+	}
+
+	// --- a branch view (M17-04 audit O2) ----------------------------------------
+	//
+	// The plaque stock is head office's and the count is the business's: a branch view reads no plaque count (the
+	// landing says nothing about plaques) and still reads its history. The control above is the 'all' view.
+	branch, err := healthy.Screen(ctx, tenantID, Filter{View: permission.ViewOf(uuid.New())})
+	if err != nil {
+		t.Fatalf("branch Screen: %v", err)
+	}
+	if branch.Plaques.Queried || branch.Plaques.Loaded != 0 {
+		t.Errorf("a branch view read the business's plaque count: %+v", branch.Plaques)
+	}
+	if !branch.History.Queried {
+		t.Error("a branch view lost its history reading")
 	}
 }
 
@@ -357,7 +373,7 @@ func TestAdvisoriesDB_TheDayIsTheTENANTsAndNeverUTCs(t *testing.T) {
 
 	// THE CONTRACT: the zero Date is "the tenant's today". The record was written at
 	// now(), so it is on that day by construction, in every zone and at every hour.
-	page, err := reader.Day(ctx, tenantID, Filter{})
+	page, err := reader.Day(ctx, tenantID, Filter{View: permission.ViewAll()})
 	if err != nil {
 		t.Fatalf("Day: %v", err)
 	}
@@ -386,7 +402,7 @@ func TestAdvisoriesDB_TheDayIsTheTENANTsAndNeverUTCs(t *testing.T) {
 			"below measures nothing; zoneAheadOfUTCsDate returned %s and verified the "+
 			"opposite", utcDay, zoneName)
 	}
-	wrong, err := reader.Day(ctx, tenantID, Filter{Date: utcDay})
+	wrong, err := reader.Day(ctx, tenantID, Filter{View: permission.ViewAll(), Date: utcDay})
 	if err != nil {
 		t.Fatalf("Day(utcDay): %v", err)
 	}

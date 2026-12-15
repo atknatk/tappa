@@ -85,6 +85,8 @@ templ AdminLocations(v LocationsView) {
 								<p>That venue is not one of this business's. Nothing was changed.</p>
 							case "unknown-department":
 								<p>That department is not one of this business's. Nothing was changed.</p>
+							case "forms-head-office":
+								<p>Your sign-in manages your own branch. Adding or changing a venue or a department is for the owner or a manager of the whole business.</p>
 							case "venue-in-use", "department-in-use":
 								// 🔴 THE RACE, SAID AS WHAT IT IS. The screen offered the control
 								// because nothing pointed at the row when it rendered; something
@@ -227,7 +229,8 @@ templ AdminLocations(v LocationsView) {
 
 // locationsActionsOf is the heading's actions: "Add venue" on the list, none on a form.
 func locationsActionsOf(v LocationsView) templ.Component {
-	if v.VenueForm != nil || v.DepartmentForm != nil {
+	if v.VenueForm != nil || v.DepartmentForm != nil || v.AddVenueHref == "" {
+		// M17-04: no "Add venue" for a branch manager (AddVenueHref "").
 		return nil
 	}
 	return locationsActions(v)
@@ -499,6 +502,8 @@ func problemVenueHeading(problem string) string {
 		return "We could not find that venue"
 	case "unknown-department":
 		return "We could not find that department"
+	case "forms-head-office":
+		return "Venues and departments are head office's"
 	case "unknown-plaque":
 		return "We could not find that plaque"
 	case "plaque-not-stock":

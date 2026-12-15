@@ -12,6 +12,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/adminauth"
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/permission"
+	"slices"
 )
 
 // countingMemberships is a panelMemberships that records the changes it is asked for.
@@ -141,5 +144,104 @@ func TestAdminMembers_ARefusedOwnerIsNotCountedOnThePage(t *testing.T) {
 		if got := strings.Contains(body, refusedNote) && strings.Contains(body, "do not count as one of its owners"); got != refused {
 			t.Errorf("refused=%v: the refused row's words shown: %v", refused, got)
 		}
+	}
+}
+
+// fakeScopes is the Managers page's scope service: what Read answers per member, and every Set asked.
+type fakeScopes struct {
+	read map[uuid.UUID]permission.Scope
+	sets []permission.Scope
+	err  error
+}
+
+func (f *fakeScopes) Read(_ context.Context, _, member uuid.UUID) (permission.Scope, error) {
+	return f.read[member], nil
+}
+
+func (f *fakeScopes) Set(_ context.Context, _ adminauth.Actor, member uuid.UUID, to permission.Scope) (adminauth.ScopeChange, error) {
+	f.sets = append(f.sets, to)
+	if f.err != nil {
+		return adminauth.ScopeChange{}, f.err
+	}
+	return adminauth.ScopeChange{Member: member, To: to}, nil
+}
+
+// TestManagersScope_ThePageSaysEachModeAndThePressAsksForOne (M17-04): the Managers page says each manager's scope in
+// words -- head office, a branch manager's branches by name, and a manager with no branch marked as seeing none --
+// and its press asks the scope service for exactly the mode and branches posted (the service writes the mode first
+// and the rows after it, in one transaction: adminauth's own tests). An unknown mode is refused before the service
+// is asked; "unchanged" is a problem word, not a 500.
+func TestManagersScope_ThePageSaysEachModeAndThePressAsksForOne(t *testing.T) {
+	head, branch, none := uuid.New(), uuid.New(), uuid.New()
+	ms := &countingMemberships{list: []adminauth.Member{
+		{ID: panelTestAdmin, FullName: "Owner", Email: "owner@members.example", Role: "owner", Status: "active"},
+		{ID: head, FullName: "Head", Email: "head@members.example", Role: "manager", Status: "active"},
+		{ID: branch, FullName: "Branch", Email: "branch@members.example", Role: "manager", Status: "active"},
+		{ID: none, FullName: "None", Email: "none@members.example", Role: "manager", Status: "active"},
+	}}
+	scopes := &fakeScopes{read: map[uuid.UUID]permission.Scope{
+		head:   {Mode: permission.ModeAll},
+		branch: {Mode: permission.ModeLocations, Locations: []uuid.UUID{panelTestLocation}},
+		none:   {Mode: permission.ModeLocations},
+	}}
+	venues := &fakeVenues{screen: tenant.VenueScreen{Venues: []tenant.Venue{{ID: panelTestLocation, Name: "St Julians Branch"}}}}
+	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
+		return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
+			Role: adminRoleOwner, FullName: "Owner", TenantName: "Members Ltd"}, nil
+	}}
+	cfg := adminTestConfig()
+	cfg.AdminIdentity = true
+	h, err := NewAdminAuth(admins, &fakeTrail{}, newFakeLedger(), newFakeLedger(), &fakeReviewer{},
+		&fakeStaff{}, &fakeInviter{}, venues, &fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(),
+		newFakeBooks(), newFakeAccount(), newFakeBrands(), newFakeBrandWriter(), nil, &fakeNotices{}, cfg,
+		slog.New(slog.DiscardHandler), AdminMemberships(ms), AdminInvitations(emptyInvites{}), ManagerScopes(scopes))
+	if err != nil {
+		t.Fatalf("NewAdminAuth: %v", err)
+	}
+	r := chi.NewRouter()
+	h.Mount(r)
+	registerPanel(r, h)
+	b := newBrowser(t, r)
+	b.cookies[adminauth.CookieName] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+	rec := b.do(http.MethodGet, managersHref, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d", managersHref, rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"Head office: sees every branch.", "Branch manager: St Julians Branch",
+		"No branches: this manager sees no branch until you choose some."} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the Managers page does not say %q", want)
+		}
+	}
+
+	for _, c := range []struct {
+		form  url.Values
+		want  *permission.Scope
+		where string
+	}{
+		{url.Values{"member_id": {none.String()}, "mode": {"locations"}, "location": {panelTestLocation.String()}},
+			&permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{panelTestLocation}}, "?done=scope"},
+		{url.Values{"member_id": {branch.String()}, "mode": {"all"}}, &permission.Scope{Mode: permission.ModeAll}, "?done=scope"},
+		{url.Values{"member_id": {branch.String()}, "mode": {"everything"}}, nil, "?problem=scope-mode"},
+	} {
+		before := len(scopes.sets)
+		rec := b.do(http.MethodPost, managersScopeHref, c.form)
+		if rec.Code != http.StatusSeeOther || !strings.HasSuffix(rec.Header().Get("Location"), c.where) {
+			t.Errorf("%v: %d %q, want a redirect to %s", c.form, rec.Code, rec.Header().Get("Location"), c.where)
+		}
+		switch {
+		case c.want == nil && len(scopes.sets) != before:
+			t.Errorf("%v reached the service", c.form)
+		case c.want != nil && (len(scopes.sets) != before+1 || scopes.sets[before].Mode != c.want.Mode ||
+			!slices.Equal(scopes.sets[before].Locations, c.want.Locations)):
+			t.Errorf("%v asked the service for %+v, want %+v", c.form, scopes.sets[before:], *c.want)
+		}
+	}
+	scopes.err = adminauth.ErrMemberUnchanged
+	rec = b.do(http.MethodPost, managersScopeHref, url.Values{"member_id": {head.String()}, "mode": {"all"}})
+	if rec.Code != http.StatusSeeOther || !strings.HasSuffix(rec.Header().Get("Location"), "?problem=scope-unchanged") {
+		t.Errorf("an unchanged scope: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 }

@@ -372,11 +372,18 @@ templ anomalyPlaques(v AnomaliesView) {
 		<section class="odd-card order-3 md:order-none" aria-labelledby="odd-gaps">
 			<div class="flex flex-col gap-1">
 				<h2 class="odd-title" id="odd-gaps">Plaque counter gaps</h2>
-				<p class="text-[13px] leading-normal text-ink/70">
-					A plaque's chip counts every read. A gap means reads happened that never became
-					a check-in — a page opened and abandoned looks the same as a page collected for
-					later, and this list does not tell them apart.
-				</p>
+				if v.PlaquesInView {
+					<p class="text-[13px] leading-normal text-ink/70">
+						A plaque's chip counts every read. A gap means reads this view doesn't show — another
+						branch's record, or a read that never became a check-in.
+					</p>
+				} else {
+					<p class="text-[13px] leading-normal text-ink/70">
+						A plaque's chip counts every read. A gap means reads happened that never became
+						a check-in — a page opened and abandoned looks the same as a page collected for
+						later, and this list does not tell them apart.
+					</p>
+				}
 			</div>
 			if v.MorePlaques {
 				@anomalyShortened("plaques", v.ListCap)

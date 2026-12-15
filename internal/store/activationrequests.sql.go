@@ -278,8 +278,17 @@ WHERE r.tenant_id = $1
   AND i.expires_at > now()
   AND i.consent_binding_hash = r.binding_hash
   AND e.status <> 'deactivated'
+  -- The scope (M17-04, ADR 0052 Ç1): a branch manager approves its own branch's phones -- the person's home venue
+  -- in the request's view.
+  AND ($2::boolean OR e.location_id = ANY($3::uuid[]))
 ORDER BY r.created_at, r.id
 `
+
+type ListOpenActivationRequestsParams struct {
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+}
 
 type ListOpenActivationRequestsRow struct {
 	ID            uuid.UUID
@@ -300,8 +309,8 @@ type ListOpenActivationRequestsRow struct {
 // replaces_phone: the person holds a live browser session or a live app device right now, which
 // the approval's activation signs out (Q40 (a)) -- the panel row says so (M16-23 security DÜŞÜK).
 // "Live" is the panel card's own definition (GetPanelEmployeeSummary: revoked_at IS NULL).
-func (q *Queries) ListOpenActivationRequests(ctx context.Context, tenantID uuid.UUID) ([]ListOpenActivationRequestsRow, error) {
-	rows, err := q.db.Query(ctx, listOpenActivationRequests, tenantID)
+func (q *Queries) ListOpenActivationRequests(ctx context.Context, arg ListOpenActivationRequestsParams) ([]ListOpenActivationRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listOpenActivationRequests, arg.TenantID, arg.ScopeAll, arg.ScopeLocations)
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +345,9 @@ SELECT r.id, r.employee_id, r.client, r.decision, r.withdrawn_at,
        (e.status = 'deactivated')::boolean AS employee_deactivated,
        (i.used_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at > now()
         AND i.consent_binding_hash = r.binding_hash)::boolean AS invite_usable,
-       (e.email IS NOT NULL AND a.email IS NOT NULL AND e.email = a.email)::boolean AS self
+       (e.email IS NOT NULL AND a.email IS NOT NULL AND e.email = a.email)::boolean AS self,
+       -- M17-04: the person's home venue, which a branch manager's scope is asked about (inside the decision).
+       e.location_id AS employee_location_id
 FROM activation_requests r
 JOIN employees e
   ON e.id = r.employee_id
@@ -368,6 +379,7 @@ type LockActivationRequestForDecisionRow struct {
 	EmployeeDeactivated bool
 	InviteUsable        bool
 	Self                bool
+	EmployeeLocationID  *uuid.UUID
 }
 
 // The panel's decision reads the request FOR UPDATE first, so two managers pressing at once queue on
@@ -392,6 +404,7 @@ func (q *Queries) LockActivationRequestForDecision(ctx context.Context, arg Lock
 		&i.EmployeeDeactivated,
 		&i.InviteUsable,
 		&i.Self,
+		&i.EmployeeLocationID,
 	)
 	return i, err
 }

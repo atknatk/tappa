@@ -318,13 +318,18 @@ SELECT d.id, d.tenant_id, d.location_id, d.name,
 FROM departments d
 JOIN locations l ON l.tenant_id = $1 AND l.id = d.location_id
 WHERE d.tenant_id = $1
+  -- The scope (M17-04; ADR 0052 açık konu 5's recommendation): a branch manager sees the departments under its
+  -- branch -- the department's venue in the request's view, before the LIMIT.
+  AND ($2::boolean OR d.location_id = ANY($3::uuid[]))
 ORDER BY l.name, d.name, d.id
-LIMIT $2
+LIMIT $4
 `
 
 type ListPanelDepartmentsParams struct {
-	TenantID uuid.UUID
-	RowLimit int32
+	TenantID       uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+	RowLimit       int32
 }
 
 type ListPanelDepartmentsRow struct {
@@ -366,7 +371,12 @@ type ListPanelDepartmentsRow struct {
 // screen reads the way the business is laid out -- a venue and the departments
 // inside it -- rather than alphabetically across venues.
 func (q *Queries) ListPanelDepartments(ctx context.Context, arg ListPanelDepartmentsParams) ([]ListPanelDepartmentsRow, error) {
-	rows, err := q.db.Query(ctx, listPanelDepartments, arg.TenantID, arg.RowLimit)
+	rows, err := q.db.Query(ctx, listPanelDepartments,
+		arg.TenantID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

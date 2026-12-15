@@ -1594,19 +1594,31 @@ var employeeLocationReaders = []string{
 	// in the transaction that placed them; an employee with no home venue gets NO row -- the statement
 	// carries e.location_id IS NOT NULL and returns zero rows: unit-less (K-14), never a guessed venue.
 	"InsertEmployeeUnitAssignment",
+	// M17-04 (ADR 0052 Ç1): the scope of a branch manager's read. A punch is the view's when its venue AND the
+	// person's home venue are in it (EXISTS over employees.location_id); a person list is the view's when the home
+	// venue is. An employee with no home venue is in NO branch's view -- head office's alone (scope_all) -- never a
+	// guess (K-14).
+	"CountPanelTransactionsByVerdict", "ListFlaggedForReview", "ListCheckoutsWithoutCheckIn", "ListOpenCheckIns",
+	"ListPanelTransactions", "ListTapsTakenTogether", "ListWorkedShiftEvents", "CountAnomalySignals", "CountMaskedOpenCheckIns",
+	"CountOnTheFloorByVenue", "CountPendingFlagged", "CountPendingPunchClaims", "CountPracticeTaps", "CountReviewsSince",
+	"GetRosterCursorAnchor", "ListAnomalyPeople", "ListAnomalyPolicySids", "ListAnomalyVenues", "ListPendingPunchClaims",
+	"ListRecentDeletionRequests", "ListRecentTapsForEmployee", "TenantHasAnyTransaction",
+	// M17-04 audit (LOW, D2): the roster's last-taps strip and the review's decision banner carry the same punch rule.
+	"ListLastTapsForEmployees", "GetTransactionReviewInView",
+	// Audit rounds 2 (item 9), 6, 7 and 8: a branch view's plaque "last seen" and chip reads -- the punch rule. Head
+	// office's ListTagLastSeen reads every tap, as before M17-04.
+	"ListTagViewCounters",
+	// Audit rounds 5 and 6: Odd shapes' plaque rows -- head office's two (the punch rule a belt) and a branch view's
+	// own counters (ListAnomalyPlaquesInView) -- read the punch rule.
+	"ListAnomalyPlaques", "ListAnomalyPlaqueJumps", "ListAnomalyPlaquesInView",
+	// M17-04: an approval's in-write scope check reads the requester's home venue (no home venue: in no scope).
+	"LockActivationRequestForDecision",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees
 // and a location_id or a wildcard -- that do NOT read employees.location_id, each with what its
 // location_id is. A statement is in exactly one of the two lists.
 var employeeLocationNonReaders = map[string]string{
-	"CountPanelTransactionsByVerdict":  "t.location_id, the venue filter on transactions (ListPanelTransactions' own); employees is matched by full_name in the name CTE",
-	"ListFlaggedForReview":             "t.location_id, the record's venue; employees is joined for full_name",
-	"ListCheckoutsWithoutCheckIn":      "o.location_id, the checkout's venue; employees is joined for full_name (M15-06)",
-	"ListOpenCheckIns":                 "t.location_id, the record's venue; employees is joined for full_name",
-	"ListPanelTransactions":            "t.location_id and the venue filter on transactions; employees is matched and joined for full_name",
-	"ListTapsTakenTogether":            "transactions' location_id through its ordered/pairs CTEs; employees is joined for full_name",
-	"ListWorkedShiftEvents":            "t.location_id, the record's venue; employees is joined for full_name",
 	"ListTimesheetShiftEvents":         "t.location_id, the record's venue; employees is joined for full_name (M11 API-14: ListWorkedShiftEvents' columns)",
 	"ListWorkedShiftEventsForEmployee": "t.location_id, the record's venue; employees is joined for full_name (M16-31: ListWorkedShiftEvents' columns)",
 	// M11 API-1c: the manager's record at a holding peer's venue -- location_id is WRITTEN NULL (K-30:

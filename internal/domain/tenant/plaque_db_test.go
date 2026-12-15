@@ -51,6 +51,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 	"github.com/atknatk/tappa/test/fixtures"
 )
@@ -340,7 +341,7 @@ func TestPlaquesDB_ScreenCarriesTheFiveColumnsAndNeverInventsALastSeen(t *testin
 	stock := f.load(t, f.tenantID, PlaqueUnassigned, uuid.Nil)
 	f.seedTap(t, mounted, 2*time.Hour)
 
-	screen, err := f.plaques.Screen(context.Background(), f.tenantID)
+	screen, err := f.plaques.Screen(context.Background(), f.tenantID, permission.ViewAll())
 	if err != nil {
 		t.Fatalf("Screen: %v", err)
 	}
@@ -399,7 +400,7 @@ func TestPlaquesDB_TheReplacementChainReadsBOTHWays(t *testing.T) {
 		t.Fatalf("Replace: %v", err)
 	}
 
-	screen, err := f.plaques.Screen(context.Background(), f.tenantID)
+	screen, err := f.plaques.Screen(context.Background(), f.tenantID, permission.ViewAll())
 	if err != nil {
 		t.Fatalf("Screen: %v", err)
 	}
@@ -973,7 +974,7 @@ func TestPlaquesDB_AnotherBusinessesPlaqueIsInvisibleAndUnwritable(t *testing.T)
 	}); !errors.Is(err, ErrUnknownPlaque) {
 		t.Fatalf("mounting another business's plaque = %v, want ErrUnknownPlaque", err)
 	}
-	screen, err := f.plaques.Screen(context.Background(), f.tenantID)
+	screen, err := f.plaques.Screen(context.Background(), f.tenantID, permission.ViewAll())
 	if err != nil {
 		t.Fatalf("Screen: %v", err)
 	}
@@ -1869,9 +1870,11 @@ func TestPlaquesDB_NoShippedTagQuerySelectsTheKey(t *testing.T) {
 	// ELEVEN since 2026-10-18 (M11 API-11 fix 1): LockSandboxPlaque reads no tags row at
 	// all -- it takes an advisory lock over the caller's own tenants row -- so it sits in
 	// neither wall's blind spot.
-	if read != 11 {
-		t.Fatalf("%d named quer(ies) were read out of db/queries/tags.sql; ELEVEN were declared "+
-			"when this was last pinned (2026-10-18). A query was added or removed: update this "+
+	// TWELVE since 2026-12-15 (M17-04 audit round 7): ListTagViewCounters reads transactions only -- a branch view's
+	// largest verified counter per plaque -- and selects no tags column at all.
+	if read != 12 {
+		t.Fatalf("%d named quer(ies) were read out of db/queries/tags.sql; TWELVE were declared "+
+			"when this was last pinned (2026-12-15). A query was added or removed: update this "+
 			"number in the same edit, and check that the new one belongs to neither wall's "+
 			"blind spot", read)
 	}

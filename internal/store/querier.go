@@ -1033,6 +1033,9 @@ type Querier interface {
 	//
 	// The 2026-10-20 plan (seed tenant, 72 rows) read 78 pages with the old anti-join; it is
 	// superseded by T272's numbers above.
+	// 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+	// by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+	// the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
 	CountOnTheFloorByVenue(ctx context.Context, arg CountOnTheFloorByVenueParams) ([]CountOnTheFloorByVenueRow, error)
 	// The staff app's "waiting for your manager" line (M16-31): in the window [from_at, to_at), the
 	// person's flagged records nobody has decided and their claims with no decision (anchored in the
@@ -1171,7 +1174,7 @@ type Querier interface {
 	// ActTapFlagDecide, ActManualFlagDecide), and the split is carried HERE, in the statement, not by a Go
 	// filter after it: @channel_class is 'tap', 'manual' or 'both', chosen by the handler from the matrix
 	// (internal/handler's reviewChannelClass), and any other value matches NOTHING (fail-closed). The scope
-	// filter (a branch manager's locations) is M17-04's and is not here. The class is a filter, not a bound:
+	// filter (a branch manager's locations, M17-04) sits beside it. The class is a filter, not a bound:
 	// the index walk and its LIMIT are unchanged.
 	//
 	// How many flagged records are still waiting, COUNTED UP TO A CAP.
@@ -1212,6 +1215,11 @@ type Querier interface {
 	// Hash Anti Join over two Parallel Seq Scans; the generic plan a Merge Anti Join over two Index Only
 	// Scans, 1 478), this form 158 (two Index Only Scans, Heap Fetches 0). The numbers before: 0.12-0.38 ms
 	// at 5 claims (M15-18 builder) and ~82 ms at 100 000 (M15-18 security lens) -- their figures, not ours.
+	//
+	// 🔴 THE SCOPE (M17-04): the identity above counts the WHOLE business, so it answers only head office's view
+	// (scope_all). A branch manager's view takes the anti-join, capped, over the claims ListPendingPunchClaims would
+	// show it -- the same predicate, so the link's number and the list are one set; another branch's claims never
+	// move it. The CASE is the one place scope_all is read alone, and it reads the explicit bit, never the list.
 	CountPendingPunchClaims(ctx context.Context, arg CountPendingPunchClaimsParams) (int64, error)
 	// How many TRAINING taps fall in the reporting period (M6-07 phase A).
 	//
@@ -3637,6 +3645,14 @@ type Querier interface {
 	// foreign transaction id simply matches nothing here, so this cannot become an
 	// oracle for whether an id exists in another business.
 	GetTransactionReview(ctx context.Context, arg GetTransactionReviewParams) (GetTransactionReviewRow, error)
+	// The decision banner's read-back (internal/domain/ledger Reader.Decision, M17-04 audit D2): how a record was decided,
+	// only when the record is one the panel's view shows -- the read side's PUNCH shape on the record (its venue in the
+	// view AND its person's home in it; internal/db/scopefilter_test.go). Another branch's record matches nothing, so
+	// "?done=approved&for=<id>" confirms nothing about it. GetTransactionReview above stays the decision path's own read
+	// (the domain asks the scope there itself).
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): both tables by @tenant_id, on top of RLS.
+	GetTransactionReviewInView(ctx context.Context, arg GetTransactionReviewInViewParams) (string, error)
 	// webhooks.sql -- the owner's webhook endpoint (M11 API-9, ADR 0028 §6; table from migration 00048).
 	//
 	// Every statement runs inside WithTenant and carries an explicit tenant_id filter (CLAUDE.md §4.5,
@@ -4298,6 +4314,55 @@ type Querier interface {
 	// `largest_gap` is the biggest single jump rather than a sum: ten taps each one
 	// short is an ordinary busy plaque, one tap forty short is not the same event.
 	ListAnomalyPlaques(ctx context.Context, arg ListAnomalyPlaquesParams) ([]ListAnomalyPlaquesRow, error)
+	// A BRANCH VIEW'S plaque rows (M17-04 audit rounds 6-8): ListAnomalyPlaques' row and ListAnomalyPlaqueJumps' jump in
+	// one read.
+	//
+	// 🔴 WHAT THE ROW SAYS: THE VIEW'S COUNTERS (round 6). Every number -- the gaps, the largest, the jump picked (largest
+	// gap, ties to the higher counter), its "from" and the earlier read's time -- comes from the view's own verified reads
+	// (SUN valid) of the plaque, ordered by counter: a read's gap is its counter less the view's previous verified read's
+	// less one. The frozen tap:ctrGap is not used for any of them: it was frozen against tags.last_ctr, the plaque's last
+	// accepted read, which can be another branch's person's -- "from" = to - gap - 1 would be that hidden read's exact
+	// counter (round 6 measured "#95 -> #101"), and which visible read carries a frozen gap places a hidden read between
+	// two visible ones (round 8 measured it with base:ctr-gap-review off, where the verdict and the note carry nothing).
+	//
+	// 🔴 WHETHER THERE IS A ROW: THE VIEW'S GAP, READ BY A PERSON THE VIEW ALREADY KNOWS HAS A FROZEN GAP (round 9). A row
+	// stands only if one of the view's reads of the plaque at the venue in the window has a view gap > 0 AND was taken by
+	// a person with at least one frozen tap:ctrGap > 0 among the view's punches in the window (`gapped`, written as
+	// ListAnomalyPeople's counter_gaps predicate; round 10 pins the two sets equal by test --
+	// TestScopeFilterDB_ThePlaqueGateIsThePeopleBit: any verdict, SUN valid or not, practice, the window's two bounds, a
+	// snapshot <= 0 -- not by reading). So whether there is a row is a function of the person-window bit ListAnomalyPeople's
+	// counter_gaps and CountAnomalySignals carry whatever the rules decide (ADR 0052 M17-04 residual (e)) and of the view's
+	// own reads. ⚠️ THE 50-ROW CAP: `gapped` has no limit, ListAnomalyPeople's list shows at most AnomalyRowCap (50) people
+	// (the page then says the list is shortened). Past the cap a plaque row can tell the branch a person's week bit the page
+	// does not list -- the same per-person x week kind as residual (e), never finer. Round 8 gated on a
+	// frozen gap per plaque, which is finer than the person's bit: one person reading two plaques in a week, the plaque
+	// that got the row placed a hidden accepted read (round 9 measured it, TestScopeFilterDB_ThePersonsBitPlacesNoHiddenRead).
+	// Without a frozen-gap gate at all every new hire's activation tap (ADR 0026: the counter advances, no row is written)
+	// would read as one missing page. NAMED COST: that noise still makes a row when the same person has a frozen gap
+	// elsewhere in the window (another plaque, another week day) -- a one-page gap head office does not list.
+	//
+	// NAMED DIFFERENCES FROM HEAD OFFICE, even for a view covering every venue and every home:
+	//   * any accepted advance that wrote no row here -- an activation tap, a holding peer's read -- counts as missing pages
+	//     in the VALUE: a larger gap, an earlier "from", an earlier read's time where head office has none; the jump
+	//     picked may differ;
+	//   * a frozen-gap read with no earlier verified read of the view from @lookback_from on -- the first read after a
+	//     mount, or the previous one older than the bound (the caller's: the week's start less
+	//     ledger.CounterJumpLookback, ListAnomalyPlaqueJumps' bound) -- has no value: it is not counted, and the plaque
+	//     has no row only if no other read of the week has a value;
+	//   * the value counts another branch's reads in between too, and the reads of a person with no home venue (K-14: in
+	//     no view), without saying whose.
+	//
+	// THE EARLIER READ'S TIME is head office's rule over the view: the latest verified read of the view before the jump by
+	// declared time (occurred_at <= the jump's, ties to the higher counter) from @lookback_from on; the caller prints its
+	// time only when its counter IS "from" (declared times can be out of counter order).
+	//
+	// The row's record count is every punch of the view on the plaque in the week, as ListAnomalyPlaques'. Head office
+	// reads ListAnomalyPlaques and ListAnomalyPlaqueJumps.
+	//
+	// `placed` IS MATERIALIZED (round 9): inlined, its correlated lookup ran once per punched row of the join below rather
+	// than once per jump (EXPLAIN, see the card's round 9 block).
+	// Joined back by its key, as ListAnomalyPlaqueJumps' (sqlc types a LEFT JOIN's columns nullable), with the same bound.
+	ListAnomalyPlaquesInView(ctx context.Context, arg ListAnomalyPlaquesInViewParams) ([]ListAnomalyPlaquesInViewRow, error)
 	// Which rule decided how many records in the window (M3-07).
 	//
 	// 🔴 IT IS THE ONE BREAKDOWN ON THIS SCREEN THAT IS NOT A SUSPICION. A guardrail
@@ -4613,6 +4678,11 @@ type Querier interface {
 	// over Function Scan on unnest; per id Limit / Incremental Sort (Presorted Key
 	// occurred_at) / Index Scan using transactions_tenant_employee_occurred_idx (loops=25,
 	// 2 rows each, Filter NOT practice), 0.6 ms with the probe's own id array built in.
+	//
+	// THE VIEW (M17-04 audit, ADR 0052 Ç1's punch rule): a branch view's last tap is the newest punch AT A VENUE OF THE
+	// VIEW of a person whose profile venue is in it -- the PUNCH shape every other punch read carries
+	// (internal/db/scopefilter_test.go). A tap at another branch is not this branch's to show, so the probe walks on to
+	// the newest one that is; a person with none shows "no tap yet". 'all' reads as before.
 	ListLastTapsForEmployees(ctx context.Context, arg ListLastTapsForEmployeesParams) ([]ListLastTapsForEmployeesRow, error)
 	// The employee rows the owner may pick for a link: every row that is not deactivated, by name, with its address
 	// (the owner's own page; the confirmation shows both sides' address, ADR 0037 §4) and its current link. same_address
@@ -4684,7 +4754,7 @@ type Querier interface {
 	// replaces_phone: the person holds a live browser session or a live app device right now, which
 	// the approval's activation signs out (Q40 (a)) -- the panel row says so (M16-23 security DÜŞÜK).
 	// "Live" is the panel card's own definition (GetPanelEmployeeSummary: revoked_at IS NULL).
-	ListOpenActivationRequests(ctx context.Context, tenantID uuid.UUID) ([]ListOpenActivationRequestsRow, error)
+	ListOpenActivationRequests(ctx context.Context, arg ListOpenActivationRequestsParams) ([]ListOpenActivationRequestsRow, error)
 	// Check-ins in the window that no checkout closes.
 	//
 	// 🔴 "OPEN" IS ADR 0032 §A.6's DEFINITION, THE ONE THE REPORTS SECTION USES TOO (M15-05).
@@ -5279,6 +5349,14 @@ type Querier interface {
 	// every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 	// its cap to say "more").
 	ListPendingPunchClaims(ctx context.Context, arg ListPendingPunchClaimsParams) ([]ListPendingPunchClaimsRow, error)
+	// ListEmployeeUnitAssignmentsUpTo for ONE person (M17-04): the rows a punch write's scope check hands to the same
+	// resolver (internal/domain/tenant ResolveUnits -> workweek.Resolve) -- the rule is still written once; only the
+	// set of rows is narrower. Read inside the write's own transaction (ADR 0052 Ç1's one rule: the person's unit on the
+	// Monday of the punch's week).
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx.
+	ListPersonUnitAssignmentsUpTo(ctx context.Context, arg ListPersonUnitAssignmentsUpToParams) ([]ListPersonUnitAssignmentsUpToRow, error)
 	// WHO did WHAT to this plaque, and WHEN -- the audit half of M6-06's "tag history is
 	// visible (audit)" criterion.
 	//
@@ -5795,6 +5873,19 @@ type Querier interface {
 	// tag_uid IS NOT NULL: manual rows (channel='manual') carry no plaque, and a NULL
 	// group would be a row the caller can never join to anything.
 	ListTagLastSeen(ctx context.Context, tenantID uuid.UUID) ([]ListTagLastSeenRow, error)
+	// A BRANCH VIEW'S "Last seen" AND "Chip reads" (M17-04 audit rounds 6-8), per plaque the view has a punch on: the last
+	// punch's declared time and the largest counter of the view's own verified reads (SUN valid: the reads the chip's
+	// advance accepted), under the punch rule -- a branch manager's plaque card is the last tap of ITS branch's people at
+	// ITS venues. tags.last_ctr is advanced by every accepted read, another branch's person's included, so a branch reading
+	// it would learn that a hidden tap happened and its exact counter; the branch's card prints view_ctr instead, 0 when
+	// the view has no verified read (what a plaque nobody has read prints; "a hidden read exists" and "none" read alike).
+	// Only a branch view calls it (Plaques.Screen); head office reads ListTagLastSeen above, its text and plan untouched by
+	// M17-04 (round 7 measured a scoped, two-aggregate form spilling head office's sort). As ListTagLastSeen, a plaque with
+	// no row here has never been tapped in the view, and the GROUP BY keeps last_seen honestly NOT NULL.
+	// LAST SEEN IS HEAD OFFICE'S RULE OVER THE VIEW (audit round 9): the latest punch of any kind -- a refused or unverified
+	// read included, as ListTagLastSeen counts every row --; only view_ctr is limited to verified reads
+	// (TestPlaquesDB_ABranchsChipReadsAreItsOwnReads holds both).
+	ListTagViewCounters(ctx context.Context, arg ListTagViewCountersParams) ([]ListTagViewCountersRow, error)
 	// ============================================================================
 	// THE PANEL SIDE (M6-06 phase B, migration 00013). Everything below serves the
 	// INVENTORY MODEL: Tappa encodes a plaque and LOADS the row, the panel only
@@ -5854,7 +5945,7 @@ type Querier interface {
 	// this" and nothing more -- incident A-1 (2026-09-24) was a panel that read it as
 	// more. It is a timestamp, not key material: tappa_app holds a column-level SELECT
 	// on it (00022 Part 3), and aes_key_ref / app_key_ref stay out (see the header).
-	ListTagsForTenant(ctx context.Context, tenantID uuid.UUID) ([]ListTagsForTenantRow, error)
+	ListTagsForTenant(ctx context.Context, arg ListTagsForTenantParams) ([]ListTagsForTenantRow, error)
 	// Pairs of people whose taps land at the same venue within seconds of each other, on
 	// more than one day (the buddy-punching signal).
 	//
@@ -6803,6 +6894,10 @@ type Querier interface {
 	// empty list is a branch manager with no scope: "nothing", fail-closed; an 'all' membership always
 	// answers an empty list). pgx.ErrNoRows: no such membership in this business -- the caller treats that
 	// as a failure, never as "everything". One row, so the per-request read is one QueryRow.
+	//
+	// M17-04: and the membership's ROLE, from the same row of the same statement -- the matrix's actor (role x mode x
+	// scope) is one snapshot, never a role read by one statement and a scope by another (READ COMMITTED takes a snapshot
+	// per statement).
 	ReadAdminScope(ctx context.Context, arg ReadAdminScopeParams) (ReadAdminScopeRow, error)
 	// A decider's or a writer's membership of THIS business and whether a person is their own (M17-50, ADR
 	// 0037 §4, ADR 0052 Ç2): the role and the status the domain's gates read (manual.VerdictFor, the claim's and
@@ -6817,6 +6912,10 @@ type Querier interface {
 	// record), its verdict, and its direction and instant (a refused attempt's trail row names them -- ADR
 	// 0037 §4). No evidence column; the row is this business's (explicit predicate + RLS), and an id of
 	// another business or none at all is no row.
+	//
+	// M17-04: and the three facts the scope check reads (ADR 0052 Ç1's one rule): the punch's venue, whether it is a peer
+	// venue's row (no branch scope contains one), and its business-day anchor (the week whose Monday names the person's
+	// unit).
 	ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error)
 	// How many slots of the bucket this business spent in the last hour, and when the oldest was spent
 	// (the next slot frees an hour after it). A slot is a trail row of one of @actions -- the ping's row
@@ -7425,7 +7524,7 @@ type Querier interface {
 	// makes it cheaper than the plaque count beside it, which fetched five heap blocks.
 	//
 	// TENANT SCOPE (section 4.5): explicit predicate beside RLS.
-	TenantHasAnyTransaction(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	TenantHasAnyTransaction(ctx context.Context, arg TenantHasAnyTransactionParams) (bool, error)
 	// last_used_at at most once a minute per key (ADR 0028 §3): a busy integration writes this row
 	// once a minute rather than once a request. A revoked key is not touched.
 	TouchAPIKey(ctx context.Context, arg TouchAPIKeyParams) (int64, error)

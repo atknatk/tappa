@@ -213,6 +213,9 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// THE PHONE APPROVAL (M16-23, employeeapproval.go): both roles, one way, and stopped by a
 		// suspension -- ADR 0025 §3's exception list names no approval.
 		r.Post(employeeApprovalHref, a.employeeApproval)
+		// THE HEADER'S BRANCH CHOICE (M17-04): a preference inside the scope, stopped by a suspension like every
+		// write of this group (ADR 0025 §3's exception list is not widened).
+		r.Post(panelBranchHref, a.handleBranch)
 		// (Signing a person's phones out, T59, is in the sibling group at the end of this
 		// function: a suspension does not stop it -- ADR 0025 §3, user decision 2026-11-09.)
 		r.Post(employeeMoveHref, a.employeeMove)
@@ -321,6 +324,9 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 			// M17-51 (ADR 0037 §4: "çözmek durur"): unlinking gives a manager their own decisions back -- it
 			// widens, so a suspension stops it. Its narrowing twin, linking, is in the sibling group below.
 			r.Post(managersUnlinkHref, a.managerUnlink)
+			// M17-04: a manager's mode and branches -- it can widen ('all', a branch added), so a suspension stops
+			// it; one press for both directions (adminauth.Scopes.Set is one transaction, the mode first).
+			r.Post(managersScopeHref, a.managersScope)
 		})
 		// 🔴 THE SIGN-IN ADDRESS CHANGE'S REQUEST AND PRESS (T173), HERE in the group a suspension stops
 		// (K-E15 (a), the user's decision of 2026-11-12): ADR 0025's closed list of exceptions does not

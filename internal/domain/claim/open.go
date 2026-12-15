@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -70,7 +71,7 @@ func (s *Service) Open(ctx context.Context, tenantID, employeeID uuid.UUID) ([]C
 		from := now.Add(-OpenLookback)
 		// chainBefore before the first anchor, so each anchor's predecessor is in the chain (Offer's
 		// read).
-		chain, err := readChain(ctx, q, tenantID, employeeID, from.Add(-chainBefore), now)
+		chain, err := readChain(ctx, q, tenantID, employeeID, from.Add(-chainBefore), now, permission.ViewAll())
 		if err != nil {
 			return err
 		}

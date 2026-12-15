@@ -920,6 +920,10 @@ WHERE t.tenant_id = @tenant_id
        OR t.verdict = sqlc.narg('verdict')::text)
   AND (sqlc.narg('channel')::text IS NULL
        OR t.channel = sqlc.narg('channel')::text)
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+  -- by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+  -- the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
   AND (sqlc.narg('cursor_at')::timestamptz IS NULL
        OR (t.occurred_at, t.id) < (sqlc.narg('cursor_at')::timestamptz,
                                    sqlc.narg('cursor_id')::uuid))
@@ -984,7 +988,9 @@ WHERE t.tenant_id = @tenant_id
   AND (sqlc.narg('employee_name')::text IS NULL
        OR t.employee_id IN (SELECT id FROM matched_employees))
   AND (sqlc.narg('channel')::text IS NULL
-       OR t.channel = sqlc.narg('channel')::text);
+       OR t.channel = sqlc.narg('channel')::text)
+  -- The scope (M17-04): ListPanelTransactions' predicate -- the counts and the list are one set.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))));
 
 -- name: ListWorkedShiftEvents :many
 -- The REPORTS section's read (M6-07 phase A): the raw material worked hours are
@@ -1170,6 +1176,10 @@ WHERE t.tenant_id = @tenant_id
   AND NOT t.practice
   AND t.occurred_at >= @from_at
   AND t.occurred_at <  @until_at
+  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+  -- by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+  -- the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 ORDER BY t.employee_id, t.occurred_at, t.id
 LIMIT sqlc.arg('row_limit')::int;
 
@@ -1256,11 +1266,13 @@ LIMIT sqlc.arg('row_limit')::int;
 --
 -- TENANT SCOPE (section 4.5): explicit predicate beside RLS, tenant from the session.
 SELECT count(*) AS practice_taps
-FROM transactions
-WHERE tenant_id = @tenant_id
-  AND practice
-  AND occurred_at >= @from_at
-  AND occurred_at < @to_at;
+FROM transactions t
+WHERE t.tenant_id = @tenant_id
+  AND t.practice
+  AND t.occurred_at >= @from_at
+  AND t.occurred_at < @to_at
+  -- The scope (M17-04): ListWorkedShiftEvents' predicate.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))));
 
 -- name: CountRecordsAtPartnerVenues :one
 -- How many of THIS business's own records name a holding peer's venue (site_tenant_id set -- its
@@ -1316,6 +1328,8 @@ WHERE tenant_id = @tenant_id
 -- TENANT SCOPE (section 4.5): explicit predicate beside RLS.
 SELECT EXISTS (
     SELECT 1 FROM transactions x WHERE x.tenant_id = @tenant_id
+      -- The scope (M17-04): "no record yet" is said of the request's view.
+      AND (sqlc.arg('scope_all')::boolean OR (x.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = x.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 ) AS any_record;
 
 -- name: ListRecentTapsForEmployee :many
@@ -1356,6 +1370,8 @@ LEFT JOIN transaction_reviews rv
 WHERE t.tenant_id = @tenant_id
   AND t.employee_id = @employee_id
   AND NOT t.practice
+  -- The scope (M17-04, ADR 0052 Ç1): the records the request's view shows, before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 ORDER BY t.occurred_at DESC, t.id DESC
 LIMIT 7;
 
@@ -1467,6 +1483,10 @@ WHERE t.tenant_id = @tenant_id
             AND x.type = 'in'
             AND NOT x.practice
             AND x.occurred_at >= @since
+            -- THE CHAIN IS THE VIEW'S (M17-04 audit round 4, Odd shapes' rule): a branch takes a person's last check-in,
+            -- and the checkout that ends it, only from the records it shows. Named cost: a person who checked in here
+            -- and out at another branch stays on this branch's floor until the entry is StaleOpenIn old.
+            AND (sqlc.arg('scope_all')::boolean OR x.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
           ORDER BY x.employee_id, x.occurred_at DESC, x.id DESC
       ) e
       WHERE e.tenant_id = @tenant_id
@@ -1478,6 +1498,7 @@ WHERE t.tenant_id = @tenant_id
                   AND o.type = 'out'
                   AND NOT o.practice
                   AND o.occurred_at > e.occurred_at
+                  AND (sqlc.arg('scope_all')::boolean OR o.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
             )
         AND NOT EXISTS (
                 SELECT 1
@@ -1487,8 +1508,13 @@ WHERE t.tenant_id = @tenant_id
                   AND p.type = 'out'
                   AND p.practice
                   AND p.occurred_at > e.occurred_at
+                  AND (sqlc.arg('scope_all')::boolean OR p.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
             )
   )
+-- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
+-- by a person whose home venue is in it too (the punch writes' one rule, on the current home venue) -- inside
+-- the statement, before any LIMIT. A holding peer venue's row (location_id NULL) is head office's alone.
+  AND (sqlc.arg('scope_all')::boolean OR (t.location_id = ANY(sqlc.arg('scope_locations')::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = @tenant_id AND se.id = t.employee_id AND se.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))))
 GROUP BY t.location_id, t.site_location_id, l.name
 ORDER BY count(*) DESC, l.name, t.location_id, t.site_location_id;
 

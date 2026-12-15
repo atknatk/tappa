@@ -1092,6 +1092,7 @@ func (m *Manager) Verify(ctx context.Context, t Token) (Resolved, error) {
 	var (
 		row   store.TouchAdminSessionRow
 		scope permission.Scope
+		role  string
 	)
 	err = m.data.WithTenant(ctx, rs.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var e error
@@ -1104,13 +1105,21 @@ func (m *Manager) Verify(ctx context.Context, t Token) (Resolved, error) {
 		// THE SCOPE, AFTER THE SESSION IS PROVED, IN THE SAME TRANSACTION (M17-03): an ordinary RLS read
 		// as tappa_app in the session's tenant. Its failure is its own class -- a 503 -- checked before
 		// pgx.ErrNoRows below, so a scope that cannot be read is never "not signed in" and never "all".
-		read := m.scopeFn
-		if read == nil {
-			read = ReadScope
+		//
+		// THE ROLE COMES FROM THE SAME ROW AS THE SCOPE (M17-04, the M17-03 audit's devir): ReadActor reads both in one
+		// statement, so the matrix never pairs a role of one snapshot with a mode of another.
+		role = row.Role
+		if m.scopeFn != nil {
+			if scope, e = m.scopeFn(ctx, tx, rs.TenantID, row.AdminUserID); e != nil {
+				return scopeUnavailable(e)
+			}
+			return nil
 		}
-		if scope, e = read(ctx, tx, rs.TenantID, row.AdminUserID); e != nil {
+		actor, e := ReadActor(ctx, tx, rs.TenantID, row.AdminUserID)
+		if e != nil {
 			return scopeUnavailable(e)
 		}
+		scope, role = actor.Scope, string(actor.Role)
 		return nil
 	})
 	if errors.Is(err, ErrScopeUnavailable) {
@@ -1127,7 +1136,7 @@ func (m *Manager) Verify(ctx context.Context, t Token) (Resolved, error) {
 		SessionID:    row.ID,
 		TenantID:     rs.TenantID,
 		AdminUserID:  row.AdminUserID,
-		Role:         row.Role,
+		Role:         role,
 		FullName:     row.FullName,
 		Linked:       row.IdentityID != nil,
 		TenantName:   row.TenantName,

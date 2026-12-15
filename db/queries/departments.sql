@@ -79,6 +79,9 @@ SELECT d.id, d.tenant_id, d.location_id, d.name,
 FROM departments d
 JOIN locations l ON l.tenant_id = @tenant_id AND l.id = d.location_id
 WHERE d.tenant_id = @tenant_id
+  -- The scope (M17-04; ADR 0052 açık konu 5's recommendation): a branch manager sees the departments under its
+  -- branch -- the department's venue in the request's view, before the LIMIT.
+  AND (sqlc.arg('scope_all')::boolean OR d.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
 ORDER BY l.name, d.name, d.id
 LIMIT @row_limit;
 

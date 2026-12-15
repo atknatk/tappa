@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -81,7 +82,7 @@ func TestQueueDB_TheChannelClassShowsEachSidesFlags(t *testing.T) {
 		{ledger.ChannelsBoth, true, true, 4},
 		{"", false, false, 0},
 	} {
-		q, err := reader.Queue(w.ctx, w.km, c.class, nil)
+		q, err := reader.Queue(w.ctx, w.km, c.class, permission.ViewAll(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +100,7 @@ func TestQueueDB_TheChannelClassShowsEachSidesFlags(t *testing.T) {
 		if len(q.Records) != c.n {
 			t.Errorf("the %q queue holds %d records, want %d", c.class, len(q.Records), c.n)
 		}
-		p, err := reader.Pending(w.ctx, w.km, c.class)
+		p, err := reader.Pending(w.ctx, w.km, c.class, permission.ViewAll())
 		if err != nil {
 			t.Fatal(err)
 		}

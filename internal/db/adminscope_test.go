@@ -40,11 +40,53 @@ const adminScopeMigration = 122
 // can run; the rollback brings them back. The 'locations' -> 'all' write is a widening 00126's arm refuses
 // unmarked, so it goes the card's maintenance path for tests (M17-05): the triggers set aside for these
 // two statements only (session_replication_role, transaction-local) and put back at once. In the walks
-// 00126's Down has run before this already.
+// 00126's Down has run before this already. The last statement is 00136's Down (M17-04) with its belt already lifted
+// by the two before it: a walk that takes 00122 down from HEAD passes 00136 first, as goose would, so the column's
+// DEFAULT is 00122's own 'all' when the column goes and when it comes back.
 const adminScopeSetAsideSQL = `SET LOCAL session_replication_role = replica;
 DELETE FROM public.admin_user_scopes;
 UPDATE public.admin_users SET scope_mode = 'all' WHERE scope_mode = 'locations';
-SET LOCAL session_replication_role = origin;`
+SET LOCAL session_replication_role = origin;
+ALTER TABLE public.admin_users ALTER COLUMN scope_mode SET DEFAULT 'all';`
+
+// asHeadOfficeForTest makes the named memberships head office ('all') through the owner connection, for a fixture
+// written by tappa_app (which cannot name the mode on INSERT, and since 00136 bears a manager 'locations'): the
+// tests' maintenance path (adminScopeSetAsideSQL's), triggers set aside for the one statement.
+func asHeadOfficeForTest(t *testing.T, ids ...uuid.UUID) {
+	t.Helper()
+	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
+	if ownerDSN == "" {
+		t.Skip("DATABASE_MIGRATE_URL not set: a head-office manager of a tappa_app fixture needs the owner connection")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, ownerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, s := range []string{`SET LOCAL session_replication_role = replica`,
+		`UPDATE public.admin_users SET scope_mode = 'all' WHERE id = ANY ($1) AND role = 'manager'`} {
+		var args []any
+		if strings.Contains(s, "$1") {
+			args = []any{ids}
+		}
+		if _, err := tx.Exec(ctx, s, args...); err != nil {
+			t.Fatalf("make the fixture's managers head office: %v", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// aNewManagerMigration is 00136's number (M17-04): its Down refuses while a membership is 'locations', and since
+// 00136 every manager another package's test writes without a mode is one.
+const aNewManagerMigration = 136
 
 // asUpReachRefusal opens the message of 00122's last Up assertion (the reach of tappa_app, PUBLIC and the
 // product's other roles); the Up's two precondition blocks say something else.
@@ -95,8 +137,18 @@ func asNewWorld(t *testing.T, ctx context.Context, tx pgx.Tx) asWorld {
 	return w
 }
 
-// asManager inserts a manager membership as the owner.
+// asManager inserts a head-office manager membership as the owner: 'all' named, as every manager was born before
+// 00136 (M17-04) -- these tests start from head office and narrow it.
 func asManager(t *testing.T, ctx context.Context, q pgx.Tx, tenant uuid.UUID) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	aiExec(t, ctx, q, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, scope_mode)
+	                   VALUES ($1, $2, 'M17-03 Manager', $3, $4, 'manager', 'all')`, id, tenant, aiEmail(), opFakeDigest("a"))
+	return id
+}
+
+// asManagerBefore00122 inserts a manager membership on a schema with no scope_mode (00122 walked back).
+func asManagerBefore00122(t *testing.T, ctx context.Context, q pgx.Tx, tenant uuid.UUID) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
 	aiExec(t, ctx, q, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
@@ -355,7 +407,7 @@ func TestAdminScope00122_EveryRowBeforeTheMigrationIsAll(t *testing.T) {
 	opRunSection(t, ctx, tx, down, "00122 Down")
 	tenant := aiTenant(t, ctx, tx)
 	owner := aiAdmin(t, ctx, tx, tenant, aiEmail())
-	manager, refused := asManager(t, ctx, tx, tenant), asManager(t, ctx, tx, tenant)
+	manager, refused := asManagerBefore00122(t, ctx, tx, tenant), asManagerBefore00122(t, ctx, tx, tenant)
 	aiExec(t, ctx, tx, `UPDATE admin_users SET unlinked_at = now() WHERE id = $1`, refused)
 	opRunSection(t, ctx, tx, up, "00122 Up")
 	for _, id := range []uuid.UUID{owner, manager, refused} {
@@ -795,10 +847,10 @@ func TestAdminScope_TheTriggerFunctionsAreTheOwnersAlone(t *testing.T) {
 // --------------------------------------------------------- the closed list --
 
 // asScopeWriters are the Go statements that write admin_user_scopes or admin_users.scope_mode -- the
-// closed list: internal/db/adminscope.go's three constants (asWriterFile). asScopeReaders is the one sqlc
-// reader.
+// closed list: internal/db/adminscope.go's four constants (asWriterFile; the fourth, M17-04's, removes a venue's
+// earlier-generation rows when an owner removes the venue). asScopeReaders is the one sqlc reader.
 var (
-	asScopeWriters = []string{"setAdminScopeModeSQL", "insertAdminScopeRowSQL", "deleteAdminScopeRowsSQL"}
+	asScopeWriters = []string{"setAdminScopeModeSQL", "insertAdminScopeRowSQL", "deleteAdminScopeRowsSQL", "deleteStaleAdminScopeRowsAtSQL"}
 	asScopeReaders = []string{"ReadAdminScope"}
 )
 
@@ -1502,4 +1554,94 @@ func asIDsStrings(in []string) []string {
 	out := slices.Clone(in)
 	sort.Strings(out)
 	return slices.Compact(out)
+}
+
+// aNewManagerFile is 00136 (M17-04): a manager born without a mode is a scopeless branch manager.
+const aNewManagerFile = "00136_a_new_manager_is_born_a_branch_manager.sql"
+
+// TestNewManager00136_TheDefaultAndItsDownBelt: after the Up a manager row written without a mode is 'locations'
+// (and no scope row is born with it); the Down is a belt -- while ANY membership is 'locations' it refuses with 55000
+// and changes nothing (the DEFAULT stays 'locations'); with none, it moves the DEFAULT back to 'all' and the Up moves
+// it forward again. Rows are never rewritten by either section. "ANY" is measured on the rows that do not sign in too
+// (M17-04 audit D4): a 'locations' membership that is disabled, or one that is unlinked (refused), alone still makes
+// the Down refuse -- either can come back.
+func TestNewManager00136_TheDefaultAndItsDownBelt(t *testing.T) {
+	ctx, tx := opTx(t)
+	up, down := opMigrationSections(t, aNewManagerFile)
+	lockForDowns(t, ctx, tx, asDownTables)
+	def := func() string {
+		var d string
+		if err := tx.QueryRow(ctx, `SELECT column_default FROM information_schema.columns
+		                             WHERE table_schema = 'public' AND table_name = 'admin_users' AND column_name = 'scope_mode'`).Scan(&d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	if d := def(); !strings.Contains(d, "'locations'") {
+		t.Fatalf("PREMISE: after the Up the DEFAULT is %s, want 'locations'", d)
+	}
+	tenant := aiTenant(t, ctx, tx)
+	aiAdmin(t, ctx, tx, tenant, aiEmail())
+	born := uuid.New()
+	aiExec(t, ctx, tx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
+	                    VALUES ($1, $2, 'M17-04 Born', $3, $4, 'manager')`, born, tenant, aiEmail(), opFakeDigest("a"))
+	if mode, _ := asMode(t, ctx, tx, born); mode != ScopeModeLocations {
+		t.Errorf("a manager born without a mode reads %s, want locations", mode)
+	}
+	var rows int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM admin_user_scopes WHERE admin_user_id = $1`, born).Scan(&rows); err != nil || rows != 0 {
+		t.Errorf("a born manager has %d scope rows (%v), want none", rows, err)
+	}
+
+	if _, err := tx.Exec(ctx, `SAVEPOINT belt`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := tx.Conn().PgConn().Exec(ctx, down).ReadAll()
+	opWant(t, err, "55000", "00136 Down while a membership is 'locations'")
+	if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT belt`); err != nil {
+		t.Fatal(err)
+	}
+	if d := def(); !strings.Contains(d, "'locations'") {
+		t.Errorf("the refused Down changed the DEFAULT to %s", d)
+	}
+
+	// No 'locations' membership left (the tests' maintenance path, triggers aside): the Down runs, the Up undoes it.
+	aiExec(t, ctx, tx, `SET LOCAL session_replication_role = replica`)
+	aiExec(t, ctx, tx, `DELETE FROM public.admin_user_scopes`)
+	aiExec(t, ctx, tx, `UPDATE public.admin_users SET scope_mode = 'all' WHERE scope_mode = 'locations'`)
+	aiExec(t, ctx, tx, `SET LOCAL session_replication_role = origin`)
+
+	// D4: the only 'locations' membership left is one that cannot sign in -- disabled, then unlinked. Each alone holds
+	// the belt.
+	for _, c := range []struct{ what, set string }{
+		{"a disabled membership", `status = 'disabled'`},
+		{"an unlinked membership", `unlinked_at = now()`},
+	} {
+		if _, err := tx.Exec(ctx, `SAVEPOINT held`); err != nil {
+			t.Fatal(err)
+		}
+		aiExec(t, ctx, tx, `SET LOCAL session_replication_role = replica`)
+		aiExec(t, ctx, tx, `UPDATE public.admin_users SET scope_mode = 'locations', `+c.set+` WHERE id = $1`, born)
+		aiExec(t, ctx, tx, `SET LOCAL session_replication_role = origin`)
+		if _, err := tx.Exec(ctx, `SAVEPOINT belt2`); err != nil {
+			t.Fatal(err)
+		}
+		_, err := tx.Conn().PgConn().Exec(ctx, down).ReadAll()
+		opWant(t, err, "55000", "00136 Down while "+c.what+" is 'locations'")
+		if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT held`); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	opRunSection(t, ctx, tx, down, "00136 Down")
+	if d := def(); !strings.Contains(d, "'all'") {
+		t.Errorf("after the Down the DEFAULT is %s, want 'all'", d)
+	}
+	if mode, _ := asMode(t, ctx, tx, born); mode != ScopeModeAll {
+		t.Errorf("PREMISE: the born manager reads %s after the set-aside", mode)
+	}
+	opRunSection(t, ctx, tx, up, "00136 Up")
+	if d := def(); !strings.Contains(d, "'locations'") {
+		t.Errorf("after the Up again the DEFAULT is %s, want 'locations'", d)
+	}
 }

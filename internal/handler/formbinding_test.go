@@ -161,6 +161,7 @@ func formBindingAuthUnder(t *testing.T, identity bool, admins *fakeAdmins, probe
 	r := chi.NewRouter()
 	a.Mount(r)
 	if probe != nil {
+		withProbeRoutes(a, scopeFree, "POST /admin/test-probe", "POST /admin/test-probe-open")
 		r.With(a.ProtectWriting()).Post("/admin/test-probe", probe)
 		r.With(a.protectWritingThroughSuspension()).Post("/admin/test-probe-open", probe)
 	}

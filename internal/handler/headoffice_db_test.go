@@ -214,16 +214,16 @@ type recordingQueue struct {
 	pending []ledger.Pending
 }
 
-func (q *recordingQueue) Queue(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass, after *ledger.Cursor) (ledger.QueuePage, error) {
-	p, err := q.Reader.Queue(ctx, tenantID, class, after)
+func (q *recordingQueue) Queue(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass, view permission.View, after *ledger.Cursor) (ledger.QueuePage, error) {
+	p, err := q.Reader.Queue(ctx, tenantID, class, view, after)
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.queues = append(q.queues, p)
 	return p, err
 }
 
-func (q *recordingQueue) Pending(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass) (ledger.Pending, error) {
-	p, err := q.Reader.Pending(ctx, tenantID, class)
+func (q *recordingQueue) Pending(ctx context.Context, tenantID uuid.UUID, class ledger.ChannelClass, view permission.View) (ledger.Pending, error) {
+	p, err := q.Reader.Pending(ctx, tenantID, class, view)
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.pending = append(q.pending, p)
@@ -266,19 +266,25 @@ func TestReviewQueueDB_ABranchSessionReadsTheTapFlagsAndNotTheManualOnes(t *test
 		mode   permission.Mode
 		as     uuid.UUID
 		manual bool
+		places []uuid.UUID
 	}{
-		{"a branch manager", "manager", permission.ModeLocations, branch, false},
-		{"CONTROL: the owner", "owner", permission.ModeAll, w.o, true},
+		{"a branch manager", "manager", permission.ModeLocations, branch, false, []uuid.UUID{w.venue}},
+		{"CONTROL: the owner", "owner", permission.ModeAll, w.o, true, nil},
 	} {
 		t.Run(c.who, func(t *testing.T) {
 			admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
 				return adminauth.Resolved{SessionID: panelTestSession, TenantID: w.tenant, AdminUserID: c.as,
-					Role: c.role, FullName: "M17-50", Scope: permission.Scope{Mode: c.mode}}, nil
+					Role: c.role, FullName: "M17-50", Scope: permission.Scope{Mode: c.mode, Locations: c.places}}, nil
 			}}
+			// M17-04: a branch manager reads its chosen branch (the world's venue) and nothing without one.
+			var opts []AdminAuthOption
+			if c.mode == permission.ModeLocations {
+				opts = append(opts, PanelPreferences(&fakePrefs{choice: adminauth.UnitChoice{Selected: true, Unit: adminauth.PanelUnit{LocationID: w.venue}}}))
+			}
 			rq := &recordingQueue{Reader: reader}
 			h, err := NewAdminAuth(admins, &fakeTrail{}, reader, rq, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{}, &fakePlaques{},
 				&fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(), newFakeBrandWriter(), nil,
-				&fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler))
+				&fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler), opts...)
 			if err != nil {
 				t.Fatal(err)
 			}

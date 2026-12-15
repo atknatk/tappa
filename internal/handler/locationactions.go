@@ -12,6 +12,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -66,7 +67,7 @@ import (
 // employee side's wiring with no compile error at the call site. Two narrow
 // interfaces, two concrete values, one package.
 type panelVenues interface {
-	Screen(ctx context.Context, tenantID uuid.UUID) (tenant.VenueScreen, error)
+	Screen(ctx context.Context, tenantID uuid.UUID, view permission.View) (tenant.VenueScreen, error)
 	// Venue and Department resolve ONE row by id. They are the fallback behind the
 	// capped Screen lists: a row past venuePageLimit is still the tenant's, and
 	// venueForms says why answering it from the slice alone made the product state
@@ -295,13 +296,17 @@ func (a *AdminAuth) readVenueBody(w http.ResponseWriter, r *http.Request) bool {
 // that read fails the manager is shown a problem page rather than a form floating
 // over nothing — the failure is ours and saying so is §4.6.
 func (a *AdminAuth) renderVenueFormAgain(w http.ResponseWriter, r *http.Request, form components.VenueFormView, field, msg string) {
-	screen, err := a.venues.Screen(r.Context(), httpx.AdminOf(r).TenantID())
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	screen, err := a.venues.Screen(r.Context(), httpx.AdminOf(r).TenantID(), view)
 	if err != nil {
 		a.log.Error("panel: could not re-read the venues after a rejected form", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
 		return
 	}
-	plaques, err := a.locationsPlaques(r)
+	plaques, err := a.locationsPlaques(r, view)
 	if err != nil {
 		a.log.Error("panel: could not re-read the plaques after a rejected form", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
@@ -337,13 +342,17 @@ func (a *AdminAuth) renderVenueFormAgain(w http.ResponseWriter, r *http.Request,
 // the manager is redirected with the same word the save path uses.
 func (a *AdminAuth) renderDepartmentFormAgain(w http.ResponseWriter, r *http.Request, sub departmentSubmission, field, msg string) {
 	id := httpx.AdminOf(r)
-	screen, err := a.venues.Screen(r.Context(), id.TenantID())
+	view, ok := a.viewOrUnavailable(w, r)
+	if !ok {
+		return
+	}
+	screen, err := a.venues.Screen(r.Context(), id.TenantID(), view)
 	if err != nil {
 		a.log.Error("panel: could not re-read the venues after a rejected form", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
 		return
 	}
-	plaques, err := a.locationsPlaques(r)
+	plaques, err := a.locationsPlaques(r, view)
 	if err != nil {
 		a.log.Error("panel: could not re-read the plaques after a rejected form", "err", err)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
@@ -419,6 +428,12 @@ func (a *AdminAuth) locationsShell(r *http.Request, screen tenant.VenueScreen, p
 		CloseHref:         locationsHref,
 		VenueAction:       venueSaveHref,
 		DepartmentAction:  departmentSaveHref,
+	}
+	// A BRANCH MANAGER IS OFFERED NO NEW VENUE AND NO NEW DEPARTMENT (M17-04, ADR 0052 Ç1: both writes are class 1),
+	// and it is decided HERE, at the source: the venue form's side column and the venue's detail copy the link
+	// (formPage, openVenue), so a link cleared only at the end would survive in its copies (audit round 2, item 6).
+	if permission.Branch(reviewActor(httpx.AdminOf(r).Admin)) {
+		v.AddVenueHref, v.AddDepartmentHref = "", ""
 	}
 	v.Venues = venueRowViews(screen, venueOnWall(plaques))
 	for i := range v.Venues {
@@ -540,6 +555,11 @@ func (a *AdminAuth) departmentByID(r *http.Request, tenantID, departmentID uuid.
 		if d.ID == departmentID {
 			return d, true, nil
 		}
+	}
+	// A BRANCH MANAGER'S PAGE LISTS EVERY ROW OF ITS VIEW (M17-04): a row the list did not hold is another branch's
+	// and is answered as one that does not exist -- the by-id read below is head office's (a row past the cap).
+	if !a.headOffice(r) {
+		return tenant.Department{}, false, nil
 	}
 	dep, err := a.venues.Department(r.Context(), tenantID, departmentID)
 	switch {

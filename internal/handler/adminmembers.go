@@ -3,13 +3,16 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/adminauth"
+	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
 
@@ -194,6 +197,17 @@ func (a *AdminAuth) membersView(r *http.Request, id httpx.AdminIdentity, v *page
 			owners++
 		}
 	}
+	// The venues the scope press offers and names (M17-04): head office's page, so the unfiltered list.
+	var venues []tenant.Venue
+	var venuesErr error
+	if a.scopes != nil {
+		v.ScopeHref = managersScopeHref
+		screen, err := a.venues.Screen(r.Context(), id.TenantID(), permission.ViewAll())
+		if err != nil {
+			a.log.Error("panel: could not read the venues for the managers' scopes", "err", err)
+		}
+		venues, venuesErr = screen.Venues, err
+	}
 	actor := id.Admin.AdminUserID
 	for _, m := range list {
 		row := pages.ManagerMemberRow{
@@ -223,6 +237,110 @@ func (a *AdminAuth) membersView(r *http.Request, id httpx.AdminIdentity, v *page
 		// An owner's integration keys outlive their ownership (backlog T174, ADR 0031 §5.13): until T174
 		// is decided, every press that disables or demotes an owner says so beside it.
 		row.KeysNote = m.Owner() && (row.CanDisable || row.CanMakeManager || row.CanStepDown)
+		if !m.Owner() {
+			row.Scope = a.memberScope(r, id, m.ID, venues, venuesErr)
+		}
 		v.Members = append(v.Members, row)
+	}
+}
+
+// memberScope is a manager row's branches and the owner's press (M17-04). A read that fails says so on the row and
+// offers no press -- never "every branch".
+func (a *AdminAuth) memberScope(r *http.Request, id httpx.AdminIdentity, member uuid.UUID, venues []tenant.Venue, venuesErr error) pages.ManagerScopeRow {
+	row := pages.ManagerScopeRow{Shown: true}
+	if a.scopes == nil || venuesErr != nil {
+		row.Failed = true
+		return row
+	}
+	s, err := a.scopes.Read(r.Context(), id.TenantID(), member)
+	if err != nil {
+		a.log.Error("panel: could not read a manager's scope", "err", err)
+		row.Failed = true
+		return row
+	}
+	row.All = s.Mode == permission.ModeAll
+	for _, v := range venues {
+		in := !row.All && s.Contains(v.ID)
+		if in {
+			row.Names = append(row.Names, v.Name)
+		}
+		row.Options = append(row.Options, pages.ManagerScopeOption{ID: v.ID.String(), Name: v.Name, Checked: in})
+	}
+	// A scope row naming a venue the list did not hold (past its cap) still counts: the row says branches, not none.
+	row.None = !row.All && len(s.Locations) == 0
+	if !row.All && len(s.Locations) > len(row.Names) {
+		row.Names = append(row.Names, fmt.Sprintf("and %d more", len(s.Locations)-len(row.Names)))
+	}
+	return row
+}
+
+// The redirect's words for the scope press (M17-04), joined to the Managers page's vocabularies.
+var scopesDone = map[string]string{
+	"scope": "That manager's branches were saved.",
+}
+
+var scopesProblem = map[string]string{
+	"scope-unchanged": "That manager already saw those branches, so nothing was changed.",
+	"scope-refused":   "That change could not be made: only a manager's branches can be set, by an owner, to this business's branches.",
+	"scope-mode":      "Choose head office or some branches, then save again.",
+}
+
+// managersScope serves POST managersScopeHref: the owner sets a manager's mode and branches in one transaction, the
+// mode first (adminauth.Scopes.Set). "Only these branches" with none ticked is a manager who sees no branch -- a
+// legal state the page marks, never a widening.
+func (a *AdminAuth) managersScope(w http.ResponseWriter, r *http.Request) {
+	id := httpx.AdminOf(r)
+	if a.scopes == nil {
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemMembersUnavailable)
+		return
+	}
+	if !a.readManagersForm(w, r) {
+		return
+	}
+	if !id.Live() || !permission.Decide(reviewActor(id.Admin), permission.ActManagerScope, permission.Target{}).Allow {
+		a.refuseManagers(w, r, id, "scope")
+		return
+	}
+	memberID, err := uuid.Parse(strings.TrimSpace(r.PostFormValue("member_id")))
+	if err != nil {
+		a.redirect(w, managersHref+"?problem=unreadable")
+		return
+	}
+	var to permission.Scope
+	switch r.PostFormValue("mode") {
+	case "all":
+		to = permission.Scope{Mode: permission.ModeAll}
+	case "locations":
+		to = permission.Scope{Mode: permission.ModeLocations}
+		for _, raw := range r.PostForm["location"] {
+			loc, err := uuid.Parse(strings.TrimSpace(raw))
+			if err != nil {
+				a.redirect(w, managersHref+"?problem=unreadable")
+				return
+			}
+			to.Locations = append(to.Locations, loc)
+		}
+	default:
+		a.redirect(w, membersRedirect("problem", "scope-mode"))
+		return
+	}
+	ch, err := a.scopes.Set(r.Context(), id.Admin.Actor(), memberID, to)
+	switch {
+	case err == nil:
+		a.log.Info("panel manager scope changed", "tenant_id", id.TenantID(), "actor_id", id.Admin.AdminUserID,
+			"member_id", memberID, "mode", string(ch.To.Mode), "locations", len(ch.To.Locations))
+		a.redirect(w, membersRedirect("done", "scope"))
+	case errors.Is(err, adminauth.ErrMemberUnchanged):
+		a.redirect(w, membersRedirect("problem", "scope-unchanged"))
+	case errors.Is(err, adminauth.ErrMemberUnknown):
+		a.redirect(w, membersRedirect("problem", "unknown"))
+	case errors.Is(err, adminauth.ErrScopeRefused), errors.Is(err, adminauth.ErrScopeInvalid):
+		a.log.Warn("panel manager scope refused", "actor_id", id.Admin.AdminUserID, "member_id", memberID)
+		a.redirect(w, membersRedirect("problem", "scope-refused"))
+	case errors.Is(err, adminauth.ErrMemberNotOwner), errors.Is(err, adminauth.ErrNoActor):
+		a.renderProblem(w, r, http.StatusForbidden, problemManagersOwnerOnly)
+	default:
+		a.log.Error("panel: could not change a manager's scope", "err", err)
+		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
 	}
 }

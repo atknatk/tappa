@@ -198,6 +198,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -531,6 +532,8 @@ type Plaque struct {
 	// LastCtr is the chip's read counter as the database last recorded it. It is
 	// STATE, never compared read-then-write: the atomic advance is
 	// store.AdvanceTagCounter (section 4.4).
+	// In a branch view (Plaques.Screen) it is the largest counter of the view's own verified reads, 0 for none (M17-04
+	// audit rounds 6-8, ListTagViewCounters): tags.last_ctr is advanced by another branch's person's read too.
 	LastCtr int32
 	// RetiredAt is when this plaque left the wall, or nil.
 	RetiredAt *time.Time
@@ -660,29 +663,58 @@ func NewPlaques(data Database, trail Trail, log *slog.Logger) (*Plaques, error) 
 // and then panics on exactly the rows this milestone exists for (a stock plaque has
 // never been tapped). ListTagLastSeen therefore returns a row ONLY for a plaque
 // that HAS been tapped, and the absence of a key here is what "never" means.
-func (p *Plaques) Screen(ctx context.Context, tenantID uuid.UUID) (PlaqueScreen, error) {
+//
+// The view (M17-04) filters the list inside its statement: a branch manager's venues' plaques; a plaque on no wall
+// is head office's. Its zero value shows nothing.
+func (p *Plaques) Screen(ctx context.Context, tenantID uuid.UUID, view permission.View) (PlaqueScreen, error) {
 	if tenantID == uuid.Nil {
 		return PlaqueScreen{}, errors.New("tenant: tenant id is required")
 	}
 	var out PlaqueScreen
 	err := p.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
-		rows, err := q.ListTagsForTenant(ctx, tenantID)
+		rows, err := q.ListTagsForTenant(ctx, store.ListTagsForTenantParams{
+			TenantID: tenantID, ScopeAll: view.All(), ScopeLocations: view.Locations(),
+		})
 		if err != nil {
 			return fmt.Errorf("list plaques: %w", err)
 		}
-		seen, err := q.ListTagLastSeen(ctx, tenantID)
-		if err != nil {
-			return fmt.Errorf("list plaque last seen: %w", err)
+		// HEAD OFFICE READS WHAT IT READ BEFORE M17-04: ListTagLastSeen (every tap), the holding projection and
+		// tags.last_ctr. A BRANCH VIEW reads ListTagViewCounters alone (audit rounds 6-8): its last seen is the last tap of
+		// its branch's people at its venues, and its "Chip reads" the largest counter of those of its reads the chip
+		// vouched for -- tags.last_ctr moves on another branch's person's read too.
+		var (
+			seen     []store.ListTagLastSeenRow
+			atSite   []store.ListSiteTagLastSeenRow
+			counters map[string]int32
+		)
+		if view.All() {
+			if seen, err = q.ListTagLastSeen(ctx, tenantID); err != nil {
+				return fmt.Errorf("list plaque last seen: %w", err)
+			}
+			// M11 API-1c: a holding peer's staff touching this business's plaque is the PEER's
+			// record; this business sees it in its projection, stamped by the SERVER's clock
+			// (ADR 0027 §9 -- a declared 2099 moves nothing). The later of the two stamps wins.
+			// THE PROJECTION IS HEAD OFFICE'S (M17-04, #22 -> (a)): a branch manager's view reads no peer's tap.
+			if atSite, err = q.ListSiteTagLastSeen(ctx, tenantID); err != nil {
+				return fmt.Errorf("list plaque last seen at the site: %w", err)
+			}
+		} else {
+			vc, err := q.ListTagViewCounters(ctx, store.ListTagViewCountersParams{
+				TenantID: tenantID, ScopeAll: view.All(), ScopeLocations: view.Locations(),
+			})
+			if err != nil {
+				return fmt.Errorf("list the view's plaque last seen and counters: %w", err)
+			}
+			counters = make(map[string]int32, len(vc))
+			for _, c := range vc {
+				seen = append(seen, store.ListTagLastSeenRow{TagUid: c.TagUid, LastSeen: c.LastSeen})
+				if c.TagUid != nil {
+					counters[*c.TagUid] = c.ViewCtr
+				}
+			}
 		}
-		// M11 API-1c: a holding peer's staff touching this business's plaque is the PEER's
-		// record; this business sees it in its projection, stamped by the SERVER's clock
-		// (ADR 0027 §9 -- a declared 2099 moves nothing). The later of the two stamps wins.
-		atSite, err := q.ListSiteTagLastSeen(ctx, tenantID)
-		if err != nil {
-			return fmt.Errorf("list plaque last seen at the site: %w", err)
-		}
-		out = plaqueScreenOf(rows, mergeLastSeen(seen, atSite))
+		out = plaqueScreenOf(rows, mergeLastSeen(seen, atSite), counters)
 		// THE ZONE IS READ IN THE SAME TRANSACTION as the rows it will render, so a
 		// tenant renamed mid-request cannot produce stamps in one zone and a label in
 		// another. GetTenantClock is an EXISTING query (M6-03's) rather than a new one.
@@ -1492,7 +1524,12 @@ func plaqueOf(r plaqueRow) Plaque {
 // column as *string because the COLUMN is nullable, and a nil dereferenced into a
 // map key would silently create an entry no plaque can match while looking like it
 // worked.
-func plaqueScreenOf(rows []store.ListTagsForTenantRow, seen []store.ListTagLastSeenRow) PlaqueScreen {
+//
+// THE COUNTER IS THE VIEW'S (M17-04 audit rounds 6 and 7): head office (viewCounters nil) prints tags.last_ctr; a
+// branch view prints the largest counter of its own verified reads (ListTagViewCounters), 0 when it has none -- what a
+// plaque nobody has read prints. last_ctr moves on another branch's person's read, and a branch reading it would learn
+// of that read.
+func plaqueScreenOf(rows []store.ListTagsForTenantRow, seen []store.ListTagLastSeenRow, viewCounters map[string]int32) PlaqueScreen {
 	stamps := make(map[string]time.Time, len(seen))
 	for _, s := range seen {
 		if s.TagUid == nil {
@@ -1523,6 +1560,9 @@ func plaqueScreenOf(rows []store.ListTagsForTenantRow, seen []store.ListTagLastS
 		if t, ok := stamps[r.Uid]; ok {
 			stamp := t
 			p.LastSeen = &stamp
+		}
+		if viewCounters != nil {
+			p.LastCtr = viewCounters[r.Uid]
 		}
 		p.Replaces = predecessor[r.Uid]
 		out.Plaques = append(out.Plaques, p)

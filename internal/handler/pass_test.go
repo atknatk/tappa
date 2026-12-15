@@ -20,6 +20,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -256,7 +257,7 @@ func TestPass_ThePlaqueCardIsTheVenuesRead(t *testing.T) {
 	)
 	fp := &fakePlaques{screen: tenant.PlaqueScreen{Plaques: plaques, Zone: time.UTC}}
 	a := &AdminAuth{plaques: fp, log: discardLogger()}
-	v := a.passPlaques(t.Context(), panelTestIdentity(), []ledger.Option{{ID: loc, Label: "KF Valletta"}})
+	v := a.passPlaques(t.Context(), panelTestIdentity(), permission.ViewAll(), []ledger.Option{{ID: loc, Label: "KF Valletta"}})
 	if v.State != pages.WidgetRead || len(v.Rows) != 3 || v.More {
 		t.Fatalf("plaque card %+v", v)
 	}
@@ -266,11 +267,11 @@ func TestPass_ThePlaqueCardIsTheVenuesRead(t *testing.T) {
 	for i := 0; i < 9; i++ {
 		fp.screen.Plaques = append(fp.screen.Plaques, tenant.Plaque{UID: "04A1B2C3D4AAA" + string(rune('0'+i)), Status: tenant.PlaqueActive, LocationID: &loc, EncodedAt: enc})
 	}
-	if v := a.passPlaques(t.Context(), panelTestIdentity(), nil); len(v.Rows) != pages.PassPlaqueRows || !v.More || v.Rows[0].Venue != "Venue could not be read" {
+	if v := a.passPlaques(t.Context(), panelTestIdentity(), permission.ViewAll(), nil); len(v.Rows) != pages.PassPlaqueRows || !v.More || v.Rows[0].Venue != "Venue could not be read" {
 		t.Errorf("12 mounted plaques: %d rows, more=%v, venue %q", len(v.Rows), v.More, v.Rows[0].Venue)
 	}
 	fp.screenErr = errors.New("database is unreachable")
-	if v := a.passPlaques(t.Context(), panelTestIdentity(), nil); v.State != pages.WidgetFailed || len(v.Rows) != 0 {
+	if v := a.passPlaques(t.Context(), panelTestIdentity(), permission.ViewAll(), nil); v.State != pages.WidgetFailed || len(v.Rows) != 0 {
 		t.Errorf("a failed plaque read gave %+v", v)
 	}
 }
@@ -312,7 +313,7 @@ func TestLedger_HoursAreNewestFirstAndAContinuedHourSaysSo(t *testing.T) {
 
 // TestLedger_TheStepperStopsAtTodayAndKeepsTheFilters.
 func TestLedger_TheStepperStopsAtTodayAndKeepsTheFilters(t *testing.T) {
-	f := ledger.Filter{Channel: "qr", After: &ledger.Cursor{At: time.Now(), ID: uuid.New()}}
+	f := ledger.Filter{View: permission.ViewAll(), Channel: "qr", After: &ledger.Cursor{At: time.Now(), ID: uuid.New()}}
 	var v pages.TransactionsView
 	page := ledger.Page{Zone: time.UTC, Day: ledger.Date{Year: 2026, Month: 8, Day: 5}}
 	fillTransactionsView(&v, page, f)

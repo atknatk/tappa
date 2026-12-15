@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -54,7 +55,7 @@ func (s *Service) Offer(ctx context.Context, tenantID, employeeID, tapID uuid.UU
 		if t.direction == nil || t.practice {
 			return nil // a refusal, an ignored tap or a training tap: no direction, no card
 		}
-		chain, err := readChain(ctx, q, tenantID, employeeID, t.at.Add(-chainBefore), t.at)
+		chain, err := readChain(ctx, q, tenantID, employeeID, t.at.Add(-chainBefore), t.at, permission.ViewAll())
 		if err != nil {
 			return err
 		}

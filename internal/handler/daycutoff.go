@@ -17,6 +17,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -101,13 +102,15 @@ func BusinessDays(d panelBusinessDays) AdminAuthOption {
 }
 
 // mayChangeBusinessDay is the role gate: the business level is the owner's (it is the
-// Account form's fact, mayEditAccount); a branch, a department and a person are changed by
-// whoever may save that venue, department or person today — every signed-in admin.
+// Account form's fact, mayEditAccount); a branch, a department and a person are head office's
+// (M17-04, ADR 0052 Ç1: every level of the business-day cascade is closed to a branch manager --
+// the matrix's ActBusinessDayWrite). The routes are class 1 of the scope inventory as well, so a
+// branch manager's request never reaches here; this is the second lock, not the first.
 func mayChangeBusinessDay(id httpx.AdminIdentity, level tenant.CutoffLevel) bool {
 	if level == tenant.CutoffBusiness {
 		return mayEditAccount(id)
 	}
-	return id.Live()
+	return id.Live() && permission.Decide(reviewActor(id.Admin), permission.ActBusinessDayWrite, permission.Target{}).Allow
 }
 
 // problemBusinessDayUnavailable answers the routes on a panel built without the service.

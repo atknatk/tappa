@@ -222,7 +222,7 @@ func TestTapDB_ASignedOutPhoneGoesToActivationAndWritesNothing(t *testing.T) {
 		t.Fatalf("NewStaff: %v", err)
 	}
 	n, err := staff.SignOutPhones(context.Background(), tenant.SignOutCommand{
-		TenantID: h.tenantID, EmployeeID: emp, ActorID: uuid.New(),
+		TenantID: h.tenantID, EmployeeID: emp, ActorID: tapOwner(t, h),
 	})
 	if err != nil || n != (tenant.SignedOut{Sessions: 1}) {
 		t.Fatalf("SignOutPhones answered (%+v, %v), want (1 session, nil)", n, err)

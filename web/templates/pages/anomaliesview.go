@@ -105,6 +105,11 @@ type AnomaliesView struct {
 	MoreDeletionRequests bool
 	DeletionDays         int
 
+	// PlaquesInView: the plaque card is a branch view's (M17-04 audit round 7) -- its gaps are counted from the view's
+	// own reads, so a gap can be another branch's record as well as a read that never became a check-in, and the
+	// card's sentence says so. Head office's card is unchanged.
+	PlaquesInView bool
+
 	// The six "…and there are more" flags. Each is set when its listing hit the cap.
 	MorePeople   bool
 	MoreVenues   bool

@@ -226,6 +226,8 @@ var mloGoLinkWordWriters = map[string]string{
 	"internal/db/adminscope.go (setAdminScopeModeSQL)":    "UPDATE admin_users; admin_user_id is the owner resolver's column",
 	"internal/db/adminscope.go (insertAdminScopeRowSQL)":  "INSERT INTO admin_user_scopes; admin_user_id is the scope row's column",
 	"internal/db/adminscope.go (deleteAdminScopeRowsSQL)": "DELETE FROM admin_user_scopes; admin_user_id is the scope row's column",
+	// M17-04 audit: the owner's venue removal clears earlier generations' scope rows first.
+	"internal/db/adminscope.go (deleteStaleAdminScopeRowsAtSQL)": "DELETE FROM admin_user_scopes; admin_user_id is the scope row's and the owner resolver's column",
 }
 
 // mloTable is the employees table as a statement can name it: bare or quoted, with or without a bare or quoted public

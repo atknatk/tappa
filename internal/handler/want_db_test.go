@@ -472,6 +472,7 @@ func TestCheckinDB_AStalePagePressedAfterTheCutoffIsTheChoiceAndListedAsCheckInM
 	var listed, earlier bool
 	if err := h.data.WithTenant(context.Background(), h.tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := store.New(tx).ListCheckoutsWithoutCheckIn(ctx, store.ListCheckoutsWithoutCheckInParams{
+			ScopeAll: true,
 			TenantID: h.tenantID, FromAt: time.Now().Add(-24 * time.Hour), ToAt: time.Now().Add(time.Hour), RowLimit: 500})
 		for _, r := range rows {
 			if r.EmployeeID != nil && *r.EmployeeID == emp && r.OccurredAt.Equal(rec.OccurredAt) {
