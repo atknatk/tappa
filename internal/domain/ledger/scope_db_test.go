@@ -30,13 +30,12 @@ import (
 )
 
 type scopeWorld struct {
-	r                *Reader
-	tenant           uuid.UUID
-	a, b             uuid.UUID // venues
-	pa, pb           uuid.UUID // people, home a and b
-	ra, rb, rx, rz   uuid.UUID // pa at a, pb at b, pa at b, pb at a
-	day              Date
-	crowdAt, crowdTo int
+	r              *Reader
+	tenant         uuid.UUID
+	a, b           uuid.UUID // venues
+	pa, pb         uuid.UUID // people, home a and b
+	ra, rb, rx, rz uuid.UUID // pa at a, pb at b, pa at b, pb at a
+	day            Date
 }
 
 func newScopeWorld(t *testing.T) *scopeWorld {
