@@ -6598,6 +6598,10 @@ değişikliği için ACCESS EXCLUSIVE alır, ilk ifade `lock_timeout = '1s'`. Ta
 - `employees_keep_the_returned_mark` tetikleyicisi (iki tetikleyici, INSERT ve UPDATE) her rolde reddeder (23514): işaretli satır
   eklemek, işareti değiştirmek ya da silmek, arşivden çıkarma geçişi dışında ya da işlemin anı dışında yazmak. Elle onarım da
   işareti silemez.
+- **Sınır:** bu bekçiler (00139, 00141) ve 00137'nin ağı tetikleyicidir. **Tablonun sahibi (`tappa_owner`) ya da bir süper
+  kullanıcı** onları `ALTER TABLE … DISABLE TRIGGER` ile kapatabilir; `tappa_app` tablonun sahibi değildir, kapatamaz. 00139/00141
+  başlıklarındaki *"a superuser who disables triggers"* ifadesi eksiktir (dosyalar uygulandı, orada düzeltilmedi). Bağlı satırın bakım
+  yolu yalnız 00137'nin ağını kapatır; işaretin bekçileri o blokta **açık kalır**.
 - `tappa_app`'ın tablo düzeyi yetkisi sütunu kapsar; hiçbir `/v1` ya da panel sorgusu onu okumaz.
 
 **00140 — operatörün okuması.** `op_read_tenant_billing`'in gövdesini (00098'in) değiştirir. Roster sütunu `returned_at`'i de okur,

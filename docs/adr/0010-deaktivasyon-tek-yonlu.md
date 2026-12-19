@@ -336,7 +336,7 @@ ikinci arşivden sonra kapatılan aylar da hiç iz taşımaz. Karar:
 - `TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure`: iki yol birbirine eşit; geri gelen üç satır ve yeniden arşivlenen bir
   satır (yalnız işaretiyle) uyuşmayan sayılır.
 - `TestBillingDB_ASecondArchiveKeepsAReturnedPersonVisible`: denetçinin sırası. Mart–Mayıs kapatılır; her dondurulan ayda
-  `unstamped_employees` en az 1, açık ayın önizlemesinde 1.
+  `unstamped_employees` tam 1, açık ayın önizlemesinde 1.
 - `TestBillingDB_TheReturnedMarkIsWrittenOnceAndKept`, `TestBillingDB_TheReturnedMarkCannotBeClearedOrForged` (`tappa_app` ve tablo
   sahibi; işaretsiz çıkış ve etkin satırda sahte geri dönüş dahil).
 
@@ -360,6 +360,10 @@ Their old records stay where they are."*
   3 (b)'nin eşi). Her harcama yine kendi iziyle tam işlemdir.
 - Geri gelen kişinin **yeni** çalışma dönemi, bir yaşam döngüsü olay tablosu gelene dek faturalanmaz (T328). Hata müşteri lehinedir.
 - **Kaldıraç:** sahip, personeli arşivle → arşivden çıkar ile faturalamadan çıkarabilir; operatör geri gelen her kişiyi T328'e dek `unstamped_employees`'te kalıcı olarak görür, ikinci bir arşivden sonra da. Sahibin kendi panelinde de uyuşmayan sayısı görünür.
+- İşaretin bekçileri (00139, 00141) ve güvenlik ağı (00137) tetikleyicidir: **tablonun sahibi ya da bir süper kullanıcı** onları
+  `ALTER TABLE … DISABLE TRIGGER` ile kapatabilir. `tappa_app` tablonun sahibi değildir, kapatamaz. Bekçiler unutkan bir yazara ve
+  yanlış bir elle onarıma karşı kemerdir, sahip yetkisine karşı değil. (00139 ile 00141'in başlıkları yalnız süper kullanıcıyı
+  anar; dosyalar uygulanmış olduğu için orada düzeltilmedi.)
 - Geri gelip yeniden etkinleşen kişinin kartında *"Active since"* satırı yazılmaz (eski tarih yanlış olurdu). Yeniden arşivlenirse
   *"Deactivated on"* ilk ayrılış tarihini gösterir. Güncel son çalışma günü kartın istihdam alanındadır (`termination_date`).
 - Güvenlik ağı INSERT'i kapsamaz. Hiçbir ürün ifadesi `deactivated` satır eklemez.

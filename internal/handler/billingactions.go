@@ -487,8 +487,10 @@ func (a *AdminAuth) billingCloseView(r *http.Request, d billing.Draft, token str
 		// would be one the reader had already scrolled past.
 		v.Notes = append(v.Notes, pages.BillingLine{
 			Label: "The count is a floor",
-			Value: plural(d.UnstampedEmployees, "record", "records") +
-				" disagree with their own dates and cannot be counted (an upper bound, not a shortfall)",
+			// M17-07: the same two kinds of record billing.go's headline names, the verb by count.
+			Value: plural(d.UnstampedEmployees, "record is", "records are") +
+				" not fully counted — a status that disagrees with its own dates, or a person brought back " +
+				"from the archive (an upper bound, not a shortfall)",
 		})
 	}
 	return v

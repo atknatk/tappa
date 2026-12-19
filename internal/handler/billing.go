@@ -563,8 +563,8 @@ func fillBillingHistory(v *pages.BillingView, history []billing.Draft, capped bo
 			// row keeps its own honesty column, so a history line that stayed silent would
 			// present a floor as a total.
 			row.Unstamped = "The count in this frozen month is a floor: " +
-				plural(h.UnstampedEmployees, "record", "records") +
-				" were not fully counted when it was closed — a status that disagreed with its own dates, or a person " +
+				plural(h.UnstampedEmployees, "record was", "records were") +
+				" not fully counted when it was closed — a status that disagreed with its own dates, or a person " +
 				"brought back from the archive (an upper bound on the effect, not a shortfall)."
 		}
 		v.History = append(v.History, row)

@@ -319,9 +319,13 @@ func billingCSVCaveats(doc *reportDoc, d billing.Draft, capped bool) {
 		// the column is TENANT-WIDE and POINT-IN-TIME: it counts every disagreeing record
 		// this business has, including people who left long before this period and were
 		// never candidates for it. Migration 0016 states why it cannot be narrowed.
-		doc.row("Headcount complete", "NO", strconv.Itoa(d.UnstampedEmployees)+
-			" employee records in this business have a status that disagrees with their own "+
-			"joining and leaving dates, so they cannot be counted for any period. THE HEADCOUNT "+
+		// M17-07 (00138-00141): two kinds of record, as the screen's headline says -- a status that disagrees with its
+		// dates (never counted) and a person brought back from the archive (counted only before it). The verb by count.
+		doc.row("Headcount complete", "NO", plural(d.UnstampedEmployees, "employee record in this business is",
+			"employee records in this business are")+
+			" not counted for every period worked: either a status disagrees with its own joining and "+
+			"leaving dates, or the person was brought back from the archive and only their time before it "+
+			"is counted. THE HEADCOUNT "+
 			"BELOW IS A FLOOR AND NOT A TOTAL. That figure is an UPPER BOUND on the effect and "+
 			"NOT the number missing from this month: it is tenant-wide and includes people who "+
 			"left long before this period.")
