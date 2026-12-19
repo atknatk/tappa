@@ -291,7 +291,7 @@ func TestTriggerExecute00061_DownKeepsTheRevokeAndUpIsIdempotent(t *testing.T) {
 }
 
 // TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem: 00132's and 00133's new trigger
-// functions -- and 00135's (M17-51) and 00137's (M17-07, the archive's safety net) and 00139's (M17-07, the returned mark's guard) -- are T138's shape (EXECUTE in their owner alone), so the same question is asked of them: a write by
+// functions -- and 00135's (M17-51) and 00137's (M17-07, the archive's safety net) and 00139's and 00141's (M17-07, the returned mark's two guards) -- are T138's shape (EXECUTE in their owner alone), so the same question is asked of them: a write by
 // tappa_app, which may NOT execute any of them (has_function_privilege false, read in the same savepoint), fires
 // each -- the refusal is the trigger's own (its SQLSTATE and its message) or, for the trail, its effect (a row in
 // audit_log). The redefined 00005 and 00068 functions keep their REVOKE (privcatalog_test.go's lines).
@@ -301,6 +301,10 @@ func TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem(t *
 	other := uuid.New()
 	aiExec(t, ctx, tx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status) VALUES ($1, $2, $3, 'Other', 'active')`,
 		other, w.tenant, w.location)
+	// M17-07 (00141): an archived, unlinked person, for the way out of the archive without the returned mark.
+	archived := uuid.New()
+	aiExec(t, ctx, tx, `INSERT INTO employees (id, tenant_id, location_id, full_name, status) VALUES ($1, $2, $3, 'Archived', 'deactivated')`,
+		archived, w.tenant, w.location)
 	var owner uuid.UUID
 	if err := tx.QueryRow(ctx, `SELECT id FROM admin_users WHERE tenant_id = $1 AND role = 'owner'`, w.tenant).Scan(&owner); err != nil {
 		t.Fatal(err)
@@ -324,6 +328,9 @@ func TestTriggerExecute00133_TheM1749ChecksFireForARoleThatMayNotExecuteThem(t *
 		// M17-07 (00139): the returned mark's guard, on a mark written outside the unarchive.
 		{"public.employees_keep_the_returned_mark()", `UPDATE employees SET returned_at = now() WHERE id = $1`, []any{other},
 			sqlstateCheckViolation, "a returned mark is written only when an archived person is brought back", uuid.Nil},
+		// M17-07 (00141): leaving the archive without the returned mark.
+		{"public.employees_require_the_returned_mark()", `UPDATE employees SET status = 'invited' WHERE id = $1`, []any{archived},
+			sqlstateCheckViolation, "bringing a person back from the archive writes their returned mark", uuid.Nil},
 		{"public.employee_pay_periods_belt_the_own_card()",
 			`INSERT INTO employee_pay_periods (tenant_id, employee_id, pay_type, start_date) VALUES ($1, $2, 'hourly', '2026-01-01')`,
 			[]any{w.tenant, other}, sqlstateInsufficientPrivi, "a pay period needs a panel actor or a system source", uuid.Nil},

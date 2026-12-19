@@ -6510,7 +6510,7 @@ birini çalıştırabiliyorsa bitmeyi reddeder (betiğin başlığı, "EXECUTE o
 ölçülmedi). Bu iki ayrı kararın yan etkisidir — biri değişirse kemer sessizce kalkar —, o yüzden sınırın güvencesi yukarıdaki
 sekiz yetkinin ve onları taşıyan her role üyeliğin **yokluğu** ve onun ölçümüdür.
 
-## M17-07 — arşiv ve arşivden çıkarma (00137, 00138, 00139, 00140)
+## M17-07 — arşiv ve arşivden çıkarma (00137, 00138, 00139, 00140, 00141)
 
 **Ne yapar.** `employees`'te tek bir INVOKER fonksiyona (`employees_archive_safety_net()`) bağlı bir tetikleyici kurar:
 `BEFORE UPDATE OF status`, `WHEN` yalnız `deactivated`'a giriş ve ondan çıkış. Süper kullanıcı ve `tappa_owner` için de koşar.
@@ -6527,18 +6527,25 @@ yükleme bu ağa takılmaz.
 okuması beklemez). Dosyanın ilk ifadesi `lock_timeout = '1s'`dir; M17-49'un kalıbı aynen geçerlidir (Job 55P03 ile düşerse trafik
 sakinken yeniden koşturulur). Fonksiyon satır kilitlemez; yalnız `admin_users`'ın ve `tenants`'ın tek satırını okur.
 
-**Bakım yolu.** Bağsız bir satırın elle geçişi ağdan geçer: tarih damgalanır ya da temizlenir, çıkış `invited` olmak zorundadır. Elle
+**Bakım yolu.** Bağsız bir satırın elle geçişi ağdan geçer: tarih damgalanır ya da temizlenir, çıkış `invited` olmak zorundadır ve
+(00141'den beri) geri gelme işaretini yazar: `returned_at = COALESCE(returned_at, now())`; yazmayan çıkış 23514 ile reddedilir. Elle
 `active`'e dönüş yoktur, kişi yeni bir davetle aktive olur. **Bağlı** bir satırın elle geçişi (örn. bir yöneticinin satırını ops olarak
 arşivlemek) M17-49'un kalıbıyla yapılır: tek işlem, tek tetikleyici kapatılıp açılır ve commit'ten önce geri açık olduğu ölçülür.
 Aktör işaretinin adı burada yazılmaz (redline R5d). Tetikleyici kapalıyken ağ da çalışmaz: elle yazma tarihi **kendisi** yazar
-(girişte son çalışma günü, çıkışta NULL) ve çıkışta durumu `invited` yazar.
+(girişte son çalışma günü, çıkışta NULL) ve çıkışta durumu `invited` ile işareti (`returned_at = COALESCE(returned_at, now())`) yazar.
+Girişin ayrılma damgası `deactivated_at = COALESCE(deactivated_at, now())`'dur: ilk ayrılış faturalamanın sınırıdır, üzerine yazılmaz.
+İşaretin iki bekçisi (00139, 00141) bu ağdan ayrı tetikleyicilerdir ve bu blokta **kapatılmaz**.
 
 ```sql
 BEGIN;
 SET LOCAL lock_timeout = '1s';   -- employees her dokunuşta okunur: 1 sn'de vazgeç, kuyruk kurma
 ALTER TABLE public.employees DISABLE TRIGGER employees_archive_safety_net;
--- elle yazma, örnek: UPDATE public.employees SET status = 'deactivated', deactivated_at = now(), termination_date = '2026-12-15'
---                    WHERE tenant_id = … AND id = …;
+-- elle arşiv, örnek:  UPDATE public.employees SET status = 'deactivated', deactivated_at = COALESCE(deactivated_at, now()),
+--                            termination_date = '2026-12-15'
+--                     WHERE tenant_id = … AND id = …;
+-- elle geri alma, örnek: UPDATE public.employees SET status = 'invited', termination_date = NULL,
+--                            returned_at = COALESCE(returned_at, now())
+--                     WHERE tenant_id = … AND id = …;
 ALTER TABLE public.employees ENABLE TRIGGER employees_archive_safety_net;
 DO $$ BEGIN
     IF (SELECT tgenabled FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.employees'::pg_catalog.regclass
@@ -6551,6 +6558,8 @@ COMMIT;
 
 - Aynı ifade bağlı satırın `termination_date`'ini SET listesinde adlandırırsa 00132'nin öz-kart kemeri de koşar. Onun bakım yolu
   yukarıdaki M17-49 bölümündedir: iki tetikleyici aynı blokta kapatılır, ikisinin de geri açık olduğu ölçülür.
+- Elle arşivden çıkarma geri gelme işaretini yazmak **zorundadır** (yukarıdaki örnek; 00141 yazmayanı reddeder). Ürünün
+  `UnarchiveEmployee`'si aynı atamayı yapar.
 - Elle arşivden çıkarma kişinin bağlarını **iptal etmez**. Ürünün `tenant.Staff.Unarchive`'i oturumları, uygulama cihazlarını,
   bekleyen davetleri, açık onay isteklerini ve kuyruktaki davet isteğini aynı işlemde iptal eder (ADR 0010'un M17-07 notu). Ops bunu
   panelden yapar; elle yapmak zorundaysa aynı iptalleri aynı işlemde yazar.
@@ -6596,6 +6605,16 @@ uyuşmayan sayımı *"uyuşmazlık ya da `returned_at IS NOT NULL`"* olur; panel
 önce 00098'in gövdesinin md5'ini sınar (55000). `tappa_opdefiner`'a yalnız `employees.returned_at`'te SELECT verir. Sahip, ACL,
 SECURITY DEFINER, search_path, bilet ve `operator_audit_log` davranışı aynen kalır.
 
+**00141 — işaretin öbür yönü (güvenlik turu 3).** 00139'un bekçisi yalnız `returned_at` değiştiğinde koşar, yani sütunu adlandırmayan
+bir `SET status = 'invited'` arşivden işaretsiz çıkabiliyordu. İkinci bir arşivden sonra kişi yine sayımdan düşerdi. 00141 ayrı bir
+tetikleyici kurar: `employees_was_returned_when_leaving_the_archive`, `BEFORE UPDATE OF status`. `deactivated`'dan çıkan ve
+`returned_at`'i boş kalan satırı 23514 ile reddeder (`employees_leaving_the_archive_needs_the_returned_mark`).
+- 00137'nin ağına konmadı: bağlı satırın bakım yolu o ağı kapatır, bu kural o zaman da geçerli olmalı.
+- İlk ifadesi `lock_timeout = '1s'`dir. `CREATE TRIGGER` `employees`'e commit'e dek SHARE ROW EXCLUSIVE alır (00137'nin kalıbı;
+  55P03'te yeniden koşturulur).
+- Ölçülecek eski veri yoktur: 00141 var olan satırı okumaz, yalnız sonraki geçişleri sınar. Ürünün arşivden çıkarma yolu da
+  00137–00141 ile aynı sürümde gelir.
+
 **Deploy'dan önce:** 00139 yeni bir sütun açar, ölçülecek eski veri yoktur. Yukarıdaki 00138 sorgusu (beklenen **0**) yeterlidir.
 Deploy'dan sonra işaretli satırları saymak için tablo sahibi bağlantısıyla (RLS'siz):
 
@@ -6608,7 +6627,11 @@ SELECT tenant_id, count(*) FROM employees WHERE returned_at IS NOT NULL GROUP BY
 Down'dan sonra geri gelen bir kişinin satırı ilk döneminin açık aylarından düşer; `unstamped_employees`'te zaten sayılıyordu, orada
 kalır.
 00140'ın Down'ı önce kendi gövdesinin yerinde olduğunu sınar, sonra 00098'in gövdesini birebir geri koyar ve definer'ın sütun
-yetkisini geri alır. Sonrasında operatör, yeniden arşivlenen geri gelen kişiyi yeniden görmez; panel görmeye devam eder.
+yetkisini geri alır. Sonrasında operatör, yeniden arşivlenen geri gelen kişiyi yeniden görmez. Panel onu **yalnız yeni binary
+koştuğu sürece** görmeye devam eder: önceki binary'nin `billing.sql`'inde `OR e.returned_at IS NOT NULL` yoktur, binary de geri
+alınırsa panel de görmez.
+00141'in Down'ı `employees`'i kilitler, fonksiyonun gövdesinin kendisininki olduğunu sınar ve tetikleyiciyle fonksiyonu düşürür.
+Sonrasında işaretsiz bir çıkış yeniden mümkündür (00139 yanlış bir işareti yine reddeder).
 00139'un Down'ı `employees`'i kilitler, süper kullanıcı ya da BYPASSRLS olmayan rolde 42501 ile, **işaretli bir satır varken 55000 ile
 reddeder**: sütunu düşürmek geri gelen kişinin tek izini silerdi. Geri dönüş yolu binary'yi geri almak ve sütunu bırakmaktır. Eski
 binary'nin hiçbir sorgusu sütunu adlandırmaz, INSERT'leri onu boş bırakır.

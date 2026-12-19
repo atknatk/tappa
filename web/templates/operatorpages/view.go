@@ -511,8 +511,8 @@ type TenantBillingView struct {
 // after it are set -- a month before sign-up, or one the handler could not read, carries none
 // and draws none. Free marks a month inside the founding offer's free window. FirstCharged is
 // set on a live month only (a frozen row keeps the decision, not the rule) and ClosedAt on a
-// frozen one only. Floor is the count of employee records that disagree with their own dates,
-// "" when there are none. Period and ClosedAt are in the month's own zone, named in them.
+// frozen one only. Floor is the count of employee records that disagree with their own dates or
+// were brought back from the archive (M17-07, 00139-00141), "" when there are none. Period and ClosedAt are in the month's own zone, named in them.
 type BillingRow struct {
 	Month           string
 	Label, Sentence string

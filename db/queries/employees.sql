@@ -836,7 +836,8 @@ RETURNING id, full_name, status, deactivated_at, termination_date;
 --                     events table exists (docs/backlog.md T328) -- toward the customer.
 --   returned_at       WRITTEN ONCE (user decision 2026-12-19, "Kalıcı işaret"; 00139):
 --                     COALESCE keeps the FIRST return's instant, and 00139's trigger
---                     refuses any other writer, any change and any clearing. Archived
+--                     refuses any other writer, any change and any clearing; 00141's
+--                     refuses a way out of 'deactivated' that does not write it. Archived
 --                     again, the stamps agree once more (both COALESCE) -- the mark is
 --                     what keeps the person in unstamped_employees (billing.sql's two
 --                     counts, 00140's operator read) for good, until T328.

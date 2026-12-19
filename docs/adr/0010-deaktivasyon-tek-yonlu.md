@@ -318,6 +318,10 @@ ikinci arşivden sonra kapatılan aylar da hiç iz taşımaz. Karar:
 - **00139**, `employees.returned_at`'i ekler. Onu yalnız `UnarchiveEmployee` yazar (`COALESCE(returned_at, now())`), yani ilk anı
   korunur. Bir tetikleyici (`employees_keep_the_returned_mark`) işaretin değişmesini, silinmesini, arşivden çıkarma geçişi dışında
   ya da başka bir anla yazılmasını ve işaretli satır eklenmesini her rolde reddeder (23514).
+- **00141** (güvenlik turu 3) öbür yönü kapatır. 00139'un bekçisi yalnız sütun değişince koşar; sütunu adlandırmayan bir
+  `SET status = 'invited'` arşivden işaretsiz çıkabiliyordu (deploy/README'nin eski bakım örneği de öyleydi). Ayrı bir tetikleyici
+  (`employees_was_returned_when_leaving_the_archive`) `deactivated`'dan işaretsiz çıkışı her rolde 23514 ile reddeder. 00137'nin
+  ağına konmadı, çünkü bağlı satırın bakım yolu o ağı kapatır.
 - Uyuşmayan sayımı artık *"durum damgalarla uyuşmuyor **ya da** `returned_at IS NOT NULL`"*dır: panelin önizlemesinde ve
   kapanışında (`db/queries/billing.sql`) ve **00140**'ın `op_read_tenant_billing` gövdesinde. 00140, `tappa_opdefiner`'a yalnız bu
   sütunda SELECT verir.
@@ -334,7 +338,7 @@ ikinci arşivden sonra kapatılan aylar da hiç iz taşımaz. Karar:
 - `TestBillingDB_ASecondArchiveKeepsAReturnedPersonVisible`: denetçinin sırası. Mart–Mayıs kapatılır; her dondurulan ayda
   `unstamped_employees` en az 1, açık ayın önizlemesinde 1.
 - `TestBillingDB_TheReturnedMarkIsWrittenOnceAndKept`, `TestBillingDB_TheReturnedMarkCannotBeClearedOrForged` (`tappa_app` ve tablo
-  sahibi).
+  sahibi; işaretsiz çıkış ve etkin satırda sahte geri dönüş dahil).
 
 **T59 notu aynen kalır.** Deaktive kişi için *"Sign out their phones"* reddedilir (`ErrSignOutDeactivated`). Arşivden çıkarmanın
 iptali o kuralın istisnası değildir, kişiyi `invited`'a döndüren işlemin parçasıdır.

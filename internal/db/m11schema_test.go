@@ -816,6 +816,8 @@ var m11Functions = map[string]m11FunctionACL{
 	// 00139 (M17-07, user decision 2026-12-19): the returned mark's guard on employees -- a SECURITY INVOKER trigger
 	// function, EXECUTE in its owner alone, body asserting TG_RELID.
 	"employees_keep_the_returned_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00141 (M17-07, security round 3): the mark's other direction -- leaving 'deactivated' needs it. The same shape.
+	"employees_require_the_returned_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00133 (M17-49): the manual record's check on transactions (WHEN channel = 'manual') -- a SECURITY INVOKER
 	// trigger function that reads the record's link and its writer's membership as the writer, EXECUTE in its
 	// owner alone, body asserting TG_RELID and the channel.

@@ -1147,7 +1147,8 @@ yazmalarıyla aranabilir değildir (şubenin yazdığı bir kayıt donmuş değe
 
 Uygulama: `db/migrations/00137_archive_dates_the_leaving.sql`, `00138_bill_a_returned_person_over_their_first_period.sql`,
 `00139_mark_a_returned_person_for_good.sql`, `00140_show_the_operator_every_returned_person.sql`,
-`db/queries/employees.sql` (`DeactivateEmployee` tarihi yazar, yeni `UnarchiveEmployee`), `db/queries/billing.sql` (yorum),
+`00141_a_return_from_the_archive_carries_the_mark.sql`,
+`db/queries/employees.sql` (`DeactivateEmployee` tarihi yazar, yeni `UnarchiveEmployee`), `db/queries/billing.sql` (iki sayım),
 `db/queries/invitequeue.sql` (`DeleteInviteRequest` `:execrows`), `internal/domain/tenant/staff.go` (arşiv),
 `internal/domain/tenant/unarchive.go`, `employeecard.go`, `staffapi.go`, `internal/domain/billing/billing.go` (yorum),
 `internal/handler/employeeactions.go`, `internal/handler/deactivateconfirm.go` (`confirmActionUnarchive`), `employees.go`, `scope.go`,
@@ -1185,7 +1186,8 @@ Uygulama: `db/migrations/00137_archive_dates_the_leaving.sql`, `00138_bill_a_ret
    sayımdan düşüyordu. **00139** `employees.returned_at`'i ekler; onu yalnız `UnarchiveEmployee` yazar (`COALESCE`, ilk an) ve bir
    tetikleyici her rolde değiştirilmesini, silinmesini ve başka yerden yazılmasını reddeder. Uyuşmayan sayımı *"uyuşmazlık ya da
    `returned_at IS NOT NULL`"* olur: panelin iki sayımında ve **00140**'ın `op_read_tenant_billing` gövdesinde (definer'a yalnız bu
-   sütunda SELECT). Sütun `/v1` ve panel okuyucularına görünmez.
+   sütunda SELECT). **00141** (güvenlik turu 3) `deactivated`'dan işaretsiz çıkışı ayrı bir tetikleyiciyle reddeder (00139'un bekçisi
+   yalnız sütun değişince koşuyordu). Sütun `/v1` ve panel okuyucularına görünmez.
    **Kaldıraç:** sahip, personeli arşivle → arşivden çıkar ile faturalamadan çıkarabilir; operatör geri gelen her kişiyi T328'e dek `unstamped_employees`'te kalıcı olarak görür, ikinci bir arşivden sonra da.
    **Adlandırılmış bedel:** geri gelen kişinin yeni çalışma dönemi, yaşam döngüsü olay tablosu gelene dek faturalanmaz (T328). Hata
    müşteri lehinedir, 00016'nın bilinçli yönü budur.

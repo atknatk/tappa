@@ -288,7 +288,8 @@ SELECT line FROM (
 // execute=-); 00137 -- M17-07, ADR 0052 K3 -- adds the archive's INVOKER safety net on employees
 // (employees_archive_safety_net, execute=-), and no grant moves; 00139 -- M17-07, user decision 2026-12-19 -- adds
 // employees.returned_at (tappa_app's table-level grant covers it) and its INVOKER guard
-// (employees_keep_the_returned_mark, execute=-); 00140 gives tappa_opdefiner SELECT on that one column
+// (employees_keep_the_returned_mark, execute=-); 00140 gives tappa_opdefiner SELECT on that one column; 00141 adds
+// the mark's other INVOKER guard (employees_require_the_returned_mark, execute=-), and no grant moves
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -529,6 +530,7 @@ function employees_archive_safety_net() owner=tappa_owner definer=false execute=
 function employees_belt_the_own_card() owner=tappa_owner definer=false execute=-
 function employees_keep_the_returned_mark() owner=tappa_owner definer=false execute=-
 function employees_record_the_manager_link() owner=tappa_owner definer=false execute=-
+function employees_require_the_returned_mark() owner=tappa_owner definer=false execute=-
 function employees_the_link_needs_an_owner() owner=tappa_owner definer=false execute=-
 function feed_open_counter() owner=tappa_feedwriter definer=true execute=tappa_feedwriter
 function holding_advance_tag_counter(character,integer) owner=tappa_holdingdefiner definer=true execute=tappa_app,tappa_holdingdefiner

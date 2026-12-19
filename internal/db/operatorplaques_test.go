@@ -257,6 +257,8 @@ var opAtVersionSkips = map[int]string{
 		"function, a strong lock on employees, which no holding or operator Down walk takes first",
 	139: "the returned mark on employees (M17-07) -- no operator object (00140 is the operator read's half and IS " +
 		"walked); its Down locks employees, drops a column and refuses while a row carries a mark",
+	141: "the returned mark's other direction on employees (M17-07) -- no operator object; its Down locks employees " +
+		"and drops the trigger and its function",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

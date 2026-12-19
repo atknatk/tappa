@@ -435,14 +435,18 @@ func fillBillingUnstamped(v *pages.BillingView, d billing.Draft) {
 	if d.UnstampedEmployees <= 0 {
 		return
 	}
-	v.Unstamped = "Some employee records in this business have a status that disagrees with " +
-		"their own joining and leaving dates, so they cannot be counted for any month — the " +
+	// M17-07 (00138-00141): the records are of two kinds -- a status that disagrees with its dates (never counted)
+	// and a person brought back from the archive (counted only for the time before they were archived, marked for
+	// good). The sentence is true of both: neither is counted for every month it worked.
+	v.Unstamped = "Some employee records in this business are not counted for every month they " +
+		"worked: either their status disagrees with their own joining and leaving dates, or the " +
+		"person was brought back from the archive and only their time before it is counted. The " +
 		"figure above is a FLOOR and the real one may be higher. How much higher is not known " +
-		"from here: the number beside this is every disagreeing record this business has, " +
-		"including people who left long before this month and were never part of it, so it is " +
-		"the most it could possibly be and not the amount missing."
-	v.UnstampedCount = plural(d.UnstampedEmployees, "record disagrees with its own dates",
-		"records disagree with their own dates") + " — an upper bound, not a shortfall"
+		"from here: the number beside this is every such record this business has, including " +
+		"people who left long before this month and were never part of it, so it is the most it " +
+		"could possibly be and not the amount missing."
+	v.UnstampedCount = plural(d.UnstampedEmployees, "record is not fully counted",
+		"records are not fully counted") + " — an upper bound, not a shortfall"
 }
 
 // fillBillingFounding is the M6-12 card's third criterion: a visible warning when the
@@ -560,7 +564,8 @@ func fillBillingHistory(v *pages.BillingView, history []billing.Draft, capped bo
 			// present a floor as a total.
 			row.Unstamped = "The count in this frozen month is a floor: " +
 				plural(h.UnstampedEmployees, "record", "records") +
-				" disagreed with their own dates when it was closed (an upper bound on the effect, not a shortfall)."
+				" were not fully counted when it was closed — a status that disagreed with its own dates, or a person " +
+				"brought back from the archive (an upper bound on the effect, not a shortfall)."
 		}
 		v.History = append(v.History, row)
 	}

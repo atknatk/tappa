@@ -3655,6 +3655,8 @@ fazıdır. Kararın gövdesi değişmedi; uygulamanın karar verdiği yerler, ad
    verilmedi**; Down onları almaz ve `REVOKE ALL` yazmaz (00030'un tuzağı: genel bakışın
    sayımları 42501'e dönerdi). `employees.activated_at/deactivated_at` kişisel veridir (sınır 9):
    tanımlayıcı okur, **döndürmez**.
+   *M17-07 notu (2026-12-19):* 00140 bu kümeye `employees.returned_at`'i ekledi (kullanıcı kararı 2026-12-19, *"Kalıcı
+   işaret"*). Okuma onu yalnız uyuşmayan sayımında **sayar**, döndürmez (L1'in kuralı); sütun "asla" listesinde değildir.
 10. 🔴 **Tanımlayıcının `op_*` dışı EXECUTE kümesi artık adlı bir listedir** (kart taslağının
     T3'ü): 00016'nın beş fonksiyonu PUBLIC'in EXECUTE'unu almıştı (00016 bölüm 2b), 00032 onları
     tanımlayıcıya verir. Dördünü okuma doğrudan çağırır; beşincisini
@@ -3767,7 +3769,8 @@ fazıdır. Kararın gövdesi değişmedi; uygulamanın karar verdiği yerler, ad
 **Sayılı sınırlar (OP-12 A):**
 - **L1** — Tanımlayıcı `employees.activated_at`/`deactivated_at`'i okur (billable yükleminin
   argümanları); okuma onları döndürmez, yalnız sayar (sınır 9'un kuralı). Bir gövde değişikliği
-  onları döndürebilir — imza testi dönüş tipini pinler, gövdeyi değil.
+  onları döndürebilir — imza testi dönüş tipini pinler, gövdeyi değil. *M17-07 (00140):* aynısı `employees.returned_at`
+  için de geçerlidir; sayılır, döndürülmez.
 - **L2** — Go'daki satır-tenant denetimi (`errBillingOfAnotherTenant`) tek başına ulaşılamaz bir
   daldır: SQL'in `t.id = p_tenant_id`'si önce cevap verir (OP-13'ün L2'si).
 - **L3** — Ön koşulun sunucu sürümü dalı bu kümede (17) sürülemez; testi metnini pinler.

@@ -15,11 +15,13 @@ import (
 	"github.com/atknatk/tappa/internal/store"
 )
 
-// M17-07 -- a person brought back from the archive (00138; user decisions 2026-12-17, option 1, and 2026-12-19,
-// "visible to the operator"). The unarchive keeps both billing stamps, so the row still describes its first period
-// and is billed over it; the new working period is not billed (the named cost) until a lifecycle events table exists
-// (T328). The row's status disagrees with its stamps, and it STAYS in unstamped_employees: that count is how the
-// operator sees the lever (an owner can stop billing for staff by archive -> unarchive). The archive is a row
+// M17-07 -- a person brought back from the archive (00138-00141; user decisions 2026-12-17, option 1, and
+// 2026-12-19, "visible to the operator" and "Kalıcı işaret"). The unarchive keeps both billing stamps, so the row
+// still describes its first period and is billed over it; the new working period is not billed (the named cost)
+// until a lifecycle events table exists (T328). The unarchive also writes a permanent mark (returned_at, 00139; the
+// way out of the archive cannot skip it, 00141), and the row STAYS in unstamped_employees -- by its disagreeing
+// status and, after a second archive, by the mark alone: that count is how the operator sees the lever (an owner can
+// stop billing for staff by archive -> unarchive). The archive is a row
 // inserted as it stands after a March archive -- the stamps are COALESCE(..., now()) and a test cannot be in March --
 // and the way back is the product's own statement (store.UnarchiveEmployee) and then the activation's shape
 // (ConsumeInviteAndActivate: status 'active', activated_at = COALESCE(activated_at, now())). The unarchive's own
@@ -210,13 +212,22 @@ func TestBillingDB_ASecondArchiveKeepsAReturnedPersonVisible(t *testing.T) {
 	if status != "deactivated" || rtMark(t, f, id) == nil {
 		t.Fatalf("PREMISE: after the second archive the row is %q with mark %v, want deactivated and marked", status, rtMark(t, f, id))
 	}
+	// PREMISE (third eye B1): the row AGREES with its stamps again -- so the mark alone keeps it counted below.
+	var agrees bool
+	rtExec(t, f, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT tappa_employee_lifecycle_status(activated_at, deactivated_at) = status
+		                           FROM employees WHERE tenant_id = $1 AND id = $2`, f.tenantID, id).Scan(&agrees)
+	})
+	if !agrees {
+		t.Fatal("PREMISE: after the second archive the row still disagrees with its stamps; the test would not isolate the mark")
+	}
 	for _, m := range []Month{{2026, time.March}, {2026, time.April}, {2026, time.May}} {
 		frozen, err := f.book.Close(context.Background(), f.tenantID, m, f.adminID)
 		if err != nil {
 			t.Fatalf("Close %v: %v", m, err)
 		}
-		if !frozen.Frozen || frozen.UnstampedEmployees < 1 || frozen.EmployeeCount != 0 {
-			t.Errorf("%v frozen: counts %d (unstamped %d), want 0 (>= 1) -- the second period is not billed, so the "+
+		if !frozen.Frozen || frozen.UnstampedEmployees != 1 || frozen.EmployeeCount != 0 {
+			t.Errorf("%v frozen: counts %d (unstamped %d), want 0 (1) -- the second period is not billed, so the "+
 				"operator must see the person", m, frozen.EmployeeCount, frozen.UnstampedEmployees)
 		}
 	}
@@ -254,9 +265,11 @@ func TestBillingDB_TheReturnedMarkIsWrittenOnceAndKept(t *testing.T) {
 	}
 }
 
-// TestBillingDB_TheReturnedMarkCannotBeClearedOrForged: 00139's guard, as tappa_app (the fixture's connection) and
-// as the table's owner (a hand-written repair): clearing or changing a mark, writing one outside the unarchive's
-// transition (or at another instant), and inserting a marked row are 23514 under their constraint names.
+// TestBillingDB_TheReturnedMarkCannotBeClearedOrForged: 00139's and 00141's guards, as tappa_app (the fixture's
+// connection) and as the table's owner (a hand-written repair): clearing or changing a mark, writing one outside the
+// unarchive's transition (an active row's `SET status = 'invited', returned_at = now()` among them -- third eye B2) or
+// at another instant, inserting a marked row, and leaving the archive WITHOUT the mark (`SET status = 'invited'`
+// alone, deploy/README.md's old maintenance shape -- security round 3) are 23514 under their constraint names.
 func TestBillingDB_TheReturnedMarkCannotBeClearedOrForged(t *testing.T) {
 	f := newFixture(t, *at("2020-01-01T00:00:00Z"), maltaZone, "standard")
 	marked := f.hire(t, "marked", "deactivated", at("2026-01-10T09:00:00Z"), at("2026-02-01T09:00:00Z"))
@@ -273,6 +286,8 @@ func TestBillingDB_TheReturnedMarkCannotBeClearedOrForged(t *testing.T) {
 		{"mark a person never archived", `UPDATE employees SET returned_at = now() WHERE tenant_id = $1 AND id = $2`, []any{f.tenantID, plain}, "employees_returned_at_is_written_by_the_unarchive"},
 		{"mark an archived person without bringing them back", `UPDATE employees SET returned_at = now() WHERE tenant_id = $1 AND id = $2`, []any{f.tenantID, archived}, "employees_returned_at_is_written_by_the_unarchive"},
 		{"backdate the mark of an unarchive", `UPDATE employees SET status = 'invited', returned_at = now() - interval '1 day' WHERE tenant_id = $1 AND id = $2`, []any{f.tenantID, archived}, "employees_returned_at_is_written_by_the_unarchive"},
+		{"forge a return on an active row", `UPDATE employees SET status = 'invited', returned_at = now() WHERE tenant_id = $1 AND id = $2`, []any{f.tenantID, plain}, "employees_returned_at_is_written_by_the_unarchive"},
+		{"leave the archive without the mark", `UPDATE employees SET status = 'invited' WHERE tenant_id = $1 AND id = $2`, []any{f.tenantID, archived}, "employees_leaving_the_archive_needs_the_returned_mark"},
 		{"insert a marked row", `INSERT INTO employees (tenant_id, location_id, full_name, returned_at) VALUES ($1, $2, 'x', now())`, []any{f.tenantID, f.locationID}, "employees_returned_at_is_written_by_the_unarchive"},
 	}
 	check := func(who string, err error, want string) {

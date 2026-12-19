@@ -103,7 +103,7 @@ func TestStaffDB_ADeactivatedPersonsRepeatWritesNothing(t *testing.T) {
 	// CONTROL: an ACTIVE person's request is not a repeat, whatever came before (here: the same
 	// person's deactivated request, reactivated since). Since M17-07 the way back is 'invited' and then an
 	// activation (00137 refuses any other exit from 'deactivated'), so the reactivation is the two writes.
-	f.exec(t, f.tenantID, `UPDATE employees SET status = 'invited', deactivated_at = NULL WHERE tenant_id = $1 AND id = $2`, f.tenantID, f.employeeID)
+	f.exec(t, f.tenantID, `UPDATE employees SET status = 'invited', deactivated_at = NULL, returned_at = COALESCE(returned_at, now()) WHERE tenant_id = $1 AND id = $2`, f.tenantID, f.employeeID)
 	f.exec(t, f.tenantID, `UPDATE employees SET status = 'active' WHERE tenant_id = $1 AND id = $2`, f.tenantID, f.employeeID)
 	again, err := f.staff.RequestDeletion(context.Background(), req)
 	if err != nil || again.Repeat || again.Deactivated {

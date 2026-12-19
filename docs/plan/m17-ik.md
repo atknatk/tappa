@@ -2242,7 +2242,8 @@ buna dahildir.
 
 > **Kart düzeltmesi (2026-12-15, yapıcı; orkestratör kararları).** Karttan sapan ya da kartın açık bıraktığı yerler, kararlar ve ölçümler.
 > Migration'lar **`00137_archive_dates_the_leaving.sql`**, **`00138_bill_a_returned_person_over_their_first_period.sql`** (madde 8),
-> **`00139_mark_a_returned_person_for_good.sql`** ve **`00140_show_the_operator_every_returned_person.sql`** (madde 8a).
+> **`00139_mark_a_returned_person_for_good.sql`**, **`00140_show_the_operator_every_returned_person.sql`** (madde 8a) ve
+> **`00141_a_return_from_the_archive_carries_the_mark.sql`** (madde 8b).
 > Ayrıntı ADR 0010'un ve ADR 0052'nin M17-07 notlarında.
 > 1. **Tuzaklar / `UPDATE OF` → seçenek 1** (orkestratör kararı). Güvenlik ağı (`employees_archive_safety_net`, `BEFORE UPDATE OF
 >    status`, `WHEN` yalnız `deactivated`'ın iki geçişi) bağlı satırda 00132'nin aktör kuralını aynı işlemde uygular; aktivasyon
@@ -2274,7 +2275,7 @@ buna dahildir.
 >    değişmez. Olgu türetmesi (`pricing_facts_test.go`) tek bir sonraki tanıma izin verir: 00016'nın gövdesi artı bu genişleme. Kart,
 >    geri gelen kişide *"Active since"* yazmaz.
 >    **Kullanıcı kararı 2026-12-19 (güvenlik bulgusu D1, *"Operatöre görünsün"*):** geri gelen kişi uyuşmayan sayımından çıkarılmaz; kişi
->    panelin önizlemesinde ve kapanışında ve `op_read_tenant_billing`'de (00098'in gövdesi aynen) `unstamped_employees`'te kalır.
+>    panelin önizlemesinde ve kapanışında ve `op_read_tenant_billing`'de (00140'tan beri işaretle birlikte, madde 8a) `unstamped_employees`'te kalır.
 >    Kaldıraç: sahip, personeli arşivle → arşivden çıkar ile faturalamadan çıkarabilir; operatör geri gelen her kişiyi T328'e dek `unstamped_employees`'te kalıcı olarak görür, ikinci bir arşivden sonra da. Ölçüm: `returned_db_test.go`'nun üç testi (kapanış kopyası dahil) ve
 >    `TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure`.
 > 8a. **Kalıcı işaret — kullanıcı kararı 2026-12-19 (güvenlik turu 2, bulgu ORTA: *"Kalıcı işaret"*).** Yeniden arşivlenen satır,
@@ -2290,6 +2291,17 @@ buna dahildir.
 >    `TestBillingDB_TheReturnedMarkIsWrittenOnceAndKept`, `TestBillingDB_TheReturnedMarkCannotBeClearedOrForged` (`tappa_app` ve sahip),
 >    `TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure` (yeniden arşivlenen satır). Mutantlar yazıldı, yerelde koşulmadı
 >    (kullanıcı kuralı 2026-12-19: makineyi testle yükleme; CI koşar).
+> 8b. **İşaretin öbür yönü — güvenlik turu 3 (ORTA).** 00139'un UPDATE bekçisi yalnız `returned_at` değiştiğinde koşar. Sütunu
+>    adlandırmayan bir `SET status = 'invited'` (deploy/README'nin eski elle geri alma örneği) arşivden işaretsiz çıkıyordu; ikinci
+>    arşiv kişiyi yine gizlerdi. **00141** ayrı bir tetikleyici kurar: `employees_was_returned_when_leaving_the_archive`, `BEFORE
+>    UPDATE OF status`, `WHEN (OLD.status = 'deactivated' AND NEW.status IS DISTINCT FROM 'deactivated' AND NEW.returned_at IS
+>    NULL)`, 23514 `employees_leaving_the_archive_needs_the_returned_mark`. 00137'nin ağına konmadı: bağlı satırın bakım yolu o
+>    ağı kapatır. README'nin elle geri alma örneği işareti yazar; elle arşiv örneği `deactivated_at`'i `COALESCE` ile yazar.
+>    Testlerin dört doğrudan geri alma ifadesi (`archivesafetynet_test.go`, `invites_test.go`, `staffdeletion_db_test.go`) işareti
+>    yazar. Ölçüm (yazıldı, yerelde koşulmadı — kullanıcı kuralı 2026-12-19): `TestBillingDB_TheReturnedMarkCannotBeClearedOrForged`
+>    (işaretsiz çıkış, `tappa_app` ve sahip; etkin satırda sahte geri dönüş — üçüncü göz B2), `triggerexecute_test.go`'nun vakası.
+>    Panelin ve operatörün *"floor"* cümleleri iki tür kaydı da doğru anlatacak biçimde yeniden yazıldı (`internal/handler/billing.go`,
+>    `web/templates/operatorpages/billing.templ`). ADR 0021'in OP-12 md. 9 ve L1'ine `returned_at` notu düşüldü.
 > 9. **Arşivden çıkarma deadlock'ta yeniden denenir** (40P01; telefon çıkışının deseni, `signOutAttempts`).
 > 10. **Yeniden pinlenenler.** Kartın *"Asks first. It cannot be undone afterwards."* satırı *"Asks first, and asks for their last working
 >    day."* oldu (dokuz golden, `TestRosterActions_ThePanelModeCardIsPinned`'in dört sha256'sı, adıyla).
@@ -2368,7 +2380,8 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
 `docs/adr/0010-deaktivasyon-tek-yonlu.md` ve `docs/adr/0026-aktivasyon-ilk-nfc-dokunusunda.md` (notlar).
 *Yapımda eklenenler (2026-12-19, üçüncü göz B4):* `db/migrations/00137_archive_dates_the_leaving.sql`,
 `00138_bill_a_returned_person_over_their_first_period.sql`, `00139_mark_a_returned_person_for_good.sql`,
-`00140_show_the_operator_every_returned_person.sql`, `db/queries/billing.sql` (iki sayım), `db/queries/invitequeue.sql`
+`00140_show_the_operator_every_returned_person.sql`, `00141_a_return_from_the_archive_carries_the_mark.sql`,
+`db/queries/billing.sql` (iki sayım), `db/queries/invitequeue.sql`
 (`DeleteInviteRequest` `:execrows`), `internal/domain/tenant/unarchive.go`, `employeecard.go`, `staffapi.go`,
 `internal/domain/billing/billing.go` (yorum), `internal/handler/employees.go`, `scope.go`, `dashboard.go`, `fetchsite.go` (yorum),
 `web/templates/components/roster.templ`, `rosterview.go`, `deploy/README.md`, `docs/adr/0052-ik-modulu.md`, `docs/plan/m16-mobil.md`,

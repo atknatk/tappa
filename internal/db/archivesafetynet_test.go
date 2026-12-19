@@ -71,7 +71,7 @@ func TestArchiveSafetyNet00137_EnteringDatesAndLeavingClears(t *testing.T) {
 		if got := sfDate(t, ctx, app, cPerson); got != want || got == utc {
 			t.Errorf("entering 'deactivated' stamped %q, want today in %s (%q), never UTC's (%q)", got, zone, want, utc)
 		}
-		if _, err := app.Exec(ctx, `UPDATE employees SET status = 'invited', deactivated_at = NULL WHERE id = $1`, cPerson); err != nil {
+		if _, err := app.Exec(ctx, `UPDATE employees SET status = 'invited', deactivated_at = NULL, returned_at = COALESCE(returned_at, now()) WHERE id = $1`, cPerson); err != nil {
 			return err
 		}
 		if got := sfDate(t, ctx, app, cPerson); got != "" {
@@ -117,7 +117,8 @@ func TestArchiveSafetyNet00137_ASelfDeactivationByDirectStatementIsRefused(t *te
 	ctx, tx := opTx(t)
 	w := mlNewWorld(t, ctx, tx)
 	archive := `UPDATE employees SET status = 'deactivated', deactivated_at = now() WHERE id = $1`
-	unarchive := `UPDATE employees SET status = 'invited', deactivated_at = NULL WHERE id = $1`
+	// Since 00141 a way out of 'deactivated' carries the returned mark (UnarchiveEmployee's assignment).
+	unarchive := `UPDATE employees SET status = 'invited', deactivated_at = NULL, returned_at = COALESCE(returned_at, now()) WHERE id = $1`
 	for _, self := range []struct {
 		who        string
 		actor, row uuid.UUID

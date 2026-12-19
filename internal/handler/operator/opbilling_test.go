@@ -71,7 +71,8 @@ func billingWantRow(r operatorpages.BillingRow) string {
 		}
 		if r.Floor != "" {
 			s += `<span class="w-full text-sm">The count is a FLOOR: <span class="font-mono">` + e(r.Floor) + `</span> employee records ` +
-				`of this business disagree with their own dates and are never counted, so the real count may be higher. That number ` +
+				`of this business disagree with their own dates or belong to someone brought back from the archive, and are not ` +
+				`counted for every month they worked, so the real count may be higher. That number ` +
 				`is an upper bound on the effect, not the amount missing.</span>`
 		}
 	}
