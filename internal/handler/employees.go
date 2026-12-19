@@ -13,6 +13,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/components"
@@ -579,6 +580,24 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		}
 	}
 
+	// M17-07: the way back from an archive. Offered only where the POST would go ahead -- an archived person, a
+	// head-office viewer (scope.go refuses a branch manager the route), a row no integration manages (#3b: the
+	// integration rehires with a new row, K-25) -- and the warning is minted only then.
+	headOfficeOnly := permission.Branch(reviewActor(httpx.AdminOf(r).Admin))
+	canUnarchive := person.Deactivated() && person.ExternalRef == "" && !headOfficeOnly
+	unarchiving := r.URL.Query().Get("confirm") == "unarchive" && canUnarchive
+	unarchiveToken := ""
+	if unarchiving {
+		token, err := a.setConfirmation(w, r, confirmActionUnarchive, person.ID.String())
+		if err != nil {
+			a.log.Error("panel: could not mint the unarchive confirmation", "err", err)
+			unarchiving = false
+			problem = firstWord(problem, "actions-unavailable")
+		} else {
+			unarchiveToken = token
+		}
+	}
+
 	v := &components.RosterActionsView{
 		Name:          person.Name,
 		Status:        person.Status,
@@ -592,11 +611,19 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		InviteAction:  employeeInviteHref,
 		CanDeactivate: !person.Deactivated(),
 		// M17-04: a branch manager is drawn neither the move nor the deactivation (both head office's).
-		HeadOfficeOnly: permission.Branch(reviewActor(httpx.AdminOf(r).Admin)),
+		HeadOfficeOnly: headOfficeOnly,
 		Confirming:     confirming,
-		ConfirmToken:   confirmToken,
-		ConfirmField:   confirmField,
-		ConfirmHref:    confirmDeactivateHref(f, person.ID),
+		// M17-07: the archive's last working day, defaulting to today in the business's zone (and no later).
+		TerminationField: "termination_date",
+		Today:            workweek.DateIn(now, screen.Zone).String(),
+		CanUnarchive:     canUnarchive,
+		Unarchiving:      unarchiving,
+		UnarchiveToken:   unarchiveToken,
+		UnarchiveHref:    confirmUnarchiveHref(f, person.ID),
+		UnarchiveAction:  employeeUnarchiveHref,
+		ConfirmToken:     confirmToken,
+		ConfirmField:     confirmField,
+		ConfirmHref:      confirmDeactivateHref(f, person.ID),
 		// M6-08. It is built here rather than in the template for the reason every
 		// other href on this card is: the section owns its own addresses, and a
 		// hand-written target is what M6-04 measured going dead with the whole package
@@ -690,6 +717,10 @@ func (a *AdminAuth) confirmedRosterAction(r *http.Request, actions *components.R
 	if done == "added" && actions.Status != ledger.StatusInvited {
 		return ""
 	}
+	// M17-07: "brought back" only beside a person the same request read as 'invited'.
+	if done == "unarchived" && actions.Status != ledger.StatusInvited {
+		return ""
+	}
 	// T59: "signed out" is shown only beside a MEASURED zero -- the card this request read says
 	// nobody is signed in as them. A phone that signed in again, a failed summary or a
 	// deactivated person makes a replayed URL say nothing.
@@ -763,6 +794,16 @@ func confirmSignOutHref(f ledger.RosterFilter, employeeID uuid.UUID) string {
 		return to + "&confirm=signout"
 	}
 	return to + "?confirm=signout"
+}
+
+// confirmUnarchiveHref is the GET that asks before bringing an archived person back (M17-07) --
+// confirmDeactivateHref's shape, its own word.
+func confirmUnarchiveHref(f ledger.RosterFilter, employeeID uuid.UUID) string {
+	to := rosterReturn(f, employeeID, "", "")
+	if strings.Contains(to, "?") {
+		return to + "&confirm=unarchive"
+	}
+	return to + "?confirm=unarchive"
 }
 
 // firstWord keeps the FIRST problem rather than the last: the outcome of the action
@@ -956,7 +997,10 @@ func fillPersonSummary(v *components.RosterActionsView, s tenant.PersonSummary, 
 	}
 	switch s.Status {
 	case ledger.StatusActive:
-		if s.Activated != nil {
+		// M17-07 (00138): a person brought back from the archive keeps the first period's stamps, so an active row
+		// with a deactivated_at is a returned one and activated_at is not when this period began -- no line rather
+		// than a wrong date.
+		if s.Activated != nil && s.Deactivated == nil {
 			v.SinceLine = "Active since " + rosterDate(s.Activated, zone)
 		}
 	case ledger.StatusDeactivated:

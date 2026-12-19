@@ -162,7 +162,10 @@ func TestManagerLinkDB_NotLinkedIsComputedOverTheActiveRow(t *testing.T) {
 	if res, _ := w.link(t, w.manager, w.row); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("link: %d", res.StatusCode)
 	}
-	w.exec(t, `UPDATE employees SET status = 'deactivated', deactivated_at = now() WHERE id = $1`, w.row)
+	// M17-07: a linked row's archive needs an actor (00137), so the owner archives it the product's way.
+	if loc := ufArchive(t, w.p, w.row, ""); !strings.Contains(loc, "done=deactivated") {
+		t.Fatalf("the owner's archive of the linked row landed on %q", loc)
+	}
 	if _, view := w.p.get(t, managersHref+"?view=not-linked"); !strings.Contains(view, "Mia Manager") {
 		t.Error("a login linked only to a deactivated row is not in the not-linked view")
 	}

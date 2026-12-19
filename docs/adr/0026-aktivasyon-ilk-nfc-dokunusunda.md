@@ -369,3 +369,12 @@ satırlarda `embedded_browser` olmadığını sabitler.
 Uygulamada e-posta + parolayla giriş bir aktivasyon daveti (`origin='password'`, 24 sa) basar; **tamamlanma değişmez** — plaket, canlı QR ya da müdür onayı. Q55 (b) seçildiği
 için operatörün işaretlediği inceleme işletmesinde (`store_review_flags`) basılı statik QR da tamamlar; başka hiçbir işletmede QR aktive etmez (M16-56). Her tüketim kişinin
 öteki bekleyen davetlerini iptal eder (ADR 0051 §2.4.5).
+
+## M17-07 notu (2026-12-15) — arşivden çıkarma (ADR 0052 K3)
+
+Akış değişmez. Arşivden çıkarılan kişi `invited`'a döner ve bu ADR'nin aktivasyonundan yeniden geçer: onay bağı ile ilk gerçek NFC
+dokunuşu, canlı QR ya da müdür onayı. Arşivden çıkarma aynı işlemde kişinin bekleyen davetlerini iptal eder, yani eski onay bağları
+ölür. Açık müdür onayı istekleri geri çekilir. Onaylanmış ama toplanmamış istek davet iptaliyle toplanamaz. Eski telefonun oturumu ve
+uygulama cihazı da iptal edilir, bu yüzden o telefonun sonraki dokunuşu kayıt yazmadan aktivasyona gider (ADR 0010 T59 notunun dalı).
+Ölçüldü: `TestUnarchiveE2E_TheOldPhoneAndTheOldLinksAreDeadAndANewLinkActivates`, eski bağ etkinleştirmez, yeni link etkinleştirir.
+Ayrıca `TestNFCLessDB_AnApprovedUncollectedRequestDiesWithTheUnarchive`. Ayrıntı ADR 0010'un M17-07 notunda.

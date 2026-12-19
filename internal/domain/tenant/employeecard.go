@@ -290,6 +290,11 @@ func (s *Staff) SetEmployment(ctx context.Context, a CardActor, employeeID uuid.
 			return err
 		}
 		before := employmentOf(store.GetEmployeeEmploymentRow(locked))
+		// The archive's rule from the other side (M17-07): a hire date after the person's last working day would
+		// invert the window HR-REF's payroll predicate still counts in.
+		if e.HireDate != nil && before.TerminationDate != nil && civilDay(*e.HireDate).After(civilDay(*before.TerminationDate)) {
+			return ErrTerminationBeforeHire
+		}
 		changed := employmentChanges(before, e)
 		if len(changed) == 0 {
 			return ErrCardUnchanged
@@ -364,7 +369,7 @@ func employmentWriteErr(err error) error {
 func cardErr(what string, err error) error {
 	for _, known := range []error{ErrNoCardActor, ErrUnknownEmployee, ErrCardField, ErrProbationRegistration,
 		ErrUnknownDictionaryEntry, ErrDictionaryEntryTaken, ErrDictionaryEntryInUse, ErrCardUnchanged,
-		ErrPayPeriodOverlap} {
+		ErrPayPeriodOverlap, ErrTerminationBeforeHire} {
 		if errors.Is(err, known) {
 			var fe *CardFieldError
 			if errors.As(err, &fe) {

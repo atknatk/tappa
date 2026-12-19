@@ -14,6 +14,11 @@ package handler
 // The write mode writes only files that do not exist and then fails (the unbranded golden's rule): replacing a
 // golden means deleting it first, in a visible edit.
 //
+// ONE NAMED EDIT SINCE (M17-07, 2026-12-15): the card's deactivation offer said "Asks first. It cannot be undone
+// afterwards." -- untrue once an archive can be undone (ADR 0052 K3) -- and now says "Asks first, and asks for their
+// last working day." The two card goldens were edited by that one substitution and nothing else (the measured
+// difference was exactly its 5 bytes); every other byte is still 0adbb591's.
+//
 // WHAT IS MASKED: today's date. The manual entry form prefills it (`value="YYYY-MM-DD"`), so the response carries
 // the clock; every occurrence of today's and yesterday's date in UTC (the fakes' zone) is replaced by a fixed word
 // before the comparison. Every other time on these pages is a fixed instant far in the past, which queueWhen and the

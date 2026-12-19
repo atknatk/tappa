@@ -226,7 +226,9 @@ type Draft struct {
 	// Free means this month falls inside the founding offer's three free periods.
 	Free bool
 	// EmployeeCount is the billable headcount: people whose employment interval
-	// overlapped [From, To) and whose status agrees with their lifecycle stamps.
+	// overlapped [From, To) and whose status agrees with their lifecycle stamps --
+	// or who were brought back from the archive (00138, M17-07), counted over their
+	// FIRST period only.
 	//
 	// 🔴 THE NUMBER IS FROZEN; WHO WAS COUNTED IS NOT. A closed period holds no list
 	// of employees and nothing else recovers one, so "why 24?" can only be answered
@@ -241,7 +243,10 @@ type Draft struct {
 	// disagreed with their lifecycle stamps at the moment this was computed. Such
 	// rows are never billable -- see migration 0016's tappa_employee_is_billable for
 	// why, and what that costs -- and the count is carried so that "excluded" never
-	// means "invisible" (§4.6).
+	// means "invisible" (§4.6). The one exception is a person brought back from the
+	// archive (00138, M17-07): billed over their first period and STILL counted here,
+	// on purpose -- it is the operator's view of the archive -> unarchive lever, whose
+	// new working period is never billed until docs/backlog.md T328.
 	//
 	// 🔴 A NON-ZERO VALUE MAKES EmployeeCount A FLOOR, and phase B owes the screen a
 	// sentence saying so. It is the same obligation Report.Truncated carries.

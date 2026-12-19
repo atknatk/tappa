@@ -76,7 +76,7 @@
 <section class="flex flex-col gap-2.5 rounded-xl border border-tomato p-3.5" aria-label="Deactivate">
 <h3 class="font-display text-base font-bold tracking-tight text-ink">Deactivate</h3>  <p class="text-sm text-ink">Their own taps are refused from now on. Every record they made stays, and still counts.</p>
 <a class="btn btn--danger self-start" href="/admin/employees?manage=6a1b0f4e-0d55-4f5e-9a51-1c2d3e4f5a6b&amp;confirm=deactivate">Deactivate</a>
-<p class="text-xs text-ink/70">Asks first. It cannot be undone afterwards.</p>
+<p class="text-xs text-ink/70">Asks first, and asks for their last working day.</p>
 </section>
 </div>
 </section>

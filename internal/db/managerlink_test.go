@@ -672,9 +672,11 @@ func TestOwnCardBelt00132_OnlyAReallyChangedFieldCounts(t *testing.T) {
 // pass with no marker (the WHENs are false: the seed's, the sandbox's, a worker's rows); and with the belt's
 // function replaced by one that refuses everything, a linked row's ACTIVATION -- the product's own statement,
 // store.ConsumeInviteAndActivate, run as tappa_app on a consented invitation (so a later change of its SET list
-// is measured here, not a copy of it) -- and a deactivation, a move and an address change still pass: they name
-// no protected column, so UPDATE OF ... never fires. CONTROL: under the same replacement a protected write is
-// refused.
+// is measured here, not a copy of it) -- and a move and an address change still pass: they name no protected
+// column, so UPDATE OF ... never fires. A DEACTIVATION is not in that list since M17-07: 00137's safety net runs the
+// same actor rule on every transition into or out of 'deactivated' (the card's trap on UPDATE OF), so an unmarked
+// deactivation of a linked row is refused by it -- measured here; the rest is archivesafetynet_test.go. CONTROL:
+// under the same replacement a protected write is refused.
 func TestOwnCardBelt00132_AnUnlinkedRowAndTheTapPathNeverEnterIt(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := mlNewWorld(t, ctx, tx)
@@ -702,7 +704,6 @@ func TestOwnCardBelt00132_AnUnlinkedRowAndTheTapPathNeverEnterIt(t *testing.T) {
 			t.Errorf("PREMISE: the activation returned %+v, want the linked row active", activated)
 		}
 		for _, c := range []struct{ what, sql string }{
-			{"a deactivation", `UPDATE employees SET status = 'deactivated', deactivated_at = COALESCE(deactivated_at, now()) WHERE id = $1`},
 			{"a move", `UPDATE employees SET location_id = location_id, department_id = NULL WHERE id = $1`},
 			{"an address", `UPDATE employees SET email = 'm17-49-' || id::text || '@example.test' WHERE id = $1`},
 		} {
@@ -710,6 +711,8 @@ func TestOwnCardBelt00132_AnUnlinkedRowAndTheTapPathNeverEnterIt(t *testing.T) {
 		}
 		mlRefused(t, mlExec(t, ctx, sp, w.km, mlMark{}, `UPDATE employees SET hire_date = '2026-01-05' WHERE id = $1`, w.eHead),
 			mlCodePriv, "", "the belt was entered", "CONTROL: a protected write under the replacement")
+		mlRefused(t, mlExec(t, ctx, sp, w.km, mlMark{}, `UPDATE employees SET status = 'deactivated', deactivated_at = COALESCE(deactivated_at, now()) WHERE id = $1`, w.eHead),
+			mlCodePriv, "", sfNeedsAnActor, "a deactivation of a linked row, no marker: 00137's check (M17-07), not 00132's")
 	})
 }
 

@@ -1039,9 +1039,11 @@ func TestOperator00026_PrivilegeMatrix(t *testing.T) {
 		"tenants:UPDATE":         "vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason",
 		"audit_log:INSERT":       "tenant_id,actor_id,action,target,detail,at",
 		"locations:SELECT":       "id,tenant_id,name",
-		"employees:SELECT":       "tenant_id,status,activated_at,deactivated_at",
-		"tags:SELECT":            "uid,tenant_id,location_id,last_ctr,status,retired_at,replaced_by,created_at,encoded_at",
-		"admin_users:SELECT":     "tenant_id,email,status",
+		// 00140 (M17-07): op_read_tenant_billing counts a returned person as unstamped for good -- returned_at, one
+		// column, not a secret (ADR 0021's never list).
+		"employees:SELECT":   "tenant_id,status,activated_at,deactivated_at,returned_at",
+		"tags:SELECT":        "uid,tenant_id,location_id,last_ctr,status,retired_at,replaced_by,created_at,encoded_at",
+		"admin_users:SELECT": "tenant_id,email,status",
 		"billing_periods:SELECT": "tenant_id,period_month,period_from,period_to,timezone,plan,free_period,employee_count," +
 			"unstamped_employees,unit_price,currency,amount_due,closed_at",
 		// 00042 (M11 API-1a): the holding writers and their read -- op_create_holding inserts a

@@ -241,7 +241,7 @@ func TestStaffDB_DeactivationAndItsTrailShareOneTransaction(t *testing.T) {
 		t.Fatalf("NewStaff: %v", err)
 	}
 	if _, err := broken.Deactivate(ctx, DeactivateCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID),
 	}); err == nil {
 		t.Fatal("a failing trail was reported as success")
 	}
@@ -255,7 +255,7 @@ func TestStaffDB_DeactivationAndItsTrailShareOneTransaction(t *testing.T) {
 
 	// ARM TWO: the real trail. Both rows, exactly once.
 	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID),
 	}); err != nil {
 		t.Fatalf("Deactivate: %v", err)
 	}
@@ -285,7 +285,7 @@ func TestStaffDB_DeactivationAndItsTrailShareOneTransaction(t *testing.T) {
 func TestStaffDB_ASecondDeactivationWritesNothing(t *testing.T) {
 	f := newStaffFixture(t)
 	ctx := context.Background()
-	cmd := DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID}
+	cmd := DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}
 
 	if _, err := f.staff.Deactivate(ctx, cmd); err != nil {
 		t.Fatalf("first Deactivate: %v", err)
@@ -336,7 +336,7 @@ func TestStaffDB_TwoManagersPressingAtOnceProduceOneAct(t *testing.T) {
 			defer wg.Done()
 			<-start
 			_, results[i] = f.staff.Deactivate(context.Background(), DeactivateCommand{
-				TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+				TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID),
 			})
 		}(i)
 	}
@@ -433,7 +433,7 @@ func TestStaffDB_ADeactivatedPersonCanStillBeMoved(t *testing.T) {
 	f := newStaffFixture(t)
 	ctx := context.Background()
 	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID),
 	}); err != nil {
 		t.Fatalf("Deactivate: %v", err)
 	}
@@ -459,7 +459,7 @@ func TestStaffDB_AForeignEmployeeIsNeverTouched(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := f.staff.Deactivate(ctx, DeactivateCommand{
-		TenantID: f.tenantID, EmployeeID: f.foreignEmployee, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.foreignEmployee, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID),
 	})
 	if !errors.Is(err, ErrUnknownEmployee) {
 		t.Fatalf("deactivating another tenant's employee returned %v, want ErrUnknownEmployee", err)
@@ -477,7 +477,7 @@ func TestStaffDB_AForeignEmployeeIsNeverTouched(t *testing.T) {
 	// POSITIVE CONTROL: the same command against this tenant's own employee works, so
 	// the zeroes above are about the tenant boundary and not about a broken fixture.
 	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID),
 	}); err != nil {
 		t.Fatalf("the control deactivation failed: %v", err)
 	}
@@ -587,7 +587,7 @@ func TestStaffDB_AnUnknownIdIsARefusalNotAFailure(t *testing.T) {
 		t.Errorf("Person returned %v, want ErrUnknownEmployee", err)
 	}
 	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{
-		TenantID: f.tenantID, EmployeeID: ghost, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: ghost, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID),
 	}); !errors.Is(err, ErrUnknownEmployee) {
 		t.Errorf("Deactivate returned %v, want ErrUnknownEmployee", err)
 	}

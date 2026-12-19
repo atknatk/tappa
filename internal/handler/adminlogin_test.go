@@ -738,6 +738,8 @@ type fakeStaff struct {
 	added         *tenant.Person
 	lookups       []uuid.UUID
 	deactivations []tenant.DeactivateCommand
+	unarchives    []tenant.UnarchiveCommand
+	unarchiveErr  error
 	moves         []tenant.MoveCommand
 	adds          []tenant.AddCommand
 
@@ -889,6 +891,16 @@ func (f *fakeStaff) Deactivate(_ context.Context, c tenant.DeactivateCommand) (t
 		return tenant.Person{}, f.deactivateErr
 	}
 	return tenant.Person{ID: c.EmployeeID, Name: "Maria Borg", Status: ledger.StatusDeactivated}, nil
+}
+
+func (f *fakeStaff) Unarchive(_ context.Context, c tenant.UnarchiveCommand) (tenant.Unarchived, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.unarchives = append(f.unarchives, c)
+	if f.unarchiveErr != nil {
+		return tenant.Unarchived{}, f.unarchiveErr
+	}
+	return tenant.Unarchived{}, nil
 }
 
 // SignOutPhones records the command (T59) and answers the configured refusal, or

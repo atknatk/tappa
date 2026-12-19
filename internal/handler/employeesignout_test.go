@@ -362,7 +362,9 @@ var confirmValueRE = regexp.MustCompile(`(name="` + confirmField + `" value=")[^
 // panel screens are new; the landing's text changed with them (2026-11-09). Each golden was written
 // from this render. TAPPA_WRITE_SIGNOUT_GOLDEN=1 writes only files that do not exist and then
 // fails: replacing a golden means deleting it first. The confirmation value carries its mint time,
-// so it is masked and its presence asserted.
+// so it is masked and its presence asserted. M17-07 (2026-12-15) edited the seven card goldens by one
+// substitution and nothing else: the deactivation offer's "Asks first. It cannot be undone afterwards."
+// became "Asks first, and asks for their last working day." (an archive can be undone, ADR 0052 K3).
 func TestEmployeeSignOut_TheScreensAreTheGolden(t *testing.T) {
 	employeeID := uuid.MustParse("6a1b0f4e-0d55-4f5e-9a51-1c2d3e4f5a6b")
 	screens := map[string]string{}

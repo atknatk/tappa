@@ -61,7 +61,7 @@ func TestStaffDB_ADeletionRequestSignsOutAndTellsTheEmployer(t *testing.T) {
 func TestStaffDB_ADeactivatedPersonsDeletionRequestRevokesNothing(t *testing.T) {
 	f := newStaffFixture(t)
 	f.seedSessions(t, f.tenantID, f.employeeID, 1)
-	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := f.staff.RequestDeletion(context.Background(), DeletionRequest{TenantID: f.tenantID, EmployeeID: f.employeeID, AppDeviceID: uuid.New()})
@@ -81,7 +81,7 @@ func TestStaffDB_ADeactivatedPersonsDeletionRequestRevokesNothing(t *testing.T) 
 // row. The card reads "nothing was signed out" from the row (not from the status now).
 func TestStaffDB_ADeactivatedPersonsRepeatWritesNothing(t *testing.T) {
 	f := newStaffFixture(t)
-	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatal(err)
 	}
 	req := DeletionRequest{TenantID: f.tenantID, EmployeeID: f.employeeID, AppDeviceID: uuid.New()}
@@ -101,8 +101,10 @@ func TestStaffDB_ADeactivatedPersonsRepeatWritesNothing(t *testing.T) {
 		t.Fatalf("summary %+v %v, want the request read as deactivated and nothing signed out", sum, err)
 	}
 	// CONTROL: an ACTIVE person's request is not a repeat, whatever came before (here: the same
-	// person's deactivated request, reactivated since).
-	f.exec(t, f.tenantID, `UPDATE employees SET status = 'active', deactivated_at = NULL WHERE tenant_id = $1 AND id = $2`, f.tenantID, f.employeeID)
+	// person's deactivated request, reactivated since). Since M17-07 the way back is 'invited' and then an
+	// activation (00137 refuses any other exit from 'deactivated'), so the reactivation is the two writes.
+	f.exec(t, f.tenantID, `UPDATE employees SET status = 'invited', deactivated_at = NULL WHERE tenant_id = $1 AND id = $2`, f.tenantID, f.employeeID)
+	f.exec(t, f.tenantID, `UPDATE employees SET status = 'active' WHERE tenant_id = $1 AND id = $2`, f.tenantID, f.employeeID)
 	again, err := f.staff.RequestDeletion(context.Background(), req)
 	if err != nil || again.Repeat || again.Deactivated {
 		t.Fatalf("an active person's request = %+v %v, want a written one", again, err)
@@ -120,7 +122,7 @@ func TestStaffDB_ADeactivatedPersonsRepeatWritesNothing(t *testing.T) {
 func TestStaffDB_ConcurrentDeactivatedRequestsWriteOneRow(t *testing.T) {
 	f := newStaffFixture(t)
 	f.staff.afterDeletionChecked = func(context.Context) { time.Sleep(300 * time.Millisecond) }
-	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatal(err)
 	}
 	const n = 8

@@ -102,6 +102,16 @@ templ AdminEmployees(v EmployeesView) {
 									Invitation part of their card below.
 								</p>
 							}
+						case "unarchived":
+							// M17-07 -- shown only beside a person the same request read as 'invited'
+							// (confirmedRosterAction). The next step is named: without a new link they cannot tap.
+							if v.Actions != nil {
+								<p>{ v.Actions.Name } is back on the roster. Their old phones are signed out and their old activation links no longer work.</p>
+								<p class="mt-1">
+									To record time again they need a new activation link: send one from the
+									Invitation part of their card below.
+								</p>
+							}
 						default:
 							if v.Actions != nil {
 								<p>{ movedLine(v.Actions) }</p>
@@ -164,6 +174,34 @@ templ AdminEmployees(v EmployeesView) {
 							<p>
 								Nothing was changed. This person is linked to your own sign-in, so the business
 								owner deactivates them.
+							</p>
+						// M17-07: the archive's last working day and the unarchive's refusals. Nothing was
+						// changed in any of them.
+						case "bad-termination-date":
+							<p>Nothing was changed. The last working day has to be a date, written as year-month-day.</p>
+						case "termination-in-future":
+							<p>Nothing was changed. The last working day can be today or earlier, not later: deactivating stops their taps now.</p>
+						case "termination-before-hire":
+							<p>Nothing was changed. The last working day cannot be before the day they were hired.</p>
+						case "unarchive-confirm-required":
+							<p>Nothing was changed. Bringing somebody back needs the warning screen first, and this one either was not used or was left open too long.</p>
+							<p class="mt-1">Open the person again and read the warning; the button appears under it.</p>
+						case "not-archived":
+							<p>They are not deactivated, so there was nobody to bring back and nothing was recorded.</p>
+						case "unarchive-external-ref":
+							<p>
+								Nothing was changed. Your connected system manages this person, so they come back
+								through it: add them again there.
+							</p>
+						case "unarchive-email-taken":
+							<p>
+								Nothing was changed. Somebody else in this business uses their email address now.
+								Change or remove one of the two addresses, then bring them back.
+							</p>
+						case "unarchive-external-ref-taken":
+							<p>
+								Nothing was changed. Somebody else in this business has their external ref now,
+								so they cannot come back under it.
 							</p>
 						case "unknown-placement":
 							// 🔴 TWO CAUSES, ONE SENTENCE, AND BOTH ARE NAMED. The statement
@@ -449,6 +487,8 @@ func doneRosterHeading(done string) string {
 		return "External ref on file"
 	case "signed-out":
 		return "Signed out"
+	case "unarchived":
+		return "Brought back"
 	default:
 		return "Where they work now"
 	}
@@ -515,6 +555,18 @@ func problemRosterHeading(problem string) string {
 		return "Already deactivated"
 	case "own-linked-row":
 		return "Only the owner can do that"
+	case "bad-termination-date", "termination-in-future", "termination-before-hire":
+		return "That last working day does not fit"
+	case "unarchive-confirm-required":
+		return "Bringing them back was not confirmed"
+	case "not-archived":
+		return "Nobody to bring back"
+	case "unarchive-external-ref":
+		return "Your connected system manages them"
+	case "unarchive-email-taken":
+		return "Their address is taken"
+	case "unarchive-external-ref-taken":
+		return "Their external ref is taken"
 	case "unknown-placement":
 		return "That placement does not fit"
 	case "no-change":

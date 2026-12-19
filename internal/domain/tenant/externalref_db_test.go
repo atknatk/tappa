@@ -103,7 +103,7 @@ func TestStaffDB_ExternalRefIsBoundTrailedAndRefusedByName(t *testing.T) {
 	if _, err := f.staff.ChangeExternalRef(ctx, cmd(colleague, ref)); !errors.Is(err, ErrExternalRefTaken) {
 		t.Errorf("a live colleague's ref answered %v, want ErrExternalRefTaken", err)
 	}
-	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatalf("deactivate the holder: %v", err)
 	}
 	if _, err := f.staff.ChangeExternalRef(ctx, cmd(colleague, ref)); err != nil {
@@ -163,7 +163,7 @@ func TestStaffDB_AnAddressLeftByADeactivatedPersonIsFree(t *testing.T) {
 	if _, err := f.staff.ChangeEmail(ctx, EmailCommand{TenantID: f.tenantID, EmployeeID: other, ActorID: f.actorID, Email: address}); !errors.Is(err, ErrEmailTaken) {
 		t.Errorf("changing to a LIVE colleague's address answered %v, want ErrEmailTaken", err)
 	}
-	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatal(err)
 	}
 	rehired, err := add("Maria Borg", address)

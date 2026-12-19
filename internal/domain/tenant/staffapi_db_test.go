@@ -133,7 +133,7 @@ func TestDeactivationBudget_ComesFromTheDatabase(t *testing.T) {
 		}
 	}
 	// An administrator's deactivation in the panel: not the key's.
-	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := f.del(f.staff, f.tenantID, key, refs[budget], budget)

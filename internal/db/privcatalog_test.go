@@ -285,7 +285,10 @@ SELECT line FROM (
 // manual record's check (tappa_check_manual_transaction); 00133 redefines tappa_check_transaction_review and
 // tappa_check_punch_claim_decision with CREATE OR REPLACE and REVOKEs them again (their lines do not move);
 // 00135 -- M17-51, ADR 0037 T148-4 -- adds the link's INVOKER owner arm (employees_the_link_needs_an_owner,
-// execute=-)
+// execute=-); 00137 -- M17-07, ADR 0052 K3 -- adds the archive's INVOKER safety net on employees
+// (employees_archive_safety_net, execute=-), and no grant moves; 00139 -- M17-07, user decision 2026-12-19 -- adds
+// employees.returned_at (tappa_app's table-level grant covers it) and its INVOKER guard
+// (employees_keep_the_returned_mark, execute=-); 00140 gives tappa_opdefiner SELECT on that one column
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -388,7 +391,7 @@ column employee_unit_assignments tappa_app INSERT tenant_id,employee_id,location
 column employee_unit_assignments tappa_app SELECT id,tenant_id,employee_id,location_id,department_id,effective_from,source,created_by,created_at
 column employees tappa_feedwriter SELECT id,tenant_id,external_ref,employee_code
 column employees tappa_holdingdefiner SELECT id,tenant_id,full_name,status,external_ref,employee_code,first_name,last_name,updated_at
-column employees tappa_opdefiner SELECT tenant_id,status,activated_at,deactivated_at
+column employees tappa_opdefiner SELECT tenant_id,status,activated_at,deactivated_at,returned_at
 column employment_type_labels tappa_app INSERT tenant_id,employment_type,label
 column employment_type_labels tappa_app SELECT tenant_id,employment_type,label
 column employment_type_labels tappa_app UPDATE label
@@ -522,7 +525,9 @@ function app_devices_revocation_is_one_way() owner=tappa_owner definer=false exe
 function app_request_nonces_consumption_is_one_way() owner=tappa_owner definer=false execute=-
 function employee_pay_periods_belt_the_own_card() owner=tappa_owner definer=false execute=-
 function employee_unit_assignments_name_the_actor() owner=tappa_owner definer=false execute=-
+function employees_archive_safety_net() owner=tappa_owner definer=false execute=-
 function employees_belt_the_own_card() owner=tappa_owner definer=false execute=-
+function employees_keep_the_returned_mark() owner=tappa_owner definer=false execute=-
 function employees_record_the_manager_link() owner=tappa_owner definer=false execute=-
 function employees_the_link_needs_an_owner() owner=tappa_owner definer=false execute=-
 function feed_open_counter() owner=tappa_feedwriter definer=true execute=tappa_feedwriter

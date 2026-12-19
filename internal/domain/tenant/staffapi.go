@@ -698,7 +698,7 @@ func (s *Staff) changeAPIEmployee(ctx context.Context, tx pgx.Tx, q *store.Queri
 		queued := false
 		switch {
 		case in.email == nil || !c.Active:
-			if err := q.DeleteInviteRequest(ctx, store.DeleteInviteRequestParams{TenantID: c.TenantID, EmployeeID: id}); err != nil {
+			if _, err := q.DeleteInviteRequest(ctx, store.DeleteInviteRequestParams{TenantID: c.TenantID, EmployeeID: id}); err != nil {
 				return out, fmt.Errorf("tenant: put employee: unqueue: %w", err)
 			}
 		case locked.ActivatedAt == nil && locked.Status == statusInvited:
@@ -780,7 +780,7 @@ func (s *Staff) deactivateAPIEmployee(ctx context.Context, tx pgx.Tx, q *store.Q
 		return fmt.Errorf("tenant: deactivate: %w", err)
 	}
 	// Nothing is left to send to somebody whose taps are refused from now on.
-	if err := q.DeleteInviteRequest(ctx, store.DeleteInviteRequestParams{TenantID: tenantID, EmployeeID: id}); err != nil {
+	if _, err := q.DeleteInviteRequest(ctx, store.DeleteInviteRequestParams{TenantID: tenantID, EmployeeID: id}); err != nil {
 		return fmt.Errorf("tenant: deactivate: unqueue: %w", err)
 	}
 	return s.recordAPI(ctx, tx, tenantID, keyID, ActionEmployeeDeactivated, id, apiDeactivatedDetail{

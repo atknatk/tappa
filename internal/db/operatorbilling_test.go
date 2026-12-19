@@ -1604,6 +1604,7 @@ func TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure(t *testing.T) {
 	boundary := map[uuid.UUID]time.Time{}
 	frozenCharge := map[uuid.UUID]time.Time{}
 	planChanged := map[uuid.UUID]opBillingFixture{}
+	returned := map[uuid.UUID]opBillingFixture{}
 	for _, zone := range []string{opZoneMalta, opZoneEast, opZoneWest} {
 		f := opBillingTenant(t, ctx, tx, "op12 founding "+zone+" "+opToken(t), zone, "founding", "1.10", 5)
 		from1, to1 := opMonthBounds(t, ctx, tx, f.month(1), zone)
@@ -1636,6 +1637,32 @@ func TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure(t *testing.T) {
 		opHire(t, ctx, tx, s, "left at a boundary", "deactivated", &in, &at6)
 		opHire(t, ctx, tx, s, "left a microsecond later", "deactivated", &in, &after6)
 		opHire(t, ctx, tx, s, "status without its stamp", "deactivated", &in, nil)
+		// M17-07 (00138): three people brought back from the archive, stamps kept -- two who worked until a
+		// microsecond into month(6) (one invited again, one active again), one who never activated. Both paths count
+		// the first two through month(6), and all three as unstamped -- the operator's signal for the archive ->
+		// unarchive lever (user decision 2026-12-19; asserted below, and the field-by-field agreement holds the
+		// operator's unstamped count to the panel's). These three are inserted in their returned shape, without
+		// 00139's mark: they disagree with their stamps and are unstamped by that alone.
+		opHire(t, ctx, tx, s, "came back, invited", "invited", &in, &after6)
+		opHire(t, ctx, tx, s, "came back, active again", "active", &in, &after6)
+		opHire(t, ctx, tx, s, "came back, never activated", "invited", nil, &at6)
+		// ... and one who came back and was ARCHIVED AGAIN (M17-07 security round 2; user decision 2026-12-19,
+		// "Kalıcı işaret"): unarchive (UnarchiveEmployee's assignments, 00139's mark), activate, archive. Both stamps
+		// are COALESCE'd, so the row agrees again; only the mark keeps it in the two unstamped counts.
+		opHire(t, ctx, tx, s, "came back and left again", "deactivated", &in, &after6)
+		for _, step := range []string{
+			`UPDATE employees SET status = 'invited', termination_date = NULL, returned_at = COALESCE(returned_at, now())
+			  WHERE tenant_id = $1 AND full_name = 'op12 came back and left again'`,
+			`UPDATE employees SET status = 'active', activated_at = COALESCE(activated_at, now())
+			  WHERE tenant_id = $1 AND full_name = 'op12 came back and left again'`,
+			`UPDATE employees SET status = 'deactivated', deactivated_at = COALESCE(deactivated_at, now())
+			  WHERE tenant_id = $1 AND full_name = 'op12 came back and left again'`,
+		} {
+			if _, err := tx.Exec(ctx, step, s.id); err != nil {
+				t.Fatalf("the second archive's path at %s: %v", s.name, err)
+			}
+		}
+		returned[s.id] = s
 		reads = append(reads, read{s, 1}, read{s, 2})
 
 		// T27 (00097/00098): a PLAN CHANGE. Founding from signup, standard from ten days into its
@@ -1733,6 +1760,16 @@ func TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure(t *testing.T) {
 				if !opIntEq(m.EmployeeCount, 4) || !opIntEq(m.UnstampedEmployees, 1) || m.Frozen {
 					t.Errorf("%s: the boundary month counts %s (unstamped %s, frozen %v); the construction says 4 and 1, live -- the fixture does not straddle the boundary it was built to",
 						label, opDeref(m.EmployeeCount), opDeref(m.UnstampedEmployees), m.Frozen)
+				}
+			}
+			if rf, ok := returned[r.f.id]; ok {
+				// month(6): all along, left a microsecond later and the three returned who worked into it -> 5; month(5):
+				// all along -> 1. Unstamped: "status without its stamp", the three returned and the re-archived one (by
+				// its mark alone), in every month.
+				want := map[string]int32{rf.month(6).Format("2006-01"): 5, rf.month(5).Format("2006-01"): 1}
+				if n, ok := want[m.Month.Time.Format("2006-01")]; ok && (!opIntEq(m.EmployeeCount, n) || !opIntEq(m.UnstampedEmployees, 5)) {
+					t.Errorf("%s: counts %s (unstamped %s); want %d (5) -- a returned person keeps the months they worked and the operator sees them as unstamped, also after a second archive",
+						label, opDeref(m.EmployeeCount), opDeref(m.UnstampedEmployees), n)
 				}
 			}
 			if want, ok := frozenCharge[r.f.id]; ok && m.Month.Time.Equal(want) {

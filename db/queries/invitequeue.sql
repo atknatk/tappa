@@ -46,9 +46,12 @@ SET lease_until = NULL,
     attempts    = 0
 WHERE invite_requests.tenant_id = @tenant_id;
 
--- name: DeleteInviteRequest :exec
+-- name: DeleteInviteRequest :execrows
 -- Takes the employee out of the queue whatever its lease: they were deactivated, or their
--- address was removed -- nothing is left to send.
+-- address was removed -- nothing is left to send. Since M17-07 also unarchived: a request
+-- queued before the archive (deferred by a limit or a closed API, up to its 72 hours) would
+-- mint and mail a link the moment the person reads 'invited' again -- an old bond (ADR 0052 K3
+-- #3a); the unarchive's trail counts the rows (0 or 1).
 DELETE FROM invite_requests
 WHERE tenant_id = @tenant_id
   AND employee_id = @employee_id;

@@ -253,6 +253,10 @@ var opAtVersionSkips = map[int]string{
 		"object; its Down takes ACCESS EXCLUSIVE on transactions and refuses while an employee row is linked",
 	135: "the manager link's owner arm on employees (M17-51) -- no operator object; its Down drops the trigger and its " +
 		"function, a strong lock on employees, which no holding or operator Down walk takes first",
+	137: "the archive's safety net on employees (M17-07) -- no operator object; its Down drops the trigger and its " +
+		"function, a strong lock on employees, which no holding or operator Down walk takes first",
+	139: "the returned mark on employees (M17-07) -- no operator object (00140 is the operator read's half and IS " +
+		"walked); its Down locks employees, drops a column and refuses while a row carries a mark",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

@@ -353,24 +353,27 @@ func (q *Queries) CreateEmployeeFromAPI(ctx context.Context, arg CreateEmployeeF
 
 const deactivateEmployee = `-- name: DeactivateEmployee :one
 UPDATE employees
-SET status         = 'deactivated',
-    deactivated_at = COALESCE(deactivated_at, now())
-WHERE tenant_id = $1
-  AND id = $2
+SET status           = 'deactivated',
+    deactivated_at   = COALESCE(deactivated_at, now()),
+    termination_date = COALESCE($1::date, termination_date)
+WHERE tenant_id = $2
+  AND id = $3
   AND status <> 'deactivated'
-RETURNING id, full_name, status, deactivated_at
+RETURNING id, full_name, status, deactivated_at, termination_date
 `
 
 type DeactivateEmployeeParams struct {
-	TenantID uuid.UUID
-	ID       uuid.UUID
+	TerminationDate pgtype.Date
+	TenantID        uuid.UUID
+	ID              uuid.UUID
 }
 
 type DeactivateEmployeeRow struct {
-	ID            uuid.UUID
-	FullName      string
-	Status        string
-	DeactivatedAt *time.Time
+	ID              uuid.UUID
+	FullName        string
+	Status          string
+	DeactivatedAt   *time.Time
+	TerminationDate pgtype.Date
 }
 
 // Ends somebody's employment as far as this product is concerned (M6-05 phase B):
@@ -391,14 +394,14 @@ type DeactivateEmployeeRow struct {
 // exists to avoid. revoked_at stays what it was built for: a lost or stolen phone,
 // and the second-activation replacement.
 //
-// 🔴 THERE IS NO REACTIVATE STATEMENT, AND THE ABSENCE IS THE DECISION. Bringing
-// somebody back is not a lifecycle transition this product performs: the invite
-// path refuses a deactivated employee by design (invites.sql: re-activating through
-// an invite would be a privilege-escalation path around the manager-only
-// deactivation), so adding a bare status flip here would open exactly that door
-// from the other side. What a manager can do inside the product after this
-// statement runs is nothing; docs/adr/0010 records that, its cost, and the two ways
-// out that were considered.
+// 🔴 THERE IS NO REACTIVATE STATEMENT, AND THE ABSENCE IS STILL THE DECISION -- WHAT
+// CHANGED IN M17-07 IS THE WAY BACK, NOT THE DOOR. The invite path refuses a deactivated
+// employee by design (invites.sql: re-activating through an invite would be a
+// privilege-escalation path around the manager-only deactivation), and that stays.
+// Bringing somebody back is UnarchiveEmployee below: head office's two-step act
+// (ADR 0052 K3, user decision 2026-12-09), to 'invited' and never to 'active', in one
+// transaction that revokes every old bond first. Only after it can an invitation be
+// spent. docs/adr/0010's M17-07 note records how its §2 changed.
 //
 // THE STATUS TEST IS IN THE WHERE, so a second press writes nothing and the caller
 // sees zero rows rather than a second stamp. COALESCE keeps the FIRST
@@ -409,14 +412,24 @@ type DeactivateEmployeeRow struct {
 //
 // TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A
 // foreign id matches nothing, so this cannot end another tenant's employment.
+//
+// THE TERMINATION DATE (M17-07, ADR 0052 K3, HR-REF §1.2.3): the archive is this
+// statement plus the last working day. The panel passes the date its form chose (a
+// given day, or today in the business's zone) and NAMES THE COLUMN: a BEFORE UPDATE OF
+// trigger runs only for the columns in the SET list, so 00132's self-card belt sees a
+// termination date only when this statement writes it (the M17-49 hand-off). The /v1
+// deactivation passes NULL: COALESCE keeps the column as it is and 00137's safety net
+// stamps today in the business's zone. Either way a row that enters 'deactivated'
+// leaves this statement with a date.
 func (q *Queries) DeactivateEmployee(ctx context.Context, arg DeactivateEmployeeParams) (DeactivateEmployeeRow, error) {
-	row := q.db.QueryRow(ctx, deactivateEmployee, arg.TenantID, arg.ID)
+	row := q.db.QueryRow(ctx, deactivateEmployee, arg.TerminationDate, arg.TenantID, arg.ID)
 	var i DeactivateEmployeeRow
 	err := row.Scan(
 		&i.ID,
 		&i.FullName,
 		&i.Status,
 		&i.DeactivatedAt,
+		&i.TerminationDate,
 	)
 	return i, err
 }
@@ -640,33 +653,41 @@ type GetEmployeeActivationContextRow struct {
 //
 // 🔴 THE GREPPABILITY THE OLD SENTENCE RELIED ON IS KEPT BY COUNTING RATHER THAN BY
 // ABSENCE. invites.sql said `UPDATE employees` appears once in the whole directory.
-// It now appears three times, and a reader can list them:
+// It appeared three times when this list was first written; it now appears TEN times
+// (measured 2026-12-15, M17-07 -- the list had fallen behind by three: the card, the
+// day cutoff and the manager link were never added), and a reader can list them:
 //
 //	$ grep -rn '^UPDATE employees' db/queries/
-//	db/queries/employees.sql:...  DeactivateEmployee        status -> 'deactivated'
-//	db/queries/employees.sql:...  MoveEmployee              location_id / department_id
-//	db/queries/employees.sql:...  SetEmployeeEmail          email (M10 EM-6)
-//	db/queries/employees.sql:...  SetEmployeeExternalRef    external_ref (M11 API-1)
-//	db/queries/employees.sql:...  UpdateEmployeeNamesFromAPI  first/last/full name, code (M11 API-6)
-//	db/queries/invites.sql:...    ConsumeInviteAndActivate  status -> 'active'
+//	db/queries/employees.sql:...    DeactivateEmployee          status -> 'deactivated', termination_date (M17-07)
+//	db/queries/employees.sql:...    UnarchiveEmployee           status 'deactivated' -> 'invited' (M17-07)
+//	db/queries/employees.sql:...    MoveEmployee                location_id / department_id
+//	db/queries/employees.sql:...    SetEmployeeEmail            email (M10 EM-6)
+//	db/queries/employees.sql:...    SetEmployeeExternalRef      external_ref (M11 API-1)
+//	db/queries/employees.sql:...    UpdateEmployeeNamesFromAPI  first/last/full name, code (M11 API-6)
+//	db/queries/employees.sql:...    SetEmployeeDayCutoff        day_cutoff (M15-07)
+//	db/queries/employeecard.sql:... SetEmployeeEmployment       the card's employment fields (M17-05)
+//	db/queries/managerlinks.sql:... SetEmployeeManagerLink      admin_user_id (M17-51)
+//	db/queries/invites.sql:...      ConsumeInviteAndActivate    status -> 'active'
 //
 // None of them writes updated_at: migration 00037's trigger owns it (K-21) and moves it
-// only when a column the integration directory shows changes -- so of the six,
-// DeactivateEmployee, SetEmployeeExternalRef, UpdateEmployeeNamesFromAPI (when a value
-// changes) and a FIRST ConsumeInviteAndActivate move it, MoveEmployee and SetEmployeeEmail
-// never do.
+// only when a column the integration directory shows changes (names, code, external_ref,
+// status) -- so DeactivateEmployee, UnarchiveEmployee, SetEmployeeExternalRef,
+// UpdateEmployeeNamesFromAPI (when a value changes) and a FIRST ConsumeInviteAndActivate
+// move it; the others never do.
 //
-// ⚠️ THE ANCHOR IS PART OF THE COMMAND. Without `^` the same grep returns SIX lines:
-// the three statements plus three sentences of prose that name them, one of which is
-// this paragraph. An audit read that as the comment misreporting its own output --
+// ⚠️ THE ANCHOR IS PART OF THE COMMAND. Without `^` it also returns the sentences of
+// prose that name the statements (when this was written, the three statements plus three
+// sentences, one of which was this paragraph). An audit read that as the comment misreporting its own output --
 // the claim ("three statements") was right and the reproduction was not, which is
 // the same defect as a stale number and is corrected the same way: print the command
 // that actually produces the list
 //
-// Each writes a DIFFERENT part of the row and no two of them overlap:
-// deactivation never sets 'active', activation never sets 'deactivated', and the
-// move and address statements do not name status at all. That is the property; the
-// list is how a reader checks it.
+// Each writes a DIFFERENT part of the row and no two of them overlap: deactivation
+// never sets 'active', activation never sets 'deactivated', unarchiving (M17-07) sets
+// only 'invited' and only from 'deactivated', and the other seven do not name status at
+// all. That is the property; the list is how a reader checks it. Since M17-07 the
+// database holds the lifecycle's two edges too: 00137's safety net dates every entry
+// into 'deactivated' and refuses any exit but 'invited'.
 //
 // 🔴 THE CREATION SIDE IS COUNTED THE SAME WAY, and it is a SEPARATE count because
 // an INSERT is a different verb with a different risk. It is the whole of how a row
@@ -687,7 +708,8 @@ type GetEmployeeActivationContextRow struct {
 // generated store could write anything. What this buys is that the generated
 // Querier -- the only database surface a handler may touch (CLAUDE.md section 3) --
 // offers exactly the UPDATEs listed above and no others. There is deliberately NO
-// reactivate query: see DeactivateEmployee.
+// reactivate query (nothing here writes 'active'); the way back from 'deactivated' is
+// UnarchiveEmployee, to 'invited', through a new activation (M17-07, ADR 0052 K3).
 //
 // TENANT SCOPE (CLAUDE.md section 4.5, belt + braces on RLS): every query here
 // carries an explicit tenant_id predicate and runs inside db.(*DB).WithTenant.
@@ -2649,6 +2671,76 @@ func (q *Queries) SetEmployeeExternalRef(ctx context.Context, arg SetEmployeeExt
 	row := q.db.QueryRow(ctx, setEmployeeExternalRef, arg.ExternalRef, arg.TenantID, arg.ID)
 	var i SetEmployeeExternalRefRow
 	err := row.Scan(&i.ID, &i.ExternalRef)
+	return i, err
+}
+
+const unarchiveEmployee = `-- name: UnarchiveEmployee :one
+UPDATE employees
+SET status           = 'invited',
+    termination_date = NULL,
+    returned_at      = COALESCE(returned_at, now())
+WHERE tenant_id = $1
+  AND id = $2
+  AND status = 'deactivated'
+RETURNING id, status
+`
+
+type UnarchiveEmployeeParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type UnarchiveEmployeeRow struct {
+	ID     uuid.UUID
+	Status string
+}
+
+// Brings an archived person back (M17-07, ADR 0052 K3 and its sub-decision #3a, user
+// decision 2026-12-09): status 'deactivated' -> 'invited'. The person comes back through
+// a NEW activation -- this statement does not write 'active' (ConsumeInviteAndActivate
+// stays its only writer, Q59) and 00137's safety net refuses any other way out of
+// 'deactivated'.
+//
+// 🔴 IT IS ONE HALF OF ONE TRANSACTION. tenant.Staff.Unarchive runs it with the
+// employee row locked and, in the same transaction, revokes the person's sessions and
+// app devices, cancels their pending invitations, withdraws the open approval requests
+// of those invitations, deletes a queued invitation request, and writes the
+// employee.unarchived trail row. Run alone it would bring back a person whose old phone
+// and old links still work -- the "old bonds come alive" the sub-decision refuses.
+//
+// WHAT IT CLEARS, AND WHAT IT KEEPS:
+//
+//	termination_date  cleared: the archive's date (ADR 0052 K3; 00137 clears it too --
+//	                  the column is named so 00132's belt sees the change: a linked
+//	                  manager may not unarchive their own row).
+//	activated_at,     KEPT (user decision 2026-12-17, option 1; 00138). They are the
+//	deactivated_at    billing stamps, and their one writer stays COALESCE(..., now())
+//	                  (the pricing page's fact): cleared, every unfrozen month the
+//	                  person worked would stop counting them. Kept, the row describes its
+//	                  FIRST period, and 00138 bills the returned shape (deactivated_at
+//	                  set, status 'invited' -- or 'active' after the new activation,
+//	                  whose COALESCE keeps activated_at) over [activated_at,
+//	                  deactivated_at). It STAYS counted as unstamped (user decision
+//	                  2026-12-19): that is the operator's view of the lever -- an
+//	                  owner can stop billing for staff by archive -> unarchive. NAMED
+//	                  COST: the new working period is not billed until a lifecycle
+//	                  events table exists (docs/backlog.md T328) -- toward the customer.
+//	returned_at       WRITTEN ONCE (user decision 2026-12-19, "Kalıcı işaret"; 00139):
+//	                  COALESCE keeps the FIRST return's instant, and 00139's trigger
+//	                  refuses any other writer, any change and any clearing. Archived
+//	                  again, the stamps agree once more (both COALESCE) -- the mark is
+//	                  what keeps the person in unstamped_employees (billing.sql's two
+//	                  counts, 00140's operator read) for good, until T328.
+//
+// NO external_ref PREDICATE: the domain refuses an integration-managed row before this
+// runs (#3b, the row locked), and employees_tenant_external_ref_key's 23505 is the belt,
+// recognised by name. The address's twin, employees_tenant_email_key (K-24), refuses a
+// person whose address another live row holds now. No row: the person is not archived
+// (any more) -- a second press.
+func (q *Queries) UnarchiveEmployee(ctx context.Context, arg UnarchiveEmployeeParams) (UnarchiveEmployeeRow, error) {
+	row := q.db.QueryRow(ctx, unarchiveEmployee, arg.TenantID, arg.ID)
+	var i UnarchiveEmployeeRow
+	err := row.Scan(&i.ID, &i.Status)
 	return i, err
 }
 

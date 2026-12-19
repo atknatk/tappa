@@ -263,7 +263,7 @@ func TestManagerLinkDB_TheCarryFollowsTheNewestDeactivatedRow(t *testing.T) {
 	if err := f.mlSetLink(f.actorID, p.ID, a); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: p.ID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: p.ID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatal(err)
 	}
 	mlIs(t, carried(e1, manager, "the panel's path"), a, "a manager re-adds the address of a deactivated linked row")
@@ -336,7 +336,7 @@ func TestManagerLinkDB_TheAPIDoesNotCarry(t *testing.T) {
 		t.Fatalf("PREMISE: the API did not open a row: %+v", res)
 	}
 	mlIs(t, f.mlLinkedTo(t, res.Employee.ID), uuid.Nil, "the API's row")
-	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: res.Employee.ID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: res.Employee.ID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Fatal(err)
 	}
 	p, err := f.mlAdd(t, f.actorID, email)
@@ -360,7 +360,7 @@ func TestManagerLinkDB_TheTwoRemediesOfSection6(t *testing.T) {
 	if err := f.mlSetLink(f.actorID, f.employeeID, m); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: m}); !errors.Is(err, ErrOwnLinkedRow) {
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: m, Actor: newTestCardActor(f.tenantID, m)}); !errors.Is(err, ErrOwnLinkedRow) {
 		t.Fatalf("the linked manager deactivates their own row: %v, want ErrOwnLinkedRow", err)
 	}
 	if got := f.statusOf(t, f.tenantID, f.employeeID); got == statusDeactivated {
@@ -387,7 +387,7 @@ func TestManagerLinkDB_TheTwoRemediesOfSection6(t *testing.T) {
 	}
 
 	// CONTROL: another manager deactivates m's linked row -- not their own -- and the owner could too.
-	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: other}); err != nil {
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: other, Actor: newTestCardActor(f.tenantID, other)}); err != nil {
 		t.Errorf("CONTROL: another manager deactivates the linked row: %v", err)
 	}
 	if _, err := f.mlAdd(t, f.actorID, adminEmail); err != nil {
@@ -402,7 +402,7 @@ func TestManagerLinkDB_TheTwoRemediesOfSection6(t *testing.T) {
 	if err := f.mlSetLink(f.actorID, own.ID, f.actorID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: own.ID, ActorID: f.actorID}); err != nil {
+	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{TenantID: f.tenantID, EmployeeID: own.ID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID)}); err != nil {
 		t.Errorf("the owner deactivates their own linked row: %v", err)
 	}
 }

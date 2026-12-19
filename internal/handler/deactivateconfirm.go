@@ -282,6 +282,13 @@ const (
 	// same person, by the admin who confirmed it, with its own trail row). It cannot reach anybody
 	// else: the value is bound to this person and this panel session.
 	confirmActionSignOutPhones = "employee.sign_out_phones"
+	// THE WAY BACK FROM AN ARCHIVE (M17-07, ADR 0052 K3): bringing an archived person back signs their phones
+	// out, cancels their old links and needs a new activation -- the warning says so before the button, through
+	// this same gate (the card: "onay deaktivasyonla aynı sunucu kapısından geçer"). Its subject is the employee
+	// id. A replayed value is bounded the way deactivation's is: UnarchiveEmployee matches only an archived
+	// row, so a second spend writes nothing and is answered "not-archived" -- unless the person was archived
+	// AGAIN within the TTL, by somebody, and then the same head-office admin brings them back again.
+	confirmActionUnarchive = "employee.unarchive"
 )
 
 // adminConfirmTTL is how long a rendered warning stays spendable.

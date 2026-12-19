@@ -3705,6 +3705,10 @@ numara yazılmaz.
   **`CancelPendingPasswordInvitesForEmployee`** (yeni sorgu, `origin = 'password'`) *[A2-A18]*; `personNotices` *"password set"*. Kabuk M16-54'ünkü.
 - **Ingress:** `40-ingress.yaml`'ın `tappa-panel` kuralına `/staff`; pin testi; Faz H deploy'u uygular (ayrı onay yok).
 - **Log:** `password` `R7_TRIGGERS`'ta, `e_?mail` R7M'de; R7A'ya `e_?mail` — eşik bugünkü ağaçta 0 yeni isabet, > 5 ise durulur.
+- **M17-07'den devir (2026-12-15).** Arşivden çıkarma (`tenant.Staff.Unarchive`, `internal/domain/tenant/unarchive.go`) kişinin bağlarını tek işlemde
+  iptal eder (ADR 0052 K3, #3a). Parola tabloları o kart yazılırken `main`'de değildi; bu kart onları getirdiğinde `unarchiveOnce`'a aynı işlemde kişinin
+  `employee_passwords` satırını silen ve canlı `employee_password_links` satırlarına `revoked_at` yazan adımı ekler, `unarchiveDetail`'e iki sayıyı koyar ve
+  testle ölçer: arşivden çıkarılan kişinin eski parolası ve canlı linki giriş açmıyor (M17-07'nin kabul kriteri; ADR 0010'un M17-07 notu).
 
 *Testler.* [H51-a] RLS (iki tablo, filtresiz). [H51-b] Tek cevap ve bant. [H51-c] Eşleşmeyen adres. [H51-d] Canlı link varken hiçbir şey. [H51-e] GET
 tüketmez; GET cevabı `Referrer-Policy: no-referrer` ve `Location`'da token yok. [H51-f] Deaktive / askı / ayar kapalı / env dışı / yönetici adresi /

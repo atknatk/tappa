@@ -134,7 +134,7 @@ func routeScopes() map[string]scopeClass {
 		panelBranchHref,      // choosing one's branch in the header (a preference, inside the scope)
 	)
 	add(scopeHeadOffice, post,
-		employeeDeactivateHref, employeeMoveHref, employeeEmailHref, employeeExternalRefHref,
+		employeeDeactivateHref, employeeUnarchiveHref, employeeMoveHref, employeeEmailHref, employeeExternalRefHref,
 		venueSaveHref, venueExternalRefHref, departmentSaveHref, venueDeleteHref, departmentDeleteHref,
 		plaqueMountHref, plaqueReplaceHref, plaqueUnmountHref,
 		liveQRCreateHref, liveQRRevokeHref,

@@ -210,6 +210,9 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// (Adding a person and re-inviting one are in the sibling group at the end of
 		// this function: a suspension does not stop them — ADR 0025 §3.)
 		r.Post(employeeDeactivateHref, a.employeeDeactivate)
+		// M17-07: bringing an archived person back WIDENS who can tap as somebody, so a suspension stops it
+		// (ADR 0025 §3's exception list is not widened).
+		r.Post(employeeUnarchiveHref, a.employeeUnarchive)
 		// THE PHONE APPROVAL (M16-23, employeeapproval.go): both roles, one way, and stopped by a
 		// suspension -- ADR 0025 §3's exception list names no approval.
 		r.Post(employeeApprovalHref, a.employeeApproval)

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -146,6 +147,58 @@ func redefinedLater(later map[string]string, name string) string {
 	return ""
 }
 
+// returnedPersonMigration is the one later migration allowed to redefine tappa_employee_is_billable (M17-07).
+const returnedPersonMigration = "00138_bill_a_returned_person_over_their_first_period.sql"
+
+// The returned person's agreement, as 00138 writes it into 00016's first conjunct (spacing normalised).
+const (
+	billableAgreement00016 = "SELECT public.tappa_employee_lifecycle_status(p_activated_at, p_deactivated_at) = p_status AND p_activated_at IS NOT NULL"
+	billableAgreement00138 = "SELECT (public.tappa_employee_lifecycle_status(p_activated_at, p_deactivated_at) = p_status " +
+		"OR (p_deactivated_at IS NOT NULL AND (p_status = 'invited' OR (p_status = 'active' AND p_activated_at IS NOT NULL)))) " +
+		"AND p_activated_at IS NOT NULL"
+)
+
+// returnedPersonWidening says why up's tappa_employee_is_billable is not fn16 with the returned person's agreement
+// and nothing else, or "".
+func returnedPersonWidening(fn16, up string) string {
+	norm := func(x string) string {
+		return strings.Join(strings.Fields(sqlLineCommentRE.ReplaceAllString(x, "")), " ")
+	}
+	at := strings.Index(up, "CREATE OR REPLACE FUNCTION public.tappa_employee_is_billable(")
+	if at < 0 {
+		return "does not redefine tappa_employee_is_billable in the one form this derivation reads"
+	}
+	end := strings.Index(up[at:], "$$;")
+	if end < 0 {
+		return "redefines tappa_employee_is_billable without a closing $$;"
+	}
+	want := norm(strings.Replace(fn16, "CREATE FUNCTION tappa_employee_is_billable(",
+		"CREATE OR REPLACE FUNCTION public.tappa_employee_is_billable(", 1))
+	if !strings.Contains(want, billableAgreement00016) {
+		return "00016's first conjunct is not the one the returned person's agreement widens"
+	}
+	want = strings.Replace(want, billableAgreement00016, billableAgreement00138, 1)
+	if norm(up[at:at+end+3]) != want {
+		return "redefines tappa_employee_is_billable with more than the returned person's agreement (deactivated_at " +
+			"set, status invited -- or active with activated_at); re-read the rule there"
+	}
+	return ""
+}
+
+// redefinitionsLater names every later migration that redefines (or drops) the SQL function name, sorted.
+func redefinitionsLater(later map[string]string, name string) []string {
+	re := regexp.MustCompile(`(?i)(?:CREATE\s+OR\s+REPLACE\s+FUNCTION|DROP\s+FUNCTION(?:\s+IF\s+EXISTS)?)\s+(?:public\.)?` +
+		regexp.QuoteMeta(name) + `\b`)
+	var out []string
+	for file, src := range later {
+		if re.MatchString(gooseUp(src)) {
+			out = append(out, file)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // The shapes the derivations read.
 var (
 	billableCallRE   = regexp.MustCompile(`tappa_employee_is_billable\(\s*e\.status,\s*e\.activated_at,\s*e\.deactivated_at,\s*b\.from_at,\s*b\.to_at\)`)
@@ -175,8 +228,16 @@ func billableViolation(s billingFactSources) string {
 				"the month\" and \"somebody who never finished activation is not counted\" are not its rule"
 		}
 	}
-	if file := redefinedLater(s.Later, "tappa_employee_is_billable"); file != "" {
-		return file + " redefines tappa_employee_is_billable after 00016; re-read the rule there"
+	// M17-07 (user decision 2026-12-17, option 1): ONE later migration may redefine the rule, and only by the
+	// returned person's agreement -- its body must be 00016's with that one widening, comments and spacing aside.
+	// Every other redefinition is read again by a person, as before.
+	for _, file := range redefinitionsLater(s.Later, "tappa_employee_is_billable") {
+		if file != returnedPersonMigration {
+			return file + " redefines tappa_employee_is_billable after 00016; re-read the rule there"
+		}
+		if why := returnedPersonWidening(fn, gooseUp(s.Later[file])); why != "" {
+			return file + ": " + why
+		}
 	}
 	for _, q := range []string{"PreviewBillingPeriod", "CloseBillingPeriod"} {
 		block := queryBlock(s.Queries, q)
@@ -549,6 +610,15 @@ func TestPricingFacts_SayNoWhenTheFactIsAbsent(t *testing.T) {
 			s.Queries = within(s.Queries, queryBlock(s.Queries, "CloseBillingPeriod"), "b.from_at, b.to_at)", "b.from_at, now())")
 		}},
 		{"a later migration redefines the rule", billableViolation, later("CREATE OR REPLACE FUNCTION public.tappa_employee_is_billable(text) RETURNS boolean")},
+		{"the returned person's migration widens more than the returned shape", billableViolation, func(s *billingFactSources) {
+			l := map[string]string{}
+			for k, v := range s.Later {
+				l[k] = v
+			}
+			l[returnedPersonMigration] = strings.Replace(l[returnedPersonMigration],
+				"AND (p_status = 'invited' OR (p_status = 'active' AND p_activated_at IS NOT NULL))))", "))", 1)
+			s.Later = l
+		}},
 		{"a free month is charged", amountDueViolation, func(s *billingFactSources) {
 			s.Mig16 = within(s.Mig16, sqlFunctionBody(s.Mig16, "tappa_billing_amount_due"), "WHEN p_free_period THEN 0", "WHEN false THEN 0")
 		}},

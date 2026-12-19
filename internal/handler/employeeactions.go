@@ -14,6 +14,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/permission"
@@ -83,6 +84,9 @@ type panelStaff interface {
 	Summary(ctx context.Context, tenantID, employeeID uuid.UUID) (tenant.PersonSummary, error)
 	Add(ctx context.Context, c tenant.AddCommand) (tenant.Person, error)
 	Deactivate(ctx context.Context, c tenant.DeactivateCommand) (tenant.Person, error)
+	// Unarchive brings an archived person back as 'invited' and cuts every old bond in one
+	// transaction (M17-07, ADR 0052 K3 #3a); it answers the counts.
+	Unarchive(ctx context.Context, c tenant.UnarchiveCommand) (tenant.Unarchived, error)
 	// SignOutPhones revokes the person's live tap sessions and live app devices, in one
 	// transaction, and answers how many of each (T59; M16-09).
 	SignOutPhones(ctx context.Context, c tenant.SignOutCommand) (tenant.SignedOut, error)
@@ -120,6 +124,8 @@ var (
 	employeeAddHref        = employeesHref + "/add"
 	employeeInviteHref     = employeesHref + "/invite"
 	employeeDeactivateHref = employeesHref + "/deactivate"
+	// M17-07: bring an archived person back (employeeUnarchive), head office only.
+	employeeUnarchiveHref = employeesHref + "/unarchive"
 	// T59: sign a person's phones out (employeeSignOutPhones).
 	employeeSignOutHref = employeesHref + "/sign-out"
 	employeeMoveHref    = employeesHref + "/move"
@@ -159,7 +165,10 @@ var (
 	// "signed-out" (T59) is in the "deactivated" class: its banner is shown only when the card
 	// the SAME request read says nobody is signed in as the person (confirmedRosterAction), so a
 	// replayed URL beside a phone that signed in again says nothing.
-	rosterDoneWords = []string{"added", "deactivated", "moved", "email", "external-ref", "signed-out"}
+	//
+	// "unarchived" (M17-07) is in the "deactivated" class: its banner is shown only when the card
+	// the SAME request read says the person is 'invited' (confirmedRosterAction).
+	rosterDoneWords = []string{"added", "deactivated", "moved", "email", "external-ref", "signed-out", "unarchived"}
 	// 🔴 M6-13 ADDED FIVE WORDS HERE AND THEY WERE DELETED IN THE SAME MILESTONE,
 	// BECAUSE NO CODE PATH COULD PRODUCE ONE. `bad-name`, `bad-email`, `bad-role`,
 	// `email-taken` and `no-venue` arrived with sentences and headings on the roster
@@ -202,6 +211,11 @@ var (
 		"signout-confirm-required", "no-phones", "signout-deactivated",
 		// M17-51 (ADR 0037 §6): a manager's press on their own linked row, produced by employeeDeactivate.
 		"own-linked-row",
+		// M17-07: the archive's last working day (employeeDeactivate) and the unarchive's refusals
+		// (employeeUnarchive), each produced by a branch there and driven by a test.
+		"bad-termination-date", "termination-in-future", "termination-before-hire",
+		"unarchive-confirm-required", "not-archived", "unarchive-external-ref",
+		"unarchive-email-taken", "unarchive-external-ref-taken",
 	}
 )
 
@@ -689,6 +703,20 @@ func (a *AdminAuth) employeeDeactivate(w http.ResponseWriter, r *http.Request) {
 	// and what makes it harmless is DeactivateEmployee's own status predicate.
 	a.short.clear(w, adminConfirmCookieName)
 
+	// THE LAST WORKING DAY (M17-07): optional, YYYY-MM-DD; empty is today in the business's zone (the domain
+	// reads the zone). A day that is not one is refused before anything is written. ⚠️ It is not bound by the
+	// confirmation value -- the warning is about the act, not the day (a named cost, ADR 0052's M17-07 note).
+	var last *workweek.Date
+	if raw := strings.TrimSpace(r.PostFormValue("termination_date")); raw != "" {
+		d, err := workweek.ParseDate(raw)
+		if err != nil {
+			a.log.Info("panel deactivation refused: the last working day is not a date", "employee_id", employeeID)
+			a.redirect(w, rosterReturn(f, employeeID, "", "bad-termination-date"))
+			return
+		}
+		last = &d
+	}
+
 	_, err := a.staff.Deactivate(r.Context(), tenant.DeactivateCommand{
 		TenantID:   id.TenantID(),
 		EmployeeID: employeeID,
@@ -696,10 +724,19 @@ func (a *AdminAuth) employeeDeactivate(w http.ResponseWriter, r *http.Request) {
 		// and there could not be: the id below was resolved from a signed cookie
 		// against admin_users, which is the only thing audit_log.actor_id may hold.
 		ActorID: id.Admin.AdminUserID,
+		// M17-07: the verified session itself marks the write (termination_date is a protected field).
+		Actor:           id.Admin.Actor(),
+		TerminationDate: last,
 	})
 	switch {
 	case err == nil:
 		a.redirect(w, rosterReturn(f, employeeID, "deactivated", ""))
+	case errors.Is(err, tenant.ErrTerminationDate):
+		a.redirect(w, rosterReturn(f, employeeID, "", "bad-termination-date"))
+	case errors.Is(err, tenant.ErrTerminationInFuture):
+		a.redirect(w, rosterReturn(f, employeeID, "", "termination-in-future"))
+	case errors.Is(err, tenant.ErrTerminationBeforeHire):
+		a.redirect(w, rosterReturn(f, employeeID, "", "termination-before-hire"))
 	case errors.Is(err, tenant.ErrUnknownEmployee):
 		a.log.Warn("panel deactivation refused: no such employee in this tenant")
 		a.redirect(w, rosterReturn(f, uuid.Nil, "", "unknown"))
@@ -722,6 +759,63 @@ func (a *AdminAuth) employeeDeactivate(w http.ResponseWriter, r *http.Request) {
 		// written — and would hide an outage behind a plausible sentence.
 		a.log.Error("panel: could not deactivate the employee", "err", err, "employee_id", employeeID)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
+	}
+}
+
+// employeeUnarchive brings an archived person back (M17-07, ADR 0052 K3 and its sub-decisions, user decision
+// 2026-12-09): head office only (scope.go's inventory refuses a branch manager before this runs), through the
+// deactivation's server-side two-step gate (confirmActionUnarchive), and never for a row an integration manages
+// (#3b -- the button is not drawn and the domain refuses the POST). The person becomes 'invited'; their sessions,
+// app devices, pending invitations, open approval requests and queued invitation request are cancelled in the
+// same transaction (tenant.Staff.Unarchive), and they come back through a new activation link.
+//
+// Every refusal writes nothing and has its own word; a failed write is a 503 with nothing changed.
+func (a *AdminAuth) employeeUnarchive(w http.ResponseWriter, r *http.Request) {
+	id := httpx.AdminOf(r)
+	f, employeeID, ok := a.readAction(w, r)
+	if !ok {
+		return
+	}
+	if why := a.confirmationRefusalFor(r, confirmActionUnarchive, employeeID.String()); why != "" {
+		if why == "confirm-required" {
+			// The shared word's sentence is about deactivating; this act has its own.
+			why = "unarchive-confirm-required"
+		}
+		a.log.Warn("panel unarchive refused: the confirmation step was not completed",
+			"employee_id", employeeID, "reason", why)
+		a.redirect(w, rosterReturn(f, employeeID, "", why))
+		return
+	}
+	a.short.clear(w, adminConfirmCookieName)
+
+	_, err := a.staff.Unarchive(r.Context(), tenant.UnarchiveCommand{
+		TenantID:   id.TenantID(),
+		EmployeeID: employeeID,
+		ActorID:    id.Admin.AdminUserID,
+		Actor:      id.Admin.Actor(),
+	})
+	switch {
+	case err == nil:
+		a.redirect(w, rosterReturn(f, employeeID, "unarchived", ""))
+	case errors.Is(err, tenant.ErrUnknownEmployee):
+		a.log.Warn("panel unarchive refused: no such employee in this tenant")
+		a.redirect(w, rosterReturn(f, uuid.Nil, "", "unknown"))
+	case errors.Is(err, tenant.ErrNotArchived):
+		a.redirect(w, rosterReturn(f, employeeID, "", "not-archived"))
+	case errors.Is(err, tenant.ErrUnarchiveExternalRef):
+		a.log.Info("panel unarchive refused: the row is managed by an integration", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "unarchive-external-ref"))
+	case errors.Is(err, tenant.ErrUnarchiveEmailTaken):
+		a.redirect(w, rosterReturn(f, employeeID, "", "unarchive-email-taken"))
+	case errors.Is(err, tenant.ErrUnarchiveExternalRefTaken):
+		a.redirect(w, rosterReturn(f, employeeID, "", "unarchive-external-ref-taken"))
+	case errors.Is(err, tenant.ErrOwnLinkedRow):
+		// ADR 0037 (M17-49): the row is linked to this manager's own login.
+		a.log.Warn("panel unarchive refused: the manager's own linked row", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "own-linked-row"))
+	default:
+		a.log.Error("panel: could not unarchive the employee", "err", err, "employee_id", employeeID)
+		a.writeFailed(w, r, err)
 	}
 }
 

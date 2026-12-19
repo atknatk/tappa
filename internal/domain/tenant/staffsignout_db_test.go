@@ -149,7 +149,7 @@ func TestStaffDB_ADeactivatedPersonsPhonesAreNotSignedOut(t *testing.T) {
 	f := newStaffFixture(t)
 	f.seedSessions(t, f.tenantID, f.employeeID, 1)
 	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID),
 	}); err != nil {
 		t.Fatalf("Deactivate: %v", err)
 	}

@@ -388,25 +388,40 @@ templ RosterActions(v RosterActionsView) {
 				<a class="btn btn--line self-start" href={ templ.URL(v.RecordHref) }>Enter a record by hand</a>
 			</section>
 			if v.HeadOfficeOnly {
-				<p class="border-t border-dashed border-line pt-4 text-xs text-ink/85">Only the owner or head office can move or deactivate somebody.</p>
+				<p class="border-t border-dashed border-line pt-4 text-xs text-ink/85">Only the owner or head office can move, deactivate or bring somebody back.</p>
 			} else {
 				<section class="flex flex-col gap-2.5 rounded-xl border border-tomato p-3.5" aria-label="Deactivate">
 					<h3 class="font-display text-base font-bold tracking-tight text-ink">Deactivate</h3>
 					if v.CanDeactivate {
 						if v.Confirming {
 							<p class="text-sm text-ink">
-								Deactivating { v.Name } stops their taps from being accepted. Taptime has no
-								way to undo it: bringing them back means adding them again as a new person,
-								and their old records stay where they are.
+								Deactivating { v.Name } stops their taps from being accepted. Their old records
+								stay where they are. Bringing them back later needs a new activation link.
 							</p>
 							<div class="flex flex-wrap items-center gap-3">
-								<form method="post" action={ templ.URL(Bound(ctx, v.DeactivateAction)) }>
+								<form method="post" action={ templ.URL(Bound(ctx, v.DeactivateAction)) } class="flex flex-col gap-2.5">
 									@hiddenFields(v.Hidden)
 									// THE ONE-SHOT CONFIRMATION. Its twin is an HttpOnly cookie bound
 									// to this person, so this field alone proves nothing and its
 									// absence refuses the write (user decision, 2026-08-08).
 									<input type="hidden" name={ v.ConfirmField } value={ v.ConfirmToken }/>
-									<button type="submit" class="btn btn--danger">Yes, deactivate</button>
+									// M17-07: the last working day -- today in the business's zone unless changed.
+									<div class="field-stack">
+										<label class="lbl" for="termination-date">Last working day</label>
+										<input
+											class="field-input field-input--mono"
+											id="termination-date"
+											type="date"
+											name={ v.TerminationField }
+											value={ v.Today }
+											max={ v.Today }
+											aria-describedby="termination-date-help"
+										/>
+										<p id="termination-date-help" class="field-help">
+											Today, unless they stopped working earlier.
+										</p>
+									</div>
+									<button type="submit" class="btn btn--danger self-start">Yes, deactivate</button>
 								</form>
 								<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.CloseHref) }>Cancel</a>
 							</div>
@@ -418,7 +433,7 @@ templ RosterActions(v RosterActionsView) {
 								still counts.
 							</p>
 							<a class="btn btn--danger self-start" href={ templ.URL(v.ConfirmHref) }>Deactivate</a>
-							<p class="text-xs text-ink/70">Asks first. It cannot be undone afterwards.</p>
+							<p class="text-xs text-ink/70">Asks first, and asks for their last working day.</p>
 						}
 					} else {
 						<p class="text-sm text-ink">
@@ -427,6 +442,32 @@ templ RosterActions(v RosterActionsView) {
 						<p class="text-xs text-ink/85">
 							Their taps are already being refused. Deactivating again would change nothing.
 						</p>
+						// M17-07 (ADR 0052 K3): the way back -- two steps, like deactivation's.
+						if v.CanUnarchive {
+							if v.Unarchiving {
+								<p class="text-sm text-ink">
+									Bringing { v.Name } back signs their phones out and cancels every activation
+									link they were sent. To record time again they need a new activation link.
+									Their old records stay where they are.
+								</p>
+								<div class="flex flex-wrap items-center gap-3">
+									<form method="post" action={ templ.URL(Bound(ctx, v.UnarchiveAction)) }>
+										@hiddenFields(v.Hidden)
+										<input type="hidden" name={ v.ConfirmField } value={ v.UnarchiveToken }/>
+										<button type="submit" class="btn btn--line">Yes, bring them back</button>
+									</form>
+									<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.CloseHref) }>Cancel</a>
+								</div>
+							} else {
+								<a class="btn btn--line self-start" href={ templ.URL(v.UnarchiveHref) }>Bring them back</a>
+								<p class="text-xs text-ink/70">Asks first. They come back through a new activation link.</p>
+							}
+						} else if v.ExternalRef != "" {
+							// #3b: an integration-managed row comes back through the integration (a new row, K-25).
+							<p class="text-xs text-ink/85">
+								Your connected system manages this person. To bring them back, add them again there.
+							</p>
+						}
 					}
 				</section>
 			}

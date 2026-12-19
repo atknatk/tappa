@@ -73,8 +73,9 @@ func TestEmployeeActionsDB_DeactivationMakesTheNextTapARejectThatIsRECORDED(t *t
 	}
 
 	alertsBefore := h.auditCount(t, "tap.security_alert")
+	actor := uuid.New()
 	if _, err := staff.Deactivate(context.Background(), tenant.DeactivateCommand{
-		TenantID: h.tenantID, EmployeeID: emp, ActorID: uuid.New(),
+		TenantID: h.tenantID, EmployeeID: emp, ActorID: actor, Actor: markingActor{h.tenantID, actor},
 	}); err != nil {
 		t.Fatalf("Deactivate: %v", err)
 	}

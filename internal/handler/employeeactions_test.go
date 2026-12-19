@@ -476,8 +476,13 @@ func TestEmployeeDeactivate_TheConfirmationStepIsENFORCED(t *testing.T) {
 		b := panelBrowserWithActions(t, &fakeStaff{}, &fakeInviter{})
 		body := htmlOf(t, b.do(http.MethodGet,
 			managedRosterHref(employeeID)+"&confirm=deactivate", nil))
-		if !strings.Contains(body, "Taptime has no way to undo it") {
-			t.Error("the confirmation screen no longer says the action cannot be undone")
+		// M17-07: an archive can be undone now (ADR 0052 K3), so the warning says what it stops and what
+		// coming back costs, instead of "cannot be undone".
+		for _, want := range []string{"stops their taps from being accepted", "Their old records",
+			"Bringing them back later needs a new activation link", `name="termination_date"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the confirmation screen no longer says %q", want)
+			}
 		}
 	})
 }

@@ -269,6 +269,8 @@ type Employee struct {
 	CompanyLabelID      *uuid.UUID
 	DefaultPayType      string
 	AdminUserID         *uuid.UUID
+	// M17-07 (00139): when the person was first brought back from the archive. Written once by UnarchiveEmployee, never changed or cleared (employees_keep_the_returned_mark); read by the unstamped count only.
+	ReturnedAt *time.Time
 }
 
 type EmployeeInvite struct {

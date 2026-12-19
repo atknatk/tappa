@@ -862,6 +862,16 @@ type DeactivateCommand struct {
 	// administrative act with no actor is an unattributable trail row, and
 	// audit_log.actor_id is exactly the column that exists to answer "who".
 	ActorID uuid.UUID
+	// Actor is the same admin as the verified panel session (adminauth.Actor in production; M17-07): the
+	// archive writes termination_date, one of 00132's protected fields, so the transaction is marked first --
+	// and 00137's safety net checks the same mark on a linked row. It must be TenantID's and ActorID's, or
+	// nothing is written (ErrNoCardActor).
+	Actor CardActor
+	// TerminationDate is the last working day (M17-07, ADR 0052 K3; inclusive -- M17-09). nil is today in the
+	// business's zone. It may not be after today (the archive takes effect now: a later day would count as
+	// employed a stretch whose taps are already refused) nor before the person's hire date (an inverted window
+	// that HR-REF's payroll predicate still counts in -- the M17-09 hand-off), nor before 1900 (the card's floor).
+	TerminationDate *workweek.Date
 }
 
 // deactivateDetail is the audit row's jsonb payload.
@@ -879,6 +889,9 @@ type deactivateDetail struct {
 	// 'active'. It is the FROM half of the transition, read inside the same
 	// transaction as the write, so it describes the row that actually changed.
 	PreviousStatus string `json:"previous_status"`
+	// TerminationDate is the last working day the archive wrote (M17-07), YYYY-MM-DD. A day is not one of the
+	// card's personal fields (ADR 0052 K6); the person is the row's target.
+	TerminationDate string `json:"termination_date"`
 }
 
 // Deactivate ends somebody's employment and records that it did, in ONE
@@ -908,6 +921,11 @@ func (s *Staff) Deactivate(ctx context.Context, c DeactivateCommand) (Person, er
 	var out Person
 	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
+		// THE MARK FIRST (M17-07): the statement below writes termination_date, a field 00132's belt protects, and
+		// 00137's safety net reads the same mark on a linked row. Unmarked, the database refuses the write.
+		if err := c.Actor.Mark(ctx, tx); err != nil {
+			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
+		}
 		// ADR 0037 §6 (M17-51): a manager does not deactivate the row linked to their own login (the first of the
 		// three presses that would shed the link); an owner may. The row is locked first, so the link read is the
 		// one the UPDATE below sees; admin_users is read plainly (managerlink.go's lock order).
@@ -928,10 +946,19 @@ func (s *Staff) Deactivate(ctx context.Context, c DeactivateCommand) (Person, er
 			return fmt.Errorf("load employee: %w", err)
 		}
 		out = person(before)
+		if before.Status == statusDeactivated {
+			// A second press: nothing to date and nothing to write (the statement's own predicate says the same).
+			return ErrAlreadyDeactivated
+		}
+		last, err := s.lastWorkingDay(ctx, q, c)
+		if err != nil {
+			return err
+		}
 
 		row, err := q.DeactivateEmployee(ctx, store.DeactivateEmployeeParams{
-			TenantID: c.TenantID,
-			ID:       c.EmployeeID,
+			TenantID:        c.TenantID,
+			ID:              c.EmployeeID,
+			TerminationDate: pgDay(last),
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -952,7 +979,7 @@ func (s *Staff) Deactivate(ctx context.Context, c DeactivateCommand) (Person, er
 			ActorID:  &c.ActorID,
 			Action:   ActionEmployeeDeactivated,
 			Target:   c.EmployeeID.String(),
-			Detail:   deactivateDetail{PreviousStatus: before.Status},
+			Detail:   deactivateDetail{PreviousStatus: before.Status, TerminationDate: last.String()},
 		}); err != nil {
 			return err
 		}
@@ -1110,7 +1137,43 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 }
 
 func (c DeactivateCommand) validate() error {
-	return requireIDs(c.TenantID, c.EmployeeID, c.ActorID)
+	if err := requireIDs(c.TenantID, c.EmployeeID, c.ActorID); err != nil {
+		return err
+	}
+	if err := unitActor(c.Actor, c.TenantID, c.ActorID); err != nil {
+		return err
+	}
+	if c.TerminationDate != nil && (!c.TerminationDate.Valid() || c.TerminationDate.Before(earliestTerminationDate)) {
+		return ErrTerminationDate
+	}
+	return nil
+}
+
+// earliestTerminationDate is the card's floor for a day (employeecard.go's earliestCardDate, 1900-01-01).
+var earliestTerminationDate = workweek.Date{Year: 1900, Month: time.January, Day: 1}
+
+// lastWorkingDay is the archive's termination_date (M17-07): the command's day, or today in the business's zone,
+// held between the person's hire date and today. Read inside the write's transaction, with the row locked.
+func (s *Staff) lastWorkingDay(ctx context.Context, q *store.Queries, c DeactivateCommand) (workweek.Date, error) {
+	today, err := s.businessToday(ctx, q, c.TenantID)
+	if err != nil {
+		return workweek.Date{}, err
+	}
+	last := today
+	if c.TerminationDate != nil {
+		last = *c.TerminationDate
+	}
+	if last.After(today) {
+		return workweek.Date{}, ErrTerminationInFuture
+	}
+	card, err := q.GetEmployeeEmployment(ctx, store.GetEmployeeEmploymentParams{TenantID: c.TenantID, ID: c.EmployeeID})
+	if err != nil {
+		return workweek.Date{}, fmt.Errorf("read the hire date: %w", err)
+	}
+	if hire := dayOf(card.HireDate); hire != nil && last.Before(workweek.DateIn(*hire, time.UTC)) {
+		return workweek.Date{}, ErrTerminationBeforeHire
+	}
+	return last, nil
 }
 
 func (c MoveCommand) validate() error {
@@ -1178,7 +1241,16 @@ func wrap(op string, err error) error {
 		// M17-51's two remedies (ADR 0037 §6, managerlink.go).
 		errors.Is(err, ErrOwnLinkedRow),
 		errors.Is(err, ErrEmailIsAnAdministrators),
-		errors.Is(err, ErrBornLinkRefused):
+		errors.Is(err, ErrBornLinkRefused),
+		// M17-07's archive and unarchive (unarchive.go).
+		errors.Is(err, ErrNoCardActor),
+		errors.Is(err, ErrTerminationDate),
+		errors.Is(err, ErrTerminationInFuture),
+		errors.Is(err, ErrTerminationBeforeHire),
+		errors.Is(err, ErrNotArchived),
+		errors.Is(err, ErrUnarchiveExternalRef),
+		errors.Is(err, ErrUnarchiveEmailTaken),
+		errors.Is(err, ErrUnarchiveExternalRefTaken):
 		return err
 	default:
 		return fmt.Errorf("tenant: %s: %w", op, err)

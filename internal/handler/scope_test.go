@@ -389,7 +389,7 @@ func TestScopeGate_EveryHeadOfficeWriteRefusesABranchManagerOnItsOwnBranch(t *te
 			t.Errorf("%s answered a branch manager %d, want the one refusal", key, rec.Code)
 		}
 	}
-	if len(staff.adds)+len(staff.moves)+len(staff.deactivations)+len(staff.emailChanges)+len(staff.refChanges) != 0 || len(records.calls) != 0 {
+	if len(staff.adds)+len(staff.moves)+len(staff.deactivations)+len(staff.unarchives)+len(staff.emailChanges)+len(staff.refChanges) != 0 || len(records.calls) != 0 {
 		t.Errorf("a refused head-office write reached a domain service")
 	}
 	// Unmounted here only: the Managers page's writes (the identity flag) and the live QR screen's (its option);
@@ -531,7 +531,7 @@ func TestScopeGate_TheHeadOfficeRoutesArePinned(t *testing.T) {
 		"POST /admin/api-keys/webhook/ping", "POST /admin/api-keys/webhook/resend", "POST /admin/api-keys/webhook/rotate",
 		"POST /admin/billing/close", "POST /admin/billing/close/apply", "POST /admin/business-day",
 		"POST /admin/business-day/apply", "POST /admin/employees/deactivate", "POST /admin/employees/email",
-		"POST /admin/employees/external-ref", "POST /admin/employees/move", "POST /admin/locations/department",
+		"POST /admin/employees/external-ref", "POST /admin/employees/move", "POST /admin/employees/unarchive", "POST /admin/locations/department",
 		"POST /admin/locations/department/delete", "POST /admin/locations/live-qr", "POST /admin/locations/live-qr/revoke",
 		"POST /admin/locations/plaque/mount", "POST /admin/locations/plaque/replace", "POST /admin/locations/plaque/unmount",
 		"POST /admin/locations/venue", "POST /admin/locations/venue/delete", "POST /admin/locations/venue/external-ref",

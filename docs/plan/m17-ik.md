@@ -2240,6 +2240,73 @@ buna dahildir.
 > dahil eder (ölçüldü: giriş 09-10, çıkış 09-09, Eylül → dahil); 00124'te bu CHECK yoktur. M17-06'nın formu alanı *"son çalışma günü"*
 > diye adlandırır.
 
+> **Kart düzeltmesi (2026-12-15, yapıcı; orkestratör kararları).** Karttan sapan ya da kartın açık bıraktığı yerler, kararlar ve ölçümler.
+> Migration'lar **`00137_archive_dates_the_leaving.sql`**, **`00138_bill_a_returned_person_over_their_first_period.sql`** (madde 8),
+> **`00139_mark_a_returned_person_for_good.sql`** ve **`00140_show_the_operator_every_returned_person.sql`** (madde 8a).
+> Ayrıntı ADR 0010'un ve ADR 0052'nin M17-07 notlarında.
+> 1. **Tuzaklar / `UPDATE OF` → seçenek 1** (orkestratör kararı). Güvenlik ağı (`employees_archive_safety_net`, `BEFORE UPDATE OF
+>    status`, `WHEN` yalnız `deactivated`'ın iki geçişi) bağlı satırda 00132'nin aktör kuralını aynı işlemde uygular; aktivasyon
+>    (`invited → active`) girmez. Öz-deaktivasyon ve öz-arşivden-çıkarma doğrudan ifadeyle denendi
+>    (`TestArchiveSafetyNet00137_ASelfDeactivationByDirectStatementIsRefused`, `_TheCheckIsFailClosedOnALinkedRow`). Bunun bir sonucu:
+>    işaretsiz bağlı deaktivasyon artık 00137'de reddedilir. `TestOwnCardBelt00132_AnUnlinkedRowAndTheTapPathNeverEnterIt` bunu söyler;
+>    ürün yazarları (`staff.go` ve `/v1`'in `staffapi.go`'su) zaten işaretlidir.
+> 2. **Çıkış `invited`'a zorlanır** (23514, `employees_unarchive_returns_to_invited`). Kartın *"başka bir yol `deactivated`'ı bugün terk
+>    etmez"* cümlesi böylece DB'de bir kural olur. `staffdeletion_db_test.go`'nun yeniden etkinleştirmesi iki ifadeye bölündü
+>    (`invited`, sonra `active`).
+> 3. **Ölçüm — kuyruk (madde 7).** `invite_requests` işçisi kod basmadan önce yalnız kişinin durumuna bakar, yani silinmeyen istek arşivden
+>    çıkarmadan sonra `invited` kişiye kod basardı. Karar (orkestratör): aynı iptal uygulanır; `DeleteInviteRequest` `:execrows` oldu ve
+>    sayı izde (`invite_requests_removed`).
+> 4. **Ölçüm — parola tabloları (madde 8).** `employee_passwords` / `employee_password_links` hiçbir migration'da yok (M16 Faz H `main`'de
+>    değil). Karar (orkestratör): kart bunu not eder; M16-51'e *"M17-07'den devir"* satırı düştü. Bu yüzden *"eski parola giriş açmıyor"*
+>    kabul kriteri M16-51'in işidir.
+> 5. **Onay** deaktivasyonun sunucu kapısıdır, eylemi `confirmActionUnarchive`'dir. Envanterde `replayWritesAfterAnUndo` sınıfındadır;
+>    yeniden basılan değer `not-archived` alır.
+> 6. **#3b.** `external_ref` dolu satırda düğme yerine *"Your connected system manages this person. To bring them back, add them again
+>    there."* çizilir; uyarı adımı değer basmaz; POST `unarchive-external-ref` alır. İki 23505 (`employees_tenant_email_key`,
+>    `employees_tenant_external_ref_key`) **kısıt adıyla** tanınır (orkestratör kararı) ve birer cümle olur.
+> 7. **Arşivin tarihi.** Panel formu *"Last working day"*: varsayılan ve tavan işletme diliminde bugündür; gelecek tarih ve işe girişten önceki
+>    tarih reddedilir (devir notu). `SetEmployment` da var olan çıkış tarihinden sonraki işe girişi reddeder. Arşiv komutu
+>    doğrulanmış aktörü taşır (`termination_date` korunan alandır).
+> 8. **Faturalama damgaları korunur — kullanıcı kararı 2026-12-17 (seçenek 1).** İlk sürüm damgaları temizliyordu. Tam koşu (2026-12-15)
+>    üç olgu testini kırdı: kişi çalıştığı dondurulmamış aylardan düşüyordu ve `/pricing`'in *"geçmiş ay değişmez"* olgusu çöküyordu.
+>    Artık `UnarchiveEmployee` damgalara dokunmaz. **00138** yalnız `tappa_employee_is_billable`'ı değiştirir: *"geri gelen"* satır
+>    (`deactivated_at` dolu; durum `invited`, ya da `activated_at` ile `active`) ilk dönemi üzerinden faturalanır; imza ya da yetki
+>    değişmez. Olgu türetmesi (`pricing_facts_test.go`) tek bir sonraki tanıma izin verir: 00016'nın gövdesi artı bu genişleme. Kart,
+>    geri gelen kişide *"Active since"* yazmaz.
+>    **Kullanıcı kararı 2026-12-19 (güvenlik bulgusu D1, *"Operatöre görünsün"*):** geri gelen kişi uyuşmayan sayımından çıkarılmaz; kişi
+>    panelin önizlemesinde ve kapanışında ve `op_read_tenant_billing`'de (00098'in gövdesi aynen) `unstamped_employees`'te kalır.
+>    Kaldıraç: sahip, personeli arşivle → arşivden çıkar ile faturalamadan çıkarabilir; operatör geri gelen her kişiyi T328'e dek `unstamped_employees`'te kalıcı olarak görür, ikinci bir arşivden sonra da. Ölçüm: `returned_db_test.go`'nun üç testi (kapanış kopyası dahil) ve
+>    `TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure`.
+> 8a. **Kalıcı işaret — kullanıcı kararı 2026-12-19 (güvenlik turu 2, bulgu ORTA: *"Kalıcı işaret"*).** Yeniden arşivlenen satır,
+>    iki damga da `COALESCE`'li olduğu için damgalarıyla yine uyuşuyor ve üç uyuşmayan sayımından da düşüyordu (denetçi: 3 → 3 → 4 →
+>    4 → 3). İkinci dönem faturalanmadığı hâlde, ikinci arşivden sonra kapatılan aylar iz taşımıyordu. **00139** `employees.returned_at`'i
+>    ekler: yalnız `UnarchiveEmployee` yazar (`COALESCE(returned_at, now())`, ilk an korunur), hiç silinmez. `employees_keep_the_returned_mark`
+>    tetikleyicisi her rolde reddeder (23514): işaretli satır eklemek, işareti değiştirmek ya da silmek, arşivden çıkarma geçişi
+>    dışında ya da işlemin anı dışında yazmak. Down, işaretli satır varken 55000 ile reddeder. Uyuşmayan sayımı *"uyuşmazlık ya da
+>    `returned_at IS NOT NULL`"* olur: panelin önizlemesi ve kapanışı (`billing.sql`) ve **00140**'ın `op_read_tenant_billing` gövdesi
+>    (md5 bekçisi 00098'e karşı, Down birebir geri koyar; definer'a yalnız bu sütunda SELECT). `tappa_employee_is_billable` (00138)
+>    aynen kalır. Sütun `/v1` ve panel okuyucularına görünmez (hiçbir sorgu seçmez; `store.Employee` dönen bir sorgu yok). Ölçüm:
+>    `TestBillingDB_ASecondArchiveKeepsAReturnedPersonVisible` (denetçinin sırası, Mart–Mayıs kapatılır),
+>    `TestBillingDB_TheReturnedMarkIsWrittenOnceAndKept`, `TestBillingDB_TheReturnedMarkCannotBeClearedOrForged` (`tappa_app` ve sahip),
+>    `TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure` (yeniden arşivlenen satır). Mutantlar yazıldı, yerelde koşulmadı
+>    (kullanıcı kuralı 2026-12-19: makineyi testle yükleme; CI koşar).
+> 9. **Arşivden çıkarma deadlock'ta yeniden denenir** (40P01; telefon çıkışının deseni, `signOutAttempts`).
+> 10. **Yeniden pinlenenler.** Kartın *"Asks first. It cannot be undone afterwards."* satırı *"Asks first, and asks for their last working
+>    day."* oldu (dokuz golden, `TestRosterActions_ThePanelModeCardIsPinned`'in dört sha256'sı, adıyla).
+>
+> **Adlandırılmış bedeller.**
+> - Onay değeri formun tarihini bağlamaz.
+> - TTL içinde, araya yeni bir arşiv girmişse yeniden basılan arşivden çıkarma değeri yeniden harcanır. Her harcama tam ve izlidir.
+> - Geri gelen kişinin yeni çalışma dönemi, yaşam döngüsü olay tablosu gelene dek faturalanmaz (T328; müşteri lehine).
+> - **Kaldıraç:** sahip, personeli arşivle → arşivden çıkar ile faturalamadan çıkarabilir; operatör geri gelen her kişiyi T328'e dek `unstamped_employees`'te kalıcı olarak görür, ikinci bir arşivden sonra da.
+> - Yeniden arşivlenen kişinin kartı *"Deactivated on"* satırında ilk ayrılış tarihini gösterir.
+> - Ağ INSERT'i kapsamaz; hiçbir ürün ifadesi `deactivated` satır eklemez.
+> - `/v1` deaktivasyonu tarih vermez, ağ bugünü damgalar. API'nin gelecekteki `hire_date`'i pencereyi ters çevirebilir; M17-06'nın formu
+>   gelene dek böyle.
+> - Gelecekteki bir işe giriş tarihi, tarih değişene dek panel arşivini reddeder.
+> - Gelecekteki son çalışma günü reddedilir.
+> - Arşivden çıkarma iptal eder ama deaktivasyon hâlâ etmez (ADR 0010 §1 aynen).
+
 - **Bağımlılık:** M17-03, M17-05 (`termination_date`), M17-49 (öz-karar), M17-04 (şube yöneticisinin varlığı). #3a ve #3b
   cevaplandı (kullanıcı kararı 2026-12-09); kapı yok.
 - **Kırmızı çizgi:** §4.5, §4.6 (deaktive kişinin dokunuşu yine kaydedilir — ADR 0010 §1), §5 satır 3–4
@@ -2299,6 +2366,13 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
 `internal/handler/deactivateconfirm.go`, `web/templates/*` (kart ve onay ekranı), `db/queries/invites.sql`,
 `db/queries/activationrequests.sql`, `db/queries/sessions.sql`, `db/queries/appdevices.sql` (mevcut ifadeler yeniden kullanılır),
 `docs/adr/0010-deaktivasyon-tek-yonlu.md` ve `docs/adr/0026-aktivasyon-ilk-nfc-dokunusunda.md` (notlar).
+*Yapımda eklenenler (2026-12-19, üçüncü göz B4):* `db/migrations/00137_archive_dates_the_leaving.sql`,
+`00138_bill_a_returned_person_over_their_first_period.sql`, `00139_mark_a_returned_person_for_good.sql`,
+`00140_show_the_operator_every_returned_person.sql`, `db/queries/billing.sql` (iki sayım), `db/queries/invitequeue.sql`
+(`DeleteInviteRequest` `:execrows`), `internal/domain/tenant/unarchive.go`, `employeecard.go`, `staffapi.go`,
+`internal/domain/billing/billing.go` (yorum), `internal/handler/employees.go`, `scope.go`, `dashboard.go`, `fetchsite.go` (yorum),
+`web/templates/components/roster.templ`, `rosterview.go`, `deploy/README.md`, `docs/adr/0052-ik-modulu.md`, `docs/plan/m16-mobil.md`,
+`docs/backlog.md` (T328).
 
 **Kabul kriterleri.**
 - Gerçek Postgres ve gerçek HTTP:

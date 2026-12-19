@@ -39,6 +39,9 @@
   `standard_hours_per_day` öz-kart alanları listesine eklendi.
 - **M17-04 uygulama notu (2026-12-14).** En sonda: kapsam panelin her yüzeyinde (rota envanteri, sorgu içi süzgeç, yazma içi
   kontrol), yeni yöneticinin `locations` doğması (00136) ve Down kemeri, okumaların punch kuralı, Q84 → (a)'nın bekleyen ops adımı.
+- **M17-07 uygulama notu (2026-12-15).** En sonda: K3'ün arşivi (son çalışma günü) ve arşivden çıkarma eylemi, güvenlik ağı (00137) ve
+  aynı geçişlerdeki öz-kart kontrolü (`UPDATE OF` tuzağı), alt kararın iptallerinin ölçümü (kuyruk dahil), #3b, orkestratör kararları ve
+  faturalama damgalarının korunması (00138, kullanıcı kararı 2026-12-17).
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
@@ -1139,3 +1142,50 @@ sayfanın kaydını REJECTED yapabilir — §4.4'ün sonucu); debounce'un `ignor
 içindeki öncül başka şubedeki bir dokunuş olabilir); *"direction chosen by employee"* (tahmin edilen yön bütün zincirden). Panelin
 yazmalarıyla aranabilir değildir (şubenin yazdığı bir kayıt donmuş değeri değiştirmez; şubenin kendi personelinin dokunuşları onu yeniden
 örnekler); kod değişmedi (denetim turları 5–10, orkestratör kararı).
+
+## M17-07 uygulama notu (2026-12-15)
+
+Uygulama: `db/migrations/00137_archive_dates_the_leaving.sql`, `00138_bill_a_returned_person_over_their_first_period.sql`,
+`00139_mark_a_returned_person_for_good.sql`, `00140_show_the_operator_every_returned_person.sql`,
+`db/queries/employees.sql` (`DeactivateEmployee` tarihi yazar, yeni `UnarchiveEmployee`), `db/queries/billing.sql` (yorum),
+`db/queries/invitequeue.sql` (`DeleteInviteRequest` `:execrows`), `internal/domain/tenant/staff.go` (arşiv),
+`internal/domain/tenant/unarchive.go`, `employeecard.go`, `staffapi.go`, `internal/domain/billing/billing.go` (yorum),
+`internal/handler/employeeactions.go`, `internal/handler/deactivateconfirm.go` (`confirmActionUnarchive`), `employees.go`, `scope.go`,
+`dashboard.go`, `fetchsite.go` (yorum), kart ve onay ekranı (`web/templates/pages/employees.templ`, `components/roster.templ`,
+`components/rosterview.go`), `deploy/README.md`. K3 değişmedi; uygulamanın keskinleştirdiği yerler
+(ayrıntı: plan M17-07'nin kart düzeltmesi, ADR 0010'un M17-07 notu):
+
+1. **Arşivin tarihi.** Panel formu *"Last working day"* alanını taşır. Varsayılan ve tavan işletme diliminde bugündür; gelecek tarih
+   (`termination-in-future`) ve işe girişten önceki tarih (`termination-before-hire`, M17-09 devir notu) reddedilir. M17-06'nın
+   `SetEmployment`'ı da artık var olan bir çıkış tarihinden sonraki işe girişi reddeder. Arşiv komutu doğrulanmış aktörü taşır ve işlemin
+   ilk ifadesi olarak `Actor.Mark` çağrılır, çünkü `termination_date` korunan bir kart alanıdır.
+2. **Güvenlik ağı (00137) ve `UPDATE OF` tuzağı — orkestratör kararı 2026-12-15, seçenek 1.** Ağ `BEFORE UPDATE OF status` ile
+   bağlıdır ve `WHEN`'i yalnız `deactivated`'ın iki geçişini alır. Girişte tarih yoksa işletme diliminde bugün damgalanır; dilim
+   okunamazsa 55000 verir, UTC tahmini yapmaz. Çıkışta tarih temizlenir ve hedef `invited` olmak zorundadır (23514,
+   `employees_unarchive_returns_to_invited`). Aynı iki geçişte, bağlı satırda 00132'nin aktör kuralını tekrarlar; işaretsiz, çift
+   işaretli, bilinmeyen kaynaklı, yabancı aktörlü ve sahip olmayan bağlı yöneticinin kendi satırı reddedilir (42501). Aktivasyon
+   (`invited → active`) ağa girmez. Öz-deaktivasyon doğrudan ifadeyle ölçüldü
+   (`TestArchiveSafetyNet00137_ASelfDeactivationByDirectStatementIsRefused`).
+3. **Alt kararın kuyruk ölçümü — orkestratör kararı.** `invite_requests` işçisi kod basmadan önce yalnız kişinin durumuna bakar,
+   yani arşivden çıkarma kuyruktaki isteği siler (`DeleteInviteRequest`, artık `:execrows`; sayı izde). Parola tabloları yoktur;
+   adım M16-51'e devredildi.
+4. **Onay.** Deaktivasyonun sunucu kapısıdır; eylem bağı ayrıdır, yani bir deaktivasyon değeri arşivden çıkarmaz ve tersi de olmaz.
+   İkinci savunma `replayWritesAfterAnUndo` sınıfıdır: yeniden basılan değer `deactivated` yüklemine takılır ve `not-archived` döner.
+5. **#3b ve iki anahtar.** `external_ref` dolu satıra düğme çizilmez, uyarı adımı değer basmaz ve alan sunucuda reddedilir.
+   `employees_tenant_email_key` ve `employees_tenant_external_ref_key` 23505'leri kısıt adıyla tanınır (orkestratör kararı) ve
+   işlem geri alınır.
+6. **Askı.** Arşivden çıkarma, askıya alınmış işletmede reddedilen ana yazma grubundadır (ADR 0025; istisna listesi genişlemedi).
+7. **Faturalama — kullanıcı kararları 2026-12-17 (seçenek 1) ve 2026-12-19 (güvenlik bulgusu D1, *"Operatöre görünsün"*).**
+   Arşivden çıkarma `activated_at`/`deactivated_at`'e dokunmaz; damgaların tek yazarı `COALESCE(…, now())` kalır. 00138 yalnız
+   `tappa_employee_is_billable`'ı değiştirir: geri gelen biçim (`deactivated_at` dolu; durum `invited`, ya da `activated_at` ile
+   `active`) ilk dönemi üzerinden faturalanır, böylece geçmiş aylar ve `/pricing` olgusu doğru kalır. Geri gelen kişi
+   uyuşmayan sayımından **çıkarılmaz**: kişi `unstamped_employees`'te kalır (panelin önizlemesi ve kapanışı, `op_read_tenant_billing`; imza
+   değişmez).
+   **Kalıcı işaret (kullanıcı kararı 2026-12-19, güvenlik turu 2):** yeniden arşivlenen satır damgalarıyla yine uyuştuğu için
+   sayımdan düşüyordu. **00139** `employees.returned_at`'i ekler; onu yalnız `UnarchiveEmployee` yazar (`COALESCE`, ilk an) ve bir
+   tetikleyici her rolde değiştirilmesini, silinmesini ve başka yerden yazılmasını reddeder. Uyuşmayan sayımı *"uyuşmazlık ya da
+   `returned_at IS NOT NULL`"* olur: panelin iki sayımında ve **00140**'ın `op_read_tenant_billing` gövdesinde (definer'a yalnız bu
+   sütunda SELECT). Sütun `/v1` ve panel okuyucularına görünmez.
+   **Kaldıraç:** sahip, personeli arşivle → arşivden çıkar ile faturalamadan çıkarabilir; operatör geri gelen her kişiyi T328'e dek `unstamped_employees`'te kalıcı olarak görür, ikinci bir arşivden sonra da.
+   **Adlandırılmış bedel:** geri gelen kişinin yeni çalışma dönemi, yaşam döngüsü olay tablosu gelene dek faturalanmaz (T328). Hata
+   müşteri lehinedir, 00016'nın bilinçli yönü budur.

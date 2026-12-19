@@ -258,8 +258,9 @@ func TestAppDeviceDB_ADeactivatedPersonsAppTapIsRejectedAndRecorded(t *testing.T
 	if err != nil {
 		t.Fatalf("NewStaff: %v", err)
 	}
+	owner := tapOwner(t, h)
 	if _, err := staff.Deactivate(context.Background(), tenant.DeactivateCommand{
-		TenantID: h.tenantID, EmployeeID: emp, ActorID: tapOwner(t, h),
+		TenantID: h.tenantID, EmployeeID: emp, ActorID: owner, Actor: markingActor{h.tenantID, owner},
 	}); err != nil {
 		t.Fatalf("Deactivate: %v", err)
 	}

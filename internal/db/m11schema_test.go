@@ -620,6 +620,9 @@ var m11Columns = []m11Column{
 	// (ADR 0037 §4 chose no column list; the two writers are pinned in the binary, M17-51) and no other role
 	// reaches it -- 00129's Up asserts both.
 	{"employees", "admin_user_id", map[string]string{"tappa_app": "SIU"}},
+	// 00139/00140 (M17-07, user decision 2026-12-19): the returned mark. The same table-wide grant covers it -- the
+	// guard is 00139's trigger, not a column list -- and the operator's billing read is the one other reader (00140).
+	{"employees", "returned_at", map[string]string{"tappa_app": "SIU", "tappa_opdefiner": "S"}},
 	// 00064 (M15-02, ADR 0032 §A.5): the frozen business day of a tap. transactions' table-level
 	// SELECT and INSERT (00005), nothing else: written once by the tap's INSERT, never updated (§4.3).
 	// Neither feed writer reads it -- the punch event and the site projection carry no business day.
@@ -806,6 +809,13 @@ var m11Functions = map[string]m11FunctionACL{
 	// reads the actor marker and calls resolve_admin_owners_by_tenant as the writer), EXECUTE in its owner alone,
 	// body asserting TG_RELID.
 	"employees_the_link_needs_an_owner()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00137 (M17-07, ADR 0052 K3): the archive's safety net on employees -- a SECURITY INVOKER trigger function (it
+	// reads the business's zone, the actor marker and the actor's role as the writer), EXECUTE in its owner alone,
+	// body asserting TG_RELID.
+	"employees_archive_safety_net()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00139 (M17-07, user decision 2026-12-19): the returned mark's guard on employees -- a SECURITY INVOKER trigger
+	// function, EXECUTE in its owner alone, body asserting TG_RELID.
+	"employees_keep_the_returned_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00133 (M17-49): the manual record's check on transactions (WHEN channel = 'manual') -- a SECURITY INVOKER
 	// trigger function that reads the record's link and its writer's membership as the writer, EXECUTE in its
 	// owner alone, body asserting TG_RELID and the channel.

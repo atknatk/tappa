@@ -1,6 +1,6 @@
 # ADR 0010 — Deaktivasyon tek yönlüdür, ve oturumu bilerek İPTAL ETMEZ
 
-- **Durum:** kabul edildi
+- **Durum:** kabul edildi; **§2 M17-07'de değişti** (2026-12-15: ürün içinde arşivden çıkarma var — aşağıdaki *"M17-07 notu"*)
 - **Tarih:** 2026-08-07
 - **Karar veren:** iki ayrı kullanıcı kararı, ikisi de aynı gün.
   (1) *"Deaktivasyon `RevokeSessionsForEmployee`'yi çağırmaz"* — M6-05 A fazının
@@ -245,3 +245,120 @@ ve en az bir oturum iptal edildiyse `employee.phones_signed_out` audit satırın
 - **Adlandırılmış istisna (kullanıcı onayı, 2026-11-25):** *"Bir işletmenin silinmesi tamamlanınca (ADR 0051, M16-61) personelinin tarayıcı oturumları ve uygulama cihazları
   iptal edilir; bu, deaktivasyonun hiçbir şeyi iptal etmediği kuralının tek adlandırılmış istisnasıdır. Sonraki dokunuş iptal edilmiş oturum dalına düşer, kayıt ve uyarı
   yazmaz."*
+- **İkinci adlandırılmış istisna — arşivden çıkarma (M17-07, 2026-12-15; ADR 0052 K3, kullanıcı kararı 2026-12-09):** arşivden
+  çıkarma bir deaktivasyon değildir, ama deaktive kişinin oturumlarını ve uygulama cihazlarını iptal eden ikinci yoldur. Yukarıdaki
+  cümle işletme silmesi için olduğu gibi kalır; deaktivasyonun kendisi hâlâ hiçbir şeyi iptal etmez (aşağıdaki not, §1).
+
+## M17-07 notu (2026-12-15) — arşiv ve arşivden çıkarma (ADR 0052 K3)
+
+**§2 değişti.** Ürünün içinde geri dönüş vardır: arşivlenmiş (`deactivated`) kişi panelden *"Bring them back"* ile geri gelir
+(`POST /admin/employees/unarchive`, `tenant.Staff.Unarchive`). Yetki sahip ve merkez yöneticidir (rota envanterinde sınıf 1;
+şube yöneticisine düğme çizilmez, POST `scopeGate`'te reddedilir). Onay deaktivasyonun sunucu kapısıdır
+(`confirmActionUnarchive`: imza, oturum, kişi, **eylem** ve süre bağı). İz `employee.unarchived`'dır; aktör ve yalnız iptal
+**sayıları** yazılır, ad, e-posta ya da token yazılmaz. *"Sonuç"* bölümündeki *"kararı ürün içinde kalıcıdır"* ve karşılaştırma
+tablosunun ADR 0010 sütunu artık tarihseldir. §2'nin tablosundaki üç savunma ise yerinde durur:
+- *reactivate* sorgusu hâlâ yoktur. `UnarchiveEmployee` `'invited'` yazar, `'active'`i hâlâ yalnız davet tüketimi yazar (Q59).
+- Deaktive satıra davet hâlâ reddedilir (`ConsumeInviteAndActivate`). Davet ancak arşivden çıkarmadan sonra kabul edilir.
+- Panelde deaktive kişiye davet düğmesi hâlâ kapalıdır. Arşivden çıkarılan kişi `invited` olunca açılır.
+
+**Alt karar (#3a, kullanıcı kararı 2026-12-09: hepsi iptal).** Arşivden çıkarma tek işlemde, satırın `deactivated` yüklemli
+UPDATE'iyle başlayarak şunları yapar:
+1. `status = 'invited'` yazar ve `termination_date`'i NULL yapar. Faturalama damgaları (`activated_at`, `deactivated_at`)
+   **olduğu gibi kalır** (kullanıcı kararı 2026-12-17, seçenek 1; aşağıdaki *"Faturalama"* paragrafı).
+2. Tarayıcı oturumlarını iptal eder (`RevokeSessionsForEmployee`).
+3. Uygulama cihazlarını iptal eder (`RevokeAppDevicesForEmployee`).
+4. Bekleyen davetleri iptal eder (`CancelPendingInvitesForEmployee`). Davete bağlı onay bağları (ADR 0026) bununla ölür.
+5. Her iptal edilen davetin açık müdür onayı isteğini geri çeker (`WithdrawOpenActivationRequests`).
+6. Kuyruktaki davet isteğini siler (`DeleteInviteRequest`, K-17).
+7. İzi yazar.
+
+İzin yazılamaması bütün işlemi geri alır. Kuyruk için ölçüm: işçi kodu basmadan önce yalnız kişinin `status`'üne bakar, yani
+silinmeyen bir istek arşivden çıkarmadan sonra `invited` kişiye kod basardı.
+
+**Onaylanmış ama toplanmamış** istek kapanmaz (geri çekme yalnız `decision IS NULL` olanı kapatır). Toplama davetin tüketildiği
+işlemde koşar ve iptal edilmiş davet tüketilemez, bu yüzden toplama düşer. Bu bağımlılık testle pinlidir:
+`TestNFCLessDB_AnApprovedUncollectedRequestDiesWithTheUnarchive`. ADR 0051'in parola tabloları bu kart yazılırken `main`'de değildi;
+iptal adımı M16-51'e devredildi (plan M16-51'in *"M17-07'den devir"* satırı).
+
+**#3b (kullanıcı kararı 2026-12-09).** `external_ref` dolu satır panelden arşivden çıkarılmaz. Düğme yerine bir cümle çizilir, POST
+`ErrUnarchiveExternalRef` ile reddedilir ve hiçbir şey yazılmaz. API de arşivden çıkarmaz: K-25'e göre yeniden işe alım aynı ref'le
+yeni satırdır ve Faz F'ye kadar aynen kalır. Kemer: `employees_tenant_email_key` ve `employees_tenant_external_ref_key` 23505'leri
+**kısıt adıyla** tanınır ve birer cümle olur, 500 değil. E-posta çakışması da böyle (*"Somebody else in this business uses their email
+address now."*).
+
+**§1 aynen kalır.** Deaktivasyon hâlâ hiçbir şeyi iptal etmez; arşivlenmiş kişinin dokunuşu `reject` + kayıt + güvenlik uyarısıdır.
+`TestEmployeeActionsDB_DeactivationMakesTheNextTapARejectThatIsRECORDED`'in iddiaları değişmedi; yalnız komuta doğrulanmış aktör
+eklendi. Arşiv artık son çalışma gününü de yazar:
+- Formdaki tarih verilir; yoksa işletme diliminde bugün yazılır.
+- Gelecek tarih ve işe girişten önceki tarih reddedilir.
+- **Güvenlik ağı** 00137'dir (`employees_archive_safety_net`). `deactivated`'a giren satır tarih yoksa bugünü alır, çıkan satırın
+  tarihi temizlenir ve çıkışın hedefi `invited` olmak zorundadır (23514).
+- Bağlı satırın bu iki geçişinde 00132'nin öz-kart kuralı da burada uygulanır. `UPDATE OF` yalnız SET listesini gördüğü için 00132
+  damgalanan tarihi görmez.
+
+**Faturalama — kullanıcı kararı 2026-12-17 (seçenek 1: damgalar korunur).** 00016 kişiyi durumu damgalarıyla uyuşuyorsa ve
+`[activated_at, deactivated_at)` ay ile kesişiyorsa sayar. 00016'nın kendi yorumu bu sınırı adlandırır: geri dönüş yolu eklenirse iki
+damga birden çok aralığı anlatamaz. Ölçüm (M17-07 tam koşusu, 2026-12-15):
+- Damgaları temizleyen arşivden çıkarma, kişiyi çalıştığı her dondurulmamış aydan düşürüyordu. `/pricing`'in *"a past month does not
+  change"* olgusunu da kırıyordu (damganın tek yazarı `COALESCE(…, now())`).
+- Damgaları koruyup başka bir şey değiştirmemek de satırı uyuşmayan sayar: aynı aylardan çıkar, `unstamped_employees`'e girer.
+
+Karar: `UnarchiveEmployee` damgalara dokunmaz. 00138 yalnız `tappa_employee_is_billable`'ı değiştirir: *"geri gelen"* biçim
+(`deactivated_at` dolu; durum `invited`, ya da `activated_at` ile `active`) ilk dönemi üzerinden faturalanır. Panelin
+önizlemesi ve kapanışı ile operatörün okuması bu fonksiyonu çağırır.
+
+**Kaldıraç — kullanıcı kararı 2026-12-19 (güvenlik bulgusu D1: *"Operatöre görünsün"*).** Bu yol bir kaldıraç açar: **sahip, personeli arşivle → arşivden çıkar ile faturalamadan çıkarabilir; operatör geri gelen her kişiyi T328'e dek `unstamped_employees`'te kalıcı olarak görür, ikinci bir arşivden sonra da**.
+Bu yüzden geri gelen kişi uyuşmayan sayımından **çıkarılmaz**: geri gelen satırın durumu damgalarıyla uyuşmaz ve `unstamped_employees`'te kalır
+(panelin önizlemesi ve kapanışı, `op_read_tenant_billing`). İmza değişmez.
+
+**Kalıcı işaret — kullanıcı kararı 2026-12-19 (M17-07 güvenlik turu 2, bulgu ORTA: *"Kalıcı işaret"*).** Uyuşmazlık tek başına
+yetmiyordu. İki damga da `COALESCE` ile yazıldığı için yeniden arşivlenen satır yine uyuşur ve üç sayımdan da düşer (denetçinin
+ölçümü: deaktive → geri al → etkinleş → deaktive boyunca uyuşmayan 3 → 3 → 4 → 4 → 3). İkinci çalışma dönemi faturalanmamış olur;
+ikinci arşivden sonra kapatılan aylar da hiç iz taşımaz. Karar:
+- **00139**, `employees.returned_at`'i ekler. Onu yalnız `UnarchiveEmployee` yazar (`COALESCE(returned_at, now())`), yani ilk anı
+  korunur. Bir tetikleyici (`employees_keep_the_returned_mark`) işaretin değişmesini, silinmesini, arşivden çıkarma geçişi dışında
+  ya da başka bir anla yazılmasını ve işaretli satır eklenmesini her rolde reddeder (23514).
+- Uyuşmayan sayımı artık *"durum damgalarla uyuşmuyor **ya da** `returned_at IS NOT NULL`"*dır: panelin önizlemesinde ve
+  kapanışında (`db/queries/billing.sql`) ve **00140**'ın `op_read_tenant_billing` gövdesinde. 00140, `tappa_opdefiner`'a yalnız bu
+  sütunda SELECT verir.
+- Faturalama değişmez: 00138'in `tappa_employee_is_billable`'ı yine ilk dönemi faturalar. Kalıcı çözüm T328'dir.
+- Sütun `/v1` ve panel okuyucularına görünmez: hiçbir sorgu onu seçmez; okuyucusu iki sayım ve operatörün okumasıdır.
+
+Ölçüm:
+- `TestBillingDB_AReturnedPersonKeepsTheMonthsTheyWorked`: Ocak–Mart sayılır, Haziran'dan sonrası sayılmaz; geri geldikten sonra her
+  ay uyuşmayan 1.
+- `TestBillingDB_AClosedMonthFreezesAReturnedPerson`: dondurulan Ocak'ta kişi sayısı 1, `unstamped_employees` 1.
+- `TestBillingDB_AReturnedPersonWhoNeverActivatedIsNeverBilledButIsVisible`.
+- `TestOpReadTenantBilling_EveryMonthIsTheTenantsOwnFigure`: iki yol birbirine eşit; geri gelen üç satır ve yeniden arşivlenen bir
+  satır (yalnız işaretiyle) uyuşmayan sayılır.
+- `TestBillingDB_ASecondArchiveKeepsAReturnedPersonVisible`: denetçinin sırası. Mart–Mayıs kapatılır; her dondurulan ayda
+  `unstamped_employees` en az 1, açık ayın önizlemesinde 1.
+- `TestBillingDB_TheReturnedMarkIsWrittenOnceAndKept`, `TestBillingDB_TheReturnedMarkCannotBeClearedOrForged` (`tappa_app` ve tablo
+  sahibi).
+
+**T59 notu aynen kalır.** Deaktive kişi için *"Sign out their phones"* reddedilir (`ErrSignOutDeactivated`). Arşivden çıkarmanın
+iptali o kuralın istisnası değildir, kişiyi `invited`'a döndüren işlemin parçasıdır.
+
+**Ekran.** Uyarı artık *"Tappa has no way to undo it"* demez: *"Deactivating <ad> stops their taps from being accepted. Their old
+records stay where they are. Bringing them back later needs a new activation link."* Arşivden çıkarmanın uyarısı: *"Bringing <ad>
+back signs their phones out and cancels every activation link they were sent. To record time again they need a new activation link.
+Their old records stay where they are."*
+
+**Ölçüldü** (gerçek Postgres + gerçek HTTP, `TestUnarchiveE2E_TheOldPhoneAndTheOldLinksAreDeadAndANewLinkActivates`):
+- arşivlenmiş kişinin dokunuşu `reject` olarak kaydedilir;
+- arşivden çıkarmadan sonra eski telefonun dokunuşu aktivasyona gider ve `transactions` satırı yazmaz;
+- eski davet kodu onay adımını açmaz ve eski aktivasyon bağı etkinleştirmez;
+- yeni link etkinleştirir ve kişi `active` olur.
+
+**Adlandırılmış bedeller.**
+- Onay değeri formda gönderilen son çalışma gününü bağlamaz. Tarih, uyarıyı okuyan yöneticinin kendi formudur; sunucu yine sınar.
+- TTL içinde yeniden basılan arşivden çıkarma değeri, araya yeni bir arşiv girmişse yeniden harcanabilir (§*"Kabul edilen riskler"*
+  3 (b)'nin eşi). Her harcama yine kendi iziyle tam işlemdir.
+- Geri gelen kişinin **yeni** çalışma dönemi, bir yaşam döngüsü olay tablosu gelene dek faturalanmaz (T328). Hata müşteri lehinedir.
+- **Kaldıraç:** sahip, personeli arşivle → arşivden çıkar ile faturalamadan çıkarabilir; operatör geri gelen her kişiyi T328'e dek `unstamped_employees`'te kalıcı olarak görür, ikinci bir arşivden sonra da. Sahibin kendi panelinde de uyuşmayan sayısı görünür.
+- Geri gelip yeniden etkinleşen kişinin kartında *"Active since"* satırı yazılmaz (eski tarih yanlış olurdu). Yeniden arşivlenirse
+  *"Deactivated on"* ilk ayrılış tarihini gösterir. Güncel son çalışma günü kartın istihdam alanındadır (`termination_date`).
+- Güvenlik ağı INSERT'i kapsamaz. Hiçbir ürün ifadesi `deactivated` satır eklemez.
+- `/v1` deaktivasyonu tarih vermez, ağ bugünü damgalar. API'nin `hire_date`'i gelecekteyse pencere ters olabilir (M17-06'nın formu
+  gelene dek).
+- Gelecekteki bir işe giriş tarihi, tarih değişene dek panel arşivini reddeder (`termination-before-hire`).

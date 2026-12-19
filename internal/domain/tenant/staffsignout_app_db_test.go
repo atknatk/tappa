@@ -277,7 +277,7 @@ func TestStaffDB_DeactivationLeavesTheAppDeviceLiveAndTheSignOutRefuses(t *testi
 	v := f.verifier(t)
 	p := f.addAppDevice(t, f.tenantID, f.employeeID)
 	if _, err := f.staff.Deactivate(context.Background(), DeactivateCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID),
 	}); err != nil {
 		t.Fatalf("Deactivate: %v", err)
 	}
@@ -619,7 +619,7 @@ func TestStaffDB_TheSummaryCountsLiveAppDevices(t *testing.T) {
 		t.Fatalf("summary counts %d app device(s) and %d session(s), want 1 and 0", got.LiveAppDevices, got.LiveDevices)
 	}
 	if _, err := f.staff.Deactivate(ctx, DeactivateCommand{
-		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID,
+		TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: f.actorID, Actor: newTestCardActor(f.tenantID, f.actorID),
 	}); err != nil {
 		t.Fatalf("Deactivate: %v", err)
 	}

@@ -302,6 +302,20 @@ type RosterActionsView struct {
 	ConfirmToken     string
 	ConfirmField     string
 	DeactivateAction string
+	// TerminationField and Today are the archive's last working day (M17-07): the date input's name and its
+	// default and ceiling -- today in the business's zone, YYYY-MM-DD. Empty is today too; the server checks.
+	TerminationField string
+	Today            string
+
+	// THE WAY BACK FROM AN ARCHIVE (M17-07, ADR 0052 K3). CanUnarchive is true only where the POST would go
+	// ahead: an archived person, a head-office viewer, a row no integration manages (#3b -- ExternalRef set
+	// draws a sentence instead). Unarchiving is the second step (UnarchiveHref is the first, a link);
+	// UnarchiveToken is the value that step minted, posted under ConfirmField to UnarchiveAction.
+	CanUnarchive    bool
+	Unarchiving     bool
+	UnarchiveToken  string
+	UnarchiveHref   string
+	UnarchiveAction string
 
 	// THE SIGN-OUT (backlog T59): "Sign out their phones", for a lost or stolen phone -- the
 	// browser sessions AND the native-app devices (M16-09). CanSignOut is true only for somebody

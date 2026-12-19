@@ -24,7 +24,7 @@ func TestBranchControls_ABranchManagerIsDrawnNoHeadOfficeControl(t *testing.T) {
 	locationsControls := []string{"Add venue", "Edit venue", "Add a department", "Edit Kitchen", "Add a live QR screen",
 		`name="display_id"`, "?plaque=04AABBCCDDEE01#plaque"}
 	cardControls := []string{"Save placement", ">Deactivate</a>"}
-	const cardSentence = "Only the owner or head office can move or deactivate somebody."
+	const cardSentence = "Only the owner or head office can move, deactivate or bring somebody back."
 	for _, who := range []struct {
 		name   string
 		role   string
@@ -111,6 +111,42 @@ func TestBranchControls_ABranchManagerIsDrawnNoHeadOfficeControl(t *testing.T) {
 			}
 			if got := strings.Contains(page, cardSentence); got != who.branch {
 				t.Errorf("card: the who-can sentence drawn %v, want %v", got, who.branch)
+			}
+		})
+		// M17-07: an archived person's card offers the way back to the owner and head office only; the branch
+		// manager is drawn the same who-can sentence instead (the POST is refused by scopeGate either way).
+		t.Run("archived card, "+who.name, func(t *testing.T) {
+			home := panelTestLocation
+			person := uuid.New()
+			staff := &fakeStaff{person: &tenant.Person{ID: person, Name: "Ana Abela", Status: "deactivated", LocationID: &home, LocationName: "Alpha"}}
+			prefs := &fakePrefs{choice: adminauth.UnitChoice{Selected: true, Unit: adminauth.PanelUnit{LocationID: panelTestLocation}}}
+			b, _ := scopedBrowserOf(t, who.role, who.scope, prefs, staff, &fakeTrail{})
+			res := b.do(http.MethodGet, employeesHref+"?manage="+person.String(), nil)
+			if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "Ana Abela") {
+				t.Fatalf("PREMISE: the card did not open (%d)", res.Code)
+			}
+			page := res.Body.String()
+			if got := strings.Contains(page, ">Bring them back</a>"); got == who.branch {
+				t.Errorf("archived card: \"Bring them back\" drawn %v, want %v", got, !who.branch)
+			}
+			if got := strings.Contains(page, cardSentence); got != who.branch {
+				t.Errorf("archived card: the who-can sentence drawn %v, want %v", got, who.branch)
+			}
+			// The warning step mints only where the button is drawn.
+			res = b.do(http.MethodGet, employeesHref+"?manage="+person.String()+"&confirm=unarchive", nil)
+			if got := strings.Contains(res.Body.String(), "Yes, bring them back"); got == who.branch {
+				t.Errorf("archived card: the confirmation drawn %v, want %v", got, !who.branch)
+			}
+			// ... and the confirm value itself: a branch manager's request sets no confirm cookie (the template's own
+			// branch check would hide a value the handler minted anyway -- third eye B5, mutant H3).
+			minted := false
+			for _, c := range res.Result().Cookies() {
+				if c.Name == adminConfirmCookieName && c.Value != "" && c.MaxAge >= 0 {
+					minted = true
+				}
+			}
+			if minted == who.branch {
+				t.Errorf("archived card: a confirm value set %v, want %v", minted, !who.branch)
 			}
 		})
 	}
