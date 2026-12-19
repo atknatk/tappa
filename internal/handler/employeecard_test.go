@@ -300,7 +300,7 @@ func TestEmployeeCard_ABranchManagerIsDrawnNoEditMoveOrArchiveAndTheirPressIsRef
 	}
 	form := url.Values{"id": {cardPersonHome.String()}, "full_name": {"Renamed"}, "fixed_hours": {"10"},
 		"pay_type": {"daily"}, "start_date": {"2026-01-05"}, "nickname": {"x"}, "do": {"position-add"}, "name": {"x"}}
-	// The unit move is M17-04's own route and its own tests (TestScopeGate_EveryHeadOfficeWriteRefusesABranchManager…);
+	// The unit move is M17-04's own route and its own tests (TestScopeGate_EveryHeadOfficeWriteRefusesABranchManagerOnItsOwnBranch);
 	// the card only links to it, so it is not counted here against the card's service.
 	for _, path := range []string{employeeCardNameHref, employeeCardEmploymentHref, employeeCardPersonalHref,
 		employeeCardPayHref, employeeListsHref} {

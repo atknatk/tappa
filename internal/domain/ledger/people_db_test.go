@@ -373,7 +373,9 @@ func TestRoster_AFailedTallyCostsTheChipsAndNeverTheRoster(t *testing.T) {
 func TestStatusTally_SharesTheRostersPredicates(t *testing.T) {
 	list := querySource(t, "employees.sql", "ListPanelEmployees")
 	count := querySource(t, "employees.sql", "CountPanelEmployeesByStatus")
-	predicate := regexp.MustCompile(`\(sqlc\.narg\('(\w+)'\)::\w+ IS NULL\s+OR [^()]*(?:\([^()]*\)[^()]*)*\)`)
+	// Two levels of parentheses inside the predicate: the search's position-name EXISTS (M17-06) nests a
+	// sqlc.narg(...) inside its subquery.
+	predicate := regexp.MustCompile(`\(sqlc\.narg\('(\w+)'\)::\w+ IS NULL\s+OR (?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`)
 	shared := map[string]string{}
 	for _, m := range predicate.FindAllStringSubmatch(list, -1) {
 		shared[m[1]] = strings.Join(strings.Fields(m[0]), " ")

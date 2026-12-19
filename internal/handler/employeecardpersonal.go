@@ -115,7 +115,7 @@ func (a *AdminAuth) cardPersonalForm(r *http.Request, c tenant.Card) (*pages.Car
 // employeeCardPersonal saves the personal fields (head office: class 1). A field the form did not send keeps its stored
 // value -- an unsubmitted key never clears anything. Nationality and the greeting language are applied ONLY IF CHANGED
 // (HR-REF §1.3.3): a posted value equal to the stored one in any case keeps the stored value byte for byte, so a
-// case-only difference is no change and the trail does not name the field (TestEmployeeCard_ThePersonalSaveKeeps…).
+// case-only difference is no change and the trail does not name the field (TestEmployeeCard_ThePersonalSaveKeepsWhatItDidNotSend).
 // Every value, kept or not, is still checked by the domain's rules.
 func (a *AdminAuth) employeeCardPersonal(w http.ResponseWriter, r *http.Request) {
 	employeeID, ok := a.cardWrite(w, r)
