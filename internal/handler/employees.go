@@ -411,7 +411,7 @@ func (a *AdminAuth) rosterAdd(r *http.Request, f ledger.RosterFilter, screen led
 			if id, err := uuid.Parse(fields.PositionID); err == nil {
 				current = &id
 			}
-			fields.Positions = dictionaryOptions(positionOptions(positions), current)
+			fields.Positions = dictionaryOptions(positionOptions(positions), current, "")
 		}
 		form.Card = &fields
 	}

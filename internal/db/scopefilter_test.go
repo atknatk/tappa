@@ -35,7 +35,7 @@ var scopedStatements = []string{
 	"CountAnomalySignals", "CountDirectory", "CountMaskedOpenCheckIns", "CountOnTheFloorByVenue", "CountPanelEmployeesByStatus",
 	"CountPanelTransactionsByVerdict", "CountPendingFlagged", "CountPendingPunchClaims", "CountPracticeTaps",
 	"CountReviewsSince", "CountUpcomingBirthdays", "GetEmployeeCardInView", "GetRosterCursorAnchor", "GetTransactionReviewInView", "ListAnomalyPeople", "ListAnomalyPlaqueJumps", "ListAnomalyPlaques", "ListAnomalyPlaquesInView", "ListAnomalyPolicySids",
-	"ListAnomalyVenues", "ListCheckoutsWithoutCheckIn", "ListFlaggedForReview", "ListLastTapsForEmployees", "ListOpenActivationRequests",
+	"ListAnomalyVenues", "ListCheckoutsWithoutCheckIn", "ListEmployeeCardActivity", "ListEmployeeUnitHistory", "ListFlaggedForReview", "ListLastTapsForEmployees", "ListOpenActivationRequests",
 	"ListOpenCheckIns", "ListPanelDepartments", "ListPanelEmployees", "ListPanelLocations", "ListPanelTransactions",
 	"ListPendingPunchClaims", "ListPunchClaimChain", "ListRecentDeletionRequests", "ListRecentTapsForEmployee", "ListTagViewCounters", "ListTagsForTenant",
 	"ListTapsTakenTogether", "ListWorkedShiftEvents", "TenantHasAnyTransaction",

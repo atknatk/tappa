@@ -447,11 +447,35 @@ type addDetail struct {
 	// UnitFrom is the Monday the first unit row counts from (M17-08), in the
 	// business's zone: the hire week's.
 	UnitFrom string `json:"unit_from"`
+	// CardFields NAMES the card fields the add set (M17-06 round 2): hire_date, position_id, employment_type and the
+	// personal fields' names -- never a value (§7, ADR 0052 K6: the trail row is append-only).
+	CardFields []string `json:"card_fields,omitempty"`
 	// Status is what the row was BORN with, read back from the database rather than
 	// assumed. It is the whole point of recording this act: 'invited' means the
 	// person still has to activate, and anything else here would be evidence that the
 	// statement started naming a column it must not (see db/queries/employees.sql).
 	Status string `json:"status"`
+}
+
+// addCardFields names the card fields an add sets, sorted -- names only.
+func addCardFields(c AddCommand, employment bool) []string {
+	var out []string
+	for _, f := range []struct {
+		set  bool
+		name string
+	}{
+		{c.BirthDate != nil, "birth_date"},
+		{employment, "employment_type"},
+		{c.Gender != "", "gender"},
+		{c.HireDate != nil, "hire_date"},
+		{strings.TrimSpace(c.Mobile) != "", "phone_primary"},
+		{c.PositionID != nil, "position_id"},
+	} {
+		if f.set {
+			out = append(out, f.name)
+		}
+	}
+	return out
 }
 
 // Add puts somebody on the roster and records that it did, in ONE transaction.
@@ -627,6 +651,7 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 				HasRole:      role != nil,
 				Status:       row.Status,
 				UnitFrom:     unitFrom.String(),
+				CardFields:   addCardFields(c, employment != nil),
 			},
 		}); err != nil {
 			return err

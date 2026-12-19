@@ -1318,7 +1318,8 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 		if err != nil {
 			// The subject was found a moment ago in this transaction, so no row here is a
 			// failure, not a refusal.
-			return fmt.Errorf("set the %s cutoff: %w", c.Level, err)
+			// A linked manager's own cutoff is 00132's belt's to refuse (ADR 0037, M17-49): named ErrOwnCardField.
+			return fmt.Errorf("set the %s cutoff: %w", c.Level, ownCardBelt(err))
 		}
 		// The row is locked now; read the count again (see the doc comment).
 		if v, err := version(ctx, q, c.TenantID, c.Level, c.SubjectID, stored); err != nil {

@@ -6,8 +6,10 @@ package tenant
 //
 // 🔴 THE CARD IS READ IN THE REQUEST'S VIEW, FIRST. GetEmployeeCardInView carries the view inside the statement
 // (M17-04's handover): a person of another branch is no row -- ErrUnknownEmployee, exactly like a person who does not
-// exist. Every other read of the card (pay periods, unit history, activity) runs after it, in the same transaction,
-// and only when it answered.
+// exist. Every other read of the card runs after it, in the same transaction, and only when it answered; the unit
+// history and the activity ALSO carry the view in their own statements (M17-06 round 2: the unit history masks a row
+// of a venue the view does not show), and the pay periods -- M17-05's statement, shared with its writer -- are
+// ORDER-PROTECTED: read here only after the card's in-view read answered (TestCardReads_ThePayPeriodsAreOrderProtected).
 //
 // 🔴 NO PERSONAL DETAIL HERE. Card carries no personal field; the screen reads those through Staff.PersonalDetails,
 // whose callers are a closed list (personaldetails_scan_test.go). The directory's birthday count is
@@ -94,9 +96,11 @@ func (o ownCard) selfDecided(protectedChange bool) bool {
 
 // ------------------------------------------------------------------------------- the read --
 
-// UnitHistoryRow is one row of the card's unit history, with the unit's names.
+// UnitHistoryRow is one row of the card's unit history, with the unit's names. A row whose venue the view does not
+// show is InView false with no names (ListEmployeeUnitHistory masks it): only its dates are the screen's.
 type UnitHistoryRow struct {
 	EffectiveFrom  time.Time // a Monday, as a calendar day (midnight UTC)
+	InView         bool
 	LocationName   string
 	DepartmentName string
 }
@@ -205,17 +209,21 @@ func (s *Staff) Card(ctx context.Context, tenantID, employeeID uuid.UUID, view p
 			return fmt.Errorf("read the pay periods: %w", err)
 		}
 		out.PayPeriods = payPeriodsOf(periods)
-		units, err := q.ListEmployeeUnitHistory(ctx, store.ListEmployeeUnitHistoryParams{TenantID: tenantID, EmployeeID: employeeID})
+		units, err := q.ListEmployeeUnitHistory(ctx, store.ListEmployeeUnitHistoryParams{
+			TenantID: tenantID, EmployeeID: employeeID, ScopeAll: view.All(), ScopeLocations: view.Locations(),
+		})
 		if err != nil {
 			return fmt.Errorf("read the unit history: %w", err)
 		}
 		for _, u := range units {
 			out.Units = append(out.Units, UnitHistoryRow{
-				EffectiveFrom: civilDay(u.EffectiveFrom.Time), LocationName: u.LocationName, DepartmentName: deref(u.DepartmentName),
+				EffectiveFrom: civilDay(u.EffectiveFrom.Time), InView: u.InView,
+				LocationName: u.LocationName, DepartmentName: u.DepartmentName,
 			})
 		}
 		acts, err := q.ListEmployeeCardActivity(ctx, store.ListEmployeeCardActivityParams{
 			TenantID: tenantID, Target: employeeID.String(), Actions: cardActivityActions,
+			EmployeeID: employeeID, ScopeAll: view.All(), ScopeLocations: view.Locations(),
 		})
 		if err != nil {
 			return fmt.Errorf("read the card's activity: %w", err)

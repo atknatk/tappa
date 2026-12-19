@@ -1629,6 +1629,9 @@ var employeeLocationReaders = []string{
 	// rule); an employee with no home venue is in no branch's view and in no unit count (units count only a home
 	// venue that is set) -- head office's card names no venue for them.
 	"GetEmployeeCardInView", "CountDirectory", "CountUpcomingBirthdays",
+	// M17-06 round 2: the card's activity is read only while the person's home venue is in the view (an EXISTS over
+	// employees.location_id); no home venue -- in no branch's view, head office's alone.
+	"ListEmployeeCardActivity",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees

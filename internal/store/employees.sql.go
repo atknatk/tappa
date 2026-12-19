@@ -27,17 +27,19 @@ SELECT e.status,
              AND ($4::text IS NULL
                   OR e.full_name ILIKE '%' || $4::text || '%'
                   OR e.employee_code ILIKE '%' || $4::text || '%'
-                  OR e.role ILIKE '%' || $4::text || '%')
+                  OR e.role ILIKE '%' || $4::text || '%'
+                  OR EXISTS (SELECT 1 FROM positions sp WHERE sp.tenant_id = $1 AND sp.id = e.position_id
+                              AND sp.name ILIKE '%' || $4::text || '%'))
              AND ($5::text IS NULL
                   OR e.employment_type = $5::text)
              AND ($6::text IS NULL
                   OR e.registration_status = $6::text)
              AND ($7::text IS NULL
-                  OR $7::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+                  OR $7::text = (SELECT pp.pay_type FROM employee_pay_periods pp
                                                              WHERE pp.tenant_id = $1 AND pp.employee_id = e.id
                                                                AND pp.start_date <= current_date
                                                                AND (pp.end_date IS NULL OR pp.end_date >= current_date)
-                                                             ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type))
+                                                             ORDER BY pp.start_date DESC LIMIT 1))
        )::bigint AS matching
 FROM employees e
 WHERE e.tenant_id = $1
@@ -1802,20 +1804,23 @@ WHERE e.tenant_id = $1
   AND ($7::text IS NULL
        OR e.full_name ILIKE '%' || $7::text || '%'
        OR e.employee_code ILIKE '%' || $7::text || '%'
-       OR e.role ILIKE '%' || $7::text || '%')
+       OR e.role ILIKE '%' || $7::text || '%'
+       OR EXISTS (SELECT 1 FROM positions sp WHERE sp.tenant_id = $1 AND sp.id = e.position_id
+                   AND sp.name ILIKE '%' || $7::text || '%'))
   -- The directory's two card filters (M17-06, HR-REF §1.3.1): employment (type, and registration for FT/PT) and the
-  -- pay type in force today (the period's, else the card's default). CountPanelEmployeesByStatus, CountDirectory and
-  -- CountUpcomingBirthdays carry the same lines.
+  -- pay type in force today -- a dated period's only: default_pay_type is the default for a NEW period's record
+  -- (M17-05), never a pay type in force, so a person with no period matches no pay type. CountPanelEmployeesByStatus,
+  -- CountDirectory and CountUpcomingBirthdays carry the same lines.
   AND ($8::text IS NULL
        OR e.employment_type = $8::text)
   AND ($9::text IS NULL
        OR e.registration_status = $9::text)
   AND ($10::text IS NULL
-       OR $10::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+       OR $10::text = (SELECT pp.pay_type FROM employee_pay_periods pp
                                                   WHERE pp.tenant_id = $1 AND pp.employee_id = e.id
                                                     AND pp.start_date <= current_date
                                                     AND (pp.end_date IS NULL OR pp.end_date >= current_date)
-                                                  ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type))
+                                                  ORDER BY pp.start_date DESC LIMIT 1))
   AND ($11::text IS NULL
        OR (e.full_name, e.id) > ($11::text,
                                  $12::uuid))

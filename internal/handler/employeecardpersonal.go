@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -111,9 +112,11 @@ func (a *AdminAuth) cardPersonalForm(r *http.Request, c tenant.Card) (*pages.Car
 	}, false
 }
 
-// employeeCardPersonal saves the personal fields (head office: class 1). Nationality and the greeting language are
-// written ONLY IF CHANGED (HR-REF §1.3.3): a posted value equal to the stored one -- in any case -- keeps the stored
-// value as it is, so a legacy code no longer accepted elsewhere never fails an unrelated edit.
+// employeeCardPersonal saves the personal fields (head office: class 1). A field the form did not send keeps its stored
+// value -- an unsubmitted key never clears anything. Nationality and the greeting language are applied ONLY IF CHANGED
+// (HR-REF §1.3.3): a posted value equal to the stored one in any case keeps the stored value byte for byte, so a
+// case-only difference is no change and the trail does not name the field (TestEmployeeCard_ThePersonalSaveKeeps…).
+// Every value, kept or not, is still checked by the domain's rules.
 func (a *AdminAuth) employeeCardPersonal(w http.ResponseWriter, r *http.Request) {
 	employeeID, ok := a.cardWrite(w, r)
 	if !ok {
@@ -126,7 +129,11 @@ func (a *AdminAuth) employeeCardPersonal(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	form := r.PostForm
-	text := func(k string) *string {
+	has := func(k string) bool { _, ok := form[k]; return ok }
+	text := func(k string, stored *string) *string {
+		if !has(k) {
+			return stored
+		}
 		v := form.Get(k)
 		if strings.TrimSpace(v) == "" {
 			return nil
@@ -134,29 +141,31 @@ func (a *AdminAuth) employeeCardPersonal(w http.ResponseWriter, r *http.Request)
 		return &v
 	}
 	unlessSame := func(k string, stored *string) *string {
-		posted := text(k)
+		posted := text(k, stored)
 		if posted != nil && stored != nil && strings.EqualFold(strings.TrimSpace(*posted), *stored) {
 			return stored
 		}
 		return posted
 	}
-	birth, err := parseDay(form.Get("birth_date"))
-	if err != nil {
-		a.cardAnswer(w, r, employeeID, &tenant.CardFieldError{Field: "birth_date", Err: tenant.ErrCardField})
-		return
+	next := cur
+	if has("birth_date") {
+		if next.BirthDate, err = parseDay(form.Get("birth_date")); err != nil {
+			a.cardAnswer(w, r, employeeID, &tenant.CardFieldError{Field: "birth_date", Err: tenant.ErrCardField})
+			return
+		}
 	}
-	next := tenant.PersonalDetails{
-		Nickname:         text("nickname"),
-		Gender:           text("gender"),
-		BirthDate:        birth,
-		Nationality:      unlessSame("nationality", cur.Nationality),
-		IDCardNumber:     text("id_card_number"),
-		PassportNumber:   text("passport_number"),
-		Address:          text("address"),
-		PhonePrimary:     text("phone_primary"),
-		PhoneSecondary:   text("phone_secondary"),
-		GreetingLanguage: unlessSame("greeting_language", cur.GreetingLanguage),
-		GreetingsEnabled: form.Get("greetings_enabled") == "on",
+	next.Nickname = text("nickname", cur.Nickname)
+	next.Gender = text("gender", cur.Gender)
+	next.Nationality = unlessSame("nationality", cur.Nationality)
+	next.IDCardNumber = text("id_card_number", cur.IDCardNumber)
+	next.PassportNumber = text("passport_number", cur.PassportNumber)
+	next.Address = text("address", cur.Address)
+	next.PhonePrimary = text("phone_primary", cur.PhonePrimary)
+	next.PhoneSecondary = text("phone_secondary", cur.PhoneSecondary)
+	next.GreetingLanguage = unlessSame("greeting_language", cur.GreetingLanguage)
+	// The checkbox: the form sends a hidden "off" before it, so an unticked box is still a sent field.
+	if has("greetings_enabled") {
+		next.GreetingsEnabled = slices.Contains(form["greetings_enabled"], "on")
 	}
 	_, err = a.card.SetPersonalDetails(r.Context(), id.Admin.Actor(), employeeID, next)
 	if err != nil && !errors.Is(err, tenant.ErrCardUnchanged) {

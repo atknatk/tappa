@@ -465,20 +465,23 @@ WHERE e.tenant_id = @tenant_id
   AND (sqlc.narg('full_name')::text IS NULL
        OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%'
        OR e.employee_code ILIKE '%' || sqlc.narg('full_name')::text || '%'
-       OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%')
+       OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR EXISTS (SELECT 1 FROM positions sp WHERE sp.tenant_id = @tenant_id AND sp.id = e.position_id
+                   AND sp.name ILIKE '%' || sqlc.narg('full_name')::text || '%'))
   -- The directory's two card filters (M17-06, HR-REF §1.3.1): employment (type, and registration for FT/PT) and the
-  -- pay type in force today (the period's, else the card's default). CountPanelEmployeesByStatus, CountDirectory and
-  -- CountUpcomingBirthdays carry the same lines.
+  -- pay type in force today -- a dated period's only: default_pay_type is the default for a NEW period's record
+  -- (M17-05), never a pay type in force, so a person with no period matches no pay type. CountPanelEmployeesByStatus,
+  -- CountDirectory and CountUpcomingBirthdays carry the same lines.
   AND (sqlc.narg('employment_type')::text IS NULL
        OR e.employment_type = sqlc.narg('employment_type')::text)
   AND (sqlc.narg('registration_status')::text IS NULL
        OR e.registration_status = sqlc.narg('registration_status')::text)
   AND (sqlc.narg('pay_type')::text IS NULL
-       OR sqlc.narg('pay_type')::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+       OR sqlc.narg('pay_type')::text = (SELECT pp.pay_type FROM employee_pay_periods pp
                                                   WHERE pp.tenant_id = @tenant_id AND pp.employee_id = e.id
                                                     AND pp.start_date <= current_date
                                                     AND (pp.end_date IS NULL OR pp.end_date >= current_date)
-                                                  ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type))
+                                                  ORDER BY pp.start_date DESC LIMIT 1))
   AND (sqlc.narg('cursor_name')::text IS NULL
        OR (e.full_name, e.id) > (sqlc.narg('cursor_name')::text,
                                  sqlc.narg('cursor_id')::uuid))
@@ -647,17 +650,19 @@ SELECT e.status,
              AND (sqlc.narg('full_name')::text IS NULL
                   OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%'
                   OR e.employee_code ILIKE '%' || sqlc.narg('full_name')::text || '%'
-                  OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%')
+                  OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%'
+                  OR EXISTS (SELECT 1 FROM positions sp WHERE sp.tenant_id = @tenant_id AND sp.id = e.position_id
+                              AND sp.name ILIKE '%' || sqlc.narg('full_name')::text || '%'))
              AND (sqlc.narg('employment_type')::text IS NULL
                   OR e.employment_type = sqlc.narg('employment_type')::text)
              AND (sqlc.narg('registration_status')::text IS NULL
                   OR e.registration_status = sqlc.narg('registration_status')::text)
              AND (sqlc.narg('pay_type')::text IS NULL
-                  OR sqlc.narg('pay_type')::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+                  OR sqlc.narg('pay_type')::text = (SELECT pp.pay_type FROM employee_pay_periods pp
                                                              WHERE pp.tenant_id = @tenant_id AND pp.employee_id = e.id
                                                                AND pp.start_date <= current_date
                                                                AND (pp.end_date IS NULL OR pp.end_date >= current_date)
-                                                             ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type))
+                                                             ORDER BY pp.start_date DESC LIMIT 1))
        )::bigint AS matching
 FROM employees e
 WHERE e.tenant_id = @tenant_id

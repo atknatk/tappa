@@ -4629,11 +4629,13 @@ type Querier interface {
 	// first row and filtered 150 001 rows away (90 ms a page); bare, it reads the page (0.8 ms).
 	// TestEmployeeDirectory_TheBoundIsTheIndexsNotAFilter pins it.
 	ListDirectoryEmployees(ctx context.Context, arg ListDirectoryEmployeesParams) ([]ListDirectoryEmployeesRow, error)
-	// The card's "Recent activities" (HR-REF §1.3.2/8): the trail rows of one person's pay type and business-day
-	// changes, newest first. It runs only after GetEmployeeCardInView answered the person in the view. The detail is
-	// the writers' own value-free payload (a type and a date, a clock time, field NAMES); audit_log_tenant_target_idx
-	// (00021) serves the (tenant, target) probe. The detail travels as TEXT: the store surface's []byte results are a
-	// pinned, §4.7-shaped set (cmd/tappa storekeyshape_test.go), and a trail row's json is not one of them.
+	// The card's "Recent activities" (HR-REF §1.3.2/8): the trail rows of one person's pay type, business-day and
+	// employment changes, newest first. 🔴 THE VIEW IS IN THE STATEMENT (M17-06 round 2): the rows are read only while the
+	// person is in it (the EXISTS over their home venue -- the card's own rule), so the feed never answers for a person
+	// the view does not show, whatever the caller did first. The detail is the writers' own value-free payload (a type and
+	// a date, a clock time, field NAMES) -- it names no venue, department or person, and the feed prints nothing else.
+	// audit_log_tenant_target_idx (00021) serves the (tenant, target) probe. The detail travels as TEXT: the store
+	// surface's []byte results are a pinned, §4.7-shaped set (cmd/tappa storekeyshape_test.go).
 	ListEmployeeCardActivity(ctx context.Context, arg ListEmployeeCardActivityParams) ([]ListEmployeeCardActivityRow, error)
 	// The person's latest "delete my account" request from the staff app (M16-37), for the People
 	// card: at most one instant, none when they never asked. From the trail itself -- the request
@@ -4656,10 +4658,13 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
 	// employee_unit_assignments_tenant_employee_from_idx.
 	ListEmployeeUnitAssignmentsUpTo(ctx context.Context, arg ListEmployeeUnitAssignmentsUpToParams) ([]ListEmployeeUnitAssignmentsUpToRow, error)
-	// One person's unit history (M17-08's append-only rows), newest first, with the unit's names: the card's "Unit /
-	// Department history" (HR-REF §1.3.2/8). It runs only after GetEmployeeCardInView answered the person in the view,
-	// in the same transaction. A venue or a department in the history cannot be deleted (00127's RESTRICT keys), so a
-	// name is always there. Bounded: a decade of weekly moves is far below it.
+	// One person's unit history (M17-08's append-only rows), newest first: the card's "Unit / Department history"
+	// (HR-REF §1.3.2/8). It runs after GetEmployeeCardInView answered the person in the view, in the same transaction.
+	// 🔴 THE VIEW IS IN THE STATEMENT (M17-06 round 2): the whole timeline is the person's and every row is returned with
+	// its dates, but a row whose venue the view does not show comes back MASKED -- in_view false and no venue or department
+	// name ('') -- so a branch manager never reads another branch's (or its department's) name from a person who moved.
+	// A venue or a department in the history cannot be deleted (00127's RESTRICT keys), so an in-view name is always
+	// there. Bounded: a decade of weekly moves is far below it.
 	ListEmployeeUnitHistory(ctx context.Context, arg ListEmployeeUnitHistoryParams) ([]ListEmployeeUnitHistoryRow, error)
 	ListEmploymentTypeLabels(ctx context.Context, tenantID uuid.UUID) ([]ListEmploymentTypeLabelsRow, error)
 	// One page of the queue, newest first, of one channel class (CountPendingFlagged's paragraph on

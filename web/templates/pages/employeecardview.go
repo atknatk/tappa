@@ -25,8 +25,11 @@ type EmployeeCardView struct {
 	PersonalUnread bool
 	Employment     []CardLine
 	Pay            []CardPayRow
-	Units          []CardUnitRow
-	Activity       []CardActivityRow
+	DefaultPay     string // the default for a new period's record, not a pay type in force
+	// BusinessDayHref is the People card's business day block, for whoever may change it ("" draws no link).
+	BusinessDayHref string
+	Units           []CardUnitRow
+	Activity        []CardActivityRow
 }
 
 // CardArchiveView is THE ONE SEAM where the card's archive controls are drawn (M17-06 -> M17-07): today a link to
@@ -180,7 +183,7 @@ func cardFieldWord(field string) string {
 	words := map[string]string{
 		"full_name": "Name", "hire_date": "Hire date", "fixed_hours": "Weekly hours",
 		"standard_hours_per_day": "Standard hours per day", "employment_type": "Employment type",
-		"registration_status": "Registration status", "default_pay_type": "Default pay type",
+		"registration_status": "Registration status", "default_pay_type": "Default pay type for new periods",
 		"position_id": "Position", "company_label_id": "Registered company", "pay_type": "Pay type",
 		"start_date": "Start day", "nickname": "Nickname", "gender": "Gender", "birth_date": "Birthday",
 		"nationality": "Nationality", "id_card_number": "ID card number", "passport_number": "Passport number",

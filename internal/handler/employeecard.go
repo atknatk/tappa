@@ -11,10 +11,15 @@ package handler
 // runs), so a branch manager is drawn no edit, move or archive control and their POST reads nothing.
 //
 // 🔴 THE OWN CARD (ADR 0037, M17-49). A linked manager's own protected fields -- fixed_hours, standard_hours_per_day,
-// employment_type, registration_status, hire_date, the pay periods (and termination_date, M17-07; the person's day
-// cutoff, DayCutoffs) -- are drawn read only, and a POST that would change one is refused here (403) before the
-// domain refuses it again (tenant.ErrOwnCardField) and 00132's belt a third time. An owner may; the trail row says
-// self_decided.
+// employment_type, registration_status, hire_date and the pay periods (termination_date is M17-07's archive; the
+// person's day cutoff is the business-day block's) -- are drawn read only, and a POST that would change one is
+// refused here (403). That is the first layer; the second and last is 00132's belt in the database, which the domain
+// does not pre-empt -- it only NAMES the belt's refusal (tenant.ErrOwnCardField, the 42501 kept in the chain). An
+// owner may; the trail row says self_decided.
+//
+// 🔴 THE EDIT WRITES ONLY WHAT IT CHANGED (M17-06 round 2). The employment form carries the values it was drawn with
+// (was_*); the domain applies only the fields that differ, onto the row as it is under the lock -- another writer's
+// change since the page was drawn is kept. The personal form keeps every field it did not send.
 //
 // 🔴 THE EMPLOYEE CODE IS DISPLAY ONLY (Q75 deferred, M17-05 (c)): no field here writes it.
 
@@ -58,7 +63,7 @@ type panelCard interface {
 	panelPersonal
 	Card(ctx context.Context, tenantID, employeeID uuid.UUID, view permission.View) (tenant.Card, error)
 	Rename(ctx context.Context, a tenant.CardActor, employeeID uuid.UUID, name string) (string, error)
-	SetEmployment(ctx context.Context, a tenant.CardActor, employeeID uuid.UUID, e tenant.Employment) (tenant.Employment, error)
+	UpdateEmployment(ctx context.Context, a tenant.CardActor, employeeID uuid.UUID, base, next tenant.Employment) (tenant.Employment, error)
 	SetPayType(ctx context.Context, a tenant.CardActor, employeeID uuid.UUID, payType string, start time.Time) ([]tenant.PayPeriod, error)
 	Positions(ctx context.Context, tenantID uuid.UUID) ([]tenant.Position, error)
 	CompanyLabels(ctx context.Context, tenantID uuid.UUID) ([]tenant.CompanyLabel, error)
@@ -224,14 +229,45 @@ func (a *AdminAuth) employeeCardPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Personal, v.PersonalUnread = a.cardPersonalLines(r, c, !head)
 	v.Employment = cardEmploymentLines(c)
+	if line, ok := a.cardBusinessDay(r, c); ok {
+		v.Employment = append(v.Employment, line)
+		// Read only here (M17-06): the person's business day is changed in its own block on the People card, with its
+		// review and confirmation; the card links there for whoever may change it.
+		if mayChangeBusinessDay(id, tenant.CutoffPerson) {
+			v.BusinessDayHref = rosterReturn(ledger.RosterFilter{}, c.ID, "", "") + "#" + businessDayAnchor
+		}
+	}
 	v.Pay = cardPayRows(c, time.Now().In(c.Zone))
+	v.DefaultPay = orDash(payWords[c.Employment.DefaultPayType])
 	for _, u := range c.Units {
-		v.Units = append(v.Units, pages.CardUnitRow{Unit: unitText(u.LocationName, u.DepartmentName), From: u.EffectiveFrom.Format("Mon 2 Jan 2006")})
+		unit := "Another branch" // masked by the statement: a venue this view does not show (M17-06 round 2)
+		if u.InView {
+			unit = unitText(u.LocationName, u.DepartmentName)
+		}
+		v.Units = append(v.Units, pages.CardUnitRow{Unit: unit, From: u.EffectiveFrom.Format("Mon 2 Jan 2006")})
 	}
 	for _, act := range c.Activity {
 		v.Activity = append(v.Activity, pages.CardActivityRow{When: act.At.In(c.Zone).Format("2 Jan 2006 15:04"), Text: activityText(act)})
 	}
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminEmployeeCard(v))
+}
+
+// cardBusinessDay is the card's business day line (M17-06, HR-REF §1.3.2/3): the cutoff the tap uses for the person
+// and where it comes from (DayCutoffs.Person -- the People card's own block reads the same). An archived person taps
+// nothing and has no line; a build without the service draws none; a failed read says so.
+func (a *AdminAuth) cardBusinessDay(r *http.Request, c tenant.Card) (pages.CardLine, bool) {
+	if a.businessDays == nil || c.Archived() {
+		return pages.CardLine{}, false
+	}
+	p, err := a.businessDays.Person(r.Context(), httpx.AdminOf(r).TenantID(), c.ID)
+	switch {
+	case errors.Is(err, tenant.ErrUnknownEmployee):
+		return pages.CardLine{}, false
+	case err != nil:
+		a.log.Error("panel: could not read the person's business day for the card", "err", err)
+		return pages.CardLine{Label: "Business day starts", Value: "could not be read"}, true
+	}
+	return pages.CardLine{Label: "Business day starts", Value: clockOf(p.Value) + " — " + sourceText(p.Source)}, true
 }
 
 // cardSubtitle is the header's `code · company · position` (HR-REF §1.3.2/1), the parts that are set.
@@ -292,7 +328,7 @@ func cardEmploymentLines(c tenant.Card) []pages.CardLine {
 		{Label: "Hire date", Value: dayText(e.HireDate), Mono: true},
 		{Label: "Weekly hours", Value: e.FixedHours, Mono: true},
 		{Label: "Standard hours per day", Value: e.StandardHoursPerDay, Mono: true},
-		{Label: "Default pay type", Value: payWords[e.DefaultPayType]},
+		{Label: "Default for new periods", Value: payWords[e.DefaultPayType]},
 		{Label: "Employee code", Value: orDash(c.Code), Mono: true},
 	}
 	if c.Archived() {
@@ -391,8 +427,8 @@ func (a *AdminAuth) employeeCardEdit(w http.ResponseWriter, r *http.Request) {
 		Employment: pages.CardEmploymentForm{
 			Action:         employeeCardEmploymentHref,
 			ReadOnly:       !mayProtected,
-			Positions:      dictionaryOptions(positionOptions(positions), e.PositionID),
-			Companies:      dictionaryOptions(companyOptions(companies), e.CompanyLabelID),
+			Positions:      dictionaryOptions(positionOptions(positions), e.PositionID, c.PositionName),
+			Companies:      dictionaryOptions(companyOptions(companies), e.CompanyLabelID, c.CompanyName),
 			Types:          employmentTypeOptions(c.TypeLabels),
 			PositionID:     uuidParam(e.PositionID),
 			CompanyID:      uuidParam(e.CompanyLabelID),
@@ -468,13 +504,22 @@ type dictionaryOption struct {
 }
 
 // dictionaryOptions are a form's choices: the active entries, and the card's own entry even when it is inactive
-// (HR-REF §1.2.10: forms hide inactive entries; a card keeps the one it names).
-func dictionaryOptions(all []dictionaryOption, current *uuid.UUID) []components.OptionView {
+// (HR-REF §1.2.10: forms hide inactive entries; a card keeps the one it names). The card's own entry is there EVEN
+// WHEN THE LIST DOES NOT CARRY IT (the dictionaries are read with a 500-row bound): it is added from the card's own
+// name (a caller with no name -- the add form's posted id -- adds nothing), so a save never sends the empty choice
+// for a position or company the page did not draw (M17-06 round 2).
+func dictionaryOptions(all []dictionaryOption, current *uuid.UUID, currentName string) []components.OptionView {
 	var out []components.OptionView
+	found := false
 	for _, o := range all {
-		if o.active || (current != nil && *current == o.id) {
+		mine := current != nil && *current == o.id
+		found = found || mine
+		if o.active || mine {
 			out = append(out, components.OptionView{Value: o.id.String(), Label: o.label})
 		}
+	}
+	if current != nil && !found && currentName != "" {
+		out = append([]components.OptionView{{Value: current.String(), Label: currentName}}, out...)
 	}
 	return out
 }
@@ -602,43 +647,15 @@ func (a *AdminAuth) employeeCardEmployment(w http.ResponseWriter, r *http.Reques
 		a.cardAnswer(w, r, employeeID, err)
 		return
 	}
-	cur := c.Employment
-	next := cur
-	form := r.PostForm
-	has := func(k string) bool { _, ok := form[k]; return ok }
-	var bad string
-	if has("position_id") {
-		if next.PositionID, err = optionalID(form.Get("position_id")); err != nil {
-			bad = "position_id"
-		}
-	}
-	if has("company_label_id") {
-		if next.CompanyLabelID, err = optionalID(form.Get("company_label_id")); err != nil {
-			bad = "company_label_id"
-		}
-	}
-	if has("employment_type") {
-		next.EmploymentType = optionalWord(form.Get("employment_type"))
-	}
-	if has("registration_status") {
-		next.RegistrationStatus = optionalWord(form.Get("registration_status"))
-	}
-	if has("hire_date") {
-		if next.HireDate, err = parseDay(form.Get("hire_date")); err != nil {
-			bad = "hire_date"
-		}
-	}
-	if has("fixed_hours") {
-		next.FixedHours = strings.TrimSpace(form.Get("fixed_hours"))
-		if next.FixedHours == "" {
-			next.FixedHours = "0" // HR-REF §1.3.3: blank is 0
-		}
-	}
-	if has("standard_hours_per_day") {
-		next.StandardHoursPerDay = strings.TrimSpace(form.Get("standard_hours_per_day"))
-	}
-	if has("default_pay_type") {
-		next.DefaultPayType = strings.TrimSpace(form.Get("default_pay_type"))
+	// THE PAGE'S OWN VALUES (M17-06, the stale form): the form carries what it was drawn with (was_*) beside what the
+	// manager sent; only a field whose two differ is a change, and the domain applies only those onto the row as it is
+	// under the lock -- a field another writer changed since the page was drawn is kept. A field the form did not send
+	// (a disabled select, a missing key) is no change at all.
+	base := c.Employment
+	bad := employmentFromForm(r.PostForm, "was_", &base)
+	next := base
+	if b := employmentFromForm(r.PostForm, "", &next); b != "" {
+		bad = b
 	}
 	if bad != "" {
 		a.cardAnswer(w, r, employeeID, &tenant.CardFieldError{Field: bad, Err: tenant.ErrCardField})
@@ -647,12 +664,55 @@ func (a *AdminAuth) employeeCardEmployment(w http.ResponseWriter, r *http.Reques
 	if next.EmploymentType != nil && *next.EmploymentType == tenant.EmploymentProbation {
 		next.RegistrationStatus = nil
 	}
-	if linked, mayProtected := ownCardOf(id, c); linked && !mayProtected && protectedChanged(cur, next) {
+	if linked, mayProtected := ownCardOf(id, c); linked && !mayProtected && protectedChanged(base, next) {
 		a.cardAnswer(w, r, employeeID, tenant.ErrOwnCardField)
 		return
 	}
-	_, err = a.card.SetEmployment(r.Context(), id.Admin.Actor(), employeeID, next)
+	_, err = a.card.UpdateEmployment(r.Context(), id.Admin.Actor(), employeeID, base, next)
 	a.cardAnswer(w, r, employeeID, err)
+}
+
+// employmentFromForm overwrites in e every employment field the form sent under prefix+name, and answers the name of
+// the first that does not parse ("" when all do). A key the form did not send leaves e's value.
+func employmentFromForm(form url.Values, prefix string, e *tenant.Employment) string {
+	has := func(k string) bool { _, ok := form[prefix+k]; return ok }
+	get := func(k string) string { return form.Get(prefix + k) }
+	var bad string
+	var err error
+	if has("position_id") {
+		if e.PositionID, err = optionalID(get("position_id")); err != nil {
+			bad = "position_id"
+		}
+	}
+	if has("company_label_id") {
+		if e.CompanyLabelID, err = optionalID(get("company_label_id")); err != nil {
+			bad = "company_label_id"
+		}
+	}
+	if has("employment_type") {
+		e.EmploymentType = optionalWord(get("employment_type"))
+	}
+	if has("registration_status") {
+		e.RegistrationStatus = optionalWord(get("registration_status"))
+	}
+	if has("hire_date") {
+		if e.HireDate, err = parseDay(get("hire_date")); err != nil {
+			bad = "hire_date"
+		}
+	}
+	if has("fixed_hours") {
+		e.FixedHours = strings.TrimSpace(get("fixed_hours"))
+		if e.FixedHours == "" {
+			e.FixedHours = "0" // HR-REF §1.3.3: blank is 0
+		}
+	}
+	if has("standard_hours_per_day") {
+		e.StandardHoursPerDay = strings.TrimSpace(get("standard_hours_per_day"))
+	}
+	if has("default_pay_type") {
+		e.DefaultPayType = strings.TrimSpace(get("default_pay_type"))
+	}
+	return bad
 }
 
 // protectedChanged reports whether next changes one of the own-card belt's employment fields.

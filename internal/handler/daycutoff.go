@@ -70,6 +70,8 @@ const businessDayParam = "day"
 
 var businessDayWords = []string{
 	"saved", "same", "bad-time", "required", "confirm-required", "confirm-stale", "unavailable", "too-large",
+	// M17-06: a linked manager's own business day (ADR 0037; 00132's belt, named tenant.ErrOwnCardField).
+	"own-card",
 	// "cuts" is a venue's or department's SAVE whose shift the business day cuts: the save
 	// went through and lands on the form, where the block below says what is cut (§A.7:
 	// the first shift entered is warned about in that form). The section's own "saved"
@@ -404,6 +406,10 @@ func (a *AdminAuth) businessDayRefusal(w http.ResponseWriter, r *http.Request, f
 		a.redirect(w, businessDayReturn(f, "required"))
 	case errors.Is(err, tenant.ErrDayCutoff):
 		a.redirect(w, businessDayReturn(f, "bad-time"))
+	case errors.Is(err, tenant.ErrOwnCardField):
+		// M17-06: 00132's belt refused a linked manager's own cutoff (ADR 0037) -- a refusal, not a failure.
+		a.log.Warn("panel business day refused: a manager's own protected field", "actor_id", httpx.AdminOf(r).Admin.AdminUserID)
+		a.redirect(w, businessDayReturn(f, "own-card"))
 	case errors.Is(err, tenant.ErrDayCutoffTooLarge):
 		a.log.Error("panel business day: the business is past the review's design ceiling")
 		a.redirect(w, businessDayReturn(f, "too-large"))
@@ -629,6 +635,9 @@ func businessDayOutcome(r *http.Request) *components.DayCutoffOutcome {
 	case "unavailable":
 		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
 			Text: "The change could not be prepared. Nothing was changed; try again in a minute."}
+	case "own-card":
+		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
+			Text: "Your sign-in is linked to this person, so their business day is the owner's to change. Nothing was changed."}
 	case "too-large":
 		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
 			Text: "This business has more venues, departments or people than this screen can check at once, " +

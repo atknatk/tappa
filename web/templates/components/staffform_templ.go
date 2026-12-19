@@ -791,7 +791,7 @@ func staffCardFields(c StaffCardFields, errField, errMsg string) templ.Component
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 71, "Their first unit starts on the Monday of this week.")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 71, "Their first unit starts on the Monday of the hire date's week (this week's with no hire date).")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

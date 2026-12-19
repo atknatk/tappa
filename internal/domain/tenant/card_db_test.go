@@ -216,9 +216,33 @@ func TestCardDB_TheDirectoryCountsAreTheFilteredSet(t *testing.T) {
 	soon = time.Date(1992, soon.Month(), soon.Day(), 0, 0, 0, 0, time.UTC)
 	later := today.AddDate(0, 2, 0)
 	away := time.Date(1992, later.Month(), later.Day(), 0, 0, 0, 0, time.UTC)
-	f.dirPerson(t, word+" One", f.locationID, "active", EmploymentFullTime, RegistrationRegistered, PayMonthly, &recent, &soon)
-	f.dirPerson(t, word+" Two", f.locationID, "active", EmploymentFullTime, RegistrationUnregistered, PayHourly, &long, &away)
-	f.dirPerson(t, word+" Three", f.otherVenue, "active", EmploymentProbation, "", PayHourly, &recent, nil)
+	one := f.dirPerson(t, word+" One", f.locationID, "active", EmploymentFullTime, RegistrationRegistered, PayHourly, &recent, &soon)
+	two := f.dirPerson(t, word+" Two", f.locationID, "active", EmploymentFullTime, RegistrationUnregistered, PayMonthly, &long, &away)
+	three := f.dirPerson(t, word+" Three", f.otherVenue, "active", EmploymentProbation, "", PayHourly, &recent, nil)
+	// B1 (M17-06 round 2): the pay filter reads a DATED period only. One is monthly by a period (its default says
+	// hourly), Two hourly by a period (its default says monthly); Three and Five have no period -- their default is
+	// the default for a new period's record, never a pay type in force, so no pay filter matches them.
+	if _, err := f.staff.SetPayType(ctx, f.actor(), one, PayMonthly, long); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.staff.SetPayType(ctx, f.actor(), two, PayHourly, long); err != nil {
+		t.Fatal(err)
+	}
+	// B8: the search reads the position dictionary's name too.
+	posWord := "Grill" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	pos, err := f.staff.CreatePosition(ctx, f.actor(), posWord+" Cook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, err := f.staff.Card(ctx, f.tenantID, three, permission.ViewAll())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := card.Employment
+	e.PositionID = &pos
+	if _, err := f.staff.SetEmployment(ctx, f.actor(), three, e); err != nil {
+		t.Fatal(err)
+	}
 	f.dirPerson(t, word+" Four", f.otherVenue, statusDeactivated, EmploymentPartTime, RegistrationRegistered, PayDaily, &long, nil)
 	f.dirPerson(t, word+" Five", f.locationID, "invited", "", "", PayHourly, nil, nil)
 
@@ -244,12 +268,16 @@ func TestCardDB_TheDirectoryCountsAreTheFilteredSet(t *testing.T) {
 		{"active only", DirectoryFilter{Status: "active"}, DirectoryCounts{Total: 3, OnBooks: 3, Units: 2, NewHires: 2, UpcomingBirthdays: 1}},
 		{"full time registered", DirectoryFilter{EmploymentType: EmploymentFullTime, RegistrationStatus: RegistrationRegistered},
 			DirectoryCounts{Total: 1, OnBooks: 1, Units: 1, NewHires: 1, UpcomingBirthdays: 1}},
-		{"hourly", DirectoryFilter{PayType: PayHourly}, DirectoryCounts{Total: 3, OnBooks: 3, Units: 2, NewHires: 1}},
+		{"hourly by a period only", DirectoryFilter{PayType: PayHourly}, DirectoryCounts{Total: 1, OnBooks: 1, Units: 1}},
+		{"monthly by a period only", DirectoryFilter{PayType: PayMonthly}, DirectoryCounts{Total: 1, OnBooks: 1, Units: 1, NewHires: 1, UpcomingBirthdays: 1}},
 		{"a branch's view", DirectoryFilter{View: permission.ViewOf(f.otherVenue)}, DirectoryCounts{Total: 2, OnBooks: 1, Units: 1, NewHires: 1}},
 	} {
 		if got := count(c.f); got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
+	}
+	if got, err := f.staff.DirectoryCounts(ctx, f.tenantID, DirectoryFilter{Name: posWord, View: permission.ViewAll()}); err != nil || got.Total != 1 {
+		t.Errorf("B8: a search for the position's name counts %+v (%v), want Three", got, err)
 	}
 	// The list reads the same sets (the ledger's roster over the same statement shape).
 	if got, err := f.staff.DirectoryCounts(ctx, f.tenantID, DirectoryFilter{Name: word, View: permission.View{}}); err != nil || got != (DirectoryCounts{}) {
@@ -318,6 +346,21 @@ func TestStaffDB_ABranchManagersAddNeedsTheCardFields(t *testing.T) {
 	pd, err := f.staff.PersonalDetails(ctx, f.tenantID, p.ID)
 	if err != nil || pd.Gender == nil || *pd.Gender != "female" || pd.PhonePrimary == nil || pd.BirthDate == nil {
 		t.Errorf("the new person's personal row: %v %v", pd, err)
+	}
+	// The add's trail row NAMES the card fields it set, never a value (M17-06 round 2; §7, ADR 0052 K6).
+	rows := f.cardTrail(t, ActionEmployeeAdded, p.ID.String())
+	if len(rows) != 1 {
+		t.Fatalf("the add's trail: %v", rows)
+	}
+	for _, name := range []string{"birth_date", "employment_type", "gender", "hire_date", "phone_primary", "position_id"} {
+		if !strings.Contains(rows[0], `"`+name+`"`) {
+			t.Errorf("the add's trail row does not name %s: %s", name, rows[0])
+		}
+	}
+	for _, value := range []string{"female", "35699123456", "1995-07-01", "2026-03-04", pos.String()} {
+		if strings.Contains(rows[0], value) {
+			t.Errorf("the add's trail row carries a value (%s)", value)
+		}
 	}
 	// Head office: the card fields stay optional (CONTROL).
 	if _, err := f.staff.Add(ctx, f.addCmd("Head Office Minimal")); err != nil {

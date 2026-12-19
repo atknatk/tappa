@@ -299,17 +299,20 @@ WHERE e.tenant_id = @tenant_id
   AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]));
 
 -- name: ListEmployeeUnitHistory :many
--- One person's unit history (M17-08's append-only rows), newest first, with the unit's names: the card's "Unit /
--- Department history" (HR-REF §1.3.2/8). It runs only after GetEmployeeCardInView answered the person in the view,
--- in the same transaction. A venue or a department in the history cannot be deleted (00127's RESTRICT keys), so a
--- name is always there. Bounded: a decade of weekly moves is far below it.
-SELECT ua.id,
-       ua.effective_from,
+-- One person's unit history (M17-08's append-only rows), newest first: the card's "Unit / Department history"
+-- (HR-REF §1.3.2/8). It runs after GetEmployeeCardInView answered the person in the view, in the same transaction.
+-- 🔴 THE VIEW IS IN THE STATEMENT (M17-06 round 2): the whole timeline is the person's and every row is returned with
+-- its dates, but a row whose venue the view does not show comes back MASKED -- in_view false and no venue or department
+-- name ('') -- so a branch manager never reads another branch's (or its department's) name from a person who moved.
+-- A venue or a department in the history cannot be deleted (00127's RESTRICT keys), so an in-view name is always
+-- there. Bounded: a decade of weekly moves is far below it.
+SELECT ua.effective_from,
        ua.created_at,
-       ua.location_id,
-       l.name AS location_name,
-       ua.department_id,
-       d.name AS department_name
+       (sqlc.arg('scope_all')::boolean OR ua.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))::boolean AS in_view,
+       coalesce(CASE WHEN (sqlc.arg('scope_all')::boolean OR ua.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+                     THEN l.name END, '')::text AS location_name,
+       coalesce(CASE WHEN (sqlc.arg('scope_all')::boolean OR ua.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+                     THEN d.name END, '')::text AS department_name
 FROM employee_unit_assignments ua
 JOIN locations        l ON l.tenant_id = ua.tenant_id AND l.id = ua.location_id
 LEFT JOIN departments d ON d.tenant_id = ua.tenant_id AND d.id = ua.department_id
@@ -319,11 +322,13 @@ ORDER BY ua.effective_from DESC, ua.created_at DESC, ua.id DESC
 LIMIT 200;
 
 -- name: ListEmployeeCardActivity :many
--- The card's "Recent activities" (HR-REF §1.3.2/8): the trail rows of one person's pay type and business-day
--- changes, newest first. It runs only after GetEmployeeCardInView answered the person in the view. The detail is
--- the writers' own value-free payload (a type and a date, a clock time, field NAMES); audit_log_tenant_target_idx
--- (00021) serves the (tenant, target) probe. The detail travels as TEXT: the store surface's []byte results are a
--- pinned, §4.7-shaped set (cmd/tappa storekeyshape_test.go), and a trail row's json is not one of them.
+-- The card's "Recent activities" (HR-REF §1.3.2/8): the trail rows of one person's pay type, business-day and
+-- employment changes, newest first. 🔴 THE VIEW IS IN THE STATEMENT (M17-06 round 2): the rows are read only while the
+-- person is in it (the EXISTS over their home venue -- the card's own rule), so the feed never answers for a person
+-- the view does not show, whatever the caller did first. The detail is the writers' own value-free payload (a type and
+-- a date, a clock time, field NAMES) -- it names no venue, department or person, and the feed prints nothing else.
+-- audit_log_tenant_target_idx (00021) serves the (tenant, target) probe. The detail travels as TEXT: the store
+-- surface's []byte results are a pinned, §4.7-shaped set (cmd/tappa storekeyshape_test.go).
 SELECT a.action,
        a.at,
        coalesce(a.detail::text, '')::text AS detail
@@ -331,6 +336,10 @@ FROM audit_log a
 WHERE a.tenant_id = @tenant_id
   AND a.target = @target::text
   AND a.action = ANY(sqlc.arg('actions')::text[])
+  AND EXISTS (SELECT 1 FROM employees e
+              WHERE e.tenant_id = @tenant_id
+                AND e.id = @employee_id
+                AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[])))
 ORDER BY a.at DESC, a.id DESC
 LIMIT 20;
 
@@ -379,17 +388,19 @@ WHERE e.tenant_id = @tenant_id
   AND (sqlc.narg('full_name')::text IS NULL
        OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%'
        OR e.employee_code ILIKE '%' || sqlc.narg('full_name')::text || '%'
-       OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%')
+       OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR EXISTS (SELECT 1 FROM positions sp WHERE sp.tenant_id = @tenant_id AND sp.id = e.position_id
+                   AND sp.name ILIKE '%' || sqlc.narg('full_name')::text || '%'))
   AND (sqlc.narg('employment_type')::text IS NULL
        OR e.employment_type = sqlc.narg('employment_type')::text)
   AND (sqlc.narg('registration_status')::text IS NULL
        OR e.registration_status = sqlc.narg('registration_status')::text)
   AND (sqlc.narg('pay_type')::text IS NULL
-       OR sqlc.narg('pay_type')::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+       OR sqlc.narg('pay_type')::text = (SELECT pp.pay_type FROM employee_pay_periods pp
                                                   WHERE pp.tenant_id = @tenant_id AND pp.employee_id = e.id
                                                     AND pp.start_date <= current_date
                                                     AND (pp.end_date IS NULL OR pp.end_date >= current_date)
-                                                  ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type));
+                                                  ORDER BY pp.start_date DESC LIMIT 1));
 
 -- name: CountUpcomingBirthdays :one
 -- The directory's "Upcoming birthdays" card (M17-06, HR-REF §1.3.1; ADR 0052 K6): A COUNT, NEVER A VALUE -- no birth
@@ -413,17 +424,19 @@ WHERE e.tenant_id = @tenant_id
   AND (sqlc.narg('full_name')::text IS NULL
        OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%'
        OR e.employee_code ILIKE '%' || sqlc.narg('full_name')::text || '%'
-       OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%')
+       OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR EXISTS (SELECT 1 FROM positions sp WHERE sp.tenant_id = @tenant_id AND sp.id = e.position_id
+                   AND sp.name ILIKE '%' || sqlc.narg('full_name')::text || '%'))
   AND (sqlc.narg('employment_type')::text IS NULL
        OR e.employment_type = sqlc.narg('employment_type')::text)
   AND (sqlc.narg('registration_status')::text IS NULL
        OR e.registration_status = sqlc.narg('registration_status')::text)
   AND (sqlc.narg('pay_type')::text IS NULL
-       OR sqlc.narg('pay_type')::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+       OR sqlc.narg('pay_type')::text = (SELECT pp.pay_type FROM employee_pay_periods pp
                                                   WHERE pp.tenant_id = @tenant_id AND pp.employee_id = e.id
                                                     AND pp.start_date <= current_date
                                                     AND (pp.end_date IS NULL OR pp.end_date >= current_date)
-                                                  ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type));
+                                                  ORDER BY pp.start_date DESC LIMIT 1));
 
 -- name: GetEmployeeCardLink :one
 -- The person's ADR 0037 link (00129), read inside a card write's own transaction after the row is locked: the

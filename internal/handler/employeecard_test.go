@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -54,6 +55,7 @@ type fakeCard struct {
 
 	renames     []string
 	employments []tenant.Employment
+	bases       []tenant.Employment
 	payTypes    []string
 	personals   []tenant.PersonalDetails
 	filters     []tenant.DirectoryFilter
@@ -113,11 +115,13 @@ func (f *fakeCard) Rename(_ context.Context, _ tenant.CardActor, _ uuid.UUID, na
 	return name, f.setErr
 }
 
-func (f *fakeCard) SetEmployment(_ context.Context, _ tenant.CardActor, _ uuid.UUID, e tenant.Employment) (tenant.Employment, error) {
+// UpdateEmployment records what the handler handed the domain: the drawn values (bases) and the sent ones.
+func (f *fakeCard) UpdateEmployment(_ context.Context, _ tenant.CardActor, _ uuid.UUID, base, next tenant.Employment) (tenant.Employment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.employments = append(f.employments, e)
-	return e, f.setErr
+	f.bases = append(f.bases, base)
+	f.employments = append(f.employments, next)
+	return next, f.setErr
 }
 
 func (f *fakeCard) SetPayType(_ context.Context, _ tenant.CardActor, _ uuid.UUID, payType string, _ time.Time) ([]tenant.PayPeriod, error) {
@@ -139,33 +143,34 @@ func (f *fakeCard) EmploymentTypeLabels(context.Context, uuid.UUID) (map[string]
 	return map[string]string{}, nil
 }
 
-func (f *fakeCard) op(name string) error {
+// op records one list write as its name and arguments ("position-add Grill").
+func (f *fakeCard) op(name string, args ...string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.listOps = append(f.listOps, name)
+	f.listOps = append(f.listOps, strings.Join(append([]string{name}, args...), " "))
 	return nil
 }
 
-func (f *fakeCard) CreatePosition(context.Context, tenant.CardActor, string) (uuid.UUID, error) {
-	return uuid.New(), f.op("position-add")
+func (f *fakeCard) CreatePosition(_ context.Context, _ tenant.CardActor, name string) (uuid.UUID, error) {
+	return uuid.New(), f.op("position-add", name)
 }
-func (f *fakeCard) SetPositionActive(context.Context, tenant.CardActor, uuid.UUID, bool) error {
-	return f.op("position-active")
+func (f *fakeCard) SetPositionActive(_ context.Context, _ tenant.CardActor, id uuid.UUID, on bool) error {
+	return f.op("position-active", id.String(), strconv.FormatBool(on))
 }
-func (f *fakeCard) DeletePosition(context.Context, tenant.CardActor, uuid.UUID) error {
-	return f.op("position-delete")
+func (f *fakeCard) DeletePosition(_ context.Context, _ tenant.CardActor, id uuid.UUID) error {
+	return f.op("position-delete", id.String())
 }
-func (f *fakeCard) CreateCompanyLabel(context.Context, tenant.CardActor, string, string) (uuid.UUID, error) {
-	return uuid.New(), f.op("company-add")
+func (f *fakeCard) CreateCompanyLabel(_ context.Context, _ tenant.CardActor, code, name string) (uuid.UUID, error) {
+	return uuid.New(), f.op("company-add", code, name)
 }
-func (f *fakeCard) SetCompanyLabelActive(context.Context, tenant.CardActor, uuid.UUID, bool) error {
-	return f.op("company-active")
+func (f *fakeCard) SetCompanyLabelActive(_ context.Context, _ tenant.CardActor, id uuid.UUID, on bool) error {
+	return f.op("company-active", id.String(), strconv.FormatBool(on))
 }
-func (f *fakeCard) DeleteCompanyLabel(context.Context, tenant.CardActor, uuid.UUID) error {
-	return f.op("company-delete")
+func (f *fakeCard) DeleteCompanyLabel(_ context.Context, _ tenant.CardActor, id uuid.UUID) error {
+	return f.op("company-delete", id.String())
 }
-func (f *fakeCard) SetEmploymentTypeLabel(context.Context, tenant.CardActor, string, string) error {
-	return f.op("type-label")
+func (f *fakeCard) SetEmploymentTypeLabel(_ context.Context, _ tenant.CardActor, employmentType, label string) error {
+	return f.op("type-label", employmentType, label)
 }
 
 func (f *fakeCard) DirectoryCounts(_ context.Context, _ uuid.UUID, filter tenant.DirectoryFilter) (tenant.DirectoryCounts, error) {
@@ -194,6 +199,12 @@ type cardWorld struct {
 // linked, when set, links the session to that person (ADR 0037's employees.admin_user_id).
 func newCardWorld(t *testing.T, role string, scope permission.Scope, linked *uuid.UUID) *cardWorld {
 	t.Helper()
+	return newCardWorldWith(t, role, scope, linked)
+}
+
+// newCardWorldWith is newCardWorld with more panel options (a business-day service, say).
+func newCardWorldWith(t *testing.T, role string, scope permission.Scope, linked *uuid.UUID, more ...AdminAuthOption) *cardWorld {
+	t.Helper()
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
 		return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
 			Role: role, FullName: "Card Admin", Scope: scope}, nil
@@ -212,7 +223,7 @@ func newCardWorld(t *testing.T, role string, scope permission.Scope, linked *uui
 	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, staff, &fakeInviter{}, &fakeVenues{},
 		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
 		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		PanelPreferences(prefs), EmployeeCard(card))
+		append([]AdminAuthOption{PanelPreferences(prefs), EmployeeCard(card)}, more...)...)
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
 	}
@@ -288,10 +299,11 @@ func TestEmployeeCard_ABranchManagerIsDrawnNoEditMoveOrArchiveAndTheirPressIsRef
 		t.Errorf("the lists answered a branch manager %d", res.Code)
 	}
 	form := url.Values{"id": {cardPersonHome.String()}, "full_name": {"Renamed"}, "fixed_hours": {"10"},
-		"pay_type": {"daily"}, "start_date": {"2026-01-05"}, "nickname": {"x"}, "do": {"position-add"}, "name": {"x"},
-		"to_location": {branchHome.String()}}
+		"pay_type": {"daily"}, "start_date": {"2026-01-05"}, "nickname": {"x"}, "do": {"position-add"}, "name": {"x"}}
+	// The unit move is M17-04's own route and its own tests (TestScopeGate_EveryHeadOfficeWriteRefusesABranchManager…);
+	// the card only links to it, so it is not counted here against the card's service.
 	for _, path := range []string{employeeCardNameHref, employeeCardEmploymentHref, employeeCardPersonalHref,
-		employeeCardPayHref, employeeListsHref, employeeMoveHref} {
+		employeeCardPayHref, employeeListsHref} {
 		if res := w.b.do(http.MethodPost, path, form); res.Code != http.StatusForbidden || !strings.Contains(res.Body.String(), refusal) {
 			t.Errorf("POST %s answered a branch manager %d, want the one refusal", path, res.Code)
 		}
@@ -544,5 +556,170 @@ func TestEmployeeCard_TheArchiveSeamIsOneComponent(t *testing.T) {
 	if body = branch.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String(); strings.Contains(body, "confirm=unarchive") ||
 		strings.Contains(body, "confirm=deactivate") {
 		t.Error("a branch manager is drawn an archive control")
+	}
+}
+
+// TestEmployeeCard_TheFormSendsOnlyWhatItChanged (B4): the owner's press carries the values the page was drawn with
+// (was_*); a field the form did not send -- the position here -- reaches the domain unchanged from the drawn value,
+// so the domain writes nothing for it (dropping the has() guard would hand it an empty position: red).
+func TestEmployeeCard_TheFormSendsOnlyWhatItChanged(t *testing.T) {
+	w := newCardWorld(t, "owner", cardAllScope, nil)
+	pos := uuid.MustParse("00000000-0000-4000-8000-0000000006b1")
+	c := w.card.cards[cardPersonHome]
+	c.Employment.PositionID = &pos
+	c.PositionName = "Cook"
+	w.card.cards[cardPersonHome] = c
+	page := w.b.do(http.MethodGet, cardEditHref(cardPersonHome), nil).Body.String()
+	for _, hidden := range []string{`name="was_position_id" value="` + pos.String() + `"`, `name="was_hire_date" value="2025-09-01"`,
+		`name="was_fixed_hours" value="40"`, `name="was_default_pay_type" value="hourly"`} {
+		if !strings.Contains(page, hidden) {
+			t.Errorf("the edit page does not carry %s", hidden)
+		}
+	}
+	res := w.b.do(http.MethodPost, employeeCardEmploymentHref, url.Values{"id": {cardPersonHome.String()},
+		"was_position_id": {pos.String()}, "was_hire_date": {"2025-09-01"}, "hire_date": {"2025-10-06"},
+		"was_fixed_hours": {"40"}, "fixed_hours": {"40"}})
+	if res.Code != http.StatusSeeOther || len(w.card.employments) != 1 {
+		t.Fatalf("the press: %d with %d writes", res.Code, len(w.card.employments))
+	}
+	base, next := w.card.bases[0], w.card.employments[0]
+	if next.PositionID == nil || *next.PositionID != pos || base.PositionID == nil || *base.PositionID != pos {
+		t.Errorf("an unsent position reached the domain as base %v next %v, want the drawn one twice", base.PositionID, next.PositionID)
+	}
+	if next.HireDate == nil || next.HireDate.Format(time.DateOnly) != "2025-10-06" || base.HireDate.Format(time.DateOnly) != "2025-09-01" {
+		t.Errorf("the hire date: base %v next %v", base.HireDate, next.HireDate)
+	}
+	// A stale page: drawn with no position, sent back with none -- no change of the position (the domain keeps
+	// whatever the row has now).
+	w.b.do(http.MethodPost, employeeCardEmploymentHref, url.Values{"id": {cardPersonHome.String()},
+		"was_position_id": {""}, "position_id": {""}, "was_fixed_hours": {"40"}, "fixed_hours": {"32"}})
+	if base, next := w.card.bases[1], w.card.employments[1]; base.PositionID != nil || next.PositionID != nil || next.FixedHours != "32" {
+		t.Errorf("a stale page's press: base %+v next %+v", base, next)
+	}
+}
+
+// TestEmployeeCard_ThePersonalSaveKeepsWhatItDidNotSend (B4, B6): a field the form did not send keeps its stored
+// value; nationality and greeting language posted equal to the stored value in another case come back byte for byte
+// the stored ones (no change), and a different value goes through; an unticked greeting box (its hidden "off") turns
+// greetings off, a form without the box leaves them as they are.
+func TestEmployeeCard_ThePersonalSaveKeepsWhatItDidNotSend(t *testing.T) {
+	w := newCardWorld(t, "owner", cardAllScope, nil)
+	str := func(s string) *string { return &s }
+	w.card.personal.Nationality, w.card.personal.GreetingLanguage = str("MLT"), str("en")
+	w.b.do(http.MethodPost, employeeCardPersonalHref, url.Values{"id": {cardPersonHome.String()},
+		"nationality": {"mlt"}, "greeting_language": {"EN"}, "nickname": {"Nicky"}})
+	if len(w.card.personals) != 1 {
+		t.Fatalf("PREMISE: %d saves", len(w.card.personals))
+	}
+	got := w.card.personals[0]
+	if got.Nationality == nil || *got.Nationality != "MLT" || got.GreetingLanguage == nil || *got.GreetingLanguage != "en" {
+		t.Errorf("a case-only difference changed the stored value: %v %v", got.Nationality, got.GreetingLanguage)
+	}
+	if got.IDCardNumber == nil || *got.IDCardNumber != cardPrivateID || got.PhonePrimary == nil || *got.PhonePrimary != cardPrivateMobile ||
+		got.Address == nil || got.BirthDate == nil || !got.GreetingsEnabled {
+		t.Errorf("an unsent field was cleared: %+v", got)
+	}
+	if got.Nickname == nil || *got.Nickname != "Nicky" {
+		t.Errorf("the sent nickname: %v", got.Nickname)
+	}
+	w.b.do(http.MethodPost, employeeCardPersonalHref, url.Values{"id": {cardPersonHome.String()},
+		"nationality": {"ITA"}, "greetings_enabled": {"off"}, "address": {""}})
+	got = w.card.personals[1]
+	if got.Nationality == nil || *got.Nationality != "ITA" || got.GreetingsEnabled || got.Address != nil {
+		t.Errorf("the sent changes: nationality %v greetings %v address %v", got.Nationality, got.GreetingsEnabled, got.Address)
+	}
+	w.b.do(http.MethodPost, employeeCardPersonalHref, url.Values{"id": {cardPersonHome.String()},
+		"greetings_enabled": {"off", "on"}})
+	if !w.card.personals[2].GreetingsEnabled {
+		t.Error("a ticked box (hidden off, then on) did not turn greetings on")
+	}
+}
+
+// TestEmployeeCard_TheCardsOwnDictionaryEntryIsAlwaysAChoice (security DÜŞÜK): a position the dictionary read did not
+// carry (its 500-row bound) is still the select's chosen option, from the card's own name -- the page never sends the
+// empty choice for it.
+func TestEmployeeCard_TheCardsOwnDictionaryEntryIsAlwaysAChoice(t *testing.T) {
+	w := newCardWorld(t, "owner", cardAllScope, nil)
+	beyond := uuid.MustParse("00000000-0000-4000-8000-0000000006c9")
+	c := w.card.cards[cardPersonHome]
+	c.Employment.PositionID = &beyond
+	c.PositionName = "Night Porter"
+	w.card.cards[cardPersonHome] = c
+	page := w.b.do(http.MethodGet, cardEditHref(cardPersonHome), nil).Body.String()
+	if !strings.Contains(page, `<option value="`+beyond.String()+`" selected>Night Porter</option>`) {
+		t.Error("the card's own position is not the select's chosen option")
+	}
+	if !strings.Contains(page, `>Cook</option>`) {
+		t.Error("CONTROL: the dictionary's own entry is gone")
+	}
+}
+
+// TestEmployeeLists_EveryActReachesItsWriter (B8): each of the lists' acts reaches its own writer with what was sent,
+// and lands back on the lists with "saved".
+func TestEmployeeLists_EveryActReachesItsWriter(t *testing.T) {
+	w := newCardWorld(t, "owner", cardAllScope, nil)
+	entry := uuid.MustParse("00000000-0000-4000-8000-0000000006d1").String()
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{url.Values{"do": {"position-add"}, "name": {"Grill"}}, "position-add Grill"},
+		{url.Values{"do": {"position-off"}, "entry": {entry}}, "position-active " + entry + " false"},
+		{url.Values{"do": {"position-on"}, "entry": {entry}}, "position-active " + entry + " true"},
+		{url.Values{"do": {"position-delete"}, "entry": {entry}}, "position-delete " + entry},
+		{url.Values{"do": {"company-add"}, "code": {"KF"}, "name": {"Kebab Factory Ltd"}}, "company-add KF Kebab Factory Ltd"},
+		{url.Values{"do": {"company-off"}, "entry": {entry}}, "company-active " + entry + " false"},
+		{url.Values{"do": {"company-delete"}, "entry": {entry}}, "company-delete " + entry},
+		{url.Values{"do": {"type-label"}, "entry": {tenant.EmploymentPartTime}, "label": {"Part-timer"}}, "type-label part_time Part-timer"},
+	} {
+		before := len(w.card.listOps)
+		res := w.b.do(http.MethodPost, employeeListsHref, c.form)
+		if res.Code != http.StatusSeeOther || res.Header().Get("Location") != employeeListsHref+"?done=saved" {
+			t.Errorf("%s: %d -> %q", c.form.Get("do"), res.Code, res.Header().Get("Location"))
+		}
+		if len(w.card.listOps) != before+1 || w.card.listOps[before] != c.want {
+			t.Errorf("%s reached %v, want %q", c.form.Get("do"), w.card.listOps[before:], c.want)
+		}
+	}
+}
+
+// TestEmployeeCard_AMaskedUnitRowIsAnotherBranch (security ORTA): a unit row the statement masked is drawn
+// "Another branch" with its date and no name.
+func TestEmployeeCard_AMaskedUnitRowIsAnotherBranch(t *testing.T) {
+	w := newCardWorld(t, "manager", cardBranchScope, nil)
+	c := w.card.cards[cardPersonHome]
+	c.Units = []tenant.UnitHistoryRow{
+		{EffectiveFrom: time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC), InView: true, LocationName: "Home Branch"},
+		{EffectiveFrom: time.Date(2025, 9, 1, 0, 0, 0, 0, time.UTC)},
+	}
+	w.card.cards[cardPersonHome] = c
+	body := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+	if !strings.Contains(body, "Home Branch") || !strings.Contains(body, "Another branch") || !strings.Contains(body, "Mon 1 Sep 2025") {
+		t.Error("the unit history does not draw the masked row as another branch with its date")
+	}
+}
+
+// TestEmployeeCard_ThePayPanelAndTheBusinessDay: the pay panel (B1) and the business day line (B3): with no period
+// the card says so and names the default as the default for new periods -- never that it applies; the person's
+// business day is a read-only line with its source, and only who may change it is drawn the link.
+func TestEmployeeCard_ThePayPanelAndTheBusinessDay(t *testing.T) {
+	days := &fakeBusinessDays{person: tenant.PersonCutoff{Value: 6 * time.Hour, Source: tenant.CutoffSource{Level: tenant.CutoffPerson}, Zone: "Europe/Malta"}}
+	head := newCardWorldWith(t, "owner", cardAllScope, nil, BusinessDays(days))
+	body := head.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+	for _, want := range []string{"No pay type period yet.", "Default for new periods", "Business day starts", "06:00 — set for this person", "Change the business day"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the card does not say %q", want)
+		}
+	}
+	if strings.Contains(body, "default pay type applies") {
+		t.Error("the card says the default pay type applies")
+	}
+	branch := newCardWorldWith(t, "manager", cardBranchScope, nil, BusinessDays(days))
+	bb := branch.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+	if !strings.Contains(bb, "06:00 — set for this person") || strings.Contains(bb, "Change the business day") {
+		t.Error("a branch manager: the line is missing, or the change link is drawn")
+	}
+	if strings.Contains(body, `name="cutoff"`) || strings.Contains(bb, `name="cutoff"`) {
+		t.Error("the card carries a business day form (it is read only here)")
 	}
 }

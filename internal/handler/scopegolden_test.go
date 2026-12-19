@@ -62,6 +62,12 @@ var (
 // a department, the manual form's subject.
 func scopeGoldenPanel(t *testing.T, role string, scope permission.Scope) *browser {
 	t.Helper()
+	return scopeGoldenPanelWith(t, role, scope)
+}
+
+// scopeGoldenPanelWith is scopeGoldenPanel with more panel options (M17-06: the card's service).
+func scopeGoldenPanelWith(t *testing.T, role string, scope permission.Scope, more ...AdminAuthOption) *browser {
+	t.Helper()
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
 		return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
 			Role: role, FullName: "Golden Admin", Scope: scope}, nil
@@ -98,7 +104,8 @@ func scopeGoldenPanel(t *testing.T, role string, scope permission.Scope) *browse
 	staff := &fakeStaff{person: &tenant.Person{ID: goldenPersonA, Name: "Ana Abela", Status: "active", LocationID: &home, LocationName: "Alpha"}}
 	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, staff, &fakeInviter{}, venues,
 		&fakePlaques{}, entries, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
-		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler), PunchClaims(claims, claims))
+		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler),
+		append([]AdminAuthOption{PunchClaims(claims, claims)}, more...)...)
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
 	}

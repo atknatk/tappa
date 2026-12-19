@@ -254,7 +254,7 @@ templ staffCardFields(c StaffCardFields, errField, errMsg string) {
 				<label class="lbl" for="add-hire-date">{ requiredLabel("Hire date", c.Branch) }</label>
 				<input class="field-input field-input--mono" id="add-hire-date" type="date" name="hire_date" value={ c.HireDate } aria-invalid={ ariaInvalid(errField, "hire_date") } aria-describedby="add-hire-date-help"/>
 				@fieldNote("add-hire-date-help", errField, "hire_date", errMsg) {
-					Their first unit starts on the Monday of this week.
+					Their first unit starts on the Monday of the hire date's week (this week's with no hire date).
 				}
 			</div>
 			<div class="field-stack min-w-0">

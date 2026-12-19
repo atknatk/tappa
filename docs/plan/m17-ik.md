@@ -2262,6 +2262,36 @@ buna dahildir.
 > - **Şube yöneticisinin ekleme formu** pozisyon (ya da rol), cinsiyet, doğum tarihi, cep telefonu, e-posta ve işe giriş tarihini zorunlu
 >   tutar (`ErrBranchAddField`, alan adıyla); ilk birim satırı işe giriş haftasının Pazartesi'sinden başlar.
 
+> **Kart düzeltmesi (2026-12-19, M17-06 tur 2 — denetim bulguları; kullanıcının "önerilen seçenek" yetkisiyle orkestratör kararları).**
+> - **Birim geçmişi ve son etkinlikler görünümü sorgunun içinde taşır.** `ListEmployeeUnitHistory` tüm zaman çizelgesini döndürür ama
+>   görünümün göstermediği şubenin satırını **maskeler** (kanonik PLACE yüklemiyle `in_view` false, şube ve departman adı boş); ekran onu
+>   *"Another branch"* ve yalnız tarihiyle çizer. `ListEmployeeCardActivity` satırları yalnız kişi görünümdeyken okur (ev şubesi
+>   üzerinden EXISTS). Akışın yazdırdığı detay şube, departman ya da kişi adı taşımaz (tip ve tarih, saat, alan **adları**). İkisi
+>   `scopedStatements`'ta; etkinlik K-14 okuyucu listesinde. `ListEmployeePayPeriods` M17-05'in ifadesidir ve yazarıyla paylaşılır:
+>   **sıra korumalı** olarak adlandırıldı — `Staff.Card`'da yalnız `GetEmployeeCardInView` cevap verdikten sonra, aynı işlemde
+>   okunur; çağıranlar kapalı listedir ve hiçbir handler `Staff.PayPeriods`'u çağırmaz (`TestCardReads_ThePayPeriodsAreOrderProtected`).
+> - **`default_pay_type`'ın anlamı geri alındı (M17-05'teki gibi):** yalnız yeni dönem kaydının varsayılanıdır. Dizinin ödeme tipi
+>   süzgeci ona düşmez — dönemi olmayan kişi hiçbir ödeme tipiyle eşleşmez. Kart *"No pay type period yet."* der ve varsayılanı
+>   *"Default for new periods"* olarak gösterir; *"the default pay type applies"* cümlesi kalktı.
+> - **İş günü başlangıcı kartta salt okunur durur:** kişinin etkin kesimi ve kaynağı (`DayCutoffs.Person`, People kartının bloğunun
+>   okuduğu değer); değiştirme People kartındaki mevcut iş günü bloğunda kalır, kart oraya bağlantı verir (yalnız değiştirebilene).
+>   Bağlı yöneticinin kendi kesim değişikliğini 00132'nin kemeri reddeder; domain onu `ownCardBelt` ile `ErrOwnCardField` diye adlandırır,
+>   blok 500 yerine *"own-card"* cümlesini gösterir (`TestBusinessDay_ALinkedManagersOwnCutoffIsRefusedWithASentence`).
+> - **Bayat form yalnız değiştirdiğini yazar.** İstihdam formu çizildiği değerleri (`was_*`) taşır; `UpdateEmployment` yalnız
+>   gönderilenle çizilen arasında farklı olan alanları, kilit altındaki satırın üstüne uygular — sayfa çizildikten sonra başka bir
+>   yazarın değiştirdiği alan (ör. B'nin pozisyonu) korunur (`TestCardDB_TheFormWritesOnlyWhatItChanged`). Kişisel formda
+>   gönderilmeyen alan temizlenmez; işaret kutusu gizli bir *"off"* ile gönderilir.
+> - **Sözlük 500'ü aşarsa** kartın kendi pozisyonu ve şirket etiketi seçenekler arasında kartın kendi adıyla durur; kaydet sessizce NULL
+>   göndermez.
+> - **Ekleme izi** kartın eklemede kurduğu alanların **adlarını** taşır (`card_fields`: işe giriş, pozisyon, istihdam tipi, kişisel
+>   alan adları); değer asla.
+> - **Arama kapsamı (kaynaktan sapma):** ad, çalışan kodu, rol ve **pozisyon sözlüğünün adı** aranır (pozisyon bu turda eklendi).
+>   **E-posta aranmaz:** arama terimi GET ile URL'de taşınır; bir e-posta adresi URL'de tarayıcı geçmişine ve vekil sunucu loglarına
+>   düşer (§7, ADR 0022 §10 — e-posta loglanmaz). Adlandırılmış bedel.
+> - **Bağlı golden:** kart servisi bağlı People sayfası (süzgeçler, sayaç kartları, *Open card*) sahip için `testdata/m1706/`'da tutulur.
+>   Golden'lar CI'da üretilir (yerelde test koşulmaz): dosya yoksa test sayfayı gzip+base64 tek satır basar ve düşer; dosya o satırdan
+>   yazılıp görünür bir değişiklikle commit edilir. `testdata/m1704/`'ün bağlanmamış golden'ları değişmedi.
+
 ## M17-07 — Arşiv ve arşivden çıkarma (ADR 0010 değişikliği)
 
 > **Devir notu (2026-12-14, M17-04'ten).** Arşivden çıkarma bir **sınıf 1** yazmadır (sahip ya da merkez). Rotası

@@ -262,28 +262,82 @@ func normalHours(h string) string {
 // SetEmployment writes the card's employment fields of one employee (every field but termination_date)
 // and records which changed. Values outside their rule are refused by field before anything is written;
 // the cross rule (probation => no registration status) is ErrProbationRegistration -- the database's
-// CHECK says the same by name. Nothing to change is ErrCardUnchanged.
+// CHECK says the same by name. Nothing to change is ErrCardUnchanged. It writes e WHOLE: a caller holding a page
+// drawn earlier uses UpdateEmployment, which writes only what that page changed.
 func (s *Staff) SetEmployment(ctx context.Context, a CardActor, employeeID uuid.UUID, e Employment) (Employment, error) {
+	if err := checkEmployment(e); err != nil {
+		return Employment{}, err
+	}
+	return s.writeEmployment(ctx, a, employeeID, func(Employment) Employment { return e }, "set employment")
+}
+
+// UpdateEmployment is the card form's write (M17-06): base is what the form was drawn with, next what it sent. Only
+// the fields next changes from base are applied -- onto the row as it is UNDER THE LOCK -- so a field another writer
+// changed since the page was drawn (B's position while A edits the hire date) is kept, never written back. The rules
+// are SetEmployment's, checked on the merged value.
+func (s *Staff) UpdateEmployment(ctx context.Context, a CardActor, employeeID uuid.UUID, base, next Employment) (Employment, error) {
+	return s.writeEmployment(ctx, a, employeeID, func(locked Employment) Employment {
+		return mergeEmployment(locked, base, next)
+	}, "update employment")
+}
+
+// mergeEmployment is locked with every field next changes from base taken from next.
+func mergeEmployment(locked, base, next Employment) Employment {
+	out := locked
+	out.FixedHours, out.StandardHoursPerDay = normalHours(out.FixedHours), normalHours(out.StandardHoursPerDay)
+	if !sameDay(base.HireDate, next.HireDate) {
+		out.HireDate = next.HireDate
+	}
+	if !sameString(base.EmploymentType, next.EmploymentType) {
+		out.EmploymentType = next.EmploymentType
+	}
+	if !sameString(base.RegistrationStatus, next.RegistrationStatus) {
+		out.RegistrationStatus = next.RegistrationStatus
+	}
+	if normalHours(base.FixedHours) != normalHours(next.FixedHours) {
+		out.FixedHours = next.FixedHours
+	}
+	if normalHours(base.StandardHoursPerDay) != normalHours(next.StandardHoursPerDay) {
+		out.StandardHoursPerDay = next.StandardHoursPerDay
+	}
+	if !sameID(base.PositionID, next.PositionID) {
+		out.PositionID = next.PositionID
+	}
+	if !sameID(base.CompanyLabelID, next.CompanyLabelID) {
+		out.CompanyLabelID = next.CompanyLabelID
+	}
+	if base.DefaultPayType != next.DefaultPayType {
+		out.DefaultPayType = next.DefaultPayType
+	}
+	return out
+}
+
+// checkEmployment is the employment fields' rules, by field; the cross rule is ErrProbationRegistration.
+func checkEmployment(e Employment) error {
+	switch {
+	case e.EmploymentType != nil && !slices.Contains(employmentTypes, *e.EmploymentType):
+		return cardFieldErr("employment_type")
+	case e.RegistrationStatus != nil && !slices.Contains(registrationStatuses, *e.RegistrationStatus):
+		return cardFieldErr("registration_status")
+	case e.EmploymentType != nil && *e.EmploymentType == EmploymentProbation && e.RegistrationStatus != nil:
+		return ErrProbationRegistration
+	case e.HireDate != nil && (civilDay(*e.HireDate).Before(earliestCardDate) || e.HireDate.Year() > 9999):
+		return cardFieldErr("hire_date")
+	case !fixedHoursPattern.MatchString(e.FixedHours):
+		return cardFieldErr("fixed_hours")
+	case !dayHoursPattern.MatchString(e.StandardHoursPerDay):
+		return cardFieldErr("standard_hours_per_day")
+	case !slices.Contains(payTypes, e.DefaultPayType):
+		return cardFieldErr("default_pay_type")
+	}
+	return nil
+}
+
+// writeEmployment locks the row, builds the value to write from it (want), checks it and writes it.
+func (s *Staff) writeEmployment(ctx context.Context, a CardActor, employeeID uuid.UUID, want func(locked Employment) Employment, what string) (Employment, error) {
 	if employeeID == uuid.Nil {
 		return Employment{}, ErrUnknownEmployee
 	}
-	switch {
-	case e.EmploymentType != nil && !slices.Contains(employmentTypes, *e.EmploymentType):
-		return Employment{}, cardFieldErr("employment_type")
-	case e.RegistrationStatus != nil && !slices.Contains(registrationStatuses, *e.RegistrationStatus):
-		return Employment{}, cardFieldErr("registration_status")
-	case e.EmploymentType != nil && *e.EmploymentType == EmploymentProbation && e.RegistrationStatus != nil:
-		return Employment{}, ErrProbationRegistration
-	case e.HireDate != nil && (civilDay(*e.HireDate).Before(earliestCardDate) || e.HireDate.Year() > 9999):
-		return Employment{}, cardFieldErr("hire_date")
-	case !fixedHoursPattern.MatchString(e.FixedHours):
-		return Employment{}, cardFieldErr("fixed_hours")
-	case !dayHoursPattern.MatchString(e.StandardHoursPerDay):
-		return Employment{}, cardFieldErr("standard_hours_per_day")
-	case !slices.Contains(payTypes, e.DefaultPayType):
-		return Employment{}, cardFieldErr("default_pay_type")
-	}
-	e.FixedHours, e.StandardHoursPerDay = normalHours(e.FixedHours), normalHours(e.StandardHoursPerDay)
 	var out Employment
 	err := s.withCard(ctx, a, func(ctx context.Context, tx pgx.Tx, q *store.Queries) error {
 		tenantID := a.TenantID()
@@ -292,6 +346,11 @@ func (s *Staff) SetEmployment(ctx context.Context, a CardActor, employeeID uuid.
 			return err
 		}
 		before := employmentOf(store.GetEmployeeEmploymentRow(locked))
+		e := want(before)
+		if err := checkEmployment(e); err != nil {
+			return err
+		}
+		e.FixedHours, e.StandardHoursPerDay = normalHours(e.FixedHours), normalHours(e.StandardHoursPerDay)
 		// The archive's rule from the other side (M17-07): a hire date after the person's last working day would
 		// invert the window HR-REF's payroll predicate still counts in.
 		if e.HireDate != nil && before.TerminationDate != nil && civilDay(*e.HireDate).After(civilDay(*before.TerminationDate)) {
@@ -327,7 +386,7 @@ func (s *Staff) SetEmployment(ctx context.Context, a CardActor, employeeID uuid.
 		return Employment{}, ErrUnknownEmployee
 	}
 	if err != nil {
-		return Employment{}, cardErr("set employment", ownCardBelt(err))
+		return Employment{}, cardErr(what, ownCardBelt(err))
 	}
 	return out, nil
 }

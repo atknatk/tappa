@@ -59,11 +59,14 @@ templ AdminEmployeeCard(v EmployeeCardView) {
 				<section class="panel-card min-w-0" aria-labelledby="card-employment">
 					<h2 id="card-employment" class="font-display text-lg font-bold tracking-tight text-ink">Employment</h2>
 					@cardLines(v.Employment)
+					if v.BusinessDayHref != "" {
+						<div class="mt-3"><a class="btn btn--line" href={ templ.URL(v.BusinessDayHref) }>Change the business day</a></div>
+					}
 				</section>
 				<section class="panel-card min-w-0" aria-labelledby="card-pay">
 					<h2 id="card-pay" class="font-display text-lg font-bold tracking-tight text-ink">Pay type</h2>
 					if len(v.Pay) == 0 {
-						<p class="text-sm text-ink/70">No pay type period yet: the default pay type applies.</p>
+						<p class="text-sm text-ink/70">No pay type period yet.</p>
 					} else {
 						<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
 							for _, p := range v.Pay {
@@ -79,6 +82,8 @@ templ AdminEmployeeCard(v EmployeeCardView) {
 							}
 						</ul>
 					}
+					// default_pay_type is only the default a NEW period's record starts from (M17-05) -- never a pay type in force.
+					<p class="text-[13px] text-ink/70">Default for new periods: <span class="text-ink">{ v.DefaultPay }</span></p>
 				</section>
 				<section class="panel-card min-w-0" aria-labelledby="card-units">
 					<h2 id="card-units" class="font-display text-lg font-bold tracking-tight text-ink">Unit history</h2>
@@ -213,6 +218,16 @@ templ cardEmploymentForm(id string, f CardEmploymentForm) {
 		}
 		<form method="post" action={ templ.URL(components.Bound(ctx, f.Action)) } class="card-employment flex flex-col gap-3">
 			<input type="hidden" name="id" value={ id }/>
+			// What the form was drawn with: the server applies only what the manager changed from these (M17-06's stale
+			// form -- another writer's change since this page was drawn is kept).
+			<input type="hidden" name="was_position_id" value={ f.PositionID }/>
+			<input type="hidden" name="was_company_label_id" value={ f.CompanyID }/>
+			<input type="hidden" name="was_employment_type" value={ f.EmploymentType }/>
+			<input type="hidden" name="was_registration_status" value={ f.Registration }/>
+			<input type="hidden" name="was_hire_date" value={ f.HireDate }/>
+			<input type="hidden" name="was_fixed_hours" value={ f.FixedHours }/>
+			<input type="hidden" name="was_standard_hours_per_day" value={ f.DayHours }/>
+			<input type="hidden" name="was_default_pay_type" value={ f.DefaultPay }/>
 			<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
 				<div class="field-stack min-w-0">
 					<label class="lbl" for="edit-company">Registered company</label>
@@ -254,7 +269,7 @@ templ cardEmploymentForm(id string, f CardEmploymentForm) {
 					<input class="field-input field-input--mono" id="edit-hire-date" type="date" name="hire_date" value={ f.HireDate } disabled?={ f.ReadOnly }/>
 				</div>
 				<div class="field-stack min-w-0">
-					<label class="lbl" for="edit-default-pay">Default pay type</label>
+					<label class="lbl" for="edit-default-pay">Default pay type for new periods</label>
 					<select class="field-input" id="edit-default-pay" name="default_pay_type">
 						<option value="hourly" selected?={ f.DefaultPay == "hourly" }>Hourly</option>
 						<option value="daily" selected?={ f.DefaultPay == "daily" }>Daily</option>
@@ -333,6 +348,7 @@ templ cardPersonalForm(id string, p CardPersonalForm) {
 			<div class="field-stack min-w-0">
 				<span class="lbl">Birthday greeting</span>
 				<label class="flex min-h-11 items-center gap-2 text-sm text-ink" for="edit-greetings">
+					<input type="hidden" name="greetings_enabled" value="off"/>
 					<input id="edit-greetings" type="checkbox" name="greetings_enabled" value="on" class="min-h-11 w-11 accent-tappa-green" checked?={ p.GreetingsEnabled }/>
 					Send a birthday greeting
 				</label>

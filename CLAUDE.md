@@ -66,6 +66,8 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       Kapsam (M17-04, ADR 0052 Ç1): `scope.go` — rota envanteri (`panelRouteScopes`, üç sınıf;
                       sınıflanmamış rota herkese 500), `scopeGate`, isteğin görünümü (`viewOf`), şube seçici;
                       yazmada kapsam okuması düşerse 503 (`writeFailed`).
+                      Çalışan kartı ekranları (M17-06): `employeecard.go` — kart (görünümde okuma), düzenleme, sözlükler,
+                      dizin süzgeç ve sayaçları; kişisel alanların tek handler dosyası `employeecardpersonal.go`.
 internal/handler/operator/  platform operatörü yüzeyi (/operator, ayrı host); müşteri
                       paneli bu paketi import etmez. DB'si db.OperatorDB (ADR 0020/0021).
                       Askı ekranı (OP-15C, ADR 0025 §5) genel bakışta.
@@ -78,10 +80,12 @@ internal/domain/tenant/  tenant/lokasyon/departman/çalışan iş kuralları; d�
                       (`PutVenueTx`, `staffapi.go`) ve punch akışının okuma ucu (`PunchFeed`, M11 API-7);
                       çalışan kartı (M17-05): istihdam alanları ve sözlükler `employeecard.go`, dönemli ödeme tipi
                       `payperiods.go`, kişisel alanlar yalnız `employeepersonal.go` (kapalı liste:
-                      `personaldetails_scan_test.go`; `/v1` okuyucuları onu çağırmaz); çalışanın tarihli ev birimi
+                      `personaldetails_scan_test.go`; `/v1` okuyucuları onu çağırmaz); kart ekranlarının domain'i
+                      (M17-06) `card.go` — görünümde kart okuması (birim geçmişi maskeli), yeniden adlandırma, dizin
+                      sayaçları, öz-kart kuralı; çalışanın tarihli ev birimi
                       (M17-08): `units.go` — birim `(location_id, department_id)`, yalnız ekleme alan
-                      `employee_unit_assignments`; yazarlar `Add` (bu haftanın Pazartesi'si; ekleme formunda işe giriş
-                      tarihi yok) ve `Move` (birim değişince sonraki Pazartesi), işletme diliminde, doğrulanmış aktörü
+                      `employee_unit_assignments`; yazarlar `Add` (işe giriş haftasının Pazartesi'si; tarih yoksa bu
+                      haftanınki — M17-06) ve `Move` (birim değişince sonraki Pazartesi), işletme diliminde, doğrulanmış aktörü
                       işaretleyerek; tek çözücü `UnitsOn` (`workweek.Resolve`; hafta Pazartesi'de, ay son günde okunur);
                       punch yazmasının kapsam hedefi `punchscope.go` (M17-04: `PunchTarget` — punch'ın lokasyonu ve
                       kişinin o haftaki birimi; `PersonInScopeTx` — kişi yazmalarının işlem içi kontrolü)
