@@ -22,6 +22,18 @@ const (
 	sfReturnsKey   = "employees_unarchive_returns_to_invited"
 )
 
+// returnedMarkMigration is 00139's number (M17-07): its Down refuses while a person carries the returned mark, and
+// the billing and unarchive tests commit marked rows. The identity walks set the marks aside before it
+// (aiLaterMigrations); opAtVersion and the holding walks do not walk it (opAtVersionSkips).
+const returnedMarkMigration = 139
+
+// returnedMarkSetAsideSQL lifts 00139's Down refusal inside a walk's transaction: every mark back to NULL. 00139's
+// guard refuses clearing a mark for every role, so the employees triggers are set aside for the one statement (the
+// way employeeCardColumnsSetAsideSQL does it); the rollback brings the marks back.
+const returnedMarkSetAsideSQL = `SET LOCAL session_replication_role = replica;
+UPDATE public.employees SET returned_at = NULL WHERE returned_at IS NOT NULL;
+SET LOCAL session_replication_role = origin;`
+
 // sfStandalone writes a business outside every holding (a member's zone is locked), with its zone set to one whose
 // date differs from UTC's at this instant (UTC+14 or UTC-11: at every instant one of the two is on another calendar
 // day), and one venue and one unlinked person in it -- so a stamp in UTC cannot pass for one in the business's zone.

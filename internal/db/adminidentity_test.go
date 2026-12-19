@@ -933,6 +933,12 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// every row other packages' tests commit -- set aside the same way (clSetAside's statements).
 			down = clSetAsideSQL + "\n" + down
 		}
+		if n == returnedMarkMigration {
+			// M17-07: 00139's Down refuses while a person carries the returned mark, and the billing and unarchive
+			// tests commit marked rows -- set aside the same way (returnedMarkSetAsideSQL; 00141's Down, which ran
+			// before it, refuses nothing over rows).
+			down = returnedMarkSetAsideSQL + "\n" + down
+		}
 		out = append(out, aiLaterMigration{e.Name(), up, down})
 	}
 	slices.SortFunc(out, func(a, b aiLaterMigration) int { return strings.Compare(a.name, b.name) })
