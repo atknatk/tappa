@@ -2933,6 +2933,126 @@ PAGES §A.3'ün *"cihaz başına"*sının yerini alır.
   kapısıdır).
 - `state.md` M17 satırı: *"Faz A bitti"* (orkestratör).
 
+> **Kart düzeltmesi (2026-12-19, M17-11 hazırlık geçişi).** Yukarıdaki devir notunun *"M17-04 yeni golden eklemedi"* maddesi
+> eskidi: M17-04 2026-12-15'te `internal/handler/testdata/m1704/` altına 12 golden ekledi
+> (`TestScopeGolden_OwnerAndHeadOfficeAnswerAsBeforeTheCard`, `internal/handler/scopegolden_test.go`). Golden'lar `0adbb591`
+> ağacından yazıldı. Sahip ve merkez yönetici için beş bölüm: kişi listesi, kişi kartı, onay kuyruğu, talep kuyruğu, manuel form ve
+> Locations. M17-07 iki kart golden'ında adlandırılmış tek bir düzeltme yaptı. Aşağıdaki golden maddesi bu golden'larla okunur.
+
+### Kapanış — M17-11
+
+> **Hazırlık geçişi (2026-12-19, M17-06 birleşmeden önce).** Kullanıcı kuralı (2026-12-19): bu makinede test, build, vet, redline,
+> DB kabı ve `TAPPA_PRIVCATALOG_DUMP` koşulmaz. Ölçüm isteyen maddeler **CI koşusundan** doldurulur. Yer tutucular *"(CI koşusu:
+> …)"* biçimindedir. Okuyarak yapılabilenler okunarak yapıldı. M17-06'nın kodu (handler, şablon, sorgu, rota envanteri satırları)
+> birleşince bu blok yeniden okunur.
+
+**1. Büyük koşu (bir kez, birleşik dalda).**
+- `go test -race ./...` — (CI koşusu: run id …, süre …, sonuç …)
+- `make check` — (CI koşusu: …)
+- `make audit` — (CI koşusu: …; govulncheck, redline R1–R5d, marka taraması)
+- `bash scripts/redline-check.sh` — (CI koşusu: `make audit` içinde, satır …)
+
+**2. `privCatalogAllowed` (T137).** Döküm (`TAPPA_PRIVCATALOG_DUMP=1`) **koşulmadı**: (orkestratör: birleşik dalda bir kez, çıktısı
+satır satır okunur — …). Okuyarak yapılan ön kontrol: Faz A'nın 8 tablosu (`admin_user_scopes`, `positions`, `company_labels`,
+`employment_type_labels`, `employee_personal_details`, `employee_pay_periods`, `employee_unit_assignments`, `admin_preferences`),
+`btree_gist` eklentisi ve 00122–00141'in yarattığı 14 fonksiyonun hepsi `internal/db/privcatalog_test.go`'da adıyla geçiyor. Gövdesi
+değişen 4 fonksiyon kataloga yeni satır getirmez: `tappa_check_transaction_review`, `tappa_check_punch_claim_decision`,
+`tappa_employee_is_billable`, `op_read_tenant_billing`; 00140 yalnız `tappa_opdefiner`'a bir sütun `SELECT`'i ekler. Faz A dizi
+yaratmaz. Bu ön kontrol dökümün yerini tutmaz: etkin yetkiyi yalnız döküm gösterir.
+
+**3. Golden'lar (sahibi tek, yöneticisiz işletme).**
+- Holdingless: `TestHoldinglessPanels_AreByteIdenticalToTheGolden` (`web/templates/pages`) ve
+  `TestHoldinglessViews_AreByteIdenticalToTheGolden` (`internal/handler`) — (CI koşusu: …).
+- M17-04: `TestScopeGolden_OwnerAndHeadOfficeAnswerAsBeforeTheCard` — (CI koşusu: …).
+- 🔴 **M17-06'ya not:** kişi listesi ve kişi kartı (`people-*.html`, `card-*.html`) M17-06'nın ekranlarıdır. Bu golden'lardaki her
+  değişiklik M17-07'nin emsaliyle **adlandırılmış** bir düzeltme olmalı. Değişikliğin bayt farkı ölçülür ve test başlığına yazılır.
+  Golden yeniden üretilmez.
+- Golden'ı olmayan sayfa için "aynı" yazılmaz.
+
+**4. Rota envanteri.** `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass` (`cmd/tappa/approuter_test.go`). M17-06'nın
+eklediği rotalar birleşmeden sonra sınıflanmış olmalı — (CI koşusu: …).
+
+**5. ADR 0037 §10 kabul kriterleri — eşleme doğrulandı (okunarak, 2026-12-19).** Kartlar M17-49 (`4c072d96`; 00129–00133),
+M17-50 (`b2473ed8` + CLAUDE.md `5c1c87a3`; 00134) ve M17-51 (`54a2a025`; 00135). Aşağıdaki her test adı kodda var (bütün adlar
+tek tek arandı). Yeşil oldukları CI koşusundan okunur.
+
+| §10 | Kriter | Kart | Testler (dosya) |
+|---|---|---|---|
+| 1 | Bağlı yönetici iki karar yolunda reddedilir, elle girişi `flag`; alan katmanı ve tetikleyici | M17-49 (tetikleyici) + M17-50 (alan) | tetikleyici: `TestSelfDecisions00133_ThreePathsTwoRolesLinkedAndUnlinked` (`internal/db/managerlink_test.go`); alan: `TestReviewDB_ALinkedManagerDecidesNoRecordOfTheirOwn`, `TestReviewDB_TheRecordsOwnPersonsLoginIsNoOtherApprover` (`internal/domain/review`), `TestDecideDB_TheSelfDecisionCheckFiresOnlyOnAForgedIdentity` (`internal/domain/claim`), `TestManualVerdictDB_HeadOfficeWritesOkTheRestWaits` (`internal/domain/manual`). Eş mekân kolu #6 → (a): `TestSelfDecisions00133_HoldingManualRecords`, `TestManualVerdictDB_APartnerVenueIsOkOrNothing` |
+| 2 | Bağlı sahip üç yolda geçer, `self_decided: true` | M17-50 | `self_decided` damgası üç dosyada: `internal/domain/review/review_db_test.go`, `internal/domain/manual/verdict_db_test.go`, `internal/domain/claim/headoffice_db_test.go` (`TestDecideDB_ALinkedOwnerDecidesTheirOwnClaimStamped`); sahibin dar istisnası (#24): `TestFourEyes00134_TheOwnersNarrowException`, `TestReviewDB_TheOwnersNarrowExceptionIsStamped` |
+| 3 | Bağsız hesabın davranışı aynı | M17-49 | `TestSelfDecisions00133_ThreePathsTwoRolesLinkedAndUnlinked`, `TestOwnCardBelt00132_AnUnlinkedRowAndTheTapPathNeverEnterIt` (`internal/db/managerlink_test.go`); `TestSeed_WritesNoLinkNoPayPeriodAndNoProtectedField` |
+| 4 | Bağı yalnız iki pinli ifade yazar; her değişim DB izi bırakır | M17-49 (iz, 00132) + M17-51 (iki yazıcı, 00135) | `TestManagerLink_TheTwoWritersAreTheOnlyOnes`, `TestManagerLinkOwner00135_*` (`internal/db/managerlinkowner_test.go`); iz: `employees_manager_link_born` / `_changed` (`managerlink_test.go`) |
+| 5 | Reddedilen deneme kayıt yazmadan tek audit satırı | M17-50 | `TestReviewDB_TheDatabasesRefusalIsTrailedToo`, `TestManualVerdictDB_TheTriggersRefusalIsMappedAndTrailedAsTheDatabases`, `TestManualVerdictDB_PreviewTrailsAnOwnRecordRefusal`, `TestDecideDB_ALinkWrittenAfterTheGateIsStillRefusedAndTrailed` |
+| 6 | Rules cümlesi davranışla aynı | M17-51 | `TestRulesScreen_TheSelfReviewSentenceIsWhatMatchDoes`, `TestRulesScreen_EveryRungDrawsItsPromiseAndNoneIsPlanned`, `TestManagersForm_TheLinkSentenceIsInTheFormAndNowhereElse` |
+| 7 | Tap motoru, uç durum ve panelin politika motorunu çağırmadığı testler değişmez | M17-49'un adlandırdıkları + bu kartın tam koşusu | `TestDecide_DirectionNilForNonRecordVerdicts` (`internal/domain/tap`), `TestEndpointState_NeverPaysAVerdictItDoesNotKNOW` (`internal/domain/ledger`), `TestPanel_CallsThePolicyEngineNowhere` (`internal/handler`) — (CI koşusu: …) |
+
+- Kullanıcı cevaplarının uygulandığı kartlar (okundu): #3 → M17-07, #6 → M17-49/M17-50 (ADR 0037 §13), #7 → M17-50,
+  #22 → M17-04, #23 → M17-04.
+- **T148:** `docs/backlog.md`'de 2026-12-14'te kapatılmış (ADR 0037 §14). Yeni bir işlem gerekmedi.
+
+**6. Kişisel veri sevk kapısı — KAPALI (2026-12-19, okundu).** M16-61 `todo` (`state.md`, `m16-mobil.md`). Hiçbir dalda migration'ı
+yok: bütün uzak dallarda `identity_erase_member` yalnız `m16-55-business-deletion`'ın 00121'inde bir yorumda geçiyor. Q13 açık.
+M17-05'in kabul kriteri yerinde (`employee_personal_details` sevk kapısının arkasında; Q13 ve M16-61 kartında tarihli notlar). **Faz A
+`main`'e birleştirilmez.**
+
+**7. CLAUDE.md.**
+- §6'nın tenant kapsamsız tablo paragrafı `origin/main` ile bayt bayt aynı. Faz A'nın 8 tablosunun hepsi `tenant_id` taşır;
+  `scripts/redline-check.sh`'a yeni muafiyet eklenmedi.
+- §3'te Faz A'nın iki yeni paketi var (`internal/permission`, `internal/domain/workweek`). Faz A'nın eklediği ve §3'te adı geçmeyen
+  dosyalar: `internal/domain/tenant/managerlink.go` (M17-51), `internal/domain/tenant/unarchive.go` (M17-07),
+  `internal/domain/manual/verdict.go` (M17-50) ve `internal/adminauth/scope.go` (M17-03). Kriter yeni paketleri sorar; bu dosyalar
+  için **öneri** satırlar kullanıcıya sorulur (CLAUDE.md yalnız kullanıcı onayıyla değişir, `m17-devir.md` §3). Bu geçişte CLAUDE.md
+  değişmedi. M17-06'nın handler dosyaları birleşmeden sonra orkestratörce eklenir.
+- §7'nin kişisel alan listesi M17-05 kartının onaylı metniyle aynı: kimlik kartı ve pasaport numarası, doğum tarihi, cinsiyet,
+  uyruk, adres, telefonlar. **Gözlem (karar değil):** ADR 0052 K6'nın *"bu alanlar"*ı takma adı, tebrik dilini ve bayrağını da sayar.
+  Bu üçü §7'nin listesinde yok. Bilinçli bir seçimse not düşülür; değilse kullanıcıya sorulur.
+
+**8. Migration'lar yalnız genişletiyor — sonuç (okundu).** Ayrıntı: `deploy/README.md` → *"M17-11 — Faz A"*. Hiçbir Up sütun
+düşürmüyor ya da daraltmıyor; var olan sütuna `NOT NULL` eklemiyor; `tappa_app`'ın var olan yetkisini almıyor. Eski binary yeni
+şemada çalışıyor. **Adlandırılmış istisnalar:**
+- **00136** (DEFAULT `locations`) ve **00122**'nin canlanma kuralı: güvenlik — geri alma ön koşulu.
+- **00126:** eski binary'nin *Make owner*'ı her işletmede reddedilir.
+- **00137** ve **00132:** bağlı satırın arşivi ve kişi düzeyinde `day_cutoff` reddedilir.
+- **00133/00134:** bazı manuel kayıt ve kararlar reddedilir, eski binary'de 500.
+- **00122/00127'nin RESTRICT'leri:** şube ve departman silmesi *"in use"* olur.
+- **00127/00135:** geri alma süresince birim geçmişi ve bağ taşıması boşluğu.
+
+Hepsi kapalı başarısızlıktır, yani sızıntı değildir; 00136 ve 00122 bunun dışındadır. **Mekanik bir geri alma engeli yok.** Şema geri
+alınmaz (Down'lar veriye göre reddeder); geri dönüş binary'nindir.
+
+**9. Binary geri alma ön koşulu — yazıldı.** `deploy/README.md` → *"🔴 Binary geri alma ön koşulu"*: her `locations` satırının
+sayımı; tek çare (devre dışı + oturum iptali + `audit_log`); doğrulama; ileri deploy'a kadar yeniden etkinleştirme yok;
+adlandırılmış limit ve operasyonel kural. M17-04 ve M17-05 bölümlerindeki eski *"`all` yapmak"* çıkışı kaldırıldı. Ops SQL'i
+**ölçülmedi** (bu geçiş DB koşmadı). İlk kullanımdan önce geliştirme DB'sinde geri alınan bir işlemde denenir (orkestratör:
+…).
+
+**10. Ops rollerinin üyelikleri — kullanıcıda.** Sorgu `deploy/README.md`'de (özyinelemeli `pg_auth_members`; `INHERIT FALSE`
+halkaları da). Üretim ölçümü: (kullanıcı: tarih …, sonuç …).
+
+#### `main` öncesi kontrol listesi — Faz A
+
+`deploy/README.md`'deki listenin aynısıdır. Hepsi işaretlenmeden birleştirme yok.
+
+- [ ] M17-02'nin üretim ölçümü (salt okuma, yalnız sayı).
+- [ ] Q84: `scoped-access.sql` (sekiz kapsam yetkisi dışlanır + kişisel tablonun kalıcı istisnası; `ops/tappa-scoped-access` ucu
+      `3385743e` ikisini de taşımıyor) ve üretimde M17-04'ün üç sorgusu.
+- [ ] Ops rollerinin üyelikleri: özyinelemeli sorgu 0 satır.
+- [ ] Kişisel veri kapısı: M16-61 ve Q13 `employee_personal_details`'i kapsıyor (bugün **kapalı**).
+- [ ] Binary geri alma ön koşulu deploy'u yapacak kişide hazır; deploy günü yönetici daveti yok.
+- [ ] Migration numaraları: M16 Faz H 00118–00121'i ayırmış. `-allow-missing` yok: Faz H önce gider ya da dosyaları 00142+'ya
+      yeniden numaralanır. M16-61 ve M16-56 numarayı commit anında ölçer.
+- [ ] Birleşik dalda (M17-06 dahil) CI yeşil; bu bloğun yer tutucuları dolduruldu.
+- [ ] Deploy günü: 00138 sorgusu (0) önce, M17-08 kapsama sorgusu rollout'tan hemen sonra.
+
+**Orkestratöre kalan.**
+- Yer tutucuları doldurmak (1–4, 9, 10).
+- `tappa-security-auditor`'ı faz diff'inde koşturmak (kartın *Mercek: iki*'si).
+- ADR 0052'ye Faz A kapanış notu, M17-06 ile çakışmasın diye birleşmeden **sonra** yazılır: geri alma ön koşulu ve expand/contract
+  özeti.
+- Backlog'a M17-04'ün *"yapılmadı"* maddesi: eski nesil kapsam satırı yüzünden silinemeyen şubede ekran yöneticiyi adlandırmıyor.
+  Bugün backlog'da yok. Paralel M17-06 ile T numarası çakışmasın diye birleşmeden sonra numaralanır.
+- `state.md`.
+
 ---
 
 # Faz B — Vardiya planı (kart listesi; ayrıntı faz başında)

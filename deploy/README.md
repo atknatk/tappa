@@ -6193,9 +6193,9 @@ rolüne açık kalarak deploy edilmez.
 **Kapsam kolları — bakım yolu (00126, M17-05).** `admin_users_widening_needs_an_owner` (bir üyeliği `locations`
 → `all` ya da sahip olmayanı sahip yapan her `UPDATE`) ve `admin_user_scopes_need_an_owner` (her kapsam satırı
 `INSERT`'i) işlemin aktörünü okur ve aktör oturum alabilen, hedefin kendisi olmayan bir sahip değilse **reddeder**
-— süper kullanıcı ve `tappa_owner` için de. Elle bir genişletme (ör. M17-04'ün Down'ından önceki çıkış: *"o
-satırları `all` yapmak"*) bu yüzden **tek işlemde, tek kolu kapatıp açarak** yapılır ve commit'ten önce kolun
-geri açık olduğu ölçülür:
+— süper kullanıcı ve `tappa_owner` için de. Elle bir genişletme (sahibin kararıyla, ops tarafından) bu yüzden **tek işlemde,
+tek kolu kapatıp açarak** yapılır ve commit'ten önce kolun geri açık olduğu ölçülür. Binary geri almanın çaresi bu yol **değildir**:
+`all`'a dönüştürmek bir genişletmedir ve kip yönetimi yalnız sahibindir (aşağıdaki *"M17-11 — Faz A"* bölümü, geri alma ön koşulu):
 
 ```sql
 BEGIN;
@@ -6403,12 +6403,12 @@ katalog değişir (sabit bir DEFAULT, satır yeniden yazılmaz); `ALTER` `admin_
 **Geri alma — Down bir kemerdir, kontrol değil.** Down yalnız DEFAULT'u `all`'a döndürür ve **herhangi bir** `locations` kipli satır
 varken (durumundan ve `unlinked_at`'ten bağımsız) `55000` ile reddeder; koşan rol süper kullanıcı ya da BYPASSRLS değilse `42501`.
 Sızıntının kaynağı Down değil, **kapsamı bilmeyen eski binary**'dir: o binary bir şube yöneticisine bütün işletmeyi gösterir. Binary'yi
-M17-04 öncesine geri almanın ön koşulu bu yüzden `locations` kipli satır kalmamasıdır (M17-11'in geri alma adımı). Elle çıkış: o
-satırları `all` yapmak — yukarıdaki M17-05 bölümünün *"Kapsam kolları — bakım yolu"* kalıbı (`admin_users_widening_needs_an_owner`
-kapatılıp açılır); salt okuma ölçüsü:
+M17-04 öncesine geri almanın ön koşulu bu yüzden **her** `locations` kipli satırın sayılıp etkisiz kılınmasıdır. Adımlar ve tek çare
+(devre dışı + oturum iptali + `audit_log` satırı; `all`'a dönüştürmek çare **değildir**) aşağıdaki *"M17-11 — Faz A"* bölümündedir
+(M17-11 kartı 2026-12-19'da bu bölümün eski *"Elle çıkış: o satırları `all` yapmak"* cümlesinin yerini aldı). İlk salt okuma ölçüsü:
 
 ```sql
-SELECT count(*) FROM public.admin_users WHERE scope_mode = 'locations';   -- 0 değilse geri alma yapılmaz
+SELECT count(*) FROM public.admin_users WHERE scope_mode = 'locations';   -- 0 değilse önce M17-11'in çaresi uygulanır
 ```
 
 ### 🔴 Bekleyen ops adımı — Q84 (kullanıcı kararı 2026-12-14 → (a); orkestratör genişletmesi 2026-12-14)
@@ -6640,6 +6640,172 @@ Sonrasında işaretsiz bir çıkış yeniden mümkündür (00139 yanlış bir i�
 reddeder**: sütunu düşürmek geri gelen kişinin tek izini silerdi. Geri dönüş yolu binary'yi geri almak ve sütunu bırakmaktır. Eski
 binary'nin hiçbir sorgusu sütunu adlandırmaz, INSERT'leri onu boş bırakır.
 Önceki binary'ye dönmek arşivden çıkarma rotasını kaldırır; `invited`'a dönmüş satırlar sıradan davetli satırlardır.
+
+## M17-11 — Faz A: canlıya çıkış, binary geri alma ve expand/contract (00122–00141)
+
+> Yazıldı 2026-12-19 (M17-11, hazırlık geçişi; M17-06'nın kodu birleşmeden önce). Bu bölümdeki her iddia **kod ve migration
+> okunarak** kuruldu; bu geçişte hiçbir DB, test ya da ölçüm koşulmadı (kullanıcı kuralı 2026-12-19: makine yüklenmez). *"Ölçülmedi"*
+> diye işaretli SQL ilk kullanımdan önce geliştirme DB'sinde, geri alınan bir işlemde denenir. "Eski binary" = `main`'in bugünkü
+> binary'si (son migration 00117); "yeni şema" = 00122–00141 uygulanmış.
+
+### Expand/contract — eski binary yeni şemada çalışır mı
+
+Migration Job rollout'tan **önce** koşar (ADR 0031 §2). Eski binary yeni şemayla iki pencerede karşılaşır: her deploy'un rollout
+penceresi ve bir binary geri alması. Yapısal sonuç: **Faz A yalnız genişletir.** Hiçbir Up sütun düşürmez, daraltmaz, var olan bir
+sütuna `NOT NULL` eklemez ve `tappa_app`'ın var olan bir tablodaki yetkisini geri almaz. Yeni `NOT NULL` sütunların hepsi sabit
+`DEFAULT` taşır, yeni `CHECK` ve FK'ler yalnız yeni sütunlardadır. Değişen fonksiyon gövdelerinin (00133, 00134, 00138, 00140)
+imzası ve dönüş biçimi aynıdır (`CREATE OR REPLACE` başka türlü kabul etmez). 00131'in `DROP INDEX … IF EXISTS`'i yalnız
+`CONCURRENTLY`'nin yeniden koşusudur. Eski binary'nin `sqlc` sorguları sütun listelidir: yeni sütunlar okuma ya da yazmayı bozmaz.
+
+**Adlandırılmış istisnalar** — eski binary'nin davranışı yeni şemada değişir:
+
+| Migration | Ne değişir | Eski binary yeni şemada | Sınıf |
+|---|---|---|---|
+| **00136** | `admin_users.scope_mode` DEFAULT `'all'` → `'locations'` | Kipi adlandırmadan yazılan her `manager` satırı (davet kabulü, 00085) `locations` doğar. Eski binary kipi okumaz ve o yöneticiye **bütün işletmeyi** gösterir. | 🔴 **güvenlik** — geri alma ön koşulu (aşağıda) |
+| **00122** | `admin_users_scope_mode_follows_role` | Reddedilmiş bir yöneticinin yerinde canlanması (`unlinked_at` → NULL; davet kabulü, `00085:766-778`) satırı DEFAULT'tan bağımsız `locations` yapar. Eski binary yine her şeyi gösterir. | 🔴 güvenlik — aynı ön koşul |
+| **00126** | `admin_users_widening_needs_an_owner` (AFTER UPDATE) | Eski binary'nin *Make owner*'ı (`SetAdminMemberRole`, `manager` → `owner`) **her işletmede, veriden bağımsız** 42501 ile reddedilir: eski binary aktör işaretini hiç kurmaz (`origin/main`'de ürün kodunda `tappa.admin_actor` yok). Hiçbir şey yazılmaz. | kapalı başarısızlık; işlev kaybı |
+| **00137** | `employees_archive_safety_net` | `DeactivateEmployee` (panel ve `/v1`) **bağlı** bir satırda (`admin_user_id` dolu) 42501 ile reddedilir (aktör/kaynak işareti yok). Bağsız satırda geçer; tetikleyici `termination_date`'i damgalar (eski binary sütunu okumaz). | kapalı başarısızlık |
+| **00132** | öz-kart kemeri | Kişi düzeyinde `day_cutoff` yazması (`SetEmployeeDayCutoff`) **bağlı** satırda 42501 ile reddedilir. | kapalı başarısızlık |
+| **00133** | `transactions_manual_names_its_writer` | Eski binary manuel kaydı hep `ok` yazar. Şunlar reddedilir (`23514`): yazan `locations` kipli (`manual_record_ok_writer`, eş mekânda `manual_record_branch_site`); bağlı ve sahip olmayan yöneticinin kendi kaydı (`manual_record_self_ok`); bağlı merkez yöneticinin kendi eş mekân kaydı (`manual_record_self_site`). Eski binary bunları cümleye çevirmez (ADR 0037 §10: 500). Kayıt yazılmaz; dokunuş satırları tetikleyiciye girmez (`WHEN channel = 'manual'`). | kapalı başarısızlık |
+| **00133, 00134** | inceleme ve talep kararı tetikleyicileri | Bağlı yöneticinin kendi kaydına ya da talebine kararı reddedilir. Manuel satıra karar yalnız sahip ya da `all` kiplinin (`manual_review_needs_head_office`). Manuel `flag`'e onu yazan karar veremez (`manual_review_four_eyes`; sahibin dar istisnası tetikleyicide). Şube kapsamlı yöneticinin talep onayı reddedilir. Eski binary `flag` manuel satır yazmaz, ama geri almadan önce yeni binary'nin yazdıkları kuyrukta kalır. Eski binary'nin eşlemesi yalnız öz-inceleme mesajını tanır; diğerleri hata olur (cevabın biçimi ölçülmedi). | kapalı başarısızlık |
+| **00122, 00127** | `ON DELETE RESTRICT` (`admin_user_scopes.location_id`, birim geçmişinin lokasyon ve departman anahtarları) | Eski binary'nin şube ya da departman silmesi, herhangi bir nesilde kapsam satırı ya da geçmiş satırı varken 23503 alır. Eski binary bunu *"in use"* cümlesine çevirir (`venue.go`'nun `isFKViolation`'ı), 500 değil. Eski binary M17-04'ün `DeleteStaleAdminScopeRowsAt`'ini bilmez. | kapalı başarısızlık |
+| **00127** | birim geçmişi | Eski binary atama yazmaz: geri alma süresince eklenen ya da taşınan kişinin satırı eksik kalır. İleri deploy'dan sonra yukarıdaki M17-08 bölümünün kapsama sorguları (1)/(2) ve taşıma sayımı yeniden koşulur. | veri boşluğu (ileride kapanır) |
+| **00135** | bağın taşınması | Eski binary'nin `CreateEmployee`'si bağı taşımaz. Geri alma süresince yeniden eklenen bağlı bir yöneticinin satırı bağsız doğar ve ADR 0037 koruması o satırda yoktur. İleri deploy'dan sonra sahip Managers → *Not linked* görünümünden bağı kurar. | koruma boşluğu (ileride kapanır) |
+| **00138, 00140** | faturalama gövdeleri | İmza aynı. Eski binary'nin `billing.sql`'inde `OR e.returned_at IS NOT NULL` yoktur: panel önizlemesi yeniden arşivlenen geri gelen kişiyi uyuşmayan saymaz, operatör sayar (yukarıdaki M17-07 bölümü). | görünürlük farkı |
+
+Geri kalan migration'lar (00123–00125, 00128–00131, 00139, 00141) eski binary'nin hiçbir yazmasını değiştirmez. Eski binary
+yeni tablolara ve sütunlara (`returned_at`, `admin_user_id`, kart alanları) dokunmaz. Arşivden hiç çıkmadığı için 00139/00141'in
+bekçilerine girmez.
+
+**Rollout penceresi.** Faz A deploy'unda migration ile yeni pod'lar arasındaki kısa sürede yukarıdaki tablonun hepsi eski pod'lar
+için geçerlidir. O pencerede kabul edilen bir yönetici daveti `locations` doğar ve eski pod'dan her şeyi görür. Yeni pod gelince
+satır hiçbir şube görmez. Pencere kısa tutulur; deploy günü yönetici daveti yollanmaz.
+
+**Şema geri alınmaz; geri dönüş binary'nindir.** Faz A'nın Down'ları veriye göre reddeder: 00122 ve 00136 herhangi bir `locations`
+satırı ya da kapsam satırı varken; 00123 ve 00124 satır ya da dolu değer varken; 00127 panel satırı varken; 00129, 00132 ve 00133
+bağlı satır varken; 00139 işaretli satır varken. Geri alma = binary'yi geri almak, şemayı bırakmak. `goose down` koşulmaz.
+
+### 🔴 Binary geri alma ön koşulu — M17-04'ün altına dönmeden önce (bu kart yazar)
+
+Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'nın Down reddi bu ön koşulun **kemeridir**, kendisi değil.
+
+1. **Say — her satır, durumdan ve `unlinked_at`'ten bağımsız.** Yüklem yalnız `scope_mode = 'locations'`. Devre dışı ya da bağı
+   çözülmüş bir satır da eski binary altında yeniden etkinleştirilip ya da canlandırılıp her şeyi gören bir yöneticiye dönebilir.
+   `tappa_owner` (RLS'siz) ile salt okuma:
+
+   ```sql
+   SELECT tenant_id, count(*) AS rows, count(*) FILTER (WHERE status = 'active') AS active
+     FROM public.admin_users WHERE scope_mode = 'locations' GROUP BY tenant_id ORDER BY tenant_id;
+   ```
+
+2. **Her satır için tek çare: devre dışı bırak + oturumlarını iptal et + o tenant'ın `audit_log`'una bir satır.** `all`'a
+   dönüştürmek çare **değildir**: bir genişletmedir ve kip yönetimi yalnız sahibindir (00126'nın kolu da bunu reddeder).
+   - **Tercih edilen yol, yeni binary hâlâ koşarken:** işletmenin sahibi Managers sayfasında *Disable*'a basar. Ürünün
+     `adminauth` yolu üç işi tek işlemde yapar: durum `disabled`, bu işletmedeki oturumların iptali, `admin.membership.disabled`
+     audit satırı (`internal/adminauth/membership.go`).
+   - **Ops yolu (acil geri alma; ölçülmedi):** `tappa_owner` ile tek işlem. `admin_users`'a SHARE ROW EXCLUSIVE alınır: okumalar
+     geçer, araya yeni bir `locations` doğamaz. Hiçbir Faz A tetikleyicisi bu üç yazmaya girmez: 00122'ninki `role`,
+     `unlinked_at` ve `scope_mode`'u dinler, `status`'u değil; 00126'nınki yalnız genişlemeyi dinler.
+
+     ```sql
+     BEGIN;
+     SET LOCAL lock_timeout = '1s';   -- admin_users her panel isteğinde okunur: 1 sn'de vazgeç, kuyruk kurma
+     LOCK TABLE public.admin_users IN SHARE ROW EXCLUSIVE MODE;
+     INSERT INTO public.audit_log (tenant_id, actor_id, action, target, detail)
+     SELECT a.tenant_id, NULL, 'admin.membership.disabled', a.id::text,
+            jsonb_build_object('outcome', 'ok', 'reason', 'binary_rollback_below_m17_04', 'was', a.status)
+       FROM public.admin_users AS a WHERE a.scope_mode = 'locations';
+     UPDATE public.admin_sessions AS s SET revoked_at = now()
+       FROM public.admin_users AS a
+      WHERE a.scope_mode = 'locations' AND s.tenant_id = a.tenant_id AND s.admin_user_id = a.id AND s.revoked_at IS NULL;
+     UPDATE public.admin_users SET status = 'disabled' WHERE scope_mode = 'locations' AND status <> 'disabled';
+     COMMIT;
+     ```
+
+3. **Doğrula (salt okuma), sonra binary'yi geri al.** İki sayı da **0** olmalı:
+
+   ```sql
+   SELECT count(*) FROM public.admin_users WHERE scope_mode = 'locations' AND status <> 'disabled';
+   SELECT count(*) FROM public.admin_sessions AS s JOIN public.admin_users AS a
+       ON a.tenant_id = s.tenant_id AND a.id = s.admin_user_id
+    WHERE a.scope_mode = 'locations' AND s.revoked_at IS NULL;
+   ```
+
+4. **Bu yöneticiler ileri deploy'a kadar yeniden etkinleştirilmez.** İleri deploy'dan sonra sahip onları şube atayarak açar.
+
+- **Adlandırılmış limit.** *"Yeniden etkinleştirilmez"* eski binary altında **zorlanmaz**. Sahip eski arayüzden *Enable*'a
+  basabilir. Davet kabulü reddedilmiş bir satırı `active` yapar (`00085:766-778`). M17-03'ün tetikleyicisi şemada durduğu için satır
+  `locations` olur, ama eski binary kipi okumaz. Yeni bir davet de `locations` doğar (00136).
+- **Operasyonel kural.** Geri alma süresince hiçbir işletmede **yönetici daveti yok, yönetici etkinleştirme yok**. Kural duyurulur.
+  Geri alma sürdükçe 3. adımın ilk sorgusu ve `status = 'active' AND scope_mode = 'locations'` sayımı her gün yeniden koşulur.
+  Sıfırdan farklı bir sayı çıkarsa 2. adım o satıra yeniden uygulanır.
+- **Geri alma süresince bilinen işlev kayıpları.** Hepsi kapalı başarısızlıktır, sızıntı değildir (yukarıdaki tablo):
+  *Make owner* hiç çalışmaz; bağlı satır arşivlenemez ve kişi düzeyinde `day_cutoff` alamaz; bazı manuel kayıt ve kararlar hata
+  verir. Gerekirse sahip yükseltmesi ve bağlı satırın arşivi ops tarafından elle yapılır: M17-05 (00126 kolu) ve M17-07 (00137 ağı)
+  bölümlerinin bakım yolları.
+- **İleri deploy'dan sonra:** M17-08'in kapsama sorguları (birim geçmişi boşluğu) ve sahiplerin *Not linked* görünümü (taşınmamış
+  bağ).
+
+### M17-07'nin geri alma etkileşimi (00137–00141)
+
+- **00139'un Down'ı işaretli bir satır varken reddeder** (55000; süper kullanıcı ya da BYPASSRLS olmayan rolde 42501). Sütunu
+  düşürmek geri gelen kişinin tek izini silerdi. Yol: binary'yi geri al, `returned_at`'i bırak. Eski binary sütunu adlandırmaz.
+- **00141'in ve 00139'un bekçileri şemada kalır.** Eski binary arşivden hiç çıkmaz (ADR 0010'un eski tek yönlü kuralı) ve
+  `returned_at`'e dokunmaz: ikisine de girmez.
+- **00137'nin ağı şemada kalır.** Eski binary'nin arşivine `termination_date` damgalar. Bağlı bir satırın arşivini reddeder;
+  çare M17-07 bölümünün bağlı satır bakım yoludur.
+- **00138, 00140:** Down'lar gövdeleri birebir geri koyar. Binary geri alınırsa panel önizlemesi yeniden arşivlenen geri gelen kişiyi
+  saymaz; Down'lar koşulmazsa operatör onu saymaya devam eder. Yalnız binary geri alındığında ikisi ayrışır; bu bilinçlidir.
+- Yeni binary'nin arşivden çıkardığı satırlar eski binary'de sıradan `invited` satırlardır (`deactivated_at` dolu kalır).
+
+### Kişisel veri ve ops rolleri — deploy'u durdurabilecek iki kapı
+
+- **Kişisel veri sevk kapısı (M17-05, M17-11).** `employee_personal_details` (00123), işletme silmesi (M16-61) ve Q13'ün
+  anonimleştirmesi onu kapsamadan **üretime çıkmaz**. Durum (2026-12-19, okundu): M16-61 `todo`, hiçbir dalda migration'ı yok
+  (`m16-55-business-deletion`'ın 00121'i yalnız ondan söz eder); Q13 açık. **Kapı kapalı: Faz A `main`'e birleştirilmez.**
+- **Ops rollerinin üyelikleri.** 00123'ün son kontrolü `tappa_readonly` ya da `tappa_readwrite`'ın kişisel tabloda bir yetkisi
+  kalırsa (ör. `pg_read_all_data` üyeliği yoluyla) 55000 ile reddeder: **deploy'un migration adımı durur.** `has_*_privilege`
+  yalnız mirası sayar; `INHERIT FALSE` bir üyelik kontrolden geçer ama `SET ROLE` ile tabloya ulaşır (Q84 ölçümünün dersi,
+  yukarıda). Bu yüzden `main`'den önce üretimde bütün zincir ölçülür. Salt okuma, `tappa_owner` ya da süper kullanıcı ile;
+  **0 satır beklenir**:
+
+  ```sql
+  WITH RECURSIVE up(member, via) AS (
+      SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+      UNION
+      SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+  )
+  SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userbyid(up.via) AS via
+    FROM up WHERE up.via <> up.member ORDER BY 1, 2;
+  ```
+
+  Satır dönerse birleştirmeden önce kullanıcıya sorulur. Üyeliği kaldırmak ADR 0048/0051'in operatör kapısıdır.
+- **Betik (`ops/tappa-scoped-access`, ADR 0048).** Dalın ucu (`3385743e`, 2026-12-19 okundu) ne `employee_personal_details`'in
+  kalıcı istisnasını (M17-05) ne de M17-04'ün sekiz kapsam yetkisinin dışlanmasını (Q84) taşıyor. İkisi de kullanıcıdadır.
+
+### ✅ `main` öncesi kontrol listesi — Faz A (hepsi kullanıcı adımı ya da kullanıcı kararı)
+
+Aynı liste M17-11 kartındadır (`docs/plan/m17-ik.md`). Hepsi işaretlenmeden Faz A `main`'e birleştirilmez. Birleştirme bir deploy
+kararıdır (CLAUDE.md §10).
+
+- [ ] **M17-02 — üretim ölçümü** (salt okuma, yalnız sayı; kartın altı ölçümü). Kart `deferred`. Ölçüm üretim sınırının içinde
+      yapılır.
+- [ ] **Q84 — betik ve ölçüm.** `scoped-access.sql`'e sekiz kapsam yetkisinin dışlanması ve kişisel tablonun kalıcı istisnası
+      eklenir. Üretimde M17-04 bölümünün üç sorgusu koşulur (hepsi 0).
+- [ ] **Ops rollerinin üyelikleri** — yukarıdaki özyinelemeli sorgu üretimde 0 satır.
+- [ ] **Kişisel veri kapısı** — M16-61 üretimde çalışıyor ve Q13'ün anonimleştirmesi `employee_personal_details`'i kapsıyor.
+      Bugün **kapalı**.
+- [ ] **Binary geri alma ön koşulu okundu.** Yukarıdaki dört adım ve operasyonel kural deploy'u yapacak kişide hazır. Deploy günü
+      yönetici daveti yollanmaz.
+- [ ] **Migration numaraları ve M16 Faz H.** Faz A 00122–00141'i kullanır. M16 Faz H **00118–00121**'i ayırmış ve uygulamamıştır
+      (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. Faz A önce
+      `main`'e girerse üretim 00141'de olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
+      karar verilir: Faz H önce ya da Faz H'nin dosyaları 00142+'ya yeniden numaralanır. Commit anında numara alacak M16-61 ve
+      koşullu M16-56 da aynı ölçümü yapar.
+- [ ] **Birleşik dalda CI yeşil.** M17-06 birleştikten sonra `ci` koşusu `make check` ve `make audit` ile yeşil olmalı. M17-11
+      kartının *"Kapanış"* bloğundaki yer tutucular o koşunun çıktısıyla doldurulur.
+- [ ] **Deploy günü (M17-07, M17-08):** önce 00138 sorgusu (beklenen 0). Rollout biter bitmez M17-08'in kapsama sorgusu (1).
+      0 değilse (2) koşulur.
 
 ## Yedek ve geri yükleme
 

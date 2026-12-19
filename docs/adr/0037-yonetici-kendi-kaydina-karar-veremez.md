@@ -383,3 +383,16 @@ tetikleyicisi (§4). Sahibin kendisininki `self_decided` ile damgalanır.
 - Yönetici farklı ya da boş adresle ikinci bir satır ekleyebilir.
 - *"Bağı çöz, karar ver, yeniden bağla"* dizisi §5'in bedelidir. M17-51'de bağı yalnız sahip çözer, yani dizi yalnız sahibin
   elindedir.
+
+## 15. Not — §10'un kabul kriterleri Faz A kapanışında (2026-12-19, M17-11)
+
+Bu not gövdeyi değiştirmez. §10'un yedi kabul kriteri M17-49 (`4c072d96`), M17-50 (`b2473ed8`) ve M17-51 (`54a2a025`) ile eşlendi.
+Eşleme ve test adları [m17-ik.md](../plan/m17-ik.md) → *M17-11 → Kapanış*, madde 5'tedir. Bütün adlar kodda bulundu. Yeşil
+oldukları Faz A'nın tek büyük CI koşusundan okunur (kriter 7). T148 backlog'da 2026-12-14'ten beri kapalı.
+
+**§10'un geri dönüş cümlesi Faz A'da genişledi.** Bağlar varken önceki binary'ye dönülürse yalnız elle giriş 500 vermez.
+- Bağlı satırın arşivi (00137) ve kişi düzeyinde `day_cutoff`'u (00132) 42501 ile reddedilir.
+- *Make owner* (00126) her işletmede reddedilir.
+- Eski binary bağı taşımaz: geri alma süresince yeniden eklenen bağlı yöneticinin satırı bağsız doğar (00135).
+
+Hepsi kapalı başarısızlıktır, yani sızıntı değildir. Ayrıntı: `deploy/README.md` → *"M17-11 — Faz A"*.
