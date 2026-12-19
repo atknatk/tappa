@@ -294,6 +294,9 @@ type AdminAuth struct {
 	// writes it from the header's picker (M17-04, scope.go). Given by the PanelPreferences option; nil: a branch
 	// manager has no selection and every scoped read of theirs is empty (fail-closed).
 	prefs panelPreferences
+	// card is the person card's service (M17-06, employeecard.go). Given by the EmployeeCard option; nil: the card's
+	// routes answer "not available" and the People page draws no card filter, stat card or card link.
+	card panelCard
 	// scopes is the owner's mode-and-scope press on the Managers page (M17-04); nil: the press is not offered.
 	scopes managerScopes
 	// routes is the scope inventory scopeGate reads: panelRouteScopes, the one table (nil reads it too). A test that

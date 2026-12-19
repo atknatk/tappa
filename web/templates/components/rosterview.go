@@ -193,6 +193,8 @@ type RosterActionsView struct {
 	NoHome bool
 	// Initials is the card's square, drawing only (Initials).
 	Initials string
+	// CardHref opens the person card (M17-06); "" in a build without the card's service.
+	CardHref string
 
 	// THE SUMMARY (M12-20). Every line below is "" when the summary was not read or
 	// its read failed, and SummaryFailed says which: a card that cannot say when
@@ -414,6 +416,19 @@ type RosterFilterView struct {
 	// that slice's order (panel redesign: the status select became links). Each keeps
 	// the name, venue and department filters and drops the cursor.
 	Chips []RosterChipView
+
+	// Card is the directory's card filters (M17-06, HR-REF §1.3.1): nil in a build without the person card's
+	// service, and then the bar is the one it was.
+	Card *RosterCardFilter
+}
+
+// RosterCardFilter is the employment and pay type filters of the People directory (M17-06). Employment carries
+// the type and, for the two registrable types, the registration status: "full_time.registered".
+type RosterCardFilter struct {
+	Employment  string
+	Pay         string
+	Employments []OptionView
+	Pays        []OptionView
 }
 
 // RosterChipView is one status chip: a link, not a control that acts.
@@ -448,4 +463,13 @@ type MiniTapView struct {
 	// and Word is what the template prints.
 	Verdict string
 	Word    string
+}
+
+// nameFilterHint is the name box's placeholder: with the card's service the box also matches the employee code and
+// the job title (M17-06, HR-REF §1.3.1).
+func nameFilterHint(card bool) string {
+	if card {
+		return "Name, code or job title"
+	}
+	return "Part of a name"
 }

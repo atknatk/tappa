@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -40,6 +41,161 @@ func (q *Queries) CloseEmployeePayPeriod(ctx context.Context, arg CloseEmployeeP
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const countDirectory = `-- name: CountDirectory :one
+SELECT count(*)::bigint AS total,
+       count(*) FILTER (WHERE e.status <> 'deactivated')::bigint AS on_books,
+       count(DISTINCT (e.location_id, e.department_id)) FILTER (WHERE e.location_id IS NOT NULL)::bigint AS units,
+       count(*) FILTER (WHERE e.hire_date >= $1::date
+                          AND e.hire_date <= $2::date)::bigint AS new_hires
+FROM employees e
+WHERE e.tenant_id = $3
+  AND ($4::boolean OR e.location_id = ANY($5::uuid[]))
+  AND ($6::text IS NULL
+       OR e.status = $6::text)
+  AND ($7::uuid IS NULL
+       OR e.location_id = $7::uuid)
+  AND ($8::uuid IS NULL
+       OR e.department_id = $8::uuid)
+  AND ($9::text IS NULL
+       OR e.full_name ILIKE '%' || $9::text || '%'
+       OR e.employee_code ILIKE '%' || $9::text || '%'
+       OR e.role ILIKE '%' || $9::text || '%')
+  AND ($10::text IS NULL
+       OR e.employment_type = $10::text)
+  AND ($11::text IS NULL
+       OR e.registration_status = $11::text)
+  AND ($12::text IS NULL
+       OR $12::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+                                                  WHERE pp.tenant_id = $3 AND pp.employee_id = e.id
+                                                    AND pp.start_date <= current_date
+                                                    AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                  ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type))
+`
+
+type CountDirectoryParams struct {
+	HiredSince         pgtype.Date
+	Today              pgtype.Date
+	TenantID           uuid.UUID
+	ScopeAll           bool
+	ScopeLocations     []uuid.UUID
+	Status             *string
+	LocationID         *uuid.UUID
+	DepartmentID       *uuid.UUID
+	FullName           *string
+	EmploymentType     *string
+	RegistrationStatus *string
+	PayType            *string
+}
+
+type CountDirectoryRow struct {
+	Total    int64
+	OnBooks  int64
+	Units    int64
+	NewHires int64
+}
+
+// The People directory's stat cards (M17-06, HR-REF §1.3.1), counted from THE SAME FILTERED SET the list shows: the
+// view, the status, the venue, the department, the search and the two card filters -- spelled exactly as
+// ListPanelEmployees spells them (internal/domain/tenant's TestDirectoryCounts_ShareTheListsPredicates) -- and no
+// cursor: a count is of the whole list, not of the page. No name, no address, no personal detail is selected.
+//
+//	total      the people the filters leave
+//	on_books   of those, the ones not archived (status <> 'deactivated')
+//	units      the distinct home units (venue, department) among them
+//	new_hires  hired in [hired_since, today]
+func (q *Queries) CountDirectory(ctx context.Context, arg CountDirectoryParams) (CountDirectoryRow, error) {
+	row := q.db.QueryRow(ctx, countDirectory,
+		arg.HiredSince,
+		arg.Today,
+		arg.TenantID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+		arg.Status,
+		arg.LocationID,
+		arg.DepartmentID,
+		arg.FullName,
+		arg.EmploymentType,
+		arg.RegistrationStatus,
+		arg.PayType,
+	)
+	var i CountDirectoryRow
+	err := row.Scan(
+		&i.Total,
+		&i.OnBooks,
+		&i.Units,
+		&i.NewHires,
+	)
+	return i, err
+}
+
+const countUpcomingBirthdays = `-- name: CountUpcomingBirthdays :one
+SELECT count(*)::bigint AS upcoming
+FROM employees e
+JOIN employee_personal_details pd ON pd.tenant_id = e.tenant_id AND pd.employee_id = e.id
+WHERE e.tenant_id = $1
+  AND ($2::boolean OR e.location_id = ANY($3::uuid[]))
+  AND pd.birth_date IS NOT NULL
+  AND to_char(pd.birth_date, 'MM-DD') = ANY($4::text[])
+  AND ($5::text IS NULL
+       OR e.status = $5::text)
+  AND ($6::uuid IS NULL
+       OR e.location_id = $6::uuid)
+  AND ($7::uuid IS NULL
+       OR e.department_id = $7::uuid)
+  AND ($8::text IS NULL
+       OR e.full_name ILIKE '%' || $8::text || '%'
+       OR e.employee_code ILIKE '%' || $8::text || '%'
+       OR e.role ILIKE '%' || $8::text || '%')
+  AND ($9::text IS NULL
+       OR e.employment_type = $9::text)
+  AND ($10::text IS NULL
+       OR e.registration_status = $10::text)
+  AND ($11::text IS NULL
+       OR $11::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+                                                  WHERE pp.tenant_id = $1 AND pp.employee_id = e.id
+                                                    AND pp.start_date <= current_date
+                                                    AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                  ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type))
+`
+
+type CountUpcomingBirthdaysParams struct {
+	TenantID           uuid.UUID
+	ScopeAll           bool
+	ScopeLocations     []uuid.UUID
+	MonthDays          []string
+	Status             *string
+	LocationID         *uuid.UUID
+	DepartmentID       *uuid.UUID
+	FullName           *string
+	EmploymentType     *string
+	RegistrationStatus *string
+	PayType            *string
+}
+
+// The directory's "Upcoming birthdays" card (M17-06, HR-REF §1.3.1; ADR 0052 K6): A COUNT, NEVER A VALUE -- no birth
+// date, no name and no id leaves this statement, and no greeting is sent from it. The filtered set is CountDirectory's
+// (the same predicates); month_days are the coming days as 'MM-DD' in the business's zone, worked out by the caller
+// (the year boundary and 29 February included). One of the three statements beside the card's own that may name the
+// personal table (internal/domain/tenant's personaldetails_scan_test.go).
+func (q *Queries) CountUpcomingBirthdays(ctx context.Context, arg CountUpcomingBirthdaysParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUpcomingBirthdays,
+		arg.TenantID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+		arg.MonthDays,
+		arg.Status,
+		arg.LocationID,
+		arg.DepartmentID,
+		arg.FullName,
+		arg.EmploymentType,
+		arg.RegistrationStatus,
+		arg.PayType,
+	)
+	var upcoming int64
+	err := row.Scan(&upcoming)
+	return upcoming, err
 }
 
 const createCompanyLabel = `-- name: CreateCompanyLabel :one
@@ -124,6 +280,140 @@ func (q *Queries) DeletePosition(ctx context.Context, arg DeletePositionParams) 
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getEmployeeCardInView = `-- name: GetEmployeeCardInView :one
+
+SELECT e.id,
+       e.full_name,
+       e.status,
+       e.employee_code,
+       e.external_ref,
+       e.role,
+       e.admin_user_id,
+       e.location_id,
+       l.name                         AS location_name,
+       e.department_id,
+       d.name                         AS department_name,
+       e.hire_date,
+       e.termination_date,
+       e.employment_type,
+       e.registration_status,
+       e.fixed_hours::text            AS fixed_hours,
+       e.standard_hours_per_day::text AS standard_hours_per_day,
+       e.position_id,
+       p.name                         AS position_name,
+       e.company_label_id,
+       c.code                         AS company_code,
+       c.name                         AS company_name,
+       e.default_pay_type
+FROM employees e
+LEFT JOIN locations      l ON l.tenant_id = e.tenant_id AND l.id = e.location_id
+LEFT JOIN departments    d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
+LEFT JOIN positions      p ON p.tenant_id = e.tenant_id AND p.id = e.position_id
+LEFT JOIN company_labels c ON c.tenant_id = e.tenant_id AND c.id = e.company_label_id
+WHERE e.tenant_id = $1
+  AND e.id = $2
+  AND ($3::boolean OR e.location_id = ANY($4::uuid[]))
+`
+
+type GetEmployeeCardInViewParams struct {
+	TenantID       uuid.UUID
+	ID             uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+}
+
+type GetEmployeeCardInViewRow struct {
+	ID                  uuid.UUID
+	FullName            string
+	Status              string
+	EmployeeCode        *string
+	ExternalRef         *string
+	Role                *string
+	AdminUserID         *uuid.UUID
+	LocationID          *uuid.UUID
+	LocationName        *string
+	DepartmentID        *uuid.UUID
+	DepartmentName      *string
+	HireDate            pgtype.Date
+	TerminationDate     pgtype.Date
+	EmploymentType      *string
+	RegistrationStatus  *string
+	FixedHours          string
+	StandardHoursPerDay string
+	PositionID          *uuid.UUID
+	PositionName        *string
+	CompanyLabelID      *uuid.UUID
+	CompanyCode         *string
+	CompanyName         *string
+	DefaultPayType      string
+}
+
+// ------------------------------------------------------------- the card's screens (M17-06) --
+// The person card's header and employment panel (M17-06, HR-REF §1.3.2), READ IN THE REQUEST'S VIEW: a branch
+// manager reads only a person whose home venue the view shows (ADR 0052 Ç1, M17-04's handover) -- inside the
+// statement, so a person of another branch is no row at all, exactly like a person who does not exist. Every other
+// read of the card runs after this one, in the same transaction, and only when it answered a row.
+//
+// employee_code is DISPLAY ONLY here (Q75 stays deferred: only /v1 writes it). admin_user_id is the ADR 0037 link
+// (00129): the screen draws a linked manager's own protected fields read only. No personal detail, no address.
+func (q *Queries) GetEmployeeCardInView(ctx context.Context, arg GetEmployeeCardInViewParams) (GetEmployeeCardInViewRow, error) {
+	row := q.db.QueryRow(ctx, getEmployeeCardInView,
+		arg.TenantID,
+		arg.ID,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
+	var i GetEmployeeCardInViewRow
+	err := row.Scan(
+		&i.ID,
+		&i.FullName,
+		&i.Status,
+		&i.EmployeeCode,
+		&i.ExternalRef,
+		&i.Role,
+		&i.AdminUserID,
+		&i.LocationID,
+		&i.LocationName,
+		&i.DepartmentID,
+		&i.DepartmentName,
+		&i.HireDate,
+		&i.TerminationDate,
+		&i.EmploymentType,
+		&i.RegistrationStatus,
+		&i.FixedHours,
+		&i.StandardHoursPerDay,
+		&i.PositionID,
+		&i.PositionName,
+		&i.CompanyLabelID,
+		&i.CompanyCode,
+		&i.CompanyName,
+		&i.DefaultPayType,
+	)
+	return i, err
+}
+
+const getEmployeeCardLink = `-- name: GetEmployeeCardLink :one
+SELECT e.admin_user_id
+FROM employees e
+WHERE e.tenant_id = $1
+  AND e.id = $2
+`
+
+type GetEmployeeCardLinkParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+// The person's ADR 0037 link (00129), read inside a card write's own transaction after the row is locked: the
+// domain stamps an owner's own protected change self_decided; a linked manager's is the database's belt's (00132) to
+// refuse. A read: the link's two writers are elsewhere (managerlinks.sql's header).
+func (q *Queries) GetEmployeeCardLink(ctx context.Context, arg GetEmployeeCardLinkParams) (*uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getEmployeeCardLink, arg.TenantID, arg.ID)
+	var admin_user_id *uuid.UUID
+	err := row.Scan(&admin_user_id)
+	return admin_user_id, err
 }
 
 const getEmployeeEmployment = `-- name: GetEmployeeEmployment :one
@@ -403,6 +693,55 @@ func (q *Queries) ListCompanyLabels(ctx context.Context, tenantID uuid.UUID) ([]
 	return items, nil
 }
 
+const listEmployeeCardActivity = `-- name: ListEmployeeCardActivity :many
+SELECT a.action,
+       a.at,
+       coalesce(a.detail::text, '')::text AS detail
+FROM audit_log a
+WHERE a.tenant_id = $1
+  AND a.target = $2::text
+  AND a.action = ANY($3::text[])
+ORDER BY a.at DESC, a.id DESC
+LIMIT 20
+`
+
+type ListEmployeeCardActivityParams struct {
+	TenantID uuid.UUID
+	Target   string
+	Actions  []string
+}
+
+type ListEmployeeCardActivityRow struct {
+	Action string
+	At     time.Time
+	Detail string
+}
+
+// The card's "Recent activities" (HR-REF §1.3.2/8): the trail rows of one person's pay type and business-day
+// changes, newest first. It runs only after GetEmployeeCardInView answered the person in the view. The detail is
+// the writers' own value-free payload (a type and a date, a clock time, field NAMES); audit_log_tenant_target_idx
+// (00021) serves the (tenant, target) probe. The detail travels as TEXT: the store surface's []byte results are a
+// pinned, §4.7-shaped set (cmd/tappa storekeyshape_test.go), and a trail row's json is not one of them.
+func (q *Queries) ListEmployeeCardActivity(ctx context.Context, arg ListEmployeeCardActivityParams) ([]ListEmployeeCardActivityRow, error) {
+	rows, err := q.db.Query(ctx, listEmployeeCardActivity, arg.TenantID, arg.Target, arg.Actions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEmployeeCardActivityRow{}
+	for rows.Next() {
+		var i ListEmployeeCardActivityRow
+		if err := rows.Scan(&i.Action, &i.At, &i.Detail); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEmployeePayPeriods = `-- name: ListEmployeePayPeriods :many
 SELECT p.id, p.pay_type, p.start_date, p.end_date
 FROM employee_pay_periods p
@@ -438,6 +777,70 @@ func (q *Queries) ListEmployeePayPeriods(ctx context.Context, arg ListEmployeePa
 			&i.PayType,
 			&i.StartDate,
 			&i.EndDate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEmployeeUnitHistory = `-- name: ListEmployeeUnitHistory :many
+SELECT ua.id,
+       ua.effective_from,
+       ua.created_at,
+       ua.location_id,
+       l.name AS location_name,
+       ua.department_id,
+       d.name AS department_name
+FROM employee_unit_assignments ua
+JOIN locations        l ON l.tenant_id = ua.tenant_id AND l.id = ua.location_id
+LEFT JOIN departments d ON d.tenant_id = ua.tenant_id AND d.id = ua.department_id
+WHERE ua.tenant_id = $1
+  AND ua.employee_id = $2
+ORDER BY ua.effective_from DESC, ua.created_at DESC, ua.id DESC
+LIMIT 200
+`
+
+type ListEmployeeUnitHistoryParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+type ListEmployeeUnitHistoryRow struct {
+	ID             uuid.UUID
+	EffectiveFrom  pgtype.Date
+	CreatedAt      time.Time
+	LocationID     uuid.UUID
+	LocationName   string
+	DepartmentID   *uuid.UUID
+	DepartmentName *string
+}
+
+// One person's unit history (M17-08's append-only rows), newest first, with the unit's names: the card's "Unit /
+// Department history" (HR-REF §1.3.2/8). It runs only after GetEmployeeCardInView answered the person in the view,
+// in the same transaction. A venue or a department in the history cannot be deleted (00127's RESTRICT keys), so a
+// name is always there. Bounded: a decade of weekly moves is far below it.
+func (q *Queries) ListEmployeeUnitHistory(ctx context.Context, arg ListEmployeeUnitHistoryParams) ([]ListEmployeeUnitHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listEmployeeUnitHistory, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEmployeeUnitHistoryRow{}
+	for rows.Next() {
+		var i ListEmployeeUnitHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EffectiveFrom,
+			&i.CreatedAt,
+			&i.LocationID,
+			&i.LocationName,
+			&i.DepartmentID,
+			&i.DepartmentName,
 		); err != nil {
 			return nil, err
 		}
@@ -571,6 +974,28 @@ func (q *Queries) LockEmployeeEmployment(ctx context.Context, arg LockEmployeeEm
 		&i.DefaultPayType,
 	)
 	return i, err
+}
+
+const lockEmployeeName = `-- name: LockEmployeeName :one
+SELECT e.full_name
+FROM employees e
+WHERE e.tenant_id = $1
+  AND e.id = $2
+FOR NO KEY UPDATE
+`
+
+type LockEmployeeNameParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+// The person's name, FOR NO KEY UPDATE until the rename's transaction ends: the change is decided against the name
+// it locked, and two renames of one person serialise. A tap's FOR KEY SHARE does not wait on it.
+func (q *Queries) LockEmployeeName(ctx context.Context, arg LockEmployeeNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockEmployeeName, arg.TenantID, arg.ID)
+	var full_name string
+	err := row.Scan(&full_name)
+	return full_name, err
 }
 
 const lockEmployeePayPeriods = `-- name: LockEmployeePayPeriods :one
@@ -711,6 +1136,29 @@ func (q *Queries) SetEmployeeEmployment(ctx context.Context, arg SetEmployeeEmpl
 	return id, err
 }
 
+const setEmployeeFullName = `-- name: SetEmployeeFullName :one
+UPDATE employees
+SET full_name = $1::text
+WHERE tenant_id = $2
+  AND id = $3
+RETURNING id
+`
+
+type SetEmployeeFullNameParams struct {
+	FullName string
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+// The card's rename (M17-06): full_name and nothing else. The name arrives normalised and checked by the panel's
+// rule (tenant.panelPersonName); /v1's names (first_name, last_name) are not touched -- the panel has one name.
+func (q *Queries) SetEmployeeFullName(ctx context.Context, arg SetEmployeeFullNameParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, setEmployeeFullName, arg.FullName, arg.TenantID, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const setEmployeePayPeriodType = `-- name: SetEmployeePayPeriodType :one
 UPDATE employee_pay_periods
 SET pay_type = $1::text
@@ -733,6 +1181,36 @@ func (q *Queries) SetEmployeePayPeriodType(ctx context.Context, arg SetEmployeeP
 		arg.PayType,
 		arg.TenantID,
 		arg.EmployeeID,
+		arg.ID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const setNewEmployeeHire = `-- name: SetNewEmployeeHire :one
+UPDATE employees
+SET hire_date   = $1::date,
+    position_id = $2::uuid
+WHERE tenant_id = $3
+  AND id = $4
+RETURNING id
+`
+
+type SetNewEmployeeHireParams struct {
+	HireDate   pgtype.Date
+	PositionID *uuid.UUID
+	TenantID   uuid.UUID
+	ID         uuid.UUID
+}
+
+// The add form's hire date and position (M17-06), written in the add's own transaction right after the row is
+// born -- the only other columns the add form carries. Not a card edit: the row is not linked to anybody yet.
+func (q *Queries) SetNewEmployeeHire(ctx context.Context, arg SetNewEmployeeHireParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, setNewEmployeeHire,
+		arg.HireDate,
+		arg.PositionID,
+		arg.TenantID,
 		arg.ID,
 	)
 	var id uuid.UUID

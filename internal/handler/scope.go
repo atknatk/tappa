@@ -102,6 +102,7 @@ func routeScopes() map[string]scopeClass {
 		docketFragmentPath,                  // one docket of the transactions list
 		reportsCSVHref,                      // the hours export
 		manualEntryHref,                     // the manual record's form (one person)
+		employeeCardHref,                    // the person card (M17-06): a person of the view
 	)
 	add(scopeHeadOffice, get,
 		mustSectionHref(pages.TabPolicies), // the rulebook (business-wide)
@@ -114,6 +115,8 @@ func routeScopes() map[string]scopeClass {
 		managersHref,                    // the Managers page (memberships, invitations, scopes)
 		managersLinkHref,                // the link screen (owner-only inside)
 		plaqueEncodeBusinessHref,        // the encode relay's business (plaques: head office)
+		employeeCardEditHref,            // the person card's edit page (M17-06)
+		employeeListsHref,               // the business's positions, companies and employment types (M17-06)
 	)
 	add(scopeFree, get,
 		mustSectionHref(pages.TabAccount), // the business's details as a read, one's own password and address
@@ -149,6 +152,8 @@ func routeScopes() map[string]scopeClass {
 		managersLinkHref, managersUnlinkHref, managersScopeHref,
 		brandAccentHref, brandResetHref, brandLogoHref,
 		plaqueEncodeHref, plaqueEncodeStepHref, plaqueEncodeAbortHref,
+		employeeCardNameHref, employeeCardEmploymentHref, employeeCardPersonalHref, employeeCardPayHref,
+		employeeListsHref,
 	)
 	for _, w := range (&AdminAuth{}).webhookWrites() {
 		add(scopeHeadOffice, post, w.href)

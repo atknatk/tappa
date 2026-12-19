@@ -463,7 +463,22 @@ WHERE e.tenant_id = @tenant_id
   AND (sqlc.narg('department_id')::uuid IS NULL
        OR e.department_id = sqlc.narg('department_id')::uuid)
   AND (sqlc.narg('full_name')::text IS NULL
-       OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%')
+       OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR e.employee_code ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%')
+  -- The directory's two card filters (M17-06, HR-REF §1.3.1): employment (type, and registration for FT/PT) and the
+  -- pay type in force today (the period's, else the card's default). CountPanelEmployeesByStatus, CountDirectory and
+  -- CountUpcomingBirthdays carry the same lines.
+  AND (sqlc.narg('employment_type')::text IS NULL
+       OR e.employment_type = sqlc.narg('employment_type')::text)
+  AND (sqlc.narg('registration_status')::text IS NULL
+       OR e.registration_status = sqlc.narg('registration_status')::text)
+  AND (sqlc.narg('pay_type')::text IS NULL
+       OR sqlc.narg('pay_type')::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+                                                  WHERE pp.tenant_id = @tenant_id AND pp.employee_id = e.id
+                                                    AND pp.start_date <= current_date
+                                                    AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                  ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type))
   AND (sqlc.narg('cursor_name')::text IS NULL
        OR (e.full_name, e.id) > (sqlc.narg('cursor_name')::text,
                                  sqlc.narg('cursor_id')::uuid))
@@ -622,12 +637,27 @@ WHERE e.tenant_id = @tenant_id
 SELECT e.status,
        count(*)::bigint AS everyone,
        count(*) FILTER (
-           WHERE (sqlc.narg('location_id')::uuid IS NULL
+           -- The tenant again (M17-06): the FILTER now holds the pay type's subquery, and a FILTER that holds a SELECT is
+           -- read like any WHERE by the belt (internal/sqlbelt's filterHoldsSelect) -- redundant beside the outer WHERE.
+           WHERE e.tenant_id = @tenant_id
+             AND (sqlc.narg('location_id')::uuid IS NULL
                   OR e.location_id = sqlc.narg('location_id')::uuid)
              AND (sqlc.narg('department_id')::uuid IS NULL
                   OR e.department_id = sqlc.narg('department_id')::uuid)
              AND (sqlc.narg('full_name')::text IS NULL
-                  OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%')
+                  OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%'
+                  OR e.employee_code ILIKE '%' || sqlc.narg('full_name')::text || '%'
+                  OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%')
+             AND (sqlc.narg('employment_type')::text IS NULL
+                  OR e.employment_type = sqlc.narg('employment_type')::text)
+             AND (sqlc.narg('registration_status')::text IS NULL
+                  OR e.registration_status = sqlc.narg('registration_status')::text)
+             AND (sqlc.narg('pay_type')::text IS NULL
+                  OR sqlc.narg('pay_type')::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+                                                             WHERE pp.tenant_id = @tenant_id AND pp.employee_id = e.id
+                                                               AND pp.start_date <= current_date
+                                                               AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                             ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type))
        )::bigint AS matching
 FROM employees e
 WHERE e.tenant_id = @tenant_id

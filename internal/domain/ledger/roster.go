@@ -158,6 +158,12 @@ type RosterFilter struct {
 	// name. The NAME half of the keyset is read from the database — see the block
 	// above for why it is not carried here.
 	AfterID *uuid.UUID
+	// The directory's card filters (M17-06, HR-REF §1.3.1), "" meaning any: the employment type (full_time,
+	// part_time, probation), the registration status (registered, unregistered) and the pay type in force today
+	// (hourly, daily, monthly). The handler validates each against its closed set before it gets here (§7).
+	EmploymentType     string
+	RegistrationStatus string
+	PayType            string
 	// View is the request's scope (M17-04, ADR 0052 Ç1): the people whose home venue it shows, inside every
 	// statement and before the page's LIMIT; the chips count the same people. Its zero value shows NOBODY.
 	View permission.View
@@ -167,7 +173,8 @@ type RosterFilter struct {
 // it to pick which claim it is making -- "nobody works here" and "nobody matches
 // that" are different sentences and only one can be true.
 func (f RosterFilter) Narrowed() bool {
-	return f.Name != "" || f.Status != "" || f.LocationID != nil || f.DepartmentID != nil
+	return f.Name != "" || f.Status != "" || f.LocationID != nil || f.DepartmentID != nil ||
+		f.EmploymentType != "" || f.RegistrationStatus != "" || f.PayType != ""
 }
 
 // Person is one row of the roster.
@@ -355,7 +362,11 @@ func (r *Reader) Roster(ctx context.Context, tenantID uuid.UUID, f RosterFilter)
 			LocationID:   narrow.location,
 			DepartmentID: narrow.department,
 			FullName:     narrow.name,
-			PageSize:     RosterPageSize + 1, // one extra: see below
+			// The directory's card filters (M17-06).
+			EmploymentType:     narrow.employment,
+			RegistrationStatus: narrow.registration,
+			PayType:            narrow.pay,
+			PageSize:           RosterPageSize + 1, // one extra: see below
 			// The scope (M17-04): inside the statement, before its LIMIT.
 			ScopeAll:       narrow.view.All(),
 			ScopeLocations: narrow.view.Locations(),
@@ -499,15 +510,26 @@ type rosterNarrowing struct {
 	department *uuid.UUID
 	name       *string
 	view       permission.View
+	// The directory's card filters (M17-06): nil is "any".
+	employment, registration, pay *string
 }
 
 func rosterNarrowingOf(f RosterFilter) rosterNarrowing {
-	n := rosterNarrowing{location: f.LocationID, department: f.DepartmentID, view: f.View}
+	n := rosterNarrowing{location: f.LocationID, department: f.DepartmentID, view: f.View,
+		employment: optionalWord(f.EmploymentType), registration: optionalWord(f.RegistrationStatus), pay: optionalWord(f.PayType)}
 	if f.Name != "" {
 		escaped := escapeLike(f.Name)
 		n.name = &escaped
 	}
 	return n
+}
+
+// optionalWord is "" as nil: a filter nobody set narrows nothing.
+func optionalWord(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // statusTally reads CountPanelEmployeesByStatus.
@@ -521,6 +543,10 @@ func statusTally(ctx context.Context, q *store.Queries, tenantID uuid.UUID, n ro
 		LocationID:   n.location,
 		DepartmentID: n.department,
 		FullName:     n.name,
+		// The directory's card filters (M17-06), like the list's.
+		EmploymentType:     n.employment,
+		RegistrationStatus: n.registration,
+		PayType:            n.pay,
 		// The scope (M17-04): "everyone" is everyone the view shows.
 		ScopeAll:       n.view.All(),
 		ScopeLocations: n.view.Locations(),

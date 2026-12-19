@@ -1625,6 +1625,10 @@ var employeeLocationReaders = []string{
 	"ListAnomalyPlaques", "ListAnomalyPlaqueJumps", "ListAnomalyPlaquesInView",
 	// M17-04: an approval's in-write scope check reads the requester's home venue (no home venue: in no scope).
 	"LockActivationRequestForDecision",
+	// M17-06: the person card and the People directory's counts are the view's when the home venue is (the list's
+	// rule); an employee with no home venue is in no branch's view and in no unit count (units count only a home
+	// venue that is set) -- head office's card names no venue for them.
+	"GetEmployeeCardInView", "CountDirectory", "CountUpcomingBirthdays",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees

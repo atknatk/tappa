@@ -442,9 +442,9 @@ func TestScopeGate_EveryHeadOfficeReadRefusesABranchManager(t *testing.T) {
 		}
 	}
 	// PINNED, not a floor (audit O3): a read moved out of class 1 leaves this loop, and only the count can see it go.
-	// Twelve class-1 GETs: nine mounted here, three not.
-	if refused != 9 || len(unmounted) != 3 {
-		t.Errorf("%d head-office reads refused and %d unmounted, want 9 and 3 (unmounted here: %v)", refused, len(unmounted), unmounted)
+	// Fourteen class-1 GETs: eleven mounted here (M17-06 added the card's edit page and the lists), three not.
+	if refused != 11 || len(unmounted) != 3 {
+		t.Errorf("%d head-office reads refused and %d unmounted, want 11 and 3 (unmounted here: %v)", refused, len(unmounted), unmounted)
 	}
 	t.Logf("%d head-office reads refused; unmounted without their option: %v", refused, unmounted)
 }
@@ -531,6 +531,9 @@ func TestScopeGate_TheHeadOfficeRoutesArePinned(t *testing.T) {
 		"POST /admin/api-keys/webhook/ping", "POST /admin/api-keys/webhook/resend", "POST /admin/api-keys/webhook/rotate",
 		"POST /admin/billing/close", "POST /admin/billing/close/apply", "POST /admin/business-day",
 		"POST /admin/business-day/apply", "POST /admin/employees/deactivate", "POST /admin/employees/email",
+		"GET /admin/employees/card/edit", "GET /admin/employees/lists", "POST /admin/employees/card/employment",
+		"POST /admin/employees/card/name", "POST /admin/employees/card/pay-type", "POST /admin/employees/card/personal",
+		"POST /admin/employees/lists",
 		"POST /admin/employees/external-ref", "POST /admin/employees/move", "POST /admin/employees/unarchive", "POST /admin/locations/department",
 		"POST /admin/locations/department/delete", "POST /admin/locations/live-qr", "POST /admin/locations/live-qr/revoke",
 		"POST /admin/locations/plaque/mount", "POST /admin/locations/plaque/replace", "POST /admin/locations/plaque/unmount",

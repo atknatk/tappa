@@ -155,4 +155,29 @@ type StaffFormView struct {
 	// you add them" steps -- how the link reaches the person -- so the form never
 	// promises a delivery the deployment does not make.
 	InviteByEmail bool
+
+	// Card is the add form's card block (M17-06, HR-REF §1.3.3, §1.3.5): nil in a build without the person card's
+	// service, and then the form is the one it was.
+	Card *StaffCardFields
+}
+
+// StaffCardFields are the add form's card fields (M17-06). For head office they are optional; for a branch
+// manager (Branch) every one is required and the employment type is shown fixed: Probation (the matrix's
+// ProbationOnly), so the screen states what the server will write.
+type StaffCardFields struct {
+	Branch     bool
+	Positions  []OptionView
+	PositionID string
+	HireDate   string
+	Gender     string
+	BirthDate  string
+	Mobile     string
+}
+
+// requiredLabel is a card field's label: "(optional)" unless the form requires it.
+func requiredLabel(label string, required bool) string {
+	if required {
+		return label
+	}
+	return label + " (optional)"
 }

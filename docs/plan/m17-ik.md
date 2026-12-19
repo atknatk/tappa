@@ -2226,6 +2226,42 @@ buna dahildir.
 - Formun bir alanı başka bir sütunun yabancı anahtarını sessizce geri almasın (HR-REF §1.5/1). Güncelleme yalnız gönderilen
   sütunları yazar; gerçek DB testiyle ölçülür.
 
+> **Kart düzeltmesi (2026-12-19, M17-06 yapıcısı — orkestratör kararları).**
+> 1. **Çalışan kodu (Q75) yalnız gösterilir.** Kartın başlığı `kod · şirket · pozisyon` satırında kodu okur; panelde kodu yazan alan da
+>    sayaç da yoktur, bu yüzden Q75 yeniden açılmadı (kodu bugün de yalnız `/v1` yazar).
+> 2. **Arşiv ve arşivden çıkarma kartta kendi işini yapmaz; M17-07'nin akışlarına gider.** Karar **tek bir dikiş** bileşenindedir
+>    (handler'da `cardArchive`, şablonda `cardArchiveControls`): kayıttaki kişiye *Archive* — People kartının pasifleştirme onayı
+>    (`confirm=deactivate`, M17-07'nin son çalışma günü alanıyla); arşivli kişiye *Bring them back* — M17-07'nin onay kapısı
+>    (`confirm=unarchive`); `external_ref`'li arşivli satıra hiçbiri (onu entegrasyonu geri getirir); şube yöneticisine hiçbiri (sınıf 1).
+>    Arşivli kartta istihdam panelinde *Last working day* durur. Handler ve onay kapısı M17-07'nindir, kopyalanmadı
+>    (`TestEmployeeCard_TheArchiveSeamIsOneComponent`).
+> 3. **Kimlik kartı ve pasaport numarası şube yöneticisine gizlidir.** Kaynağın şube detay modalı belirsiz bir *"ID"* satırı listeler ve
+>    pasaportu hiç listelemez; ikisi de gizlendi (kart sayfası `cardPersonalLines`, şube görünümünde iki satır yok). Şube yöneticisi
+>    düzenleme sayfasını hiç açmaz (sınıf 1).
+> 4. **Golden'lar:** değişen golden yok. Kart servisi isteğe bağlı bir panel seçeneğidir (`handler.EmployeeCard`); golden'ların fake'leri
+>    onu bağlamaz, bu yüzden People sayfası bayt bayt aynıdır. Bağlı hali yeni testler sabitler (`internal/handler/employeecard_test.go`).
+>    Tap, sonuç ve aktivasyon ekranlarına dokunulmadı.
+>
+> **Kart düzeltmesi (2026-12-19, M17-06 yapıcısı — adlandırılmış bedeller).**
+> - **Ad normalizasyonu her sözcüğü ve tireden sonraki her parçayı büyük harfle başlatır** (`panelNameCase`, yalnız panelin ekleme ve
+>   yeniden adlandırma yolu; `/v1` adı gönderildiği gibi saklar — `TestPanelName_IsNormalisedAndTheAPIsIsNot`). Tek ad alanı vardır,
+>   soyad kuralı yoktur: *"McDonald"* → *"Mcdonald"* olur; büyük harfli soyad biçimi yoktur.
+> - **Dizinin ödeme tipi süzgeci** yürürlükteki tipi veritabanının `current_date`'iyle (UTC) okur; işletme dilimiyle gün dönümü arasında
+>   birkaç saat önceki günün tipi okunabilir.
+> - **Durum süzgecinin *Active* / *Archived*'ı yaşam döngüsüne eşlenir:** arşivli = `deactivated`; *Invited* ayrı kalır.
+> - **Listenin sütunları değişmedi;** dizin süzgeçleri, sayaç kartları ve satırdaki *Open card* düğmesi eklendi.
+> - **Kayıt durumunun *probation*'da gizlenmesi** CSS `:has()` kuralıdır; desteklemeyen tarayıcıda alan görünür kalır, sunucu yine temizler
+>   (`TestEmployeeCard_TheProbationCrossRuleIsTheServers`).
+> - **`employeecardpersonal.go`'nun üst düzey bildirimleri** (`<top>`) kişisel alan izin listesindedir (`personalPlaces`): sözcük
+>   tabloları ve arayüz orada.
+> - **Kendi kartında koruma:** form alanları salt okunur, handler 403 verir; domain ayrıca reddetmez — reddi 00132'nin kemeri yapar ve
+>   domain onu `ErrOwnCardField` olarak adlandırır (PostgreSQL 42501 zincirde kalır; M17-49'un kemer testi bunu ister). Sahibin kendi
+>   korumalı değişikliği iz satırında `self_decided` taşır.
+> - **Doğum günü sayacı** işletme diliminde bugünden itibaren 7 gündür; artık yılı olmayan yılda 29 Şubat doğumluları 28 Şubat'ta sayılır.
+>   Sayı döner, değer dönmez.
+> - **Şube yöneticisinin ekleme formu** pozisyon (ya da rol), cinsiyet, doğum tarihi, cep telefonu, e-posta ve işe giriş tarihini zorunlu
+>   tutar (`ErrBranchAddField`, alan adıyla); ilk birim satırı işe giriş haftasının Pazartesi'sinden başlar.
+
 ## M17-07 — Arşiv ve arşivden çıkarma (ADR 0010 değişikliği)
 
 > **Devir notu (2026-12-14, M17-04'ten).** Arşivden çıkarma bir **sınıf 1** yazmadır (sahip ya da merkez). Rotası

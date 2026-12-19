@@ -79,6 +79,10 @@ func TestStaffDB_ABranchManagersPersonWritesStayInItsScope(t *testing.T) {
 		t.Errorf("CONTROL: the same address in the scope's venue: %v, want ErrEmailIsAnAdministrators", err)
 	}
 	cmd.ActorID, cmd.Actor, cmd.FullName = here, newTestCardActor(f.tenantID, here), "Inside Scope"
+	// M17-06 (HR-REF §1.3.5): a branch manager's add carries the card fields its form requires.
+	hire, birth := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC), time.Date(1995, 7, 1, 0, 0, 0, 0, time.UTC)
+	cmd.Role, cmd.Gender, cmd.Mobile, cmd.HireDate, cmd.BirthDate = "Cook", "male", "+35699123450", &hire, &birth
+	cmd.Email = "inside-" + uuid.NewString()[:8] + "@iso.example"
 	p, err := f.staff.Add(ctx, cmd)
 	if err != nil {
 		t.Fatalf("CONTROL: adding to the scope's venue: %v", err)

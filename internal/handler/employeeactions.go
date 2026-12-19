@@ -269,6 +269,13 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		LocationID:   strings.TrimSpace(r.PostFormValue("location_id")),
 		DepartmentID: strings.TrimSpace(r.PostFormValue("department_id")),
 	}
+	// THE CARD BLOCK (M17-06): read and echoed with the rest; an unreadable date is refused by its field.
+	var card tenant.AddCommand
+	if field := a.postedCardFields(r, &posted, &card); field != "" {
+		a.log.Warn("panel employee add refused: a card field could not be read", "field", field)
+		a.addFormAgain(w, r, posted, field, addCardFieldSentences[field])
+		return
+	}
 
 	locationID, err := uuid.Parse(posted.LocationID)
 	if err != nil {
@@ -327,9 +334,24 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		Email:        posted.Email,
 		LocationID:   locationID,
 		DepartmentID: departmentID,
+		HireDate:     card.HireDate,
+		PositionID:   card.PositionID,
+		Gender:       card.Gender,
+		BirthDate:    card.BirthDate,
+		Mobile:       card.Mobile,
 	})
+	var cardField *tenant.CardFieldError
 	switch {
 	case err == nil:
+	case errors.Is(err, tenant.ErrUnknownDictionaryEntry):
+		a.log.Warn("panel employee add refused: the position is not this business's")
+		a.addFormAgain(w, r, posted, "position_id", addCardFieldSentences["position_id"])
+		return
+	case errors.As(err, &cardField) && addCardFieldSentences[cardField.Field] != "":
+		// M17-06: a branch manager's missing field, or a card value that cannot be stored -- the field's NAME only.
+		a.log.Warn("panel employee add refused: a card field", "field", cardField.Field)
+		a.addFormAgain(w, r, posted, cardField.Field, addCardFieldSentences[cardField.Field])
+		return
 	case errors.Is(err, tenant.ErrNameHiddenCharacter):
 		// Before ErrEmployeeName: the character refusal is both, and its sentence is the useful one.
 		a.log.Warn("panel employee add refused: the name carries a refused character")

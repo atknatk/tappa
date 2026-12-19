@@ -131,6 +131,8 @@ func (s *Staff) withCard(ctx context.Context, a CardActor, fn func(ctx context.C
 // cardDetail is a card write's trail detail: the changed fields' names, sorted, never a value.
 type cardDetail struct {
 	Fields []string `json:"fields"`
+	// SelfDecided: an owner changed a protected field of their OWN linked row (ADR 0037 §4; M17-06).
+	SelfDecided bool `json:"self_decided,omitempty"`
 }
 
 func (s *Staff) recordCard(ctx context.Context, tx pgx.Tx, a CardActor, action, target string, detail any) error {
@@ -299,6 +301,13 @@ func (s *Staff) SetEmployment(ctx context.Context, a CardActor, employeeID uuid.
 		if len(changed) == 0 {
 			return ErrCardUnchanged
 		}
+		// THE OWN-CARD RULE (ADR 0037, M17-49; M17-06): an owner's change of their own protected field is stamped
+		// self_decided; a linked manager's is refused by 00132's belt (ownCardBelt names it).
+		own, err := readOwnCard(ctx, tx, q, a, employeeID)
+		if err != nil {
+			return err
+		}
+		self := own.selfDecided(slices.ContainsFunc(changed, ProtectedEmploymentField))
 		if _, err := q.SetEmployeeEmployment(ctx, store.SetEmployeeEmploymentParams{
 			HireDate: pgDate(e.HireDate), EmploymentType: e.EmploymentType, RegistrationStatus: e.RegistrationStatus,
 			FixedHours: e.FixedHours, StandardHoursPerDay: e.StandardHoursPerDay,
@@ -312,13 +321,13 @@ func (s *Staff) SetEmployment(ctx context.Context, a CardActor, employeeID uuid.
 			return err
 		}
 		out = employmentOf(r)
-		return s.recordCard(ctx, tx, a, ActionEmployeeEmploymentUpdated, employeeID.String(), cardDetail{Fields: changed})
+		return s.recordCard(ctx, tx, a, ActionEmployeeEmploymentUpdated, employeeID.String(), cardDetail{Fields: changed, SelfDecided: self})
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Employment{}, ErrUnknownEmployee
 	}
 	if err != nil {
-		return Employment{}, cardErr("set employment", err)
+		return Employment{}, cardErr("set employment", ownCardBelt(err))
 	}
 	return out, nil
 }
@@ -369,7 +378,7 @@ func employmentWriteErr(err error) error {
 func cardErr(what string, err error) error {
 	for _, known := range []error{ErrNoCardActor, ErrUnknownEmployee, ErrCardField, ErrProbationRegistration,
 		ErrUnknownDictionaryEntry, ErrDictionaryEntryTaken, ErrDictionaryEntryInUse, ErrCardUnchanged,
-		ErrPayPeriodOverlap, ErrTerminationBeforeHire} {
+		ErrPayPeriodOverlap, ErrTerminationBeforeHire, ErrBranchAddField} {
 		if errors.Is(err, known) {
 			var fe *CardFieldError
 			if errors.As(err, &fe) {

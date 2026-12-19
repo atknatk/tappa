@@ -394,6 +394,39 @@ type AddCommand struct {
 	// DepartmentID is nil for "no department", which is a first-class placement
 	// (00003: a bar does not model departments) rather than a missing argument.
 	DepartmentID *uuid.UUID
+
+	// THE ADD FORM'S CARD FIELDS (M17-06, HR-REF §1.3.3, §1.3.5), all optional for head office. A BRANCH MANAGER'S
+	// add (the matrix's ProbationOnly) requires every one of them, and the job title (PositionID, or Role when the
+	// business keeps no positions) and the email address -- refused by field (CardFieldError, ErrBranchAddField) inside the
+	// write, after the scope and the address checks. HireDate also dates the first unit row (the hire week's Monday).
+	HireDate   *time.Time
+	PositionID *uuid.UUID
+	Gender     string
+	BirthDate  *time.Time
+	Mobile     string
+}
+
+// ErrBranchAddField: a branch manager's add left out a field their form requires (HR-REF §1.3.5); the
+// CardFieldError around it names the field.
+var ErrBranchAddField = errors.New("tenant: a branch manager's add needs that field")
+
+// branchAddMissing names the first field a branch manager's add left out, in the form's order; "" when none.
+func branchAddMissing(c AddCommand, role *string, email *string) string {
+	switch {
+	case c.PositionID == nil && role == nil:
+		return "position_id"
+	case c.Gender == "":
+		return "gender"
+	case c.BirthDate == nil:
+		return "birth_date"
+	case strings.TrimSpace(c.Mobile) == "":
+		return "phone_primary"
+	case email == nil:
+		return "email"
+	case c.HireDate == nil:
+		return "hire_date"
+	}
+	return ""
 }
 
 // addDetail is the audit row's jsonb payload for a hire.
@@ -511,8 +544,14 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 		}
 		var employment *string
 		if dec.ProbationOnly {
+			if field := branchAddMissing(c, role, email); field != "" {
+				return &CardFieldError{Field: field, Err: ErrBranchAddField}
+			}
 			p := EmploymentProbation
 			employment = &p
+		}
+		if c.HireDate != nil && (civilDay(*c.HireDate).Before(earliestCardDate) || c.HireDate.Year() > 9999) {
+			return cardFieldErr("hire_date")
 		}
 		row, err := q.CreateEmployee(ctx, store.CreateEmployeeParams{
 			TenantID:       c.TenantID,
@@ -533,15 +572,42 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 			LocationID:   row.LocationID,
 			DepartmentID: row.DepartmentID,
 		}
-		// THE FIRST UNIT ROW, in this transaction (M17-08): from the hire week's
-		// Monday -- the add form carries no hire date, so this week's -- in the
-		// business's zone. The panel always places the people it adds, so no row is
-		// a fault, not a unit-less person.
+		// THE ADD FORM'S CARD FIELDS (M17-06), in the add's own transaction: a hire with half its card is a
+		// false statement like a hire with no trail row.
+		if c.HireDate != nil || c.PositionID != nil {
+			if _, err := q.SetNewEmployeeHire(ctx, store.SetNewEmployeeHireParams{
+				HireDate: pgDate(c.HireDate), PositionID: c.PositionID, TenantID: c.TenantID, ID: row.ID,
+			}); err != nil {
+				return employmentWriteErr(err)
+			}
+		}
+		if c.Gender != "" || c.BirthDate != nil || strings.TrimSpace(c.Mobile) != "" {
+			gender, mobile := c.Gender, c.Mobile
+			p := noPersonalDetails
+			if gender != "" {
+				p.Gender = &gender
+			}
+			if strings.TrimSpace(mobile) != "" {
+				p.PhonePrimary = &mobile
+			}
+			p.BirthDate = c.BirthDate
+			if err := insertNewPersonal(ctx, q, c.TenantID, row.ID, p); err != nil {
+				return err
+			}
+		}
+		// THE FIRST UNIT ROW, in this transaction (M17-08): from the hire week's Monday -- this week's when the
+		// form carried no hire date (M17-06) -- in the business's zone. The panel always places the people it
+		// adds, so no row is a fault, not a unit-less person.
 		today, err := s.businessToday(ctx, q, c.TenantID)
 		if err != nil {
 			return err
 		}
-		unitFrom = workweek.HireWeek(workweek.Date{}, today).Monday()
+		hire := workweek.Date{}
+		if c.HireDate != nil {
+			h := civilDay(*c.HireDate)
+			hire = workweek.Date{Year: h.Year(), Month: h.Month(), Day: h.Day()}
+		}
+		unitFrom = workweek.HireWeek(hire, today).Monday()
 		written, err := writeUnit(ctx, q, c.Actor, c.TenantID, row.ID, unitFrom)
 		if err != nil {
 			return err
@@ -590,15 +656,27 @@ func (s *Staff) Add(ctx context.Context, c AddCommand) (Person, error) {
 // outside any emoji or word, and turned an inner TAB into a space; only the bidi controls were
 // refused. Now each of those is a sentence the manager reads (TestStaffAdd_TheNameRuleIsTheVenueRule).
 //
-// THERE IS NO NAME ON FILE TO EXEMPT: Add opens a row, and the panel has no rename of a person --
-// so the venue rule's "the name on file is never refused" has nothing to apply to here. The API's
-// writes (staffapi.go) keep it for first_name and last_name.
+// THE NAME ON FILE IS NOT EXEMPT: Add opens a row, and the card's rename (Staff.Rename, M17-06) is a new
+// name typed whole, so the venue rule's "the name on file is never refused" has nothing to apply to here. The
+// API's writes (staffapi.go) keep it for first_name and last_name.
+//
+// M17-06: the panel's name is also title-cased (panelNameCase); /v1's is stored as sent
+// (TestPanelName_IsNormalisedAndTheAPIsIsNot pins the difference).
 func panelPersonName(raw string) (string, error) {
 	s := CleanName(raw)
 	if NameHasHiddenCharacters(s) {
 		return "", hiddenName{sentinel: ErrEmployeeName}
 	}
-	return personName(s)
+	name, err := personName(s)
+	if err != nil {
+		return "", err
+	}
+	// M17-06 (HR-REF §1.2.1 (3)): the panel's add and rename normalise the case; /v1's apiPersonName does not.
+	name = panelNameCase(name)
+	if utf8.RuneCountInString(name) > MaxEmployeeNameRunes {
+		return "", ErrEmployeeName
+	}
+	return name, nil
 }
 
 // personName cleans and bounds a stored employee name.

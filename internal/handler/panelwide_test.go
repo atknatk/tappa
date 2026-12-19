@@ -191,6 +191,7 @@ var panelMeasuredTemplates = map[string]int{
 	"pages/linkbusinesses.templ": 1, // Your other businesses
 	"pages/policychange.templ":   2, // a rule change and a rule version
 	"pages/employees.templ":      2, // the invitation, shown and e-mailed
+	"pages/employeecard.templ":   3, // the person card, its edit page and the dictionary screens (M17-06)
 	"pages/daycutoff.templ":      1, // reviewing a business day change
 	"pages/liveqrcode.templ":     1, // a live QR screen's pairing code (M16-20)
 }

@@ -467,9 +467,10 @@ func TestStaffDB_AddDegenerateInput(t *testing.T) {
 			ErrEmployeeName, "",
 		},
 		{
+			// M17-06: the panel's name is title-cased (HR-REF §1.2.1 (3)) -- the length is what this case is about.
 			"name exactly at the bound is ACCEPTED",
 			func(c *AddCommand) { c.FullName = strings.Repeat("a", MaxEmployeeNameRunes) },
-			nil, strings.Repeat("a", MaxEmployeeNameRunes),
+			nil, "A" + strings.Repeat("a", MaxEmployeeNameRunes-1),
 		},
 		{
 			// 🔴 THE BOUND IS RUNES, NOT BYTES. Each ħ is two bytes, so a byte bound
@@ -477,7 +478,7 @@ func TestStaffDB_AddDegenerateInput(t *testing.T) {
 			// reason the brand ships a latin-ext subset at all.
 			"Maltese name at the bound in RUNES is ACCEPTED",
 			func(c *AddCommand) { c.FullName = strings.Repeat("ħ", MaxEmployeeNameRunes) },
-			nil, strings.Repeat("ħ", MaxEmployeeNameRunes),
+			nil, "Ħ" + strings.Repeat("ħ", MaxEmployeeNameRunes-1),
 		},
 		{"Maltese name", func(c *AddCommand) { c.FullName = "Ċikku Żammit Ħaġa" }, nil, "Ċikku Żammit Ħaġa"},
 		{"right-to-left name", func(c *AddCommand) { c.FullName = "محمد الأمين" }, nil, "محمد الأمين"},

@@ -113,6 +113,8 @@ type payTypeDetail struct {
 	StartDate string `json:"start_date"`
 	InPlace   bool   `json:"in_place"`
 	Closed    int    `json:"closed"`
+	// SelfDecided: an owner set the pay type of their OWN linked row (ADR 0037 §4; M17-06).
+	SelfDecided bool `json:"self_decided,omitempty"`
 }
 
 // SetPayType makes payType the person's pay type from start (the write rule above) and returns the
@@ -142,6 +144,13 @@ func (s *Staff) SetPayType(ctx context.Context, a CardActor, employeeID uuid.UUI
 		if unchanged {
 			return ErrCardUnchanged
 		}
+		// THE OWN-CARD RULE (ADR 0037; M17-06): the pay periods are protected on a linked row -- stamped
+		// self_decided for an owner; a linked manager's write is refused by 00132's belt (ownCardBelt names it).
+		own, err := readOwnCard(ctx, tx, q, a, employeeID)
+		if err != nil {
+			return err
+		}
+		self := own.selfDecided(true)
 		if plan.inPlace != nil {
 			if _, err := q.SetEmployeePayPeriodType(ctx, store.SetEmployeePayPeriodTypeParams{
 				PayType: payType, TenantID: tenantID, EmployeeID: employeeID, ID: *plan.inPlace}); err != nil {
@@ -168,13 +177,14 @@ func (s *Staff) SetPayType(ctx context.Context, a CardActor, employeeID uuid.UUI
 		}
 		out = payPeriodsOf(after)
 		return s.recordCard(ctx, tx, a, ActionEmployeePayTypeSet, employeeID.String(), payTypeDetail{
-			PayType: payType, StartDate: start.Format(time.DateOnly), InPlace: plan.inPlace != nil, Closed: len(plan.closes)})
+			PayType: payType, StartDate: start.Format(time.DateOnly), InPlace: plan.inPlace != nil, Closed: len(plan.closes),
+			SelfDecided: self})
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrUnknownEmployee
 	}
 	if err != nil {
-		return nil, cardErr("set pay type", err)
+		return nil, cardErr("set pay type", ownCardBelt(err))
 	}
 	return out, nil
 }

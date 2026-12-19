@@ -1,0 +1,459 @@
+package pages
+
+import "github.com/atknatk/tappa/web/templates/components"
+
+// The person card's screens (M17-06, HR-REF §1.3.2-§1.3.4). The views and their rules are in employeecardview.go.
+//
+// BRAND (skill tappa-brand): docket cards on the paper ground, uppercase small-caps labels, mono values, the palette
+// only, no script. THE COMMENTS IN THIS FILE NAME NO CLASS: Tailwind reads them as source.
+
+// AdminEmployeeCard is the card page: a scoped read. A branch manager is drawn no edit and no archive control.
+templ AdminEmployeeCard(v EmployeeCardView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="panel-measure flex flex-col gap-5">
+			if v.Done != "" {
+				@components.PanelNotice(components.ToneOK, cardDoneHeading(v.Done)) {
+					if v.Done == "unchanged" {
+						<p>The card already held that, so nothing was written.</p>
+					} else {
+						<p>The change is on the card and in its trail.</p>
+					}
+				}
+			}
+			<section class="panel-card flex flex-col gap-4 md:flex-row md:items-center md:justify-between" aria-label="Person">
+				<div class="flex min-w-0 items-center gap-3.5">
+					<span aria-hidden="true" class="inline-flex size-14 flex-none items-center justify-center rounded-[14px] border border-ink bg-paper font-mono text-lg font-bold">{ v.Initials }</span>
+					<div class="flex min-w-0 flex-col gap-1">
+						<p class="break-words font-display text-[26px] font-bold leading-tight tracking-tight text-ink">{ v.Name }</p>
+						if v.Subtitle != "" {
+							<p class="font-mono text-xs text-ink/70">{ v.Subtitle }</p>
+						}
+						<p>
+							if v.Archived {
+								<span class="inline-flex items-center rounded-full border border-ink/50 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wide text-ink/70">Archived</span>
+							} else {
+								<span class="inline-flex items-center rounded-full border border-tappa-green px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wide text-tappa-green">Active</span>
+							}
+						</p>
+					</div>
+				</div>
+				<div class="flex flex-wrap items-center gap-3">
+					<a class="btn btn--line" href={ templ.URL(v.BackHref) }>Back to People</a>
+					if v.EditHref != "" {
+						<a class="btn btn--primary rounded-xl" href={ templ.URL(v.EditHref) }>Edit card</a>
+					}
+					@cardArchiveControls(v.Archive)
+				</div>
+			</section>
+			<div class="grid grid-cols-1 gap-5 desk:grid-cols-2">
+				<section class="panel-card min-w-0" aria-labelledby="card-personal">
+					<h2 id="card-personal" class="font-display text-lg font-bold tracking-tight text-ink">Personal information</h2>
+					if v.PersonalUnread {
+						@components.PanelNotice(components.ToneWarn, "We could not read this part") {
+							<p>The rest of the card is complete. Open the page again in a minute.</p>
+						}
+					} else {
+						@cardLines(v.Personal)
+					}
+				</section>
+				<section class="panel-card min-w-0" aria-labelledby="card-employment">
+					<h2 id="card-employment" class="font-display text-lg font-bold tracking-tight text-ink">Employment</h2>
+					@cardLines(v.Employment)
+				</section>
+				<section class="panel-card min-w-0" aria-labelledby="card-pay">
+					<h2 id="card-pay" class="font-display text-lg font-bold tracking-tight text-ink">Pay type</h2>
+					if len(v.Pay) == 0 {
+						<p class="text-sm text-ink/70">No pay type period yet: the default pay type applies.</p>
+					} else {
+						<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
+							for _, p := range v.Pay {
+								<li class="flex flex-wrap items-baseline justify-between gap-2">
+									<span class="font-bold text-ink">
+										{ p.Type }
+										if p.Current {
+											<span class="ml-1 font-mono text-[11px] uppercase text-tappa-green">now</span>
+										}
+									</span>
+									<span class="font-mono text-ink/70">{ p.From } → { p.To }</span>
+								</li>
+							}
+						</ul>
+					}
+				</section>
+				<section class="panel-card min-w-0" aria-labelledby="card-units">
+					<h2 id="card-units" class="font-display text-lg font-bold tracking-tight text-ink">Unit history</h2>
+					if len(v.Units) == 0 {
+						<p class="text-sm text-ink/70">No unit is dated yet.</p>
+					} else {
+						<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
+							for _, u := range v.Units {
+								<li class="flex flex-wrap items-baseline justify-between gap-2">
+									<span class="text-ink">{ u.Unit }</span>
+									<span class="font-mono text-ink/70">from { u.From }</span>
+								</li>
+							}
+						</ul>
+					}
+				</section>
+			</div>
+			<section class="panel-card min-w-0" aria-labelledby="card-activity">
+				<h2 id="card-activity" class="font-display text-lg font-bold tracking-tight text-ink">Recent activity</h2>
+				if len(v.Activity) == 0 {
+					<p class="text-sm text-ink/70">Nothing recorded yet.</p>
+				} else {
+					<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
+						for _, a := range v.Activity {
+							<li class="grid grid-cols-1 gap-0.5 md:grid-cols-[170px_1fr] md:gap-3">
+								<span class="font-mono text-ink/70">{ a.When }</span>
+								<span class="text-ink">{ a.Text }</span>
+							</li>
+						}
+					</ul>
+				}
+			</section>
+		</div>
+	}
+}
+
+// cardArchiveControls is THE ONE SEAM where the card's archive controls are drawn (M17-06 -> M17-07).
+templ cardArchiveControls(a CardArchiveView) {
+	if a.Href != "" {
+		<a class="btn btn--line" href={ templ.URL(a.Href) }>{ a.Label }</a>
+	}
+}
+
+templ cardLines(lines []CardLine) {
+	<dl class="grid grid-cols-[auto_1fr] gap-x-[18px] gap-y-[9px] border-t border-dashed border-line pt-3 text-[13px]">
+		for _, l := range lines {
+			<dt class="text-ink/70">{ l.Label }</dt>
+			if l.Mono {
+				<dd class="min-w-0 text-right font-mono text-ink [overflow-wrap:anywhere]">{ l.Value }</dd>
+			} else {
+				<dd class="min-w-0 text-right text-ink [overflow-wrap:anywhere]">{ l.Value }</dd>
+			}
+		}
+	</dl>
+}
+
+// AdminEmployeeCardEdit is the card's edit page: head office only. Each panel is its own form.
+templ AdminEmployeeCardEdit(v EmployeeCardEditView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="panel-measure flex max-w-3xl flex-col gap-5">
+			if v.Problem != "" {
+				@components.PanelNotice(components.ToneWarn, "Nothing was changed") {
+					<p>{ cardProblemSentence(v.Problem) }</p>
+					if cardFieldWord(v.Field) != "" {
+						<p class="mt-1">Field: { cardFieldWord(v.Field) }</p>
+					}
+				}
+			}
+			<p><a class="btn btn--line" href={ templ.URL(v.BackHref) }>Back to the card</a></p>
+			<section class="panel-card min-w-0" aria-labelledby="edit-name">
+				<h2 id="edit-name" class="font-display text-lg font-bold tracking-tight text-ink">Name</h2>
+				<form method="post" action={ templ.URL(components.Bound(ctx, v.NameAction)) } class="flex flex-col gap-3">
+					<input type="hidden" name="id" value={ v.ID }/>
+					<div class="field-stack">
+						<label class="lbl" for="edit-full-name">Name</label>
+						<input class="field-input" id="edit-full-name" type="text" name="full_name" value={ v.FullName } autocomplete="off" spellcheck="false"/>
+						<p class="text-[13px] text-ink/70">Every word starts with a capital; the rest is lower case.</p>
+					</div>
+					<button type="submit" class="btn btn--primary self-start rounded-xl">Save name</button>
+				</form>
+			</section>
+			@cardEmploymentForm(v.ID, v.Employment)
+			@cardPayForm(v.ID, v.Pay)
+			<section class="panel-card min-w-0" aria-labelledby="edit-unit">
+				<h2 id="edit-unit" class="font-display text-lg font-bold tracking-tight text-ink">Branch and department</h2>
+				<form method="post" action={ templ.URL(components.Bound(ctx, v.Unit.Action)) } class="flex flex-col gap-3">
+					<input type="hidden" name="id" value={ v.ID }/>
+					<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+						<div class="field-stack min-w-0">
+							<label class="lbl" for="edit-to-location">Branch</label>
+							<select class="field-input" id="edit-to-location" name="to_location">
+								for _, o := range v.Unit.Locations {
+									<option value={ o.Value } selected?={ o.Value == v.Unit.LocationID }>{ o.Label }</option>
+								}
+							</select>
+						</div>
+						<div class="field-stack min-w-0">
+							<label class="lbl" for="edit-to-department">Department</label>
+							<select class="field-input" id="edit-to-department" name="to_department">
+								<option value="" selected?={ v.Unit.DepartmentID == "" }>No department</option>
+								for _, o := range v.Unit.Departments {
+									<option value={ o.Value } selected?={ o.Value == v.Unit.DepartmentID }>{ o.Label } · { o.Group }</option>
+								}
+							</select>
+						</div>
+					</div>
+					<p class="text-[13px] text-ink/70">The move takes effect next Monday; this week and earlier weeks stay with the current unit.</p>
+					<button type="submit" class="btn btn--primary self-start rounded-xl">Move</button>
+				</form>
+			</section>
+			<section class="panel-card min-w-0" aria-labelledby="edit-personal">
+				<h2 id="edit-personal" class="font-display text-lg font-bold tracking-tight text-ink">Personal information</h2>
+				if v.PersonalUnread || v.Personal == nil {
+					@components.PanelNotice(components.ToneWarn, "We could not read this part") {
+						<p>No form is offered over values we could not read. Open the page again in a minute.</p>
+					}
+				} else {
+					@cardPersonalForm(v.ID, *v.Personal)
+				}
+			</section>
+		</div>
+	}
+}
+
+// cardEmploymentForm draws the employment form. Choosing Probation hides the registration status (a stylesheet rule
+// on the form, no script) and the server clears it.
+templ cardEmploymentForm(id string, f CardEmploymentForm) {
+	<section class="panel-card min-w-0" aria-labelledby="edit-employment">
+		<h2 id="edit-employment" class="font-display text-lg font-bold tracking-tight text-ink">Employment</h2>
+		if f.ReadOnly {
+			<p class="text-sm text-ink/85">This is your own card: the hours, the employment type, the registration and the hire date are the owner's to change.</p>
+		}
+		<form method="post" action={ templ.URL(components.Bound(ctx, f.Action)) } class="card-employment flex flex-col gap-3">
+			<input type="hidden" name="id" value={ id }/>
+			<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+				<div class="field-stack min-w-0">
+					<label class="lbl" for="edit-company">Registered company</label>
+					<select class="field-input" id="edit-company" name="company_label_id">
+						<option value="" selected?={ f.CompanyID == "" }>None</option>
+						for _, o := range f.Companies {
+							<option value={ o.Value } selected?={ o.Value == f.CompanyID }>{ o.Label }</option>
+						}
+					</select>
+				</div>
+				<div class="field-stack min-w-0">
+					<label class="lbl" for="edit-position">Position</label>
+					<select class="field-input" id="edit-position" name="position_id">
+						<option value="" selected?={ f.PositionID == "" }>None</option>
+						for _, o := range f.Positions {
+							<option value={ o.Value } selected?={ o.Value == f.PositionID }>{ o.Label }</option>
+						}
+					</select>
+				</div>
+				<div class="field-stack min-w-0">
+					<label class="lbl" for="edit-employment-type">Employment type</label>
+					<select class="field-input" id="edit-employment-type" name="employment_type" disabled?={ f.ReadOnly }>
+						<option value="" selected?={ f.EmploymentType == "" }>Not set</option>
+						for _, o := range f.Types {
+							<option value={ o.Value } selected?={ o.Value == f.EmploymentType }>{ o.Label }</option>
+						}
+					</select>
+				</div>
+				<div class="card-registration field-stack min-w-0">
+					<label class="lbl" for="edit-registration">Registration status</label>
+					<select class="field-input" id="edit-registration" name="registration_status" disabled?={ f.ReadOnly }>
+						<option value="" selected?={ f.Registration == "" }>Not set</option>
+						<option value="registered" selected?={ f.Registration == "registered" }>Registered</option>
+						<option value="unregistered" selected?={ f.Registration == "unregistered" }>Unregistered</option>
+					</select>
+				</div>
+				<div class="field-stack min-w-0">
+					<label class="lbl" for="edit-hire-date">Hire date</label>
+					<input class="field-input field-input--mono" id="edit-hire-date" type="date" name="hire_date" value={ f.HireDate } disabled?={ f.ReadOnly }/>
+				</div>
+				<div class="field-stack min-w-0">
+					<label class="lbl" for="edit-default-pay">Default pay type</label>
+					<select class="field-input" id="edit-default-pay" name="default_pay_type">
+						<option value="hourly" selected?={ f.DefaultPay == "hourly" }>Hourly</option>
+						<option value="daily" selected?={ f.DefaultPay == "daily" }>Daily</option>
+						<option value="monthly" selected?={ f.DefaultPay == "monthly" }>Monthly</option>
+					</select>
+				</div>
+				<div class="field-stack min-w-0">
+					<label class="lbl" for="edit-fixed-hours">Weekly hours</label>
+					<input class="field-input field-input--mono" id="edit-fixed-hours" type="text" inputmode="decimal" name="fixed_hours" value={ f.FixedHours } readonly?={ f.ReadOnly }/>
+				</div>
+				<div class="field-stack min-w-0">
+					<label class="lbl" for="edit-day-hours">Standard hours per day</label>
+					<input class="field-input field-input--mono" id="edit-day-hours" type="text" inputmode="decimal" name="standard_hours_per_day" value={ f.DayHours } readonly?={ f.ReadOnly }/>
+				</div>
+			</div>
+			<button type="submit" class="btn btn--primary self-start rounded-xl">Save employment</button>
+		</form>
+	</section>
+}
+
+// cardPayForm sets the pay type from a day. Read only on a linked manager's own card.
+templ cardPayForm(id string, f CardPayForm) {
+	<section class="panel-card min-w-0" aria-labelledby="edit-pay">
+		<h2 id="edit-pay" class="font-display text-lg font-bold tracking-tight text-ink">Pay type from a day</h2>
+		if f.ReadOnly {
+			<p class="text-sm text-ink/85">This is your own card: the pay type is the owner's to change.</p>
+		} else {
+			<form method="post" action={ templ.URL(components.Bound(ctx, f.Action)) } class="flex flex-col gap-3">
+				<input type="hidden" name="id" value={ id }/>
+				<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+					<div class="field-stack min-w-0">
+						<label class="lbl" for="edit-pay-type">Pay type</label>
+						<select class="field-input" id="edit-pay-type" name="pay_type">
+							<option value="hourly" selected?={ f.Type == "hourly" }>Hourly</option>
+							<option value="daily" selected?={ f.Type == "daily" }>Daily</option>
+							<option value="monthly" selected?={ f.Type == "monthly" }>Monthly</option>
+						</select>
+					</div>
+					<div class="field-stack min-w-0">
+						<label class="lbl" for="edit-pay-start">From</label>
+						<input class="field-input field-input--mono" id="edit-pay-start" type="date" name="start_date"/>
+					</div>
+				</div>
+				<p class="text-[13px] text-ink/70">The period in force ends the day before; no amount is kept here.</p>
+				<button type="submit" class="btn btn--primary self-start rounded-xl">Set pay type</button>
+			</form>
+		}
+	</section>
+}
+
+// cardPersonalForm is the personal form (head office only).
+templ cardPersonalForm(id string, p CardPersonalForm) {
+	<form method="post" action={ templ.URL(components.Bound(ctx, p.Action)) } class="flex flex-col gap-3">
+		<input type="hidden" name="id" value={ id }/>
+		<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+			@cardText("edit-nickname", "nickname", "Nickname", p.Nickname, false)
+			<div class="field-stack min-w-0">
+				<label class="lbl" for="edit-gender">Gender</label>
+				<select class="field-input" id="edit-gender" name="gender">
+					<option value="" selected?={ p.Gender == "" }>Not given</option>
+					<option value="male" selected?={ p.Gender == "male" }>Male</option>
+					<option value="female" selected?={ p.Gender == "female" }>Female</option>
+					<option value="other" selected?={ p.Gender == "other" }>Other</option>
+				</select>
+			</div>
+			<div class="field-stack min-w-0">
+				<label class="lbl" for="edit-birth-date">Birthday</label>
+				<input class="field-input field-input--mono" id="edit-birth-date" type="date" name="birth_date" value={ p.BirthDate }/>
+			</div>
+			@cardText("edit-nationality", "nationality", "Nationality (three letters, e.g. MLT)", p.Nationality, true)
+			@cardText("edit-phone-primary", "phone_primary", "Mobile", p.PhonePrimary, true)
+			@cardText("edit-phone-secondary", "phone_secondary", "Phone", p.PhoneSecondary, true)
+			@cardText("edit-id-card", "id_card_number", "ID card number", p.IDCardNumber, true)
+			@cardText("edit-passport", "passport_number", "Passport number", p.PassportNumber, true)
+			@cardText("edit-greeting-language", "greeting_language", "Greeting language", p.GreetingLanguage, true)
+			<div class="field-stack min-w-0">
+				<span class="lbl">Birthday greeting</span>
+				<label class="flex min-h-11 items-center gap-2 text-sm text-ink" for="edit-greetings">
+					<input id="edit-greetings" type="checkbox" name="greetings_enabled" value="on" class="min-h-11 w-11 accent-tappa-green" checked?={ p.GreetingsEnabled }/>
+					Send a birthday greeting
+				</label>
+			</div>
+		</div>
+		<div class="field-stack">
+			<label class="lbl" for="edit-address">Address</label>
+			<textarea class="field-input" id="edit-address" name="address" rows="3">{ p.Address }</textarea>
+		</div>
+		<button type="submit" class="btn btn--primary self-start rounded-xl">Save personal information</button>
+	</form>
+}
+
+templ cardText(id, name, label, value string, mono bool) {
+	<div class="field-stack min-w-0">
+		<label class="lbl" for={ id }>{ label }</label>
+		if mono {
+			<input class="field-input field-input--mono" id={ id } type="text" name={ name } value={ value } autocomplete="off" spellcheck="false"/>
+		} else {
+			<input class="field-input" id={ id } type="text" name={ name } value={ value } autocomplete="off" spellcheck="false"/>
+		}
+	</div>
+}
+
+// AdminEmployeeLists is the business's lists (HR-REF §1.3.4): head office only. Every act posts `do` with the entry.
+templ AdminEmployeeLists(v EmployeeListsView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="panel-measure flex max-w-3xl flex-col gap-5">
+			if v.Done != "" {
+				@components.PanelNotice(components.ToneOK, cardDoneHeading(v.Done)) {
+					<p>The lists below are as they are now.</p>
+				}
+			}
+			if v.Problem != "" {
+				@components.PanelNotice(components.ToneWarn, "Nothing was changed") {
+					<p>{ listProblemSentence(v.Problem) }</p>
+				}
+			}
+			<section class="panel-card min-w-0" aria-labelledby="lists-positions">
+				<h2 id="lists-positions" class="font-display text-lg font-bold tracking-tight text-ink">Positions</h2>
+				@listEntries(v.Action, "position", v.Positions)
+				<form method="post" action={ templ.URL(components.Bound(ctx, v.Action)) } class="flex flex-wrap items-end gap-3">
+					<input type="hidden" name="do" value="position-add"/>
+					<div class="field-stack min-w-0 flex-[1_1_220px]">
+						<label class="lbl" for="lists-position-name">New position</label>
+						<input class="field-input" id="lists-position-name" type="text" name="name" autocomplete="off"/>
+					</div>
+					<button type="submit" class="btn btn--primary rounded-xl">Add</button>
+				</form>
+			</section>
+			<section class="panel-card min-w-0" aria-labelledby="lists-companies">
+				<h2 id="lists-companies" class="font-display text-lg font-bold tracking-tight text-ink">Registered companies</h2>
+				@listEntries(v.Action, "company", v.Companies)
+				<form method="post" action={ templ.URL(components.Bound(ctx, v.Action)) } class="flex flex-wrap items-end gap-3">
+					<input type="hidden" name="do" value="company-add"/>
+					<div class="field-stack min-w-0 flex-[1_1_120px]">
+						<label class="lbl" for="lists-company-code">Code</label>
+						<input class="field-input field-input--mono" id="lists-company-code" type="text" name="code" autocomplete="off"/>
+					</div>
+					<div class="field-stack min-w-0 flex-[1_1_220px]">
+						<label class="lbl" for="lists-company-name">Name</label>
+						<input class="field-input" id="lists-company-name" type="text" name="name" autocomplete="off"/>
+					</div>
+					<button type="submit" class="btn btn--primary rounded-xl">Add</button>
+				</form>
+			</section>
+			<section class="panel-card min-w-0" aria-labelledby="lists-types">
+				<h2 id="lists-types" class="font-display text-lg font-bold tracking-tight text-ink">Employment types</h2>
+				<p class="text-sm text-ink/70">The three types are fixed; only the words shown for them are yours.</p>
+				for _, t := range v.Types {
+					<form method="post" action={ templ.URL(components.Bound(ctx, v.Action)) } class="flex flex-wrap items-end gap-3">
+						<input type="hidden" name="do" value="type-label"/>
+						<input type="hidden" name="entry" value={ t.ID }/>
+						<div class="field-stack min-w-0 flex-[1_1_220px]">
+							<label class="lbl" for={ "lists-type-" + t.ID }>{ t.Code }</label>
+							<input class="field-input" id={ "lists-type-" + t.ID } type="text" name="label" value={ t.Label } autocomplete="off"/>
+						</div>
+						<button type="submit" class="btn btn--line">Save</button>
+					</form>
+				}
+			</section>
+		</div>
+	}
+}
+
+// listEntries draws one list's entries with their switch and delete.
+templ listEntries(action, kind string, rows []ListRow) {
+	if len(rows) == 0 {
+		<p class="text-sm text-ink/70">Nothing on this list yet.</p>
+	} else {
+		<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3">
+			for _, r := range rows {
+				<li class="flex flex-wrap items-center justify-between gap-3">
+					<span class="text-sm text-ink">
+						if r.Code != "" {
+							<span class="font-mono">{ r.Code }</span> ·
+						}
+						{ r.Label }
+						if !r.Active {
+							<span class="ml-1 font-mono text-[11px] uppercase text-ink/70">inactive</span>
+						}
+					</span>
+					<span class="flex flex-wrap gap-2">
+						<form method="post" action={ templ.URL(components.Bound(ctx, action)) }>
+							<input type="hidden" name="entry" value={ r.ID }/>
+							if r.Active {
+								<input type="hidden" name="do" value={ kind + "-off" }/>
+								<button type="submit" class="btn btn--line">Make inactive</button>
+							} else {
+								<input type="hidden" name="do" value={ kind + "-on" }/>
+								<button type="submit" class="btn btn--line">Make active</button>
+							}
+						</form>
+						<form method="post" action={ templ.URL(components.Bound(ctx, action)) }>
+							<input type="hidden" name="entry" value={ r.ID }/>
+							<input type="hidden" name="do" value={ kind + "-delete" }/>
+							<button type="submit" class="btn btn--quiet">Delete</button>
+						</form>
+					</span>
+				</li>
+			}
+		</ul>
+	}
+}

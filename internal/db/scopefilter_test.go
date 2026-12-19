@@ -32,9 +32,9 @@ import (
 // review and claim queues and their counts, The Roll and its CSV, Odd shapes, venues, departments, plaques, phone
 // approvals. Adding a statement here is the decision that it is a scoped read; removing one needs the card.
 var scopedStatements = []string{
-	"CountAnomalySignals", "CountMaskedOpenCheckIns", "CountOnTheFloorByVenue", "CountPanelEmployeesByStatus",
+	"CountAnomalySignals", "CountDirectory", "CountMaskedOpenCheckIns", "CountOnTheFloorByVenue", "CountPanelEmployeesByStatus",
 	"CountPanelTransactionsByVerdict", "CountPendingFlagged", "CountPendingPunchClaims", "CountPracticeTaps",
-	"CountReviewsSince", "GetRosterCursorAnchor", "GetTransactionReviewInView", "ListAnomalyPeople", "ListAnomalyPlaqueJumps", "ListAnomalyPlaques", "ListAnomalyPlaquesInView", "ListAnomalyPolicySids",
+	"CountReviewsSince", "CountUpcomingBirthdays", "GetEmployeeCardInView", "GetRosterCursorAnchor", "GetTransactionReviewInView", "ListAnomalyPeople", "ListAnomalyPlaqueJumps", "ListAnomalyPlaques", "ListAnomalyPlaquesInView", "ListAnomalyPolicySids",
 	"ListAnomalyVenues", "ListCheckoutsWithoutCheckIn", "ListFlaggedForReview", "ListLastTapsForEmployees", "ListOpenActivationRequests",
 	"ListOpenCheckIns", "ListPanelDepartments", "ListPanelEmployees", "ListPanelLocations", "ListPanelTransactions",
 	"ListPendingPunchClaims", "ListPunchClaimChain", "ListRecentDeletionRequests", "ListRecentTapsForEmployee", "ListTagViewCounters", "ListTagsForTenant",

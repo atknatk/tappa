@@ -813,6 +813,15 @@ type Querier interface {
 	// answer "in use" for a department that is not. Measured: sqlc v1.28 emitted exactly
 	// that before the cast was added.
 	CountDepartmentReferences(ctx context.Context, arg CountDepartmentReferencesParams) (CountDepartmentReferencesRow, error)
+	// The People directory's stat cards (M17-06, HR-REF §1.3.1), counted from THE SAME FILTERED SET the list shows: the
+	// view, the status, the venue, the department, the search and the two card filters -- spelled exactly as
+	// ListPanelEmployees spells them (internal/domain/tenant's TestDirectoryCounts_ShareTheListsPredicates) -- and no
+	// cursor: a count is of the whole list, not of the page. No name, no address, no personal detail is selected.
+	//   total      the people the filters leave
+	//   on_books   of those, the ones not archived (status <> 'deactivated')
+	//   units      the distinct home units (venue, department) among them
+	//   new_hires  hired in [hired_since, today]
+	CountDirectory(ctx context.Context, arg CountDirectoryParams) (CountDirectoryRow, error)
 	// How many unconsumed, unexpired nonces one device holds: a READ for M16-07's cap on live nonces per
 	// device (the table cannot be inflated by a device asking without spending). ⚠️ It is NOT the cap:
 	// this count and then IssueAppRequestNonce is read-then-write, and concurrent issues exceed it.
@@ -1357,6 +1366,12 @@ type Querier interface {
 	// number a sentence calls "ready" is this one. Same predicate as the bind, so the
 	// count and the refusal cannot disagree.
 	CountTenantPlaques(ctx context.Context, tenantID uuid.UUID) (CountTenantPlaquesRow, error)
+	// The directory's "Upcoming birthdays" card (M17-06, HR-REF §1.3.1; ADR 0052 K6): A COUNT, NEVER A VALUE -- no birth
+	// date, no name and no id leaves this statement, and no greeting is sent from it. The filtered set is CountDirectory's
+	// (the same predicates); month_days are the coming days as 'MM-DD' in the business's zone, worked out by the caller
+	// (the year boundary and 29 February included). One of the three statements beside the card's own that may name the
+	// personal table (internal/domain/tenant's personaldetails_scan_test.go).
+	CountUpcomingBirthdays(ctx context.Context, arg CountUpcomingBirthdaysParams) (int64, error)
 	// Opens a request for the invitation's CURRENT consent: the row is written only while the invitation
 	// is unused, uncancelled and unexpired and its consent binding is the caller's -- the INSERT selects
 	// from the invitation, so a request is born only for the browser or key that consented last. 0 rows
@@ -2671,6 +2686,19 @@ type Querier interface {
 	// screens that greet somebody is the point, and a second near-identical query
 	// would be the drift this file's header warns about.
 	GetEmployeeActivationContext(ctx context.Context, arg GetEmployeeActivationContextParams) (GetEmployeeActivationContextRow, error)
+	// ------------------------------------------------------------- the card's screens (M17-06) --
+	// The person card's header and employment panel (M17-06, HR-REF §1.3.2), READ IN THE REQUEST'S VIEW: a branch
+	// manager reads only a person whose home venue the view shows (ADR 0052 Ç1, M17-04's handover) -- inside the
+	// statement, so a person of another branch is no row at all, exactly like a person who does not exist. Every other
+	// read of the card runs after this one, in the same transaction, and only when it answered a row.
+	//
+	// employee_code is DISPLAY ONLY here (Q75 stays deferred: only /v1 writes it). admin_user_id is the ADR 0037 link
+	// (00129): the screen draws a linked manager's own protected fields read only. No personal detail, no address.
+	GetEmployeeCardInView(ctx context.Context, arg GetEmployeeCardInViewParams) (GetEmployeeCardInViewRow, error)
+	// The person's ADR 0037 link (00129), read inside a card write's own transaction after the row is locked: the
+	// domain stamps an owner's own protected change self_decided; a linked manager's is the database's belt's (00132) to
+	// refuse. A read: the link's two writers are elsewhere (managerlinks.sql's header).
+	GetEmployeeCardLink(ctx context.Context, arg GetEmployeeCardLinkParams) (*uuid.UUID, error)
 	// The address on file for ONE person (M10 EM-6): what the action card shows.
 	//
 	// 🔴 IT IS A SEPARATE READ FROM GetPanelEmployeeForAction, NOT A WIDENING OF IT.
@@ -4601,6 +4629,12 @@ type Querier interface {
 	// first row and filtered 150 001 rows away (90 ms a page); bare, it reads the page (0.8 ms).
 	// TestEmployeeDirectory_TheBoundIsTheIndexsNotAFilter pins it.
 	ListDirectoryEmployees(ctx context.Context, arg ListDirectoryEmployeesParams) ([]ListDirectoryEmployeesRow, error)
+	// The card's "Recent activities" (HR-REF §1.3.2/8): the trail rows of one person's pay type and business-day
+	// changes, newest first. It runs only after GetEmployeeCardInView answered the person in the view. The detail is
+	// the writers' own value-free payload (a type and a date, a clock time, field NAMES); audit_log_tenant_target_idx
+	// (00021) serves the (tenant, target) probe. The detail travels as TEXT: the store surface's []byte results are a
+	// pinned, §4.7-shaped set (cmd/tappa storekeyshape_test.go), and a trail row's json is not one of them.
+	ListEmployeeCardActivity(ctx context.Context, arg ListEmployeeCardActivityParams) ([]ListEmployeeCardActivityRow, error)
 	// The person's latest "delete my account" request from the staff app (M16-37), for the People
 	// card: at most one instant, none when they never asked. From the trail itself -- the request
 	// writes no other row. TENANT SCOPE (section 4.5): explicit predicate beside RLS; the target is the
@@ -4622,6 +4656,11 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
 	// employee_unit_assignments_tenant_employee_from_idx.
 	ListEmployeeUnitAssignmentsUpTo(ctx context.Context, arg ListEmployeeUnitAssignmentsUpToParams) ([]ListEmployeeUnitAssignmentsUpToRow, error)
+	// One person's unit history (M17-08's append-only rows), newest first, with the unit's names: the card's "Unit /
+	// Department history" (HR-REF §1.3.2/8). It runs only after GetEmployeeCardInView answered the person in the view,
+	// in the same transaction. A venue or a department in the history cannot be deleted (00127's RESTRICT keys), so a
+	// name is always there. Bounded: a decade of weekly moves is far below it.
+	ListEmployeeUnitHistory(ctx context.Context, arg ListEmployeeUnitHistoryParams) ([]ListEmployeeUnitHistoryRow, error)
 	ListEmploymentTypeLabels(ctx context.Context, tenantID uuid.UUID) ([]ListEmploymentTypeLabelsRow, error)
 	// One page of the queue, newest first, of one channel class (CountPendingFlagged's paragraph on
 	// @channel_class: the badge and the list are the same set).
@@ -6467,6 +6506,9 @@ type Querier interface {
 	// lock (a 200-request flood finished in 40 ms, all rate limited), which reads as
 	// "no difference". Use distinct sessions for the flood and one shot for the victim.
 	LockEmployeeForTap(ctx context.Context, arg LockEmployeeForTapParams) error
+	// The person's name, FOR NO KEY UPDATE until the rename's transaction ends: the change is decided against the name
+	// it locked, and two renames of one person serialise. A tap's FOR KEY SHARE does not wait on it.
+	LockEmployeeName(ctx context.Context, arg LockEmployeeNameParams) (string, error)
 	// -------------------------------------------------------------------------- the pay type --
 	// SERIALISE ONE PERSON'S PAY TYPE WRITES (M17-05): the write reads the periods, decides which to close
 	// and where the new one ends, and writes -- a read-then-decide. The EXCLUDE constraint
@@ -7419,6 +7461,9 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS. A foreign id
 	// matches nothing.
 	SetEmployeeExternalRef(ctx context.Context, arg SetEmployeeExternalRefParams) (SetEmployeeExternalRefRow, error)
+	// The card's rename (M17-06): full_name and nothing else. The name arrives normalised and checked by the panel's
+	// rule (tenant.panelPersonName); /v1's names (first_name, last_name) are not touched -- the panel has one name.
+	SetEmployeeFullName(ctx context.Context, arg SetEmployeeFullNameParams) (uuid.UUID, error)
 	// THE OWNER'S LINK STATEMENT -- one of the link's two writers. admin_user_id NULL is the unlink. The composite key
 	// (00129) refuses a login of another business; 00135 refuses a transaction whose actor is no owner of this business
 	// who can sign in (the domain marks the verified actor first); 00132 writes the trail row.
@@ -7445,6 +7490,9 @@ type Querier interface {
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
 	SetLocationExternalRef(ctx context.Context, arg SetLocationExternalRefParams) (SetLocationExternalRefRow, error)
+	// The add form's hire date and position (M17-06), written in the add's own transaction right after the row is
+	// born -- the only other columns the add form carries. Not a card edit: the row is not linked to anybody yet.
+	SetNewEmployeeHire(ctx context.Context, arg SetNewEmployeeHireParams) (uuid.UUID, error)
 	// §5.2 step 7: the grant the code bore, in the exchange's transaction -- what a later presentation
 	// of the spent code revokes. One way (00104's trigger): only a consumed code without a grant.
 	SetOAuthCodeGrant(ctx context.Context, arg SetOAuthCodeGrantParams) (int64, error)

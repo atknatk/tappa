@@ -17,28 +17,46 @@ const countPanelEmployeesByStatus = `-- name: CountPanelEmployeesByStatus :many
 SELECT e.status,
        count(*)::bigint AS everyone,
        count(*) FILTER (
-           WHERE ($1::uuid IS NULL
-                  OR e.location_id = $1::uuid)
+           -- The tenant again (M17-06): the FILTER now holds the pay type's subquery, and a FILTER that holds a SELECT is
+           -- read like any WHERE by the belt (internal/sqlbelt's filterHoldsSelect) -- redundant beside the outer WHERE.
+           WHERE e.tenant_id = $1
              AND ($2::uuid IS NULL
-                  OR e.department_id = $2::uuid)
-             AND ($3::text IS NULL
-                  OR e.full_name ILIKE '%' || $3::text || '%')
+                  OR e.location_id = $2::uuid)
+             AND ($3::uuid IS NULL
+                  OR e.department_id = $3::uuid)
+             AND ($4::text IS NULL
+                  OR e.full_name ILIKE '%' || $4::text || '%'
+                  OR e.employee_code ILIKE '%' || $4::text || '%'
+                  OR e.role ILIKE '%' || $4::text || '%')
+             AND ($5::text IS NULL
+                  OR e.employment_type = $5::text)
+             AND ($6::text IS NULL
+                  OR e.registration_status = $6::text)
+             AND ($7::text IS NULL
+                  OR $7::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+                                                             WHERE pp.tenant_id = $1 AND pp.employee_id = e.id
+                                                               AND pp.start_date <= current_date
+                                                               AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                             ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type))
        )::bigint AS matching
 FROM employees e
-WHERE e.tenant_id = $4
+WHERE e.tenant_id = $1
   -- The scope (M17-04): "everyone" is everyone the request may see -- another branch's people are not counted.
-  AND ($5::boolean OR e.location_id = ANY($6::uuid[]))
+  AND ($8::boolean OR e.location_id = ANY($9::uuid[]))
 GROUP BY e.status
 ORDER BY e.status
 `
 
 type CountPanelEmployeesByStatusParams struct {
-	LocationID     *uuid.UUID
-	DepartmentID   *uuid.UUID
-	FullName       *string
-	TenantID       uuid.UUID
-	ScopeAll       bool
-	ScopeLocations []uuid.UUID
+	TenantID           uuid.UUID
+	LocationID         *uuid.UUID
+	DepartmentID       *uuid.UUID
+	FullName           *string
+	EmploymentType     *string
+	RegistrationStatus *string
+	PayType            *string
+	ScopeAll           bool
+	ScopeLocations     []uuid.UUID
 }
 
 type CountPanelEmployeesByStatusRow struct {
@@ -88,10 +106,13 @@ type CountPanelEmployeesByStatusRow struct {
 // tenant's roster -- the pass the list's own name sort already pays.
 func (q *Queries) CountPanelEmployeesByStatus(ctx context.Context, arg CountPanelEmployeesByStatusParams) ([]CountPanelEmployeesByStatusRow, error) {
 	rows, err := q.db.Query(ctx, countPanelEmployeesByStatus,
+		arg.TenantID,
 		arg.LocationID,
 		arg.DepartmentID,
 		arg.FullName,
-		arg.TenantID,
+		arg.EmploymentType,
+		arg.RegistrationStatus,
+		arg.PayType,
 		arg.ScopeAll,
 		arg.ScopeLocations,
 	)
@@ -1779,25 +1800,43 @@ WHERE e.tenant_id = $1
   AND ($6::uuid IS NULL
        OR e.department_id = $6::uuid)
   AND ($7::text IS NULL
-       OR e.full_name ILIKE '%' || $7::text || '%')
+       OR e.full_name ILIKE '%' || $7::text || '%'
+       OR e.employee_code ILIKE '%' || $7::text || '%'
+       OR e.role ILIKE '%' || $7::text || '%')
+  -- The directory's two card filters (M17-06, HR-REF §1.3.1): employment (type, and registration for FT/PT) and the
+  -- pay type in force today (the period's, else the card's default). CountPanelEmployeesByStatus, CountDirectory and
+  -- CountUpcomingBirthdays carry the same lines.
   AND ($8::text IS NULL
-       OR (e.full_name, e.id) > ($8::text,
-                                 $9::uuid))
+       OR e.employment_type = $8::text)
+  AND ($9::text IS NULL
+       OR e.registration_status = $9::text)
+  AND ($10::text IS NULL
+       OR $10::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+                                                  WHERE pp.tenant_id = $1 AND pp.employee_id = e.id
+                                                    AND pp.start_date <= current_date
+                                                    AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                  ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type))
+  AND ($11::text IS NULL
+       OR (e.full_name, e.id) > ($11::text,
+                                 $12::uuid))
 ORDER BY e.full_name ASC, e.id ASC
-LIMIT $10::int
+LIMIT $13::int
 `
 
 type ListPanelEmployeesParams struct {
-	TenantID       uuid.UUID
-	ScopeAll       bool
-	ScopeLocations []uuid.UUID
-	Status         *string
-	LocationID     *uuid.UUID
-	DepartmentID   *uuid.UUID
-	FullName       *string
-	CursorName     *string
-	CursorID       *uuid.UUID
-	PageSize       int32
+	TenantID           uuid.UUID
+	ScopeAll           bool
+	ScopeLocations     []uuid.UUID
+	Status             *string
+	LocationID         *uuid.UUID
+	DepartmentID       *uuid.UUID
+	FullName           *string
+	EmploymentType     *string
+	RegistrationStatus *string
+	PayType            *string
+	CursorName         *string
+	CursorID           *uuid.UUID
+	PageSize           int32
 }
 
 type ListPanelEmployeesRow struct {
@@ -1988,6 +2027,9 @@ func (q *Queries) ListPanelEmployees(ctx context.Context, arg ListPanelEmployees
 		arg.LocationID,
 		arg.DepartmentID,
 		arg.FullName,
+		arg.EmploymentType,
+		arg.RegistrationStatus,
+		arg.PayType,
 		arg.CursorName,
 		arg.CursorID,
 		arg.PageSize,

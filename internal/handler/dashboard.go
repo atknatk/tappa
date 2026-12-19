@@ -69,6 +69,10 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 		// backlog T14): a minting request started by another site is refused.
 		case pages.TabEmployees:
 			r.With(a.mintGate(armsRosterConfirmation)).Get(s.Href, a.employeesSection)
+			// M17-06: the person card (a scoped read), its edit page and the business's lists (head office).
+			r.Get(employeeCardHref, a.employeeCardPage)
+			r.Get(employeeCardEditHref, a.employeeCardEdit)
+			r.Get(employeeListsHref, a.employeeLists)
 		case pages.TabLocations:
 			r.With(a.mintGate(armsLocationsConfirmation)).Get(s.Href, a.locationsSection)
 		case pages.TabReports:
@@ -222,6 +226,13 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// (Signing a person's phones out, T59, is in the sibling group at the end of this
 		// function: a suspension does not stop it -- ADR 0025 §3, user decision 2026-11-09.)
 		r.Post(employeeMoveHref, a.employeeMove)
+		// M17-06: the person card's edits and the business's lists -- head office (class 1), stopped by a
+		// suspension like the move beside them (ADR 0025 §3's exception list is not widened).
+		r.Post(employeeCardNameHref, a.employeeCardName)
+		r.Post(employeeCardEmploymentHref, a.employeeCardEmployment)
+		r.Post(employeeCardPersonalHref, a.employeeCardPersonal)
+		r.Post(employeeCardPayHref, a.employeeCardPay)
+		r.Post(employeeListsHref, a.employeeListsSave)
 		// 🔴 THE ADDRESS CHANGE (M10 EM-6). Here for the ordinary reason — the Origin
 		// check must run AHEAD of the resolver — and owner-only inside the handler.
 		r.Post(employeeEmailHref, a.employeeEmail)

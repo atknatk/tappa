@@ -952,6 +952,8 @@ func run() error {
 		return err
 	}
 	panelOptions = append(panelOptions, handler.PanelPreferences(panelPrefs))
+	// M17-06: the person card's screens (employeecard.go) -- the same Staff the roster writes through.
+	panelOptions = append(panelOptions, handler.EmployeeCard(staff))
 	managerScopes, err := adminauth.NewScopes(data, trail)
 	if err != nil {
 		return err

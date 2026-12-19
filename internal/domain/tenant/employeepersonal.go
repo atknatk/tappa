@@ -318,3 +318,37 @@ func personalWriteErr(err error) error {
 	}
 	return cardFieldErr("personal_details")
 }
+
+// upcomingBirthdayCount is the directory's "Upcoming birthdays" card (M17-06, HR-REF §1.3.1; ADR 0052 K6): A COUNT,
+// never a value -- no date, no name and no id leaves it, and nothing is sent from it. The filtered set is the
+// directory's (DirectoryCounts), in the request's view; today is the business's.
+func (s *Staff) upcomingBirthdayCount(ctx context.Context, q *store.Queries, tenantID uuid.UUID, f DirectoryFilter, today time.Time) (int, error) {
+	n, err := q.CountUpcomingBirthdays(ctx, store.CountUpcomingBirthdaysParams{
+		TenantID: tenantID, ScopeAll: f.View.All(), ScopeLocations: f.View.Locations(),
+		MonthDays: birthdayMonthDays(today, birthdayDays),
+		Status:    optionalText(f.Status), LocationID: f.LocationID, DepartmentID: f.DepartmentID,
+		FullName: likeFragment(f.Name), EmploymentType: optionalText(f.EmploymentType),
+		RegistrationStatus: optionalText(f.RegistrationStatus), PayType: optionalText(f.PayType),
+	})
+	if err != nil {
+		return 0, err
+	}
+	return int(n), nil
+}
+
+// insertNewPersonal writes a NEW person's first personal details inside the add's own transaction (M17-06: the
+// branch manager's add form carries gender, birthday and mobile -- HR-REF §1.3.5). The values pass cleanPersonal
+// first; a refusal names the field, never the value. Nothing set: no row (the card reads that as noPersonalDetails).
+func insertNewPersonal(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, p PersonalDetails) error {
+	p, err := cleanPersonal(p)
+	if err != nil {
+		return err
+	}
+	if len(personalChanges(noPersonalDetails, p)) == 0 {
+		return nil
+	}
+	if _, err := q.InsertEmployeePersonalDetails(ctx, personalParams(p, tenantID, employeeID)); err != nil {
+		return personalWriteErr(err)
+	}
+	return nil
+}

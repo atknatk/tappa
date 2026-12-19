@@ -179,6 +179,9 @@ templ StaffForm(v StaffFormView) {
 						address.
 					}
 				</div>
+				if v.Card != nil {
+					@staffCardFields(*v.Card, v.ErrorField, v.ErrorMessage)
+				}
 				if v.BillingNote != "" {
 					// 🔴 M6-12 BILLS ON A HEADCOUNT, SO THIS FORM OWES THE MANAGER THE TRUTH
 					// ABOUT WHAT PRESSING SAVE COSTS. The sentence is built by the handler
@@ -221,4 +224,65 @@ templ StaffForm(v StaffFormView) {
 			<p class="text-[13px] leading-normal text-ink/70">Until then they show as <strong class="font-bold text-ink">INVITED</strong> in People.</p>
 		</aside>
 	</div>
+}
+
+// staffCardFields is the add form's card block (M17-06). A branch manager's add requires every field here and is born
+// on probation; the screen says both, and the server enforces both (tenant.Staff.Add).
+templ staffCardFields(c StaffCardFields, errField, errMsg string) {
+	<fieldset class="flex flex-col gap-4 border-t border-dashed border-line pt-4">
+		<legend class="lbl">Card</legend>
+		if c.Branch {
+			<p class="text-sm text-ink/85">
+				Employment type: <strong class="font-bold text-ink">Probation</strong>. Head office sets the rest of the card later.
+				Every field below is needed.
+			</p>
+		}
+		<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+			<div class="field-stack min-w-0">
+				<label class="lbl" for="add-position">{ requiredLabel("Position", c.Branch) }</label>
+				<select class="field-input" id="add-position" name="position_id" aria-invalid={ ariaInvalid(errField, "position_id") } aria-describedby="add-position-help">
+					<option value="" selected?={ c.PositionID == "" }>No position</option>
+					for _, o := range c.Positions {
+						<option value={ o.Value } selected?={ o.Value == c.PositionID }>{ o.Label }</option>
+					}
+				</select>
+				@fieldNote("add-position-help", errField, "position_id", errMsg) {
+					From the business's list. With no list, the job title above counts.
+				}
+			</div>
+			<div class="field-stack min-w-0">
+				<label class="lbl" for="add-hire-date">{ requiredLabel("Hire date", c.Branch) }</label>
+				<input class="field-input field-input--mono" id="add-hire-date" type="date" name="hire_date" value={ c.HireDate } aria-invalid={ ariaInvalid(errField, "hire_date") } aria-describedby="add-hire-date-help"/>
+				@fieldNote("add-hire-date-help", errField, "hire_date", errMsg) {
+					Their first unit starts on the Monday of this week.
+				}
+			</div>
+			<div class="field-stack min-w-0">
+				<label class="lbl" for="add-gender">{ requiredLabel("Gender", c.Branch) }</label>
+				<select class="field-input" id="add-gender" name="gender" aria-invalid={ ariaInvalid(errField, "gender") } aria-describedby="add-gender-help">
+					<option value="" selected?={ c.Gender == "" }>Not given</option>
+					<option value="male" selected?={ c.Gender == "male" }>Male</option>
+					<option value="female" selected?={ c.Gender == "female" }>Female</option>
+					<option value="other" selected?={ c.Gender == "other" }>Other</option>
+				</select>
+				@fieldNote("add-gender-help", errField, "gender", errMsg) {
+					Shown on their card only.
+				}
+			</div>
+			<div class="field-stack min-w-0">
+				<label class="lbl" for="add-birth-date">{ requiredLabel("Birthday", c.Branch) }</label>
+				<input class="field-input field-input--mono" id="add-birth-date" type="date" name="birth_date" value={ c.BirthDate } aria-invalid={ ariaInvalid(errField, "birth_date") } aria-describedby="add-birth-date-help"/>
+				@fieldNote("add-birth-date-help", errField, "birth_date", errMsg) {
+					Shown on their card only.
+				}
+			</div>
+		</div>
+		<div class="field-stack">
+			<label class="lbl" for="add-mobile">{ requiredLabel("Mobile", c.Branch) }</label>
+			<input class="field-input field-input--mono" id="add-mobile" type="tel" name="phone_primary" value={ c.Mobile } autocomplete="off" aria-invalid={ ariaInvalid(errField, "phone_primary") } aria-describedby="add-mobile-help"/>
+			@fieldNote("add-mobile-help", errField, "phone_primary", errMsg) {
+				With the country code, for example +356.
+			}
+		</div>
+	</fieldset>
 }

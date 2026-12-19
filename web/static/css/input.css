@@ -2284,6 +2284,11 @@
   .op-reasons { @apply grid grid-cols-[auto_1fr] items-center gap-x-3; }
   .op-hold-warning { @apply col-span-2 mt-2 hidden; }
   .op-reason-hold:checked ~ .op-hold-warning { @apply block; }
+
+  /* The person card's employment form (M17-06, HR-REF §1.2.8): choosing Probation hides the registration status,
+     with no script. A browser without :has() shows it always and the server clears it on probation -- the row
+     never holds both. */
+  .card-employment:has(#edit-employment-type option[value="probation"]:checked) .card-registration { @apply hidden; }
 }
 
 /* =====================================================================

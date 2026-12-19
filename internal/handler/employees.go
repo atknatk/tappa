@@ -278,6 +278,7 @@ func (a *AdminAuth) employeesView(w http.ResponseWriter, r *http.Request, reject
 	v.ApprovalDone = oneOfWords(r.URL.Query().Get("approval"), approvalWords...)
 
 	v.Actions, v.Problem = a.rosterActions(w, r, f, screen, v.Problem, now)
+	a.directory(r, f, &v)
 	v.Done = a.confirmedRosterAction(r, v.Actions)
 	v.Add = a.rosterAdd(r, f, screen, rejected)
 	// THE ADD FORM IS ITS OWN LAYOUT ON THE SAME URL (M12-31): a trail back to the list,
@@ -399,6 +400,21 @@ func (a *AdminAuth) rosterAdd(r *http.Request, f ledger.RosterFilter, screen led
 	form.Departments = optionViews(screen.Options.Departments)
 	form.BillingNote = addBillingNote
 	form.InviteByEmail = a.inviteMail != nil
+	if a.card != nil {
+		// THE CARD BLOCK (M17-06): a branch manager's add requires it whole and is born on probation.
+		fields := staffCardFieldsOr(form.Card)
+		fields.Branch = permission.Branch(reviewActor(httpx.AdminOf(r).Admin))
+		if positions, err := a.card.Positions(r.Context(), httpx.AdminOf(r).TenantID()); err != nil {
+			a.log.Error("panel: could not read the positions for the add form", "err", err)
+		} else {
+			var current *uuid.UUID
+			if id, err := uuid.Parse(fields.PositionID); err == nil {
+				current = &id
+			}
+			fields.Positions = dictionaryOptions(positionOptions(positions), current)
+		}
+		form.Card = &fields
+	}
 	if form.LocationID == "" && len(locations) == 1 {
 		// ONE VENUE IS THE COMMON CASE AND PRE-SELECTING IT REMOVES A DECISION THAT HAS
 		// ONLY ONE ANSWER.
@@ -624,6 +640,7 @@ func (a *AdminAuth) rosterActions(w http.ResponseWriter, r *http.Request, f ledg
 		ConfirmToken:     confirmToken,
 		ConfirmField:     confirmField,
 		ConfirmHref:      confirmDeactivateHref(f, person.ID),
+		CardHref:         a.cardLink(person.ID),
 		// M6-08. It is built here rather than in the template for the reason every
 		// other href on this card is: the section owns its own addresses, and a
 		// hand-written target is what M6-04 measured going dead with the whole package
@@ -1198,6 +1215,14 @@ func rosterFilterFrom(q url.Values) ledger.RosterFilter {
 	f.Status = oneOf(q.Get("status"), panelStatuses)
 	f.LocationID = optionalUUID(q.Get("location"))
 	f.DepartmentID = optionalUUID(q.Get("department"))
+	// THE CARD'S FILTERS (M17-06, HR-REF §1.3.1): closed words, anything else dropped (they can only narrow).
+	if t, reg, ok := strings.Cut(oneOfWords(q.Get("employment"), employmentFilterWords...), "."); t != "" {
+		f.EmploymentType = t
+		if ok {
+			f.RegistrationStatus = reg
+		}
+	}
+	f.PayType = oneOfWords(q.Get("pay"), tenant.PayHourly, tenant.PayDaily, tenant.PayMonthly)
 
 	// 🔴 THE CURSOR IS AN ID AND NOTHING ELSE, AND THE NAME HALF USED TO BE HERE.
 	// It was bounded, because a query string is no place for an unbounded value, and
@@ -1234,5 +1259,22 @@ func rosterQuery(f ledger.RosterFilter) url.Values {
 	setIf(q, "status", f.Status)
 	setIf(q, "location", uuidParam(f.LocationID))
 	setIf(q, "department", uuidParam(f.DepartmentID))
+	setIf(q, "employment", employmentParam(f))
+	setIf(q, "pay", f.PayType)
 	return q
+}
+
+// employmentFilterWords are the employment filter's closed values: the three types, and the two registrable types
+// with their registration status (HR-REF §1.3.1: "Full time – Registered" …).
+var employmentFilterWords = []string{
+	"full_time.registered", "full_time.unregistered", "part_time.registered", "part_time.unregistered",
+	tenant.EmploymentFullTime, tenant.EmploymentPartTime, tenant.EmploymentProbation,
+}
+
+// employmentParam is the filter's one URL word for the type and registration status.
+func employmentParam(f ledger.RosterFilter) string {
+	if f.EmploymentType != "" && f.RegistrationStatus != "" {
+		return f.EmploymentType + "." + f.RegistrationStatus
+	}
+	return f.EmploymentType
 }

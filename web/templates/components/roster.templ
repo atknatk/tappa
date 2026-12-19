@@ -155,6 +155,9 @@ templ RosterActions(v RosterActionsView) {
 				<span class="font-mono text-xs text-ink/70">{ v.SinceLine }</span>
 			}
 		</div>
+		if v.CardHref != "" {
+			<a class="btn btn--line self-start" href={ templ.URL(v.CardHref) }>Open card<span class="sr-only">{ " — " + v.Name }</span></a>
+		}
 		if v.SummaryFailed {
 			// §4.6: the summary was asked and did not answer, so the card says it does
 			// not know rather than reading as "never signed in".
@@ -677,7 +680,7 @@ templ RosterFilterBar(v RosterFilterView) {
 					type="text"
 					name="name"
 					value={ v.Name }
-					placeholder="Part of a name"
+					placeholder={ nameFilterHint(v.Card != nil) }
 					autocomplete="off"
 					spellcheck="false"
 				/>
@@ -685,6 +688,10 @@ templ RosterFilterBar(v RosterFilterView) {
 			@rosterSelect("filter-location", "location", "Home venue", "All venues", v.LocationID, v.Locations)
 			if len(v.Departments) > 0 {
 				@rosterSelect("filter-department", "department", "Department", "All departments", v.DepartmentID, v.Departments)
+			}
+			if v.Card != nil {
+				@rosterSelect("filter-employment", "employment", "Employment", "Any employment", v.Card.Employment, v.Card.Employments)
+				@rosterSelect("filter-pay", "pay", "Pay type", "Any pay type", v.Card.Pay, v.Card.Pays)
 			}
 			<div class="flex flex-wrap items-center gap-3">
 				<button type="submit" class="btn btn--line">Apply</button>

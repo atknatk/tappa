@@ -255,3 +255,190 @@ SET nickname          = sqlc.narg('nickname')::text,
 WHERE tenant_id = @tenant_id
   AND employee_id = @employee_id
 RETURNING employee_id;
+
+-- ------------------------------------------------------------- the card's screens (M17-06) --
+
+-- name: GetEmployeeCardInView :one
+-- The person card's header and employment panel (M17-06, HR-REF §1.3.2), READ IN THE REQUEST'S VIEW: a branch
+-- manager reads only a person whose home venue the view shows (ADR 0052 Ç1, M17-04's handover) -- inside the
+-- statement, so a person of another branch is no row at all, exactly like a person who does not exist. Every other
+-- read of the card runs after this one, in the same transaction, and only when it answered a row.
+--
+-- employee_code is DISPLAY ONLY here (Q75 stays deferred: only /v1 writes it). admin_user_id is the ADR 0037 link
+-- (00129): the screen draws a linked manager's own protected fields read only. No personal detail, no address.
+SELECT e.id,
+       e.full_name,
+       e.status,
+       e.employee_code,
+       e.external_ref,
+       e.role,
+       e.admin_user_id,
+       e.location_id,
+       l.name                         AS location_name,
+       e.department_id,
+       d.name                         AS department_name,
+       e.hire_date,
+       e.termination_date,
+       e.employment_type,
+       e.registration_status,
+       e.fixed_hours::text            AS fixed_hours,
+       e.standard_hours_per_day::text AS standard_hours_per_day,
+       e.position_id,
+       p.name                         AS position_name,
+       e.company_label_id,
+       c.code                         AS company_code,
+       c.name                         AS company_name,
+       e.default_pay_type
+FROM employees e
+LEFT JOIN locations      l ON l.tenant_id = e.tenant_id AND l.id = e.location_id
+LEFT JOIN departments    d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
+LEFT JOIN positions      p ON p.tenant_id = e.tenant_id AND p.id = e.position_id
+LEFT JOIN company_labels c ON c.tenant_id = e.tenant_id AND c.id = e.company_label_id
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @id
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]));
+
+-- name: ListEmployeeUnitHistory :many
+-- One person's unit history (M17-08's append-only rows), newest first, with the unit's names: the card's "Unit /
+-- Department history" (HR-REF §1.3.2/8). It runs only after GetEmployeeCardInView answered the person in the view,
+-- in the same transaction. A venue or a department in the history cannot be deleted (00127's RESTRICT keys), so a
+-- name is always there. Bounded: a decade of weekly moves is far below it.
+SELECT ua.id,
+       ua.effective_from,
+       ua.created_at,
+       ua.location_id,
+       l.name AS location_name,
+       ua.department_id,
+       d.name AS department_name
+FROM employee_unit_assignments ua
+JOIN locations        l ON l.tenant_id = ua.tenant_id AND l.id = ua.location_id
+LEFT JOIN departments d ON d.tenant_id = ua.tenant_id AND d.id = ua.department_id
+WHERE ua.tenant_id = @tenant_id
+  AND ua.employee_id = @employee_id
+ORDER BY ua.effective_from DESC, ua.created_at DESC, ua.id DESC
+LIMIT 200;
+
+-- name: ListEmployeeCardActivity :many
+-- The card's "Recent activities" (HR-REF §1.3.2/8): the trail rows of one person's pay type and business-day
+-- changes, newest first. It runs only after GetEmployeeCardInView answered the person in the view. The detail is
+-- the writers' own value-free payload (a type and a date, a clock time, field NAMES); audit_log_tenant_target_idx
+-- (00021) serves the (tenant, target) probe. The detail travels as TEXT: the store surface's []byte results are a
+-- pinned, §4.7-shaped set (cmd/tappa storekeyshape_test.go), and a trail row's json is not one of them.
+SELECT a.action,
+       a.at,
+       coalesce(a.detail::text, '')::text AS detail
+FROM audit_log a
+WHERE a.tenant_id = @tenant_id
+  AND a.target = @target::text
+  AND a.action = ANY(sqlc.arg('actions')::text[])
+ORDER BY a.at DESC, a.id DESC
+LIMIT 20;
+
+-- name: SetEmployeeFullName :one
+-- The card's rename (M17-06): full_name and nothing else. The name arrives normalised and checked by the panel's
+-- rule (tenant.panelPersonName); /v1's names (first_name, last_name) are not touched -- the panel has one name.
+UPDATE employees
+SET full_name = @full_name::text
+WHERE tenant_id = @tenant_id
+  AND id = @id
+RETURNING id;
+
+-- name: SetNewEmployeeHire :one
+-- The add form's hire date and position (M17-06), written in the add's own transaction right after the row is
+-- born -- the only other columns the add form carries. Not a card edit: the row is not linked to anybody yet.
+UPDATE employees
+SET hire_date   = sqlc.narg('hire_date')::date,
+    position_id = sqlc.narg('position_id')::uuid
+WHERE tenant_id = @tenant_id
+  AND id = @id
+RETURNING id;
+
+-- name: CountDirectory :one
+-- The People directory's stat cards (M17-06, HR-REF §1.3.1), counted from THE SAME FILTERED SET the list shows: the
+-- view, the status, the venue, the department, the search and the two card filters -- spelled exactly as
+-- ListPanelEmployees spells them (internal/domain/tenant's TestDirectoryCounts_ShareTheListsPredicates) -- and no
+-- cursor: a count is of the whole list, not of the page. No name, no address, no personal detail is selected.
+--   total      the people the filters leave
+--   on_books   of those, the ones not archived (status <> 'deactivated')
+--   units      the distinct home units (venue, department) among them
+--   new_hires  hired in [hired_since, today]
+SELECT count(*)::bigint AS total,
+       count(*) FILTER (WHERE e.status <> 'deactivated')::bigint AS on_books,
+       count(DISTINCT (e.location_id, e.department_id)) FILTER (WHERE e.location_id IS NOT NULL)::bigint AS units,
+       count(*) FILTER (WHERE e.hire_date >= sqlc.arg('hired_since')::date
+                          AND e.hire_date <= sqlc.arg('today')::date)::bigint AS new_hires
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+  AND (sqlc.narg('status')::text IS NULL
+       OR e.status = sqlc.narg('status')::text)
+  AND (sqlc.narg('location_id')::uuid IS NULL
+       OR e.location_id = sqlc.narg('location_id')::uuid)
+  AND (sqlc.narg('department_id')::uuid IS NULL
+       OR e.department_id = sqlc.narg('department_id')::uuid)
+  AND (sqlc.narg('full_name')::text IS NULL
+       OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR e.employee_code ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%')
+  AND (sqlc.narg('employment_type')::text IS NULL
+       OR e.employment_type = sqlc.narg('employment_type')::text)
+  AND (sqlc.narg('registration_status')::text IS NULL
+       OR e.registration_status = sqlc.narg('registration_status')::text)
+  AND (sqlc.narg('pay_type')::text IS NULL
+       OR sqlc.narg('pay_type')::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+                                                  WHERE pp.tenant_id = @tenant_id AND pp.employee_id = e.id
+                                                    AND pp.start_date <= current_date
+                                                    AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                  ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type));
+
+-- name: CountUpcomingBirthdays :one
+-- The directory's "Upcoming birthdays" card (M17-06, HR-REF §1.3.1; ADR 0052 K6): A COUNT, NEVER A VALUE -- no birth
+-- date, no name and no id leaves this statement, and no greeting is sent from it. The filtered set is CountDirectory's
+-- (the same predicates); month_days are the coming days as 'MM-DD' in the business's zone, worked out by the caller
+-- (the year boundary and 29 February included). One of the three statements beside the card's own that may name the
+-- personal table (internal/domain/tenant's personaldetails_scan_test.go).
+SELECT count(*)::bigint AS upcoming
+FROM employees e
+JOIN employee_personal_details pd ON pd.tenant_id = e.tenant_id AND pd.employee_id = e.id
+WHERE e.tenant_id = @tenant_id
+  AND (sqlc.arg('scope_all')::boolean OR e.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+  AND pd.birth_date IS NOT NULL
+  AND to_char(pd.birth_date, 'MM-DD') = ANY(sqlc.arg('month_days')::text[])
+  AND (sqlc.narg('status')::text IS NULL
+       OR e.status = sqlc.narg('status')::text)
+  AND (sqlc.narg('location_id')::uuid IS NULL
+       OR e.location_id = sqlc.narg('location_id')::uuid)
+  AND (sqlc.narg('department_id')::uuid IS NULL
+       OR e.department_id = sqlc.narg('department_id')::uuid)
+  AND (sqlc.narg('full_name')::text IS NULL
+       OR e.full_name ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR e.employee_code ILIKE '%' || sqlc.narg('full_name')::text || '%'
+       OR e.role ILIKE '%' || sqlc.narg('full_name')::text || '%')
+  AND (sqlc.narg('employment_type')::text IS NULL
+       OR e.employment_type = sqlc.narg('employment_type')::text)
+  AND (sqlc.narg('registration_status')::text IS NULL
+       OR e.registration_status = sqlc.narg('registration_status')::text)
+  AND (sqlc.narg('pay_type')::text IS NULL
+       OR sqlc.narg('pay_type')::text = coalesce((SELECT pp.pay_type FROM employee_pay_periods pp
+                                                  WHERE pp.tenant_id = @tenant_id AND pp.employee_id = e.id
+                                                    AND pp.start_date <= current_date
+                                                    AND (pp.end_date IS NULL OR pp.end_date >= current_date)
+                                                  ORDER BY pp.start_date DESC LIMIT 1), e.default_pay_type));
+
+-- name: GetEmployeeCardLink :one
+-- The person's ADR 0037 link (00129), read inside a card write's own transaction after the row is locked: the
+-- domain stamps an owner's own protected change self_decided; a linked manager's is the database's belt's (00132) to
+-- refuse. A read: the link's two writers are elsewhere (managerlinks.sql's header).
+SELECT e.admin_user_id
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @id;
+
+-- name: LockEmployeeName :one
+-- The person's name, FOR NO KEY UPDATE until the rename's transaction ends: the change is decided against the name
+-- it locked, and two renames of one person serialise. A tap's FOR KEY SHARE does not wait on it.
+SELECT e.full_name
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @id
+FOR NO KEY UPDATE;

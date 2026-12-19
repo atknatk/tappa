@@ -32,6 +32,7 @@ var personalStatements = map[string]string{
 	"GetEmployeePersonalDetails":    "the card's read (Staff.PersonalDetails, Staff.SetPersonalDetails' before-image)",
 	"InsertEmployeePersonalDetails": "the card's first write of a person (Staff.SetPersonalDetails)",
 	"UpdateEmployeePersonalDetails": "the card's later writes (Staff.SetPersonalDetails)",
+	"CountUpcomingBirthdays":        "the directory's birthday counter (M17-06): a count, never a value",
 }
 
 // personalPlace is one Go place on the list: a function of a file (Recv.Name for a method, Name for a
@@ -46,13 +47,20 @@ var personalPlaces = []personalPlace{
 	{"internal/domain/tenant/employeepersonal.go", "Staff.SetPersonalDetails", "the card's write"},
 	{"internal/domain/tenant/employeepersonal.go", "personalOf", "the read's row -> PersonalDetails"},
 	{"internal/domain/tenant/employeepersonal.go", "personalParams", "the write's PersonalDetails -> parameters"},
+	// The add form's personal fields (M17-06: a branch manager's add carries gender, birthday and mobile), inside
+	// Staff.Add's transaction.
+	{"internal/domain/tenant/employeepersonal.go", "insertNewPersonal", "the add's first personal row"},
 	// The person card's handler calls Staff.PersonalDetails / Staff.SetPersonalDetails (M17-06): it is
-	// the one caller outside this package the list will take.
-	{"", "the person card's handler (M17-06)", "reserved: the card's screen"},
+	// the one caller outside this package the list takes -- one file, by function.
+	{"internal/handler/employeecardpersonal.go", "<top>", "the card's consumer interface (panelPersonal)"},
+	{"internal/handler/employeecardpersonal.go", "AdminAuth.cardPersonalLines", "the card's personal panel"},
+	{"internal/handler/employeecardpersonal.go", "AdminAuth.cardPersonalForm", "the edit page's personal form"},
+	{"internal/handler/employeecardpersonal.go", "AdminAuth.employeeCardPersonal", "the personal form's save"},
 	// The deletion paths (the card: "Pozitif izin listesi silme yollarını da adlandırır").
 	{"", "the business deletion's erasure (M16-61)", "reserved: erasing a deleted business's personal rows"},
 	{"", "the person's anonymisation (Q13)", "reserved: anonymising one person's personal row"},
-	{"", "the directory's birthday counter (M17-06)", "reserved: counts upcoming birthdays, never a value"},
+	// The directory's birthday counter (M17-06): counts upcoming birthdays, never a value.
+	{"internal/domain/tenant/employeepersonal.go", "Staff.upcomingBirthdayCount", "the directory's birthday count"},
 }
 
 // personalNeverHere are the areas the card names as OUTSIDE the list: no place on it may be there. The
@@ -263,8 +271,9 @@ func TestPersonalDetails_EveryNamingIsOnTheClosedList(t *testing.T) {
 			reserved++
 		}
 	}
-	if reserved != 4 {
-		t.Errorf("%d reserved places on the list, want the card's four (the card's handler, M16-61, Q13, the birthday counter)", reserved)
+	// M17-06 filled two of the card's four reserved places (the card's handler, the birthday counter).
+	if reserved != 2 {
+		t.Errorf("%d reserved places on the list, want the two still reserved (M16-61, Q13)", reserved)
 	}
 	src := goFiles["internal/domain/tenant/employeepersonal.go"]
 	for name := range personalStatements {

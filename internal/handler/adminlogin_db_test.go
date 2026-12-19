@@ -170,6 +170,9 @@ type panelHarnessOptions struct {
 	// scribe, when set, is the rule writer double the panel is given (default: one that permits) -- so a test can
 	// refuse the invitation gate (M17-51 round 1).
 	scribe *fakeScribe
+	// card wires the person card's screens with the REAL tenant.Staff over this database (M17-06), as cmd/tappa
+	// does. Off by default: the People page of every other test stays the page it was.
+	card bool
 }
 
 func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
@@ -329,6 +332,9 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 		t.Fatalf("adminauth.NewScopes: %v", err)
 	}
 	opts = append(opts, PanelPreferences(prefs), ManagerScopes(scopes))
+	if o.card {
+		opts = append(opts, EmployeeCard(staff))
+	}
 	if o.claims {
 		svc, err := claim.New(data, trail, entries, fixtures.BusinessDaySwitchOn(), slog.New(slog.DiscardHandler))
 		if err != nil {

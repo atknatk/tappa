@@ -16,6 +16,10 @@ import "github.com/atknatk/tappa/web/templates/components"
 type EmployeesView struct {
 	PanelChrome
 
+	// Directory is the People directory's stat cards (M17-06, HR-REF §1.3.1), counted from the filtered set; nil
+	// in a build without the person card's service.
+	Directory *DirectoryView
+
 	// The phones waiting for approval (M16-23): the open requests, whether reading them failed,
 	// where Approve / Reject post, and what the last press did (a word of a closed vocabulary --
 	// internal/handler approvalWords).
@@ -292,4 +296,17 @@ type ApprovalRowView struct {
 	Deadline string
 	// Replaces: the person's current phone is signed out by this approval (Q40 (a)).
 	Replaces bool
+}
+
+// DirectoryView is the directory's stat cards (M17-06). Unread: the counts were asked and did not answer -- the cards
+// say so rather than print 0 (§4.6). The birthday card is a count only (ADR 0052 K6).
+type DirectoryView struct {
+	Unread            bool
+	Total             int
+	OnBooks           int
+	Units             int
+	NewHires          int
+	UpcomingBirthdays int
+	// ListsHref opens the business's lists (positions, companies, employment types): head office only.
+	ListsHref string
 }
