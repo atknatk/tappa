@@ -3800,6 +3800,31 @@ Bütün doğrulamalar bütün tarihler için yazmadan önce koşar (HR-REF §2.4
 > çifti 400 ile reddeder; bir test uyuşmayan çiftin hiçbir satır yazmadığını ölçer. Commit'teki kilit reddi (00143) `Commit`'in hatası
 > olarak gelir; yazar onu da `ErrWeekLocked`'a çevirir. ADR 0052 *"M17-12 uygulama notu"* madde 12 ve bedel (b).
 
+> **Kart düzeltmesi (2026-12-20, yapıcı).**
+> - **Vektörlerin tarihleri.** SH-12'nin 2026-06-01'i, SH-16'nın 2026-06-02'si ve SL-04'ün *"kabul"*ü DB'ye karşı kartın tarihleriyle
+>   koşamaz: 00142/00143'ün kemerleri veritabanının kendi saatini (`clock_timestamp()`) okur, hiçbir test onu oynatamaz ve o hafta
+>   kilitlidir. DB testleri vektörleri **iki hafta sonrasının aynı gününe** taşır (vektörün içeriği saatler ve birimlerdir). SL'nin
+>   kelimesi kelimesine anları (SL-04 21:59:59Z, SL-05'in iki anı, SL-03 kış) saf testte Go kapısında (`TestLockedWeek_SL`) ve — ret
+>   oldukları yerde — uçtan uca koşar (Go kapısı yazmadan önce reddeder; hiçbir şey yazılmaz). SL-04'ün kabul biçimi uçtan uca, iki
+>   hafta sonrasının kilit anından bir saniye önceye enjekte edilen saatle koşar. *"DB kemeri"* satırı: servisin saati 2020'de, tarih
+>   2020-06-17 — Go kapısı geçirir, 00142'nin INSERT tetikleyicisi `tappa_app`'te reddeder, cevap aynı `ErrWeekLocked`. Commit'teki ret
+>   (D4'ün ikinci yarısı) sahip bağlantısında yazılıp `tappa_app` olarak commit edilen bir test veritabanı sarmalayıcısıyla ölçülür.
+> - **SH-16 (a).** A'nın 10–14'ü B'nin 11–19'uyla SH-12'nin kuralıyla çakışır: 409'dur ve B'nin satırı canlı kalır. Kabul edilen bir
+>   A yazması için çakışmayan 07–10 eklendi; A hücresini boşaltınca da B'nin satırı canlı kalır. Üç durumda da B canlıdır.
+> - **Bütün tarihler önce.** *"Yalnız yedincisi kilitli"* biçimi yoktur: yedi tarih tek haftadır, kilit haftanındır. Yerine: yedincinin
+>   çakışması ve yedincinin istihdam dışı olması (çıkış tarihi Cumartesi) — ikisinde de hiçbir tarih yazılmaz.
+> - **409 cümlesi.** Q85 (a) ile cevaplandı (2026-12-20): cümle tarihi, öteki birimin adını (*Venue · Department*) ve saatini adlandırır;
+>   yalnız düzenlenen kişi, yazılan haftanın tarihleri, ve yalnız kapsam hedef birime izin verdikten sonra.
+> - **Uyuşmayan çift ve kapsam.** Karar hedefi birimin lokasyonu ve uyuşmayan çiftte departmanın lokasyonudur: şube yöneticisi kapsamı
+>   dışındaki departman hakkında bir şey öğrenmez (404, var olmayan birimin cevabı); kapsam ikisine izin verirse 400. Kemer
+>   `InsertPlannedShift`'in kendisindedir (`INSERT … SELECT … WHERE` — uyuşmayan çift satır yazmaz).
+> - **İstihdam dışı gün** 409'dur (kart statüsünü yazmamıştı; çakışmanın ailesidir: komut geçerli, plan kişinin durumuyla çatışıyor).
+>   Arşivli ve başka işletmenin kişisi 404'tür.
+> - **Redline kodu R5f'dir** (devir (a); R5e zaten `set_config` adlarının kuralı). 00143 testinin kilit ölçümü (devir (c)) dördün
+>   değil, 00142'nin dokuz Down tablosunun dışını ölçer: test dokuzu baştan ACCESS EXCLUSIVE tutar ve `pg_locks` o modlarda yeni bir
+>   kilidi gösteremez. Ölçüm genişletilmedi, yorum ve mesajlar düzeltildi.
+> - **CLAUDE.md §3 satırı** aynı commit'te önerildi (Q88; kullanıcı onaylar).
+
 **Kabul kriterleri.**
 - **SH-12…16** DB'ye karşı tablo testinde koşar; satır adları vaka kimliğidir.
 - **SL zorlaması** enjekte saatle, `Europe/Malta`'da:
@@ -4376,7 +4401,7 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 23 | Q82 | Tekil anahtar çakışmasının bedeli (adlandırılmış bedel) | Ç1 · §5.5 | **cevaplandı (2026-12-09, kullanıcı): kabul** — tek tip cevap + değersiz audit satırı + aktör başına oran sınırı — M17-04 |
 | 24 | Q83 | Yöneticiyken kendi girdiği manuel kayda, sonra işletmenin tek onaylayıcısı kalan sahip karar verebilir mi | Ç2 | **cevaplandı (2026-12-09, kullanıcı): evet, `self_reviewed_own_entry` damgalı** — **yalnız** karar anında başka uygun onaylayıcı (yazandan başka aktif sahip ya da kipi `all` olan aktif yönetici) yokken; varsa dört göz aynen — M17-50 |
 | 25 | Q84 | ADR 0048'in `scoped-access.sql`'i kapsam tablosunun yazma yetkilerini `tappa_readwrite`'a kopyalar mı (M17-03 ikinci denetim turu, 2026-12-10); öneri (a): kopyalamaz — operatör kapısı | Ç1 (M17-03 uygulama notu, madde 4) | açık — **M17-04** |
-| 26 | Q85 | Şube yöneticisi bir kişiyi düzenlerken o kişinin **başka şubedeki** vardiyalarını görür mü (M17-17'nin *"Also scheduled at other branches"* bloğu ve M17-14'ün 409 cümlesi; Faz B planı, 2026-12-20). Kaynak iki görünümde de gösterir (PAGES §A.14/4); Ç1 ise şubenin yalnız kendi şubesini gördüğünü söyler. Öneri (a): gösterir — yalnız düzenlenen kişi, yalnız görüntülenen hafta, yalnız hedef birimde `shift.plan` varken; tarih, öteki birimin adı, saat ya da etiket (çakışmayı çözmek için gereken asgari bilgi). (b): yalnız *"başka bir birimde vardiyası var"*, birim ve saat adlandırılmaz | Ç1 | açık — **M17-14** (cümle; cevaba dek (b)), **M17-17** |
+| 26 | Q85 | Şube yöneticisi bir kişiyi düzenlerken o kişinin **başka şubedeki** vardiyalarını görür mü (M17-17'nin *"Also scheduled at other branches"* bloğu ve M17-14'ün 409 cümlesi; Faz B planı, 2026-12-20). Kaynak iki görünümde de gösterir (PAGES §A.14/4); Ç1 ise şubenin yalnız kendi şubesini gördüğünü söyler. Öneri (a): gösterir — yalnız düzenlenen kişi, yalnız görüntülenen hafta, yalnız hedef birimde `shift.plan` varken; tarih, öteki birimin adı, saat ya da etiket (çakışmayı çözmek için gereken asgari bilgi). (b): yalnız *"başka bir birimde vardiyası var"*, birim ve saat adlandırılmaz | Ç1 | **cevaplandı (2026-12-20): (a)** — **M17-14** cümleyi (a) ile yazdı (tarih, birim adı, saat); **M17-17** açık |
 | 27 | Q86 | Shifts sayfasının §9 palet istisnasının renkleri (K4; Faz B planı, 2026-12-20). Öneri: altı etiket rozeti için açık zemin + koyu metin çiftleri — Weekly Off `#F1F5F9`/`#1E293B`, Annual `#D1FAE5`/`#065F46`, Unpaid `#FFE4E6`/`#9F1239`, Day Off `#E0F2FE`/`#075985`, Sick `#FFEDD5`/`#9A3412`, Maternity `#FCE7F3`/`#9D174D`; ziyaretçi etiketi metni `#B45309`. Çalışılan vardiya çipi, toplamlar, düğmeler ve kilit bandı Tappa paletinde kalır. Her çift WCAG kapısından (≥ 4,5:1) geçer; geçmeyen sessizce değiştirilmez. CLAUDE.md §9 istisna cümlesinin metni de kullanıcının onayıdır | K4 | açık — **M17-16** |
 | 28 | Q87 | M17-18'in PDF'ine gömülecek Unicode yazı tipi (Faz B planı, 2026-12-20). Maltaca harfler (ċ ġ ħ ż) PDF'in standart kodlamasında yoktur; depodaki `woff2` dosyaları gömülemez (Brotli stdlib'de yok). Öneri: markanın yazı tiplerinin (Space Grotesk / IBM Plex Mono — ikisi de OFL) TTF dosyaları `internal/` altına gömülü varlık olarak eklenir, lisans metniyle. Q63 (b) ile birlikte cevaplanır; Q63 (a) seçilirse de yazı tipi gerekir | açık konu 2 | açık — **M17-18** |
 | 29 | Q88 | Faz B'nin CLAUDE.md §3 satırları (Faz B planı, 2026-12-20): `internal/domain/shiftplan/` (saf vardiya matematiği), `internal/domain/shifts/` (replace-day, kopyala, şablon; plan kilidi), M17-18'de `internal/pdf/` (Q63 (b) ise); §6'nın tenant kapsamsız tablo listesi değişmez. Öneri: metin yapıcının kart commit'inde önerilir, kullanıcı onaylar, ayrı `docs(claude)` commit'iyle yazılır (M17-09 emsali) | §5.2 | açık — **M17-13**, **M17-14**, **M17-18** |

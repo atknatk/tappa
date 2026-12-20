@@ -2421,6 +2421,24 @@ while IFS= read -r hit; do
 done <<<"$r5e_hits"
 report FAIL R5e "set_config adi parcalardan, bir degiskenden ya da listede olmayan bir ad — hangi ayari kurdugu okunamaz" "${r5e_bad%$'\n'}"
 
+# R5f -- URUN KODU ERTELENMIS BIR DENETIMI ERKEN ATESLEMEZ (M17-14; M17-12'nin 2. guvenlik turunun devri (a), ADR 0052
+# "M17-14 uygulama notu"). 00143 plan kilidini COMMIT'te bir kez daha olcer: iki DEFERRABLE INITIALLY DEFERRED kisit
+# tetikleyicisi (planned_shifts_week_is_still_open, shift_log_week_is_still_open). Bir oturum
+# `SET CONSTRAINTS planned_shifts_week_is_still_open IMMEDIATE` (ya da `ALL IMMEDIATE`) derse denetim O AN, hafta
+# hala acikken kosar ve harcanir; Pazartesi 00:00'dan sonraki commit kilitli haftaya satir birakir -- 00143'un
+# kapattigi delik geri acilir. 00142'nin `created` girdisi (planned_shifts_carry_a_created_entry) de ayni yoldan erken
+# kosup sonradan yazilan satiri goremezdi. Bu yuzden `SET CONSTRAINTS` urun kodunda HICBIR YERDE gecmez: Go, sqlc
+# sorgusu, betik, dagitim, kok Makefile. IKI ISTISNA: db/migrations/ (bir migration'in kendi isi) ve `_test.go`
+# (00143'un testi ertelenmis denetimi tappa_app olarak bilerek ateslesir; 55006'dan once `ALL IMMEDIATE` der).
+# `*.md` taranmaz (deploy/README.md'nin el isi tarifi bir insanin oturumudur, urun kodu degil). Desen harf duyarsiz ve
+# COK SATIRLIDIR (-U): `SET` ile `CONSTRAINTS` arasindaki satir sonu da yakalanir.
+#   ⚠️ KANIT DEGILDIR (R5c'nin siniri): parcalardan kurulan bir metin (`"SET " + "CONSTRAINTS"`) hicbir grep'e
+#   gorunmez. Asil garanti, urun kodunun ertelenmis kisitlara dokunan hicbir yolunun olmamasidir.
+# OLCULDU (2026-12-20, M17-14'un agaci): db/migrations/ ve `_test.go` disinda tek isabet deploy/README.md (*.md, kapsam
+# disi) -- urun kodunda 0. Pin: cmd/tappa/scripttest TestRedline_R5f_NoDeferredCheckIsFiredEarly.
+report FAIL R5f "SET CONSTRAINTS migration ve test disinda — ertelenmis plan kilidi denetimini (00143) erken harcama yolu" \
+  "$(scan_in R5C_SCOPE -i -U -e 'set\s+constraints\b' --glob '!db/migrations/**' --glob '!*_test.go' --glob '!*.md' || true)"
+
 # --- R7: sir sizintisi -------------------------------------------------------
 # `code[_a-z]*hash` ve `"code"[[:space:]]*,` (M5-02): davet AKISINDA hash bir
 # TASIYICI (bearer) kimlik bilgisidir -- hash -> resolver -> tenant -> tuketim.

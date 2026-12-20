@@ -33,6 +33,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/legal"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/review"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/signup"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/handler"
@@ -349,8 +350,10 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	must(err)
 	managerScopes, err := adminauth.NewScopes(data, trail)
 	must(err)
+	shiftPlan, err := shifts.New(data)
+	must(err)
 	panelOptions := append([]handler.AdminAuthOption{handler.IntegrationKeys(apiKeys), handler.OAuthConsent(oauthServer),
-		handler.PanelPreferences(panelPrefs), handler.ManagerScopes(managerScopes)}, liveQROptions...)
+		handler.PanelPreferences(panelPrefs), handler.ManagerScopes(managerScopes), handler.ShiftPlan(shiftPlan)}, liveQROptions...)
 	panel, err := handler.NewAdminAuth(admins, trail, records, records, reviewer, staff, invites, venues, plaques, entries, rules, ruleWriter, books, accounts, brandReader, brandWriter, nil, resetFlow, cfg, log, panelOptions...)
 	must(err)
 	logos, err := handler.NewBrandLogos(brandReader, panel, tap, log)

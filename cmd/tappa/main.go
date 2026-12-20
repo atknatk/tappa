@@ -55,6 +55,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/legal"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/review"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/signup"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/egress"
@@ -959,6 +960,12 @@ func run() error {
 		return err
 	}
 	panelOptions = append(panelOptions, handler.ManagerScopes(managerScopes))
+	// THE SHIFT PLAN'S WRITE (M17-14, ADR 0052): a replace of a person's days at one unit, under the plan lock.
+	shiftPlan, err := shifts.New(data)
+	if err != nil {
+		return err
+	}
+	panelOptions = append(panelOptions, handler.ShiftPlan(shiftPlan))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, slog.Default())

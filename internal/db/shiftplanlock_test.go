@@ -170,9 +170,11 @@ func TestShiftPlan00143_EveryKeyIsIndexed(t *testing.T) {
 }
 
 // TestShiftPlan00143_TheReachIsReadBack (D3): the Up's self-check refuses (55000, its own sentence) each widening --
-// a DELETE, a column UPDATE other than shift_templates.deleted_by, an INSERT of deleted_at, a privilege of
-// tappa_resolver, a table that is no longer FORCE ROW LEVEL SECURITY -- and passes on the schema as migrated (the
-// CONTROL).
+// a DELETE (granted, or held through a role tappa_app is a member of), a TRUNCATE, a TRIGGER, a column UPDATE other
+// than shift_templates.deleted_by, an INSERT of an id, a created_at or deleted_at, a privilege of tappa_resolver,
+// tappa_feedwriter or PUBLIC, a table that is no longer ENABLE or FORCE ROW LEVEL SECURITY or has lost its policy --
+// and passes on the schema as migrated (the CONTROL). Every widening is rolled back with its savepoint (the role
+// too: CREATE ROLE is transactional).
 func TestShiftPlan00143_TheReachIsReadBack(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, _ := opMigrationSections(t, shiftPlanLockFile)
@@ -193,6 +195,19 @@ func TestShiftPlan00143_TheReachIsReadBack(t *testing.T) {
 		{"the resolver's SELECT", `GRANT SELECT (id) ON shift_log TO tappa_resolver`, "tappa_feedwriter holds a privilege"},
 		{"PUBLIC's SELECT", `GRANT SELECT (id) ON shift_templates TO PUBLIC`, "tappa_feedwriter holds a privilege"},
 		{"no FORCE on the slots", `ALTER TABLE shift_template_slots NO FORCE ROW LEVEL SECURITY`, "is not ENABLE and FORCE ROW LEVEL SECURITY"},
+		// M17-14 (M17-12's second security round, hand-over (b)): every other arm of the three IFs, one widening each.
+		{"a TRUNCATE of the plan", `GRANT TRUNCATE ON planned_shifts TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"a TRIGGER on the log", `GRANT TRIGGER ON shift_log TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"an INSERT of a row's id", `GRANT INSERT (id) ON planned_shifts TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"an INSERT of a log entry's created_at", `GRANT INSERT (created_at) ON shift_log TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"an UPDATE of a plan row's times", `GRANT UPDATE (start_time) ON planned_shifts TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"an UPDATE of a slot", `GRANT UPDATE (off_code) ON shift_template_slots TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"a DELETE through a role membership", `CREATE ROLE zz_m17_14_plan_reach NOLOGIN NOSUPERUSER NOBYPASSRLS;
+		    GRANT DELETE ON shift_templates TO zz_m17_14_plan_reach;
+		    GRANT zz_m17_14_plan_reach TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"the feed writer's SELECT", `GRANT SELECT (id) ON planned_shifts TO tappa_feedwriter`, "tappa_feedwriter holds a privilege"},
+		{"the plan's policy dropped", `DROP POLICY planned_shifts_tenant_isolation ON planned_shifts`, "is not ENABLE and FORCE ROW LEVEL SECURITY"},
+		{"no RLS on the log", `ALTER TABLE shift_log DISABLE ROW LEVEL SECURITY`, "is not ENABLE and FORCE ROW LEVEL SECURITY"},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
@@ -227,10 +242,18 @@ func TestShiftPlan00143_OpensWithASecondsLockTimeout(t *testing.T) {
 	}
 }
 
-// TestShiftPlan00143_TheDownAndTheUp: the Down locks the four tables alone, takes no strong lock outside them, and
+// TestShiftPlan00143_TheDownAndTheUp: the Down names the four tables alone (the PREMISE, read from its text) and
 // takes the two commit-time triggers and the eight indexes away while 00142's INSERT-time belt stays; the Up at HEAD
-// refuses (55000, "already there"), the Up after the Down builds them again (the CONTROL) taking no strong lock
-// outside the four, and the Up without 00142's tables refuses (55000, "Migrate in order").
+// refuses (55000, "already there"), the Up after the Down builds them again (the CONTROL), and the Up without 00142's
+// tables refuses (55000, "Migrate in order").
+//
+// WHAT THE LOCK MEASUREMENT SAYS (M17-14, M17-12's second security round, hand-over (c)): lockForDowns holds ACCESS
+// EXCLUSIVE on 00142's NINE Down tables (shiftPlanDownTables -- the four and admin_users, departments, employees,
+// locations, tenants) from the start, because the case without 00142's tables walks 00142's Down too. A lock 00143's
+// sections take on any of the nine is in a mode this backend already holds or a weaker one, so pg_locks cannot tell
+// it from lockForDowns' own; strongTableLocksOutside therefore excludes the nine, and what it measures is "no strong
+// lock outside the nine" -- NOT "outside the four". That the Down touches the four alone is the text's (downTables,
+// the PREMISE); that the Up does is 00143's statements, read in review: every one names a table of the four.
 func TestShiftPlan00143_TheDownAndTheUp(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, shiftPlanLockFile)
@@ -270,7 +293,7 @@ func TestShiftPlan00143_TheDownAndTheUp(t *testing.T) {
 			t.Errorf("after 00143's Down %d of 00142's INSERT-time lock triggers, want 2", n)
 		}
 		if extra := strongTableLocksOutside(t, ctx, sp, shiftPlanDownTables); len(extra) > 0 {
-			t.Errorf("the Down took a strong lock on %v, outside the tables it names", extra)
+			t.Errorf("the Down took a strong lock on %v, outside 00142's nine Down tables (held since lockForDowns)", extra)
 		}
 		aiSavepoint(t, ctx, sp, func(sp2 pgx.Tx) {
 			aiExec(t, ctx, sp2, shiftPlanSetAsideSQL)
@@ -283,7 +306,7 @@ func TestShiftPlan00143_TheDownAndTheUp(t *testing.T) {
 			t.Error("after the Up again 00143's triggers and indexes are not all there")
 		}
 		if extra := strongTableLocksOutside(t, ctx, sp, shiftPlanDownTables); len(extra) > 0 {
-			t.Errorf("the Down and the Up took a strong lock on %v, outside the plan's tables and 00142's Down's", extra)
+			t.Errorf("the Down and the Up took a strong lock on %v, outside 00142's nine Down tables (held since lockForDowns)", extra)
 		}
 	})
 }

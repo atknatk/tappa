@@ -3464,6 +3464,10 @@ type Querier interface {
 	// as "no cursor" and answers with the first page -- more of the caller's OWN roster,
 	// never somebody else's.
 	GetRosterCursorAnchor(ctx context.Context, arg GetRosterCursorAnchorParams) (string, error)
+	// The unit a write names: its venue, and -- when a department is named -- the venue that department really sits
+	// under (NULL when there is no such department in this business). The writer asks the scope about both venues and
+	// refuses a pair whose two halves disagree (00142's named cost (b): the database holds no key for it).
+	GetShiftUnit(ctx context.Context, arg GetShiftUnitParams) (GetShiftUnitRow, error)
 	// One plaque, for the detail/edit card. Same column set as the list -- no
 	// aes_key_ref (see the header), and encoded_at for the list's reason.
 	//
@@ -3948,6 +3952,11 @@ type Querier interface {
 	// expires_in is the token response's (§5.4, the "Uygulama notları": from expires_at, by the
 	// database's clock, rounded down -- never a constant 3600).
 	InsertOAuthToken(ctx context.Context, arg InsertOAuthTokenParams) (InsertOAuthTokenRow, error)
+	// One worked slice. THE UNIT PAIR IS CHECKED IN THE STATEMENT (00142's named cost (b); M17-12's hand-over D4): with a
+	// department named, the row is written only when that department sits under the venue -- a mismatched pair writes
+	// NO ROW, which the writer reads as the pair's refusal. The writer has already refused the pair from
+	// GetShiftUnit; this is the belt under it.
+	InsertPlannedShift(ctx context.Context, arg InsertPlannedShiftParams) (uuid.UUID, error)
 	// punchclaims.sql -- an employee's claim of the missing half of a punch (M15-15, ADR 0032 §C.2-§C.3;
 	// migration 00068). The window, the K4 rule, the lock and the decision are M15-16's
 	// (internal/domain/claim); the schema card wrote the claim's INSERT, BUILT FROM THE ANCHOR ROW, and
@@ -3978,6 +3987,11 @@ type Querier interface {
 	// manual row answering two claims is 23505 too (one_per_record). The note is the manager's free text:
 	// stored here once, never logged and never copied into audit_log.
 	InsertPunchClaimDecision(ctx context.Context, arg InsertPunchClaimDecisionParams) (InsertPunchClaimDecisionRow, error)
+	// The write's parent log entry (kind replace_days). Its unit is the write's: every child names it again (00142's
+	// child belt).
+	InsertReplaceDaysEntry(ctx context.Context, arg InsertReplaceDaysEntryParams) (uuid.UUID, error)
+	// A child of a parent entry: 'created' for a row the write inserted, 'removed' for a live row it replaced.
+	InsertShiftLogChild(ctx context.Context, arg InsertShiftLogChildParams) error
 	// THE TAP write path -- and it stopped being THE ONLY one on 2026-08-10.
 	//
 	// 🔴 THIS COMMENT SAID "THE single write path" UNTIL M6-08 ADDED THE SECOND ONE.
@@ -4797,10 +4811,18 @@ type Querier interface {
 	// token_hash is NOT selected (section 4.7); used_at and cancelled_at are not selected
 	// either, because the WHERE pins both to NULL for every returned row.
 	ListLivePasswordResetsForAdmin(ctx context.Context, arg ListLivePasswordResetsForAdminParams) ([]ListLivePasswordResetsForAdminRow, error)
+	// One person's live rows on the given days, at EVERY unit, with the unit's names: the write's ownership split (a
+	// row of the target unit is replaced, any other is kept) and its cross-unit clash (SH-12), whose sentence names
+	// the other unit, its date and its time (Q85 (a)). The person × day reader.
+	ListLivePersonShiftsOnDays(ctx context.Context, arg ListLivePersonShiftsOnDaysParams) ([]ListLivePersonShiftsOnDaysRow, error)
 	// The screens of one location, newest first (the panel's list, M16-20): when each was created,
 	// whether it is waiting for its code (paired_at NULL, until pairing_expires_at), paired, or revoked,
 	// and -- since 00114 -- when a paired one last asked for a code. No digest is returned.
 	ListLiveQRDisplaysForLocation(ctx context.Context, arg ListLiveQRDisplaysForLocationParams) ([]ListLiveQRDisplaysForLocationRow, error)
+	// One unit's live rows of one week (Monday to Sunday, both inclusive): the unit × week reader -- the grid's (M17-16)
+	// and the write's own tests'. A venue unit (no department) is its own unit: a department's rows at the same venue
+	// are not its rows.
+	ListLiveUnitShiftsInWeek(ctx context.Context, arg ListLiveUnitShiftsInWeekParams) ([]ListLiveUnitShiftsInWeekRow, error)
 	// §11.3 step 2, the invitation queue's gate when neither K-22 column is set: the apps holding a live
 	// grant with employees:write in this business -- a grant that still has a live refresh token (a dead
 	// grant does not open the gate: the "Uygulama notları"). No LIMIT: the partial UNIQUE (tenant_id,
@@ -6569,6 +6591,26 @@ type Querier interface {
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
 	LockLocationForExternalRefChange(ctx context.Context, arg LockLocationForExternalRefChangeParams) (LockLocationForExternalRefChangeRow, error)
+	// shifts.sql -- the shift plan's write path and its one family of live reads (M17-14; docs/plan/m17-ik.md M17-14,
+	// ADR 0052 "M17-12 uygulama notu" and "M17-14 uygulama notu"; migrations 00142, 00143).
+	//
+	// THE LIVE SHAPE. A planned row is live while no 'removed' child names it (00142's choice 1 (d)): every statement
+	// here that reads planned_shifts carries NOT EXISTS (SELECT 1 FROM shift_log ... kind = 'removed' AND shift_id =
+	// s.id) -- TestShiftPlan00142_EveryPlanReadSkipsTheRemovedRows reads this file.
+	//
+	// TENANT SCOPE (CLAUDE.md §4.5, belt and braces): every statement carries its own tenant_id predicate, and every
+	// join restates it in its ON clause, although RLS is on.
+	//
+	// NOTHING HERE DELETES OR UPDATES A ROW: a removal is an INSERT of a 'removed' child (00142: append-only for every
+	// role).
+	// THE PERSON'S SHIFT-PLAN LOCK, and the facts the write checks about them, in one statement (the pay periods'
+	// LockEmployeePayPeriods shape): a person not on this business's roster returns NO ROW and takes no lock.
+	//
+	// THE KEY IS NAMESPACED ('shift-plan:' keeps it apart from LockEmployeeForTap's bare "<tenant>:<employee>"): a plan
+	// write never waits behind a tap and a tap never waits behind a plan write. Two writes of one person from two
+	// units queue here, so the second reads the first's committed rows before it decides (a read-then-write that two
+	// units could otherwise pass together).
+	LockPlanPerson(ctx context.Context, arg LockPlanPersonParams) (LockPlanPersonRow, error)
 	// The sandbox's simulated tap holds the plaque it touches from the read of its counter to the end
 	// of the write's transaction (M11 API-11 fix 1). A simulation mints the chip's NEXT read --
 	// last_ctr+1 -- and the atomic advance then judges it (CLAUDE.md §4.4); two simulations of one

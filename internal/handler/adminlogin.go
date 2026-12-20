@@ -299,6 +299,9 @@ type AdminAuth struct {
 	card panelCard
 	// scopes is the owner's mode-and-scope press on the Managers page (M17-04); nil: the press is not offered.
 	scopes managerScopes
+	// shifts is the shift plan's one write (M17-14, shiftwrite.go). Given by the ShiftPlan option; nil: the route
+	// answers 503 and writes nothing.
+	shifts panelShifts
 	// routes is the scope inventory scopeGate reads: panelRouteScopes, the one table (nil reads it too). A test that
 	// mounts a probe route of its own classifies it on a copy (withProbeRoutes); product code never changes it.
 	routes map[string]scopeClass

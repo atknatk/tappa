@@ -135,6 +135,7 @@ func routeScopes() map[string]scopeClass {
 		manualEntryHref,      // the manual record's review step
 		manualRecordHref,     // the manual record ('flag' for a branch manager)
 		panelBranchHref,      // choosing one's branch in the header (a preference, inside the scope)
+		shiftDaysHref,        // a person's days at one unit (M17-14): the unit's venue in scope, inside the write
 	)
 	add(scopeHeadOffice, post,
 		employeeDeactivateHref, employeeUnarchiveHref, employeeMoveHref, employeeEmailHref, employeeExternalRefHref,

@@ -761,6 +761,18 @@ var storeSurface = map[string]string{
 	// takes and returns the last working day (a date); DeleteInviteRequest returns its row count (the unarchive's
 	// trail counts it). Harmless by this inventory's test: no []byte, no key, no model type, no definer.
 	"UnarchiveEmployee": "(context.Context, UnarchiveEmployeeParams{TenantID uuid.UUID; ID uuid.UUID}) (UnarchiveEmployeeRow{ID uuid.UUID; Status string}, error)",
+	// M17-14 (2026-12-20, migrations 00142-00143): the shift plan's write path and its live reads (db/queries/shifts.sql)
+	// -- the person's namespaced lock with the facts the write checks, the unit pair, the person x day and unit x
+	// week live rows (names, dates, times, writer, stamp), the parent and child log entries and the planned row.
+	// Harmless by this inventory's test: uuids, strings, dates, times and a bool -- no []byte, no key, no model type --
+	// and none calls a definer.
+	"LockPlanPerson":             "(context.Context, LockPlanPersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockPlanPersonRow{Status string; HireDate pgtype.Date; TerminationDate pgtype.Date; Unlocked bool}, error)",
+	"GetShiftUnit":               "(context.Context, GetShiftUnitParams{DepartmentID *uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID}) (GetShiftUnitRow{LocationID uuid.UUID; DepartmentLocationID *uuid.UUID}, error)",
+	"ListLivePersonShiftsOnDays": "(context.Context, ListLivePersonShiftsOnDaysParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Days []pgtype.Date}) ([]ListLivePersonShiftsOnDaysRow{ID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time; LocationName string; DepartmentName *string}, error)",
+	"ListLiveUnitShiftsInWeek":   "(context.Context, ListLiveUnitShiftsInWeekParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; Monday pgtype.Date; Sunday pgtype.Date}) ([]ListLiveUnitShiftsInWeekRow{ID uuid.UUID; EmployeeID uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time; CreatedBy uuid.UUID; CreatedAt time.Time}, error)",
+	"InsertReplaceDaysEntry":     "(context.Context, InsertReplaceDaysEntryParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	"InsertShiftLogChild":        "(context.Context, InsertShiftLogChildParams{TenantID uuid.UUID; ParentID *uuid.UUID; Kind string; LocationID uuid.UUID; DepartmentID *uuid.UUID; ShiftID *uuid.UUID; CreatedBy uuid.UUID}) (error)",
+	"InsertPlannedShift":         "(context.Context, InsertPlannedShiftParams{TenantID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time; CreatedBy uuid.UUID}) (uuid.UUID, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1321,12 +1333,14 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// calls a definer.
 	// 37 -> 38 on 2026-12-14 (M17-51, migration 00135): db/queries/managerlinks.sql, the owner's link screen
 	// (the row's lock, the one link writer, the screen's reads, the band's count); none calls a definer.
-	if files != 38 {
-		t.Fatalf("read %d .sql file(s) under db/queries; THIRTY-EIGHT were there when this was "+
-			"pinned (2026-12-14; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
+	// 38 -> 39 on 2026-12-20 (M17-14, migrations 00142-00143): db/queries/shifts.sql, the shift plan's write path
+	// and its live reads over planned_shifts, shift_log, employees, locations and departments; none calls a definer.
+	if files != 39 {
+		t.Fatalf("read %d .sql file(s) under db/queries; THIRTY-NINE were there when this was "+
+			"pinned (2026-12-20; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
-			"adminscopes.sql, employeecard.sql and adminpreferences.sql)", files)
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql and shifts.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1531,15 +1545,18 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// request's view, its unit history and activity, the rename's lock and write, the new person's hire and position,
 	// the directory's two counts and the own-card link read -- over the caller's own business's rows; none calls a
 	// definer.
-	if named != 381 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; THREE HUNDRED AND EIGHTY-ONE were "+
+	// 381 -> 388 on 2026-12-20 (M17-14, migrations 00142-00143): shifts.sql's seven -- the person's shift-plan lock,
+	// the unit pair read, the person x day and unit x week live reads, the parent and child log entries and the
+	// planned row's insert -- each over the caller's own business's rows; none calls a definer.
+	if named != 388 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; THREE HUNDRED AND EIGHTY-EIGHT were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
 			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries, + M17-04's person unit history, its decision banner read, its branch plaque rows and its branch chip reads, + M17-07's unarchive write, + M17-06's nine card "+
-			"and directory queries). "+
+			"and directory queries, + M17-14's seven shift plan queries). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {

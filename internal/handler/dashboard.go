@@ -233,6 +233,9 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		r.Post(employeeCardPersonalHref, a.employeeCardPersonal)
 		r.Post(employeeCardPayHref, a.employeeCardPay)
 		r.Post(employeeListsHref, a.employeeListsSave)
+		// M17-14: the shift plan's one write (a replace of a person's days at one unit) -- scoped, checked inside the
+		// write's transaction, and stopped by a suspension (ADR 0025 §3's exception list is not widened).
+		r.Post(shiftDaysHref, a.shiftDaysSave)
 		// 🔴 THE ADDRESS CHANGE (M10 EM-6). Here for the ordinary reason — the Origin
 		// check must run AHEAD of the resolver — and owner-only inside the handler.
 		r.Post(employeeEmailHref, a.employeeEmail)

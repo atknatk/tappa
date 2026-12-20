@@ -110,6 +110,15 @@ internal/domain/shiftplan/  vardiya planının saf aritmetiği (M17-13, ADR 0052
                       `{h} h {m} m` yazıcıları. Saf: yalnız stdlib + `workweek` (`go list -deps` testi), float yok (kaynak
                       taraması); birimi `[16]byte` anahtar (`tenant.Unit.Key()`) olarak alır, `tenant`'ı import etmez. DB'li
                       yazma yolu M17-14'ün ayrı paketindedir.
+internal/domain/shifts/  vardiya planının tek yazma yolu (M17-14, ADR 0052): replace-day — bir kişinin bir birimdeki 1–7 gününü
+                      (tek ISO haftası) 0–8 dilimle tek işlemde yeniden yazar; tek satırlık işlemler tek tarihli replace-day'dir.
+                      Sıra: sınır → `Actor.Mark` → kişinin `'shift-plan:'` ad alanlı kilidi (dokunuşun kilidinden ayrı) → kapsam
+                      yazma içinde (`ActShiftPlan`; kapsam dışı birim = var olmayan birim) ve birim çifti `departments`'tan → kişi
+                      (arşivli değil, istihdam penceresi) → plan kilidi (Go kapısı; 00142 INSERT ve 00143 commit kemerinin reddi
+                      aynı `ErrWeekLocked`) → kendi dilimleri → çapraz birim çakışması (`shiftplan.Clash`; 409 cümlesi Q85 (a)) →
+                      ebeveyn + `removed`/`created` çocukları. Bütün tarihler yazmadan önce denetlenir; hiçbir şey UPDATE/DELETE
+                      edilmez. Canlı okumalar (birim × hafta, kişi × gün) `db/queries/shifts.sql`'dedir. Panel ucu
+                      `internal/handler/shiftwrite.go` (kapsamlı sınıf, askıda reddedilir).
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
