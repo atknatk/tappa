@@ -928,8 +928,13 @@ func TestShiftPlan00142_ATemplateIsDeletedOnce(t *testing.T) {
 // --------------------------------------------------- the live read's shape --
 
 // plannedShiftWriters are the db/queries statements that may name planned_shifts in FROM or JOIN without the
-// removal anti-join, each with why. Empty: this card writes no query (M17-14 writes the first).
-var plannedShiftWriters = map[string]string{}
+// removal anti-join, each with why.
+var plannedShiftWriters = map[string]string{
+	// M17-16: the shift log reads history. A 'removed' child names a row that is no longer live -- the very row the
+	// log exists to show -- so this read must NOT skip removed rows. It is a log, never a plan read: nothing counts
+	// from it.
+	"ListShiftLogChildren": "the shift log reads history: a removed child's row is the row it names",
+}
 
 var (
 	planLineComment  = regexp.MustCompile(`--[^\n]*`)

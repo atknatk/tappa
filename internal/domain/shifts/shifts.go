@@ -76,14 +76,20 @@ type Service struct {
 	// beforeWrite, when set, runs inside the write's transaction after every check and before the first INSERT --
 	// a test's window, with the person's shift-plan lock held. nil in production.
 	beforeWrite func(ctx context.Context)
+	// labels is the grid's day-label reader (WithLabels; M17-23 binds it). nil: the grid draws no label.
+	labels Labels
 }
 
 // New wires the service. A nil database is refused.
-func New(data Database) (*Service, error) {
+func New(data Database, opts ...Option) (*Service, error) {
 	if data == nil {
 		return nil, errors.New("shifts: nil database")
 	}
-	return &Service{data: data, now: time.Now}, nil
+	s := &Service{data: data, now: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
+	return s, nil
 }
 
 // The refusals. Each is a sentinel the panel maps to its status and sentence; the ones that carry a fact (a date, a

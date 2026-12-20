@@ -103,6 +103,8 @@ func routeScopes() map[string]scopeClass {
 		reportsCSVHref,                      // the hours export
 		manualEntryHref,                     // the manual record's form (one person)
 		employeeCardHref,                    // the person card (M17-06): a person of the view
+		mustSectionHref(pages.TabShifts),    // the Shifts page (M17-16): a unit of the scope, asked of the matrix
+		shiftsLogHref,                       // the shift log (M17-16): the scope's entries, filtered in the statement
 	)
 	add(scopeHeadOffice, get,
 		mustSectionHref(pages.TabPolicies), // the rulebook (business-wide)
@@ -136,6 +138,7 @@ func routeScopes() map[string]scopeClass {
 		manualRecordHref,     // the manual record ('flag' for a branch manager)
 		panelBranchHref,      // choosing one's branch in the header (a preference, inside the scope)
 		shiftDaysHref,        // a person's days at one unit (M17-14): the unit's venue in scope, inside the write
+		shiftsUnitHref,       // the Shifts page's unit (M17-16): a preference, the unit in scope
 	)
 	add(scopeHeadOffice, post,
 		employeeDeactivateHref, employeeUnarchiveHref, employeeMoveHref, employeeEmailHref, employeeExternalRefHref,
@@ -167,6 +170,7 @@ func routeScopes() map[string]scopeClass {
 		accountUnlinkHref, accountUndoHref, accountLinkBusinessesHref, accountLinkBusinessesConfirmHref,
 		accountEmailHref, accountEmailConfirmHref,
 		adminSwitchHref,
+		shiftsColumnsHref, // the Shifts page's columns (M17-16): one's own display preference, head office's menu
 	)
 	return out
 }

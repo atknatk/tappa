@@ -1,0 +1,633 @@
+package shifts
+
+// grid.go -- THE SHIFTS PAGE'S READS (M17-16; docs/plan/m17-ik.md M17-16, PAGES §A.2-§A.6, HR-REF §2.3, §2.7): the
+// units the picker offers, one unit's week as the grid draws it, and the plan's log.
+//
+// THE SCOPE. The picker's units and the log's entries are filtered by the request's view INSIDE their statements
+// (ListShiftUnitsInView, ListShiftLogEntries, ListShiftLogChildren, ListShiftLogWriters). The grid is read only for a
+// unit the caller has already allowed (permission.Decide(ActShiftRead) on the unit's venue, the handler's first
+// step); the view it is handed decides only what is drawn of a VISITOR whose home is outside it -- the name, the code
+// and the home unit's name, never the position or a link to the person's card (permission.LimitedFields' three
+// fields, HR-REF §1.2.11).
+//
+// THE ROWS ARE THE SERVER'S (HR-REF §2.3): the home staff is the dated unit history on the week's Monday (M17-08)
+// intersected with the week's employment window (workweek.Employment.Employed -- employment dates, not "active",
+// HR-REF §2.12/12); the visitors are the other people with a live row in this unit that week. Order: full_name, then
+// id. A person's profile venue never decides membership (HR-REF §2.12/2).
+//
+// THE FIXED COLUMN IS THE UNIT'S SHARE (the card's hand-over from M17-13, chosen explicitly): UnitShare.Fixed -- the
+// part of the person's weekly budget that lands on THIS unit, home first (shiftplan.Allocate) -- never
+// Allocation.Budget, the person's whole obligation. A unit's row then always reads Planned = Fixed + Overtime, a
+// footer's Fixed total is the unit's, and PA-04's two units read 1080 / 0 and 1800 / 180. Overtime is
+// UnitShare.Overtime. A person with no contract has no Fixed and no Overtime ("—", PAGES §A.14/9) and adds nothing to
+// either footer total.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/domain/shiftplan"
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/internal/store"
+)
+
+// Option configures the service.
+type Option func(*Service)
+
+// WithLabels gives the grid its day labels (M17-23 binds the leave reader). Without it the grid draws no label.
+func WithLabels(l Labels) Option {
+	return func(s *Service) {
+		if l != nil {
+			s.labels = l
+		}
+	}
+}
+
+// LabelKind is one of the six day labels the grid draws as a badge (PAGES §A.4; Ç4: the label is the leave
+// record's planned state, M17-20...M17-23).
+type LabelKind string
+
+// The six labels.
+const (
+	LabelWeeklyOff LabelKind = "weekly_off"
+	LabelAnnual    LabelKind = "annual"
+	LabelUnpaid    LabelKind = "unpaid"
+	LabelDayOff    LabelKind = "day_off"
+	LabelSick      LabelKind = "sick"
+	LabelMaternity LabelKind = "maternity"
+)
+
+// LabelKinds is the closed set, in the order the badges are listed.
+func LabelKinds() []LabelKind {
+	return []LabelKind{LabelWeeklyOff, LabelAnnual, LabelUnpaid, LabelDayOff, LabelSick, LabelMaternity}
+}
+
+// Known reports whether k is one of the six.
+func (k LabelKind) Known() bool { return slices.Contains(LabelKinds(), k) }
+
+// DayLabel is one label of one of a person's days, as M17-23's reader answers it: the kind the badge draws, and the
+// class the arithmetic reads (the leave type's own field, M17-20 -- shiftplan knows only the two classes).
+type DayLabel struct {
+	EmployeeID uuid.UUID
+	Day        workweek.Date
+	Kind       LabelKind
+	Class      shiftplan.MarkClass
+	// Annual reports that the label is the annual leave type (shiftplan.Mark.Annual).
+	Annual bool
+}
+
+// Labels is the consumer side of M17-23's label read (CLAUDE.md §7: the interface is the consumer's). Until M17-23
+// binds it the service has none and the grid draws no label; a template test draws with a fake.
+type Labels interface {
+	DayLabels(ctx context.Context, tenantID uuid.UUID, people []uuid.UUID, days workweek.Range) ([]DayLabel, error)
+}
+
+// GridUnit is a unit the picker offers: the pair and its names.
+type GridUnit struct {
+	Unit
+	Venue string
+	// Department is "" for a venue's own unit.
+	Department string
+}
+
+// ID is the unit's own row id -- the department when there is one, else the venue (Unit.Key): the Shifts page's
+// ?unit= value. A venue id and a department id are rows of two tables and never one value.
+func (u GridUnit) ID() uuid.UUID { return uuid.UUID(u.Key()) }
+
+// Name is the unit as the page names it: "Venue" or "Venue · Department".
+func (u GridUnit) Name() string {
+	if u.Department == "" {
+		return u.Venue
+	}
+	return u.Venue + " · " + u.Department
+}
+
+// Units is the picker's list: the business's units the view shows, ListPanelUnits' order, filtered in the statement.
+func (s *Service) Units(ctx context.Context, tenantID uuid.UUID, view permission.View) ([]GridUnit, error) {
+	if tenantID == uuid.Nil {
+		return nil, ErrInvalid
+	}
+	var out []GridUnit
+	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := store.New(tx).ListShiftUnitsInView(ctx, store.ListShiftUnitsInViewParams{
+			TenantID: tenantID, ScopeAll: view.All(), ScopeLocations: view.Locations(),
+		})
+		if err != nil {
+			return err
+		}
+		out = make([]GridUnit, 0, len(rows))
+		for _, r := range rows {
+			u := GridUnit{Unit: Unit{LocationID: r.LocationID, DepartmentID: r.DepartmentID}, Venue: r.LocationName}
+			if r.DepartmentName != nil {
+				u.Department = *r.DepartmentName
+			}
+			out = append(out, u)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("shifts: read the units in view: %w", err)
+	}
+	return out, nil
+}
+
+// GridQuery is one unit's week as a request asks for it.
+type GridQuery struct {
+	TenantID uuid.UUID
+	Unit     Unit
+	Week     workweek.Week
+	// View is the request's view: a visitor whose home venue it does not show is drawn with the three limited fields.
+	View permission.View
+	// CardView is the view the person card's own route reads (the header's branch for a branch manager, M17-04):
+	// a row links the card only when its profile venue is in it, so the link never opens a 404.
+	CardView permission.View
+	// Split computes Fixed and Overtime (head office's grid; PAGES §A.10): it reads the drawn people's live rows at
+	// every unit. False reads no other unit's row.
+	Split bool
+	// Divisor is the business's leave divisor (Ç7); below 1 it is workweek.DefaultLeaveDivisor.
+	Divisor int
+}
+
+// GridDay is one cell.
+type GridDay struct {
+	Date workweek.Date
+	// Label is the day's label ("" none). A labelled cell draws the badge alone (PAGES §A.4).
+	Label LabelKind
+	// Shifts are the unit's live slices of the day, by start; a night slice is on the day it starts.
+	Shifts []shiftplan.Shift
+	// Minutes is the day's planned minutes in this unit.
+	Minutes int64
+}
+
+// GridPerson is one row.
+type GridPerson struct {
+	ID   uuid.UUID
+	Name string
+	Code string
+	// Position is "" when the person has none -- or when Limited.
+	Position string
+	// Visitor: the person's home unit that week is not this unit; HomeUnit names it ("" when the person has none, K-14).
+	Visitor  bool
+	HomeUnit string
+	// Limited: a visitor whose home venue is outside the view -- name, code and home unit alone, no card link.
+	Limited bool
+	// CardInView: the person's card opens for this view (its own scope reads the profile venue, M17-04).
+	CardInView bool
+	Days       [7]GridDay
+	// Planned is the unit's planned minutes of the week; Shifts its live slices.
+	Planned int64
+	Shifts  int
+	// Contract: the person has a weekly contract. Fixed and Overtime are this unit's share (Split only).
+	Contract        bool
+	Fixed, Overtime int64
+}
+
+// Grid is one unit's week.
+type Grid struct {
+	Unit GridUnit
+	Week workweek.Week
+	// Locked: the week's plan has locked (its Monday has begun in the business's zone, the server's clock);
+	// NextLocked the next week's -- "Copy to next" measures the next week's lock (HR-REF §2.5).
+	Locked, NextLocked bool
+	People             []GridPerson
+	Footer             shiftplan.Footer
+	// DayMinutes is the per-day total row.
+	DayMinutes [7]int64
+	// FixedMinutes and OvertimeMinutes are the footer's totals of the contract split (Split only).
+	FixedMinutes, OvertimeMinutes int64
+	// Split is the query's: the Fixed and Overtime figures were computed.
+	Split bool
+}
+
+// Grid reads one unit's week. The caller has already allowed the unit (the package comment); u names the unit as the
+// picker's list did.
+func (s *Service) Grid(ctx context.Context, q GridQuery, u GridUnit) (Grid, error) {
+	if q.TenantID == uuid.Nil || q.Unit.LocationID == uuid.Nil || !q.Week.Monday().Valid() || !u.Is(q.Unit) {
+		return Grid{}, ErrInvalid
+	}
+	g := Grid{Unit: u, Week: q.Week, Split: q.Split}
+	key := q.Unit.Key()
+	err := s.data.WithTenant(ctx, q.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		db := store.New(tx)
+		clock, err := db.GetTenantClock(ctx, q.TenantID)
+		if err != nil {
+			return fmt.Errorf("read the business's zone: %w", err)
+		}
+		zone, err := time.LoadLocation(clock.Timezone)
+		if err != nil {
+			return fmt.Errorf("load the business's zone: %w", err)
+		}
+		now := s.now()
+		g.Locked, g.NextLocked = q.Week.Locked(now, zone), q.Week.Next().Locked(now, zone)
+
+		homes, err := homeUnits(ctx, db, q.TenantID, q.Week.Monday())
+		if err != nil {
+			return err
+		}
+		rows, err := db.ListLiveUnitShiftsInWeek(ctx, store.ListLiveUnitShiftsInWeekParams{
+			TenantID: q.TenantID, LocationID: q.Unit.LocationID, DepartmentID: q.Unit.DepartmentID,
+			Monday: pgDay(q.Week.Monday()), Sunday: pgDay(q.Week.Sunday()),
+		})
+		if err != nil {
+			return fmt.Errorf("read the unit's week: %w", err)
+		}
+		withRows := map[uuid.UUID]bool{}
+		for _, r := range rows {
+			withRows[r.EmployeeID] = true
+		}
+		var ids []uuid.UUID
+		for id, h := range homes {
+			if h.Is(q.Unit) {
+				ids = append(ids, id)
+			}
+		}
+		for id := range withRows {
+			if h, ok := homes[id]; !ok || !h.Is(q.Unit) {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		people, err := db.ListShiftGridPeople(ctx, store.ListShiftGridPeopleParams{TenantID: q.TenantID, Ids: ids})
+		if err != nil {
+			return fmt.Errorf("read the grid's people: %w", err)
+		}
+		names, err := unitNames(ctx, db, q.TenantID)
+		if err != nil {
+			return err
+		}
+		drawn := make([]store.ListShiftGridPeopleRow, 0, len(people))
+		for _, p := range people {
+			h, hasHome := homes[p.ID]
+			home := hasHome && h.Is(q.Unit)
+			employment := workweek.Employment{Hire: dateOf(p.HireDate), Termination: dateOf(p.TerminationDate)}
+			// The home staff is the dated unit INTERSECTED with the week's employment window; a person with a live
+			// row in the unit is drawn whatever the window says (the write refuses a day outside it, M17-14).
+			if home && !withRows[p.ID] && !employment.Employed(q.Week) {
+				continue
+			}
+			drawn = append(drawn, p)
+		}
+		var labels []DayLabel
+		if s.labels != nil && len(drawn) > 0 {
+			drawnIDs := make([]uuid.UUID, 0, len(drawn))
+			for _, p := range drawn {
+				drawnIDs = append(drawnIDs, p.ID)
+			}
+			if labels, err = s.labels.DayLabels(ctx, q.TenantID, drawnIDs, q.Week.Range()); err != nil {
+				return fmt.Errorf("read the day labels: %w", err)
+			}
+		}
+		var week map[uuid.UUID][]shiftplan.Planned
+		if q.Split && len(drawn) > 0 {
+			if week, err = peopleWeek(ctx, db, q.TenantID, drawn, q.Week); err != nil {
+				return err
+			}
+		}
+		g.People, err = gridRows(q, key, drawn, homes, names, rows, labels, week)
+		return err
+	})
+	if err != nil {
+		return Grid{}, fmt.Errorf("shifts: read the grid: %w", err)
+	}
+	units := make([]shiftplan.UnitWeek, 0, len(g.People))
+	for _, p := range g.People {
+		units = append(units, shiftplan.UnitWeek{Unit: key, PlannedMinutes: p.Planned, Shifts: p.Shifts})
+		for i, d := range p.Days {
+			g.DayMinutes[i] += d.Minutes
+		}
+		if q.Split && p.Contract {
+			g.FixedMinutes += p.Fixed
+			g.OvertimeMinutes += p.Overtime
+		}
+	}
+	g.Footer = shiftplan.FooterOf(units)
+	return g, nil
+}
+
+// gridRows builds the rows over values already read: the drawn people in the statement's order, each with its seven
+// cells, its unit figures and -- when q.Split -- its contract split.
+func gridRows(q GridQuery, key [16]byte, drawn []store.ListShiftGridPeopleRow, homes map[uuid.UUID]Unit,
+	names map[[16]byte]string, rows []store.ListLiveUnitShiftsInWeekRow, labels []DayLabel,
+	week map[uuid.UUID][]shiftplan.Planned) ([]GridPerson, error) {
+	days := q.Week.Days()
+	index := map[workweek.Date]int{}
+	for i, d := range days {
+		index[d] = i
+	}
+	byPerson := map[uuid.UUID][]shiftplan.Planned{}
+	for _, r := range rows {
+		sh, err := shiftOf(r.StartTime, r.EndTime)
+		if err != nil {
+			return nil, fmt.Errorf("read the unit's week: %w", err)
+		}
+		byPerson[r.EmployeeID] = append(byPerson[r.EmployeeID], shiftplan.Planned{Day: dateOf(r.WorkDate), Shift: sh, Unit: key})
+	}
+	labelled := map[uuid.UUID][]DayLabel{}
+	for _, l := range labels {
+		labelled[l.EmployeeID] = append(labelled[l.EmployeeID], l)
+	}
+	out := make([]GridPerson, 0, len(drawn))
+	for _, p := range drawn {
+		h, hasHome := homes[p.ID]
+		gp := GridPerson{ID: p.ID, Name: p.FullName, Visitor: !hasHome || !h.Is(q.Unit)}
+		if p.EmployeeCode != nil {
+			gp.Code = *p.EmployeeCode
+		}
+		if gp.Visitor && hasHome {
+			gp.HomeUnit = names[h.Key()]
+		}
+		gp.Limited = gp.Visitor && (!hasHome || !q.View.Shows(h.LocationID))
+		if !gp.Limited {
+			if p.PositionName != nil {
+				gp.Position = *p.PositionName
+			}
+			gp.CardInView = p.LocationID != nil && q.CardView.Shows(*p.LocationID)
+		}
+		for i, d := range days {
+			gp.Days[i].Date = d
+		}
+		var marks []shiftplan.Mark
+		for _, l := range labelled[p.ID] {
+			i, ok := index[l.Day]
+			if !ok || !l.Kind.Known() {
+				continue
+			}
+			gp.Days[i].Label = l.Kind
+			marks = append(marks, shiftplan.Mark{Day: l.Day, Class: l.Class, Annual: l.Annual})
+		}
+		mine := byPerson[p.ID]
+		for _, sl := range mine {
+			i, ok := index[sl.Day]
+			if !ok {
+				return nil, errors.New("shifts: read the unit's week: a row outside the week")
+			}
+			gp.Days[i].Shifts = append(gp.Days[i].Shifts, sl.Shift)
+			gp.Days[i].Minutes += sl.Minutes()
+		}
+		planned, err := shiftplan.PlannedDays(mine, nil, q.Week.Range())
+		if err != nil {
+			return nil, fmt.Errorf("lay out the unit's days: %w", err)
+		}
+		uw := shiftplan.Summarize(planned).Of(key)
+		gp.Planned, gp.Shifts = uw.PlannedMinutes, uw.Shifts
+		contract, err := contractOf(p.FixedHours, p.StandardHoursPerDay)
+		if err != nil {
+			return nil, err
+		}
+		gp.Contract = contract.Weekly > 0
+		if q.Split && gp.Contract {
+			all, err := shiftplan.PlannedDays(week[p.ID], marks, q.Week.Range())
+			if err != nil {
+				return nil, fmt.Errorf("lay out the person's week: %w", err)
+			}
+			var home [16]byte
+			if hasHome {
+				home = h.Key()
+			}
+			a := shiftplan.Allocate(contract, q.Divisor, home, shiftplan.Summarize(all))
+			for _, share := range a.Units {
+				if share.Unit == key {
+					gp.Fixed, gp.Overtime = share.Fixed, share.Overtime
+				}
+			}
+		}
+		out = append(out, gp)
+	}
+	return out, nil
+}
+
+// homeUnits is every person's dated unit on monday, read in the grid's own transaction and resolved by M17-08's one
+// resolver over rows (tenant.ResolveUnits -- the rule Staff.WeekUnits applies; read here so the rows and the plan are
+// one snapshot).
+func homeUnits(ctx context.Context, db *store.Queries, tenantID uuid.UUID, monday workweek.Date) (map[uuid.UUID]Unit, error) {
+	rows, err := db.ListEmployeeUnitAssignmentsUpTo(ctx, store.ListEmployeeUnitAssignmentsUpToParams{TenantID: tenantID, AsOf: pgDay(monday)})
+	if err != nil {
+		return nil, fmt.Errorf("read the unit history: %w", err)
+	}
+	history := make([]tenant.UnitAssignment, 0, len(rows))
+	for _, r := range rows {
+		history = append(history, tenant.UnitAssignment{ID: r.ID, EmployeeID: r.EmployeeID,
+			Unit: tenant.Unit{LocationID: r.LocationID, DepartmentID: r.DepartmentID}, EffectiveFrom: dateOf(r.EffectiveFrom),
+			CreatedAt: r.CreatedAt})
+	}
+	resolved := tenant.ResolveUnits(history, monday)
+	out := make(map[uuid.UUID]Unit, len(resolved))
+	for id, a := range resolved {
+		out[id] = Unit{LocationID: a.LocationID, DepartmentID: a.DepartmentID}
+	}
+	return out, nil
+}
+
+// unitNames names every unit of the business by its key: a visitor's home unit is drawn by name even when it is
+// outside the view (one of the three limited fields). ListPanelUnits is the unfiltered list; nothing else of it is
+// drawn.
+func unitNames(ctx context.Context, db *store.Queries, tenantID uuid.UUID) (map[[16]byte]string, error) {
+	rows, err := db.ListPanelUnits(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("read the unit names: %w", err)
+	}
+	out := make(map[[16]byte]string, len(rows))
+	for _, r := range rows {
+		u := GridUnit{Unit: Unit{LocationID: r.LocationID, DepartmentID: r.DepartmentID}, Venue: r.LocationName}
+		if r.DepartmentName != nil {
+			u.Department = *r.DepartmentName
+		}
+		out[u.Key()] = u.Name()
+	}
+	return out, nil
+}
+
+// peopleWeek is the drawn people's live rows of the week at every unit, keyed by person: the split's input.
+func peopleWeek(ctx context.Context, db *store.Queries, tenantID uuid.UUID, drawn []store.ListShiftGridPeopleRow, w workweek.Week) (map[uuid.UUID][]shiftplan.Planned, error) {
+	ids := make([]uuid.UUID, 0, len(drawn))
+	for _, p := range drawn {
+		ids = append(ids, p.ID)
+	}
+	rows, err := db.ListLivePeopleShiftsInWeek(ctx, store.ListLivePeopleShiftsInWeekParams{
+		TenantID: tenantID, EmployeeIds: ids, Monday: pgDay(w.Monday()), Sunday: pgDay(w.Sunday()),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the people's week: %w", err)
+	}
+	out := map[uuid.UUID][]shiftplan.Planned{}
+	for _, r := range rows {
+		sh, err := shiftOf(r.StartTime, r.EndTime)
+		if err != nil {
+			return nil, fmt.Errorf("read the people's week: %w", err)
+		}
+		u := Unit{LocationID: r.LocationID, DepartmentID: r.DepartmentID}
+		out[r.EmployeeID] = append(out[r.EmployeeID], shiftplan.Planned{Day: dateOf(r.WorkDate), Shift: sh, Unit: u.Key()})
+	}
+	return out, nil
+}
+
+// errNotAContract: a stored contract value the arithmetic cannot read (00124 holds it to numeric; a value that is not
+// one is a defect, never a zero contract).
+var errNotAContract = errors.New("shifts: a contract value is not a number of hours")
+
+// contractOf reads the two contract columns (numeric::text) without a float.
+func contractOf(weekly, day string) (workweek.Contract, error) {
+	var c workweek.Contract
+	var err error
+	if c.Weekly, err = workweek.ParseCentiHours(weekly); err != nil {
+		return workweek.Contract{}, errNotAContract
+	}
+	if day != "" {
+		if c.StandardDay, err = workweek.ParseCentiHours(day); err != nil {
+			return workweek.Contract{}, errNotAContract
+		}
+	}
+	return c, nil
+}
+
+// LogLimit is how many parent entries the log shows by default (HR-REF §2.11: the last 100).
+const LogLimit = 100
+
+// The log's parent kinds (00142's shift_log_kind_known): the "Type" filter's closed set.
+const (
+	LogReplaceDays   = "replace_days"
+	LogCopyWeek      = "copy_week"
+	LogApplyTemplate = "apply_template"
+)
+
+// LogKinds is the closed set of parent kinds.
+func LogKinds() []string { return []string{LogReplaceDays, LogCopyWeek, LogApplyTemplate} }
+
+// LogFilter is the log view's filters (HR-REF §2.11): the range [From, Until), the writer and the kind.
+type LogFilter struct {
+	View        permission.View
+	From, Until time.Time
+	// Writer is nil for every writer.
+	Writer *uuid.UUID
+	// Kind is "" for every kind, else one of LogKinds.
+	Kind string
+}
+
+// LogChild is what one child names: the person, the day and the times.
+type LogChild struct {
+	Kind     string
+	Employee string
+	Day      workweek.Date
+	shiftplan.Shift
+}
+
+// LogEntry is one parent entry and its children.
+type LogEntry struct {
+	ID               uuid.UUID
+	Kind             string
+	Unit             string
+	Writer           string
+	At               time.Time
+	Created, Removed int
+	Children         []LogChild
+}
+
+// LogWriter is one choice of the "User" filter: a name, never an address.
+type LogWriter struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// Log reads the plan's log in the view: the newest LogLimit parent entries that pass the filter, their children, and
+// the writers the filter offers.
+func (s *Service) Log(ctx context.Context, tenantID uuid.UUID, f LogFilter) ([]LogEntry, []LogWriter, error) {
+	if tenantID == uuid.Nil || !f.Until.After(f.From) || (f.Kind != "" && !slices.Contains(LogKinds(), f.Kind)) ||
+		(f.Writer != nil && *f.Writer == uuid.Nil) {
+		return nil, nil, ErrInvalid
+	}
+	var entries []LogEntry
+	var writers []LogWriter
+	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		db := store.New(tx)
+		var kind *string
+		if f.Kind != "" {
+			kind = &f.Kind
+		}
+		rows, err := db.ListShiftLogEntries(ctx, store.ListShiftLogEntriesParams{
+			TenantID: tenantID, ScopeAll: f.View.All(), ScopeLocations: f.View.Locations(),
+			FromAt: f.From, UntilAt: f.Until, CreatedBy: f.Writer, Kind: kind, MaxEntries: LogLimit,
+		})
+		if err != nil {
+			return fmt.Errorf("read the entries: %w", err)
+		}
+		at := map[uuid.UUID]int{}
+		parents := make([]uuid.UUID, 0, len(rows))
+		for _, r := range rows {
+			u := GridUnit{Venue: r.LocationName}
+			if r.DepartmentName != nil {
+				u.Department = *r.DepartmentName
+			}
+			at[r.ID] = len(entries)
+			parents = append(parents, r.ID)
+			entries = append(entries, LogEntry{ID: r.ID, Kind: r.Kind, Unit: u.Name(), Writer: r.CreatedByName,
+				At: r.CreatedAt, Created: int(r.CreatedCount), Removed: int(r.RemovedCount)})
+		}
+		if len(parents) > 0 {
+			children, err := db.ListShiftLogChildren(ctx, store.ListShiftLogChildrenParams{
+				TenantID: tenantID, ParentIds: parents, ScopeAll: f.View.All(), ScopeLocations: f.View.Locations(),
+			})
+			if err != nil {
+				return fmt.Errorf("read the children: %w", err)
+			}
+			for _, c := range children {
+				if c.ParentID == nil {
+					continue
+				}
+				i, ok := at[*c.ParentID]
+				if !ok {
+					continue
+				}
+				sh, err := shiftOf(c.StartTime, c.EndTime)
+				if err != nil {
+					return fmt.Errorf("read the children: %w", err)
+				}
+				entries[i].Children = append(entries[i].Children, LogChild{Kind: c.Kind, Employee: c.EmployeeName, Day: dateOf(c.WorkDate), Shift: sh})
+			}
+		}
+		ws, err := db.ListShiftLogWriters(ctx, store.ListShiftLogWritersParams{
+			TenantID: tenantID, ScopeAll: f.View.All(), ScopeLocations: f.View.Locations(),
+		})
+		if err != nil {
+			return fmt.Errorf("read the writers: %w", err)
+		}
+		for _, w := range ws {
+			writers = append(writers, LogWriter{ID: w.ID, Name: w.FullName})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("shifts: read the log: %w", err)
+	}
+	return entries, writers, nil
+}
+
+// Today is the business's calendar day at the server's clock, and the business's zone: the page's "This Week", and
+// the log's default range.
+func (s *Service) Today(ctx context.Context, tenantID uuid.UUID) (workweek.Date, *time.Location, error) {
+	if tenantID == uuid.Nil {
+		return workweek.Date{}, nil, ErrInvalid
+	}
+	var zone *time.Location
+	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		clock, err := store.New(tx).GetTenantClock(ctx, tenantID)
+		if err != nil {
+			return err
+		}
+		zone, err = time.LoadLocation(clock.Timezone)
+		return err
+	})
+	if err != nil {
+		return workweek.Date{}, nil, fmt.Errorf("shifts: read the business's day: %w", err)
+	}
+	return workweek.DateIn(s.now(), zone), zone, nil
+}

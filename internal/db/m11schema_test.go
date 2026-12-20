@@ -1676,6 +1676,11 @@ var employeeLocationReaders = []string{
 	// (tenant.PersonInScopeTx's rule); a person with no home venue is in no branch's scope -- head office alone is told
 	// why they cannot be planned (K-14), a branch manager gets the one dateless answer.
 	"LockPlanPerson",
+	// M17-16: the Shifts grid's people return the profile venue for ONE question -- does the person card's own
+	// route open for the request's view (its scope reads that venue, M17-04)? A person with no home venue gets no
+	// card link (in no branch's view); their row is drawn all the same, because the grid's rows are the dated unit's
+	// (M17-08), never the profile venue's.
+	"ListShiftGridPeople",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees
@@ -1692,6 +1697,9 @@ var employeeLocationNonReaders = map[string]string{
 	// transactions row), never the employee's; employees is read for id and department_id, so a
 	// person with no home venue is filed the same (at the anchor's venue).
 	"InsertManualTransactionAtAnchor": "a.location_id, the claim's anchor's venue; employees is read for id and department_id",
+	// M17-16: the shift log's children -- c.location_id is the log entry's venue (shift_log's own column, the scope
+	// predicate's subject); employees is joined for full_name alone.
+	"ListShiftLogChildren": "c.location_id, the shift log entry's venue; employees is joined for full_name",
 }
 
 // TestEmployeeLocationReaders_Counted pins K-14's count: the statements of db/queries that

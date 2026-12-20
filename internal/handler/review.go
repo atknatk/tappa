@@ -710,6 +710,9 @@ func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup b
 		Brand:         a.panelBrand(r.Context(), id.TenantID()),
 		Business:      a.panelBusiness(id),
 		InGroup:       inGroup,
+		// The Shifts tab is drawn while the plan's reader is wired (M17-16): a panel without it draws the chrome
+		// as it was before M17-16, byte for byte.
+		Shifts: a.shiftGrid != nil,
 	}
 	// THE SUSPENSION STRIP (ADR 0025 §3) is built here for the reason the badge and the
 	// brand are: it sits in the chrome, so every section gets it from this one place.

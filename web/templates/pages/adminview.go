@@ -225,6 +225,9 @@ const (
 	// TabGroup is the holding this business is a live member of (GRP-1, ADR 0027's GRP-1 note): the
 	// group, its members and the partner staff's recent records, read only. Drawn only for a member.
 	TabGroup PanelTab = "group"
+	// TabShifts is one unit's weekly plan (M17-16, ADR 0052): the grid, its week and its log. Drawn only while the
+	// panel has the plan's reader (ShiftsOnly).
+	TabShifts PanelTab = "shifts"
 	// (M7-06's legal-texts section -- Tappa's own documents, drawn for an env
 	// allow-list of customer admins -- was removed in M10 OP-10 phase B: publishing
 	// moved to the platform operator's own surface, /operator/legal, ADR 0020 §7. The
@@ -298,6 +301,13 @@ type PanelSection struct {
 	// the owner's and head office's -- and a branch manager is answered 403 before the handler runs, so a tab would
 	// be "clickable but forbidden" (the OwnerOnly shape: what is drawn, not what is routed).
 	HeadOfficeOnly bool
+
+	// ShiftsOnly hides this section's TAB while the panel has no shift plan reader (M17-16) -- GroupOnly's shape:
+	// what is drawn, not what is routed. The route stays and answers "not available" without the reader. A chrome
+	// with the bit unset (PanelChrome.Shifts false) is byte for byte the chrome before M17-16, so every golden that
+	// holds a panel page rendered without the plan stays as it was; the tab's own bytes are held by the panel shell
+	// golden's Shifts entries (panelbrand_golden_test.go).
+	ShiftsOnly bool
 }
 
 // PanelSections is the panel's sections, in the order CLAUDE.md §9 and
@@ -356,6 +366,16 @@ var PanelSections = []PanelSection{
 		Short: "Rules", Icon: components.IconRules,
 		Blurb:          "The rules this business is allowed to change — shown beside the ones no business can.",
 		HeadOfficeOnly: true,
+	},
+	{
+		// 🔴 THE LAST ROW OF THE OPERATIONAL RUN (M17-16), AND THAT IS AN ARGUMENT: the plan is read during a shift,
+		// so it belongs to the run above -- and at the run's end it renumbers no row before it, so a chrome that draws
+		// it differs from one that does not by this row alone. It sits after Rules, which a branch manager is not
+		// drawn; the planning row is theirs too (ActShiftRead within the scope). In the More sheet on a phone.
+		Tab: TabShifts, Label: "Shifts", Href: "/admin/shifts", Task: "M17-16",
+		Short: "Shifts", Icon: components.IconShifts,
+		Blurb:      "A unit's week of planned shifts: who works which day, from when to when, and the hours it adds up to.",
+		ShiftsOnly: true,
 	},
 	{
 		// 🔴 IT COMES AFTER THE OPERATIONAL RUN, AND THE ORDER IS AN ARGUMENT RATHER THAN
@@ -469,6 +489,10 @@ type PanelChrome struct {
 	// BranchManager hides the HeadOfficeOnly tabs (M17-04): true for a manager whose mode is 'locations'. The zero
 	// value -- the owner, head office, a page with no signed-in member -- draws every tab as before.
 	BranchManager bool
+
+	// Shifts draws the Shifts tab (M17-16): true when the panel has the plan's reader. The zero value draws the chrome
+	// exactly as it was before M17-16.
+	Shifts bool
 
 	// THE SECTION'S OWN HEADING (M12-01). Every board of the redesign opens its page the same
 	// way -- a mono eyebrow line, a big title, sometimes a trail back to the parent page and a

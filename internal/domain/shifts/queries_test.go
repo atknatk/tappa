@@ -49,7 +49,10 @@ func TestShiftQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"LockPlanPerson", "GetShiftUnit", "ListLivePersonShiftsOnDays", "ListLiveUnitShiftsInWeek",
-		"InsertReplaceDaysEntry", "InsertShiftLogChild", "InsertPlannedShift"} {
+		"InsertReplaceDaysEntry", "InsertShiftLogChild", "InsertPlannedShift",
+		// M17-16: the Shifts page's reads.
+		"ListShiftUnitsInView", "ListShiftGridPeople", "ListLivePeopleShiftsInWeek", "ListShiftLogEntries",
+		"ListShiftLogChildren", "ListShiftLogWriters"} {
 		if !seen[want] {
 			t.Errorf("CONTROL: shifts.sql has no %s", want)
 		}

@@ -302,6 +302,12 @@ type AdminAuth struct {
 	// shifts is the shift plan's one write (M17-14, shiftwrite.go). Given by the ShiftPlan option; nil: the route
 	// answers 503 and writes nothing.
 	shifts panelShifts
+	// shiftGrid is the Shifts page's reads (M17-16, shifts.go). Given by the ShiftGrid option; nil: the tab is not
+	// drawn (PanelChrome.Shifts) and the page says the plan is not available.
+	shiftGrid panelShiftGrid
+	// columns is the members' column preferences (M17-10, M17-16's column menu). Given by the PanelColumns option;
+	// nil: the menu draws its defaults and a press writes nothing.
+	columns panelColumns
 	// routes is the scope inventory scopeGate reads: panelRouteScopes, the one table (nil reads it too). A test that
 	// mounts a probe route of its own classifies it on a copy (withProbeRoutes); product code never changes it.
 	routes map[string]scopeClass

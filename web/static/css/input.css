@@ -2289,6 +2289,49 @@
      with no script. A browser without :has() shows it always and the server clears it on probation -- the row
      never holds both. */
   .card-employment:has(#edit-employment-type option[value="probation"]:checked) .card-registration { @apply hidden; }
+
+  /* --- the Shifts page (M17-16; PAGES §A.2-§A.6) ---
+     The grid is a plan, not a record: it is a table, never a docket (the docket is a transaction record's). Worked
+     shifts, totals, buttons and the lock band are the palette's. The six label badges and the visitor tag are the
+     user's named exception (CLAUDE.md §9, Q86): their colours come from tailwind.config.js's HR label block, which
+     generates no utility, and only these rules read it. internal/brand's labels_test.go holds every pair to 4.5:1;
+     the visitor tag's ground is paper or the zebra row, porcelain at 50% over paper (both measured there). A badge
+     always writes its label's word: colour never carries the meaning alone (K4). */
+  .shift-toolbar { @apply flex flex-wrap items-end gap-3; }
+  .shift-band { @apply flex items-center gap-2 rounded-xl border border-saffron bg-saffron-lite px-4 py-3 text-sm text-ink; }
+  .shift-scroll { @apply overflow-x-auto rounded-[18px] border border-line bg-paper; }
+  .shift-grid { @apply w-full border-collapse bg-paper text-sm text-ink; }
+  .shift-grid th, .shift-grid td { @apply border-b border-line px-2 py-2 text-left align-top; }
+  .shift-grid thead th { @apply whitespace-nowrap font-mono text-[11px] font-normal uppercase tracking-[0.08em] text-ink/70; }
+  .shift-grid tfoot td, .shift-grid tfoot th { @apply font-mono text-xs text-ink; }
+  .shift-zebra { @apply bg-porcelain/50; }
+  .shift-who { @apply flex min-w-[11rem] items-start gap-2; }
+  .shift-initials {
+    @apply inline-flex h-8 w-8 flex-none items-center justify-center rounded-full border border-ink/40
+           font-mono text-[11px] font-bold text-ink;
+  }
+  .shift-sub { @apply font-mono text-[11px] text-ink/70; }
+  .shift-visitor { color: theme('hrLabel.visitor'); @apply font-mono text-[11px]; }
+  .shift-press {
+    @apply flex min-h-11 w-full min-w-[6.5rem] flex-col items-start gap-1 rounded-lg px-1 py-1 text-left
+           hover:bg-ink/5 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2
+           focus-visible:outline-ink;
+  }
+  .shift-still { @apply flex min-h-11 w-full min-w-[6.5rem] cursor-default flex-col items-start gap-1 px-1 py-1; }
+  .shift-chip { @apply inline-flex whitespace-nowrap rounded-full border border-tappa-green/40 bg-green-lite px-2 font-mono text-xs text-ink; }
+  .shift-day-total { @apply font-mono text-[11px] text-ink/70; }
+  .shift-none { @apply text-xs italic text-ink/70; }
+  .shift-num { @apply whitespace-nowrap font-mono text-xs; }
+  .shift-badge { @apply inline-flex whitespace-nowrap rounded-full px-2 py-0.5 font-display text-xs font-medium; }
+  .shift-badge--weekly-off { background-color: theme('hrLabel.weekly-off-bg'); color: theme('hrLabel.weekly-off-fg'); }
+  .shift-badge--annual { background-color: theme('hrLabel.annual-bg'); color: theme('hrLabel.annual-fg'); }
+  .shift-badge--unpaid { background-color: theme('hrLabel.unpaid-bg'); color: theme('hrLabel.unpaid-fg'); }
+  .shift-badge--day-off { background-color: theme('hrLabel.day-off-bg'); color: theme('hrLabel.day-off-fg'); }
+  .shift-badge--sick { background-color: theme('hrLabel.sick-bg'); color: theme('hrLabel.sick-fg'); }
+  .shift-badge--maternity { background-color: theme('hrLabel.maternity-bg'); color: theme('hrLabel.maternity-fg'); }
+  .shift-menu { @apply relative; }
+  .shift-menu-sheet { @apply mt-2 flex flex-col gap-2 rounded-xl border border-line bg-paper p-3; }
+  .shift-log-kids { @apply mt-2 flex flex-col gap-1 border-l-2 border-line pl-3 font-mono text-xs text-ink; }
 }
 
 /* =====================================================================

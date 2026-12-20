@@ -4079,6 +4079,38 @@ vardiya günlüğü.
 - **Ham sayım yanlıştır.** Footer'ın dilim sayısı yalnız canlı satırları sayar (M17-12).
 - **Sınırlı alanlar.** Ziyaretçinin ev birimi kapsam dışındaysa onun kişi kartına bağlantı çizilmez; kartı M17-04'ün kapsamı korur.
 
+
+> **Kart düzeltmesi (2026-12-21, yapıcı)**
+> - **Sekmenin kapısı.** Sekme `PanelSection.ShiftsOnly` + `PanelChrome.Shifts` ile (Group'un `GroupOnly` emsali) yalnız grid okuyucusu
+>   bağlıyken çizilir. Bu yüzden okuyucusuz kurulan her test kabuğu ve panel kabuğu golden'ı bayt bayt aynı kalır. Kabul kriterindeki
+>   *"golden yalnız bu sekme kadar değişir"* istisnasına gerek kalmadı. Fark `TestPanelChrome_TheShiftsTabIsTheOnlyDifference`'ta
+>   ölçülür: okuyucu bağlıyken kabuk yalnız bu sekmenin yan ve sayfa bağlantısı kadar değişir.
+> - **Sütun menüsü** `<details>` + onay kutularından oluşan bir formdur (POST `/admin/shifts/columns`). Betik yasağı yüzünden ARIA menü
+>   rolleri (ok tuşu gezintisi ister) taşımaz. Klavye: Tab, Space, Enter.
+> - **Çizilmeyen düğmeler.** *Apply template*, *Add Employee* ve *Copy to next* bu kartta çizilmedi: uçları M17-15 (kopyala, şablon)
+>   ve M17-17'nin (modal) işidir. Kilidin ipucu ve *Copy to next*'in sonraki hafta ölçümü o düğmelerle gelir; `Grid.NextLocked` hazırdır.
+>   Hücre düğmesi (`data-employee`, `data-day`) düzenleyiciyi M17-17'de açar.
+> - **Fixed = `UnitShare.Fixed`**, `Allocation.Budget` değil. Gerekçe: birimin satırı her zaman Planned = Fixed + Overtime okunur, ve
+>   PA-04 iki birimde 1080/0 ile 1800/180 verir. Footer'ın Fixed ve Overtime toplamları yalnız kontratlı kişileri toplar.
+> - **Seçici** üyeliğin kapsamıyla (`ViewAll` ya da `ViewOf(kapsam)`) süzülür, başlıktaki şube seçimiyle değil. Saklı birim yalnız
+>   matris bugün izin verirse sunulur (M17-10).
+> - **Kişi kartı bağlantısı** yalnız kişinin profil lokasyonu isteğin görünümündeyse çizilir: kartın kendi kapsamı profil lokasyonunu
+>   okur (M17-04). Ziyaretçinin ev birimi kapsam dışındaysa satır sınırlıdır: pozisyon ve bağlantı yoktur.
+> - **İzin günü böleni** varsayılandır (`workweek.DefaultLeaveDivisor`): işletme ayarı henüz yok (Ç7).
+> - **Günlük.** Varsayılan aralık 2000-01-01 → bugün (işletme diliminde) ve en yeni 100 girdidir. Görünüm üyeliğin kapsamıdır; bozuk
+>   süzgeç değeri yok sayılır ve uyarı verir. Kullanıcı süzgecinin seçenekleri yalnız görünümdeki girdilerin yazarlarıdır.
+> - **Hata** *"Failed to load shift schedule"* + *Retry*, 503 ile döner.
+> - **Etiket okuyucusu** `shifts.Labels` tüketici arayüzüdür (`shifts.WithLabels`). `cmd/tappa` henüz bir okuyucu bağlamaz; M17-23
+>   bağlar. O güne dek hücreler etiket çizmez. Şablon testi ve DB testi (PA-05) sahte okuyucuyla çizer.
+> - **Demo seed** bu kartta yazılmadı (adlandırılmış bedel): plan yazması `tappa_app` + aktör işareti ister (00142). Seed'in sahibe
+>   yazdırması M17-15'in kopyalama ucuyla birlikte gelir.
+> - **İK etiket renkleri** `tailwind.config.js`'in `colors` dışındaki `hrLabel` bloğundadır ve hiçbir yardımcı sınıf üretmez. Yalnız
+>   `input.css`'in `theme()` okumaları kullanır (`TestBrand_TheHRLabelExceptionStaysInItsSlots`). Dokuz tokenlık palet değişmedi
+>   (`TestPalette_TheGoCopyEqualsTailwindConfig`, `TestHRLabels_TheGoCopyEqualsTailwindConfig`). Ölçülen oranlar:
+>   - Weekly Off 13,35:1 · Annual 6,78:1 · Unpaid 6,68:1 · Day Off 6,59:1 · Sick 6,38:1 · Maternity 6,71:1.
+>   - Ziyaretçi `#B45309`: paper'da 4,93:1, zebra'da (porcelain/50) 4,63:1. Porcelain'de 4,36:1 ile geçmez; bu yüzden porcelain zemin
+>     olarak kullanılmaz, test bunu kontrol olarak tutar.
+
 ## M17-17 — Shift Edit ve Add Employee modalları; dar ekran görünümü
 
 - **Bağımlılık:** M17-16, M17-14, **M17-21** (kapı fonksiyonu), **M17-23** (etiket kolu). *"Başka şubeler"* bloğu Q85'i bekler.

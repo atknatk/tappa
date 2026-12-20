@@ -966,6 +966,9 @@ func run() error {
 		return err
 	}
 	panelOptions = append(panelOptions, handler.ShiftPlan(shiftPlan))
+	// THE SHIFTS PAGE (M17-16): the same service's reads, and the members' column preferences. No label reader yet:
+	// labels are leave records (Ç4) and M17-23 binds shifts.WithLabels.
+	panelOptions = append(panelOptions, handler.ShiftGrid(shiftPlan), handler.PanelColumns(panelPrefs))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, slog.Default())

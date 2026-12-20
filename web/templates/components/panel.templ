@@ -54,6 +54,7 @@ const (
 	IconAccount    = "account"
 	IconGroup      = "group"
 	IconDevelopers = "developers"
+	IconShifts     = "shifts"
 	IconMore       = "more"
 )
 
@@ -239,6 +240,10 @@ templ NavIcon(name, class string) {
 			case IconVenues:
 				<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"></path>
 				<circle cx="12" cy="9.5" r="2.5"></circle>
+			case IconShifts:
+				<rect x="3.5" y="5" width="17" height="15" rx="1.5"></rect>
+				<path d="M3.5 10h17M8 3v4M16 3v4"></path>
+				<path d="M8 14h3M13 14h3M8 17h3"></path>
 			case IconRoll:
 				<path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"></path>
 				<path d="M9 8h6M9 12h6"></path>

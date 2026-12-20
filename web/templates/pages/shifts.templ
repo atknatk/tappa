@@ -1,0 +1,346 @@
+package pages
+
+import "github.com/atknatk/tappa/web/templates/components"
+
+// The Shifts section (M17-16): the unit picker, the week's navigation, the grid of one unit's week and its footer.
+// The modals that edit a cell are M17-17's: an open cell is a keyboard-reachable button that carries the person and
+// the day, and nothing on this page runs a script (the panel's policy allows none here).
+templ AdminShifts(v ShiftsView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="flex min-w-0 flex-col gap-4">
+			if !v.Available {
+				@components.PanelEmpty("Shifts", "The shift plan is not available", components.PanelEmptyCTA{}) {
+					<p>This panel cannot read the plan right now. Nothing was changed.</p>
+				}
+			} else {
+				@shiftsToolbar(v)
+				if v.Failed {
+					@components.PanelNotice(components.ToneAlert, "Failed to load shift schedule") {
+						<p>Nothing was changed. <a class="hit-link font-medium text-ink underline" href={ templ.URL(v.RetryHref) }>Retry</a></p>
+					}
+				} else if !v.Selected {
+					@components.PanelEmpty("Shifts", "Select a unit", components.PanelEmptyCTA{}) {
+						<p>Choose a venue or a department in the unit list to see its week.</p>
+					}
+				} else {
+					if v.Locked {
+						<p class="shift-band" role="status"><span class="lock-mini" aria-hidden="true"></span>This week's plan is locked</p>
+					}
+					if len(v.Rows) == 0 {
+						@components.PanelEmpty(v.UnitName, "No employees in this unit", components.PanelEmptyCTA{}) {
+							<p>Nobody belongs to this unit in the week of { v.Week.Range }, and nobody from another unit is planned here.</p>
+						}
+					} else {
+						@shiftsGrid(v)
+					}
+				}
+				<p><a class="chip-link" href={ templ.URL(v.LogHref) }>Shift log</a></p>
+			}
+		</div>
+	}
+}
+
+// shiftsToolbar is the picker, the week's navigation and (head office) the column menu.
+templ shiftsToolbar(v ShiftsView) {
+	<div class="shift-toolbar">
+		<details class="shift-menu" open?={ v.Picker.Open }>
+			<summary class="chip-link">
+				if v.Selected {
+					{ v.UnitName }
+				} else {
+					Choose a unit
+				}
+			</summary>
+			<form method="post" action={ templ.URL(components.Bound(ctx, v.Picker.Action)) } class="shift-menu-sheet">
+				<input type="hidden" name="week" value={ v.Picker.Week }/>
+				<label class="lbl" for="shifts-unit">Unit</label>
+				<select id="shifts-unit" name="unit" class="filter-input">
+					if !v.Selected {
+						<option value="" selected>Choose a unit</option>
+					}
+					for _, g := range v.Picker.Groups {
+						<optgroup label={ g.Venue }>
+							for _, o := range g.Options {
+								<option value={ o.ID } selected?={ o.Selected }>{ o.Label }</option>
+							}
+						</optgroup>
+					}
+				</select>
+				<button type="submit" class="btn btn--primary rounded-xl">Show</button>
+			</form>
+		</details>
+		if v.Selected {
+			<nav class="flex flex-wrap items-center gap-2" aria-label="Week">
+				<a class="chip-link" href={ templ.URL(v.Week.PrevHref) } aria-label="Previous week">‹</a>
+				@shiftsWeekChip("Last Week", v.Week.LastHref, v.Week.IsLast)
+				@shiftsWeekChip("This Week", v.Week.ThisHref, v.Week.IsThis)
+				@shiftsWeekChip("Next Week", v.Week.NextHref, v.Week.IsNext)
+				<a class="chip-link" href={ templ.URL(v.Week.ForwardHref) } aria-label="Next week">›</a>
+				<p class="font-mono text-sm text-ink">
+					{ v.Week.Range }
+					if v.Locked {
+						{ " " }
+						<span class="lock-mini" aria-hidden="true"></span>
+						<span class="sr-only">(locked)</span>
+					}
+				</p>
+			</nav>
+			<form method="get" action={ templ.URL(v.Week.Action) } class="flex flex-wrap items-end gap-2">
+				<input type="hidden" name="unit" value={ v.Week.Unit }/>
+				<div class="flex flex-col gap-1">
+					<label class="lbl" for="shifts-week">Week of</label>
+					<input id="shifts-week" class="filter-input" type="date" name="week" value={ v.Week.Monday }/>
+				</div>
+				<button type="submit" class="btn btn--primary rounded-xl">Go</button>
+			</form>
+			if !v.BranchView {
+				<details class="shift-menu">
+					<summary class="chip-link">Columns</summary>
+					<form method="post" action={ templ.URL(components.Bound(ctx, v.Columns.Action)) } class="shift-menu-sheet">
+						<input type="hidden" name="unit" value={ v.Columns.Unit }/>
+						<input type="hidden" name="week" value={ v.Columns.Week }/>
+						<fieldset class="flex flex-col gap-1">
+							<legend class="lbl">Show columns</legend>
+							<p class="field-help">Planned Hours is always shown.</p>
+							<label class="flex min-h-11 items-center gap-2 text-sm text-ink">
+								<input type="checkbox" name="fixed_hours" value="on" class="min-h-11 w-11 accent-tappa-green" checked?={ v.ShowFixed }/>
+								Fixed Hours
+							</label>
+							<label class="flex min-h-11 items-center gap-2 text-sm text-ink">
+								<input type="checkbox" name="overtime" value="on" class="min-h-11 w-11 accent-tappa-green" checked?={ v.ShowOvertime }/>
+								Overtime
+							</label>
+						</fieldset>
+						<button type="submit" class="btn btn--primary rounded-xl">Save columns</button>
+					</form>
+				</details>
+			}
+		}
+	</div>
+}
+
+templ shiftsWeekChip(label, href string, current bool) {
+	if current {
+		<a class="chip-link chip-link--on" href={ templ.URL(href) } aria-current="page">{ label }</a>
+	} else {
+		<a class="chip-link" href={ templ.URL(href) }>{ label }</a>
+	}
+}
+
+// shiftsGrid is the unit's week: a person per row, a day per column, then the weekly columns and the footer.
+templ shiftsGrid(v ShiftsView) {
+	<div class="shift-scroll">
+		<table class="shift-grid">
+			<caption class="sr-only">Shift plan of { v.UnitName }, { v.Week.Range }</caption>
+			<thead>
+				<tr>
+					<th scope="col">Employee</th>
+					for _, d := range v.Days {
+						<th scope="col">{ d.Label }</th>
+					}
+					if v.BranchView {
+						<th scope="col">Sum</th>
+					} else {
+						<th scope="col">Planned Hours</th>
+						if v.ShowFixed {
+							<th scope="col">Fixed Hours</th>
+						}
+						if v.ShowOvertime {
+							<th scope="col">Overtime</th>
+						}
+					}
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range v.Rows {
+					<tr class={ templ.KV("shift-zebra", r.Zebra) }>
+						<th scope="row" class="font-normal">
+							@shiftsWho(r)
+						</th>
+						for _, c := range r.Cells {
+							<td>
+								@shiftsCell(r.ID, c)
+							</td>
+						}
+						<td class="shift-num">{ r.Planned }</td>
+						if !v.BranchView {
+							if v.ShowFixed {
+								<td class="shift-num">{ r.Fixed }</td>
+							}
+							if v.ShowOvertime {
+								<td class="shift-num">{ r.Overtime }</td>
+							}
+						}
+					</tr>
+				}
+			</tbody>
+			<tfoot>
+				<tr>
+					<th scope="row" class="font-normal">Day total</th>
+					for _, d := range v.Footer.Days {
+						<td class="shift-num">{ d }</td>
+					}
+					<td class="shift-num">{ v.Footer.Planned }</td>
+					if !v.BranchView {
+						if v.ShowFixed {
+							<td class="shift-num">{ v.Footer.Fixed }</td>
+						}
+						if v.ShowOvertime {
+							<td class="shift-num">{ v.Footer.Overtime }</td>
+						}
+					}
+				</tr>
+			</tfoot>
+		</table>
+	</div>
+	<p class="font-mono text-xs text-ink/70">{ v.Footer.Summary } · Avg per employee { v.Footer.Average }</p>
+}
+
+templ shiftsWho(r ShiftsRow) {
+	<div class="shift-who">
+		<span class="shift-initials" aria-hidden="true">{ r.Initials }</span>
+		<span class="flex min-w-0 flex-col">
+			if r.CardHref != "" {
+				<a class="hit-link font-display font-medium text-ink underline-offset-2 hover:underline" href={ templ.URL(r.CardHref) }>{ r.Name }</a>
+			} else {
+				<span class="font-display font-medium text-ink">{ r.Name }</span>
+			}
+			if r.Sub != "" {
+				<span class="shift-sub">{ r.Sub }</span>
+			}
+			if r.Visitor != "" {
+				<span class="shift-visitor">{ r.Visitor }</span>
+			}
+		</span>
+	</div>
+}
+
+// shiftsCell is one day: a button the keyboard reaches in an open week the member may plan, else plain text. Its
+// body is PAGES §A.4's priority -- the label's badge alone, else the slices and the day's total, else "Not planned".
+templ shiftsCell(employee string, c ShiftsCell) {
+	if c.Press {
+		<button type="button" class="shift-press" aria-label={ c.Name } data-employee={ employee } data-day={ c.ISO }>
+			@shiftsCellBody(c)
+		</button>
+	} else {
+		<div class="shift-still">
+			@shiftsCellBody(c)
+		</div>
+	}
+}
+
+templ shiftsCellBody(c ShiftsCell) {
+	if c.Label != "" {
+		<span class={ "shift-badge", shiftsBadgeClass(c.Label) }>{ c.LabelText }</span>
+	} else if len(c.Chips) > 0 {
+		for _, ch := range c.Chips {
+			<span class="shift-chip">{ ch }</span>
+		}
+		<span class="shift-day-total">{ c.Total }</span>
+	} else {
+		<span class="shift-none">Not planned</span>
+	}
+}
+
+// shiftsBadgeClass is a label's badge modifier. The names are written out here, in a scanned file, so the stylesheet
+// keeps exactly these six rules.
+func shiftsBadgeClass(kind string) string {
+	switch kind {
+	case "weekly_off":
+		return "shift-badge--weekly-off"
+	case "annual":
+		return "shift-badge--annual"
+	case "unpaid":
+		return "shift-badge--unpaid"
+	case "day_off":
+		return "shift-badge--day-off"
+	case "sick":
+		return "shift-badge--sick"
+	case "maternity":
+		return "shift-badge--maternity"
+	}
+	return ""
+}
+
+// The shift log (M17-16; HR-REF §2.2, §2.11): the plan's entries in the view, newest first, with the date range, the
+// writer and the kind as filters. A parent row opens its children.
+templ AdminShiftsLog(v ShiftsLogView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="flex min-w-0 flex-col gap-4">
+			if !v.Available {
+				@components.PanelEmpty("Shift log", "The shift plan is not available", components.PanelEmptyCTA{}) {
+					<p>This panel cannot read the log right now.</p>
+				}
+			} else {
+				<form method="get" action={ templ.URL(v.Action) } class="filter-bar rounded-[18px]" aria-label="Filter the shift log">
+					<div class="filter-field">
+						<label class="lbl" for="log-from">From</label>
+						<input id="log-from" class="filter-input" type="date" name="from" value={ v.From }/>
+					</div>
+					<div class="filter-field">
+						<label class="lbl" for="log-to">To</label>
+						<input id="log-to" class="filter-input" type="date" name="to" value={ v.To }/>
+					</div>
+					<div class="filter-field">
+						<label class="lbl" for="log-user">User</label>
+						<select id="log-user" class="filter-input" name="user">
+							<option value="">Everyone</option>
+							for _, o := range v.Writers {
+								<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+							}
+						</select>
+					</div>
+					<div class="filter-field">
+						<label class="lbl" for="log-kind">Type</label>
+						<select id="log-kind" class="filter-input" name="type">
+							<option value="">Every type</option>
+							for _, o := range v.Kinds {
+								<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+							}
+						</select>
+					</div>
+					<div class="filter-actions">
+						<button type="submit" class="btn btn--primary rounded-xl">Show</button>
+					</div>
+				</form>
+				if v.Invalid {
+					@components.PanelNotice(components.ToneWarn, "Check the filters") {
+						<p>A date or a choice could not be read. The log below is unfiltered.</p>
+					}
+				}
+				if v.Failed {
+					@components.PanelNotice(components.ToneAlert, "Failed to load the shift log") {
+						<p>Nothing was changed. <a class="hit-link font-medium text-ink underline" href={ templ.URL(v.RetryHref) }>Retry</a></p>
+					}
+				} else if len(v.Entries) == 0 {
+					@components.PanelEmpty("Shift log", "No entries", components.PanelEmptyCTA{}) {
+						<p>No change to the plan matches these filters.</p>
+					}
+				} else {
+					<p class="font-mono text-xs text-ink/70">{ v.Shown } shown, newest first. The log shows at most the last 100.</p>
+					<ul class="flex flex-col gap-2">
+						for _, e := range v.Entries {
+							<li class="panel-card min-w-0">
+								<details>
+									<summary class="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink">
+										<span class="font-mono text-xs">{ e.At }</span>
+										<span class="font-display font-medium">{ e.Kind }</span>
+										<span>{ e.Unit }</span>
+										<span class="text-ink/70">by { e.Writer }</span>
+										<span class="font-mono text-xs">{ e.Summary }</span>
+									</summary>
+									<ul class="shift-log-kids">
+										for _, c := range e.Children {
+											<li>{ c.Kind } · { c.Employee } · { c.Day } · { c.Times }</li>
+										}
+									</ul>
+								</details>
+							</li>
+						}
+					</ul>
+				}
+				<p><a class="chip-link" href={ templ.URL(v.BackHref) }>Back to the plan</a></p>
+			}
+		</div>
+	}
+}

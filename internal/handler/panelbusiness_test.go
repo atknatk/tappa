@@ -223,7 +223,7 @@ func namedPanelRenders(biz pages.PanelBusiness) []unbrandedRender {
 	waiting := pages.PendingBadge{Known: true, N: 3}
 	var out []unbrandedRender
 	for _, s := range pages.PanelSections {
-		if s.Tab == pages.TabGroup {
+		if s.Tab == pages.TabGroup || s.ShiftsOnly { // M17-16: unbrandedChromeRenders' skip, for its reason
 			continue
 		}
 		name := string(s.Tab)

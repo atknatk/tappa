@@ -122,6 +122,10 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       (uyuşmayan çift satır yazmaz). Bütün tarihler yazmadan önce denetlenir; UPDATE/DELETE yok. Canlı okumalar
                       (birim × hafta, kişi × gün) `db/queries/shifts.sql`'dedir. Panel ucu `internal/handler/shiftwrite.go`
                       (kapsamlı sınıf, askıda reddedilir).
+                      Shifts sayfasının okumaları (M17-16) `grid.go`: seçicinin birimleri (görünüm sorgunun içinde), birimin
+                      haftası — satırlar Pazartesi'deki tarihli birim ∩ istihdam penceresi + o birimde canlı satırı olan
+                      ziyaretçiler; Fixed sütunu `UnitShare.Fixed`'dir (birimin payı, `Allocation.Budget` değil) —, etiket
+                      okuyucusu tüketici arayüzüdür (`Labels`, M17-23 bağlar) ve plan günlüğü. Sayfa `internal/handler/shifts.go`.
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
@@ -674,6 +678,15 @@ Detay ve token'lar: **skill `tappa-brand`** (UI'a dokunmadan önce oku).
 `saffron #D98E2B`, `tomato #BE3D2A`, `paper #FFFDF4`); Space Grotesk (display) +
 IBM Plex Mono (veri). İmza motif **mutfak adisyonu (kitchen docket)** — işlem kayıtları
 perforeli fiş kartı, APPROVED/FLAGGED/REJECTED hafif eğik kaşe damgası.
+
+**İK etiketlerinin palet istisnası (M17-16 — kullanıcı kararı Q86).** Shifts sayfası altı gün etiketini açık zemin /
+koyu yazı rozetiyle çizer — Weekly Off `#F1F5F9`/`#1E293B`, Annual `#D1FAE5`/`#065F46`, Unpaid `#FFE4E6`/`#9F1239`,
+Day Off `#E0F2FE`/`#075985`, Sick `#FFEDD5`/`#9A3412`, Maternity `#FCE7F3`/`#9D174D` — ve ziyaretçi etiketinin yazısı
+`#B45309`'dur; bu yedi değer paletin dışında sayılı bir istisnadır: `tailwind.config.js`'in `colors` dışındaki `hrLabel`
+bloğunda durur (hiçbir yardımcı sınıf üretmez), yalnız `input.css`'in rozet ve ziyaretçi kuralları okur, yalnız İK
+şablonlarında kullanılır; her çift WCAG AA'yı (≥ 4,5:1) geçer, ziyaretçi etiketi yalnız paper ve zebra (porcelain/50)
+zeminde durur (`internal/brand/labels_test.go`). Rozet kelimesini her zaman yazar (renk tek başına anlam taşımaz); çalışılan
+vardiya, toplamlar, düğmeler ve kilit bandı paletin içindedir. Başka her renk yine önce sorulur.
 
 Çalışan tap ekranı kutsaldır: **tek ekran, tek buton, sıfır öğrenme**. Onay ekranında
 buton YOK (talep kartı dışında) — "All done — you can close this page." Bir sonraki işlem zaten yeni fiziksel

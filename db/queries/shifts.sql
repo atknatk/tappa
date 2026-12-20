@@ -107,3 +107,128 @@ WHERE sqlc.narg(department_id)::uuid IS NULL
                  AND d.id = sqlc.narg(department_id)::uuid
                  AND d.location_id = @location_id::uuid)
 RETURNING id;
+
+-- ---------------------------------------------------------------- the Shifts page (M17-16) --
+--
+-- THE GRID AND THE LOG ARE READS IN THE REQUEST'S SCOPE (ADR 0052 Ç1, M17-04's rule): the picker's units and the
+-- log's entries are filtered by the view INSIDE the statement (the canonical scope predicates of
+-- internal/db/scopefilter_test.go); the grid's people and rows are read only for a unit the scope has already allowed
+-- (the handler asks permission.Decide(ActShiftRead) on the unit's venue first, the domain reads after it).
+
+-- name: ListShiftUnitsInView :many
+-- The units the Shifts picker offers (M17-16; PAGES §A.3): ListPanelUnits' order -- venues by name then id, each
+-- venue's own unit first, then its departments by name then id, grouped under their venue -- FILTERED BY THE VIEW IN
+-- THE STATEMENT. ListPanelUnits is the unfiltered list and is never drawn (M17-10's hand-over). A department is
+-- offered when its venue is in the view (a department always sits under a venue). The two branches are parenthesised
+-- for the §4.5 belt, as ListPanelUnits' are; each carries its own tenant_id = @tenant_id.
+(SELECT l.id AS location_id, NULL::uuid AS department_id, l.name AS location_name, NULL::text AS department_name
+   FROM locations l
+  WHERE l.tenant_id = @tenant_id
+    AND (sqlc.arg('scope_all')::boolean OR l.id = ANY(sqlc.arg('scope_locations')::uuid[])))
+UNION ALL
+(SELECT d.location_id, d.id, dl.name, d.name
+   FROM departments AS d
+   JOIN locations AS dl ON dl.tenant_id = @tenant_id AND dl.id = d.location_id
+  WHERE d.tenant_id = @tenant_id
+    AND (sqlc.arg('scope_all')::boolean OR d.location_id = ANY(sqlc.arg('scope_locations')::uuid[])))
+ORDER BY location_name, location_id, department_name NULLS FIRST, department_id NULLS FIRST;
+
+-- name: ListShiftGridPeople :many
+-- The people a unit's grid draws (M17-16): the home staff the grid chose from the dated unit history and the visitors
+-- with a live row in the unit that week -- by id, in the grid's order (full_name, then id; HR-REF §2.3). The profile
+-- venue (location_id) decides only whether the person's card is linked (the card's own scope reads it, M17-04); the
+-- grid's membership is the dated unit's, never the profile's (HR-REF §2.12/2). The contract fields feed the Fixed
+-- and Overtime split (M17-13); a visitor whose home is outside the scope is drawn with its name, code and home unit
+-- alone (the handler drops the position -- permission.LimitedFields' three fields).
+SELECT e.id,
+       e.full_name,
+       e.employee_code,
+       e.location_id,
+       p.name                         AS position_name,
+       e.fixed_hours::text            AS fixed_hours,
+       e.standard_hours_per_day::text AS standard_hours_per_day,
+       e.hire_date,
+       e.termination_date
+FROM employees e
+LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id
+WHERE e.tenant_id = @tenant_id
+  AND e.id = ANY(@ids::uuid[])
+ORDER BY e.full_name, e.id;
+
+-- name: ListLivePeopleShiftsInWeek :many
+-- The given people's live rows of one week at EVERY unit: the contract split's input (M17-13's Allocate spends the
+-- weekly budget home first, then the other units, so a unit's Fixed and Overtime need the person's whole week).
+-- Head office's grid alone reads it -- a branch manager's grid draws "Sum" and no split (PAGES §A.10).
+SELECT s.employee_id,
+       s.location_id,
+       s.department_id,
+       s.work_date,
+       s.start_time,
+       s.end_time
+FROM planned_shifts AS s
+WHERE s.tenant_id = @tenant_id
+  AND s.employee_id = ANY(@employee_ids::uuid[])
+  AND s.work_date BETWEEN @monday::date AND @sunday::date
+  AND NOT EXISTS (SELECT 1 FROM shift_log AS r WHERE r.tenant_id = s.tenant_id AND r.kind = 'removed' AND r.shift_id = s.id)
+ORDER BY s.employee_id, s.work_date, s.start_time, s.id;
+
+-- name: ListShiftLogEntries :many
+-- The shift log's parent entries in the view (M17-16; HR-REF §2.2, §2.11), newest first, at most @max_entries: the
+-- writer's NAME (never an address -- CLAUDE.md §7), the unit's names, and what the entry did as two counts. Every
+-- entry belongs to one unit (M17-12), so the view's predicate on its venue is the whole scope rule: no "audit read"
+-- act is opened in the matrix. The filters are bare parameters (CLAUDE.md §6): the range is [@from_at, @until_at),
+-- the writer and the kind are optional.
+SELECT g.id,
+       g.kind,
+       g.location_id,
+       g.department_id,
+       l.name       AS location_name,
+       d.name       AS department_name,
+       g.created_by,
+       a.full_name  AS created_by_name,
+       g.created_at,
+       (SELECT count(*) FROM shift_log AS c WHERE c.tenant_id = g.tenant_id AND c.parent_id = g.id AND c.kind = 'created')::int AS created_count,
+       (SELECT count(*) FROM shift_log AS c WHERE c.tenant_id = g.tenant_id AND c.parent_id = g.id AND c.kind = 'removed')::int AS removed_count
+FROM shift_log AS g
+JOIN locations AS l ON l.tenant_id = g.tenant_id AND l.id = g.location_id
+LEFT JOIN departments AS d ON d.tenant_id = g.tenant_id AND d.id = g.department_id
+JOIN admin_users AS a ON a.tenant_id = g.tenant_id AND a.id = g.created_by
+WHERE g.tenant_id = @tenant_id
+  AND g.parent_id IS NULL
+  AND (sqlc.arg('scope_all')::boolean OR g.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+  AND g.created_at >= sqlc.arg('from_at')::timestamptz
+  AND g.created_at < sqlc.arg('until_at')::timestamptz
+  AND (sqlc.narg('created_by')::uuid IS NULL OR g.created_by = sqlc.narg('created_by')::uuid)
+  AND (sqlc.narg('kind')::text IS NULL OR g.kind = sqlc.narg('kind')::text)
+ORDER BY g.created_at DESC, g.id DESC
+LIMIT sqlc.arg('max_entries')::int;
+
+-- name: ListShiftLogChildren :many
+-- The children of the given parent entries (a parent row opens its children, HR-REF §2.11): what each 'created' and
+-- 'removed' child names -- the person, the day and the times. A child names its parent's unit (00142's child belt);
+-- the view's predicate is restated here anyway. IT READS REMOVED ROWS ON PURPOSE: a 'removed' child's row is the
+-- log's own subject, so this statement is history, not the live plan (internal/db plannedShiftWriters names it).
+SELECT c.parent_id,
+       c.kind,
+       s.employee_id,
+       e.full_name AS employee_name,
+       s.work_date,
+       s.start_time,
+       s.end_time
+FROM shift_log AS c
+JOIN planned_shifts AS s ON s.tenant_id = c.tenant_id AND s.id = c.shift_id
+JOIN employees AS e ON e.tenant_id = c.tenant_id AND e.id = s.employee_id
+WHERE c.tenant_id = @tenant_id
+  AND c.parent_id = ANY(@parent_ids::uuid[])
+  AND (sqlc.arg('scope_all')::boolean OR c.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+ORDER BY c.parent_id, c.kind DESC, s.work_date, s.start_time, c.id;
+
+-- name: ListShiftLogWriters :many
+-- The log's "User" filter (HR-REF §2.11): the panel members who wrote an entry in the view, by name -- names only.
+SELECT DISTINCT a.id, a.full_name
+FROM shift_log AS g
+JOIN admin_users AS a ON a.tenant_id = g.tenant_id AND a.id = g.created_by
+WHERE g.tenant_id = @tenant_id
+  AND g.parent_id IS NULL
+  AND (sqlc.arg('scope_all')::boolean OR g.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
+ORDER BY a.full_name, a.id;

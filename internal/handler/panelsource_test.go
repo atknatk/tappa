@@ -71,11 +71,13 @@ var panelTemplates = map[string]bool{
 	"pages/manualentry.templ":      true,
 	"pages/panelproblem.templ":     true,
 	"pages/policies.templ":         true,
-	"pages/policychange.templ":     true,
-	"pages/reports.templ":          true,
-	"pages/review.templ":           true,
-	"pages/claimqueue.templ":       true,
-	"pages/transactions.templ":     true,
+	// M17-16: the Shifts page and its log.
+	"pages/shifts.templ":       true,
+	"pages/policychange.templ": true,
+	"pages/reports.templ":      true,
+	"pages/review.templ":       true,
+	"pages/claimqueue.templ":   true,
+	"pages/transactions.templ": true,
 	// The Taptime mark (2026-11-27): the unbranded panel header draws it, and so does the
 	// public site's chrome. It is a drawing and nothing else -- no press target.
 	"pages/taptimemark.templ": true,

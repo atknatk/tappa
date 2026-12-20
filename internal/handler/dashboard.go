@@ -97,6 +97,10 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 		// GRP-1: both roles; a business in no group reads the empty state (group.go).
 		case pages.TabGroup:
 			r.Get(s.Href, a.groupSection)
+		// M17-16: one unit's week of the plan, and the plan's log (shifts.go) -- scoped reads.
+		case pages.TabShifts:
+			r.Get(s.Href, a.shiftsSection)
+			r.Get(shiftsLogHref, a.shiftsLog)
 		default:
 			r.Get(s.Href, a.section(s.Tab))
 		}
@@ -236,6 +240,10 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// M17-14: the shift plan's one write (a replace of a person's days at one unit) -- scoped, checked inside the
 		// write's transaction, and stopped by a suspension (ADR 0025 §3's exception list is not widened).
 		r.Post(shiftDaysHref, a.shiftDaysSave)
+		// M17-16: the Shifts page's two preferences -- the unit (scoped) and the columns (one's own) -- stopped by a
+		// suspension like the header's branch choice (ADR 0025 §3's exception list is not widened).
+		r.Post(shiftsUnitHref, a.shiftsUnitSave)
+		r.Post(shiftsColumnsHref, a.shiftsColumnsSave)
 		// 🔴 THE ADDRESS CHANGE (M10 EM-6). Here for the ordinary reason — the Origin
 		// check must run AHEAD of the resolver — and owner-only inside the handler.
 		r.Post(employeeEmailHref, a.employeeEmail)

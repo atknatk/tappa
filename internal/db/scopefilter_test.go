@@ -30,7 +30,7 @@ import (
 
 // scopedStatements are the statements that filter by the view (M17-04): the panel's reads of people, punches, the
 // review and claim queues and their counts, The Roll and its CSV, Odd shapes, venues, departments, plaques, phone
-// approvals. Adding a statement here is the decision that it is a scoped read; removing one needs the card.
+// approvals, the Shifts page's units and the shift log. Adding a statement here is the decision that it is a scoped read; removing one needs the card.
 var scopedStatements = []string{
 	"CountAnomalySignals", "CountDirectory", "CountMaskedOpenCheckIns", "CountOnTheFloorByVenue", "CountPanelEmployeesByStatus",
 	"CountPanelTransactionsByVerdict", "CountPendingFlagged", "CountPendingPunchClaims", "CountPracticeTaps",
@@ -39,6 +39,8 @@ var scopedStatements = []string{
 	"ListOpenCheckIns", "ListPanelDepartments", "ListPanelEmployees", "ListPanelLocations", "ListPanelTransactions",
 	"ListPendingPunchClaims", "ListPunchClaimChain", "ListRecentDeletionRequests", "ListRecentTapsForEmployee", "ListTagViewCounters", "ListTagsForTenant",
 	"ListTapsTakenTogether", "ListWorkedShiftEvents", "TenantHasAnyTransaction",
+	// M17-16: the Shifts page's picker (the scope's units) and the shift log (its entries, children and writers).
+	"ListShiftUnitsInView", "ListShiftLogEntries", "ListShiftLogChildren", "ListShiftLogWriters",
 }
 
 var (

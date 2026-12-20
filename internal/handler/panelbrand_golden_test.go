@@ -77,6 +77,12 @@ func unbrandedChromeRenders() []unbrandedRender {
 			// shown. A holding member's chrome is held by the Group tests (group_test.go).
 			continue
 		}
+		if s.ShiftsOnly {
+			// M17-16: the same shape -- these chromes have no plan reader (PanelChrome.Shifts false), whose chrome
+			// M17-16 left byte for byte as it was. The tab's own bytes are held by
+			// TestPanelChrome_TheShiftsTabIsTheOnlyDifference (below).
+			continue
+		}
 		name := string(s.Tab)
 		if s.Tab == pages.TabAPIKeys {
 			// Named by its label: the tab's id beside a sha256 in the golden below is the

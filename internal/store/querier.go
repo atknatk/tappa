@@ -4811,6 +4811,10 @@ type Querier interface {
 	// token_hash is NOT selected (section 4.7); used_at and cancelled_at are not selected
 	// either, because the WHERE pins both to NULL for every returned row.
 	ListLivePasswordResetsForAdmin(ctx context.Context, arg ListLivePasswordResetsForAdminParams) ([]ListLivePasswordResetsForAdminRow, error)
+	// The given people's live rows of one week at EVERY unit: the contract split's input (M17-13's Allocate spends the
+	// weekly budget home first, then the other units, so a unit's Fixed and Overtime need the person's whole week).
+	// Head office's grid alone reads it -- a branch manager's grid draws "Sum" and no split (PAGES §A.10).
+	ListLivePeopleShiftsInWeek(ctx context.Context, arg ListLivePeopleShiftsInWeekParams) ([]ListLivePeopleShiftsInWeekRow, error)
 	// One person's live rows on the given days, at EVERY unit, with the unit's names: the write's ownership split (a
 	// row of the target unit is replaced, any other is kept) and its cross-unit clash (SH-12), whose sentence names
 	// the other unit, its date and its time (Q85 (a)). The person × day reader.
@@ -5847,6 +5851,38 @@ type Querier interface {
 	// included on purpose; the caller filters on revoked_at, so history stays visible.
 	// token_hash is NOT selected: nothing outside the resolution path needs it.
 	ListSessionsForEmployee(ctx context.Context, arg ListSessionsForEmployeeParams) ([]ListSessionsForEmployeeRow, error)
+	// The people a unit's grid draws (M17-16): the home staff the grid chose from the dated unit history and the visitors
+	// with a live row in the unit that week -- by id, in the grid's order (full_name, then id; HR-REF §2.3). The profile
+	// venue (location_id) decides only whether the person's card is linked (the card's own scope reads it, M17-04); the
+	// grid's membership is the dated unit's, never the profile's (HR-REF §2.12/2). The contract fields feed the Fixed
+	// and Overtime split (M17-13); a visitor whose home is outside the scope is drawn with its name, code and home unit
+	// alone (the handler drops the position -- permission.LimitedFields' three fields).
+	ListShiftGridPeople(ctx context.Context, arg ListShiftGridPeopleParams) ([]ListShiftGridPeopleRow, error)
+	// The children of the given parent entries (a parent row opens its children, HR-REF §2.11): what each 'created' and
+	// 'removed' child names -- the person, the day and the times. A child names its parent's unit (00142's child belt);
+	// the view's predicate is restated here anyway. IT READS REMOVED ROWS ON PURPOSE: a 'removed' child's row is the
+	// log's own subject, so this statement is history, not the live plan (internal/db plannedShiftWriters names it).
+	ListShiftLogChildren(ctx context.Context, arg ListShiftLogChildrenParams) ([]ListShiftLogChildrenRow, error)
+	// The shift log's parent entries in the view (M17-16; HR-REF §2.2, §2.11), newest first, at most @max_entries: the
+	// writer's NAME (never an address -- CLAUDE.md §7), the unit's names, and what the entry did as two counts. Every
+	// entry belongs to one unit (M17-12), so the view's predicate on its venue is the whole scope rule: no "audit read"
+	// act is opened in the matrix. The filters are bare parameters (CLAUDE.md §6): the range is [@from_at, @until_at),
+	// the writer and the kind are optional.
+	ListShiftLogEntries(ctx context.Context, arg ListShiftLogEntriesParams) ([]ListShiftLogEntriesRow, error)
+	// The log's "User" filter (HR-REF §2.11): the panel members who wrote an entry in the view, by name -- names only.
+	ListShiftLogWriters(ctx context.Context, arg ListShiftLogWritersParams) ([]ListShiftLogWritersRow, error)
+	// ---------------------------------------------------------------- the Shifts page (M17-16) --
+	//
+	// THE GRID AND THE LOG ARE READS IN THE REQUEST'S SCOPE (ADR 0052 Ç1, M17-04's rule): the picker's units and the
+	// log's entries are filtered by the view INSIDE the statement (the canonical scope predicates of
+	// internal/db/scopefilter_test.go); the grid's people and rows are read only for a unit the scope has already allowed
+	// (the handler asks permission.Decide(ActShiftRead) on the unit's venue first, the domain reads after it).
+	// The units the Shifts picker offers (M17-16; PAGES §A.3): ListPanelUnits' order -- venues by name then id, each
+	// venue's own unit first, then its departments by name then id, grouped under their venue -- FILTERED BY THE VIEW IN
+	// THE STATEMENT. ListPanelUnits is the unfiltered list and is never drawn (M17-10's hand-over). A department is
+	// offered when its venue is in the view (a department always sits under a venue). The two branches are parenthesised
+	// for the §4.5 belt, as ListPanelUnits' are; each carries its own tenant_id = @tenant_id.
+	ListShiftUnitsInView(ctx context.Context, arg ListShiftUnitsInViewParams) ([]ListShiftUnitsInViewRow, error)
 	// This business's LOST or retired plaques a peer's employee touched, in [from_at, to_at) by the
 	// SERVER's clock (created_at -- ADR 0027 §9, 11th round: one forged URL declaring 2099 must
 	// neither move an alert nor hide one). One row per plaque: how many refusals reached this
