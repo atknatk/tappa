@@ -312,11 +312,15 @@ func shiftsPickerAdd(p *pages.ShiftsPicker, u shifts.GridUnit, selected bool) {
 		label = u.Department
 	}
 	o := pages.ShiftsUnitOption{ID: u.ID().String(), Label: label, Selected: selected}
-	if n := len(p.Groups); n > 0 && p.Groups[n-1].Venue == u.Venue {
-		p.Groups[n-1].Options = append(p.Groups[n-1].Options, o)
-		return
+	// The group is the venue's id, never its name: two venues may share one (the third eye's note).
+	location := u.LocationID.String()
+	for i := range p.Groups {
+		if p.Groups[i].Location == location {
+			p.Groups[i].Options = append(p.Groups[i].Options, o)
+			return
+		}
 	}
-	p.Groups = append(p.Groups, pages.ShiftsUnitGroup{Venue: u.Venue, Options: []pages.ShiftsUnitOption{o}})
+	p.Groups = append(p.Groups, pages.ShiftsUnitGroup{Location: location, Venue: u.Venue, Options: []pages.ShiftsUnitOption{o}})
 }
 
 // shiftsWeekNav is the week's navigation around week, with this week's three chips.
@@ -403,8 +407,16 @@ func shiftsFill(v *pages.ShiftsView, g shifts.Grid) {
 		Summary:  plural(f.Employees, "employee", "employees") + " · " + plural(f.Shifts, "shift", "shifts"),
 		Average:  shiftplan.FormatScreen(f.AveragePerEmployee),
 		Planned:  shiftplan.FormatScreen(f.PlannedMinutes),
-		Fixed:    shiftplan.FormatScreen(g.FixedMinutes),
-		Overtime: shiftplan.FormatScreen(g.OvertimeMinutes),
+		Fixed:    shiftNone,
+		Overtime: shiftNone,
+	}
+	// A column whose every row is "—" (no contract drawn) totals "—", not "0h 0m" (the source's §A.4): a sum of
+	// nothing is not a zero.
+	for _, p := range g.People {
+		if g.Split && p.Contract {
+			v.Footer.Fixed, v.Footer.Overtime = shiftplan.FormatScreen(g.FixedMinutes), shiftplan.FormatScreen(g.OvertimeMinutes)
+			break
+		}
 	}
 	for i, m := range g.DayMinutes {
 		v.Footer.Days[i] = shiftplan.FormatScreen(m)
@@ -556,18 +568,25 @@ func (a *AdminAuth) shiftsLog(w http.ResponseWriter, r *http.Request) {
 		if d, ok := shiftsDate(raw); ok {
 			from, v.From = d, raw
 		} else {
-			v.Invalid = true
+			v.Ignored = append(v.Ignored, "From")
 		}
 	}
 	if raw := q.Get("to"); raw != "" {
 		if d, ok := shiftsDate(raw); ok {
 			to, v.To = d, raw
 		} else {
-			v.Invalid = true
+			v.Ignored = append(v.Ignored, "To")
 		}
 	}
 	if to.Before(from) {
-		v.Invalid, from, to, v.From, v.To = true, workweek.Date{Year: shiftsFirstYear, Month: time.January, Day: 1}, today, "", ""
+		// A reversed range names what was given: the dates that made it (a date that did not parse is already named).
+		if v.From != "" {
+			v.Ignored = append(v.Ignored, "From")
+		}
+		if v.To != "" {
+			v.Ignored = append(v.Ignored, "To")
+		}
+		from, to, v.From, v.To = workweek.Date{Year: shiftsFirstYear, Month: time.January, Day: 1}, today, "", ""
 	}
 	f.From, f.Until = workweek.StartOfDay(from, zone), workweek.StartOfDay(to.AddDays(1), zone)
 	writer := uuid.Nil
@@ -576,14 +595,14 @@ func (a *AdminAuth) shiftsLog(w http.ResponseWriter, r *http.Request) {
 			writer = u
 			f.Writer = &writer
 		} else {
-			v.Invalid = true
+			v.Ignored = append(v.Ignored, "User")
 		}
 	}
 	if raw := q.Get("type"); raw != "" {
 		if _, known := shiftLogKinds[raw]; known {
 			f.Kind = raw
 		} else {
-			v.Invalid = true
+			v.Ignored = append(v.Ignored, "Type")
 		}
 	}
 	entries, writers, err := a.shiftGrid.Log(r.Context(), id.TenantID(), f)

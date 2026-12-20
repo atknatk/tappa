@@ -9,6 +9,8 @@ package pages
 // Overtime and no column menu (PAGES §A.10, §A.11); the owner and head office read "Planned Hours" and the two
 // columns the menu turns on and off. The layout's width rules are M17-17's.
 
+import "strings"
+
 // ShiftsView is the Shifts section.
 type ShiftsView struct {
 	PanelChrome
@@ -49,8 +51,10 @@ type ShiftsPicker struct {
 
 // ShiftsUnitGroup is one venue's units.
 type ShiftsUnitGroup struct {
-	Venue   string
-	Options []ShiftsUnitOption
+	// Location is the venue's id: the group's key (two venues may share a name).
+	Location string
+	Venue    string
+	Options  []ShiftsUnitOption
 }
 
 // ShiftsUnitOption is one unit.
@@ -129,8 +133,9 @@ type ShiftsFooter struct {
 type ShiftsLogView struct {
 	PanelChrome
 	Available bool
-	// Invalid: a filter could not be read, and the log is shown unfiltered.
-	Invalid bool
+	// Ignored names the filters that could not be read and were left out ("Type", "From and To"), joined -- the log
+	// is filtered by the others. Empty: every filter given was read.
+	Ignored []string
 	// Failed: the log could not be read.
 	Failed    bool
 	RetryHref string
@@ -160,4 +165,13 @@ type ShiftsLogEntry struct {
 // ShiftsLogChild is one row an entry added or removed.
 type ShiftsLogChild struct {
 	Kind, Employee, Day, Times string
+}
+
+// shiftsIgnoredSentence names only the filters the log left out: the others were applied.
+func shiftsIgnoredSentence(ignored []string) string {
+	if len(ignored) == 1 {
+		return "The " + ignored[0] + " filter could not be read, so the log below leaves it out."
+	}
+	names := strings.Join(ignored[:len(ignored)-1], ", ") + " and " + ignored[len(ignored)-1]
+	return "The " + names + " filters could not be read, so the log below leaves them out."
 }

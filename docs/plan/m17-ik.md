@@ -3942,6 +3942,14 @@ yeniden girmekle anlamca aynı olmalıdır (HR-REF §2.10, §2.12/6).
 >
 > ADR 0052 *"M17-12 uygulama notu"* bedel (e).
 
+> **Devir (M17-16 → M17-15)** (2026-12-21). Shifts sayfası bu kartın iki düğmesini çizmedi; yerleri ve verisi hazırdır:
+> - **Copy to next** ve **Apply template** düğmeleri grid'in araç çubuğunda (`web/templates/pages/shifts.templ`, `shiftsToolbar`) bu kartın
+>   uçlarıyla gelir. Yalnız `CanPlan` (`ActShiftPlan`) varken çizilir.
+> - **Kilitli haftanın ipucu.** Kilitli haftada Apply template kapalıdır ve nedenini ipucunda söyler (PAGES §A.5). Copy to next kaynak
+>   haftanın değil **sonraki haftanın** kilidini ölçer: `shifts.Grid.NextLocked` hazırdır (`TestGridDB_TheLockIsTheServersClock`).
+> - **Demo seed.** M17-16 seed yazmadı. Plan yazması `tappa_app` + aktör işareti ister (00142); seed bu kartın kopyalama ucuyla bir
+>   birimin bu ve gelecek haftasını sahip olarak yazar (M17-12'nin seçimi 6, skill `tappa-seed`).
+
 **Kabul kriterleri.**
 - Bölünmüş vardiyalı, etiketli ve kapak kişili bir hafta kopyalanınca hedef hafta kaynakla dilim dilim aynı; etiketler etiket olarak
   geliyor.
@@ -4092,18 +4100,23 @@ vardiya günlüğü.
 >   Hücre düğmesi (`data-employee`, `data-day`) düzenleyiciyi M17-17'de açar.
 > - **Fixed = `UnitShare.Fixed`**, `Allocation.Budget` değil. Gerekçe: birimin satırı her zaman Planned = Fixed + Overtime okunur, ve
 >   PA-04 iki birimde 1080/0 ile 1800/180 verir. Footer'ın Fixed ve Overtime toplamları yalnız kontratlı kişileri toplar.
-> - **Seçici** üyeliğin kapsamıyla (`ViewAll` ya da `ViewOf(kapsam)`) süzülür, başlıktaki şube seçimiyle değil. Saklı birim yalnız
->   matris bugün izin verirse sunulur (M17-10).
+> - **Seçici** üyeliğin kapsamıyla (`ViewAll` ya da `ViewOf(kapsam)`) süzülür, başlıktaki şube seçimiyle değil; günlük de. Saklı birim
+>   yalnız matris bugün izin verirse sunulur (M17-10). Gerekçe ve başlık şubesi seçilmemiş yöneticinin gördüğü: ADR 0052 *"M17-16
+>   uygulama notu"* madde 1. Seçicinin grupları lokasyon id'sine göredir (iki lokasyon aynı adı taşıyabilir).
+> - **Sınırlı ziyaretçi** (2. tur, güvenlik denetimi): gün etiketi ve kontrat hesabı yoktur; id'si etiket okuyucusuna gitmez
+>   (`TestGridDB_ALimitedVisitorCarriesNoLabelAndNoContract`). `Grid` görünümünün göstermediği birimi `ErrInvalid` ile reddeder.
+> - **Footer:** her satırı *"—"* olan (kontrat çizilmeyen) Fixed ve Overtime sütununun toplamı *"—"*'dir, *"0h 0m"* değil (kaynak §A.4).
 > - **Kişi kartı bağlantısı** yalnız kişinin profil lokasyonu isteğin görünümündeyse çizilir: kartın kendi kapsamı profil lokasyonunu
 >   okur (M17-04). Ziyaretçinin ev birimi kapsam dışındaysa satır sınırlıdır: pozisyon ve bağlantı yoktur.
 > - **İzin günü böleni** varsayılandır (`workweek.DefaultLeaveDivisor`): işletme ayarı henüz yok (Ç7).
 > - **Günlük.** Varsayılan aralık 2000-01-01 → bugün (işletme diliminde) ve en yeni 100 girdidir. Görünüm üyeliğin kapsamıdır; bozuk
->   süzgeç değeri yok sayılır ve uyarı verir. Kullanıcı süzgecinin seçenekleri yalnız görünümdeki girdilerin yazarlarıdır.
+>   süzgeç değeri 400 değildir: bırakılır, sayfa yalnız bırakılan süzgeç(ler)i adlandırır, öteki süzgeçler uygulanır (adlandırılmış
+>   sapma; ADR 0052 *"M17-16 uygulama notu"* madde 4). Kullanıcı süzgecinin seçenekleri yalnız görünümdeki girdilerin yazarlarıdır.
 > - **Hata** *"Failed to load shift schedule"* + *Retry*, 503 ile döner.
 > - **Etiket okuyucusu** `shifts.Labels` tüketici arayüzüdür (`shifts.WithLabels`). `cmd/tappa` henüz bir okuyucu bağlamaz; M17-23
 >   bağlar. O güne dek hücreler etiket çizmez. Şablon testi ve DB testi (PA-05) sahte okuyucuyla çizer.
 > - **Demo seed** bu kartta yazılmadı (adlandırılmış bedel): plan yazması `tappa_app` + aktör işareti ister (00142). Seed'in sahibe
->   yazdırması M17-15'in kopyalama ucuyla birlikte gelir.
+>   yazdırması M17-15'in kopyalama ucuyla birlikte gelir (M17-15 kartındaki devir bloğu).
 > - **İK etiket renkleri** `tailwind.config.js`'in `colors` dışındaki `hrLabel` bloğundadır ve hiçbir yardımcı sınıf üretmez. Yalnız
 >   `input.css`'in `theme()` okumaları kullanır (`TestBrand_TheHRLabelExceptionStaysInItsSlots`). Dokuz tokenlık palet değişmedi
 >   (`TestPalette_TheGoCopyEqualsTailwindConfig`, `TestHRLabels_TheGoCopyEqualsTailwindConfig`). Ölçülen oranlar:
@@ -4163,6 +4176,16 @@ vardiya günlüğü.
   HTMX ve betik kurallarıyla yazılır: yeni bağımlılık yok, Node yok (CLAUDE.md §1).
 - **Bildirim.** Tarayıcı `alert`'i kullanılmaz; sonuçlar ve hatalar sayfa içi bildirimdir (PAGES §A.14/1).
 - **Uçlar.** Arama ve kayıt rota envanterinde; kayıt `mountWriting`'in ana grubunda.
+
+> **Devir (M17-16 → M17-17)** (2026-12-21). Shifts sayfasının bu karta bıraktıkları:
+> - **Hücre düzenleyicisi.** Açık haftada ve `CanPlan` iken her hücre `<button type="button" class="shift-press">`'tir: erişilebilir adı
+>   *"Edit <ad>, Mon 15 Jun"*, `data-employee` ve `data-day` (ISO) taşır. Bugün bir şey açmaz. Düzenleyici bu düğmeden açılır ve
+>   M17-14'ün replace-day ucuna (`internal/handler/shiftwrite.go`) yazar.
+> - **Add Employee** düğmesi araç çubuğunda bu kartın modalıyla gelir (yalnız `CanPlan`).
+> - **Kilitli haftanın ipucu.** Kilitli haftada hücre düğme değildir (`shift-still`) ve bant çizilir; Add Employee kapalıdır ve nedenini
+>   ipucunda söyler (PAGES §A.5).
+> - **İsteğe bağlı (güvenlik denetiminin notu):** hücre içeriğini düğmenin adına `aria-describedby` ile bağlamak (çipler ve etiket
+>   ekran okuyucuda düğmeden ayrı okunuyor). M17-16'da yapılmadı.
 
 **Kabul kriterleri.**
 - **Kapı tablosu.** HR-REF §3.3.2'nin her hücresi bir test satırıdır: tam zamanlı ve tam zamanlı olmayan × altı düğme. Etkin düğme

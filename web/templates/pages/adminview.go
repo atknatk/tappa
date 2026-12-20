@@ -305,8 +305,8 @@ type PanelSection struct {
 	// ShiftsOnly hides this section's TAB while the panel has no shift plan reader (M17-16) -- GroupOnly's shape:
 	// what is drawn, not what is routed. The route stays and answers "not available" without the reader. A chrome
 	// with the bit unset (PanelChrome.Shifts false) is byte for byte the chrome before M17-16, so every golden that
-	// holds a panel page rendered without the plan stays as it was; the tab's own bytes are held by the panel shell
-	// golden's Shifts entries (panelbrand_golden_test.go).
+	// holds a panel page rendered without the plan stays as it was -- the shell golden (panelbrand_golden_test.go)
+	// has no Shifts entry; the tab's own bytes are held by TestPanelChrome_TheShiftsTabIsTheOnlyDifference.
 	ShiftsOnly bool
 }
 

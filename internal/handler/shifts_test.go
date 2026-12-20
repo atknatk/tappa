@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -174,7 +175,9 @@ func gridWeek() shifts.Grid {
 		d := workweek.WeekOf(gridToday).Days()[i]
 		g.People[0].Days[i].Date, g.People[1].Days[i].Date = d, d
 	}
-	g.FixedMinutes, g.OvertimeMinutes = 420, 60
+	// The footer's split totals differ from every row's and from Planned: a footer that printed the wrong figure in
+	// either slot is red (the third eye's note).
+	g.FixedMinutes, g.OvertimeMinutes = 900, 75
 	return g
 }
 
@@ -380,15 +383,43 @@ func TestShifts_AVisitorOutsideTheViewIsLimited(t *testing.T) {
 	}
 }
 
-// TestShifts_TheFooterIsTheServers: the counts, the average and the totals are the domain's figures, printed.
+// TestShifts_TheFooterIsTheServers: the counts, the average and the totals are the domain's figures, printed, each
+// in its own slot -- Planned, Fixed and Overtime are three different numbers here. A column with no contract drawn
+// totals "—", not "0h 0m" (the source's §A.4).
 func TestShifts_TheFooterIsTheServers(t *testing.T) {
-	b := shiftsBrowser(t, "owner", ownerScope(), newGrid(), nil, nil)
+	grid := newGrid()
+	b := shiftsBrowser(t, "owner", ownerScope(), grid, nil, nil)
 	body := b.do(http.MethodGet, gridURL(gridVenue, ""), nil).Body.String()
-	for _, want := range []string{"2 employees · 3 shifts · Avg per employee 8h 0m", "16h 0m", "Day total"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the footer lacks %q", want)
-		}
+	if !strings.Contains(body, "2 employees · 3 shifts · Avg per employee 8h 0m") {
+		t.Error("the footer's summary is not the domain's counts")
 	}
+	if got := footerTotals(t, body); !slices.Equal(got, []string{"16h 0m", "15h 0m", "1h 15m"}) {
+		t.Errorf("the footer's Planned, Fixed and Overtime are %v, want 16h 0m, 15h 0m, 1h 15m", got)
+	}
+	for i := range grid.grid.People {
+		grid.grid.People[i].Contract = false
+	}
+	body = b.do(http.MethodGet, gridURL(gridVenue, ""), nil).Body.String()
+	if got := footerTotals(t, body); !slices.Equal(got, []string{"16h 0m", "—", "—"}) {
+		t.Errorf("with no contract drawn the footer reads %v, want 16h 0m and two dashes", got)
+	}
+}
+
+// footerTotals is the footer row's last three cells: Planned, Fixed, Overtime.
+func footerTotals(t *testing.T, body string) []string {
+	t.Helper()
+	foot := regexp.MustCompile(`(?s)<tfoot>(.*?)</tfoot>`).FindStringSubmatch(body)
+	if foot == nil {
+		t.Fatal("the grid has no footer")
+	}
+	var cells []string
+	for _, m := range regexp.MustCompile(`<td class="shift-num">([^<]*)</td>`).FindAllStringSubmatch(foot[1], -1) {
+		cells = append(cells, m[1])
+	}
+	if len(cells) != 10 {
+		t.Fatalf("the footer has %d cells, want seven days and three totals", len(cells))
+	}
+	return cells[7:]
 }
 
 // TestShifts_AFailedReadSaysSoAndOffersRetry: the grid's failure is "Failed to load shift schedule" with a Retry link
@@ -497,9 +528,23 @@ func TestShifts_TheLogsFiltersReachTheDomain(t *testing.T) {
 			t.Errorf("the log lacks %q", want)
 		}
 	}
-	rec = b.do(http.MethodGet, shiftsLogHref+"?type=everything&from=yesterday", nil)
-	if f := grid.filters[1]; f.Kind != "" || !strings.Contains(rec.Body.String(), "Check the filters") {
-		t.Errorf("an unreadable filter was kept (%+v) or not reported", f)
+	// Two unreadable filters are named -- and only they: the readable writer is still applied.
+	rec = b.do(http.MethodGet, shiftsLogHref+"?type=everything&from=yesterday&user="+gridWriter.String(), nil)
+	f = grid.filters[1]
+	if f.Kind != "" || f.Writer == nil || *f.Writer != gridWriter {
+		t.Errorf("the filters reached the domain as %+v, want no type and the writer kept", f)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "The From and Type filters could not be read, so the log below leaves them out.") ||
+		strings.Contains(body, "unfiltered") {
+		t.Errorf("the notice does not name the two dropped filters alone:\n%s", body)
+	}
+	rec = b.do(http.MethodGet, shiftsLogHref+"?from=2026-06-10&to=2026-06-01", nil)
+	if !strings.Contains(rec.Body.String(), "The From and To filters could not be read") {
+		t.Error("a reversed range is not named as its two dates")
+	}
+	rec = b.do(http.MethodGet, shiftsLogHref+"?user=nobody", nil)
+	if !strings.Contains(rec.Body.String(), "The User filter could not be read, so the log below leaves it out.") {
+		t.Error("one dropped filter is not named alone")
 	}
 }
 

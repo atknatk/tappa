@@ -177,7 +177,8 @@ type GridPerson struct {
 	// Visitor: the person's home unit that week is not this unit; HomeUnit names it ("" when the person has none, K-14).
 	Visitor  bool
 	HomeUnit string
-	// Limited: a visitor whose home venue is outside the view -- name, code and home unit alone, no card link.
+	// Limited: a visitor whose home venue is outside the view -- name, code and home unit alone: no position, no card
+	// link, no label and no contract figure (Contract is false).
 	Limited bool
 	// CardInView: the person's card opens for this view (its own scope reads the profile venue, M17-04).
 	CardInView bool
@@ -208,9 +209,11 @@ type Grid struct {
 }
 
 // Grid reads one unit's week. The caller has already allowed the unit (the package comment); u names the unit as the
-// picker's list did.
+// picker's list did. A unit outside q.View is refused here too (belt and braces: the view is the one the caller
+// allowed the unit by, so a unit it does not show is a caller's defect, never a read).
 func (s *Service) Grid(ctx context.Context, q GridQuery, u GridUnit) (Grid, error) {
-	if q.TenantID == uuid.Nil || q.Unit.LocationID == uuid.Nil || !q.Week.Monday().Valid() || !u.Is(q.Unit) {
+	if q.TenantID == uuid.Nil || q.Unit.LocationID == uuid.Nil || !q.Week.Monday().Valid() || !u.Is(q.Unit) ||
+		!q.View.Shows(q.Unit.LocationID) {
 		return Grid{}, ErrInvalid
 	}
 	g := Grid{Unit: u, Week: q.Week, Split: q.Split}
@@ -277,19 +280,28 @@ func (s *Service) Grid(ctx context.Context, q GridQuery, u GridUnit) (Grid, erro
 			}
 			drawn = append(drawn, p)
 		}
-		var labels []DayLabel
-		if s.labels != nil && len(drawn) > 0 {
-			drawnIDs := make([]uuid.UUID, 0, len(drawn))
-			for _, p := range drawn {
-				drawnIDs = append(drawnIDs, p.ID)
+		// A LIMITED VISITOR'S LABELS AND CONTRACT ARE NOT READ (the security review of M17-16): a label is the person's
+		// leave and the split reads the contract and the leave days -- neither is among the three fields a view
+		// outside the home venue may see (permission.LimitedFields). Their ids never reach the reader.
+		full := make([]store.ListShiftGridPeopleRow, 0, len(drawn))
+		for _, p := range drawn {
+			if !limitedIn(q, homes, p.ID) {
+				full = append(full, p)
 			}
-			if labels, err = s.labels.DayLabels(ctx, q.TenantID, drawnIDs, q.Week.Range()); err != nil {
+		}
+		var labels []DayLabel
+		if s.labels != nil && len(full) > 0 {
+			fullIDs := make([]uuid.UUID, 0, len(full))
+			for _, p := range full {
+				fullIDs = append(fullIDs, p.ID)
+			}
+			if labels, err = s.labels.DayLabels(ctx, q.TenantID, fullIDs, q.Week.Range()); err != nil {
 				return fmt.Errorf("read the day labels: %w", err)
 			}
 		}
 		var week map[uuid.UUID][]shiftplan.Planned
-		if q.Split && len(drawn) > 0 {
-			if week, err = peopleWeek(ctx, db, q.TenantID, drawn, q.Week); err != nil {
+		if q.Split && len(full) > 0 {
+			if week, err = peopleWeek(ctx, db, q.TenantID, full, q.Week); err != nil {
 				return err
 			}
 		}
@@ -312,6 +324,16 @@ func (s *Service) Grid(ctx context.Context, q GridQuery, u GridUnit) (Grid, erro
 	}
 	g.Footer = shiftplan.FooterOf(units)
 	return g, nil
+}
+
+// limitedIn: the person is a visitor whose home venue is outside the view, or who has no home unit -- drawn by
+// name, code and home unit alone (permission.LimitedFields), no label, no contract figure, no card link.
+func limitedIn(q GridQuery, homes map[uuid.UUID]Unit, id uuid.UUID) bool {
+	h, ok := homes[id]
+	if ok && h.Is(q.Unit) {
+		return false
+	}
+	return !ok || !q.View.Shows(h.LocationID)
 }
 
 // gridRows builds the rows over values already read: the drawn people in the statement's order, each with its seven
@@ -346,7 +368,7 @@ func gridRows(q GridQuery, key [16]byte, drawn []store.ListShiftGridPeopleRow, h
 		if gp.Visitor && hasHome {
 			gp.HomeUnit = names[h.Key()]
 		}
-		gp.Limited = gp.Visitor && (!hasHome || !q.View.Shows(h.LocationID))
+		gp.Limited = limitedIn(q, homes, p.ID)
 		if !gp.Limited {
 			if p.PositionName != nil {
 				gp.Position = *p.PositionName
@@ -359,7 +381,8 @@ func gridRows(q GridQuery, key [16]byte, drawn []store.ListShiftGridPeopleRow, h
 		var marks []shiftplan.Mark
 		for _, l := range labelled[p.ID] {
 			i, ok := index[l.Day]
-			if !ok || !l.Kind.Known() {
+			// A limited row draws no label even if a reader answered one (the reader was not asked for it).
+			if !ok || !l.Kind.Known() || gp.Limited {
 				continue
 			}
 			gp.Days[i].Label = l.Kind
@@ -384,7 +407,7 @@ func gridRows(q GridQuery, key [16]byte, drawn []store.ListShiftGridPeopleRow, h
 		if err != nil {
 			return nil, err
 		}
-		gp.Contract = contract.Weekly > 0
+		gp.Contract = !gp.Limited && contract.Weekly > 0
 		if q.Split && gp.Contract {
 			all, err := shiftplan.PlannedDays(week[p.ID], marks, q.Week.Range())
 			if err != nil {

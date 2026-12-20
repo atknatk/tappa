@@ -303,9 +303,9 @@ templ AdminShiftsLog(v ShiftsLogView) {
 						<button type="submit" class="btn btn--primary rounded-xl">Show</button>
 					</div>
 				</form>
-				if v.Invalid {
+				if len(v.Ignored) > 0 {
 					@components.PanelNotice(components.ToneWarn, "Check the filters") {
-						<p>A date or a choice could not be read. The log below is unfiltered.</p>
+						<p>{ shiftsIgnoredSentence(v.Ignored) }</p>
 					}
 				}
 				if v.Failed {

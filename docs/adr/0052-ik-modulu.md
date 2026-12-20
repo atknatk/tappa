@@ -1365,3 +1365,29 @@ karşı ölçülür (departmanı hedefinkiyle aynı olsa da; madde 10) ve 409'da
 arasındaki kayma sınırda kemeri kazandırabilir; sonuç yine 403'tür. (e) Kaldırılan satırlar `shift_log`'da kalır; günlük budanmaz. (f) Kapsam dışı kişiye **başarılı** bir yazma kişinin var, aktif ve o gün
 istihdamda olduğunu gösterir; ama gerçek bir plan satırı ve yöneticinin kimliğiyle bir `shift_log` girdisi bırakır — izlidir (2. tur).
 (g) 409 başka birimin satırını adlandırdığında `audit_log` satırı yazılmaz (reddedilen yazma satır bırakmaz).
+
+## M17-16 uygulama notu (2026-12-21)
+
+Uygulama: `internal/domain/shifts/grid.go`, `internal/handler/shifts.go`, `web/templates/pages/shifts.templ`. Ç1 ve K4'ün gövdesi
+değişmedi; uygulamanın keskinleştirdiği yerler (ayrıntı ve testler: plan M17-16'nın tarihli blokları):
+
+1. **Adlandırılmış sapma: Shifts seçicisi ve plan günlüğü başlığın şubesini değil üyeliğin kapsamını okur.** Ç1'in *"seçili şubesi
+   yoksa hiçbir şey görmez"* kuralı panelin kişi ve kayıt okumalarında `viewOf`'tur (başlığın şube seçicisi, M17-04). Shifts sayfası
+   bunun yerine `ViewAll` (sahip, merkez) ya da `ViewOf(kapsam)` (şube yöneticisi) okur:
+   - **Seçici** kapsamdaki her birimi sunar. Sayfanın kendi birim seçimi vardır (M17-10'un `shifts.unit` tercihi, kaynağın PAGES §A.3'ü);
+     başlığın şubesi ikinci bir süzgeç olsaydı çok şubeli yönetici bir birimi iki yerde seçmek zorunda kalırdı.
+   - **Plan günlüğü** aynı görünümü okur: her girdi tek birime aittir (M17-12), ve yönetici kapsamındaki birimin planını okuyabildiği
+     için o birimin günlüğünü de okur.
+   - **Başlık şubesi seçilmemiş çok şubeli yönetici ne görür?** Seçici açık gelir ve kapsamdaki birimleri sunar (M17-10'un
+     varsayılanı: seçim yok, grid boş). Seçtiği birimin grid'i matris (`ActShiftRead`, birimin lokasyonu) geçtiği için çizilir.
+     Ç1'in *"asla her şey"*i korunur: görünüm kapsamdır, işletme değil, ve kapsamı boş yöneticiye hiçbir birim sunulmaz.
+   - **Kişi kartına bağlantı** ise `viewOf`'u okur: kartın kendi kapsamı başlığın şubesinden geçer (M17-04). Bu yüzden grid'deki bir
+     kişinin bağlantısı, başlıkta onun profil lokasyonu seçili değilse çizilmez.
+2. **Sınırlı ziyaretçi** (ev lokasyonu görünümün dışında ya da ev birimi yok): satırı ad, kod ve ev biriminin adıdır
+   (`permission.LimitedFields`). Gün etiketi yoktur ve kontrat hesabı (Fixed, Overtime) yapılmaz — etiket kişinin iznidir ve dağıtım
+   kontratı ve izin günlerini okur. Kişinin id'si etiket okuyucusuna hiç gitmez (güvenlik denetimi, 2026-12-21). Bu birimdeki planlı
+   satırları ve toplamları çizilir: onlar bu birimin planıdır.
+3. **`Grid` kendi görünümünü de sınar:** görünümün göstermediği bir birim, okumadan önce `ErrInvalid` ile reddedilir (kuşak + kemer;
+   handler birimi aynı görünümle ve matrisle zaten açmıştır).
+4. **Günlük süzgeci okunamayınca 400 değildir:** okunamayan süzgeç bırakılır, sayfa yalnız onu adlandırır, öteki süzgeçler uygulanır
+   (kartın adlandırılmış sapması).
