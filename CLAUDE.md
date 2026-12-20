@@ -106,10 +106,11 @@ internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyuc
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
                       değildir; saat yalnız onayın manuel satırıyla doğar.
 internal/domain/manual/verdict.go  manuel kaydın verdict'i (M17-50, ADR 0052 Ç2, ADR 0037): yazarın kendi işlemde
-                      okunan üyeliğinin saf fonksiyonu (`VerdictFor`) — `ok` ⇔ aktif üyelik + matrisin manuel onay
-                      yetkisi (sahip ya da `all` kipli yönetici) + bağlı yöneticinin kendi kaydı değil + incelemeye
-                      gönderilmedi; değilse `flag`; eş mekânda `flag` yerine ret (`PartnerGate`). 00133'ün kemer adları
-                      aynı hatalara eşlenir (`manualRefusal`).
+                      okunan üyeliğinin saf fonksiyonu (`VerdictFor`). Yazar bu işletmenin aktif üyeliği değilse ret
+                      (`ErrWriterUnresolved`, kayıt yok); aktif üyelikte `ok` ⇔ matrisin manuel onay yetkisi (sahip ya
+                      da `all` kipli yönetici) + bağlı yöneticinin kendi kaydı değil + incelemeye gönderilmedi, değilse
+                      `flag`; eş mekânda `flag` yerine ret (`PartnerGate`). 00133'ün kemer adları aynı hatalara eşlenir
+                      (`manualRefusal`).
 internal/sun/         NTAG 424 DNA SDM doğrulama: AES-CMAC + ctr. **Plaket** kriptografisi
                       (AES-CMAC, SUN, `ctr`) SADECE burada. Skill: `tappa-sun`
 internal/session/     oturum token üretimi/doğrulama (hash saklanır, token değil)

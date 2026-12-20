@@ -356,7 +356,12 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 		if posted.Card != nil {
 			field = "hire_date"
 		}
-		a.addFormAgain(w, r, posted, field, addOwnCardSentence)
+		sentence := addOwnCardSentence
+		if branch {
+			// A branch manager's add is born on probation with a required hire date: "leave them blank" is no remedy.
+			sentence = addOwnCardBranchSentence
+		}
+		a.addFormAgain(w, r, posted, field, sentence)
 		return
 	case errors.As(err, &cardField) && addCardFieldSentences[cardField.Field] != "":
 		// M17-06: a branch manager's missing field, or a card value that cannot be stored -- the field's NAME only.

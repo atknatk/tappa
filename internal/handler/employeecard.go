@@ -983,6 +983,11 @@ func (a *AdminAuth) postedCardFields(r *http.Request, posted *components.StaffFo
 const addOwnCardSentence = "Your sign-in is linked to this person, so their hire date and employment type are the " +
 	"owner's to set. Leave them blank, or ask the owner. Nothing was changed."
 
+// addOwnCardBranchSentence is the same refusal for a branch manager, whose add is born on probation with a required
+// hire date (tenant.Staff.Add): they cannot leave those blank, so the one remedy is the owner.
+const addOwnCardBranchSentence = "Your sign-in is linked to this person, so the owner adds them back. " +
+	"Ask the owner to do it. Nothing was changed."
+
 var addCardFieldSentences = map[string]string{
 	"position_id":   "Choose a position from the list, or type a job title.",
 	"hire_date":     "Give the day they start, as a date.",

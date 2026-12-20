@@ -6737,6 +6737,9 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
      COMMIT;
      ```
 
+     `lock_timeout` ya da eşzamanlı bir davet kabuluyla kilitlenme (40P01) yüzünden düşerse işlem bütünüyle geri alınmıştır,
+     yarım iş kalmaz: aynı bloğu yeniden koş.
+
 3. **Doğrula (salt okuma), sonra binary'yi geri al.** Üç sayı da **0** olmalı:
 
    ```sql

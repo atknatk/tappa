@@ -364,6 +364,29 @@ func TestCollision_AnAdministratorsAddressIsATakenOneForABranchManager(t *testin
 	}
 }
 
+// TestOwnCard_ABranchManagersAddIsToldToAskTheOwner (M17 Phase A audit, third eye B1): a linked branch manager
+// re-adding their own archived row meets 00132's belt (ErrOwnCardField). Their add is born on probation with a
+// required hire date, so the page names only the owner as the remedy -- never "leave them blank". CONTROL: head office
+// keeps the sentence that offers leaving the fields blank.
+func TestOwnCard_ABranchManagersAddIsToldToAskTheOwner(t *testing.T) {
+	post := func(b *browser) string {
+		rec := b.do(http.MethodPost, employeeAddHref, addForm())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("answered %d, want 200 with the form back", rec.Code)
+		}
+		return htmlOf(t, rec)
+	}
+	branch, _ := scopedBrowserOf(t, "manager", permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{panelTestLocation}},
+		nil, &fakeStaff{addErr: tenant.ErrOwnCardField}, &fakeTrail{})
+	if body := post(branch); !strings.Contains(body, "so the owner adds them back") || strings.Contains(body, "Leave them blank") {
+		t.Errorf("the branch manager's page does not name the owner as the only remedy")
+	}
+	head, _ := scopedBrowserOf(t, "manager", permission.Scope{Mode: permission.ModeAll}, nil, &fakeStaff{addErr: tenant.ErrOwnCardField}, &fakeTrail{})
+	if body := post(head); !strings.Contains(body, "Leave them blank, or ask the owner") {
+		t.Errorf("CONTROL: head office does not get the sentence that offers leaving the fields blank")
+	}
+}
+
 // TestScopeGate_EveryHeadOfficeWriteRefusesABranchManagerOnItsOwnBranch (M17-04, Ç1's closed writes): every POST the
 // inventory files as class 1 answers a branch manager -- scoped to the very venue the form names -- with the one
 // refusal, before its handler runs: no domain service is asked anything. A route this panel does not mount without

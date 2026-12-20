@@ -643,4 +643,15 @@ func TestCreateEmployeeError_TheBornArmIsASentence(t *testing.T) {
 	if err := createEmployeeError(&pgconn.PgError{Code: "23505", ConstraintName: "employees_tenant_email_key"}); !errors.Is(err, ErrEmailTaken) {
 		t.Errorf("CONTROL: the unique index: %v, want ErrEmailTaken", err)
 	}
+	// 00132's own-card belt on the born row (M17 Phase A audit, third eye B1): a branch manager's add is born on
+	// probation, so a carried own link refuses the INSERT itself -- named ErrOwnCardField, not a 500.
+	own := &pgconn.PgError{Code: "42501", Message: "a manager cannot change the protected card fields of their own employee row"}
+	if err := createEmployeeError(own); !errors.Is(err, ErrOwnCardField) {
+		t.Errorf("the own-card belt on the insert: %v, want ErrOwnCardField", err)
+	}
+	// CONTROL: another 42501 of the same belt (no actor set) is a failure, not the own-card sentence.
+	other := &pgconn.PgError{Code: "42501", Message: "a protected card field of a linked employee row needs a panel actor or a system source, and neither is set"}
+	if err := createEmployeeError(other); errors.Is(err, ErrOwnCardField) {
+		t.Errorf("CONTROL: a 42501 without the own-row message is ErrOwnCardField: %v", err)
+	}
 }
