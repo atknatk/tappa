@@ -1196,3 +1196,15 @@ Uygulama: `db/migrations/00137_archive_dates_the_leaving.sql`, `00138_bill_a_ret
    **Kaldıraç:** sahip, personeli arşivle → arşivden çıkar ile faturalamadan çıkarabilir; operatör geri gelen her kişiyi T328'e dek `unstamped_employees`'te kalıcı olarak görür, ikinci bir arşivden sonra da.
    **Adlandırılmış bedel:** geri gelen kişinin yeni çalışma dönemi, yaşam döngüsü olay tablosu gelene dek faturalanmaz (T328). Hata
    müşteri lehinedir, 00016'nın bilinçli yönü budur.
+
+## Faz A kapandı (2026-12-20, M17-11)
+
+Faz A'nın on dört kartından on üçü kapandı; M17-02 ertelendi (üretim ölçümü kullanıcıda). Migration'lar **00122–00141**, hepsi genişletir; geri
+dönüş şemanın değil binary'nindir. CI koşusu 50564282850 (`af65689b`) yeşil: tam `-race` takımı, `make check`, `make check-sandbox`,
+`make restore-check`, `make audit` (govulncheck 0, redline temiz) ve etkin yetki kataloğunun `privCatalogAllowed`'a eşitliği. Faz diff'i
+(`14ce6593..HEAD`) güvenlik denetiminden ONAY aldı: KRİTİK ve YÜKSEK yok; iki ORTA (geri alma ön koşulunun bekleyen yönetici davetleri,
+bağlı yöneticinin kendi satırını taşıması — M17-49 notu madde 9) `ea0cec04`'te düzeldi. **Binary geri alma ön koşulu**
+(`deploy/README.md`): M17-04'ün altına dönmeden önce her `locations` satırı devre dışı + oturum iptali + `audit_log`, bekleyen yönetici
+davetleri iptal; 00136'nın Down reddi bunun kemeridir. **Faz A `main`'e alınmadı:** kişisel veri sevk kapısı (M16-61, Q13) kapalı;
+kapı açılsa da `main` öncesi M17-02, Q84, ops rol üyelikleri ve M16 Faz H ile migration numarası sırası kullanıcı adımlarıdır
+(plan M17-11 → *"Faz A kapanış notu"*). Sıradaki: Faz B, M17-12.
