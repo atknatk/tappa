@@ -411,13 +411,6 @@ func shiftsFill(v *pages.ShiftsView, g shifts.Grid) {
 	}
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return strconv.Itoa(n) + " " + many
-}
-
 // initials is the avatar's two letters: the first letter of the first and the last word.
 func initials(name string) string {
 	words := strings.Fields(name)
