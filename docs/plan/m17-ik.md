@@ -3700,6 +3700,23 @@ sayıları ve çok birimli kontrat dağıtımı.
 - PA-03 tek modelde (Ç4) oluşmaz, çünkü yıllık izin hep ücretlidir; vaka saf girdi olarak test edilir.
 - Pazar 22:00–02:00 dilimi Pazar'ın haftasındadır (başladığı gün), Pazartesi'nin kilidine girmez.
 
+> **Kart düzeltmesi (2026-12-20, M17-13 uygulaması sırasında) — uygulamanın kart metninden ayrıldığı yerler.**
+> 1. **İzin sayıları kişinindir, birimin değil.** Kart *"Birim başına: … `annualLeaveDays` ve `paidLeaveDays`"* der; ama Tappa'da
+>    bir günün etiketi izin kaydınındır (00142'nin başlığı, *Liste düzeltmesi* 1: `planned_shifts`'te etiket sütunu yok) ve birim
+>    taşımaz. Bu yüzden `Mark`'ın birimi yoktur; `PersonWeek` birim başına `PlannedMinutes` / `PlannedDays` / `Shifts`, kişi başına
+>    `AnnualLeaveDays` / `PaidLeaveDays` taşır. Bütçe zaten *"bütün birimlerin"* ücretli gününü okuduğu için PA-05'in sonucu
+>    değişmez; kaynağın *"Branch B'de 1 yıllık gün"*ü kişinin bir yıllık günü olarak yazıldı.
+> 2. **`Mark.Annual`.** `annualLeaveDays`'i saymak için etiketin yıllık izin olduğunu bilmek gerekir; paket iki sınıfı
+>    (`PaidLeave`, `RestOrUnpaid`) bilmeye devam eder, yıllık olduğu ayrı bir bayraktır (tipin sınıfı gibi M17-20'den gelir). İkisi
+>    yalnız PA-03 için ayrı girdidir (bütçe yalnız ücretli sayıyı okur).
+> 3. **Yazma yolunun iki sorusu** `FirstOverlap(segments)` (birimleri okumaz; SH-14) ve `Clash(slice, existing)`'tir: `Clash`
+>    dilimin **kendi biriminin** satırını hiç çakışma saymaz (SH-15 — hücre kendi satırlarını değiştirir) ve başka tarihi
+>    karşılaştırmaz (SH-11). M17-14 sahiplik ayrımını ayrıca yapmak zorunda kalmaz.
+> 4. **Kontratsız izin değeri.** `Allocation.Leave` kontrat yokken de `Contract.LeaveMinutes`'ın değeridir (standart gün, yoksa
+>    8 sa — LR-02/LR-03); `Budget` yine `max(0, 0 − Leave) = 0`'dır ve dağıtım `fixed = planned`'dır. Formül tek koldan uygulanır.
+> 5. **Ek kapı.** *"Float yok"* `go list -deps`'e ek olarak kaynak taramasıyla da ölçülür (`TestShiftplan_HasNoFloat`: `float32`,
+>    `float64` adı ya da kayan noktalı sabit yok; pozitif kontrollü).
+
 ## M17-14 — Replace-day yazımı ve plan kilidi zorlaması
 
 - **Bağımlılık:** M17-12, M17-13, M17-04 (kapsam, rota envanteri), M17-08 (tarihli birim), M17-05 (istihdam penceresi)

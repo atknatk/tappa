@@ -101,6 +101,15 @@ internal/domain/workweek/  İK'nın takvim ve kontrat aritmetiği (M17-09, ADR 0
                       `created_at`, sonra en büyük `id` (uuid bayt sırası); ters aralık yok sayılır), kontrat (yüzde-saat,
                       izin günü değeri — bölen parametre, varsayılan 6 —, haftalık eşik). Saf: yalnız stdlib (`go list -deps`
                       testi), float yok, saat dilimi ve "şimdi" argümandır.
+internal/domain/shiftplan/  vardiya planının saf aritmetiği (M17-13, ADR 0052): `HH:MM` ayrıştırma (`Clock`; bozuk girdi
+                      sınırda hata, 0'a düşmez), dilim süresi (gece yarısını aşan +1440, 00:00 bitiş 1440, mola düşülmez),
+                      çakışma (sınır dahil; yalnız aynı `work_date` — gece dilimi ertesi günün erken dilimiyle karşılaştırılmaz,
+                      SH-11) ve yazma yolunun iki sorusu (`FirstOverlap`, `Clash`), planlı günler (dilim başladığı güne ve kendi
+                      birimine; etiketin iki sınıfı, birimi yok), grid ve footer sayıları, kontrat dağıtımı (`Allocate`: önce ev
+                      birimi, sonra birim anahtarının uuid bayt sırası; `workweek.Contract`, bölen parametre), `{h}h {m}m` /
+                      `{h} h {m} m` yazıcıları. Saf: yalnız stdlib + `workweek` (`go list -deps` testi), float yok (kaynak
+                      taraması); birimi `[16]byte` anahtar (`tenant.Unit.Key()`) olarak alır, `tenant`'ı import etmez. DB'li
+                      yazma yolu M17-14'ün ayrı paketindedir.
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
