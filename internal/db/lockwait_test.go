@@ -3,9 +3,13 @@ package db
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"os"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/atknatk/tappa/internal/config"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -124,6 +128,98 @@ func TestBoundAcquireWait_CutsTheWaitForAConnection(t *testing.T) {
 	err = d.WithTenant(bounded, uuid.New(), func(context.Context, pgx.Tx) error { return nil })
 	if wasCut = cut(); err != nil || wasCut {
 		t.Fatalf("with the connection free: err %v, cut %v; want neither", err, wasCut)
+	}
+}
+
+// TestBoundAcquireWait_ABoundThatRanOutWithRoomInThePoolIsNotACut (backlog T329, real Postgres, a pool
+// of TWO connections): the bound runs out before the work reaches the pool -- a reset mint's step past
+// its budget on a busy CPU (CI runs 50552842550, 50557059732: 6 and 7 of 8 links minted, no lock held)
+// -- and the pool has room. Nothing waited for a connection, so the transaction runs and cut is false.
+// Then the same bound, run out, with both connections held: the guard looks again and cuts once the
+// pool is exhausted, well before the holders let go.
+//
+// TWO CONNECTIONS, NOT testDB's ONE: between the pool handing this acquire its connection and the
+// PrepareConn hook, that connection counts as handed out, so a pool of one looks exhausted for that
+// instant (exhausted's comment) and a look landing in it would cut.
+//
+// MUTATIONS: ranOut cutting on the clock alone (the exhausted check removed) -> the first transaction
+// is refused and cut -> red. ranOut not looking again (no Reset) -> the second waits for the holders'
+// 2 s and is not cut -> red.
+func TestBoundAcquireWait_ABoundThatRanOutWithRoomInThePoolIsNotACut(t *testing.T) {
+	const conns = 2
+	raw := os.Getenv("DATABASE_URL")
+	if raw == "" {
+		t.Skip("DATABASE_URL not set; skipping (real Postgres required)")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatalf("parse DATABASE_URL: %v", err)
+	}
+	q := u.Query()
+	q.Set("pool_max_conns", strconv.Itoa(conns))
+	u.RawQuery = q.Encode()
+	d, err := New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(u.String())})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(d.Close)
+	ctx := context.Background()
+
+	bounded, cut := BoundAcquireWait(ctx, time.Millisecond)
+	time.Sleep(20 * time.Millisecond) // the bound runs out, and looks again, before the acquire starts
+	ran := false
+	err = d.WithTenant(bounded, uuid.New(), func(context.Context, pgx.Tx) error {
+		ran = true
+		return nil
+	})
+	if wasCut := cut(); err != nil || !ran || wasCut {
+		t.Fatalf("the bound ran out, the pool with room: err %v, ran %v, cut %v; want it run and not cut", err, ran, wasCut)
+	}
+
+	bounded, cut = BoundAcquireWait(ctx, time.Millisecond)
+	time.Sleep(20 * time.Millisecond)
+	free := make(chan struct{})
+	held := make(chan struct{}, conns)
+	holders := make(chan error, conns)
+	for i := 0; i < conns; i++ {
+		go func() {
+			holders <- d.WithTenant(ctx, uuid.New(), func(context.Context, pgx.Tx) error {
+				held <- struct{}{}
+				select {
+				case <-free:
+				case <-time.After(2 * time.Second):
+				}
+				return nil
+			})
+		}()
+	}
+	for i := 0; i < conns; i++ {
+		select {
+		case <-held:
+		case herr := <-holders:
+			t.Fatalf("a holder ended before holding: %v", herr)
+		}
+	}
+	start := time.Now()
+	ran = false
+	err = d.WithTenant(bounded, uuid.New(), func(context.Context, pgx.Tx) error {
+		ran = true
+		return nil
+	})
+	took := time.Since(start)
+	wasCut := cut()
+	close(free)
+	for i := 0; i < conns; i++ {
+		if herr := <-holders; herr != nil {
+			t.Errorf("a holder: %v", herr)
+		}
+	}
+	t.Logf("the bound ran out, then every connection was held: gave up after %v", took)
+	if err == nil || ran || !wasCut {
+		t.Fatalf("err %v, ran %v, cut %v; want an error, fn not run, cut", err, ran, wasCut)
+	}
+	if took > time.Second {
+		t.Errorf("gave up after %v: the guard did not look again once the pool was exhausted", took)
 	}
 }
 

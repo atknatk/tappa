@@ -3493,7 +3493,10 @@ değiştirmez; yarış `undelivered` + sınıf ve kendi cümlesiyle kaydedilir.*
    **Havuz (T236 (a), 2026-11-11):** bir bağlantı için bekleme de aynı bütçeden düşer (`db.BoundAcquireWait`; sınır
    bağlantı teslim edilince sökülür, kesilen işlem hiç başlamamıştır). Havuzu aç bırakılmış bir istek, HTTP üzerinden:
    kayıtlı **1,53–1,75 sn → 250,7–251,7 ms**, kayıtsız 250,4–252,9 ms. Bedeli (T309): havuz doyunca mint basılmaz
-   (16 eşzamanlı tam pencere, havuz 4: 128'den 25–32). **Kalan (T306):** yavaş bir ifade (G/Ç, yüklü
+   (16 eşzamanlı tam pencere, havuz 4: 128'den 25–32). **Yalnız tükenmiş havuz (T329, 2026-12-20):** bütçesi dolmuş
+   sınır yalnız havuzun bütün bağlantıları teslim edilmişken keser, değilse 1 ms sonra yeniden bakar; ilk sürüm saatle
+   keserdi ve yüklü CI'da kilitsiz, havuzu boş bir tam pencere 8 hesabın 6–7'sine link bastı (`err` nil). Bağlantı
+   açılışı artık kesilmez. **Kalan (T306):** yavaş bir ifade (G/Ç, yüklü
    sunucu) sınırlı değildir ve eskisi gibi isteğin süresine dek sürebilir. Kalan kuyruk ve ölüm kayıpları T197'ninkilerdir.
 10. **`kept` satırları hesap bütçesini harcar:** anonim istekler bir hesabın sonraki `requested`/`undelivered`
     satırlarını bütçenin dışına itebilir (EM-5A'nın *"satırları sınırlar, gönderimleri değil"* sınırı) — gönderim

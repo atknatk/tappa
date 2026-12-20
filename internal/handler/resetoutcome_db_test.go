@@ -567,9 +567,10 @@ func TestResetOutcomeDB_AShortStallDoesNotOverflowTheRetryQueue(t *testing.T) {
 	}
 	release()
 	w.finish(t)
-	// Every link that was minted, not requests x window: past its ResetMintLockWait a mint step has a
-	// millisecond to get a connection, and one that must be OPENED takes longer and stalls (T236 (a),
-	// backlog T309; CI measured 125 of 128). A stall is not this test's subject.
+	// Every link that was minted, not requests x window: past its ResetMintLockWait a mint step stalls
+	// if the pool is exhausted (T236 (a), backlog T309). Until T329 one that had to OPEN a connection, or
+	// was merely slow to reach an idle one, stalled too (CI measured 125 of 128). A stall is not this
+	// test's subject.
 	total := w.mintedCount()
 	t.Logf("%d of %d links minted", total, requests*adminauth.ResetWindow)
 	if total < requests*adminauth.ResetWindow/2 {

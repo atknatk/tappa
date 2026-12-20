@@ -338,7 +338,7 @@ func TestResetOutcomeDB_KeptRowsCannotCrowdOutAnUndeliveredOutcome(t *testing.T)
 	release()
 	w.finish(t)
 	// The links the undelivered requests minted (TestResetOutcomeDB_AShortStallDoesNotOverflowTheRetryQueue's
-	// reason: a step that must open a connection past the budget stalls).
+	// reason: a step past the budget stalls if the pool is exhausted).
 	if n, want := w.rows(t), w.mintedCount()-seeded; n != want {
 		t.Errorf("%d undelivered row(s), want %d", n, want)
 	}

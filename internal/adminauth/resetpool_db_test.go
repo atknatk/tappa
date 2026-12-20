@@ -195,16 +195,47 @@ func TestIssueForPerson_AStarvedPoolStallsTheOpening(t *testing.T) {
 	}
 }
 
-// lateOpeningDB opens the identity's link only after the step's bound has run out, on a context of its
-// own -- the shape the third-eye review measured in the pool's hook (a guard marked cut, the opening
-// still begun and committed).
+// lateOpeningDB opens the identity's link only after the step's bound has CUT, on a context of its own
+// -- the shape the third-eye review measured in the pool's hook (a guard marked cut, the opening still
+// begun and committed). The cut is a real one (backlog T329: a bound cuts only while the pool is
+// exhausted): every pool connection is held, an acquire under the step's context waits until the guard
+// cuts it, the pool is freed, and only then does the opening run.
 type lateOpeningDB struct {
 	*db.DB
-	after time.Duration
+	t *testing.T
 }
 
-func (l lateOpeningDB) OpenIdentityReset(_ context.Context, id uuid.UUID, h string, exp time.Time, to string, wait time.Duration) (db.OpenedIdentityReset, error) {
-	time.Sleep(l.after)
+func (l lateOpeningDB) OpenIdentityReset(ctx context.Context, id uuid.UUID, h string, exp time.Time, to string, wait time.Duration) (db.OpenedIdentityReset, error) {
+	free := make(chan struct{})
+	var taken, done sync.WaitGroup
+	taken.Add(testPoolConns)
+	done.Add(testPoolConns)
+	for i := 0; i < testPoolConns; i++ {
+		go func() {
+			defer done.Done()
+			held := false
+			if e := l.DB.WithTenant(context.Background(), uuid.New(), func(context.Context, pgx.Tx) error {
+				held = true
+				taken.Done()
+				select {
+				case <-free:
+				case <-time.After(5 * time.Second):
+				}
+				return nil
+			}); e != nil {
+				l.t.Errorf("hold a pool connection: %v", e)
+			}
+			if !held {
+				taken.Done()
+			}
+		}()
+	}
+	taken.Wait()
+	if e := l.DB.WithTenant(ctx, uuid.New(), func(context.Context, pgx.Tx) error { return nil }); e == nil {
+		l.t.Errorf("PREMISE: an acquire under the step's context, the pool exhausted, was not cut")
+	}
+	close(free)
+	done.Wait()
 	return l.DB.OpenIdentityReset(context.Background(), id, h, exp, to, wait)
 }
 
@@ -219,7 +250,7 @@ func TestIssueForPerson_AnOpeningThatReturnedIsNotACut(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
 	w := newPersonResetWorld(t)
-	r := cheapResets(t, lateOpeningDB{DB: d, after: 300 * time.Millisecond})
+	r := cheapResets(t, lateOpeningDB{DB: d, t: t})
 	r.mintLockWait = 50 * time.Millisecond
 
 	p, err := r.IssueForPerson(ctx, w.typed)
