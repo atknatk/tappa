@@ -44,7 +44,8 @@
   faturalama damgalarının korunması (00138, kullanıcı kararı 2026-12-17).
 - **M17-12 uygulama notu (2026-12-20).** En sonda: vardiya planının şeması (00142) — satır başına somut gün dilimi, ebeveyn/çocuk
   günlüğü ve kaldırmanın çocuk satırı olması, şablonlar, üç kemer (aktör ve plan kilidi yalnız `tappa_app` oturumunda; append-only,
-  çocuğun uyumu ve `created` girdisi her rolde), kilit anının Go'nun `StartOfDay`'iyle aynı kurulması ve adlandırılmış bedeller.
+  çocuğun uyumu ve `created` girdisi her rolde), kilit anının Go'nun `StartOfDay`'iyle aynı kurulması ve adlandırılmış bedeller;
+  madde 12: güvenlik denetiminin ikinci turu (00143 — kilit commit'te yeniden ölçülür, anahtar indeksleri, erişimin öz denetimi).
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
@@ -1263,8 +1264,36 @@ seçimi ve Faz B'nin *Liste düzeltmesi*) değişmedi; uygulamanın keskinleşti
 11. **Kilitler (ölçüldü, `TestShiftPlan00142_TheUpTakesNoLockATapWaitsFor`).** Bileşik anahtarlar `tenants`, `employees`, `locations`,
     `departments` ve `admin_users` üzerinde commit'e dek SHARE ROW EXCLUSIVE alır, var olan hiçbir tabloda daha güçlüsünü değil; dokunuşun
     `FOR KEY SHARE`'i beklemez. Migration satır yazmaz. `deploy/README.md` *"M17-12"*.
+12. **Güvenlik denetiminin ikinci turu: `00143_hold_the_plan_lock_at_commit.sql`** (00142 uygulanmış olduğu için değişmez).
+    - **Kilit commit'te yeniden ölçülür (D2).** 00142'nin kemeri `clock_timestamp()`'i INSERT anında okur: Pazar 23:59:59'da yazılıp
+      Pazartesi 00:00'dan sonra commit edilen bir işlem kilitlenmiş haftaya satır bırakırdı. Aynı fonksiyon
+      (`shift_plan_week_is_open()`) iki `DEFERRABLE INITIALLY DEFERRED` kısıt tetikleyicisine daha bağlanır
+      (`planned_shifts_week_is_still_open`, `shift_log_week_is_still_open` — `removed` çocuğunda); hafta commit'te bir kez daha ölçülür.
+      INSERT anındaki tetikleyiciler erken ve açık reddi verdikleri için kalır. SQLSTATE (`TS001`) ve kısıt adı aynıdır; M17-14 tek
+      hatayı çevirir, ama commit'teki ret **`Commit`'in hatası** olarak gelir — yazar onu da `ErrWeekLocked`'a çevirir. Kapsam aynı:
+      yalnız `tappa_app` oturumu (seçim 6); ertelenmiş tetikleyici commit anındaki rolle koşar. Saat testin elinde değildir; test
+      kilitli haftanın satırını INSERT kemerinin bağlamadığı sahip olarak yazar ve ertelenmiş denetimi `tappa_app` olarak ateşler —
+      `SET CONSTRAINTS … IMMEDIATE` ile ve kendi bağlantısında gerçek bir commit ile (`TestShiftPlan00143_TheWeekIsMeasuredAgainAtCommit`).
+    - **Anahtarların başvuran yanı indekslidir (D1, D6).** `shift_templates`'e koşulsuz `(tenant_id, location_id)`; plan, günlük ve
+      şablonların departman ve yazar anahtarlarına, şablonun `deleted_by`'ına ve şablon diliminin çalışan anahtarına birer
+      `(tenant_id, …)` indeksi. Adıyla indekssiz kalan iki anahtar: günlüğün satır anahtarı (plan satırı hiçbir rolde silinmez) ve şablon
+      anahtarı (şablon yumuşak silinir; DELETE yetkisi yok). `TestShiftPlan00143_EveryKeyIsIndexed` her anahtarı katalogdan okur.
+    - **Erişim migration anında geri okunur (D3; 00123 ve 00127'nin biçimi).** Dört tablo ENABLE ve FORCE RLS'li ve politikalı;
+      `tappa_app` 00142'nin erişiminden fazlasını tutmuyor (yalnız `shift_templates.deleted_by` UPDATE; DELETE, TRUNCATE, TRIGGER,
+      REFERENCES yok; `id`, `created_at` ve silme sütunlarına INSERT yok); PUBLIC ve ürünün dört öteki rolü (çözümleyici, kimlik definer'ı,
+      holding definer'ı, akış yazıcısı) hiçbir şey tutmuyor — rol üyeliği üstünden de. Değilse 55000 ve hiçbir şey değişmez.
+    - **Kilitler.** Yalnız dört plan tablosu: indeksler SHARE, kısıt tetikleyicileri SHARE ROW EXCLUSIVE alır; var olan başka tabloya
+      dokunulmaz. `Down` dört tabloyu tek LOCK ile alır, tetikleyicileri ve indeksleri düşürür; satır reddi yoktur (00142'ninki durur).
+    - **Ertelenmiş olay ve TRUNCATE.** Aynı işlemde satır yazılmış, ertelenmiş kısıt tetikleyicili bir tablo TRUNCATE tetikleyicisinden
+      önce 55006 ile reddedilir (*"pending trigger events"*; CI 50573423613'te ölçüldü). Test önce `SET CONSTRAINTS ALL IMMEDIATE` der.
 
 **Adlandırılmış bedeller.** (a) Sahip ya da bir ops bağlantısı kilitli haftaya yazabilir ve aktörsüz satır yazabilir (seçim 6).
-(b) Sahip ya da bir ops bağlantısı lokasyonu ile departmanı uyuşmayan bir birim yazabilir (anahtar yok; yazarın sorgusu tutar).
+(b) Departmanın o lokasyonun altında olmasını DB hiçbir rol için tutmaz (anahtar yok); `tappa_app` de uyuşmayan bir birim yazabilir.
+M17-14'ün yazarı çifti `departments`'tan doğrular ve bunu testle bağlar (güvenlik denetimi D4; M17-14 kartının devir notu).
 (c) Canlı biçimsiz bir ham `count(*)` kaldırılmış satırları da sayar; tarama yalnız `db/queries`'i okur.
 (d) `Down` satır varken reddeder; plan bir yöneticinin kararıdır ve geri yazılamaz.
+(e) Şablonun *"dondurulmuş"* olması DB'de tutulmaz (güvenlik denetimi D5): `tappa_app` var olan ya da silinmiş bir şablona dilim
+ekleyebilir ve bir `apply_template` ebeveyni başka birimin şablonunu adlandırabilir. M17-15'in yazarı üçünü de tutar ve testle bağlar
+(M17-15 kartının devir notu).
+(f) Commit'teki kilit reddi işlemin bütününü düşürür ve `Commit`'in hatası olarak gelir; sınırın hemen önünde başlayıp sonrasında biten
+bir yazma reddedilir — kemer kuraldan gevşek olmaz, bir saniye sıkı olabilir.

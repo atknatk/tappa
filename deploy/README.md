@@ -6849,6 +6849,22 @@ tek bir `LOCK` ifadesiyle alarak düşürür.
 `tappa_owner` ile el işi kilitli bir haftaya ve aktörsüz yazabilir — bu bir runbook yetkisidir, ürün yolu değil. Bir plan satırı
 `created` çocuğu olmadan commit edilemez (her rol).
 
+### 00143 — plan kilidi commit'te (M17-12, güvenlik denetiminin ikinci turu)
+
+**Ne yapar.** Plan kilidini commit'te yeniden ölçen iki ertelenmiş kısıt tetikleyicisi (`planned_shifts_week_is_still_open`,
+`shift_log_week_is_still_open`), plan tablolarının anahtarlarına sekiz indeks ve dört tablonun RLS'ini ve yetkilerini geri okuyan bir öz
+denetim (bir genişleme varsa 55000, hiçbir şey değişmez). Satır yazmaz.
+
+**Kilitler.** Yalnız dört plan tablosu (indeksler SHARE, kısıt tetikleyicileri SHARE ROW EXCLUSIVE, commit'e dek); var olan başka
+tabloya dokunmaz. Tabloların yazarı henüz yayında değildir (M17-14), yani bekleyen trafik yoktur. İlk ifade `lock_timeout = '1s'`.
+
+**Down.** Dört tabloyu tek `LOCK` ile alır, iki tetikleyiciyi ve sekiz indeksi düşürür; 00142'nin INSERT anındaki kemeri kalır. Satır
+reddi yoktur (00142'nin Down'ı reddeder).
+
+**El işi.** Ertelenmiş tetikleyici yalnız `tappa_app` oturumunu bağlar. Aynı işlemde plan satırı yazıp ardından `TRUNCATE` deneyen
+bir el işi önce 55006 (*"pending trigger events"*) alır — `SET CONSTRAINTS ALL IMMEDIATE` olayları ateşler (append-only tablo yine
+TRUNCATE'i reddeder).
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI

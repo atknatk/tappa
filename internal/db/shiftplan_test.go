@@ -234,6 +234,8 @@ func TestShiftPlan00142_TheFiveAndTheReach(t *testing.T) {
 			"CREATE TRIGGER planned_shifts_no_mutation BEFORE DELETE OR UPDATE ON public.planned_shifts FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER planned_shifts_no_truncate BEFORE TRUNCATE ON public.planned_shifts FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER planned_shifts_week_is_open AFTER INSERT ON public.planned_shifts FOR EACH ROW EXECUTE FUNCTION shift_plan_week_is_open()",
+			// 00143 (D2): the same measurement again at commit.
+			"CREATE CONSTRAINT TRIGGER planned_shifts_week_is_still_open AFTER INSERT ON public.planned_shifts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shift_plan_week_is_open()",
 		},
 		"shift_log": {
 			"CREATE TRIGGER shift_log_child_fits_its_parent AFTER INSERT ON public.shift_log FOR EACH ROW WHEN ((new.parent_id IS NOT NULL)) EXECUTE FUNCTION shift_log_child_fits_its_parent()",
@@ -241,6 +243,7 @@ func TestShiftPlan00142_TheFiveAndTheReach(t *testing.T) {
 			"CREATE TRIGGER shift_log_no_mutation BEFORE DELETE OR UPDATE ON public.shift_log FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER shift_log_no_truncate BEFORE TRUNCATE ON public.shift_log FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER shift_log_week_is_open AFTER INSERT ON public.shift_log FOR EACH ROW WHEN ((new.kind = 'removed'::text)) EXECUTE FUNCTION shift_plan_week_is_open()",
+			"CREATE CONSTRAINT TRIGGER shift_log_week_is_still_open AFTER INSERT ON public.shift_log DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.kind = 'removed'::text)) EXECUTE FUNCTION shift_plan_week_is_open()",
 		},
 		"shift_templates": {
 			"CREATE TRIGGER shift_templates_name_the_actor AFTER INSERT OR UPDATE ON public.shift_templates FOR EACH ROW EXECUTE FUNCTION shift_plan_names_the_actor()",
@@ -379,10 +382,11 @@ func TestShiftPlan00142_ThePlanAndTheLogAreAppendOnlyForEveryRole(t *testing.T) 
 		opWant(t, opTry(t, ctx, tx, c.update, w.tenant), sqlstateRestrictViolation, "the owner's UPDATE on "+c.table)
 		opWant(t, opTry(t, ctx, tx, `DELETE FROM `+c.table+` WHERE tenant_id = $1`, w.tenant), sqlstateRestrictViolation, "the owner's DELETE on "+c.table)
 	}
-	// The row's created entry is a DEFERRED constraint trigger's pending event, and PostgreSQL refuses to TRUNCATE a
-	// table with pending trigger events (55006, measured in CI) before any TRUNCATE trigger runs. The events are
-	// fired now (the row has its child, so they pass), so the guard itself is what answers.
-	aiExec(t, ctx, tx, `SET CONSTRAINTS planned_shifts_carry_a_created_entry IMMEDIATE`)
+	// The row's created entry and (00143) its week at commit are DEFERRED constraint triggers' pending events, and
+	// PostgreSQL refuses to TRUNCATE a table with pending trigger events (55006, measured in CI) before any TRUNCATE
+	// trigger runs. The events are fired now (the row has its child and its week is open, so they pass), so the
+	// guard itself is what answers.
+	aiExec(t, ctx, tx, `SET CONSTRAINTS ALL IMMEDIATE`)
 	opWant(t, opTry(t, ctx, tx, `TRUNCATE shift_log`), sqlstateRestrictViolation, "the owner's TRUNCATE of the log")
 	opWant(t, opTry(t, ctx, tx, `TRUNCATE planned_shifts CASCADE`), sqlstateRestrictViolation, "the owner's TRUNCATE ... CASCADE of the plan")
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM planned_shifts WHERE tenant_id = $1 AND end_time = '17:00'`, w.tenant); n != 1 {
@@ -691,8 +695,9 @@ func TestShiftPlan00142_ALockedWeekTakesNoPlanWrite(t *testing.T) {
 		t.Fatalf("a plan row on next week's Wednesday: %v", err)
 	}
 
-	// A removal: the row of this week is the owner's, the removal tappa_app's.
+	// A removal: the row of this week (and of last week) is the owner's, the removal tappa_app's.
 	_, lockedShift := planOwnerWrite(t, ctx, tx, w, w.venue, nil, this.Monday().AddDays(3).String())
+	_, lastShift := planOwnerWrite(t, ctx, tx, w, w.venue, nil, last.Sunday().String())
 	remove := func(shift uuid.UUID) error {
 		return planApp(t, ctx, tx, w.tenant, w.owner, func(app pgx.Tx) error {
 			var parent uuid.UUID
@@ -704,6 +709,7 @@ func TestShiftPlan00142_ALockedWeekTakesNoPlanWrite(t *testing.T) {
 		})
 	}
 	want(remove(lockedShift), "a removal of this week's row")
+	want(remove(lastShift), "a removal of last week's row")
 	if err := remove(nextShift); err != nil {
 		t.Errorf("a removal of next week's row: %v", err)
 	}
