@@ -445,13 +445,13 @@ func (a *AdminAuth) shiftsUnitSave(w http.ResponseWriter, r *http.Request) {
 	scope, err := shiftsScope(id)
 	if err != nil {
 		a.log.Error("panel: could not decide the shift plan's scope", "err", err)
-		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelWriteFailed)
 		return
 	}
 	units, err := a.shiftGrid.Units(r.Context(), id.TenantID(), scope)
 	if err != nil {
 		a.log.Error("panel: could not read the shift plan's units", "err", err)
-		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelWriteFailed)
 		return
 	}
 	u, found := shiftsUnitOf(units, r.PostForm.Get("unit"))

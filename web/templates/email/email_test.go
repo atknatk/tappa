@@ -1264,8 +1264,19 @@ func palette(t *testing.T) map[string]string {
 	if err != nil {
 		t.Fatalf("reading tailwind.config.js: %v", err)
 	}
+	// ONLY THE colors BLOCK (M17-16): the file also holds the HR labels' named exception (hrLabel, CLAUDE.md §9), whose
+	// values are not the palette and never reach an email.
+	text := string(raw)
+	open := strings.Index(text, "colors: {")
+	if open < 0 {
+		t.Fatal("tailwind.config.js has no colors block")
+	}
+	text = text[open:]
+	if end := strings.Index(text, "}"); end >= 0 {
+		text = text[:end]
+	}
 	out := map[string]string{}
-	for _, m := range regexp.MustCompile(`(?m)^\s*'?([a-z][a-z-]*)'?\s*:\s*'#([0-9A-Fa-f]{6})',?$`).FindAllStringSubmatch(string(raw), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^\s*'?([a-z][a-z-]*)'?\s*:\s*'#([0-9A-Fa-f]{6})',?$`).FindAllStringSubmatch(text, -1) {
 		out["#"+strings.ToUpper(m[2])] = m[1]
 	}
 	if len(out) != 9 {
