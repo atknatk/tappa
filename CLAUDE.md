@@ -116,8 +116,8 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       `Actor.Mark` → kişinin `'shift-plan:'` ad alanlı kilidi (dokunuşunkinden ayrı; sunucu saati ondan sonra) →
                       kapsam yazma içinde (`ActShiftPlan`; kapsam dışı birim = var olmayan birim) ve birim çifti `departments`'tan
                       → plan kilidi (Go kapısı; 00142 INSERT ve 00143 commit kemerinin reddi aynı `ErrWeekLocked`) → kendi
-                      dilimleri → kişi (arşivli değil, istihdam penceresi; `ActEmployeeRead` ile okunamayan kişiye üçü tek,
-                      tarihsiz cevap) → çapraz birim çakışması (`shiftplan.Clash`; başka birim sayılan satır hep sayılır; 409
+                      dilimleri → kişi (arşivli değil, istihdam penceresi; `ActEmployeeRead` ile (profil lokasyonu
+                      üzerinden) okunamayan kişiye var olmayan, arşivli ve istihdam dışı için tek, tarihsiz cevap) → çapraz birim çakışması (`shiftplan.Clash`; başka birim sayılan satır hep sayılır; 409
                       cümlesi Q85 (a)) → ebeveyn + `removed`/`created` çocukları. Çift kemeri `InsertPlannedShift`'in içindedir
                       (uyuşmayan çift satır yazmaz). Bütün tarihler yazmadan önce denetlenir; UPDATE/DELETE yok. Canlı okumalar
                       (birim × hafta, kişi × gün) `db/queries/shifts.sql`'dedir. Panel ucu `internal/handler/shiftwrite.go`
