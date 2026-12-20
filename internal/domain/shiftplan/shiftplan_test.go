@@ -52,8 +52,9 @@ func planned(date, times string, unit [16]byte) Planned {
 // no tenant package -- `go list -deps`): every package in its closure is the standard library's or
 // internal/domain/workweek, and none of them is database/sql, net, net/http or os/exec.
 //
-// POSITIVE CONTROLS: internal/db's closure holds pgx, so the check can see a driver; and this package's
-// closure holds workweek, so the listing sees the module's own packages.
+// POSITIVE CONTROLS: internal/db's closure holds pgx, so the check can see a driver; net/http's and
+// database/sql's own closures are flagged by name, so the forbidden list is read; and this package's closure
+// holds workweek, so the listing sees the module's own packages.
 func TestShiftplan_LinksOnlyTheStandardLibraryAndWorkweek(t *testing.T) {
 	const module = "github.com/atknatk/tappa/internal/"
 	list := func(pkg string) [][2]string {
@@ -93,6 +94,11 @@ func TestShiftplan_LinksOnlyTheStandardLibraryAndWorkweek(t *testing.T) {
 	if !slices.ContainsFunc(control, func(s string) bool { return strings.Contains(s, "jackc/pgx") }) {
 		t.Fatalf("POSITIVE CONTROL FAILED: internal/db's closure shows no pgx (%d findings); the check is blind", len(control))
 	}
+	for _, pkg := range []string{"net/http", "database/sql"} {
+		if bad := findings("", list(pkg)); !slices.Contains(bad, pkg+" (a database or network package)") {
+			t.Fatalf("POSITIVE CONTROL FAILED: %s's own closure is not flagged as %s (%v); the forbidden list is blind", pkg, pkg, bad)
+		}
+	}
 	self := module + "domain/shiftplan"
 	deps := list(self)
 	if !slices.ContainsFunc(deps, func(d [2]string) bool { return d[0] == allowed }) {
@@ -107,9 +113,12 @@ func TestShiftplan_LinksOnlyTheStandardLibraryAndWorkweek(t *testing.T) {
 }
 
 // TestShiftplan_HasNoFloat reads the package's own source (CLAUDE.md §6: no float for hours): no float32 or
-// float64 named anywhere, and no floating-point literal. Minutes are integers, a contract is CentiHours.
+// float64 named anywhere, no floating-point literal, no import of math or math/big, and no strconv function
+// with Float in its name -- the last two are how a float enters without being named (strconv.ParseFloat's
+// result, math.Round). The closure cannot ban math: fmt and strconv link it. Minutes are integers, a contract
+// is CentiHours.
 //
-// POSITIVE CONTROL: the same reader finds both in a snippet that has them.
+// POSITIVE CONTROL: the same reader finds all four in a snippet that has them.
 func TestShiftplan_HasNoFloat(t *testing.T) {
 	floats := func(f *ast.File) []string {
 		var found []string
@@ -123,6 +132,14 @@ func TestShiftplan_HasNoFloat(t *testing.T) {
 				if x.Kind == token.FLOAT {
 					found = append(found, x.Value)
 				}
+			case *ast.ImportSpec:
+				if path := strings.Trim(x.Path.Value, `"`); path == "math" || path == "math/big" {
+					found = append(found, "import "+path)
+				}
+			case *ast.SelectorExpr:
+				if pkg, ok := x.X.(*ast.Ident); ok && pkg.Name == "strconv" && strings.Contains(x.Sel.Name, "Float") {
+					found = append(found, "strconv."+x.Sel.Name)
+				}
 			}
 			return true
 		})
@@ -130,12 +147,26 @@ func TestShiftplan_HasNoFloat(t *testing.T) {
 	}
 
 	fset := token.NewFileSet()
-	probe, err := parser.ParseFile(fset, "probe.go", "package p\nvar x float64 = 1.5\n", 0)
+	const snippet = `package p
+
+import (
+	"math"
+	"strconv"
+)
+
+var x float64 = 1.5
+var y, _ = strconv.ParseFloat("1", 64)
+var z = strconv.FormatFloat
+var w = math.MaxInt64
+`
+	probe, err := parser.ParseFile(fset, "probe.go", snippet, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := floats(probe); len(got) != 2 {
-		t.Fatalf("POSITIVE CONTROL FAILED: the reader found %v in a snippet with a float64 and a 1.5", got)
+	got := floats(probe)
+	slices.Sort(got)
+	if want := []string{"1.5", "float64", "import math", "strconv.FormatFloat", "strconv.ParseFloat"}; !slices.Equal(got, want) {
+		t.Fatalf("POSITIVE CONTROL FAILED: the reader found %v in the snippet; want %v", got, want)
 	}
 
 	entries, err := os.ReadDir(".")

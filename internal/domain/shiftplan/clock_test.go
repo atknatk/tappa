@@ -197,6 +197,9 @@ func TestFirstOverlap(t *testing.T) {
 			planned("2026-06-01", "08:00-09:00", branchA), planned("2026-06-01", "10:00-17:00", branchA),
 			planned("2026-06-01", "17:00-23:00", branchA),
 		}, i: 1, j: 2, ok: true},
+		{name: "card: the same hours on two dates are not a clash", segments: []Planned{
+			planned("2026-06-01", "10:00-15:00", branchA), planned("2026-06-02", "10:00-15:00", branchA),
+		}},
 		{name: "card: a split with a real gap is not a clash", segments: []Planned{
 			planned("2026-06-01", "10:00-14:00", branchA), planned("2026-06-01", "18:00-21:00", branchA),
 		}},
@@ -243,6 +246,9 @@ func TestClash(t *testing.T) {
 		{name: "card choice: another date is never compared",
 			slice:    planned("2026-06-02", "01:00-05:00", branchA),
 			existing: []Planned{planned("2026-06-01", "22:00-02:00", branchB)}},
+		{name: "card: another unit's same hours on another date are not a clash",
+			slice:    planned("2026-06-02", "10:00-15:00", branchA),
+			existing: []Planned{planned("2026-06-01", "10:00-15:00", branchB)}},
 		{name: "card: the first clashing row is named",
 			slice: planned("2026-06-01", "12:00-14:00", branchA),
 			existing: []Planned{

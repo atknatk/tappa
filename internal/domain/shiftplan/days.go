@@ -30,8 +30,9 @@ type Mark struct {
 	Day   workweek.Date
 	Class MarkClass
 	// Annual reports that the label is the annual leave type -- what the grid's annualLeaveDays counts. In
-	// Tappa's one model annual leave is always PaidLeave (Ç4); the two are separate inputs only because the
-	// budget reads the paid count alone (PA-03).
+	// Tappa's one model annual leave is always PaidLeave (Ç4), so an Annual RestOrUnpaid label is refused
+	// (ErrNotAMark). PA-03's annual count without a paid count is a pure PersonWeek input to Allocate; it
+	// does not arise from labels.
 	Annual bool
 }
 
@@ -73,7 +74,8 @@ type Day struct {
 // A SLICE'S UNIT IS ITS OWN, AND ONLY ITS OWN (PD-03): no home unit is read here at all, so a cover slice is
 // never moved to the person's home unit, and a slice with a zero unit key is refused (ErrNoUnit) rather than
 // falling to one. Every input is checked, inside window or not: a slice whose day is not a real date or whose
-// times are not times of day is ErrNotAShift, a label with a broken day or class is ErrNotAMark.
+// times are not times of day is ErrNotAShift, a label with a broken day or class -- or an annual label that is
+// not PaidLeave (Ç4) -- is ErrNotAMark.
 //
 // A day that holds both a slice and a label keeps both: the write path keeps a cell one or the other, and
 // this does not guess which one wins.
@@ -110,7 +112,7 @@ func PlannedDays(shifts []Planned, marks []Mark, window workweek.Range) ([]Day, 
 		day.Units[i].Shifts++
 	}
 	for _, mk := range marks {
-		if !mk.Day.Valid() || (mk.Class != PaidLeave && mk.Class != RestOrUnpaid) {
+		if !mk.Day.Valid() || (mk.Class != PaidLeave && mk.Class != RestOrUnpaid) || (mk.Annual && mk.Class != PaidLeave) {
 			return nil, ErrNotAMark
 		}
 		if !window.Contains(mk.Day) {

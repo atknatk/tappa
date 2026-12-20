@@ -3707,8 +3707,9 @@ sayıları ve çok birimli kontrat dağıtımı.
 >    `AnnualLeaveDays` / `PaidLeaveDays` taşır. Bütçe zaten *"bütün birimlerin"* ücretli gününü okuduğu için PA-05'in sonucu
 >    değişmez; kaynağın *"Branch B'de 1 yıllık gün"*ü kişinin bir yıllık günü olarak yazıldı.
 > 2. **`Mark.Annual`.** `annualLeaveDays`'i saymak için etiketin yıllık izin olduğunu bilmek gerekir; paket iki sınıfı
->    (`PaidLeave`, `RestOrUnpaid`) bilmeye devam eder, yıllık olduğu ayrı bir bayraktır (tipin sınıfı gibi M17-20'den gelir). İkisi
->    yalnız PA-03 için ayrı girdidir (bütçe yalnız ücretli sayıyı okur).
+>    (`PaidLeave`, `RestOrUnpaid`) bilmeye devam eder, yıllık olduğu ayrı bir bayraktır (tipin sınıfı gibi M17-20'den gelir). Ç4
+>    gereği yıllık izin hep ücretlidir: `Annual` ve `RestOrUnpaid` birlikte gelen etiket `ErrNotAMark`'tır (M17-13 ikinci tur).
+>    PA-03'ün *"ücretli sayısı olmayan yıllık sayı"*sı etiketlerden doğmaz; `Allocate`'e verilen saf bir `PersonWeek` girdisidir.
 > 3. **Yazma yolunun iki sorusu** `FirstOverlap(segments)` (birimleri okumaz; SH-14) ve `Clash(slice, existing)`'tir: `Clash`
 >    dilimin **kendi biriminin** satırını hiç çakışma saymaz (SH-15 — hücre kendi satırlarını değiştirir) ve başka tarihi
 >    karşılaştırmaz (SH-11). M17-14 sahiplik ayrımını ayrıca yapmak zorunda kalmaz.
@@ -3958,6 +3959,10 @@ vardiya günlüğü.
   - Fixed Hours ve Overtime, sütun menüsüyle açılıp kapanır (`PrefShiftsColumns`). Sütun adları ızgaranın sözlüğüdür (`fixed_hours`,
     `overtime`) ve M17-10'un biçimine uyar.
   - Fixed ve Overtime sunucuda, M17-13'ün dağıtımından hesaplanır. Work Hours'la birleşmeleri M17-39'dadır.
+  - **M17-13'ten devir (2026-12-20).** `shiftplan.Allocate` iki ayrı "Fixed" verir: `Allocation.Budget` kişinin haftalık
+    yükümlülüğüdür (`max(0, contract − paidLeaveDays × leaveDay)`, HR-REF §2.7'nin *Fixed Hours* formülü, birimden bağımsız);
+    `UnitShare.Fixed` bütçenin **bu birime** düşen payıdır (önce ev birimi). Birim grid'inin Fixed sütunu hangisini gösterdiğini
+    **açıkça** seçer ve kartta yazar; footer'ın Fixed toplamı da aynı seçimi kullanır. Overtime yalnız `UnitShare.Overtime`'dır.
   - Kontratsız kişide Fixed ve Overtime *"—"* gösterir. PAGES §A.14/9'un önerisi uygulandı.
   - Ücret sütunu yoktur (Ç6).
 - **Kart seçimi — iki görünüm, tek panel.**

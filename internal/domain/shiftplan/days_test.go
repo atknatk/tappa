@@ -129,6 +129,9 @@ func TestPlannedDays(t *testing.T) {
 			{label: "a label of no class", marks: []Mark{{Day: day("2026-09-17")}}, window: pdWindow, err: ErrNotAMark},
 			{label: "a label of an unknown class", marks: []Mark{{Day: day("2026-09-17"), Class: RestOrUnpaid + 1}},
 				window: pdWindow, err: ErrNotAMark},
+			{label: "an annual label that is not paid (annual leave is always paid)", marks: []Mark{
+				paid("2026-09-17", true), {Day: day("2026-09-18"), Class: RestOrUnpaid, Annual: true}},
+				window: pdWindow, err: ErrNotAMark},
 			{label: "a label on no real day", marks: []Mark{{Day: workweek.Date{Year: 2026, Month: time.September, Day: 31},
 				Class: PaidLeave}}, window: pdWindow, err: ErrNotAMark},
 		}},
