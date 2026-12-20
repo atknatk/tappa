@@ -51,6 +51,10 @@ func TestShiftPlan00143_TheWeekIsMeasuredAgainAtCommit(t *testing.T) {
 		t.Helper()
 		unitWantConstraint(t, err, sqlstateWeekLocked, "shift_plan_week_is_open", what)
 	}
+	// A SET CONSTRAINTS made in a savepoint that is RELEASED outlives the rollback of the savepoint around it
+	// (measured in CI: the control's IMMEDIATE left the removal's trigger firing at once, as the owner), so every
+	// savepoint below puts the two back to DEFERRED before it ends.
+	const deferBoth = `SET CONSTRAINTS planned_shifts_week_is_still_open, shift_log_week_is_still_open DEFERRED`
 	fireAsApp := func(name string) error {
 		return planApp(t, ctx, tx, w.tenant, w.owner, func(app pgx.Tx) error {
 			_, err := app.Exec(ctx, `SET CONSTRAINTS `+name+` IMMEDIATE`)
@@ -64,17 +68,22 @@ func TestShiftPlan00143_TheWeekIsMeasuredAgainAtCommit(t *testing.T) {
 		if err := opTry(t, ctx, sp, `SET CONSTRAINTS planned_shifts_week_is_still_open IMMEDIATE`); err != nil {
 			t.Errorf("the control (the same row, checked as the owner): %v", err)
 		}
+		aiExec(t, ctx, sp, deferBoth)
 	})
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 		if err := planApp(t, ctx, sp, w.tenant, w.owner, func(app pgx.Tx) error {
 			if _, _, err := planWrite(ctx, app, w.tenant, w.employee, w.venue, nil, open, w.owner); err != nil {
 				return err
 			}
-			_, err := app.Exec(ctx, `SET CONSTRAINTS planned_shifts_week_is_still_open, shift_log_week_is_still_open IMMEDIATE`)
+			if _, err := app.Exec(ctx, `SET CONSTRAINTS planned_shifts_week_is_still_open, shift_log_week_is_still_open IMMEDIATE`); err != nil {
+				return err
+			}
+			_, err := app.Exec(ctx, deferBoth)
 			return err
 		}); err != nil {
 			t.Errorf("the control (tappa_app's row of an open week, checked at commit): %v", err)
 		}
+		aiExec(t, ctx, sp, deferBoth)
 	})
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 		_, shift := planOwnerWrite(t, ctx, sp, w, w.venue, nil, locked)
@@ -83,10 +92,13 @@ func TestShiftPlan00143_TheWeekIsMeasuredAgainAtCommit(t *testing.T) {
 			t.Fatal(err)
 		}
 		aiExec(t, ctx, sp, planChildSQL, w.tenant, parent, "removed", w.venue, nil, shift, w.owner)
+		// PREMISE: the event is still pending -- TRUNCATE refuses a table with one (55006) before its own guard.
+		opWant(t, opTry(t, ctx, sp, `TRUNCATE shift_log`), "55006", "PREMISE: the removal's commit-time check is pending")
 		want(fireAsApp("shift_log_week_is_still_open"), "a removal of a locked week's row, checked as tappa_app at commit")
 		if err := opTry(t, ctx, sp, `SET CONSTRAINTS shift_log_week_is_still_open IMMEDIATE`); err != nil {
 			t.Errorf("the control (the same removal, checked as the owner): %v", err)
 		}
+		aiExec(t, ctx, sp, deferBoth)
 	})
 
 	conn, err := pgx.Connect(ctx, opOwnerDSN(t))
