@@ -271,11 +271,36 @@ func TestResetOutcomeDB_KeptRowsCannotCrowdOutAnUndeliveredOutcome(t *testing.T)
 	w := newOutcomeWorld(t, outcomeWorldOptions{n: win, addresses: undeliveredRequests + keptRequests,
 		channel: refusingChannel{&recordingChannel{}}})
 	ctx := context.Background()
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (backlog T329's CI follow-up): internal/db's
+	// Down walks (opTx, EXCLUSIVE) take ACCESS EXCLUSIVE on admin_users and tenants for their whole
+	// transaction -- prefDownTables, mlDownTables, asDownTables, 00142/00143's -- and every mint statement
+	// touches both under a lock_timeout that is a millisecond once the budget is spent. A Down landing
+	// mid-window stalled one account: "seed the live links: <nil>, 7 grant(s)" (CI 50587994936, attempts
+	// 1 and 2; the test took 1.50 s against 0.5 s, the resolver and recipient reads waiting out the Down).
+	// A held lock stalling the mint is the product's rule (ResetMintLockWait), not this test's subject.
+	holdPanelTablesLock(t)
 	keptEmails := w.emails[undeliveredRequests:]
 	for _, e := range keptEmails {
-		// A live link per account, minted past the flow so nothing withdraws it: the kept requests' arm.
-		if g, _, _, err := w.real.IssueForEmail(ctx, e); err != nil || len(g) != win {
-			t.Fatalf("seed the live links: %v, %d grant(s)", err, len(g))
+		// A live link per account, minted past the flow so nothing withdraws it: the kept requests' arm. The
+		// seed is this test's premise: an account that stalled anyway is asked for again -- the ones minted
+		// come back kept, the stalled one mints -- and the stall is logged, never counted as a link.
+		minted := 0
+		for try := 1; ; try++ {
+			g, _, st, err := w.real.IssueForEmail(ctx, e)
+			if err != nil {
+				t.Fatalf("seed the live links: %v", err)
+			}
+			minted += len(g)
+			if len(st) == 0 {
+				break
+			}
+			if try == 3 {
+				t.Fatalf("seed the live links: %d account(s) still stalled after %d tries", len(st), try)
+			}
+			t.Logf("seed the live links: %d account(s) stalled, asking again", len(st))
+		}
+		if minted != win {
+			t.Fatalf("seed the live links: %d minted, want %d", minted, win)
 		}
 	}
 	liveKept := w.liveLinks(t)

@@ -133,6 +133,10 @@ func TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing(t *testing.T) {
 func TestIssueForEmail_OneWaitBudgetForTheWholeWindow(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
+	// The operator-tables lock, shared, for the whole test: internal/db's Down walks (opTx) hold ACCESS
+	// EXCLUSIVE on admin_users and tenants, and one landing after the budget is spent stalls the unlocked
+	// newest account through a lock this test did not take (backlog T329's CI follow-up).
+	holdTablesLock(t)
 	email := randEmail(t)
 	type account struct{ tenant, admin uuid.UUID }
 	accounts := make([]account, ResetWindow)
