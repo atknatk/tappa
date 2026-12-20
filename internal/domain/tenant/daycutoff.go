@@ -1119,23 +1119,30 @@ func (s *DayCutoffs) Version(ctx context.Context, tenantID uuid.UUID, level Cuto
 func (s *DayCutoffs) Person(ctx context.Context, tenantID, employeeID uuid.UUID) (PersonCutoff, error) {
 	var out PersonCutoff
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		w, err := load(ctx, store.New(tx), tenantID, peopleFilter(CutoffPerson, employeeID))
-		if err != nil {
-			return err
-		}
-		for _, p := range w.people {
-			if p.id == employeeID {
-				v, src := w.effective(p, nil)
-				out = PersonCutoff{Value: v, Source: src, Own: p.own, Zone: w.zone}
-				return nil
-			}
-		}
-		return ErrUnknownEmployee
+		var err error
+		out, err = personCutoffTx(ctx, store.New(tx), tenantID, employeeID)
+		return err
 	})
 	if err != nil {
 		return PersonCutoff{}, err
 	}
 	return out, nil
+}
+
+// personCutoffTx is Person's read inside the caller's transaction. It carries no view: Staff.Card calls it only
+// after its in-view read has answered, in the same transaction (TestCardReads_TheOrderProtectedReadsFollowTheViewRead).
+func personCutoffTx(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID) (PersonCutoff, error) {
+	w, err := load(ctx, q, tenantID, peopleFilter(CutoffPerson, employeeID))
+	if err != nil {
+		return PersonCutoff{}, err
+	}
+	for _, p := range w.people {
+		if p.id == employeeID {
+			v, src := w.effective(p, nil)
+			return PersonCutoff{Value: v, Source: src, Own: p.own, Zone: w.zone}, nil
+		}
+	}
+	return PersonCutoff{}, ErrUnknownEmployee
 }
 
 // Move is what moving one person would do to their cutoff: the value before and after, and

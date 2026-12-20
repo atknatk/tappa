@@ -324,6 +324,22 @@ templ cardPayForm(id string, f CardPayForm) {
 templ cardPersonalForm(id string, p CardPersonalForm) {
 	<form method="post" action={ templ.URL(components.Bound(ctx, p.Action)) } class="flex flex-col gap-3">
 		<input type="hidden" name="id" value={ id }/>
+		// What the page was drawn with (M17-06 round 3): the save writes only the fields that differ from these.
+		<input type="hidden" name="was_nickname" value={ p.Nickname }/>
+		<input type="hidden" name="was_gender" value={ p.Gender }/>
+		<input type="hidden" name="was_birth_date" value={ p.BirthDate }/>
+		<input type="hidden" name="was_nationality" value={ p.Nationality }/>
+		<input type="hidden" name="was_greeting_language" value={ p.GreetingLanguage }/>
+		<input type="hidden" name="was_phone_primary" value={ p.PhonePrimary }/>
+		<input type="hidden" name="was_phone_secondary" value={ p.PhoneSecondary }/>
+		<input type="hidden" name="was_id_card_number" value={ p.IDCardNumber }/>
+		<input type="hidden" name="was_passport_number" value={ p.PassportNumber }/>
+		<input type="hidden" name="was_address" value={ p.Address }/>
+		if p.GreetingsEnabled {
+			<input type="hidden" name="was_greetings_enabled" value="on"/>
+		} else {
+			<input type="hidden" name="was_greetings_enabled" value="off"/>
+		}
 		<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
 			@cardText("edit-nickname", "nickname", "Nickname", p.Nickname, false)
 			<div class="field-stack min-w-0">

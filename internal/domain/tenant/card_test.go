@@ -114,21 +114,33 @@ func TestDirectoryCounts_ShareTheListsPredicates(t *testing.T) {
 	}
 }
 
-// payPeriodsReaders are the only places ListEmployeePayPeriods -- M17-05's statement, which carries no view -- is
-// called, each with why that is safe (M17-06 round 2: the card's reads carry the view in the statement, or are named
-// here as ORDER-PROTECTED).
-var payPeriodsReaders = map[string]string{
-	"internal/domain/tenant/card.go:Staff.Card": "after GetEmployeeCardInView answered the person in the view, in the " +
-		"same transaction (the order is checked below)",
-	"internal/domain/tenant/payperiods.go:Staff.PayPeriods": "M17-05's read; no panel handler calls it (checked below) -- " +
-		"the card reads the periods through Staff.Card",
-	"internal/domain/tenant/payperiods.go:Staff.SetPayType": "M17-05's writer, under its row lock; a head office write " +
-		"(class 1), which sees every person",
+// orderProtectedReaders are the card's two reads that carry no view, and the only places each is called, with why
+// that is safe (M17-06 rounds 2 and 3: the card's reads carry the view in the statement, or are named here as
+// ORDER-PROTECTED -- read only after an in-view read answered the person).
+var orderProtectedReaders = map[string]map[string]string{
+	// M17-05's statement.
+	"ListEmployeePayPeriods": {
+		"internal/domain/tenant/card.go:Staff.Card": "after GetEmployeeCardInView answered the person in the view, in " +
+			"the same transaction (the order is checked below)",
+		"internal/domain/tenant/payperiods.go:Staff.PayPeriods": "M17-05's read; no panel handler calls it (checked " +
+			"below) -- the card reads the periods through Staff.Card",
+		"internal/domain/tenant/payperiods.go:Staff.SetPayType": "M17-05's writer, under its row lock; a head office " +
+			"write (class 1), which sees every person",
+	},
+	// The person's business day (the cutoff the tap uses and its source).
+	"personCutoffTx": {
+		"internal/domain/tenant/card.go:Staff.Card": "after GetEmployeeCardInView answered the person in the view, in " +
+			"the same transaction (the order is checked below); the card page draws its line from Card.BusinessDay",
+		"internal/domain/tenant/daycutoff.go:DayCutoffs.Person": "the People action card's business-day block " +
+			"(handler personBusinessDay), which M17-04's card calls only after its in-view Staff.Person read; the " +
+			"employee card page does not call it (checked below)",
+	},
 }
 
-// TestCardReads_ThePayPeriodsAreOrderProtected: ListEmployeePayPeriods is called only from payPeriodsReaders; in
-// Staff.Card the in-view read comes first; and no handler calls Staff.PayPeriods.
-func TestCardReads_ThePayPeriodsAreOrderProtected(t *testing.T) {
+// TestCardReads_TheOrderProtectedReadsFollowTheViewRead: each of orderProtectedReaders' reads is called only from its
+// named places; in Staff.Card each comes after the in-view read; no handler calls Staff.PayPeriods; and the employee
+// card page does not read the business day through DayCutoffs.Person (it is Card.BusinessDay).
+func TestCardReads_TheOrderProtectedReadsFollowTheViewRead(t *testing.T) {
 	files := personalRepoGo(t)
 	seen := map[string]bool{}
 	for file, src := range files {
@@ -151,45 +163,63 @@ func TestCardReads_ThePayPeriodsAreOrderProtected(t *testing.T) {
 					where = id.Name + "." + where
 				}
 			}
-			inView, periods := token.NoPos, token.NoPos
+			inView := token.NoPos
+			first := map[string]token.Pos{}
 			ast.Inspect(fd, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok {
 					return true
 				}
-				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok {
+				var name string
+				switch fn := call.Fun.(type) {
+				case *ast.SelectorExpr:
+					name = fn.Sel.Name
+				case *ast.Ident:
+					name = fn.Name
+				default:
 					return true
 				}
-				switch sel.Sel.Name {
-				case "GetEmployeeCardInView":
-					if inView == token.NoPos {
-						inView = call.Pos()
-					}
-				case "ListEmployeePayPeriods":
-					if periods == token.NoPos {
-						periods = call.Pos()
+				if name == "GetEmployeeCardInView" && inView == token.NoPos {
+					inView = call.Pos()
+				}
+				if readers, ok := orderProtectedReaders[name]; ok {
+					if _, ok := first[name]; !ok {
+						first[name] = call.Pos()
 					}
 					place := file + ":" + where
-					seen[place] = true
-					if _, ok := payPeriodsReaders[place]; !ok {
-						t.Errorf("%s calls ListEmployeePayPeriods and is not a named, order-protected reader", place)
+					seen[name+" "+place] = true
+					if _, ok := readers[place]; !ok {
+						t.Errorf("%s calls %s and is not a named, order-protected reader", place, name)
 					}
-				case "PayPeriods":
-					if strings.HasPrefix(file, "internal/handler/") {
+				}
+				if strings.HasPrefix(file, "internal/handler/") {
+					if name == "PayPeriods" {
 						t.Errorf("%s:%s calls Staff.PayPeriods -- a read without the view; the card reads them through Staff.Card", file, where)
+					}
+					if name == "Person" && strings.HasSuffix(file, "/employeecard.go") {
+						if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+							if inner, ok := sel.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "businessDays" {
+								t.Errorf("%s:%s reads the business day through DayCutoffs.Person -- the card's is Card.BusinessDay", file, where)
+							}
+						}
 					}
 				}
 				return true
 			})
-			if where == "Staff.Card" && strings.HasSuffix(file, "/card.go") && (inView == token.NoPos || periods == token.NoPos || periods < inView) {
-				t.Errorf("Staff.Card reads the pay periods before (or without) the in-view read")
+			if where == "Staff.Card" && strings.HasSuffix(file, "/card.go") {
+				for name := range orderProtectedReaders {
+					if p, ok := first[name]; inView == token.NoPos || !ok || p < inView {
+						t.Errorf("Staff.Card reads %s before (or without) the in-view read", name)
+					}
+				}
 			}
 		}
 	}
-	for place := range payPeriodsReaders {
-		if !seen[place] {
-			t.Errorf("ANTI-VACUITY: %s is named but no longer calls ListEmployeePayPeriods -- drop it from the list", place)
+	for name, readers := range orderProtectedReaders {
+		for place := range readers {
+			if !seen[name+" "+place] {
+				t.Errorf("ANTI-VACUITY: %s is named but no longer calls %s -- drop it from the list", place, name)
+			}
 		}
 	}
 }

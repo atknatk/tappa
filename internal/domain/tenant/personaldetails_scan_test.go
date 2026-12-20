@@ -29,9 +29,9 @@ const personalTable = "employee_personal_details"
 
 // personalStatements are the sqlc statements that may name the table, each with why.
 var personalStatements = map[string]string{
-	"GetEmployeePersonalDetails":    "the card's read (Staff.PersonalDetails, Staff.SetPersonalDetails' before-image)",
-	"InsertEmployeePersonalDetails": "the card's first write of a person (Staff.SetPersonalDetails)",
-	"UpdateEmployeePersonalDetails": "the card's later writes (Staff.SetPersonalDetails)",
+	"GetEmployeePersonalDetails":    "the card's read (Staff.PersonalDetails, Staff.writePersonal's before-image)",
+	"InsertEmployeePersonalDetails": "the card's first write of a person (Staff.writePersonal)",
+	"UpdateEmployeePersonalDetails": "the card's later writes (Staff.writePersonal)",
 	"CountUpcomingBirthdays":        "the directory's birthday counter (M17-06): a count, never a value",
 }
 
@@ -45,12 +45,15 @@ type personalPlace struct {
 var personalPlaces = []personalPlace{
 	{"internal/domain/tenant/employeepersonal.go", "Staff.PersonalDetails", "the card's read"},
 	{"internal/domain/tenant/employeepersonal.go", "Staff.SetPersonalDetails", "the card's write"},
+	// M17-06 round 3: the edit page's save writes only what it changed; both writers share one transaction.
+	{"internal/domain/tenant/employeepersonal.go", "Staff.UpdatePersonalDetails", "the edit page's write"},
+	{"internal/domain/tenant/employeepersonal.go", "Staff.writePersonal", "the two writers' one transaction"},
 	{"internal/domain/tenant/employeepersonal.go", "personalOf", "the read's row -> PersonalDetails"},
 	{"internal/domain/tenant/employeepersonal.go", "personalParams", "the write's PersonalDetails -> parameters"},
 	// The add form's personal fields (M17-06: a branch manager's add carries gender, birthday and mobile), inside
 	// Staff.Add's transaction.
 	{"internal/domain/tenant/employeepersonal.go", "insertNewPersonal", "the add's first personal row"},
-	// The person card's handler calls Staff.PersonalDetails / Staff.SetPersonalDetails (M17-06): it is
+	// The person card's handler calls Staff.PersonalDetails / Staff.UpdatePersonalDetails (M17-06): it is
 	// the one caller outside this package the list takes -- one file, by function.
 	{"internal/handler/employeecardpersonal.go", "<top>", "the card's consumer interface (panelPersonal)"},
 	{"internal/handler/employeecardpersonal.go", "AdminAuth.cardPersonalLines", "the card's personal panel"},
@@ -76,9 +79,9 @@ var personalNeverHere = []string{
 // personalExportFile is a CSV / XLSX / PDF writer by its file name.
 var personalExportFile = regexp.MustCompile(`(?i)(csv|xlsx|pdf)`)
 
-// personalDomainMethods are the domain's two entry points: only a listed place may call them -- inside this
+// personalDomainMethods are the domain's three entry points: only a listed place may call them -- inside this
 // package too (its /v1 reads are here).
-var personalDomainMethods = []string{"PersonalDetails", "SetPersonalDetails"}
+var personalDomainMethods = []string{"PersonalDetails", "SetPersonalDetails", "UpdatePersonalDetails"}
 
 // sqlcStatements splits a db/queries file into its named statements, comment lines dropped.
 func sqlcStatements(src string) map[string]string {

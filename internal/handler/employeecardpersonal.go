@@ -31,7 +31,7 @@ import (
 // panelPersonal is the personal half of panelCard, declared at the consumer (§7).
 type panelPersonal interface {
 	PersonalDetails(ctx context.Context, tenantID, employeeID uuid.UUID) (tenant.PersonalDetails, error)
-	SetPersonalDetails(ctx context.Context, a tenant.CardActor, employeeID uuid.UUID, p tenant.PersonalDetails) (tenant.PersonalDetails, error)
+	UpdatePersonalDetails(ctx context.Context, a tenant.CardActor, employeeID uuid.UUID, base, next tenant.PersonalDetails) (tenant.PersonalDetails, error)
 }
 
 var genderWords = map[string]string{"male": "Male", "female": "Female", "other": "Other"}
@@ -112,11 +112,14 @@ func (a *AdminAuth) cardPersonalForm(r *http.Request, c tenant.Card) (*pages.Car
 	}, false
 }
 
-// employeeCardPersonal saves the personal fields (head office: class 1). A field the form did not send keeps its stored
-// value -- an unsubmitted key never clears anything. Nationality and the greeting language are applied ONLY IF CHANGED
-// (HR-REF §1.3.3): a posted value equal to the stored one in any case keeps the stored value byte for byte, so a
-// case-only difference is no change and the trail does not name the field (TestEmployeeCard_ThePersonalSaveKeepsWhatItDidNotSend).
-// Every value, kept or not, is still checked by the domain's rules.
+// employeeCardPersonal saves the personal fields (head office: class 1). The form carries what the page was drawn
+// with (was_*) next to what it sends: base is the stored details with the drawn values over them, next is base with
+// the sent values over it, and the domain writes only the fields where next differs from base, under the row's lock
+// -- a page drawn before another writer's change keeps that change (M17-06 round 3). A field the form did not send
+// keeps its value; an unsubmitted key never clears anything. Nationality and the greeting language are applied ONLY IF
+// CHANGED (HR-REF §1.3.3): a sent value equal to the drawn one in any case is the drawn value byte for byte, so a
+// case-only difference is no change and the trail does not name the field
+// (TestEmployeeCard_ThePersonalSaveKeepsWhatItDidNotSend). Every written value is still checked by the domain's rules.
 func (a *AdminAuth) employeeCardPersonal(w http.ResponseWriter, r *http.Request) {
 	employeeID, ok := a.cardWrite(w, r)
 	if !ok {
@@ -129,45 +132,61 @@ func (a *AdminAuth) employeeCardPersonal(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	form := r.PostForm
-	has := func(k string) bool { _, ok := form[k]; return ok }
-	text := func(k string, stored *string) *string {
-		if !has(k) {
-			return stored
+	// over writes the form's values under prefix onto d; only a sent key changes anything. sameCase names the two
+	// fields a case-only difference from d's value does not change.
+	over := func(prefix string, d *tenant.PersonalDetails, sameCase bool) bool {
+		has := func(k string) bool { _, ok := form[prefix+k]; return ok }
+		text := func(k string, dst **string) {
+			if !has(k) {
+				return
+			}
+			v := form.Get(prefix + k)
+			if strings.TrimSpace(v) == "" {
+				*dst = nil
+				return
+			}
+			*dst = &v
 		}
-		v := form.Get(k)
-		if strings.TrimSpace(v) == "" {
-			return nil
+		unlessSame := func(k string, dst **string) {
+			was := *dst
+			text(k, dst)
+			if sameCase && *dst != nil && was != nil && strings.EqualFold(strings.TrimSpace(**dst), *was) {
+				*dst = was
+			}
 		}
-		return &v
-	}
-	unlessSame := func(k string, stored *string) *string {
-		posted := text(k, stored)
-		if posted != nil && stored != nil && strings.EqualFold(strings.TrimSpace(*posted), *stored) {
-			return stored
+		if has("birth_date") {
+			day, err := parseDay(form.Get(prefix + "birth_date"))
+			if err != nil {
+				return false
+			}
+			d.BirthDate = day
 		}
-		return posted
-	}
-	next := cur
-	if has("birth_date") {
-		if next.BirthDate, err = parseDay(form.Get("birth_date")); err != nil {
-			a.cardAnswer(w, r, employeeID, &tenant.CardFieldError{Field: "birth_date", Err: tenant.ErrCardField})
-			return
+		text("nickname", &d.Nickname)
+		text("gender", &d.Gender)
+		unlessSame("nationality", &d.Nationality)
+		text("id_card_number", &d.IDCardNumber)
+		text("passport_number", &d.PassportNumber)
+		text("address", &d.Address)
+		text("phone_primary", &d.PhonePrimary)
+		text("phone_secondary", &d.PhoneSecondary)
+		unlessSame("greeting_language", &d.GreetingLanguage)
+		// The checkbox: the form sends a hidden "off" before it, so an unticked box is still a sent field.
+		if has("greetings_enabled") {
+			d.GreetingsEnabled = slices.Contains(form[prefix+"greetings_enabled"], "on")
 		}
+		return true
 	}
-	next.Nickname = text("nickname", cur.Nickname)
-	next.Gender = text("gender", cur.Gender)
-	next.Nationality = unlessSame("nationality", cur.Nationality)
-	next.IDCardNumber = text("id_card_number", cur.IDCardNumber)
-	next.PassportNumber = text("passport_number", cur.PassportNumber)
-	next.Address = text("address", cur.Address)
-	next.PhonePrimary = text("phone_primary", cur.PhonePrimary)
-	next.PhoneSecondary = text("phone_secondary", cur.PhoneSecondary)
-	next.GreetingLanguage = unlessSame("greeting_language", cur.GreetingLanguage)
-	// The checkbox: the form sends a hidden "off" before it, so an unticked box is still a sent field.
-	if has("greetings_enabled") {
-		next.GreetingsEnabled = slices.Contains(form["greetings_enabled"], "on")
+	base := cur
+	if !over("was_", &base, false) {
+		a.cardAnswer(w, r, employeeID, &tenant.CardFieldError{Field: "birth_date", Err: tenant.ErrCardField})
+		return
 	}
-	_, err = a.card.SetPersonalDetails(r.Context(), id.Admin.Actor(), employeeID, next)
+	next := base
+	if !over("", &next, true) {
+		a.cardAnswer(w, r, employeeID, &tenant.CardFieldError{Field: "birth_date", Err: tenant.ErrCardField})
+		return
+	}
+	_, err = a.card.UpdatePersonalDetails(r.Context(), id.Admin.Actor(), employeeID, base, next)
 	if err != nil && !errors.Is(err, tenant.ErrCardUnchanged) {
 		var fe *tenant.CardFieldError
 		if !errors.As(err, &fe) && !errors.Is(err, tenant.ErrUnknownEmployee) {

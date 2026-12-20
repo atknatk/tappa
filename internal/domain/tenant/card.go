@@ -8,8 +8,9 @@ package tenant
 // (M17-04's handover): a person of another branch is no row -- ErrUnknownEmployee, exactly like a person who does not
 // exist. Every other read of the card runs after it, in the same transaction, and only when it answered; the unit
 // history and the activity ALSO carry the view in their own statements (M17-06 round 2: the unit history masks a row
-// of a venue the view does not show), and the pay periods -- M17-05's statement, shared with its writer -- are
-// ORDER-PROTECTED: read here only after the card's in-view read answered (TestCardReads_ThePayPeriodsAreOrderProtected).
+// of a venue the view does not show), and the pay periods -- M17-05's statement, shared with its writer -- and the
+// person's business day (personCutoffTx, M17-06 round 3) are ORDER-PROTECTED: read here only after the card's in-view
+// read answered (TestCardReads_TheOrderProtectedReadsFollowTheViewRead).
 //
 // 🔴 NO PERSONAL DETAIL HERE. Card carries no personal field; the screen reads those through Staff.PersonalDetails,
 // whose callers are a closed list (personaldetails_scan_test.go). The directory's birthday count is
@@ -40,10 +41,12 @@ import (
 const ActionEmployeeRenamed = "employee.renamed"
 
 // ErrOwnCardField: a linked manager (ADR 0037, 00129) changed a protected field of their OWN employee row --
-// fixed_hours, standard_hours_per_day, employment_type, registration_status, hire_date or the pay periods -- and
-// 00132's belt refused it (42501). The writers wrap the belt's error with it (ownCardBelt), so a caller tells it
-// apart and the database's refusal stays in the chain. The panel refuses the same press before the write (layer one);
-// the belt is the second layer, and the only one in the domain: an owner may, stamped self_decided.
+// fixed_hours, standard_hours_per_day, employment_type, registration_status, hire_date, the pay periods or their
+// own day cutoff -- and 00132's belt refused it (42501). The writers wrap the belt's error with it (ownCardBelt:
+// SetEmployment/UpdateEmployment, SetPayType, and DayCutoffs.Set for a person's cutoff), so a caller tells it apart
+// and the database's refusal stays in the chain. The card's form refuses its press before the write (layer one); the
+// business-day block does not, and answers this error with its "own-card" sentence. The belt is the only layer in the
+// domain: an owner may, stamped self_decided.
 var ErrOwnCardField = errors.New("tenant: a manager cannot change the protected fields of their own card")
 
 // ownCardBelt names 00132's own-card refusal (SQLSTATE 42501, its two messages) as ErrOwnCardField, keeping the
@@ -146,6 +149,9 @@ type Card struct {
 	Units          []UnitHistoryRow
 	Activity       []CardActivity
 	Zone           *time.Location
+	// BusinessDay is the cutoff the tap uses for the person and its source (DayCutoffs.Person's value), read in the
+	// card's own transaction after the in-view read; nil for an archived person (they tap nothing).
+	BusinessDay *PersonCutoff
 }
 
 // Archived reports whether the person is archived (deactivated; ADR 0052 K3).
@@ -230,6 +236,18 @@ func (s *Staff) Card(ctx context.Context, tenantID, employeeID uuid.UUID, view p
 		}
 		for _, a := range acts {
 			out.Activity = append(out.Activity, cardActivityOf(a.Action, a.At, []byte(a.Detail)))
+		}
+		if out.Archived() {
+			return nil
+		}
+		day, err := personCutoffTx(ctx, q, tenantID, employeeID)
+		switch {
+		case errors.Is(err, ErrUnknownEmployee):
+			// load() leaves out a person it does not resolve a cutoff for; the card then has no line.
+		case err != nil:
+			return fmt.Errorf("read the business day: %w", err)
+		default:
+			out.BusinessDay = &day
 		}
 		return nil
 	})

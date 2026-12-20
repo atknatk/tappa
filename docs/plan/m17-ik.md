@@ -2269,7 +2269,7 @@ buna dahildir.
 >   üzerinden EXISTS). Akışın yazdırdığı detay şube, departman ya da kişi adı taşımaz (tip ve tarih, saat, alan **adları**). İkisi
 >   `scopedStatements`'ta; etkinlik K-14 okuyucu listesinde. `ListEmployeePayPeriods` M17-05'in ifadesidir ve yazarıyla paylaşılır:
 >   **sıra korumalı** olarak adlandırıldı — `Staff.Card`'da yalnız `GetEmployeeCardInView` cevap verdikten sonra, aynı işlemde
->   okunur; çağıranlar kapalı listedir ve hiçbir handler `Staff.PayPeriods`'u çağırmaz (`TestCardReads_ThePayPeriodsAreOrderProtected`).
+>   okunur; çağıranlar kapalı listedir ve hiçbir handler `Staff.PayPeriods`'u çağırmaz (`TestCardReads_TheOrderProtectedReadsFollowTheViewRead`).
 > - **`default_pay_type`'ın anlamı geri alındı (M17-05'teki gibi):** yalnız yeni dönem kaydının varsayılanıdır. Dizinin ödeme tipi
 >   süzgeci ona düşmez — dönemi olmayan kişi hiçbir ödeme tipiyle eşleşmez. Kart *"No pay type period yet."* der ve varsayılanı
 >   *"Default for new periods"* olarak gösterir; *"the default pay type applies"* cümlesi kalktı.
@@ -2291,6 +2291,21 @@ buna dahildir.
 > - **Bağlı golden:** kart servisi bağlı People sayfası (süzgeçler, sayaç kartları, *Open card*) sahip için `testdata/m1706/`'da tutulur.
 >   Golden'lar CI'da üretilir (yerelde test koşulmaz): dosya yoksa test sayfayı gzip+base64 tek satır basar ve düşer; dosya o satırdan
 >   yazılıp görünür bir değişiklikle commit edilir. `testdata/m1704/`'ün bağlanmamış golden'ları değişmedi.
+
+> **Kart düzeltmesi (2026-12-20, M17-06 tur 3 — üçüncü göz ve güvenlik bulguları).**
+> - **Kartın iş günü satırı kartın kendi işleminde okunur:** `Staff.Card`, görünüm içi okumadan sonra aynı işlemde `personCutoffTx`'i
+>   (DayCutoffs.Person'ın gövdesi) çağırır ve `Card.BusinessDay`'i doldurur; kart sayfası `DayCutoffs.Person`'ı çağırmaz. Sıra korumalı
+>   okuyucuların adlı listesi ikiye çıktı (`ListEmployeePayPeriods`, `personCutoffTx`), her biri çağrıldığı yerlerle
+>   (`TestCardReads_TheOrderProtectedReadsFollowTheViewRead`). People kartının bloğunun `DayCutoffs.Person` okuması M17-04'ün handler
+>   sırasıdır (görünüm içi `Staff.Person`'dan sonra) ve listede adıyla durur.
+> - **Kişisel form da yalnız değiştirdiğini yazar:** form çizildiği değerleri (`was_*`, on bir alan) taşır; `UpdatePersonalDetails`
+>   yalnız gönderilenle çizilen arasında farklı olan alanları kilit altındaki satırın üstüne uygular
+>   (`TestCardDB_ThePersonalFormWritesOnlyWhatItChanged`). Gizli alanlar düzenleme sayfasının zaten gösterdiği değerleri tekrarlar
+>   (yalnız merkez; şube yöneticisi kişisel formu almaz); log'a ya da ize değer gitmez. `UpdatePersonalDetails` ve ortak yazar
+>   `writePersonal` K6 izin listesine adıyla eklendi.
+> - **Öz-kart reddi her yazarda adıyla ölçülür:** `ownCardRefused` 42501'in yanında `ErrOwnCardField`'i de ister (`ownCardBelt` düşerse
+>   dört yazarın dördü de kırmızı, kişinin kesimi dahil). Birim geçmişinin maskesi departman adını da ölçer (görünüm dışında boş,
+>   merkezde dolu).
 
 ## M17-07 — Arşiv ve arşivden çıkarma (ADR 0010 değişikliği)
 

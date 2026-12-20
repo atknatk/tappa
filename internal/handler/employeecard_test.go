@@ -9,6 +9,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"errors"
 	"html"
 	"log/slog"
 	"net/http"
@@ -58,9 +59,11 @@ type fakeCard struct {
 	bases       []tenant.Employment
 	payTypes    []string
 	personals   []tenant.PersonalDetails
-	filters     []tenant.DirectoryFilter
-	counts      tenant.DirectoryCounts
-	listOps     []string
+	// personalBases are the drawn values each personal save carried (was_*), next to personals.
+	personalBases []tenant.PersonalDetails
+	filters       []tenant.DirectoryFilter
+	counts        tenant.DirectoryCounts
+	listOps       []string
 }
 
 func newFakeCard() *fakeCard {
@@ -101,11 +104,12 @@ func (f *fakeCard) PersonalDetails(context.Context, uuid.UUID, uuid.UUID) (tenan
 	return f.personal, f.personalErr
 }
 
-func (f *fakeCard) SetPersonalDetails(_ context.Context, _ tenant.CardActor, _ uuid.UUID, p tenant.PersonalDetails) (tenant.PersonalDetails, error) {
+func (f *fakeCard) UpdatePersonalDetails(_ context.Context, _ tenant.CardActor, _ uuid.UUID, base, next tenant.PersonalDetails) (tenant.PersonalDetails, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.personals = append(f.personals, p)
-	return p, f.setErr
+	f.personalBases = append(f.personalBases, base)
+	f.personals = append(f.personals, next)
+	return next, f.setErr
 }
 
 func (f *fakeCard) Rename(_ context.Context, _ tenant.CardActor, _ uuid.UUID, name string) (string, error) {
@@ -633,6 +637,28 @@ func TestEmployeeCard_ThePersonalSaveKeepsWhatItDidNotSend(t *testing.T) {
 	if !w.card.personals[2].GreetingsEnabled {
 		t.Error("a ticked box (hidden off, then on) did not turn greetings on")
 	}
+	// The page as drawn (was_*): base is the drawn values, next the sent ones; a field sent as drawn is no change for
+	// the domain, whatever the stored value is now.
+	page := w.b.do(http.MethodGet, cardEditHref(cardPersonHome), nil).Body.String()
+	for _, hidden := range []string{`name="was_nickname" value="` + cardPrivateNickname + `"`, `name="was_nationality" value="MLT"`,
+		`name="was_greetings_enabled" value="on"`, `name="was_birth_date" value="1990-05-04"`} {
+		if !strings.Contains(page, hidden) {
+			t.Errorf("the edit page does not carry %s", hidden)
+		}
+	}
+	w.b.do(http.MethodPost, employeeCardPersonalHref, url.Values{"id": {cardPersonHome.String()},
+		"was_nickname": {"Old Nick"}, "nickname": {"Old Nick"}, "was_nationality": {"ITA"}, "nationality": {"ita"},
+		"was_address": {""}, "address": {"1 New Street"}})
+	base, next := w.card.personalBases[3], w.card.personals[3]
+	if base.Nickname == nil || *base.Nickname != "Old Nick" || next.Nickname == nil || *next.Nickname != "Old Nick" {
+		t.Errorf("a nickname sent as drawn: base %v next %v, want both the drawn one", base.Nickname, next.Nickname)
+	}
+	if next.Nationality == nil || *next.Nationality != "ITA" {
+		t.Errorf("a case-only difference from the drawn nationality: %v, want the drawn ITA", next.Nationality)
+	}
+	if base.Address != nil || next.Address == nil || *next.Address != "1 New Street" {
+		t.Errorf("the changed address: base %v next %v", base.Address, next.Address)
+	}
 }
 
 // TestEmployeeCard_TheCardsOwnDictionaryEntryIsAlwaysAChoice (security DÜŞÜK): a position the dictionary read did not
@@ -669,6 +695,7 @@ func TestEmployeeLists_EveryActReachesItsWriter(t *testing.T) {
 		{url.Values{"do": {"position-delete"}, "entry": {entry}}, "position-delete " + entry},
 		{url.Values{"do": {"company-add"}, "code": {"KF"}, "name": {"Kebab Factory Ltd"}}, "company-add KF Kebab Factory Ltd"},
 		{url.Values{"do": {"company-off"}, "entry": {entry}}, "company-active " + entry + " false"},
+		{url.Values{"do": {"company-on"}, "entry": {entry}}, "company-active " + entry + " true"},
 		{url.Values{"do": {"company-delete"}, "entry": {entry}}, "company-delete " + entry},
 		{url.Values{"do": {"type-label"}, "entry": {tenant.EmploymentPartTime}, "label": {"Part-timer"}}, "type-label part_time Part-timer"},
 	} {
@@ -703,18 +730,30 @@ func TestEmployeeCard_AMaskedUnitRowIsAnotherBranch(t *testing.T) {
 // the card says so and names the default as the default for new periods -- never that it applies; the person's
 // business day is a read-only line with its source, and only who may change it is drawn the link.
 func TestEmployeeCard_ThePayPanelAndTheBusinessDay(t *testing.T) {
-	days := &fakeBusinessDays{person: tenant.PersonCutoff{Value: 6 * time.Hour, Source: tenant.CutoffSource{Level: tenant.CutoffPerson}, Zone: "Europe/Malta"}}
+	// The line is the card's own (Card.BusinessDay, read in the card's transaction); the business-day service is
+	// wired only for the link to its block, and its own reader is never asked.
+	days := &fakeBusinessDays{personErr: errors.New("the card page asked DayCutoffs.Person")}
 	head := newCardWorldWith(t, "owner", cardAllScope, nil, BusinessDays(days))
+	setDay := func(w *cardWorld) {
+		c := w.card.cards[cardPersonHome]
+		c.BusinessDay = &tenant.PersonCutoff{Value: 6 * time.Hour, Source: tenant.CutoffSource{Level: tenant.CutoffPerson}, Zone: "Europe/Malta"}
+		w.card.cards[cardPersonHome] = c
+	}
+	setDay(head)
 	body := head.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
 	for _, want := range []string{"No pay type period yet.", "Default for new periods", "Business day starts", "06:00 — set for this person", "Change the business day"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the card does not say %q", want)
 		}
 	}
+	if strings.Contains(body, "could not be read") {
+		t.Error("the card page asked the business-day service for the line")
+	}
 	if strings.Contains(body, "default pay type applies") {
 		t.Error("the card says the default pay type applies")
 	}
 	branch := newCardWorldWith(t, "manager", cardBranchScope, nil, BusinessDays(days))
+	setDay(branch)
 	bb := branch.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
 	if !strings.Contains(bb, "06:00 — set for this person") || strings.Contains(bb, "Change the business day") {
 		t.Error("a branch manager: the line is missing, or the change link is drawn")

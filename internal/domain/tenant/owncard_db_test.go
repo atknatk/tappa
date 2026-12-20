@@ -58,6 +58,10 @@ func ownCardRefused(t *testing.T, err error, msg, what string) {
 	if !errors.As(err, &pg) || pg.Code != "42501" || !strings.Contains(pg.Message, msg) {
 		t.Errorf("%s: %v, want the belt's 42501 %q", what, err, msg)
 	}
+	// The writer names the refusal (ownCardBelt): without the name the panel cannot tell it from a failure.
+	if !errors.Is(err, ErrOwnCardField) {
+		t.Errorf("%s: %v is not named ErrOwnCardField", what, err)
+	}
 }
 
 // TestOwnCardDB_TheCardWritersAreBeltedForTheLinkedManager: a manager login linked to the fixture's employee

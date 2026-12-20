@@ -229,11 +229,11 @@ func (a *AdminAuth) employeeCardPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Personal, v.PersonalUnread = a.cardPersonalLines(r, c, !head)
 	v.Employment = cardEmploymentLines(c)
-	if line, ok := a.cardBusinessDay(r, c); ok {
+	if line, ok := cardBusinessDay(c); ok {
 		v.Employment = append(v.Employment, line)
 		// Read only here (M17-06): the person's business day is changed in its own block on the People card, with its
-		// review and confirmation; the card links there for whoever may change it.
-		if mayChangeBusinessDay(id, tenant.CutoffPerson) {
+		// review and confirmation; the card links there for whoever may change it, when that block is wired.
+		if a.businessDays != nil && mayChangeBusinessDay(id, tenant.CutoffPerson) {
 			v.BusinessDayHref = rosterReturn(ledger.RosterFilter{}, c.ID, "", "") + "#" + businessDayAnchor
 		}
 	}
@@ -253,21 +253,14 @@ func (a *AdminAuth) employeeCardPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // cardBusinessDay is the card's business day line (M17-06, HR-REF §1.3.2/3): the cutoff the tap uses for the person
-// and where it comes from (DayCutoffs.Person -- the People card's own block reads the same). An archived person taps
-// nothing and has no line; a build without the service draws none; a failed read says so.
-func (a *AdminAuth) cardBusinessDay(r *http.Request, c tenant.Card) (pages.CardLine, bool) {
-	if a.businessDays == nil || c.Archived() {
+// and where it comes from. The domain reads it inside the card's own transaction, after the in-view read
+// (Card.BusinessDay -- DayCutoffs.Person's value, which the People card's block reads too); an archived person taps
+// nothing and has no line.
+func cardBusinessDay(c tenant.Card) (pages.CardLine, bool) {
+	if c.BusinessDay == nil {
 		return pages.CardLine{}, false
 	}
-	p, err := a.businessDays.Person(r.Context(), httpx.AdminOf(r).TenantID(), c.ID)
-	switch {
-	case errors.Is(err, tenant.ErrUnknownEmployee):
-		return pages.CardLine{}, false
-	case err != nil:
-		a.log.Error("panel: could not read the person's business day for the card", "err", err)
-		return pages.CardLine{Label: "Business day starts", Value: "could not be read"}, true
-	}
-	return pages.CardLine{Label: "Business day starts", Value: clockOf(p.Value) + " — " + sourceText(p.Source)}, true
+	return pages.CardLine{Label: "Business day starts", Value: clockOf(c.BusinessDay.Value) + " — " + sourceText(c.BusinessDay.Source)}, true
 }
 
 // cardSubtitle is the header's `code · company · position` (HR-REF §1.3.2/1), the parts that are set.

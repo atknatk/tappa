@@ -19,7 +19,7 @@ import (
 )
 
 // THE PERSONAL DETAILS (M17-05; ADR 0052 K6). This file is the one Go file that touches
-// employee_personal_details (00123): PersonalDetails reads it, SetPersonalDetails writes it, and nothing
+// employee_personal_details (00123): PersonalDetails reads it, Set/UpdatePersonalDetails write it, and nothing
 // else in the product names its statements -- internal/domain/tenant's
 // TestPersonalDetails_EveryNamingIsOnTheClosedList holds that closed list (the tap path, /v1, the feed,
 // the ledger's readers and the CSV / XLSX / PDF writers are outside it by name).
@@ -251,14 +251,50 @@ func (s *Staff) PersonalDetails(ctx context.Context, tenantID, employeeID uuid.U
 // SetPersonalDetails writes one employee's personal details as given (every field: a nil clears it)
 // and records the changed fields' NAMES. Nothing to change is ErrCardUnchanged.
 func (s *Staff) SetPersonalDetails(ctx context.Context, a CardActor, employeeID uuid.UUID, p PersonalDetails) (PersonalDetails, error) {
+	return s.writePersonal(ctx, a, employeeID, func(PersonalDetails) PersonalDetails { return p })
+}
+
+// UpdatePersonalDetails is the edit page's save (M17-06 round 3): base is what the page was drawn with, next what it
+// sent. Only a field where next differs from base is written; every other field keeps the row's value under the row's
+// lock, so a page drawn before another writer's change cannot put the old value back.
+func (s *Staff) UpdatePersonalDetails(ctx context.Context, a CardActor, employeeID uuid.UUID, base, next PersonalDetails) (PersonalDetails, error) {
+	return s.writePersonal(ctx, a, employeeID, func(locked PersonalDetails) PersonalDetails { return mergePersonal(locked, base, next) })
+}
+
+// mergePersonal is locked with each field of next that differs from base.
+func mergePersonal(locked, base, next PersonalDetails) PersonalDetails {
+	out := locked
+	str := func(dst **string, b, n *string) {
+		if (b == nil) != (n == nil) || (b != nil && *b != *n) {
+			*dst = n
+		}
+	}
+	str(&out.Nickname, base.Nickname, next.Nickname)
+	str(&out.Gender, base.Gender, next.Gender)
+	str(&out.Nationality, base.Nationality, next.Nationality)
+	str(&out.IDCardNumber, base.IDCardNumber, next.IDCardNumber)
+	str(&out.PassportNumber, base.PassportNumber, next.PassportNumber)
+	str(&out.Address, base.Address, next.Address)
+	str(&out.PhonePrimary, base.PhonePrimary, next.PhonePrimary)
+	str(&out.PhoneSecondary, base.PhoneSecondary, next.PhoneSecondary)
+	str(&out.GreetingLanguage, base.GreetingLanguage, next.GreetingLanguage)
+	if (base.BirthDate == nil) != (next.BirthDate == nil) || (base.BirthDate != nil && !base.BirthDate.Equal(*next.BirthDate)) {
+		out.BirthDate = next.BirthDate
+	}
+	if base.GreetingsEnabled != next.GreetingsEnabled {
+		out.GreetingsEnabled = next.GreetingsEnabled
+	}
+	return out
+}
+
+// writePersonal is the two writers' one transaction: lock, read the row, take want's details, check them, write the
+// changed fields and name them in the trail.
+func (s *Staff) writePersonal(ctx context.Context, a CardActor, employeeID uuid.UUID, want func(locked PersonalDetails) PersonalDetails) (PersonalDetails, error) {
 	if employeeID == uuid.Nil {
 		return PersonalDetails{}, ErrUnknownEmployee
 	}
-	p, err := cleanPersonal(p)
-	if err != nil {
-		return PersonalDetails{}, err
-	}
-	err = s.withCard(ctx, a, func(ctx context.Context, tx pgx.Tx, q *store.Queries) error {
+	var p PersonalDetails
+	err := s.withCard(ctx, a, func(ctx context.Context, tx pgx.Tx, q *store.Queries) error {
 		tenantID := a.TenantID()
 		if _, err := q.LockEmployeePersonalDetails(ctx, store.LockEmployeePersonalDetailsParams{TenantID: tenantID, EmployeeID: employeeID}); err != nil {
 			return err
@@ -270,6 +306,9 @@ func (s *Staff) SetPersonalDetails(ctx context.Context, a CardActor, employeeID 
 		case exists:
 			before = personalOf(r)
 		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
+		if p, err = cleanPersonal(want(before)); err != nil {
 			return err
 		}
 		changed := personalChanges(before, p)

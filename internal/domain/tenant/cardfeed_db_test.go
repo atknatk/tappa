@@ -73,6 +73,10 @@ func TestCardDB_TheActivityFeed(t *testing.T) {
 	if a := card.Activity[0]; a.To != "06:00" {
 		t.Errorf("the business day row: %+v, want To 06:00", a)
 	}
+	// The card's own business-day line (security round 3): read in the card's transaction, the value just set.
+	if d := card.BusinessDay; d == nil || d.Value != six || d.Source.Level != CutoffPerson || d.Own == nil || *d.Own != six {
+		t.Errorf("the card's business day: %+v, want 06:00 set for this person", d)
+	}
 	if a := card.Activity[1]; len(a.Fields) != 1 || a.Fields[0] != "fixed_hours" {
 		t.Errorf("the employment row: %+v, want the one field's name", a)
 	}
@@ -108,18 +112,21 @@ func TestCardDB_TheActivityFeed(t *testing.T) {
 	}
 }
 
-// TestCardDB_TheUnitHistoryIsMaskedOutsideTheView (B2, security ORTA): a person added at one venue and moved to
-// another keeps the whole timeline on their card; in the new venue's view the old venue's row comes back with its
-// dates only -- no venue, no department name -- and head office reads both names.
+// TestCardDB_TheUnitHistoryIsMaskedOutsideTheView (B2, security ORTA): a person added at one venue in its
+// department and moved to another keeps the whole timeline on their card; in the new venue's view the old row comes
+// back with its date only -- no venue name, no department name -- and head office reads both names, the department's
+// included.
 func TestCardDB_TheUnitHistoryIsMaskedOutsideTheView(t *testing.T) {
 	f := newStaffFixture(t)
 	ctx := context.Background()
-	p, err := f.staff.Add(ctx, f.addCmd("Unit Mask "+uuid.NewString()[:6]))
+	add := f.addCmd("Unit Mask " + uuid.NewString()[:6])
+	add.LocationID, add.DepartmentID = f.otherVenue, &f.departmentID // the fixture's Kitchen is at otherVenue
+	p, err := f.staff.Add(ctx, add)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.staff.Move(ctx, MoveCommand{TenantID: f.tenantID, EmployeeID: p.ID, ActorID: f.actorID, Actor: f.actor(),
-		LocationID: f.otherVenue}); err != nil {
+		LocationID: f.locationID}); err != nil {
 		t.Fatal(err)
 	}
 	head, err := f.staff.Card(ctx, f.tenantID, p.ID, permission.ViewAll())
@@ -134,7 +141,10 @@ func TestCardDB_TheUnitHistoryIsMaskedOutsideTheView(t *testing.T) {
 			t.Errorf("head office reads a masked row: %+v", u)
 		}
 	}
-	branch, err := f.staff.Card(ctx, f.tenantID, p.ID, permission.ViewOf(f.otherVenue))
+	if head.Units[1].DepartmentName != "Kitchen" {
+		t.Fatalf("PREMISE: head office reads the first unit's department as %q, want Kitchen", head.Units[1].DepartmentName)
+	}
+	branch, err := f.staff.Card(ctx, f.tenantID, p.ID, permission.ViewOf(f.locationID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,12 +156,12 @@ func TestCardDB_TheUnitHistoryIsMaskedOutsideTheView(t *testing.T) {
 		t.Errorf("the row of the branch's own venue: %+v", newest)
 	}
 	if oldest.InView || oldest.LocationName != "" || oldest.DepartmentName != "" || oldest.EffectiveFrom.IsZero() {
-		t.Errorf("the other venue's row: %+v, want its date and no name", oldest)
+		t.Errorf("the other venue's row: %+v, want its date and no venue or department name", oldest)
 	}
 	if !oldest.EffectiveFrom.Equal(head.Units[1].EffectiveFrom) {
 		t.Errorf("the masked row's date %v, head office's %v", oldest.EffectiveFrom, head.Units[1].EffectiveFrom)
 	}
-	if _, err := f.staff.Card(ctx, f.tenantID, p.ID, permission.ViewOf(f.locationID)); !errors.Is(err, ErrUnknownEmployee) {
+	if _, err := f.staff.Card(ctx, f.tenantID, p.ID, permission.ViewOf(f.otherVenue)); !errors.Is(err, ErrUnknownEmployee) {
 		t.Errorf("CONTROL: the old venue's view opens the moved person's card: %v", err)
 	}
 }
@@ -202,6 +212,50 @@ func TestCardDB_TheFormWritesOnlyWhatItChanged(t *testing.T) {
 		}
 	}
 	if _, err := f.staff.UpdateEmployment(ctx, f.actor(), person, base, base); !errors.Is(err, ErrCardUnchanged) {
+		t.Errorf("the page sent back unchanged: %v, want ErrCardUnchanged", err)
+	}
+}
+
+// TestCardDB_ThePersonalFormWritesOnlyWhatItChanged (security round 3): A drew the personal form; B then set the
+// nationality; A saves a changed nickname from the page as drawn -- the nickname is written and B's nationality is
+// kept. The same page sent back with nothing changed writes nothing.
+func TestCardDB_ThePersonalFormWritesOnlyWhatItChanged(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	person := f.newEmployee(t)
+	str := func(s string) *string { return &s }
+	if _, err := f.staff.SetPersonalDetails(ctx, f.actor(), person, PersonalDetails{Nickname: str("Nic"), Address: str("1 Old Street")}); err != nil {
+		t.Fatal(err)
+	}
+	drawn, err := f.staff.PersonalDetails(ctx, f.tenantID, person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// B, after A's page was drawn.
+	b := drawn
+	b.Nationality = str("MLT")
+	if _, err := f.staff.SetPersonalDetails(ctx, f.actor(), person, b); err != nil {
+		t.Fatal(err)
+	}
+	next := drawn
+	next.Nickname = str("Nico")
+	if _, err := f.staff.UpdatePersonalDetails(ctx, f.actor(), person, drawn, next); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.staff.PersonalDetails(ctx, f.tenantID, person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Nickname == nil || *got.Nickname != "Nico" {
+		t.Errorf("the changed nickname: %v", got.Nickname)
+	}
+	if got.Nationality == nil || *got.Nationality != "MLT" {
+		t.Errorf("B's nationality was put back by a stale page: %v", got.Nationality)
+	}
+	if got.Address == nil || *got.Address != "1 Old Street" {
+		t.Errorf("CONTROL: the untouched address: %v", got.Address)
+	}
+	if _, err := f.staff.UpdatePersonalDetails(ctx, f.actor(), person, drawn, drawn); !errors.Is(err, ErrCardUnchanged) {
 		t.Errorf("the page sent back unchanged: %v, want ErrCardUnchanged", err)
 	}
 }
