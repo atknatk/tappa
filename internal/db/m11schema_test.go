@@ -1672,6 +1672,10 @@ var employeeLocationReaders = []string{
 	// M17-06 round 2: the card's activity is read only while the person's home venue is in the view (an EXISTS over
 	// employees.location_id); no home venue -- in no branch's view, head office's alone.
 	"ListEmployeeCardActivity",
+	// M17-14 round 2: the plan write's person lock returns the profile venue for the person scope question
+	// (tenant.PersonInScopeTx's rule); a person with no home venue is in no branch's scope -- head office alone is told
+	// why they cannot be planned (K-14), a branch manager gets the one dateless answer.
+	"LockPlanPerson",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees
