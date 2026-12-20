@@ -3497,7 +3497,12 @@ değiştirmez; yarış `undelivered` + sınıf ve kendi cümlesiyle kaydedilir.*
    sınır yalnız havuzun bütün bağlantıları teslim edilmişken keser, değilse 1 ms sonra yeniden bakar; ilk sürüm saatle
    keserdi ve yüklü CI'da kilitsiz, havuzu boş bir tam pencere 8 hesabın 6–7'sine link bastı (`err` nil). Bağlantı
    açılışı artık kesilmez. **Kalan (T306):** yavaş bir ifade (G/Ç, yüklü
-   sunucu) sınırlı değildir ve eskisi gibi isteğin süresine dek sürebilir. Kalan kuyruk ve ölüm kayıpları T197'ninkilerdir.
+   sunucu) sınırlı değildir ve eskisi gibi isteğin süresine dek sürebilir. **Kalan (T329):** havuzda yer varken bir
+   bağlantı açılışı artık `ResetMintLockWait`'in dışındadır; tek tavanı `httpx.RequestTimeout`'tur (30 sn), DSN
+   `connect_timeout` taşımaz. Kayıtlı adres hesap başına iki adım (alıcı okuması, mint) atar; bu 2×hesap adımın yavaş
+   açılışları toplanınca 250 ms tabanını aşıp kayıtlı adresi kayıtsızdan ayırabilir — T306'nın yavaş ifade bedeliyle
+   aynı sınıf. `exhausted()` yalnız `AcquiredConns`'u okur: başka alımlar için açılmakta olan bağlantılar sayılmaz,
+   yani gerçek bir kuyruk o açılışlar teslim edilene dek kesilmez. Kalan kuyruk ve ölüm kayıpları T197'ninkilerdir.
 10. **`kept` satırları hesap bütçesini harcar:** anonim istekler bir hesabın sonraki `requested`/`undelivered`
     satırlarını bütçenin dışına itebilir (EM-5A'nın *"satırları sınırlar, gönderimleri değil"* sınırı) — gönderim
     etkilenmez.

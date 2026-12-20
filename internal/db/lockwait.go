@@ -77,7 +77,7 @@ func BoundAcquireWait(ctx context.Context, d time.Duration) (context.Context, fu
 		d = time.Millisecond
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
-	g := &acquireGuard{cancel: cancel}
+	g := &acquireGuard{ctx: ctx, cancel: cancel}
 	g.mu.Lock()
 	g.timer = time.AfterFunc(d, g.ranOut)
 	g.mu.Unlock()
@@ -104,6 +104,10 @@ type acquireGuardKey struct{}
 // acquireGuard is BoundAcquireWait's state: waiting until the bound runs out with the pool exhausted, or
 // a connection is handed over, or the caller releases it -- only the first of the three counts.
 type acquireGuard struct {
+	// ctx is the guarded context (before the guard's value is added): once it is done -- the caller's
+	// deadline, its cancellation, or this guard's own cut -- no acquire under it can still be waiting,
+	// so ranOut stops looking.
+	ctx    context.Context
 	cancel context.CancelCauseFunc
 	// watched is the pool the guarded context acquires from, set by quietPool before each call; nil
 	// until the work reaches the pool, and then nothing can be waiting for one of its connections. (Not
@@ -122,9 +126,11 @@ const (
 )
 
 // ranOut is the bound's timer: it cuts if the pool is exhausted, and otherwise looks again after
-// acquireRecheck (BoundAcquireWait's T329 paragraph).
+// acquireRecheck (BoundAcquireWait's T329 paragraph). A done context ends the loop: the acquire under it
+// has already failed or will, and reading the pool's Stat every millisecond until the caller releases
+// the guard would be work for nothing.
 func (g *acquireGuard) ranOut() {
-	if g.state.Load() != acquireWaiting {
+	if g.state.Load() != acquireWaiting || g.ctx.Err() != nil {
 		return
 	}
 	if p := g.watched.Load(); p == nil || !exhausted(p) {
