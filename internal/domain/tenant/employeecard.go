@@ -411,11 +411,15 @@ func employmentChanges(before, after Employment) []string {
 	return out
 }
 
-// employmentWriteErr names the database's refusals of an employment write.
+// employmentWriteErr names the database's refusals of an employment write, 00132's own-card belt among them
+// (ownCardBelt): the add's SetNewEmployeeHire writes hire_date on a row that may already carry a link (00135).
 func employmentWriteErr(err error) error {
 	var pg *pgconn.PgError
 	if !errors.As(err, &pg) {
 		return err
+	}
+	if named := ownCardBelt(err); errors.Is(named, ErrOwnCardField) {
+		return named
 	}
 	switch pg.ConstraintName {
 	case "employees_probation_has_no_registration":

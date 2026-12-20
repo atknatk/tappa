@@ -53,9 +53,11 @@ var (
 	ErrRowAlreadyLinked = errors.New("tenant: the employee row is linked to another login; unlink it first")
 	// ErrLinkUnchanged: the row is already linked to that login (or already unlinked). Nothing was written.
 	ErrLinkUnchanged = errors.New("tenant: the link is already that")
-	// ErrOwnLinkedRow: a manager pressed Deactivate on the employee row linked to their own login (ADR 0037 §6:
-	// a manager cannot deactivate their own linked row; an owner can).
-	ErrOwnLinkedRow = errors.New("tenant: a manager cannot deactivate their own linked employee row")
+	// ErrOwnLinkedRow: a manager pressed Deactivate, Unarchive or Move on the employee row linked to their own login
+	// (ADR 0037 §6: a manager cannot deactivate their own linked row; an owner can. M17-07 and the M17 Phase A audit
+	// extend the same self-decision rule to bringing it back and to moving it -- a move changes their own business
+	// day, the shift their lateness is measured against and their dated home unit).
+	ErrOwnLinkedRow = errors.New("tenant: a manager cannot deactivate, bring back or move their own linked employee row")
 	// ErrEmailIsAnAdministrators: a manager tried to add a row with the address of a panel login of this business
 	// (ADR 0037 §6; the API refuses the same at 422 -- ErrEmployeeEmailIsAdministrators). An owner may.
 	ErrEmailIsAnAdministrators = errors.New("tenant: that address belongs to a panel login of this business")
@@ -433,9 +435,9 @@ func refuseAdministratorAddress(ctx context.Context, q *store.Queries, tenantID,
 	return ErrEmailIsAnAdministrators
 }
 
-// refuseOwnLinkedRow refuses a non-owner's deactivation of the row linked to their own login (ADR 0037 §6). The row
-// is locked FOR NO KEY UPDATE first (the lock the deactivation takes anyway); a row of no login, or another login's,
-// is nil without reading the actor. No row: nil -- the deactivation's own read answers ErrUnknownEmployee.
+// refuseOwnLinkedRow refuses a non-owner's deactivation, unarchive or move of the row linked to their own login (ADR
+// 0037 §6). The row is locked FOR NO KEY UPDATE first (the lock the write takes anyway); a row of no login, or another
+// login's, is nil without reading the actor. No row: nil -- the caller's own read answers ErrUnknownEmployee.
 func refuseOwnLinkedRow(ctx context.Context, q *store.Queries, tenantID, actorID, employeeID uuid.UUID) error {
 	row, err := q.LockEmployeeForLink(ctx, store.LockEmployeeForLinkParams{TenantID: tenantID, ID: employeeID})
 	if errors.Is(err, pgx.ErrNoRows) {

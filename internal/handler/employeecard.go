@@ -978,6 +978,11 @@ func (a *AdminAuth) postedCardFields(r *http.Request, posted *components.StaffFo
 }
 
 // addCardFieldSentences are the add form's card refusals, by field (never the value).
+// addOwnCardSentence is the add form's own-card refusal (ADR 0037; 00132's belt behind a carried link, 00135), in
+// the card's own-card pattern.
+const addOwnCardSentence = "Your sign-in is linked to this person, so their hire date and employment type are the " +
+	"owner's to set. Leave them blank, or ask the owner. Nothing was changed."
+
 var addCardFieldSentences = map[string]string{
 	"position_id":   "Choose a position from the list, or type a job title.",
 	"hire_date":     "Give the day they start, as a date.",

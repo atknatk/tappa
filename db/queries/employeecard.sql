@@ -354,7 +354,9 @@ RETURNING id;
 
 -- name: SetNewEmployeeHire :one
 -- The add form's hire date and position (M17-06), written in the add's own transaction right after the row is
--- born -- the only other columns the add form carries. Not a card edit: the row is not linked to anybody yet.
+-- born -- the only other columns the add form carries. Not a card edit, but the row may already be linked:
+-- CreateEmployee carries the link of the newest deactivated row of the address (00135), so 00132's own-card belt
+-- refuses a linked manager's hire date on their own row (42501; tenant.employmentWriteErr names it ErrOwnCardField).
 UPDATE employees
 SET hire_date   = sqlc.narg('hire_date')::date,
     position_id = sqlc.narg('position_id')::uuid

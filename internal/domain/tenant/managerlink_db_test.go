@@ -407,6 +407,106 @@ func TestManagerLinkDB_TheTwoRemediesOfSection6(t *testing.T) {
 	}
 }
 
+// TestManagerLinkDB_ALinkedManagerDoesNotMoveTheirOwnRow (ADR 0037's self-decision rule; M17 Phase A audit): Move
+// refuses a manager's move of the row linked to their own login as archive and unarchive do (ErrOwnLinkedRow), and the
+// refusal writes nothing -- the placement stays and no employee.moved row is trailed. CONTROLS: the same manager moves
+// somebody else's row; another manager moves the linked row; the owner moves their own linked row.
+//
+// MUTATION (not run locally -- CI): dropping refuseOwnLinkedRow from Staff.Move -> red on the first assertion.
+func TestManagerLinkDB_ALinkedManagerDoesNotMoveTheirOwnRow(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	m, other := f.mlAdmin(t, "manager"), f.mlAdmin(t, "manager")
+	if err := f.mlSetLink(f.actorID, f.employeeID, m); err != nil {
+		t.Fatal(err)
+	}
+	move := func(actor, row uuid.UUID) error {
+		_, err := f.staff.Move(ctx, MoveCommand{TenantID: f.tenantID, EmployeeID: row, ActorID: actor,
+			Actor: newTestCardActor(f.tenantID, actor), LocationID: f.otherVenue})
+		return err
+	}
+
+	if err := move(m, f.employeeID); !errors.Is(err, ErrOwnLinkedRow) {
+		t.Fatalf("the linked manager moves their own row: %v, want ErrOwnLinkedRow", err)
+	}
+	if loc, _ := f.placementOf(t, f.employeeID); loc != f.locationID {
+		t.Errorf("the refused move moved the row to %s", loc)
+	}
+	if n := f.auditRows(t, f.tenantID, ActionEmployeeMoved, f.employeeID); n != 0 {
+		t.Errorf("%d employee.moved row(s) after the refused move, want 0", n)
+	}
+
+	// CONTROL: the same manager moves a row that is not linked to them.
+	someone, err := f.mlAdd(t, f.actorID, mlEmail())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := move(m, someone.ID); err != nil {
+		t.Errorf("CONTROL: the linked manager moves somebody else: %v", err)
+	}
+	// CONTROL: another manager moves m's linked row -- not their own.
+	if err := move(other, f.employeeID); err != nil {
+		t.Errorf("CONTROL: another manager moves the linked row: %v", err)
+	}
+	if loc, _ := f.placementOf(t, f.employeeID); loc != f.otherVenue {
+		t.Errorf("CONTROL: the linked row is at %s after another manager's move, want %s", loc, f.otherVenue)
+	}
+
+	// The owner's own linked row: an owner may move it (the rule archive and unarchive follow).
+	own, err := f.mlAdd(t, f.actorID, mlEmail())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.mlSetLink(f.actorID, own.ID, f.actorID); err != nil {
+		t.Fatal(err)
+	}
+	if err := move(f.actorID, own.ID); err != nil {
+		t.Errorf("the owner moves their own linked row: %v", err)
+	}
+}
+
+// TestManagerLinkDB_AddingTheirOwnRowBackWithAHireDateIsNamed (M17 Phase A audit): a manager re-adds the address of
+// their own deactivated linked row, so CreateEmployee carries their link (00135) and SetNewEmployeeHire's hire date
+// meets 00132's own-card belt (42501). The add names it ErrOwnCardField -- the panel's sentence, not a 500 -- and
+// nothing is written. CONTROLS: the same add without a hire date carries the link; the owner's add with a hire date
+// of another address carrying the manager's link is allowed.
+//
+// MUTATION (not run locally -- CI): employmentWriteErr without ownCardBelt -> red on the first assertion.
+func TestManagerLinkDB_AddingTheirOwnRowBackWithAHireDateIsNamed(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	m := f.mlAdmin(t, "manager")
+	gone := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	hire := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
+	add := func(actor uuid.UUID, email string, hireDate *time.Time) (Person, error) {
+		return f.staff.Add(ctx, AddCommand{TenantID: f.tenantID, ActorID: actor, Actor: newTestCardActor(f.tenantID, actor),
+			FullName: "Linked Person", Email: email, LocationID: f.locationID, HireDate: hireDate})
+	}
+
+	e := mlEmail()
+	f.mlDeactivatedRow(t, uuid.New(), e, m, &gone)
+	if _, err := add(m, e, &hire); !errors.Is(err, ErrOwnCardField) {
+		t.Fatalf("the linked manager re-adds their own row with a hire date: %v, want ErrOwnCardField", err)
+	}
+	if n := f.countRows(t, f.tenantID, `SELECT count(*) FROM employees WHERE tenant_id = $1 AND email = $2 AND status <> 'deactivated'`, f.tenantID, e); n != 0 {
+		t.Errorf("%d live row(s) of the address after the refused add, want 0", n)
+	}
+
+	// CONTROL: no hire date, no protected field -- the add goes through and carries the link.
+	p, err := add(m, e, nil)
+	if err != nil {
+		t.Fatalf("CONTROL: the same add without a hire date: %v", err)
+	}
+	mlIs(t, f.mlLinkedTo(t, p.ID), m, "CONTROL: the add without a hire date carries the link")
+
+	// CONTROL: the owner may write the hire date of a row carrying the manager's link.
+	e2 := mlEmail()
+	f.mlDeactivatedRow(t, uuid.New(), e2, m, &gone)
+	if _, err := add(f.actorID, e2, &hire); err != nil {
+		t.Errorf("CONTROL: the owner's add with a hire date: %v", err)
+	}
+}
+
 // TestManagerLinkDB_ADecisionHoldingThePersonDoesNotDeadlockTheLink (rounds 2 and 3 of the M17-51 audit; ADR 0052's
 // M17-50 note (c)): the REAL Link is paused right after it marks its actor and BEFORE any lock (Staff.afterLinkMarked,
 // one of Staff's test windows like beforeBudget). In that window the business's sole owner, in another session,

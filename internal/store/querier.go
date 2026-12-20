@@ -7496,7 +7496,9 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate on top of RLS.
 	SetLocationExternalRef(ctx context.Context, arg SetLocationExternalRefParams) (SetLocationExternalRefRow, error)
 	// The add form's hire date and position (M17-06), written in the add's own transaction right after the row is
-	// born -- the only other columns the add form carries. Not a card edit: the row is not linked to anybody yet.
+	// born -- the only other columns the add form carries. Not a card edit, but the row may already be linked:
+	// CreateEmployee carries the link of the newest deactivated row of the address (00135), so 00132's own-card belt
+	// refuses a linked manager's hire date on their own row (42501; tenant.employmentWriteErr names it ErrOwnCardField).
 	SetNewEmployeeHire(ctx context.Context, arg SetNewEmployeeHireParams) (uuid.UUID, error)
 	// §5.2 step 7: the grant the code bore, in the exchange's transaction -- what a later presentation
 	// of the spent code revokes. One way (00104's trigger): only a consumed code without a grant.

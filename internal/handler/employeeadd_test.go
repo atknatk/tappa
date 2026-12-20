@@ -269,6 +269,9 @@ func TestEmployeeAdd_ARejectedFormComesBackFilledIn(t *testing.T) {
 		{"placement refused", tenant.ErrUnknownPlacement, "location_id", "belongs to this business"},
 		// M17-51 round 3: 00135's born arm refusing the carried link (a READ COMMITTED race) is a sentence, not a 500.
 		{"carried link refused", tenant.ErrBornLinkRefused, "email", "That address was linked to somebody who signs in"},
+		// M17 Phase A audit: 00132's belt on a carried own link (the hire date) is a sentence, not a 500. This browser
+		// wires no card block, so the sentence sits on the address that carried the link.
+		{"own card field refused", tenant.ErrOwnCardField, "email", "so their hire date and employment type are the owner"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

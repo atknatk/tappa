@@ -209,8 +209,9 @@ var (
 		// there and driven by a test. A confirmation minted for another person is the shared
 		// "confirm-stale" above, whose sentence names no act.
 		"signout-confirm-required", "no-phones", "signout-deactivated",
-		// M17-51 (ADR 0037 §6): a manager's press on their own linked row, produced by employeeDeactivate.
-		"own-linked-row",
+		// M17-51 (ADR 0037 §6): a manager's press on their own linked row, produced by employeeDeactivate (and
+		// employeeUnarchive); its move twin by employeeMove (M17 Phase A audit).
+		"own-linked-row", "own-linked-row-move",
 		// M17-07: the archive's last working day (employeeDeactivate) and the unarchive's refusals
 		// (employeeUnarchive), each produced by a branch there and driven by a test.
 		"bad-termination-date", "termination-in-future", "termination-before-hire",
@@ -346,6 +347,16 @@ func (a *AdminAuth) employeeAdd(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, tenant.ErrUnknownDictionaryEntry):
 		a.log.Warn("panel employee add refused: the position is not this business's")
 		a.addFormAgain(w, r, posted, "position_id", addCardFieldSentences["position_id"])
+		return
+	case errors.Is(err, tenant.ErrOwnCardField):
+		// 00132's own-card belt (ADR 0037): the address carried this manager's own link (00135), and the hire date or
+		// the employment type is a protected field of their own row -- the owner's to set. Nothing was written.
+		a.log.Warn("panel employee add refused: a linked manager's own protected field")
+		field := "email" // the address carried the link; without the card block there is no hire date to mark
+		if posted.Card != nil {
+			field = "hire_date"
+		}
+		a.addFormAgain(w, r, posted, field, addOwnCardSentence)
 		return
 	case errors.As(err, &cardField) && addCardFieldSentences[cardField.Field] != "":
 		// M17-06: a branch manager's missing field, or a card value that cannot be stored -- the field's NAME only.
@@ -980,6 +991,11 @@ func (a *AdminAuth) employeeMove(w http.ResponseWriter, r *http.Request) {
 		a.log.Info("panel move: the placement was already the requested one",
 			"employee_id", employeeID)
 		a.redirect(w, rosterReturn(f, employeeID, "", "no-change"))
+	case errors.Is(err, tenant.ErrOwnLinkedRow):
+		// ADR 0037's self-decision rule (M17 Phase A audit): the row is linked to this manager's own login, so the
+		// owner moves it. Its own word: the deactivation's sentence names a different act.
+		a.log.Warn("panel move refused: the manager's own linked row", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "own-linked-row-move"))
 	default:
 		a.log.Error("panel: could not move the employee", "err", err, "employee_id", employeeID)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)

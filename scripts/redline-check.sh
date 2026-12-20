@@ -2752,10 +2752,12 @@ report FAIL R7 "Imza / nonce / challenge / acik anahtar / onay bagi uygulama yuz
 # cagrisi yapmaz (personaldetails_scan_test.go'nun kapali listesi tabloyu adlandiran her yeri sayar).
 # Dar Go secicisi `.Address` (buyuk harfle, alan erisimi -- PersonalDetails.Address) eklendi: log/fmt
 # cagrisi icinde 0 isabet (1. denetim turu, olculdu); harf duyarli, cunku kucuk harfli `address` gurultudur.
+# Tebrik bayragi `greetings_?enabled` (GreetingsEnabled; M17 Faz A denetimi, ADR 0052 K6 "tebrik bayragi"):
+# 2026-12-20'de log/fmt cagrisi icinde 0 isabet (ayni desen agac uzerinde olculdu): eklendi.
 # Pin: cmd/tappa/scripttest TestRedline_R7k_ThePersonalFieldsAreNotLogged.
-R7K_TRIGGERS='id_?card|passport|birth_?date|nationality|phone_?(primary|secondary)|greeting_?language|nickname|gender'
+R7K_TRIGGERS='id_?card|passport|birth_?date|nationality|phone_?(primary|secondary)|greeting_?language|greetings_?enabled|nickname|gender'
 R7K_PATTERN="(slog|log|fmt)\\.[A-Za-z]+\\((?:[^()]|\\([^()]*\\))*((?i:$R7K_TRIGGERS)|\\.Address\\b)"
-report FAIL R7 "Kisisel veri alani bir log / hata cagrisinda (kimlik, pasaport, dogum tarihi, cinsiyet, uyruk, telefon, takma ad, tebrik dili) — CLAUDE.md §7, ADR 0052 K6" \
+report FAIL R7 "Kisisel veri alani bir log / hata cagrisinda (kimlik, pasaport, dogum tarihi, cinsiyet, uyruk, telefon, takma ad, tebrik dili, tebrik bayragi) — CLAUDE.md §7, ADR 0052 K6" \
   "$(scan -U -e "$R7K_PATTERN" || true)"
 
 # --- R7, MOBIL LOG KOLU (M16-02, ADR 0045 §3 + CLAUDE.md §7) -----------------

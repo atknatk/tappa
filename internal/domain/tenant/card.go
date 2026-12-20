@@ -43,15 +43,19 @@ const ActionEmployeeRenamed = "employee.renamed"
 // ErrOwnCardField: a linked manager (ADR 0037, 00129) changed a protected field of their OWN employee row --
 // fixed_hours, standard_hours_per_day, employment_type, registration_status, hire_date, the pay periods or their
 // own day cutoff -- and 00132's belt refused it (42501). The writers wrap the belt's error with it (ownCardBelt:
-// SetEmployment/UpdateEmployment, SetPayType, and DayCutoffs.Set for a person's cutoff), so a caller tells it apart
+// SetEmployment/UpdateEmployment, SetPayType, DayCutoffs.Set for a person's cutoff, and Staff.Add's born row and hire
+// date -- the add carries a link, 00135), so a caller tells it apart
 // and the database's refusal stays in the chain. The card's form refuses its press before the write (layer one); the
 // business-day block does not, and answers this error with its "own-card" sentence. The belt is the only layer in the
 // domain: an owner may, stamped self_decided.
 var ErrOwnCardField = errors.New("tenant: a manager cannot change the protected fields of their own card")
 
 // ownCardBelt names 00132's own-card refusal (SQLSTATE 42501, its two messages) as ErrOwnCardField, keeping the
-// database's error wrapped; any other error is returned as it is.
+// database's error wrapped; any other error -- and one already named -- is returned as it is.
 func ownCardBelt(err error) error {
+	if errors.Is(err, ErrOwnCardField) {
+		return err
+	}
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "42501" && strings.Contains(pg.Message, "of their own employee row") {
 		return fmt.Errorf("%w: %w", ErrOwnCardField, err)

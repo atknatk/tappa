@@ -6700,9 +6700,14 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
 
 2. **Her satır için tek çare: devre dışı bırak + oturumlarını iptal et + o tenant'ın `audit_log`'una bir satır.** `all`'a
    dönüştürmek çare **değildir**: bir genişletmedir ve kip yönetimi yalnız sahibindir (00126'nın kolu da bunu reddeder).
+   **Bekleyen yönetici davetleri de iptal edilir.** Geri almadan önce yollanmış bir davet 7 gün geçerlidir (`00077`'nin
+   `admin_invites_ttl_ceiling`'i) ve eski binary altında 00085'in kabul fonksiyonuyla kabul edilebilir. Satır `locations` doğar
+   (00136), eski binary kipi okumaz: kişi bütün işletmeyi görür. Yüklem: `role = 'manager' AND used_at IS NULL AND
+   cancelled_at IS NULL AND expires_at > now()` → `cancelled_at = now()` + tenant başına bir `admin.invite.cancelled` satırı.
    - **Tercih edilen yol, yeni binary hâlâ koşarken:** işletmenin sahibi Managers sayfasında *Disable*'a basar. Ürünün
      `adminauth` yolu üç işi tek işlemde yapar: durum `disabled`, bu işletmedeki oturumların iptali, `admin.membership.disabled`
      audit satırı (`internal/adminauth/membership.go`).
+     Bekleyen her daveti de aynı sayfada *Cancel* ile iptal eder (`admin.invite.cancelled`, davet başına bir satır).
    - **Ops yolu (acil geri alma; ölçülmedi):** `tappa_owner` ile tek işlem. `admin_users`'a SHARE ROW EXCLUSIVE alınır: okumalar
      geçer, araya yeni bir `locations` doğamaz. Hiçbir Faz A tetikleyicisi bu üç yazmaya girmez: 00122'ninki `role`,
      `unlinked_at` ve `scope_mode`'u dinler, `status`'u değil; 00126'nınki yalnız genişlemeyi dinler.
@@ -6711,6 +6716,16 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
      BEGIN;
      SET LOCAL lock_timeout = '1s';   -- admin_users her panel isteğinde okunur: 1 sn'de vazgeç, kuyruk kurma
      LOCK TABLE public.admin_users IN SHARE ROW EXCLUSIVE MODE;
+     -- Önce davetler: kilit kabulün admin_users INSERT'ünü bekletir; bu işlemden önce kabul edilmiş bir davetin
+     -- satırı aşağıdaki admin_users ifadelerine düşer.
+     WITH cancelled AS (
+       UPDATE public.admin_invites SET cancelled_at = now()
+        WHERE role = 'manager' AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > now()
+       RETURNING tenant_id)
+     INSERT INTO public.audit_log (tenant_id, actor_id, action, target, detail)
+     SELECT c.tenant_id, NULL, 'admin.invite.cancelled', c.tenant_id::text,
+            jsonb_build_object('outcome', 'ok', 'reason', 'binary_rollback_below_m17_04', 'count', count(*))
+       FROM cancelled AS c GROUP BY c.tenant_id;
      INSERT INTO public.audit_log (tenant_id, actor_id, action, target, detail)
      SELECT a.tenant_id, NULL, 'admin.membership.disabled', a.id::text,
             jsonb_build_object('outcome', 'ok', 'reason', 'binary_rollback_below_m17_04', 'was', a.status)
@@ -6722,10 +6737,12 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
      COMMIT;
      ```
 
-3. **Doğrula (salt okuma), sonra binary'yi geri al.** İki sayı da **0** olmalı:
+3. **Doğrula (salt okuma), sonra binary'yi geri al.** Üç sayı da **0** olmalı:
 
    ```sql
    SELECT count(*) FROM public.admin_users WHERE scope_mode = 'locations' AND status <> 'disabled';
+   SELECT count(*) FROM public.admin_invites
+    WHERE role = 'manager' AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > now();
    SELECT count(*) FROM public.admin_sessions AS s JOIN public.admin_users AS a
        ON a.tenant_id = s.tenant_id AND a.id = s.admin_user_id
     WHERE a.scope_mode = 'locations' AND s.revoked_at IS NULL;
@@ -6736,9 +6753,10 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
 - **Adlandırılmış limit.** *"Yeniden etkinleştirilmez"* eski binary altında **zorlanmaz**. Sahip eski arayüzden *Enable*'a
   basabilir. Davet kabulü reddedilmiş bir satırı `active` yapar (`00085:766-778`). M17-03'ün tetikleyicisi şemada durduğu için satır
   `locations` olur, ama eski binary kipi okumaz. Yeni bir davet de `locations` doğar (00136).
-- **Operasyonel kural.** Geri alma süresince hiçbir işletmede **yönetici daveti yok, yönetici etkinleştirme yok**. Kural duyurulur.
-  Geri alma sürdükçe 3. adımın ilk sorgusu ve `status = 'active' AND scope_mode = 'locations'` sayımı her gün yeniden koşulur.
-  Sıfırdan farklı bir sayı çıkarsa 2. adım o satıra yeniden uygulanır.
+- **Operasyonel kural.** Geri alma süresince hiçbir işletmede **yönetici daveti yok, yönetici etkinleştirme yok**; geri almadan
+  önce yollanmış davetler 2. adımda iptal edilmiştir (link artık açılmaz, sahip ileri deploy'dan sonra yeniden davet eder). Kural
+  duyurulur. Geri alma sürdükçe 3. adımın ilk iki sorgusu ve `status = 'active' AND scope_mode = 'locations'` sayımı her gün yeniden
+  koşulur. Sıfırdan farklı bir sayı çıkarsa 2. adım o satıra ya da davete yeniden uygulanır.
 - **Geri alma süresince bilinen işlev kayıpları.** Hepsi kapalı başarısızlıktır, sızıntı değildir (yukarıdaki tablo):
   *Make owner* hiç çalışmaz; bağlı satır arşivlenemez ve kişi düzeyinde `day_cutoff` alamaz; bazı manuel kayıt ve kararlar hata
   verir. Gerekirse sahip yükseltmesi ve bağlı satırın arşivi ops tarafından elle yapılır: M17-05 (00126 kolu) ve M17-07 (00137 ağı)

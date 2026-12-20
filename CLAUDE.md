@@ -88,7 +88,12 @@ internal/domain/tenant/  tenant/lokasyon/departman/çalışan iş kuralları; d�
                       haftanınki — M17-06) ve `Move` (birim değişince sonraki Pazartesi), işletme diliminde, doğrulanmış aktörü
                       işaretleyerek; tek çözücü `UnitsOn` (`workweek.Resolve`; hafta Pazartesi'de, ay son günde okunur);
                       punch yazmasının kapsam hedefi `punchscope.go` (M17-04: `PunchTarget` — punch'ın lokasyonu ve
-                      kişinin o haftaki birimi; `PersonInScopeTx` — kişi yazmalarının işlem içi kontrolü)
+                      kişinin o haftaki birimi; `PersonInScopeTx` — kişi yazmalarının işlem içi kontrolü);
+                      panel girişi ↔ çalışan satırı bağı `managerlink.go` (M17-49/M17-51, ADR 0037; 00129, 00135) —
+                      sahibin Link/Unlink'i, bağlı yöneticinin kendi satırını arşivleme/geri getirme/taşıma reddi
+                      (`refuseOwnLinkedRow`), yönetici adresiyle ekleme reddi; arşivden dönüş `unarchive.go` (M17-07) —
+                      yalnız merkez, tek işlemde `invited`'a dönüş, eski bağların (oturum, cihaz, davet, onay isteği)
+                      iptali ve kalıcı `returned_at` işareti (00139)
 internal/domain/workweek/  İK'nın takvim ve kontrat aritmetiği (M17-09, ADR 0052): `Date` değer türü (`ledger.Date` onun
                       takma adıdır), Pazartesi–Pazar haftası (bir anın haftası işletme diliminde), plan kilidi anı (DST'ye
                       duyarlı), Perşembe kuralıyla ay ve okuma penceresi, istihdam penceresi ve bordro predikatı, izin
@@ -100,6 +105,11 @@ internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyuc
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
                       değildir; saat yalnız onayın manuel satırıyla doğar.
+internal/domain/manual/verdict.go  manuel kaydın verdict'i (M17-50, ADR 0052 Ç2, ADR 0037): yazarın kendi işlemde
+                      okunan üyeliğinin saf fonksiyonu (`VerdictFor`) — `ok` ⇔ aktif üyelik + matrisin manuel onay
+                      yetkisi (sahip ya da `all` kipli yönetici) + bağlı yöneticinin kendi kaydı değil + incelemeye
+                      gönderilmedi; değilse `flag`; eş mekânda `flag` yerine ret (`PartnerGate`). 00133'ün kemer adları
+                      aynı hatalara eşlenir (`manualRefusal`).
 internal/sun/         NTAG 424 DNA SDM doğrulama: AES-CMAC + ctr. **Plaket** kriptografisi
                       (AES-CMAC, SUN, `ctr`) SADECE burada. Skill: `tappa-sun`
 internal/session/     oturum token üretimi/doğrulama (hash saklanır, token değil)
@@ -122,6 +132,10 @@ internal/adminauth/   panel yöneticisinin kimliği ve oturumu (ADR 0031); kimli
                       görünürlüğü; saklı birim yalnız izin matrisi bugün izin verirse sunulur, değilse varsayılan (tek
                       lokasyon → o; çok lokasyon → seçim yok; merkez/sahip → ilk birim). Tercih yetki değildir; üyelik
                       yalnız `Verify`'ın `Actor`'ından.
+                      `scope.go`: üyeliğin şube kapsamı (M17-03, ADR 0052 Ç1; 00122) — sahip hep `all`, yönetici `all`
+                      ya da `locations` (güncel nesildeki şubeler; boş liste "hiçbir şey"); `Verify` her istekte bir kez
+                      okur, okunamazsa 503 (`ErrScopeUnavailable`), asla "hepsi". Tek yazar `Scopes.Set`: yalnız sahip,
+                      bir yöneticide (kendisinde ya da başka sahipte değil); DB her yazmanın yükleminde yeniden söyler.
 internal/permission/  panelin sabit izin matrisi (M17-03, ADR 0052 Ç1): saf `Decide(actor, act, target) → Decision`;
                       rol × kip (`all`|`locations`) × kapsam × eylem; kapalı eylem kümesi, kişi başına ek yetki yok.
                       DB/HTTP bilmez; bilinmeyen rol/kip/eylem ve kapsam dışı hedef reddedilir. Handler'lara
@@ -587,8 +601,9 @@ başlayan bir test durumu olmalı.
 - Arayüz **tüketici** tarafında tanımlanır, üretici tarafında değil.
 - Log: `log/slog`, yapılandırılmış. **Asla loglanmaz:** oturum token'ı, CMAC,
   AES anahtarı, davet kodu, e-posta adresi (ADR 0022 §10), tam GPS koordinatı; çalışan kartının kişisel alanları —
-  kimlik kartı numarası, pasaport numarası, doğum tarihi, cinsiyet, uyruk, adres, telefon numaraları (ADR 0052 K6 — hata
-  mesajı ve `audit_log` `detail`'i dahil; audit satırı değişen alanın yalnız adını taşır); operatör tarafında okuma bileti,
+  kimlik kartı numarası, pasaport numarası, doğum tarihi, cinsiyet, uyruk, adres, telefon numaraları, takma ad, tebrik dili
+  ve tebrik bayrağı (ADR 0052 K6 — hata mesajı ve `audit_log` `detail`'i dahil; audit satırı değişen alanın yalnız adını
+  taşır); operatör tarafında okuma bileti,
   TOTP kodu ve sırrı, enrollment token'ı (ADR 0020/0021 — hata mesajı ve audit
   `detail`'i dahil); dış API tarafında API anahtarı ve hash'i, `Authorization` başlığı,
   webhook imza anahtarı (`tt_whsec_` önekli), webhook URL'si (host'u ve yolu dahil) ve

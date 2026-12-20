@@ -886,7 +886,9 @@ func createEmployeeError(err error) error {
 		// so they are told that -- not shown a 500 -- and §4.5 held either way.
 		return ErrUnknownPlacement
 	}
-	return fmt.Errorf("create employee: %w", err)
+	// 00132's own-card belt on the born row: the add carried a linked manager's own link (00135) and the row is born
+	// with a protected field (the employment type).
+	return fmt.Errorf("create employee: %w", ownCardBelt(err))
 }
 
 // optionalEmail cleans an address. "" means absent and yields nil.
@@ -1160,6 +1162,13 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
 		}
 		q := store.New(tx)
+		// ADR 0037's self-decision rule, as archive and unarchive apply it (M17 Phase A audit): a manager does not
+		// move the row linked to their own login -- a move changes their own business day, the shift their lateness
+		// is measured against and their dated home unit (M17-08). An owner may. The row lock is the one MoveEmployee
+		// takes anyway, so the link read is the one the UPDATE sees.
+		if err := refuseOwnLinkedRow(ctx, q, c.TenantID, c.ActorID, c.EmployeeID); err != nil {
+			return err
+		}
 		before, err := q.GetPanelEmployeeForAction(ctx, store.GetPanelEmployeeForActionParams{
 			TenantID: c.TenantID,
 			ID:       c.EmployeeID,

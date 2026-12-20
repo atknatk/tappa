@@ -8,7 +8,7 @@ import (
 // TestRedline_R7k_ThePersonalFieldsAreNotLogged pins redline-check.sh's personal-data log arm (M17-05,
 // ADR 0052 K6, CLAUDE.md §7): a log, slog or fmt call naming one of the card's personal fields -- by its
 // column name or its Go name, in a key or in the message -- is an R7 FAIL with a non-zero exit, each of the
-// eight names the arm takes; the same names outside a log call (a field error's name, a struct field) and
+// nine names the arm takes (the greetings flag since the M17 Phase A audit); the same names outside a log call (a field error's name, a struct field) and
 // the bare `address` / `phone` the arm deliberately leaves out (measured noise) are not -- the narrow `.Address`
 // field selector is in. CONTROL: the clean tree exits 0.
 func TestRedline_R7k_ThePersonalFieldsAreNotLogged(t *testing.T) {
@@ -33,6 +33,8 @@ func TestRedline_R7k_ThePersonalFieldsAreNotLogged(t *testing.T) {
 		`fmt.Sprintf("%s", p.Greeting` + `Language)`,
 		`slog.Debug("x", "nick` + `name", n)`,
 		`log.Println("gen` + `der", g)`,
+		`slog.Info("x", "greetings` + `_enabled", on)`,
+		`fmt.Errorf("bad %v", p.Greetings` + `Enabled)`,
 		// The narrow Go selector (1. audit round): a field access, upper case -- the bare word stays out.
 		`slog.Info("moved", "to", p.Addr` + `ess)`,
 	} {

@@ -179,6 +179,13 @@ templ AdminEmployees(v EmployeesView) {
 								Nothing was changed. This person is linked to your own sign-in, so the business
 								owner deactivates them.
 							</p>
+						case "own-linked-row-move":
+							// The move's twin (ADR 0037's self-decision rule, M17 Phase A audit). The same rule as
+							// above: no "the attempt was recorded".
+							<p>
+								Nothing was changed. This person is linked to your own sign-in, so the business
+								owner moves them.
+							</p>
 							// M17-07: the archive's last working day and the unarchive's refusals. Nothing was
 							// changed in any of them.
 						case "bad-termination-date":
@@ -558,7 +565,7 @@ func problemRosterHeading(problem string) string {
 		return "We could not find that person"
 	case "already-deactivated":
 		return "Already deactivated"
-	case "own-linked-row":
+	case "own-linked-row", "own-linked-row-move":
 		return "Only the owner can do that"
 	case "bad-termination-date", "termination-in-future", "termination-before-hire":
 		return "That last working day does not fit"

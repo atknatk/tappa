@@ -2725,6 +2725,12 @@ liste dördüncüyle güncellenir), `internal/domain/tenant/staff.go`, `internal
   ölç (skill `tappa-seed`).
 - Geri doldurma sıcak `employees`'ten yalnız okur. Kilit süresi yine ölçülür.
 
+> **Faz A güvenlik denetimi (2026-12-20).** Bağlı yönetici kendi satırını **taşıyamaz** (ADR 0037 öz-karar kuralı, arşiv ve
+> arşivden çıkarmayla aynı: `Staff.Move` → `refuseOwnLinkedRow`, `ErrOwnLinkedRow`, panel cümlesi `own-linked-row-move`); taşıma
+> kendi iş gününü, geç kalma vardiyasını ve tarihli ev birimini değiştirirdi. Sahip taşır. Testler:
+> `TestManagerLinkDB_ALinkedManagerDoesNotMoveTheirOwnRow`, `TestEmployeeActions_EveryRefusalIsASentence` (ADR 0052 M17-49 notu
+> madde 9).
+
 ## M17-09 — Hafta, ay ve kontrat yardımcıları (saf)
 
 > **Uygulama (2026-12-10).** Paket **`internal/domain/workweek`** (kartın önerisi). Ad paketin birimidir: çalışma haftası

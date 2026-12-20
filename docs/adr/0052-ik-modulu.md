@@ -967,6 +967,11 @@ keskinleştirdiği yerler (ayrıntı, ölçümler ve testler: plan M17-49'un tar
    denetimlerden geçer (ADR 0037 §5'in kabul edilmiş bedeli). Bağ yazarlarının tarama testi ilk bağ yazarıyla birlikte ya da önce gelir;
    00126 biçiminde bir `BEFORE UPDATE OF admin_user_id` kemeri (aktör `NEW.tenant_id`'nin aktif sahibi değilse ret, eklemede taşıma
    serbest) M17-51'e öneri olarak yazıldı; karar onundur.
+9. **Taşıma da öz-karardır (M17 Faz A güvenlik denetimi, 2026-12-20; orkestratör kararı).** Bağlı yönetici kendi satırını
+   taşıyamaz (`Staff.Move` → `refuseOwnLinkedRow`, arşiv ve arşivden çıkarmayla aynı hata, `ErrOwnLinkedRow`): taşıma kendi iş
+   gününü, geç kalmanın ölçüldüğü vardiyayı ve M17-08'in tarihli ev birimini değiştirir. Sahip taşıyabilir. Panel cümlesi
+   `own-linked-row-move`. Aynı turda eklemenin işe giriş tarihi (`SetNewEmployeeHire`, taşınan bağ 00135) 00132'nin reddini
+   `ErrOwnCardField` olarak adlandırır, 500 değil.
 
 
 ## M17-50 uygulama notu (2026-12-13)
