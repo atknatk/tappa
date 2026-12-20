@@ -379,6 +379,10 @@ func TestShiftPlan00142_ThePlanAndTheLogAreAppendOnlyForEveryRole(t *testing.T) 
 		opWant(t, opTry(t, ctx, tx, c.update, w.tenant), sqlstateRestrictViolation, "the owner's UPDATE on "+c.table)
 		opWant(t, opTry(t, ctx, tx, `DELETE FROM `+c.table+` WHERE tenant_id = $1`, w.tenant), sqlstateRestrictViolation, "the owner's DELETE on "+c.table)
 	}
+	// The row's created entry is a DEFERRED constraint trigger's pending event, and PostgreSQL refuses to TRUNCATE a
+	// table with pending trigger events (55006, measured in CI) before any TRUNCATE trigger runs. The events are
+	// fired now (the row has its child, so they pass), so the guard itself is what answers.
+	aiExec(t, ctx, tx, `SET CONSTRAINTS planned_shifts_carry_a_created_entry IMMEDIATE`)
 	opWant(t, opTry(t, ctx, tx, `TRUNCATE shift_log`), sqlstateRestrictViolation, "the owner's TRUNCATE of the log")
 	opWant(t, opTry(t, ctx, tx, `TRUNCATE planned_shifts CASCADE`), sqlstateRestrictViolation, "the owner's TRUNCATE ... CASCADE of the plan")
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM planned_shifts WHERE tenant_id = $1 AND end_time = '17:00'`, w.tenant); n != 1 {
