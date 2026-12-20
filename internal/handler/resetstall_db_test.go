@@ -170,6 +170,11 @@ func TestPanelRecoveryDB_AStalledMintAnswersLikeAnUnknownAddress(t *testing.T) {
 func TestPanelRecoveryDB_AStalledFullWindowAnswersLikeAnUnknownAddress(t *testing.T) {
 	n := adminauth.ResetWindow
 	w := newOutcomeWorld(t, outcomeWorldOptions{n: n, channel: &recordingChannel{}})
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (backlog T329, as 4921363a did for the kept-rows test):
+	// internal/db's Down walks (opTx, EXCLUSIVE) take ACCESS EXCLUSIVE on admin_users and tenants, and a mint past
+	// the spent budget waits a millisecond for them -- a Down landing during the ask-again stalled one account:
+	// "7 live link(s) after asking again with the locks gone, want 8" (CI 50684978877, attempt 1).
+	holdPanelTablesLock(t)
 	wantCode, wantBody, _ := timedRequest(t, w.router, "nobody-"+uuid.NewString()+"@outcome.example")
 
 	release := w.stall(t, false, true)
@@ -180,9 +185,20 @@ func TestPanelRecoveryDB_AStalledFullWindowAnswersLikeAnUnknownAddress(t *testin
 	if got := w.liveLinks(t); got != 0 {
 		t.Fatalf("%d live link(s) after stalled mints, want 0", got)
 	}
-	w.request(t)
-	if got := w.liveLinks(t); got != n {
-		t.Errorf("%d live link(s) after asking again with the locks gone, want %d", got, n)
+	// The ask-again is the premise "nothing is left behind and the owner is not locked out": an account that
+	// stalled anyway (a lock this test does not hold) is asked for once more -- the minted ones come back kept --
+	// at most three times, each logged; a stall is never counted as a link.
+	for try := 1; ; try++ {
+		w.request(t)
+		got := w.liveLinks(t)
+		if got == n {
+			break
+		}
+		if try == 3 {
+			t.Errorf("%d live link(s) after asking again %d times with the locks gone, want %d", got, try, n)
+			break
+		}
+		t.Logf("%d live link(s) after asking again, want %d: asking once more", got, n)
 	}
 	w.finish(t)
 }
