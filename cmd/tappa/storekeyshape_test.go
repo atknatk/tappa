@@ -1786,9 +1786,12 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// a column map) -- no key, no digest; none reads tags.
 	// 38 -> 39 (2026-12-14, M17-51, migration 00135): db/queries/managerlinks.sql adds managerlinks.sql.go -- the
 	// owner's link screen (eight methods, in storeSurface). No result carries bytes or a digest; none reads tags.
-	if len(out) != 39 {
-		t.Fatalf("parsed %d file(s) under %s; THIRTY-NINE were generated when this floor was last set "+
-			"(2026-12-14). If sqlc genuinely emits a different number now, change this number "+
+	// 39 -> 40 (2026-12-20, M17-14, migrations 00142-00143): db/queries/shifts.sql adds shifts.sql.go -- the shift
+	// plan's write path and its live reads (seven methods, in storeSurface). No result carries bytes or a digest;
+	// none reads tags.
+	if len(out) != 40 {
+		t.Fatalf("parsed %d file(s) under %s; FORTY were generated when this floor was last set "+
+			"(2026-12-20). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
 	return out, fset
