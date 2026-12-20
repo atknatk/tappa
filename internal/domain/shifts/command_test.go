@@ -208,3 +208,23 @@ func TestWeekLockedFrom_EitherBeltIsTheSameAnswer(t *testing.T) {
 		}
 	}
 }
+
+// TestOtherKey_AKeptRowAlwaysCountsInTheClash (M17-14 round 2): a live row the write keeps as another unit's is never
+// keyed as the target -- a mismatched pair (venue A, B's department) beside a write to B's department keeps the
+// department in Unit.Key() but is keyed by its venue here, so shiftplan.Clash measures it. CONTROL: a row of a truly
+// other unit keeps its own key.
+func TestOtherKey_AKeptRowAlwaysCountsInTheClash(t *testing.T) {
+	venueA, venueB, depB, depA := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	target := Unit{LocationID: venueB, DepartmentID: &depB}
+	mismatched := Unit{LocationID: venueA, DepartmentID: &depB}
+	if mismatched.Is(target) {
+		t.Fatal("PREMISE: the mismatched pair is the target")
+	}
+	if got := otherKey(mismatched, target.Key()); got == target.Key() || got != [16]byte(venueA) {
+		t.Errorf("the mismatched row is keyed %x, want its venue %x and never the target's key", got, venueA)
+	}
+	other := Unit{LocationID: venueA, DepartmentID: &depA}
+	if got := otherKey(other, target.Key()); got != other.Key() {
+		t.Errorf("CONTROL: another unit's row is keyed %x, want its own key %x", got, other.Key())
+	}
+}

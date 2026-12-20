@@ -139,7 +139,12 @@ func TestReplaceDaysDB_SH(t *testing.T) {
 //     ErrWeekLocked (403) naming the week of 2026-06-15 -- nothing written;
 //   - SL-03 literally (winter): at 2026-01-11T23:00:00Z the week of 2026-01-12 is locked;
 //   - THE DATABASE BELT: a write the Go gate lets through (the service's clock in 2020, the week of 2020-06-15) is
-//     refused by 00142's INSERT-time trigger as tappa_app, and the answer is the same ErrWeekLocked -- nothing written.
+//     refused by 00142's INSERT-time trigger as tappa_app, and the answer is the same ErrWeekLocked -- nothing written;
+//   - THE GO GATE ALONE (M17-14 round 2): a week two weeks ahead, which the database's clock still accepts, with the
+//     service's clock at that week's lock instant (Monday 00:00 in Malta, the previous day's 22:00 or 23:00 UTC) and
+//     one minute after it -- Monday, Wednesday and Sunday are ErrWeekLocked naming the week, nothing written. Only
+//     the Go gate can refuse this, so it is red without the gate, with time.Now() for s.now() or with UTC for the
+//     business's zone (at the Malta instant the UTC Monday has not begun).
 func TestReplaceDaysDB_TheLock(t *testing.T) {
 	at := func(t *testing.T, s string) func() time.Time {
 		i := mustInstant(t, s)
@@ -177,6 +182,20 @@ func TestReplaceDaysDB_TheLock(t *testing.T) {
 		wantErr(t, err, ErrWeekLocked, "the week of 2026-01-12 at its Monday's first instant")
 		w.unchanged(0, 0, "the locked write")
 	})
+	for _, after := range []time.Duration{0, time.Minute} {
+		t.Run(fmt.Sprintf("the Go gate alone, %s after the lock instant", after), func(t *testing.T) {
+			w := newPlanWorld(t)
+			wk := w.planWeek(2)
+			instant := wk.LockInstant(w.zone).Add(after)
+			w.svc.now = func() time.Time { return instant }
+			_, err := w.write(w.ownerActor(), w.unitA(), []workweek.Date{wk.Monday(), wk.Monday().AddDays(2), wk.Sunday()}, slice(t, "09:00", "17:00"))
+			var locked *WeekLockedError
+			if !errors.As(err, &locked) || locked.Week != wk {
+				t.Fatalf("the week of %s at %s: %v, want ErrWeekLocked naming it", wk, instant.UTC().Format(time.RFC3339), err)
+			}
+			w.unchanged(0, 0, "the locked write")
+		})
+	}
 	t.Run("the database belt refuses what the Go gate let through", func(t *testing.T) {
 		w := newPlanWorld(t)
 		w.svc.now = at(t, "2020-06-01T00:00:00Z")
@@ -524,5 +543,113 @@ func TestReplaceDaysDB_ATapDoesNotWaitForThePlan(t *testing.T) {
 	}
 	if !tapped || tapErr != nil {
 		t.Errorf("the tap's lock while the plan write held its own: reached=%v, %v; want taken and committed", tapped, tapErr)
+	}
+}
+
+// TestReplaceDaysDB_ACoverPersonIsNotRead (M17-14 round 2, the security read's YÜKSEK finding; ADR 0052 Ç1): a branch
+// manager of A plans at A for people homed at B (a cover shift). Whether the person is archived, outside their
+// employment window or does not exist, the answer is the SAME -- ErrUnknownPerson, the same text, no date -- so a
+// refused write cannot be used to read another branch's person. The refusals that need no knowledge of the person come
+// first: a locked week (the Go gate) and the write's own overlapping slices answer before the person is looked at --
+// for a person who does not exist too. CONTROL: a person the actor may read (homed at A) is told the date; the same
+// out-of-window person is told the date by head office.
+func TestReplaceDaysDB_ACoverPersonIsNotRead(t *testing.T) {
+	w := newPlanWorld(t)
+	wk := w.planWeek(2)
+	mon := []workweek.Date{wk.Monday()}
+	branch, head := uuid.New(), uuid.New()
+	w.admin(branch, "manager", "locations", w.venueA)
+	w.admin(head, "manager", "all")
+	asBranch := testActor{tenant: w.tenant, admin: branch}
+	archived, notYet, mine := uuid.New(), uuid.New(), uuid.New()
+	w.person(archived, w.venueB, "deactivated", "", "")
+	w.person(notYet, w.venueB, "active", wk.Monday().AddDays(1).String(), "")
+	w.person(mine, w.venueA, "active", wk.Monday().AddDays(1).String(), "")
+
+	var answers []string
+	for name, who := range map[string]uuid.UUID{"archived": archived, "not yet hired": notYet, "nobody": uuid.New()} {
+		_, err := w.writeFor(who, asBranch, w.unitA(), mon, slice(t, "09:00", "17:00"))
+		var outside *EmploymentError
+		if !errors.Is(err, ErrUnknownPerson) || errors.As(err, &outside) {
+			t.Errorf("another branch's %s person: %v, want the one dateless ErrUnknownPerson", name, err)
+			continue
+		}
+		answers = append(answers, err.Error())
+	}
+	for _, a := range answers {
+		if a != answers[0] {
+			t.Errorf("the answers differ: %q", answers)
+			break
+		}
+	}
+	w.unchanged(0, 0, "the refused cover writes")
+
+	// The refusals that know nothing of the person come first.
+	nowLocked := wk.LockInstant(w.zone)
+	w.svc.now = func() time.Time { return nowLocked }
+	for _, who := range []uuid.UUID{archived, uuid.New()} {
+		_, err := w.writeFor(who, asBranch, w.unitA(), mon, slice(t, "09:00", "17:00"))
+		wantErr(t, err, ErrWeekLocked, "a locked week before the person")
+	}
+	w.svc.now = time.Now
+	for _, who := range []uuid.UUID{notYet, uuid.New()} {
+		_, err := w.writeFor(who, asBranch, w.unitA(), mon, slice(t, "09:00", "12:00"), slice(t, "11:00", "14:00"))
+		wantErr(t, err, ErrSelfOverlap, "overlapping slices before the person")
+	}
+	w.unchanged(0, 0, "the refused writes")
+
+	// CONTROL: the person's own branch, and head office, are told the date.
+	for name, c := range map[string]struct {
+		actor testActor
+		who   uuid.UUID
+	}{"the branch's own person": {asBranch, mine}, "head office": {testActor{tenant: w.tenant, admin: head}, notYet}} {
+		_, err := w.writeFor(c.who, c.actor, w.unitA(), mon, slice(t, "09:00", "17:00"))
+		var outside *EmploymentError
+		if !errors.As(err, &outside) || outside.Date != wk.Monday() {
+			t.Errorf("%s: %v, want ErrOutsideEmployment naming %s", name, err, wk.Monday())
+		}
+	}
+}
+
+// TestReplaceDaysDB_AMismatchedRowStillClashes (M17-14 round 2): a live row whose pair disagrees -- venue A with B's
+// department, which an owner session can write (00142's named cost (b)) -- is another unit's row to a write at B's
+// department: it is kept, and an overlapping slice clashes with it (409 naming it), although its department is the
+// target's (Unit.Key()). Without otherKey the write would book the person twice. CONTROL: a slice beside it is written
+// and the mismatched row stays live.
+func TestReplaceDaysDB_AMismatchedRowStillClashes(t *testing.T) {
+	w := newPlanWorld(t)
+	wk := w.planWeek(2)
+	mon := wk.Monday()
+	entry, row := uuid.New(), uuid.New()
+	if err := w.ownerTx(false, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO shift_log (id, tenant_id, kind, location_id, department_id, created_by) VALUES ($1, $2, 'replace_days', $3, $4, $5)`,
+			entry, w.tenant, w.venueA, w.depB, w.owner); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO planned_shifts (id, tenant_id, employee_id, location_id, department_id, work_date, start_time, end_time, created_by)
+		                           VALUES ($1, $2, $3, $4, $5, $6, '12:00', '18:00', $7)`,
+			row, w.tenant, w.employee, w.venueA, w.depB, pgDay(mon), w.owner); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO shift_log (tenant_id, parent_id, kind, location_id, department_id, shift_id, created_by) VALUES ($1, $2, 'created', $3, $4, $5, $6)`,
+			w.tenant, entry, w.venueA, w.depB, row, w.owner)
+		return err
+	}); err != nil {
+		t.Fatalf("PREMISE: the owner's mismatched row: %v", err)
+	}
+	target := Unit{LocationID: w.venueB, DepartmentID: &w.depB}
+	rows, entries := w.counts()
+	_, err := w.write(w.ownerActor(), target, []workweek.Date{mon}, slice(t, "10:00", "14:00"))
+	var clash *ClashError
+	if !errors.As(err, &clash) || clash.Venue != "Venue A" || clash.Department != "Kitchen B" || clash.Shift.Start.String() != "12:00" {
+		t.Fatalf("a write at B's department over the mismatched row: %v, want ErrClash naming Venue A · Kitchen B 12:00", err)
+	}
+	w.unchanged(rows, entries, "the refused write")
+	if _, err := w.write(w.ownerActor(), target, []workweek.Date{mon}, slice(t, "06:00", "10:00")); err != nil {
+		t.Fatalf("CONTROL (a slice beside it): %v", err)
+	}
+	live := w.live(Unit{LocationID: w.venueA, DepartmentID: &w.depB}, wk)
+	if len(live) != 1 || live[0].ID != row {
+		t.Errorf("the mismatched row after the writes: %+v, want it live", live)
 	}
 }

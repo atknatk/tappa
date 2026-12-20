@@ -13,13 +13,16 @@
 
 -- name: LockPlanPerson :one
 -- THE PERSON'S SHIFT-PLAN LOCK, and the facts the write checks about them, in one statement (the pay periods'
--- LockEmployeePayPeriods shape): a person not on this business's roster returns NO ROW and takes no lock.
+-- LockEmployeePayPeriods shape): a person not on this business's roster returns NO ROW and takes no lock. The
+-- profile venue is the person's home branch for the scope question (tenant.PersonInScopeTx's rule): only an actor
+-- who may read the person is told why a person cannot be planned (M17-14 round 2).
 --
 -- THE KEY IS NAMESPACED ('shift-plan:' keeps it apart from LockEmployeeForTap's bare "<tenant>:<employee>"): a plan
 -- write never waits behind a tap and a tap never waits behind a plan write. Two writes of one person from two
 -- units queue here, so the second reads the first's committed rows before it decides (a read-then-write that two
 -- units could otherwise pass together).
 SELECT e.status,
+       e.location_id,
        e.hire_date,
        e.termination_date,
        (pg_advisory_xact_lock(hashtextextended('shift-plan:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked

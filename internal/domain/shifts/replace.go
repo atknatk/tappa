@@ -47,7 +47,6 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 	if tenantID == uuid.Nil || actor.AdminUserID() == uuid.Nil {
 		return Written{}, adminauth.ErrNoActor
 	}
-	now := s.now()
 	var out Written
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		out = Written{}
@@ -56,8 +55,8 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 			return fmt.Errorf("shifts: mark the actor: %w", err)
 		}
 		q := store.New(tx)
-		// ... then the person's shift-plan lock, with the facts step 3 reads. No row: nobody to lock, and the
-		// answer waits for the scope's (an out-of-scope unit is answered first, whoever the person is).
+		// ... then the person's shift-plan lock, with the facts step 5 reads. No row: nobody to lock, and the
+		// answer waits for every refusal that needs no knowledge of the person.
 		person, err := q.LockPlanPerson(ctx, store.LockPlanPersonParams{TenantID: tenantID, EmployeeID: cmd.EmployeeID})
 		onRoster := true
 		switch {
@@ -66,6 +65,9 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 		case err != nil:
 			return fmt.Errorf("shifts: lock the person's plan: %w", err)
 		}
+		// The server's clock, read once the lock is held: a write that queued behind another is measured when it
+		// runs, not when it arrived.
+		now := s.now()
 
 		// 2. The scope, read in this transaction (one statement: the role and the scope are one snapshot).
 		who, err := adminauth.ReadActor(ctx, tx, tenantID, actor.AdminUserID())
@@ -99,15 +101,7 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 			return ErrUnitMismatch
 		}
 
-		// 3. The person: on the roster, not archived, every date inside the employment window.
-		if !onRoster || person.Status == statusArchived {
-			return ErrUnknownPerson
-		}
-		if d, outside := outsideEmployment(cmd.Dates, workweek.Employment{Hire: dateOf(person.HireDate), Termination: dateOf(person.TerminationDate)}); outside {
-			return &EmploymentError{Date: d}
-		}
-
-		// 4. The plan lock: the server's clock, the business's zone.
+		// 3. The plan lock: the server's clock, the business's zone. It needs nothing of the person.
 		clock, err := q.GetTenantClock(ctx, tenantID)
 		if err != nil {
 			return fmt.Errorf("shifts: read the business's zone: %w", err)
@@ -120,8 +114,9 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 			return &WeekLockedError{Week: w}
 		}
 
-		// 5. The write's own slices (SH-14): one date's slices are the same on every date, so the pairs of every
-		// date are the same pairs -- the check over all of them is the card's "every date" read literally.
+		// 4. The write's own slices (SH-14): one date's slices are the same on every date, so the pairs of every
+		// date are the same pairs -- the check over all of them is the card's "every date" read literally. It needs
+		// nothing of the person either.
 		key := cmd.Key()
 		fresh := make([]shiftplan.Planned, 0, len(cmd.Dates)*len(cmd.Slices))
 		for _, d := range cmd.Dates {
@@ -131,6 +126,29 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 		}
 		if _, _, overlap := shiftplan.FirstOverlap(fresh); overlap {
 			return ErrSelfOverlap
+		}
+
+		// 5. The person: on the roster, not archived, every date inside the employment window. Only an actor who
+		// may read the person (ActEmployeeRead over the profile venue, tenant.PersonInScopeTx's rule) is told which
+		// of the three it is and which date: for anyone else -- a cover shift for another branch's person -- the
+		// three are one dateless answer, so a refused write cannot be used to read another branch's person
+		// (ADR 0052 Ç1; the cover search's narrow fields, HR-REF §1.2.11).
+		if !onRoster {
+			return ErrUnknownPerson
+		}
+		var home []uuid.UUID
+		if person.LocationID != nil {
+			home = []uuid.UUID{*person.LocationID}
+		}
+		mayRead := permission.Decide(who, permission.ActEmployeeRead, permission.Target{Locations: home}).Allow
+		if person.Status == statusArchived {
+			return ErrUnknownPerson
+		}
+		if d, outside := outsideEmployment(cmd.Dates, workweek.Employment{Hire: dateOf(person.HireDate), Termination: dateOf(person.TerminationDate)}); outside {
+			if !mayRead {
+				return ErrUnknownPerson
+			}
+			return &EmploymentError{Date: d}
 		}
 
 		// 6. Ownership and the other units (SH-12, SH-13, SH-15, SH-16): every live row of the person on the dates,
@@ -156,7 +174,7 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 			if err != nil {
 				return fmt.Errorf("shifts: read the person's days: %w", err)
 			}
-			others = append(others, shiftplan.Planned{Day: dateOf(r.WorkDate), Shift: sh, Unit: u.Key()})
+			others = append(others, shiftplan.Planned{Day: dateOf(r.WorkDate), Shift: sh, Unit: otherKey(u, key)})
 			otherRows = append(otherRows, r)
 		}
 		for _, f := range fresh {
@@ -221,6 +239,18 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 		return Written{}, err
 	}
 	return out, nil
+}
+
+// otherKey is the clash key of a live row the write keeps as another unit's. shiftplan.Clash skips a row whose key is
+// the slice's own (the cell's rows are replaced, not clashed with), and Unit.Key() is the department alone when there
+// is one -- so a row whose pair disagrees with the target's but whose department is the target's (a mismatched pair
+// an owner or an ops session wrote: 00142's named cost (b)) would share the key and slip past the clash, booking the
+// person twice. Such a row is keyed by its venue instead: a venue id is never a department id, so it always counts.
+func otherKey(u Unit, target [16]byte) [16]byte {
+	if k := u.Key(); k != target {
+		return k
+	}
+	return [16]byte(u.LocationID)
 }
 
 // weekLockedFrom turns the database's plan-lock refusal into the Go gate's: TS001 on shift_plan_week_is_open, from

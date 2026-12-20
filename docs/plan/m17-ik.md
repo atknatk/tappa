@@ -3752,19 +3752,22 @@ Bütün doğrulamalar bütün tarihler için yazmadan önce koşar (HR-REF §2.4
        (`internal/permission/permission.go:221`).
      - Kapsam dışı birim, var olmayan birimle aynı cevabı alır (M17-04 notu 4): tek tip ret, kayıt yok, audit yok.
      - Kişi işletmenin herhangi bir kişisi olabilir; kapak vardiyası budur (HR-REF §2.1). Ret cümlesi kişi hakkında bilgi taşımaz.
-  3. **Kişi.**
-     - Kişi işletmede vardır ve arşivli değildir (`deactivated` değil).
-     - Her tarih istihdam penceresindedir: alanlar doluysa `hire_date ≤ tarih ≤ termination_date` (`workweek.Employment`).
-     - **Kart seçimi.** Kaynak burada sessiz. Kural HR-REF §2.3'ün *"active"*'inden ve §2.12/12'nin istihdam tarihi süzgecinden
-       türetildi: ayrılmış kişiye plan yazılmaz.
-  4. **Kilit.**
+  3. **Kilit.**
      - Bir tarihin haftası kilitliyse 403: *"The schedule for the week of YYYY-MM-DD is locked…"* (HR-REF §2.5; cümlenin kalanını kart
        yazar).
      - Kural yöneticileri de bağlar ve istisnası yoktur (Ç7).
      - Saat sunucunundur (`Staff.now` deseni), dilim işletmenindir (`GetTenantClock`).
      - DB kemeri M17-12'dedir; kemerin reddi de aynı hataya çevrilir. Uygulama ile veritabanının saati arasındaki kayma sınırda
        kemeri kazandırabilir; sonuç yine 403'tür.
-  5. **Kendi dilimleri.** Kaydın dilimleri birbiriyle çakışırsa 409: *"Shift rows overlap each other…"* (SH-14).
+  4. **Kendi dilimleri.** Kaydın dilimleri birbiriyle çakışırsa 409: *"Shift rows overlap each other…"* (SH-14).
+  5. **Kişi.**
+     - Kişi işletmede vardır ve arşivli değildir (`deactivated` değil).
+     - Her tarih istihdam penceresindedir: alanlar doluysa `hire_date ≤ tarih ≤ termination_date` (`workweek.Employment`).
+     - **Kart seçimi.** Kaynak burada sessiz. Kural HR-REF §2.3'ün *"active"*'inden ve §2.12/12'nin istihdam tarihi süzgecinden
+       türetildi: ayrılmış kişiye plan yazılmaz.
+     - **Sıra bir ifşa kuralıdır (2. tur, 2026-12-20).** Kişiyi bilmeyi gerektirmeyen her ret (kilit, kendi dilimleri) kişiden önce
+       gelir. Aktörün `ActEmployeeRead` ile okuyamadığı kişi (başka şubenin kapak kişisi; ev şubesi profil lokasyonudur) için arşivli,
+       istihdam dışı ve var olmayan kişi **tek, tarihsiz** cevaptır (404); okuyabildiği kişiye tarih söylenir (409).
   6. **Sahiplik ve çapraz birim.**
      - Her tarih için kişinin bütün canlı satırları okunur, bütün birimlerde.
      - Bir satır bu hücrenindir ⇔ birimi hedef çifttir. Başka birimin satırı korunur.
@@ -3824,6 +3827,26 @@ Bütün doğrulamalar bütün tarihler için yazmadan önce koşar (HR-REF §2.4
 >   değil, 00142'nin dokuz Down tablosunun dışını ölçer: test dokuzu baştan ACCESS EXCLUSIVE tutar ve `pg_locks` o modlarda yeni bir
 >   kilidi gösteremez. Ölçüm genişletilmedi, yorum ve mesajlar düzeltildi.
 > - **CLAUDE.md §3 satırı** aynı commit'te önerildi (Q88; kullanıcı onaylar).
+>
+> **Kart düzeltmesi (2026-12-20, yapıcı — 2. tur, iki merceğin bulguları; sıra kararı orkestratörün, önerilen seçenek).**
+> - **Sıra değişti:** sınır → mark → kişi kilidi (sunucu saati kilitten sonra okunur) → kapsam + çift → **plan kilidi** → **kendi
+>   dilimleri** → kişi / istihdam → çapraz birim → yazma. İlk sıra (kişi kilitten önce) bir kâhindi: şube yöneticisi başka şubenin
+>   kişisinin uuid'iyle kendi biriminde, kilitli geçmiş tarihlerle ya da bilerek çakışan dilimlerle (hiçbir şey yazılmaz) ikili arama
+>   yaparak o kişinin işe giriş ve çıkış tarihini ve arşivli olup olmadığını okuyabilirdi (Ç1; `permission.go`'nun *"yalnız ad, kod
+>   ve departman adı"*'na aykırı).
+> - **Okunamayan kişiye tek cevap:** aktörün `ActEmployeeRead` kapsamında olmayan kişi (ev şubesi profil lokasyonudur,
+>   `tenant.PersonInScopeTx`'in kuralı) için arşivli, istihdam dışı ve var olmayan kişi aynı 404 ve aynı cümledir, tarih yoktur.
+>   Kapsamdaki kişi bugünkü tarihli cümleyi alır. Test: `TestReplaceDaysDB_ACoverPersonIsNotRead`.
+> - **Kalan bedel (adlandırılmış):** kapsam dışı kişiye **başarılı** bir yazma kişinin var, aktif ve o gün istihdamda olduğunu
+>   gösterir — ama gerçek bir plan satırı ve yöneticinin kimliğiyle bir `shift_log` girdisi bırakır, yani izlidir.
+> - **Go kapısı kendi başına ölçülür:** iki hafta sonrasının haftası (DB kabul eder), servis saati o haftanın kilit anında ve bir
+>   dakika sonrasında → `ErrWeekLocked`. Kapı silinirse, `s.now()` yerine `time.Now()` ya da işletme dilimi yerine UTC kullanılırsa
+>   kırmızıdır.
+> - **Uyuşmayan çiftli satır çakışmadan kaçmaz:** yazarın "başka birim" saydığı satırın çakışma anahtarı hiçbir zaman hedefin anahtarı
+>   olmaz (`otherKey`; departmanı hedefinkiyle aynı olan uyuşmayan satır lokasyonuyla anahtarlanır). Test:
+>   `TestReplaceDaysDB_AMismatchedRowStillClashes`.
+> - **Çakışma cümlesinin izi (Q85) için `audit_log` satırı yazılmadı:** 409 bir okuma cevabıdır ve reddedilen yazma hiçbir satır
+>   bırakmaz (kartın kuralı); iz istenirse ayrı bir karardır.
 
 **Kabul kriterleri.**
 - **SH-12…16** DB'ye karşı tablo testinde koşar; satır adları vaka kimliğidir.

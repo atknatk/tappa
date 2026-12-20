@@ -46,7 +46,7 @@
   günlüğü ve kaldırmanın çocuk satırı olması, şablonlar, üç kemer (aktör ve plan kilidi yalnız `tappa_app` oturumunda; append-only,
   çocuğun uyumu ve `created` girdisi her rolde), kilit anının Go'nun `StartOfDay`'iyle aynı kurulması ve adlandırılmış bedeller;
   madde 12: güvenlik denetiminin ikinci turu (00143 — kilit commit'te yeniden ölçülür, anahtar indeksleri, erişimin öz denetimi).
-- **M17-14 uygulama notu (2026-12-20).** En sonda: planın tek yazma yolu (`internal/domain/shifts`) — adımların sırası, kişinin ad
+- **M17-14 uygulama notu (2026-12-20).** En sonda: planın yazma yolu (`internal/domain/shifts`) — adımların ifşa kuralı olan sırası, kişinin ad
   alanlı vardiya kilidi, kapsamın yazma içinde okunması ve birim çiftinin doğrulanması (D4), iki kemerin reddinin tek `ErrWeekLocked`'a
   çevrilmesi, Q85 (a)'nın 409 cümlesi, redline R5f (`SET CONSTRAINTS`) ve adlandırılmış bedeller.
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
@@ -1309,11 +1309,14 @@ Uygulama: `internal/domain/shifts/` (`shifts.go`, `command.go`, `replace.go`, `r
 `internal/domain/shifts/replace_db_test.go` (gerçek Postgres, `tappa_app`), `internal/domain/shifts/queries_test.go`,
 `internal/handler/shiftwrite_test.go`, `cmd/tappa/scripttest/redline_r5f_test.go`. Migration yok: 00142 ve 00143 yetti.
 
-1. **Sıra kartınkidir ve her adım bütün tarihler için biter.** 0 sınır (biçim, 1–7 farklı ve tek ISO haftalı tarih, 0–8 dilim,
-   `start ≠ end`) işlemden önce; 1 `Actor.Mark`, sonra kişinin kilidi; 2 kapsam; 3 kişi; 4 kilit; 5 kendi dilimleri; 6 sahiplik ve
-   çapraz birim; 7 yazma (ebeveyn, her kaldırılan satıra `removed`, her dilime satır ve `created`). İlk ret işlemi düşürür; hiçbir tarih
-   yazılmaz (yedinci tarihin çakışması ve yedinci tarihin istihdam dışı olması testle bağlı). *"Yalnız yedinci kilitli"* biçimi yoktur:
-   tarihler tek haftadır ve kilit haftanındır.
+1. **Sıra bir ifşa kuralıdır ve her adım bütün tarihler için biter** (2. turda değişti — orkestratör kararı, önerilen seçenek): 0
+   sınır (biçim, 1–7 farklı ve tek ISO haftalı tarih, 0–8 dilim, `start ≠ end`) işlemden önce; 1 `Actor.Mark`, sonra kişinin kilidi
+   ve ancak ondan sonra sunucunun saati; 2 kapsam ve birim çifti; 3 plan kilidi; 4 kendi dilimleri; 5 kişi ve istihdam; 6 sahiplik ve
+   çapraz birim; 7 yazma (ebeveyn, her kaldırılan satıra `removed`, her dilime satır ve `created`). Kişiyi bilmeyi gerektirmeyen her
+   ret kişiden önce gelir. İlk sıra (kişi kilitten önce) güvenlik merceğinin YÜKSEK bulgusuydu: hiçbir şey yazmayan istekle (kilitli
+   tarih, çakışan dilimler) başka şubenin kişisinin istihdam tarihleri ikili aramayla okunabiliyordu. İlk ret işlemi düşürür; hiçbir
+   tarih yazılmaz (yedinci tarihin çakışması ve yedinci tarihin istihdam dışı olması testle bağlı). *"Yalnız yedinci kilitli"* biçimi
+   yoktur: tarihler tek haftadır ve kilit haftanındır.
 2. **Kişinin kilidi ve olguları tek ifadedir** (`LockPlanPerson`, `LockEmployeePayPeriods` biçimi): kişi işletmenin listesinde yoksa
    satır dönmez ve kilit alınmaz. Anahtar `'shift-plan:' || tenant || ':' || employee`'dir; dokunuşun öneksiz anahtarından ayrıdır —
    plan yazması dokunuşu bekletmez (`TestReplaceDaysDB_ATapDoesNotWaitForThePlan`: yazma kilidi tutarken dokunuşun kilidi başka bir
@@ -1326,13 +1329,16 @@ Uygulama: `internal/domain/shifts/` (`shifts.go`, `command.go`, `replace.go`, `r
    uyuşmayan çift 400'dür. Kemer: `InsertPlannedShift` departmanı lokasyonun altında değilse satır yazmaz (`INSERT … SELECT … WHERE`);
    test uyuşmayan çiftin hiçbir satır ve günlük bırakmadığını ölçer.
 4. **Kişi.** Arşivli (`deactivated`) ve başka işletmenin kişisi aynı cevaptır (404). İstihdam penceresi dışındaki ilk tarih 409 ile
-   adlandırılır (`hire_date ≤ tarih ≤ termination_date`, alanlar doluysa). Kapak vardiyası serbesttir: kişi işletmenin herhangi bir
-   kişisidir; ret cümlesi kişi hakkında bilgi taşımaz.
+   adlandırılır (`hire_date ≤ tarih ≤ termination_date`, alanlar doluysa) — **yalnız aktörün okuyabildiği kişiye**
+   (`ActEmployeeRead`, profil lokasyonu üzerinden; `tenant.PersonInScopeTx`'in kuralı). Okuyamadığı kişi (başka şubenin kapak kişisi)
+   için arşivli, istihdam dışı ve var olmayan aynı tarihsiz 404'tür (`TestReplaceDaysDB_ACoverPersonIsNotRead`). Kapak vardiyası
+   serbesttir: kişi işletmenin herhangi bir kişisidir.
 5. **Kilit: Go kapısı ve iki DB kemeri tek cevaptır.** Go kapısı servisin saatini (`Service.now`) ve işletmenin dilimini
    (`GetTenantClock`) okur. INSERT anındaki tetikleyicinin reddi (TS001, `shift_plan_week_is_open`) ve 00143'ün commit'teki reddi
    (`Commit`'in hatası, `db: commit tx: %w` ile sarılı) `errors.As(*pgconn.PgError)` ile kodundan **ya da** kısıt adından tanınır ve
    `WeekLockedError`'a (403, haftayı adlandırır) çevrilir. Commit'teki ret testte sahip bağlantısında yazılıp `tappa_app` olarak commit
-   edilen bir işlemle ölçülür (00143'ün kendi testinin biçimi).
+   edilen bir işlemle ölçülür (00143'ün kendi testinin biçimi). Go kapısı kendi başına da ölçülür: DB'nin kabul ettiği bir haftada servis
+   saati kilit anında ve bir dakika sonrasında (üçüncü gözün bulgusu: geçmiş haftalar onu ayırt etmiyordu).
 6. **Q85 (a) cevabı 409 cümlesindedir:** *"This employee already has a shift at <Venue · Department> from HH:MM to HH:MM on
    YYYY-MM-DD."* — yalnız düzenlenen kişi, yalnız yazılan haftanın tarihleri, ve yalnız kapsam hedef birime izin verdikten sonra.
 7. **Plan brüttür; öz-plan reddedilmez** (ADR 0037'nin öz-karar listesi planı saymaz). Saati, kararı, iş gününü değiştirmez.
@@ -1343,10 +1349,19 @@ Uygulama: `internal/domain/shifts/` (`shifts.go`, `command.go`, `replace.go`, `r
    `shift_template_slots` UPDATE'i, `tappa_feedwriter`, düşürülmüş politika, kapatılmış RLS ve rol üyeliği üstünden DELETE — her biri
    55000. **Kilit ölçümü (devir (c))**: test 00142'nin dokuz Down tablosunu baştan ACCESS EXCLUSIVE tuttuğu için ölçüm *"dokuzun
    dışında güçlü kilit yok"*tur, *"dördün dışında"* değil; yorum ve mesajlar düzeltildi, dördün iddiası Down'ın metnindedir.
+   2. turda kalan kollar da eklendi: PUBLIC'in DELETE, TRUNCATE ve TRIGGER'ı (PUBLIC'in yetkisi `tappa_app`'e de ulaştığı için önce
+   `tappa_app` kolu cevap verir), `tappa_identitydefiner` ve `tappa_holdingdefiner`, ve listedeki her `id`/`created_at`/`deleted_by`
+   INSERT satırı.
+10. **Başka birim sayılan satır çakışmada hep sayılır** (`otherKey`): `Unit.Key()` departman varken yalnız departmandır; departmanı
+    hedefinkiyle aynı olan uyuşmayan çiftli satır (00142 bedel (b)) aksi hâlde `shiftplan.Clash`'in "aynı birim" atlamasına düşer ve kişi
+    iki kez planlanırdı. Böyle satır lokasyonuyla anahtarlanır (`TestReplaceDaysDB_AMismatchedRowStillClashes`).
 
 **Adlandırılmış bedeller.** (a) SH-12…16 ve SL-04'ün kabulü DB'ye karşı kartın 2026-06 tarihleriyle koşamaz: DB kemeri gerçek saati
 okur ve o hafta kilitlidir. Vektörler iki hafta sonrasının aynı gününe taşındı; SL'nin kelimesi kelimesine anları Go kapısında
 (`TestLockedWeek_SL`) ve — ret oldukları yerde — uçtan uca koşar. (b) İki sekmeden aynı hücreye eşzamanlı iki kayıtta ikincisi birinciyi
 yeniden yazar (kilit sıraya koyar; kaynakla aynı). (c) Sahibin ya da bir ops bağlantısının yazdığı uyuşmayan çiftli bir satır (00142 bedel
-(b)) bu yazarla kaldırılamaz — çifti hedef alan yazma 400'dür; o satır başka birimin satırı sayılır, korunur ve çakışmada adlandırılır. (d) Uygulama ile DB saati
-arasındaki kayma sınırda kemeri kazandırabilir; sonuç yine 403'tür. (e) Kaldırılan satırlar `shift_log`'da kalır; günlük budanmaz.
+(b)) bu yazarla kaldırılamaz — çifti hedef alan yazma 400'dür; o satır her yazmada başka birimin satırı sayılır, korunur ve çakışma ona
+karşı ölçülür (departmanı hedefinkiyle aynı olsa da; madde 10) ve 409'da adlandırılır. (d) Uygulama ile DB saati
+arasındaki kayma sınırda kemeri kazandırabilir; sonuç yine 403'tür. (e) Kaldırılan satırlar `shift_log`'da kalır; günlük budanmaz. (f) Kapsam dışı kişiye **başarılı** bir yazma kişinin var, aktif ve o gün
+istihdamda olduğunu gösterir; ama gerçek bir plan satırı ve yöneticinin kimliğiyle bir `shift_log` girdisi bırakır — izlidir (2. tur).
+(g) 409 başka birimin satırını adlandırdığında `audit_log` satırı yazılmaz (reddedilen yazma satır bırakmaz).

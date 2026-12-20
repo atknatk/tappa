@@ -1,8 +1,8 @@
 // Package shifts is the shift plan's database write path (M17-14; docs/plan/m17-ik.md M17-14, ADR 0052 "M17-12
-// uygulama notu" and "M17-14 uygulama notu"; migrations 00142, 00143): the ONE way a plan is written -- a person's
-// days at one unit, rewritten in one transaction with its log. The arithmetic is internal/domain/shiftplan's (pure);
-// this package reads the facts, asks it, and writes -- internal/domain/tap (pure) beside internal/domain/checkin
-// (database) is the precedent.
+// uygulama notu" and "M17-14 uygulama notu"; migrations 00142, 00143): a person's days at one unit, rewritten in one
+// transaction with its log (M17-15 adds copying a week and applying a template on top of it). The arithmetic is
+// internal/domain/shiftplan's (pure); this package reads the facts, asks it, and writes -- internal/domain/tap (pure)
+// beside internal/domain/checkin (database) is the precedent.
 //
 // A WRITE IS A REPLACE OF DAYS (ReplaceDays): {person, unit (venue, department), dates, slices}. For each date the
 // unit's live rows of that person are removed (a 'removed' child each -- nothing is deleted or updated) and every
@@ -10,19 +10,23 @@
 // The single-row acts (create, edit the times, delete) are a one-date replace: the cell's rows plus the new,
 // changed or missing one (the card's *Liste düzeltmesi* 4: no endpoint of their own).
 //
-// EVERY CHECK RUNS FOR EVERY DATE BEFORE ANYTHING IS WRITTEN (HR-REF §2.4, §2.12/4), in the card's order:
+// EVERY CHECK RUNS FOR EVERY DATE BEFORE ANYTHING IS WRITTEN (HR-REF §2.4, §2.12/4). THE ORDER IS A DISCLOSURE
+// RULE (M17-14 round 2): a refusal that needs no knowledge of the person comes before any that does, so a write
+// that cannot succeed anyway (a locked week, slices that clash with each other) says nothing about the person.
 //
 //	0 the boundary (ParseReplaceDays; the domain checks the command again): 1-7 distinct dates of one ISO week,
 //	  0-8 slices, start != end;
 //	1 the transaction: the actor's mark first, then the person's shift-plan lock (LockPlanPerson: its own
-//	  namespace, never the tap's);
+//	  namespace, never the tap's); the server's clock is read after the lock;
 //	2 the scope: permission.Decide(actor, ActShiftPlan, the unit's venue) in the same transaction -- an
 //	  out-of-scope unit answers exactly as a unit that does not exist (ErrUnknownUnit), then the pair's two
 //	  halves must agree (ErrUnitMismatch; M17-12's hand-over D4);
-//	3 the person: on the roster, not archived, every date inside the employment window;
-//	4 the plan lock: a date whose week has locked (its Monday has begun in the business's zone, the server's
+//	3 the plan lock: a date whose week has locked (its Monday has begun in the business's zone, the server's
 //	  clock) refuses the write -- no exception, managers included (Ç7);
-//	5 the write's own slices do not clash with each other (SH-14);
+//	4 the write's own slices do not clash with each other (SH-14);
+//	5 the person: on the roster, not archived, every date inside the employment window. A person the actor may
+//	  not read (permission.ActEmployeeRead over the profile venue -- another branch's cover) gets ONE dateless
+//	  answer for all three (ErrUnknownPerson); a person the actor may read is told the date;
 //	6 ownership: a live row is the cell's iff its unit is the target pair -- another unit's row is kept, and a
 //	  new slice that clashes with one is refused (SH-12);
 //	7 the write.
@@ -96,7 +100,8 @@ var (
 	// ErrUnitMismatch: the department does not sit under the venue (M17-12's hand-over D4). 400. It is answered
 	// only after the scope has allowed BOTH venues, so it tells a branch manager nothing they could not see.
 	ErrUnitMismatch = errors.New("shifts: the department is not under that venue")
-	// ErrUnknownPerson: the person is not on this business's roster, or is archived (deactivated). One answer.
+	// ErrUnknownPerson: the person is not on this business's roster, or is archived (deactivated) -- and, for a
+	// person the actor may not read, also a date outside the employment window. One answer, no date. 404.
 	ErrUnknownPerson = errors.New("shifts: the person cannot be planned")
 	// ErrOutsideEmployment: a date is before the hire date or after the termination date (*EmploymentError).
 	ErrOutsideEmployment = errors.New("shifts: a date is outside the person's employment")

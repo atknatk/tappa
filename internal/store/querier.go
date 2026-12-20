@@ -6604,7 +6604,9 @@ type Querier interface {
 	// NOTHING HERE DELETES OR UPDATES A ROW: a removal is an INSERT of a 'removed' child (00142: append-only for every
 	// role).
 	// THE PERSON'S SHIFT-PLAN LOCK, and the facts the write checks about them, in one statement (the pay periods'
-	// LockEmployeePayPeriods shape): a person not on this business's roster returns NO ROW and takes no lock.
+	// LockEmployeePayPeriods shape): a person not on this business's roster returns NO ROW and takes no lock. The
+	// profile venue is the person's home branch for the scope question (tenant.PersonInScopeTx's rule): only an actor
+	// who may read the person is told why a person cannot be planned (M17-14 round 2).
 	//
 	// THE KEY IS NAMESPACED ('shift-plan:' keeps it apart from LockEmployeeForTap's bare "<tenant>:<employee>"): a plan
 	// write never waits behind a tap and a tap never waits behind a plan write. Two writes of one person from two

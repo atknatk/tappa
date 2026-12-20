@@ -171,9 +171,9 @@ func TestShiftPlan00143_EveryKeyIsIndexed(t *testing.T) {
 
 // TestShiftPlan00143_TheReachIsReadBack (D3): the Up's self-check refuses (55000, its own sentence) each widening --
 // a DELETE (granted, or held through a role tappa_app is a member of), a TRUNCATE, a TRIGGER, a column UPDATE other
-// than shift_templates.deleted_by, an INSERT of an id, a created_at or deleted_at, a privilege of tappa_resolver,
-// tappa_feedwriter or PUBLIC, a table that is no longer ENABLE or FORCE ROW LEVEL SECURITY or has lost its policy --
-// and passes on the schema as migrated (the CONTROL). Every widening is rolled back with its savepoint (the role
+// than shift_templates.deleted_by, an INSERT of every listed id, created_at and deletion column, a privilege of
+// tappa_resolver, tappa_identitydefiner, tappa_holdingdefiner, tappa_feedwriter or PUBLIC, a table that is no longer
+// ENABLE or FORCE ROW LEVEL SECURITY or has lost its policy -- and passes on the schema as migrated (the CONTROL). Every widening is rolled back with its savepoint (the role
 // too: CREATE ROLE is transactional).
 func TestShiftPlan00143_TheReachIsReadBack(t *testing.T) {
 	ctx, tx := opTx(t)
@@ -195,7 +195,7 @@ func TestShiftPlan00143_TheReachIsReadBack(t *testing.T) {
 		{"the resolver's SELECT", `GRANT SELECT (id) ON shift_log TO tappa_resolver`, "tappa_feedwriter holds a privilege"},
 		{"PUBLIC's SELECT", `GRANT SELECT (id) ON shift_templates TO PUBLIC`, "tappa_feedwriter holds a privilege"},
 		{"no FORCE on the slots", `ALTER TABLE shift_template_slots NO FORCE ROW LEVEL SECURITY`, "is not ENABLE and FORCE ROW LEVEL SECURITY"},
-		// M17-14 (M17-12's second security round, hand-over (b)): every other arm of the three IFs, one widening each.
+		// M17-14 (M17-12's second security round, hand-over (b)): further arms of the three IFs, one widening each.
 		{"a TRUNCATE of the plan", `GRANT TRUNCATE ON planned_shifts TO tappa_app`, "tappa_app reaches the shift plan beyond"},
 		{"a TRIGGER on the log", `GRANT TRIGGER ON shift_log TO tappa_app`, "tappa_app reaches the shift plan beyond"},
 		{"an INSERT of a row's id", `GRANT INSERT (id) ON planned_shifts TO tappa_app`, "tappa_app reaches the shift plan beyond"},
@@ -208,6 +208,19 @@ func TestShiftPlan00143_TheReachIsReadBack(t *testing.T) {
 		{"the feed writer's SELECT", `GRANT SELECT (id) ON planned_shifts TO tappa_feedwriter`, "tappa_feedwriter holds a privilege"},
 		{"the plan's policy dropped", `DROP POLICY planned_shifts_tenant_isolation ON planned_shifts`, "is not ENABLE and FORCE ROW LEVEL SECURITY"},
 		{"no RLS on the log", `ALTER TABLE shift_log DISABLE ROW LEVEL SECURITY`, "is not ENABLE and FORCE ROW LEVEL SECURITY"},
+		// M17-14 round 2 (the third eye's DÜŞÜK finding): the arms still uncovered. PUBLIC's DELETE, TRUNCATE and
+		// TRIGGER reach tappa_app too (every role holds PUBLIC's grants), so the earlier tappa_app arm answers first --
+		// the refusal is the point; the PUBLIC arm of the third IF stands behind it.
+		{"PUBLIC's DELETE", `GRANT DELETE ON planned_shifts TO PUBLIC`, "tappa_app reaches the shift plan beyond"},
+		{"PUBLIC's TRUNCATE", `GRANT TRUNCATE ON shift_log TO PUBLIC`, "tappa_app reaches the shift plan beyond"},
+		{"PUBLIC's TRIGGER", `GRANT TRIGGER ON shift_template_slots TO PUBLIC`, "tappa_app reaches the shift plan beyond"},
+		{"the identity definer's SELECT", `GRANT SELECT (id) ON planned_shifts TO tappa_identitydefiner`, "tappa_feedwriter holds a privilege"},
+		{"the holding definer's DELETE", `GRANT DELETE ON shift_log TO tappa_holdingdefiner`, "tappa_feedwriter holds a privilege"},
+		{"an INSERT of a log entry's id", `GRANT INSERT (id) ON shift_log TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"an INSERT of a template's id", `GRANT INSERT (id) ON shift_templates TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"an INSERT of a template's created_at", `GRANT INSERT (created_at) ON shift_templates TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"an INSERT of a template's deleted_by", `GRANT INSERT (deleted_by) ON shift_templates TO tappa_app`, "tappa_app reaches the shift plan beyond"},
+		{"an INSERT of a slot's id", `GRANT INSERT (id) ON shift_template_slots TO tappa_app`, "tappa_app reaches the shift plan beyond"},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {

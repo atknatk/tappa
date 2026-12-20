@@ -128,7 +128,7 @@ var tablesLockRowOutside = map[string]rowOutsideKind{
 	// internal/db's, under its exclusive rule).
 	"../../internal/domain/review": rowOutsidePlain,
 	// M17-14: the shift plan's world (fixture_db_test.go) commits its business's owner and managers, each one plain
-	// INSERT INTO admin_users through the application pool, no lock.
+	// INSERT INTO admin_users through the owner connection, no lock.
 	"../../internal/domain/shifts": rowOutsidePlain,
 	"../../internal/domain/tenant": rowOutsidePlain,
 	"../../internal/apikey":        rowOutsidePlain,

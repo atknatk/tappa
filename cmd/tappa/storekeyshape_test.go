@@ -766,7 +766,7 @@ var storeSurface = map[string]string{
 	// week live rows (names, dates, times, writer, stamp), the parent and child log entries and the planned row.
 	// Harmless by this inventory's test: uuids, strings, dates, times and a bool -- no []byte, no key, no model type --
 	// and none calls a definer.
-	"LockPlanPerson":             "(context.Context, LockPlanPersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockPlanPersonRow{Status string; HireDate pgtype.Date; TerminationDate pgtype.Date; Unlocked bool}, error)",
+	"LockPlanPerson":             "(context.Context, LockPlanPersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockPlanPersonRow{Status string; LocationID *uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date; Unlocked bool}, error)",
 	"GetShiftUnit":               "(context.Context, GetShiftUnitParams{DepartmentID *uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID}) (GetShiftUnitRow{LocationID uuid.UUID; DepartmentLocationID *uuid.UUID}, error)",
 	"ListLivePersonShiftsOnDays": "(context.Context, ListLivePersonShiftsOnDaysParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Days []pgtype.Date}) ([]ListLivePersonShiftsOnDaysRow{ID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time; LocationName string; DepartmentName *string}, error)",
 	"ListLiveUnitShiftsInWeek":   "(context.Context, ListLiveUnitShiftsInWeekParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; Monday pgtype.Date; Sunday pgtype.Date}) ([]ListLiveUnitShiftsInWeekRow{ID uuid.UUID; EmployeeID uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time; CreatedBy uuid.UUID; CreatedAt time.Time}, error)",
