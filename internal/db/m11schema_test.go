@@ -400,6 +400,35 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Insert: "tenant_id,employee_id,location_id,department_id,effective_from,created_by",
 		},
 	},
+	// 00142 (M17-12, ADR 0052): the shift plan. The plan rows and the log are append-only for every role
+	// (tappa_forbid_mutation, row and TRUNCATE): tappa_app reads every column and inserts every column but id and
+	// created_at (the database's); no UPDATE, no DELETE. A template is deleted once -- UPDATE (deleted_by) alone;
+	// deleted_at is the trigger's. A slot is configuration: SELECT and INSERT. No other role reaches them.
+	"planned_shifts": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at",
+			Insert: "tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by",
+		},
+	},
+	"shift_log": {
+		"tappa_app": {
+			Select: "id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at",
+			Insert: "tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by",
+		},
+	},
+	"shift_templates": {
+		"tappa_app": {
+			Select: "id,tenant_id,location_id,department_id,name,source_monday,created_by,created_at,deleted_by,deleted_at",
+			Insert: "tenant_id,location_id,department_id,name,source_monday,created_by",
+			Update: "deleted_by",
+		},
+	},
+	"shift_template_slots": {
+		"tappa_app": {
+			Select: "id,tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code",
+			Insert: "tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code",
+		},
+	},
 	// 00128 (M17-10, ADR 0052): a panel member's own preferences -- configuration, not evidence. tappa_app
 	// reads every column, inserts a row by naming its tenant, member, key and value (updated_at is the
 	// database's: the DEFAULT and the BEFORE trigger), and updates the value alone (the upsert's one SET); no
@@ -818,6 +847,17 @@ var m11Functions = map[string]m11FunctionACL{
 	"employees_keep_the_returned_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00141 (M17-07, security round 3): the mark's other direction -- leaving 'deactivated' needs it. The same shape.
 	"employees_require_the_returned_mark()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00142 (M17-12): the shift plan's belts -- SECURITY INVOKER trigger functions (the actor reads the marker; the
+	// lock reads the row, the business's zone and calls tappa_local_day_start as the writer; the child's fit and the
+	// created entry read the log and the plan as the writer), EXECUTE in their owner alone, bodies asserting TG_RELID.
+	// tappa_local_day_start is workweek.StartOfDay in SQL: STABLE, INVOKER, it reads no table; EXECUTE to tappa_app,
+	// whose lock trigger calls it as the writer.
+	"tappa_local_day_start(date,text)":       {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"shift_plan_names_the_actor()":           {owner: "tappa_owner", execute: "tappa_owner"},
+	"shift_plan_week_is_open()":              {owner: "tappa_owner", execute: "tappa_owner"},
+	"shift_log_child_fits_its_parent()":      {owner: "tappa_owner", execute: "tappa_owner"},
+	"planned_shifts_carry_a_created_entry()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"shift_templates_stamp_the_deletion()":   {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00133 (M17-49): the manual record's check on transactions (WHEN channel = 'manual') -- a SECURITY INVOKER
 	// trigger function that reads the record's link and its writer's membership as the writer, EXECUTE in its
 	// owner alone, body asserting TG_RELID and the channel.

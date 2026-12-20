@@ -491,6 +491,19 @@ type PasswordReset struct {
 	CancelledAt *time.Time
 }
 
+type PlannedShift struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	EmployeeID   uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	WorkDate     pgtype.Date
+	StartTime    pgtype.Time
+	EndTime      pgtype.Time
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+}
+
 type PlatformAdmin struct {
 	ID               uuid.UUID
 	Email            string
@@ -612,6 +625,44 @@ type Session struct {
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 	RevokedAt  *time.Time
+}
+
+type ShiftLog struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	ParentID     *uuid.UUID
+	Kind         string
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	ShiftID      *uuid.UUID
+	TemplateID   *uuid.UUID
+	SourceMonday pgtype.Date
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+}
+
+type ShiftTemplate struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	Name         string
+	SourceMonday pgtype.Date
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+	DeletedBy    *uuid.UUID
+	DeletedAt    *time.Time
+}
+
+type ShiftTemplateSlot struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	TemplateID uuid.UUID
+	EmployeeID uuid.UUID
+	DayOffset  int16
+	StartTime  pgtype.Time
+	EndTime    pgtype.Time
+	OffCode    *string
 }
 
 type SitePunch struct {

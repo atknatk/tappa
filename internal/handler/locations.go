@@ -153,6 +153,10 @@ var (
 		// (M17-08, 00127's ON DELETE RESTRICT keys). Separate words again: nothing was added while the
 		// manager looked, and unlike a scope nothing can clear the way -- a unit seen in history stays.
 		"venue-in-history", "department-in-history",
+		// "venue-in-shift-plan" / "department-in-shift-plan" — a planned shift, a shift log entry or a
+		// saved template names the row (M17-12, 00142's ON DELETE RESTRICT keys). Their own words: nothing
+		// was added while the manager looked, and the plan's rows and log are never deleted.
+		"venue-in-shift-plan", "department-in-shift-plan",
 		// "not-permitted" — the admin is not an owner. It is a SEPARATE word from every
 		// refusal above because nothing is wrong with the request or the row: the act
 		// itself is reserved (user decision, 2026-08-09).

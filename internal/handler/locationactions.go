@@ -686,6 +686,12 @@ func (a *AdminAuth) deleteVenue(w http.ResponseWriter, r *http.Request) {
 		a.log.Warn("panel venue delete refused: an employee's unit history names the venue")
 		a.redirect(w, venueReturn("", "venue-in-history"))
 		return
+	case errors.Is(err, tenant.ErrVenueInShiftPlan):
+		// M17-12: a planned shift, a shift log entry or a saved template names the venue (00142's ON DELETE
+		// RESTRICT keys). Nothing was removed; the plan and its log are never deleted, so the venue stays.
+		a.log.Warn("panel venue delete refused: a shift plan names the venue")
+		a.redirect(w, venueReturn("", "venue-in-shift-plan"))
+		return
 	case errors.Is(err, tenant.ErrVenueInUse):
 		// 🔴 THE RACE, AND IT IS A SENTENCE RATHER THAN A FAILURE. The screen offered
 		// the control because nothing pointed at the venue when it rendered; something
@@ -765,6 +771,11 @@ func (a *AdminAuth) deleteDepartment(w http.ResponseWriter, r *http.Request) {
 		// M17-08: the department's twin of venue-in-history.
 		a.log.Warn("panel department delete refused: an employee's unit history names the department")
 		a.redirect(w, venueReturn("", "department-in-history"))
+		return
+	case errors.Is(err, tenant.ErrDepartmentInShiftPlan):
+		// M17-12: the department's twin of venue-in-shift-plan.
+		a.log.Warn("panel department delete refused: a shift plan names the department")
+		a.redirect(w, venueReturn("", "department-in-shift-plan"))
 		return
 	case errors.Is(err, tenant.ErrDepartmentInUse):
 		a.log.Warn("panel department delete refused: something was placed here after the screen rendered")

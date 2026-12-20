@@ -923,6 +923,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// them (every Add, every unit-changing Move) -- set aside the same way.
 			down = unitSetAsideSQL + "\n" + down
 		}
+		if n == shiftPlanMigration {
+			// M17-12: 00142's Down refuses while the shift plan holds a row, and the venue domain's tests
+			// commit them (the delete refusal) -- set aside the same way.
+			down = shiftPlanSetAsideSQL + "\n" + down
+		}
 		if n == managerLinkMigration || n == managerLinkBeltMigration || n == managerLinkDecisionsMigration {
 			// M17-49: 00129's, 00132's and 00133's Downs refuse while an employee row is linked, and the card's
 			// domain tests commit links -- set aside the same way (unlinked in the walk's transaction).

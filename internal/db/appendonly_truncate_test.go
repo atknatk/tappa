@@ -79,11 +79,11 @@ import (
 // TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector.
 // ============================================================================
 
-// truncateTargets are the append-only tables -- 00021's six, 00068's two, 00097's one and 00127's one -- and the statement
-// that empties each. Three of them are written with CASCADE because a FK child would otherwise
+// truncateTargets are the append-only tables -- 00021's six, 00068's two, 00097's one, 00127's one and 00142's two -- and
+// the statement that empties each. Four of them are written with CASCADE because a FK child would otherwise
 // refuse the statement before any trigger could fire (transaction_reviews under
-// transactions; transactions under policy_versions; punch_claim_decisions under punch_claims --
-// measured at 00068: "cannot truncate a table referenced in a foreign key constraint") -- and CASCADE is also the
+// transactions; transactions under policy_versions; punch_claim_decisions under punch_claims; shift_log under
+// planned_shifts -- measured at 00068: "cannot truncate a table referenced in a foreign key constraint") -- and CASCADE is also the
 // interesting shape, see TestAppendOnly_TruncateCascadeIsRefusedToo.
 var truncateTargets = []struct {
 	name string
@@ -104,6 +104,10 @@ var truncateTargets = []struct {
 	{"tenant_plan_history", "TRUNCATE tenant_plan_history"},
 	// 00127 (M17-08): every employee's dated home unit. No table references it.
 	{"employee_unit_assignments", "TRUNCATE employee_unit_assignments"},
+	// 00142 (M17-12): the shift plan and its log. The log's children name a planned row, hence CASCADE; the
+	// named table's guard fires first, so the message names planned_shifts. The log references only itself.
+	{"planned_shifts", "TRUNCATE planned_shifts CASCADE"},
+	{"shift_log", "TRUNCATE shift_log"},
 }
 
 // SQLSTATEs the retry loop classifies on, named rather than matched on message
@@ -139,6 +143,9 @@ const (
 // red as predicted (50 x 20ms = 1s, not below 1s; measured on the M17-10 scratch
 // database). 15ms holds until 66 relations -- room for M17's later tenant tables;
 // probeBackoff now caps at 200ms after attempt 14, the same ~33s budget.
+//
+// M17-12 (00142, 2026-12-20) adds four tenant tables keyed to tenants, employees, locations, departments and
+// admin_users: about 54 relations, still under 66 -- the constant stays.
 const probeLockTimeout = 15 * time.Millisecond
 
 // probeAttempts is the retry budget, and it is dated rather than derived because

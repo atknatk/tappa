@@ -81,6 +81,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -644,6 +645,28 @@ var (
 	ErrDepartmentInUnitHistory = errors.New("tenant: an employee's unit history names that department")
 )
 
+// ErrVenueInShiftPlan / ErrDepartmentInShiftPlan: a planned shift, a shift log entry or a saved template
+// names the row (M17-12, migration 00142's ON DELETE RESTRICT keys), so it cannot be deleted -- the plan's
+// rows are never deleted (a replaced row is removed by its log entry), and its log stays whole. Their own
+// words, for the same reason as the unit history's: the screen's count does not read the plan.
+var (
+	ErrVenueInShiftPlan      = errors.New("tenant: a shift plan names that venue")
+	ErrDepartmentInShiftPlan = errors.New("tenant: a shift plan names that department")
+)
+
+// shiftPlanVenueKeys / shiftPlanDepartmentKeys are 00142's keys from the plan, its log and its templates to
+// the two unit tables (a template's slots name no unit of their own).
+var (
+	shiftPlanVenueKeys      = []string{"planned_shifts_location_fk", "shift_log_location_fk", "shift_templates_location_fk"}
+	shiftPlanDepartmentKeys = []string{"planned_shifts_department_fk", "shift_log_department_fk", "shift_templates_department_fk"}
+)
+
+// isShiftPlanKey reports whether err is one of 00142's RESTRICT keys in keys.
+func isShiftPlanKey(err error, keys []string) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23503" && slices.Contains(keys, pg.ConstraintName)
+}
+
 // Audit actions for removal. Same vocabulary shape as the four above.
 const (
 	ActionLocationDeleted   = "location.deleted"
@@ -877,6 +900,9 @@ func (v *Venues) DeleteVenue(ctx context.Context, c DeleteCommand) error {
 				if isUnitHistoryKey(err, venueUnitHistoryKey) {
 					return ErrVenueInUnitHistory
 				}
+				if isShiftPlanKey(err, shiftPlanVenueKeys) {
+					return ErrVenueInShiftPlan
+				}
 				return ErrVenueInUse
 			}
 			return fmt.Errorf("delete venue: %w", err)
@@ -928,6 +954,9 @@ func (v *Venues) DeleteDepartment(ctx context.Context, c DeleteCommand) error {
 			if isForeignKeyViolation(err) {
 				if isUnitHistoryKey(err, departmentUnitHistoryKey) {
 					return ErrDepartmentInUnitHistory
+				}
+				if isShiftPlanKey(err, shiftPlanDepartmentKeys) {
+					return ErrDepartmentInShiftPlan
 				}
 				return ErrDepartmentInUse
 			}

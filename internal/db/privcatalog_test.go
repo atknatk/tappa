@@ -289,7 +289,13 @@ SELECT line FROM (
 // (employees_archive_safety_net, execute=-), and no grant moves; 00139 -- M17-07, user decision 2026-12-19 -- adds
 // employees.returned_at (tappa_app's table-level grant covers it) and its INVOKER guard
 // (employees_keep_the_returned_mark, execute=-); 00140 gives tappa_opdefiner SELECT on that one column; 00141 adds
-// the mark's other INVOKER guard (employees_require_the_returned_mark, execute=-), and no grant moves
+// the mark's other INVOKER guard (employees_require_the_returned_mark, execute=-), and no grant moves; 00142 --
+// M17-12 -- adds the shift plan's four tables (the RLS five each): planned_shifts and shift_log (append-only for every
+// role: tappa_app SELECT every column, INSERT every column but id and created_at, no UPDATE, DELETE or TRUNCATE),
+// shift_templates (SELECT every column, INSERT six, UPDATE (deleted_by) alone -- deleted_at is the trigger's) and
+// shift_template_slots (SELECT every column, INSERT every column but id); five INVOKER trigger functions (execute=-
+// each: the actor, the plan lock, the child's fit, the created entry, the template's deletion stamp) and
+// tappa_local_day_start (INVOKER, STABLE, reads no table; execute=tappa_app, whose lock trigger calls it); no other role
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -450,6 +456,8 @@ column password_resets tappa_app UPDATE used_at,cancelled_at
 column password_resets tappa_identitydefiner SELECT id,tenant_id,admin_user_id,token_hash,expires_at,used_at,cancelled_at
 column password_resets tappa_identitydefiner UPDATE used_at,cancelled_at
 column password_resets tappa_resolver SELECT id,tenant_id,admin_user_id,token_hash,expires_at,used_at,cancelled_at
+column planned_shifts tappa_app INSERT tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by
+column planned_shifts tappa_app SELECT id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at
 column platform_admins tappa_opdefiner SELECT id,email,display_name,status,totp_last_step,totp_failures,totp_locked_until,enroll_token_hash,enroll_expires_at,enroll_used_at
 column platform_admins tappa_opdefiner UPDATE status,password_hash,totp_secret_sealed,totp_last_step,totp_failures,totp_locked_until,last_login_at,enroll_used_at
 column platform_admins tappa_operator SELECT id,email,display_name,status,password_hash,totp_secret_sealed,totp_locked_until
@@ -468,6 +476,13 @@ column punch_events tappa_feedwriter INSERT tenant_id,seq,punch_id,punch_tenant_
 column punch_events tappa_holdingdefiner INSERT tenant_id,seq,punch_id,punch_tenant_id,roles,punch_time,recorded_at,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source
 column sessions tappa_app UPDATE last_used_at,revoked_at
 column sessions tappa_resolver SELECT id,tenant_id,employee_id,token_hash,revoked_at
+column shift_log tappa_app INSERT tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by
+column shift_log tappa_app SELECT id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at
+column shift_template_slots tappa_app INSERT tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code
+column shift_template_slots tappa_app SELECT id,tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code
+column shift_templates tappa_app INSERT tenant_id,location_id,department_id,name,source_monday,created_by
+column shift_templates tappa_app SELECT id,tenant_id,location_id,department_id,name,source_monday,created_by,created_at,deleted_by,deleted_at
+column shift_templates tappa_app UPDATE deleted_by
 column site_punches tappa_app SELECT tenant_id,id,transaction_id,employer_tenant_id,employer_api_code,employee_id,employee_ref,employee_code,employee_name,site_location_id,site_tag_uid,ctr,bucket_hour,occurred_at,channel,type,outcome,ctr_gap,created_at
 column site_punches tappa_holdingdefiner INSERT tenant_id,transaction_id,employer_tenant_id,employer_api_code,employee_id,employee_ref,employee_code,employee_name,site_location_id,site_tag_uid,ctr,sun_valid,bucket_hour,occurred_at,channel,type,outcome,ctr_gap
 column site_punches tappa_holdingdefiner SELECT tenant_id,employee_id,site_tag_uid,ctr,sun_valid,bucket_hour,outcome
@@ -609,6 +624,7 @@ function op_rotate_oauth_client_secret(text,uuid,text,text) owner=tappa_opdefine
 function op_set_oauth_client_redirects(text,uuid,text[]) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_suspend_tenant(text,uuid,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_touch_session(text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
+function planned_shifts_carry_a_created_entry() owner=tappa_owner definer=false execute=-
 function punch_feed() owner=tappa_feedwriter definer=true execute=tappa_feedwriter
 function resolve_admin_by_email(citext) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
 function resolve_admin_invite_by_token_hash(text) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
@@ -631,6 +647,10 @@ function resolve_signup_claim_by_token_hash(text) owner=tappa_resolver definer=t
 function resolve_session_by_token_hash(text) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
 function resolve_tag_by_uid(character) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
 function sessions_revocation_is_one_way() owner=tappa_owner definer=false execute=-
+function shift_log_child_fits_its_parent() owner=tappa_owner definer=false execute=-
+function shift_plan_names_the_actor() owner=tappa_owner definer=false execute=-
+function shift_plan_week_is_open() owner=tappa_owner definer=false execute=-
+function shift_templates_stamp_the_deletion() owner=tappa_owner definer=false execute=-
 function tappa_audit_at_is_the_wall_clock() owner=tappa_owner definer=false execute=-
 function tappa_billing_amount_due(boolean,numeric,integer) owner=tappa_owner definer=false execute=tappa_app,tappa_opdefiner
 function tappa_check_manual_transaction() owner=tappa_owner definer=false execute=-
@@ -650,6 +670,7 @@ function tappa_forbid_encoded_at_rewrite() owner=tappa_owner definer=false execu
 function tappa_forbid_mutation() owner=tappa_owner definer=false execute=-
 function tappa_forbid_revocation_reset() owner=tappa_owner definer=false execute=-
 function tappa_forbid_unencoded_activation() owner=tappa_owner definer=false execute=-
+function tappa_local_day_start(date,text) owner=tappa_owner definer=false execute=tappa_app
 function tappa_local_month_start(date,text) owner=tappa_owner definer=false execute=tappa_app,tappa_opdefiner
 function tappa_plan_in_force(uuid,timestamp with time zone,text) owner=tappa_owner definer=false execute=tappa_app,tappa_opdefiner
 function tappa_record_plan_change() owner=tappa_owner definer=false execute=-
@@ -695,6 +716,7 @@ rel oauth_tokens r owner=tappa_owner rls=enable,force
 rel operator_audit_log r owner=tappa_owner rls=enable,force
 rel operator_read_tickets r owner=tappa_owner rls=enable,force
 rel password_resets r owner=tappa_owner rls=enable,force
+rel planned_shifts r owner=tappa_owner rls=enable,force
 rel platform_admins r owner=tappa_owner rls=enable,force
 rel platform_sessions r owner=tappa_owner rls=enable,force
 rel policies r owner=tappa_owner rls=enable,force
@@ -705,6 +727,9 @@ rel punch_claim_decisions r owner=tappa_owner rls=enable,force
 rel punch_claims r owner=tappa_owner rls=enable,force
 rel punch_events r owner=tappa_owner rls=enable,force
 rel sessions r owner=tappa_owner rls=enable,force
+rel shift_log r owner=tappa_owner rls=enable,force
+rel shift_template_slots r owner=tappa_owner rls=enable,force
+rel shift_templates r owner=tappa_owner rls=enable,force
 rel site_punches r owner=tappa_owner rls=enable,force
 rel tags r owner=tappa_owner rls=enable,force
 rel tenant_branding r owner=tappa_owner rls=enable,force

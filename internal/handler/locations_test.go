@@ -3188,6 +3188,52 @@ func TestVenueRemoval_AUnitInSomeonesHistoryIsItsOwnSentence(t *testing.T) {
 	}
 }
 
+// TestVenueRemoval_AUnitInAShiftPlanIsItsOwnSentence (M17-12): the domain refusing a removal because a
+// planned shift, a shift log entry or a saved template names the venue or the department (00142's ON DELETE
+// RESTRICT keys) answers a sentence of its own -- not a 500, not the race's "something was added", not the
+// scope's and not the unit history's.
+func TestVenueRemoval_AUnitInAShiftPlanIsItsOwnSentence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		action string
+		err    error
+		word   string
+	}{
+		{"a venue in a shift plan", venueDeleteHref, tenant.ErrVenueInShiftPlan, "venue-in-shift-plan"},
+		{"a department in a shift plan", departmentDeleteHref, tenant.ErrDepartmentInShiftPlan, "department-in-shift-plan"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := twoVenues()
+			id, param := f.firstVenueID(), "venue"
+			if tc.action == departmentDeleteHref {
+				id, param = f.firstDepartmentID(), "department"
+			}
+			f.refs = map[uuid.UUID]tenant.References{id: {}} // the screen's count does not read the plan
+			f.deleteErr = tc.err
+			b := venueBrowser(t, f)
+			armed := htmlOf(t, b.do(http.MethodGet, locationsHref+"?"+param+"="+id.String()+"&confirm=remove", nil))
+			token := confirmTokenFrom(t, armed)
+			rec := b.do(http.MethodPost, tc.action, url.Values{"id": {id.String()}, confirmField: {token}})
+			if rec.Code == http.StatusInternalServerError {
+				t.Fatal("a unit in a shift plan answered 500")
+			}
+			loc := rec.Header().Get("Location")
+			if !strings.Contains(loc, "problem="+tc.word) {
+				t.Fatalf("redirected to %q, want the %s word", loc, tc.word)
+			}
+			body := htmlOf(t, b.do(http.MethodGet, loc, nil))
+			if !strings.Contains(body, "A shift plan names it, so nothing was removed") ||
+				!strings.Contains(body, "It is in a shift plan") {
+				t.Errorf("the page does not say the shift plan keeps the row:\n%s", body)
+			}
+			if strings.Contains(body, "no longer empty") || strings.Contains(body, "location scope") ||
+				strings.Contains(body, "placement history") {
+				t.Error("the page tells another refusal's story for a unit in a shift plan")
+			}
+		})
+	}
+}
+
 // TestVenueRemoval_AForeignIdIsRefused (§4.5). The sentence is TRUE here: the domain
 // really did look, and really found nothing in this business.
 func TestVenueRemoval_AForeignIdIsRefused(t *testing.T) {

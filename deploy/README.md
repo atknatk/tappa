@@ -6828,6 +6828,27 @@ kararıdır (CLAUDE.md §10).
 - [ ] **Deploy günü (M17-07, M17-08):** önce 00138 sorgusu (beklenen 0). Rollout biter bitmez M17-08'in kapsama sorgusu (1).
       0 değilse (2) koşulur.
 
+## M17-12 — vardiya planı şeması (00142)
+
+**Ne yapar.** Dört yeni tablo kurar: `planned_shifts` (birimin gün dilimleri) ve `shift_log` (her plan yazmasının ebeveyn/çocuk
+günlüğü) — ikisi de append-only, `tappa_forbid_mutation` owner için de —, `shift_templates` ve `shift_template_slots`. Satır yazmaz,
+var olan tablo değiştirmez; yazarı M17-14'tür.
+
+**Kilitler (CI'da ölçülür: `TestShiftPlan00142_TheUpTakesNoLockATapWaitsFor`, `pg_locks`).** Tabloların bileşik anahtarları
+`tenants`, `employees`, `locations`, `departments` ve `admin_users` üzerinde commit'e dek SHARE ROW EXCLUSIVE alır; var olan hiçbir
+tabloda daha güçlüsünü almaz. Bu sürede o tabloların yazarları bekler; dokunuşun `FOR KEY SHARE`'i beklemez (test ikinci bir
+oturumdan ölçer, kontrol: bir yazarın ROW EXCLUSIVE'i bekler). Geri doldurma yok, yani süre yalnız DDL'in süresidir. İlk ifade
+`lock_timeout = '1s'`: uzun bir işlemin arkasında kuyruk kurmaz, Job 55P03 ile düşer — *"Migration Job'ı `Failed` → rollout
+YAPILMAZ"*; trafik sakinken Job yeniden koşturulur.
+
+**Down.** Dört tablodan birinde satır varsa reddeder (55000; plan bir yöneticinin kararıdır, geri yazılamaz); süper kullanıcı ya da
+BYPASSRLS olmayan koşucuda en başta 42501. Satırsızken dört tabloyu ve altı fonksiyonu, tabloları ve anahtarlarının ebeveynlerini önce
+tek bir `LOCK` ifadesiyle alarak düşürür.
+
+**Kemerler ve sahip.** Aktör ve plan kilidi kemerleri yalnız `tappa_app` oturumunu bağlar (ADR 0052 *"M17-12 uygulama notu"* madde 4):
+`tappa_owner` ile el işi kilitli bir haftaya ve aktörsüz yazabilir — bu bir runbook yetkisidir, ürün yolu değil. Bir plan satırı
+`created` çocuğu olmadan commit edilemez (her rol).
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI

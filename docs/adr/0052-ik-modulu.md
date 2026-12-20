@@ -42,6 +42,9 @@
 - **M17-07 uygulama notu (2026-12-15).** En sonda: K3'ün arşivi (son çalışma günü) ve arşivden çıkarma eylemi, güvenlik ağı (00137) ve
   aynı geçişlerdeki öz-kart kontrolü (`UPDATE OF` tuzağı), alt kararın iptallerinin ölçümü (kuyruk dahil), #3b, orkestratör kararları ve
   faturalama damgalarının korunması (00138, kullanıcı kararı 2026-12-17).
+- **M17-12 uygulama notu (2026-12-20).** En sonda: vardiya planının şeması (00142) — satır başına somut gün dilimi, ebeveyn/çocuk
+  günlüğü ve kaldırmanın çocuk satırı olması, şablonlar, üç kemer (aktör ve plan kilidi yalnız `tappa_app` oturumunda; append-only,
+  çocuğun uyumu ve `created` girdisi her rolde), kilit anının Go'nun `StartOfDay`'iyle aynı kurulması ve adlandırılmış bedeller.
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
@@ -1208,3 +1211,60 @@ bağlı yöneticinin kendi satırını taşıması — M17-49 notu madde 9) `ea0
 davetleri iptal; 00136'nın Down reddi bunun kemeridir. **Faz A `main`'e alınmadı:** kişisel veri sevk kapısı (M16-61, Q13) kapalı;
 kapı açılsa da `main` öncesi M17-02, Q84, ops rol üyelikleri ve M16 Faz H ile migration numarası sırası kullanıcı adımlarıdır
 (plan M17-11 → *"Faz A kapanış notu"*). Sıradaki: Faz B, M17-12.
+
+## M17-12 uygulama notu (2026-12-20)
+
+Uygulama: `db/migrations/00142_plan_shifts_per_unit.sql`, `internal/domain/tenant/venue.go` (silme reddi),
+`internal/handler/locationactions.go`, `web/templates/pages/locations.templ`. Testler: `internal/db/shiftplan_test.go`,
+`internal/domain/tenant/shiftplan_db_test.go`, `internal/handler/locations_test.go`. Kararın gövdesi (HR-REF §2; plan M17-12'nin sekiz
+seçimi ve Faz B'nin *Liste düzeltmesi*) değişmedi; uygulamanın keskinleştirdiği yerler:
+
+1. **Dört tablo.** `planned_shifts` bir günün bir çalışma dilimidir (çalışan, birim, tarih, başlangıç, bitiş; bir günde birden çok satır
+   olabilir — tekillik yok). İzin etiketi plan satırı değildir (izin kaydınındır, *Liste düzeltmesi* 1): `off_type` sütunu yoktur.
+   `shift_log` her yazmanın ebeveyn girdisi (`replace_days` | `copy_week` | `apply_template`) ve dokunduğu her satırın çocuğudur
+   (`created` | `removed`). `shift_templates` birimin adlı haftalık şablonudur (yumuşak silme, `deleted_by`); `shift_template_slots`
+   şablonun dondurulmuş dilimleridir (saatler ya da kapalı altı izin kodundan biri; SELECT ve INSERT, tetikleyici yok). Birim M17-08'in
+   çiftidir (`location_id NOT NULL`, `department_id NULL`, MATCH SIMPLE); departmanın o lokasyonun altında olması yazarın sorgusunundur
+   (M17-08 devri (b)) — `departments`'a yeni bir tekil anahtar dokunuş yolunun bir ebeveynine dokunurdu.
+2. **Kaldırma bir çocuk satırıdır (seçim 1 (d)).** Değiştirilen satır silinmez ya da güncellenmez; `removed` çocuğu onu kaldırır. Canlı
+   plan = *"kaldırma çocuğu olmayan satırlar"*; okuyucuların tek biçimi `NOT EXISTS (SELECT 1 FROM shift_log … kind = 'removed' AND
+   shift_id = s.id)`'dir ve `db/queries` taraması (`TestShiftPlan00142_EveryPlanReadSkipsTheRemovedRows`, pozitif kontrollü) biçimi
+   taşımayan okumayı kırmızı yapar. Satır başına tek `created` ve tek `removed` kısmi tekil indeksle bağlıdır. Günlük durumun parçasıdır,
+   budanmaz.
+3. **Kemerler AFTER ROW tetikleyicisidir** (kart plan kilidi ve çocuğun kemeri için BEFORE yazmıştı — adlandırılmış sapma). Satırı
+   saklandığı hâliyle, her BEFORE tetikleyicisinden ve her CHECK'ten sonra okurlar: adı sonra sıralanan bir BEFORE tetikleyicisi tarihi,
+   birimi ya da yazarı denetimin arkasından değiştiremez (00127'nin 1. denetim turu; test: yeniden yazan `zz_` tetikleyicisi). Ret
+   etkisi aynıdır: işlem düşer.
+4. **Aktör ve plan kilidi yalnız `tappa_app` oturumunda (seçim 6).** Sahip oturumu işaret kuramaz (R5d) ve her tetikleyiciyi kapatabilir;
+   tohum ve sonraki fazların geçmiş hafta fikstürleri sahip olarak yazar. Bu 00127'nin *"owner için de"*sinden adlandırılmış bir
+   sapmadır. Append-only, çocuğun uyumu ve `created` girdisi her rolü bağlar.
+5. **Kilit anı Go'nunkiyle aynı kurulur.** Hafta, Pazartesi'nin `tenants.timezone`'daki ilk anında kilitlenir; kilitli ⇔
+   `clock_timestamp() >= an`. An `tappa_local_day_start(date, text)`'tir: `internal/domain/workweek.StartOfDay`'in SQL'i — yerel gece
+   yarısı günün ilk anıysa o, değilse çevresindeki 96 saatte tam saniyeler üzerinde ikiye bölme. Düz `pazartesi::timestamp AT TIME ZONE
+   tz` atlanan gece yarısında (Sao Paulo 2018-11-04) Go ile aynı cevabı verir, ama **tekrarlanan** gece yarısında (Amman 2021-10-29,
+   Havana 2024-11-03) PostgreSQL belirsiz duvar saatini değişiklikten sonraki ofsetle okur ve iki gece yarısının **geç** olanını verir:
+   kemer kuraldan gevşek olurdu. Bu yüzden düz biçim seçilmedi; kart durmadı. `TestShiftPlan00142_TheLockInstantIsGos` iki biçimi de
+   ölçüp yazar ve SQL anını Go'nunkiyle eşit ister (SL-02, SL-03, M17-09'un DST günleri). Fonksiyon STABLE'dır (tzdata sürümü kuralı
+   değiştirir), INVOKER'dır, tablo okumaz; `tappa_app` çalıştırır, çünkü INVOKER kilit tetikleyicisi onu yazar olarak çağırır.
+6. **Kilidin SQLSTATE'i `TS001`** (kısıt adı `shift_plan_week_is_open`; `TF001` emsali). M17-14 onu `ErrWeekLocked`'a çevirir. Bir
+   `removed` çocuğunda okunan gün, adlandırdığı satırın `work_date`'idir. İşletmenin dilimi ya da satır okunamazsa ret (kapalı başarısız).
+7. **Günlük aynı işlemdedir** (HR-REF §2.2'nin günlük hatasını yutmasından adlandırılmış sapma): burada günlük kaldırmanın kendisidir,
+   yazılamayan günlük plan yazmasını düşürür (CLAUDE.md §7). `created` girdisi commit'te aranır: `DEFERRABLE INITIALLY DEFERRED` kısıt
+   tetikleyicisi (`planned_shifts_carry_a_created_entry`) — depodaki ilk kısıt tetikleyicisi.
+8. **Çocuğun uyumu.** Çocuk kendi işletmesinin ve kendi yazarının ebeveyn girdisine bağlanır; çocuğun birimi hem ebeveynin hem satırın
+   birimidir. Bir birimin yazması yalnız kendi satırlarını kaldırır (HR-REF §2.12/2); her günlük girdisi tek bir birime aittir, M17-16'nın
+   görünümü kapsamı birimden okur.
+9. **Şablon.** Silme `deleted_by`'ın NULL'dan bir değere tek geçişidir; `deleted_at`'in tek yazarı tetikleyicidir
+   (`clock_timestamp()`); başka her UPDATE ve ikinci silme reddedilir. Canlı ad birim başına harf duyarsız tekildir
+   (`NULLS NOT DISTINCT`, PG15+; depo PG17'de). Kaydetme ve silme `audit_log`'a birer satır yazar (`shift_template.saved` /
+   `.deleted`) — yazarı M17-15'tir; `detail` kimlikleri ve dilim sayısını taşır, adı asla.
+10. **Silme reddi.** Plan, günlük ya da şablon satırının adlandırdığı lokasyon ve departman silinemez (RESTRICT); panel kendi cümlesiyle
+    söyler (`venue-in-shift-plan` / `department-in-shift-plan`, başlık *"It is in a shift plan"*), 500 değil.
+11. **Kilitler (ölçüldü, `TestShiftPlan00142_TheUpTakesNoLockATapWaitsFor`).** Bileşik anahtarlar `tenants`, `employees`, `locations`,
+    `departments` ve `admin_users` üzerinde commit'e dek SHARE ROW EXCLUSIVE alır, var olan hiçbir tabloda daha güçlüsünü değil; dokunuşun
+    `FOR KEY SHARE`'i beklemez. Migration satır yazmaz. `deploy/README.md` *"M17-12"*.
+
+**Adlandırılmış bedeller.** (a) Sahip ya da bir ops bağlantısı kilitli haftaya yazabilir ve aktörsüz satır yazabilir (seçim 6).
+(b) Sahip ya da bir ops bağlantısı lokasyonu ile departmanı uyuşmayan bir birim yazabilir (anahtar yok; yazarın sorgusu tutar).
+(c) Canlı biçimsiz bir ham `count(*)` kaldırılmış satırları da sayar; tarama yalnız `db/queries`'i okur.
+(d) `Down` satır varken reddeder; plan bir yöneticinin kararıdır ve geri yazılamaz.

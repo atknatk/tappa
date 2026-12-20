@@ -259,6 +259,9 @@ var opAtVersionSkips = map[int]string{
 		"walked); its Down locks employees, drops a column and refuses while a row carries a mark",
 	141: "the returned mark's other direction on employees (M17-07) -- no operator object; its Down locks employees " +
 		"and drops the trigger and its function",
+	142: "the shift plan's four tables and their belts (M17-12) -- no operator object; its Down takes ACCESS EXCLUSIVE " +
+		"on the four, employees, locations, departments, admin_users and tenants (the DROP's keys) and refuses while " +
+		"a table holds a row -- rows the venue domain's tests commit",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

@@ -69,6 +69,10 @@ import (
 // measured with the generation trigger set aside. admin_preferences (00128, M17-10) has its own in
 // adminpreferences_test.go (TestRLS_AdminPreferences_TenantIsolation): filterless, the same shape, the
 // WITH CHECK measured through the product's own upsert and an unfiltered UPDATE that reaches only A's row.
+// The shift plan's four tables (00142, M17-12) have theirs in shiftplan_test.go
+// (TestRLS_ShiftPlan_TenantIsolation): filterless, one case per table, each with a positive control (A reads
+// its own row), a no-context read (0 rows), the owner-side premise that both tenants' rows exist, and the
+// WITH CHECK (an insert naming B's tenant from A's context is 42501).
 
 // ---------------------------------------------------------------- pools -----
 
