@@ -3420,7 +3420,7 @@ günlüğün tutarlılığı) ve canlı satırı okumanın tek biçimini kurar.
     - `template_id` ve `source_monday` yalnız kendi türlerinde dolu.
   - Kısmi tekiller: satır başına tek `created` ve tek `removed` (`(tenant_id, shift_id) WHERE kind = …`). İkincisi canlı okumanın
     anti-join indeksidir.
-  - **Çocuğun kemeri** (BEFORE INSERT, `WHEN (NEW.parent_id IS NOT NULL)`) dört şeyi denetler:
+  - **Çocuğun kemeri** (AFTER INSERT, satır başına, `WHEN (NEW.parent_id IS NOT NULL)`; kart düzeltmesine bakın) dört şeyi denetler:
     - ebeveyn bir ebeveyn türüdür;
     - ebeveyn aynı tenant'tadır;
     - ebeveyn aynı yazarındır (`created_by`);
@@ -3463,12 +3463,13 @@ günlüğün tutarlılığı) ve canlı satırı okumanın tek biçimini kurar.
   - Satırın `created_by`'ı `current_setting('tappa.admin_actor', true)` değilse 42501. Yalnız `tappa_app` oturumunda geçerlidir
     (seçim 6).
   - `shift_templates`'in silmesinde aynı kemer `deleted_by`'ı okur.
-- **Plan kilidi kemeri** (BEFORE INSERT: `planned_shifts` ve `shift_log`'un `removed` çocuğu).
+- **Plan kilidi kemeri** (AFTER INSERT, satır başına: `planned_shifts` ve `shift_log`'un `removed` çocuğu; 00143'ten beri commit'te bir
+  kez daha — kart düzeltmesine bakın).
   - Satırın `work_date`'inin haftası kilitliyse reddeder; çocukta adlandırdığı satırın `work_date`'i okunur.
   - Kilit anı: haftanın Pazartesi'si 00:00, `tenants.timezone`'da. Kilitli ⇔ `clock_timestamp() >= kilit anı` (HR-REF §2.5;
     `workweek.Week.Locked`, `internal/domain/workweek/week.go:84-86`).
   - Yalnız `tappa_app` oturumunda geçerlidir (seçim 6).
-  - SQLSTATE'i kart seçer; M17-14 onu `ErrWeekLocked`'a çevirir.
+  - SQLSTATE `TS001`, kısıt adı `shift_plan_week_is_open`; M17-14 onu `ErrWeekLocked`'a çevirir.
   - Bu bir **kemerdir**: kural Go'dadır (M17-14), tetikleyici aynı yasağı DB'de tutar.
   - `tappa_app`'in `tenants.timezone`'u okuma yetkisi **doğrula** (`GetTenantClock`, `db/queries/tenants.sql:21`).
 - **Canlı satırın tek biçimi.**
@@ -3500,6 +3501,32 @@ günlüğün tutarlılığı) ve canlı satırı okumanın tek biçimini kurar.
     - `laterDownLocks` yeni Down'ın kilitlerini tanır (`internal/db/identitypassword_test.go:2141`).
 - **Seed.** Bu kart plan yazmaz; yazarı M17-14'tür. Demo haftası M17-16'da gelir ve sahip olarak yazılır (seçim 6).
 - **ADR 0052'ye** *"M17-12 uygulama notu"* eklenir (*Liste düzeltmesi* 3).
+
+> **Kart düzeltmesi (2026-12-20, yapıcı).** Uygulamanın kart metninden ayrıldığı ve kartın açık bıraktığı yerler; ayrıntı ADR 0052
+> *"M17-12 uygulama notu"* (madde 3, 5, 6, 12).
+> - **Kemerler AFTER ROW tetikleyicisidir, BEFORE değil** (çocuğun kemeri ve plan kilidi kemeri; aktör kemeri kartta zaten AFTER).
+>   AFTER tetikleyicisi satırı saklandığı hâliyle, her BEFORE tetikleyicisinden, her CHECK ve NOT NULL'dan ve politikanın WITH CHECK'inden
+>   sonra okur: adı sonra sıralanan bir BEFORE tetikleyicisi tarihi, birimi ya da yazarı denetimin arkasından değiştiremez (00127'nin 1.
+>   denetim turunun dersi). Ret etkisi aynıdır: işlem düşer. `RETURN NULL`.
+> - **Kilidin SQLSTATE'i `TS001`'dir** (`TF001` emsali); `RAISE … USING CONSTRAINT = 'shift_plan_week_is_open'` ile kısıt adını taşır.
+>   M17-14 ikisini birlikte `ErrWeekLocked`'a çevirir.
+> - **Kilit anı `tappa_local_day_start(date, text)`'tir** — `workweek.StartOfDay`'in SQL'i (yerel gece yarısı günün ilk anıysa o, değilse
+>   ±48 saatte tam saniyeler üzerinde ikiye bölme). STABLE, STRICT, INVOKER, `search_path` sabit. **`tappa_app`'e `EXECUTE` verilir**,
+>   çünkü INVOKER kilit tetikleyicisi onu yazarın rolüyle çağırır (PUBLIC'ten geri alınır). Düz `AT TIME ZONE` tekrarlanan gece yarısında
+>   iki anın geç olanını verir (Amman 2021-10-29, Havana 2024-11-03 — ölçüldü). Kemer kuraldan gevşek olurdu, bu yüzden seçilmedi ve kart
+>   durmadı. Tuzaklar'daki *"Var olmayan gece yarısı"* böyle kapandı.
+> - **`probeLockTimeout`'un ilişki sayısı ölçülmedi.** Testin sayıyı yazdığı `t.Logf` CI'ın `-v`'siz `go test`'inde basılmaz. Kapı (66
+>   ilişki sınırı) yeşil, yani sayı sınırın altındadır. Tahmin (ölçü değil): 00142'den sonra ~54. 00143 tablo eklemez.
+> - **Güvenlik denetiminin ikinci turu: `00143_hold_the_plan_lock_at_commit.sql`** (00142 uygulanmış, değişmez):
+>   - plan kilidi **commit'te yeniden ölçülür**: aynı fonksiyona bağlı iki `DEFERRABLE INITIALLY DEFERRED` kısıt tetikleyicisi
+>     (`planned_shifts_week_is_still_open`, `shift_log_week_is_still_open`). INSERT anındaki kalır; commit'teki ret `Commit`'in hatası
+>     olarak gelir;
+>   - anahtarların başvuran yanına sekiz indeks (şablonlara koşulsuz `(tenant_id, location_id)`; departman, yazar, `deleted_by`, şablon
+>     diliminin çalışanı). Günlüğün satır ve şablon anahtarları adıyla indekssiz kalır;
+>   - dört tablonun RLS'ini ve etkin yetkilerini migration anında geri okuyan öz denetim (00123 ve 00127'nin biçimi; 55000).
+> - **Ertelenmiş olay ve TRUNCATE.** Aynı işlemde satır yazılmış, ertelenmiş kısıt tetikleyicili tablo TRUNCATE tetikleyicisinden önce
+>   55006 ile reddedilir (CI 50573423613'te ölçüldü). Test önce `SET CONSTRAINTS ALL IMMEDIATE` der.
+> - **Kabul kriterine eklenen vaka:** geçen haftanın satırını da `tappa_app` kaldıramaz (TS001).
 
 **Dokunulan dosyalar ve tablolar.**
 - `db/migrations/<yeni>_plan_shifts_per_unit.sql`
@@ -3564,7 +3591,7 @@ alır.
   yarısında Postgres'in cevabı Go'nun `StartOfDay`'inden (`internal/domain/workweek/date.go:140-160`) farklı olabilir. Kabul
   kriteri bunu ölçer.
 - **`probeLockTimeout`.** `m17-devir.md` §5'e göre bu sabit kapanıştaki ilişki sayısından türetilmiyor ve 66 ilişkide kırılır. Bu
-  kart dört tablo ve indekslerini ekler: kart sayıyı ölçer, gerekirse aynı commit'te düzeltir.
+  kart dört tablo ve indekslerini ekler. Sayı **ölçülmedi** (kart düzeltmesine bakın); kapı CI'da yeşil.
 - **Ham sayım yanlıştır.** `planned_shifts` kaldırılmış satırları da taşır; canlı biçim olmadan yapılan bir `count(*)` yanlış sayar
   (M17-16'nın footer'ı).
 
@@ -3748,6 +3775,13 @@ Bütün doğrulamalar bütün tarihler için yazmadan önce koşar (HR-REF §2.4
   - Cevap bir HTMX parçasıdır. Hata metinleri bu kartta, modalın kırmızı yuvası M17-17'dedir.
 - **Okuyucu.** Canlı satırların tek sorgu ailesi (M17-12'nin biçimi): birim × hafta ve kişi × gün (bütün birimler).
 
+> **Devir notu (2026-12-20, M17-12'nin güvenlik denetiminden — D4).** DB, departmanın o lokasyonun altında olmasını **hiçbir rol için**
+> tutmaz: `planned_shifts`, `shift_log` ve `shift_templates`'in lokasyon ve departman anahtarları ayrı ayrı tenant içidir
+> (`00142_plan_shifts_per_unit.sql:22-25`; `departments`'a yeni bir tekil anahtar dokunuş yolunun bir ebeveynine dokunurdu). Bu kartın
+> yazarı birim çiftini yazmadan önce `departments`'tan doğrular (`departments.location_id = birimin lokasyonu`, aynı tenant) ve uyuşmayan
+> çifti 400 ile reddeder; bir test uyuşmayan çiftin hiçbir satır yazmadığını ölçer. Commit'teki kilit reddi (00143) `Commit`'in hatası
+> olarak gelir; yazar onu da `ErrWeekLocked`'a çevirir. ADR 0052 *"M17-12 uygulama notu"* madde 12 ve bedel (b).
+
 **Kabul kriterleri.**
 - **SH-12…16** DB'ye karşı tablo testinde koşar; satır adları vaka kimliğidir.
 - **SL zorlaması** enjekte saatle, `Europe/Malta`'da:
@@ -3831,6 +3865,16 @@ yeniden girmekle anlamca aynı olmalıdır (HR-REF §2.10, §2.12/6).
   bağlıdır, kişiye değil (M17-14).
 - **Büyüklük.** Seed'de ve 300 kişilik sentetik bir birimde tek işlemin süresi ölçülür ve kartın altına yazılır.
 - **Uç.** `mountWriting`'in ana grubu ve rota envanteri (M17-14 gibi).
+
+> **Devir notu (2026-12-20, M17-12'nin güvenlik denetiminden — D5).** Şablonun *"dondurulmuş anlık görüntü"* olması DB'de tutulmaz.
+> `tappa_app` var olan ya da silinmiş bir şablona dilim ekleyebilir (`shift_template_slots`'ta yalnız INSERT ve tenant içi şablon
+> anahtarı var); bir `apply_template` ebeveyni başka birimin şablonunu adlandırabilir (`shift_log.template_id` yalnız tenant içi anahtar).
+> Bu kartın yazarı üçünü de tutar ve her birini bir testle bağlar:
+> - dilimler yalnız şablonu doğuran işlemde yazılır; var olan bir şablona sonradan dilim eklenmez;
+> - silinmiş şablon uygulanmaz ve ona dilim yazılmaz;
+> - `apply_template` ebeveyni yalnız kendi biriminin (`location_id`, `department_id`) canlı şablonunu adlandırır.
+>
+> ADR 0052 *"M17-12 uygulama notu"* bedel (e).
 
 **Kabul kriterleri.**
 - Bölünmüş vardiyalı, etiketli ve kapak kişili bir hafta kopyalanınca hedef hafta kaynakla dilim dilim aynı; etiketler etiket olarak
