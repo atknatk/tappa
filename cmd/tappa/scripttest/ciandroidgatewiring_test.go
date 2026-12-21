@@ -122,8 +122,11 @@ func androidGateWiringFaults(ciYML string) []string {
 	}
 	for _, st := range steps[2:] {
 		ifs := ciStepValues(st, 8, "if")
-		// An `||` would let the step run with the gate's run=false.
-		if len(ifs) != 1 || !strings.Contains(ifs[0], "steps.gate.outputs.run == 'true'") || strings.Contains(ifs[0], "||") {
+		// An `||` would let the step run with the gate's run=false, and so would the condition negated (`!(`,
+		// `!steps.gate`; spaces are dropped before looking).
+		bare := strings.ReplaceAll(strings.Join(ifs, ""), " ", "")
+		if len(ifs) != 1 || !strings.Contains(ifs[0], "steps.gate.outputs.run == 'true'") || strings.Contains(ifs[0], "||") ||
+			strings.Contains(bare, "!(") || strings.Contains(bare, "!steps.gate") {
 			faults = append(faults, "step "+strings.TrimSpace(st[0])+" is not behind the gate (its if: is "+strings.Join(ifs, "|")+")")
 		}
 	}
@@ -147,7 +150,7 @@ func androidGateWiringFaults(ciYML string) []string {
 
 // TestCIAndroidGate_TheWorkflowWiresItIn: ci.yml as it stands has no fault, and each way the wiring can drift --
 // a step before the gate, an input taken from the wrong field or a wrong branch, a later step out from behind the
-// gate or round it with `||`, a save step that skips some branches, red or pull request runs, or saves on a
+// gate, round it with `||` or behind it negated, a save step that skips some branches, red or pull request runs, or saves on a
 // cancelled run or an exact hit -- is named. The MUTATIONS are ci.yml's own
 // text with one change each, so a fault the reader cannot see fails the mutation, not only the real file.
 func TestCIAndroidGate_TheWorkflowWiresItIn(t *testing.T) {
@@ -166,6 +169,8 @@ func TestCIAndroidGate_TheWorkflowWiresItIn(t *testing.T) {
 		{"GATE_EVENT a literal", "GATE_EVENT: ${{ github.event_name }}", "GATE_EVENT: push"},
 		{"GATE_INTEGRATION another branch", "GATE_INTEGRATION: " + ciIntegrationBranch, "GATE_INTEGRATION: main"},
 		{"a later step out from behind the gate", "        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}\n        working-directory: android\n", "        if: ${{ !cancelled() }}\n        working-directory: android\n"},
+		{"a later step's gate negated", "        if: ${{ steps.gate.outputs.run == 'true' }}\n        working-directory: mobile/android\n", "        if: ${{ !(steps.gate.outputs.run == 'true') }}\n        working-directory: mobile/android\n"},
+		{"a later step's gate negated beside another term", "        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}\n        working-directory: android\n", "        if: ${{ !cancelled() && ! (steps.gate.outputs.run == 'true') }}\n        working-directory: android\n"},
 		{"a later step round the gate", "        if: ${{ steps.gate.outputs.run == 'true' }}\n        working-directory: mobile/android\n", "        if: ${{ steps.gate.outputs.run == 'true' || always() }}\n        working-directory: mobile/android\n"},
 		{"the gate behind a condition", "        id: gate\n", "        id: gate\n        if: ${{ github.event_name == 'push' }}\n"},
 		{"a save limited to some branches", "github.event_name == 'push' }}", "github.event_name == 'push' && github.ref_name == 'main' }}"},

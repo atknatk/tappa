@@ -95,7 +95,10 @@ if [ "$app_n" -lt 10 ] || [ "$relay_n" -lt 3 ]; then
 fi
 pins=$(printf '%s\n%s\n' "$app_pins" "$relay_pins")
 
-while IFS= read -r -d '' f; do
+# Opened before the loop: a redirection that fails on `done` skips the loop and would fall through
+# to run=false.
+exec 3<"$list" || say true "cannot read the list"
+while IFS= read -r -d '' f <&3; do
   [ -n "$f" ] || continue
   case "$f" in
   android/* | mobile/* | test/fixtures/* | .github/workflows/ci.yml | scripts/ci-android-gate.sh)
@@ -105,6 +108,6 @@ while IFS= read -r -d '' f; do
   if printf '%s\n' "$pins" | grep -qxF -- "$f"; then
     say true "changed, read by a JVM test: $f"
   fi
-done <"$list"
+done
 
 say false "nothing the Android JVM tests read changed since $base"
