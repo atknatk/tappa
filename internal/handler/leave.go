@@ -125,7 +125,8 @@ func leaveAnswer(err error) (int, string, string) {
 		if !ok {
 			sentence = leaveSentenceLimit
 		}
-		return http.StatusBadRequest, "gate_" + gate.Reason.String(), sentence
+		// The class is the bare word: a reason key ("sick_limit") names the type, which no log carries.
+		return http.StatusBadRequest, "gate", sentence
 	case errors.Is(err, leave.ErrInvalid):
 		return http.StatusBadRequest, "invalid", leaveSentenceUnreadable
 	case errors.Is(err, leave.ErrTypeOff):

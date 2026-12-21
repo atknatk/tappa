@@ -230,28 +230,37 @@ func TestLeaveWrite_ThePunchRefusalIsTheSameBytes(t *testing.T) {
 	}
 }
 
-// TestLeaveWrite_TheLogCarriesNoSentence (M17-20's log rule): a refusal's log line has its status and class, never
-// the sentence (an overlap's names the type).
+// TestLeaveWrite_TheLogCarriesNoSentence (M17-20's log rule): a refusal's log line has its status and its closed
+// class, never the sentence (an overlap's names the type) nor a gate's reason key (a limit's names the type).
 func TestLeaveWrite_TheLogCarriesNoSentence(t *testing.T) {
-	var buf bytes.Buffer
-	h, err := NewAdminAuth(leaveAdmins("owner", leaveHeadScope, false), &fakeTrail{}, newFakeLedger(), newFakeLedger(), &fakeReviewer{}, &fakeStaff{},
-		&fakeInviter{}, &fakeVenues{}, &fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(),
-		newFakeBrands(), newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.NewTextHandler(&buf, nil)),
-		LeaveWrites(&fakeLeave{err: &leave.OverlapError{Code: leaverules.Maternity}}))
-	if err != nil {
-		t.Fatalf("NewAdminAuth: %v", err)
-	}
-	r := chi.NewRouter()
-	h.Mount(r)
-	registerPanel(r, h)
-	b := newBrowser(t, r)
-	b.cookies[adminauth.CookieName] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	res := b.do(http.MethodPost, leaveMarkHref, leaveMarkForm())
-	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "Maternity Leave") {
-		t.Fatalf("PREMISE: answered %d: %s", res.Code, res.Body.String())
-	}
-	if out := buf.String(); strings.Contains(out, "Maternity") || strings.Contains(out, "maternity") || !strings.Contains(out, "class=overlap") {
-		t.Errorf("the log line: %s", out)
+	for _, c := range []struct {
+		err   error
+		shown string
+		class string
+	}{
+		{&leave.OverlapError{Code: leaverules.Maternity}, "Maternity Leave", "class=overlap"},
+		{&leave.GateError{Reason: leaverules.ReasonMaternityLimit}, "maternity leave limit", "class=gate "},
+	} {
+		var buf bytes.Buffer
+		h, err := NewAdminAuth(leaveAdmins("owner", leaveHeadScope, false), &fakeTrail{}, newFakeLedger(), newFakeLedger(), &fakeReviewer{}, &fakeStaff{},
+			&fakeInviter{}, &fakeVenues{}, &fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(),
+			newFakeBrands(), newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.NewTextHandler(&buf, nil)),
+			LeaveWrites(&fakeLeave{err: c.err}))
+		if err != nil {
+			t.Fatalf("NewAdminAuth: %v", err)
+		}
+		r := chi.NewRouter()
+		h.Mount(r)
+		registerPanel(r, h)
+		b := newBrowser(t, r)
+		b.cookies[adminauth.CookieName] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+		res := b.do(http.MethodPost, leaveMarkHref, leaveMarkForm())
+		if !strings.Contains(res.Body.String(), c.shown) {
+			t.Fatalf("PREMISE: answered %d without %q: %s", res.Code, c.shown, res.Body.String())
+		}
+		if out := buf.String(); strings.Contains(strings.ToLower(out), "maternity") || !strings.Contains(out, c.class) {
+			t.Errorf("the log line: %s", out)
+		}
 	}
 }
 
