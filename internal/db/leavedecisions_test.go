@@ -36,13 +36,21 @@ func leaveDecisionSources(t *testing.T) map[string]string {
 	root := filepath.Join("..", "..")
 	out := map[string]string{}
 	add := func(dir string, keep func(rel string) bool) {
-		if err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d os.DirEntry, err error) error {
+		start := filepath.Join(root, dir)
+		if err := filepath.WalkDir(start, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
+			if d.IsDir() {
+				// A nested checkout (a worktree under .claude, say) is another tree's text, not this one's.
+				if _, e := os.Lstat(filepath.Join(path, ".git")); e == nil && path != start {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			rel, _ := filepath.Rel(root, path)
 			rel = filepath.ToSlash(rel)
-			if d.IsDir() || !keep(rel) {
+			if !keep(rel) {
 				return nil
 			}
 			b, err := os.ReadFile(path)
