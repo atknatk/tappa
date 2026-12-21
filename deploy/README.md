@@ -6820,13 +6820,15 @@ kararıdır (CLAUDE.md §10).
       iki tabloda hiçbir yetkisi olmadığı ölçülür (0 satır; yukarıdaki üyelik sorgusu da 0).
 - [ ] **Ops rollerinin üyelikleri** — yukarıdaki özyinelemeli sorgu üretimde 0 satır.
 - [ ] **Kişisel veri kapısı** — M16-61 üretimde çalışıyor ve Q13'ün anonimleştirmesi `employee_personal_details`'i, `leave_records`'ı
-      ve `leave_steps`'i kapsıyor. Bugün **kapalı**.
+      ve `leave_steps`'i kapsıyor; işletme silmesi kişinin hak satırlarını da (`annual_leave_entitlements`, M17-25) siler. Bugün
+      **kapalı** (M17-26 yeniden okudu).
 - [ ] **Binary geri alma ön koşulu okundu.** Yukarıdaki dört adım ve operasyonel kural deploy'u yapacak kişide hazır. Deploy günü
       yönetici daveti yollanmaz.
-- [ ] **Migration numaraları ve M16 Faz H.** Faz A 00122–00141'i kullanır. M16 Faz H **00118–00121**'i ayırmış ve uygulamamıştır
-      (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. Faz A önce
-      `main`'e girerse üretim 00141'de olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
-      karar verilir: Faz H önce ya da Faz H'nin dosyaları 00142+'ya yeniden numaralanır. Commit anında numara alacak M16-61 ve
+- [ ] **Migration numaraları ve M16 Faz H.** Faz A 00122–00141'i, Faz B 00142–00143'ü, Faz C 00144'ü kullanır (M17-26, 2026-12-21:
+      `origin/main` 00117'de, çakışma yok). M16 Faz H **00118–00121**'i ayırmış ve uygulamamıştır
+      (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. M17 önce
+      `main`'e girerse üretim 00144'te olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
+      karar verilir: Faz H önce ya da Faz H'nin dosyaları 00145+'ya yeniden numaralanır. Commit anında numara alacak M16-61 ve
       koşullu M16-56 da aynı ölçümü yapar.
 - [ ] **Birleşik dalda CI yeşil.** M17-06 birleştikten sonra `ci` koşusu `make check` ve `make audit` ile yeşil olmalı. M17-11
       kartının *"Kapanış"* bloğundaki yer tutucular o koşunun çıktısıyla doldurulur.

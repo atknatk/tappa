@@ -6398,15 +6398,43 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    kartın rotası listesiz kapsanır.
 > 4. **İzin tabloları yasak alanlarda:** M17-20'nin taraması (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`) zaten tap yolunu,
 >    `/v1`'i, akışı, operatörü ve sandbox paketini kapsıyordu; `cmd/tappa/sandbox.go` ve `nosandbox.go` kapalı alana, operatör, sandbox ve
->    webhook teslimi boşluk-karşıtı okumalara eklendi. `audit_log` `detail`'i: `TestLeaveTrail_OneWriterWithTheClosedDetail` — izin alanı
->    denetim satırını yalnız `leave.go`'nun `record`'u ile ve kapalı `trailDetail` ile yazar (alanları
->    `TestTrailDetail_CarriesNoTypeAndNoReason`'da).
+>    webhook teslimi boşluk-karşıtı okumalara eklendi. `audit_log` `detail`'i: `TestLeaveTrail_EveryWriterHasAClosedDetail` — izin alanı
+>    denetim satırını yalnız kapalı listedeki üç yazarla yazar, her biri kendi kapalı ayrıntı tipiyle: `leave.go`'nun `record`'u
+>    (`trailDetail`, `TestTrailDetail_CarriesNoTypeAndNoReason`), M17-25'in `entitlementTrail`'i (`entitlementDetail`, yalnız id'ler —
+>    `TestEntitlementDetail_CarriesNoTypeAndNoReason`) ve M17-24'ün `trailSettings`'i (`settingsTrail`, alan adları —
+>    `TestSettingsTrail_CarriesNamesNotValues`). `hr.leave_type_changed`'in Target'ı düzenlenen tipi adlandırır: işletmenin kataloğudur,
+>    kimsenin izni değildir.
 > 5. **`probeLockTimeout`:** türetilmiş sabit gerekmiyor. Kapanış 60 ilişki ölçüldü (`tenantsClosureRelations`), 60 × 15 ms = 900 ms <
 >    1 s; kalan Faz C kartları (M17-24, M17-25) yeni tenant tablosu eklemez. Kapı 60'ın üstünde adıyla düşer ve o gün sabit türetilir.
 >
-> **Kapanışa kalanlar:** büyük testler (CI), katalog ve append-only ailesinin yeniden okunması, goldenlar (M17-23 ve M17-24 birleşince),
-> migration numarası ve geri alma, şablon CHECK'i, ADR 0052 *"Faz C kapandı"* notu, CLAUDE.md'nin `docs(claude)` commit'i, kişisel veri
-> kapısı, Faz D ve E devir notlarının yeniden okunması ve `tappa-security-auditor` denetimi.
+> **Kapanış (2026-12-21, yapıcı; M17-24 ve M17-25 birleştikten sonra, `1d222d1d` üstünde).** Ayrıntı ADR 0052 *"Faz C kapandı"*
+> notundadır.
+> 6. **Katalog:** 00144'ün altı tablosunun ve 00142'nin dördünün `privCatalogAllowed` satırları migration'ların GRANT'leriyle sütun sütun
+>    aynı (okundu; eşitliği CI'ın katalog testi ölçer). Ops rolleri iki izin tablosuna ulaşmaz: `TestLeave00144_TheOpsRolesReachNoLeave`.
+> 7. **Append-only aile:** on yedi tablo, üç listede (migration'lardan türeyen küme, `pg-restore-verify.sh`, `redline-check.sh`) aynı;
+>    Faz B ve C'nin dördü içinde.
+> 8. **Migration numarası:** Faz C yalnız 00144'ü kullanır; `origin/main` 00117'de, çakışma yok; birleşme tabanından bu yana yalnız
+>    eklemeler (uygulanmış migration değişmedi). M16 Faz H'nin 00118–00121'i `deploy/README.md`'nin maddesidir: Faz H'nin dosyaları
+>    gerekirse 00145+'ya (madde güncellendi).
+> 9. **Geri alma:** `TestLeave00144_TheDown` (satırsız temiz, satırlı 55000, `tappa_app` 42501, Up yeniden). Yalnız `leave_steps` satırı
+>    olan vaka yok, çünkü o satır `leave_records` olmadan var olamaz (FK).
+> 10. **Şablon CHECK'i:** `shift_template_slots_off_code_is_a_rest_label` (00144), `TestLeave00144_ATemplateKeepsTheRestLabelsAlone`.
+> 11. **Goldenlar:** Faz C'de golden verisi değişmedi; holding'siz panel goldenları bayt aynı. Golden'ın dışında çizilen gerekçeli
+>     değişiklikler: Shifts'in hücre önceliği (M17-23), İK ayarları sekmesi (M17-24, `HROnly`), kartın yıllık izin bölümü ve bekleyen blok
+>     (M17-25; bağlı kartın golden'ı yok).
+> 12. **M17-25'in devri:** iki POST rotası (`/admin/employees/card/annual`, `/annual/delete`) `scopeHeadOffice` ve `mountWriting`'de;
+>     envanter kontrolü (madde 3) onları listesiz kapsar. Hak satırlarının ayrıntısı taranır (madde 4). Yenilemenin bedeli (bekleyen
+>     bloğun cevabı POST'tur, yenileme formu yeniden gönderir; ikinci karar sınıf cümlesiyle cevaplanır, iki kez yazılmaz) adlandırılmış
+>     bedel olarak kalır.
+> 13. **M17-24'ün devri:** tip satırının bekleyen sayısı bloğun çapasına bağlı (`TestHRSettings_ThePendingCountLeadsToThePendingBlock`);
+>     tatil bölümünün uyarısı M17-38'in maddesidir.
+> 14. **Kişisel veri kapısı:** kapalı; `deploy/README.md`'nin maddesi iki izin tablosunu ve hak satırlarını (`annual_leave_entitlements`)
+>     adlandırır.
+> 15. **Devir:** Faz D ve E'nin notları yeniden okundu; her madde bir kartta. Yerini bulmayan tek madde reddedilen iznin gerekçesini kimin
+>     göreceğidir (`leave_steps.reason`, M17-25'in devri): Faz D'nin başında soru olarak açılır.
+>
+> **Kapanışa kalan:** büyük testler kapanış koşusunda (CI), `tappa-security-auditor` denetimi (koordinatör), CLAUDE.md'nin onaylı metninin
+> ayrı `docs(claude)` commit'i (Q91) ve `scoped-access.sql`'in izin istisnası (kullanıcı adımı).
 
 **D testleri.** —
 

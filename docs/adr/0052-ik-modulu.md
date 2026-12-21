@@ -1643,3 +1643,38 @@ yok — güvenlik denetimi LOW). **`main`'den önce kullanıcı adımları** (pl
 denetimi (Preview, Acrobat, pdf.js, Maltaca metin seçimi, telefonda *Export PDF*); `scoped-access.sql`'in iki izin tablosu istisnası;
 Faz A'nın kişisel veri kapısı (M16-61, Q13) ve binary geri alma ön koşulu (00136). **Faz B `main`'e alınmadı.** Sıradaki: Faz C'nin
 kapanışı (M17-26; M17-24 ve M17-25 ortak dalda).
+
+## Faz C kapandı (2026-12-21, M17-26)
+
+Faz C'nin altı kartı (M17-20 … M17-25) kapandı; Faz B'nin izne bağlı kartları (M17-15, M17-17, M17-18) aynı dalda onların arasında
+birleşti, Faz B'nin kapanışı M17-19'dur. Migration **00144** (M17-20; Faz B 00142–00143), genişletir; `origin/main` 00117'de, çakışma
+yok, M16 Faz H'nin sırası `deploy/README.md`'nin maddesidir (Faz H'nin dosyaları gerekirse 00145+'ya). Uygulanmış hiçbir migration
+değişmedi (birleşme tabanından bu yana yalnız eklemeler).
+
+1. **Katalog.** 00144'ün altı tablosunun (`leave_records`, `leave_steps`, `leave_types`, `hr_settings`, `annual_leave_entitlements`,
+   `public_holidays`) ve 00142'nin dördünün etkin yetkisi `privCatalogAllowed`'la sütun sütun aynı. Ops rollerinin iki izin tablosunda
+   yetkisi yok (`TestLeave00144_TheOpsRolesReachNoLeave`); üretimin `scoped-access.sql` istisnası kullanıcı adımıdır.
+2. **Append-only aile** on yedi tablo, üç listede aynı (`TestAppendOnlyTablesAreNamedByBothScripts`); Faz B ve C'nin dördü
+   (`planned_shifts`, `shift_log`, `leave_records`, `leave_steps`) içinde.
+3. **Geri alma.** 00144'ün `Down`'u satırsız veritabanında temiz, satırlı veritabanında 55000, `tappa_app`'le 42501
+   (`TestLeave00144_TheDown`); `leave_steps` satırı `leave_records` satırı olmadan var olamaz (FK), tek başına vakası yoktur.
+4. **Şablon CHECK'i.** `shift_template_slots`'ta dinlenme dışı `off_code` yok (`shift_template_slots_off_code_is_a_rest_label`,
+   `TestLeave00144_ATemplateKeepsTheRestLabelsAlone`).
+5. **Taramalar (M17-26).** Her izin okuyucusu `view.go`'nun tanımından geçer (`TestLeaveView_EveryReaderAsksTheOneDefinition`; tek
+   istisna kapıların sayılan okuması `read.go`); izin alanının üç denetim yazarı kapalı listededir ve her biri kapalı ayrıntı tipi taşır
+   (`TestLeaveTrail_EveryWriterHasAClosedDetail`; hak satırları `TestEntitlementDetail_CarriesNoTypeAndNoReason`); tap yolu, `/v1`, akış,
+   operatör ve sandbox iki izin tablosunu anmaz (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`); envanterdeki her panel yazması askı
+   yürüyüşündedir (`TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`); Q92 (a) ve Q93 (a)'nın (b) kolu soru kaydı dışında
+   anılmaz (`TestLeaveDecisions_OnlyTheAArmRemains`).
+6. **Goldenlar.** Holding'siz ve izinsiz işletmenin panel sayfaları bayt bayt aynı; Faz C'de golden verisi değişmedi. Değişenler gerekçeli
+   ve golden'ın dışında çizilir: Shifts'in hücre önceliği (M17-23 notu, madde 1), merkezin İK ayarları sekmesi (M17-24; İK servisi
+   bağlanmadan çizilen krom bayt-aynı, `HROnly`), çalışan kartının yıllık izin bölümü (M17-25; bağlı kartın golden'ı yok, bölüm
+   `TestLeaveCard_ThroughTheCardPage`'de) ve inceleme sayfasının bekleyen izin bloğu (M17-25, `spikeHead`; blok yokken sayfa bayt aynı).
+7. **`probeLockTimeout`.** Kapanış 60 ilişki (`tenantsClosureRelations`), 60 × 15 ms = 900 ms < 1 s; sabit türetilmedi.
+8. **Sorular.** Q89 (a) → M17-38; Q90 (b) → M17-22, M17-25; Q91 usulle uygulandı (CLAUDE.md metni M17-26'da önerildi, onaylı metin ayrı
+   `docs(claude)` commit'iyle yazılır — Q88 emsali); Q92 (a) ve Q93 (a) → M17-21, M17-22, M17-23, M17-17 (okuma yarısı), M17-38.
+9. **Sevk.** Faz C `main`'e alınmaz: kişisel veri kapısı (M16-61, Q13) kapalı ve iki izin tablosunu ve hak satırlarını kapsar.
+10. **Devir.** Faz D ve E'nin devir notları yeniden okundu; her madde bir kartta. Yerini bulmayan tek madde: reddedilen iznin gerekçesini
+    (`leave_steps.reason`) kimin göreceği — bugün hiçbir ekran okumaz; Faz D'nin başında soru olarak açılır.
+
+Büyük testler kapanış koşusunda bir kez CI'da; koşu ve güvenlik denetiminin sonucu `state.md`'dedir.
