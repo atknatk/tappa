@@ -252,6 +252,14 @@ internal/domain/ledger/site.go  işverenin okuyucularında eş mekân satırın�
 internal/db/feedtimeouts.go  olay yazan tetikleyicilerin (punch akışı) takılı yazıcı zaman
                       aşımları; açılışta bir kez okunur (ADR 0028 §5).
 db/migrations/        goose SQL. Uygulanmış migration DEĞİŞTİRİLMEZ, yenisi yazılır.
+db/migrations/00144   izin tek model (M17-20, ADR 0052 Ç4): `leave_records` ve `leave_steps` — ikisi de append-only (durum
+                      doğuş ve adımlardan türer; canlı = reddedilmemiş ve iptal edilmemiş) —, `leave_types`, `hr_settings`
+                      (varsayılanı yok — değer Go preset'inden), `annual_leave_entitlements`, `public_holidays`. Her okuyucu
+                      canlılık anti-join'ini taşır (adlandırılmış istisna: kimlikle arama `GetLeaveRecord`) ve hiçbiri LIMIT
+                      taşımaz. İki kayıt tablosunu, onların sqlc ifadelerini, bir izin domain paketini ya da bir izin kaydının Go
+                      tipini adlandıran her ürün Go dosyası `internal/db/leave_test.go`'nun `leavePlaces` izin listesindedir; liste
+                      kapalı alanlara (tap, aktivasyon, canlı QR, `/v1`, akış, operatör, holding, defter) giremez ve 00144'ten
+                      başka migration iki tabloyu anmaz.
 db/queries/           sqlc kaynak SQL
 web/templates/        .templ dosyaları
 web/static/           css/img/js — Go binary'sine embed edilir
@@ -606,6 +614,14 @@ başlayan bir test durumu olmalı.
 - Manuel satırın (`channel='manual'`) `entered_by`'ı satırın işletmesinin **aktif** bir `admin_users` satırıdır;
   00133'ün tetikleyicisi aksini reddeder — test fikstürleri de bir yazar adlandırır. `employees.admin_user_id` (00129)
   panel girişini aynı kişinin çalışan satırına bağlar; her değişimi DB tetikleyicisi `audit_log`'a yazar.
+- Kişinin izin kilidi `pg_advisory_xact_lock(hashtextextended('leave:' || tenant || ':' || employee, 0))`'dır — `'leave:'` ad
+  alanı, dokunuşun öneksiz kişi kilidinden ve `'shift-plan:'` kilidinden ayrıdır; ikisini alan yazma önce `'shift-plan:'`,
+  sonra `'leave:'` alır. İzin kemerleri: append-only, yaşam döngüsü (TL002), günde tek canlı kayıt (TL001, commit'te; yalnız
+  READ COMMITTED'da tutar) ve plan girdisi her rolü bağlar; aktör, öz satır, Q90 (b) ve plan kilidi (TS001, INSERT'te ve
+  commit'te) yalnız `tappa_app`'i. Commit anındaki kemerler bağlam satırın işletmesi değilse 42501
+  `leave_checked_in_its_own_business` ile reddeder (TL001 RLS'e bağlı her rolde, plan kilidinin commit ikizi `tappa_app`'te;
+  RLS'i aşan rol denetlenmez). Kemerler kişinin `employees` satırını commit'e dek `FOR SHARE` tutar: aynı kişinin aktivasyonu
+  bekler, dokunuş beklemez.
 - Zaman: DB'de her şey `timestamptz`, **UTC**. Yerel saate çevirme sadece render
   katmanında. Gece vardiyası bug'larının kaynağı budur.
 - Para/saat hesabı `float` ile yapılmaz.
@@ -641,7 +657,10 @@ başlayan bir test durumu olmalı.
   AES anahtarı, davet kodu, e-posta adresi (ADR 0022 §10), tam GPS koordinatı; çalışan kartının kişisel alanları —
   kimlik kartı numarası, pasaport numarası, doğum tarihi, cinsiyet, uyruk, adres, telefon numaraları, takma ad, tebrik dili
   ve tebrik bayrağı (ADR 0052 K6 — hata mesajı ve `audit_log` `detail`'i dahil; audit satırı değişen alanın yalnız adını
-  taşır); operatör tarafında okuma bileti,
+  taşır); izin ret gerekçesi ve kişinin izin tipi (ADR 0052 M17-20 — hata mesajı ve `audit_log` `detail`'i dahil; audit
+  `detail`'i yalnız kayıt ve kişi kimliğini, geçişi, kökeni ve gerekiyorsa `self_decided` / `self_reviewed_own_entry` damgasını
+  taşır, log yalnız kimliği ve kapalı hata sınıfını; `PgError.Detail` okunmaz ve loglanmaz — CHECK'in DETAIL'i satırı, tipi ve
+  gerekçeyi taşır); operatör tarafında okuma bileti,
   TOTP kodu ve sırrı, enrollment token'ı (ADR 0020/0021 — hata mesajı ve audit
   `detail`'i dahil); dış API tarafında API anahtarı ve hash'i, `Authorization` başlığı,
   webhook imza anahtarı (`tt_whsec_` önekli), webhook URL'si (host'u ve yolu dahil) ve
