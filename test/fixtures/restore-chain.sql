@@ -5,7 +5,7 @@
 -- to judge where a tenant has a counter that moved, and the row counts only bite where there are rows.
 -- test/fixtures/seed.sql is master data and writes none of the append-only tables (its header says
 -- why) but the unit history's starting rows of its own employees (M17-08), so this file puts at least one
--- row into each of the fifteen append-only tables
+-- row into each of the seventeen append-only tables
 -- pg-restore-verify.sh's trunc_tables names, and moves one tenant's feed counter, the way the product
 -- writes them: transactions through the punch_feed trigger (punch_events and feed_counters are never
 -- written here by hand), a review through its validation trigger, a claim and its decision through
@@ -136,6 +136,20 @@ VALUES ('c4a10000-0000-4000-8000-000000000093', 'c4a10000-0000-4000-8000-0000000
         'c4a10000-0000-4000-8000-000000000091', 'created', 'c4a10000-0000-4000-8000-000000000011',
         'c4a10000-0000-4000-8000-000000000021', 'c4a10000-0000-4000-8000-000000000092',
         'c4a10000-0000-4000-8000-000000000041');
+
+-- Leave (00144, M17-20): the cook's planned Day Off label the same replace write put on the next day -- its unit
+-- and its parent entry are that write's (leave_plan_entry_fits holds for every role) -- and its 'submitted' step
+-- (planned -> pending; the lifecycle's trigger holds for every role too). As tappa_owner: the actor, the own-row and
+-- the head-office belts and the week's lock bind the tappa_app session alone (the card's choice 7).
+INSERT INTO leave_records (id, tenant_id, employee_id, type_code, start_date, end_date, born_status, origin,
+                           location_id, department_id, plan_entry_id, created_by)
+VALUES ('c4a10000-0000-4000-8000-000000000094', 'c4a10000-0000-4000-8000-000000000001',
+        'c4a10000-0000-4000-8000-000000000031', 'day_off', date '2026-12-29', date '2026-12-29', 'planned',
+        'shift_plan', 'c4a10000-0000-4000-8000-000000000011', 'c4a10000-0000-4000-8000-000000000021',
+        'c4a10000-0000-4000-8000-000000000091', 'c4a10000-0000-4000-8000-000000000041');
+INSERT INTO leave_steps (id, tenant_id, record_id, step, created_by)
+VALUES ('c4a10000-0000-4000-8000-000000000095', 'c4a10000-0000-4000-8000-000000000001',
+        'c4a10000-0000-4000-8000-000000000094', 'submitted', 'c4a10000-0000-4000-8000-000000000041');
 
 -- The plan history (00097, T27), the way the product writes it: a plan change on tenants, and the
 -- tenants_plan_history trigger writes the tenant's first row (its founding plan, since signup) and

@@ -157,6 +157,9 @@ var (
 		// saved template names the row (M17-12, 00142's ON DELETE RESTRICT keys). Their own words: nothing
 		// was added while the manager looked, and the plan's rows and log are never deleted.
 		"venue-in-shift-plan", "department-in-shift-plan",
+		// "venue-in-leave" / "department-in-leave" — a person's leave record names the row (M17-20, 00144's
+		// ON DELETE RESTRICT keys). Their own words: a leave record is never deleted.
+		"venue-in-leave", "department-in-leave",
 		// "not-permitted" — the admin is not an owner. It is a SEPARATE word from every
 		// refusal above because nothing is wrong with the request or the row: the act
 		// itself is reserved (user decision, 2026-08-09).

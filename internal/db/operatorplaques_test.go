@@ -264,6 +264,9 @@ var opAtVersionSkips = map[int]string{
 		"a table holds a row -- rows the venue domain's tests commit",
 	143: "the shift plan's commit-time lock triggers and key indexes (M17-12) -- no operator object; its Down takes " +
 		"ACCESS EXCLUSIVE on the four plan tables, which the venue domain's tests write",
+	144: "the six leave tables, their belts and the template's rest-label check (M17-20) -- no operator object; its " +
+		"Down takes ACCESS EXCLUSIVE on the six, shift_template_slots, shift_log, employees, locations, departments, " +
+		"admin_users and tenants and refuses while a leave table holds a row",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

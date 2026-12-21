@@ -429,6 +429,51 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Insert: "tenant_id,template_id,employee_id,day_offset,start_time,end_time,off_code",
 		},
 	},
+	// 00144 (M17-20, ADR 0052 Ç4/Ç7): leave in one model. The record and its steps are append-only for every role
+	// (tappa_forbid_mutation, row and TRUNCATE): tappa_app reads every column and inserts every column but id and
+	// created_at; no UPDATE, no DELETE. The types and the settings are configuration: SELECT, INSERT (M17-22's
+	// materialiser) and UPDATE of their values. An entitlement is deleted once (UPDATE (deleted_by) alone); a holiday
+	// keeps its date (UPDATE of name, kind, paid and deleted_by). deleted_at is a trigger's. No other role reaches them.
+	"leave_records": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,created_at",
+			Insert: "tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by",
+		},
+	},
+	"leave_steps": {
+		"tappa_app": {
+			Select: "id,tenant_id,record_id,step,reason,plan_entry_id,created_by,created_at",
+			Insert: "tenant_id,record_id,step,reason,plan_entry_id,created_by",
+		},
+	},
+	"leave_types": {
+		"tappa_app": {
+			Select: "tenant_id,code,requires_approval,active,full_pay_days,half_pay_days",
+			Insert: "tenant_id,code,requires_approval,active,full_pay_days,half_pay_days",
+			Update: "requires_approval,active,full_pay_days,half_pay_days",
+		},
+	},
+	"hr_settings": {
+		"tappa_app": {
+			Select: "tenant_id,leave_divisor,weekly_off_cap,annual_default_days,badge_amber_days,holiday_credit",
+			Insert: "tenant_id,leave_divisor,weekly_off_cap,annual_default_days,badge_amber_days,holiday_credit",
+			Update: "leave_divisor,weekly_off_cap,annual_default_days,badge_amber_days,holiday_credit",
+		},
+	},
+	"annual_leave_entitlements": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,days,effective_from,created_by,created_at,deleted_by,deleted_at",
+			Insert: "tenant_id,employee_id,days,effective_from,created_by",
+			Update: "deleted_by",
+		},
+	},
+	"public_holidays": {
+		"tappa_app": {
+			Select: "id,tenant_id,holiday_date,name,kind,paid,created_by,created_at,deleted_by,deleted_at",
+			Insert: "tenant_id,holiday_date,name,kind,paid,created_by",
+			Update: "name,kind,paid,deleted_by",
+		},
+	},
 	// 00128 (M17-10, ADR 0052): a panel member's own preferences -- configuration, not evidence. tappa_app
 	// reads every column, inserts a row by naming its tenant, member, key and value (updated_at is the
 	// database's: the DEFAULT and the BEFORE trigger), and updates the value alone (the upsert's one SET); no
@@ -858,6 +903,19 @@ var m11Functions = map[string]m11FunctionACL{
 	"shift_log_child_fits_its_parent()":      {owner: "tappa_owner", execute: "tappa_owner"},
 	"planned_shifts_carry_a_created_entry()": {owner: "tappa_owner", execute: "tappa_owner"},
 	"shift_templates_stamp_the_deletion()":   {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00144 (M17-20): the leave belts -- SECURITY INVOKER trigger functions (they read the marker, the record, its
+	// steps, the person's link, the writer's membership, the business's zone and the owners as the writer), EXECUTE in
+	// their owner alone, bodies asserting TG_WHEN, TG_OP and TG_RELID.
+	"leave_names_the_actor()":                        {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_steps_follow_the_lifecycle()":             {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_one_live_record_a_day()":                  {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_plan_entry_fits()":                        {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_plan_week_is_open()":                      {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_records_writer_may_decide()":              {owner: "tappa_owner", execute: "tappa_owner"},
+	"leave_steps_writer_may_decide()":                {owner: "tappa_owner", execute: "tappa_owner"},
+	"annual_leave_entitlements_stamp_the_deletion()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"annual_leave_entitlements_not_on_own_row()":     {owner: "tappa_owner", execute: "tappa_owner"},
+	"public_holidays_keep_their_day()":               {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00133 (M17-49): the manual record's check on transactions (WHEN channel = 'manual') -- a SECURITY INVOKER
 	// trigger function that reads the record's link and its writer's membership as the writer, EXECUTE in its
 	// owner alone, body asserting TG_RELID and the channel.

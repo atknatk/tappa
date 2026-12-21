@@ -276,7 +276,8 @@ func TestShiftPlan00143_TheDownAndTheUp(t *testing.T) {
 	if !slices.Equal(got, shiftPlanLockDownTables) {
 		t.Fatalf("PREMISE: downTables found %v in 00143's Down, want %v", got, shiftPlanLockDownTables)
 	}
-	lockForDowns(t, ctx, tx, shiftPlanDownTables)
+	// 00144 (M17-20): the walk below runs its Down before 00142's, so its tables are locked from the start too.
+	lockForDowns(t, ctx, tx, leaveWith(shiftPlanDownTables))
 	refused := func(err error, sentence, what string) {
 		t.Helper()
 		var pg *pgconn.PgError
@@ -305,11 +306,12 @@ func TestShiftPlan00143_TheDownAndTheUp(t *testing.T) {
 		if n := opInt(t, ctx, sp, `SELECT count(*) FROM pg_trigger WHERE tgname IN ('planned_shifts_week_is_open', 'shift_log_week_is_open')`); n != 2 {
 			t.Errorf("after 00143's Down %d of 00142's INSERT-time lock triggers, want 2", n)
 		}
-		if extra := strongTableLocksOutside(t, ctx, sp, shiftPlanDownTables); len(extra) > 0 {
+		if extra := strongTableLocksOutside(t, ctx, sp, leaveWith(shiftPlanDownTables)); len(extra) > 0 {
 			t.Errorf("the Down took a strong lock on %v, outside 00142's nine Down tables (held since lockForDowns)", extra)
 		}
 		aiSavepoint(t, ctx, sp, func(sp2 pgx.Tx) {
 			aiExec(t, ctx, sp2, shiftPlanSetAsideSQL)
+			leaveDownFirst(t, ctx, sp2)
 			_, down42 := opMigrationSections(t, shiftPlanFile)
 			opRunSection(t, ctx, sp2, down42, "00142 Down")
 			refused(holdingNestedRun(t, ctx, sp2, up), "Migrate in order", "the Up without 00142's tables")
@@ -318,7 +320,7 @@ func TestShiftPlan00143_TheDownAndTheUp(t *testing.T) {
 		if opInt(t, ctx, sp, triggers) != 2 || opInt(t, ctx, sp, indexes) != 8 {
 			t.Error("after the Up again 00143's triggers and indexes are not all there")
 		}
-		if extra := strongTableLocksOutside(t, ctx, sp, shiftPlanDownTables); len(extra) > 0 {
+		if extra := strongTableLocksOutside(t, ctx, sp, leaveWith(shiftPlanDownTables)); len(extra) > 0 {
 			t.Errorf("the Down and the Up took a strong lock on %v, outside 00142's nine Down tables (held since lockForDowns)", extra)
 		}
 	})

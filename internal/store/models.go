@@ -144,6 +144,18 @@ type AdminUserScope struct {
 	CreatedAt   time.Time
 }
 
+type AnnualLeaveEntitlement struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+	Days          int16
+	EffectiveFrom pgtype.Date
+	CreatedBy     uuid.UUID
+	CreatedAt     time.Time
+	DeletedBy     *uuid.UUID
+	DeletedAt     *time.Time
+}
+
 type ApiIdempotency struct {
 	TenantID    uuid.UUID
 	KeyID       *uuid.UUID
@@ -352,12 +364,57 @@ type HoldingMember struct {
 	LockAnchor     bool
 }
 
+type HrSetting struct {
+	TenantID          uuid.UUID
+	LeaveDivisor      int16
+	WeeklyOffCap      int16
+	AnnualDefaultDays int16
+	BadgeAmberDays    int16
+	HolidayCredit     bool
+}
+
 type InviteRequest struct {
 	TenantID    uuid.UUID
 	EmployeeID  uuid.UUID
 	RequestedAt time.Time
 	LeaseUntil  *time.Time
 	Attempts    int32
+}
+
+type LeaveRecord struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	EmployeeID   uuid.UUID
+	TypeCode     string
+	StartDate    pgtype.Date
+	EndDate      pgtype.Date
+	BornStatus   string
+	Origin       string
+	LocationID   *uuid.UUID
+	DepartmentID *uuid.UUID
+	PlanEntryID  *uuid.UUID
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+}
+
+type LeaveStep struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	RecordID    uuid.UUID
+	Step        string
+	Reason      *string
+	PlanEntryID *uuid.UUID
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
+}
+
+type LeaveType struct {
+	TenantID         uuid.UUID
+	Code             string
+	RequiresApproval bool
+	Active           bool
+	FullPayDays      *int16
+	HalfPayDays      *int16
 }
 
 type LegalDocument struct {
@@ -566,6 +623,19 @@ type Position struct {
 	Name      string
 	IsActive  bool
 	CreatedAt time.Time
+}
+
+type PublicHoliday struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	HolidayDate pgtype.Date
+	Name        string
+	Kind        string
+	Paid        bool
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
+	DeletedBy   *uuid.UUID
+	DeletedAt   *time.Time
 }
 
 type PunchClaim struct {

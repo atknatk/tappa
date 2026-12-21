@@ -692,6 +692,12 @@ func (a *AdminAuth) deleteVenue(w http.ResponseWriter, r *http.Request) {
 		a.log.Warn("panel venue delete refused: a shift plan names the venue")
 		a.redirect(w, venueReturn("", "venue-in-shift-plan"))
 		return
+	case errors.Is(err, tenant.ErrVenueInLeave):
+		// M17-20: a person's leave record names the venue (00144's ON DELETE RESTRICT key). Nothing was removed;
+		// a leave record is never deleted, so the venue stays.
+		a.log.Warn("panel venue delete refused: a leave record names the venue")
+		a.redirect(w, venueReturn("", "venue-in-leave"))
+		return
 	case errors.Is(err, tenant.ErrVenueInUse):
 		// 🔴 THE RACE, AND IT IS A SENTENCE RATHER THAN A FAILURE. The screen offered
 		// the control because nothing pointed at the venue when it rendered; something
@@ -776,6 +782,11 @@ func (a *AdminAuth) deleteDepartment(w http.ResponseWriter, r *http.Request) {
 		// M17-12: the department's twin of venue-in-shift-plan.
 		a.log.Warn("panel department delete refused: a shift plan names the department")
 		a.redirect(w, venueReturn("", "department-in-shift-plan"))
+		return
+	case errors.Is(err, tenant.ErrDepartmentInLeave):
+		// M17-20: the department's twin of venue-in-leave.
+		a.log.Warn("panel department delete refused: a leave record names the department")
+		a.redirect(w, venueReturn("", "department-in-leave"))
 		return
 	case errors.Is(err, tenant.ErrDepartmentInUse):
 		a.log.Warn("panel department delete refused: something was placed here after the screen rendered")

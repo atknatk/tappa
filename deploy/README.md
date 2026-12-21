@@ -6865,6 +6865,38 @@ reddi yoktur (00142'nin Down'ı reddeder).
 bir el işi önce 55006 (*"pending trigger events"*) alır — `SET CONSTRAINTS ALL IMMEDIATE` olayları ateşler (append-only tablo yine
 TRUNCATE'i reddeder).
 
+## M17-20 — izin tek model (00144)
+
+**Ne yapar.** Altı tablo doğar (`leave_records`, `leave_steps`, `leave_types`, `hr_settings`, `annual_leave_entitlements`,
+`public_holidays`), on tetikleyici fonksiyonu ve bağları (ADR 0052 "M17-20 uygulama notu"), `shift_template_slots.off_code`'a iki
+dinlenme etiketini şart koşan bir CHECK ve yetkileri geri okuyan bir öz denetim (bir genişleme varsa 55000, hiçbir şey değişmez).
+Satır yazmaz.
+
+**Kilitler.** Bileşik anahtarlar commit'e dek `tenants`, `employees`, `locations`, `departments`, `admin_users` ve `shift_log` üzerinde
+SHARE ROW EXCLUSIVE alır: dokunuşun `FOR KEY SHARE`'i beklemez, bu tabloların yazarları (aktivasyonun `UPDATE employees`'i dahil)
+dosyanın süresince bekler. Şablon CHECK'i `shift_template_slots`'a ACCESS EXCLUSIVE alır (yayındaki ikili o tabloya henüz yazmaz). İlk
+ifade `lock_timeout = '1s'` (ölçüm `TestLeave00144_TheUpTakesNoLockATapWaitsFor`).
+
+**Çalışma anındaki bedel.** Bir izin yazması kişinin `employees` satırını `FOR SHARE` okur ve commit'e dek tutar: aynı kişinin
+aktivasyonu o işlemin sonunu bekler, dokunuş beklemez. İşlem kısa olduğu için bedel milisaniyedir; bir izin işlemi takılırsa
+aktivasyon `lock_timeout`'una kadar bekler.
+
+**Up'ın reddi (55000).** Önkoşullar eksikse (00142, 00081), tablolardan biri zaten varsa, bir rol ya da veritabanı varsayılanı aktör
+işaretini taşıyorsa ve bir şablon dilimi ücretli ya da ücretsiz izin etiketi taşıyorsa (dilim elle silinir). Hiçbir şey değişmez.
+
+**Down.** Koşan rol süper kullanıcı ya da BYPASSRLS değilse 42501. On üç tabloyu tek `LOCK` ile alır; altı tablodan birinde satır varsa
+55000 ve hiçbir şey değişmez (izin kaydı hukuki iz taşır — satır elle taşınmadan geri alınmaz). Aksi halde CHECK'i, altı tabloyu ve on
+fonksiyonu düşürür. 00142'nin Down'ı artık 00144'ünkinden sonra koşar (`shift_log`'a anahtarlar).
+
+**El işi.** `leave_records`'a bir satır yazıp aynı işlemde `TRUNCATE` deneyen el işi önce 55006 alır (ertelenmiş TL001 olayı);
+`SET CONSTRAINTS ALL IMMEDIATE` olayları ateşler, append-only tablo yine `TRUNCATE`'i reddeder (23001). `shift_log`'u `TRUNCATE` etmek
+artık `CASCADE` ister ve o da izin tablolarının bekçisine takılır.
+
+**🔴 Kullanıcının adımı: `scoped-access.sql` (ADR 0048).** Migration `tappa_readonly` ve `tappa_readwrite`'tan `leave_records` ve
+`leave_steps`'i geri alır, ama ADR 0048'in yeniden koşulan `scoped-access.sql`'i bütün tabloları yeniden verir. O betiğe iki tablo
+için kalıcı istisna eklenmeli ve üretimde `has_table_privilege` ile ölçülmelidir; bu dal o betiği taşımaz. Yapılana dek betiğin her
+koşusundan sonra 00144'ün DO bloğu elle yeniden koşulur.
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI

@@ -4862,6 +4862,25 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
 - **`EXTRACT(ISODOW …)` sonsuz tarihte NULL döner** ve NULL bir CHECK geçer (00127'nin ölçümü). CHECK'ler `isfinite` ile başlar.
 - **`probeLockTimeout`** (yukarıda).
 
+> **Kart düzeltmesi (2026-12-21, yapıcı)** — uygulamanın kart metninden ayrıldığı yerler (ADR 0052 "M17-20 uygulama notu"):
+>
+> 1. **`leave_records_plan_is_one_day` bir içermedir** (`origin <> 'shift_plan' OR start_date = end_date`), eşdeğerlik değil: tek
+>    günlük Work Hours kaydı geçerlidir.
+> 2. **`leave_types_days_on_limited_types` sütun başınadır:** iki sayının her biri ayrı ayrı yalnız hastalık ve doğum izninde doludur
+>    (kartın tek koşulundan sıkı).
+> 3. **Dört gözün kümesinde bağlı sahip kalır;** yalnız kişinin bağlı **yöneticisi** dışarıda bırakılır (00134'ün biçimi).
+> 4. **Yaşam döngüsü bilinmeyen adımı CHECK'e bırakır:** BEFORE tetikleyici CHECK'ten önce koştuğu için tanınmayan ya da NULL adım
+>    `NEW` döner; `leave_steps_step_known` ve NOT NULL onu adıyla reddeder.
+> 5. **`ErrVenueInLeave` / `ErrDepartmentInLeave` eşlemesi sentetik `PgError` ile birim testlidir** (`leavekeys_test.go`): plan
+>    kaydının birimi aynı zamanda `shift_log` ebeveyninin birimidir; DB'de hangi RESTRICT anahtarının önce cevap vereceği kataloğun
+>    sırasıdır, ikisi de "silinmedi" cümlesine gider.
+> 6. **Kişi kilidinin ölçümü** dokunuşun `transactions` INSERT'i yerine onun yabancı anahtarının aldığı kilidi (`FOR KEY SHARE`) ve
+>    aktivasyonun `UPDATE`'inin aldığı satır kilidini (`FOR NO KEY UPDATE`) ölçer; dünya commit edilir ve geride kalır (depodaki öteki
+>    commit'li testler gibi; Down yürüyüşleri satırları kenara alır).
+> 7. **`TRUNCATE` kapanış sınırı 60'tır** (`m1720ClosureBound`, kartın ölçümü; 66'ya karşı).
+> 8. **`*_deleted_together` CHECK'i bir arka kemerdir:** iki stamp tetikleyicisi onu ulaşılmaz kılar.
+> 9. **Aktör kemeri tatilin yeniden adlandırılmasını bağlamaz** (`AFTER … UPDATE OF deleted_by`); izi M17-24'ün audit satırıdır.
+
 ## M17-21 — Saf izin kuralları
 
 - **Bağımlılık:** M17-09 (`workweek.Date`, `Range`, `LeaveDays`, `Resolve`, `Employment`). M17-20 ile paralel yazılır: paket şemayı

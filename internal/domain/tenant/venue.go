@@ -661,7 +661,22 @@ var (
 	shiftPlanDepartmentKeys = []string{"planned_shifts_department_fk", "shift_log_department_fk", "shift_templates_department_fk"}
 )
 
-// isShiftPlanKey reports whether err is one of 00142's RESTRICT keys in keys.
+// ErrVenueInLeave / ErrDepartmentInLeave: a person's leave record names the row (M17-20, migration 00144's ON
+// DELETE RESTRICT keys) -- a label the shift plan wrote names the unit that wrote it, and a leave record is never
+// deleted. Their own words, for the shift plan's reason. A plan record's unit is also its shift_log parent's, so
+// which of the two keys answers a removal is the catalog's order: both sentences are true.
+var (
+	ErrVenueInLeave      = errors.New("tenant: a leave record names that venue")
+	ErrDepartmentInLeave = errors.New("tenant: a leave record names that department")
+)
+
+// leaveVenueKeys / leaveDepartmentKeys are 00144's keys from a leave record to the two unit tables.
+var (
+	leaveVenueKeys      = []string{"leave_records_location_fk"}
+	leaveDepartmentKeys = []string{"leave_records_department_fk"}
+)
+
+// isShiftPlanKey reports whether err is one of 00142's (or 00144's) RESTRICT keys in keys.
 func isShiftPlanKey(err error, keys []string) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23503" && slices.Contains(keys, pg.ConstraintName)
@@ -903,6 +918,9 @@ func (v *Venues) DeleteVenue(ctx context.Context, c DeleteCommand) error {
 				if isShiftPlanKey(err, shiftPlanVenueKeys) {
 					return ErrVenueInShiftPlan
 				}
+				if isShiftPlanKey(err, leaveVenueKeys) {
+					return ErrVenueInLeave
+				}
 				return ErrVenueInUse
 			}
 			return fmt.Errorf("delete venue: %w", err)
@@ -957,6 +975,9 @@ func (v *Venues) DeleteDepartment(ctx context.Context, c DeleteCommand) error {
 				}
 				if isShiftPlanKey(err, shiftPlanDepartmentKeys) {
 					return ErrDepartmentInShiftPlan
+				}
+				if isShiftPlanKey(err, leaveDepartmentKeys) {
+					return ErrDepartmentInLeave
 				}
 				return ErrDepartmentInUse
 			}

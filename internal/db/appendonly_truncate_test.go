@@ -79,11 +79,12 @@ import (
 // TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector.
 // ============================================================================
 
-// truncateTargets are the append-only tables -- 00021's six, 00068's two, 00097's one, 00127's one and 00142's two -- and
-// the statement that empties each. Four of them are written with CASCADE because a FK child would otherwise
-// refuse the statement before any trigger could fire (transaction_reviews under
+// truncateTargets are the append-only tables -- 00021's six, 00068's two, 00097's one, 00127's one, 00142's two and
+// 00144's two -- and the statement that empties each. Six of them are written with CASCADE because a FK child would
+// otherwise refuse the statement before any trigger could fire (transaction_reviews under
 // transactions; transactions under policy_versions; punch_claim_decisions under punch_claims; shift_log under
-// planned_shifts -- measured at 00068: "cannot truncate a table referenced in a foreign key constraint") -- and CASCADE is also the
+// planned_shifts; leave_records and leave_steps under shift_log (00144); leave_steps under leave_records --
+// measured at 00068: "cannot truncate a table referenced in a foreign key constraint") -- and CASCADE is also the
 // interesting shape, see TestAppendOnly_TruncateCascadeIsRefusedToo.
 var truncateTargets = []struct {
 	name string
@@ -107,7 +108,12 @@ var truncateTargets = []struct {
 	// 00142 (M17-12): the shift plan and its log. The log's children name a planned row, hence CASCADE; the
 	// named table's guard fires first, so the message names planned_shifts. The log references only itself.
 	{"planned_shifts", "TRUNCATE planned_shifts CASCADE"},
-	{"shift_log", "TRUNCATE shift_log"},
+	// 00144 (M17-20) keys leave_records and leave_steps to shift_log (a plan label's parent entry), hence CASCADE
+	// here too; the named table's guard fires first.
+	{"shift_log", "TRUNCATE shift_log CASCADE"},
+	// 00144 (M17-20): a person's leave and its lifecycle. The steps name a record, hence CASCADE on the record.
+	{"leave_records", "TRUNCATE leave_records CASCADE"},
+	{"leave_steps", "TRUNCATE leave_steps"},
 }
 
 // SQLSTATEs the retry loop classifies on, named rather than matched on message
@@ -146,7 +152,16 @@ const (
 //
 // M17-12 (00142, 2026-12-20) adds four tenant tables keyed to tenants, employees, locations, departments and
 // admin_users: about 54 relations, still under 66 -- the constant stays.
+//
+// M17-20 (00144, 2026-12-21) adds six tenant tables keyed to tenants, employees, locations, departments, admin_users
+// and shift_log: about 60 relations, still under 66 -- the constant stays. The next phase's tables will cross it;
+// the gate below says so by name.
 const probeLockTimeout = 15 * time.Millisecond
+
+// m1720ClosureBound is the closure M17-20 (00144) measured itself against: TestAppendOnly_TruncateProbeCannotOutwait-
+// TheDeadlockDetector fails above it, naming the count, so the next tenant table that crosses it derives
+// probeLockTimeout instead of trusting an estimate.
+const m1720ClosureBound = 60
 
 // probeAttempts is the retry budget, and it is dated rather than derived because
 // nothing mechanical can pin "generous enough".
@@ -592,6 +607,14 @@ func TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector(t *testing.T) 
 	if relations < 2 {
 		t.Fatalf("the cascade closure of tenants is %d relation(s) -- the query has gone blind, "+
 			"and a blind left operand makes this inequality pass for free", relations)
+	}
+
+	// M17-20's own bound (the card's "probeLockTimeout" item): 00144 was estimated to take the closure to about 60
+	// relations. t.Logf is not printed without -v, so the measurement is this bound: above 60 the card applies
+	// m17-devir.md §5's backlog item (derive the constant from the count) instead of carrying the estimate on.
+	if relations > m1720ClosureBound {
+		t.Fatalf("the cascade closure of tenants is %d relations, above M17-20's bound of %d: derive probeLockTimeout "+
+			"from the count (m17-devir.md §5) rather than carrying the constant on", relations, m1720ClosureBound)
 	}
 
 	worst := time.Duration(relations) * probeLockTimeout

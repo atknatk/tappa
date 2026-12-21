@@ -387,7 +387,9 @@ func TestShiftPlan00142_ThePlanAndTheLogAreAppendOnlyForEveryRole(t *testing.T) 
 	// trigger runs. The events are fired now (the row has its child and its week is open, so they pass), so the
 	// guard itself is what answers.
 	aiExec(t, ctx, tx, `SET CONSTRAINTS ALL IMMEDIATE`)
-	opWant(t, opTry(t, ctx, tx, `TRUNCATE shift_log`), sqlstateRestrictViolation, "the owner's TRUNCATE of the log")
+	// 00144 (M17-20): leave_records and leave_steps key shift_log, so a plain TRUNCATE would be refused by the key
+	// check (0A000) before any trigger; CASCADE names shift_log first, so its own guard answers.
+	opWant(t, opTry(t, ctx, tx, `TRUNCATE shift_log CASCADE`), sqlstateRestrictViolation, "the owner's TRUNCATE ... CASCADE of the log")
 	opWant(t, opTry(t, ctx, tx, `TRUNCATE planned_shifts CASCADE`), sqlstateRestrictViolation, "the owner's TRUNCATE ... CASCADE of the plan")
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM planned_shifts WHERE tenant_id = $1 AND end_time = '17:00'`, w.tenant); n != 1 {
 		t.Errorf("%d plan rows after the refused changes, want the one row as written", n)
@@ -524,7 +526,9 @@ func TestShiftPlan00142_TheChecks(t *testing.T) {
 		unitWantConstraint(t, opTry(t, ctx, tx, slot, w.tenant, tpl, w.employee, c.offset, c.start, c.end, c.code),
 			sqlstateCheckViolation, c.constraint, "a slot with "+c.what)
 	}
-	for _, code := range []string{"weekly_off", "day_off", "annual", "unpaid", "sick", "maternity"} {
+	// 00144 (M17-20) narrows the codes to the two rest labels (shift_template_slots_off_code_is_a_rest_label); the four
+	// leave labels are TestLeave00144_ATemplateKeepsTheRestLabelsAlone's.
+	for _, code := range []string{"weekly_off", "day_off"} {
 		if err := opTry(t, ctx, tx, slot, w.tenant, tpl, w.employee, 6, nil, nil, code); err != nil {
 			t.Errorf("the control (a %s slot): %v", code, err)
 		}
@@ -1084,7 +1088,9 @@ func TestShiftPlan00142_TheDown(t *testing.T) {
 	if !slices.Equal(got, shiftPlanDownTables) {
 		t.Fatalf("PREMISE: downTables found %v in 00142's Down, want %v", got, shiftPlanDownTables)
 	}
-	lockForDowns(t, ctx, tx, shiftPlanDownTables)
+	// 00144 (M17-20) keys its leave tables to shift_log: its Down runs first (leaveDownFirst), so its tables are
+	// locked from the start too.
+	lockForDowns(t, ctx, tx, leaveWith(shiftPlanDownTables))
 	aiExec(t, ctx, tx, shiftPlanSetAsideSQL)
 
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
@@ -1110,6 +1116,7 @@ func TestShiftPlan00142_TheDown(t *testing.T) {
 		}
 	})
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		leaveDownFirst(t, ctx, sp)
 		opRunSection(t, ctx, sp, down, "00142 Down")
 		if n := opInt(t, ctx, sp, `SELECT count(*) FROM pg_class WHERE relname IN ('planned_shifts', 'shift_log', 'shift_templates', 'shift_template_slots')
 		                              AND relnamespace = 'public'::regnamespace`); n != 0 {
@@ -1119,8 +1126,8 @@ func TestShiftPlan00142_TheDown(t *testing.T) {
 		                              'shift_log_child_fits_its_parent', 'planned_shifts_carry_a_created_entry', 'shift_templates_stamp_the_deletion')`); n != 0 {
 			t.Fatalf("after 00142's Down %d of the six functions are still there", n)
 		}
-		if extra := strongTableLocksOutside(t, ctx, sp, shiftPlanDownTables); len(extra) > 0 {
-			t.Errorf("the Down took a strong lock on %v, outside the tables it names", extra)
+		if extra := strongTableLocksOutside(t, ctx, sp, leaveWith(shiftPlanDownTables)); len(extra) > 0 {
+			t.Errorf("the Down took a strong lock on %v, outside the tables it (and 00144's Down before it) names", extra)
 		}
 		opRunSection(t, ctx, sp, up, "00142 Up again")
 		if n := opInt(t, ctx, sp, `SELECT count(*) FROM pg_class WHERE relname IN ('planned_shifts', 'shift_log', 'shift_templates', 'shift_template_slots')
@@ -1137,7 +1144,7 @@ func TestShiftPlan00142_TheDown(t *testing.T) {
 func TestShiftPlan00142_TheUpRefusesWhatItCannotStandBeside(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, shiftPlanFile)
-	lockForDowns(t, ctx, tx, shiftPlanDownTables)
+	lockForDowns(t, ctx, tx, leaveWith(shiftPlanDownTables))
 	want := func(t *testing.T, err error, sentence, what string) {
 		t.Helper()
 		var pg *pgconn.PgError
@@ -1150,6 +1157,7 @@ func TestShiftPlan00142_TheUpRefusesWhatItCannotStandBeside(t *testing.T) {
 	})
 	aiExec(t, ctx, tx, shiftPlanSetAsideSQL)
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		leaveDownFirst(t, ctx, sp)
 		opRunSection(t, ctx, sp, down, "00142 Down")
 		for _, c := range []struct{ what, setup string }{
 			{"a role default of the actor", `ALTER ROLE tappa_app SET tappa.admin_actor = '00000000-0000-0000-0000-000000000001'`},

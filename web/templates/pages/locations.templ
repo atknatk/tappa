@@ -104,6 +104,9 @@ templ AdminLocations(v LocationsView) {
 								// M17-12: 00142's RESTRICT keys. Nothing was removed, and the sentence
 								// says why it stays: a shift plan and its log are kept whole.
 								<p>A shift plan names it, so nothing was removed. A venue or department with planned shifts or saved shift templates is kept, so the plan and its log stay whole.</p>
+							case "venue-in-leave", "department-in-leave":
+								// M17-20: 00144's RESTRICT keys. A leave record is never deleted.
+								<p>Someone's leave names it, so nothing was removed. A venue or department a leave record names is kept, so the leave history stays whole.</p>
 							case "not-permitted":
 								// 🔴 NOTHING IS WRONG WITH THE REQUEST OR THE ROW — the act is
 								// reserved. Saying "you cannot" without saying WHO can would leave
@@ -498,6 +501,8 @@ func problemVenueHeading(problem string) string {
 		return "It is in someone's history"
 	case "venue-in-shift-plan", "department-in-shift-plan":
 		return "It is in a shift plan"
+	case "venue-in-leave", "department-in-leave":
+		return "It is in someone's leave"
 	case "not-permitted":
 		return "That is an owner's to remove"
 	case "confirm-required", "confirm-stale":

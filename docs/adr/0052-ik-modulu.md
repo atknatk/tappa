@@ -1391,3 +1391,53 @@ değişmedi; uygulamanın keskinleştirdiği yerler (ayrıntı ve testler: plan 
    handler birimi aynı görünümle ve matrisle zaten açmıştır).
 4. **Günlük süzgeci okunamayınca 400 değildir:** okunamayan süzgeç bırakılır, sayfa yalnız onu adlandırır, öteki süzgeçler uygulanır
    (kartın adlandırılmış sapması).
+
+## M17-20 uygulama notu (2026-12-21)
+
+Uygulama: `db/migrations/00144_record_leave_in_one_model.sql`, testler `internal/db/leave_test.go`. Ç4 (izin tek model) ve Ç7'nin
+gövdesi değişmedi; şema şudur:
+
+| Tablo | Ne | Yazılabilen |
+|---|---|---|
+| `leave_records` | kişinin izin kaydı: tip (altı kod), tarih aralığı (≤ 366 gün), doğuş durumu (`planned`/`pending`/`approved`), köken (`shift_plan`/`work_hours`); plan kaydı tek gün, birimini ve plan girdisini adlandırır | yalnız INSERT (append-only, her rol) |
+| `leave_steps` | kaydın yaşam döngüsü: `submitted`, `approved`, `rejected` (gerekçe 1–1000, kırpılmış), `cancelled` (plan iptali girdisini adlandırır) | yalnız INSERT (append-only, her rol) |
+| `leave_types` | işletmenin altı tipi: onay gerekir mi, etkin mi; hastalık ve doğum izni tam/yarım ücretli gün sayısı | INSERT, değer sütunlarının UPDATE'i |
+| `hr_settings` | bölen (1–7), haftalık izin tavanı, yıllık varsayılan, rozet eşiği, tatil kredisi — varsayılanı yok (değerin tek kaynağı Go'nun Malta preset'i, M17-21/22) | INSERT, değer sütunlarının UPDATE'i |
+| `annual_leave_entitlements` | kişinin tarihli yıllık hakkı | INSERT; tek değişiklik silme (`deleted_by`; `deleted_at`'i tetikleyici basar) |
+| `public_holidays` | işletmenin resmi tatilleri; gün başına tek canlı tatil | INSERT; ad, tür, ücretli ve silme |
+
+Bir kaydın durumu doğuşu ve adımlarından türer (ret > iptal > onay > bekleme > doğuş); canlı kayıt reddedilmemiş ve iptal edilmemiş
+kayıttır. Her okuyucu bu şekli `NOT EXISTS (… leave_steps … step IN ('rejected','cancelled') …)` ile taşır ve LIMIT taşımaz
+(görünürlük Go'dadır); `TestLeave00144_EveryLeaveReadIsLiveAndUnlimited` tarar.
+
+**Kemerler.**
+
+| Kemer | Bağladığı | Ret |
+|---|---|---|
+| append-only (`*_no_mutation`, `*_no_truncate`) | her rol | 23001 |
+| yaşam döngüsü (`leave_steps_follow_the_lifecycle`, BEFORE INSERT, kişinin izin kilidi altında) | her rol | TL002 |
+| günde tek canlı kayıt (`leave_one_live_record_a_day`, ertelenmiş, kişinin izin kilidi altında) | her rol | TL001 |
+| plan girdisi uyar (`leave_plan_entry_fits`: ebeveyn, aynı yazar, aynı birim) | her rol | 23514, üç ad |
+| aktör (`leave_names_the_actor`; silmede değişen `deleted_by`) | `tappa_app` | 42501 |
+| öz satır (`leave_not_on_own_row`; ADR 0037 — bağlı yönetici kendi satırına gerçek izin yazmaz, kendi planlı etiketi ve planlı kaydın iptali serbest; sahip serbest) | `tappa_app` | 42501 |
+| Q90 (b): kip (`leave_approval_needs_head_office`), karar verici (`leave_decision_needs_head_office`, `leave_decision_needs_active_decider`), dört göz (`leave_decision_four_eyes`) | `tappa_app` | 23514 |
+| plan kilidi (`shift_plan_week_is_open`, INSERT anında ve commit'te — 00142/00143'ün adı ve SQLSTATE'i) | `tappa_app` | TS001 |
+
+Kişinin izin kilidi `pg_advisory_xact_lock(hashtextextended('leave:' || tenant || ':' || employee, 0))`'dır (`'leave:'` ad alanı;
+dokunuşun ve planın kilitlerinden ayrı). Dört gözde yazar kaydı beklemeye koyandır (`pending` doğuşta doğuşun yazarı, aksi halde
+`submitted` adımınınki); sahibin dar istisnası (başka sahip ya da etkin merkez yönetici yoksa kendi kaydına karar verir) 00134'ün
+biçimidir: sahiplerin satırları `FOR SHARE` alınır, küme yalnız kaydın kendi işletmesinin bağlamında okunur, kişinin bağlı girişi
+sayılmaz.
+
+**Görünürlük.** Operatör, holding, `/v1` (sandbox dahil), akış ve tap yolu izin okumaz (`TestLeave00144_TheClosedSurfacesNameNoLeave`).
+`tappa_readonly`/`tappa_readwrite` iki kayıt tablosundan geri alınır (izin tipi sağlık verisine yakındır, GDPR md. 9); öteki dört
+tablo okunur kalır. `shift_template_slots.off_code` iki dinlenme etiketine daraltıldı: şablon hastalık ya da doğum izni dondurmaz.
+
+**Log kuralı.** Ret gerekçesi ve kişinin izin tipi loglanmaz ve `audit_log` `detail`'ine girmez (K6'nın uzantısı; yazarı M17-22).
+
+**Adlandırılmış bedeller.** (1) Kayıt kemeri kişinin satırını `FOR SHARE` okur ve commit'e dek tutar: aynı kişinin aktivasyon
+`UPDATE employees`'i bekler, dokunuşun anahtar kontrolü (`FOR KEY SHARE`) beklemez (ölçüm `TestLeave00144_ALeaveWriteHoldsThePersonRowUntilItsCommit`).
+(2) Up boyunca altı ebeveyn (`tenants`, `employees`, `locations`, `departments`, `admin_users`, `shift_log`) SHARE ROW EXCLUSIVE
+tutulur. (3) TL001 REPEATABLE READ altında sınırlıdır: ürün yazarları READ COMMITTED koşar. (4) ADR 0048'in `scoped-access.sql`'i iki
+tablo için kalıcı istisna ister — kullanıcının adımı (deploy/README "M17-20"). (5) `TRUNCATE` kapanışı ~60 ilişkidir (66 sınırına karşı;
+`m1720ClosureBound`).

@@ -295,7 +295,15 @@ SELECT line FROM (
 // shift_templates (SELECT every column, INSERT six, UPDATE (deleted_by) alone -- deleted_at is the trigger's) and
 // shift_template_slots (SELECT every column, INSERT every column but id); five INVOKER trigger functions (execute=-
 // each: the actor, the plan lock, the child's fit, the created entry, the template's deletion stamp) and
-// tappa_local_day_start (INVOKER, STABLE, reads no table; execute=tappa_app, whose lock trigger calls it); no other role
+// tappa_local_day_start (INVOKER, STABLE, reads no table; execute=tappa_app, whose lock trigger calls it); no other role;
+// 00144 -- M17-20 -- adds the six leave tables (the RLS five each): leave_records and leave_steps (append-only for every
+// role: tappa_app SELECT every column, INSERT every column but id and created_at, no UPDATE, DELETE or TRUNCATE),
+// leave_types and hr_settings (configuration: SELECT and INSERT every column, UPDATE of the values -- never the key),
+// annual_leave_entitlements (SELECT every column, INSERT five, UPDATE (deleted_by) alone) and public_holidays (SELECT
+// every column, INSERT six, UPDATE (name, kind, paid, deleted_by)) -- deleted_at is a trigger's on both; ten INVOKER
+// trigger functions (execute=- each: the actor, the lifecycle, one live record a day, the plan entry's fit, the plan
+// lock, the two writer belts, the entitlement's deletion stamp and own-row belt, the holiday's day); no other role;
+// the ops roles (tappa_readonly, tappa_readwrite) are not read here -- 00144 takes the two leave tables from them
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -365,6 +373,9 @@ column admin_users tappa_identitydefiner SELECT id,tenant_id,email,password_hash
 column admin_users tappa_identitydefiner UPDATE email,password_hash,status,last_login_at,identity_id,linked_via,linked_at,unlinked_at
 column admin_users tappa_opdefiner SELECT tenant_id,email,status
 column admin_users tappa_resolver SELECT id,tenant_id,email,password_hash,role,status,created_at,identity_id,unlinked_at
+column annual_leave_entitlements tappa_app INSERT tenant_id,employee_id,days,effective_from,created_by
+column annual_leave_entitlements tappa_app SELECT id,tenant_id,employee_id,days,effective_from,created_by,created_at,deleted_by,deleted_at
+column annual_leave_entitlements tappa_app UPDATE deleted_by
 column api_idempotency tappa_app INSERT tenant_id,key_id,idem_key,request_hash,grant_id
 column api_idempotency tappa_app SELECT tenant_id,key_id,idem_key,request_hash,status,result_ref,created_at,grant_id
 column api_idempotency tappa_app UPDATE status,result_ref
@@ -417,8 +428,18 @@ column holding_members tappa_opdefiner UPDATE left_at
 column holdings tappa_holdingdefiner SELECT id,name
 column holdings tappa_opdefiner INSERT name
 column holdings tappa_opdefiner SELECT id,name,created_at
+column hr_settings tappa_app INSERT tenant_id,leave_divisor,weekly_off_cap,annual_default_days,badge_amber_days,holiday_credit
+column hr_settings tappa_app SELECT tenant_id,leave_divisor,weekly_off_cap,annual_default_days,badge_amber_days,holiday_credit
+column hr_settings tappa_app UPDATE leave_divisor,weekly_off_cap,annual_default_days,badge_amber_days,holiday_credit
 column invite_requests tappa_app INSERT tenant_id,employee_id
 column invite_requests tappa_app UPDATE lease_until,attempts
+column leave_records tappa_app INSERT tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by
+column leave_records tappa_app SELECT id,tenant_id,employee_id,type_code,start_date,end_date,born_status,origin,location_id,department_id,plan_entry_id,created_by,created_at
+column leave_steps tappa_app INSERT tenant_id,record_id,step,reason,plan_entry_id,created_by
+column leave_steps tappa_app SELECT id,tenant_id,record_id,step,reason,plan_entry_id,created_by,created_at
+column leave_types tappa_app INSERT tenant_id,code,requires_approval,active,full_pay_days,half_pay_days
+column leave_types tappa_app SELECT tenant_id,code,requires_approval,active,full_pay_days,half_pay_days
+column leave_types tappa_app UPDATE requires_approval,active,full_pay_days,half_pay_days
 column legal_documents tappa_app SELECT id,slug,body,published_at
 column legal_documents tappa_opdefiner INSERT slug,body,published_by
 column legal_documents tappa_opdefiner SELECT id,slug,body,published_at,published_by
@@ -467,6 +488,9 @@ column platform_sessions tappa_opdefiner UPDATE last_used_at,revoked_at
 column positions tappa_app INSERT tenant_id,name,is_active
 column positions tappa_app SELECT id,tenant_id,name,is_active,created_at
 column positions tappa_app UPDATE name,is_active
+column public_holidays tappa_app INSERT tenant_id,holiday_date,name,kind,paid,created_by
+column public_holidays tappa_app SELECT id,tenant_id,holiday_date,name,kind,paid,created_by,created_at,deleted_by,deleted_at
+column public_holidays tappa_app UPDATE name,kind,paid,deleted_by
 column punch_claim_decisions tappa_app INSERT tenant_id,claim_id,outcome,decided_by,approved_at,transaction_id,note
 column punch_claim_decisions tappa_app SELECT id,tenant_id,claim_id,outcome,decided_by,approved_at,transaction_id,note,created_at
 column punch_claims tappa_app INSERT tenant_id,employee_id,anchor_transaction_id,kind,claimed_at,prefilled_at
@@ -536,6 +560,8 @@ function admin_user_scopes_take_the_generation() owner=tappa_owner definer=false
 function admin_users_scope_mode_follows_role() owner=tappa_owner definer=false execute=-
 function admin_users_guard_identity_credentials() owner=tappa_owner definer=false execute=-
 function admin_users_widening_needs_an_owner() owner=tappa_owner definer=false execute=-
+function annual_leave_entitlements_not_on_own_row() owner=tappa_owner definer=false execute=-
+function annual_leave_entitlements_stamp_the_deletion() owner=tappa_owner definer=false execute=-
 function api_keys_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_devices_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_request_nonces_consumption_is_one_way() owner=tappa_owner definer=false execute=-
@@ -591,6 +617,13 @@ function identity_switch_session(text,uuid,text) owner=tappa_identitydefiner def
 function identity_unlink_backfilled(text,uuid) owner=tappa_identitydefiner definer=true execute=tappa_app,tappa_identitydefiner
 function identity_verify_email(text,text) owner=tappa_identitydefiner definer=true execute=tappa_app,tappa_identitydefiner
 function identity_withdraw_reset(text) owner=tappa_identitydefiner definer=true execute=tappa_app,tappa_identitydefiner
+function leave_names_the_actor() owner=tappa_owner definer=false execute=-
+function leave_one_live_record_a_day() owner=tappa_owner definer=false execute=-
+function leave_plan_entry_fits() owner=tappa_owner definer=false execute=-
+function leave_plan_week_is_open() owner=tappa_owner definer=false execute=-
+function leave_records_writer_may_decide() owner=tappa_owner definer=false execute=-
+function leave_steps_follow_the_lifecycle() owner=tappa_owner definer=false execute=-
+function leave_steps_writer_may_decide() owner=tappa_owner definer=false execute=-
 function live_qr_displays_state_is_one_way() owner=tappa_owner definer=false execute=-
 function oauth_clients_disabling_is_one_way() owner=tappa_owner definer=false execute=-
 function oauth_codes_spending_is_one_way() owner=tappa_owner definer=false execute=-
@@ -625,6 +658,7 @@ function op_set_oauth_client_redirects(text,uuid,text[]) owner=tappa_opdefiner d
 function op_suspend_tenant(text,uuid,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_touch_session(text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function planned_shifts_carry_a_created_entry() owner=tappa_owner definer=false execute=-
+function public_holidays_keep_their_day() owner=tappa_owner definer=false execute=-
 function punch_feed() owner=tappa_feedwriter definer=true execute=tappa_feedwriter
 function resolve_admin_by_email(citext) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
 function resolve_admin_invite_by_token_hash(text) owner=tappa_resolver definer=true execute=tappa_app,tappa_resolver
@@ -687,6 +721,7 @@ rel admin_signup_claims r owner=tappa_owner rls=enable,force
 rel admin_sessions r owner=tappa_owner rls=enable,force
 rel admin_user_scopes r owner=tappa_owner rls=enable,force
 rel admin_users r owner=tappa_owner rls=enable,force
+rel annual_leave_entitlements r owner=tappa_owner rls=enable,force
 rel api_idempotency r owner=tappa_owner rls=enable,force
 rel api_keys r owner=tappa_owner rls=enable,force
 rel app_devices r owner=tappa_owner rls=enable,force
@@ -705,7 +740,11 @@ rel feed_counters r owner=tappa_owner rls=enable,force
 rel goose_db_version r owner=tappa_owner rls=no-enable,no-force
 rel holding_members r owner=tappa_owner rls=enable,force
 rel holdings r owner=tappa_owner rls=enable,force
+rel hr_settings r owner=tappa_owner rls=enable,force
 rel invite_requests r owner=tappa_owner rls=enable,force
+rel leave_records r owner=tappa_owner rls=enable,force
+rel leave_steps r owner=tappa_owner rls=enable,force
+rel leave_types r owner=tappa_owner rls=enable,force
 rel legal_documents r owner=tappa_owner rls=enable,force
 rel live_qr_displays r owner=tappa_owner rls=enable,force
 rel locations r owner=tappa_owner rls=enable,force
@@ -723,6 +762,7 @@ rel policies r owner=tappa_owner rls=enable,force
 rel policy_attachments r owner=tappa_owner rls=enable,force
 rel policy_versions r owner=tappa_owner rls=enable,force
 rel positions r owner=tappa_owner rls=enable,force
+rel public_holidays r owner=tappa_owner rls=enable,force
 rel punch_claim_decisions r owner=tappa_owner rls=enable,force
 rel punch_claims r owner=tappa_owner rls=enable,force
 rel punch_events r owner=tappa_owner rls=enable,force

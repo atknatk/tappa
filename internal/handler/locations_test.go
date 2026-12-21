@@ -3234,6 +3234,54 @@ func TestVenueRemoval_AUnitInAShiftPlanIsItsOwnSentence(t *testing.T) {
 	}
 }
 
+// TestVenueRemoval_AUnitInALeaveRecordIsItsOwnSentence (M17-20): the domain refusing a removal because a person's
+// leave record names the venue or the department (00144's ON DELETE RESTRICT keys) answers a sentence of its own --
+// not a 500, not the race's, not the shift plan's.
+func TestVenueRemoval_AUnitInALeaveRecordIsItsOwnSentence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		action string
+		err    error
+		word   string
+	}{
+		{"a venue in a leave record", venueDeleteHref, tenant.ErrVenueInLeave, "venue-in-leave"},
+		{"a department in a leave record", departmentDeleteHref, tenant.ErrDepartmentInLeave, "department-in-leave"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := twoVenues()
+			id, param := f.firstVenueID(), "venue"
+			if tc.action == departmentDeleteHref {
+				id, param = f.firstDepartmentID(), "department"
+			}
+			f.refs = map[uuid.UUID]tenant.References{id: {}} // the screen's count does not read leave
+			f.deleteErr = tc.err
+			b := venueBrowser(t, f)
+			armed := htmlOf(t, b.do(http.MethodGet, locationsHref+"?"+param+"="+id.String()+"&confirm=remove", nil))
+			token := confirmTokenFrom(t, armed)
+			rec := b.do(http.MethodPost, tc.action, url.Values{"id": {id.String()}, confirmField: {token}})
+			if rec.Code == http.StatusInternalServerError {
+				t.Fatal("a unit in a leave record answered 500")
+			}
+			loc := rec.Header().Get("Location")
+			if !strings.Contains(loc, "problem="+tc.word) {
+				t.Fatalf("redirected to %q, want the %s word", loc, tc.word)
+			}
+			body := htmlOf(t, b.do(http.MethodGet, loc, nil))
+			if !strings.Contains(body, "Someone&#39;s leave names it, so nothing was removed") &&
+				!strings.Contains(body, "Someone's leave names it, so nothing was removed") {
+				t.Errorf("the page does not say a leave record keeps the row:\n%s", body)
+			}
+			if !strings.Contains(body, "It is in someone&#39;s leave") && !strings.Contains(body, "It is in someone's leave") {
+				t.Errorf("the page does not carry the leave heading:\n%s", body)
+			}
+			if strings.Contains(body, "no longer empty") || strings.Contains(body, "A shift plan names it") ||
+				strings.Contains(body, "placement history") {
+				t.Error("the page tells another refusal's story for a unit in a leave record")
+			}
+		})
+	}
+}
+
 // TestVenueRemoval_AForeignIdIsRefused (§4.5). The sentence is TRUE here: the domain
 // really did look, and really found nothing in this business.
 func TestVenueRemoval_AForeignIdIsRefused(t *testing.T) {

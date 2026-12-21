@@ -72,7 +72,8 @@ import (
 // The shift plan's four tables (00142, M17-12) have theirs in shiftplan_test.go
 // (TestRLS_ShiftPlan_TenantIsolation): filterless, one case per table, each with a positive control (A reads
 // its own row), a no-context read (0 rows), the owner-side premise that both tenants' rows exist, and the
-// WITH CHECK (an insert naming B's tenant from A's context is 42501).
+// WITH CHECK (an insert naming B's tenant from A's context is 42501). The six leave tables (00144, M17-20) have
+// theirs in leave_test.go (TestRLS_Leave_TenantIsolation), in the same shape.
 
 // ---------------------------------------------------------------- pools -----
 
