@@ -122,6 +122,14 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       (uyuşmayan çift satır yazmaz). Bütün tarihler yazmadan önce denetlenir; UPDATE/DELETE yok. Canlı okumalar
                       (birim × hafta, kişi × gün) `db/queries/shifts.sql`'dedir. Panel ucu `internal/handler/shiftwrite.go`
                       (kapsamlı sınıf, askıda reddedilir).
+                      Kopya ve şablon (M17-15) `bulk.go`/`templates.go`'dadır: kopya ve uygulama tek işlemde, tek ebeveyn altında kişi
+                      × içerik grubu başına replace-day'in kendi adımlarını (`planDays`, `writeDays`; etiket kolu dahil, aynı kapı ve
+                      sıra) koşar; tek ihlal bütün işlemi düşürür (tek kısmi başarı `skip` kipidir), kişi kontrolleri (yok, arşivli,
+                      istihdam dışı) ret değil `skipped`'dir. Kaynağın etiketi yalnız tam görünümdeki kişininkidir (`leave.FullView`);
+                      `UnitLabels` kendi kapsamını taşımaz, başka okuyucu onu yeniden kullanmaz. Plan ve günlük append-only;
+                      yukarıdaki "UPDATE/DELETE yok" replace-day'indir, paketin tek UPDATE'i şablonun yumuşak silmesidir
+                      (`DeleteShiftTemplate`, `deleted_by`, 00142; `queries_test.go`'da adlandırılmış istisna). Şablonun adı audit
+                      `detail`'ine girmez. Panel ucu `internal/handler/shiftbulk.go`.
                       Shifts sayfasının okumaları (M17-16) `grid.go`: seçicinin birimleri (görünüm sorgunun içinde), birimin
                       haftası — satırlar Pazartesi'deki tarihli birim ∩ istihdam penceresi + o birimde canlı satırı olan
                       ziyaretçiler; Fixed sütunu `UnitShare.Fixed`'dir (birimin payı, `Allocation.Budget` değil) —, etiket
@@ -645,6 +653,12 @@ başlayan bir test durumu olmalı.
   `leave_checked_in_its_own_business` ile reddeder (TL001 RLS'e bağlı her rolde, plan kilidinin commit ikizi `tappa_app`'te;
   RLS'i aşan rol denetlenmez). Kemerler kişinin `employees` satırını commit'e dek `FOR SHARE` tutar: aynı kişinin aktivasyonu
   bekler, dokunuş beklemez.
+- Birden çok kişiye yazan bir işlem önce bütün `'shift-plan:'` anahtarlarını, sonra bütün `'leave:'` anahtarlarını alır, her
+  biri kişi uuid'inin bayt sırasıyla; replace-day bunun tek kişilik hâlidir, M17-22'nin yazarları (`Decide` dahil) yalnız
+  `'leave:'` alır, aynı sırayla — hiçbir yazar `'leave:'` tutarken `'shift-plan:'` beklemez
+  (`internal/domain/leave/bulk_lock_db_test.go`). N kişilik yazma 2N advisory kilidi tutar; kilit tablosu paylaşılır
+  (`max_locks_per_transaction × (max_connections + max_prepared_transactions)`) ve dolarsa 53200 döner: bu yazma bütünüyle
+  düşer, eşzamanlı başka işlemler de düşebilir (M17-15 kart madde 16).
 - Zaman: DB'de her şey `timestamptz`, **UTC**. Yerel saate çevirme sadece render
   katmanında. Gece vardiyası bug'larının kaynağı budur.
 - Para/saat hesabı `float` ile yapılmaz.
