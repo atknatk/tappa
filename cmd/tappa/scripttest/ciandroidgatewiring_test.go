@@ -2,8 +2,9 @@ package scripttest
 
 // ciandroidgatewiring_test.go -- ci.yml's side of the Android change gate (CI efficiency P2, 2026-12-21). The
 // script's verdict is tested in ciandroidgate_test.go; this pins what makes the verdict matter: the one gate step
-// right after the full-history checkout, the inputs it is handed, every later step of the job behind it, and the
-// Go cache's save step naming the same integration branch the gate names.
+// right after the full-history checkout, the inputs it is handed and every later step of the job behind it -- and,
+// beside it, the Go cache's save step: every branch's push run saves (a feature branch cannot read the integration
+// branch's cache, so a branch that did not save would never be warm), except a cancelled run and an exact hit.
 
 import (
 	"os"
@@ -14,8 +15,7 @@ import (
 	"testing"
 )
 
-// ciIntegrationBranch is the integration branch: the gate never skips on it, and the Go cache is saved only from
-// it and main.
+// ciIntegrationBranch is the integration branch: the gate never skips on it.
 const ciIntegrationBranch = "claude/ecstatic-goodall-u9wq6y"
 
 var (
@@ -137,18 +137,18 @@ func androidGateWiringFaults(ciYML string) []string {
 			save = st
 		}
 	}
-	ifs := ciStepValues(save, 8, "if")
-	if len(ifs) != 1 || !strings.Contains(ifs[0], "github.event_name == 'push'") ||
-		!strings.Contains(ifs[0], "(github.ref_name == 'main' || github.ref_name == '"+ciIntegrationBranch+"')") ||
-		strings.Count(ifs[0], "||") != 1 {
-		faults = append(faults, "the Go cache's save step is not limited to the pushes of main and the integration branch (its if: is "+strings.Join(ifs, "|")+")")
+	const saveIf = "${{ !cancelled() && steps.gocache-restore.outputs.cache-hit != 'true' && github.event_name == 'push' }}"
+	if ifs := ciStepValues(save, 8, "if"); len(ifs) != 1 || ifs[0] != saveIf {
+		faults = append(faults, "the Go cache's save step's if: is "+strings.Join(ifs, "|")+", want "+saveIf+
+			" (every branch's push run, red ones included; not a cancelled run, not an exact hit)")
 	}
 	return faults
 }
 
 // TestCIAndroidGate_TheWorkflowWiresItIn: ci.yml as it stands has no fault, and each way the wiring can drift --
 // a step before the gate, an input taken from the wrong field or a wrong branch, a later step out from behind the
-// gate or round it with `||`, a save step that saves for every branch -- is named. The MUTATIONS are ci.yml's own
+// gate or round it with `||`, a save step that skips some branches, red or pull request runs, or saves on a
+// cancelled run or an exact hit -- is named. The MUTATIONS are ci.yml's own
 // text with one change each, so a fault the reader cannot see fails the mutation, not only the real file.
 func TestCIAndroidGate_TheWorkflowWiresItIn(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(repoRoot, ".github/workflows/ci.yml"))
@@ -168,8 +168,11 @@ func TestCIAndroidGate_TheWorkflowWiresItIn(t *testing.T) {
 		{"a later step out from behind the gate", "        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}\n        working-directory: android\n", "        if: ${{ !cancelled() }}\n        working-directory: android\n"},
 		{"a later step round the gate", "        if: ${{ steps.gate.outputs.run == 'true' }}\n        working-directory: mobile/android\n", "        if: ${{ steps.gate.outputs.run == 'true' || always() }}\n        working-directory: mobile/android\n"},
 		{"the gate behind a condition", "        id: gate\n", "        id: gate\n        if: ${{ github.event_name == 'push' }}\n"},
-		{"a save for every branch", " && github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == '" + ciIntegrationBranch + "') }}", " }}"},
-		{"a save from another integration branch", "github.ref_name == '" + ciIntegrationBranch + "') }}", "github.ref_name == 'claude/other') }}"},
+		{"a save limited to some branches", "github.event_name == 'push' }}", "github.event_name == 'push' && github.ref_name == 'main' }}"},
+		{"a save only on green runs", "if: ${{ !cancelled() && steps.gocache-restore", "if: ${{ success() && steps.gocache-restore"},
+		{"a save on a cancelled run", "if: ${{ !cancelled() && steps.gocache-restore", "if: ${{ always() && steps.gocache-restore"},
+		{"a save over an exact hit", "!cancelled() && steps.gocache-restore.outputs.cache-hit != 'true' && ", "!cancelled() && "},
+		{"a save from pull request runs", " && github.event_name == 'push' }}", " }}"},
 	} {
 		if strings.Count(ci, m.old) != 1 {
 			t.Errorf("MUTATION %s: its text is in ci.yml %d times, want once", m.name, strings.Count(ci, m.old))
