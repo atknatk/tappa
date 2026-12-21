@@ -4494,9 +4494,12 @@ vardiya günlüğü.
 >     webhook ve akış tetikleyicileri (00067, 00112; izinden önce), holding ve operatör yüzeyleri izin okumaz — ADR 0052'nin pozitif
 >     listesi (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`, `internal/db/leave_test.go`) bunu tablo, paket ve tür adıyla
 >     sınar. Log ve `audit_log` `detail`'i tip ve gerekçe taşımaz (M17-22). M17'de çalışanın izne dair yüzeyi yoktur (Q72).
->     **Adlandırılmış boşluk:** pozitif liste etiketi `shifts.LabelKind` / `shiftLabelWords` / `shifts.Grid` üzerinden dolaylı alan
->     kodu görmez (bugün yalnız panel handler'ları ve `internal/domain/shifts`); bu üç adın listeye eklenmesi ayrı bir sertleştirme
->     işidir, bu değişikliğin kapsamı dışında.
+>     **Taramanın bulduğu boşluk kapandı:** pozitif liste etiketi izin adını hiç anmadan — `shifts.LabelKind`, `shiftLabelWords` /
+>     `shareLabelWords`, `shifts.Grid*` ya da `internal/domain/shifts` importu üzerinden — alan kodu görmüyordu. Bu adlar panelin
+>     (`internal/handler/shift*.go`, `internal/domain/shifts`) olduğu için izin listesine girmez; yalnız kapalı alanlarda
+>     (`leaveNeverHere`: tap, uygulama, `/v1`, webhook, operatör, holding …) reddedilir (`leaveLabelName`). Kontrol aynen (gerçek ağaç
+>     sıfır bulgu); anti-vacuity adların Shifts handler'larında eşleştiğini ölçer; mutasyon seti tap, `/v1`, webhook, operatör ve
+>     uygulamaya birer ekim yapar (`TestLeave00144_TheAllowListCatchesTheShapesTheCardNames`).
 > 17. **Devirler.**
 >     - **M17-36'ya:** `wrapText`, `fitRow`, `drawRow` ve yazı tipi kaydı bugün `internal/handler/shiftspdf.go`'dadır; kişi PDF'inden
 >       önce `internal/pdf`'e (genel tablo düzeni) taşınır. Yazıcıda görsel/logo desteği yoktur. Latin dışı adların `.notdef` bedeli
