@@ -1655,6 +1655,32 @@ WHERE a.tenant_id = @tenant_id
   AND a.effective_from <= @as_of::date
 ORDER BY a.employee_id, a.effective_from, a.created_at, a.id;
 
+-- name: ListPersonUnitAssignments :many
+-- EVERY row of ONE person's unit history, unfiltered by day (M17-22; M17-20's "bir kaydın görünümü", second round D1,
+-- fourth round O2): a leave record's view resolves the home unit of each Monday of the record in memory, from this one
+-- read. No as_of predicate, on purpose: a record whose days all precede the person's first row would read an empty set
+-- through ListPersonUnitAssignmentsUpTo, the person would look row-less and the earliest-row rule would never apply.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+-- employee_unit_assignments_tenant_employee_from_idx.
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = @tenant_id
+  AND a.employee_id = @employee_id
+ORDER BY a.effective_from, a.created_at, a.id;
+
+-- name: ListUnitAssignmentsOfPeople :many
+-- ListPersonUnitAssignments for several people in one read (M17-22; a grid week, a plan log day -- M17-23): every row
+-- of every person of @employee_ids, unfiltered by day, for the same in-memory resolution.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+-- employee_unit_assignments_tenant_employee_from_idx.
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = @tenant_id
+  AND a.employee_id = ANY (@employee_ids::uuid[])
+ORDER BY a.employee_id, a.effective_from, a.created_at, a.id;
+
 -- name: ListPersonUnitAssignmentsUpTo :many
 -- ListEmployeeUnitAssignmentsUpTo for ONE person (M17-04): the rows a punch write's scope check hands to the same
 -- resolver (internal/domain/tenant ResolveUnits -> workweek.Resolve) -- the rule is still written once; only the

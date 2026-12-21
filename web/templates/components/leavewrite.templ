@@ -1,0 +1,34 @@
+package components
+
+// LeaveWriteView is the answer to a leave press (M17-22): mark, confirm, cancel or a decision. The HTMX fragment the
+// day modal (M17-35) and the pending block (M17-25) swap in; Phase C has no screen that sends it. Done is the success
+// sentence, or Problem the one sentence that says why nothing was written. A decision's records that did not go
+// through are listed with their sentence; ids only, never the type or a reason.
+type LeaveWriteView struct {
+	Done    string
+	Problem string
+	Failed  []LeaveWriteFailure
+}
+
+// LeaveWriteFailure is one record of a decision that did not go through.
+type LeaveWriteFailure struct {
+	ID       string
+	Sentence string
+}
+
+templ LeaveWriteResult(v LeaveWriteView) {
+	if v.Problem != "" {
+		<p id="leave-write-result" class="text-sm text-tomato" role="alert">{ v.Problem }</p>
+	} else {
+		<div id="leave-write-result" class="text-sm text-ink" data-leave-saved="true">
+			<p>{ v.Done }</p>
+			if len(v.Failed) > 0 {
+				<ul class="mt-1 list-disc pl-5 text-tomato">
+					for _, f := range v.Failed {
+						<li data-leave-failed={ f.ID }>{ f.Sentence }</li>
+					}
+				</ul>
+			}
+		</div>
+	}
+}

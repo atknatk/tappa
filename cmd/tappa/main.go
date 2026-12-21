@@ -51,6 +51,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/billing"
 	"github.com/atknatk/tappa/internal/domain/checkin"
 	"github.com/atknatk/tappa/internal/domain/claim"
+	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/legal"
 	"github.com/atknatk/tappa/internal/domain/manual"
@@ -966,6 +967,12 @@ func run() error {
 		return err
 	}
 	panelOptions = append(panelOptions, handler.ShiftPlan(shiftPlan))
+	// LEAVE'S WRITE PATH (M17-22, ADR 0052 Ç4): mark, confirm, cancel and decide, in one model.
+	leaveWrites, err := leave.New(data, trail)
+	if err != nil {
+		return err
+	}
+	panelOptions = append(panelOptions, handler.LeaveWrites(leaveWrites))
 	// THE SHIFTS PAGE (M17-16): the same service's reads, and the members' column preferences. No label reader yet:
 	// labels are leave records (Ç4) and M17-23 binds shifts.WithLabels.
 	panelOptions = append(panelOptions, handler.ShiftGrid(shiftPlan), handler.PanelColumns(panelPrefs))

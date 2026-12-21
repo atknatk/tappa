@@ -1,0 +1,186 @@
+-- leave.sql -- the leave write path and its live reads (M17-22; docs/plan/m17-ik.md M17-22, ADR 0052 "M17-20 uygulama
+-- notu"; migration 00144).
+--
+-- THE LIVE SHAPE (M17-20's one form, TestLeave00144_EveryLeaveReadIsLiveAndUnlimited reads this file): a record is live
+-- while no 'rejected' or 'cancelled' step names it. Every statement here that reads leave_records carries NOT EXISTS
+-- (SELECT 1 FROM leave_steps AS x WHERE ... x.step IN ('rejected', 'cancelled') AND x.record_id = r.id), but the one
+-- lookup by id (GetLeaveRecord), which must find a record that is no longer live to say so -- it is listed by name in
+-- that test's exceptions. The current state is derived from the birth and the submitted / approved steps, never read
+-- from born_status alone.
+--
+-- NO LIMIT ANYWHERE (M17-20's "Bedel"): a record's visibility is decided in Go (internal/domain/leave view.go), so no
+-- reader limits its rows before that filter. The lists are naturally bounded: one person's history, one week's people.
+--
+-- TENANT SCOPE (CLAUDE.md §4.5, belt and braces): every statement carries its own tenant_id predicate and every join
+-- restates it, although RLS is on. No unit filter: the view is Go's (M17-20's definition).
+--
+-- NOTHING HERE UPDATES OR DELETES A LEAVE ROW: the record and its steps are append-only for every role (00144). The two
+-- configuration tables are only INSERTed, ON CONFLICT DO NOTHING (the materialiser).
+
+-- name: LockLeavePerson :one
+-- THE PERSON'S LEAVE LOCK, and the facts the write checks about them, in one statement (shifts.sql's LockPlanPerson
+-- shape): a person not on this business's roster returns NO ROW and takes no lock. The employees row is read with a
+-- plain SELECT -- no FOR SHARE or FOR UPDATE (M17-22 step 4, third eye D4): 00144's belts take the row FOR SHARE at the
+-- INSERT, and only they.
+--
+-- THE KEY IS NAMESPACED ('leave:'), the one 00144's belts take again: a leave write never waits behind a tap (the tap's
+-- person lock is unprefixed) nor a tap behind a leave write, and a plan write takes 'shift-plan:' before it.
+-- The profile venue answers one question: may the actor read the person (ActEmployeeRead, M17-14's rule)?
+SELECT e.status,
+       e.location_id,
+       e.hire_date,
+       e.termination_date,
+       e.employment_type,
+       e.admin_user_id,
+       (pg_advisory_xact_lock(hashtextextended('leave:' || e.tenant_id::text || ':' || e.id::text, 0)) IS NULL)::boolean AS unlocked
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @employee_id;
+
+-- name: GetLeaveRecord :one
+-- ONE RECORD BY ID, live or not -- the lookup of Confirm, Cancel and Decide (M17-22 choice 1). It must find a record
+-- that is no longer live (a second cancellation is told so), so it is the one statement here without the liveness
+-- anti-join (TestLeave00144_EveryLeaveReadIsLiveAndUnlimited's named exception). The state is the four step flags;
+-- submitted_by is the actor who put a planned record to pending (Q90 (b)'s "writer", fourth round O1). No unit filter:
+-- the caller decides the view in Go, and an out-of-view record answers exactly as one that does not exist.
+SELECT r.id,
+       r.employee_id,
+       r.type_code,
+       r.start_date,
+       r.end_date,
+       r.born_status,
+       r.origin,
+       r.created_by,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'submitted')::boolean AS submitted,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'approved')::boolean AS approved,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'rejected')::boolean AS rejected,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'cancelled')::boolean AS cancelled,
+       sub.created_by AS submitted_by
+FROM leave_records r
+-- One submitted step at most (00144's unique key on (tenant_id, record_id, step)).
+LEFT JOIN leave_steps sub ON sub.tenant_id = r.tenant_id AND sub.record_id = r.id AND sub.step = 'submitted'
+WHERE r.tenant_id = @tenant_id
+  AND r.id = @id;
+
+-- name: ListLivePersonLeave :many
+-- ONE PERSON'S LIVE RECORDS overlapping [@from_day, @through_day] (both inclusive), with the derived state: the write's
+-- overlap check, its gates' counters (the year, the maternity episodes, the week) and the person reader. Rides
+-- leave_records_tenant_employee_start_idx. The bounds are bare parameters (CLAUDE.md §6).
+SELECT r.id,
+       r.type_code,
+       r.start_date,
+       r.end_date,
+       r.born_status,
+       r.origin,
+       r.location_id,
+       r.department_id,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'submitted')::boolean AS submitted,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'approved')::boolean AS approved
+FROM leave_records r
+WHERE r.tenant_id = @tenant_id
+  AND r.employee_id = @employee_id
+  AND r.start_date <= @through_day::date
+  AND r.end_date >= @from_day::date
+  AND NOT EXISTS (SELECT 1 FROM leave_steps AS x WHERE x.tenant_id = r.tenant_id AND x.step IN ('rejected', 'cancelled') AND x.record_id = r.id)
+ORDER BY r.start_date, r.id;
+
+-- name: ListLivePeopleLeave :many
+-- ListLivePersonLeave for several people at once (a grid week, a plan log day; M17-23 reads it): the live records of
+-- every person of @employee_ids overlapping [@from_day, @through_day]. The caller filters them by the view in Go,
+-- after one read of the same people's unit rows (ListUnitAssignmentsOfPeople).
+SELECT r.id,
+       r.employee_id,
+       r.type_code,
+       r.start_date,
+       r.end_date,
+       r.born_status,
+       r.origin,
+       r.location_id,
+       r.department_id,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'submitted')::boolean AS submitted,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'approved')::boolean AS approved
+FROM leave_records r
+WHERE r.tenant_id = @tenant_id
+  AND r.employee_id = ANY (@employee_ids::uuid[])
+  AND r.start_date <= @through_day::date
+  AND r.end_date >= @from_day::date
+  AND NOT EXISTS (SELECT 1 FROM leave_steps AS x WHERE x.tenant_id = r.tenant_id AND x.step IN ('rejected', 'cancelled') AND x.record_id = r.id)
+ORDER BY r.employee_id, r.start_date, r.id;
+
+-- name: ListLeavePunches :many
+-- THE PERSON'S PUNCHES THAT A LEAVE DAY READS, over [@from_at, @until_at) of occurred_at (M17-22 step 7 and choice 8;
+-- rides transactions_tenant_employee_occurred_idx, 00005). Each row's day is the caller's (tenant.PunchDay: the
+-- business day's date when business_day_start is set, else the local date of occurred_at, in the business's zone), so
+-- the window is one calendar day wider on each side than the days asked about.
+--
+-- WHICH ROWS: practice rows never; of the rest, ok rows and flag rows that no review rejected -- every channel, the
+-- manual ones and a holding tap of this business's person included (the employer's record). reject and ignored rows are
+-- not attendance. blocks is the "a punch on the day" 409's set (a PENDING flag counts there: it may yet be approved);
+-- countable is M17-27's set, Q92 (a)'s Punched (ok, or a flag a review approved). The statement reads every venue and
+-- every partner venue of the person: the 409's named cost (third eye O2) -- the answer carries no venue, time or count.
+SELECT t.occurred_at,
+       t.business_day_start,
+       (t.verdict = 'ok' OR EXISTS (SELECT 1 FROM transaction_reviews v WHERE v.tenant_id = t.tenant_id AND v.transaction_id = t.id AND v.outcome = 'approved'))::boolean AS countable
+FROM transactions t
+WHERE t.tenant_id = @tenant_id
+  AND t.employee_id = @employee_id
+  AND t.occurred_at >= @from_at::timestamptz
+  AND t.occurred_at < @until_at::timestamptz
+  AND t.practice = false
+  AND (t.verdict = 'ok'
+       OR (t.verdict = 'flag'
+           AND NOT EXISTS (SELECT 1 FROM transaction_reviews v WHERE v.tenant_id = t.tenant_id AND v.transaction_id = t.id AND v.outcome = 'rejected')))
+ORDER BY t.occurred_at, t.id;
+
+-- name: ListLiveAnnualEntitlements :many
+-- The person's dated annual allowance rows that are not soft-deleted (M17-21's Allowance resolves them at the year's
+-- end; a deleted row never takes part).
+SELECT a.id, a.days, a.effective_from, a.created_at
+FROM annual_leave_entitlements a
+WHERE a.tenant_id = @tenant_id
+  AND a.employee_id = @employee_id
+  AND a.deleted_at IS NULL
+ORDER BY a.effective_from, a.created_at, a.id;
+
+-- name: ListLeaveTypes :many
+-- The business's type rows (M17-20's leave_types). Fewer than six -- none, before the first leave write -- is read as
+-- the preset's (leaverules.Types.Config): a missing row is a value, not a permission.
+SELECT t.code, t.requires_approval, t.active, t.full_pay_days, t.half_pay_days
+FROM leave_types t
+WHERE t.tenant_id = @tenant_id
+ORDER BY t.code;
+
+-- name: GetHRSettings :one
+-- The business's HR parameters (M17-20's hr_settings). No row: the caller answers the preset.
+SELECT h.leave_divisor, h.weekly_off_cap, h.annual_default_days, h.badge_amber_days, h.holiday_credit
+FROM hr_settings h
+WHERE h.tenant_id = @tenant_id;
+
+-- name: InsertLeaveTypePreset :exec
+-- THE MATERIALISER'S TYPE ROW (M17-20 choice 9): the preset's row for one code, or nothing when the business has it
+-- already. The caller writes the six in leaverules' closed code order, then the settings row, so two first writes of
+-- one business wait on each other at the unique key instead of deadlocking. The two day counts are NULL for every
+-- type but sick and maternity (00144's leave_types_days_on_limited_types): the caller passes NULL there.
+INSERT INTO leave_types (tenant_id, code, requires_approval, active, full_pay_days, half_pay_days)
+VALUES (@tenant_id, @code, @requires_approval, @active, sqlc.narg(full_pay_days)::smallint, sqlc.narg(half_pay_days)::smallint)
+ON CONFLICT (tenant_id, code) DO NOTHING;
+
+-- name: InsertHRSettingsPreset :exec
+-- THE MATERIALISER'S SETTINGS ROW, written after the six type rows.
+INSERT INTO hr_settings (tenant_id, leave_divisor, weekly_off_cap, annual_default_days, badge_amber_days, holiday_credit)
+VALUES (@tenant_id, @leave_divisor, @weekly_off_cap, @annual_default_days, @badge_amber_days, @holiday_credit)
+ON CONFLICT (tenant_id) DO NOTHING;
+
+-- name: InsertLeaveRecord :one
+-- A Work Hours record (M17-22's Mark): no unit, no plan entry (00144 choice 3). created_by is the transaction's actor
+-- (00144's actor belt); id and created_at are the database's.
+INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, created_by)
+VALUES (@tenant_id, @employee_id, @type_code, @start_day::date, @end_day::date, @born_status, 'work_hours', @created_by)
+RETURNING id;
+
+-- name: InsertLeaveStep :exec
+-- One transition of a record (Confirm's submitted / approved, Decide's approved / rejected, Cancel's cancelled). 00144's
+-- lifecycle belt judges it under the person's leave lock; a second of the same step is the unique key's 23505. reason is
+-- a rejection's alone (NULL otherwise), trimmed and 1-1000 characters -- checked at the boundary before it gets here.
+INSERT INTO leave_steps (tenant_id, record_id, step, reason, created_by)
+VALUES (@tenant_id, @record_id, @step, sqlc.narg(reason)::text, @created_by);

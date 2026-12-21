@@ -5379,6 +5379,36 @@ ve kapılarını paylaşır.
   uyarısı).
 - **Bayt sırası.** Toplu kararda kilitler id sırasıyla alınırsa iki parti birbirini kilitleyebilir; sıra kişi kimliğidir.
 
+> **Kart düzeltmesi (2026-12-21, yapıcı).** Uygulamanın kart metninden ayrıldığı ve kartın açık bıraktığı yerler.
+>
+> 1. **Yol adları** (kart yapıcıya bıraktı): `POST /admin/leave` (mark), `/admin/leave/confirm`, `/admin/leave/cancel` (`scoped`),
+>    `/admin/leave/decide` (`head-office`). Kayıt id'si yol parametresi değil form alanıdır (`record`; kararda tekrarlanır): panelin
+>    hiçbir rotası yol parametresi taşımaz. Dördü `mountWriting`'in ana grubundadır (askıda 403).
+> 2. **Sunucunun saati okunmaz** (adım 2'nin *"sonra sunucunun saati"*'): Faz C'de onu okuyan kural yoktur (haftalık kilit M17-31'in).
+>    M17-31 kilit kontrolünü eklerken saati kilitten sonra okur.
+> 3. **Okunamayan kişide günlerin görünümü 404'tür** (adım 5): `ActEmployeeRead` ile okunamayan kişi için görünüm dışı gün de var olmayan
+>    kişiyle aynı tek 404'ü alır; 403 (*"You can't record leave for this person on these dates."*) yalnız okunabilen kişiye döner. Böylece
+>    kabul kriterinin *"var olmayan kişi ile kapsam dışı profili olan kişi aynı 404'ü alıyor"* satırı adım 5'ten önce de korunur.
+> 4. **Kararın ön kapısı** aktörün kendi kapsamıyla sorulur (`ActLeaveDecide`, hedef aktörün şubeleri; merkez için hedef önemsizdir);
+>    kayıt başına cevap aramanındır. Matris paketin `matrix` alanından okunur (üretimde `permission.Decide`); kabul kriterinin *"geniş sahte
+>    aktör"* testi onu genişletir (`TestDecideDB/an_out-of-view_id...`).
+> 5. **`limit` sınıfı** onayda kapının yeniden okumasının **her** reddidir (tip kapandı, istihdam tipi, limit, haftalık üst sınır, yıllık
+>    sayaç); `employment` yalnız istihdam penceresidir.
+> 6. **Kapılar çok günlüdür:** her gün için `Gate` (`Actual`), ardından aralığın tamamı için `AnnualFor(başlangıç yılı).Fits`, `Blocks`
+>    ve `WeeklyOffsFit`. `Punched` penceresi ilk günün yılının 1 Ocak'ından (daha erken bir doğum kaydı varsa onun başından) son günün
+>    ertesi yılının 31 Aralık'ına kadardır; kişinin canlı kayıtları bütün geçmişiyle okunur.
+> 7. **Materialiser** sınırsız tiplerin gün sayılarını NULL yazar (00144'ün `leave_types_days_on_limited_types`; `leaverules` 0 tutar) ve
+>    `preset.go`'nun yorumu M17-22'yi adlandırır. Okuyucu NULL'u 0 okur.
+> 8. **Gerekçe sınırda doğrulanır** (kırpılmış, 1–1000 karakter, NUL'suz geçerli UTF-8), böylece hiçbir girdi CHECK'e ulaşmaz;
+>    `PgError.Detail` (başarısız satırı, tipi ve gerekçeyi taşır) hiçbir yerde okunmaz (`TestLeave_NoCodeReadsAPgErrorsDetail`).
+> 9. **Kişi okuyucusu** (`PersonLeave`) çok kişili okuyucunun tek kişilik halidir ve `ListUnitAssignmentsOfPeople`'ı bir kez okur;
+>    arama (`lookup`) `ListPersonUnitAssignments`'ı bir kez okur. İkisi de sorgu sayacıyla 1'dir.
+> 10. **Holding eş mekânındaki punch:** sorgu lokasyon ya da saha yüklemi taşımaz, bu yüzden eş mekân satırı aynı satırdır; DB testi kapsam
+>     içi ve kapsam dışı lokasyonu ölçer, gövdenin bayt eşitliği handler testindedir. Bu pakette holding fikstürü yoktur (adlandırılmış).
+> 11. **Q70 ve kişi satırı kilidi** testleri izin kilidini ve kemerin `FOR SHARE`'ini açık bir `tappa_app` işleminde tutar; dokunuş satırı
+>     sahip bağlantısından yazılır (bu paket tap yolunu çağırmaz), 2 sn `lock_timeout` sınırıyla.
+> 12. **Sahibin kendi satırı:** sahibin kendi kaydına kararı ve iptali de `self_decided` damgasını taşır (ADR 0037).
+
 ## M17-23 — Roster ↔ izin bağlantısı (tek model)
 
 - **Bağımlılık:** M17-14 (replace-day), M17-16 (grid, `shifts.Labels`), M17-20, M17-21, M17-22 (okuyucular, kapılar, kilit).

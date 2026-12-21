@@ -2830,6 +2830,8 @@ type Querier interface {
 	// only a department's shift can apply, and the line names no venue.
 	GetEmployeeUsualShift(ctx context.Context, arg GetEmployeeUsualShiftParams) (GetEmployeeUsualShiftRow, error)
 	GetEmploymentTypeLabel(ctx context.Context, arg GetEmploymentTypeLabelParams) (string, error)
+	// The business's HR parameters (M17-20's hr_settings). No row: the caller answers the preset.
+	GetHRSettings(ctx context.Context, tenantID uuid.UUID) (GetHRSettingsRow, error)
 	// The recorded request after a claim found a row.
 	GetIdempotency(ctx context.Context, arg GetIdempotencyParams) (GetIdempotencyRow, error)
 	// GetIdempotency's twin for an OAuth grant (00106).
@@ -3015,6 +3017,13 @@ type Querier interface {
 	// The most recent row under the ref, live or not: what GET /v1/employees/{ref} answers when
 	// no live row holds the ref (the deactivated one; ADR 0010 -- a ref's history is its rows).
 	GetLatestEmployeeByExternalRef(ctx context.Context, arg GetLatestEmployeeByExternalRefParams) (uuid.UUID, error)
+	// ONE RECORD BY ID, live or not -- the lookup of Confirm, Cancel and Decide (M17-22 choice 1). It must find a record
+	// that is no longer live (a second cancellation is told so), so it is the one statement here without the liveness
+	// anti-join (TestLeave00144_EveryLeaveReadIsLiveAndUnlimited's named exception). The state is the four step flags;
+	// submitted_by is the actor who put a planned record to pending (Q90 (b)'s "writer", fourth round O1). No unit filter:
+	// the caller decides the view in Go, and an out-of-view record answers exactly as one that does not exist.
+	// One submitted step at most (00144's unique key on (tenant_id, record_id, step)).
+	GetLeaveRecord(ctx context.Context, arg GetLeaveRecordParams) (GetLeaveRecordRow, error)
 	// One membership of this business as the link screen shows it: its name, address, role and status. No row: no
 	// membership here.
 	GetLinkMember(ctx context.Context, arg GetLinkMemberParams) (GetLinkMemberRow, error)
@@ -3759,6 +3768,20 @@ type Querier interface {
 	// matched by @tenant_id as a top-level conjunct, on top of RLS and the composite keys.
 	InsertEmployeeUnitAssignment(ctx context.Context, arg InsertEmployeeUnitAssignmentParams) (InsertEmployeeUnitAssignmentRow, error)
 	InsertEmploymentTypeLabel(ctx context.Context, arg InsertEmploymentTypeLabelParams) (string, error)
+	// THE MATERIALISER'S SETTINGS ROW, written after the six type rows.
+	InsertHRSettingsPreset(ctx context.Context, arg InsertHRSettingsPresetParams) error
+	// A Work Hours record (M17-22's Mark): no unit, no plan entry (00144 choice 3). created_by is the transaction's actor
+	// (00144's actor belt); id and created_at are the database's.
+	InsertLeaveRecord(ctx context.Context, arg InsertLeaveRecordParams) (uuid.UUID, error)
+	// One transition of a record (Confirm's submitted / approved, Decide's approved / rejected, Cancel's cancelled). 00144's
+	// lifecycle belt judges it under the person's leave lock; a second of the same step is the unique key's 23505. reason is
+	// a rejection's alone (NULL otherwise), trimmed and 1-1000 characters -- checked at the boundary before it gets here.
+	InsertLeaveStep(ctx context.Context, arg InsertLeaveStepParams) error
+	// THE MATERIALISER'S TYPE ROW (M17-20 choice 9): the preset's row for one code, or nothing when the business has it
+	// already. The caller writes the six in leaverules' closed code order, then the settings row, so two first writes of
+	// one business wait on each other at the unique key instead of deadlocking. The two day counts are NULL for every
+	// type but sick and maternity (00144's leave_types_days_on_limited_types): the caller passes NULL there.
+	InsertLeaveTypePreset(ctx context.Context, arg InsertLeaveTypePresetParams) error
 	// THE MANAGER'S OWN RECORD AT A PEER'S VENUE (M11 API-1c, ADR 0027 §9 "Manuel kayıt"; K-1a: the
 	// record is the EMPLOYER's). InsertManualTransaction's statement and its narrowing, with the
 	// venue a PEER's -- and verdict still the LITERAL 'ok' (M17-50): a pending holding manual row is never
@@ -4763,6 +4786,20 @@ type Querier interface {
 	// (internal/db/scopefilter_test.go). A tap at another branch is not this branch's to show, so the probe walks on to
 	// the newest one that is; a person with none shows "no tap yet". 'all' reads as before.
 	ListLastTapsForEmployees(ctx context.Context, arg ListLastTapsForEmployeesParams) ([]ListLastTapsForEmployeesRow, error)
+	// THE PERSON'S PUNCHES THAT A LEAVE DAY READS, over [@from_at, @until_at) of occurred_at (M17-22 step 7 and choice 8;
+	// rides transactions_tenant_employee_occurred_idx, 00005). Each row's day is the caller's (tenant.PunchDay: the
+	// business day's date when business_day_start is set, else the local date of occurred_at, in the business's zone), so
+	// the window is one calendar day wider on each side than the days asked about.
+	//
+	// WHICH ROWS: practice rows never; of the rest, ok rows and flag rows that no review rejected -- every channel, the
+	// manual ones and a holding tap of this business's person included (the employer's record). reject and ignored rows are
+	// not attendance. blocks is the "a punch on the day" 409's set (a PENDING flag counts there: it may yet be approved);
+	// countable is M17-27's set, Q92 (a)'s Punched (ok, or a flag a review approved). The statement reads every venue and
+	// every partner venue of the person: the 409's named cost (third eye O2) -- the answer carries no venue, time or count.
+	ListLeavePunches(ctx context.Context, arg ListLeavePunchesParams) ([]ListLeavePunchesRow, error)
+	// The business's type rows (M17-20's leave_types). Fewer than six -- none, before the first leave write -- is read as
+	// the preset's (leaverules.Types.Config): a missing row is a value, not a permission.
+	ListLeaveTypes(ctx context.Context, tenantID uuid.UUID) ([]ListLeaveTypesRow, error)
 	// The employee rows the owner may pick for a link: every row that is not deactivated, by name, with its address
 	// (the owner's own page; the confirmation shows both sides' address, ADR 0037 §4) and its current link. same_address
 	// marks a row whose address is the login's own (ADR 0037 §3: a suggestion, never an automatic link).
@@ -4771,6 +4808,9 @@ type Querier interface {
 	// the domain over the rows that are NOT deactivated -- a login linked to a deactivated row alone is not shown as
 	// linked, ADR 0037 §10 T148-4). Bounded: a business's panel people are a handful, and a login has few rows.
 	ListLinkedEmployees(ctx context.Context, tenantID uuid.UUID) ([]ListLinkedEmployeesRow, error)
+	// The person's dated annual allowance rows that are not soft-deleted (M17-21's Allowance resolves them at the year's
+	// end; a deleted row never takes part).
+	ListLiveAnnualEntitlements(ctx context.Context, arg ListLiveAnnualEntitlementsParams) ([]ListLiveAnnualEntitlementsRow, error)
 	// The resets of one administrator that could still be spent RIGHT NOW: not consumed,
 	// not retired, not expired.
 	//
@@ -4811,10 +4851,18 @@ type Querier interface {
 	// token_hash is NOT selected (section 4.7); used_at and cancelled_at are not selected
 	// either, because the WHERE pins both to NULL for every returned row.
 	ListLivePasswordResetsForAdmin(ctx context.Context, arg ListLivePasswordResetsForAdminParams) ([]ListLivePasswordResetsForAdminRow, error)
+	// ListLivePersonLeave for several people at once (a grid week, a plan log day; M17-23 reads it): the live records of
+	// every person of @employee_ids overlapping [@from_day, @through_day]. The caller filters them by the view in Go,
+	// after one read of the same people's unit rows (ListUnitAssignmentsOfPeople).
+	ListLivePeopleLeave(ctx context.Context, arg ListLivePeopleLeaveParams) ([]ListLivePeopleLeaveRow, error)
 	// The given people's live rows of one week at EVERY unit: the contract split's input (M17-13's Allocate spends the
 	// weekly budget home first, then the other units, so a unit's Fixed and Overtime need the person's whole week).
 	// Head office's grid alone reads it -- a branch manager's grid draws "Sum" and no split (PAGES §A.10).
 	ListLivePeopleShiftsInWeek(ctx context.Context, arg ListLivePeopleShiftsInWeekParams) ([]ListLivePeopleShiftsInWeekRow, error)
+	// ONE PERSON'S LIVE RECORDS overlapping [@from_day, @through_day] (both inclusive), with the derived state: the write's
+	// overlap check, its gates' counters (the year, the maternity episodes, the week) and the person reader. Rides
+	// leave_records_tenant_employee_start_idx. The bounds are bare parameters (CLAUDE.md §6).
+	ListLivePersonLeave(ctx context.Context, arg ListLivePersonLeaveParams) ([]ListLivePersonLeaveRow, error)
 	// One person's live rows on the given days, at EVERY unit, with the unit's names: the write's ownership split (a
 	// row of the target unit is replaced, any other is kept) and its cross-unit clash (SH-12), whose sentence names
 	// the other unit, its date and its time (Q85 (a)). The person × day reader.
@@ -5440,6 +5488,14 @@ type Querier interface {
 	// every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 	// its cap to say "more").
 	ListPendingPunchClaims(ctx context.Context, arg ListPendingPunchClaimsParams) ([]ListPendingPunchClaimsRow, error)
+	// EVERY row of ONE person's unit history, unfiltered by day (M17-22; M17-20's "bir kaydın görünümü", second round D1,
+	// fourth round O2): a leave record's view resolves the home unit of each Monday of the record in memory, from this one
+	// read. No as_of predicate, on purpose: a record whose days all precede the person's first row would read an empty set
+	// through ListPersonUnitAssignmentsUpTo, the person would look row-less and the earliest-row rule would never apply.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx.
+	ListPersonUnitAssignments(ctx context.Context, arg ListPersonUnitAssignmentsParams) ([]ListPersonUnitAssignmentsRow, error)
 	// ListEmployeeUnitAssignmentsUpTo for ONE person (M17-04): the rows a punch write's scope check hands to the same
 	// resolver (internal/domain/tenant ResolveUnits -> workweek.Resolve) -- the rule is still written once; only the
 	// set of rows is narrower. Read inside the write's own transaction (ADR 0052 Ç1's one rule: the person's unit on the
@@ -6188,6 +6244,12 @@ type Querier interface {
 	// read, RLS beside both, every JOIN re-stating tenant_id. The tenant is the API key's, never a
 	// request parameter.
 	ListTimesheetShiftEvents(ctx context.Context, arg ListTimesheetShiftEventsParams) ([]ListTimesheetShiftEventsRow, error)
+	// ListPersonUnitAssignments for several people in one read (M17-22; a grid week, a plan log day -- M17-23): every row
+	// of every person of @employee_ids, unfiltered by day, for the same in-memory resolution.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx.
+	ListUnitAssignmentsOfPeople(ctx context.Context, arg ListUnitAssignmentsOfPeopleParams) ([]ListUnitAssignmentsOfPeopleRow, error)
 	// THE DELIVERY LOG (the owner's panel): the business's deliveries, newest first, a page at a time.
 	// The position is the last row shown, (created_at, id): every row strictly before it in that order.
 	// created_at <= @before_at is the index condition (webhook_deliveries_tenant_created_idx); the id
@@ -6588,6 +6650,33 @@ type Querier interface {
 	// SERIALISE ONE PERSON'S PERSONAL DETAILS WRITES: read-then-insert-or-update under a namespaced key
 	// ('personal-details:'), the person's row read in the same statement (no row, no lock).
 	LockEmployeePersonalDetails(ctx context.Context, arg LockEmployeePersonalDetailsParams) (LockEmployeePersonalDetailsRow, error)
+	// leave.sql -- the leave write path and its live reads (M17-22; docs/plan/m17-ik.md M17-22, ADR 0052 "M17-20 uygulama
+	// notu"; migration 00144).
+	//
+	// THE LIVE SHAPE (M17-20's one form, TestLeave00144_EveryLeaveReadIsLiveAndUnlimited reads this file): a record is live
+	// while no 'rejected' or 'cancelled' step names it. Every statement here that reads leave_records carries NOT EXISTS
+	// (SELECT 1 FROM leave_steps AS x WHERE ... x.step IN ('rejected', 'cancelled') AND x.record_id = r.id), but the one
+	// lookup by id (GetLeaveRecord), which must find a record that is no longer live to say so -- it is listed by name in
+	// that test's exceptions. The current state is derived from the birth and the submitted / approved steps, never read
+	// from born_status alone.
+	//
+	// NO LIMIT ANYWHERE (M17-20's "Bedel"): a record's visibility is decided in Go (internal/domain/leave view.go), so no
+	// reader limits its rows before that filter. The lists are naturally bounded: one person's history, one week's people.
+	//
+	// TENANT SCOPE (CLAUDE.md §4.5, belt and braces): every statement carries its own tenant_id predicate and every join
+	// restates it, although RLS is on. No unit filter: the view is Go's (M17-20's definition).
+	//
+	// NOTHING HERE UPDATES OR DELETES A LEAVE ROW: the record and its steps are append-only for every role (00144). The two
+	// configuration tables are only INSERTed, ON CONFLICT DO NOTHING (the materialiser).
+	// THE PERSON'S LEAVE LOCK, and the facts the write checks about them, in one statement (shifts.sql's LockPlanPerson
+	// shape): a person not on this business's roster returns NO ROW and takes no lock. The employees row is read with a
+	// plain SELECT -- no FOR SHARE or FOR UPDATE (M17-22 step 4, third eye D4): 00144's belts take the row FOR SHARE at the
+	// INSERT, and only they.
+	//
+	// THE KEY IS NAMESPACED ('leave:'), the one 00144's belts take again: a leave write never waits behind a tap (the tap's
+	// person lock is unprefixed) nor a tap behind a leave write, and a plan write takes 'shift-plan:' before it.
+	// The profile venue answers one question: may the actor read the person (ActEmployeeRead, M17-14's rule)?
+	LockLeavePerson(ctx context.Context, arg LockLeavePersonParams) (LockLeavePersonRow, error)
 	// §5.3 step 2: the grant's row, locked -- every refresh of one grant runs behind this lock, which is
 	// what makes the tolerance (step 4) leave exactly one live pair (§5.3's "Eşzamanlılık kanıtı"). No
 	// row: the grant is revoked (invalid_grant). scopes are the grant's: a refresh may narrow the access

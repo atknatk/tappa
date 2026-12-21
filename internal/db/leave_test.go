@@ -1705,8 +1705,13 @@ func TestLeave00144_Q90AWideningRacesTheOwnersOwnDecision(t *testing.T) {
 // ------------------------------------------------------------------ the scans --
 
 // leaveRecordReaders are the db/queries statements that may name leave_records in FROM or JOIN without the liveness
-// anti-join (writers, history), each with why. Empty: this card writes no reader (the first is M17-22's).
-var leaveRecordReaders = map[string]string{}
+// anti-join (writers, history), each with why.
+var leaveRecordReaders = map[string]string{
+	// M17-22: the one lookup by id (Confirm, Cancel, Decide). It must find a record that is no longer live, to answer
+	// "already removed" and "not pending" by name; it returns the four step flags, and every caller derives the state
+	// from them -- never from born_status alone.
+	"GetLeaveRecord": "the lookup by id reads a record that is no longer live, to say so",
+}
 
 // leaveLimitedReaders are the db/queries statements over leave_records that may carry a LIMIT, each with why. Empty: the
 // visibility is Go's (the card's "Bedel"), so no reader limits its rows before that filter.

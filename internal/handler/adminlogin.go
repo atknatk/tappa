@@ -302,6 +302,9 @@ type AdminAuth struct {
 	// shifts is the shift plan's one write (M17-14, shiftwrite.go). Given by the ShiftPlan option; nil: the route
 	// answers 503 and writes nothing.
 	shifts panelShifts
+	// leave is leave's write path (M17-22, leave.go). Given by the LeaveWrites option; nil: the four routes answer 503
+	// and write nothing.
+	leave panelLeave
 	// shiftGrid is the Shifts page's reads (M17-16, shifts.go). Given by the ShiftGrid option; nil: the tab is not
 	// drawn (PanelChrome.Shifts) and the page says the plan is not available.
 	shiftGrid panelShiftGrid

@@ -240,6 +240,11 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// M17-14: the shift plan's one write (a replace of a person's days at one unit) -- scoped, checked inside the
 		// write's transaction, and stopped by a suspension (ADR 0025 §3's exception list is not widened).
 		r.Post(shiftDaysHref, a.shiftDaysSave)
+		// Leave's four writes (M17-22): suspended like every write here.
+		r.Post(leaveMarkHref, a.leaveMark)
+		r.Post(leaveConfirmHref, a.leaveConfirm)
+		r.Post(leaveCancelHref, a.leaveCancel)
+		r.Post(leaveDecideHref, a.leaveDecide)
 		// M17-16: the Shifts page's two preferences -- the unit (scoped) and the columns (one's own) -- stopped by a
 		// suspension like the header's branch choice (ADR 0025 §3's exception list is not widened).
 		r.Post(shiftsUnitHref, a.shiftsUnitSave)

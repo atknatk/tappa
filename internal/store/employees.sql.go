@@ -2070,6 +2070,62 @@ func (q *Queries) ListPanelEmployees(ctx context.Context, arg ListPanelEmployees
 	return items, nil
 }
 
+const listPersonUnitAssignments = `-- name: ListPersonUnitAssignments :many
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = $1
+  AND a.employee_id = $2
+ORDER BY a.effective_from, a.created_at, a.id
+`
+
+type ListPersonUnitAssignmentsParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+type ListPersonUnitAssignmentsRow struct {
+	ID            uuid.UUID
+	EmployeeID    uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	CreatedAt     time.Time
+}
+
+// EVERY row of ONE person's unit history, unfiltered by day (M17-22; M17-20's "bir kaydın görünümü", second round D1,
+// fourth round O2): a leave record's view resolves the home unit of each Monday of the record in memory, from this one
+// read. No as_of predicate, on purpose: a record whose days all precede the person's first row would read an empty set
+// through ListPersonUnitAssignmentsUpTo, the person would look row-less and the earliest-row rule would never apply.
+//
+// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+// employee_unit_assignments_tenant_employee_from_idx.
+func (q *Queries) ListPersonUnitAssignments(ctx context.Context, arg ListPersonUnitAssignmentsParams) ([]ListPersonUnitAssignmentsRow, error) {
+	rows, err := q.db.Query(ctx, listPersonUnitAssignments, arg.TenantID, arg.EmployeeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonUnitAssignmentsRow{}
+	for rows.Next() {
+		var i ListPersonUnitAssignmentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmployeeID,
+			&i.LocationID,
+			&i.DepartmentID,
+			&i.EffectiveFrom,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonUnitAssignmentsUpTo = `-- name: ListPersonUnitAssignmentsUpTo :many
 SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
 FROM employee_unit_assignments a
@@ -2262,6 +2318,60 @@ func (q *Queries) ListTimesheetEmployees(ctx context.Context, arg ListTimesheetE
 			&i.FirstName,
 			&i.LastName,
 			&i.FullName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnitAssignmentsOfPeople = `-- name: ListUnitAssignmentsOfPeople :many
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = $1
+  AND a.employee_id = ANY ($2::uuid[])
+ORDER BY a.employee_id, a.effective_from, a.created_at, a.id
+`
+
+type ListUnitAssignmentsOfPeopleParams struct {
+	TenantID    uuid.UUID
+	EmployeeIds []uuid.UUID
+}
+
+type ListUnitAssignmentsOfPeopleRow struct {
+	ID            uuid.UUID
+	EmployeeID    uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	CreatedAt     time.Time
+}
+
+// ListPersonUnitAssignments for several people in one read (M17-22; a grid week, a plan log day -- M17-23): every row
+// of every person of @employee_ids, unfiltered by day, for the same in-memory resolution.
+//
+// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+// employee_unit_assignments_tenant_employee_from_idx.
+func (q *Queries) ListUnitAssignmentsOfPeople(ctx context.Context, arg ListUnitAssignmentsOfPeopleParams) ([]ListUnitAssignmentsOfPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listUnitAssignmentsOfPeople, arg.TenantID, arg.EmployeeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnitAssignmentsOfPeopleRow{}
+	for rows.Next() {
+		var i ListUnitAssignmentsOfPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmployeeID,
+			&i.LocationID,
+			&i.DepartmentID,
+			&i.EffectiveFrom,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

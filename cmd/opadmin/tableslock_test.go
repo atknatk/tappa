@@ -119,7 +119,10 @@ var tablesLockRowOutside = map[string]rowOutsideKind{
 	"../../internal/domain/checkin": rowOutsidePlain,
 	// main's M15-16 (brought into M14 before Deploy 1, 2026-10-27): claim_db_test.go's world commits
 	// its owner, and the forged-reviewer test a manager, each one plain INSERT INTO admin_users.
-	"../../internal/domain/claim":  rowOutsidePlain,
+	"../../internal/domain/claim": rowOutsidePlain,
+	// M17-22: leave's world (fixture_db_test.go) commits its business's owner and managers, each one plain INSERT INTO
+	// admin_users through the owner connection, no lock.
+	"../../internal/domain/leave":  rowOutsidePlain,
 	"../../internal/domain/ledger": rowOutsidePlain,
 	"../../internal/domain/legal":  rowOutsidePlain,
 	"../../internal/domain/manual": rowOutsidePlain,

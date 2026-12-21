@@ -1739,6 +1739,11 @@ var employeeLocationReaders = []string{
 	// card link (in no branch's view); their row is drawn all the same, because the grid's rows are the dated unit's
 	// (M17-08), never the profile venue's.
 	"ListShiftGridPeople",
+	// M17-22: the leave write's person lock returns the profile venue for ONE question -- may the actor read the
+	// person (ActEmployeeRead, M17-14's rule)? It decides only whether a refusal names the archive or the date; the
+	// record's own view is the dated unit's (M17-20's definition), never the profile venue's. A person with no home
+	// venue is readable by head office alone (K-14).
+	"LockLeavePerson",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees

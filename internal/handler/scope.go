@@ -139,6 +139,9 @@ func routeScopes() map[string]scopeClass {
 		panelBranchHref,      // choosing one's branch in the header (a preference, inside the scope)
 		shiftDaysHref,        // a person's days at one unit (M17-14): the unit's venue in scope, inside the write
 		shiftsUnitHref,       // the Shifts page's unit (M17-16): a preference, the unit in scope
+		leaveMarkHref,        // marking leave (M17-22): every day's Monday home unit in view, inside the write
+		leaveConfirmHref,     // confirming a roster label (M17-22): the record in view, else the same 404 as none
+		leaveCancelHref,      // cancelling leave (M17-22): the record in view, else the same 404 as none
 	)
 	add(scopeHeadOffice, post,
 		employeeDeactivateHref, employeeUnarchiveHref, employeeMoveHref, employeeEmailHref, employeeExternalRefHref,
@@ -158,6 +161,7 @@ func routeScopes() map[string]scopeClass {
 		plaqueEncodeHref, plaqueEncodeStepHref, plaqueEncodeAbortHref,
 		employeeCardNameHref, employeeCardEmploymentHref, employeeCardPersonalHref, employeeCardPayHref,
 		employeeListsHref,
+		leaveDecideHref, // deciding pending leave (M17-22): ActLeaveDecide, owners and head office
 	)
 	for _, w := range (&AdminAuth{}).webhookWrites() {
 		add(scopeHeadOffice, post, w.href)

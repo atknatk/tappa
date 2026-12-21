@@ -781,6 +781,26 @@ var storeSurface = map[string]string{
 	"ListShiftLogChildren":       "(context.Context, ListShiftLogChildrenParams{TenantID uuid.UUID; ParentIds []uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListShiftLogChildrenRow{ParentID *uuid.UUID; Kind string; EmployeeID uuid.UUID; EmployeeName string; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time}, error)",
 	"ListShiftLogWriters":        "(context.Context, ListShiftLogWritersParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListShiftLogWritersRow{ID uuid.UUID; FullName string}, error)",
 	"InsertPlannedShift":         "(context.Context, InsertPlannedShiftParams{TenantID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	// M17-22 (2026-12-21, migration 00144): leave's write path and its live reads (db/queries/leave.sql) -- the
+	// person's 'leave:' lock with the facts the write checks, the record by id with its derived state, the person's and
+	// the people's live records, the punches a leave day reads, the annual entitlements, the business's type rows and
+	// HR settings with the materialiser's two inserts, the record and the step -- and the view's two unfiltered unit
+	// reads (employees.sql). Harmless by this inventory's test: uuids, strings, dates, times, small integers and bools --
+	// no []byte, no key, no model type -- and none calls a definer.
+	"LockLeavePerson":             "(context.Context, LockLeavePersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (LockLeavePersonRow{Status string; LocationID *uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date; EmploymentType *string; AdminUserID *uuid.UUID; Unlocked bool}, error)",
+	"GetLeaveRecord":              "(context.Context, GetLeaveRecordParams{TenantID uuid.UUID; ID uuid.UUID}) (GetLeaveRecordRow{ID uuid.UUID; EmployeeID uuid.UUID; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; BornStatus string; Origin string; CreatedBy uuid.UUID; Submitted bool; Approved bool; Rejected bool; Cancelled bool; SubmittedBy *uuid.UUID}, error)",
+	"ListLivePersonLeave":         "(context.Context, ListLivePersonLeaveParams{TenantID uuid.UUID; EmployeeID uuid.UUID; ThroughDay pgtype.Date; FromDay pgtype.Date}) ([]ListLivePersonLeaveRow{ID uuid.UUID; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; BornStatus string; Origin string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; Submitted bool; Approved bool}, error)",
+	"ListLivePeopleLeave":         "(context.Context, ListLivePeopleLeaveParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID; ThroughDay pgtype.Date; FromDay pgtype.Date}) ([]ListLivePeopleLeaveRow{ID uuid.UUID; EmployeeID uuid.UUID; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; BornStatus string; Origin string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; Submitted bool; Approved bool}, error)",
+	"ListLeavePunches":            "(context.Context, ListLeavePunchesParams{TenantID uuid.UUID; EmployeeID *uuid.UUID; FromAt time.Time; UntilAt time.Time}) ([]ListLeavePunchesRow{OccurredAt time.Time; BusinessDayStart *time.Time; Countable bool}, error)",
+	"ListLiveAnnualEntitlements":  "(context.Context, ListLiveAnnualEntitlementsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListLiveAnnualEntitlementsRow{ID uuid.UUID; Days int16; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
+	"ListLeaveTypes":              "(context.Context, uuid.UUID) ([]ListLeaveTypesRow{Code string; RequiresApproval bool; Active bool; FullPayDays *int16; HalfPayDays *int16}, error)",
+	"GetHRSettings":               "(context.Context, uuid.UUID) (GetHRSettingsRow{LeaveDivisor int16; WeeklyOffCap int16; AnnualDefaultDays int16; BadgeAmberDays int16; HolidayCredit bool}, error)",
+	"InsertLeaveTypePreset":       "(context.Context, InsertLeaveTypePresetParams{TenantID uuid.UUID; Code string; RequiresApproval bool; Active bool; FullPayDays *int16; HalfPayDays *int16}) (error)",
+	"InsertHRSettingsPreset":      "(context.Context, InsertHRSettingsPresetParams{TenantID uuid.UUID; LeaveDivisor int16; WeeklyOffCap int16; AnnualDefaultDays int16; BadgeAmberDays int16; HolidayCredit bool}) (error)",
+	"InsertLeaveRecord":           "(context.Context, InsertLeaveRecordParams{TenantID uuid.UUID; EmployeeID uuid.UUID; TypeCode string; StartDay pgtype.Date; EndDay pgtype.Date; BornStatus string; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	"InsertLeaveStep":             "(context.Context, InsertLeaveStepParams{TenantID uuid.UUID; RecordID uuid.UUID; Step string; Reason *string; CreatedBy uuid.UUID}) (error)",
+	"ListPersonUnitAssignments":   "(context.Context, ListPersonUnitAssignmentsParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListPersonUnitAssignmentsRow{ID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
+	"ListUnitAssignmentsOfPeople": "(context.Context, ListUnitAssignmentsOfPeopleParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID}) ([]ListUnitAssignmentsOfPeopleRow{ID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1343,12 +1363,15 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// (the row's lock, the one link writer, the screen's reads, the band's count); none calls a definer.
 	// 38 -> 39 on 2026-12-20 (M17-14, migrations 00142-00143): db/queries/shifts.sql, the shift plan's write path
 	// and its live reads over planned_shifts, shift_log, employees, locations and departments; none calls a definer.
-	if files != 39 {
-		t.Fatalf("read %d .sql file(s) under db/queries; THIRTY-NINE were there when this was "+
-			"pinned (2026-12-20; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
+	// 39 -> 40 on 2026-12-21 (M17-22, migration 00144): db/queries/leave.sql, leave's write path and its live reads
+	// over leave_records, leave_steps, leave_types, hr_settings, annual_leave_entitlements, employees and
+	// transactions; none calls a definer.
+	if files != 40 {
+		t.Fatalf("read %d .sql file(s) under db/queries; FORTY were there when this was "+
+			"pinned (2026-12-21; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
-			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql and shifts.sql)", files)
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql and leave.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1559,15 +1582,19 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 388 -> 394 on 2026-12-21 (M17-16): shifts.sql's six Shifts page reads -- the picker's units in the view, the
 	// grid's people, their live week at every unit, the log's entries, children and writers -- each over the caller's
 	// own business's rows; none calls a definer.
-	if named != 394 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; THREE HUNDRED AND NINETY-FOUR were "+
+	// 394 -> 408 on 2026-12-21 (M17-22, migration 00144): leave.sql's twelve -- the person's leave lock, the record by
+	// id, the person's and the people's live records, the leave day's punches, the annual entitlements, the type rows
+	// and HR settings with the materialiser's two inserts, the record and the step -- and employees.sql's two
+	// unfiltered unit reads of the record's view; each over the caller's own business's rows; none calls a definer.
+	if named != 408 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND EIGHT were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
 			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries, + M17-04's person unit history, its decision banner read, its branch plaque rows and its branch chip reads, + M17-07's unarchive write, + M17-06's nine card "+
-			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads). "+
+			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {
@@ -1800,9 +1827,11 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// 39 -> 40 (2026-12-20, M17-14, migrations 00142-00143): db/queries/shifts.sql adds shifts.sql.go -- the shift
 	// plan's write path and its live reads (seven methods, in storeSurface). No result carries bytes or a digest;
 	// none reads tags.
-	if len(out) != 40 {
-		t.Fatalf("parsed %d file(s) under %s; FORTY were generated when this floor was last set "+
-			"(2026-12-20). If sqlc genuinely emits a different number now, change this number "+
+	// 40 -> 41 (2026-12-21, M17-22, migration 00144): db/queries/leave.sql adds leave.sql.go -- leave's write path
+	// and its live reads (twelve methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	if len(out) != 41 {
+		t.Fatalf("parsed %d file(s) under %s; FORTY-ONE were generated when this floor was last set "+
+			"(2026-12-21). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
 	return out, fset

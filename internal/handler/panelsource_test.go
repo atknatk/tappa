@@ -44,6 +44,7 @@ var panelTemplates = map[string]bool{
 	"components/roster.templ":        true,
 	// M17-14: the shift write's answer, the HTMX fragment the plan's modal (M17-17) swaps in -- no press target.
 	"components/shiftwrite.templ":  true,
+	"components/leavewrite.templ":  true,
 	"components/staffform.templ":   true,
 	"components/venue.templ":       true,
 	"components/venuedetail.templ": true,

@@ -56,8 +56,9 @@ type Settings struct {
 }
 
 // The Malta preset is a Go constant, not a table: a global preset table would be a fourth tenant-less table,
-// which CLAUDE.md §6 forbids (M17-20 choice 9). M17-20's materialiser copies it into the business's own rows
-// on the first write; after that a change here no longer reaches them. Changing a value is a product decision
+// which CLAUDE.md §6 forbids (M17-20 choice 9). M17-22's materialiser (internal/domain/leave, settings.go) copies
+// it into the business's own rows on the first write -- an unlimited type's day counts as NULL, 00144's shape --
+// and after that a change here no longer reaches them. Changing a value is a product decision
 // (TestPreset_EveryValueIsPinned).
 var presetTypes = [...]TypeConfig{
 	// All six on, none needs approval -- the reference's defaults. A branch manager's crediting leave is born

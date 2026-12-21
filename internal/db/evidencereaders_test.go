@@ -102,6 +102,9 @@ var evidenceReaders = map[string]evidenceReaderClass{
 			"a row at a peer's venue is named by its site id from the person's partner list -- no address, no coordinate, no verdict"},
 	"GetTapOutcome": {"go-blank", "site_location_id", 0,
 		"the sandbox simulation's answer (M11 API-11): internal/sandbox's tapBodyOf blanks trust and the rule of a row at a partner venue; the verdict is the residue"},
+	"ListLeavePunches": {"not-rendered", "", 0,
+		"the leave write's gate input (M17-22): the verdict picks the punches that refuse a leave day and the ones that count (Q92 (a)); " +
+			"it returns the instant, the business day's start and one bool, and the 409 it feeds is the same bytes for a punch at a peer's venue"},
 }
 
 // evidenceNonReaders are statements filed as reading NO evidence or decision column although they
