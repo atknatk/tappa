@@ -1553,6 +1553,9 @@ shifts'i import eder, tersi olmaz. Kart düzeltmesi M17-23 kartının sonundadı
 10. **Adlandırılmış bedel: dilim kolunun iptali** (güvenlik LOW). Dilim kolu, birimin kendi canlı planlı etiketini iptal eder; bu,
     şubenin yazamadığı ve tipini göremediği bir etiket olabilir (merkezin, şubenin birimindeki bir kapak kişisine koyduğu hastalık
     etiketi). Kart seçimi 1'in sonucudur (etiketin sahibi birimdir); iptal denetlenir ve şubenin günlüğü tip yazmaz.
+11. **Adlandırılmış bedel: gerçek izin 409'u görünüm dışı kaydı da söyler** (güvenlik LOW, üçüncü tur). Etiket kolunun gerçek izin
+    409'u (madde 9), grid'in *"Not planned"* çizdiği (madde 8) görünüm dışı bir kayıtta da döner: şube o günde bir kayıt olduğunu
+    öğrenir, tipini değil. M17-22 `Mark`'ının tipsiz çakışmasıyla (D2) aynı düzeydedir.
 
 ## M17-17 uygulama notu (2026-12-21)
 

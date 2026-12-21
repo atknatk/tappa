@@ -4055,6 +4055,11 @@ yeniden girmekle anlamca aynı olmalıdır (HR-REF §2.10, §2.12/6).
 >     kaynak Pazartesi'sinde A'da olan ayrılanın etiketi kopyalanır, hedef Pazartesi'sinde A'ya gelenin etiketi kopyalanmaz — hedef
 >     Pazartesi'sine kayan bir okuma iki yönde de kırmızıdır).
 
+> **M17-23'ten devir notu (2026-12-21; M17-23 kart düzeltmesi madde 11).** Kopya ve şablon etiket kolunu replace-day'in izin yarısından
+> geçirir: her hedef için `PlanDays` → `WritePlan` **sırayla** çağrılır, böylece haftalık tavan ve sayaçlar işlemdeki önceki yazmaları
+> görür. Kilitler: önce bütün kişilerin `'shift-plan:'` anahtarları, sonra bütün `'leave:'` anahtarları, ikisi de kişi uuid'inin bayt
+> sırasıyla. Kabul testi: kopya ↔ replace-day ↔ `Confirm` eşzamanlılığı (kilitlenme yok, her yazar kendi cevabını alır).
+
 ## M17-16 — Shifts sayfası (masaüstü) + CLAUDE.md §9 palet istisnası
 
 - **Bağımlılık:** M17-13, M17-14, M17-10 (tercih), M17-04 (kapsam). Etiket verisi M17-23'ten gelir; arayüzü bu karttadır.
@@ -4238,7 +4243,8 @@ vardiya günlüğü.
     - Seçili düğmeye yeniden basmak seçimi kaldırır.
     - Kapalı düğme nedenini hem ipucunda hem ekran okuyucu açıklamasında taşır. Neden cümleleri kaynağın yedi cümlesidir.
     - **Etkin düğme hiç kapanmaz**, böylece etiket her zaman kaldırılabilir.
-    - Kapılar M17-21'in fonksiyonundan gelir; sunucu aynı kuralı M17-23'te zorlar (HR-REF §0.3/3).
+    - Kapılar `internal/domain/leave`'in tek orkestrasyonu (`readFacts` + `gate` + `needOf`, `Planning` bağlamı; ret `RefusalFor`'dan)dan gelir; ikinci bir kural kopyası yazılmaz. Doğrudan bir `leaverules.Gate` çağrısı
+      `annualYears`'ın yıl bölmesini atlar. Sunucu aynı kuralı M17-23'te zorlar (HR-REF §0.3/3; M17-23 kart düzeltmesi madde 10).
   - **Sayaç rozetleri** yalnız tam zamanlı kişide.
     - **Hastalık ve doğum izni rozetleri yalnız merkez görünümünde çizilir** (M17-22 devri; `permission.HeadOffice`). Yıllık rozet
       iki görünümde de çizilir (M17-22'nin adlandırılmış bedeli).
@@ -4371,6 +4377,11 @@ vardiya günlüğü.
 > **Devir notu (2026-12-21, M17-17'den) — M17-18.** *Export PDF* düğmesi telefonda da görünür kalır: `.shift-wide` sınıfını
 > **taşımamalıdır** (o sınıf dar ekranda gizlenir — M17-17'nin *"Week of"* formu ve sütun menüsü). Araç çubuğunda *Add Employee*'nin
 > yanına konur.
+
+> **M17-23'ten devir notu (2026-12-21; M17-23 kart düzeltmesi madde 10).** Planlama kapısı ve sayaç okuyucusu bu kartın işidir:
+> `readFacts` + `gate` + `needOf`'un tek orkestrasyonunu dışa açar, ret `RefusalFor`'dan geçer; M17-25 aynı okuyucuyu kullanır
+> (rozet = kart sayacı). İkinci bir kural kopyası yazılmaz: `leaverules.Gate`'i doğrudan çağırmak planlama tarafının yıl bölmesini
+> (`annualYears`; 29 Aralık – 2 Ocak haftası) atlar.
 
 ## M17-18 — Haftalık plan PDF'i (sunucu)
 
@@ -5724,8 +5735,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
        toplu karar kilitlenmez.
      - Doğrulama bu kartın kapılarıdır. Bir ihlal bütün işlemi düşürür (M17-15'in seçimi).
    - **M17-17** (üçüncü göz Y2b):
-     - Gün tipi düğmeleri `leaverules.Gate`'i `Planning` bağlamında çağırır. Yıllık rozeti tek sayacı gösterir; ipucu *"planned or
-       used"*. Hastalık ve doğum rozetlerinin değeri bu kartın okuyucusundan gelir.
+     - Gün tipi düğmeleri `internal/domain/leave`'in tek orkestrasyonu (`readFacts` + `gate` + `needOf`, `Planning` bağlamı; ret `RefusalFor`'dan)nu çağırır; ikinci bir kural kopyası yazılmaz. Doğrudan bir
+       `leaverules.Gate` çağrısı `annualYears`'ın yıl bölmesini atlar (kart düzeltmesi madde 10). Yıllık rozeti tek sayacı gösterir;
+       ipucu *"planned or used"*. Hastalık ve doğum rozetlerinin değeri bu kartın okuyucusundan gelir.
      - **Q92 (a), kullanıcı kararı 2026-12-21:** rozetler `Punched` kümesiyle hesaplanır (yukarıdaki 10. adım); rozet ile kart sayacı (M17-25) aynı
        sayıyı gösterir. Kabul kriteri bu eşitliktir.
      - *"Also scheduled at other branches"* bloğu (Q85 (a)) başka birimin etiketini yalnız kayıt okuyanın görünümündeyse tipiyle çizer;
@@ -5845,6 +5857,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    merkezin, şubenin birimindeki bir kapak kişisine koyduğu hastalık etiketi. Kart seçimi 1'in sonucudur: etiketin sahibi birimdir ve
 >    birimin kendi dilimi onu yerinden eder. İptal denetlenir (`audit_log`, `cancelled`); şube tipini öğrenmez, günlüğü *"Day label
 >    changed"* der.
+>    (f) **Gerçek izin 409'u görünüm dışı kaydı da söyler** (güvenlik LOW, üçüncü tur). Etiket kolunun gerçek izin 409'u, grid'in
+>    *"Not planned"* çizdiği görünüm dışı bir kayıtta da döner: şube o günde bir kayıt olduğunu öğrenir, tipini değil. M17-22
+>    `Mark`'ının tipsiz çakışmasıyla (D2) aynı düzeydedir.
 > 9. **İki okuyucu çağıranın işleminde okur.** M17-16'nın `shifts.Labels` arayüzü ve yeni `shifts.LogLabels` `tx pgx.Tx` alır. Grid
 >    ve günlük okuyucuyu kendi işlemlerinin içinden çağırır; okuyucu ikinci bir bağlantı açsaydı, eşzamanlı istekler havuzu
 >    tükettiğinde her istek bir bağlantıyı tutup ikincisini beklerdi. `LeavePlan` aynı biçimdedir.
@@ -5860,7 +5875,10 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >     `'leave:'`'in işi iki kolu M17-22'nin yazarlarına (yalnız `'leave:'` alırlar) karşı sıraya koymaktır. İki test tutar:
 >     `TestPlanDB_TheSliceArmWaitsForTheLeaveLock` (ayrı bir işlem anahtarı tutarken dilim kolu bekler, bırakılınca yazar) ve
 >     `TestPlanDB_TheLabelArmAndMarkRace` (etiket kolu ile `Mark` aynı güne yarışır; kaybeden kilit altında kazananın kaydını okur ve
->     kendi cevabını verir — basış `ErrRealLeaveOnDay`, `Mark` tipli `*OverlapError` —, 00144'ün TL001 kemerine düşmez).
+>     kendi cevabını verir — basış `ErrRealLeaveOnDay`, `Mark` tipli `*OverlapError` —, 00144'ün TL001 kemerine düşmez). İkincisi
+>     **pozitif kanıttır, mutasyon testi değildir**: etiket kolu `'leave:'`'i iki kez alır (`ReplaceDays` → `LockPerson`, `PlanDays` →
+>     `lockPerson`) ve 00144'ün kemerleri INSERT'te yeniden alır; tek bir kaldırma kemere ulaşmaz. Dilim kolunda kilidi yalnız
+>     `ReplaceDays` alır, ilk testin mutasyonu o yüzden geçerlidir.
 > 13. **Yılın sayacı saf testle** (ikinci tur R1). `TestAnnualYears_ThePlanningSideSplitsByYear` ve
 >     `TestGate_ThePlanningAnnualCounterIsPerYear`: 29 Aralık – 2 Ocak; planlama tarafı günleri yıla böler ve her yılın sayacı yalnız
 >     kendi günlerini sorar, ret o yılı ve sayacını adlandırır; gerçek taraf beş günü başlangıç yılına sorar (kontrol).
@@ -6062,6 +6080,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - Rozetler, sayaçlar ve kalan hak göstergeleri M17-22'nin kapattığı biti yeniden açmaz: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez; aynı
 >   bilgiyi taşıyan bir rozet ya da sayı da şubeye çizilmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13).
 
+> **M17-23'ten devir notu (2026-12-21; M17-23 kart düzeltmesi madde 10).** Kart sayacı M17-17'nin dışa açtığı okuyucudan gelir
+> (`readFacts` + `gate` + `needOf`'un tek orkestrasyonu, ret `RefusalFor`'dan); rozet ile kart sayacı aynı sayıdır. İkinci bir kural
+> kopyası yazılmaz.
 
 > **Devir notu (2026-12-21, M17-17'den) — M17-25.**
 > - **Kart sayacı `DayTypes` değildir.** `leave.DayTypes` / `EditorLeave` sayaçları yalnız günün Pazartesi ev birimi okuyucunun

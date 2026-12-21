@@ -798,8 +798,9 @@ func TestPlanDB_TheSliceArmWaitsForTheLeaveLock(t *testing.T) {
 // once. The 'leave:' lock puts them one after the other (TwoUnitsLabelOneDay's two presses are serialised earlier, by
 // 'shift-plan:'), so the loser reads the winner's record under the lock and answers in its own words -- the press
 // ErrRealLeaveOnDay (Mark's record is not planned), Mark the typed *OverlapError (the label is) -- never 00144's TL001
-// belt, which Refusal maps to a bare ErrOverlap. Five rounds, a day each. MUTATION: drop the label arm's LockPerson and
-// a round ends at the belt.
+// belt, which Refusal maps to a bare ErrOverlap. Five rounds, a day each. POSITIVE EVIDENCE, NOT A MUTATION TEST: the
+// label arm takes 'leave:' twice (ReplaceDays -> LockPerson, PlanDays -> lockPerson) and 00144's belts take it again at
+// the INSERT, so no single removal reaches the belt.
 func TestPlanDB_TheLabelArmAndMarkRace(t *testing.T) {
 	w := newLeaveWorld(t)
 	w.annualAllowance(w.employee, 10)
