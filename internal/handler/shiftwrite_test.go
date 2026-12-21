@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -164,7 +165,7 @@ func TestShiftWrite_EveryRefusalHasItsStatusAndSentence(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := &fakeShifts{err: c.err}
 			res := shiftPanel(t, "manager", false, f).do(http.MethodPost, shiftDaysHref, shiftForm())
-			if res.Code != c.status || !strings.Contains(res.Body.String(), c.sentence) || f.n() != 1 {
+			if res.Code != c.status || !strings.Contains(res.Body.String(), html.EscapeString(c.sentence)) || f.n() != 1 {
 				t.Errorf("answered %d with %d call(s), want %d with %q: %s", res.Code, f.n(), c.status, c.sentence, res.Body.String())
 			}
 			if strings.Contains(res.Body.String(), "Saved.") {

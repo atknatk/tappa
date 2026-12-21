@@ -180,9 +180,10 @@ func TestPlanDB_TheGatesReadWhatTheirCodeNeeds(t *testing.T) {
 		// LL-13: sick and maternity need no allowance row.
 		{"sick", false, true, func(err error) bool { return err == nil }},
 		{"maternity", false, true, func(err error) bool { return err == nil }},
-		// LL-14's second half: a rest label reads no limit at all.
+		// LL-14's second half: a rest label reads no limit at all -- accepted, or (Day Off, closed to a full-time
+		// person) refused by the employment type, still without a read.
 		{"weekly_off", false, false, func(err error) bool { return err == nil }},
-		{"day_off", false, false, func(err error) bool { return err == nil }},
+		{"day_off", false, false, func(err error) bool { return planGate(err) == leaverules.ReasonNoDayOffForFullTime }},
 	} {
 		t.Run(c.code, func(t *testing.T) {
 			w := newLeaveWorld(t)
@@ -264,15 +265,15 @@ func TestPlanDB_TheLabelsLifeOnTheRoster(t *testing.T) {
 		t.Errorf("the same label again changed the label: %+v", l)
 	}
 
-	other := w.mustPress(p, w.owner, w.employee, w.venueA, "day_off", d)
+	other := w.mustPress(p, w.owner, w.employee, w.venueA, "sick", d)
 	if len(other.Unlabelled) != 1 || other.Unlabelled[0] != first.Labelled[0] || len(other.Labelled) != 1 {
 		t.Fatalf("another label: %+v, want the first ended and one new", other)
 	}
 	if e := w.cancelEntry(first.Labelled[0]); e != other.Entry {
 		t.Errorf("the end names entry %s, want the write's %s", e, other.Entry)
 	}
-	if l := w.labels(w.employee); len(l) != 1 || l[0].code != "day_off" || l[0].entry != other.Entry {
-		t.Errorf("after another label: %+v, want day_off under %s", l, other.Entry)
+	if l := w.labels(w.employee); len(l) != 1 || l[0].code != "sick" || l[0].entry != other.Entry {
+		t.Errorf("after another label: %+v, want sick under %s", l, other.Entry)
 	}
 
 	slice := w.mustPress(p, w.owner, w.employee, w.venueA, "", d, nineToOne)
@@ -617,7 +618,7 @@ func TestPlanDB_TheLogsLabelLines(t *testing.T) {
 	w := newLeaveWorld(t)
 	p := w.plan()
 	first := w.mustPress(p, w.owner, w.employee, w.venueA, "weekly_off", one(w.day(0)))
-	second := w.mustPress(p, w.owner, w.employee, w.venueA, "day_off", one(w.day(0)))
+	second := w.mustPress(p, w.owner, w.employee, w.venueA, "sick", one(w.day(0)))
 
 	read := func(view permission.View) map[uuid.UUID][]shifts.LogLabel {
 		t.Helper()
@@ -637,9 +638,9 @@ func TestPlanDB_TheLogsLabelLines(t *testing.T) {
 		t.Errorf("the first entry's lines: %+v, want Marked Weekly Off", l)
 	}
 	l := all[second.Entry]
-	if len(l) != 2 || l[0].Kind != shifts.LogLabelMarked || l[0].Label != shifts.LabelDayOff ||
+	if len(l) != 2 || l[0].Kind != shifts.LogLabelMarked || l[0].Label != shifts.LabelSick ||
 		l[1].Kind != shifts.LogLabelRemoved || l[1].Label != shifts.LabelWeeklyOff {
-		t.Errorf("the second entry's lines: %+v, want Marked Day Off then Removed Weekly Off", l)
+		t.Errorf("the second entry's lines: %+v, want Marked Sick Leave then Removed Weekly Off", l)
 	}
 
 	// The entries are A's; a reader whose view holds A's unit but not the person's home: move the person's home to B
