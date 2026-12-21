@@ -2379,7 +2379,7 @@
   @media (max-width: 639px) {
     /* A bottom sheet as tall as the dynamic viewport allows, its corners rounded on top only. */
     .shift-dialog { margin: auto 0 0 0; max-width: 100%; border-radius: 18px 18px 0 0; max-height: 92vh; max-height: 92dvh; }
-    /* The phone's toolbar keeps the unit, the week and Add Employee (PAGES §A.10). */
+    /* The phone's toolbar keeps the unit, the week, Add Employee and Export PDF (PAGES §A.10). */
     .shift-toolbar .shift-wide { display: none; }
     /* A compact name column: the name and the visitor's tag, the second line dropped. */
     .shift-who { min-width: 7rem; max-width: 9rem; }

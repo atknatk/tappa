@@ -132,10 +132,19 @@ func TestPDF_TheSubsetKeepsOnlyTheDrawnGlyphs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("object %d: the subset does not parse: %v", n, err)
 		}
+		if sub.Name() != f.ProgramName(n) {
+			t.Errorf("object %d: the subset's own name is %q, its descriptor's %q", n, sub.Name(), f.ProgramName(n))
+		}
 		if f.ProgramName(n) != "SpaceGrotesk-Regular" {
 			continue
 		}
 		grotesk++
+		for _, r := range "ĊŻħm" {
+			want, _ := words.Glyph(r)
+			if got, ok := sub.Glyph(r); !ok || got != want {
+				t.Errorf("the subset maps %q to glyph %d, the font to %d", r, got, want)
+			}
+		}
 		for _, r := range "ĊŻħm" {
 			g, ok := words.Glyph(r)
 			if !ok || pdf.GlyphLen(sub, g) == 0 {
@@ -264,5 +273,68 @@ func TestFonts_TheLicencesTravelWithTheFiles(t *testing.T) {
 		if !bytes.Contains([]byte(s), []byte("SIL OPEN FONT LICENSE Version 1.1")) {
 			t.Error("a licence text is not the OFL 1.1")
 		}
+	}
+}
+
+// TestParseFace_BoundsTheCharactersACmapMaps: a subtable that maps more characters than the bound, summed over its
+// groups (format 12) or segments (format 4), is refused before one is read; a small one parses (the control).
+func TestParseFace_BoundsTheCharactersACmapMaps(t *testing.T) {
+	be16 := func(b []byte, v int) []byte { return append(b, byte(v>>8), byte(v)) }
+	be32 := func(b []byte, v int) []byte { return append(b, byte(v>>24), byte(v>>16), byte(v>>8), byte(v)) }
+	format12 := func(groups [][2]int) []byte {
+		b := be16(nil, 12)
+		b = be16(b, 0)
+		b = be32(b, 16+12*len(groups))
+		b = be32(b, 0)
+		b = be32(b, len(groups))
+		for _, g := range groups {
+			b = be32(be32(be32(b, g[0]), g[1]), 1)
+		}
+		return b
+	}
+	format4 := func(segs [][2]int) []byte {
+		b := be16(nil, 4)
+		b = be16(b, 16+8*len(segs))
+		b = be16(b, 0)
+		b = be16(b, 2*len(segs))
+		b = be16(be16(be16(b, 0), 0), 0)
+		for _, s := range segs {
+			b = be16(b, s[1])
+		}
+		b = be16(b, 0)
+		for _, s := range segs {
+			b = be16(b, s[0])
+		}
+		for range segs {
+			b = be16(b, 1)
+		}
+		for range segs {
+			b = be16(b, 0)
+		}
+		return b
+	}
+	over := pdf.MaxCmapMappings/0x10000 + 1
+	var full12, full4 [][2]int
+	for range over {
+		full12 = append(full12, [2]int{0, 0xFFFF})
+		full4 = append(full4, [2]int{0, 0xFFFE})
+	}
+	tests := []struct {
+		name string
+		sub  []byte
+		bad  bool
+	}{
+		{"format 12 over the bound", format12(full12), true},
+		{"format 4 over the bound", format4(full4), true},
+		{"format 12 small", format12([][2]int{{0x41, 0x5A}}), false},
+		{"format 4 small", format4([][2]int{{0x41, 0x5A}}), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := pdf.ReadCmap(tt.sub, 100)
+			if tt.bad != errors.Is(err, pdf.ErrFont) || !tt.bad && err != nil {
+				t.Errorf("ReadCmap: %v, want refused %v", err, tt.bad)
+			}
+		})
 	}
 }

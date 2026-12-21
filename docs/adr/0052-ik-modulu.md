@@ -538,7 +538,10 @@ Q60–Q83 aralığındadır; eşleme plan *Açık sorular* tablosundadır.
 
 1. **RMS ↔ Taptime veri sahipliği** (HR-REF §5.2, §5.4 D1–D6). Belge de açık bırakıyor. Faz F'yi bloklar, A–E'yi bloklamaz.
    Faz F başında ayrı bir ADR'ye bağlanır.
-2. **PDF kütüphanesi** (K5). Plan M17-18'i bloklar.
+2. ~~**PDF kütüphanesi** (K5). Plan M17-18'i bloklar.~~ **Kapandı (kullanıcı kararı 2026-12-20, Q63 (b) ve Q87):** stdlib ile
+   elle yazılmış asgari PDF yazıcısı, yeni bağımlılık yok (`internal/pdf`, akışlar `compress/zlib`); gömülü yazı tipi Space
+   Grotesk + IBM Plex Mono OFL TTF, lisans metinleriyle (`internal/pdf/fonts`), PDF'e yalnız çizilen gliflerin alt kümesi ve
+   ToUnicode ile. M17-18'de uygulandı; M17-36'nın kişi PDF'i aynı yazıcıyı kullanır.
 3. **Talep kartının (ADR 0032 Faz C) parity'deki karşılığı.** Kartın çapası bugün yön zincirinden gelir (`ClassifyCheckout`).
    Parity'de "açık" olan, tek sayılı bir iş gününün son punch'ıdır ve bu punch'ın kaydedilen yönü parity rolüyle çelişebilir.
    - **Öneri:** kart yalnız iki durumda çıkar: açık kalan punch'ın kaydedilen yönü parity rolüyle uyuşuyorsa ya da gün tek
