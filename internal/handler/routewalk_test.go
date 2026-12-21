@@ -29,11 +29,16 @@ var optionOnlyWrites = map[string]string{
 var phaseCWrites = []string{shiftDaysHref, shiftsCopyHref, leaveMarkHref, leaveConfirmHref, leaveCancelHref, leaveDecideHref}
 
 func TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk(t *testing.T) {
-	// The suspension walk's own panel (TestSuspensionRoutes_EveryPanelWriteIsGatedOrANamedException).
-	panel := tripwirePanel(t, suspendedIdentity(uuid.New(), uuid.New(), uuid.New(), nil), &fakeTrail{}, discardLogger())
+	// Both flag states, as the suspension walk (TestSuspensionRoutes_EveryPanelWriteIsGatedOrANamedException) runs them:
+	// the account and Managers writes mount only with the identity flag on. The flag is the panel's mode, which that walk
+	// covers both ways -- not a deployment option it leaves unwired.
 	walked := map[string]bool{}
-	for _, mr := range walkedRoutes(t, panel) {
-		walked[mr] = true
+	for _, identity := range []bool{false, true} {
+		panel := tripwirePanelUnder(t, identity, suspendedIdentity(uuid.New(), uuid.New(), uuid.New(), nil),
+			&fakeTrail{}, discardLogger())
+		for _, mr := range walkedRoutes(t, panel) {
+			walked[mr] = true
+		}
 	}
 	inventory := PanelRouteInventory()
 	writes := 0
