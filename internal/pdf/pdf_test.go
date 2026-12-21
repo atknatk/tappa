@@ -112,7 +112,7 @@ func TestPDF_TheSubsetKeepsOnlyTheDrawnGlyphs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	programs := 0
+	programs, grotesk := 0, 0
 	for _, n := range f.Objects() {
 		if !bytes.Contains(f.Object(n), []byte("/Length1 ")) {
 			continue
@@ -132,10 +132,11 @@ func TestPDF_TheSubsetKeepsOnlyTheDrawnGlyphs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("object %d: the subset does not parse: %v", n, err)
 		}
-		if sub.Name() != "SpaceGrotesk-Regular" {
+		if f.ProgramName(n) != "SpaceGrotesk-Regular" {
 			continue
 		}
-		for _, r := range "ĊŻħz" {
+		grotesk++
+		for _, r := range "ĊŻħm" {
 			g, ok := words.Glyph(r)
 			if !ok || pdf.GlyphLen(sub, g) == 0 {
 				t.Errorf("the subset lost %q (glyph %d)", r, g)
@@ -146,8 +147,8 @@ func TestPDF_TheSubsetKeepsOnlyTheDrawnGlyphs(t *testing.T) {
 			t.Errorf("the undrawn Q is %d bytes in the subset, want 0 (%d in the font)", pdf.GlyphLen(sub, g), pdf.GlyphLen(words, g))
 		}
 	}
-	if programs != 2 {
-		t.Errorf("%d embedded programs, want 2", programs)
+	if programs != 2 || grotesk != 1 {
+		t.Errorf("%d embedded programs (%d Space Grotesk), want 2 (1)", programs, grotesk)
 	}
 }
 

@@ -36,6 +36,7 @@ var (
 	fontRefRe  = regexp.MustCompile(`/F(\d+) (\d+) 0 R`)
 	baseFontRe = regexp.MustCompile(`/BaseFont /([^\s/]+)`)
 	toUniRe    = regexp.MustCompile(`/ToUnicode (\d+) 0 R`)
+	fontNameRe = regexp.MustCompile(`/FontName /([^\s/]+)`)
 	bfcharRe   = regexp.MustCompile(`<([0-9A-F]{4})> <([0-9A-F]+)>`)
 )
 
@@ -177,6 +178,25 @@ func streamOf(body []byte) ([]byte, error) {
 	return out, nil
 }
 
+// ProgramName is the font name (without the subset tag) whose descriptor embeds object n as its FontFile2; "" when
+// none does.
+func (f *File) ProgramName(n int) string {
+	ref := []byte(fmt.Sprintf("/FontFile2 %d 0 R", n))
+	for _, body := range f.objects {
+		if !bytes.Contains(body, ref) {
+			continue
+		}
+		if m := fontNameRe.FindSubmatch(body); m != nil {
+			name := string(m[1])
+			if i := strings.IndexByte(name, '+'); i == 6 {
+				name = name[7:]
+			}
+			return name
+		}
+	}
+	return ""
+}
+
 // Object is object n's body (between "N 0 obj" and "endobj").
 func (f *File) Object(n int) []byte { return f.objects[n] }
 
@@ -307,16 +327,16 @@ func runsOf(content []byte, fonts map[string]font) ([]Run, error) {
 		switch tok {
 		case "Tf":
 			if len(stack) < 2 {
-				return nil, errors.New("Tf without operands")
+				return nil, errors.New("an operand-less Tf")
 			}
 			ft, ok := fonts[strings.TrimPrefix(stack[len(stack)-2], "/")]
 			if !ok {
-				return nil, fmt.Errorf("Tf names %s, not a resource", stack[len(stack)-2])
+				return nil, fmt.Errorf("a Tf naming %s, not a resource", stack[len(stack)-2])
 			}
 			cur, size = ft, stack[len(stack)-1]
 		case "Tm":
 			if len(stack) < 6 {
-				return nil, errors.New("Tm without operands")
+				return nil, errors.New("an operand-less Tm")
 			}
 			m := stack[len(stack)-6:]
 			oblique = m[2] != "0"
@@ -324,14 +344,14 @@ func runsOf(content []byte, fonts map[string]font) ([]Run, error) {
 			y, _ = strconv.ParseFloat(m[5], 64)
 		case "Tj":
 			if len(stack) < 1 || !strings.HasPrefix(stack[len(stack)-1], "<") {
-				return nil, errors.New("Tj without a hex string")
+				return nil, errors.New("a Tj without a hex string")
 			}
 			hexs := strings.Trim(stack[len(stack)-1], "<>")
 			var b strings.Builder
 			for j := 0; j+4 <= len(hexs); j += 4 {
 				g, err := strconv.ParseUint(hexs[j:j+4], 16, 16)
 				if err != nil {
-					return nil, fmt.Errorf("Tj glyph %q", hexs[j:j+4])
+					return nil, fmt.Errorf("a Tj glyph %q", hexs[j:j+4])
 				}
 				if s, ok := cur.unicode[uint16(g)]; ok {
 					b.WriteString(s)
