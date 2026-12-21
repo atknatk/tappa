@@ -10,7 +10,9 @@
 //
 //	1 the boundary (ParseMark; the domain checks the command again): a code of the closed six, real dates, at most
 //	  366 days;
-//	2 the transaction: the actor's mark first (00144's actor belt), then the person's 'leave:' lock (LockLeavePerson);
+//	2 the transaction: the actor's mark first (00144's actor belt), the acting account, the range rule (a reader who
+//	  is not head office marks one day: a range is 400 before anything of the person is read), then the person's
+//	  'leave:' lock (LockLeavePerson);
 //	3 the business's type row (the materialiser writes the preset in the same transaction when there is none): a
 //	  type that is off is refused before the person is read;
 //	4 the person: for a person the actor may not read (ActEmployeeRead over the profile venue) a person that does
@@ -240,9 +242,9 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, tenantID, actorID uuid.
 // MaxDays is the longest record (00144's leave_records_range_within_a_year).
 const MaxDays = 366
 
-// MarkCmd is one Mark: a person, a code and an inclusive range of days. A range is taken from a head-office-scoped
-// caller or a future one only; every branch-facing caller sends one day (the panel refuses a range at its boundary --
-// a branch marking a shrinking range would read the limits' counts, M17-22 round 2).
+// MarkCmd is one Mark: a person, a code and an inclusive range of days. A range is taken from head office alone: Mark
+// refuses a range from any other reader with ErrInvalid before anything of the person is read (M17-22 round 3), and the
+// panel refuses one at its boundary too -- a branch marking a shrinking range would read the limits' counts.
 type MarkCmd struct {
 	EmployeeID    uuid.UUID
 	Code          leaverules.Code
@@ -323,14 +325,20 @@ func (s *Service) Mark(ctx context.Context, actor Actor, cmd MarkCmd) (Marked, e
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("leave: mark the actor: %w", err)
 		}
+		// The acting account, then -- before anything of the person is read -- the range rule: a reader who is not head
+		// office marks one day (M17-22 round 3). A branch marking a shrinking range would read the limits' counts; the
+		// panel refuses a range at its door, and this holds it for every later branch-facing caller.
+		who, err := adminauth.ReadActor(ctx, tx, tenantID, actorID)
+		if err != nil {
+			return fmt.Errorf("leave: read the acting account: %w", adminauth.ScopeUnavailable(err))
+		}
+		if cmd.Through != cmd.From && !permission.HeadOffice(who) {
+			return ErrInvalid
+		}
 		q := s.queries(tx)
 		p, onRoster, err := lockPerson(ctx, q, tenantID, cmd.EmployeeID)
 		if err != nil {
 			return err
-		}
-		who, err := adminauth.ReadActor(ctx, tx, tenantID, actorID)
-		if err != nil {
-			return fmt.Errorf("leave: read the acting account: %w", adminauth.ScopeUnavailable(err))
 		}
 
 		// 3. The type: the business's row (the preset written now when there is none). Nothing of the person.

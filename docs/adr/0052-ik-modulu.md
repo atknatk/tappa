@@ -1489,7 +1489,8 @@ ilişki (`tenantsClosureRelations`; 66 sınırına karşı, `m1720ClosureBound`)
 ## M17-22 uygulama notu (2026-12-21)
 
 Uygulama: `internal/domain/leave/` (Mark, Confirm, Cancel, toplu Decide; görünüm `view.go`, kapılar `read.go`, preset `settings.go`),
-panel ucu `internal/handler/leave.go`. Kart düzeltmesi M17-22 kartının sonundadır.
+panel ucu `internal/handler/leave.go`. Kart düzeltmesi M17-22 kartının sonundadır. Merkez olmayan okuyucu tek gün işaretler: `Mark`
+aralığı kişiye dair hiçbir şey okunmadan reddeder.
 
 **Kapı cümlesi (güvenlik, ikinci ve üçüncü tur).** Kapılar kişinin canlı kayıtlarını görünüm süzgeci olmadan sayar; süzülen cümledir.
 Görünümü `all` olmayan her okuyucu (`permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinde her
@@ -1498,12 +1499,12 @@ varlığını söylüyordu (üçüncü tur). Panel tek gün gönderir; aralık 4
 
 **Adlandırılmış bedeller.**
 1. Yıllık sayacın reddi tipli kalır: şube, kişinin yıllık hakkının bittiğini öğrenir (kartın görünürlük tablosu).
-2. Şube, görebildiği kayıtlar için bile hastalık, doğum izni ve ücretsiz izin kapısının tipli cümlesini hiçbir zaman görmez. Kalan tek
-   bit kabul edilen bir `unpaid` işaretidir (hastalık ya da doğum izni limiti dolmuştur, ya da yıllık izin bitmiştir); bu bilgi yalnız
-   denetlenen bir kayıt yazılarak alınır.
-3. Reddedilen tek günlük bir hastalık ya da doğum izni işareti şubeye limitin dolduğunu söyler; kayıt yazılmaz, yalnız bir `class=gate`
-   log satırı kalır. Limitin uygulanması bunu doğal kılar. Gizli bir kaydın yol açtığı reddi merkez için `pending` yazmak bir ürün
-   kararıdır ve şimdi alınmadı.
+2. Şube, görebildiği kayıtlar için bile hastalık, doğum izni ve ücretsiz izin kapısının tipli cümlesini hiçbir zaman görmez.
+3. Dönemde hastalık ya da doğum izni limitinin dolup dolmadığı şubeye çoğu durumda bedavaya söylenir: reddedilen bir hastalık ya da doğum
+   izni işareti "evet" der, yıllık izni kalan kişide reddedilen bir `unpaid` işareti "hayır" der; ret kayıt yazmaz, yalnız bir
+   `class=gate` log satırı bırakır. Yalnız kabul edilen bir işaret kayıt bırakır. Limitin uygulanması bunu doğal kılar; gizli bir kaydın
+   yol açtığı reddi merkez için `pending` yazmak bir ürün kararıdır, kullanıcıya soruldu ve cevap bekleniyor; cevap gelene dek 2. madde
+   geçerlidir.
 4. Var olmayan ile okunamayan kişi (ve aramada var olmayan ile görünüm dışı kayıt) aynı cevabı alır, süresi farklı olabilir (M17-14
    emsali; bilgi amaçlı).
 

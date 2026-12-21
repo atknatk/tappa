@@ -4233,7 +4233,7 @@ vardiya günlüğü.
   kabul edildi. Arama sonucu kişinin kartına ya da kişisel verisine kapı açmaz.
 - **Etiket seçiliyken saatler gönderilmez.** Gönderilirse sunucu onları yok sayar (HR-REF §2.4 *Replace day*).
 
-> **M17-22'den devir notu (2026-12-21).** Modalın etiket rozetleri ve sayaçları M17-22'nin kapattığı biti yeniden açmaz: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez; aynı bilgiyi taşıyan bir rozet, devre dışı seçenek ya da sayı da şubeye çizilmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13).
+> **M17-22'den devir notu (2026-12-21).** Modalın etiket rozetleri ve sayaçları M17-22'nin kapattığı biti yeniden açmaz: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez; aynı bilgiyi taşıyan bir rozet, devre dışı seçenek ya da sayı da şubeye çizilmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13). Hastalık ve doğum izni rozetleri yalnız merkez görünümünde çizilir; bu kartın gövdesi de bunu söylemelidir (kart yazılırken gövdeye taşınır).
 
 ## M17-18 — Haftalık plan PDF'i (sunucu)
 
@@ -5432,15 +5432,17 @@ ve kapılarını paylaşır.
 >     (şube, görünüm dışı kaydı olan, görünümdeki kaydı olan ve izni olmayan kişide bayt bayt aynı cevabı alır; veriye bağlı bir mutasyon
 >     bu eşitliği bozar).
 > 14. **Panel tek gün gönderir.** Panelin mark ucu `through` yoksa ya da `from`'a eşitse kabul eder; aralık, tekrarlanan `from` ya da
->     `through` 400'dür ve girdiyi yankılamaz. Domain aralığı yalnız merkez kapsamlı ya da sonraki çağıranlardan alır; şubeye bakan her
->     çağıran tek gün gönderir (`MarkCmd`'nin yorumu). Bu, küçülen aralıkla limit sorgulamayı kapıda da kapatır.
+>     `through` 400'dür ve girdiyi yankılamaz. Kural domain'de de uygulanır (üçüncü tur sertleştirmesi): `Mark`, merkez olmayan
+>     (`permission.HeadOffice` yanlış) her okuyucunun aralığını kişiye dair hiçbir şey okunmadan `ErrInvalid` ile reddeder; aralığı
+>     yalnız merkez işaretler (`MarkCmd`'nin yorumu, `TestMarkDB_ABranchMarksOneDay`). Bu, küçülen aralıkla limit sorgulamayı hem kapıda
+>     hem domain'de kapatır.
 > 15. **Adlandırılmış bedeller — şubenin cümleleri.** (a) Şube, görebildiği kayıtlar için bile hastalık, doğum izni ve ücretsiz izin
->     kapısının tipli cümlesini hiçbir zaman görmez (madde 13). (b) Kalan tek bit kabul edilen bir `unpaid` işaretidir: hastalık ya da doğum
->     izni limiti dolmuştur (ya da yıllık izin bitmiştir). Bu bilgi yalnız denetlenen bir kayıt yazılarak alınır (`leave.marked` audit
->     satırı, kayıt canlı kalır). (c) Reddedilen tek günlük bir hastalık ya da doğum izni işareti şubeye limitin dolduğunu söyler; kayıt
->     yazılmaz, yalnız bir `class=gate` log satırı kalır. Limitin uygulanması bunu doğal kılar. Alternatif — gizli bir kaydın yol açtığı
->     reddi merkez için `pending` olarak yazmak — bir ürün kararıdır ve şimdi alınmadı. Üçü de ADR 0052'nin M17-22 uygulama notunda
->     adlandırılmıştır.
+>     kapısının tipli cümlesini hiçbir zaman görmez (madde 13). (b) Dönemde hastalık ya da doğum izni limitinin dolup dolmadığı şubeye
+>     çoğu durumda bedavaya söylenir: reddedilen bir hastalık ya da doğum izni işareti "evet" der, yıllık izni kalan kişide reddedilen bir
+>     `unpaid` işareti "hayır" der; ret kayıt yazmaz, yalnız bir `class=gate` log satırı bırakır. Yalnız kabul edilen bir işaret kayıt
+>     bırakır (`leave.marked` audit satırı). Limitin uygulanması bunu doğal kılar; gizli bir kaydın yol açtığı reddi merkez için `pending`
+>     yazmak bir ürün kararıdır, kullanıcıya soruldu ve cevap bekleniyor; cevap gelene dek (a) geçerlidir. İkisi de ADR 0052'nin M17-22
+>     uygulama notunda adlandırılmıştır.
 > 16. **Adlandırılmış bedel — zamanlama sınıfı.** Var olmayan kişi ile okunamayan kişi, ve aramada var olmayan kayıt ile görünüm dışı kayıt
 >     aynı durum ve gövdeyi alır, ama işin süresi farklı olabilir (okunabilen satır kilit ve birim okuması yapar). Bu yalnız bilgi
 >     amaçlıdır; M17-14'ün emsalidir.

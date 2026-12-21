@@ -75,7 +75,7 @@ func TestMarkDB_TheOrder(t *testing.T) {
 		last := w.day(2)
 		w.person(leaver, &w.venueA, "active", "full_time", &last)
 		w.unit(leaver, w.venueA, w.base.AddDays(-7*60))
-		_, err = w.mark(w.branchA, leaver, "annual", w.day(2), w.day(3))
+		_, err = w.mark(w.branchA, leaver, "annual", w.day(3), w.day(3))
 		var e *EmploymentError
 		if !errors.As(err, &e) || e.Date != w.day(3) {
 			t.Errorf("a day after the termination: %v, want the EmploymentError of %s", err, w.day(3))
@@ -87,8 +87,8 @@ func TestMarkDB_TheOrder(t *testing.T) {
 		w.person(moved, &w.venueA, "active", "full_time", nil)
 		w.unit(moved, w.venueA, w.base.AddDays(-7*60))
 		w.unit(moved, w.venueB, w.base.AddDays(7)) // B from the week after base
-		_, err := w.mark(w.branchA, moved, "annual", w.day(6), w.day(7))
-		wantIs(t, err, ErrDaysOutOfView, "a range reaching B's week")
+		_, err := w.mark(w.branchA, moved, "annual", w.day(7), w.day(7))
+		wantIs(t, err, ErrDaysOutOfView, "a day in B's week")
 		if err != nil && err.Error() != ErrDaysOutOfView.Error() {
 			t.Errorf("the answer carries more than the sentinel: %q", err)
 		}
@@ -353,6 +353,38 @@ func TestMarkDB_Gates(t *testing.T) {
 			t.Errorf("a backdated sick day before the full one: %v, want the sick limit (LL-09)", err)
 		}
 	})
+}
+
+// TestMarkDB_ABranchMarksOneDay (M17-22 round 3, security hardening): a reader who is not head office marks one day --
+// a range is ErrInvalid before anything of the person is read, so an unknown person, a person homed out of scope and
+// the branch's own person get the same answer; head office marks a range (CONTROL), and so does the branch one day.
+func TestMarkDB_ABranchMarksOneDay(t *testing.T) {
+	w := newLeaveWorld(t)
+	atB := uuid.New()
+	w.person(atB, &w.venueB, "active", "full_time", nil)
+	w.unit(atB, w.venueB, w.base.AddDays(-7*60))
+	before := w.recordCount()
+	var answers []error
+	for _, p := range []uuid.UUID{w.employee, uuid.New(), atB} {
+		_, err := w.mark(w.branchA, p, "sick", w.day(0), w.day(1))
+		wantIs(t, err, ErrInvalid, "branch A's two-day range")
+		answers = append(answers, err)
+	}
+	for i := 1; i < len(answers); i++ {
+		if answers[i] == nil || answers[0] == nil || answers[i].Error() != answers[0].Error() {
+			t.Errorf("the range refusals differ by the person: %v and %v", answers[0], answers[i])
+		}
+	}
+	if after := w.recordCount(); after != before {
+		t.Errorf("the refusals wrote %d record(s)", after-before)
+	}
+	// CONTROL: head office marks the same range; the branch marks one day.
+	if _, err := w.mark(w.head, w.employee, "sick", w.day(0), w.day(1)); err != nil {
+		t.Errorf("CONTROL: head office's range: %v", err)
+	}
+	if _, err := w.mark(w.branchA, w.employee, "weekly_off", w.day(2), w.day(2)); err != nil {
+		t.Errorf("CONTROL: branch A's one day: %v", err)
+	}
 }
 
 // TestMarkDB_PunchesAfterThePersonAndTheView (third eye Y1, round 2): the punch 409 (step 7) and the overlap (step 8)

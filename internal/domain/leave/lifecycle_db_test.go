@@ -716,3 +716,30 @@ func TestLocksDB(t *testing.T) {
 		w.exec(`UPDATE employees SET activated_at = now() WHERE tenant_id = $1 AND id = $2`, w.tenant, w.employee)
 	})
 }
+
+// TestConfirmDB_ABranchsLabelPastTheLimitIsWithheld (third eye, round 3): a branch confirming a planned sick label whose
+// limit is reached meets the same neutral refusal as a mark (leave.RefusalFor); head office is told the typed reason.
+func TestConfirmDB_ABranchsLabelPastTheLimitIsWithheld(t *testing.T) {
+	ctx := context.Background()
+	w := newLeaveWorld(t)
+	w.types(sickLimit(1))
+	off := 0
+	if w.day(13).Year != w.day(0).Year {
+		off = 14 // the two days in one calendar year (sick's period)
+	}
+	w.record(rec{person: w.employee, code: "sick", from: w.day(off + 1), to: w.day(off + 1), born: "approved"})
+	label := w.planned(w.employee, "sick", w.day(off+2), w.owner)
+	_, err := w.svc.Confirm(ctx, w.as(w.branchA), label)
+	wantIs(t, err, ErrGateWithheld, "branch A confirms a sick label past the limit")
+	var g *GateError
+	if errors.As(err, &g) || errors.Is(err, ErrGate) {
+		t.Errorf("the branch's refusal carries a reason: %v", err)
+	}
+	if s := w.state(label); s != statePlanned {
+		t.Errorf("the refused label is %q, want it still planned", s)
+	}
+	_, err = w.svc.Confirm(ctx, w.as(w.head), label)
+	if !errors.As(err, &g) || g.Reason != leaverules.ReasonSickLimit {
+		t.Errorf("head office's refusal: %v, want the typed sick limit", err)
+	}
+}
