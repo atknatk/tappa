@@ -52,7 +52,7 @@ WHERE e.tenant_id = @tenant_id
 -- name: GetLeaveCardPerson :one
 -- The person's facts for the employee card's annual leave section (M17-25), WITHOUT the leave lock -- the card is a
 -- read and does not queue behind a write. The profile venue answers ONE question: may the actor read the person's
--- leave at all (ActLeaveRead over the card's own venue, M17-04's card)? No: the one answer ErrUnknownPerson. The
+-- leave at all (ActLeaveRead over the card's own venue, M17-06's card)? No: the one answer ErrUnknownPerson. The
 -- records' own view is the dated unit's (view.go), never this venue's. A person with no home venue is readable by head
 -- office alone (K-14). A person not on this business's roster returns no row.
 SELECT e.status,

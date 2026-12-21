@@ -6190,6 +6190,14 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > 12. **Ret gerekçesi bugün hiçbir okuyucuya gösterilmez** (`leave_steps.reason` yazılır, okunmaz); blok etiketi bu yüzden yalnız
 >     *"Why"*tır. Gerekçeyi kimin göreceği Faz D'nin sorusudur (aşağıdaki devir).
 > 13. Sayacın ipucu kartın metnidir: *"Planned or used this year"* (sayacın yılı bugünün yılıdır).
+> 14. **Bekleyen blok inceleme sayfasına bir Go bileşeniyle girer (`spikeHead`, `web/templates/pages/reviewview.go`).** templ her
+>     düğümün çevresine ayırıcı bir boşluk yazar — hiçbir şey çizmeyen bir `if` ve bir yorum satırı da; `review.templ`'deki koşullu
+>     blok, blok yokken bile sayfayı bir bayt uzatıp bayt-aynılık golden'larını kırıyordu
+>     (`TestPendingBlock_NothingPendingIsThePageItWas`, `TestScopeGolden_OwnerAndHeadOfficeAnswerAsBeforeTheCard`). `spikeHead`
+>     önce `SpikeQueues`'u çizer; yalnız `LeavePending.Shown` doğruysa bir boşluk yazıp bloğu çizer (emsal: `adminview.go`'nun
+>     `templ.ComponentFunc`'u). Blok yokken `review_templ.go` tabandan tek satırla ayrılır ve sayfa bayt bayt aynıdır. Görünüm
+>     işaretçi değil değerdir (`ReviewView.LeavePending` + `Shown`): §4.7'nin görünüm taraması işaretçiyi okumaz; aynı tarama
+>     `code` sözcüğünü reddettiği için satırın izin tipi alanı `Kind`'dır.
 
 > **M17-25'ten devir notu (2026-12-21).**
 > - **M17-26 (Faz C kapanışı):**

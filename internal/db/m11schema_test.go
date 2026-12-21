@@ -1745,7 +1745,7 @@ var employeeLocationReaders = []string{
 	// venue is readable by head office alone (K-14).
 	"LockLeavePerson",
 	// M17-25: the card's annual leave section returns the profile venue for ONE question -- may the actor read the
-	// person's leave at all (ActLeaveRead over the card's own venue, M17-04's card)? No: the one ErrUnknownPerson. The
+	// person's leave at all (ActLeaveRead over the card's own venue, M17-06's card)? No: the one ErrUnknownPerson. The
 	// records' own view is the dated unit's (M17-20's definition). A person with no home venue is readable by head
 	// office alone (K-14), a branch manager gets the one answer.
 	"GetLeaveCardPerson",
