@@ -246,14 +246,14 @@ func TestLeaveQuick_AnActiveRecordDrawsRemove(t *testing.T) {
 		for _, s := range []string{`data-leave-active="annual"`, "shift-badge--annual", "Annual Leave", "data-leave-remove",
 			`name="record" value="` + leaveTestRecord.String() + `"`, `hx-post="` + leaveCancelHref} {
 			if !strings.Contains(out, s) {
-				t.Errorf("%s: the active record lacks %q", status, s)
+				t.Errorf("%v: the active record lacks %q", status, s)
 			}
 		}
 		if strings.Contains(out, "data-leave-code") {
-			t.Errorf("%s: a day with a live record draws the day-type buttons", status)
+			t.Errorf("%v: a day with a live record draws the day-type buttons", status)
 		}
 		if got := strings.Contains(out, "⏳"); got != (status == leaverules.Pending) {
-			t.Errorf("%s: ⏳ drawn = %v", status, got)
+			t.Errorf("%v: ⏳ drawn = %v", status, got)
 		}
 	}
 }
