@@ -77,7 +77,8 @@ func unbrandedChromeRenders() []unbrandedRender {
 			// shown. A holding member's chrome is held by the Group tests (group_test.go).
 			continue
 		}
-		if s.ShiftsOnly {
+		if s.ShiftsOnly || s.HROnly {
+			// M17-24: the HR settings tab has the same shape (PanelChrome.HR false here).
 			// M17-16: the same shape -- these chromes have no plan reader (PanelChrome.Shifts false), whose chrome
 			// M17-16 left byte for byte as it was. The tab's own bytes are held by
 			// TestPanelChrome_TheShiftsTabIsTheOnlyDifference (below).

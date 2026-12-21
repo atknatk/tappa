@@ -228,6 +228,9 @@ const (
 	// TabShifts is one unit's weekly plan (M17-16, ADR 0052): the grid, its week and its log. Drawn only while the
 	// panel has the plan's reader (ShiftsOnly).
 	TabShifts PanelTab = "shifts"
+	// TabHR is head office's HR settings (M17-24, ADR 0052 Ç7): the public holidays, the six leave types' numbers and
+	// the HR parameters. Drawn only for head office while the panel has the HR settings service (HROnly).
+	TabHR PanelTab = "hr"
 	// (M7-06's legal-texts section -- Tappa's own documents, drawn for an env
 	// allow-list of customer admins -- was removed in M10 OP-10 phase B: publishing
 	// moved to the platform operator's own surface, /operator/legal, ADR 0020 §7. The
@@ -308,6 +311,12 @@ type PanelSection struct {
 	// holds a panel page rendered without the plan stays as it was -- the shell golden (panelbrand_golden_test.go)
 	// has no Shifts entry; the tab's own bytes are held by TestPanelChrome_TheShiftsTabIsTheOnlyDifference.
 	ShiftsOnly bool
+
+	// HROnly hides this section's TAB while the panel has no HR settings service (M17-24) -- ShiftsOnly's shape: what is
+	// drawn, not what is routed. A chrome with the bit unset (PanelChrome.HR false) is byte for byte the chrome before
+	// M17-24, so every golden stays as it was; the tab's own bytes are held by
+	// TestPanelChrome_TheHRTabIsTheOnlyDifference.
+	HROnly bool
 }
 
 // PanelSections is the panel's sections, in the order CLAUDE.md §9 and
@@ -420,6 +429,17 @@ var PanelSections = []PanelSection{
 		Blurb: "This business as Taptime has it on file: its name, its VAT number and what the register said about it, its timezone, and the send-off your staff read after a good tap.",
 	},
 	{
+		// 🔴 HEAD OFFICE'S SETTINGS ROW (M17-24): the public holidays, the six leave types' numbers and the HR parameters.
+		// It is a footer row beside Account -- read when something about the business changes, not during a shift -- and
+		// a footer row is unnumbered, so drawing it renumbers nothing. It is class 1 (head-office): a branch manager is
+		// not drawn it (HeadOfficeOnly) and the route answers them 403. Drawn only while the panel has the service.
+		Tab: TabHR, Label: "HR settings", Href: "/admin/hr", Task: "M17-24",
+		Short: "HR", Icon: components.IconHR, Footer: true,
+		Blurb:          "Public holidays, the leave types' numbers and the HR parameters every leave rule reads.",
+		HeadOfficeOnly: true,
+		HROnly:         true,
+	},
+	{
 		// 🔴 DRAWN ONLY FOR A LIVE HOLDING MEMBER (GRP-1, the user's decision of 2026-10-19), and for
 		// both roles: it is a read, and a manager already sees the partner staff's records in Reports.
 		// It sits after Account because it is the same kind of row -- a fact about the business, read
@@ -493,6 +513,10 @@ type PanelChrome struct {
 	// Shifts draws the Shifts tab (M17-16): true when the panel has the plan's reader. The zero value draws the chrome
 	// exactly as it was before M17-16.
 	Shifts bool
+
+	// HR draws the HR settings tab (M17-24): true when the panel has the HR settings service. The zero value draws the
+	// chrome exactly as it was before M17-24; a branch manager is not drawn the tab either way (HeadOfficeOnly).
+	HR bool
 
 	// THE SECTION'S OWN HEADING (M12-01). Every board of the redesign opens its page the same
 	// way -- a mono eyebrow line, a big title, sometimes a trail back to the parent page and a

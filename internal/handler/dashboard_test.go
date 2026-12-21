@@ -184,7 +184,8 @@ func assertSideNavForMembership(t *testing.T, member bool) {
 	for _, s := range pages.PanelSections {
 		// M17-16: the Shifts tab is drawn only while the panel has the plan's reader, and this harness wires none
 		// (shifts_test.go draws it with one). Its route still answers, and its page has no current tab.
-		if s.ShiftsOnly {
+		// M17-24: the HR settings tab likewise, drawn only with the HR service (hrsettings_test.go draws it).
+		if s.ShiftsOnly || s.HROnly {
 			shiftsOnly++
 			continue
 		}
@@ -264,7 +265,7 @@ func assertPhoneNavForMembership(t *testing.T, member bool) {
 	wantBar := []string{transactionsHref, reviewHref, "/admin/reports", "/admin/employees"}
 	offered := map[string]bool{}
 	for _, sec := range pages.PanelSections {
-		if (sec.GroupOnly && !member) || sec.ShiftsOnly { // ShiftsOnly: no plan reader here (M17-16)
+		if (sec.GroupOnly && !member) || sec.ShiftsOnly || sec.HROnly { // no plan reader (M17-16), no HR service (M17-24) here
 			continue
 		}
 		offered[sec.Href] = true

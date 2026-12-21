@@ -966,7 +966,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	panelOptions = append(panelOptions, handler.LeaveWrites(leaveWrites))
+	panelOptions = append(panelOptions, handler.LeaveWrites(leaveWrites), handler.HRSettings(leaveWrites))
 	// THE LEAVE SCREENS (M17-25): the card's annual section and allowance writes, the review page's pending block.
 	panelOptions = append(panelOptions, handler.LeaveScreens(leaveWrites))
 	// THE SHIFT PLAN'S WRITE (M17-14, ADR 0052): a replace of a person's days at one unit, under the plan lock. A day

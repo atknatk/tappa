@@ -2194,6 +2194,9 @@ func panelTabs(c PanelChrome) []navTab {
 		if s.ShiftsOnly && !c.Shifts {
 			continue
 		}
+		if s.HROnly && !c.HR {
+			continue
+		}
 		t := components.Tab{Label: s.Label, Href: s.Href, Short: s.Short, Icon: s.Icon}
 		if !s.Footer {
 			n++
