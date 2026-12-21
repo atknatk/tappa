@@ -4435,6 +4435,40 @@ vardiya günlüğü.
 
 **D testleri.** —
 
+> **Kart düzeltmesi (2026-12-21, yapıcı)**
+> 1. **Görünüm dışı etiket tipsiz değil, hiç basılmaz.** PDF ızgaranın okuyucusunu kullanır (`shifts.Grid`); M17-23'ün düzeltmesinden
+>    (`713808da`) beri `leave.DayLabels` okuyanın görünümünü alır ve görünüm dışındaki kaydı hiç döndürmez. Hücre o gün birimin
+>    dilimlerini ya da *"Not planned"*ı basar, ızgara sayfasının çizdiğinin aynısı. M17-20 tablosundaki *"görünüm dışı etiket PDF'te
+>    tipsiz"* satırı bu daha dar sonuçla karşılanır: tip de varlık da basılmaz. İkinci okuyucu yazılmadı.
+> 2. **İtalik eğik çizimdir.** Space Grotesk'in italiği yoktur; etiket ve *"Not planned"* düz yüzün eğik metin matrisiyle (0,2 eğim)
+>    basılır. İtalik dosyası gömülmez.
+> 3. **Renkler.** Metin `ink`; başlık satırı ve *Daily Total* satırı `porcelain` zemin; çizgiler `line`. Etiket `ink`'in %70'i
+>    (`#5B645E`), *"Not planned"* %50'si (`#8A918C`), beyaz üstünde: skill'in kuralı, token'ın opaklığı, yeni renk yok.
+> 4. **Yazı tipleri ve bedeli.** `internal/pdf/fonts/`: Space Grotesk 2.000 Regular/Bold ve IBM Plex Mono 2.005 Regular/Bold, OFL
+>    metinleriyle, değiştirilmeden (kaynak, sürüm ve sha256 README'de). İkiliye **578 632 bayt** ekler. PDF'e yalnız çizilen glifler
+>    gömülür (alt küme, glif kimlikleri aynı, bileşik glifin parçaları dahil), `compress/zlib` ile.
+> 5. **Genel toplam footer'ın Planned'ıdır** (`shiftplan.FooterOf`), gün satırının toplamı değil: ızgaranın kendi sayısı.
+> 6. **Denetim satırı yok, Sec-Fetch kapısı yok.** Saat CSV'sinin aksine dosya bordro değildir ve kart iz istemez; `audit_log`'a
+>    yazmadığı için `fetchsite.go`'nun "mint eden GET" listesine girmez.
+> 7. **Ad dışında kişi verisi yok.** Ziyaretçi de yalnız adıyla basılır: ızgaranın *"Visitor · {ev birimi}"* satırı, kod ve pozisyon
+>    basılmaz.
+> 8. **Sayfalama.** Satır sığmazsa yeni sayfa; başlık ve başlık satırı her sayfada, birden çok sayfada *"Page n of m"*. Ad sütunu en
+>    geniş ada göre 90–170 pt; daha uzun ad sütunda satır kırar. Kerning yoktur. Yazı tiplerinde olmayan bir karakter `.notdef` basar
+>    ve metin çıkarımında düşer (adlandırılmış bedel: Latin dışı bir ad).
+> 9. **Rota ve menü.** `GET /admin/shifts/pdf?unit=&week=&variant=totals|share`; hafta yoksa bu hafta, bilinmeyen varyant 400.
+>    Araç çubuğunda *Export PDF* menüsü (iki bağlantı, kaynağın alt satırlarıyla), geniş ekranda; okuma yetkisi olan herkes iki
+>    varyantı da indirir (HR-REF §2.11).
+> 10. **İki commit.** Yazıcı ayrı (`feat(pdf): add a stdlib PDF writer with embedded font subsets`), bağlama kartın commit'i.
+> 11. **Testler.** `internal/pdf`: `TestPDF_TheCrossReferenceOffsetsAreMeasured`, `TestPDF_AMalteseNameExtractsAsItself`,
+>     `TestPDF_TheSubsetKeepsOnlyTheDrawnGlyphs`; panel: `TestShortNames`, `TestShiftsPDF_TheTwoVariants`,
+>     `TestShiftsPDF_TheTotalsAreTheGrids`, `TestShiftsPDF_NoPayNoContractNoPersonalData`, `TestShiftsPDF_AMalteseNameExtractsAsItself`,
+>     `TestShiftsPDF_AUnitOutsideTheScopeIsAMissingUnit`. Okuyucu `internal/pdf/pdftest` yazıcıdan bağımsız ayrıştırır.
+> 12. **CLAUDE.md §3 satırı** (Q88 usulü: ayrı `docs(claude)` commit'iyle, onaydan sonra): *"`internal/pdf/` — stdlib PDF yazıcısı
+>     (M17-18, Q63 (b)): sayfa, metin, dikdörtgen, çizgi; TrueType yazı tipi Type0/Identity-H alt kümesi + ToUnicode (Maltaca metin
+>     çıkarımı), akışlar `compress/zlib`; tamsayı uzunluk (pt/1000), saat yok, bayt-kararlı çıktı. Vardiyayı ve kişiyi bilmez — M17-18'in
+>     haftalık planı ve M17-36'nın kişi PDF'i üstüne kurar. `fonts/`: Space Grotesk + IBM Plex Mono OFL TTF, lisans metinleriyle;
+>     `pdftest/`: yalnız testlerin okuyucusu (xref ofsetleri, ToUnicode)."*
+
 ## M17-19 — Faz B kapanışı
 
 - **Bağımlılık:** M17-12 … M17-18, M17-23 (etiket kolu)

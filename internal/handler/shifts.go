@@ -246,6 +246,9 @@ func (a *AdminAuth) shiftsSection(w http.ResponseWriter, r *http.Request) {
 	v.Selected, v.UnitName = true, unit.Name()
 	v.CanPlan = permission.Decide(actor, permission.ActShiftPlan, target).Allow
 	v.Week = shiftsWeekNav(unit.ID(), week, workweek.WeekOf(today))
+	v.Export = pages.ShiftsExport{
+		Totals: shiftsPDFURL(unit.ID(), week, shiftsPDFTotals), Share: shiftsPDFURL(unit.ID(), week, shiftsPDFShare),
+	}
 	v.Columns = pages.ShiftsColumns{Action: shiftsColumnsHref, Unit: unit.ID().String(), Week: week.Monday().String()}
 	if !v.BranchView {
 		v.ShowFixed, v.ShowOvertime = a.shiftsColumns(r, id)
