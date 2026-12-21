@@ -17,9 +17,9 @@ import (
 )
 
 // rejectedLeaveArm is the (b) arm of either decision named as a choice: the question's number followed by "(b)", by a
-// bare "b" (a test name's suffix -- after an underscore, which is no word boundary), or by a Turkish genitive and "(b)".
-// The CONTROLS below spell each shape.
-var rejectedLeaveArm = regexp.MustCompile(`(?:\b|_)Q9[23](?:\s*\(b\)|b\b|'(?:n[iı]n|ün|un|in|ın)\s*\(b\))`)
+// bare "b" (a test name's suffix -- after an underscore or straight after "Test", neither a word boundary), by a colon
+// and "(b)", or by a Turkish genitive and "(b)"; in any case. The CONTROLS below spell each shape.
+var rejectedLeaveArm = regexp.MustCompile(`(?i)(?:\b|_|test)Q9[23](?:\s*:?\s*\(b\)|b\b|'(?:n[iı]n|ün|un|in|ın)\s*\(b\))`)
 
 // leaveDecisionTests are the (a) arm's tests, each the card that wrote it.
 var leaveDecisionTests = map[string]string{
@@ -119,6 +119,9 @@ func TestLeaveDecisions_OnlyTheAArmRemains(t *testing.T) {
 	}{
 		{"- " + arm("2", " (b)") + " seçildi: izin kredisi de sayılır.", true},
 		{"func " + "Test" + "Sick_" + arm("3", "b") + "(t *testing.T) {}", true},
+		{"func " + "Test" + arm("2", "b") + "(t *testing.T) {}", true},
+		{"- " + arm("3", ": (b)") + " uygulanır.", true},
+		{"- " + strings.ToLower(arm("2", " (B)")) + " chosen.", true},
 		{"> " + arm("3", "'ün (b)") + " kolu uygulanır.", true},
 		{"- " + arm("2", " (a)") + " ve " + arm("3", " (a)") + " uygulandı; (b) kolu kalmıyor.", false},
 		{"| 33 | " + arm("2", "") + " | ... (b) ikisi de sayılır | cevaplandı: (a) |", false},
