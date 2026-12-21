@@ -54,8 +54,10 @@ var labelOf = map[leaverules.Code]gridLabel{
 }
 
 // DayLabels is shifts.Labels: the given people's live leave over days, one DayLabel per person and day, in person and
-// day order. It applies no scope (the file's comment: the caller passes only the people drawn in full).
-func (s *Service) DayLabels(ctx context.Context, tenantID uuid.UUID, people []uuid.UUID, days workweek.Range) ([]shifts.DayLabel, error) {
+// day order, read in the grid's own transaction (tx) -- a reader that opened a connection of its own while the grid
+// holds one would starve the pool under load. It applies no scope (the file's comment: the caller passes only the
+// people drawn in full).
+func (s *Service) DayLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, people []uuid.UUID, days workweek.Range) ([]shifts.DayLabel, error) {
 	if tenantID == uuid.Nil || !days.From.Valid() || !days.Through.Valid() || days.Through.Before(days.From) {
 		return nil, ErrInvalid
 	}
@@ -65,32 +67,25 @@ func (s *Service) DayLabels(ctx context.Context, tenantID uuid.UUID, people []uu
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	var out []shifts.DayLabel
-	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := s.queries(tx).ListLivePeopleLeave(ctx, store.ListLivePeopleLeaveParams{
-			TenantID: tenantID, EmployeeIds: ids, FromDay: pgDay(days.From), ThroughDay: pgDay(days.Through),
-		})
-		if err != nil {
-			return err
-		}
-		out = out[:0]
-		for _, r := range rows {
-			l, ok := labelOf[leaverules.Code(r.TypeCode)]
-			if !ok {
-				continue
-			}
-			from, through := dateOf(r.StartDate), dateOf(r.EndDate)
-			for d := from; !d.After(through); d = d.AddDays(1) {
-				if !days.Contains(d) {
-					continue
-				}
-				out = append(out, shifts.DayLabel{EmployeeID: r.EmployeeID, Day: d, Kind: l.kind, Class: l.class, Annual: l.annual})
-			}
-		}
-		return nil
+	rows, err := s.queries(tx).ListLivePeopleLeave(ctx, store.ListLivePeopleLeaveParams{
+		TenantID: tenantID, EmployeeIds: ids, FromDay: pgDay(days.From), ThroughDay: pgDay(days.Through),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("leave: read the day labels: %w", err)
+	}
+	var out []shifts.DayLabel
+	for _, r := range rows {
+		l, ok := labelOf[leaverules.Code(r.TypeCode)]
+		if !ok {
+			continue
+		}
+		from, through := dateOf(r.StartDate), dateOf(r.EndDate)
+		for d := from; !d.After(through); d = d.AddDays(1) {
+			if !days.Contains(d) {
+				continue
+			}
+			out = append(out, shifts.DayLabel{EmployeeID: r.EmployeeID, Day: d, Kind: l.kind, Class: l.class, Annual: l.annual})
+		}
 	}
 	return out, nil
 }
@@ -107,61 +102,62 @@ type logLine struct {
 
 // EntryLabels is shifts.LogLabels: the label lines of the given parent entries -- each entry's marked lines, then its
 // removed lines, by day -- the type named only for a record in view (the file's comment). One read of the lines and
-// one of their people's unit rows.
-func (s *Service) EntryLabels(ctx context.Context, tenantID uuid.UUID, view permission.View, entries []uuid.UUID) ([]shifts.LogLabel, error) {
+// one of their people's unit rows, in the log's own transaction (tx; DayLabels' reason).
+func (s *Service) EntryLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, entries []uuid.UUID) ([]shifts.LogLabel, error) {
 	if tenantID == uuid.Nil {
 		return nil, ErrInvalid
 	}
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	var out []shifts.LogLabel
-	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		q := s.queries(tx)
-		marked, err := q.ListPlanLeaveMarkedInEntries(ctx, store.ListPlanLeaveMarkedInEntriesParams{TenantID: tenantID, EntryIds: entries})
-		if err != nil {
-			return err
-		}
-		ended, err := q.ListPlanLeaveEndedInEntries(ctx, store.ListPlanLeaveEndedInEntriesParams{TenantID: tenantID, EntryIds: entries})
-		if err != nil {
-			return err
-		}
-		lines := make([]logLine, 0, len(marked)+len(ended))
-		for _, m := range marked {
-			lines = append(lines, logLine{entry: m.PlanEntryID, kind: shifts.LogLabelMarked, employee: m.EmployeeID,
-				name: m.EmployeeName, code: m.TypeCode, day: dateOf(m.StartDate)})
-		}
-		for _, e := range ended {
-			lines = append(lines, logLine{entry: e.PlanEntryID, kind: shifts.LogLabelRemoved, employee: e.EmployeeID,
-				name: e.EmployeeName, code: e.TypeCode, day: dateOf(e.StartDate)})
-		}
-		if len(lines) == 0 {
-			return nil
-		}
-		people := make([]uuid.UUID, 0, len(lines))
-		for _, l := range lines {
-			people = append(people, l.employee)
-		}
-		slices.SortFunc(people, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
-		units, err := peopleUnits(ctx, q, tenantID, slices.Compact(people))
-		if err != nil {
-			return err
-		}
-		out = out[:0]
-		for _, l := range lines {
-			if l.entry == nil {
-				continue
-			}
-			ll := shifts.LogLabel{Entry: *l.entry, Kind: l.kind, Employee: l.name, Day: l.day}
-			if g, ok := labelOf[leaverules.Code(l.code)]; ok && s.viewShows(view, units[l.employee], l.day, l.day) {
-				ll.Label = g.kind
-			}
-			out = append(out, ll)
-		}
-		return nil
-	})
+	out, err := s.entryLabels(ctx, s.queries(tx), tenantID, view, entries)
 	if err != nil {
 		return nil, fmt.Errorf("leave: read the plan log's labels: %w", err)
+	}
+	return out, nil
+}
+
+// entryLabels is EntryLabels' reads and its view rule.
+func (s *Service) entryLabels(ctx context.Context, q *store.Queries, tenantID uuid.UUID, view permission.View, entries []uuid.UUID) ([]shifts.LogLabel, error) {
+	marked, err := q.ListPlanLeaveMarkedInEntries(ctx, store.ListPlanLeaveMarkedInEntriesParams{TenantID: tenantID, EntryIds: entries})
+	if err != nil {
+		return nil, err
+	}
+	ended, err := q.ListPlanLeaveEndedInEntries(ctx, store.ListPlanLeaveEndedInEntriesParams{TenantID: tenantID, EntryIds: entries})
+	if err != nil {
+		return nil, err
+	}
+	lines := make([]logLine, 0, len(marked)+len(ended))
+	for _, m := range marked {
+		lines = append(lines, logLine{entry: m.PlanEntryID, kind: shifts.LogLabelMarked, employee: m.EmployeeID,
+			name: m.EmployeeName, code: m.TypeCode, day: dateOf(m.StartDate)})
+	}
+	for _, e := range ended {
+		lines = append(lines, logLine{entry: e.PlanEntryID, kind: shifts.LogLabelRemoved, employee: e.EmployeeID,
+			name: e.EmployeeName, code: e.TypeCode, day: dateOf(e.StartDate)})
+	}
+	if len(lines) == 0 {
+		return nil, nil
+	}
+	people := make([]uuid.UUID, 0, len(lines))
+	for _, l := range lines {
+		people = append(people, l.employee)
+	}
+	slices.SortFunc(people, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	units, err := peopleUnits(ctx, q, tenantID, slices.Compact(people))
+	if err != nil {
+		return nil, err
+	}
+	var out []shifts.LogLabel
+	for _, l := range lines {
+		if l.entry == nil {
+			continue
+		}
+		ll := shifts.LogLabel{Entry: *l.entry, Kind: l.kind, Employee: l.name, Day: l.day}
+		if g, ok := labelOf[leaverules.Code(l.code)]; ok && s.viewShows(view, units[l.employee], l.day, l.day) {
+			ll.Label = g.kind
+		}
+		out = append(out, ll)
 	}
 	return out, nil
 }

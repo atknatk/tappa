@@ -537,8 +537,12 @@ func TestPlanDB_TheGridReadsTheRecords(t *testing.T) {
 	w.step(rejected, "rejected", w.owner)
 	w.record(rec{person: w.employee, code: "day_off", from: w.day(5), to: w.day(5), born: "pending"})
 
-	got, err := w.svc.DayLabels(context.Background(), w.tenant, []uuid.UUID{w.employee}, workweek.WeekOf(w.base).Range())
-	if err != nil {
+	var got []shifts.DayLabel
+	if err := w.data.WithTenant(context.Background(), w.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		got, err = w.svc.DayLabels(ctx, tx, w.tenant, []uuid.UUID{w.employee}, workweek.WeekOf(w.base).Range())
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 	want := []shifts.DayLabel{

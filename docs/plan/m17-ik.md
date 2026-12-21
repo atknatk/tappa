@@ -5682,6 +5682,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > 8. **Adlandırılmış bedeller.** (a) Onaylı izinli bir güne planlanmış dilim grid'de çizilir (kart seçimi 2). (b) Okuyucu kapsam
 >    uygulamaz; kişi listesini kapsamlı çağıran verir (sözleşme; `TestPlanDB_ALimitedVisitorCarriesNoLabel` gerçek okuyucuyla tutar).
 >    (c) Yıllık sayaç şubeye tiplidir (M17-22 madde 1).
+> 9. **İki okuyucu çağıranın işleminde okur.** M17-16'nın `shifts.Labels` arayüzü ve yeni `shifts.LogLabels` `tx pgx.Tx` alır. Grid
+>    ve günlük okuyucuyu kendi işlemlerinin içinden çağırır; okuyucu ikinci bir bağlantı açsaydı, eşzamanlı istekler havuzu
+>    tükettiğinde her istek bir bağlantıyı tutup ikincisini beklerdi. `LeavePlan` aynı biçimdedir.
 
 ## M17-24 — Resmi tatiller ve İK ayarları ekranı
 

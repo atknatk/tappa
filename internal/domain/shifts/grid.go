@@ -91,7 +91,8 @@ const (
 // LogLabels is the consumer side of the plan log's label read (internal/domain/leave): the label lines of the given
 // parent entries, for a reader whose view is view.
 type LogLabels interface {
-	EntryLabels(ctx context.Context, tenantID uuid.UUID, view permission.View, entries []uuid.UUID) ([]LogLabel, error)
+	// EntryLabels reads in the log's own transaction (tx): no second connection while the log holds one.
+	EntryLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, entries []uuid.UUID) ([]LogLabel, error)
 }
 
 // LabelKind is one of the six day labels the grid draws as a badge (PAGES §A.4; Ç4: the label is the leave
@@ -130,7 +131,8 @@ type DayLabel struct {
 // Labels is the consumer side of M17-23's label read (CLAUDE.md §7: the interface is the consumer's). Until M17-23
 // binds it the service has none and the grid draws no label; a template test draws with a fake.
 type Labels interface {
-	DayLabels(ctx context.Context, tenantID uuid.UUID, people []uuid.UUID, days workweek.Range) ([]DayLabel, error)
+	// DayLabels reads in the grid's own transaction (tx): no second connection while the grid holds one.
+	DayLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, people []uuid.UUID, days workweek.Range) ([]DayLabel, error)
 }
 
 // GridUnit is a unit the picker offers: the pair and its names.
@@ -340,7 +342,7 @@ func (s *Service) Grid(ctx context.Context, q GridQuery, u GridUnit) (Grid, erro
 			for _, p := range full {
 				fullIDs = append(fullIDs, p.ID)
 			}
-			if labels, err = s.labels.DayLabels(ctx, q.TenantID, fullIDs, q.Week.Range()); err != nil {
+			if labels, err = s.labels.DayLabels(ctx, tx, q.TenantID, fullIDs, q.Week.Range()); err != nil {
 				return fmt.Errorf("read the day labels: %w", err)
 			}
 		}
@@ -665,7 +667,7 @@ func (s *Service) Log(ctx context.Context, tenantID uuid.UUID, f LogFilter) ([]L
 			}
 		}
 		if len(parents) > 0 && s.logLabels != nil {
-			labels, err := s.logLabels.EntryLabels(ctx, tenantID, f.View, parents)
+			labels, err := s.logLabels.EntryLabels(ctx, tx, tenantID, f.View, parents)
 			if err != nil {
 				return fmt.Errorf("read the label lines: %w", err)
 			}
