@@ -71,7 +71,9 @@ func TestShiftQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 		// M17-15: copying a week and the templates.
 		"InsertCopyWeekEntry", "InsertApplyTemplateEntry", "ListLiveUnitShiftsOnDays", "GetLiveShiftTemplate",
 		"LockLiveShiftTemplate", "ListShiftTemplateSlots", "ListLiveShiftTemplates", "InsertShiftTemplate",
-		"InsertShiftTemplateSlot", shiftTemplateSoftDelete} {
+		"InsertShiftTemplateSlot", shiftTemplateSoftDelete,
+		// M17-17: the cover search.
+		"SearchCoverPeople"} {
 		if !seen[want] {
 			t.Errorf("CONTROL: shifts.sql has no %s", want)
 		}

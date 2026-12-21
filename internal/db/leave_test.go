@@ -1864,6 +1864,10 @@ var leavePlaces = map[string]string{
 	"internal/domain/leave/labels.go": "the grid's labels and the plan log's lines (ListLivePeopleLeave, ListPlanLeave*InEntries); imports leaverules",
 	"internal/handler/shiftwrite.go":  "the plan press's answer to the label arm's refusals: imports internal/domain/leave",
 	"cmd/tappa/main.go":               "wiring: constructs internal/domain/leave",
+	// M17-17: the shift editor's day types -- leave's one gate and counter reader (EditorLeave over read.go's facts),
+	// and the panel handler that words them.
+	"internal/domain/leave/editor.go": "the editor's day types, badges and other units' labels (readFacts, GetLeaveUnitName); imports leaverules",
+	"internal/handler/shiftedit.go":   "the Shifts editor's handler: imports internal/domain/leave and leaverules",
 }
 
 // leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --

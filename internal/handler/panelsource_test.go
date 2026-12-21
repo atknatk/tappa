@@ -73,7 +73,9 @@ var panelTemplates = map[string]bool{
 	"pages/panelproblem.templ":     true,
 	"pages/policies.templ":         true,
 	// M17-16: the Shifts page and its log.
-	"pages/shifts.templ":       true,
+	"pages/shifts.templ": true,
+	// M17-17: the Shifts page's editor, its Add Employee dialog and the cover search's results.
+	"pages/shiftedit.templ":    true,
 	"pages/policychange.templ": true,
 	"pages/reports.templ":      true,
 	"pages/review.templ":       true,

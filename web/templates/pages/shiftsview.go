@@ -39,6 +39,8 @@ type ShiftsView struct {
 	LogHref                 string
 	// Tools are the bulk tools (M17-15): drawn only for a member who may plan the unit.
 	Tools ShiftsTools
+	// Editing is the page's editing half (M17-17, shifteditview.go).
+	Editing ShiftsEditing
 }
 
 // ShiftsPicker is the unit picker: venues as groups, each venue's own unit first, then its departments.
@@ -118,6 +120,8 @@ type ShiftsCell struct {
 	Press bool
 	Name  string
 	ISO   string
+	// EditorHref is the editor fragment's GET (M17-17); "" when no editor opens (the button is then inert).
+	EditorHref string
 }
 
 // NotPlanned reports the third priority: no label and no slice (PAGES §A.14/6: never "Day Off").

@@ -317,6 +317,12 @@ type AdminAuth struct {
 	// columns is the members' column preferences (M17-10, M17-16's column menu). Given by the PanelColumns option;
 	// nil: the menu draws its defaults and a press writes nothing.
 	columns panelColumns
+	// shiftEditor is the shift editor's and the cover search's reads (M17-17, shiftedit.go). Given by the ShiftEditor
+	// option; nil: no cell opens an editor and the Add Employee button is not drawn.
+	shiftEditor panelShiftEditor
+	// shiftLeave is the editor's leave half -- the day types, their badges and the other units' labels (M17-17). Given
+	// by the ShiftLeave option; nil: the editor draws the day types closed ("not available") and the slices still save.
+	shiftLeave panelShiftLeave
 	// routes is the scope inventory scopeGate reads: panelRouteScopes, the one table (nil reads it too). A test that
 	// mounts a probe route of its own classifies it on a copy (withProbeRoutes); product code never changes it.
 	routes map[string]scopeClass
@@ -2224,7 +2230,9 @@ func (a *AdminAuth) renderPanel(w http.ResponseWriter, r *http.Request, status i
 	a.renderWithPolicy(w, r, status, c, adminCSPFor(chrome.DrawsLogo()))
 }
 
-// renderScripted is renderPanel for the ONE panel page that loads a script.
+// renderScripted is renderPanel for the panel pages that load a script: the transactions section (M6-03) and, since
+// M17-17, the Shifts page in an open week the member may plan (the editor's dialogs; every other state of that page
+// is renderPanel's).
 //
 // 🔴 IT IS A SEPARATE ENTRY POINT SO THAT THE WIDENING IS PER-PAGE RATHER THAN
 // PER-PANEL. M6-03 needed a script on the transactions section; giving the whole

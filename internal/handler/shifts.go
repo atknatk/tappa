@@ -16,8 +16,9 @@ package handler
 // column menu -- and the column preference is not read for them. The owner and head office read "Planned Hours" and
 // the two columns the menu turns on and off (both shown by default).
 //
-// A CELL IS A BUTTON only in an open week the member may plan (ActShiftPlan): it carries the person and the day for
-// M17-17's editor. In a locked week the band says so and no cell is a button (HR-REF §2.5: the lock is the plan's).
+// A CELL IS A BUTTON only in an open week the member may plan (ActShiftPlan): it carries the person and the day, and
+// fetches M17-17's editor (shiftedit.go). In a locked week the band says so and no cell is a button (HR-REF §2.5: the
+// lock is the plan's).
 
 import (
 	"context"
@@ -272,6 +273,13 @@ func (a *AdminAuth) shiftsSection(w http.ResponseWriter, r *http.Request) {
 	}
 	shiftsFill(&v, g)
 	v.Tools = a.shiftsTools(r, id, scope, unit, g, v.CanPlan, v.BranchView)
+	a.shiftsEditing(&v, actor, unit, week)
+	// M17-17: an open week with an editor loads the page's scripts under the scripted policy (shiftedit.go); every
+	// other state of the page keeps the unwidened one.
+	if v.Scripted() {
+		a.renderScripted(w, r, http.StatusOK, v.PanelChrome, pages.AdminShifts(v))
+		return
+	}
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminShifts(v))
 }
 

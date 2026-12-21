@@ -346,3 +346,25 @@ WHERE tenant_id = @tenant_id
   AND id = @id
   AND deleted_at IS NULL
 RETURNING id;
+
+-- name: SearchCoverPeople :many
+-- The Add Employee modal's cover search (M17-17; PAGES §A.7.2, HR-REF §1.2.11's exception): the business's people
+-- whose name, code or department name contains the query, case-insensitive, at most 20, the grid's own people left out
+-- (@exclude). ONLY THE THREE LIMITED FIELDS (permission.LimitedFields): the name, the code and the department's name --
+-- no position, no address, no personal-details table, no card. The pattern arrives escaped (the caller's
+-- shifts.coverPattern: a backslash, % and _ are literal), and the ESCAPE clause names the escape character. An
+-- archived person is not offered: the write would refuse them.
+SELECT e.id,
+       e.full_name,
+       e.employee_code,
+       d.name AS department_name
+FROM employees e
+LEFT JOIN departments d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
+WHERE e.tenant_id = @tenant_id
+  AND e.status <> 'deactivated'
+  AND NOT (e.id = ANY (@exclude::uuid[]))
+  AND (e.full_name ILIKE @pattern::text ESCAPE '\'
+       OR e.employee_code ILIKE @pattern::text ESCAPE '\'
+       OR d.name ILIKE @pattern::text ESCAPE '\')
+ORDER BY e.full_name, e.id
+LIMIT 20;

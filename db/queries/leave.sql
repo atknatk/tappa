@@ -37,6 +37,17 @@ FROM employees e
 WHERE e.tenant_id = @tenant_id
   AND e.id = @employee_id;
 
+-- name: GetLeavePerson :one
+-- The person's employment facts WITHOUT the leave lock (M17-17): the shift editor's day-type gate and badges are a
+-- read, and a read does not queue behind a write. Its answer is advisory -- the label arm's write takes the lock and
+-- asks the gate again (M17-23 step 10). A person not on this business's roster returns no row.
+SELECT e.status,
+       e.location_id,
+       e.employment_type
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @employee_id;
+
 -- name: GetLeaveRecord :one
 -- ONE RECORD BY ID, live or not -- the lookup of Confirm, Cancel and Decide (M17-22 choice 1). It must find a record
 -- that is no longer live (a second cancellation is told so), so it is the one statement here without the liveness

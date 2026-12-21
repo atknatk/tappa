@@ -1134,3 +1134,64 @@ func (q *Queries) LockPlanPerson(ctx context.Context, arg LockPlanPersonParams) 
 	)
 	return i, err
 }
+
+const searchCoverPeople = `-- name: SearchCoverPeople :many
+SELECT e.id,
+       e.full_name,
+       e.employee_code,
+       d.name AS department_name
+FROM employees e
+LEFT JOIN departments d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
+WHERE e.tenant_id = $1
+  AND e.status <> 'deactivated'
+  AND NOT (e.id = ANY ($2::uuid[]))
+  AND (e.full_name ILIKE $3::text ESCAPE '\'
+       OR e.employee_code ILIKE $3::text ESCAPE '\'
+       OR d.name ILIKE $3::text ESCAPE '\')
+ORDER BY e.full_name, e.id
+LIMIT 20
+`
+
+type SearchCoverPeopleParams struct {
+	TenantID uuid.UUID
+	Exclude  []uuid.UUID
+	Pattern  string
+}
+
+type SearchCoverPeopleRow struct {
+	ID             uuid.UUID
+	FullName       string
+	EmployeeCode   *string
+	DepartmentName *string
+}
+
+// The Add Employee modal's cover search (M17-17; PAGES §A.7.2, HR-REF §1.2.11's exception): the business's people
+// whose name, code or department name contains the query, case-insensitive, at most 20, the grid's own people left out
+// (@exclude). ONLY THE THREE LIMITED FIELDS (permission.LimitedFields): the name, the code and the department's name --
+// no position, no address, no personal-details table, no card. The pattern arrives escaped (the caller's
+// shifts.coverPattern: a backslash, % and _ are literal), and the ESCAPE clause names the escape character. An
+// archived person is not offered: the write would refuse them.
+func (q *Queries) SearchCoverPeople(ctx context.Context, arg SearchCoverPeopleParams) ([]SearchCoverPeopleRow, error) {
+	rows, err := q.db.Query(ctx, searchCoverPeople, arg.TenantID, arg.Exclude, arg.Pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchCoverPeopleRow{}
+	for rows.Next() {
+		var i SearchCoverPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FullName,
+			&i.EmployeeCode,
+			&i.DepartmentName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

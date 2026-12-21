@@ -3,26 +3,40 @@ package pages
 import "github.com/atknatk/tappa/web/templates/components"
 
 // The Shifts section (M17-16): the unit picker, the week's navigation, the grid of one unit's week and its footer.
-// The modals that edit a cell are M17-17's: an open cell is a keyboard-reachable button that carries the person and
-// the day, and nothing on this page runs a script (the panel's policy allows none here).
+// M17-17's editing half (shiftedit.templ): in an open week the member may plan, a cell's button fetches its editor
+// and the page loads two scripts -- the vendored htmx and the page's own -- under the panel's scripted policy. A locked
+// week, a page with no unit and a member who may not plan load nothing and keep the unwidened policy.
 templ AdminShifts(v ShiftsView) {
-	@PanelShell(v.PanelChrome) {
-		<div class="flex min-w-0 flex-col gap-4">
-			if !v.Available {
-				@components.PanelEmpty("Shifts", "The shift plan is not available", components.PanelEmptyCTA{}) {
-					<p>This panel cannot read the plan right now. Nothing was changed.</p>
+	if v.Scripted() {
+		@PanelShellWithScript(v.PanelChrome, "/static/vendor/htmx.min.js") {
+			@shiftsPage(v)
+			@shiftsEditing(v)
+		}
+	} else {
+		@PanelShell(v.PanelChrome) {
+			@shiftsPage(v)
+		}
+	}
+}
+
+templ shiftsPage(v ShiftsView) {
+	<div class="flex min-w-0 flex-col gap-4">
+		if !v.Available {
+			@components.PanelEmpty("Shifts", "The shift plan is not available", components.PanelEmptyCTA{}) {
+				<p>This panel cannot read the plan right now. Nothing was changed.</p>
+			}
+		} else {
+			@shiftsToolbar(v)
+			if v.Failed {
+				@components.PanelNotice(components.ToneAlert, "Failed to load shift schedule") {
+					<p>Nothing was changed. <a class="hit-link font-medium text-ink underline" href={ templ.URL(v.RetryHref) }>Retry</a></p>
+				}
+			} else if !v.Selected {
+				@components.PanelEmpty("Shifts", "Select a unit", components.PanelEmptyCTA{}) {
+					<p>Choose a venue or a department in the unit list to see its week.</p>
 				}
 			} else {
-				@shiftsToolbar(v)
-				if v.Failed {
-					@components.PanelNotice(components.ToneAlert, "Failed to load shift schedule") {
-						<p>Nothing was changed. <a class="hit-link font-medium text-ink underline" href={ templ.URL(v.RetryHref) }>Retry</a></p>
-					}
-				} else if !v.Selected {
-					@components.PanelEmpty("Shifts", "Select a unit", components.PanelEmptyCTA{}) {
-						<p>Choose a venue or a department in the unit list to see its week.</p>
-					}
-				} else {
+				<div id="shift-board" class="flex min-w-0 flex-col gap-4">
 					if v.Locked {
 						<p class="shift-band" role="status"><span class="lock-mini" aria-hidden="true"></span>This week's plan is locked</p>
 					}
@@ -33,11 +47,11 @@ templ AdminShifts(v ShiftsView) {
 					} else {
 						@shiftsGrid(v)
 					}
-				}
-				<p><a class="chip-link" href={ templ.URL(v.LogHref) }>Shift log</a></p>
+				</div>
 			}
-		</div>
-	}
+			<p><a class="chip-link" href={ templ.URL(v.LogHref) }>Shift log</a></p>
+		}
+	</div>
 }
 
 // shiftsToolbar is the picker, the week's navigation and (head office) the column menu.
@@ -85,7 +99,8 @@ templ shiftsToolbar(v ShiftsView) {
 					}
 				</p>
 			</nav>
-			<form method="get" action={ templ.URL(v.Week.Action) } class="flex flex-wrap items-end gap-2">
+			@shiftsAddEmployee(v)
+			<form method="get" action={ templ.URL(v.Week.Action) } class="shift-wide flex flex-wrap items-end gap-2">
 				<input type="hidden" name="unit" value={ v.Week.Unit }/>
 				<div class="flex flex-col gap-1">
 					<label class="lbl" for="shifts-week">Week of</label>
@@ -95,7 +110,7 @@ templ shiftsToolbar(v ShiftsView) {
 			</form>
 			@shiftsBulkTools(v.Tools)
 			if !v.BranchView {
-				<details class="shift-menu">
+				<details class="shift-menu shift-wide">
 					<summary class="chip-link">Columns</summary>
 					<form method="post" action={ templ.URL(components.Bound(ctx, v.Columns.Action)) } class="shift-menu-sheet">
 						<input type="hidden" name="unit" value={ v.Columns.Unit }/>
@@ -130,6 +145,7 @@ templ shiftsWeekChip(label, href string, current bool) {
 
 // shiftsGrid is the unit's week: a person per row, a day per column, then the weekly columns and the footer.
 templ shiftsGrid(v ShiftsView) {
+	<p class="shift-swipe" aria-hidden="true">← Swipe to see all days →</p>
 	<div class="shift-scroll">
 		<table class="shift-grid">
 			<caption class="sr-only">Shift plan of { v.UnitName }, { v.Week.Range }</caption>
@@ -223,9 +239,15 @@ templ shiftsWho(r ShiftsRow) {
 // with this unit's label (SH-16). ADR 0052 "M17-23 uygulama notu".
 templ shiftsCell(employee string, c ShiftsCell) {
 	if c.Press {
-		<button type="button" class="shift-press" aria-label={ c.Name } data-employee={ employee } data-day={ c.ISO }>
-			@shiftsCellBody(c)
-		</button>
+		if c.EditorHref != "" {
+			<button type="button" class="shift-press" aria-label={ c.Name } aria-haspopup="dialog" data-employee={ employee } data-day={ c.ISO } hx-get={ c.EditorHref } hx-target="#shift-edit-body" hx-swap="innerHTML">
+				@shiftsCellBody(c)
+			</button>
+		} else {
+			<button type="button" class="shift-press" aria-label={ c.Name } data-employee={ employee } data-day={ c.ISO }>
+				@shiftsCellBody(c)
+			</button>
+		}
 	} else {
 		<div class="shift-still">
 			@shiftsCellBody(c)

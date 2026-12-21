@@ -41,6 +41,36 @@ func (q *Queries) GetHRSettings(ctx context.Context, tenantID uuid.UUID) (GetHRS
 	return i, err
 }
 
+const getLeavePerson = `-- name: GetLeavePerson :one
+SELECT e.status,
+       e.location_id,
+       e.employment_type
+FROM employees e
+WHERE e.tenant_id = $1
+  AND e.id = $2
+`
+
+type GetLeavePersonParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+type GetLeavePersonRow struct {
+	Status         string
+	LocationID     *uuid.UUID
+	EmploymentType *string
+}
+
+// The person's employment facts WITHOUT the leave lock (M17-17): the shift editor's day-type gate and badges are a
+// read, and a read does not queue behind a write. Its answer is advisory -- the label arm's write takes the lock and
+// asks the gate again (M17-23 step 10). A person not on this business's roster returns no row.
+func (q *Queries) GetLeavePerson(ctx context.Context, arg GetLeavePersonParams) (GetLeavePersonRow, error) {
+	row := q.db.QueryRow(ctx, getLeavePerson, arg.TenantID, arg.EmployeeID)
+	var i GetLeavePersonRow
+	err := row.Scan(&i.Status, &i.LocationID, &i.EmploymentType)
+	return i, err
+}
+
 const getLeaveRecord = `-- name: GetLeaveRecord :one
 SELECT r.id,
        r.employee_id,

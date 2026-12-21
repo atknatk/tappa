@@ -677,6 +677,21 @@ func panelNonSectionScreens(t *testing.T) map[string]string {
 		out[where] = htmlOf(t, rec)
 	}
 
+	// M17-17: the Shifts page's editing half -- the page with its two dialogs, a cell's editor fragment and the cover
+	// search's results (shiftedit_test.go's fakes).
+	eb := shiftsBrowser(t, "owner", ownerScope(), newGrid(), nil, nil, ShiftEditor(newShiftEditor()), ShiftLeave(newShiftLeave()))
+	for where, path := range map[string]string{
+		"GET " + shiftsHref + " (the editing half)": gridURL(gridVenue, ""),
+		"GET " + shiftsEditorHref:                   editorURL(gridVenue, editorMonday.AddDays(1)),
+		"GET " + shiftsCoverHref:                    coverURL(gridVenue, "joe"),
+	} {
+		rec := eb.do(http.MethodGet, path, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s answered %d, want 200", where, rec.Code)
+		}
+		out[where] = htmlOf(t, rec)
+	}
+
 	// ANTI-VACUITY: every page must actually carry press targets, or adding it to the
 	// corpus changes nothing.
 	for where, body := range out {
@@ -1053,6 +1068,11 @@ func TestPanelScreens_ScriptsAndPolicyAgreeAndReachNoThirdParty(t *testing.T) {
 	// the transactions list. A second screen wanting one is not forbidden -- it is
 	// required to be a DELIBERATE edit here, with a reason, which is the whole
 	// bargain M6-02 struck when it deferred vendoring HTMX.
+	//
+	// M17-17 IS THAT DELIBERATE SECOND, AND IT IS CONDITIONAL: the Shifts page loads htmx and its own script only in an
+	// open week whose unit the member may plan and only when the editor is wired -- this corpus wires no grid, so its
+	// Shifts section is the unscripted "not available" page and the count here stays one.
+	// TestShiftsPage_ScriptsAndPolicyAgree (shiftedit_test.go) holds the Shifts page's own correspondence in each state.
 	if len(widened) != 1 {
 		sort.Strings(widened)
 		t.Errorf("%d panel URLs send the widened Content-Security-Policy (%s); want "+
@@ -1172,7 +1192,10 @@ func TestBrand_NoOffPaletteColourInAnySource(t *testing.T) {
 // utility exists for them: TestBrand_NoOffPaletteColourInAnySource still refuses every default-palette utility,
 // slate-100 included) and READ in exactly these places: input.css's rules whose selector is a badge modifier or the
 // visitor tag, and the templates hrLabelTemplates names. Anywhere else is a leak of the exception.
-var hrLabelTemplates = map[string]bool{"pages/shifts.templ": true}
+//
+// M17-17 added pages/shiftedit.templ deliberately: the cell editor's six day-type buttons draw the same six badges
+// (their modifiers through shiftsBadgeClass), so the label a button sets looks like the label the cell shows.
+var hrLabelTemplates = map[string]bool{"pages/shifts.templ": true, "pages/shiftedit.templ": true}
 
 var (
 	hrLabelClass    = regexp.MustCompile(`\bshift-(?:badge--[a-z][a-z-]*|visitor)\b`)
@@ -1362,9 +1385,17 @@ func TestBrandScanners_RejectTheThingsTheyExistToReject(t *testing.T) {
 var panelTouchTargets = map[string]int{
 	// M17-16: a Shifts grid cell in an open week -- a <button> the keyboard reaches.
 	"shift-press": 44, // .shift-press -> min-h-11 = 2.75rem
-	"btn":         44, // .btn      -> min-h-11 = 2.75rem
-	"tab-link":    44, // .tab-link -> min-h-11 = 2.75rem
-	"tap-button":  64, // .tap-button -> min-h-16, the employee-facing target
+	// M17-17: the editor's dialogs -- the close button, the six day types, a row's Remove, a search result (all
+	// <button>s), the time fields (<input>s) and the day chips (a <label> around a visually hidden checkbox).
+	"shift-close":      44, // .shift-close      -> min-h-11/min-w-11
+	"shift-type":       44, // .shift-type       -> min-h-11
+	"shift-row-remove": 44, // .shift-row-remove -> min-h-11
+	"shift-pick":       44, // .shift-pick       -> min-h-11
+	"shift-time":       44, // .shift-time       -> min-h-11
+	"shift-daypick":    44, // .shift-daypick    -> min-h-11
+	"btn":              44, // .btn      -> min-h-11 = 2.75rem
+	"tab-link":         44, // .tab-link -> min-h-11 = 2.75rem
+	"tap-button":       64, // .tap-button -> min-h-16, the employee-facing target
 	// 🔴 .filter-input WAS MISSING AND input.css CLAIMED IT WAS COVERED. M6-03 added
 	// six form controls (a date box and five selects) and wrote "the floor is
 	// asserted against the COMPILED stylesheet by

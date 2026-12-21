@@ -4208,6 +4208,8 @@ vardiya günlüğü.
     - **Etkin düğme hiç kapanmaz**, böylece etiket her zaman kaldırılabilir.
     - Kapılar M17-21'in fonksiyonundan gelir; sunucu aynı kuralı M17-23'te zorlar (HR-REF §0.3/3).
   - **Sayaç rozetleri** yalnız tam zamanlı kişide.
+    - **Hastalık ve doğum izni rozetleri yalnız merkez görünümünde çizilir** (M17-22 devri; `permission.HeadOffice`). Yıllık rozet
+      iki görünümde de çizilir (M17-22'nin adlandırılmış bedeli).
     - Yıllık: `used/allowance`. Tek sayaçtır (M17-23'ün uyarlaması); ipucu *"planned or used"* der.
     - Hastalık: `used/(full+half)`. Doğum: `→ DD/MM` ya da `Used`.
     - Tonlar: kalan ≤ 0 kırmızı, ≤ 3 amber; renkler M17-16'nın kümesinden.
@@ -4271,6 +4273,41 @@ vardiya günlüğü.
 - **Etiket seçiliyken saatler gönderilmez.** Gönderilirse sunucu onları yok sayar (HR-REF §2.4 *Replace day*).
 
 > **M17-22'den devir notu (2026-12-21).** Modalın etiket rozetleri ve sayaçları M17-22'nin kapattığı biti yeniden açmaz: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez; aynı bilgiyi taşıyan bir rozet, devre dışı seçenek ya da sayı da şubeye çizilmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13). Hastalık ve doğum izni rozetleri yalnız merkez görünümünde çizilir; bu kartın gövdesi de bunu söylemelidir (kart yazılırken gövdeye taşınır).
+
+> **Kart düzeltmesi (2026-12-21, yapıcı)**
+> 1. **Tek kapı ve sayaç okuyucusu.** Düğmeler ve rozetler `leave.(*Service).EditorLeave` / `DayTypes`'tan gelir
+>    (`internal/domain/leave/editor.go`): read.go'nun `readFacts` + `gate` + altı kodun `needOf` birleşimi; kapalı her neden
+>    `RefusalFor`'dan geçer; rozetler `leaverules`'un `AnnualBadge` / `SickBadge` / `MaternityBadge`'i, aynı `FactsFor` üstünde (Q92 (a)'nın
+>    Punched kümesi dahil). İkinci bir kural kopyası yoktur. **M17-25 bu okuyucuyu yeniden kullanır** (rozeti kart sayacına eşittir).
+> 2. **Şubeye saklanan neden açık çizilir.** `RefusalFor`'un şubeden sakladığı neden (hastalık limiti, doğum limiti, ücretsiz izin
+>    kilidi) için düğme açık çizilir; kapalı bir düğme limiti ele verirdi. Sunucu kayıtta nötr cümleyle reddeder (M17-23'ün
+>    adlandırılmış bedeli (d)).
+> 3. **Görünüm dışındaki kayıt** (koordinatörün 2026-12-21 notu; M17-23'ün `DayLabels` düzeltmesiyle aynı kural, kaydın bütün
+>    günlerinde `inView`). Günün etkin kaydı görünüm dışındaysa: `Active`/`Current` boş, o kodun düğmesi "etkin kod hep açık" kuralıyla
+>    değil, kayıt yokmuş gibi kapıdan sorulur (açık düğme tipi ele verirdi). Haftalık izin sayısının istemci kontrolü yalnız görünümdeki
+>    kayıtları okur. *"Also scheduled at other branches"* bloğunda öteki birimin etiketi yalnız kayıt görünümdeyse tipli, değilse
+>    *"Day marked"* (Q85 (a)).
+> 4. **Kapak kişisi** (Pazartesi'deki ev birimi okuyucunun `ActLeaveMark` görünümü dışında): altı düğme kapalı, nedensiz; tek cümle
+>    (*"You can't mark this day for a person from another branch."* — etiket kolunun 403 cümlesi); hiçbir sayaç okunmaz, rozet yok.
+> 5. **`GetLeavePerson`**: kilitsiz kişi okuması (`db/queries/leave.sql`). Düzenleyici bir okumadır, yazmanın kişi kilidinin arkasında
+>    beklemez; cevabı tavsiyedir — etiket kolu kilidi alır ve kapıyı yeniden sorar.
+> 6. **Kapak araması ızgaradaki herkesi dışlar**: Pazartesi ev birimi bu birim olan herkes (istihdam penceresinden bağımsız) ve
+>    birimde haftada canlı satırı olan herkes. Arşivli (`deactivated`) kişi sunulmaz (yazma reddederdi). *Departman* kişinin profil
+>    departmanının adıdır (`employees.department_id`). Desen `\`, `%`, `_` kaçışlıdır ve sorgu `ESCAPE '\'` taşır.
+> 7. **İkinci betikli panel sayfası.** Shifts sayfası `PanelShellWithScript` + `renderScripted` ile **yalnız** açık haftada, birim
+>    seçili, üye planlayabiliyor ve düzenleyici bağlıyken htmx'i ve `web/static/js/shifts.js`'i yükler; kilitli hafta, birimsiz sayfa ve
+>    düzenleyicisiz kurulum betiksiz ve genişletilmemiş politikada kalır. `TestPanelScreens_ScriptsAndPolicyAgreeAndReachNoThirdParty`'nin
+>    sayısı 1 kalır (korpusu okuyucu bağlamaz); Shifts'in kendi karşılığı `TestShiftsPage_ScriptsAndPolicyAgree`'dedir.
+> 8. **Yeni şablon** `pages/shiftedit.templ` `hrLabelTemplates`'e (gün tipi düğmeleri aynı altı rozeti çizer) ve `panelTemplates`'e
+>    bilinçli eklendi. CLAUDE.md §9'un *"bugün `pages/shifts.templ`"* cümlesi bunu henüz anmıyor (CLAUDE.md'ye yapıcı dokunmadı).
+> 9. **Betiksiz yedek yoktur.** Düzenleyici bir `<dialog>`'dur ve betik onu açar; betik yüklenmezse hücre düğmesi bir şey açmaz.
+>    Sunucu her kaydı yine kendisi doğrular. Adlandırılmış bedel.
+> 10. **Dar ekran araç çubuğu.** *Export PDF* henüz yok (M17-18). Telefonda birim seçici, hafta çipleri ve *Add Employee* kalır;
+>     *"Week of"* formu ve sütun menüsü gizlenir. Ad sütunu yatay kaydırmada sabittir (zebra satırında aynı ton).
+> 11. **Hücre içeriğinin `aria-describedby` bağı** (M17-16'nın isteğe bağlı notu) yapılmadı; hücre düğmesi `aria-haspopup="dialog"`
+>     taşır.
+> 12. **Boş gün** düzenleyicide tek 08:00–16:00 satırıyla açılır; kaydedilirse o dilim planlanır. Satır silinip boş kaydedilirse gün
+>     boşalır.
 
 ## M17-18 — Haftalık plan PDF'i (sunucu)
 

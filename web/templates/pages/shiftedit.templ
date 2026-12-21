@@ -1,0 +1,262 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/atknatk/tappa/web"
+	"github.com/atknatk/tappa/web/templates/components"
+)
+
+// THE SHIFTS PAGE'S EDITING HALF (M17-17; PAGES §A.7, §A.7.1, §A.7.2, §A.10). Two dialogs share one shell: a native
+// modal dialog (the page script opens it with showModal, which makes the rest of the page inert and moves the focus in;
+// Esc, the backdrop and the close button shut it; the page behind does not scroll while it is open). On a phone the
+// dialog is a bottom sheet as tall as the dynamic viewport allows, its time fields are 16 px (iOS zooms below that) and
+// its footer buttons are full width.
+//
+// The cell editor's body is a fragment the cell's own button fetches (ShiftEditor); the Add Employee dialog is drawn
+// with the page. Both send the one replace-of-days press (M17-14) and swap its answer into their result slot. Every
+// sentence the script shows is the server's, carried in a data attribute.
+//
+// The comments here describe styles and never name a utility: Tailwind reads this file as raw text.
+
+// shiftsEditing is the two dialogs, the toast and the page script: drawn only when the page loads its scripts.
+templ shiftsEditing(v ShiftsView) {
+	<dialog id="shift-edit" class="shift-dialog" aria-labelledby="shift-edit-title">
+		<div id="shift-edit-body" class="shift-sheet"></div>
+	</dialog>
+	if v.Editing.CoverOn {
+		<dialog id="shift-cover" class="shift-dialog" aria-labelledby="shift-cover-title">
+			@shiftsCoverForm(v.Editing)
+		</dialog>
+	}
+	<p id="shift-toast" class="shift-toast" role="status" aria-live="polite" data-saved={ v.Editing.Messages.Saved }></p>
+	<script src={ web.AssetURL(ctx, "/static/js/shifts.js") } defer></script>
+}
+
+// shiftsAddEmployee is the toolbar's Add Employee button: pressable in an open week, closed with its reason in a locked
+// one (PAGES §A.14/2).
+templ shiftsAddEmployee(v ShiftsView) {
+	if v.Editing.CoverOn {
+		if v.Locked {
+			<button type="button" class="btn btn--line" disabled title="This week's plan is locked." aria-describedby="shift-cover-locked">Add Employee</button>
+			<span id="shift-cover-locked" class="sr-only">This week's plan is locked.</span>
+		} else if v.Scripted() {
+			<button type="button" class="btn btn--primary rounded-xl" data-shift-open-cover aria-haspopup="dialog">Add Employee</button>
+		}
+	}
+}
+
+templ shiftsSheetHead(id, title string) {
+	<div class="shift-sheet-head">
+		<h2 id={ id } class="font-display text-lg font-semibold tracking-tight text-ink">{ title }</h2>
+		<button type="button" class="shift-close" aria-label="Close" data-shift-close>×</button>
+	</div>
+}
+
+templ shiftsMessages(m ShiftEditMessages) {
+	<span hidden data-shift-messages data-no-day={ m.NoDay } data-weekly-off-cap={ m.WeeklyOffCap } data-same-ends={ m.SameEnds } data-no-employee={ m.NoEmployee } data-no-rows={ m.NoRows } data-failed={ m.Failed }></span>
+}
+
+templ shiftsTimeRow(r ShiftTimeRow) {
+	<div class="shift-row" data-shift-row>
+		<input class="shift-time" type="time" name="start" step="900" value={ r.Start } aria-label="Start" required/>
+		<span aria-hidden="true">→</span>
+		<input class="shift-time" type="time" name="end" step="900" value={ r.End } aria-label="End" required/>
+		<button type="button" class="shift-row-remove" aria-label="Remove row" data-shift-remove-row>Remove</button>
+	</div>
+}
+
+// shiftsRows is the time rows, the template the script copies for Add Shift Row (08:00 → 16:00, never the label's
+// 00:00 placeholder) and the empty-list hint.
+templ shiftsRows(rows []ShiftTimeRow, hint string) {
+	<div class="shift-rows" data-shift-rows>
+		for _, r := range rows {
+			@shiftsTimeRow(r)
+		}
+	</div>
+	<template data-shift-row-template>
+		@shiftsTimeRow(ShiftTimeRow{Start: "08:00", End: "16:00"})
+	</template>
+	<p class="text-sm italic text-ink/70" data-shift-empty hidden?={ len(rows) > 0 }>{ hint }</p>
+}
+
+templ shiftsDayPicks(days [7]ShiftDayPick, prefix string) {
+	<fieldset class="flex flex-col gap-2">
+		<legend class="lbl">Apply to these days</legend>
+		<div class="shift-days">
+			for i, d := range days {
+				<label class="shift-daypick" for={ prefix + strconv.Itoa(i) }>
+					<input id={ prefix + strconv.Itoa(i) } class="sr-only" type="checkbox" name="date" value={ d.ISO } checked?={ d.Checked }/>
+					<span>{ d.Label }</span>
+				</label>
+			}
+		</div>
+	</fieldset>
+}
+
+templ shiftsFoot(addRow bool) {
+	<div class="shift-result" data-shift-result aria-live="polite"></div>
+	<div class="shift-foot">
+		if addRow {
+			<button type="button" class="btn btn--line" data-shift-add-row>Add Shift Row</button>
+		}
+		<span class="shift-foot-gap" aria-hidden="true"></span>
+		<button type="button" class="btn btn--line" data-shift-close>Cancel</button>
+		<button type="submit" class="btn btn--primary rounded-xl">Save</button>
+	</div>
+}
+
+// ShiftEditor is the cell editor's fragment (PAGES §A.7.1).
+templ ShiftEditor(v ShiftEditorView) {
+	if v.Problem != "" {
+		@shiftsSheetHead("shift-edit-title", v.ProblemTitle)
+		<p class="text-sm text-ink" role="alert">{ v.Problem }</p>
+		<div class="shift-foot">
+			<span class="shift-foot-gap" aria-hidden="true"></span>
+			<button type="button" class="btn btn--line" data-shift-close>Close</button>
+		</div>
+	} else {
+		<form method="post" action={ templ.URL(components.Bound(ctx, v.Action)) } hx-post={ components.Bound(ctx, v.Action) } hx-target="find [data-shift-result]" hx-swap="innerHTML" hx-disabled-elt="find button[type='submit']" class="flex flex-col gap-4" data-shift-form="edit" data-weekly-offs={ v.WeeklyOffs } data-weekly-off-cap={ strconv.Itoa(v.WeeklyOffCap) }>
+			@shiftsMessages(v.Messages)
+			<input type="hidden" name="employee" value={ v.Employee }/>
+			<input type="hidden" name="location" value={ v.Location }/>
+			<input type="hidden" name="department" value={ v.Department }/>
+			<input type="hidden" name="label" value={ v.Current } data-shift-label/>
+			@shiftsSheetHead("shift-edit-title", v.Title)
+			<div class="shift-sheet-body">
+				<p class="lbl" data-shift-section data-rows-word="Shift rows" data-type-word="Day type">
+					if v.Current != "" {
+						Day type
+					} else {
+						Shift rows
+					}
+				</p>
+				<div class="shift-types" role="group" aria-label="Day type">
+					for _, t := range v.Types {
+						@shiftsDayType(t)
+					}
+				</div>
+				if v.TypesNote != "" {
+					<p class="text-sm text-ink/70">{ v.TypesNote }</p>
+				}
+				if v.HalfPay != "" {
+					<p class="shift-halfpay">{ v.HalfPay }</p>
+				}
+				<p class="shift-labelnote" data-shift-label-note hidden?={ v.Current == "" }>
+					This day is marked as <strong data-shift-label-word>{ v.CurrentWord }</strong>. Saving applies it to the selected days; press the same button again to switch back to shift times.
+				</p>
+				<div class="flex flex-col gap-2" data-shift-times hidden?={ v.Current != "" }>
+					@shiftsRows(v.Rows, "No shift rows. Save now to leave the selected days unplanned, or add a row to schedule one.")
+				</div>
+				@shiftsDayPicks(v.Days, "shift-edit-day-")
+				@shiftsOthers(v.Others)
+			</div>
+			@shiftsFoot(true)
+		</form>
+	}
+}
+
+templ shiftsDayType(t ShiftDayTypeView) {
+	<button
+		type="button"
+		class="shift-type"
+		data-shift-type={ t.Code }
+		data-word={ t.Word }
+		aria-pressed={ strconv.FormatBool(t.Pressed) }
+		disabled?={ !t.Open }
+		if t.Reason != "" {
+			title={ t.Reason }
+			aria-describedby={ t.ReasonID }
+		}
+	>
+		<span class={ "shift-badge", shiftsBadgeClass(t.Code) }>{ t.Word }</span>
+		if t.Count != "" {
+			<span class={ "shift-count", templ.KV("shift-count--amber", t.CountTone == "amber"), templ.KV("shift-count--red", t.CountTone == "red") } title={ t.CountHint }>
+				{ t.Count }
+				<span class="sr-only">{ " (" + t.CountHint + ")" }</span>
+			</span>
+		}
+	</button>
+	if t.Reason != "" {
+		<span id={ t.ReasonID } class="sr-only">{ t.Reason }</span>
+	}
+}
+
+// shiftsOthers is "Also scheduled at other branches this week" (Q85 (a); PAGES §A.14/4: both views).
+templ shiftsOthers(lines []ShiftOtherLine) {
+	if len(lines) > 0 {
+		<section class="shift-others" aria-labelledby="shift-others-title">
+			<h3 id="shift-others-title" class="lbl">Also scheduled at other branches this week</h3>
+			<ul class="flex flex-col gap-1">
+				for _, l := range lines {
+					<li class="shift-other">
+						<span class="font-mono text-xs text-ink/70">{ l.Day }</span>
+						<span class="min-w-0 truncate text-ink">{ l.Unit }</span>
+						<span class="font-mono text-xs text-ink">{ l.What }</span>
+					</li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+// shiftsCoverForm is the Add Employee dialog (PAGES §A.7.2): a search, the picked person's card, the rows (no day type:
+// a cover is worked time only) and the days, none ticked.
+templ shiftsCoverForm(e ShiftsEditing) {
+	<form method="post" action={ templ.URL(components.Bound(ctx, e.Action)) } hx-post={ components.Bound(ctx, e.Action) } hx-target="find [data-shift-result]" hx-swap="innerHTML" hx-disabled-elt="find button[type='submit']" class="shift-sheet" data-shift-form="cover">
+		@shiftsMessages(e.Messages)
+		<input type="hidden" name="employee" value="" data-shift-cover-employee/>
+		<input type="hidden" name="location" value={ e.Location }/>
+		<input type="hidden" name="department" value={ e.Department }/>
+		@shiftsSheetHead("shift-cover-title", "Add Employee Shift")
+		<div class="shift-sheet-body">
+			<div class="flex flex-col gap-2" data-shift-cover-search>
+				<label class="lbl" for="shift-cover-q">Employee</label>
+				<input id="shift-cover-q" class="field-input" type="search" name="q" maxlength="64" autocomplete="off" placeholder="Search employee by name, code, department…" hx-get={ e.CoverSearchHref } hx-trigger="input changed delay:300ms, search" hx-target="#shift-cover-results" hx-swap="innerHTML"/>
+				<div id="shift-cover-results" aria-live="polite">
+					<p class="text-sm text-ink/70">Type a name, employee code, or department to search.</p>
+				</div>
+			</div>
+			<div class="shift-picked" data-shift-cover-picked hidden>
+				<span class="flex min-w-0 flex-col">
+					<span class="font-display font-medium text-ink" data-shift-cover-name></span>
+					<span class="font-mono text-xs text-ink/70" data-shift-cover-sub></span>
+				</span>
+				<button type="button" class="btn btn--line" data-shift-cover-change>Change</button>
+			</div>
+			<p class="lbl">Shift rows</p>
+			@shiftsRows([]ShiftTimeRow{{Start: "08:00", End: "16:00"}}, "No shift rows. Add a row: a cover shift is worked time.")
+			@shiftsDayPicks(e.Days, "shift-cover-day-")
+		</div>
+		@shiftsFoot(true)
+	</form>
+}
+
+// ShiftCoverResults is the search's fragment: at most twenty people, each a button that picks the person.
+templ ShiftCoverResults(v ShiftCoverResultsView) {
+	if v.Problem != "" {
+		<p class="text-sm text-tomato" role="alert">{ v.Problem }</p>
+	} else if v.Hint != "" {
+		<p class="text-sm text-ink/70">{ v.Hint }</p>
+	} else if len(v.People) == 0 {
+		<p class="text-sm text-ink/70">No employees match "{ v.Query }".</p>
+	} else {
+		<ul class="flex flex-col gap-1">
+			for _, p := range v.People {
+				<li>
+					<button type="button" class="shift-pick" data-shift-pick={ p.ID } data-name={ p.Name } data-sub={ p.Sub() }>
+						<span class="flex min-w-0 flex-col items-start">
+							<span class="font-display font-medium text-ink">{ p.Name }</span>
+							if p.Department != "" {
+								<span class="text-xs text-ink/70">{ p.Department }</span>
+							}
+						</span>
+						if p.Code != "" {
+							<span class="font-mono text-xs text-ink">{ p.Code }</span>
+						}
+					</button>
+				</li>
+			}
+		</ul>
+	}
+}

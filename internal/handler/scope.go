@@ -105,6 +105,8 @@ func routeScopes() map[string]scopeClass {
 		employeeCardHref,                    // the person card (M17-06): a person of the view
 		mustSectionHref(pages.TabShifts),    // the Shifts page (M17-16): a unit of the scope, asked of the matrix
 		shiftsLogHref,                       // the shift log (M17-16): the scope's entries, filtered in the statement
+		shiftsEditorHref,                    // a cell's editor (M17-17): ActShiftPlan on the unit, the person's leave by view
+		shiftsCoverHref,                     // the cover search (M17-17): ActCoverSearch on the unit, three limited fields
 	)
 	add(scopeHeadOffice, get,
 		mustSectionHref(pages.TabPolicies), // the rulebook (business-wide)

@@ -171,7 +171,7 @@ func (a *AdminAuth) transactionsSection(w http.ResponseWriter, r *http.Request) 
 		v.SelfReview = a.selfReviewBand(r, id)
 	}
 
-	// THE SCRIPTED POLICY IS NAMED HERE, on the one page that loads a script.
+	// THE SCRIPTED POLICY IS NAMED HERE, on a page that loads a script (Shifts is the other, M17-17).
 	a.renderScripted(w, r, http.StatusOK, v.PanelChrome, pages.AdminTransactions(v))
 }
 

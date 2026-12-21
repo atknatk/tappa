@@ -823,6 +823,11 @@ var storeSurface = map[string]string{
 	"GetLeaveUnitName":             "(context.Context, GetLeaveUnitNameParams{DepartmentID *uuid.UUID; TenantID uuid.UUID; LocationID uuid.UUID}) (GetLeaveUnitNameRow{LocationName string; DepartmentName *string}, error)",
 	"ListPlanLeaveMarkedInEntries": "(context.Context, ListPlanLeaveMarkedInEntriesParams{TenantID uuid.UUID; EntryIds []uuid.UUID}) ([]ListPlanLeaveMarkedInEntriesRow{PlanEntryID *uuid.UUID; EmployeeID uuid.UUID; EmployeeName string; TypeCode string; StartDate pgtype.Date}, error)",
 	"ListPlanLeaveEndedInEntries":  "(context.Context, ListPlanLeaveEndedInEntriesParams{TenantID uuid.UUID; EntryIds []uuid.UUID}) ([]ListPlanLeaveEndedInEntriesRow{PlanEntryID *uuid.UUID; EmployeeID uuid.UUID; EmployeeName string; TypeCode string; StartDate pgtype.Date}, error)",
+	// M17-17 (2026-12-21): the shift editor's two reads -- the person's employment facts without the leave lock (the
+	// day types' gate and badges) and the cover search's three limited fields. Harmless by this inventory's test:
+	// uuids and strings -- no []byte, no key, no model type -- and none calls a definer.
+	"GetLeavePerson":    "(context.Context, GetLeavePersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetLeavePersonRow{Status string; LocationID *uuid.UUID; EmploymentType *string}, error)",
+	"SearchCoverPeople": "(context.Context, SearchCoverPeopleParams{TenantID uuid.UUID; Exclude []uuid.UUID; Pattern string}) ([]SearchCoverPeopleRow{ID uuid.UUID; FullName string; EmployeeCode *string; DepartmentName *string}, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.

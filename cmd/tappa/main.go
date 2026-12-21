@@ -978,6 +978,8 @@ func run() error {
 	// THE SHIFTS PAGE (M17-16): the same service's reads, the members' column preferences and the business's leave
 	// divisor (M17-23: the contract split's).
 	panelOptions = append(panelOptions, handler.ShiftGrid(shiftPlan), handler.ShiftBulk(shiftPlan), handler.PanelColumns(panelPrefs), handler.HRDivisor(leaveWrites))
+	// M17-17: the Shifts page's editor and cover search (shifts) and its day types (leave's one gate and counter reader).
+	panelOptions = append(panelOptions, handler.ShiftEditor(shiftPlan), handler.ShiftLeave(leaveWrites))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, slog.Default())

@@ -3020,6 +3020,10 @@ type Querier interface {
 	// The most recent row under the ref, live or not: what GET /v1/employees/{ref} answers when
 	// no live row holds the ref (the deactivated one; ADR 0010 -- a ref's history is its rows).
 	GetLatestEmployeeByExternalRef(ctx context.Context, arg GetLatestEmployeeByExternalRefParams) (uuid.UUID, error)
+	// The person's employment facts WITHOUT the leave lock (M17-17): the shift editor's day-type gate and badges are a
+	// read, and a read does not queue behind a write. Its answer is advisory -- the label arm's write takes the lock and
+	// asks the gate again (M17-23 step 10). A person not on this business's roster returns no row.
+	GetLeavePerson(ctx context.Context, arg GetLeavePersonParams) (GetLeavePersonRow, error)
 	// ONE RECORD BY ID, live or not -- the lookup of Confirm, Cancel and Decide (M17-22 choice 1). It must find a record
 	// that is no longer live (a second cancellation is told so), so it is the one statement here without the liveness
 	// anti-join (TestLeave00144_EveryLeaveReadIsLiveAndUnlimited's named exception). The state is the four step flags;
@@ -7563,6 +7567,13 @@ type Querier interface {
 	// A new sealed key for THIS endpoint (the id is the seal's AAD -- a key sealed for another id would
 	// not open here), and the moment it changed. The old key no longer signs anything from the commit on.
 	RotateWebhookEndpointKey(ctx context.Context, arg RotateWebhookEndpointKeyParams) (*time.Time, error)
+	// The Add Employee modal's cover search (M17-17; PAGES §A.7.2, HR-REF §1.2.11's exception): the business's people
+	// whose name, code or department name contains the query, case-insensitive, at most 20, the grid's own people left out
+	// (@exclude). ONLY THE THREE LIMITED FIELDS (permission.LimitedFields): the name, the code and the department's name --
+	// no position, no address, no personal-details table, no card. The pattern arrives escaped (the caller's
+	// shifts.coverPattern: a backslash, % and _ are literal), and the ESCAPE clause names the escape character. An
+	// archived person is not offered: the write would refuse them.
+	SearchCoverPeople(ctx context.Context, arg SearchCoverPeopleParams) ([]SearchCoverPeopleRow, error)
 	// THE SERVER-CLOCK LEG OF THE DEBOUNCE (ADR 0006): when did this person's most
 	// recent TAP get WRITTEN? Not "claim to have happened" -- written.
 	//
