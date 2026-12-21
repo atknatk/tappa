@@ -92,11 +92,14 @@ func tapPathSources(t *testing.T) map[string]string {
 // the tap path's files are read (checkin.go calls the tap lock).
 func TestPhaseB_TheTapPathKnowsNoPlan(t *testing.T) {
 	stmts := planStatements(t)
-	for _, want := range []string{"LockPlanPerson", "InsertPlannedShift", "InsertShiftLogChild", "ListLiveUnitShiftsInWeek", "InsertShiftTemplateSlot"} {
+	for _, want := range []string{"InsertPlannedShift", "InsertShiftLogChild", "ListLiveUnitShiftsInWeek", "InsertShiftTemplateSlot"} {
 		if !slices.Contains(stmts, want) {
 			t.Errorf("CONTROL: the plan's statements %v lack %s", stmts, want)
 		}
 	}
+	// The plan's and leave's person locks read employees alone, so the table scan does not list them; a tap that took
+	// either would wait on a plan or a leave write.
+	stmts = append(stmts, "LockPlanPerson", "LockLeavePerson")
 	srcs := tapPathSources(t)
 	checkin, ok := srcs[filepath.ToSlash(filepath.Join(repoRoot, "internal/domain/checkin/checkin.go"))]
 	if !ok || !strings.Contains(checkin, ".LockEmployeeForTap(") {
@@ -144,7 +147,7 @@ func statementOf(t *testing.T, file, name string) string {
 // Faz B, word for word; the plan's person lock and leave's are keys of their own namespaces, so neither can be the
 // tap's key for any person (TestReplaceDaysDB_ATapDoesNotWaitForThePlan measures the same with two connections).
 func TestPhaseB_ThePersonsTapLockIsUnchanged(t *testing.T) {
-	const tapKey = "SELECT pg_advisory_xact_lock(hashtextextended((sqlc.arg(tenant_id)::uuid)::text || ':' || (sqlc.arg(employee_id)::uuid)::text, 0));"
+	const tapKey = ":exec SELECT pg_advisory_xact_lock(hashtextextended((sqlc.arg(tenant_id)::uuid)::text || ':' || (sqlc.arg(employee_id)::uuid)::text, 0));"
 	if got := statementOf(t, "transactions.sql", "LockEmployeeForTap"); got != tapKey {
 		t.Errorf("the tap's person lock changed:\n got %s\nwant %s", got, tapKey)
 	}
