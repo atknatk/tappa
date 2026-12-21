@@ -6051,8 +6051,10 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > **Kart düzeltmesi (2026-12-21, M17-24 ikinci tur; güvenlik ONAY + iki LOW, üçüncü göz).**
 > 9. **Yönlendirme sayı taşımaz.** Tip kaydının yönlendirmesi yalnız kapalı bir kelime taşır (`kept=yes`). *"N requests still wait"*
 >    sayısı sayfanın kendi okumasıdır (`HRPage.Pending`), yani uydurulmuş bir bağlantı işletmede olmayan bir sayı çizemez.
->    Tohumlamanın sayısı geri okunamaz, bu yüzden yönlendirmede kalır. Ama yılın Malta listesinden büyük bir sayı hiçbir şey çizmez
->    (`TestHRSettings_ThePageSaysWhatTheCardSays`).
+>    Tohumlamanın sayısı geri okunamaz, bu yüzden yönlendirmede kalır, ama sayfa onu az önce okuduğu listeyle sınar. `live`, yılın Malta
+>    tarihlerinden canlı listede olanların sayısıdır; elle eklenmiş başka bir günün tatili onu büyütmez. *"All … already in the list"*
+>    yalnız her Malta tarihi canlıyken çizilir, *"Added k"* yalnız `k ≤ live` iken. Başka her yönlendirmede tohumlama cümlesi çizilmez
+>    (güvenlik 3. tur; `TestHRSettings_ThePageSaysWhatTheCardSays`).
 > 10. **Adlandırılmış bedel: veritabanında merkez kemeri yok** (güvenlik LOW; migration eklenmedi). `hr_settings`, `leave_types` ve
 >     `public_holidays` yazmalarının "yalnız merkez" kuralı Go'dadır. Kural iki kattadır: rota sınıfı (`scopeHeadOffice`) ve domain'in
 >     `settingsWriter`'ı (`Actor.Mark`'tan sonra `ActLeaveSettings`, `TestHRSettingsHeadOfficeDB`). `leave_records` üzerindeki

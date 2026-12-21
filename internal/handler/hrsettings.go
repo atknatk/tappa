@@ -248,20 +248,34 @@ func hrDoneSentence(q url.Values, year int, p leave.HRPage) string {
 		if year == 0 {
 			return ""
 		}
-		// The seed's count cannot be read back, so it rides the redirect; a count above the year's Malta list, or above
-		// the year's live holidays this page just read (every seeded day is among them), is no redirect of ours and
-		// draws nothing (M17-24 security rounds).
-		if malta, err := leaverules.MaltaHolidays(year); err != nil || n > len(malta) || n > len(p.Holidays) {
+		// The seed's count cannot be read back, so it rides the redirect, and the page checks it against what it just
+		// read: live is how many of the year's Malta dates are on the live list (a holiday added by hand on another day
+		// widens nothing). "All ... already in the list" only when every Malta date is live; "Added k" only when k of
+		// them are; any other redirect is none of ours and draws no seed sentence (M17-24 security rounds).
+		malta, err := leaverules.MaltaHolidays(year)
+		if err != nil {
 			return ""
+		}
+		listed := make(map[workweek.Date]bool, len(p.Holidays))
+		for _, h := range p.Holidays {
+			listed[h.Date] = true
+		}
+		live := 0
+		for _, h := range malta {
+			if listed[h.Date] {
+				live++
+			}
 		}
 		y := strconv.Itoa(year)
 		switch {
-		case n == 1:
+		case n == 0 && live == len(malta):
+			return "All Malta holidays for " + y + " are already in the list."
+		case n == 1 && live >= 1:
 			return "Added 1 holiday for " + y + "."
-		case n > 1:
+		case n > 1 && n <= live:
 			return "Added " + strconv.Itoa(n) + " holidays for " + y + "."
 		}
-		return "All Malta holidays for " + y + " are already in the list."
+		return ""
 	case "unchanged":
 		return hrSentenceUnchanged
 	}

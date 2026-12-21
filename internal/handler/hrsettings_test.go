@@ -324,20 +324,49 @@ func TestHRSettings_ThePageSaysWhatTheCardSays(t *testing.T) {
 			t.Errorf("the page does not say %q", want)
 		}
 	}
-	if !strings.Contains(get(hrSettingsHref+"?year=2027&done=seeded&n=0"), "All Malta holidays for 2027 are already in the list.") {
-		t.Error("an empty seed's sentence")
+	// The seed's sentence is checked against the year's live list (security round 3): a crafted redirect over an empty
+	// list draws nothing; all fourteen Malta dates live draw "All ... already"; "Added k" needs k Malta dates live, and a
+	// holiday added by hand on another day does not widen it.
+	malta, err := leaverules.MaltaHolidays(2027)
+	if err != nil || len(malta) != 14 {
+		t.Fatalf("CONTROL: 2027's Malta list: %d, %v", len(malta), err)
 	}
-	// A seed's count is bounded by the year's live list the page reads: fourteen listed, fourteen may be told.
-	for i := range 14 {
-		f.page.Holidays = append(f.page.Holidays, leave.Holiday{ID: uuid.New(), Date: workweek.Date{Year: 2027, Month: 1, Day: 1 + i},
-			Name: "Day", Kind: leaverules.HolidayPublic})
+	listed := func(n, manual int) []leave.Holiday {
+		var out []leave.Holiday
+		for _, h := range malta[:n] {
+			out = append(out, leave.Holiday{ID: uuid.New(), Date: h.Date, Name: h.Name, Kind: h.Kind, Paid: h.Paid})
+		}
+		for i := range manual {
+			out = append(out, leave.Holiday{ID: uuid.New(), Date: workweek.Date{Year: 2027, Month: 2, Day: 2 + i},
+				Name: "Founders Day", Kind: leaverules.HolidayPublic})
+		}
+		return out
 	}
-	if !strings.Contains(get(hrSettingsHref+"?year=2027&done=seeded&n=14"), "Added 14 holidays for 2027.") {
-		t.Error("a seed's sentence")
-	}
-	f.page.Holidays = f.page.Holidays[:2]
-	if body := get(hrSettingsHref + "?year=2027&done=seeded&n=3"); strings.Contains(body, "Added 3") {
-		t.Error("a seed count above the year's listed holidays is drawn")
+	const all = "All Malta holidays for 2027 are already in the list."
+	for _, c := range []struct {
+		name         string
+		malta, extra int
+		query, say   string
+	}{
+		{"an empty list, n=0", 0, 0, "&n=0", ""},
+		{"an empty list, no n", 0, 0, "", ""},
+		{"thirteen live and a hand-added day", 13, 1, "&n=0", ""},
+		{"all fourteen live", 14, 0, "&n=0", all},
+		{"all fourteen live, no n", 14, 0, "", all},
+		{"fourteen added", 14, 0, "&n=14", "Added 14 holidays for 2027."},
+		{"two live and five by hand", 2, 5, "&n=3", ""},
+		{"two live and five by hand, two added", 2, 5, "&n=2", "Added 2 holidays for 2027."},
+		{"one added", 1, 0, "&n=1", "Added 1 holiday for 2027."},
+		{"one claimed over hand-added days only", 0, 3, "&n=1", ""},
+	} {
+		f.page.Holidays = listed(c.malta, c.extra)
+		body := get(hrSettingsHref + "?year=2027&done=seeded" + c.query)
+		if c.say != "" && !strings.Contains(body, c.say) {
+			t.Errorf("%s: the page does not say %q", c.name, c.say)
+		}
+		if c.say == "" && (strings.Contains(body, all) || strings.Contains(body, "Added ")) {
+			t.Errorf("%s: a seed sentence is drawn", c.name)
+		}
 	}
 	f.page.Holidays = nil
 	// The count is the page's own read (Pending[annual] = 3), never the redirect's: a crafted n draws nothing.
