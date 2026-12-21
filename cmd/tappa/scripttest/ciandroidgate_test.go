@@ -206,6 +206,10 @@ func TestCIAndroidGate_ARenameCountsBothItsPaths(t *testing.T) {
 		{"a staff app file moved out of mobile/", "mobile/android/app/src/main/kotlin/Y.kt", "attic/Y.kt"},
 	} {
 		dir := gateRepo(t, c.from)
+		// git mv does not create the destination's directory.
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(c.to)), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		gateGit(t, dir, "mv", c.from, c.to)
 		gateGit(t, dir, "commit", "-q", "-m", c.name)
 		if st := gateGit(t, dir, "diff", "-M", "--name-status", "refs/remotes/origin/integ", "HEAD"); !strings.HasPrefix(st, "R") {
