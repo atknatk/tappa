@@ -93,6 +93,7 @@ templ hrHolidays(v HRSettingsView) {
 			</ul>
 		}
 		<form method="post" action={ templ.URL(components.Bound(ctx, v.AddAction)) } class="flex flex-wrap items-end gap-3 border-t border-dashed border-line pt-3">
+			<input type="hidden" name="year" value={ itoa(v.Year) }/>
 			<div class="field-stack min-w-0 flex-[0_1_170px]">
 				<label class="lbl" for="hr-add-date">Date</label>
 				<input class="field-input field-input--mono" id="hr-add-date" type="date" name="date" min="2000-01-01" max="2100-12-31"/>

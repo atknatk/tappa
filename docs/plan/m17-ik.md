@@ -6047,6 +6047,25 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    satır doğurmadığının da ölçüsüdür (`TestHRSettingsDB`).
 > 8. **İz hedefi.** Tatilde hedef tatilin id'sidir; tipte kodu (`sick` …); ayarda `hr_settings`; tohumlamada yıldır. `detail` yalnız
 >    `fields` (alan adları), `date`, `year` ve `added` taşır (`TestSettingsTrail_CarriesNamesNotValues`, `TestHRTrailDB`).
+>
+> **Kart düzeltmesi (2026-12-21, M17-24 ikinci tur; güvenlik ONAY + iki LOW, üçüncü göz).**
+> 9. **Yönlendirme sayı taşımaz.** Tip kaydının yönlendirmesi yalnız kapalı bir kelime taşır (`kept=yes`). *"N requests still wait"*
+>    sayısı sayfanın kendi okumasıdır (`HRPage.Pending`), yani uydurulmuş bir bağlantı işletmede olmayan bir sayı çizemez.
+>    Tohumlamanın sayısı geri okunamaz, bu yüzden yönlendirmede kalır. Ama yılın Malta listesinden büyük bir sayı hiçbir şey çizmez
+>    (`TestHRSettings_ThePageSaysWhatTheCardSays`).
+> 10. **Adlandırılmış bedel: veritabanında merkez kemeri yok** (güvenlik LOW; migration eklenmedi). `hr_settings`, `leave_types` ve
+>     `public_holidays` yazmalarının "yalnız merkez" kuralı Go'dadır. Kural iki kattadır: rota sınıfı (`scopeHeadOffice`) ve domain'in
+>     `settingsWriter`'ı (`Actor.Mark`'tan sonra `ActLeaveSettings`, `TestHRSettingsHeadOfficeDB`). `leave_records` üzerindeki
+>     Q90 kemerleri gibi bir DB kuralı yoktur. 00144'ün aktör kemeri yazanın işaretli olmasını ister, rolünü değil: `tappa_app`
+>     bağlantısıyla işaretli bir şube yöneticisi bu tablolara yazabilir. Yazamamasını sağlayan tek şey Go kodudur. ADR 0052'nin
+>     M17-24 notu aynı bedeli yazar.
+> 11. **"Bugün" enjekte edilir.** `HRPage`'in yılı `Service.now`'dan gelir (`nil` → `time.Now`). Saat, işletmenin diliminde okunur.
+> 12. **Ret cümleleri.** Ayrıştırılamayan bir id'yle silme isteği 400 alır ve kendi cümlesini taşır: *"That holiday could not be read. Nothing was
+>     removed; reload the page and try again."* Var olmayan tatil yine 404 ve *"no longer on the list"*. Ekleme formu görüntülenen
+>     yılı gizli alanla taşır; 409 ve 400 sayfayı o yıla geri getirir.
+> 13. **Ölçümler.** Bekleyen sayımın `submitted` kolu ölçülür, reddedilen, iptal edilen ve onaylanan kayıtların sayılmadığı da
+>     (`TestPendingByTypeDB`). Şube yöneticisinin dört yazarı da reddedilir (`TestHRSettingsHeadOfficeDB`). Kayıtsız işletmenin
+>     ekranı ön ayarın sayılarını çizer (`TestHRSettings_AnUnsavedBusinessSeesThePresetNumbers`).
 
 ## M17-25 — İzin ekranları
 
@@ -6243,6 +6262,14 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - **Faz D:** reddedilen iznin gerekçesini (`leave_steps.reason`) kim görür — kaydı yazan şube yöneticisi mi, kişi mi, ikisi de mi —
 >   karar ister; bugün hiçbir ekran okumaz.
 
+> **M17-24'ten devir notu (2026-12-21).**
+> - İK ayarlarının tip satırı tip başına bekleyen sayıyı çizer: *"N requests waiting for a decision"*
+>   (`web/templates/pages/hrsettingsview.go` `hrPendingLine`). Onayı kapatan kaydın cümlesi *"N requests still wait for a decision."*
+>   dir (`internal/handler/hrsettings.go` `hrDoneSentence`, `case "type"`). Sayı sayfanın okumasıdır (`HRPage.Pending`,
+>   `CountPendingLeaveByType`); yönlendirme yalnız `kept=yes` taşır.
+> - Bekleyen izin bloğu bu kartla doğar. Bu kart iki cümleyi o bloğa bağlar (merkezin bloğu, tipe süzülmüş ise o süzgeçle) ve bağı
+>   bir testle ölçer (sayfada bloğun href'i). M17-24 bağlantı çizmedi.
+
 ## M17-26 — Faz C kapanışı
 
 - **Bağımlılık:** M17-20 … M17-25.
@@ -6396,6 +6423,13 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - **M17-45:** `/v1` izni M17-20'nin görünürlük tablosunu açar. `leave_records.origin`'in CHECK'i `api`'yi ekler. Tipin `/v1`'deki
 >   görünürlüğü ve log kuralı (tip ve gerekçe loglanmaz) Faz F ADR'sinin konusudur (Q79). Kapalı liste taraması (M17-20) bilerek
 >   genişletilir.
+
+> **M17-24'ten devir notu (2026-12-21) — M17-38.** İK ayarlarının metni M17-38'de yeniden okunur.
+> - Genel ayarlar bugün *"Changes apply to every week that isn't locked, including past weeks."* der.
+> - Tatil bölümü bugün bu cümleyi taşımaz, çünkü henüz hiçbir sayıyı beslemez.
+> - Tatiller tatil kredisiyle bir sayı beslediğinde, tatil ekleme, düzenleme (`paid`), silme ve tohumlama da kilitsiz geçmiş haftaları
+>   değiştirir. O zaman tatil bölümü de aynı uyarıyı taşır (`web/templates/pages/hrsettings.templ` `hrHolidays`). Bir test uyarıyı
+>   ölçer.
 
 # Faz F — Entegrasyon (kart listesi; ADR 0052 açık konu 1'e — D1–D6 — bloke)
 

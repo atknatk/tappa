@@ -1603,3 +1603,19 @@ düzeltmesi M17-15 kartının sonundadır (madde 1–20).
 6. **Şablonun adı denetime girmez.** `shift_template.saved` / `.deleted` satırının `detail`'i kimlikleri ve dilim sayısını taşır; ad
    yöneticinin serbest metnidir. Kopya ve uygulama audit yazmaz: kayıtları `shift_log`'dur. Tek `UPDATE` şablonun yumuşak silmesidir
    (`DeleteShiftTemplate`, `deleted_by`); adlandırılmış istisna olarak `queries_test.go`'da tutulur.
+
+## M17-24 uygulama notu (2026-12-21)
+
+Uygulama: merkezin İK ayarları ekranı. Ekran `/admin/hr` adresindedir, panelin altbilgi satırıdır (`HROnly` + `HeadOfficeOnly`).
+Yazarlar `internal/domain/leave`'dedir: tatiller `holidays.go`'da; tipler, genel ayarlar ve sayfa okuması `settings.go`'da. Handler
+`internal/handler/hrsettings.go`'dur. Kart düzeltmesi M17-24 kartının sonundadır.
+
+1. **Adlandırılmış bedel: merkez kuralı yalnız Go'dadır** (güvenlik LOW, 2026-12-21; migration eklenmedi). `hr_settings`,
+   `leave_types` ve `public_holidays` yazmalarında veritabanı "yalnız merkez" kuralı taşımaz; 00144'ün kemeri yalnız yazanın işaretli
+   aktör olmasını ister. Kural iki kattadır: rota sınıfı (`scopeHeadOffice`) ve domain'in `settingsWriter`'ı (`Actor.Mark`'tan sonra
+   `ActLeaveSettings`). `leave_records`'taki Q90 kemerleri bunun tersidir; orada kural veritabanındadır. Bu tablolara yazan yeni bir
+   yol `settingsWriter`'dan geçer ya da bu bedeli yeniden açar.
+2. **İlk kayıt ön ayarı aynı işlemde yazar.** Değişiklik getirmeyen kayıt işlemi geri alır, materialiser'ın satırlarıyla birlikte.
+3. **Tohumlama kısmi indeksi hedefler** (`ON CONFLICT (tenant_id, holiday_date) WHERE deleted_at IS NULL DO NOTHING`), satır başına
+   bir ifadeyle. Hiçbir şey eklemeyen tohumlama iz yazmaz.
+4. **İz** alan adları, tarih, yıl ve sayı taşır; değer ve tatil adı taşımaz.

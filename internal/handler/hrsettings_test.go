@@ -40,7 +40,7 @@ type fakeHR struct {
 
 func newFakeHR() *fakeHR {
 	return &fakeHR{page: leave.HRPage{
-		Config: leave.Config{Settings: leaverules.PresetSettings()}, Year: 2026,
+		Config: leave.Config{Types: leaverules.PresetTypes(), Settings: leaverules.PresetSettings()}, Year: 2026,
 		Today: workweek.Date{Year: 2026, Month: 6, Day: 15}, Pending: map[leaverules.Code]int{},
 	}}
 }
@@ -248,6 +248,8 @@ func TestHRSettings_TheBoundsAre400(t *testing.T) {
 	add("a date on the edit", hrSentenceHolidayDate, h, fm)
 	h, fm = with(hrHolidayAddHref, "paid", "1")
 	add("a box with a value of no form of ours", hrSentenceHoliday, h, fm)
+	h, fm = with(hrHolidayRemoveHref, "holiday", "not-an-id")
+	add("a removal of an id that does not parse", hrSentenceHolidayUnread, h, fm)
 	for _, c := range cases {
 		f := newFakeHR()
 		res := hrPanel(t, "owner", leaveHeadScope, false, f).do(http.MethodPost, c.href, c.form)
@@ -282,8 +284,18 @@ func TestHRSettings_EveryRefusalHasItsStatus(t *testing.T) {
 			t.Errorf("%s: %d", c.name, res.Code)
 		}
 	}
-	// An unchanged press is no refusal: the page says nothing changed.
+	// A refused add comes back to the year it was pressed on (the form's hidden year), not the date's.
 	f := newFakeHR()
+	f.err = leave.ErrHolidayTaken
+	form := hrPresses()[hrHolidayAddHref]
+	form.Set("year", "2027")
+	if res := hrPanel(t, "owner", leaveHeadScope, false, f).do(http.MethodPost, hrHolidayAddHref, form); res.Code != http.StatusConflict ||
+		len(f.years) != 1 || f.years[0] != 2027 {
+		t.Errorf("a refused add: %d, the page read for %v -- want 409 and 2027", res.Code, f.years)
+	}
+
+	// An unchanged press is no refusal: the page says nothing changed.
+	f = newFakeHR()
 	f.err = leave.ErrUnchanged
 	if res := hrPanel(t, "owner", leaveHeadScope, false, f).do(http.MethodPost, hrSettingsSaveHref, hrPresses()[hrSettingsSaveHref]); res.Code != http.StatusSeeOther ||
 		!strings.Contains(res.Header().Get("Location"), "done=unchanged") {
@@ -318,8 +330,20 @@ func TestHRSettings_ThePageSaysWhatTheCardSays(t *testing.T) {
 	if !strings.Contains(get(hrSettingsHref+"?year=2027&done=seeded&n=14"), "Added 14 holidays for 2027.") {
 		t.Error("a seed's sentence")
 	}
-	if !strings.Contains(get(hrSettingsHref+"?done=type&type=annual&n=2"), "Annual Leave saved. 2 requests still wait for a decision.") {
+	// The count is the page's own read (Pending[annual] = 3), never the redirect's: a crafted n draws nothing.
+	if !strings.Contains(get(hrSettingsHref+"?done=type&type=annual&kept=yes"), "Annual Leave saved. 3 requests still wait for a decision.") {
 		t.Error("the approval switch's sentence")
+	}
+	if body := get(hrSettingsHref + "?done=type&type=annual&kept=yes&n=99999"); strings.Contains(body, "99999") {
+		t.Error("a crafted count in the redirect is drawn")
+	}
+	if body := get(hrSettingsHref + "?done=type&type=annual"); !strings.Contains(body, "Annual Leave saved.") ||
+		strings.Contains(body, "still wait") {
+		t.Error("a save that kept nothing pending speaks of waiting requests")
+	}
+	// The seed's count rides the redirect (it cannot be read back), bounded by the year's Malta list.
+	if body := get(hrSettingsHref + "?year=2027&done=seeded&n=15"); strings.Contains(body, "Added 15") {
+		t.Error("a seed count above the year's Malta list is drawn")
 	}
 	f.page.Stored = true
 	if strings.Contains(get(hrSettingsHref), pages.HRSentencePreset) {
@@ -383,5 +407,31 @@ func TestPanelChrome_TheHRTabIsTheOnlyDifference(t *testing.T) {
 	branch.HR = true
 	if on := render(branch); on != off || strings.Contains(on, `href="/admin/hr"`) {
 		t.Error("a branch manager's chrome changes with the HR service: the tab is head office's")
+	}
+}
+
+// TestHRSettings_AnUnsavedBusinessSeesThePresetNumbers (acceptance: "a business with no rows sees the preset"): the
+// fields carry the preset's numbers -- sick 15 and 36, maternity 98 and 0, the divisor 6, two weekly offs, 14 annual
+// days, the badge at 3, the holiday credit on -- and the page says they are the preset.
+func TestHRSettings_AnUnsavedBusinessSeesThePresetNumbers(t *testing.T) {
+	res := hrPanel(t, "owner", leaveHeadScope, false, newFakeHR()).do(http.MethodGet, hrSettingsHref, nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("GET: %d", res.Code)
+	}
+	body := res.Body.String()
+	for id, value := range map[string]string{
+		"hr-full-sick": "15", "hr-half-sick": "36", "hr-full-maternity": "98", "hr-half-maternity": "0",
+		"hr-divisor": "6", "hr-cap": "2", "hr-annual": "14", "hr-amber": "3",
+	} {
+		field := regexp.MustCompile(`<input[^>]*\bid="` + id + `"[^>]*>`).FindString(body)
+		if !strings.Contains(field, `value="`+value+`"`) {
+			t.Errorf("%s: %q, want value=%q", id, field, value)
+		}
+	}
+	if credit := regexp.MustCompile(`<input[^>]*name="holiday_credit"[^>]*>`).FindString(body); !strings.Contains(credit, "checked") {
+		t.Errorf("the holiday credit is not on: %q", credit)
+	}
+	if !strings.Contains(html.UnescapeString(body), pages.HRSentencePreset) {
+		t.Error("the page does not say it shows the preset")
 	}
 }
