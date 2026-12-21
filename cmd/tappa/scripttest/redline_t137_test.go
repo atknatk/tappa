@@ -258,6 +258,7 @@ func TestRedline_T137_TheBodyWhitelistIsPinned(t *testing.T) {
 		// M17-05 (ADR 0052 K6, ADR 0051 §2's shape): the Up's DO block revoking the personal details from the
 		// two BYPASSRLS ops roles, each in its own IF EXISTS branch.
 		"db/migrations/00123_add_the_employee_card_tables.sql",
+		"db/migrations/00144_record_leave_in_one_model.sql",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the WARN names %v, want %v", got, want)

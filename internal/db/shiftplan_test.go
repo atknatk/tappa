@@ -517,7 +517,9 @@ func TestShiftPlan00142_TheChecks(t *testing.T) {
 		{"hours and a code", 0, "09:00", "17:00", "weekly_off", "shift_template_slots_hours_or_a_code"},
 		{"neither hours nor a code", 0, nil, nil, nil, "shift_template_slots_hours_or_a_code"},
 		{"one time alone", 0, "09:00", nil, nil, "shift_template_slots_hours_or_a_code"},
-		{"a code outside the six", 0, nil, nil, "holiday", "shift_template_slots_off_code_known"},
+		// 00144's narrower CHECK (shift_template_slots_off_code_is_a_rest_label) sorts before this file's by name and
+		// answers first; 00142's own one stays as the backstop of the six codes.
+		{"a code outside the six", 0, nil, nil, "holiday", "shift_template_slots_off_code_is_a_rest_label"},
 		{"a day outside the week", 7, "09:00", "17:00", nil, "shift_template_slots_day_in_the_week"},
 		{"seconds", 0, "09:00:30", "17:00", nil, "shift_template_slots_times_on_the_minute"},
 		{"24:00", 0, "09:00", "24:00", nil, "shift_template_slots_times_within_a_day"},

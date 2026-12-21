@@ -233,7 +233,8 @@ func leaveWant(t *testing.T, err error, code, constraint, what string) {
 	if pg.Code != code || pg.ConstraintName != constraint {
 		t.Errorf("%s: %s %q (constraint %q), want %s on %q", what, pg.Code, pg.Message, pg.ConstraintName, code, constraint)
 	}
-	if mlIDInMessage.MatchString(pg.Message + pg.Detail) {
+	// The message alone: Postgres's DETAIL of a CHECK or a key names the failing row, ids included, by its own design.
+	if mlIDInMessage.MatchString(pg.Message) {
 		t.Errorf("%s: the refusal carries an id: %q", what, pg.Message)
 	}
 }
@@ -801,9 +802,12 @@ func TestLeave00144_OneLiveRecordADay(t *testing.T) {
 	other := mlEmployee(t, ctx, tx, w.tenant, w.venue)
 	d0, d1, d2 := leaveDay(t, 0), leaveDay(t, 1), leaveDay(t, 2)
 	const deferIt = `SET CONSTRAINTS leave_one_live_record_a_day DEFERRED`
+	// The savepoint saves the deferral first: a SET CONSTRAINTS made in a RELEASED inner savepoint (opTry's) is
+	// otherwise kept by the outer rollback (M17-12's correction).
 	check := func(body func(sp pgx.Tx)) error {
 		var err error
 		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+			aiExec(t, ctx, sp, deferIt)
 			body(sp)
 			err = opTry(t, ctx, sp, `SET CONSTRAINTS leave_one_live_record_a_day IMMEDIATE`)
 			aiExec(t, ctx, sp, deferIt)
@@ -1203,6 +1207,7 @@ func TestLeave00144_TheWeekIsMeasuredAgainAtCommit(t *testing.T) {
 		})
 	}
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		aiExec(t, ctx, sp, deferBoth)
 		leavePlanned(t, ctx, sp, w, w.person, "day_off", locked, w.owner)
 		want(fireAsApp("leave_records_week_is_still_open"), "a locked week's plan record, checked as tappa_app at commit")
 		if err := opTry(t, ctx, sp, `SET CONSTRAINTS leave_records_week_is_still_open IMMEDIATE`); err != nil {
@@ -1211,12 +1216,14 @@ func TestLeave00144_TheWeekIsMeasuredAgainAtCommit(t *testing.T) {
 		aiExec(t, ctx, sp, deferBoth)
 	})
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		aiExec(t, ctx, sp, deferBoth)
 		r, _ := leavePlanned(t, ctx, sp, w, w.person, "day_off", locked, w.owner)
 		leaveOwnerStep(t, ctx, sp, w.tenant, r, "cancelled", nil, leaveEntry(t, ctx, sp, w.tenant, w.venue, nil, w.owner), w.owner)
 		want(fireAsApp("leave_steps_week_is_still_open"), "a locked week's plan cancellation, checked as tappa_app at commit")
 		aiExec(t, ctx, sp, deferBoth)
 	})
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		aiExec(t, ctx, sp, deferBoth)
 		entry := leaveEntry(t, ctx, sp, w.tenant, w.venue, nil, w.owner)
 		if err := planApp(t, ctx, sp, w.tenant, w.owner, func(app pgx.Tx) error {
 			open := planWeek(t, 2).Monday().String()
