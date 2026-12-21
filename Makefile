@@ -195,7 +195,7 @@ seed-timesheets: require-db-env
 # Build tag'in arkasinda: `make test` onu kosmaz, `make lint` derler. Ilk hafta replace-day, ondan sablon, ikinci hafta
 # kopya (suresi basilir -- M17-15 madde 12), ucuncu hafta sablondan. Bir pencere bir kez planlanir; dolu haftayi reddeder.
 seed-shifts: require-db-env
-	TAPPA_ENV=dev go test -tags planseed -count=1 -timeout=10m -v -run '^TestSeedDB_KFStJuliansPlan$$' ./internal/domain/shifts
+	go test -tags planseed -count=1 -timeout=10m -v -run '^TestSeedDB_KFStJuliansPlan$$' ./internal/domain/shifts
 
 ## sandbox-local: yerel sandbox -- yeni veritabani + yetkiler + migration + .sandbox-local/<db>.env (API-14)
 # Yalniz loopback; var olan veritabanini ya da env dosyasini reddeder (hicbir sey silinmez). Anahtarlar
