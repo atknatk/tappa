@@ -48,6 +48,24 @@ type LeavePlan interface {
 	// Refusal maps a database refusal of the leave half (00144's belts, by constraint name) to its sentinel; any other
 	// error comes back as it is.
 	Refusal(err error) error
+	// UnitLabels is the unit's OWN live day labels (origin shift_plan, written at this unit) of people over days: a
+	// copy's and a template's source labels and a bulk write's conflicts (M17-15). It applies no scope: the caller
+	// asks it about the source only for people in full view (FullView), and uses a target day's label of anyone else
+	// only as the fact that the day holds this unit's plan -- never its kind.
+	UnitLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, unit Unit, people []uuid.UUID, days workweek.Range) ([]UnitLabel, error)
+	// FullView is, of people, the ones whose labels the actor may read and write on every given Monday: the person's
+	// home unit on it is in the actor's ActLeaveMark scope (M17-20's view of a record; M17-23 step 7). The others are
+	// cover people: their labels are neither read nor copied (M17-23's hand-over to M17-15).
+	FullView(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, who permission.Actor, people []uuid.UUID, mondays []workweek.Date) (map[uuid.UUID]bool, error)
+}
+
+// UnitLabel is one live day label the unit itself wrote: the person, the day, its kind, and whether it is still a
+// planned label (Planned false: confirmed into real leave since -- M17-22 Confirm).
+type UnitLabel struct {
+	EmployeeID uuid.UUID
+	Day        workweek.Date
+	Kind       LabelKind
+	Planned    bool
 }
 
 // LeaveQuery is what PlanDays is asked: the person, the unit, the dates (one ISO week) and the label.
@@ -136,31 +154,8 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 		if err != nil {
 			return fmt.Errorf("shifts: read the acting account: %w", adminauth.ScopeUnavailable(err))
 		}
-		unit, err := q.GetShiftUnit(ctx, store.GetShiftUnitParams{TenantID: tenantID, LocationID: cmd.LocationID, DepartmentID: cmd.DepartmentID})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrUnknownUnit
-		}
-		if err != nil {
-			return fmt.Errorf("shifts: read the unit: %w", err)
-		}
-		venues := []uuid.UUID{unit.LocationID}
-		mismatch := false
-		if cmd.DepartmentID != nil {
-			if unit.DepartmentLocationID == nil {
-				return ErrUnknownUnit
-			}
-			if *unit.DepartmentLocationID != unit.LocationID {
-				// Both venues are asked: the pair's refusal (400) is answered only to an actor who may plan at
-				// both, so it tells nobody that an out-of-scope department exists.
-				venues = append(venues, *unit.DepartmentLocationID)
-				mismatch = true
-			}
-		}
-		if !permission.Decide(who, permission.ActShiftPlan, permission.Target{Locations: venues}).Allow {
-			return ErrUnknownUnit
-		}
-		if mismatch {
-			return ErrUnitMismatch
+		if err := mayPlanUnit(ctx, q, tenantID, who, cmd.Unit); err != nil {
+			return err
 		}
 
 		// 3. The plan lock: the server's clock, the business's zone. It needs nothing of the person.
@@ -179,14 +174,7 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 		// 4. The write's own slices (SH-14): one date's slices are the same on every date, so the pairs of every
 		// date are the same pairs -- the check over all of them is the card's "every date" read literally. It needs
 		// nothing of the person either.
-		key := cmd.Key()
-		fresh := make([]shiftplan.Planned, 0, len(cmd.Dates)*len(cmd.Slices))
-		for _, d := range cmd.Dates {
-			for _, sl := range cmd.Slices {
-				fresh = append(fresh, shiftplan.Planned{Day: d, Shift: sl, Unit: key})
-			}
-		}
-		if _, _, overlap := shiftplan.FirstOverlap(fresh); overlap {
+		if _, _, overlap := shiftplan.FirstOverlap(freshOf(cmd)); overlap {
 			return ErrSelfOverlap
 		}
 
@@ -213,53 +201,11 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 			return &EmploymentError{Date: d}
 		}
 
-		// 5a. The leave half (M17-23 steps 7-10): the label arm's view, conflicts and gates -- the person is known to
-		// be plannable by now, so these come after step 5 -- and, for the slice arm, the unit's own labels the slices
-		// end.
-		var change LeaveChange
-		if s.leave != nil {
-			if change, err = s.leave.PlanDays(ctx, tx, LeaveQuery{
-				TenantID: tenantID, ActorID: actor.AdminUserID(), EmployeeID: cmd.EmployeeID, Who: who, Unit: cmd.Unit,
-				Dates: cmd.Dates, Label: cmd.Label,
-			}); err != nil {
-				return err
-			}
-		}
-
-		// 6. Ownership and the other units (SH-12, SH-13, SH-15, SH-16): every live row of the person on the dates,
-		// at every unit. A label has no slice, so it clashes with nothing: another unit's row stays beside it.
-		days := make([]pgtype.Date, 0, len(cmd.Dates))
-		for _, d := range cmd.Dates {
-			days = append(days, pgDay(d))
-		}
-		live, err := q.ListLivePersonShiftsOnDays(ctx, store.ListLivePersonShiftsOnDaysParams{TenantID: tenantID, EmployeeID: cmd.EmployeeID, Days: days})
+		// 5a and 6: the leave half and the other units (planDays).
+		actorID := actor.AdminUserID()
+		change, err := s.planDays(ctx, tx, tenantID, actorID, who, cmd)
 		if err != nil {
-			return fmt.Errorf("shifts: read the person's days: %w", err)
-		}
-		var own []uuid.UUID
-		var others []shiftplan.Planned
-		var otherRows []store.ListLivePersonShiftsOnDaysRow
-		for _, r := range live {
-			u := Unit{LocationID: r.LocationID, DepartmentID: r.DepartmentID}
-			if u.Is(cmd.Unit) {
-				own = append(own, r.ID)
-				continue
-			}
-			sh, err := shiftOf(r.StartTime, r.EndTime)
-			if err != nil {
-				return fmt.Errorf("shifts: read the person's days: %w", err)
-			}
-			others = append(others, shiftplan.Planned{Day: dateOf(r.WorkDate), Shift: sh, Unit: otherKey(u, key)})
-			otherRows = append(otherRows, r)
-		}
-		for _, f := range fresh {
-			if j, clash := shiftplan.Clash(f, others); clash {
-				e := &ClashError{Date: others[j].Day, Shift: others[j].Shift, Venue: otherRows[j].LocationName}
-				if otherRows[j].DepartmentName != nil {
-					e.Department = *otherRows[j].DepartmentName
-				}
-				return e
-			}
+			return err
 		}
 
 		if s.beforeWrite != nil {
@@ -267,55 +213,16 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 		}
 
 		// 7. The write.
-		actorID := actor.AdminUserID()
 		entry, err := q.InsertReplaceDaysEntry(ctx, store.InsertReplaceDaysEntryParams{
 			TenantID: tenantID, LocationID: cmd.LocationID, DepartmentID: cmd.DepartmentID, CreatedBy: actorID,
 		})
 		if err != nil {
 			return fmt.Errorf("shifts: write the log entry: %w", err)
 		}
+		if out, err = s.writeDays(ctx, tx, tenantID, actorID, cmd, entry, change); err != nil {
+			return err
+		}
 		out.Entry = entry
-		child := func(kind string, shift uuid.UUID) error {
-			return q.InsertShiftLogChild(ctx, store.InsertShiftLogChildParams{
-				TenantID: tenantID, ParentID: &entry, Kind: kind, LocationID: cmd.LocationID,
-				DepartmentID: cmd.DepartmentID, ShiftID: &shift, CreatedBy: actorID,
-			})
-		}
-		for _, id := range own {
-			if err := child(kindRemoved, id); err != nil {
-				return fmt.Errorf("shifts: remove a replaced shift: %w", err)
-			}
-			out.Removed = append(out.Removed, id)
-		}
-		for _, f := range fresh {
-			id, err := q.InsertPlannedShift(ctx, store.InsertPlannedShiftParams{
-				TenantID: tenantID, EmployeeID: cmd.EmployeeID, LocationID: cmd.LocationID, DepartmentID: cmd.DepartmentID,
-				WorkDate: pgDay(f.Day), StartTime: pgClock(f.Start), EndTime: pgClock(f.End), CreatedBy: actorID,
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				// The statement's own pair check (the belt under step 2's): the department moved away from the
-				// venue between the read and the write, or the read was wrong.
-				return ErrUnitMismatch
-			}
-			if err != nil {
-				return fmt.Errorf("shifts: write a shift: %w", err)
-			}
-			if err := child(kindCreated, id); err != nil {
-				return fmt.Errorf("shifts: log a written shift: %w", err)
-			}
-			out.Created = append(out.Created, id)
-		}
-		// The label rows, under the same parent (their plan entry): the ended labels, then the new ones.
-		if s.leave != nil && (len(change.End) > 0 || len(change.Mark) > 0) {
-			got, err := s.leave.WritePlan(ctx, tx, LeaveWrite{
-				TenantID: tenantID, ActorID: actorID, EmployeeID: cmd.EmployeeID, Entry: entry, Unit: cmd.Unit,
-				Label: cmd.Label, Change: change,
-			})
-			if err != nil {
-				return err
-			}
-			out.Labelled, out.Unlabelled = got.Marked, got.Ended
-		}
 		return nil
 	})
 	if err != nil {
@@ -335,6 +242,172 @@ func writeRefusal(err error, week workweek.Week, leave LeavePlan) error {
 		return leave.Refusal(err)
 	}
 	return err
+}
+
+// mayPlanUnit is step 2 over a unit, in the caller's transaction: the unit is this business's, the actor may plan it
+// (ActShiftPlan on its venue) -- an out-of-scope unit answers exactly as one that does not exist (ErrUnknownUnit) --
+// and its two halves agree (ErrUnitMismatch). Every plan write asks it: a replace of days, a copy, a template's save,
+// application and deletion (M17-15).
+func mayPlanUnit(ctx context.Context, q *store.Queries, tenantID uuid.UUID, who permission.Actor, u Unit) error {
+	unit, err := q.GetShiftUnit(ctx, store.GetShiftUnitParams{TenantID: tenantID, LocationID: u.LocationID, DepartmentID: u.DepartmentID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUnknownUnit
+	}
+	if err != nil {
+		return fmt.Errorf("shifts: read the unit: %w", err)
+	}
+	venues := []uuid.UUID{unit.LocationID}
+	mismatch := false
+	if u.DepartmentID != nil {
+		if unit.DepartmentLocationID == nil {
+			return ErrUnknownUnit
+		}
+		if *unit.DepartmentLocationID != unit.LocationID {
+			// Both venues are asked: the pair's refusal (400) is answered only to an actor who may plan at
+			// both, so it tells nobody that an out-of-scope department exists.
+			venues = append(venues, *unit.DepartmentLocationID)
+			mismatch = true
+		}
+	}
+	if !permission.Decide(who, permission.ActShiftPlan, permission.Target{Locations: venues}).Allow {
+		return ErrUnknownUnit
+	}
+	if mismatch {
+		return ErrUnitMismatch
+	}
+	return nil
+}
+
+// freshOf is the command's new rows: every slice on every date, keyed by the target unit.
+func freshOf(cmd ReplaceDays) []shiftplan.Planned {
+	key := cmd.Key()
+	fresh := make([]shiftplan.Planned, 0, len(cmd.Dates)*len(cmd.Slices))
+	for _, d := range cmd.Dates {
+		for _, sl := range cmd.Slices {
+			fresh = append(fresh, shiftplan.Planned{Day: d, Shift: sl, Unit: key})
+		}
+	}
+	return fresh
+}
+
+// dayChange is what a replace of days does once every check has passed: the unit's live rows it removes, the rows
+// it writes and the leave change of its label half.
+type dayChange struct {
+	own   []uuid.UUID
+	fresh []shiftplan.Planned
+	leave LeaveChange
+}
+
+// planDays is a replace of days' person-level steps 5a and 6 inside a running transaction, for a person the caller
+// has already locked (both locks) and found plannable on every date (step 5): the leave half (M17-23 steps 7-10),
+// then ownership and the other units' rows (SH-12...SH-16). It writes nothing. ReplaceDays runs it once; a copy or
+// a template (M17-15, bulk.go) runs it per person and per group of dates with the same content, so a bulk write is
+// the editor's write replayed -- the same checks in the same order (HR-REF §2.10, §2.12/6).
+func (s *Service) planDays(ctx context.Context, tx pgx.Tx, tenantID, actorID uuid.UUID, who permission.Actor, cmd ReplaceDays) (dayChange, error) {
+	q := store.New(tx)
+	key := cmd.Key()
+	fresh := freshOf(cmd)
+
+	// 5a. The leave half (M17-23 steps 7-10): the label arm's view, conflicts and gates -- the person is known to
+	// be plannable by now, so these come after step 5 -- and, for the slice arm, the unit's own labels the slices
+	// end.
+	var change LeaveChange
+	if s.leave != nil {
+		var err error
+		if change, err = s.leave.PlanDays(ctx, tx, LeaveQuery{
+			TenantID: tenantID, ActorID: actorID, EmployeeID: cmd.EmployeeID, Who: who, Unit: cmd.Unit,
+			Dates: cmd.Dates, Label: cmd.Label,
+		}); err != nil {
+			return dayChange{}, err
+		}
+	}
+
+	// 6. Ownership and the other units (SH-12, SH-13, SH-15, SH-16): every live row of the person on the dates,
+	// at every unit. A label has no slice, so it clashes with nothing: another unit's row stays beside it.
+	days := make([]pgtype.Date, 0, len(cmd.Dates))
+	for _, d := range cmd.Dates {
+		days = append(days, pgDay(d))
+	}
+	live, err := q.ListLivePersonShiftsOnDays(ctx, store.ListLivePersonShiftsOnDaysParams{TenantID: tenantID, EmployeeID: cmd.EmployeeID, Days: days})
+	if err != nil {
+		return dayChange{}, fmt.Errorf("shifts: read the person's days: %w", err)
+	}
+	var own []uuid.UUID
+	var others []shiftplan.Planned
+	var otherRows []store.ListLivePersonShiftsOnDaysRow
+	for _, r := range live {
+		u := Unit{LocationID: r.LocationID, DepartmentID: r.DepartmentID}
+		if u.Is(cmd.Unit) {
+			own = append(own, r.ID)
+			continue
+		}
+		sh, err := shiftOf(r.StartTime, r.EndTime)
+		if err != nil {
+			return dayChange{}, fmt.Errorf("shifts: read the person's days: %w", err)
+		}
+		others = append(others, shiftplan.Planned{Day: dateOf(r.WorkDate), Shift: sh, Unit: otherKey(u, key)})
+		otherRows = append(otherRows, r)
+	}
+	for _, f := range fresh {
+		if j, clash := shiftplan.Clash(f, others); clash {
+			e := &ClashError{Date: others[j].Day, Shift: others[j].Shift, Venue: otherRows[j].LocationName}
+			if otherRows[j].DepartmentName != nil {
+				e.Department = *otherRows[j].DepartmentName
+			}
+			return dayChange{}, e
+		}
+	}
+	return dayChange{own: own, fresh: fresh, leave: change}, nil
+}
+
+// writeDays is step 7 under a parent entry the caller has written: a 'removed' child per replaced row, a row and its
+// 'created' child per slice and date, then the label rows under the same parent (their plan entry) -- the ended
+// labels, then the new ones. Written.Entry is the caller's to set.
+func (s *Service) writeDays(ctx context.Context, tx pgx.Tx, tenantID, actorID uuid.UUID, cmd ReplaceDays, entry uuid.UUID, c dayChange) (Written, error) {
+	q := store.New(tx)
+	var out Written
+	child := func(kind string, shift uuid.UUID) error {
+		return q.InsertShiftLogChild(ctx, store.InsertShiftLogChildParams{
+			TenantID: tenantID, ParentID: &entry, Kind: kind, LocationID: cmd.LocationID,
+			DepartmentID: cmd.DepartmentID, ShiftID: &shift, CreatedBy: actorID,
+		})
+	}
+	for _, id := range c.own {
+		if err := child(kindRemoved, id); err != nil {
+			return Written{}, fmt.Errorf("shifts: remove a replaced shift: %w", err)
+		}
+		out.Removed = append(out.Removed, id)
+	}
+	for _, f := range c.fresh {
+		id, err := q.InsertPlannedShift(ctx, store.InsertPlannedShiftParams{
+			TenantID: tenantID, EmployeeID: cmd.EmployeeID, LocationID: cmd.LocationID, DepartmentID: cmd.DepartmentID,
+			WorkDate: pgDay(f.Day), StartTime: pgClock(f.Start), EndTime: pgClock(f.End), CreatedBy: actorID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			// The statement's own pair check (the belt under step 2's): the department moved away from the
+			// venue between the read and the write, or the read was wrong.
+			return Written{}, ErrUnitMismatch
+		}
+		if err != nil {
+			return Written{}, fmt.Errorf("shifts: write a shift: %w", err)
+		}
+		if err := child(kindCreated, id); err != nil {
+			return Written{}, fmt.Errorf("shifts: log a written shift: %w", err)
+		}
+		out.Created = append(out.Created, id)
+	}
+	// The label rows, under the same parent (their plan entry): the ended labels, then the new ones.
+	if s.leave != nil && (len(c.leave.End) > 0 || len(c.leave.Mark) > 0) {
+		got, err := s.leave.WritePlan(ctx, tx, LeaveWrite{
+			TenantID: tenantID, ActorID: actorID, EmployeeID: cmd.EmployeeID, Entry: entry, Unit: cmd.Unit,
+			Label: cmd.Label, Change: c.leave,
+		})
+		if err != nil {
+			return Written{}, err
+		}
+		out.Labelled, out.Unlabelled = got.Marked, got.Ended
+	}
+	return out, nil
 }
 
 // otherKey is the clash key of a live row the write keeps as another unit's. shiftplan.Clash skips a row whose key is

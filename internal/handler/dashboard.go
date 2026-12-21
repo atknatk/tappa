@@ -240,6 +240,12 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// M17-14: the shift plan's one write (a replace of a person's days at one unit) -- scoped, checked inside the
 		// write's transaction, and stopped by a suspension (ADR 0025 §3's exception list is not widened).
 		r.Post(shiftDaysHref, a.shiftDaysSave)
+		// M17-15: copying a week and the unit's templates -- scoped and checked inside the write like the replace of days, and
+		// stopped by a suspension (ADR 0025 §3's exception list is not widened).
+		r.Post(shiftsCopyHref, a.shiftsCopy)
+		r.Post(shiftsTemplatesHref, a.shiftsTemplateSave)
+		r.Post(shiftsTemplateApplyHref, a.shiftsTemplateApply)
+		r.Post(shiftsTemplateDeleteHref, a.shiftsTemplateDelete)
 		// Leave's four writes (M17-22): suspended like every write here.
 		r.Post(leaveMarkHref, a.leaveMark)
 		r.Post(leaveConfirmHref, a.leaveConfirm)

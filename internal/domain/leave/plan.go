@@ -29,6 +29,7 @@ package leave
 // read into the counters (a past punched label does not count), as on the Actual side.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -275,6 +276,77 @@ func (s *Service) WritePlan(ctx context.Context, tx pgx.Tx, w shifts.LeaveWrite)
 			return out, err
 		}
 		out.Marked = append(out.Marked, id)
+	}
+	return out, nil
+}
+
+// UnitLabels is shifts.LeavePlan's read of a unit's own live labels (M17-15): the people's live records over days whose
+// origin is the plan and whose unit is u, one per day (00144's plan_is_one_day), in person and day order. A Work Hours
+// record and another unit's label are not this unit's plan, so a copy does not carry them (another unit's copy does).
+// It applies no scope (the interface's comment: its caller decides what of the answer it shows).
+func (s *Service) UnitLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, u shifts.Unit, people []uuid.UUID, days workweek.Range) ([]shifts.UnitLabel, error) {
+	if tenantID == uuid.Nil || u.LocationID == uuid.Nil || !days.From.Valid() || !days.Through.Valid() || days.Through.Before(days.From) {
+		return nil, ErrInvalid
+	}
+	ids := slices.Clone(people)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.queries(tx).ListLivePeopleLeave(ctx, store.ListLivePeopleLeaveParams{
+		TenantID: tenantID, EmployeeIds: ids, FromDay: pgDay(days.From), ThroughDay: pgDay(days.Through),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("leave: read the unit's labels: %w", err)
+	}
+	var out []shifts.UnitLabel
+	for _, r := range rows {
+		if r.Origin != originShiftPlan || r.LocationID == nil ||
+			!(shifts.Unit{LocationID: *r.LocationID, DepartmentID: r.DepartmentID}).Is(u) {
+			continue
+		}
+		l, ok := labelOf[leaverules.Code(r.TypeCode)]
+		if !ok {
+			continue
+		}
+		planned := stateFrom(r.BornStatus, r.Submitted, r.Approved, false, false) == statePlanned
+		for d := dateOf(r.StartDate); !d.After(dateOf(r.EndDate)); d = d.AddDays(1) {
+			if days.Contains(d) {
+				out = append(out, shifts.UnitLabel{EmployeeID: r.EmployeeID, Day: d, Kind: l.kind, Planned: planned})
+			}
+		}
+	}
+	return out, nil
+}
+
+// FullView is shifts.LeavePlan's question of whose labels a bulk write may read and write (M17-15): one read of the
+// people's unit rows, then view.go's definition on every Monday -- the home unit on it asked of ActLeaveMark, the label
+// arm's step 7. A person with no unit row is head office's alone (view.go step 2).
+func (s *Service) FullView(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, who permission.Actor, people []uuid.UUID, mondays []workweek.Date) (map[uuid.UUID]bool, error) {
+	if tenantID == uuid.Nil || len(mondays) == 0 {
+		return nil, ErrInvalid
+	}
+	ids := slices.Clone(people)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	out := make(map[uuid.UUID]bool, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	units, err := peopleUnits(ctx, s.queries(tx), tenantID, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		full := true
+		for _, m := range mondays {
+			if !s.inView(who, permission.ActLeaveMark, units[id], m, m) {
+				full = false
+				break
+			}
+		}
+		out[id] = full
 	}
 	return out, nil
 }

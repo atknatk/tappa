@@ -2104,6 +2104,9 @@ type Querier interface {
 	// the bound is a stable expression of a bare parameter, so it is the index condition (CLAUDE.md §6).
 	// The policy webhook_deliveries_delete_settled re-checks every row the DELETE reaches.
 	DeleteSettledWebhookDeliveries(ctx context.Context, arg DeleteSettledWebhookDeliveriesParams) (int64, error)
+	// A template's soft deletion: its one change (00142's trigger stamps deleted_at). A template already deleted writes no
+	// row.
+	DeleteShiftTemplate(ctx context.Context, arg DeleteShiftTemplateParams) (uuid.UUID, error)
 	// Remove one binding. A REAL DELETE, which 00007 grants on this table alone.
 	//
 	// 🔴 IT IS NOT A §4.6 VIOLATION AND THE DIFFERENCE IS WORTH STATING, because
@@ -3065,6 +3068,9 @@ type Querier interface {
 	// an inactive venue's or a suspended business's screen shows no code. The composite key makes the
 	// join one row and the tenants join is by primary key; no digest is returned.
 	GetLiveQRDisplayForScreen(ctx context.Context, arg GetLiveQRDisplayForScreenParams) (GetLiveQRDisplayForScreenRow, error)
+	// A live template of this business: its unit, its name and the week it was saved from. Its deletion reads it first,
+	// for the unit's scope; the UPDATE then names deleted_at IS NULL again.
+	GetLiveShiftTemplate(ctx context.Context, arg GetLiveShiftTemplateParams) (GetLiveShiftTemplateRow, error)
 	// locations.sql -- tenant-scoped location reads for proof-of-place, plus the one
 	// read the activation page needs. EVERY query here carries an explicit tenant_id
 	// filter (CLAUDE.md section 4.5, belt + braces on RLS).
@@ -3752,6 +3758,18 @@ type Querier interface {
 	// FROM the inviter's own membership row: an active OWNER of this business (the panel's policy gate
 	// decided first; this is the belt -- no row, nothing written). tenant_id is the source row's own.
 	InsertAdminInvite(ctx context.Context, arg InsertAdminInviteParams) (InsertAdminInviteRow, error)
+	// A template application's parent entry (kind apply_template). ITS UNIT IS THE TEMPLATE'S, READ IN THE STATEMENT, AND
+	// THE TEMPLATE IS LIVE (the D5 hand-over: an entry names only its own unit's live template) -- a deleted template, or
+	// one of another business, writes NO ROW, which the writer reads as the template's absence.
+	InsertApplyTemplateEntry(ctx context.Context, arg InsertApplyTemplateEntryParams) (uuid.UUID, error)
+	// ------------------------------------------------- templates and copying a week (M17-15) --
+	//
+	// A COPY AND A TEMPLATE ARE THE EDITOR'S WRITE REPLAYED (HR-REF §2.10, §2.12/6): their rows are written by
+	// InsertPlannedShift and their children by InsertShiftLogChild, under a parent of their own kind. A template is the
+	// unit's configuration, not evidence: its slots are written once, by the transaction that writes the template, and
+	// never after (the card's D5 hand-over); its one change is its deletion (00142's shift_templates_stamp_the_deletion).
+	// A copy's parent entry (kind copy_week): the unit and the week it was copied from.
+	InsertCopyWeekEntry(ctx context.Context, arg InsertCopyWeekEntryParams) (uuid.UUID, error)
 	InsertEmployeePayPeriod(ctx context.Context, arg InsertEmployeePayPeriodParams) (uuid.UUID, error)
 	InsertEmployeePersonalDetails(ctx context.Context, arg InsertEmployeePersonalDetailsParams) (uuid.UUID, error)
 	// One dated row of the person's home-unit history (M17-08, migration 00127): the unit the employees row
@@ -4029,6 +4047,11 @@ type Querier interface {
 	InsertReplaceDaysEntry(ctx context.Context, arg InsertReplaceDaysEntryParams) (uuid.UUID, error)
 	// A child of a parent entry: 'created' for a row the write inserted, 'removed' for a live row it replaced.
 	InsertShiftLogChild(ctx context.Context, arg InsertShiftLogChildParams) error
+	// A template. Its name is unique among the unit's live templates whatever the case (shift_templates_live_name_key):
+	// a duplicate is 23505 on that index, which the writer answers 409.
+	InsertShiftTemplate(ctx context.Context, arg InsertShiftTemplateParams) (uuid.UUID, error)
+	// One slot of a template, in the transaction that wrote the template (its only writer: SaveTemplate).
+	InsertShiftTemplateSlot(ctx context.Context, arg InsertShiftTemplateSlotParams) error
 	// THE TAP write path -- and it stopped being THE ONLY one on 2026-08-10.
 	//
 	// 🔴 THIS COMMENT SAID "THE single write path" UNTIL M6-08 ADDED THE SECOND ONE.
@@ -4885,10 +4908,16 @@ type Querier interface {
 	// whether it is waiting for its code (paired_at NULL, until pairing_expires_at), paired, or revoked,
 	// and -- since 00114 -- when a paired one last asked for a code. No digest is returned.
 	ListLiveQRDisplaysForLocation(ctx context.Context, arg ListLiveQRDisplaysForLocationParams) ([]ListLiveQRDisplaysForLocationRow, error)
+	// A unit's live templates (PAGES §A.7.4, §A.14/10): the name, the week it was saved from and its worked and label
+	// slots, by name.
+	ListLiveShiftTemplates(ctx context.Context, arg ListLiveShiftTemplatesParams) ([]ListLiveShiftTemplatesRow, error)
 	// One unit's live rows of one week (Monday to Sunday, both inclusive): the unit × week reader -- the grid's (M17-16)
 	// and the write's own tests'. A venue unit (no department) is its own unit: a department's rows at the same venue
 	// are not its rows.
 	ListLiveUnitShiftsInWeek(ctx context.Context, arg ListLiveUnitShiftsInWeekParams) ([]ListLiveUnitShiftsInWeekRow, error)
+	// One unit's live rows of the given people on the given days: a bulk write's conflicts (a target day that already
+	// holds this unit's row of the person).
+	ListLiveUnitShiftsOnDays(ctx context.Context, arg ListLiveUnitShiftsOnDaysParams) ([]ListLiveUnitShiftsOnDaysRow, error)
 	// §11.3 step 2, the invitation queue's gate when neither K-22 column is set: the apps holding a live
 	// grant with employees:write in this business -- a grant that still has a live refresh token (a dead
 	// grant does not open the gate: the "Uygulama notları"). No LIMIT: the partial UNIQUE (tenant_id,
@@ -5949,6 +5978,8 @@ type Querier interface {
 	ListShiftLogEntries(ctx context.Context, arg ListShiftLogEntriesParams) ([]ListShiftLogEntriesRow, error)
 	// The log's "User" filter (HR-REF §2.11): the panel members who wrote an entry in the view, by name -- names only.
 	ListShiftLogWriters(ctx context.Context, arg ListShiftLogWritersParams) ([]ListShiftLogWritersRow, error)
+	// A template's slots, by person, day and start (a code slot after the worked ones of its day).
+	ListShiftTemplateSlots(ctx context.Context, arg ListShiftTemplateSlotsParams) ([]ListShiftTemplateSlotsRow, error)
 	// ---------------------------------------------------------------- the Shifts page (M17-16) --
 	//
 	// THE GRID AND THE LOG ARE READS IN THE REQUEST'S SCOPE (ADR 0052 Ç1, M17-04's rule): the picker's units and the
@@ -6709,6 +6740,10 @@ type Querier interface {
 	// the first's lock and reads the committed revoked_at. pgx.ErrNoRows: no such screen in this tenant.
 	// No digest is returned.
 	LockLiveQRDisplay(ctx context.Context, arg LockLiveQRDisplayParams) (LockLiveQRDisplayRow, error)
+	// GetLiveShiftTemplate for its application: FOR SHARE holds the row against a deletion until the application commits,
+	// so a template is never applied after its deletion has committed (tappa_app's UPDATE (deleted_by) is the privilege
+	// FOR SHARE needs).
+	LockLiveShiftTemplate(ctx context.Context, arg LockLiveShiftTemplateParams) (LockLiveShiftTemplateRow, error)
 	// ---------------------------------------------------------------------------
 	// THE INTEGRATION API'S VENUE WRITE (M11 API-5, ADR 0028 §9: PUT /v1/locations/{ref}).
 	// internal/domain/tenant/venueapi.go is the one caller; it runs inside the API's write

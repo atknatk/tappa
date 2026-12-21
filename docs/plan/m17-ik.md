@@ -3986,6 +3986,43 @@ yeniden girmekle anlamca aynı olmalıdır (HR-REF §2.10, §2.12/6).
 >
 > Ayrıntı M17-23'ün 8. seçimindedir.
 
+> **Kart düzeltmesi (2026-12-21, M17-15 yapıcısı).** Uygulamanın kart metninden ayrıldığı ve kartın açık bıraktığı yerler:
+> 1. **Migration yok.** 00142'nin tabloları, 00144'ün `off_code` CHECK'i ve etiket kolu yeterli. Yeni sorgular `db/queries/shifts.sql`'de
+>    (`InsertCopyWeekEntry`, `InsertApplyTemplateEntry` — birimi şablondan ifadenin içinde okur —, `ListLiveUnitShiftsOnDays`,
+>    `GetLiveShiftTemplate`, `LockLiveShiftTemplate` (`FOR SHARE`: uygulama sürerken silme bekler), `ListShiftTemplateSlots`,
+>    `ListLiveShiftTemplates`, `InsertShiftTemplate`, `InsertShiftTemplateSlot`, `DeleteShiftTemplate`).
+> 2. **Sıra** (`internal/domain/shifts/bulk.go` paket yorumu): sınır → işaret + aktör → kaynak (birim kapsamda, `ActShiftPlan`; kapsam
+>    dışı birim = olmayan birim, kapsam dışı birimin şablonu = olmayan şablon; boş kaynak 400) → bütün `'shift-plan:'` sonra bütün `'leave:'`
+>    kilitleri (uuid bayt sırası), sunucu saati onlardan sonra → hedef haftanın kilidi (403) → kaynağın kendi dilimleri (SH-14) → kişiler
+>    (yazılamayan gün `skipped`) → çatışmalar → kişi ve içerik grubu başına replace-day'in kendi adımları (`planDays`, `writeDays`; M17-14'ün
+>    `ReplaceDays`'i bu iki parçaya ayrıldı, davranışı değişmedi).
+> 3. **Çatışma** = hedef günde kişinin bu birimdeki canlı satırı ya da canlı **planlı** etiketi (bir replace-day'in kaldıracağı şey).
+>    Artık yalnız planlı olmayan etiket (onaya gönderilmiş ya da onaylanmış) çatışma değildir: etiket kolu ona 409 verir ve bütün
+>    işlem düşer; dilim kolu onu korur.
+>    `updated` üzerine yazılan çatışma günlerini sayar (içerik aynı olsa da).
+> 4. **Kaynağın kişileri grid'in satırlarıdır:** kaynak Pazartesi'deki ev kadrosu ve o hafta birimde **satırı** olanlar. Birimde yalnız
+>    etiketi olan (satırı olmayan) kapak kişisi kaynakta yoktur — grid de onu çizmez.
+> 5. **Tam görünüm** = kişinin ev birimi `ActLeaveMark` kapsamında; kopyada kaynağın **ve** hedefin Pazartesi'sinde, uygulamada hedefin,
+>    kayıtta kaynağın Pazartesi'sinde. Sabit cümle (`LabelsWithheld`) kaynağın kişilerinden biri tam görünümde değilse **etiketi olsun
+>    olmasın** yazılır: yalnız etiketi olana yazmak etiketin varlığını söylerdi.
+> 6. **Aynı birimde dilim ve etiket aynı gündeyse** (gerçek izne dönmüş etiket dilimini korur) dilim kazanır — grid'in hücre önceliği
+>    (M17-23 seçim 5). Bir kişinin aynı içerikli günleri tek replace-day'dir; ret `BulkError`'dır: kişinin adı ve ihlalin kendi tarihi
+>    (çakışma, istihdam), yoksa grubun ilk tarihi. Mesajı adı taşımaz.
+> 7. **Tembel ebeveyn.** Ebeveyn ilk yazılan grupta doğar; hiçbir gün yazılmazsa (hepsi `skip`) ebeveyn yoktur, sayfa *"No shifts
+>    touched."* der.
+> 8. **Kişi kontrolleri** (yok, arşivli, istihdam dışı) ret değil `skipped`'dir ve `ActEmployeeRead` sorulmaz. **Adlandırılmış bedel:**
+>    kapak kişisi kapsam dışındayken arşivli olduğu `skipped` sayısından çıkarılabilir; kart sayıyı istediği için kabul edildi.
+> 9. **Şablon kaydı ve silmesi** tek `audit_log` satırı yazar (`shift_template.saved` / `.deleted`); `detail` kimlikleri ve dilim
+>    sayısını taşır, **adı taşımaz** (yöneticinin serbest metni). Kopya ve uygulama audit yazmaz: kayıtları `shift_log`'dur.
+> 10. **Arayüz.** Sayfa betiksizdir: araçlar `<details>` menüsü ve formdur, cevap sonuç sayfasıdır (`AdminShiftsBulk`); çatışma sayfası aynı
+>     basışı `mode=overwrite` ve `mode=skip` ile yeniden gönderen iki form taşır. *Copy to next* yalnız sonraki haftaya kopyalar (uç her
+>     kaynak/hedef çiftini alır); *Apply template* gösterilen haftaya uygular. Silme onay penceresi yoktur (betik yok); yumuşak silmedir.
+> 11. **Bir günde 8'den çok dilim** (yalnız sahibin elle yazdığı bir kaynakta olabilir) replace-day'in sınırıyla `ErrInvalid`'dir ve
+>     işlemi düşürür.
+> 12. **Büyüklük.** `TestCopyWeekDB_ThreeHundredPeople` 300 kişi × 5 gün (1800 satır) tek kopyayı CI'da `-race` altında 60 sn sınırına
+>     bağlar. CI `-v` koşmadığı için tam süre görünmez; kesin rakam ve seed ölçümü devirdir.
+> 13. **Demo seed yazılmadı** (M17-16'nın devri): devirdir — seed kopyalama ucunu sahip olarak çağırmalı.
+
 ## M17-16 — Shifts sayfası (masaüstü) + CLAUDE.md §9 palet istisnası
 
 - **Bağımlılık:** M17-13, M17-14, M17-10 (tercih), M17-04 (kapsam). Etiket verisi M17-23'ten gelir; arayüzü bu karttadır.

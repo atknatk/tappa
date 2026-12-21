@@ -13,6 +13,67 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteShiftTemplate = `-- name: DeleteShiftTemplate :one
+UPDATE shift_templates
+SET deleted_by = $1
+WHERE tenant_id = $2
+  AND id = $3
+  AND deleted_at IS NULL
+RETURNING id
+`
+
+type DeleteShiftTemplateParams struct {
+	DeletedBy *uuid.UUID
+	TenantID  uuid.UUID
+	ID        uuid.UUID
+}
+
+// A template's soft deletion: its one change (00142's trigger stamps deleted_at). A template already deleted writes no
+// row.
+func (q *Queries) DeleteShiftTemplate(ctx context.Context, arg DeleteShiftTemplateParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, deleteShiftTemplate, arg.DeletedBy, arg.TenantID, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getLiveShiftTemplate = `-- name: GetLiveShiftTemplate :one
+SELECT t.id,
+       t.location_id,
+       t.department_id,
+       t.source_monday
+FROM shift_templates AS t
+WHERE t.tenant_id = $1
+  AND t.id = $2
+  AND t.deleted_at IS NULL
+`
+
+type GetLiveShiftTemplateParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type GetLiveShiftTemplateRow struct {
+	ID           uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	SourceMonday pgtype.Date
+}
+
+// A live template of this business: its unit, its name and the week it was saved from. Its deletion reads it first,
+// for the unit's scope; the UPDATE then names deleted_at IS NULL again.
+func (q *Queries) GetLiveShiftTemplate(ctx context.Context, arg GetLiveShiftTemplateParams) (GetLiveShiftTemplateRow, error) {
+	row := q.db.QueryRow(ctx, getLiveShiftTemplate, arg.TenantID, arg.ID)
+	var i GetLiveShiftTemplateRow
+	err := row.Scan(
+		&i.ID,
+		&i.LocationID,
+		&i.DepartmentID,
+		&i.SourceMonday,
+	)
+	return i, err
+}
+
 const getShiftUnit = `-- name: GetShiftUnit :one
 SELECT l.id AS location_id,
        d.location_id AS department_location_id
@@ -41,6 +102,67 @@ func (q *Queries) GetShiftUnit(ctx context.Context, arg GetShiftUnitParams) (Get
 	var i GetShiftUnitRow
 	err := row.Scan(&i.LocationID, &i.DepartmentLocationID)
 	return i, err
+}
+
+const insertApplyTemplateEntry = `-- name: InsertApplyTemplateEntry :one
+INSERT INTO shift_log (tenant_id, kind, location_id, department_id, template_id, created_by)
+SELECT t.tenant_id, 'apply_template', t.location_id, t.department_id, t.id, $1::uuid
+FROM shift_templates AS t
+WHERE t.tenant_id = $2
+  AND t.id = $3
+  AND t.deleted_at IS NULL
+RETURNING id
+`
+
+type InsertApplyTemplateEntryParams struct {
+	CreatedBy  uuid.UUID
+	TenantID   uuid.UUID
+	TemplateID uuid.UUID
+}
+
+// A template application's parent entry (kind apply_template). ITS UNIT IS THE TEMPLATE'S, READ IN THE STATEMENT, AND
+// THE TEMPLATE IS LIVE (the D5 hand-over: an entry names only its own unit's live template) -- a deleted template, or
+// one of another business, writes NO ROW, which the writer reads as the template's absence.
+func (q *Queries) InsertApplyTemplateEntry(ctx context.Context, arg InsertApplyTemplateEntryParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertApplyTemplateEntry, arg.CreatedBy, arg.TenantID, arg.TemplateID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertCopyWeekEntry = `-- name: InsertCopyWeekEntry :one
+
+INSERT INTO shift_log (tenant_id, kind, location_id, department_id, source_monday, created_by)
+VALUES ($1, 'copy_week', $2, $3, $4, $5)
+RETURNING id
+`
+
+type InsertCopyWeekEntryParams struct {
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	SourceMonday pgtype.Date
+	CreatedBy    uuid.UUID
+}
+
+// ------------------------------------------------- templates and copying a week (M17-15) --
+//
+// A COPY AND A TEMPLATE ARE THE EDITOR'S WRITE REPLAYED (HR-REF §2.10, §2.12/6): their rows are written by
+// InsertPlannedShift and their children by InsertShiftLogChild, under a parent of their own kind. A template is the
+// unit's configuration, not evidence: its slots are written once, by the transaction that writes the template, and
+// never after (the card's D5 hand-over); its one change is its deletion (00142's shift_templates_stamp_the_deletion).
+// A copy's parent entry (kind copy_week): the unit and the week it was copied from.
+func (q *Queries) InsertCopyWeekEntry(ctx context.Context, arg InsertCopyWeekEntryParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertCopyWeekEntry,
+		arg.TenantID,
+		arg.LocationID,
+		arg.DepartmentID,
+		arg.SourceMonday,
+		arg.CreatedBy,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertPlannedShift = `-- name: InsertPlannedShift :one
@@ -138,6 +260,66 @@ func (q *Queries) InsertShiftLogChild(ctx context.Context, arg InsertShiftLogChi
 		arg.DepartmentID,
 		arg.ShiftID,
 		arg.CreatedBy,
+	)
+	return err
+}
+
+const insertShiftTemplate = `-- name: InsertShiftTemplate :one
+INSERT INTO shift_templates (tenant_id, location_id, department_id, name, source_monday, created_by)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id
+`
+
+type InsertShiftTemplateParams struct {
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	Name         string
+	SourceMonday pgtype.Date
+	CreatedBy    uuid.UUID
+}
+
+// A template. Its name is unique among the unit's live templates whatever the case (shift_templates_live_name_key):
+// a duplicate is 23505 on that index, which the writer answers 409.
+func (q *Queries) InsertShiftTemplate(ctx context.Context, arg InsertShiftTemplateParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertShiftTemplate,
+		arg.TenantID,
+		arg.LocationID,
+		arg.DepartmentID,
+		arg.Name,
+		arg.SourceMonday,
+		arg.CreatedBy,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertShiftTemplateSlot = `-- name: InsertShiftTemplateSlot :exec
+INSERT INTO shift_template_slots (tenant_id, template_id, employee_id, day_offset, start_time, end_time, off_code)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertShiftTemplateSlotParams struct {
+	TenantID   uuid.UUID
+	TemplateID uuid.UUID
+	EmployeeID uuid.UUID
+	DayOffset  int16
+	StartTime  pgtype.Time
+	EndTime    pgtype.Time
+	OffCode    *string
+}
+
+// One slot of a template, in the transaction that wrote the template (its only writer: SaveTemplate).
+func (q *Queries) InsertShiftTemplateSlot(ctx context.Context, arg InsertShiftTemplateSlotParams) error {
+	_, err := q.db.Exec(ctx, insertShiftTemplateSlot,
+		arg.TenantID,
+		arg.TemplateID,
+		arg.EmployeeID,
+		arg.DayOffset,
+		arg.StartTime,
+		arg.EndTime,
+		arg.OffCode,
 	)
 	return err
 }
@@ -276,6 +458,62 @@ func (q *Queries) ListLivePersonShiftsOnDays(ctx context.Context, arg ListLivePe
 	return items, nil
 }
 
+const listLiveShiftTemplates = `-- name: ListLiveShiftTemplates :many
+SELECT t.id,
+       t.name,
+       t.source_monday,
+       (SELECT count(*) FROM shift_template_slots AS s WHERE s.tenant_id = t.tenant_id AND s.template_id = t.id AND s.off_code IS NULL)::int AS worked_slots,
+       (SELECT count(*) FROM shift_template_slots AS s WHERE s.tenant_id = t.tenant_id AND s.template_id = t.id AND s.off_code IS NOT NULL)::int AS label_slots
+FROM shift_templates AS t
+WHERE t.tenant_id = $1
+  AND t.location_id = $2
+  AND t.department_id IS NOT DISTINCT FROM $3::uuid
+  AND t.deleted_at IS NULL
+ORDER BY lower(t.name), t.id
+`
+
+type ListLiveShiftTemplatesParams struct {
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+}
+
+type ListLiveShiftTemplatesRow struct {
+	ID           uuid.UUID
+	Name         string
+	SourceMonday pgtype.Date
+	WorkedSlots  int32
+	LabelSlots   int32
+}
+
+// A unit's live templates (PAGES §A.7.4, §A.14/10): the name, the week it was saved from and its worked and label
+// slots, by name.
+func (q *Queries) ListLiveShiftTemplates(ctx context.Context, arg ListLiveShiftTemplatesParams) ([]ListLiveShiftTemplatesRow, error) {
+	rows, err := q.db.Query(ctx, listLiveShiftTemplates, arg.TenantID, arg.LocationID, arg.DepartmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLiveShiftTemplatesRow{}
+	for rows.Next() {
+		var i ListLiveShiftTemplatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.SourceMonday,
+			&i.WorkedSlots,
+			&i.LabelSlots,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLiveUnitShiftsInWeek = `-- name: ListLiveUnitShiftsInWeek :many
 SELECT s.id,
        s.employee_id,
@@ -338,6 +576,60 @@ func (q *Queries) ListLiveUnitShiftsInWeek(ctx context.Context, arg ListLiveUnit
 			&i.CreatedBy,
 			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiveUnitShiftsOnDays = `-- name: ListLiveUnitShiftsOnDays :many
+SELECT s.employee_id,
+       s.work_date
+FROM planned_shifts AS s
+WHERE s.tenant_id = $1
+  AND s.location_id = $2
+  AND s.department_id IS NOT DISTINCT FROM $3::uuid
+  AND s.employee_id = ANY ($4::uuid[])
+  AND s.work_date = ANY ($5::date[])
+  AND NOT EXISTS (SELECT 1 FROM shift_log AS r WHERE r.tenant_id = s.tenant_id AND r.kind = 'removed' AND r.shift_id = s.id)
+ORDER BY s.work_date, s.employee_id
+`
+
+type ListLiveUnitShiftsOnDaysParams struct {
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	EmployeeIds  []uuid.UUID
+	Days         []pgtype.Date
+}
+
+type ListLiveUnitShiftsOnDaysRow struct {
+	EmployeeID uuid.UUID
+	WorkDate   pgtype.Date
+}
+
+// One unit's live rows of the given people on the given days: a bulk write's conflicts (a target day that already
+// holds this unit's row of the person).
+func (q *Queries) ListLiveUnitShiftsOnDays(ctx context.Context, arg ListLiveUnitShiftsOnDaysParams) ([]ListLiveUnitShiftsOnDaysRow, error) {
+	rows, err := q.db.Query(ctx, listLiveUnitShiftsOnDays,
+		arg.TenantID,
+		arg.LocationID,
+		arg.DepartmentID,
+		arg.EmployeeIds,
+		arg.Days,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLiveUnitShiftsOnDaysRow{}
+	for rows.Next() {
+		var i ListLiveUnitShiftsOnDaysRow
+		if err := rows.Scan(&i.EmployeeID, &i.WorkDate); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -629,6 +921,58 @@ func (q *Queries) ListShiftLogWriters(ctx context.Context, arg ListShiftLogWrite
 	return items, nil
 }
 
+const listShiftTemplateSlots = `-- name: ListShiftTemplateSlots :many
+SELECT s.employee_id,
+       s.day_offset,
+       s.start_time,
+       s.end_time,
+       s.off_code
+FROM shift_template_slots AS s
+WHERE s.tenant_id = $1
+  AND s.template_id = $2
+ORDER BY s.employee_id, s.day_offset, s.start_time NULLS LAST, s.id
+`
+
+type ListShiftTemplateSlotsParams struct {
+	TenantID   uuid.UUID
+	TemplateID uuid.UUID
+}
+
+type ListShiftTemplateSlotsRow struct {
+	EmployeeID uuid.UUID
+	DayOffset  int16
+	StartTime  pgtype.Time
+	EndTime    pgtype.Time
+	OffCode    *string
+}
+
+// A template's slots, by person, day and start (a code slot after the worked ones of its day).
+func (q *Queries) ListShiftTemplateSlots(ctx context.Context, arg ListShiftTemplateSlotsParams) ([]ListShiftTemplateSlotsRow, error) {
+	rows, err := q.db.Query(ctx, listShiftTemplateSlots, arg.TenantID, arg.TemplateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListShiftTemplateSlotsRow{}
+	for rows.Next() {
+		var i ListShiftTemplateSlotsRow
+		if err := rows.Scan(
+			&i.EmployeeID,
+			&i.DayOffset,
+			&i.StartTime,
+			&i.EndTime,
+			&i.OffCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listShiftUnitsInView = `-- name: ListShiftUnitsInView :many
 
 (SELECT l.id AS location_id, NULL::uuid AS department_id, l.name AS location_name, NULL::text AS department_name
@@ -691,6 +1035,45 @@ func (q *Queries) ListShiftUnitsInView(ctx context.Context, arg ListShiftUnitsIn
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockLiveShiftTemplate = `-- name: LockLiveShiftTemplate :one
+SELECT t.id,
+       t.location_id,
+       t.department_id,
+       t.source_monday
+FROM shift_templates AS t
+WHERE t.tenant_id = $1
+  AND t.id = $2
+  AND t.deleted_at IS NULL
+FOR SHARE
+`
+
+type LockLiveShiftTemplateParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type LockLiveShiftTemplateRow struct {
+	ID           uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	SourceMonday pgtype.Date
+}
+
+// GetLiveShiftTemplate for its application: FOR SHARE holds the row against a deletion until the application commits,
+// so a template is never applied after its deletion has committed (tappa_app's UPDATE (deleted_by) is the privilege
+// FOR SHARE needs).
+func (q *Queries) LockLiveShiftTemplate(ctx context.Context, arg LockLiveShiftTemplateParams) (LockLiveShiftTemplateRow, error) {
+	row := q.db.QueryRow(ctx, lockLiveShiftTemplate, arg.TenantID, arg.ID)
+	var i LockLiveShiftTemplateRow
+	err := row.Scan(
+		&i.ID,
+		&i.LocationID,
+		&i.DepartmentID,
+		&i.SourceMonday,
+	)
+	return i, err
 }
 
 const lockPlanPerson = `-- name: LockPlanPerson :one

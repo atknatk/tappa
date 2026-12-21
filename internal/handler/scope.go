@@ -143,6 +143,9 @@ func routeScopes() map[string]scopeClass {
 		leaveConfirmHref,     // confirming a roster label (M17-22): the record in view, else the same 404 as none
 		leaveCancelHref,      // cancelling leave (M17-22): the record in view, else the same 404 as none
 	)
+	// Copying a week and the unit's templates (M17-15): the unit's venue (a template's unit) in scope, inside the write; a
+	// template of an out-of-scope unit answers as one that does not exist.
+	add(scopeScoped, post, shiftsCopyHref, shiftsTemplatesHref, shiftsTemplateApplyHref, shiftsTemplateDeleteHref)
 	add(scopeHeadOffice, post,
 		employeeDeactivateHref, employeeUnarchiveHref, employeeMoveHref, employeeEmailHref, employeeExternalRefHref,
 		venueSaveHref, venueExternalRefHref, departmentSaveHref, venueDeleteHref, departmentDeleteHref,

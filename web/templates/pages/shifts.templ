@@ -93,6 +93,7 @@ templ shiftsToolbar(v ShiftsView) {
 				</div>
 				<button type="submit" class="btn btn--primary rounded-xl">Go</button>
 			</form>
+			@shiftsBulkTools(v.Tools)
 			if !v.BranchView {
 				<details class="shift-menu">
 					<summary class="chip-link">Columns</summary>

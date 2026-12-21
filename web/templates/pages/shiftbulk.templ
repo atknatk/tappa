@@ -1,0 +1,136 @@
+package pages
+
+import "github.com/atknatk/tappa/web/templates/components"
+
+// shiftsBulkTools are the toolbar's Copy to next, Save template and Apply template (M17-15; PAGES §A.3, §A.7.3,
+// §A.7.4). A closed tool says why in words beside it, not only in a tooltip (PAGES §A.14/2).
+templ shiftsBulkTools(t ShiftsTools) {
+	if t.Show {
+		<form method="post" action={ templ.URL(components.Bound(ctx, t.CopyHref)) } class="flex flex-col gap-1">
+			@shiftsUnitFields(t)
+			<input type="hidden" name="source" value={ t.Week }/>
+			<input type="hidden" name="target" value={ t.NextWeek }/>
+			if t.NextLocked {
+				<button type="submit" class="chip-link" disabled aria-describedby="shifts-copy-why">Copy to next</button>
+				<p id="shifts-copy-why" class="field-help">Next week is locked and can no longer be changed.</p>
+			} else {
+				<button type="submit" class="chip-link" title="Copy this week's shifts into next week">Copy to next</button>
+			}
+		</form>
+		<details class="shift-menu">
+			<summary class="chip-link">Save template</summary>
+			<form method="post" action={ templ.URL(components.Bound(ctx, t.SaveHref)) } class="shift-menu-sheet">
+				@shiftsUnitFields(t)
+				<input type="hidden" name="week" value={ t.Week }/>
+				<p class="font-display text-sm font-medium text-ink">Save current week as a template</p>
+				<label class="lbl" for="shifts-template-name">Template name</label>
+				<input id="shifts-template-name" class="filter-input" type="text" name="name" required maxlength="120" placeholder="e.g. Weekend peak"/>
+				<p class="field-help">
+					if t.Branch {
+						Captures all shifts in this week ({ t.WeekRange }) for your branch.
+					} else {
+						Captures all shifts in this week ({ t.WeekRange }) for the selected unit.
+					}
+				</p>
+				<button type="submit" class="btn btn--primary rounded-xl">Save template</button>
+			</form>
+		</details>
+		<details class="shift-menu">
+			<summary class="chip-link">Apply template</summary>
+			<div class="shift-menu-sheet">
+				<p class="font-display text-sm font-medium text-ink">Apply template to this week</p>
+				if t.Locked {
+					<p class="field-help">This week is locked and can no longer be changed.</p>
+				} else if t.TemplatesFailed {
+					<p class="field-help">The templates could not be read. Nothing was changed.</p>
+				} else if len(t.Templates) == 0 {
+					<p class="field-help">
+						if t.Branch {
+							No templates saved for this branch yet. Save the current week first.
+						} else {
+							No templates saved for this unit yet. Save the current week first.
+						}
+					</p>
+				} else {
+					<form method="post" action={ templ.URL(components.Bound(ctx, t.ApplyHref)) } class="flex flex-col gap-2">
+						<input type="hidden" name="unit" value={ t.Unit }/>
+						<input type="hidden" name="week" value={ t.Week }/>
+						<fieldset class="flex flex-col gap-1">
+							<legend class="lbl">Templates</legend>
+							for _, o := range t.Templates {
+								<label class="flex min-h-11 items-start gap-2 text-sm text-ink">
+									<input type="radio" name="template" value={ o.ID } required class="mt-1 min-h-5 w-5 accent-tappa-green"/>
+									<span class="flex flex-col">
+										<span class="font-medium">{ o.Name }</span>
+										<span class="shift-sub">{ o.Slots } · { o.Source }</span>
+									</span>
+								</label>
+							}
+						</fieldset>
+						<p class="field-help">Applying will create shifts for { t.WeekRange }. Days that already hold this unit's plan are left alone unless you choose to overwrite them.</p>
+						<button type="submit" class="btn btn--primary rounded-xl">Apply</button>
+					</form>
+				}
+				if !t.TemplatesFailed && len(t.Templates) > 0 {
+					<ul class="flex flex-col gap-1 border-t border-line pt-2">
+						for _, o := range t.Templates {
+							<li>
+								<form method="post" action={ templ.URL(components.Bound(ctx, t.DeleteHref)) } class="flex items-center justify-between gap-2">
+									<input type="hidden" name="template" value={ o.ID }/>
+									<input type="hidden" name="unit" value={ t.Unit }/>
+									<input type="hidden" name="week" value={ t.Week }/>
+									<span class="truncate text-sm text-ink">{ o.Name }</span>
+									<button type="submit" class="hit-link text-sm text-ink underline" aria-label={ "Delete template " + o.Name }>Delete</button>
+								</form>
+							</li>
+						}
+					</ul>
+				}
+			</div>
+		</details>
+	}
+}
+
+// shiftsUnitFields are the unit's three hidden fields.
+templ shiftsUnitFields(t ShiftsTools) {
+	<input type="hidden" name="unit" value={ t.Unit }/>
+	<input type="hidden" name="location" value={ t.Location }/>
+	<input type="hidden" name="department" value={ t.Department }/>
+}
+
+// AdminShiftsBulk is a bulk press's answer: what it did, the conflicts and the two ways on, or why it was refused.
+templ AdminShiftsBulk(v ShiftsBulkView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="flex min-w-0 flex-col gap-4">
+			@components.PanelNotice(v.Tone, v.Heading) {
+				for _, l := range v.Lines {
+					<p>{ l }</p>
+				}
+			}
+			if len(v.Conflicts) > 0 {
+				<ul class="flex flex-col gap-1 font-mono text-sm text-ink">
+					for _, c := range v.Conflicts {
+						<li><span class="font-medium">{ c.Day }</span>: { c.People }</li>
+					}
+				</ul>
+			}
+			if len(v.Choices) > 0 {
+				<div class="flex flex-wrap items-center gap-2">
+					for _, c := range v.Choices {
+						<form method="post" action={ templ.URL(components.Bound(ctx, c.Action)) }>
+							for _, f := range c.Fields {
+								<input type="hidden" name={ f.Name } value={ f.Value }/>
+							}
+							if c.Danger {
+								<button type="submit" class="btn btn--danger">{ c.Label }</button>
+							} else {
+								<button type="submit" class="btn btn--primary rounded-xl">{ c.Label }</button>
+							}
+						</form>
+					}
+				</div>
+			}
+			<p><a class="chip-link" href={ templ.URL(v.BackHref) }>Back to the week</a></p>
+		</div>
+	}
+}

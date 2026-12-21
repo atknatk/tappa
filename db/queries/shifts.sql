@@ -232,3 +232,117 @@ WHERE g.tenant_id = @tenant_id
   AND g.parent_id IS NULL
   AND (sqlc.arg('scope_all')::boolean OR g.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
 ORDER BY a.full_name, a.id;
+
+-- ------------------------------------------------- templates and copying a week (M17-15) --
+--
+-- A COPY AND A TEMPLATE ARE THE EDITOR'S WRITE REPLAYED (HR-REF §2.10, §2.12/6): their rows are written by
+-- InsertPlannedShift and their children by InsertShiftLogChild, under a parent of their own kind. A template is the
+-- unit's configuration, not evidence: its slots are written once, by the transaction that writes the template, and
+-- never after (the card's D5 hand-over); its one change is its deletion (00142's shift_templates_stamp_the_deletion).
+
+-- name: InsertCopyWeekEntry :one
+-- A copy's parent entry (kind copy_week): the unit and the week it was copied from.
+INSERT INTO shift_log (tenant_id, kind, location_id, department_id, source_monday, created_by)
+VALUES (@tenant_id, 'copy_week', @location_id, sqlc.narg(department_id), @source_monday, @created_by)
+RETURNING id;
+
+-- name: InsertApplyTemplateEntry :one
+-- A template application's parent entry (kind apply_template). ITS UNIT IS THE TEMPLATE'S, READ IN THE STATEMENT, AND
+-- THE TEMPLATE IS LIVE (the D5 hand-over: an entry names only its own unit's live template) -- a deleted template, or
+-- one of another business, writes NO ROW, which the writer reads as the template's absence.
+INSERT INTO shift_log (tenant_id, kind, location_id, department_id, template_id, created_by)
+SELECT t.tenant_id, 'apply_template', t.location_id, t.department_id, t.id, @created_by::uuid
+FROM shift_templates AS t
+WHERE t.tenant_id = @tenant_id
+  AND t.id = @template_id
+  AND t.deleted_at IS NULL
+RETURNING id;
+
+-- name: ListLiveUnitShiftsOnDays :many
+-- One unit's live rows of the given people on the given days: a bulk write's conflicts (a target day that already
+-- holds this unit's row of the person).
+SELECT s.employee_id,
+       s.work_date
+FROM planned_shifts AS s
+WHERE s.tenant_id = @tenant_id
+  AND s.location_id = @location_id
+  AND s.department_id IS NOT DISTINCT FROM sqlc.narg(department_id)::uuid
+  AND s.employee_id = ANY (@employee_ids::uuid[])
+  AND s.work_date = ANY (@days::date[])
+  AND NOT EXISTS (SELECT 1 FROM shift_log AS r WHERE r.tenant_id = s.tenant_id AND r.kind = 'removed' AND r.shift_id = s.id)
+ORDER BY s.work_date, s.employee_id;
+
+-- name: GetLiveShiftTemplate :one
+-- A live template of this business: its unit, its name and the week it was saved from. Its deletion reads it first,
+-- for the unit's scope; the UPDATE then names deleted_at IS NULL again.
+SELECT t.id,
+       t.location_id,
+       t.department_id,
+       t.source_monday
+FROM shift_templates AS t
+WHERE t.tenant_id = @tenant_id
+  AND t.id = @id
+  AND t.deleted_at IS NULL;
+
+-- name: LockLiveShiftTemplate :one
+-- GetLiveShiftTemplate for its application: FOR SHARE holds the row against a deletion until the application commits,
+-- so a template is never applied after its deletion has committed (tappa_app's UPDATE (deleted_by) is the privilege
+-- FOR SHARE needs).
+SELECT t.id,
+       t.location_id,
+       t.department_id,
+       t.source_monday
+FROM shift_templates AS t
+WHERE t.tenant_id = @tenant_id
+  AND t.id = @id
+  AND t.deleted_at IS NULL
+FOR SHARE;
+
+-- name: ListShiftTemplateSlots :many
+-- A template's slots, by person, day and start (a code slot after the worked ones of its day).
+SELECT s.employee_id,
+       s.day_offset,
+       s.start_time,
+       s.end_time,
+       s.off_code
+FROM shift_template_slots AS s
+WHERE s.tenant_id = @tenant_id
+  AND s.template_id = @template_id
+ORDER BY s.employee_id, s.day_offset, s.start_time NULLS LAST, s.id;
+
+-- name: ListLiveShiftTemplates :many
+-- A unit's live templates (PAGES §A.7.4, §A.14/10): the name, the week it was saved from and its worked and label
+-- slots, by name.
+SELECT t.id,
+       t.name,
+       t.source_monday,
+       (SELECT count(*) FROM shift_template_slots AS s WHERE s.tenant_id = t.tenant_id AND s.template_id = t.id AND s.off_code IS NULL)::int AS worked_slots,
+       (SELECT count(*) FROM shift_template_slots AS s WHERE s.tenant_id = t.tenant_id AND s.template_id = t.id AND s.off_code IS NOT NULL)::int AS label_slots
+FROM shift_templates AS t
+WHERE t.tenant_id = @tenant_id
+  AND t.location_id = @location_id
+  AND t.department_id IS NOT DISTINCT FROM sqlc.narg(department_id)::uuid
+  AND t.deleted_at IS NULL
+ORDER BY lower(t.name), t.id;
+
+-- name: InsertShiftTemplate :one
+-- A template. Its name is unique among the unit's live templates whatever the case (shift_templates_live_name_key):
+-- a duplicate is 23505 on that index, which the writer answers 409.
+INSERT INTO shift_templates (tenant_id, location_id, department_id, name, source_monday, created_by)
+VALUES (@tenant_id, @location_id, sqlc.narg(department_id), @name, @source_monday, @created_by)
+RETURNING id;
+
+-- name: InsertShiftTemplateSlot :exec
+-- One slot of a template, in the transaction that wrote the template (its only writer: SaveTemplate).
+INSERT INTO shift_template_slots (tenant_id, template_id, employee_id, day_offset, start_time, end_time, off_code)
+VALUES (@tenant_id, @template_id, @employee_id, @day_offset, sqlc.narg(start_time), sqlc.narg(end_time), sqlc.narg(off_code));
+
+-- name: DeleteShiftTemplate :one
+-- A template's soft deletion: its one change (00142's trigger stamps deleted_at). A template already deleted writes no
+-- row.
+UPDATE shift_templates
+SET deleted_by = @deleted_by
+WHERE tenant_id = @tenant_id
+  AND id = @id
+  AND deleted_at IS NULL
+RETURNING id;

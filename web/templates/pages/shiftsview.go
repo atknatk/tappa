@@ -37,6 +37,8 @@ type ShiftsView struct {
 	Rows                    []ShiftsRow
 	Footer                  ShiftsFooter
 	LogHref                 string
+	// Tools are the bulk tools (M17-15): drawn only for a member who may plan the unit.
+	Tools ShiftsTools
 }
 
 // ShiftsPicker is the unit picker: venues as groups, each venue's own unit first, then its departments.

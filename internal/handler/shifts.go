@@ -271,6 +271,7 @@ func (a *AdminAuth) shiftsSection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	shiftsFill(&v, g)
+	v.Tools = a.shiftsTools(r, id, scope, unit, g, v.CanPlan, v.BranchView)
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminShifts(v))
 }
 

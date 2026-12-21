@@ -92,6 +92,8 @@ type Service struct {
 	leave LeavePlan
 	// logLabels is the plan log's label lines (WithLogLabels; M17-23 choice 7). nil: the log draws none.
 	logLabels LogLabels
+	// trail is the templates' audit trail (WithTrail; M17-15). nil: a template is neither saved nor deleted.
+	trail Trail
 }
 
 // New wires the service. A nil database is refused.

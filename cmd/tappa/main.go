@@ -970,14 +970,14 @@ func run() error {
 	// THE SHIFT PLAN'S WRITE (M17-14, ADR 0052): a replace of a person's days at one unit, under the plan lock. A day
 	// label is a planned leave record of the same model (M17-23, Ç4): leave is the label arm's other half (WithLeave),
 	// the grid's label reader (WithLabels) and the plan log's label lines (WithLogLabels).
-	shiftPlan, err := shifts.New(data, shifts.WithLabels(leaveWrites), shifts.WithLeave(leaveWrites), shifts.WithLogLabels(leaveWrites))
+	shiftPlan, err := shifts.New(data, shifts.WithLabels(leaveWrites), shifts.WithLeave(leaveWrites), shifts.WithLogLabels(leaveWrites), shifts.WithTrail(trail))
 	if err != nil {
 		return err
 	}
 	panelOptions = append(panelOptions, handler.ShiftPlan(shiftPlan))
 	// THE SHIFTS PAGE (M17-16): the same service's reads, the members' column preferences and the business's leave
 	// divisor (M17-23: the contract split's).
-	panelOptions = append(panelOptions, handler.ShiftGrid(shiftPlan), handler.PanelColumns(panelPrefs), handler.HRDivisor(leaveWrites))
+	panelOptions = append(panelOptions, handler.ShiftGrid(shiftPlan), handler.ShiftBulk(shiftPlan), handler.PanelColumns(panelPrefs), handler.HRDivisor(leaveWrites))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, slog.Default())
