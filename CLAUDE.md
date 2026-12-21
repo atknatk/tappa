@@ -126,6 +126,29 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       haftası — satırlar Pazartesi'deki tarihli birim ∩ istihdam penceresi + o birimde canlı satırı olan
                       ziyaretçiler; Fixed sütunu `UnitShare.Fixed`'dir (birimin payı, `Allocation.Budget` değil) —, etiket
                       okuyucusu tüketici arayüzüdür (`Labels`, M17-23 bağlar) ve plan günlüğü. Sayfa `internal/handler/shifts.go`.
+internal/domain/leave/  izin yazma yolu ve okuyucuları (M17-22, ADR 0052 Ç4; 00144): `Mark` / `Confirm` / `Cancel` / `Decide`.
+                      Sıra ifşa kuralıdır. Mark: sınır → `Actor.Mark` → izin kilidi (§6) → tip (satırı yoksa preset aynı
+                      işlemde yazılır, `settings.go`; kapalı tip kişiden önce 400) → kişi (`ActEmployeeRead` ile okunamayana
+                      var olmayan, arşivli, istihdam dışı ve görünüm dışı gün tek, tarihsiz 404) → günlerin görünümü
+                      (okunabilen kişide tarihsiz 403) → ADR 0037 → günün punch'ı (409; reddedilmemiş `flag` dahil, her
+                      lokasyon ve eş mekân; cevapta lokasyon/saat/sayı yok) → çakışma (tip yalnız örtüşen kayıt bütünüyle
+                      görünümdeyse adlandırılır) → kapılar (`leaverules`, `Actual`; sayımlar görünümle süzülmez, `Punched`
+                      sayılabilir küme, Q92 (a)) → kayıt + `audit_log`. Kapı nedeni okuyana tek fonksiyondan döner:
+                      `RefusalFor(who, reason)` — yalnız aktörü ve nedeni okur; merkez olmayan her okuyucu
+                      (`permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinde her zaman
+                      `ErrGateWithheld`'i (tek nötr cümle) alır, yıllık sayaç ve öteki nedenler tipli kalır; şubeye çizilen ya
+                      da döndürülen her kapı nedeni (düğme, rozet, modal) bu fonksiyondan geçer. Confirm/Cancel/Decide kaydı
+                      tek aramadan bulur (`lookup`: var olmayan ve görünüm dışı kayıt aynı 404), sonra kilit altında yeniden
+                      okur. Görünümün tek tanımı `view.go`'dur ve her izin okuyucusu (`PersonLeave`, `PeopleLeave`) ondan
+                      geçer: kaydın her Pazartesi'si kişinin `as_of`'suz okunan birim satırlarından çözülür
+                      (`ListPersonUnitAssignments` / `ListUnitAssignmentsOfPeople`); ilk satırdan önce en eski satır, profil
+                      değil; satırsız kişi yalnız sahip ve merkez görünümünde. Toplu karar (≤ 100): bilinmeyen ya da görünüm
+                      dışı tek id partiyi aynı 404 ile düşürür; kişi kilitleri uuid bayt sırasıyla, kayıt başına savepoint,
+                      kapalı sınıflar `not_pending` / `own_row` / `written_by_you` / `limit` / `employment`; sahibin kendi
+                      kaydına kararı başka onaylayan varken Go'da, kemerden önce reddedilir. 00144'ün kemer reddi kısıt adıyla
+                      sentinel'e eşlenir (`leaveRefusal`); log ve audit §7. Panel ucu `internal/handler/leave.go`:
+                      `/admin/leave` tek gün alır (aralık 400; `Mark` da merkez olmayan aktörün aralığını kişiye dair her
+                      okumadan önce reddeder), `/confirm`, `/cancel` `scoped`; `/decide` `head-office`; dördü askıda reddedilir.
 internal/domain/leaverules/  izin kurallarının saf paketi (M17-21, ADR 0052): kapalı altı kod ve sınıfı (`ClassOf`); hastalık
                       (takvim yılı) ve doğum (dönem, takvim günü; 29 Şubat'ta başlayan dönem 1 Mart'ta yenilenir) kademeleri — her
                       okumada bütün işaretli günlerden türetilir, saklanmaz, görüntü penceresine kırpılmaz; `Blocked` ≠ `NextTier`
