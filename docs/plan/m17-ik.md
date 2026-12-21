@@ -5682,6 +5682,12 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > 8. **Adlandırılmış bedeller.** (a) Onaylı izinli bir güne planlanmış dilim grid'de çizilir (kart seçimi 2). (b) Okuyucu kapsam
 >    uygulamaz; kişi listesini kapsamlı çağıran verir (sözleşme; `TestPlanDB_ALimitedVisitorCarriesNoLabel` gerçek okuyucuyla tutar).
 >    (c) Yıllık sayaç şubeye tiplidir (M17-22 madde 1).
+>    (d) **Çok günlük hastalık ya da doğum etiketiyle yoklama** (M17-22'nin üçüncü gözü; koordinatör kararı 2026-12-21: bedel olarak
+>    adlandırılır, etiket kolu kısıtlanmaz, çünkü bir haftalık hastalık izni gerçek bir kullanımdır). Şubeye dönük, 1–7 günlük bir
+>    hastalık ya da doğum etiketi, kalan hakkı 7 günün altında kayıt bırakmadan yoklayabilir: aralığı 7 günden 1'e daraltan şube,
+>    reddedilen denemelerden kalan hakkın k'dan az olup olmadığını öğrenir. Kabul edilen her deneme denetlenen bir planlı etiket yazar;
+>    retler `leave.RefusalFor`'dan geçer (şubeye nötr). Etiket kolu `Mark`'ı çağırmaz (kendi planlama yolu), bu yüzden `Mark`'ın şube
+>    aktörüne aralığı reddetmesi (M17-22'nin izleyen işi) onu etkilemez.
 > 9. **İki okuyucu çağıranın işleminde okur.** M17-16'nın `shifts.Labels` arayüzü ve yeni `shifts.LogLabels` `tx pgx.Tx` alır. Grid
 >    ve günlük okuyucuyu kendi işlemlerinin içinden çağırır; okuyucu ikinci bir bağlantı açsaydı, eşzamanlı istekler havuzu
 >    tükettiğinde her istek bir bağlantıyı tutup ikincisini beklerdi. `LeavePlan` aynı biçimdedir.

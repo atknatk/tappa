@@ -1537,3 +1537,7 @@ shifts'i import eder, tersi olmaz. Kart düzeltmesi M17-23 kartının sonundadı
    etiketi iptal edebilir). M17-22'nin yazarları yalnız `'leave:'` alır, bu yüzden iki yazar zıt sırada beklemez.
 6. **Bölen.** Shifts sayfası merkezin grid'inde (bölüştürme yalnız orada yapılır) işletmenin `hr_settings.leave_divisor`'ını okur;
    satır yoksa ön ayar. Okuma düşerse sayfa 503 verir: yanlış bölenle bölüştürme eksik değil, yanlış bir sayı olurdu.
+7. **Adlandırılmış bedel: çok günlük etiketle yoklama** (koordinatör kararı 2026-12-21; etiket kolu kısıtlanmaz, bir haftalık
+   hastalık izni gerçek bir kullanımdır). Şubeye dönük, çok günlük bir hastalık ya da doğum etiketi kalan hakkı 7 günün altında kayıt
+   bırakmadan yoklayabilir. Kabul edilen her deneme denetlenen bir planlı etiket yazar. Retler `leave.RefusalFor`'dan geçer ve şubeye
+   nötrdür. Etiket kolu `Mark`'ı çağırmaz; `Mark`'ın şube aktörüne aralığı reddetmesi onu etkilemez.
