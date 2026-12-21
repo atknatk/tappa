@@ -217,6 +217,12 @@ func TestHRSettingsDB(t *testing.T) {
 	if d, err := w.svc.LeaveDivisor(ctx, w.tenant); err != nil || d != 5 {
 		t.Errorf("the divisor read back: %d, %v", d, err)
 	}
+	// "Today" is the service's clock in the business's zone: the page opens on its year.
+	w.svc.now = func() time.Time { return time.Date(2031, time.December, 31, 23, 30, 0, 0, time.UTC) }
+	if page, err := w.svc.HRPage(ctx, owner, 0); err != nil || page.Year != page.Today.Year || page.Today.Year < 2031 {
+		t.Errorf("the page on the injected clock: year %d, today %v, %v", page.Year, page.Today, err)
+	}
+	w.svc.now = nil
 
 	for _, bad := range []leaverules.Settings{
 		{LeaveDivisor: 0, WeeklyOffCap: 2, AnnualDefaultDays: 14, BadgeAmberDays: 3},
@@ -240,6 +246,10 @@ func TestHRSettingsHeadOfficeDB(t *testing.T) {
 	w := newLeaveWorld(t)
 	ctx := context.Background()
 	branch := w.as(w.branchA)
+	holiday, err := w.svc.AddHoliday(ctx, w.as(w.owner), HolidayCmd{Date: workweek.Date{Year: 2026, Month: 3, Day: 2}, Name: "Ours", Kind: leaverules.HolidayPublic})
+	if err != nil {
+		t.Fatalf("the owner's holiday: %v", err)
+	}
 	if _, err := w.svc.HRPage(ctx, branch, 0); !errors.Is(err, ErrSettingsHeadOffice) {
 		t.Errorf("a branch manager's read: %v", err)
 	}
@@ -253,6 +263,18 @@ func TestHRSettingsHeadOfficeDB(t *testing.T) {
 	}
 	if _, err := w.svc.AddHoliday(ctx, branch, HolidayCmd{Date: workweek.Date{Year: 2026, Month: 1, Day: 2}, Name: "X", Kind: leaverules.HolidayPublic}); !errors.Is(err, ErrSettingsHeadOffice) {
 		t.Errorf("a branch manager's add: %v", err)
+	}
+	if _, err := w.svc.SaveLeaveType(ctx, branch, leaverules.TypeConfig{Code: leaverules.Annual, Active: true, RequiresApproval: true}); !errors.Is(err, ErrSettingsHeadOffice) {
+		t.Errorf("a branch manager's type save: %v", err)
+	}
+	if _, err := w.svc.ChangeHoliday(ctx, branch, HolidayEdit{ID: holiday, Name: "Theirs", Kind: leaverules.HolidayPublic}); !errors.Is(err, ErrSettingsHeadOffice) {
+		t.Errorf("a branch manager's edit: %v", err)
+	}
+	if err := w.svc.RemoveHoliday(ctx, branch, holiday); !errors.Is(err, ErrSettingsHeadOffice) {
+		t.Errorf("a branch manager's removal: %v", err)
+	}
+	if got := w.holidaysOf(2026); len(got) != 1 || got[0].Name != "Ours" {
+		t.Errorf("after the refusals the owner's holiday is %+v", got)
 	}
 	if ty, st := w.configRows(); ty != 0 || st != 0 {
 		t.Errorf("a refused save wrote %d type and %d settings rows", ty, st)
@@ -371,5 +393,30 @@ func TestHRTrailDB(t *testing.T) {
 		if !actions[a] {
 			t.Errorf("CONTROL: no %s row", a)
 		}
+	}
+}
+
+// TestPendingByTypeDB (choice 4's count): a record waits when it is live, not approved, and born pending OR submitted
+// from a planned label; a rejected, a cancelled and an approved record do not.
+func TestPendingByTypeDB(t *testing.T) {
+	w := newLeaveWorld(t)
+	ctx := context.Background()
+	w.record(rec{person: w.employee, code: "annual", from: w.day(0), to: w.day(0), born: "pending", by: w.branchA})
+	submitted := w.planned(w.employee, "annual", w.day(1), w.owner)
+	w.step(submitted, "submitted", w.owner)
+	for i, end := range []string{"rejected", "cancelled", "approved"} {
+		id := w.record(rec{person: w.employee, code: "annual", from: w.day(2 + i), to: w.day(2 + i), born: "pending", by: w.branchA})
+		w.step(id, end, w.owner)
+	}
+	w.planned(w.employee, "annual", w.day(5), w.owner) // a planned label alone waits for nothing
+	page, err := w.svc.HRPage(ctx, w.as(w.owner), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Pending[leaverules.Annual] != 2 {
+		t.Errorf("annual's pending count: %d, want 2 (the born-pending record and the submitted label)", page.Pending[leaverules.Annual])
+	}
+	if len(page.Pending) != 1 {
+		t.Errorf("pending counts by type: %v, want annual alone", page.Pending)
 	}
 }

@@ -555,7 +555,7 @@ func (s *Service) HRPage(ctx context.Context, actor Actor, year int) (HRPage, er
 		if err != nil {
 			return fmt.Errorf("leave: the business's zone: %w", err)
 		}
-		out.Today = workweek.DateIn(time.Now(), zone)
+		out.Today = workweek.DateIn(s.clock(), zone)
 		out.Year = year
 		if out.Year == 0 {
 			out.Year = out.Today.Year

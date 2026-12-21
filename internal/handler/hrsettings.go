@@ -69,20 +69,21 @@ func HRSettings(s panelHR) AdminAuthOption {
 
 // The screen's sentences for a press's outcome. The source's meaning in our own words.
 const (
-	hrSentenceNotHere      = "HR settings are not available in this panel."
-	hrSentenceUnreadable   = "The form could not be read. Nothing was saved; try again."
-	hrSentenceYear         = "Choose a year from 2000 to 2100."
-	hrSentenceSettings     = "Check the numbers: the divisor is 1 to 7, weekly offs 0 to 7, and the day counts 0 to 366."
-	hrSentenceTypes        = "Check the numbers: paid days are 0 to 366."
-	hrSentenceHoliday      = "Check the holiday: a date from 2000 to 2100, a name of 1 to 100 characters, and a kind."
-	hrSentenceHolidayDate  = "A holiday keeps its date. To move one, remove it and add it again."
-	hrSentenceHolidayTaken = "That day already has a holiday. Edit it, or remove it first."
-	hrSentenceNoHoliday    = "That holiday is no longer on the list."
-	hrSentenceUnchanged    = "Nothing changed."
-	hrSentenceSettingsDone = "HR settings saved."
-	hrSentenceAdded        = "Holiday added."
-	hrSentenceChanged      = "Holiday saved."
-	hrSentenceRemoved      = "Holiday removed."
+	hrSentenceNotHere       = "HR settings are not available in this panel."
+	hrSentenceUnreadable    = "The form could not be read. Nothing was saved; try again."
+	hrSentenceYear          = "Choose a year from 2000 to 2100."
+	hrSentenceSettings      = "Check the numbers: the divisor is 1 to 7, weekly offs 0 to 7, and the day counts 0 to 366."
+	hrSentenceTypes         = "Check the numbers: paid days are 0 to 366."
+	hrSentenceHoliday       = "Check the holiday: a date from 2000 to 2100, a name of 1 to 100 characters, and a kind."
+	hrSentenceHolidayDate   = "A holiday keeps its date. To move one, remove it and add it again."
+	hrSentenceHolidayTaken  = "That day already has a holiday. Edit it, or remove it first."
+	hrSentenceNoHoliday     = "That holiday is no longer on the list."
+	hrSentenceHolidayUnread = "That holiday could not be read. Nothing was removed; reload the page and try again."
+	hrSentenceUnchanged     = "Nothing changed."
+	hrSentenceSettingsDone  = "HR settings saved."
+	hrSentenceAdded         = "Holiday added."
+	hrSentenceChanged       = "Holiday saved."
+	hrSentenceRemoved       = "Holiday removed."
 )
 
 // hrDoneWords are the outcome words a press's redirect carries; anything else is no notice.
@@ -139,15 +140,16 @@ func (a *AdminAuth) hrSection(w http.ResponseWriter, r *http.Request) {
 			year = y
 		}
 	}
-	done := ""
+	var done url.Values
 	if problem == "" {
-		done = hrDoneSentence(q, year)
+		done = q
 	}
 	a.hrRender(w, r, status, year, done, problem)
 }
 
-// hrRender reads the screen for year and draws it with a notice.
-func (a *AdminAuth) hrRender(w http.ResponseWriter, r *http.Request, status, year int, done, problem string) {
+// hrRender reads the screen for year and draws it with a notice: done is a redirect's query, whose outcome sentence is
+// built from the page just read (nil: no outcome), problem a refusal's sentence.
+func (a *AdminAuth) hrRender(w http.ResponseWriter, r *http.Request, status, year int, done url.Values, problem string) {
 	page, err := a.hr.HRPage(r.Context(), httpx.AdminOf(r).Admin.Actor(), year)
 	if errors.Is(err, leave.ErrSettingsHeadOffice) {
 		a.renderProblem(w, r, http.StatusForbidden, problemHeadOfficeOnly)
@@ -161,7 +163,10 @@ func (a *AdminAuth) hrRender(w http.ResponseWriter, r *http.Request, status, yea
 	v := hrView(page)
 	v.PanelChrome = a.chrome(r, pages.TabHR)
 	hrTitle(&v.PanelChrome)
-	v.Done, v.Problem = done, problem
+	if done != nil {
+		v.Done = hrDoneSentence(done, year, page)
+	}
+	v.Problem = problem
 	a.renderPanel(w, r, status, v.PanelChrome, pages.AdminHRSettings(v))
 }
 
@@ -209,8 +214,10 @@ func hrDateLabel(d workweek.Date) string {
 
 func hrYearHref(year int) string { return hrSettingsHref + "?year=" + strconv.Itoa(year) }
 
-// hrDoneSentence is the outcome a redirect's words name, or "" (a word outside the closed set draws nothing).
-func hrDoneSentence(q url.Values, year int) string {
+// hrDoneSentence is the outcome a redirect's words name, or "" (a word outside the closed set draws nothing). The
+// redirect carries words, never a pending count: a type's "still wait" count is the page's own read (p.Pending), so a
+// crafted link cannot draw a number the business does not have (M17-24 security round).
+func hrDoneSentence(q url.Values, year int, p leave.HRPage) string {
 	n := hrCount(q.Get("n"))
 	switch oneOfWords(q.Get("done"), hrDoneWords...) {
 	case "settings":
@@ -221,11 +228,14 @@ func hrDoneSentence(q url.Values, year int) string {
 			return ""
 		}
 		s := hrTypeLabel(code) + " saved."
-		switch {
-		case n == 1:
+		if q.Get("kept") != "yes" {
+			return s
+		}
+		switch waiting := p.Pending[code]; {
+		case waiting == 1:
 			s += " 1 request still waits for a decision."
-		case n > 1:
-			s += " " + strconv.Itoa(n) + " requests still wait for a decision."
+		case waiting > 1:
+			s += " " + strconv.Itoa(waiting) + " requests still wait for a decision."
 		}
 		return s
 	case "added":
@@ -236,6 +246,11 @@ func hrDoneSentence(q url.Values, year int) string {
 		return hrSentenceRemoved
 	case "seeded":
 		if year == 0 {
+			return ""
+		}
+		// The seed's count cannot be read back, so it rides the redirect; a count above the year's Malta list is no
+		// redirect of ours and draws nothing (M17-24 security round).
+		if malta, err := leaverules.MaltaHolidays(year); err != nil || n > len(malta) {
 			return ""
 		}
 		y := strconv.Itoa(year)
@@ -277,7 +292,7 @@ func (a *AdminAuth) hrForm(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxHRWriteBody)
 	if err := r.ParseForm(); err != nil {
 		a.log.Warn("panel HR settings write refused: the form could not be read")
-		a.hrRender(w, r, http.StatusBadRequest, 0, "", hrSentenceUnreadable)
+		a.hrRender(w, r, http.StatusBadRequest, 0, nil, hrSentenceUnreadable)
 		return false
 	}
 	return true
@@ -340,7 +355,7 @@ func (a *AdminAuth) hrFailed(w http.ResponseWriter, r *http.Request, act string,
 		return
 	}
 	a.log.Info("panel HR settings write refused", "act", act, "status", status, "class", class)
-	a.hrRender(w, r, status, year, "", sentence)
+	a.hrRender(w, r, status, year, nil, sentence)
 }
 
 // hrSettingsSave is the parameters' press.
@@ -388,7 +403,8 @@ func (a *AdminAuth) hrTypeSave(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		extra := url.Values{"type": {string(next.Code)}}
 		if saved.PendingKept > 0 {
-			extra.Set("n", strconv.Itoa(saved.PendingKept))
+			// A word, not the count: the page counts its own pending records (hrDoneSentence).
+			extra.Set("kept", "yes")
 		}
 		a.hrDone(w, year, "type", extra)
 	case errors.Is(err, leave.ErrUnchanged):
@@ -428,7 +444,7 @@ func (a *AdminAuth) hrHolidayEdit(w http.ResponseWriter, r *http.Request) {
 	year := hrFormYear(r)
 	if _, moving := r.PostForm["date"]; moving {
 		a.log.Info("panel HR settings write refused", "act", "holiday_edit", "status", http.StatusBadRequest, "class", "date")
-		a.hrRender(w, r, http.StatusBadRequest, year, "", hrSentenceHolidayDate)
+		a.hrRender(w, r, http.StatusBadRequest, year, nil, hrSentenceHolidayDate)
 		return
 	}
 	paid, ok := hrFlag(r, "paid")
@@ -460,7 +476,7 @@ func (a *AdminAuth) hrHolidayRemove(w http.ResponseWriter, r *http.Request) {
 		err = a.hr.RemoveHoliday(r.Context(), httpx.AdminOf(r).Admin.Actor(), id)
 	}
 	if err != nil {
-		a.hrFailed(w, r, "holiday_remove", year, hrSentenceNoHoliday, err)
+		a.hrFailed(w, r, "holiday_remove", year, hrSentenceHolidayUnread, err)
 		return
 	}
 	a.hrDone(w, year, "removed", nil)
