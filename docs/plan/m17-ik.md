@@ -5638,8 +5638,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 - **Çakışma cümlesi:** başka birimin etiketi 409'u etiketi, birimi ve tarihi adlandırıyor; handler log'u cümleyi taşımıyor.
 - **Bölen:** 7'ye ayarlanmış işletmede bir izin gününün PA kesintisi `fixed/7`; PA-01'in bölenli eşi: 48 sa kontrat, bölen 7 → kesinti 411 dk, `workweek`'in yuvarlama kuralıyla.
 - **Günlük:** tam görünümde tip yazılıyor, sınırlı görünümde *"Day label changed"* yazılıyor (pozitif kontrol: aynı satır iki okuyanla).
-- **Eşzamanlılık** (`-race`). Aynı kişinin aynı gününe iki birimden eşzamanlı etiket: tam olarak biri yazılıyor, öteki 409. İzin kilidi
-  iki planı sıraya koyuyor.
+- **Eşzamanlılık** (`-race`). Aynı kişinin aynı gününe iki birimden eşzamanlı etiket: tam olarak biri yazılıyor, öteki 409. İki basışı
+  kişinin `'shift-plan:'` kilidi sıraya koyar (önce alınır); `'leave:'` kilidi iki kolu M17-22'nin yazarlarına karşı sıraya koyar (kart
+  düzeltmesi madde 12).
 
 **D testleri.** LL-12…14 (uyarlanmış); SH-16 (a) *Weekly Off*.
 
@@ -5665,8 +5666,12 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    `InsertPlanLeaveCancel`, `GetLeaveUnitName` ve plan günlüğünün iki geçmiş okuması (`ListPlanLeaveMarkedInEntries`,
 >    `ListPlanLeaveEndedInEntries`; ikisi de `leaveRecordReaders`'ta, çünkü günlük geçmiştir ve canlılık süzgeci taşımaz).
 > 2. **Adım 9'un sınıflaması.** Aynı birimin aynı türden canlı *planlı* etiketi *"unchanged"*, farklı türden olanı iptal + yeni kayıt.
->    Aynı birimin **onaylanmış** bir etiketi (M17-22 `Confirm`'u görmüş) artık gerçek izindir: etiket kolu onu iptal etmez, Work Hours
+>    Aynı birimin **onaylanmış** bir etiketi (M17-22 `Confirm`'u görmüş) artık gerçek izindir: etiket kolu onu iptal etmez, gerçek izin
 >    409'unu alır. Dilim kolu da yalnız canlı planlı etiketleri iptal eder.
+>    **409 cümlesi nötrdür** (ikinci tur). `Confirm`'u görmüş ama henüz onaylanmamış (pending) bir etiket de artık planlı değildir ve
+>    aynı 409'a düşer; kartın *"This day already has leave recorded in Work Hours."* cümlesi onda yanlıştı. Cümle: *"This day already
+>    has leave that is approved or waiting for approval."* Work Hours kaydını ve gönderilmiş etiketi ayırt etmez
+>    (`TestPlanDB_OneLiveRecordADay`'in gönderilmiş etiket satırı, `TestShiftWrite_TheRealLeaveSentenceIsNeutral`).
 > 3. **LL-13'ün okuması koda göre** (`needOf`). Yıllık ve ücretsiz izin hak satırlarını okur; ücretsiz iznin açılması yıllık kullanımı
 >    ister (M17-21), bu yüzden kartın *"hak yalnız annual için okunur"*u ücretsiz izinde geçerli değildir. Hastalık ve doğum yalnız
 >    punch'ları okur (Q92 (a)); dinlenme etiketleri ikisini de okumaz. Bir test her kodun okuduklarını sorgu sayacıyla ölçer.
@@ -5677,12 +5682,16 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    503 + *Retry* verir. Okuyucu `leave.Service.LeaveDivisor`'dır; handler onu `panelDivisor` arayüzüyle tanır (`HRDivisor` seçeneği).
 > 6. **Plan günlüğünün özeti** etiket satırı varsa *"· N day label(s)"* ekler; aksi hâlde yalnız etiket değiştiren bir girdi
 >    *"0 added · 0 removed"* derdi.
-> 7. **Kemerin commit anı reddi** (plan kilidi, TS001) için ayrı bir DB testi yazılmadı. Hata kuyruğu önce `weekLockedFrom`'u, sonra
->    leave'in `Refusal`'ını sorar; iki kısıt adının tek `ErrWeekLocked`'a çevrilmesini M17-14'ün
->    `TestWeekLockedFrom_EitherBeltIsTheSameAnswer`'ı tutar. Sıra ters çevrilirse `leaveRefusal` TS001'i tanımaz ve hatayı olduğu gibi
->    döndürür, yani sonuç 500 olurdu: mutasyon gerekçesi.
-> 8. **Adlandırılmış bedeller.** (a) Onaylı izinli bir güne planlanmış dilim grid'de çizilir (kart seçimi 2). (b) Okuyucu kapsam
->    uygulamaz; kişi listesini kapsamlı çağıran verir (sözleşme; `TestPlanDB_ALimitedVisitorCarriesNoLabel` gerçek okuyucuyla tutar).
+> 7. **Hata kuyruğu saf bir fonksiyondur** (`writeRefusal`, ikinci tur R3). Önce `weekLockedFrom`'u, sonra leave'in `Refusal`'ını
+>    sorar. `TestWriteRefusal_ThePlanLockComesFirst` her hatayı çeviren sahte bir `Refusal`'la ölçer: TS001 INSERT'te de commit'te de
+>    yine `ErrWeekLocked`'dır ve haftayı adlandırır; başka her hata leave yarısınındır. Sıra ters çevrilirse sahte yarı TS001'i yutar:
+>    mutasyon gerekçesi. İki kısıt adının tek `ErrWeekLocked`'a çevrilmesini M17-14'ün `TestWeekLockedFrom_EitherBeltIsTheSameAnswer`'ı
+>    tutar; kemerin commit anı reddi için ayrı bir DB testi yoktur.
+> 8. **Adlandırılmış bedeller.** (a) Onaylı izinli bir güne planlanmış dilim grid'de çizilir (kart seçimi 2). (b) Okuyucunun iki
+>    süzgeci vardır (ikinci tur, güvenlik): kişi listesini kapsamlı çağıran verir (`TestPlanDB_ALimitedVisitorCarriesNoLabel`) **ve**
+>    okuyucu bir kaydı yalnız bütün günlerinde görünümdeyse çizer (M17-20'nin *"bir kaydın görünümü"*: `DayLabels` görünümü alır,
+>    kişilerin birim satırlarını bir kez okur; görünüm dışı kayıt hiç çizilmez). Geçen hafta B'de olup bu Pazartesi A'ya taşınan kişinin
+>    iki haftaya yayılan kaydı A'nın şube grid'ine çizilmez, merkezinkine tipli çizilir (`TestPlanDB_ARecordOutOfViewIsNotDrawn`).
 >    (c) Yıllık sayaç şubeye tiplidir (M17-22 madde 1).
 >    (d) **Çok günlük hastalık ya da doğum etiketiyle yoklama** (M17-22'nin üçüncü gözü; koordinatör kararı 2026-12-21: bedel olarak
 >    adlandırılır, etiket kolu kısıtlanmaz, çünkü bir haftalık hastalık izni gerçek bir kullanımdır). Şubeye dönük, 1–7 günlük bir
@@ -5690,9 +5699,29 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    reddedilen denemelerden kalan hakkın k'dan az olup olmadığını öğrenir. Kabul edilen her deneme denetlenen bir planlı etiket yazar;
 >    retler `leave.RefusalFor`'dan geçer (şubeye nötr). Etiket kolu `Mark`'ı çağırmaz (kendi planlama yolu), bu yüzden `Mark`'ın şube
 >    aktörüne aralığı reddetmesi (M17-22'nin izleyen işi) onu etkilemez.
+>    (e) **Dilim kolu, şubenin yazamadığı ve tipini göremediği bir planlı etiketi iptal edebilir** (güvenlik LOW, ikinci tur). Örnek:
+>    merkezin, şubenin birimindeki bir kapak kişisine koyduğu hastalık etiketi. Kart seçimi 1'in sonucudur: etiketin sahibi birimdir ve
+>    birimin kendi dilimi onu yerinden eder. İptal denetlenir (`audit_log`, `cancelled`); şube tipini öğrenmez, günlüğü *"Day label
+>    changed"* der.
 > 9. **İki okuyucu çağıranın işleminde okur.** M17-16'nın `shifts.Labels` arayüzü ve yeni `shifts.LogLabels` `tx pgx.Tx` alır. Grid
 >    ve günlük okuyucuyu kendi işlemlerinin içinden çağırır; okuyucu ikinci bir bağlantı açsaydı, eşzamanlı istekler havuzu
 >    tükettiğinde her istek bir bağlantıyı tutup ikincisini beklerdi. `LeavePlan` aynı biçimdedir.
+> 10. **M17-17 ve M17-25'e devir.** Planlama kapısı ve sayaç okuyucusu M17-17'nin işidir: `readFacts` + `gate` + `needOf`'un tek
+>     orkestrasyonunu dışa açar, `RefusalFor`'dan geçer; M17-25 aynı okuyucuyu kullanır (rozet = kart sayacı). İkinci bir kural kopyası
+>     yazılmaz.
+> 11. **M17-15'e devir** (kopyala ve şablon). Kopya her hedef için `PlanDays` → `WritePlan`'ı **sırayla** çağırır, böylece haftalık
+>     tavan ve sayaçlar işlemdeki önceki yazmaları görür. Kilitler: önce bütün `'shift-plan:'` kilitleri, sonra bütün `'leave:'`
+>     kilitleri (bir yazma hiçbir zaman `'leave:'` tutarken `'shift-plan:'` beklemez). Kabul testi: kopya ↔ replace-day ↔ `Confirm`
+>     eşzamanlılığı.
+> 12. **Kilitlerin testleri** (ikinci tur R2). `TestPlanDB_TwoUnitsLabelOneDay`'in iki basışını kişinin `'shift-plan:'` kilidi sıraya
+>     koyar (önce alınır); kabul kriterindeki *"İzin kilidi iki planı sıraya koyuyor"* öncülü bu yüzden yanlıştı ve düzeltildi.
+>     `'leave:'`'in işi iki kolu M17-22'nin yazarlarına (yalnız `'leave:'` alırlar) karşı sıraya koymaktır. İki test tutar:
+>     `TestPlanDB_TheSliceArmWaitsForTheLeaveLock` (ayrı bir işlem anahtarı tutarken dilim kolu bekler, bırakılınca yazar) ve
+>     `TestPlanDB_TheLabelArmAndMarkRace` (etiket kolu ile `Mark` aynı güne yarışır; kaybeden kilit altında kazananın kaydını okur ve
+>     kendi cevabını verir — basış `ErrRealLeaveOnDay`, `Mark` tipli `*OverlapError` —, 00144'ün TL001 kemerine düşmez).
+> 13. **Yılın sayacı saf testle** (ikinci tur R1). `TestAnnualYears_ThePlanningSideSplitsByYear` ve
+>     `TestGate_ThePlanningAnnualCounterIsPerYear`: 29 Aralık – 2 Ocak; planlama tarafı günleri yıla böler ve her yılın sayacı yalnız
+>     kendi günlerini sorar, ret o yılı ve sayacını adlandırır; gerçek taraf beş günü başlangıç yılına sorar (kontrol).
 
 ## M17-24 — Resmi tatiller ve İK ayarları ekranı
 

@@ -1535,10 +1535,21 @@ shifts'i import eder, tersi olmaz. Kart düzeltmesi M17-23 kartının sonundadı
    limitinde ve ücretsiz izin kilidinde nötr cümleyi alır; yıllık sayacın reddi herkese tiplidir ve yılın en çok gününü ve planlanmış
    ya da kullanılmış sayıyı söyler (LL-12; adlandırılmış bedel, M17-22 madde 1).
 5. **Kilitler.** Etiket kolu ve dilim kolu önce kişinin `'shift-plan:'` kilidini, sonra `'leave:'` kilidini alır (dilim kolu da bir
-   etiketi iptal edebilir). M17-22'nin yazarları yalnız `'leave:'` alır, bu yüzden iki yazar zıt sırada beklemez.
+   etiketi iptal edebilir). M17-22'nin yazarları yalnız `'leave:'` alır, bu yüzden iki yazar zıt sırada beklemez. İki planı (iki
+   birimin aynı güne etiketi) `'shift-plan:'` sıraya koyar; `'leave:'` iki kolu M17-22'nin yazarlarına karşı sıraya koyar.
 6. **Bölen.** Shifts sayfası merkezin grid'inde (bölüştürme yalnız orada yapılır) işletmenin `hr_settings.leave_divisor`'ını okur;
    satır yoksa ön ayar. Okuma düşerse sayfa 503 verir: yanlış bölenle bölüştürme eksik değil, yanlış bir sayı olurdu.
 7. **Adlandırılmış bedel: çok günlük etiketle yoklama** (koordinatör kararı 2026-12-21; etiket kolu kısıtlanmaz, bir haftalık
    hastalık izni gerçek bir kullanımdır). Şubeye dönük, çok günlük bir hastalık ya da doğum etiketi kalan hakkı 7 günün altında kayıt
    bırakmadan yoklayabilir. Kabul edilen her deneme denetlenen bir planlı etiket yazar. Retler `leave.RefusalFor`'dan geçer ve şubeye
    nötrdür. Etiket kolu `Mark`'ı çağırmaz; `Mark`'ın şube aktörüne aralığı reddetmesi onu etkilemez.
+8. **Grid'in etiketleri kaydın görünümüyle çizilir** (ikinci tur, güvenlik). Kişi listesini kapsamlı çağıran verir; okuyucu
+   (`DayLabels`) ayrıca bir kaydı yalnız bütün günlerinde görünümdeyse çizer (M17-20'nin *"bir kaydın görünümü"*: dokunduğu her
+   Pazartesi kişinin ev birimi). Görünüm dışı kayıt hiç çizilmez, tipsiz de çizilmez: M17-20'nin tablosunda listede görünmez. Bu hafta
+   şubede tam çizilen bir kişinin, önceki haftası başka şubede geçen bir kaydı böyle bir kayıttır.
+9. **Gerçek izin 409'u nötrdür.** Artık yalnız planlı olmayan her kayıt — Work Hours kaydı, `Confirm`'u görmüş (pending) ya da
+   onaylanmış etiket — aynı 409'u alır; cümle onları ayırt etmez: *"This day already has leave that is approved or waiting for
+   approval."*
+10. **Adlandırılmış bedel: dilim kolunun iptali** (güvenlik LOW). Dilim kolu, birimin kendi canlı planlı etiketini iptal eder; bu,
+    şubenin yazamadığı ve tipini göremediği bir etiket olabilir (merkezin, şubenin birimindeki bir kapak kişisine koyduğu hastalık
+    etiketi). Kart seçimi 1'in sonucudur (etiketin sahibi birimdir); iptal denetlenir ve şubenin günlüğü tip yazmaz.
