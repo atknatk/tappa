@@ -1458,7 +1458,7 @@ mutasyonlu).
 | Operatör (`op_*`), holding (`holding_*`), `/v1` (sandbox dahil), akış (`punch_feed`, `holding_feed`), tap yolu, aktivasyon, canlı QR, defter (ledger) | hiçbir şeyi — pozitif izin listesi (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`, mutasyon seti `TestLeave00144_TheAllowListCatchesTheShapesTheCardNames`) |
 | Ops insan rolleri (`tappa_readonly`, `tappa_readwrite`) | `leave_records` ve `leave_steps`'ten hiçbir şeyi (00123'ün DO bloğu, rol üyeliği üzerinden de); öteki dört tablo okunur kalır. `scoped-access.sql` istisnası kullanıcıdadır |
 | Çalışanın kendisi | M17'de yüzey yok (Q72) |
-| Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adı yalnız görünümdeki kayıtta; gerekçe asla |
+| Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adı yalnız görünümdeki kayıtta; gerekçe asla. Ekiple paylaşılan kopya (*"Share with team"*) dört izin etiketini (Annual, Unpaid, Sick, Maternity) tek sözcük *"Leave"* basar; Weekly Off ve Day Off dinlenme günüdür, adıyla kalır (Q94 (b), kullanıcı kararı 2026-12-21) |
 
 İzin tipi sağlık verisine yakındır (GDPR md. 9). `leave_records` ve `leave_steps` M17-05'in kişisel veri sevk kapısına girer: işletme
 silmesi (M16-61) ve Q13'ün anonimleştirmesi onları kapsamadan üretime çıkmaz (`deploy/README.md`, Q13 ve M16-61'in 2026-12-21 notları).
