@@ -6910,6 +6910,38 @@ artık `CASCADE` ister ve o da izin tablolarının bekçisine takılır.
 için kalıcı istisna eklenmeli ve üretimde `has_table_privilege` ile ölçülmelidir; bu dal o betiği taşımaz. Yapılana dek betiğin her
 koşusundan sonra 00144'ün DO bloğu elle yeniden koşulur.
 
+## M17-19 — Faz B: expand/contract ve binary geri alma (00142–00144)
+
+> Yazıldı 2026-12-21 (M17-19 hazırlığı). İddialar **migration'lar ve `origin/main` (95392f9e) okunarak** kuruldu; DB'de ölçülmedi.
+> "Eski binary" = `main`'in bugünkü binary'si (son migration 00117); "yeni şema" = 00122–00144. Faz A'nın (00122–00141) tablosu
+> yukarıdaki *"M17-11 — Faz A"* bölümündedir ve aynen geçerlidir; bu bölüm yalnız Faz B'nin üç dosyasını ekler.
+
+**Faz B yalnız genişletir.** Üç dosya on tablo doğurur (dört plan, altı izin), fonksiyonlarının hepsi yeni addır (`CREATE FUNCTION`,
+`OR REPLACE` yok), tetikleyicileri yalnız kendi tablolarındadır ve tek `ALTER`'ı 00142'nin `shift_template_slots`'unadır (00144'ün
+dinlenme etiketi CHECK'i). Var olan hiçbir tabloya sütun, varsayılan, tetikleyici ya da yetki eklenmez veya geri alınmaz. Taramanın
+komutu (salt okuma): Up bölümlerinde `ALTER TABLE|CREATE TRIGGER|CREATE OR REPLACE FUNCTION|GRANT … ON` satırları on tablonun adı dışında
+boş döner.
+
+**Eski binary yeni şemada.** Plan ve izin tablolarını bilmez; okumaz, yazmaz. Tek adlandırılmış etki Faz A'nın *"in use"* satırının
+genişlemesidir: plan ve izin tablolarının `ON DELETE RESTRICT` anahtarları (`locations`, `departments`; ayrıca `employees` ve
+`admin_users`) — eski binary'nin ürün kodu bunlardan yalnız `locations` ve `departments`'ı siler (`locations.sql:386`,
+`departments.sql:175`); bir plan satırı, şablon ya da izin kaydı şubeyi ya da departmanı adlandırıyorsa silme 23503 alır ve
+`venue.go`'nun eşlemesiyle *"in use"* olur (500 değil). Kapalı başarısızlıktır; geri alma ön koşulu doğurmaz.
+
+**Rollout penceresi.** Migration Job'ı rollout'tan önce koşar; pencerede eski pod'lar yeni tabloları görmez ve plan/izin yüzeyi yoktur.
+Yeni pod'lar gelince yüzey açılır. Faz B'nin kendi kilitleri yukarıdaki M17-12 ve M17-20 bölümlerindedir (`lock_timeout = '1s'`).
+
+**Şema geri alınmaz; geri dönüş binary'nindir.** 00142 ve 00144'ün Down'ı satır varken reddeder (55000; plan ve izin kaydı bir
+yöneticinin kararıdır, izin hukuki iz taşır). Binary geri alındığında plan ve izin verisi tablolarında **kalır** ve eski binary ona
+dokunmaz; ileri deploy aynı veriyle devam eder. Binary geri alma ön koşulu Faz A'nınkidir (yukarıda, 00136'nın kapsam satırları);
+Faz B ona bir madde eklemez.
+
+**Migration numaraları (ölçüldü 2026-12-21, bütün uzak dallar).** `main` 00117'de. M16 Faz H 00118–00121'i kullanır
+(`m16-55-business-deletion` 00121'e kadar, diğer Faz H dalları 00120'ye kadar). M17'nin her dalı 00144'te biter; hiçbir dal
+00144'ü aşmaz ve çakışan numara yoktur. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
+biner (00122 > 00121). **M17 önce girerse** Faz H'nin 00118–00121'i M17'nin son dosyasından sonraya yeniden numaralanır (bugün
+00145'ten başlar; sonraki migration'lar eklendikçe kayar). Numara birleştirme anında yeniden ölçülür.
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI
