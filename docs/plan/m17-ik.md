@@ -4473,7 +4473,7 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
 5. **Durum makinesi kemeri.** `leave_steps`'te bir BEFORE INSERT tetikleyicisi:
    - önce kişinin izin kilidini alır (kişiyi kaydın satırından okur);
    - sonra kaydın doğuşunu ve önceki geçişlerini okur ve yeni geçişi seçim 2'nin tablosuna karşı sınar; uymayan geçiş `TL002`;
-   - `NEW`'i değiştirmez. Satırı AFTER kemerleri (aktör, plan kilidi, plan bağı) saklandığı hâliyle okur (M17-12'nin kart düzeltmesi).
+   - `NEW`'i değiştirmez. Satırı AFTER kemerleri (aktör, plan kilidi, plan bağı, seçim 6 ve 11) saklandığı hâliyle okur (M17-12'nin kart düzeltmesi).
 6. **Öz-karar kemeri** (ADR 0037; ADR 0052 §5.3 madde 6, *"izin kararı"*).
    - **Reddedilen:** kişinin `employees.admin_user_id`'si yazanın kendisiyse ve yazanın rolü `owner` değilse her **gerçek** izin
      yazması:
@@ -4526,18 +4526,33 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
     onu atlayan bir yazarı yakalar.
     - Yazarın rolü, kipi ve durumu tetikleyicide **tek ifadeyle** okunur: `admin_users`'ın `role`, `scope_mode`, `status`'u. Okuma kişinin
       satırı `FOR SHARE` tutulurken yapılır (00133'ün okuması).
+      - Bu kilit **bilerek** tutulur (dördüncü tur O3): bağın ve rolün tek ifadelik okuması bir milisaniyelik beklemeden önce gelir.
+      - Kilit commit'e dek durur. Bedeli (aktivasyon bekler, dokunuş beklemez) kabul kriterlerindeki **Kilit ölçümü**nde adlandırılır
+        ve ölçülür.
+    - **Zaman: AFTER INSERT, satır başına, `RETURN NULL`** (dördüncü tur D1).
+      - Seçim 5 ve 7 ile ve M17-12'nin kart düzeltmesiyle tutarlıdır: kemer satırı saklandığı hâliyle okur. Kendisinden sonra koşan bir
+        BEFORE tetikleyicisi `NEW`'i değiştirip denetlenen değeri boşa çıkaramaz.
+      - AFTER'ı engelleyen bir şey yoktur. Kemerler yalnız okur ve reddeder, `NEW`'i değiştirmez.
+        - Emsallerin BEFORE'u bir ihtiyaç değil, bir mirastır. 00134 yalnız 00005 ve 00068'in BEFORE tetikleyicilerinin gövdesini yeniden
+          tanımlar. 00133 de onları yeniden tanımlar; tek yeni tetikleyicisi (`tappa_check_manual_transaction`) aynı biçimi izler.
+        - Yeni tablolarda bu bağ yoktur.
+      - AFTER satır tetikleyicileri bütün BEFORE tetikleyicilerinden sonra koşar. Bu yüzden `leave_steps`'te seçim 5'in durum makinesi
+        izin kilidini çoktan almıştır ve dört göz kümesi o kilidin altında okunur.
+      - PostgreSQL aynı anın tetikleyicilerini **ada göre** sıralar, bu yüzden sıra adlara bırakılmaz. Bağ (seçim 6) → kip → üyelik → dört
+        göz, tablo başına **tek** bir AFTER fonksiyonunun içinde bu sırayla yazılır. Kısıt adları ayrı kalır.
+      - Aktör kemeri (seçim 7) kendi tetikleyicisidir. Adı onu karar kemerinden önce koşturacak biçimde seçilir.
     - Kemerler yalnız `tappa_app` oturumunu bağlar (seçim 7). Ret `23514` (`check_violation`) ve adlandırılmış bir `CONSTRAINT`'tir; ret
       satırı kimlik taşımaz. Domain retleri kısıt adıyla cümlelere eşler (`leaveRefusal`, M17-50'nin `manualRefusal`'ı emsal).
     - Kredi veren tipler: `annual`, `sick`, `maternity`, `unpaid`.
 
     | # | Kemer | Nerede | Kısıt adı | Cümle (M17-22) |
     |---|---|---|---|---|
-    | 1 | `locations` kipindeki bir yazar kredi veren bir tipte `approved` doğuran bir kayıt yazamaz ve kredi veren bir tipin planlı kaydını `approved`'a geçiremez. `pending` doğuş ve `submitted` geçişi serbesttir. | `leave_records` BEFORE INSERT (doğuş) ve `leave_steps` BEFORE INSERT (`approved` geçişi, kaydın doğuşu `planned`) | `leave_approval_needs_head_office` | *"Head office approves this leave — it was sent for approval."* (Go yolu bu durumu `pending`'e çevirir; cümle yalnız kemer bir atlamayı yakalarsa görünür) |
-    | 2 | Bekleyen bir kaydın kararını (`approved` ya da `rejected`, önceki durum `pending`) yalnız **aktif** bir sahip ya da kipi `all` olan **aktif** bir yönetici yazar. Her karar aktif bir üyelik ister. | `leave_steps` BEFORE INSERT | `leave_decision_needs_head_office`; üyelik için `leave_decision_needs_active_decider` | *"Only head office can decide pending leave."* / *"Your login can't decide leave in this business."* |
-    | 3 | **Dört göz:** bekleyen kaydın yazanı onu karar veremez. Yazan, kaydın doğuşunu (`created_by`) ya da `submitted` geçişini yazan aktördür. **Tek dar istisna:** karar veren bir **sahiptir** ve karar anında başka bir uygun onaylayıcı yoktur. Uygun onaylayıcı, oturum alabilen başka bir sahip (`resolve_admin_owners_by_tenant`, 00081) ya da kipi `all` olan, aktif ve kaydın kişisinin bağlı login'i olmayan başka bir yöneticidir. Küme 00134'teki gibi **sahiplerin kilidinden sonra** okunur: işletmenin aktif sahip satırları `FOR SHARE`, id sırasıyla. İstisna yalnız kaydın kendi işletmesinin bağlamında alınır (`app.tenant_id = NEW.tenant_id`); boş cevap *"başka onaylayıcı yok"* sayılmaz (kapalı başarısız). | `leave_steps` BEFORE INSERT | `leave_decision_four_eyes` | *"You wrote this leave, so someone else decides it."* |
+    | 1 | `locations` kipindeki bir yazar kredi veren bir tipte `approved` doğuran bir kayıt yazamaz ve kredi veren bir tipin planlı kaydını `approved`'a geçiremez. `pending` doğuş ve `submitted` geçişi serbesttir. | `leave_records` AFTER INSERT (doğuş) ve `leave_steps` AFTER INSERT (`approved` geçişi, kaydın doğuşu `planned`) | `leave_approval_needs_head_office` | *"Head office approves this leave — it was sent for approval."* (Go yolu bu durumu `pending`'e çevirir; cümle yalnız kemer bir atlamayı yakalarsa görünür) |
+    | 2 | Bekleyen bir kaydın kararını (`approved` ya da `rejected`, önceki durum `pending`) yalnız **aktif** bir sahip ya da kipi `all` olan **aktif** bir yönetici yazar. Her karar aktif bir üyelik ister. | `leave_steps` AFTER INSERT | `leave_decision_needs_head_office`; üyelik için `leave_decision_needs_active_decider` | *"Only head office can decide pending leave."* / *"Your login can't decide leave in this business."* |
+    | 3 | **Dört göz:** bekleyen kaydın yazanı ona karar veremez. **Yazan, kaydı `pending`'e koyan aktördür** (dördüncü tur O1): kayıt `pending` doğduysa doğuşun `created_by`'ı, değilse `submitted` geçişinin aktörü. Seçim 2 her geçişi kayıt başına bir kez yazdığı ve `submitted` yalnız `planned`'dan çıktığı için yazan tektir. Planlı etiketi yalnız planlayan yazan **değildir**: planlı etiket brüttür, karar değildir (seçim 6'nın gerekçesi). **Tek dar istisna:** karar veren bir **sahiptir** ve karar anında başka bir uygun onaylayıcı yoktur. Uygun onaylayıcı, bu kayda kemerlerin karar izni vereceği biridir: oturum alabilen bir sahip (`resolve_admin_owners_by_tenant`, 00081) ya da kipi `all` olan aktif bir yönetici. Kaydın kişisinin bağlı login'i sayılmaz. Karar veren de kaydın yazanı da kümeden **dışlanır**: yalnız karar vereni dışlamak yetmez, çünkü karar veremeyen biri istisnayı kapatıp kaydı kilitli bırakırdı. Küme 00134'teki gibi **sahiplerin kilidinden sonra** okunur: işletmenin aktif sahip satırları `FOR SHARE`, id sırasıyla. İstisna yalnız kaydın kendi işletmesinin bağlamında alınır (`app.tenant_id = NEW.tenant_id`); boş cevap *"başka onaylayıcı yok"* sayılmaz (kapalı başarısız). | `leave_steps` AFTER INSERT | `leave_decision_four_eyes` | *"You wrote this leave, so someone else decides it."* |
 
     - İstisnanın damgası (`self_reviewed_own_entry`) domain'in audit satırıdır, kemerin değil (00134'ün notu).
-    - Bağlı yöneticinin kendi satırı kemeri (seçim 6, `leave_not_on_own_row`) bunlardan ayrıdır ve önce koşar.
+    - Bağlı yöneticinin kendi satırı kemeri (seçim 6, `leave_not_on_own_row`) bunlardan ayrı bir kısıttır ve aynı AFTER fonksiyonunda önce koşar.
     - Sıra 00134'ünkidir: bağ → kip → üyelik → dört göz.
 
 **Kapsam.**
@@ -4646,16 +4661,22 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
     1. Kayıt id'siyle ya da kişi ve tarih aralığıyla RLS altında okunur. Sorgu açık `tenant_id` süzgecini taşır (§4.5); birim süzgeci
        taşımaz.
     2. Kaydın **her günü** için kişinin o günün haftasının Pazartesi'sindeki ev birimi Go'da çözülür.
-       - **Satırlar bir kez okunur** (ikinci tur D1). Tek kişide `ListPersonUnitAssignmentsUpTo`; çok kişili okuyucuda (grid haftası,
-         plan günlüğü) `ListEmployeeUnitAssignmentsUpTo`. İkisi de `as_of` = kaydın son gününün Pazartesi'si ile, aynı işlemde okunur.
-       - Her Pazartesi bellekte M17-08'in tek kuralıyla çözülür (`tenant.ResolveUnits` → `workweek.Resolve`). Gün başına `UnitsOn`
-         sorgusu yoktur.
-       - **Kişinin ilk satırından önceki günler** (ikinci tur Y1) kişinin **en erken** satırına çözülür: en küçük `effective_from`, sonra
+       - **Satırlar bir kez ve bütünüyle okunur** (ikinci tur D1, dördüncü tur O2). Görünüm `as_of` süzgeci taşımaz.
+         - Neden: kaydın bütün günleri kişinin ilk satırından önceyse `effective_from <= @as_of` süzgeci boş küme döndürür. Kişi o zaman
+           yanlışlıkla satırsız sayılır ve en erken satır kuralı hiç uygulanmaz. M17-08'in `…UpTo` sorguları bu yüzden kullanılmaz.
+         - M17-22 iki sorgu ekler (`db/queries/employees.sql`). İkisi de M17-08'in ikizlerinin süzgeçsiz hâlidir:
+           - `ListPersonUnitAssignments`: tek kişinin bütün satırları;
+           - `ListUnitAssignmentsOfPeople`: `employee_id = ANY(@employee_ids)` kişilerinin bütün satırları (grid haftası, plan günlüğü).
+         - İkisi de açık `tenant_id` yüklemini taşır, `employee_unit_assignments_tenant_employee_from_idx`'e biner ve `effective_from,
+           created_at, id` sırasıyla döner. Aynı işlemde okunur.
+       - Her Pazartesi bellekte çözülür: satırlar `effective_from ≤ Pazartesi`ye bellekte süzülür ve M17-08'in tek kuralına verilir
+         (`tenant.ResolveUnits` → `workweek.Resolve`). Gün başına `UnitsOn` sorgusu yoktur.
+       - **Kişinin ilk satırından önceki günler** (ikinci tur Y1) kişinin bütün okumadaki **en erken** satırına çözülür: en küçük `effective_from`, sonra
          en yeni `created_at`, sonra en büyük `id`; Resolve'un sırası. Profil şubesine düşülmez.
          - Bu gün aralığı gerçek bir aralıktır. 00127, konumu olan her kişiye tek satır yazdı ve satır kişinin satırının oluştuğu haftanın
            Pazartesi'sinden başlar. O Pazartesi'den önceye yazılan gerçek izin (geriye tarihli Work Hours kaydı) bu kuralla çözülür.
          - Profil şubesi **bugünün** değeridir. Kişi sonra taşınırsa geçmiş kaydı yeni şubeye açardı; R2-Y1'in sızıntısı budur.
-       - **Hiç satırı olmayan kişi**, yani `/v1`'in yerleştirdiği kişi (`PUT /v1/staff`; `internal/domain/tenant/punchscope.go:76-78`),
+       - **Hiç satırı olmayan kişi**, yani bütün okuması boş dönen, `/v1`'in yerleştirdiği kişi (`PUT /v1/staff`; `internal/domain/tenant/punchscope.go:76-78`),
          **kapalı başarısız olur**. Kaydı `locations` kipindeki her yönetici için görünüm dışıdır (aynı 404, listede yok). Sahip ve `all`
          kipindeki merkez görür, çünkü onların kararı birime bakmaz.
          - Punch yazmasının profil düşüşünden (`PunchTargetAt`, `punchscope.go:75-89`) bilerek ayrılır. Orada reddetmek bir çıkmaz
@@ -4775,8 +4796,27 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
   - Ölçüm, M17-08'inkiyle aynı biçimde: Up açıkken o UPDATE 500 ms `lock_timeout`'la 55P03 alıyor, dokunuşun `FOR KEY SHARE`'i aynı anda
     geçiyor. Süre Up'ın süresidir ve geri doldurma yoktur. Bekleyen tek şey aktivasyondur ve aktivasyon kayıt yazmaz (§4.6'nın
     dışında); bedel M17-08'deki gibi adlandırılır.
-  - M17-22'nin kişi okuması kilitsizdir: düz bir SELECT, `FOR …` yok. Ne dokunuşla ne aktivasyonla çekişir; bunu M17-22'nin kabul
-    kriteri ölçer.
+  - **İzin işleminin kişi kilidi** (dördüncü tur O3).
+    - M17-22'nin Go'daki kişi okuması kilitsizdir: düz bir SELECT, `FOR …` yok.
+    - Kemerler (seçim 6, 11) kişinin satırını 00133'teki gibi `FOR SHARE` okur ve bu kilit **commit'e dek** durur.
+    - **Adlandırılmış bedel:**
+      - Süren bir izin işleminin kişisinde aktivasyonun `UPDATE employees`'i (`FOR NO KEY UPDATE`) o işlemin commit'ini bekler. Panelin
+        kart yazarları da bekler.
+      - Süre izin işleminin süresidir. `Mark` ve Confirm tek kişiliktir. Toplu Decide en çok 100 kaydı tek işlemde yazar ve kilitleri
+        sonuna dek tutar.
+      - Aktivasyon kayıt yazmaz (§4.6'nın dışında). Bedel M17-08'deki gibi adlandırılır.
+    - **Dokunuş beklemez.**
+      - Dokunuşun `employees`'e tek satır erişimi `transactions_employee_fk`'nin `FOR KEY SHARE`'idir
+        (`db/migrations/00005_create_transactions_audit_reviews.sql:156-158`). Bu `FOR SHARE` ile çakışmaz.
+      - Kişi kilidi advisory'dir ve `'leave:'`'dan ayrı bir ad alanındadır (`db/queries/transactions.sql:233`).
+      - Tap yolunda `UPDATE employees` yoktur (ölçüldü `2f1c8f28`). `db/queries/` altındaki on iki `UPDATE employees` sorgusunu panel ve
+        `/v1` domain'i (`internal/domain/tenant`) ile aktivasyon (`ConsumeInviteAndActivate`, `internal/invite/manager.go:960`) çağırır;
+        `internal/domain/tap` ve `internal/domain/checkin` hiçbirini çağırmaz.
+    - **Ölçüm** (M17-08'in biçimi). Bir izin işlemi açıkken (kemer ateşlenmiş, commit yok):
+      - aktivasyonun UPDATE'i 500 ms `lock_timeout`'la 55P03 alıyor ve izin işleminin commit'inden sonra geçiyor;
+      - dokunuşun `transactions` INSERT'i aynı anda beklemeden commit ediyor.
+
+      Pozitif kontrol: kemerin `FOR SHARE`'i kaldırılınca UPDATE beklemiyor.
 - **Q90 (b) kemerleri** (ikinci tur Y2). Her biri Go kapısı atlanarak, doğrudan `tappa_app` INSERT'iyle ölçülür ve kısıt adıyla
   doğrulanır; her retin pozitif kontrolü var.
   1. `locations` kipindeki bir yazarın `approved` doğan yıllık, hastalık, doğum ve ücretsiz kaydı ile kredi veren planlı kaydın
@@ -4791,8 +4831,22 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
      - tek onaylayıcı sahip kendi kaydına karar verebiliyor;
      - ikinci bir aktif sahip ya da `all` kipli yönetici varken veremiyor;
      - kaydın kişisinin bağlı login'i kümeye sayılmıyor;
+     - **yazan, kaydı `pending`'e koyandır** (dördüncü tur O1). Sahip O bir planlı etiket yazar; merkez yöneticisi A onu onaylatır
+       (`submitted`) ve kayıt `pending` olur. Yazan A'dır:
+       - A'nın kararı `leave_decision_four_eyes` alıyor;
+       - O'nun kararı istisnasız ve damgasız kabul ediliyor, çünkü O yazan değildir.
+
+       Aynı kurulumda A şube yöneticisiyse A'nın kararı önce `leave_decision_needs_head_office` alıyor. O'nun kararı yine kabul ediliyor:
+       planlayan kişi kayıtta karar verebilecek tek kişi olsa da kayıt kilitlenmiyor;
+     - küme karar vereni ve yazanı dışlıyor. Sahip O bir kaydı `pending` doğurur:
+       - öteki tek aday kaydın kişisinin bağlı login'iyse ya da pasif bir yöneticiyse O'nun kararı `self_reviewed_own_entry` ile
+         geçiyor;
+       - aktif ve `all` kipli bir A varken O'nun kararı `leave_decision_four_eyes` alıyor;
      - eşzamanlılık: bir sahip kararı ile bir yöneticinin `all`'a genişletilmesi, sahiplerin kilidinde sıraya giriyor ve ikinci commit
        ilkini görüyor (00134'ün testi emsal).
+- **Kemerlerin zamanı** (dördüncü tur D1). Katalog testi dört kemerin ve seçim 6'nın AFTER INSERT satır tetikleyicisi olduğunu
+  (`pg_trigger.tgtype`) ve aktör kemerinin adıyla önce koştuğunu okur. Hem aktör hem bağ kuralını ihlal eden bir yazma aktör retini
+  (42501) alıyor; yalnız bağı ihlal eden yazma `leave_not_on_own_row` alıyor.
 - **Şablon CHECK'i:** `sick`, `maternity`, `annual` ve `unpaid` `off_code`'lu dilim 23514 alıyor; `weekly_off` ve `day_off` kabul
   ediliyor. Bekçi, karşılamayan bir satırla Up'ı 55000 ile reddediyor. Down CHECK'i düşürüyor.
 
@@ -5017,7 +5071,7 @@ sunucu aynı kuralı iki kez yazmıştı (HR-REF §3.2.3'ün notu, §3.4/3); Tap
 
 ## M17-22 — İzin yazma yolu
 
-- **Bağımlılık:** M17-20 (şema), M17-21 (kurallar), M17-04 (kapsam kapısı ve görünüm), M17-08 (`ListPersonUnitAssignmentsUpTo`, `ResolveUnits`), M17-49 (bağlı yönetici),
+- **Bağımlılık:** M17-20 (şema), M17-21 (kurallar), M17-04 (kapsam kapısı ve görünüm), M17-08 (`ResolveUnits`; görünümün iki süzgeçsiz birim sorgusu bu kartta doğar, M17-20 görünüm tanımı), M17-49 (bağlı yönetici),
   Q90 (b) (doğuş durumu; cevaplandı 2026-12-21). **Q92'ye bağlı** (seçim 8) ve **Q93'e bağlı** (seçim 9): ikisi de kapının girdisidir,
   kural M17-21'dedir.
 - **Kırmızı çizgi:** §4.3 (izin kaydı append-only; `transactions`'a yazılmaz ve dokunulmaz), §4.5 (kapsam sorgunun içinde), §4.6
@@ -5053,7 +5107,11 @@ ve kapılarını paylaşır.
         tek ve tarihsiz 404'tür.
       - Okunabilen kişide arşivli kişi 409 alır (*"This person is archived."*). İstihdam dışı bir gün de 409'dur ve tarihi söyler, çünkü
         okuyan tarihi zaten görebilir.
-      - Okuma kilitsizdir: düz bir SELECT, `FOR …` yok. Dokunuşun ve aktivasyonun `employees` kilitleriyle çekişmez (üçüncü göz D4).
+      - Go'daki okuma kilitsizdir: düz bir SELECT, `FOR …` yok (üçüncü göz D4). DB kemerleri (M17-20 seçim 6, 11) ise kişinin satırını
+        `FOR SHARE` okur ve commit'e dek tutar (dördüncü tur O3).
+        - Bu yüzden süren bir `Mark`'ın kişisinde aktivasyonun `UPDATE employees`'i commit'i bekler. Adlandırılmış bedel M17-20'nin
+          Kilit ölçümündedir.
+        - Dokunuş beklemez: `employees`'e yalnız FK'nin `FOR KEY SHARE`'iyle dokunur ve `UPDATE employees` yazmaz.
    5. **Günlerin görünümü.** Yeni kaydın görünümü M17-20'nin tanımıdır: aralığın her günü için `ActLeaveMark`, o günün Pazartesi ev
       birimine karşı. Herhangi bir gün dışarıdaysa 403, tek ve tarihsiz cümleyle: *"You can't record leave for this person on these
       dates."* Kart birim geçmişini maskeli gösterir (M17-06); cevap maskeyi delmez.
@@ -5128,9 +5186,10 @@ ve kapılarını paylaşır.
        - `employment`: kişi artık istihdam dışı.
      - Kilitler kişi sırasıyla alınır (uuid bayt sırası), id sırasıyla değil; böylece iki toplu karar kilitlenmez.
    - **Kaydı yazan ona karar veremez** (Q90 (b)'nin parçası, kullanıcı onaylı 2026-12-21; manuel `flag`'in kuralı, M17-50 ve Q83).
-     *Yazan*, kaydın doğuşunu ya da `submitted` geçişini yazan aktördür.
+     *Yazan*, kaydı `pending`'e koyan aktördür (dördüncü tur O1): `pending` doğan kayıtta doğuşun `created_by`'ı, değilse `submitted`
+     geçişinin aktörü. Planlı etiketi yalnız planlayan yazan değildir (planlı etiket brüttür, karar değildir).
      - İşletmede ona karar verebilecek başka bir sahip ya da kipi `all` olan yönetici yoksa sahip `self_reviewed_own_entry` damgasıyla
-       karar verir.
+       karar verir. Küme karar vereni ve kaydın yazanını dışlar; bağlı login de sayılmaz (M17-20 seçim 11, satır 3).
      - **DB kemerleri** (M17-20 seçim 11): `leave_decision_needs_head_office`, `leave_decision_needs_active_decider`,
        `leave_decision_four_eyes`; Go'nun `Mark`'ı için `leave_approval_needs_head_office`. `leaveRefusal` kısıt adını sentinel'e
        (`written_by_you`, …) ve kemer tablosundaki cümleye eşler. Go kapısı doğru çalıştığında kemer hiç ateşlenmez; kabul kriterleri onu
@@ -5229,9 +5288,15 @@ ve kapılarını paylaşır.
     sonra panel kişiyi Y'ye taşıyor.
   - Beklenen: Y'nin yöneticisi kaydı Cancel'da 404 ve okuyucularda yok olarak görüyor; X'in yöneticisi görüyor.
   - Pozitif kontrol: aynı kurulumda tanım profil şubesine düşseydi Y görürdü; test o ikizi bir sahte çözücüyle koşar ve kırmızı görür.
-- **Satırsız kişi.** `/v1`'in yerleştirdiği, hiç birim satırı olmayan kişinin kaydı şube yöneticisine 404 ve listede yok; merkez ve sahip
-  görüyor. Şube yöneticisinin `Mark`'ı 403.
-- **Tek okuma.** Bir kaydın görünümü kişinin satırlarını tek sorguyla okuyor. Test: aralıklı bir kayıt için sorgu sayacı 1.
+  - Bu vakada `as_of` süzgeçli bir okuma boş küme döndürür ve X'i de dışarıda bırakırdı. Görünümün süzgeçsiz okuması bunun içindir.
+- **Satırsız kişi**, bütün okumayla karar verilir (dördüncü tur O2).
+  - `/v1`'in yerleştirdiği, hiç birim satırı olmayan kişinin kaydı şube yöneticisine 404 ve listede yok; merkez ve sahip görüyor.
+  - Şube yöneticisinin `Mark`'ı 403.
+  - Pozitif kontrol: ilk satırı kaydın son Pazartesi'sinden **sonra** başlayan kişi satırsız sayılmıyor. Kayıt en erken satırına
+    çözülüyor ve o birimin şube yöneticisi görüyor. `as_of` süzgeçli bir okuma bu kişiyi satırsız sayardı.
+- **Tek okuma.** Bir kaydın görünümü kişinin bütün satırlarını tek sorguyla ve `as_of` süzgeci olmadan okuyor
+  (`ListPersonUnitAssignments`; çok kişili okuyucuda `ListUnitAssignmentsOfPeople`).
+  - Test: aralıklı bir kayıt için sorgu sayacı 1; bir grid haftası için de 1.
 - **Punch** (üçüncü göz O4, O2).
   - Günün `ok`, bekleyen `flag`, onaylı `flag` ve manuel satırı 409 veriyor.
   - Reddedilmiş `flag`, `reject`, `ignored` ve `practice` vermiyor.
@@ -5255,13 +5320,21 @@ ve kapılarını paylaşır.
   - Şube yöneticisi 403 alıyor (rota sınıfı); tekrar eden id 400; 101 id 400.
   - `written_by_you` (üçüncü göz D1): `requires_approval` açık tipte bir merkez yöneticisinin bekleyen kaydını kendisi onaylayamıyor.
     Başka bir merkez yöneticisi onaylıyor. Tek onaylayıcı sahipse onay `self_reviewed_own_entry` damgasıyla geçiyor.
+  - Yazan, kaydı `pending`'e koyandır (dördüncü tur O1). Sahip O bir planlı etiket yazar; A onu onaylatır ve kayıt `pending` olur.
+    - A'nın kararı `written_by_you` alıyor.
+    - O'nun kararı damgasız geçiyor; audit satırında `self_reviewed_own_entry` yok.
 - **Cancel.** Üç durumdan iptal; ikinci iptal `not_pending` değil, kendi cevabını alıyor (kayıt artık canlı değil); görünüm dışı kayıt
   404; ayrılmış kişinin onaylı izni iptal edilebiliyor.
 - **ADR 0037.** Bağlı yöneticinin kendi satırı için işaretleme, onaylama ve gerçek iznin iptali reddediliyor; DB kemeri Go kapısı
   atlanınca da reddediyor. Sahip kabul ediliyor ve audit satırı `self_decided` taşıyor.
 - **Q70.** İzinli güne gelen dokunuş, kişinin izin kilidi tutulurken sınırlı sürede commit ediyor ve 55P03 yok. Kayıt ve geçişleri
-  değişmiyor. Kişi okuması kilitsiz: aktivasyonun `UPDATE employees`'i ve dokunuşun `FOR KEY SHARE`'i bir `Mark` sürerken beklemiyor
-  (üçüncü göz D4).
+  değişmiyor.
+- **Kişi satırının kilidi** (üçüncü göz D4, dördüncü tur O3). Go'daki kişi okuması kilit almıyor; kemerin `FOR SHARE`'i commit'e dek
+  duruyor. Bir `Mark` commit edilmeden açıkken:
+  - dokunuşun `FOR KEY SHARE`'i beklemiyor ve dokunuş commit ediyor;
+  - aktivasyonun `UPDATE employees`'i bekliyor: 500 ms `lock_timeout`'la 55P03, `Mark`'ın commit'inden sonra geçiyor.
+
+  Bu, M17-20'nin adlandırılmış bedelidir.
 - **Q92'ye bağlı** (cevaba göre biri silinir). Onaylı bir hastalık günü ve sonradan gelen sayılabilir punch: (a) aynı kişinin sonraki
   hastalık işaretinde limit kapısı o günü saymıyor; (b) sayıyor. Kayıt iki durumda da canlı.
 - **Q93'e bağlı.** Plansız bir Pazar'ın hastalık işareti: (a) limitte sayılıyor; (b) sayılmıyor.
