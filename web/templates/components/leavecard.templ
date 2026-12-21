@@ -86,7 +86,7 @@ templ LeaveCard(v LeaveCardView) {
 						<p class={ "leave-counter", templ.KV("leave-counter--amber", v.Tone == "amber"), templ.KV("leave-counter--red", v.Tone == "red") }>
 							<span class="font-mono text-2xl font-bold text-ink">{ v.Used + " / " + v.Of }</span>
 						</p>
-						<p class="text-sm text-ink/70">{ "Planned or used in " + v.Year }</p>
+						<p class="text-sm text-ink/70">Planned or used this year</p>
 						<p class="font-mono text-sm text-ink">{ v.Remaining }</p>
 					</div>
 				}

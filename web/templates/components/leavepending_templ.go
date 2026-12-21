@@ -60,7 +60,7 @@ func LeavePending(v LeavePendingView) templ.Component {
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section class=\"panel-card min-w-0\" aria-labelledby=\"leave-pending-title\" data-leave-pending><h2 id=\"leave-pending-title\" class=\"font-display text-lg font-bold tracking-tight text-ink\">Leave waiting for approval</h2>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section class=\"panel-card min-w-0\" id=\"leave-pending\" aria-labelledby=\"leave-pending-title\" data-leave-pending><h2 id=\"leave-pending-title\" class=\"font-display text-lg font-bold tracking-tight text-ink\">Leave waiting for approval</h2>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -338,7 +338,7 @@ func LeavePending(v LeavePendingView) templ.Component {
 						return templ_7745c5c3_Err
 					}
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<div class=\"flex flex-wrap items-start gap-3\"><button type=\"submit\" name=\"decision\" value=\"approve\" class=\"btn btn--approve min-h-11 rounded-xl\">Approve selected</button> <details class=\"min-w-0\"><summary class=\"btn btn--quiet min-h-11 cursor-pointer rounded-xl\">Reject…</summary><div class=\"mt-2 flex flex-col gap-2\"><div class=\"field-stack\"><label for=\"leave-reject-reason\" class=\"lbl\">Why (the person's manager sees this)</label> <textarea id=\"leave-reject-reason\" name=\"reason\" maxlength=\"1000\" rows=\"2\" class=\"field-input\"></textarea></div><button type=\"submit\" name=\"decision\" value=\"reject\" class=\"btn btn--reject min-h-11 self-start rounded-xl\">Reject selected</button></div></details></div></form>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<div class=\"flex flex-wrap items-start gap-3\"><button type=\"submit\" name=\"decision\" value=\"approve\" class=\"btn btn--approve min-h-11 rounded-xl\">Approve selected</button> <details class=\"min-w-0\"><summary class=\"btn btn--quiet min-h-11 cursor-pointer rounded-xl\">Reject…</summary><div class=\"mt-2 flex flex-col gap-2\"><div class=\"field-stack\"><label for=\"leave-reject-reason\" class=\"lbl\">Why</label> <textarea id=\"leave-reject-reason\" name=\"reason\" maxlength=\"1000\" rows=\"2\" class=\"field-input\"></textarea></div><button type=\"submit\" name=\"decision\" value=\"reject\" class=\"btn btn--reject min-h-11 self-start rounded-xl\">Reject selected</button></div></details></div></form>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

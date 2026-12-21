@@ -320,7 +320,7 @@ func cardAnnualFixture() leave.AnnualCard {
 // records with their palette status chips and the Punched mark (Q92 (a)), Q77's sentence -- and no allowance control.
 func TestLeaveCard_TheBranchSeesTheCounterAndTheListReadOnly(t *testing.T) {
 	out := renderComponent(t, components.LeaveCard(*annualCardView(cardAnnualFixture(), false, time.Now())))
-	for _, s := range []string{">20 / 22<", "Planned or used in 2027", "2 days remaining", "leave-counter--amber",
+	for _, s := range []string{">20 / 22<", "Planned or used this year", "2 days remaining", "leave-counter--amber",
 		html.EscapeString(leaveRuleFullTime), "leave-chip--approved", "leave-chip--pending", "leave-chip--rejected",
 		">Approved<", ">Pending<", ">Rejected<", "Work Hours", "Confirmed from the plan", "Punched · 1 day", "data-leave-punched"} {
 		if !strings.Contains(out, s) {
@@ -608,5 +608,71 @@ func TestPendingBlock_ADecisionAnswersTheBlock(t *testing.T) {
 	res = b.do(http.MethodPost, leaveDecideHref, url.Values{"decision": {"approve"}, "reason": {"x"}, "record": {pendingRecA.String()}})
 	if res.Code != http.StatusBadRequest || strings.Contains(res.Body.String(), "data-leave-pending") {
 		t.Errorf("CONTROL: a fragment press with a reason: %d", res.Code)
+	}
+}
+
+// TestLeaveCard_ThroughTheCardPage (third eye Y2): the card page with LeaveScreens wired draws the section; a person
+// whose leave the reader may not read (ErrUnknownPerson) gets the card without it; a linked manager on their own card
+// sees the history and no allowance form (ADR 0037).
+func TestLeaveCard_ThroughTheCardPage(t *testing.T) {
+	section := func() *fakeLeaveScreens {
+		c := cardAnnualFixture()
+		c.EmployeeID = cardPersonHome
+		c.HeadOffice = true
+		c.Allowances = []leave.AllowanceRow{{ID: cardAllowanceNew, Days: 22, From: workweek.Date{Year: 2027, Month: 1, Day: 1}, Current: true}}
+		return &fakeLeaveScreens{card: c}
+	}
+	t.Run("the section draws", func(t *testing.T) {
+		f := section()
+		w := newCardWorldWith(t, "owner", cardAllScope, nil, LeaveScreens(f))
+		out := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+		for _, s := range []string{`id="card-annual"`, `action="` + employeeCardAnnualHref + "?", `action="` + employeeCardAnnualDeleteHref + "?", ">20 / 22<"} {
+			if !strings.Contains(out, s) {
+				t.Errorf("the card page lacks %q", s)
+			}
+		}
+		if f.reads != 1 {
+			t.Errorf("the section was read %d time(s), want 1", f.reads)
+		}
+	})
+	t.Run("a person whose leave is not the reader's draws no section", func(t *testing.T) {
+		f := section()
+		f.err = leave.ErrUnknownPerson
+		w := newCardWorldWith(t, "owner", cardAllScope, nil, LeaveScreens(f))
+		res := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil)
+		if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "card-annual") || !strings.Contains(res.Body.String(), "Hana Home") {
+			t.Errorf("%d: the card without its section was not drawn", res.Code)
+		}
+		if strings.Contains(w.log.String(), "could not read the card's annual leave") {
+			t.Errorf("an unreadable person's leave was logged as an error: %s", w.log.String())
+		}
+	})
+	t.Run("a linked manager's own card has no allowance form", func(t *testing.T) {
+		f := section()
+		w := newCardWorldWith(t, "manager", cardAllScope, &cardPersonHome, LeaveScreens(f))
+		out := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+		if !strings.Contains(out, `id="card-annual"`) || !strings.Contains(out, "data-leave-allowance") {
+			t.Fatal("the section is not drawn on the linked manager's own card")
+		}
+		if strings.Contains(out, `action="`+employeeCardAnnualHref) || !strings.Contains(out, "linked to this person") {
+			t.Error("the linked manager is drawn an allowance control on their own card")
+		}
+	})
+}
+
+// TestPendingBlock_ABulkRejectionCarriesItsReason (third eye Y3): a rejection from the block reaches the domain with
+// its reason, trimmed, and the page says what was decided.
+func TestPendingBlock_ABulkRejectionCarriesItsReason(t *testing.T) {
+	writes := &fakeLeave{decided: leave.Decided{Succeeded: []uuid.UUID{pendingRecA, pendingRecB}}}
+	b := scopeGoldenPanelWith(t, "owner", permission.Scope{Mode: permission.ModeAll}, LeaveWrites(writes),
+		LeaveScreens(&fakeLeaveScreens{pending: pendingFixture()}))
+	res := b.do(http.MethodPost, leaveDecideHref, url.Values{"view": {"pending"}, "decision": {"reject"},
+		"reason": {"  The week is short-staffed  "}, "record": {pendingRecA.String(), pendingRecB.String()}})
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "Decided 2 of 2.") {
+		t.Fatalf("the rejection: %d %s", res.Code, res.Body.String())
+	}
+	if len(writes.decides) != 1 || writes.decides[0].Approve || writes.decides[0].Reason != "The week is short-staffed" ||
+		len(writes.decides[0].IDs) != 2 {
+		t.Errorf("the decision: %+v", writes.decides)
 	}
 }

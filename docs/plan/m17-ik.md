@@ -6182,6 +6182,28 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >     `leaveRecordReaders`'a adıyla), `ListPendingLeave` (LIMIT yok; görünüm Go'da, sınır görünümden sonra), `InsertAnnualEntitlement`,
 >     `DeleteAnnualEntitlement` (leave.sql'in tek UPDATE'i: yalnız `deleted_by`; `TestLeaveQueries_CarryTheirOwnTenantPredicate`
 >     onu adıyla ve biçimiyle tanır). Envanter 425 → 429 (M17-17'nin 423 → 425'inin üstüne).
+> 11. **Adlandırılmış bedel (D1):** ADR 0037'nin Go kapısı ile 00144'ün kemeri testte birbirinden ayırt edilemez — ikisi de `ErrOwnRow`'a
+>     eşlenir. `TestEntitlementDB_ALinkedManagersOwnAllowance` kemeri Go kapısını atlayarak ayrıca ölçer; Go kapısının ölçümü ise
+>     kemerin varlığında yalnız sonucu (ret, satır yok) görür, hangisinin reddettiğini değil.
+> 12. **Ret gerekçesi bugün hiçbir okuyucuya gösterilmez** (`leave_steps.reason` yazılır, okunmaz); blok etiketi bu yüzden yalnız
+>     *"Why"*tır. Gerekçeyi kimin göreceği Faz D'nin sorusudur (aşağıdaki devir).
+> 13. Sayacın ipucu kartın metnidir: *"Planned or used this year"* (sayacın yılı bugünün yılıdır).
+
+> **M17-25'ten devir notu (2026-12-21).**
+> - **M17-26 (Faz C kapanışı):**
+>   - Kart golden'ı: çalışan kartı her işletmede yeni bir bölüm taşır (`id="card-annual"`); m1704 ve m1706 golden'ları `LeaveScreens`
+>     bağlanmadan çizilir, bu yüzden bayt-aynı kaldı. Bağlı kartın golden'ı yoktur; bölüm handler testleriyle sınanır
+>     (`TestLeaveCard_ThroughTheCardPage`).
+>   - İki yeni POST rotası: `/admin/employees/card/annual` ve `/annual/delete` (`scopeHeadOffice`, `mountWriting`'in ana grubu, askıda
+>     reddedilir).
+>   - `audit_log`'un `leave.entitlement_added` / `leave.entitlement_deleted` satırları yalnız id taşır (`entitlement_id`, `employee_id`,
+>     sahipte `self_decided`); kapanış taraması bu iki eylemi de kapsar.
+>   - Kart düzeltmesi 6'nın bedeli: bekleyen bloğun cevabı POST'un kendisidir; tarayıcı yenilemesi formu yeniden gönderir (ikinci
+>     karar satır başına sınıf cümlesiyle cevaplanır, iki kez yazılmaz).
+> - **M17-24:** bekleyen izin bloğunun sabit çapası `id="leave-pending"`'dir (inceleme sayfasında, yalnız merkeze ve yalnız bekleyen izin
+>   varken çizilir); bağlantı `/admin/review#leave-pending`.
+> - **Faz D:** reddedilen iznin gerekçesini (`leave_steps.reason`) kim görür — kaydı yazan şube yöneticisi mi, kişi mi, ikisi de mi —
+>   karar ister; bugün hiçbir ekran okumaz.
 
 ## M17-26 — Faz C kapanışı
 
@@ -6295,6 +6317,15 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - Palet ve plana özgü parçalar (başlık, gün başlığı, hücre, varyant, ad kısaltma) handler'da kalır.
 > - Logo/görsel desteği ayrı bir commit'tir.
 > - Latin dışı adların `.notdef` bedeli (M17-18 kart düzeltmesi madde 8) kişi PDF'inde de geçerlidir.
+
+> **Devir notu (2026-12-21, M17-25'ten) — M17-35.**
+> - **Yerleşim:** gün modalı `components.LeaveQuick`'i `leave.QuickLeave`'in görünüm modeliyle (`leaveQuickView`) çizer; bileşenin
+>   `data-leave-result` alanı `hx-target`'tır.
+> - **Kabul kriteri (güvenlik):** rota sınıfı ve kişi kapısı `QuickLeave`'den **önce** gelir; kapsam dışı kişi ile var olmayan kişi aynı
+>   404'ü alır (`DayTypes`'ın `ErrUnknownPerson` / kapalı-ve-boş ayrımı bir varlık kâhini olmamalı).
+> - ⏳ ekran okuyucuda *"(waiting for head office)"* metniyle okunur (görsel işaret `aria-hidden`); bu metin korunur.
+> - **Kilitli hafta:** bugün *"Remove"* her etkin kayıtta çizilir ve yazma yolu reddeder. Haftanın kilidi (M17-31) geldiğinde
+>   `QuickLeave`'e bir `Locked` alanı eklenir ve *"Remove"* kilitli haftada kapalı çizilir.
 
 # Faz E — Fazla mesai (kart listesi; ayrıntı faz başında)
 

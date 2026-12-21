@@ -32,7 +32,7 @@ type LeavePendingRow struct {
 }
 
 templ LeavePending(v LeavePendingView) {
-	<section class="panel-card min-w-0" aria-labelledby="leave-pending-title" data-leave-pending>
+	<section class="panel-card min-w-0" id="leave-pending" aria-labelledby="leave-pending-title" data-leave-pending>
 		<h2 id="leave-pending-title" class="font-display text-lg font-bold tracking-tight text-ink">Leave waiting for approval</h2>
 		if v.Unread {
 			@PanelNotice(ToneWarn, "We could not read the pending leave") {
@@ -84,7 +84,7 @@ templ LeavePending(v LeavePendingView) {
 							<summary class="btn btn--quiet min-h-11 cursor-pointer rounded-xl">Reject…</summary>
 							<div class="mt-2 flex flex-col gap-2">
 								<div class="field-stack">
-									<label for="leave-reject-reason" class="lbl">Why (the person's manager sees this)</label>
+									<label for="leave-reject-reason" class="lbl">Why</label>
 									<textarea id="leave-reject-reason" name="reason" maxlength="1000" rows="2" class="field-input"></textarea>
 								</div>
 								<button type="submit" name="decision" value="reject" class="btn btn--reject min-h-11 self-start rounded-xl">Reject selected</button>

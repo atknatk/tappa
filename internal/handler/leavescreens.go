@@ -113,8 +113,12 @@ func (a *AdminAuth) cardAnnual(r *http.Request, c tenant.Card) *components.Leave
 		a.log.Error("panel: could not read the card's annual leave", "err", err, "employee_id", c.ID)
 		return &components.LeaveCardView{Unread: true}
 	}
+	zone := c.Zone
+	if zone == nil {
+		zone = time.UTC
+	}
 	linked, mayProtected := ownCardOf(id, c)
-	return annualCardView(got, linked && !mayProtected, time.Now().In(c.Zone))
+	return annualCardView(got, linked && !mayProtected, time.Now().In(zone))
 }
 
 // annualCardView words the domain's section. ownLocked: the reader is a linked manager on their own card (ADR 0037):

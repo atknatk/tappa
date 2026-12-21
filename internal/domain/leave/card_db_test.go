@@ -5,6 +5,7 @@ package leave
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -281,5 +282,48 @@ func TestPendingLeaveDB_TheCapComesAfterTheView(t *testing.T) {
 	got, err := w.svc.PendingLeave(context.Background(), w.as(w.owner))
 	if err != nil || got.Total != n || len(got.Records) != MaxBatch {
 		t.Errorf("%v: %d listed of %d, want %d of %d", err, len(got.Records), got.Total, MaxBatch, n)
+	}
+}
+
+// TestQuickLeaveDB_TheRealReader (third eye Y1, security): the quick component's read over real rows -- a
+// branch-written pending record (its id and Pending: the ⏳), an approved one, a day with none, a record outside the
+// reader's view (Active empty, no id) -- and its day types are DayTypes' own, case by case.
+func TestQuickLeaveDB_TheRealReader(t *testing.T) {
+	w := newLeaveWorld(t)
+	ctx := context.Background()
+	w.unit(w.employee, w.venueB, w.day(7))
+	pending := w.record(rec{person: w.employee, code: "annual", from: w.day(0), to: w.day(0), born: "pending", by: w.branchA})
+	approved := w.record(rec{person: w.employee, code: "weekly_off", from: w.day(1), to: w.day(1), born: "approved"})
+	atB := w.record(rec{person: w.employee, code: "weekly_off", from: w.day(8), to: w.day(8), born: "approved"})
+	for _, c := range []struct {
+		name   string
+		reader uuid.UUID
+		day    int
+		code   leaverules.Code
+		id     uuid.UUID
+		status leaverules.Status
+	}{
+		{"a branch-written pending record", w.branchA, 0, leaverules.Annual, pending, leaverules.Pending},
+		{"an approved record", w.branchA, 1, leaverules.WeeklyOff, approved, leaverules.Approved},
+		{"a day with no record", w.branchA, 2, "", uuid.Nil, 0},
+		{"a record outside the reader's view", w.branchA, 8, "", uuid.Nil, 0},
+		{"CONTROL: the same record for head office", w.head, 8, leaverules.WeeklyOff, atB, leaverules.Approved},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := w.svc.QuickLeave(ctx, w.as(c.reader), w.employee, w.day(c.day))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Active != c.code || got.ActiveID != c.id || (c.id != uuid.Nil && got.ActiveStatus != c.status) {
+				t.Errorf("active %q %s %v, want %q %s %v", got.Active, got.ActiveID, got.ActiveStatus, c.code, c.id, c.status)
+			}
+			dt, err := w.svc.DayTypes(ctx, w.as(c.reader), w.employee, w.day(c.day), leaverules.Actual)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.DayTypes, dt) {
+				t.Errorf("the day types differ from DayTypes':\n got %+v\nwant %+v", got.DayTypes, dt)
+			}
+		})
 	}
 }
