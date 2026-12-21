@@ -114,7 +114,7 @@ func TestBulkDB_ACoverPersonsLabelIsNeverRead(t *testing.T) {
 	w := newLeaveWorld(t)
 	p := w.bulkPlan()
 	cover := uuid.New()
-	w.person(cover, &w.venueB, "active", "part_time", nil)
+	w.person(cover, &w.venueB, "active", "full_time", nil) // Weekly Off is a full-time label
 	w.unit(cover, w.venueB, w.base.AddDays(-7*60))
 	w.mustPress(p, w.owner, cover, w.venueA, "", one(w.day(0)), twoToSix)
 	w.mustPress(p, w.owner, cover, w.venueA, "weekly_off", one(w.day(3)))
@@ -152,7 +152,7 @@ func TestBulkDB_ATemplateKeepsTheRestLabels(t *testing.T) {
 	w := newLeaveWorld(t)
 	p := w.bulkPlan()
 	cover := uuid.New()
-	w.person(cover, &w.venueB, "active", "part_time", nil)
+	w.person(cover, &w.venueB, "active", "full_time", nil) // Weekly Off is a full-time label
 	w.unit(cover, w.venueB, w.base.AddDays(-7*60))
 	w.mustPress(p, w.owner, w.employee, w.venueA, "", one(w.day(0)), nineToFive)
 	w.mustPress(p, w.owner, w.employee, w.venueA, "weekly_off", one(w.day(1)))

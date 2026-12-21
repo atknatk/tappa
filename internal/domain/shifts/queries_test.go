@@ -15,7 +15,7 @@ var (
 	shiftWriteVerb    = regexp.MustCompile(`(?i)\b(update|delete|truncate)\b`)
 	// shiftTemplateDeleteShape is the soft deletion's whole SET: deleted_by alone (00142 grants UPDATE on that column
 	// only; its trigger stamps deleted_at).
-	shiftTemplateDeleteShape = regexp.MustCompile(`(?is)^\s*UPDATE\s+shift_templates\s+SET\s+deleted_by\s*=\s*@deleted_by\s+WHERE\s`)
+	shiftTemplateDeleteShape = regexp.MustCompile(`(?is)^\s*(?::[a-z]+\s+)?UPDATE\s+shift_templates\s+SET\s+deleted_by\s*=\s*@deleted_by\s+WHERE\s`)
 )
 
 // shiftTemplateSoftDelete is the one statement of shifts.sql that updates (M17-15).
