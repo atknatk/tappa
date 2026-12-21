@@ -200,7 +200,7 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
     `for b in $(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes); do git ls-tree -r --name-only $b -- db/migrations; done | sort -u | tail -3`.
   - Depo goose'u `-allow-missing` olmadan koşar; yürütme sırası numara sırasıdır.
 - **Q numaraları:** M17'nin soruları `open-questions.md`'de **Q60–Q83**'tür (M17-01, 2026-12-09); *Açık sorular* #N = Q(59+N).
-  **Q84** = #25 (2026-12-10, M17-03 ikinci denetim turu). **Q85–Q88** = #26–#29 (2026-12-20, Faz B planı).
+  **Q84** = #25 (2026-12-10, M17-03 ikinci denetim turu). **Q85–Q88** = #26–#29 (2026-12-20, Faz B planı). **Q89–Q91** = #30–#32 (2026-12-21, Faz C planı).
 
 > **Kart düzeltmesi (2026-12-10, M17-03 uygulaması sırasında).** M17-03'ün migration'ı **`00122_scope_managers_to_locations.sql`**
 > (ölçüm: bütün yerel ve uzak dallarda son dosya `00117`; M16 Faz H **00118–00121**'i ayırmış — kullanılmadı). **Sıra kısıtı:**
@@ -248,6 +248,9 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   → M17-18 → M17-19. Günün etiketi izin kaydında olduğu için (Faz B *Liste düzeltmesi* 1) M17-15, M17-17, M17-18 ve M17-19
   M17-23'ü bekler. Kullanıcı soruları: Q85 (M17-14'ün 409 cümlesi ve M17-17'nin *"başka şubeler"* bloğu), Q86 (M17-16'nın
   renkleri), Q63 (M17-18), Q87 (yazı tipi dosyası, M17-18), Q88 (CLAUDE.md §3 satırları, M17-13/M17-14).
+- **Faz C'nin iç sırası (2026-12-21, Faz C planı):** M17-20 ∥ M17-21 → M17-22 → M17-23 → (Faz B: M17-15 → M17-17 → M17-18 →
+  M17-19) → M17-24 → M17-25 → M17-26. Kullanıcı soruları: Q90 (M17-22'nin doğuş durumu — kart açılır, cevapsız kapanmaz), Q89
+  (tatil kredisinin kapsamı; M17-24'ün metni, M17-38), Q91 (CLAUDE.md satırları; M17-26). Q69, Q70 ve Q77 cevaplandı (2026-12-21).
 - **Talep kartı sorusu** (açık konu 3, §9) M17-33'ten ve parity yayınından (M17-37) önce cevaplanır.
 - **Q13 / işletme silmesi (M16-61):** kişisel veri tablosu (M17-05) silme ve anonimleştirme yollarına girmeden üretime çıkmaz
   (M17-05 kabul kriteri).
@@ -4295,6 +4298,32 @@ vardiya günlüğü.
 
 # Faz C — İzin (kart listesi; ayrıntı faz başında)
 
+> **Ayrıntı yazıldı (2026-12-21).** Kartlar tablonun, *Liste düzeltmesi*'nin ve Faz B'den gelen devir notunun altındadır; tablo
+> kapsamı ve D testlerinin yerini sabitlemeye devam eder, ayrıntıyla çelişirse kart geçerlidir. Bu bölümün `file:line` atıfları
+> **`043593ee`**'ye göredir; yapıcı kendi turunda yeniden okur. Okunan kaynak bölümleri: HR-REF §1.1.8, §1.2.9, §2.6, §3.0–§3.4;
+> PAGES §A.7.1, §B.8.4, §D.9, §D.10 (LR satırları).
+>
+> **Bağlayıcı kullanıcı cevapları (2026-12-21).**
+> - **Q77 (a):** oranlama yok. Yıllık hak yıl sonuna göre çözülür; arayüz metni bu kurala uyar (M17-21, M17-25).
+> - **Q70:** Work Hours grid'inde punch izni geçer ve gün bir inceleme uyarısı taşır; punch da izin kaydı da kalır (M17-22; uyarı
+>   Faz D'de).
+> - **Q69 (a):** resmi tatil haftalık yükümlülükten düşülür. Bu bir işletme ayarıdır ve varsayılanı düşmektir (M17-20, M17-24;
+>   tüketicisi M17-38).
+>
+> **Faz C'nin açtığı sorular:** **Q89** (tatil kredisinin kapsamı; M17-38'i bloklar), **Q90** (şubenin işaretlediği izin merkezin
+> onayını bekler mi; M17-22'nin doğuş durumunu bloklar), **Q91** (Faz C'nin CLAUDE.md satırları; usul). Q76 (şube yöneticisinin
+> iptalinde dört göz) Faz C'ye değmez: o soru punch iptalinindir (M17-29). İzindeki karşılığı iptal değil işaretlemedir, çünkü krediyi
+> işaret verir; o da Q90'dadır.
+>
+> **Migration.** Faz C'nin tek migration'ı M17-20'dedir; aday **`00144`**. Ölçüm (2026-12-21): bütün yerel ve uzak dallarda son dosya
+> `00143`. M17-03'ün sıra kısıtı aynen geçerlidir: goose `-allow-missing`'siz koşar; M17, M16 Faz H'den önce `main`'e girerse Faz H'nin
+> 00118–00121'i 00145+'ya yeniden numaralanır (Faz A kapanış notu, madde 5). Numara kart açılırken yeniden ölçülür. Güvenlik denetimi
+> commit anında ek bir kemer isterse (00143 emsali) sıradaki numara alınır; uygulanmış dosya değişmez.
+>
+> **Faz ADR'si açılmaz** (Faz B *Liste düzeltmesi* 3'ün kuralı). Şema ve kişisel veri kararları ADR 0052'ye tarihli *"M17-20 uygulama
+> notu"* olarak eklenir. İzin tipinin görünürlüğü yeni bir güvenlik sınırı değildir: Ç1'in kapsamını ve K6'nın ops rolü geri alma
+> desenini yeni tablolara uygular.
+
 | Kart | Başlık | Kapsam (tek satır) | Kaynak | D testleri | Mercek |
 |---|---|---|---|---|---|
 | M17-20 | Şema: izin tipleri, izin kayıtları (tek model), yıllık hak, resmi tatiller, İK ayarları | tip sınıfı (ücretli / yarım ücretli / ücretsiz / dinlenme), limit dönemi (takvim yılı / dönem), onay ve ek gereği; kayıt durumları planlı / bekleyen / onaylı / reddedilmiş / iptal (karar ve iptal append-only, ADR 0009 deseni — kart ölçer); tarihli yıllık hak; tatil tenant tablosunda (işletme, tarih, ad, tür); İK parametreleri ayrı tenant tablosunda (`internal/policy` değil — Ç7); **Malta ön ayarı bir Go sabitidir** (tatil listesi ve izin tipi varsayılanları; *"yılı tohumla"* onu işletmenin kendi satırlarına yazar). Global bir ön ayar tablosu dördüncü bir tenant kapsamsız tablo olurdu ve CLAUDE.md §6 bunu yasaklar | HR-REF §1.1.8, §1.2.9, §3.1.1–§3.1.7 | — | iki |
@@ -4304,6 +4333,35 @@ vardiya günlüğü.
 | M17-24 | Resmi tatiller ve İK ayarları ekranı | tatil ekleme, düzenleme ve silme; *"yılı tohumla"* (idempotent, Malta ön ayarı); tatil kredisi ayarı (ADR 0052 açık konu 6); bölen, haftalık izin üst sınırı, eşikler | HR-REF §3.1.5, §3.2.9, §3.4/14 | — | tek |
 | M17-25 | İzin ekranları | çalışan kartında yıllık izin paneli (geçmiş, *"Current"*); şube izin sekmesi; gün modalının izin bileşeni (Faz D'de yerleşir) ve rozetleri — **bağımlılık M17-16** (CLAUDE.md §9 palet istisnası orada yazılır; rozet renkleri ondan önce çizilmez) | HR-REF §3.3.1, §3.3.5, §3.3.6; PAGES §B.8.4 | (LG görünümü) | iki |
 | M17-26 | Faz C kapanışı | büyük testler bir kez, `make check`/`make audit`, güvenlik denetimi | — | — | iki |
+
+> **Liste düzeltmesi (2026-12-21, Faz C planı).** Tablo bu blokla okunur.
+> 1. **Tip sınıfı ve limit dönemi kodun işlevidir, sütun değil.** Tip kümesi kapalı altı koddur (Faz B'den gelen devir notu). Her
+>    kuralın anahtarı koddur (HR-REF §3.1.1, §3.4/6).
+>    - Sınıf: `annual`, `sick`, `maternity` → ücretli; `unpaid` → ücretsiz; `weekly_off`, `day_off` → dinlenme.
+>    - Limit dönemi: `sick` takvim yılı, `maternity` dönem; ötekiler sınırsız.
+>    - *Yarım ücretli* bir tip sınıfı değildir; `sick`'in türetilen kademesidir (HR-REF §3.2.3, §3.2.7).
+>    - İşletme sınıfı ve dönemi değiştiremez. Değiştirebildiği yalnız sayılardır: tam ve yarım ücretli gün sayısı, onay gereği, tipin
+>      açık olması. Bunlar Ç7'nin *"parametre"*sidir.
+> 2. **Kaynağın öteki beş tipi yoktur** (paternity, marriage, bereavement, special parental bereavement, other); kaynakta da arayüzleri
+>    yoktur (HR-REF §3.1.1). Şunlar da yoktur:
+>    - ek (attachment): dosya yükleme altyapısı yok ve altı tipin hiçbiri ek istemez;
+>    - saat defteri (`LeaveBalance`) ve yıl sonu devri (ADR 0052 §3);
+>    - kaydın `totalHours`'u: bir izin gününün değeri tek yerden, kontrattan hesaplanır (HR-REF §3.4/7, M17-09);
+>    - kaydın serbest metin `reason`'ı: tek serbest metin ret gerekçesidir.
+> 3. **Shifts'in planlama bütçesi planlı + bekleyen + onaylı ücretli günleri kullanır**, tablodaki *"planlı + onaylı"* değil. Bekleyen
+>    bir kayıt, onaya gönderilmiş planlı bir etiket olabilir; bütçeden düşmesi plan grid'inde o günü izinsiz gösterirdi. *"Yalnız onaylı
+>    kredi verir"* kuralı (Ç4) Work Hours'un ve fazla mesainindir; plan bir planlama görünümüdür.
+> 4. **Hücre önceliği değişir** (M17-16'ya düzeltme; M17-23'te yapılır). Etiket kişinindir, dilim birimin. Bir birimin hücresinde
+>    **kendi dilimi** etiketten önce gelir; etiket ancak o birimin o gün dilimi yoksa rozet olarak çizilir. Aksi hâlde SH-16'nın *Weekly
+>    Off* biçiminde B'nin hücresi A'nın etiketiyle örtülürdü.
+> 5. **Gerçek iznin arayüzü Faz D'dedir.** Work Hours'un gün modalı (M17-35) henüz yoktur. Bu yüzden hızlı izin bileşeni M17-25'te
+>    kurulur ve şablon testiyle sınanır; yerleşimi M17-35'tedir. Faz C sonunda gerçek izin (Work Hours kökenli) servis ve uç düzeyinde
+>    vardır ve testlidir; planlı izin Shifts'ten yazılır.
+> 6. **Yürütme sırası:** M17-20 ∥ M17-21 → M17-22 → M17-23 → (Faz B: M17-15 → M17-17 → M17-18 → M17-19) → M17-24 → M17-25 → M17-26.
+>    - M17-21 saftır ve M17-20 ile paralel yazılır (M17-12 / M17-13 emsali).
+>    - M17-22 Q90'ı bekler; blok yalnız doğuş durumu fonksiyonudur, kartın geri kalanı yazılabilir ama kart cevapsız kapanmaz.
+>    - M17-24 ve M17-25 Faz B kapanışından sonra yürür. M17-24 yalnız M17-20'yi ve M17-21'in Malta ön ayarını ister; M17-25 M17-22'yi,
+>      M17-23'ü ve M17-16'nın palet istisnasını ister.
 
 > **Devir notu (2026-12-20, Faz B planından) — M17-20, M17-21, M17-22, M17-23.** Günün altı etiketi (Weekly Off, Day Off, Annual,
 > Unpaid, Sick, Maternity) vardiya tablosunda değil, izin kaydındadır (Faz B *Liste düzeltmesi* 1). Sonuçları:
@@ -4316,6 +4374,976 @@ vardiya günlüğü.
 >   biçimi burada). Kilitli haftanın etiketi de reddedilir. Plan etiketinin `shift_log`'da çocuk satırı yoktur (`shift_id`
 >   satıra bağlıdır); iz izin kaydının kendi geçmişindedir — M17-23 günlük görünümünün etiketi nasıl göstereceğini seçer.
 > - M17-16 etiket hücresini tüketici tarafı bir okuyucu arayüzünden çizer; M17-23 o arayüzü bağlar.
+
+## M17-20 — Şema: izin tipleri, izin kayıtları (tek model), yıllık hak, resmi tatiller, İK ayarları
+
+- **Bağımlılık:** M17-05 (istihdam tipi ve penceresi), M17-08 (tarihli birim), M17-12 (`shift_log`, `tappa_local_day_start`, plan kilidi
+  kemeri), M17-49 (`employees.admin_user_id` bağı). M17-21 ile paralel yazılabilir.
+- **Kırmızı çizgi:** §4.3 deseni (append-only kayıt ve geçişler; `transactions`'a dokunulmaz), §4.5, §6 (beşli, `arwd` kuralı, aktör
+  sütunu, zaman sütunu), §7 (yeni bir kişisel veri sınıfı). §4.6'ya değmez: tap yolu bu tablolara girmez ve hiçbir izin kilidini beklemez.
+- **Araç:** agent `tappa-db-migrator` · **Mercek: iki**
+- **Commit:** `feat(db): record leave in one model`
+
+**Amaç.** İznin tek modelini (Ç4) ve onun parametrelerini (Ç7) saklamak:
+- kişinin bir ya da birkaç günlük izin kaydı ve kaydın yaşam döngüsü (planlı → bekleyen → onaylı; reddedilmiş; iptal), ADR 0009'un
+  deseniyle;
+- işletmenin altı izin tipinin sayıları;
+- kişinin tarihli yıllık izin hakkı (HR-REF §1.1.8);
+- işletmenin resmi tatilleri (HR-REF §3.1.5);
+- işletmenin İK ayarları: bölen, haftalık izin üst sınırı, yıllık varsayılan, rozet eşiği, tatil kredisi.
+
+Saf kurallar M17-21'in, yazma yolu M17-22'nin, plan bağı M17-23'ün, ekranlar M17-24 ve M17-25'in işidir. Bu kart şemayı, kemerleri,
+canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
+
+**Kart seçimleri.** Önerilen seçenek uygulandı (kullanıcının kuralı); gerekçe ve bedel her birinde.
+1. **Kayıt da geçişleri de append-only'dir; güncel durum okumada türetilir** (`leave_records` + `leave_steps`).
+   - Seçenekler: (a) kayıtta değişen bir `status` sütunu (sütun UPDATE'i, ileri yönlü geçiş tetikleyicisi ve bir geçmiş tablosu);
+     (b) append-only kayıt + append-only geçiş satırları (ADR 0009: `UNIQUE` + REVOKE + `tappa_forbid_mutation`). **Seçilen: (b).**
+   - Gerekçe: ADR 0052 §5.3 izin kararlarını ADR 0009'un deseniyle geri alınamaz kılar; tablonun satırı da *"karar ve iptal
+     append-only — kart ölçer"* der. Bir karar ya da iptal bir satırdır ve hiçbir rol onu değiştiremez. Desen `transaction_reviews`
+     (00005) ve `shift_log`'unkidir (00142).
+   - Bedel:
+     - her okuyucu güncel durumu geçişlerden kurar (tek okuma biçimi ve tarama testi; M17-12'nin anti-join emsali);
+     - *"kişinin bir gününde tek canlı kayıt"* bir dışlama kısıtıyla ifade edilemez, çünkü canlılık satırın üstünde durmaz. Kural
+       kişi kilidi ve commit anı kemeriyle tutulur (seçim 4).
+   - (a)'nın dışlama kısıtı (`btree_gist` 00123'ten beri var) yarışa karşı daha güçlüdür. Seçilmedi: durum sütununun UPDATE'i kararı
+     değişebilir bir hücre yapar ve ADR 0009'un *"ikinci karar var olamaz"*ı bir tetikleyicinin doğruluğuna kalırdı.
+2. **Geçiş kümesi.**
+   - Doğuş durumu `planned` | `pending` | `approved`.
+   - Geçişler: `submitted` (planned → pending); `approved` (planned ya da pending → approved); `rejected` (pending → rejected, gerekçe
+     zorunlu); `cancelled` (planned, pending ya da approved → cancelled).
+   - Her geçiş kayıt başına en çok bir kez yazılır (`UNIQUE (tenant_id, record_id, step)`). `rejected` ve `cancelled` son durumdur.
+   - Kaynağın *"yalnız bekleyen kayıt düzenlenir"*i (HR-REF §3.2.5) yoktur: düzenleme = iptal + yeni kayıt (adlandırılmış).
+   - Onaylı kayıt geri alınmaz; iptal onu kapatır. ADR 0009'un *"telafi yolu yok"* sonucunun izindeki karşılığı iptaldir, ikinci bir
+     karar satırı değil.
+3. **Planlı kayıt yalnız plandan doğar ve tek günlüktür.**
+   - `origin` = `shift_plan` | `work_hours`. Faz F `api`'yi ekleyebilir; o gün CHECK genişler (M17-45).
+   - Dört eşdeğerlik CHECK'tir: `origin = 'shift_plan'` ⇔ doğuş `planned` ⇔ birim çifti ve `plan_entry_id` dolu ⇔ `start_date =
+     end_date`.
+   - Plan kökenli kaydın birimi onu yazan birimdir, yani hücrenin sahibi (HR-REF §2.12/2). `plan_entry_id` onu yazan `shift_log`
+     ebeveynidir; M17-23'ün günlük görünümü buradan okur. Böylece `shift_log`'a yeni bir çocuk türü gerekmez (00142 uygulanmıştır ve
+     değişmez).
+   - Work Hours kökenli kayıt bir aralık taşıyabilir: `start_date ≤ end_date`, en çok 366 gün. Panel tek gün yazar (HR-REF §3.1.2);
+     aralık Faz F ve testler içindir (HR-REF §3.4/10: gün sayılır, kayıt değil).
+4. **"Kişinin bir gününde tek canlı kayıt" iki katmanda tutulur.**
+   - **Kural Go'dadır** (M17-22, M17-23). Her izin yazması kişinin **izin kilidini** alır:
+     `pg_advisory_xact_lock(hashtextextended('leave:' || tenant || ':' || employee, 0))`. Çakışmayı kilit altında okur.
+     - Ad alanı dokunuşun öneksiz kişi kilidinden (`db/queries/transactions.sql:233`) ve `'shift-plan:'`'dan ayrıdır.
+     - Plan yazması ikisini de alır; sıra `'shift-plan:'` → `'leave:'`. M17-31'in birim kilidi gelince ikisinden önce o alınır.
+   - **Kemer:** `leave_records`'ta `DEFERRABLE INITIALLY DEFERRED` bir kısıt tetikleyicisi commit anında aynı kilidi alır. Kişinin bu
+     kayıtla örtüşen başka bir canlı kaydı varsa reddeder: SQLSTATE `TL001`, kısıt adı `leave_one_live_record_a_day` (`TS001` emsali).
+   - **Adlandırılmış sınır:** kemer READ COMMITTED'da tutar. REPEATABLE READ'de anlık görüntü kilitten önce alınır ve kemer eşzamanlı
+     yazmayı göremez (M17-05'in ölçümü, Q78). Uygulamanın her işlemi READ COMMITTED'dır (`WithTenant`). Garanti Go'nun kilididir;
+     kemer kilidi atlayan bir yazarı yakalar.
+5. **Durum makinesi kemeri.** `leave_steps`'te bir BEFORE INSERT tetikleyicisi:
+   - önce kişinin izin kilidini alır (kişiyi kaydın satırından okur);
+   - sonra kaydın doğuşunu ve önceki geçişlerini okur ve yeni geçişi seçim 2'nin tablosuna karşı sınar; uymayan geçiş `TL002`;
+   - `NEW`'i değiştirmez. Satırı AFTER kemerleri (aktör, plan kilidi, plan bağı) saklandığı hâliyle okur (M17-12'nin kart düzeltmesi).
+6. **Öz-karar kemeri** (ADR 0037; ADR 0052 §5.3 madde 6, *"izin kararı"*).
+   - **Reddedilen:** kişinin `employees.admin_user_id`'si yazanın kendisiyse ve yazanın rolü `owner` değilse her **gerçek** izin
+     yazması:
+     - `leave_records`'ta `planned` olmayan doğuş;
+     - `leave_steps`'te `submitted`, `approved`, `rejected` ve planlı olmayan bir kaydın `cancelled`'ı;
+     - `annual_leave_entitlements`'ta INSERT ve `deleted_by` yazması.
+
+     SQLSTATE 42501, kısıt adı `leave_not_on_own_row`.
+   - **Serbest:** bağlı yöneticinin **kendi planlı etiketi** ve planlı bir kaydın iptali. Gerekçe M17-14'ün öz-plan seçimidir: plan
+     brüttür ve kredi vermez (Ç4). Kendi planlı iznini onaylamak ya da gerçek izin girmek ise kararın ve saatin kendisidir.
+   - Sahip geçer; `self_decided` damgası audit `detail`'indedir (M17-22).
+   - Biçim 00132'nin `employees_belt_the_own_card` ve 00133'ün `tappa_check_transaction_review` kemerlerinindir: bağ, tetikleyicinin
+     içinde kişinin `employees.admin_user_id`'sinden okunur ve yazanın rolü `admin_users`'tan okunur (ölçüldü `043593ee`).
+   - Yıllık hak, ADR 0037 notunun 7. maddesindeki kart alanları listesinde yoktu. Kemere alınması bir **türetmedir**: gerekçesi madde
+     7'ninkiyle aynıdır (yıllık sayacı, dolayısıyla kapıları değiştirir). Kullanıcıya ayrıca sorulmadı.
+7. **Kemerler yalnız `tappa_app` oturumunu bağlar; append-only her rolü bağlar** (M17-12'nin seçim 6'sı aynen).
+   - Aktör kemeri 00127 ve 00142'nin biçimidir: AFTER INSERT, `RETURN NULL`; satırın yazarı `tappa.admin_actor` değilse 42501.
+   - Gerekçe aynıdır: seed ve Faz D/E fikstürleri sahip olarak yazar; sahip aktör işaretini kuramaz (R5d).
+8. **Plan kökenli satırlar plan kilidine bağlıdır.**
+   - `origin = 'shift_plan'` kaydı ve `plan_entry_id`'li `cancelled` geçişi, günün haftası kilitliyse reddedilir.
+   - İki ölçü baştan birlikte gelir (00142 ve 00143'ün dersi): INSERT anında bir AFTER satır tetikleyicisi ve commit anında ertelenmiş
+     bir kısıt tetikleyicisi.
+   - Kilit anı `tappa_local_day_start`'tır. SQLSTATE `TS001`, kısıt adı `shift_plan_week_is_open`; M17-23 aynı hatayı `ErrWeekLocked`'a
+     çevirir.
+   - Work Hours kökenli yazmalar plan kilidine girmez, çünkü gerçek izin geçmiş günlere de yazılır. Onların kilidi Work Hours'un hafta
+     kilididir (M17-31, Faz D).
+9. **Tip ve ayar satırları işletmenindir; Malta ön ayarı bir Go sabitidir.**
+   - Global bir ön ayar tablosu yoktur: dördüncü bir tenant kapsamsız tablo olurdu ve CLAUDE.md §6 bunu yasaklar. Ön ayar
+     `leaverules`'ın sabitidir (M17-21).
+   - Satırların yazarı bir **materialiser**'dır. İşletmenin ilk izin yazmasında ya da İK ayarları ekranındaki ilk kayıtta (hangisi önce
+     gelirse) altı tip satırı ve ayar satırı ön ayardan, aynı işlemde `INSERT … ON CONFLICT DO NOTHING` ile yazılır. Emsal ADR 0045
+     Bedel 10'un materialiser'ıdır.
+   - Satır yoksa okuyucu ön ayarı döndürür. Satırın yokluğu bir yetki değil, bir değerdir.
+   - DB sütunlarının varsayılanı yoktur: değerin tek kaynağı Go'dur, iki kopya olmaz.
+   - Bedel: ilk izin yazmasından önce ön ayar bir sürümde değişirse işletmenin ekranındaki sayı değişir; o ana dek o sayıyla verilmiş bir
+     karar yoktur. İlk yazmadan sonra sayılar işletmenin satırlarındadır ve ön ayar değişikliği onlara ulaşmaz. Bir test ön ayarın her
+     değerini sabitler; değiştirmek bir ürün kararıdır.
+10. **Tatil ve ayar yapılandırmadır, kanıt değil.**
+    - Tatil satırı yumuşak silinir; adı, türü ve `paid`'i düzenlenebilir; tarihi değişmez (silinir ve yeniden eklenir). İz
+      `audit_log`'dadır (M17-24).
+    - Ayarlar tarihsizdir. Bedel: bölen ya da bir tatil değişince kilitli olmayan geçmiş haftaların rakamı da değişir (Shifts'in PA'sı
+      bugün, M17-38'in tatil kredisi Faz E'de). Kilitli haftaları Faz D'nin görüntüsü korur (Ç5). Ekran bunu uyarır (M17-24).
+
+**Kapsam.**
+- **Migration.**
+  - Tek dosya, aday `00144_record_leave_in_one_model.sql`; numara açılışta ölçülür.
+  - İlk ifadesi `SET LOCAL lock_timeout = '1s'`'dir.
+  - Yeni tablolar sıcak değildir. Bileşik anahtarlar ebeveynlerine (`employees`, `locations`, `departments`, `admin_users`, `tenants`,
+    `shift_log`) commit'e dek SHARE ROW EXCLUSIVE alır (M17-08'in ölçümü); geri doldurma olmadığı için süre kısadır.
+  - Up'ın bekçileri 00127 ve 00142'deki gibidir: tablolar zaten varsa ya da bir rol veya veritabanı varsayılanı aktör işaretini
+    adlandırıyorsa reddeder.
+- **`leave_records`** (append-only). Bir satır, kişinin bir ya da birkaç günlük iznidir.
+  - Sütunlar: `id`, `tenant_id`, `employee_id`, `type_code`, `start_date`, `end_date`, `born_status`, `origin`, `location_id`,
+    `department_id`, `plan_entry_id`, `created_by uuid NOT NULL`, `created_at timestamptz DEFAULT clock_timestamp()`.
+  - CHECK'ler:
+    - `type_code` kapalı altı koddan biridir;
+    - iki tarih `isfinite`'tir; `end_date >= start_date`; `end_date - start_date <= 365`;
+    - `born_status` ve `origin` kapalı kümelerdir;
+    - seçim 3'ün dört eşdeğerliği;
+    - `department_id IS NULL OR location_id IS NOT NULL`.
+  - Bileşik FK'ler (`(…, tenant_id)`, `ON DELETE RESTRICT`): çalışana, lokasyona, departmana (MATCH SIMPLE), `shift_log`'a
+    (`plan_entry_id`) ve `admin_users`'a (`created_by`).
+  - İndeksler:
+    - `(tenant_id, employee_id, start_date)`: kişinin aralığı (çakışma, sayaçlar, kademeler);
+    - `(tenant_id, plan_entry_id)`: plan günlüğü;
+    - anahtarların başvuran yanı (00143'ün dersi): lokasyon, departman, yazar.
+  - `tappa_app`: SELECT (her sütun), INSERT (`id` ve `created_at` hariç). UPDATE ve DELETE yok.
+- **`leave_steps`** (append-only). Bir satır, kaydın bir geçişidir.
+  - Sütunlar: `id`, `tenant_id`, `record_id`, `step`, `reason text`, `plan_entry_id`, `created_by NOT NULL`, `created_at`.
+  - CHECK'ler:
+    - `step` kapalı dörtlüdür;
+    - `(reason IS NOT NULL) = (step = 'rejected')`; gerekçe 1–1000 karakter ve kırpılmıştır (HR-REF §3.2.5);
+    - `plan_entry_id IS NULL OR step = 'cancelled'`.
+  - `UNIQUE (tenant_id, record_id, step)`.
+  - Bileşik FK'ler (RESTRICT): kayda, `shift_log`'a, `admin_users`'a.
+  - İndeksler: `(tenant_id, record_id)` tekilin önü; `(tenant_id, plan_entry_id)`; yazar.
+  - `tappa_app`: SELECT, INSERT (`id` ve `created_at` hariç).
+- **Plan bağı kemeri** (`leave_records` ve `leave_steps`; AFTER INSERT, `WHEN (NEW.plan_entry_id IS NOT NULL)`). M17-12'nin çocuk
+  kemerinin emsalidir. Denetlenenler:
+  - adlandırılan `shift_log` satırı bir ebeveyn türüdür (`replace_days`, `copy_week`, `apply_template`);
+  - aynı tenant'tadır ve aynı yazarındır;
+  - ebeveynin birimi kaydın birimidir. Geçişte bu, kaydın birimi demektir: bir birimin plan yazması yalnız **kendi** etiketini
+    kaldırır (HR-REF §2.12/2).
+- **`leave_types`** (yapılandırma; işletme başına altı satır).
+  - Sütunlar: `tenant_id`, `code`, `requires_approval boolean NOT NULL`, `active boolean NOT NULL`, `full_pay_days smallint`,
+    `half_pay_days smallint`. PK `(tenant_id, code)`.
+  - CHECK'ler: `code` kapalı altıdır; `(full_pay_days IS NOT NULL AND half_pay_days IS NOT NULL) = (code IN ('sick', 'maternity'))`;
+    iki sayı 0–366.
+  - `tappa_app`: SELECT; INSERT (materialiser); `UPDATE (requires_approval, active, full_pay_days, half_pay_days)`. DELETE yok.
+- **`hr_settings`** (işletme başına tek satır).
+  - Sütunlar: `tenant_id` (PK), `leave_divisor smallint` (1–7), `weekly_off_cap smallint` (0–7), `annual_default_days smallint`
+    (0–366), `badge_amber_days smallint` (0–366), `holiday_credit boolean`. Hepsi `NOT NULL` ve varsayılansızdır (seçim 9).
+  - `tappa_app`: SELECT; INSERT; `UPDATE` beş değer sütununda. DELETE yok.
+- **`annual_leave_entitlements`** (HR-REF §1.1.8, §3.1.4).
+  - Sütunlar: `id`, `tenant_id`, `employee_id`, `days smallint` (0–366), `effective_from date` (`isfinite`), `created_by NOT NULL`,
+    `created_at`, `deleted_by`, `deleted_at`.
+  - `CHECK ((deleted_by IS NULL) = (deleted_at IS NULL))`. `deleted_at`'in tek yazarı bir tetikleyicidir; başka her UPDATE ve ikinci
+    bir silme reddedilir (`shift_templates`'in emsali, M17-12 seçim 7).
+  - İndeks `(tenant_id, employee_id, effective_from)` (kaynağın önerisi); yazar ve silen.
+  - `tappa_app`: SELECT; INSERT (`id`, `created_at`, `deleted_*` hariç); `UPDATE (deleted_by)`. DELETE yok.
+- **`public_holidays`** (HR-REF §3.1.5).
+  - Sütunlar: `id`, `tenant_id`, `holiday_date date` (`isfinite`), `name` (1–100 karakter, kırpılmış), `kind`, `paid boolean NOT
+    NULL`, `created_by NOT NULL`, `created_at`, `deleted_by`, `deleted_at`.
+  - `kind` ∈ `national` | `religious` | `public` | `in_lieu`; yalnız görüntü içindir, hiçbir kural okumaz. `paid` tatilin tatil
+    kredisine girip girmediğidir (M17-38).
+  - Tekil indeks `(tenant_id, holiday_date) WHERE deleted_at IS NULL`. Ülke sütunu yoktur: tablo işletmenindir.
+  - Bir tetikleyici `holiday_date`'in, `tenant_id`'nin ve `created_*`'ın değişmesini reddeder; `deleted_at`'i yalnız o yazar.
+  - `tappa_app`: SELECT; INSERT; `UPDATE (name, kind, paid, deleted_by)`. DELETE yok.
+- **Altı tablonun ortakları.**
+  - §6 beşlisi: `tenant_id`; ENABLE ve FORCE RLS; `NULLIF(current_setting('app.tenant_id', true), '')::uuid` politikası; `tenant_id`
+    önde indeks; `REVOKE ALL … FROM tappa_app` ve açık sütun GRANT'leri.
+  - Her yeni fonksiyonda `REVOKE ALL ON FUNCTION … FROM PUBLIC`; tetikleyici fonksiyonlarında `EXECUTE` yalnız sahipte.
+  - Migration anında RLS'i ve etkin yetkileri geri okuyan öz denetim (00123, 00127 ve 00143'ün biçimi; 55000).
+- **Append-only aile** (`leave_records`, `leave_steps`).
+  - `tappa_forbid_mutation` satır tetikleyicisi (UPDATE ve DELETE, her rol) ve `*_no_truncate`.
+  - İki tablo üç listeye girer: `internal/db/appendonly_truncate_test.go`'daki `truncateTargets` (`leave_records` CASCADE ile, çünkü
+    `leave_steps` onun FK çocuğudur), `scripts/redline-check.sh`'deki `APPEND_ONLY` ve `scripts/pg-restore-verify.sh`'deki
+    `trunc_tables` (on altıncı ve on yedinci tablo).
+  - `test/fixtures/restore-chain.sql` iki satır ekler (M17-08 emsali).
+- **Aktör kemeri:** `leave_records`, `leave_steps`, `annual_leave_entitlements` (`created_by`; silmede `deleted_by`), `public_holidays`
+  (aynı ikisi). Tip ve ayar satırlarının aktör sütunu yoktur; izleri `audit_log`'dadır (M17-24).
+- **Canlı kaydın tek biçimi.**
+  - İzin okuyan her sqlc sorgusu canlılığı aynı ifadeyle kurar: kaydın `rejected` ya da `cancelled` geçişi yoktur (anti-join). Güncel
+    durum doğuş ile `submitted` ve `approved` geçişlerinden türetilir.
+  - Bu kart okuyucu yazmaz (ilki M17-22'de), ama biçimi bir tarama testine bağlar: `db/queries`'de `leave_records`'u FROM ya da JOIN'de
+    anan her ifade ya canlılık biçimini taşır ya da yazar/geçmiş listesinde adıyla durur (M17-12 emsali).
+- **Silme reddi.** Bir izin kaydının adlandırdığı lokasyon ve departman silinemez (RESTRICT). Silme yolları M17-08 ve M17-12'nin
+  desenine kendi hatası ve cümlesiyle eklenir; 500 dönmez. Öneri panel sözcükleri `venue-in-leave` / `department-in-leave`.
+- **Kişisel veri — izin tipinin görünürlüğü** (kart kararı; ADR 0052 K6'nın genişlemesi, *"M17-20 uygulama notu"*na yazılır).
+  - **Sınıf.** Kişinin izin tipi, özellikle hastalık ve doğum, sağlık verisine yakındır (GDPR md. 9'un sınırı). Ret gerekçesi serbest
+    metindir. Yıllık hak, tatil ve ayarlar sağlık verisi değildir.
+  - **Kim neyi görür.**
+
+    | Okuyan | Görür |
+    |---|---|
+    | Sahip, merkez (`all`) | işletmenin her kişisinin her tipini, ret gerekçeleri dahil |
+    | Şube yöneticisi | yalnız **tam görünümündeki** kişilerin her tipini. Tam görünüm: o günün haftasının Pazartesi'sindeki ev biriminin lokasyonu kapsamdadır. Planlama ve işaretleme bunu ister; kaynakta da iki uygulama aynıdır (HR-REF §3.3.1) |
+    | Sınırlı görünüm (başka şubenin ziyaretçisi, kapak araması) | hiçbir tipi ve hiçbir kaydı; kişinin id'si okuyucuya gitmez (M17-16'nın emsali, `TestGridDB_ALimitedVisitorCarriesNoLabelAndNoContract`) |
+    | Çalışan kartı | yalnız **yıllık** izin listesini ve sayacını (HR-REF §3.3.6). Hastalık ve doğum günleri kartta liste olarak çizilmez; sayaçları yalnız gün düzenleyicilerinin rozetlerindedir |
+    | Plan günlüğü | etiket satırının tipini yalnız kişi okuyanın tam görünümündeyse; değilse *"Day label changed"* (M17-23) |
+    | Çalışanın kendisi | M17'de yüzey yok (Q72) |
+    | Operatör (`op_*`), holding (`holding_*`), `/v1`, akış, sandbox, tap yolu | hiçbir şeyi. Tablolar bu yolların sorgularında geçmez; kapalı liste taraması `TestPersonalDetails_EveryNamingIsOnTheClosedList`'in biçimidir. `/v1`'in izni Faz F'dedir (M17-45) |
+    | Ops insan rolleri (`tappa_readonly`, `tappa_readwrite`) | hiçbir şeyi: `leave_records` ve `leave_steps`'ten aynı migration'da geri alınırlar (ADR 0051'in her rolü ayrı sınayan `DO` bloğu; 00123'ün biçimi, rol üyeliği üzerinden de). `scoped-access.sql`'e kalıcı istisna o daldadır; değişiklik ve üretim ölçümü kullanıcıdadır (M17-05, Q84 emsali). Bedel: ops bir izin sorununu panelden okur |
+    | Dışa aktarım (PDF, XLSX; M17-18, M17-36) | yalnız etiketin adını; gerekçeyi asla |
+
+  - **Log kuralı** (CLAUDE.md §7'ye eklenecek; metin Q91'dedir).
+    - Ret gerekçesi hiçbir log'a, hata mesajına ve `audit_log` `detail`'ine girmez.
+    - Log satırı ve audit `detail`'i kişinin izin **tipini** taşımaz; yalnız kayıt kimliğini, geçişin adını ve kapalı hata sınıfını
+      taşır. Gerekçe: `audit_log` ops rollerine açıktır; tip oraya düşerse iki tablonun geri alınması boşa çıkar.
+    - Kullanıcıya dönen cümle tipi adlandırabilir (*"Sick Leave limit reached …"*, okuyanın kendi ekranı), ama o cümle loglanmaz.
+      Hatalar sentinel değerlerdir ve girdiyi yankılamaz.
+  - **Sevk kapısı.** İki tablo kişisel veri tablosudur. İşletme silmesi ve anonimleştirme (M16-61, Q13) onları kapsamadan üretime
+    çıkmaz; M17-05'in kapısına eklenir.
+- **Holding.** İzin işletme içidir. Eş tenant'ın kişisine izin yazılamaz (bileşik FK'ler aynı tenant'ı zorlar) ve eş mekân izni
+  görmez. ADR 0027'ye dokunulmaz.
+- **`Down`.**
+  - Koşucu süper kullanıcı ya da BYPASSRLS değilse en başta 42501 (00082 ve 00127'nin bekçisi).
+  - Altı tablodan birinde satır varsa 55000.
+  - Değilse tabloları ve fonksiyonları düşürür; kilitleri önce, tek bir LOCK ifadesiyle alır.
+  - Yürüyüş testleri M17-12'nin listesine eklenir: `unitSetAsideSQL` deseni, operatör yürüyüşünün `opAtVersionSkips`'i ve
+    `laterDownLocks`.
+- **`probeLockTimeout`.** Faz C altı tenant tablosu ekler. `TRUNCATE tenants CASCADE` kapanışının ilişki sayısı 66'yı geçerse sabit
+  kırılır (`m17-devir.md` §5). M17-12'nin tahmini 00142'den sonra ~54'tü; 00144'ten sonra ~60 beklenir (tahmin, ölçü değil). Kart sayıyı
+  CI'da ölçer: `t.Logf` `-v`'siz basılmaz, bu yüzden sayı testin hata mesajına ya da kendi sınır denetimine yazılır. 60'ı aşıyorsa
+  `m17-devir.md` §5'in backlog maddesi bu kartta uygulanır: sabit ilişki sayısından türetilir.
+- **ADR 0052'ye** *"M17-20 uygulama notu"*: tek model şeması, seçimler 1–10, görünürlük tablosu, log kuralı.
+
+**Dokunulan dosyalar ve tablolar.**
+- `db/migrations/<yeni>_record_leave_in_one_model.sql`
+- `internal/db/`: yeni test dosyası; ayrıca `privcatalog_test.go`, `appendonly_truncate_test.go`, `m11schema_test.go`,
+  `operatorplaques_test.go`, `adminidentity_test.go`, `identitypassword_test.go`
+- `cmd/tappa/scriptguards_test.go`
+- `scripts/redline-check.sh`, `scripts/pg-restore-verify.sh`, `test/fixtures/restore-chain.sql`
+- silme cümlesi: `internal/domain/tenant/venue.go`, `internal/handler/locationactions.go`
+- `docs/adr/0052-ik-modulu.md`, `deploy/README.md` (kilit ölçümü; ops rolü istisnası bekleyen adım olarak)
+
+**Kabul kriterleri.**
+- **Beşli ve yetkiler.**
+  - Altı tablo §6 beşlisiyle doğdu; filtresiz RLS izolasyon testi altısında da var.
+  - `tappa_app`'in etkin yetkileri yukarıdaki listelerle birebir (katalog testi). `privCatalogAllowed` satır satır,
+    `TAPPA_PRIVCATALOG_DUMP=1` dökümünden yazıldı.
+- **Ops rolleri.** Rol varken `tappa_readonly` ve `tappa_readwrite`'ın iki izin tablosunda hiçbir yetkisi yok, bir rol üyeliği üzerinden
+  de; rol yokken blok bir şey yapmıyor.
+- **Append-only.** İki tabloda UPDATE, DELETE ve TRUNCATE (CASCADE dahil) her rolde, sahip dahil, reddediliyor.
+  `TestAppendOnlyTablesAreNamedByBothScripts` yeşil.
+- **CHECK'ler** negatif vakalarla ölçüldü ve her birinin pozitif kontrolü var:
+  - kapalı küme dışı tip kodu; ters aralık; 367 günlük aralık; sonsuz tarih;
+  - iki günlük plan kaydı; birimsiz plan kaydı; `work_hours` kökenli `planned` kayıt;
+  - gerekçesiz ret; gerekçeli onay; 1001 karakterli ve boşlukla başlayan gerekçe;
+  - sınırlı tipte NULL gün sayısı, sınırsız tipte dolu gün sayısı;
+  - 101 karakterli tatil adı.
+- **Durum makinesi.** Her izinli geçiş kabul ediliyor. İzinsiz geçişler `TL002` alıyor: `rejected`'tan sonra `approved`, `approved`'dan
+  sonra `submitted`, `cancelled`'dan sonra her şey, `planned` kayda `rejected`. Aynı geçişin ikincisi 23505.
+- **Tek canlı kayıt.**
+  - Kilidi atlayan iki işlem aynı günü yazınca ikincinin commit'i `TL001` alıyor.
+  - Reddedilmiş ya da iptal edilmiş bir kayıtla örtüşen yeni kayıt kabul ediliyor.
+  - Eşzamanlılık testi (`-race`): aynı kişi ve gün için N goroutine'de tam olarak biri commit ediyor.
+- **Öz-karar.** Bağlı yöneticinin kendi satırına gerçek izin, `submitted`, onay, ret, gerçek iznin iptali ve yıllık hak yazması 42501
+  alıyor. Kendi planlı etiketi ve planlı bir kaydın iptali kabul ediliyor. Sahibin kendi satırına yazması kabul ediliyor.
+- **Aktör kemeri.** `tappa_app` oturumunda işaretsiz satır ve başka bir yöneticiyi adlandıran satır 42501 alıyor; sahip oturumunda
+  işaretsiz satır kabul ediliyor.
+- **Plan kilidi.** `tappa_app` geçen haftaya ve bu haftaya plan kaydı ve plandan iptal yazamıyor; gelecek haftaya yazabiliyor. Geçmiş
+  günlü Work Hours kaydı kabul ediliyor. Commit anındaki ret de ölçülüyor (00143'ün testi emsali; `SET CONSTRAINTS ALL IMMEDIATE`
+  tuzağı M17-12'nin kart düzeltmesinde).
+- **Plan bağı.** Başka birimin, başka yazarın ya da çocuk türündeki bir `shift_log` satırına bağlanan kayıt ve geçiş reddediliyor.
+- **Tarama.**
+  - `db/queries`'de canlılık biçimini taşımayan bir `leave_records` okuması kırmızı; pozitif kontrol: bilerek biçimsiz yazılmış bir
+    sorgu metni testte yakalanıyor.
+  - Tap yolu, `/v1`, akış ve sandbox dosyaları iki izin tablosunu anmıyor (kapalı liste, pozitif kontrollü).
+- **Silme reddi:** izin kaydının adlandırdığı lokasyonu ve departmanı silmek kendi cümlesiyle reddediliyor (handler testi; 500 değil).
+- **`Down`:** satır varken 55000, kör koşucuda 42501; yürüyüşler yeşil.
+- **Kilit ölçümü:** migration'ın aldığı kilitler `pg_locks` ile okundu ve `deploy/README.md`'ye bir satır yazıldı (M17-08'in biçimi).
+  Dokunuşun `FOR KEY SHARE`'i beklemiyor.
+
+**D testleri.** — Şema kartıdır.
+
+**Tuzaklar.**
+- **Doğuş güncel durum değildir.** `born_status`'u durum diye okuyan bir sorgu iptal edilmiş kaydı canlı sayar. Tek okuma biçimi ve
+  tarama testi bunun içindir.
+- **Doğum dönemi takvim yılı değildir.** Dönem bir sütun değil, kodun işlevidir (M17-21). `sick`'in kuralını `maternity`'ye uygulayan bir
+  okuyucu yanlış kademeler.
+- **İki "izin".** `internal/permission`'ın yetkisi ile bu kartın izni (leave) Türkçede aynı sözcüktür. Kod adları İngilizcedir
+  (`leave_*`, `Act*`); yorumlar karıştırmasın.
+- **`EXTRACT(ISODOW …)` sonsuz tarihte NULL döner** ve NULL bir CHECK geçer (00127'nin ölçümü). CHECK'ler `isfinite` ile başlar.
+- **`probeLockTimeout`** (yukarıda).
+
+## M17-21 — Saf izin kuralları
+
+- **Bağımlılık:** M17-09 (`workweek.Date`, `Range`, `LeaveDays`, `Resolve`, `Employment`). M17-20 ile paralel yazılır: paket şemayı
+  bilmez, kod adları M17-20'nin kapalı kümesidir ve aynı commit'te değişir.
+- **Kırmızı çizgi:** — (saf paket; DB, HTTP, saat ve saat dilimi yok). §6'nın *float yok* kuralı.
+- **Araç:** — · **Mercek: tek**
+- **Commit:** `feat(leaverules): derive leave tiers, the annual counter and the gate`
+
+**Amaç.** İznin bütün kurallarını tek saf pakette, tablo bazlı testlerle kanıtlamak. Kurallar şunlardır:
+- tip sınıfı;
+- hastalık ve doğum kademeleri (tam ücretli → yarım ücretli → limit);
+- yıllık hak ve tek yıllık sayaç;
+- istihdam tipi kapısı ve gerekçe öncelikleri;
+- rozet tonları;
+- Malta ön ayarı.
+
+Yazma yolu (M17-22, M17-23) ve ekranlar (M17-17, M17-24, M17-25) bu paketi çağırır; kendi kopyalarını yazmazlar. Kaynakta istemci ve
+sunucu aynı kuralı iki kez yazmıştı (HR-REF §3.2.3'ün notu, §3.4/3); Tappa'da tek yazar sunucudur.
+
+**Kart seçimleri.**
+1. **Paket `internal/domain/leaverules`'dır.**
+   - Yalnız stdlib ve `workweek`'i import eder (`go list -deps` testi, `TestWorkweek_LinksOnlyTheStandardLibrary`'nin emsali). `tenant`,
+     `shiftplan` ve `store`'u bilmez.
+   - `shiftplan.MarkClass` eşlemesi `shiftplan`'ın tarafındadır. `shiftplan` bugün yalnız stdlib + `workweek` import eder ve `leaverules`'ı
+     eklemek bir bağımlılık kenarıdır; bu yüzden eşleme M17-23'ün okuyucusunda, koddan sınıfa giden küçük bir tabloyla durur.
+     Tablonun `leaverules.ClassOf`'la uyumu bir testle sabitlenir.
+   - Kaynak taraması `float32` / `float64` / `math.` adlarını reddeder (`TestShiftplan_HasNoFloat`'ın emsali). Kapsam hedefi %90+.
+2. **Gün kümesi modeli.**
+   - Her kural kişinin canlı kayıtlarını **günlere** açar: bir gün bir kez sayılır, kayıt sayılmaz (HR-REF §3.4/10).
+     `workweek.LeaveDays`'in kuralı budur.
+   - Girdi bir kayıt dilimidir: kod, başlangıç, bitiş, durum. Okuyucu M17-22'dedir ve yalnız canlı kayıtları verir.
+   - Sayaçların durum süzgeci bir parametredir:
+     - **planlama tarafı** planlı, bekleyen ve onaylı kayıtları sayar (Shifts, LL-14'ün *includePlanned*'ı);
+     - **gerçek taraf** bekleyen ve onaylıyı sayar (Work Hours, LL-14'ün ikinci yarısı).
+   - Gerçek taraf kaynağın *"submitted + approved"*ıdır (HR-REF §3.2.1); planlı etiket gerçek tarafın sayacına girmez.
+3. **Kademeler türetilir, saklanmaz** (HR-REF §3.2.3, §3.4/2–4; LL-03, LL-09, LL-10).
+   - Dönemin bütün işaretli günleri tarih sırasıyla dizilir ve tekilleştirilir; kademe her okumada yeniden hesaplanır. Geriye tarihli
+     bir gün ya da iptal sonraki günlerin kademesini kaydırır. Sayım görüntü penceresine kırpılmaz; dönemin bütün kayıtları girer.
+   - Sonuç `Usage{FullUsed, HalfUsed, NextTier, Blocked, PeriodStart, PeriodEnd}`'dir (kaynağın kullanım sorgusunun alanları,
+     HR-REF §3.2.3).
+   - **`Blocked` ≠ `NextTier == none`** (LL-09, LG-05 (c)). `Blocked`, *"bu günleri eklemek herhangi bir ücretli kademenin dışına düşen gün
+     sayısını artırır mı"* sorusudur. Kendisi tam ücretli kademeye düşen geriye tarihli bir gün, daha sonraki bir günü limitin dışına
+     itebilir; o zaman da blokludur. Zaten işaretli bir gün yeniden sorulursa iki kez sayılmaz (LL-10). Arayüz ve sunucu `Blocked`'a
+     bakar; yarım ücretli kademeye düşmek serbesttir (LG-04).
+4. **Dönem ve kademe koddan gelir.**
+   - **Hastalık: takvim yılı.** Yılın işaretli günleri tarih sırasıyla sayılır: ilk `full` gün (varsayılan 15) tam ücretli, sonraki `half`
+     gün (varsayılan 36) yarım ücretli, kalanı `none`. Her 1 Ocak'ta sıfırlanır, hastalık sürse de (LL-01, LL-02, LL-04).
+   - **Doğum: dönem.**
+     - Bir dönemi o dönemin ilk işaretli günü açar.
+     - Tam ücretli kademe günlerle değil, **takvim günleriyle** ölçülür: ilk günden başlayarak `full` takvim günü (varsayılan 98). Yalnız
+       iş günlerini işaretlemek dönemi uzatmaz (LL-05, LL-06).
+     - Dönem sonu ile ilk günün bir yıl sonrası arasında işaretlenen günler `none`'dır. İlk günün bir yıl sonrası ya da daha sonrası yeni
+       bir dönem açar (LL-07).
+     - Dönemin ilk gününden önceye tarihli bir doğum günü dönemin başını kaydırırdı; bu yüzden blokludur (LL-11 (f)).
+     - Dönemler kayıtlardan zincirlenir; hiçbir yerde saklanmaz (HR-REF §3.1.7, §3.2.3).
+   - **Kart seçimi: 29 Şubat'ta başlayan bir dönem, sonraki yılın 1 Mart'ında yenilenir.** Kaynak bu durumu yazmıyor. Seçim
+     `time.Date`'in normalleştirmesiyle aynı sonucu verir ve bir test vakasıyla sabitlenir.
+   - Doğumun `half` değeri 0'dır; ayar ekranı onu düzenlenebilir gösterir ama yarım kademesiz bir dönem de geçerlidir.
+   - Dönemin sonu kademe sayımının sınırıdır ve rozetin *"→ DD/MM"*'sidir (seçim 7).
+5. **Yıllık hak** (HR-REF §1.1.8, §1.2.9; Q77 (a)).
+   - **Hak:** istihdam tipi `full_time` ise kişinin tarihli hakkı. Hak, yılın 31 Aralık'ında `workweek.Resolve` ile çözülür (en geç
+     başlayan satır; yumuşak silinmiş satırlar çözüme girmez). Satır yoksa hak işletmenin `annual_default_days`'idir.
+   - `full_time` değilse (part-time, probation, boş) hak **0**'dır.
+   - **Oranlama yoktur** (Q77 (a)). Yıl ortasında işe girene de yılın bütün hakkı verilir; yıl ortasında değişen hak yılın tamamına
+     uygulanır.
+   - **Tek sayaç.** Değer, kişinin yıl içindeki **farklı** canlı yıllık izin günlerinin sayısıdır: planlı + bekleyen + onaylı. Aynı gün
+     iki kez sayılmaz. Kural `used + new ≤ allowance`'tır; yeniden işaretlenen gün sayaca yeniden eklenmez.
+   - Kaynağın iki sayacı (Shifts'te planlı + onaylı, Work Hours'ta submitted + approved; HR-REF §2.6, §3.3.6) Tappa'da tektir. Bu tek
+     modelin sonucudur (Ç4): plan etiketi zaten bir izin kaydıdır. M17-17 ve M17-25 rozeti aynı sayıyı gösterir; ipucu metni *"planned or
+     used"*dır.
+   - **Kayıt başlangıç yılına aittir.** Yıl sınırını aşan bir kayıt (Work Hours kökenli aralık) yıllık sayaçta başlangıç yılında sayılır.
+     Hastalık kademesinin günleri ise her gün kendi yılında sayılır (seçim 4).
+     - Gerekçe: kaynağın yıllık sorgusu başlangıç tarihine bakar (HR-REF §3.2.1).
+     - Bedel: 31 Aralık – 2 Ocak yıllık kaydının üç günü de ilk yılın hakkından düşer. Panel tek günlük kayıt yazdığı için bu yalnız
+       API ve testlerde oluşur.
+6. **Kapı** (`Gate`; HR-REF §2.6'nın tablosu, §3.3.2, §3.3.4).
+   - Bir kişi, bir gün ve bir bağlam için altı kodun her birine `{Enabled, Reason}` döndürür.
+   - **Gerekçe önceliği** (ilk uyan kazanır; kaynak sırası, §3.3.2):
+     1. hafta kilitli (Work Hours; M17-31 bağlar, o güne dek hep yanlış);
+     2. günün punch'ı var (yalnız gerçek taraf; Shifts'te yok);
+     3. tip işletmede kapalı;
+     4. istihdam tipi kapısı;
+     5. limit ya da üst sınır.
+   - **İstihdam tipi kapısı.**
+     - Tam zamanlı: Weekly Off, Annual, Unpaid, Sick ve Maternity; Day Off yok.
+     - Tam zamanlı değil (part-time, probation): yalnız Day Off. Sick ve Maternity de kapalıdır; kaynağın tablosu budur (HR-REF §2.6).
+     - **Boş istihdam tipi:** altı kodun hepsi kapalı, kendi gerekçesiyle (*"Set the employment type on the employee card first."*). Kaynak
+       tanımsız tipi tam zamanlı değil diye okur; Tappa'da tip M17-05'ten beri boş olabilir. Day Off'u açmak ilk sayfa ziyaretinde
+       yanlış bir sınıf verirdi.
+   - **Haftalık izin üst sınırı** (`weekly_off_cap`, varsayılan 2): kişinin o ISO haftasındaki Weekly Off günleri **bütün birimler
+     üzerinden** sayılır (kaynakta da birimden bağımsızdır, HR-REF §2.6).
+   - **Ücretsiz izin**, yıllık hak bittiğinde (`used ≥ allowance`) ya da hastalık veya doğum limiti blokluyken açılır (HR-REF §2.6).
+     Yalnız tam zamanlıda.
+   - **Günün etkin etiketi hiçbir zaman kapalı gösterilmez**, böylece kaldırılabilir (HR-REF §3.3.2). Kapı kaldırmayı engellemez; boş
+     istihdam tipinde de etkin etiket kaldırılabilir (adlandırılmış: kaldırma bir yazmadır, kapı yeni bir işareti sorar).
+   - Kapının iki bağlamı vardır (`Planning` | `Actual`). İkisi aynı kuralı çağırır, değişen yalnız seçim 2'nin süzgeci ve öncelik 1–2'dir.
+7. **Rozetler** (HR-REF §3.3.1; PAGES §A.7.1, §B.8.4; LG-06). Rozetler yalnız tam zamanlı kişide çizilir.
+   - **Yıllık:** metin `used/allowance`. Ton: `remaining ≤ 0` kırmızı, `remaining ≤ badge_amber_days` (varsayılan 3) kehribar, değilse
+     nötr.
+   - **Hastalık:** metin `used/(full+half)`; ipucu tam ve yarım ücretli kullanımı ayrı söyler. Ton `NextTier`'den: `full` nötr, `half`
+     kehribar, `none` ya da `Blocked` kırmızı. Gün yarım ücretli kademedeyse kehribar *"half pay"* uyarısı çizilir; `full`'da
+     çizilmez.
+   - **Doğum:** dönemden önce rozet yok; dönem açıkken *"→ DD/MM"* (dönem sonu); blokluyken *"Used"*.
+   - Paket metni değil, **değeri ve tonu** döndürür. Metni ve rengi şablon basar: ton paletin saffron'u ve tomato'sudur, etiketin
+     kendi rozeti M17-16'nın istisnasındaki çifttir. Yeni renk yoktur (M17-25).
+8. **Malta ön ayarı bir Go sabitidir** (M17-20 seçim 9).
+   - Altı tip: hepsi açık, hiçbiri onay istemez (kaynağın varsayılanı, HR-REF §3.1.1; doğuş durumu Q90'ı bekler, M17-22). Hastalık 15
+     tam + 36 yarım ücretli gün, doğum 98 + 0.
+   - Ayarlar: bölen 6, haftalık izin üst sınırı 2, yıllık varsayılan 14 gün, kehribar eşiği 3, tatil kredisi açık (Q69 (a)).
+   - `MaltaHolidays(year)` yılın tatillerini döndürür: ad, tür, `paid=true`. On dört tarihtir; Kutsal Cuma (Good Friday) Paskalya'dan
+     hesaplanır. Algoritma Gauss/Meeus'un Gregoryen biçimidir, tamsayıyla; vakalar 2026-04-03 ve 2027-03-26.
+   - Türler görüntü içindir:
+     - ulusal: 31 Mart, 7 Haziran, 8 Eylül, 21 Eylül, 13 Aralık;
+     - resmi: 1 Ocak, 1 Mayıs;
+     - kalanı dinî: 10 Şubat, 19 Mart, Kutsal Cuma, 29 Haziran, 15 Ağustos, 8 Aralık, 25 Aralık.
+   - Adlar İngilizcedir ve kaynaktaki metin kopyalanmaz. Yıl aralığı 2000–2100'dür (M17-24'ün sınırı).
+   - Bir test her sabiti değeriyle sabitler; değiştirmek bir ürün kararıdır.
+
+**Kapsam.**
+- `internal/domain/leaverules/`:
+  - `codes.go`: kapalı altı kod, `ClassOf`, `Annual`, limit dönemi;
+  - `tiers.go`: kademeler, `Usage`, `Blocked`;
+  - `annual.go`: hak ve tek sayaç;
+  - `gate.go`: kapı ve gerekçe öncelikleri;
+  - `badge.go`: değer ve ton;
+  - `preset.go`: Malta ön ayarı ve `MaltaHolidays`;
+  - her biri için tablo bazlı test, `deps_test.go`, `nofloat_test.go`.
+- Ayarların Go türü (`Settings`) ve tip satırının türü (`TypeConfig`) buradadır. M17-20'nin satırları onlara okunur; satır yoksa ön
+  ayar döner.
+- **Bölen** burada değildir: `workweek.Contract.LeaveDayMinutes(divisor)` zaten parametre alır (M17-09). Ayar M17-24'te yazılır,
+  M17-23 grid'e bağlar.
+
+**Dokunulan dosyalar ve tablolar.** `internal/domain/leaverules/` (yeni). DB yok.
+
+**Kabul kriterleri.**
+- LG-01…06 ve LL-01…11 tablo bazlı testin satırlarıdır; satır adı vaka kimliğini taşır (*Kabul testleri eşlemesi*).
+  - LL-09 (geriye tarihli tam ücretli gün yine bloklu) ve LL-10 (işaretli gün iki kez sayılmaz) ayrı satırlardır; LG-05 (c) kapıda
+    aynı kuralı ölçer.
+  - Görüntü penceresine kırpmayan sayım bir vakayla ölçülür: pencere dışındaki gün kademeyi değiştirir (LL-11 (a), (b)).
+- Doğum dönemi: LL-05, LL-06, LL-07 ve LL-11 (c)–(f); ek kart vakası 29 Şubat → 1 Mart.
+- Yıllık:
+  - tam zamanlı + tarihli hak (yıl ortasında değişen hak, 31 Aralık'taki değer);
+  - tam zamanlı + hak satırı yok → işletme varsayılanı;
+  - part-time, probation ve boş tip → 0;
+  - oranlama yok: Temmuz'da işe giren tam zamanlı tam hakkı alır (Q77 (a));
+  - aynı gün iki kez sayılmaz;
+  - yıl sınırını aşan kayıt başlangıç yılında sayılır.
+- Kapı:
+  - her istihdam tipi × altı kod (boş tip dahil);
+  - gerekçe önceliği: aynı günde iki gerekçe varken yalnız yüksek öncelikli olan döner;
+  - etkin etiket kapalı gösterilmez;
+  - haftalık üst sınır başka birimin Weekly Off'unu sayar;
+  - ücretsiz iznin iki açılış koşulu ayrı ayrı.
+- Rozet: yıllığın üç ton sınırı (`remaining` = eşik + 1, eşik, 0); hastalığın üç tonu ve yarım ücret uyarısı (LG-06); doğumun üç
+  biçimi; tam zamanlı olmayanda rozet yok.
+- Ön ayar: her değer sabit; `MaltaHolidays(2026)` ve `(2027)` on dört tarihi ve Kutsal Cuma'yı veriyor; 2000 ve 2100 sınırları.
+- `go list -deps` yalnız stdlib + `workweek`; float taraması pozitif kontrollü; kapsam %90+.
+
+**D testleri.** LG-01…06, LL-01…11.
+
+**Tuzaklar.**
+- **İki sayaç yazmak.** Kaynağın Shifts ve Work Hours sayaçları farklıdır (HR-REF §3.3.6). Tappa'da yıllık sayaç tektir; kademe ve
+  limit sayaçlarının iki süzgeci vardır (seçim 2). İkisini karıştıran bir test LL-14'ü yanlış geçirir.
+- **Kaynağın istemci kopyası.** PAGES §A.7.1'in istemci hesabı ile HR-REF §3.2.3'ün sunucu hesabı farklı yerlerde kırpar. Tappa'nın tek
+  yazarı sunucudur; vakalar sunucunun beklenen değerleriyle yazılır.
+- **`time.Time` değil `workweek.Date`.** Gün aritmetiği `Date` ile yapılır; saat dilimi bu paketin dışındadır.
+
+## M17-22 — İzin yazma yolu
+
+- **Bağımlılık:** M17-20 (şema), M17-21 (kurallar), M17-04 (kapsam kapısı ve görünüm), M17-08 (`UnitsOn`), M17-49 (bağlı yönetici),
+  **Q90** (doğuş durumu). Kart Q90'sız açılabilir, ama cevap gelmeden kapanmaz; yalnız `BirthStatus` fonksiyonu bloklu.
+- **Kırmızı çizgi:** §4.3 (izin kaydı append-only; `transactions`'a yazılmaz ve dokunulmaz), §4.5 (kapsam sorgunun içinde), §4.6
+  (tap yolu izin kilidini beklemez), §7 (log kuralı, M17-20).
+- **Araç:** — · **Mercek: iki**
+- **Commit:** `feat(leave): mark, confirm, decide and cancel leave in one model`
+
+**Amaç.** Tek modelin yazma yolunu kurmak: gerçek izni işaretleme, planlı etiketi onaylama, bekleyen kaydı onaylama ya da reddetme
+(tekil ve toplu), iptal. Kaynağın oluşturma kuralları (HR-REF §3.2.4), yaşam döngüsü (§3.2.5), kapıların sunucuda zorlanması (§3.2.4'ün
+notu, §3.4/11) ve şube yalıtımı (§3.3.7) burada uygulanır. Plan tarafının yazması (etiket kolu) M17-23'tedir ve bu kartın okuyucularını
+ve kapılarını paylaşır.
+
+**Kart seçimleri.**
+1. **Dört işlem, bir paket** (`internal/domain/leave`).
+   - `Mark`: Work Hours kökenli yeni kayıt. Domain bir aralık alır (en çok 366 gün); panel tek gün gönderir (HR-REF §3.3.1).
+   - `Confirm`: planlı etiketi gerçek izne çevirir. Geçiş `approved` ya da `submitted`'dır (seçim 6). Kayıt aynı kalır; plan ile gerçek
+     arasında ikinci bir kayıt doğmaz (Ç4).
+   - `Decide`: bekleyen kayıtlara onay ya da ret; tekil ve toplu.
+   - `Cancel`: planlı, bekleyen ya da onaylı kaydın iptali. Kaynağın *"Remove"*'udur.
+   - Düzenleme yoktur: iptal + yeni kayıt (M17-20 seçim 2).
+2. **Sıra bir ifşa kuralıdır** (M17-14'ün kuralı; kişiyi bilmeyi gerektirmeyen ret önce). `Mark` ve `Confirm` için:
+   1. **Sınır:** kod kapalı altıdan biri; tarihler geçerli ve `isfinite`; aralık ≤ 366 gün; ret gerekçesi 1–1000 karakter. Dışı 400.
+   2. **`Actor.Mark`** işlemin ilk ifadesidir (aktör kemeri onu ister). Sonra kişinin izin kilidi (`'leave:'` ad alanı), sonra
+      sunucunun saati. M17-31 gelince birim kilidi `Actor.Mark`'tan da önce, ilk ifade olur (Faz D devir notu).
+   3. **İşletmenin tip satırı:** tip kapalıysa 400 (*"This leave type is turned off."*, HR-REF §3.3.1). Satır yoksa ön ayar okunur ve
+      materialiser aynı işlemde yazar (M17-20 seçim 9).
+   4. **Kişi.** Var olmalı, arşivli olmamalı, aralığın her günü istihdam penceresinde olmalı.
+      - `ActEmployeeRead` ile okunamayan kişiye (profil lokasyonu kapsam dışında) var olmayan, arşivli ve istihdam dışı kişiyle aynı,
+        tek ve tarihsiz 404 döner (M17-14'ün cevabı).
+      - Okunabilen kişide aralığın her günü için `ActLeaveMark`, kişinin o günün haftasının Pazartesi'sindeki ev birimine karşı sorulur
+        (`UnitsOn`).
+      - Herhangi bir gün kapsam dışındaysa 403, tek ve tarihsiz cümleyle (*"You can't record leave for this person on these dates."*).
+        Hangi günün dışarıda kaldığını söylemez; kart birim geçmişini maskeli gösterir (M17-06), cevap da maskeyi delmez.
+   5. **ADR 0037:** bağlı yöneticinin kendi satırı reddedilir (*"You can't record your own leave."*); sahip geçer ve `self_decided`
+      damgası audit `detail`'ine yazılır. DB kemeri aynı kuralı tutar (M17-20 seçim 6).
+   6. **Günün punch'ı varsa 409** (HR-REF §3.2.4, §3.4/11, §3.4/18; *"This day has punches, so it can't be marked as leave."*).
+      - Sayılan satırlar: verdict `ok` ya da `flag` (bekleyen dahil), `practice` değil, her kanal (manuel ve holding dokunuşu dahil).
+      - Günün belirlenmesi: `business_day_start` doluysa onun tarihi, değilse `occurred_at`'in işletme dilimindeki tarihi.
+      - Okuma dokunuşun kişi kilidini **almaz**. Kilit alınmadığı için kontrol ile commit arasına bir dokunuş girebilir; bu, Q70'in
+        durumudur (seçim 7) ve kayıt yine yazılır (§4.6).
+      - M17-29'un iptal ettiği punch sayılmaz (Faz D devir notu).
+   7. **Çakışma:** kişinin aralıkla örtüşen herhangi bir canlı kaydı varsa 409 (HR-REF §3.2.4 madde 8). Planlı etiket de canlı kayıttır.
+      Cümle *"This day already has leave: confirm or remove it first."*; tipi adlandırmaz, çünkü cümle bir log satırına düşebilir.
+   8. **Kapılar** (M17-21 `Gate`, `Actual` bağlamı): istihdam tipi, haftalık izin üst sınırı, yıllık tek sayaç, hastalık ve doğum limiti
+      (gerçek taraf: bekleyen + onaylı), ücretsiz iznin açılma koşulu. Ret 400'dür; cümleler kaynağın anlamını kendi sözcüklerimizle söyler (kaynak metni kopyalanmaz).
+   9. **Yazma:** kayıt, gerekiyorsa `submitted` ya da `approved` geçişi, `audit_log`; hepsi tek işlemde.
+3. **`Decide`** (yalnız `ActLeaveDecide`, yani sahip ve merkez; HR-REF §3.2.5).
+   - Tekil ya da toplu; partide en çok 100 id. Sınırdaki doğrulamalar: tekrar eden id, boş parti, ret için gerekçe. Dışı 400.
+   - Her id görünümde aranır. **Var olmayan ya da görünüm dışındaki bir id bütün partiyi düşürür**; cevap tek ve aynıdır (404). Böylece
+     parti, bir id'nin var olup olmadığının ya da başka bir şubede olup olmadığının kâhini olamaz.
+     - Kaynağın *"kapsam ihlali bütün partiyi düşürür"* kuralı budur (HR-REF §3.2.5); *"yok"* da aynı sınıfa alınır.
+     - M17-29'un toplu iptal seçimi aynı biçimi kullanır (Faz D devir notu).
+     - `ActLeaveDecide` bugün yalnız `all` kipine açıktır ve kapsam ihlali oluşmaz. Kural yine yazılır ve testlidir, çünkü matris
+       değişirse bir sızıntı olurdu.
+   - Görünür kayıtların her biri kendi savepoint'inde denenir: kısmi başarı serbesttir (`succeeded[]`, `failed[{id, reason}]`).
+     - Kapalı başarısızlık sınıfları: `not_pending`, `own_row` (ADR 0037), `written_by_you` (aşağıda), `limit` (onayla limit aşılırsa;
+       kademeler yeniden okunur), `employment` (kişi artık istihdam dışı).
+     - Bir kaydın kilidi kendi kişisinin izin kilididir. Kilitler id değil kişi sırasıyla alınır (uuid bayt sırası), böylece iki toplu
+       karar kilitlenmez.
+   - **Kaydı yazan onu karar veremez**, ancak işletmede ona karar verebilecek başka bir sahip ya da kipi `all` olan yönetici yoksa sahip
+     `self_reviewed_own_entry` damgasıyla karar verir. Bu, manuel `flag`'in kuralıdır (M17-50, Q83). Kural yalnız Q90 (b) seçilirse
+     anlam taşır: o zaman bekleyen kaydı şube yazar. Q90'ın metnindedir.
+4. **`Cancel`** (`ActLeaveMark`; HR-REF §3.2.5, §3.3.7).
+   - Sıra `Mark`'ınkidir: sınır → aktör ve kilit → kayıt (görünümde, kişinin canlı kaydı) → kişi ve kapsam (aralığın günleri) → ADR 0037.
+     Punch, çakışma ve kapı kontrolü yoktur.
+   - Kayıt görünümde değilse kaydın olmamasıyla aynı 404 döner.
+   - Planlı etiketin iptali plan tarafından da yapılır (M17-23). İki yolun geçişi aynıdır; plan yolunun geçişi `plan_entry_id` taşır.
+   - Onaylı gerçek iznin iptali kredisini kaldırır. Faz D'de kilitli haftada reddedilir (HR-REF §3.2.10, §3.4/16; M17-31).
+5. **Kademe ve sayaç yeniden okuması kilit altındadır.** Kapılar kişinin izin kilidi alındıktan sonra, aynı işlemin okumasıyla hesaplanır.
+   İki eşzamanlı `Mark` aynı limiti birlikte aşamaz. İki yazma da aynı kilidi aldığı için geriye tarihli bir günün sonrakileri itmesi de
+   ölçülür (LL-09'un sunucu karşılığı).
+6. **Doğuş durumu `BirthStatus(actor, type)` fonksiyonundadır ve Q90'ı bekler.**
+   - **Q90 (a)** belgenin kuralıdır: tipin `requires_approval`'ı doğruysa `pending`, değilse `approved`. Altı tipin ön ayarı onay
+     istemediği için uygulamada her kayıt `approved` doğar (HR-REF §3.2.5'in son maddesi).
+   - **Q90 (b):** şube yöneticisinin kredi veren tiplerdeki (`annual`, `sick`, `maternity`, `unpaid`) gerçek izni ve planlı etiket onayı
+     `pending` doğar; merkez karar verir. Dinlenme tipleri ve sahibin ya da merkezin yazmaları (a)'nın kuralıyla doğar.
+   - Fonksiyon saftır ve iki seçeneğin ikisi de tablo testiyle yazılır. Cevap gelince biri silinir.
+7. **Q70: sonradan gelen punch kaydı silmez** (kullanıcı kararı, 2026-12-21).
+   - İzinli güne gelen dokunuş sıradan bir dokunuştur; tap yolu izin tablolarını okumaz ve izin kilidini almaz (§4.6).
+   - İzin kaydı da kalır. Bir yönetici iptal edene dek hak ve kademe tüketmeye devam eder (HR-REF §3.2.3'ün açık sorusunun cevabı); kredi
+     de kayda bağlı kalır (M17-38).
+   - Work Hours grid'inde punch izni geçer ve gün bir inceleme uyarısı taşır (M17-27, M17-34; Faz D devir notu).
+   - Bu kart yalnız şunu sağlar: kaydın varlığı punch'ı engellemez, punch da kaydı değiştirmez. Bir DB testi, izinli güne gelen
+     dokunuşun izin kilidi tutulurken beklemeden commit ettiğini ölçer.
+8. **Hastalığın içindeki dinlenme günü.** İşaretlenen her gün sayılır (gün kümesi modeli; HR-REF §3.2.3'ün açık sorusu). Panel tek gün
+   yazdığı için bir Pazar ancak işaretlenirse hastalık hakkı tüketir. Q70 bu kuralı değiştirmedi; kart ADR 0052 açık konu 7'nin bu
+   yarısını *"işaretlenen gün sayılır"* diye kapatır ve adlandırır.
+9. **Kilit sırası.** M17-31 gelince sıra birim kilidi → `'shift-plan:'` → `'leave:'`'tir. Faz C'de birim kilidi yoktur. Tap'in hiçbir
+   kilidi bu iki ad alanında değildir. Hiçbir izin yazması dokunuşun kişi kilidini, `tags`'i ya da feed sayaçlarını almaz.
+10. **Audit ve log** (M17-20'nin kişisel veri kararı).
+    - `audit_log` eylemleri: `leave.marked`, `leave.confirmed`, `leave.approved`, `leave.rejected`, `leave.cancelled`.
+    - `detail` yalnız kayıt kimliğini, kişi kimliğini, geçişi, kökeni ve gerekiyorsa `self_decided` ya da `self_reviewed_own_entry`'yi
+      taşır. **Tipi ve gerekçeyi taşımaz.**
+    - Hatalar sentinel değerlerdir (`ErrPunchesOnDay`, `ErrOverlap`, `ErrGate{Reason}`, …) ve girdiyi yankılamaz. 400 cümlesi tipi
+      adlandırabilir; handler o cümleyi loglamaz.
+
+**Kapsam.**
+- `internal/domain/leave/`:
+  - `leave.go`: `Mark`, `Confirm`, `Cancel`;
+  - `decide.go`: tekil ve toplu karar;
+  - `birth.go`: `BirthStatus`;
+  - `read.go`: kişinin canlı kayıtları; yıl, dönem ve hafta pencereleri; `leaverules`'ın girdisi;
+  - `materialise.go`: tip ve ayar satırları.
+- `db/queries/leave.sql`:
+  - yazarlar ve canlı okuyucular (M17-20'nin tek okuma biçimi);
+  - günün punch'ı (yukarıdaki sayılan satırlar ve gün tanımı; penceresi gün ± 1 takvim günü; indeks `transactions_tenant_employee_occurred_idx`, 00005);
+  - görünümde kayıt arama (`scope_all` + `scope_locations`, M17-04'ün `View`'ü; süzgeç sorgunun içinde, sınırdan önce, HR-REF §3.4/12).
+- **Panel uçları** (`internal/handler/leave.go`):
+  - `POST /leave` (mark), `POST /leave/{id}/confirm`, `POST /leave/{id}/cancel`: `scoped` sınıfı;
+  - `POST /leave/decide` (tekil ve toplu): `head-office` sınıfı;
+  - dördü de askıda reddedilir (`ProtectWriting`, ADR 0025); rota envanterine (`panelRouteScopes`) eklenir.
+  - Uçların arayüzü Faz C'de yoktur. Gün modalı M17-35'tedir, bekleyen izin bloğu M17-25'tedir; uçlar handler testleriyle sınanır.
+  - Yol adları yapıcının seçimidir; panel yönlendiricisinin desenine uyar.
+- **Holding:** izin işletme içidir. Eş tenant'ın kişisi yazılamaz (FK). Holding dokunuşu ise işverenin kaydıdır ve günün punch'ı olarak
+  sayılır.
+
+**Dokunulan dosyalar ve tablolar.** `internal/domain/leave/` (yeni), `db/queries/leave.sql` (yeni), `internal/store/` (üretim),
+`internal/handler/leave.go` (yeni), `internal/handler/scope.go` (envanter), `internal/handler/dashboard.go` (panel rotalarının bağlandığı yer; ölçüldü `043593ee`),
+`cmd/tappa` (bağlama). Tablolar: M17-20'nin altısı; okuma `transactions`, `employees`, `employee_unit_assignments`.
+
+**Kabul kriterleri.**
+- **Sıra.** Her adım tek başına ölçülür. Pozitif kontrolü olan testler (sıranın ifşa kuralı):
+  - var olmayan kişi ile kapsam dışı profili olan kişi aynı 404'ü alıyor; aralığı sınırı aşan istek kişi okunmadan 400 alıyor;
+  - kapalı tip kişi okunmadan 400 alıyor;
+  - kişisi okunabilen ama bir günün ev birimi kapsam dışında olan istek 403 alıyor, gövde tarih taşımıyor.
+- **Punch.**
+  - Günün `ok`, `flag` ve manuel satırı 409 veriyor. `reject`, `ignored` ve `practice` satırı vermiyor.
+  - `business_day_start`'ı önceki takvim gününde olan gece çıkışı o güne sayılıyor; NULL'lı satır işletme dilimindeki takvim gününe.
+- **Çakışma.** Planlı etiketle, bekleyen ve onaylı kayıtla 409. Reddedilmiş ve iptal edilmiş kayıtla kabul.
+- **Kapılar.** Her istihdam tipi; haftalık üst sınır (başka birimin Weekly Off'u sayılıyor); yıllık tek sayaç (planlı etiket sayılıyor);
+  hastalık limiti (bekleyen + onaylı; planlı sayılmıyor); geriye tarihli gün (LL-09'un sunucu karşılığı); ücretsiz iznin iki koşulu.
+- **Eşzamanlılık** (`-race`). Aynı kişiye aynı günü yazan N istekte tam olarak biri başarılı. Aynı limitin son gününü isteyen iki istekte
+  tam olarak biri başarılı.
+- **Decide.**
+  - Görünür bekleyen kayıtlarda kısmi başarı; her başarısızlık sınıfının bir vakası.
+  - Bir var olmayan id ve bir başka tenant'ın id'si bütün partiyi aynı 404 ile düşürüyor. Görünüm dışı id de aynı cevabı veriyor;
+    testte matris geçici olarak geniş bir sahte aktörle kurulur.
+  - Şube yöneticisi 403 alıyor (rota sınıfı); tekrar eden id 400; 101 id 400.
+- **Cancel.** Üç durumdan iptal; ikinci iptal `not_pending` değil, kendi cevabını alıyor (kayıt artık canlı değil); görünüm dışı kayıt
+  404.
+- **ADR 0037.** Bağlı yöneticinin kendi satırı için işaretleme, onaylama ve gerçek iznin iptali reddediliyor; DB kemeri Go kapısı
+  atlanınca da reddediyor. Sahip kabul ediliyor ve audit satırı `self_decided` taşıyor.
+- **Q70.** İzinli güne gelen dokunuş, kişinin izin kilidi tutulurken sınırlı sürede commit ediyor ve 55P03 yok. Kayıt ve geçişleri
+  değişmiyor.
+- **Log ve audit.** Bir tarama testi `audit_log` `detail`'inin tip kodu ve gerekçe anahtarı taşımadığını ölçer. Pozitif kontrol: tipi
+  yazan bir sahte yazar yakalanıyor. Handler log'u 400 cümlesini taşımıyor.
+- **Rota envanteri.** Dört uç sınıflı. Askıda dördü de reddediliyor.
+
+**D testleri.** — (LG ve LL M17-21'de; LL-12…14 M17-23'te.)
+
+**Tuzaklar.**
+- **Gerçek taraf ve planlama tarafı.** Yıllık sayaç tektir, kademe süzgeci iki tanedir (M17-21 seçim 2). Gerçek izin kapısına planlı
+  etiketi saymak, plan edilmiş bir hastalık gününü gerçek limitten düşürür.
+- **Kademe okuması kırpılmaz.** Kademe okuması görüntü penceresiyle değil, dönemin bütün günleriyle yapılır.
+- **Punch okumasının günü.** Takvim günü UTC değildir. İşletme diliminde ve `business_day_start` önceliğiyle bulunur (HR-REF §3.4/17'nin
+  uyarısı).
+- **Bayt sırası.** Toplu kararda kilitler id sırasıyla alınırsa iki parti birbirini kilitleyebilir; sıra kişi kimliğidir.
+
+## M17-23 — Roster ↔ izin bağlantısı (tek model)
+
+- **Bağımlılık:** M17-14 (replace-day), M17-16 (grid, `shifts.Labels`), M17-20, M17-21, M17-22 (okuyucular, kapılar, kilit).
+- **Kırmızı çizgi:** §4.3 deseni (izin kaydı ve `shift_log` append-only), §4.5, §7 (plan günlüğünde izin tipi).
+- **Araç:** — · **Mercek: iki**
+- **Commit:** `feat(shifts): write day labels as planned leave`
+
+**Amaç.** Plan etiketini tek modelin planlı izin kaydı olarak yazmak ve okumak (Ç4; HR-REF §3.0, §3.4/1). Kapsam:
+- replace-day'in **etiket kolu**;
+- etiketin kendi birimindeki dilimlerle ve başka birimlerin satırlarıyla ilişkisi (SH-16);
+- planlama tarafının kapıları (LL-12…14);
+- M17-16'nın etiket okuyucusunun bağlanması;
+- grid'in hücre önceliğinin düzeltilmesi;
+- grid'e işletmenin böleninin verilmesi;
+- plan günlüğünde etiket satırları.
+
+Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbirini güncellemiyordu (HR-REF §2.6, §3.3.6). Tappa'da etiket
+`origin = 'shift_plan'`, doğuşu `planned` olan bir izin kaydıdır ve gerçek izne dönüşmesi aynı kaydın bir geçişidir (M17-22 `Confirm`).
+
+**Kart seçimleri.**
+1. **Etiket kolu replace-day'in bir alanıdır** (`ReplaceDays.Label`). Ayrı bir uç yoktur.
+   - Bir istek ya etiket ya dilim taşır. İkisi birlikte 400'dür.
+     - Kart seçimi. Kaynağın editörü etiket seçilince saatleri kapatır (HR-REF §3.3.4); istemcinin ikisini birlikte göndermesi bir hatadır
+       ve sessizce düşürülmez.
+   - **Etiket kolu**, kişinin seçilen her gününde (1–7 gün, tek ISO haftası; M17-14'ün sınırları) şunları yapar:
+     - kendi birimindeki canlı dilimleri kaldırır (`removed` çocukları);
+     - kendi birimindeki farklı türden canlı planlı etiketi iptal eder;
+     - yeni planlı kaydı yazar.
+
+     Aynı türden canlı planlı etiket zaten varsa o gün *"unchanged"* sayılır ve yeni kayıt yazılmaz.
+   - **Dilim kolu** (M17-14'ün yazdığı yol, boş dilim listesi dahil) seçilen günlerde kendi biriminin canlı planlı etiketini de iptal eder.
+     Kaynağın *"aynı etikete yeniden basmak saatlere döner"*i budur (HR-REF §3.3.4).
+   - Etiket başka birimin dilimlerine dokunmaz. Kişinin aynı gün başka birimdeki canlı dilimi etiketin önünde durmaz ve yerinde kalır:
+     SH-16'nın *Weekly Off* biçimi, B'nin satırı canlı. Etiket kişinindir, dilim birimin; çift sayım plan bütçesinde değil, birimin
+     hücresinde çözülür (seçim 5).
+2. **Bir günde tek canlı kayıt** (M17-20 seçim 4).
+   - Kişinin seçilen bir gününde **başka bir birimin** planlı etiketi varsa etiket kolu 409 alır. Cümle Q85 (a) ile o birimi ve tarihi
+     adlandırır: *"Already marked as a day off at {unit} on {date}."* Tipi adlandırmaz.
+   - O günde Work Hours kökenli bir kayıt varsa etiket kolu 409 alır: *"This day already has leave recorded in Work Hours."*
+   - Dilim kolu hiçbir etiketle çakışmaz. Başka birimin etiketi ya da gerçek izin günü dilim yazmayı engellemez (SH-16 ve kaynağın plan
+     modeli). Bedel: onaylı izinli bir güne planlanmış dilim grid'de çizilir. Work Hours'ta ise punch izni geçer (Q70, M17-34).
+3. **Sıra M17-14'ünkidir; iki adım eklenir** (ifşa kuralı aynen).
+   1. **Sınır:** kod kapalı altıdan biri; etiket ve dilim birlikte değil. Dışı 400.
+   2. **`Actor.Mark`** → `'shift-plan:'` kilidi → `'leave:'` kilidi → sunucunun saati. İzin kilidi dilim kolunda da alınır, çünkü o kol
+      da bir etiketi iptal edebilir. M17-31 gelince birim kilidi en başa geçer.
+   3. Kapsam yazma içinde (`ActShiftPlan`; kapsam dışı birim = var olmayan birim) ve birim çifti.
+   4. Plan kilidi: bütün tarihler, Go kapısı, `ErrWeekLocked`. 00144'ün iki kemerinin reddi de aynı hataya çevrilir (M17-20 seçim 8).
+   5. Kendi dilimleri.
+   6. Kişi (M17-14'ün tek, tarihsiz cevabı).
+   7. **Yalnız etiket kolu, tam görünüm.** Seçilen her günde `ActLeaveMark`, kişinin o haftanın Pazartesi'sindeki ev birimine karşı
+      sorulur. Değilse 403: *"You can't mark a day off for a person from another branch."*
+      - Kapak kişisine (ev birimi başka şubede) başka şubeden etiket yazılamaz. Etiket kişinin izin kaydıdır ve kişinin görünürlük
+        sınıfı M17-20'nin tablosundadır.
+      - Kapak kişisinin dilimleri ise yazılabilir; M17-14 bunu ölçtü (`TestReplaceDaysDB_ACoverPersonIsNotRead`).
+   8. **Yalnız etiket kolu, ADR 0037.** Bağlı yöneticinin kendi planlı etiketi **reddedilmez** (M17-20 seçim 6, M17-14'ün öz-plan
+      seçimi): plan brüttür ve kredi vermez. Kendi etiketini gerçek izne çevirmesi (`Confirm`) M17-22'de reddedilir.
+   9. Seçim 2'nin çakışmaları (409).
+   10. **Planlama kapıları** (M17-21 `Gate`, `Planning` bağlamı). Ret 400'dür; cümleler kaynağın anlamını kendi sözcüklerimizle söyler (HR-REF §3.3.4; kaynak metni kopyalanmaz):
+       - istihdam tipi;
+       - haftalık izin üst sınırı: başka günler + seçilen günler, bütün birimler;
+       - tip kapalı;
+       - **yıllık planlama sınırı tek sayaca uygulanır:** `used + seçilen yeni gün ≤ allowance`. Cümle yıl için planlanabilecek en çok
+         günü ve planlanmış sayıyı söyler (LL-12). Hak yalnız `annual` için okunur (LL-13);
+       - hastalık ve doğum limiti, planlı + bekleyen + onaylı (LL-14 (a), (b)). Dinlenme ve ücretsiz etiketlerde limit okunmaz
+         (LL-14 (c)).
+
+       Punch kontrolü yoktur: plan kilidi açık hafta bugünden sonradır ve dokunuş henüz olamaz.
+   11. Dilim kolunda çapraz birim çakışması (M17-14 aynen).
+   12. **Yazma.** `shift_log` ebeveyni (`replace_days`), kaldırılan dilimlerin `removed` çocukları, yeni planlı kayıtlar
+       (`plan_entry_id` = ebeveyn, birim = isteğin birimi), iptallerin `cancelled` geçişleri (`plan_entry_id` = ebeveyn) ve
+       `audit_log` (`leave.marked` / `leave.cancelled`, `origin = shift_plan`). Hepsi tek işlemde.
+       - Yalnız etiket değiştiren bir istek çocuksuz bir ebeveyn yazar. 00142 bunu kabul eder ve iz, kaydın `plan_entry_id`'sindedir.
+4. **Okuyucu** (`leave.Labels`, `shifts.Labels`'ı karşılar; `cmd/tappa` `shifts.WithLabels` ile bağlar).
+   - Kişilerin, hafta aralığındaki canlı kayıtlarını (planlı + bekleyen + onaylı, iki köken) günlere açar ve kodu
+     `LabelKind`/`MarkClass`/`Annual`'a eşler.
+   - Eşleme tek tablodur ve M17-21'in `ClassOf`'uyla bir testle uyumludur. `LabelKinds()` kümesi M17-20'nin kod kümesine eşittir (aynı
+     commit'te değişir; Faz B devir notu).
+   - Sınırlı görünümdeki kişilerin id'leri okuyucuya bugün de gitmez (`grid.go:293-300`). Okuyucu ayrıca kendi sorgusunda kapsamı
+     uygulamaz, çünkü kişi listesini kapsamlı çağıran verir. Bu bir sözleşmedir ve
+     `TestGridDB_ALimitedVisitorCarriesNoLabelAndNoContract` onu tutar.
+   - Plan bütçesi (PA) etiketlerden gelir (`grid.go`'nun `marks`'ı). Ücretli canlı kayıtları sayar (*Liste düzeltmesi* 3).
+5. **Hücre önceliği değişir** (*Liste düzeltmesi* 4).
+   - Bugünkü şablon önce etiketi, sonra dilimleri, en son *"Not planned"*'ı çizer (`web/templates/pages/shifts.templ:219-241`; PAGES
+     §A.4'ün önceliği).
+   - Yeni öncelik: **birimin kendi dilimleri › kişinin etiketi › "Not planned"**. Kaynakta etiket birimin satırındaydı; Tappa'da
+     kişinindir. Eski öncelik SH-16'nın B hücresini A'nın etiketiyle örterdi.
+   - Değişen yalnız gövdenin sırasıdır; rozet bileşeni, renkler ve metin M17-16'nındır.
+6. **Bölen grid'e bağlanır.** `GridQuery.Divisor` bugün panelden kurulmaz ve `workweek.DefaultLeaveDivisor`'a düşer
+   (`internal/domain/shifts/grid.go:155`). Handler işletmenin `hr_settings.leave_divisor`'ını okur (satır yoksa ön ayar) ve verir. Ayar
+   ekranı M17-24'tedir.
+7. **Plan günlüğü** (`shifts.Log`).
+   - Ebeveynin satırına, `plan_entry_id`'si onu adlandıran izin kayıtları ve geçişler eklenir: *"Marked {label}"* / *"Removed {label}"*.
+   - **Tip yalnız kişi okuyanın tam görünümündeyse yazılır.** Değilse satır *"Day label changed"* der (M17-20'nin görünürlük tablosu).
+     Günlük kişiyi zaten adlandırır; tipi şube dışından gizlemek sağlık verisine yakın sınıfı korur.
+   - Günlük süzgeci (`LogFilter`) değişmez.
+8. **Faz B'nin bekleyen kartlarına teslim edilenler.**
+   - **M17-15:** kopyala ve şablon etiketi aynı kolla yazar. Şablon dilimlerinin `off_code`'u yalnız bu karttan sonra yazılır; doğrulama
+     bu kartın kapılarıdır ve bir ihlal bütün işlemi düşürür (M17-15'in seçimi).
+   - **M17-17:** gün tipi düğmeleri `leaverules.Gate`'i `Planning` bağlamında çağırır. Yıllık rozeti tek sayacı gösterir ve ipucu
+     *"planned or used"* der. Hastalık ve doğum rozetlerinin değeri bu kartın okuyucusundan gelir.
+   - **M17-18:** PDF etiketin adını basar; tipin görünürlüğü PDF'te de M17-20'nin tablosudur.
+   - **M17-19:** Faz B kapanışı etiketleri kapsar.
+
+**Kapsam.**
+- **`internal/domain/shifts`:**
+  - `command.go`: `Label` alanı, ayrıştırma ve sınır;
+  - `replace.go`: etiket kolu, dilim kolunun etiket iptali, iki ek adım;
+  - `grid.go`: `Log`'un etiket satırları.
+- **`internal/domain/leave`:** okuyucu (`labels.go`); planlama kapısının girdileri (`read.go`'nun planlama penceresi).
+- **`db/queries`:**
+  - `shifts.sql`: replace-day'in izin okuması (kişinin seçilen günlerdeki canlı kayıtları, birimiyle);
+  - `leave.sql`: hafta aralığında etiketler; `plan_entry_id`'ye göre günlük satırları.
+- **`internal/handler/shiftwrite.go`:** etiket alanı ve hata cümleleri.
+- **`internal/handler/shifts.go`:** bölen.
+- **`web/templates/pages/shifts.templ`:** hücre önceliği.
+- **`cmd/tappa`:** `WithLabels`.
+
+**Dokunulan dosyalar ve tablolar.** Yukarıdakiler, artı `internal/store/` (üretim) ve `*_templ.go`. Tablolar: `leave_records`,
+`leave_steps`, `shift_log`, `planned_shifts`, `annual_leave_entitlements`, `leave_types`, `hr_settings`.
+
+**Kabul kriterleri.**
+- **LL-12…14** tablo bazlı DB testinin satırlarıdır, tek modele uyarlanmış:
+  - LL-12: hak 0 → 400, hak okundu;
+  - LL-13: hastalık ve doğum kabul, yıllık hak okunmadı (sayılmış bir okuyucuyla);
+  - LL-14: limit planlı + gerçek birlikte; dinlenme etiketinde limit okunmadı.
+- **SH-16 *Weekly Off* biçimi.** A'nın etiketi A'nın dilimini kaldırıyor, B'nin aynı günkü dilimi canlı kalıyor. B'nin grid hücresi kendi
+  dilimini çiziyor, A'nın hücresi rozeti.
+- **Etiket iptali.**
+  - Dilim kolu ve boş dilim listesi kendi biriminin etiketini iptal ediyor.
+  - Aynı tür *"unchanged"*: yeni kayıt yok, ebeveyn yazılıyor.
+  - Farklı tür: iptal + yeni kayıt, ikisi aynı ebeveyne bağlı.
+- **Çakışma.** Başka birimin etiketi → 409, cümle birimi ve tarihi adlandırıyor ve tipi adlandırmıyor. Work Hours kaydı → 409. Dilim kolu
+  iki durumda da kabul.
+- **Kilit.** Kilitli haftaya etiket ve etiket iptali reddediliyor (Go kapısı). Kemerin commit anı reddi de `ErrWeekLocked`'a çevriliyor.
+- **Kapsam.**
+  - Kapak kişisine başka şubeden etiket 403. Aynı kişiye dilim kabul ediliyor (M17-14'ün testi yeşil kalıyor).
+  - Kapsam dışı birim, var olmayan birimle aynı cevabı veriyor.
+- **ADR 0037.** Bağlı yöneticinin kendi planlı etiketi kabul ediliyor; aynı kaydın `Confirm`'u M17-22'de reddediliyor.
+- **Okuyucu.**
+  - Canlı kayıtların günleri doğru sınıfla dönüyor; iptal edilmiş ve reddedilmiş kayıt dönmüyor; Work Hours kökenli onaylı izin de
+    etiket olarak dönüyor.
+  - `LabelKinds()` kümesi kod kümesine eşit.
+  - `TestGridDB_ALimitedVisitorCarriesNoLabelAndNoContract` yeşil, artık gerçek okuyucuyla.
+- **Hücre önceliği:** üç durumun şablon testi. M17-16'nın şablon testleri bilerek güncellendi ve fark gerekçesiyle yazıldı.
+- **Bölen:** 7'ye ayarlanmış işletmede bir izin gününün PA kesintisi `fixed/7`; PA-01'in bölenli eşi: 48 sa kontrat, bölen 7 → kesinti 411 dk, `workweek`'in yuvarlama kuralıyla.
+- **Günlük:** tam görünümde tip yazılıyor, sınırlı görünümde *"Day label changed"* yazılıyor (pozitif kontrol: aynı satır iki okuyanla).
+- **Eşzamanlılık** (`-race`). Aynı kişinin aynı gününe iki birimden eşzamanlı etiket: tam olarak biri yazılıyor, öteki 409. İzin kilidi
+  iki planı sıraya koyuyor.
+
+**D testleri.** LL-12…14 (uyarlanmış); SH-16 (a) *Weekly Off*.
+
+**Tuzaklar.**
+- **Etiket birim değildir.** Kayıt birimi taşır, ama yalnız sahibini bilmek için (kim kaldırabilir). Okuyucu kişinin etiketini bütün
+  birimlerin grid'ine verir; hücre önceliği bunun içindir.
+- **İki kilit, bir sıra.** `'shift-plan:'` önce, `'leave:'` sonra. M17-22'nin yazarları yalnız `'leave:'` alır. Ters sıra bir kilitlenme
+  doğurur.
+- **Kapı bağlamı.** Planlama bağlamı planlı kayıtları sayar, gerçek bağlam saymaz (M17-21 seçim 2). Etiket kolu gerçek bağlamı çağırırsa
+  LL-14 (b) yanlış geçer.
+
+## M17-24 — Resmi tatiller ve İK ayarları ekranı
+
+- **Bağımlılık:** M17-20 (tablolar, materialiser), M17-21 (Malta ön ayarı, `MaltaHolidays`), M17-04 (`head-office` rota sınıfı).
+  Faz B kapanışından sonra yürür (*Liste düzeltmesi* 6).
+- **Kırmızı çizgi:** §4.5; tasarım için skill `tappa-brand` (palet içi; yeni renk yok).
+- **Araç:** skill `tappa-brand` · **Mercek: tek**
+- **Commit:** `feat(panel): manage public holidays and HR settings`
+
+**Amaç.** İşletmenin İK parametrelerini düzenlemek (Ç7):
+- resmi tatiller: ekleme, düzenleme, silme ve *"Seed Malta holidays for YYYY"* (HR-REF §3.2.9);
+- altı izin tipinin sayıları: açık mı, onay gereği, hastalık ve doğumun tam ve yarım ücretli gün sayısı;
+- genel ayarlar: bölen, haftalık izin üst sınırı, yıllık varsayılan, rozet eşiği, tatil kredisi (Q69 (a); kapsamı Q89).
+
+**Kart seçimleri.**
+1. **Yalnız merkez** (`ActLeaveSettings`; rota sınıfı `head-office`). Şube yöneticisi sayfayı görmez; rota 403 verir. Okuma da
+   merkezindir. Tatiller ve sayılar şubeden gizli değildir; ama ilk sürümde bu sayfa bir ayar ekranıdır. Şube rakamları rozetlerden görür.
+2. **Tatil tohumlama idempotenttir** (HR-REF §3.2.9).
+   - Seçilen yıl için `MaltaHolidays(year)`'in, işletmede canlı satırı olmayan her tarihini yazar ve kaç satır eklendiğini söyler:
+     *"Added N holidays for YYYY."* Hepsi varsa *"All Malta holidays for YYYY are already in the list."*
+   - Var olan satırın adını, türünü ya da `paid`'ini değiştirmez; silinmiş bir tatil yeniden tohumlanınca geri gelir (adlandırılmış).
+   - Yıl aralığı 2000–2100'dür, dışı 400. Kaynak yalnız iki yıl taşıyordu (HR-REF §3.2.9); Tappa her yılı hesaplar.
+3. **Tatil düzenleme.** Ad (1–100), tür ve `paid` düzenlenir. Tarih değişmez: silinir ve yeniden eklenir (M17-20 seçim 10). Aynı tarihte
+   ikinci canlı satır 409 alır.
+4. **Tip ayarları.**
+   - Bir tipi kapatmak var olan kayıtları değiştirmez; yalnız yeni işaretlemeyi kapatır (M17-21 kapısı, öncelik 3).
+   - Hastalık ve doğumun sayıları 0–366'dır. Değişiklik kademeleri her okumada yeniden hesaplatır, geçmiş günler dahil (M17-21 seçim 3).
+     Ekran bunu söyler: *"Changing these numbers re-tiers every day already marked, back to the start of the period."*
+   - **Otomatik onaya geçiş** (HR-REF §3.4/15): bir tipin onay gereği kapatılınca var olan bekleyen kayıtlar bekleyen kalır. Ekran
+     sayılarını söyler ve bekleyen izin bloğuna bağlanır (M17-25). Kart seçimi: toplu bir otomatik onay yazılmaz. Karar bir kişinin
+     kararıdır (ADR 0009) ve bir ayarın yan etkisi olmamalıdır.
+5. **Genel ayarlar ve uyarı.**
+   - Ayarlar tarihsizdir (M17-20 seçim 10). Ekran şunu söyler: *"Changes apply to every week that isn't locked, including past weeks."*
+     Faz D'den önce kilitli hafta yoktur; cümle Faz D'de değişmez.
+   - **Tatil kredisi** bir onay kutusudur, varsayılanı açık (Q69 (a)). Etiketin metni Q89'un cevabını söyler. Cevap gelene dek öneri
+     (a)'nın metni: *"Count public holidays against the weekly contract: each paid holiday in the week reduces the hours owed by one
+     leave day."* Tüketicisi M17-38'dir; Faz C'de hiçbir rakam okumaz. Ekran bunu söylemez, çünkü Faz E aynı sürümde gelmeyebilir; metin
+     M17-38'de yeniden okunur.
+6. **Kaydetme materialiser'dır.** İlk kayıt altı tip satırını ve ayar satırını ön ayardan yazar, sonra değişikliği uygular; ikisi aynı
+   işlemde (M17-20 seçim 9).
+7. **İz.** `audit_log` eylemleri: `hr.holiday_added`, `hr.holiday_changed`, `hr.holiday_removed`, `hr.holidays_seeded` (yıl ve sayı),
+   `hr.settings_changed` ve `hr.leave_type_changed`. `detail`'de yalnız değişen alanların adı bulunur. Tatil adı da `detail`'e girmez,
+   tarihi girer. Tatil kişisel veri değildir; kural, `detail`'in ad taşımaması emsalidir.
+
+**Kapsam.**
+- `internal/domain/hrsettings/` (yeni; ya da M17-22'nin paketi içinde bir dosya, yapıcının seçimi): okuma (ön ayara düşen), kaydetme,
+  tatil yazarları, tohumlama.
+- `db/queries/hrsettings.sql`.
+- `internal/handler/hrsettings.go` ve `web/templates/pages/hrsettings.templ`.
+- Panel sekmesi: İK ayarları, merkezin *Settings* altında. Sekme kümesinin değişimi `TestPanelChrome_TheShiftsTabIsTheOnlyDifference`'ın
+  emsaliyle ölçülür; Faz B'nin kuralı korunur, yalnız merkez görünümüne bir giriş eklenir.
+- Rota envanteri: `head-office`; askıda reddedilir.
+
+**Dokunulan dosyalar ve tablolar.** Yukarıdakiler, artı `internal/store/` ve `*_templ.go`. Tablolar: `public_holidays`, `leave_types`,
+`hr_settings`.
+
+**Kabul kriterleri.**
+- **Tohumlama:** iki kez koşunca ikincisi 0 ekliyor. Bir tatil silinince yeniden tohumlama yalnız onu ekliyor. 2026 için on dört tarih ve
+  Kutsal Cuma 2026-04-03. 1999 ve 2101 400.
+- **Tatil:** aynı tarihte ikinci canlı satır 409; tarih değiştirme isteği reddediliyor (alan yok, kemer var); silinen satır listede yok.
+- **Ayarlar:**
+  - sınırlar (bölen 0 ve 8, üst sınır 8, gün sayısı 367) 400;
+  - ilk kayıt yedi satırı tek işlemde yazıyor;
+  - kayıtsız işletmede ekran ön ayarı gösteriyor ve hiçbir şey yazmıyor.
+- **Otomatik onaya geçiş:** bekleyen kayıtlar bekleyen kalıyor; sayı ekranda.
+- **Yetki:** şube yöneticisine 403; askıda POST'lar reddediliyor.
+- **Audit:** `detail` alan adı taşıyor, değer ve tatil adı taşımıyor (tarama testi).
+- **Holding'siz işletme:** panel sayfaları bayt bayt aynı (`TestHoldinglessPanels_AreByteIdenticalToTheGolden`); İK sekmesi yalnız
+  merkezin ayar görünümünde.
+
+**D testleri.** —
+
+**Tuzaklar.**
+- **Tatil günü saat dilimine bağlı değildir.** `holiday_date` bir `date`'tir ve `workweek.Date` olarak okunur. `timestamptz`'ye çevirmek
+  Malta'da bir gün kaydırabilir (HR-REF §3.4/17).
+- **Silinmiş tatilin tekil indeksi.** Tekil indeks yalnız canlı satırlardadır (M17-20). Tohumlama `ON CONFLICT` hedefini o kısmi indekse
+  yazar.
+
+## M17-25 — İzin ekranları
+
+- **Bağımlılık:** M17-22 (yazma yolu ve uçlar), M17-23 (okuyucu), M17-21 (rozetler, kapı), M17-16 (CLAUDE.md §9 palet istisnası,
+  rozet çiftleri), M17-06 (çalışan kartı). Faz B kapanışından sonra yürür.
+- **Kırmızı çizgi:** §7 (izin tipinin görünürlüğü, M17-20); §9 (palet istisnası yalnız İK şablonlarında).
+- **Araç:** skill `tappa-brand` · **Mercek: iki**
+- **Commit:** `feat(panel): show annual leave on the card and decide pending leave`
+
+**Amaç.** Faz C'nin panel yüzleri:
+1. **Çalışan kartında yıllık izin bölümü** (HR-REF §3.3.5, §3.3.6).
+2. **Hızlı izin bileşeni:** gün modalının izin düğmeleri, rozetleri ve kapı gerekçeleri (HR-REF §3.3.1; PAGES §B.8.4). Bileşen burada
+   kurulur, yerleşimi M17-35'tedir.
+3. **Bekleyen izin bloğu:** toplu onay ve ret (HR-REF §3.2.5).
+
+**Kart seçimleri.**
+1. **Kart bölümü, iki görünüm.**
+   - **Merkez** (`ActLeaveSettings`):
+     - güncel hak (*"N days / year"*), *"Effective from …"* ve geçmiş liste; ilk canlı satır *"Current"* etiketini taşır;
+     - ekleme (gün sayısı ≥ 0 tamsayı; etkin tarih zorunlu, varsayılanı bugün) ve satır silme (yumuşak).
+     - Hak satırı yoksa metin işletmenin varsayılanını söyler.
+   - **Şube** (`ActLeaveRead`, kişi görünümde): salt-okur. Bu yılın ilerlemesi `used / allowance`, *"N days remaining"* ve kişinin
+     **yalnız yıllık** kayıtları; durum rozetleri palet renklerindedir (bekleyen saffron, onaylı tappa-green, reddedilmiş tomato,
+     iptal ink/porcelain). Kaynağın şube sekmesi de yalnız yıllıktır (HR-REF §3.3.6).
+   - **Hastalık ve doğum günleri kartta liste olarak çizilmez** (M17-20'nin görünürlük tablosu). Sayaçları gün düzenleyicilerinin
+     rozetlerindedir.
+   - **Q77 (a) metni.**
+     - Tam zamanlıda: *"The allowance applies to the whole year — it is not prorated for joiners or leavers."*
+     - Tam zamanlı olmayanda: *"Annual leave applies to full-time staff only — this person's allowance is 0."* Kaynağın *"prorated"*
+       sözcüğü kullanılmaz (HR-REF §3.4/13).
+     - İstihdam tipi boşsa: *"Set the employment type to see the annual allowance."*
+   - Yıllık sayaç tek sayaçtır ve planlı etiketleri sayar. İpucu *"Planned or used this year"*.
+2. **Hızlı izin bileşeni** (`components/leavequick.templ`).
+   - Girdi bir görünüm modelidir: altı düğme, her biri `{Enabled, Reason}` (M17-21 `Gate`, `Actual` bağlamı); rozetler (değer ve ton);
+     etkin kayıt (tip ve durum); yarım ücret uyarısı.
+   - Etkin kayıt varken *"Remove"* gösterilir; yoksa düğmeler.
+   - Gerekçeler kaynağın önceliğiyle tek satırda ` · ` ile birleşir. Tam zamanlıya kalıcı *"Day Off yok"* gerekçesi tekrarlanmaz
+     (HR-REF §3.3.1).
+   - Bir tık tek günlük bir `Mark` POST'udur (M17-22 ucu).
+   - Bileşen bu kartta şablon testleriyle sınanır (altı düğme × durumlar). Gün modalı yoktur, bu yüzden **Faz D'ye dek gerçek iznin
+     panelde bir arayüzü yoktur** (*Liste düzeltmesi* 5; adlandırılmış).
+3. **Bekleyen izin bloğu.**
+   - Merkezin inceleme sayfasında (onay kuyruğunun yanında) yalnız bekleyen izin varken çizilir. Q90 (a) ve ön ayarla bekleyen izin
+     doğmaz; blok görünmez ve holding'siz, izinsiz işletmenin sayfası bayt bayt aynı kalır.
+   - Satır başına kişi, tarih ya da aralık, tip ve yazan. Seçili satırlar için *"Approve"* ve *"Reject…"*; ret gerekçe ister (1–1000).
+   - Sonuç kısmi başarıyı satır başına söyler (`failed` sınıflarının cümleleri).
+   - Tip sütunu merkezin ekranıdır ve merkez her tipi görür (M17-20).
+4. **Palet istisnası.**
+   - Altı etiketin rozet renkleri M17-16'nın sayılı çiftleridir (CLAUDE.md §9; `tailwind.config.js`'in `hrLabel` bloğu).
+   - Yeni iki şablon (`leavequick.templ` ve kart bölümü) İK şablonlarıdır. `TestBrand_TheHRLabelExceptionStaysInItsSlots`'ın şablon
+     listesi bilerek genişletilir.
+   - **Sayaç rozetlerinin tonu istisnada değildir** (ölçüldü `043593ee`: `hrLabel` yalnız altı etiket çiftini ve ziyaretçi yazısını
+     taşır). Tonlar paletten gelir: nötr ink/porcelain, kehribar saffron, kırmızı tomato. Yeni renk eklenmez ve istisna genişlemez.
+
+**Kapsam.**
+- `web/templates/components/leavequick.templ`, kart bölümü (`web/templates/pages/` altında çalışan kartının şablonu) ve inceleme
+  sayfasının bloğu.
+- Handler'lar: kart bölümü `internal/handler/employeecard.go`'nun görünüm okumasına eklenir (Faz A'nın kart kuralı); hak ekleme ve silme
+  uçları; inceleme bloğu.
+- Hak yazarları: `internal/domain/leave/entitlements.go` (ekleme ve yumuşak silme; aktör kemeri ve öz-karar kemeri M17-20'de).
+- Rota envanteri: hak yazmaları `head-office`, kart bölümü `scoped`, inceleme bloğu `head-office`; yazmalar askıda reddedilir.
+
+**Dokunulan dosyalar ve tablolar.** Yukarıdakiler, artı `internal/brand/labels_test.go` (şablon listesi), `internal/store/` ve
+`*_templ.go`.
+
+**Kabul kriterleri.**
+- **Kart bölümü.**
+  - Merkezde geçmiş liste ve *"Current"*; ekleme ve silme; negatif gün ve eksik tarih 400.
+  - Şubede salt-okur ve yalnız yıllık kayıtlar. Aynı kişinin hastalık kaydı şube görünümünde de merkez görünümünde de kartta yok.
+  - Üç Q77 metni, istihdam tipine göre (tam zamanlı, tam zamanlı olmayan, boş).
+- **Hızlı izin bileşeni:**
+  - LG görünümü: LG-01…06'nın beklenen düğme durumları ve gerekçeleri bileşenin şablon testinde çiziliyor, M17-21'in değerleriyle;
+  - etkin kayıt varken *"Remove"*;
+  - gerekçe önceliği.
+- **Bekleyen blok.**
+  - Yokken çizilmiyor ve sayfa bayt bayt aynı (golden).
+  - Varken toplu onay ve ret; kısmi başarı cümleleri; gerekçesiz ret 400; şube yöneticisi bloğu görmüyor.
+- **Palet:** `TestBrand_TheHRLabelExceptionStaysInItsSlots`, `TestHRLabels_TheGoCopyEqualsTailwindConfig` ve
+  `TestBrand_NoOffPaletteColourInAnySource` yeşil.
+- **ADR 0037:** bağlı yönetici kendi kartında hak ekleyemiyor (Go kapısı ve DB kemeri).
+
+**D testleri.** (LG görünümü.)
+
+**Tuzaklar.**
+- **Kartın görünümü.** Kart kişinin profil lokasyonuyla okunur (M17-06). Kart bölümünün sayacı tam görünüm ister mi? Hayır: sayaç yıllık
+  izindir ve sağlık verisi değildir. Bölüm `ActLeaveRead`'i profil lokasyonuna karşı sorar (M17-04'ün kişi okuması). Hastalık ve doğum
+  zaten çizilmez.
+- **Sahte okuyucu.** Bileşen testleri sahte görünüm modeliyle çizer; bir DB testi gerçek okuyucunun aynı modeli ürettiğini ölçer.
+
+## M17-26 — Faz C kapanışı
+
+- **Bağımlılık:** M17-20 … M17-25.
+- **Kırmızı çizgi:** hepsi (güvenlik denetimi).
+- **Araç:** agent `tappa-security-auditor` · **Mercek: iki**
+- **Commit:** `docs(plan): close M17 phase C`
+
+**Kapsam.**
+- **Büyük testler bir kez, CI'da** (kullanıcının kuralı, 2026-12-19): tam `-race`, mutasyon seti, `make check`, `make audit`,
+  `make check-sandbox`, `make restore-check`. Yerelde yalnız hedefli testler ve saniyelik kapılar.
+- **Katalog:** `privCatalogAllowed` dökümden satır satır; altı tablonun etkin yetkisi kartlarla birebir. Ops rollerinin iki izin
+  tablosunda yetkisi yok.
+- **Append-only aile:** on yedi tablo üç listede; `TestAppendOnlyTablesAreNamedByBothScripts` yeşil.
+- **Rota envanteri:** Faz C'nin her rotası sınıflı (sınıflanmamış rota herkese 500).
+- **Tarama:** tap yolu, `/v1`, akış, operatör ve sandbox iki izin tablosunu anmıyor. `audit_log` `detail`'i tip ve gerekçe taşımıyor.
+- **Goldenlar:** holding'siz ve izinsiz işletmenin panel sayfaları bayt bayt aynı (`TestHoldinglessPanels_AreByteIdenticalToTheGolden`,
+  `TestHoldinglessViews_AreByteIdenticalToTheGolden`). Değişen yalnız Shifts'in hücre önceliği (M17-23) ve merkezin İK ayarları girişidir
+  (M17-24); ikisi de gerekçeli.
+- **`probeLockTimeout`:** M17-20'nin ölçtüğü ilişki sayısı ve gerekiyorsa türetilmiş sabit.
+- **Migration numarası:** M16 Faz H'ye karşı yeniden ölçüldü (Faz A kapanışının 5. maddesi); `00144` hâlâ sıradaki mi.
+- **Geri alma:** `Down` satırsız veritabanında temiz; satırlı veritabanında 55000. Uygulanmış migration'lar değişmedi.
+- **ADR 0052:** *"Faz C kapandı"* notu. Q89, Q90 ve Q91'in durumu; açık kalanların blokladığı kartlar.
+- **CLAUDE.md:** Q91'in onaylanmış metni ayrı bir `docs(claude)` commit'iyle (Q88 emsali). Onay yoksa satırlar yazılmaz ve kapanış notu
+  bunu söyler.
+- **Sevk:** Faz C `main`'e alınmaz. Kişisel veri kapısı (M16-61, Q13) iki izin tablosunu kapsar.
+- **Devir:** Faz D ve E'nin devir notları (aşağıda) yeniden okunur; kapanışta yerini bulmayan bir madde kapanış notuna yazılır.
+
+**D testleri.** —
 
 # Faz D — Work Hours ve tek hesap yolu (kart listesi; ayrıntı faz başında)
 
@@ -4337,6 +5365,37 @@ vardiya günlüğü.
 > false` iken grid boştur ve seçici açıktır; kart bunu bir testle gösterir (M17-10'un 3. kabul kriterinin *"boş okuma"* yarısı). Sıfır
 > `Unit` `uuid.Nil` taşır ve kapalı başarısız olur. Seçicinin gösterdiği birimler kapsamla sorguda süzülür.
 
+> **Devir notu (2026-12-21, Faz C planından) — M17-27, M17-29, M17-31, M17-34, M17-35.**
+> - **M17-27:** parity motoru izni saatten okumaz. Q70'in inceleme uyarısı motorun çıktısına bir işaret olarak eklenir: günün canlı bir
+>   izin kaydı **ve** sayılabilir bir punch'ı var.
+>   - İşaret yalnız `ActLeaveRead`'in tam görünümündeki okuyana tipi adlandırır. Sınırlı görünümde yalnız *"leave on a day with punches"*.
+>   - Kayıtların ikisi de kalır (M17-22 seçim 7).
+> - **M17-29:** iptal edilen punch M17-22'nin *"günün punch'ı"* sayımına girmez; sorgu iptal tablosunu anti-join'le dışlar.
+>   - Toplu iptalin kapsam seçimi için M17-22'nin biçimi bir emsaldir: var olmayan ya da görünüm dışı id bütün partiyi aynı 404 ile
+>     düşürür. Bağlayıcı değildir; kart kendi seçimini yazar.
+>   - Q76 izne değmez (Faz C başlığı).
+> - **M17-31:** izin yazmaları Ç5'in kilit listesindedir.
+>   - Birim kilidi `Actor.Mark`'tan önce, **ilk ifade** olarak alınır. Sıra: birim kilidi → `'shift-plan:'` → `'leave:'`.
+>   - Aralıklı bir kayıt, aralığın her haftası için kişinin o haftanın Pazartesi'sindeki ev biriminin kilidini paylaşımlı alır (birim
+>     kimliği sırasıyla).
+>   - Work Hours'un hafta kilidi kişiye bağlıdır (ev birimi). Bu yüzden ret M17-22'nin 4. adımından (kişi) sonra gelir. Kilitli
+>     haftada `Mark`, `Confirm`, onaylı ya da bekleyen kaydın `Cancel`'ı ve `Decide` reddedilir (HR-REF §3.2.10, §3.4/16). Kapının 1.
+>     önceliği (*"Week is locked"*, M17-21) burada bağlanır.
+>   - Plan kökenli kayıtlar zaten plan kilidindedir. Work Hours kilidi geçmiş haftayı kapattığı için ikisi çakışmaz.
+>   - Kilit öncesi liste şunları sayar: haftanın bekleyen izinleri, onaylanmamış planlı etiketleri (plan bitti ama gerçek izne
+>     çevrilmedi) ve punch'ı olan izin günleri (Q70).
+>   - Anlık görüntü onaylı izinleri ve kredilerini dondurur.
+>   - Tatil yazmaları kilidi durdurmaz; kilitli haftayı görüntü korur. Bu bir öneridir: bir tatilin silinmesi kilitli bir haftanın
+>     rakamını değiştirmemelidir. Kart Ç5'in listesine karşı ölçer ve seçer.
+> - **M17-34:** hücrede punch izni geçer (Q70). İzin günü punch'lıysa inceleme halkası çizilir.
+>   - Bekleyen izin ⏳ ile çizilir. İptal edilmiş ve reddedilmiş izin çizilmez.
+>   - Haftanın kredisi yalnız **onaylı** ücretli kayıtlardan ve `unpaid`'dendir (HR-REF §3.2.8). `weekly_off` ve `day_off` hiçbir zaman
+>     kredi vermez.
+>   - Tip görünürlüğü M17-20'nin tablosundadır. Ziyaretçi satırının izni çizilmez (M17-16 emsali).
+> - **M17-35:** gün modalı M17-25'in hızlı izin bileşenini yerleştirir (`Actual` bağlamı; kapının 1. ve 2. öncelikleri).
+>   - Planlı etiketin günü *"Planned: {label}"* gösterir ve iki düğme taşır: *"Confirm"* (M17-22 `Confirm`) ve *"Remove"*.
+>   - Punch'lı günde bir yardım metni günün neden işaretlenemediğini ve ne yapılacağını söyler (HR-REF §3.3.1'in anlamı, kendi metnimizle).
+
 # Faz E — Fazla mesai (kart listesi; ayrıntı faz başında)
 
 | Kart | Başlık | Kapsam (tek satır) | Kaynak | D testleri | Mercek |
@@ -4345,6 +5404,27 @@ vardiya günlüğü.
 | M17-39 | Work Hours ve Shifts'in Fixed / Overtime / Planned / Difference sütunları aynı fonksiyondan | ev satırı (çalışılan − Fixed, işaretli) ve ziyaretçi satırı (bütün saat); Planned birimin planından; Shifts grid'inin Fixed ve Overtime'ı sunucuya taşınır (PAGES §A.13'ün önerisi) | HR-REF §4.3.7; PAGES §A.13, §B.5.2, §B.12, §B.14/3 | GC-01…04 | iki |
 | M17-40 | Overtime sayfası | ay adımlayıcı; hafta hücreleri (*in progress*, *partial*, *—*, izin satırı); Month Net; uygunsuz satırlar ve nedenleri; şube ve merkez; satırın ev birimi **ayın son günündeki** atamadır (M17-08'in aylık okuması, HR-REF §1.2.5; M17-09 notu: o gün sonraki ayın haftasında olabilir — M17-08'deki adlandırılmış bedel); kişi kümesi (`InPayroll`) takvim ayı yerine ayın `ReadWindow`'u üzerinde sorulmazsa sınır haftasının fazla mesaisi hiçbir ayda sayılmaz (M17-09 denetimi ölçtü: 2026-06-30 çıkış, 08-01 giriş) — kart belgeye karşı ölçer ve seçer, bordro ihracı (§1.2.3) takvim ayında kalır; önbellek anahtarı şube + ay | HR-REF §1.2.5, §4.5.3; PAGES §C.1–§C.8 | — | iki |
 | M17-41 | Faz E kapanışı | büyük testler bir kez, `make check`/`make audit`, güvenlik denetimi | — | — | iki |
+
+> **Devir notu (2026-12-21, Faz C planından) — M17-38, M17-39, M17-45.**
+> - **M17-38:** haftalık yükümlülüğün izin kesintisi tek modelin **onaylı** kayıtlarındandır. Bekleyen ve planlı kayıt hiçbir şey kredi
+>   etmez (Ç4; HR-REF §3.4/9).
+>   - Gün sınıfları HR-REF §3.2.7'nindir: ücretli tipler ve sınırlı tiplerin tam ücretli kademesi; hastalığın yarım ücretli kademesi;
+>     `unpaid` ve sınırlı tiplerin `none` kademesi. Yarım ücretli ve ücretsiz gün de yükümlülüğü **tam** bir gün düşürür (§3.4/8).
+>     Kademe M17-21'in `Usage`'ından gelir.
+>   - **Tatil kredisi** `hr_settings.holiday_credit` açıkken (Q69 (a), varsayılan açık) `public_holidays`'in `paid` satırlarından gelir.
+>     Kapsam Q89'un cevabıdır; öneri (a): kişi istihdamdayken haftanın her ücretli tatili bir izin günü düşürür, aynı gün izinliyse bir
+>     kez.
+>   - Kesinti `min(…, yükümlülük)` ile sınırlıdır (HR-REF §3.2.7). Bölen `hr_settings.leave_divisor`'dır.
+>   - Q70: punch'lı izin günü kaydı iptal edilene dek kredi verir. Kart bunu bir OT vakasıyla adlandırır.
+> - **M17-39:** iki *Fixed* aynı fonksiyondan gelir, ama iki kesinti kaynağın kendisinde farklıdır.
+>   - Shifts'in planlama bütçesi yalnız ücretli tiplerle düşer (`annual`, `sick`, `maternity`; HR-REF §2.6, PD-05). Work Hours'un
+>     yükümlülüğü ücretli tiplerle **ve** `unpaid`'le düşer (§3.2.7, OT-07).
+>   - Kart farkı ya korur ve iki sütunun ipucunda adlandırır ya da tek kurala indirir (kullanıcı kararı olabilir). GC vakaları bu farkı
+>     ölçer.
+>   - Shifts'in bütçesi planlı + bekleyen + onaylı kayıtları sayar (*Liste düzeltmesi* 3); Work Hours yalnız onaylıyı.
+> - **M17-45:** `/v1` izni M17-20'nin görünürlük tablosunu açar. `leave_records.origin`'in CHECK'i `api`'yi ekler. Tipin `/v1`'deki
+>   görünürlüğü ve log kuralı (tip ve gerekçe loglanmaz) Faz F ADR'sinin konusudur (Q79). Kapalı liste taraması (M17-20) bilerek
+>   genişletilir.
 
 # Faz F — Entegrasyon (kart listesi; ADR 0052 açık konu 1'e — D1–D6 — bloke)
 
@@ -4463,15 +5543,15 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 7 | Q66 | Şube müdürünün onayladığı talep ve çalışanın ekranı | açık konu 17 | **cevaplandı (2026-12-09, kullanıcı): (a) şube onaylayamaz** — yalnız reddeder ya da merkeze bırakır; ekran değişmez — M17-50 |
 | 8 | Q67 | Kademe değişikliği ve geçmiş | açık konu 4 | **cevaplandı (2026-12-09, kullanıcı): kademe tarihli** — işletme, şube, departman değişikliği *"bu günden itibaren"*; geçmiş ve kilitli haftalar kaymaz — M17-28 (şema) |
 | 9 | Q68 | Şube yöneticisi departmanları görür mü (öneri: evet, şubesinin altındakileri) | açık konu 5 | açık — **bloklamaz**: M17-04 öneriyle ilerler; cevap farklı gelirse kart tarihli blokla değişir |
-| 10 | Q69 | Resmi tatil kredisi varsayılanı | açık konu 6 | açık — M17-24, M17-38 |
-| 11 | Q70 | Hastalıkta dinlenme günü; izinli güne gelen dokunuş | açık konu 7 | açık — M17-22 |
+| 10 | Q69 | Resmi tatil kredisi varsayılanı | açık konu 6 | **cevaplandı (2026-12-21, kullanıcı): (a) düşülür** — işletme ayarı, varsayılanı düşmek (M17-20, M17-24); kapsamı #30 (Q89) — M17-38 |
+| 11 | Q70 | Hastalıkta dinlenme günü; izinli güne gelen dokunuş | açık konu 7 | **cevaplandı (2026-12-21, kullanıcı): grid'de punch izni geçer, gün inceleme uyarısı taşır; punch da izin kaydı da kalır** — M17-22 (seçim 7, 8), uyarı M17-27/M17-34 |
 | 12 | Q71 | Roster'a göre geç kalma (CLAUDE.md §5, ADR 0042) — **M17 dışı, karar bekliyor** | açık konu 8 | açık — bloklamaz (M17'de geç kalma değişmez) |
 | 13 | Q72 | Personelin uygulamada vardiyasını ve iznini görmesi, izin istemesi (§9, ADR 0050) — **M17 dışı, karar bekliyor** | açık konu 9 | açık — bloklamaz (M17 dışı) |
 | 14 | Q73 | Yayın anahtarının biçimi | açık konu 10 | açık — M17-32 |
 | 15 | Q74 | `/v1/timesheets` alanlarının parity anlamı | açık konu 11 | açık — M17-32 |
 | 16 | Q75 | Çalışan kodu tekilliği (M17-02'nin sayısıyla öneri) | açık konu 12 | **cevaplandı (2026-12-10, kullanıcı): (c) ertelenir** — M17-05'te indeks ve sayaç yok; M17-06 ve Faz F'de (Q79) M17-02'nin sayısıyla yeniden açılır |
 | 17 | Q76 | **Şube yöneticisinin iptali için dört göz:** belge anında iptal veriyor (varsayılan). Alternatif: bekleyen öneri olsun, merkez onaylasın. Gerekçe: parity'de iptal saati artırabilir | açık konu 14 | açık — M17-29 |
-| 18 | Q77 | Yıllık hakkın oranlanması (belge açıkça karar verilmesini istiyor; öneri: oranlama yok) | açık konu 15 | açık — M17-21 |
+| 18 | Q77 | Yıllık hakkın oranlanması (belge açıkça karar verilmesini istiyor; öneri: oranlama yok) | açık konu 15 | **cevaplandı (2026-12-21, kullanıcı): (a) oranlama yok** — hak yıl sonuna göre, arayüz metni buna uyar — M17-21, M17-25 |
 | 19 | Q78 | Dönemli ödeme tipi için `btree_gist` eklentisi mi, kod ve tetikleyici mi | — (M17-05) | **cevaplandı (2026-12-10, kullanıcı): (a)** — `EXCLUDE USING gist` + `btree_gist` (00123) |
 | 20 | Q79 | RMS ↔ Taptime veri sahipliği (D1–D6) | açık konu 1 | açık — Faz F |
 | 21 | Q80 | Holding satırı (`site_*` dolu) iptal edilebilir mi | Ç3 | **cevaplandı (2026-12-09, kullanıcı): M17'de iptal edilemez** (öneri onaylandı) — M17-29 |
@@ -4483,6 +5563,9 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 27 | Q86 | Shifts sayfasının §9 palet istisnasının renkleri (K4; Faz B planı, 2026-12-20). Öneri: altı etiket rozeti için açık zemin + koyu metin çiftleri — Weekly Off `#F1F5F9`/`#1E293B`, Annual `#D1FAE5`/`#065F46`, Unpaid `#FFE4E6`/`#9F1239`, Day Off `#E0F2FE`/`#075985`, Sick `#FFEDD5`/`#9A3412`, Maternity `#FCE7F3`/`#9D174D`; ziyaretçi etiketi metni `#B45309`. Çalışılan vardiya çipi, toplamlar, düğmeler ve kilit bandı Tappa paletinde kalır. Her çift WCAG kapısından (≥ 4,5:1) geçer; geçmeyen sessizce değiştirilmez. CLAUDE.md §9 istisna cümlesinin metni de kullanıcının onayıdır | K4 | açık — **M17-16** |
 | 28 | Q87 | M17-18'in PDF'ine gömülecek Unicode yazı tipi (Faz B planı, 2026-12-20). Maltaca harfler (ċ ġ ħ ż) PDF'in standart kodlamasında yoktur; depodaki `woff2` dosyaları gömülemez (Brotli stdlib'de yok). Öneri: markanın yazı tiplerinin (Space Grotesk / IBM Plex Mono — ikisi de OFL) TTF dosyaları `internal/` altına gömülü varlık olarak eklenir, lisans metniyle. Q63 (b) ile birlikte cevaplanır; Q63 (a) seçilirse de yazı tipi gerekir | açık konu 2 | açık — **M17-18** |
 | 29 | Q88 | Faz B'nin CLAUDE.md §3 satırları (Faz B planı, 2026-12-20): `internal/domain/shiftplan/` (saf vardiya matematiği), `internal/domain/shifts/` (replace-day, kopyala, şablon; plan kilidi), M17-18'de `internal/pdf/` (Q63 (b) ise); §6'nın tenant kapsamsız tablo listesi değişmez. Öneri: metin yapıcının kart commit'inde önerilir, kullanıcı onaylar, ayrı `docs(claude)` commit'iyle yazılır (M17-09 emsali) | §5.2 | açık — **M17-13**, **M17-14**, **M17-18** |
+| 30 | Q89 | **Tatil kredisinin kapsamı** (Faz C planı, 2026-12-21; Q69 (a)'nın alt sorusu). (a) kişi istihdamdayken haftanın her `paid` tatili bir izin günü düşürür; aynı gün izinliyse bir kez sayılır — **öneri**; (b) yalnız Pazartesi–Cumartesi tatilleri; (c) yalnız kişinin o gün planlı vardiyası varken | açık konu 6 | açık — **M17-38**; M17-24 ayarın metnini öneriyle yazar |
+| 31 | Q90 | **Şube yöneticisinin işaretlediği izin merkezin onayını bekler mi** (Faz C planı, 2026-12-21). (a) belgenin kuralı: tip başına `requires_approval`, altı tipin ön ayarı onaysız — her kayıt `approved` doğar; (b) şube yöneticisinin kredi veren tiplerdeki (`annual`, `sick`, `maternity`, `unpaid`) gerçek izni ve planlı etiket onayı `pending` doğar, merkez karar verir; dinlenme tipleri ve planlı etiketler etkilenmez; kaydı yazan karar veremez (Q83'ün istisnasıyla) — **öneri** (Ç2/Q66'nın deseni; matrisin `leave.decide`'ına anlam verir). Bedel (b): merkezin iş yükü; onaylanana dek kredi yok | Ç1, Ç2, Ç4 | açık — **M17-22** (doğuş durumu) |
+| 32 | Q91 | Faz C'nin CLAUDE.md satırları (Faz C planı, 2026-12-21): §3'e `internal/domain/leaverules/` ve `internal/domain/leave/`; §7'ye *"ret gerekçesi ve kişinin izin tipi loglanmaz; audit yalnız kimlik ve geçişi taşır"*; §6'nın tenant kapsamsız tablo listesi değişmez. Öneri: metin kart commit'inde önerilir, kullanıcı onaylar, ayrı `docs(claude)` commit'iyle yazılır (Q88 emsali) | K6 · §5.2 | açık — **M17-26** |
 
 Kullanıcı ayrıca şunları onayladı (2026-12-09; ADR 0052 *Kabul notu*): kapsam ve kip yönetimi yalnız sahibin; geç kayıt
 sayacı (*"kilitten sonra N kayıt geldi"*, her hafta kilitlenebilir). Sahip istisnası #24'tedir.
