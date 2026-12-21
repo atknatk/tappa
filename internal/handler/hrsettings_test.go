@@ -327,9 +327,19 @@ func TestHRSettings_ThePageSaysWhatTheCardSays(t *testing.T) {
 	if !strings.Contains(get(hrSettingsHref+"?year=2027&done=seeded&n=0"), "All Malta holidays for 2027 are already in the list.") {
 		t.Error("an empty seed's sentence")
 	}
+	// A seed's count is bounded by the year's live list the page reads: fourteen listed, fourteen may be told.
+	for i := range 14 {
+		f.page.Holidays = append(f.page.Holidays, leave.Holiday{ID: uuid.New(), Date: workweek.Date{Year: 2027, Month: 1, Day: 1 + i},
+			Name: "Day", Kind: leaverules.HolidayPublic})
+	}
 	if !strings.Contains(get(hrSettingsHref+"?year=2027&done=seeded&n=14"), "Added 14 holidays for 2027.") {
 		t.Error("a seed's sentence")
 	}
+	f.page.Holidays = f.page.Holidays[:2]
+	if body := get(hrSettingsHref + "?year=2027&done=seeded&n=3"); strings.Contains(body, "Added 3") {
+		t.Error("a seed count above the year's listed holidays is drawn")
+	}
+	f.page.Holidays = nil
 	// The count is the page's own read (Pending[annual] = 3), never the redirect's: a crafted n draws nothing.
 	if !strings.Contains(get(hrSettingsHref+"?done=type&type=annual&kept=yes"), "Annual Leave saved. 3 requests still wait for a decision.") {
 		t.Error("the approval switch's sentence")

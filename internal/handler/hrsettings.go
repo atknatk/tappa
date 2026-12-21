@@ -248,9 +248,10 @@ func hrDoneSentence(q url.Values, year int, p leave.HRPage) string {
 		if year == 0 {
 			return ""
 		}
-		// The seed's count cannot be read back, so it rides the redirect; a count above the year's Malta list is no
-		// redirect of ours and draws nothing (M17-24 security round).
-		if malta, err := leaverules.MaltaHolidays(year); err != nil || n > len(malta) {
+		// The seed's count cannot be read back, so it rides the redirect; a count above the year's Malta list, or above
+		// the year's live holidays this page just read (every seeded day is among them), is no redirect of ours and
+		// draws nothing (M17-24 security rounds).
+		if malta, err := leaverules.MaltaHolidays(year); err != nil || n > len(malta) || n > len(p.Holidays) {
 			return ""
 		}
 		y := strconv.Itoa(year)
