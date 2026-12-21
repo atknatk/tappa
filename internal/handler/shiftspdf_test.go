@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/atknatk/tappa/internal/domain/leaverules"
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/workweek"
@@ -483,11 +485,17 @@ func TestShiftsPDF_TheShareCopyNamesNoLeave(t *testing.T) {
 // TestShiftsPDF_TheShareTableCoversTheClosedSet: every label of the closed set has a share word (a new label would
 // otherwise print nothing in the team's file), the leave classes are the one word and the rest labels the page's.
 func TestShiftsPDF_TheShareTableCoversTheClosedSet(t *testing.T) {
-	rest := map[shifts.LabelKind]bool{shifts.LabelWeeklyOff: true, shifts.LabelDayOff: true}
+	rests := 0
 	for _, k := range shifts.LabelKinds() {
+		// The rest class is leaverules' (the label kinds are its codes), not a list kept here.
+		class, ok := leaverules.ClassOf(leaverules.Code(k))
+		if !ok {
+			t.Fatalf("PREMISE: the label %s is no leave code", k)
+		}
 		want := shiftShareLabel
-		if rest[k] {
+		if class == leaverules.Rest {
 			want = shiftLabelWords[k]
+			rests++
 		}
 		if got := scheduleShare.labels[k]; got != want {
 			t.Errorf("the share copy writes %s as %q, want %q", k, got, want)
@@ -495,5 +503,35 @@ func TestShiftsPDF_TheShareTableCoversTheClosedSet(t *testing.T) {
 		if got := scheduleWithTotals.labels[k]; got != shiftLabelWords[k] {
 			t.Errorf("the manager's copy writes %s as %q, want the page's %q", k, got, shiftLabelWords[k])
 		}
+	}
+	if rests != 2 {
+		t.Errorf("PREMISE: leaverules has %d rest labels, want Weekly Off and Day Off", rests)
+	}
+}
+
+// TestShiftsPDF_TheShareCopyIsTheSameBytesWhateverTheLeave (Q94 (b)): one week's share file is byte for byte the same
+// whichever of the four leave labels a day carries -- the one check that closes every side channel at once (the cell's
+// text, the document title, the subset's glyphs and tag, /W, ToUnicode, the length). CONTROL: the manager's file does
+// differ between Sick and Annual, so the day's label does reach the file the check compares.
+func TestShiftsPDF_TheShareCopyIsTheSameBytesWhateverTheLeave(t *testing.T) {
+	file := func(k shifts.LabelKind, variant string) []byte {
+		grid := newGrid()
+		grid.grid = gridWeek()
+		grid.grid.People[0].Days[2] = shifts.GridDay{Date: grid.grid.People[0].Days[2].Date, Label: k}
+		b := shiftsBrowser(t, "owner", ownerScope(), grid, nil, nil)
+		rec := b.do(http.MethodGet, shiftsPDFURL(gridVenue, gridWeekOf, variant), nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET the %s export with %s: %d", variant, k, rec.Code)
+		}
+		return rec.Body.Bytes()
+	}
+	sick := file(shifts.LabelSick, shiftsPDFShare)
+	for _, k := range []shifts.LabelKind{shifts.LabelAnnual, shifts.LabelUnpaid, shifts.LabelMaternity} {
+		if !bytes.Equal(file(k, shiftsPDFShare), sick) {
+			t.Errorf("the share file with %s differs from the one with sick leave", k)
+		}
+	}
+	if bytes.Equal(file(shifts.LabelSick, shiftsPDFTotals), file(shifts.LabelAnnual, shiftsPDFTotals)) {
+		t.Error("CONTROL: the manager's file is the same with sick and annual leave -- the label never reaches the file")
 	}
 }

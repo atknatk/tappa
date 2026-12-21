@@ -4487,8 +4487,10 @@ vardiya günlüğü.
 >     izni değil (M17-20'nin dinlenme sınıfı; şablonun sakladığı yalnız bu ikisidir, 00144; ADR 0052 M17-17 notu: *"haftalık izin
 >     sağlık verisi değildir"*), ve ekibin plan kopyası kimin hangi gün dinlendiğini söylemelidir. Toplamlı varyant ve ekran her adı
 >     basar. Testler `TestShiftsPDF_TheShareCopyNamesNoLeave` (ToUnicode ile geri okuma: dört ad yok, hücrelerinde *"Leave"*, iki
->     dinlenme adı ve yöneticinin dosyasında altı ad) ve `TestShiftsPDF_TheShareTableCoversTheClosedSet` (kapalı kümenin her
->     etiketinin paylaşım sözcüğü var).
+>     dinlenme adı ve yöneticinin dosyasında altı ad), `TestShiftsPDF_TheShareCopyIsTheSameBytesWhateverTheLeave` (dört izin
+>     etiketinden hangisi olursa olsun paylaşım dosyası bayt bayt aynı: başlık, alt küme etiketi, `/W` ve ToUnicode yan kanalı
+>     kalmaz; kontrol: yöneticinin dosyası Sick ile Annual arasında farklı) ve `TestShiftsPDF_TheShareTableCoversTheClosedSet`
+>     (kapalı kümenin her etiketinin paylaşım sözcüğü var; dinlenme kümesi `leaverules.ClassOf`'tan türer).
 >     **Öteki ekip yüzeyleri (tarama 2026-12-21): sızıntı yok.** Paylaşım linki, ICS ya da ekip takvimi yoktur; e-postalar (davet,
 >     parola, adres) izin taşımaz; tap/sonuç/aktivasyon/canlı QR ekranları, `/app/v1` ve iki mobil uygulama, `/v1` + OAuth + sandbox,
 >     webhook ve akış tetikleyicileri (00067, 00112; izinden önce), holding ve operatör yüzeyleri izin okumaz — ADR 0052'nin pozitif
@@ -4497,13 +4499,17 @@ vardiya günlüğü.
 >     **Taramanın bulduğu boşluk kapandı:** pozitif liste etiketi izin adını hiç anmadan — `shifts.LabelKind`, `shiftLabelWords` /
 >     `shareLabelWords`, `shifts.Grid*` ya da `internal/domain/shifts` importu üzerinden — alan kodu görmüyordu. Bu adlar panelin
 >     (`internal/handler/shift*.go`, `internal/domain/shifts`) olduğu için izin listesine girmez; yalnız kapalı alanlarda
->     (`leaveNeverHere`: tap, uygulama, `/v1`, webhook, operatör, holding …) reddedilir (`leaveLabelName`). Kontrol aynen (gerçek ağaç
+>     (`leaveNeverHere`: tap, uygulama, `/v1`, webhook, operatör, holding ve posta — `internal/mail`, `internal/invite`, davet,
+>     sıfırlama, adres, sahip bildirimi ve kayıt onayı mektupları …) reddedilir (`leaveLabelName`). İki import deseni de (izin ve
+>     shifts) alt paketi ve ham dizgi (ters tırnak) sınırlayıcısını yakalar. Kontrol aynen (gerçek ağaç
 >     sıfır bulgu); anti-vacuity adların Shifts handler'larında eşleştiğini ölçer; mutasyon seti tap, `/v1`, webhook, operatör ve
 >     uygulamaya birer ekim yapar (`TestLeave00144_TheAllowListCatchesTheShapesTheCardNames`).
 > 17. **Devirler.**
 >     - **M17-36'ya:** `wrapText`, `fitRow`, `drawRow` ve yazı tipi kaydı bugün `internal/handler/shiftspdf.go`'dadır; kişi PDF'inden
 >       önce `internal/pdf`'e (genel tablo düzeni) taşınır. Yazıcıda görsel/logo desteği yoktur. Latin dışı adların `.notdef` bedeli
->       (madde 8) kişi PDF'inde de geçerlidir.
+>       (madde 8) kişi PDF'inde de geçerlidir. Güvenlik denetiminin LOW-1'i buraya devredildi: `internal/pdf`'in (ve `fonts/`'un)
+>       yalnız stdlib'e bağlı kaldığını bir `go list -deps` testiyle sabitlemek (workweek ve shiftplan emsali); tablo yardımcıları
+>       taşındığında aynı sınırın içinde kalır.
 >     - **M17-19'a:** gerçek görüntüleyicilerde (Preview, Acrobat, pdf.js) açılış ve Maltaca metin seçimi; telefonda araç çubuğunun
 >       *Export PDF* menüsüyle elle denetimi.
 > 18. **Adlandırılmış bedel — `post` tablosu.** Alt küme `post`'u değişmeden taşır (madde 13); iki ailenin `post`'u sürüm 2'dir ve
