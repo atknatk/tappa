@@ -158,10 +158,9 @@ func materialisePreset(ctx context.Context, q *store.Queries, tenantID uuid.UUID
 // TURNING APPROVAL OFF DECIDES NOTHING (choice 4, HR-REF §3.4/15): the records already pending stay pending -- a
 // decision is a person's (ADR 0009), never a setting's side effect. The save returns how many stay, for the screen.
 
-// The HR settings screen's refusals; none echoes the input.
+// The HR settings screen's refusals; none echoes the input. Not head office is ErrSettingsHeadOffice (entitlements.go),
+// the one refusal of ActLeaveSettings.
 var (
-	// ErrSettingsHeadOffice: the acting account is not head office (ActLeaveSettings). 403.
-	ErrSettingsHeadOffice = errors.New("leave: the HR settings are head office's")
 	// ErrUnchanged: the press changes nothing; nothing was written. The screen says so.
 	ErrUnchanged = errors.New("leave: the press changes nothing")
 )

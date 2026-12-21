@@ -7,6 +7,8 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -495,5 +497,28 @@ func TestHRSettings_TheAddFormCarriesTheViewedYear(t *testing.T) {
 	}
 	if !strings.Contains(add[2], `name="date"`) {
 		t.Error("CONTROL: the form matched is not the add form")
+	}
+}
+
+// TestHRSettings_ThePendingCountLeadsToThePendingBlock (M17-24 ↔ M17-25 hand-off): a type's pending count is a link to the
+// review page's pending leave block, and the anchor it names is the block's own id (components/leavepending.templ). A
+// type with nothing pending draws no link.
+func TestHRSettings_ThePendingCountLeadsToThePendingBlock(t *testing.T) {
+	f := newFakeHR()
+	f.page.Pending[leaverules.Annual] = 3
+	res := hrPanel(t, "owner", leaveHeadScope, false, f).do(http.MethodGet, hrSettingsHref, nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("GET: %d", res.Code)
+	}
+	links := regexp.MustCompile(`<a href="([^"]*)"[^>]*>([^<]*requests? waiting for a decision)</a>`).FindAllStringSubmatch(res.Body.String(), -1)
+	if len(links) != 1 || links[0][1] != reviewHref+"#leave-pending" || links[0][2] != "3 requests waiting for a decision" {
+		t.Errorf("the pending count's links: %q, want one to %s#leave-pending", links, reviewHref)
+	}
+	src, err := os.ReadFile(filepath.Join("..", "..", "web", "templates", "components", "leavepending.templ"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), `id="leave-pending"`) {
+		t.Error(`the pending leave block carries no id="leave-pending": the HR page's link leads nowhere`)
 	}
 }

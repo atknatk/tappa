@@ -27,6 +27,8 @@ type HRSettingsView struct {
 	NextHref string
 	// Stored is false while the business keeps no rows of its own: the screen shows the preset (HRSentencePreset).
 	Stored bool
+	// PendingHref is where a type's pending count leads: the review page's pending leave block (M17-25's anchor).
+	PendingHref string
 	// Done is a press's outcome sentence (the ok notice); Problem is a refused press's sentence (the warn notice).
 	Done    string
 	Problem string

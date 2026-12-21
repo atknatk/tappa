@@ -48,8 +48,9 @@ const (
 )
 
 var (
-	// ErrSettingsHeadOffice: the actor is not head office; only an owner or an 'all' manager changes an allowance.
-	ErrSettingsHeadOffice = errors.New("leave: only head office changes the annual allowance")
+	// ErrSettingsHeadOffice: the actor is not head office (ActLeaveSettings); only an owner or an 'all' manager changes
+	// an allowance (M17-25) or the HR settings screen's holidays, types and parameters (M17-24). 403.
+	ErrSettingsHeadOffice = errors.New("leave: only head office changes the leave settings")
 	// ErrUnknownEntitlement: no live allowance row of the person has the id (another person's, deleted, none).
 	ErrUnknownEntitlement = errors.New("leave: no such annual allowance row")
 )

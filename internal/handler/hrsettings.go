@@ -43,6 +43,10 @@ const (
 	hrHolidaySeedHref   = "/admin/hr/holidays/seed"
 )
 
+// hrPendingHref is where a type's pending count leads: the review page's pending leave block, whose fixed anchor is
+// M17-25's (components/leavepending.templ, id="leave-pending"; drawn to head office while leave waits).
+var hrPendingHref = reviewHref + "#leave-pending"
+
 // maxHRWriteBody bounds a press: a few short fields.
 const maxHRWriteBody = 8 << 10
 
@@ -174,6 +178,7 @@ func (a *AdminAuth) hrRender(w http.ResponseWriter, r *http.Request, status, yea
 func hrView(p leave.HRPage) pages.HRSettingsView {
 	v := pages.HRSettingsView{
 		Year: p.Year, YearHref: hrYearHref(p.Year), Stored: p.Stored,
+		PendingHref:    hrPendingHref,
 		SettingsAction: hrSettingsSaveHref, TypesAction: hrTypesHref, AddAction: hrHolidayAddHref,
 		EditAction: hrHolidayEditHref, RemoveAction: hrHolidayRemoveHref, SeedAction: hrHolidaySeedHref,
 		Settings: pages.HRSettingsForm{

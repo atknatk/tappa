@@ -6068,6 +6068,10 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > 13. **Ölçümler.** Bekleyen sayımın `submitted` kolu ölçülür, reddedilen, iptal edilen ve onaylanan kayıtların sayılmadığı da
 >     (`TestPendingByTypeDB`). Şube yöneticisinin dört yazarı da reddedilir (`TestHRSettingsHeadOfficeDB`). Kayıtsız işletmenin
 >     ekranı ön ayarın sayılarını çizer (`TestHRSettings_AnUnsavedBusinessSeesThePresetNumbers`).
+> 14. **Entegrasyon (M17-25'ten sonra).** Tip satırının bekleyen sayısı, inceleme sayfasındaki bekleyen izin bloğuna giden bir
+>     bağlantıdır (`/admin/review#leave-pending`). İki kart aynı merkez reddini ayrı ayrı adlandırmıştı. Tek sentinel kaldı:
+>     `ErrSettingsHeadOffice` (`entitlements.go`), `ActLeaveSettings`'in tek reddi. Adlandırılmış sorgu pini 441'dir (425 + M17-25'in 5'i
+>     + bu kartın 11'i).
 
 ## M17-25 — İzin ekranları
 
@@ -6269,8 +6273,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >   (`web/templates/pages/hrsettingsview.go` `hrPendingLine`). Onayı kapatan kaydın cümlesi *"N requests still wait for a decision."*
 >   dir (`internal/handler/hrsettings.go` `hrDoneSentence`, `case "type"`). Sayı sayfanın okumasıdır (`HRPage.Pending`,
 >   `CountPendingLeaveByType`); yönlendirme yalnız `kept=yes` taşır.
-> - Bekleyen izin bloğu bu kartla doğar. Bu kart iki cümleyi o bloğa bağlar (merkezin bloğu, tipe süzülmüş ise o süzgeçle) ve bağı
->   bir testle ölçer (sayfada bloğun href'i). M17-24 bağlantı çizmedi.
+> - Bekleyen izin bloğu bu kartla doğar. M17-24, M17-25'ten sonra entegre olurken tip satırının sayısını bloğun çapasına bağladı:
+>   `/admin/review#leave-pending` (`hrPendingHref`; `TestHRSettings_ThePendingCountLeadsToThePendingBlock` bağlantıyı ve
+>   `components/leavepending.templ`'deki `id="leave-pending"`'i birlikte ölçer). Blok tipe süzülmez; bağlantı bloğun tamamına gider.
 
 ## M17-26 — Faz C kapanışı
 

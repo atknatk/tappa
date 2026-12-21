@@ -138,7 +138,7 @@ templ hrTypes(v HRSettingsView) {
 						<input type="hidden" name="year" value={ itoa(v.Year) }/>
 						<h3 id={ "hr-type-" + t.Code } class="font-display text-base font-bold text-ink">{ t.Label }</h3>
 						if t.Pending > 0 {
-							<p class="font-mono text-[13px] text-ink">{ hrPendingLine(t.Pending) }</p>
+							<a href={ templ.URL(v.PendingHref) } class="inline-flex min-h-11 items-center self-start font-mono text-[13px] font-bold text-tappa-green underline underline-offset-4 hover:text-ink">{ hrPendingLine(t.Pending) }</a>
 						}
 						<div class="flex flex-wrap items-end gap-3">
 							<label class="flex items-center gap-2.5 text-sm text-ink">
