@@ -36,6 +36,10 @@ var leaveViewHomes = map[string]string{
 // counted for a write's own rules and never returned; every caller of readFacts is held to the view by the scan.
 var leaveCountedReads = map[string]string{
 	"internal/domain/leave/read.go": "readFacts: the gates' counted facts (every unit, every record); never shown",
+	// M17-24: the HR settings page's pending count per type. Head office alone asks it (ActLeaveSettings), and head
+	// office's view of a record looks at no unit, so the business-wide count is exactly what its view holds; a number,
+	// never a record.
+	"internal/domain/leave/settings.go": "CountPendingLeaveByType: head office's pending count per type (ActLeaveSettings)",
 }
 
 // leaveRecordReads are the sqlc statements that read leave_records (FROM or JOIN), as Go method names.
