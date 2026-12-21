@@ -330,6 +330,21 @@ func TestPlanDB_OneLiveRecordADay(t *testing.T) {
 	if s := w.state(work); s != stateApproved {
 		t.Errorf("the Work Hours record after A's slice: %q, want approved", s)
 	}
+	// Round 2: a label already SUBMITTED (a branch's Confirm of a crediting label is pending) is no longer planned and
+	// takes the same 409 -- which is why the sentence names neither Work Hours nor an approval.
+	w.mustPress(p, w.owner, w.employee, w.venueA, "sick", one(w.day(2)))
+	var submitted uuid.UUID
+	for _, l := range w.labels(w.employee) {
+		if l.day == w.day(2) {
+			submitted = l.id
+		}
+	}
+	if st, err := w.svc.Confirm(context.Background(), w.as(w.branchA), submitted); err != nil || st != leaverules.Pending {
+		t.Fatalf("PREMISE: A's branch submits the sick label: %v, %v; want pending", st, err)
+	}
+	if _, err := w.press(p, w.branchA, w.employee, w.venueA, "weekly_off", one(w.day(2))); !errors.Is(err, ErrRealLeaveOnDay) {
+		t.Errorf("a submitted label: %v, want ErrRealLeaveOnDay", err)
+	}
 }
 
 // TestPlanDB_TheOrder (the disclosure rule; M17-14's order with M17-23's steps 7-10): each step is measured with the
@@ -541,7 +556,7 @@ func TestPlanDB_TheGridReadsTheRecords(t *testing.T) {
 	var got []shifts.DayLabel
 	if err := w.data.WithTenant(context.Background(), w.tenant, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		got, err = w.svc.DayLabels(ctx, tx, w.tenant, []uuid.UUID{w.employee}, workweek.WeekOf(w.base).Range())
+		got, err = w.svc.DayLabels(ctx, tx, w.tenant, permission.ViewAll(), []uuid.UUID{w.employee}, workweek.WeekOf(w.base).Range())
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -687,6 +702,132 @@ func TestLabelOf_IsLeaverulesClassOf(t *testing.T) {
 		}
 		if !ok || l.class != folded || string(l.kind) != string(c) || l.annual != (c == leaverules.Annual) {
 			t.Errorf("%s maps to %+v; ClassOf says %v", c, l, class)
+		}
+	}
+}
+
+// TestPlanDB_ARecordOutOfViewIsNotDrawn (round 2, security; M17-20's record view): a sick record from Friday of last
+// week to Tuesday of this week, the person Moved from B to A at this week's Monday. A's branch draws the person in full
+// this week, but the record touches last week, whose home was B: out of A's view over its days, it is not drawn at all
+// -- by the grid or by the reader. CONTROLS: head office's grid draws it typed; a record of this week only is drawn on
+// A's branch grid. MUTATION: drop DayLabels' viewShows filter and the branch grid draws "sick" on Monday and Tuesday.
+func TestPlanDB_ARecordOutOfViewIsNotDrawn(t *testing.T) {
+	w := newLeaveWorld(t)
+	p := w.plan()
+	mover := uuid.New()
+	w.person(mover, &w.venueA, "active", "full_time", nil)
+	w.unit(mover, w.venueB, w.base.AddDays(-7*60))
+	w.unit(mover, w.venueA, w.base)
+	w.record(rec{person: mover, code: "sick", from: w.day(-3), to: w.day(1), born: "approved"})
+	w.record(rec{person: mover, code: "weekly_off", from: w.day(4), to: w.day(4), born: "approved"})
+
+	branch, ok := w.gridOf(p, w.venueA, permission.ViewOf(w.venueA), 0)[mover]
+	if !ok || branch.Limited || len(branch.Days) != 7 {
+		t.Fatalf("PREMISE: the mover is not drawn in full on A's branch grid: %+v", branch)
+	}
+	for i, want := range []shifts.LabelKind{"", "", "", "", shifts.LabelWeeklyOff, "", ""} {
+		if branch.Days[i].Label != want {
+			t.Errorf("A's branch grid, day %d: %q, want %q", i, branch.Days[i].Label, want)
+		}
+	}
+	head := w.gridOf(p, w.venueA, permission.ViewAll(), 0)[mover]
+	if head.Days[0].Label != shifts.LabelSick || head.Days[1].Label != shifts.LabelSick || head.Days[4].Label != shifts.LabelWeeklyOff {
+		t.Errorf("CONTROL: head office's grid draws %q, %q, %q; want sick, sick, weekly_off",
+			head.Days[0].Label, head.Days[1].Label, head.Days[4].Label)
+	}
+	var got []shifts.DayLabel
+	if err := w.data.WithTenant(context.Background(), w.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		got, err = w.svc.DayLabels(ctx, tx, w.tenant, permission.ViewOf(w.venueA), []uuid.UUID{mover}, workweek.WeekOf(w.base).Range())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Day != w.day(4) || got[0].Kind != shifts.LabelWeeklyOff {
+		t.Errorf("the reader through A's view: %+v, want only the weekly off of day 4", got)
+	}
+}
+
+// TestPlanDB_TheSliceArmWaitsForTheLeaveLock (round 2, R2): the slice arm takes the person's 'leave:' lock too -- it
+// can cancel a label, so it must not interleave with M17-22's writers, which take only 'leave:'. Another transaction
+// holds the key; the slice-arm press waits until it is released, then writes. MUTATION: skip LockPerson on the slice
+// arm and the press returns while the key is held.
+func TestPlanDB_TheSliceArmWaitsForTheLeaveLock(t *testing.T) {
+	w := newLeaveWorld(t)
+	p := w.plan()
+	held, release := make(chan struct{}), make(chan struct{})
+	holder := make(chan error, 1)
+	go func() {
+		holder <- w.ownerTx(false, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('leave:' || $1::text || ':' || $2::text, 0))`,
+				w.tenant.String(), w.employee.String()); err != nil {
+				return err
+			}
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-held:
+	case err := <-holder:
+		t.Fatalf("PREMISE: hold the person's 'leave:' key: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.press(p, w.owner, w.employee, w.venueA, "", one(w.day(0)), nineToOne)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		close(release)
+		<-holder
+		t.Fatalf("the slice arm returned (%v) while another transaction held the person's 'leave:' key", err)
+	case <-time.After(750 * time.Millisecond):
+	}
+	close(release)
+	if err := <-holder; err != nil {
+		t.Fatalf("the holder: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("the slice arm after the release: %v", err)
+	}
+}
+
+// TestPlanDB_TheLabelArmAndMarkRace (-race; round 2, R2): a label press and M17-22's Mark on the same person's day at
+// once. The 'leave:' lock puts them one after the other (TwoUnitsLabelOneDay's two presses are serialised earlier, by
+// 'shift-plan:'), so the loser reads the winner's record under the lock and answers in its own words -- the press
+// ErrRealLeaveOnDay (Mark's record is not planned), Mark the typed *OverlapError (the label is) -- never 00144's TL001
+// belt, which Refusal maps to a bare ErrOverlap. Five rounds, a day each. MUTATION: drop the label arm's LockPerson and
+// a round ends at the belt.
+func TestPlanDB_TheLabelArmAndMarkRace(t *testing.T) {
+	w := newLeaveWorld(t)
+	w.annualAllowance(w.employee, 10)
+	p := w.plan()
+	for i := range 5 {
+		d := w.day(i)
+		var pressErr, markErr error
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, pressErr = w.press(p, w.owner, w.employee, w.venueA, "annual", one(d))
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, markErr = w.mark(w.owner, w.employee, "annual", d, d)
+		}()
+		close(start)
+		wg.Wait()
+		var overlap *OverlapError
+		switch {
+		case pressErr == nil && errors.As(markErr, &overlap) && overlap.Code == leaverules.Annual:
+		case markErr == nil && errors.Is(pressErr, ErrRealLeaveOnDay):
+		default:
+			t.Errorf("day %s: the press %v, Mark %v; want one written and the other's own answer", d, pressErr, markErr)
 		}
 	}
 }

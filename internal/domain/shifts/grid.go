@@ -131,8 +131,9 @@ type DayLabel struct {
 // Labels is the consumer side of M17-23's label read (CLAUDE.md §7: the interface is the consumer's). Until M17-23
 // binds it the service has none and the grid draws no label; a template test draws with a fake.
 type Labels interface {
-	// DayLabels reads in the grid's own transaction (tx): no second connection while the grid holds one.
-	DayLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, people []uuid.UUID, days workweek.Range) ([]DayLabel, error)
+	// DayLabels reads in the grid's own transaction (tx): no second connection while the grid holds one. It returns
+	// only the records in view over all their days (M17-20's record view); the grid hands it only people drawn in full.
+	DayLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, people []uuid.UUID, days workweek.Range) ([]DayLabel, error)
 }
 
 // GridUnit is a unit the picker offers: the pair and its names.
@@ -342,7 +343,7 @@ func (s *Service) Grid(ctx context.Context, q GridQuery, u GridUnit) (Grid, erro
 			for _, p := range full {
 				fullIDs = append(fullIDs, p.ID)
 			}
-			if labels, err = s.labels.DayLabels(ctx, tx, q.TenantID, fullIDs, q.Week.Range()); err != nil {
+			if labels, err = s.labels.DayLabels(ctx, tx, q.TenantID, q.View, fullIDs, q.Week.Range()); err != nil {
 				return fmt.Errorf("read the day labels: %w", err)
 			}
 		}

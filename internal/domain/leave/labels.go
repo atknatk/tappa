@@ -5,10 +5,13 @@ package leave
 //
 // THE GRID'S LABELS: the people's live records over the week (planned, pending and approved; either origin -- a Work
 // Hours record is the person's leave on the grid too), opened onto their days and mapped to the grid's kind and the
-// arithmetic's class by ONE table (labelOf), which TestLabelOf_IsLeaverulesClassOf holds to leaverules.ClassOf. THE
-// READER APPLIES NO SCOPE OF ITS OWN: its caller (shifts.Grid) hands it only the people drawn in full -- a visitor whose
-// home is outside the view never reaches it (TestGridDB_ALimitedVisitorCarriesNoLabelAndNoContract; the leave package's
-// twin with this reader). That is the contract; a caller that passed every drawn person would draw out-of-view types.
+// arithmetic's class by ONE table (labelOf), which TestLabelOf_IsLeaverulesClassOf holds to leaverules.ClassOf. TWO
+// FILTERS, both required: the caller (shifts.Grid) hands it only the people drawn in full -- a visitor whose home is
+// outside the view never reaches it (TestGridDB_ALimitedVisitorCarriesNoLabelAndNoContract) -- and the reader itself
+// draws a record only when the record is in the grid's view over ALL its days (M17-20's "a record's view": every
+// Monday the days touch, the person's home venue that Monday). A person drawn in full this week can carry a record
+// that reaches back into a week whose home was another branch (a sick week across a move); that record is out of the
+// branch's view and is not drawn at all -- M17-20's table: it does not appear in the list (round 2, security).
 //
 // THE LOG'S LINES: what each parent entry marked and ended, live or not (history). A line names the type only when the
 // record is in the reader's view -- M17-20's "a record's view" (view.go's one definition: the record's day's Monday home
@@ -53,11 +56,11 @@ var labelOf = map[leaverules.Code]gridLabel{
 	leaverules.Maternity: {kind: shifts.LabelMaternity, class: shiftplan.PaidLeave},
 }
 
-// DayLabels is shifts.Labels: the given people's live leave over days, one DayLabel per person and day, in person and
-// day order, read in the grid's own transaction (tx) -- a reader that opened a connection of its own while the grid
-// holds one would starve the pool under load. It applies no scope (the file's comment: the caller passes only the
-// people drawn in full).
-func (s *Service) DayLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, people []uuid.UUID, days workweek.Range) ([]shifts.DayLabel, error) {
+// DayLabels is shifts.Labels: the given people's live leave over days that is in view, one DayLabel per person and
+// day, read in the grid's own transaction (tx) -- a reader that opened a connection of its own while the grid holds one
+// would starve the pool under load. One read of the records and one of the same people's unit rows (PeopleLeave's
+// pattern); a record out of view over any of its days is left out whole (the file's comment).
+func (s *Service) DayLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, people []uuid.UUID, days workweek.Range) ([]shifts.DayLabel, error) {
 	if tenantID == uuid.Nil || !days.From.Valid() || !days.Through.Valid() || days.Through.Before(days.From) {
 		return nil, ErrInvalid
 	}
@@ -67,9 +70,17 @@ func (s *Service) DayLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := s.queries(tx).ListLivePeopleLeave(ctx, store.ListLivePeopleLeaveParams{
+	q := s.queries(tx)
+	rows, err := q.ListLivePeopleLeave(ctx, store.ListLivePeopleLeaveParams{
 		TenantID: tenantID, EmployeeIds: ids, FromDay: pgDay(days.From), ThroughDay: pgDay(days.Through),
 	})
+	if err != nil {
+		return nil, fmt.Errorf("leave: read the day labels: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	units, err := peopleUnits(ctx, q, tenantID, ids)
 	if err != nil {
 		return nil, fmt.Errorf("leave: read the day labels: %w", err)
 	}
@@ -80,6 +91,9 @@ func (s *Service) DayLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 			continue
 		}
 		from, through := dateOf(r.StartDate), dateOf(r.EndDate)
+		if !s.viewShows(view, units[r.EmployeeID], from, through) {
+			continue
+		}
 		for d := from; !d.After(through); d = d.AddDays(1) {
 			if !days.Contains(d) {
 				continue

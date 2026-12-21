@@ -95,7 +95,7 @@ type fakeLabels struct {
 	asked  []uuid.UUID
 }
 
-func (f *fakeLabels) DayLabels(_ context.Context, _ pgx.Tx, _ uuid.UUID, people []uuid.UUID, _ workweek.Range) ([]DayLabel, error) {
+func (f *fakeLabels) DayLabels(_ context.Context, _ pgx.Tx, _ uuid.UUID, _ permission.View, people []uuid.UUID, _ workweek.Range) ([]DayLabel, error) {
 	f.asked = append(f.asked, people...)
 	return f.labels, nil
 }

@@ -102,7 +102,8 @@ type ShiftsRow struct {
 	Fixed, Overtime string
 }
 
-// ShiftsCell is one day of one person. Exactly one of Label, Chips and NotPlanned is drawn (PAGES §A.4's priority).
+// ShiftsCell is one day of one person. Exactly one of Chips, Label and NotPlanned is drawn, in that priority (M17-23
+// choice 5: the unit's slices › the person's label › "Not planned"; ADR 0052 "M17-23 uygulama notu").
 type ShiftsCell struct {
 	// Label is the person's label kind ("weekly_off" ...) and LabelText its word. The cell draws it only when the unit
 	// has no slice of the day (M17-23 choice 5: the unit's slices › the person's label › "Not planned").
