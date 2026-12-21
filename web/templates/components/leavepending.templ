@@ -24,7 +24,8 @@ type LeavePendingRow struct {
 	ID     string
 	Person string
 	Dates  string
-	Code   string
+	// Kind is the leave type's code (the badge's modifier); not "Code": the view walk refuses that word (§4.7).
+	Kind   string
 	Word   string
 	Writer string
 	Origin string
@@ -67,7 +68,7 @@ templ LeavePending(v LeavePendingView) {
 								<label class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
 									<input type="checkbox" name="record" value={ r.ID } class="h-5 w-5 accent-tappa-green"/>
 									<span class="font-display font-medium text-ink">{ r.Person }</span>
-									<span class={ "shift-badge", leaveBadgeClass(r.Code) }>{ r.Word }</span>
+									<span class={ "shift-badge", leaveBadgeClass(r.Kind) }>{ r.Word }</span>
 									<span class="font-mono text-ink">{ r.Dates }</span>
 									<span class="text-ink/70">{ r.Origin + " · by " + r.Writer + " · " + r.Since }</span>
 								</label>

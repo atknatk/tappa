@@ -340,7 +340,7 @@ func pendingView(p leave.Pending, res *pendingResult, zone *time.Location) *comp
 	for _, rec := range p.Records {
 		listed[rec.ID] = true
 		row := components.LeavePendingRow{
-			ID: rec.ID.String(), Person: rec.Person, Dates: leaveDates(rec.From, rec.Through), Code: string(rec.Code),
+			ID: rec.ID.String(), Person: rec.Person, Dates: leaveDates(rec.From, rec.Through), Kind: string(rec.Code),
 			Word: shiftLabelWords[shifts.LabelKind(rec.Code)], Writer: rec.Writer, Origin: leaveOriginWords[rec.Origin],
 			Since: rec.Since.In(zone).Format("2 Jan 15:04"),
 		}

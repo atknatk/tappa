@@ -148,7 +148,7 @@ func TestLeaveQuick_TheGateTableIsDrawn(t *testing.T) {
 	}{
 		{"LG-01 full time with annual left", func(*leaverules.Facts) {},
 			open("weekly_off", "annual", "sick", "maternity"), "Unpaid opens once annual leave is used up",
-			[]string{">4/14<", "Annual leave days used of the allowance"}, []string{"shift-count--amber", "shift-count--red", "Only Day Off"}},
+			[]string{">4/14<", html.EscapeString(shiftAnnualHint)}, []string{"shift-count--amber", "shift-count--red", "Only Day Off"}},
 		{"LG-02 annual used up and the weekly-off cap reached", func(f *leaverules.Facts) {
 			f.Annual = leaverules.AnnualUsage{Allowance: 14, Used: 14}
 			f.WeeklyOffs = 2
