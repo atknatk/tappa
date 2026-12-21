@@ -319,17 +319,22 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 		return nil
 	})
 	if err != nil {
-		// The plan lock first: 00142's and 00144's belts both refuse with TS001 on shift_plan_week_is_open, at the
-		// INSERT or at the commit -- one answer, ErrWeekLocked.
-		if locked := weekLockedFrom(err, cmd.Week()); locked != nil {
-			return Written{}, locked
-		}
-		if s.leave != nil {
-			return Written{}, s.leave.Refusal(err)
-		}
-		return Written{}, err
+		return Written{}, writeRefusal(err, cmd.Week(), s.leave)
 	}
 	return out, nil
+}
+
+// writeRefusal is ReplaceDays' error tail. The plan lock first: 00142's and 00144's belts both refuse with TS001 on
+// shift_plan_week_is_open, at the INSERT or at the commit -- one answer, ErrWeekLocked, whatever the leave half would
+// make of it. Only then the leave half's map of its own belts (leave may be nil: no label half).
+func writeRefusal(err error, week workweek.Week, leave LeavePlan) error {
+	if locked := weekLockedFrom(err, week); locked != nil {
+		return locked
+	}
+	if leave != nil {
+		return leave.Refusal(err)
+	}
+	return err
 }
 
 // otherKey is the clash key of a live row the write keeps as another unit's. shiftplan.Clash skips a row whose key is

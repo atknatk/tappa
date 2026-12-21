@@ -216,6 +216,48 @@ func TestWeekLockedFrom_EitherBeltIsTheSameAnswer(t *testing.T) {
 	}
 }
 
+// convertAll is a leave half whose Refusal converts every error it is given.
+type convertAll struct{ LeavePlan }
+
+var errConverted = errors.New("converted by the leave half")
+
+func (convertAll) Refusal(error) error { return errConverted }
+
+// TestWriteRefusal_ThePlanLockComesFirst (M17-23 round 2, R3): ReplaceDays' error tail asks the plan lock before the
+// leave half. A leave half that converts EVERYTHING still never sees TS001 -- at the INSERT or at the commit it is
+// ErrWeekLocked naming the week; any other error is the leave half's. MUTATION: ask the leave half first and the TS001
+// rows answer errConverted.
+func TestWriteRefusal_ThePlanLockComesFirst(t *testing.T) {
+	w := workweek.WeekOf(mustDate(t, "2026-06-17"))
+	insert := &pgconn.PgError{Code: "TS001", ConstraintName: "shift_plan_week_is_open"}
+	boom := errors.New("boom")
+	for _, c := range []struct {
+		name   string
+		err    error
+		leave  LeavePlan
+		locked bool
+		want   error
+	}{
+		{"TS001 at the INSERT, a converting leave half", insert, convertAll{}, true, nil},
+		{"TS001 at the commit, a converting leave half", fmt.Errorf("db: commit tx: %w", insert), convertAll{}, true, nil},
+		{"TS001, no leave half", insert, nil, true, nil},
+		{"any other error is the leave half's", boom, convertAll{}, false, errConverted},
+		{"no leave half: the error as it is", boom, nil, false, boom},
+	} {
+		got := writeRefusal(c.err, w, c.leave)
+		if c.locked {
+			var wl *WeekLockedError
+			if !errors.Is(got, ErrWeekLocked) || !errors.As(got, &wl) || wl.Week != w {
+				t.Errorf("%s: %v, want ErrWeekLocked naming the week of %s", c.name, got, w)
+			}
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // TestOtherKey_AKeptRowAlwaysCountsInTheClash (M17-14 round 2): a live row the write keeps as another unit's is never
 // keyed as the target -- a mismatched pair (venue A, B's department) beside a write to B's department keeps the
 // department in Unit.Key() but is keyed by its venue here, so shiftplan.Clash measures it. CONTROL: a row of a truly
