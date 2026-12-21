@@ -110,18 +110,19 @@ func TestLeaveDecisions_OnlyTheAArmRemains(t *testing.T) {
 		}
 	}
 
-	// CONTROLS, built from pieces so this file is not its own finding.
+	// CONTROLS, built from pieces so this file is neither its own finding nor a citation of a test that does not exist
+	// (TestEveryNamedTestExists reads every "Test..." word).
 	arm := func(q, rest string) string { return "Q9" + q + rest }
 	for _, c := range []struct {
 		line string
 		bad  bool
 	}{
 		{"- " + arm("2", " (b)") + " seçildi: izin kredisi de sayılır.", true},
-		{"func TestSick_" + arm("3", "b") + "(t *testing.T) {}", true},
+		{"func " + "Test" + "Sick_" + arm("3", "b") + "(t *testing.T) {}", true},
 		{"> " + arm("3", "'ün (b)") + " kolu uygulanır.", true},
 		{"- " + arm("2", " (a)") + " ve " + arm("3", " (a)") + " uygulandı; (b) kolu kalmıyor.", false},
 		{"| 33 | " + arm("2", "") + " | ... (b) ikisi de sayılır | cevaplandı: (a) |", false},
-		{"func TestPunchedDays_" + arm("2", "a") + "(t *testing.T) {}", false},
+		{"func " + "Test" + "PunchedDays_" + arm("2", "a") + "(t *testing.T) {}", false},
 	} {
 		if got := len(rejectedArmFindings(map[string]string{"control.md": c.line})) > 0; got != c.bad {
 			t.Errorf("CONTROL %q: caught %v, want %v", c.line, got, c.bad)
