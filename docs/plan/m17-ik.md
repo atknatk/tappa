@@ -5068,6 +5068,21 @@ sunucu aynı kuralı iki kez yazmıştı (HR-REF §3.2.3'ün notu, §3.4/3); Tap
   yazarı sunucudur; vakalar sunucunun beklenen değerleriyle yazılır.
 - **`time.Time` değil `workweek.Date`.** Gün aritmetiği `Date` ile yapılır; saat dilimi bu paketin dışındadır.
 
+> **Kart düzeltmesi (2026-12-21, yapıcı)**
+> - **Kapı iki adımdır.** `Gate(Facts)` saf karardır; `FactsFor(Input)` olguları kayıtlardan, `Punched`'tan, haktan, tip satırlarından ve
+>   ayarlardan türetir. LG-01…06 `Facts`'i doğrudan verir (vakalar kullanım durumu olarak yazılmıştır); `FactsFor` uçtan uca ayrı
+>   vakalarla sınanır. `DayPunched` (öncelik 2) M17-22'nin 409 kümesidir, `Punched` ise M17-27'nin sayılabilir kümesi; ikisi ayrı girdidir.
+> - **Gerekçe bir anahtardır, cümle değil** (`Reason`, `String()` sabit anahtar verir). Boş istihdam tipinin cümlesi dahil bütün
+>   metinler ekranın ve yazma yolunun işidir (M17-17, M17-22, M17-25); kaynak metni kopyalanmaz.
+> - **`Usage` iki alan fazladır:** `Code` ve `NoneUsed`. Doğum rozetinin *"dönemden önce rozet yok"* kuralı, günün döneminde işaretli
+>   gün olup olmadığını `FullUsed + HalfUsed + NoneUsed`'dan okur.
+> - **Doğumun *"Used"* rozeti kırmızıdır** (kart tonu söylemiyor; `Blocked` ile hastalığın kırmızısı aynı anlamdadır).
+> - **Sorulan gün `Punched`'tan düşülmez.** Q92 (a) var olan kayıtların sayımıdır. Punch'lı bir güne yeni izin gerçek tarafta öncelik 2
+>   ile kapalıdır ve M17-22'de 409'dur; planlamada plan kilidi geçmiş haftayı kapatır.
+> - **Çok günlü sorular için iki ek fonksiyon** (M17-23'ün *"Apply to these days"*'i): `Blocks(code, limit, marked, adding)` ve
+>   `WeeklyOffsFit(side, records, adding, cap)`; yıllık için `AnnualUsage.Fits(adding)`.
+> - **Commit kapsamı** kullanıcının brief'iyle `feat(leave): derive the leave rules`'dur (kartın önerisi `feat(leaverules): …` idi).
+
 ## M17-22 — İzin yazma yolu
 
 - **Bağımlılık:** M17-20 (şema), M17-21 (kurallar), M17-04 (kapsam kapısı ve görünüm), M17-08 (`ResolveUnits`; görünümün iki süzgeçsiz birim sorgusu bu kartta doğar, M17-20 görünüm tanımı), M17-49 (bağlı yönetici),
