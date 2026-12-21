@@ -837,6 +837,21 @@ var storeSurface = map[string]string{
 	"ListPendingLeave":        "(context.Context, uuid.UUID) ([]ListPendingLeaveRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeName string; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; Origin string; WriterName string; WaitingSince time.Time}, error)",
 	"InsertAnnualEntitlement": "(context.Context, InsertAnnualEntitlementParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Days int16; EffectiveFrom pgtype.Date; CreatedBy uuid.UUID}) (uuid.UUID, error)",
 	"DeleteAnnualEntitlement": "(context.Context, DeleteAnnualEntitlementParams{DeletedBy *uuid.UUID; TenantID uuid.UUID; EmployeeID uuid.UUID; ID uuid.UUID}) (uuid.UUID, error)",
+	// M17-24 (2026-12-21): head office's HR settings screen (db/queries/hrsettings.sql) -- the public holidays' list,
+	// insert, seed, lock, edit and soft removal, the type row's and the settings row's lock and update, and the pending
+	// count by type. Harmless by this inventory's test: uuids, strings, dates, small integers and bools -- no []byte, no
+	// key, no model type -- and none calls a definer.
+	"CountPendingLeaveByType": "(context.Context, uuid.UUID) ([]CountPendingLeaveByTypeRow{TypeCode string; Pending int32}, error)",
+	"InsertPublicHoliday":     "(context.Context, InsertPublicHolidayParams{TenantID uuid.UUID; HolidayDate pgtype.Date; Name string; Kind string; Paid bool; CreatedBy uuid.UUID}) (uuid.UUID, error)",
+	"ListPublicHolidays":      "(context.Context, ListPublicHolidaysParams{TenantID uuid.UUID; FromDay pgtype.Date; ThroughDay pgtype.Date}) ([]ListPublicHolidaysRow{ID uuid.UUID; HolidayDate pgtype.Date; Name string; Kind string; Paid bool}, error)",
+	"LockHRSettings":          "(context.Context, uuid.UUID) (LockHRSettingsRow{LeaveDivisor int16; WeeklyOffCap int16; AnnualDefaultDays int16; BadgeAmberDays int16; HolidayCredit bool}, error)",
+	"LockLeaveType":           "(context.Context, LockLeaveTypeParams{TenantID uuid.UUID; Code string}) (LockLeaveTypeRow{RequiresApproval bool; Active bool; FullPayDays *int16; HalfPayDays *int16}, error)",
+	"LockPublicHoliday":       "(context.Context, LockPublicHolidayParams{TenantID uuid.UUID; ID uuid.UUID}) (LockPublicHolidayRow{HolidayDate pgtype.Date; Name string; Kind string; Paid bool}, error)",
+	"RemovePublicHoliday":     "(context.Context, RemovePublicHolidayParams{DeletedBy *uuid.UUID; TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	"SeedPublicHoliday":       "(context.Context, SeedPublicHolidayParams{TenantID uuid.UUID; HolidayDate pgtype.Date; Name string; Kind string; Paid bool; CreatedBy uuid.UUID}) (int64, error)",
+	"UpdateHRSettings":        "(context.Context, UpdateHRSettingsParams{LeaveDivisor int16; WeeklyOffCap int16; AnnualDefaultDays int16; BadgeAmberDays int16; HolidayCredit bool; TenantID uuid.UUID}) (int64, error)",
+	"UpdateLeaveType":         "(context.Context, UpdateLeaveTypeParams{RequiresApproval bool; Active bool; FullPayDays *int16; HalfPayDays *int16; TenantID uuid.UUID; Code string}) (int64, error)",
+	"UpdatePublicHoliday":     "(context.Context, UpdatePublicHolidayParams{Name string; Kind string; Paid bool; TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1402,12 +1417,15 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 39 -> 40 on 2026-12-21 (M17-22, migration 00144): db/queries/leave.sql, leave's write path and its live reads
 	// over leave_records, leave_steps, leave_types, hr_settings, annual_leave_entitlements, employees and
 	// transactions; none calls a definer.
-	if files != 40 {
-		t.Fatalf("read %d .sql file(s) under db/queries; FORTY were there when this was "+
+	// 40 -> 41 on 2026-12-21 (M17-24): db/queries/hrsettings.sql, head office's HR settings screen over
+	// public_holidays, leave_types, hr_settings and the pending count's leave_records and leave_steps; none calls a
+	// definer.
+	if files != 41 {
+		t.Fatalf("read %d .sql file(s) under db/queries; FORTY-ONE were there when this was "+
 			"pinned (2026-12-21; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
-			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql and leave.sql)", files)
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql and hrsettings.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1876,8 +1894,10 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// none reads tags.
 	// 40 -> 41 (2026-12-21, M17-22, migration 00144): db/queries/leave.sql adds leave.sql.go -- leave's write path
 	// and its live reads (twelve methods, in storeSurface). No result carries bytes or a digest; none reads tags.
-	if len(out) != 41 {
-		t.Fatalf("parsed %d file(s) under %s; FORTY-ONE were generated when this floor was last set "+
+	// 41 -> 42 (2026-12-21, M17-24): db/queries/hrsettings.sql adds hrsettings.sql.go -- head office's HR settings
+	// screen (eleven methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	if len(out) != 42 {
+		t.Fatalf("parsed %d file(s) under %s; FORTY-TWO were generated when this floor was last set "+
 			"(2026-12-21). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
