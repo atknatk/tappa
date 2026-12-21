@@ -29,8 +29,8 @@ var optionOnlyWrites = map[string]string{
 var phaseCWrites = []string{shiftDaysHref, shiftsCopyHref, leaveMarkHref, leaveConfirmHref, leaveCancelHref, leaveDecideHref}
 
 func TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk(t *testing.T) {
-	panel := tripwirePanelUnder(t, true, suspendedIdentityAs("owner", uuid.New(), uuid.New(), uuid.New(), nil),
-		&fakeTrail{}, discardLogger())
+	// The suspension walk's own panel (TestSuspensionRoutes_EveryPanelWriteIsGatedOrANamedException).
+	panel := tripwirePanel(t, suspendedIdentity(uuid.New(), uuid.New(), uuid.New(), nil), &fakeTrail{}, discardLogger())
 	walked := map[string]bool{}
 	for _, mr := range walkedRoutes(t, panel) {
 		walked[mr] = true
