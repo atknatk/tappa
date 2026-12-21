@@ -11,11 +11,37 @@ package shifts
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/atknatk/tappa/internal/domain/workweek"
 )
+
+// ciSummary appends one line to the CI job's summary when the runner offers one (GITHUB_STEP_SUMMARY). A passing
+// package prints nothing in CI (`go test ./...` without -v shows only its "ok" line), so a measured figure would
+// otherwise be lost: M17-19 reads the copy's size measurement there (M17-15 item 12).
+func ciSummary(t *testing.T, line string) {
+	t.Helper()
+	path := os.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Logf("the CI summary: %v", err)
+		return
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Logf("close the CI summary: %v", err)
+		}
+	}()
+	if _, err := fmt.Fprintln(f, line); err != nil {
+		t.Logf("write the CI summary: %v", err)
+	}
+}
 
 // inTwentyTwenty is a service clock the Go gate reads as long before the week of 2020-06-15.
 func inTwentyTwenty(t *testing.T) func() time.Time {
