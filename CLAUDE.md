@@ -133,7 +133,8 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       Shifts sayfasının okumaları (M17-16) `grid.go`: seçicinin birimleri (görünüm sorgunun içinde), birimin
                       haftası — satırlar Pazartesi'deki tarihli birim ∩ istihdam penceresi + o birimde canlı satırı olan
                       ziyaretçiler; Fixed sütunu `UnitShare.Fixed`'dir (birimin payı, `Allocation.Budget` değil) —, etiket
-                      okuyucusu tüketici arayüzüdür (`Labels`, M17-23 bağlar) ve plan günlüğü. Sayfa `internal/handler/shifts.go`.
+                      okuyucusu tüketici arayüzüdür (`Labels`, M17-23 bağlar) ve plan günlüğü. Sayfa `internal/handler/shifts.go`;
+                      haftalık plan PDF'i `internal/handler/shiftspdf.go` (M17-18).
                       Plan etiketi (M17-23, ADR 0052 Ç4) replace-day'in etiket koludur (`ReplaceDays.Label`); izinle ilgili yarıyı
                       yalnız tüketici arayüzü `LeavePlan`'la tanır (`LockPerson` → `PlanDays` → `WritePlan`, `Refusal`; leave shifts'i
                       import eder, tersi olmaz). İki kol da kişinin `'shift-plan:'` kilidinden sonra `'leave:'` kilidini alır (sıra
@@ -254,6 +255,18 @@ internal/netx/        adres aralığı aritmetiği (bir liste yer kanıtı olama
 internal/apiguide/    entegrasyon rehberinin (docs/api/*.md) goldmark ile HTML'e çevrimi (ADR 0030; `/docs/api`,
                       `/docs/api/tr`): ham HTML kapalı, link süzgeci renderer'ın yazdığı hedefe göre, süreç başına bir kez.
 internal/qrcode/      QR kodlayıcı (ISO/IEC 18004, byte modu, sürüm 1-40), yalnız stdlib — operatör kayıt QR'ı (ADR 0020 §3).
+internal/pdf/         stdlib PDF yazıcısı (M17-18, Q63 (b); yeni bağımlılık yok): sayfa (A4 dikey/yatay), metin (eğik = kesme
+                      matrisi), dolu dikdörtgen, çizgi; TrueType (`glyf`) yazı tipi Type0/CIDFontType2 Identity-H **alt kümesi** —
+                      yalnız çizilen glifler ve bileşik parçaları, glif kimlikleri aynı; `glyf`/`loca` yeniden yazılır, `cmap`,
+                      `OS/2`, `post`, `name` ve ipucu tabloları değişmeden taşınır — + ToUnicode (Maltaca metin çıkarımı); CFF
+                      reddedilir; yazı tipi bir girdidir: her ofset sınır denetimli, bir cmap'in eşlediği karakter toplamı okunmadan
+                      önce 2^18 ile sınırlı. `Face` `ParseFace`'ten sonra değişmez ve eşzamanlı kullanıma güvenlidir: panel dört yüzü
+                      `NewAdminAuth`'ta bir kez ayrıştırır, her dosya kendi `Document`'ına kaydeder. Akışlar `compress/zlib`; uzunluk
+                      tamsayıdır (`Length`, pt/1000, float yok); saat yok, aynı çizim aynı bayt. Vardiyayı ve kişiyi bilmez — üstüne
+                      M17-18'in haftalık planı (`internal/handler/shiftspdf.go`) ve M17-36'nın kişi PDF'i kurar. `fonts/`: Space
+                      Grotesk + IBM Plex Mono OFL 1.1 TTF, değiştirilmemiş; lisans metinleri yanında, köken ve sha256 `README.md`'de
+                      (Q87; ikiliye ~579 KB). `pdftest/`: yalnız testlerin okuyucusu — yazıcıdan bağımsız ayrıştırır, xref ofsetlerini
+                      ölçer, metni ToUnicode'dan çıkarır; ürün kodu import etmez.
 internal/apikey/      dış API anahtarı (M11 API-3): üretim, biçim kontrolü, HMAC; çözümleyicinin
                       taşıdığı olguyu (iptal, API erişimi) değerlendirir; owner paneli eylemleri.
                       Anahtar her yazdırma yolunda yer tutucu basar; log yok (ADR 0028 §3).
