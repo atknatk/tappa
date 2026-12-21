@@ -424,7 +424,11 @@ func TestPanelChrome_TheHRTabIsTheOnlyDifference(t *testing.T) {
 // fields carry the preset's numbers -- sick 15 and 36, maternity 98 and 0, the divisor 6, two weekly offs, 14 annual
 // days, the badge at 3, the holiday credit on -- and the page says they are the preset.
 func TestHRSettings_AnUnsavedBusinessSeesThePresetNumbers(t *testing.T) {
-	res := hrPanel(t, "owner", leaveHeadScope, false, newFakeHR()).do(http.MethodGet, hrSettingsHref, nil)
+	// No type rows at all: the numbers below are the view's fallback to the preset (leaverules.Types.Config), not the
+	// fake's copy of it.
+	f := newFakeHR()
+	f.page.Config.Types = nil
+	res := hrPanel(t, "owner", leaveHeadScope, false, f).do(http.MethodGet, hrSettingsHref, nil)
 	if res.Code != http.StatusOK {
 		t.Fatalf("GET: %d", res.Code)
 	}
@@ -443,5 +447,24 @@ func TestHRSettings_AnUnsavedBusinessSeesThePresetNumbers(t *testing.T) {
 	}
 	if !strings.Contains(html.UnescapeString(body), pages.HRSentencePreset) {
 		t.Error("the page does not say it shows the preset")
+	}
+}
+
+// TestHRSettings_TheAddFormCarriesTheViewedYear (second round): the add form posts the year the page shows, so a refused
+// add (409, 400) comes back to it -- measured on the rendered page, not on a form the test builds.
+func TestHRSettings_TheAddFormCarriesTheViewedYear(t *testing.T) {
+	res := hrPanel(t, "owner", leaveHeadScope, false, newFakeHR()).do(http.MethodGet, hrSettingsHref+"?year=2027", nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("GET: %d", res.Code)
+	}
+	add := regexp.MustCompile(`(?s)<form[^>]*action="` + regexp.QuoteMeta(hrHolidayAddHref) + `(\?[^"]*)?"[^>]*>(.*?)</form>`).FindStringSubmatch(res.Body.String())
+	if add == nil {
+		t.Fatal("no add form on the page")
+	}
+	if !strings.Contains(add[2], `<input type="hidden" name="year" value="2027">`) {
+		t.Errorf("the add form does not carry the viewed year: %s", add[2])
+	}
+	if !strings.Contains(add[2], `name="date"`) {
+		t.Error("CONTROL: the form matched is not the add form")
 	}
 }
