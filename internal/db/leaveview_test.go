@@ -151,16 +151,25 @@ func TestLeaveView_EveryReaderAsksTheOneDefinition(t *testing.T) {
 	})
 }
 
-var (
-	// leaveAuditWrite is an audit row written from Go: the Event literal every writer builds.
-	leaveAuditWrite = regexp.MustCompile(`\baudit\.Event\{`)
-	// leaveTrailWriter is leave.go's one writer, whose detail is the closed trailDetail (its fields are
-	// TestTrailDetail_CarriesNoTypeAndNoReason's).
-	leaveTrailWriter = regexp.MustCompile(`func \(s \*Service\) record\([^)]*\bd trailDetail\)`)
-)
+// leaveAuditWrite is an audit row written from Go: the Event literal every writer builds.
+var leaveAuditWrite = regexp.MustCompile(`\baudit\.Event\{`)
 
-// leaveTrailFindings is every audit row the leave domain writes off its one writer, and a writer whose detail is not
-// the closed type.
+// leaveTrailWriters are the leave domain's audit writers -- the closed list (M17-26). Each file builds one Event, inside
+// one writer whose detail is a closed type, and each type's field set is pinned by the test named here:
+//   - record: a leave record's transitions -- trailDetail (TestTrailDetail_CarriesNoTypeAndNoReason);
+//   - entitlementTrail: an allowance's add and delete (M17-25) -- entitlementDetail, ids alone
+//     (TestEntitlementDetail_CarriesNoTypeAndNoReason);
+//   - trailSettings: the HR settings screen (M17-24) -- settingsTrail, field names, a holiday's date, a seed's year and
+//     count (TestSettingsTrail_CarriesNamesNotValues). Its hr.leave_type_changed row names the type it edits in the
+//     Target: that is the business's catalog, not anybody's leave.
+var leaveTrailWriters = map[string]*regexp.Regexp{
+	"internal/domain/leave/leave.go":        regexp.MustCompile(`func \(s \*Service\) record\([^)]*\bd trailDetail\)`),
+	"internal/domain/leave/entitlements.go": regexp.MustCompile(`func \(s \*Service\) entitlementTrail\([^)]*\bd entitlementDetail\)`),
+	"internal/domain/leave/settings.go":     regexp.MustCompile(`func \(s \*Service\) trailSettings\([^)]*\bd settingsTrail\)`),
+}
+
+// leaveTrailFindings is every audit row the leave domain writes off the closed list, a listed writer whose detail is
+// not its closed type, and a stale entry.
 func leaveTrailFindings(files map[string]string) []string {
 	var out []string
 	for _, rel := range slices.Sorted(maps.Keys(files)) {
@@ -168,33 +177,38 @@ func leaveTrailFindings(files map[string]string) []string {
 			continue
 		}
 		n := len(leaveAuditWrite.FindAllString(files[rel], -1))
+		writer, listed := leaveTrailWriters[rel]
 		switch {
-		case rel == leaveDomainDir+"leave.go" && (n != 1 || !leaveTrailWriter.MatchString(files[rel])):
-			out = append(out, rel+": the one audit writer is record(..., d trailDetail), building one Event")
-		case rel != leaveDomainDir+"leave.go" && n > 0:
-			out = append(out, rel+" builds an audit Event: leave's trail goes through record and trailDetail alone")
+		case listed && (n != 1 || !writer.MatchString(files[rel])):
+			out = append(out, rel+": its one audit writer takes its closed detail type and builds one Event")
+		case !listed && n > 0:
+			out = append(out, rel+" builds an audit Event off the closed list of leave's trail writers")
 		}
 	}
+	for rel := range leaveTrailWriters {
+		if _, ok := files[rel]; !ok {
+			out = append(out, "leaveTrailWriters holds "+rel+", which is not read (stale)")
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 
-// TestLeaveTrail_OneWriterWithTheClosedDetail (M17-26: "audit_log detail'i tip ve gerekçe taşımıyor"; M17-20's log
-// rule): the leave domain writes audit rows only through leave.go's record, whose detail is trailDetail -- the type
-// TestTrailDetail_CarriesNoTypeAndNoReason holds to ids, a transition word, the origin and the self stamps. A second
-// Event elsewhere, or a writer taking an open detail, is red.
-func TestLeaveTrail_OneWriterWithTheClosedDetail(t *testing.T) {
+// TestLeaveTrail_EveryWriterHasAClosedDetail (M17-26: "audit_log detail'i tip ve gerekçe taşımıyor"; M17-20's log
+// rule; M17-25's hand-off: the allowance rows too): the leave domain writes audit rows only through leaveTrailWriters,
+// each with its closed detail type. A new Event elsewhere, or a writer taking an open detail, is red.
+func TestLeaveTrail_EveryWriterHasAClosedDetail(t *testing.T) {
 	files := leaveRepoGo(t)
-	if _, ok := files[leaveDomainDir+"leave.go"]; !ok {
-		t.Fatal("ANTI-VACUITY: the scan does not read leave.go")
-	}
 	for _, f := range leaveTrailFindings(files) {
 		t.Error(f)
 	}
 	for _, m := range []struct{ what, file, add, replace, with string }{
-		{what: "a second Event in another leave file", file: leaveDomainDir + "plan.go",
+		{what: "an Event in an unlisted leave file", file: leaveDomainDir + "plan.go",
 			add: "\nfunc sneak() any { return audit.Event{Detail: map[string]string{\"type\": \"sick\"}} }\n"},
-		{what: "the writer taking an open detail", file: leaveDomainDir + "leave.go", replace: "d trailDetail)", with: "d any)"},
-		{what: "a second Event in leave.go", file: leaveDomainDir + "leave.go",
+		{what: "the record writer taking an open detail", file: leaveDomainDir + "leave.go", replace: "d trailDetail)", with: "d any)"},
+		{what: "the allowance writer taking an open detail", file: leaveDomainDir + "entitlements.go",
+			replace: "d entitlementDetail)", with: "d map[string]any)"},
+		{what: "a second Event in a listed file", file: leaveDomainDir + "settings.go",
 			add: "\nfunc sneak() any { return audit.Event{Detail: \"sick\"} }\n"},
 	} {
 		t.Run(m.what, func(t *testing.T) {
@@ -209,9 +223,16 @@ func TestLeaveTrail_OneWriterWithTheClosedDetail(t *testing.T) {
 				}
 				mutated[m.file] = strings.Replace(mutated[m.file], m.replace, m.with, 1)
 			}
-			if got := leaveTrailFindings(mutated); len(got) != 1 {
-				t.Errorf("%s: findings %q, want one", m.what, got)
+			if got := leaveTrailFindings(mutated); len(got) != 1 || !strings.HasPrefix(got[0], m.file) {
+				t.Errorf("%s: findings %q, want the one naming %s", m.what, got, m.file)
 			}
 		})
 	}
+	t.Run("a stale writer", func(t *testing.T) {
+		mutated := maps.Clone(files)
+		delete(mutated, leaveDomainDir+"settings.go")
+		if got := leaveTrailFindings(mutated); len(got) != 1 || !strings.Contains(got[0], "stale") {
+			t.Errorf("a stale writer: %q, want the one stale finding", got)
+		}
+	})
 }
