@@ -109,6 +109,15 @@ templ shiftsToolbar(v ShiftsView) {
 				<button type="submit" class="btn btn--primary rounded-xl">Go</button>
 			</form>
 			@shiftsBulkTools(v.Tools)
+			<details class="shift-menu shift-wide">
+				<summary class="chip-link">Export PDF</summary>
+				<div class="shift-menu-sheet">
+					<a class="chip-link" href={ templ.URL(v.Export.Totals) } aria-describedby="shifts-pdf-totals">With totals</a>
+					<p id="shifts-pdf-totals" class="field-help">Manager view — daily and weekly totals</p>
+					<a class="chip-link" href={ templ.URL(v.Export.Share) } aria-describedby="shifts-pdf-share">Without totals</a>
+					<p id="shifts-pdf-share" class="field-help">Share with team — schedule only</p>
+				</div>
+			</details>
 			if !v.BranchView {
 				<details class="shift-menu shift-wide">
 					<summary class="chip-link">Columns</summary>

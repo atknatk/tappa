@@ -37,10 +37,18 @@ type ShiftsView struct {
 	Rows                    []ShiftsRow
 	Footer                  ShiftsFooter
 	LogHref                 string
+	// Export is the "Export PDF" menu's two addresses (M17-18): drawn once a unit is selected.
+	Export ShiftsExport
 	// Tools are the bulk tools (M17-15): drawn only for a member who may plan the unit.
 	Tools ShiftsTools
 	// Editing is the page's editing half (M17-17, shifteditview.go).
 	Editing ShiftsEditing
+}
+
+// ShiftsExport is the selected week's two PDF variants (M17-18, PAGES §A.9).
+type ShiftsExport struct {
+	// Totals is the manager's file (Total Hours and Daily Total); Share the staff's (the schedule alone).
+	Totals, Share string
 }
 
 // ShiftsPicker is the unit picker: venues as groups, each venue's own unit first, then its departments.

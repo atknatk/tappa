@@ -101,6 +101,8 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 		case pages.TabShifts:
 			r.Get(s.Href, a.shiftsSection)
 			r.Get(shiftsLogHref, a.shiftsLog)
+			// M17-18: the unit's week as a PDF (shiftspdf.go) -- a scoped read.
+			r.Get(shiftsPDFHref, a.shiftsPDF)
 			// M17-17: the cell editor's fragment and the cover search (shiftedit.go) -- scoped reads.
 			r.Get(shiftsEditorHref, a.shiftsEditor)
 			r.Get(shiftsCoverHref, a.shiftsCover)
