@@ -1508,3 +1508,32 @@ varlığını söylüyordu (üçüncü tur). Panel tek gün gönderir; aralık 4
    emsali; bilgi amaçlı).
 
 Şubeye gösterilen ya da döndürülen her kapı nedeni tek fonksiyondan geçer: `leave.RefusalFor(who, reason)`.
+
+## M17-23 uygulama notu (2026-12-21)
+
+Uygulama: plan etiketi replace-day'in bir koludur (`internal/domain/shifts`, `ReplaceDays.Label`); izinle ilgili yarısı
+`internal/domain/leave`'dedir (`plan.go`: kilit, görünüm, çakışma, kapı, yazma; `labels.go`: grid'in etiketleri ve plan günlüğünün
+satırları). shifts, leave'i yalnız kendi tüketici arayüzleriyle tanır (`LeavePlan`, `Labels`, `LogLabels`; CLAUDE.md §7). leave
+shifts'i import eder, tersi olmaz. Kart düzeltmesi M17-23 kartının sonundadır.
+
+1. **Hücre önceliği (adlandırılmış sapma; PAGES §A.4).** Kaynakta etiket birimin satırındaydı ve hücrede önce etiket, sonra dilimler,
+   en son *"Not planned"* çizilirdi. Tappa'da etiket kişinin izin kaydıdır ve okuyucu onu kişinin göründüğü her birimin grid'ine verir.
+   Kaynağın sırası, SH-16'nın *Weekly Off* biçiminde B biriminin hâlâ canlı dilimini A'nın etiketiyle örterdi. Tappa'nın sırası:
+   **birimin kendi dilimleri › kişinin etiketi › "Not planned"**. Rozet, renk ve metin M17-16'nındır; değişen yalnız gövdenin sırasıdır
+   (`web/templates/pages/shifts.templ`, `shiftsCellBody`).
+2. **Plan günlüğünün tip kuralı.** Etiket satırı (*"Marked {label}"* / *"Removed {label}"*) tipi yalnız kayıt okuyanın görünümündeyse
+   yazar: kaydın gününün Pazartesi ev birimi günlüğün görünümünde (`ActLeaveRead`'in sorusu; M17-20'nin *"bir kaydın görünümü"*).
+   Değilse satır *"Day label changed"* der. Seçim kayıt başınadır: satırın kendisi, okuyanın kendi biriminin girdisine aittir ve
+   varlığı zaten görünürdür, gizlenen yalnız tiptir. Günlük geçmiştir: sonradan iptal edilen bir etiket, onu yazan girdinin satırı
+   olarak kalır.
+3. **409'un tipli/tipsiz ayrımı da kayıt başınadır.** Başka birimin etiketiyle çakışma, çakışılan kaydı adlandırır, yani o kaydın
+   varlığı reddin kendisidir. Tip yalnız kayıt görünümdeyse yazılır. Bugünkü matriste etiket kolunun 7. adımı (görünüm) ile çakışan
+   kaydın görünümü aynı Pazartesi ev birimine bakar, bu yüzden tipsiz biçime pratikte ulaşılmaz. Kural yine yazılıdır ve bir test onu
+   genişletilmiş bir matrisle tutar.
+4. **Kapı cümlesi M17-22'nin tek kuralıdır** (`leave.RefusalFor`; veriden bağımsız). Şube görünümlü okuyucu hastalık ve doğum
+   limitinde ve ücretsiz izin kilidinde nötr cümleyi alır; yıllık sayacın reddi herkese tiplidir ve yılın en çok gününü ve planlanmış
+   ya da kullanılmış sayıyı söyler (LL-12; adlandırılmış bedel, M17-22 madde 1).
+5. **Kilitler.** Etiket kolu ve dilim kolu önce kişinin `'shift-plan:'` kilidini, sonra `'leave:'` kilidini alır (dilim kolu da bir
+   etiketi iptal edebilir). M17-22'nin yazarları yalnız `'leave:'` alır, bu yüzden iki yazar zıt sırada beklemez.
+6. **Bölen.** Shifts sayfası merkezin grid'inde (bölüştürme yalnız orada yapılır) işletmenin `hr_settings.leave_divisor`'ını okur;
+   satır yoksa ön ayar. Okuma düşerse sayfa 503 verir: yanlış bölenle bölüştürme eksik değil, yanlış bir sayı olurdu.

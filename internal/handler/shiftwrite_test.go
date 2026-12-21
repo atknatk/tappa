@@ -1,18 +1,23 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/adminauth"
+	"github.com/atknatk/tappa/internal/domain/leave"
+	"github.com/atknatk/tappa/internal/domain/leaverules"
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/workweek"
@@ -142,6 +147,19 @@ func TestShiftWrite_EveryRefusalHasItsStatusAndSentence(t *testing.T) {
 		{"the mismatched pair", shifts.ErrUnitMismatch, http.StatusBadRequest, shiftSentenceMismatch},
 		{"the scope unreadable", adminauth.ScopeUnavailable(errors.New("timeout")), http.StatusServiceUnavailable, shiftSentenceUnavailable},
 		{"anything else", errors.New("boom"), http.StatusInternalServerError, shiftSentenceFailed},
+		// The label arm's (M17-23).
+		{"another unit's label, in view", &leave.LabelClashError{Date: workweek.Date{Year: 2026, Month: 6, Day: 15}, Venue: "Sliema",
+			Department: "Kitchen", Code: leaverules.Sick}, http.StatusConflict, "2026-06-15 already has Sick Leave at Sliema · Kitchen."},
+		{"another unit's label, out of view", &leave.LabelClashError{Date: workweek.Date{Year: 2026, Month: 6, Day: 15}, Venue: "Sliema"},
+			http.StatusConflict, "2026-06-15 is already marked at Sliema."},
+		{"real leave on the day", leave.ErrRealLeaveOnDay, http.StatusConflict, shiftSentenceRealLeave},
+		{"the commit-time overlap belt", fmt.Errorf("x: %w", leave.ErrOverlap), http.StatusConflict, shiftSentenceRealLeave},
+		{"a cover person's label", leave.ErrLabelOutOfView, http.StatusForbidden, shiftSentenceLabelOutOfView},
+		{"the annual counter", &leave.AnnualPlanError{Year: 2026, Allowance: 24, Used: 24}, http.StatusBadRequest,
+			"Annual leave can be planned for at most 24 days in 2026, and 24 are already planned or used."},
+		{"a typed gate", &leave.GateError{Reason: leaverules.ReasonWeeklyOffCap}, http.StatusBadRequest, leaveGateSentences[leaverules.ReasonWeeklyOffCap]},
+		{"a withheld gate", leave.ErrGateWithheld, http.StatusBadRequest, leaveSentenceWithheld},
+		{"no label service", shifts.ErrNoLabels, http.StatusServiceUnavailable, shiftSentenceNoLabels},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := &fakeShifts{err: c.err}
@@ -181,5 +199,71 @@ func TestShiftWrite_WithoutTheServiceNothingIsWritten(t *testing.T) {
 func TestShiftWrite_TheRouteIsScoped(t *testing.T) {
 	if got := panelRouteScopes[routeKey(http.MethodPost, shiftDaysHref)]; got != scopeScoped {
 		t.Errorf("POST %s is %s, want scoped", shiftDaysHref, got)
+	}
+}
+
+// TestShiftWrite_TheLabelReachesTheDomain (M17-23): a press with a label and no slice is one ReplaceDays carrying the
+// label; the label field's words are the domain's to judge (a label with a slice is ErrInvalid there -- shifts'
+// TestReplaceDays_ALabelAndSlicesTogetherAreInvalid).
+func TestShiftWrite_TheLabelReachesTheDomain(t *testing.T) {
+	f := &fakeShifts{}
+	form := shiftForm()
+	form.Del("start")
+	form.Del("end")
+	form.Set("label", "weekly_off")
+	res := shiftPanel(t, "manager", false, f).do(http.MethodPost, shiftDaysHref, form)
+	if res.Code != http.StatusOK || f.n() != 1 {
+		t.Fatalf("the label press answered %d with %d call(s): %s", res.Code, f.n(), res.Body.String())
+	}
+	if c := f.calls[0]; c.Label != shifts.LabelWeeklyOff || len(c.Slices) != 0 || len(c.Dates) != 2 {
+		t.Errorf("the command carries label %q, %d slice(s), %d date(s)", c.Label, len(c.Slices), len(c.Dates))
+	}
+	form.Set("start", "09:00")
+	form.Set("end", "17:00")
+	if res := shiftPanel(t, "manager", false, &fakeShifts{}).do(http.MethodPost, shiftDaysHref, form); res.Code != http.StatusBadRequest {
+		t.Errorf("a label with a slice answered %d, want 400", res.Code)
+	}
+}
+
+// TestShiftWrite_TheLogCarriesNoLabelSentence (M17-20's log rule; M17-23): the label arm's refusals name a type (an
+// in-view clash) or a count (the annual counter); the log line carries the status alone -- no type word, no number
+// of the sentence, no reason key.
+func TestShiftWrite_TheLogCarriesNoLabelSentence(t *testing.T) {
+	for _, c := range []struct {
+		err    error
+		shown  string
+		hidden []string
+	}{
+		{&leave.LabelClashError{Date: workweek.Date{Year: 2026, Month: 6, Day: 15}, Venue: "Sliema", Code: leaverules.Maternity},
+			"Maternity Leave", []string{"maternity", "sliema", "2026-06-15"}},
+		{&leave.AnnualPlanError{Year: 2026, Allowance: 9173, Used: 9284}, "at most 9173 days", []string{"annual", "9173", "9284"}},
+		{&leave.GateError{Reason: leaverules.ReasonSickLimit}, "sick leave limit", []string{"sick", "limit"}},
+	} {
+		var buf bytes.Buffer
+		h, err := NewAdminAuth(claimAdmins("owner", false), &fakeTrail{}, newFakeLedger(), newFakeLedger(), &fakeReviewer{}, &fakeStaff{},
+			&fakeInviter{}, &fakeVenues{}, &fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(),
+			newFakeBrands(), newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.NewTextHandler(&buf, nil)),
+			ShiftPlan(&fakeShifts{err: c.err}))
+		if err != nil {
+			t.Fatalf("NewAdminAuth: %v", err)
+		}
+		r := chi.NewRouter()
+		h.Mount(r)
+		registerPanel(r, h)
+		b := newBrowser(t, r)
+		b.cookies[adminauth.CookieName] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+		res := b.do(http.MethodPost, shiftDaysHref, shiftForm())
+		if !strings.Contains(res.Body.String(), c.shown) {
+			t.Fatalf("PREMISE: answered %d without %q: %s", res.Code, c.shown, res.Body.String())
+		}
+		out := strings.ToLower(buf.String())
+		if !strings.Contains(out, "panel shift write refused") {
+			t.Fatalf("PREMISE: no refusal line: %s", out)
+		}
+		for _, h := range c.hidden {
+			if strings.Contains(out, h) {
+				t.Errorf("the log carries %q: %s", h, out)
+			}
+		}
 	}
 }

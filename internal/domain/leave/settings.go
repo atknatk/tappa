@@ -49,6 +49,16 @@ func (s *Service) Settings(ctx context.Context, tenantID uuid.UUID) (Config, err
 	return out, nil
 }
 
+// LeaveDivisor is the business's leave divisor (hr_settings.leave_divisor; the preset's when there is no row): what a
+// leave day divides the weekly contract by on the Shifts grid (M17-23 choice 6). It writes nothing.
+func (s *Service) LeaveDivisor(ctx context.Context, tenantID uuid.UUID) (int, error) {
+	cfg, err := s.Settings(ctx, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return cfg.Settings.LeaveDivisor, nil
+}
+
 // limited reports whether code carries the two day counts in 00144 (sick and maternity: a tiered limit).
 func limited(code leaverules.Code) bool {
 	p := leaverules.PeriodOf(code)

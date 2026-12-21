@@ -1,6 +1,7 @@
 package shifts
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 )
 
@@ -80,6 +82,11 @@ func TestParseReplaceDays_TheBoundary(t *testing.T) {
 		{"a broken field is named before start = end", func(r *RawReplaceDays) {
 			r.Starts, r.Ends, r.Employee = []string{"09:15"}, []string{"09:15"}, "x"
 		}, ErrInvalid},
+		// The label arm (M17-23 choice 1): one of the closed six and no slice.
+		{"CONTROL: a label and no slice", func(r *RawReplaceDays) { r.Starts, r.Ends, r.Label = nil, nil, "weekly_off" }, nil},
+		{"CONTROL: a blank label is the slice arm", func(r *RawReplaceDays) { r.Label = "  " }, nil},
+		{"a label with a slice", func(r *RawReplaceDays) { r.Label = "sick" }, ErrInvalid},
+		{"a label outside the six", func(r *RawReplaceDays) { r.Starts, r.Ends, r.Label = nil, nil, "holiday" }, ErrInvalid},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -226,5 +233,30 @@ func TestOtherKey_AKeptRowAlwaysCountsInTheClash(t *testing.T) {
 	other := Unit{LocationID: venueA, DepartmentID: &depA}
 	if got := otherKey(other, target.Key()); got != other.Key() {
 		t.Errorf("CONTROL: another unit's row is keyed %x, want its own key %x", got, other.Key())
+	}
+}
+
+// TestReplaceDays_ALabelAndSlicesTogetherAreInvalid (M17-23 choice 1): the domain's own check refuses a command that
+// carries both, and a label without the leave half is ErrNoLabels -- before any read (no database is given).
+func TestReplaceDays_ALabelAndSlicesTogetherAreInvalid(t *testing.T) {
+	d := mustDate(t, "2026-06-15")
+	both := ReplaceDays{EmployeeID: uuid.New(), Unit: Unit{LocationID: uuid.New()}, Dates: []workweek.Date{d},
+		Slices: []shiftplan.Shift{{Start: 9 * 60, End: 17 * 60}}, Label: LabelSick}
+	if err := both.check(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a label and a slice: %v, want ErrInvalid", err)
+	}
+	unknown := both
+	unknown.Slices, unknown.Label = nil, "holiday"
+	if err := unknown.check(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("an unknown label: %v, want ErrInvalid", err)
+	}
+	label := both
+	label.Slices = nil
+	if err := label.check(); err != nil {
+		t.Fatalf("CONTROL: a label alone: %v", err)
+	}
+	svc := &Service{}
+	if _, err := svc.ReplaceDays(context.Background(), testActor{tenant: uuid.New(), admin: uuid.New()}, label); !errors.Is(err, ErrNoLabels) {
+		t.Errorf("a label without the leave half: %v, want ErrNoLabels", err)
 	}
 }

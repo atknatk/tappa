@@ -44,8 +44,8 @@ func (u Unit) Is(o Unit) bool {
 	return *u.DepartmentID == *o.DepartmentID
 }
 
-// ReplaceDays is one write: the person's days at one unit become exactly Slices, on every date of Dates. No slice
-// leaves the days unplanned. There is no label field (*Liste düzeltmesi* 1; M17-23 adds it).
+// ReplaceDays is one write: the person's days at one unit become exactly Slices, on every date of Dates -- or, with a
+// Label, the day label (M17-23: the label arm). No slice and no label leaves the days unplanned.
 type ReplaceDays struct {
 	EmployeeID uuid.UUID
 	Unit
@@ -53,6 +53,10 @@ type ReplaceDays struct {
 	Dates []workweek.Date
 	// Slices: 0-8, each with a start that is not its end. The same slices are written on every date.
 	Slices []shiftplan.Shift
+	// Label is the day label the dates take (one of LabelKinds; M17-23 choice 1): "" is the slice arm. A label and a
+	// slice together are no command (ErrInvalid) -- the editor closes the times when a label is chosen, so a press
+	// carrying both is a client's fault and is not silently dropped.
+	Label LabelKind
 }
 
 // Week is the one week the dates fall in (valid once check has passed).
@@ -65,6 +69,9 @@ func (c ReplaceDays) check() error {
 		return ErrInvalid
 	}
 	if len(c.Dates) == 0 || len(c.Dates) > MaxDates || len(c.Slices) > MaxSlices {
+		return ErrInvalid
+	}
+	if c.Label != "" && (!c.Label.Known() || len(c.Slices) > 0) {
 		return ErrInvalid
 	}
 	week := workweek.WeekOf(c.Dates[0])
@@ -94,11 +101,14 @@ type RawReplaceDays struct {
 	Employee, Location, Department string
 	Dates                          []string
 	Starts, Ends                   []string
+	// Label is the day label's code; "" (or blank) is the slice arm.
+	Label string
 }
 
-// ParseReplaceDays is the boundary (step 0): ids, ISO dates (workweek.ParseDate) and HH:MM times
-// (shiftplan.ParseClock), then the command's own rules. An empty Department is a venue unit. Anything malformed is
-// ErrInvalid; a slice whose start is its end is ErrSameStartEnd. The errors never echo the input.
+// ParseReplaceDays is the boundary (step 0): ids, ISO dates (workweek.ParseDate), HH:MM times (shiftplan.ParseClock)
+// and the label's code, then the command's own rules. An empty Department is a venue unit. Anything malformed -- a
+// label outside the closed six, a label with a slice -- is ErrInvalid; a slice whose start is its end is
+// ErrSameStartEnd. The errors never echo the input.
 func ParseReplaceDays(raw RawReplaceDays) (ReplaceDays, error) {
 	var c ReplaceDays
 	var err error
@@ -115,6 +125,7 @@ func ParseReplaceDays(raw RawReplaceDays) (ReplaceDays, error) {
 		}
 		c.DepartmentID = &id
 	}
+	c.Label = LabelKind(strings.TrimSpace(raw.Label))
 	// The lists are bounded before they are read: a press of a thousand dates costs a thousand parses otherwise.
 	if len(raw.Dates) == 0 || len(raw.Dates) > MaxDates || len(raw.Starts) != len(raw.Ends) || len(raw.Starts) > MaxSlices {
 		return ReplaceDays{}, ErrInvalid

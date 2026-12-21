@@ -109,6 +109,34 @@ func (q *Queries) GetLeaveRecord(ctx context.Context, arg GetLeaveRecordParams) 
 	return i, err
 }
 
+const getLeaveUnitName = `-- name: GetLeaveUnitName :one
+SELECT l.name AS location_name,
+       d.name AS department_name
+FROM locations l
+LEFT JOIN departments d ON d.tenant_id = l.tenant_id AND d.id = $1::uuid
+WHERE l.tenant_id = $2
+  AND l.id = $3
+`
+
+type GetLeaveUnitNameParams struct {
+	DepartmentID *uuid.UUID
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+}
+
+type GetLeaveUnitNameRow struct {
+	LocationName   string
+	DepartmentName *string
+}
+
+// The names of a label's unit: the plan write's 409 names another unit's label by its unit (Q85 (a)). No leave row.
+func (q *Queries) GetLeaveUnitName(ctx context.Context, arg GetLeaveUnitNameParams) (GetLeaveUnitNameRow, error) {
+	row := q.db.QueryRow(ctx, getLeaveUnitName, arg.DepartmentID, arg.TenantID, arg.LocationID)
+	var i GetLeaveUnitNameRow
+	err := row.Scan(&i.LocationName, &i.DepartmentName)
+	return i, err
+}
+
 const insertHRSettingsPreset = `-- name: InsertHRSettingsPreset :exec
 INSERT INTO hr_settings (tenant_id, leave_divisor, weekly_off_cap, annual_default_days, badge_amber_days, holiday_credit)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -224,6 +252,74 @@ func (q *Queries) InsertLeaveTypePreset(ctx context.Context, arg InsertLeaveType
 		arg.Active,
 		arg.FullPayDays,
 		arg.HalfPayDays,
+	)
+	return err
+}
+
+const insertPlanLeave = `-- name: InsertPlanLeave :one
+
+INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, location_id,
+                           department_id, plan_entry_id, created_by)
+VALUES ($1, $2, $3, $4::date, $4::date, 'planned', 'shift_plan', $5::uuid,
+        $6::uuid, $7::uuid, $8)
+RETURNING id
+`
+
+type InsertPlanLeaveParams struct {
+	TenantID     uuid.UUID
+	EmployeeID   uuid.UUID
+	TypeCode     string
+	Day          pgtype.Date
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	PlanEntryID  uuid.UUID
+	CreatedBy    uuid.UUID
+}
+
+// ---------------------------------------------------------------- the roster's labels (M17-23) --
+//
+// A ROSTER LABEL IS A LEAVE RECORD (Ç4): origin 'shift_plan', born 'planned', one day, naming the unit that wrote it and
+// the plan's parent entry (00144: plan_is_born_planned, plan_names_its_unit, plan_names_its_entry, plan_is_one_day;
+// leave_plan_entry_fits holds the unit and the writer to the parent's; the plan lock's belts hold its week). The plan
+// write takes the person's 'shift-plan:' lock, then 'leave:' (LockLeavePerson), and only then reads.
+// One day label of the plan write (internal/domain/leave plan.go): created_by is the transaction's actor (00144's actor
+// belt) and the parent entry's writer (leave_plan_entry_shares_the_writer).
+func (q *Queries) InsertPlanLeave(ctx context.Context, arg InsertPlanLeaveParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertPlanLeave,
+		arg.TenantID,
+		arg.EmployeeID,
+		arg.TypeCode,
+		arg.Day,
+		arg.LocationID,
+		arg.DepartmentID,
+		arg.PlanEntryID,
+		arg.CreatedBy,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertPlanLeaveCancel = `-- name: InsertPlanLeaveCancel :exec
+INSERT INTO leave_steps (tenant_id, record_id, step, plan_entry_id, created_by)
+VALUES ($1, $2, 'cancelled', $3::uuid, $4)
+`
+
+type InsertPlanLeaveCancelParams struct {
+	TenantID    uuid.UUID
+	RecordID    uuid.UUID
+	PlanEntryID uuid.UUID
+	CreatedBy   uuid.UUID
+}
+
+// The plan write's end of its own unit's planned label: a 'cancelled' step naming the parent entry (00144's
+// leave_plan_entry_names_the_unit holds it to the record's unit; the lifecycle belt to a live record).
+func (q *Queries) InsertPlanLeaveCancel(ctx context.Context, arg InsertPlanLeaveCancelParams) error {
+	_, err := q.db.Exec(ctx, insertPlanLeaveCancel,
+		arg.TenantID,
+		arg.RecordID,
+		arg.PlanEntryID,
+		arg.CreatedBy,
 	)
 	return err
 }
@@ -533,6 +629,118 @@ func (q *Queries) ListLivePersonLeave(ctx context.Context, arg ListLivePersonLea
 			&i.DepartmentID,
 			&i.Submitted,
 			&i.Approved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlanLeaveEndedInEntries = `-- name: ListPlanLeaveEndedInEntries :many
+SELECT s.plan_entry_id,
+       r.employee_id,
+       e.full_name AS employee_name,
+       r.type_code,
+       r.start_date
+FROM leave_steps s
+JOIN leave_records r ON r.tenant_id = s.tenant_id AND r.id = s.record_id
+JOIN employees e ON e.tenant_id = s.tenant_id AND e.id = r.employee_id
+WHERE s.tenant_id = $1
+  AND s.plan_entry_id = ANY($2::uuid[])
+  AND s.step = 'cancelled'
+ORDER BY s.plan_entry_id, r.start_date, s.id
+`
+
+type ListPlanLeaveEndedInEntriesParams struct {
+	TenantID uuid.UUID
+	EntryIds []uuid.UUID
+}
+
+type ListPlanLeaveEndedInEntriesRow struct {
+	PlanEntryID  *uuid.UUID
+	EmployeeID   uuid.UUID
+	EmployeeName string
+	TypeCode     string
+	StartDate    pgtype.Date
+}
+
+// THE PLAN LOG'S "REMOVED" LINES: the labels the given parent entries ended (a 'cancelled' step naming the entry),
+// with the ended record's person, type and day. History, like the marked lines.
+func (q *Queries) ListPlanLeaveEndedInEntries(ctx context.Context, arg ListPlanLeaveEndedInEntriesParams) ([]ListPlanLeaveEndedInEntriesRow, error) {
+	rows, err := q.db.Query(ctx, listPlanLeaveEndedInEntries, arg.TenantID, arg.EntryIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlanLeaveEndedInEntriesRow{}
+	for rows.Next() {
+		var i ListPlanLeaveEndedInEntriesRow
+		if err := rows.Scan(
+			&i.PlanEntryID,
+			&i.EmployeeID,
+			&i.EmployeeName,
+			&i.TypeCode,
+			&i.StartDate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlanLeaveMarkedInEntries = `-- name: ListPlanLeaveMarkedInEntries :many
+SELECT r.plan_entry_id,
+       r.employee_id,
+       e.full_name AS employee_name,
+       r.type_code,
+       r.start_date
+FROM leave_records r
+JOIN employees e ON e.tenant_id = r.tenant_id AND e.id = r.employee_id
+WHERE r.tenant_id = $1
+  AND r.plan_entry_id = ANY($2::uuid[])
+ORDER BY r.plan_entry_id, r.start_date, r.id
+`
+
+type ListPlanLeaveMarkedInEntriesParams struct {
+	TenantID uuid.UUID
+	EntryIds []uuid.UUID
+}
+
+type ListPlanLeaveMarkedInEntriesRow struct {
+	PlanEntryID  *uuid.UUID
+	EmployeeID   uuid.UUID
+	EmployeeName string
+	TypeCode     string
+	StartDate    pgtype.Date
+}
+
+// THE PLAN LOG'S "MARKED" LINES (M17-23 choice 7): the labels the given parent entries wrote, LIVE OR NOT -- the log
+// is history, so a label cancelled since is still the line its entry wrote (the leaveRecordReaders exception, as
+// ListShiftLogChildren reads removed rows). The caller decides each line's type by the record's view in Go; the
+// person's name is the log's own (the entry names the person already).
+func (q *Queries) ListPlanLeaveMarkedInEntries(ctx context.Context, arg ListPlanLeaveMarkedInEntriesParams) ([]ListPlanLeaveMarkedInEntriesRow, error) {
+	rows, err := q.db.Query(ctx, listPlanLeaveMarkedInEntries, arg.TenantID, arg.EntryIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlanLeaveMarkedInEntriesRow{}
+	for rows.Next() {
+		var i ListPlanLeaveMarkedInEntriesRow
+		if err := rows.Scan(
+			&i.PlanEntryID,
+			&i.EmployeeID,
+			&i.EmployeeName,
+			&i.TypeCode,
+			&i.StartDate,
 		); err != nil {
 			return nil, err
 		}

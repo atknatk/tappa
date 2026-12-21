@@ -104,7 +104,8 @@ type ShiftsRow struct {
 
 // ShiftsCell is one day of one person. Exactly one of Label, Chips and NotPlanned is drawn (PAGES §A.4's priority).
 type ShiftsCell struct {
-	// Label is the label kind ("weekly_off" ...) and LabelText its word; a labelled cell draws the badge alone.
+	// Label is the person's label kind ("weekly_off" ...) and LabelText its word. The cell draws it only when the unit
+	// has no slice of the day (M17-23 choice 5: the unit's slices › the person's label › "Not planned").
 	Label, LabelText string
 	// Chips are the day's slices, "HH:MM - HH:MM", by start; Total the day's total ("8h 0m").
 	Chips []string
@@ -160,6 +161,14 @@ type ShiftsLogOption struct {
 type ShiftsLogEntry struct {
 	At, Kind, Unit, Writer, Summary string
 	Children                        []ShiftsLogChild
+	// Labels are the entry's day label lines (M17-23 choice 7).
+	Labels []ShiftsLogLabel
+}
+
+// ShiftsLogLabel is one day label an entry marked or removed: "Marked Weekly Off" -- or, for a record out of the
+// reader's view, "Day label changed" -- with the person and the day.
+type ShiftsLogLabel struct {
+	Words, Employee, Day string
 }
 
 // ShiftsLogChild is one row an entry added or removed.

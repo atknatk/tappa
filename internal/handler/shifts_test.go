@@ -116,7 +116,7 @@ func branchScope(locations ...uuid.UUID) permission.Scope {
 }
 
 // shiftsBrowser is a signed-in panel browser with the Shifts page's reads wired.
-func shiftsBrowser(t *testing.T, role string, scope permission.Scope, grid *fakeShiftGrid, prefs panelPreferences, cols panelColumns) *browser {
+func shiftsBrowser(t *testing.T, role string, scope permission.Scope, grid *fakeShiftGrid, prefs panelPreferences, cols panelColumns, more ...AdminAuthOption) *browser {
 	t.Helper()
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
 		return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
@@ -133,6 +133,7 @@ func shiftsBrowser(t *testing.T, role string, scope permission.Scope, grid *fake
 	if cols != nil {
 		opts = append(opts, PanelColumns(cols))
 	}
+	opts = append(opts, more...)
 	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{},
 		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
 		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler), opts...)
@@ -167,6 +168,8 @@ func gridWeek() shifts.Grid {
 		Planned: 480, Shifts: 2, Contract: true, Fixed: 420, Overtime: 60}
 	p.Days[0] = shifts.GridDay{Label: shifts.LabelAnnual, Shifts: []shiftplan.Shift{nine}, Minutes: 240}
 	p.Days[1] = shifts.GridDay{Shifts: []shiftplan.Shift{nine, two}, Minutes: 480}
+	// A label with no slice of this unit (M17-23: drawn only then).
+	p.Days[4] = shifts.GridDay{Label: shifts.LabelWeeklyOff}
 	v := shifts.GridPerson{ID: gridGuest, Name: "Joe Camilleri", Code: "E-116", Visitor: true, HomeUnit: "Sliema",
 		Limited: true, CardInView: true, Planned: 480, Shifts: 1}
 	v.Days[3] = shifts.GridDay{Shifts: []shiftplan.Shift{{Start: 10 * 60, End: 18 * 60}}, Minutes: 480}
@@ -191,9 +194,13 @@ func gridURL(unit uuid.UUID, week string) string {
 
 func newGrid() *fakeShiftGrid { return &fakeShiftGrid{units: gridUnits(), grid: gridWeek()} }
 
-// TestShifts_TheCellsFollowThePriority: a labelled day draws its badge ALONE (a slice under it is not drawn), a day
-// with slices draws each slice and the day's total, an empty day says "Not planned" -- never "Day Off" (PAGES §A.4,
-// §A.14/6).
+// TestShifts_TheCellsFollowThePriority -- M17-23's order, CHANGED ON PURPOSE from M17-16's PAGES §A.4 order (the
+// label first): the unit's own slices › the person's label › "Not planned" (M17-23 choice 5; ADR 0052 "M17-23
+// uygulama notu"). A label is the person's leave and every unit's grid carries it, so the old order covered another
+// unit's live slice with this unit's label (SH-16). Three cases: a day with a slice AND a label draws the slice and the
+// total and no badge (it drew the badge alone before -- the case that changed); a labelled day with no slice draws the
+// badge alone; a day with slices draws each slice and the day's total; an empty day says "Not planned" -- never "Day
+// Off" (PAGES §A.14/6).
 func TestShifts_TheCellsFollowThePriority(t *testing.T) {
 	b := shiftsBrowser(t, "owner", ownerScope(), newGrid(), nil, nil)
 	rec := b.do(http.MethodGet, gridURL(gridVenue, ""), nil)
@@ -205,10 +212,14 @@ func TestShifts_TheCellsFollowThePriority(t *testing.T) {
 	if len(cells) < 3 {
 		t.Fatalf("the grid draws %d day cells", len(cells))
 	}
-	first, second, third := cells[0][1], cells[1][1], cells[2][1]
-	if !strings.Contains(first, `class="shift-badge shift-badge--annual"`) || !strings.Contains(first, "Annual Leave") ||
-		strings.Contains(first, "shift-chip") {
-		t.Errorf("the labelled day is not the badge alone:\n%s", first)
+	first, second, third, fifth := cells[0][1], cells[1][1], cells[2][1], cells[4][1]
+	if strings.Contains(first, "shift-badge") || strings.Contains(first, "Annual Leave") ||
+		!strings.Contains(first, `class="shift-chip"`) || !strings.Contains(first, "09:00 - 13:00") || !strings.Contains(first, "4h 0m") {
+		t.Errorf("the day with the unit's slice and the person's label does not draw the slice alone:\n%s", first)
+	}
+	if !strings.Contains(fifth, `class="shift-badge shift-badge--weekly-off"`) || !strings.Contains(fifth, "Weekly Off") ||
+		strings.Contains(fifth, "shift-chip") || strings.Contains(fifth, "Not planned") {
+		t.Errorf("the labelled day with no slice is not the badge alone:\n%s", fifth)
 	}
 	if strings.Count(second, `class="shift-chip"`) != 2 || !strings.Contains(second, "09:00 - 13:00") ||
 		!strings.Contains(second, "14:00 - 18:00") || !strings.Contains(second, "8h 0m") {
@@ -606,5 +617,76 @@ func TestPanelChrome_TheShiftsTabIsTheOnlyDifference(t *testing.T) {
 		if c.Tab == pages.TabShifts && !strings.Contains(on, `<a href="/admin/shifts" class="tab-link tab-link--current" aria-current="page">`) {
 			t.Error("on the Shifts page the Shifts tab is not the current one")
 		}
+	}
+}
+
+// TestShifts_TheLogDrawsTheLabelLines (M17-23 choice 7): an entry's label lines -- "Marked {label}" / "Removed
+// {label}" when the domain named the type (the record in the reader's view), "Day label changed" when it did not. The
+// page never draws a type the domain withheld: a line with no Label draws no label word.
+func TestShifts_TheLogDrawsTheLabelLines(t *testing.T) {
+	grid := newGrid()
+	monday := workweek.WeekOf(gridToday).Monday()
+	grid.entries = []shifts.LogEntry{{ID: uuid.New(), Kind: shifts.LogReplaceDays, Unit: "Valletta · Kitchen", Writer: "Anna Vella",
+		At: time.Date(2026, 6, 16, 9, 30, 0, 0, time.UTC),
+		Labels: []shifts.LogLabel{
+			{Kind: shifts.LogLabelMarked, Employee: "Maria Borg", Day: monday, Label: shifts.LabelWeeklyOff},
+			{Kind: shifts.LogLabelRemoved, Employee: "Maria Borg", Day: monday, Label: shifts.LabelAnnual},
+			{Kind: shifts.LogLabelMarked, Employee: "Joe Camilleri", Day: gridToday},
+		}}}
+	b := shiftsBrowser(t, "owner", ownerScope(), grid, nil, nil)
+	rec := b.do(http.MethodGet, shiftsLogHref, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the log: %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"Marked Weekly Off · Maria Borg · Mon 15 Jun", "Removed Annual Leave · Maria Borg · Mon 15 Jun",
+		"Day label changed · Joe Camilleri · Wed 17 Jun"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the log does not draw %q", want)
+		}
+	}
+	if n := strings.Count(body, "Day label changed"); n != 1 {
+		t.Errorf("%d typeless lines, want the one whose type was withheld", n)
+	}
+}
+
+// fakeDivisor answers the business's leave divisor and counts the reads.
+type fakeDivisor struct {
+	mu      sync.Mutex
+	divisor int
+	err     error
+	reads   int
+}
+
+func (f *fakeDivisor) LeaveDivisor(context.Context, uuid.UUID) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reads++
+	return f.divisor, f.err
+}
+
+// TestShifts_TheDivisorReachesTheSplit (M17-23 choice 6): head office's grid hands the business's divisor to the
+// split; a failed read fails the page (503, Retry) -- a split by the wrong divisor would be a wrong number; a branch
+// manager's grid (no split) does not read it.
+func TestShifts_TheDivisorReachesTheSplit(t *testing.T) {
+	grid, d := newGrid(), &fakeDivisor{divisor: 7}
+	b := shiftsBrowser(t, "owner", ownerScope(), grid, nil, nil, HRDivisor(d))
+	if rec := b.do(http.MethodGet, gridURL(gridVenue, ""), nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET the grid: %d", rec.Code)
+	}
+	if q := grid.queries[len(grid.queries)-1]; q.Divisor != 7 || !q.Split {
+		t.Errorf("the grid was asked with divisor %d (split %v), want 7", q.Divisor, q.Split)
+	}
+
+	d.err = errors.New("boom")
+	if rec := b.do(http.MethodGet, gridURL(gridVenue, ""), nil); rec.Code != http.StatusServiceUnavailable ||
+		!strings.Contains(rec.Body.String(), ">Retry</a>") {
+		t.Errorf("a failed divisor read: %d, want 503 with Retry", rec.Code)
+	}
+
+	branchGrid, branchDivisor := newGrid(), &fakeDivisor{divisor: 7}
+	branch := shiftsBrowser(t, "manager", branchScope(gridVenue), branchGrid, nil, nil, HRDivisor(branchDivisor))
+	if rec := branch.do(http.MethodGet, gridURL(gridVenue, ""), nil); rec.Code != http.StatusOK || branchDivisor.reads != 0 {
+		t.Errorf("a branch manager's grid: %d after %d divisor read(s), want 200 and none", rec.Code, branchDivisor.reads)
 	}
 }

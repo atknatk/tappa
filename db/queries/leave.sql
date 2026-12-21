@@ -184,3 +184,66 @@ RETURNING id;
 -- a rejection's alone (NULL otherwise), trimmed and 1-1000 characters -- checked at the boundary before it gets here.
 INSERT INTO leave_steps (tenant_id, record_id, step, reason, created_by)
 VALUES (@tenant_id, @record_id, @step, sqlc.narg(reason)::text, @created_by);
+
+-- ---------------------------------------------------------------- the roster's labels (M17-23) --
+--
+-- A ROSTER LABEL IS A LEAVE RECORD (Ç4): origin 'shift_plan', born 'planned', one day, naming the unit that wrote it and
+-- the plan's parent entry (00144: plan_is_born_planned, plan_names_its_unit, plan_names_its_entry, plan_is_one_day;
+-- leave_plan_entry_fits holds the unit and the writer to the parent's; the plan lock's belts hold its week). The plan
+-- write takes the person's 'shift-plan:' lock, then 'leave:' (LockLeavePerson), and only then reads.
+
+-- name: InsertPlanLeave :one
+-- One day label of the plan write (internal/domain/leave plan.go): created_by is the transaction's actor (00144's actor
+-- belt) and the parent entry's writer (leave_plan_entry_shares_the_writer).
+INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, location_id,
+                           department_id, plan_entry_id, created_by)
+VALUES (@tenant_id, @employee_id, @type_code, @day::date, @day::date, 'planned', 'shift_plan', @location_id::uuid,
+        sqlc.narg(department_id)::uuid, @plan_entry_id::uuid, @created_by)
+RETURNING id;
+
+-- name: InsertPlanLeaveCancel :exec
+-- The plan write's end of its own unit's planned label: a 'cancelled' step naming the parent entry (00144's
+-- leave_plan_entry_names_the_unit holds it to the record's unit; the lifecycle belt to a live record).
+INSERT INTO leave_steps (tenant_id, record_id, step, plan_entry_id, created_by)
+VALUES (@tenant_id, @record_id, 'cancelled', @plan_entry_id::uuid, @created_by);
+
+-- name: GetLeaveUnitName :one
+-- The names of a label's unit: the plan write's 409 names another unit's label by its unit (Q85 (a)). No leave row.
+SELECT l.name AS location_name,
+       d.name AS department_name
+FROM locations l
+LEFT JOIN departments d ON d.tenant_id = l.tenant_id AND d.id = sqlc.narg(department_id)::uuid
+WHERE l.tenant_id = @tenant_id
+  AND l.id = @location_id;
+
+-- name: ListPlanLeaveMarkedInEntries :many
+-- THE PLAN LOG'S "MARKED" LINES (M17-23 choice 7): the labels the given parent entries wrote, LIVE OR NOT -- the log
+-- is history, so a label cancelled since is still the line its entry wrote (the leaveRecordReaders exception, as
+-- ListShiftLogChildren reads removed rows). The caller decides each line's type by the record's view in Go; the
+-- person's name is the log's own (the entry names the person already).
+SELECT r.plan_entry_id,
+       r.employee_id,
+       e.full_name AS employee_name,
+       r.type_code,
+       r.start_date
+FROM leave_records r
+JOIN employees e ON e.tenant_id = r.tenant_id AND e.id = r.employee_id
+WHERE r.tenant_id = @tenant_id
+  AND r.plan_entry_id = ANY(@entry_ids::uuid[])
+ORDER BY r.plan_entry_id, r.start_date, r.id;
+
+-- name: ListPlanLeaveEndedInEntries :many
+-- THE PLAN LOG'S "REMOVED" LINES: the labels the given parent entries ended (a 'cancelled' step naming the entry),
+-- with the ended record's person, type and day. History, like the marked lines.
+SELECT s.plan_entry_id,
+       r.employee_id,
+       e.full_name AS employee_name,
+       r.type_code,
+       r.start_date
+FROM leave_steps s
+JOIN leave_records r ON r.tenant_id = s.tenant_id AND r.id = s.record_id
+JOIN employees e ON e.tenant_id = s.tenant_id AND e.id = r.employee_id
+WHERE s.tenant_id = @tenant_id
+  AND s.plan_entry_id = ANY(@entry_ids::uuid[])
+  AND s.step = 'cancelled'
+ORDER BY s.plan_entry_id, r.start_date, s.id;

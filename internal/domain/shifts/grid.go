@@ -51,6 +51,49 @@ func WithLabels(l Labels) Option {
 	}
 }
 
+// WithLeave gives the write its leave half (M17-23: internal/domain/leave). Without it a label is refused
+// (ErrNoLabels) and the slice arm ends no label.
+func WithLeave(p LeavePlan) Option {
+	return func(s *Service) {
+		if p != nil {
+			s.leave = p
+		}
+	}
+}
+
+// WithLogLabels gives the plan log its label lines (M17-23 choice 7). Without it the log draws none.
+func WithLogLabels(l LogLabels) Option {
+	return func(s *Service) {
+		if l != nil {
+			s.logLabels = l
+		}
+	}
+}
+
+// LogLabel is one label line of a parent entry (M17-23 choice 7): a label the entry wrote ("marked") or ended
+// ("removed"), its person and its day. Label is the type only when the record is in the reader's view (M17-20's
+// "a record's view": the record's day's Monday home unit, ActLeaveRead); "" otherwise -- the line then says only that
+// a day label changed. The type is close to health data, so it is not shown outside the person's branch.
+type LogLabel struct {
+	Entry    uuid.UUID
+	Kind     string
+	Employee string
+	Day      workweek.Date
+	Label    LabelKind
+}
+
+// The label lines' kinds.
+const (
+	LogLabelMarked  = "marked"
+	LogLabelRemoved = "removed"
+)
+
+// LogLabels is the consumer side of the plan log's label read (internal/domain/leave): the label lines of the given
+// parent entries, for a reader whose view is view.
+type LogLabels interface {
+	EntryLabels(ctx context.Context, tenantID uuid.UUID, view permission.View, entries []uuid.UUID) ([]LogLabel, error)
+}
+
 // LabelKind is one of the six day labels the grid draws as a badge (PAGES §A.4; Ç4: the label is the leave
 // record's planned state, M17-20...M17-23).
 type LabelKind string
@@ -159,7 +202,9 @@ type GridQuery struct {
 // GridDay is one cell.
 type GridDay struct {
 	Date workweek.Date
-	// Label is the day's label ("" none). A labelled cell draws the badge alone (PAGES §A.4).
+	// Label is the person's label of the day ("" none), whichever unit wrote it: a label is the person's, so every
+	// unit's grid gets it (M17-23). The cell draws the unit's own slices first, the label only when the unit has
+	// none (M17-23 choice 5: the unit's slices › the person's label › "Not planned").
 	Label LabelKind
 	// Shifts are the unit's live slices of the day, by start; a night slice is on the day it starts.
 	Shifts []shiftplan.Shift
@@ -553,6 +598,8 @@ type LogEntry struct {
 	At               time.Time
 	Created, Removed int
 	Children         []LogChild
+	// Labels are the entry's label lines (M17-23 choice 7), marked before removed, by day.
+	Labels []LogLabel
 }
 
 // LogWriter is one choice of the "User" filter: a name, never an address.
@@ -615,6 +662,17 @@ func (s *Service) Log(ctx context.Context, tenantID uuid.UUID, f LogFilter) ([]L
 					return fmt.Errorf("read the children: %w", err)
 				}
 				entries[i].Children = append(entries[i].Children, LogChild{Kind: c.Kind, Employee: c.EmployeeName, Day: dateOf(c.WorkDate), Shift: sh})
+			}
+		}
+		if len(parents) > 0 && s.logLabels != nil {
+			labels, err := s.logLabels.EntryLabels(ctx, tenantID, f.View, parents)
+			if err != nil {
+				return fmt.Errorf("read the label lines: %w", err)
+			}
+			for _, l := range labels {
+				if i, ok := at[l.Entry]; ok {
+					entries[i].Labels = append(entries[i].Labels, l)
+				}
 			}
 		}
 		ws, err := db.ListShiftLogWriters(ctx, store.ListShiftLogWritersParams{

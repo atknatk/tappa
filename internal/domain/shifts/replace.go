@@ -33,6 +33,57 @@ const (
 // statusArchived is an archived person's status (M17-07: the archive is the deactivation).
 const statusArchived = "deactivated"
 
+// LeavePlan is the label arm's leave half (M17-23; CLAUDE.md §7: the interface is the consumer's): internal/domain/leave
+// implements it, because the counters, the view of a record and the 00144 refusals are that package's -- the plan
+// keeps no copy of a leave rule. Every method runs in the plan write's own transaction (tx), so the label and the
+// slices are one commit.
+type LeavePlan interface {
+	// LockPerson takes the person's 'leave:' lock: after 'shift-plan:', before the server's clock (M17-22 choice 10).
+	LockPerson(ctx context.Context, tx pgx.Tx, tenantID, employeeID uuid.UUID) error
+	// PlanDays is the label arm's steps 7-10 (q.Label set) -- a refusal, or what the write changes -- and, for the
+	// slice arm (q.Label ""), only the unit's own planned labels on the dates, which the slices end.
+	PlanDays(ctx context.Context, tx pgx.Tx, q LeaveQuery) (LeaveChange, error)
+	// WritePlan writes the change under the plan's parent entry: the ended labels' cancellations, then the new labels.
+	WritePlan(ctx context.Context, tx pgx.Tx, w LeaveWrite) (LeaveWritten, error)
+	// Refusal maps a database refusal of the leave half (00144's belts, by constraint name) to its sentinel; any other
+	// error comes back as it is.
+	Refusal(err error) error
+}
+
+// LeaveQuery is what PlanDays is asked: the person, the unit, the dates (one ISO week) and the label.
+type LeaveQuery struct {
+	TenantID, ActorID, EmployeeID uuid.UUID
+	// Who is the acting account as read in this transaction (the matrix's actor).
+	Who   permission.Actor
+	Unit  Unit
+	Dates []workweek.Date
+	// Label is "" for the slice arm.
+	Label LabelKind
+}
+
+// LeaveChange is PlanDays' answer: what the write does to the person's leave on the dates.
+type LeaveChange struct {
+	// Mark are the dates that take the label anew, in date order.
+	Mark []workweek.Date
+	// End are the unit's own live planned labels the write cancels (another label's, or any under the slice arm).
+	End []uuid.UUID
+	// Unchanged are the dates that already carry the label at this unit.
+	Unchanged []workweek.Date
+}
+
+// LeaveWrite is WritePlan's input: the change, its label and the parent entry it is written under.
+type LeaveWrite struct {
+	TenantID, ActorID, EmployeeID, Entry uuid.UUID
+	Unit                                 Unit
+	Label                                LabelKind
+	Change                               LeaveChange
+}
+
+// LeaveWritten is what WritePlan wrote: the new labels' ids, by date, and the ended ones.
+type LeaveWritten struct {
+	Marked, Ended []uuid.UUID
+}
+
 // ReplaceDays writes cmd for actor: one transaction, every check for every date first (the package comment's order),
 // then the parent entry, a 'removed' child per replaced row, and a row and its 'created' child per slice and date.
 // A refused write leaves no row -- not in the plan, not in the log, not in audit_log.
@@ -42,6 +93,9 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 	}
 	if err := cmd.check(); err != nil {
 		return Written{}, err
+	}
+	if cmd.Label != "" && s.leave == nil {
+		return Written{}, ErrNoLabels
 	}
 	tenantID := actor.TenantID()
 	if tenantID == uuid.Nil || actor.AdminUserID() == uuid.Nil {
@@ -65,7 +119,15 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 		case err != nil:
 			return fmt.Errorf("shifts: lock the person's plan: %w", err)
 		}
-		// The server's clock, read once the lock is held: a write that queued behind another is measured when it
+		// ... then the person's leave lock, in both arms: the slice arm may end a label too (M17-23 step 2). The
+		// order -- 'shift-plan:' then 'leave:' -- is every writer's (M17-22 choice 10); leave's own writers take
+		// 'leave:' alone, so no two writers wait on each other in opposite orders.
+		if onRoster && s.leave != nil {
+			if err := s.leave.LockPerson(ctx, tx, tenantID, cmd.EmployeeID); err != nil {
+				return fmt.Errorf("shifts: lock the person's leave: %w", err)
+			}
+		}
+		// The server's clock, read once the locks are held: a write that queued behind another is measured when it
 		// runs, not when it arrived.
 		now := s.now()
 
@@ -151,8 +213,21 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 			return &EmploymentError{Date: d}
 		}
 
+		// 5a. The leave half (M17-23 steps 7-10): the label arm's view, conflicts and gates -- the person is known to
+		// be plannable by now, so these come after step 5 -- and, for the slice arm, the unit's own labels the slices
+		// end.
+		var change LeaveChange
+		if s.leave != nil {
+			if change, err = s.leave.PlanDays(ctx, tx, LeaveQuery{
+				TenantID: tenantID, ActorID: actor.AdminUserID(), EmployeeID: cmd.EmployeeID, Who: who, Unit: cmd.Unit,
+				Dates: cmd.Dates, Label: cmd.Label,
+			}); err != nil {
+				return err
+			}
+		}
+
 		// 6. Ownership and the other units (SH-12, SH-13, SH-15, SH-16): every live row of the person on the dates,
-		// at every unit.
+		// at every unit. A label has no slice, so it clashes with nothing: another unit's row stays beside it.
 		days := make([]pgtype.Date, 0, len(cmd.Dates))
 		for _, d := range cmd.Dates {
 			days = append(days, pgDay(d))
@@ -230,11 +305,27 @@ func (s *Service) ReplaceDays(ctx context.Context, actor Actor, cmd ReplaceDays)
 			}
 			out.Created = append(out.Created, id)
 		}
+		// The label rows, under the same parent (their plan entry): the ended labels, then the new ones.
+		if s.leave != nil && (len(change.End) > 0 || len(change.Mark) > 0) {
+			got, err := s.leave.WritePlan(ctx, tx, LeaveWrite{
+				TenantID: tenantID, ActorID: actorID, EmployeeID: cmd.EmployeeID, Entry: entry, Unit: cmd.Unit,
+				Label: cmd.Label, Change: change,
+			})
+			if err != nil {
+				return err
+			}
+			out.Labelled, out.Unlabelled = got.Marked, got.Ended
+		}
 		return nil
 	})
 	if err != nil {
+		// The plan lock first: 00142's and 00144's belts both refuse with TS001 on shift_plan_week_is_open, at the
+		// INSERT or at the commit -- one answer, ErrWeekLocked.
 		if locked := weekLockedFrom(err, cmd.Week()); locked != nil {
 			return Written{}, locked
+		}
+		if s.leave != nil {
+			return Written{}, s.leave.Refusal(err)
 		}
 		return Written{}, err
 	}

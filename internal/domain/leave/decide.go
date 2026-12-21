@@ -292,12 +292,12 @@ func (s *Service) decideOne(ctx context.Context, tx pgx.Tx, q *store.Queries, te
 		if _, outside := p.outside(days); outside {
 			return failure{FailEmployment}
 		}
-		facts, err := s.readFacts(ctx, q, tenantID, rec.EmployeeID, days)
+		facts, err := s.readFacts(ctx, q, tenantID, rec.EmployeeID, days, needAll)
 		if err != nil {
 			return err
 		}
 		facts.records = without(facts.records, id)
-		if r := gate(code, days, p.staffing, facts, cfg); r != leaverules.NoReason {
+		if r := gate(leaverules.Actual, code, days, p.staffing, facts, cfg).reason; r != leaverules.NoReason {
 			return failure{FailLimit}
 		}
 	}

@@ -4146,6 +4146,10 @@ vardiya günlüğü.
 > etiketi › "Not planned"** yapar. Gerekçe: etiket Tappa'da kişinin izin kaydıdır, birimin satırı değil. Eski sıra SH-16'nın *Weekly
 > Off* biçiminde B biriminin hücresini A'nın etiketiyle örterdi. Sapma ADR 0052'ye *"M17-23 uygulama notu"* olarak yazılır; şablonun
 > yorumu aynı commit'te güncellenir ve bu kartın şablon testleri bilerek değişir.
+>
+> **Uygulandı (2026-12-21, M17-23).** Şablon yeni sırayı çiziyor ve yorumu ADR 0052'nin *"M17-23 uygulama notu"*nu anıyor.
+> `TestShifts_TheCellsFollowThePriority` bilerek değişti: aynı günde birimin dilimi ve kişinin etiketi olan hücre artık dilimi çiziyor
+> (eskiden yalnız rozeti). `cmd/tappa` okuyucuyu bağlıyor (`shifts.WithLabels`); hücreler gerçek etiketleri çiziyor.
 
 ## M17-17 — Shift Edit ve Add Employee modalları; dar ekran görünümü
 
@@ -5648,6 +5652,36 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > **M17-22'den devir notu (2026-12-21).** Sayaçların ve `Punched` kümesinin dışa açık bir okuyucusu henüz yoktur: `readFacts`
 > `internal/domain/leave`'in paket içi fonksiyonudur. Etiket kolunun kapısı bir okuyucu ister; M17-23 onu ya dışa açar ya da kendi
 > çağrısını `leave` paketinin içine koyar. Etiket kolu aynı kuralı uygular: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13).
+
+> **Kart düzeltmesi (2026-12-21, yapıcı).** Uygulamanın kart metninden ayrıldığı ve kartın açık bıraktığı yerler; gerekçe ADR 0052
+> *"M17-23 uygulama notu"*.
+>
+> 1. **İzin yarısı `internal/domain/leave`'de.** Kart replace-day'in izin okumasını `db/queries/shifts.sql`'e koyuyordu. Sayaçlar,
+>    kaydın görünümü ve 00144'ün retleri leave paketinin olduğu için çağrı oradadır (M17-22 devir notunun ikinci yolu): shifts
+>    `LeavePlan` tüketici arayüzünü tanımlar, leave karşılar (`plan.go`). Kişinin canlı kayıtları var olan `ListLivePersonLeave` ile,
+>    grid'in etiketleri var olan `ListLivePeopleLeave` ile okunur. Yeni sorgular `leave.sql`'dedir: `InsertPlanLeave`,
+>    `InsertPlanLeaveCancel`, `GetLeaveUnitName` ve plan günlüğünün iki geçmiş okuması (`ListPlanLeaveMarkedInEntries`,
+>    `ListPlanLeaveEndedInEntries`; ikisi de `leaveRecordReaders`'ta, çünkü günlük geçmiştir ve canlılık süzgeci taşımaz).
+> 2. **Adım 9'un sınıflaması.** Aynı birimin aynı türden canlı *planlı* etiketi *"unchanged"*, farklı türden olanı iptal + yeni kayıt.
+>    Aynı birimin **onaylanmış** bir etiketi (M17-22 `Confirm`'u görmüş) artık gerçek izindir: etiket kolu onu iptal etmez, Work Hours
+>    409'unu alır. Dilim kolu da yalnız canlı planlı etiketleri iptal eder.
+> 3. **LL-13'ün okuması koda göre** (`needOf`). Yıllık ve ücretsiz izin hak satırlarını okur; ücretsiz iznin açılması yıllık kullanımı
+>    ister (M17-21), bu yüzden kartın *"hak yalnız annual için okunur"*u ücretsiz izinde geçerli değildir. Hastalık ve doğum yalnız
+>    punch'ları okur (Q92 (a)); dinlenme etiketleri ikisini de okumaz. Bir test her kodun okuduklarını sorgu sayacıyla ölçer.
+> 4. **Yıllık ret tiplidir ve sayı taşır** (`AnnualPlanError`: yıl, hak, kullanılan). Cümle: *"Annual leave can be planned for at most
+>    {n} days in {year}, and {m} are already planned or used."* Öteki kapı nedenleri M17-22'nin cümleleri ve `leave.RefusalFor`'dur
+>    (koordinatörün 2026-12-21 düzeltmesi, `4a3229aa`: seçim yalnız aktörü okur).
+> 5. **Bölen yalnız merkezin grid'inde okunur.** Şube grid'i bölüştürme yapmaz (*"Sum"*), bölene ihtiyacı yoktur. Okuma düşerse sayfa
+>    503 + *Retry* verir. Okuyucu `leave.Service.LeaveDivisor`'dır; handler onu `panelDivisor` arayüzüyle tanır (`HRDivisor` seçeneği).
+> 6. **Plan günlüğünün özeti** etiket satırı varsa *"· N day label(s)"* ekler; aksi hâlde yalnız etiket değiştiren bir girdi
+>    *"0 added · 0 removed"* derdi.
+> 7. **Kemerin commit anı reddi** (plan kilidi, TS001) için ayrı bir DB testi yazılmadı. Hata kuyruğu önce `weekLockedFrom`'u, sonra
+>    leave'in `Refusal`'ını sorar; iki kısıt adının tek `ErrWeekLocked`'a çevrilmesini M17-14'ün
+>    `TestWeekLockedFrom_EitherBeltIsTheSameAnswer`'ı tutar. Sıra ters çevrilirse `leaveRefusal` TS001'i tanımaz ve hatayı olduğu gibi
+>    döndürür, yani sonuç 500 olurdu: mutasyon gerekçesi.
+> 8. **Adlandırılmış bedeller.** (a) Onaylı izinli bir güne planlanmış dilim grid'de çizilir (kart seçimi 2). (b) Okuyucu kapsam
+>    uygulamaz; kişi listesini kapsamlı çağıran verir (sözleşme; `TestPlanDB_ALimitedVisitorCarriesNoLabel` gerçek okuyucuyla tutar).
+>    (c) Yıllık sayaç şubeye tiplidir (M17-22 madde 1).
 
 ## M17-24 — Resmi tatiller ve İK ayarları ekranı
 

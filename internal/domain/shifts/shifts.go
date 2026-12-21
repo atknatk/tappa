@@ -15,9 +15,10 @@
 // that cannot succeed anyway (a locked week, slices that clash with each other) says nothing about the person.
 //
 //	0 the boundary (ParseReplaceDays; the domain checks the command again): 1-7 distinct dates of one ISO week,
-//	  0-8 slices, start != end;
+//	  0-8 slices, start != end; a label of the closed six or slices, never both (M17-23);
 //	1 the transaction: the actor's mark first, then the person's shift-plan lock (LockPlanPerson: its own
-//	  namespace, never the tap's); the server's clock is read after the lock;
+//	  namespace, never the tap's), then the person's 'leave:' lock (both arms: the slice arm may end a label --
+//	  M17-23); the server's clock is read after the locks;
 //	2 the scope: permission.Decide(actor, ActShiftPlan, the unit's venue) in the same transaction -- an
 //	  out-of-scope unit answers exactly as a unit that does not exist (ErrUnknownUnit), then the pair's two
 //	  halves must agree (ErrUnitMismatch; M17-12's hand-over D4);
@@ -27,9 +28,16 @@
 //	5 the person: on the roster, not archived, every date inside the employment window. A person the actor may
 //	  not read (permission.ActEmployeeRead over the profile venue -- another branch's cover) gets ONE dateless
 //	  answer for all three (ErrUnknownPerson); a person the actor may read is told the date;
+//	5a THE LABEL ARM ONLY (M17-23 steps 7-10, internal/domain/leave's half, LeavePlan.PlanDays): every date's
+//	  Monday home unit against ActLeaveMark (403: a cover person's label is not this branch's to write); no ADR 0037
+//	  refusal (a planned label is gross); one live leave a day (409: another unit's label, named by its unit, date
+//	  and -- when the reader may see that record -- its type; real leave); the planning gates (400). The slice arm
+//	  only learns which of its unit's planned labels on the dates it ends;
 //	6 ownership: a live row is the cell's iff its unit is the target pair -- another unit's row is kept, and a
-//	  new slice that clashes with one is refused (SH-12);
-//	7 the write.
+//	  new slice that clashes with one is refused (SH-12). A label removes the unit's own rows and leaves every other
+//	  unit's (SH-16: the label is the person's, the row the unit's);
+//	7 the write: the parent, the 'removed' and 'created' children, then the label rows under the same parent
+//	  (LeavePlan.WritePlan). A press that only changes a label writes a parent without children.
 //
 // THE DATABASE HOLDS THE LOCK TOO (00142's INSERT-time belt, 00143's commit-time one -- tappa_app sessions only):
 // both refuse with TS001 on shift_plan_week_is_open, the second as Commit's error; both become ErrWeekLocked here
@@ -78,6 +86,12 @@ type Service struct {
 	beforeWrite func(ctx context.Context)
 	// labels is the grid's day-label reader (WithLabels; M17-23 binds it). nil: the grid draws no label.
 	labels Labels
+	// leave is the label arm's other half (WithLeave; M17-23): the person's 'leave:' lock, the label's view, its
+	// conflicts and its gates, and the label rows the write records. nil: a label is refused (ErrNoLabels) and the
+	// slice arm touches no label.
+	leave LeavePlan
+	// logLabels is the plan log's label lines (WithLogLabels; M17-23 choice 7). nil: the log draws none.
+	logLabels LogLabels
 }
 
 // New wires the service. A nil database is refused.
@@ -118,6 +132,8 @@ var (
 	ErrSelfOverlap = errors.New("shifts: the write's shifts overlap each other")
 	// ErrClash: a slice clashes with the person's live row at another unit (*ClashError; SH-12). 409.
 	ErrClash = errors.New("shifts: the person has a shift at another unit at that time")
+	// ErrNoLabels: a label was asked of a service that has no leave half (WithLeave). 503; nothing is written.
+	ErrNoLabels = errors.New("shifts: day labels are not available")
 )
 
 // EmploymentError names the first date outside the person's employment window.
@@ -164,4 +180,7 @@ type Written struct {
 	// Removed are the live rows the write replaced; Created the rows it wrote, in the command's order (date by
 	// date, slice by slice).
 	Removed, Created []uuid.UUID
+	// Labelled are the day labels the write recorded (the label arm's new planned leave, by date); Unlabelled the
+	// unit's labels it ended (M17-23 choice 1). A day that already carried the label is in neither ("unchanged").
+	Labelled, Unlabelled []uuid.UUID
 }

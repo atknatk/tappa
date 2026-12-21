@@ -216,7 +216,10 @@ templ shiftsWho(r ShiftsRow) {
 }
 
 // shiftsCell is one day: a button the keyboard reaches in an open week the member may plan, else plain text. Its
-// body is PAGES §A.4's priority -- the label's badge alone, else the slices and the day's total, else "Not planned".
+// body's priority is M17-23's, not PAGES §A.4's: the unit's own slices and the day's total, else the person's label
+// badge, else "Not planned". In the source the label sat on the unit's row and went first; in Tappa it is the
+// person's leave record and every unit's grid carries it, so the source's order would cover another unit's live slice
+// with this unit's label (SH-16). ADR 0052 "M17-23 uygulama notu".
 templ shiftsCell(employee string, c ShiftsCell) {
 	if c.Press {
 		<button type="button" class="shift-press" aria-label={ c.Name } data-employee={ employee } data-day={ c.ISO }>
@@ -230,13 +233,13 @@ templ shiftsCell(employee string, c ShiftsCell) {
 }
 
 templ shiftsCellBody(c ShiftsCell) {
-	if c.Label != "" {
-		<span class={ "shift-badge", shiftsBadgeClass(c.Label) }>{ c.LabelText }</span>
-	} else if len(c.Chips) > 0 {
+	if len(c.Chips) > 0 {
 		for _, ch := range c.Chips {
 			<span class="shift-chip">{ ch }</span>
 		}
 		<span class="shift-day-total">{ c.Total }</span>
+	} else if c.Label != "" {
+		<span class={ "shift-badge", shiftsBadgeClass(c.Label) }>{ c.LabelText }</span>
 	} else {
 		<span class="shift-none">Not planned</span>
 	}
@@ -332,6 +335,9 @@ templ AdminShiftsLog(v ShiftsLogView) {
 									<ul class="shift-log-kids">
 										for _, c := range e.Children {
 											<li>{ c.Kind } · { c.Employee } · { c.Day } · { c.Times }</li>
+										}
+										for _, l := range e.Labels {
+											<li>{ l.Words } · { l.Employee } · { l.Day }</li>
 										}
 									</ul>
 								</details>

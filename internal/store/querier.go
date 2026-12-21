@@ -3024,6 +3024,8 @@ type Querier interface {
 	// the caller decides the view in Go, and an out-of-view record answers exactly as one that does not exist.
 	// One submitted step at most (00144's unique key on (tenant_id, record_id, step)).
 	GetLeaveRecord(ctx context.Context, arg GetLeaveRecordParams) (GetLeaveRecordRow, error)
+	// The names of a label's unit: the plan write's 409 names another unit's label by its unit (Q85 (a)). No leave row.
+	GetLeaveUnitName(ctx context.Context, arg GetLeaveUnitNameParams) (GetLeaveUnitNameRow, error)
 	// One membership of this business as the link screen shows it: its name, address, role and status. No row: no
 	// membership here.
 	GetLinkMember(ctx context.Context, arg GetLinkMemberParams) (GetLinkMemberRow, error)
@@ -3975,6 +3977,18 @@ type Querier interface {
 	// expires_in is the token response's (§5.4, the "Uygulama notları": from expires_at, by the
 	// database's clock, rounded down -- never a constant 3600).
 	InsertOAuthToken(ctx context.Context, arg InsertOAuthTokenParams) (InsertOAuthTokenRow, error)
+	// ---------------------------------------------------------------- the roster's labels (M17-23) --
+	//
+	// A ROSTER LABEL IS A LEAVE RECORD (Ç4): origin 'shift_plan', born 'planned', one day, naming the unit that wrote it and
+	// the plan's parent entry (00144: plan_is_born_planned, plan_names_its_unit, plan_names_its_entry, plan_is_one_day;
+	// leave_plan_entry_fits holds the unit and the writer to the parent's; the plan lock's belts hold its week). The plan
+	// write takes the person's 'shift-plan:' lock, then 'leave:' (LockLeavePerson), and only then reads.
+	// One day label of the plan write (internal/domain/leave plan.go): created_by is the transaction's actor (00144's actor
+	// belt) and the parent entry's writer (leave_plan_entry_shares_the_writer).
+	InsertPlanLeave(ctx context.Context, arg InsertPlanLeaveParams) (uuid.UUID, error)
+	// The plan write's end of its own unit's planned label: a 'cancelled' step naming the parent entry (00144's
+	// leave_plan_entry_names_the_unit holds it to the record's unit; the lifecycle belt to a live record).
+	InsertPlanLeaveCancel(ctx context.Context, arg InsertPlanLeaveCancelParams) error
 	// One worked slice. THE UNIT PAIR IS CHECKED IN THE STATEMENT (00142's named cost (b); M17-12's hand-over D4): with a
 	// department named, the row is written only when that department sits under the venue -- a mismatched pair writes
 	// NO ROW, which the writer reads as the pair's refusal. The writer has already refused the pair from
@@ -5504,6 +5518,14 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
 	// employee_unit_assignments_tenant_employee_from_idx.
 	ListPersonUnitAssignmentsUpTo(ctx context.Context, arg ListPersonUnitAssignmentsUpToParams) ([]ListPersonUnitAssignmentsUpToRow, error)
+	// THE PLAN LOG'S "REMOVED" LINES: the labels the given parent entries ended (a 'cancelled' step naming the entry),
+	// with the ended record's person, type and day. History, like the marked lines.
+	ListPlanLeaveEndedInEntries(ctx context.Context, arg ListPlanLeaveEndedInEntriesParams) ([]ListPlanLeaveEndedInEntriesRow, error)
+	// THE PLAN LOG'S "MARKED" LINES (M17-23 choice 7): the labels the given parent entries wrote, LIVE OR NOT -- the log
+	// is history, so a label cancelled since is still the line its entry wrote (the leaveRecordReaders exception, as
+	// ListShiftLogChildren reads removed rows). The caller decides each line's type by the record's view in Go; the
+	// person's name is the log's own (the entry names the person already).
+	ListPlanLeaveMarkedInEntries(ctx context.Context, arg ListPlanLeaveMarkedInEntriesParams) ([]ListPlanLeaveMarkedInEntriesRow, error)
 	// WHO did WHAT to this plaque, and WHEN -- the audit half of M6-06's "tag history is
 	// visible (audit)" criterion.
 	//

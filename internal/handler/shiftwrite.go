@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/atknatk/tappa/internal/adminauth"
+	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/web/templates/components"
@@ -23,6 +24,11 @@ import (
 //
 // THE ANSWER IS AN HTMX FRAGMENT (components.ShiftWriteResult): "Saved." or the one sentence the refusal names, with
 // the status the card gives it. The modal that sends it and its red slot are M17-17's.
+//
+// THE LABEL ARM (M17-23): the same press with a `label` field (one of the six codes) and no slice writes the dates'
+// day label as planned leave (internal/domain/leave's half). Its refusals are leave's sentinels; their sentences may
+// name a leave type (another unit's label, in the reader's view) or the annual counter, so THE LOG NEVER CARRIES THE
+// SENTENCE, THE LABEL OR A REASON KEY -- only the status (M17-20's log rule, CLAUDE.md §7).
 
 // shiftDaysHref is the replace-of-days POST.
 const shiftDaysHref = "/admin/shifts/days"
@@ -54,7 +60,24 @@ const (
 	shiftSentenceSelfOverlap = "Shift rows overlap each other. Change the times so that no two of them meet."
 	shiftSentenceUnavailable = "The shift plan is not available right now. Nothing was saved."
 	shiftSentenceFailed      = "The shift could not be saved. Nothing was changed; try again."
+	// The label arm's (M17-23). The source's meaning in our own words; its text is not copied.
+	shiftSentenceLabelOutOfView = "You can't mark this day for a person from another branch."
+	shiftSentenceRealLeave      = "This day already has leave recorded in Work Hours."
+	shiftSentenceNoLabels       = "Day labels are not available right now. Nothing was saved."
 )
+
+// shiftLabelClash is the 409 for another unit's label on a date (Q85 (a); M17-23 choice 2): the date, the unit and --
+// only when the record is in the reader's view -- the label. Never logged.
+func shiftLabelClash(c *leave.LabelClashError) string {
+	unit := c.Venue
+	if c.Department != "" {
+		unit += " · " + c.Department
+	}
+	if word, ok := shiftLabelWords[shifts.LabelKind(c.Code)]; ok && c.Code != "" {
+		return fmt.Sprintf("%s already has %s at %s.", c.Date, word, unit)
+	}
+	return fmt.Sprintf("%s is already marked at %s.", c.Date, unit)
+}
 
 // shiftAnswer is a write's outcome as (status, sentence): the card's statuses -- the boundary 400, the lock 403, a
 // clash 409, the unknown unit (an out-of-scope one too) and the unknown person 404, a scope that cannot be read 503.
@@ -62,7 +85,33 @@ func shiftAnswer(err error) (int, string) {
 	var clash *shifts.ClashError
 	var locked *shifts.WeekLockedError
 	var outside *shifts.EmploymentError
+	var labelClash *leave.LabelClashError
+	var annual *leave.AnnualPlanError
+	var gate *leave.GateError
 	switch {
+	// The label arm's (M17-23) first: none of them is a shifts sentinel.
+	case errors.As(err, &labelClash):
+		return http.StatusConflict, shiftLabelClash(labelClash)
+	case errors.Is(err, leave.ErrRealLeaveOnDay), errors.Is(err, leave.ErrOverlap):
+		// ErrOverlap is 00144's commit-time belt (TL001): a writer that skipped the lock. One sentence.
+		return http.StatusConflict, shiftSentenceRealLeave
+	case errors.Is(err, leave.ErrLabelOutOfView):
+		return http.StatusForbidden, shiftSentenceLabelOutOfView
+	case errors.As(err, &annual):
+		// LL-12: the year's most days and how many it holds (the annual counter is typed for every reader -- the
+		// card's named cost).
+		return http.StatusBadRequest, fmt.Sprintf("Annual leave can be planned for at most %d days in %d, and %d are already planned or used.",
+			annual.Allowance, annual.Year, annual.Used)
+	case errors.As(err, &gate):
+		sentence, ok := leaveGateSentences[gate.Reason]
+		if !ok {
+			sentence = leaveSentenceLimit
+		}
+		return http.StatusBadRequest, sentence
+	case errors.Is(err, leave.ErrGateWithheld):
+		return http.StatusBadRequest, leaveSentenceWithheld
+	case errors.Is(err, shifts.ErrNoLabels):
+		return http.StatusServiceUnavailable, shiftSentenceNoLabels
 	case errors.As(err, &locked):
 		return http.StatusForbidden, fmt.Sprintf("The schedule for the week of %s is locked. A week's plan cannot change once its Monday has begun.", locked.Week)
 	case errors.As(err, &clash):
@@ -110,7 +159,7 @@ func (a *AdminAuth) shiftDaysSave(w http.ResponseWriter, r *http.Request) {
 	}
 	cmd, err := shifts.ParseReplaceDays(shifts.RawReplaceDays{
 		Employee: r.PostForm.Get("employee"), Location: r.PostForm.Get("location"), Department: r.PostForm.Get("department"),
-		Dates: r.PostForm["date"], Starts: r.PostForm["start"], Ends: r.PostForm["end"],
+		Dates: r.PostForm["date"], Starts: r.PostForm["start"], Ends: r.PostForm["end"], Label: r.PostForm.Get("label"),
 	})
 	if err != nil {
 		status, sentence := shiftAnswer(err)
@@ -130,6 +179,6 @@ func (a *AdminAuth) shiftDaysSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.log.Info("panel: wrote a person's days", "employee_id", cmd.EmployeeID, "entry_id", got.Entry,
-		"removed", len(got.Removed), "created", len(got.Created))
+		"removed", len(got.Removed), "created", len(got.Created), "labelled", len(got.Labelled), "unlabelled", len(got.Unlabelled))
 	a.render(w, r, http.StatusOK, components.ShiftWriteResult(components.ShiftWriteView{Saved: true}))
 }

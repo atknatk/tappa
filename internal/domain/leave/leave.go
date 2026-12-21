@@ -206,6 +206,7 @@ const (
 // The origins and steps as 00144 spells them.
 const (
 	originWorkHours = "work_hours"
+	originShiftPlan = "shift_plan"
 	stepSubmitted   = "submitted"
 	stepApproved    = "approved"
 	stepRejected    = "rejected"
@@ -380,7 +381,7 @@ func (s *Service) Mark(ctx context.Context, actor Actor, cmd MarkCmd) (Marked, e
 		}
 
 		// 7-9. The punches, the overlap, the gates.
-		facts, err := s.readFacts(ctx, q, tenantID, cmd.EmployeeID, days)
+		facts, err := s.readFacts(ctx, q, tenantID, cmd.EmployeeID, days, needAll)
 		if err != nil {
 			return err
 		}
@@ -390,7 +391,7 @@ func (s *Service) Mark(ctx context.Context, actor Actor, cmd MarkCmd) (Marked, e
 		if err := s.overlap(who, facts.records, uuid.Nil, cmd.From, cmd.Through, units); err != nil {
 			return err
 		}
-		if r := gate(cmd.Code, days, p.staffing, facts, cfg); r != leaverules.NoReason {
+		if r := gate(leaverules.Actual, cmd.Code, days, p.staffing, facts, cfg).reason; r != leaverules.NoReason {
 			return RefusalFor(who, r)
 		}
 
@@ -485,7 +486,7 @@ func (s *Service) Confirm(ctx context.Context, actor Actor, recordID uuid.UUID) 
 			return err
 		}
 		// 8-10. The punches, the overlap without the record itself, the gates (Actual: the planned day is new there).
-		facts, err := s.readFacts(ctx, q, tenantID, rec.EmployeeID, days)
+		facts, err := s.readFacts(ctx, q, tenantID, rec.EmployeeID, days, needAll)
 		if err != nil {
 			return err
 		}
@@ -496,7 +497,7 @@ func (s *Service) Confirm(ctx context.Context, actor Actor, recordID uuid.UUID) 
 		if err := s.overlap(who, facts.records, recordID, from, through, f.units); err != nil {
 			return err
 		}
-		if r := gate(code, days, p.staffing, facts, cfg); r != leaverules.NoReason {
+		if r := gate(leaverules.Actual, code, days, p.staffing, facts, cfg).reason; r != leaverules.NoReason {
 			return RefusalFor(who, r)
 		}
 		// 11. The step.

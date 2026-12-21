@@ -1711,6 +1711,11 @@ var leaveRecordReaders = map[string]string{
 	// "already removed" and "not pending" by name; it returns the four step flags, and every caller derives the state
 	// from them -- never from born_status alone.
 	"GetLeaveRecord": "the lookup by id reads a record that is no longer live, to say so",
+	// M17-23: the plan log's label lines are history -- a label its entry wrote and a later entry ended is still the
+	// line the first entry wrote (as the log's own children read removed rows). The type each line shows is decided in
+	// Go by the record's view (labels.go).
+	"ListPlanLeaveMarkedInEntries": "the plan log's history: the labels an entry wrote, live or not",
+	"ListPlanLeaveEndedInEntries":  "the plan log's history: the labels an entry ended, which are not live by definition",
 }
 
 // leaveLimitedReaders are the db/queries statements over leave_records that may carry a LIMIT, each with why. Empty: the
@@ -1853,7 +1858,12 @@ var leavePlaces = map[string]string{
 	"internal/domain/leave/birth.go":    "a birth's rules; imports leaverules",
 	"internal/domain/leave/settings.go": "the types and HR settings preset; imports leaverules",
 	"internal/handler/leave.go":         "the panel's leave handler: imports internal/domain/leave and leaverules",
-	"cmd/tappa/main.go":                 "wiring: constructs internal/domain/leave",
+	// M17-23: the roster label is a planned leave record. The plan write reaches leave only through shifts' consumer
+	// interfaces (LeavePlan, Labels, LogLabels); these files are leave's side of them and the press's answer.
+	"internal/domain/leave/plan.go":   "the label arm's leave half: InsertPlanLeave, InsertPlanLeaveCancel, ListLivePersonLeave; imports leaverules",
+	"internal/domain/leave/labels.go": "the grid's labels and the plan log's lines (ListLivePeopleLeave, ListPlanLeave*InEntries); imports leaverules",
+	"internal/handler/shiftwrite.go":  "the plan press's answer to the label arm's refusals: imports internal/domain/leave",
+	"cmd/tappa/main.go":               "wiring: constructs internal/domain/leave",
 }
 
 // leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --

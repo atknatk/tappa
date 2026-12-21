@@ -68,6 +68,22 @@ func ShiftGrid(g panelShiftGrid) AdminAuthOption {
 	}
 }
 
+// panelDivisor is the slice of internal/domain/leave's settings reader the Shifts page reads (M17-23 choice 6): the
+// business's leave divisor, the preset's when it wrote none. M17-24's screen writes it; the reader does not change.
+type panelDivisor interface {
+	LeaveDivisor(ctx context.Context, tenantID uuid.UUID) (int, error)
+}
+
+// HRDivisor gives the Shifts page the business's leave divisor (M17-23). Nil: the contract split divides by
+// workweek.DefaultLeaveDivisor.
+func HRDivisor(d panelDivisor) AdminAuthOption {
+	return func(a *AdminAuth) {
+		if !isNil(d) {
+			a.divisor = d
+		}
+	}
+}
+
 // panelColumns is the slice of adminauth.Preferences the column menu uses (M17-10's shifts.columns).
 type panelColumns interface {
 	Columns(ctx context.Context, r adminauth.Resolved, key adminauth.ColumnsKey) (map[string]bool, error)
@@ -233,8 +249,20 @@ func (a *AdminAuth) shiftsSection(w http.ResponseWriter, r *http.Request) {
 	if !v.BranchView {
 		v.ShowFixed, v.ShowOvertime = a.shiftsColumns(r, id)
 	}
+	// The divisor is head office's alone to need (the split; a branch manager's grid draws "Sum"). A read that fails
+	// fails the page: a split by the wrong divisor would be a wrong number, not a missing one.
+	divisor := 0
+	if !v.BranchView && a.divisor != nil {
+		if divisor, err = a.divisor.LeaveDivisor(r.Context(), id.TenantID()); err != nil {
+			a.log.Error("panel: could not read the leave divisor for the shift plan", "err", err)
+			v.Failed, v.RetryHref = true, r.URL.RequestURI()
+			a.renderPanel(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminShifts(v))
+			return
+		}
+	}
 	g, err := a.shiftGrid.Grid(r.Context(), shifts.GridQuery{
 		TenantID: id.TenantID(), Unit: unit.Unit, Week: week, View: scope, CardView: cardView, Split: !v.BranchView,
+		Divisor: divisor,
 	}, unit)
 	if err != nil {
 		a.log.Error("panel: could not read the shift plan", "err", err)
@@ -388,14 +416,16 @@ func shiftsFill(v *pages.ShiftsView, g shifts.Grid) {
 			row.Fixed, row.Overtime = shiftplan.FormatScreen(p.Fixed), shiftplan.FormatScreen(p.Overtime)
 		}
 		for i, d := range p.Days {
+			// Both are carried; the template draws the unit's slices first, the person's label only when the unit has
+			// none (M17-23 choice 5).
 			c := pages.ShiftsCell{Press: press, Name: "Edit " + p.Name + ", " + dayHead(d.Date), ISO: d.Date.String()}
-			switch {
-			case d.Label != "":
+			if d.Label != "" {
 				c.Label, c.LabelText = string(d.Label), shiftLabelWords[d.Label]
-			case len(d.Shifts) > 0:
-				for _, s := range d.Shifts {
-					c.Chips = append(c.Chips, s.Start.String()+" - "+s.End.String())
-				}
+			}
+			for _, s := range d.Shifts {
+				c.Chips = append(c.Chips, s.Start.String()+" - "+s.End.String())
+			}
+			if len(d.Shifts) > 0 {
 				c.Total = shiftplan.FormatScreen(d.Minutes)
 			}
 			row.Cells[i] = c
@@ -535,6 +565,22 @@ var shiftLogKinds = map[string]string{
 // shiftLogChildWords are a child's words.
 var shiftLogChildWords = map[string]string{"created": "Added", "removed": "Removed"}
 
+// shiftLogLabelWords are a label line's verb (M17-23 choice 7).
+var shiftLogLabelWords = map[string]string{shifts.LogLabelMarked: "Marked", shifts.LogLabelRemoved: "Removed"}
+
+// shiftLogLabelChanged is a label line whose record is out of the reader's view: no type (M17-23 choice 7).
+const shiftLogLabelChanged = "Day label changed"
+
+// shiftLogLabelLine words one label line: "Marked Weekly Off", "Removed Sick Leave", or -- for a record out of view --
+// "Day label changed".
+func shiftLogLabelLine(l shifts.LogLabel) string {
+	word, known := shiftLabelWords[l.Label]
+	if l.Label == "" || !known {
+		return shiftLogLabelChanged
+	}
+	return shiftLogLabelWords[l.Kind] + " " + word
+}
+
 // shiftsLog draws the plan's log in the member's scope (HR-REF §2.11): newest first, at most the last hundred, the
 // range [from, to] in the business's days, the writer and the kind as filters. A filter that cannot be read is
 // dropped and the page says so.
@@ -628,6 +674,12 @@ func (a *AdminAuth) shiftsLog(w http.ResponseWriter, r *http.Request) {
 				Kind: shiftLogChildWords[c.Kind], Employee: c.Employee, Day: dayHead(c.Day),
 				Times: c.Start.String() + " - " + c.End.String(),
 			})
+		}
+		if len(e.Labels) > 0 {
+			le.Summary += " · " + plural(len(e.Labels), "day label", "day labels")
+		}
+		for _, l := range e.Labels {
+			le.Labels = append(le.Labels, pages.ShiftsLogLabel{Words: shiftLogLabelLine(l), Employee: l.Employee, Day: dayHead(l.Day)})
 		}
 		v.Entries = append(v.Entries, le)
 	}
