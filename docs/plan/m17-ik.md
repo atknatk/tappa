@@ -4330,7 +4330,7 @@ vardiya günlüğü.
 >     okuma yarısı Postgres'te: `TestEditorDB_APunchedDayIsNotCounted` (rozet = `AnnualFor`; punch okuması düşerse kırmızı). Q85 (a)'nın
 >     sınırı iki yarıda da: önceki haftanın Pazarı ve sonraki haftanın Pazartesi'si çizilmez (`TestEditorDB_TheOtherUnitsAreTheWeeksOwn`,
 >     `TestEditorDB_TheCellAndTheOtherUnits`). Kapak aramasının alanları yansımayla sabit (`TestCoverSearch_ThreeFieldsOnly`) ve cevap
->     gövdesi taranır. Totolojik `TestDayTypes_NoneIsTheReadersToMark` silindi; o dal Postgres'te sınanır
+>     gövdesi taranır. Görünüm dışı kaydın tipini boş bırakan totolojik birim testi silindi; o dal Postgres'te sınanır
 >     (`TestEditorDB_ACoverFromAnotherBranch`).
 > 18. **CI düzeltmesi (birinci turun koşusu).** `GetLeavePerson` profil lokasyonunu okumaz (editör onu hiç kullanmıyordu; görünüm tarihli
 >     birimindir, kişinin kapsamı gridin sorusudur) — K-14 ağına düşmez. Sorgu envanteri 423 → 425. Gün seçicinin gizli onay kutusu
