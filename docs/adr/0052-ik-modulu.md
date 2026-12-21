@@ -1426,12 +1426,38 @@ kayıttır. Her okuyucu bu şekli `NOT EXISTS (… leave_steps … step IN ('rej
 Kişinin izin kilidi `pg_advisory_xact_lock(hashtextextended('leave:' || tenant || ':' || employee, 0))`'dır (`'leave:'` ad alanı;
 dokunuşun ve planın kilitlerinden ayrı). Dört gözde yazar kaydı beklemeye koyandır (`pending` doğuşta doğuşun yazarı, aksi halde
 `submitted` adımınınki); sahibin dar istisnası (başka sahip ya da etkin merkez yönetici yoksa kendi kaydına karar verir) 00134'ün
-biçimidir: sahiplerin satırları `FOR SHARE` alınır, küme yalnız kaydın kendi işletmesinin bağlamında okunur, kişinin bağlı girişi
-sayılmaz.
+biçimidir: sahiplerin satırları `FOR SHARE` alınır, küme yalnız kaydın kendi işletmesinin bağlamında okunur. Kişinin bağlı
+**yönetici** girişi sayılmaz; kişiye bağlı bir **sahip** kümede kalır (`TestLeave00144_Q90ALinkedOwnerStaysInTheApproverSet`, mutasyonlu).
+Doğuşta `approved` yazılan kayıt da bir karardır: yazarı etkin üyelik olmalıdır (`leave_decision_needs_active_decider`, güvenlik
+denetiminin ikinci turu).
 
-**Görünürlük.** Operatör, holding, `/v1` (sandbox dahil), akış ve tap yolu izin okumaz (`TestLeave00144_TheClosedSurfacesNameNoLeave`).
-`tappa_readonly`/`tappa_readwrite` iki kayıt tablosundan geri alınır (izin tipi sağlık verisine yakındır, GDPR md. 9); öteki dört
-tablo okunur kalır. `shift_template_slots.off_code` iki dinlenme etiketine daraltıldı: şablon hastalık ya da doğum izni dondurmaz.
+**Commit anındaki kemerlerin bağlamı (güvenlik denetiminin ikinci turu).** İki ertelenmiş kemer (günde tek canlı kayıt, plan kilidi)
+RLS'ten okur; commit anında `tappa_app`'in bağlamı boş ya da başka işletmeninse (`WithTenantIn` bir işlem içinde bağlamı değiştirir)
+okumalar hiçbir şey görmez ve kemer geçerdi. İkisi de başta sorar: RLS'e bağlı rolün `app.tenant_id`'si satırın işletmesi değilse
+42501 `leave_checked_in_its_own_business` (fail closed); RLS'i aşan rol her satırı okur. INSERT anındaki kemerlerin (aktör, öz satır,
+Q90, plan bağı, yaşam döngüsü, yıllık hak) kendi denetimi gerekmez: politikanın WITH CHECK'i ifadenin bağlamını satırın işletmesine
+bağlar ve kemerler o ifadenin sonunda koşar. Test `TestLeave00144_TheCommitTimeBeltsReadInTheRowsOwnBusiness` (boş ve değişmiş bağlam,
+mutasyonlu).
+
+**Görünürlük** (görünüm = Ç1'in görünümü; kartın tablosu, kabul testleri kartın yapıcılarınındır).
+
+| Okuyan | Görür |
+|---|---|
+| Sahip, merkez (`all`) | her kaydı, her tipi, ret gerekçeleri dahil |
+| Şube yöneticisi | yalnız görünümdeki kayıtları, her tipiyle (M17-22) |
+| Sınırlı görünüm (başka şubenin ziyaretçisi, kapak araması) | hiçbir kaydı ve hiçbir tipi; kişinin id'si okuyucuya gitmez (M17-16, M17-23) |
+| Çalışan kartı (M17-25) | yalnız görünümdeki **yıllık** kayıtlar; yıllık sayaç kişinin bütün yılından (adlandırılmış); hastalık ve doğum hiç çizilmez |
+| Plan günlüğü (M17-23) | etiketin tipi yalnız kayıt görünümdeyse; değilse *"Day label changed"* |
+| *"Also scheduled at other branches"* (M17-17, Q85 (a)) | başka birimin etiketi yalnız görünümdeyse tipiyle; değilse *"Day marked at {unit}"* |
+| Şablonlar (`shift_template_slots.off_code`) | yalnız `weekly_off` ve `day_off` (00144'ün CHECK'i; `TestLeave00144_ATemplateKeepsTheRestLabelsAlone`) |
+| Faz D'nin *"leave on a day with punches"* uyarısı (M17-27, M17-34) | yalnız kayıt görünümdeyse; görünüm dışında hiç çizilmez |
+| Operatör (`op_*`), holding (`holding_*`), `/v1` (sandbox dahil), akış (`punch_feed`, `holding_feed`), tap yolu, aktivasyon, canlı QR, defter (ledger) | hiçbir şeyi — pozitif izin listesi (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`, mutasyon seti `TestLeave00144_TheAllowListCatchesTheShapesTheCardNames`) |
+| Ops insan rolleri (`tappa_readonly`, `tappa_readwrite`) | `leave_records` ve `leave_steps`'ten hiçbir şeyi (00123'ün DO bloğu, rol üyeliği üzerinden de); öteki dört tablo okunur kalır. `scoped-access.sql` istisnası kullanıcıdadır |
+| Çalışanın kendisi | M17'de yüzey yok (Q72) |
+| Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adı yalnız görünümdeki kayıtta; gerekçe asla |
+
+İzin tipi sağlık verisine yakındır (GDPR md. 9). `leave_records` ve `leave_steps` M17-05'in kişisel veri sevk kapısına girer: işletme
+silmesi (M16-61) ve Q13'ün anonimleştirmesi onları kapsamadan üretime çıkmaz (`deploy/README.md`, Q13 ve M16-61'in 2026-12-21 notları).
 
 **Log kuralı.** Ret gerekçesi ve kişinin izin tipi loglanmaz ve `audit_log` `detail`'ine girmez (K6'nın uzantısı; yazarı M17-22).
 
@@ -1439,5 +1465,22 @@ tablo okunur kalır. `shift_template_slots.off_code` iki dinlenme etiketine dara
 `UPDATE employees`'i bekler, dokunuşun anahtar kontrolü (`FOR KEY SHARE`) beklemez (ölçüm `TestLeave00144_ALeaveWriteHoldsThePersonRowUntilItsCommit`).
 (2) Up boyunca altı ebeveyn (`tenants`, `employees`, `locations`, `departments`, `admin_users`, `shift_log`) SHARE ROW EXCLUSIVE
 tutulur. (3) TL001 REPEATABLE READ altında sınırlıdır: ürün yazarları READ COMMITTED koşar. (4) ADR 0048'in `scoped-access.sql`'i iki
-tablo için kalıcı istisna ister — kullanıcının adımı (deploy/README "M17-20"). (5) `TRUNCATE` kapanışı ~60 ilişkidir (66 sınırına karşı;
-`m1720ClosureBound`).
+tablo için kalıcı istisna ister — kullanıcının adımı (deploy/README "M17-20"). (5) `TRUNCATE tenants CASCADE` kapanışı ölçüldü: 60
+ilişki (`tenantsClosureRelations`; 66 sınırına karşı, `m1720ClosureBound`).
+
+**Uygulamanın kartın metninden ayrıldığı yerler** (kartın "Kart düzeltmesi (2026-12-21, yapıcı)" bloğu):
+
+1. `leave_records_plan_is_one_day` bir içermedir (`origin <> 'shift_plan' OR start_date = end_date`): tek günlük Work Hours kaydı
+   geçerlidir.
+2. `leave_types_days_on_limited_types` sütun başınadır: iki sayının her biri ayrı ayrı yalnız hastalık ve doğum izninde doludur.
+3. Dört gözün kümesinde kişiye bağlı sahip kalır; yalnız kişinin bağlı yöneticisi dışarıda bırakılır (00134'ün biçimi).
+4. Yaşam döngüsü tanınmayan ya da NULL adımı CHECK'e bırakır (BEFORE tetikleyici CHECK'ten önce koşar; `leave_steps_step_known` ve
+   NOT NULL onu adıyla reddeder).
+5. `ErrVenueInLeave` / `ErrDepartmentInLeave` eşlemesi sentetik `PgError` ile birim testlidir: DB'de hangi RESTRICT anahtarının
+   (plan kaydının birimi ya da `shift_log` ebeveyninin birimi) önce cevap vereceği kataloğun sırasıdır; ikisi de "silinmedi" cümlesidir.
+6. Kişi kilidinin ölçümü dokunuşun `transactions` INSERT'i yerine onun yabancı anahtarının aldığı kilidi (`FOR KEY SHARE`) ve
+   aktivasyonun `UPDATE`'inin aldığı satır kilidini (`FOR NO KEY UPDATE`) ölçer. **Sınırı:** `transactions`'a ileride `employees`'i
+   kilitleyen bir tetikleyici eklenirse bu ölçüm onu görmez.
+7. `TRUNCATE` kapanışının sınırı 60'tır; ölçülen sayı da 60'tır.
+8. `*_deleted_together` CHECK'leri arka kemerdir: iki stamp tetikleyicisi onları ulaşılmaz kılar.
+9. Aktör kemeri tatilin yeniden adlandırılmasını bağlamaz (`AFTER … UPDATE OF deleted_by`); izi M17-24'ün audit satırıdır.

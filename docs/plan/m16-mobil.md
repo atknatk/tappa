@@ -3973,6 +3973,14 @@ INSERT tutmaz.
 > `personalPlaces`) bu yolun adıyla ayrılmış bir yeri vardır; yazıldığında dosyası ve fonksiyonu oraya yazılır. M17-05'in sevk
 > kapısı: kişisel tablo bu kart ve Q13'ün anonimleştirmesi onu kapsamadan üretime çıkmaz (M17-11 denetler). Ölçüm (2026-12-10,
 > bütün dallar): bu kart henüz hiçbir dalda yok; yalnız M16-55'in silme **talebi** `m16-55-business-deletion` dalında.
+>
+> **Not (2026-12-21, M17-20 — sevk kapısı).** M17-20 iki kişisel tablo daha getirdi: `leave_records` ve `leave_steps` (migration 00144;
+> kişinin izin kaydı ve yaşam döngüsü — izin tipi sağlık verisine yakındır, ret gerekçesi serbest metindir; `tenant_id` RLS beşlisi,
+> `tappa_app`'e yalnız SELECT ve INSERT; iki tablo **append-only**, her rol için `tappa_forbid_mutation`; iki BYPASSRLS ops rolünden
+> geri alınmış). Bu kart yazıldığında işletmenin silinmesi iki tabloyu da **kapsar**. Silici append-only bekçisinin bilinçli bir
+> istisnasını (ya da tenant'ın satırlarının `TRUNCATE`'siz, kendi yetkisiyle silinmesini) taşır; karar bu kartın ve Q13'ün hukuk
+> turundadır. Pozitif izin listesinde (`internal/db/leave_test.go`, `leavePlaces`) silicinin dosyası yazıldığında adıyla yer alır.
+> M17-05'in sevk kapısı aynen: iki tablo bu kart ve Q13 onları kapsamadan üretime çıkmaz.
 
 - **Bağımlılık:** M16-55 · Q13 + hukukçu + K-D sorusu · M16-50 (beşinci istisna onayı) · **Mercek: iki** (+ `tappa-security-auditor`, kimlik yüzeyi)
 - **Kırmızı çizgi:** §4.3, §4.5 (kimlik istisnası), §4.6, §4.7 + §7 · **Dal:** Faz H PR'ı Q13 / hukukçu beklerken birleştiyse `m16-store-erasure` (`main`'den) *[A4-D18]*

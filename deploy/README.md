@@ -6781,8 +6781,9 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
 
 ### Kişisel veri ve ops rolleri — deploy'u durdurabilecek iki kapı
 
-- **Kişisel veri sevk kapısı (M17-05, M17-11).** `employee_personal_details` (00123), işletme silmesi (M16-61) ve Q13'ün
-  anonimleştirmesi onu kapsamadan **üretime çıkmaz**. Durum (2026-12-19, okundu): M16-61 `todo`, hiçbir dalda migration'ı yok
+- **Kişisel veri sevk kapısı (M17-05, M17-11; M17-20).** `employee_personal_details` (00123) ve izin kayıtları — `leave_records`,
+  `leave_steps` (00144; izin tipi sağlık verisine yakındır, ret gerekçesi serbest metindir) — işletme silmesi (M16-61) ve Q13'ün
+  anonimleştirmesi onları kapsamadan **üretime çıkmaz**. Durum (2026-12-19, okundu): M16-61 `todo`, hiçbir dalda migration'ı yok
   (`m16-55-business-deletion`'ın 00121'i yalnız ondan söz eder); Q13 açık. **Kapı kapalı: Faz A `main`'e birleştirilmez.**
 - **Ops rollerinin üyelikleri.** 00123'ün son kontrolü `tappa_readonly` ya da `tappa_readwrite`'ın kişisel tabloda bir yetkisi
   kalırsa (ör. `pg_read_all_data` üyeliği yoluyla) 55000 ile reddeder: **deploy'un migration adımı durur.** `has_*_privilege`
@@ -6813,9 +6814,13 @@ kararıdır (CLAUDE.md §10).
       yapılır.
 - [ ] **Q84 — betik ve ölçüm.** `scoped-access.sql`'e sekiz kapsam yetkisinin dışlanması ve kişisel tablonun kalıcı istisnası
       eklenir. Üretimde M17-04 bölümünün üç sorgusu koşulur (hepsi 0).
+- [ ] **M17-20 — betik.** `scoped-access.sql`'e `leave_records` ve `leave_steps` için kalıcı istisna eklenir (iki rol, her yetki),
+      betiğin yeniden koşusu onları geri vermez.
+- [ ] **M17-20 — üretim ölçümü.** Betik koştuktan sonra üretimde `has_table_privilege` / `has_any_column_privilege` ile iki rolün
+      iki tabloda hiçbir yetkisi olmadığı ölçülür (0 satır; yukarıdaki üyelik sorgusu da 0).
 - [ ] **Ops rollerinin üyelikleri** — yukarıdaki özyinelemeli sorgu üretimde 0 satır.
-- [ ] **Kişisel veri kapısı** — M16-61 üretimde çalışıyor ve Q13'ün anonimleştirmesi `employee_personal_details`'i kapsıyor.
-      Bugün **kapalı**.
+- [ ] **Kişisel veri kapısı** — M16-61 üretimde çalışıyor ve Q13'ün anonimleştirmesi `employee_personal_details`'i, `leave_records`'ı
+      ve `leave_steps`'i kapsıyor. Bugün **kapalı**.
 - [ ] **Binary geri alma ön koşulu okundu.** Yukarıdaki dört adım ve operasyonel kural deploy'u yapacak kişide hazır. Deploy günü
       yönetici daveti yollanmaz.
 - [ ] **Migration numaraları ve M16 Faz H.** Faz A 00122–00141'i kullanır. M16 Faz H **00118–00121**'i ayırmış ve uygulamamıştır
@@ -6875,7 +6880,8 @@ Satır yazmaz.
 **Kilitler.** Bileşik anahtarlar commit'e dek `tenants`, `employees`, `locations`, `departments`, `admin_users` ve `shift_log` üzerinde
 SHARE ROW EXCLUSIVE alır: dokunuşun `FOR KEY SHARE`'i beklemez, bu tabloların yazarları (aktivasyonun `UPDATE employees`'i dahil)
 dosyanın süresince bekler. Şablon CHECK'i `shift_template_slots`'a ACCESS EXCLUSIVE alır (yayındaki ikili o tabloya henüz yazmaz). İlk
-ifade `lock_timeout = '1s'` (ölçüm `TestLeave00144_TheUpTakesNoLockATapWaitsFor`).
+ifade `lock_timeout = '1s'` (ölçüm `TestLeave00144_TheUpTakesNoLockATapWaitsFor`). `TRUNCATE tenants CASCADE`'in kapanışı 00144'ten sonra
+60 ilişkidir (ölçüldü; `tenantsClosureRelations`, sınır 66).
 
 **Çalışma anındaki bedel.** Bir izin yazması kişinin `employees` satırını `FOR SHARE` okur ve commit'e dek tutar: aynı kişinin
 aktivasyonu o işlemin sonunu bekler, dokunuş beklemez. İşlem kısa olduğu için bedel milisaniyedir; bir izin işlemi takılırsa
@@ -6883,6 +6889,13 @@ aktivasyon `lock_timeout`'una kadar bekler.
 
 **Up'ın reddi (55000).** Önkoşullar eksikse (00142, 00081), tablolardan biri zaten varsa, bir rol ya da veritabanı varsayılanı aktör
 işaretini taşıyorsa ve bir şablon dilimi ücretli ya da ücretsiz izin etiketi taşıyorsa (dilim elle silinir). Hiçbir şey değişmez.
+
+**Commit anındaki kemerlerin bağlamı.** İki ertelenmiş kemer (günde tek canlı kayıt, plan kilidi) RLS'ten okur. RLS'e bağlı bir rolün
+commit anındaki `app.tenant_id`'si satırın işletmesi değilse (boş ya da `WithTenantIn` ile değişmiş) 42501
+`leave_checked_in_its_own_business` ile reddeder (fail closed); RLS'i aşan rol (sahip, süper kullanıcı) her satırı okur.
+
+**Yerinde düzenleme.** 00144 dalda yerinde düzenlendi (2026-12-21, 00127 emsali; `main`'de değil, yalnız CI ve geliştirme uyguladı).
+İlk sürümü uygulamış yerel veritabanı `make db-reset` ister.
 
 **Down.** Koşan rol süper kullanıcı ya da BYPASSRLS değilse 42501. On üç tabloyu tek `LOCK` ile alır; altı tablodan birinde satır varsa
 55000 ve hiçbir şey değişmez (izin kaydı hukuki iz taşır — satır elle taşınmadan geri alınmaz). Aksi halde CHECK'i, altı tabloyu ve on

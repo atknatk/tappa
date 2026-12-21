@@ -2,6 +2,11 @@
 -- a person's leave record and its append-only lifecycle, the business's six leave types and its HR settings, a
 -- person's dated annual entitlement and the business's public holidays. Phase C's one migration.
 --
+-- EDITED IN PLACE (2026-12-21, security round 2 and the third eye's round 2; 00127's precedent): the file was pushed to
+-- the feature branch only -- not on main, applied by no environment but CI and development. The second version adds the
+-- commit-time belts' context check (leave_checked_in_its_own_business) and an approved birth's active writer. A local
+-- database that applied the first version is rebuilt: `make db-reset`.
+--
 -- NORMATIVE SOURCES: docs/plan/m17-ik.md M17-20 (the card, its eleven choices, the visibility table, every acceptance
 -- criterion) and Faz C's "Liste düzeltmesi"; CLAUDE.md §4.3 (the append-only family: 00021's pattern), §4.5, §6 (the
 -- five; the `arwd` rule of ADR 0028 §1; an actor column is NOT NULL with a composite key; the application does not write
@@ -469,8 +474,8 @@ $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION public.leave_steps_follow_the_lifecycle() FROM PUBLIC;
 
--- ONE LIVE RECORD A DAY (every role), at commit: the person's leave lock, then any other live record of the person that
--- overlaps this one. A record that is no longer live itself (cancelled in its own transaction) is not checked.
+-- ONE LIVE RECORD A DAY (every role), at commit: the context (its own business's, below), the person's leave lock, then
+-- any other live record of the person that overlaps this one. A record that is no longer live itself (cancelled in its own transaction) is not checked.
 -- +goose StatementBegin
 CREATE FUNCTION public.leave_one_live_record_a_day()
     RETURNS trigger
@@ -483,6 +488,16 @@ BEGIN
        OR TG_RELID <> 'public.leave_records'::pg_catalog.regclass THEN
         RAISE EXCEPTION 'leave_one_live_record_a_day: bound to a table or an event it is not for'
             USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+    -- THE CONTEXT (security round 2): this check reads through RLS, and at commit the session's context may be empty or
+    -- another business's (WithTenantIn switches it inside one transaction) -- the reads would see nothing and pass. A
+    -- role RLS binds is refused unless the transaction's context is the row's business (fail closed); a role that
+    -- bypasses RLS (the owner, a superuser) reads every row.
+    IF NEW.tenant_id IS DISTINCT FROM NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::uuid
+       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles AS g
+                        WHERE g.rolname = current_user AND (g.rolsuper OR g.rolbypassrls)) THEN
+        RAISE EXCEPTION 'a leave check runs in its own business''s context, and this transaction''s is another one or none'
+            USING ERRCODE = 'insufficient_privilege', CONSTRAINT = 'leave_checked_in_its_own_business';
     END IF;
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('leave:' || NEW.tenant_id::text || ':' || NEW.employee_id::text, 0));
     IF EXISTS (SELECT 1 FROM public.leave_steps AS x
@@ -563,7 +578,9 @@ REVOKE ALL ON FUNCTION public.leave_plan_entry_fits() FROM PUBLIC;
 
 -- THE PLAN LOCK (choice 8: the tappa_app session alone), at INSERT and again at commit. The day is the plan record's
 -- (one day); for a plan cancellation, its record's. 00142's measurement: the week's Monday's first instant in the
--- business's zone, inclusive; a day or a zone that cannot be read refuses (fail closed).
+-- business's zone, inclusive; a context that is not the row's business, or a day or a zone that cannot be read, refuses
+-- (fail closed). The INSERT-time belts need no context check of their own: the policy's WITH CHECK holds the statement's
+-- context to the row's business, and they run at the end of that statement.
 -- +goose StatementBegin
 CREATE FUNCTION public.leave_plan_week_is_open()
     RETURNS trigger
@@ -583,6 +600,16 @@ BEGIN
     END IF;
     IF current_user <> 'tappa_app' THEN
         RETURN NULL;
+    END IF;
+    -- THE CONTEXT (security round 2): this check reads through RLS, and at commit the session's context may be empty or
+    -- another business's (WithTenantIn switches it inside one transaction) -- the reads would see nothing and pass. A
+    -- role RLS binds is refused unless the transaction's context is the row's business (fail closed); a role that
+    -- bypasses RLS (the owner, a superuser) reads every row.
+    IF NEW.tenant_id IS DISTINCT FROM NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::uuid
+       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles AS g
+                        WHERE g.rolname = current_user AND (g.rolsuper OR g.rolbypassrls)) THEN
+        RAISE EXCEPTION 'a leave check runs in its own business''s context, and this transaction''s is another one or none'
+            USING ERRCODE = 'insufficient_privilege', CONSTRAINT = 'leave_checked_in_its_own_business';
     END IF;
     IF TG_RELID = 'public.leave_records'::pg_catalog.regclass THEN
         IF NEW.origin <> 'shift_plan' THEN
@@ -616,7 +643,7 @@ REVOKE ALL ON FUNCTION public.leave_plan_week_is_open() FROM PUBLIC;
 -- THE RECORD'S WRITER (choices 6 and 11 on a birth; the tappa_app session alone). The person and the writer's membership
 -- in one statement, the person held FOR SHARE until the commit (00133's read). Then, in the card's order: the own row
 -- (a linked non-owner births no real leave of their own), the mode (a 'locations' writer births no approved
--- credit-giving record -- the domain writes it pending).
+-- credit-giving record -- the domain writes it pending), the decider (a record born approved has an active writer).
 -- +goose StatementBegin
 CREATE FUNCTION public.leave_records_writer_may_decide()
     RETURNS trigger
@@ -625,9 +652,10 @@ CREATE FUNCTION public.leave_records_writer_may_decide()
     SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-    v_link uuid;
-    v_role text;
-    v_mode text;
+    v_link   uuid;
+    v_role   text;
+    v_mode   text;
+    v_status text;
 BEGIN
     IF TG_WHEN <> 'AFTER' OR TG_LEVEL <> 'ROW' OR TG_OP <> 'INSERT'
        OR TG_RELID <> 'public.leave_records'::pg_catalog.regclass THEN
@@ -637,8 +665,8 @@ BEGIN
     IF current_user <> 'tappa_app' THEN
         RETURN NULL;
     END IF;
-    SELECT e.admin_user_id, a.role, a.scope_mode
-      INTO v_link, v_role, v_mode
+    SELECT e.admin_user_id, a.role, a.scope_mode, a.status
+      INTO v_link, v_role, v_mode, v_status
       FROM public.employees AS e
       LEFT JOIN public.admin_users AS a
              ON a.id = NEW.created_by
@@ -658,6 +686,11 @@ BEGIN
        AND NOT coalesce(v_role IS NOT NULL AND (v_role = 'owner' OR v_mode = 'all'), false) THEN
         RAISE EXCEPTION 'leave approval: a credit-giving leave is approved by an owner or a manager of the whole business'
             USING ERRCODE = 'check_violation', CONSTRAINT = 'leave_approval_needs_head_office';
+    END IF;
+    -- A record born approved is a decision (security round 2): its writer is an active membership, as a step's decider is.
+    IF NEW.born_status = 'approved' AND v_status IS DISTINCT FROM 'active' THEN
+        RAISE EXCEPTION 'leave decision: the decider is not an active manager login of the record''s business'
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'leave_decision_needs_active_decider';
     END IF;
     RETURN NULL;
 END;

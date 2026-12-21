@@ -35,7 +35,7 @@ var walkScopeListed = map[string]string{
 	"internal/db/scopefilter_test.go:TestScopeFilter_TheGoFieldsAreAViewsOwnMethods":                      "a subtree: internal",
 	"internal/config/secretfields_test.go:readInternalTree":                                               "a subtree: internal (its one caller)",
 	"internal/domain/tenant/personaldetails_scan_test.go:personalRepoGo":                                  "subtrees: cmd, internal, test",
-	"internal/db/leave_test.go:TestLeave00144_TheClosedSurfacesNameNoLeave":                               "subtrees: the closed areas it names under internal",
+	"internal/db/leave_test.go:leaveRepoGo":                                                               "subtrees: cmd, internal, test",
 	"internal/db/adminscope_test.go:asGoStrings":                                                          "subtrees: internal, cmd, web, docs",
 	"internal/db/execmodetypes_test.go:constrainedProductFiles":                                           "skips every directory holding a go.mod file, which a nested checkout of this module does (T87 measured it)",
 	"internal/handler/api/suspension_db_test.go:TestSuspension_NoWorkerOrTriggerReadsIt":                  "subtrees: internal/webhook, internal/invite",

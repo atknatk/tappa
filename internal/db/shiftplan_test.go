@@ -528,6 +528,21 @@ func TestShiftPlan00142_TheChecks(t *testing.T) {
 		unitWantConstraint(t, opTry(t, ctx, tx, slot, w.tenant, tpl, w.employee, c.offset, c.start, c.end, c.code),
 			sqlstateCheckViolation, c.constraint, "a slot with "+c.what)
 	}
+	// 00142's own code CHECK, pinned by itself (the third eye's round 2): 00144's narrower one answers the out-of-set code
+	// above first, so the backstop of the six is read from the catalogue -- its codes exactly the six.
+	var codesDef string
+	if err := tx.QueryRow(ctx, `SELECT pg_get_constraintdef(oid) FROM pg_constraint
+	                             WHERE conrelid = 'public.shift_template_slots'::regclass AND conname = 'shift_template_slots_off_code_known'`).Scan(&codesDef); err != nil {
+		t.Fatalf("00142's code CHECK: %v", err)
+	}
+	var codes []string
+	for _, m := range regexp.MustCompile(`'([a-z_]+)'::text`).FindAllStringSubmatch(codesDef, -1) {
+		codes = append(codes, m[1])
+	}
+	slices.Sort(codes)
+	if want := []string{"annual", "day_off", "maternity", "sick", "unpaid", "weekly_off"}; !slices.Equal(codes, want) {
+		t.Errorf("shift_template_slots_off_code_known allows %v (%s), want the six %v", codes, codesDef, want)
+	}
 	// 00144 (M17-20) narrows the codes to the two rest labels (shift_template_slots_off_code_is_a_rest_label); the four
 	// leave labels are TestLeave00144_ATemplateKeepsTheRestLabelsAlone's.
 	for _, code := range []string{"weekly_off", "day_off"} {

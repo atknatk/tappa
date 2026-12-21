@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -237,6 +238,21 @@ func leaveWant(t *testing.T, err error, code, constraint, what string) {
 	if mlIDInMessage.MatchString(pg.Message) {
 		t.Errorf("%s: the refusal carries an id: %q", what, pg.Message)
 	}
+	// A belt's own RAISE carries no DETAIL at all (the third eye's round 2): nothing of the row rides along.
+	if leaveRaised[constraint] && (pg.Detail != "" || pg.Hint != "") {
+		t.Errorf("%s: the belt's refusal carries a DETAIL or HINT: %q / %q", what, pg.Detail, pg.Hint)
+	}
+}
+
+// leaveRaised are the names 00144's trigger functions RAISE with (no catalog constraint answers by them).
+var leaveRaised = map[string]bool{
+	"leave_steps_follow_the_lifecycle": true, "leave_one_live_record_a_day": true, "leave_checked_in_its_own_business": true,
+	"leave_plan_entry_is_a_parent": true, "leave_plan_entry_shares_the_writer": true, "leave_plan_entry_names_the_unit": true,
+	"shift_plan_week_is_open": true, "leave_not_on_own_row": true, "leave_approval_needs_head_office": true,
+	"leave_decision_needs_head_office": true, "leave_decision_needs_active_decider": true, "leave_decision_four_eyes": true,
+	"annual_leave_entitlements_born_live": true, "annual_leave_entitlements_deleted_once": true,
+	"annual_leave_entitlements_only_a_deletion": true, "public_holidays_born_live": true, "public_holidays_deleted_once": true,
+	"public_holidays_keep_their_day": true,
 }
 
 // leaveActorRefused fails unless err is the actor belt's 42501 (its own sentence, no constraint name).
@@ -860,6 +876,98 @@ func TestLeave00144_OneLiveRecordADay(t *testing.T) {
 	}
 }
 
+// leaveContextGuard is the commit-time belts' context check as 00144 writes it (the mutation below turns it off).
+const leaveContextGuard = `IF NEW.tenant_id IS DISTINCT FROM NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::uuid
+       AND NOT EXISTS`
+
+// TestLeave00144_TheCommitTimeBeltsReadInTheRowsOwnBusiness (security round 2): the two commit-time belts read through
+// RLS, and at commit tappa_app's context may be empty or another business's (WithTenantIn switches it inside one
+// transaction). Each refuses then -- leave_checked_in_its_own_business, 42501 -- instead of seeing nothing and passing:
+//   - one live record a day: tappa_app's record overlapping a live one, checked at commit with no context and with
+//     another business's -> refused; in its own business's context -> TL001 (the CONTROL);
+//   - the plan lock: tappa_app's plan record and plan cancellation of an open week, checked at commit with no context and
+//     with another's -> refused; in its own -> passes (the CONTROL).
+//
+// MUTATION: one live record a day without the check -- with no context the overlap passes unseen (the finding).
+// The INSERT-time belts need no check of their own: the policy's WITH CHECK holds the statement's context to the row's.
+func TestLeave00144_TheCommitTimeBeltsReadInTheRowsOwnBusiness(t *testing.T) {
+	ctx, tx := opTx(t)
+	w, b := leaveNewWorld(t, ctx, tx), leaveNewWorld(t, ctx, tx)
+	d0 := leaveDay(t, 0)
+	const deferAll = `SET CONSTRAINTS leave_one_live_record_a_day, leave_records_week_is_still_open, leave_steps_week_is_still_open DEFERRED`
+	// fire checks the named deferred constraint now, as tappa_app in tenant's context (uuid.Nil: none). A refused fire
+	// puts the event back (its savepoint aborts); every savepoint below saves the deferral first, so a passing fire's
+	// IMMEDIATE does not outlive it (M17-12's correction).
+	fire := func(q pgx.Tx, tenant uuid.UUID, name string) error {
+		return aiApp(t, ctx, q, tenant, func(app pgx.Tx) error {
+			_, err := app.Exec(ctx, `SET CONSTRAINTS `+name+` IMMEDIATE`)
+			return err
+		})
+	}
+	blind := func(err error, what string) {
+		t.Helper()
+		leaveWant(t, err, sqlstateInsufficientPrivi, "leave_checked_in_its_own_business", what)
+	}
+	overlap := func(sp pgx.Tx) {
+		aiExec(t, ctx, sp, deferAll)
+		leaveOwnerRec(t, ctx, sp, w.tenant, workHours(w.person, w.owner, "sick", "approved", d0, d0))
+		aiExec(t, ctx, sp, `SET CONSTRAINTS leave_one_live_record_a_day IMMEDIATE`)
+		aiExec(t, ctx, sp, deferAll)
+		if err := planAppExec(t, ctx, sp, w.tenant, w.owner, leaveRecordSQL, w.tenant, w.person, "annual", d0, d0, "pending", "work_hours",
+			nil, nil, nil, w.owner); err != nil {
+			t.Fatalf("PREMISE: tappa_app's overlapping record (the belt is at commit): %v", err)
+		}
+	}
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		overlap(sp)
+		blind(fire(sp, uuid.Nil, "leave_one_live_record_a_day"), "the overlap checked at commit with no context")
+		blind(fire(sp, b.tenant, "leave_one_live_record_a_day"), "the overlap checked at commit in another business's context")
+		leaveWant(t, fire(sp, w.tenant, "leave_one_live_record_a_day"), sqlstateLeaveOverlap, "leave_one_live_record_a_day",
+			"CONTROL: the overlap checked at commit in its own business's context")
+		aiExec(t, ctx, sp, deferAll)
+	})
+	t.Run("mutation: no context check", func(t *testing.T) {
+		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+			aiExec(t, ctx, sp, deferAll)
+			aiExec(t, ctx, sp, mlMutate(t, mlFunction(t, leaveFile, "leave_one_live_record_a_day"), leaveContextGuard, "IF false AND NOT EXISTS"))
+			overlap(sp)
+			if err := fire(sp, uuid.Nil, "leave_one_live_record_a_day"); err != nil {
+				t.Errorf("under the mutant the overlap with no context: %v, want it to pass unseen (the finding the check closes)", err)
+			}
+			aiExec(t, ctx, sp, deferAll)
+		})
+	})
+
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		aiExec(t, ctx, sp, deferAll)
+		open := planWeek(t, 2).Monday().String()
+		entry := leaveEntry(t, ctx, sp, w.tenant, w.venue, nil, w.owner)
+		var record uuid.UUID
+		if err := planApp(t, ctx, sp, w.tenant, w.owner, func(app pgx.Tx) error {
+			var err error
+			record, err = leaveInsert(ctx, app, w.tenant, leaveRec{person: w.person, typ: "day_off", born: "planned", origin: "shift_plan",
+				start: open, end: open, loc: w.venue, entry: entry, by: w.owner})
+			return err
+		}); err != nil {
+			t.Fatalf("PREMISE: tappa_app's plan record of an open week: %v", err)
+		}
+		cancel := leaveEntry(t, ctx, sp, w.tenant, w.venue, nil, w.owner)
+		if err := planAppExec(t, ctx, sp, w.tenant, w.owner, leaveStepSQL, w.tenant, record, "cancelled", nil, cancel, w.owner); err != nil {
+			t.Fatalf("PREMISE: tappa_app's plan cancellation of an open week: %v", err)
+		}
+		for _, name := range []string{"leave_records_week_is_still_open", "leave_steps_week_is_still_open"} {
+			blind(fire(sp, uuid.Nil, name), name+" at commit with no context")
+			blind(fire(sp, b.tenant, name), name+" at commit in another business's context")
+		}
+		for _, name := range []string{"leave_records_week_is_still_open", "leave_steps_week_is_still_open"} {
+			if err := fire(sp, w.tenant, name); err != nil {
+				t.Errorf("CONTROL: %s at commit in its own business's context: %v", name, err)
+			}
+		}
+		aiExec(t, ctx, sp, deferAll)
+	})
+}
+
 // leaveCommittedWorld commits a business (leaveNewWorld) on the owner connection and returns it: the cases that need
 // two sessions or a real commit.
 func leaveCommittedWorld(t *testing.T, ctx context.Context, owner *pgx.Conn) leaveWorld {
@@ -1395,6 +1503,14 @@ func TestLeave00144_Q90TheDeciders(t *testing.T) {
 		mlPasses(t, leaveAppStep(t, ctx, tx, w.tenant, w.owner, record, step, reason, nil, w.owner), "CONTROL: the owner's "+step)
 		mlPasses(t, leaveAppStep(t, ctx, tx, w.tenant, w.b, record, step, reason, nil, w.b), "CONTROL: another head-office manager's "+step)
 	}
+	// A record born approved is a decision too (security round 2): a disabled writer's is refused, every type; its pending
+	// birth is no decision and passes.
+	for _, typ := range []string{"annual", "weekly_off"} {
+		leaveWant(t, leaveAppRec(t, ctx, tx, w.tenant, w.d, workHours(w.person, w.d, typ, "approved", d, d)), sqlstateCheckViolation,
+			"leave_decision_needs_active_decider", "a disabled head-office manager's approved "+typ+" birth")
+	}
+	mlPasses(t, leaveAppRec(t, ctx, tx, w.tenant, w.d, workHours(w.person, w.d, "annual", "pending", d, d)),
+		"CONTROL: a disabled head-office manager's pending birth")
 }
 
 // TestLeave00144_Q90FourEyes (Q90 (b) #3, the card's cases; the writer is the actor who put the record to pending):
@@ -1466,6 +1582,30 @@ func TestLeave00144_Q90FourEyes(t *testing.T) {
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 		solo.manager(t, ctx, sp, "all", "active")
 		fourEyes(leaveAppStep(t, ctx, sp, solo.tenant, solo.owner, soloRec, "rejected", "No.", nil, solo.owner), "with an active head-office manager")
+	})
+}
+
+// TestLeave00144_Q90ALinkedOwnerStaysInTheApproverSet (the third eye's round 2, 2a): only the person's linked MANAGER
+// login leaves the four-eyes set; a second owner linked to the person stays in it. The owner O decides the pending record
+// O wrote while that linked owner exists: leave_decision_four_eyes. MUTATION: the owners' half leaving out the link too
+// (AND r.admin_user_id IS DISTINCT FROM v_link) -- the same decision passes, so the refusal above is the set's.
+func TestLeave00144_Q90ALinkedOwnerStaysInTheApproverSet(t *testing.T) {
+	ctx, tx := opTx(t)
+	w := leaveNewWorld(t, ctx, tx)
+	second := mlAdmin(t, ctx, tx, w.tenant, "owner", "active")
+	mlLink(t, ctx, tx, w.person, second)
+	d := leaveDay(t, 0)
+	record := leaveOwnerRec(t, ctx, tx, w.tenant, workHours(w.person, w.owner, "annual", "pending", d, d))
+	leaveWant(t, leaveAppStep(t, ctx, tx, w.tenant, w.owner, record, "approved", nil, nil, w.owner), sqlstateCheckViolation,
+		"leave_decision_four_eyes", "the owner's decision of their own record beside a second owner linked to the person")
+	t.Run("mutation: the owners' half leaves out the link", func(t *testing.T) {
+		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+			aiExec(t, ctx, sp, mlMutate(t, mlFunction(t, leaveFile, "leave_steps_writer_may_decide"),
+				"AND r.admin_user_id IS DISTINCT FROM v_put_pending)",
+				"AND r.admin_user_id IS DISTINCT FROM v_put_pending AND r.admin_user_id IS DISTINCT FROM v_link)"))
+			mlPasses(t, leaveAppStep(t, ctx, sp, w.tenant, w.owner, record, "approved", nil, nil, w.owner),
+				"under the mutant the owner's decision (the linked owner no longer counted)")
+		})
 	})
 }
 
@@ -1695,42 +1835,96 @@ func TestLeave00144_EveryLeaveReadIsLiveAndUnlimited(t *testing.T) {
 	}
 }
 
-// leaveClosedAreas are the paths the card's visibility table gives "nothing": the tap path, /v1 (sandbox included),
-// the feed and the webhooks, the operator and the holding surfaces. A directory covers its subdirectories.
-var leaveClosedAreas = []string{
-	"internal/domain/tap", "internal/domain/checkin", "internal/sun",
-	"internal/handler/api", "internal/handler/oauthapi", "internal/oauth", "internal/apikey", "internal/sandbox",
-	"internal/punchwire", "internal/webhook", "internal/handler/operator", "internal/operatorauth",
+// leavePlaces is the ALLOW-LIST over the product's Go (TestPersonalDetails_EveryNamingIsOnTheClosedList's form, by file):
+// the files that may name leave_records or leave_steps, a sqlc statement that does, a leave domain package or a leave
+// record's Go type -- each with why. Anything else is red. Empty at M17-20: no product code reads leave yet (venue.go's
+// two RESTRICT key names, leave_records_location_fk and leave_records_department_fk, are constraint names, not the
+// table); M17-22 (the leave domain) writes its files here.
+var leavePlaces = map[string]string{}
+
+// leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --
+// an op_* or holding_* definer, the feed's triggers (punch_feed, holding_feed), a resolver -- naming them is red.
+var leaveMigrations = map[string]string{
+	"00144_record_leave_in_one_model.sql": "the tables' own migration",
+}
+
+// leaveNeverHere are the paths the card's visibility table gives "nothing" -- the tap path and the activation (browser
+// and app), the live QR, /v1 (sandbox included), the feed and the webhooks, the operator, the holding readers, the
+// ledger's reports -- by prefix: no place on leavePlaces may be there. The /v1 reads that live in internal/domain/tenant
+// are named by file (the package is no boundary).
+var leaveNeverHere = []string{
+	"internal/domain/tap/", "internal/domain/checkin/", "internal/domain/ledger/", "internal/sun/", "internal/liveqr/",
+	"internal/appdevice/", "internal/handler/tap", "internal/handler/checkin", "internal/handler/apptap",
+	"internal/handler/appactivate", "internal/handler/activate", "internal/handler/activation",
+	"internal/handler/api/", "internal/handler/oauthapi/", "internal/oauth/", "internal/apikey/", "internal/sandbox/",
+	"internal/punchwire/", "internal/webhook/", "internal/handler/operator/", "internal/operatorauth/",
 	"internal/domain/tenant/apiread.go", "internal/domain/tenant/apibusiness.go", "internal/domain/tenant/punchfeed.go",
 	"internal/domain/tenant/staffapi.go", "internal/domain/tenant/venueapi.go",
 	"internal/db/holding.go", "internal/db/virtualtags.go",
 }
 
-var leavePersonalTable = regexp.MustCompile(`(?i)\bleave_(?:records|steps)\b`)
+var (
+	leavePersonalTable = regexp.MustCompile(`(?i)\bleave_(?:records|steps)\b`)
+	// A leave domain package (M17-21's leaverules, M17-22's domain) is the entry point another package reaches leave by.
+	leaveDomainImport = regexp.MustCompile(`"github\.com/atknatk/tappa/internal/domain/leave[a-z0-9_]*(?:/[^"]*)?"`)
+	// A leave record's Go type, wherever its package (the domain's entry points return it).
+	leaveRecordType = regexp.MustCompile(`\bLeave(?:Record|Step)s?\b`)
+)
 
-// leaveClosedProblems is what a closed area's Go source names: the two tables, or a store method whose statement does.
-func leaveClosedProblems(src string, methods []string) []string {
+// leaveGoProblems is what one Go source names: the two tables, a store method whose statement does, a leave domain
+// package or a leave record's type. A name built from pieces at run time escapes it (the redline's stated limit).
+func leaveGoProblems(src string, methods []string) []string {
 	var out []string
 	if m := leavePersonalTable.FindString(src); m != "" {
 		out = append(out, "names "+m)
 	}
 	for _, name := range methods {
-		if regexp.MustCompile(`\.` + regexp.QuoteMeta(name) + `\(`).MatchString(src) {
-			out = append(out, "calls "+name)
+		if regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`).MatchString(src) {
+			out = append(out, "names the store method "+name)
+		}
+	}
+	if m := leaveDomainImport.FindString(src); m != "" {
+		out = append(out, "imports "+m)
+	}
+	if m := leaveRecordType.FindString(src); m != "" {
+		out = append(out, "names the type "+m)
+	}
+	return out
+}
+
+// leaveRepoGo is every product Go file under cmd, internal and test (rel path -> text): no test, no generated store, no
+// generated template.
+func leaveRepoGo(t *testing.T) map[string]string {
+	t.Helper()
+	root := filepath.Join("..", "..")
+	out := map[string]string{}
+	for _, dir := range []string{"cmd", "internal", "test"} {
+		if err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(root, path)
+			rel = filepath.ToSlash(rel)
+			if d.IsDir() || !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") ||
+				strings.HasPrefix(rel, "internal/store/") || strings.HasSuffix(rel, "_templ.go") {
+				return nil
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			out[rel] = string(b)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
 		}
 	}
 	return out
 }
 
-// leaveDefinerFunction is one CREATE [OR REPLACE] FUNCTION public.op_* / holding_* statement of a migration.
-var leaveDefinerFunction = regexp.MustCompile(`(?is)create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?((?:op|holding)_[a-z0-9_]*)\s*\(.*?\$\$(.*?)\$\$`)
-
-// TestLeave00144_TheClosedSurfacesNameNoLeave (the card's visibility table, "Operatör, holding, /v1 (sandbox dahil), akış,
-// tap yolu: hiçbir şeyi"; TestPersonalDetails_EveryNamingIsOnTheClosedList's shape): no Go source of the closed areas
-// names leave_records or leave_steps or calls a store method whose statement does, and no op_* or holding_* function
-// of any migration names them. The positive controls: a source naming a table and a source calling such a method are
-// caught, and a definer body naming one is.
-func TestLeave00144_TheClosedSurfacesNameNoLeave(t *testing.T) {
+// leaveMethods are the sqlc statements naming the two tables (their Go methods carry the same names).
+func leaveMethods(t *testing.T) []string {
+	t.Helper()
 	var methods []string
 	for name, stmt := range leaveQueryStatements(t) {
 		if leavePersonalTable.MatchString(planLineComment.ReplaceAllString(stmt, "")) {
@@ -1738,78 +1932,163 @@ func TestLeave00144_TheClosedSurfacesNameNoLeave(t *testing.T) {
 		}
 	}
 	slices.Sort(methods)
-	if got := leaveClosedProblems("q := `SELECT 1 FROM public.Leave_Steps`", nil); len(got) != 1 {
-		t.Errorf("CONTROL: a source naming a leave table: %q", got)
-	}
-	if got := leaveClosedProblems("rows, err := q.ListLeaveOfPerson(ctx, p)", []string{"ListLeaveOfPerson"}); len(got) != 1 {
-		t.Errorf("CONTROL: a source calling a leave reader: %q", got)
-	}
-	if got := leaveClosedProblems("leaveRecords := 1 // leave_type", methods); len(got) != 0 {
-		t.Errorf("CONTROL: a source naming neither: %q", got)
-	}
+	return methods
+}
 
-	root := filepath.Join("..", "..")
-	read := 0
-	for _, area := range leaveClosedAreas {
-		path := filepath.Join(root, filepath.FromSlash(area))
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Errorf("the closed area %s: %v (a moved package leaves the list stale)", area, err)
+// leaveGoFindings is every Go file off the allow-list that names leave, and every allow-list entry that stands in a
+// closed area or names nothing (stale).
+func leaveGoFindings(files map[string]string, methods []string) []string {
+	var out []string
+	named := map[string]bool{}
+	for _, rel := range slices.Sorted(maps.Keys(files)) {
+		problems := leaveGoProblems(files[rel], methods)
+		if len(problems) == 0 {
 			continue
 		}
-		check := func(p string) {
-			b, err := os.ReadFile(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			read++
-			for _, problem := range leaveClosedProblems(string(b), methods) {
-				t.Errorf("%s %s: the closed surfaces read no leave (M17-20 visibility table)", p, problem)
+		named[rel] = true
+		if _, ok := leavePlaces[rel]; !ok {
+			for _, p := range problems {
+				out = append(out, rel+" "+p+": off the leave allow-list (M17-20 visibility table)")
 			}
 		}
-		if !info.IsDir() {
-			check(path)
+	}
+	for rel := range leavePlaces {
+		for _, never := range leaveNeverHere {
+			if strings.HasPrefix(rel, never) {
+				out = append(out, "the allow-list holds "+rel+", in "+never+" -- an area the card gives nothing")
+			}
+		}
+		if !named[rel] {
+			out = append(out, "the allow-list holds "+rel+", which names no leave (stale)")
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// leaveMigrationFindings is every migration off leaveMigrations naming the two tables (a function body included: an
+// op_*, a holding_*, punch_feed, holding_feed, a resolver).
+func leaveMigrationFindings(files map[string]string) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if _, ok := leaveMigrations[name]; ok {
 			continue
 		}
-		if err := filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if !d.IsDir() && strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go") {
-				check(p)
-			}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
+		if m := leavePersonalTable.FindString(planLineComment.ReplaceAllString(files[name], "")); m != "" {
+			out = append(out, name+" names "+m+": off the leave migrations' list (M17-20 visibility table)")
 		}
 	}
-	if read < 50 {
-		t.Errorf("anti-vacuity: %d Go files read in the closed areas", read)
-	}
+	return out
+}
 
-	if m := leaveDefinerFunction.FindStringSubmatch("CREATE OR REPLACE FUNCTION public.op_read_x(p uuid) RETURNS int AS $$ SELECT count(*) FROM leave_steps $$;"); m == nil || !leavePersonalTable.MatchString(m[2]) {
-		t.Error("CONTROL: a definer body naming a leave table is not caught")
+func leaveRepoMigrations(t *testing.T) map[string]string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join("..", "..", "db", "migrations", "*.sql"))
+	if err != nil || len(paths) < 100 {
+		t.Fatalf("PREMISE: the migrations: %v (%d files)", err, len(paths))
 	}
-	files, err := filepath.Glob(filepath.Join(root, "db", "migrations", "*.sql"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("PREMISE: the migrations: %v", err)
-	}
-	definers := 0
-	for _, f := range files {
-		b, err := os.ReadFile(f)
+	out := map[string]string{}
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range leaveDefinerFunction.FindAllStringSubmatch(string(b), -1) {
-			definers++
-			if leavePersonalTable.MatchString(planLineComment.ReplaceAllString(m[2], "")) {
-				t.Errorf("%s: %s names a leave table -- the operator and holding surfaces read no leave", filepath.Base(f), m[1])
-			}
+		out[filepath.Base(p)] = string(b)
+	}
+	return out
+}
+
+// TestLeave00144_EveryLeaveNamingIsOnTheClosedList (the card's visibility table: "Operatör, holding, /v1 (sandbox dahil),
+// akış, tap yolu: hiçbir şeyi"; TestPersonalDetails_EveryNamingIsOnTheClosedList's form): the product's Go names the two
+// tables, their statements, a leave domain package or a leave record's type only in the files on leavePlaces, none of
+// which stands in a closed area; no migration but 00144 names the tables (a feed trigger's, a definer's or a resolver's
+// body included). ANTI-VACUITY: the scan reads the tap path, /v1, the feed, the live QR and the migrations' feed bodies;
+// the mutation set below shows each shape caught.
+func TestLeave00144_EveryLeaveNamingIsOnTheClosedList(t *testing.T) {
+	goFiles, migrations, methods := leaveRepoGo(t), leaveRepoMigrations(t), leaveMethods(t)
+	for _, f := range leaveGoFindings(goFiles, methods) {
+		t.Error(f)
+	}
+	for _, f := range leaveMigrationFindings(migrations) {
+		t.Error(f)
+	}
+	for _, must := range []string{"internal/handler/tap.go", "internal/handler/apptap.go", "internal/handler/appactivate.go",
+		"internal/handler/activate.go", "internal/domain/checkin/checkin.go", "internal/liveqr/liveqr.go",
+		"internal/domain/tenant/punchfeed.go", "internal/domain/tenant/staffapi.go", "internal/punchwire/punchwire.go"} {
+		if _, ok := goFiles[must]; !ok {
+			t.Errorf("ANTI-VACUITY: the scan does not read %s (moved? the closed list is stale)", must)
 		}
 	}
-	if definers < 20 {
-		t.Errorf("anti-vacuity: %d op_* / holding_* function bodies read", definers)
+	feedBodies := 0
+	for _, src := range migrations {
+		feedBodies += strings.Count(src, "FUNCTION public.punch_feed") + strings.Count(src, "FUNCTION public.holding_feed")
 	}
+	if feedBodies == 0 {
+		t.Error("ANTI-VACUITY: no migration defines punch_feed or holding_feed -- the scan reads no feed body")
+	}
+}
+
+// TestLeave00144_TheAllowListCatchesTheShapesTheCardNames is the mutation set, injected into the real tree's text: the
+// tap handler naming the table, the app activation calling a leave statement, the ledger importing a leave package,
+// a /v1 read in staffapi.go naming a leave record's type, the live QR naming the steps, a new definer migration
+// naming the table in its body, punch_feed's body naming it, and the allow-list widened into the tap path -- each is a
+// finding; the real tree alone is none (the CONTROL).
+func TestLeave00144_TheAllowListCatchesTheShapesTheCardNames(t *testing.T) {
+	goFiles, migrations := leaveRepoGo(t), leaveRepoMigrations(t)
+	methods := append(leaveMethods(t), "ListLeaveOfPerson")
+	if n := len(leaveGoFindings(goFiles, methods)) + len(leaveMigrationFindings(migrations)); n != 0 {
+		t.Fatalf("CONTROL: the real tree has %d findings", n)
+	}
+	var feed string
+	for name, src := range migrations {
+		if strings.Contains(src, "FUNCTION public.punch_feed") {
+			feed = name
+		}
+	}
+	for _, m := range []struct {
+		what, file, add string
+		migration       bool
+	}{
+		{"the tap handler naming the table", "internal/handler/tap.go", "\nconst sneak = `SELECT type_code FROM leave_records`\n", false},
+		{"the app activation calling a leave statement", "internal/handler/appactivate.go", "\nfunc sneak(q interface{ ListLeaveOfPerson() }) { q.ListLeaveOfPerson() }\n", false},
+		{"the ledger importing a leave package", "internal/domain/ledger/sneak.go", "package ledger\nimport _ \"github.com/atknatk/tappa/internal/domain/leaverules\"\n", false},
+		{"a /v1 read in staffapi.go naming a leave record's type", "internal/domain/tenant/staffapi.go", "\nvar _ []LeaveRecord\n", false},
+		{"the live QR naming the steps", "internal/liveqr/liveqr.go", "\n// SELECT 1 FROM leave_steps\n", false},
+		{"a new definer naming the table", "00999_read_leave_from_the_operator.sql", "CREATE FUNCTION public.op_read_leave() RETURNS int LANGUAGE sql AS $$ SELECT count(*)::int FROM public.leave_records $$;\n", true},
+		{"punch_feed's body naming the table", feed, "\n-- +goose StatementBegin\nCREATE OR REPLACE FUNCTION public.punch_feed() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM 1 FROM public.leave_steps; RETURN NULL; END $f$;\n-- +goose StatementEnd\n", true},
+	} {
+		t.Run(m.what, func(t *testing.T) {
+			var findings []string
+			if m.migration {
+				files := maps.Clone(migrations)
+				files[m.file] += m.add
+				findings = leaveMigrationFindings(files)
+			} else {
+				files := maps.Clone(goFiles)
+				files[m.file] += m.add
+				findings = leaveGoFindings(files, methods)
+			}
+			if len(findings) == 0 {
+				t.Errorf("%s is not caught", m.what)
+			}
+		})
+	}
+	t.Run("the allow-list widened into the tap path", func(t *testing.T) {
+		files := maps.Clone(goFiles)
+		files["internal/handler/tapleave.go"] = "package handler\nconst q = `SELECT 1 FROM leave_records`\n"
+		leavePlaces["internal/handler/tapleave.go"] = "a widening"
+		defer delete(leavePlaces, "internal/handler/tapleave.go")
+		if got := leaveGoFindings(files, methods); len(got) != 1 || !strings.Contains(got[0], "an area the card gives nothing") {
+			t.Errorf("an allow-list entry in the tap path: %q, want the one closed-area finding", got)
+		}
+	})
+	t.Run("a stale allow-list entry", func(t *testing.T) {
+		leavePlaces["internal/domain/tenant/card.go"] = "a stale entry"
+		defer delete(leavePlaces, "internal/domain/tenant/card.go")
+		if got := leaveGoFindings(goFiles, methods); len(got) != 1 || !strings.Contains(got[0], "stale") {
+			t.Errorf("a stale allow-list entry: %q, want the one stale finding", got)
+		}
+	})
 }
 
 // ------------------------------------------------------------- the ops roles --

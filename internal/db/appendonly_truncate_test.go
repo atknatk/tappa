@@ -163,6 +163,10 @@ const probeLockTimeout = 15 * time.Millisecond
 // tenant table that crosses it derives probeLockTimeout instead of trusting an estimate.
 const m1720ClosureBound = 60
 
+// tenantsClosureRelations is the closure as measured, written down (the third eye's round 2: a bound alone hides the
+// number). A migration that adds a table keyed to the closure updates it -- the gate's message names the new count.
+const tenantsClosureRelations = 60
+
 // probeAttempts is the retry budget, and it is dated rather than derived because
 // nothing mechanical can pin "generous enough".
 //
@@ -615,6 +619,11 @@ func TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector(t *testing.T) 
 	if relations > m1720ClosureBound {
 		t.Fatalf("the cascade closure of tenants is %d relations, above M17-20's bound of %d: derive probeLockTimeout "+
 			"from the count (m17-devir.md §5) rather than carrying the constant on", relations, m1720ClosureBound)
+	}
+
+	if relations != tenantsClosureRelations {
+		t.Errorf("the cascade closure of tenants is %d relations, and tenantsClosureRelations says %d: write the measured "+
+			"count down (here, deploy/README.md \"M17-20\", ADR 0052's M17-20 note)", relations, tenantsClosureRelations)
 	}
 
 	worst := time.Duration(relations) * probeLockTimeout

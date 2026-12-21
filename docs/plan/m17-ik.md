@@ -4873,10 +4873,27 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
 >    sırasıdır, ikisi de "silinmedi" cümlesine gider.
 > 6. **Kişi kilidinin ölçümü** dokunuşun `transactions` INSERT'i yerine onun yabancı anahtarının aldığı kilidi (`FOR KEY SHARE`) ve
 >    aktivasyonun `UPDATE`'inin aldığı satır kilidini (`FOR NO KEY UPDATE`) ölçer; dünya commit edilir ve geride kalır (depodaki öteki
->    commit'li testler gibi; Down yürüyüşleri satırları kenara alır).
-> 7. **`TRUNCATE` kapanış sınırı 60'tır** (`m1720ClosureBound`, kartın ölçümü; 66'ya karşı).
+>    commit'li testler gibi; Down yürüyüşleri satırları kenara alır). **Vekil ölçümün sınırı:** `transactions`'a ileride `employees`'i
+>    kilitleyen bir tetikleyici eklenirse bu ölçüm onu görmez.
+> 7. **`TRUNCATE` kapanış sınırı 60'tır** (`m1720ClosureBound`, kartın ölçümü; 66'ya karşı). Ölçülen sayı `tenantsClosureRelations`'ta
+>    yazılıdır (60) ve kapanışa bir tablo ekleyen migration onu günceller.
 > 8. **`*_deleted_together` CHECK'i bir arka kemerdir:** iki stamp tetikleyicisi onu ulaşılmaz kılar.
 > 9. **Aktör kemeri tatilin yeniden adlandırılmasını bağlamaz** (`AFTER … UPDATE OF deleted_by`); izi M17-24'ün audit satırıdır.
+>
+> **Kart düzeltmesi (2026-12-21, yapıcı — 2. tur: güvenlik denetimi ve üçüncü göz).** 00144 **yerinde düzenlendi** (00127 emsali:
+> dosya yalnız dalda, `main`'de değil; yalnız CI ve geliştirme uyguladı; ilk sürümü uygulamış yerel veritabanı `make db-reset` ister).
+>
+> 10. **Commit anındaki iki kemer bağlamı sorar** (güvenlik ORTA 1): RLS'e bağlı rolün commit anındaki `app.tenant_id`'si satırın
+>     işletmesi değilse 42501 `leave_checked_in_its_own_business`. INSERT anındaki kemerler bunu istemez (WITH CHECK aynı ifadede
+>     bağlamı satıra bağlar); ADR 0052'nin notu gerekçeyi yazar.
+> 11. **Doğuşta `approved` kaydın yazarı etkin üyeliktir** (güvenlik DÜŞÜK): `leave_decision_needs_active_decider`, her tipte.
+> 12. **Kapalı yüzey taraması pozitif izin listesidir** (güvenlik ORTA 2; `TestPersonalDetails_EveryNamingIsOnTheClosedList`'in biçimi,
+>     dosya düzeyinde): ürün Go'sunda tabloları, onların sqlc ifadelerini, bir izin domain paketini ya da bir izin kaydının Go tipini
+>     adlandıran her dosya `leavePlaces`'te olmalıdır (bugün boş); liste kapalı alanlara (tap, aktivasyon, canlı QR, `/v1`, akış,
+>     operatör, holding, defter) giremez; 00144'ten başka migration tabloları adlandıramaz (`punch_feed`/`holding_feed` ve definer
+>     gövdeleri dahil). Mutasyon seti her şekli yakalar. Sınırı: çalışma anında parçalardan kurulan bir ad kaçar.
+> 13. **00142'nin altı kodlu CHECK'i** (`shift_template_slots_off_code_known`) katalogdan ayrıca sabitlenir: 00144'ün dar CHECK'i ad
+>     sırasıyla önce cevap verir.
 
 ## M17-21 — Saf izin kuralları
 
