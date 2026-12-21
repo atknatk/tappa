@@ -1915,6 +1915,11 @@ var (
 	leaveDomainImport = regexp.MustCompile(`"github\.com/atknatk/tappa/internal/domain/leave[a-z0-9_]*(?:/[^"]*)?"`)
 	// A leave record's Go type, wherever its package (the domain's entry points return it).
 	leaveRecordType = regexp.MustCompile(`\bLeave(?:Record|Step)s?\b`)
+	// The day label: a leave's type reaches a reader without naming leave at all -- through the grid's label kind, the
+	// panel's label words or the grid itself (shifts.Grid, GridDay, GridPerson ...), and the shifts domain is the entry
+	// point to all three. They are the panel's (internal/handler/shift*.go, internal/domain/shifts), so they are not on
+	// leavePlaces: they are refused only in the closed areas (leaveNeverHere; Q94, the sweep of 2026-12-21).
+	leaveLabelName = regexp.MustCompile(`\b(?:LabelKind|shiftLabelWords|shareLabelWords)\b|\bshifts\.Grid[A-Za-z]*\b|"github\.com/atknatk/tappa/internal/domain/shifts"`)
 )
 
 // leaveGoProblems is what one Go source names: the two tables, a store method whose statement does, a leave domain
@@ -1990,12 +1995,17 @@ func leaveMethods(t *testing.T) []string {
 	return methods
 }
 
-// leaveGoFindings is every Go file off the allow-list that names leave, and every allow-list entry that stands in a
-// closed area or names nothing (stale).
+// leaveGoFindings is every Go file off the allow-list that names leave, every file in a closed area that names the day
+// label (leaveLabelName), and every allow-list entry that stands in a closed area or names nothing (stale).
 func leaveGoFindings(files map[string]string, methods []string) []string {
 	var out []string
 	named := map[string]bool{}
 	for _, rel := range slices.Sorted(maps.Keys(files)) {
+		if slices.ContainsFunc(leaveNeverHere, func(never string) bool { return strings.HasPrefix(rel, never) }) {
+			if m := leaveLabelName.FindString(files[rel]); m != "" {
+				out = append(out, rel+" names the day label's "+m+": an area the card gives nothing (Q94)")
+			}
+		}
 		problems := leaveGoProblems(files[rel], methods)
 		if len(problems) == 0 {
 			continue
@@ -2074,6 +2084,9 @@ func TestLeave00144_EveryLeaveNamingIsOnTheClosedList(t *testing.T) {
 			t.Errorf("ANTI-VACUITY: the scan does not read %s (moved? the closed list is stale)", must)
 		}
 	}
+	if !leaveLabelName.MatchString(goFiles["internal/handler/shifts.go"]) || !leaveLabelName.MatchString(goFiles["internal/handler/shiftspdf.go"]) {
+		t.Error("ANTI-VACUITY: the day label's names match nothing in the panel's Shifts handlers -- the closed areas' label scan reads no shape")
+	}
 	feedBodies := 0
 	for _, src := range migrations {
 		feedBodies += strings.Count(src, "FUNCTION public.punch_feed") + strings.Count(src, "FUNCTION public.holding_feed")
@@ -2084,7 +2097,9 @@ func TestLeave00144_EveryLeaveNamingIsOnTheClosedList(t *testing.T) {
 }
 
 // TestLeave00144_TheAllowListCatchesTheShapesTheCardNames is the mutation set, injected into the real tree's text: the
-// tap handler naming the table, the app activation calling a leave statement, the ledger importing a leave package,
+// day label reaching a closed area without naming leave (the tap handler naming shifts.LabelKind, a /v1 read taking a
+// shifts.GridPerson, a webhook naming shiftLabelWords, the operator importing the shifts domain, the staff app naming
+// shareLabelWords -- Q94's sweep), the tap handler naming the table, the app activation calling a leave statement, the ledger importing a leave package,
 // a /v1 read in staffapi.go naming a leave record's type, the live QR naming the steps, My hours calling the leave
 // domain through its own interface, the app's hours naming a leave statement, a new definer migration
 // naming the table in its body, punch_feed's body naming it, and the allow-list widened into the tap path or the staff app -- each is a
@@ -2113,6 +2128,11 @@ func TestLeave00144_TheAllowListCatchesTheShapesTheCardNames(t *testing.T) {
 		{"My hours calling the leave domain through its own interface", "internal/handler/myhours.go", "\nfunc sneak(l interface{ PersonLeave() }) { l.PersonLeave() }\n", false},
 		{"the app's hours naming a leave statement", "internal/handler/apphours.go", "\nfunc sneak(q interface{ ListLivePersonLeave() }) { q.ListLivePersonLeave() }\n", false},
 		{"a new definer naming the table", "00999_read_leave_from_the_operator.sql", "CREATE FUNCTION public.op_read_leave() RETURNS int LANGUAGE sql AS $$ SELECT count(*)::int FROM public.leave_records $$;\n", true},
+		{"the tap handler naming the day label's kind", "internal/handler/tap.go", "\nvar _ shifts.LabelKind\n", false},
+		{"a /v1 read taking the grid", "internal/handler/api/employees.go", "\nfunc sneak(g shifts.GridPerson) string { return g.Name }\n", false},
+		{"a webhook naming the panel's label words", "internal/webhook/signing.go", "\nvar _ = shiftLabelWords\n", false},
+		{"the operator importing the shifts domain", "internal/handler/operator/apps.go", "\nimport _ \"github.com/atknatk/tappa/internal/domain/shifts\"\n", false},
+		{"the staff app naming the share words", "internal/handler/apptap.go", "\nvar _ = shareLabelWords\n", false},
 		{"punch_feed's body naming the table", feed, "\n-- +goose StatementBegin\nCREATE OR REPLACE FUNCTION public.punch_feed() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM 1 FROM public.leave_steps; RETURN NULL; END $f$;\n-- +goose StatementEnd\n", true},
 	} {
 		t.Run(m.what, func(t *testing.T) {
