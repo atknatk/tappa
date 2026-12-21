@@ -560,6 +560,7 @@ func TestScopeGate_TheHeadOfficeRoutesArePinned(t *testing.T) {
 		"POST /admin/employees/external-ref", "POST /admin/employees/move", "POST /admin/employees/unarchive", "POST /admin/locations/department",
 		"POST /admin/locations/department/delete", "POST /admin/locations/live-qr", "POST /admin/locations/live-qr/revoke",
 		"POST /admin/locations/plaque/mount", "POST /admin/locations/plaque/replace", "POST /admin/locations/plaque/unmount",
+		"POST /admin/leave/decide", // M17-22: a pending record is decided by an owner or head office (Ç4)
 		"POST /admin/locations/venue", "POST /admin/locations/venue/delete", "POST /admin/locations/venue/external-ref",
 		"POST /admin/oauth/authorize", "POST /admin/plaques/encode", "POST /admin/plaques/encode/abort",
 		"POST /admin/plaques/encode/step", "POST /admin/policies/apply", "POST /admin/policies/change",

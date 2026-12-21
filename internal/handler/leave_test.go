@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -125,7 +126,7 @@ func TestLeaveWrite_ThePressesReachTheDomainParsed(t *testing.T) {
 	}
 	f.decided = leave.Decided{Failed: []leave.Failed{{ID: leaveTestRecord, Reason: leave.FailWrittenByYou}}}
 	res := b.do(http.MethodPost, leaveDecideHref, leaveDecideForm())
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "Decided 0 of 1.") || !strings.Contains(res.Body.String(), leaveSentenceWrittenBy) {
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "Decided 0 of 1.") || !strings.Contains(res.Body.String(), html.EscapeString(leaveSentenceWrittenBy)) {
 		t.Errorf("decide: %d %s", res.Code, res.Body.String())
 	}
 	if len(f.ids) != 2 || f.ids[0] != leaveTestRecord || len(f.decides) != 1 || !f.decides[0].Approve {
@@ -158,7 +159,7 @@ func TestLeaveWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := &fakeLeave{}
 			res := leavePanel(t, "owner", leaveHeadScope, false, f).do(http.MethodPost, c.href, c.form)
-			if res.Code != http.StatusBadRequest || f.n() != 0 || !strings.Contains(res.Body.String(), leaveSentenceUnreadable) {
+			if res.Code != http.StatusBadRequest || f.n() != 0 || !strings.Contains(res.Body.String(), html.EscapeString(leaveSentenceUnreadable)) {
 				t.Errorf("answered %d with %d call(s): %s", res.Code, f.n(), res.Body.String())
 			}
 		})
@@ -195,7 +196,7 @@ func TestLeaveWrite_EveryRefusalHasItsStatusAndSentence(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := &fakeLeave{err: c.err}
 			res := leavePanel(t, "owner", leaveHeadScope, false, f).do(http.MethodPost, leaveMarkHref, leaveMarkForm())
-			if res.Code != c.status || !strings.Contains(res.Body.String(), c.sentence) || f.n() != 1 {
+			if res.Code != c.status || !strings.Contains(res.Body.String(), html.EscapeString(c.sentence)) || f.n() != 1 {
 				t.Errorf("answered %d with %d call(s), want %d with %q: %s", res.Code, f.n(), c.status, c.sentence, res.Body.String())
 			}
 		})
@@ -281,7 +282,7 @@ func TestLeaveWrite_ASuspendedBusinessIsRefused(t *testing.T) {
 // TestLeaveWrite_WithoutTheServiceNothingIsWritten: no LeaveWrites option -- 503.
 func TestLeaveWrite_WithoutTheServiceNothingIsWritten(t *testing.T) {
 	res := leavePanel(t, "owner", leaveHeadScope, false, nil).do(http.MethodPost, leaveMarkHref, leaveMarkForm())
-	if res.Code != http.StatusServiceUnavailable || !strings.Contains(res.Body.String(), leaveSentenceUnavailable) {
+	if res.Code != http.StatusServiceUnavailable || !strings.Contains(res.Body.String(), html.EscapeString(leaveSentenceUnavailable)) {
 		t.Errorf("answered %d: %s", res.Code, res.Body.String())
 	}
 }
