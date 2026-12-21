@@ -142,6 +142,12 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       yalnız tam çizilen kişileri verir; okuyucu bir kaydı yalnız bütün günlerinde görünümdeyse çizer (M17-20'nin "bir
                       kaydın görünümü"; görünüm dışı kayıt hiç çizilmez). Hücre önceliği: birimin dilimleri › kişinin etiketi › *"Not
                       planned"*.
+                      Hücre düzenleyicisi ve kapak araması (M17-17) `editor.go`: düzenleyici yalnız ızgaranın çizdiği kişiyi açar
+                      (`ActShiftPlan`'lı birimde; değilse `ErrUnknownPerson`), kilitli haftada yoktur; birimin o haftaki dilimlerini
+                      ve kişinin aynı haftadaki başka birim satırlarını taşır (Q85 (a): tarih, birim adı, saat). Kapak araması
+                      (`ActCoverSearch`, `LimitedFields`) işletmenin bütün kişilerinden yalnız ad, kod ve departman adını döner —
+                      ızgaradakiler ve arşivliler hariç, en çok 20, `LIKE` kaçışlı (`ESCAPE '\'`); kişisel veri tablosunu ve kartı
+                      okumaz. Panel ucu `internal/handler/shiftedit.go` (iki kapsamlı okuma).
 internal/domain/leave/  izin yazma yolu ve okuyucuları (M17-22, ADR 0052 Ç4; 00144): `Mark` / `Confirm` / `Cancel` / `Decide`.
                       Sıra ifşa kuralıdır. Mark: sınır → `Actor.Mark` → izin kilidi (§6) → tip (satırı yoksa preset aynı
                       işlemde yazılır, `settings.go`; kapalı tip kişiden önce 400) → kişi (`ActEmployeeRead` ile okunamayana
@@ -172,6 +178,14 @@ internal/domain/leave/  izin yazma yolu ve okuyucuları (M17-22, ADR 0052 Ç4; 0
                       kapıları (yıllık sayaç takvim yılı başına; retler `RefusalFor`'dan geçer). Grid'in etiketleri (`DayLabels`) ve
                       plan günlüğünün satırları `labels.go`'dadır; ikisi de çağıranın işleminde ve `view.go`'nun tek görünüm tanımıyla
                       okur.
+                      Shifts düzenleyicisinin gün tipleri ve rozetleri `editor.go`'dadır (`EditorLeave` / `DayTypes`; kilitsiz,
+                      tavsiye niteliğinde okuma — etiket kolu kilit altında yeniden sorar): `readFacts` + `gate` + `needOf`'un tek
+                      birleşimi, kapalı her neden `RefusalFor`'dan geçer, şubeden saklanan neden açık çizilir; günün Pazartesi ev
+                      birimi `ActLeaveMark` dışındaysa altı düğme kapalıdır ve hiçbir sayaç okunmaz; hastalık ve doğum rozetleri
+                      yalnız merkezde; görünüm dışı kayıt tiplenmez (etkin sayılmaz, kodu rozetlerin olgularıyla taze işaret gibi
+                      sorulur; başka birimin etiketi *"Day marked"*); haftalık izin tavanı görünüm dışını da sayar (adlandırılmış
+                      bedel). `EditorLeave` birimi ve kişiyi kapılamaz, çağıran kapılar. Kart sayacı bu okuyucu değildir (M17-25'in
+                      kardeş sayacı).
 internal/domain/leaverules/  izin kurallarının saf paketi (M17-21, ADR 0052): kapalı altı kod ve sınıfı (`ClassOf`); hastalık
                       (takvim yılı) ve doğum (dönem, takvim günü; 29 Şubat'ta başlayan dönem 1 Mart'ta yenilenir) kademeleri — her
                       okumada bütün işaretli günlerden türetilir, saklanmaz, görüntü penceresine kırpılmaz; `Blocked` ≠ `NextTier`
@@ -762,7 +776,7 @@ Detay ve token'lar: **skill `tappa-brand`** (UI'a dokunmadan önce oku).
 IBM Plex Mono (veri). İmza motif **mutfak adisyonu (kitchen docket)** — işlem kayıtları
 perforeli fiş kartı, APPROVED/FLAGGED/REJECTED hafif eğik kaşe damgası.
 
-**İK etiketlerinin palet istisnası (M17-16 — ADR 0052 K4, kullanıcı kararı Q86, 2026-12-20).** Shifts sayfası altı gün etiketini açık zemin / koyu yazı rozetiyle çizer — Weekly Off `#F1F5F9`/`#1E293B`, Annual `#D1FAE5`/`#065F46`, Unpaid `#FFE4E6`/`#9F1239`, Day Off `#E0F2FE`/`#075985`, Sick `#FFEDD5`/`#9A3412`, Maternity `#FCE7F3`/`#9D174D` — ve ziyaretçi etiketinin yazısı `#B45309`'dur; bu on üç değer (altı çift ve ziyaretçi yazısı) paletin dışında sayılı bir istisnadır: `tailwind.config.js`'te `colors`'ın dışındaki `hrLabel` bloğunda durur (hiçbir yardımcı sınıf üretmez), yalnız `input.css`'in rozet ve ziyaretçi kuralları okur, yalnız İK şablonlarında kullanılır (bugün `pages/shifts.templ`; yenisi `hrLabelTemplates`'e bilinçli eklenir); her çift WCAG AA'yı (≥ 4,5:1) geçer, ziyaretçi etiketi yalnız paper ve zebra (paper üstünde porcelain/50) zeminde durur (`internal/brand/labels_test.go`). Rozet kelimesini her zaman yazar (renk tek başına anlam taşımaz); çalışılan vardiya, toplamlar, düğmeler ve kilit bandı paletin içindedir. Başka her renk yine önce sorulur.
+**İK etiketlerinin palet istisnası (M17-16 — ADR 0052 K4, kullanıcı kararı Q86, 2026-12-20).** Shifts sayfası altı gün etiketini açık zemin / koyu yazı rozetiyle çizer — Weekly Off `#F1F5F9`/`#1E293B`, Annual `#D1FAE5`/`#065F46`, Unpaid `#FFE4E6`/`#9F1239`, Day Off `#E0F2FE`/`#075985`, Sick `#FFEDD5`/`#9A3412`, Maternity `#FCE7F3`/`#9D174D` — ve ziyaretçi etiketinin yazısı `#B45309`'dur; bu on üç değer (altı çift ve ziyaretçi yazısı) paletin dışında sayılı bir istisnadır: `tailwind.config.js`'te `colors`'ın dışındaki `hrLabel` bloğunda durur (hiçbir yardımcı sınıf üretmez), yalnız `input.css`'in rozet ve ziyaretçi kuralları okur, yalnız İK şablonlarında kullanılır (`hrLabelTemplates`: bugün `pages/shifts.templ` ve `pages/shiftedit.templ`; yenisi bilinçli eklenir); her çift WCAG AA'yı (≥ 4,5:1) geçer, ziyaretçi etiketi yalnız paper ve zebra (paper üstünde porcelain/50) zeminde durur (`internal/brand/labels_test.go`). Rozet kelimesini her zaman yazar (renk tek başına anlam taşımaz); çalışılan vardiya, toplamlar, düğmeler ve kilit bandı paletin içindedir. Başka her renk yine önce sorulur.
 
 Çalışan tap ekranı kutsaldır: **tek ekran, tek buton, sıfır öğrenme**. Onay ekranında
 buton YOK (talep kartı dışında) — "All done — you can close this page." Bir sonraki işlem zaten yeni fiziksel
