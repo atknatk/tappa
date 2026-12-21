@@ -252,9 +252,9 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   M17-19) → M17-24 → M17-25 → M17-26.
   - Cevaplananlar (2026-12-21): Q69, Q70, Q77, Q89 (a), Q90 (b); Q91 usulle uygulandı.
   - Açık:
-    - **Q92** (punch'lı izin günü; M17-21'in sayaçları, M17-22'nin kapı girdisi, M17-25'in sayacı, Faz D'nin uyarısı ve M17-38'in
-      kredisi);
-    - **Q93** (hastalıkta dinlenme günü; M17-21, M17-22).
+    - **Q92** (punch'lı izin günü; M17-21'in sayaçları, M17-22'nin kapı girdisi, M17-17'nin rozetleri, M17-23'ün planlama kapısı,
+      M17-25'in sayacı, Faz D'nin uyarısı ve M17-38'in kredisi);
+    - **Q93** (hastalıkta dinlenme günü; M17-21, M17-22, M17-23'ün LL-14'ü, M17-38).
 
     Q92'nin kritik yolu M17-21'dedir.
 - **Talep kartı sorusu** (açık konu 3, §9) M17-33'ten ve parity yayınından (M17-37) önce cevaplanır.
@@ -4522,6 +4522,24 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
     - Ayarlar tarihsizdir. Bedel: bölen ya da bir tatil değişince kilitli olmayan geçmiş haftaların rakamı da değişir (Shifts'in PA'sı
       bugün, M17-38'in tatil kredisi Faz E'de). Kilitli haftaları Faz D'nin görüntüsü korur (Ç5). Ekran bunu uyarır (M17-24).
 
+11. **Q90 (b)'nin DB kemerleri** (ikinci tur Y2; 00133 ve 00134'ün emsali). Go kapısı (M17-22 seçim 4, 7) birinci katmandır; bu üç kemer
+    onu atlayan bir yazarı yakalar.
+    - Yazarın rolü, kipi ve durumu tetikleyicide **tek ifadeyle** okunur: `admin_users`'ın `role`, `scope_mode`, `status`'u. Okuma kişinin
+      satırı `FOR SHARE` tutulurken yapılır (00133'ün okuması).
+    - Kemerler yalnız `tappa_app` oturumunu bağlar (seçim 7). Ret `23514` (`check_violation`) ve adlandırılmış bir `CONSTRAINT`'tir; ret
+      satırı kimlik taşımaz. Domain retleri kısıt adıyla cümlelere eşler (`leaveRefusal`, M17-50'nin `manualRefusal`'ı emsal).
+    - Kredi veren tipler: `annual`, `sick`, `maternity`, `unpaid`.
+
+    | # | Kemer | Nerede | Kısıt adı | Cümle (M17-22) |
+    |---|---|---|---|---|
+    | 1 | `locations` kipindeki bir yazar kredi veren bir tipte `approved` doğuran bir kayıt yazamaz ve kredi veren bir tipin planlı kaydını `approved`'a geçiremez. `pending` doğuş ve `submitted` geçişi serbesttir. | `leave_records` BEFORE INSERT (doğuş) ve `leave_steps` BEFORE INSERT (`approved` geçişi, kaydın doğuşu `planned`) | `leave_approval_needs_head_office` | *"Head office approves this leave — it was sent for approval."* (Go yolu bu durumu `pending`'e çevirir; cümle yalnız kemer bir atlamayı yakalarsa görünür) |
+    | 2 | Bekleyen bir kaydın kararını (`approved` ya da `rejected`, önceki durum `pending`) yalnız **aktif** bir sahip ya da kipi `all` olan **aktif** bir yönetici yazar. Her karar aktif bir üyelik ister. | `leave_steps` BEFORE INSERT | `leave_decision_needs_head_office`; üyelik için `leave_decision_needs_active_decider` | *"Only head office can decide pending leave."* / *"Your login can't decide leave in this business."* |
+    | 3 | **Dört göz:** bekleyen kaydın yazanı onu karar veremez. Yazan, kaydın doğuşunu (`created_by`) ya da `submitted` geçişini yazan aktördür. **Tek dar istisna:** karar veren bir **sahiptir** ve karar anında başka bir uygun onaylayıcı yoktur. Uygun onaylayıcı, oturum alabilen başka bir sahip (`resolve_admin_owners_by_tenant`, 00081) ya da kipi `all` olan, aktif ve kaydın kişisinin bağlı login'i olmayan başka bir yöneticidir. Küme 00134'teki gibi **sahiplerin kilidinden sonra** okunur: işletmenin aktif sahip satırları `FOR SHARE`, id sırasıyla. İstisna yalnız kaydın kendi işletmesinin bağlamında alınır (`app.tenant_id = NEW.tenant_id`); boş cevap *"başka onaylayıcı yok"* sayılmaz (kapalı başarısız). | `leave_steps` BEFORE INSERT | `leave_decision_four_eyes` | *"You wrote this leave, so someone else decides it."* |
+
+    - İstisnanın damgası (`self_reviewed_own_entry`) domain'in audit satırıdır, kemerin değil (00134'ün notu).
+    - Bağlı yöneticinin kendi satırı kemeri (seçim 6, `leave_not_on_own_row`) bunlardan ayrıdır ve önce koşar.
+    - Sıra 00134'ünkidir: bağ → kip → üyelik → dört göz.
+
 **Kapsam.**
 - **Migration.**
   - Tek dosya, aday `00144_record_leave_in_one_model.sql`; numara açılışta ölçülür.
@@ -4627,8 +4645,23 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
     ve Decide araması, plan günlüğü, kart bölümü, bekleyen blok, grid, Faz D'nin uyarısı.
     1. Kayıt id'siyle ya da kişi ve tarih aralığıyla RLS altında okunur. Sorgu açık `tenant_id` süzgecini taşır (§4.5); birim süzgeci
        taşımaz.
-    2. Kaydın **her günü** için kişinin o günün haftasının Pazartesi'sindeki ev birimi Go'da çözülür: `tenant.Staff.UnitsOn`, M17-08'in
-       tek çözücüsü. Birim satırı olmayan kişi (M17-08 öncesi) profil şubesine düşer; `tenant.PunchTargetAt`'in düşüşü budur.
+    2. Kaydın **her günü** için kişinin o günün haftasının Pazartesi'sindeki ev birimi Go'da çözülür.
+       - **Satırlar bir kez okunur** (ikinci tur D1). Tek kişide `ListPersonUnitAssignmentsUpTo`; çok kişili okuyucuda (grid haftası,
+         plan günlüğü) `ListEmployeeUnitAssignmentsUpTo`. İkisi de `as_of` = kaydın son gününün Pazartesi'si ile, aynı işlemde okunur.
+       - Her Pazartesi bellekte M17-08'in tek kuralıyla çözülür (`tenant.ResolveUnits` → `workweek.Resolve`). Gün başına `UnitsOn`
+         sorgusu yoktur.
+       - **Kişinin ilk satırından önceki günler** (ikinci tur Y1) kişinin **en erken** satırına çözülür: en küçük `effective_from`, sonra
+         en yeni `created_at`, sonra en büyük `id`; Resolve'un sırası. Profil şubesine düşülmez.
+         - Bu gün aralığı gerçek bir aralıktır. 00127, konumu olan her kişiye tek satır yazdı ve satır kişinin satırının oluştuğu haftanın
+           Pazartesi'sinden başlar. O Pazartesi'den önceye yazılan gerçek izin (geriye tarihli Work Hours kaydı) bu kuralla çözülür.
+         - Profil şubesi **bugünün** değeridir. Kişi sonra taşınırsa geçmiş kaydı yeni şubeye açardı; R2-Y1'in sızıntısı budur.
+       - **Hiç satırı olmayan kişi**, yani `/v1`'in yerleştirdiği kişi (`PUT /v1/staff`; `internal/domain/tenant/punchscope.go:76-78`),
+         **kapalı başarısız olur**. Kaydı `locations` kipindeki her yönetici için görünüm dışıdır (aynı 404, listede yok). Sahip ve `all`
+         kipindeki merkez görür, çünkü onların kararı birime bakmaz.
+         - Punch yazmasının profil düşüşünden (`PunchTargetAt`, `punchscope.go:75-89`) bilerek ayrılır. Orada reddetmek bir çıkmaz
+           sokaktı, çünkü punch'ı ancak şube onaylar. İzinde merkez her zaman kayda ulaşır ve kayıt sağlık verisine yakındır.
+         - **Adlandırılmış bedel:** M17-43 `/v1`'in birim yazmasını tarihli atamaya bağlayana dek, `/v1`'in yerleştirdiği kişinin izni
+           yalnız merkezce görülür ve yazılır. Şube yöneticisi o kişiye izin işaretleyemez (403) ve kaydını göremez.
     3. Her günün ev birimi `permission.Decide(actor, ActLeaveRead | ActLeaveMark, …)`'e sorulur. Bütün günler geçerse kayıt **tam
        görünümdedir**; bir gün bile geçmezse görünüm dışıdır.
     4. Görünüm dışındaki kayıt tekil aramada **var olmayan kayıtla aynı 404**'ü alır. Listede hiç görünmez; sayılmaz ve yerine
@@ -4744,6 +4777,22 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
     dışında); bedel M17-08'deki gibi adlandırılır.
   - M17-22'nin kişi okuması kilitsizdir: düz bir SELECT, `FOR …` yok. Ne dokunuşla ne aktivasyonla çekişir; bunu M17-22'nin kabul
     kriteri ölçer.
+- **Q90 (b) kemerleri** (ikinci tur Y2). Her biri Go kapısı atlanarak, doğrudan `tappa_app` INSERT'iyle ölçülür ve kısıt adıyla
+  doğrulanır; her retin pozitif kontrolü var.
+  1. `locations` kipindeki bir yazarın `approved` doğan yıllık, hastalık, doğum ve ücretsiz kaydı ile kredi veren planlı kaydın
+     `approved` geçişi `leave_approval_needs_head_office` alıyor. Aynı yazarın `pending` doğuşu, `submitted` geçişi ve `approved` doğan
+     Weekly Off'u kabul ediliyor.
+  2. `locations` kipindeki yöneticinin bekleyen bir kayda `approved` ve `rejected`'ı `leave_decision_needs_head_office` alıyor.
+     Pasifleştirilmiş bir merkez yöneticisi `leave_decision_needs_active_decider` alıyor. Aktif sahip ve `all` kipindeki yönetici kabul
+     ediliyor.
+  3. Dört göz:
+     - kaydı yazan merkez yöneticisinin kararı `leave_decision_four_eyes` alıyor;
+     - başka bir merkez yöneticisi kabul ediliyor;
+     - tek onaylayıcı sahip kendi kaydına karar verebiliyor;
+     - ikinci bir aktif sahip ya da `all` kipli yönetici varken veremiyor;
+     - kaydın kişisinin bağlı login'i kümeye sayılmıyor;
+     - eşzamanlılık: bir sahip kararı ile bir yöneticinin `all`'a genişletilmesi, sahiplerin kilidinde sıraya giriyor ve ikinci commit
+       ilkini görüyor (00134'ün testi emsal).
 - **Şablon CHECK'i:** `sick`, `maternity`, `annual` ve `unpaid` `off_code`'lu dilim 23514 alıyor; `weekly_off` ve `day_off` kabul
   ediliyor. Bekçi, karşılamayan bir satırla Up'ı 55000 ile reddediyor. Down CHECK'i düşürüyor.
 
@@ -4805,7 +4854,13 @@ sunucu aynı kuralı iki kez yazmıştı (HR-REF §3.2.3'ün notu, §3.4/3); Tap
      - **Q92 (a) ise:** `Punched` içindeki bir izin günü hiçbir sayaca girmez. Hak ve kademe tüketmez, sonraki günlerin kademesini de
        itmez. Kayıt canlı kalır ve günlerde *"punched"* işareti taşır.
      - **Q92 (b) ise:** `Punched` yok sayılır ve gün her sayaçta sayılır (kaynağın davranışı, HR-REF §3.2.3'ün notu).
-     - Planlama tarafında `Punched` hep boştur: plan kilidi açık haftalar gelecektedir.
+     - **Kümenin kapsamı** (ikinci tur O1): kişinin **sayılan dönemin tamamındaki** punch'lı günleri. Yıllık ve hastalık için takvim
+       yılı, doğum için dönem. Yalnız yazılan haftanın günleri değildir.
+       - **İki bağlamda da aynıdır:** planlama (Shifts rozeti, LL-12'nin yıllık planlama sınırı; M17-17, M17-23) ve gerçek taraf (kart
+         sayacı, Work Hours; M17-22, M17-25, M17-35).
+       - Gerekçe: yıllık sayaç tektir (seçim 5). Geçmiş bir haftanın onaylanmamış planlı etiketi de punch'lı olabilir. Bağlamlardan biri
+         onu düşüp öteki düşmeseydi iki ekran iki sayı gösterirdi.
+       - Okuma M17-22'nin `read.go`'sundadır: kişi × dönem, `transactions_tenant_employee_occurred_idx`.
      - Fonksiyon imzası iki seçenekte aynıdır (`Punched` parametresi var). Değişen yalnız gövde ve tablo testinin beklenen
        değerleridir.
 3. **Kademeler türetilir, saklanmaz** (HR-REF §3.2.3, §3.4/2–4; LL-03, LL-09, LL-10).
@@ -4822,11 +4877,19 @@ sunucu aynı kuralı iki kez yazmıştı (HR-REF §3.2.3'ün notu, §3.4/3); Tap
      gün (varsayılan 36) yarım ücretli, kalanı `none`. Her 1 Ocak'ta sıfırlanır, hastalık sürse de (LL-01, LL-02, LL-04).
    - **Q93'e bağlı: hastalığın içindeki dinlenme günü.**
      - **Q93 (a) ise:** işaretlenen her gün sayılır (gün kümesi modeli). Kaynağın davranışı budur ve LL-01…11 bu varsayımla yazılmıştır.
-     - **Q93 (b) ise:** kişinin o gün planlı vardiyası olmayan bir hastalık günü kademe sayımına girmez. Kayıt canlı kalır; gün
-       *"rest day"* işaretiyle çizilir.
-       - Sayaç üçüncü bir girdi alır: planlı günlerin kümesi.
-       - LL vakaları değişmez, çünkü vakaların planı yoktur ve plansız gün (b)'de sayılmazdı. Vakalar bu yüzden *"her gün planlı"* kabulüyle
-         koşar. (b) için ayrı vakalar eklenir: planlı Cumartesi sayılır, plansız Pazar sayılmaz.
+     - **Q93 (b) ise:** bir hastalık günü kademe ancak kişinin o gün **planlı bir vardiyası** varsa sayar. Yoksa saymaz; kayıt canlı
+       kalır ve gün *"rest day"* işaretiyle çizilir. *"Planlı"*, Q93'ün (b) metnindeki tanımdır (ikinci tur O2):
+       - etiketin kendi birimi için etiket yazılmadan **hemen önceki** plan: etiket kolu o birimin dilimlerini siler, silinenler etiketin
+         `shift_log` ebeveyninin `removed` çocuklarıdır (`plan_entry_id` üzerinden);
+       - öteki birimler için o günün canlı dilimleri;
+       - Work Hours kökenli kayıtta her birimin o günkü canlı dilimleri.
+       - Sayaç üçüncü bir girdi alır: kişinin sayılan dönemdeki planlı günlerinin kümesi. Okuyucu M17-22'nin `read.go`'sundadır.
+       - LL-01…11 (b)'de *"her gün planlı"* kabulüyle koşar; bu kabulle beklenen değerleri değişmez. (b) için ayrı vakalar eklenir:
+         - dilimi etiketle silinmiş gün sayılır;
+         - başka birimde canlı dilimi olan gün sayılır;
+         - hiç planı olmayan Pazar sayılmaz;
+         - Weekly Off'un yerine yazılmış hastalık günü sayılmaz;
+         - başka birimdeki dilim sonradan silinince gün düşer ve sonraki günler bir kademe geri kayar.
    - **Doğum: dönem.**
      - Bir dönemi o dönemin ilk işaretli günü açar.
      - Tam ücretli kademe günlerle değil, **takvim günleriyle** ölçülür: ilk günden başlayarak `full` takvim günü (varsayılan 98). Yalnız
@@ -4954,7 +5017,7 @@ sunucu aynı kuralı iki kez yazmıştı (HR-REF §3.2.3'ün notu, §3.4/3); Tap
 
 ## M17-22 — İzin yazma yolu
 
-- **Bağımlılık:** M17-20 (şema), M17-21 (kurallar), M17-04 (kapsam kapısı ve görünüm), M17-08 (`UnitsOn`), M17-49 (bağlı yönetici),
+- **Bağımlılık:** M17-20 (şema), M17-21 (kurallar), M17-04 (kapsam kapısı ve görünüm), M17-08 (`ListPersonUnitAssignmentsUpTo`, `ResolveUnits`), M17-49 (bağlı yönetici),
   Q90 (b) (doğuş durumu; cevaplandı 2026-12-21). **Q92'ye bağlı** (seçim 8) ve **Q93'e bağlı** (seçim 9): ikisi de kapının girdisidir,
   kural M17-21'dedir.
 - **Kırmızı çizgi:** §4.3 (izin kaydı append-only; `transactions`'a yazılmaz ve dokunulmaz), §4.5 (kapsam sorgunun içinde), §4.6
@@ -4976,7 +5039,8 @@ ve kapılarını paylaşır.
    - `Cancel`: planlı, bekleyen ya da onaylı kaydın iptali. Kaynağın *"Remove"*'udur.
    - Düzenleme yoktur: iptal + yeni kayıt (M17-20 seçim 2).
    - **Kayıt araması tektir** (`lookup`; Confirm, Cancel ve Decide kullanır). Kayıt id ile RLS altında, kilitsiz okunur. Sonra M17-20'nin
-     *"bir kaydın görünümü"* tanımı uygulanır: her günün Pazartesi ev birimi `UnitsOn` ile çözülür ve `Decide`'a sorulur. Var olmayan ve
+     *"bir kaydın görünümü"* tanımı uygulanır: kişinin birim satırları bir kez okunur, her günün Pazartesi ev birimi bellekte çözülür ve
+     `Decide`'a sorulur. Var olmayan ve
      görünüm dışı kayıt aynı 404'ü alır (üçüncü göz Y1).
 2. **`Mark`'ın sırası bir ifşa kuralıdır** (M17-14'ün kuralı: kişiyi bilmeyi gerektirmeyen ret önce).
    1. **Sınır:** kod kapalı altıdan biri; tarihler geçerli ve `isfinite`; aralık ≤ 366 gün. Dışı 400.
@@ -5020,9 +5084,11 @@ ve kapılarını paylaşır.
       - Okuma dokunuşun kişi kilidini **almaz**. Kontrol ile commit arasına bir dokunuş girebilir; bu Q70'in durumudur (seçim 8) ve
         kayıt yine yazılır (§4.6).
    8. **Çakışma:** kişinin aralıkla örtüşen herhangi bir canlı kaydı varsa 409 (HR-REF §3.2.4 madde 8). Planlı etiket de canlı kayıttır.
-      - Cümle örtüşen kaydı tipiyle adlandırır: *"This day already has {label}: confirm or remove it first."*
-      - Bu serbesttir, çünkü örtüşen kayıt aynı günlerdedir ve adım 5 o günleri okuyanın görünümünde istemiştir (M17-20'nin log
-        kuralı). Cümle loglanmaz.
+      - **Cümle örtüşen kaydı tipiyle yalnız o kayıt okuyanın görünümündeyse adlandırır** (ikinci tur D2):
+        *"This day already has {label}: confirm or remove it first."*
+      - Değilse tipsiz bir cümle döner: *"This day already has leave recorded: it has to be removed first."*
+      - Adım 5 yalnız **yeni** kaydın günlerini görünümde ister. Örtüşen kayıt bir aralık olabilir (Work Hours kökenli) ve öteki günleri
+        okuyanın görünümü dışında kalabilir. Görünüm, M17-20'nin tanımıyla örtüşen kaydın bütün günlerine bakar. Cümle loglanmaz.
    9. **Kapılar** (M17-21 `Gate`, `Actual` bağlamı): istihdam tipi, haftalık izin üst sınırı, yıllık tek sayaç, hastalık ve doğum limiti
       (gerçek taraf: bekleyen + onaylı), ücretsiz iznin açılma koşulu. `Punched` kümesi Q92'ye göre (M17-21 seçim 2). Ret 400'dür;
       cümleler kaynağın anlamını kendi sözcüklerimizle söyler, kaynak metni kopyalanmaz.
@@ -5065,6 +5131,10 @@ ve kapılarını paylaşır.
      *Yazan*, kaydın doğuşunu ya da `submitted` geçişini yazan aktördür.
      - İşletmede ona karar verebilecek başka bir sahip ya da kipi `all` olan yönetici yoksa sahip `self_reviewed_own_entry` damgasıyla
        karar verir.
+     - **DB kemerleri** (M17-20 seçim 11): `leave_decision_needs_head_office`, `leave_decision_needs_active_decider`,
+       `leave_decision_four_eyes`; Go'nun `Mark`'ı için `leave_approval_needs_head_office`. `leaveRefusal` kısıt adını sentinel'e
+       (`written_by_you`, …) ve kemer tablosundaki cümleye eşler. Go kapısı doğru çalıştığında kemer hiç ateşlenmez; kabul kriterleri onu
+       Go'yu atlayarak ölçer.
      - **Kuralın ısırdığı yer** (üçüncü göz D1). Şubenin yazdığı bekleyen kayıtta kural zaten matristen gelir: şube yöneticisinin
        `ActLeaveDecide`'ı yoktur. Kural, bekleyen kaydı **merkezin ya da sahibin** yazdığı yerde iş görür. Bu, tipin `requires_approval`'ı
        açıkken olur (M17-24 ekranı açar): o zaman yazan merkez yöneticisi kendi kaydını onaylayamaz, dört göz gerekir.
@@ -5090,12 +5160,13 @@ ve kapılarını paylaşır.
    - İzin kaydı da kalır, ta ki bir yönetici izni iptal edene ya da punch'ı düzeltene dek.
    - **Q92'ye bağlı:** punch'lı izin gününün hak ve kademe tüketip tüketmediği (M17-21 seçim 2) ve kredi verip vermediği (M17-38). Bu
      kart iki seçeneğin ikisinde de aynı kalır, çünkü sayaçları M17-21'den okur. Değişen tek şey kapıların `Punched` girdisidir: (a)'da
-     kapı okumaya kişinin aralıktaki sayılabilir punch günlerini ekler, (b)'de eklemez. Kabul kriterlerinde *"Q92'ye bağlı"* satırı
+     kapı okumaya kişinin **sayılan dönemin tamamındaki** (yıl ya da doğum dönemi) sayılabilir punch günlerini ekler, (b)'de eklemez. Kabul kriterlerinde *"Q92'ye bağlı"* satırı
      vardır.
    - Work Hours grid'inde punch izni geçer ve gün bir inceleme uyarısı taşır (M17-27, M17-34; Faz D devir notu).
    - Bir DB testi, izinli güne gelen dokunuşun izin kilidi tutulurken beklemeden commit ettiğini ölçer.
 9. **Hastalığın içindeki dinlenme günü: Q93'e bağlı.** Kural M17-21'dedir (seçim 4). Bu kart (b) seçilirse kapıya planlı günlerin
-   kümesini verir (kişinin `planned_shifts` satırları, bütün birimler); (a)'da vermez. Kaynak bu durumu açık bir politika sorusu olarak
+   kümesini verir; (a)'da vermez. Küme Q93 (b)'nin tanımıdır: etiketin birimi için etiket ebeveyninin `removed` çocukları, öteki birimler
+   için canlı `planned_shifts` satırları, Work Hours kökenli kayıtta bütün birimlerin canlı satırları. Kaynak bu durumu açık bir politika sorusu olarak
    bırakır (HR-REF §3.2.3) ve Q70'in cevabı onu kapsamadı.
 10. **Kilit sırası.** M17-31 gelince sıra birim kilidi → `'shift-plan:'` → `'leave:'`'tir. Faz C'de birim kilidi yoktur.
     - Birden çok kişiye yazan işlemler (toplu karar; M17-15'in kopyala ve şablonu) önce bütün `'shift-plan:'` anahtarlarını, sonra bütün
@@ -5152,14 +5223,22 @@ ve kapılarını paylaşır.
   - yıllık kapı kaydın gününü ikinci kez saymıyor, hastalık limiti onu yeni gün sayıyor;
   - arşivli kişi 409.
 - **Görünüm** (üçüncü göz Y1). Transferden sonra yeni şubenin yöneticisi kişinin eski şubedeki hastalık kaydını Cancel'da, Confirm'da ve
-  okuyucularda göremiyor (404 ve yok); eski şubenin yöneticisi o kaydı görüyor. Birim satırı olmayan kişide görünüm profil şubesine
-  düşüyor.
+  okuyucularda göremiyor (404 ve yok); eski şubenin yöneticisi o kaydı görüyor.
+- **Görünüm, ilk satırdan önce** (ikinci tur Y1).
+  - Kurulum: kişinin ilk satırı X'te ve bir Pazartesi'den başlıyor; o Pazartesi'den önceki bir güne merkez bir hastalık kaydı yazıyor;
+    sonra panel kişiyi Y'ye taşıyor.
+  - Beklenen: Y'nin yöneticisi kaydı Cancel'da 404 ve okuyucularda yok olarak görüyor; X'in yöneticisi görüyor.
+  - Pozitif kontrol: aynı kurulumda tanım profil şubesine düşseydi Y görürdü; test o ikizi bir sahte çözücüyle koşar ve kırmızı görür.
+- **Satırsız kişi.** `/v1`'in yerleştirdiği, hiç birim satırı olmayan kişinin kaydı şube yöneticisine 404 ve listede yok; merkez ve sahip
+  görüyor. Şube yöneticisinin `Mark`'ı 403.
+- **Tek okuma.** Bir kaydın görünümü kişinin satırlarını tek sorguyla okuyor. Test: aralıklı bir kayıt için sorgu sayacı 1.
 - **Punch** (üçüncü göz O4, O2).
   - Günün `ok`, bekleyen `flag`, onaylı `flag` ve manuel satırı 409 veriyor.
   - Reddedilmiş `flag`, `reject`, `ignored` ve `practice` vermiyor.
   - `business_day_start`'ı önceki takvim gününde olan gece çıkışı o güne sayılıyor; NULL'lı satır işletme dilimindeki takvim gününe.
   - 409'un gövdesi, punch okuyanın kapsamında, kapsam dışında ya da holding eş mekânında olduğunda bayt bayt aynı.
-- **Çakışma.** Planlı etiketle, bekleyen ve onaylı kayıtla 409, cümle örtüşen etiketi adlandırıyor. Reddedilmiş ve iptal edilmiş kayıtla
+- **Çakışma.** Planlı etiketle, bekleyen ve onaylı kayıtla 409. Cümle örtüşen kaydı yalnız görünümdeyse adlandırıyor; günlerinin biri
+  okuyanın görünümü dışında kalan bir aralık kaydında tipsiz cümle dönüyor (ikinci tur D2). Reddedilmiş ve iptal edilmiş kayıtla
   kabul.
 - **Kapılar.** Her istihdam tipi; haftalık üst sınır (başka birimin Weekly Off'u sayılıyor); yıllık tek sayaç (planlı etiket sayılıyor);
   hastalık limiti (bekleyen + onaylı; planlı sayılmıyor); geriye tarihli gün (LL-09'un sunucu karşılığı); ücretsiz iznin iki koşulu.
@@ -5203,6 +5282,7 @@ ve kapılarını paylaşır.
 ## M17-23 — Roster ↔ izin bağlantısı (tek model)
 
 - **Bağımlılık:** M17-14 (replace-day), M17-16 (grid, `shifts.Labels`), M17-20, M17-21, M17-22 (okuyucular, kapılar, kilit).
+  **Q92'ye bağlı:** planlama kapısının `Punched` girdisi (adım 10). **Q93'e bağlı:** LL-14'ün hastalık limiti, planlı günler kümesiyle.
 - **Kırmızı çizgi:** §4.3 deseni (izin kaydı ve `shift_log` append-only), §4.5, §7 (plan günlüğünde izin tipi).
 - **Araç:** — · **Mercek: iki**
 - **Commit:** `feat(shifts): write day labels as planned leave`
@@ -5239,8 +5319,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
    - Kişinin seçilen bir gününde **başka bir birimin** planlı etiketi varsa etiket kolu 409 alır. Cümle Q85 (a) ile o birimi, tarihi ve
      etiketi adlandırır: *"{date} already has {label} at {unit}."* (üçüncü göz D2: *"day off"* yalnız bir etiketin adıdır, bütün
      etiketlerin değil).
-     - Etiketi adlandırmak serbesttir: adım 7 kişiyi o günler için okuyanın tam görünümünde istemiştir, yani örtüşen kayıt görünümdedir
-       (M17-20'nin log kuralı). Cümle loglanmaz.
+     - Etiket yalnız örtüşen kayıt okuyanın görünümündeyse adlandırılır; değilse *"{date} is already marked at {unit}."* (M17-22'nin
+       çakışma kuralı, ikinci tur D2). Başka birimin planlı etiketi tek günlüktür ve adım 7 o günü görünümde istediği için pratikte hep
+       adlandırılır. Kural yine tek yerde yazılır. Cümle loglanmaz.
    - O günde Work Hours kökenli bir kayıt varsa etiket kolu 409 alır: *"This day already has leave recorded in Work Hours."*
    - Dilim kolu hiçbir etiketle çakışmaz. Başka birimin etiketi ya da gerçek izin günü dilim yazmayı engellemez (SH-16 ve kaynağın plan
      modeli). Bedel: onaylı izinli bir güne planlanmış dilim grid'de çizilir. Work Hours'ta ise punch izni geçer (Q70, M17-34).
@@ -5269,7 +5350,11 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
        - hastalık ve doğum limiti, planlı + bekleyen + onaylı (LL-14 (a), (b)). Dinlenme ve ücretsiz etiketlerde limit okunmaz
          (LL-14 (c)).
 
-       Punch kontrolü yoktur: plan kilidi açık hafta bugünden sonradır ve dokunuş henüz olamaz.
+       Günün punch kontrolü (409) yoktur: plan kilidi açık hafta bugünden sonradır ve dokunuş henüz olamaz.
+
+       **Q92'ye bağlı:** (a) ise planlama kapısının sayaçları da kişinin sayılan dönemdeki `Punched` kümesini okur (M17-21 seçim 2;
+       ikinci tur O1). Geçmiş bir haftanın punch'lı planlı etiketi yıllık tek sayaçta iki bağlamda da aynı biçimde düşer. (b) ise
+       okumaz. Kabul kriteri: (a)'da punch'lı geçmiş bir yıllık etiket LL-12'nin sınırını bir gün genişletiyor; (b)'de genişletmiyor.
    11. Dilim kolunda çapraz birim çakışması (M17-14 aynen).
    12. **Yazma.** `shift_log` ebeveyni (`replace_days`), kaldırılan dilimlerin `removed` çocukları, yeni planlı kayıtlar
        (`plan_entry_id` = ebeveyn, birim = isteğin birimi), iptallerin `cancelled` geçişleri (`plan_entry_id` = ebeveyn) ve
@@ -5322,6 +5407,8 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
    - **M17-17** (üçüncü göz Y2b):
      - Gün tipi düğmeleri `leaverules.Gate`'i `Planning` bağlamında çağırır. Yıllık rozeti tek sayacı gösterir; ipucu *"planned or
        used"*. Hastalık ve doğum rozetlerinin değeri bu kartın okuyucusundan gelir.
+     - **Q92'ye bağlı:** (a) ise rozetler `Punched` kümesiyle hesaplanır (yukarıdaki 10. adım); rozet ile kart sayacı (M17-25) aynı
+       sayıyı gösterir. Kabul kriteri bu eşitliktir.
      - *"Also scheduled at other branches"* bloğu (Q85 (a)) başka birimin etiketini yalnız kayıt okuyanın görünümündeyse tipiyle çizer;
        değilse tipsiz *"Day marked at {unit}"*. Düzenlenen kişi bir kapak kişisiyse (ev şubesi görünüm dışında) bütün etiketleri tipsizdir.
      - Kabul kriteri: kapak kişisinin ev şubesindeki hastalık etiketi blokta tipsiz; aynı kişi için merkez tipi görüyor.
@@ -5686,6 +5773,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >     Kapsam **Q89 (a)**'dır (kullanıcı kararı, 2026-12-21): kişi istihdamdayken haftanın her ücretli tatili bir izin günü düşürür; aynı
 >     gün izinliyse bir kez.
 >   - Kesinti `min(…, yükümlülük)` ile sınırlıdır (HR-REF §3.2.7). Bölen `hr_settings.leave_divisor`'dır.
+>   - **Q93'e bağlı:** hastalığın yarım ücretli ve `none` kademeleri M17-21'in `Usage`'ından gelir; (b) seçilirse planlı günler kümesiyle.
 >   - **Q92'ye bağlı** (Q70'in kredi yarısı): punch'lı onaylı izin günü (a) ise kredi vermez ve yalnız çalışılan saat sayılır; (b) ise
 >     hem kredi verir hem çalışılan saat sayılır. Punch kümesi M17-27'nin sayılabilir kümesidir. Kart iki seçeneğin OT vakasını yazar;
 >     cevap gelince biri silinir.
@@ -5839,8 +5927,8 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 30 | Q89 | **Tatil kredisinin kapsamı** (Faz C planı, 2026-12-21; Q69 (a)'nın alt sorusu). (a) kişi istihdamdayken haftanın her `paid` tatili bir izin günü düşürür; aynı gün izinliyse bir kez sayılır — **öneri**; (b) yalnız Pazartesi–Cumartesi tatilleri; (c) yalnız kişinin o gün planlı vardiyası varken | açık konu 6 | **cevaplandı (2026-12-21, kullanıcı): (a)** — M17-38; M17-24 ayarın metnini (a) ile yazar |
 | 31 | Q90 | **Şube yöneticisinin işaretlediği izin merkezin onayını bekler mi** (Faz C planı, 2026-12-21). (a) belgenin kuralı: tip başına `requires_approval`, altı tipin ön ayarı onaysız — her kayıt `approved` doğar; (b) şube yöneticisinin kredi veren tiplerdeki (`annual`, `sick`, `maternity`, `unpaid`) gerçek izni ve planlı etiket onayı `pending` doğar, merkez karar verir; dinlenme tipleri ve planlı etiketler etkilenmez; kaydı yazan karar veremez (Q83'ün istisnasıyla) — **öneri** (Ç2/Q66'nın deseni; matrisin `leave.decide`'ına anlam verir). Bedel (b): merkezin iş yükü; onaylanana dek kredi yok | Ç1, Ç2, Ç4 | **cevaplandı (2026-12-21, kullanıcı): (b)** — M17-22 (`BirthStatus`, seçim 7), M17-25 (bekleyen blok) |
 | 32 | Q91 | Faz C'nin CLAUDE.md satırları (Faz C planı, 2026-12-21): §3'e `internal/domain/leaverules/` ve `internal/domain/leave/`; §7'ye *"ret gerekçesi ve kişinin izin tipi loglanmaz; audit yalnız kimlik ve geçişi taşır"*; §6'nın tenant kapsamsız tablo listesi değişmez. Öneri: metin kart commit'inde önerilir, kullanıcı onaylar, ayrı `docs(claude)` commit'iyle yazılır (Q88 emsali) | K6 · §5.2 | **öneri uygulandı (2026-12-21, orkestratör; usul sorusu — Q88 emsali)** — M17-26 |
-| 33 | Q92 | **Punch'lı izin günü neyi sayar** (Q70'in kredi yarısı; üçüncü göz, 2026-12-21). Q70 punch'ın izni grid'de geçtiğini ve iki kaydın kaldığını söyledi; günün kredisi ve hakkı açık. (a) **öneri:** izin kredi vermez ve hak tüketmez; yalnız çalışılan saat sayılır; izin kaydı yönetici izni iptal edene ya da punch'ı düzeltene dek uyarıyla kalır. (b) ikisi de sayılır: izin kredisi + çalışılan saat, hak tüketilir | açık konu 7 · Ç4 | açık — **M17-21** (sayaçların `Punched` girdisi; kritik yol), M17-22 (kapı girdisi), M17-25 (kart sayacı), M17-27/M17-34 (uyarı), M17-38 (kredi) |
-| 34 | Q93 | **Hastalığın içindeki dinlenme günü** (Q70'in ikinci yarısı; kaynakta açık politika sorusu, HR-REF §3.2.3). (a) **öneri:** işaretlenen her hastalık günü kademe sayar (gün kümesi modeli, kaynağın davranışı; panel tek gün yazar, dinlenme günü ancak işaretlenirse sayılır); (b) kişinin o gün planlı vardiyası olmayan hastalık günü kademe saymaz | açık konu 7 | açık — **M17-21** (hastalık kademesi), M17-22 (kapı girdisi) |
+| 33 | Q92 | **Punch'lı izin günü neyi sayar** (Q70'in kredi yarısı; üçüncü göz, 2026-12-21). Q70 punch'ın izni grid'de geçtiğini ve iki kaydın kaldığını söyledi; günün kredisi ve hakkı açık. (a) **öneri:** izin kredi vermez ve hak tüketmez; yalnız çalışılan saat sayılır; izin kaydı yönetici izni iptal edene ya da punch'ı düzeltene dek uyarıyla kalır. (b) ikisi de sayılır: izin kredisi + çalışılan saat, hak tüketilir | açık konu 7 · Ç4 | açık — **M17-21** (sayaçların `Punched` girdisi, sayılan dönemin tamamı; kritik yol), M17-22 (kapı girdisi), M17-17 (rozetler), M17-23 (planlama kapısı, LL-12), M17-25 (kart sayacı), M17-27/M17-34 (uyarı), M17-38 (kredi) |
+| 34 | Q93 | **Hastalığın içindeki dinlenme günü** (Q70'in ikinci yarısı; kaynakta açık politika sorusu, HR-REF §3.2.3). (a) **öneri:** işaretlenen her hastalık günü kademe sayar (gün kümesi modeli, kaynağın davranışı; panel tek gün yazar, dinlenme günü ancak işaretlenirse sayılır). (b) bir hastalık günü kademe ancak kişinin o gün planlı bir vardiyası varsa sayar; yoksa saymaz, kayıt yine kalır ve gün "dinlenme günü" işaretiyle görünür. "Planlı" üç kaynaktan okunur: (1) hastalık etiketini Shifts'te yazan birim için, etiket yazılmadan hemen önceki plan — etiket o birimin o günkü vardiyalarını siler ve silinen vardiyalar plan günlüğünde etiketin kaydına bağlı "kaldırıldı" satırları olarak kalır; (2) kişinin başka birimlerdeki o günkü güncel vardiyaları; (3) hastalık Work Hours'tan girildiyse (plana dokunmaz) bütün birimlerdeki o günkü güncel vardiyalar. Uygulanabilir, ama bedelleri var: iki zaman tabanı karışır (etiketin birimi yazıldığı ana, öteki birimler okunduğu ana bakar), bu yüzden başka bir birimde sonradan eklenen ya da silinen bir vardiya geçmiş bir hastalık gününün sayılıp sayılmadığını ve sonraki günlerin ücret kademesini geriye dönük değiştirir; Weekly Off'un yerine yazılan hastalık günü sayılmaz; ve Shifts'i hiç kullanmayan bir işletmede hiçbir hastalık günü kademe saymaz, yani hastalık limiti fiilen işlemez. | açık konu 7 | açık — **M17-21** (hastalık kademesi), M17-22 (kapı girdisi), M17-23 (LL-14), M17-38 (kredi kademeleri) |
 
 Kullanıcı ayrıca şunları onayladı (2026-12-09; ADR 0052 *Kabul notu*): kapsam ve kip yönetimi yalnız sahibin; geç kayıt
 sayacı (*"kilitten sonra N kayıt geldi"*, her hafta kilitlenebilir). Sahip istisnası #24'tedir.
