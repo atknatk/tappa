@@ -626,9 +626,15 @@ func TestLeaveCard_ThroughTheCardPage(t *testing.T) {
 		f := section()
 		w := newCardWorldWith(t, "owner", cardAllScope, nil, LeaveScreens(f))
 		out := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
-		for _, s := range []string{`id="card-annual"`, `action="` + employeeCardAnnualHref + "?", `action="` + employeeCardAnnualDeleteHref + "?", ">20 / 22<"} {
+		for _, s := range []string{`id="card-annual"`, ">20 / 22<"} {
 			if !strings.Contains(out, s) {
 				t.Errorf("the card page lacks %q", s)
+			}
+		}
+		// The action is the href itself, or the href and the form binding when the world binds one (components.Bound).
+		for _, href := range []string{employeeCardAnnualHref, employeeCardAnnualDeleteHref} {
+			if !strings.Contains(out, `action="`+href+`"`) && !strings.Contains(out, `action="`+href+`?`) {
+				t.Errorf("the card page has no form posting to %s", href)
 			}
 		}
 		if f.reads != 1 {

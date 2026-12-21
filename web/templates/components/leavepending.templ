@@ -4,6 +4,8 @@ package components
 // drawn only while leave waits (or a decision just answered) -- a business with nothing pending gets the page it had.
 // One form, no script: the selected rows' ids, the pressed button's decision, and a rejection's reason.
 type LeavePendingView struct {
+	// Shown draws the block; the zero view is no block at all.
+	Shown  bool
 	Action string
 	Rows   []LeavePendingRow
 	// More says the list is cut ("Showing the first 100 of 130."), "" otherwise.

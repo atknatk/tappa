@@ -201,7 +201,10 @@ func (a *AdminAuth) renderReview(w http.ResponseWriter, r *http.Request, status 
 	}
 	v.ZoneLabel = zone.String()
 	// M17-25: head office's pending leave block -- nil (the page as it was) when nothing waits.
-	v.LeavePending = a.leavePendingBlock(r, decided, zone)
+	if p := a.leavePendingBlock(r, decided, zone); p != nil {
+		p.Shown = true
+		v.LeavePending = *p
+	}
 	// THE FOCUS LINKS KEEP THE PAGE'S KEYSET POSITION, so choosing a record on page three
 	// reloads page three rather than the first. The position is re-encoded from the parsed
 	// cursor, never echoed from the address: half a position or a malformed one is dropped

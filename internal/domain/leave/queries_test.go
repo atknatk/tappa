@@ -72,7 +72,8 @@ func leaveNamedUpdate(name, stmt string) bool {
 	if name != "DeleteAnnualEntitlement" {
 		return false
 	}
-	body := strings.Join(strings.Fields(stmt), " ")
+	// The statement follows its header's sqlc command word (":one"), which is not part of the SQL.
+	body := strings.TrimPrefix(strings.Join(strings.Fields(stmt), " "), ":one ")
 	return strings.HasPrefix(body, "UPDATE annual_leave_entitlements SET deleted_by = @deleted_by WHERE ") &&
 		strings.Count(strings.ToUpper(body), "UPDATE") == 1 && !strings.Contains(strings.ToUpper(body), "DELETE ") &&
 		!strings.Contains(body, "leave_records") && !strings.Contains(body, "leave_steps")

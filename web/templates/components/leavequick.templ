@@ -101,8 +101,7 @@ templ LeaveQuick(v LeaveQuickView) {
 							<span class={ "shift-badge", leaveBadgeClass(b.Code) }>{ b.Word }</span>
 							if b.Count != "" {
 								<span class={ "shift-count", templ.KV("shift-count--amber", b.CountTone == "amber"), templ.KV("shift-count--red", b.CountTone == "red") } title={ b.CountHint }>
-									{ b.Count }
-									<span class="sr-only">{ " (" + b.CountHint + ")" }</span>
+									{ b.Count }<span class="sr-only">{ " (" + b.CountHint + ")" }</span>
 								</span>
 							}
 						</button>
