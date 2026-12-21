@@ -4575,7 +4575,8 @@ vardiya günlüğü.
 >
 > **M17-15'ten devir, kapandı.** (1) **Kopya süresi:** iki büyüklük testi (`TestCopyWeekDB_ThreeHundredPeople` 60 sn,
 > `TestBulkDB_ThreeHundredPeopleWithTheLeaveHalf` 120 sn) sınırı CI'da tutar ve ölçülen süreyi CI işinin özetine yazar
-> (`GITHUB_STEP_SUMMARY`; geçen paket CI'da log basmaz). Rakam bu commit'in koşusunun *check* özetindedir. (2) **Demo seed:**
+> (`GITHUB_STEP_SUMMARY`; geçen paket CI'da log basmaz). Kopya süresi: 300 kişi, CI sınırı 120 sn içinde geçti (run 50910752751
+> deneme 2); kesin rakam o koşunun Summary sekmesinde, iki `M17-15 size` satırı. (2) **Demo seed:**
 > `make seed-shifts` (`internal/domain/shifts/planseed_db_test.go`, `planseed` etiketi): KF St Julians'ın aktif kadrosu bu haftadan
 > sonraki üç hafta için planlanır — ilk hafta replace-day, ondan şablon, ikinci hafta **kopya** (süresi basılır), üçüncü hafta
 > şablondan; hepsi sahip olarak, planın kendi yazmalarıyla. Yalnız dev veritabanı (`TAPPA_ENV=dev`, loopback DSN, dev seed); dolu bir
@@ -4602,7 +4603,7 @@ vardiya günlüğü.
 > 6. Faz A'nın kişisel veri kapısı (M16-61, Q13) ve binary geri alma ön koşulu (00136) aynen geçerlidir.
 >
 > **CLAUDE.md önerisi (kullanıcı onayı bekler; yazılmadı).** §2'nin komut listesine, `make restore-check` satırından sonra:
-> *"`make seed-shifts   # KF St Julians'ın üç haftalık planı (yalnız dev; planın kendi yazmalarıyla, sahip olarak)`"*.
+> *"`make seed-shifts   # KF St Julians'ın sonraki üç haftalık planı (yalnız dev, make seed'den sonra; planın kendi yazmalarıyla, sahip olarak)`"*.
 
 # Faz C — İzin (kart listesi; ayrıntı faz başında)
 

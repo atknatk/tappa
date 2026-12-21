@@ -6917,8 +6917,8 @@ koşusundan sonra 00144'ün DO bloğu elle yeniden koşulur.
 > yukarıdaki *"M17-11 — Faz A"* bölümündedir ve aynen geçerlidir; bu bölüm yalnız Faz B'nin üç dosyasını ekler.
 
 **Faz B yalnız genişletir.** Üç dosya on tablo doğurur (dört plan, altı izin), fonksiyonlarının hepsi yeni addır (`CREATE FUNCTION`,
-`OR REPLACE` yok), tetikleyicileri yalnız kendi tablolarındadır ve tek `ALTER`'ı 00142'nin `shift_template_slots`'unadır (00144'ün
-dinlenme etiketi CHECK'i). Var olan hiçbir tabloya sütun, varsayılan, tetikleyici ya da yetki eklenmez veya geri alınmaz. Taramanın
+`OR REPLACE` yok), tetikleyicileri yalnız kendi tablolarındadır ve var olan bir tabloya tek `ALTER`'ı 00142'nin `shift_template_slots`'unadır (00144'ün
+dinlenme etiketi CHECK'i). Faz B'den önce var olan hiçbir tabloya sütun, varsayılan, tetikleyici ya da yetki eklenmez veya geri alınmaz. Taramanın
 komutu (salt okuma): Up bölümlerinde `ALTER TABLE|CREATE TRIGGER|CREATE OR REPLACE FUNCTION|GRANT … ON` satırları on tablonun adı dışında
 boş döner.
 
