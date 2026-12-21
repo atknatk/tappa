@@ -1842,10 +1842,19 @@ func TestLeave00144_EveryLeaveReadIsLiveAndUnlimited(t *testing.T) {
 
 // leavePlaces is the ALLOW-LIST over the product's Go (TestPersonalDetails_EveryNamingIsOnTheClosedList's form, by file):
 // the files that may name leave_records or leave_steps, a sqlc statement that does, a leave domain package or a leave
-// record's Go type -- each with why. Anything else is red. Empty at M17-20: no product code reads leave yet (venue.go's
-// two RESTRICT key names, leave_records_location_fk and leave_records_department_fk, are constraint names, not the
-// table); M17-22 (the leave domain) writes its files here.
-var leavePlaces = map[string]string{}
+// record's Go type -- each with why. Anything else is red. venue.go's two RESTRICT key names (leave_records_location_fk,
+// leave_records_department_fk) are constraint names, not the table, and need no place.
+var leavePlaces = map[string]string{
+	// M17-22: leave's one write path and its reads (internal/domain/leave), each file by what it names.
+	"internal/domain/leave/leave.go":    "the four writes: GetLeaveRecord, InsertLeaveRecord, InsertLeaveStep; imports leaverules",
+	"internal/domain/leave/decide.go":   "Decide's step (InsertLeaveStep); imports leaverules",
+	"internal/domain/leave/read.go":     "a person's live leave (ListLivePersonLeave); imports leaverules",
+	"internal/domain/leave/view.go":     "the people's live leave in a view (ListLivePeopleLeave); imports leaverules",
+	"internal/domain/leave/birth.go":    "a birth's rules; imports leaverules",
+	"internal/domain/leave/settings.go": "the types and HR settings preset; imports leaverules",
+	"internal/handler/leave.go":         "the panel's leave handler: imports internal/domain/leave and leaverules",
+	"cmd/tappa/main.go":                 "wiring: constructs internal/domain/leave",
+}
 
 // leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --
 // an op_* or holding_* definer, the feed's triggers (punch_feed, holding_feed), a resolver -- naming them is red.
