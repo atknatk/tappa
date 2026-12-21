@@ -23,7 +23,6 @@ import (
 	"github.com/atknatk/tappa/internal/domain/leaverules"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
-	"github.com/atknatk/tappa/internal/store"
 )
 
 // PendingRecord is one record waiting for head office.
