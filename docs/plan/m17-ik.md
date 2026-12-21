@@ -4011,7 +4011,7 @@ yeniden girmekle anlamca aynı olmalıdır (HR-REF §2.10, §2.12/6).
 > 7. **Tembel ebeveyn.** Ebeveyn ilk yazılan grupta doğar; hiçbir gün yazılmazsa (hepsi `skip`) ebeveyn yoktur, sayfa *"No shifts
 >    touched."* der.
 > 8. **Kişi kontrolleri** (yok, arşivli, istihdam dışı) ret değil `skipped`'dir ve `ActEmployeeRead` sorulmaz. **Adlandırılmış bedel:**
->    kapak kişisi kapsam dışındayken arşivli olduğu `skipped` sayısından çıkarılabilir; kart sayıyı istediği için kabul edildi.
+>    kapak kişisi kapsam dışındayken arşivli olduğu ya da istihdamı bittiği `skipped` sayısından çıkarılabilir; kart sayıyı istediği için kabul edildi.
 > 9. **Şablon kaydı ve silmesi** tek `audit_log` satırı yazar (`shift_template.saved` / `.deleted`); `detail` kimlikleri ve dilim
 >    sayısını taşır, **adı taşımaz** (yöneticinin serbest metni). Kopya ve uygulama audit yazmaz: kayıtları `shift_log`'dur.
 > 10. **Arayüz.** Sayfa betiksizdir: araçlar `<details>` menüsü ve formdur, cevap sonuç sayfasıdır (`AdminShiftsBulk`); çatışma sayfası aynı
@@ -4029,16 +4029,18 @@ yeniden girmekle anlamca aynı olmalıdır (HR-REF §2.10, §2.12/6).
 > 14. **Kilit sırası kabul testi** (M17-23 devri madde 11; `internal/domain/leave/bulk_lock_db_test.go`, gerçek Postgres, `-race`).
 >     (a) Deterministik: başka bir işlem büyük uuid'li kişinin `'shift-plan:'` anahtarını tutarken kopya bekler; beklerken `pg_locks`
 >     kopyanın küçük uuid'in `'shift-plan:'` anahtarını tuttuğunu ve **hiçbir** `'leave:'` anahtarını tutmadığını gösterir. (b) Kopya ve
->     replace-day aynı kişiler üstünde eşzamanlı (8 tur). (c) Kopya ve çok kişili `Decide`, ID'ler ters uuid sırasında (8 tur). Üçünde de
->     ikisi biter, 40P01 yok, yarım durum yok (her kişinin hedef günü tek yazarın içeriğidir; karar iki kaydı da onaylar).
+>     replace-day aynı kişiler üstünde eşzamanlı (8 tur). (c) Kopya ve çok kişili `Decide`, ID'ler ters uuid sırasında (8 tur); çok
+>     kişili `Decide`, tek kişilik `Confirm`'u kapsar (`Confirm` yalnız bir `'leave:'` anahtarı alır, döngü kuramaz). Üçünde de ikisi
+>     biter, 40P01 yok, yarım durum yok (her kişinin hedef günü tek yazarın içeriğidir; karar iki kaydı da onaylar).
 > 15. **Haftalık kotayı işlemin önceki grupları görür.** Gruplar kişinin günlerinde ilk görünüş sırasıyla yazılır (`groupsOf`); kapı
 >     aynı işlemde okur. `TestBulkDB_TheWeeklyCapSeesTheTransactionsEarlierGroups`: hedefte kota dolu (Salı, Çarşamba Weekly Off),
 >     overwrite önce Salı'nın dilimini yazar (Salı'nın etiketi biter), sonraki Weekly Off grubu (Çarşamba, Cumartesi) kotaya sığar.
 > 16. **Kilit tablosu sınırı (adlandırılmış).** N kişilik bir kopya ya da uygulama tek işlemde 2N advisory kilidi tutar
 >     (`'shift-plan:'` + `'leave:'`) ve birkaç ilişki kilidi. Paylaşılan kilit tablosu `max_locks_per_transaction ×
 >     (max_connections + max_prepared_transactions)` yuvadır (varsayılan 64 × 100 = 6400); tek işlem ortalamayı aşabilir, tablo
->     dolarsa 53200 (*out of shared memory*) ve **bütün yazma düşer** — yarım durum yoktur. Kişi başına üst sınır konmadı: birimin
->     kadrosu sınırdır ve 300 kişi 600 kilittir. Bir birim binlerce kişiye çıkarsa sınır (ya da parçalı yazma) yeniden açılır.
+>     dolarsa 53200 (*out of shared memory*) ve **bütün yazma düşer** — yarım durum yoktur. Kilit tablosu paylaşılır; dolduğunda
+>     eşzamanlı başka işlemler de 53200 alabilir. Kişi başına üst sınır konmadı: birimin kadrosu sınırdır ve 300 kişi 600 kilittir.
+>     Bir birim binlerce kişiye çıkarsa sınır (ya da parçalı yazma) yeniden açılır.
 > 17. **Adlandırılmış bedeller.** (a) `heldDays`, kapak kişisinin **bu birimdeki** canlı planlı etiketini çatışma olarak adlandırır,
 >     tipsiz: çatışma sayfası şubeye kişinin adını ve tarihi verir, tipini vermez. Şube o etiketi grid'de görmüyorsa günün birimin
 >     planında bir şey taşıdığını öğrenir. M17-23 bedel (e)'nin uzantısıdır (etiketin sahibi birimdir; overwrite onu dilim kolunun
@@ -4479,7 +4481,7 @@ vardiya günlüğü.
 >     okunmadan önce 2^18 ile sınırlıdır (`TestParseFace_BoundsTheCharactersACmapMaps`). Yazı tipleri bugün yalnız gömülü dosyalardır.
 > 15. **Yazı tipleri bir kez ayrıştırılır.** `NewAdminAuth` dört yüzü bir kez ayrıştırır ve dışa aktarıma enjekte eder; `pdf.Face`
 >     salt okunurdur, her dosya kendi `Document`'ına kaydeder.
-> 16. **Paylaşım varyantının etiket adları (bekleyen ürün sorusu).** *"Share with team"* dosyası Sick ve Maternity'yi adıyla basar
+> 16. **Paylaşım varyantının etiket adları (bekleyen ürün sorusu, Q94).** *"Share with team"* dosyası Sick ve Maternity'yi adıyla basar
 >     (GDPR md. 9 verisi, dağıtılan dosyada). Koordinatörün önerisi (b): yalnız paylaşım varyantında ikisi nötr *"Leave"*. Karar
 >     gelene dek (a) korunur; etiket sözcükleri varyantın kendi tablosudur (`scheduleVariant.labels`), değişiklik tek satırdır.
 > 17. **Devirler.**
@@ -4488,6 +4490,8 @@ vardiya günlüğü.
 >       (madde 8) kişi PDF'inde de geçerlidir.
 >     - **M17-19'a:** gerçek görüntüleyicilerde (Preview, Acrobat, pdf.js) açılış ve Maltaca metin seçimi; telefonda araç çubuğunun
 >       *Export PDF* menüsüyle elle denetimi.
+> 18. **Adlandırılmış bedel — `post` tablosu.** Alt küme `post`'u değişmeden taşır (madde 13); iki ailenin `post`'u sürüm 2'dir ve
+>     glif adlarını taşır: her PDF'e yaklaşık 19 KB glif adı ekler. İleride `post` 3.0'a (glif adsız) indirilebilir.
 
 ## M17-19 — Faz B kapanışı
 
@@ -4930,7 +4934,7 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
     | Operatör (`op_*`), holding (`holding_*`), `/v1` (sandbox dahil), akış, tap yolu | hiçbir şeyi. Tablolar bu yolların sorgularında geçmez; kapalı liste taraması `TestPersonalDetails_EveryNamingIsOnTheClosedList`'in biçimidir. `/v1`'in izni Faz F'dedir (M17-45) | M17-20: tarama, pozitif kontrollü |
     | Ops insan rolleri (`tappa_readonly`, `tappa_readwrite`) | hiçbir şeyi. `leave_records` ve `leave_steps`'ten aynı migration'da geri alınırlar: ADR 0051'in her rolü ayrı sınayan `DO` bloğu, 00123'ün biçimi, rol üyeliği üzerinden de. `scoped-access.sql`'e kalıcı istisna o daldadır; değişiklik ve üretim ölçümü kullanıcıdadır (M17-05, Q84 emsali). `shift_template_slots` geri alınmaz, çünkü daralan CHECK'ten sonra sağlık verisine yakın tip taşımaz; kapalı küme bir gün genişlerse geri alma aynı commit'te gelir. Bedel: ops bir izin sorununu panelden okur | M17-20: iki tablo, iki rol, üyelik üzerinden |
     | Çalışanın kendisi | M17'de yüzey yok (Q72) | — |
-    | Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adını yalnız görünümdeki kayıtta; gerekçeyi asla. Görünüm dışı kayıt hiç basılmaz (M17-18: `DayLabels` onu döndürmez) | M17-18: `TestShiftsPDF_TheCellsAreTheGrids` (etiket yalnız ızgaranın çizdiği yerde) |
+    | Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adını yalnız görünümdeki kayıtta; gerekçeyi asla. Görünüm dışı kayıt hiç basılmaz (M17-18: `DayLabels` onu döndürmez) | M17-23: `TestPlanDB_ARecordOutOfViewIsNotDrawn` (görünüm dışı kayıt `DayLabels`'tan dönmez; M17-18'in PDF'i ızgaranın okuyucusunu kullanır) |
 
   - **Log kuralı** (CLAUDE.md §7'ye; Q91 usulle uygulandı: metin kart commit'inde önerilir, ayrı `docs(claude)` commit'iyle yazılır).
     - Ret gerekçesi hiçbir log'a, hata mesajına ve `audit_log` `detail`'ine girmez.
@@ -6246,10 +6250,22 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >   döndürmez (yalnız kod), M17-35 okuyucuyu genişletir ya da kendi okumasını yazar.
 > - `EditorLeave`'e `Unit` dolu çağrı birimin okuyucunun olduğunu **denetlemez**; çağıran önce karar verir (Shifts'te `ActShiftPlan`).
 >   Gün modalı da birimi ve kişiyi önce kendi kapsamıyla kapılar.
+> - **D4.** Bir test `QuickLeave`'in `Actual` tarafını okuduğunu sabitler: ör. punch'lı bir günde bütün düğmeler `ReasonPunched` ile
+>   kapalıdır (`Planning` tarafını okuyan bir bileşen o günü açık çizerdi).
 
 > **Devir notu (2026-12-21, M17-22'den) — M17-35.** Gün modalının hızlı izin bileşeni ve izin düğmeleri M17-22'nin kapattığı biti yeniden
 > açmaz: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13). Şubeye bakan çağıran tek gün gönderir; aralık yalnız merkez kapsamlı ya da sonraki
 > çağıranlardan alınır (M17-22 kart düzeltmesi madde 14).
+
+> **M17-18'den devir notu (2026-12-21; M17-18 kart düzeltmesi madde 17) — M17-36.**
+> - **Önce taşıma.** M17-36'nın kendi işinden önce tablo düzeni `internal/pdf`'e taşınır; ilk commit salt taşımadır ve çıktının
+>   sha256'sı bir testte sabitlenir (taşıma baytı değiştirmez):
+>   - `internal/pdf/fonts`: `Load` / `Register` (`Faces`, `Fonts`) — bugün `loadScheduleFaces` / `scheduleFonts`;
+>   - `internal/pdf/table.go`: `Wrap`, `Fit`, `DrawRow`, `DrawGrid`, `Paginate`, `Sum` ve bir `TableStyle` (dolgu, satır adımı, taban
+>     çizgisi, çizgi) — bugün `wrapText`, `fitRow`, `drawRow`, `sumLengths` ve `schedulePDF`'in gövdesi.
+> - Palet ve plana özgü parçalar (başlık, gün başlığı, hücre, varyant, ad kısaltma) handler'da kalır.
+> - Logo/görsel desteği ayrı bir commit'tir.
+> - Latin dışı adların `.notdef` bedeli (M17-18 kart düzeltmesi madde 8) kişi PDF'inde de geçerlidir.
 
 # Faz E — Fazla mesai (kart listesi; ayrıntı faz başında)
 

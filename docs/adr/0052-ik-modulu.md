@@ -1588,6 +1588,7 @@ düzeltmesi M17-15 kartının sonundadır (madde 1–20).
    alır, her biri kişi uuid'inin bayt sırasıyla. replace-day bunun tek kişilik hâlidir; M17-22'nin yazarları (`Decide` dahil) yalnız
    `'leave:'` alır, aynı sırayla. Hiçbir iki yazar döngüde beklemez (`bulk_lock_db_test.go`: `pg_locks` ölçümü ve iki eşzamanlılık
    testi). N kişilik yazma 2N advisory kilidi tutar; kilit tablosu dolarsa 53200 ve bütün yazma düşer (kart madde 16).
+   Kilit tablosu paylaşılır; dolduğunda eşzamanlı başka işlemler de 53200 alabilir.
 2. **Etiketler yalnız tam görünümde kopyalanır.** Kaynağın etiketi yalnız kişinin ev birimi `ActLeaveMark` kapsamındaysa okunur
    (`leave.FullView`); değilse sayısız sabit cümle (*"Day labels are copied only for people whose home is in your branches."*).
    Şablon yalnız Weekly Off ve Day Off'u saklar; atlananlar sayılır, ama yalnız tam görünümdeki kişilerinkiler.
