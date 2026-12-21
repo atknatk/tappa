@@ -339,15 +339,21 @@ func TestViewDB(t *testing.T) {
 	t.Run("after a transfer the new branch does not see the old branch's record", func(t *testing.T) {
 		w := newLeaveWorld(t)
 		old := w.record(rec{person: w.employee, code: "sick", from: w.day(0), to: w.day(0), born: "approved"})
+		label := w.planned(w.employee, "weekly_off", w.day(1), w.owner)
 		w.unit(w.employee, w.venueB, w.base.AddDays(7))
 		wantIs(t, w.svc.Cancel(ctx, w.as(w.branchB), old), ErrUnknownRecord, "branch B cancels A's old record")
+		_, err := w.svc.Confirm(ctx, w.as(w.branchB), label)
+		wantIs(t, err, ErrUnknownRecord, "branch B confirms A's old label")
+		if _, err := w.svc.Confirm(ctx, w.as(w.branchA), label); err != nil {
+			t.Errorf("CONTROL: branch A confirms its own week's label: %v", err)
+		}
 		got, err := w.svc.PersonLeave(ctx, w.as(w.branchB), w.employee, workweek.Range{From: w.day(0), Through: w.day(14)})
 		if err != nil || len(got) != 0 {
 			t.Errorf("branch B's reader: %v, %v; want nothing", got, err)
 		}
 		got, err = w.svc.PersonLeave(ctx, w.as(w.branchA), w.employee, workweek.Range{From: w.day(0), Through: w.day(14)})
-		if err != nil || len(got) != 1 {
-			t.Errorf("branch A's reader: %v, %v; want the record", got, err)
+		if err != nil || len(got) != 2 {
+			t.Errorf("branch A's reader: %v, %v; want the record and the confirmed label", got, err)
 		}
 	})
 
@@ -422,20 +428,100 @@ func TestViewDB(t *testing.T) {
 		if n := counter.n(); n != 1 {
 			t.Errorf("a grid week read the unit rows %d times, want 1", n)
 		}
+		// The lookup (view.go) reads them once too: a Confirm and a Cancel each read the rows one time.
+		label := w.planned(w.employee, "weekly_off", w.day(21), w.owner)
+		counter.reset()
+		if _, err := w.svc.Confirm(ctx, w.as(w.branchA), label); err != nil {
+			t.Fatal(err)
+		}
+		if n := counter.n(); n != 1 {
+			t.Errorf("a Confirm read the unit rows %d times, want 1", n)
+		}
+		counter.reset()
+		if err := w.svc.Cancel(ctx, w.as(w.branchA), label); err != nil {
+			t.Fatal(err)
+		}
+		if n := counter.n(); n != 1 {
+			t.Errorf("a Cancel read the unit rows %d times, want 1", n)
+		}
 	})
 }
 
-// unitReads counts the statements that read employee_unit_assignments.
+// TestOtherApproverDB (third eye Y2, round 2): the four-eyes exception's Go half, measured alone -- 00144's belt reads
+// the same set again, and failureOf maps its refusal to the same class, so through Decide the belt masks this one.
+func TestOtherApproverDB(t *testing.T) {
+	ctx := context.Background()
+	ask := func(t *testing.T, w *leaveWorld, decider, person uuid.UUID) bool {
+		t.Helper()
+		var got bool
+		if err := w.data.WithTenant(ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			var err error
+			got, err = otherApprover(ctx, tx, store.New(tx), w.tenant, decider, person)
+			return err
+		}); err != nil {
+			t.Fatalf("otherApprover: %v", err)
+		}
+		return got
+	}
+
+	t.Run("a head-office manager is another approver; the person's own linked login is not", func(t *testing.T) {
+		w := newLeaveWorld(t)
+		if !ask(t, w, w.owner, w.employee) {
+			t.Error("the owner's other approver: a head-office manager is not counted")
+		}
+		w.link(w.employee, w.head)
+		if ask(t, w, w.owner, w.employee) {
+			t.Error("the person's own linked head-office login is counted as another approver")
+		}
+	})
+
+	t.Run("the owner alone: branch managers are not approvers", func(t *testing.T) {
+		w := newLeaveWorldWith(t, false)
+		if ask(t, w, w.owner, w.employee) {
+			t.Error("the lone owner has another approver (two branch managers exist)")
+		}
+	})
+
+	t.Run("the owner's own entry with another approver is refused before the belt", func(t *testing.T) {
+		w := newLeaveWorld(t)
+		id := w.record(rec{person: w.employee, code: "sick", from: w.day(0), to: w.day(0), born: "pending", by: w.owner})
+		steps := unitReads{match: "INSERT INTO leave_steps"}
+		w.svc.wrap = steps.wrap
+		defer func() { w.svc.wrap = nil }()
+		got, err := w.svc.Decide(ctx, w.as(w.owner), DecideCmd{IDs: []uuid.UUID{id}, Approve: true})
+		if err != nil || len(got.Succeeded) != 0 || len(got.Failed) != 1 || got.Failed[0].Reason != FailWrittenByYou {
+			t.Fatalf("the owner's own entry: %+v, %v; want written_by_you", got, err)
+		}
+		if n := steps.n(); n != 0 {
+			t.Errorf("the step INSERT ran %d time(s): the refusal was the belt's, not the Go gate's", n)
+		}
+		// CONTROL: the counter sees the INSERT -- the head-office manager decides the same record.
+		got, err = w.svc.Decide(ctx, w.as(w.head), DecideCmd{IDs: []uuid.UUID{id}, Approve: true})
+		if err != nil || len(got.Succeeded) != 1 {
+			t.Fatalf("CONTROL: head office decides: %+v, %v", got, err)
+		}
+		if n := steps.n(); n != 1 {
+			t.Errorf("CONTROL: the step INSERT counted %d time(s), want 1", n)
+		}
+	})
+}
+
+// unitReads counts the statements that read employee_unit_assignments -- or, with match set, that carry match.
 type unitReads struct {
 	mu    sync.Mutex
 	count int
+	match string
 }
 
 func (u *unitReads) wrap(inner store.DBTX) store.DBTX { return countingDBTX{inner: inner, u: u} }
 func (u *unitReads) n() int                           { u.mu.Lock(); defer u.mu.Unlock(); return u.count }
 func (u *unitReads) reset()                           { u.mu.Lock(); defer u.mu.Unlock(); u.count = 0 }
 func (u *unitReads) see(sql string) {
-	if strings.Contains(sql, "employee_unit_assignments") {
+	match := u.match
+	if match == "" {
+		match = "employee_unit_assignments"
+	}
+	if strings.Contains(sql, match) {
 		u.mu.Lock()
 		u.count++
 		u.mu.Unlock()
@@ -547,7 +633,7 @@ func TestConcurrencyDB(t *testing.T) {
 func TestLocksDB(t *testing.T) {
 	w := newLeaveWorld(t)
 	ctx := context.Background()
-	w.mustMark(w.owner, w.employee, "weekly_off", w.day(0))
+	marked := w.mustMark(w.owner, w.employee, "weekly_off", w.day(0))
 
 	// An open leave write of the person: the leave lock and the belt's FOR SHARE of the person row, uncommitted --
 	// as tappa_app (the belts are its), on a connection of its own.
@@ -598,6 +684,14 @@ func TestLocksDB(t *testing.T) {
 		}
 		if s := w.trailDetails()[ActionMarked]; len(s) != 1 {
 			t.Errorf("the leave trail moved: %v", s)
+		}
+		// The committed punch changed no leave row: the record is as it was born, with no step (append-only; Q70 is
+		// the punch's, the record stays and M17-27 counts the day).
+		if s := w.state(marked.RecordID); s != stateApproved {
+			t.Errorf("the record under the punch is %q, want approved", s)
+		}
+		if n := w.stepCount(marked.RecordID); n != 0 {
+			t.Errorf("the record under the punch has %d step(s), want none", n)
 		}
 	})
 

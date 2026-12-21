@@ -285,11 +285,29 @@ func (w *leaveWorld) record(r rec) uuid.UUID {
 // planned writes a roster label of person on d at venue A, from a plan entry written by by.
 func (w *leaveWorld) planned(person uuid.UUID, code string, d workweek.Date, by uuid.UUID) uuid.UUID {
 	w.t.Helper()
+	return w.plannedAt(person, code, d, by, w.venueA)
+}
+
+// plannedAt is planned at venue.
+func (w *leaveWorld) plannedAt(person uuid.UUID, code string, d workweek.Date, by, venue uuid.UUID) uuid.UUID {
+	w.t.Helper()
 	entry := w.returning(`INSERT INTO shift_log (tenant_id, kind, location_id, department_id, created_by) VALUES ($1, 'replace_days', $2, NULL, $3) RETURNING id`,
-		w.tenant, w.venueA, by)
+		w.tenant, venue, by)
 	return w.returning(`INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, location_id, plan_entry_id, created_by)
 	                    VALUES ($1, $2, $3, $4, $4, 'planned', 'shift_plan', $5, $6, $7) RETURNING id`,
-		w.tenant, person, code, pgDay(d), w.venueA, entry, by)
+		w.tenant, person, code, pgDay(d), venue, entry, by)
+}
+
+// stepCount is the record's transitions.
+func (w *leaveWorld) stepCount(record uuid.UUID) int {
+	w.t.Helper()
+	var n int
+	if err := w.ownerTx(false, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM leave_steps WHERE tenant_id = $1 AND record_id = $2`, w.tenant, record).Scan(&n)
+	}); err != nil {
+		w.t.Fatalf("count the steps: %v", err)
+	}
+	return n
 }
 
 // step writes a transition through the owner connection.

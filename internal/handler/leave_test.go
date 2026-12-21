@@ -134,6 +134,15 @@ func TestLeaveWrite_ThePressesReachTheDomainParsed(t *testing.T) {
 	}
 }
 
+// TestLeaveWrite_OneDayReachesTheDomain (M17-22 round 2): a through equal to from is the one day, and reaches it.
+func TestLeaveWrite_OneDayReachesTheDomain(t *testing.T) {
+	f := &fakeLeave{}
+	form := url.Values{"employee": {leaveTestPerson.String()}, "code": {"sick"}, "from": {"2027-03-01"}, "through": {"2027-03-01"}}
+	if res := leavePanel(t, "owner", leaveHeadScope, false, f).do(http.MethodPost, leaveMarkHref, form); res.Code != http.StatusOK || f.n() != 1 {
+		t.Errorf("answered %d with %d call(s)", res.Code, f.n())
+	}
+}
+
 // TestLeaveWrite_TheBoundaryIsAnsweredBeforeTheDomain: a malformed press is 400 and never reaches the domain.
 func TestLeaveWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 	ids := func(n int) []string {
@@ -150,6 +159,10 @@ func TestLeaveWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 	}{
 		{"mark: an unknown code", leaveMarkHref, url.Values{"employee": {leaveTestPerson.String()}, "code": {"holiday"}, "from": {"2027-03-01"}}},
 		{"mark: 367 days", leaveMarkHref, url.Values{"employee": {leaveTestPerson.String()}, "code": {"sick"}, "from": {"2027-01-01"}, "through": {"2028-01-02"}}},
+		// The panel sends one day (M17-22 round 2): a range the domain would take is refused at the door.
+		{"mark: two days", leaveMarkHref, url.Values{"employee": {leaveTestPerson.String()}, "code": {"sick"}, "from": {"2027-03-01"}, "through": {"2027-03-02"}}},
+		{"mark: a repeated from", leaveMarkHref, url.Values{"employee": {leaveTestPerson.String()}, "code": {"sick"}, "from": {"2027-03-01", "2027-03-02"}}},
+		{"mark: a repeated through", leaveMarkHref, url.Values{"employee": {leaveTestPerson.String()}, "code": {"sick"}, "from": {"2027-03-01"}, "through": {"2027-03-01", "2027-03-02"}}},
 		{"confirm: no id", leaveConfirmHref, url.Values{}},
 		{"cancel: a bad id", leaveCancelHref, url.Values{"record": {"nope"}}},
 		{"decide: a repeated id", leaveDecideHref, url.Values{"record": {leaveTestRecord.String(), leaveTestRecord.String()}, "decision": {"approve"}}},
@@ -185,6 +198,7 @@ func TestLeaveWrite_EveryRefusalHasItsStatusAndSentence(t *testing.T) {
 		{"overlap, wrapped", fmt.Errorf("x: %w", &leave.OverlapError{Code: leaverules.WeeklyOff}), http.StatusConflict, "This day already has Weekly Off: confirm or remove it first."},
 		{"overlap typeless", leave.ErrOverlap, http.StatusConflict, leaveSentenceOverlap},
 		{"gate", &leave.GateError{Reason: leaverules.ReasonSickLimit}, http.StatusBadRequest, "These days go past the sick leave limit."},
+		{"gate withheld", fmt.Errorf("x: %w", leave.ErrGateWithheld), http.StatusBadRequest, leaveSentenceWithheld},
 		{"unknown record", leave.ErrUnknownRecord, http.StatusNotFound, leaveSentenceNoRecord},
 		{"not planned", leave.ErrNotPlanned, http.StatusConflict, leaveSentenceNotPlanned},
 		{"not live", leave.ErrNotLive, http.StatusConflict, leaveSentenceNotLive},
@@ -204,29 +218,6 @@ func TestLeaveWrite_EveryRefusalHasItsStatusAndSentence(t *testing.T) {
 	for r := leaverules.ReasonWeekLocked; r <= leaverules.ReasonMaternityLimit; r++ {
 		if leaveGateSentences[r] == "" {
 			t.Errorf("the gate's reason %s has no sentence", r)
-		}
-	}
-}
-
-// TestLeaveWrite_ThePunchRefusalIsTheSameBytes (step 7, third eye O2): the domain's one answer for a punch in the
-// reader's scope, out of it, or at a holding partner's venue is ErrPunchesOnDay -- the query reads every venue and the
-// answer carries no venue, time or count -- and the panel's body for it is the same bytes, however it is wrapped.
-func TestLeaveWrite_ThePunchRefusalIsTheSameBytes(t *testing.T) {
-	var bodies []string
-	for _, err := range []error{
-		leave.ErrPunchesOnDay,
-		fmt.Errorf("leave: %w", leave.ErrPunchesOnDay),
-		fmt.Errorf("leave: at a partner venue: %w", leave.ErrPunchesOnDay),
-	} {
-		res := leavePanel(t, "manager", leaveBranchScope, false, &fakeLeave{err: err}).do(http.MethodPost, leaveMarkHref, leaveMarkForm())
-		if res.Code != http.StatusConflict {
-			t.Fatalf("answered %d", res.Code)
-		}
-		bodies = append(bodies, res.Body.String())
-	}
-	for i := 1; i < len(bodies); i++ {
-		if bodies[i] != bodies[0] {
-			t.Errorf("body %d differs:\n%s\n%s", i, bodies[0], bodies[i])
 		}
 	}
 }

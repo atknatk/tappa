@@ -281,12 +281,14 @@ func TestMarkDB_Gates(t *testing.T) {
 		}
 	})
 
-	t.Run("the weekly-off cap counts every weekly off of the week", func(t *testing.T) {
+	t.Run("the weekly-off cap counts every weekly off of the week, in every unit", func(t *testing.T) {
 		w := newLeaveWorld(t)
-		// One the plan gave at venue A (pending counts on the actual side, planned does not -- so it is confirmed
-		// pending), one marked in Work Hours.
-		w.record(rec{person: w.employee, code: "weekly_off", from: w.day(0), to: w.day(0), born: "approved"})
-		w.record(rec{person: w.employee, code: "weekly_off", from: w.day(1), to: w.day(1), born: "pending", by: w.branchA})
+		// The person's home unit is venue A. One weekly off the plan gave at venue B -- another unit, where the person
+		// was planned as a visitor -- confirmed to pending (pending counts on the actual side, planned does not), and
+		// one marked in Work Hours, approved.
+		visit := w.plannedAt(w.employee, "weekly_off", w.day(0), w.owner, w.venueB)
+		w.step(visit, "submitted", w.owner)
+		w.record(rec{person: w.employee, code: "weekly_off", from: w.day(1), to: w.day(1), born: "approved"})
 		_, err := w.mark(w.owner, w.employee, "weekly_off", w.day(2), w.day(2))
 		if got := gateOf(err); got != leaverules.ReasonWeeklyOffCap {
 			t.Errorf("a third weekly off: %v, want the cap", err)
@@ -349,6 +351,114 @@ func TestMarkDB_Gates(t *testing.T) {
 		_, err := w.mark(w.owner, w.employee, "sick", w.day(3), w.day(3))
 		if got := gateOf(err); got != leaverules.ReasonSickLimit {
 			t.Errorf("a backdated sick day before the full one: %v, want the sick limit (LL-09)", err)
+		}
+	})
+}
+
+// TestMarkDB_PunchesAfterThePersonAndTheView (third eye Y1, round 2): the punch 409 (step 7) and the overlap (step 8)
+// come after the person (step 4) and the days' view (step 5). Moving them earlier leaves every other test green; these
+// two go red -- a punch and a live record on the day of a person the marker may not read would answer 409, and a punch
+// on a readable person's out-of-view day would answer 409 instead of 403.
+func TestMarkDB_PunchesAfterThePersonAndTheView(t *testing.T) {
+	w := newLeaveWorld(t)
+
+	t.Run("an out-of-scope profile with a punch and a live record is the uniform 404", func(t *testing.T) {
+		atB := uuid.New()
+		w.person(atB, &w.venueB, "active", "full_time", nil)
+		w.unit(atB, w.venueB, w.base.AddDays(-7*60))
+		w.punch(punchRow{person: atB, venue: w.venueB, at: w.at(w.day(0)), verdict: "ok"})
+		w.record(rec{person: atB, code: "weekly_off", from: w.day(0), to: w.day(0), born: "approved", by: w.branchB})
+		_, unknown := w.mark(w.branchA, uuid.New(), "weekly_off", w.day(0), w.day(0))
+		_, outside := w.mark(w.branchA, atB, "weekly_off", w.day(0), w.day(0))
+		wantIs(t, outside, ErrUnknownPerson, "branch A's mark of B's person with a punch and a record")
+		if unknown == nil || outside == nil || unknown.Error() != outside.Error() {
+			t.Errorf("the two answers differ: %v and %v", unknown, outside)
+		}
+		// CONTROL: the owner, who reads everyone, meets the punch.
+		_, err := w.mark(w.owner, atB, "weekly_off", w.day(0), w.day(0))
+		wantIs(t, err, ErrPunchesOnDay, "CONTROL: the owner")
+	})
+
+	t.Run("a readable person's out-of-view day with a punch is 403", func(t *testing.T) {
+		moved := uuid.New()
+		w.person(moved, &w.venueA, "active", "full_time", nil) // profile at A: branch A reads the person
+		w.unit(moved, w.venueA, w.base.AddDays(-7*60))
+		w.unit(moved, w.venueB, w.base.AddDays(7)) // the week of day(7) is B's
+		w.punch(punchRow{person: moved, venue: w.venueB, at: w.at(w.day(7)), verdict: "ok"})
+		_, err := w.mark(w.branchA, moved, "weekly_off", w.day(7), w.day(7))
+		wantIs(t, err, ErrDaysOutOfView, "branch A's mark of the day at B")
+		// CONTROL: branch B, whose day it is, meets the punch.
+		_, err = w.mark(w.branchB, moved, "weekly_off", w.day(7), w.day(7))
+		wantIs(t, err, ErrPunchesOnDay, "CONTROL: branch B")
+	})
+}
+
+// TestMarkDB_GateWithheld (M17-22 round 2, security -- the coordinator's (b)): a limit's refusal that counted a live
+// record out of the marker's view names no reason. Branch A marks sick days of a person whose earlier sick day was
+// recorded in a week homed at B: with the typed refusal, a shrinking range would read B's count. Owner and head
+// office -- whose view holds every record -- keep the typed reason; so does branch A when every counted record is in
+// its view (CONTROL). A mutation dropping the check (gateRefusal returning *GateError always) turns the first
+// assertion of each case red.
+func TestMarkDB_GateWithheld(t *testing.T) {
+	gateOf := func(err error) leaverules.Reason {
+		var g *GateError
+		if errors.As(err, &g) {
+			return g.Reason
+		}
+		return leaverules.NoReason
+	}
+	// world: a person homed at A from day(off) and at B from day(off+7), with one approved sick day in the B week;
+	// twin: the same person and day, never moved (the sick day is in A's view). off keeps the two weeks in one
+	// calendar year (sick's period).
+	world := func(t *testing.T, sickFull int) (w *leaveWorld, moved, stayed uuid.UUID, off int) {
+		w = newLeaveWorld(t)
+		w.types(sickLimit(sickFull))
+		if w.day(13).Year != w.day(0).Year {
+			off = 14
+		}
+		moved, stayed = uuid.New(), uuid.New()
+		for _, p := range []uuid.UUID{moved, stayed} {
+			w.person(p, &w.venueA, "active", "full_time", nil)
+			w.unit(p, w.venueA, w.day(off))
+			w.record(rec{person: p, code: "sick", from: w.day(off + 7), to: w.day(off + 7), born: "approved"})
+		}
+		w.unit(moved, w.venueB, w.day(off+7))
+		return w, moved, stayed, off
+	}
+
+	t.Run("the sick limit", func(t *testing.T) {
+		w, moved, stayed, off := world(t, 1)
+		d := w.day(off + 1)
+		before := w.recordCount()
+		_, err := w.mark(w.branchA, moved, "sick", d, d)
+		wantIs(t, err, ErrGateWithheld, "branch A's sick day past a limit B's record filled")
+		if gateOf(err) != leaverules.NoReason || errors.Is(err, ErrGate) {
+			t.Errorf("the withheld refusal carries a reason: %v", err)
+		}
+		if after := w.recordCount(); after != before {
+			t.Errorf("the refusal wrote %d record(s)", after-before)
+		}
+		for _, who := range []uuid.UUID{w.owner, w.head} {
+			if _, err := w.mark(who, moved, "sick", d, d); gateOf(err) != leaverules.ReasonSickLimit {
+				t.Errorf("%s's refusal: %v, want the typed sick limit", who, err)
+			}
+		}
+		// CONTROL: the counted record in branch A's own view keeps the typed reason.
+		if _, err := w.mark(w.branchA, stayed, "sick", d, d); gateOf(err) != leaverules.ReasonSickLimit {
+			t.Errorf("CONTROL: branch A's refusal over its own record: %v, want the typed sick limit", err)
+		}
+	})
+
+	t.Run("unpaid's lock", func(t *testing.T) {
+		w, moved, stayed, off := world(t, 2) // one sick day of two: the limit is not reached, unpaid stays locked
+		d := w.day(off + 1)
+		_, err := w.mark(w.branchA, moved, "unpaid", d, d)
+		wantIs(t, err, ErrGateWithheld, "branch A's unpaid day over B's sick record")
+		if _, err := w.mark(w.owner, moved, "unpaid", d, d); gateOf(err) != leaverules.ReasonUnpaidLocked {
+			t.Errorf("the owner's refusal: %v, want the typed unpaid lock", err)
+		}
+		if _, err := w.mark(w.branchA, stayed, "unpaid", d, d); gateOf(err) != leaverules.ReasonUnpaidLocked {
+			t.Errorf("CONTROL: branch A's refusal over its own record: %v, want the typed unpaid lock", err)
 		}
 	})
 }

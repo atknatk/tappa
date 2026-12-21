@@ -168,6 +168,31 @@ func (s *Service) overlap(who permission.Actor, records []liveRecord, self uuid.
 	return nil
 }
 
+// gateCounts are the codes a limit's refusal counts: the records whose days the reason would disclose. Annual's
+// counter is absent -- it is the card's named cost (the branch is told the allowance is used up) -- and so is unpaid's
+// annual half; unpaid opens once a limited type is blocked, so its refusal discloses the sick and maternity counts.
+var gateCounts = map[leaverules.Reason][]leaverules.Code{
+	leaverules.ReasonSickLimit:      {leaverules.Sick},
+	leaverules.ReasonMaternityLimit: {leaverules.Maternity},
+	leaverules.ReasonUnpaidLocked:   {leaverules.Sick, leaverules.Maternity},
+}
+
+// gateRefusal is the gate's reason r as the actor is told it (M17-22 round 2, security): *GateError when every live
+// record r counted is in the actor's view (ActLeaveRead over its whole range, the overlap's definition) -- an owner's
+// and head office's always are --, ErrGateWithheld when one is not. A branch marking sick days with a shrinking range
+// would otherwise read, from the typed refusals, how many sick days the person took at another branch.
+func (s *Service) gateRefusal(who permission.Actor, r leaverules.Reason, records []liveRecord, units []tenant.UnitAssignment) error {
+	for _, rec := range records {
+		if !slices.Contains(gateCounts[r], rec.rule.Code) {
+			continue
+		}
+		if !s.inView(who, permission.ActLeaveRead, units, rec.rule.From, rec.rule.Through) {
+			return ErrGateWithheld
+		}
+	}
+	return &GateError{Reason: r}
+}
+
 // Record is one live leave record as a reader returns it.
 type Record struct {
 	ID, EmployeeID uuid.UUID

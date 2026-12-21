@@ -5404,12 +5404,38 @@ ve kapılarını paylaşır.
 > 8. **Gerekçe sınırda doğrulanır** (kırpılmış, 1–1000 karakter, NUL'suz geçerli UTF-8), böylece hiçbir girdi CHECK'e ulaşmaz;
 >    `PgError.Detail` (başarısız satırı, tipi ve gerekçeyi taşır) hiçbir yerde okunmaz (`TestLeave_NoCodeReadsAPgErrorsDetail`).
 > 9. **Kişi okuyucusu** (`PersonLeave`) çok kişili okuyucunun tek kişilik halidir ve `ListUnitAssignmentsOfPeople`'ı bir kez okur;
->    arama (`lookup`) `ListPersonUnitAssignments`'ı bir kez okur. İkisi de sorgu sayacıyla 1'dir.
-> 10. **Holding eş mekânındaki punch:** sorgu lokasyon ya da saha yüklemi taşımaz, bu yüzden eş mekân satırı aynı satırdır; DB testi kapsam
->     içi ve kapsam dışı lokasyonu ölçer, gövdenin bayt eşitliği handler testindedir. Bu pakette holding fikstürü yoktur (adlandırılmış).
+>    arama (`lookup`) `ListPersonUnitAssignments`'ı bir kez okur. Sorgu sayacı üçünü de ölçer: kişi okuyucusu, ızgara haftası, bir
+>    Confirm ve bir Cancel birim satırlarını birer kez okur (`TestViewDB/one_read_of_the_unit_rows`; ikinci tur D4).
+> 10. **Holding eş mekânındaki punch:** sorgu lokasyon, saha, holding ya da kapsam yüklemi taşımaz, bu yüzden eş mekân satırı aynı
+>     satırdır. Bunu yapısal olarak sorgu metninin taraması ölçer (`TestListLeavePunches_ReadsEveryVenue`, daraltan bir sorguyu yakalayan
+>     kontrolüyle); DB testi kapsam içi ve kapsam dışı lokasyonu ölçer. Bu pakette holding fikstürü yoktur (adlandırılmış).
 > 11. **Q70 ve kişi satırı kilidi** testleri izin kilidini ve kemerin `FOR SHARE`'ini açık bir `tappa_app` işleminde tutar; dokunuş satırı
 >     sahip bağlantısından yazılır (bu paket tap yolunu çağırmaz), 2 sn `lock_timeout` sınırıyla.
 > 12. **Sahibin kendi satırı:** sahibin kendi kaydına kararı ve iptali de `self_decided` damgasını taşır (ADR 0037).
+>
+> **İkinci tur (2026-12-21, güvenlik ve üçüncü göz; koordinatörün kararı).**
+>
+> 13. **Kapı kâhini kapandı.** Kapılar kişinin canlı kayıtlarını görünüm süzgeci olmadan sayar (sayaç tektir). Sayılan küme okuyucunun
+>     görünümü dışında bir canlı kayıt içerirse (`inView`, `ActLeaveRead`, kaydın bütün aralığı; çakışma kuralıyla aynı tanım) hastalık
+>     limiti, doğum izni limiti ve ücretsiz iznin kilidi tek, nötr cümleyle reddedilir: *"This leave can't be recorded here. Ask head
+>     office."* (`ErrGateWithheld`; tip, sayı, tarih ya da kalan hak yok; log sınıfı yine `gate`). Ücretsiz iznin saydığı küme hastalık
+>     ve doğum iznidir. Yıllık sayaç adlandırılmış bedeldir ve tipli kalır. Sahip ve merkez (`all` görünüm) tipli cümleleri alır
+>     (`TestMarkDB_GateWithheld`, `TestGateRefusal`).
+> 14. **Panel tek gün gönderir.** Panelin mark ucu `through` yoksa ya da `from`'a eşitse kabul eder; aralık, tekrarlanan `from` ya da
+>     `through` 400'dür ve girdiyi yankılamaz. Domain sonraki çağıranlar için aralık almaya devam eder. Bu, küçülen aralıkla limit
+>     sorgulamayı kapıda da kapatır.
+> 15. **Adlandırılmış bedel — ücretsiz iznin kabulü.** Kabul edilen bir `unpaid` işareti hâlâ bir bit söyler: hastalık ya da doğum izni
+>     limiti dolmuştur (ya da yıllık izin bitmiştir). Bu bilgi yalnız denetlenen bir kayıt yazılarak alınır (`leave.marked` audit satırı,
+>     kayıt canlı kalır). ADR 0052'nin M17-22 uygulama notunda da adlandırılmıştır.
+> 16. **Adlandırılmış bedel — zamanlama sınıfı.** Var olmayan kişi ile okunamayan kişi, ve aramada var olmayan kayıt ile görünüm dışı kayıt
+>     aynı durum ve gövdeyi alır, ama işin süresi farklı olabilir (okunabilen satır kilit ve birim okuması yapar). Bu yalnız bilgi
+>     amaçlıdır; M17-14'ün emsalidir.
+> 17. **Sıranın sabitlenmesi (üçüncü göz Y1).** Punch 409'u ve çakışma adım 4–5'ten sonra gelir; bunu iki DB vakası sabitler: kapsam dışı
+>     profilli, o gün punch'ı ve canlı kaydı olan kişi tek 404'ü alır; okunabilen ama günü görünüm dışı olan, o gün punch'ı olan kişi 403
+>     alır (`TestMarkDB_PunchesAfterThePersonAndTheView`). `otherApprover` kendi başına ölçülür; sahibin, başka onaylayan varken kendi
+>     kaydına kararı Go kapısında, kemere ulaşmadan reddedilir (adım INSERT'i sayılır: 0; `TestOtherApproverDB`, üçüncü göz Y2).
+> 18. **M17-31'e devir.** Sunucunun saati kişinin `'leave:'` kilidinden **sonra** okunur (madde 2); M17-31'in hafta kilidi kontrolü bu
+>     sırayı korur.
 
 ## M17-23 — Roster ↔ izin bağlantısı (tek model)
 
@@ -5609,6 +5635,10 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 - **Kapı bağlamı.** Planlama bağlamı planlı kayıtları sayar, gerçek bağlam saymaz (M17-21 seçim 2). Etiket kolu gerçek bağlamı çağırırsa
   LL-14 (b) yanlış geçer.
 
+> **M17-22'den devir notu (2026-12-21).** Sayaçların ve `Punched` kümesinin dışa açık bir okuyucusu henüz yoktur: `readFacts`
+> `internal/domain/leave`'in paket içi fonksiyonudur. Etiket kolunun kapısı bir okuyucu ister; M17-23 onu ya dışa açar ya da kendi
+> çağrısını `leave` paketinin içine koyar.
+
 ## M17-24 — Resmi tatiller ve İK ayarları ekranı
 
 - **Bağımlılık:** M17-20 (tablolar), M17-21 (Malta ön ayarı, `MaltaHolidays`), M17-22 (ayar okuyucusu ve materialiser), M17-04
@@ -5796,6 +5826,13 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 - **İki görünüm, bir kart.** Kart profil şubesiyle açılır (M17-06), kayıt listesi kaydın görünümüyle süzülür (M17-20). İkisini
   karıştıran bir sorgu, transferden sonra eski şubenin kayıtlarını yeni şubeye açar.
 - **Sahte okuyucu.** Bileşen testleri sahte görünüm modeliyle çizer; bir DB testi gerçek okuyucunun aynı modeli ürettiğini ölçer.
+
+> **M17-22'den devir notu (2026-12-21).**
+> - Sayaçların ve `Punched` kümesinin dışa açık bir okuyucusu henüz yoktur (`readFacts` paket içidir); kalan hak ve limit göstergeleri bir
+>   okuyucu ister.
+> - Bekleyen kaydın cümlesi iki yerde farklıdır: M17-22'nin panel ucu *"Saved. It is waiting for head office's approval."* der, bu kartın
+>   metni *"Sent to head office for approval."* der. Biri diğerine uyar; bu kart ekranı kurarken seçer ve ikisini tek sabite bağlar.
+
 
 ## M17-26 — Faz C kapanışı
 

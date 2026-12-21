@@ -143,6 +143,10 @@ var (
 	ErrOverlap = errors.New("leave: the days overlap live leave")
 	// ErrGate: a leaverules gate refuses the code (*GateError). 400.
 	ErrGate = errors.New("leave: the leave rules refuse the code")
+	// ErrGateWithheld: a limit's gate refuses the code, and the records it counted include one out of the actor's
+	// view (M17-22 round 2, security): the refusal names no type, count, date or remaining allowance -- the reason
+	// would tell a branch how many sick or maternity days the person took elsewhere. 400.
+	ErrGateWithheld = errors.New("leave: the leave rules refuse the code here")
 	// ErrUnknownRecord: no such record -- or one out of the actor's view. One answer. 404.
 	ErrUnknownRecord = errors.New("leave: no such leave record")
 	// ErrNotPlanned: Confirm's record is no longer a planned label (confirmed or removed). 409.
@@ -384,7 +388,7 @@ func (s *Service) Mark(ctx context.Context, actor Actor, cmd MarkCmd) (Marked, e
 			return err
 		}
 		if r := gate(cmd.Code, days, p.staffing, facts, cfg); r != leaverules.NoReason {
-			return &GateError{Reason: r}
+			return s.gateRefusal(who, r, facts.records, units)
 		}
 
 		if s.beforeWrite != nil {
@@ -490,7 +494,7 @@ func (s *Service) Confirm(ctx context.Context, actor Actor, recordID uuid.UUID) 
 			return err
 		}
 		if r := gate(code, days, p.staffing, facts, cfg); r != leaverules.NoReason {
-			return &GateError{Reason: r}
+			return s.gateRefusal(who, r, facts.records, f.units)
 		}
 		// 11. The step.
 		out = BirthStatus(who, typ, OpConfirm)
@@ -759,7 +763,7 @@ func refusal(err error) error {
 		return mapped
 	}
 	for _, known := range []error{ErrInvalid, ErrTypeOff, ErrUnknownPerson, ErrArchived, ErrOutsideEmployment,
-		ErrDaysOutOfView, ErrOwnRow, ErrPunchesOnDay, ErrOverlap, ErrGate, ErrUnknownRecord, ErrNotPlanned, ErrNotLive,
+		ErrDaysOutOfView, ErrOwnRow, ErrPunchesOnDay, ErrOverlap, ErrGate, ErrGateWithheld, ErrUnknownRecord, ErrNotPlanned, ErrNotLive,
 		ErrNotPending, ErrHeadOfficeOnly, ErrInactiveDecider, ErrNeedsHeadOffice, ErrWrittenByYou,
 		adminauth.ErrNoActor, adminauth.ErrScopeUnavailable} {
 		if errors.Is(err, known) {

@@ -135,6 +135,56 @@ func TestInView(t *testing.T) {
 	}
 }
 
+// TestGateRefusal (M17-22 round 2, security): a limit's refusal that counted a live record out of the reader's view is
+// ErrGateWithheld -- sick, maternity and unpaid's lock; annual's counter is the named cost and stays typed, and so does
+// every reason when every counted record is in view (and always for head office). A record of a code the reason does
+// not count (a weekly off at B) withholds nothing.
+func TestGateRefusal(t *testing.T) {
+	s := &Service{home: homeUnit, matrix: permission.Decide}
+	a, b := uuid.New(), uuid.New()
+	monday := workweek.Date{Year: 2027, Month: time.March, Day: 1}
+	rows := []tenant.UnitAssignment{
+		{ID: uuid.New(), Unit: tenant.Unit{LocationID: a}, EffectiveFrom: monday},
+		{ID: uuid.New(), Unit: tenant.Unit{LocationID: b}, EffectiveFrom: monday.AddDays(7)},
+	}
+	branchA := permission.Actor{Role: permission.RoleManager, Scope: permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{a}}}
+	head := permission.Actor{Role: permission.RoleManager, Scope: permission.Scope{Mode: permission.ModeAll}}
+	at := func(code leaverules.Code, d workweek.Date) liveRecord {
+		return liveRecord{id: uuid.New(), rule: leaverules.Record{Code: code, From: d, Through: d, Status: leaverules.Approved}}
+	}
+	inA, inB := monday.AddDays(1), monday.AddDays(8)
+	for _, c := range []struct {
+		name     string
+		who      permission.Actor
+		reason   leaverules.Reason
+		records  []liveRecord
+		withheld bool
+	}{
+		{"sick, B's sick day", branchA, leaverules.ReasonSickLimit, []liveRecord{at(leaverules.Sick, inB)}, true},
+		{"sick, A's sick day", branchA, leaverules.ReasonSickLimit, []liveRecord{at(leaverules.Sick, inA)}, false},
+		{"sick, B's sick day, head office", head, leaverules.ReasonSickLimit, []liveRecord{at(leaverules.Sick, inB)}, false},
+		{"maternity, B's maternity", branchA, leaverules.ReasonMaternityLimit, []liveRecord{at(leaverules.Maternity, inB)}, true},
+		{"maternity, B's sick day only", branchA, leaverules.ReasonMaternityLimit, []liveRecord{at(leaverules.Sick, inB)}, false},
+		{"unpaid, B's sick day", branchA, leaverules.ReasonUnpaidLocked, []liveRecord{at(leaverules.Sick, inB)}, true},
+		{"unpaid, B's maternity", branchA, leaverules.ReasonUnpaidLocked, []liveRecord{at(leaverules.Maternity, inB)}, true},
+		{"unpaid, B's weekly off", branchA, leaverules.ReasonUnpaidLocked, []liveRecord{at(leaverules.WeeklyOff, inB)}, false},
+		{"annual, B's annual (the named cost)", branchA, leaverules.ReasonAnnualUsedUp, []liveRecord{at(leaverules.Annual, inB)}, false},
+		{"weekly cap, B's weekly off", branchA, leaverules.ReasonWeeklyOffCap, []liveRecord{at(leaverules.WeeklyOff, inB)}, false},
+	} {
+		err := s.gateRefusal(c.who, c.reason, c.records, rows)
+		if c.withheld {
+			if !errors.Is(err, ErrGateWithheld) || errors.Is(err, ErrGate) {
+				t.Errorf("%s: %v, want the neutral refusal", c.name, err)
+			}
+			continue
+		}
+		var g *GateError
+		if !errors.As(err, &g) || g.Reason != c.reason {
+			t.Errorf("%s: %v, want the typed %s", c.name, err, c.reason)
+		}
+	}
+}
+
 // TestParse: the boundary's refusals (400) echo no input.
 func TestParse(t *testing.T) {
 	id := uuid.New().String()

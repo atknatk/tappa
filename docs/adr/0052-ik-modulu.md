@@ -1485,3 +1485,19 @@ ilişki (`tenantsClosureRelations`; 66 sınırına karşı, `m1720ClosureBound`)
 7. `TRUNCATE` kapanışının sınırı 60'tır; ölçülen sayı da 60'tır.
 8. `*_deleted_together` CHECK'leri arka kemerdir: iki stamp tetikleyicisi onları ulaşılmaz kılar.
 9. Aktör kemeri tatilin yeniden adlandırılmasını bağlamaz (`AFTER … UPDATE OF deleted_by`); izi M17-24'ün audit satırıdır.
+
+## M17-22 uygulama notu (2026-12-21)
+
+Uygulama: `internal/domain/leave/` (Mark, Confirm, Cancel, toplu Decide; görünüm `view.go`, kapılar `read.go`, preset `settings.go`),
+panel ucu `internal/handler/leave.go`. Kart düzeltmesi M17-22 kartının sonundadır.
+
+**Kapı kâhini (güvenlik, ikinci tur).** Kapılar kişinin canlı kayıtlarını görünüm süzgeci olmadan sayar. Sayılan küme okuyucunun
+görünümü dışında bir canlı kayıt içerdiğinde hastalık limiti, doğum izni limiti ve ücretsiz iznin kilidi tek, nötr cümleyle reddedilir
+(`ErrGateWithheld`). Panel tek gün gönderir; aralık 400'dür.
+
+**Adlandırılmış bedeller.**
+1. Yıllık sayacın reddi tipli kalır: şube, kişinin yıllık hakkının bittiğini öğrenir (kartın görünürlük tablosu).
+2. Kabul edilen bir `unpaid` işareti bir bit söyler (hastalık ya da doğum izni limiti dolmuştur, ya da yıllık izin bitmiştir) ve bu
+   bilgi yalnız denetlenen bir kayıt yazılarak alınır.
+3. Var olmayan ile okunamayan kişi (ve aramada var olmayan ile görünüm dışı kayıt) aynı cevabı alır, süresi farklı olabilir (M17-14
+   emsali; bilgi amaçlı).

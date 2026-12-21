@@ -61,22 +61,25 @@ func LeaveWrites(s panelLeave) AdminAuthOption {
 
 // The sentences. The source's meaning in our own words; the source text is not copied.
 const (
-	leaveSentenceUnreadable  = "The leave could not be read. Check the day and the type, then try again."
-	leaveSentenceTypeOff     = "This leave type is turned off."
-	leaveSentenceNoPerson    = "This person is not available."
-	leaveSentenceArchived    = "This person is archived."
-	leaveSentenceOutOfView   = "You can't record leave for this person on these dates."
-	leaveSentenceOwnRow      = "You can't record your own leave."
-	leaveSentencePunches     = "This day has punches, so it can't be marked as leave."
-	leaveSentenceOverlap     = "This day already has leave recorded: it has to be removed first."
-	leaveSentenceNoRecord    = "This leave is not available."
-	leaveSentenceNotPlanned  = "This day label was already confirmed or removed."
-	leaveSentenceNotLive     = "This leave was already removed or rejected."
-	leaveSentenceNotPending  = "This leave is no longer waiting for a decision."
-	leaveSentenceHeadOffice  = "Pending leave is decided by an owner or head office."
-	leaveSentenceNeedsHead   = "This leave needs head office's approval."
-	leaveSentenceWrittenBy   = "You put this leave up for approval, so someone else decides it."
-	leaveSentenceLimit       = "The leave rules no longer allow this leave."
+	leaveSentenceUnreadable = "The leave could not be read. Check the day and the type, then try again."
+	leaveSentenceTypeOff    = "This leave type is turned off."
+	leaveSentenceNoPerson   = "This person is not available."
+	leaveSentenceArchived   = "This person is archived."
+	leaveSentenceOutOfView  = "You can't record leave for this person on these dates."
+	leaveSentenceOwnRow     = "You can't record your own leave."
+	leaveSentencePunches    = "This day has punches, so it can't be marked as leave."
+	leaveSentenceOverlap    = "This day already has leave recorded: it has to be removed first."
+	leaveSentenceNoRecord   = "This leave is not available."
+	leaveSentenceNotPlanned = "This day label was already confirmed or removed."
+	leaveSentenceNotLive    = "This leave was already removed or rejected."
+	leaveSentenceNotPending = "This leave is no longer waiting for a decision."
+	leaveSentenceHeadOffice = "Pending leave is decided by an owner or head office."
+	leaveSentenceNeedsHead  = "This leave needs head office's approval."
+	leaveSentenceWrittenBy  = "You put this leave up for approval, so someone else decides it."
+	leaveSentenceLimit      = "The leave rules no longer allow this leave."
+	// leaveSentenceWithheld is a limit's refusal when it counted leave out of the reader's view (M17-22 round 2): no
+	// type, count, date or remaining allowance.
+	leaveSentenceWithheld    = "This leave can't be recorded here. Ask head office."
 	leaveSentenceEmployment  = "This leave falls outside the person's employment."
 	leaveSentenceUnavailable = "Leave is not available right now. Nothing was saved."
 	leaveSentenceFailed      = "The leave could not be saved. Nothing was changed; try again."
@@ -127,6 +130,8 @@ func leaveAnswer(err error) (int, string, string) {
 		}
 		// The class is the bare word: a reason key ("sick_limit") names the type, which no log carries.
 		return http.StatusBadRequest, "gate", sentence
+	case errors.Is(err, leave.ErrGateWithheld):
+		return http.StatusBadRequest, "gate", leaveSentenceWithheld
 	case errors.Is(err, leave.ErrInvalid):
 		return http.StatusBadRequest, "invalid", leaveSentenceUnreadable
 	case errors.Is(err, leave.ErrTypeOff):
@@ -199,6 +204,11 @@ func (a *AdminAuth) leaveMark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cmd, err := leave.ParseMark(r.PostForm.Get("employee"), r.PostForm.Get("code"), r.PostForm.Get("from"), r.PostForm.Get("through"))
+	if err == nil && (cmd.Through != cmd.From || len(r.PostForm["from"]) != 1 || len(r.PostForm["through"]) > 1) {
+		// The panel sends one day (the card: "panel tek gün gönderir"); a range is the domain's, for later callers. A
+		// range here is a 400 with no echo -- and it closes the counted limits' shrinking-range probe at the door.
+		err = leave.ErrInvalid
+	}
 	if err != nil {
 		a.leaveFailed(w, r, "mark", err)
 		return
