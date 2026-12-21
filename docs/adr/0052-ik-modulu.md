@@ -1660,8 +1660,13 @@ değişmedi (birleşme tabanından bu yana yalnız eklemeler).
    (`TestLeave00144_TheDown`); `leave_steps` satırı `leave_records` satırı olmadan var olamaz (FK), tek başına vakası yoktur.
 4. **Şablon CHECK'i.** `shift_template_slots`'ta dinlenme dışı `off_code` yok (`shift_template_slots_off_code_is_a_rest_label`,
    `TestLeave00144_ATemplateKeepsTheRestLabelsAlone`).
-5. **Taramalar (M17-26).** Her izin okuyucusu `view.go`'nun tanımından geçer (`TestLeaveView_EveryReaderAsksTheOneDefinition`; tek
-   istisna kapıların sayılan okuması `read.go`); izin alanının üç denetim yazarı kapalı listededir ve her biri kapalı ayrıntı tipi taşır
+5. **Taramalar (M17-26).** İzin kaydı okuyan her işlev `view.go`'nun tanımını kendisi sorar (`TestLeaveView_EveryReaderAsksTheOneDefinition`,
+   işlev düzeyinde, go/ast; kapalı istisna listesi gerekçeli yedi işlevdir — iki sayılan okuma (kapıların olguları `read.go`'nun
+   `readFacts`'i; merkezin tip başına bekleyen sayısı `settings.go`'nun `pendingByType`'ı, yalnız merkez, `ActLeaveSettings`), tek kaydı
+   okuyan ilkel `getRecord` (her çağıranı taranır), çağıranın kapıladığı üç okuyucu (`decideOne`: `Decide` önce her id'yi `lookup`'tan
+   geçirir; `UnitLabels`: shifts'in toplu okuması yalnız `FullView`'un tuttuğu kişileri verir, `internal/domain/shifts/bulk.go`;
+   `endedBySlices`: plan kolunun kendi birimi) ve kartın kendi kapısı (`AnnualCard`: kişinin profil şubesi üzerinden `ActLeaveRead`,
+   M17-25)); izin alanının üç denetim yazarı kapalı listededir, her biri kapalı ayrıntı tipini `Detail: d` olarak yazar
    (`TestLeaveTrail_EveryWriterHasAClosedDetail`; hak satırları `TestEntitlementDetail_CarriesNoTypeAndNoReason`); tap yolu, `/v1`, akış,
    operatör ve sandbox iki izin tablosunu anmaz (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`); envanterdeki her panel yazması askı
    yürüyüşündedir (`TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`); Q92 (a) ve Q93 (a)'nın (b) kolu soru kaydı dışında
@@ -1671,8 +1676,9 @@ değişmedi (birleşme tabanından bu yana yalnız eklemeler).
    bağlanmadan çizilen krom bayt-aynı, `HROnly`), çalışan kartının yıllık izin bölümü (M17-25; bağlı kartın golden'ı yok, bölüm
    `TestLeaveCard_ThroughTheCardPage`'de) ve inceleme sayfasının bekleyen izin bloğu (M17-25, `spikeHead`; blok yokken sayfa bayt aynı).
 7. **`probeLockTimeout`.** Kapanış 60 ilişki (`tenantsClosureRelations`), 60 × 15 ms = 900 ms < 1 s; sabit türetilmedi.
-8. **Sorular.** Q89 (a) → M17-38; Q90 (b) → M17-22, M17-25; Q91 usulle uygulandı (CLAUDE.md metni M17-26'da önerildi, onaylı metin ayrı
-   `docs(claude)` commit'iyle yazılır — Q88 emsali); Q92 (a) ve Q93 (a) → M17-21, M17-22, M17-23, M17-17 (okuma yarısı), M17-38.
+8. **Sorular.** Q89 (a) → M17-24 (ayarın metni), M17-38; Q90 (b) → M17-22, M17-25; Q91 usulle uygulandı (CLAUDE.md metni M17-26'da önerildi, onaylı metin ayrı
+   `docs(claude)` commit'iyle yazılır — Q88 emsali); Q92 (a) → M17-21, M17-22, M17-23, M17-17 (okuma yarısı), M17-25 (sayaç), M17-27 (inceleme işareti), M17-34 (hücre),
+   M17-38 (kredi); Q93 (a) → M17-21, M17-22, M17-23, M17-38.
 9. **Sevk.** Faz C `main`'e alınmaz: kişisel veri kapısı (M16-61, Q13) kapalı ve iki izin tablosunu ve hak satırlarını kapsar.
 10. **Devir.** Faz D ve E'nin devir notları yeniden okundu; her madde bir kartta. Yerini bulmayan tek madde: reddedilen iznin gerekçesini
     (`leave_steps.reason`) kimin göreceği — bugün hiçbir ekran okumaz; Faz D'nin başında soru olarak açılır.

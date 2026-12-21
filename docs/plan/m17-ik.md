@@ -6382,11 +6382,18 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 - **Devir:** Faz D ve E'nin devir notları (aşağıda) yeniden okunur; kapanışta yerini bulmayan bir madde kapanış notuna yazılır.
 
 > **Kapanış hazırlığı (2026-12-21, yapıcı — birleşmemiş kartlara bağlı olmayan maddeler).**
-> 1. **Görünüm tanımı:** `internal/db/leaveview_test.go` → `TestLeaveView_EveryReaderAsksTheOneDefinition`. `leave_records`'u okuyan her
->    sqlc ifadesini ya da `readFacts`'i çağıran her dosya `internal/domain/leave`'dedir ve `view.go`'nun tanımını sorar (`inView`, `lookup`,
->    `viewShows`); tek istisna kapıların sayılan okuması `read.go`'dur. Bir kaydın Pazartesi'lerini yalnız `view.go` ve `labels.go`'nun
->    `viewShows`'u yürür. Pozitif kontroller: görünümsüz bir izin okuyucusu, izin ifadesi çağıran bir handler, görünümsüz `readFacts`
->    çağrısı, ikinci bir Pazartesi yürüyüşü, bayat girdiler. `LIMIT` yarısı M17-20'nin
+> 1. **Görünüm tanımı:** `internal/db/leaveview_test.go` → `TestLeaveView_EveryReaderAsksTheOneDefinition`, **işlev düzeyinde** (go/ast;
+>    üçüncü göz N1, güvenlik LOW-1). `leave_records`'u okuyan bir sqlc ifadesini, `readFacts`'i ya da `getRecord`'u çağıran her işlev
+>    `internal/domain/leave`'dedir ve `view.go`'nun tanımını kendisi sorar (`inView`, `lookup`, `viewShows`); dışarıda her okuma kırmızıdır.
+>    İstisna tek değildir: kapalı istisna listesi gerekçeli yedi işlevdir — iki sayılan okuma (kapıların olguları `read.go`'nun
+>    `readFacts`'i; merkezin tip başına bekleyen sayısı `settings.go`'nun `pendingByType`'ı, yalnız merkez, `ActLeaveSettings`), tek kaydı
+>    okuyan ilkel `getRecord` (her çağıranı taranır), çağıranın kapıladığı üç okuyucu (`decideOne`: `Decide` önce her id'yi `lookup`'tan
+>    geçirir; `UnitLabels`: shifts'in toplu okuması yalnız `FullView`'un tuttuğu kişileri verir, `internal/domain/shifts/bulk.go`;
+>    `endedBySlices`: plan kolunun kendi birimi) ve kartın kendi kapısı (`AnnualCard`: kişinin profil şubesi üzerinden `ActLeaveRead`,
+>    M17-25). Bir kaydın Pazartesi'lerini yalnız `view.go` ve `labels.go`'nun
+>    `viewShows`'u yürür. Pozitif kontroller: görünümsüz bir izin okuyucusu, **görünümü başka bir işlevde soran dosyaya** konmuş görünümsüz
+>    okuyucu, izin ifadesi çağıran bir handler, görünümsüz `readFacts` ve `getRecord` çağrısı, ikinci bir Pazartesi yürüyüşü, bayat girdiler.
+>    Adlandırılmış bedel: çağıranın kapıladığı bir okuyucunun çağıranları taranmaz; gerekçe çağıranı adlandırır. `LIMIT` yarısı M17-20'nin
 >    `TestLeave00144_EveryLeaveReadIsLiveAndUnlimited`'indedir.
 > 2. **Q92 (a) / Q93 (a):** `internal/db/leavedecisions_test.go` → `TestLeaveDecisions_OnlyTheAArmRemains`. Plan, ADR'ler ve bütün Go
 >    dosyaları (testler dahil) (b) kolunu seçim olarak anmaz; kol yalnız soru kaydında (`open-questions.md`, plan tablosunun 33. ve 34.

@@ -6781,10 +6781,13 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
 
 ### Kişisel veri ve ops rolleri — deploy'u durdurabilecek iki kapı
 
-- **Kişisel veri sevk kapısı (M17-05, M17-11; M17-20).** `employee_personal_details` (00123) ve izin kayıtları — `leave_records`,
+- **Kişisel veri sevk kapısı (M17-05, M17-11; M17-20; M17-26).** `employee_personal_details` (00123) ve izin kayıtları — `leave_records`,
   `leave_steps` (00144; izin tipi sağlık verisine yakındır, ret gerekçesi serbest metindir) — işletme silmesi (M16-61) ve Q13'ün
-  anonimleştirmesi onları kapsamadan **üretime çıkmaz**. Durum (2026-12-19, okundu): M16-61 `todo`, hiçbir dalda migration'ı yok
-  (`m16-55-business-deletion`'ın 00121'i yalnız ondan söz eder); Q13 açık. **Kapı kapalı: Faz A `main`'e birleştirilmez.**
+  anonimleştirmesi onları kapsamadan **üretime çıkmaz**. **M16-61'in koşulu — hak satırları:** `annual_leave_entitlements` (00144,
+  M17-25; kişinin yıllık izin hakkı) `tenants`'a, `employees`'a ve iki `admin_users` sütununa `ON DELETE RESTRICT` ile bağlıdır; işletme
+  silmesi bu satırları kişiden, hesaptan ve işletmeden **önce** siler, yoksa silme RESTRICT'e takılır. Durum (2026-12-21, M17-26
+  yeniden okudu): M16-61 `todo`, hiçbir dalda migration'ı yok (`m16-55-business-deletion`'ın 00121'i yalnız ondan söz eder); Q13 açık.
+  **Kapı kapalı: Faz A, B ve C `main`'e birleştirilmez.**
 - **Ops rollerinin üyelikleri.** 00123'ün son kontrolü `tappa_readonly` ya da `tappa_readwrite`'ın kişisel tabloda bir yetkisi
   kalırsa (ör. `pg_read_all_data` üyeliği yoluyla) 55000 ile reddeder: **deploy'un migration adımı durur.** `has_*_privilege`
   yalnız mirası sayar; `INHERIT FALSE` bir üyelik kontrolden geçer ama `SET ROLE` ile tabloya ulaşır (Q84 ölçümünün dersi,
