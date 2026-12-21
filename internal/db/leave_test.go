@@ -1860,7 +1860,7 @@ var leavePlaces = map[string]string{
 	"internal/handler/leave.go":         "the panel's leave handler: imports internal/domain/leave and leaverules",
 	// M17-23: the roster label is a planned leave record. The plan write reaches leave only through shifts' consumer
 	// interfaces (LeavePlan, Labels, LogLabels); these files are leave's side of them and the press's answer.
-	"internal/domain/leave/plan.go":   "the label arm's leave half: InsertPlanLeave, InsertPlanLeaveCancel, ListLivePersonLeave; imports leaverules",
+	"internal/domain/leave/plan.go":   "the label arm's leave half: InsertPlanLeave, InsertPlanLeaveCancel, ListLivePersonLeave; the bulk write's source labels (UnitLabels: ListLivePeopleLeave); imports leaverules",
 	"internal/domain/leave/labels.go": "the grid's labels and the plan log's lines (ListLivePeopleLeave, ListPlanLeave*InEntries); imports leaverules",
 	"internal/handler/shiftwrite.go":  "the plan press's answer to the label arm's refusals: imports internal/domain/leave",
 	"cmd/tappa/main.go":               "wiring: constructs internal/domain/leave",

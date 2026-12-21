@@ -332,6 +332,16 @@ func TestShiftBulk_TheToolsOnThePage(t *testing.T) {
 		t.Error("an open next week closes Copy to next")
 	}
 
+	// The shown week locked, the next open (the usual Wednesday after the lock): Apply says why, Copy to next and Save
+	// template stay open -- the two closures are read from their own weeks.
+	grid.grid.Locked, grid.grid.NextLocked = true, false
+	body = shiftsBrowser(t, "owner", ownerScope(), grid, nil, nil, ShiftBulk(bulk)).do(http.MethodGet, gridURL(gridVenue, ""), nil).Body.String()
+	if !strings.Contains(body, "This week is locked and can no longer be changed.") || strings.Contains(body, "Next week is locked") ||
+		!strings.Contains(body, `title="Copy this week&#39;s shifts into next week">Copy to next</button>`) ||
+		!strings.Contains(body, ">Save template</button>") || strings.Contains(body, `type="radio" name="template"`) {
+		t.Error("a locked week with an open next one: Apply must say why, Copy to next and Save template stay open")
+	}
+
 	grid.grid.Locked, grid.grid.NextLocked = true, true
 	body = shiftsBrowser(t, "owner", ownerScope(), grid, nil, nil, ShiftBulk(bulk)).do(http.MethodGet, gridURL(gridVenue, ""), nil).Body.String()
 	for _, want := range []string{"Next week is locked and can no longer be changed.", "This week is locked and can no longer be changed.", "disabled"} {

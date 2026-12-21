@@ -1570,3 +1570,29 @@ değişmedi; ayrıntı ve testler plan M17-17'nin Kart düzeltmesi'ndedir.
    dahil; istemcinin listesi ise yalnız görünümdekileri. Kısa bir listenin yanında kapalı *Weekly Off*, başka birimde bir haftalık izin
    olduğunu söyler. Haftalık izin sağlık verisi değildir; kapı daraltılmadı (yazma onu yine reddederdi).
 4. **Kapak araması** HR-REF §1.2.11'in istisnasıdır: ad, kod, departman adı; ızgaranın kişileri ve arşivliler sunulmaz; en çok 20.
+
+## M17-15 uygulama notu (2026-12-21)
+
+Uygulama: haftayı kopyala ve şablonlar `internal/domain/shifts`'in `bulk.go`'su (kopya, uygulama) ve `templates.go`'sudur (kayıt,
+liste, yumuşak silme); panel ucu `internal/handler/shiftbulk.go`. Migration yoktur. Her toplu yazma tek işlemdir ve kişi × içerik
+grubu başına replace-day'in kendi adımlarını koşar (etiket kolu dahil, aynı kapı ve sıra); tek ihlal bütün işlemi düşürür. Kart
+düzeltmesi M17-15 kartının sonundadır (madde 1–20).
+
+1. **Kilit sırası.** Birden çok kişiye yazan bir işlem önce bütün `'shift-plan:'` anahtarlarını, sonra bütün `'leave:'` anahtarlarını
+   alır, her biri kişi uuid'inin bayt sırasıyla. replace-day bunun tek kişilik hâlidir; M17-22'nin yazarları (`Decide` dahil) yalnız
+   `'leave:'` alır, aynı sırayla. Hiçbir iki yazar döngüde beklemez (`bulk_lock_db_test.go`: `pg_locks` ölçümü ve iki eşzamanlılık
+   testi). N kişilik yazma 2N advisory kilidi tutar; kilit tablosu dolarsa 53200 ve bütün yazma düşer (kart madde 16).
+2. **Etiketler yalnız tam görünümde kopyalanır.** Kaynağın etiketi yalnız kişinin ev birimi `ActLeaveMark` kapsamındaysa okunur
+   (`leave.FullView`); değilse sayısız sabit cümle (*"Day labels are copied only for people whose home is in your branches."*).
+   Şablon yalnız Weekly Off ve Day Off'u saklar; atlananlar sayılır, ama yalnız tam görünümdeki kişilerinkiler.
+3. **Adlandırılmış bedel: `skipped` istihdamı ima edebilir** (kart madde 8). Kişi kontrolleri (yok, arşivli, istihdam dışı) ret değil
+   `skipped`'dir ve `ActEmployeeRead` sorulmaz. Kapsam dışı bir kapak kişisinin arşivlendiği ya da istihdamının bittiği, sayının
+   beklenenden büyük olmasından çıkarılabilir. Kart sayıyı istediği için kabul edildi.
+4. **Adlandırılmış bedel: tipsiz çatışma** (kart madde 17 (a); M17-23 notu madde 10'un uzantısı). Kapak kişisinin bu birimdeki canlı
+   planlı etiketi çatışmadır; çatışma sayfası şubeye kişiyi ve tarihi verir, tipi vermez. Şube onu grid'de görmüyorsa günün birimin
+   planında bir şey taşıdığını öğrenir; overwrite onu dilim kolunun iptaliyle yerinden eder (denetlenir).
+5. **Adlandırılmış bedel: overwrite kısmidir** (kart madde 17 (b)). Yalnız kaynağın içerik taşıdığı (kişi, gün) çiftleri yeniden
+   yazılır; kaynakta boş günlerde hedefin satırları ve etiketleri kalır.
+6. **Şablonun adı denetime girmez.** `shift_template.saved` / `.deleted` satırının `detail`'i kimlikleri ve dilim sayısını taşır; ad
+   yöneticinin serbest metnidir. Kopya ve uygulama audit yazmaz: kayıtları `shift_log`'dur. Tek `UPDATE` şablonun yumuşak silmesidir
+   (`DeleteShiftTemplate`, `deleted_by`); adlandırılmış istisna olarak `queries_test.go`'da tutulur.

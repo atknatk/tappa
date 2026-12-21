@@ -161,6 +161,9 @@ func TestBulkDB_ATemplateKeepsTheRestLabels(t *testing.T) {
 	// people with a row of the unit).
 	w.mustPress(p, w.owner, cover, w.venueA, "", one(w.day(0)), twoToSix)
 	w.mustPress(p, w.owner, cover, w.venueA, "weekly_off", one(w.day(3)))
+	// The cover's Sick at A: the owner's save counts it skipped; the branch's save never reads it, so its count stays
+	// the employee's one -- a withheld person's labels are part of no number the branch is told.
+	w.mustPress(p, w.owner, cover, w.venueA, "sick", one(w.day(4)))
 	ctx := context.Background()
 	unitA := shifts.Unit{LocationID: w.venueA}
 
@@ -168,12 +171,12 @@ func TestBulkDB_ATemplateKeepsTheRestLabels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the save: %v", err)
 	}
-	if saved.Worked != 2 || saved.Labels != 2 || saved.LabelsSkipped != 1 || saved.LabelsWithheld {
-		t.Errorf("the owner's save %+v, want 2 worked slots, 2 rest labels, 1 label skipped (Sick)", saved)
+	if saved.Worked != 2 || saved.Labels != 2 || saved.LabelsSkipped != 2 || saved.LabelsWithheld {
+		t.Errorf("the owner's save %+v, want 2 worked slots, 2 rest labels, 2 labels skipped (both Sicks)", saved)
 	}
 	branchSave, err := p.SaveTemplate(ctx, w.as(w.branchA), shifts.SaveTemplate{Unit: unitA, Source: w.week(0), Name: "Branch"})
 	if err != nil || branchSave.Worked != 2 || branchSave.Labels != 1 || branchSave.LabelsSkipped != 1 || !branchSave.LabelsWithheld {
-		t.Errorf("the branch's save %+v, %v; want both slots, the employee's rest label alone, Sick skipped, the cover's withheld", branchSave, err)
+		t.Errorf("the branch's save %+v, %v; want both slots, the employee's rest label alone, the employee's Sick skipped, the cover's withheld (its Sick uncounted)", branchSave, err)
 	}
 
 	got, err := p.ApplyTemplate(ctx, w.as(w.branchA), shifts.ApplyTemplate{TemplateID: saved.ID, Target: w.week(2)})

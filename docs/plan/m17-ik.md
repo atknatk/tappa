@@ -4020,8 +4020,40 @@ yeniden girmekle anlamca aynı olmalıdır (HR-REF §2.10, §2.12/6).
 > 11. **Bir günde 8'den çok dilim** (yalnız sahibin elle yazdığı bir kaynakta olabilir) replace-day'in sınırıyla `ErrInvalid`'dir ve
 >     işlemi düşürür.
 > 12. **Büyüklük.** `TestCopyWeekDB_ThreeHundredPeople` 300 kişi × 5 gün (1800 satır) tek kopyayı CI'da `-race` altında 60 sn sınırına
->     bağlar. CI `-v` koşmadığı için tam süre görünmez; kesin rakam ve seed ölçümü devirdir.
-> 13. **Demo seed yazılmadı** (M17-16'nın devri): devirdir — seed kopyalama ucunu sahip olarak çağırmalı.
+>     bağlar; izin yarısı bağlıyken (`FullView`, `UnitLabels`, `LockPerson`, `PlanDays`) aynı ölçüyü
+>     `TestBulkDB_ThreeHundredPeopleWithTheLeaveHalf` 120 sn sınırıyla koşar (ikinci tur). CI `-v` koşmadığı için tam süre görünmez;
+>     kesin rakam ve seed ölçümü M17-19'a devirdir (madde 19).
+> 13. **Demo seed yazılmadı** (M17-16'nın devri): M17-19'a devirdir (madde 19) — seed kopyalama ucunu sahip olarak çağırmalı.
+>
+> **İkinci tur (2026-12-21, iki denetçinin bulguları).** Kod değişmedi; eksik olan test ve belgeydi.
+> 14. **Kilit sırası kabul testi** (M17-23 devri madde 11; `internal/domain/leave/bulk_lock_db_test.go`, gerçek Postgres, `-race`).
+>     (a) Deterministik: başka bir işlem büyük uuid'li kişinin `'shift-plan:'` anahtarını tutarken kopya bekler; beklerken `pg_locks`
+>     kopyanın küçük uuid'in `'shift-plan:'` anahtarını tuttuğunu ve **hiçbir** `'leave:'` anahtarını tutmadığını gösterir. (b) Kopya ve
+>     replace-day aynı kişiler üstünde eşzamanlı (8 tur). (c) Kopya ve çok kişili `Decide`, ID'ler ters uuid sırasında (8 tur). Üçünde de
+>     ikisi biter, 40P01 yok, yarım durum yok (her kişinin hedef günü tek yazarın içeriğidir; karar iki kaydı da onaylar).
+> 15. **Haftalık kotayı işlemin önceki grupları görür.** Gruplar kişinin günlerinde ilk görünüş sırasıyla yazılır (`groupsOf`); kapı
+>     aynı işlemde okur. `TestBulkDB_TheWeeklyCapSeesTheTransactionsEarlierGroups`: hedefte kota dolu (Salı, Çarşamba Weekly Off),
+>     overwrite önce Salı'nın dilimini yazar (Salı'nın etiketi biter), sonraki Weekly Off grubu (Çarşamba, Cumartesi) kotaya sığar.
+> 16. **Kilit tablosu sınırı (adlandırılmış).** N kişilik bir kopya ya da uygulama tek işlemde 2N advisory kilidi tutar
+>     (`'shift-plan:'` + `'leave:'`) ve birkaç ilişki kilidi. Paylaşılan kilit tablosu `max_locks_per_transaction ×
+>     (max_connections + max_prepared_transactions)` yuvadır (varsayılan 64 × 100 = 6400); tek işlem ortalamayı aşabilir, tablo
+>     dolarsa 53200 (*out of shared memory*) ve **bütün yazma düşer** — yarım durum yoktur. Kişi başına üst sınır konmadı: birimin
+>     kadrosu sınırdır ve 300 kişi 600 kilittir. Bir birim binlerce kişiye çıkarsa sınır (ya da parçalı yazma) yeniden açılır.
+> 17. **Adlandırılmış bedeller.** (a) `heldDays`, kapak kişisinin **bu birimdeki** canlı planlı etiketini çatışma olarak adlandırır,
+>     tipsiz: çatışma sayfası şubeye kişinin adını ve tarihi verir, tipini vermez. Şube o etiketi grid'de görmüyorsa günün birimin
+>     planında bir şey taşıdığını öğrenir. M17-23 bedel (e)'nin uzantısıdır (etiketin sahibi birimdir; overwrite onu dilim kolunun
+>     iptaliyle yerinden eder, denetlenir). (b) `overwrite` yalnız kaynağın içerik taşıdığı (kişi, gün) çiftlerini yeniden yazar;
+>     kaynakta boş günlerde hedefteki satırlar ve etiketler **kalır**. Overwrite *"hedefi kaynağa eşitle"* değildir; kaynağın
+>     yazdıklarında hedefin eskisini değiştirir. (c) Madde 8'in bedeli ADR 0052'nin M17-15 notunda da adlandırıldı.
+> 18. **`UnitLabels` kendi kapsamını taşımaz.** Birimin verilen kişilerinin canlı etiketlerini okur; süzgeç çağıranındır (kopya ve
+>     şablon kaydı onu yalnız `FullView`'un tam görünüm dediği kişilerle çağırır). **M17-18 onu yeniden kullanmaz** — mobil/özet
+>     görünüm kendi görünüm sorusunu sormalıdır; aksi halde kapak kişisinin tipi sızar.
+> 19. **Devir (M17-15 → M17-19), adıyla.** Madde 12 (kopya süresinin seed üstünde ölçülüp kesin rakamın kartın altına yazılması) ve
+>     madde 13 (demo seed'in kopyalama ucunu sahip olarak çağırması). M17-19 kartının devir bloğuna yazıldı.
+> 20. **Küçük testler.** Kilitli hafta + açık sonraki hafta araçları (`TestShiftBulk_TheToolsOnThePage`); kapak kişisinin Sick'i
+>     şubenin kaydında sayılmaz (`TestBulkDB_ATemplateKeepsTheRestLabels`); tarihli üyelik (`TestBulkDB_TheSourcesPeopleAreTheSourceMondaysHomes`:
+>     kaynak Pazartesi'sinde A'da olan ayrılanın etiketi kopyalanır, hedef Pazartesi'sinde A'ya gelenin etiketi kopyalanmaz — hedef
+>     Pazartesi'sine kayan bir okuma iki yönde de kırmızıdır).
 
 ## M17-16 — Shifts sayfası (masaüstü) + CLAUDE.md §9 palet istisnası
 
@@ -4424,6 +4456,11 @@ vardiya günlüğü.
   gerekip gerekmediği **doğrula**. Expand/contract notu `deploy/README.md`'ye yazıldı.
 - **Migration numaraları.** M16 Faz H'ye karşı sıra yeniden ölçüldü (Faz A kapanışının 5. maddesi).
 - **Sevk.** Faz B `main`'e alınmaz. Faz A'nın kişisel veri kapısı (M16-61, Q13) ve sırası aynen geçerlidir.
+
+> **Devir (M17-15 → M17-19)** (2026-12-21, M17-15 kart düzeltmesi madde 19). (1) **Kopya süresi** (madde 12): 300 kişilik bir
+> kopyanın süresi seed üstünde ölçülür ve kesin rakam kartın altına yazılır (CI `-v` koşmaz; iki büyüklük testi yalnız sınır
+> koyar). (2) **Demo seed** (madde 13): seed kopyalama ucunu **sahip olarak** çağırır (bir haftayı sonrakine kopyalar ve bir şablon
+> uygular); elle `planned_shifts`/`shift_log` yazmaz.
 
 **D testleri.** —
 
