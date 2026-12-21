@@ -1716,6 +1716,10 @@ var leaveRecordReaders = map[string]string{
 	// Go by the record's view (labels.go).
 	"ListPlanLeaveMarkedInEntries": "the plan log's history: the labels an entry wrote, live or not",
 	"ListPlanLeaveEndedInEntries":  "the plan log's history: the labels an entry ended, which are not live by definition",
+	// M17-25: the card lists the year's annual records with their state -- a rejected or cancelled one included (the
+	// card's status chips) -- so it reads past liveness; it returns the four step flags and the state is derived from
+	// them. The type is in its WHERE (annual alone), and each row passes view.go's inView in Go (card.go).
+	"ListPersonAnnualHistory": "the card's annual history: the year's annual records with their state, live or not",
 }
 
 // leaveLimitedReaders are the db/queries statements over leave_records that may carry a LIMIT, each with why. Empty: the
@@ -1868,6 +1872,12 @@ var leavePlaces = map[string]string{
 	// and the panel handler that words them.
 	"internal/domain/leave/editor.go": "the editor's day types, badges and other units' labels (readFacts, GetLeaveUnitName); imports leaverules",
 	"internal/handler/shiftedit.go":   "the Shifts editor's handler: imports internal/domain/leave and leaverules",
+	// M17-25: the leave screens -- the card's annual section (annual records alone, in the reader's view), head
+	// office's pending block, the quick component's read -- and the panel handler that words them.
+	"internal/domain/leave/card.go":    "the card's annual section (ListPersonAnnualHistory, readFacts); imports leaverules",
+	"internal/domain/leave/pending.go": "head office's pending block (ListPendingLeave); imports leaverules",
+	"internal/domain/leave/quick.go":   "the quick component's read (DayTypes, PersonLeave); imports leaverules",
+	"internal/handler/leavescreens.go": "the leave screens' handler: imports internal/domain/leave and leaverules",
 }
 
 // leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --

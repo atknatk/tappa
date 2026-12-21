@@ -1,0 +1,98 @@
+package components
+
+// LeavePendingView is the review page's pending leave block (M17-25; HR-REF §3.2.5; Q90 (b)): head office's alone, and
+// drawn only while leave waits (or a decision just answered) -- a business with nothing pending gets the page it had.
+// One form, no script: the selected rows' ids, the pressed button's decision, and a rejection's reason.
+type LeavePendingView struct {
+	Action string
+	Rows   []LeavePendingRow
+	// More says the list is cut ("Showing the first 100 of 130."), "" otherwise.
+	More string
+	// Unread: the block could not be read.
+	Unread bool
+	// Done is a decision's summary, Problem the one sentence why nothing was decided; Unlisted are the sentences of
+	// selected records that are no longer in the list.
+	Done     string
+	Problem  string
+	Unlisted []string
+}
+
+// LeavePendingRow is one waiting record.
+type LeavePendingRow struct {
+	ID     string
+	Person string
+	Dates  string
+	Code   string
+	Word   string
+	Writer string
+	Origin string
+	Since  string
+	// Failure is the sentence of a decision that did not reach this row, "" otherwise.
+	Failure string
+}
+
+templ LeavePending(v LeavePendingView) {
+	<section class="panel-card min-w-0" aria-labelledby="leave-pending-title" data-leave-pending>
+		<h2 id="leave-pending-title" class="font-display text-lg font-bold tracking-tight text-ink">Leave waiting for approval</h2>
+		if v.Unread {
+			@PanelNotice(ToneWarn, "We could not read the pending leave") {
+				<p>Nothing was decided. Reload the page to try again.</p>
+			}
+		} else {
+			if v.Problem != "" {
+				<p class="leave-failed mt-3" role="alert" data-leave-problem>{ v.Problem }</p>
+			}
+			if v.Done != "" {
+				<div class="mt-3 text-sm text-ink" data-leave-done>
+					<p>{ v.Done }</p>
+					if len(v.Unlisted) > 0 {
+						<ul class="mt-1 flex flex-col gap-1">
+							for _, u := range v.Unlisted {
+								<li class="leave-failed">{ u }</li>
+							}
+						</ul>
+					}
+				</div>
+			}
+			if len(v.Rows) == 0 {
+				<p class="mt-3 text-sm text-ink/70">No leave is waiting for a decision.</p>
+			} else {
+				<form method="post" action={ templ.URL(Bound(ctx, v.Action)) } class="mt-3 flex flex-col gap-3">
+					<input type="hidden" name="view" value="pending"/>
+					<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
+						for _, r := range v.Rows {
+							<li class="flex flex-col gap-1" data-leave-row={ r.ID }>
+								<label class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
+									<input type="checkbox" name="record" value={ r.ID } class="h-5 w-5 accent-tappa-green"/>
+									<span class="font-display font-medium text-ink">{ r.Person }</span>
+									<span class={ "shift-badge", leaveBadgeClass(r.Code) }>{ r.Word }</span>
+									<span class="font-mono text-ink">{ r.Dates }</span>
+									<span class="text-ink/70">{ r.Origin + " · by " + r.Writer + " · " + r.Since }</span>
+								</label>
+								if r.Failure != "" {
+									<p class="leave-failed" data-leave-row-failed>{ r.Failure }</p>
+								}
+							</li>
+						}
+					</ul>
+					if v.More != "" {
+						<p class="text-xs text-ink/70">{ v.More }</p>
+					}
+					<div class="flex flex-wrap items-start gap-3">
+						<button type="submit" name="decision" value="approve" class="btn btn--approve min-h-11 rounded-xl">Approve selected</button>
+						<details class="min-w-0">
+							<summary class="btn btn--quiet min-h-11 cursor-pointer rounded-xl">Reject…</summary>
+							<div class="mt-2 flex flex-col gap-2">
+								<div class="field-stack">
+									<label for="leave-reject-reason" class="lbl">Why (the person's manager sees this)</label>
+									<textarea id="leave-reject-reason" name="reason" maxlength="1000" rows="2" class="field-input"></textarea>
+								</div>
+								<button type="submit" name="decision" value="reject" class="btn btn--reject min-h-11 self-start rounded-xl">Reject selected</button>
+							</div>
+						</details>
+					</div>
+				</form>
+			}
+		}
+	</section>
+}

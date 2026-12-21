@@ -1,0 +1,123 @@
+package components
+
+// LeaveSentForApproval is THE one sentence a leave press answers when its record is born -- or confirmed into --
+// pending (Q90 (b): a branch manager's crediting leave waits for head office). M17-22's mark and confirm answers and
+// this component say it from here alone (M17-22's hand-off: one sentence, one constant).
+const LeaveSentForApproval = "Sent to head office for approval."
+
+// LeaveQuickView is the quick-leave component (M17-25; HR-REF §3.3.1; PAGES §B.8.4): the day's six leave buttons with
+// their counters and the gate's reasons, or the day's live record with "Remove". It is built here and placed by the
+// day modal (M17-35); until then it has no screen. Every value is the server's: the buttons and badges are
+// leave.DayTypes (the editor's one gate and counter reader), every closed reason already through leave.RefusalFor.
+type LeaveQuickView struct {
+	MarkAction   string
+	CancelAction string
+	EmployeeID   string
+	Day          string
+	Buttons      []LeaveQuickButton
+	// Reasons is the closed buttons' reasons on one line, in the gate's priority, joined by " · ".
+	Reasons string
+	// Active is the day's live record in the reader's view; nil for none.
+	Active *LeaveQuickActive
+	// HalfPay is the amber half-pay warning, "" for none.
+	HalfPay string
+	// Note replaces the buttons' reasons when the day is not the reader's to mark.
+	Note string
+}
+
+// LeaveQuickButton is one of the six.
+type LeaveQuickButton struct {
+	Code    string
+	Word    string
+	Enabled bool
+	// Count, CountTone ("", "amber", "red") and CountHint are the button's counter; "" draws none.
+	Count     string
+	CountTone string
+	CountHint string
+}
+
+// LeaveQuickActive is the day's live record.
+type LeaveQuickActive struct {
+	RecordID string
+	Code     string
+	Word     string
+	Pending  bool
+}
+
+// leaveBadgeClass is a label's badge modifier: M17-16's counted pairs (CLAUDE.md §9, the hrLabel exception).
+func leaveBadgeClass(code string) string {
+	switch code {
+	case "weekly_off":
+		return "shift-badge--weekly-off"
+	case "annual":
+		return "shift-badge--annual"
+	case "unpaid":
+		return "shift-badge--unpaid"
+	case "day_off":
+		return "shift-badge--day-off"
+	case "sick":
+		return "shift-badge--sick"
+	case "maternity":
+		return "shift-badge--maternity"
+	}
+	return ""
+}
+
+templ LeaveQuick(v LeaveQuickView) {
+	<div class="flex flex-col gap-3" data-leave-quick>
+		<h3 class="lbl">Leave</h3>
+		if v.Active != nil {
+			<div class="flex flex-wrap items-center gap-3" data-leave-active={ v.Active.Code }>
+				<span class={ "shift-badge", leaveBadgeClass(v.Active.Code) }>
+					{ v.Active.Word }
+					if v.Active.Pending {
+						<span aria-hidden="true">{ " ⏳" }</span>
+						<span class="sr-only">{ " (waiting for head office)" }</span>
+					}
+				</span>
+				<form method="post" action={ templ.URL(Bound(ctx, v.CancelAction)) } hx-post={ Bound(ctx, v.CancelAction) } hx-target="find [data-leave-result]" hx-swap="innerHTML">
+					<input type="hidden" name="record" value={ v.Active.RecordID }/>
+					<button type="submit" class="btn btn--quiet min-h-11 rounded-xl" data-leave-remove>Remove</button>
+					<div data-leave-result aria-live="polite"></div>
+				</form>
+			</div>
+		} else {
+			<form method="post" action={ templ.URL(Bound(ctx, v.MarkAction)) } hx-post={ Bound(ctx, v.MarkAction) } hx-target="find [data-leave-result]" hx-swap="innerHTML" class="flex flex-col gap-3">
+				<input type="hidden" name="employee" value={ v.EmployeeID }/>
+				<input type="hidden" name="from" value={ v.Day }/>
+				<div class="shift-types">
+					for _, b := range v.Buttons {
+						<button
+							type="submit"
+							name="code"
+							value={ b.Code }
+							class="shift-type"
+							data-leave-code={ b.Code }
+							disabled?={ !b.Enabled }
+							if !b.Enabled && v.Reasons != "" {
+								aria-describedby="leave-quick-reasons"
+							}
+						>
+							<span class={ "shift-badge", leaveBadgeClass(b.Code) }>{ b.Word }</span>
+							if b.Count != "" {
+								<span class={ "shift-count", templ.KV("shift-count--amber", b.CountTone == "amber"), templ.KV("shift-count--red", b.CountTone == "red") } title={ b.CountHint }>
+									{ b.Count }
+									<span class="sr-only">{ " (" + b.CountHint + ")" }</span>
+								</span>
+							}
+						</button>
+					}
+				</div>
+				if v.Note != "" {
+					<p class="leave-reasons" data-leave-note>{ v.Note }</p>
+				} else if v.Reasons != "" {
+					<p id="leave-quick-reasons" class="leave-reasons" data-leave-reasons>{ v.Reasons }</p>
+				}
+				if v.HalfPay != "" {
+					<p class="shift-halfpay">{ v.HalfPay }</p>
+				}
+				<div data-leave-result aria-live="polite"></div>
+			</form>
+		}
+	</div>
+}

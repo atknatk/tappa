@@ -1195,7 +1195,14 @@ func TestBrand_NoOffPaletteColourInAnySource(t *testing.T) {
 //
 // M17-17 added pages/shiftedit.templ deliberately: the cell editor's six day-type buttons draw the same six badges
 // (their modifiers through shiftsBadgeClass), so the label a button sets looks like the label the cell shows.
-var hrLabelTemplates = map[string]bool{"pages/shifts.templ": true, "pages/shiftedit.templ": true}
+//
+// M17-25 added the quick-leave component and the review page's pending leave block: both draw a leave type's badge
+// (its modifier through leaveBadgeClass). The person card's annual section (components/leavecard.templ, and the card
+// page) is NOT here: it draws annual leave alone, with the palette's status chips -- a badge there is a leak.
+var hrLabelTemplates = map[string]bool{
+	"pages/shifts.templ": true, "pages/shiftedit.templ": true,
+	"components/leavequick.templ": true, "components/leavepending.templ": true,
+}
 
 var (
 	hrLabelClass    = regexp.MustCompile(`\bshift-(?:badge--[a-z][a-z-]*|visitor)\b`)
@@ -1250,6 +1257,15 @@ func TestBrand_TheHRLabelExceptionStaysInItsSlots(t *testing.T) {
 	}
 	if len(hrLabelLeaks("web/templates/pages/shifts.templ", `<span class="shift-badge--sick">`)) != 0 {
 		t.Error("the Shifts page's own badge was seen as a leak")
+	}
+	// M17-25's positive control: the card's annual section is not an HR template -- a badge there is red.
+	for _, card := range []string{"web/templates/components/leavecard.templ", "web/templates/pages/employeecard.templ"} {
+		if len(hrLabelLeaks(card, `<span class="shift-badge--annual">`)) != 1 {
+			t.Errorf("a badge class in %s was not seen as a leak", card)
+		}
+	}
+	if len(hrLabelLeaks("web/templates/components/leavequick.templ", `<span class="shift-badge--annual">`)) != 0 {
+		t.Error("the quick-leave component's own badge was seen as a leak")
 	}
 }
 

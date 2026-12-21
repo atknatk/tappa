@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -221,7 +222,8 @@ func (a *AdminAuth) leaveMark(w http.ResponseWriter, r *http.Request) {
 	a.log.Info("panel: marked leave", "record_id", got.RecordID, "employee_id", cmd.EmployeeID)
 	done := "Saved."
 	if got.Status == leaverules.Pending {
-		done = "Saved. It is waiting for head office's approval."
+		// M17-25 chose one sentence for a record born pending; the quick component says the same constant.
+		done = components.LeaveSentForApproval
 	}
 	a.render(w, r, http.StatusOK, components.LeaveWriteResult(components.LeaveWriteView{Done: done}))
 }
@@ -244,7 +246,7 @@ func (a *AdminAuth) leaveConfirm(w http.ResponseWriter, r *http.Request) {
 	a.log.Info("panel: confirmed leave", "record_id", id)
 	done := "Confirmed."
 	if status == leaverules.Pending {
-		done = "Confirmed. It is waiting for head office's approval."
+		done = components.LeaveSentForApproval
 	}
 	a.render(w, r, http.StatusOK, components.LeaveWriteResult(components.LeaveWriteView{Done: done}))
 }
@@ -268,21 +270,60 @@ func (a *AdminAuth) leaveCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 // leaveDecide is the decision press: one or more record ids, "approve" or "reject", and a rejection's reason.
+//
+// THE PENDING BLOCK'S FORM (M17-25) sends view=pending: its answer is the review page itself, drawn by this request
+// with the block's outcome -- the summary, each failed row's sentence beside the row -- so no outcome travels in an
+// address (the review page's own rule: a banner printed from a query string is a claim). The block is one script-free
+// form, so its reason box travels with an approval too: an approval from the block drops it.
 func (a *AdminAuth) leaveDecide(w http.ResponseWriter, r *http.Request) {
 	if !a.leaveForm(w, r) {
 		return
 	}
-	cmd, err := leave.ParseDecide(r.PostForm["record"], r.PostForm.Get("decision"), r.PostForm.Get("reason"))
-	if err != nil {
+	block := r.PostForm.Get("view") == "pending" && a.leaveScreens != nil
+	reason := r.PostForm.Get("reason")
+	if block && strings.TrimSpace(r.PostForm.Get("decision")) == "approve" {
+		reason = ""
+	}
+	cmd, err := leave.ParseDecide(r.PostForm["record"], r.PostForm.Get("decision"), reason)
+	if err == nil {
+		var got leave.Decided
+		if got, err = a.leave.Decide(r.Context(), httpx.AdminOf(r).Admin.Actor(), cmd); err == nil {
+			a.leaveDecided(w, r, cmd, got, block)
+			return
+		}
+	}
+	if !block {
 		a.leaveFailed(w, r, "decide", err)
 		return
 	}
-	got, err := a.leave.Decide(r.Context(), httpx.AdminOf(r).Admin.Actor(), cmd)
-	if err != nil {
-		a.leaveFailed(w, r, "decide", err)
-		return
+	status, class, sentence := leaveAnswer(err)
+	if errors.Is(err, leave.ErrInvalid) {
+		sentence = pendingInvalid(r.PostForm)
 	}
+	if status >= http.StatusInternalServerError {
+		a.log.Error("panel: could not write leave", "act", "decide", "class", class, "status", status, "err", err)
+	} else {
+		a.log.Info("panel leave write refused", "act", "decide", "class", class, "status", status)
+	}
+	a.renderReview(w, r, status, &pendingResult{problem: sentence})
+}
+
+// leaveDecided answers a decision that ran: the fragment, or -- from the pending block -- the review page.
+func (a *AdminAuth) leaveDecided(w http.ResponseWriter, r *http.Request, cmd leave.DecideCmd, got leave.Decided, block bool) {
 	a.log.Info("panel: decided leave", "succeeded", len(got.Succeeded), "failed", len(got.Failed))
+	if block {
+		res := &pendingResult{done: fmt.Sprintf("Decided %d of %d.", len(got.Succeeded), len(cmd.IDs)), failed: map[uuid.UUID]string{}}
+		for _, f := range got.Failed {
+			sentence, ok := leaveFailureSentences[f.Reason]
+			if !ok {
+				sentence = leaveSentenceFailed
+			}
+			res.failed[f.ID] = sentence
+			res.order = append(res.order, f.ID)
+		}
+		a.renderReview(w, r, http.StatusOK, res)
+		return
+	}
 	view := components.LeaveWriteView{Done: fmt.Sprintf("Decided %d of %d.", len(got.Succeeded), len(cmd.IDs))}
 	for _, f := range got.Failed {
 		sentence, ok := leaveFailureSentences[f.Reason]

@@ -167,7 +167,8 @@ func routeScopes() map[string]scopeClass {
 		plaqueEncodeHref, plaqueEncodeStepHref, plaqueEncodeAbortHref,
 		employeeCardNameHref, employeeCardEmploymentHref, employeeCardPersonalHref, employeeCardPayHref,
 		employeeListsHref,
-		leaveDecideHref, // deciding pending leave (M17-22): ActLeaveDecide, owners and head office
+		leaveDecideHref,                                      // deciding pending leave (M17-22): ActLeaveDecide, owners and head office; the pending block's form (M17-25)
+		employeeCardAnnualHref, employeeCardAnnualDeleteHref, // the card's annual allowance rows (M17-25): ActLeaveSettings
 	)
 	for _, w := range (&AdminAuth{}).webhookWrites() {
 		add(scopeHeadOffice, post, w.href)

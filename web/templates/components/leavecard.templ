@@ -1,0 +1,172 @@
+package components
+
+// LeaveCardView is the person card's annual leave section (M17-25; HR-REF §3.3.5, §3.3.6). It carries ANNUAL leave
+// alone: no other type is ever drawn here (M17-20's visibility table), so this file draws no label badge and is not on
+// the HR label exception's template list -- its status chips are the palette's.
+type LeaveCardView struct {
+	// Unread: the section could not be read; the card says so instead of guessing.
+	Unread bool
+	Year   string
+	// Counter: drawn for full-time staff (the editor's annual badge -- one number).
+	Counter   bool
+	Used      string
+	Of        string
+	Remaining string
+	// Tone is the counter's tone: "", "amber" or "red".
+	Tone string
+	// Rule is Q77 (a)'s sentence for the person's employment type.
+	Rule    string
+	Records []LeaveCardRecord
+	// Allowance is head office's half; nil for anyone else.
+	Allowance *LeaveCardAllowance
+}
+
+// LeaveCardRecord is one annual record of the year in the reader's view.
+type LeaveCardRecord struct {
+	Dates string
+	// State is the closed state word (planned, pending, approved, rejected, cancelled); StateWord its text.
+	State     string
+	StateWord string
+	Origin    string
+	// Punched is the Q92 (a) mark, "" for none.
+	Punched string
+}
+
+// LeaveCardAllowance is head office's allowance history and its form.
+type LeaveCardAllowance struct {
+	// Current is "N days / year"; From is "Effective from …", "" when the business's default applies.
+	Current string
+	From    string
+	// Default is the sentence for a person with no row of their own, "" otherwise.
+	Default    string
+	Rows       []LeaveCardAllowanceRow
+	EmployeeID string
+	// Action and DeleteAction are the two writes; "" when the reader may not change this card (Locked says why).
+	Action       string
+	DeleteAction string
+	Today        string
+	Locked       string
+}
+
+// LeaveCardAllowanceRow is one live allowance row.
+type LeaveCardAllowanceRow struct {
+	ID      string
+	Days    string
+	From    string
+	Current bool
+}
+
+// leaveStateChip is a status chip's tone: the word is always ink, the state's colour is the frame and the tint
+// (tappa-brand: colour on the frame, never the word).
+func leaveStateChip(state string) string {
+	switch state {
+	case "pending":
+		return "leave-chip leave-chip--pending"
+	case "approved":
+		return "leave-chip leave-chip--approved"
+	case "rejected":
+		return "leave-chip leave-chip--rejected"
+	case "cancelled":
+		return "leave-chip leave-chip--cancelled"
+	}
+	return "leave-chip leave-chip--planned"
+}
+
+templ LeaveCard(v LeaveCardView) {
+	<section class="panel-card min-w-0" aria-labelledby="card-annual-title" id="card-annual">
+		<h2 id="card-annual-title" class="font-display text-lg font-bold tracking-tight text-ink">Annual leave</h2>
+		if v.Unread {
+			@PanelNotice(ToneWarn, "We could not read this part") {
+				<p>The rest of the card is as saved. Reload the page to try again.</p>
+			}
+		} else {
+			<div class="mt-3 flex flex-col gap-4">
+				if v.Counter {
+					<div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+						<p class={ "leave-counter", templ.KV("leave-counter--amber", v.Tone == "amber"), templ.KV("leave-counter--red", v.Tone == "red") }>
+							<span class="font-mono text-2xl font-bold text-ink">{ v.Used + " / " + v.Of }</span>
+						</p>
+						<p class="text-sm text-ink/70">{ "Planned or used in " + v.Year }</p>
+						<p class="font-mono text-sm text-ink">{ v.Remaining }</p>
+					</div>
+				}
+				<p class="text-sm text-ink">{ v.Rule }</p>
+				if v.Allowance != nil {
+					@leaveCardAllowance(*v.Allowance)
+				}
+				<div class="flex flex-col gap-2">
+					<h3 class="lbl">{ "Annual leave in " + v.Year }</h3>
+					if len(v.Records) == 0 {
+						<p class="text-sm text-ink/70">{ "No annual leave to show for " + v.Year + "." }</p>
+					} else {
+						<ul class="flex flex-col gap-2 border-t border-dashed border-line pt-3 text-[13px]">
+							for _, r := range v.Records {
+								<li class="flex flex-wrap items-center gap-x-3 gap-y-1" data-leave-record={ r.State }>
+									<span class="font-mono text-ink">{ r.Dates }</span>
+									<span class={ leaveStateChip(r.State) }>{ r.StateWord }</span>
+									<span class="text-ink/70">{ r.Origin }</span>
+									if r.Punched != "" {
+										<span class="leave-chip leave-chip--punched" data-leave-punched>{ r.Punched }</span>
+									}
+								</li>
+							}
+						</ul>
+						<p class="text-xs text-ink/70">A day with a punch is not counted as leave.</p>
+					}
+				</div>
+			</div>
+		}
+	</section>
+}
+
+templ leaveCardAllowance(a LeaveCardAllowance) {
+	<div class="flex flex-col gap-3 border-t border-dashed border-line pt-3" data-leave-allowance>
+		<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+			<h3 class="lbl">Allowance</h3>
+			<span class="font-mono text-sm font-bold text-ink">{ a.Current }</span>
+			if a.From != "" {
+				<span class="text-sm text-ink/70">{ a.From }</span>
+			}
+		</div>
+		if a.Default != "" {
+			<p class="text-sm text-ink/70">{ a.Default }</p>
+		}
+		if len(a.Rows) > 0 {
+			<ul class="flex flex-col gap-1.5 text-[13px]">
+				for _, row := range a.Rows {
+					<li class="flex flex-wrap items-center gap-x-3 gap-y-1" data-leave-allowance-row={ row.ID }>
+						<span class="font-mono text-ink">{ row.Days + " days / year" }</span>
+						<span class="font-mono text-ink/70">{ "from " + row.From }</span>
+						if row.Current {
+							<span class="leave-chip leave-chip--approved">Current</span>
+						}
+						if a.DeleteAction != "" {
+							<form method="post" action={ templ.URL(Bound(ctx, a.DeleteAction)) } class="ml-auto">
+								<input type="hidden" name="id" value={ a.EmployeeID }/>
+								<input type="hidden" name="entitlement" value={ row.ID }/>
+								<button type="submit" class="btn btn--quiet min-h-11 rounded-xl" aria-label={ "Remove the allowance of " + row.Days + " days from " + row.From }>Remove</button>
+							</form>
+						}
+					</li>
+				}
+			</ul>
+		}
+		if a.Action != "" {
+			<form method="post" action={ templ.URL(Bound(ctx, a.Action)) } class="flex flex-wrap items-end gap-3">
+				<input type="hidden" name="id" value={ a.EmployeeID }/>
+				<div class="field-stack">
+					<label for="leave-allowance-days" class="lbl">Days per year</label>
+					<input id="leave-allowance-days" name="days" type="number" min="0" max="366" step="1" required inputmode="numeric" class="field-input field-input--mono w-28"/>
+				</div>
+				<div class="field-stack">
+					<label for="leave-allowance-from" class="lbl">Effective from</label>
+					<input id="leave-allowance-from" name="from" type="date" required value={ a.Today } class="field-input field-input--mono"/>
+				</div>
+				<button type="submit" class="btn btn--primary min-h-11 rounded-xl">Add allowance</button>
+			</form>
+			<p class="text-xs text-ink/70">The row in force on 31 December sets the whole year's allowance. A change is a new row; the old one stays in the history until it is removed.</p>
+		} else if a.Locked != "" {
+			<p class="text-sm text-ink/70">{ a.Locked }</p>
+		}
+	</div>
+}

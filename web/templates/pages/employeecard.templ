@@ -101,6 +101,9 @@ templ AdminEmployeeCard(v EmployeeCardView) {
 					}
 				</section>
 			</div>
+			if v.Annual != nil {
+				@components.LeaveCard(*v.Annual)
+			}
 			<section class="panel-card min-w-0" aria-labelledby="card-activity">
 				<h2 id="card-activity" class="font-display text-lg font-bold tracking-tight text-ink">Recent activity</h2>
 				if len(v.Activity) == 0 {

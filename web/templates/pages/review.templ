@@ -55,6 +55,9 @@ templ AdminReview(v ReviewView) {
 			// M15-18: the pair of links to the Spike's second queue, "Time claims" -- nothing on a
 			// panel built without the claim service.
 			@SpikeQueues(v.Queues)
+			if v.LeavePending != nil {
+				@components.LeavePending(*v.LeavePending)
+			}
 			if v.Done != "" {
 				@components.PanelNotice(components.ToneOK, doneHeading(v.Done)) {
 					<p>

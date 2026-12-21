@@ -13,6 +13,38 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteAnnualEntitlement = `-- name: DeleteAnnualEntitlement :one
+UPDATE annual_leave_entitlements
+SET deleted_by = $1
+WHERE tenant_id = $2
+  AND employee_id = $3
+  AND id = $4
+  AND deleted_by IS NULL
+RETURNING id
+`
+
+type DeleteAnnualEntitlementParams struct {
+	DeletedBy  *uuid.UUID
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	ID         uuid.UUID
+}
+
+// THE SOFT DELETION of one live allowance row of the person (M17-25): deleted_by alone -- the one column tappa_app may
+// update; deleted_at is 00144's trigger's. A row of another person, a deleted one or none at all returns NO ROW. The
+// row stays (append-only history); the resolution leaves it out.
+func (q *Queries) DeleteAnnualEntitlement(ctx context.Context, arg DeleteAnnualEntitlementParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, deleteAnnualEntitlement,
+		arg.DeletedBy,
+		arg.TenantID,
+		arg.EmployeeID,
+		arg.ID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getHRSettings = `-- name: GetHRSettings :one
 SELECT h.leave_divisor, h.weekly_off_cap, h.annual_default_days, h.badge_amber_days, h.holiday_credit
 FROM hr_settings h
@@ -164,6 +196,35 @@ func (q *Queries) GetLeaveUnitName(ctx context.Context, arg GetLeaveUnitNamePara
 	var i GetLeaveUnitNameRow
 	err := row.Scan(&i.LocationName, &i.DepartmentName)
 	return i, err
+}
+
+const insertAnnualEntitlement = `-- name: InsertAnnualEntitlement :one
+INSERT INTO annual_leave_entitlements (tenant_id, employee_id, days, effective_from, created_by)
+VALUES ($1, $2, $3, $4::date, $5)
+RETURNING id
+`
+
+type InsertAnnualEntitlementParams struct {
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+	Days          int16
+	EffectiveFrom pgtype.Date
+	CreatedBy     uuid.UUID
+}
+
+// A dated annual allowance row (M17-25). created_by is the transaction's actor (00144's actor belt); 00144's own-row
+// belt refuses a linked manager's own row (leave_not_on_own_row). days 0-366 is checked at the boundary first.
+func (q *Queries) InsertAnnualEntitlement(ctx context.Context, arg InsertAnnualEntitlementParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertAnnualEntitlement,
+		arg.TenantID,
+		arg.EmployeeID,
+		arg.Days,
+		arg.EffectiveFrom,
+		arg.CreatedBy,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertHRSettingsPreset = `-- name: InsertHRSettingsPreset :exec
@@ -669,6 +730,154 @@ func (q *Queries) ListLivePersonLeave(ctx context.Context, arg ListLivePersonLea
 	return items, nil
 }
 
+const listPendingLeave = `-- name: ListPendingLeave :many
+SELECT r.id,
+       r.employee_id,
+       e.full_name AS employee_name,
+       r.type_code,
+       r.start_date,
+       r.end_date,
+       r.origin,
+       w.full_name AS writer_name,
+       (CASE WHEN r.born_status = 'pending' THEN r.created_at ELSE sub.created_at END)::timestamptz AS waiting_since
+FROM leave_records r
+JOIN employees e ON e.tenant_id = r.tenant_id AND e.id = r.employee_id
+LEFT JOIN leave_steps sub ON sub.tenant_id = r.tenant_id AND sub.record_id = r.id AND sub.step = 'submitted'
+JOIN admin_users w ON w.tenant_id = r.tenant_id
+                  AND w.id = (CASE WHEN r.born_status = 'pending' THEN r.created_by ELSE sub.created_by END)
+WHERE r.tenant_id = $1
+  AND (r.born_status = 'pending' OR sub.id IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM leave_steps a WHERE a.tenant_id = r.tenant_id AND a.record_id = r.id AND a.step = 'approved')
+  AND NOT EXISTS (SELECT 1 FROM leave_steps AS x WHERE x.tenant_id = r.tenant_id AND x.step IN ('rejected', 'cancelled') AND x.record_id = r.id)
+ORDER BY waiting_since, r.id
+`
+
+type ListPendingLeaveRow struct {
+	ID           uuid.UUID
+	EmployeeID   uuid.UUID
+	EmployeeName string
+	TypeCode     string
+	StartDate    pgtype.Date
+	EndDate      pgtype.Date
+	Origin       string
+	WriterName   string
+	WaitingSince time.Time
+}
+
+// THE PENDING BLOCK (M17-25; head office's alone): every live record waiting for a decision -- born pending, or a
+// planned label submitted and not yet approved -- with its person, its writer (the actor who put it to pending:
+// decide.go's four-eyes rule -- the birth's writer when it was born pending, else the submitted step's) and the moment
+// it began to wait. NO LIMIT (M17-20's "Bedel"): the caller filters by the view in Go and cuts the list after it.
+func (q *Queries) ListPendingLeave(ctx context.Context, tenantID uuid.UUID) ([]ListPendingLeaveRow, error) {
+	rows, err := q.db.Query(ctx, listPendingLeave, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingLeaveRow{}
+	for rows.Next() {
+		var i ListPendingLeaveRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmployeeID,
+			&i.EmployeeName,
+			&i.TypeCode,
+			&i.StartDate,
+			&i.EndDate,
+			&i.Origin,
+			&i.WriterName,
+			&i.WaitingSince,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonAnnualHistory = `-- name: ListPersonAnnualHistory :many
+
+SELECT r.id,
+       r.start_date,
+       r.end_date,
+       r.born_status,
+       r.origin,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'submitted')::boolean AS submitted,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'approved')::boolean AS approved,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'rejected')::boolean AS rejected,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'cancelled')::boolean AS cancelled
+FROM leave_records r
+WHERE r.tenant_id = $1
+  AND r.employee_id = $2
+  AND r.type_code = 'annual'
+  AND r.start_date >= $3::date
+  AND r.start_date <= $4::date
+ORDER BY r.start_date, r.id
+`
+
+type ListPersonAnnualHistoryParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	FromDay    pgtype.Date
+	ThroughDay pgtype.Date
+}
+
+type ListPersonAnnualHistoryRow struct {
+	ID         uuid.UUID
+	StartDate  pgtype.Date
+	EndDate    pgtype.Date
+	BornStatus string
+	Origin     string
+	Submitted  bool
+	Approved   bool
+	Rejected   bool
+	Cancelled  bool
+}
+
+// ---------------------------------------------------------------- the leave screens (M17-25) --
+// THE CARD'S ANNUAL LIST (M17-25): one person's ANNUAL records that start in [@from_day, @through_day] -- the year a
+// record's days are counted in (M17-21: a record belongs to its start year) -- in every state, a rejected or cancelled
+// one included, because the card draws each with its status. History, so no liveness anti-join (leaveRecordReaders).
+// No unit filter: the caller keeps a record only when it is in the reader's view (view.go), and draws no other type.
+// The four step flags derive the state (never born_status alone).
+func (q *Queries) ListPersonAnnualHistory(ctx context.Context, arg ListPersonAnnualHistoryParams) ([]ListPersonAnnualHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listPersonAnnualHistory,
+		arg.TenantID,
+		arg.EmployeeID,
+		arg.FromDay,
+		arg.ThroughDay,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonAnnualHistoryRow{}
+	for rows.Next() {
+		var i ListPersonAnnualHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.BornStatus,
+			&i.Origin,
+			&i.Submitted,
+			&i.Approved,
+			&i.Rejected,
+			&i.Cancelled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPlanLeaveEndedInEntries = `-- name: ListPlanLeaveEndedInEntries :many
 SELECT s.plan_entry_id,
        r.employee_id,
@@ -827,7 +1036,8 @@ type LockLeavePersonRow struct {
 // restates it, although RLS is on. No unit filter: the view is Go's (M17-20's definition).
 //
 // NOTHING HERE UPDATES OR DELETES A LEAVE ROW: the record and its steps are append-only for every role (00144). The two
-// configuration tables are only INSERTed, ON CONFLICT DO NOTHING (the materialiser).
+// configuration tables are only INSERTed, ON CONFLICT DO NOTHING (the materialiser). The one UPDATE here is an annual
+// allowance row's soft deletion (deleted_by alone, M17-25) -- an entitlement is configuration, not a leave record.
 // THE PERSON'S LEAVE LOCK, and the facts the write checks about them, in one statement (shifts.sql's LockPlanPerson
 // shape): a person not on this business's roster returns NO ROW and takes no lock. The employees row is read with a
 // plain SELECT -- no FOR SHARE or FOR UPDATE (M17-22 step 4, third eye D4): 00144's belts take the row FOR SHARE at the

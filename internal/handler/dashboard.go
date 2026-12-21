@@ -256,6 +256,10 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		r.Post(leaveConfirmHref, a.leaveConfirm)
 		r.Post(leaveCancelHref, a.leaveCancel)
 		r.Post(leaveDecideHref, a.leaveDecide)
+		// M17-25: the person card's annual allowance rows -- head office's (class 1), stopped by a suspension like the
+		// card's other edits (ADR 0025 §3's exception list is not widened).
+		r.Post(employeeCardAnnualHref, a.employeeCardAnnualAdd)
+		r.Post(employeeCardAnnualDeleteHref, a.employeeCardAnnualDelete)
 		// M17-16: the Shifts page's two preferences -- the unit (scoped) and the columns (one's own) -- stopped by a
 		// suspension like the header's branch choice (ADR 0025 §3's exception list is not widened).
 		r.Post(shiftsUnitHref, a.shiftsUnitSave)

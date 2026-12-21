@@ -6154,6 +6154,35 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - **Görünüm dışı kayıt** düğme ve rozette aynı olgularla sorulur (M17-17 Kart düzeltmesi 3); kart aynı kuralı izler.
 > - `hrLabelTemplates` artık dört şablondur (kabul kriteri güncellendi).
 
+> **Kart düzeltmesi (2026-12-21, M17-25 yapıcısı).** Uygulamanın kart metninden ayrıldığı ve kartın açık bıraktığı yerler:
+> 1. **`hrLabelTemplates` dört şablondur, üç değil:** `pages/shifts.templ`, `pages/shiftedit.templ` (M17-17 ekledi) ve iki izin bileşeni
+>    (`components/leavequick.templ`, `components/leavepending.templ`). Kartın yıllık bölümü (`components/leavecard.templ`) ve kart sayfası
+>    listede **yoktur**; durum çipleri paletindir (`.leave-chip--*`). Pozitif kontrol iki kart şablonunu da ayrı ayrı ölçer.
+> 2. **Kart sayacı `DayTypes` değildir (M17-17 denetimi).** `DayTypes` sayacı yalnız günün Pazartesi ev birimi okuyucunun `ActLeaveMark`
+>    görünümündeyse okur; taşınmadan hemen sonra yeni şubenin kartı boş sayaç gösterirdi. Kart kendi kapısıyla açılır: önce kişi
+>    (`ActLeaveRead`, profil şubesi; yoksa ya da görünüm dışıysa tek cevap `ErrUnknownPerson` — oracle yok), sonra aynı `readFacts`
+>    (bütün girdiler, Q92 (a)'nın `Punched` kümesi) üstünde `leaverules.AnnualFor` + `AnnualBadge` (`card.go` → `annualBadgeOf`) —
+>    `FactsFor`'un Annual'ının aynısı, yani rozetle aynı sayı (`TestAnnualCardDB_TheCounterIsTheEditorsBadge`). `editor.go`'ya ve
+>    `dayTypesOf`'a dokunulmadı.
+> 3. **Hızlı bileşenin okuyucusu `leave.QuickLeave`'dir** (`quick.go`): `DayTypes` (Actual tarafı) + etkin kaydın id'si ve durumu
+>    (`PersonLeave`, aynı `ActLeaveRead` görünümü) — *"Remove"* kaydı adlandırır, bekleyende ⏳. İkinci bir kural kopyası yoktur.
+>    **Çağıran kapsam kontrolünü önce geçer** (M17-35'in rotası/ızgarası); `DayTypes`'ın `ErrUnknownPerson` / kapalı-ve-boş ayrımı ancak
+>    bu kontrolden sonra görünür.
+> 4. **"Current" = Q77 (a)'nın çözümü:** yılın 31 Aralık'ında `workweek.Resolve`'un seçtiği satır (sayacın tavanı). Liste en yeniden
+>    eskiye, çözümün kendi sırasıyla (effective_from, created_at, id).
+> 5. **Merkez de sayacı ve listeyi görür** (kart yalnız şubeye salt-okur görünüm diyordu); merkezin farkı geçmiş, form ve silmedir.
+> 6. **Bekleyen blok betiksiz tek formdur;** cevabı karar POST'unun kendisinin çizdiği inceleme sayfasıdır (`view=pending`) — sonuç
+>    adreste taşınmaz (sayfanın kendi kuralı). **Adlandırılmış bedel:** tarayıcıda yenileme formu yeniden gönderir; ikinci karar
+>    satır başına *"already decided"* sınıfıyla cevaplanır, hiçbir şey iki kez yazılmaz. Onayda ret kutusunun metni düşürülür (tek form).
+> 7. **Bekleyen cümle tek sabittir:** `components.LeaveSentForApproval` = *"Sent to head office for approval."*; M17-22'nin işaret ve
+>    onaya-gönderme cevapları da onu söyler.
+> 8. **Hak izinin `audit_log` satırı gün sayısını taşımaz:** `entitlement_id`, `employee_id`, sahipte `self_decided` — yalnız id'ler.
+> 9. **Arşivli kişinin hakkı değişmez** (`ErrArchived`, 409); bağlı yöneticinin kendi kartında form yerine tek cümle durur.
+> 10. **Sorgular:** `ListPersonAnnualHistory` (canlılık süzgeci yok — reddedilen ve iptal edilen kayıt durum çipiyle listelenir;
+>     `leaveRecordReaders`'a adıyla), `ListPendingLeave` (LIMIT yok; görünüm Go'da, sınır görünümden sonra), `InsertAnnualEntitlement`,
+>     `DeleteAnnualEntitlement` (leave.sql'in tek UPDATE'i: yalnız `deleted_by`; `TestLeaveQueries_CarryTheirOwnTenantPredicate`
+>     onu adıyla ve biçimiyle tanır). Envanter 425 → 429 (M17-17'nin 423 → 425'inin üstüne).
+
 ## M17-26 — Faz C kapanışı
 
 - **Bağımlılık:** M17-20 … M17-25.

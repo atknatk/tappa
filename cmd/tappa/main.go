@@ -967,6 +967,8 @@ func run() error {
 		return err
 	}
 	panelOptions = append(panelOptions, handler.LeaveWrites(leaveWrites))
+	// THE LEAVE SCREENS (M17-25): the card's annual section and allowance writes, the review page's pending block.
+	panelOptions = append(panelOptions, handler.LeaveScreens(leaveWrites))
 	// THE SHIFT PLAN'S WRITE (M17-14, ADR 0052): a replace of a person's days at one unit, under the plan lock. A day
 	// label is a planned leave record of the same model (M17-23, Ç4): leave is the label arm's other half (WithLeave),
 	// the grid's label reader (WithLabels) and the plan log's label lines (WithLogLabels).
