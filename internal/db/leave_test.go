@@ -1911,6 +1911,9 @@ var leaveNeverHere = []string{
 	// a letter is handed on as freely as the team's schedule file (Q94's sweep).
 	"internal/mail/", "internal/invite/", "internal/handler/inviteemail.go", "internal/handler/resetmail.go",
 	"internal/handler/accountemail.go", "internal/handler/ownernotice.go", "internal/handler/signupconfirm.go",
+	// M17-26 (the closure's scan, "sandbox"): the sandbox build's wiring -- the package is closed above, its two
+	// build-tagged twins in cmd/tappa are named here.
+	"cmd/tappa/sandbox.go", "cmd/tappa/nosandbox.go",
 }
 
 var (
@@ -2090,7 +2093,10 @@ func TestLeave00144_EveryLeaveNamingIsOnTheClosedList(t *testing.T) {
 	}
 	for _, must := range []string{"internal/handler/tap.go", "internal/handler/apptap.go", "internal/handler/appactivate.go",
 		"internal/handler/activate.go", "internal/domain/checkin/checkin.go", "internal/liveqr/liveqr.go",
-		"internal/domain/tenant/punchfeed.go", "internal/domain/tenant/staffapi.go", "internal/punchwire/punchwire.go"} {
+		"internal/domain/tenant/punchfeed.go", "internal/domain/tenant/staffapi.go", "internal/punchwire/punchwire.go",
+		// M17-26: the operator, the sandbox (its package and its build-tagged wiring) and the webhook feed's delivery.
+		"internal/handler/operator/audit.go", "internal/sandbox/runner.go", "cmd/tappa/sandbox.go",
+		"internal/webhook/delivery/delivery.go"} {
 		if _, ok := goFiles[must]; !ok {
 			t.Errorf("ANTI-VACUITY: the scan does not read %s (moved? the closed list is stale)", must)
 		}

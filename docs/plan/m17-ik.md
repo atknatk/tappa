@@ -6381,6 +6381,33 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 - **Sevk:** Faz C `main`'e alınmaz. Kişisel veri kapısı (M16-61, Q13) iki izin tablosunu kapsar.
 - **Devir:** Faz D ve E'nin devir notları (aşağıda) yeniden okunur; kapanışta yerini bulmayan bir madde kapanış notuna yazılır.
 
+> **Kapanış hazırlığı (2026-12-21, yapıcı — birleşmemiş kartlara bağlı olmayan maddeler).**
+> 1. **Görünüm tanımı:** `internal/db/leaveview_test.go` → `TestLeaveView_EveryReaderAsksTheOneDefinition`. `leave_records`'u okuyan her
+>    sqlc ifadesini ya da `readFacts`'i çağıran her dosya `internal/domain/leave`'dedir ve `view.go`'nun tanımını sorar (`inView`, `lookup`,
+>    `viewShows`); tek istisna kapıların sayılan okuması `read.go`'dur. Bir kaydın Pazartesi'lerini yalnız `view.go` ve `labels.go`'nun
+>    `viewShows`'u yürür. Pozitif kontroller: görünümsüz bir izin okuyucusu, izin ifadesi çağıran bir handler, görünümsüz `readFacts`
+>    çağrısı, ikinci bir Pazartesi yürüyüşü, bayat girdiler. `LIMIT` yarısı M17-20'nin
+>    `TestLeave00144_EveryLeaveReadIsLiveAndUnlimited`'indedir.
+> 2. **Q92 (a) / Q93 (a):** `internal/db/leavedecisions_test.go` → `TestLeaveDecisions_OnlyTheAArmRemains`. Plan, ADR'ler ve bütün Go
+>    dosyaları (testler dahil) (b) kolunu seçim olarak anmaz; kol yalnız soru kaydında (`open-questions.md`, plan tablosunun 33. ve 34.
+>    satırları) kalır. (a) kolunu sabitleyen dört test adıyla aranır.
+> 3. **Rota envanteri:** her rota zaten iki yürüyüşle kendiliğinden sınanır (cmd/tappa `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`,
+>    `TestSuspensionRoutes_EveryPanelWriteIsGatedOrANamedException`). Aradaki dikiş — yalnız bir seçenekle bağlanan yazma, askı yürüyüşünün
+>    görmediği — `internal/handler/routewalk_test.go` → `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk` ile kapandı:
+>    envanterdeki her yazma seçeneksiz panelde sunulur ya da adıyla bir dağıtım seçeneğidir (bugün yalnız canlı QR'ın iki yazması). Sonraki
+>    kartın rotası listesiz kapsanır.
+> 4. **İzin tabloları yasak alanlarda:** M17-20'nin taraması (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`) zaten tap yolunu,
+>    `/v1`'i, akışı, operatörü ve sandbox paketini kapsıyordu; `cmd/tappa/sandbox.go` ve `nosandbox.go` kapalı alana, operatör, sandbox ve
+>    webhook teslimi boşluk-karşıtı okumalara eklendi. `audit_log` `detail`'i: `TestLeaveTrail_OneWriterWithTheClosedDetail` — izin alanı
+>    denetim satırını yalnız `leave.go`'nun `record`'u ile ve kapalı `trailDetail` ile yazar (alanları
+>    `TestTrailDetail_CarriesNoTypeAndNoReason`'da).
+> 5. **`probeLockTimeout`:** türetilmiş sabit gerekmiyor. Kapanış 60 ilişki ölçüldü (`tenantsClosureRelations`), 60 × 15 ms = 900 ms <
+>    1 s; kalan Faz C kartları (M17-24, M17-25) yeni tenant tablosu eklemez. Kapı 60'ın üstünde adıyla düşer ve o gün sabit türetilir.
+>
+> **Kapanışa kalanlar:** büyük testler (CI), katalog ve append-only ailesinin yeniden okunması, goldenlar (M17-23 ve M17-24 birleşince),
+> migration numarası ve geri alma, şablon CHECK'i, ADR 0052 *"Faz C kapandı"* notu, CLAUDE.md'nin `docs(claude)` commit'i, kişisel veri
+> kapısı, Faz D ve E devir notlarının yeniden okunması ve `tappa-security-auditor` denetimi.
+
 **D testleri.** —
 
 # Faz D — Work Hours ve tek hesap yolu (kart listesi; ayrıntı faz başında)
