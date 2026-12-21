@@ -1370,6 +1370,11 @@ done
 # biri kendi `IF EXISTS (rolname = ...)` dalinda (rol yoksa -- dev, CI -- hicbir sey yapmaz). Statik, tablo
 # ve rol adi yazili, yalniz GERI ALIR (yetki vermez, RLS/politika/sahiplik degistirmez); EXECUTE kodu yok.
 # Pin dosyanin butun govdelerinin (on kosul ve son kosul DO'lari dahil) ozetidir.
+# 00144 (M17-20, ADR 0052 "M17-20 uygulama notu"): 00123'un sekli -- Up'ta bir DO blogu, govdesinde 2 `revoke`
+# -- `REVOKE ALL ON public.leave_records, public.leave_steps FROM tappa_readonly` ve `... FROM tappa_readwrite`,
+# her biri kendi `IF EXISTS (rolname = ...)` dalinda (rol yoksa -- dev, CI -- hicbir sey yapmaz). Statik, tablo ve
+# rol adlari yazili, yalniz GERI ALIR; EXECUTE kodu yok. Pin dosyanin butun govdelerinin (on kosul, on tetikleyici
+# fonksiyonu, sablon on kosulu ve son kosul DO'lari dahil) ozetidir.
 R5B_BODY_DDL='
 00027_move_legal_publishing_to_the_operator.sql ff642e7342eea75e9bd9e5a1f565ed86236a67bce4df45224a1f076ba82d6515
 00029_read_tenants_from_the_operator.sql 40dfbcc6552251d0262e558bafe6b232c9002f5aafa380ffd11dc05310258d1b
@@ -1385,6 +1390,7 @@ R5B_BODY_DDL='
 00078_verify_signups_by_e_mail.sql c87177d2b719e11b4782e7737c73c2fba68311bfa8ebf029fbfb9094d4b21e4e
 00107_register_oauth_clients_from_the_operator.sql 36c1c7060e2d19e7fbed91b069804a292189b2a65a39abc7c0608836cbbee456
 00123_add_the_employee_card_tables.sql 5c5b8d0a583e46e61d696ef8c437e47c6d5b2f373bbf15c8e897f09b58a77b2c
+00144_record_leave_in_one_model.sql fec98137861545406c75822d5ff935677af892e368edff273397840e3a8c214b
 '
 
 # R5B_SET_CONFIG -- bir migration'in `set_config` ile kurabilecegi ayarlar (fix1, 2026-10-19). Sevk

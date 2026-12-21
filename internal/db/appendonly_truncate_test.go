@@ -158,9 +158,9 @@ const (
 // the gate below says so by name.
 const probeLockTimeout = 15 * time.Millisecond
 
-// m1720ClosureBound is the closure M17-20 (00144) measured itself against: TestAppendOnly_TruncateProbeCannotOutwait-
-// TheDeadlockDetector fails above it, naming the count, so the next tenant table that crosses it derives
-// probeLockTimeout instead of trusting an estimate.
+// m1720ClosureBound is the closure M17-20 (00144) measured itself against: the deadlock-detector gate
+// (TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector) fails above it, naming the count, so the next
+// tenant table that crosses it derives probeLockTimeout instead of trusting an estimate.
 const m1720ClosureBound = 60
 
 // probeAttempts is the retry budget, and it is dated rather than derived because
