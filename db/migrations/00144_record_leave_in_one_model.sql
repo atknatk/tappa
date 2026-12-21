@@ -579,8 +579,9 @@ REVOKE ALL ON FUNCTION public.leave_plan_entry_fits() FROM PUBLIC;
 -- THE PLAN LOCK (choice 8: the tappa_app session alone), at INSERT and again at commit. The day is the plan record's
 -- (one day); for a plan cancellation, its record's. 00142's measurement: the week's Monday's first instant in the
 -- business's zone, inclusive; a context that is not the row's business, or a day or a zone that cannot be read, refuses
--- (fail closed). The INSERT-time belts need no context check of their own: the policy's WITH CHECK holds the statement's
--- context to the row's business, and they run at the end of that statement.
+-- (fail closed). The INSERT-time belts need no context check of their own: INSERT-time readers refuse on an empty read
+-- (fail closed) -- a person, a membership, a record or a plan entry they cannot see is refused, never passed, and the
+-- four-eyes exception is read in the row's own business's context alone.
 -- +goose StatementBegin
 CREATE FUNCTION public.leave_plan_week_is_open()
     RETURNS trigger

@@ -4884,14 +4884,16 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
 > dosya yalnız dalda, `main`'de değil; yalnız CI ve geliştirme uyguladı; ilk sürümü uygulamış yerel veritabanı `make db-reset` ister).
 >
 > 10. **Commit anındaki iki kemer bağlamı sorar** (güvenlik ORTA 1): RLS'e bağlı rolün commit anındaki `app.tenant_id`'si satırın
->     işletmesi değilse 42501 `leave_checked_in_its_own_business`. INSERT anındaki kemerler bunu istemez (WITH CHECK aynı ifadede
->     bağlamı satıra bağlar); ADR 0052'nin notu gerekçeyi yazar.
+>     işletmesi değilse 42501 `leave_checked_in_its_own_business`. INSERT anındaki kemerler bunu istemez: INSERT anındaki okuyucular
+>     boş okumada reddeder (fail closed); ADR 0052'nin notu gerekçeyi yazar.
 > 11. **Doğuşta `approved` kaydın yazarı etkin üyeliktir** (güvenlik DÜŞÜK): `leave_decision_needs_active_decider`, her tipte.
 > 12. **Kapalı yüzey taraması pozitif izin listesidir** (güvenlik ORTA 2; `TestPersonalDetails_EveryNamingIsOnTheClosedList`'in biçimi,
 >     dosya düzeyinde): ürün Go'sunda tabloları, onların sqlc ifadelerini, bir izin domain paketini ya da bir izin kaydının Go tipini
->     adlandıran her dosya `leavePlaces`'te olmalıdır (bugün boş); liste kapalı alanlara (tap, aktivasyon, canlı QR, `/v1`, akış,
->     operatör, holding, defter) giremez; 00144'ten başka migration tabloları adlandıramaz (`punch_feed`/`holding_feed` ve definer
->     gövdeleri dahil). Mutasyon seti her şekli yakalar. Sınırı: çalışma anında parçalardan kurulan bir ad kaçar.
+>     adlandıran ya da izin domain'inin iki okuma girişini (`.PersonLeave`, `.PeopleLeave` — tüketici arayüzünden çağrı, §7) çağıran
+>     her dosya `leavePlaces`'te olmalıdır (M17-22'nin sekiz dosyası gerekçeleriyle listede: `internal/domain/leave`'in altı
+>     dosyası, `internal/handler/leave.go`, `cmd/tappa/main.go`); liste kapalı alanlara (tap, aktivasyon, canlı QR, `/v1`, akış,
+>     operatör, holding, defter; çalışanın kendi yüzeyleri — personel uygulaması, My hours, talep kartı ve talep domain'i, Q72)
+>     giremez; 00144'ten başka migration tabloları adlandıramaz (`punch_feed`/`holding_feed` ve definer gövdeleri dahil). Mutasyon seti her şekli yakalar. Sınırı: çalışma anında parçalardan kurulan bir ad kaçar.
 > 13. **00142'nin altı kodlu CHECK'i** (`shift_template_slots_off_code_known`) katalogdan ayrıca sabitlenir: 00144'ün dar CHECK'i ad
 >     sırasıyla önce cevap verir.
 

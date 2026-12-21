@@ -1435,8 +1435,9 @@ denetiminin ikinci turu).
 RLS'ten okur; commit anında `tappa_app`'in bağlamı boş ya da başka işletmeninse (`WithTenantIn` bir işlem içinde bağlamı değiştirir)
 okumalar hiçbir şey görmez ve kemer geçerdi. İkisi de başta sorar: RLS'e bağlı rolün `app.tenant_id`'si satırın işletmesi değilse
 42501 `leave_checked_in_its_own_business` (fail closed); RLS'i aşan rol her satırı okur. INSERT anındaki kemerlerin (aktör, öz satır,
-Q90, plan bağı, yaşam döngüsü, yıllık hak) kendi denetimi gerekmez: politikanın WITH CHECK'i ifadenin bağlamını satırın işletmesine
-bağlar ve kemerler o ifadenin sonunda koşar. Test `TestLeave00144_TheCommitTimeBeltsReadInTheRowsOwnBusiness` (boş ve değişmiş bağlam,
+Q90, plan bağı, yaşam döngüsü, yıllık hak) kendi denetimi gerekmez: INSERT anındaki okuyucular boş okumada reddeder (fail closed) —
+göremedikleri kişi, üyelik, kayıt ya da plan girdisi geçirilmez, reddedilir; dört gözün istisnası yalnız satırın kendi işletmesinin
+bağlamında okunur. Test `TestLeave00144_TheCommitTimeBeltsReadInTheRowsOwnBusiness` (boş ve değişmiş bağlam,
 mutasyonlu).
 
 **Görünürlük** (görünüm = Ç1'in görünümü; kartın tablosu, kabul testleri kartın yapıcılarınındır).

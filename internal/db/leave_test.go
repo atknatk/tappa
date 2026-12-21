@@ -889,7 +889,7 @@ const leaveContextGuard = `IF NEW.tenant_id IS DISTINCT FROM NULLIF(pg_catalog.c
 //     with another's -> refused; in its own -> passes (the CONTROL).
 //
 // MUTATION: one live record a day without the check -- with no context the overlap passes unseen (the finding).
-// The INSERT-time belts need no check of their own: the policy's WITH CHECK holds the statement's context to the row's.
+// The INSERT-time belts need no check of their own: INSERT-time readers refuse on an empty read (fail closed).
 func TestLeave00144_TheCommitTimeBeltsReadInTheRowsOwnBusiness(t *testing.T) {
 	ctx, tx := opTx(t)
 	w, b := leaveNewWorld(t, ctx, tx), leaveNewWorld(t, ctx, tx)
@@ -1872,6 +1872,11 @@ var leaveNeverHere = []string{
 	"internal/handler/appactivate", "internal/handler/activate", "internal/handler/activation",
 	"internal/handler/api/", "internal/handler/oauthapi/", "internal/oauth/", "internal/apikey/", "internal/sandbox/",
 	"internal/punchwire/", "internal/webhook/", "internal/handler/operator/", "internal/operatorauth/",
+	// The employee's own surfaces (the card: "Çalışanın kendisi: M17'de yüzey yok", Q72): the staff app (every
+	// internal/handler/app* file -- tap, hours, claims, account, activation, links) and its browser twins (My hours, the
+	// result screen's claim card), with the claim domain behind both.
+	"internal/handler/app", "internal/handler/myhours", "internal/handler/claim.go", "internal/handler/claimcontext.go",
+	"internal/domain/claim/",
 	"internal/domain/tenant/apiread.go", "internal/domain/tenant/apibusiness.go", "internal/domain/tenant/punchfeed.go",
 	"internal/domain/tenant/staffapi.go", "internal/domain/tenant/venueapi.go",
 	"internal/db/holding.go", "internal/db/virtualtags.go",
@@ -1887,6 +1892,12 @@ var (
 
 // leaveGoProblems is what one Go source names: the two tables, a store method whose statement does, a leave domain
 // package or a leave record's type. A name built from pieces at run time escapes it (the redline's stated limit).
+// leaveDomainMethod is a call of the leave domain's two read entry points through a consumer-side interface (§7) --
+// the shape an import scan cannot see (personalDomainMethods' precedent). Only the two distinctive names: the domain's
+// other methods (Decide, Mark, Cancel, Confirm, Settings) name the tap engine and others too, and a writer reaching
+// them needs the leave package's types, which the import and type scans already read.
+var leaveDomainMethod = regexp.MustCompile(`\.(?:PersonLeave|PeopleLeave)\b`)
+
 func leaveGoProblems(src string, methods []string) []string {
 	var out []string
 	if m := leavePersonalTable.FindString(src); m != "" {
@@ -1899,6 +1910,9 @@ func leaveGoProblems(src string, methods []string) []string {
 	}
 	if m := leaveDomainImport.FindString(src); m != "" {
 		out = append(out, "imports "+m)
+	}
+	if m := leaveDomainMethod.FindString(src); m != "" {
+		out = append(out, "calls the leave domain's "+m)
 	}
 	if m := leaveRecordType.FindString(src); m != "" {
 		out = append(out, "names the type "+m)
@@ -2044,8 +2058,9 @@ func TestLeave00144_EveryLeaveNamingIsOnTheClosedList(t *testing.T) {
 
 // TestLeave00144_TheAllowListCatchesTheShapesTheCardNames is the mutation set, injected into the real tree's text: the
 // tap handler naming the table, the app activation calling a leave statement, the ledger importing a leave package,
-// a /v1 read in staffapi.go naming a leave record's type, the live QR naming the steps, a new definer migration
-// naming the table in its body, punch_feed's body naming it, and the allow-list widened into the tap path -- each is a
+// a /v1 read in staffapi.go naming a leave record's type, the live QR naming the steps, My hours calling the leave
+// domain through its own interface, the app's hours naming a leave statement, a new definer migration
+// naming the table in its body, punch_feed's body naming it, and the allow-list widened into the tap path or the staff app -- each is a
 // finding; the real tree alone is none (the CONTROL).
 func TestLeave00144_TheAllowListCatchesTheShapesTheCardNames(t *testing.T) {
 	goFiles, migrations := leaveRepoGo(t), leaveRepoMigrations(t)
@@ -2068,6 +2083,8 @@ func TestLeave00144_TheAllowListCatchesTheShapesTheCardNames(t *testing.T) {
 		{"the ledger importing a leave package", "internal/domain/ledger/sneak.go", "package ledger\nimport _ \"github.com/atknatk/tappa/internal/domain/leaverules\"\n", false},
 		{"a /v1 read in staffapi.go naming a leave record's type", "internal/domain/tenant/staffapi.go", "\nvar _ []LeaveRecord\n", false},
 		{"the live QR naming the steps", "internal/liveqr/liveqr.go", "\n// SELECT 1 FROM leave_steps\n", false},
+		{"My hours calling the leave domain through its own interface", "internal/handler/myhours.go", "\nfunc sneak(l interface{ PersonLeave() }) { l.PersonLeave() }\n", false},
+		{"the app's hours naming a leave statement", "internal/handler/apphours.go", "\nfunc sneak(q interface{ ListLivePersonLeave() }) { q.ListLivePersonLeave() }\n", false},
 		{"a new definer naming the table", "00999_read_leave_from_the_operator.sql", "CREATE FUNCTION public.op_read_leave() RETURNS int LANGUAGE sql AS $$ SELECT count(*)::int FROM public.leave_records $$;\n", true},
 		{"punch_feed's body naming the table", feed, "\n-- +goose StatementBegin\nCREATE OR REPLACE FUNCTION public.punch_feed() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM 1 FROM public.leave_steps; RETURN NULL; END $f$;\n-- +goose StatementEnd\n", true},
 	} {
@@ -2087,6 +2104,15 @@ func TestLeave00144_TheAllowListCatchesTheShapesTheCardNames(t *testing.T) {
 			}
 		})
 	}
+	t.Run("the allow-list widened into the staff app", func(t *testing.T) {
+		files := maps.Clone(goFiles)
+		files["internal/handler/appleave.go"] = "package handler\nconst q = `SELECT 1 FROM leave_records`\n"
+		leavePlaces["internal/handler/appleave.go"] = "a widening"
+		defer delete(leavePlaces, "internal/handler/appleave.go")
+		if got := leaveGoFindings(files, methods); len(got) != 1 || !strings.Contains(got[0], "an area the card gives nothing") {
+			t.Errorf("a widening into the staff app: %q, want the one closed-area finding", got)
+		}
+	})
 	t.Run("the allow-list widened into the tap path", func(t *testing.T) {
 		files := maps.Clone(goFiles)
 		files["internal/handler/tapleave.go"] = "package handler\nconst q = `SELECT 1 FROM leave_records`\n"
