@@ -126,9 +126,13 @@ func TestMarkDB_PunchesOnTheDay(t *testing.T) {
 				row.venue = w.venueA
 			}
 			w.punch(row)
+			before := w.recordCount()
 			_, err := w.mark(w.branchA, w.employee, "weekly_off", d, d)
 			if c.block {
 				wantIs(t, err, ErrPunchesOnDay, c.name)
+				if after := w.recordCount(); after != before {
+					t.Errorf("the refused mark wrote %d record(s)", after-before)
+				}
 				if err != nil && err.Error() != ErrPunchesOnDay.Error() {
 					t.Errorf("the 409 carries more than the sentinel: %q", err)
 				}
