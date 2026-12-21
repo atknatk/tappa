@@ -33,14 +33,19 @@ func (w *planWorld) editor(u Unit, wk workweek.Week, who uuid.UUID, view permiss
 }
 
 // TestEditorDB_TheCellAndTheOtherUnits: the editor carries this unit's slices by day and the person's rows at the
-// other units of the week, named by venue.
+// other units of the week, named by venue. Q85 (a)'s boundary: rows at either unit on the previous week's Sunday and
+// the next week's Monday are not the week's.
 func TestEditorDB_TheCellAndTheOtherUnits(t *testing.T) {
 	w := newPlanWorld(t)
-	wk := w.planWeek(2)
+	wk := w.planWeek(3)
 	mon := wk.Monday()
 	w.home(w.employee, w.unitA(), wk.Prev().Monday())
 	w.mustWrite(w.unitA(), []workweek.Date{mon}, slice(t, "09:00", "12:00"), slice(t, "13:00", "17:00"))
 	w.mustWrite(w.unitB(), []workweek.Date{mon.AddDays(1)}, slice(t, "10:00", "14:00"))
+	for _, d := range []workweek.Date{mon.AddDays(-1), mon.AddDays(7)} {
+		w.mustWrite(w.unitA(), []workweek.Date{d}, slice(t, "06:00", "07:00"))
+		w.mustWrite(w.unitB(), []workweek.Date{d}, slice(t, "20:00", "22:00"))
+	}
 
 	got, err := w.editor(w.unitA(), wk, w.employee, permission.ViewAll())
 	if err != nil {

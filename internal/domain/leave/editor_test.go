@@ -1,7 +1,9 @@
 package leave
 
 // editor_test.go -- the shift editor's day types (M17-17), pure: the gate table by employment type, the day's active
-// code, what a branch is drawn (a withheld reason open, no sick or maternity badge) and the badges' one count.
+// code, what a branch is drawn (a withheld reason open, no sick or maternity badge), the badges' one count, the
+// conditional cells and a hidden record asked over the badges' facts. The person not the reader's to mark
+// (closedTypes) is EditorLeave's branch and is proved against Postgres (TestEditorDB_ACoverFromAnotherBranch).
 
 import (
 	"testing"
@@ -162,19 +164,96 @@ func TestDayTypes_TheWeeklyOffsAreTheViewsOwn(t *testing.T) {
 	}
 }
 
-// TestDayTypes_NoneIsTheReadersToMark: a person whose day is outside the reader's view gets six closed buttons and
-// no reason of the rules (closedTypes), and no badge.
-func TestDayTypes_NoneIsTheReadersToMark(t *testing.T) {
-	got := DayTypes{Types: closedTypes()}
-	if got.Markable || len(got.Types) != len(leaverules.Codes()) {
-		t.Fatalf("markable %v, %d types", got.Markable, len(got.Types))
-	}
-	for _, c := range got.Types {
-		if c.Open || c.Reason != leaverules.NoReason {
-			t.Errorf("%s: %+v, want closed with no reason", c.Code, c)
+// tightConfig is the preset with limits one record fills: a weekly-off cap of one, an annual allowance of two, one
+// full-pay sick day and one maternity day, no half-pay days.
+func tightConfig() Config {
+	types := leaverules.PresetTypes()
+	for i := range types {
+		switch types[i].Code {
+		case leaverules.Sick, leaverules.Maternity:
+			types[i].FullPayDays, types[i].HalfPayDays = 1, 0
 		}
 	}
-	if got.Annual.Shown || got.Sick.Shown || got.Maternity.Shown {
-		t.Error("a badge is shown for a person who is not the reader's to mark")
+	set := leaverules.PresetSettings()
+	set.WeeklyOffCap, set.AnnualDefaultDays = 1, 2
+	return Config{Types: types, Settings: set}
+}
+
+// TestDayTypes_TheConditionalCells: the gate table's conditional cells through dayTypesOf (HR-REF §3.3.2) -- the
+// weekly-off cap full, annual used up (which opens Unpaid), the sick and the maternity limit full -- each with its
+// reason for head office, a withheld limit drawn open for a branch, and the day's own label of the closed type open
+// in every state (Gate's active rule).
+func TestDayTypes_TheConditionalCells(t *testing.T) {
+	june := func(d int) workweek.Date { return workweek.Date{Year: 2026, Month: time.June, Day: d} }
+	tests := []struct {
+		name       string
+		code       leaverules.Code
+		earlier    []liveRecord
+		reason     leaverules.Reason
+		unpaidOpen bool
+		withheld   bool
+	}{
+		{"the weekly-off cap is full", leaverules.WeeklyOff, []liveRecord{plannedRecord(leaverules.WeeklyOff, june(15))},
+			leaverules.ReasonWeeklyOffCap, false, false},
+		{"annual is used up", leaverules.Annual,
+			[]liveRecord{plannedRecord(leaverules.Annual, june(1)), plannedRecord(leaverules.Annual, june(2))},
+			leaverules.ReasonAnnualUsedUp, true, false},
+		{"the sick limit is full", leaverules.Sick, []liveRecord{plannedRecord(leaverules.Sick, june(1))},
+			leaverules.ReasonSickLimit, true, true},
+		{"the maternity limit is full", leaverules.Maternity, []liveRecord{plannedRecord(leaverules.Maternity, june(1))},
+			leaverules.ReasonMaternityLimit, true, true},
+	}
+	cfg := tightConfig()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// CONTROL: without the earlier records the code is open.
+			if c := typesByCode(dayTypesOf(editorOwner, leaverules.Planning, editorDay, leaverules.FullTime, facts{}, cfg, everyRecord))[tt.code]; !c.Open {
+				t.Fatalf("CONTROL: %s %+v with nothing marked, want open", tt.code, c)
+			}
+			f := facts{records: tt.earlier}
+			head := typesByCode(dayTypesOf(editorOwner, leaverules.Planning, editorDay, leaverules.FullTime, f, cfg, everyRecord))
+			if c := head[tt.code]; c.Open || c.Reason != tt.reason {
+				t.Errorf("head office: %s %+v, want closed with %v", tt.code, c, tt.reason)
+			}
+			if u := head[leaverules.Unpaid]; u.Open != tt.unpaidOpen {
+				t.Errorf("head office: unpaid %+v, want open %v", u, tt.unpaidOpen)
+			}
+			branch := typesByCode(dayTypesOf(editorBranch, leaverules.Planning, editorDay, leaverules.FullTime, f, cfg, everyRecord))
+			if c := branch[tt.code]; c.Open != tt.withheld || (c.Open && c.Reason != leaverules.NoReason) {
+				t.Errorf("branch: %s %+v, want open %v (a withheld reason is drawn open)", tt.code, c, tt.withheld)
+			}
+			// The day's own label of the closed type stays open.
+			g := facts{records: append(append([]liveRecord{}, tt.earlier...), plannedRecord(tt.code, editorDay))}
+			own := dayTypesOf(editorOwner, leaverules.Planning, editorDay, leaverules.FullTime, g, cfg, everyRecord)
+			if c := typesByCode(own)[tt.code]; own.Active != tt.code || !c.Open || c.Reason != leaverules.NoReason {
+				t.Errorf("the day's own %s label: active %q, %+v; want active and open", tt.code, own.Active, c)
+			}
+		})
+	}
+}
+
+// TestDayTypes_AHiddenRecordIsAskedOverTheBadgesFacts (round 2's security finding): a full annual allowance taken by
+// a multi-week annual record outside the branch's view. Annual is closed -- the badge says 14/14, and an open button
+// beside it would name the hidden record. CONTROL: head office, who sees the record, keeps its active code open.
+func TestDayTypes_AHiddenRecordIsAskedOverTheBadgesFacts(t *testing.T) {
+	from := workweek.Date{Year: 2026, Month: time.June, Day: 8}
+	long := liveRecord{id: uuid.New(), origin: originShiftPlan,
+		rule: leaverules.Record{Code: leaverules.Annual, From: from, Through: from.AddDays(13), Status: leaverules.Planned}}
+	f := facts{records: []liveRecord{long}}
+
+	branch := dayTypesOf(editorBranch, leaverules.Planning, editorDay, leaverules.FullTime, f, editorConfig, noRecord)
+	if branch.Active != "" {
+		t.Errorf("branch: active %q, want none", branch.Active)
+	}
+	if a := typesByCode(branch)[leaverules.Annual]; a.Open || a.Reason != leaverules.ReasonAnnualUsedUp {
+		t.Errorf("branch: annual %+v, want closed as used up", a)
+	}
+	if b := branch.Annual; !b.Shown || b.Used != 14 || b.Of != 14 || b.Tone != leaverules.Red {
+		t.Errorf("branch: annual badge %+v, want 14/14 red", b)
+	}
+
+	head := dayTypesOf(editorOwner, leaverules.Planning, editorDay, leaverules.FullTime, f, editorConfig, everyRecord)
+	if a := typesByCode(head)[leaverules.Annual]; head.Active != leaverules.Annual || !a.Open {
+		t.Errorf("CONTROL: head office: active %q, annual %+v; want active and open", head.Active, a)
 	}
 }

@@ -1,12 +1,37 @@
 package shifts
 
-// editor_test.go -- the cover search's boundary (M17-17), pure: the query's shape and the LIKE pattern's escapes.
+// editor_test.go -- the cover search's boundary (M17-17), pure: the query's shape, the LIKE pattern's escapes and
+// the three limited fields.
 
 import (
 	"errors"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/atknatk/tappa/internal/store"
 )
+
+// TestCoverSearch_ThreeFieldsOnly (HR-REF §1.2.11's exception, permission.LimitedFields): the search's row and its
+// answer carry the id and the three fields -- the name, the code and the department's name -- and nothing else. A
+// new field (a position, an e-mail, a personal detail) turns this red: it is a decision, not a column.
+func TestCoverSearch_ThreeFieldsOnly(t *testing.T) {
+	fields := func(v any) []string {
+		var out []string
+		ty := reflect.TypeOf(v)
+		for i := range ty.NumField() {
+			out = append(out, ty.Field(i).Name)
+		}
+		return out
+	}
+	if got, want := fields(store.SearchCoverPeopleRow{}), []string{"ID", "FullName", "EmployeeCode", "DepartmentName"}; !slices.Equal(got, want) {
+		t.Errorf("SearchCoverPeople's row %v, want %v", got, want)
+	}
+	if got, want := fields(CoverPerson{}), []string{"ID", "Name", "Code", "Department"}; !slices.Equal(got, want) {
+		t.Errorf("CoverPerson %v, want %v", got, want)
+	}
+}
 
 func TestParseCoverQuery(t *testing.T) {
 	tests := []struct {

@@ -9,8 +9,14 @@ package leave
 // gate() -- the one orchestration Mark, Confirm and the label arm call -- over readFacts with the six codes' needOf,
 // each closed reason passed through RefusalFor. The side is the caller's (Planning for the Shifts editor). The badges are
 // leaverules' AnnualBadge, SickBadge and MaternityBadge over the same facts (Q92 (a)'s countable Punched set included),
-// so a badge, the gate and the write agree on one number. M17-25's card counter is this reader (DayTypes), not a second
-// count.
+// so a badge, the gate and the write agree on one number. M17-25's card counter is NOT this reader: DayTypes reads the
+// counters only for a day whose Monday home unit is in the ActLeaveMark view, while the card opens by the profile branch
+// with ActLeaveRead -- M17-25 adds a sibling over the same readFacts and AnnualFor with the card's own view (the card's
+// Kart düzeltmesi). DayTypes answers ErrUnknownPerson for a missing or archived person and closed+nil for one out of
+// view: a caller that has not gated the person first (the grid's ErrUnknownPerson) must not expose the difference.
+//
+// EditorLeave with a Unit does not check that the unit is the reader's: the caller has (the Shifts handler decides
+// ActShiftPlan on it first).
 //
 // WHAT A READER IS SHOWN (M17-22's hand-off, M17-20's visibility table):
 //   - The day's Monday home unit out of the actor's ActLeaveMark view (a cover person of another branch): no code is
@@ -205,9 +211,13 @@ func closedTypes() []DayType {
 // function Mark, Confirm and the label arm call, on the same facts -- about the one day, and every closed reason passes
 // through RefusalFor. On the Actual side a day with a blocking punch closes every code first (Gate's priority 2; the
 // writes answer it as their 409). The day's active record keeps its code open (Gate's rule) only when that record is in
-// the reader's view (inView over all its days): an out-of-view record's code drawn open would name its type. The badges
-// are leaverules' over the same FactsFor the gate builds, by the reader's view; the week's weekly offs are the records in
-// view.
+// the reader's view (inView over all its days): an out-of-view record's code drawn open would name its type, so it is
+// asked like any other code, over the same facts -- a button and its badge never disagree. The badges are leaverules'
+// over the same FactsFor the gate builds, by the reader's view; the week's weekly offs are the records in view.
+//
+// NAMED COST (round 2, security LOW): the weekly-off cap counts every weekly off, out-of-view ones included, while
+// WeeklyOffs lists the view's. A closed Weekly Off beside a short list says another unit's weekly off exists. A weekly
+// off is no health datum; the gate is not narrowed (the write would be refused all the same).
 func dayTypesOf(who permission.Actor, side leaverules.Context, day workweek.Date, staffing leaverules.Staffing, f facts,
 	cfg Config, inViewRec func(liveRecord) bool) DayTypes {
 	in := leaverules.FactsFor(leaverules.Input{
@@ -215,9 +225,7 @@ func dayTypesOf(who permission.Actor, side leaverules.Context, day workweek.Date
 		Entitlements: f.entitlements, Types: cfg.Types, Settings: cfg.Settings,
 	})
 	out := DayTypes{Markable: true, WeeklyOffCap: cfg.Settings.WeeklyOffCap}
-	active, held := liveOn(f.records, day)
-	hidden := held && !inViewRec(active)
-	if held && !hidden {
+	if active, held := liveOn(f.records, day); held && inViewRec(active) {
 		out.Active = active.rule.Code
 	}
 	for _, c := range leaverules.Codes() {
@@ -226,13 +234,10 @@ func dayTypesOf(who permission.Actor, side leaverules.Context, day workweek.Date
 		case c == out.Active:
 		case side == leaverules.Actual && f.blocking[day]:
 			reason = leaverules.ReasonPunched
-		case hidden && c == active.rule.Code:
-			// The gate keeps the day's active code open; for a record outside the view that open button alone would
-			// name its type. The code is asked as a fresh mark instead -- the facts without that record.
-			g := f
-			g.records = without(f.records, active.id)
-			reason = gate(side, c, []workweek.Date{day}, staffing, g, cfg).reason
 		default:
+			// A hidden record's code included: it is asked as a fresh mark over the SAME facts the badges count
+			// (gate() clears the active code). Asking it without that record would open the button against a full
+			// badge -- a full allowance with Annual open names a hidden annual record (round 2's finding).
 			reason = gate(side, c, []workweek.Date{day}, staffing, f, cfg).reason
 		}
 		t := DayType{Code: c, Open: reason == leaverules.NoReason, Reason: reason}

@@ -90,6 +90,8 @@ const (
 	shiftCoverHint        = "Type a name, employee code, or department to search."
 	shiftCoverUnreadable  = "Type up to 64 characters to search."
 	shiftCoverUnavailable = "The search is not available right now. Try again."
+	// shiftAnnualHint is the annual badge's hint (M17-21 selection 5, the card): the one counter counts planned labels.
+	shiftAnnualHint = "Planned or used this year"
 )
 
 // shiftEditWeeklyOffCap is the client check's sentence for a cap of n.
@@ -336,7 +338,7 @@ func shiftBadge(c leaverules.Code, d leave.DayTypes) (count, tone, hint string) 
 	case leaverules.Annual:
 		b = d.Annual
 		if b.Shown {
-			count, hint = strconv.Itoa(b.Used)+"/"+strconv.Itoa(b.Of), "Annual leave days used of the allowance"
+			count, hint = strconv.Itoa(b.Used)+"/"+strconv.Itoa(b.Of), shiftAnnualHint
 		}
 	case leaverules.Sick:
 		b = d.Sick

@@ -1553,3 +1553,20 @@ shifts'i import eder, tersi olmaz. Kart düzeltmesi M17-23 kartının sonundadı
 10. **Adlandırılmış bedel: dilim kolunun iptali** (güvenlik LOW). Dilim kolu, birimin kendi canlı planlı etiketini iptal eder; bu,
     şubenin yazamadığı ve tipini göremediği bir etiket olabilir (merkezin, şubenin birimindeki bir kapak kişisine koyduğu hastalık
     etiketi). Kart seçimi 1'in sonucudur (etiketin sahibi birimdir); iptal denetlenir ve şubenin günlüğü tip yazmaz.
+
+## M17-17 uygulama notu (2026-12-21)
+
+Uygulama: `internal/domain/leave/editor.go` (düzenleyicinin izin yarısı), `internal/domain/shifts/editor.go` (hücre okuması, kapak
+araması), `internal/handler/shiftedit.go`, `web/templates/pages/shiftedit.templ`, `web/static/js/shifts.js`. Ç1, Ç2 ve K4'ün gövdesi
+değişmedi; ayrıntı ve testler plan M17-17'nin Kart düzeltmesi'ndedir.
+
+1. **Gün tipi düğmeleri ve rozetler tek kapıdır.** `read.go`'nun `readFacts` + `gate` + `needOf`'u; her kapalı neden `RefusalFor`'dan
+   geçer, şubeye saklanan neden açık çizilir (yazma nötr reddeder). Hastalık ve doğum rozeti yalnız merkezindir; yıllık rozet M17-22'nin
+   adlandırılmış bedelidir.
+2. **Görünüm dışı kayıt tip adlandırmaz.** Günün etkin kaydı okuyucunun görünümünde değilse etkin sayılmaz; kodu, rozetlerin saydığı
+   aynı olgularla taze işaret gibi sorulur (ikinci tur, güvenlik: kaydı çıkarıp sormak dolu rozetin yanında açık düğme çizip gizli
+   yıllık izni ele veriyordu). Öteki birimin etiketi yalnız kayıt görünümdeyse tiplidir, değilse *"Day marked"*.
+3. **Adlandırılmış bedel: haftalık izin tavanı** (güvenlik LOW). Tavan kişinin bütün haftalık izinlerini sayar, görünüm dışındakiler
+   dahil; istemcinin listesi ise yalnız görünümdekileri. Kısa bir listenin yanında kapalı *Weekly Off*, başka birimde bir haftalık izin
+   olduğunu söyler. Haftalık izin sağlık verisi değildir; kapı daraltılmadı (yazma onu yine reddederdi).
+4. **Kapak araması** HR-REF §1.2.11'in istisnasıdır: ad, kod, departman adı; ızgaranın kişileri ve arşivliler sunulmaz; en çok 20.

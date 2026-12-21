@@ -32,6 +32,13 @@ type fakeShiftEditor struct {
 	searchErr error
 	queries   []shifts.EditorQuery
 	searches  []string
+	// searchedAt is each search's unit and week.
+	searchedAt []coverAsked
+}
+
+type coverAsked struct {
+	unit shifts.Unit
+	week workweek.Week
 }
 
 func (f *fakeShiftEditor) Editor(_ context.Context, q shifts.EditorQuery, _ shifts.GridUnit) (shifts.Editor, error) {
@@ -41,20 +48,26 @@ func (f *fakeShiftEditor) Editor(_ context.Context, q shifts.EditorQuery, _ shif
 	return f.editor, f.err
 }
 
-func (f *fakeShiftEditor) CoverSearch(_ context.Context, _ uuid.UUID, _ shifts.Unit, _ workweek.Week, query string) ([]shifts.CoverPerson, error) {
+func (f *fakeShiftEditor) CoverSearch(_ context.Context, _ uuid.UUID, u shifts.Unit, wk workweek.Week, query string) ([]shifts.CoverPerson, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.searches = append(f.searches, query)
+	f.searchedAt = append(f.searchedAt, coverAsked{unit: u, week: wk})
 	return f.people, f.searchErr
 }
 
-// fakeShiftLeave answers the editor's leave half.
+// fakeShiftLeave answers the editor's leave half and records what it was asked.
 type fakeShiftLeave struct {
-	got leave.EditorLeave
-	err error
+	mu      sync.Mutex
+	got     leave.EditorLeave
+	err     error
+	queries []leave.EditorQuery
 }
 
-func (f *fakeShiftLeave) EditorLeave(context.Context, leave.Actor, leave.EditorQuery) (leave.EditorLeave, error) {
+func (f *fakeShiftLeave) EditorLeave(_ context.Context, _ leave.Actor, q leave.EditorQuery) (leave.EditorLeave, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queries = append(f.queries, q)
 	return f.got, f.err
 }
 
@@ -191,8 +204,8 @@ func TestShiftsPage_TheEditingHalf(t *testing.T) {
 // one's reason tied to it, the counters, the half-pay warning (head office's) and the other units' lines -- a label
 // outside the view as "Day marked".
 func TestShiftEditor_TheFragment(t *testing.T) {
-	e := newShiftEditor()
-	b := shiftsBrowser(t, "owner", ownerScope(), newGrid(), nil, nil, ShiftEditor(e), ShiftLeave(newShiftLeave()))
+	e, l := newShiftEditor(), newShiftLeave()
+	b := shiftsBrowser(t, "owner", ownerScope(), newGrid(), nil, nil, ShiftEditor(e), ShiftLeave(l))
 	tue := editorMonday.AddDays(1)
 	rec := b.do(http.MethodGet, editorURL(gridVenue, tue), nil)
 	if rec.Code != http.StatusOK {
@@ -219,8 +232,14 @@ func TestShiftEditor_TheFragment(t *testing.T) {
 	if n := strings.Count(body, " disabled"); n != 2 {
 		t.Errorf("%d closed controls, want Day Off and Unpaid", n)
 	}
-	if len(e.queries) != 1 || e.queries[0].EmployeeID != gridPerson || e.queries[0].Unit.LocationID != gridVenue {
-		t.Errorf("the editor was asked %+v", e.queries)
+	week := workweek.WeekOf(gridToday)
+	if len(e.queries) != 1 || e.queries[0].EmployeeID != gridPerson || e.queries[0].Unit.LocationID != gridVenue ||
+		e.queries[0].Week != week {
+		t.Errorf("the editor was asked %+v, want the person, the unit and the week of %v", e.queries, week)
+	}
+	if len(l.queries) != 1 || l.queries[0].EmployeeID != gridPerson || l.queries[0].Day != tue ||
+		l.queries[0].Unit.LocationID != gridVenue || l.queries[0].Side != leaverules.Planning {
+		t.Errorf("the leave half was asked %+v, want the person, the clicked day, the unit and Planning", l.queries)
 	}
 
 	// An unplanned day opens with one 08:00 -> 16:00 row.
@@ -309,6 +328,16 @@ func TestShiftCover_ThreeFieldsAndTheStates(t *testing.T) {
 	}
 	if len(e.searches) != 1 || e.searches[0] != "joe" {
 		t.Errorf("searched %q, want the trimmed query", e.searches)
+	}
+	if at := e.searchedAt; len(at) != 1 || at[0].unit.LocationID != gridVenue || at[0].week != workweek.WeekOf(gridToday) {
+		t.Errorf("searched at %+v, want the unit and the week of the page", at)
+	}
+	// Three fields and nothing else (HR-REF §1.2.11): no position, e-mail or personal field reaches the answer.
+	for _, never := range []string{"@", "mailto", "email", "e-mail", "position", "role", "phone", "address", "birth",
+		"passport", "nationality", "gender", "hire", "employment", "/admin/people"} {
+		if strings.Contains(strings.ToLower(body), never) {
+			t.Errorf("the cover search's answer carries %q", never)
+		}
 	}
 	e.people = nil
 	if body := htmlOf(t, b.do(http.MethodGet, coverURL(gridVenue, "zz"), nil)); !strings.Contains(body, `No employees match "zz"`) {

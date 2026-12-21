@@ -4278,14 +4278,19 @@ vardiya günlüğü.
 > 1. **Tek kapı ve sayaç okuyucusu.** Düğmeler ve rozetler `leave.(*Service).EditorLeave` / `DayTypes`'tan gelir
 >    (`internal/domain/leave/editor.go`): read.go'nun `readFacts` + `gate` + altı kodun `needOf` birleşimi; kapalı her neden
 >    `RefusalFor`'dan geçer; rozetler `leaverules`'un `AnnualBadge` / `SickBadge` / `MaternityBadge`'i, aynı `FactsFor` üstünde (Q92 (a)'nın
->    Punched kümesi dahil). İkinci bir kural kopyası yoktur. **M17-25 bu okuyucuyu yeniden kullanır** (rozeti kart sayacına eşittir).
+>    Punched kümesi dahil). İkinci bir kural kopyası yoktur. **M17-25 bu okuyucuyu olduğu gibi kullanmaz** (ikinci tur): `DayTypes`
+>    sayaçları yalnız günün Pazartesi ev birimi okuyucunun `ActLeaveMark` görünümündeyse okur; kart ise profil şubesiyle ve
+>    `ActLeaveRead` ile açılır. M17-25 aynı `readFacts` ve `AnnualFor` üstünde, kapıyı kartın kendi görünümüyle kuran kardeş bir dışa
+>    açık sayaç yazar (M17-25'in devir notu).
 > 2. **Şubeye saklanan neden açık çizilir.** `RefusalFor`'un şubeden sakladığı neden (hastalık limiti, doğum limiti, ücretsiz izin
 >    kilidi) için düğme açık çizilir; kapalı bir düğme limiti ele verirdi. Sunucu kayıtta nötr cümleyle reddeder (M17-23'ün
 >    adlandırılmış bedeli (d)).
 > 3. **Görünüm dışındaki kayıt** (koordinatörün 2026-12-21 notu; M17-23'ün `DayLabels` düzeltmesiyle aynı kural, kaydın bütün
 >    günlerinde `inView`). Günün etkin kaydı görünüm dışındaysa: `Active`/`Current` boş, o kodun düğmesi "etkin kod hep açık" kuralıyla
->    değil, kayıt yokmuş gibi kapıdan sorulur (açık düğme tipi ele verirdi). Haftalık izin sayısının istemci kontrolü yalnız görünümdeki
->    kayıtları okur. *"Also scheduled at other branches"* bloğunda öteki birimin etiketi yalnız kayıt görünümdeyse tipli, değilse
+>    değil, öteki kodlar gibi **rozetlerin saydığı aynı olgularla** taze işaret olarak sorulur (açık düğme tipi ele verirdi). İkinci tur
+>    (güvenlik MEDIUM): ilk sürüm kodu o kayıt **çıkarılmış** olgularla soruyordu; tam yıllık hakta rozet 14/14 derken *Annual* açık
+>    çiziliyor ve gizli çok haftalık yıllık izni ele veriyordu. Şimdi düğme ve rozet aynı kümeyi okur
+>    (`TestDayTypes_AHiddenRecordIsAskedOverTheBadgesFacts`). Haftalık izin sayısının istemci kontrolü yalnız görünümdeki kayıtları okur. *"Also scheduled at other branches"* bloğunda öteki birimin etiketi yalnız kayıt görünümdeyse tipli, değilse
 >    *"Day marked"* (Q85 (a)).
 > 4. **Kapak kişisi** (Pazartesi'deki ev birimi okuyucunun `ActLeaveMark` görünümü dışında): altı düğme kapalı, nedensiz; tek cümle
 >    (*"You can't mark this day for a person from another branch."* — etiket kolunun 403 cümlesi); hiçbir sayaç okunmaz, rozet yok.
@@ -4300,14 +4305,37 @@ vardiya günlüğü.
 >    sayısı 1 kalır (korpusu okuyucu bağlamaz); Shifts'in kendi karşılığı `TestShiftsPage_ScriptsAndPolicyAgree`'dedir.
 > 8. **Yeni şablon** `pages/shiftedit.templ` `hrLabelTemplates`'e (gün tipi düğmeleri aynı altı rozeti çizer) ve `panelTemplates`'e
 >    bilinçli eklendi. CLAUDE.md §9'un *"bugün `pages/shifts.templ`"* cümlesi bunu henüz anmıyor (CLAUDE.md'ye yapıcı dokunmadı).
-> 9. **Betiksiz yedek yoktur.** Düzenleyici bir `<dialog>`'dur ve betik onu açar; betik yüklenmezse hücre düğmesi bir şey açmaz.
->    Sunucu her kaydı yine kendisi doğrular. Adlandırılmış bedel.
+> 9. **Adlandırılmış bedel: betiksiz yedek yoktur.** Düzenleyici ve *Add Employee* bir `<dialog>`'dur ve betik onları açar; betik
+>    yüklenmezse (engellenmiş, eski tarayıcı) hücre düğmesi ve *Add Employee* hiçbir şey açmaz ve sayfa planı yalnız okunur gösterir.
+>    Sunucu her kaydı yine kendisi doğrular; kayıt kaybolmaz.
 > 10. **Dar ekran araç çubuğu.** *Export PDF* henüz yok (M17-18). Telefonda birim seçici, hafta çipleri ve *Add Employee* kalır;
 >     *"Week of"* formu ve sütun menüsü gizlenir. Ad sütunu yatay kaydırmada sabittir (zebra satırında aynı ton).
 > 11. **Hücre içeriğinin `aria-describedby` bağı** (M17-16'nın isteğe bağlı notu) yapılmadı; hücre düğmesi `aria-haspopup="dialog"`
 >     taşır.
 > 12. **Boş gün** düzenleyicide tek 08:00–16:00 satırıyla açılır; kaydedilirse o dilim planlanır. Satır silinip boş kaydedilirse gün
 >     boşalır.
+> 13. **Adlandırılmış bedel: betiğin iki yarısı testsizdir.** Klavye yarısı (ilk denetime odak, Escape ile kapanış, açanın odağına dönüş) ve
+>     *etiketten dönüş* (aynı tipe ikinci basış saat satırlarına döner, boşsa bir 08:00–16:00 satırı ekler) yalnız `shifts.js`'te
+>     yaşar. JS test koşucusu Node ister (CLAUDE.md §1, yasak). Sunucu tarafı aynı kuralları yine denetler: yazma kolu etiket ile dilimi
+>     birlikte reddeder, aynı uçlar ve haftalık izin tavanı kayıtta yeniden sorulur.
+> 14. **Adlandırılmış bedel: haftalık izin tavanı görünüm dışını sayar** (ikinci tur, güvenlik LOW; ADR 0052 M17-17 notu 3). Kapı
+>     kişinin bütün haftalık izinlerini sayar; istemcinin listesi (`WeeklyOffs`) yalnız görünümdekileri. Kısa bir listenin yanında kapalı
+>     *Weekly Off*, başka bir birimde haftalık izin olduğunu söyler. Haftalık izin sağlık verisi değildir; kod değişmedi.
+> 15. **Yıllık rozetin ipucu** *"Planned or used this year"*tır (M17-21 seçimi 5; tek sayaç planlı etiketleri de sayar).
+> 16. **`EditorLeave` birimi denetlemez.** `Unit` dolu çağrıldığında birimin okuyucunun olduğunu sormaz; çağıran sorar (Shifts handler'ı
+>     birimde `ActShiftPlan`'ı önce karar verir). `DayTypes` var olmayan ya da arşivli kişiye `ErrUnknownPerson`, görünüm dışındakine
+>     kapalı + nil der: kişiyi önce kapılamayan bir çağıranda bu fark bir varlık kâhinidir (grid'in `ErrUnknownPerson`'ı önce gelir).
+> 17. **Testler (ikinci tur).** Kapının koşullu hücreleri `dayTypesOf` üstünden (tavan dolu, yıllık bitti → Unpaid açık, hastalık ve
+>     doğum limiti dolu; her durumda günün kendi etiketi açık; şubede saklı limit açık): `TestDayTypes_TheConditionalCells`. Q92 (a)'nın
+>     okuma yarısı Postgres'te: `TestEditorDB_APunchedDayIsNotCounted` (rozet = `AnnualFor`; punch okuması düşerse kırmızı). Q85 (a)'nın
+>     sınırı iki yarıda da: önceki haftanın Pazarı ve sonraki haftanın Pazartesi'si çizilmez (`TestEditorDB_TheOtherUnitsAreTheWeeksOwn`,
+>     `TestEditorDB_TheCellAndTheOtherUnits`). Kapak aramasının alanları yansımayla sabit (`TestCoverSearch_ThreeFieldsOnly`) ve cevap
+>     gövdesi taranır. Totolojik `TestDayTypes_NoneIsTheReadersToMark` silindi; o dal Postgres'te sınanır
+>     (`TestEditorDB_ACoverFromAnotherBranch`).
+
+> **Devir notu (2026-12-21, M17-17'den) — M17-18.** *Export PDF* düğmesi telefonda da görünür kalır: `.shift-wide` sınıfını
+> **taşımamalıdır** (o sınıf dar ekranda gizlenir — M17-17'nin *"Week of"* formu ve sütun menüsü). Araç çubuğunda *Add Employee*'nin
+> yanına konur.
 
 ## M17-18 — Haftalık plan PDF'i (sunucu)
 
@@ -5932,7 +5960,8 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
      sınırı merkezin `all` görünümünde süzgeçten sonra uygulanır.
 4. **Palet istisnası** (üçüncü göz D3).
    - Altı etiketin rozet renkleri M17-16'nın sayılı çiftleridir (CLAUDE.md §9; `tailwind.config.js`'in `hrLabel` bloğu).
-   - İstisnanın şablon listesi `hrLabelTemplates`'tir: `internal/handler/dashboard_test.go:1175`, bugün yalnız `pages/shifts.templ`.
+   - İstisnanın şablon listesi `hrLabelTemplates`'tir: `internal/handler/dashboard_test.go:1175`, bugün `pages/shifts.templ` ve
+     `pages/shiftedit.templ` (M17-17).
      Liste dosya bazındadır; listedeki şablonun her yerinde rozet sınıfı serbesttir.
      - Bu yüzden çalışan kartının şablonu (`pages/employeecard.templ`) listeye **eklenmez**: bütün kartı istisnaya açardı.
      - Etiket rozeti taşıyan izin parçaları kendi bileşen dosyalarındadır ve listeye yalnız onlar eklenir: `components/leavequick.templ`
@@ -5974,7 +6003,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 - **Palet.**
   - `TestBrand_TheHRLabelExceptionStaysInItsSlots`, `TestHRLabels_TheGoCopyEqualsTailwindConfig` ve
     `TestBrand_NoOffPaletteColourInAnySource` yeşil.
-  - `hrLabelTemplates` tam olarak üç şablon: `pages/shifts.templ` ve iki izin bileşeni.
+  - `hrLabelTemplates` tam olarak dört şablon: `pages/shifts.templ`, `pages/shiftedit.templ` (M17-17) ve iki izin bileşeni.
   - Pozitif kontrol: kart şablonuna bir rozet sınıfı yazınca test kırmızı.
 - **ADR 0037:** bağlı yönetici kendi kartında hak ekleyemiyor (Go kapısı ve DB kemeri).
 
@@ -5993,6 +6022,17 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - Rozetler, sayaçlar ve kalan hak göstergeleri M17-22'nin kapattığı biti yeniden açmaz: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez; aynı
 >   bilgiyi taşıyan bir rozet ya da sayı da şubeye çizilmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13).
 
+
+> **Devir notu (2026-12-21, M17-17'den) — M17-25.**
+> - **Kart sayacı `DayTypes` değildir.** `leave.DayTypes` / `EditorLeave` sayaçları yalnız günün Pazartesi ev birimi okuyucunun
+>   `ActLeaveMark` görünümündeyse okur (kapak kişisi kapalı + rozetsiz). Kart profil şubesiyle ve `ActLeaveRead` ile açılır. M17-25,
+>   `internal/domain/leave/editor.go`'nun yanına aynı `readFacts` (`editorNeed()`'in okuması: haklar + Q92 (a)'nın punch'ları) ve
+>   `leaverules.AnnualFor` / `SickBadge` / `MaternityBadge` üstünde, kapıyı kartın kendi görünümüyle kuran **kardeş** bir dışa açık sayaç
+>   yazar; kuralın ikinci kopyası yazılmaz. Hastalık ve doğum sayacı yalnız merkeze (M17-17 ile aynı).
+> - **Varlık kâhini.** `DayTypes` var olmayan ya da arşivli kişiye `ErrUnknownPerson`, görünüm dışındakine kapalı + nil der. Kart kişiyi
+>   **önce** kendi kapsamıyla kapılar (M17-04'ün kartı); kapılamamış bir çağrı bu farkı göstermemeli.
+> - **Görünüm dışı kayıt** düğme ve rozette aynı olgularla sorulur (M17-17 Kart düzeltmesi 3); kart aynı kuralı izler.
+> - `hrLabelTemplates` artık dört şablondur (kabul kriteri güncellendi).
 
 ## M17-26 — Faz C kapanışı
 
@@ -6083,6 +6123,13 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - **M17-35:** gün modalı M17-25'in hızlı izin bileşenini yerleştirir (`Actual` bağlamı; kapının 1. ve 2. öncelikleri).
 >   - Planlı etiketin günü *"Planned: {label}"* gösterir ve iki düğme taşır: *"Confirm"* (M17-22 `Confirm`) ve *"Remove"*.
 >   - Punch'lı günde bir yardım metni günün neden işaretlenemediğini ve ne yapılacağını söyler (HR-REF §3.3.1'in anlamı, kendi metnimizle).
+
+> **Devir notu (2026-12-21, M17-17'den) — M17-35.**
+> - Gün modalı kilitli haftada M17-17'nin cümlesini kullanır (*"This week's plan is locked."*, `shiftEditLocked`) ya da kendi kilit
+>   nedenini adlandırır; Remove ve ⏳ için kaydın **id**'si ve durumu (planlı / bekleyen / onaylı) gerekir — `EditorLeave` bunları
+>   döndürmez (yalnız kod), M17-35 okuyucuyu genişletir ya da kendi okumasını yazar.
+> - `EditorLeave`'e `Unit` dolu çağrı birimin okuyucunun olduğunu **denetlemez**; çağıran önce karar verir (Shifts'te `ActShiftPlan`).
+>   Gün modalı da birimi ve kişiyi önce kendi kapsamıyla kapılar.
 
 > **Devir notu (2026-12-21, M17-22'den) — M17-35.** Gün modalının hızlı izin bileşeni ve izin düğmeleri M17-22'nin kapattığı biti yeniden
 > açmaz: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13). Şubeye bakan çağıran tek gün gönderir; aralık yalnız merkez kapsamlı ya da sonraki

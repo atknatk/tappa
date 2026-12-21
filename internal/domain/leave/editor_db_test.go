@@ -90,3 +90,38 @@ func TestEditorDB_TheUnitsOwnLabel(t *testing.T) {
 		t.Errorf("no one: %v, want ErrUnknownPerson", err)
 	}
 }
+
+// TestEditorDB_APunchedDayIsNotCounted (Q92 (a), the read half): a planned annual day with a countable punch is not
+// used leave. The badge is AnnualFor over the same records and punches -- the editor reads the punches for the
+// counters (editorNeed); without that read the badge would count the day.
+func TestEditorDB_APunchedDayIsNotCounted(t *testing.T) {
+	w := newLeaveWorld(t)
+	w.annualAllowance(w.employee, 5)
+	d := w.day(1)
+	w.planned(w.employee, "annual", d, w.owner)
+	w.punch(punchRow{person: w.employee, venue: w.venueA, at: w.at(d), verdict: "ok"})
+
+	got := w.mustEditor(w.owner, w.employee, w.venueA, d)
+	records := []leaverules.Record{{Code: leaverules.Annual, From: d, Through: d, Status: leaverules.Planned}}
+	want := leaverules.AnnualFor(d.Year, leaverules.FullTime, nil, 5, records, []workweek.Date{d})
+	unpunched := leaverules.AnnualFor(d.Year, leaverules.FullTime, nil, 5, records, nil)
+	if want.Used == unpunched.Used {
+		t.Fatalf("PREMISE: the punch changes nothing (%d)", want.Used)
+	}
+	if got.Annual.Used != want.Used || got.Annual.Of != 5 {
+		t.Errorf("the annual badge %+v, want AnnualFor's %d/5 (the punched day not counted)", got.Annual, want.Used)
+	}
+}
+
+// TestEditorDB_TheOtherUnitsAreTheWeeksOwn (Q85 (a)'s boundary): another unit's labels on the previous week's Sunday
+// and the next week's Monday are not the week's; the one inside it is.
+func TestEditorDB_TheOtherUnitsAreTheWeeksOwn(t *testing.T) {
+	w := newLeaveWorld(t)
+	for _, n := range []int{-1, 3, 7} {
+		w.plannedAt(w.employee, "annual", w.day(n), w.owner, w.venueB)
+	}
+	got := w.mustEditor(w.owner, w.employee, w.venueA, w.day(2))
+	if len(got.Others) != 1 || got.Others[0].Day != w.day(3) {
+		t.Errorf("the other units: %+v, want only B's label of %v", got.Others, w.day(3))
+	}
+}
