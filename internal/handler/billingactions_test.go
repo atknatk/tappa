@@ -285,7 +285,8 @@ func TestBillingTab_IsHiddenFromAManagerAndTheRoutingTableIsUntouched(t *testing
 		// (M7-06's operator-only legal-texts row and its condition here went with M10
 		// OP-10: publishing moved to the platform operator's own surface.)
 		// GroupOnly: the fake business is in no group (GRP-1, group_test.go); ShiftsOnly: no plan reader (M17-16).
-		if s.OwnerOnly || s.GroupOnly || s.ShiftsOnly {
+		// HROnly: no HR settings service (M17-24).
+		if s.OwnerOnly || s.GroupOnly || s.ShiftsOnly || s.HROnly {
 			continue
 		}
 		if !strings.Contains(mgrHTML, `href="`+s.Href+`"`) {

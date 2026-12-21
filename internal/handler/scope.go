@@ -122,6 +122,7 @@ func routeScopes() map[string]scopeClass {
 		plaqueEncodeBusinessHref,        // the encode relay's business (plaques: head office)
 		employeeCardEditHref,            // the person card's edit page (M17-06)
 		employeeListsHref,               // the business's positions, companies and employment types (M17-06)
+		mustSectionHref(pages.TabHR),    // head office's HR settings (M17-24): holidays, leave types, HR parameters
 	)
 	add(scopeFree, get,
 		mustSectionHref(pages.TabAccount), // the business's details as a read, one's own password and address
@@ -168,6 +169,8 @@ func routeScopes() map[string]scopeClass {
 		employeeCardNameHref, employeeCardEmploymentHref, employeeCardPersonalHref, employeeCardPayHref,
 		employeeListsHref,
 		leaveDecideHref, // deciding pending leave (M17-22): ActLeaveDecide, owners and head office
+		// The HR settings' presses (M17-24): ActLeaveSettings, head office alone.
+		hrSettingsSaveHref, hrTypesHref, hrHolidayAddHref, hrHolidayEditHref, hrHolidayRemoveHref, hrHolidaySeedHref,
 	)
 	for _, w := range (&AdminAuth{}).webhookWrites() {
 		add(scopeHeadOffice, post, w.href)

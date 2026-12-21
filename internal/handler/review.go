@@ -713,6 +713,9 @@ func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup b
 		// The Shifts tab is drawn while the plan's reader is wired (M17-16): a panel without it draws the chrome
 		// as it was before M17-16, byte for byte.
 		Shifts: a.shiftGrid != nil,
+		// The HR settings tab (M17-24) likewise: drawn while the service is wired, and for head office alone
+		// (HeadOfficeOnly); without it the chrome is as it was before M17-24, byte for byte.
+		HR: a.hr != nil,
 	}
 	// THE SUSPENSION STRIP (ADR 0025 §3) is built here for the reason the badge and the
 	// brand are: it sits in the chrome, so every section gets it from this one place.

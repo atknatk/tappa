@@ -6016,6 +6016,34 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 - **Silinmiş tatilin tekil indeksi.** Tekil indeks yalnız canlı satırlardadır (M17-20). Tohumlama `ON CONFLICT` hedefini o kısmi indekse
   yazar.
 
+> **Kart düzeltmesi (2026-12-21, M17-24 yapıcısı).** Karttan sapan ya da kartın açık bıraktığı yerler:
+> 1. **"Settings" sekmesi yok; giriş, Account'un yanında bir alt satır.** Panelde *Settings* adlı bir sekme yoktur. İK ayarları
+>    `PanelSections`'a **altbilgi** (Footer) satırı olarak, Account'tan hemen sonra girer (*"HR settings"*, `/admin/hr`): altbilgi
+>    satırı numarasızdır, üstteki satırları yeniden numaralamaz. Çizim iki bitle sınırlıdır: `HeadOfficeOnly` (şube yöneticisine
+>    çizilmez) ve Shifts'in `ShiftsOnly` emsali olan `HROnly` (`PanelChrome.HR`, servis bağlıyken). Bit kapalıyken kabuk M17-24
+>    öncesiyle bayt bayt aynıdır, yani `TestHoldinglessPanels_AreByteIdenticalToTheGolden` ve öteki golden'lar **değişmeden** yeşildir.
+>    Sekmenin kendi baytlarını `TestPanelChrome_TheHRTabIsTheOnlyDifference` ölçer (iki bağlantı; şube yöneticisinin kabuğu servisle de
+>    aynı). Yeni ikon `components.IconHR` palet dışı renk taşımaz.
+> 2. **Tatil yazarları ayrı dosyada.** Tip ve ayar yazarları, sayfa okuması ve bekleyen sayımı `settings.go`'dadır; tatil yazarları ve
+>    tohumlama `internal/domain/leave/holidays.go`'dadır (`leavePlaces`'ta adlı). Okuyucu ve materialiser değişmedi.
+> 3. **Tohumlama satır başına bir ifadedir.** sqlc çok argümanlı `unnest`'i tanımıyor. Yıl, tek işlemde on dört
+>    `SeedPublicHoliday` ifadesi olarak yazılır. Her ifadenin `ON CONFLICT` hedefi kısmi indekstir, yüklemi de dahil
+>    (`TestHRSettingsQueries_TheirShape`). Hiçbir şey eklemeyen tohumlama `audit_log` satırı da yazmaz.
+> 4. **Tatil tarihi de 2000–2100 aralığındadır.** Ekleme formunun tarihi, tohumlamanın yıl sınırıyla aynı aralıktadır (dışı 400).
+>    Kart yalnız tohumlamanın sınırını söylüyordu.
+> 5. **Tarih değiştirme isteği 400'dür.** Düzenleme formunda tarih alanı yoktur. `date` taşıyan bir düzenleme isteği domain'e
+>    gitmeden reddedilir. Kemerler: `HolidayEdit`'te tarih yoktur, sorgu tarihi `SET` etmez, `tappa_app`'ın sütunda UPDATE yetkisi
+>    yoktur ve 00144'ün tetikleyicisi her rol için reddeder (`TestHolidayEditDB`).
+> 6. **Otomatik onaya geçişin bağlantısı M17-25'te.** Bekleyen izin bloğu henüz yok. Ekran, tip başına bekleyen sayıyı (*"N requests
+>    waiting for a decision"*) ve onayı kapatan kaydın sonucunu (*"N requests still wait for a decision."*) söyler. Bloğa bağlantı
+>    M17-25'le gelir. Sayım (`CountPendingLeaveByType`) yalnız merkezin okumasıdır: merkezin görünümü birime bakmaz (view.go), bu
+>    yüzden işletme çapındaki sayı görünümün tam kendisidir.
+> 7. **Değişmeyen kayıt hiçbir şey yazmaz.** Kayıt değişiklik getirmiyorsa (`ErrUnchanged`) işlem geri alınır, ilk kayıtta
+>    materialiser'ın yazdığı satırlarla birlikte. Ekran *"Nothing changed."* der. Bu, kayıtsız işletmede ön ayarı aynen kaydetmenin
+>    satır doğurmadığının da ölçüsüdür (`TestHRSettingsDB`).
+> 8. **İz hedefi.** Tatilde hedef tatilin id'sidir; tipte kodu (`sick` …); ayarda `hr_settings`; tohumlamada yıldır. `detail` yalnız
+>    `fields` (alan adları), `date`, `year` ve `added` taşır (`TestSettingsTrail_CarriesNamesNotValues`, `TestHRTrailDB`).
+
 ## M17-25 — İzin ekranları
 
 - **Bağımlılık:** M17-22 (yazma yolu ve uçlar), M17-23 (okuyucu), M17-21 (rozetler, kapı), M17-16 (CLAUDE.md §9 palet istisnası,

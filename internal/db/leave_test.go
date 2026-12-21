@@ -1856,8 +1856,11 @@ var leavePlaces = map[string]string{
 	"internal/domain/leave/read.go":     "a person's live leave (ListLivePersonLeave); imports leaverules",
 	"internal/domain/leave/view.go":     "the people's live leave in a view (ListLivePeopleLeave); imports leaverules",
 	"internal/domain/leave/birth.go":    "a birth's rules; imports leaverules",
-	"internal/domain/leave/settings.go": "the types and HR settings preset; imports leaverules",
+	"internal/domain/leave/settings.go": "the types and HR settings preset and their writers (M17-24), the pending count by type for head office (CountPendingLeaveByType); imports leaverules",
 	"internal/handler/leave.go":         "the panel's leave handler: imports internal/domain/leave and leaverules",
+	// M17-24: head office's HR settings screen -- the public holidays' writers (no leave record) and the panel handler.
+	"internal/domain/leave/holidays.go": "the public holidays' writers and the Malta seed; imports leaverules",
+	"internal/handler/hrsettings.go":    "head office's HR settings screen: imports internal/domain/leave and leaverules",
 	// M17-23: the roster label is a planned leave record. The plan write reaches leave only through shifts' consumer
 	// interfaces (LeavePlan, Labels, LogLabels); these files are leave's side of them and the press's answer.
 	"internal/domain/leave/plan.go":   "the label arm's leave half: InsertPlanLeave, InsertPlanLeaveCancel, ListLivePersonLeave; the bulk write's source labels (UnitLabels: ListLivePeopleLeave); imports leaverules",

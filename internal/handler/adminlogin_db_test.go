@@ -727,6 +727,9 @@ func TestPanelE2E_SignInAndOut(t *testing.T) {
 		if sec.ShiftsOnly {
 			continue // M17-16: drawn only with the plan's reader; this harness wires none (shifts_test.go)
 		}
+		if sec.HROnly {
+			continue // M17-24: drawn only with the HR settings service; this harness wires none (hrsettings_test.go)
+		}
 		// htmlText, not the raw label: "Venues & plaques" reaches the page as
 		// "Venues &amp; plaques", and the first version of this loop compared the
 		// unescaped string and failed on exactly that section.
