@@ -134,6 +134,14 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       haftası — satırlar Pazartesi'deki tarihli birim ∩ istihdam penceresi + o birimde canlı satırı olan
                       ziyaretçiler; Fixed sütunu `UnitShare.Fixed`'dir (birimin payı, `Allocation.Budget` değil) —, etiket
                       okuyucusu tüketici arayüzüdür (`Labels`, M17-23 bağlar) ve plan günlüğü. Sayfa `internal/handler/shifts.go`.
+                      Plan etiketi (M17-23, ADR 0052 Ç4) replace-day'in etiket koludur (`ReplaceDays.Label`); izinle ilgili yarıyı
+                      yalnız tüketici arayüzü `LeavePlan`'la tanır (`LockPerson` → `PlanDays` → `WritePlan`, `Refusal`; leave shifts'i
+                      import eder, tersi olmaz). İki kol da kişinin `'shift-plan:'` kilidinden sonra `'leave:'` kilidini alır (sıra
+                      §6'dadır). Hata kuyruğu `writeRefusal`'dır: TS001 her zaman `ErrWeekLocked`, leave'in `Refusal`'ı ancak ondan
+                      sonra sorulur. `Labels` ve `LogLabels` çağıranın işleminde (`tx`) okur, ikinci bağlantı açmaz. Grid okuyucuya
+                      yalnız tam çizilen kişileri verir; okuyucu bir kaydı yalnız bütün günlerinde görünümdeyse çizer (M17-20'nin "bir
+                      kaydın görünümü"; görünüm dışı kayıt hiç çizilmez). Hücre önceliği: birimin dilimleri › kişinin etiketi › *"Not
+                      planned"*.
 internal/domain/leave/  izin yazma yolu ve okuyucuları (M17-22, ADR 0052 Ç4; 00144): `Mark` / `Confirm` / `Cancel` / `Decide`.
                       Sıra ifşa kuralıdır. Mark: sınır → `Actor.Mark` → izin kilidi (§6) → tip (satırı yoksa preset aynı
                       işlemde yazılır, `settings.go`; kapalı tip kişiden önce 400) → kişi (`ActEmployeeRead` ile okunamayana
@@ -157,6 +165,13 @@ internal/domain/leave/  izin yazma yolu ve okuyucuları (M17-22, ADR 0052 Ç4; 0
                       sentinel'e eşlenir (`leaveRefusal`); log ve audit §7. Panel ucu `internal/handler/leave.go`:
                       `/admin/leave` tek gün alır (aralık 400; `Mark` da merkez olmayan aktörün aralığını kişiye dair her
                       okumadan önce reddeder), `/confirm`, `/cancel` `scoped`; `/decide` `head-office`; dördü askıda reddedilir.
+                      Roster etiketinin izin yarısı (M17-23) `plan.go`'dadır, yani `shifts.LeavePlan`'ın gövdesi: etiketin görünümü
+                      (`ActLeaveMark`, her günün Pazartesi ev birimi) → günde tek canlı kayıt (aynı birimin aynı tipli planlı etiketi
+                      değişmez, farklı tipi iptal edilip yeniden işaretlenir; başka birimin planlı etiketi birimi ve tarihi, tipini
+                      ise yalnız görünümdeyse adlandıran 409'dur; planlı olmayan her kayıt tek nötr 409 alır) → `Planning` tarafının
+                      kapıları (yıllık sayaç takvim yılı başına; retler `RefusalFor`'dan geçer). Grid'in etiketleri (`DayLabels`) ve
+                      plan günlüğünün satırları `labels.go`'dadır; ikisi de çağıranın işleminde ve `view.go`'nun tek görünüm tanımıyla
+                      okur.
 internal/domain/leaverules/  izin kurallarının saf paketi (M17-21, ADR 0052): kapalı altı kod ve sınıfı (`ClassOf`); hastalık
                       (takvim yılı) ve doğum (dönem, takvim günü; 29 Şubat'ta başlayan dönem 1 Mart'ta yenilenir) kademeleri — her
                       okumada bütün işaretli günlerden türetilir, saklanmaz, görüntü penceresine kırpılmaz; `Blocked` ≠ `NextTier`
