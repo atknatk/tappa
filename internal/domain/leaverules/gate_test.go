@@ -317,6 +317,51 @@ func TestFactsFor(t *testing.T) {
 			t.Errorf("planning side not blocked: %+v", f.Sick)
 		}
 	})
+	// Q92 (a), user decision 2026-12-21: a punched leave day passed in Input.Punched leaves every counter, so
+	// the gate's answer changes. Each row goes red if FactsFor hands its counter no punched days.
+	t.Run("Q92a a punched annual day reopens Annual", func(t *testing.T) {
+		in := base
+		in.Day = day("2026-06-01")
+		in.Settings.AnnualDefaultDays = 2
+		in.Records = []Record{rec(Annual, Approved, "2026-05-04", "2026-05-05")}
+		if got := reasons(t, FactsFor(in))[Annual]; got != ReasonAnnualUsedUp {
+			t.Fatalf("without a punch annual = %q; want %q", got, ReasonAnnualUsedUp)
+		}
+		in.Punched = dates("2026-05-04")
+		got := reasons(t, FactsFor(in))
+		if got[Annual] != NoReason || got[Unpaid] != ReasonUnpaidLocked {
+			t.Errorf("with a punch on 05-04: annual %q, unpaid %q; want open, %q", got[Annual], got[Unpaid], ReasonUnpaidLocked)
+		}
+	})
+	t.Run("Q92a a punched sick day lifts the sick limit", func(t *testing.T) {
+		in := base
+		in.Day = day("2026-06-01")
+		in.Records = []Record{rec(Sick, Approved, "2026-01-01", "2026-02-20")} // 51 days
+		if got := reasons(t, FactsFor(in))[Sick]; got != ReasonSickLimit {
+			t.Fatalf("without a punch sick = %q; want %q", got, ReasonSickLimit)
+		}
+		in.Punched = dates("2026-01-10")
+		got := reasons(t, FactsFor(in))
+		if got[Sick] != NoReason || got[Unpaid] != ReasonUnpaidLocked {
+			t.Errorf("with a punch on 01-10: sick %q, unpaid %q; want open, %q", got[Sick], got[Unpaid], ReasonUnpaidLocked)
+		}
+	})
+	t.Run("Q92a a punch on maternity's first day moves the episode a day; one in the middle does not", func(t *testing.T) {
+		in := base
+		in.Day = day("2026-06-08") // the day after the 98 paid days from 03-02
+		in.Records = []Record{rec(Maternity, Approved, "2026-03-02", "2026-06-07")}
+		if got := reasons(t, FactsFor(in))[Maternity]; got != ReasonMaternityLimit {
+			t.Fatalf("without a punch maternity = %q; want %q", got, ReasonMaternityLimit)
+		}
+		in.Punched = dates("2026-03-10")
+		if got := reasons(t, FactsFor(in))[Maternity]; got != ReasonMaternityLimit {
+			t.Errorf("with a punch on 03-10 maternity = %q; want %q (the span is not extended)", got, ReasonMaternityLimit)
+		}
+		in.Punched = dates("2026-03-02")
+		if got := reasons(t, FactsFor(in))[Maternity]; got != NoReason {
+			t.Errorf("with a punch on 03-02 maternity = %q; want open (the episode starts 03-03)", got)
+		}
+	})
 	t.Run("the annual counter and the business's types and allowance", func(t *testing.T) {
 		in := base
 		in.Day = day("2026-06-01")

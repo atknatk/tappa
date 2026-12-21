@@ -105,6 +105,8 @@ func TestMaltaHolidays(t *testing.T) {
 func TestGoodFriday(t *testing.T) {
 	for year, want := range map[int]string{
 		2000: "2000-04-21",
+		// 2049: h=28, l=6, so the m correction is 1; without it Easter would land on 25 April.
+		2049: "2049-04-16",
 		2026: "2026-04-03",
 		2027: "2027-03-26",
 		2100: "2100-03-26",

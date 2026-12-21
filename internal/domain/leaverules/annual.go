@@ -81,6 +81,11 @@ func (a AnnualUsage) UsedUp() bool { return a.Used >= a.Allowance }
 
 // Fits is the write check used + new <= allowance (HR-REF §3.4/10): new counts the adding days that are not
 // already counted, each once, so a day marked again is not added again and a multi-day add cannot overshoot.
+//
+// ONE YEAR AT A TIME: the counter and its allowance are one year's (AnnualFor's year), and the adding days
+// are taken to be that year's. A caller whose days cross 31 December (Shifts' 28 Dec - 3 Jan week) splits
+// them by year and asks each year's counter for its own days -- the reference measures the cap per year
+// (HR-REF §2.6). Fits does not look at the days' year.
 func (a AnnualUsage) Fits(adding []workweek.Date) bool {
 	seen := make(map[workweek.Date]bool, len(adding))
 	fresh := 0

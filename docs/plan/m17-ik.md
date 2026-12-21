@@ -5430,7 +5430,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
        - haftalık izin üst sınırı: başka günler + seçilen günler, bütün birimler;
        - tip kapalı;
        - **yıllık planlama sınırı tek sayaca uygulanır:** `used + seçilen yeni gün ≤ allowance`. Cümle yıl için planlanabilecek en çok
-         günü ve planlanmış sayıyı söyler (LL-12). Hak yalnız `annual` için okunur (LL-13);
+         günü ve planlanmış sayıyı söyler (LL-12). Hak yalnız `annual` için okunur (LL-13). Seçilen günler yıl sınırını aşıyorsa
+         (ör. 28 Aralık – 3 Ocak haftası) kart onları yıla göre böler ve `AnnualUsage.Fits`'i her yılın kendi sayacıyla ayrı çağırır;
+         `Fits` günlerin yılına bakmaz (M17-21 üçüncü göz notu);
        - hastalık ve doğum limiti, planlı + bekleyen + onaylı (LL-14 (a), (b)). Dinlenme ve ücretsiz etiketlerde limit okunmaz
          (LL-14 (c)).
 

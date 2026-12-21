@@ -45,6 +45,11 @@ type DayTier struct {
 //     (LL-07). An episode opened on 29 February renews on 1 March, as time.Date normalises the date (a card
 //     choice; the reference does not say).
 //
+// PUNCHED DAYS AND THE EPISODE (Q92 (a)): the caller leaves punched days out (Marked), so they are not here.
+// A punch on maternity's FIRST marked day therefore moves the episode one day later -- read as "the leave
+// started the next day" -- and its paid span ends a day later too. A punched day in the middle only drops
+// that day: the span is counted in calendar days from the first day, so it is not extended.
+//
 // A code without a tiered limit has no tiers (nil).
 func Tiers(code Code, limit Limit, marked []workweek.Date) []DayTier {
 	ds := sortedUnique(marked)
