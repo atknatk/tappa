@@ -13,7 +13,13 @@ var (
 	shiftLineComment  = regexp.MustCompile(`--[^\n]*`)
 	shiftTenantFilter = regexp.MustCompile(`(?i)\btenant_id\s*=\s*@tenant_id\b`)
 	shiftWriteVerb    = regexp.MustCompile(`(?i)\b(update|delete|truncate)\b`)
+	// shiftTemplateDeleteShape is the soft deletion's whole SET: deleted_by alone (00142 grants UPDATE on that column
+	// only; its trigger stamps deleted_at).
+	shiftTemplateDeleteShape = regexp.MustCompile(`(?is)^\s*UPDATE\s+shift_templates\s+SET\s+deleted_by\s*=\s*@deleted_by\s+WHERE\s`)
 )
+
+// shiftTemplateSoftDelete is the one statement of shifts.sql that updates (M17-15).
+const shiftTemplateSoftDelete = "DeleteShiftTemplate"
 
 // TestShiftQueries_CarryTheirOwnTenantPredicate (CLAUDE.md §4.5, belt and braces): every statement of
 // db/queries/shifts.sql that reads names the business itself (`tenant_id = @tenant_id`), and every INSERT writes the
@@ -35,6 +41,15 @@ func TestShiftQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 		name := src[h[2]:h[3]]
 		stmt := shiftLineComment.ReplaceAllString(src[h[1]:end], "")
 		seen[name] = true
+		if name == shiftTemplateSoftDelete {
+			// The one named exception (M17-15): a template's soft deletion, 00142's one UPDATE grant -- shift_templates'
+			// deleted_by and nothing else; the plan and its log stay append-only.
+			if !shiftTemplateDeleteShape.MatchString(stmt) || strings.Count(strings.ToUpper(stmt), "UPDATE") != 1 ||
+				!shiftTenantFilter.MatchString(stmt) {
+				t.Errorf("%s is not `UPDATE shift_templates SET deleted_by = @deleted_by WHERE tenant_id = @tenant_id ...`", name)
+			}
+			continue
+		}
 		if shiftWriteVerb.MatchString(stmt) {
 			t.Errorf("%s updates, deletes or truncates", name)
 		}
@@ -52,7 +67,11 @@ func TestShiftQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 		"InsertReplaceDaysEntry", "InsertShiftLogChild", "InsertPlannedShift",
 		// M17-16: the Shifts page's reads.
 		"ListShiftUnitsInView", "ListShiftGridPeople", "ListLivePeopleShiftsInWeek", "ListShiftLogEntries",
-		"ListShiftLogChildren", "ListShiftLogWriters"} {
+		"ListShiftLogChildren", "ListShiftLogWriters",
+		// M17-15: copying a week and the templates.
+		"InsertCopyWeekEntry", "InsertApplyTemplateEntry", "ListLiveUnitShiftsOnDays", "GetLiveShiftTemplate",
+		"LockLiveShiftTemplate", "ListShiftTemplateSlots", "ListLiveShiftTemplates", "InsertShiftTemplate",
+		"InsertShiftTemplateSlot", shiftTemplateSoftDelete} {
 		if !seen[want] {
 			t.Errorf("CONTROL: shifts.sql has no %s", want)
 		}
