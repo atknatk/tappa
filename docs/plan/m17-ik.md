@@ -4481,9 +4481,22 @@ vardiya günlüğü.
 >     okunmadan önce 2^18 ile sınırlıdır (`TestParseFace_BoundsTheCharactersACmapMaps`). Yazı tipleri bugün yalnız gömülü dosyalardır.
 > 15. **Yazı tipleri bir kez ayrıştırılır.** `NewAdminAuth` dört yüzü bir kez ayrıştırır ve dışa aktarıma enjekte eder; `pdf.Face`
 >     salt okunurdur, her dosya kendi `Document`'ına kaydeder.
-> 16. **Paylaşım varyantının etiket adları (bekleyen ürün sorusu, Q94).** *"Share with team"* dosyası Sick ve Maternity'yi adıyla basar
->     (GDPR md. 9 verisi, dağıtılan dosyada). Koordinatörün önerisi (b): yalnız paylaşım varyantında ikisi nötr *"Leave"*. Karar
->     gelene dek (a) korunur; etiket sözcükleri varyantın kendi tablosudur (`scheduleVariant.labels`), değişiklik tek satırdır.
+> 16. **Paylaşım varyantının etiket adları (Q94 → (b), kullanıcı kararı 2026-12-21).** *"Share with team"* dosyası ekiple dağıtılır;
+>     izin tipi sağlık verisine yakındır (GDPR md. 9). Dört izin etiketi — ücretli ve ücretsiz sınıf: Annual, Unpaid, Sick, Maternity —
+>     tek sözcük *"Leave"* basar (`shareLabelWords`). **Weekly Off ve Day Off adıyla kalır:** ikisi planın dinlenme günüdür, kişinin
+>     izni değil (M17-20'nin dinlenme sınıfı; şablonun sakladığı yalnız bu ikisidir, 00144; ADR 0052 M17-17 notu: *"haftalık izin
+>     sağlık verisi değildir"*), ve ekibin plan kopyası kimin hangi gün dinlendiğini söylemelidir. Toplamlı varyant ve ekran her adı
+>     basar. Testler `TestShiftsPDF_TheShareCopyNamesNoLeave` (ToUnicode ile geri okuma: dört ad yok, hücrelerinde *"Leave"*, iki
+>     dinlenme adı ve yöneticinin dosyasında altı ad) ve `TestShiftsPDF_TheShareTableCoversTheClosedSet` (kapalı kümenin her
+>     etiketinin paylaşım sözcüğü var).
+>     **Öteki ekip yüzeyleri (tarama 2026-12-21): sızıntı yok.** Paylaşım linki, ICS ya da ekip takvimi yoktur; e-postalar (davet,
+>     parola, adres) izin taşımaz; tap/sonuç/aktivasyon/canlı QR ekranları, `/app/v1` ve iki mobil uygulama, `/v1` + OAuth + sandbox,
+>     webhook ve akış tetikleyicileri (00067, 00112; izinden önce), holding ve operatör yüzeyleri izin okumaz — ADR 0052'nin pozitif
+>     listesi (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`, `internal/db/leave_test.go`) bunu tablo, paket ve tür adıyla
+>     sınar. Log ve `audit_log` `detail`'i tip ve gerekçe taşımaz (M17-22). M17'de çalışanın izne dair yüzeyi yoktur (Q72).
+>     **Adlandırılmış boşluk:** pozitif liste etiketi `shifts.LabelKind` / `shiftLabelWords` / `shifts.Grid` üzerinden dolaylı alan
+>     kodu görmez (bugün yalnız panel handler'ları ve `internal/domain/shifts`); bu üç adın listeye eklenmesi ayrı bir sertleştirme
+>     işidir, bu değişikliğin kapsamı dışında.
 > 17. **Devirler.**
 >     - **M17-36'ya:** `wrapText`, `fitRow`, `drawRow` ve yazı tipi kaydı bugün `internal/handler/shiftspdf.go`'dadır; kişi PDF'inden
 >       önce `internal/pdf`'e (genel tablo düzeni) taşınır. Yazıcıda görsel/logo desteği yoktur. Latin dışı adların `.notdef` bedeli
@@ -4934,7 +4947,7 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
     | Operatör (`op_*`), holding (`holding_*`), `/v1` (sandbox dahil), akış, tap yolu | hiçbir şeyi. Tablolar bu yolların sorgularında geçmez; kapalı liste taraması `TestPersonalDetails_EveryNamingIsOnTheClosedList`'in biçimidir. `/v1`'in izni Faz F'dedir (M17-45) | M17-20: tarama, pozitif kontrollü |
     | Ops insan rolleri (`tappa_readonly`, `tappa_readwrite`) | hiçbir şeyi. `leave_records` ve `leave_steps`'ten aynı migration'da geri alınırlar: ADR 0051'in her rolü ayrı sınayan `DO` bloğu, 00123'ün biçimi, rol üyeliği üzerinden de. `scoped-access.sql`'e kalıcı istisna o daldadır; değişiklik ve üretim ölçümü kullanıcıdadır (M17-05, Q84 emsali). `shift_template_slots` geri alınmaz, çünkü daralan CHECK'ten sonra sağlık verisine yakın tip taşımaz; kapalı küme bir gün genişlerse geri alma aynı commit'te gelir. Bedel: ops bir izin sorununu panelden okur | M17-20: iki tablo, iki rol, üyelik üzerinden |
     | Çalışanın kendisi | M17'de yüzey yok (Q72) | — |
-    | Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adını yalnız görünümdeki kayıtta; gerekçeyi asla. Görünüm dışı kayıt hiç basılmaz (M17-18: `DayLabels` onu döndürmez) | M17-23: `TestPlanDB_ARecordOutOfViewIsNotDrawn` (görünüm dışı kayıt `DayLabels`'tan dönmez; M17-18'in PDF'i ızgaranın okuyucusunu kullanır) |
+    | Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adını yalnız görünümdeki kayıtta; gerekçeyi asla. Görünüm dışı kayıt hiç basılmaz (M17-18: `DayLabels` onu döndürmez). Ekiple paylaşılan kopya dört izin etiketini *"Leave"* basar, Weekly Off ve Day Off adıyla (Q94 (b)) | M17-23: `TestPlanDB_ARecordOutOfViewIsNotDrawn` (görünüm dışı kayıt `DayLabels`'tan dönmez; M17-18'in PDF'i ızgaranın okuyucusunu kullanır); M17-18: `TestShiftsPDF_TheShareCopyNamesNoLeave` |
 
   - **Log kuralı** (CLAUDE.md §7'ye; Q91 usulle uygulandı: metin kart commit'inde önerilir, ayrı `docs(claude)` commit'iyle yazılır).
     - Ret gerekçesi hiçbir log'a, hata mesajına ve `audit_log` `detail`'ine girmez.

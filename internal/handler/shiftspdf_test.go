@@ -432,14 +432,68 @@ func TestShiftsPDF_TheFacesAreParsedOnce(t *testing.T) {
 	}
 }
 
-// TestShiftsPDF_TheVariantsNameLabelsFromTheirOwnTable: what each variant may name is its own table (the pending
-// question on the share file's Sick and Maternity is a one-line change); today both are the page's words, option (a).
-func TestShiftsPDF_TheVariantsNameLabelsFromTheirOwnTable(t *testing.T) {
-	for name, v := range map[string]scheduleVariant{shiftsPDFTotals: scheduleWithTotals, shiftsPDFShare: scheduleShare} {
-		for _, k := range shifts.LabelKinds() {
-			if v.labels[k] != shiftLabelWords[k] {
-				t.Errorf("the %s variant names %s %q, the page %q", name, k, v.labels[k], shiftLabelWords[k])
-			}
+// leaveWeek is gridWeek with Maria's seven days each one label of the closed set and an empty day: no slice, so every
+// label is drawn (M17-23's priority).
+func leaveWeek() shifts.Grid {
+	g := gridWeek()
+	for i, k := range shifts.LabelKinds() {
+		g.People[0].Days[i] = shifts.GridDay{Date: g.People[0].Days[i].Date, Label: k}
+	}
+	g.People[0].Days[6] = shifts.GridDay{Date: g.People[0].Days[6].Date}
+	return g
+}
+
+// TestShiftsPDF_TheShareCopyNamesNoLeave (Q94 (b), user decision 2026-12-21): the file handed to the team prints the
+// four leave labels -- Annual, Unpaid, Sick, Maternity -- as the one word "Leave", in their cells; the two rest
+// labels keep their words; the manager's file names every label. Read back through ToUnicode (pdftest), not off the
+// drawing calls. Mutation (reasoned, no local runs): scheduleShare given shiftLabelWords again prints "Annual Leave"
+// ... "Maternity Leave" in the share file -- the forbidden-word check and the cell check are red; shareLabelWords
+// mapping a rest label to "Leave" turns the rest-word check red.
+func TestShiftsPDF_TheShareCopyNamesNoLeave(t *testing.T) {
+	grid := newGrid()
+	grid.grid = leaveWeek()
+	b := shiftsBrowser(t, "owner", ownerScope(), grid, nil, nil)
+	cells := func(runs []pdftest.Run) []string {
+		var out []string
+		for _, r := range rowOf(t, runs, "Maria Borg")[1:] {
+			out = append(out, r.Text)
+		}
+		return out
+	}
+
+	_, share, _ := fetchSchedule(t, b, shiftsPDFShare)
+	text := joined(share)
+	for _, banned := range []string{"Annual", "Unpaid", "Sick", "Maternity"} {
+		if strings.Contains(text, banned) {
+			t.Errorf("the share copy names %q:\n%s", banned, text)
+		}
+	}
+	wantShare := []string{"Weekly Off", "Leave", "Leave", "Day Off", "Leave", "Leave", "Not planned"}
+	if got := cells(share); !slices.Equal(got, wantShare) {
+		t.Errorf("the share copy's cells are %q, want %q", got, wantShare)
+	}
+
+	_, manager, _ := fetchSchedule(t, b, shiftsPDFTotals)
+	wantManager := []string{"Weekly Off", "Annual Leave", "Unpaid Leave", "Day Off", "Sick Leave", "Maternity Leave", "Not planned"}
+	if got := cells(manager); len(got) < 7 || !slices.Equal(got[:7], wantManager) {
+		t.Errorf("the manager's cells are %q, want %q and the total", got, wantManager)
+	}
+}
+
+// TestShiftsPDF_TheShareTableCoversTheClosedSet: every label of the closed set has a share word (a new label would
+// otherwise print nothing in the team's file), the leave classes are the one word and the rest labels the page's.
+func TestShiftsPDF_TheShareTableCoversTheClosedSet(t *testing.T) {
+	rest := map[shifts.LabelKind]bool{shifts.LabelWeeklyOff: true, shifts.LabelDayOff: true}
+	for _, k := range shifts.LabelKinds() {
+		want := shiftShareLabel
+		if rest[k] {
+			want = shiftLabelWords[k]
+		}
+		if got := scheduleShare.labels[k]; got != want {
+			t.Errorf("the share copy writes %s as %q, want %q", k, got, want)
+		}
+		if got := scheduleWithTotals.labels[k]; got != shiftLabelWords[k] {
+			t.Errorf("the manager's copy writes %s as %q, want the page's %q", k, got, shiftLabelWords[k])
 		}
 	}
 }
