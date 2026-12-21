@@ -4533,37 +4533,50 @@ vardiya günlüğü.
 
 **D testleri.** —
 
-> **Kapanış hazırlığı (2026-12-21, M17-19 yapıcısı; dal `m17-19-work`).** M17-12 … M17-18 ve M17-23 bitmeden yazılabilenler yazıldı;
-> kalan maddeler o kartların birleşmesini ve tek büyük CI koşusunu bekler. Her madde kabul kriterinin sırasıyla:
+> **Kapanış (2026-12-21, M17-19 yapıcısı; dal `m17-19-work`, `44b18107`'in üstünde).** M17-12 … M17-18 ve M17-23 ortak dalda.
+> **Faz B Q94'e bağlı olarak kapanır** (aşağıda). Her madde kabul kriterinin sırasıyla:
 >
 > | Kriter | Durum | Kanıt / kalan |
 > |---|---|---|
-> | Büyük koşu | **bekliyor** | Faz B'nin son kartı birleşince tek koşu; çıktılar ve koşu numarası bu bloğun altına. |
-> | Katalog | **bekliyor** | `TAPPA_PRIVCATALOG_DUMP=1` dökümü büyük koşudan sonra satır satır okunur. |
-> | Append-only aile | **kart düzeltmesi** | Aile artık **on yedi** tablodur: on üç + `planned_shifts`, `shift_log` (M17-12) + `leave_records`, `leave_steps` (M17-20). Üç yer: migration'lar, `pg-restore-verify.sh`'nin `trunc_tables`'ı, `redline-check.sh`'nin `APPEND_ONLY`'si (`TestAppendOnlyTablesAreNamedByBothScripts`). Restore zinciri büyük koşuda. |
-> | Rotalar | **yazıldı** | `internal/handler/phaseb_test.go`: `TestPhaseB_EveryPlanWriteIsRefusedWhileSuspended` (envanterden sayılan on bir plan yazması — Shifts'in yedi POST'u ve iznin dördü —, iki rol, askının kendi cümlesi, kontrol: askısız işletme) ve `TestPhaseB_EveryPlanWriteIsClassified` (kolon tercihi `scopeFree`, izin kararı `scopeHeadOffice`, kalanı `scopeScoped`). Sayı sabitlenmiştir: yeni bir plan yazması sayılana dek kırmızıdır. M17-17/M17-18'in rotaları birleşince sayı yeniden okunur. |
-> | Plan kilidi uçtan uca | **yazıldı (etiket kolu kısmi)** | replace-day: `TestReplaceDaysDB_TheLock` (Go kapısı ve DB kemeri ayrı). Kopya: Go kapısı `TestCopyWeekDB_TheLocks`, DB kemeri tek başına `TestPhaseBDB_TheCopyMeetsTheDatabaseBeltAlone`. Uygulama: `TestPhaseBDB_TheTemplateMeetsBothRefusals` (iki alt test). Etiket kolu: Go kapısı `TestPlanDB_TheOrder` (gerçek saatle geçmiş hafta), kemer SQL düzeyinde `internal/db/leave_test.go` (00144'ün `shift_plan` kaydındaki kemeri), TS001 eşlemesi `command_test.go`. **Adlandırılmış boşluk:** etiket kolunun DB kemeri kol üzerinden uçtan uca ölçülmedi — `shifts.Service`'in saati dışa açık değil ve leave paketi onu kuramaz; bir saat seçeneği ürün koduna test için eklenmedi. |
-> | Tap yolu | **ölçüldü** | `git diff 82ff3e3b HEAD -- internal/domain/tap internal/domain/checkin internal/sun` ve tap handler'ları (`tap.go`, `tapcontext.go`, `checkin.go`, `apptap.go`, `livetap.go`) ve `db/queries/transactions.sql`: **boş** (2026-12-21, `96daa681`). Tarama testi `internal/domain/shifts/phaseb_test.go`: `TestPhaseB_TheTapPathKnowsNoPlan` (plan tablosu, plan paketi importu, plan tablosu adlandıran store çağrısı yok) ve `TestPhaseB_ThePersonsTapLockIsUnchanged` (`LockEmployeeForTap` kelimesi kelimesine; `'shift-plan:'` ve `'leave:'` kendi ad alanlarında). İki kişi kilidinin birbirini beklemediği `TestReplaceDaysDB_ATapDoesNotWaitForThePlan`. |
-> | Golden'lar | **bekliyor** | `TestHoldinglessPanels_AreByteIdenticalToTheGolden`, `TestHoldinglessViews_AreByteIdenticalToTheGolden` ve panel kabuğu golden'ı büyük koşuda. |
-> | CLAUDE.md | **öneri; yazılmadı** | Kullanıcının onayladığı metin gerekir (koordinatör kuralı: yapıcı CLAUDE.md'ye dokunmaz). Taslaklar aşağıda. §6'nın tenant kapsamsız tablo listesi değişmedi: Faz B'nin on tablosunun hepsi `tenant_id`'lidir. |
-> | Belgeler | **kısmen** | `deploy/README.md` *"M17-19 — Faz B"* bölümü yazıldı. ADR 0052 *"Faz B kapandı"* notu büyük koşudan sonra (taslak aşağıda); `state.md` ve `m17-devir.md` koordinatörün. |
-> | Geri alma | **doğrulandı (okunarak)** | Faz B yalnız genişletir; eski binary için tek etki şube/departman silmesinin *"in use"* olmasıdır. Faz B yeni bir geri alma ön koşulu doğurmaz; Faz A'nınki (00136) aynen geçerlidir. Ayrıntı `deploy/README.md`. |
-> | Migration numaraları | **ölçüldü** | 2026-12-21, bütün uzak dallar: `main` 00117, M16 Faz H 00118–00121, M17 00122–00144; çakışma yok. Kural `deploy/README.md`'de. |
+> | Büyük koşu | **bu commit'in koşusu** | CI'ın `check` işi tek koşuda `make check` (`go test -race -timeout=30m ./...` dahil), `make check-sandbox`, `make restore-check` ve `make audit`'i (govulncheck + `redline-check.sh`) koşar. Koşu numarası ve sonucu koordinatörün `state.md` kaydındadır (bu satır koşudan önce yazıldı). |
+> | Katalog | **okundu** | `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist` canlı kataloğu `privCatalogAllowed` ile **eşitlik** olarak karşılaştırır (fazla satır da eksik satır da kırmızı); yeşil bir CI koşusunda liste dökümün kendisidir, `ci.yml`'e dump adımı gerekmez. Faz B'nin satırları okundu (2026-12-21): on tablonun hepsi `rls=enable,force`, sahibi `tappa_owner`; `tappa_app` append-only dördünde (`planned_shifts`, `shift_log`, `leave_records`, `leave_steps`) yalnız INSERT + SELECT; UPDATE yalnız yumuşak silme ve ayar sütunlarında (`shift_templates.deleted_by`, `annual_leave_entitlements.deleted_by`, `public_holidays` ad/tür/ücret/`deleted_by`, `hr_settings`, `leave_types`); hiçbir tabloda DELETE yok; `created_at`/`deleted_at` yazılamaz; on beş tetikleyici fonksiyonu yalnız sahibinde (`execute=-`); `tappa_app`'ın çağırdığı tek yeni fonksiyon `tappa_local_day_start(date,text)`; başka hiçbir rolün Faz B tablosunda satırı yok; definer yok. İsteğe bağlı el dökümü kullanıcı adımı 4'tedir. |
+> | Append-only aile | **kart düzeltmesi + CI** | Aile **on yedi** tablodur: on üç + `planned_shifts`, `shift_log` (M17-12) + `leave_records`, `leave_steps` (M17-20). Üç yer: migration'lar, `pg-restore-verify.sh`'nin `trunc_tables`'ı, `redline-check.sh`'nin `APPEND_ONLY`'si (`TestAppendOnlyTablesAreNamedByBothScripts`). Restore zinciri büyük koşuda. |
+> | Rotalar | **CI** | `internal/handler/phaseb_test.go`: `TestPhaseB_EveryPlanWriteIsRefusedWhileSuspended` (envanterden sayılan on bir plan yazması — Shifts'in yedi POST'u ve iznin dördü —, iki rol, askının kendi cümlesi; kontrol: askısız işletme) ve `TestPhaseB_EveryPlanWriteIsClassified`. M17-17'nin iki ve M17-18'in bir rotası GET'tir (düzenleyici, kapak araması, PDF); sayı `44b18107`'de yeniden okundu: on bir. |
+> | Plan kilidi uçtan uca | **CI (etiket kolu kısmi)** | replace-day: `TestReplaceDaysDB_TheLock` (Go kapısı ve DB kemeri ayrı). Kopya: Go kapısı `TestCopyWeekDB_TheLocks`, DB kemeri tek başına `TestPhaseBDB_TheCopyMeetsTheDatabaseBeltAlone`. Uygulama: `TestPhaseBDB_TheTemplateMeetsBothRefusals`. Etiket kolu: Go kapısı `TestPlanDB_TheOrder`, kemer SQL düzeyinde `internal/db/leave_test.go` (00144'ün `shift_plan` kaydı), TS001 eşlemesi `command_test.go`. **Adlandırılmış boşluk:** etiket kolunun DB kemeri kol üzerinden uçtan uca ölçülmedi — `shifts.Service`'in saati dışa açık değil, leave paketi onu kuramaz; ürün koduna test için saat seçeneği eklenmedi. |
+> | Tap yolu | **ölçüldü + CI** | `git diff 82ff3e3b 44b18107 -- internal/domain/tap internal/domain/checkin internal/sun`, tap handler'ları (`tap.go`, `tapcontext.go`, `checkin.go`, `apptap.go`, `livetap.go`) ve `db/queries/transactions.sql`: **boş**. `internal/domain/shifts/phaseb_test.go`: `TestPhaseB_TheTapPathKnowsNoPlan` (plan tablosu, plan paketi importu, plan tablosu adlandıran ya da plan/izin kişi kilidini alan store çağrısı yok) ve `TestPhaseB_ThePersonsTapLockIsUnchanged`; iki kilidin birbirini beklemediği `TestReplaceDaysDB_ATapDoesNotWaitForThePlan`. |
+> | Golden'lar | **ölçüldü + CI** | `82ff3e3b..44b18107` arasında golden dosyalarından yalnız `panelbrand_golden_test.go` değişti (M17-16'nın Shifts sekmesi atlaması); sekmenin baytlarını `TestPanelChrome_TheShiftsTabIsTheOnlyDifference` tutar. `TestHoldinglessPanels_AreByteIdenticalToTheGolden` ve `TestHoldinglessViews_AreByteIdenticalToTheGolden`'ın sabitleri değişmedi. |
+> | CLAUDE.md | **yazıldı (koordinatör, `44b18107`)** | §3'ün shifts/leave/pdf satırları ve §6'nın çok kişili kilit sırası kullanıcının onayladığı metinle yazıldı. §6'nın tenant kapsamsız tablo listesi değişmedi: Faz B'nin on tablosunun hepsi `tenant_id`'lidir. Bu kartın tek önerisi (§2 komutlar) aşağıda. |
+> | Belgeler | **yazıldı** | ADR 0052 *"Faz B kapandı"* notu; `deploy/README.md` *"M17-19 — Faz B"* bölümü. `state.md` ve `m17-devir.md` koordinatörün. |
+> | Geri alma | **doğrulandı (okunarak)** | Faz B yalnız genişletir; eski binary için tek etki, plan ya da izin kaydı adlandıran şube/departman silmesinin *"in use"* olmasıdır. Yeni geri alma ön koşulu yok; Faz A'nınki (00136) aynen geçerlidir. Ayrıntı `deploy/README.md`. |
+> | Migration numaraları | **ölçüldü** | 2026-12-21, bütün uzak dallar (iki kez; ikincisi `44b18107`'den sonra): `main` 00117, M16 Faz H 00118–00121, M17 00122–00144; hiçbir dal 00144'ü aşmıyor, çakışma yok. Kural `deploy/README.md`'de. |
 > | Sevk | — | Faz B `main`'e alınmadı. |
 >
-> **M17-15'ten devir** (M17-15 kart düzeltmesi madde 19): kopya süresinin seed üstünde ölçümü ve demo seed — bu kartın işidir.
+> **M17-15'ten devir, kapandı.** (1) **Kopya süresi:** iki büyüklük testi (`TestCopyWeekDB_ThreeHundredPeople` 60 sn,
+> `TestBulkDB_ThreeHundredPeopleWithTheLeaveHalf` 120 sn) sınırı CI'da tutar ve ölçülen süreyi CI işinin özetine yazar
+> (`GITHUB_STEP_SUMMARY`; geçen paket CI'da log basmaz). Rakam bu commit'in koşusunun *check* özetindedir. (2) **Demo seed:**
+> `make seed-shifts` (`internal/domain/shifts/planseed_db_test.go`, `planseed` etiketi): KF St Julians'ın aktif kadrosu bu haftadan
+> sonraki üç hafta için planlanır — ilk hafta replace-day, ondan şablon, ikinci hafta **kopya** (süresi basılır), üçüncü hafta
+> şablondan; hepsi sahip olarak, planın kendi yazmalarıyla. Yalnız dev veritabanı (`TAPPA_ENV=dev`, loopback DSN, dev seed); dolu bir
+> haftayı reddeder; hiçbir satırı elle yazmaz. Gün etiketi planlanmaz: dev seed'in kişileri istihdam tipi taşımaz ve etiket kolu tipsiz
+> kişiye etiket vermez. `make lint` dosyayı etiketiyle derler (`go vet -tags planseed`); CI onu koşmaz.
 >
-> **ADR 0052 *"Faz B kapandı"* notunun taslağı** (büyük koşu numarasıyla yazılır): Faz B (M17-12 … M17-18, M17-23) kapandı. Tek koşu
-> `<run>`: `go test -race ./...`, `make check`, `make check-sandbox`, `make audit`, `make restore-check`, redline. Plan tabloları
-> append-only ailededir (on yedi tablo); plan kilidi her yazma yolunda Go kapısı ve DB kemeriyle ayrı ölçüldü (etiket kolunun kemeri
-> SQL düzeyinde); tap yolunun diff'i boş ve kişi kilidi değişmedi; Faz B yalnız genişletir ve yeni geri alma ön koşulu doğurmaz. Faz B
-> `main`'e alınmadı.
+> **Koşullu kapanış — Q94.** *"Share with team"* PDF'inin Sick ve Maternity'yi adıyla basıp basmayacağı açık (öneri (b)). Kod (a)'dadır
+> (bugünkü davranış). Faz B Q94'ün cevabına bağlı olarak kapanır: (a) seçilirse kapanış aynen geçerlidir; (b) seçilirse
+> `scheduleVariant.labels`'ın tek satırı ve testi Faz B'nin kapanış artığıdır ve `main`'den önce yazılır.
 >
-> **CLAUDE.md önerileri (kullanıcı onayı bekler).** (1) §3 `internal/domain/shifts` satırına: *"toplu yazmalar `bulk.go` (haftayı
-> kopyala, şablon uygula; tek işlem, kişi × içerik grubu başına replace-day) ve `templates.go` (kayıt, liste, yumuşak silme); panel ucu
-> `internal/handler/shiftbulk.go`. Plan tabloları append-only'dir; tek UPDATE şablonun yumuşak silmesidir (`DeleteShiftTemplate`)."*
-> (2) §6'ya: *"Birden çok kişiye yazan bir işlem önce bütün `'shift-plan:'` anahtarlarını, sonra bütün `'leave:'` anahtarlarını alır,
-> her biri kişi uuid'inin bayt sırasıyla."* (3) §9'un palet istisnası M17-16'da yazıldı; değişiklik yok.
+> **Kullanıcı adımları (`main`'den önce).**
+> 1. **Q94'ü cevapla** (yukarıda).
+> 2. **PDF'in elle denetimi** (M17-18 kart düzeltmesi madde 17): haftalık plan PDF'ini Preview, Acrobat ve pdf.js'te aç; Maltaca
+>    metni (ġ, ħ, ż, għ) seç ve kopyala — doğru harfler gelmeli; telefonda araç çubuğunun *Export PDF* menüsünü dene.
+> 3. **`scoped-access.sql` istisnası** (`deploy/README.md` *"M17-20"*, ADR 0048): betiğe `leave_records` ve `leave_steps` için kalıcı
+>    istisna; üretimde `has_table_privilege` ile ölç.
+> 4. **İsteğe bağlı katalog dökümü:** `TAPPA_PRIVCATALOG_DUMP=1 go test -run TestPrivCatalog_ ./internal/db -v` (geliştirme DB'sinde) —
+>    yeşil CI eşitliği zaten kanıtlar; döküm göz okuması içindir.
+> 5. **Demo seed'i bir kez koş** (isteğe bağlı): `make seed-shifts`; kopyanın süresi çıktının son satırındadır.
+> 6. Faz A'nın kişisel veri kapısı (M16-61, Q13) ve binary geri alma ön koşulu (00136) aynen geçerlidir.
+>
+> **CLAUDE.md önerisi (kullanıcı onayı bekler; yazılmadı).** §2'nin komut listesine, `make restore-check` satırından sonra:
+> *"`make seed-shifts   # KF St Julians'ın üç haftalık planı (yalnız dev; planın kendi yazmalarıyla, sahip olarak)`"*.
 
 # Faz C — İzin (kart listesi; ayrıntı faz başında)
 

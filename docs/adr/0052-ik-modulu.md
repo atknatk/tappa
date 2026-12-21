@@ -1603,3 +1603,25 @@ düzeltmesi M17-15 kartının sonundadır (madde 1–20).
 6. **Şablonun adı denetime girmez.** `shift_template.saved` / `.deleted` satırının `detail`'i kimlikleri ve dilim sayısını taşır; ad
    yöneticinin serbest metnidir. Kopya ve uygulama audit yazmaz: kayıtları `shift_log`'dur. Tek `UPDATE` şablonun yumuşak silmesidir
    (`DeleteShiftTemplate`, `deleted_by`); adlandırılmış istisna olarak `queries_test.go`'da tutulur.
+
+## Faz B kapandı (2026-12-21, M17-19) — Q94'e bağlı
+
+Faz B'nin kartları (M17-12 … M17-18, etiket kolu M17-23) ortak dalda. Migration'lar **00142–00144**, üçü de yalnız genişletir (on yeni
+tablo; var olan tabloya sütun, tetikleyici ya da yetki eklenmez); geri dönüş binary'nindir ve Faz B yeni bir geri alma ön koşulu
+doğurmaz — eski binary için tek etki, plan ya da izin kaydı adlandıran şube/departman silmesinin *"in use"* olmasıdır
+(`deploy/README.md` *"M17-19 — Faz B"*). Büyük koşu kapanış commit'inin tek CI koşusudur (`make check` — tam `-race` takımı —,
+`make check-sandbox`, `make restore-check`, `make audit`); koşu numarası `state.md`'de. Etkin yetki kataloğu `privCatalogAllowed`'a eşittir
+(eşitlik testi); Faz B'nin satırları okundu: on tablonun hepsi RLS `enable,force`, `tappa_app` append-only dördünde yalnız INSERT +
+SELECT, hiçbir yerde DELETE yok, tetikleyici fonksiyonları yalnız sahibinde. Append-only aile on yedi tablodur ve üç yerde
+adlandırılır. Plan kilidi her yazma yolunda Go kapısı ve DB kemeriyle ayrı ölçüldü; etiket kolunun kemeri SQL düzeyinde ölçülür (kol
+üzerinden uçtan uca ölçüm adlandırılmış boşluktur: servisin saati leave paketinden kurulamaz). Tap yolunun Faz B diff'i boştur, plan
+tabloları tap yolunun hiçbir sorgusunda geçmez ve kişinin dokunuş kilidi değişmedi (`TestPhaseB_*`). Holding'siz golden'lar bayt bayt
+aynıdır; panel kabuğu yalnız Shifts sekmesi kadar değişti. Migration numaraları bütün uzak dallarda yeniden ölçüldü: `main` 00117,
+M16 Faz H 00118–00121, M17 00122–00144, çakışma yok.
+
+**Koşul — Q94.** *"Share with team"* PDF'i bugün Sick ve Maternity'yi adıyla basar (seçenek (a), uygulanan); öneri (b) dağıtılan
+dosyada nötr *"Leave"*. Faz B Q94'ün cevabına bağlı olarak kapanır: (b) seçilirse tek satırlık değişiklik ve testi Faz B'nin artığıdır
+ve `main`'den önce yazılır. **`main`'den önce kullanıcı adımları** (plan M17-19 *"Kapanış"*): Q94; PDF'in gerçek görüntüleyicilerde elle
+denetimi (Preview, Acrobat, pdf.js, Maltaca metin seçimi, telefonda *Export PDF*); `scoped-access.sql`'in iki izin tablosu istisnası;
+Faz A'nın kişisel veri kapısı (M16-61, Q13) ve binary geri alma ön koşulu (00136). **Faz B `main`'e alınmadı.** Sıradaki: Faz C'nin
+kalan kartları (M17-24 …).

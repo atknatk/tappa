@@ -545,6 +545,7 @@ func TestCopyWeekDB_ThreeHundredPeople(t *testing.T) {
 		t.Fatalf("the copy: %v", err)
 	}
 	t.Logf("M17-15 size: one copy of 300 people x 5 days (1800 rows) took %s", took)
+	ciSummary(t, fmt.Sprintf("M17-15 size (shifts, no leave half): one copy of 300 people x 5 days (1800 rows) took %s", took.Round(time.Millisecond)))
 	if got.Created != 1500 {
 		t.Errorf("the copy created %d days, want 1500", got.Created)
 	}
