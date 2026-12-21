@@ -82,7 +82,9 @@ var panelTemplates = map[string]bool{
 	// M17-17: the Shifts page's editor, its Add Employee dialog and the cover search's results.
 	"pages/shiftedit.templ": true,
 	// M17-15: the Shifts toolbar's Copy to next and templates, and the bulk write's answer page.
-	"pages/shiftbulk.templ":    true,
+	"pages/shiftbulk.templ": true,
+	// M17-24: head office's HR settings screen (holidays, the leave types, the general settings).
+	"pages/hrsettings.templ":   true,
 	"pages/policychange.templ": true,
 	"pages/reports.templ":      true,
 	"pages/review.templ":       true,

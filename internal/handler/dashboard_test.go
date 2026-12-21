@@ -53,8 +53,11 @@ import (
 
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/claim"
+	"github.com/atknatk/tappa/internal/domain/leave"
+	"github.com/atknatk/tappa/internal/domain/leaverules"
 	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/web"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -691,6 +694,17 @@ func panelNonSectionScreens(t *testing.T) map[string]string {
 			t.Fatalf("%s answered %d, want 200", where, rec.Code)
 		}
 		out[where] = htmlOf(t, rec)
+	}
+
+	// M17-24: the HR settings screen -- the section corpus skips it (no HR service there), so it is read here, with a
+	// holiday listed (its edit and remove forms) and the general settings (hrsettings_test.go's fake).
+	hrFake := newFakeHR()
+	hrFake.page.Holidays = []leave.Holiday{{ID: hrTestHoliday, Date: workweek.Date{Year: 2026, Month: 4, Day: 3}, Name: "Good Friday",
+		Kind: leaverules.HolidayReligious, Paid: true}}
+	if rec := hrPanel(t, "owner", leaveHeadScope, false, hrFake).do(http.MethodGet, hrSettingsHref, nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET %s answered %d, want 200", hrSettingsHref, rec.Code)
+	} else {
+		out["GET "+hrSettingsHref] = htmlOf(t, rec)
 	}
 
 	// ANTI-VACUITY: every page must actually carry press targets, or adding it to the
