@@ -3024,6 +3024,12 @@ type Querier interface {
 	// The most recent row under the ref, live or not: what GET /v1/employees/{ref} answers when
 	// no live row holds the ref (the deactivated one; ADR 0010 -- a ref's history is its rows).
 	GetLatestEmployeeByExternalRef(ctx context.Context, arg GetLatestEmployeeByExternalRefParams) (uuid.UUID, error)
+	// The person's facts for the employee card's annual leave section (M17-25), WITHOUT the leave lock -- the card is a
+	// read and does not queue behind a write. The profile venue answers ONE question: may the actor read the person's
+	// leave at all (ActLeaveRead over the card's own venue, M17-04's card)? No: the one answer ErrUnknownPerson. The
+	// records' own view is the dated unit's (view.go), never this venue's. A person with no home venue is readable by head
+	// office alone (K-14). A person not on this business's roster returns no row.
+	GetLeaveCardPerson(ctx context.Context, arg GetLeaveCardPersonParams) (GetLeaveCardPersonRow, error)
 	// The person's employment facts WITHOUT the leave lock (M17-17): the shift editor's day-type gate and badges are a
 	// read, and a read does not queue behind a write. Its answer is advisory -- the label arm's write takes the lock and
 	// asks the gate again (M17-23 step 10). A person not on this business's roster returns no row. No profile venue: the

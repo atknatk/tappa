@@ -114,7 +114,7 @@ func (s *Service) AnnualCard(ctx context.Context, actor Actor, employeeID uuid.U
 		if err != nil {
 			return fmt.Errorf("leave: read the acting account: %w", adminauth.ScopeUnavailable(err))
 		}
-		p, err := q.GetLeavePerson(ctx, store.GetLeavePersonParams{TenantID: tenantID, EmployeeID: employeeID})
+		p, err := q.GetLeaveCardPerson(ctx, store.GetLeaveCardPersonParams{TenantID: tenantID, EmployeeID: employeeID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnknownPerson
 		}

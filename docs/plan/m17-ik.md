@@ -6178,10 +6178,12 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    onaya-gönderme cevapları da onu söyler.
 > 8. **Hak izinin `audit_log` satırı gün sayısını taşımaz:** `entitlement_id`, `employee_id`, sahipte `self_decided` — yalnız id'ler.
 > 9. **Arşivli kişinin hakkı değişmez** (`ErrArchived`, 409); bağlı yöneticinin kendi kartında form yerine tek cümle durur.
-> 10. **Sorgular:** `ListPersonAnnualHistory` (canlılık süzgeci yok — reddedilen ve iptal edilen kayıt durum çipiyle listelenir;
+> 10. **Sorgular:** `GetLeaveCardPerson` (kilitsiz; profil şubesi yalnız kartın `ActLeaveRead` kapısı için — M17-17
+>     `GetLeavePerson`'dan şubeyi kaldırdı, kart onu kendi sorgusuyla okur; `employeeLocationReaders`'a K-14 kuralıyla),
+>     `ListPersonAnnualHistory` (canlılık süzgeci yok — reddedilen ve iptal edilen kayıt durum çipiyle listelenir;
 >     `leaveRecordReaders`'a adıyla), `ListPendingLeave` (LIMIT yok; görünüm Go'da, sınır görünümden sonra), `InsertAnnualEntitlement`,
 >     `DeleteAnnualEntitlement` (leave.sql'in tek UPDATE'i: yalnız `deleted_by`; `TestLeaveQueries_CarryTheirOwnTenantPredicate`
->     onu adıyla ve biçimiyle tanır). Envanter 425 → 429 (M17-17'nin 423 → 425'inin üstüne).
+>     onu adıyla ve biçimiyle tanır). Envanter 425 → 430 (M17-17'nin 423 → 425'inin üstüne).
 > 11. **Adlandırılmış bedel (D1):** ADR 0037'nin Go kapısı ile 00144'ün kemeri testte birbirinden ayırt edilemez — ikisi de `ErrOwnRow`'a
 >     eşlenir. `TestEntitlementDB_ALinkedManagersOwnAllowance` kemeri Go kapısını atlayarak ayrıca ölçer; Go kapısının ölçümü ise
 >     kemerin varlığında yalnız sonucu (ret, satır yok) görür, hangisinin reddettiğini değil.

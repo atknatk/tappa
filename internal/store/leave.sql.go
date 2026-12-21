@@ -73,6 +73,38 @@ func (q *Queries) GetHRSettings(ctx context.Context, tenantID uuid.UUID) (GetHRS
 	return i, err
 }
 
+const getLeaveCardPerson = `-- name: GetLeaveCardPerson :one
+SELECT e.status,
+       e.location_id,
+       e.employment_type
+FROM employees e
+WHERE e.tenant_id = $1
+  AND e.id = $2
+`
+
+type GetLeaveCardPersonParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+type GetLeaveCardPersonRow struct {
+	Status         string
+	LocationID     *uuid.UUID
+	EmploymentType *string
+}
+
+// The person's facts for the employee card's annual leave section (M17-25), WITHOUT the leave lock -- the card is a
+// read and does not queue behind a write. The profile venue answers ONE question: may the actor read the person's
+// leave at all (ActLeaveRead over the card's own venue, M17-04's card)? No: the one answer ErrUnknownPerson. The
+// records' own view is the dated unit's (view.go), never this venue's. A person with no home venue is readable by head
+// office alone (K-14). A person not on this business's roster returns no row.
+func (q *Queries) GetLeaveCardPerson(ctx context.Context, arg GetLeaveCardPersonParams) (GetLeaveCardPersonRow, error) {
+	row := q.db.QueryRow(ctx, getLeaveCardPerson, arg.TenantID, arg.EmployeeID)
+	var i GetLeaveCardPersonRow
+	err := row.Scan(&i.Status, &i.LocationID, &i.EmploymentType)
+	return i, err
+}
+
 const getLeavePerson = `-- name: GetLeavePerson :one
 SELECT e.status,
        e.employment_type
