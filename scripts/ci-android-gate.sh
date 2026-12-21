@@ -71,14 +71,23 @@ pull_request)
   ;;
 esac
 
-changed=$(git diff --name-only "$base" "$head") || say true "git diff $base failed"
+# --no-renames: rename detection lists only a renamed file's NEW path, so a pinned file renamed away (or a
+# file moved out of mobile/) would read as an unpinned addition. Without it both sides are listed. -z and
+# quotePath=false: a path with a non-ASCII byte is listed as itself, not "\303\274"-quoted (which no pin
+# or prefix matches). NULs do not survive $(...), so the list goes through a file.
+list=$(mktemp) || say true "mktemp failed"
+trap 'rm -f "$list"' EXIT
+git -c core.quotePath=false diff --no-renames --name-only -z "$base" "$head" >"$list" ||
+  say true "git diff $base failed"
 
-app_pins=$(grep -oE '"taptime\.[A-Za-z.]+" to "[^"]+"' mobile/android/app/build.gradle.kts 2>/dev/null |
+app_pins=$(grep -oE '"taptime\.[A-Za-z0-9_.]+" to "[^"]+"' mobile/android/app/build.gradle.kts 2>/dev/null |
   sed -E 's/.* to "([^"]+)"$/\1/')
 relay_pins=$(grep -oE 'rootProject\.file\("\.\./[^"]+"\)' android/app/build.gradle.kts 2>/dev/null |
   sed -E 's/^rootProject\.file\("\.\.\/([^"]+)"\)$/\1/')
 # Anti-vacuity: the lists held 18 and 6 entries when this was written. A list that reads shorter
-# than a floor means the Gradle file's shape moved under the pattern -- run rather than guess.
+# than a floor means the Gradle file's shape moved under the pattern -- run rather than guess. The
+# floor is a backstop only: the test parses both lists on its own and runs the gate on every entry
+# (TestCIAndroidGate_EveryPinRunsTheTests), so a pin this pattern misses is a red test, not a skip.
 app_n=$(printf '%s\n' "$app_pins" | grep -c .)
 relay_n=$(printf '%s\n' "$relay_pins" | grep -c .)
 if [ "$app_n" -lt 10 ] || [ "$relay_n" -lt 3 ]; then
@@ -86,7 +95,7 @@ if [ "$app_n" -lt 10 ] || [ "$relay_n" -lt 3 ]; then
 fi
 pins=$(printf '%s\n%s\n' "$app_pins" "$relay_pins")
 
-while IFS= read -r f; do
+while IFS= read -r -d '' f; do
   [ -n "$f" ] || continue
   case "$f" in
   android/* | mobile/* | test/fixtures/* | .github/workflows/ci.yml | scripts/ci-android-gate.sh)
@@ -96,6 +105,6 @@ while IFS= read -r f; do
   if printf '%s\n' "$pins" | grep -qxF -- "$f"; then
     say true "changed, read by a JVM test: $f"
   fi
-done <<<"$changed"
+done <"$list"
 
 say false "nothing the Android JVM tests read changed since $base"

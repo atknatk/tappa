@@ -9,12 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
 
-// gateRepo is a repository at its base commit: the two Gradle files, the script and a few ordinary files.
-func gateRepo(t *testing.T) string {
+// gateRepo is a repository at its base commit: the two Gradle files, the script, a few ordinary files and the
+// seed files a case renames.
+func gateRepo(t *testing.T, seed ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, rel := range []string{
@@ -30,6 +32,9 @@ func gateRepo(t *testing.T) string {
 	}
 	gateWrite(t, dir, "docs/plan/x.md", "base\n")
 	gateWrite(t, dir, "internal/domain/leave/leave.go", "package leave\n")
+	for _, rel := range seed {
+		gateWrite(t, dir, rel, "seeded at the base commit\nso that git reads a move of it as a rename\n")
+	}
 	gateGit(t, dir, "init", "-q", "-b", "integ")
 	gateGit(t, dir, "add", "-A")
 	gateGit(t, dir, "commit", "-q", "-m", "base")
@@ -100,6 +105,9 @@ func TestCIAndroidGate_RunsWhenWhatTheTestsReadChanged(t *testing.T) {
 		{"the staff app's source", []string{"mobile/android/app/src/main/kotlin/X.kt"}, nil, "true"},
 		{"the relay's source", []string{"android/app/src/main/kotlin/X.kt"}, nil, "true"},
 		{"the iOS copy the staff app reads", []string{"mobile/ios/Taptime/TapCopy.swift"}, nil, "true"},
+		// git quotes a non-ASCII path by default ("mobile/ios/Taptime/Caf\303\251Copy.swift", the quote first),
+		// which no prefix matches; the script lists it as itself.
+		{"an iOS file whose name is not ASCII", []string{"mobile/ios/Taptime/Caf\u00e9Copy.swift"}, nil, "true"},
 		{"the vectors", []string{"test/fixtures/appdevice_vectors.json"}, nil, "true"},
 		{"a server file the staff app pins", []string{"internal/handler/tap.go"}, nil, "true"},
 		{"a template the staff app pins", []string{"web/templates/pages/result.templ"}, nil, "true"},
@@ -186,4 +194,87 @@ func TestCIAndroidGate_FailsOpen(t *testing.T) {
 			t.Errorf("run=%s, want true for the short list\n%s", got, out)
 		}
 	})
+}
+
+// TestCIAndroidGate_ARenameCountsBothItsPaths: a pinned server file renamed out of the pin list and a staff app
+// file moved out of mobile/ run the tests. With git's rename detection a rename lists only its NEW path (an
+// unpinned file outside every tree the tests read), so both read as nothing changed; the script lists both sides.
+// CONTROL: git itself reads each case as a rename, so the case is the shape that slipped through.
+func TestCIAndroidGate_ARenameCountsBothItsPaths(t *testing.T) {
+	for _, c := range []struct{ name, from, to string }{
+		{"a pinned server file renamed out of the pin list", "internal/handler/tap.go", "internal/handler/tapold.go"},
+		{"a staff app file moved out of mobile/", "mobile/android/app/src/main/kotlin/Y.kt", "attic/Y.kt"},
+	} {
+		dir := gateRepo(t, c.from)
+		gateGit(t, dir, "mv", c.from, c.to)
+		gateGit(t, dir, "commit", "-q", "-m", c.name)
+		if st := gateGit(t, dir, "diff", "-M", "--name-status", "refs/remotes/origin/integ", "HEAD"); !strings.HasPrefix(st, "R") {
+			t.Fatalf("%s: CONTROL: git does not read the move as a rename:\n%s", c.name, st)
+		}
+		if got, out := gateRun(t, dir, nil); got != "true" {
+			t.Errorf("%s: run=%s, want true\n%s", c.name, got, out)
+		}
+	}
+}
+
+var (
+	gateAppPinRE   = regexp.MustCompile(`"(taptime\.[^"\s]+)"\s+to\s+"([^"]+)"`)
+	gateRelayPinRE = regexp.MustCompile(`rootProject\.file\(\s*"\.\./([^"]+)"\s*\)`)
+)
+
+// gatePins reads both Gradle files' pin lists on its own (not with the script's pattern), each checked against
+// a plain count of the lines that carry a pin, and returns them as repository paths.
+func gatePins(t *testing.T) []string {
+	t.Helper()
+	read := func(rel string) string {
+		b, err := os.ReadFile(filepath.Join(repoRoot, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	var pins []string
+	app := read("mobile/android/app/build.gradle.kts")
+	lines := 0
+	for _, l := range strings.Split(app, "\n") {
+		if strings.Contains(l, `"taptime.`) && strings.Contains(l, `" to "`) {
+			lines++
+		}
+	}
+	ms := gateAppPinRE.FindAllStringSubmatch(app, -1)
+	if len(ms) == 0 || len(ms) != lines {
+		t.Fatalf("the staff app's pins: %d parsed, %d lines carry one", len(ms), lines)
+	}
+	for _, m := range ms {
+		path := m[2]
+		if strings.HasPrefix(m[1], "taptime.ios.") {
+			// The iOS names are relative to the iOS root, rootProject.file("../ios") from mobile/android.
+			path = "mobile/ios/" + path
+		}
+		pins = append(pins, path)
+	}
+	relay := read("android/app/build.gradle.kts")
+	rs := gateRelayPinRE.FindAllStringSubmatch(relay, -1)
+	if n := strings.Count(relay, "rootProject.file("); len(rs) == 0 || len(rs) != n {
+		t.Fatalf("the relay's pins: %d parsed, %d rootProject.file( calls", len(rs), n)
+	}
+	for _, m := range rs {
+		pins = append(pins, m[1])
+	}
+	return pins
+}
+
+// TestCIAndroidGate_EveryPinRunsTheTests: each file either Gradle file pins, changed alone, runs the tests. The
+// lists are parsed here independently of the script, so a pin whose shape the script's pattern misses (a digit,
+// an underscore in the property) is a red case here instead of a silent skip in CI.
+func TestCIAndroidGate_EveryPinRunsTheTests(t *testing.T) {
+	for _, pin := range gatePins(t) {
+		dir := gateRepo(t)
+		gateWrite(t, dir, pin, "changed alone\n")
+		gateGit(t, dir, "add", "-A")
+		gateGit(t, dir, "commit", "-q", "-m", pin)
+		if got, out := gateRun(t, dir, nil); got != "true" {
+			t.Errorf("%s changed: run=%s, want true\n%s", pin, got, out)
+		}
+	}
 }
