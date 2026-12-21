@@ -143,9 +143,10 @@ var (
 	ErrOverlap = errors.New("leave: the days overlap live leave")
 	// ErrGate: a leaverules gate refuses the code (*GateError). 400.
 	ErrGate = errors.New("leave: the leave rules refuse the code")
-	// ErrGateWithheld: a limit's gate refuses the code, and the records it counted include one out of the actor's
-	// view (M17-22 round 2, security): the refusal names no type, count, date or remaining allowance -- the reason
-	// would tell a branch how many sick or maternity days the person took elsewhere. 400.
+	// ErrGateWithheld: the sick or maternity limit or unpaid's lock refuses the code for a reader who is not head office
+	// (M17-22 rounds 2 and 3, security): the refusal names no type, count, date or remaining allowance -- the reason
+	// would tell a branch about sick or maternity days the person took elsewhere -- and it is the same for every
+	// branch reader whatever the person's records are. 400.
 	ErrGateWithheld = errors.New("leave: the leave rules refuse the code here")
 	// ErrUnknownRecord: no such record -- or one out of the actor's view. One answer. 404.
 	ErrUnknownRecord = errors.New("leave: no such leave record")
@@ -238,7 +239,9 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, tenantID, actorID uuid.
 // MaxDays is the longest record (00144's leave_records_range_within_a_year).
 const MaxDays = 366
 
-// MarkCmd is one Mark: a person, a code and an inclusive range of days. The panel sends one day.
+// MarkCmd is one Mark: a person, a code and an inclusive range of days. A range is taken from a head-office-scoped
+// caller or a future one only; every branch-facing caller sends one day (the panel refuses a range at its boundary --
+// a branch marking a shrinking range would read the limits' counts, M17-22 round 2).
 type MarkCmd struct {
 	EmployeeID    uuid.UUID
 	Code          leaverules.Code
@@ -388,7 +391,7 @@ func (s *Service) Mark(ctx context.Context, actor Actor, cmd MarkCmd) (Marked, e
 			return err
 		}
 		if r := gate(cmd.Code, days, p.staffing, facts, cfg); r != leaverules.NoReason {
-			return s.gateRefusal(who, r, facts.records, units)
+			return RefusalFor(who, r)
 		}
 
 		if s.beforeWrite != nil {
@@ -494,7 +497,7 @@ func (s *Service) Confirm(ctx context.Context, actor Actor, recordID uuid.UUID) 
 			return err
 		}
 		if r := gate(code, days, p.staffing, facts, cfg); r != leaverules.NoReason {
-			return s.gateRefusal(who, r, facts.records, f.units)
+			return RefusalFor(who, r)
 		}
 		// 11. The step.
 		out = BirthStatus(who, typ, OpConfirm)

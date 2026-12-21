@@ -393,12 +393,11 @@ func TestMarkDB_PunchesAfterThePersonAndTheView(t *testing.T) {
 	})
 }
 
-// TestMarkDB_GateWithheld (M17-22 round 2, security -- the coordinator's (b)): a limit's refusal that counted a live
-// record out of the marker's view names no reason. Branch A marks sick days of a person whose earlier sick day was
-// recorded in a week homed at B: with the typed refusal, a shrinking range would read B's count. Owner and head
-// office -- whose view holds every record -- keep the typed reason; so does branch A when every counted record is in
-// its view (CONTROL). A mutation dropping the check (gateRefusal returning *GateError always) turns the first
-// assertion of each case red.
+// TestMarkDB_GateWithheld (M17-22 rounds 2 and 3, security): a branch reader's sick, maternity and unpaid refusals are
+// one neutral answer WHATEVER the person's records are -- the same bytes for a person with a sick day out of its view,
+// a person whose sick day is in its view, and (unpaid) a person with no leave at all. A choice that turned on the data
+// (round 2's) answered "does this person have sick leave elsewhere"; a mutation that reintroduces it makes the three
+// answers differ. Owner and head office keep the typed reason.
 func TestMarkDB_GateWithheld(t *testing.T) {
 	gateOf := func(err error) leaverules.Reason {
 		var g *GateError
@@ -407,58 +406,108 @@ func TestMarkDB_GateWithheld(t *testing.T) {
 		}
 		return leaverules.NoReason
 	}
-	// world: a person homed at A from day(off) and at B from day(off+7), with one approved sick day in the B week;
-	// twin: the same person and day, never moved (the sick day is in A's view). off keeps the two weeks in one
-	// calendar year (sick's period).
-	world := func(t *testing.T, sickFull int) (w *leaveWorld, moved, stayed uuid.UUID, off int) {
+	// world: moved is homed at A from day(off) and at B from day(off+7), with one approved sick day in the B week (out
+	// of A's view); stayed has the same sick day and never moved (in A's view); clean has no leave. off keeps the two
+	// weeks in one calendar year (sick's period).
+	world := func(t *testing.T, sickFull int) (w *leaveWorld, moved, stayed, clean uuid.UUID, off int) {
 		w = newLeaveWorld(t)
 		w.types(sickLimit(sickFull))
 		if w.day(13).Year != w.day(0).Year {
 			off = 14
 		}
-		moved, stayed = uuid.New(), uuid.New()
-		for _, p := range []uuid.UUID{moved, stayed} {
+		moved, stayed, clean = uuid.New(), uuid.New(), uuid.New()
+		for _, p := range []uuid.UUID{moved, stayed, clean} {
 			w.person(p, &w.venueA, "active", "full_time", nil)
 			w.unit(p, w.venueA, w.day(off))
+		}
+		for _, p := range []uuid.UUID{moved, stayed} {
 			w.record(rec{person: p, code: "sick", from: w.day(off + 7), to: w.day(off + 7), born: "approved"})
 		}
 		w.unit(moved, w.venueB, w.day(off+7))
-		return w, moved, stayed, off
+		return w, moved, stayed, clean, off
+	}
+	same := func(t *testing.T, what string, errs ...error) {
+		t.Helper()
+		for _, err := range errs {
+			wantIs(t, err, ErrGateWithheld, what)
+			if gateOf(err) != leaverules.NoReason || errors.Is(err, ErrGate) {
+				t.Errorf("%s: the neutral refusal carries a reason: %v", what, err)
+			}
+		}
+		for i := 1; i < len(errs); i++ {
+			if errs[i] == nil || errs[0] == nil || errs[i].Error() != errs[0].Error() {
+				t.Errorf("%s: the answers differ by the person's records: %v and %v", what, errs[0], errs[i])
+			}
+		}
 	}
 
 	t.Run("the sick limit", func(t *testing.T) {
-		w, moved, stayed, off := world(t, 1)
+		w, moved, stayed, _, off := world(t, 1)
 		d := w.day(off + 1)
 		before := w.recordCount()
-		_, err := w.mark(w.branchA, moved, "sick", d, d)
-		wantIs(t, err, ErrGateWithheld, "branch A's sick day past a limit B's record filled")
-		if gateOf(err) != leaverules.NoReason || errors.Is(err, ErrGate) {
-			t.Errorf("the withheld refusal carries a reason: %v", err)
-		}
+		_, elsewhere := w.mark(w.branchA, moved, "sick", d, d)
+		_, ownView := w.mark(w.branchA, stayed, "sick", d, d)
+		same(t, "branch A's sick day past the limit", elsewhere, ownView)
 		if after := w.recordCount(); after != before {
-			t.Errorf("the refusal wrote %d record(s)", after-before)
+			t.Errorf("the refusals wrote %d record(s)", after-before)
 		}
 		for _, who := range []uuid.UUID{w.owner, w.head} {
-			if _, err := w.mark(who, moved, "sick", d, d); gateOf(err) != leaverules.ReasonSickLimit {
-				t.Errorf("%s's refusal: %v, want the typed sick limit", who, err)
+			for _, p := range []uuid.UUID{moved, stayed} {
+				if _, err := w.mark(who, p, "sick", d, d); gateOf(err) != leaverules.ReasonSickLimit {
+					t.Errorf("%s's refusal: %v, want the typed sick limit", who, err)
+				}
 			}
-		}
-		// CONTROL: the counted record in branch A's own view keeps the typed reason.
-		if _, err := w.mark(w.branchA, stayed, "sick", d, d); gateOf(err) != leaverules.ReasonSickLimit {
-			t.Errorf("CONTROL: branch A's refusal over its own record: %v, want the typed sick limit", err)
 		}
 	})
 
 	t.Run("unpaid's lock", func(t *testing.T) {
-		w, moved, stayed, off := world(t, 2) // one sick day of two: the limit is not reached, unpaid stays locked
+		w, moved, stayed, clean, off := world(t, 2) // one sick day of two: the limit is not reached, unpaid stays locked
 		d := w.day(off + 1)
-		_, err := w.mark(w.branchA, moved, "unpaid", d, d)
-		wantIs(t, err, ErrGateWithheld, "branch A's unpaid day over B's sick record")
-		if _, err := w.mark(w.owner, moved, "unpaid", d, d); gateOf(err) != leaverules.ReasonUnpaidLocked {
-			t.Errorf("the owner's refusal: %v, want the typed unpaid lock", err)
+		_, elsewhere := w.mark(w.branchA, moved, "unpaid", d, d)
+		_, ownView := w.mark(w.branchA, stayed, "unpaid", d, d)
+		_, none := w.mark(w.branchA, clean, "unpaid", d, d)
+		same(t, "branch A's unpaid day", elsewhere, ownView, none)
+		for _, p := range []uuid.UUID{moved, clean} {
+			if _, err := w.mark(w.owner, p, "unpaid", d, d); gateOf(err) != leaverules.ReasonUnpaidLocked {
+				t.Errorf("the owner's refusal: %v, want the typed unpaid lock", err)
+			}
 		}
-		if _, err := w.mark(w.branchA, stayed, "unpaid", d, d); gateOf(err) != leaverules.ReasonUnpaidLocked {
-			t.Errorf("CONTROL: branch A's refusal over its own record: %v, want the typed unpaid lock", err)
+	})
+
+	t.Run("an old out-of-view record changes nothing for either role (third eye R2-1)", func(t *testing.T) {
+		w, _, _, clean, off := world(t, 1)
+		// old: homed at B a year before day(off), then at A; one approved sick day 371 days back -- out of A's
+		// view, and out of the counted period (sick's is the calendar year).
+		old := uuid.New()
+		w.person(old, &w.venueA, "active", "full_time", nil)
+		w.unit(old, w.venueB, w.day(off-7*56))
+		w.unit(old, w.venueA, w.day(off))
+		w.record(rec{person: old, code: "sick", from: w.day(off - 7*53), to: w.day(off - 7*53), born: "approved"})
+		d := w.day(off + 1)
+		_, withOld := w.mark(w.branchA, old, "unpaid", d, d)
+		_, without := w.mark(w.branchA, clean, "unpaid", d, d)
+		same(t, "branch A's unpaid day, with and without an old hidden record", withOld, without)
+		for _, p := range []uuid.UUID{old, clean} {
+			if _, err := w.mark(w.owner, p, "unpaid", d, d); gateOf(err) != leaverules.ReasonUnpaidLocked {
+				t.Errorf("the owner's refusal: %v, want the typed unpaid lock", err)
+			}
+		}
+		// The old day counts nothing this year: branch A's sick day of a one-day limit is accepted for both.
+		for _, p := range []uuid.UUID{old, clean} {
+			if _, err := w.mark(w.branchA, p, "sick", d, d); err != nil {
+				t.Errorf("branch A's first sick day this year: %v, want it accepted", err)
+			}
+		}
+	})
+
+	t.Run("annual stays typed for a branch (the named cost)", func(t *testing.T) {
+		w, _, _, clean, off := world(t, 15)
+		w.exec(`INSERT INTO annual_leave_entitlements (tenant_id, employee_id, days, effective_from, created_by) VALUES ($1, $2, 1, $3, $4)`,
+			w.tenant, clean, pgDay(workweek.Date{Year: w.day(off).Year, Month: time.January, Day: 1}), w.owner)
+		w.record(rec{person: clean, code: "annual", from: w.day(off + 2), to: w.day(off + 2), born: "approved"})
+		d := w.day(off + 1)
+		if _, err := w.mark(w.branchA, clean, "annual", d, d); gateOf(err) != leaverules.ReasonAnnualUsedUp {
+			t.Errorf("branch A's annual refusal: %v, want the typed used-up reason", err)
 		}
 	})
 }

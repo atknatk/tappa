@@ -168,27 +168,30 @@ func (s *Service) overlap(who permission.Actor, records []liveRecord, self uuid.
 	return nil
 }
 
-// gateCounts are the codes a limit's refusal counts: the records whose days the reason would disclose. Annual's
-// counter is absent -- it is the card's named cost (the branch is told the allowance is used up) -- and so is unpaid's
-// annual half; unpaid opens once a limited type is blocked, so its refusal discloses the sick and maternity counts.
-var gateCounts = map[leaverules.Reason][]leaverules.Code{
-	leaverules.ReasonSickLimit:      {leaverules.Sick},
-	leaverules.ReasonMaternityLimit: {leaverules.Maternity},
-	leaverules.ReasonUnpaidLocked:   {leaverules.Sick, leaverules.Maternity},
+// withheldReasons are the limits whose refusal would disclose the person's sick and maternity counts -- unpaid opens
+// once a limited type is blocked. Annual's counter is absent: it is the card's named cost (a branch is told the
+// allowance is used up); so are the reasons that count nothing of other branches (the weekly-off cap, the type's
+// switch, the employment type).
+var withheldReasons = map[leaverules.Reason]bool{
+	leaverules.ReasonSickLimit:      true,
+	leaverules.ReasonMaternityLimit: true,
+	leaverules.ReasonUnpaidLocked:   true,
 }
 
-// gateRefusal is the gate's reason r as the actor is told it (M17-22 round 2, security): *GateError when every live
-// record r counted is in the actor's view (ActLeaveRead over its whole range, the overlap's definition) -- an owner's
-// and head office's always are --, ErrGateWithheld when one is not. A branch marking sick days with a shrinking range
-// would otherwise read, from the typed refusals, how many sick days the person took at another branch.
-func (s *Service) gateRefusal(who permission.Actor, r leaverules.Reason, records []liveRecord, units []tenant.UnitAssignment) error {
-	for _, rec := range records {
-		if !slices.Contains(gateCounts[r], rec.rule.Code) {
-			continue
-		}
-		if !s.inView(who, permission.ActLeaveRead, units, rec.rule.From, rec.rule.Through) {
-			return ErrGateWithheld
-		}
+// RefusalFor is a gate's reason r as the actor is told it -- the ONE rule every gate reason shown or returned to a
+// reader passes through: a write's refusal here, and later the label arm (M17-23), the leave screens' badges and
+// counters (M17-25), the shift modal (M17-17) and the day modal's quick-leave component (M17-35) (M17-22 rounds 2 and 3,
+// security). A withheld reason is ErrGateWithheld for every reader whose view is not head office's
+// (permission.HeadOffice: an owner or an 'all' manager), whatever the person's records are; *GateError otherwise.
+//
+// The choice reads the actor and the reason alone, never the data: a choice that turned on whether an out-of-view
+// record was counted answered, by its sentence, "does this person have sick or maternity leave elsewhere" (round 3) --
+// the M17-20 visibility table forbids a sentence that says a record exists. Recomputing the gate over the in-view
+// records alone would not help: a branch does not know the thresholds, so a typed/neutral split would still say that
+// hidden records exist. The counts are not filtered (the counter is one); the sentence is.
+func RefusalFor(who permission.Actor, r leaverules.Reason) error {
+	if withheldReasons[r] && !permission.HeadOffice(who) {
+		return ErrGateWithheld
 	}
 	return &GateError{Reason: r}
 }

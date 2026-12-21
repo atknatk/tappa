@@ -77,8 +77,8 @@ const (
 	leaveSentenceNeedsHead  = "This leave needs head office's approval."
 	leaveSentenceWrittenBy  = "You put this leave up for approval, so someone else decides it."
 	leaveSentenceLimit      = "The leave rules no longer allow this leave."
-	// leaveSentenceWithheld is a limit's refusal when it counted leave out of the reader's view (M17-22 round 2): no
-	// type, count, date or remaining allowance.
+	// leaveSentenceWithheld is a sick, maternity or unpaid refusal as every non-head-office reader is told it (leave.RefusalFor,
+	// M17-22 rounds 2 and 3): no type, count, date or remaining allowance, whatever the person's records are.
 	leaveSentenceWithheld    = "This leave can't be recorded here. Ask head office."
 	leaveSentenceEmployment  = "This leave falls outside the person's employment."
 	leaveSentenceUnavailable = "Leave is not available right now. Nothing was saved."

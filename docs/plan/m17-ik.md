@@ -4229,6 +4229,8 @@ vardiya günlüğü.
   kabul edildi. Arama sonucu kişinin kartına ya da kişisel verisine kapı açmaz.
 - **Etiket seçiliyken saatler gönderilmez.** Gönderilirse sunucu onları yok sayar (HR-REF §2.4 *Replace day*).
 
+> **M17-22'den devir notu (2026-12-21).** Modalın etiket rozetleri ve sayaçları M17-22'nin kapattığı biti yeniden açmaz: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez; aynı bilgiyi taşıyan bir rozet, devre dışı seçenek ya da sayı da şubeye çizilmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13).
+
 ## M17-18 — Haftalık plan PDF'i (sunucu)
 
 - **Bağımlılık:** M17-16, M17-23 (etiketler), **Q63 — blok** (ADR 0052 açık konu 2)
@@ -5415,18 +5417,26 @@ ve kapılarını paylaşır.
 >
 > **İkinci tur (2026-12-21, güvenlik ve üçüncü göz; koordinatörün kararı).**
 >
-> 13. **Kapı kâhini kapandı.** Kapılar kişinin canlı kayıtlarını görünüm süzgeci olmadan sayar (sayaç tektir). Sayılan küme okuyucunun
->     görünümü dışında bir canlı kayıt içerirse (`inView`, `ActLeaveRead`, kaydın bütün aralığı; çakışma kuralıyla aynı tanım) hastalık
->     limiti, doğum izni limiti ve ücretsiz iznin kilidi tek, nötr cümleyle reddedilir: *"This leave can't be recorded here. Ask head
->     office."* (`ErrGateWithheld`; tip, sayı, tarih ya da kalan hak yok; log sınıfı yine `gate`). Ücretsiz iznin saydığı küme hastalık
->     ve doğum iznidir. Yıllık sayaç adlandırılmış bedeldir ve tipli kalır. Sahip ve merkez (`all` görünüm) tipli cümleleri alır
->     (`TestMarkDB_GateWithheld`, `TestGateRefusal`).
+> 13. **Kapı cümlesi veriden bağımsızdır (üçüncü tur).** Kapılar kişinin canlı kayıtlarını görünüm süzgeci olmadan sayar (sayaç tektir);
+>     süzülen sayım değil, cümledir. Görünümü `all` olmayan her okuyucu (`permission.HeadOffice` yanlış: şube yöneticisi, şubesiz
+>     yönetici) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinde **her zaman** tek, nötr cümleyi alır: *"This leave can't be
+>     recorded here. Ask head office."* (`ErrGateWithheld`; tip, sayı, tarih ya da kalan hak yok; log sınıfı yine `gate`). Seçim yalnız
+>     aktörü okur, kişinin kayıtlarını okumaz. İkinci turun ilk biçimi nötr cümleyi yalnız görünüm dışı bir kayıt sayıldığında
+>     veriyordu; temiz bir günde tek bir `unpaid` isteği böylece *"bu kişinin başka şubede hastalık ya da doğum izni kaydı var mı"*
+>     sorusunu cevaplıyordu (M17-20'nin görünürlük tablosu, bir kaydın var olduğunu söyleyen genel metni yasaklar). Yıllık sayaç ve öteki
+>     nedenler tipli kalır. Sahip ve merkez tipli cümleleri alır. Testler: `TestRefusalFor` (rol × neden) ve `TestMarkDB_GateWithheld`
+>     (şube, görünüm dışı kaydı olan, görünümdeki kaydı olan ve izni olmayan kişide bayt bayt aynı cevabı alır; veriye bağlı bir mutasyon
+>     bu eşitliği bozar).
 > 14. **Panel tek gün gönderir.** Panelin mark ucu `through` yoksa ya da `from`'a eşitse kabul eder; aralık, tekrarlanan `from` ya da
->     `through` 400'dür ve girdiyi yankılamaz. Domain sonraki çağıranlar için aralık almaya devam eder. Bu, küçülen aralıkla limit
->     sorgulamayı kapıda da kapatır.
-> 15. **Adlandırılmış bedel — ücretsiz iznin kabulü.** Kabul edilen bir `unpaid` işareti hâlâ bir bit söyler: hastalık ya da doğum izni
->     limiti dolmuştur (ya da yıllık izin bitmiştir). Bu bilgi yalnız denetlenen bir kayıt yazılarak alınır (`leave.marked` audit satırı,
->     kayıt canlı kalır). ADR 0052'nin M17-22 uygulama notunda da adlandırılmıştır.
+>     `through` 400'dür ve girdiyi yankılamaz. Domain aralığı yalnız merkez kapsamlı ya da sonraki çağıranlardan alır; şubeye bakan her
+>     çağıran tek gün gönderir (`MarkCmd`'nin yorumu). Bu, küçülen aralıkla limit sorgulamayı kapıda da kapatır.
+> 15. **Adlandırılmış bedeller — şubenin cümleleri.** (a) Şube, görebildiği kayıtlar için bile hastalık, doğum izni ve ücretsiz izin
+>     kapısının tipli cümlesini hiçbir zaman görmez (madde 13). (b) Kalan tek bit kabul edilen bir `unpaid` işaretidir: hastalık ya da doğum
+>     izni limiti dolmuştur (ya da yıllık izin bitmiştir). Bu bilgi yalnız denetlenen bir kayıt yazılarak alınır (`leave.marked` audit
+>     satırı, kayıt canlı kalır). (c) Reddedilen tek günlük bir hastalık ya da doğum izni işareti şubeye limitin dolduğunu söyler; kayıt
+>     yazılmaz, yalnız bir `class=gate` log satırı kalır. Limitin uygulanması bunu doğal kılar. Alternatif — gizli bir kaydın yol açtığı
+>     reddi merkez için `pending` olarak yazmak — bir ürün kararıdır ve şimdi alınmadı. Üçü de ADR 0052'nin M17-22 uygulama notunda
+>     adlandırılmıştır.
 > 16. **Adlandırılmış bedel — zamanlama sınıfı.** Var olmayan kişi ile okunamayan kişi, ve aramada var olmayan kayıt ile görünüm dışı kayıt
 >     aynı durum ve gövdeyi alır, ama işin süresi farklı olabilir (okunabilen satır kilit ve birim okuması yapar). Bu yalnız bilgi
 >     amaçlıdır; M17-14'ün emsalidir.
@@ -5637,7 +5647,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 
 > **M17-22'den devir notu (2026-12-21).** Sayaçların ve `Punched` kümesinin dışa açık bir okuyucusu henüz yoktur: `readFacts`
 > `internal/domain/leave`'in paket içi fonksiyonudur. Etiket kolunun kapısı bir okuyucu ister; M17-23 onu ya dışa açar ya da kendi
-> çağrısını `leave` paketinin içine koyar.
+> çağrısını `leave` paketinin içine koyar. Etiket kolu aynı kuralı uygular: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13).
 
 ## M17-24 — Resmi tatiller ve İK ayarları ekranı
 
@@ -5832,6 +5842,8 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >   okuyucu ister.
 > - Bekleyen kaydın cümlesi iki yerde farklıdır: M17-22'nin panel ucu *"Saved. It is waiting for head office's approval."* der, bu kartın
 >   metni *"Sent to head office for approval."* der. Biri diğerine uyar; bu kart ekranı kurarken seçer ve ikisini tek sabite bağlar.
+> - Rozetler, sayaçlar ve kalan hak göstergeleri M17-22'nin kapattığı biti yeniden açmaz: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez; aynı
+>   bilgiyi taşıyan bir rozet ya da sayı da şubeye çizilmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13).
 
 
 ## M17-26 — Faz C kapanışı
@@ -5923,6 +5935,10 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - **M17-35:** gün modalı M17-25'in hızlı izin bileşenini yerleştirir (`Actual` bağlamı; kapının 1. ve 2. öncelikleri).
 >   - Planlı etiketin günü *"Planned: {label}"* gösterir ve iki düğme taşır: *"Confirm"* (M17-22 `Confirm`) ve *"Remove"*.
 >   - Punch'lı günde bir yardım metni günün neden işaretlenemediğini ve ne yapılacağını söyler (HR-REF §3.3.1'in anlamı, kendi metnimizle).
+
+> **Devir notu (2026-12-21, M17-22'den) — M17-35.** Gün modalının hızlı izin bileşeni ve izin düğmeleri M17-22'nin kapattığı biti yeniden
+> açmaz: şube görünümlü okuyucu (görünümü `all` olmayan: `permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinin tipli cümlesini hiçbir zaman görmez. Şubeye gösterilen ya da döndürülen her kapı nedeni — düğme, rozet, modal, hızlı izin bileşeni — tek fonksiyondan geçer: `leave.RefusalFor(who, reason)` (M17-22 kart düzeltmesi madde 13). Şubeye bakan çağıran tek gün gönderir; aralık yalnız merkez kapsamlı ya da sonraki
+> çağıranlardan alınır (M17-22 kart düzeltmesi madde 14).
 
 # Faz E — Fazla mesai (kart listesi; ayrıntı faz başında)
 

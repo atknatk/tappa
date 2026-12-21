@@ -1491,13 +1491,20 @@ ilişki (`tenantsClosureRelations`; 66 sınırına karşı, `m1720ClosureBound`)
 Uygulama: `internal/domain/leave/` (Mark, Confirm, Cancel, toplu Decide; görünüm `view.go`, kapılar `read.go`, preset `settings.go`),
 panel ucu `internal/handler/leave.go`. Kart düzeltmesi M17-22 kartının sonundadır.
 
-**Kapı kâhini (güvenlik, ikinci tur).** Kapılar kişinin canlı kayıtlarını görünüm süzgeci olmadan sayar. Sayılan küme okuyucunun
-görünümü dışında bir canlı kayıt içerdiğinde hastalık limiti, doğum izni limiti ve ücretsiz iznin kilidi tek, nötr cümleyle reddedilir
-(`ErrGateWithheld`). Panel tek gün gönderir; aralık 400'dür.
+**Kapı cümlesi (güvenlik, ikinci ve üçüncü tur).** Kapılar kişinin canlı kayıtlarını görünüm süzgeci olmadan sayar; süzülen cümledir.
+Görünümü `all` olmayan her okuyucu (`permission.HeadOffice` yanlış) hastalık limiti, doğum izni limiti ve ücretsiz izin kilidinde her
+zaman tek, nötr cümleyi alır (`ErrGateWithheld`). Seçim yalnız aktörü okur: nötr cümleyi verinin belirlediği ilk biçim bir kaydın
+varlığını söylüyordu (üçüncü tur). Panel tek gün gönderir; aralık 400'dür.
 
 **Adlandırılmış bedeller.**
 1. Yıllık sayacın reddi tipli kalır: şube, kişinin yıllık hakkının bittiğini öğrenir (kartın görünürlük tablosu).
-2. Kabul edilen bir `unpaid` işareti bir bit söyler (hastalık ya da doğum izni limiti dolmuştur, ya da yıllık izin bitmiştir) ve bu
-   bilgi yalnız denetlenen bir kayıt yazılarak alınır.
-3. Var olmayan ile okunamayan kişi (ve aramada var olmayan ile görünüm dışı kayıt) aynı cevabı alır, süresi farklı olabilir (M17-14
+2. Şube, görebildiği kayıtlar için bile hastalık, doğum izni ve ücretsiz izin kapısının tipli cümlesini hiçbir zaman görmez. Kalan tek
+   bit kabul edilen bir `unpaid` işaretidir (hastalık ya da doğum izni limiti dolmuştur, ya da yıllık izin bitmiştir); bu bilgi yalnız
+   denetlenen bir kayıt yazılarak alınır.
+3. Reddedilen tek günlük bir hastalık ya da doğum izni işareti şubeye limitin dolduğunu söyler; kayıt yazılmaz, yalnız bir `class=gate`
+   log satırı kalır. Limitin uygulanması bunu doğal kılar. Gizli bir kaydın yol açtığı reddi merkez için `pending` yazmak bir ürün
+   kararıdır ve şimdi alınmadı.
+4. Var olmayan ile okunamayan kişi (ve aramada var olmayan ile görünüm dışı kayıt) aynı cevabı alır, süresi farklı olabilir (M17-14
    emsali; bilgi amaçlı).
+
+Şubeye gösterilen ya da döndürülen her kapı nedeni tek fonksiyondan geçer: `leave.RefusalFor(who, reason)`.
