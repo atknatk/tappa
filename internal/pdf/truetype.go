@@ -37,11 +37,18 @@ type Face struct {
 	loca       []uint32
 }
 
-// The tables a TrueType outline font cannot do without, and the hinting tables a subset keeps when present.
+// The tables a TrueType outline font cannot do without, and the tables a subset carries over unchanged when present:
+// the hinting programs, and cmap, OS/2, post and name, so the subset is a whole font -- this reader and a viewer's
+// font engine accept it, and its PostScript name travels with it.
 var (
 	requiredTables = []string{"head", "hhea", "maxp", "hmtx", "loca", "glyf", "cmap"}
-	hintingTables  = []string{"cvt ", "fpgm", "prep"}
+	carriedTables  = []string{"cvt ", "fpgm", "prep", "cmap", "OS/2", "post", "name"}
 )
+
+// maxCmapMappings bounds the characters a cmap may map, summed over its groups or segments, before any is read: a
+// font is an input, and a subtable of overlapping full-range segments would otherwise cost billions of steps. Unicode
+// has 1 114 112 code points; a font that maps more than this many is refused.
+const maxCmapMappings = 1 << 18
 
 // ParseFace reads a TrueType font. The bytes are kept, not copied: the caller does not change them afterwards.
 func ParseFace(data []byte) (*Face, error) {
@@ -208,12 +215,20 @@ func (f *Face) readCmap12(sub []byte) error {
 	if 16+12*groups > uint64(len(sub)) {
 		return fmt.Errorf("%w: cmap 12 groups do not fit", ErrFont)
 	}
+	var total uint64
+	for i := range groups {
+		g := sub[16+12*i:]
+		start, end := binary.BigEndian.Uint32(g), binary.BigEndian.Uint32(g[4:])
+		if end < start || end > 0x10FFFF {
+			return fmt.Errorf("%w: cmap 12 group out of range", ErrFont)
+		}
+		if total += uint64(end-start) + 1; total > maxCmapMappings {
+			return fmt.Errorf("%w: cmap 12 maps too many characters", ErrFont)
+		}
+	}
 	for i := range groups {
 		g := sub[16+12*i:]
 		start, end, first := binary.BigEndian.Uint32(g), binary.BigEndian.Uint32(g[4:]), binary.BigEndian.Uint32(g[8:])
-		if end < start || end > 0x10FFFF || end-start > 0x10000 {
-			return fmt.Errorf("%w: cmap 12 group out of range", ErrFont)
-		}
 		for c := start; c <= end; c++ {
 			f.put(rune(c), first+(c-start))
 		}
@@ -230,6 +245,15 @@ func (f *Face) readCmap4(sub []byte) error {
 	deltas, ranges := starts+2*segs, starts+4*segs
 	if ranges+2*segs > len(sub) {
 		return fmt.Errorf("%w: cmap 4 segments do not fit", ErrFont)
+	}
+	var total int
+	for i := range segs {
+		end, start := int(binary.BigEndian.Uint16(sub[ends+2*i:])), int(binary.BigEndian.Uint16(sub[starts+2*i:]))
+		if end >= start {
+			if total += end - start + 1; total > maxCmapMappings {
+				return fmt.Errorf("%w: cmap 4 maps too many characters", ErrFont)
+			}
+		}
 	}
 	for i := range segs {
 		end := uint32(binary.BigEndian.Uint16(sub[ends+2*i:]))
@@ -365,8 +389,8 @@ func (f *Face) components(g uint16) ([]uint16, error) {
 }
 
 // subset is the font with only the glyphs in keep (and .notdef, and every composite's parts) drawn: glyph ids do not
-// change, every other glyph is empty. The tables kept are the ones a PDF's FontFile2 needs (ISO 32000-1 §9.9) and
-// the hinting tables. The result is a valid sfnt with its checksums.
+// change, every other glyph is empty. glyf and loca are rewritten (long offsets); head, hhea, maxp and hmtx (ISO 32000-1
+// §9.9) and carriedTables are kept as they are. The result is a valid sfnt with its checksums.
 func (f *Face) subset(keep []uint16) ([]byte, error) {
 	kept := map[uint16]bool{0: true}
 	queue := append([]uint16{0}, keep...)
@@ -408,7 +432,7 @@ func (f *Face) subset(keep []uint16) ([]byte, error) {
 		"head": head, "hhea": f.tables["hhea"], "maxp": f.tables["maxp"], "hmtx": f.tables["hmtx"],
 		"loca": loca, "glyf": glyf,
 	}
-	for _, t := range hintingTables {
+	for _, t := range carriedTables {
 		if b, ok := f.tables[t]; ok {
 			tables[t] = b
 		}

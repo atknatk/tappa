@@ -24,6 +24,7 @@ package handler
 // payroll, and the card asks for none.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -51,6 +52,19 @@ const (
 	shiftsPDFShare  = "share"
 )
 
+// scheduleVariant is what a variant prints: the totals, and the words for the day labels. The label words are the
+// variant's own field so that what the staff's copy may name is one line to change (the pending product question on
+// the share file naming Sick and Maternity, GDPR Art. 9): today both variants print the page's words, option (a).
+type scheduleVariant struct {
+	totals bool
+	labels map[shifts.LabelKind]string
+}
+
+var (
+	scheduleWithTotals = scheduleVariant{totals: true, labels: shiftLabelWords}
+	scheduleShare      = scheduleVariant{labels: shiftLabelWords}
+)
+
 var problemShiftPDFVariant = pages.ProblemView{
 	Title:   "That export could not be read",
 	Message: "The export is either with totals or without totals. Nothing was changed.",
@@ -64,8 +78,8 @@ func shiftsPDFURL(unit uuid.UUID, week workweek.Week, variant string) string {
 
 // shiftsPDFFilename is schedule_<monday>.pdf, or schedule_<monday>_share.pdf without totals (PAGES §A.9). The Monday
 // is the server's own date (workweek.Date's ISO form), never request text: the name is safe inside the header's quotes.
-func shiftsPDFFilename(week workweek.Week, totals bool) string {
-	if totals {
+func shiftsPDFFilename(week workweek.Week, v scheduleVariant) string {
+	if v.totals {
 		return "schedule_" + week.Monday().String() + ".pdf"
 	}
 	return "schedule_" + week.Monday().String() + "_share.pdf"
@@ -85,11 +99,12 @@ func (a *AdminAuth) shiftsPDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	var totals bool
+	var variant scheduleVariant
 	switch q.Get("variant") {
 	case "", shiftsPDFTotals:
-		totals = true
+		variant = scheduleWithTotals
 	case shiftsPDFShare:
+		variant = scheduleShare
 	default:
 		a.renderProblem(w, r, http.StatusBadRequest, problemShiftPDFVariant)
 		return
@@ -124,17 +139,20 @@ func (a *AdminAuth) shiftsPDF(w http.ResponseWriter, r *http.Request) {
 		asked = today
 	}
 	week := workweek.WeekOf(asked)
-	// No split: the export prints no contract figure, so none is read (Split reads every unit's rows of the drawn
-	// people and their contracts).
+	// The view is the page's (shiftsScope: the units the member may open; it decides which visitors are limited and
+	// which leave records the labels come from). CardView is left empty: it only decides whether a row links the card,
+	// and the file has no links -- an empty view shows nothing, so no row is marked as one whose card opens. No split:
+	// the export prints no contract figure, so none is read (Split reads every unit's rows of the drawn people and
+	// their contracts).
 	g, err := a.shiftGrid.Grid(r.Context(), shifts.GridQuery{
-		TenantID: id.TenantID(), Unit: unit.Unit, Week: week, View: scope, CardView: scope,
+		TenantID: id.TenantID(), Unit: unit.Unit, Week: week, View: scope,
 	}, unit)
 	if err != nil {
 		a.log.Error("panel: could not read the shift plan for the schedule export", "err", err)
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
 		return
 	}
-	doc, err := schedulePDF(g, totals)
+	doc, err := schedulePDF(a.pdfFaces, g, variant)
 	if err != nil {
 		a.log.Error("panel: could not draw the schedule export", "err", err)
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
@@ -143,7 +161,7 @@ func (a *AdminAuth) shiftsPDF(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "application/pdf")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Disposition", `attachment; filename="`+shiftsPDFFilename(week, totals)+`"`)
+	h.Set("Content-Disposition", `attachment; filename="`+shiftsPDFFilename(week, variant)+`"`)
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Length", strconv.Itoa(len(doc)))
 	w.WriteHeader(http.StatusOK)
@@ -232,18 +250,31 @@ type scheduleStyles struct {
 	name, head, title, time, total, label, none pdf.TextStyle
 }
 
-// scheduleFonts parses the four embedded faces. Parsing reads the tables in place; it is done per export, so the
-// handler holds no font state.
-func scheduleFonts(d *pdf.Document) (scheduleStyles, error) {
+// scheduleFaces are the four embedded typefaces, parsed once (NewAdminAuth) and read-only afterwards: a pdf.Face is
+// safe for concurrent use, each export registers them in its own document.
+type scheduleFaces struct {
+	words, bold, mono, monoBold *pdf.Face
+}
+
+// loadScheduleFaces parses the embedded fonts (internal/pdf/fonts).
+func loadScheduleFaces() (scheduleFaces, error) {
 	var faces [4]*pdf.Face
 	for i, b := range [][]byte{fonts.SpaceGroteskRegular(), fonts.SpaceGroteskBold(), fonts.PlexMonoRegular(), fonts.PlexMonoBold()} {
 		f, err := pdf.ParseFace(b)
 		if err != nil {
-			return scheduleStyles{}, fmt.Errorf("schedule pdf: %w", err)
+			return scheduleFaces{}, fmt.Errorf("schedule pdf: %w", err)
 		}
 		faces[i] = f
 	}
-	words, bold, mono, monoBold := d.AddFont(faces[0]), d.AddFont(faces[1]), d.AddFont(faces[2]), d.AddFont(faces[3])
+	return scheduleFaces{words: faces[0], bold: faces[1], mono: faces[2], monoBold: faces[3]}, nil
+}
+
+// scheduleFonts registers the faces in one document and names its styles.
+func scheduleFonts(d *pdf.Document, f scheduleFaces) (scheduleStyles, error) {
+	if f.words == nil || f.bold == nil || f.mono == nil || f.monoBold == nil {
+		return scheduleStyles{}, errors.New("schedule pdf: the typefaces were not loaded")
+	}
+	words, bold, mono, monoBold := d.AddFont(f.words), d.AddFont(f.bold), d.AddFont(f.mono), d.AddFont(f.monoBold)
 	at := func(f *pdf.Font, size pdf.Length, c pdf.Color, oblique bool) pdf.TextStyle {
 		return pdf.TextStyle{Font: f, Size: size, Color: c, Oblique: oblique}
 	}
@@ -271,7 +302,7 @@ func scheduleDayHead(d workweek.Date) string {
 
 // scheduleDay is one day cell, in the grid's priority: the unit's slices, one per line; else the person's label;
 // else "Not planned" (M17-16's word, not the source's "Day Off").
-func scheduleDay(d shifts.GridDay, st scheduleStyles) []pdfText {
+func scheduleDay(d shifts.GridDay, st scheduleStyles, labels map[shifts.LabelKind]string) []pdfText {
 	if len(d.Shifts) > 0 {
 		out := make([]pdfText, 0, len(d.Shifts))
 		for _, s := range d.Shifts {
@@ -279,16 +310,17 @@ func scheduleDay(d shifts.GridDay, st scheduleStyles) []pdfText {
 		}
 		return out
 	}
-	if word, ok := shiftLabelWords[d.Label]; ok {
+	if word, ok := labels[d.Label]; ok {
 		return []pdfText{{word, st.label}}
 	}
 	return []pdfText{{"Not planned", st.none}}
 }
 
 // schedulePDF draws the grid's week as the export.
-func schedulePDF(g shifts.Grid, totals bool) ([]byte, error) {
+func schedulePDF(faces scheduleFaces, g shifts.Grid, v scheduleVariant) ([]byte, error) {
+	totals := v.totals
 	d := pdf.New()
-	st, err := scheduleFonts(d)
+	st, err := scheduleFonts(d, faces)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +340,14 @@ func schedulePDF(g shifts.Grid, totals bool) ([]byte, error) {
 	for _, n := range names {
 		nameW = max(nameW, st.name.Font.Width(n, pdfTableSize))
 	}
-	nameW = min(max(nameW+2*pdfPadX, pdfNameMinW), pdfNameMaxW)
+	// Bounded by hand: the handler package's tests declare a min(int, int) that shadows the builtin.
+	nameW += 2 * pdfPadX
+	if nameW < pdfNameMinW {
+		nameW = pdfNameMinW
+	}
+	if nameW > pdfNameMaxW {
+		nameW = pdfNameMaxW
+	}
 	totalW := pdf.Length(0)
 	if totals {
 		totalW = pdfTotalW
@@ -333,7 +372,7 @@ func schedulePDF(g shifts.Grid, totals bool) ([]byte, error) {
 	for i, p := range g.People {
 		row := pdfRow{cells: [][]pdfText{{{names[i], st.name}}}}
 		for _, day := range p.Days {
-			row.cells = append(row.cells, scheduleDay(day, st))
+			row.cells = append(row.cells, scheduleDay(day, st, v.labels))
 		}
 		if totals {
 			row.cells = append(row.cells, []pdfText{{shiftplan.FormatPDF(p.Planned), st.total}})

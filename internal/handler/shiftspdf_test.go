@@ -276,6 +276,7 @@ func TestShiftsPDF_AMalteseNameExtractsAsItself(t *testing.T) {
 func TestShiftsPDF_AUnitOutsideTheScopeIsAMissingUnit(t *testing.T) {
 	grid := newGrid()
 	b := shiftsBrowser(t, "manager", branchScope(gridVenue), grid, nil, nil)
+	before := len(grid.unitView)
 	outside := b.do(http.MethodGet, shiftsPDFURL(gridOther, gridWeekOf, shiftsPDFTotals), nil)
 	missing := b.do(http.MethodGet, shiftsPDFURL(uuid.New(), gridWeekOf, shiftsPDFTotals), nil)
 	if outside.Code != http.StatusNotFound || missing.Code != http.StatusNotFound {
@@ -292,6 +293,15 @@ func TestShiftsPDF_AUnitOutsideTheScopeIsAMissingUnit(t *testing.T) {
 	}
 	if v := grid.queries[len(grid.queries)-1].View; v.All() || !v.Shows(gridVenue) || v.Shows(gridOther) {
 		t.Errorf("the grid was read with %v, want the scope", v)
+	}
+	views := grid.unitView[before:]
+	if len(views) != 3 {
+		t.Fatalf("the units were read %d times for three exports, want once each", len(views))
+	}
+	for _, v := range views {
+		if v.All() || !v.Shows(gridVenue) || v.Shows(gridOther) {
+			t.Errorf("the units were read with %v, want the scope", v)
+		}
 	}
 }
 
@@ -362,5 +372,74 @@ func TestShiftsPDF_AnEmptyUnitSaysSo(t *testing.T) {
 	_, runs, _ := fetchSchedule(t, b, shiftsPDFTotals)
 	if text := joined(runs); !strings.Contains(text, "No employees in this unit") || !strings.Contains(text, "0 h 0 m") {
 		t.Errorf("the empty unit's file is %q", text)
+	}
+}
+
+// TestShiftsPDF_ThePhoneKeepsTheExportMenu (PAGES §A.10, M17-17's hand-over): the phone's toolbar keeps Export PDF. The
+// menu's classes are read off the page and compared with every selector the phone's media block hides in input.css:
+// none of them may match the menu. Anti-vacuity: the block hides something, and it hides the Columns menu.
+func TestShiftsPDF_ThePhoneKeepsTheExportMenu(t *testing.T) {
+	b := shiftsBrowser(t, "owner", ownerScope(), newGrid(), nil, nil)
+	body := b.do(http.MethodGet, gridURL(gridVenue, ""), nil).Body.String()
+	classesOf := func(summary string) []string {
+		m := regexp.MustCompile(`<details class="([^"]*)"[^>]*><summary class="chip-link">` + summary + `</summary>`).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatalf("no %s menu on the page", summary)
+		}
+		return strings.Fields(m[1])
+	}
+	css := repoFile(t, "web", "static", "css", "input.css")
+	start := strings.Index(css, "@media (max-width: 639px) {")
+	if start < 0 {
+		t.Fatal("input.css has no phone media block")
+	}
+	block := css[start:]
+	if end := strings.Index(block, "\n  }\n"); end > 0 {
+		block = block[:end]
+	}
+	var hidden []string
+	for _, m := range regexp.MustCompile(`(?m)^\s*([^{}/]+?)\s*\{[^}]*display:\s*none`).FindAllStringSubmatch(block, -1) {
+		for _, c := range regexp.MustCompile(`\.([a-z0-9-]+)`).FindAllStringSubmatch(m[1], -1) {
+			hidden = append(hidden, c[1])
+		}
+	}
+	if !slices.Contains(hidden, "shift-wide") {
+		t.Fatalf("PREMISE: the phone block hides %v, not the wide-only tools", hidden)
+	}
+	if !slices.Contains(classesOf("Columns"), "shift-wide") {
+		t.Fatal("PREMISE: the Columns menu is not one the phone hides")
+	}
+	for _, c := range classesOf("Export PDF") {
+		if c != "shift-menu" && slices.Contains(hidden, c) {
+			t.Errorf("the Export PDF menu carries %q, which the phone's toolbar hides", c)
+		}
+	}
+}
+
+// TestShiftsPDF_TheFacesAreParsedOnce: the panel parses the four typefaces when it is built and every export draws with
+// those; an export handed no faces refuses to draw rather than parse its own.
+func TestShiftsPDF_TheFacesAreParsedOnce(t *testing.T) {
+	faces, err := loadScheduleFaces()
+	if err != nil {
+		t.Fatalf("the embedded typefaces do not parse: %v", err)
+	}
+	if faces.words.Name() != "SpaceGrotesk-Regular" || faces.bold.Name() != "SpaceGrotesk-Bold" ||
+		faces.mono.Name() != "IBMPlexMono" || faces.monoBold.Name() != "IBMPlexMono-Bold" {
+		t.Errorf("the faces are %s, %s, %s, %s", faces.words.Name(), faces.bold.Name(), faces.mono.Name(), faces.monoBold.Name())
+	}
+	if _, err := schedulePDF(scheduleFaces{}, gridWeek(), scheduleWithTotals); err == nil {
+		t.Error("an export without loaded faces drew a file")
+	}
+}
+
+// TestShiftsPDF_TheVariantsNameLabelsFromTheirOwnTable: what each variant may name is its own table (the pending
+// question on the share file's Sick and Maternity is a one-line change); today both are the page's words, option (a).
+func TestShiftsPDF_TheVariantsNameLabelsFromTheirOwnTable(t *testing.T) {
+	for name, v := range map[string]scheduleVariant{shiftsPDFTotals: scheduleWithTotals, shiftsPDFShare: scheduleShare} {
+		for _, k := range shifts.LabelKinds() {
+			if v.labels[k] != shiftLabelWords[k] {
+				t.Errorf("the %s variant names %s %q, the page %q", name, k, v.labels[k], shiftLabelWords[k])
+			}
+		}
 	}
 }

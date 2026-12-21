@@ -4379,12 +4379,16 @@ vardiya günlüğü.
 > 7. **Ad dışında kişi verisi yok.** Ziyaretçi de yalnız adıyla basılır: ızgaranın *"Visitor · {ev birimi}"* satırı, kod ve pozisyon
 >    basılmaz.
 > 8. **Sayfalama.** Satır sığmazsa yeni sayfa; başlık ve başlık satırı her sayfada, birden çok sayfada *"Page n of m"*. Ad sütunu en
->    geniş ada göre 90–170 pt; daha uzun ad sütunda satır kırar. Kerning yoktur. Yazı tiplerinde olmayan bir karakter `.notdef` basar
->    ve metin çıkarımında düşer (adlandırılmış bedel: Latin dışı bir ad).
+>    geniş ada göre 90–170 pt; daha uzun ad sütunda satır kırar. Kerning yoktur.
+>    **Adlandırılmış bedel — Latin dışı adlar:** iki aile Latin ve Latin Extended'i kapsar (Maltaca dahil); Arapça, Kiril, CJK gibi
+>    yazılardaki bir ad `.notdef` kutularıyla basılır ve metin çıkarımında düşer. Ek bir yazı tipi ailesi bir kullanıcı kararıdır.
 > 9. **Rota ve menü.** `GET /admin/shifts/pdf?unit=&week=&variant=totals|share`; hafta yoksa bu hafta, bilinmeyen varyant 400.
->    Araç çubuğunda *Export PDF* menüsü (iki bağlantı, kaynağın alt satırlarıyla), geniş ekranda; okuma yetkisi olan herkes iki
->    varyantı da indirir (HR-REF §2.11).
-> 10. **İki commit.** Yazıcı ayrı (`feat(pdf): add a stdlib PDF writer with embedded font subsets`), bağlama kartın commit'i.
+>    Araç çubuğunda *Export PDF* menüsü (iki bağlantı, kaynağın alt satırlarıyla) **telefonda da görünür** (PAGES §A.10, M17-17'nin
+>    devri): `shift-wide` taşımaz; `TestShiftsPDF_ThePhoneKeepsTheExportMenu` menünün sınıflarını `input.css`'in telefon bloğunun
+>    gizlediği seçicilerle karşılaştırır. Okuma yetkisi olan herkes iki varyantı da indirir (HR-REF §2.11). Izgara sayfanın
+>    görünümüyle (`shiftsScope`) okunur; `CardView` boş bırakılır, çünkü yalnız kart bağlantısına karar verir ve dosyada bağlantı yoktur.
+> 10. **Commit'ler.** Yazıcı ayrı (`feat(pdf): add a stdlib PDF writer with embedded font subsets`), bağlama kartın commit'i, sonra
+>     denetim düzeltmeleri.
 > 11. **Testler.** `internal/pdf`: `TestPDF_TheCrossReferenceOffsetsAreMeasured`, `TestPDF_AMalteseNameExtractsAsItself`,
 >     `TestPDF_TheSubsetKeepsOnlyTheDrawnGlyphs`; panel: `TestShortNames`, `TestShiftsPDF_TheTwoVariants`,
 >     `TestShiftsPDF_TheTotalsAreTheGrids`, `TestShiftsPDF_NoPayNoContractNoPersonalData`, `TestShiftsPDF_AMalteseNameExtractsAsItself`,
@@ -4394,6 +4398,22 @@ vardiya günlüğü.
 >     çıkarımı), akışlar `compress/zlib`; tamsayı uzunluk (pt/1000), saat yok, bayt-kararlı çıktı. Vardiyayı ve kişiyi bilmez — M17-18'in
 >     haftalık planı ve M17-36'nın kişi PDF'i üstüne kurar. `fonts/`: Space Grotesk + IBM Plex Mono OFL TTF, lisans metinleriyle;
 >     `pdftest/`: yalnız testlerin okuyucusu (xref ofsetleri, ToUnicode)."*
+> 13. **Alt küme bütün bir yazı tipidir.** `glyf`/`loca` yeniden yazılır; `head`, `hhea`, `maxp`, `hmtx`, ipucu programları ve `cmap`,
+>     `OS/2`, `post`, `name` değişmeden taşınır: kendi okuyucumuz ve görüntüleyicinin motoru kabul eder, PostScript adı dosyadadır
+>     (`TestPDF_TheSubsetKeepsOnlyTheDrawnGlyphs` alt kümeyi ayrıştırır, eşlemeyi ve adı sınar).
+> 14. **Yazı tipi girdi sınırları.** Her ofset sınır denetimlidir; bir cmap'in eşlediği karakter sayısı (grup ya da segment toplamı)
+>     okunmadan önce 2^18 ile sınırlıdır (`TestParseFace_BoundsTheCharactersACmapMaps`). Yazı tipleri bugün yalnız gömülü dosyalardır.
+> 15. **Yazı tipleri bir kez ayrıştırılır.** `NewAdminAuth` dört yüzü bir kez ayrıştırır ve dışa aktarıma enjekte eder; `pdf.Face`
+>     salt okunurdur, her dosya kendi `Document`'ına kaydeder.
+> 16. **Paylaşım varyantının etiket adları (bekleyen ürün sorusu).** *"Share with team"* dosyası Sick ve Maternity'yi adıyla basar
+>     (GDPR md. 9 verisi, dağıtılan dosyada). Koordinatörün önerisi (b): yalnız paylaşım varyantında ikisi nötr *"Leave"*. Karar
+>     gelene dek (a) korunur; etiket sözcükleri varyantın kendi tablosudur (`scheduleVariant.labels`), değişiklik tek satırdır.
+> 17. **Devirler.**
+>     - **M17-36'ya:** `wrapText`, `fitRow`, `drawRow` ve yazı tipi kaydı bugün `internal/handler/shiftspdf.go`'dadır; kişi PDF'inden
+>       önce `internal/pdf`'e (genel tablo düzeni) taşınır. Yazıcıda görsel/logo desteği yoktur. Latin dışı adların `.notdef` bedeli
+>       (madde 8) kişi PDF'inde de geçerlidir.
+>     - **M17-19'a:** gerçek görüntüleyicilerde (Preview, Acrobat, pdf.js) açılış ve Maltaca metin seçimi; telefonda araç çubuğunun
+>       *Export PDF* menüsüyle elle denetimi.
 
 ## M17-19 — Faz B kapanışı
 
@@ -4831,7 +4851,7 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
     | Operatör (`op_*`), holding (`holding_*`), `/v1` (sandbox dahil), akış, tap yolu | hiçbir şeyi. Tablolar bu yolların sorgularında geçmez; kapalı liste taraması `TestPersonalDetails_EveryNamingIsOnTheClosedList`'in biçimidir. `/v1`'in izni Faz F'dedir (M17-45) | M17-20: tarama, pozitif kontrollü |
     | Ops insan rolleri (`tappa_readonly`, `tappa_readwrite`) | hiçbir şeyi. `leave_records` ve `leave_steps`'ten aynı migration'da geri alınırlar: ADR 0051'in her rolü ayrı sınayan `DO` bloğu, 00123'ün biçimi, rol üyeliği üzerinden de. `scoped-access.sql`'e kalıcı istisna o daldadır; değişiklik ve üretim ölçümü kullanıcıdadır (M17-05, Q84 emsali). `shift_template_slots` geri alınmaz, çünkü daralan CHECK'ten sonra sağlık verisine yakın tip taşımaz; kapalı küme bir gün genişlerse geri alma aynı commit'te gelir. Bedel: ops bir izin sorununu panelden okur | M17-20: iki tablo, iki rol, üyelik üzerinden |
     | Çalışanın kendisi | M17'de yüzey yok (Q72) | — |
-    | Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adını yalnız görünümdeki kayıtta; gerekçeyi asla | M17-18: görünüm dışı etiket PDF'te tipsiz |
+    | Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adını yalnız görünümdeki kayıtta; gerekçeyi asla. Görünüm dışı kayıt hiç basılmaz (M17-18: `DayLabels` onu döndürmez) | M17-18: `TestShiftsPDF_TheCellsAreTheGrids` (etiket yalnız ızgaranın çizdiği yerde) |
 
   - **Log kuralı** (CLAUDE.md §7'ye; Q91 usulle uygulandı: metin kart commit'inde önerilir, ayrı `docs(claude)` commit'iyle yazılır).
     - Ret gerekçesi hiçbir log'a, hata mesajına ve `audit_log` `detail`'ine girmez.
@@ -5697,7 +5717,8 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
      - *"Also scheduled at other branches"* bloğu (Q85 (a)) başka birimin etiketini yalnız kayıt okuyanın görünümündeyse tipiyle çizer;
        değilse tipsiz *"Day marked at {unit}"*. Düzenlenen kişi bir kapak kişisiyse (ev şubesi görünüm dışında) bütün etiketleri tipsizdir.
      - Kabul kriteri: kapak kişisinin ev şubesindeki hastalık etiketi blokta tipsiz; aynı kişi için merkez tipi görüyor.
-   - **M17-18:** PDF etiketin adını yalnız görünümdeki kayıtta basar; görünüm dışı etiket tipsizdir (M17-20'nin tablosu).
+   - **M17-18:** PDF etiketin adını yalnız görünümdeki kayıtta basar; görünüm dışı kayıt hiç basılmaz, çünkü ızgaranın okuyucusu
+     (`DayLabels`, `713808da`) onu döndürmez (M17-20'nin tablosu; M17-18 kart düzeltmesi 1).
    - **M17-19:** Faz B kapanışı etiketleri ve bu üç devri kapsar.
 
 **Kapsam.**

@@ -557,7 +557,7 @@ func shiftsToolbar(v ShiftsView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, " <details class=\"shift-menu shift-wide\"><summary class=\"chip-link\">Export PDF</summary><div class=\"shift-menu-sheet\"><a class=\"chip-link\" href=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, " <details class=\"shift-menu\"><summary class=\"chip-link\">Export PDF</summary><div class=\"shift-menu-sheet\"><a class=\"chip-link\" href=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

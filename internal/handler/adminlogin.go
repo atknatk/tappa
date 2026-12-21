@@ -314,6 +314,9 @@ type AdminAuth struct {
 	// divisor is the business's leave divisor the Shifts page's contract split reads (M17-23 choice 6, shifts.go).
 	// Given by the HRDivisor option; nil: the split uses workweek's default.
 	divisor panelDivisor
+	// pdfFaces are the schedule export's four typefaces (M17-18, shiftspdf.go), parsed once here and shared read-only
+	// by every export.
+	pdfFaces scheduleFaces
 	// columns is the members' column preferences (M17-10, M17-16's column menu). Given by the PanelColumns option;
 	// nil: the menu draws its defaults and a press writes nothing.
 	columns panelColumns
@@ -603,6 +606,10 @@ func NewAdminAuth(admins adminAuthenticator, rec auditRecorder, records panelLed
 	if err != nil {
 		return nil, err
 	}
+	pdfFaces, err := loadScheduleFaces()
+	if err != nil {
+		return nil, err
+	}
 	a := &AdminAuth{
 		admins:         admins,
 		audit:          rec,
@@ -621,6 +628,7 @@ func NewAdminAuth(admins adminAuthenticator, rec auditRecorder, records panelLed
 		brands:         brands,
 		brandWriter:    brandWriter,
 		logoGate:       logoGate,
+		pdfFaces:       pdfFaces,
 		uploads:        newUploadAdmission(brandUploadsInFlight),
 		encoder:        encoder,
 		notices:        notices,
