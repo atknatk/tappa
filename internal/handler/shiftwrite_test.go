@@ -226,6 +226,18 @@ func TestShiftWrite_TheLabelReachesTheDomain(t *testing.T) {
 	}
 }
 
+// TestShiftWrite_TheRealLeaveSentenceIsNeutral (M17-23 round 2): the 409 for a day that holds a record no longer
+// only planned covers a Work Hours record AND a label submitted (pending) or confirmed since, so it names neither
+// Work Hours nor a state. The sentence is pinned, not read from the constant twice.
+func TestShiftWrite_TheRealLeaveSentenceIsNeutral(t *testing.T) {
+	if shiftSentenceRealLeave != "This day already has leave that is approved or waiting for approval." {
+		t.Errorf("the real-leave sentence: %q", shiftSentenceRealLeave)
+	}
+	if strings.Contains(shiftSentenceRealLeave, "Work Hours") {
+		t.Errorf("the real-leave sentence names Work Hours: %q", shiftSentenceRealLeave)
+	}
+}
+
 // TestShiftWrite_TheLogCarriesNoLabelSentence (M17-20's log rule; M17-23): the label arm's refusals name a type (an
 // in-view clash) or a count (the annual counter); the log line carries the status alone -- no type word, no number
 // of the sentence, no reason key.

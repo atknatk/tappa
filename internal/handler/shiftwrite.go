@@ -62,8 +62,9 @@ const (
 	shiftSentenceFailed      = "The shift could not be saved. Nothing was changed; try again."
 	// The label arm's (M17-23). The source's meaning in our own words; its text is not copied.
 	shiftSentenceLabelOutOfView = "You can't mark this day for a person from another branch."
-	shiftSentenceRealLeave      = "This day already has leave recorded in Work Hours."
-	shiftSentenceNoLabels       = "Day labels are not available right now. Nothing was saved."
+	// Neutral on purpose: the record may be a Work Hours record or a label already submitted (pending) or confirmed.
+	shiftSentenceRealLeave = "This day already has leave that is approved or waiting for approval."
+	shiftSentenceNoLabels  = "Day labels are not available right now. Nothing was saved."
 )
 
 // shiftLabelClash is the 409 for another unit's label on a date (Q85 (a); M17-23 choice 2): the date, the unit and --

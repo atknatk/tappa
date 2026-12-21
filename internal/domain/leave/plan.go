@@ -17,7 +17,7 @@ package leave
 //	9  per date, the person's live record on it: the unit's own planned label of the same type is "unchanged"; of
 //	   another type it is ended and the date labelled anew; another unit's planned label is a 409 naming the unit, the
 //	   date and -- only when that record is in the reader's view (ActLeaveRead over its days; M17-22's overlap rule) --
-//	   its type; real leave (a Work Hours record, or a label already confirmed) is a 409 of its own.
+//	   its type; any other record (Work Hours, or a label already submitted or confirmed) is a 409 of its own.
 //	10 the gates on the dates labelled anew, side Planning (planned, pending and approved count): the employment type,
 //	   the type's switch, the weekly-off cap across every unit, the annual counter per year (its refusal names the
 //	   year's most days and how many it holds -- LL-12; the annual counter is M17-22's named cost and stays typed), the
@@ -52,8 +52,9 @@ var (
 	ErrLabelOutOfView = errors.New("leave: the label's days are out of the actor's view")
 	// ErrLabelClash: another unit's planned label holds a date (*LabelClashError). 409.
 	ErrLabelClash = errors.New("leave: another unit's label holds the day")
-	// ErrRealLeaveOnDay: real leave holds a date -- a Work Hours record, or a label confirmed since. 409.
-	ErrRealLeaveOnDay = errors.New("leave: the day has leave recorded in Work Hours")
+	// ErrRealLeaveOnDay: a record that is no longer only planned holds a date -- a Work Hours record, or a label
+	// submitted (pending) or confirmed since. 409; the sentence is neutral between the two.
+	ErrRealLeaveOnDay = errors.New("leave: the day has leave approved or waiting for approval")
 )
 
 // LabelClashError names another unit's planned label on a date: the date, the unit's names and -- only when that
