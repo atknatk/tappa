@@ -126,6 +126,18 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       haftası — satırlar Pazartesi'deki tarihli birim ∩ istihdam penceresi + o birimde canlı satırı olan
                       ziyaretçiler; Fixed sütunu `UnitShare.Fixed`'dir (birimin payı, `Allocation.Budget` değil) —, etiket
                       okuyucusu tüketici arayüzüdür (`Labels`, M17-23 bağlar) ve plan günlüğü. Sayfa `internal/handler/shifts.go`.
+internal/domain/leaverules/  izin kurallarının saf paketi (M17-21, ADR 0052): kapalı altı kod ve sınıfı (`ClassOf`); hastalık
+                      (takvim yılı) ve doğum (dönem, takvim günü; 29 Şubat'ta başlayan dönem 1 Mart'ta yenilenir) kademeleri — her
+                      okumada bütün işaretli günlerden türetilir, saklanmaz, görüntü penceresine kırpılmaz; `Blocked` ≠ `NextTier`
+                      (`Blocks`); tek yıllık sayaç (planlı + bekleyen + onaylı, kayıt başlangıç yılına; hak 31 Aralık'ta
+                      `workweek.Resolve` ile, tam zamanlı değilse 0, oranlama yok — Q77 (a)); punch'lı izin günü hiçbir sayaca girmez
+                      (Q92 (a); `Punched` kümesini okuyucu verir — M17-22, M17-27'nin sayılabilir kümesi), işaretli her hastalık günü
+                      sayar (Q93 (a)); kapı (`Gate`/`FactsFor`: gerekçe önceliği, gerekçe bir anahtardır, cümle değil; istihdam tipi
+                      kapısı, boş tipte altısı kapalı; etkin etiket kapalı gösterilmez; haftalık üst sınır bütün birimlerde; çok günlü
+                      sorular `WeeklyOffsFit`, `AnnualUsage.Fits` — sayaç tek yılındır, çağıran yıla böler); rozetlerin değeri ve tonu
+                      (metin ve renk şablonda); Malta ön ayarı (`PresetTypes`, `PresetSettings`, `MaltaHolidays` 2000–2100, Kutsal
+                      Cuma tamsayı Meeus). Saf: yalnız stdlib + `workweek` (`go list -deps` testi), float yok (kaynak taraması), saat
+                      ve saat dilimi yok; `shiftplan`'ın sınıf eşlemesi M17-23'tedir.
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
