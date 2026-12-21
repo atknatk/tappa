@@ -2346,7 +2346,7 @@
   .shift-types { @apply grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3; }
   .shift-type { @apply relative flex min-h-11 items-center justify-center rounded-xl border border-line bg-paper px-2 py-2 text-ink; }
   .shift-type[aria-pressed="true"] { @apply border-2 border-ink; }
-  .shift-type:disabled { @apply cursor-not-allowed opacity-50; }
+  .shift-type:disabled { @apply cursor-not-allowed border-dashed text-ink/70; }
   .shift-count { @apply absolute -right-1 -top-2 whitespace-nowrap rounded-full border border-line bg-paper px-1.5 font-mono text-[11px] text-ink; }
   .shift-count--amber { @apply border-saffron bg-saffron-lite; }
   .shift-count--red { @apply border-tomato bg-tomato/10; }

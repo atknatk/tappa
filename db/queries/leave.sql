@@ -40,9 +40,9 @@ WHERE e.tenant_id = @tenant_id
 -- name: GetLeavePerson :one
 -- The person's employment facts WITHOUT the leave lock (M17-17): the shift editor's day-type gate and badges are a
 -- read, and a read does not queue behind a write. Its answer is advisory -- the label arm's write takes the lock and
--- asks the gate again (M17-23 step 10). A person not on this business's roster returns no row.
+-- asks the gate again (M17-23 step 10). A person not on this business's roster returns no row. No profile venue: the
+-- editor's view is the dated unit's (view.go), and the person's scope is the grid's question, asked before this read.
 SELECT e.status,
-       e.location_id,
        e.employment_type
 FROM employees e
 WHERE e.tenant_id = @tenant_id

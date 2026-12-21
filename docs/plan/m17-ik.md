@@ -4332,6 +4332,9 @@ vardiya günlüğü.
 >     `TestEditorDB_TheCellAndTheOtherUnits`). Kapak aramasının alanları yansımayla sabit (`TestCoverSearch_ThreeFieldsOnly`) ve cevap
 >     gövdesi taranır. Totolojik `TestDayTypes_NoneIsTheReadersToMark` silindi; o dal Postgres'te sınanır
 >     (`TestEditorDB_ACoverFromAnotherBranch`).
+> 18. **CI düzeltmesi (birinci turun koşusu).** `GetLeavePerson` profil lokasyonunu okumaz (editör onu hiç kullanmıyordu; görünüm tarihli
+>     birimindir, kişinin kapsamı gridin sorusudur) — K-14 ağına düşmez. Sorgu envanteri 423 → 425. Gün seçicinin gizli onay kutusu
+>     `accent-tappa-green` taşır; kapalı gün tipi `opacity-50` yerine kendi tonuyla (`text-ink/70`, kesikli kenar) çizilir.
 
 > **Devir notu (2026-12-21, M17-17'den) — M17-18.** *Export PDF* düğmesi telefonda da görünür kalır: `.shift-wide` sınıfını
 > **taşımamalıdır** (o sınıf dar ekranda gizlenir — M17-17'nin *"Week of"* formu ve sütun menüsü). Araç çubuğunda *Add Employee*'nin

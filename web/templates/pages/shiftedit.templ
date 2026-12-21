@@ -86,7 +86,7 @@ templ shiftsDayPicks(days [7]ShiftDayPick, prefix string) {
 		<div class="shift-days">
 			for i, d := range days {
 				<label class="shift-daypick" for={ prefix + strconv.Itoa(i) }>
-					<input id={ prefix + strconv.Itoa(i) } class="sr-only" type="checkbox" name="date" value={ d.ISO } checked?={ d.Checked }/>
+					<input id={ prefix + strconv.Itoa(i) } class="sr-only accent-tappa-green" type="checkbox" name="date" value={ d.ISO } checked?={ d.Checked }/>
 					<span>{ d.Label }</span>
 				</label>
 			}
