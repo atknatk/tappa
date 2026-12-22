@@ -1651,7 +1651,7 @@ kapanışı (M17-26; M17-24 ve M17-25 ortak dalda).
 
 Faz C'nin altı kartı (M17-20 … M17-25) kapandı; Faz B'nin izne bağlı kartları (M17-15, M17-17, M17-18) aynı dalda onların arasında
 birleşti, Faz B'nin kapanışı M17-19'dur. Migration **00144** (M17-20; Faz B 00142–00143), genişletir; `origin/main` 00117'de, çakışma
-yok, M16 Faz H'nin sırası `deploy/README.md`'nin maddesidir (Faz H'nin dosyaları gerekirse 00145+'ya). Uygulanmış hiçbir migration
+yok, M16 Faz H'nin sırası `deploy/README.md`'nin maddesidir (Faz H'nin dosyaları gerekirse 00160+'ya). Uygulanmış hiçbir migration
 değişmedi (birleşme tabanından bu yana yalnız eklemeler).
 
 1. **Katalog.** 00144'ün altı tablosunun (`leave_records`, `leave_steps`, `leave_types`, `hr_settings`, `annual_leave_entitlements`,
@@ -1692,7 +1692,7 @@ Büyük testler kapanış koşusunda bir kez CI'da; koşu ve güvenlik denetimin
 ## M17-28 uygulama notu (2026-12-22)
 
 Uygulama: tarihli iş günü (K2). Dalda (`m17-28-work`); **Q100 açık** — ortak dala birleştirme cevabı bekler, kart varsayılanı (a) ile
-yazıldı. Migration **00145** (`deploy/README.md` *"M17-28"*).
+yazıldı. Migration **00160** (`deploy/README.md` *"M17-28"*).
 
 1. **Üç append-only tablo, yalnız başlangıç** (FD-13): kişi geçmişi, istisna (NULL = geri çekildi, mezar taşı), kademe geçmişi
    (`tenant` | `location` | `department`; işletme düzeyi NOT NULL). Aynı başlangıca yeni satır `workweek.Resolve`'un kuralıyla kazanır;

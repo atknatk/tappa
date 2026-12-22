@@ -226,7 +226,7 @@ func (s *DayCutoffs) SetException(ctx context.Context, c ExceptionCutoffCommand)
 	return out, nil
 }
 
-// lockPerson takes the person's lock and applies the own-row rule (ADR 0037 §4; choice 10's Go layer -- 00145's
+// lockPerson takes the person's lock and applies the own-row rule (ADR 0037 §4; choice 10's Go layer -- 00160's
 // day_cutoff_not_on_own_row is the second): a manager login linked to the person is refused, an owner passes.
 func (s *DayCutoffs) lockPerson(ctx context.Context, tx pgx.Tx, q *store.Queries, a CardActor, employeeID uuid.UUID) (ownCard, error) {
 	p, err := q.LockEmployeeForDayCutoff(ctx, store.LockEmployeeForDayCutoffParams{TenantID: a.TenantID(), EmployeeID: employeeID})

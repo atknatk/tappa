@@ -304,7 +304,7 @@ SELECT line FROM (
 // trigger functions (execute=- each: the actor, the lifecycle, one live record a day, the plan entry's fit, the plan
 // lock, the two writer belts, the entitlement's deletion stamp and own-row belt, the holiday's day); no other role;
 // the ops roles (tappa_readonly, tappa_readwrite) are not read here -- 00144 takes the two leave tables from them;
-// 00145 -- M17-28 -- adds the business day's three dated tables (the RLS five each, append-only for every role: no
+// 00160 -- M17-28 -- adds the business day's three dated tables (the RLS five each, append-only for every role: no
 // UPDATE, DELETE or TRUNCATE): employee_day_cutoff_history and day_cutoff_tier_history (tappa_app SELECT every column,
 // INSERT every column but id, source and created_at) and employee_day_cutoff_exceptions (SELECT every column, INSERT
 // every column but id and created_at); two INVOKER trigger functions (execute=- each: the actor, the own-row belt);

@@ -1,6 +1,6 @@
 package db
 
-// businessdayhistory_test.go -- migration 00145 (M17-28, ADR 0052 K2 and its "M17-28 uygulama notu"): the business
+// businessdayhistory_test.go -- migration 00160 (M17-28, ADR 0052 K2 and its "M17-28 uygulama notu"): the business
 // day's cutoff, DATED -- a person's history, their one-day exceptions and the cascade's tier histories, three
 // append-only tables with the starting row of every level that carries a value (the backfill) and the coverage query.
 // Everything runs in opTx's transaction, rolled back; the product's statements run as tappa_app in the business's
@@ -24,13 +24,13 @@ import (
 )
 
 const (
-	businessDayFile = "00145_date_the_business_day.sql"
-	// businessDayMigration is 00145's number: its Down refuses while a panel row or an exception exists, and the
+	businessDayFile = "00160_date_the_business_day.sql"
+	// businessDayMigration is 00160's number: its Down refuses while a panel row or an exception exists, and the
 	// business-day writers' tests commit them -- the walks set them aside first (aiLaterMigrations).
-	businessDayMigration = 145
+	businessDayMigration = 160
 )
 
-// businessDaySetAsideSQL lifts 00145's Down refusal inside a walk's transaction: every panel row and every exception
+// businessDaySetAsideSQL lifts 00160's Down refusal inside a walk's transaction: every panel row and every exception
 // (an exception is always a panel row). The tables are append-only for every role (tappa_forbid_mutation), so the row
 // triggers are set aside for the statements; the rollback brings the rows back.
 const businessDaySetAsideSQL = `SET LOCAL session_replication_role = replica;
@@ -39,7 +39,7 @@ DELETE FROM public.employee_day_cutoff_exceptions;
 DELETE FROM public.day_cutoff_tier_history WHERE source <> 'backfill';
 SET LOCAL session_replication_role = origin;`
 
-// businessDayCoverageSQL is 00145's own coverage query, word for word: a business with no tier row, or a venue, a
+// businessDayCoverageSQL is 00160's own coverage query, word for word: a business with no tier row, or a venue, a
 // department or a person whose column is set with no starting row. The migration refuses unless it is 0.
 const businessDayCoverageSQL = `SELECT (SELECT count(*) FROM public.tenants AS t
              WHERE NOT EXISTS (SELECT 1 FROM public.day_cutoff_tier_history AS h
@@ -57,11 +57,11 @@ const businessDayCoverageSQL = `SELECT (SELECT count(*) FROM public.tenants AS t
                AND NOT EXISTS (SELECT 1 FROM public.employee_day_cutoff_history AS h
                                 WHERE h.tenant_id = e.tenant_id AND h.employee_id = e.id))`
 
-// businessDayDownTables are what 00145's Down locks, in one statement (sorted).
+// businessDayDownTables are what 00160's Down locks, in one statement (sorted).
 var businessDayDownTables = []string{"admin_users", "day_cutoff_tier_history", "departments", "employee_day_cutoff_exceptions",
 	"employee_day_cutoff_history", "employees", "locations", "tenants"}
 
-// businessDayFunctions are 00145's two trigger functions.
+// businessDayFunctions are 00160's two trigger functions.
 var businessDayFunctions = []string{"day_cutoff_names_the_actor", "day_cutoff_not_on_own_row"}
 
 // businessDayTables are the three, with tappa_app's reach on each (attnum order) and the indexes the migration
@@ -177,12 +177,12 @@ func bdhOwnRow(t *testing.T, err error, what string) {
 
 // ------------------------------------------------------------------ the schema --
 
-// TestBusinessDay00145_TheFiveAndTheReach: each of the three tables is born with CLAUDE.md §6's five -- tenant_id NOT
+// TestBusinessDay00160_TheFiveAndTheReach: each of the three tables is born with CLAUDE.md §6's five -- tenant_id NOT
 // NULL, ENABLE + FORCE, ONE policy whose USING and WITH CHECK both read the NULLIF context, every index led by
 // tenant_id (the migration's named ones are there) and tappa_app's narrow grant: it reads every column and inserts
 // exactly the migration's column lists -- never id, source or created_at -- and holds no UPDATE, DELETE, TRUNCATE,
 // TRIGGER or REFERENCES; PUBLIC and the other product roles reach nothing.
-func TestBusinessDay00145_TheFiveAndTheReach(t *testing.T) {
+func TestBusinessDay00160_TheFiveAndTheReach(t *testing.T) {
 	ctx, tx := opTx(t)
 	for _, tb := range businessDayTables {
 		reg := "public." + tb.name
@@ -260,11 +260,11 @@ func TestBusinessDay00145_TheFiveAndTheReach(t *testing.T) {
 	}
 }
 
-// TestBusinessDay00145_TheTriggersAndTheirFunctions: each table carries exactly the migration's triggers -- row
+// TestBusinessDay00160_TheTriggersAndTheirFunctions: each table carries exactly the migration's triggers -- row
 // UPDATE OR DELETE and statement TRUNCATE to tappa_forbid_mutation, an AFTER INSERT row trigger to the actor belt,
 // and on the person's two tables an AFTER INSERT row trigger to the own-row belt (the tier has none); the two belts
 // are INVOKER functions owned by tappa_owner, their search_path pinned, EXECUTE in the owner alone.
-func TestBusinessDay00145_TheTriggersAndTheirFunctions(t *testing.T) {
+func TestBusinessDay00160_TheTriggersAndTheirFunctions(t *testing.T) {
 	ctx, tx := opTx(t)
 	for _, tb := range businessDayTables {
 		var triggers string
@@ -299,12 +299,12 @@ func TestBusinessDay00145_TheTriggersAndTheirFunctions(t *testing.T) {
 	}
 }
 
-// TestBusinessDay00145_RLSTenantIsolation is the isolation test (CLAUDE.md §8), UNFILTERED (§6: a tenant_id filter
+// TestBusinessDay00160_RLSTenantIsolation is the isolation test (CLAUDE.md §8), UNFILTERED (§6: a tenant_id filter
 // in the probe would make 0 rows prove nothing): one row of each table is written for business A as the owner;
 // tappa_app in B's context counts 0 of each, in A's context counts A's row (the positive control), with no context
 // counts 0; and an insert naming B's tenant from A's context -- B's own admin marked as the actor, so the actor belt
 // would pass -- is refused by the policy's WITH CHECK.
-func TestBusinessDay00145_RLSTenantIsolation(t *testing.T) {
+func TestBusinessDay00160_RLSTenantIsolation(t *testing.T) {
 	ctx, tx := opTx(t)
 	a, b := bdhNewWorld(t, ctx, tx), bdhNewWorld(t, ctx, tx)
 	aiExec(t, ctx, tx, bdhPersonOwnedSQL, a.tenant, a.person, "2026-12-01", "06:00", "backfill", nil)
@@ -340,10 +340,10 @@ func TestBusinessDay00145_RLSTenantIsolation(t *testing.T) {
 	}
 }
 
-// TestBusinessDay00145_RowsAreAppendOnlyForEveryRole: tappa_app may neither UPDATE nor DELETE a row (42501, the grant);
+// TestBusinessDay00160_RowsAreAppendOnlyForEveryRole: tappa_app may neither UPDATE nor DELETE a row (42501, the grant);
 // the owner -- the role a deploy authenticates as -- is refused both by tappa_forbid_mutation (23001), and a TRUNCATE
 // too. The row is still there after every attempt.
-func TestBusinessDay00145_RowsAreAppendOnlyForEveryRole(t *testing.T) {
+func TestBusinessDay00160_RowsAreAppendOnlyForEveryRole(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := bdhNewWorld(t, ctx, tx)
 	aiExec(t, ctx, tx, bdhPersonOwnedSQL, w.tenant, w.person, "2026-12-01", "06:00", "panel", w.owner)
@@ -365,12 +365,12 @@ func TestBusinessDay00145_RowsAreAppendOnlyForEveryRole(t *testing.T) {
 
 // ------------------------------------------------------------------ the belts --
 
-// TestBusinessDay00145_APanelRowNamesTheTransactionsActor (choice 11, 00144's form): in the tappa_app session a row of
+// TestBusinessDay00160_APanelRowNamesTheTransactionsActor (choice 11, 00144's form): in the tappa_app session a row of
 // any of the three tables whose writer is not the transaction's marked actor -- no marker, or a colleague's -- is the
 // actor belt's 42501, and a marker that is not a uuid fails its cast (22P02); the marked writer passes. tappa_app
 // cannot name source, id or created_at (42501, the column grant). The owner's session writes unmarked (the seed and
 // the fixtures).
-func TestBusinessDay00145_APanelRowNamesTheTransactionsActor(t *testing.T) {
+func TestBusinessDay00160_APanelRowNamesTheTransactionsActor(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := bdhNewWorld(t, ctx, tx)
 	colleague := mlAdmin(t, ctx, tx, w.tenant, "manager", "active")
@@ -407,12 +407,12 @@ func TestBusinessDay00145_APanelRowNamesTheTransactionsActor(t *testing.T) {
 	}
 }
 
-// TestBusinessDay00145_ALinkedManagerWritesNoCutoffOfTheirOwnRow (choice 10, the DB layer -- the Go gate bypassed):
+// TestBusinessDay00160_ALinkedManagerWritesNoCutoffOfTheirOwnRow (choice 10, the DB layer -- the Go gate bypassed):
 // a manager login linked to the person, writing the person's history or exception as tappa_app with its own marker,
 // is the own-row belt's 42501 on day_cutoff_not_on_own_row, its message carrying the phrase the domain names
 // ErrOwnCardField by; the same manager writes another person's rows, and the tier of their own venue (the tier names
 // no person: no own-row belt); an OWNER linked to their own row writes it.
-func TestBusinessDay00145_ALinkedManagerWritesNoCutoffOfTheirOwnRow(t *testing.T) {
+func TestBusinessDay00160_ALinkedManagerWritesNoCutoffOfTheirOwnRow(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := bdhNewWorld(t, ctx, tx)
 	h := mlAdmin(t, ctx, tx, w.tenant, "manager", "active")
@@ -438,13 +438,13 @@ func TestBusinessDay00145_ALinkedManagerWritesNoCutoffOfTheirOwnRow(t *testing.T
 	mlPasses(t, mlExec(t, ctx, tx, w.tenant, mlActor(w.owner), bdhExceptionSQL, w.tenant, eo, "2026-12-07", "06:00", w.owner), "the owner's exception of their own row")
 }
 
-// TestBusinessDay00145_TheChecksAndTheKeys: a cutoff is a minute of the day below 24:00 ('05:00:30' and '24:00' are
+// TestBusinessDay00160_TheChecksAndTheKeys: a cutoff is a minute of the day below 24:00 ('05:00:30' and '24:00' are
 // 23514 on each table's *_is_a_minute_of_the_day); a day is finite ('infinity' on *_from_a_day / *_a_day); a panel
 // row names a writer and a backfill row none, both ways; the source is one of two; an exception always names its
 // writer (23502); the tier's level names its one key (each wrong shape) and the business level carries a value;
 // the keys are this business's (23503 on each named composite key); and a venue or a department a tier row names
 // cannot be deleted (ON DELETE RESTRICT, as the owner and as tappa_app) -- a department no row names is.
-func TestBusinessDay00145_TheChecksAndTheKeys(t *testing.T) {
+func TestBusinessDay00160_TheChecksAndTheKeys(t *testing.T) {
 	ctx, tx := opTx(t)
 	w, other := bdhNewWorld(t, ctx, tx), bdhNewWorld(t, ctx, tx)
 	check := func(sql, constraint, what string, args ...any) {
@@ -551,12 +551,12 @@ func TestBusinessDay00145_TheChecksAndTheKeys(t *testing.T) {
 
 // ------------------------------------------------------------------ the store --
 
-// TestBusinessDay00145_TheStoreRunsAsTappaApp: every statement of db/queries/businessday.sql runs through
+// TestBusinessDay00160_TheStoreRunsAsTappaApp: every statement of db/queries/businessday.sql runs through
 // store.New as tappa_app in the business's context -- a missing GRANT is visible only to a test that runs as
 // tappa_app (the card's "Eksik GRANT" trap): the three INSERTs (the writer marked), the person's lock, the three
 // panel reads, and the tap path's one narrowed read, which returns every kind it names (the business, the branch of
 // the person's unit, the person, the window's exception, the unit) and nothing of another business.
-func TestBusinessDay00145_TheStoreRunsAsTappaApp(t *testing.T) {
+func TestBusinessDay00160_TheStoreRunsAsTappaApp(t *testing.T) {
 	ctx, tx := opTx(t)
 	w, other := bdhNewWorld(t, ctx, tx), bdhNewWorld(t, ctx, tx)
 	for _, x := range []bdhWorld{w, other} {
@@ -662,9 +662,9 @@ func TestBusinessDay00145_TheStoreRunsAsTappaApp(t *testing.T) {
 
 // ---------------------------------------------------------------- the migration --
 
-// TestBusinessDay00145_OpensWithASecondsLockTimeout (the hot table rule): the Up and the Down open with lock_timeout --
+// TestBusinessDay00160_OpensWithASecondsLockTimeout (the hot table rule): the Up and the Down open with lock_timeout --
 // the Up's keys take SHARE ROW EXCLUSIVE on five parents, the Down's LOCK ACCESS EXCLUSIVE on them.
-func TestBusinessDay00145_OpensWithASecondsLockTimeout(t *testing.T) {
+func TestBusinessDay00160_OpensWithASecondsLockTimeout(t *testing.T) {
 	const want = "SET LOCAL lock_timeout = '1s';"
 	up, down := opMigrationSections(t, businessDayFile)
 	for name, section := range map[string]string{"Up": up, "Down": down} {
@@ -689,10 +689,10 @@ type bdhBackfilled struct {
 	writer               bool
 }
 
-// TestBusinessDay00145_TheBackfillAndTheDown is the card's migration criteria, in this test's transaction (rolled
+// TestBusinessDay00160_TheBackfillAndTheDown is the card's migration criteria, in this test's transaction (rolled
 // back), with the tables the Down locks taken first (lockForDowns):
 //
-//   - a panel row of any of the three tables (an exception is always one): the Down is 55000 naming 00145 and drops
+//   - a panel row of any of the three tables (an exception is always one): the Down is 55000 naming 00160 and drops
 //     nothing;
 //   - as tappa_app the Down is 42501 and drops nothing;
 //   - with the panel rows set aside the Down drops the three tables and both functions, taking no strong lock outside
@@ -703,14 +703,14 @@ type bdhBackfilled struct {
 //     York -- the same day workweek.DateIn gives); a venue, a department and a person whose column is set get one each,
 //     of that value, from the same day; one whose column is NULL gets none;
 //   - the coverage query is 0 after the Up -- over the whole database, not only the fixtures.
-func TestBusinessDay00145_TheBackfillAndTheDown(t *testing.T) {
+func TestBusinessDay00160_TheBackfillAndTheDown(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, businessDayFile)
 	got := downTables(down)
 	slices.Sort(got)
 	got = slices.Compact(got)
 	if !slices.Equal(got, businessDayDownTables) {
-		t.Fatalf("PREMISE: downTables found %v in 00145's Down, want %v", got, businessDayDownTables)
+		t.Fatalf("PREMISE: downTables found %v in 00160's Down, want %v", got, businessDayDownTables)
 	}
 	lockForDowns(t, ctx, tx, businessDayDownTables)
 	aiExec(t, ctx, tx, businessDaySetAsideSQL)
@@ -730,8 +730,8 @@ func TestBusinessDay00145_TheBackfillAndTheDown(t *testing.T) {
 			aiExec(t, ctx, sp, c.sql, w.tenant, w.person, w.owner, w.venue)
 			err := holdingNestedRun(t, ctx, sp, down)
 			var pg *pgconn.PgError
-			if !errors.As(err, &pg) || pg.Code != sqlstatePrerequisiteState || !strings.Contains(pg.Message, "migration 00145 Down") {
-				t.Errorf("the Down over %s answered %v, want 55000 naming 00145", c.what, err)
+			if !errors.As(err, &pg) || pg.Code != sqlstatePrerequisiteState || !strings.Contains(pg.Message, "migration 00160 Down") {
+				t.Errorf("the Down over %s answered %v, want 55000 naming 00160", c.what, err)
 			}
 			if n := opInt(t, ctx, sp, tables); n != 3 {
 				t.Errorf("the Down refused over %s left %d of the three tables, want 3", c.what, n)
@@ -750,12 +750,12 @@ func TestBusinessDay00145_TheBackfillAndTheDown(t *testing.T) {
 	})
 
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
-		opRunSection(t, ctx, sp, down, "00145 Down")
+		opRunSection(t, ctx, sp, down, "00160 Down")
 		if n := opInt(t, ctx, sp, tables); n != 0 {
-			t.Fatalf("after 00145's Down %d of the three tables are still there", n)
+			t.Fatalf("after 00160's Down %d of the three tables are still there", n)
 		}
 		if n := opInt(t, ctx, sp, `SELECT count(*) FROM pg_proc WHERE proname = ANY ($1)`, businessDayFunctions); n != 0 {
-			t.Fatalf("after 00145's Down %d of the two functions are still there", n)
+			t.Fatalf("after 00160's Down %d of the two functions are still there", n)
 		}
 		if extra := strongTableLocksOutside(t, ctx, sp, businessDayDownTables); len(extra) > 0 {
 			t.Errorf("the Down took a strong lock on %v, outside the tables it names", extra)
@@ -767,8 +767,8 @@ func TestBusinessDay00145_TheBackfillAndTheDown(t *testing.T) {
 			return err
 		})
 		var pg *pgconn.PgError
-		if !errors.As(err, &pg) || pg.Code != sqlstateInsufficientPrivi || !strings.Contains(pg.Message, "migration 00145 (M17-28): the running role") {
-			t.Fatalf("the Up as tappa_app answered %v, want 42501 naming 00145's runner guard", err)
+		if !errors.As(err, &pg) || pg.Code != sqlstateInsufficientPrivi || !strings.Contains(pg.Message, "migration 00160 (M17-28): the running role") {
+			t.Fatalf("the Up as tappa_app answered %v, want 42501 naming 00160's runner guard", err)
 		}
 
 		at := func(s string) time.Time {
@@ -813,7 +813,7 @@ func TestBusinessDay00145_TheBackfillAndTheDown(t *testing.T) {
 			                    VALUES ($1, $2, $3, 'M17-28 Walk', 'active', now(), $4::time)`, e.id, e.tenant, e.venue, e.cutoff)
 		}
 
-		opRunSection(t, ctx, sp, up, "00145 Up again")
+		opRunSection(t, ctx, sp, up, "00160 Up again")
 
 		read := func(sql string, args ...any) []bdhBackfilled {
 			t.Helper()

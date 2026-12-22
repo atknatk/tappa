@@ -474,7 +474,7 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Update: "name,kind,paid,deleted_by",
 		},
 	},
-	// 00145 (M17-28, ADR 0052 K2): the dated business day -- a person's cutoff history, their one-day exceptions and
+	// 00160 (M17-28, ADR 0052 K2): the dated business day -- a person's cutoff history, their one-day exceptions and
 	// the cascade's tier history, append-only for every role (tappa_forbid_mutation, row and TRUNCATE). tappa_app
 	// reads every column and inserts a row by naming its subject, its day, its value and its writer; id, source
 	// (DEFAULT 'panel': every row it writes is a panel row; the exceptions have no source) and created_at
@@ -939,7 +939,7 @@ var m11Functions = map[string]m11FunctionACL{
 	"annual_leave_entitlements_stamp_the_deletion()": {owner: "tappa_owner", execute: "tappa_owner"},
 	"annual_leave_entitlements_not_on_own_row()":     {owner: "tappa_owner", execute: "tappa_owner"},
 	"public_holidays_keep_their_day()":               {owner: "tappa_owner", execute: "tappa_owner"},
-	// 00145 (M17-28): the business day's belts -- SECURITY INVOKER trigger functions (the actor reads the marker and no
+	// 00160 (M17-28): the business day's belts -- SECURITY INVOKER trigger functions (the actor reads the marker and no
 	// table; the own-row belt reads the person's link and the writer's role as the writer), EXECUTE in their owner
 	// alone, bodies asserting TG_WHEN, TG_OP and TG_RELID.
 	"day_cutoff_names_the_actor()": {owner: "tappa_owner", execute: "tappa_owner"},

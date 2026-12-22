@@ -151,7 +151,7 @@ INSERT INTO leave_steps (id, tenant_id, record_id, step, created_by)
 VALUES ('c4a10000-0000-4000-8000-000000000095', 'c4a10000-0000-4000-8000-000000000001',
         'c4a10000-0000-4000-8000-000000000094', 'submitted', 'c4a10000-0000-4000-8000-000000000041');
 
--- The dated business day (00145, M17-28): the business's starting row the way the migration's backfill writes it
+-- The dated business day (00160, M17-28): the business's starting row the way the migration's backfill writes it
 -- (source 'backfill', no writer, tenants.day_cutoff from the day the business was created in its zone), and a panel
 -- row of the cook's own history and one exception, each naming the owner as its writer. As tappa_owner: the actor
 -- and the own-row belts bind the tappa_app session alone.

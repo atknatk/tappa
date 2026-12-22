@@ -1108,7 +1108,7 @@ policy_tautology() {
 # T27), 00127'nin on ucuncusu `employee_unit_assignments` (calisanin tarihli ev birimi —
 # M17-08), 00142'nin on dorduncu ile on besincisi `planned_shifts`, `shift_log` (birimin
 # vardiya plani ve gunlugu — M17-12), 00144'un on altincisi ile on yedincisi `leave_records`,
-# `leave_steps` (kisinin izni ve yasam dongusu — M17-20) ve 00145'in on sekizinci, on dokuzuncu
+# `leave_steps` (kisinin izni ve yasam dongusu — M17-20) ve 00160'in on sekizinci, on dokuzuncu
 # ve yirmincisi `employee_day_cutoff_history`, `employee_day_cutoff_exceptions`,
 # `day_cutoff_tier_history` (tarihli is gunu: kisinin gecmisi, tek gunluk istisnasi ve
 # kademenin gecmisi — M17-28). Bu liste,

@@ -6848,7 +6848,7 @@ kararıdır (CLAUDE.md §10).
       `origin/main` 00117'de, çakışma yok). M16 Faz H **00118–00121**'i ayırmış ve uygulamamıştır
       (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. M17 önce
       `main`'e girerse üretim 00144'te olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
-      karar verilir: Faz H önce ya da Faz H'nin dosyaları 00145+'ya yeniden numaralanır. Commit anında numara alacak M16-61 ve
+      karar verilir: Faz H önce ya da Faz H'nin dosyaları 00160+'ya yeniden numaralanır. Commit anında numara alacak M16-61 ve
       koşullu M16-56 da aynı ölçümü yapar.
 - [ ] **Birleşik dalda CI yeşil.** M17-06 birleştikten sonra `ci` koşusu `make check` ve `make audit` ile yeşil olmalı. M17-11
       kartının *"Kapanış"* bloğundaki yer tutucular o koşunun çıktısıyla doldurulur.
@@ -6936,7 +6936,7 @@ eski bir sürüm koşulursa iki tablo geri verilir ve 00144'ün DO bloğu elle y
 *"not on this branch"* / *"needs a permanent exception"* cümleleri bu tarihten önce yazıldı ve eskidir; uygulanmış migration
 değiştirilmez, güncel durum bu paragraftır.
 
-## M17-28 — tarihli iş günü (00145)
+## M17-28 — tarihli iş günü (00160)
 
 > Yazıldı 2026-12-22 (M17-28). Q100 açıkken dalda; birleştirme Q100'ün cevabını bekler. İddialar migration okunarak kuruldu; üretimde
 > ölçülmedi.
@@ -6945,7 +6945,7 @@ değiştirilmez, güncel durum bu paragraftır.
 iki tetikleyici fonksiyonu (`day_cutoff_names_the_actor`, `day_cutoff_not_on_own_row`) ve yetkileri geri okuyan bir öz denetim.
 Geri doldurma her işletmeye (`tenants.day_cutoff`) ve `day_cutoff`'u dolu her şubeye, departmana ve kişiye, işletmenin oluşturulduğu
 günden (işletme diliminde) bir `backfill` satırı yazar; NULL satır yazmaz. Son blok kapsama sorgusu 0 değilse **reddeder**; NOTICE
-*"migration 00145 (M17-28): N starting business-day row(s) written"* yazılan satır sayısıdır.
+*"migration 00160 (M17-28): N starting business-day row(s) written"* yazılan satır sayısıdır.
 
 **Okuma değişir.** Dokunuş, tap ekranının tahmini ve talep iş gününü artık bu tablolardan çözer (istisna › kişi geçmişi › departman ›
 şube › işletme › 05:00); şube ve departman kişinin **o günkü birim atamasıdır** (`employee_unit_assignments`), profil değil — ADR 0053
@@ -6955,7 +6955,7 @@ aynı işlemde sütunu bugünkü değere eşitler.
 **Kilitler.** Bileşik anahtarlar commit'e dek `tenants`, `employees`, `locations`, `departments` ve `admin_users` üzerinde SHARE ROW
 EXCLUSIVE alır (00144'ün emsali): dokunuşun `FOR KEY SHARE`'i beklemez, bu tabloların yazarları dosyanın süresince bekler. İlk ifade
 `lock_timeout = '1s'`. Sıcak tabloya indeks eklenmez; dokunuşun yeni okuması `employee_unit_assignments`'ta 00127'nin
-`(tenant_id, employee_id, effective_from)` indeksini kullanır. `TRUNCATE tenants CASCADE`'in kapanışı 00145'ten sonra 63 ilişkidir
+`(tenant_id, employee_id, effective_from)` indeksini kullanır. `TRUNCATE tenants CASCADE`'in kapanışı 00160'ten sonra 63 ilişkidir
 (`tenantsClosureRelations`, sınır 66).
 
 **Rollout penceresi (adlandırılmış bedel).** Migration rollout'tan önce koşar; pencerede **eski** pod'un iş günü yazması (ayar ekranı)
@@ -7012,7 +7012,7 @@ Faz B ona bir madde eklemez.
 (`m16-55-business-deletion` 00121'e kadar, diğer Faz H dalları 00120'ye kadar). M17'nin her dalı 00144'te biter; hiçbir dal
 00144'ü aşmaz ve çakışan numara yoktur. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
 biner (00122 > 00121). **M17 önce girerse** Faz H'nin 00118–00121'i M17'nin son dosyasından sonraya yeniden numaralanır (bugün
-00145'ten başlar; sonraki migration'lar eklendikçe kayar). Numara birleştirme anında yeniden ölçülür.
+00160'ten başlar; sonraki migration'lar eklendikçe kayar). Numara birleştirme anında yeniden ölçülür.
 
 ## Yedek ve geri yükleme
 

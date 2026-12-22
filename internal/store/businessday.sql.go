@@ -103,7 +103,7 @@ type InsertEmployeeDayCutoffHistoryRow struct {
 	CreatedAt time.Time
 }
 
-// A person's value from @effective_from (NULL = back to the cascade). source and created_at are the database's; 00145's
+// A person's value from @effective_from (NULL = back to the cascade). source and created_at are the database's; 00160's
 // belts check the writer is the transaction's actor and not the person's own linked manager login.
 func (q *Queries) InsertEmployeeDayCutoffHistory(ctx context.Context, arg InsertEmployeeDayCutoffHistoryParams) (InsertEmployeeDayCutoffHistoryRow, error) {
 	row := q.db.QueryRow(ctx, insertEmployeeDayCutoffHistory,
@@ -181,7 +181,7 @@ type ListBusinessDayRowsRow struct {
 	ID            uuid.UUID
 }
 
-// businessday.sql -- the DATED business day (M17-28; ADR 0052 K2; migration 00145): a person's history and
+// businessday.sql -- the DATED business day (M17-28; ADR 0052 K2; migration 00160): a person's history and
 // exceptions, the cascade's tier histories, and the one narrowed read the tap path and the panel resolve from.
 //
 // THE RESOLVER IS GO'S (internal/domain/businessday): exception › person history › department › branch › business ›
@@ -204,7 +204,7 @@ type ListBusinessDayRowsRow struct {
 //
 // The first branch fixes the column types (sqlc reads them there): its key columns and its cutoff are nullable.
 //
-// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00145 lead
+// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
 // with it.
 func (q *Queries) ListBusinessDayRows(ctx context.Context, arg ListBusinessDayRowsParams) ([]ListBusinessDayRowsRow, error) {
 	rows, err := q.db.Query(ctx, listBusinessDayRows,

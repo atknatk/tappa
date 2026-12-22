@@ -934,7 +934,7 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			down = leaveSetAsideSQL + "\n" + down
 		}
 		if n == businessDayMigration {
-			// M17-28: 00145's Down refuses while a panel row or an exception exists, and the business-day writers'
+			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
 			// tests commit them -- set aside the same way.
 			down = businessDaySetAsideSQL + "\n" + down
 		}

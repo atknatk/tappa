@@ -1,4 +1,4 @@
--- 00145 -- M17-28 (ADR 0052 K2; docs/plan/m17-ik.md M17-28): the business day's cutoff becomes DATED -- a person's
+-- 00160 -- M17-28 (ADR 0052 K2; docs/plan/m17-ik.md M17-28): the business day's cutoff becomes DATED -- a person's
 -- history ("from this day on") and their one-day exceptions, and the cascade's three tiers (business, branch,
 -- department) each with a history of their own -- in three append-only tables, with the starting row of every level
 -- that carries a value today.
@@ -70,7 +70,7 @@ DO $$
 BEGIN
     IF pg_catalog.to_regclass('public.employee_unit_assignments') IS NULL
        OR pg_catalog.to_regprocedure('public.tappa_forbid_mutation()') IS NULL THEN
-        RAISE EXCEPTION 'migration 00145 (M17-28) follows 00127: employee_unit_assignments or tappa_forbid_mutation is not there. Migrate in order. Nothing was changed.'
+        RAISE EXCEPTION 'migration 00160 (M17-28) follows 00127: employee_unit_assignments or tappa_forbid_mutation is not there. Migrate in order. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
     IF pg_catalog.to_regclass('public.employee_day_cutoff_history') IS NOT NULL
@@ -78,20 +78,20 @@ BEGIN
        OR pg_catalog.to_regclass('public.day_cutoff_tier_history') IS NOT NULL
        OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc
                    WHERE proname IN ('day_cutoff_names_the_actor', 'day_cutoff_not_on_own_row')) THEN
-        RAISE EXCEPTION 'migration 00145 (M17-28) creates the business-day history tables and their two trigger functions, and one of them is already there. Migrate in order. Nothing was changed.'
+        RAISE EXCEPTION 'migration 00160 (M17-28) creates the business-day history tables and their two trigger functions, and one of them is already there. Migrate in order. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
     -- The backfill reads four FORCE ROW LEVEL SECURITY tables: a runner that is neither superuser nor BYPASSRLS would see
     -- nothing, backfill nothing and pass the coverage query vacuously (00082's guard).
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                     WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
-        RAISE EXCEPTION 'migration 00145 (M17-28): the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY it would see no business and backfill nothing. Run the migrations as tappa_owner. Nothing was changed.'
+        RAISE EXCEPTION 'migration 00160 (M17-28): the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY it would see no business and backfill nothing. Run the migrations as tappa_owner. Nothing was changed.'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
     -- 00126's rule for every trigger that reads the actor: no role or database default may name it.
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_db_role_setting AS s, pg_catalog.unnest(s.setconfig) AS c(kv)
                 WHERE pg_catalog.lower(pg_catalog.split_part(c.kv, '=', 1)) IN ('tappa.admin_actor', 'tappa.admin_actor_source')) THEN
-        RAISE EXCEPTION 'migration 00145 (M17-28): a role or database default (ALTER ROLE / ALTER DATABASE ... SET) names the actor marker or its source; every session would carry a standing actor. Reset it, then migrate again. Nothing was changed.'
+        RAISE EXCEPTION 'migration 00160 (M17-28): a role or database default (ALTER ROLE / ALTER DATABASE ... SET) names the actor marker or its source; every session would carry a standing actor. Reset it, then migrate again. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 END
@@ -421,7 +421,7 @@ BEGIN
                               OR pg_catalog.has_table_privilege(r.oid, v_table::pg_catalog.regclass, 'DELETE')
                               OR pg_catalog.has_table_privilege(r.oid, v_table::pg_catalog.regclass, 'TRUNCATE')
                               OR pg_catalog.has_table_privilege(r.oid, v_table::pg_catalog.regclass, 'TRIGGER'))) THEN
-            RAISE EXCEPTION 'migration 00145 (M17-28): tappa_app must not update, delete, truncate, trigger or reference %, or write its id, source or created_at; PUBLIC, tappa_resolver, tappa_identitydefiner, tappa_holdingdefiner and tappa_feedwriter may hold no privilege on it -- also through a role membership. Fix it by hand, then migrate again. Nothing was changed.', v_table
+            RAISE EXCEPTION 'migration 00160 (M17-28): tappa_app must not update, delete, truncate, trigger or reference %, or write its id, source or created_at; PUBLIC, tappa_resolver, tappa_identitydefiner, tappa_holdingdefiner and tappa_feedwriter may hold no privilege on it -- also through a role membership. Fix it by hand, then migrate again. Nothing was changed.', v_table
                 USING ERRCODE = 'object_not_in_prerequisite_state';
         END IF;
     END LOOP;
@@ -443,13 +443,13 @@ BEGIN
                                 WHERE h.tenant_id = e.tenant_id AND h.employee_id = e.id))
       INTO v_missing;
     IF v_missing <> 0 THEN
-        RAISE EXCEPTION 'migration 00145 (M17-28): % business-day level(s) carry a cutoff and no starting row after the backfill. Nothing was changed.', v_missing
+        RAISE EXCEPTION 'migration 00160 (M17-28): % business-day level(s) carry a cutoff and no starting row after the backfill. Nothing was changed.', v_missing
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 
     SELECT (SELECT count(*) FROM public.day_cutoff_tier_history) + (SELECT count(*) FROM public.employee_day_cutoff_history)
       INTO v_rows;
-    RAISE NOTICE 'migration 00145 (M17-28): % starting business-day row(s) written', v_rows;
+    RAISE NOTICE 'migration 00160 (M17-28): % starting business-day row(s) written', v_rows;
 END
 $$;
 -- +goose StatementEnd
@@ -471,13 +471,13 @@ DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                     WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
-        RAISE EXCEPTION 'migration 00145 Down: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY it would see no business-day row and drop them unseen. Run the migrations as tappa_owner. Nothing was changed.'
+        RAISE EXCEPTION 'migration 00160 Down: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY it would see no business-day row and drop them unseen. Run the migrations as tappa_owner. Nothing was changed.'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
     IF EXISTS (SELECT 1 FROM public.employee_day_cutoff_history WHERE source <> 'backfill')
        OR EXISTS (SELECT 1 FROM public.employee_day_cutoff_exceptions)
        OR EXISTS (SELECT 1 FROM public.day_cutoff_tier_history WHERE source <> 'backfill') THEN
-        RAISE EXCEPTION 'migration 00145 Down: the business-day history holds a row written from the panel (a dated change or an exception); dropping it would lose it. Nothing was changed.'
+        RAISE EXCEPTION 'migration 00160 Down: the business-day history holds a row written from the panel (a dated change or an exception); dropping it would lose it. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 END

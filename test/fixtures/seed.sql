@@ -632,7 +632,7 @@ WHERE e.tenant_id IN ('10000000-0000-4000-8000-000000000001', '20000000-0000-400
                    WHERE a.tenant_id = e.tenant_id AND a.employee_id = e.id);
 
 -- -------------------------------------------------------- the dated business day
--- M17-28 (migration 00145): the tap reads the business day from dated rows, never from the 00064 columns, and the
+-- M17-28 (migration 00160): the tap reads the business day from dated rows, never from the 00064 columns, and the
 -- migration's backfill wrote the STARTING row of every level that carried a value when it ran. This file runs AFTER
 -- the migrations, so its two businesses get the same starting rows, written the same way: source 'backfill' (no
 -- writer), today's column value -- KF 05:00, KM 23:00 (the guarded UPDATE above) -- and, of the venues, departments and

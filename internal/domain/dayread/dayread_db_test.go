@@ -1,6 +1,6 @@
 package dayread
 
-// dayread_db_test.go -- the DATED business day's one read (M17-28; ADR 0052 K2; migration 00145) against REAL Postgres,
+// dayread_db_test.go -- the DATED business day's one read (M17-28; ADR 0052 K2; migration 00160) against REAL Postgres,
 // as tappa_app (db.WithTenant): the narrowed statement loses nothing the resolver would choose, the seed's people resolve
 // to what the old coalesce said, the move week is the named deviation (choice 4, Q100 (a)), and Cutoff's four shapes.
 //
@@ -353,8 +353,8 @@ var drSeedPeople = []struct{ tenant, person uuid.UUID }{
 // seed kişilerinin son 8 haftalık dokunuşlarının çözülmüş kesimi aynı"): for every seed person and every day of the
 // last 8 weeks (the business's zone), the tap's window read (Tap's span around the day) resolves the day to the same
 // value as the whole span's read, AND that value is GetEmployeeForTap's effective_day_cutoff -- the coalesce the tap
-// read before 00145 (the seed has no move, so choice 4's deviation does not arise; the seed's starting rows are
-// seed.sql's 00145 block).
+// read before 00160 (the seed has no move, so choice 4's deviation does not arise; the seed's starting rows are
+// seed.sql's 00160 block).
 func TestDayReadDB_TheSeedPeopleResolveAsTheOldCoalesce(t *testing.T) {
 	data := drData(t)
 	ctx := context.Background()
@@ -537,7 +537,7 @@ func (drErrRow) Scan(...any) error { return errDrRead }
 //   - The switch off (unset, or later than the server's now): nil, and NOTHING is read (the gate first).
 //   - An unloadable or empty zone: the gate's cutoff with no value and no Days -- which the engine reads as "no business
 //     day" (tap.BusinessDayStart is not ok) -- and nothing is read.
-//   - A person with no dated row at all (a business born after 00145 that never changed its cutoff; no unit): the
+//   - A person with no dated row at all (a business born after 00160 that never changed its cutoff; no unit): the
 //     system default 05:00, Days nil (the constant algorithm).
 //   - A person whose window holds one exception: Days set and Cutoff the asked day's value; the exception moves its
 //     own day's start only -- the day after, and the night before it, are the cascade's 05:00; a window that misses the

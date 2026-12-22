@@ -457,7 +457,7 @@ type SetCutoffCommand struct {
 	// A PERSON's cutoff is a protected card field (M17-05's list): the write names Actor as its
 	// transaction's actor first, and 00132's belt refuses it for the person's own linked manager login.
 	// It must be TenantID's and ActorID's, or the write is ErrNoCardActor: since M17-28 every level writes a
-	// dated row (00145) whose actor belt reads the marker.
+	// dated row (00160) whose actor belt reads the marker.
 	Actor           CardActor
 	Level           CutoffLevel
 	SubjectID       uuid.UUID
@@ -1311,7 +1311,7 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 		// 🔴 EVERY LEVEL NAMES ITS ACTOR FIRST. A person's cutoff is a protected card field (M17-49; the M17-05
 		// hand-off note): 00132's belt reads the transaction's actor and refuses a write with none (fail-closed)
 		// or one by the person's own linked manager login. Since M17-28 every level also writes a dated row,
-		// and 00145's actor belt refuses a panel row that does not name the transaction's actor.
+		// and 00160's actor belt refuses a panel row that does not name the transaction's actor.
 		if err := c.Actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
 		}
@@ -1329,7 +1329,7 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 			return err
 		}
 		// THE OWN ROW (ADR 0037 §4; M17-28 choice 10's Go layer): a manager linked to the person does not change
-		// the person's own value; an owner does, stamped self_decided. 00132's and 00145's belts are the second.
+		// the person's own value; an owner does, stamped self_decided. 00132's and 00160's belts are the second.
 		var own ownCard
 		if c.Level == CutoffPerson {
 			if own, err = readOwnCard(ctx, tx, q, c.Actor, c.SubjectID); err != nil {

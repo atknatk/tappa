@@ -518,7 +518,7 @@ fi
 # (employee_unit_assignments, every employee's dated home unit -- M17-08), 00142 a
 # fourteenth and a fifteenth (planned_shifts and shift_log, a unit's shift plan and its
 # log -- M17-12), 00144 a sixteenth and a seventeenth (leave_records and leave_steps,
-# a person's leave and its lifecycle -- M17-20) and 00145 an eighteenth, a nineteenth and
+# a person's leave and its lifecycle -- M17-20) and 00160 an eighteenth, a nineteenth and
 # a twentieth (employee_day_cutoff_history, employee_day_cutoff_exceptions and
 # day_cutoff_tier_history, the dated business day -- M17-28); a restore
 # that lost them would pass every check above. The list below is not free text:
@@ -638,9 +638,9 @@ fi
 #     tenant_plan_history, false at goose 98; 00127's thirteenth, employee_unit_assignments, false at
 #     goose 127 -- its migration's own last block refuses otherwise; 00142's fourteenth and fifteenth,
 #     planned_shifts and shift_log, 00144's sixteenth and seventeenth, leave_records and leave_steps,
-#     and 00145's eighteenth to twentieth, employee_day_cutoff_history, employee_day_cutoff_exceptions
+#     and 00160's eighteenth to twentieth, employee_day_cutoff_history, employee_day_cutoff_exceptions
 #     and day_cutoff_tier_history, column-listed SELECT and INSERT alone -- the catalog test pins it;
-#     00145's own last block refuses otherwise).
+#     00160's own last block refuses otherwise).
 # Missing tables and columns (an older dump) match nothing rather than raise: to_regclass and
 # pg_attribute, not a cast.
 # =================================================================================

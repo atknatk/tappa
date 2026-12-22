@@ -6431,7 +6431,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    Faz B ve C'nin dördü içinde.
 > 8. **Migration numarası:** Faz C yalnız 00144'ü kullanır; `origin/main` 00117'de, çakışma yok; birleşme tabanından bu yana yalnız
 >    eklemeler (uygulanmış migration değişmedi). M16 Faz H'nin 00118–00121'i `deploy/README.md`'nin maddesidir: Faz H'nin dosyaları
->    gerekirse 00145+'ya (madde güncellendi).
+>    gerekirse 00160+'ya (madde güncellendi).
 > 9. **Geri alma:** `TestLeave00144_TheDown` (satırsız temiz, satırlı 55000, `tappa_app` 42501, Up yeniden). Yalnız `leave_steps` satırı
 >    olan vaka yok, çünkü o satır `leave_records` olmadan var olamaz (FK).
 > 10. **Şablon CHECK'i:** `shift_template_slots_off_code_is_a_rest_label` (00144), `TestLeave00144_ATemplateKeepsTheRestLabelsAlone`.
@@ -6490,7 +6490,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > Q64 → M17-33.
 >
 > **Migration.** Faz D'nin migration'ları M17-28 (iş günü tabloları + sıcak tablo dosyaları), M17-29 (iptal tablosu) ve M17-31 (kilit
-> olayları ve görüntü + yazma yollarının kilit kemerleri) kartlarındadır; adaylar **`00145`'ten** başlar. Ölçüm (2026-12-22): bütün yerel
+> olayları ve görüntü + yazma yollarının kilit kemerleri) kartlarındadır; adaylar **`00160`'ten** başlar. Ölçüm (2026-12-22): bütün yerel
 > ve uzak dallarda son dosya `00144`. M17-03'ün sıra kısıtı aynen geçerlidir; M16 Faz H M17'nin son dosyasından sonraya yeniden
 > numaralanır. Numara her kart açılırken yeniden ölçülür; kartlar numara vermez.
 >
@@ -7048,7 +7048,7 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
     `tappa_app` oturumunu bağlar (seed ve Faz D/E fikstürleri sahip olarak yazar; R5d). Append-only her rolü bağlar.
 
 **Kapsam.**
-- Migration'lar (aday **00145…**, kart açılırken bütün dallarda ölçülür; karar FD-18):
+- Migration'lar (aday **00160…**, kart açılırken bütün dallarda ölçülür; karar FD-18). **Kart düzeltmesi (2026-12-22, koordinatör):** migration **00160** (`00160_date_the_business_day.sql`, tek dosya). İlk yazım 00145'ti; M17-28 Q100'ü beklediği için M17-29 (00147) ve M17-31 (00148+) ondan önce birleşir, numara aralıklı bir boşluğa alındı. Numara birleştirme anında bütün dallarda yeniden ölçülür.
   - üç tablo (§6 beşlisi, append-only, kemerler, `REVOKE ALL … FROM tappa_app` + `GRANT SELECT` ve sütun listeli `INSERT`; UPDATE yok),
     `SET LOCAL lock_timeout` ile (FK ebeveynleri `tenants`, `employees`, `locations`, `departments`, `admin_users` — `employees` sıcak
     tablodur; 00144'ün adlandırılmış bedeli (2) emsali);

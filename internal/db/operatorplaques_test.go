@@ -267,7 +267,7 @@ var opAtVersionSkips = map[int]string{
 	144: "the six leave tables, their belts and the template's rest-label check (M17-20) -- no operator object; its " +
 		"Down takes ACCESS EXCLUSIVE on the six, shift_template_slots, shift_log, employees, locations, departments, " +
 		"admin_users and tenants and refuses while a leave table holds a row",
-	145: "the business day's three dated tables, their append-only triggers and their two belts (M17-28) -- no operator " +
+	160: "the business day's three dated tables, their append-only triggers and their two belts (M17-28) -- no operator " +
 		"object; its Down takes ACCESS EXCLUSIVE on the three, employees, locations, departments, admin_users and " +
 		"tenants (the DROPs' keys) and refuses while a panel row or an exception exists -- rows the business-day " +
 		"writers' tests commit",

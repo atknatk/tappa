@@ -64,7 +64,7 @@ func newCutoffFixture(t *testing.T, from *time.Time) *cutoffFixture {
 	f := &cutoffFixture{t: t, data: data, cutoffs: c, tenant: uuid.New(), actor: uuid.New()}
 	f.exec(`INSERT INTO tenants (id, name, vat_number, business_type, structure)
 	        VALUES ($1, 'Cutoff Test Ltd', $2, 'restaurant', 'multi')`, f.tenant, "VAT-"+f.tenant.String())
-	// THE ACTOR IS A REAL OWNER ROW (M17-28): since 00145 every level's Set writes a dated row whose created_by is a
+	// THE ACTOR IS A REAL OWNER ROW (M17-28): since 00160 every level's Set writes a dated row whose created_by is a
 	// composite key to admin_users in the same business, and names the transaction's actor -- an id with no row is
 	// refused by the foreign key. As the owner (ownerTenantTx; it skips without DATABASE_MIGRATE_URL, which the
 	// fixture's people need anyway for their dated unit).

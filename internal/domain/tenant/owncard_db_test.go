@@ -130,7 +130,7 @@ func TestOwnCardDB_TheCardWritersAreBeltedForTheLinkedManager(t *testing.T) {
 // call Actor.Mark): a person-level cutoff write needs a verified actor of the command's business -- none, or one
 // of another business, is ErrNoCardActor and writes nothing -- and the linked manager's own cutoff is refused,
 // named ErrOwnCardField, with nothing written. Since M17-28 (choice 10) Set's own Go gate refuses it before any
-// write, so 00132's and 00145's belts are the second layer Set no longer reaches (their direct-statement tests
+// write, so 00132's and 00160's belts are the second layer Set no longer reaches (their direct-statement tests
 // are internal/db's). CONTROLS: the owner's write of it passes; and since M17-28 every level writes a dated row
 // naming its actor, so a venue's cutoff with no actor is ErrNoCardActor too and the owner's passes.
 func TestOwnCardDB_APersonsCutoffIsMarkedAndBelted(t *testing.T) {

@@ -1,6 +1,6 @@
 package fixtures
 
-// businessday.go -- the DATED business day for the DB suite (M17-28; migration 00145; ADR 0052 K2).
+// businessday.go -- the DATED business day for the DB suite (M17-28; migration 00160; ADR 0052 K2).
 //
 // SINCE M17-28 THE TAP READS NO CUTOFF COLUMN. The person's business day is resolved from the dated rows --
 // employee_day_cutoff_history, employee_day_cutoff_exceptions, day_cutoff_tier_history -- and the branch and the
@@ -11,7 +11,7 @@ package fixtures
 // role's URL. A fixture opens no connection: internal/db's two constructors are the module's only openers
 // (TestProductCode_ExecModeWireAndConnectWire type-checks this package too). What they write:
 //
-//   - the rows are 'backfill' rows (no writer): 00145's and 00127's actor belts bind the tappa_app session alone, and
+//   - the rows are 'backfill' rows (no writer): 00160's and 00127's actor belts bind the tappa_app session alone, and
 //     the actor marker is internal/adminauth's to write (redline R5d) -- a fixture does not mark one;
 //   - they start far in the past (FixtureDayFrom, and its Monday for a unit), so a test on a fixed week is covered;
 //     a second call for the same subject is a newer row on the same start, and the resolver's tie-break (the newest

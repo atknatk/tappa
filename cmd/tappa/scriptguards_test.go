@@ -448,7 +448,7 @@ func TestPgRestoreVerify_KeepsTheTruncateGuardPredicates(t *testing.T) {
 	}
 
 	// THE TWENTY TABLES ARE THE ONES MIGRATIONS 00021, 00026, 00046, 00048, 00068, 00097, 00127, 00142, 00144 AND
-	// 00145 GUARD. A list that shrank would make the script's PASS sentence ("all 20 tables") false while it still
+	// 00160 GUARD. A list that shrank would make the script's PASS sentence ("all 20 tables") false while it still
 	// printed. ⚠️ strings.Contains cannot tell "audit_log" from "operator_audit_log";
 	// TestAppendOnlyTablesAreNamedByBothScripts parses the list exactly and derives it
 	// from db/migrations.

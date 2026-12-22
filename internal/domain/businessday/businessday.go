@@ -27,7 +27,7 @@ import (
 )
 
 // SystemDefault is the cascade's last resort (ADR 0032 §A.2's 05:00): the business tier always has a starting row
-// (00145's backfill; tenants.day_cutoff is NOT NULL), so it is reached only for a business born after 00145 whose cutoff
+// (00160's backfill; tenants.day_cutoff is NOT NULL), so it is reached only for a business born after 00160 whose cutoff
 // was never changed -- and that business was born at 05:00 (00064's DEFAULT), so the two agree.
 const SystemDefault = 5 * time.Hour
 

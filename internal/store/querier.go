@@ -3798,7 +3798,7 @@ type Querier interface {
 	InsertDayCutoffTierHistory(ctx context.Context, arg InsertDayCutoffTierHistoryParams) (InsertDayCutoffTierHistoryRow, error)
 	// One day's exception (NULL = the exception withdrawn: a tombstone).
 	InsertEmployeeDayCutoffException(ctx context.Context, arg InsertEmployeeDayCutoffExceptionParams) (InsertEmployeeDayCutoffExceptionRow, error)
-	// A person's value from @effective_from (NULL = back to the cascade). source and created_at are the database's; 00145's
+	// A person's value from @effective_from (NULL = back to the cascade). source and created_at are the database's; 00160's
 	// belts check the writer is the transaction's actor and not the person's own linked manager login.
 	InsertEmployeeDayCutoffHistory(ctx context.Context, arg InsertEmployeeDayCutoffHistoryParams) (InsertEmployeeDayCutoffHistoryRow, error)
 	InsertEmployeePayPeriod(ctx context.Context, arg InsertEmployeePayPeriodParams) (uuid.UUID, error)
@@ -4599,7 +4599,7 @@ type Querier interface {
 	// backwards. The tenant name is joined for the reason GetBillingPeriod states: the
 	// figures are frozen, the addressee is current.
 	ListBillingPeriods(ctx context.Context, arg ListBillingPeriodsParams) ([]ListBillingPeriodsRow, error)
-	// businessday.sql -- the DATED business day (M17-28; ADR 0052 K2; migration 00145): a person's history and
+	// businessday.sql -- the DATED business day (M17-28; ADR 0052 K2; migration 00160): a person's history and
 	// exceptions, the cascade's tier histories, and the one narrowed read the tap path and the panel resolve from.
 	//
 	// THE RESOLVER IS GO'S (internal/domain/businessday): exception › person history › department › branch › business ›
@@ -4622,7 +4622,7 @@ type Querier interface {
 	//
 	// The first branch fixes the column types (sqlc reads them there): its key columns and its cutoff are nullable.
 	//
-	// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00145 lead
+	// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
 	// with it.
 	ListBusinessDayRows(ctx context.Context, arg ListBusinessDayRowsParams) ([]ListBusinessDayRowsRow, error)
 	// Checkouts in the window with no open check-in for them to close -- the person's previous

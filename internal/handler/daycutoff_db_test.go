@@ -63,7 +63,7 @@ func newDayDBFixture(t *testing.T, role string) *dayDBFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A REAL ADMIN ROW AND A REAL SESSION (M17-28): since 00145 every level's write is a dated row whose writer is an
+	// A REAL ADMIN ROW AND A REAL SESSION (M17-28): since 00160 every level's write is a dated row whose writer is an
 	// admin_users row of the business and the transaction's actor, so Set needs the verified session's Actor for the
 	// business and the branch as it did for a person -- and only adminauth.Verify makes one (redline R5d). The fixture
 	// signs its row in once through the real Manager and hands the panel's double that verified session. Its role is

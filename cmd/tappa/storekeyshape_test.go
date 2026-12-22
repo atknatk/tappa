@@ -828,7 +828,7 @@ var storeSurface = map[string]string{
 	// uuids and strings -- no []byte, no key, no model type -- and none calls a definer.
 	"GetLeavePerson":    "(context.Context, GetLeavePersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) (GetLeavePersonRow{Status string; EmploymentType *string}, error)",
 	"SearchCoverPeople": "(context.Context, SearchCoverPeopleParams{TenantID uuid.UUID; Exclude []uuid.UUID; Pattern string}) ([]SearchCoverPeopleRow{ID uuid.UUID; FullName string; EmployeeCode *string; DepartmentName *string}, error)",
-	// M17-28 (2026-12-22, migration 00145): the dated business day (db/queries/businessday.sql) -- the tap path's one
+	// M17-28 (2026-12-22, migration 00160): the dated business day (db/queries/businessday.sql) -- the tap path's one
 	// narrowed read, the person's history and day's exceptions, a tier's history, the three appends and the writers'
 	// person lock. Harmless by this inventory's test: uuids, strings, dates, times and timestamps -- no []byte, no key,
 	// no model type -- and none calls a definer.
@@ -1432,7 +1432,7 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 40 -> 41 on 2026-12-21 (M17-24): db/queries/hrsettings.sql, head office's HR settings screen over
 	// public_holidays, leave_types, hr_settings and the pending count's leave_records and leave_steps; none calls a
 	// definer.
-	// 41 -> 42 on 2026-12-22 (M17-28, migration 00145): db/queries/businessday.sql, the dated business day over
+	// 41 -> 42 on 2026-12-22 (M17-28, migration 00160): db/queries/businessday.sql, the dated business day over
 	// employee_day_cutoff_history, employee_day_cutoff_exceptions, day_cutoff_tier_history, employee_unit_assignments
 	// and employees; none calls a definer.
 	if files != 42 {
@@ -1669,7 +1669,7 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 430 -> 441 on 2026-12-21 (M17-24): hrsettings.sql's eleven -- the public holidays' list, insert, seed, lock, edit
 	// and soft removal, the type row's and the settings row's lock and update, and the pending count by type; each over
 	// the caller's own business's rows; none calls a definer.
-	// 441 -> 449 on 2026-12-22 (M17-28, migration 00145): businessday.sql's eight -- the tap path's narrowed read, the
+	// 441 -> 449 on 2026-12-22 (M17-28, migration 00160): businessday.sql's eight -- the tap path's narrowed read, the
 	// person's history and day's exceptions, a tier's history, the three appends and the writers' person lock; each over
 	// the caller's own business's rows; none calls a definer.
 	if named != 449 {
@@ -1917,7 +1917,7 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// and its live reads (twelve methods, in storeSurface). No result carries bytes or a digest; none reads tags.
 	// 41 -> 42 (2026-12-21, M17-24): db/queries/hrsettings.sql adds hrsettings.sql.go -- head office's HR settings
 	// screen (eleven methods, in storeSurface). No result carries bytes or a digest; none reads tags.
-	// 42 -> 43 (2026-12-22, M17-28, migration 00145): db/queries/businessday.sql adds businessday.sql.go -- the dated
+	// 42 -> 43 (2026-12-22, M17-28, migration 00160): db/queries/businessday.sql adds businessday.sql.go -- the dated
 	// business day's narrowed read, histories, appends and person lock (eight methods, in storeSurface). No result
 	// carries bytes or a digest; none reads tags.
 	if len(out) != 43 {

@@ -80,7 +80,7 @@ import (
 // ============================================================================
 
 // truncateTargets are the append-only tables -- 00021's six, 00068's two, 00097's one, 00127's one, 00142's two,
-// 00144's two and 00145's three -- and the statement that empties each. Six of them are written with CASCADE because a FK child would
+// 00144's two and 00160's three -- and the statement that empties each. Six of them are written with CASCADE because a FK child would
 // otherwise refuse the statement before any trigger could fire (transaction_reviews under
 // transactions; transactions under policy_versions; punch_claim_decisions under punch_claims; shift_log under
 // planned_shifts; leave_records and leave_steps under shift_log (00144); leave_steps under leave_records --
@@ -114,7 +114,7 @@ var truncateTargets = []struct {
 	// 00144 (M17-20): a person's leave and its lifecycle. The steps name a record, hence CASCADE on the record.
 	{"leave_records", "TRUNCATE leave_records CASCADE"},
 	{"leave_steps", "TRUNCATE leave_steps"},
-	// 00145 (M17-28): the dated business day -- a person's cutoff history, their one-day exceptions and the cascade's
+	// 00160 (M17-28): the dated business day -- a person's cutoff history, their one-day exceptions and the cascade's
 	// tier history. No table references them.
 	{"employee_day_cutoff_history", "TRUNCATE employee_day_cutoff_history"},
 	{"employee_day_cutoff_exceptions", "TRUNCATE employee_day_cutoff_exceptions"},
@@ -162,21 +162,21 @@ const (
 // and shift_log: about 60 relations, still under 66 -- the constant stays. The next phase's tables will cross it;
 // the gate below says so by name.
 //
-// M17-28 (00145, 2026-12-22) adds three tenant tables keyed to tenants, employees, locations, departments and
+// M17-28 (00160, 2026-12-22) adds three tenant tables keyed to tenants, employees, locations, departments and
 // admin_users: 63 relations, 63 x 15ms = 945ms, still under 66 -- the constant stays. M17-29 takes it to 64; the
 // first card to cross 66 is M17-31 (67), and deriving the constant from the count is that card's scope
 // (docs/plan/m17-ik.md M17-28, m17-devir.md §5).
 const probeLockTimeout = 15 * time.Millisecond
 
 // m1720ClosureBound is the closure the latest card that added tenant tables measured itself against -- M17-20
-// (00144) set it at 60, M17-28 (00145) moves it to 63 -- and the deadlock-detector gate
+// (00144) set it at 60, M17-28 (00160) moves it to 63 -- and the deadlock-detector gate
 // (TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector) fails above it, naming the count, so the next
 // tenant table that crosses it moves it on purpose (or derives probeLockTimeout) instead of trusting an estimate.
 const m1720ClosureBound = 63
 
 // tenantsClosureRelations is the closure as measured, written down (the third eye's round 2: a bound alone hides the
 // number). A migration that adds a table keyed to the closure updates it -- the gate's message names the new count.
-// 60 at 00144; 00145's three tables, each keyed to tenants and referenced by nothing, make it 63.
+// 60 at 00144; 00160's three tables, each keyed to tenants and referenced by nothing, make it 63.
 const tenantsClosureRelations = 63
 
 // probeAttempts is the retry budget, and it is dated rather than derived because
@@ -626,7 +626,7 @@ func TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector(t *testing.T) 
 	}
 
 	// The latest card's own bound (M17-20's "probeLockTimeout" item, moved by M17-28): 00144 took the closure to 60
-	// relations, 00145 to 63. t.Logf is not printed without -v, so the measurement is this bound: above it the next card
+	// relations, 00160 to 63. t.Logf is not printed without -v, so the measurement is this bound: above it the next card
 	// moves it on purpose or applies m17-devir.md §5's backlog item (derive the constant from the count) instead of
 	// carrying the estimate on.
 	if relations > m1720ClosureBound {
