@@ -389,6 +389,13 @@ func (a *AdminAuth) workDayManualDialog(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	if ask.q.Mode == workhours.DayPerson {
+		// The card's day adds nothing (M17-36 choice 12): the mode refuses before any read, so the answer does not
+		// depend on what the person's unit list holds, and every person-mode dialog read is the card's one 404.
+		a.log.Info("panel manual dialog refused", "class", "person", "status", http.StatusNotFound)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
+		return
+	}
 	d, ok := a.workDayRead(w, r, ask)
 	if !ok {
 		return
@@ -433,6 +440,13 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	ask, ok := a.workDayGate(w, r, r.PostForm)
 	if !ok {
+		return
+	}
+	if ask.q.Mode == workhours.DayPerson {
+		// The card's day adds nothing (M17-36 choice 12): the mode refuses before any read, so the answer does not
+		// depend on what the person's unit list holds, and every person-mode post -- readable or not, Save or Accept -- is the card's one 404.
+		a.log.Info("panel manual dialog refused", "class", "person", "status", http.StatusNotFound)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	}
 	d, ok := a.workDayRead(w, r, ask)

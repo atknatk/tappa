@@ -341,35 +341,55 @@ func newPersonDayWorldWriting(t *testing.T, role string, scope permission.Scope,
 	return pd
 }
 
-// TestWorkDayPerson_TheWritesAnswerTheCardsOne404 (security lens LOW, f00e4e78): past the card's gate, M17-30's
-// dialog and decision answer a person-mode refusal with the card's 404 -- the bytes an unknown or out-of-view person
-// gets -- never the unit's: the dialog's GET and a readable POST naming a real venue (no venue is offered in the
-// person mode, M17-36 choice 12: the card adds nothing, so the POST writes no record) and a decision on a record the
-// modal does not list as pending.
+// TestWorkDayPerson_TheWritesAnswerTheCardsOne404 (security lens LOW, f00e4e78; third eye B1, aa196de0 and dcabadfc):
+// past the card's gate, M17-30's dialog and decision answer a person-mode refusal with the card's 404 -- byte for byte
+// the answer an unknown or out-of-view person gets -- never the unit's page and never the dialog. The card's day adds
+// nothing (M17-36 choice 12), so the mode itself refuses the dialog's GET and every POST before any read: a readable
+// Save naming a real venue, an unreadable one, one with no venue and the suggestion's Accept; no Preview is asked and no
+// record is written. A decision on a record the modal does not list as pending is the same 404.
 func TestWorkDayPerson_TheWritesAnswerTheCardsOne404(t *testing.T) {
 	d := wdDay()
 	d.Mode, d.Locked = workhours.DayPerson, false
 	w := newPersonDayWorldWriting(t, "owner", cardAllScope, d)
 	unknown := w.b.do(http.MethodGet, workDayPersonURL(uuid.MustParse("00000000-0000-4000-8000-0000000006ff"), pdDay), nil)
-	if unknown.Code != http.StatusNotFound {
+	if unknown.Code != http.StatusNotFound || !strings.Contains(unknown.Body.String(), problemCardUnknown.Title) {
 		t.Fatalf("PREMISE: an unknown person is %d, want the card's 404", unknown.Code)
 	}
-	person := url.Values{"employee": {cardPersonHome.String()}, "day": {pdDay.String()}, "mode": {"person"}}
-	dialog := w.b.do(http.MethodGet, workDayManualHref+"?"+person.Encode(), nil)
-	form := url.Values{"employee": {cardPersonHome.String()}, "day": {pdDay.String()}, "mode": {"person"},
-		"id": {uuid.MustParse("00000000-0000-4000-8000-0000000009aa").String()}, "outcome": {"approved"}}
-	decide := w.b.do(http.MethodPost, workDayDecideHref, form)
-	add := url.Values{"employee": {cardPersonHome.String()}, "day": {pdDay.String()}, "mode": {"person"},
-		"type": {"in"}, "time": {"10:00"}, "location": {gridVenue.String()}}
-	post := w.b.do(http.MethodPost, workDayManualHref, add)
-	for name, res := range map[string]*httptest.ResponseRecorder{"the dialog": dialog, "the dialog's post": post,
-		"an unlisted record's decision": decide} {
-		if res.Code != http.StatusNotFound || !strings.Contains(res.Body.String(), problemCardUnknown.Title) ||
-			strings.Contains(res.Body.String(), problemWorkHoursUnit.Title) {
-			t.Errorf("%s: %d, want the card's 404 (%q)", name, res.Code, problemCardUnknown.Title)
+	person := func(kv ...string) url.Values {
+		v := url.Values{"employee": {cardPersonHome.String()}, "day": {pdDay.String()}, "mode": {"person"}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			v.Set(kv[i], kv[i+1])
+		}
+		return v
+	}
+	venue := gridVenue.String()
+	reads := func() int { w.day.mu.Lock(); defer w.day.mu.Unlock(); return len(w.day.asked) }
+	before := reads()
+	answers := map[string]*httptest.ResponseRecorder{
+		"the dialog": w.b.do(http.MethodGet, workDayManualHref+"?"+person().Encode(), nil),
+		"a readable post": w.b.do(http.MethodPost, workDayManualHref,
+			person("type", "in", "time", "10:00", "location", venue)),
+		"an unreadable post": w.b.do(http.MethodPost, workDayManualHref,
+			person("type", "x", "time", "10:00", "location", venue)),
+		"a post with no venue": w.b.do(http.MethodPost, workDayManualHref, person("type", "in", "time", "10:00")),
+		"the suggestion's accept": w.b.do(http.MethodPost, workDayManualHref,
+			person("type", "in", "time", "10:00", "location", venue, "from", "suggestion")),
+	}
+	// The mode refuses before any read: the answer cannot lean on what the day or the unit list holds.
+	if n := reads() - before; n != 0 {
+		t.Errorf("the person mode's dialog read the day %d times before refusing, want none", n)
+	}
+	answers["an unlisted record's decision"] = w.b.do(http.MethodPost, workDayDecideHref,
+		person("id", "00000000-0000-4000-8000-0000000009aa", "outcome", "approved"))
+	for name, res := range answers {
+		if res.Code != http.StatusNotFound || res.Body.String() != unknown.Body.String() {
+			t.Errorf("%s: %d, want the card's 404 byte for byte (%q)", name, res.Code, problemCardUnknown.Title)
 		}
 	}
+	if n := w.manual.previewed(); n != 0 {
+		t.Errorf("the person mode asked Preview %d times, want none", n)
+	}
 	if n := w.manual.recorded(); n != 0 {
-		t.Errorf("the person mode's post wrote %d manual records, want none", n)
+		t.Errorf("the person mode's posts wrote %d manual records, want none", n)
 	}
 }

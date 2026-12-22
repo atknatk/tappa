@@ -8492,6 +8492,10 @@ kartında aynı rakamlarla göstermek.
    görünümüyle kapılar (birim yok); görünüm dışı kişi ve var olmayan kişi aynı 404; kişinin bütün alanlarındaki punch'lar listelenir,
    şube okuyucusu için kapsam dışı lokasyonun punch'ları liste yerine cümleyle (Q99 (b)); yazma denetimleri her satırda o satırın kendi
    kapsam ve kilit kuralıyla.
+   Listelenen bekleyen bir kayda `person` kipinde onay/ret **bilinçli olarak** açıktır: karar satırın kendisine aittir, kapsamı o
+   satırın kendi kuralıyla denetlenir (adlandırılmış not: kilit bugün modalın okuduğu ev biriminin haftasından gelir, satır başına
+   kilitten katıdır). Kipin kapattığı yalnız ekleme yoludur (seçim 12): diyaloğun GET'i ve her POST'u (Save ya da önerinin Accept'i,
+   okunur ya da okunmaz) hiçbir okumadan önce kartın 404'ünü alır (`TestWorkDayPerson_TheWritesAnswerTheCardsOne404`).
 10. **İlerleme** kaynakta sabit 480 dk = %100'dür; Tappa'da kişinin `standard_hours_per_day`'i (M17-05) payda olur, sıfır ya da yoksa
     ilerleme çizilmez (sabit 8 sa kontratsız kişiyi yanlış gösterirdi — adlandırılmış sapma). Görsel %100'de kesilir.
 11. **Kart tablosunun görünümü.** Kart rotası yalnız görünümdeki kişiye açılır (`internal/handler/employeecard.go:51`,
