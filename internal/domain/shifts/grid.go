@@ -126,6 +126,9 @@ type DayLabel struct {
 	Class      shiftplan.MarkClass
 	// Annual reports that the label is the annual leave type (shiftplan.Mark.Annual).
 	Annual bool
+	// Pending reports that the record still waits for a decision (the Work Hours badge's ⏳, M17-34); the Shifts page
+	// does not read it.
+	Pending bool
 }
 
 // Labels is the consumer side of M17-23's label read (CLAUDE.md §7: the interface is the consumer's). Until M17-23

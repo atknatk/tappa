@@ -1154,3 +1154,28 @@ Anahtarı açık işletmede (`TAPPA_PARITY_TENANTS`, Q73 (b)) saat hesabı zinci
 - **Faz C'nin çapası** (talep kartı) M17-33'ündür; bu kart ona dokunmaz.
 - Zincir sorguları da iptal edilmiş kaydı aynı anti-join'le dışlar (M17-32 seçim 4): parity'den zincire dönen işletmede iptal edilen
   punch saate geri gelmez. Anahtarı kapalı işletme iptal yazamaz; sonuç değişmez.
+
+## M17-33 notu (2026-12-22): Faz C'nin çapası parity'de
+
+Anahtarı açık işletmede talep kartının (Faz C) koşulu yön zinciri değil **parity günüdür** (`internal/domain/claim/paritychain.go`); anahtar
+kapalıyken bütün Faz C aynen kalır. Soru dört girişte (`Offer`, `Open`, `Submit`, `evaluate`) `parityFor` ile bir kez sorulur ve tek okuma
+(`readParity`, kişi kilidi altında, talebin işleminde — Q101 (a)) ile cevaplanır; parity yarısı zincirin kurallarını çağırmaz (AST taraması
+`TestParityKey_TheClaimAsksInTheFourEntryPoints`).
+- **Çapa (Q64 (a)):** (i) tek sayılı günün açık punch'ı `in` kaydedildiyse çıkış talebi; (ii) tek tutulan punch'lı gün `out` kaydedildiyse
+  giriş talebi; (iii) üç ve daha çok punch'lı tek sayılı günün sonu `out`'sa ve çift gün talep almaz. Küme sayılan + bekleyen punch'tır,
+  reddedilen `flag` dışarıdadır (Q107 (b)). Donmuş günü olmayan kayıt (manuel, M15 öncesi) kart almaz — Ü-Y2 kalır (Q103 (a)).
+- **K4** okuma anındaki iş gününde sayılır (Q102 (a)); gösterim sayısı, metin ve tek düğme değişmez (CLAUDE.md §9).
+- **Pencere (§C.3):** çıkış talebinde [çapa + tekrar penceresi (5 dk), dahil; iş gününün sonu, hariç ∧ şimdi, dahil]; giriş talebinde
+  [iş gününün başı, dahil; çapa − 5 dk, dahil]. Gönderimde ve kararda `Closes` motoru yeniden koşar (Q104 (a)): onayın yazacağı satır
+  günü çift yapmıyorsa an pencere dışıdır (400).
+- **Açık gün bugünse** yalnız çıkış talebi beklemeye alınır (Q108 (b)); sıra değişmez — giriş talebi çıkış talebinden önce, sonra en yeni
+  (Q105 (a)); odağın komşuları zincirden okunur (Q106 (a)).
+- **Karar anındaki yol** (seçim 6): talep zincirde açılıp işletme anahtar listesine girdiyse (ya da tersi) soru karar anındaki yola sorulur;
+  çapa artık talep almıyorsa onay `ErrResolved`'dır ve hiçbir satır yazmaz, ret her zaman karar verir.
+- **Kilit (M17-31), adlandırılmış dikiş:** talep kararının kilitli haftada reddi M17-31'indir (`m17-31-work`: `Recorder.WithinWeeks` ve
+  `claimWeekOpen`, `Decide`'ın işleminde kapsam ve karar verenden sonra). Bu kart kilide dokunmaz; `decide.go`'da yalnız `evaluate`'i iki
+  yola ayırır. İki değişiklik dosyanın ayrı yerlerindedir; birleşmede bu dal M17-31'in üstüne yeniden taban alır (kart *Liste düzeltmesi*
+  7) ve haftanın kümesi (`claimWeeks`, çapanın okuma anındaki iş günü) parity yolunda da aynıdır.
+
+Q101–Q108 cevaplandı (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle; önerilerin hepsi). Q64 (a) cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur); hiçbir işletmenin
+anahtarı Q64'ün kullanıcı teyidinden önce açılmaz (M17-37'nin `main` kapısı).

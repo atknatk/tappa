@@ -56,6 +56,7 @@ const (
 	IconDevelopers = "developers"
 	IconShifts     = "shifts"
 	IconHR         = "hr"
+	IconWorkHours  = "work-hours"
 	IconMore       = "more"
 )
 
@@ -249,6 +250,9 @@ templ NavIcon(name, class string) {
 				<rect x="3.5" y="5" width="17" height="15" rx="1.5"></rect>
 				<path d="M3.5 10h17M8 3v4M16 3v4"></path>
 				<circle cx="15.5" cy="15" r="2"></circle>
+			case IconWorkHours:
+				<circle cx="12" cy="12" r="8.5"></circle>
+				<path d="M12 7.5V12l3 2"></path>
 			case IconRoll:
 				<path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21z"></path>
 				<path d="M9 8h6M9 12h6"></path>

@@ -622,7 +622,13 @@ func businessDayHint(level tenant.CutoffLevel, business time.Duration) string {
 }
 
 func businessDayOutcome(r *http.Request) *components.DayCutoffOutcome {
-	switch oneOfWords(strings.TrimSpace(r.URL.Query().Get(businessDayParam)), businessDayWords...) {
+	return businessDayOutcomeOf(oneOfWords(strings.TrimSpace(r.URL.Query().Get(businessDayParam)), businessDayWords...))
+}
+
+// businessDayOutcomeOf is one closed word's notice -- the block's sentences, which the day modal's "Day starts at"
+// presses say too (M17-35): one copy of each sentence.
+func businessDayOutcomeOf(word string) *components.DayCutoffOutcome {
+	switch word {
 	case "saved":
 		return &components.DayCutoffOutcome{Tone: components.ToneOK, Heading: "Saved",
 			Text: "The business day setting below is what is now on file."}

@@ -275,3 +275,76 @@ func (s *Service) PeopleLeave(ctx context.Context, actor Actor, people []uuid.UU
 	}
 	return out, nil
 }
+
+// Rejected is one rejected record of a day, as the day modal's read-only line draws it (M17-35 choice 7, Q95 (a)).
+type Rejected struct {
+	ID            uuid.UUID
+	Code          leaverules.Code
+	From, Through workweek.Date
+	RejectedAt    time.Time
+	// Reason is the rejection's reason when ReasonShown, "" otherwise. 🔴 It is a manager's free text about a named
+	// person: never logged, never in an error, never in audit detail (CLAUDE.md §7).
+	Reason      string
+	ReasonShown bool
+}
+
+// reasonShown is Q95 (a)'s rule: a rejection's reason is the record's writer's -- the birth's or the submitted step's
+// -- and head office's (the owner included). A record out of the reader's view is not drawn at all, so this is asked
+// only of a record in view.
+func reasonShown(who permission.Actor, reader, createdBy uuid.UUID, submittedBy *uuid.UUID) bool {
+	return permission.HeadOffice(who) || reader == createdBy || (submittedBy != nil && reader == *submittedBy)
+}
+
+// RejectedLeave is the day modal's rejected reader: the person's rejected records over r that are in the actor's view
+// (ActLeaveRead over all their days -- the one definition), in rejection order, each with its reason only for the
+// reader reasonShown names. Out-of-view records are absent, not hidden. RefusalFor is untouched: this is a record's
+// history, not a gate's sentence.
+func (s *Service) RejectedLeave(ctx context.Context, actor Actor, employeeID uuid.UUID, r workweek.Range) ([]Rejected, error) {
+	tenantID, actorID, err := actorIDs(actor)
+	if err != nil {
+		return nil, err
+	}
+	if employeeID == uuid.Nil || !r.From.Valid() || !r.Through.Valid() || r.Through.Before(r.From) {
+		return nil, ErrInvalid
+	}
+	var out []Rejected
+	err = s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		out = nil
+		q := s.queries(tx)
+		who, err := adminauth.ReadActor(ctx, tx, tenantID, actorID)
+		if err != nil {
+			return fmt.Errorf("leave: read the acting account: %w", adminauth.ScopeUnavailable(err))
+		}
+		units, err := personUnits(ctx, q, tenantID, employeeID)
+		if err != nil {
+			return err
+		}
+		rows, err := q.ListPersonRejectedLeave(ctx, store.ListPersonRejectedLeaveParams{
+			TenantID: tenantID, EmployeeID: employeeID, FromDay: pgDay(r.From), ThroughDay: pgDay(r.Through),
+		})
+		if err != nil {
+			return fmt.Errorf("leave: read the person's rejected leave: %w", err)
+		}
+		for _, g := range rows {
+			rec := Rejected{
+				ID: g.ID, Code: leaverules.Code(g.TypeCode), From: dateOf(g.StartDate), Through: dateOf(g.EndDate),
+				RejectedAt: g.RejectedAt,
+			}
+			if !s.inView(who, permission.ActLeaveRead, units, rec.From, rec.Through) {
+				continue
+			}
+			if reasonShown(who, actorID, g.CreatedBy, g.SubmittedBy) && g.RejectionReason != nil {
+				rec.Reason, rec.ReasonShown = *g.RejectionReason, true
+			}
+			out = append(out, rec)
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, adminauth.ErrScopeUnavailable) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("leave: read rejected leave: %w", err)
+	}
+	return out, nil
+}

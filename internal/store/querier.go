@@ -4007,6 +4007,23 @@ type Querier interface {
 	// department is not a venue). created_at is not named: the database's clock (00068's decision trigger
 	// holds the row to being written no earlier than the claim).
 	InsertManualTransactionAtAnchor(ctx context.Context, arg InsertManualTransactionAtAnchorParams) (InsertManualTransactionAtAnchorRow, error)
+	// THE DAY MODAL'S MANUAL RECORD, FILED AT THE VENUE THE MANAGER CHOSE (M17-30 choice 3; PAGES §B.9).
+	// InsertManualTransaction's statement and its narrowing -- verdict 'ok' or 'flag' from one boolean, channel
+	// 'manual', practice false, queued the flag, no evidence column named, trust a parameter, entered_by required --
+	// word for word, with ONE difference: location_id is the PARAMETER, for everybody, not the profile's.
+	//
+	// 🔴 WHY A POSTED VENUE IS NOT "THE MANAGER'S GUESS" HERE. InsertManualTransaction keeps the profile venue so a
+	// form cannot mis-file somebody; the modal's dialog is where a manager files the shift a person covered at another
+	// branch, the record §5 wants at the TAPPED venue. The venue is still resolved by the database, never trusted: the
+	// join reads it inside THIS tenant and ACTIVE (an unknown, a foreign or an archived venue is ZERO ROWS, never a
+	// foreign write; the composite FK (location_id, tenant_id) is the braces), and internal/domain/manual holds a
+	// branch manager to the venues in their scope before the statement runs (writerInScope; ErrVenue, the same answer
+	// as a venue that does not exist).
+	//
+	// department_id IS THE EMPLOYEE'S, the pair the tap path writes for a tap at another branch
+	// (internal/domain/checkin: f.departmentID = emp.DepartmentID, whatever plaque was tapped): a department is not a
+	// venue (InsertManualSiteTransaction's sentence), so the two paths never file one shift two ways.
+	InsertManualTransactionAtVenue(ctx context.Context, arg InsertManualTransactionAtVenueParams) (InsertManualTransactionAtVenueRow, error)
 	// oauth.sql -- the OAuth 2.0 "Connected apps" statements (issue #37 phase 1; ADR 0047 §4.5, §5.2,
 	// §5.3, §6, §8.1, §11.3, §12; migrations 00104-00106).
 	//
@@ -4416,6 +4433,12 @@ type Querier interface {
 	// The creator's role rides along for one reason (T189): internal/apikey's mark of a creator who
 	// cannot sign in is the members page's rule, and that rule asks about active OWNER rows alone.
 	ListAPIKeys(ctx context.Context, tenantID uuid.UUID) ([]ListAPIKeysRow, error)
+	// THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
+	// list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
+	// pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in
+	// the list would be an option that always refuses (the dead-button trap). This read answers which of the listed ids
+	// are this business's active venues; the handler drops the rest. Ids only: no name, no address, no evidence column.
+	ListActiveVenuesAmong(ctx context.Context, arg ListActiveVenuesAmongParams) ([]uuid.UUID, error)
 	// The owner's list: newest first, at most 50, spent and cancelled ones included (the owner sees
 	// what was sent and what became of it).
 	ListAdminInvites(ctx context.Context, tenantID uuid.UUID) ([]ListAdminInvitesRow, error)
@@ -5693,13 +5716,6 @@ type Querier interface {
 	// every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 	// its cap to say "more").
 	ListPendingPunchClaims(ctx context.Context, arg ListPendingPunchClaimsParams) ([]ListPendingPunchClaimsRow, error)
-	// Each named person's day cutoff -- the wall-clock time their business day starts -- for the parity path's bucketing
-	// (ADR 0052 K2, M17-32 choice 5). It is GetEmployeeForTap's effective_day_cutoff, the same coalesce (person,
-	// department, PROFILE branch, business) and the same joins, so a read buckets a punch by the cutoff the tap path judged
-	// its direction by. M17-28's dated tiers replace the expression, not the caller (internal/domain/ledger's cutoffOf).
-	// tenants.day_cutoff is NOT NULL, so a person of the business always has one; a person not returned has none and their
-	// punches are Unbucketed (never a guessed day).
-	ListPeopleDayCutoffs(ctx context.Context, arg ListPeopleDayCutoffsParams) ([]ListPeopleDayCutoffsRow, error)
 	// The employment window of the asked people (M17-09): the home staff is the dated unit intersected with it.
 	ListPeopleEmployment(ctx context.Context, arg ListPeopleEmploymentParams) ([]ListPeopleEmploymentRow, error)
 	// ---------------------------------------------------------------- the leave screens (M17-25) --
@@ -5709,6 +5725,13 @@ type Querier interface {
 	// No unit filter: the caller keeps a record only when it is in the reader's view (view.go), and draws no other type.
 	// The four step flags derive the state (never born_status alone).
 	ListPersonAnnualHistory(ctx context.Context, arg ListPersonAnnualHistoryParams) ([]ListPersonAnnualHistoryRow, error)
+	// THE DAY MODAL'S REJECTED LINE (M17-35 choice 7, Q95 (a)): one person's REJECTED records overlapping
+	// [@from_day, @through_day] (both inclusive), each with its rejection -- the step's reason, writer and moment -- and the
+	// record's two writers: the birth's (created_by) and the submitted step's (NULL when it was born pending). Not live by
+	// definition, so no liveness anti-join (leaveRecordReaders); no unit filter and no LIMIT: the caller keeps a record only
+	// when it is in the reader's view (view.go's RejectedLeave) and decides there whether the reader is shown the reason.
+	// One rejected and one submitted step at most (00144's unique key on (tenant_id, record_id, step)).
+	ListPersonRejectedLeave(ctx context.Context, arg ListPersonRejectedLeaveParams) ([]ListPersonRejectedLeaveRow, error)
 	// EVERY row of ONE person's unit history, unfiltered by day (M17-22; M17-20's "bir kaydın görünümü", second round D1,
 	// fourth round O2): a leave record's view resolves the home unit of each Monday of the record in memory, from this one
 	// read. No as_of predicate, on purpose: a record whose days all precede the person's first row would read an empty set
@@ -6521,6 +6544,11 @@ type Querier interface {
 	// delivery carries); nothing of the endpoint's address is read. A settled row past the retention is
 	// not shown (THE RETENTION above).
 	ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeliveriesParams) ([]ListWebhookDeliveriesRow, error)
+	// workhours.sql -- the Work Hours grid's reads (M17-34; internal/domain/workhours grid.go). Every statement names
+	// @tenant_id beside RLS (section 4.5); none writes, none calls a definer.
+	// A lock's snapshot of days: the unit's and the elsewhere minutes of each person's day, the figures a locked week draws
+	// (ADR 0053 §2.2).
+	ListWeekLockDays(ctx context.Context, arg ListWeekLockDaysParams) ([]ListWeekLockDaysRow, error)
 	// A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them).
 	ListWeekLockPeople(ctx context.Context, arg ListWeekLockPeopleParams) ([]ListWeekLockPeopleRow, error)
 	// The REPORTS section's read (M6-07 phase A): the raw material worked hours are
@@ -7487,6 +7515,8 @@ type Querier interface {
 	// audit.sql's ConfirmRecentRemoval does) -- now() is evaluated once per statement, so `at > <constant>` stays the index condition
 	// under the generic plan. TestWebhookPing_CountsTheLastHourOnly dates slots 59 and 61 minutes back.
 	ReadWebhookBucket(ctx context.Context, arg ReadWebhookBucketParams) (ReadWebhookBucketRow, error)
+	// The name of the panel login that locked a week (the band's "Locked by"): the business's own admin row.
+	ReadWorkHoursLockActor(ctx context.Context, arg ReadWorkHoursLockActorParams) (string, error)
 	// A new address for THIS endpoint; its key is unchanged.
 	ReaddressWebhookEndpoint(ctx context.Context, arg ReaddressWebhookEndpointParams) (int64, error)
 	// Did this person already ask, in the last @window_seconds (the repeat rule's window)? Read under

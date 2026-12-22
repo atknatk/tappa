@@ -686,6 +686,52 @@ WHERE a.tenant_id = @tenant_id
   AND a.location_id IS NOT NULL
 RETURNING id, occurred_at, created_at, type, verdict, channel, trust, practice, queued;
 
+-- name: InsertManualTransactionAtVenue :one
+-- THE DAY MODAL'S MANUAL RECORD, FILED AT THE VENUE THE MANAGER CHOSE (M17-30 choice 3; PAGES §B.9).
+-- InsertManualTransaction's statement and its narrowing -- verdict 'ok' or 'flag' from one boolean, channel
+-- 'manual', practice false, queued the flag, no evidence column named, trust a parameter, entered_by required --
+-- word for word, with ONE difference: location_id is the PARAMETER, for everybody, not the profile's.
+--
+-- 🔴 WHY A POSTED VENUE IS NOT "THE MANAGER'S GUESS" HERE. InsertManualTransaction keeps the profile venue so a
+-- form cannot mis-file somebody; the modal's dialog is where a manager files the shift a person covered at another
+-- branch, the record §5 wants at the TAPPED venue. The venue is still resolved by the database, never trusted: the
+-- join reads it inside THIS tenant and ACTIVE (an unknown, a foreign or an archived venue is ZERO ROWS, never a
+-- foreign write; the composite FK (location_id, tenant_id) is the braces), and internal/domain/manual holds a
+-- branch manager to the venues in their scope before the statement runs (writerInScope; ErrVenue, the same answer
+-- as a venue that does not exist).
+--
+-- department_id IS THE EMPLOYEE'S, the pair the tap path writes for a tap at another branch
+-- (internal/domain/checkin: f.departmentID = emp.DepartmentID, whatever plaque was tapped): a department is not a
+-- venue (InsertManualSiteTransaction's sentence), so the two paths never file one shift two ways.
+INSERT INTO transactions (
+    tenant_id, employee_id, location_id, department_id, type, occurred_at,
+    trust, verdict, note, channel, entered_by, practice, queued
+)
+SELECT @tenant_id, e.id, l.id, e.department_id, @type::text,
+       @occurred_at, @trust::smallint, CASE WHEN @pending::boolean THEN 'flag' ELSE 'ok' END,
+       sqlc.narg('note')::text, 'manual', @entered_by::uuid, false, @pending::boolean
+FROM employees e
+JOIN locations l
+  ON l.tenant_id = @tenant_id
+ AND l.id = sqlc.arg('location_id')::uuid
+ AND l.active
+WHERE e.tenant_id = @tenant_id
+  AND e.id = sqlc.arg('employee_id')::uuid
+RETURNING id, occurred_at, created_at, type, verdict, channel, trust, practice, queued;
+
+-- name: ListActiveVenuesAmong :many
+-- THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
+-- list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
+-- pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in
+-- the list would be an option that always refuses (the dead-button trap). This read answers which of the listed ids
+-- are this business's active venues; the handler drops the rest. Ids only: no name, no address, no evidence column.
+SELECT id
+FROM locations
+WHERE tenant_id = @tenant_id
+  AND active
+  AND id = ANY(@ids::uuid[])
+ORDER BY id;
+
 -- name: ListPanelTransactions :many
 -- The PANEL's read of the day (M6-03). One page of the immutable record, newest
 -- first, filtered by the six things a manager asks about: a day, a location, a

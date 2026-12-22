@@ -60,6 +60,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/signup"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/void"
+	"github.com/atknatk/tappa/internal/domain/workhours/grid"
 	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/encode"
@@ -419,6 +420,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// M17-33: the claim's anchor follows the same switch as the hours (ADR 0053 §2.6).
+	claims.UseParity(cfg.Parity.On)
 	tap, err := handler.NewTap(verifier, directory, sessions, checkins, claims, activation, trail, cfg, slog.Default())
 	if err != nil {
 		return err
@@ -998,6 +1001,28 @@ func run() error {
 	panelOptions = append(panelOptions, handler.ShiftGrid(shiftPlan), handler.ShiftBulk(shiftPlan), handler.PanelColumns(panelPrefs), handler.HRDivisor(leaveWrites))
 	// M17-17: the Shifts page's editor and cover search (shifts) and its day types (leave's one gate and counter reader).
 	panelOptions = append(panelOptions, handler.ShiftEditor(shiftPlan), handler.ShiftLeave(leaveWrites))
+	// THE WORK HOURS PAGE (M17-34, ADR 0052/0053): the grid's reader over the single path (leave's labels, the Q70 bit)
+	// is also the week lock's Freezer -- the snapshot is the figures the page draws. The page and the lock exist only
+	// for a business on the parity release switch (FD-1), asked through the ledger reader's one key.
+	workHoursGrid, err := grid.New(data, leaveWrites, slog.Default())
+	if err != nil {
+		return err
+	}
+	weekLocks, err := worklock.New(data, trail, records.UsesParity, workHoursGrid, slog.Default())
+	if err != nil {
+		return err
+	}
+	// The pre-lock list's leave counts are the leave domain's (M17-31 choice 13).
+	weekLocks.CountLeave(leaveWrites)
+	weekLocks.CountDays(workHoursGrid)
+	// M17-35: the day modal reads through the same grid reader (one path: the modal's figures are the row's), its leave
+	// section through leave's quick reader and its bins through the void's own gate (Voidable).
+	panelOptions = append(panelOptions, handler.WorkHours(handler.WorkHoursDeps{
+		Grid: workHoursGrid, Units: shiftPlan, Lock: weekLocks, On: records.UsesParity, Invalid: grid.ErrInvalid,
+		Export: workHoursGrid, Person: workHoursGrid, TooMany: grid.ErrTooMany,
+		Day: workHoursGrid, Leave: leaveWrites, Voidable: punchVoids, UnknownPerson: grid.ErrUnknownPerson,
+		Manual: entries, Reviews: reviewer,
+	}))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, slog.Default())

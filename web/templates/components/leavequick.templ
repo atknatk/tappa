@@ -10,11 +10,12 @@ const LeaveSentForApproval = "Sent to head office for approval."
 // day modal (M17-35); until then it has no screen. Every value is the server's: the buttons and badges are
 // leave.DayTypes (the editor's one gate and counter reader), every closed reason already through leave.RefusalFor.
 type LeaveQuickView struct {
-	MarkAction   string
-	CancelAction string
-	EmployeeID   string
-	Day          string
-	Buttons      []LeaveQuickButton
+	MarkAction    string
+	CancelAction  string
+	ConfirmAction string
+	EmployeeID    string
+	Day           string
+	Buttons       []LeaveQuickButton
 	// Reasons is the closed buttons' reasons on one line, in the gate's priority, joined by " · ".
 	Reasons string
 	// Active is the day's live record in the reader's view; nil for none.
@@ -23,6 +24,11 @@ type LeaveQuickView struct {
 	HalfPay string
 	// Note replaces the buttons' reasons when the day is not the reader's to mark.
 	Note string
+	// Help is the punched day's sentence under the buttons (M17-35 choice 6): why no leave can be marked, and what to do.
+	Help string
+	// Locked is the day modal's lock sentence, drawn as the reason of every control the payroll week's lock closes
+	// (M17-35 choice 6, 15); "" in an open week.
+	Locked string
 }
 
 // LeaveQuickButton is one of the six.
@@ -42,6 +48,12 @@ type LeaveQuickActive struct {
 	Code     string
 	Word     string
 	Pending  bool
+	// Planned is a roster label not yet confirmed: "Planned: {label}" with Confirm beside Remove (M17-35 choice 6).
+	Planned bool
+	// ConfirmOpen and RemoveOpen are leave.QuickLeave's answers (the lock's rule): a closed press is drawn disabled
+	// with the Locked sentence as its reason.
+	ConfirmOpen bool
+	RemoveOpen  bool
 }
 
 // leaveBadgeClass is a label's badge modifier: M17-16's counted pairs (CLAUDE.md §9, the hrLabel exception).
@@ -68,6 +80,9 @@ templ LeaveQuick(v LeaveQuickView) {
 		<h3 class="lbl">Leave</h3>
 		if v.Active != nil {
 			<div class="flex flex-wrap items-center gap-3" data-leave-active={ v.Active.Code }>
+				if v.Active.Planned && v.ConfirmAction != "" {
+					<span class="text-sm text-ink">Planned:</span>
+				}
 				<span class={ "shift-badge", leaveBadgeClass(v.Active.Code) }>
 					{ v.Active.Word }
 					if v.Active.Pending {
@@ -75,12 +90,38 @@ templ LeaveQuick(v LeaveQuickView) {
 						<span class="sr-only">{ " (waiting for head office)" }</span>
 					}
 				</span>
+				if v.Active.Planned && v.ConfirmAction != "" {
+					<form method="post" action={ templ.URL(Bound(ctx, v.ConfirmAction)) } hx-post={ Bound(ctx, v.ConfirmAction) } hx-target="find [data-leave-result]" hx-swap="innerHTML">
+						<input type="hidden" name="record" value={ v.Active.RecordID }/>
+						<button
+							type="submit"
+							class="btn btn--primary min-h-11 rounded-xl"
+							data-leave-confirm
+							disabled?={ !v.Active.ConfirmOpen }
+							if !v.Active.ConfirmOpen && v.Locked != "" {
+								aria-describedby="leave-quick-locked"
+							}
+						>Confirm</button>
+						<div data-leave-result aria-live="polite"></div>
+					</form>
+				}
 				<form method="post" action={ templ.URL(Bound(ctx, v.CancelAction)) } hx-post={ Bound(ctx, v.CancelAction) } hx-target="find [data-leave-result]" hx-swap="innerHTML">
 					<input type="hidden" name="record" value={ v.Active.RecordID }/>
-					<button type="submit" class="btn btn--quiet min-h-11 rounded-xl" data-leave-remove>Remove</button>
+					<button
+						type="submit"
+						class="btn btn--quiet min-h-11 rounded-xl"
+						data-leave-remove
+						disabled?={ !v.Active.RemoveOpen }
+						if !v.Active.RemoveOpen && v.Locked != "" {
+							aria-describedby="leave-quick-locked"
+						}
+					>Remove</button>
 					<div data-leave-result aria-live="polite"></div>
 				</form>
 			</div>
+			if v.Locked != "" {
+				<p id="leave-quick-locked" class="leave-reasons" data-leave-locked>{ v.Locked }</p>
+			}
 		} else {
 			<form method="post" action={ templ.URL(Bound(ctx, v.MarkAction)) } hx-post={ Bound(ctx, v.MarkAction) } hx-target="find [data-leave-result]" hx-swap="innerHTML" class="flex flex-col gap-3">
 				<input type="hidden" name="employee" value={ v.EmployeeID }/>
@@ -111,6 +152,12 @@ templ LeaveQuick(v LeaveQuickView) {
 					<p class="leave-reasons" data-leave-note>{ v.Note }</p>
 				} else if v.Reasons != "" {
 					<p id="leave-quick-reasons" class="leave-reasons" data-leave-reasons>{ v.Reasons }</p>
+				}
+				if v.Locked != "" {
+					<p id="leave-quick-locked" class="leave-reasons" data-leave-locked>{ v.Locked }</p>
+				}
+				if v.Help != "" {
+					<p class="leave-reasons" data-leave-help>{ v.Help }</p>
 				}
 				if v.HalfPay != "" {
 					<p class="shift-halfpay">{ v.HalfPay }</p>

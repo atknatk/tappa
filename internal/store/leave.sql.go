@@ -912,6 +912,86 @@ func (q *Queries) ListPersonAnnualHistory(ctx context.Context, arg ListPersonAnn
 	return items, nil
 }
 
+const listPersonRejectedLeave = `-- name: ListPersonRejectedLeave :many
+SELECT r.id,
+       r.type_code,
+       r.start_date,
+       r.end_date,
+       r.created_by,
+       sub.created_by AS submitted_by,
+       rej.reason AS rejection_reason,
+       rej.created_by AS rejected_by,
+       rej.created_at AS rejected_at
+FROM leave_records r
+JOIN leave_steps rej ON rej.tenant_id = r.tenant_id AND rej.record_id = r.id AND rej.step = 'rejected'
+LEFT JOIN leave_steps sub ON sub.tenant_id = r.tenant_id AND sub.record_id = r.id AND sub.step = 'submitted'
+WHERE r.tenant_id = $1
+  AND r.employee_id = $2
+  AND r.start_date <= $3::date
+  AND r.end_date >= $4::date
+ORDER BY rej.created_at, r.id
+`
+
+type ListPersonRejectedLeaveParams struct {
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	ThroughDay pgtype.Date
+	FromDay    pgtype.Date
+}
+
+type ListPersonRejectedLeaveRow struct {
+	ID              uuid.UUID
+	TypeCode        string
+	StartDate       pgtype.Date
+	EndDate         pgtype.Date
+	CreatedBy       uuid.UUID
+	SubmittedBy     *uuid.UUID
+	RejectionReason *string
+	RejectedBy      uuid.UUID
+	RejectedAt      time.Time
+}
+
+// THE DAY MODAL'S REJECTED LINE (M17-35 choice 7, Q95 (a)): one person's REJECTED records overlapping
+// [@from_day, @through_day] (both inclusive), each with its rejection -- the step's reason, writer and moment -- and the
+// record's two writers: the birth's (created_by) and the submitted step's (NULL when it was born pending). Not live by
+// definition, so no liveness anti-join (leaveRecordReaders); no unit filter and no LIMIT: the caller keeps a record only
+// when it is in the reader's view (view.go's RejectedLeave) and decides there whether the reader is shown the reason.
+// One rejected and one submitted step at most (00144's unique key on (tenant_id, record_id, step)).
+func (q *Queries) ListPersonRejectedLeave(ctx context.Context, arg ListPersonRejectedLeaveParams) ([]ListPersonRejectedLeaveRow, error) {
+	rows, err := q.db.Query(ctx, listPersonRejectedLeave,
+		arg.TenantID,
+		arg.EmployeeID,
+		arg.ThroughDay,
+		arg.FromDay,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonRejectedLeaveRow{}
+	for rows.Next() {
+		var i ListPersonRejectedLeaveRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TypeCode,
+			&i.StartDate,
+			&i.EndDate,
+			&i.CreatedBy,
+			&i.SubmittedBy,
+			&i.RejectionReason,
+			&i.RejectedBy,
+			&i.RejectedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPlanLeaveEndedInEntries = `-- name: ListPlanLeaveEndedInEntries :many
 SELECT s.plan_entry_id,
        r.employee_id,

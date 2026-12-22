@@ -94,8 +94,8 @@ type SnapshotDay struct {
 }
 
 // Freezer is the snapshot's figures for a unit's week, from the people the lock read (workhours.Rows, the same
-// transaction). TODO(M17-32): freeze the single path's result here -- the one computation path's figures, never a
-// second computation. Until then production has none and Lock is ErrNotAvailable.
+// transaction). Production's is the Work Hours grid's reader (internal/domain/workhours/grid, M17-34): the single
+// path's figures the grid draws, never a second computation. Without one Lock is ErrNotAvailable.
 type Freezer interface {
 	Freeze(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week, people []workhours.Person) (Snapshot, error)
 }
@@ -109,6 +109,8 @@ type Service struct {
 	log     *slog.Logger
 	// leave is the pre-lock list's leave figures (CountLeave); nil: PreLock is ErrNotAvailable.
 	leave LeaveOpen
+	// days is the pre-lock list's day figures (CountDays); nil: PreLock is ErrNotAvailable.
+	days DayFigures
 	// afterKey, when set, runs inside the lock transaction right after the exclusive key -- a test's window. nil in
 	// production.
 	afterKey func(ctx context.Context)
@@ -372,17 +374,8 @@ func (s *Service) StateOf(ctx context.Context, tenantID uuid.UUID, unit tenant.U
 }
 
 // LateCount is the late counter (choice 5): per person, the live raw rows beyond the snapshot's rows_seen, never below
-// zero; a person the snapshot does not hold counts every raw row they have in the unit's week.
+// zero; a person the snapshot does not hold counts every raw row they have in the unit's week. The rule is
+// workhours.Late's, which the Work Hours grid's band reads too (M17-34).
 func LateCount(snap []store.ListWeekLockPeopleRow, live []workhours.Person) int {
-	seen := make(map[uuid.UUID]int, len(snap))
-	for _, p := range snap {
-		seen[p.EmployeeID] = int(p.RowsSeen)
-	}
-	late := 0
-	for _, p := range live {
-		if n := p.RowsSeen() - seen[p.EmployeeID]; n > 0 {
-			late += n
-		}
-	}
-	return late
+	return workhours.Late(snap, live)
 }

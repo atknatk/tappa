@@ -1214,14 +1214,24 @@ func TestBrand_NoOffPaletteColourInAnySource(t *testing.T) {
 // M17-25 added the quick-leave component and the review page's pending leave block: both draw a leave type's badge
 // (its modifier through leaveBadgeClass). The person card's annual section (components/leavecard.templ, and the card
 // page) is NOT here: it draws annual leave alone, with the palette's status chips -- a badge there is a leak.
+//
+// M17-34 added pages/workhours.templ deliberately (2026-12-22): the Work Hours grid draws the same six leave badges
+// (their modifiers through shiftsBadgeClass), the visitor tag, and K4's marks of the grid with Q97's tones -- the
+// review ring (wh-ring), the pending corner badge (wh-corner--pending), the odd-count corner badge's frame
+// (wh-corner--odd) and the elsewhere box (wh-elsewhere). The normal corner badge is the palette's.
 var hrLabelTemplates = map[string]bool{
 	"pages/shifts.templ": true, "pages/shiftedit.templ": true,
 	"components/leavequick.templ": true, "components/leavepending.templ": true,
+	"pages/workhours.templ": true,
+	// M17-35 added components/workday.templ deliberately (2026-12-22): the day modal reuses two of the grid's marks as
+	// they are -- the elsewhere box (wh-elsewhere) as its band and the review ring (wh-ring) round its review panel. It
+	// reads no new value from the HR block (the stylesheet's read count is unchanged).
+	"components/workday.templ": true,
 }
 
 var (
-	hrLabelClass    = regexp.MustCompile(`\bshift-(?:badge--[a-z][a-z-]*|visitor)\b`)
-	hrLabelRuleLine = regexp.MustCompile(`^\.shift-(?:badge--[a-z][a-z-]*|visitor) \{`)
+	hrLabelClass    = regexp.MustCompile(`\b(?:shift-(?:badge--[a-z][a-z-]*|visitor)|wh-(?:ring|corner--pending|corner--odd|elsewhere))\b`)
+	hrLabelRuleLine = regexp.MustCompile(`^\.(?:shift-(?:badge--[a-z][a-z-]*|visitor)|wh-(?:ring|corner--pending|corner--odd|elsewhere)) \{`)
 )
 
 // hrLabelLeaks is where one source uses the exception outside its slots.
@@ -1260,8 +1270,11 @@ func TestBrand_TheHRLabelExceptionStaysInItsSlots(t *testing.T) {
 	}
 	// Six pairs (ground and text) and the visitor tag: thirteen reads. Fewer means a badge lost its colour, more
 	// that something else started reading the block.
-	if used != 13 {
-		t.Errorf("input.css reads the hrLabel block %d times, want 13 (six pairs and the visitor tag)", used)
+	// 2026-12-22 (M17-34, ADR 0052 K4, Q97): twenty -- the Work Hours grid adds the review ring (one read), the pending
+	// corner badge (its fill, its edge and its white numeral, three), the odd-count badge's frame (one) and the
+	// elsewhere box (its dashed border and its text, two).
+	if used != 20 {
+		t.Errorf("input.css reads the hrLabel block %d times, want 20 (six pairs, the visitor tag and the four Work Hours marks)", used)
 	}
 	// The negative control: one leak of each kind is seen.
 	if len(hrLabelLeaks("web/static/css/input.css", ".btn--primary { color: theme('hrLabel.annual-fg'); }")) != 1 {
@@ -1278,6 +1291,18 @@ func TestBrand_TheHRLabelExceptionStaysInItsSlots(t *testing.T) {
 		if len(hrLabelLeaks(card, `<span class="shift-badge--annual">`)) != 1 {
 			t.Errorf("a badge class in %s was not seen as a leak", card)
 		}
+	}
+	// M17-34's controls: a Work Hours mark outside the HR templates is a leak; on the Work Hours page it is not.
+	for _, mark := range []string{"wh-ring", "wh-corner--pending", "wh-corner--odd", "wh-elsewhere"} {
+		if len(hrLabelLeaks("web/templates/pages/reports.templ", `<span class="`+mark+`">`)) != 1 {
+			t.Errorf("%s on the Roll was not seen as a leak", mark)
+		}
+		if len(hrLabelLeaks("web/templates/pages/workhours.templ", `<span class="`+mark+`">`)) != 0 {
+			t.Errorf("%s on the Work Hours page was seen as a leak", mark)
+		}
+	}
+	if len(hrLabelLeaks("web/static/css/input.css", ".wh-corner--normal { color: theme('hrLabel.pending-fill'); }")) != 1 {
+		t.Error("the palette corner tone reading hrLabel was not seen as a leak")
 	}
 	if len(hrLabelLeaks("web/templates/components/leavequick.templ", `<span class="shift-badge--annual">`)) != 0 {
 		t.Error("the quick-leave component's own badge was seen as a leak")
@@ -1424,9 +1449,19 @@ var panelTouchTargets = map[string]int{
 	"shift-pick":       44, // .shift-pick       -> min-h-11
 	"shift-time":       44, // .shift-time       -> min-h-11
 	"shift-daypick":    44, // .shift-daypick    -> min-h-11
-	"btn":              44, // .btn      -> min-h-11 = 2.75rem
-	"tab-link":         44, // .tab-link -> min-h-11 = 2.75rem
-	"tap-button":       64, // .tap-button -> min-h-16, the employee-facing target
+	// M17-35: the Work Hours cell that opens the day modal (a <button>), the elsewhere box's button beside it, and the
+	// day modal's bin (a <summary> that opens the void's confirmation).
+	"wh-cell":            44, // .wh-cell             -> min-h-11
+	"wh-elsewhere-press": 44, // .wh-elsewhere-press  -> min-h-11
+	"wh-day-bin":         44, // .wh-day-bin          -> min-h-11
+	// M17-30: the day modal's Reject (a <summary>), the manual dialog's two type presses and its review box (a <label>
+	// round a radio or a checkbox).
+	"wh-day-reject":  44, // .wh-day-reject   -> min-h-11
+	"wh-manual-dir":  44, // .wh-manual-dir   -> min-h-11
+	"wh-manual-hold": 44, // .wh-manual-hold  -> min-h-11
+	"btn":            44, // .btn      -> min-h-11 = 2.75rem
+	"tab-link":       44, // .tab-link -> min-h-11 = 2.75rem
+	"tap-button":     64, // .tap-button -> min-h-16, the employee-facing target
 	// 🔴 .filter-input WAS MISSING AND input.css CLAIMED IT WAS COVERED. M6-03 added
 	// six form controls (a date box and five selects) and wrote "the floor is
 	// asserted against the COMPILED stylesheet by

@@ -103,11 +103,17 @@ func routeScopes() map[string]scopeClass {
 		reportsCSVHref,                      // the hours export
 		manualEntryHref,                     // the manual record's form (one person)
 		employeeCardHref,                    // the person card (M17-06): a person of the view
+		employeeCardWorkHoursXLSXHref,       // the person's work hours as a spreadsheet (M17-36): the card's gate
+		employeeCardWorkHoursPDFHref,        // the person's work hours as a PDF (M17-36): the card's gate
 		mustSectionHref(pages.TabShifts),    // the Shifts page (M17-16): a unit of the scope, asked of the matrix
 		shiftsLogHref,                       // the shift log (M17-16): the scope's entries, filtered in the statement
 		shiftsPDFHref,                       // the week's schedule as a PDF (M17-18): the page's unit, asked of the matrix
 		shiftsEditorHref,                    // a cell's editor (M17-17): ActShiftPlan on the unit, the person's leave by view
 		shiftsCoverHref,                     // the cover search (M17-17): ActCoverSearch on the unit, three limited fields
+		workHoursHref,                       // the Work Hours grid (M17-34): a unit of the scope, asked of the matrix (ActWorkHours)
+		workHoursExportHref,                 // the unit export (M17-36): the same unit rule (ActWorkHours), 404 while the switch is off
+		workDayHref,                         // the day modal (M17-35): the unit as the grid's, then the person in its week row set; its person mode (M17-36) the card's gate, in the card's view
+		workDayManualHref,                   // the day modal's manual dialog (M17-30): the modal's gate, the scope's venues
 	)
 	add(scopeHeadOffice, get,
 		mustSectionHref(pages.TabPolicies), // the rulebook (business-wide)
@@ -123,6 +129,7 @@ func routeScopes() map[string]scopeClass {
 		employeeCardEditHref,            // the person card's edit page (M17-06)
 		employeeListsHref,               // the business's positions, companies and employment types (M17-06)
 		mustSectionHref(pages.TabHR),    // head office's HR settings (M17-24): holidays, leave types, HR parameters
+		workHoursLockHref,               // the week lock's confirmation (M17-34): the pre-lock list, ActWeekLock
 	)
 	add(scopeFree, get,
 		mustSectionHref(pages.TabAccount), // the business's details as a read, one's own password and address
@@ -147,6 +154,10 @@ func routeScopes() map[string]scopeClass {
 		leaveConfirmHref,     // confirming a roster label (M17-22): the record in view, else the same 404 as none
 		leaveCancelHref,      // cancelling leave (M17-22): the record in view, else the same 404 as none
 		voidsHref,            // voiding records (M17-29): each record in view inside the write, else the same 404 as none
+		workHoursUnitHref,    // the Work Hours page's unit (M17-34): a preference, the unit in scope
+		workDayVoidHref,      // the day modal's bin (M17-35): the modal's gate, then the void's own (the record in view)
+		workDayManualHref,    // the day modal's manual record (M17-30): the modal's gate, a venue of the scope, the domain's own
+		workDayDecideHref,    // a pending record's decision in the day modal (M17-30): the modal's gate, then review's own
 	)
 	// Copying a week and the unit's templates (M17-15): the unit's venue (a template's unit) in scope, inside the write; a
 	// template of an out-of-scope unit answers as one that does not exist.
@@ -174,6 +185,10 @@ func routeScopes() map[string]scopeClass {
 		employeeCardAnnualHref, employeeCardAnnualDeleteHref, // the card's annual allowance rows (M17-25): ActLeaveSettings
 		// The HR settings' presses (M17-24): ActLeaveSettings, head office alone.
 		hrSettingsSaveHref, hrTypesHref, hrHolidayAddHref, hrHolidayEditHref, hrHolidayRemoveHref, hrHolidaySeedHref,
+		// Locking and unlocking a unit's week (M17-34): ActWeekLock, head office alone; the lock checks it again inside.
+		workHoursLockHref, workHoursUnlockHref,
+		// The day modal's "Day starts at" (M17-35): ActBusinessDayWrite, as M17-28's dated presses.
+		workDayStartOnlyHref, workDayStartOnwardHref,
 	)
 	for _, w := range (&AdminAuth{}).webhookWrites() {
 		add(scopeHeadOffice, post, w.href)

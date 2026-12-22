@@ -13,7 +13,13 @@
 // Every function returns the embedded bytes themselves: a caller reads them and never writes to them.
 package fonts
 
-import _ "embed"
+import (
+	_ "embed"
+	"errors"
+	"fmt"
+
+	"github.com/atknatk/tappa/internal/pdf"
+)
 
 var (
 	//go:embed SpaceGrotesk-Regular.ttf
@@ -44,3 +50,36 @@ func PlexMonoBold() []byte { return plexMonoBold }
 
 // Licences are the two OFL texts, Space Grotesk's first.
 func Licences() []string { return []string{oflSpaceGrotesk, oflPlexMono} }
+
+// Faces are the four typefaces parsed: parse once (Load) and share -- a pdf.Face is safe for concurrent use, and each
+// document registers them in its own (Register).
+type Faces struct {
+	Words, Bold, Mono, MonoBold *pdf.Face
+}
+
+// Load parses the embedded typefaces.
+func Load() (Faces, error) {
+	var faces [4]*pdf.Face
+	for i, b := range [][]byte{SpaceGroteskRegular(), SpaceGroteskBold(), PlexMonoRegular(), PlexMonoBold()} {
+		f, err := pdf.ParseFace(b)
+		if err != nil {
+			return Faces{}, fmt.Errorf("fonts: %w", err)
+		}
+		faces[i] = f
+	}
+	return Faces{Words: faces[0], Bold: faces[1], Mono: faces[2], MonoBold: faces[3]}, nil
+}
+
+// Fonts are the four faces registered in one document.
+type Fonts struct {
+	Words, Bold, Mono, MonoBold *pdf.Font
+}
+
+// Register adds the faces to d, in a fixed order (the document's font resources follow it, so the same drawing is the
+// same bytes). Faces that were not loaded are refused rather than parsed here.
+func Register(d *pdf.Document, f Faces) (Fonts, error) {
+	if f.Words == nil || f.Bold == nil || f.Mono == nil || f.MonoBold == nil {
+		return Fonts{}, errors.New("fonts: the typefaces were not loaded")
+	}
+	return Fonts{Words: d.AddFont(f.Words), Bold: d.AddFont(f.Bold), Mono: d.AddFont(f.Mono), MonoBold: d.AddFont(f.MonoBold)}, nil
+}

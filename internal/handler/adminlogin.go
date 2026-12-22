@@ -17,6 +17,7 @@ import (
 	"github.com/atknatk/tappa/internal/brand"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/pdf/fonts"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
 
@@ -318,6 +319,10 @@ type AdminAuth struct {
 	// shiftGrid is the Shifts page's reads (M17-16, shifts.go). Given by the ShiftGrid option; nil: the tab is not
 	// drawn (PanelChrome.Shifts) and the page says the plan is not available.
 	shiftGrid panelShiftGrid
+	// workHours is the Work Hours page's reads and the week lock (M17-34, workhours.go). Given by the WorkHours
+	// option; without its grid, units or switch -- or for a business the parity switch is off for -- the tab is not
+	// drawn (PanelChrome.WorkHours) and every route answers 404.
+	workHours workHoursDeps
 	// shiftBulk is the Shifts page's bulk presses and template list (M17-15, shiftbulk.go). Given by the ShiftBulk option;
 	// nil: the tools are not drawn and the presses answer 503.
 	shiftBulk panelShiftBulk
@@ -326,7 +331,7 @@ type AdminAuth struct {
 	divisor panelDivisor
 	// pdfFaces are the schedule export's four typefaces (M17-18, shiftspdf.go), parsed once here and shared read-only
 	// by every export.
-	pdfFaces scheduleFaces
+	pdfFaces fonts.Faces
 	// columns is the members' column preferences (M17-10, M17-16's column menu). Given by the PanelColumns option;
 	// nil: the menu draws its defaults and a press writes nothing.
 	columns panelColumns

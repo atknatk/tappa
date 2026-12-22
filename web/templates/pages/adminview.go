@@ -228,6 +228,11 @@ const (
 	// TabShifts is one unit's weekly plan (M17-16, ADR 0052): the grid, its week and its log. Drawn only while the
 	// panel has the plan's reader (ShiftsOnly).
 	TabShifts PanelTab = "shifts"
+	// TabWorkHours is one unit's ISO week of worked hours (M17-34, ADR 0052/0053): the grid the server computes, read
+	// only, and head office's week lock. It is NOT a row of PanelSections: it exists only for a business the parity
+	// release switch is on for (FD-1), so it lives in SwitchSections (below) and its route answers 404 while the
+	// switch is off.
+	TabWorkHours PanelTab = "work-hours"
 	// TabHR is head office's HR settings (M17-24, ADR 0052 Ç7): the public holidays, the six leave types' numbers and
 	// the HR parameters. Drawn only for head office while the panel has the HR settings service (HROnly).
 	TabHR PanelTab = "hr"
@@ -317,6 +322,11 @@ type PanelSection struct {
 	// M17-24, so every golden stays as it was; the tab's own bytes are held by
 	// TestPanelChrome_TheHRTabIsTheOnlyDifference.
 	HROnly bool
+
+	// WorkHoursOnly hides this section's TAB unless the panel has the Work Hours reader AND the parity release switch
+	// is on for the business (M17-34, FD-1) -- ShiftsOnly's shape. A chrome with the bit unset (PanelChrome.WorkHours
+	// false) is byte for byte the chrome before M17-34.
+	WorkHoursOnly bool
 }
 
 // PanelSections is the panel's sections, in the order CLAUDE.md §9 and
@@ -463,6 +473,54 @@ var PanelSections = []PanelSection{
 	},
 }
 
+// SwitchSections are the sections that exist only for a business a release switch is on for: their route answers 404
+// while it is off, so they are NOT rows of PanelSections. Every test that ranges over PanelSections asks each row for
+// a 200 page with the chrome -- a row that is a 404 for most businesses would break that property rather than keep it.
+// The navigation draws each one right after the row it names (After), and internal/handler mounts each one by hand
+// (mountSections). SectionHref, SectionLabel and PanelChrome.Section read both tables.
+var SwitchSections = []PanelSection{
+	{
+		// 🔴 RIGHT AFTER SHIFTS (M17-34 choice 2): the grid is read during a shift, like the plan, so it closes the
+		// operational run; every row after Shifts is a footer row, so drawing it renumbers nothing.
+		Tab: TabWorkHours, Label: "Work Hours", Href: "/admin/work-hours", Task: "M17-34",
+		Short: "Hours", Icon: components.IconWorkHours,
+		Blurb:         "A unit's week of worked hours as the server counts them: who worked which day, and the week's total.",
+		WorkHoursOnly: true,
+	},
+}
+
+// switchSectionAfter is the PanelSections row each switch section is drawn after.
+var switchSectionAfter = map[PanelTab]PanelTab{TabWorkHours: TabShifts}
+
+// navSections is PanelSections with each switch section after the row it follows: the navigation's order.
+func navSections() []PanelSection {
+	out := make([]PanelSection, 0, len(PanelSections)+len(SwitchSections))
+	for _, s := range PanelSections {
+		out = append(out, s)
+		for _, w := range SwitchSections {
+			if switchSectionAfter[w.Tab] == s.Tab {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
+
+// SectionOf is a tab's section, from PanelSections or SwitchSections.
+func SectionOf(tab PanelTab) (PanelSection, bool) {
+	for _, s := range PanelSections {
+		if s.Tab == tab {
+			return s, true
+		}
+	}
+	for _, s := range SwitchSections {
+		if s.Tab == tab {
+			return s, true
+		}
+	}
+	return PanelSection{}, false
+}
+
 // PanelChrome is everything the panel draws AROUND a section: who is signed in,
 // and which section they are looking at.
 //
@@ -517,6 +575,10 @@ type PanelChrome struct {
 	// HR draws the HR settings tab (M17-24): true when the panel has the HR settings service. The zero value draws the
 	// chrome exactly as it was before M17-24; a branch manager is not drawn the tab either way (HeadOfficeOnly).
 	HR bool
+
+	// WorkHours draws the Work Hours tab (M17-34): true when the panel has the grid's reader and the parity release
+	// switch is on for the business (FD-1). The zero value draws the chrome exactly as it was before M17-34.
+	WorkHours bool
 
 	// THE SECTION'S OWN HEADING (M12-01). Every board of the redesign opens its page the same
 	// way -- a mono eyebrow line, a big title, sometimes a trail back to the parent page and a
@@ -742,14 +804,7 @@ func (p PendingBadge) Describe() string {
 // current page, which looks like a working control and is not. The template
 // renders nothing at all instead, and the handler cannot reach that branch because
 // it only ever passes a tab it read from PanelSections.
-func (c PanelChrome) Section() (PanelSection, bool) {
-	for _, s := range PanelSections {
-		if s.Tab == c.Tab {
-			return s, true
-		}
-	}
-	return PanelSection{}, false
-}
+func (c PanelChrome) Section() (PanelSection, bool) { return SectionOf(c.Tab) }
 
 // SectionHref is one section's URL, READ FROM THE SECTION TABLE.
 //
@@ -761,24 +816,16 @@ func (c PanelChrome) Section() (PanelSection, bool) {
 // AN UNKNOWN TAB YIELDS "", NOT A GUESS, and callers are expected to render no link
 // at all in that case (M7-01's rule: a dead href is worse than a missing button).
 func SectionHref(tab PanelTab) string {
-	for _, s := range PanelSections {
-		if s.Tab == tab {
-			return s.Href
-		}
-	}
-	return ""
+	s, _ := SectionOf(tab)
+	return s.Href
 }
 
 // SectionLabel is one section's tab label, read from the same table SectionHref
 // reads. A sentence that names another section must name it the way the navigation
 // does, or the reader is sent looking for a tab that is not there.
 func SectionLabel(tab PanelTab) string {
-	for _, s := range PanelSections {
-		if s.Tab == tab {
-			return s.Label
-		}
-	}
-	return ""
+	s, _ := SectionOf(tab)
+	return s.Label
 }
 
 // CurrentHref is the href SideNav and BarNav compare against. An unknown tab yields "",

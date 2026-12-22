@@ -4,9 +4,9 @@ package tenant
 // "from day D on", a person's one-day exception and its withdrawal, and the dated row every DayCutoffs.Set writes beside
 // its column. The resolver is internal/domain/businessday's; the tap reads it through internal/domain/dayread.
 //
-// THE ORDER (M17-28 choice 8): the bound → (M17-31: the unit keys, the transaction's first statement) → Actor.Mark → the
-// person read under its lock → the own-row rule (ADR 0037) → the reach (the lock check's hook) → the row + the mirror +
-// audit_log, one transaction.
+// THE ORDER (M17-28 choice 8): the bound → (M17-31: no unit key -- the belt try-locks them; ADR 0052 M17-31 note 5) →
+// Actor.Mark → the person read under its lock → the own-row rule (ADR 0037) → the reach (the lock check's hook) → the
+// row + the mirror + audit_log, one transaction.
 //
 // THE MIRROR (choice 8, named): every write sets the 00064 column to the value in force TODAY, so an older binary rolled
 // back to reads today's value. A history row dated in the past touches the column only when it reaches today; an

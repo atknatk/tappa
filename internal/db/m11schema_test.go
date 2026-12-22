@@ -1797,9 +1797,8 @@ var employeeLocationReaders = []string{
 	"ListLastTapsForEmployees", "GetTransactionReviewInView",
 	// M17-32: the parity path's countable set carries ListWorkedShiftEvents' scope predicate (EXISTS over
 	// employees.location_id): a person with no home venue is head office's alone, never a branch's. The parity
-	// cutoff read is GetEmployeeForTap's coalesce: no home venue is no branch tier (the skipped level), the
-	// department's or the business's cutoff applies -- never a guessed branch.
-	"ListCountablePunches", "ListPeopleDayCutoffs",
+	// cutoff read is no longer a query of its own (M17-34 B2: ledger.ParityCutoffs reads M17-28's dated rows).
+	"ListCountablePunches",
 	// Audit rounds 2 (item 9), 6, 7 and 8: a branch view's plaque "last seen" and chip reads -- the punch rule. Head
 	// office's ListTagLastSeen reads every tap, as before M17-04.
 	"ListTagViewCounters",
@@ -1850,6 +1849,10 @@ var employeeLocationNonReaders = map[string]string{
 	// transactions row), never the employee's; employees is read for id and department_id, so a
 	// person with no home venue is filed the same (at the anchor's venue).
 	"InsertManualTransactionAtAnchor": "a.location_id, the claim's anchor's venue; employees is read for id and department_id",
+	// M17-30: the day modal's manual record -- its venue is the PARAMETER, resolved as l.id inside the tenant and
+	// active, never the employee's; employees is read for id and department_id, so a person with no home venue is
+	// filed the same (at the chosen venue).
+	"InsertManualTransactionAtVenue": "l.id, the chosen venue (tenant and active); employees is read for id and department_id",
 	// M17-16: the shift log's children -- c.location_id is the log entry's venue (shift_log's own column, the scope
 	// predicate's subject); employees is joined for full_name alone.
 	"ListShiftLogChildren": "c.location_id, the shift log entry's venue; employees is joined for full_name",

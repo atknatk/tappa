@@ -147,11 +147,14 @@ func shiftsScope(id httpx.AdminIdentity) (permission.View, error) {
 }
 
 // shiftsURL is the page's address for a unit's week.
-func shiftsURL(unit uuid.UUID, week workweek.Week) string {
+func shiftsURL(unit uuid.UUID, week workweek.Week) string { return unitWeekURL(shiftsHref, unit, week) }
+
+// unitWeekURL is a unit-week page's address (the Shifts and the Work Hours pages').
+func unitWeekURL(base string, unit uuid.UUID, week workweek.Week) string {
 	q := url.Values{}
 	q.Set("unit", unit.String())
 	q.Set("week", week.Monday().String())
-	return shiftsHref + "?" + q.Encode()
+	return base + "?" + q.Encode()
 }
 
 // shiftsDate reads a date the page accepts.
@@ -308,12 +311,17 @@ func shiftsUnitOf(units []shifts.GridUnit, raw string) (shifts.GridUnit, bool) {
 // storedShiftsUnit is the member's stored unit (M17-10's shifts.unit) when it is still one of the scope's units. A
 // read that fails is logged and selects nothing (the picker opens): a preference never widens a read.
 func (a *AdminAuth) storedShiftsUnit(r *http.Request, id httpx.AdminIdentity, units []shifts.GridUnit) (shifts.GridUnit, bool) {
+	return a.storedPanelUnit(r, id, units, adminauth.PrefShiftsUnit)
+}
+
+// storedPanelUnit is storedShiftsUnit for any unit key (the Work Hours page's too, M17-34).
+func (a *AdminAuth) storedPanelUnit(r *http.Request, id httpx.AdminIdentity, units []shifts.GridUnit, key adminauth.UnitKey) (shifts.GridUnit, bool) {
 	if a.prefs == nil {
 		return shifts.GridUnit{}, false
 	}
-	c, err := a.prefs.Unit(r.Context(), id.Admin, adminauth.PrefShiftsUnit)
+	c, err := a.prefs.Unit(r.Context(), id.Admin, key)
 	if err != nil {
-		a.log.Error("panel: could not read the stored shift plan unit", "err", err)
+		a.log.Error("panel: could not read the stored unit", "key", string(key), "err", err)
 		return shifts.GridUnit{}, false
 	}
 	if !c.Selected {
@@ -365,15 +373,20 @@ func shiftsPickerAdd(p *pages.ShiftsPicker, u shifts.GridUnit, selected bool) {
 
 // shiftsWeekNav is the week's navigation around week, with this week's three chips.
 func shiftsWeekNav(unit uuid.UUID, week, this workweek.Week) pages.ShiftsWeekNav {
+	return weekNavAt(shiftsHref, unit, week, this)
+}
+
+// weekNavAt is a unit-week page's navigation (the Shifts and the Work Hours pages').
+func weekNavAt(base string, unit uuid.UUID, week, this workweek.Week) pages.ShiftsWeekNav {
 	same := func(a, b workweek.Week) bool { return a.Monday().Compare(b.Monday()) == 0 }
 	return pages.ShiftsWeekNav{
 		Range:       dayMonth(week.Monday()) + " — " + dayMonth(week.Sunday()),
-		LastHref:    shiftsURL(unit, this.Prev()),
-		ThisHref:    shiftsURL(unit, this),
-		NextHref:    shiftsURL(unit, this.Next()),
-		PrevHref:    shiftsURL(unit, week.Prev()),
-		ForwardHref: shiftsURL(unit, week.Next()),
-		Action:      shiftsHref,
+		LastHref:    unitWeekURL(base, unit, this.Prev()),
+		ThisHref:    unitWeekURL(base, unit, this),
+		NextHref:    unitWeekURL(base, unit, this.Next()),
+		PrevHref:    unitWeekURL(base, unit, week.Prev()),
+		ForwardHref: unitWeekURL(base, unit, week.Next()),
+		Action:      base,
 		Unit:        unit.String(),
 		Monday:      week.Monday().String(),
 		IsLast:      same(week, this.Prev()),

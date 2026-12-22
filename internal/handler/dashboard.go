@@ -71,6 +71,9 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 			r.With(a.mintGate(armsRosterConfirmation)).Get(s.Href, a.employeesSection)
 			// M17-06: the person card (a scoped read), its edit page and the business's lists (head office).
 			r.Get(employeeCardHref, a.employeeCardPage)
+			// M17-36: the person's work hours as a spreadsheet and as a PDF (the card's gate, then the range).
+			r.Get(employeeCardWorkHoursXLSXHref, a.employeeCardWorkHoursXLSX)
+			r.Get(employeeCardWorkHoursPDFHref, a.employeeCardWorkHoursPDF)
 			r.Get(employeeCardEditHref, a.employeeCardEdit)
 			r.Get(employeeListsHref, a.employeeLists)
 		case pages.TabLocations:
@@ -113,6 +116,15 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 			r.Get(s.Href, a.section(s.Tab))
 		}
 	}
+	// M17-34: the Work Hours grid (workhours.go) -- the one switch section (pages.SwitchSections), mounted by hand
+	// because it is not a PanelSections row: a scoped read that answers 404 while the parity switch is off; the
+	// week lock's confirmation is head office's (scope.go).
+	r.Get(workHoursHref, a.workHoursSection)
+	r.Get(workHoursLockHref, a.workHoursLockConfirm)
+	// M17-36: the unit's range as a spreadsheet (workhoursexport.go) -- a scoped read, 404 while the switch is off.
+	r.Get(workHoursExportHref, a.workHoursExport)
+	r.Get(workDayHref, a.workDaySection)
+	r.Get(workDayManualHref, a.workDayManualDialog)
 	r.Get(docketFragmentPath, a.transactionDockets)
 	// 🔴 THE CSV EXPORT IS REGISTERED HERE FOR THE SAME REASON THE FRAGMENT IS, AND
 	// ITS ONE SIDE EFFECT WAS WEIGHED RATHER THAN OVERLOOKED. It is not a section —
@@ -278,6 +290,20 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// suspension like the header's branch choice (ADR 0025 §3's exception list is not widened).
 		r.Post(shiftsUnitHref, a.shiftsUnitSave)
 		r.Post(shiftsColumnsHref, a.shiftsColumnsSave)
+		// M17-34: the Work Hours page's unit (a preference, scoped) and head office's lock and unlock of a unit's week --
+		// stopped by a suspension like every write here (ADR 0025 §3's exception list is not widened).
+		r.Post(workHoursUnitHref, a.workHoursUnitSave)
+		r.Post(workHoursLockHref, a.workHoursLock)
+		r.Post(workHoursUnlockHref, a.workHoursUnlock)
+		// M17-35: the day modal's bin (scoped) and its two "Day starts at" presses (head office) -- stopped by a
+		// suspension like every write here.
+		r.Post(workDayVoidHref, a.workDayVoid)
+		r.Post(workDayStartOnlyHref, a.workDayStartOnly)
+		r.Post(workDayStartOnwardHref, a.workDayStartOnward)
+		// M17-30: the day modal's manual record (the dialog and the suggestion's Accept) and a pending record's Approve and
+		// Reject -- both scoped, stopped by a suspension like every write here.
+		r.Post(workDayManualHref, a.workDayManualWrite)
+		r.Post(workDayDecideHref, a.workDayDecide)
 		// 🔴 THE ADDRESS CHANGE (M10 EM-6). Here for the ordinary reason — the Origin
 		// check must run AHEAD of the resolver — and owner-only inside the handler.
 		r.Post(employeeEmailHref, a.employeeEmail)
@@ -574,10 +600,8 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 var transactionsHref = mustSectionHref(pages.TabTransactions)
 
 func mustSectionHref(tab pages.PanelTab) string {
-	for _, s := range pages.PanelSections {
-		if s.Tab == tab {
-			return s.Href
-		}
+	if s, ok := pages.SectionOf(tab); ok {
+		return s.Href
 	}
 	panic("handler: no panel section for tab " + string(tab))
 }

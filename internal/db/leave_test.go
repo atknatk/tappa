@@ -1724,6 +1724,10 @@ var leaveRecordReaders = map[string]string{
 	// card's status chips) -- so it reads past liveness; it returns the four step flags and the state is derived from
 	// them. The type is in its WHERE (annual alone), and each row passes view.go's inView in Go (card.go).
 	"ListPersonAnnualHistory": "the card's annual history: the year's annual records with their state, live or not",
+	// M17-35: the day modal's read-only rejected line (Q95 (a)) reads rejected records, which are not live by
+	// definition; its JOIN on the rejected step is its WHERE, and each row passes view.go's inView in Go (RejectedLeave),
+	// which decides the reason's reader too.
+	"ListPersonRejectedLeave": "the day modal's rejected line: rejected records, not live by definition",
 }
 
 // leaveLimitedReaders are the db/queries statements over leave_records that may carry a LIMIT, each with why. Empty: the
@@ -1888,6 +1892,10 @@ var leavePlaces = map[string]string{
 	// M17-31: the week lock's pre-lock list counts the home staff's pending leave and unconfirmed labels through the leave
 	// domain (worklock reaches it by its consumer interface, LeaveOpen, and names no leave).
 	"internal/domain/leave/weekopen.go": "the pre-lock list's two counts (ListLivePeopleLeave), never a record shown",
+	// M17-35: the Work Hours day modal's handler words the leave component -- the quick buttons, the other units'
+	// labels and the rejected lines -- through its consumer interface (panelWorkDayLeave: EditorLeave, QuickLeave,
+	// RejectedLeave) and names no leave statement.
+	"internal/handler/workhoursday.go": "the day modal's leave component (EditorLeave, QuickLeave, RejectedLeave): imports internal/domain/leave",
 }
 
 // leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --
