@@ -123,6 +123,9 @@ var tablesLockRowOutside = map[string]rowOutsideKind{
 	// M17-28: the dated read's move-week world (dayread_db_test.go) commits its business's owner, one plain INSERT INTO
 	// admin_users through the owner connection, no lock.
 	"../../internal/domain/dayread": rowOutsidePlain,
+	// M17-31: the week lock's world (worklock_db_test.go) commits its business's owner and managers, each one plain
+	// INSERT INTO admin_users through the owner connection, no lock.
+	"../../internal/domain/worklock": rowOutsidePlain,
 	// M17-22: leave's world (fixture_db_test.go) commits its business's owner and managers, each one plain INSERT INTO
 	// admin_users through the owner connection, no lock.
 	"../../internal/domain/leave":  rowOutsidePlain,

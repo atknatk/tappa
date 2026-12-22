@@ -60,6 +60,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/signup"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/void"
+	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/encode"
 	"github.com/atknatk/tappa/internal/handler"
@@ -501,6 +502,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// M17-31: a move takes the week lock's unit keys first (worklock.Holder).
+	staff.HoldWeeks(worklock.Holder{})
 	// The locations section's venue and department side — its reads and its writes
 	// (M6-06 phase A): venue
 	// configuration and department management. It takes the SAME audit recorder as
@@ -844,6 +847,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// M17-31: a business-day change in a locked week is refused (coarse by level).
+	dayCutoffs.CheckWeeks(worklock.CutoffCheck)
 	panelOptions = append(panelOptions, handler.BusinessDays(dayCutoffs))
 	// The Spike's "Time claims" (M15-18): the list from the panel's read side, the focus and the
 	// decision from the same claim service the tap surface submits through.

@@ -303,17 +303,22 @@ SELECT line FROM (
 // every column, INSERT six, UPDATE (name, kind, paid, deleted_by)) -- deleted_at is a trigger's on both; ten INVOKER
 // trigger functions (execute=- each: the actor, the lifecycle, one live record a day, the plan entry's fit, the plan
 // lock, the two writer belts, the entitlement's deletion stamp and own-row belt, the holiday's day); no other role;
-// the ops roles (tappa_readonly, tappa_readwrite) are not read here -- 00144 takes the two leave tables from them
-// -- 00147 -- M17-29 -- adds transaction_voids (the RLS five; append-only for every role: tappa_app SELECT every
-// column, INSERT every column but id and created_at, no UPDATE, DELETE or TRUNCATE) and its INVOKER belt
-// (transaction_voids_belt, execute=-); it redefines tappa_check_transaction_review with CREATE OR REPLACE and REVOKEs
-// it again (its line does not move); no other role;
+// the ops roles (tappa_readonly, tappa_readwrite) are not read here -- 00144 takes the two leave tables from them;
 // 00160 -- M17-28 -- adds the business day's three dated tables (the RLS five each, append-only for every role: no
 // UPDATE, DELETE or TRUNCATE): employee_day_cutoff_history and day_cutoff_tier_history (tappa_app SELECT every column,
 // INSERT every column but id, source and created_at) and employee_day_cutoff_exceptions (SELECT every column, INSERT
 // every column but id and created_at); two INVOKER trigger functions (execute=- each: the actor, the own-row belt);
 // no other role
-// -- and READ line by line before
+// -- 00147 -- M17-29 -- adds transaction_voids (the RLS five; append-only for every role: tappa_app SELECT every
+// column, INSERT every column but id and created_at, no UPDATE, DELETE or TRUNCATE) and its INVOKER belt
+// (transaction_voids_belt, execute=-); it redefines tappa_check_transaction_review with CREATE OR REPLACE and REVOKEs
+// it again (its line does not move); no other role
+// -- 00161 -- M17-31 -- adds the week lock's event (work_week_locks) and its two snapshot tables (work_week_lock_days,
+// work_week_lock_people), the RLS five each and append-only for every role: tappa_app SELECT every column, INSERT every
+// column but id, created_at (and tx_id on the event); the belt's six INVOKER helpers (tappa_hr_*: execute=tappa_app
+// alone -- the trigger functions run as the writer and call them) and six INVOKER trigger functions (execute=- each:
+// the event's actor and unit pair, the snapshot's seal, the punch-decision, leave, unit-row and business-day belts);
+// 00162 binds the punch belt on transactions (WHEN manual) and adds no line; no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -558,6 +563,12 @@ column webhook_endpoints tappa_app SELECT tenant_id,id,url,signing_key_sealed,ac
 column webhook_endpoints tappa_app UPDATE url,signing_key_sealed,active,rotated_at
 column webhook_endpoints tappa_feedwriter SELECT tenant_id,id,active
 column webhook_endpoints tappa_holdingdefiner SELECT tenant_id,id,active
+column work_week_lock_days tappa_app INSERT tenant_id,lock_id,employee_id,work_date,unit_minutes,elsewhere_minutes
+column work_week_lock_days tappa_app SELECT id,tenant_id,lock_id,employee_id,work_date,unit_minutes,elsewhere_minutes,created_at
+column work_week_lock_people tappa_app INSERT tenant_id,lock_id,employee_id,total_minutes,rows_seen,home
+column work_week_lock_people tappa_app SELECT id,tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,created_at
+column work_week_locks tappa_app INSERT tenant_id,location_id,department_id,week_start,action,actor_id
+column work_week_locks tappa_app SELECT id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id
 database public CONNECT,TEMPORARY
 database tappa_app CONNECT,TEMPORARY
 database tappa_feedwriter CONNECT,TEMPORARY
@@ -723,12 +734,24 @@ function tappa_forbid_encoded_at_rewrite() owner=tappa_owner definer=false execu
 function tappa_forbid_mutation() owner=tappa_owner definer=false execute=-
 function tappa_forbid_revocation_reset() owner=tappa_owner definer=false execute=-
 function tappa_forbid_unencoded_activation() owner=tappa_owner definer=false execute=-
+function tappa_hr_day_cutoff_weeks_are_open() owner=tappa_owner definer=false execute=-
+function tappa_hr_declared(uuid,uuid,date) owner=tappa_owner definer=false execute=tappa_app
+function tappa_hr_home_unit(uuid,uuid,date) owner=tappa_owner definer=false execute=tappa_app
+function tappa_hr_leave_week_is_open() owner=tappa_owner definer=false execute=-
+function tappa_hr_punch_week_is_open() owner=tappa_owner definer=false execute=-
+function tappa_hr_unit_assignment_week_is_open() owner=tappa_owner definer=false execute=-
+function tappa_hr_unit_week_open(uuid,uuid,uuid,date,boolean) owner=tappa_owner definer=false execute=tappa_app
+function tappa_hr_week_open(uuid,uuid,date) owner=tappa_owner definer=false execute=tappa_app
+function tappa_hr_week_open(uuid,uuid,timestamp with time zone) owner=tappa_owner definer=false execute=tappa_app
+function tappa_hr_weeks_open_from(uuid,text,uuid,uuid,uuid,date) owner=tappa_owner definer=false execute=tappa_app
 function tappa_local_day_start(date,text) owner=tappa_owner definer=false execute=tappa_app
 function tappa_local_month_start(date,text) owner=tappa_owner definer=false execute=tappa_app,tappa_opdefiner
 function tappa_plan_in_force(uuid,timestamp with time zone,text) owner=tappa_owner definer=false execute=tappa_app,tappa_opdefiner
 function tappa_record_plan_change() owner=tappa_owner definer=false execute=-
 function transaction_voids_belt() owner=tappa_owner definer=false execute=-
 function webhook_delivery_settle() owner=tappa_owner definer=false execute=-
+function work_week_lock_snapshot_sealed() owner=tappa_owner definer=false execute=-
+function work_week_locks_belt() owner=tappa_owner definer=false execute=-
 namespace public owner=pg_database_owner
 rel activation_requests r owner=tappa_owner rls=enable,force
 rel admin_identities r owner=tappa_owner rls=enable,force
@@ -803,6 +826,9 @@ rel transaction_voids r owner=tappa_owner rls=enable,force
 rel transactions r owner=tappa_owner rls=enable,force
 rel webhook_deliveries r owner=tappa_owner rls=enable,force
 rel webhook_endpoints r owner=tappa_owner rls=enable,force
+rel work_week_lock_days r owner=tappa_owner rls=enable,force
+rel work_week_lock_people r owner=tappa_owner rls=enable,force
+rel work_week_locks r owner=tappa_owner rls=enable,force
 schema public public USAGE
 schema public tappa_app USAGE
 schema public tappa_feedwriter USAGE

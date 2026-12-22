@@ -38,6 +38,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -325,10 +326,15 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 
 	var site *uuid.UUID
 	var refused *refusalDetail
-	err := r.data.WithTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+	// THE RECORD'S UNIT KEY FIRST (M17-31 choice 9): the week lock's key on the record's unit-week, shared, as the
+	// transaction's first statement (worklock.Hold, through tenant.HeldWrite), then the record's decision key.
+	err := tenant.HeldWrite(ctx, r.data, worklock.Holder{}, d.TenantID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+		return recordWeeks(ctx, q, d.TenantID, d.TransactionID)
+	}, func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
+		refused = nil
 		q := store.New(tx)
-		// THE RECORD'S DECISION KEY FIRST (M17-29 choice 4, ADR 0053 §2.4): a void of the same record takes it too, so
-		// neither reads the other's absence and commits beside it. The review takes no other advisory lock.
+		// THE RECORD'S DECISION KEY (M17-29 choice 4, ADR 0053 §2.4): a void of the same record takes it too, so neither
+		// reads the other's absence and commits beside it.
 		if err := q.LockPunchDecision(ctx, store.LockPunchDecisionParams{TenantID: d.TenantID, TransactionID: d.TransactionID}); err != nil {
 			return fmt.Errorf("lock the record's decision: %w", err)
 		}
@@ -336,6 +342,12 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 		refused = g.refused
 		if err != nil {
 			return err
+		}
+		// THE WEEK LOCK, AFTER THE RECORD'S SCOPE (choice 9): out of view a record in a locked week is the gate's "gone".
+		// The set is the record's own unit-week, so any locked entry is it.
+		if len(locked) > 0 {
+			refused = nil
+			return tenant.Locked(locked[0])
 		}
 		if r.afterGate != nil {
 			r.afterGate()
@@ -353,6 +365,10 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 		}
 		row, err := q.InsertTransactionReview(ctx, params)
 		if err != nil {
+			if belt, ok := tenant.WeekBelt(err); ok {
+				refused = nil
+				return belt
+			}
 			err = classify(err)
 			if refused != nil && (errors.Is(err, ErrSelfReview) || errors.Is(err, ErrFourEyes)) {
 				refused.Layer = "database"
@@ -403,7 +419,8 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 			r.trailRefusal(ctx, d, *refused)
 		}
 		if errors.Is(err, ErrNotReviewable) || errors.Is(err, ErrSelfReview) || errors.Is(err, ErrFourEyes) ||
-			errors.Is(err, ErrManualNeedsHeadOffice) || errors.Is(err, ErrNotAReviewer) {
+			errors.Is(err, ErrManualNeedsHeadOffice) || errors.Is(err, ErrNotAReviewer) ||
+			errors.Is(err, tenant.ErrWeekLocked) || errors.Is(err, tenant.ErrUnitChanged) || errors.Is(err, tenant.ErrUnitBusy) {
 			return err
 		}
 		return fmt.Errorf("review: record decision: %w", err)
@@ -508,6 +525,19 @@ const selfReviewMessage = "self-review forbidden"
 
 func containsSelfReview(msg string) bool {
 	return strings.HasPrefix(msg, selfReviewMessage)
+}
+
+// recordWeeks is a record's unit-week (its read-time business day's week, the person's home unit on its Monday): the set
+// a decision of it holds. A record that is not there, or has no person, holds nothing (the gate answers it).
+func recordWeeks(ctx context.Context, q *store.Queries, tenantID, recordID uuid.UUID) ([]tenant.UnitWeek, error) {
+	t, err := q.ReadReviewTarget(ctx, store.ReadReviewTargetParams{TenantID: tenantID, ID: recordID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && t.EmployeeID == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the record's week: %w", err)
+	}
+	return tenant.RecordWeeks(ctx, q, tenantID, tenant.Punch{EmployeeID: *t.EmployeeID, At: t.OccurredAt})
 }
 
 // gated is what gate learned for the decision's trail row.

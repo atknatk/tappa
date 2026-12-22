@@ -11,6 +11,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/manual"
+	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -203,7 +204,7 @@ func utcOrNil(t *time.Time) *time.Time {
 func isTyped(err error) bool {
 	for _, e := range []error{ErrUnknownAnchor, ErrUnknownClaim, ErrNotActive, ErrResolved, ErrOutsideWindow, ErrExpired,
 		ErrAlreadySent, ErrStillOpen, ErrAlreadyDecided, ErrSelfDecision, ErrApprovalNeedsHeadOffice, ErrNeedsConfirmation, ErrRefused,
-		ErrPartnershipEnded, ErrNoVenue} {
+		ErrPartnershipEnded, ErrNoVenue, tenant.ErrWeekLocked, tenant.ErrUnitChanged, tenant.ErrUnitBusy} {
 		if errors.Is(err, e) {
 			return true
 		}

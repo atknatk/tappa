@@ -938,3 +938,37 @@ type WebhookEndpoint struct {
 	CreatedAt        time.Time
 	RotatedAt        *time.Time
 }
+
+type WorkWeekLock struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+	DepartmentID *uuid.UUID
+	WeekStart    pgtype.Date
+	Action       string
+	ActorID      uuid.UUID
+	CreatedAt    time.Time
+	TxID         interface{}
+}
+
+type WorkWeekLockDay struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	LockID           uuid.UUID
+	EmployeeID       uuid.UUID
+	WorkDate         pgtype.Date
+	UnitMinutes      int64
+	ElsewhereMinutes int64
+	CreatedAt        time.Time
+}
+
+type WorkWeekLockPerson struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	LockID       uuid.UUID
+	EmployeeID   uuid.UUID
+	TotalMinutes int64
+	RowsSeen     int32
+	Home         bool
+	CreatedAt    time.Time
+}

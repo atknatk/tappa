@@ -108,10 +108,14 @@ var leaveFailureSentences = map[leave.Failure]string{
 	leave.FailWrittenByYou: leaveSentenceWrittenBy,
 	leave.FailLimit:        leaveSentenceLimit,
 	leave.FailEmployment:   leaveSentenceEmployment,
+	leave.FailWeekLocked:   "This leave's week is locked.",
 }
 
 // leaveAnswer is a write's outcome as (status, class, sentence). class is the closed word the log carries.
 func leaveAnswer(err error) (int, string, string) {
+	if status, class, sentence, ok := weekLockAnswer(err); ok {
+		return status, class, sentence
+	}
 	var outside *leave.EmploymentError
 	var overlap *leave.OverlapError
 	var gate *leave.GateError

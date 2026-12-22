@@ -168,6 +168,8 @@ func TestUnitAssignments00127_TheFiveAndTheReach(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
+		// 00161 (M17-31): the week lock's belt on a unit row.
+		"CREATE TRIGGER employee_unit_assignments_hr_week_is_open BEFORE INSERT ON public.employee_unit_assignments FOR EACH ROW EXECUTE FUNCTION tappa_hr_unit_assignment_week_is_open()",
 		"CREATE TRIGGER employee_unit_assignments_name_the_actor AFTER INSERT ON public.employee_unit_assignments FOR EACH ROW WHEN ((new.source = 'panel'::text)) EXECUTE FUNCTION employee_unit_assignments_name_the_actor()",
 		"CREATE TRIGGER employee_unit_assignments_no_mutation BEFORE DELETE OR UPDATE ON public.employee_unit_assignments FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 		"CREATE TRIGGER employee_unit_assignments_no_truncate BEFORE TRUNCATE ON public.employee_unit_assignments FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",
@@ -176,8 +178,8 @@ func TestUnitAssignments00127_TheFiveAndTheReach(t *testing.T) {
 			t.Errorf("the table's triggers lack\n  %s\nthey are:\n%s", want, triggers)
 		}
 	}
-	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.employee_unit_assignments'::regclass AND NOT tgisinternal`); n != 3 {
-		t.Errorf("%d triggers on the table, want 3", n)
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_trigger WHERE tgrelid = 'public.employee_unit_assignments'::regclass AND NOT tgisinternal`); n != 4 {
+		t.Errorf("%d triggers on the table, want 4 (00127's three and 00161's week belt)", n)
 	}
 	var owner string
 	var definer, appExec, publicExec bool
@@ -370,11 +372,14 @@ func TestUnitAssignments00127_AUnitSeenInHistoryIsNotDeleted(t *testing.T) {
 	w := unitNewWorld(t, ctx, tx)
 	venue3 := uuid.New()
 	aiExec(t, ctx, tx, `INSERT INTO locations (id, tenant_id, name) VALUES ($1, $2, 'M17-08 Venue Three')`, venue3, w.tenant)
+	// From next Monday: a panel row after the person's first may not start before this week (00161's unit belt, M17-31
+	// choice 12), and the history's dates are this test's to choose.
+	next := planWeek(t, 1).Monday()
 	for _, c := range []struct {
 		loc  uuid.UUID
 		dep  any
 		from string
-	}{{venue3, nil, "2026-11-30"}, {w.venue2, w.department, "2026-12-07"}, {w.venue, nil, "2026-12-14"}} {
+	}{{venue3, nil, next.String()}, {w.venue2, w.department, next.AddDays(7).String()}, {w.venue, nil, next.AddDays(14).String()}} {
 		if err := unitApp(t, ctx, tx, w.tenant, w.owner, unitPanelInsert, w.tenant, w.employee, c.loc, c.dep, c.from, w.owner); err != nil {
 			t.Fatalf("PREMISE: %v", err)
 		}

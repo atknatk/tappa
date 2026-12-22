@@ -190,8 +190,9 @@ type Trail interface {
 // Recorder is the slice of internal/domain/manual a decision needs: the person's transaction (lock,
 // race retry) with the manual record's write inside it.
 type Recorder interface {
-	// WithinFirst is manual.Recorder.WithinFirst: first runs before the person's lock (an approval's anchor key, M17-29).
-	WithinFirst(ctx context.Context, tenantID, employeeID uuid.UUID, first func(ctx context.Context, tx pgx.Tx) error, fn manual.TxFunc) error
+	// WithinWeeks is manual.Recorder.WithinWeeks: the unit keys of weeks first (M17-31), then first (an approval's anchor
+	// key, M17-29), then the person's lock.
+	WithinWeeks(ctx context.Context, tenantID, employeeID uuid.UUID, weeks manual.WeeksOf, first func(ctx context.Context, tx pgx.Tx) error, fn manual.TxFunc) error
 }
 
 // Service submits and decides claims. Dependencies are struct fields (§7).

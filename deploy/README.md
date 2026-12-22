@@ -11294,3 +11294,28 @@ kişisel veriyle koşan bir DB testi aynı süreç log'una yazar.
     taşır (operatör adımı 5 (c)). ✅ Depo düzeyindeki eski secret'lar ilk OPS-2 deploy'undan önce
     silindi (2026-10-19, altı secret; depo düzeyinde secret yok) — madde kapandı. Ortamın
     dal politikası depo ayarlarında yaşar, bu depodan **görünmez** ve test edilemez.
+
+## M17-31 — hafta kilidi (00161, 00162)
+
+> Yazıldı 2026-12-22 (M17-31). Dalda; iddialar migration okunarak ve atılabilir bir Postgres 17 kabında (goose 149) ölçülerek kuruldu;
+> üretimde ölçülmedi.
+
+**Ne yapar.** 00161 üç append-only tablo (`work_week_locks`, `work_week_lock_days`, `work_week_lock_people`), yardımcı fonksiyonlar
+(SECURITY INVOKER, `EXECUTE` yalnız `tappa_app`) ve durdurulan yazmaların indiği tablolara BEFORE INSERT kemerleri kurar
+(`transaction_reviews`, `punch_claim_decisions`, `transaction_voids`, `leave_records`, `leave_steps`, `employee_unit_assignments`, üç iş
+günü tablosu). 00162 tek tetikleyicidir: `transactions_hr_week_is_open`, `WHEN (NEW.channel = 'manual')` — dokunuş fonksiyona girmez.
+Geri doldurma yoktur; kilit olayı olmadan hiçbir kemer reddetmez (beyansız yazarda bile, kilitli hafta yoksa).
+
+**Kilitler.** İkisinin de ilk ifadesi `lock_timeout = '1s'`. 00162 `transactions`'a SHARE ROW EXCLUSIVE alır (her dokunuş yazar) —
+meşgul tabloda bekleyip dokunuşları sıraya sokmak yerine düşer; yeniden koşulur. 00161 dört okunan tabloya (`employee_unit_assignments`
+ve üç iş günü tablosu) aynı kilidi alır; yeni tabloların anahtarları commit'e dek `tenants`, `locations`, `departments`, `admin_users`
+üzerinde SHARE ROW EXCLUSIVE tutar — dokunuşun `FOR KEY SHARE`'i onunla çakışmaz. Sıcak tabloya indeks eklenmez.
+
+**Rollout penceresi.** Migration rollout'tan önce koşar. Eski pod hafta kilitleyemez (yolu yok) ve beyan etmez; kilit olayı olmadığı
+için kemer onun hiçbir yazmasını reddetmez. Yeni kodda `Lock` M17-32'nin görüntü rakamları bağlanana dek `ErrNotAvailable`'dır —
+yani bu dal canlıya çıksa da olay doğmaz.
+
+**Down.** Önce 00162 (tetikleyiciyi düşürür). 00161'in Down'ı koşan rol süper kullanıcı ya da BYPASSRLS değilse 42501; on altı tabloyu
+tek `LOCK ... ACCESS EXCLUSIVE` ile alır; `work_week_locks`'ta bir olay varsa 55000 ve hiçbir şey değişmez (olay ve görüntüsü geri
+yazılamaz). Aksi halde kemerleri, fonksiyonları ve üç tabloyu düşürür. `scoped-access.sql` (ADR 0048) yeni tabloları ister: kullanıcı
+adımı.

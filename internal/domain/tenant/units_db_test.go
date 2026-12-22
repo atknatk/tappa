@@ -64,6 +64,13 @@ func instant(t *testing.T, s string) time.Time {
 }
 
 // at sets the fixture's server clock.
+//
+// ⚠️ THE CLOCKS ARE 2054's (M17-31): 00161's belt refuses a tappa_app unit row after the first that starts before the
+// REAL current Monday (unit_assignment_not_backdated), so a move on a past fake clock -- these tests' 2026 instants --
+// is refused. Every instant and date is shifted by 28 years: the Gregorian calendar repeats every 28 years between 1901
+// and 2099, so each date keeps its weekday and Malta's EU summer-time Sundays fall on the same dates (the last Sundays
+// of March and October). The comments keep the card's 2026 examples. A named, time-bounded cost: in 2054 these tests
+// move again.
 func (f *staffFixture) at(t *testing.T, s string) {
 	t.Helper()
 	v := instant(t, s)
@@ -90,11 +97,11 @@ func TestUnitsDB_AddDatesTheFirstUnitFromTheHireWeeksMonday(t *testing.T) {
 		name, now, want string
 		dept            bool
 	}{
-		{"a Wednesday counts from its week's Monday", "2026-12-02T10:00:00Z", "2026-11-30", false},
-		{"a Monday morning counts from that Monday", "2026-12-07T08:00:00Z", "2026-12-07", false},
-		{"Sunday in UTC is Monday in Malta", "2026-06-14T22:30:00Z", "2026-06-15", false},
-		{"Sunday night in Malta stays in its week", "2026-06-14T21:30:00Z", "2026-06-08", false},
-		{"a department unit", "2026-12-02T10:00:00Z", "2026-11-30", true},
+		{"a Wednesday counts from its week's Monday", "2054-12-02T10:00:00Z", "2054-11-30", false},
+		{"a Monday morning counts from that Monday", "2054-12-07T08:00:00Z", "2054-12-07", false},
+		{"Sunday in UTC is Monday in Malta", "2054-06-14T22:30:00Z", "2054-06-15", false},
+		{"Sunday night in Malta stays in its week", "2054-06-14T21:30:00Z", "2054-06-08", false},
+		{"a department unit", "2054-12-02T10:00:00Z", "2054-11-30", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f.at(t, c.now)
@@ -130,13 +137,13 @@ func TestUnitsDB_AddDatesTheFirstUnitFromTheHireWeeksMonday(t *testing.T) {
 func TestUnitsDB_AMoveDatesTheNewUnitFromTheNextMonday(t *testing.T) {
 	f := newStaffFixture(t)
 	for _, c := range []struct{ name, now, want string }{
-		{"the card's example: Wednesday 2026-12-02", "2026-12-02T10:00:00Z", "2026-12-07"},
-		{"a Monday's move waits a week", "2026-12-07T09:00:00Z", "2026-12-14"},
-		{"Sunday in UTC is Monday in Malta", "2026-06-14T22:30:00Z", "2026-06-22"},
-		{"Sunday night in Malta is still the week before", "2026-06-14T21:30:00Z", "2026-06-15"},
+		{"the card's example: Wednesday 2026-12-02", "2054-12-02T10:00:00Z", "2054-12-07"},
+		{"a Monday's move waits a week", "2054-12-07T09:00:00Z", "2054-12-14"},
+		{"Sunday in UTC is Monday in Malta", "2054-06-14T22:30:00Z", "2054-06-22"},
+		{"Sunday night in Malta is still the week before", "2054-06-14T21:30:00Z", "2054-06-15"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f.at(t, "2026-01-07T10:00:00Z")
+			f.at(t, "2054-01-07T10:00:00Z")
 			p, err := f.staff.Add(context.Background(), f.addCmd("Move "+c.name))
 			if err != nil {
 				t.Fatalf("Add: %v", err)
@@ -155,7 +162,7 @@ func TestUnitsDB_AMoveDatesTheNewUnitFromTheNextMonday(t *testing.T) {
 			if len(rows) != 2 {
 				t.Fatalf("%d unit rows after the add and the move, want 2", len(rows))
 			}
-			wantPanelRow(t, "the starting row", rows[0], f.locationID, nil, "2026-01-05", f.actorID)
+			wantPanelRow(t, "the starting row", rows[0], f.locationID, nil, "2054-01-05", f.actorID)
 			wantPanelRow(t, "the move's row", rows[1], f.otherVenue, &f.departmentID, c.want, f.actorID)
 			detail, _ := f.auditDetail(t, f.tenantID, ActionEmployeeMoved, p.ID)
 			if !containsJSONField(detail, "unit_from", c.want) {
@@ -183,7 +190,7 @@ func TestUnitsDB_AVenuelessPersonsFirstMoveCountsFromTheNextMonday(t *testing.T)
 	if rows := f.unitRows(t, person); len(rows) != 0 {
 		t.Fatalf("PREMISE: a venue-less person has %d unit rows, want none", len(rows))
 	}
-	f.at(t, "2026-12-02T10:00:00Z")
+	f.at(t, "2054-12-02T10:00:00Z")
 	if _, err := f.staff.Move(ctx, MoveCommand{TenantID: f.tenantID, EmployeeID: person, ActorID: f.actorID, Actor: f.actor(),
 		LocationID: f.locationID}); err != nil {
 		t.Fatalf("Move: %v", err)
@@ -192,8 +199,8 @@ func TestUnitsDB_AVenuelessPersonsFirstMoveCountsFromTheNextMonday(t *testing.T)
 	if len(rows) != 1 {
 		t.Fatalf("%d unit rows after the first move, want 1", len(rows))
 	}
-	wantPanelRow(t, "the first move's row", rows[0], f.locationID, nil, "2026-12-07", f.actorID)
-	got, err := f.staff.WeekUnits(ctx, f.tenantID, workweek.WeekAt(instant(t, "2026-12-02T10:00:00Z"), time.UTC))
+	wantPanelRow(t, "the first move's row", rows[0], f.locationID, nil, "2054-12-07", f.actorID)
+	got, err := f.staff.WeekUnits(ctx, f.tenantID, workweek.WeekAt(instant(t, "2054-12-02T10:00:00Z"), time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +216,7 @@ func TestUnitsDB_AVenuelessPersonsFirstMoveCountsFromTheNextMonday(t *testing.T)
 func TestUnitsDB_ARefusedMoveWritesNoUnitRow(t *testing.T) {
 	f := newStaffFixture(t)
 	ctx := context.Background()
-	f.at(t, "2026-12-02T10:00:00Z")
+	f.at(t, "2054-12-02T10:00:00Z")
 	p, err := f.staff.Add(ctx, f.addCmd("Refused Moves"))
 	if err != nil {
 		t.Fatalf("Add: %v", err)
@@ -264,7 +271,7 @@ func TestUnitsDB_ARefusedMoveWritesNoUnitRow(t *testing.T) {
 func TestUnitsDB_TheResolverReadsTheWeekAndTheMonth(t *testing.T) {
 	f := newStaffFixture(t)
 	ctx := context.Background()
-	f.at(t, "2026-06-03T10:00:00Z")
+	f.at(t, "2054-06-03T10:00:00Z")
 	p, err := f.staff.Add(ctx, f.addCmd("Resolver Person"))
 	if err != nil {
 		t.Fatalf("Add: %v", err)
@@ -277,7 +284,7 @@ func TestUnitsDB_TheResolverReadsTheWeekAndTheMonth(t *testing.T) {
 			t.Fatalf("Move at %s: %v", now, err)
 		}
 	}
-	move("2026-06-24T10:00:00Z", f.otherVenue, &f.departmentID)
+	move("2054-06-24T10:00:00Z", f.otherVenue, &f.departmentID)
 
 	a, b := Unit{LocationID: f.locationID}, Unit{LocationID: f.otherVenue, DepartmentID: &f.departmentID}
 	date := func(s string) workweek.Date {
@@ -310,10 +317,10 @@ func TestUnitsDB_TheResolverReadsTheWeekAndTheMonth(t *testing.T) {
 		week string
 		want *Unit
 	}{
-		{"the week of 06-22 (the move's own week)", "2026-06-24", &a},
-		{"the week of 06-29", "2026-07-01", &b},
-		{"the hire week (06-01)", "2026-06-03", &a},
-		{"the week before the hire", "2026-05-27", nil},
+		{"the week of 06-22 (the move's own week)", "2054-06-24", &a},
+		{"the week of 06-29", "2054-07-01", &b},
+		{"the hire week (06-01)", "2054-06-03", &a},
+		{"the week before the hire", "2054-05-27", nil},
 	} {
 		got, err := f.staff.WeekUnits(ctx, f.tenantID, workweek.WeekOf(date(c.week)))
 		check("WeekUnits: "+c.what, got, err, c.want)
@@ -323,26 +330,26 @@ func TestUnitsDB_TheResolverReadsTheWeekAndTheMonth(t *testing.T) {
 		month string
 		want  *Unit
 	}{
-		{"M17-09's named cost: June is read on 06-30, in July's week of 06-29", "2026-06-15", &b},
-		{"May, before the hire", "2026-05-15", nil},
-		{"July", "2026-07-15", &b},
+		{"M17-09's named cost: June is read on 06-30, in July's week of 06-29", "2054-06-15", &b},
+		{"May, before the hire", "2054-05-15", nil},
+		{"July", "2054-07-15", &b},
 	} {
 		got, err := f.staff.MonthUnits(ctx, f.tenantID, workweek.MonthOf(date(c.month)))
 		check("MonthUnits: "+c.what, got, err, c.want)
 	}
 	// The one function behind both: the week's Monday and the month's last day, asked directly.
-	got, err := f.staff.UnitsOn(ctx, f.tenantID, date("2026-06-28"))
+	got, err := f.staff.UnitsOn(ctx, f.tenantID, date("2054-06-28"))
 	check("UnitsOn 06-28", got, err, &a)
-	got, err = f.staff.UnitsOn(ctx, f.tenantID, date("2026-06-29"))
+	got, err = f.staff.UnitsOn(ctx, f.tenantID, date("2054-06-29"))
 	check("UnitsOn 06-29", got, err, &b)
 
 	// Three moves in the week of 07-06 (from 07-13): B -> A on Monday, A -> B on Tuesday, B -> A on Wednesday.
-	move("2026-07-06T08:00:00Z", f.locationID, nil)
-	move("2026-07-07T08:00:00Z", f.otherVenue, &f.departmentID)
-	move("2026-07-08T08:00:00Z", f.locationID, nil)
-	got, err = f.staff.WeekUnits(ctx, f.tenantID, workweek.WeekOf(date("2026-07-13")))
+	move("2054-07-06T08:00:00Z", f.locationID, nil)
+	move("2054-07-07T08:00:00Z", f.otherVenue, &f.departmentID)
+	move("2054-07-08T08:00:00Z", f.locationID, nil)
+	got, err = f.staff.WeekUnits(ctx, f.tenantID, workweek.WeekOf(date("2054-07-13")))
 	check("three moves in one week: the newest row on the same Monday", got, err, &a)
-	got, err = f.staff.WeekUnits(ctx, f.tenantID, workweek.WeekOf(date("2026-07-08")))
+	got, err = f.staff.WeekUnits(ctx, f.tenantID, workweek.WeekOf(date("2054-07-08")))
 	check("the week of the three moves is still B's", got, err, &b)
 	if _, err := f.staff.UnitsOn(ctx, f.tenantID, workweek.Date{}); err == nil {
 		t.Error("UnitsOn with no day answered, want a refusal")
@@ -371,7 +378,7 @@ func TestUnitsDB_AUnitInTheHistoryIsNotDeleted(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("fixture: %v", err)
 	}
-	f.at(t, "2026-12-02T10:00:00Z")
+	f.at(t, "2054-12-02T10:00:00Z")
 	placed := func(name string, loc uuid.UUID, dep *uuid.UUID) {
 		t.Helper()
 		cmd := f.addCmd(name)

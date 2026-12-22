@@ -20,7 +20,12 @@
 //	the INSERT and its audit_log row, in one transaction
 //
 // The holding refusal comes after the scope: a peer venue's row out of a branch manager's view is a 404, not a "not
-// voidable" that says it exists. M17-31 adds the week lock between the own-record check and the INSERT.
+// voidable" that says it exists.
+//
+// THE WEEK LOCK (M17-31 choices 6, 9): every record's unit key is the transaction's first statement (worklock.Hold,
+// through tenant.HeldWrite: before Actor.Mark and the decision keys), and a record in a locked unit-week is refused at
+// the week step, between the own-record check and the INSERT -- ErrWeekLocked for one record, "failed: week locked" in a
+// batch (the others are written).
 //
 // 🔴 THE REASON IS NEVER LOGGED (CLAUDE.md §7, the card): it is a manager's free text about a named person. Logs and the
 // audit row carry the record's and the void's ids, and the closed class words.
@@ -46,6 +51,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/review"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -104,6 +110,7 @@ const (
 	ClassNotVoidable   Class = "failed: not voidable"
 	ClassOwnRecord     Class = "failed: own record"
 	ClassNeedsDecision Class = "failed: needs a decision"
+	ClassWeekLocked    Class = "failed: week locked"
 )
 
 // Database is the one method the service needs: a tenant transaction (db.DB.WithTenant).
@@ -233,6 +240,25 @@ func (s *Service) VoidMany(ctx context.Context, actor Actor, req Request) ([]Row
 	return s.run(ctx, actor, req, false)
 }
 
+// recordsWeeks is the records' unit-weeks (each one's read-time business day's week, its person's home unit on that
+// Monday): the set a void holds. An unknown id or a person-less record holds nothing (the scope step answers it).
+func recordsWeeks(ctx context.Context, q *store.Queries, tenantID uuid.UUID, ids []uuid.UUID) ([]tenant.UnitWeek, error) {
+	var punches []tenant.Punch
+	for _, id := range ids {
+		t, err := q.ReadVoidTarget(ctx, store.ReadVoidTargetParams{TenantID: tenantID, ID: id})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("void: read the record's week: %w", err)
+		}
+		if t.EmployeeID != nil {
+			punches = append(punches, tenant.Punch{EmployeeID: *t.EmployeeID, At: t.OccurredAt})
+		}
+	}
+	return tenant.RecordWeeks(ctx, q, tenantID, punches...)
+}
+
 // classError is a single void's error for a class.
 func classError(r Row) error {
 	switch r.Class {
@@ -242,6 +268,11 @@ func classError(r Row) error {
 		return ErrNotVoidable
 	case ClassOwnRecord:
 		return ErrOwnRecord
+	case ClassWeekLocked:
+		if r.cause != nil {
+			return r.cause
+		}
+		return tenant.ErrWeekLocked
 	case ClassNeedsDecision:
 		if r.cause != nil {
 			return fmt.Errorf("%w: %w", ErrNeedsDecision, r.cause)
@@ -283,7 +314,9 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 
 	var rows []Row
 	var refusals []refusalDetail
-	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err := tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+		return recordsWeeks(ctx, q, tenantID, req.IDs)
+	}, func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		rows, refusals = make([]Row, len(req.IDs)), nil
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("mark the actor: %w", err)
@@ -388,6 +421,17 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 				continue
 			}
 			selfDecided[i] = m.OwnRecord && owner
+			// THE WEEK LOCK, LAST BEFORE THE INSERT (choice 9; M17-29 choice 3's lock step).
+			if len(locked) > 0 && t.EmployeeID != nil {
+				uw, ok, err := tenant.RecordUnitWeek(ctx, q, tenantID, tenant.Punch{EmployeeID: *t.EmployeeID, At: t.OccurredAt})
+				if err != nil {
+					return fmt.Errorf("void: the record's week: %w", err)
+				}
+				if at, hit := tenant.LockedIn(locked, uw.Unit, uw.Week); ok && hit {
+					rows[i].Class, rows[i].cause = ClassWeekLocked, tenant.Locked(at)
+					continue
+				}
+			}
 			rows[i].Class = ClassVoided
 		}
 
@@ -405,6 +449,12 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 				TenantID: tenantID, TransactionID: r.ID, Reason: req.Reason, VoidedBy: writer,
 			})
 			if err != nil {
+				if week, ok := tenant.WeekBelt(err); ok {
+					if !single {
+						return ErrChanged
+					}
+					return week
+				}
 				refused, named := belt(err)
 				if named && !single {
 					return ErrChanged

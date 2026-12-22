@@ -1,0 +1,140 @@
+-- worklock.sql -- M17-31 (ADR 0053 §2.1-§2.4; docs/plan/m17-ik.md M17-31): a unit's week lock (00161's work_week_locks and
+-- its two snapshot tables) and the unit advisory keys every stopped write holds against it. Every statement carries the
+-- explicit tenant predicate beside RLS (§4.5).
+--
+-- THE KEY OF A UNIT is hashtextextended('hr-unit:' || tenant || ':' || location || ':' || coalesce(department, '-'), 0),
+-- written here (a unit is 'location:department-or-dash', internal/domain/tenant's UnitWeek.unitText) and in 00161's
+-- belt the same way (the belt takes it shared without waiting). Writers take it SHARED
+-- (HoldUnitWeeks), the locker EXCLUSIVE (LockUnitForLocking) -- one key, so the locker cannot be in a cycle.
+
+-- name: BoundLockTimeout :one
+-- The bound of Hold's (and the locker's) wait (choice 6): the value in force before, then 5s for this transaction. Hold
+-- puts the previous value back after its keys (RestoreLockTimeout), so a later wait keeps today's bound.
+SELECT current_setting('lock_timeout')::text AS previous, set_config('lock_timeout', '5s', true)::text AS bounded;
+
+-- name: RestoreLockTimeout :exec
+SELECT set_config('lock_timeout', sqlc.arg('previous')::text, true);
+
+-- name: HoldUnitWeeks :one
+-- Hold's one statement (choice 6): every unit's key SHARED, in the caller's order (the keys' byte order, deduplicated by
+-- the caller; a unit is 'location:department-or-dash'), then -- in the same statement, after the keys -- the
+-- transaction's declaration of the unit-weeks it checked (tappa.hr_unit_weeks, transaction-local: the belt reads it).
+-- Only internal/domain/worklock calls this (redline R5g). The subquery's ORDER BY is the acquisition order: a volatile
+-- target is evaluated after the sort.
+SELECT count(*)::bigint AS held,
+       set_config('tappa.hr_unit_weeks', sqlc.arg('declaration')::text, true)::text AS declared
+FROM (SELECT pg_advisory_xact_lock_shared(hashtextextended('hr-unit:' || sqlc.arg('tenant_id')::uuid::text || ':' || u.unit, 0))
+        FROM unnest(sqlc.arg('units')::text[]) WITH ORDINALITY AS u(unit, ord)
+       ORDER BY u.ord) AS keys;
+
+-- name: LockUnitForLocking :exec
+-- The lock and unlock transactions' one key (choice 10), EXCLUSIVE: it waits for every writer holding the unit shared,
+-- and every later writer queues behind it.
+SELECT pg_advisory_xact_lock(hashtextextended(
+    'hr-unit:' || sqlc.arg('tenant_id')::uuid::text || ':' || sqlc.arg('location_id')::uuid::text || ':'
+    || coalesce(sqlc.narg('department_id')::uuid::text, '-'), 0));
+
+-- name: ListUnitWeekStates :many
+-- The newest event of each asked unit-week: units[i] ('location:department-or-dash'), weeks[i] and onward[i] (every week
+-- from weeks[i] on). Hold reads it after its keys; the caller keeps the ones whose newest action is 'lock'.
+SELECT DISTINCT ON (l.location_id, l.department_id, l.week_start)
+       l.location_id, l.department_id, l.week_start, l.action
+FROM work_week_locks l
+JOIN generate_subscripts(sqlc.arg('units')::text[], 1) AS i
+  ON l.location_id::text || ':' || coalesce(l.department_id::text, '-') = (sqlc.arg('units')::text[])[i]
+ AND (l.week_start = (sqlc.arg('weeks')::date[])[i]
+      OR ((sqlc.arg('onward')::bool[])[i] AND l.week_start > (sqlc.arg('weeks')::date[])[i]))
+WHERE l.tenant_id = sqlc.arg('tenant_id')
+ORDER BY l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC;
+
+-- name: ReadUnitWeekEvent :one
+-- One unit-week's newest event (its state, its moment and its actor): the lock transaction's idempotent short-circuit
+-- and the page's state.
+SELECT l.id, l.action, l.actor_id, l.created_at
+FROM work_week_locks l
+WHERE l.tenant_id = sqlc.arg('tenant_id')
+  AND l.location_id = sqlc.arg('location_id')
+  AND l.department_id IS NOT DISTINCT FROM sqlc.narg('department_id')::uuid
+  AND l.week_start = sqlc.arg('week_start')
+ORDER BY l.created_at DESC, l.id DESC
+LIMIT 1;
+
+-- name: ReadUnitPair :one
+-- Whether the unit is this business's: the venue, and the department under it (the pair read from departments, M17-08).
+SELECT EXISTS (
+    SELECT 1 FROM locations l
+    WHERE l.tenant_id = sqlc.arg('tenant_id') AND l.id = sqlc.arg('location_id')
+      AND (sqlc.narg('department_id')::uuid IS NULL
+           OR EXISTS (SELECT 1 FROM departments d
+                      WHERE d.tenant_id = sqlc.arg('tenant_id') AND d.id = sqlc.narg('department_id')::uuid
+                        AND d.location_id = l.id))
+) AS known;
+
+-- name: InsertWorkWeekLock :one
+INSERT INTO work_week_locks (tenant_id, location_id, department_id, week_start, action, actor_id)
+VALUES (@tenant_id, @location_id, sqlc.narg('department_id'), @week_start,
+        @action, @actor_id)
+RETURNING id, created_at;
+
+-- name: InsertWorkWeekLockDay :exec
+-- A snapshot row, person x day (00161's seal: only the lock's own transaction writes it). Numbers only.
+INSERT INTO work_week_lock_days (tenant_id, lock_id, employee_id, work_date, unit_minutes, elsewhere_minutes)
+VALUES (@tenant_id, @lock_id, @employee_id, @work_date,
+        @unit_minutes, @elsewhere_minutes);
+
+-- name: InsertWorkWeekLockPerson :exec
+-- A snapshot row, person x week: the total, the raw rows the snapshot read (the late counter's input) and the home flag.
+INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home)
+VALUES (@tenant_id, @lock_id, @employee_id, @total_minutes,
+        @rows_seen, @home);
+
+-- name: ListWeekLockPeople :many
+-- A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them).
+SELECT p.employee_id, p.total_minutes, p.rows_seen, p.home
+FROM work_week_lock_people p
+WHERE p.tenant_id = sqlc.arg('tenant_id') AND p.lock_id = sqlc.arg('lock_id')
+ORDER BY p.employee_id;
+
+-- name: ListUnitWeekRawPunches :many
+-- The raw rows a unit's week can hold (choice 4, FD-10), in ONE statement: every row of the home staff (every venue) and
+-- every row at the unit's venue, in [from_at, through_at) -- the week's business days read with a day's margin each side
+-- (the caller buckets each row into its read-time business day and keeps the week's). reject, ignored, practice and
+-- voided rows are not raw rows; a pending or a rejected flag is. The venue is the row's own or, on a holding row, its
+-- site's (FD-19).
+SELECT t.id, t.employee_id, coalesce(t.location_id, t.site_location_id) AS venue_id, t.occurred_at, t.type, t.verdict,
+       EXISTS (SELECT 1 FROM transaction_reviews r WHERE r.tenant_id = t.tenant_id AND r.transaction_id = t.id)::boolean AS reviewed
+FROM transactions t
+WHERE t.tenant_id = sqlc.arg('tenant_id')
+  AND t.employee_id IS NOT NULL
+  AND t.occurred_at >= sqlc.arg('from_at')
+  AND t.occurred_at < sqlc.arg('through_at')
+  AND (t.employee_id = ANY (sqlc.arg('home_ids')::uuid[])
+       OR coalesce(t.location_id, t.site_location_id) = sqlc.arg('location_id'))
+  AND t.verdict NOT IN ('reject', 'ignored')
+  AND NOT t.practice
+  AND NOT EXISTS (SELECT 1 FROM transaction_voids v WHERE v.tenant_id = t.tenant_id AND v.transaction_id = t.id)
+ORDER BY t.employee_id, t.occurred_at, t.id;
+
+-- name: ListPeopleEmployment :many
+-- The employment window of the asked people (M17-09): the home staff is the dated unit intersected with it.
+SELECT e.id, e.hire_date, e.termination_date
+FROM employees e
+WHERE e.tenant_id = sqlc.arg('tenant_id') AND e.id = ANY (sqlc.arg('ids')::uuid[]);
+
+-- name: CountPendingClaimsOnRecords :one
+-- The pre-lock list's pending claims (choice 13 (2)): claims anchored on the week's raw rows that no decision closed.
+SELECT count(*)::bigint AS pending
+FROM punch_claims c
+WHERE c.tenant_id = sqlc.arg('tenant_id')
+  AND c.anchor_transaction_id = ANY (sqlc.arg('ids')::uuid[])
+  AND NOT EXISTS (SELECT 1 FROM punch_claim_decisions d WHERE d.tenant_id = c.tenant_id AND d.claim_id = c.id);
+
+-- name: ListLockedUnitWeeksFrom :many
+-- The business's locked unit-weeks from @from_week on (each unit-week's newest event is a lock): the business-day
+-- writers' lock check (M17-31 choice 11, coarse by level). Rides work_week_locks_tenant_unit_week_idx.
+SELECT DISTINCT ON (l.location_id, l.department_id, l.week_start)
+       l.location_id, l.department_id, l.week_start, l.action
+FROM work_week_locks l
+WHERE l.tenant_id = sqlc.arg('tenant_id')
+  AND l.week_start >= sqlc.arg('from_week')::date
+ORDER BY l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC;

@@ -64,6 +64,9 @@ var evidenceReaders = map[string]evidenceReaderClass{
 	"ListFlaggedForReview": {"go-blank", "site_location_id", 0, "the same mapping as the day list (review queue)"},
 	"ListWorkedShiftEvents": {"residue", "", 0,
 		"verdict decides the hours state only; it is not printed as evidence (§13 item 5: the verdict residue); the Pass's tape (M12-14) reads the chain and the venue, not the verdict"},
+	"ListUnitWeekRawPunches": {"not-rendered", "", 0,
+		"the week lock's raw rows (M17-31 choice 4, FD-10): the verdict says only whether a row is raw (reject and ignored " +
+			"are not) and reaches a screen as a count -- the late counter and the grid's corner badge -- never as evidence"},
 	"ListTimesheetShiftEvents": {"residue", "", 0,
 		"GET /v1/timesheets (M11 API-14, ADR 0046): ListWorkedShiftEvents' columns exactly, for a page of employees; the verdict decides " +
 			"the hours state only and reaches the answer as minutes, never as evidence (§13 item 5: the verdict residue)"},

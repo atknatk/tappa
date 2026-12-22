@@ -938,6 +938,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// same way.
 			down = voidSetAsideSQL + "\n" + down
 		}
+		if n == weekLockMigration {
+			// M17-31: 00161's Down refuses while a lock event exists, and the worklock domain's tests commit them -- set
+			// aside the same way.
+			down = weekLockSetAsideSQL + "\n" + down
+		}
 		if n == businessDayMigration {
 			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
 			// tests commit them -- set aside the same way.

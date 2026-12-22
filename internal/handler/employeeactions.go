@@ -217,6 +217,8 @@ var (
 		"bad-termination-date", "termination-in-future", "termination-before-hire",
 		"unarchive-confirm-required", "not-archived", "unarchive-external-ref",
 		"unarchive-email-taken", "unarchive-external-ref-taken",
+		// M17-31 (choices 6, 9): the week lock's three refusals of a move, produced by employeeMove.
+		"move-week-locked", "move-unit-changed", "move-unit-busy",
 	}
 )
 
@@ -1001,6 +1003,16 @@ func (a *AdminAuth) employeeMove(w http.ResponseWriter, r *http.Request) {
 		// owner moves it. Its own word: the deactivation's sentence names a different act.
 		a.log.Warn("panel move refused: the manager's own linked row", "employee_id", employeeID)
 		a.redirect(w, rosterReturn(f, employeeID, "", "own-linked-row-move"))
+	case errors.Is(err, tenant.ErrWeekLocked):
+		// M17-31: the week the new unit counts from is locked in the old or the new unit. Nothing was changed.
+		a.log.Info("panel move refused: the week is locked", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "move-week-locked"))
+	case errors.Is(err, tenant.ErrUnitChanged):
+		a.log.Info("panel move refused: the person's unit changed while saving", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "move-unit-changed"))
+	case errors.Is(err, tenant.ErrUnitBusy):
+		a.log.Info("panel move refused: the week is being locked", "employee_id", employeeID)
+		a.redirect(w, rosterReturn(f, employeeID, "", "move-unit-busy"))
 	default:
 		a.log.Error("panel: could not move the employee", "err", err, "employee_id", employeeID)
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)

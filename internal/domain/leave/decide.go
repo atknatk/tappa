@@ -35,6 +35,8 @@ import (
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/leaverules"
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -126,6 +128,7 @@ const (
 	FailWrittenByYou Failure = "written_by_you"
 	FailLimit        Failure = "limit"
 	FailEmployment   Failure = "employment"
+	FailWeekLocked   Failure = "week_locked"
 )
 
 // Failed is one record the decision did not reach.
@@ -151,6 +154,9 @@ func failureOf(err error) (Failure, bool) {
 	if errors.As(err, &f) {
 		return f.class, true
 	}
+	if week, ok := tenant.WeekBelt(err); ok && errors.Is(week, tenant.ErrWeekLocked) {
+		return FailWeekLocked, true
+	}
 	switch mapped := leaveRefusal(err); {
 	case errors.Is(mapped, ErrNotPending):
 		return FailNotPending, true
@@ -172,7 +178,17 @@ func (s *Service) Decide(ctx context.Context, actor Actor, cmd DecideCmd) (Decid
 		return Decided{}, err
 	}
 	var out Decided
-	err = s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+		var all []tenant.UnitWeek
+		for _, id := range cmd.IDs {
+			ws, err := recordWeeks(ctx, q, tenantID, id, false)
+			if err != nil {
+				return nil, err
+			}
+			all = append(all, ws...)
+		}
+		return tenant.NormalUnitWeeks(all), nil
+	}, func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		out = Decided{}
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("leave: mark the actor: %w", err)
@@ -223,7 +239,7 @@ func (s *Service) Decide(ctx context.Context, actor Actor, cmd DecideCmd) (Decid
 			if err != nil {
 				return fmt.Errorf("leave: open the record's savepoint: %w", err)
 			}
-			err = s.decideOne(ctx, sp, s.queries(sp), tenantID, actorID, who, persons, cfg, cmd, id)
+			err = s.decideOne(ctx, sp, s.queries(sp), tenantID, actorID, who, persons, cfg, cmd, id, locked)
 			if err == nil {
 				if err := sp.Commit(ctx); err != nil {
 					return fmt.Errorf("leave: release the record's savepoint: %w", err)
@@ -250,7 +266,7 @@ func (s *Service) Decide(ctx context.Context, actor Actor, cmd DecideCmd) (Decid
 
 // decideOne is one record's decision inside its savepoint, the person's lock held.
 func (s *Service) decideOne(ctx context.Context, tx pgx.Tx, q *store.Queries, tenantID, actorID uuid.UUID, who permission.Actor,
-	persons map[uuid.UUID]person, cfg Config, cmd DecideCmd, id uuid.UUID) error {
+	persons map[uuid.UUID]person, cfg Config, cmd DecideCmd, id uuid.UUID, locked []tenant.UnitWeek) error {
 	rec, err := getRecord(ctx, q, tenantID, id)
 	if err != nil {
 		return err
@@ -283,6 +299,18 @@ func (s *Service) decideOne(ctx context.Context, tx pgx.Tx, q *store.Queries, te
 			return failure{FailWrittenByYou}
 		}
 		selfReviewed = true
+	}
+	// The week lock (M17-31 choice 9): after the view, the state, ADR 0037 and four eyes; the record's own days.
+	if len(locked) > 0 {
+		ws, err := tenant.RangeWeeks(ctx, q, tenantID, rec.EmployeeID, dateOf(rec.StartDate), dateOf(rec.EndDate))
+		if err != nil {
+			return err
+		}
+		for _, w := range ws {
+			if _, hit := tenant.LockedIn(locked, w.Unit, w.Week); hit {
+				return failure{FailWeekLocked}
+			}
+		}
 	}
 
 	code := leaverules.Code(rec.TypeCode)

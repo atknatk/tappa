@@ -413,7 +413,9 @@ func TestPunchTargetDB_BothHalvesTheWeeksUnitAndItsMonday(t *testing.T) {
 	f := newStaffFixture(t)
 	a, b := f.locationID, f.otherVenue
 	ctx := context.Background()
-	if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	// The history is fixed in the past, so the owner lays it down: a panel row after the first may not start before this
+	// week through the application (00161's unit belt, M17-31 choice 12); the actor marker is still the panel row's rule.
+	if err := ownerTenantTx(t, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		if _, e := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, f.actorID.String()); e != nil {
 			return e
 		}
