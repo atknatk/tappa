@@ -88,23 +88,24 @@ FROM units AS u;
 -- resolver picks; this statement only reads.
 --
 -- TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
--- with it.
-SELECT h.level AS kind, NULL::uuid AS employee_id, h.location_id, h.department_id, h.effective_from, h.day_cutoff,
-       h.created_at, h.id
-FROM day_cutoff_tier_history AS h
-WHERE h.tenant_id = @tenant_id
-  AND h.effective_from <= @as_of::date
+-- with it. Every branch's row is r: the belt scan reads a UNION as one statement and its first table's alias as the
+-- subject every WHERE binds (internal/domain/tenant's TestStaffQueries_CarryAnExplicitTenantPredicate).
+SELECT r.level AS kind, NULL::uuid AS employee_id, r.location_id, r.department_id, r.effective_from, r.day_cutoff,
+       r.created_at, r.id
+FROM day_cutoff_tier_history AS r
+WHERE r.tenant_id = @tenant_id
+  AND r.effective_from <= @as_of::date
 UNION ALL
-SELECT 'person'::text, p.employee_id, NULL::uuid, NULL::uuid, p.effective_from, p.day_cutoff, p.created_at, p.id
-FROM employee_day_cutoff_history AS p
-WHERE p.tenant_id = @tenant_id
-  AND p.effective_from <= @as_of::date
-  AND (sqlc.narg('employee_id')::uuid IS NULL OR p.employee_id = sqlc.narg('employee_id')::uuid)
+SELECT 'person'::text, r.employee_id, NULL::uuid, NULL::uuid, r.effective_from, r.day_cutoff, r.created_at, r.id
+FROM employee_day_cutoff_history AS r
+WHERE r.tenant_id = @tenant_id
+  AND r.effective_from <= @as_of::date
+  AND (sqlc.narg('employee_id')::uuid IS NULL OR r.employee_id = sqlc.narg('employee_id')::uuid)
 UNION ALL
-SELECT 'unit'::text, a.employee_id, a.location_id, a.department_id, a.effective_from, NULL::time, a.created_at, a.id
-FROM employee_unit_assignments AS a
-WHERE a.tenant_id = @tenant_id
-  AND (sqlc.narg('employee_id')::uuid IS NULL OR a.employee_id = sqlc.narg('employee_id')::uuid);
+SELECT 'unit'::text, r.employee_id, r.location_id, r.department_id, r.effective_from, NULL::time, r.created_at, r.id
+FROM employee_unit_assignments AS r
+WHERE r.tenant_id = @tenant_id
+  AND (sqlc.narg('employee_id')::uuid IS NULL OR r.employee_id = sqlc.narg('employee_id')::uuid);
 
 -- name: ListEmployeeDayCutoffHistory :many
 -- A person's whole history, oldest start first: the writer's reach (the next break after a day) and its "the value is

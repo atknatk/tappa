@@ -4756,7 +4756,8 @@ type Querier interface {
 	// resolver picks; this statement only reads.
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
-	// with it.
+	// with it. Every branch's row is r: the belt scan reads a UNION as one statement and its first table's alias as the
+	// subject every WHERE binds (internal/domain/tenant's TestStaffQueries_CarryAnExplicitTenantPredicate).
 	ListDayCutoffWorldRows(ctx context.Context, arg ListDayCutoffWorldRowsParams) ([]ListDayCutoffWorldRowsRow, error)
 	// The tenant's departments, for the panel's DEPARTMENT filter (M6-03).
 	//

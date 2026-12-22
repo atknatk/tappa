@@ -305,22 +305,22 @@ func (q *Queries) ListDayCutoffTierHistory(ctx context.Context, arg ListDayCutof
 }
 
 const listDayCutoffWorldRows = `-- name: ListDayCutoffWorldRows :many
-SELECT h.level AS kind, NULL::uuid AS employee_id, h.location_id, h.department_id, h.effective_from, h.day_cutoff,
-       h.created_at, h.id
-FROM day_cutoff_tier_history AS h
-WHERE h.tenant_id = $1
-  AND h.effective_from <= $2::date
+SELECT r.level AS kind, NULL::uuid AS employee_id, r.location_id, r.department_id, r.effective_from, r.day_cutoff,
+       r.created_at, r.id
+FROM day_cutoff_tier_history AS r
+WHERE r.tenant_id = $1
+  AND r.effective_from <= $2::date
 UNION ALL
-SELECT 'person'::text, p.employee_id, NULL::uuid, NULL::uuid, p.effective_from, p.day_cutoff, p.created_at, p.id
-FROM employee_day_cutoff_history AS p
-WHERE p.tenant_id = $1
-  AND p.effective_from <= $2::date
-  AND ($3::uuid IS NULL OR p.employee_id = $3::uuid)
+SELECT 'person'::text, r.employee_id, NULL::uuid, NULL::uuid, r.effective_from, r.day_cutoff, r.created_at, r.id
+FROM employee_day_cutoff_history AS r
+WHERE r.tenant_id = $1
+  AND r.effective_from <= $2::date
+  AND ($3::uuid IS NULL OR r.employee_id = $3::uuid)
 UNION ALL
-SELECT 'unit'::text, a.employee_id, a.location_id, a.department_id, a.effective_from, NULL::time, a.created_at, a.id
-FROM employee_unit_assignments AS a
-WHERE a.tenant_id = $1
-  AND ($3::uuid IS NULL OR a.employee_id = $3::uuid)
+SELECT 'unit'::text, r.employee_id, r.location_id, r.department_id, r.effective_from, NULL::time, r.created_at, r.id
+FROM employee_unit_assignments AS r
+WHERE r.tenant_id = $1
+  AND ($3::uuid IS NULL OR r.employee_id = $3::uuid)
 `
 
 type ListDayCutoffWorldRowsParams struct {
@@ -354,7 +354,8 @@ type ListDayCutoffWorldRowsRow struct {
 // resolver picks; this statement only reads.
 //
 // TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
-// with it.
+// with it. Every branch's row is r: the belt scan reads a UNION as one statement and its first table's alias as the
+// subject every WHERE binds (internal/domain/tenant's TestStaffQueries_CarryAnExplicitTenantPredicate).
 func (q *Queries) ListDayCutoffWorldRows(ctx context.Context, arg ListDayCutoffWorldRowsParams) ([]ListDayCutoffWorldRowsRow, error) {
 	rows, err := q.db.Query(ctx, listDayCutoffWorldRows, arg.TenantID, arg.AsOf, arg.EmployeeID)
 	if err != nil {
