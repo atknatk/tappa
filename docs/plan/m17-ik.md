@@ -8551,21 +8551,98 @@ dönüş, §3.3 bedeller). Durum sütunu bu listenin yazıldığı günündür; 
 | # | Kapı | Kapanış koşulu ve kanıtı | Sahibi | Durum (2026-12-22) |
 |---|---|---|---|---|
 | 1 | **Anahtar kapalı, liste boş** | Üretimin `TAPPA_PARITY_TENANTS`'ı boş (hiçbir manifestte yok; değer repoda yok — `TestParityKey_TheValueIsNotInTheRepository`). Anahtarı yalnız kapalı liste sorar (`TestParityKey_OnlyTheClosedListAsks`, `TestParitySwitch_EveryAskerIsOnTheClosedList`; `internal/domain/ledger/parityaskers_test.go` — `parityAskers` M17-32'de boş, `claimParityAskers` M17-33'te talebin iki sorusu, Work Hours okuyucuları M17-34 ile girer). Kapı 2–9, 12 ve 13 kapanana dek liste boş kalır. | koordinatör (tarama CI'da) | açık — liste boş, beklenen durum |
-| 2 | **M17-28 birleşmeden hiçbir işletme açılmaz** | Parity yolunun kesimi tarihli çözücüden (M17-28'in `readCutoffs` devri — M17-28 kartı *"M17-32'den devir"*): `ledger.readCutoffs` `dayread`'e taşınmış, `cutoffOf` gün başına; `main`'e birleşme kullanıcının deploy kararıdır. | yapıcı (taşıma) · kullanıcı (birleşme) | açık — M17-28 paylaşılan dalda (`6649452f`), `main`'de değil. Ölçüldü (`6649452f`): `ledger.readCutoffs` hâlâ `ListPeopleDayCutoffs` (`paritypath.go:160-165`); tarihli çözücü (`dayread.Read`) yalnız M17-34'ün `ParityCutoffs`'undadır (`m17-34-work` `450f85d1`, `m17-36-export`), paylaşılan dalda değil |
+| 2 | **M17-28 birleşmeden hiçbir işletme açılmaz** | Parity yolunun kesimi tarihli çözücüden (M17-28'in `readCutoffs` devri — M17-28 kartı *"M17-32'den devir"*): `ledger.readCutoffs` `dayread`'e taşınmış, `cutoffOf` gün başına; `main`'e birleşme kullanıcının deploy kararıdır. | yapıcı (taşıma) · kullanıcı (birleşme) | açık — **taşıma M17-34'te yapıldı, paylaşılan dalda değil.** Ölçüldü (`m17-34-work` `bae589b1`): `ledger.readCutoffs` `ParityCutoffs`'u çağırır (`paritypath.go:161`, `:182`) — kişi başına `dayread.Read`, gün başına `facts.CutoffOf()` (`:192`); Hours, Timesheet, CSV, `/v1`, Work Hours grid'i ve kilidin görüntüsü aynı fonksiyonu okur. Paylaşılan dal (`c5d14a72`) hâlâ `ListPeopleDayCutoffs` (`paritypath.go:165`, `:178`). M17-34 paylaşılan dala birleşince satırın kod yarısı kapanır (birleşmede yeniden okunur); `main`'e birleşme kullanıcının deploy kararıdır |
 | 3 | **Varlık ↔ parity farkının sayısı** | `TestPresenceGap_MeasuredOnTheFixture`'ın geliştirici veritabanında koşusu (yukarıdaki madde: CI'da seed kaydı yok, test atlar) ve üretimin gölge ölçümü (madde 1); ikisi tarihli tabloda. | kullanıcı (koşu) · yapıcı (tablo) | açık — sayı yok |
 | 4 | **`EXPLAIN` yeniden ölçümü** | `ListCountablePunches` ve iptal anti-join'li `ListWorkedShiftEvents`'in planı seed'de, çıplak parametreyle (API-8 yöntemi), sorguların başlığında. Not: anti-join zincir aramalarının planını değiştirdi; `TestChainLookups_ReadTheirPartialIndexes` ve `TestChainGuarded_ReadsTheVoidAntiJoinsPlans` (`b756eecf`) kısmi indekslerin hâlâ okunduğunu CI'da ölçer. | yapıcı | açık |
 | 5 | **Manifest bağlantısı** | `TAPPA_PARITY_TENANTS` bir k8s Secret'tan (ya da GitHub `production` ortamından) deployment env'ine bağlı; bağlantı ve ilk değer tek, kullanıcı onaylı değişiklik; değer repoya girmez. | kullanıcı (onay) · yapıcı (manifest) | açık — `deploy/k8s`'e dokunulmadı |
 | 6 | **Q64 kullanıcı onayı** | Talep kartının parity koşulu: (a) paylaşılan dalda uygulandı (M17-33), **üretime kullanıcı onaylamadan çıkmaz**; onay `open-questions.md`'de tarihli. Çalışanın sonuç ekranını değiştirdiği için CLAUDE.md §9 gereği sorulur. | kullanıcı | **kapandı** — cevaplandı (kullanıcı, 2026-12-22) — (a); üretim teyidi alındı, özellik üretimde kapalı kalır (kapı 10) |
 | 7 | **Q100** | Kademenin şube/departman düzeyi o günün birim atamasından (öneri (a)) — M17-28'in birleşme kapısı; CLAUDE.md §5 cümlesi Q96 usulüyle güncellenir. | kullanıcı | **kapandı** — (a), 2026-12-22 (koordinatörün aktardığı karar); M17-28 ve M17-31 birleşebilir |
-| 8 | **Talebin kesim devri** | Talebin parity günü ile raporun günü aynı kesimden: `claim.readPerson`'ın `effective_day_cutoff` + `tap.SwitchedDayCutoff` kaynağı ve `ledger.readCutoffs` tarihli çözücüye **aynı değişiklikte** taşınır (M17-28 kartı *"M17-33'ten devir"*, `m17-33-work`). Dokunuş anı tarafı zaten `dayread.Cutoff`'tur (`claim.go`, `dayread.Claim`). | yapıcı (M17-28 ile) | açık — talebin tarafı taşındı: M17-33'ün paylaşılan dalla birleşmesinde (`61568a28`) `claim.readPerson` kesimi `dayread.Cutoff`'tan okur (`claim.go:275`); raporun tarafı kapı 2 ile aynı yerde (`ledger.readCutoffs`) |
+| 8 | **Talebin kesim devri** | Talebin parity günü ile raporun günü aynı kesimden: `claim.readPerson`'ın `effective_day_cutoff` + `tap.SwitchedDayCutoff` kaynağı ve `ledger.readCutoffs` tarihli çözücüye **aynı değişiklikte** taşınır (M17-28 kartı *"M17-33'ten devir"*, `m17-33-work`). Dokunuş anı tarafı zaten `dayread.Cutoff`'tur (`claim.go`, `dayread.Claim`). | yapıcı (M17-28 ile) | açık — **kaynak taşındı, gün başına değil.** Ölçüldü (`m17-34-work` `bae589b1`, kod okuması; fikstürle ölçülmedi): `claim.readPerson` kesimi `dayread.Cutoff`'tan bir kez, okuma anında çözer (`claim.go:276`, `dayread.Claim`); `readParity` onu talebin bütün okuma aralığına **sabit** bir `CutoffOf` olarak verir (`claim.go:447`, `return c, true`; `DayCutoff.Days` okunmaz). Raporun tarafı M17-34'te gün başınadır (kapı 2). Kişinin kesimi talebin aralığında değiştiyse talebin parity günü ile raporun günü ayrışır. Kalan değişiklik: `readParity`'nin kesimi `ledger.ParityCutoffs`'tan (M17-34'ün yorumu: *"the next hand-off onto this function"*); `Shown`, `StillOpenToday` ve `WindowOf` `dayAt` üzerinden aynı kesimi okur. Yeni karar istemez (Q102 (a): okuma anındaki iş günü, M17-28'in çözücüsüyle); ürün kodudur, iki mercek. Öneri: M17-34 paylaşılan dala birleştikten sonra M17-33'ün üstünde küçük bir devir commit'i, bir DB testiyle (aralıkta kesimi değişen kişi: talebin günü = raporun günü) |
 | 9 | **M17-52 — dokunuş anının okuyucuları** | Birleştiyse iptal edilmiş `in` açık sayılmaz; birleşmediyse duyuru madde 2'nin ek cümlesini taşır (tap ekranı *"Clock out"* tahmin eder, uygulamanın hatırlatması o girişe göre kurulur). Kart tap yoluna dokunduğu için **kullanıcı onayı** kapıdır; yayın onu beklemez. | kullanıcı (onay) · yapıcı | açık — **kullanıcı kararı** bekleniyor (koordinatör önerisi (a)); `m17-52-work` (`6649452f`'ten) yalnız hazırlık, kod yok |
 | 10 | **Parity'nin üretimde açılması** | Parity'nin üretimde açılması ayrıca kullanıcıya sorulur: kapı 1–9, 12 ve 13 kapandıktan sonra ilk işletmenin `TAPPA_PARITY_TENANTS`'a girmesi ayrı, tarihli bir kullanıcı kararıdır (Q64'ün üretim teyidi özelliği kapalı tutar, açmaz). | kullanıcı | açık — sorulmadı |
 | 11 | **`Staff.Move`'un domain kapsam kontrolü** (LOW) | `Move`'un kapsamı bugün yalnız rota kapısıdır (`scopeHeadOffice`, `internal/handler/scope.go`); domain'de ikinci kontrol yok (M17-31 kartının adlandırılmış seçimi). Derinlemesine savunma: `Staff.Move` işlemin içinde aktörün merkez olduğunu sorar (`permission.HeadOffice`), değilse rotanın cevabıyla aynı ret; bir domain testi şube yöneticisinin `Move`'unu reddeder. Yayını bloklamaz. | yapıcı | açık (LOW) |
-| 12 | **Faz D kartlarının birleşmesi** | Her kartın üçüncü göz ve güvenlik onayı ve yeşil CI'ı, sonra paylaşılan dala birleşmesi; `main`'e geçiş kullanıcının deploy kararıdır (CLAUDE.md §10). | koordinatör · kullanıcı (`main`) | açık — M17-32, M17-28, M17-27 paylaşılan dalda (`6649452f`); M17-31 CI bekliyor (`c5d14a72`); M17-35 kapıları tamam, doküman turu bekliyor; M17-33 paylaşılan dalla birleştirildi (`61568a28`, CI bekliyor; M17-31'in birleşmesi işaretle); M17-36 mercek turunda (`e90e4b2b`), *View* ve Q95 (a) M17-35'ten sonra |
+| 12 | **Faz D kartlarının birleşmesi** | Her kartın üçüncü göz ve güvenlik onayı ve yeşil CI'ı, sonra paylaşılan dala birleşmesi; `main`'e geçiş kullanıcının deploy kararıdır (CLAUDE.md §10). | koordinatör · kullanıcı (`main`) | açık — paylaşılan dalda M17-27, M17-28, M17-29, M17-31, M17-32 (`c5d14a72`). M17-33'' `b3720cd8` (CI'nın tek kırmızısı testin kendisiydi, yalnız test düzeltildi). M17-34' `bae589b1` (33'' içinde). M17-35'' bekleniyor (`TestLeave00144`'ün izin listesi satırı M17-35'te). M17-36 `a4120167` (35' `2368eb60` içinde; 35''den sonra yeniden birleşir, iki mercek ondan sonra). M17-30 iki yarıda: domain `m17-30-work` `6a60543a`, arayüz `m17-30-ui` `777fccc1` (domain yarısını ve 35' `2368eb60`'ı içerir) |
 | 13 | **M17-36 Kabul 2 — dosyanın elle açılışı** | Kabul 2: üretilen XLSX LibreOffice/Excel'de açılır (kart: *"yapıcı bir kez elle doğrular"*) — birim dosyası ve kişi dosyası. Bu makinede elektronik tablo uygulaması yok (ölçüldü), bu yüzden **kullanıcı adımıdır**; sonuç tarihli olarak M17-36 kartına yazılır. | kullanıcı (açılış) · yapıcı (kayıt) | açık — açılmadı |
 
 Satırların hiçbiri kapanmadan bir işletme açılırsa geri dönüş madde 4'ün zorunlu sırasıdır (önce kilitler açılır, ölçüm sorgusu 0, sonra
 liste — ADR 0053 §2.6).
+
+**CLAUDE.md taslakları — toplu inceleme için (M17-37 kapanışı, Q96 usulü; 2026-12-22).** Bu bir çalışma notudur: metinler CLAUDE.md'ye
+**yazılmadı**. Koordinatör hepsini tek partide inceler; onaylanan her metin, kartı paylaşılan dala birleşirken ayrı bir `docs(claude)`
+commit'iyle yazılır. Kapanışta bu not silinir ve yerine tek satır kalır (hangi commit hangi metni yazdı). Her taslağın olguları,
+yazıldığı anda kartın dalında ölçüldü (dal ve SHA yanında). Kart birleşmeden önce değişirse metin birleşmede yeniden okunur.
+
+- **T1 — §3, `internal/domain/claim/` girdisinin sonuna (M17-33; `m17-33-work` `b3720cd8`).**
+  > Parity günü (M17-33): `paritychain.go` (`ParityDays`); anahtarı (`TAPPA_PARITY_TENANTS`) dört giriş sorar — `Offer`, `Open`,
+  > `Submit`, `evaluate` — ve yalnız `parityFor` üzerinden (`TestParityKey_TheClaimAsksInTheFourEntryPoints`); okuma `readParity`:
+  > `ListCountablePunches`, küme Q107 (b)'nin (`ledger.ClaimClass`), görünüm bütün işletme.
+- **T2 — §5, *"Unutulan çıkış"* maddesinin talep cümlelerinden sonra (M17-33; aynı dal).**
+  > Anahtarı açık işletmede (M17-32) talep kartı parity gününe bakar (M17-33, Q64 (a)). Çapa, tek sayılı bir parity gününün açık
+  > punch'ıdır: çıkış eksikse açık `in`, giriş eksikse günün tek `out`'u. K4, gösterim sayısı, metin ve tek düğme değişmez. K4 zincirin
+  > kuralıdır ve gününü okuma anında, kişinin kesimiyle okur (Q102 (a)). Tekrar süzgecinin günden düşürdüğü punch talebin kümesinde
+  > kalır ve K4 onu sayar. `business_day_start`'sız çapa kart almaz (Q103 (a)). Pencere çapanın iş günüdür, çapanın 5 dk dilimi
+  > hariç; 18 sa sınırı yoktur. Hâlâ bugünün gününde açık olan giriş, çıkış talebine konu olmaz (Q108 (b)). Onay, talebin satırı
+  > kümeye eklenince gün çift sayılı oluyorsa kapatır (Q104 (a)). Bekleyen talep karar anında yeniden yargılanır; artık geçerli
+  > değilse onay satır yazmaz, ret yine karar verir. Anahtarı kapalı işletmede zincir aynen.
+  Not: talebin parity günü bugün okuma anında çözülmüş tek kesimi bütün aralığa uygular (kapı 8). Devir birleşince *"kişinin
+  kesimiyle"* yerine *"M17-28'in tarihli çözücüsüyle, gün başına"* yazılır.
+- **T3 — §3, `internal/domain/shifts/` girdisinden sonra, yeni iki girdi ve bir paket (M17-31'in `rows.go`'su, M17-34, M17-35, M17-36;
+  `m17-36-export` `a4120167`, 34' ve 35' içinde).** 5d3c8733'ün önerisi (gün modalı) ikinci girdinin içine alındı.
+  > ```
+  > internal/domain/workhours/  Work Hours sayfasının domain'i (M17-31…M17-36, ADR 0052/0053). `rows.go` (M17-31): birim haftasının
+  >                       üyeliği. Bir punch'ın birimi `UnitOf`'tur: Pazartesi'deki ev birimi bu mekândaysa o birim, değilse
+  >                       mekânın kendi birimi; ziyaretçi yalnız mekân biriminde görünür. Haftası okuma anındaki iş günüdür
+  >                       (M17-28). Satır kümesi: ev kadrosu ∩ istihdam penceresi ∪ o birime düşen ham satırı olanlar. Bu
+  >                       dosya rakam hesaplamaz. Gün modalının ve kişi görünümünün tipleri `day.go` ve `person.go`'da; dışa
+  >                       aktarım `export.go`, öneri `suggest.go`.
+  > internal/domain/workhours/grid/  grid'in okuyucusu (M17-34). Tek hesap yolunu (`ledger`) ve hafta kilidini (`worklock`) çağırdığı
+  >                       için ayrı pakettir; panelin altında onu kimse import etmez. Birimin haftası bir kez okunur
+  >                       (`readWeek`). Görüntü satırla tek yardımcıda buluşur: `frozen()`, görünümün tek ayrımıdır; şube
+  >                       görünümü dondurulmuş elsewhere dakikasını okumaz (Q99 (b)). Gün modalı (M17-35, `day.go`) aynı
+  >                       okumanın bir kişiye süzülmüşüdür; penceresi H(D)..H(D+1), liste `UnitOf`'la, şubenin göremediği mekân
+  >                       bir cümle. Kişi görünümü (M17-36, `person.go`, `personday.go`) kartın kendi okumasıdır, kartın
+  >                       görünümünde, bütün birimlerin punch'larıyla. Şube görünümünde görünüm dışı mekânın çiftleri tek
+  >                       *"Times not shown · {süre}"* satırına katlanır; bir ucu dışarıda olan çift bütünüyle gizlenir;
+  >                       inceleme ve bekleyen sayıları yalnız görünümdeki kayıtlardandır. Dışa aktarımın (`export.go`) tavanı
+  >                       dosyanın tamamı için `ledger.ReportEventCap`'tir; sayaç `readWeek`'in içindedir.
+  > internal/xlsx/        tek sayfalı XLSX yazıcı (M17-36 seçim 2), yalnız stdlib (`archive/zip` + `encoding/xml`): her metin
+  >                       inline string, formül yok. Veritabanı okumaz, rakam hesaplamaz.
+  > ```
+- **T4 — §3, `internal/handler/` girdisinin sonuna (M17-34, M17-35, M17-36, M17-30; dallar yukarıdaki gibi, M17-30 `m17-30-ui`
+  `777fccc1`).**
+  > Work Hours (M17-34…M17-36, M17-30): `workhours.go` (grid, kilit ve açma), `workhoursday.go` (gün modalı; kipleri `unit`,
+  > `elsewhere`, `person`; `person` kipi kartın kapısıdır, kartın görünümünde), `workhoursexport.go` (birim dosyası, en çok 62 gün),
+  > `workhoursperson.go` (kartın Work Hours tablosu, kişinin XLSX ve PDF dosyası). Gün modalının manuel diyaloğu, onayı ve reddi
+  > M17-30'undur: `/admin/work-hours/day/manual`, `/admin/work-hours/day/decide`; iki yazma da `mountWriting`'dedir. Diyalog yalnız
+  > aktif mekânları sunar. Kurallar domain'lerde kalır: verdict `manual.Recorder`'ın (`Preview`), kararın kapısı
+  > `review.(*Reviewer).Decidable`'ın (`Record`'un kendi yolu, INSERT'ten önce durur, hiçbir şey yazmaz), kilit domain'lerin. Anahtarı
+  > kapalı işletmede her Work Hours rotası (kartın iki dosyası dahil) yönlendiricinin kendi 404'ünü verir; sekme ve kartın Work Hours
+  > tablosu çizilmez.
+- **T5 — §9, *"İK etiketlerinin palet istisnası"* paragrafı (M17-34 Kabul 13; M17-35'in iki işareti; aynı dal).** Değişen cümleler:
+  > … ve ziyaretçi etiketinin yazısı `#B45309`'dur. Work Hours grid'inin beş işareti de bu istisnadadır (M17-34, ADR 0052 K4, Q97):
+  > inceleme halkası `#7C3AED`, bekleyen noktanın zemini `#B45309` ve rakamı `#FFFFFF`, tek sayılı rozetin çerçevesi `#B45309`,
+  > elsewhere kutusu `#1D4ED8`. Bu on sekiz değer (altı çift, ziyaretçi yazısı ve grid'in beş işareti) paletin dışında sayılı bir
+  > istisnadır … yalnız İK şablonlarında kullanılır (`hrLabelTemplates`: `pages/shifts.templ`, `pages/shiftedit.templ`,
+  > `components/leavequick.templ`, `components/leavepending.templ`, `pages/workhours.templ`, `components/workday.templ`; gün modalı
+  > grid'in iki işaretini, `wh-elsewhere` ve `wh-ring`'i, yeni değer okumadan kullanır; yenisi bilinçli eklenir). Grid'in işaretleri
+  > çizildikleri her zeminde AA'yı geçer: yazı 4,5:1, yazı olmayan işaret 3:1 (`TestHRLabels_TheWorkHoursMarksReachAAOnTheirGrounds`).
+  > Amber yazı olarak yalnız ziyaretçi etiketinde ve yalnız paper ile zebra zemininde durur. Renk tek başına anlam taşımaz: elsewhere
+  > kutusunda hep mekân adı ya da *"Elsewhere"* yazar; halkanın ekran okuyucu metni *"{n} to review"*'dur; bekleyen işaretinin
+  > kelimesi vardır. Çalışılan saat çipi ve köşe rozetinin öteki iki tonu paletin içindedir.
+  Not: bugünkü metin *"bugün `pages/shifts.templ`"* der; listede beş dosya daha var. Cümle bu yüzden
+  M17-34'ten bağımsız olarak da eskidir.
+- **T6 — §7, *"Asla loglanmaz"* listesine, izin ret gerekçesinden önce (M17-30 kartının önerisi; `m17-30-ui` `777fccc1`).**
+  > manuel kaydın ret notu (M17-30; gün modalının *Reject* notu ve inceleme kuyruğununki — hata mesajı ve `audit_log` `detail`'i dahil);
+  Bugünkü §7 metni ret notunu anmıyor (ölçüldü, `c5d14a72`). 71515316'nın mesajı notun log'a ve `detail`'e gitmediğini söylüyor.
+  Bunu bağlayan testin adı birleşmede okunur ve metne yazılır.
+- **T7 — §5 (M17-30).** §5'te gün modalının manuel kaydı için yeni cümle **gerekmez**. Mekânı seçilen kayıt (`Entry.AtVenue`) §5'in
+  *"Manuel kayıt"* maddesinin kurallarını değiştirmez: verdict, öz-karar ve eş mekân aynıdır. 001bd6ee'nin mesajı da
+  Transactions formunun profil kuralının değişmediğini söylüyor. Öneri: §5 dokunulmaz; T4'ün cümlesi yeter.
+
+**Bu partinin dışında, CLAUDE.md'de hâlâ eksik (ölçüldü, `c5d14a72`).** M17-28'in §5 kademe cümlesi (Q100 (a); kapı 7). M17-31'in §3
+`internal/domain/worklock/` girdisi ve §5 kilit paragrafı (tap kilidi beklemez; kemer `WHEN manual`). M17-32'nin §5 *"Yön (in/out)"*
+son cümlesi ve *"Unutulan çıkış/giriş"* (açık kayıt = parity'nin açık çifti). Üçü de birleşmiş kartlardır. Kapanışın *CLAUDE.md*
+maddesi onları da ister; istenirse aynı partiye taslak olarak eklenir.
 
 **Kabul kriterleri.**
 - Kapanış maddelerinin her biri CI koşusuyla ya da adlandırılmış testle kanıtlı; koşu numarası `state.md`'de.
