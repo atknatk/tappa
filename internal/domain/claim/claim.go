@@ -54,6 +54,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/dayread"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/permission"
@@ -260,9 +261,11 @@ func (s *Service) readPerson(ctx context.Context, q *store.Queries, tenantID, em
 		return person{}, err
 	}
 	p := person{status: emp.Status, zone: emp.TenantTimezone}
-	if emp.EffectiveDayCutoff.Valid {
-		p.cutoff = tap.SwitchedDayCutoff(s.businessDayFrom, now,
-			time.Duration(emp.EffectiveDayCutoff.Microseconds)*time.Microsecond, emp.TenantTimezone)
+	// The tap's own resolver (internal/domain/dayread, M17-28), read around now over the claim's
+	// span: an anchor's frozen start is a past day's, so the claim reads a year back (dayread.Claim).
+	p.cutoff, err = dayread.Cutoff(ctx, q, tenantID, employeeID, emp.TenantTimezone, s.businessDayFrom, now, now, dayread.Claim)
+	if err != nil {
+		return person{}, err
 	}
 	return p, nil
 }
