@@ -25,6 +25,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -90,6 +91,11 @@ const (
 	workDayManualSavedHeld  = "Saved for review."
 )
 
+// workDayNoteClipped is the review page's own cut sentence (pages/review.templ, pages/claimqueue.templ), with the
+// limit maxReviewNote's -- never a second hand-written number (N5). TestWorkDayManual_TheCutIsTheReviewPagesSentence
+// holds the pages to it.
+var workDayNoteClipped = fmt.Sprintf("Your note was longer than %d characters, so only the first %d were saved.", maxReviewNote, maxReviewNote)
+
 // The decision's closed sentences.
 const (
 	workDayDecideUnreadable = "The decision could not be read. Nothing was changed."
@@ -103,7 +109,6 @@ const (
 	workDayDecideFailed     = "The decision could not be saved. Nothing was changed; try again."
 	workDayApproved         = "Approved."
 	workDayRejected         = "Rejected."
-	workDayNoteClipped      = "Your note was longer than 500 characters, so only the first 500 were saved."
 )
 
 // workDayManualOn reports whether the dialog exists: the modal does and the manual record is wired.
@@ -281,13 +286,23 @@ func (a *AdminAuth) workDayManualView(ctx context.Context, id httpx.AdminIdentit
 		v.Problem, v.Closed = a.workDayLockedSentence(ask), true
 		return v
 	}
-	verdict, err := a.workHours.manual.Preview(ctx, manual.Entry{TenantID: q.TenantID, EmployeeID: q.EmployeeID,
-		EnteredBy: id.Admin.AdminUserID, Direction: manual.In, At: d.Start, LocationID: chosen, AtVenue: true, WorkDay: q.Day})
+	asked := manual.Entry{TenantID: q.TenantID, EmployeeID: q.EmployeeID,
+		EnteredBy: id.Admin.AdminUserID, Direction: manual.In, At: d.Start, LocationID: chosen, AtVenue: true, WorkDay: q.Day}
+	verdict, err := a.workHours.manual.Preview(ctx, asked)
 	switch {
 	case err == nil && verdict.Approved():
-		v.Approver = true
+		v.Approver, v.SaveNow = true, workDaySaveWords(verdict)
+		// The box's words are Preview's too (N7): the same record held for review.
+		asked.HoldForReview = true
+		if held, herr := a.workHours.manual.Preview(ctx, asked); herr == nil {
+			v.SaveHeld = workDaySaveWords(held)
+		} else {
+			// No box then: the approver's Save still says the verdict it writes.
+			status, class, _ := manualDialogRefusal(herr)
+			a.workDayLogRefusal("panel manual dialog: the held preview failed", status, class, herr)
+		}
 	case err == nil:
-		v.Info = workDayManualInfo
+		v.SaveNow, v.Info = workDaySaveWords(verdict), workDayManualInfo
 	default:
 		status, class, sentence := manualDialogRefusal(err)
 		a.workDayLogRefusal("panel manual dialog refused", status, class, err)
@@ -496,6 +511,15 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("HX-Trigger", workDayChanged)
 	a.workDayAnswer(w, r, http.StatusOK, ask, d, &components.DayCutoffOutcome{Tone: components.ToneOK, Heading: "Done", Text: text}, "", true)
+}
+
+// workDaySaveWords is the Save button's words for a verdict Preview answered: "Save" for a record born ok, "Save for
+// review" for one that waits.
+func workDaySaveWords(v manual.Verdict) string {
+	if v.Approved() {
+		return "Save"
+	}
+	return "Save for review"
 }
 
 // workDayAcceptable reports whether the suggestion's shown clock, rebuilt as the dialog's write rebuilds it

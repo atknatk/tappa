@@ -305,7 +305,7 @@ templ WorkDayManual(v WorkDayManualView) {
 					if v.Fixed != "" && len(v.Venues) == 1 {
 						<div class="flex flex-col gap-1">
 							<p class="lbl" id="work-day-manual-venue-label">Venue</p>
-							<p class="wh-manual-fixed" aria-labelledby="work-day-manual-venue-label">{ v.Fixed }</p>
+							<div class="wh-manual-fixed" role="group" aria-labelledby="work-day-manual-venue-label">{ v.Fixed }</div>
 							<input type="hidden" name="location" value={ v.Venues[0].Value }/>
 						</div>
 					} else {
@@ -319,7 +319,7 @@ templ WorkDayManual(v WorkDayManualView) {
 							</select>
 						</div>
 					}
-					if v.Approver {
+					if v.Approver && v.SaveHeld != "" {
 						<label class="wh-manual-hold">
 							<input type="checkbox" name="hold" value="1" class="h-5 w-5 accent-tappa-green" checked?={ v.Hold }/>
 							<span>Send it for review instead</span>
@@ -329,11 +329,11 @@ templ WorkDayManual(v WorkDayManualView) {
 						<span class="shift-foot-gap" aria-hidden="true"></span>
 						<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.Back) } hx-get={ v.Back } hx-target="closest [data-work-day]" hx-swap="outerHTML" data-work-day-back>Cancel</a>
 						<button type="submit" class="btn btn--primary rounded-xl" data-work-day-save>
-							if v.Approver {
-								<span class="wh-manual-save-now">Save</span>
-								<span class="wh-manual-save-held">Save for review</span>
+							if v.Approver && v.SaveHeld != "" {
+								<span class="wh-manual-save-now">{ v.SaveNow }</span>
+								<span class="wh-manual-save-held">{ v.SaveHeld }</span>
 							} else {
-								Save for review
+								{ v.SaveNow }
 							}
 						</button>
 					</div>

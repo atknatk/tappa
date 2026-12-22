@@ -378,6 +378,10 @@ func TestWorkDayManualDB_TheButtonSaysTheVerdictTheDialogWrites(t *testing.T) {
 			}
 			body := dialog.Body.String()
 			approver := strings.Contains(body, `class="wh-manual-save-now"`)
+			// The held words are the real Preview's answer with HoldForReview (N7): a held record waits.
+			if approver && !strings.Contains(body, `<span class="wh-manual-save-held">Save for review</span>`) {
+				t.Error("the approver's held words are not \"Save for review\"")
+			}
 			if approver != strings.Contains(body, `name="hold"`) || approver == strings.Contains(body, workDayManualInfo) {
 				t.Errorf("the button, the review box and the info box disagree (approver %v)", approver)
 			}

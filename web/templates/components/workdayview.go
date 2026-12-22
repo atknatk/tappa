@@ -75,6 +75,10 @@ type WorkDayManualView struct {
 	Approver bool
 	// Hold echoes the box.
 	Hold bool
+	// SaveNow is the button's words for the verdict Preview gives the record as typed; SaveHeld its words with "send it
+	// for review" ticked -- Preview asked again with HoldForReview (N7), "" when that answer could not be read (no box
+	// is drawn then). The page swaps the two with the box; neither is written here as a literal of the verdict.
+	SaveNow, SaveHeld string
 	// Info is the non-approver's sentence ("" for an approver).
 	Info string
 	// Problem is the single error line; Closed draws no form (the dialog cannot write: Problem says why).

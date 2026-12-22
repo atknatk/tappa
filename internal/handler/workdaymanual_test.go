@@ -6,14 +6,17 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/a-h/templ"
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/domain/manual"
@@ -22,6 +25,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/web/templates/pages"
 )
 
 // fakeWorkDayManual is the manual record's slice: Preview answers verdict, Record answers recorded (its verdict the
@@ -30,14 +34,17 @@ type fakeWorkDayManual struct {
 	mu        sync.Mutex
 	verdict   manual.Verdict
 	previewEr error
-	recordEr  error
-	instantEr error
-	tooOld    bool
-	inactive  map[uuid.UUID]bool
-	venuesEr  error
-	previews  []manual.Entry
-	entries   []manual.Entry
-	instants  []string
+	// heldVerdict and heldErr answer a Preview with HoldForReview (nil: the verdict as flag).
+	heldVerdict *manual.Verdict
+	heldErr     error
+	recordEr    error
+	instantEr   error
+	tooOld      bool
+	inactive    map[uuid.UUID]bool
+	venuesEr    error
+	previews    []manual.Entry
+	entries     []manual.Entry
+	instants    []string
 }
 
 func newFakeWorkDayManual() *fakeWorkDayManual {
@@ -75,7 +82,13 @@ func (f *fakeWorkDayManual) Preview(_ context.Context, e manual.Entry) (manual.V
 	}
 	v := f.verdict
 	if e.HoldForReview {
+		if f.heldErr != nil {
+			return manual.Verdict{}, f.heldErr
+		}
 		v.Value = "flag"
+		if f.heldVerdict != nil {
+			v = *f.heldVerdict
+		}
 	}
 	return v, nil
 }
@@ -293,7 +306,8 @@ func TestWorkDayManual_TheDialogsDefaults(t *testing.T) {
 	branch := newWDWorld(t, "manager", branchScope(gridVenue), false, wdDay())
 	branch.manual.verdict = manual.Verdict{Value: "flag"}
 	body = branch.hx(http.MethodGet, wdManualURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
-	if !strings.Contains(body, `class="wh-manual-fixed"`) || strings.Contains(body, "<select") || strings.Contains(body, ">Sliema<") {
+	if !strings.Contains(body, `<div class="wh-manual-fixed" role="group" aria-labelledby="work-day-manual-venue-label">`) ||
+		strings.Contains(body, "<select") || strings.Contains(body, ">Sliema<") {
 		t.Error("a branch manager's one venue is not read-only, or another venue was offered")
 	}
 }
@@ -307,7 +321,7 @@ func TestWorkDayManual_TheButtonIsThePreviewsVerdict(t *testing.T) {
 		save    string
 		box     bool
 	}{
-		{"an approver", "ok", `<span class="wh-manual-save-now">Save</span>`, true},
+		{"an approver", "ok", `<span class="wh-manual-save-now">Save</span> <span class="wh-manual-save-held">Save for review</span>`, true},
 		{"not an approver", "flag", ">Save for review</button>", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -319,6 +333,10 @@ func TestWorkDayManual_TheButtonIsThePreviewsVerdict(t *testing.T) {
 			}
 			if got := strings.Contains(body, `name="hold"`); got != tt.box {
 				t.Errorf("the review box drawn %v, want %v", got, tt.box)
+			}
+			// Both words are Preview's (N7): an approver's dialog asks it twice, the second time held for review.
+			if n := len(w.manual.previews); (tt.box && (n != 2 || w.manual.previews[0].HoldForReview || !w.manual.previews[1].HoldForReview)) || (!tt.box && n != 1) {
+				t.Errorf("Preview asked %d time(s) %+v", n, w.manual.previews)
 			}
 			if got := strings.Contains(body, workDayManualInfo); got == tt.box {
 				t.Errorf("the info box drawn %v for verdict %q", got, tt.verdict)
@@ -408,21 +426,27 @@ func TestWorkDayManual_AVenueOutsideTheScopeIsTheModals404(t *testing.T) {
 	unknown := w.hx(http.MethodGet, wdURL(gridOther, whPersonA, "unit"), nil, nil)
 	outside := w.hx(http.MethodPost, workDayManualHref, wdManualForm("in", "09:00", gridOther), nil)
 	foreign := w.hx(http.MethodPost, workDayManualHref, wdManualForm("in", "09:00", uuid.New()), nil)
+	// An Accept is the dialog's write (choice 8): a suggestion's venue outside the scope is the same 404 (N4).
+	acceptForm := wdManualForm("in", "09:00", gridOther)
+	acceptForm.Set("from", "suggestion")
+	accept := w.hx(http.MethodPost, workDayManualHref, acceptForm, nil)
 	if w.manual.recorded() != 0 {
 		t.Error("a venue outside the scope reached the domain")
 	}
 	w.manual.recordEr = manual.ErrVenue
 	inactive := w.hx(http.MethodPost, workDayManualHref, wdManualForm("in", "09:00", gridVenue), nil)
-	for name, res := range map[string]int{"outside": outside.Code, "foreign": foreign.Code, "inactive": inactive.Code} {
-		if res != http.StatusNotFound {
-			t.Errorf("%s: %d, want 404", name, res)
-		}
+	if unknown.Code != http.StatusNotFound {
+		t.Fatalf("PREMISE: the modal of a unit outside the scope is %d", unknown.Code)
 	}
-	for name, body := range map[string]string{"outside": outside.Body.String(), "foreign": foreign.Body.String(), "inactive": inactive.Body.String()} {
-		if body != unknown.Body.String() {
+	// Each case's own answer (N3): status, bytes and no event.
+	for name, res := range map[string]*httptest.ResponseRecorder{"outside": outside, "foreign": foreign, "accept": accept, "inactive": inactive} {
+		if res.Code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", name, res.Code)
+		}
+		if res.Body.String() != unknown.Body.String() {
 			t.Errorf("%s: a body different from the modal's 404", name)
 		}
-		if outside.Header().Get("HX-Trigger") != "" {
+		if res.Header().Get("HX-Trigger") != "" {
 			t.Errorf("%s: a trigger on a refusal", name)
 		}
 	}
@@ -541,8 +565,17 @@ func TestWorkDayManual_DecisionsAreTheGatesOwnAnswer(t *testing.T) {
 // the event, a refusal its closed sentence and no event.
 func TestWorkDayManual_TheDecisionIsTheReviewersWrite(t *testing.T) {
 	w := newWDWorld(t, "owner", ownerScope(), false, wdDay())
-	if res := w.hx(http.MethodPost, workDayDecideHref, wdDecideForm(wdPunchIn, "approved", ""), nil); res.Code != http.StatusNotFound {
-		t.Errorf("a counted record's decision: %d, want 404", res.Code)
+	// A record the modal does not offer a decision on is the modal's own 404, byte for byte (N6): the unit gate's
+	// answer for a unit that is not there.
+	modal404 := w.hx(http.MethodGet, wdURL(uuid.New(), whPersonA, "unit"), nil, nil)
+	if modal404.Code != http.StatusNotFound {
+		t.Fatalf("PREMISE: the modal of a unit that is not there is %d", modal404.Code)
+	}
+	for name, rec := range map[string]uuid.UUID{"a counted record": wdPunchIn, "a record not on the day": uuid.New()} {
+		res := w.hx(http.MethodPost, workDayDecideHref, wdDecideForm(rec, "approved", ""), nil)
+		if res.Code != http.StatusNotFound || res.Body.String() != modal404.Body.String() || res.Header().Get("HX-Trigger") != "" {
+			t.Errorf("%s's decision: %d, a body other than the modal's 404 or a trigger", name, res.Code)
+		}
 	}
 	if res := w.hx(http.MethodPost, workDayDecideHref, wdDecideForm(wdPunchOut, "approve", ""), nil); res.Code != http.StatusBadRequest {
 		t.Errorf("a mistyped outcome: %d, want 400", res.Code)
@@ -737,5 +770,43 @@ func TestWorkDayManual_EveryModalWriteRefreshesTheFooter(t *testing.T) {
 	w := newWDWorld(t, "owner", ownerScope(), false, wdDay())
 	if body := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String(); strings.Contains(body, `id="work-hours-foot"`) || w.grid.asked() != 0 {
 		t.Error("the first open drew or read the footer")
+	}
+}
+
+// TestWorkDayManual_TheCutIsTheReviewPagesSentence (N5): the modal's cut sentence is the review page's and the claim
+// queue's -- a page that says another limit, or a limit that is not maxReviewNote, fails here.
+func TestWorkDayManual_TheCutIsTheReviewPagesSentence(t *testing.T) {
+	if !strings.Contains(workDayNoteClipped, strconv.Itoa(maxReviewNote)+" characters") {
+		t.Fatalf("the sentence %q does not say maxReviewNote", workDayNoteClipped)
+	}
+	for name, c := range map[string]templ.Component{
+		"the review page": pages.AdminReview(pages.ReviewView{Done: "approved", Clipped: true}),
+		"the claim queue": pages.AdminClaimQueue(pages.ClaimQueueView{Done: "approved", Clipped: true}),
+	} {
+		var b strings.Builder
+		if err := c.Render(context.Background(), &b); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(strings.Fields(b.String()), " "); !strings.Contains(got, workDayNoteClipped) {
+			t.Errorf("%s does not say the modal's cut sentence %q", name, workDayNoteClipped)
+		}
+	}
+}
+
+// TestWorkDayManual_TheHeldWordsAreThePreviews (N7): the held button's words come from Preview asked with HoldForReview,
+// not from the page -- a Preview that would still write ok when held says "Save" in both; a held Preview that fails
+// draws no box, and the approver's Save stands.
+func TestWorkDayManual_TheHeldWordsAreThePreviews(t *testing.T) {
+	w := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+	w.manual.verdict = manual.Verdict{Value: "ok"}
+	w.manual.heldVerdict = &manual.Verdict{Value: "ok"}
+	body := w.hx(http.MethodGet, wdManualURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
+	if !strings.Contains(body, `<span class="wh-manual-save-held">Save</span>`) {
+		t.Error("the held words are not Preview's held answer")
+	}
+	w.manual.heldVerdict, w.manual.heldErr = nil, errors.New("boom")
+	body = w.hx(http.MethodGet, wdManualURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
+	if strings.Contains(body, `name="hold"`) || strings.Contains(body, "wh-manual-save-held") || !strings.Contains(body, ">Save</button>") {
+		t.Error("a failed held Preview drew the box, or the Save lost its words")
 	}
 }
