@@ -55,6 +55,10 @@ func (s *Service) Offer(ctx context.Context, tenantID, employeeID, tapID uuid.UU
 		if t.direction == nil || t.practice {
 			return nil // a refusal, an ignored tap or a training tap: no direction, no card
 		}
+		if s.parityFor(tenantID) {
+			out, err = s.offerParity(ctx, q, tenantID, employeeID, t, p, now)
+			return err
+		}
 		chain, err := readChain(ctx, q, tenantID, employeeID, t.at.Add(-chainBefore), t.at, permission.ViewAll())
 		if err != nil {
 			return err
@@ -96,4 +100,41 @@ func (s *Service) Offer(ctx context.Context, tenantID, employeeID, tapID uuid.UU
 		return nil, fmt.Errorf("claim: offer: %w", err)
 	}
 	return out, nil
+}
+
+// offerParity is Offer on the parity day (M17-33): the same card from ParityDays.Offer, the same claimed-records read,
+// the same prefill. A tap that is not in the claim's set (Q107 (b)) has no card.
+func (s *Service) offerParity(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, t anchorRecord, p person, now time.Time) (*Card, error) {
+	days, err := readParity(ctx, q, tenantID, employeeID, t.at.Add(-parityBefore), now, p)
+	if err != nil {
+		return nil, err
+	}
+	at := days.Index(t.id)
+	if at < 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, 0, at+1)
+	for _, e := range days.events[:at+1] {
+		ids = append(ids, e.ID)
+	}
+	claimedIDs, err := q.ListPunchClaimedAnchors(ctx, store.ListPunchClaimedAnchorsParams{
+		TenantID: tenantID, EmployeeID: employeeID, AnchorIds: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the claimed records: %w", err)
+	}
+	claimed := make(map[uuid.UUID]bool, len(claimedIDs))
+	for _, id := range claimedIDs {
+		claimed[id] = true
+	}
+	cand, ok := days.Offer(at, func(id uuid.UUID) bool { return claimed[id] }, now)
+	if !ok {
+		return nil, nil
+	}
+	a, err := s.readAnchor(ctx, q, tenantID, employeeID, cand.Anchor.ID, p.zone)
+	if err != nil {
+		return nil, fmt.Errorf("read the anchor: %w", err)
+	}
+	return &Card{Kind: cand.Kind, AnchorID: a.id, AnchorAt: a.at, Window: cand.Window,
+		Prefilled: utcOrNil(Prefill(cand.Kind, a.at, a.shift, cand.Window)), Zone: p.zone}, nil
 }

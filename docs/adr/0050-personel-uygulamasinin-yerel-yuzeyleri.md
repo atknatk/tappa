@@ -297,6 +297,10 @@ yanıtının talep kartını taşıması (M16-07 devri (3), *Sonra*) · §3'ün 
   M16-48; M16-49 `values-tr`); denetim durumları ledger'da ölçülmedi. Ç1 ve Ç5 → M16-43; Ç2 ve Ç7 → M16-47; Ç3, Ç4, Ç6 ve K-17 → M16-49.
 - **M16-40:** Faz G turu (hatırlatma, Android gecikme eşiği, vardiyam, kilit ekranı) bu ADR'nin kabulünden sonra.
 
+- **M17-33 notu (2026-12-22):** K-1'in talep listesi (`Service.Open`) anahtarı açık işletmede çapasını parity gününden okur
+  (ADR 0032 *M17-33 notu*); tarayıcının kartıyla aynı çapadır, `Open`'ın K4'süz kuralı aynen kalır. Uygulama tarafında metin ve biçim
+  değişmez.
+
 ## 11. Kabul
 
 *(Kullanıcının kabulünden sonra tarihli not olarak yazılır: kabul edilen K-maddeleri, §3'ün üç eki için kararlar, §7'nin her çelişkisi

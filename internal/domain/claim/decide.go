@@ -132,6 +132,10 @@ func (s *Service) evaluate(ctx context.Context, q *store.Queries, tenantID uuid.
 		return ev, err
 	}
 	ev.index = ev.chain.Index(ev.anchor.id)
+	if s.parityFor(tenantID) {
+		// The chain above stays the focus's neighbours (Q106 (a)): a picture, not the judgement.
+		return s.evaluateParity(ctx, q, tenantID, c, ev, p, at, now)
+	}
 	if ev.index < 0 {
 		ev.state = StateResolved
 		return ev, nil
@@ -148,6 +152,44 @@ func (s *Service) evaluate(ctx context.Context, q *store.Queries, tenantID uuid.
 	case !ok || !w.Contains(at):
 		ev.state = StateOutsideWindow
 	case !ev.chain.Closes(ev.index, at, p.cutoff):
+		ev.state = StateResolved
+	case now.Sub(at) > manual.MaxBackdate:
+		ev.state = StateExpired
+	default:
+		ev.state = StatePending
+	}
+	return ev, nil
+}
+
+// evaluateParity is evaluate on the parity day (M17-33 choice 6): the path live at the decision judges, whatever path
+// the claim was sent on. An anchor that no longer takes this claim -- the day became even, the business moved paths
+// and the chain's anchor is no open punch here -- is StateResolved ("no longer applies"; the class the chain's
+// resolution already has), and Decide writes nothing.
+func (s *Service) evaluateParity(ctx context.Context, q *store.Queries, tenantID uuid.UUID, c store.GetPunchClaimForDecisionRow, ev evaluation, p person, at, now time.Time) (evaluation, error) {
+	days, err := readParity(ctx, q, tenantID, c.EmployeeID, ev.anchor.at.Add(-parityBefore), now, p)
+	if err != nil {
+		return ev, err
+	}
+	i := days.Index(ev.anchor.id)
+	if i < 0 {
+		ev.state = StateResolved
+		return ev, nil
+	}
+	if k, ok := days.Missing(i); !ok || k != Kind(c.Kind) {
+		ev.state = StateResolved
+		return ev, nil
+	}
+	w, ok := days.WindowOf(i, now)
+	if ok && s.widen != nil {
+		w = s.widen(w)
+	}
+	if ok {
+		ev.window = &w
+	}
+	switch {
+	case !ok || !w.Contains(at):
+		ev.state = StateOutsideWindow
+	case !days.Closes(i, at):
 		ev.state = StateResolved
 	case now.Sub(at) > manual.MaxBackdate:
 		ev.state = StateExpired

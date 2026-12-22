@@ -83,6 +83,27 @@ func TestLockOrder_EveryStoppedWriterTakesTheUnitKeysFirst(t *testing.T) {
 			}
 		}
 	}
+	// THE SCOPE BEFORE THE KEYS (M17-31 security LOW 1): every writer that hands the keys a unit-week read wraps that
+	// read in tenant.InScope, so a branch manager's out-of-scope target takes no key and its answer is the writer's own
+	// 404. The claim's decision is wrapped too (its approval is head office's alone, 00134, so the wrapper keeps every
+	// unit-week; a rejection takes no key). Named exceptions: Staff.Move (head office alone at the route -- the M17-31
+	// card's named choice; its domain check is M17-37's open LOW) and manual's two keyed internals (WithinWeeks,
+	// within), which hold what their callers' already-wrapped reads hand them.
+	for _, c := range []struct{ file, decl, keys string }{
+		{"internal/domain/review/review.go", "func (r *Reviewer) Record(", "tenant.HeldWrite("},
+		{"internal/domain/void/void.go", "func (s *Service) run(", "tenant.HeldWrite("},
+		{"internal/domain/leave/leave.go", "func (s *Service) Mark(", "tenant.HeldWrite("},
+		{"internal/domain/leave/leave.go", "func (s *Service) Confirm(", "tenant.HeldWrite("},
+		{"internal/domain/leave/leave.go", "func (s *Service) Cancel(", "tenant.HeldWrite("},
+		{"internal/domain/leave/decide.go", "func (s *Service) Decide(", "tenant.HeldWrite("},
+		{"internal/domain/manual/manual.go", "func (r *Recorder) Record(", "r.WithinWeeks("},
+		{"internal/domain/claim/decide.go", "func (s *Service) Decide(", "s.rec.WithinWeeks("},
+	} {
+		body := funcBody(t, readSource(t, c.file), c.decl)
+		if n, k := strings.Count(body, "tenant.InScope("), strings.Count(body, c.keys); k == 0 || n < k {
+			t.Errorf("%s %s: %d unit-week reads wrapped in tenant.InScope for %d keyed calls (%s)", c.file, c.decl, n, k, c.keys)
+		}
+	}
 	// The claim's approval keeps WithinFirst nowhere: its keys are WithinWeeks's.
 	if strings.Contains(readSource(t, "internal/domain/claim/decide.go"), ".WithinFirst(") {
 		t.Error("claim's Decide calls WithinFirst: its unit keys would not be taken")
