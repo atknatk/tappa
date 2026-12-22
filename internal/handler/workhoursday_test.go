@@ -33,12 +33,12 @@ import (
 // void's gate: the disclosure order, the bins, the writes and what the modal draws. No database.
 
 var (
-	wdPunchIn   = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d135")
-	wdPunchOut  = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d235")
-	wdPunchPeer = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d335")
-	wdRecord    = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d435")
-	wdZone      = mustLoadZone("Europe/Malta")
-	errWDUnknown   = errors.New("no such person in this unit's week")
+	wdPunchIn    = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d135")
+	wdPunchOut   = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d235")
+	wdPunchPeer  = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d335")
+	wdRecord     = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d435")
+	wdZone       = mustLoadZone("Europe/Malta")
+	errWDUnknown = errors.New("no such person in this unit's week")
 )
 
 func mustLoadZone(name string) *time.Location {
