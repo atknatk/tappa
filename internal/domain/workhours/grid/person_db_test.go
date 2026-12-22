@@ -67,6 +67,21 @@ func TestPersonDB_TheCardsDaysReadTheLock(t *testing.T) {
 			if d.Total != row.Total+row.ElsewhereTotal || d.Total != 300 {
 				t.Errorf("the card's total %d, the grid's %d + %d elsewhere", d.Total, row.Total, row.ElsewhereTotal)
 			}
+			// The day modal's person mode (choice 9) on the same days: "Worked" is the card row's figure and the lock is
+			// the home unit's; A's branch reads B as a sentence, never its rows.
+			for _, card := range d.Days {
+				m, err := svc.Day(w.ctx, workhours.DayQuery{GridQuery: workhours.GridQuery{TenantID: w.tenant, View: tc.view},
+					EmployeeID: p, Day: card.Date, Mode: workhours.DayPerson})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if m.Worked != card.Minutes || !m.Locked || m.Zone == nil || m.Row.Name == "" {
+					t.Errorf("%s in the person mode: worked %d locked %v, want the card's %d, locked", card.Date, m.Worked, m.Locked, card.Minutes)
+				}
+				if card.Date == tue && (len(m.Hidden) != tc.masked || (tc.masked == 1 && m.Hidden[0].Minutes != 120)) {
+					t.Errorf("Tuesday's sentences %+v, want %d (B's 120 minutes for the branch)", m.Hidden, tc.masked)
+				}
+			}
 		})
 	}
 }

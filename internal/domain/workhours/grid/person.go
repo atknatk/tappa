@@ -168,7 +168,10 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 	// says nothing of itself -- security LOW on 61924f59, Q99 (b): name and minutes only); every record for head office.
 	inView := map[[16]byte]bool{}
 	pendingInView := map[workweek.Date]int{}
-	listed := map[workweek.Date]bool{} // a day with a live record the view lists: the card's View opens it
+	// listed is each day's live records the view lists (the card's View opens such a day): a branch's own venues', head
+	// office's every one. A record a hidden pair takes is struck off below -- the person mode lists it no more than
+	// the card times it.
+	listed := map[workweek.Date][][16]byte{}
 	for _, row := range r.rows {
 		if !personKeeps(pq, row) {
 			continue
@@ -187,7 +190,7 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 				pendingInView[bd.Day]++
 			}
 			if shown || isPartner(row) {
-				listed[bd.Day] = true
+				listed[bd.Day] = append(listed[bd.Day], row.ID)
 			}
 			if h, ok := r.homes[workweek.WeekOf(bd.Day).Monday()]; ok && workhours.UnitOf(h, true, venue).UnitText() == h.UnitText() {
 				home = append(home, p)
@@ -239,7 +242,7 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 	}
 	seen := map[workweek.Date]bool{}
 	for _, d := range res.Days {
-		day := workhours.PersonDay{Date: d.Date, Start: d.Start, Review: len(d.Warnings), Pending: d.Pending, Viewable: listed[d.Date]}
+		day := workhours.PersonDay{Date: d.Date, Start: d.Start, Review: len(d.Warnings), Pending: d.Pending}
 		if !pq.View.All() {
 			day.Review, day.Pending = 0, pendingInView[d.Date]
 			for _, w := range d.Warnings {
@@ -261,6 +264,7 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 		// how many pairs made them, nor whether one is open -- every masked pair of the day folds into one, after the
 		// shown ones, no times, no Open.
 		var masked *workhours.PersonPair
+		hiddenEnd := map[[16]byte]bool{}
 		for _, p := range d.Pairs {
 			if p.Expansion {
 				continue
@@ -270,6 +274,10 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 					masked = &workhours.PersonPair{Masked: true}
 				}
 				masked.Minutes += p.Minutes
+				hiddenEnd[p.In.ID] = true
+				if !p.Open {
+					hiddenEnd[p.Out.ID] = true
+				}
 				continue
 			}
 			day.Pairs = append(day.Pairs, workhours.PersonPair{In: p.In.At, Out: p.Out.At, Open: p.Open, Minutes: p.Minutes})
@@ -277,6 +285,7 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 		if masked != nil {
 			day.Pairs = append(day.Pairs, *masked)
 		}
+		day.Viewable = slices.ContainsFunc(listed[d.Date], func(id [16]byte) bool { return !hiddenEnd[id] })
 		seen[d.Date] = true
 		out.Days = append(out.Days, day)
 	}

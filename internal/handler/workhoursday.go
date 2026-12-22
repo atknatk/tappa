@@ -197,6 +197,15 @@ func (a *AdminAuth) workDayPersonGate(w http.ResponseWriter, r *http.Request, va
 	}, true
 }
 
+// workDayUnknown is the modal's one 404 after its gate: the card's in the person mode (its door is the card's), the
+// unit's otherwise.
+func workDayUnknown(ask workDayAsk) pages.ProblemView {
+	if ask.q.Mode == workhours.DayPerson {
+		return problemCardUnknown
+	}
+	return problemWorkHoursUnit
+}
+
 // workDayPersonURL is the card's View: the person mode's address (no unit).
 func workDayPersonURL(employee uuid.UUID, day workweek.Date) string {
 	q := url.Values{}
@@ -220,7 +229,7 @@ func (a *AdminAuth) workDayRead(w http.ResponseWriter, r *http.Request, ask work
 		return d, true
 	case a.workHours.unknownPerson != nil && errors.Is(err, a.workHours.unknownPerson),
 		a.workHours.invalid != nil && errors.Is(err, a.workHours.invalid):
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 	default:
 		a.log.Error("panel: could not read the work day", "err", err)
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
@@ -675,7 +684,7 @@ func (a *AdminAuth) workDayVoid(w http.ResponseWriter, r *http.Request) {
 		// A record the modal does not list is a record this door does not know: the door's one 404, before the
 		// reason is looked at and before the void is asked (the disclosure order). An id that is not one is the
 		// boundary's 400 below.
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	}
 	req, err := void.Parse(r.PostForm["id"], r.PostForm.Get("reason"))
@@ -805,11 +814,7 @@ func (a *AdminAuth) workDayStart(w http.ResponseWriter, r *http.Request,
 		status, word = http.StatusBadRequest, "bad-time"
 	case errors.Is(err, tenant.ErrUnknownEmployee):
 		// The person mode's door is the card's: its one 404 (a person gone between the gate and the write).
-		problem := problemWorkHoursUnit
-		if ask.q.Mode == workhours.DayPerson {
-			problem = problemCardUnknown
-		}
-		a.renderProblem(w, r, http.StatusNotFound, problem)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	default:
 		// The week lock's refusals (a locked unit-week in the change's reach -- "from this day onwards" can meet a

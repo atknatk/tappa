@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -32,7 +33,7 @@ func newPersonDayWorld(t *testing.T, role string, scope permission.Scope, d work
 	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
 		On: func(uuid.UUID) bool { return true }, Person: &fakeWorkHoursPerson{days: whPersonDays()},
 		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: wdUnknown}
-	w.cardWorld = newCardWorldWith(t, role, scope, nil, WorkHours(deps))
+	w.cardWorld = newCardWorldWith(t, role, scope, nil, WorkHours(deps), PunchVoids(&fakeVoid{}))
 	return w
 }
 
@@ -43,10 +44,11 @@ var (
 )
 
 // pdBranchDay is the person mode's read for A's branch: Hana's 09:00 → 12:00 at Home, Bravo out of the view as a
-// sentence (2h 0m), the card's 300 minutes, the home unit's week locked.
+// sentence (2h 0m), the card's 300 minutes, the home unit's week locked (the modal's flag -- which never closes a bin:
+// the bin is the void's own answer on the record).
 func pdBranchDay() workhours.Day {
 	at := func(hh int) time.Time { return time.Date(2026, 11, 3, hh, 0, 0, 0, time.UTC) }
-	return workhours.Day{Date: pdDay, Mode: workhours.DayPerson, Zone: time.UTC, Row: workhours.Row{Name: "Hana Home"}, Worked: 300,
+	return workhours.Day{Date: pdDay, Mode: workhours.DayPerson, Zone: time.UTC, Row: workhours.Row{Name: "Hana Home"}, Worked: 300, Locked: true,
 		Rows: []workhours.DayRow{{
 			In:  &workhours.DayPunch{ID: pdPunchIn, At: at(9), Direction: parity.In, VenueID: branchHome, VenueName: "Home", Channel: "qr", Class: parity.Counted},
 			Out: &workhours.DayPunch{ID: pdPunchOut, At: at(12), Direction: parity.Out, VenueID: branchHome, VenueName: "Home", Channel: "qr", Class: parity.Counted},
@@ -116,7 +118,20 @@ func TestWorkDayPerson_EachRowKeepsItsOwnRules(t *testing.T) {
 		t.Fatalf("the void was asked %v, want the day's two listed records once", w.void.asked)
 	}
 	if !strings.Contains(body, `value="`+pdPunchIn.String()+`"`) || strings.Contains(body, `value="`+pdPunchOut.String()+`"`) {
-		t.Errorf("the bins: want one on the open week's record and none on the locked one")
+		t.Errorf("the bins: want one where the void answers voidable and none where it answers week locked")
+	}
+	if !strings.Contains(body, workDayLockedHeadOffice) {
+		t.Error("the modal does not say the home unit's week is locked")
+	}
+	// A record the person mode does not list is the card's 404, before the void is asked (the disclosure order).
+	asked := len(w.void.asked)
+	stray := url.Values{"employee": {cardPersonHome.String()}, "day": {pdDay.String()}, "mode": {"person"},
+		"id": {uuid.New().String()}, "reason": {"wrong"}}
+	if rec := w.b.do(http.MethodPost, workDayVoidHref, stray); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), problemCardUnknown.Title) {
+		t.Errorf("a void of an unlisted record: %d, want the card's 404", rec.Code)
+	}
+	if len(w.void.asked) != asked {
+		t.Errorf("the void was asked %d more time(s) about an unlisted record, want none", len(w.void.asked)-asked)
 	}
 	// A void press in the person mode passes the same gate: the card's, no unit.
 	form := url.Values{"employee": {cardPersonOther.String()}, "day": {pdDay.String()}, "mode": {"person"}, "id": {pdPunchIn.String()}, "reason": {"wrong"}}
@@ -195,4 +210,44 @@ func TestCardAnnual_ARejectedRecordsReason(t *testing.T) {
 	if len(g.rejectedAsked) != 0 {
 		t.Error("a year with no rejected record asked RejectedLeave")
 	}
+}
+
+// TestCardAnnual_TheLogCarriesNoReason (M17-36 Kabul 14; M17-35 Kabul 7's scan on the card's path): the card page
+// logs no rejection reason -- not on a read that draws it (the page carries it: the positive control), not on a read
+// that fails (the warning is logged: the control that the log was written at all).
+func TestCardAnnual_TheLogCarriesNoReason(t *testing.T) {
+	const reason = "M1736-REASON-never-logged"
+	section := func() *fakeLeaveScreens {
+		c := cardAnnualFixture()
+		c.EmployeeID = cardPersonHome
+		var id uuid.UUID
+		for _, r := range c.Records {
+			if r.State == leave.StateRejected {
+				id = r.ID
+			}
+		}
+		return &fakeLeaveScreens{card: c, rejected: []leave.Rejected{{ID: id, Reason: reason, ReasonShown: true}}}
+	}
+	t.Run("a read that draws it", func(t *testing.T) {
+		w := newCardWorldWith(t, "owner", cardAllScope, nil, LeaveScreens(section()))
+		body := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+		if !strings.Contains(body, reason) {
+			t.Fatal("CONTROL: the page does not carry the reason")
+		}
+		if strings.Contains(w.log.String(), reason) {
+			t.Errorf("the log carries the rejection reason:\n%s", w.log.String())
+		}
+	})
+	t.Run("a read that fails", func(t *testing.T) {
+		f := section()
+		f.rejectedErr = errors.New("leave: read the rejected records: boom")
+		w := newCardWorldWith(t, "owner", cardAllScope, nil, LeaveScreens(f))
+		body := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+		if !strings.Contains(w.log.String(), "could not read the card's rejected leave") {
+			t.Fatalf("CONTROL: the failure was not logged:\n%s", w.log.String())
+		}
+		if strings.Contains(w.log.String(), reason) || strings.Contains(body, reason) {
+			t.Error("a failed read logs or draws the reason")
+		}
+	})
 }

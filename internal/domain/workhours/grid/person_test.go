@@ -188,4 +188,40 @@ func TestPersonFold_AnOutOfViewVenueIsOneLine(t *testing.T) {
 	if d := head.Days[0]; len(d.Pairs) != 3 || d.Review == 0 || d.Pending != 1 || d.Minutes != 120 || !d.Pairs[2].Open {
 		t.Errorf("head office's day is %+v, want three pairs (the last open), a review, one pending, 120 minutes", d)
 	}
+	// Kabul 10: the branch's days at B alone have no View; head office's have.
+	if plain.Viewable || busy.Viewable || !head.Days[0].Viewable || !head.Days[1].Viewable {
+		t.Errorf("View: branch %v/%v, head office %v/%v; want none for the branch, both for head office",
+			busy.Viewable, plain.Viewable, head.Days[0].Viewable, head.Days[1].Viewable)
+	}
+}
+
+// TestPersonFold_TheViewColumnFollowsThePairRule (Kabul 10; third eye N8 on fd82132c): a branch's View opens a day the
+// person mode lists a record of. A day whose one in-view record ends a pair from a venue out of the view lists nothing
+// (the pair is hidden whole), so it has no View; a day with an in-view pair has one.
+func TestPersonFold_TheViewColumnFollowsThePairRule(t *testing.T) {
+	zone := time.UTC
+	id, a, b := uuid.New(), uuid.New(), uuid.New()
+	at := func(day, hh int) time.Time { return time.Date(2026, 11, day, hh, 0, 0, 0, zone) }
+	word := func(s string) *string { return &s }
+	var rows []store.ListCountablePunchesRow
+	punch := func(day, hh int, dir string, venue uuid.UUID) {
+		rows = append(rows, store.ListCountablePunchesRow{ID: uuid.New(), EmployeeID: &id, OccurredAt: at(day, hh), Type: word(dir),
+			Verdict: "ok", LocationID: &venue})
+	}
+	punch(3, 8, "in", b) // Tuesday: B's clock-in, A's clock-in pairs with it
+	punch(3, 10, "in", a)
+	punch(5, 9, "in", a) // Thursday: a pair at A
+	punch(5, 12, "out", a)
+	read := personRead{zone: zone, rows: rows,
+		cut:    map[uuid.UUID]workweek.CutoffOf{id: func(workweek.Date) (time.Duration, bool) { return 5 * time.Hour, true }},
+		homes:  map[workweek.Date]tenant.Unit{workweek.WeekOf(exportDay(3)).Monday(): {LocationID: a}},
+		snaps:  map[workweek.Date]gridSnapshot{},
+		venues: map[uuid.UUID]string{a: "Alpha", b: "Bravo"}}
+	got, err := personFold(workhours.PersonQuery{EmployeeID: id, Range: workweek.Range{From: exportDay(2), Through: exportDay(8)}, View: permission.ViewOf(a)}, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Days) != 2 || got.Days[0].Viewable || !got.Days[1].Viewable {
+		t.Errorf("days %+v, want Tuesday without a View and Thursday with one", got.Days)
+	}
 }

@@ -36,6 +36,7 @@ type fakeLeaveScreens struct {
 	// rejected is RejectedLeave's answer; rejectedAsked its ranges.
 	rejected      []leave.Rejected
 	rejectedAsked []workweek.Range
+	rejectedErr   error
 }
 
 func (f *fakeLeaveScreens) AnnualCard(_ context.Context, _ leave.Actor, _ uuid.UUID, _ time.Time) (leave.AnnualCard, error) {
@@ -49,6 +50,9 @@ func (f *fakeLeaveScreens) RejectedLeave(_ context.Context, _ leave.Actor, _ uui
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rejectedAsked = append(f.rejectedAsked, r)
+	if f.rejectedErr != nil {
+		return f.rejected, f.rejectedErr
+	}
 	return f.rejected, f.err
 }
 
