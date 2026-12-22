@@ -328,9 +328,9 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 	var refused *refusalDetail
 	// THE RECORD'S UNIT KEY FIRST (M17-31 choice 9): the week lock's key on the record's unit-week, shared, as the
 	// transaction's first statement (worklock.Hold, through tenant.HeldWrite), then the record's decision key.
-	err := tenant.HeldWrite(ctx, r.data, worklock.Holder{}, d.TenantID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	err := tenant.HeldWrite(ctx, r.data, worklock.Holder{}, d.TenantID, tenant.InScope(d.TenantID, d.ReviewerID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		return recordWeeks(ctx, q, d.TenantID, d.TransactionID)
-	}, func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
+	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		refused = nil
 		q := store.New(tx)
 		// THE RECORD'S DECISION KEY (M17-29 choice 4, ADR 0053 §2.4): a void of the same record takes it too, so neither

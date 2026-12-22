@@ -807,3 +807,68 @@ func TestWeekLockBelt_TheMondayBoundary(t *testing.T) {
 		t.Errorf("%d manual records after the undeclared refusal, want 1", n)
 	}
 }
+
+// TestWeekLockBelt_ALockEventIsHeadOfficesAlone (M17-31 security LOW 2, work_week_lock_needs_head_office): as
+// tappa_app, with the transaction marked by the event's own actor, a lock and an unlock event are refused when the
+// actor is a branch manager ('locations' mode), a disabled owner or a login of another business -- the belt's own
+// constraint name, nothing written. CONTROL: an active owner and an active head-office manager ('all' mode) pass
+// (rolled back), and the owner session is not belted (the fixtures' lock events).
+func TestWeekLockBelt_ALockEventIsHeadOfficesAlone(t *testing.T) {
+	w := newBeltWorld(t)
+	member := func(role, status, mode string, tenantID uuid.UUID) uuid.UUID {
+		id := uuid.New()
+		w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status, scope_mode) VALUES ($1, $2, 'M17-31 member', $3, $4, $5, $6, $7)`,
+			id, tenantID, "wlh-"+id.String()[:12]+"@example.test", "$2a$12$"+strings.Repeat("h", 53), role, status, mode)
+		return id
+	}
+	elsewhere := uuid.New()
+	w.exec(`INSERT INTO tenants (id, name, vat_number, business_type, structure, timezone) VALUES ($1, 'm17-31 belts other', $2, 'restaurant', 'multi', 'Europe/Malta')`,
+		elsewhere, "VAT-M1731H-"+elsewhere.String())
+	branch := member("manager", "active", "locations", w.tenant)
+	head := member("manager", "active", "all", w.tenant)
+	disabled := member("owner", "disabled", "all", w.tenant)
+	stranger := member("owner", "active", "all", elsewhere)
+	week := w.this.Prev()
+	insert := func(actor uuid.UUID, action string) error {
+		return w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true), set_config('lock_timeout', $2, true)`,
+				actor.String(), beltProbeTimeout); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO work_week_locks (tenant_id, location_id, department_id, week_start, action, actor_id) VALUES ($1, $2, NULL, $3::date, $4, $5)`,
+				w.tenant, w.venue, week.Monday().String(), action, actor); err != nil {
+				return err
+			}
+			return errBeltRollback
+		})
+	}
+	events := func() int {
+		return w.count(`SELECT count(*) FROM work_week_locks WHERE tenant_id = $1`, w.tenant)
+	}
+	before := events()
+	for _, c := range []struct {
+		who   string
+		actor uuid.UUID
+	}{{"a branch manager", branch}, {"a disabled owner", disabled}, {"another business's owner", stranger}} {
+		for _, action := range []string{"lock", "unlock"} {
+			err := insert(c.actor, action)
+			var pg *pgconn.PgError
+			if !errors.As(err, &pg) || pg.ConstraintName != "work_week_lock_needs_head_office" {
+				t.Errorf("%s's %s event: %v, want the belt's work_week_lock_needs_head_office", c.who, action, err)
+			}
+		}
+	}
+	for _, c := range []struct {
+		who   string
+		actor uuid.UUID
+	}{{"the owner", w.admin}, {"a head-office manager", head}} {
+		for _, action := range []string{"lock", "unlock"} {
+			if err := insert(c.actor, action); !errors.Is(err, errBeltRollback) {
+				t.Errorf("CONTROL: %s's %s event: %v, want it written (then rolled back)", c.who, action, err)
+			}
+		}
+	}
+	if n := events(); n != before {
+		t.Errorf("%d events written, want none", n-before)
+	}
+}

@@ -227,6 +227,16 @@ BEGIN
             RAISE EXCEPTION 'a week lock names the transaction''s verified actor'
                 USING ERRCODE = 'insufficient_privilege', CONSTRAINT = 'work_week_lock_names_its_actor';
         END IF;
+        -- Locking and unlocking are head office's (ActWeekLock; M17-31 security LOW 2, 00134's
+        -- claim_approval_needs_head_office pattern): the actor is an ACTIVE owner or an ACTIVE manager in 'all' mode of
+        -- the event's business. A branch manager's event, a disabled login's and another business's are refused.
+        IF NOT EXISTS (
+               SELECT 1 FROM public.admin_users AS a
+                WHERE a.id = v_actor AND a.tenant_id = NEW.tenant_id AND a.status = 'active'
+                  AND (a.role = 'owner' OR (a.role = 'manager' AND a.scope_mode = 'all'))) THEN
+            RAISE EXCEPTION 'a week lock is head office''s: an active owner or an active manager of the whole business'
+                USING ERRCODE = 'insufficient_privilege', CONSTRAINT = 'work_week_lock_needs_head_office';
+        END IF;
     END IF;
     IF NEW.department_id IS NOT NULL AND NOT EXISTS (
            SELECT 1 FROM public.departments AS d

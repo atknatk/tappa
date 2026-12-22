@@ -671,9 +671,9 @@ func (r *Recorder) Record(ctx context.Context, e Entry) (Recorded, error) {
 		return Recorded{}, err
 	}
 	var out Recorded
-	weeks := func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	weeks := tenant.InScope(e.TenantID, e.EnteredBy, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		return tenant.RecordWeeks(ctx, q, e.TenantID, tenant.Punch{EmployeeID: e.EmployeeID, At: e.At})
-	}
+	})
 	err := r.WithinWeeks(ctx, e.TenantID, e.EmployeeID, weeks, nil, func(ctx context.Context, tx pgx.Tx, write Write) error {
 		q := store.New(tx)
 		prior, err := q.ExistingManualRecord(ctx, store.ExistingManualRecordParams{
