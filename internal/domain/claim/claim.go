@@ -388,9 +388,9 @@ func pgCode(err error) (code, constraint, message string) {
 func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 // parityBefore is how far before the earliest record a parity read reaches: the anchor of a card lies at most a
-// business day (≤ 26 hours under one cutoff) and K4's T1 before the tap, and the engine needs the 24 hours before the
-// anchor's day (M17-27's widened read). Four days hold all of it; a day the read does not cover is said
-// (ParityDays.covered), never judged.
+// business day and K4's T1 before the tap, and the engine needs the 24 hours before the anchor's day (M17-27's widened
+// read). A business day under dated cutoffs is under 48 hours (one day may open at 00:00 and the next at 23:59), so
+// four days hold the common case; a day the read does not cover is said (ParityDays.covered), never judged.
 const parityBefore = 4 * 24 * time.Hour
 
 // parityAhead is how far past now a parity read reaches: a tap's declared instant may run a little ahead of the
