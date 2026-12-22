@@ -1,12 +1,31 @@
 package pages
 
-import "github.com/atknatk/tappa/web/templates/components"
+import (
+	"github.com/atknatk/tappa/web"
+	"github.com/atknatk/tappa/web/templates/components"
+)
 
 // The Work Hours section (M17-34): the unit picker, the week's navigation, head office's week lock, and one unit's
-// week of worked hours as the server counts them. It loads no script: every number is the server's, and until M17-35
-// a cell is not a button.
+// week of worked hours as the server counts them. Every number is the server's. With the day modal (M17-35) a cell is a
+// button that opens the person's day in a native dialog -- the one script the page loads opens and closes it.
 templ AdminWorkHours(v WorkHoursView) {
-	@PanelShell(v.PanelChrome) {
+	if v.DayModal {
+		@PanelShellWithScript(v.PanelChrome, "/static/vendor/htmx.min.js") {
+			@workHoursBody(v)
+			<dialog id="work-day" class="shift-dialog" aria-labelledby="work-day-title">
+				<div id="work-day-body"></div>
+			</dialog>
+			<script src={ web.AssetURL(ctx, "/static/js/workhours.js") } defer></script>
+		}
+	} else {
+		@PanelShell(v.PanelChrome) {
+			@workHoursBody(v)
+		}
+	}
+}
+
+// workHoursBody is the section's body: the toolbar and the board.
+templ workHoursBody(v WorkHoursView) {
 		<div class="flex min-w-0 flex-col gap-4">
 			@workHoursToolbar(v)
 			if v.Failed {
@@ -55,7 +74,6 @@ templ AdminWorkHours(v WorkHoursView) {
 				</div>
 			}
 		</div>
-	}
 }
 
 // workHoursToolbar is the picker, the week's navigation and head office's lock button. On a phone it stacks.
@@ -149,29 +167,7 @@ templ workHoursGrid(v WorkHoursView) {
 			</thead>
 			<tbody>
 				for _, r := range v.Rows {
-					<tr class={ templ.KV("shift-zebra", r.Zebra) }>
-						<th scope="row" class="font-normal">
-							@workHoursWho(r)
-						</th>
-						for _, c := range r.Cells {
-							<td>
-								@workHoursCell(c)
-							</td>
-						}
-						<td class="shift-num">
-							<span class="wh-total">{ r.Total }</span>
-							if r.Incomplete != "" {
-								<span class="wh-incomplete">Incomplete<span class="sr-only">{ ": " + r.Incomplete }</span></span>
-							}
-							if r.Elsewhere != "" {
-								<span class="wh-elsewhere">
-									<span>Elsewhere</span>
-									<span>{ r.Elsewhere }</span>
-									<span class="sr-only">(not in the total)</span>
-								</span>
-							}
-						</td>
-					</tr>
+					@workHoursTr(r, false)
 				}
 			</tbody>
 			<tfoot>
@@ -191,6 +187,56 @@ templ workHoursGrid(v WorkHoursView) {
 		</table>
 	</div>
 	<p class="font-mono text-xs text-ink/70">{ v.Footer.Summary }</p>
+}
+
+// workHoursTr is one person's row. oob marks it for an out-of-band swap: the day modal's write answers with the modal and
+// this row, so the grid row refreshes with it (M17-35 choice 13). The id is the person's, so the swap finds its row.
+templ workHoursTr(r WorkHoursRow, oob bool) {
+	<tr id={ "work-hours-row-" + r.ID } class={ templ.KV("shift-zebra", r.Zebra) } if oob {
+		hx-swap-oob="true"
+	}>
+		<th scope="row" class="font-normal">
+			@workHoursWho(r)
+		</th>
+		for _, c := range r.Cells {
+			<td>
+				@workHoursCell(c)
+			</td>
+		}
+		<td class="shift-num">
+			<span class="wh-total">{ r.Total }</span>
+			if r.Incomplete != "" {
+				<span class="wh-incomplete">Incomplete<span class="sr-only">{ ": " + r.Incomplete }</span></span>
+			}
+			if r.Elsewhere != "" {
+				<span class="wh-elsewhere">
+					<span>Elsewhere</span>
+					<span>{ r.Elsewhere }</span>
+					<span class="sr-only">(not in the total)</span>
+				</span>
+			}
+		</td>
+	</tr>
+}
+
+// WorkDayAnswer is the day modal's answer to a script's request: the modal's body and, after a write, the person's
+// grid row out of band (nil: none -- the first open does not redraw the row it was opened from).
+templ WorkDayAnswer(day components.WorkDayView, row *WorkHoursRow) {
+	@components.WorkDay(day)
+	if row != nil {
+		<template>
+			@workHoursTr(*row, true)
+		</template>
+	}
+}
+
+// AdminWorkDay is the day modal as a page, for a request without the script.
+templ AdminWorkDay(v WorkDayPageView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="panel-card max-w-3xl p-0">
+			@components.WorkDay(v.Day)
+		</div>
+	}
 }
 
 templ workHoursWho(r WorkHoursRow) {
@@ -217,40 +263,89 @@ templ workHoursWho(r WorkHoursRow) {
 
 // workHoursCell is one day. Its body's priority is card choice 6: the unit's minutes (a duration chip), else the
 // person's leave badge, else "—". The corner badge counts the day's raw records; the ring says there is something to
-// review. It is not a button until M17-35 opens the day modal.
+// review. With the day modal (DayHref) the cell is a button that opens the person's day, and the elsewhere box a second
+// button beside it that opens the other venues' punches (M17-35 choice 9).
 templ workHoursCell(c WorkHoursCell) {
-	<div class={ "wh-cell", templ.KV("wh-ring", c.Review != "") }>
-		if c.Corner != "" {
-			if c.CornerSR != "" {
-				<span class={ "wh-corner", workHoursCornerClass(c.CornerTone) }><span aria-hidden="true">{ c.Corner }</span><span class="sr-only">{ c.CornerSR }</span></span>
+	if c.DayHref != "" {
+		<button
+			type="button"
+			class={ "wh-cell", "wh-press", templ.KV("wh-ring", c.Review != "") }
+			hx-get={ c.DayHref }
+			hx-target="#work-day-body"
+			hx-swap="innerHTML"
+			data-work-day-open
+			aria-haspopup="dialog"
+		>
+			@workHoursCellBody(c)
+			<span class="sr-only">{ ", open " + c.Label }</span>
+		</button>
+		if c.ElsewhereMinutes != "" {
+			if c.ElsewhereHref != "" {
+				<button
+					type="button"
+					class="wh-elsewhere-press"
+					hx-get={ c.ElsewhereHref }
+					hx-target="#work-day-body"
+					hx-swap="innerHTML"
+					data-work-day-open
+					aria-haspopup="dialog"
+				>
+					<span class="wh-elsewhere">
+						<span>{ c.ElsewhereVenues }</span>
+						<span>{ c.ElsewhereMinutes }</span>
+					</span>
+					<span class="sr-only">{ ", open the other venues of " + c.Label }</span>
+				</button>
 			} else {
-				<span class={ "wh-corner", workHoursCornerClass(c.CornerTone) }>{ c.Corner }</span>
+				<span class="wh-elsewhere">
+					<span>{ c.ElsewhereVenues }</span>
+					<span>{ c.ElsewhereMinutes }</span>
+				</span>
 			}
 		}
-		if c.Worked != "" {
-			<span class="shift-chip">{ c.Worked }</span>
-		} else if c.Leave != "" {
-			<span class={ "shift-badge", shiftsBadgeClass(c.Leave) }>
-				{ c.LeaveText }
-				if c.LeavePending {
-					<span aria-hidden="true">{ " ⏳" }</span>
-					<span class="sr-only">(waiting for approval)</span>
-				}
-			</span>
+	} else {
+		<div class={ "wh-cell", templ.KV("wh-ring", c.Review != "") }>
+			@workHoursCellBody(c)
+			if c.ElsewhereMinutes != "" {
+				<span class="wh-elsewhere">
+					<span>{ c.ElsewhereVenues }</span>
+					<span>{ c.ElsewhereMinutes }</span>
+				</span>
+			}
+			if c.Review != "" {
+				<span class="sr-only">{ c.Review }</span>
+			}
+		</div>
+	}
+}
+
+// workHoursCellBody is the cell's face: the corner badge, then the worked chip, the leave badge or "—" (card choice 6);
+// a button cell carries the review words inside it.
+templ workHoursCellBody(c WorkHoursCell) {
+	if c.Corner != "" {
+		if c.CornerSR != "" {
+			<span class={ "wh-corner", workHoursCornerClass(c.CornerTone) }><span aria-hidden="true">{ c.Corner }</span><span class="sr-only">{ c.CornerSR }</span></span>
 		} else {
-			<span class="shift-none" aria-hidden="true">—</span>
-			<span class="sr-only">No hours</span>
+			<span class={ "wh-corner", workHoursCornerClass(c.CornerTone) }>{ c.Corner }</span>
 		}
-		if c.ElsewhereMinutes != "" {
-			<span class="wh-elsewhere">
-				<span>{ c.ElsewhereVenues }</span>
-				<span>{ c.ElsewhereMinutes }</span>
-			</span>
-		}
-		if c.Review != "" {
-			<span class="sr-only">{ c.Review }</span>
-		}
-	</div>
+	}
+	if c.Worked != "" {
+		<span class="shift-chip">{ c.Worked }</span>
+	} else if c.Leave != "" {
+		<span class={ "shift-badge", shiftsBadgeClass(c.Leave) }>
+			{ c.LeaveText }
+			if c.LeavePending {
+				<span aria-hidden="true">{ " ⏳" }</span>
+				<span class="sr-only">(waiting for approval)</span>
+			}
+		</span>
+	} else {
+		<span class="shift-none" aria-hidden="true">—</span>
+		<span class="sr-only">No hours</span>
+	}
+	if c.DayHref != "" && c.Review != "" {
+		<span class="sr-only">{ c.Review }</span>
+	}
 }
 
 // workHoursCornerClass is the corner badge's tone modifier. The names are written out here, in a scanned file, so the

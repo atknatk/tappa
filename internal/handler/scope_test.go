@@ -572,6 +572,8 @@ func TestScopeGate_TheHeadOfficeRoutesArePinned(t *testing.T) {
 		"POST /admin/hr/holidays/edit", "POST /admin/hr/holidays/remove", "POST /admin/hr/holidays/seed",
 		// M17-34: the week lock's confirmation, the lock and the unlock -- head office's (ActWeekLock).
 		"GET /admin/work-hours/lock", "POST /admin/work-hours/lock", "POST /admin/work-hours/unlock",
+		// M17-35: the day modal's "Day starts at" presses -- head office's (ActBusinessDayWrite, as M17-28's).
+		"POST /admin/work-hours/day/start/only", "POST /admin/work-hours/day/start/onward",
 		"POST /admin/locations/venue", "POST /admin/locations/venue/delete", "POST /admin/locations/venue/external-ref",
 		"POST /admin/oauth/authorize", "POST /admin/plaques/encode", "POST /admin/plaques/encode/abort",
 		"POST /admin/plaques/encode/step", "POST /admin/policies/apply", "POST /admin/policies/change",

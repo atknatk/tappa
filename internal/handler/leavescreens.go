@@ -388,12 +388,15 @@ var leaveQuickReasons = []struct {
 func leaveQuickView(q leave.QuickLeave, employee uuid.UUID, day workweek.Date) components.LeaveQuickView {
 	d := q.DayTypes
 	v := components.LeaveQuickView{
-		MarkAction: leaveMarkHref, CancelAction: leaveCancelHref, EmployeeID: employee.String(), Day: day.String(),
+		MarkAction: leaveMarkHref, CancelAction: leaveCancelHref,
+		EmployeeID: employee.String(), Day: day.String(),
 	}
 	if d.Active != "" {
 		v.Active = &components.LeaveQuickActive{
 			RecordID: q.ActiveID.String(), Code: string(d.Active), Word: shiftLabelWords[shifts.LabelKind(d.Active)],
-			Pending: q.ActiveStatus == leaverules.Pending,
+			Pending: q.ActiveStatus == leaverules.Pending, Planned: q.ActiveStatus == leaverules.Planned,
+			// The lock's rule is the domain's (QuickLeave): a planned label's Remove stays open in a locked week.
+			ConfirmOpen: q.ConfirmOpen(), RemoveOpen: q.RemoveOpen(),
 		}
 		return v
 	}
