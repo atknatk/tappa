@@ -335,9 +335,9 @@ func (s *Service) Mark(ctx context.Context, actor Actor, cmd MarkCmd) (Marked, e
 		return Marked{}, err
 	}
 	var out Marked
-	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, tenant.InScope(tenantID, actorID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		return tenant.RangeWeeks(ctx, q, tenantID, cmd.EmployeeID, cmd.From, cmd.Through)
-	}, func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
+	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		out = Marked{}
 		// 2. The actor's mark is the first statement after the unit keys; then the person's leave lock.
 		if err := actor.Mark(ctx, tx); err != nil {
@@ -462,9 +462,9 @@ func (s *Service) Confirm(ctx context.Context, actor Actor, recordID uuid.UUID) 
 		return 0, ErrInvalid
 	}
 	var out leaverules.Status
-	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, tenant.InScope(tenantID, actorID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		return recordWeeks(ctx, q, tenantID, recordID, false)
-	}, func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
+	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("leave: mark the actor: %w", err)
 		}
@@ -573,9 +573,9 @@ func (s *Service) Cancel(ctx context.Context, actor Actor, recordID uuid.UUID) e
 	if recordID == uuid.Nil {
 		return ErrInvalid
 	}
-	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, tenant.InScope(tenantID, actorID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		return recordWeeks(ctx, q, tenantID, recordID, true)
-	}, func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
+	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("leave: mark the actor: %w", err)
 		}

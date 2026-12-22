@@ -419,6 +419,13 @@ func (a *AdminAuth) businessDayRefusal(w http.ResponseWriter, r *http.Request, f
 		a.log.Error("panel business day: the business is past the review's design ceiling")
 		a.redirect(w, businessDayReturn(f, "too-large"))
 	default:
+		// M17-31: the week lock's refusals (a locked unit-week in the change's reach, a locker holding the key, a unit
+		// that moved under the write) are answers, not failures -- no error line.
+		if status, v, class, ok := weekLockProblem(httpx.AdminOf(r).Admin, err); ok {
+			a.log.Warn("panel business day refused: the week lock", "class", class, "level", string(f.level))
+			a.renderProblem(w, r, status, v)
+			return true
+		}
 		a.log.Error("panel: could not review or save the business day", "err", err, "level", string(f.level))
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelWriteFailed)
 	}

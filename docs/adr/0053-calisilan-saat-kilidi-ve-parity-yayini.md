@@ -221,7 +221,7 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
   onayını ister; Faz D değiştirmez (plan M17-29 seçim 13). Düzeltmesi ayrı kart **M17-52**'dir ve kullanıcının onayına bağlıdır. O kart
   gelene dek uygulamanın *"hâlâ içeridesin"* hatırlatması (ADR 0050 (ii)) da iptal edilmiş girişe göre kurulur; yayın duyurusu bunu söyler
   (plan M17-37).
-- **Kademenin şube ve departman düzeyi günün birim atamasından okunur** (öneri; karar Q100'ündür — plan M17-28 seçim 4). ADR 0052 K2'nin
+- **Kademenin şube ve departman düzeyi günün birim atamasından okunur** (plan M17-28 seçim 4). **USER kararı (2026-12-22): Q100 = (a)** — o günün birim ataması; geçmiş günler kaymaz. M17-28 ve M17-31 birleşebilir. ADR 0052 K2'nin
   kademe sırası *"profil şubesi"* der, CLAUDE.md §5'in iş günü paragrafı *"çalışanın profil şubesi"*'ni anar. Profil tarihsizdir; ondan
   okumak bir taşımadan sonra geçmiş günleri yeni şubenin kesimiyle yeniden kovalardı ve K2'nin *"geçmiş günler kaymaz"* kuralını bozardı.
   Bu ADR iki metinden bilerek ayrılır: okuma günün birim atamasıdır (`UnitsOn`). Bedel: taşıma ile sonraki Pazartesi arasındaki
@@ -246,7 +246,7 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
 2. **Q74** — `/v1/timesheets` alanlarının parity anlamı. **Cevaplandı (2026-12-22):** alanlar kalır, anlamlar rehberde iki dilde.
 3. **Q64** — talep kartının parity koşulu (§9). Açık; plan M17-33 ve yayın (M17-37). M17-33'ün hazırlığında Q101–Q108 açıldı.
 4. **Q76** — şube yöneticisinin iptaline dört göz. **Cevaplandı (2026-12-22): (a)**, şube anında iptal eder.
-5. **Q100** — kademenin şube/departman düzeyi neyden okunur (§3.3). Açık; plan M17-28.
+5. **Q100** — kademenin şube/departman düzeyi neyden okunur (§3.3). Plan M17-28. **Cevaplandı (kullanıcı, 2026-12-22) — (a).**
 
 ## 5. Elenen alternatifler
 
