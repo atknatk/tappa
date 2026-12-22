@@ -6942,8 +6942,11 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
    - Gün D için: D'nin en yeni istisna satırı (NULL değilse) › kişi geçmişinin D'deki değeri (NULL değilse) › kademe: departman ›
      şube › işletme, her biri **kendi tarihli geçmişinin D'deki değeri** › sistem varsayılanı. İşletme düzeyi her zaman doludur
      (başlangıç satırı + NOT NULL); sistem varsayılanına pratikte inilmez, ama çözücü onu adlandırır (SDH-03'ün ikinci yarısı).
-   - Her tarihli okuma `workweek.Resolve`'dur; SQL yalnız satırları **daraltır** (D−1…D+1'i kapsayan sınırlı bir okuma), kazananı
-     seçmez. Bir DB testi SQL daraltmasıyla Go çözümünün her seed kişisi ve her gün için aynı değeri verdiğini ölçer (daraltmanın bir
+   - Her tarihli okuma `workweek.Resolve`'dur; SQL yalnız satırları **daraltır** (yerel tarih d için d−1…d+3'ü kapsayan sınırlı bir
+     okuma), kazananı seçmez. *Düzeltme (2026-12-22, ölçüldü — `workweek.BusinessDayAt`, `businessday.go`):* pencerenin sağ ucu
+     `min(D+1 @ H(D+1), D+2 @ H(D+2))`'dir ve D, d+1'e kadar çıkabilir, yani fonksiyon d−1…d+3'ün kesimini sorar; D−1…D+1'e
+     daraltılmış bir okuma kesimden sonraki her dokunuşu sessizce *"iş günü yok"*a düşürürdü. Dokunuş yolunun okuması bu yüzden
+     en az d−1…d+3'ü kapsar. Bir DB testi SQL daraltmasıyla Go çözümünün her seed kişisi ve her gün için aynı değeri verdiğini ölçer (daraltmanın bir
      satırı kaçırması bir mutasyondur).
    - Çözücü değerle birlikte **kaynağını** da döndürür (istisna / kişi / departman / şube / işletme): gün modalının *"Day starts at"*
      ipucu ve iş günü ayarları ekranının *"devralıyor"* cümlesi bunu okur.
