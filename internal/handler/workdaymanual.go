@@ -535,6 +535,10 @@ func workDaySaveWords(v manual.Verdict) string {
 
 // workDayAcceptable reports whether the suggestion's shown clock, rebuilt as the dialog's write rebuilds it
 // (WorkDayInstant), is the suggestion's own instant. A failed rebuild draws no Accept.
+//
+// COST (N8): one WorkDayInstant transaction (the zone and the person's dated day starts) per suggestion drawn, on every
+// modal GET. Accepted: a day has a suggestion only for a check-out with no check-in -- rarely more than one -- and the
+// question must be asked of the write's own path, not of the reader's window, for the guard to mean anything.
 func (a *AdminAuth) workDayAcceptable(ctx context.Context, ask workDayAsk, s workhours.DaySuggestion, clock string) bool {
 	at, err := a.workHours.manual.WorkDayInstant(ctx, ask.q.TenantID, ask.q.EmployeeID, ask.q.Day, clock)
 	return err == nil && at.Equal(s.At)

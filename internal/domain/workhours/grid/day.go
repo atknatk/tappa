@@ -375,7 +375,7 @@ func wallAt(d workweek.Date, m int, zone *time.Location) time.Time {
 func suggestions(d workhours.Day, scopeVenue uuid.UUID, own map[uuid.UUID]string) []workhours.DaySuggestion {
 	orphans, shifts := suggestionInputs(d, scopeVenue, own)
 	var out []workhours.DaySuggestion
-	for _, g := range suggestCheckIns(orphans, shifts) {
+	for _, g := range suggestCheckIns(orphans, shifts, workhours.MinutesFrom(d.Start, d.End)) {
 		out = append(out, workhours.DaySuggestion{Row: g.Pair, At: d.Start.Add(time.Duration(g.Start) * time.Minute), VenueID: g.Area})
 	}
 	return out

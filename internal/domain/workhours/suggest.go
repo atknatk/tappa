@@ -41,10 +41,18 @@ type Suggestion struct {
 	Area  uuid.UUID // the orphan's Area (SC-04): the check-in is written where the check-out was
 }
 
-// SuggestCheckIns proposes at most one check-in per orphan, each shift used at most once.
+// SuggestCheckIns proposes at most one check-in per orphan, each shift used at most once. length is the work day's
+// window [H(D), H(D+1)) in minutes from H(D) -- the caller measures H(D+1) with MinutesFrom, so a day start that
+// changes between D and D+1 (or a DST night) is already in it.
 //
-// A CANDIDATE is a non-label shift not yet used whose Start is STRICTLY before the orphan's Out: a shift starting at the
-// check-out's own minute would make a zero-length pair, so it is not a start for that check-out (SC-03 (a)'s boundary).
+// A CANDIDATE is a non-label shift not yet used whose Start is INSIDE THE WINDOW, 0 <= Start < length, and STRICTLY
+// before the orphan's Out: a shift starting at the check-out's own minute would make a zero-length pair, so it is not a
+// start for that check-out (SC-03 (a)'s boundary). A start outside the window is another work day's minute: the
+// day modal's dialog files a typed clock inside this work day (manual.WorkDayInstant moves a clock before H(D) onto
+// the next calendar day), so such a suggestion could never be accepted at its own instant -- it is not shown at all
+// (M17-30's review: 05:00 start, a 04:00-12:00 slice, an 11:00 check-out suggested 04:00, which Accept would have
+// written as the next day's 04:00). The rule lives here, not at the caller, so the pure function is the whole answer
+// to "which slices may be suggested" and the table tests it without a database.
 //
 // THE PICK among the candidates, first difference wins:
 //  1. the latest Start (SC-05) -- the shift closest before the check-out is the one the person was leaving;
@@ -58,8 +66,8 @@ type Suggestion struct {
 // served the later check-out first (by Out descending, or a global best-fit) would give pair 1 instead. Sorting by Pair
 // here, rather than trusting the slice's order, makes the answer independent of how the caller built the slice; two
 // orphans with the same Pair keep their slice order. The result is in that same order.
-func SuggestCheckIns(orphans []SuggestOrphan, shifts []SuggestShift) []Suggestion {
-	if len(orphans) == 0 || len(shifts) == 0 {
+func SuggestCheckIns(orphans []SuggestOrphan, shifts []SuggestShift, length int) []Suggestion {
+	if len(orphans) == 0 || len(shifts) == 0 || length <= 0 {
 		return nil
 	}
 	ordered := slices.Clone(orphans)
@@ -70,7 +78,7 @@ func SuggestCheckIns(orphans []SuggestOrphan, shifts []SuggestShift) []Suggestio
 	for _, o := range ordered {
 		best := -1
 		for i, s := range shifts {
-			if used[i] || s.Label || s.Start >= o.Out {
+			if used[i] || s.Label || s.Start < 0 || s.Start >= length || s.Start >= o.Out {
 				continue
 			}
 			if best < 0 || better(s, shifts[best], o.Out) {
