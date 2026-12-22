@@ -83,12 +83,12 @@ func TestWorkDayPerson_TheCardsGate(t *testing.T) {
 }
 
 // TestWorkDayPerson_TheBranchsSentenceAndRows (choice 9, Q99 (b)): the branch reads its own venue's rows and B in a
-// sentence with its minutes -- no row of B's, no time of B's -- the card's figure as Worked, every venue in the head,
+// sentence with its minutes -- no row of B's, no time of B's -- the card's figure as Worked, "your venues" in the head,
 // and no add link (the card has no Add transaction).
 func TestWorkDayPerson_TheBranchsSentenceAndRows(t *testing.T) {
 	w := newPersonDayWorld(t, "manager", cardBranchScope, pdBranchDay())
 	body := w.b.do(http.MethodGet, workDayPersonURL(cardPersonHome, pdDay), nil).Body.String()
-	for _, want := range []string{"These punches are on Bravo&#39;s Work Hours (2h 0m).", "09:00", "12:00", "5h 0m", "every venue", "Hana Home"} {
+	for _, want := range []string{"These punches are on Bravo&#39;s Work Hours (2h 0m).", "09:00", "12:00", "5h 0m", "your venues", "Hana Home"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the modal lacks %q", want)
 		}
@@ -250,4 +250,34 @@ func TestCardAnnual_TheLogCarriesNoReason(t *testing.T) {
 			t.Error("a failed read logs or draws the reason")
 		}
 	})
+}
+
+// TestWorkDayPerson_TheHeadSaysWhatIsListed (security lens LOW, 86fafedd): the person mode claims every venue only in a
+// view of the whole business. A branch's modal lists its own venues' punches and names the others in sentences, so its
+// head says "your venues" and its review panel "Only the punches at your venues are listed." -- never "every venue".
+func TestWorkDayPerson_TheHeadSaysWhatIsListed(t *testing.T) {
+	d := pdBranchDay()
+	d.LeaveOnPunchedDay = true // the review panel is drawn
+	for _, c := range []struct {
+		role       string
+		scope      permission.Scope
+		want, lack []string
+	}{
+		{"manager", cardBranchScope, []string{"· your venues", "Only the punches at your venues are listed."},
+			[]string{"every venue", "Every venue", "Only this unit"}},
+		{"owner", cardAllScope, []string{"· every venue", "punches of the day are listed."},
+			[]string{"your venues", "Only this unit"}},
+	} {
+		body := newPersonDayWorld(t, c.role, c.scope, d).b.do(http.MethodGet, workDayPersonURL(cardPersonHome, pdDay), nil).Body.String()
+		for _, s := range c.want {
+			if !strings.Contains(body, s) {
+				t.Errorf("%s: the modal lacks %q", c.role, s)
+			}
+		}
+		for _, s := range c.lack {
+			if strings.Contains(body, s) {
+				t.Errorf("%s: the modal says %q", c.role, s)
+			}
+		}
+	}
 }

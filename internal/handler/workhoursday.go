@@ -325,11 +325,18 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 		v.Fields.Zebra = "1"
 	}
 	person := q.Mode == workhours.DayPerson
+	// everyVenue: the person mode lists every venue's punches only in a view of the whole business; a branch's lists
+	// its own venues' and names the others in sentences, so its head and its review panel say so (no claim of a
+	// whole the branch does not see).
+	everyVenue := person && q.View.All()
 	switch {
-	case person:
+	case everyVenue:
 		// No unit: the card's day, every venue (choice 9).
 		v.Href, v.Fields.Unit = workDayPersonURL(q.EmployeeID, q.Day), ""
 		v.Sub = dayHead(q.Day) + " · every venue"
+	case person:
+		v.Href, v.Fields.Unit = workDayPersonURL(q.EmployeeID, q.Day), ""
+		v.Sub = dayHead(q.Day) + " · your venues"
 	case q.Mode == workhours.DayElsewhere:
 		v.Sub = dayHead(q.Day) + " · elsewhere"
 	default:
@@ -357,7 +364,7 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 		// The person mode's warnings are the engine's on the records it lists (the reader's), the card's mark.
 		v.Review = workDayReview(d, zone)
 		if v.Review != nil {
-			v.Review.EveryVenue = person
+			v.Review.EveryVenue, v.Review.YourVenues = everyVenue, person && !everyVenue
 		}
 	default:
 		v.Band, v.BandNote = workDayBand(d)

@@ -55,6 +55,8 @@ templ WorkDay(v WorkDayView) {
 						<p class="text-sm text-ink">Punches pair in the order they happened; each one stands in the column of the direction it was recorded with.
 							if v.Review.EveryVenue {
 								Every venue's punches of the day are listed.
+							} else if v.Review.YourVenues {
+								Only the punches at your venues are listed.
 							} else {
 								Only this unit's punches are listed.
 							}
