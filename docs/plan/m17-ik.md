@@ -8630,7 +8630,10 @@ satırları hedefli koşuyla okundu; büyük testler yine CI'da bir kez koşar.
   `TestWeekLock00162_TheDown`: satır tutmadığı için 55000 durumu yok (yalnız kemer), `tappa_app`'le 42501 ve kemer kalır, koşunca gider,
   Up aynı tetikleyiciyi karakter karakter geri getirir.
 - **Kalanlar CI'ındır ya da kullanıcınındır:** tam `-race`, mutasyon seti, `make check`/`audit`/`check-sandbox`/`restore-check`, parity
-  kapsamı (`go test -cover ./internal/domain/parity`), ADR 0053 durumu ve Faz E devir notlarının okuması (kapanış notu).
+  kapsamı (`go test -cover ./internal/domain/parity`) ve ADR 0053 durumu.
+- **Faz E devir notları okundu (2026-12-22):** Faz D'nin Faz E'ye bıraktığı dört madde (görüntü sütunları, tek hesap fonksiyonu, sütun
+  menüsü, XLSX sütunları) yeri olmadığı için Faz E bölümüne *"Faz D'den devir notu"* olarak yazıldı; geri kalanı (Q92'nin kredisi,
+  Fixed/Overtime/Planned/Difference) M17-38 ve M17-39'un satırlarında ya da Faz C'nin devir notunda zaten duruyor.
 
 **Kapsam — parity yayını (ADR 0052 §6; *Yayın stratejisi*).** Sıra: gölge ölçüm → duyuru ve rehber notu → işletme başına açılış.
 1. **Gölge ölçüm, işletme başına, üretim sınırının içinde.** M17-02'nin 6. ölçümü (ertelendi, kullanıcı kararı 2026-12-10) burada koşar,
@@ -8959,6 +8962,19 @@ paragrafına önerilen cümle (Q96 usulü, ayrı `docs(claude)` commit'i).
 > - **M17-45:** `/v1` izni M17-20'nin görünürlük tablosunu açar. `leave_records.origin`'in CHECK'i `api`'yi ekler. Tipin `/v1`'deki
 >   görünürlüğü ve log kuralı (tip ve gerekçe loglanmaz) Faz F ADR'sinin konusudur (Q79). Kapalı liste taraması (M17-20) bilerek
 >   genişletilir.
+
+> **Faz D'den devir notu (2026-12-22, M17-37 kapanışının okuması) — M17-38, M17-39, M17-40.** Faz D kartlarının Faz E'ye bıraktığı ve
+> yukarıdaki satırlarda ya da notlarda yeri olmayan dört madde; her biri kaynağının cümlesiyle.
+> - **Kilit görüntüsünün sütunları** (M17-31 madde 3, 00161): `work_week_lock_days` / `work_week_lock_people` bugün yalnız dakika taşır.
+>   M17-38 kredi veren izin günü sayısını, M17-39 planlı ve Fixed/Overtime sütunlarını **NULL'lanabilir** ekler; görüntü append-only'dir
+>   ve çocuk yalnız aynı işlemde yazılmış `lock` olayına bağlanır, yani eski kilitlerin satırları NULL kalır — Faz E okuyucusu NULL'u
+>   *"kilitlendiğinde yoktu"* diye okur, sıfır diye değil. Ad, kod, izin tipi, gerekçe yine girmez (sağlık verisi, K6).
+> - **Tek hesap fonksiyonu** (M17-32 madde 2): Overtime (M17-38, M17-40) parity'yi Work Hours gibi `ledger`'in tek yolundan okur;
+>   ikinci bir parity kopyası yazılmaz (HR-REF §4.7/10).
+> - **Sütun menüsü** (M17-34): `PrefWorkHoursColumns` (`internal/adminauth/preferences.go`) Faz D'de okunmaz; menüyü ve tercihin
+>   okunmasını M17-39 getirir.
+> - **XLSX** (M17-36 *Kapsam dışı*): grid'in Fixed/Overtime sütunlarının dışa aktarılan dosyaya girmesi M17-39'undur; dışa aktarımın sütun
+>   testleri (`internal/handler/workhoursexport_test.go`) o kartta genişler (XLSX'in bayt sabiti yoktur — ölçüldü, 2026-12-22).
 
 > **M17-24'ten devir notu (2026-12-21) — M17-38.** İK ayarlarının metni M17-38'de yeniden okunur.
 > - Genel ayarlar bugün *"Changes apply to every week that isn't locked, including past weeks."* der.
