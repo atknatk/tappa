@@ -555,10 +555,10 @@ templ cardWorkHours(v CardWorkHoursView) {
 										<span class="block font-mono text-ink/70">{ row.Start }</span>
 									}
 									if row.Review != "" {
-										<span class="wh-corner wh-corner--odd">{ row.Review }</span>
+										<span class="block text-xs font-medium text-tomato">{ row.Review }</span>
 									}
 									if row.Pending != "" {
-										<span class="wh-corner wh-corner--pending">{ row.Pending }</span>
+										<span class="block text-xs text-ink/70">{ row.Pending }</span>
 									}
 								</td>
 								<td class="py-2 pr-3 font-mono text-ink">
@@ -588,7 +588,7 @@ templ cardWorkHours(v CardWorkHoursView) {
 								</td>
 								<td class="py-2">
 									if row.ViewHref != "" {
-										<a href={ templ.URL(row.ViewHref) } class="text-sm font-medium text-tappa-green underline" data-card-work-day-view>View</a>
+										<a href={ templ.URL(row.ViewHref) } class="inline-flex min-h-11 items-center text-sm font-medium text-tappa-green underline" data-card-work-day-view>View</a>
 									}
 								</td>
 							</tr>
