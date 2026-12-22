@@ -85,6 +85,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/worklock"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -424,6 +425,16 @@ type Entry struct {
 	// record is then written 'flag' and waits for somebody else. At a partner's venue it is refused
 	// (ErrNoHoldAtPartnerVenue). The panel's control is M17-30's; today no form posts it.
 	HoldForReview bool
+	// AtVenue: LocationID is where the record is filed, for EVERY person, not only one with no home venue -- the day
+	// modal's dialog (M17-30 choice 3), filed by InsertManualTransactionAtVenue at an active venue of this business
+	// with the person's own department (the tap path's pair at another branch). A branch manager's venue must be in
+	// their scope; one that is not answers ErrVenue, like a venue that does not exist. It names no partner venue and
+	// no anchor (validate refuses the mix). The Transactions form leaves it false: its profile rule is unchanged.
+	AtVenue bool
+	// WorkDay is the work day the dialog's record was typed into (M17-30 choice 5), zero for none. When set the write
+	// reads At back under the person's lock with M17-28's resolver and refuses an instant bucketed into another day
+	// (ErrNotInWorkDay) -- the handler built At with WorkDayInstant, and the day start may have changed since.
+	WorkDay workweek.Date
 	// MustApprove: the record is written 'ok' or not at all (a punch claim's approval, ADR 0052 open topic
 	// 17 -> (a): an approval's record is never pending). A writer VerdictFor would write 'flag' is
 	// ErrNotApprover, nothing written.
@@ -707,6 +718,7 @@ func (r *Recorder) Record(ctx context.Context, e Entry) (Recorded, error) {
 			"record_id", out.ID, "employee_id", e.EmployeeID, "entered_by", e.EnteredBy, "same", same)
 		return out, err
 	case errors.Is(err, ErrVenue), errors.Is(err, ErrUnknownEmployee),
+		errors.Is(err, ErrNotInWorkDay), errors.Is(err, ErrWorkDayUnresolved),
 		errors.Is(err, tenant.ErrWeekLocked), errors.Is(err, tenant.ErrUnitChanged), errors.Is(err, tenant.ErrUnitBusy):
 		return Recorded{}, err
 	case isWriterRefusal(err):
@@ -740,7 +752,7 @@ func existingOf(ctx context.Context, q *store.Queries, e Entry, prior store.Exis
 		return Existing{}, fmt.Errorf("read the person for the same record: %w", err)
 	}
 	venue := e.LocationID
-	if who.LocationID != nil {
+	if who.LocationID != nil && !e.AtVenue {
 		venue = *who.LocationID
 	}
 	x.SameVenue = x.SiteLocationID == uuid.Nil && prior.LocationID != nil && *prior.LocationID == venue
@@ -761,6 +773,14 @@ func (r *Recorder) validate(e Entry) error {
 	}
 	if _, ok := ParseDirection(string(e.Direction)); !ok {
 		return ErrDirection
+	}
+	if e.AtVenue {
+		switch {
+		case e.SiteLocationID != uuid.Nil || e.AnchorID != uuid.Nil:
+			return errors.New("manual: a record filed at a chosen venue names no partner venue and no anchor")
+		case e.LocationID == uuid.Nil:
+			return ErrVenue
+		}
 	}
 	return r.Bounds(e.At)
 }
@@ -1016,6 +1036,16 @@ func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool
 	if err := writerInScope(ctx, q, e, w, who.LocationID); err != nil {
 		return err
 	}
+	// THE DIALOG'S INSTANT, READ BACK UNDER THE LOCK (M17-30 choice 5): M17-28's resolver as the write sees it.
+	if !e.WorkDay.Zero() {
+		loc, cutoffOf, err := cutoffsAround(ctx, q, e.TenantID, e.EmployeeID, e.WorkDay)
+		if err != nil {
+			return err
+		}
+		if err := inWorkDay(e.At, e.WorkDay, loc, cutoffOf); err != nil {
+			return err
+		}
+	}
 	// THE WEEK LOCK, AFTER THE WRITER'S SCOPE (M17-31 choice 9): the record's own unit-week, held by WithinWeeks.
 	if len(locked) > 0 {
 		uw, ok, err := tenant.RecordUnitWeek(ctx, q, e.TenantID, tenant.Punch{EmployeeID: e.EmployeeID, At: e.At})
@@ -1049,6 +1079,9 @@ func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool
 	out.SelfDecided = v.SelfDecided
 	if e.AnchorID != uuid.Nil {
 		return r.recordAtAnchor(ctx, tx, e, v, backdated, out)
+	}
+	if e.AtVenue {
+		return r.recordAtVenue(ctx, tx, e, v, backdated, out)
 	}
 	if who.LocationID == nil && e.LocationID == uuid.Nil {
 		return ErrVenue
@@ -1175,6 +1208,48 @@ func (r *Recorder) recordAtAnchor(ctx context.Context, tx pgx.Tx, e Entry, v Ver
 		params.Note = &n
 	}
 	row, err := store.New(tx).InsertManualTransactionAtAnchor(ctx, params)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrVenue
+		}
+		return manualRefusal(err)
+	}
+	*out = Recorded{
+		SelfDecided: out.SelfDecided,
+		ID:          row.ID,
+		At:          row.OccurredAt,
+		CreatedAt:   row.CreatedAt,
+		Direction:   Direction(deref(row.Type)),
+		Verdict:     row.Verdict,
+		Channel:     row.Channel,
+		Backdated:   backdated,
+		EmployeeID:  e.EmployeeID,
+	}
+	if row.Trust != nil {
+		out.Trust = *row.Trust
+	}
+	return r.trailOf(ctx, tx, e, backdated, false, out)
+}
+
+// recordAtVenue is Record's write for the day modal's dialog (M17-30 choice 3): the venue is the entry's, resolved by
+// InsertManualTransactionAtVenue inside this business and active (zero rows -- the person was read above -- is
+// ErrVenue), the department the person's own.
+func (r *Recorder) recordAtVenue(ctx context.Context, tx pgx.Tx, e Entry, v Verdict, backdated bool, out *Recorded) error {
+	params := store.InsertManualTransactionAtVenueParams{
+		TenantID:   e.TenantID,
+		EmployeeID: e.EmployeeID,
+		LocationID: e.LocationID,
+		EnteredBy:  e.EnteredBy,
+		Pending:    !v.Approved(),
+		Type:       string(e.Direction),
+		OccurredAt: e.At.UTC(),
+		Trust:      tap.TrustBase,
+	}
+	if e.Note != "" {
+		n := e.Note
+		params.Note = &n
+	}
+	row, err := store.New(tx).InsertManualTransactionAtVenue(ctx, params)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrVenue

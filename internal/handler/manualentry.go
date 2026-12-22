@@ -543,7 +543,9 @@ func manualInstant(f manualForm, zoneName string) (time.Time, string) {
 	if f.date == "" || f.clock == "" {
 		return time.Time{}, "when"
 	}
-	at, err := time.ParseInLocation("2006-01-02 15:04", f.date+" "+f.clock, manualZone(zoneName))
+	// The one conversion the day modal's dialog shares (manual.WallClock), so an autumn wall clock is the same
+	// instant on both; this form keeps its counted spring-gap behaviour above and ignores exists.
+	at, _, err := manual.WallClock(f.date, f.clock, manualZone(zoneName))
 	if err != nil {
 		// THE ERROR IS NOT PRINTED. time's parse failure quotes the offending input,
 		// and while a date field is not a note, the rule is the same one review.go

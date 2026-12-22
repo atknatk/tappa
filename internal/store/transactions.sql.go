@@ -1258,6 +1258,91 @@ func (q *Queries) InsertManualTransactionAtAnchor(ctx context.Context, arg Inser
 	return i, err
 }
 
+const insertManualTransactionAtVenue = `-- name: InsertManualTransactionAtVenue :one
+INSERT INTO transactions (
+    tenant_id, employee_id, location_id, department_id, type, occurred_at,
+    trust, verdict, note, channel, entered_by, practice, queued
+)
+SELECT $1, e.id, l.id, e.department_id, $2::text,
+       $3, $4::smallint, CASE WHEN $5::boolean THEN 'flag' ELSE 'ok' END,
+       $6::text, 'manual', $7::uuid, false, $5::boolean
+FROM employees e
+JOIN locations l
+  ON l.tenant_id = $1
+ AND l.id = $8::uuid
+ AND l.active
+WHERE e.tenant_id = $1
+  AND e.id = $9::uuid
+RETURNING id, occurred_at, created_at, type, verdict, channel, trust, practice, queued
+`
+
+type InsertManualTransactionAtVenueParams struct {
+	TenantID   uuid.UUID
+	Type       string
+	OccurredAt time.Time
+	Trust      int16
+	Pending    bool
+	Note       *string
+	EnteredBy  uuid.UUID
+	LocationID uuid.UUID
+	EmployeeID uuid.UUID
+}
+
+type InsertManualTransactionAtVenueRow struct {
+	ID         uuid.UUID
+	OccurredAt time.Time
+	CreatedAt  time.Time
+	Type       *string
+	Verdict    string
+	Channel    string
+	Trust      *int16
+	Practice   bool
+	Queued     bool
+}
+
+// THE DAY MODAL'S MANUAL RECORD, FILED AT THE VENUE THE MANAGER CHOSE (M17-30 choice 3; PAGES §B.9).
+// InsertManualTransaction's statement and its narrowing -- verdict 'ok' or 'flag' from one boolean, channel
+// 'manual', practice false, queued the flag, no evidence column named, trust a parameter, entered_by required --
+// word for word, with ONE difference: location_id is the PARAMETER, for everybody, not the profile's.
+//
+// 🔴 WHY A POSTED VENUE IS NOT "THE MANAGER'S GUESS" HERE. InsertManualTransaction keeps the profile venue so a
+// form cannot mis-file somebody; the modal's dialog is where a manager files the shift a person covered at another
+// branch, the record §5 wants at the TAPPED venue. The venue is still resolved by the database, never trusted: the
+// join reads it inside THIS tenant and ACTIVE (an unknown, a foreign or an archived venue is ZERO ROWS, never a
+// foreign write; the composite FK (location_id, tenant_id) is the braces), and internal/domain/manual holds a
+// branch manager to the venues in their scope before the statement runs (writerInScope; ErrVenue, the same answer
+// as a venue that does not exist).
+//
+// department_id IS THE EMPLOYEE'S, the pair the tap path writes for a tap at another branch
+// (internal/domain/checkin: f.departmentID = emp.DepartmentID, whatever plaque was tapped): a department is not a
+// venue (InsertManualSiteTransaction's sentence), so the two paths never file one shift two ways.
+func (q *Queries) InsertManualTransactionAtVenue(ctx context.Context, arg InsertManualTransactionAtVenueParams) (InsertManualTransactionAtVenueRow, error) {
+	row := q.db.QueryRow(ctx, insertManualTransactionAtVenue,
+		arg.TenantID,
+		arg.Type,
+		arg.OccurredAt,
+		arg.Trust,
+		arg.Pending,
+		arg.Note,
+		arg.EnteredBy,
+		arg.LocationID,
+		arg.EmployeeID,
+	)
+	var i InsertManualTransactionAtVenueRow
+	err := row.Scan(
+		&i.ID,
+		&i.OccurredAt,
+		&i.CreatedAt,
+		&i.Type,
+		&i.Verdict,
+		&i.Channel,
+		&i.Trust,
+		&i.Practice,
+		&i.Queued,
+	)
+	return i, err
+}
+
 const insertTransaction = `-- name: InsertTransaction :one
 INSERT INTO transactions (
     tenant_id, employee_id, location_id, department_id, tag_uid, ctr, type,
