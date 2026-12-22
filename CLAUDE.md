@@ -102,7 +102,14 @@ internal/domain/tenant/  tenant/lokasyon/departman/çalışan iş kuralları; d�
                       sahibin Link/Unlink'i, bağlı yöneticinin kendi satırını arşivleme/geri getirme/taşıma reddi
                       (`refuseOwnLinkedRow`), yönetici adresiyle ekleme reddi; arşivden dönüş `unarchive.go` (M17-07) —
                       yalnız merkez, tek işlemde `invited`'a dönüş, eski bağların (oturum, cihaz, davet, onay isteği)
-                      iptali ve kalıcı `returned_at` işareti (00139)
+                      iptali ve kalıcı `returned_at` işareti (00139); tarihli iş günü yazarları (M17-28)
+                      `daycutoffhistory.go` — kişinin *"bu günden itibaren"* geçmişi (bugün ya da geçmiş bir gün),
+                      tek günlük istisna ve geri çekilmesi, her kademe `Set`'inin bugünden tarihli satırı; sıra:
+                      `Actor.Mark` → kişi kilidi → öz-satır kuralı (ADR 0037) → kilit kancası (`LockCheck`) → satır +
+                      00064 sütununun aynası + `audit_log`, tek işlem; hafta kilidinin ortak dili `unitweek.go` (M17-31) —
+                      `UnitWeek`, `HeldWrite` (kümeyi önce okur, `Hold`'dan sonra yeniden okur; küme kaydıysa bir kez
+                      yeniden, ikincide `ErrUnitChanged`), `InScope`, `WeekBelt` (kemerin DETAIL'ini `ErrWeekLocked`'a
+                      çevirir) ve tüketici arayüzü `WeekHolder` (`tenant` `worklock`'u import edemez)
 internal/domain/void/  kaydın iptali (M17-29, ADR 0052 Ç3): kayıt `transactions`'ta değişmeden kalır; iptal ayrı, yalnız
                       ekleme alan bir `transaction_voids` satırıdır (00147; kayıt başına bir, gerekçe zorunlu — sınırda
                       kırpılır, 1–500 karakter). Tekil `Void`, toplu `VoidMany` (en çok 100). Kaydın `'punch-decision:'`
@@ -110,6 +117,39 @@ internal/domain/void/  kaydın iptali (M17-29, ADR 0052 Ç3): kayıt `transactio
                       `flag`'in iptali kararın kendi kapısını sorar (`review.Check`). Görünüm dışı kayıt var olmayanla aynı
                       404'tür; toplu iptalde böyle bir id bütün partiyi düşürür. Yazma `TAPPA_PARITY_TENANTS`'in arkasındadır
                       (kapalı işletmede rota 404); fişin iptal satırı (`Voids`) anahtardan bağımsız okunur.
+internal/domain/businessday/  tarihli iş gününün saf çözücüsü ve erimi (M17-28, ADR 0052 K2): bir günün kesimi tek günlük
+                      istisna › kişinin tarihli geçmişi › departman › şube › işletme › 05:00 (`SystemDefault`); her kademe
+                      kendi tarihli geçmişinden, her tarihli okuma `workweek.Resolve`'dur. Şube ve departman kişinin o günkü
+                      biriminden (Q100 (a)); ilk birim satırından önceki gün ilk yazılan satırı okur (en küçük `created_at`,
+                      sonra en küçük id). Erim `reach.go`'da (`HistoryReach`, `ExceptionReach`, `LockReach`). Saf: yalnız
+                      stdlib + `workweek` (`go list -deps` testi), float yok; anahtarlar `[16]byte`.
+internal/domain/dayread/  tarihli iş gününün DB okuması (M17-28): tek daraltılmış ifade (`ListBusinessDayRows`) →
+                      `businessday`'in olguları → dokunuş yolunun kesimi (`Cutoff`). Dokunuş, tap ekranının tahmini ve talep
+                      bunu çağırır (tek cevap); okuma çağıranın işlemindedir. Günün olgularını (`Read`) ayrıca tek hesabın
+                      kesimi (`ledger.ParityCutoffs`), birim × haftanın satır kümesi (`workhours.Rows`), punch'ın haftası
+                      (`tenant.RecordDay`), kesim yazarının kilit sorusu (`daycutoffhistory.go`) ve manuel kaydın iş günü anı
+                      (`manual.(*Recorder).WorkDayInstant`, M17-30) okur. Pencereler: `Tap` (±4 gün), `Claim` (400 gün
+                      geri — daha eski çapa iş günü çözmez, adlandırılmış bedel). Çözülemeyen değer *"iş günü yok"*tur,
+                      uydurulmuş bir kesim değil.
+internal/domain/workhours/  bir birim × ISO haftanın satır kümesi (M17-31 seçim 4): `Rows` — birimin Pazartesi'deki ev
+                      kadrosu ∩ istihdam penceresi ∪ o birimde ham satırı olanlar (ziyaretçi); `UnitOf` punch'ın birimini
+                      verir (kişinin o Pazartesi'deki ev birimi; değilse punch'ın lokasyonunun kendi birimi). Punch'ın
+                      haftası okuma anı iş gününündür. `reject`/`ignored`/practice/iptal edilmiş satır ne üyelik ne
+                      `rows_seen` doğurur.
+internal/domain/worklock/  hafta kilidi (M17-31, ADR 0053 §2.1–§2.5): `Hold` (durdurulan yazmanın ilk ifadesi: birim
+                      anahtarları paylaşımlı, `Unit.Key()` bayt sırasıyla, ve aynı ifadede `tappa.hr_unit_weeks` beyanı;
+                      bekleme 5 sn'ye bağlı, sonra eski `lock_timeout` geri konur; 55P03 → `ErrUnitBusy`; reddetmez, kilitli
+                      kümeyi döndürür), `Peek` (yalnız soruların tutucusu, M17-35: aynı `WeekHolder`, anahtar almaz, beyan
+                      yazmaz, işlenmiş kilit durumunu `LockedOf` ile okur — `void.Voidable` ve `review.Decidable`;
+                      `TestLockOrder_PeekIsOnlyAQuestionsHolder`), `Lock`/`Unlock` (yalnız merkez; sıra: bekleme sınırı
+                      (5 sn) → birim anahtarı **özel** → `Actor.Mark` → matris (`ActWeekLock`) → birim → en yeni olay; olay +
+                      görüntü + iz satırı tek işlem; ikinci kilit `ErrAlreadyLocked`, kilitsiz haftayı açmak `ErrNotLocked`,
+                      ikisi de yazmaz), `StateOf` (durum ve geç sayaç), `PreLock` (kilit öncesi liste; izin sayıları
+                      `leave.(*Service).WeekOpen`'dan, gün sayıları Work Hours grid'inden; `CountLeave` ya da `CountDays`
+                      bağlı değilse `ErrNotAvailable`), `CutoffCheck` (iş günü yazmalarının kaba kümesi). Görüntünün
+                      rakamları `Freezer` dikişinden — üretimde Work Hours grid okuyucusu, yani sayfanın çizdiği rakamlar
+                      (M17-34); yoksa `Lock` = `ErrNotAvailable`. `tappa.hr_unit_weeks`'i ürün kodunda yalnız bu paket yazar
+                      (redline R5g). Plaket kriptografisi değil, tap yolu bu paketi anmaz (`lockorder_test.go`).
 internal/domain/workweek/  İK'nın takvim ve kontrat aritmetiği (M17-09, ADR 0052): `Date` değer türü (`ledger.Date` onun
                       takma adıdır), Pazartesi–Pazar haftası (bir anın haftası işletme diliminde), plan kilidi anı (DST'ye
                       duyarlı), Perşembe kuralıyla ay ve okuma penceresi, istihdam penceresi ve bordro predikatı, izin
@@ -630,9 +670,19 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   **iş günü başlangıcından önce değilse** ve `StaleOpenIn`'den (18 sa) yeniyse bu dokunuş onu
   kapatır (`out`); değilse bu dokunuş `in`'dir ve eski giriş *"çıkış eksik"* anomalisi olarak
   kalır (notla) — hata tek iş gününe hapsolur. **İş günü takvim günü DEĞİLDİR:** gün dönümü
-  saatinde (yerel duvar saati, varsayılan 05:00; kademe işletme → şube (çalışanın **profil**
-  şubesi) → departman → kişi, en özel kazanır) başlar; tenant saat diliminde ve dokunuşun
-  **beyan edilen** anında hesaplanır (ADR 0032). Rusty Bar 18:00–02:00 vardiyasında 05:00
+  saatinde (yerel duvar saati) başlar; tenant saat diliminde ve dokunuşun **beyan edilen**
+  anında hesaplanır (ADR 0032). **Kesim tarihlidir** (M17-28, ADR 0052 K2): bir günün kesimi tek
+  günlük **istisna** › kişinin tarihli **geçmişi** › departman › şube › işletme › 05:00 sırasıyla
+  çözülür; her kademe kendi tarihli geçmişinden okunur (`employee_day_cutoff_exceptions`,
+  `employee_day_cutoff_history`, `day_cutoff_tier_history`; 00160). Şube ve departman çalışanın
+  **o günkü birim atamasıdır** (`employee_unit_assignments`), profil değil — kullanıcı kararı
+  Q100 (a), 2026-12-22, ADR 0053 §3.3; ilk birim satırından önceki gün ilk yazılan satırı okur.
+  Kademe değişikliği bugünden geçerlidir, taşıma birimi sonraki Pazartesi'den değiştirir: geçmiş
+  günler ne kademe değişikliğiyle ne taşımayla kayar. Kişi geçmişi bugünden ya da geçmiş bir
+  günden, istisna tek bir güne yazılır; ikisi de kilitli haftaya değemez (*Hafta kilidi*, aşağıda).
+  Çözücü saftır (`internal/domain/businessday`); dokunuş, tap ekranının tahmini ve talep aynı
+  okumayı kullanır (`dayread.Cutoff`); çözülemeyen değer *"iş günü yok"*tur, uydurulmuş bir kesim
+  değil. 00064'ün kesim sütunları bugünkü değerin aynasıdır ve okunmaz. Rusty Bar 18:00–02:00 vardiyasında 05:00
   dönümüyle 02:00 çıkışı akşamın girişini kapatır; dönümü kesen bir gece vardiyası (fabrika
   22:00–06:00) departman override'ı ister — ayar ekranı uyarır. Yön **hesaptır**, politika
   değildir. İş günü kuralı yalnız yayın anahtarı `TAPPA_BUSINESS_DAY_FROM` etkinken
@@ -750,6 +800,40 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   `ListTimesheetShiftEvents`, `ListOpenCheckIns`, `ListCheckoutsWithoutCheckIn`, `CountMaskedOpenCheckIns`) ve parity'nin
   sayılabilir okuması iptal anti-join'ini taşır — rapor, anomali, CSV, `/v1` ve My hours. Dokunuş anının ve sunumun okuyucuları
   (yön tahmini ve `GetLastOpenTransaction`, The Pass'in sayımı `CountOnTheFloorByVenue`) iptali henüz okumaz (M17-52).
+- **Hafta kilidi** (Work Hours, M17-31, ADR 0053 §2): merkez bir birimin (`(location_id, department_id)`)
+  ISO haftasını kilitler. Kilit append-only bir **olaydır** (`work_week_locks`, `lock` | `unlock`; durum en
+  yeni olaydır) ve aynı işlemde yalnız sayılardan oluşan bir **görüntü** dondurur (`work_week_lock_days`,
+  `work_week_lock_people`; ad, tip, gerekçe yok; satırları kendi kilit işlemine mühürlü). Açma görüntüyü
+  silmez. Kilitleyen ve açan birimin advisory anahtarını (`'hr-unit:'||tenant||':'||lokasyon||':'||departman`
+  ya da `-`) **özel** alır (en çok 5 sn, aşılırsa `ErrUnitBusy`); kişi kilidi ve `FOR …` almaz. Kilit **yalnız
+  merkezindir** (`permission.ActWeekLock`; 00161'in `work_week_lock_needs_head_office` kemeri).
+  Kilidin durdurduğu her yazma — manuel kayıt, inceleme kararı, talep onayı ve reddi, iptal, izin
+  `Mark`/`Confirm`/gerçek iznin `Cancel`'ı/`Decide`, `Staff.Move` — `worklock.Hold` ile birim anahtarlarını
+  **paylaşımlı** ve işlemin **ilk ifadesi** olarak alır (`tenant.HeldWrite`; manuel kayıt ve talep kararında aynı
+  kalıbın `manual.(*Recorder).WithinWeeks`'i: aktör işaretinden ve kişi kilidinden önce; `tenant.InScope` şube
+  yöneticisinin kapsamı dışındaki birimin anahtarını almaz — adlandırılmış istisna `Staff.Move`, rotada yalnız
+  merkezin) ve aynı ifadede
+  denetlediği birim-haftaları beyan eder (`tappa.hr_unit_weeks`; yalnız `worklock` yazar — redline R5g).
+  Kilitli haftadaki yazma reddedilir ve hiçbir şey yazmaz (`ErrWeekLocked`, panelde 409; kilitleyen anahtarı
+  tutuyorsa 503; toplu yazarlarda satır başına — iptalde `failed: week locked`, izin `Decide`'da
+  `FailWeekLocked`). Yazmanın sorusu (`void.Voidable`, `review.Decidable` — sayfanın GET'i) aynı yolu
+  `worklock.Peek` ile koşar: anahtar almaz, beyan yazmaz, işlenmiş kilit durumunu okur; basışta yazma yeniden
+  yargılar (`TestLockOrder_PeekIsOnlyAQuestionsHolder`, M17-35). Kapsam dışı hedef yine var olmayanla aynı 404'ü alır. **Dokunuş beklemez ve
+  reddedilmez** (§4.6): tap yolu birim anahtarı almaz, 00162'nin `transactions` kemeri
+  `WHEN (NEW.channel = 'manual')` taşır. Kilitli haftaya gelen dokunuş yazılır ve **geç sayaca** düşer:
+  kişi başına max(0, canlı ham satır − görüntünün `rows_seen`'i) toplamı, artı görüntüde olmayan kişinin
+  satırları. Kilit kişinin o Pazartesi'deki **ev biriminin** kilididir; punch'ın haftası okuma anı iş gününün
+  haftasıdır (05:00 kesimde Pazartesi 03:00 önceki haftadır). DB kemeri (00161, SECURITY INVOKER,
+  `tappa_hr_week_open` ailesi) her durdurulan tabloda BEFORE INSERT'tir: birim anahtarını **beklemeden**
+  dener (alamazsa reddeder) ve en yeni olayı okur. Beyan etmeyen yazarda punch'ın iki aday haftasının ikisini
+  de denetler (adlandırılmış aşırı ret). İş günü yazmaları (M17-28) Go'da anahtar almaz (adlandırılmış sapma):
+  `worklock.CutoffCheck` ve kemer D−1'in haftasından itibaren kaba kümeyi reddeder — kişide o Pazartesi'nin
+  ve sonraki birimleri, departmanda kendi birimi, şubede lokasyonun bütün birimleri, işletmede hepsi;
+  istisnada kendi haftası, gün Pazartesi ise önceki hafta da. Durdurulmayanlar: plan yazmaları ve plan
+  etiketleri (`leave_records` `WHEN origin <> 'shift_plan'`), planlı etiketin *Remove*'u, `Staff.Add` (kişinin
+  ilk birim satırı). İlk satır dışındaki panel birim satırı bu haftanın Pazartesi'sinden önceye tarihlenemez
+  (`unit_assignment_not_backdated`). Yeni bir durdurulan yazma hem `HeldWrite`'tan geçer hem 00161 kalıbında
+  bir kemer alır; envanter `internal/domain/worklock/lockorder_test.go`'dadır.
 - **API'nin açtığı lokasyon** (`PUT /v1/locations`, M11) kanıtsız doğar: panelden IP/GPS tanımlanana
   kadar dokunuşları satır 7'ye (`flag`) düşer, kayıt yine yazılır. Lokasyonun `active` etiketi karar
   motoruna girmez (K-20).
