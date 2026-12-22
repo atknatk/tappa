@@ -347,6 +347,9 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	case workhours.DayUnit, workhours.DayPerson:
 		// The person mode's warnings are the engine's on the records it lists (the reader's), the card's mark.
 		v.Review = workDayReview(d, zone)
+		if v.Review != nil {
+			v.Review.EveryVenue = person
+		}
 	default:
 		v.Band, v.BandNote = workDayBand(d)
 	}
@@ -801,7 +804,12 @@ func (a *AdminAuth) workDayStart(w http.ResponseWriter, r *http.Request,
 	case errors.Is(err, tenant.ErrDayCutoff):
 		status, word = http.StatusBadRequest, "bad-time"
 	case errors.Is(err, tenant.ErrUnknownEmployee):
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		// The person mode's door is the card's: its one 404 (a person gone between the gate and the write).
+		problem := problemWorkHoursUnit
+		if ask.q.Mode == workhours.DayPerson {
+			problem = problemCardUnknown
+		}
+		a.renderProblem(w, r, http.StatusNotFound, problem)
 		return
 	default:
 		// The week lock's refusals (a locked unit-week in the change's reach -- "from this day onwards" can meet a

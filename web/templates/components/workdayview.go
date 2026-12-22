@@ -65,6 +65,8 @@ type WorkDayStart struct {
 type WorkDayReview struct {
 	Count string
 	Items []string
+	// EveryVenue: the list holds every venue's punches of the day (the person mode), not the unit's.
+	EveryVenue bool
 }
 
 // WorkDayRow is one display row: a check-in and a check-out side by side, or a punch without a direction alone.

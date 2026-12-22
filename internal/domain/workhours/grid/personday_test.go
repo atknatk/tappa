@@ -80,3 +80,59 @@ func TestPersonDayFold_EveryVenueAndTheBranchsSentence(t *testing.T) {
 		t.Errorf("A's branch: warnings %v, worked %d; want none (B is not listed) and the card's 300 (no partner minute)", branch.Warnings, branch.Worked)
 	}
 }
+
+// TestPersonDayFold_ACrossVenuePairIsHiddenWhole (security MEDIUM on fd82132c, Q99 (b)): B's 08:00 clock-in and A's
+// 10:00 clock-in pair across the two venues (the second plays the check-out). A's branch -- B out of its view -- lists
+// neither end (A's 10:00 too), says B's sentence with the pair's 120 minutes, and draws no warning of the pair: the
+// listed pairs and the sentences add up to "Worked", so no hidden time can be subtracted out. Head office lists both.
+func TestPersonDayFold_ACrossVenuePairIsHiddenWhole(t *testing.T) {
+	zone := time.UTC
+	id, a, b := uuid.New(), uuid.New(), uuid.New()
+	at := func(hh int) time.Time { return time.Date(2026, 11, 3, hh, 0, 0, 0, zone) }
+	word := func(s string) *string { return &s }
+	rows := []store.ListCountablePunchesRow{
+		{ID: uuid.New(), EmployeeID: &id, OccurredAt: at(8), Type: word("in"), Verdict: "ok", LocationID: &b, Channel: "qr"},
+		{ID: uuid.New(), EmployeeID: &id, OccurredAt: at(10), Type: word("in"), Verdict: "ok", LocationID: &a, Channel: "qr"},
+		{ID: uuid.New(), EmployeeID: &id, OccurredAt: at(12), Type: word("in"), Verdict: "ok", LocationID: &a, Channel: "qr"},
+		{ID: uuid.New(), EmployeeID: &id, OccurredAt: at(13), Type: word("out"), Verdict: "ok", LocationID: &a, Channel: "qr"},
+	}
+	read := personRead{zone: zone, rows: rows,
+		cut:    map[uuid.UUID]workweek.CutoffOf{id: func(workweek.Date) (time.Duration, bool) { return 5 * time.Hour, true }},
+		homes:  map[workweek.Date]tenant.Unit{workweek.WeekOf(exportDay(3)).Monday(): {LocationID: a}},
+		snaps:  map[workweek.Date]gridSnapshot{},
+		venues: map[uuid.UUID]string{a: "Alpha", b: "Bravo"}}
+	fold := func(view permission.View) workhours.Day {
+		q := workhours.DayQuery{GridQuery: workhours.GridQuery{View: view}, EmployeeID: id, Day: exportDay(3), Mode: workhours.DayPerson}
+		var d workhours.Day
+		if err := personDayFold(q, read, &d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	times := func(d workhours.Day) []int {
+		var out []int
+		for _, r := range d.Rows {
+			for _, p := range []*workhours.DayPunch{r.In, r.Out, r.Undirected} {
+				if p != nil {
+					out = append(out, p.At.Hour())
+				}
+			}
+		}
+		return out
+	}
+	branch := fold(permission.ViewOf(a))
+	if got := times(branch); len(got) != 2 || got[0] != 12 || got[1] != 13 {
+		t.Errorf("A's branch lists the hours %v, want 12 and 13 alone (the cross-venue pair hidden whole)", got)
+	}
+	if len(branch.Hidden) != 1 || branch.Hidden[0] != (workhours.DayVenue{Name: "Bravo", Minutes: 120}) || len(branch.Warnings) != 0 {
+		t.Errorf("A's branch: sentences %+v, warnings %v; want Bravo's 120 minutes and no warning", branch.Hidden, branch.Warnings)
+	}
+	var listed int64 = 60 // 12:00 → 13:00
+	if branch.Worked != listed+branch.Hidden[0].Minutes {
+		t.Errorf("Worked %d is not the listed pairs' %d plus the sentences': a hidden time could be subtracted out", branch.Worked, listed)
+	}
+	head := fold(permission.ViewAll())
+	if got := times(head); len(got) != 4 || len(head.Hidden) != 0 || len(head.Warnings) == 0 {
+		t.Errorf("head office: hours %v, sentences %+v, warnings %d; want all four, none, the mismatch", got, head.Hidden, len(head.Warnings))
+	}
+}

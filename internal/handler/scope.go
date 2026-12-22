@@ -112,7 +112,7 @@ func routeScopes() map[string]scopeClass {
 		shiftsCoverHref,                     // the cover search (M17-17): ActCoverSearch on the unit, three limited fields
 		workHoursHref,                       // the Work Hours grid (M17-34): a unit of the scope, asked of the matrix (ActWorkHours)
 		workHoursExportHref,                 // the unit export (M17-36): the same unit rule (ActWorkHours), 404 while the switch is off
-		workDayHref,                         // the day modal (M17-35): the unit as the grid's, then the person in its week row set
+		workDayHref,                         // the day modal (M17-35): the unit as the grid's, then the person in its week row set; its person mode (M17-36) the card's gate, in the card's view
 	)
 	add(scopeHeadOffice, get,
 		mustSectionHref(pages.TabPolicies), // the rulebook (business-wide)

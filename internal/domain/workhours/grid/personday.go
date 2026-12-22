@@ -98,28 +98,75 @@ func personDayFold(q workhours.DayQuery, r personRead, out *workhours.Day) error
 	}
 
 	var full []ledger.ParityPunch
-	var listed []workhours.DayPunch
+	for _, row := range r.rows {
+		if personKeeps(pq, row) {
+			full = append(full, ledger.ParityPunch{ID: row.ID, EmployeeID: q.EmployeeID, At: row.OccurredAt, LocationID: venueOf(row),
+				Direction: deref(row.Type), Source: deref(row.DirectionSource), Class: ledger.CountableClass(row.Verdict, deref(row.ReviewOutcome))})
+		}
+	}
+	run, err := ledger.ParityDays(full, r.cut, pq.Range, r.zone, nil)
+	if err != nil {
+		return fmt.Errorf("workhours: %w", err)
+	}
+	var day parity.Day
+	for _, d := range run[q.EmployeeID].Days {
+		if d.Date == q.Day {
+			day = d
+		}
+	}
+	// THE CARD'S PAIR RULE (security MEDIUM on fd82132c, Q99 (b)): a pair with an end at a venue out of a branch's view
+	// is hidden WHOLE -- both ends, the in-view one too -- and its minutes are the out-of-view venue's sentence. Hiding
+	// punch by punch let a branch subtract the listed pairs and the sentences from "Worked" and read the hidden end's
+	// time off a cross-venue pair. Head office hides nothing.
+	hiddenEnd := map[[16]byte]bool{}
+	minutesAt := map[uuid.UUID]int64{}
 	var unseen []uuid.UUID
+	see := func(v uuid.UUID) {
+		if !slices.Contains(unseen, v) {
+			unseen = append(unseen, v)
+		}
+	}
+	if !q.View.All() {
+		for _, p := range day.Pairs {
+			if p.Expansion {
+				continue
+			}
+			in, out := uuid.UUID(p.In.Area), uuid.UUID(p.Out.Area)
+			away := in
+			switch {
+			case !q.View.Shows(in):
+			case !p.Open && !q.View.Shows(out):
+				away = out
+			default:
+				continue
+			}
+			hiddenEnd[p.In.ID] = true
+			if !p.Open {
+				hiddenEnd[p.Out.ID] = true
+			}
+			minutesAt[away] += p.Minutes
+			see(away)
+		}
+	}
+	var listed []workhours.DayPunch
 	for _, row := range r.rows {
 		if !personKeeps(pq, row) {
 			continue
 		}
-		venue := venueOf(row)
-		p := ledger.ParityPunch{ID: row.ID, EmployeeID: q.EmployeeID, At: row.OccurredAt, LocationID: venue,
-			Direction: deref(row.Type), Source: deref(row.DirectionSource), Class: ledger.CountableClass(row.Verdict, deref(row.ReviewOutcome))}
-		full = append(full, p)
 		if bd, ok := workweek.BusinessDayAt(row.OccurredAt, r.zone, cut); !ok || bd.Day != q.Day {
 			continue
 		}
-		partner := isPartner(row)
+		venue, partner := venueOf(row), isPartner(row)
 		if !partner && !q.View.Shows(venue) {
-			if !slices.Contains(unseen, venue) {
-				unseen = append(unseen, venue)
-			}
+			see(venue)
+			continue
+		}
+		if hiddenEnd[row.ID] {
 			continue
 		}
 		dp := workhours.DayPunch{ID: row.ID, At: row.OccurredAt, Direction: parity.ParseDirection(deref(row.Type)), VenueID: venue,
-			VenueName: personVenueName(r, venue), Partner: partner, Manual: row.Channel == "manual", Channel: row.Channel, Class: p.Class}
+			VenueName: personVenueName(r, venue), Partner: partner, Manual: row.Channel == "manual", Channel: row.Channel,
+			Class: ledger.CountableClass(row.Verdict, deref(row.ReviewOutcome))}
 		switch {
 		case dp.Class == parity.Pending:
 			dp.Approval = workhours.Pending
@@ -130,31 +177,19 @@ func personDayFold(q workhours.DayQuery, r personRead, out *workhours.Day) error
 		}
 		listed = append(listed, dp)
 	}
-	run, err := ledger.ParityDays(full, r.cut, pq.Range, r.zone, nil)
-	if err != nil {
-		return fmt.Errorf("workhours: %w", err)
-	}
+	// The warnings fall on listed records alone: a hidden pair's punches carry none here.
 	shown := map[[16]byte]int{}
 	for i, p := range listed {
 		shown[[16]byte(p.ID)] = i
 	}
-	for _, d := range run[q.EmployeeID].Days {
-		if d.Date != q.Day {
-			continue
-		}
-		for _, w := range d.Warnings {
-			if i, ok := shown[w.PunchID]; ok {
-				out.Warnings = append(out.Warnings, w)
-				listed[i].Warnings = append(listed[i].Warnings, w)
-			}
+	for _, w := range day.Warnings {
+		if i, ok := shown[w.PunchID]; ok {
+			out.Warnings = append(out.Warnings, w)
+			listed[i].Warnings = append(listed[i].Warnings, w)
 		}
 	}
 	for _, v := range unseen {
-		m, err := personVenueMinutes(full, v, q, r)
-		if err != nil {
-			return err
-		}
-		out.Hidden = append(out.Hidden, workhours.DayVenue{Name: personVenueName(r, v), Minutes: m})
+		out.Hidden = append(out.Hidden, workhours.DayVenue{Name: personVenueName(r, v), Minutes: minutesAt[v]})
 	}
 	slices.SortFunc(out.Hidden, func(a, b workhours.DayVenue) int { return strings.Compare(a.Name, b.Name) })
 
@@ -187,26 +222,4 @@ func personVenueName(r personRead, v uuid.UUID) string {
 		return n
 	}
 	return elsewhereName
-}
-
-// personVenueMinutes is the person's minutes of the day at one venue (the hidden venue's sentence): the single path's
-// one computation over that venue's punches of the read.
-func personVenueMinutes(full []ledger.ParityPunch, venue uuid.UUID, q workhours.DayQuery, r personRead) (int64, error) {
-	var ps []ledger.ParityPunch
-	for _, p := range full {
-		if p.LocationID == venue {
-			ps = append(ps, p)
-		}
-	}
-	got, err := ledger.ParityDays(ps, r.cut, workweek.Range{From: q.Day, Through: q.Day}, r.zone, nil)
-	if err != nil {
-		return 0, fmt.Errorf("workhours: %w", err)
-	}
-	var m int64
-	for _, d := range got[q.EmployeeID].Days {
-		if d.Date == q.Day {
-			m += d.TotalMinutes
-		}
-	}
-	return m, nil
 }
