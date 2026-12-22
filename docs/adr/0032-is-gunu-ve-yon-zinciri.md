@@ -1158,4 +1158,5 @@ kapalıyken bütün Faz C aynen kalır. Soru dört girişte (`Offer`, `Open`, `S
   yola ayırır. İki değişiklik dosyanın ayrı yerlerindedir; birleşmede bu dal M17-31'in üstüne yeniden taban alır (kart *Liste düzeltmesi*
   7) ve haftanın kümesi (`claimWeeks`, çapanın okuma anındaki iş günü) parity yolunda da aynıdır.
 
-Q64 ve Q101–Q108 birleşme kapısıdır; hiçbir işletmenin anahtarı Q64'ten önce açılmaz (M17-37).
+Q101–Q108 cevaplandı (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle; önerilerin hepsi). Birleşme kapısı yalnız Q64'tür;
+hiçbir işletmenin anahtarı Q64'ten önce açılmaz (M17-37).
