@@ -1012,7 +1012,7 @@ genişleyen: `TestSandbox_RealNXPUIDRefusedOnEveryResolveAndInsert` (prod havuzu
 işlem üzerindeki çözümleyici `GetTagByUIDOn` da kapıdan geçer).
 
 **API-12** *(yazıldı — "API-12 uygulama notu"; adlar önerilenle aynı, önek eklendi)* — `TestOpenAPI_EveryRouteAndErrorDocumented` ·
-`TestGuide_CarriesAll31ContractDifferences`. Ekler: `TestOpenAPI_TheDocumentIsOpenAPI31`, `TestOpenAPI_TheWebhooksAreTheSenders`,
+`TestGuide_CarriesAll32ContractDifferences`. Ekler: `TestOpenAPI_TheDocumentIsOpenAPI31`, `TestOpenAPI_TheWebhooksAreTheSenders`,
 `TestOpenAPI_TheExamplesAreTheHandlersAnswers`, `TestGuide_TheTwoLanguagesAreOneDocument`, `TestGuide_EveryAPI12NoteHasItsSection`,
 `TestGuide_EveryEndpointCodeAndLimitIsTheDocuments`, `TestGuide_TheSignatureVectorIsTheSenders`, `TestGuide_NoSecretAddressOrPersonalData`,
 `TestGuide_IsServedUnderV1`; genişleyenler: `TestWebhookSignature_KnownAnswer` (vektör artık rehberden okunur),
@@ -2891,7 +2891,7 @@ testler `internal/handler/api/{yamlsubset,openapi_validate,examples_db,guidedoc,
    `<a id>` çapası, numaralı maddeler, kod blokları **bayt bayt**, bağlantı hedefleri (hepsi var olan çapa), işaretler, tabloların
    kod ve sayı hücreleri ve **her bölümün satır içi kodları** iki dilde aynı. Kod bloklarının içi dilden bağımsızdır (sözde kod
    İngilizce tanımlayıcılarla). İngilizce asıldır.
-10. **31 madde** (`TestGuide_CarriesAll31ContractDifferences`): plan §2'nin tam 31 maddesi; rehberin §11'i iki dilde 1..31
+10. **31 madde** (`TestGuide_CarriesAll32ContractDifferences` — M17-32 otuz ikincisini ekledi): plan §2'nin tam 31 maddesi; rehberin §11'i iki dilde 1..31
     numaralı, her madde planın maddesindeki kod belirteçlerini (kaynak dosya atıfları hariç — entegratör rehberi kaynak adlandırmaz)
     ve maddenin anahtar ifadelerini taşır, açıklandığı bölüme bağlanır; madde 31'in uyarısı §6.5'in uyarı kutusunda da durur.
 11. **Gizlilik taraması** (`TestGuide_NoSecretAddressOrPersonalData`): e-posta yalnız `example.com`, IPv4/IPv6 yok, üç önekin

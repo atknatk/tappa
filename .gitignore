@@ -1,5 +1,8 @@
 # --- build artifacts ---
 /bin/
+# `go build ./cmd/tappa` at the checkout's root writes the binary here (41 MB, local paths inside). Root-anchored:
+# cmd/tappa/ is source and stays tracked. Build into /bin/ or a scratch directory instead.
+/tappa
 /dist/
 *.exe
 

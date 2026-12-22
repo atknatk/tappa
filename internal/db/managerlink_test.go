@@ -1224,7 +1224,7 @@ func TestSelfDecisions00133_EveryArmHasAProbeThatBites(t *testing.T) {
 // ------------------------------------------------------------- Up / Down --
 
 // mlDownTables are the tables 00129-00133's Downs lock (their LOCK lists and their DROPs' keys), taken first.
-var mlDownTables = []string{"admin_users", "employee_pay_periods", "employees", "transactions"}
+var mlDownTables = []string{"admin_users", "employee_pay_periods", "employees", "tenants", "transaction_voids", "transactions"}
 
 // mlCatalogue is what 00129-00133 make, as text: the column, the key, the five functions (owner, ACL, body
 // md5), the triggers on the four tables they bind, and tappa_app's reach on the column.
@@ -1311,6 +1311,10 @@ func TestManagerLink_TheDownsWalkBackAndTheUpsComeBack(t *testing.T) {
 	ctx, tx := opTx(t)
 	lockForDowns(t, ctx, tx, mlDownTables)
 	head := mlCatalogue(t, ctx, tx)
+	// M17-29's 00147 redefines 00134's review body: its Down first (its voids set aside), its Up last.
+	aiExec(t, ctx, tx, voidSetAsideSQL)
+	up147, d147 := opMigrationSections(t, voidFile)
+	opRunSection(t, ctx, tx, d147, "00147 Down")
 	// M17-51's 00135 sits on the column (its trigger is UPDATE OF admin_user_id): its Down first, its Up last.
 	_, d135 := opMigrationSections(t, mlOwnerArmFile)
 	opRunSection(t, ctx, tx, d135, "00135 Down")
@@ -1385,6 +1389,7 @@ func TestManagerLink_TheDownsWalkBackAndTheUpsComeBack(t *testing.T) {
 	opRunSection(t, ctx, tx, up134, "00134 Up")
 	up135, _ := opMigrationSections(t, mlOwnerArmFile)
 	opRunSection(t, ctx, tx, up135, "00135 Up")
+	opRunSection(t, ctx, tx, up147, "00147 Up")
 	if got := mlCatalogue(t, ctx, tx); got != head {
 		t.Errorf("after the Downs and the Ups the catalogue is\n%s\nwant HEAD's\n%s", got, head)
 	}

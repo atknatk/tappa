@@ -316,6 +316,18 @@ func chainGuarded(plan []string, i int) bool {
 				k = end - 1
 				continue
 			}
+			// M17-29: a node under the guard that carries its OWN row-security predicate (the void anti-join's Result over
+			// transaction_voids, on its own detail lines) guards its own relation; its subtree is accepted on that guard,
+			// never on this one, so a foreign scan with no guard of its own is still refused below (CI 50998035488).
+			if strings.Contains(d, "->") && chainNodeGuarded(rest[k:]) {
+				indent := len(d) - len(strings.TrimLeft(d, " "))
+				end := k + 1
+				for end < len(rest) && len(rest[end])-len(strings.TrimLeft(rest[end], " ")) > indent {
+					end++
+				}
+				k = end - 1
+				continue
+			}
 			// A relation scan (a Bitmap Index Scan names an index, not a relation).
 			if strings.Contains(d, " Scan") && strings.Contains(d, " on ") && !strings.Contains(d, "Bitmap Index Scan") &&
 				!strings.Contains(d, " on "+chainCopy+" ") {
@@ -323,6 +335,23 @@ func chainGuarded(plan []string, i int) bool {
 			}
 		}
 		return true
+	}
+	return false
+}
+
+// chainNodeGuarded reports whether the node at lines[0] carries the row-security predicate on its own line or its
+// detail lines (those before its first child).
+func chainNodeGuarded(lines []string) bool {
+	if strings.Contains(lines[0], chainPolicy) {
+		return true
+	}
+	for _, d := range lines[1:] {
+		if strings.Contains(d, "->") {
+			return false
+		}
+		if strings.Contains(d, chainPolicy) {
+			return true
+		}
 	}
 	return false
 }

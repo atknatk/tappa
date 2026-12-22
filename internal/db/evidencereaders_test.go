@@ -67,6 +67,10 @@ var evidenceReaders = map[string]evidenceReaderClass{
 	"ListTimesheetShiftEvents": {"residue", "", 0,
 		"GET /v1/timesheets (M11 API-14, ADR 0046): ListWorkedShiftEvents' columns exactly, for a page of employees; the verdict decides " +
 			"the hours state only and reaches the answer as minutes, never as evidence (§13 item 5: the verdict residue)"},
+	"ListCountablePunches": {"residue", "", 0,
+		"the parity path's countable set (M17-32): ListWorkedShiftEvents' columns plus the record id and direction source; the verdict " +
+			"and the review decide the punch's class (counted, pending, listed) only and reach a screen as minutes, never as evidence " +
+			"(§13 item 5: the verdict residue)"},
 	"ListWorkedShiftEventsForEmployee": {"residue", "", 0,
 		"the staff app's My hours (M16-31): ListWorkedShiftEvents' columns exactly, for the person themselves; the verdict decides " +
 			"the hours state only and reaches the answer as minutes (§13 item 5: the verdict residue)"},
@@ -86,6 +90,8 @@ var evidenceReaders = map[string]evidenceReaderClass{
 	"GetLastOpenTransaction": {"not-rendered", "", 0, "the tap decision's input (direction chain), never shown"},
 	"ReadReviewTarget": {"not-rendered", "", 0,
 		"M17-50: the review's domain gate reads the record's verdict (only a flag is reviewable), channel, writer and person -- a decision input, never shown; no evidence column is selected"},
+	"ReadVoidTarget": {"not-rendered", "", 0,
+		"M17-29: the void's gates read the record's verdict (the not-voidable classes, a pending flag), channel, writer, person, venue and whether it is a peer's row -- a decision input, never shown; no evidence column is selected"},
 	"GetLastTransactionForEmployee": {"not-rendered", "", 0, "the tap decision's input (debounce), never shown"},
 	"InsertTransaction":             {"not-rendered", "", 0, "the writer"},
 	"InsertManualTransaction":       {"not-rendered", "", 0, "the writer (manual)"},

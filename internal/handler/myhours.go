@@ -171,6 +171,10 @@ func (t *Tap) myHoursView(ctx context.Context, w ledger.OwnWeek, continued bool,
 	if w.Truncated {
 		v.Notes = append(v.Notes, "This week has more records than we can add up here; the total is incomplete.")
 	}
+	// M17-32 choice 7: a record whose business day could not be worked out is in no day -- said, with its number.
+	if w.Unbucketed > 0 {
+		v.Notes = append(v.Notes, plural(w.Unbucketed, "record could", "records could")+" not be placed on a day, so the total is incomplete.")
+	}
 	if n := w.WaitingRecords + w.WaitingClaims; n > 0 {
 		v.Waiting = plural(n, "item is", "items are") + " waiting for your manager."
 	}

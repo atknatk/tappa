@@ -25,6 +25,12 @@ FROM (
           FROM transaction_reviews r
           WHERE r.tenant_id = $1
       )
+      -- M17-29 (choice 6): a voided record leaves the queue -- its void is the decision.
+      AND t.id NOT IN (
+          SELECT v.transaction_id
+          FROM transaction_voids v
+          WHERE v.tenant_id = $1
+      )
       AND CASE $2::text
             WHEN 'both'   THEN true
             WHEN 'tap'    THEN t.channel IN ('nfc', 'qr', 'qr_live')
@@ -304,6 +310,8 @@ WHERE t.tenant_id = $1
   AND t.id = $5::uuid
   AND t.verdict = 'flag'
   AND (t.channel <> 'manual' OR $6::boolean)
+  -- M17-29 (choice 5): a voided record takes no decision -- zero rows; 00147's review_of_voided_record belts it.
+  AND NOT EXISTS (SELECT 1 FROM transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = t.id)
 RETURNING id, reviewed_at
 `
 
@@ -393,6 +401,12 @@ WHERE t.tenant_id = $1
       SELECT r.transaction_id
       FROM transaction_reviews r
       WHERE r.tenant_id = $1
+  )
+  -- M17-29 (choice 6): a voided record leaves the queue.
+  AND t.id NOT IN (
+      SELECT v.transaction_id
+      FROM transaction_voids v
+      WHERE v.tenant_id = $1
   )
   AND CASE $2::text
         WHEN 'both'   THEN true
@@ -525,7 +539,8 @@ func (q *Queries) ListFlaggedForReview(ctx context.Context, arg ListFlaggedForRe
 
 const readReviewTarget = `-- name: ReadReviewTarget :one
 SELECT t.employee_id, t.channel, t.entered_by, t.verdict, t.type, t.occurred_at,
-       t.location_id, (t.site_tenant_id IS NOT NULL)::boolean AS peer_venue, t.business_day_start
+       t.location_id, (t.site_tenant_id IS NOT NULL)::boolean AS peer_venue, t.business_day_start,
+       EXISTS (SELECT 1 FROM transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = t.id)::boolean AS voided
 FROM transactions t
 WHERE t.tenant_id = $1
   AND t.id = $2
@@ -546,6 +561,7 @@ type ReadReviewTargetRow struct {
 	LocationID       *uuid.UUID
 	PeerVenue        bool
 	BusinessDayStart *time.Time
+	Voided           bool
 }
 
 // What the review's domain gates read about the record before the INSERT (M17-50): its person (whose
@@ -557,6 +573,9 @@ type ReadReviewTargetRow struct {
 // M17-04: and the three facts the scope check reads (ADR 0052 Ç1's one rule): the punch's venue, whether it is a peer
 // venue's row (no branch scope contains one), and its business-day anchor (the week whose Monday names the person's
 // unit).
+//
+// M17-29 (choice 5): and whether the record is voided -- a voided record takes no decision (review.ErrVoided, read after
+// the scope so another branch's voided record answers as one that does not exist).
 func (q *Queries) ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error) {
 	row := q.db.QueryRow(ctx, readReviewTarget, arg.TenantID, arg.ID)
 	var i ReadReviewTargetRow
@@ -570,6 +589,7 @@ func (q *Queries) ReadReviewTarget(ctx context.Context, arg ReadReviewTargetPara
 		&i.LocationID,
 		&i.PeerVenue,
 		&i.BusinessDayStart,
+		&i.Voided,
 	)
 	return i, err
 }

@@ -41,6 +41,8 @@ var scopedStatements = []string{
 	"ListTapsTakenTogether", "ListWorkedShiftEvents", "TenantHasAnyTransaction",
 	// M17-16: the Shifts page's picker (the scope's units) and the shift log (its entries, children and writers).
 	"ListShiftUnitsInView", "ListShiftLogEntries", "ListShiftLogChildren", "ListShiftLogWriters",
+	// M17-32: the parity path's countable set, ListWorkedShiftEvents' predicate inside the statement.
+	"ListCountablePunches",
 }
 
 var (

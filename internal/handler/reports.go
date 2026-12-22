@@ -202,6 +202,8 @@ func fillReportsView(v *pages.ReportsView, s ledger.ReportScreen) {
 	v.PracticeTaps = s.PracticeTaps
 	v.StartedEarlier = s.StartedEarlier
 	v.Unattributable = s.Unattributable
+	v.Unbucketed = s.Unbucketed
+	v.Parity = s.Parity
 	v.ShiftFromToday = s.Totals.ShiftFromToday
 
 	v.WeekValue = p.FirstDay.String()

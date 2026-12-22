@@ -366,13 +366,13 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 	}
 	// The claim names the person whose lock the decision takes. It is read before the lock -- a claim
 	// row never changes (§4.3) -- and read again under it, where its decision is the answer.
-	var employeeID uuid.UUID
+	var employeeID, anchorID uuid.UUID
 	if err := s.data.WithTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		c, err := store.New(tx).GetPunchClaimForDecision(ctx, store.GetPunchClaimForDecisionParams{TenantID: d.TenantID, ID: d.ClaimID})
 		if err != nil {
 			return err
 		}
-		employeeID = c.EmployeeID
+		employeeID, anchorID = c.EmployeeID, c.AnchorTransactionID
 		return nil
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -383,7 +383,19 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 
 	var out Decided
 	var refused *refusalDetail
-	err := s.rec.Within(ctx, d.TenantID, employeeID, func(ctx context.Context, tx pgx.Tx, write manual.Write) error {
+	// AN APPROVAL TAKES ITS ANCHOR'S DECISION KEY FIRST (M17-29 choices 4 and 5; ADR 0053 §2.4: before the tap person
+	// lock): a void of the anchor takes the same key, so the approval's "not voided" read below and the void are serial.
+	// A rejection answers no record and takes no key.
+	var first func(ctx context.Context, tx pgx.Tx) error
+	if d.Outcome == Approved {
+		first = func(ctx context.Context, tx pgx.Tx) error {
+			if err := store.New(tx).LockPunchDecision(ctx, store.LockPunchDecisionParams{TenantID: d.TenantID, TransactionID: anchorID}); err != nil {
+				return fmt.Errorf("lock the anchor's decision: %w", err)
+			}
+			return nil
+		}
+	}
+	err := s.rec.WithinFirst(ctx, d.TenantID, employeeID, first, func(ctx context.Context, tx pgx.Tx, write manual.Write) error {
 		out, refused = Decided{}, nil
 		now := s.clock()
 		q := store.New(tx)
@@ -423,6 +435,14 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 			params.Note = &n
 		}
 		if d.Outcome == Approved {
+			// The anchor's void, under its key (taken by first): an approval of a voided record's claim is refused.
+			voided, err := q.IsTransactionVoided(ctx, store.IsTransactionVoidedParams{TenantID: d.TenantID, TransactionID: c.AnchorTransactionID})
+			if err != nil {
+				return fmt.Errorf("read the anchor's void: %w", err)
+			}
+			if voided {
+				return ErrAnchorVoided
+			}
 			at := c.ClaimedAt
 			if d.At != nil {
 				at = *d.At

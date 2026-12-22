@@ -933,6 +933,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// them -- set aside the same way.
 			down = leaveSetAsideSQL + "\n" + down
 		}
+		if n == voidMigration {
+			// M17-29: 00147's Down refuses while a void exists; the void domain's tests commit them -- set aside the
+			// same way.
+			down = voidSetAsideSQL + "\n" + down
+		}
 		if n == businessDayMigration {
 			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
 			// tests commit them -- set aside the same way.

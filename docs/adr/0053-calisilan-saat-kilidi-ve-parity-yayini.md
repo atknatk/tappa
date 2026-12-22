@@ -1,9 +1,9 @@
 # ADR 0053 — Çalışılan saatin hafta kilidi, anlık görüntüsü ve parity yayın anahtarı (M17 Faz D)
 
-- **Durum:** **Önerildi (2026-12-22).** Kullanıcı kabul edene dek öneridir. Faz D'nin kartları (plan
-  [m17-ik.md](../plan/m17-ik.md) M17-27 … M17-37) bu ADR'yi öneri olarak okur. Kabulden önce kod yazabilen iki kart vardır: M17-27 (saf
-  motor; bu ADR'nin hiçbir maddesine dayanmaz) ve M17-28 (iş günü; bu ADR'nin yalnız §2.4 sırasına uyar). M17-29'dan itibaren kartlar
-  kabulü bekler.
+- **Durum:** **Kabul edildi (2026-12-22)** — koordinatör, kullanıcının verdiği yetkiyle; kullanıcı bilgilendirilir ve kararı yeniden
+  açabilir. Önerildi: 2026-12-22. Aynı gün cevaplanan sorular: Q73 (b) — anahtar env/Secret işletme listesidir (`TAPPA_PARITY_TENANTS`),
+  adım adım açılır, değer repoya yazılmaz; Q74 — `/v1/timesheets` alanları kalır, parity anlamları rehberde iki dilde yazılır; Q76 (a) —
+  şube anında iptal eder. M17-29'dan itibaren kartların kabul kapısı kalktı.
 - **Tarih:** 2026-12-22 · **Plan:** [m17-ik.md](../plan/m17-ik.md) Faz D · **Dal:** açılış `m17-fazd-open`, kartlar M17 dalında
 - **Üst karar:** [ADR 0052](0052-ik-modulu.md). Bu ADR onun **Ç5**'ini (hafta kilidi, anlık görüntü, kilit öncesi liste) ve **§6**'sını
   (yayın) uygular; K1–K6'yı ve Ç1–Ç7'yi değiştirmez. ADR 0052 §5.5 *"Faz ADR'leri"* ve plan *"Migration ve ADR numaraları"* bu ADR'yi
@@ -154,11 +154,13 @@ hangi yazmalar. Bunlar yeni bir güvenlik sınırıdır (eşzamanlılık ve tap 
     görüntü onları korur (§2.2). Tatil yazmalarının kilidi durdurmaması bu yüzdendir.
 - Kilitli haftadaki bekleyen kayıt (dokunuş `flag`'i, manuel `flag`, izin, talep) kilit açılana dek kuyrukta bekler.
 
-### 2.6 Parity yayın anahtarı — öneri (karar Q73'ündür)
+### 2.6 Parity yayın anahtarı — karar Q73 (b) (2026-12-22)
 
 - Bütün okuyucular anahtarı **tek fonksiyondan** sorar (ADR 0052 §6): panel raporu, anomali, CSV, `/v1/timesheets`, Saatlerim
   (tarayıcı ve uygulama), Work Hours, Overtime. Fonksiyon yapı alanı olarak enjekte edilir (CLAUDE.md §7); paket düzeyinde durum yoktur.
-- **Öneri — Q73 (b):** env işletme listesi (ad önerisi `TAPPA_PARITY_TENANTS`; UUID listesi; bozuk değer başlangıçta reddedilir —
+- **İptal anahtardan bağımsız görünür** (M17-29 güvenlik incelemesi, 2026-12-22): bir işletme listeden çıkarılırsa yeni iptal doğmaz,
+  ama var olan iptal fişte görünür kalır.
+- **Karar — Q73 (b) (2026-12-22):** env işletme listesi (`TAPPA_PARITY_TENANTS`; UUID listesi; bozuk değer başlangıçta reddedilir —
   `internal/config`'in kuralı; boş = hiçbir işletme). Biçim Q56'nın M16 Faz H için önerdiği işletme listesidir; o anahtarın kodu bu dalda yoktur, yani bu deponun ilk işletme
   listesi anahtarı olur — okuma ve doğrulama kalıbı bugünkü `TAPPA_BUSINESS_DAY_FROM`'unkidir (`internal/config`). Her açılış bir config değişikliğidir,
   yani bir deploy; dört işletme için ucuzdur ve pilot işletmeleri ayrı açar. **Değer repoya yazılmaz:** depo herkese açıktır ve işletme
@@ -240,10 +242,10 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
 
 ## 4. Açık konular
 
-1. **Q73** — yayın anahtarının biçimi (§2.6). Plan M17-32'yi bloklar.
-2. **Q74** — `/v1/timesheets` alanlarının parity anlamı. Plan M17-32.
-3. **Q64** — talep kartının parity koşulu (§9). Plan M17-33 ve yayın (M17-37).
-4. **Q76** — şube yöneticisinin iptaline dört göz. Plan M17-29.
+1. **Q73** — yayın anahtarının biçimi (§2.6). **Cevaplandı (2026-12-22): (b)**, env/Secret işletme listesi.
+2. **Q74** — `/v1/timesheets` alanlarının parity anlamı. **Cevaplandı (2026-12-22):** alanlar kalır, anlamlar rehberde iki dilde.
+3. **Q64** — talep kartının parity koşulu (§9). Açık; plan M17-33 ve yayın (M17-37). M17-33'ün hazırlığında Q101–Q108 açıldı.
+4. **Q76** — şube yöneticisinin iptaline dört göz. **Cevaplandı (2026-12-22): (a)**, şube anında iptal eder.
 5. **Q100** — kademenin şube/departman düzeyi neyden okunur (§3.3). Plan M17-28. **Cevaplandı (kullanıcı, 2026-12-22) — (a).**
 
 ## 5. Elenen alternatifler
@@ -257,3 +259,10 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
 | Kilit satırına `FOR SHARE` | ilk kilit bir INSERT'tir; satır yokken hiçbir şeyi korumaz (phantom) |
 | Plan yazmalarının da birim anahtarını alması | Work Hours kilidi planı kilitlemez (HR-REF §2.2); plan yollarına beşinci bir kilit eklerdi, bir şey korumazdı |
 | Kilit tap'i de durdurur ya da işaretler | CLAUDE.md §4.6 |
+
+## M17-32 notu (2026-12-22): anahtarın biçimi kesinleşti
+
+Q73 (b): anahtar `TAPPA_PARITY_TENANTS` env işletme listesidir (`internal/config/parity.go`; küçük harfli UUID'ler, virgülle; bozuk
+değer başlangıçta panic; boş = hiçbiri). Değer repoya yazılmaz: bir k8s Secret'ından ya da GitHub `production` ortamından gelir;
+`deploy/`, `.github/` ve `.env.example` değer taşımaz (`TestParityKey_TheValueIsNotInTheRepository`). Anahtarı soranlar kapalı listedir
+(M17-29'un iptal kapısı, M17-32'nin yol seçicisi; sonraki kartlar kendi satırlarını ekler).

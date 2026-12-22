@@ -259,6 +259,9 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		r.Post(leaveConfirmHref, a.leaveConfirm)
 		r.Post(leaveCancelHref, a.leaveCancel)
 		r.Post(leaveDecideHref, a.leaveDecide)
+		// M17-29: voiding a record -- scoped, checked inside the write, and stopped by a suspension (ADR 0025 §3's
+		// exception list is not widened).
+		r.Post(voidsHref, a.punchVoid)
 		// M17-25: the person card's annual allowance rows -- head office's (class 1), stopped by a suspension like the
 		// card's other edits (ADR 0025 §3's exception list is not widened).
 		r.Post(employeeCardAnnualHref, a.employeeCardAnnualAdd)

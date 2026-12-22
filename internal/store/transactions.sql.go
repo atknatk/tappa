@@ -229,7 +229,10 @@ SELECT
        AND NOT t.practice AND t.verdict = 'flag'
        AND t.occurred_at >= $3 AND t.occurred_at < $4
        AND NOT EXISTS (SELECT 1 FROM transaction_reviews rv
-                        WHERE rv.tenant_id = $1 AND rv.transaction_id = t.id))::int AS records,
+                        WHERE rv.tenant_id = $1 AND rv.transaction_id = t.id)
+       -- M17-29 (choice 6): a voided record is waiting for nobody.
+       AND NOT EXISTS (SELECT 1 FROM transaction_voids vd
+                        WHERE vd.tenant_id = $1 AND vd.transaction_id = t.id))::int AS records,
   (SELECT count(*) FROM punch_claims c
      JOIN transactions a ON a.tenant_id = c.tenant_id AND a.id = c.anchor_transaction_id
      WHERE c.tenant_id = $1 AND a.tenant_id = $1 AND c.employee_id = $2
@@ -2028,6 +2031,7 @@ WITH page AS (
       AND p.employee_id IS NOT NULL
       AND p.type IS NOT NULL
       AND NOT p.practice
+      AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = p.id)
       AND p.occurred_at >= $2
       AND p.occurred_at <  $5
       AND ($6::uuid IS NULL OR p.employee_id > $6::uuid)
@@ -2057,6 +2061,9 @@ LEFT JOIN departments d ON d.tenant_id = t.tenant_id AND d.id = t.department_id
 WHERE t.tenant_id = $1
   AND t.type IS NOT NULL
   AND NOT t.practice
+  -- M17-29/M17-32 choice 4: a voided record is in no chain -- the parity path's definition, so a business going
+  -- back from parity to the chain does not get a voided punch's hours back (M17-37).
+  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = t.id)
   AND t.occurred_at >= $2
   AND t.occurred_at <  $3
 ORDER BY t.employee_id, t.occurred_at, t.id
@@ -2200,6 +2207,9 @@ LEFT JOIN departments d ON d.tenant_id = t.tenant_id AND d.id = t.department_id
 WHERE t.tenant_id = $1
   AND t.type IS NOT NULL
   AND NOT t.practice
+  -- M17-29/M17-32 choice 4: a voided record is in no chain -- the parity path's definition, so a business going
+  -- back from parity to the chain does not get a voided punch's hours back (M17-37).
+  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = t.id)
   AND t.occurred_at >= $2
   AND t.occurred_at <  $3
   -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken at a venue of the request's view
@@ -2479,6 +2489,9 @@ WHERE t.tenant_id = $1
   AND t.employee_id = $2
   AND t.type IS NOT NULL
   AND NOT t.practice
+  -- M17-29/M17-32 choice 4: a voided record is in no chain -- the parity path's definition, so a business going
+  -- back from parity to the chain does not get a voided punch's hours back (M17-37).
+  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = t.id)
   AND t.occurred_at >= $3
   AND t.occurred_at <  $4
 ORDER BY t.occurred_at, t.id

@@ -80,6 +80,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -736,54 +737,71 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 			pairSites = append(pairSites, site)
 		}
 
-		open, err := q.ListOpenCheckIns(ctx, store.ListOpenCheckInsParams{
-			ScopeAll:       f.View.All(),
-			ScopeLocations: f.View.Locations(),
-			TenantID:       tenantID,
-			FromAt:         period.From,
-			ToAt:           period.To,
-			RowLimit:       anomalyReadLimit(),
-		})
-		if err != nil {
-			return fmt.Errorf("list open check-ins: %w", err)
-		}
-		open, body.MoreOpen = trimAnomalyRows(open)
-		body.Open = make([]AnomalyOpen, 0, len(open))
-		for _, o := range open {
-			body.Open = append(body.Open, AnomalyOpen{
-				ID:           o.ID,
-				EmployeeName: deref(o.EmployeeName),
-				LocationName: deref(o.LocationName),
-				At:           o.OccurredAt,
-				ManagerTyped: o.ManagerTyped,
-				WasMaskable:  o.WasMaskable,
+		// THE PATH, ASKED ONCE (M17-32 choice 1): on the parity path the two lists are the parity's open days (Q74)
+		// -- an open pair recorded `in` is "checkout missing", one recorded `out` "check-in missing" -- read through
+		// the one computation over the week (workweek's local midnights, choice 8). The chain's six classes are not
+		// drawn.
+		// The chain's rows, kept for the peers' venue names below; the parity path names them in its own read.
+		var open []store.ListOpenCheckInsRow
+		var inMissing []store.ListCheckoutsWithoutCheckInRow
+		usesParity := r.UsesParity(tenantID)
+		if usesParity {
+			rng := workweek.WeekOf(period.FirstDay).Range()
+			_, opens, truncated, err := parityWindow(ctx, tx, tenantID, rng, zone, f.View, time.Now())
+			if err != nil {
+				return err
+			}
+			body.Open, body.InMissing, body.MoreOpen, body.MoreInMissing = parityAnomalyLists(opens, truncated)
+		} else {
+			open, err = q.ListOpenCheckIns(ctx, store.ListOpenCheckInsParams{
+				ScopeAll:       f.View.All(),
+				ScopeLocations: f.View.Locations(),
+				TenantID:       tenantID,
+				FromAt:         period.From,
+				ToAt:           period.To,
+				RowLimit:       anomalyReadLimit(),
 			})
-		}
+			if err != nil {
+				return fmt.Errorf("list open check-ins: %w", err)
+			}
+			open, body.MoreOpen = trimAnomalyRows(open)
+			body.Open = make([]AnomalyOpen, 0, len(open))
+			for _, o := range open {
+				body.Open = append(body.Open, AnomalyOpen{
+					ID:           o.ID,
+					EmployeeName: deref(o.EmployeeName),
+					LocationName: deref(o.LocationName),
+					At:           o.OccurredAt,
+					ManagerTyped: o.ManagerTyped,
+					WasMaskable:  o.WasMaskable,
+				})
+			}
 
-		// M15-06: the "check-in missing" list -- the checkouts of the week with no open check-in
-		// for them to close (ADR 0032 §A.6, (b) and (c); never (d) or (e)). The open list's
-		// shape: the window, the cap read one past, oldest first.
-		inMissing, err := q.ListCheckoutsWithoutCheckIn(ctx, store.ListCheckoutsWithoutCheckInParams{
-			ScopeAll:       f.View.All(),
-			ScopeLocations: f.View.Locations(),
-			TenantID:       tenantID,
-			FromAt:         period.From,
-			ToAt:           period.To,
-			RowLimit:       anomalyReadLimit(),
-		})
-		if err != nil {
-			return fmt.Errorf("list checkouts without a check-in: %w", err)
-		}
-		inMissing, body.MoreInMissing = trimAnomalyRows(inMissing)
-		body.InMissing = make([]AnomalyInMissing, 0, len(inMissing))
-		for _, o := range inMissing {
-			body.InMissing = append(body.InMissing, AnomalyInMissing{
-				ID:              o.ID,
-				EmployeeName:    deref(o.EmployeeName),
-				LocationName:    deref(o.LocationName),
-				At:              o.OccurredAt,
-				AfterEarlierDay: o.AfterEarlierDay,
+			// M15-06: the "check-in missing" list -- the checkouts of the week with no open check-in
+			// for them to close (ADR 0032 §A.6, (b) and (c); never (d) or (e)). The open list's
+			// shape: the window, the cap read one past, oldest first.
+			inMissing, err = q.ListCheckoutsWithoutCheckIn(ctx, store.ListCheckoutsWithoutCheckInParams{
+				ScopeAll:       f.View.All(),
+				ScopeLocations: f.View.Locations(),
+				TenantID:       tenantID,
+				FromAt:         period.From,
+				ToAt:           period.To,
+				RowLimit:       anomalyReadLimit(),
 			})
+			if err != nil {
+				return fmt.Errorf("list checkouts without a check-in: %w", err)
+			}
+			inMissing, body.MoreInMissing = trimAnomalyRows(inMissing)
+			body.InMissing = make([]AnomalyInMissing, 0, len(inMissing))
+			for _, o := range inMissing {
+				body.InMissing = append(body.InMissing, AnomalyInMissing{
+					ID:              o.ID,
+					EmployeeName:    deref(o.EmployeeName),
+					LocationName:    deref(o.LocationName),
+					At:              o.OccurredAt,
+					AfterEarlierDay: o.AfterEarlierDay,
+				})
+			}
 		}
 
 		// M15-18: the "claim pending" mark on the two lists above -- one read over the listed rows'
@@ -856,19 +874,23 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 			})
 		}
 
-		masked, err := q.CountMaskedOpenCheckIns(ctx, store.CountMaskedOpenCheckInsParams{
-			ScopeAll:       f.View.All(),
-			ScopeLocations: f.View.Locations(),
-			TenantID:       tenantID,
-			FromAt:         period.From,
-			ToAt:           period.To,
-		})
-		if err != nil {
-			return fmt.Errorf("count masked open check-ins: %w", err)
-		}
-		body.Masked = MaskedOpenTally{
-			StillOpen:           int(masked.StillOpen),
-			ClosedByItsCheckout: int(masked.ClosedByItsCheckout),
+		// M17-32 B4: the masked tally is the chain's classification of a check-in a training tap follows; the parity
+		// path pairs by index and has no such check-in, so it reads no count and the tally stays zero.
+		if !usesParity {
+			masked, err := q.CountMaskedOpenCheckIns(ctx, store.CountMaskedOpenCheckInsParams{
+				ScopeAll:       f.View.All(),
+				ScopeLocations: f.View.Locations(),
+				TenantID:       tenantID,
+				FromAt:         period.From,
+				ToAt:           period.To,
+			})
+			if err != nil {
+				return fmt.Errorf("count masked open check-ins: %w", err)
+			}
+			body.Masked = MaskedOpenTally{
+				StillOpen:           int(masked.StillOpen),
+				ClosedByItsCheckout: int(masked.ClosedByItsCheckout),
+			}
 		}
 
 		rules, err := q.ListAnomalyPolicySids(ctx, store.ListAnomalyPolicySidsParams{
@@ -1174,6 +1196,45 @@ type LeftOpen struct {
 	Capped bool
 	// Day is yesterday in the tenant's zone -- the day counted and the Odd shapes link's week.
 	Day Date
+}
+
+// leftOpenParity is leftOpenAt on the parity path (M17-32): the open pairs recorded `in` of YESTERDAY'S business
+// day -- the Odd shapes list's own definition on that path (parityAnomalyLists), over the one computation, the
+// same cap. The day is the business day, not the calendar day: a punch after midnight before the cutoff is
+// yesterday's.
+func leftOpenParity(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, now time.Time, zone *time.Location) (LeftOpen, error) {
+	if zone == nil {
+		zone = time.UTC
+	}
+	yesterday := workweek.DateIn(now, zone).AddDays(-1)
+	_, opens, truncated, err := parityWindow(ctx, tx, tenantID, workweek.Range{From: yesterday, Through: yesterday}, zone, view, now)
+	if err != nil {
+		return LeftOpen{}, fmt.Errorf("parity: yesterday's open days: %w", err)
+	}
+	open, _, more, _ := parityAnomalyLists(opens, truncated)
+	return LeftOpen{State: Measured, N: len(open), Capped: more, Day: yesterday}, nil
+}
+
+// parityAnomalyLists splits the parity's open days into the two Odd shapes lists, oldest first, each cut at
+// AnomalyRowCap with its "more" -- also set when the countable read itself was cut (a floor, never a total).
+func parityAnomalyLists(opens []parityOpen, truncated bool) (open []AnomalyOpen, inMissing []AnomalyInMissing, moreOpen, moreInMissing bool) {
+	open, inMissing = []AnomalyOpen{}, []AnomalyInMissing{}
+	for _, o := range opens {
+		if o.InMissing {
+			if len(inMissing) == AnomalyRowCap {
+				moreInMissing = true
+				continue
+			}
+			inMissing = append(inMissing, AnomalyInMissing{ID: o.ID, EmployeeName: o.EmployeeName, LocationName: o.LocationName, At: o.At})
+			continue
+		}
+		if len(open) == AnomalyRowCap {
+			moreOpen = true
+			continue
+		}
+		open = append(open, AnomalyOpen{ID: o.ID, EmployeeName: o.EmployeeName, LocationName: o.LocationName, At: o.At, ManagerTyped: o.Manual})
+	}
+	return open, inMissing, moreOpen || truncated, moreInMissing || truncated
 }
 
 // leftOpenAt counts yesterday's open check-ins as of now, in zone.

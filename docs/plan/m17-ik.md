@@ -193,7 +193,7 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   > içindeki tarihli *"M17-03 uygulama notu (2026-12-10)"*. Faz A'nın sonraki kartları (M17-49, M17-50, M17-51, M17-04 … M17-11)
   > uygulama kararlarını ADR 0052'ye tarihli not olarak ekler; ayrı bir Faz A ADR'si açılmaz. Faz D ve Faz F kendi ADR'lerini bu
   > kurala göre açar.
-  > **Not (2026-12-22, Faz D açılışı).** Faz D'nin ADR'si **ADR 0053**'tür (*Önerildi*): hafta kilidi, anlık görüntü, birim kilidi ve
+  > **Not (2026-12-22, Faz D açılışı).** Faz D'nin ADR'si **ADR 0053**'tür (*Kabul edildi, 2026-12-22*): hafta kilidi, anlık görüntü, birim kilidi ve
   > yayın anahtarı. Numara bütün dallarda ölçüldü.
 - **Migration:** `main`'in son migration'ı **00117**. M16 Faz H planı (`m16-mobil.md` *"Migration ve ADR numaraları"*)
   **00118–00121**'i ayırmış durumda, ayrıca commit anında numara alacak iki kart var (M16-61, koşullu M16-56).
@@ -259,8 +259,8 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   - Faz C'nin açık kullanıcı sorusu kalmadı.
 - **Talep kartı sorusu** (açık konu 3, §9) M17-33'ten ve parity yayınından (M17-37) önce cevaplanır.
 - **Faz D'nin iç sırası (2026-12-22, Faz D açılışı):** (M17-27 ∥ M17-28) → M17-29 → M17-32 → (M17-31 ∥ M17-33) → M17-34 →
-  (M17-35 ∥ M17-36) → M17-30 → M17-37. Gerekçe Faz D *Liste düzeltmesi* 7'dedir. Açık sorular: Q64 (M17-33, M17-37), Q73 ve Q74 (M17-32), Q76
-  (M17-29). Q100 (a) kullanıcı kararıdır (2026-12-22; M17-28, M17-31). Cevaplananlar (koordinatör, kullanıcının yetkisiyle, 2026-12-22): Q95 (a) (M17-35, M17-36), Q97 — K4 uygulanır
+  (M17-35 ∥ M17-36) → M17-30 → M17-37. Gerekçe Faz D *Liste düzeltmesi* 7'dedir. Açık sorular: Q64 (M17-33, M17-37). Q100 (a) kullanıcı kararıdır (2026-12-22; M17-28, M17-31). Cevaplananlar (koordinatör, kullanıcının yetkisiyle, 2026-12-22): Q73 (b),
+  Q74 (alanlar kalır, anlamlar rehberde), Q76 (a), ADR 0053 kabul edildi; Q95 (a) (M17-35, M17-36), Q97 — K4 uygulanır
   (M17-34), Q98 (a) (M17-31, M17-34), Q99 (b) (M17-34, M17-35, M17-36). M17-52 (dokunuş anının iptali görmesi) Faz D sırasının
   dışındadır ve kullanıcının onayını bekler.
 - **Q13 / işletme silmesi (M16-61):** kişisel veri tablosu (M17-05) silme ve anonimleştirme yollarına girmeden üretime çıkmaz
@@ -6461,11 +6461,11 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > **`bd3146a9`**'a göredir; yapıcı kendi turunda yeniden okur. Okunan kaynak bölümleri: HR-REF §1.1.6, §1.2.6, §1.3.2/7, §1.5,
 > §2.2, §4.1–§4.7, §5.1, §5.3; PAGES §B.1–§B.14, §D.1–§D.5, §D.12.
 >
-> **Faz D'nin ADR'si: [ADR 0053](../adr/0053-calisilan-saat-kilidi-ve-parity-yayini.md) — *Önerildi* (2026-12-22).** Hafta kilidinin
+> **Faz D'nin ADR'si: [ADR 0053](../adr/0053-calisilan-saat-kilidi-ve-parity-yayini.md) — *Kabul edildi* (2026-12-22; aynı gün önerildi).** Hafta kilidinin
 > deposu (append-only olay), anlık görüntü (yalnız sayı; izin tipi ve gerekçe yok), geç kayıt sayacı, birim advisory kilidi ve kilit
-> sırası, kilidin durdurduğu ve durdurmadığı yazmalar, yayın anahtarının önerisi (Q73 (b)). Numara 2026-12-22'de bütün yerel ve uzak
+> sırası, kilidin durdurduğu ve durdurmadığı yazmalar, yayın anahtarı (Q73 (b), cevaplandı 2026-12-22). Numara 2026-12-22'de bütün yerel ve uzak
 > dallarda ölçüldü (son ADR `0052`). M17-27 ve M17-28 kabulü beklemez (M17-28 yalnız ADR 0053 §2.4'ün sırasına uyar); M17-29'dan
-> itibaren kartlar kabulü bekler. Kart düzeyindeki uygulama kararları (iptal tablosu, iş günü tabloları) ADR 0052'ye tarihli
+> itibaren kartların bu kabul kapısı 2026-12-22'de kalktı. Kart düzeyindeki uygulama kararları (iptal tablosu, iş günü tabloları) ADR 0052'ye tarihli
 > *"M17-NN uygulama notu"* olarak eklenir; kilit ve yayın kararları ADR 0053'e.
 >
 > **Bağlayıcı cevaplar.**
@@ -6478,16 +6478,16 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >   M17-38'in), **Q93 (a)**, **Q90 (b)**.
 >
 > **Faz D'nin açık soruları** (`open-questions.md`): **Q64** (talep kartının parity koşulu, §9) → M17-33 ve yayın (M17-37);
-> **Q73** (yayın anahtarının biçimi; öneri (b) env işletme listesi) → M17-32; **Q74** (`/v1/timesheets` alanlarının parity anlamı) →
-> M17-32; **Q76** (şubenin iptaline dört göz; varsayılan (a) belgenin anında iptali) → M17-29; **Q100** (kademenin şube/departman düzeyi
-> neyden okunur; öneri (a) günün birim ataması; üçüncü göz turunda doğdu) → M17-28. Açılışta doğan üç soru aynı gün cevaplandı
+> **Q100** (kademenin şube/departman düzeyi neyden okunur; öneri (a) günün birim ataması; üçüncü göz turunda doğdu) → M17-28; M17-33'ün
+> hazırlığında açılan **Q101–Q108** → M17-33. **Cevaplandı (2026-12-22, koordinatör, kullanıcının verdiği yetkiyle):** **Q73 (b)**
+> (yayın anahtarı env/Secret işletme listesi, `TAPPA_PARITY_TENANTS`) → M17-32; **Q74** (`/v1/timesheets` alanları kalır, parity
+> anlamları rehberde iki dilde) → M17-32; **Q76 (a)** (şube anında iptal eder) → M17-29. Açılışta doğan üç soru aynı gün cevaplandı
 > (koordinatör, kullanıcının verdiği yetkiyle, 2026-12-22; kullanıcı bilgilendirilir ve yeniden açabilir): **Q97** — ADR 0052 K4
 > (kullanıcı kararı 2026-12-09) uygulanır, tonlar WCAG'a göre ayarlanır, çalışılan saat çipi palette kalır → M17-34; **Q98 (a)**
 > (departman biriminin punch kümesi) → M17-31 (fonksiyonun doğduğu kart), M17-34; **Q99 (b)** (şube kapsam dışı lokasyonun dakikasını ve
 > adını görür, punch satırını görmez — kişisel veri için en dar görünüm) → M17-34, M17-35, M17-36. Açık sorular öneriyle kayıtlıdır ve
 > kartlar önerilen varsayılanla yazılır. Başlama kapısı yoktur: M17-27 ve M17-28 hiçbir soruyu beklemez. **Birleşme kapıları** ayrıdır:
-> bir kart önerilen varsayılanla yazılabilir ama sorusu cevaplanmadan birleşmez — Q100 → M17-28, Q76 → M17-29, Q73 ve Q74 → M17-32,
-> Q64 → M17-33.
+> bir kart önerilen varsayılanla yazılabilir ama sorusu cevaplanmadan birleşmez — Q100 → M17-28, Q64 (ve Q101–Q108) → M17-33.
 >
 > **Migration.** Faz D'nin migration'ları M17-28 (iş günü tabloları + sıcak tablo dosyaları), M17-29 (iptal tablosu) ve M17-31 (kilit
 > olayları ve görüntü + yazma yollarının kilit kemerleri) kartlarındadır; adaylar **`00160`'ten** başlar. Ölçüm (2026-12-22): bütün yerel
@@ -6552,7 +6552,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >   düzeyi kilit bandıyla ve salt okur *"Day starts at"* ile görür.
 > - **FD-16 — XLSX şubeye açık** (*Liste düzeltmesi* 5); filtresiz bütün personel dışa aktarımı M17'de yok.
 > - **FD-17 — Faz E sütunları** (*Liste düzeltmesi* 4).
-> - **FD-18 — migration numaraları** kart açılırken ölçülür; kartlar *"aday"* der (yukarıda *Migration*).
+> - **FD-18 — migration numaraları** kart açılırken ölçülür; kartlar *"aday"* der (yukarıda *Migration*). **Sıra notu (2026-12-22):**
+>   M17-29'un 00147'si M17-28'den **önce** birleşir (M17-28 Q100'ü bekler); M17-28'in migration'ları birleşme anında var olan en yüksek
+>   numaranın üstüne yeniden numaralanır.
 > - **FD-19 — holding.** Alan `coalesce(location_id, site_location_id)`; eş mekânın adı yalnız `holding_site_locations` ile; holding satırı
 >   iptal edilemez.
 > - **FD-20 — CLAUDE.md satırları** Q96'nın usulüyle.
@@ -6874,6 +6876,10 @@ M17-28'in ilk commit'indedir; *Liste düzeltmesi* 7). DB yok, `ledger` yok.
 - İzin kredisi, Fixed/Overtime (M17-38, M17-39); talep kartının çapası (M17-33, Q64).
 - ND-01…05 (uygulanmaz, ADR 0052 §3) ve ±60 sn doğal anahtar.
 
+**Devir notu (M17-27 güvenlik denetimi B3, 2026-12-22).** Bir okuyucunun kişi satırı kümesi `Result.HasPunchInRange || Result.Unbucketed > 0`'dır: yalnız
+kovaya düşmeyen punch'ı olan kişi gün taşımaz ama satırı vardır ve toplamın eksik olduğunu söyler. M17-31 (görüntü), M17-32 (tek yol) ve
+M17-34 (Work Hours) bu kuralla okur; yalnız `HasPunchInRange`'e bakmak kişiyi sessizce düşürür (§4.6).
+
 ## M17-28 — İş günü geçmişi ve istisnası; tarihli kademe; dokunuş anı çözücüsü
 
 - **Bağımlılık:** M17-08 (`employee_unit_assignments`, `UnitsOn`), M17-09 (`workweek.Resolve`, `Date`), M17-49 (öz-kart kemeri
@@ -6889,6 +6895,11 @@ M17-28'in ilk commit'indedir; *Liste düzeltmesi* 7). DB yok, `ledger` yok.
   §4.6 (dokunuş yolu fail-soft; okunamayan kesim kaydı düşürmez), §5 (iş günü paragrafı; yön kuralı aynı çözücüden).
 - **Araç:** agent `tappa-db-migrator` (şema + RLS + sqlc + izolasyon testi) · **Mercek: iki** (şema, dokunuş yolu, öz-karar kemeri)
 - **Commit:** `feat(businessday): date the business day per person and per tier`
+
+**M17-32'den devir (2026-12-22, üçüncü göz B6).** Parity yolunun kesimi bugünkü çözümdür: `readCutoffs` (`ListPeopleDayCutoffs`) kişi
+başına tek bir süre okur ve `cutoffOf` onu her güne aynı verir. Bu kart tarihli çözücüyü kurduğunda `readCutoffs` o çözücüye taşınır ve
+`cutoffOf` gün başına olur (`workweek.CutoffOf` imzası zaten gün alır); `ledger.ParityDays`'in imzası değişmez. M17-37'nin kapısı: bu kart
+birleşmeden hiçbir işletmenin parity anahtarı açılmaz.
 
 **Amaç.** ADR 0052 K2'yi kurmak: kişi başına tarihli **geçmiş** ve **tek gün istisnası**, kademe düzeylerinin (işletme, şube,
 departman) **tarihli** geçmişi, tek çözücü (istisna › kişi geçmişi › kademe › sistem varsayılanı) ve bir düzenlemenin **erimi**. Dokunuş
@@ -7138,8 +7149,8 @@ anında kapatmak `Move`/`TransferWeek`'in (M17-08) işidir.
 
 - **Bağımlılık:** M17-27 (sayılabilir küme; iptal edilen satır hesaba da ham sayıya da girmez — FD-10), M17-28 (okuma anı iş günü:
   punch'ın haftası), M17-04 (kapsam kapısı, `PunchTargetAt`), M17-49 (bağlı yönetici), M17-50 (`manualRefusal` emsali), M17-22
-  (toplu yazma emsali, `MaxBatch`). **Q76 birleşme kapısıdır** (açık; kart varsayılan (a) ile yazılır — şube anında iptal eder — ama Q76
-  cevaplanmadan birleşmez; (b) seçilirse kart yeniden açılır). ADR 0053 kabul edilmiş olmalı. Yayın anahtarının ilk tüketicisi
+  (toplu yazma emsali, `MaxBatch`). **Q76 birleşme kapısı kalktı:** cevaplandı (a) — şube anında iptal eder (koordinatör, kullanıcının yetkisiyle,
+  2026-12-22); iptal satırı kimi, zamanı ve gerekçeyi taşır. ADR 0053 kabul edildi (2026-12-22). Yayın anahtarının ilk tüketicisi
   (FD-1): fonksiyon bu kartta doğar, biçimi Q73'ündür (M17-32 kesinleştirir).
 - **Kırmızı çizgi:** §4.3 (`transactions`'a dokunulmaz; iptal ayrı append-only tablodur), §4.5 (kapsam yazmanın içinde; toplu partide
   varlık sızmaz), §4.6 (iptal edilen kayıt kaybolmaz — geçmişte görünür), §7 (gerekçe loglanmaz).
@@ -7239,7 +7250,8 @@ anahtarı fonksiyonu (`internal/config` + enjekte edilen tek fonksiyon); ADR 005
 - Tablo §6'nın beşlisiyle doğar; filtresiz RLS testi A'nın bağlantısının B'nin iptalini görmediğini ölçer; katalog matrisi
   `INSERT`'in sütun listesini (`created_at` yok) ve UPDATE/DELETE yokluğunu ölçer (`TestPrivCatalog_TheWholeCatalogueIsTheAllowlist`).
 - Kayıt başına ikinci iptal `UNIQUE` ile reddedilir ve domain bunu `already voided` olarak adlandırır; satır sayısı 1 kalır.
-- Gerekçe: boş, yalnız boşluk, kırpılmamış, NUL içeren, geçersiz UTF-8 ve 501 karakter sınırda 400'dür; hiçbiri CHECK'e ulaşmaz
+- Gerekçe: sınırda kırpılır (M17-29 incelemesi, seçenek (a), 2026-12-22; domain'in `checkReason`'ı bekçi kalır: kırpılmamış
+  gerekçe domain'de `ErrInvalid`); kırpıldıktan sonra boş, NUL içeren, geçersiz UTF-8 ve 501 karakter sınırda 400'dür; hiçbiri CHECK'e ulaşmaz
   (CHECK'in `Detail`'i satırı taşırdı); hata metni girdiyi yankılamaz.
 - Holding satırı Go'da ve tetikleyicide reddedilir (tetikleyici testi owner bağlantısıyla doğrudan INSERT dener); kapsam dışı eş mekân
   satırı 404'tür.
@@ -7247,7 +7259,9 @@ anahtarı fonksiyonu (`internal/config` + enjekte edilen tek fonksiyon); ADR 005
   iptal karşılığı yeni test); bağlı sahip iptal eder ve satırın `audit_log`'u `self_decided` taşır.
 - Bekleyen bir `flag` iptal edilince kuyruk sayısı bir azalır ve kayıt kuyruk listesinden düşer; iptal edilmiş satıra inceleme kararı
   (Go ve owner bağlantısıyla doğrudan INSERT) reddedilir; çapası iptal edilmiş talebin onayı reddedilir, reddi yazılır.
-- Eşzamanlılık: aynı kayda aynı anda bir onay ve bir iptal → tam olarak biri yazılır (`-race`; N tekrarlı).
+- Eşzamanlılık: aynı kayda aynı anda bir onay ve bir iptal **seri** olur (`'punch-decision:'` anahtarı; `-race`; N tekrarlı): iptal
+  önce gelirse onay `ErrVoided`/`ErrAnchorVoided` ile reddedilir; onay önce gelirse onaylı kaydın iptali seçim 12 gereği meşrudur ve ikisi
+  de yazılır. *"Tam olarak biri yazılır"* değildir (M17-29 güvenlik incelemesi, 2026-12-22).
 - Karar yetkisi (seçim 12): şube yöneticisi başkasının bekleyen manuel `flag`'ini iptal edemez (kararla aynı ret, satır yazılmaz);
   merkez edebilir; bekleyen dokunuş `flag`'ini `ActTapFlagDecide`'ı olan şube iptal eder; onaylı satırın iptali yalnız `ActPunchVoid`
   ister. Bir tablo testi her rol × satır sınıfı × verdict için iptal kapısı ile karar kapısının aynı cevabı verdiğini ölçer (yeni test).
@@ -7409,6 +7423,10 @@ talep kartı (M17-33), eş mekân manuel kaydı (Transactions formu, değişmez)
   append-only; açma silmez), §4.5, §4.4 (tap'in kilit envanteri değişmez).
 - **Araç:** `tappa-db-migrator`, `tappa-security-auditor` · **Mercek: iki**
 - **Commit:** `feat(workhours): lock a unit's week with a snapshot, behind a unit advisory lock`
+
+**M17-32'den devir (2026-12-22, üçüncü göz B1).** Anlık görüntünün dakikaları tek yoldan gelir: `ledger.ParityDays(punches []ledger.ParityPunch, cutoffs map[uuid.UUID]workweek.CutoffOf, rng workweek.Range, zone *time.Location, leave func(uuid.UUID, workweek.Date) bool) (map[uuid.UUID]parity.Result, error)`, sınıf
+`ledger.CountableClass(verdict, review)` (FD-10), anahtar sorusu `(*ledger.Reader).UsesParity(tenantID)`. `parity.Compute`'u doğrudan
+çağırmaz; anahtarı soran yeni okuyucu `TestParityKey_OnlyTheClosedListAsks`'in kapalı listesine kendi commit'inde bir satır ekler.
 
 **Amaç.** Kaynağın hafta kilidini (HR-REF §4.1.4, §4.4.4, §4.7/13; PAGES §B.6, §B.14/1–2) ADR 0052 Ç5 ve ADR 0053 §2 içinde kurmak:
 birim × ISO hafta kilidi bir olaydır; kilit anında rakamlar dondurulur; kilitten sonra gelen kayıt sayılır ve söylenir; kilidi
@@ -7712,9 +7730,9 @@ onları kilit kontrolüne bağlar ve D−1 kuralını ekler.
 ## M17-32 — Tek hesap yolu geçişi + CLAUDE.md §5
 
 - **Bağımlılık:** M17-27 (saf parity motoru), M17-28 (okuma anı iş günü çözücüsü), M17-29 (iptal tablosu ve anahtarın tek
-  fonksiyonu — FD-1). **Q73 (anahtarın biçimi) ve Q74 (`/v1/timesheets` alanlarının parity anlamı) bu kartı bloklar**: ikisi
-  cevaplanmadan kart birleşmez. M17-31'den **önce** koşar (görüntü bu kartın tek yolunun sonucunu dondurur — FD-21). ADR 0053 kabul
-  edilmiş olmalı.
+  fonksiyonu — FD-1). **Q73 ve Q74'ün kapısı kalktı** (koordinatör, kullanıcının yetkisiyle, 2026-12-22): Q73 (b) env/Secret işletme
+  listesi; Q74 alanlar kalır, parity anlamları rehberde iki dilde yazılır. M17-31'den **önce** koşar (görüntü bu kartın tek yolunun sonucunu dondurur — FD-21). ADR 0053 kabul
+  edildi (2026-12-22).
 - **Kırmızı çizgi:** §4.3 (parity bir okumadır; `transactions`'a, `business_day_start`'a ve dışa bakan izdüşümlere dokunulmaz),
   §4.5 (sorgular açık `tenant_id` yüklemi taşır; kapsam süzgeci sorgunun içinde), §4.6 (5 dk süzgeci hesaptan düşürür, kayıttan
   değil; açık çift görünür kalır), §6 (float yok; sınır ifadeleri çıplak parametre).
@@ -7760,7 +7778,9 @@ Satır kaynağı `ListWorkedShiftEvents`'tir (`db/queries/transactions.sql:995`)
      ve rotası; M17-35'in modal rotaları (GET ve iki gün başlangıcı POST'u); M17-36'nın dışa aktarım rotaları (birim XLSX, kişi XLSX,
      kişi PDF) ve kart bölümü; M17-30'un iki POST rotası. Her kart kendi satırını listeye kendi commit'inde ekler. Tap yolu (`checkin`)
      listede **yoktur**: dokunuş anı anahtarı sormaz. Pozitif kontrol: anahtarı doğrudan soran sahte bir okuyucu yakalanır.
-   - **Biçim Q73'ündür.** Öneri (b) env işletme listesidir (`TAPPA_PARITY_TENANTS`): UUID listesi, bozuk değer başlangıçta panic
+   - **Biçim Q73 (b)'dir (cevaplandı 2026-12-22).** Env işletme listesidir (`TAPPA_PARITY_TENANTS`). Not (M17-29 üçüncü göz):
+     `TestPackaging_EverySecretConfigReadsIsInjectedByTheManifest` yalnız `config.go`'yu taradığı için `parity.go`'daki adı görmez;
+     değerin repoda olmadığını M17-32'nin `deploy/` tarama testi ölçer. Biçim: UUID listesi, bozuk değer başlangıçta panic
      (`internal/config`'in kuralı; emsal `EnvBusinessDayFrom`, `internal/config/config.go:663`), boş = hiçbiri. Bir işletme listesi
      sır değildir; `namedKeys()`'e (`config.go:1370`) girmez. **Q56'nın env listesi emsali bu dalda yoktur** (M16 Faz H yazılmadı;
      uzak dalların hiçbirinde `internal/config` altında bir işletme listesi yok — ölçüldü), yani bu okuyucu deponun ilk işletme listesi
@@ -7799,7 +7819,7 @@ Satır kaynağı `ListWorkedShiftEvents`'tir (`db/queries/transactions.sql:995`)
    Saatlerim ve anomali bu biti **vermez**: `/v1`, akış ve tap yolu izin tablolarını anmaz
    (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`), ledger da onları okumaz. Kart tek fonksiyonun bit girdisini yalnız
    tanımlar; ilk çağıranı M17-34'tür.
-7. **Çıktı eşlemesi (Q74'ün önerisiyle — kullanıcı onayı gerekir).** v1 alan silmez (ADR 0028 §8); anlamlar parity'de şöyle okunur:
+7. **Çıktı eşlemesi (Q74 cevaplandı, 2026-12-22: alanlar kalır, anlamlar rehberde iki dilde).** v1 alan silmez (ADR 0028 §8); anlamlar parity'de şöyle okunur:
    - `workedMinutes` / gün `workedMinutes`: iş gününün parity toplamı (eski *"o gün başlayan vardiyalar"* yerine iş gününe ait çiftler);
    - `openEntries`: sayılabilir punch sayısı tek olan ve açık punch'ın kaydedilen yönü `in` olan iş günleri; gün `open`'ı aynı;
    - `checkInMissing`: tek sayılı ve açık punch'ın kaydedilen yönü `out` olan iş günleri; gün `checkInMissing`'i aynı. İkisi bugünkü gibi
@@ -7849,8 +7869,8 @@ Satır kaynağı `ListWorkedShiftEvents`'tir (`db/queries/transactions.sql:995`)
 
 **Dokunulan dosyalar ve tablolar.** `internal/domain/ledger/` (`report.go`, `timesheet.go`, `ownhours.go`, `anomaly.go`, yeni yol
 dosyası), `db/queries/transactions.sql`, `db/queries/anomalies.sql`, `internal/store/` (`make gen`), `internal/handler/api/openapi.yaml`,
-`docs/api/integration-guide.md` + `.tr.md`, `cmd/tappa` (wiring), `internal/config` (yalnız Q73 (b) seçilirse; anahtarın okuyucusu M17-29'da
-doğduysa biçimin kesinleşmesi), `docs/adr/0011…`, `0032…`, `0045…`, `0046…`, `0052…`, `0053…`. Tablo yok; migration yok.
+`docs/api/integration-guide.md` + `.tr.md`, `cmd/tappa` (wiring), `internal/config` (Q73 (b) seçildi, 2026-12-22; anahtarın okuyucusu M17-29'da
+doğdu, burada biçim kesinleşir), `docs/adr/0011…`, `0032…`, `0045…`, `0046…`, `0052…`, `0053…`. Tablo yok; migration yok.
 
 **Kabul kriterleri.**
 - **Anahtar kapalıyken bayt bayt aynı:** `TestHoldinglessPanels_AreByteIdenticalToTheGolden`, `TestHoldinglessViews_AreByteIdenticalToTheGolden`
@@ -7869,12 +7889,13 @@ doğduysa biçimin kesinleşmesi), `docs/adr/0011…`, `0032…`, `0045…`, `00
   ilk gününden önceki akşamın çıkışı aralığa girmiyor.
 - **Okuma anı iş günü:** `business_day_start`'ı farklı olan bir satır parity yolunda çözücünün gününe kovalanıyor; zincir yolunda
   değişmiyor.
-- **Q74 eşlemesi** (cevap gelince yazılır): `openEntries` ve `checkInMissing` ayrık, toplamları açık çiftli gün sayısı; `awaitingMinutes`
+- **Q74 eşlemesi** (Q74 cevaplandı, 2026-12-22): `openEntries` ve `checkInMissing` ayrık, toplamları açık çiftli gün sayısı; `awaitingMinutes`
   FD-12'nin tanımı (bekleyen bir manuel çıkış açık bir günü kapatırsa sayı o çiftin dakikası); `shifts` 0 dk genişletme çiftini saymıyor.
   OpenAPI ve rehber örnekleri gerçek handler'lardan basılıyor; `TestGuide_TheTwoLanguagesAreOneDocument` yeşil; sözleşme farkı sayacı
-  bilinçli güncellendi (`TestGuide_CarriesAll31ContractDifferences`'in sayısı — kart yeni sayıyı yazar).
+  bilinçli güncellendi (`TestGuide_CarriesAll32ContractDifferences`: sayı otuz bire otuz ikinci madde eklenerek yazıldı).
 - **Varlık okuyucuları değişmedi:** `floorAt`, `tapeAt`, `presence.go`, `PredictDirection` ve `decide.go:795`'in diff'i boş; fark ölçümü
-  seed'de bir sayı veriyor ve bu kartın altına yazıldı.
+  (`presenceGapAt`, ürün dosyası `presencegap.go`) seed'de koşar ve sayıyı CI logunda basar (`TestPresenceGap_MeasuredOnTheFixture`);
+  M17-37 sayıyı logdan okur (üçüncü göz B6).
 - **`WeekOf`:** Sao Paulo ve Havana'nın ölçülen günlerinde parity yolunun haftası yerel Pazartesi gece yarısından başlıyor; anahtar
   kapalıyken zincir yolunun haftası bugünkü değer.
 - **Kapsam:** kapsam dışı lokasyonun punch'ı şube okuyucusunun parity çıktısında yok; sorgu süzgeci sınırdan önce (bir vaka, mutasyonla).
@@ -7908,6 +7929,10 @@ vakası) gerçek Postgres'te, tek yol üzerinden; satır adları vaka kimliğini
 - **Kırmızı çizgi:** §4.6 (talep kayıt değildir; saati yalnız onayın manuel satırı yazar), §9 (sonuç ekranı kutsal; metin değişmez).
 - **Araç:** — · **Mercek: iki** (çalışanın sonuç ekranı ve uygulamanın talep yüzeyi; kararın yeniden doğrulaması)
 - **Commit:** `feat(claim): anchor the claim card on the parity day`
+
+**M17-32'den devir (2026-12-22, üçüncü göz B1).** Çapanın günü tek yoldan gelir: `ledger.ParityDays(punches []ledger.ParityPunch, cutoffs map[uuid.UUID]workweek.CutoffOf, rng workweek.Range, zone *time.Location, leave func(uuid.UUID, workweek.Date) bool) (map[uuid.UUID]parity.Result, error)` ve
+`ledger.CountableClass`; talep kümesi (Q107 (b): bekleyen dokunulmuş sayılır) sınıf eşlemesinin adlandırılmış bir varyantıdır, ikinci bir
+kopya değil. Kendi `parity.Compute` çağrısı ve sınıf eşlemesi kalkar.
 
 **Amaç.** Eksik yarı talebinin (ADR 0032 Faz C) **çapasını** parity'ye geçen işletmede parity'nin açık çiftinden okumak. Bugün çapa yön
 zincirindendir: `claim.Chain.ClassOf` ve `Missing` (`internal/domain/claim/chain.go:116-128`, `:140`) `tap.ClassifyCheckout`'la sınıflar.
@@ -7990,6 +8015,10 @@ kararı 2026-12-09; Q97 cevaplandı — koordinatör, 2026-12-22): kaynağın re
 palette (*Tuzaklar*, Kabul 13). · **Kırmızı çizgi:** §4.3 (okur, yazmaz), §4.5
 (kapsam sorguda; RLS), §4.6 (bekleyen ve `flag` satırları ham sayıda görünür, kaybolmaz) · **Araç:** skill `tappa-brand`, agent
 `tappa-security-auditor` · **Mercek:** iki · **Commit:** `feat(workhours): draw a unit's week of worked hours`
+
+**M17-32'den devir (2026-12-22, üçüncü göz B1).** Grid'in günleri tek yoldan gelir: `ledger.ParityDays(punches []ledger.ParityPunch, cutoffs map[uuid.UUID]workweek.CutoffOf, rng workweek.Range, zone *time.Location, leave func(uuid.UUID, workweek.Date) bool) (map[uuid.UUID]parity.Result, error)`, sınıf
+`ledger.CountableClass`, anahtar `(*ledger.Reader).UsesParity` (kapalı listeye bir satır). İzin bitleri `leave` argümanıyla geçer
+(`LeaveInView`); `Days[].Areas` ve `Warnings` motorun çıktısıdır.
 
 **Amaç.** Bir birimin bir ISO haftasında kimin ne kadar çalıştığını, sunucunun hesapladığı rakamlarla, salt okur bir grid olarak çizmek.
 Grid merkezin ve şubenin ortak sayfasıdır; hücre gün modalını (M17-35) açar. Faz D'de grid **Total** taşır; Fixed / Overtime / Planned
@@ -8209,7 +8238,8 @@ vardiyaları, gün başlangıcını ve iptali tek diyalogda; manuel kayıt diyal
 11. **İptal** (M17-29): her satırda çöp kutusu → yerinde *Confirm / Cancel* + **zorunlu gerekçe** alanı (FD-8; sınırda kırpılır, uzunluk
     sınırı ve NUL'suz UTF-8 M17-29'un), aynı anda tek satır onay kipinde. Yetki ve kemerler M17-29'un: eş mekân satırında düğme yok
     (`ActPunchVoid` reddi, FD-19), bağlı yöneticinin kendi satırında ret cümlesi, kilitli haftada düğme kapalı. Gerekçe loglanmaz.
-    **Düğmenin görünürlüğü iptal kapısının tek fonksiyonundan okunur** (M17-29'un `void` paketinde dışa açılan bir soru; `review.MayDecide`
+    **Düğmenin görünürlüğü iptal kapısının tek fonksiyonundan okunur** (devir notu, 2026-12-22: M17-29 bu soruyu **henüz dışa açmadı** —
+    `void` paketinde yalnız yazma yolu var; soruyu bu kart `void` paketinde dışa açar, kapının sırasını yeniden yazmadan; `review.MayDecide`
     emsali, M17-30 seçim 7): matris, holding, iptal edilemez sınıf, öz-iptal, kilit ve bekleyen `flag`'in karar kuralı (M17-29 seçim 12)
     dahil. Çizilen her düğme yazılabilir, çizilmeyen her iptal yazmada da reddedilir — ölü düğme yok (tablo testi iki cevabı karşılaştırır).
 12. **Önerilen giriş** (PAGES §B.8.8, §D.12): çıkışı olan girişsiz her görüntü satırı için planlı vardiyalardan aday — etiket satırları
@@ -8446,11 +8476,19 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
   cevaplandığı bildirildi; bildirimin tarihi ve kullanıcının yeniden açtığı soru varsa onun yeni cevabı kapanış notuna yazılır.
 - **CLAUDE.md:** Q96 usulüyle önerilen bütün satırlar (§3, §5, §7) ayrı `docs(claude)` commit'leriyle yazılmış ya da açık olarak kayıtlı.
 - **Devir:** Faz E'nin devir notları yeniden okunur; yerini bulmayan madde kapanış notuna yazılır.
+- **Parity motorunun kapsamı** (M17-27 kartı %90+ ister; CI bugün ölçmez — üçüncü göz notu 2, 2026-12-22): `go test -cover
+  ./internal/domain/parity` CI'da bir kez ölçülür ve sonuç `state.md`'ye yazılır; yerelde koşulmaz.
 
 **Kapsam — parity yayını (ADR 0052 §6; *Yayın stratejisi*).** Sıra: gölge ölçüm → duyuru ve rehber notu → işletme başına açılış.
 1. **Gölge ölçüm, işletme başına, üretim sınırının içinde.** M17-02'nin 6. ölçümü (ertelendi, kullanıcı kararı 2026-12-10) burada koşar,
    aynı yöntemle: son 8 haftada her işletmenin kaç kişi-gününde zincir ile parity farklı dakika verir; dağılım 0 / ≤15 / ≤60 / >60 dk.
    Ek iki sayı: varlık ↔ parity farkı (M17-32 seçim 9) ve parity'de `parity_mismatch` / `employee_direction` uyarılı gün sayısı.
+   - Varlık ↔ parity farkının ilk sayısı CI'dandır: `TestPresenceGap_MeasuredOnTheFixture` (`internal/domain/ledger`) seed'in Kebab
+     Factory'sinde 24 saatlik anda `presenceGapAt`'i koşar ve sonucu `t.Logf` ile basar; bu kart sayıyı CI koşusunun logundan okur ve
+     tarihli tabloya yazar. Üretimin sayısı gölge ölçümdür.
+   - **`EXPLAIN` yeniden ölçümü** (M17-32 tuzağı, adlandırılmış bedel): M17-32 yerelde veritabanı koşmadı; `ListCountablePunches`'ın
+     ve iptal anti-join'i eklenmiş `ListWorkedShiftEvents`'in planı (çıplak parametre, API-8 yöntemi) seed'de bu kartta okunur ve
+     sorguların başlığına yazılır.
    - Ölçüm kümenin içinde (Job ya da sunucuda SQL/ikili) koşar; dışarı yalnız toplanmış sayılar çıkar. Satır, ad, e-posta, kod ya da
      kimlik repoya, log'a ya da rapora girmez. Üretim yedeği küme dışında geri yüklenmez (kişisel veri kopyası).
    - Bu oturumdan üretime erişim yoktur: **koşu kullanıcı adımıdır**; kart koşacak ikiliyi/sorguyu ve okuma talimatını hazırlar,
@@ -8463,6 +8501,9 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
    içeridesin"* hatırlatması (ADR 0050 (ii)) o girişe göre kurulur; düzeltme M17-52'dedir.
 3. **İşletme başına açılış bir kullanıcı kararıdır** ve Q73 (b)'de bir config değişikliğidir, yani bir deploy (`main`'e birleştirme
    kullanıcının deploy kararıdır, CLAUDE.md §10). Öneri: önce pilot işletmeler, gölge sayıları okunduktan sonra.
+   - **Manifest bağlantısı bu kartın üretim adımıdır** (M17-32 üçüncü göz B6): `TAPPA_PARITY_TENANTS` bugün hiçbir manifestte yoktur;
+     M17-32 `deploy/k8s`'e dokunmadı. Değer bir k8s Secret'tan (ya da GitHub `production` ortamından) deployment'ın env'ine bağlanır, değer
+     repoya yazılmaz (`TestParityKey_TheValueIsNotInTheRepository`); bağlantı ve ilk değer tek bir kullanıcı onaylı değişikliktir.
 4. **Geri dönüş.** İşletmeyi listeden çıkarmak zincir okumasına döndürür. İptal edilmiş punch'lar iki yolda da sayılmaz (M17-32 seçim 4).
    **Zorunlu adım — önce kilitler açılır** (ADR 0053 §2.6): anahtar listeden çıkınca kilit açılamaz (Work Hours 404, `Unlock`
    `ErrNotAvailable`), ama yazarların kilit adımı (`Hold`'un döndürdüğü küme) ve DB kemerleri kilitli haftayı reddetmeyi sürdürür; o haftaların bekleyen `flag`'i, talebi, izni ve
@@ -8479,9 +8520,10 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
 
 **`main` kapıları (Faz D).** Faz A–C'nin kapıları aynen geçerlidir: kişisel veri kapısı (M16-61, Q13 — izin tabloları, hak satırları;
 Q95'in gerekçe saklaması Q13'ün hukuk turundadır), `scoped-access.sql` istisnaları (Faz D'nin yeni tabloları kişisel veri taşımıyorsa
-istisna gerekmez — kart ölçer ve yazar; görüntü izin tipi taşımaz, ADR 0053), binary geri alma ön koşulu (00136 ve Faz D'nin yenileri),
-M16 Faz H migration sırası, M17-02 ölçümü, ops rol üyelikleri. **Hiçbir işletmenin anahtarı** Q64 cevaplanmadan ve gölge ölçüm
-okunmadan açılmaz.
+istisna gerekmez — kart ölçer ve yazar; görüntü izin tipi taşımaz, ADR 0053; **00147 `transaction_voids` bilinçli bir duruştur:** kişisel
+veri değil, ADR 0048'in betiği onu sıradan tablo gibi kapsar, istisna eklenmez, kod değişmez — yeni tablo sonrası yeniden koşu kullanıcı adımı), binary geri alma ön koşulu (00136 ve Faz D'nin yenileri),
+M16 Faz H migration sırası, M17-02 ölçümü, ops rol üyelikleri. **Hiçbir işletmenin anahtarı** Q64 cevaplanmadan, gölge ölçüm
+okunmadan ve **M17-28 birleşmeden** açılmaz (M17-32'nin kesimi bugünkü çözümdür; tarihli kesim M17-28'in — M17-32 üçüncü göz B6).
 
 **Kabul kriterleri.**
 - Kapanış maddelerinin her biri CI koşusuyla ya da adlandırılmış testle kanıtlı; koşu numarası `state.md`'de.
@@ -8728,10 +8770,10 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 11 | Q70 | Hastalıkta dinlenme günü; izinli güne gelen dokunuş | açık konu 7 | **cevaplandı (2026-12-21, kullanıcı): grid'de punch izni geçer, gün inceleme uyarısı taşır; punch da izin kaydı da kalır** — M17-22 (seçim 7, 8), uyarı M17-27/M17-34 |
 | 12 | Q71 | Roster'a göre geç kalma (CLAUDE.md §5, ADR 0042) — **M17 dışı, karar bekliyor** | açık konu 8 | açık — bloklamaz (M17'de geç kalma değişmez) |
 | 13 | Q72 | Personelin uygulamada vardiyasını ve iznini görmesi, izin istemesi (§9, ADR 0050) — **M17 dışı, karar bekliyor** | açık konu 9 | açık — bloklamaz (M17 dışı) |
-| 14 | Q73 | Yayın anahtarının biçimi | açık konu 10 | açık — M17-32 |
-| 15 | Q74 | `/v1/timesheets` alanlarının parity anlamı | açık konu 11 | açık — M17-32 |
+| 14 | Q73 | Yayın anahtarının biçimi | açık konu 10 | **cevaplandı (2026-12-22, koordinatör, kullanıcının yetkisiyle): (b) env/Secret işletme listesi, adım adım açılır** — kullanıcı bilgilendirilir, yeniden açabilir — M17-32 |
+| 15 | Q74 | `/v1/timesheets` alanlarının parity anlamı | açık konu 11 | **cevaplandı (2026-12-22, koordinatör, kullanıcının yetkisiyle): alanlar kalır, anlamlar rehberde iki dilde** — kullanıcı bilgilendirilir, yeniden açabilir — M17-32 |
 | 16 | Q75 | Çalışan kodu tekilliği (M17-02'nin sayısıyla öneri) | açık konu 12 | **cevaplandı (2026-12-10, kullanıcı): (c) ertelenir** — M17-05'te indeks ve sayaç yok; M17-06 ve Faz F'de (Q79) M17-02'nin sayısıyla yeniden açılır |
-| 17 | Q76 | **Şube yöneticisinin iptali için dört göz:** belge anında iptal veriyor (varsayılan). Alternatif: bekleyen öneri olsun, merkez onaylasın. Gerekçe: parity'de iptal saati artırabilir | açık konu 14 | açık — M17-29 |
+| 17 | Q76 | **Şube yöneticisinin iptali için dört göz:** belge anında iptal veriyor (varsayılan). Alternatif: bekleyen öneri olsun, merkez onaylasın. Gerekçe: parity'de iptal saati artırabilir | açık konu 14 | **cevaplandı (2026-12-22, koordinatör, kullanıcının yetkisiyle): (a) şube anında iptal eder; iptal kimi, zamanı ve gerekçeyi taşır** — kullanıcı bilgilendirilir, yeniden açabilir — M17-29 |
 | 18 | Q77 | Yıllık hakkın oranlanması (belge açıkça karar verilmesini istiyor; öneri: oranlama yok) | açık konu 15 | **cevaplandı (2026-12-21, kullanıcı): (a) oranlama yok** — hak yıl sonuna göre, arayüz metni buna uyar — M17-21, M17-25 |
 | 19 | Q78 | Dönemli ödeme tipi için `btree_gist` eklentisi mi, kod ve tetikleyici mi | — (M17-05) | **cevaplandı (2026-12-10, kullanıcı): (a)** — `EXCLUDE USING gist` + `btree_gist` (00123) |
 | 20 | Q79 | RMS ↔ Taptime veri sahipliği (D1–D6) | açık konu 1 | açık — Faz F |

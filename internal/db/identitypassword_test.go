@@ -2176,6 +2176,7 @@ func TestIdentity00072_DownRefusesWhileItHoldsSomethingAndOtherwiseWalksBackAndU
 		"employee_day_cutoff_history":    "00160's Down locks and drops its own table (M17-28)",
 		"employee_day_cutoff_exceptions": "00160's Down locks and drops its own table (M17-28)",
 		"day_cutoff_tier_history":        "00160's Down locks and drops its own table (M17-28)",
+		"transaction_voids":              "00147's Down locks and drops its own table (M17-29)",
 		"admin_user_scopes":              "00122's Down locks and drops its own table (M17-03); 00126's Down drops its widening arm (M17-05)",
 		"punch_events":                   "00113's and 00112's Downs LOCK it first and put 00048's channel CHECK back (M16-19)",
 		"site_punches":                   "00113's and 00112's Downs LOCK it first and put 00046's channel CHECK back (M16-19)",

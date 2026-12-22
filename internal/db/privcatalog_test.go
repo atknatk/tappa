@@ -303,7 +303,11 @@ SELECT line FROM (
 // every column, INSERT six, UPDATE (name, kind, paid, deleted_by)) -- deleted_at is a trigger's on both; ten INVOKER
 // trigger functions (execute=- each: the actor, the lifecycle, one live record a day, the plan entry's fit, the plan
 // lock, the two writer belts, the entitlement's deletion stamp and own-row belt, the holiday's day); no other role;
-// the ops roles (tappa_readonly, tappa_readwrite) are not read here -- 00144 takes the two leave tables from them;
+// the ops roles (tappa_readonly, tappa_readwrite) are not read here -- 00144 takes the two leave tables from them
+// -- 00147 -- M17-29 -- adds transaction_voids (the RLS five; append-only for every role: tappa_app SELECT every
+// column, INSERT every column but id and created_at, no UPDATE, DELETE or TRUNCATE) and its INVOKER belt
+// (transaction_voids_belt, execute=-); it redefines tappa_check_transaction_review with CREATE OR REPLACE and REVOKEs
+// it again (its line does not move); no other role;
 // 00160 -- M17-28 -- adds the business day's three dated tables (the RLS five each, append-only for every role: no
 // UPDATE, DELETE or TRUNCATE): employee_day_cutoff_history and day_cutoff_tier_history (tappa_app SELECT every column,
 // INSERT every column but id, source and created_at) and employee_day_cutoff_exceptions (SELECT every column, INSERT
@@ -540,6 +544,8 @@ column tenants tappa_identitydefiner SELECT id,name,vat_number,created_at,suspen
 column tenants tappa_opdefiner SELECT id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason
 column tenants tappa_opdefiner UPDATE vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason
 column tenants tappa_resolver SELECT id,api_enabled_at,api_code
+column transaction_voids tappa_app INSERT tenant_id,transaction_id,reason,voided_by
+column transaction_voids tappa_app SELECT id,tenant_id,transaction_id,reason,voided_by,created_at
 column transactions tappa_app INSERT tenant_id,employee_id,location_id,department_id,tag_uid,ctr,type,occurred_at,source_ip,ip_match,gps_lat,gps_lng,gps_match,sun_valid,trust,verdict,note,channel,entered_by,practice,queued,policy_version_id,matched_sid,policy_layer,policy_context,site_tenant_id,site_location_id,site_tag_uid,business_day_start,direction_source,shift_source,shift_start,shift_end,shift_overnight,shift_timezone,client
 column transactions tappa_feedwriter SELECT id,tenant_id,employee_id,location_id,tag_uid,type,occurred_at,verdict,channel,practice,site_tenant_id,direction_source
 column transactions tappa_holdingdefiner SELECT id,tenant_id,employee_id,ctr,type,occurred_at,sun_valid,verdict,channel,practice,site_tenant_id,site_location_id,site_tag_uid,direction_source
@@ -721,6 +727,7 @@ function tappa_local_day_start(date,text) owner=tappa_owner definer=false execut
 function tappa_local_month_start(date,text) owner=tappa_owner definer=false execute=tappa_app,tappa_opdefiner
 function tappa_plan_in_force(uuid,timestamp with time zone,text) owner=tappa_owner definer=false execute=tappa_app,tappa_opdefiner
 function tappa_record_plan_change() owner=tappa_owner definer=false execute=-
+function transaction_voids_belt() owner=tappa_owner definer=false execute=-
 function webhook_delivery_settle() owner=tappa_owner definer=false execute=-
 namespace public owner=pg_database_owner
 rel activation_requests r owner=tappa_owner rls=enable,force
@@ -792,6 +799,7 @@ rel tenant_branding r owner=tappa_owner rls=enable,force
 rel tenant_plan_history r owner=tappa_owner rls=enable,force
 rel tenants r owner=tappa_owner rls=enable,force
 rel transaction_reviews r owner=tappa_owner rls=enable,force
+rel transaction_voids r owner=tappa_owner rls=enable,force
 rel transactions r owner=tappa_owner rls=enable,force
 rel webhook_deliveries r owner=tappa_owner rls=enable,force
 rel webhook_endpoints r owner=tappa_owner rls=enable,force

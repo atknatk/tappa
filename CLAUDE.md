@@ -103,6 +103,13 @@ internal/domain/tenant/  tenant/lokasyon/departman/çalışan iş kuralları; d�
                       (`refuseOwnLinkedRow`), yönetici adresiyle ekleme reddi; arşivden dönüş `unarchive.go` (M17-07) —
                       yalnız merkez, tek işlemde `invited`'a dönüş, eski bağların (oturum, cihaz, davet, onay isteği)
                       iptali ve kalıcı `returned_at` işareti (00139)
+internal/domain/void/  kaydın iptali (M17-29, ADR 0052 Ç3): kayıt `transactions`'ta değişmeden kalır; iptal ayrı, yalnız
+                      ekleme alan bir `transaction_voids` satırıdır (00147; kayıt başına bir, gerekçe zorunlu — sınırda
+                      kırpılır, 1–500 karakter). Tekil `Void`, toplu `VoidMany` (en çok 100). Kaydın `'punch-decision:'`
+                      anahtarını iptal, inceleme kararı (`review.Record`) ve talep onayı alır (talep reddi almaz). Bekleyen
+                      `flag`'in iptali kararın kendi kapısını sorar (`review.Check`). Görünüm dışı kayıt var olmayanla aynı
+                      404'tür; toplu iptalde böyle bir id bütün partiyi düşürür. Yazma `TAPPA_PARITY_TENANTS`'in arkasındadır
+                      (kapalı işletmede rota 404); fişin iptal satırı (`Voids`) anahtardan bağımsız okunur.
 internal/domain/workweek/  İK'nın takvim ve kontrat aritmetiği (M17-09, ADR 0052): `Date` değer türü (`ledger.Date` onun
                       takma adıdır), Pazartesi–Pazar haftası (bir anın haftası işletme diliminde), plan kilidi anı (DST'ye
                       duyarlı), Perşembe kuralıyla ay ve okuma penceresi, istihdam penceresi ve bordro predikatı, izin
@@ -248,6 +255,18 @@ internal/domain/leaverules/  izin kurallarının saf paketi (M17-21, ADR 0052): 
                       (metin ve renk şablonda); Malta ön ayarı (`PresetTypes`, `PresetSettings`, `MaltaHolidays` 2000–2100, Kutsal
                       Cuma tamsayı Meeus). Saf: yalnız stdlib + `workweek` (`go list -deps` testi), float yok (kaynak taraması), saat
                       ve saat dilimi yok; `shiftplan`'ın sınıf eşlemesi M17-23'tedir.
+internal/domain/parity/  Work Hours'un saf parity motoru (M17-27, ADR 0052
+                      K1): ±24 sa okunmuş punch'ları iş gününe `workweek.BusinessDayAt` ile
+                      kovalar (kuralın kopyası yok; çözülemeyen kesim `Unbucketed`), 5 dk tekrar
+                      süzgeci (ölçü önceki tutulan punch; tek istisna kaydedilen yön out→in)
+                      kovalamadan önce kişinin bütün okumasında, kova içinde index parity
+                      çiftleri ve iki ucu dolu ve farklı alanlı çiftin önüne 0 dk genişletme;
+                      iki inceleme uyarısı (hesabı değiştirmez), ham ve bekleyen sayılar, yalnız
+                      bekleyen ya da reddedilmiş punch'ı olan güne boş kova, `Awaiting`, Q70
+                      işareti (çağıranın görünüm biti ∧ sayılabilir punch; kredi yok); görüntü
+                      eşleştirmesi (`Display`) yalnız gösterimdir. Sınıf (Counted | Pending |
+                      Listed) okuyucunundur (M17-32). Saf: yalnız stdlib + `workweek` (`go list
+                      -deps` testi), float yok, saat okumaz (kaynak taraması).
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
@@ -683,6 +702,16 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   yöneticinin kendi elle girişi de `flag` doğar (ADR 0037). Manuel `flag`'e onu yazan karar veremez; kayda karar
   verebilecek başka bir sahip ya da merkez yönetici yoksa sahip `self_reviewed_own_entry` damgasıyla karar verebilir.
   Şube yöneticisi eş mekânda manuel kayıt yazmaz; bağlı merkez yöneticisi eş mekânda kendi kaydını giremez.
+  Kayıt değiştirilmez, iptal edilir (M17-29, ADR 0052 Ç3): iptal kaydın yanına yazılan kendi satırıdır
+  (`transaction_voids`) — kim (panel yazmasında işlemin doğrulanmış aktörü, 00147'nin kemeri), ne zaman (`created_at`,
+  yalnız veritabanının varsayılanı) ve neden (gerekçe). İptal edilmiş kayıt bekleyen `flag` kuyruğundan ve sayaçlarından
+  düşer (`TestVoidReaders_EveryFlagReaderDropsAVoidedRecord`) ve karar almaz: incelemesi reddedilir, çapası iptal edilmiş
+  talep kuyrukta kalır ve yalnız reddedilebilir; Transactions geçmişinde iptal satırıyla durur. Bekleyen bir `flag`'i
+  iptal etmek onun kararını vermektir: iptal kararın yetkisini de ister. Bağlı yöneticinin kendi kaydını ve yazarın kendi
+  girdiği bekleyen manuel kaydı iptali reddedilir; her ret gerekçesiz tek bir `record.void_refused` satırı bırakır (ADR 0037
+  §10 ölçüt 5). Bağlı sahip kendi kaydını iptal edebilir (`self_decided`). Holding satırı, `reject`/`ignored` ve practice
+  satırı iptal edilmez. Rapor, anomali, CSV, `/v1` ve dokunuş anının okuyucuları (yön tahmini dahil) iptali henüz okumaz
+  (M17-32, M17-52).
 - **API'nin açtığı lokasyon** (`PUT /v1/locations`, M11) kanıtsız doğar: panelden IP/GPS tanımlanana
   kadar dokunuşları satır 7'ye (`flag`) düşer, kayıt yine yazılır. Lokasyonun `active` etiketi karar
   motoruna girmez (K-20).
@@ -786,6 +815,8 @@ başlayan bir test durumu olmalı.
   AES anahtarı, davet kodu, e-posta adresi (ADR 0022 §10), tam GPS koordinatı; çalışan kartının kişisel alanları —
   kimlik kartı numarası, pasaport numarası, doğum tarihi, cinsiyet, uyruk, adres, telefon numaraları, takma ad, tebrik dili
   ve tebrik bayrağı (ADR 0052 K6 — hata mesajı ve `audit_log` `detail`'i dahil; audit satırı değişen alanın yalnız adını
+  taşır); iptal gerekçesi (M17-29 — hata mesajı ve `audit_log` `detail`'i dahil: `record.voided` yalnız iptalin kimliğini ve
+  `self_decided`'ı, `record.void_refused` yalnız kaydın kimliğini ve kapalı sınıf sözcüğünü — `own_record` | `own_entry` —
   taşır); izin ret gerekçesi ve kişinin izin tipi (ADR 0052 M17-20 — hata mesajı ve `audit_log` `detail`'i dahil; audit
   `detail`'i yalnız kayıt ve kişi kimliğini, geçişi, kökeni ve gerekiyorsa `self_decided` / `self_reviewed_own_entry` damgasını
   taşır, log yalnız kimliği ve kapalı hata sınıfını; `PgError.Detail` okunmaz ve loglanmaz — CHECK'in DETAIL'i satırı, tipi ve

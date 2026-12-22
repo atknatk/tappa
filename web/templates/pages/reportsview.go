@@ -134,6 +134,11 @@ type ReportsView struct {
 	// silently differs from the transactions list is a total nobody can check.
 	StartedEarlier int
 	Unattributable int
+	// Unbucketed is the parity path's records whose business day could not be worked out (M17-32 choice 7): in no
+	// day, so the total is incomplete. Parity says the week is read through the parity path: the attribution
+	// sentence is the business day's. Both are zero on the chain path, which prints what it printed.
+	Unbucketed int
+	Parity     bool
 
 	// ShiftFromToday counts the week's arrivals measured against TODAY's shift times because
 	// their record carries no shift snapshot (ledger.Totals.ShiftFromToday, ADR 0042): typed by

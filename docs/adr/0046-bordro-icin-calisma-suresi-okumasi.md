@@ -142,3 +142,12 @@ Zorunlu fark yok. Issue'nun *"if it fits"* diye bıraktığı ve bu ADR'nin seç
 - **Linux:** `scripts/sandbox-local-flow.sh` `script(1)` kullanmaz; `opadmin`'in stderr'i `python3`'ün `os.openpty()`'siyle açılan bir sözde-terminaldir (`python:3.12-slim-bookworm` ve `python:3.12-alpine` içinde ölçüldü: rc 0, 67 satır SQL, kayıtta tek bağlantı; denetim: stderr bir dosyayken `opadmin` reddeder). Bütün ön koşullar hiçbir şey yazılmadan önce sınanır.
 - **argv'de sır yok:** form değerleri `--data-urlencode ad@dosya`, operatör çerezi ve anahtar `-H @dosya`, jeton taşıyan URL'ler `curl -K`; rehber §9 adım 5 `-H @…/api-auth.header`. `ps -eo args` örneklemesinde (80 anlık görüntü) hiçbir sır değeri eşleşmedi.
 - **Loopback kapısı:** iki yerde de (`sandbox-local.sh`'ın `loopback`'i, seed'in `seedLoopback`'i) sorgusunda `host`/`hostaddr` olan, birden çok host adlayan ya da `postgres://` olmayan DSN reddedilir; ret vakaları `TestSandboxLocal_RefusesADSNThatIsNotOneLoopbackHost` (cmd/tappa/scripttest; pozitif kontrol ve mutant ölçüldü) ve `TestSeedLoopback_RefusesAHostTheQueryOrAKeywordStringNames` (`-tags timesheetseed`).
+
+## M17-32 notu (2026-12-22): algoritma parity olur, uç ve sözleşme kalır
+
+`GET /v1/timesheets`'in ucu, alanları, `complete`'in kuralı ve *"tek algoritma"* ilkesi kalır; anahtarı açık işletmede algoritma
+parity olur (ADR 0052 K1). Alan anlamları Q74'ün cevabıdır (2026-12-22, koordinatör, kullanıcının yetkisiyle): `workedMinutes` iş
+gününün çiftlerinin toplamı; `openEntries` / `checkInMissing` son kaydı açık iş günleri, kaydedilen yöne göre ayrık; `awaitingMinutes`
+FD-12; `shifts` 0 dakikadan uzun çiftler. İş günü çıkarılamayan kayıt sayfayı `complete: false` yapar. Sayfa `ListCountablePeople`
+(genişletilmiş pencere) + `ListCountablePunches` ile kurulur; kesilen kişi kuralı (`timesheetPage`) aynıdır. Rehberin iki dili §9.4
+ve §12 madde 32'yi taşır; geçiş en az bir bordro dönemi önce duyurulur (tarihi M17-37).

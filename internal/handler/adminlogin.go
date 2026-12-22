@@ -305,6 +305,9 @@ type AdminAuth struct {
 	// leave is leave's write path (M17-22, leave.go). Given by the LeaveWrites option; nil: the four routes answer 503
 	// and write nothing.
 	leave panelLeave
+	// voids is the void's write path (M17-29, voidwrite.go). Given by the PunchVoids option; nil: the route answers 503
+	// and writes nothing.
+	voids panelVoid
 	// leaveScreens is the leave screens' reads and the allowance writes (M17-25, leavescreens.go): the card's annual
 	// section, its two writes and the review page's pending block. Given by the LeaveScreens option; nil: the card draws no
 	// annual section, the review page no block, and the two writes answer 503.

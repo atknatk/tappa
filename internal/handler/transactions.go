@@ -134,6 +134,14 @@ func (a *AdminAuth) transactionsSection(w http.ResponseWriter, r *http.Request) 
 		PanelChrome: a.chrome(r, pages.TabTransactions),
 	}
 	fillTransactionsView(&v, screen.Page, f)
+	if err := a.voidLines(r.Context(), id.TenantID(), screen.Page.Records, screen.Page.Zone, v.Dockets); err != nil {
+		// §4.6: a voided record drawn without its void line would be a claim; say the read failed.
+		a.log.Error("panel: could not read the day's voids", "err", err)
+		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
+		return
+	}
+	// The hour groups hold copies of the dockets (hourGroups): grouped again, they carry the void lines.
+	v.Hours = hourGroups(screen.Page, f.After, v.Dockets)
 	// ONE URL, TWO LAYOUTS (M12-26/27): /admin with no day is The Pass, a day is its ledger.
 	// The verdict chips and the day's tally are both layouts'; the widgets are The Pass's.
 	pass := isPass(r, f)
@@ -219,6 +227,12 @@ func (a *AdminAuth) transactionDockets(w http.ResponseWriter, r *http.Request) {
 
 	var v pages.TransactionsView
 	fillTransactionsView(&v, page, f)
+	if err := a.voidLines(r.Context(), id.TenantID(), page.Records, page.Zone, v.Dockets); err != nil {
+		a.log.Error("panel: could not read the next page's voids", "err", err)
+		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
+		return
+	}
+	v.Hours = hourGroups(page, f.After, v.Dockets)
 	a.render(w, r, http.StatusOK, pages.TransactionDockets(v))
 }
 

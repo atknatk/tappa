@@ -1171,6 +1171,31 @@ yüzden KF'nin sayfası tam değildir. Joe orada yoktur — süresi KM'nindir:
 - Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç
   açık kalır ([11](#suspension)).
 
+<a id="timesheets-parity"></a>
+### 9.4 Çiftlerle sayılan işletmeler
+
+Taptime işletmeleri birer birer çalışma süresini saymanın ikinci bir yoluna geçiriyor: **iş günü içindeki
+çiftler**. Bir işletmeye geçişten en az bir bordro dönemi önce haber verilir; geçtiği gün önceki dönemleri de
+yeni yolla okunur, yani daha önce okuduğunuz rakamlar değişebilir. Uç, alanlar ve `complete`'in kuralı kalır;
+alanların anlamı şöyle olur:
+
+- Bir **iş günü** işletmenin gün dönümü saatinde (bir duvar saati; işletme başkasını koymadıysa 05:00)
+  başlar ve ertesi günün dönümünde biter. Bir kayıt, yönü ne olursa olsun, içine düştüğü iş günündendir;
+  dönemin günleri iş günleridir, yani gece yarısından sonra ve dönümden önce yapılan bir kayıt bir önceki
+  gündendir.
+- Bir iş günü içinde kayıtlar zaman sırasıyla çiftlenir — birinci ikinciyle, üçüncü dördüncüyle — her biri
+  hangi yönle kaydedilmiş olursa olsun; aralarında 5 dakikadan az olan iki kayıt bir kez sayılır. Bir günün
+  süresi çiftlerinin toplamıdır ve en uzun vardiya sınırı yoktur.
+- `workedMinutes` (ve bir günün `workedMinutes`'ı) iş gününün çiftlerinin süresidir; `shifts` 0 dakikadan
+  uzun çiftleri, `manualShifts` bir müdürün elle girdiği bir kaydı olanları sayar.
+- Kayıt sayısı tek olan bir iş gününün son kaydı açıktır ve gün o kayda süre saymaz. Kayıt giriş olarak
+  kaydedildiyse gün `openEntries`'tedir (ve günün `open`'ıdır); çıkış olarak kaydedildiyse `checkInMissing`'tedir
+  (ve günün `checkInMissing`'idir). İkisi aynı günü asla birlikte saymaz.
+- `awaitingMinutes`, iş günü başına, bir müdürün onayını bekleyen kayıtlar onaylansaydı günün sayacağı
+  süreden bugün saydığı sürenin çıkarılmasıdır — asla 0'ın altında değildir.
+- Bir müdürün iptal ettiği kayıt hiçbir rakamda yoktur. İş günü çıkarılamayan bir kayıt hiçbir günde
+  değildir ve çalışanı sayfayı `complete` olmaktan çıkarır.
+
 <a id="webhooks"></a>
 ## 10. Webhook'lar
 
@@ -1390,6 +1415,7 @@ Taptime'ın, bir entegrasyonun varsayabileceğinden farkları. Her madde açıkl
 29. Rehber (`GET /v1/directory`) **sayfalıdır** (`cursor`, en çok 1000). ([8.2](#directory-walk))
 30. Bir KF lokasyonunda başlayıp **bir KM plaketinde** biten bir KM vardiyasında KF (`scope=location`) yalnız **girişi** alır; çıkış bir KM lokasyonu punch'ıdır ve KM'nin iki kapsamında gelir. Her punch **işverende** kaydedilen `direction`'ı taşır (`in`/`out`); entegrasyonun onu hesaplaması gerekmez — yalnız `directionSource: employee` taşıyan bir punch kendinden önceki punch'la eşlenmez ([6.3](#feed-punch)). Lokasyonun şirketinin Taptime paneli bir grup çalışanının dokunuşlarını listeler ama sürelerini hesaplamaz ("süre işverende"). ([6.5](#feed-working-time))
 31. **`scope=location` ile çalışma süresi hesaplayan entegrasyon dikkat:** bir ortak şirketin çalışanının sizin lokasyonlarınızdaki punch'ları işverenin aradaki olaylarını (öbür şirketin plaketlerindeki dokunuşları) içermez; giriş ve çıkışı yalnız bu kapsamdan eşlemek süreyi **fazla** sayabilir. **Bu `direction` ile de geçerlidir:** her punch'ın yönü doğrudur, ama eksik olan **aradaki olaylardır** — sizin lokasyonunuzdaki bir `in`'in eşi orada hiç görünmeyebilir ya da başka bir lokasyonun `out`'u olabilir. Bir grup çalışanının süresi için işveren şirketin verisi (onun `employer` kapsamı) esastır. ([6.5](#feed-working-time))
+32. **Çiftlerle sayılan bir işletme `/v1/timesheets`'i başka anlamlarla okur:** geçtiği günden itibaren (en az bir bordro dönemi önce haber verilir) `workedMinutes` bir iş gününün çiftlerinin süresidir, `openEntries` ve `checkInMissing` son kaydı açık iş günlerini o kaydın kaydedildiği yöne göre sayar ve önceki dönemler de aynı yolla okunur; uç, alanlar ve `complete`'in kuralı kalır. ([9.4](#timesheets-parity))
 
 <a id="oauth"></a>
 ## 13. OAuth ile bağlanan uygulamalar

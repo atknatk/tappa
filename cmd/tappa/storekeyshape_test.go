@@ -742,7 +742,7 @@ var storeSurface = map[string]string{
 	// writer, verdict, direction and instant -- no evidence, no plaque, no key; the membership read hands back a
 	// role, a status and one boolean; the other managers' read hands back ids alone (their mode is read through
 	// ReadAdminScope). The changed signatures above add a boolean or a closed class word as a parameter.
-	"ReadReviewTarget":        "(context.Context, ReadReviewTargetParams{TenantID uuid.UUID; ID uuid.UUID}) (ReadReviewTargetRow{EmployeeID *uuid.UUID; Channel string; EnteredBy *uuid.UUID; Verdict string; Type *string; OccurredAt time.Time; LocationID *uuid.UUID; PeerVenue bool; BusinessDayStart *time.Time}, error)",
+	"ReadReviewTarget":        "(context.Context, ReadReviewTargetParams{TenantID uuid.UUID; ID uuid.UUID}) (ReadReviewTargetRow{EmployeeID *uuid.UUID; Channel string; EnteredBy *uuid.UUID; Verdict string; Type *string; OccurredAt time.Time; LocationID *uuid.UUID; PeerVenue bool; BusinessDayStart *time.Time; Voided bool}, error)",
 	"ReadMembershipOnPerson":  "(context.Context, ReadMembershipOnPersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID; AdminUserID uuid.UUID}) (ReadMembershipOnPersonRow{Role string; Status string; OwnRecord bool}, error)",
 	"ListOtherActiveManagers": "(context.Context, ListOtherActiveManagersParams{TenantID uuid.UUID; AdminUserID uuid.UUID; EmployeeID uuid.UUID}) ([]uuid.UUID, error)", // M17-50 fix round 1: the record's person, whose linked manager is no approver of it
 	// M17-51 (migration 00135): the owner's link screen. The row's lock and the row read hand back the person's id,
@@ -865,6 +865,21 @@ var storeSurface = map[string]string{
 	"UpdateHRSettings":        "(context.Context, UpdateHRSettingsParams{LeaveDivisor int16; WeeklyOffCap int16; AnnualDefaultDays int16; BadgeAmberDays int16; HolidayCredit bool; TenantID uuid.UUID}) (int64, error)",
 	"UpdateLeaveType":         "(context.Context, UpdateLeaveTypeParams{RequiresApproval bool; Active bool; FullPayDays *int16; HalfPayDays *int16; TenantID uuid.UUID; Code string}) (int64, error)",
 	"UpdatePublicHoliday":     "(context.Context, UpdatePublicHolidayParams{Name string; Kind string; Paid bool; TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	// M17-29 (2026-12-22, migration 00147): a record's void (db/queries/voids.sql) -- the record's 'punch-decision:'
+	// key, the void's target read, its insert, the anchor's void read and the docket's void lines. Harmless by this
+	// inventory's test: uuids, strings, times and bools -- no []byte, no key, no model type -- and none calls a
+	// definer. (ReadReviewTarget gained Voided, a bool, the same day.)
+	"LockPunchDecision":     "(context.Context, LockPunchDecisionParams{TenantID uuid.UUID; TransactionID uuid.UUID}) (error)",
+	"ReadVoidTarget":        "(context.Context, ReadVoidTargetParams{TenantID uuid.UUID; ID uuid.UUID}) (ReadVoidTargetRow{EmployeeID *uuid.UUID; LocationID *uuid.UUID; BusinessDayStart *time.Time; OccurredAt time.Time; Type *string; Channel string; Verdict string; Practice bool; EnteredBy *uuid.UUID; PeerVenue bool; Voided bool; Reviewed bool}, error)",
+	"InsertTransactionVoid": "(context.Context, InsertTransactionVoidParams{TenantID uuid.UUID; TransactionID uuid.UUID; Reason string; VoidedBy uuid.UUID}) (InsertTransactionVoidRow{ID uuid.UUID; CreatedAt time.Time}, error)",
+	"IsTransactionVoided":   "(context.Context, IsTransactionVoidedParams{TenantID uuid.UUID; TransactionID uuid.UUID}) (bool, error)",
+	"ListTransactionVoids":  "(context.Context, ListTransactionVoidsParams{TenantID uuid.UUID; TransactionIds []uuid.UUID}) ([]ListTransactionVoidsRow{TransactionID uuid.UUID; Reason string; CreatedAt time.Time; VoidedBy uuid.UUID; VoidedByName string}, error)",
+	// M17-32 (2026-12-22): the parity path's reads (db/queries/parity.sql) -- the countable set (ListWorkedShiftEvents'
+	// columns plus the record id and direction source), the /v1 page's people and each person's day cutoff. Harmless by
+	// this inventory's test: uuids, strings, times, bools and wall-clock times; none calls a definer.
+	"ListCountablePunches": "(context.Context, ListCountablePunchesParams{TenantID uuid.UUID; FromAt time.Time; UntilAt time.Time; EmployeeIds []uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListCountablePunchesRow{EmployeeID *uuid.UUID; OccurredAt time.Time; Type *string; Verdict string; Channel string; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; CreatedAt time.Time; BusinessDayStart *time.Time; ShiftSource *string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight *bool; ShiftTimezone *string; ReviewOutcome *string; EmployeeName *string; LocationName *string; LocationShiftStart pgtype.Time; LocationShiftEnd pgtype.Time; LocationOvernight *bool; DepartmentShiftStart pgtype.Time; DepartmentShiftEnd pgtype.Time; DepartmentOvernight *bool; ID uuid.UUID; DirectionSource *string}, error)",
+	"ListCountablePeople":  "(context.Context, ListCountablePeopleParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; AfterEmployee *uuid.UUID; PageSize int32}) ([]uuid.UUID, error)",
+	"ListPeopleDayCutoffs": "(context.Context, ListPeopleDayCutoffsParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID}) ([]ListPeopleDayCutoffsRow{ID uuid.UUID; EffectiveDayCutoff pgtype.Time}, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1433,15 +1448,20 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 40 -> 41 on 2026-12-21 (M17-24): db/queries/hrsettings.sql, head office's HR settings screen over
 	// public_holidays, leave_types, hr_settings and the pending count's leave_records and leave_steps; none calls a
 	// definer.
-	// 41 -> 42 on 2026-12-22 (M17-28, migration 00160): db/queries/businessday.sql, the dated business day over
-	// employee_day_cutoff_history, employee_day_cutoff_exceptions, day_cutoff_tier_history, employee_unit_assignments
-	// and employees; none calls a definer.
-	if files != 42 {
-		t.Fatalf("read %d .sql file(s) under db/queries; FORTY-TWO were there when this was "+
-			"pinned (2026-12-21; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
+	// 41 -> 42 on 2026-12-22 (M17-29, migration 00147): db/queries/voids.sql, a record's void over
+	// transaction_voids, transactions, employees and admin_users; none calls a definer.
+	// 42 -> 43 on 2026-12-22 (M17-32): db/queries/parity.sql, the parity path's countable set, the /v1 page's people
+	// and each person's day cutoff, over transactions, transaction_reviews, transaction_voids, employees, tenants,
+	// departments and locations; none calls a definer.
+	// 43 -> 44 on 2026-12-22 (M17-28, migration 00160, stacked on M17-32 by M17-31's rebase): db/queries/businessday.sql,
+	// the dated business day over employee_day_cutoff_history, employee_day_cutoff_exceptions, day_cutoff_tier_history,
+	// employee_unit_assignments and employees; none calls a definer.
+	if files != 44 {
+		t.Fatalf("read %d .sql file(s) under db/queries; FORTY-FOUR were there when this was "+
+			"pinned (2026-12-22; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
-			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql and businessday.sql)", files)
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, parity.sql and businessday.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1670,20 +1690,26 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 430 -> 441 on 2026-12-21 (M17-24): hrsettings.sql's eleven -- the public holidays' list, insert, seed, lock, edit
 	// and soft removal, the type row's and the settings row's lock and update, and the pending count by type; each over
 	// the caller's own business's rows; none calls a definer.
-	// 441 -> 449 on 2026-12-22 (M17-28, migration 00160): businessday.sql's eight -- the tap path's narrowed read, the
-	// person's history and day's exceptions, a tier's history, the three appends and the writers' person lock; each over
-	// the caller's own business's rows; none calls a definer.
-	// 449 -> 450 on 2026-12-22 (M17-28's review, B2/B4): businessday.sql's world read -- the business's dated rows on one
-	// day, over its own business's rows; it calls no definer.
-	if named != 450 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND FIFTY were "+
+	// 441 -> 446 on 2026-12-22 (M17-29, migration 00147): voids.sql's five -- the record's decision key, the void's
+	// target, its insert, the anchor's void and the docket's void lines; each over the caller's own business's rows;
+	// none calls a definer.
+	// 446 -> 449 on 2026-12-22 (M17-32): parity.sql's three -- the countable set, the /v1 page's people and the
+	// people's day cutoffs; each over the caller's own business's rows; none calls a definer.
+	// 449 -> 457 on 2026-12-22 (M17-28, migration 00160, stacked on M17-32 by M17-31's rebase -- 441 + 5 + 3 + 8):
+	// businessday.sql's eight -- the tap path's narrowed read, the person's history and day's exceptions, a tier's
+	// history, the three appends and the writers' person lock; each over the caller's own business's rows; none calls
+	// a definer.
+	// 457 -> 458 on 2026-12-22 (M17-28's review, B2/B4): businessday.sql's world read -- the
+	// business's dated rows on one day, over its own business's rows; it calls no definer.
+	if named != 458 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND FIFTY-EIGHT were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
 			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries, + M17-04's person unit history, its decision banner read, its branch plaque rows and its branch chip reads, + M17-07's unarchive write, + M17-06's nine card "+
-			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-28's eight dated business day queries). "+
+			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-32's three parity reads, + M17-28's eight dated business day queries). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {
@@ -1920,11 +1946,15 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// and its live reads (twelve methods, in storeSurface). No result carries bytes or a digest; none reads tags.
 	// 41 -> 42 (2026-12-21, M17-24): db/queries/hrsettings.sql adds hrsettings.sql.go -- head office's HR settings
 	// screen (eleven methods, in storeSurface). No result carries bytes or a digest; none reads tags.
-	// 42 -> 43 (2026-12-22, M17-28, migration 00160): db/queries/businessday.sql adds businessday.sql.go -- the dated
-	// business day's narrowed read, histories, appends and person lock (eight methods, in storeSurface). No result
-	// carries bytes or a digest; none reads tags.
-	if len(out) != 43 {
-		t.Fatalf("parsed %d file(s) under %s; FORTY-THREE were generated when this floor was last set "+
+	// 42 -> 43 (2026-12-22, M17-29, migration 00147): db/queries/voids.sql adds voids.sql.go -- a record's void (five
+	// methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 43 -> 44 (2026-12-22, M17-32): db/queries/parity.sql adds parity.sql.go -- the parity path's three reads (in
+	// storeSurface). No result carries bytes or a digest; none reads tags.
+	// 44 -> 45 (2026-12-22, M17-28, migration 00160, stacked on M17-32 by M17-31's rebase): db/queries/businessday.sql
+	// adds businessday.sql.go -- the dated business day's narrowed read, histories, appends and person lock (eight
+	// methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	if len(out) != 45 {
+		t.Fatalf("parsed %d file(s) under %s; FORTY-FIVE were generated when this floor was last set "+
 			"(2026-12-22). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}

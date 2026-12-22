@@ -34,6 +34,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -159,43 +161,23 @@ func (r *Reader) Timesheet(ctx context.Context, tenantID uuid.UUID, q TimesheetQ
 		}
 		out.Period, out.Zone = period, zone
 
-		got, err := qs.ListTimesheetShiftEvents(ctx, store.ListTimesheetShiftEventsParams{
-			TenantID:      tenantID,
-			FromAt:        period.From,
-			ToAt:          period.To,
-			UntilAt:       period.To.Add(closingTail),
-			AfterEmployee: q.After,
-			PageSize:      int32(q.Limit + 1),
-			RowLimit:      readLimit(ReportEventCap),
-		})
-		if err != nil {
-			return fmt.Errorf("list timesheet shift events: %w", err)
+		// THE PATH, ASKED ONCE (M17-32 choice 1). Both answer the same page shape; only the arithmetic differs.
+		var body Report
+		var order []uuid.UUID
+		if r.UsesParity(tenantID) {
+			rng := workweek.Range{From: q.From, Through: q.To}
+			period = parityPeriod(rng, zone)
+			out.Period = period
+			var stop bool
+			if body, order, stop, err = r.timesheetParity(ctx, tx, qs, tenantID, q, rng, zone, clock.Timezone, &out); err != nil || stop {
+				return err
+			}
+		} else {
+			var stop bool
+			if body, order, stop, err = r.timesheetChain(ctx, tx, qs, tenantID, q, period, zone, clock.Timezone, &out); err != nil || stop {
+				return err
+			}
 		}
-		rows := make([]store.ListWorkedShiftEventsRow, len(got))
-		for i := range got {
-			rows[i] = store.ListWorkedShiftEventsRow(got[i])
-		}
-
-		order, rows, truncated, more := timesheetPage(rows, q.Limit)
-		out.Truncated, out.HasMore = truncated, more
-		if len(order) == 0 {
-			return nil
-		}
-		if more {
-			last := order[len(order)-1]
-			out.Next = &last
-		}
-
-		need := false
-		for _, row := range rows {
-			need = need || row.SiteLocationID != nil
-		}
-		sites, err := siteVenuesFor(ctx, tx, need)
-		if err != nil {
-			return err
-		}
-		evs, _ := events(rows, clock.Timezone, sites)
-		body := accumulate(evs, period, zone, r.now())
 
 		who, err := qs.ListTimesheetEmployees(ctx, store.ListTimesheetEmployeesParams{TenantID: tenantID, EmployeeIds: order})
 		if err != nil {
@@ -222,6 +204,104 @@ func (r *Reader) Timesheet(ctx context.Context, tenantID uuid.UUID, q TimesheetQ
 		return TimesheetPage{}, fmt.Errorf("ledger: timesheet: %w", err)
 	}
 	return out, nil
+}
+
+// timesheetChain is the chain path's page (the read as it was before M17-32): the page CTE, timesheetPage's cut,
+// events and accumulate. stop is an empty page.
+func (r *Reader) timesheetChain(ctx context.Context, tx pgx.Tx, qs *store.Queries, tenantID uuid.UUID, q TimesheetQuery, period Period, zone *time.Location, zoneName string, out *TimesheetPage) (body Report, order []uuid.UUID, stop bool, err error) {
+	got, err := qs.ListTimesheetShiftEvents(ctx, store.ListTimesheetShiftEventsParams{
+		TenantID:      tenantID,
+		FromAt:        period.From,
+		ToAt:          period.To,
+		UntilAt:       period.To.Add(closingTail),
+		AfterEmployee: q.After,
+		PageSize:      int32(q.Limit + 1),
+		RowLimit:      readLimit(ReportEventCap),
+	})
+	if err != nil {
+		return Report{}, nil, false, fmt.Errorf("list timesheet shift events: %w", err)
+	}
+	rows := make([]store.ListWorkedShiftEventsRow, len(got))
+	for i := range got {
+		rows[i] = store.ListWorkedShiftEventsRow(got[i])
+	}
+
+	order, rows, truncated, more := timesheetPage(rows, q.Limit)
+	out.Truncated, out.HasMore = truncated, more
+	if len(order) == 0 {
+		return Report{}, nil, true, nil
+	}
+	if more {
+		last := order[len(order)-1]
+		out.Next = &last
+	}
+
+	need := false
+	for _, row := range rows {
+		need = need || row.SiteLocationID != nil
+	}
+	sites, err := siteVenuesFor(ctx, tx, need)
+	if err != nil {
+		return Report{}, nil, false, err
+	}
+	evs, _ := events(rows, zoneName, sites)
+	return accumulate(evs, period, zone, r.now()), order, false, nil
+}
+
+// timesheetParity is the parity path's page (M17-32): at most q.Limit people after the cursor with a countable
+// punch in the range's calendar window (ListCountablePeople), their countable punches over the widened read, the
+// same cut rule as the chain (timesheetPage: a person the event cap cuts is not on this page), and the one
+// computation. stop is an empty page.
+func (r *Reader) timesheetParity(ctx context.Context, tx pgx.Tx, qs *store.Queries, tenantID uuid.UUID, q TimesheetQuery, rng workweek.Range, zone *time.Location, zoneName string, out *TimesheetPage) (Report, []uuid.UUID, bool, error) {
+	period := parityPeriod(rng, zone)
+	ids, err := qs.ListCountablePeople(ctx, store.ListCountablePeopleParams{
+		TenantID: tenantID,
+		// THE WIDENED WINDOW, as the punches' read: a person whose only punch of the range's last business day is
+		// after its last midnight is on the page. A person paged with no business day in the range answers no row.
+		FromAt:        period.From.Add(-readWidening),
+		ToAt:          period.To.Add(readWidening),
+		AfterEmployee: q.After,
+		PageSize:      int32(q.Limit + 1),
+	})
+	if err != nil {
+		return Report{}, nil, false, fmt.Errorf("list countable people: %w", err)
+	}
+	morePeople := len(ids) > q.Limit
+	if morePeople {
+		ids = ids[:q.Limit]
+	}
+	if len(ids) == 0 {
+		return Report{}, nil, true, nil
+	}
+	// /v1 has no branch view: the key is the business's (ADR 0028).
+	rows, extra, err := readCountable(ctx, qs, tenantID, rng, zone, permission.ViewAll(), ids, ReportEventCap)
+	if err != nil {
+		return Report{}, nil, false, err
+	}
+	order, kept, truncated, more := timesheetPage(rows, q.Limit)
+	extra = extra[:len(kept)]
+	out.Truncated, out.HasMore = truncated, more || morePeople
+	if len(order) == 0 {
+		return Report{}, nil, true, nil
+	}
+	if out.HasMore {
+		last := order[len(order)-1]
+		out.Next = &last
+	}
+	need := false
+	for _, row := range kept {
+		need = need || row.SiteLocationID != nil
+	}
+	sites, err := siteVenuesFor(ctx, tx, need)
+	if err != nil {
+		return Report{}, nil, false, err
+	}
+	evs, _ := countableEvents(kept, extra, zoneName, sites)
+	body, _, err := parityReport(ctx, qs, tenantID, evs, rng, zone, r.now())
+	if err != nil {
+		return Report{}, nil, false, err
+	}
+	return body, order, false, nil
 }
 
 // timesheetPage applies Timesheet's page rule to a read: the employees on the page in read order,

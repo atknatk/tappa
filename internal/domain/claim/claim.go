@@ -112,6 +112,9 @@ var (
 	ErrUnknownAnchor = errors.New("claim: no such record of yours")
 	// ErrUnknownClaim: no claim with that id in this tenant.
 	ErrUnknownClaim = errors.New("claim: no such claim")
+	// ErrAnchorVoided: the record the claim answers was voided (M17-29 choice 5) -- an approval would answer a record that
+	// no longer counts. Read under the anchor's 'punch-decision:' key; a rejection stays possible.
+	ErrAnchorVoided = errors.New("claim: the record this claim answers was voided")
 	// ErrNotActive: the claimant is not active (deactivated -- §C.5 -- or not yet activated): no new
 	// claim. A pending claim stays decidable.
 	ErrNotActive = errors.New("claim: only an active employee can send a claim")
@@ -187,7 +190,8 @@ type Trail interface {
 // Recorder is the slice of internal/domain/manual a decision needs: the person's transaction (lock,
 // race retry) with the manual record's write inside it.
 type Recorder interface {
-	Within(ctx context.Context, tenantID, employeeID uuid.UUID, fn manual.TxFunc) error
+	// WithinFirst is manual.Recorder.WithinFirst: first runs before the person's lock (an approval's anchor key, M17-29).
+	WithinFirst(ctx context.Context, tenantID, employeeID uuid.UUID, first func(ctx context.Context, tx pgx.Tx) error, fn manual.TxFunc) error
 }
 
 // Service submits and decides claims. Dependencies are struct fields (§7).

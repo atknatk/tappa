@@ -474,6 +474,15 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Update: "name,kind,paid,deleted_by",
 		},
 	},
+	// 00147 (M17-29, ADR 0052): the void of a record -- append-only for every role (tappa_forbid_mutation, row and
+	// TRUNCATE): tappa_app reads every column and inserts every column but id and created_at; no UPDATE, no DELETE. No
+	// other role reaches it.
+	"transaction_voids": {
+		"tappa_app": {
+			Select: "id,tenant_id,transaction_id,reason,voided_by,created_at",
+			Insert: "tenant_id,transaction_id,reason,voided_by",
+		},
+	},
 	// 00160 (M17-28, ADR 0052 K2): the dated business day -- a person's cutoff history, their one-day exceptions and
 	// the cascade's tier history, append-only for every role (tappa_forbid_mutation, row and TRUNCATE). tappa_app
 	// reads every column and inserts a row by naming its subject, its day, its value and its writer; id, source
@@ -939,6 +948,10 @@ var m11Functions = map[string]m11FunctionACL{
 	"annual_leave_entitlements_stamp_the_deletion()": {owner: "tappa_owner", execute: "tappa_owner"},
 	"annual_leave_entitlements_not_on_own_row()":     {owner: "tappa_owner", execute: "tappa_owner"},
 	"public_holidays_keep_their_day()":               {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00147 (M17-29): the void's belt -- a SECURITY INVOKER trigger function (it reads the marker, the record, the
+	// person's link and the writer's membership as the writer), EXECUTE in its owner alone, body asserting TG_WHEN,
+	// TG_LEVEL, TG_OP and TG_RELID.
+	"transaction_voids_belt()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00160 (M17-28): the business day's belts -- SECURITY INVOKER trigger functions (the actor reads the marker and no
 	// table; the own-row belt reads the person's link and the writer's role as the writer), EXECUTE in their owner
 	// alone, bodies asserting TG_WHEN, TG_OP and TG_RELID.
@@ -1743,6 +1756,11 @@ var employeeLocationReaders = []string{
 	"ListRecentDeletionRequests", "ListRecentTapsForEmployee", "TenantHasAnyTransaction",
 	// M17-04 audit (LOW, D2): the roster's last-taps strip and the review's decision banner carry the same punch rule.
 	"ListLastTapsForEmployees", "GetTransactionReviewInView",
+	// M17-32: the parity path's countable set carries ListWorkedShiftEvents' scope predicate (EXISTS over
+	// employees.location_id): a person with no home venue is head office's alone, never a branch's. The parity
+	// cutoff read is GetEmployeeForTap's coalesce: no home venue is no branch tier (the skipped level), the
+	// department's or the business's cutoff applies -- never a guessed branch.
+	"ListCountablePunches", "ListPeopleDayCutoffs",
 	// Audit rounds 2 (item 9), 6, 7 and 8: a branch view's plaque "last seen" and chip reads -- the punch rule. Head
 	// office's ListTagLastSeen reads every tap, as before M17-04.
 	"ListTagViewCounters",

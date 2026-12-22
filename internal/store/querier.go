@@ -4210,6 +4210,9 @@ type Querier interface {
 	// loser of a race that their decision was recorded when somebody else's was
 	// (section 4.6).
 	InsertTransactionReview(ctx context.Context, arg InsertTransactionReviewParams) (InsertTransactionReviewRow, error)
+	// The void. created_at is the database's (outside the grant); 00147's belt re-checks the writer, the record, the
+	// holding row, the not-voidable classes, the own record and the writer's membership.
+	InsertTransactionVoid(ctx context.Context, arg InsertTransactionVoidParams) (InsertTransactionVoidRow, error)
 	// ============================================================================
 	// THE ENCODE SIDE (M8-05 FAZ B2c-2a, migration 00022). ADR 0017 §5.1: the row is
 	// written at step 3, BEFORE the chip's first irreversible command, and marked at
@@ -4341,6 +4344,8 @@ type Querier interface {
 	// fewer). GetInviteRecipient asks the same at send time; the API asks it at the request, so the
 	// integrator hears 422 instead of a queued request the worker would refuse.
 	IsAdministratorAddress(ctx context.Context, arg IsAdministratorAddressParams) (bool, error)
+	// Whether a record is voided -- a claim approval's anchor, read under the anchor's decision key (M17-29 choice 5).
+	IsTransactionVoided(ctx context.Context, arg IsTransactionVoidedParams) (bool, error)
 	// Records a nonce for a LIVE device and returns when it expires. The INSERT reads the device row in
 	// the same statement: a revoked device, a device of another tenant or an unknown id inserts nothing
 	// and the caller sees pgx.ErrNoRows -- "a device that is not active is given no nonce" (ADR 0045
@@ -4717,6 +4722,45 @@ type Querier interface {
 	// live refresh token (none: "Expired -- reconnect from the app", the "Uygulama notları"). The app's
 	// name and state are resolve_oauth_client's (tappa_app reads nothing of oauth_clients).
 	ListConnectedApps(ctx context.Context, tenantID uuid.UUID) ([]ListConnectedAppsRow, error)
+	// GET /v1/timesheets' page on the parity path (ADR 0046): at most page_size employees, in id order after the cursor,
+	// among those with a countable punch in [from_at, to_at) -- the caller passes the punches' widened window, so a
+	// business day's after-midnight punch pages its person -- ListTimesheetShiftEvents' page CTE with the countable set's
+	// predicates (no void, no practice, a direction). The punches themselves are then read by
+	// ListCountablePunches over the widened window for exactly these people. /v1 has no branch view (the key is the
+	// business's), so the statement carries no scope.
+	ListCountablePeople(ctx context.Context, arg ListCountablePeopleParams) ([]uuid.UUID, error)
+	// M17-32 (ADR 0052 K1, K2, §6; ADR 0053 §2.6): the parity path's reads. The algorithm is M17-27's pure engine
+	// (internal/domain/parity); internal/domain/ledger asks the switch once per request and, when it is on, reads the
+	// hours through these statements instead of the chain's (ListWorkedShiftEvents and its two siblings).
+	// THE COUNTABLE SET (FD-10), ONE STATEMENT: every punch that may enter a parity day of the request.
+	//
+	// 🔴 IT IS A READ AND ONLY A READ (§4.3): no total is stored; internal/domain/ledger recomputes on every view.
+	//
+	// THE COLUMNS ARE ListWorkedShiftEvents' OWN, IN ITS ORDER, PLUS t.id AND t.direction_source. internal/domain/ledger
+	// maps each row onto a store.ListWorkedShiftEventsRow field by field (countableRow) so the same events() names the
+	// venue and resolves the shift for the lateness column; the engine orders two punches at one instant by t.id and the
+	// review warnings read direction_source. Everything ListWorkedShiftEvents' block says about what is NOT selected
+	// (no gps_lat, gps_lng, source_ip, policy_context, entered_by -- section 4.7) and about the LEFT JOINs (section 4.6)
+	// holds here.
+	//
+	// WHAT IS IN THE SET, IN THE STATEMENT (choice 3):
+	//   * a voided record is never read (M17-29's transaction_voids, the anti-join) -- in no total and no raw count;
+	//   * reject and ignored carry no direction (00014), so `t.type IS NOT NULL` leaves them out; practice is left out;
+	//   * a pending and a refused flag ARE read: the engine puts them in the raw and pending counts, never in the total
+	//     (the caller's class from the verdict and the review).
+	//
+	// THE WINDOW IS THE CALLER'S ±24 h WIDENING (HR-REF §4.3.2/1): from_at is the range's first local midnight minus
+	// 24 h, until_at its last plus 24 h; the engine drops the buckets outside the range. Bounds are bare parameters
+	// (CLAUDE.md §6, API-8). employee_ids NULL reads every person; a list narrows to them (My hours, /v1's page).
+	//
+	// THE SCOPE (M17-04, choice 3): ListWorkedShiftEvents' predicate -- the punch's venue AND the person's profile venue
+	// in the view -- inside the statement, before the LIMIT. A holding peer's row (location_id NULL) is head office's.
+	//
+	// TENANT SCOPE (§4.5): the explicit predicate beside RLS; every JOIN restates tenant_id.
+	//
+	// ORDERED BY (employee_id, occurred_at, id) and LIMITed one past ReportEventCap: a cut person is a floor, never a
+	// total (ADR 0046 §3, readLimit/truncatedBy).
+	ListCountablePunches(ctx context.Context, arg ListCountablePunchesParams) ([]ListCountablePunchesRow, error)
 	// Every department with its venue, its stored cutoff (NULL = inherit) and its own shift.
 	ListDayCutoffDepartments(ctx context.Context, arg ListDayCutoffDepartmentsParams) ([]ListDayCutoffDepartmentsRow, error)
 	// The people a level's cutoff can reach: everybody who is not deactivated (a person who
@@ -5622,6 +5666,13 @@ type Querier interface {
 	// every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 	// its cap to say "more").
 	ListPendingPunchClaims(ctx context.Context, arg ListPendingPunchClaimsParams) ([]ListPendingPunchClaimsRow, error)
+	// Each named person's day cutoff -- the wall-clock time their business day starts -- for the parity path's bucketing
+	// (ADR 0052 K2, M17-32 choice 5). It is GetEmployeeForTap's effective_day_cutoff, the same coalesce (person,
+	// department, PROFILE branch, business) and the same joins, so a read buckets a punch by the cutoff the tap path judged
+	// its direction by. M17-28's dated tiers replace the expression, not the caller (internal/domain/ledger's cutoffOf).
+	// tenants.day_cutoff is NOT NULL, so a person of the business always has one; a person not returned has none and their
+	// punches are Unbucketed (never a guessed day).
+	ListPeopleDayCutoffs(ctx context.Context, arg ListPeopleDayCutoffsParams) ([]ListPeopleDayCutoffsRow, error)
 	// ---------------------------------------------------------------- the leave screens (M17-25) --
 	// THE CARD'S ANNUAL LIST (M17-25): one person's ANNUAL records that start in [@from_day, @through_day] -- the year a
 	// record's days are counted in (M17-21: a record belongs to its start year) -- in every state, a rejected or cancelled
@@ -6415,6 +6466,10 @@ type Querier interface {
 	// read, RLS beside both, every JOIN re-stating tenant_id. The tenant is the API key's, never a
 	// request parameter.
 	ListTimesheetShiftEvents(ctx context.Context, arg ListTimesheetShiftEventsParams) ([]ListTimesheetShiftEventsRow, error)
+	// The voids of a set of records, with the writer's name: the record's history line on its docket (M17-29 choice 10)
+	// and the void set a reader subtracts. The caller passes ids it already read in this business; the predicate and RLS
+	// keep it there.
+	ListTransactionVoids(ctx context.Context, arg ListTransactionVoidsParams) ([]ListTransactionVoidsRow, error)
 	// ListPersonUnitAssignments for several people in one read (M17-22; a grid week, a plan log day -- M17-23): every row
 	// of every person of @employee_ids, unfiltered by day, for the same in-memory resolution.
 	//
@@ -6926,6 +6981,14 @@ type Querier interface {
 	// One live holiday by id, locked for its edit or removal: the values the edit compares (an unchanged edit writes
 	// nothing) and the date the trail names. A removed or unknown holiday: no row.
 	LockPublicHoliday(ctx context.Context, arg LockPublicHolidayParams) (LockPublicHolidayRow, error)
+	// voids.sql -- M17-29 (ADR 0052 Ç3; docs/plan/m17-ik.md M17-29): a record's void, the second append-only row beside it
+	// (00147's transaction_voids). Every statement carries the explicit tenant predicate beside RLS (§4.5). The reason is
+	// read only by the record's history (the docket) and never by a count.
+	// The record's decision key (ADR 0053 §2.4; M17-29 choice 4): a void, a review's decision and a claim's approval of
+	// the same record take it, so none of them reads the other's absence and commits beside it (a write skew). Taken
+	// before the tap's person lock in every path that takes both; the tap never takes this namespace. A batch takes its
+	// keys in the transaction ids' byte order.
+	LockPunchDecision(ctx context.Context, arg LockPunchDecisionParams) error
 	// The sandbox's simulated tap holds the plaque it touches from the read of its counter to the end
 	// of the write's transaction (M11 API-11 fix 1). A simulation mints the chip's NEXT read --
 	// last_ctr+1 -- and the atomic advance then judges it (CLAUDE.md §4.4); two simulations of one
@@ -7355,7 +7418,16 @@ type Querier interface {
 	// M17-04: and the three facts the scope check reads (ADR 0052 Ç1's one rule): the punch's venue, whether it is a peer
 	// venue's row (no branch scope contains one), and its business-day anchor (the week whose Monday names the person's
 	// unit).
+	//
+	// M17-29 (choice 5): and whether the record is voided -- a voided record takes no decision (review.ErrVoided, read after
+	// the scope so another branch's voided record answers as one that does not exist).
 	ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error)
+	// What the void's gates read about a record, under its decision key (M17-29 choice 3): its person, its venue and its
+	// business-day anchor (the scope's two facts), whether it is a holding peer's row, its verdict, channel, writer and
+	// practice bit (the not-voidable classes and the pending flag's decision class), whether it is already voided, and
+	// whether it carries a decision (a `flag` without one is pending). No evidence column. Another business's id, or none,
+	// is no row.
+	ReadVoidTarget(ctx context.Context, arg ReadVoidTargetParams) (ReadVoidTargetRow, error)
 	// How many slots of the bucket this business spent in the last hour, and when the oldest was spent
 	// (the next slot frees an hour after it). A slot is a trail row of one of @actions -- the ping's row
 	// is written BEFORE the request goes out, in the transaction that holds the lock, so a slot is spent
