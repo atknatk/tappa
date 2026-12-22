@@ -7,6 +7,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 type dayDBFixture struct {
@@ -61,9 +63,49 @@ func newDayDBFixture(t *testing.T, role string) *dayDBFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := uuid.New()
+	// A REAL ADMIN ROW AND A REAL SESSION (M17-28): since 00160 every level's write is a dated row whose writer is an
+	// admin_users row of the business and the transaction's actor, so Set needs the verified session's Actor for the
+	// business and the branch as it did for a person -- and only adminauth.Verify makes one (redline R5d). The fixture
+	// signs its row in once through the real Manager and hands the panel's double that verified session. Its role is
+	// the row's; its scope is cleared so the double gives it the fixture's 'all' as before (fakeAdmins.Verify): these
+	// tests are about the business day's presses, not M17-04's branch scope (a manager is born 'locations', 00136).
+	// The row is COMMITTED: hold the operator-tables lock shared while this fixture lives (holdPanelTablesLock says why).
+	t.Cleanup(holdPanelTablesLock(t))
+	email := "day-fixture-" + uuid.NewString() + "@example.test"
+	f.exec(t, f.tenant, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
+	                     VALUES ($1, $2, 'Fixture Admin', $3, $4, $5, 'active')`, f.admin, f.tenant, email, ownerDigest, role)
+	mgr, err := adminauth.New(data, &config.Config{DatabaseURL: config.NewDSN(dsn),
+		SessionHMACKey: config.NewKey([]byte("0123456789abcdef0123456789abcdef"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	signIn, err := mgr.Authenticate(ctx, email, ownerPassword)
+	if err != nil {
+		t.Fatalf("sign the fixture's admin in: %v", err)
+	}
+	var issued adminauth.Issued
+	for _, v := range signIn.Verified() {
+		if v.TenantID == f.tenant && v.AdminUserID == f.admin {
+			if issued, err = mgr.Issue(ctx, v); err != nil {
+				t.Fatalf("issue the fixture's session: %v", err)
+			}
+		}
+	}
+	if issued.Session.ID == uuid.Nil {
+		t.Fatalf("the fixture's admin did not verify (%d candidate(s))", len(signIn.Verified()))
+	}
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
-		return adminauth.Resolved{SessionID: session, TenantID: f.tenant, AdminUserID: f.admin, Role: role, FullName: "Fixture Admin"}, nil
+		r, err := mgr.Verify(context.Background(), issued.Token)
+		if err != nil {
+			return r, err
+		}
+		if r.Role != role || r.AdminUserID != f.admin || r.TenantID != f.tenant {
+			return adminauth.Resolved{}, fmt.Errorf("the fixture's session resolved %s/%s in %s, want %s/%s in %s",
+				r.AdminUserID, r.Role, r.TenantID, f.admin, role, f.tenant)
+		}
+		r.Scope = permission.Scope{}
+		return r, nil
 	}}
 	records := newFakeLedger()
 	h, err := NewAdminAuth(admins, trail, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, f.venues,

@@ -15,7 +15,8 @@ import (
 // real Postgres (M15-04's rule: the person tier, never a shared tenant's or branch's): a tenant
 // and a branch of the test's own with cutoffs of their own (05:00, 06:00), an employee of that
 // branch; after the helper ran as tappa_app in the tenant's context, the employee carries the
-// returned cutoff and the tenant's and the branch's are what they were. And a seeded employee is
+// returned cutoff -- in its column and in one dated row (M17-28) -- and the tenant's and the branch's are
+// what they were, with no tier row dated. And a seeded employee is
 // refused through the same path — in a transaction that is rolled back whatever happens.
 func TestGiveFarDayCutoff_WritesThePersonTierOnly(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
@@ -73,7 +74,7 @@ func TestGiveFarDayCutoff_WritesThePersonTierOnly(t *testing.T) {
 		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantID.String()); err != nil {
 			t.Fatal(err)
 		}
-		c, err := GiveFarDayCutoff(ctx, tx, tenantID, employeeID, time.Now())
+		c, err := GiveFarDayCutoff(ctx, tx, owner, tenantID, employeeID, time.Now())
 		if err != nil || !commit {
 			return c, err
 		}
@@ -93,12 +94,43 @@ func TestGiveFarDayCutoff_WritesThePersonTierOnly(t *testing.T) {
 	if !person.Valid || time.Duration(person.Microseconds)*time.Microsecond != c {
 		t.Errorf("the employee's cutoff = %+v, want the returned %v", person, c)
 	}
+	// M17-28: the tap reads the DATED person row, not the column -- the helper writes one backfill row from
+	// FixtureDayFrom with the same value, and no tier row (the business and the branch here were never dated).
+	personRows := func(tenantID, employeeID uuid.UUID) (n int, last pgtype.Time, from string) {
+		t.Helper()
+		if err := owner.QueryRow(ctx, `SELECT count(*) OVER (), day_cutoff, effective_from::text
+		                               FROM employee_day_cutoff_history
+		                               WHERE tenant_id = $1 AND employee_id = $2
+		                               ORDER BY created_at DESC, id DESC LIMIT 1`, tenantID, employeeID).Scan(&n, &last, &from); err != nil {
+			if err == pgx.ErrNoRows {
+				return 0, pgtype.Time{}, ""
+			}
+			t.Fatal(err)
+		}
+		return
+	}
+	n, dated, from := personRows(tenant, emp)
+	if n != 1 || from != FixtureDayFrom || !dated.Valid || time.Duration(dated.Microseconds)*time.Microsecond != c {
+		t.Errorf("the employee's dated rows: %d, the newest %+v from %q; want 1 of the returned %v from %s", n, dated, from, c, FixtureDayFrom)
+	}
+	var tierRows int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM day_cutoff_tier_history WHERE tenant_id = $1`, tenant).Scan(&tierRows); err != nil {
+		t.Fatal(err)
+	}
+	if tierRows != 0 {
+		t.Errorf("%d tier rows were dated for the test's business: the helper wrote a shared tier", tierRows)
+	}
 
 	_, _, seededBefore := cutoffs(TenantKF, EmpKFMariaBorg)
+	seededRowsBefore, _, _ := personRows(TenantKF, EmpKFMariaBorg)
 	if _, err := give(TenantKF, EmpKFMariaBorg, false); err == nil {
 		t.Error("a seeded employee was accepted")
 	}
 	if _, _, seededAfter := cutoffs(TenantKF, EmpKFMariaBorg); seededAfter != seededBefore {
 		t.Errorf("the seeded employee's cutoff moved %+v -> %+v", seededBefore, seededAfter)
+	}
+	// The dated row is the owner's own committed transaction, outside give's rollback: the refusal must come first.
+	if seededRowsAfter, _, _ := personRows(TenantKF, EmpKFMariaBorg); seededRowsAfter != seededRowsBefore {
+		t.Errorf("the seeded employee's dated rows %d -> %d", seededRowsBefore, seededRowsAfter)
 	}
 }

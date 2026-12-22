@@ -483,6 +483,29 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Insert: "tenant_id,transaction_id,reason,voided_by",
 		},
 	},
+	// 00160 (M17-28, ADR 0052 K2): the dated business day -- a person's cutoff history, their one-day exceptions and
+	// the cascade's tier history, append-only for every role (tappa_forbid_mutation, row and TRUNCATE). tappa_app
+	// reads every column and inserts a row by naming its subject, its day, its value and its writer; id, source
+	// (DEFAULT 'panel': every row it writes is a panel row; the exceptions have no source) and created_at
+	// (clock_timestamp(), a resolver tie-break) are the database's; no UPDATE, no DELETE. No other role reaches them.
+	"employee_day_cutoff_history": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,effective_from,day_cutoff,source,created_by,created_at",
+			Insert: "tenant_id,employee_id,effective_from,day_cutoff,created_by",
+		},
+	},
+	"employee_day_cutoff_exceptions": {
+		"tappa_app": {
+			Select: "id,tenant_id,employee_id,day,day_cutoff,created_by,created_at",
+			Insert: "tenant_id,employee_id,day,day_cutoff,created_by",
+		},
+	},
+	"day_cutoff_tier_history": {
+		"tappa_app": {
+			Select: "id,tenant_id,level,location_id,department_id,effective_from,day_cutoff,source,created_by,created_at",
+			Insert: "tenant_id,level,location_id,department_id,effective_from,day_cutoff,created_by",
+		},
+	},
 	// 00128 (M17-10, ADR 0052): a panel member's own preferences -- configuration, not evidence. tappa_app
 	// reads every column, inserts a row by naming its tenant, member, key and value (updated_at is the
 	// database's: the DEFAULT and the BEFORE trigger), and updates the value alone (the upsert's one SET); no
@@ -929,6 +952,11 @@ var m11Functions = map[string]m11FunctionACL{
 	// person's link and the writer's membership as the writer), EXECUTE in its owner alone, body asserting TG_WHEN,
 	// TG_LEVEL, TG_OP and TG_RELID.
 	"transaction_voids_belt()": {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00160 (M17-28): the business day's belts -- SECURITY INVOKER trigger functions (the actor reads the marker and no
+	// table; the own-row belt reads the person's link and the writer's role as the writer), EXECUTE in their owner
+	// alone, bodies asserting TG_WHEN, TG_OP and TG_RELID.
+	"day_cutoff_names_the_actor()": {owner: "tappa_owner", execute: "tappa_owner"},
+	"day_cutoff_not_on_own_row()":  {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00133 (M17-49): the manual record's check on transactions (WHEN channel = 'manual') -- a SECURITY INVOKER
 	// trigger function that reads the record's link and its writer's membership as the writer, EXECUTE in its
 	// owner alone, body asserting TG_RELID and the channel.

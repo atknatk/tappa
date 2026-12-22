@@ -6,8 +6,8 @@ package checkin
 // and a chosen checkout is read back by the readers (tappa_checkout_class, the "check-in missing"
 // list of M15-06) in the class the engine anchored it as (Decision.MissingIn).
 //
-// THE WORLDS ARE THE TESTS' OWN (newHoldingWorld), with the business's 05:00 cutoff written by
-// the test and employees that have no cutoff of their own (employeeOnTheHierarchy), on the fixed
+// THE WORLDS ARE THE TESTS' OWN (newHoldingWorld), with the business's 05:00 cutoff dated by
+// the test (w.tierCutoff: the tap reads the dated row since M17-28) and employees that have no cutoff of their own (employeeOnTheHierarchy), on the fixed
 // week of businessday_db_test.go (Mon 2026-10-19, Tue 2026-10-20, Malta CEST). Predecessors are
 // written as tappa_app with occurred_at = created_at at those instants (seedIn / seedOut), so the
 // server-clock debounce leg is days away from them.
@@ -122,7 +122,7 @@ func TestRecordDB_AChosenDirectionIsRecordedWithWhoChoseIt(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newHoldingWorld(t)
-			w.exec(`UPDATE tenants SET day_cutoff = '05:00' WHERE id = $1`, w.kf)
+			w.tierCutoff(w.kf, "tenant", uuid.Nil, "05:00")
 			emp := w.employeeOnTheHierarchy(w.kf, nil)
 			req := w.nfc(w.kf, emp, w.kfTag, w.kf, 101, w.kfOnNet)
 			req.RequestedDirection = tc.want
@@ -189,7 +189,7 @@ func TestRecordDB_AChosenCheckoutReadsBackAsTheClassTheEngineAnchored(t *testing
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newHoldingWorld(t)
-			w.exec(`UPDATE tenants SET day_cutoff = '05:00' WHERE id = $1`, w.kf)
+			w.tierCutoff(w.kf, "tenant", uuid.Nil, "05:00")
 			emp := w.employeeOnTheHierarchy(w.kf, nil)
 			for _, s := range tc.seeds {
 				at := maltaWall(t, s.day, s.hh, s.mm)
@@ -262,7 +262,7 @@ func TestRecordDB_TheRequestIsHeardOnlyWhileTheSwitchIsOn(t *testing.T) {
 	for _, m := range modes {
 		t.Run(m.name, func(t *testing.T) {
 			w := newHoldingWorld(t)
-			w.exec(`UPDATE tenants SET day_cutoff = '05:00' WHERE id = $1`, w.kf)
+			w.tierCutoff(w.kf, "tenant", uuid.Nil, "05:00")
 			emp := w.employeeOnTheHierarchy(w.kf, nil)
 			before := w.rows(w.kf)
 			req := w.nfc(w.kf, emp, w.kfTag, w.kf, 101, w.kfOnNet)
@@ -288,7 +288,8 @@ func TestRecordDB_TheRequestIsHeardOnlyWhileTheSwitchIsOn(t *testing.T) {
 // TestEvidenceReaders_EveryOneIsClassified; this card adds none.
 func TestHoldingTap_AChosenDirectionAtAPeersPlaqueIsTheEmployersAndKeepsItsNote(t *testing.T) {
 	w := newHoldingWorld(t)
-	w.exec(`UPDATE tenants SET day_cutoff = '05:00' WHERE id = ANY($1)`, []uuid.UUID{w.km, w.kf})
+	w.tierCutoff(w.km, "tenant", uuid.Nil, "05:00")
+	w.tierCutoff(w.kf, "tenant", uuid.Nil, "05:00")
 	emp := w.employeeOnTheHierarchy(w.km, nil)
 	req := w.nfc(w.km, emp, w.kfTag, w.kf, 101, w.kfOnNet)
 	req.RequestedDirection = wantDir(tap.TypeOut)

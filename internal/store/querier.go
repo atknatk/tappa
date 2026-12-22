@@ -3794,6 +3794,13 @@ type Querier interface {
 	// never after (the card's D5 hand-over); its one change is its deletion (00142's shift_templates_stamp_the_deletion).
 	// A copy's parent entry (kind copy_week): the unit and the week it was copied from.
 	InsertCopyWeekEntry(ctx context.Context, arg InsertCopyWeekEntryParams) (uuid.UUID, error)
+	// A tier's value from @effective_from ("from today" -- the writer refuses any other day; ADR 0052 K2).
+	InsertDayCutoffTierHistory(ctx context.Context, arg InsertDayCutoffTierHistoryParams) (InsertDayCutoffTierHistoryRow, error)
+	// One day's exception (NULL = the exception withdrawn: a tombstone).
+	InsertEmployeeDayCutoffException(ctx context.Context, arg InsertEmployeeDayCutoffExceptionParams) (InsertEmployeeDayCutoffExceptionRow, error)
+	// A person's value from @effective_from (NULL = back to the cascade). source and created_at are the database's; 00160's
+	// belts check the writer is the transaction's actor and not the person's own linked manager login.
+	InsertEmployeeDayCutoffHistory(ctx context.Context, arg InsertEmployeeDayCutoffHistoryParams) (InsertEmployeeDayCutoffHistoryRow, error)
 	InsertEmployeePayPeriod(ctx context.Context, arg InsertEmployeePayPeriodParams) (uuid.UUID, error)
 	InsertEmployeePersonalDetails(ctx context.Context, arg InsertEmployeePersonalDetailsParams) (uuid.UUID, error)
 	// One dated row of the person's home-unit history (M17-08, migration 00127): the unit the employees row
@@ -4597,6 +4604,32 @@ type Querier interface {
 	// backwards. The tenant name is joined for the reason GetBillingPeriod states: the
 	// figures are frozen, the addressee is current.
 	ListBillingPeriods(ctx context.Context, arg ListBillingPeriodsParams) ([]ListBillingPeriodsRow, error)
+	// businessday.sql -- the DATED business day (M17-28; ADR 0052 K2; migration 00160): a person's history and
+	// exceptions, the cascade's tier histories, and the one narrowed read the tap path and the panel resolve from.
+	//
+	// THE RESOLVER IS GO'S (internal/domain/businessday): exception › person history › department › branch › business ›
+	// the system default, each a workweek.Resolve over its own rows. These statements only NARROW the rows; none picks a
+	// winner. The branch and the department are the person's UNIT ON THE DAY (employee_unit_assignments, M17-08), not the
+	// profile (M17-28 choice 4; Q100 (a)).
+	// Every row the resolver needs to answer the person's cutoff on each day of [@from_day, @through_day] (the tap path's
+	// window and the panel's), in ONE statement so the tap opens no second error path (M17-28 choice 7):
+	//
+	//   kind 'tenant' | 'location' | 'department'   the tier rows (day_cutoff_tier_history) of the business and of every
+	//                                                venue and department the person's units name in the window
+	//   kind 'person'                                the person's own history (employee_day_cutoff_history)
+	//   kind 'exception'                             the person's exceptions on a day of the window (effective_from = the day)
+	//   kind 'unit'                                  the person's unit assignments (location_id, department_id)
+	//
+	// THE NARROWING, per dated subject: the rows that start in (@from_day, @through_day] and every row that starts on the
+	// latest start at or before @from_day (ties included -- the resolver breaks them by created_at and id). A row starting
+	// earlier can never be the latest start on a day of the window, so nothing the resolver would choose is dropped; the walk
+	// test proves the narrowed answer equals the full one on every seed person and day.
+	//
+	// The first branch fixes the column types (sqlc reads them there): its key columns and its cutoff are nullable.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
+	// with it.
+	ListBusinessDayRows(ctx context.Context, arg ListBusinessDayRowsParams) ([]ListBusinessDayRowsRow, error)
 	// Checkouts in the window with no open check-in for them to close -- the person's previous
 	// record is a checkout (not a correction's surplus), a check-in of an earlier business day, or
 	// nothing: the "check-in missing" list (M15-06; ADR 0032 §A.6, classes (b) other_day and (c) orphan).
@@ -4737,6 +4770,9 @@ type Querier interface {
 	// decided in Go from these four facts; the three optional filters only narrow the read
 	// to the level asked about (a branch, a department, one person) and are not the rule.
 	ListDayCutoffPeople(ctx context.Context, arg ListDayCutoffPeopleParams) ([]ListDayCutoffPeopleRow, error)
+	// One tier subject's whole history, oldest start first: the business (@level 'tenant', both keys NULL), a venue or a
+	// department. The tier writer's reach and its same-value check read it.
+	ListDayCutoffTierHistory(ctx context.Context, arg ListDayCutoffTierHistoryParams) ([]ListDayCutoffTierHistoryRow, error)
 	// The venues each of these people TAPPED at since @since (ADR 0032 §A.7 (2), the named
 	// window tenant.CutoffTouchedWindow): a cutoff comes from the profile branch, but the
 	// work may be done elsewhere -- a Sliema-profile worker on Rusty Bar's 18:00-02:00 night
@@ -4750,6 +4786,23 @@ type Querier interface {
 	// venuePageLimit); row_limit is the caller's ceiling and reaching it is reported, never
 	// silently cut.
 	ListDayCutoffVenues(ctx context.Context, arg ListDayCutoffVenuesParams) ([]ListDayCutoffVenuesRow, error)
+	// The business-day screen's world on ONE day, @as_of (today in the business's zone): every row the resolver needs to
+	// answer every person's cutoff that day, for the whole business in one statement (the M17-28 review's B2 and B4). The
+	// review, its heirs, the person card, the move preview and Set's "the value is already this" read the dated rows
+	// through it, as the tap does, not the 00064 columns (their mirror):
+	//
+	//   kind 'tenant' | 'location' | 'department'   every tier row starting on or before @as_of
+	//   kind 'person'                                every person's history row starting on or before @as_of
+	//   kind 'unit'                                  EVERY unit row, later ones too: a day before a person's first row
+	//                                                reads the earliest (businessday.UnitOn, B5)
+	//
+	// @employee_id narrows the person and unit rows to one person (the person level's read); NULL reads everybody. The
+	// resolver picks; this statement only reads.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
+	// with it. Every branch's row is r: the belt scan reads a UNION as one statement and its first table's alias as the
+	// subject every WHERE binds (internal/domain/tenant's TestStaffQueries_CarryAnExplicitTenantPredicate).
+	ListDayCutoffWorldRows(ctx context.Context, arg ListDayCutoffWorldRowsParams) ([]ListDayCutoffWorldRowsRow, error)
 	// The tenant's departments, for the panel's DEPARTMENT filter (M6-03).
 	//
 	// It exists beside GetDepartmentShift rather than widening it, which is the split
@@ -4783,6 +4836,11 @@ type Querier interface {
 	// audit_log_tenant_target_idx (00021) serves the (tenant, target) probe. The detail travels as TEXT: the store
 	// surface's []byte results are a pinned, §4.7-shaped set (cmd/tappa storekeyshape_test.go).
 	ListEmployeeCardActivity(ctx context.Context, arg ListEmployeeCardActivityParams) ([]ListEmployeeCardActivityRow, error)
+	// The exception rows of one person's one day; the newest is in force (the resolver's rule).
+	ListEmployeeDayCutoffExceptionsOn(ctx context.Context, arg ListEmployeeDayCutoffExceptionsOnParams) ([]ListEmployeeDayCutoffExceptionsOnRow, error)
+	// A person's whole history, oldest start first: the writer's reach (the next break after a day) and its "the value is
+	// already this" check read it in the write's transaction (M17-28 choices 2 and 9).
+	ListEmployeeDayCutoffHistory(ctx context.Context, arg ListEmployeeDayCutoffHistoryParams) ([]ListEmployeeDayCutoffHistoryRow, error)
 	// The person's latest "delete my account" request from the staff app (M16-37), for the People
 	// card: at most one instant, none when they never asked. From the trail itself -- the request
 	// writes no other row. TENANT SCOPE (section 4.5): explicit predicate beside RLS; the target is the
@@ -6685,6 +6743,10 @@ type Querier interface {
 	// retirement (staffapi.go) then sees it. activated_at says whether the person has ever
 	// activated (K-15: an activated person's new address gets no invitation).
 	LockEmployeeForAPI(ctx context.Context, arg LockEmployeeForAPIParams) (LockEmployeeForAPIRow, error)
+	// The person a history or exception write is for, held FOR NO KEY UPDATE until the write commits: two writes of one
+	// person's business day queue here, so the second reads the first's row before it judges "the value is already this"
+	// (SDH-06). NO KEY: a tap's foreign-key check (FOR KEY SHARE) does not wait on it.
+	LockEmployeeForDayCutoff(ctx context.Context, arg LockEmployeeForDayCutoffParams) (LockEmployeeForDayCutoffRow, error)
 	// SERIALISE ONE PERSON'S DELETION REQUESTS (M16-37's repeat rule). A deactivated person keeps their
 	// app device (T59), so they can ask again and again; a repeat inside RecentDeletionRequestExists'
 	// window writes nothing. That is a READ-THEN-DECIDE, and without a lock two concurrent requests both

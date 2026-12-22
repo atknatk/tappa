@@ -270,6 +270,10 @@ var opAtVersionSkips = map[int]string{
 	147: "a record's void, its belt and the review check's voided arm (M17-29) -- no operator object; its Down takes " +
 		"ACCESS EXCLUSIVE on transaction_voids, transactions, admin_users and tenants and refuses while a void exists " +
 		"-- rows the void domain's tests commit",
+	160: "the business day's three dated tables, their append-only triggers and their two belts (M17-28) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on the three, employees, locations, departments, admin_users and " +
+		"tenants (the DROPs' keys) and refuses while a panel row or an exception exists -- rows the business-day " +
+		"writers' tests commit",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

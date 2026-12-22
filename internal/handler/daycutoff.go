@@ -72,6 +72,8 @@ var businessDayWords = []string{
 	"saved", "same", "bad-time", "required", "confirm-required", "confirm-stale", "unavailable", "too-large",
 	// M17-06: a linked manager's own business day (ADR 0037; 00132's belt, named tenant.ErrOwnCardField).
 	"own-card",
+	// M17-28: a dated press whose day is not a day, or a history that starts after today.
+	"bad-day", "future",
 	// "cuts" is a venue's or department's SAVE whose shift the business day cuts: the save
 	// went through and lands on the form, where the block below says what is cut (§A.7:
 	// the first shift entered is warned about in that form). The section's own "saved"
@@ -94,6 +96,9 @@ type panelBusinessDays interface {
 	Switch(now time.Time) tenant.BusinessDaySwitch
 	// Check is the business day check (M15-08): every level at its value on file.
 	Check(ctx context.Context, tenantID uuid.UUID, now time.Time) (tenant.BusinessDayCheck, error)
+	// SetPersonFrom and SetException are the dated presses (M17-28, daycutoffdated.go).
+	SetPersonFrom(ctx context.Context, c tenant.PersonCutoffCommand) (tenant.DatedCutoffChange, error)
+	SetException(ctx context.Context, c tenant.ExceptionCutoffCommand) (tenant.DatedCutoffChange, error)
 }
 
 // BusinessDays gives the panel the business-day service. cmd/tappa always passes it; a panel
@@ -635,6 +640,12 @@ func businessDayOutcome(r *http.Request) *components.DayCutoffOutcome {
 	case "unavailable":
 		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
 			Text: "The change could not be prepared. Nothing was changed; try again in a minute."}
+	case "bad-day":
+		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
+			Text: "The change needs a day, like 2026-06-08. Nothing was changed."}
+	case "future":
+		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
+			Text: "A change from a day on starts today or on a past day. For one night ahead, set an exception for that day. Nothing was changed."}
 	case "own-card":
 		return &components.DayCutoffOutcome{Tone: components.ToneAlert, Heading: "That was not saved",
 			Text: "Your sign-in is linked to this person, so their business day is the owner's to change. Nothing was changed."}

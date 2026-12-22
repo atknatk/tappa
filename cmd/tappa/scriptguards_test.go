@@ -447,8 +447,8 @@ func TestPgRestoreVerify_KeepsTheTruncateGuardPredicates(t *testing.T) {
 		}
 	}
 
-	// THE EIGHTEEN TABLES ARE THE ONES MIGRATIONS 00021, 00026, 00046, 00048, 00068, 00097, 00127, 00142, 00144 AND
-	// 00147 GUARD. A list that shrank would make the script's PASS sentence ("all 18 tables") false while it still
+	// THE TWENTY-ONE TABLES ARE THE ONES MIGRATIONS 00021, 00026, 00046, 00048, 00068, 00097, 00127, 00142, 00144,
+	// 00147 AND 00160 GUARD. A list that shrank would make the script's PASS sentence ("all 21 tables") false while it still
 	// printed. ⚠️ strings.Contains cannot tell "audit_log" from "operator_audit_log";
 	// TestAppendOnlyTablesAreNamedByBothScripts parses the list exactly and derives it
 	// from db/migrations.
@@ -459,6 +459,7 @@ func TestPgRestoreVerify_KeepsTheTruncateGuardPredicates(t *testing.T) {
 		"punch_claims", "punch_claim_decisions", "tenant_plan_history",
 		"employee_unit_assignments", "planned_shifts", "shift_log",
 		"leave_records", "leave_steps", "transaction_voids",
+		"employee_day_cutoff_history", "employee_day_cutoff_exceptions", "day_cutoff_tier_history",
 	} {
 		if !strings.Contains(text, table) {
 			t.Errorf("scripts/pg-restore-verify.sh no longer names the append-only table %q; "+

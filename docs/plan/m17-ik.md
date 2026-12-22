@@ -6431,7 +6431,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    Faz B ve C'nin dördü içinde.
 > 8. **Migration numarası:** Faz C yalnız 00144'ü kullanır; `origin/main` 00117'de, çakışma yok; birleşme tabanından bu yana yalnız
 >    eklemeler (uygulanmış migration değişmedi). M16 Faz H'nin 00118–00121'i `deploy/README.md`'nin maddesidir: Faz H'nin dosyaları
->    gerekirse 00145+'ya (madde güncellendi).
+>    gerekirse 00160+'ya (madde güncellendi).
 > 9. **Geri alma:** `TestLeave00144_TheDown` (satırsız temiz, satırlı 55000, `tappa_app` 42501, Up yeniden). Yalnız `leave_steps` satırı
 >    olan vaka yok, çünkü o satır `leave_records` olmadan var olamaz (FK).
 > 10. **Şablon CHECK'i:** `shift_template_slots_off_code_is_a_rest_label` (00144), `TestLeave00144_ATemplateKeepsTheRestLabelsAlone`.
@@ -6490,7 +6490,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > bir kart önerilen varsayılanla yazılabilir ama sorusu cevaplanmadan birleşmez — Q100 → M17-28, Q64 (ve Q101–Q108) → M17-33.
 >
 > **Migration.** Faz D'nin migration'ları M17-28 (iş günü tabloları + sıcak tablo dosyaları), M17-29 (iptal tablosu) ve M17-31 (kilit
-> olayları ve görüntü + yazma yollarının kilit kemerleri) kartlarındadır; adaylar **`00145`'ten** başlar. Ölçüm (2026-12-22): bütün yerel
+> olayları ve görüntü + yazma yollarının kilit kemerleri) kartlarındadır; adaylar **`00160`'ten** başlar. Ölçüm (2026-12-22): bütün yerel
 > ve uzak dallarda son dosya `00144`. M17-03'ün sıra kısıtı aynen geçerlidir; M16 Faz H M17'nin son dosyasından sonraya yeniden
 > numaralanır. Numara her kart açılırken yeniden ölçülür; kartlar numara vermez.
 >
@@ -6953,8 +6953,11 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
    - Gün D için: D'nin en yeni istisna satırı (NULL değilse) › kişi geçmişinin D'deki değeri (NULL değilse) › kademe: departman ›
      şube › işletme, her biri **kendi tarihli geçmişinin D'deki değeri** › sistem varsayılanı. İşletme düzeyi her zaman doludur
      (başlangıç satırı + NOT NULL); sistem varsayılanına pratikte inilmez, ama çözücü onu adlandırır (SDH-03'ün ikinci yarısı).
-   - Her tarihli okuma `workweek.Resolve`'dur; SQL yalnız satırları **daraltır** (D−1…D+1'i kapsayan sınırlı bir okuma), kazananı
-     seçmez. Bir DB testi SQL daraltmasıyla Go çözümünün her seed kişisi ve her gün için aynı değeri verdiğini ölçer (daraltmanın bir
+   - Her tarihli okuma `workweek.Resolve`'dur; SQL yalnız satırları **daraltır** (yerel tarih d için d−1…d+3'ü kapsayan sınırlı bir
+     okuma), kazananı seçmez. *Düzeltme (2026-12-22, ölçüldü — `workweek.BusinessDayAt`, `businessday.go`):* pencerenin sağ ucu
+     `min(D+1 @ H(D+1), D+2 @ H(D+2))`'dir ve D, d+1'e kadar çıkabilir, yani fonksiyon d−1…d+3'ün kesimini sorar; D−1…D+1'e
+     daraltılmış bir okuma kesimden sonraki her dokunuşu sessizce *"iş günü yok"*a düşürürdü. Dokunuş yolunun okuması bu yüzden
+     en az d−1…d+3'ü kapsar. Bir DB testi SQL daraltmasıyla Go çözümünün her seed kişisi ve her gün için aynı değeri verdiğini ölçer (daraltmanın bir
      satırı kaçırması bir mutasyondur).
    - Çözücü değerle birlikte **kaynağını** da döndürür (istisna / kişi / departman / şube / işletme): gün modalının *"Day starts at"*
      ipucu ve iş günü ayarları ekranının *"devralıyor"* cümlesi bunu okur.
@@ -6973,7 +6976,7 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
      günlerde dokunuş artık **eski** birimin kesimini okur (bugün yeni profilinkini okuyordu). Bu, *"geçmiş ve istisna yokken sonuç
      bugünküyle aynı"* kuralının tek istisnasıdır. Bir DB testi bunu ölçer: Çarşamba taşıması, iki şubede farklı kesim; Perşembe'nin
      dokunuşu eski şubenin kesimiyle, sonraki Pazartesi'ninki yenisiyle kovalanıyor; profille aynı olan atamada sonuç bugünküyle aynı.
-   - `TestDayCutoffDB_ABranchCutoffReachesItsProfilePeopleAsFromTheBranch` bugün profil anlamını sabitler; kart onu **bilerek** atama
+   - `TestDayCutoffDB_ABranchCutoffReachesItsUnitPeopleAsFromTheBranch` bugün profil anlamını sabitler; kart onu **bilerek** atama
      anlamına çevirir (profil = atama iken değer aynıdır, vaka adı değişir) ve gerekçeyi testin yorumuna yazar.
 5. **Geçiş: her düzeye bugünkü değeriyle başlangıç satırı** (ADR 0052 K2; HR-REF §1.5/7).
    - Migration her işletmeye (`tenants.day_cutoff`), `day_cutoff`'u dolu her şubeye ve departmana ve `employees.day_cutoff`'u dolu her
@@ -7056,8 +7059,7 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
     `tappa_app` oturumunu bağlar (seed ve Faz D/E fikstürleri sahip olarak yazar; R5d). Append-only her rolü bağlar.
 
 **Kapsam.**
-- Migration'lar (aday **00145…**, kart açılırken bütün dallarda ölçülür; karar FD-18; **M17-29'un 00147'si önce birleşir — bu kartın
-  migration'ları birleşme anında en yüksek numaranın üstüne yeniden numaralanır**):
+- Migration'lar (aday **00160…**, kart açılırken bütün dallarda ölçülür; karar FD-18). **Kart düzeltmesi (2026-12-22, koordinatör):** migration **00160** (`00160_date_the_business_day.sql`, tek dosya). İlk yazım 00145'ti; M17-28 Q100'ü beklediği için M17-29 (00147) ve M17-31 (00148+) ondan önce birleşir, numara aralıklı bir boşluğa alındı. Numara birleştirme anında bütün dallarda yeniden ölçülür.
   - üç tablo (§6 beşlisi, append-only, kemerler, `REVOKE ALL … FROM tappa_app` + `GRANT SELECT` ve sütun listeli `INSERT`; UPDATE yok),
     `SET LOCAL lock_timeout` ile (FK ebeveynleri `tenants`, `employees`, `locations`, `departments`, `admin_users` — `employees` sıcak
     tablodur; 00144'ün adlandırılmış bedeli (2) emsali);
@@ -7130,6 +7132,11 @@ dokunulmaz.
 - **DST.** Değişken kesimde pencere 1 dk'ya kadar kısalabilir (H(D)=23:59, H(D+1)=00:00) ve bahar ileri sarmasında kenar vakası
   oluşur; `BusinessDayStart`'ın tekrarlanan duvar saatini erken ana çözme kuralı (`decide.go:840` yorumu) aynen uygulanır, kenar bir
   vakayla sabitlenir.
+
+**Devir notu (yeniden inceleme, 2026-12-22).** M17-08'in artığı, kod yok: ileri tarihli işe girişten önce taşınan kişi (işe giriş
+satırı A, sonradan yazılan taşıma satırı B daha erken başlar) işe giriş günü A'ya geri döner — işe giriş satırı o gün başlar ve
+`workweek.Resolve`'da kazanır. `UnitOn`'un ilk yazılan kuralı yalnız her başlangıçtan önceki günleri korur; işe giriş satırını taşıma
+anında kapatmak `Move`/`TransferWeek`'in (M17-08) işidir.
 
 **Kapsam dışı.**
 - Hafta kilidi ve SDH-10'un reddi (M17-31; bu kart erimi ve takılma yerini bırakır).

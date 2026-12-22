@@ -104,7 +104,7 @@ func (s *DayCutoffs) Check(ctx context.Context, tenantID uuid.UUID, now time.Tim
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
 		var err error
-		if w, err = load(ctx, q, tenantID, store.ListDayCutoffPeopleParams{}); err != nil {
+		if w, err = load(ctx, q, tenantID, store.ListDayCutoffPeopleParams{}, now); err != nil {
 			return err
 		}
 		ids := make([]uuid.UUID, 0, len(w.people))

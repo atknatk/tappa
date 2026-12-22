@@ -347,6 +347,11 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// owner-only inside the handler; a suspension stops both (ADR 0025 §3).
 		r.Post(businessDayHref, a.businessDayReview)
 		r.Post(businessDayApplyHref, a.businessDayApply)
+		// M17-28: the dated presses -- a person's history from a day on, a one-day exception and its withdrawal
+		// (daycutoffdated.go). Head office's, stopped by a suspension like the two above.
+		r.Post(businessDayHistoryHref, a.businessDayHistory)
+		r.Post(businessDayExceptionHref, a.businessDayException)
+		r.Post(businessDayExceptionWithdrawHref, a.businessDayExceptionWithdraw)
 		// (Changing one's own password is in the sibling group at the end of this
 		// function: a suspension does not stop it — ADR 0025 §3.)
 		// 🔴 THE INTEGRATION KEYS' WRITES (M11 API-3). Here for the ordinary reason -- the

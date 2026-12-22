@@ -240,6 +240,19 @@ type CompanyLabel struct {
 	CreatedAt time.Time
 }
 
+type DayCutoffTierHistory struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	Level         string
+	LocationID    *uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	DayCutoff     pgtype.Time
+	Source        string
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
+}
+
 type Department struct {
 	ID         uuid.UUID
 	TenantID   uuid.UUID
@@ -283,6 +296,27 @@ type Employee struct {
 	AdminUserID         *uuid.UUID
 	// M17-07 (00139): when the person was first brought back from the archive. Written once by UnarchiveEmployee, never changed or cleared (employees_keep_the_returned_mark); read by the unstamped count only.
 	ReturnedAt *time.Time
+}
+
+type EmployeeDayCutoffException struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	EmployeeID uuid.UUID
+	Day        pgtype.Date
+	DayCutoff  pgtype.Time
+	CreatedBy  uuid.UUID
+	CreatedAt  time.Time
+}
+
+type EmployeeDayCutoffHistory struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+	EffectiveFrom pgtype.Date
+	DayCutoff     pgtype.Time
+	Source        string
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
 }
 
 type EmployeeInvite struct {

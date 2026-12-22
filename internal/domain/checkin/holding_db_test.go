@@ -236,7 +236,7 @@ func (w *holdingWorld) employee(tenant uuid.UUID, status string) uuid.UUID {
 func (w *holdingWorld) farDayCutoff(tenant, employee uuid.UUID, now time.Time) {
 	w.t.Helper()
 	if err := w.data.WithTenant(w.ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
-		_, e := fixtures.GiveFarDayCutoff(ctx, tx, tenant, employee, now)
+		_, e := fixtures.GiveFarDayCutoff(ctx, tx, w.owner, tenant, employee, now)
 		return e
 	}); err != nil {
 		w.t.Fatalf("the employee's day cutoff: %v", err)

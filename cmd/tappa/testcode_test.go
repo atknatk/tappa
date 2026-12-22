@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -57,5 +58,20 @@ func TestBinary_LinksNoTestCode(t *testing.T) {
 	}
 	if got := testCodePackages(deps); len(got) != 0 {
 		t.Errorf("the production binary links test code: %v -- some product package imports it", got)
+	}
+}
+
+// TestBinary_LinksNoFixtures (M17-28): test/fixtures dates business-day values as the owner on a connection the test
+// hands it (fixtures.Owner; the package opens none -- internal/db's connect wire), so no binary under cmd/ may link it.
+// Measured when written: no cmd/ closure contains the package.
+//
+// POSITIVE CONTROL: the package is in its own closure, so the listing can see it.
+func TestBinary_LinksNoFixtures(t *testing.T) {
+	const fixtures = "github.com/atknatk/tappa/test/fixtures"
+	if !slices.Contains(goListDeps(t, fixtures), fixtures) {
+		t.Fatalf("POSITIVE CONTROL FAILED: %s is not in its own closure", fixtures)
+	}
+	if deps := goListDeps(t, "github.com/atknatk/tappa/cmd/..."); slices.Contains(deps, fixtures) {
+		t.Errorf("a binary under cmd/ links %s, which writes as the owner", fixtures)
 	}
 }

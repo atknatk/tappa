@@ -244,7 +244,7 @@ func (s *Staff) Card(ctx context.Context, tenantID, employeeID uuid.UUID, view p
 		if out.Archived() {
 			return nil
 		}
-		day, err := personCutoffTx(ctx, q, tenantID, employeeID)
+		day, err := personCutoffTx(ctx, q, tenantID, employeeID, s.now())
 		switch {
 		case errors.Is(err, ErrUnknownEmployee):
 			// load() leaves out a person it does not resolve a cutoff for; the card then has no line.
