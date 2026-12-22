@@ -320,8 +320,9 @@ func TestWeekLock00161_AUnitRowIsNotBackdated(t *testing.T) {
 	mlPasses(t, row(w.eHead, "2020-01-06"), "a person's first unit row, years back")
 }
 
-// TestWeekLock00161_TheDown: over a lock event it refuses (55000) and drops nothing; run, the tables, the helpers and the
-// belts are gone; the Up comes back.
+// TestWeekLock00161_TheDown: over a lock event it refuses (55000) and drops nothing; as tappa_app it refuses at its
+// runner guard (42501, M17-37's closing re-read: 00147's emsal); run, the tables, the helpers and the belts are gone;
+// the Up comes back.
 func TestWeekLock00161_TheDown(t *testing.T) {
 	ctx, tx := opTx(t)
 	_, manualDown := opMigrationSections(t, weekLockManualUp)
@@ -340,6 +341,19 @@ func TestWeekLock00161_TheDown(t *testing.T) {
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_class WHERE relname = ANY ($1)`, weekLockTables); n != 3 {
 		t.Errorf("%d of the three tables after the refused Down, want 3", n)
 	}
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		err := opAs(t, ctx, sp, "tappa_app", func(app pgx.Tx) error {
+			_, err := app.Conn().PgConn().Exec(ctx, down).ReadAll()
+			return err
+		})
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != sqlstateInsufficientPrivi || !strings.Contains(pg.Message, "migration 00161 Down: the running role") {
+			t.Fatalf("the Down as tappa_app answered %v, want 42501 naming 00161's runner guard", err)
+		}
+	})
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_class WHERE relname = ANY ($1)`, weekLockTables); n != 3 {
+		t.Errorf("%d of the three tables after tappa_app's refused Down, want 3", n)
+	}
 	aiExec(t, ctx, tx, weekLockSetAsideSQL)
 	aiExec(t, ctx, tx, down)
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_class WHERE relname = ANY ($1)`, weekLockTables); n != 0 {
@@ -354,5 +368,52 @@ func TestWeekLock00161_TheDown(t *testing.T) {
 	aiExec(t, ctx, tx, up)
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_class WHERE relname = ANY ($1)`, weekLockTables); n != 3 {
 		t.Errorf("%d of the three tables after the Up again, want 3", n)
+	}
+}
+
+// TestWeekLock00162_TheDown (M17-37's closing re-read): 00162 adds one belt and holds no row, so its Down has no 55000
+// case. As tappa_app it is refused (42501: the belt's table is not tappa_app's) and the belt stays; run, the belt is
+// gone; the Up brings back the same trigger, character for character.
+func TestWeekLock00162_TheDown(t *testing.T) {
+	ctx, tx := opTx(t)
+	up, down := opMigrationSections(t, weekLockManualUp)
+	lockForDowns(t, ctx, tx, []string{"transactions"})
+	const belt = `SELECT pg_get_triggerdef(oid) FROM pg_trigger
+	               WHERE tgrelid = 'public.transactions'::regclass AND tgname = 'transactions_hr_week_is_open'`
+	defs := func() []string {
+		rows, err := tx.Query(ctx, belt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := defs()
+	if len(before) != 1 {
+		t.Fatalf("PREMISE: %d of 00162's belts, want 1", len(before))
+	}
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		err := opAs(t, ctx, sp, "tappa_app", func(app pgx.Tx) error {
+			_, err := app.Conn().PgConn().Exec(ctx, down).ReadAll()
+			return err
+		})
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != sqlstateInsufficientPrivi {
+			t.Fatalf("the Down as tappa_app answered %v, want 42501", err)
+		}
+	})
+	if got := defs(); len(got) != 1 {
+		t.Errorf("%d of 00162's belts after tappa_app's refused Down, want 1", len(got))
+	}
+	aiExec(t, ctx, tx, down)
+	if got := defs(); len(got) != 0 {
+		t.Errorf("%d of 00162's belts after the Down, want 0", len(got))
+	}
+	aiExec(t, ctx, tx, up)
+	if got := defs(); len(got) != 1 || got[0] != before[0] {
+		t.Errorf("after the Up again the belt is %q, want %q", got, before)
 	}
 }

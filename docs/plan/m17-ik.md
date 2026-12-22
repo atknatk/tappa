@@ -8617,6 +8617,21 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
 - **Parity motorunun kapsamı** (M17-27 kartı %90+ ister; CI bugün ölçmez — üçüncü göz notu 2, 2026-12-22): `go test -cover
   ./internal/domain/parity` CI'da bir kez ölçülür ve sonuç `state.md`'ye yazılır; yerelde koşulmaz.
 
+**Kapanışın yerel ön okuması (2026-12-22, `m17-37-close`, 00162'ye kadar göç etmiş geçici veritabanı).** Kapanışın yerelde okunabilen
+satırları hedefli koşuyla okundu; büyük testler yine CI'da bir kez koşar.
+- **Katalog:** `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist` yeşil (atlanmadı: taze hacim üretimin `arwd`'ini kurar).
+- **Append-only aile ve ilişki sayısı:** `TestAppendOnlyTablesAreNamedByBothScripts` yeşil; `tenants`'ın kapanışı **67** ilişki, sabit
+  `tenantsClosureRelations` aynı (67 × 11 ms = 737 ms < 1 s; `TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector`).
+- **Rota envanteri ve askı:** `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`, `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`
+  yeşil; `TestEvidenceReaders_EveryOneIsClassified`, holding'siz golden'lar ve `TestPhaseB_` yeşil.
+- **Geri alma:** 00147 (`TestVoids00147_TheDown`) ve 00160 (`TestBusinessDay00160_TheBackfillAndTheDown`) üç durumu da ölçüyordu.
+  **İki boşluk kapandı:** 00161'in `Down`'u `tappa_app`'le hiç koşulmamıştı — `TestWeekLock00161_TheDown` artık koşturuyor, cevap koşucu
+  kemerinin 42501'i (kemersiz mutant: `permission denied for table work_week_locks`, kırmızı); 00162'nin `Down`'unun kendi testi yoktu —
+  `TestWeekLock00162_TheDown`: satır tutmadığı için 55000 durumu yok (yalnız kemer), `tappa_app`'le 42501 ve kemer kalır, koşunca gider,
+  Up aynı tetikleyiciyi karakter karakter geri getirir.
+- **Kalanlar CI'ındır ya da kullanıcınındır:** tam `-race`, mutasyon seti, `make check`/`audit`/`check-sandbox`/`restore-check`, parity
+  kapsamı (`go test -cover ./internal/domain/parity`), ADR 0053 durumu ve Faz E devir notlarının okuması (kapanış notu).
+
 **Kapsam — parity yayını (ADR 0052 §6; *Yayın stratejisi*).** Sıra: gölge ölçüm → duyuru ve rehber notu → işletme başına açılış.
 1. **Gölge ölçüm, işletme başına, üretim sınırının içinde.** M17-02'nin 6. ölçümü (ertelendi, kullanıcı kararı 2026-12-10) burada koşar,
    aynı yöntemle: son 8 haftada her işletmenin kaç kişi-gününde zincir ile parity farklı dakika verir; dağılım 0 / ≤15 / ≤60 / >60 dk.
