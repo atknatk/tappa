@@ -1182,10 +1182,14 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 		}
 		q := store.New(tx)
 		// HEAD OFFICE ALONE (M17-37 gate 11): the matrix asked of the membership read in this transaction, before this
-		// transaction reads the person -- the domain tells a refused actor nothing about them. It is the second wall:
-		// before it, HeldWrite's key pass reads the person's home unit (moveWeeks) and the panel's handler may draw the
-		// business-day review (moveNeedsCutoffReview); the route's gate (scopeHeadOffice) is what keeps a branch manager
-		// from those. A membership that cannot be read is an error, never "allowed".
+		// transaction reads the person -- the domain tells a refused actor nothing about them (an unknown person and the
+		// person's own placement answer the same refusal; TestStaffMove_ABranchManagerIsRefusedInTheDomain). It is the
+		// second wall, and a named cost comes with its place: before it, HeldWrite's key pass reads the person's home
+		// unit (moveWeeks) and takes the old and new units' keys shared, so an actor this refuses may first wait up to
+		// the hold's bound or get ErrUnitBusy (M17-31 LOW 1's InScope precedent), and the panel's handler may draw the
+		// business-day review (moveNeedsCutoffReview). The route's gate (scopeHeadOffice) is what keeps a branch manager
+		// from those; this wall acts only if that gate is lost. A membership that cannot be read is an error, never
+		// "allowed".
 		actor, err := adminauth.ReadActorOn(ctx, q, c.TenantID, c.ActorID)
 		if err != nil {
 			return fmt.Errorf("move: read the actor: %w", err)

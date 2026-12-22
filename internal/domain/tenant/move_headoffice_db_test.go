@@ -13,12 +13,46 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // moveManager writes an active manager login of the fixture's business in mode (as the owner role: the scope mode is
-// not tappa_app's to write) and returns its id.
-func (f *staffFixture) moveManager(t *testing.T, mode string) uuid.UUID {
+// not tappa_app's to write) and returns its id. venues are the branch manager's scope rows, in its current generation.
+func (f *staffFixture) moveManager(t *testing.T, mode string, venues ...uuid.UUID) uuid.UUID {
+	t.Helper()
+	conn := f.moveOwnerConn(t)
+	defer func() { _ = conn.Close(context.Background()) }()
+	id := uuid.New()
+	if _, err := conn.Exec(context.Background(),
+		`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status, scope_mode)
+		 VALUES ($1, $2, 'move-manager', $3, $4, 'manager', 'active', $5)`,
+		id, f.tenantID, "move-manager-"+id.String()+"@iso.example", fixtures.UnusablePasswordHash, mode); err != nil {
+		t.Fatalf("a %s manager: %v", mode, err)
+	}
+	if len(venues) == 0 {
+		return id
+	}
+	// The fixture's owner is the transaction's actor, as adminauth.Scopes.Set names it (00126 refuses a scope row whose
+	// writer is not the marked owner) -- the _test.go exception of redline R5d.
+	err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, e := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, f.actorID.String()); e != nil {
+			return e
+		}
+		for _, v := range venues {
+			if _, e := db.InsertAdminScopeRow(ctx, tx, f.tenantID, f.actorID, id, v); e != nil {
+				return e
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("the branch manager's scope rows: %v", err)
+	}
+	return id
+}
+
+func (f *staffFixture) moveOwnerConn(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
@@ -28,15 +62,20 @@ func (f *staffFixture) moveManager(t *testing.T, mode string) uuid.UUID {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return conn
+}
+
+// placement is the fixture person's profile venue and department, read as the owner role.
+func (f *staffFixture) placement(t *testing.T) (venue uuid.UUID, dept *uuid.UUID) {
+	t.Helper()
+	conn := f.moveOwnerConn(t)
 	defer func() { _ = conn.Close(context.Background()) }()
-	id := uuid.New()
-	if _, err := conn.Exec(context.Background(),
-		`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status, scope_mode)
-		 VALUES ($1, $2, 'move-manager', $3, $4, 'manager', 'active', $5)`,
-		id, f.tenantID, "move-manager-"+id.String()+"@iso.example", fixtures.UnusablePasswordHash, mode); err != nil {
-		t.Fatalf("a %s manager: %v", mode, err)
+	if err := conn.QueryRow(context.Background(),
+		`SELECT location_id, department_id FROM employees WHERE tenant_id = $1 AND id = $2`,
+		f.tenantID, f.employeeID).Scan(&venue, &dept); err != nil {
+		t.Fatal(err)
 	}
-	return id
+	return venue, dept
 }
 
 // movedRows is the fixture person's move trail and dated unit rows: what a refused move must not add to.
@@ -57,32 +96,58 @@ func (f *staffFixture) movedRows(t *testing.T) (trail, units int) {
 }
 
 // TestStaffMove_ABranchManagerIsRefusedInTheDomain: a branch manager's move is ErrHeadOfficeOnly and writes nothing
-// (no move trail row, no unit row, the placement unchanged). CONTROL: a head-office manager's identical move is
-// written -- the refusal is the mode's, not the command's.
+// (no move trail row, no unit row, the profile placement as it was) -- with an empty scope and with a scope that holds
+// both venues. The refusal comes before the person is read: an unknown person and the person's own placement (which
+// would otherwise answer ErrUnknownEmployee and a no-op) are the same ErrHeadOfficeOnly. CONTROL: a head-office
+// manager's identical move is written -- the refusal is the mode's, not the command's.
 func TestStaffMove_ABranchManagerIsRefusedInTheDomain(t *testing.T) {
 	f := newStaffFixture(t)
-	branch := f.moveManager(t, "locations")
+	empty := f.moveManager(t, "locations")
+	covering := f.moveManager(t, "locations", f.locationID, f.otherVenue)
 	head := f.moveManager(t, "all")
-	move := func(actor uuid.UUID) error {
+	venue, dept := f.placement(t)
+	move := func(actor, person, to uuid.UUID, toDept *uuid.UUID) error {
 		_, err := f.staff.Move(context.Background(), MoveCommand{
-			TenantID: f.tenantID, EmployeeID: f.employeeID, ActorID: actor,
-			Actor: newTestCardActor(f.tenantID, actor), LocationID: f.otherVenue,
+			TenantID: f.tenantID, EmployeeID: person, ActorID: actor,
+			Actor: newTestCardActor(f.tenantID, actor), LocationID: to, DepartmentID: toDept,
 		})
 		return err
 	}
 	trail, units := f.movedRows(t)
 
-	if err := move(branch); !errors.Is(err, ErrHeadOfficeOnly) {
-		t.Fatalf("the branch manager's move: %v, want ErrHeadOfficeOnly", err)
+	for _, branch := range []struct {
+		name string
+		id   uuid.UUID
+	}{{"empty scope", empty}, {"scope holding both venues", covering}} {
+		for _, c := range []struct {
+			name   string
+			person uuid.UUID
+			to     uuid.UUID
+			toDept *uuid.UUID
+		}{
+			{"a move to the other venue", f.employeeID, f.otherVenue, nil},
+			{"an unknown person", uuid.New(), f.otherVenue, nil},
+			{"the person's own placement", f.employeeID, venue, dept},
+		} {
+			if err := move(branch.id, c.person, c.to, c.toDept); !errors.Is(err, ErrHeadOfficeOnly) {
+				t.Errorf("%s, %s: %v, want ErrHeadOfficeOnly", branch.name, c.name, err)
+			}
+		}
 	}
 	if gotTrail, gotUnits := f.movedRows(t); gotTrail != trail || gotUnits != units {
-		t.Errorf("the refused move wrote %d trail and %d unit rows, want none", gotTrail-trail, gotUnits-units)
+		t.Errorf("the refused moves wrote %d trail and %d unit rows, want none", gotTrail-trail, gotUnits-units)
+	}
+	if v, d := f.placement(t); v != venue || !sameDepartment(d, dept) {
+		t.Errorf("the refused moves changed the placement to %v/%v", v, d)
 	}
 
-	if err := move(head); err != nil {
+	if err := move(head, f.employeeID, f.otherVenue, nil); err != nil {
 		t.Fatalf("CONTROL: head office's move: %v", err)
 	}
 	if gotTrail, _ := f.movedRows(t); gotTrail != trail+1 {
 		t.Errorf("CONTROL: head office's move wrote %d trail rows, want 1", gotTrail-trail)
+	}
+	if v, _ := f.placement(t); v != f.otherVenue {
+		t.Errorf("CONTROL: head office's move left the placement at %v", v)
 	}
 }
