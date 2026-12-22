@@ -96,6 +96,25 @@ func (w *gridWorld) exec(sql string, args ...any) {
 	}
 }
 
+// markedExec runs one statement in an owner transaction whose verified actor (tappa.admin_actor) is actor, committed.
+func (w *gridWorld) markedExec(actor uuid.UUID, sql string, args ...any) {
+	w.t.Helper()
+	tx, err := w.owner.Begin(w.ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	if _, err := tx.Exec(w.ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, actor.String()); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := tx.Exec(w.ctx, sql, args...); err != nil {
+		w.t.Fatalf("%s: %v", sql, err)
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 func (w *gridWorld) venue(name string) uuid.UUID {
 	w.t.Helper()
 	var id uuid.UUID
@@ -303,7 +322,8 @@ func TestGridDB_Y2aARecordOutOfViewLeavesNoTrace(t *testing.T) {
 	svc := w.labelled()
 	moved := func(from workweek.Date) uuid.UUID {
 		id := w.person(w.b)
-		w.exec(`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, created_by) VALUES ($1, $2, $3, $4::date, $5)`,
+		// A panel move names its writer, and the belt wants that writer to be the transaction's marked actor.
+		w.markedExec(w.head, `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, created_by) VALUES ($1, $2, $3, $4::date, $5)`,
 			w.tenant, id, w.a, w.week.Monday().String(), w.head)
 		w.exec(`INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, created_by)
 		        VALUES ($1, $2, 'annual', $3::date, $4::date, 'approved', 'work_hours', $5)`,
