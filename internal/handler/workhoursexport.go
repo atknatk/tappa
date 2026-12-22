@@ -1,0 +1,213 @@
+// workhoursexport.go -- M17-36's unit export (docs/plan/m17-ik.md M17-36 choices 2-8): a unit's week or free range as
+// a one-sheet XLSX for signing. The figures are the grid's (grid.Service.Export, one unit-week at a time); this file
+// parses, gates and lays the sheet out.
+package handler
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/internal/domain/shiftplan"
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workhours"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/internal/xlsx"
+	"github.com/atknatk/tappa/web/templates/pages"
+)
+
+// workHoursExportHref is the unit export's route (choice 8).
+var workHoursExportHref = workHoursHref + "/export.xlsx"
+
+// panelWorkHoursExport is the slice of the grid reader the export reads.
+type panelWorkHoursExport interface {
+	Export(ctx context.Context, q workhours.ExportQuery) (workhours.Export, error)
+}
+
+var (
+	problemWorkHoursRange = pages.ProblemView{
+		Title:   "Those dates could not be exported",
+		Message: "Choose a start date on or before the end date, at most 62 days apart, between 2000 and 2099. Nothing was exported.",
+		Hint:    "Use the Custom dates on the Work Hours page.",
+	}
+	problemWorkHoursTooMany = pages.ProblemView{
+		Title:   "Too many records to export at once",
+		Message: "This range holds more records than one export reads, so no file was made: a sheet for signing never carries part of the figures.",
+		Hint:    "Choose a shorter range and export it in parts.",
+	}
+)
+
+// workHoursExportURL is the export's address for a unit's range.
+func workHoursExportURL(unit uuid.UUID, r workweek.Range) string {
+	return workHoursExportHref + "?unit=" + unit.String() + "&from=" + r.From.String() + "&to=" + r.Through.String()
+}
+
+// workHoursExport answers the export: 404 while the switch is off (FD-1) and for a unit out of the scope or not
+// there (the page's one answer); 400 for a range the card does not allow; no file past the read cap.
+func (a *AdminAuth) workHoursExport(w http.ResponseWriter, r *http.Request) {
+	id := httpx.AdminOf(r)
+	if !a.workHoursOn(id.TenantID()) || a.workHours.export == nil {
+		http.NotFound(w, r)
+		return
+	}
+	scope, err := shiftsScope(id)
+	if err != nil {
+		a.log.Error("panel: could not decide the work hours export's scope", "err", err)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		return
+	}
+	q := r.URL.Query()
+	from, okFrom := shiftsDate(q.Get("from"))
+	to, okTo := shiftsDate(q.Get("to"))
+	rng := workweek.Range{From: from, Through: to}
+	if !okFrom || !okTo || workhours.CheckRange(rng) != nil {
+		a.renderProblem(w, r, http.StatusBadRequest, problemWorkHoursRange)
+		return
+	}
+	units, err := a.workHours.units.Units(r.Context(), id.TenantID(), scope)
+	if err != nil {
+		a.log.Error("panel: could not read the work hours export's units", "err", err)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		return
+	}
+	unit, found := shiftsUnitOf(units, q.Get("unit"))
+	if !found || !permission.Decide(reviewActor(id.Admin), permission.ActWorkHours,
+		permission.Target{Locations: []uuid.UUID{unit.LocationID}}).Allow {
+		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		return
+	}
+	e, err := a.workHours.export.Export(r.Context(), workhours.ExportQuery{
+		TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
+		Range: rng, View: scope,
+	})
+	switch {
+	case err == nil:
+	case a.workHours.invalid != nil && errors.Is(err, a.workHours.invalid):
+		a.log.Error("panel: the work hours export refused a unit the page allowed", "err", err)
+		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		return
+	case errors.Is(err, workhours.ErrExportRange):
+		a.renderProblem(w, r, http.StatusBadRequest, problemWorkHoursRange)
+		return
+	case a.workHours.tooMany != nil && errors.Is(err, a.workHours.tooMany):
+		a.log.Warn("panel: the work hours export passed the read cap", "days", rng.Days())
+		a.renderProblem(w, r, http.StatusUnprocessableEntity, problemWorkHoursTooMany)
+		return
+	default:
+		a.log.Error("panel: could not read the work hours export", "err", err)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		return
+	}
+	doc, err := xlsx.Write(workHoursSheet(e, unit.Name()))
+	if err != nil {
+		a.log.Error("panel: could not write the work hours export", "err", err)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		return
+	}
+	name := workHoursExportFilename(unit.Name(), rng)
+	h := w.Header()
+	h.Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	h.Set("X-Content-Type-Options", "nosniff")
+	// RFC 6266: the slug is ASCII [a-z0-9-] and the dates digits, so both forms carry the same name; the unit's own
+	// name never reaches the header (choice 4).
+	h.Set("Content-Disposition", `attachment; filename="`+name+`"; filename*=UTF-8''`+name)
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Length", strconv.Itoa(len(doc)))
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(doc); err != nil {
+		a.log.Error("panel: writing the work hours export failed", "err", err)
+	}
+}
+
+// workHoursExportFilename is work-hours_{unit-slug}_{from}_{to}.xlsx (choice 4).
+func workHoursExportFilename(unitName string, r workweek.Range) string {
+	return "work-hours_" + xlsx.Slug(unitName, "unit") + "_" + r.From.String() + "_" + r.Through.String() + ".xlsx"
+}
+
+// workHoursSheet lays the export out (choice 3, PAGES §B.7): Employee Name | each day of the range | Total Hours |
+// Signature (empty); every table cell bordered and centred; the header row and the name column frozen; the rows
+// alphabetical; a Total row of the table's sums. Under it, after a blank row, the people a locked week's snapshot does
+// not hold ("After the lock", live, in no total), then the notes. No wage column.
+func workHoursSheet(e workhours.Export, unitName string) xlsx.Sheet {
+	var days []workweek.Date
+	for d := e.Range.From; !d.After(e.Range.Through); d = d.AddDays(1) {
+		days = append(days, d)
+	}
+	header := []xlsx.Cell{{Text: "Employee Name", Look: xlsx.Header}}
+	for _, d := range days {
+		header = append(header, xlsx.Cell{Text: time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC).Format("Mon 02 Jan"), Look: xlsx.Header})
+	}
+	header = append(header, xlsx.Cell{Text: "Total Hours", Look: xlsx.Header}, xlsx.Cell{Text: "Signature", Look: xlsx.Header})
+	rowOf := func(x workhours.ExportRow) []xlsx.Cell {
+		row := []xlsx.Cell{{Text: x.Name, Look: xlsx.Table}}
+		for _, d := range days {
+			row = append(row, xlsx.Cell{Text: workHoursExportCell(x.Days[d]), Look: xlsx.Table})
+		}
+		return append(row, xlsx.Cell{Text: shiftplan.FormatScreen(x.Total), Look: xlsx.Table}, xlsx.Cell{Look: xlsx.Table})
+	}
+	rows := [][]xlsx.Cell{header}
+	sums := make([]int64, len(days))
+	var total int64
+	for _, x := range e.Rows {
+		rows = append(rows, rowOf(x))
+		for i, d := range days {
+			sums[i] += x.Days[d].Minutes
+		}
+		total += x.Total
+	}
+	footer := []xlsx.Cell{{Text: "Total", Look: xlsx.Header}}
+	for _, m := range sums {
+		footer = append(footer, xlsx.Cell{Text: shiftplan.FormatScreen(m), Look: xlsx.Header})
+	}
+	rows = append(rows, append(footer, xlsx.Cell{Text: shiftplan.FormatScreen(total), Look: xlsx.Header}, xlsx.Cell{Look: xlsx.Header}))
+	if len(e.After) > 0 {
+		rows = append(rows, nil, []xlsx.Cell{{Text: "After the lock", Look: xlsx.Plain}})
+		for _, x := range e.After {
+			rows = append(rows, rowOf(x))
+		}
+	}
+	if notes := workHoursExportNotes(e); len(notes) > 0 {
+		rows = append(rows, nil)
+		for _, n := range notes {
+			rows = append(rows, []xlsx.Cell{{Text: n, Look: xlsx.Plain}})
+		}
+	}
+	return xlsx.Sheet{Name: xlsx.SheetName(unitName, "Work hours"), Rows: rows, FreezeRows: 1, FreezeCols: 1}
+}
+
+// workHoursExportCell is a day's figure: {h}h {m}m, 0h 0m for a punched day of no minutes, — for none.
+func workHoursExportCell(d workhours.ExportDay) string {
+	if d.Minutes > 0 || d.Punched {
+		return shiftplan.FormatScreen(d.Minutes)
+	}
+	return "—"
+}
+
+// workHoursExportNotes are the sheet's notes (choice 5): each locked week and its late records (FD-4), pending records
+// of an open week, and the punches no work day took (M17-34's sentence).
+func workHoursExportNotes(e workhours.Export) []string {
+	var out []string
+	for _, w := range e.Weeks {
+		if !w.Locked {
+			continue
+		}
+		s := weekLockedSentence(&tenant.WeekLockedError{At: tenant.UnitWeek{Unit: e.Unit, Week: w.Week}})
+		if w.Late > 0 {
+			s = s[:len(s)-1] + "; " + plural(w.Late, "record", "records") + " arrived after the lock."
+		}
+		out = append(out, s)
+	}
+	if e.Pending {
+		out = append(out, "Pending records are not counted.")
+	}
+	if e.Unbucketed > 0 {
+		out = append(out, plural(e.Unbucketed, "record", "records")+" couldn't be placed in a work day — the totals are incomplete.")
+	}
+	return out
+}

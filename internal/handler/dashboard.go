@@ -118,6 +118,8 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 	// week lock's confirmation is head office's (scope.go).
 	r.Get(workHoursHref, a.workHoursSection)
 	r.Get(workHoursLockHref, a.workHoursLockConfirm)
+	// M17-36: the unit's range as a spreadsheet (workhoursexport.go) -- a scoped read, 404 while the switch is off.
+	r.Get(workHoursExportHref, a.workHoursExport)
 	r.Get(docketFragmentPath, a.transactionDockets)
 	// 🔴 THE CSV EXPORT IS REGISTERED HERE FOR THE SAME REASON THE FRAGMENT IS, AND
 	// ITS ONE SIDE EFFECT WAS WEIGHED RATHER THAN OVERLOOKED. It is not a section —

@@ -79,6 +79,10 @@ type WorkHoursDeps struct {
 	Lock  panelWeekLock
 	// On is the parity release switch (FD-1): whether the business reads hours through parity.
 	On func(tenantID uuid.UUID) bool
+	// Export is the unit export's reader (M17-36); nil: the export route answers 404.
+	Export panelWorkHoursExport
+	// TooMany is the reader's refusal of a range past the read cap: no file is made (M17-36 choice 7).
+	TooMany error
 	// Invalid is the reader's refusal of a unit outside the query's view (or a read without a unit or a week). The
 	// handler has already allowed the unit, so the reader refusing it is answered as a unit that is not there -- the
 	// same 404 body. nil: no error is read that way.
@@ -90,15 +94,20 @@ type workHoursDeps struct {
 	grid    panelWorkHoursGrid
 	units   panelWorkHoursUnits
 	lock    panelWeekLock
+	export  panelWorkHoursExport
 	on      func(uuid.UUID) bool
 	invalid error
+	tooMany error
 }
 
 // WorkHours gives the panel the Work Hours page (M17-34). Without it -- or without its grid, its units or its switch --
 // the tab is not drawn and every route answers 404.
 func WorkHours(d WorkHoursDeps) AdminAuthOption {
 	return func(a *AdminAuth) {
-		w := workHoursDeps{on: d.On, invalid: d.Invalid}
+		w := workHoursDeps{on: d.On, invalid: d.Invalid, tooMany: d.TooMany}
+		if !isNil(d.Export) {
+			w.export = d.Export
+		}
 		if !isNil(d.Grid) {
 			w.grid = d.Grid
 		}
@@ -220,6 +229,20 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 		week = workweek.WeekOf(asked)
 	}
 	v.Selected, v.UnitName = true, unit.Name()
+	if a.workHours.export != nil {
+		// The Week / Custom switch exists with the export (M17-36 choice 7). A free range is exported, never drawn: no
+		// grid read, no lock, the dates this week by default.
+		v.Mode = pages.WorkHoursMode{
+			WeekHref: workHoursURL(unit.ID(), week), CustomHref: workHoursURL(unit.ID(), week) + "&mode=custom",
+			ExportHref: workHoursExportURL(unit.ID(), week.Range()),
+		}
+		if q.Get("mode") == "custom" {
+			v.Mode = pages.WorkHoursMode{Custom: true, WeekHref: v.Mode.WeekHref, CustomHref: v.Mode.CustomHref,
+				Action: workHoursExportHref, Unit: unit.ID().String(), From: week.Monday().String(), To: week.Sunday().String()}
+			a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminWorkHours(v))
+			return
+		}
+	}
 	v.Week = weekNavAt(workHoursHref, unit.ID(), week, workweek.WeekOf(today))
 	g, err := a.workHours.grid.Grid(r.Context(), workhours.GridQuery{
 		TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},

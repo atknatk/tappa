@@ -1015,6 +1015,7 @@ func run() error {
 	weekLocks.CountDays(workHoursGrid)
 	panelOptions = append(panelOptions, handler.WorkHours(handler.WorkHoursDeps{
 		Grid: workHoursGrid, Units: shiftPlan, Lock: weekLocks, On: records.UsesParity, Invalid: grid.ErrInvalid,
+		Export: workHoursGrid, TooMany: grid.ErrTooMany,
 	}))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).

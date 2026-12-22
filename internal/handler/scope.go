@@ -109,6 +109,7 @@ func routeScopes() map[string]scopeClass {
 		shiftsEditorHref,                    // a cell's editor (M17-17): ActShiftPlan on the unit, the person's leave by view
 		shiftsCoverHref,                     // the cover search (M17-17): ActCoverSearch on the unit, three limited fields
 		workHoursHref,                       // the Work Hours grid (M17-34): a unit of the scope, asked of the matrix (ActWorkHours)
+		workHoursExportHref,                 // the unit export (M17-36): the same unit rule (ActWorkHours), 404 while the switch is off
 	)
 	add(scopeHeadOffice, get,
 		mustSectionHref(pages.TabPolicies), // the rulebook (business-wide)

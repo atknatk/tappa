@@ -17,6 +17,10 @@ templ AdminWorkHours(v WorkHoursView) {
 				@components.PanelEmpty("Work Hours", "Select a unit", components.PanelEmptyCTA{}) {
 					<p>Choose a venue or a department in the unit list to see its week.</p>
 				}
+			} else if v.Mode.Custom {
+				@components.PanelEmpty(v.UnitName, "Choose the dates, then export.", components.PanelEmptyCTA{}) {
+					<p>The spreadsheet holds every day from the start date to the end date, at most 62 days. A locked week's days carry the figures of the lock.</p>
+				}
 			} else {
 				<div id="work-hours-board" class="flex min-w-0 flex-col gap-4">
 					if v.Lock.Band {
@@ -87,7 +91,27 @@ templ workHoursToolbar(v WorkHoursView) {
 				<button type="submit" class="btn btn--primary rounded-xl">Show</button>
 			</form>
 		</details>
-		if v.Selected {
+		if v.Selected && v.Mode.CustomHref != "" {
+			<nav class="chip-group" aria-label="Range">
+				@shiftsWeekChip("Week", v.Mode.WeekHref, !v.Mode.Custom)
+				@shiftsWeekChip("Custom", v.Mode.CustomHref, v.Mode.Custom)
+			</nav>
+		}
+		if v.Selected && v.Mode.Custom {
+			<form method="get" action={ templ.URL(v.Mode.Action) } class="flex flex-wrap items-end gap-2">
+				<input type="hidden" name="unit" value={ v.Mode.Unit }/>
+				<div class="flex flex-col gap-1">
+					<label class="lbl" for="work-hours-from">Start date</label>
+					<input id="work-hours-from" class="filter-input" type="date" name="from" value={ v.Mode.From } required/>
+				</div>
+				<div class="flex flex-col gap-1">
+					<label class="lbl" for="work-hours-to">End date</label>
+					<input id="work-hours-to" class="filter-input" type="date" name="to" value={ v.Mode.To } required/>
+				</div>
+				<button type="submit" class="btn btn--primary rounded-xl">Export</button>
+			</form>
+		}
+		if v.Selected && !v.Mode.Custom {
 			<nav class="flex flex-wrap items-center gap-2" aria-label="Week">
 				<a class="chip-link min-w-11 justify-center" href={ templ.URL(v.Week.PrevHref) } aria-label="Previous week">‹</a>
 				@shiftsWeekChip("Last Week", v.Week.LastHref, v.Week.IsLast)
@@ -126,6 +150,9 @@ templ workHoursToolbar(v WorkHoursView) {
 						<button type="submit" class="chip-link" aria-pressed="false">Lock</button>
 					</form>
 				}
+			}
+			if v.Mode.ExportHref != "" {
+				<a class="chip-link" href={ templ.URL(v.Mode.ExportHref) } download>Export</a>
 			}
 		}
 	</div>
