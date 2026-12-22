@@ -9690,6 +9690,91 @@ Work Hours bağlantısı; T18'e göre uyarı.
   - (b) Kaynağın tek işaretli toplamı.
   - (c) Toplam yok.
 
+## M17-41 — Faz E kapanışı
+
+- **Bağımlılık:** M17-38 … M17-40 birleşmiş; T1–T20 cevaplanmış ve kartlarda uygulanmış.
+- **Kırmızı çizgi:** hepsi (güvenlik denetimi).
+- **Araç:** agent `tappa-security-auditor` · **Mercek: iki**
+- **Commit:** `docs(plan): close M17 phase E`
+
+**İnce kart.** Bu kart M17-37'nin kapanış biçimini Faz E'ye uygular. Yeni kapsamı yalnız üç karardır (T21–T23). Gerisi ya kontrol
+listesidir ya da önceki T'lerin cevabına bağlıdır; bağlı maddeler adlarıyla işaretlidir, cevap gelmeden yazılmaz.
+
+Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
+
+**Kapsam — kapanış (M17-37'nin biçimi).**
+- **Büyük testler bir kez, CI'da** (kullanıcının kuralı, 2026-12-19): tam `-race`, mutasyon seti, `make check`, `make audit`,
+  `make check-sandbox`, `make restore-check`. Yerelde yalnız hedefli testler ve saniyelik kapılar.
+- **Katalog:** `privCatalogAllowed` dökümden satır satır okunur (`TAPPA_PRIVCATALOG_DUMP=1`, `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist`).
+  `work_week_lock_people`'ın Faz E sütunlarında `tappa_app` yalnız sütun düzeyi INSERT + SELECT taşır (M17-38 seçim 10, M17-39 seçim 6).
+- **Rota envanteri:** Overtime sayfası sınıflıdır (`TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`). Faz E yeni yazma rotası
+  açmaz, yalnız sütun tercihinin yazması vardır (M17-39 seçim 5) ve o da askı yürüyüşündedir
+  (`TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`).
+- **Tek yol:**
+  - `overtime.Week`/`Month`'u yalnız `grid.Service.Overtime` çağırır (M17-38 Kabul 5).
+  - Fixed'in tek yazarı odur (M17-39 Kabul 3); Overtime sayfası hesap yapmaz (M17-40 Kabul 9).
+  - `parityAskers` Faz E'nin satırlarını taşır (M17-38 seçim 2, M17-40 seçim 1); tatil uyarısı var olan `workHoursOn`'u kullanır, satır almaz (M17-38 seçim 12).
+- **Tap yolu:** Faz E tap yoluna dokunmaz. `TestDecide_` önekli tablo testleri ve tap golden'ları değişmeden geçer.
+- **Goldenlar:** holding'siz golden yalnız iki sayfa tutar, `reports.golden` ve `anomalies.golden`
+  (`web/templates/pages/holdingless_golden_test.go`). **Bayt bayt aynılık yalnız bu ikisi için** iddia edilir.
+  - Faz E bu iki sayfaya dokunmaz.
+  - Anahtarı **açık** işletmede değişenler: Work Hours'un sütunları (M17-39), Overtime sekmesi (M17-40), İK ayarlarının tatil uyarısı (M17-38
+    seçim 12, anahtara bağlı).
+  - Anahtarı **kapalı** işletmede de değişen: Shifts. T12 (a)'da Fixed/Overtime başlıklarının ipucu değişir; T12 (b)/(c)'de rakamları
+    değişir. Shifts parity'ye bağlı değildir. Ölçüsü Shifts'in kendi grid ve şablon testleridir (`internal/domain/shifts/grid_db_test.go`,
+    `web/templates/pages/shifts.templ`'in testleri), golden değil.
+  - Her değişiklik gerekçelidir.
+- **Kapsam ölçümü:** `go test -cover ./internal/domain/overtime` CI'da bir kez koşar (%90+, M17-38 seçim 1); sonuç `state.md`'ye yazılır.
+- **Geri alma:** M17-38 ve M17-39 migration'larının `Down`'u satırsız veritabanında temizdir, `tappa_app`'le 42501 verir, Faz E görüntüsü
+  olan veritabanında 55000 verir. 55000 **kalıcıdır**: görüntü append-only'dir, kilit açmak satır silmez. İlk Faz E görüntüsünden sonra geri
+  dönüş ileri bir migration ya da sütunları bırakan bir kod geri alımıdır. `deploy/README.md` notu bunu söyler.
+- **Migration numarası** M16 Faz H'ye ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi).
+- **CLAUDE.md:** Q96 usulüyle önerilen satırlar ayrı `docs(claude)` commit'leriyle yazılmıştır ya da açık olarak kayıtlıdır: M17-38
+  seçim 1'in `internal/domain/overtime/` satırı ve M17-40 seçim 13'ün `overtime.go` satırı. Bir T cevabı §9'u değiştirdiyse o da
+  adlandırılır; T17'nin kredi satırı panelin bir hücresidir, tap ekranı değildir.
+- **Plan maliyeti:** M17-38 Kabul 12'nin, M17-39 seçim 10'un ve M17-40 seçim 11'in tohum ölçümleri tek tabloda okunur. Bir ölçüm bütçeyi
+  aşarsa üretim ölçeğinde bir ölçüm kullanıcı adımı olur (M17-37'nin salt-okur komut emsali); aşmıyorsa bu madde kapanır.
+- **Devir:** Faz F'nin devir notları yeniden okunur (M17-45'in `/v1` izni dahil); yerini bulmayan madde kapanış notuna yazılır.
+
+**T cevaplarına bağlı maddeler (cevapsız yazılmaz).**
+- **T7 / T10:** kilitli hafta dondurmasının kapanış ölçümü (görüntü ↔ canlı karşılaştırma) seçilen sütun setiyle yazılır.
+- **T8:** Faz E öncesi kilitlerin sayısı ve yeniden kilitleme adımı T22'ye bağlanır.
+- **T17:** kredi satırı tipliyse (b) kişisel veri taraması genişler; (a) ise tarama değişmez.
+- **T18:** uyarı paneli seçildiyse (a, b) onun kapanış satırı.
+- **T12:** Shifts'in anahtarı kapalı işletmede de değişen yüzü (yukarıdaki *Goldenlar*): (a) yalnız ipucu, (b)/(c) bütçe ve rakamlar.
+
+**Kapsam — yayın.**
+1. **Yayın biçimi** (**T21**). Overtime yalnız parity'den okur (M17-38 seçim 2). Faz E'yi açık işletmede görünür kılan, M17-37'nin
+   işletme başına parity anahtarıdır.
+2. **Faz E öncesi kilitler** (**T22**, T8'e bağlı). Kapanış, üretimde `figures_version` NULL olan kilitli birim-hafta **sayısını**
+   kullanıcı adımı olarak okur. Satır, ad ve kimlik okunmaz; yalnız işletme başına sayı okunur.
+3. **Duyuru** (panel, anahtarı açık işletmenin sahibine ve merkezine).
+   - Fixed'in, Overtime sütununun ve Overtime sayfasının anlamını söyler.
+   - Tatil kredisinin varsayılan açık olduğunu söyler (Q69 (a)), yani Fixed'in tatil haftalarında düştüğünü.
+   - T22'nin cevabına göre yeniden kilitleme cümlesini taşır.
+   - Metin **kullanıcının onayıdır**.
+
+**ADR.** ADR 0053'ün Faz E notu M17-38 seçim 15'te ve M17-39'da *"öneri"* olarak yazılır; kapanış onu kullanıcının kabulüyle
+*"Kabul edildi"*ye çevirir. Hesap kararlarının (T1–T20) nerede kayıtlı duracağı **T23**'tür.
+
+**Açık sorular (taslak — koordinatöre, kullanıcıya).**
+- **T21 — Faz E'nin yayını.**
+  - (a) Ayrı anahtar yok. Faz E, işletmenin parity anahtarıyla birlikte görünür; anahtarı zaten açık olan işletmede birleşme anında görünür,
+    önce duyuru gider (**öneri**). Faz E kendi başına bir hesap değiştirmez, parity'nin üstüne sütun ekler. İkinci anahtar Q73'ün
+    env/Secret listesini ikiye katlar.
+  - (b) Q73 (b) biçiminde ikinci, işletme başına bir Faz E listesi: pilot işletmelerde önce.
+- **T22 — Faz E öncesi kilitlenmiş haftalar.**
+  - (a) Olduğu gibi kalır. Sayfa *"kilitten önce hesaplanmamış"* der (T8). Duyuru merkezin istediği haftaları açıp yeniden kilitleyebileceğini
+    söyler; kapanış sayıyı okur (**öneri**). Kilit insan kararıdır, aktörü vardır (`actor_id`).
+  - (b) Bir bakım betiği bu haftaları sistem aktörüyle yeniden kilitler. Kilit olayı aktörsüz doğamaz; kilitten sonra değişmiş rakamları
+    da sessizce dondurur.
+  - (c) Faz E açılmadan önce bütün kilitlerin açılması istenir.
+- **T23 — Faz E'nin hesap kararları nerede kayıtlı durur?** Görüntünün şeması ADR 0053'ün Faz E notundadır (M17-38 seçim 15). Motorun ve
+  sayfanın kararları (T1–T20'nin cevapları) da kayıt ister (CLAUDE.md §10).
+  - (a) ADR 0052'ye *"Faz E kapandı"* notu (**öneri**). Önceki fazların emsalidir; fazla mesai ADR 0052'nin kendi konusudur (Ç-serisi ve
+    K-serisi).
+  - (b) Yeni bir ADR 0054: fazla mesai motoru; ADR 0053'ün notu ona atıf yapar.
+
 > **Devir notu (2026-12-21, Faz C planından) — M17-38, M17-39, M17-45.**
 > - **M17-38:** haftalık yükümlülüğün izin kesintisi tek modelin **onaylı** kayıtlarındandır. Bekleyen ve planlı kayıt hiçbir şey kredi
 >   etmez (Ç4; HR-REF §3.4/9).
