@@ -7394,6 +7394,13 @@ domain yarısı onlardan bağımsız teslim edildi:
   (`manual.WallClock`, `time.ParseInLocation`): eski form da onu çağırır, geri almadaki çift anlamlı saat iki yolda aynı ana düşer.
   `Entry.WorkDay` doluyken yazma anı kişinin kilidi altında **yeniden** okur (başlangıç arada değişirse `ErrNotInWorkDay`, satır yok).
   `TestWorkDayInstant_TheCardsCases`, `TestWallClock_SaysWhetherTheWallClockExists`, `TestManualAtVenueDB_TheInstantIsReadBackIntoTheWorkDay`.
+- Kabul 2'nin tablosu altı satırdır (rol × kip × bağ: sahip, merkez yönetici, şube yöneticisi; her biri düz kişiyle ve kendi bağlı
+  kişisiyle) × kutu kapalı/açık; Preview = Record = beklenen, ikisi reddederse aynı hata, koşu `ok`'u ve `flag`'i birlikte görür. Bağlı
+  **sahibin** kendi kaydı `ok`'tur ve `self_decided` damgalıdır (ADR 0037 §4, `VerdictFor`); `flag` yalnız bağlı **yöneticinin** kendi
+  kaydıdır (kabul 1).
+- **Arayüzle birlikte açık kalan kabul maddeleri** (kart `done` **değildir**; domain yarısı teslim, kart arayüzle kapanır): rotalar ve
+  FD-1'in 404'ü; askı yürüyüşü (askıda yazmaların reddi); kilitli haftada hiçbir denetimin çizilmemesi; ret notunun log ve audit
+  taramaları; önerilen girişin *Accept*'i; `tappa-brand` denetimi; CLAUDE.md §7 önerisi (Q96 usulü).
 
 **Kabul kriterleri.**
 

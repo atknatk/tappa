@@ -161,9 +161,13 @@ func TestManualAtVenueDB_TheInstantIsReadBackIntoTheWorkDay(t *testing.T) {
 	}
 }
 
-// TestManualAtVenueDB_PreviewForetellsTheWrittenVerdict is acceptance 2: for every writer the dialog serves -- the
-// owner, a head-office manager, a branch manager, a head-office manager's own linked person -- with "send it for
-// review" off and on, Preview's verdict is the verdict Record writes at a located entry.
+// TestManualAtVenueDB_PreviewForetellsTheWrittenVerdict is acceptance 2: for all six writers the dialog serves --
+// role × mode × link: the owner, a head-office manager and a branch manager, each writing a plain person and their
+// own linked person -- with "send it for review" off and on, Preview's verdict is the verdict Record writes at a
+// located entry, and both are the table's: the owner and head office write 'ok' by default; the box, a branch manager
+// and a linked manager's own record write 'flag'; a linked OWNER's own record is 'ok', stamped self-decided (ADR 0037
+// §4 -- VerdictFor: the owner passes). When either refuses, both refuse with the same error. The run sees 'ok' and
+// 'flag' both.
 func TestManualAtVenueDB_PreviewForetellsTheWrittenVerdict(t *testing.T) {
 	w := newManualWorld(t)
 	clock := newAtVenueClock()
@@ -171,36 +175,54 @@ func TestManualAtVenueDB_PreviewForetellsTheWrittenVerdict(t *testing.T) {
 	if err := w.owner.QueryRow(w.ctx, `SELECT location_id FROM employees WHERE id = $1`, w.employee).Scan(&home); err != nil {
 		t.Fatal(err)
 	}
+	linkedOwner := w.admin("owner", "all", "active")
 	headOffice := w.admin("manager", "all", "active")
+	linkedHead := w.admin("manager", "all", "active")
 	branch := w.admin("manager", "locations", "active")
-	linked := w.admin("manager", "all", "active")
+	linkedBranch := w.admin("manager", "locations", "active")
 	plain := w.person(uuid.Nil)
-	own := w.person(linked)
+	const ok, flag = "ok", "flag"
+	seen := map[string]bool{}
 	for _, tc := range []struct {
 		name       string
 		by, person uuid.UUID
+		want, held string // the verdict without and with "send it for review"
+		self       bool   // the 'ok' is an owner's own, stamped
 	}{
-		{"the owner", w.kmAdmin, plain},
-		{"a head-office manager", headOffice, plain},
-		{"a branch manager", branch, plain},
-		{"a head-office manager's own linked person", linked, own},
+		{"the owner", w.kmAdmin, plain, ok, flag, false},
+		{"the owner's own linked person", linkedOwner, w.person(linkedOwner), ok, flag, true},
+		{"a head-office manager", headOffice, plain, ok, flag, false},
+		{"a head-office manager's own linked person", linkedHead, w.person(linkedHead), flag, flag, false},
+		{"a branch manager", branch, plain, flag, flag, false},
+		{"a branch manager's own linked person", linkedBranch, w.person(linkedBranch), flag, flag, false},
 	} {
 		for _, hold := range []bool{false, true} {
+			want := tc.want
+			if hold {
+				want = tc.held
+			}
 			e := Entry{TenantID: w.km, EmployeeID: tc.person, EnteredBy: tc.by, Direction: In, At: clock.at(),
 				LocationID: home, AtVenue: true, HoldForReview: hold}
-			v, err := w.rec.Preview(w.ctx, e)
-			if err != nil {
-				t.Errorf("%s (hold %v): Preview: %v", tc.name, hold, err)
+			v, pErr := w.rec.Preview(w.ctx, e)
+			rec, rErr := w.rec.Record(w.ctx, e)
+			if pErr != nil || rErr != nil {
+				if pErr == nil || rErr == nil || pErr.Error() != rErr.Error() {
+					t.Errorf("%s (hold %v): Preview answered %v, Record %v -- a refusal must be both's, the same", tc.name, hold, pErr, rErr)
+				} else {
+					t.Errorf("%s (hold %v): both refused (%v), want %q", tc.name, hold, pErr, want)
+				}
 				continue
 			}
-			rec, err := w.rec.Record(w.ctx, e)
-			if err != nil {
-				t.Errorf("%s (hold %v): Record: %v", tc.name, hold, err)
-				continue
+			if v.Value != want || rec.Verdict != want {
+				t.Errorf("%s (hold %v): Preview %q, Record %q, want %q", tc.name, hold, v.Value, rec.Verdict, want)
 			}
-			if rec.Verdict != v.Value {
-				t.Errorf("%s (hold %v): Preview said %q, Record wrote %q", tc.name, hold, v.Value, rec.Verdict)
+			if wantSelf := tc.self && want == ok; v.SelfDecided != wantSelf || rec.SelfDecided != wantSelf {
+				t.Errorf("%s (hold %v): self-decided Preview %v, Record %v, want %v", tc.name, hold, v.SelfDecided, rec.SelfDecided, wantSelf)
 			}
+			seen[rec.Verdict] = true
 		}
+	}
+	if !seen[ok] || !seen[flag] {
+		t.Errorf("the run saw %v: want both 'ok' and 'flag'", seen)
 	}
 }
