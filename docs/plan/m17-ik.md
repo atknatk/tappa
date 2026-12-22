@@ -8258,8 +8258,8 @@ vardiyaları, gün başlangıcını ve iptali tek diyalogda; manuel kayıt diyal
     (`ActPunchVoid` reddi, FD-19), bağlı yöneticinin kendi satırında ret cümlesi, kilitli haftada düğme kapalı. Gerekçe loglanmaz.
     **Düğmenin görünürlüğü iptal kapısının tek fonksiyonundan okunur** (devir notu, 2026-12-22: M17-29 bu soruyu **henüz dışa açmadı** —
     `void` paketinde yalnız yazma yolu var; soruyu bu kart `void` paketinde dışa açar, kapının sırasını yeniden yazmadan; `review.Check` emsali —
-    kartın eski `review.MayDecide`'i yoktur, handler'daki karşılığı `mayDecideManual`'dır (`internal/handler/review.go:532`),
-    M17-30 seçim 7): matris, holding, iptal edilemez sınıf, öz-iptal, kilit ve bekleyen `flag`'in karar kuralı (M17-29 seçim 12)
+    kararın sorusu `review.(*Reviewer).Decidable`'dır (M17-30 seçim 7, `m17-30-work`; eski `review.MayDecide` adı yoktur) ve
+    handler'daki manuel karar biti `mayDecideManual`'dır (`internal/handler/review.go:532`)): matris, holding, iptal edilemez sınıf, öz-iptal, kilit ve bekleyen `flag`'in karar kuralı (M17-29 seçim 12)
     dahil. Çizilen her düğme yazılabilir, çizilmeyen her iptal yazmada da reddedilir — ölü düğme yok (tablo testi iki cevabı karşılaştırır).
 12. **Önerilen giriş** (PAGES §B.8.8, §D.12): çıkışı olan girişsiz her görüntü satırı için planlı vardiyalardan aday — etiket satırları
     hariç, çıkıştan **önce** başlayan en geç başlangıç, eşitlikte çıkıştan önce/aynı anda biten, sonra çıkışa en yakın biten; her vardiya en
