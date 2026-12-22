@@ -7764,7 +7764,7 @@ Satır kaynağı `ListWorkedShiftEvents`'tir (`db/queries/transactions.sql:995`)
      listede **yoktur**: dokunuş anı anahtarı sormaz. Pozitif kontrol: anahtarı doğrudan soran sahte bir okuyucu yakalanır.
    - **Biçim Q73 (b)'dir (cevaplandı 2026-12-22).** Env işletme listesidir (`TAPPA_PARITY_TENANTS`). Not (M17-29 üçüncü göz):
      `TestPackaging_EverySecretConfigReadsIsInjectedByTheManifest` yalnız `config.go`'yu taradığı için `parity.go`'daki adı görmez;
-     değerin repoda olmadığını M17-32'nin `TestParityKey_TheValueIsNotInTheRepository`'si ölçer. Biçim: UUID listesi, bozuk değer başlangıçta panic
+     değerin repoda olmadığını M17-32'nin `deploy/` tarama testi ölçer. Biçim: UUID listesi, bozuk değer başlangıçta panic
      (`internal/config`'in kuralı; emsal `EnvBusinessDayFrom`, `internal/config/config.go:663`), boş = hiçbiri. Bir işletme listesi
      sır değildir; `namedKeys()`'e (`config.go:1370`) girmez. **Q56'nın env listesi emsali bu dalda yoktur** (M16 Faz H yazılmadı;
      uzak dalların hiçbirinde `internal/config` altında bir işletme listesi yok — ölçüldü), yani bu okuyucu deponun ilk işletme listesi

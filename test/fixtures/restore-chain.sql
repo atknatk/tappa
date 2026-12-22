@@ -5,7 +5,7 @@
 -- to judge where a tenant has a counter that moved, and the row counts only bite where there are rows.
 -- test/fixtures/seed.sql is master data and writes none of the append-only tables (its header says
 -- why) but the unit history's starting rows of its own employees (M17-08), so this file puts at least one
--- row into each of the seventeen append-only tables
+-- row into each of the eighteen append-only tables
 -- pg-restore-verify.sh's trunc_tables names, and moves one tenant's feed counter, the way the product
 -- writes them: transactions through the punch_feed trigger (punch_events and feed_counters are never
 -- written here by hand), a review through its validation trigger, a claim and its decision through
@@ -87,6 +87,15 @@ VALUES ('c4a10000-0000-4000-8000-000000000062', 'c4a10000-0000-4000-8000-0000000
 INSERT INTO transaction_reviews (id, tenant_id, transaction_id, reviewer_id, outcome)
 VALUES ('c4a10000-0000-4000-8000-000000000071', 'c4a10000-0000-4000-8000-000000000001',
         'c4a10000-0000-4000-8000-000000000062', 'c4a10000-0000-4000-8000-000000000041', 'approved');
+
+-- A void of the approved flag (00147, M17-29): written by the owner, an active login of the business and not the
+-- cook's link; the record is the employer's own (no site), counted (not a refused or ignored tap, not practice).
+-- As tappa_owner: the verified-actor clause of transaction_voids_belt binds the tappa_app session alone; every other
+-- clause holds for every role. The claim below anchors on the check-in, not on this record.
+INSERT INTO transaction_voids (id, tenant_id, transaction_id, reason, voided_by)
+VALUES ('c4a10000-0000-4000-8000-000000000072', 'c4a10000-0000-4000-8000-000000000001',
+        'c4a10000-0000-4000-8000-000000000062', 'Restore chain fixture: tapped by mistake.',
+        'c4a10000-0000-4000-8000-000000000041');
 
 -- A claim of the missing half after the open check-in, and its rejection.
 INSERT INTO punch_claims (id, tenant_id, employee_id, anchor_transaction_id, kind, claimed_at)
