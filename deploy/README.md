@@ -11434,9 +11434,9 @@ koşan imaj adı verilen commit'ten bu tarifle kurulmuş olmalıdır. ADR 0048'i
 anılır. Komut dağıtılan imajda **yoktur** (`app` aşaması yalnız `./cmd/tappa`'dan kurulan `/tappa`'yı kopyalar); bir Job için geçici bir
 imaj kurulur, iş bitince ikisi de silinir.
 
-1. **İşletmeler.** Ölçülecek işletmelerin kimliklerini operatör konsolundan alın. Sıra ↔ işletme eşlemesini kendi notunuzda tutun; rapora
+1. İşletmeler. Ölçülecek işletmelerin kimliklerini operatör konsolundan alın. Sıra ↔ işletme eşlemesini kendi notunuzda tutun; rapora
    ve repoya yalnız sıra ve sayı girer.
-2. **Geçici imaj** — ortak dalın ölçülecek commit'inin temiz checkout'unda, `deploy.yml`'in `GO_BUILD_IMAGE` değeriyle (Harbor'ın
+2. Geçici imaj — ortak dalın ölçülecek commit'inin temiz checkout'unda, `deploy.yml`'in `GO_BUILD_IMAGE` değeriyle (Harbor'ın
    Docker Hub proxy'si, digest'li). İtme `tappa` projesine push yetkili bir Harbor kimliğiyle: tek push robotu `robot$tappa-ci`'nin
    sırrı yalnız GitHub `production` ortamındadır (CLAUDE.md §10), yani elle itme bir Harbor yönetici kimliği ister (doğrulanmadı):
    ```bash
@@ -11460,7 +11460,7 @@ imaj kurulur, iş bitince ikisi de silinir.
    ```
    Yerelde (Docker Hub pin'iyle) 37 sn'de 14,7 MB'lık imaj çıktı; salt okunur kökle, 65532 kullanıcısıyla ve yalnız `TAPPA_ENV` +
    `DATABASE_URL` ile koştu.
-3. **Job** — uygulamanın pod tarifinden türetilir: aynı ConfigMap (`TAPPA_ENV` oradan), Secret'tan **yalnız** `DATABASE_URL`, aynı
+3. Job — uygulamanın pod tarifinden türetilir: aynı ConfigMap (`TAPPA_ENV` oradan), Secret'tan **yalnız** `DATABASE_URL`, aynı
    `securityContext`, `harbor-pull`, `automountServiceAccountToken: false`; init kabı, port ve problar düşer; `activeDeadlineSeconds: 3600`. Etiket `app.kubernetes.io/component: measure`'dır:
    Service yalnız `server`'ı seçer (Job trafik almaz), Postgres'in NetworkPolicy'si `app.kubernetes.io/name: tappa`'yı kabul eder.
    `-hours 1344` sekiz haftadır (üst sınır); kimlikler 1. adımdan. Tailnet'ten, yönetici kimliğiyle (`github-deployer`'ın Job yetkisi
@@ -11482,7 +11482,7 @@ imaj kurulur, iş bitince ikisi de silinir.
                                                   | del(.ports, .livenessProbe, .readinessProbe, .startupProbe, .lifecycle)])}}}' \
      | kubectl apply -f -
    ```
-4. **Okuma.** `kubectl -n tappa wait --for=condition=complete --timeout=60m job/presencegap-m1737` (Job'un `activeDeadlineSeconds`'ıyla
+4. Okuma. `kubectl -n tappa wait --for=condition=complete --timeout=60m job/presencegap-m1737` (Job'un `activeDeadlineSeconds`'ıyla
    aynı süre), ardından
    `kubectl -n tappa logs job/presencegap-m1737`. İşletme başına bir satır:
    `business 1 of 2: 1344 hourly instants: inside …, parity open …, inside only …, parity only …, truncated …; worst instant: …`.
@@ -11491,5 +11491,5 @@ imaj kurulur, iş bitince ikisi de silinir.
    (`presencegap: business 2 of 3: not measured (class …)`; sınıflar `no_business`, `zone_unread`, `zone_unloadable`,
    `read_only_refused`, `not_read_only`, `cancelled`, `measurement_failed`) ve çıkış kodu 1'dir. Hatanın kendi metni (bir sunucu
    mesajı dahil) basılmaz; komut hiçbir argümanı geri basmaz (bozuk bayrak sabit bir satır alır). Seed'de sekiz hafta ~2 sn sürdü; üretimin süresi **ölçülmedi** (her an bir parity okuması + aday başına kesim ve son açık giriş okuması).
-5. **Temizlik.** `kubectl -n tappa delete job presencegap-m1737`; imaj etiketini Harbor arayüzünden silin (`robot$tappa-ci`'nin silme
+5. Temizlik. `kubectl -n tappa delete job presencegap-m1737`; imaj etiketini Harbor arayüzünden silin (`robot$tappa-ci`'nin silme
    yetkisi yok). Sayıları tarihiyle M17-37 kartının ölçüm tablosuna yazın.
