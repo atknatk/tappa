@@ -3398,7 +3398,9 @@ beklenen: üç nesne `created`/`unchanged`, bir Secret `created`, sonra `kuberne
 `01-roles.sql`'in SCOPED ACCESS ROLES bloğu (rolleri yaratır ya da niteliklerini indirger; girişe
 dokunmaz) ve ardından `db/scoped-access.sql` (yetkiler, varsayılan yetkiler, `postgres` ve
 `template1`'den PUBLIC'in CONNECT'i), **aynı** `psql -1` içinde. Ön koşul ya da son koşul düşerse
-hiçbir şey kalmaz. Depo kökünden:
+hiçbir şey kalmaz. Betik geri alınan tablo listesini (`scoped_access.withheld`) yazdığı işlemin kimliğiyle
+(`scoped_access.txid` = `txid_current()`) damgalar; listeyi okuyan üç blok damga kendi işleminin değilse (oturumda önceki
+bir işlemden kalmış ya da elle konmuş değer) listesiz koşuyla aynı biçimde reddeder. Depo kökünden:
 
 ```bash
 { sed -n '/>>> SCOPED ACCESS ROLES (ADR 0048) >>>/,/<<< SCOPED ACCESS ROLES (ADR 0048) <<</p' scripts/db-init/01-roles.sql

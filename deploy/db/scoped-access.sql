@@ -84,8 +84,11 @@
 --     hr_settings, annual_leave_entitlements, public_holidays (every CREATE TABLE of 00122-00144,
 --     read 2026-12-22).
 --     The list is written ONCE, at the top of the file, into the transaction-local setting
---     scoped_access.withheld; the withheld check, the REVOKE block and postcondition (9) read it,
---     and each refuses if it is empty (what they would read outside one transaction).
+--     scoped_access.withheld, next to scoped_access.txid = txid_current() of the writing
+--     transaction; the withheld check, the REVOKE block and postcondition (9) read it, and each
+--     refuses if it is empty (what they would read outside one transaction) or if scoped_access.txid
+--     is not the reading transaction's own: a value left in the session by an earlier transaction,
+--     or set by hand, is not trusted.
 --     🔴 THE LIST IS A DENY LIST, SO THE FILE FAILS CLOSED ON ITS GAPS: before anything is revoked
 --     or granted, it reads which tables either role lacks table-level SELECT on. The default
 --     privileges below give both roles SELECT on every table tappa_owner creates, so after an
@@ -199,11 +202,13 @@ REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
 REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
 
 -- THE WITHHELD LIST -- the one place it is written (header: "THE M17 PERSONAL TABLES"). Schema-
--- qualified names, comma-separated; local to this transaction.
+-- qualified names, comma-separated; local to this transaction, and stamped with its id: a reader
+-- trusts the list only where scoped_access.txid is its own txid_current().
 DO $$
 BEGIN
     PERFORM pg_catalog.set_config('scoped_access.withheld',
                                   'public.employee_personal_details,public.leave_records,public.leave_steps', true);
+    PERFORM pg_catalog.set_config('scoped_access.txid', pg_catalog.txid_current()::text, true);
 END
 $$;
 
@@ -213,11 +218,13 @@ $$;
 DO $$
 DECLARE
     bad text;
-    withheld text[] := pg_catalog.string_to_array(
-                           NULLIF(pg_catalog.current_setting('scoped_access.withheld', true), ''), ',');
+    -- Trusted only if this transaction wrote it (header): another txid is treated as no list at all.
+    withheld text[] := CASE WHEN pg_catalog.current_setting('scoped_access.txid', true) = pg_catalog.txid_current()::text
+                            THEN pg_catalog.string_to_array(
+                                     NULLIF(pg_catalog.current_setting('scoped_access.withheld', true), ''), ',') END;
 BEGIN
     IF withheld IS NULL THEN
-        RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set; run the whole file in ONE transaction (psql -1), as the header says';
+        RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set by this transaction; run the whole file in ONE transaction (psql -1), as the header says';
     END IF;
     -- No earlier run's mark (header): the first run, or lost default privileges. Skip.
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) y
@@ -374,11 +381,13 @@ DO $$
 DECLARE
     rel regclass;
     w record;
-    withheld text[] := pg_catalog.string_to_array(
-                           NULLIF(pg_catalog.current_setting('scoped_access.withheld', true), ''), ',');
+    -- Trusted only if this transaction wrote it (header): another txid is treated as no list at all.
+    withheld text[] := CASE WHEN pg_catalog.current_setting('scoped_access.txid', true) = pg_catalog.txid_current()::text
+                            THEN pg_catalog.string_to_array(
+                                     NULLIF(pg_catalog.current_setting('scoped_access.withheld', true), ''), ',') END;
 BEGIN
     IF withheld IS NULL THEN
-        RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set; run the whole file in ONE transaction (psql -1), as the header says';
+        RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set by this transaction; run the whole file in ONE transaction (psql -1), as the header says';
     END IF;
     -- The personal tables: every privilege, both roles (00123's and 00144's REVOKE ALL).
     FOR rel IN
@@ -433,11 +442,13 @@ ALTER DEFAULT PRIVILEGES FOR ROLE tappa_owner IN SCHEMA public
 DO $$
 DECLARE
     bad text;
-    withheld text[] := pg_catalog.string_to_array(
-                           NULLIF(pg_catalog.current_setting('scoped_access.withheld', true), ''), ',');
+    -- Trusted only if this transaction wrote it (header): another txid is treated as no list at all.
+    withheld text[] := CASE WHEN pg_catalog.current_setting('scoped_access.txid', true) = pg_catalog.txid_current()::text
+                            THEN pg_catalog.string_to_array(
+                                     NULLIF(pg_catalog.current_setting('scoped_access.withheld', true), ''), ',') END;
 BEGIN
     IF withheld IS NULL THEN
-        RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set; run the whole file in ONE transaction (psql -1), as the header says';
+        RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set by this transaction; run the whole file in ONE transaction (psql -1), as the header says';
     END IF;
     -- (1) every write tappa_readwrite holds, tappa_app holds too (a subset), column by column.
     SELECT string_agg(c.relname || '.' || a.attname || ':' || v.p, ', ')

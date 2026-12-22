@@ -12,6 +12,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -36,6 +37,35 @@ func scopedAccessSQL(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return s[i:j+len(end)] + "\n" + string(grants)
+}
+
+// scopedAccessCode is the file's text without its `--` comments (a `--` inside a '...' literal stays),
+// so a count over it sees what runs, not what the header says about it.
+func scopedAccessCode(sql string) string {
+	var b strings.Builder
+	inLiteral := false
+	for i := 0; i < len(sql); i++ {
+		if !inLiteral && sql[i] == '-' && i+1 < len(sql) && sql[i+1] == '-' {
+			for i < len(sql) && sql[i] != '\n' {
+				i++
+			}
+			if i < len(sql) {
+				b.WriteByte('\n')
+			}
+			continue
+		}
+		if sql[i] == '\'' {
+			inLiteral = !inLiteral
+		}
+		b.WriteByte(sql[i])
+	}
+	return b.String()
+}
+
+// scopedAccessNameCount counts a table name in code as a whole word, so a bare `leave_records` and a
+// schema-qualified `public.leave_records` both count.
+func scopedAccessNameCount(code, name string) int {
+	return len(regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).FindAllStringIndex(code, -1))
 }
 
 // scopedAccessWithheldColumn is the file's after-copy withholding as a predicate over c (pg_class),
@@ -86,7 +116,10 @@ func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 // nothing, and Q84's eight scope writes are not copied ((f) leaves both out of its equality); (k) the
 // file refuses when one of them comes back by a path its REVOKEs do not reach, or when a table is
 // withheld outside its list -- and skips that check without an earlier run's default-privilege mark;
-// (l) the withheld list has one source in the file.
+// (l) the withheld list has one source in the file: outside comments each personal table's name,
+// bare or schema-qualified, occurs once; (m) its three readers trust it only when this transaction
+// wrote it (scoped_access.txid = txid_current()): an empty list, an empty or earlier txid, and a
+// session-level value left by an earlier transaction are each refused.
 //
 // MUTANT (measured, 2026-11-17, second model): the table-level copy loop's `x.grantee =
 // 'tappa_app'::regrole` removed (every grantee's verbs copied) -> the file's postcondition (1)
@@ -104,16 +137,39 @@ func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing.T) {
 	ctx, tx := opTx(t)
 	sql := scopedAccessSQL(t)
-	// (l) the withheld list is written once (set_config) and read by its three users; no copy of a name.
+	// (l) the withheld list is written once (set_config), stamped once with its txid, and read by its
+	// three users; no copy of a name, bare or schema-qualified, outside comments.
+	code := scopedAccessCode(sql)
 	for _, want := range []struct {
 		text string
 		n    int
 	}{
 		{"set_config('scoped_access.withheld'", 1}, {"current_setting('scoped_access.withheld'", 3},
-		{"public.employee_personal_details", 1}, {"public.leave_records", 1}, {"public.leave_steps", 1},
+		{"set_config('scoped_access.txid'", 1}, {"current_setting('scoped_access.txid'", 3},
 	} {
-		if got := strings.Count(sql, want.text); got != want.n {
+		if got := strings.Count(code, want.text); got != want.n {
 			t.Errorf("(l) %q occurs %d times in the file, want %d: the withheld list must have one source", want.text, got, want.n)
+		}
+	}
+	for _, name := range []string{"employee_personal_details", "leave_records", "leave_steps"} {
+		if got := scopedAccessNameCount(code, name); got != 1 {
+			t.Errorf("(l) %s occurs %d times outside comments, want 1: the withheld list must have one source", name, got)
+		}
+	}
+	// (l) positive control: one line appended to the file, and what it adds to the count -- a bare
+	// name is seen, a comment is not.
+	base := scopedAccessNameCount(code, "leave_records")
+	for _, c := range []struct {
+		what, extra string
+		adds        int
+	}{
+		{"a bare name in a statement", "\nREVOKE ALL ON leave_records FROM tappa_readonly;\n", 1},
+		{"a schema-qualified name in a statement", "\nREVOKE ALL ON public.leave_records FROM tappa_readonly;\n", 1},
+		{"a bare name in a literal after a '--' in that literal", "\nSELECT '--', 'leave_records';\n", 1},
+		{"a bare name in a comment only", "\n-- leave_records\n", 0},
+	} {
+		if got := scopedAccessNameCount(scopedAccessCode(sql+c.extra), "leave_records") - base; got != c.adds {
+			t.Errorf("(l) control, %s: the line adds %d to leave_records' count, want %d", c.what, got, c.adds)
 		}
 	}
 	opRunSection(t, ctx, tx, sql, "the scoped-access block and file (first run)")
@@ -387,6 +443,82 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 		}
 		if err := sp.Rollback(ctx); err != nil {
 			t.Fatal(err)
+		}
+	}
+
+	// (m) the three readers of the withheld list, cut out of the file, each in its own savepoint: with
+	// the list and txid as the file leaves them the reader runs (the control); with an empty list, an
+	// empty txid, or an earlier transaction's txid it refuses exactly as with no list at all.
+	const refusal = "is not set by this transaction"
+	var readers []string
+	for _, b := range regexp.MustCompile(`(?ms)^DO \$\$\n.*?^\$\$;$`).FindAllString(sql, -1) {
+		if strings.Contains(b, "current_setting('scoped_access.withheld'") {
+			readers = append(readers, b)
+		}
+	}
+	if len(readers) != 3 {
+		t.Fatalf("(m) anti-vacuity: %d DO blocks read scoped_access.withheld, want 3", len(readers))
+	}
+	for i, block := range readers {
+		for _, c := range []struct {
+			what, setup, want string // want "" = the reader must run
+		}{
+			{"the list and txid as the file sets them (control)",
+				`SELECT set_config('scoped_access.txid', txid_current()::text, true)`, ""},
+			{"an empty list", `SELECT set_config('scoped_access.withheld', '', true)`, refusal},
+			{"an empty list and txid",
+				`SELECT set_config('scoped_access.withheld', '', true), set_config('scoped_access.txid', '', true)`, refusal},
+			{"the list with an empty txid", `SELECT set_config('scoped_access.txid', '', true)`, refusal},
+			{"the list with an earlier transaction's txid",
+				`SELECT set_config('scoped_access.txid', (txid_current() - 1)::text, true)`, refusal},
+		} {
+			sp, err := tx.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			aiExec(t, ctx, sp, c.setup)
+			_, err = sp.Conn().PgConn().Exec(ctx, block).ReadAll()
+			switch {
+			case c.want == "" && err != nil:
+				t.Errorf("(m) reader %d, %s: it must run; got %v", i+1, c.what, err)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Errorf("(m) reader %d, %s: it must refuse with %q; got %v", i+1, c.what, c.want, err)
+			}
+			if err := sp.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// (m) a value left in a SESSION by an earlier transaction (set_config(..., false), the stamp
+	// included): a new transaction still reads the list, and every reader refuses it. Each reader's
+	// refusal is its first statement, so this connection takes no lock the test's transaction holds.
+	stale, err := pgx.Connect(ctx, opOwnerDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := stale.Close(context.Background()); err != nil {
+			t.Logf("close the stale-session connection: %v", err)
+		}
+	}()
+	if _, err := stale.Exec(ctx, `SELECT set_config('scoped_access.withheld', 'public.leave_records', false),
+	        set_config('scoped_access.txid', txid_current()::text, false)`); err != nil {
+		t.Fatal(err)
+	}
+	for i, block := range readers {
+		_, err := stale.PgConn().Exec(ctx, "BEGIN;\n"+block+"\nCOMMIT;").ReadAll()
+		if err == nil || !strings.Contains(err.Error(), refusal) {
+			t.Errorf("(m) reader %d, a session-level value from an earlier transaction: it must refuse with %q; got %v", i+1, refusal, err)
+		}
+		if _, err := stale.Exec(ctx, `ROLLBACK`); err != nil {
+			t.Fatal(err)
+		}
+		var list string
+		if err := stale.QueryRow(ctx, `SELECT current_setting('scoped_access.withheld', true)`).Scan(&list); err != nil {
+			t.Fatal(err)
+		}
+		if list != "public.leave_records" {
+			t.Fatalf("(m) anti-vacuity: the session-level list is %q in a later transaction, want it still there", list)
 		}
 	}
 }
