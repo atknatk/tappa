@@ -6901,6 +6901,14 @@ başına tek bir süre okur ve `cutoffOf` onu her güne aynı verir. Bu kart tar
 `cutoffOf` gün başına olur (`workweek.CutoffOf` imzası zaten gün alır); `ledger.ParityDays`'in imzası değişmez. M17-37'nin kapısı: bu kart
 birleşmeden hiçbir işletmenin parity anahtarı açılmaz.
 
+**M17-33'ten devir (2026-12-22, M17-32 üçüncü göz yeniden denetimi).** Talep kartının parity günü kesimini **başka bir kaynaktan** okur
+(ölçüldü, `m17-33-work`): `readPerson` `GetEmployeeForTap`'in `effective_day_cutoff`'unu `tap.SwitchedDayCutoff` ile yayın anahtarından
+(`TAPPA_BUSINESS_DAY_FROM`, sunucunun şimdisinde) geçirir (`internal/domain/claim/claim.go:273`) ve o tek süreyi her güne verir
+(`claim.go:439-445`); `ledger`'in `readCutoffs`'u `ListPeopleDayCutoffs`'u okur ve anahtara bakmaz. Bugün ikisinin ifadesi aynı
+coalesce'tir (kişi, departman, profil şubesi, işletme); fark kaynak ve anahtar kapısıdır. Bu kart tarihli çözücüyü kurduğunda **ikisi
+aynı değişiklikte** o çözücüye taşınır — talebin çapası ile raporun günü bir kişinin bir gününü iki ayrı kesimle kovalamaz. (Üçüncü göz
+33'ün `ClaimClass`'ını meşru bir varyant saydı; bu not sınıfı değil, kesimin kaynağını devreder.)
+
 **Amaç.** ADR 0052 K2'yi kurmak: kişi başına tarihli **geçmiş** ve **tek gün istisnası**, kademe düzeylerinin (işletme, şube,
 departman) **tarihli** geçmişi, tek çözücü (istisna › kişi geçmişi › kademe › sistem varsayılanı) ve bir düzenlemenin **erimi**. Dokunuş
 anının yön kuralı (ADR 0032 §A.1) ve okuma anı kovalaması (M17-27, M17-32) **aynı** çözücüyü okur; böylece tahmin edilen yön ile
