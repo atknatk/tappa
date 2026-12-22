@@ -127,6 +127,12 @@ func (f *fakeWorkDayManual) recorded() int {
 	return len(f.entries)
 }
 
+func (f *fakeWorkDayManual) previewed() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.previews)
+}
+
 // fakeWorkDayReviews is the decision's slice: Decidable answers refusals by id (absent: decidable), Record answers err.
 type fakeWorkDayReviews struct {
 	mu        sync.Mutex

@@ -90,6 +90,10 @@ func TestCardWorkHours_TheSection(t *testing.T) {
 			t.Errorf("the card does not draw %q", want)
 		}
 	}
+	// The review mark is a count, not a refusal: ink, never tomato (the brand's reject and destroy colour).
+	if !strings.Contains(body, `font-medium text-ink">2 to review<`) || strings.Contains(body, `text-tomato">2 to review<`) {
+		t.Error("the review mark is not drawn in ink")
+	}
 	if strings.Index(body, `id="card-work-hours"`) < strings.Index(body, `id="card-units"`) {
 		t.Error("the Work hours section is not after the card's own panels")
 	}
