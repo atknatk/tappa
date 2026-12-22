@@ -54,12 +54,12 @@ type Sheet struct {
 // zipTime is every part's timestamp: fixed, so the bytes do not depend on when the file was written.
 var zipTime = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-// MaxSheetName is Excel's sheet-name limit, in characters.
+// MaxSheetName is Excel's sheet-name limit, in UTF-16 code units (an emoji is two), as Excel counts it.
 const MaxSheetName = 31
 
 // SheetName is name made a valid sheet name: the characters Excel forbids ([ ] : * ? / \) and every control
 // character are dropped, an apostrophe may not start or end it, spaces at the ends are trimmed, and it is cut to
-// MaxSheetName characters. An empty result is fallback. It is idempotent -- SheetName(SheetName(x)) is SheetName(x)
+// MaxSheetName UTF-16 units. An empty result is fallback. It is idempotent -- SheetName(SheetName(x)) is SheetName(x)
 // (Write's check depends on it): the ends are trimmed until nothing more comes off, and again after the cut, which can
 // leave a space or an apostrophe at the new end.
 func SheetName(name, fallback string) string {
@@ -71,8 +71,17 @@ func SheetName(name, fallback string) string {
 		b.WriteRune(r)
 	}
 	s := trimEnds(b.String())
-	if r := []rune(s); len(r) > MaxSheetName {
-		s = trimEnds(string(r[:MaxSheetName]))
+	if utf16Len(s) > MaxSheetName {
+		// The cut is at a whole character: a pair of units is never split.
+		n, end := 0, 0
+		for i, r := range s {
+			if n+utf16.RuneLen(r) > MaxSheetName {
+				break
+			}
+			n += utf16.RuneLen(r)
+			end = i + utf8.RuneLen(r)
+		}
+		s = trimEnds(s[:end])
 	}
 	if s == "" {
 		return fallback

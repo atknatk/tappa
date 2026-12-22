@@ -279,6 +279,8 @@ func TestSheetName_IsIdempotent(t *testing.T) {
 		{"the forbidden characters", `a[b]c:d*e?f/g\h`, "abcdefgh"},
 		{"apostrophes at the ends", "'Kitchen'", "Kitchen"},
 		{"31 characters", strings.Repeat("ħ", 40), strings.Repeat("ħ", 31)},
+		{"31 units: an emoji is two, never split", strings.Repeat("😀", 20), strings.Repeat("😀", 15)},
+		{"31 units: an emoji past the 30th unit is dropped whole", strings.Repeat("a", 30) + "😀", strings.Repeat("a", 30)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -302,6 +304,7 @@ func TestWrite_Refuses(t *testing.T) {
 		"too wide":                          {Name: "x", Rows: [][]Cell{wide}},
 		"a dirty name":                      {Name: "a[b]"},
 		"a long name":                       {Name: strings.Repeat("n", MaxSheetName+1)},
+		"a name of 32 units":                {Name: strings.Repeat("😀", 16)},
 		"an edge space":                     {Name: " Valletta"},
 		"an edge apostrophe behind a space": {Name: "'x"},
 		"an emoji cell":                     {Name: "x", Rows: [][]Cell{{{strings.Repeat("😀", MaxCellText/2+1), Table}}}},
