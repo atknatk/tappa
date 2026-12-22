@@ -904,6 +904,10 @@ var storeSurface = map[string]string{
 	// calls a definer.
 	"ListWeekLockDays":       "(context.Context, ListWeekLockDaysParams{TenantID uuid.UUID; LockID uuid.UUID}) ([]ListWeekLockDaysRow{EmployeeID uuid.UUID; WorkDate pgtype.Date; UnitMinutes int64; ElsewhereMinutes int64}, error)",
 	"ReadWorkHoursLockActor": "(context.Context, ReadWorkHoursLockActorParams{TenantID uuid.UUID; ID uuid.UUID}) (string, error)",
+	// M17-35 (2026-12-22): the day modal's rejected leave lines (db/queries/leave.sql) -- a person's rejected records
+	// over a range of days with the rejection's reason, writer and moment, over the caller's own business's rows (the
+	// record view filters in Go, leave.RejectedLeave). Harmless: uuids, dates, strings and a time; no definer.
+	"ListPersonRejectedLeave": "(context.Context, ListPersonRejectedLeaveParams{TenantID uuid.UUID; EmployeeID uuid.UUID; ThroughDay pgtype.Date; FromDay pgtype.Date}) ([]ListPersonRejectedLeaveRow{ID uuid.UUID; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; CreatedBy uuid.UUID; SubmittedBy *uuid.UUID; RejectionReason *string; RejectedBy uuid.UUID; RejectedAt time.Time}, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1738,8 +1742,10 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// over the caller's own business's rows; none calls a definer.
 	// 475 -> 474 on 2026-12-22 (M17-34 B2): parity.sql's ListPeopleDayCutoffs removed -- the profile coalesce is no
 	// reader's cutoff now; the single path reads M17-28's dated rows (ledger.ParityCutoffs over dayread).
-	if named != 474 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND SEVENTY-FOUR were "+
+	// 474 -> 475 on 2026-12-22 (M17-35): leave.sql's ListPersonRejectedLeave -- the day modal's rejected lines, over
+	// the caller's own business's rows; it calls no definer.
+	if named != 475 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND SEVENTY-FIVE were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
