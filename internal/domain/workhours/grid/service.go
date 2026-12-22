@@ -22,6 +22,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -120,7 +121,10 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 		about[p.ID] = p
 	}
 	out.about = about
-	units, err := q.ListShiftUnitsInView(ctx, store.ListShiftUnitsInViewParams{TenantID: gq.TenantID, ScopeAll: true})
+	// Every unit's name: a row's home unit may be one out of the reader's view (a visitor's), and the grid names it.
+	unscoped := permission.ViewAll()
+	units, err := q.ListShiftUnitsInView(ctx, store.ListShiftUnitsInViewParams{TenantID: gq.TenantID,
+		ScopeAll: unscoped.All(), ScopeLocations: unscoped.Locations()})
 	if err != nil {
 		return weekRead{}, fmt.Errorf("workhours: read the unit names: %w", err)
 	}
