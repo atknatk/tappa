@@ -71,6 +71,9 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       dizin süzgeç ve sayaçları; kişisel alanların tek handler dosyası `employeecardpersonal.go`.
                       Bekleyen blok yokken inceleme sayfası bayt bayt aynıdır: blok `pages.spikeHead` (Go bileşeni) içinde yalnız
                       `LeavePending.Shown` iken, kendi ayırıcı boşluğuyla çizilir.
+                      Envanterdeki her yazma seçeneksiz panelde sunulur (`mountWriting`'e koşulsuz bağlanır), böylece askı yürüyüşüne
+                      girer; yalnız bir dağıtım seçeneğiyle bağlanan yazma `routewalk_test.go`'nun `optionOnlyWrites`'ında gerekçesiyle
+                      adlanır — bugün canlı QR'ın iki yazması (M17-26).
 internal/handler/operator/  platform operatörü yüzeyi (/operator, ayrı host); müşteri
                       paneli bu paketi import etmez. DB'si db.OperatorDB (ADR 0020/0021).
                       Askı ekranı (OP-15C, ADR 0025 §5) genel bakışta.
@@ -223,6 +226,13 @@ internal/domain/leave/  izin yazma yolu ve okuyucuları (M17-22, ADR 0052 Ç4; 0
                       sınanır — yılın canlı Malta tarihleri (`live`): *"All … already"* yalnız hepsi canlıyken, *"Added k"* yalnız `k
                       ≤ live` iken, başka her yönlendirmede cümle yok; sekme Account'un yanında altbilgi satırıdır (`HROnly` +
                       `HeadOfficeOnly`).
+                      Kapanış taramaları (M17-26): izin kaydı okuyan her işlev (`leave_records`'u okuyan bir sqlc ifadesini,
+                      `readFacts`'i ya da `getRecord`'u çağıran) bu pakettedir ve `view.go`'nun tanımını kendisi sorar (`inView`,
+                      `lookup`, `viewShows`); sormayan okuyucu `internal/db/leaveview_test.go`'nun gerekçeli kapalı listesindedir
+                      (`leaveUnviewedReaders`, işlev düzeyinde) ve oraya bilinçli eklenir; bir kaydın Pazartesi'lerini yalnız `view.go`
+                      ve `labels.go` yürür. Paket `audit_log`'a yalnız üç yazarla yazar, her biri kapalı ayrıntı tipini `Detail: d`
+                      olarak: `record` (`trailDetail`), `entitlementTrail` (`entitlementDetail`), `trailSettings` (`settingsTrail`);
+                      yeni bir `audit.Event` `leaveTrailWriters`'a bilinçli eklenir.
 internal/domain/leaverules/  izin kurallarının saf paketi (M17-21, ADR 0052): kapalı altı kod ve sınıfı (`ClassOf`); hastalık
                       (takvim yılı) ve doğum (dönem, takvim günü; 29 Şubat'ta başlayan dönem 1 Mart'ta yenilenir) kademeleri — her
                       okumada bütün işaretli günlerden türetilir, saklanmaz, görüntü penceresine kırpılmaz; `Blocked` ≠ `NextTier`
@@ -367,8 +377,9 @@ db/migrations/00144   izin tek model (M17-20, ADR 0052 Ç4): `leave_records` ve 
                       canlılık anti-join'ini taşır (adlandırılmış istisna: kimlikle arama `GetLeaveRecord`) ve hiçbiri LIMIT
                       taşımaz. İki kayıt tablosunu, onların sqlc ifadelerini, bir izin domain paketini ya da bir izin kaydının Go
                       tipini adlandıran her ürün Go dosyası `internal/db/leave_test.go`'nun `leavePlaces` izin listesindedir; liste
-                      kapalı alanlara (tap, aktivasyon, canlı QR, `/v1`, akış, operatör, holding, defter) giremez ve 00144'ten
-                      başka migration iki tabloyu anmaz.
+                      kapalı alanlara (tap, aktivasyon, canlı QR, `/v1` (sandbox dahil: `internal/sandbox/` ve `cmd/tappa`'nın
+                      `sandbox.go` / `nosandbox.go` ikizi, M17-26), akış, operatör, holding, defter) giremez ve 00144'ten başka
+                      migration iki tabloyu anmaz.
 db/queries/           sqlc kaynak SQL
 web/templates/        .templ dosyaları
 web/static/           css/img/js — Go binary'sine embed edilir
@@ -775,7 +786,9 @@ başlayan bir test durumu olmalı.
   taşır); izin ret gerekçesi ve kişinin izin tipi (ADR 0052 M17-20 — hata mesajı ve `audit_log` `detail`'i dahil; audit
   `detail`'i yalnız kayıt ve kişi kimliğini, geçişi, kökeni ve gerekiyorsa `self_decided` / `self_reviewed_own_entry` damgasını
   taşır, log yalnız kimliği ve kapalı hata sınıfını; `PgError.Detail` okunmaz ve loglanmaz — CHECK'in DETAIL'i satırı, tipi ve
-  gerekçeyi taşır); operatör tarafında okuma bileti,
+  gerekçeyi taşır; yıllık hak satırının izi yalnız hakkın ve kişinin kimliğini ve gerekiyorsa `self_decided`'ı (gün sayısı yok),
+  İK ayarlarının izi yalnız alan adlarını, tarihi, yılı ve eklenen sayıyı taşır — üç yazarın kapalı listesi §3
+  `internal/domain/leave/`'dedir, M17-26); operatör tarafında okuma bileti,
   TOTP kodu ve sırrı, enrollment token'ı (ADR 0020/0021 — hata mesajı ve audit
   `detail`'i dahil); dış API tarafında API anahtarı ve hash'i, `Authorization` başlığı,
   webhook imza anahtarı (`tt_whsec_` önekli), webhook URL'si (host'u ve yolu dahil) ve
