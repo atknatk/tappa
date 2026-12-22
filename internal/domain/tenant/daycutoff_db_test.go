@@ -64,6 +64,18 @@ func newCutoffFixture(t *testing.T, from *time.Time) *cutoffFixture {
 	f := &cutoffFixture{t: t, data: data, cutoffs: c, tenant: uuid.New(), actor: uuid.New()}
 	f.exec(`INSERT INTO tenants (id, name, vat_number, business_type, structure)
 	        VALUES ($1, 'Cutoff Test Ltd', $2, 'restaurant', 'multi')`, f.tenant, "VAT-"+f.tenant.String())
+	// THE ACTOR IS A REAL OWNER ROW (M17-28): since 00145 every level's Set writes a dated row whose created_by is a
+	// composite key to admin_users in the same business, and names the transaction's actor -- an id with no row is
+	// refused by the foreign key. As the owner (ownerTenantTx; it skips without DATABASE_MIGRATE_URL, which the
+	// fixture's people need anyway for their dated unit).
+	if err := ownerTenantTx(t, f.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
+		                        VALUES ($1, $2, 'Owner', $3, $4, 'owner')`,
+			f.actor, f.tenant, "cutoff-owner-"+f.actor.String()+"@example.test", "$2a$12$"+strings.Repeat("h", 53))
+		return err
+	}); err != nil {
+		t.Fatalf("the fixture's owner: %v", err)
+	}
 	return f
 }
 
@@ -115,6 +127,11 @@ func (f *cutoffFixture) person(name string, branch *uuid.UUID, department *uuid.
 	}
 	f.exec(`INSERT INTO employees (id, tenant_id, location_id, department_id, full_name, status, invited_at, external_ref)
 	        VALUES ($1, $2, $3, $4, $5, 'active', now(), $6)`, id, f.tenant, branch, department, name, ref)
+	// The screen reads the person's branch and department from TODAY's unit (M17-28 choice 8), not the profile: the
+	// profile pair is dated as the starting unit, the row 00127's backfill writes (none without a branch -- K-14).
+	if err := fixtures.DateProfileUnit(context.Background(), f.tenant, id); err != nil {
+		f.t.Fatalf("the person's unit: %v", err)
+	}
 	return id
 }
 
@@ -152,7 +169,10 @@ func (f *cutoffFixture) review(level CutoffLevel, subject uuid.UUID, value *time
 	return r
 }
 
-// tapCutoff is what the TAP reads for the person: GetEmployeeForTap's effective_day_cutoff.
+// tapCutoff is GetEmployeeForTap's effective_day_cutoff: the coalesce of the four day_cutoff columns over the
+// PROFILE pair. Since M17-28 the tap itself resolves the dated rows over the day's unit (internal/domain/dayread);
+// the columns are their mirror, which every panel write keeps equal to today's value. Here the profile is the
+// unit (cutoffFixture.person), so this coalesce is the value the screen must agree with.
 func (f *cutoffFixture) tapCutoff(employee uuid.UUID) time.Duration {
 	f.t.Helper()
 	var out time.Duration
@@ -195,13 +215,15 @@ func (f *cutoffFixture) trail(action string, target uuid.UUID) []string {
 
 func dur(h, m int) *time.Duration { d := hm(h, m); return &d }
 
-// TestDayCutoffDB_ABranchCutoffReachesItsProfilePeopleAsFromTheBranch is the card's own
+// TestDayCutoffDB_ABranchCutoffReachesItsUnitPeopleAsFromTheBranch is the card's own
 // departmentless tenant: a cutoff written on a branch makes the card of each person whose
-// PROFILE branch it is say "from <branch>", with the value the tap itself reads
-// (GetEmployeeForTap) -- for the branch's people, for a person with their own value, for a
-// person of another branch and for one with no profile branch at all. The write is one row
-// and one trail entry with the old and new value; the same value again writes neither.
-func TestDayCutoffDB_ABranchCutoffReachesItsProfilePeopleAsFromTheBranch(t *testing.T) {
+// UNIT branch it is say "from <branch>", with the value GetEmployeeForTap's coalesce gives
+// (tapCutoff) -- for the branch's people, for a person with their own value, for a person of
+// another branch and for one with no branch at all. The write is one row and one trail entry
+// with the old and new value; the same value again writes neither. M17-28 choice 4: the
+// branch is the person's unit on the day, not the profile; with profile = unit (f.person
+// dates the profile pair) the value is the same.
+func TestDayCutoffDB_ABranchCutoffReachesItsUnitPeopleAsFromTheBranch(t *testing.T) {
 	f := newCutoffFixture(t, nil)
 	sliema := f.venue("Sliema", "10:00", "22:00", false)
 	gzira := f.venue("Gzira", "10:00", "22:00", false)

@@ -25,8 +25,9 @@ import (
 )
 
 // predictionFailingDB runs the real transaction, but the statement named fail (an sqlc query's
-// "-- name: X :one" header) executes SELECT 1/0 on the real connection instead, and -- when
-// badAccent is set -- holding_tap_site's row comes back with an accent no reader accepts.
+// "-- name: X :one" or "-- name: X :many" header) executes SELECT 1/0 on the real connection
+// instead, and -- when badAccent is set -- holding_tap_site's row comes back with an accent no
+// reader accepts.
 type predictionFailingDB struct {
 	real      *db.DB
 	fail      string
@@ -55,6 +56,15 @@ func (tx predictionFailingTx) QueryRow(ctx context.Context, sql string, args ...
 	return row
 }
 
+// Query is QueryRow's twin for a :many statement -- the dated business day's ListBusinessDayRows
+// (M17-28): the 22012 arrives through the rows' Err, as a real failure of the read does.
+func (tx predictionFailingTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if tx.d.fail != "" && strings.HasPrefix(sql, "-- name: "+tx.d.fail+" :many") {
+		return tx.Tx.Query(ctx, "SELECT 1/0")
+	}
+	return tx.Tx.Query(ctx, sql, args...)
+}
+
 // badAccentRow scans holding_tap_site's row and then spoils its accent (column 14 of 19): the
 // peer's brand cannot be read, the way a stored value the reader refuses leaves it.
 type badAccentRow struct{ pgx.Row }
@@ -79,12 +89,13 @@ func isDivisionByZero(err error) bool {
 }
 
 // TestTapPageDB_AFailedPredictionReadNeverDropsThePage is §4.6 on TapPage: with the switch on, an
-// active person with an open check-in, a brand saved and the caller asking, a failure of either
-// prediction read -- the open check-in (GetLastOpenTransaction) or the person's day
-// (GetEmployeeForTap, read only for the prediction) -- leaves TapPage answering WITHOUT an error,
-// with no prediction (not a guessed one), the database's error in PredictionErr, and the greeting,
-// the venue and the brand it had already read. CONTROL: the same directory without the failure
-// predicts `out`.
+// active person with an open check-in, a brand saved and the caller asking, a failure of any
+// prediction read -- the open check-in (GetLastOpenTransaction), the person (GetEmployeeForTap, read
+// only for the prediction) or the person's dated business day (ListBusinessDayRows, M17-28: the
+// cutoff is resolved from the dated rows, no longer from GetEmployeeForTap's column) -- leaves
+// TapPage answering WITHOUT an error, with no prediction (not a guessed one), the database's error
+// in PredictionErr, and the greeting, the venue and the brand it had already read. CONTROL: the
+// same directory without the failure predicts `out`.
 func TestTapPageDB_AFailedPredictionReadNeverDropsThePage(t *testing.T) {
 	f := newBrandFixture(t)
 	ctx := context.Background()
@@ -109,7 +120,7 @@ func TestTapPageDB_AFailedPredictionReadNeverDropsThePage(t *testing.T) {
 		t.Fatalf("control: %+v, %v -- want a prediction of out and the brand", control, err)
 	}
 
-	for _, failing := range []string{"GetLastOpenTransaction", "GetEmployeeForTap"} {
+	for _, failing := range []string{"GetLastOpenTransaction", "GetEmployeeForTap", "ListBusinessDayRows"} {
 		t.Run(failing, func(t *testing.T) {
 			dir, err := NewDirectory(predictionFailingDB{real: f.data, fail: failing}, fixtures.BusinessDaySwitchOn())
 			if err != nil {

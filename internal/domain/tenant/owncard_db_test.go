@@ -128,8 +128,11 @@ func TestOwnCardDB_TheCardWritersAreBeltedForTheLinkedManager(t *testing.T) {
 
 // TestOwnCardDB_APersonsCutoffIsMarkedAndBelted (the M17-05 hand-off note: the person's cutoff writer did not
 // call Actor.Mark): a person-level cutoff write needs a verified actor of the command's business -- none, or one
-// of another business, is ErrNoCardActor and writes nothing -- and the linked manager's own cutoff is refused by
-// the belt. CONTROLS: the owner's write of it passes, and the other levels (a venue) need no actor.
+// of another business, is ErrNoCardActor and writes nothing -- and the linked manager's own cutoff is refused,
+// named ErrOwnCardField, with nothing written. Since M17-28 (choice 10) Set's own Go gate refuses it before any
+// write, so 00132's and 00145's belts are the second layer Set no longer reaches (their direct-statement tests
+// are internal/db's). CONTROLS: the owner's write of it passes; and since M17-28 every level writes a dated row
+// naming its actor, so a venue's cutoff with no actor is ErrNoCardActor too and the owner's passes.
 func TestOwnCardDB_APersonsCutoffIsMarkedAndBelted(t *testing.T) {
 	f := newStaffFixture(t)
 	ctx := context.Background()
@@ -164,12 +167,38 @@ func TestOwnCardDB_APersonsCutoffIsMarkedAndBelted(t *testing.T) {
 			t.Errorf("a person's cutoff with %s: %v, want ErrNoCardActor", c.what, err)
 		}
 	}
-	ownCardRefused(t, set(CutoffPerson, f.employeeID, manager, newTestCardActor(f.tenantID, manager)),
-		"cannot change the protected card fields of their own employee row", "the linked manager's own cutoff")
+	// What a refused write would have left: the person's column (the mirror) and their dated rows.
+	written := func() (column *string, dated int) {
+		t.Helper()
+		if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			if err := tx.QueryRow(ctx, `SELECT to_char(day_cutoff, 'HH24:MI') FROM employees WHERE tenant_id = $1 AND id = $2`,
+				f.tenantID, f.employeeID).Scan(&column); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `SELECT count(*) FROM employee_day_cutoff_history WHERE tenant_id = $1 AND employee_id = $2`,
+				f.tenantID, f.employeeID).Scan(&dated)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return column, dated
+	}
+	columnBefore, datedBefore := written()
+	if err := set(CutoffPerson, f.employeeID, manager, newTestCardActor(f.tenantID, manager)); !errors.Is(err, ErrOwnCardField) {
+		t.Errorf("the linked manager's own cutoff: %v, want ErrOwnCardField", err)
+	}
+	if column, dated := written(); (column == nil) != (columnBefore == nil) || (column != nil && *column != *columnBefore) || dated != datedBefore {
+		t.Errorf("the linked manager's refused cutoff wrote: column %v -> %v, dated rows %d -> %d", columnBefore, column, datedBefore, dated)
+	}
 	if err := set(CutoffPerson, f.employeeID, f.actorID, f.actor()); err != nil {
 		t.Errorf("CONTROL: the owner's write of the manager's cutoff: %v", err)
 	}
-	if err := set(CutoffBranch, f.locationID, f.actorID, nil); err != nil {
-		t.Errorf("CONTROL: a venue's cutoff needs no actor: %v", err)
+	if column, dated := written(); column == nil || *column != "06:00" || dated != datedBefore+1 {
+		t.Errorf("CONTROL: the owner's write left column %v and %d dated row(s), want 06:00 and %d", column, dated, datedBefore+1)
+	}
+	if err := set(CutoffBranch, f.locationID, f.actorID, nil); !errors.Is(err, ErrNoCardActor) {
+		t.Errorf("a venue's cutoff with no actor: %v, want ErrNoCardActor (M17-28: every level dates a row naming its actor)", err)
+	}
+	if err := set(CutoffBranch, f.locationID, f.actorID, f.actor()); err != nil {
+		t.Errorf("CONTROL: the owner's write of a venue's cutoff: %v", err)
 	}
 }

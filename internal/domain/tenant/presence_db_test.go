@@ -23,7 +23,12 @@ func TestAppHomeDB_PresenceAndUsualShift(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := newPredictionFixture(t, fixtures.BusinessDaySwitchOn())
-	f.exec(t, `UPDATE employees SET day_cutoff = '05:00' WHERE tenant_id = $1 AND id = $2`, f.tenantID, f.employeeID)
+	// The person's 05:00, DATED (M17-28: the prediction reads the dated row, not employees.day_cutoff;
+	// fixtures.DatePersonCutoff writes both), newer than the fixture's far value on the same start.
+	five := 5 * time.Hour
+	if err := fixtures.DatePersonCutoff(ctx, f.tenantID, f.employeeID, &five); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Date(2026, 11, 23, 12, 0, 0, 0, loc)
 	f.dir.clock = func() time.Time { return now }
 	owner := func(sql string, args ...any) {

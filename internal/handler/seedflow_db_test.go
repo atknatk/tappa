@@ -494,15 +494,22 @@ func (f *seedFlow) insertEmployee(t *testing.T, name string, venueID uuid.UUID, 
 			id, f.tenantID, venueID, stamped, status, activatedAt, deactivatedAt); e != nil {
 			return e
 		}
-		// THE PERSON'S OWN BUSINESS DAY, FAR FROM NOW (M15-04): the harness runs with the
-		// business-day switch on, and the seed tenant's 05:00 would turn every check-in this
-		// test closes into an `in` between 05:00 and the end of the test's span. The person
-		// tier, never the shared tenant's or branch's (fixtures.GiveFarDayCutoff).
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("hire %s: %v", name, err)
+	}
+	// THE PERSON'S OWN BUSINESS DAY, FAR FROM NOW (M15-04): the harness runs with the
+	// business-day switch on, and the seed tenant's 05:00 would turn every check-in this
+	// test closes into an `in` between 05:00 and the end of the test's span. The person
+	// tier, never the shared tenant's or branch's (fixtures.GiveFarDayCutoff). After the
+	// hire commits: the helper dates the value as the owner on another connection (M17-28).
+	err = f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, e := fixtures.GiveFarDayCutoff(ctx, tx, f.tenantID, id, time.Now())
 		return e
 	})
 	if err != nil {
-		t.Fatalf("hire %s: %v", name, err)
+		t.Fatalf("hire %s: day cutoff: %v", name, err)
 	}
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -511,22 +518,21 @@ func (f *seedFlow) insertEmployee(t *testing.T, name string, venueID uuid.UUID, 
 	return &phone{name: name, id: id, client: &http.Client{Jar: jar, Timeout: 20 * time.Second}}
 }
 
-// setDayCutoff writes the person's own business-day cutoff (employees.day_cutoff, the person
-// tier — ADR 0032 §A.2) to an explicit wall clock, for a test whose records sit at fixed wall
-// clocks rather than relative to now (the Rusty Bar night): there, FarDayCutoff's value moves with
-// the hour the suite runs at and could fall inside the night, while the business's 05:00 is the
-// value the night is written against. Never the tenant's or a branch's.
+// setDayCutoff writes the person's own business-day cutoff (the person tier — ADR 0032 §A.2) to an
+// explicit wall clock, for a test whose records sit at fixed wall clocks rather than relative to now
+// (the Rusty Bar night): there, FarDayCutoff's value moves with the hour the suite runs at and could
+// fall inside the night, while the business's 05:00 is the value the night is written against. Never
+// the tenant's or a branch's. Since M17-28 the tap reads the person's DATED row, not employees.day_cutoff,
+// so the value is dated (fixtures.DatePersonCutoff: the history row and its column mirror); a newer row
+// on the same start as GiveFarDayCutoff's wins.
 func (f *seedFlow) setDayCutoff(t *testing.T, p *phone, wall string) {
 	t.Helper()
-	err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, e := tx.Exec(ctx, `UPDATE employees SET day_cutoff = $3::time WHERE tenant_id = $1 AND id = $2`,
-			f.tenantID, p.id, wall)
-		if e == nil && tag.RowsAffected() != 1 {
-			e = fmt.Errorf("%d rows", tag.RowsAffected())
-		}
-		return e
-	})
+	clock, err := time.Parse("15:04", wall)
 	if err != nil {
+		t.Fatalf("set %s's day cutoff: %q: %v", p.name, wall, err)
+	}
+	cutoff := time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute
+	if err := fixtures.DatePersonCutoff(context.Background(), f.tenantID, p.id, &cutoff); err != nil {
 		t.Fatalf("set %s's day cutoff: %v", p.name, err)
 	}
 }

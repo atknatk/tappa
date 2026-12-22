@@ -6965,7 +6965,7 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
      günlerde dokunuş artık **eski** birimin kesimini okur (bugün yeni profilinkini okuyordu). Bu, *"geçmiş ve istisna yokken sonuç
      bugünküyle aynı"* kuralının tek istisnasıdır. Bir DB testi bunu ölçer: Çarşamba taşıması, iki şubede farklı kesim; Perşembe'nin
      dokunuşu eski şubenin kesimiyle, sonraki Pazartesi'ninki yenisiyle kovalanıyor; profille aynı olan atamada sonuç bugünküyle aynı.
-   - `TestDayCutoffDB_ABranchCutoffReachesItsProfilePeopleAsFromTheBranch` bugün profil anlamını sabitler; kart onu **bilerek** atama
+   - `TestDayCutoffDB_ABranchCutoffReachesItsUnitPeopleAsFromTheBranch` bugün profil anlamını sabitler; kart onu **bilerek** atama
      anlamına çevirir (profil = atama iken değer aynıdır, vaka adı değişir) ve gerekçeyi testin yorumuna yazar.
 5. **Geçiş: her düzeye bugünkü değeriyle başlangıç satırı** (ADR 0052 K2; HR-REF §1.5/7).
    - Migration her işletmeye (`tenants.day_cutoff`), `day_cutoff`'u dolu her şubeye ve departmana ve `employees.day_cutoff`'u dolu her
