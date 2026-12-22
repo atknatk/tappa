@@ -303,7 +303,12 @@ SELECT line FROM (
 // every column, INSERT six, UPDATE (name, kind, paid, deleted_by)) -- deleted_at is a trigger's on both; ten INVOKER
 // trigger functions (execute=- each: the actor, the lifecycle, one live record a day, the plan entry's fit, the plan
 // lock, the two writer belts, the entitlement's deletion stamp and own-row belt, the holiday's day); no other role;
-// the ops roles (tappa_readonly, tappa_readwrite) are not read here -- 00144 takes the two leave tables from them
+// the ops roles (tappa_readonly, tappa_readwrite) are not read here -- 00144 takes the two leave tables from them;
+// 00145 -- M17-28 -- adds the business day's three dated tables (the RLS five each, append-only for every role: no
+// UPDATE, DELETE or TRUNCATE): employee_day_cutoff_history and day_cutoff_tier_history (tappa_app SELECT every column,
+// INSERT every column but id, source and created_at) and employee_day_cutoff_exceptions (SELECT every column, INSERT
+// every column but id and created_at); two INVOKER trigger functions (execute=- each: the actor, the own-row belt);
+// no other role
 // -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
@@ -397,6 +402,12 @@ column billing_periods tappa_opdefiner SELECT tenant_id,period_month,period_from
 column company_labels tappa_app INSERT tenant_id,code,name,is_active
 column company_labels tappa_app SELECT id,tenant_id,code,name,is_active,created_at
 column company_labels tappa_app UPDATE code,name,is_active
+column day_cutoff_tier_history tappa_app INSERT tenant_id,level,location_id,department_id,effective_from,day_cutoff,created_by
+column day_cutoff_tier_history tappa_app SELECT id,tenant_id,level,location_id,department_id,effective_from,day_cutoff,source,created_by,created_at
+column employee_day_cutoff_exceptions tappa_app INSERT tenant_id,employee_id,day,day_cutoff,created_by
+column employee_day_cutoff_exceptions tappa_app SELECT id,tenant_id,employee_id,day,day_cutoff,created_by,created_at
+column employee_day_cutoff_history tappa_app INSERT tenant_id,employee_id,effective_from,day_cutoff,created_by
+column employee_day_cutoff_history tappa_app SELECT id,tenant_id,employee_id,effective_from,day_cutoff,source,created_by,created_at
 column employee_invites tappa_app UPDATE used_at,cancelled_at,consented_at,consent_binding_hash
 column employee_invites tappa_resolver SELECT id,tenant_id,employee_id,code_hash,expires_at,used_at,cancelled_at
 column employee_pay_periods tappa_app INSERT tenant_id,employee_id,pay_type,start_date,end_date
@@ -565,6 +576,8 @@ function annual_leave_entitlements_stamp_the_deletion() owner=tappa_owner define
 function api_keys_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_devices_revocation_is_one_way() owner=tappa_owner definer=false execute=-
 function app_request_nonces_consumption_is_one_way() owner=tappa_owner definer=false execute=-
+function day_cutoff_names_the_actor() owner=tappa_owner definer=false execute=-
+function day_cutoff_not_on_own_row() owner=tappa_owner definer=false execute=-
 function employee_pay_periods_belt_the_own_card() owner=tappa_owner definer=false execute=-
 function employee_unit_assignments_name_the_actor() owner=tappa_owner definer=false execute=-
 function employees_archive_safety_net() owner=tappa_owner definer=false execute=-
@@ -729,7 +742,10 @@ rel app_request_nonces r owner=tappa_owner rls=enable,force
 rel audit_log r owner=tappa_owner rls=enable,force
 rel billing_periods r owner=tappa_owner rls=enable,force
 rel company_labels r owner=tappa_owner rls=enable,force
+rel day_cutoff_tier_history r owner=tappa_owner rls=enable,force
 rel departments r owner=tappa_owner rls=enable,force
+rel employee_day_cutoff_exceptions r owner=tappa_owner rls=enable,force
+rel employee_day_cutoff_history r owner=tappa_owner rls=enable,force
 rel employee_invites r owner=tappa_owner rls=enable,force
 rel employee_pay_periods r owner=tappa_owner rls=enable,force
 rel employee_personal_details r owner=tappa_owner rls=enable,force

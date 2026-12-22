@@ -5,7 +5,7 @@
 -- to judge where a tenant has a counter that moved, and the row counts only bite where there are rows.
 -- test/fixtures/seed.sql is master data and writes none of the append-only tables (its header says
 -- why) but the unit history's starting rows of its own employees (M17-08), so this file puts at least one
--- row into each of the seventeen append-only tables
+-- row into each of the twenty append-only tables
 -- pg-restore-verify.sh's trunc_tables names, and moves one tenant's feed counter, the way the product
 -- writes them: transactions through the punch_feed trigger (punch_events and feed_counters are never
 -- written here by hand), a review through its validation trigger, a claim and its decision through
@@ -150,6 +150,21 @@ VALUES ('c4a10000-0000-4000-8000-000000000094', 'c4a10000-0000-4000-8000-0000000
 INSERT INTO leave_steps (id, tenant_id, record_id, step, created_by)
 VALUES ('c4a10000-0000-4000-8000-000000000095', 'c4a10000-0000-4000-8000-000000000001',
         'c4a10000-0000-4000-8000-000000000094', 'submitted', 'c4a10000-0000-4000-8000-000000000041');
+
+-- The dated business day (00145, M17-28): the business's starting row the way the migration's backfill writes it
+-- (source 'backfill', no writer, tenants.day_cutoff from the day the business was created in its zone), and a panel
+-- row of the cook's own history and one exception, each naming the owner as its writer. As tappa_owner: the actor
+-- and the own-row belts bind the tappa_app session alone.
+INSERT INTO day_cutoff_tier_history (tenant_id, level, effective_from, day_cutoff, source)
+SELECT t.id, 'tenant', (t.created_at AT TIME ZONE t.timezone)::date, t.day_cutoff, 'backfill'
+FROM tenants AS t
+WHERE t.id = 'c4a10000-0000-4000-8000-000000000001';
+INSERT INTO employee_day_cutoff_history (tenant_id, employee_id, effective_from, day_cutoff, created_by)
+VALUES ('c4a10000-0000-4000-8000-000000000001', 'c4a10000-0000-4000-8000-000000000031', date '2026-12-28',
+        time '04:00', 'c4a10000-0000-4000-8000-000000000041');
+INSERT INTO employee_day_cutoff_exceptions (tenant_id, employee_id, day, day_cutoff, created_by)
+VALUES ('c4a10000-0000-4000-8000-000000000001', 'c4a10000-0000-4000-8000-000000000031', date '2026-12-31',
+        time '06:00', 'c4a10000-0000-4000-8000-000000000041');
 
 -- The plan history (00097, T27), the way the product writes it: a plan change on tenants, and the
 -- tenants_plan_history trigger writes the tenant's first row (its founding plan, since signup) and

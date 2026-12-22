@@ -1107,15 +1107,18 @@ policy_tautology() {
 # M15-15), 00097'nin on ikincisi `tenant_plan_history` (her faturalama ayinin plani —
 # T27), 00127'nin on ucuncusu `employee_unit_assignments` (calisanin tarihli ev birimi —
 # M17-08), 00142'nin on dorduncu ile on besincisi `planned_shifts`, `shift_log` (birimin
-# vardiya plani ve gunlugu — M17-12) ve 00144'un on altincisi ile on yedincisi `leave_records`,
-# `leave_steps` (kisinin izni ve yasam dongusu — M17-20). Bu liste,
+# vardiya plani ve gunlugu — M17-12), 00144'un on altincisi ile on yedincisi `leave_records`,
+# `leave_steps` (kisinin izni ve yasam dongusu — M17-20) ve 00145'in on sekizinci, on dokuzuncu
+# ve yirmincisi `employee_day_cutoff_history`, `employee_day_cutoff_exceptions`,
+# `day_cutoff_tier_history` (tarihli is gunu: kisinin gecmisi, tek gunluk istisnasi ve
+# kademenin gecmisi — M17-28). Bu liste,
 # scripts/pg-restore-verify.sh'in `trunc_tables` listesi ve migration'lardaki
 # tappa_forbid_mutation tetikleyicileri UC temsildir; cmd/tappa/scriptguards_test.go
 # kumeyi migration'lardan TURETIP ikisini de karsilastirir, yani bir sekizincisi
 # eklenip burada unutulursa test kirmizi verir.
 # ⚠️ `operator_audit_log` asagidaki `[^ ]*` onekiyle `audit_log` alt dizgisinden de
 # yakalanirdi (tesadufen); acikca yazilir ki liste turetilmis kumeyle esit olsun.
-APPEND_ONLY='(transactions|audit_log|transaction_reviews|policy_versions|billing_periods|legal_documents|operator_audit_log|site_punches|punch_events|punch_claims|punch_claim_decisions|tenant_plan_history|employee_unit_assignments|planned_shifts|shift_log|leave_records|leave_steps)'
+APPEND_ONLY='(transactions|audit_log|transaction_reviews|policy_versions|billing_periods|legal_documents|operator_audit_log|site_punches|punch_events|punch_claims|punch_claim_decisions|tenant_plan_history|employee_unit_assignments|planned_shifts|shift_log|leave_records|leave_steps|employee_day_cutoff_history|employee_day_cutoff_exceptions|day_cutoff_tier_history)'
 
 # R5b'nin 00058 muafiyetinin dosya sekli (asagida, muafiyetin yorumunda gerekcesiyle). 0 = sekil
 # sevk edilen dosyanin sekli; baska her sey (sha256 araci yoksa dahil) 1 -- muafiyet yok, FAIL.
