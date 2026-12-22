@@ -3036,10 +3036,10 @@ type Querier interface {
 	// while the cutoff stays fixed.
 	//
 	// A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a), user decision 2026-12-22). M17-29's
-	// anti-join, the hours readers' own text, on the three record sets: the latest `in` (l) skips a
+	// void filter (two shapes, below) on the three record sets: the latest `in` (l) skips a
 	// voided entry, so the entry before it is the one asked about; the two "closed by a later `out`"
 	// probes (o, p) skip a voided `out`, so a voided checkout closes nothing. With no void the three
-	// NOT EXISTS hold for every row and the answer is today's (TestVoidedRecord_
+	// void predicates hold for every row and the answer is today's (TestVoidedRecord_
 	// GetLastOpenTransactionSkipsIt, its void=false arms). The read is the same statement -- no new round, no row lock
 	// (transaction_voids is read plainly; the tap's lock inventory is unchanged) -- and a failure is
 	// this query's failure, on the path it already had. The engine (tap.PredictDirection, tap.Decide)
@@ -3049,8 +3049,11 @@ type Querier interface {
 	// transaction_id) per row. o and p may walk the person's whole out history under a generic plan
 	// (693 pages before M17-52), and a per-row probe there read 10 697; so they ask NOT IN over the
 	// business's voids, read once into a hashed SubPlan -- 695 pages (custom plan 11 -> 13).
-	// transaction_id is NOT NULL, so NOT IN is the anti-join. Named cost: a business whose voids
-	// outgrow work_mem loses the hash and the probe becomes a scan of them per row.
+	// transaction_id is NOT NULL, so NOT IN is the anti-join. Named costs: the hash is the business's
+	// voids, read once per tap whose entry has a later out to check, so it grows with the business's
+	// lifetime void count (append-only; measured with 10 000 voids: custom plan 547 pages, 4.3 ms); and
+	// a business whose voids outgrow work_mem loses the hash and the probe becomes a scan of them per
+	// row. p is a belt: a practice row is not voidable (00147's belt (d)), so no test can void one.
 	GetLastOpenTransaction(ctx context.Context, arg GetLastOpenTransactionParams) (Transaction, error)
 	// Debounce basis (CLAUDE.md section 5, row 5): the person's single most recent
 	// tap. Debounce is PER-PERSON, not per-tag, so a queue of different people can
