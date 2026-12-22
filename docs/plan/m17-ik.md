@@ -9277,6 +9277,210 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   - (b) `employees.default_pay_type`'a düşülür. Varsayılan `hourly` olduğundan çoğu kişi yine uygunsuz kalır, ama aylık varsayılanlı biri
     dönemsiz sayı alır.
 
+## M17-39 — Work Hours'un Fixed / Overtime / Planned / Difference sütunları, sütun menüsü ve XLSX
+
+- **Bağımlılık:** M17-38 (okuyucu, `overtime` paketi, görüntünün `credit_days`'i), M17-34 (Work Hours grid'i), M17-36 (XLSX), M17-16
+  (Shifts'in planlı dakikası ve `Split`'i), M17-10 (sütun tercihi).
+  - Bu kart M17-38'in **taslak** okuyucusunun üstüne yazıldı. T1–T11'in cevabı gerektiren yerlerde dal açıktır ("T7 (a) ise …, değilse
+    …"). Yeni sorular **T12–T16** aşağıda. Hiçbiri cevaplanmadan yapıcıya verilmez.
+- **Kırmızı çizgi:** §6 *float yok*. §4.5: sütun tercihi üyeliğin kendi satırıdır (00128); kapsam M17-04'ün. K6 ve ADR 0053 §2.2: görüntüye
+  tip ve ad girmez; Fixed'in arkasındaki izin günleri yalnız **sayıdır**.
+- **Araç:** `tappa-brand` (sütunlar, ipuçları, negatif değer rengi), `tappa-db-migrator` (görüntü sütunları) · **Mercek: iki** +
+  `tappa-security-auditor`
+- **Commit:** `feat(workhours): draw Fixed, Overtime, Planned and Difference from the overtime reader`
+
+**Amaç.** Work Hours grid'ine kaynağın dört toplam sütununu (HR-REF §4.3.7; PAGES §B.5.2, §B.5.5, §B.12, §B.13, §B.14/3; GC-01…04)
+eklemek. Fixed ve Overtime M17-38'in **aynı** fonksiyonundan (`grid.Service.Overtime`) okunur; istemcide ve şablonda aritmetik yoktur (HR-REF §4.7/10). Sütun menüsü
+(`PrefWorkHoursColumns`), kilit görüntüsünün eksik sütunları ve XLSX'in Fixed/Overtime'ı aynı kartta gelir (Faz D'den devir notu, üç
+madde). Shifts'in Fixed/Overtime'ı **zaten sunucudadır** (ölçüldü: `internal/domain/shifts/grid.go` `Split`, M17-16;
+`shiftplan.Allocate`'in `UnitShare`'i). Kartın satırındaki *"Shifts'in Fixed ve Overtime'ı sunucuya taşınır"* bu yüzden yapılmış
+sayılır; Shifts'e kalan iş iki Fixed'in anlamıdır (**T12**).
+
+Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
+
+**Kart seçimleri.**
+1. **Fixed ev satırındadır ve M17-38'in `owed`'udur.** `owed` = eşik − min(kredi günü × gün değeri, eşik); kredi M17-38 seçim 7'dir
+   (onaylı izin `unpaid` dahil, `Rest` hariç, Q92 (a), tatil Q89 (a)). Şablon ve handler `Contract.WeeklyThreshold` /
+   `LeaveMinutes`'ı çağırmaz; kaynak taraması bunu ölçer (pozitif kontrol: okuyucu çağırır).
+   - Uygunluk M17-38 seçim 8'in kapısıdır (T1–T3, T11). Uygunsuz kişide Fixed ve Overtime *"—"*dir (GC-03, MN-10 ile aynı kapı).
+   - T2 (a) ise `probation` ve boş tip *"—"*; T2 (b) ise `probation` aylık ve kontrat saatli olduğunda sayı alır.
+2. **Overtime işaretlidir ve birime göredir** (HR-REF §4.3.7, GC-01, GC-02).
+   - Ev satırı: `kapsamlı dakika − Fixed`.
+   - Ziyaretçi satırı: `kapsamlı dakika`. Fixed *"—"*, çünkü kontrat evde doldurulur.
+   - Bir kişinin birim satırlarının toplamı `toplam çalışılan − Fixed`'dir. Bu, M17-38'in haftalık `balance`'ı ile **yalnız** hafta bitmiş
+     ve tam istihdamdaysa aynıdır. Aradaki fark **T13**'dur; grid netlemez (HR-REF §4.7/9), doğru aylık rakam Overtime sayfasınındır
+     (M17-40).
+   - *"Kapsamlı dakika"* M17-34'ün satır toplamıdır (`Total`); yeni bir okuma yazılmaz.
+   - Sınırlı ziyaretçi (ev birimi izleyicinin görünümü dışında) **T14**'dir.
+3. **Planned ve Difference** (PAGES §B.5.2; GC-04).
+   - Planned, kişinin **bu birimdeki** haftalık planlı dakikasıdır: Shifts grid'inin *Planned Hours*'u ile aynı toplam
+     (`shiftplan.PlannedDays` + `Summarize(...).Of(birim)`, `internal/domain/shifts/grid.go`). 0 ya da plan yoksa *"—"*.
+   - **Tek yol, kart seçimi.** Bugün `shifts`'te işlemin `q`'sunu alan dışa açık bir planlı dakika okuyucusu **yoktur** (ölçüldü):
+     `shifts.Service.Grid` kendi `WithTenant`'ını açar (`shifts/grid.go:272`), `peopleWeek` (`:525`) dışa kapalıdır. Kart `shifts`'e dışa
+     açık, `q` alan bir fonksiyon ekler (ad önerisi `shifts.PlannedMinutes(ctx, q, tenantID, unit, week, people)`).
+     - `shifts.Grid` kendi planlı dakikasını ondan okur (iç yeniden düzenleme, davranış değişmez; Shifts'in grid testleri aynen geçer).
+     - `workhours/grid` hem canlı grid'de hem freezer'da onu çağırır.
+     - Böylece iki grid aynı fonksiyonu okur ve `workhours/grid` `shiftplan.Summarize`'ı kendisi çağırmaz (Kabul 3). Kilitli haftada görüntünün `planned_minutes`'ı okunur (seçim 6).
+   - Difference `Total − Planned`'dir, işaretlidir; plan yoksa *"—"*.
+   - Planlı dakika ücret ya da kişisel veri değildir. Plan kilitli haftada da yazılabilir (ADR 0053 §2.2).
+4. **Biçim ve footer** (PAGES §B.5.2, §B.5.5).
+   - Süreler `{h}h {m}m` biçimindedir (`shiftplan.FormatScreen`); işaretli değer `+`/`-` taşır, `0h 0m` işaretsizdir.
+   - Negatif değer `tomato` ile yazılır (palet içi, CLAUDE.md §9); renk tek başına anlam taşımaz, eksi işareti her zaman yazılır.
+   - Footer'da her toplam sütunu boş olmayan değerlerin toplamıdır; hepsi boşsa *"—"*; işaret korunur. Sınırlı satırların değeri
+     footer'a da girmez.
+5. **Sütun menüsü** (`PrefWorkHoursColumns`; PAGES §B.5.5).
+   - Sözlük ızgaranındır ve Shifts'in adlarıyla aynı biçimdedir: `fixed_hours`, `overtime`, `planned_hours`, `difference` (M17-16'nın
+     `fixed_hours`/`overtime` emsali). Grid yalnız kendi adlarını okur; saklı haritadaki başka bir ad etkisizdir (`decodeColumns` adı süzmez, yalnız biçimi doğrular); saklanmamış tercih **hepsi görünür**
+     demektir (kaynağın varsayılanı).
+   - Yazma `SetColumns` ile, Shifts handler'ının yolu (`internal/handler/shifts.go:575`) emsaldir.
+   - Menü yalnız sahip ve merkez yöneticiye çizilir (`all` kipi). Şube görünümü **T16**'tür. Tercih yetki değildir; gizli sütunun
+     verisi de sunucuda hesaplanmaz.
+6. **Kilit görüntüsü** (Faz D'den devir notu; ADR 0053 §2.2'nin tek kuralı: kilitli haftada rakamlar görüntüden).
+   - Overtime **saklanmaz**: donmuş kapsamlı dakika ile donmuş Fixed'den türetilir. Aynı rakamın iki kopyası ayrışabilirdi.
+   - **"Bu satır Faz E öncesi mi?" sorusunun tek cevabı** M17-38'in `figures_version`'ıdır (M17-38 seçim 10).
+     - NULL = Faz D görüntüsü: bütün Faz E hücreleri *"Not computed when the week was locked"* der.
+     - `1` = yalnız M17-38'in sütunları var; Planned ve Difference *"Not computed when the week was locked"* der. T7 (a) ise Fixed ve
+       Overtime donmuştur (`owed_minutes`). T7 (b) ise Fixed **canlı kontrat × donmuş kredi**dir (`credit_days`), Overtime ondan türer.
+     - `2` = bu kartın sütunları da yazıldı.
+     - Bu kart CHECK'i `IN (1, 2)`'ye genişletir; freezer bundan sonra `2` yazar.
+   - **Sütunlar:**
+     - `planned_minutes bigint` **her** satırda, ziyaretçi dahil; 0 = plan yok.
+     - T7 (a) ise Fixed M17-38'in `owed_minutes`'ıdır; bu kart başka Fixed sütunu eklemez.
+     - T7 (b) ise bu kart ev satırına `fixed_minutes bigint` ekler ve 00164 kendi CHECK'ini getirir: `…_fixed_iff_applies` (sürüm `2` ∧
+       `home` ⇒ (`fixed_minutes IS NOT NULL` ⇔ `overtime_applies`); T10 (b)'de sürüm `2` ∧ `home` ⇒ `fixed_minutes IS NOT NULL`). 00163'ün
+       CHECK'leri değişmez; uygulanmış migration düzenlenmez.
+   - **Ziyaretçi satırının uygunluğu** (T10, M17-38): T10 (a) ise ziyaretçi `overtime_applies` taşır (`true`/`false`), çünkü ziyaretçi
+     Overtime'ı GC-03'ün kapısına bakar. T10 (b) ise canlı okunur.
+   - **CHECK'ler, adlarıyla** (M17-38'in CHECK'lerine eklenir):
+     - `…_version_known`: `figures_version IN (1, 2)` (NULL dahil).
+     - `…_planned_from_v2`: `figures_version = 2` ⇔ `planned_minutes IS NOT NULL`. NULL ve `1` satırında `planned_minutes` NULL'dur, yani
+       *"applies NULL ⇒ Fixed ve Planned NULL"* sürümle zorlanır.
+     - `…_visitor_has_no_fixed`: `NOT home` ⇒ Fixed sütunu (T7'ye göre `owed_minutes` ya da `fixed_minutes`) NULL.
+     - `…_planned_range`: `planned_minutes >= 0`.
+   - **Freezer'ın Planned'i** kilidin işleminin `q`'suyla, seçim 3'ün yeni `shifts.PlannedMinutes`'ından gelir. `grid` `shifts`'i zaten
+     import eder (`service.go:22`); döngü yoktur (ölçüldü).
+   - Kilitten sonraki plan değişikliği Planned'i ve Difference'ı oynatmaz. Bu, ADR 0053 §2.2'nin *"plan kredi vermediği için rakam
+     değişmez"* cümlesinin Faz E karşılığıdır.
+   - **§6:**
+     - Sütun düzeyi `GRANT INSERT (…)` ve `GRANT SELECT (…)`.
+     - Matrisler: `internal/db/m11schema_test.go:494` ve `internal/db/privcatalog_test.go:568-569`; `privCatalogAllowed` bilinçli.
+     - Down testi `lockForDowns` ile.
+   - **Down:** M17-38'in iki koruması gibi: superuser ya da BYPASSRLS değilse 42501; `figures_version = 2` bir satır varsa 55000, kalıcı
+     olarak. `deploy/README.md`'deki M17-38 notu sürüm `2` için de geçerlidir: ilk sürüm `2` görüntüsünden sonra geri dönüş ileri bir
+     migration ya da sütunları bırakan bir kod geri alımıdır, Down değildir.
+7. **İpuçları, kaynağın tanımıyla.** Kopyalar öneridir, `tappa-brand` okunarak kesinleşir.
+   - Fixed Hours, işletmenin `holiday_credit` ayarına göre:
+     - açıkken: *"Weekly contract, less approved leave and paid public holidays. Home unit only."*;
+     - kapalıyken: *"Weekly contract, less approved leave. Home unit only."*
+     - Ayar okuyucunun kredi çağrısından gelir (M17-38 seçim 7), ikinci bir okuma yazılmaz.
+   - Overtime: *"Weekly, before netting: this unit's hours less Fixed Hours, and every hour a visitor works here. The month is netted on the Overtime page."*
+   - T12 (a) seçilirse Shifts'in Fixed ipucu ayrı anlamını söyler (seçim 8).
+8. **Shifts** (**T12**).
+   - (a) seçilirse Shifts'in hesabı değişmez; yalnız Fixed ve Overtime başlıklarına ipucu eklenir: *"Planned against the weekly contract,
+     less paid leave in the plan, home unit first."* Work Hours'un Fixed'i ile farkı ipucunda söylenir.
+   - (b) ya da (c) seçilirse `shiftplan.Allocate`'in bütçe girdisi değişir. O değişiklik M17-16/M17-23'ün ölçülmüş davranışını oynatır ve
+     ayrı commit'tir.
+9. **XLSX** (**T15**).
+   - Sütunlar M17-36'nın `workHoursSheet`'ine eklenir.
+   - Dosyanın kilitli/geç kayıt bölümleri aynı kuralla çalışır: *"After the lock"* satırları canlı rakamla, kilitli toplama girmeden.
+   - Sütun testleri `internal/handler/workhoursexport_test.go` `TestWorkHoursSheet_TheLayout`'ta genişler; XLSX'in bayt sabiti yoktur
+     (ölçüldü, 2026-12-22).
+10. **Plan maliyeti.** Grid isteği haftanın kişileri için M17-38'in okuyucusunu bir kez çağırır; kişi başına sorgu yoktur. Tohumda bir
+    birimin haftası ölçülür ve karta yazılır (M17-37'nin `ParityCutoffs` ölçümü emsal).
+
+**Kapsam.** Dört sütun ve footer'ları; sütun menüsü ve tercihi; görüntünün `planned_minutes`'ı (ve T7 (b)'de `fixed_minutes`'ı),
+`figures_version` `2` ve freezer'ın yazması; `shifts.PlannedMinutes`; ADR 0053'ün Faz E notuna `planned_minutes` ve sürüm `2`; XLSX'in sütunları (T15'e göre); Shifts ipuçları (T12'ye göre).
+
+**Dokunulan dosyalar ve tablolar.**
+- `internal/domain/workhours/grid/` (`service.go` Grid, `figures.go` Freeze, `export.go`), `internal/domain/workhours/` (satır türü).
+- `internal/handler/workhours*.go`, `web/templates/pages/workhours.templ` (+ `workhoursview.go`).
+- `internal/domain/shifts/grid.go` (ya da yeni bir `shifts` dosyası): `PlannedMinutes` ve `Grid`'in ona geçişi.
+- `docs/adr/0053-calisilan-saat-kilidi-ve-parity-yayini.md` (M17-38'in Faz E notuna ikinci sürüm).
+- `db/migrations/00164_*` (aday; M17-38'in 00163'ünden sonra; Down koruması), `db/queries/worklock.sql`.
+- `internal/db/m11schema_test.go`, `internal/db/privcatalog_test.go`.
+- `deploy/README.md` (M17-38'in geri dönüş notuna sürüm `2`). T12 (a)'da `web/templates/pages/shifts.templ` yalnız ipucu.
+- Ledger'a, parity'ye ve tap yoluna dokunulmaz.
+
+**Kabul kriterleri.**
+1. GC-01…04 DB'li testlerle: ev satırı +120 / −480; ziyaretçi +600, Fixed *"—"*; hourly, daily, kontratsız ve part-time *"—"*; bir kredi
+   günüyle Fixed 2400, Difference +120, plansız *"—"*.
+2. Q92 (a) ve tatil vakası: punch'lı izin günü Fixed'i düşürmez; tatil ayarı açıkken düşürür (M17-38'in vakalarını grid üstünden bir
+   kez daha).
+3. Tek yol taraması:
+   - grid, handler ve şablon kontrat/kredi aritmetiğini çağırmaz; Fixed yalnız M17-38'in okuyucusundan gelir;
+   - `internal/domain/workhours/grid` ve Work Hours handler'ları `shiftplan.PlannedDays`/`Summarize`'ı çağırmaz; Planned yalnız
+     `shifts.PlannedMinutes`'tan gelir;
+   - `shifts.Grid`'in kendisi de onu çağırır (pozitif kontrol).
+4. Footer: boş değerler toplanmaz; hepsi boşsa *"—"*; işaret korunur; sınırlı satır katılmaz.
+5. Sütun menüsü:
+   - saklanmamış tercih hepsini gösterir;
+   - saklanan tercih gizler ve geri getirir;
+   - bilinmeyen ad yok sayılır;
+   - menü yalnız `all` kipinde çizilir;
+   - şubenin sütun seti T16'nın cevabıdır.
+6. Görüntü:
+   - yeni kilit `figures_version = 2` ve `planned_minutes`'ı (T7 (b)'de `fixed_minutes`'ı) yazar;
+   - her adlı CHECK bir ret vakasıyla ölçülür;
+   - `figures_version` NULL ve `1` satırları kendi hücrelerinde *"Not computed when the week was locked"* der, sıfır ya da canlı rakam değil;
+   - ziyaretçinin uygunluğu T10'a göre okunur;
+   - Down, `2` satırı varken 55000 ile reddeder;
+   - kilitten sonra plan ya da kontrat değişikliği kilitli rakamları oynatmaz (T7 (a)'da kontrat dahil).
+7. T13, T14, T15 ve T12'nin cevapları vakalarla.
+8. Erişilebilirlik: menü düğmesinin `aria-label`'ı *"Choose columns"*; işaretli değerlerin eksisi metindir.
+9. `make gen`, `make css`, gofmt/vet/staticcheck (`GOTOOLCHAIN=go1.26.12`), redline. Büyük testler CI'da bir kez.
+
+**D testleri.** GC-01…04.
+
+**Tuzaklar.**
+- Kaynağın grid'i krediyi istemcide, aylık hesaptan ayrı yapıyordu ve iki rakam ayrışıyordu (HR-REF §4.7/10, PAGES §B.12). Burada
+  Fixed'in tek yazarı M17-38'in okuyucusudur.
+- Kaynağın grid'i punch'lı izin gününü de kredilendirir (HR-REF §4.3.7). Tappa'da Q92 (a) geçer.
+- Shifts'in Fixed'i ile Work Hours'un Fixed'i aynı adı taşır ama farklı soruyu cevaplar (Faz C devir notu). İpucu olmadan kullanıcı
+  ikisini karşılaştırır.
+- Ziyaretçi satırında Fixed *"—"*dir, 0 değil: 0 bir kontrat iddiası olurdu.
+
+**Kapsam dışı.**
+- Overtime sayfası, ay neti, uyarı paneli (M17-40).
+- Ücret sütunları (Ç6; kaynağın beş ücret sütunu).
+- Work Hours'un mobil yerleşimi: M17-34'ün kuralı aynen; yeni sütunlar dar ekranda yatay kayar.
+- `/v1` (Faz F).
+
+**Bedeller (adlandırılmış).**
+- Grid'in birim satırları netlemez. Haftalık işaretli değer ile ayın neti farklı rakamlardır (kaynağın kendi kuralı, HR-REF §4.4.3 notu).
+- T12 (a) seçilirse aynı adlı iki sütun iki anlam taşır; ipucu onları adlandırır.
+
+**Açık sorular (taslak — koordinatöre, kullanıcıya).**
+- **T12 — İki "Fixed" (Faz C devir notu).**
+  - Shifts'in Fixed'i planlama bütçesidir: yalnız ücretli tipler (annual, sick, maternity) düşer, planlı ve bekleyen izin de sayılır, pay
+    önce ev birimine.
+  - Work Hours'un Fixed'i yükümlülüktür: onaylı izin, `unpaid` dahil, tatil Q89.
+  - (a) Farkı koru; iki sütunun ipucu kendi anlamını söylesin (**öneri**: biri plan, biri sonuç; kaynak ikisini ayrı tanımlıyor ve M17-16
+    ölçülmüş davranışı korunur).
+  - (b) İkisi Work Hours'un kuralına insin: Shifts bütçesi yalnız onaylı izinle ve `unpaid`'le düşer; planlı ve bekleyen izin artık
+    planlamayı rahatlatmaz.
+  - (c) İkisi Shifts'in kuralına insin: Work Hours'ta `unpaid` krediyi kaybeder. OT-07 ve HR-REF §4.7/11 ile çelişir.
+- **T13 — Motorun tam puanlamadığı haftada (bitmemiş hafta, kısmi istihdam) grid ne gösterir?**
+  - (a) Kaynağın kuralı: işaretli, birim başına ham değer her zaman; hücrede *"week not over"* / *"started or left mid-week"* işareti (ipucu) (**öneri**: grid
+    çalışma görünümüdür, netlemez; doğru rakam Overtime sayfasınındır).
+  - (b) Motorun durumu değerin yerine geçer: bitmemiş haftada Overtime *"week not over"*, kısmi haftada ev satırının negatifi 0'a kırpılır.
+    Birim satırlarının toplamı o zaman `toplam − Fixed`'i tutmaz.
+- **T14 — Sınırlı ziyaretçinin (ev birimi izleyicinin görünümü dışında) Overtime'ı.**
+  - (a) *"—"*: kontrat ve uygunluk okunmaz. Bugünkü kural budur: Shifts'te `TestGridDB_ALimitedVisitorCarriesNoLabelAndNoContract` (`internal/domain/shifts/grid_db_test.go`), Work Hours'ta M17-34 seçim 11 aynı kuralı izler (**öneri**: Q99
+    (b)'nin en dar görünümü; bedel: şube o ziyaretçinin fazla mesaisini görmez, merkez görür).
+  - (b) Uygunsa kapsamlı dakika, değilse *"—"*. Şubeye bir bit sızar: kişi aylık ve tam zamanlıdır.
+  - (c) Uygunluğa bakmadan kapsamlı dakika. Saatlik bir kişi için yanlış bir fazla mesai rakamı çizer.
+- **T15 — XLSX Fixed/Overtime taşır mı?** Kaynağın dosyası (PAGES §B.7) taşımaz: imza için bir kadro listesidir.
+  - (a) Week kipindeki dosya Total'dan sonra Fixed Hours ve Overtime'ı taşır; Custom aralık taşımaz, çünkü serbest aralık haftalık değildir
+    (B.7'nin kendi gerekçesi) (**öneri**).
+  - (b) Week kipinde dosya kullanıcının sütun tercihini izler (Planned/Difference dahil).
+  - (c) Taşımaz; dosya kaynağın kadrosu kalır, devir notu *"alınmadı"* diye kapanır.
+- **T16 — Şube görünümünün sütunları.**
+  - (a) Kaynağın PAGES §B.13'ü: Total, Fixed, Overtime sabit, menü yok; Planned/Difference yok (**öneri**: fazla mesai şubenin işi; Overtime
+    sayfası da şubeye açık).
+  - (b) Merkezle aynı, menü dahil.
+  - (c) Shifts'teki gibi (M17-16, PAGES §A.10): şubede Fixed/Overtime yok.
+  - Not: (a) seçilirse şube Work Hours'ta Fixed görür, Shifts'te görmez. Kaynak da böyle; adlandırılmış sapma değil, kaynağın ayrımı.
+
 > **Devir notu (2026-12-21, Faz C planından) — M17-38, M17-39, M17-45.**
 > - **M17-38:** haftalık yükümlülüğün izin kesintisi tek modelin **onaylı** kayıtlarındandır. Bekleyen ve planlı kayıt hiçbir şey kredi
 >   etmez (Ç4; HR-REF §3.4/9).
