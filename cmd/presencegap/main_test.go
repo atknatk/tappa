@@ -3,9 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 )
@@ -51,6 +55,41 @@ func TestRun_RefusesBeforeConnecting(t *testing.T) {
 			}
 			if strings.Contains(errOut.String(), "kebab-factory") || strings.Contains(errOut.String(), id[:8]) {
 				t.Errorf("stderr %q echoes an argument", errOut.String())
+			}
+		})
+	}
+}
+
+// TestFailureLine_PrintsTheClassOnly: a business's failure line is its position and a closed class. The wrapped text
+// -- here a server message quoting an id and a value, the shape a Postgres error can take -- never reaches stderr,
+// whichever class the error falls in.
+func TestFailureLine_PrintsTheClassOnly(t *testing.T) {
+	const leak = "10000000-0000-4000-8000-0000000000aa"
+	server := &pgconn.PgError{Code: "XX000", Message: "unexpected value for " + leak, Detail: "Key (id)=(" + leak + ")"}
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"no business", errNoBusiness, "no_business"},
+		{"the zone's read, wrapping a server error", fmt.Errorf("%w: %w", errZoneUnread, server), "zone_unread"},
+		{"a zone that does not load", errZoneUnloadable, "zone_unloadable"},
+		{"read-only refused, wrapping a server error", fmt.Errorf("%w: %w", errReadOnlyRefused, server), "read_only_refused"},
+		{"not read-only", errNotReadOnly, "not_read_only"},
+		{"cancelled", fmt.Errorf("measure: %w", context.Canceled), "cancelled"},
+		{"out of time", fmt.Errorf("measure: %w", context.DeadlineExceeded), "cancelled"},
+		{"a read-only switch cut short", fmt.Errorf("%w: %w", errReadOnlyRefused, context.Canceled), "cancelled"},
+		{"a bare server error", fmt.Errorf("presence gap: the last open check-in: %w", server), "measurement_failed"},
+		{"an engine error", errors.New("presence gap: instant 3 of 24: {Inside:1}; an only-count is larger than its set " + leak), "measurement_failed"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := failureLine(2, 3, tc.err)
+			if want := "presencegap: business 2 of 3: not measured (class " + tc.want + ")"; got != want {
+				t.Errorf("failureLine = %q; want %q", got, want)
+			}
+			if strings.Contains(got, leak) || strings.Contains(got, "Key (id)") || strings.Contains(got, "unexpected value") {
+				t.Errorf("failureLine = %q carries the wrapped text", got)
 			}
 		})
 	}

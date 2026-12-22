@@ -103,7 +103,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	for i, id := range ids {
 		tally, err := measure(ctx, data, id, end, *hours)
 		if err != nil {
-			fmt.Fprintf(stderr, "presencegap: business %d of %d: %v\n", i+1, len(ids), err)
+			fmt.Fprintln(stderr, failureLine(i+1, len(ids), err))
 			failed++
 			continue
 		}
@@ -139,8 +139,48 @@ func businesses(args []string) ([]uuid.UUID, error) {
 	return ids, nil
 }
 
-// errNotReadOnly: the transaction did not become read-only, so nothing is measured in it.
-var errNotReadOnly = errors.New("the transaction is not read-only; nothing was measured")
+// A business's failure is printed as its position and one of these closed classes, never as the error's text: a
+// measurement error can wrap a database or engine error whose text this command has not measured (a server message
+// can quote what it read), so the text stays inside the process -- the way a gate refusal is logged by its bare class.
+var (
+	errNoBusiness      = errors.New("no such business (or not readable in its own context)")
+	errZoneUnread      = errors.New("the business's zone could not be read")
+	errZoneUnloadable  = errors.New("the business's zone does not load")
+	errReadOnlyRefused = errors.New("the transaction could not be made read-only; nothing was measured")
+	// errNotReadOnly: the transaction did not become read-only, so nothing is measured in it.
+	errNotReadOnly = errors.New("the transaction is not read-only; nothing was measured")
+)
+
+// failureClass is a business failure's printed class, a closed word: one per sentinel of this command, "cancelled",
+// or "measurement_failed". It is not the sentinel's own sentence, so the line differs from err's text in every case
+// and a %v put back into run shows (TestRun_AFailedBusinessPrintsItsClass). No branch returns err's text.
+func failureClass(err error) string {
+	// Cancellation first: a step cut short by it (the read-only switch, say) wraps its sentinel around the
+	// context's error, and "cancelled" is the truer class.
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return "cancelled"
+	}
+	for _, c := range []struct {
+		err  error
+		word string
+	}{
+		{errNoBusiness, "no_business"},
+		{errZoneUnread, "zone_unread"},
+		{errZoneUnloadable, "zone_unloadable"},
+		{errReadOnlyRefused, "read_only_refused"},
+		{errNotReadOnly, "not_read_only"},
+	} {
+		if errors.Is(err, c.err) {
+			return c.word
+		}
+	}
+	return "measurement_failed"
+}
+
+// failureLine is the stderr line for business i of n.
+func failureLine(i, n int, err error) string {
+	return fmt.Sprintf("presencegap: business %d of %d: not measured (class %s)", i, n, failureClass(err))
+}
 
 // measure is one business's tally, in one READ ONLY transaction under its tenant context.
 func measure(ctx context.Context, data *db.DB, tenantID uuid.UUID, end time.Time, hours int) (ledger.PresenceGapTally, error) {
@@ -151,14 +191,14 @@ func measure(ctx context.Context, data *db.DB, tenantID uuid.UUID, end time.Time
 		}
 		clock, err := store.New(tx).GetTenantClock(ctx, tenantID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return errors.New("no such business (or not readable in its own context)")
+			return errNoBusiness
 		}
 		if err != nil {
-			return fmt.Errorf("the business's zone: %w", err)
+			return fmt.Errorf("%w: %w", errZoneUnread, err)
 		}
 		zone, err := time.LoadLocation(clock.Timezone)
 		if err != nil {
-			return errors.New("the business's zone does not load")
+			return errZoneUnloadable
 		}
 		tally, err = ledger.MeasurePresenceGap(ctx, tx, tenantID, zone, end, hours)
 		return err
@@ -172,11 +212,11 @@ func measure(ctx context.Context, data *db.DB, tenantID uuid.UUID, end time.Time
 // after it (TestReadOnly_RefusesAWrite measures a write refused with 25006).
 func readOnly(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
-		return fmt.Errorf("make the transaction read-only: %w", err)
+		return fmt.Errorf("%w: %w", errReadOnlyRefused, err)
 	}
 	var ro string
 	if err := tx.QueryRow(ctx, "SHOW transaction_read_only").Scan(&ro); err != nil {
-		return fmt.Errorf("read the transaction's mode: %w", err)
+		return fmt.Errorf("%w: %w", errReadOnlyRefused, err)
 	}
 	if ro != "on" {
 		return errNotReadOnly

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,7 +102,36 @@ func TestMeasure_PrintsCountsOnly(t *testing.T) {
 // TestMeasure_AnUnknownBusinessIsRefused: a business the context cannot read is an error, not a zero tally.
 func TestMeasure_AnUnknownBusinessIsRefused(t *testing.T) {
 	data := appDB(t)
-	if _, err := measure(context.Background(), data, uuid.New(), time.Now().UTC(), 1); err == nil {
-		t.Error("measure of an unknown business returned no error; a zero tally would read as no gap")
+	_, err := measure(context.Background(), data, uuid.New(), time.Now().UTC(), 1)
+	if err == nil {
+		t.Fatal("measure of an unknown business returned no error; a zero tally would read as no gap")
+	}
+	if !errors.Is(err, errNoBusiness) {
+		t.Errorf("measure of an unknown business = %v; want errNoBusiness", err)
+	}
+	if got := failureClass(err); got != "no_business" {
+		t.Errorf("its printed class is %q; want no_business", got)
+	}
+}
+
+// TestRun_AFailedBusinessPrintsItsClass: run's own stderr line for a business that fails is failureLine's -- the
+// position and the class, nothing else -- and the measured business beside it still prints its counts. It pins the
+// line run writes, not only the helper (a %v put back into run would turn this red).
+func TestRun_AFailedBusinessPrintsItsClass(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL is required (real Postgres)")
+	}
+	t.Setenv("TAPPA_ENV", "dev")
+	unknown := uuid.New()
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"-hours", "1", kebabFactory.String(), unknown.String()}, &out, &errOut); code != 1 {
+		t.Errorf("exit %d; want 1 (one business failed)", code)
+	}
+	if want := failureLine(2, 2, errNoBusiness) + "\n"; errOut.String() != want {
+		t.Errorf("stderr %q; want exactly %q", errOut.String(), want)
+	}
+	if !strings.HasPrefix(out.String(), "business 1 of 2: 1 hourly instants: ") || uuidText.MatchString(out.String()) {
+		t.Errorf("stdout %q; want the first business's counts and no id", out.String())
 	}
 }
