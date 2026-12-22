@@ -1158,5 +1158,5 @@ kapalıyken bütün Faz C aynen kalır. Soru dört girişte (`Offer`, `Open`, `S
   yola ayırır. İki değişiklik dosyanın ayrı yerlerindedir; birleşmede bu dal M17-31'in üstüne yeniden taban alır (kart *Liste düzeltmesi*
   7) ve haftanın kümesi (`claimWeeks`, çapanın okuma anındaki iş günü) parity yolunda da aynıdır.
 
-Q101–Q108 cevaplandı (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle; önerilerin hepsi). Birleşme kapısı yalnız Q64'tür;
-hiçbir işletmenin anahtarı Q64'ten önce açılmaz (M17-37).
+Q101–Q108 cevaplandı (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle; önerilerin hepsi). Q64 (a) cevaplandı (koordinatör, 2026-12-22, ortak dal için; kullanıcı teyidi bekleniyor — teyit gelmeden üretime çıkmaz); hiçbir işletmenin
+anahtarı Q64'ün kullanıcı teyidinden önce açılmaz (M17-37'nin `main` kapısı).
