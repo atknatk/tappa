@@ -248,6 +248,12 @@ func (a *AdminAuth) employeeCardPage(w http.ResponseWriter, r *http.Request) {
 	}
 	// M17-25: the annual leave section, after the card's own read (a person of the view).
 	v.Annual = a.cardAnnual(r, c)
+	// M17-36: the work days, in the card's view (Q99 (b)'s mask is the domain's).
+	var drawn bool
+	if v.WorkHours, drawn = a.cardWorkHours(r, c, view); !drawn {
+		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
+		return
+	}
 	for _, act := range c.Activity {
 		v.Activity = append(v.Activity, pages.CardActivityRow{When: act.At.In(c.Zone).Format("2 Jan 2006 15:04"), Text: activityText(act)})
 	}

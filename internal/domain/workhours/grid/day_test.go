@@ -230,7 +230,7 @@ func TestSuggestions_AreMeasuredFromTheWorkDaysStart(t *testing.T) {
 	out := func(at time.Time, venue uuid.UUID, partner bool) workhours.DayRow {
 		return workhours.DayRow{Out: &workhours.DayPunch{At: at, VenueID: venue, Partner: partner, Direction: parity.Out}}
 	}
-	day := workhours.Day{Start: start, Window: true,
+	day := workhours.Day{Start: start, End: start.AddDate(0, 0, 1), Window: true,
 		Rows:   []workhours.DayRow{out(time.Date(2026, 11, 9, 17, 5, 0, 0, ewZone), ewB, false)},
 		Shifts: []workhours.DayShift{slice(time.Date(2026, 11, 9, 9, 0, 0, 0, ewZone), time.Date(2026, 11, 9, 17, 0, 0, 0, ewZone))}}
 	got := suggestions(day, ewA, ewNames)
@@ -238,7 +238,7 @@ func TestSuggestions_AreMeasuredFromTheWorkDaysStart(t *testing.T) {
 		t.Errorf("suggestions %+v, want 09:00 at B for row 0", got)
 	}
 
-	night := workhours.Day{Start: start, Window: true,
+	night := workhours.Day{Start: start, End: start.AddDate(0, 0, 1), Window: true,
 		Rows:   []workhours.DayRow{out(time.Date(2026, 11, 10, 2, 30, 0, 0, ewZone), ewA, false)},
 		Shifts: []workhours.DayShift{slice(time.Date(2026, 11, 9, 18, 0, 0, 0, ewZone), time.Date(2026, 11, 10, 2, 0, 0, 0, ewZone))}}
 	if got := suggestions(night, ewA, ewNames); len(got) != 1 || !got[0].At.Equal(time.Date(2026, 11, 9, 18, 0, 0, 0, ewZone)) {
@@ -249,7 +249,7 @@ func TestSuggestions_AreMeasuredFromTheWorkDaysStart(t *testing.T) {
 	// 22:00 -> 04:00 by the wall (planned instants through wallAt), the check-out 03:30 CET -- 1410 elapsed minutes
 	// after H(D), the wall clock's 22h30 being an hour short. The suggestion is the slice's start, 22:00 CEST.
 	dst := workweek.DateIn(time.Date(2026, 10, 24, 12, 0, 0, 0, ewZone), ewZone)
-	dstNight := workhours.Day{Start: time.Date(2026, 10, 24, 5, 0, 0, 0, ewZone), Window: true,
+	dstNight := workhours.Day{Start: time.Date(2026, 10, 24, 5, 0, 0, 0, ewZone), End: time.Date(2026, 10, 25, 5, 0, 0, 0, ewZone), Window: true,
 		Rows:   []workhours.DayRow{out(time.Date(2026, 10, 25, 3, 30, 0, 0, ewZone), ewA, false)},
 		Shifts: []workhours.DayShift{slice(wallAt(dst, 22*60, ewZone), wallAt(dst.AddDays(1), 4*60, ewZone))}}
 	if m := workhours.MinutesFrom(dstNight.Start, dstNight.Rows[0].Out.At); m != 1410 {
@@ -264,14 +264,14 @@ func TestSuggestions_AreMeasuredFromTheWorkDaysStart(t *testing.T) {
 	// slice had ended by the check-out and wins (SuggestCheckIns' step 2). Measured by the wall clock, the two ends
 	// read 60 minutes early (1380, 1350): both ended, the nearer end -- the 04:00 slice -- would win (step 3). The
 	// suggestion's time is 22:00 either way, so the pick is read as the shift index.
-	twoEnds := workhours.Day{Start: dstNight.Start, Window: true,
+	twoEnds := workhours.Day{Start: dstNight.Start, End: dstNight.End, Window: true,
 		Rows: []workhours.DayRow{out(time.Date(2026, 10, 25, 3, 45, 0, 0, ewZone), ewA, false)},
 		Shifts: []workhours.DayShift{
 			slice(wallAt(dst, 22*60, ewZone), wallAt(dst.AddDays(1), 4*60, ewZone)),
 			slice(wallAt(dst, 22*60, ewZone), wallAt(dst.AddDays(1), 3*60+30, ewZone)),
 		}}
 	orphans, shifts := suggestionInputs(twoEnds, ewA, ewNames)
-	if picked := workhours.SuggestCheckIns(orphans, shifts); len(picked) != 1 || picked[0].Shift != 1 {
+	if picked := workhours.SuggestCheckIns(orphans, shifts, workhours.MinutesFrom(twoEnds.Start, twoEnds.End)); len(picked) != 1 || picked[0].Shift != 1 {
 		t.Errorf("DST night with two ends: picked %+v from %+v, want the 03:30 slice (index 1)", picked, shifts)
 	}
 
@@ -297,7 +297,7 @@ func TestSuggestions_NeverAtAPartnerVenue(t *testing.T) {
 	shift := []workhours.DayShift{{From: time.Date(2026, 11, 9, 9, 0, 0, 0, ewZone), Until: time.Date(2026, 11, 9, 17, 0, 0, 0, ewZone)}}
 	at := time.Date(2026, 11, 9, 17, 5, 0, 0, ewZone)
 
-	peerOut := workhours.Day{Start: start, Window: true, Shifts: shift,
+	peerOut := workhours.Day{Start: start, End: start.AddDate(0, 0, 1), Window: true, Shifts: shift,
 		Rows: []workhours.DayRow{{Out: &workhours.DayPunch{At: at, VenueID: partner, Partner: true, Direction: parity.Out}}}}
 	if got := suggestions(peerOut, ewA, ewNames); len(got) != 0 {
 		t.Errorf("a partner check-out with the own scope venue A suggested %+v, want none", got)
@@ -318,12 +318,12 @@ func TestSuggestions_NeverAtAPartnerVenue(t *testing.T) {
 	if listed.scopedTo != "Partner Kitchen" || listed.scopeVenue != uuid.Nil {
 		t.Errorf("elsewhere scoped to the partner: scoped to %q, scope venue %v; want the partner's name and no scope venue", listed.scopedTo, listed.scopeVenue)
 	}
-	d := workhours.Day{Start: start, Window: true, Shifts: shift, Rows: []workhours.DayRow{{Out: &listed.punches[0]}}}
+	d := workhours.Day{Start: start, End: start.AddDate(0, 0, 1), Window: true, Shifts: shift, Rows: []workhours.DayRow{{Out: &listed.punches[0]}}}
 	if got := suggestions(d, listed.scopeVenue, wr.venueName); len(got) != 0 {
 		t.Errorf("the partner-scoped elsewhere list suggested %+v, want none", got)
 	}
 
-	noVenue := workhours.Day{Start: start, Window: true, Shifts: shift,
+	noVenue := workhours.Day{Start: start, End: start.AddDate(0, 0, 1), Window: true, Shifts: shift,
 		Rows: []workhours.DayRow{{Out: &workhours.DayPunch{At: at, Direction: parity.Out}}}}
 	if got := suggestions(noVenue, partner, ewNames); len(got) != 0 {
 		t.Errorf("a check-out with no venue fell back to the partner venue: %+v", got)
@@ -367,5 +367,32 @@ func TestDayPunches_TheListIsTheWindowsTwoCutoffs(t *testing.T) {
 	}
 	if _, end, _, ok := window(ewMonday, ewZone, cut); !ok || !end.Equal(time.Date(2026, 11, 10, 3, 0, 0, 0, ewZone)) {
 		t.Errorf("PREMISE: the window ends at %v, want Tuesday 03:00", end)
+	}
+}
+
+// TestSuggestions_StayInsideTheWorkDaysWindow (M17-30's review): the window the reader passes is [Start, End) measured
+// from H(D). A 04:00-12:00 slice on a 05:00 day suggests nothing for an 11:00 check-out; when D+1 starts at 03:00
+// (End moves an earlier wall clock) a 03:30 slice is D+1's and suggests nothing, while one at 02:30 is D's.
+func TestSuggestions_StayInsideTheWorkDaysWindow(t *testing.T) {
+	start := time.Date(2026, 11, 9, 5, 0, 0, 0, ewZone)
+	slice := func(from, until time.Time) workhours.DayShift { return workhours.DayShift{From: from, Until: until} }
+	out := func(at time.Time) []workhours.DayRow {
+		return []workhours.DayRow{{Out: &workhours.DayPunch{At: at, VenueID: ewA, Direction: parity.Out}}}
+	}
+	early := workhours.Day{Start: start, End: start.AddDate(0, 0, 1), Window: true,
+		Rows:   out(time.Date(2026, 11, 9, 11, 0, 0, 0, ewZone)),
+		Shifts: []workhours.DayShift{slice(time.Date(2026, 11, 9, 4, 0, 0, 0, ewZone), time.Date(2026, 11, 9, 12, 0, 0, 0, ewZone))}}
+	if got := suggestions(early, ewA, ewNames); len(got) != 0 {
+		t.Errorf("a slice before the day start was suggested: %+v", got)
+	}
+	short := workhours.Day{Start: start, End: time.Date(2026, 11, 10, 3, 0, 0, 0, ewZone), Window: true,
+		Rows:   out(time.Date(2026, 11, 10, 4, 30, 0, 0, ewZone)),
+		Shifts: []workhours.DayShift{slice(time.Date(2026, 11, 10, 3, 30, 0, 0, ewZone), time.Date(2026, 11, 10, 4, 0, 0, 0, ewZone))}}
+	if got := suggestions(short, ewA, ewNames); len(got) != 0 {
+		t.Errorf("a slice after the window's end (D+1 starts at 03:00) was suggested: %+v", got)
+	}
+	short.Shifts = []workhours.DayShift{slice(time.Date(2026, 11, 10, 2, 30, 0, 0, ewZone), time.Date(2026, 11, 10, 4, 0, 0, 0, ewZone))}
+	if got := suggestions(short, ewA, ewNames); len(got) != 1 || !got[0].At.Equal(time.Date(2026, 11, 10, 2, 30, 0, 0, ewZone)) {
+		t.Errorf("a 02:30 slice inside the shortened window: %+v", got)
 	}
 }

@@ -53,6 +53,9 @@ var suggestCheckIns = workhours.SuggestCheckIns
 
 // Day reads one person's work day for the modal (the file's comment).
 func (s *Service) Day(ctx context.Context, q workhours.DayQuery) (workhours.Day, error) {
+	if q.Mode == workhours.DayPerson {
+		return s.PersonDay(ctx, q)
+	}
 	if q.TenantID == uuid.Nil || q.Unit.LocationID == uuid.Nil || q.EmployeeID == uuid.Nil || !q.Day.Valid() ||
 		(q.Mode != workhours.DayUnit && q.Mode != workhours.DayElsewhere) || !q.View.Shows(q.Unit.LocationID) {
 		return workhours.Day{}, ErrInvalid
@@ -68,7 +71,7 @@ func (s *Service) Day(ctx context.Context, q workhours.DayQuery) (workhours.Day,
 }
 
 func (s *Service) day(ctx context.Context, tx pgx.Tx, q workhours.DayQuery) (workhours.Day, error) {
-	wr, err := s.readWeek(ctx, tx, q.GridQuery, q.EmployeeID)
+	wr, err := s.readWeek(ctx, tx, q.GridQuery, q.EmployeeID, nil)
 	if err != nil {
 		return workhours.Day{}, err
 	}
@@ -372,7 +375,7 @@ func wallAt(d workweek.Date, m int, zone *time.Location) time.Time {
 func suggestions(d workhours.Day, scopeVenue uuid.UUID, own map[uuid.UUID]string) []workhours.DaySuggestion {
 	orphans, shifts := suggestionInputs(d, scopeVenue, own)
 	var out []workhours.DaySuggestion
-	for _, g := range suggestCheckIns(orphans, shifts) {
+	for _, g := range suggestCheckIns(orphans, shifts, workhours.MinutesFrom(d.Start, d.End)) {
 		out = append(out, workhours.DaySuggestion{Row: g.Pair, At: d.Start.Add(time.Duration(g.Start) * time.Minute), VenueID: g.Area})
 	}
 	return out

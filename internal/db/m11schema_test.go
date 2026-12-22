@@ -1849,6 +1849,10 @@ var employeeLocationNonReaders = map[string]string{
 	// transactions row), never the employee's; employees is read for id and department_id, so a
 	// person with no home venue is filed the same (at the anchor's venue).
 	"InsertManualTransactionAtAnchor": "a.location_id, the claim's anchor's venue; employees is read for id and department_id",
+	// M17-30: the day modal's manual record -- its venue is the PARAMETER, resolved as l.id inside the tenant and
+	// active, never the employee's; employees is read for id and department_id, so a person with no home venue is
+	// filed the same (at the chosen venue).
+	"InsertManualTransactionAtVenue": "l.id, the chosen venue (tenant and active); employees is read for id and department_id",
 	// M17-16: the shift log's children -- c.location_id is the log entry's venue (shift_log's own column, the scope
 	// predicate's subject); employees is joined for full_name alone.
 	"ListShiftLogChildren": "c.location_id, the shift log entry's venue; employees is joined for full_name",

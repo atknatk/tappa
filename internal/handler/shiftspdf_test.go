@@ -15,6 +15,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/pdf/fonts"
 	"github.com/atknatk/tappa/internal/pdf/pdftest"
 )
 
@@ -425,11 +426,11 @@ func TestShiftsPDF_TheFacesAreParsedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the embedded typefaces do not parse: %v", err)
 	}
-	if faces.words.Name() != "SpaceGrotesk-Regular" || faces.bold.Name() != "SpaceGrotesk-Bold" ||
-		faces.mono.Name() != "IBMPlexMono" || faces.monoBold.Name() != "IBMPlexMono-Bold" {
-		t.Errorf("the faces are %s, %s, %s, %s", faces.words.Name(), faces.bold.Name(), faces.mono.Name(), faces.monoBold.Name())
+	if faces.Words.Name() != "SpaceGrotesk-Regular" || faces.Bold.Name() != "SpaceGrotesk-Bold" ||
+		faces.Mono.Name() != "IBMPlexMono" || faces.MonoBold.Name() != "IBMPlexMono-Bold" {
+		t.Errorf("the faces are %s, %s, %s, %s", faces.Words.Name(), faces.Bold.Name(), faces.Mono.Name(), faces.MonoBold.Name())
 	}
-	if _, err := schedulePDF(scheduleFaces{}, gridWeek(), scheduleWithTotals); err == nil {
+	if _, err := schedulePDF(fonts.Faces{}, gridWeek(), scheduleWithTotals); err == nil {
 		t.Error("an export without loaded faces drew a file")
 	}
 }

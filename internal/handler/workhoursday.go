@@ -102,6 +102,8 @@ type workDayAsk struct {
 	unit  shifts.GridUnit
 	actor permission.Actor
 	zebra bool
+	// units are the scope's units (the gate's read): the manual dialog's venues come from them (M17-30 choice 3).
+	units []shifts.GridUnit
 }
 
 // workDayGate is the request's unit gate (the disclosure order's first two steps) over values (the query or the form).
@@ -129,6 +131,8 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 		mode = workhours.DayUnit
 	case "elsewhere":
 		mode = workhours.DayElsewhere
+	case "person":
+		return a.workDayPersonGate(w, r, values, day, cardView)
 	default:
 		a.renderProblem(w, r, http.StatusBadRequest, problemWorkHoursWeek)
 		return workDayAsk{}, false
@@ -157,8 +161,60 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 				Week: workweek.WeekOf(day), View: scope, CardView: cardView},
 			EmployeeID: employee, Day: day, Mode: mode,
 		},
-		unit: unit, actor: actor, zebra: values.Get("zebra") == "1",
+		unit: unit, actor: actor, zebra: values.Get("zebra") == "1", units: units,
 	}, true
+}
+
+// workDayPersonGate is the person mode's gate (M17-36 choice 9): no unit -- the card route's own, the card read in
+// the card's view: a person out of the view and one who does not exist are its one 404 (problemCardUnknown), answered
+// before the day, the leave or the void is asked anything. The modal exists only where the card draws its Work hours.
+func (a *AdminAuth) workDayPersonGate(w http.ResponseWriter, r *http.Request, values url.Values, day workweek.Date, view permission.View) (workDayAsk, bool) {
+	id := httpx.AdminOf(r)
+	if a.card == nil || !a.personWorkHoursOn(id.TenantID()) {
+		http.NotFound(w, r)
+		return workDayAsk{}, false
+	}
+	employee, err := uuid.Parse(strings.TrimSpace(values.Get("employee")))
+	if err != nil || employee == uuid.Nil {
+		a.renderProblem(w, r, http.StatusNotFound, problemCardUnknown)
+		return workDayAsk{}, false
+	}
+	c, err := a.card.Card(r.Context(), id.TenantID(), employee, view)
+	switch {
+	case err == nil:
+	case errors.Is(err, tenant.ErrUnknownEmployee):
+		a.renderProblem(w, r, http.StatusNotFound, problemCardUnknown)
+		return workDayAsk{}, false
+	default:
+		a.log.Error("panel: could not read the person card for its work day", "err", err)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		return workDayAsk{}, false
+	}
+	return workDayAsk{
+		q: workhours.DayQuery{
+			GridQuery:  workhours.GridQuery{TenantID: id.TenantID(), Week: workweek.WeekOf(day), View: view, CardView: view},
+			EmployeeID: c.ID, Day: day, Mode: workhours.DayPerson,
+		},
+		actor: reviewActor(id.Admin),
+	}, true
+}
+
+// workDayUnknown is the modal's one 404 after its gate: the card's in the person mode (its door is the card's), the
+// unit's otherwise.
+func workDayUnknown(ask workDayAsk) pages.ProblemView {
+	if ask.q.Mode == workhours.DayPerson {
+		return problemCardUnknown
+	}
+	return problemWorkHoursUnit
+}
+
+// workDayPersonURL is the card's View: the person mode's address (no unit).
+func workDayPersonURL(employee uuid.UUID, day workweek.Date) string {
+	q := url.Values{}
+	q.Set("employee", employee.String())
+	q.Set("day", day.String())
+	q.Set("mode", "person")
+	return workDayHref + "?" + q.Encode()
 }
 
 // workDayRead is the reader under the gate: a person outside the unit's week row set -- or a reader refusing a unit
@@ -175,7 +231,7 @@ func (a *AdminAuth) workDayRead(w http.ResponseWriter, r *http.Request, ask work
 		return d, true
 	case a.workHours.unknownPerson != nil && errors.Is(err, a.workHours.unknownPerson),
 		a.workHours.invalid != nil && errors.Is(err, a.workHours.invalid):
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 	default:
 		a.log.Error("panel: could not read the work day", "err", err)
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
@@ -217,11 +273,33 @@ func (a *AdminAuth) workDayAnswer(w http.ResponseWriter, r *http.Request, status
 		return
 	}
 	var row *pages.WorkHoursRow
+	var foot *pages.WorkHoursFooter
 	if withRow && d.Row.EmployeeID != uuid.Nil {
 		got := workHoursRowOf(d.Row, ask.zebra, ask.q.Week, workDayOpener(ask.unit.ID(), ask.q.Week))
 		row = &got
+		foot = a.workDayFoot(r.Context(), ask)
 	}
-	a.render(w, r, status, pages.WorkDayAnswer(v, row))
+	a.render(w, r, status, pages.WorkDayAnswer(v, row, foot))
+}
+
+// workDayFoot is the grid's footer read again after a write (N1): the page's own grid read (the gate's GridQuery) and
+// footer path, so the day totals refresh with the row. A failed or too-large read is logged and draws none -- the
+// footer stays as it was; the write's answer is still said.
+//
+// COST (N8): one full Grid read of the unit's week per write response (the day read is narrowed to the one person and
+// cannot give the footer). Accepted: it is the read the page itself makes on every open, a write is a manager's press
+// rather than a stream, and a stale "Day total" beside a refreshed row would be a wrong number on the screen.
+func (a *AdminAuth) workDayFoot(ctx context.Context, ask workDayAsk) *pages.WorkHoursFooter {
+	g, err := a.workHours.grid.Grid(ctx, ask.q.GridQuery)
+	if err != nil {
+		a.log.Error("panel: could not read the work hours' footer after a write", "err", err)
+		return nil
+	}
+	if g.TooMany {
+		return nil
+	}
+	f := workHoursFooterOf(g)
+	return &f
 }
 
 // workDayURL is the modal's address.
@@ -245,8 +323,11 @@ func workDayOpener(unit uuid.UUID, week workweek.Week) func(employee uuid.UUID, 
 }
 
 func workDayModeWord(m workhours.DayMode) string {
-	if m == workhours.DayElsewhere {
+	switch m {
+	case workhours.DayElsewhere:
 		return "elsewhere"
+	case workhours.DayPerson:
+		return "person"
 	}
 	return "unit"
 }
@@ -267,9 +348,22 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	if ask.zebra {
 		v.Fields.Zebra = "1"
 	}
-	if q.Mode == workhours.DayElsewhere {
+	person := q.Mode == workhours.DayPerson
+	// everyVenue: the person mode lists every venue's punches only in a view of the whole business; a branch's lists
+	// its own venues' and names the others in sentences, so its head and its review panel say so (no claim of a
+	// whole the branch does not see).
+	everyVenue := person && q.View.All()
+	switch {
+	case everyVenue:
+		// No unit: the card's day, every venue (choice 9).
+		v.Href, v.Fields.Unit = workDayPersonURL(q.EmployeeID, q.Day), ""
+		v.Sub = dayHead(q.Day) + " · every venue"
+	case person:
+		v.Href, v.Fields.Unit = workDayPersonURL(q.EmployeeID, q.Day), ""
+		v.Sub = dayHead(q.Day) + " · your venues"
+	case q.Mode == workhours.DayElsewhere:
 		v.Sub = dayHead(q.Day) + " · elsewhere"
-	} else {
+	default:
 		v.Sub = dayHead(q.Day) + " · " + ask.unit.Name()
 	}
 	headOffice := permission.HeadOffice(ask.actor)
@@ -289,9 +383,14 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	if a.businessDays != nil && mayChangeBusinessDay(id, tenant.CutoffPerson) {
 		v.Start.Editor, v.Start.OnlyAction, v.Start.OnwardAction = true, workDayStartOnlyHref, workDayStartOnwardHref
 	}
-	if q.Mode == workhours.DayUnit {
+	switch q.Mode {
+	case workhours.DayUnit, workhours.DayPerson:
+		// The person mode's warnings are the engine's on the records it lists (the reader's), the card's mark.
 		v.Review = workDayReview(d, zone)
-	} else {
+		if v.Review != nil {
+			v.Review.EveryVenue, v.Review.YourVenues = everyVenue, person && !everyVenue
+		}
+	default:
 		v.Band, v.BandNote = workDayBand(d)
 	}
 	for _, h := range d.Hidden {
@@ -303,27 +402,45 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 		return venue != uuid.Nil && !d.Locked &&
 			permission.Decide(ask.actor, permission.ActManualPunchAdd, permission.Target{Locations: []uuid.UUID{venue}}).Allow
 	}
+	// The dialog's write is drawn where it can be written (M17-30): an open week, a resolved work day, a day inside the
+	// manual record's bound, and a venue of the scope the writer may file at.
+	writable := a.workDayManualOn(id.TenantID()) && !d.Locked && d.Window && !a.workDayTooOld(d)
+	var venues []shifts.GridUnit
+	if writable {
+		// A failed read of the active venues draws no Add and no Accept (logged inside, never echoed).
+		venues, _ = a.workDayVenues(ctx, ask)
+	}
 	suggest := map[int]string{}
+	accept := map[int]*components.WorkDayAccept{}
 	for _, s := range d.Suggestions {
 		if canAdd(s.VenueID) {
-			suggest[s.Row] = "Suggested check-in: " + s.At.In(zone).Format("15:04") + ", from the planned shift."
+			at := s.At.In(zone).Format("15:04")
+			suggest[s.Row] = "Suggested check-in: " + at + ", from the planned shift."
+			// Accept only where the dialog's own rebuild of the shown clock is the suggestion's instant (B1). Since
+			// SuggestCheckIns keeps a candidate inside [H(D), H(D+1)) this should not trip; it stays as defence in depth
+			// -- the shown clock is rebuilt by the write's own path, so a reader and a writer that ever disagree on the
+			// day start draw no Accept rather than one that files another instant.
+			if writable && slices.ContainsFunc(venues, func(v shifts.GridUnit) bool { return v.LocationID == s.VenueID }) &&
+				a.workDayAcceptable(ctx, ask, s, at) {
+				accept[s.Row] = &components.WorkDayAccept{Action: workDayManualHref, Time: at, Venue: s.VenueID.String()}
+			}
 		}
 	}
+	decidable := a.workDayDecidable(ctx, id, d)
 	for i, r := range d.Rows {
 		row := components.WorkDayRow{In: workDaySideOf(r.In, zone, buttons), Out: workDaySideOf(r.Out, zone, buttons),
-			Undirected: workDaySideOf(r.Undirected, zone, buttons), Suggest: suggest[i]}
+			Undirected: workDaySideOf(r.Undirected, zone, buttons), Suggest: suggest[i], Accept: accept[i]}
+		for _, side := range []*components.WorkDaySide{row.In, row.Out, row.Undirected} {
+			if side != nil && decidable[side.ID] {
+				side.Decide, side.DecideAction = true, workDayDecideHref
+			}
+		}
 		v.Rows = append(v.Rows, row)
 	}
 	for _, s := range d.Shifts {
 		v.Shifts = append(v.Shifts, clockOf(time.Duration(s.Start)*time.Minute)+" → "+clockOf(time.Duration(s.End%1440)*time.Minute)+" · "+s.Unit)
 	}
-	scopeVenue := q.Unit.LocationID
-	if q.Mode == workhours.DayElsewhere {
-		scopeVenue = uuid.Nil
-	}
-	if canAdd(scopeVenue) {
-		v.AddHref = manualEntryHref + "?id=" + q.EmployeeID.String()
-	}
+	v.AddHref = workDayAddHref(ask, writable, venues)
 	a.workDayLeave(ctx, id, q, d, &v)
 	return v
 }
@@ -339,8 +456,13 @@ func (a *AdminAuth) workDayLeave(ctx context.Context, id httpx.AdminIdentity, q 
 	}
 	actor := id.Admin.Actor()
 	typedElsewhere := map[leaverules.Code]bool{}
-	el, err := a.workHours.leave.EditorLeave(ctx, actor, leave.EditorQuery{EmployeeID: q.EmployeeID, Day: q.Day,
-		Unit: shifts.Unit{LocationID: q.Unit.LocationID, DepartmentID: q.Unit.DepartmentID}, Side: leaverules.Actual})
+	var el leave.EditorLeave
+	var err error
+	if q.Mode != workhours.DayPerson {
+		// The other units' labels are a unit's question; the person mode has no unit and draws the record itself.
+		el, err = a.workHours.leave.EditorLeave(ctx, actor, leave.EditorQuery{EmployeeID: q.EmployeeID, Day: q.Day,
+			Unit: shifts.Unit{LocationID: q.Unit.LocationID, DepartmentID: q.Unit.DepartmentID}, Side: leaverules.Actual})
+	}
 	if err != nil {
 		// The error is the domain's (no reason, no note): safe to log.
 		a.log.Warn("panel: could not read the work day's labels at other units", "err", err)
@@ -610,7 +732,7 @@ func (a *AdminAuth) workDayVoid(w http.ResponseWriter, r *http.Request) {
 		// A record the modal does not list is a record this door does not know: the door's one 404, before the
 		// reason is looked at and before the void is asked (the disclosure order). An id that is not one is the
 		// boundary's 400 below.
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	}
 	req, err := void.Parse(r.PostForm["id"], r.PostForm.Get("reason"))
@@ -739,7 +861,8 @@ func (a *AdminAuth) workDayStart(w http.ResponseWriter, r *http.Request,
 	case errors.Is(err, tenant.ErrDayCutoff):
 		status, word = http.StatusBadRequest, "bad-time"
 	case errors.Is(err, tenant.ErrUnknownEmployee):
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		// The person mode's door is the card's: its one 404 (a person gone between the gate and the write).
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	default:
 		// The week lock's refusals (a locked unit-week in the change's reach -- "from this day onwards" can meet a

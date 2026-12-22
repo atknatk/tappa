@@ -1019,7 +1019,9 @@ func run() error {
 	// section through leave's quick reader and its bins through the void's own gate (Voidable).
 	panelOptions = append(panelOptions, handler.WorkHours(handler.WorkHoursDeps{
 		Grid: workHoursGrid, Units: shiftPlan, Lock: weekLocks, On: records.UsesParity, Invalid: grid.ErrInvalid,
+		Export: workHoursGrid, Person: workHoursGrid, TooMany: grid.ErrTooMany,
 		Day: workHoursGrid, Leave: leaveWrites, Voidable: punchVoids, UnknownPerson: grid.ErrUnknownPerson,
+		Manual: entries, Reviews: reviewer,
 	}))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).

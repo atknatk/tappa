@@ -32,6 +32,8 @@ type EmployeeCardView struct {
 	Activity        []CardActivityRow
 	// Annual is the annual leave section (M17-25); nil draws nothing -- the card it was.
 	Annual *components.LeaveCardView
+	// WorkHours is the person's work days (M17-36 choice 9); nil draws nothing (the switch off, or no reader).
+	WorkHours *CardWorkHoursView
 }
 
 // CardArchiveView is THE ONE SEAM where the card's archive controls are drawn (M17-06 -> M17-07): today a link to
@@ -207,4 +209,40 @@ func listProblemSentence(problem string) string {
 		return "We could not read that submission, so nothing was changed."
 	}
 	return "That value cannot be stored. Nothing was changed."
+}
+
+// CardWorkHoursView is the card's Work hours section (M17-36 choices 9-12): a range, one row per business day, the
+// footer and the two files; a row's View opens the day modal in its `person` mode.
+type CardWorkHoursView struct {
+	// Action, EmployeeID, From and To are the range's form (a GET of the card).
+	Action, EmployeeID, From, To string
+	// RangeInvalid: the asked dates were not a range the card reads -- the default range is drawn and the page says so.
+	RangeInvalid bool
+	// Failed: the days did not read; TooMany: past the read cap (no figure is drawn).
+	Failed, TooMany bool
+	Rows            []CardWorkDayRow
+	// Total is the footer's minutes ({h}h {m}m); Unbucketed its sentence ("" none).
+	Total, Unbucketed string
+	// ExcelHref and PDFHref are the two files of the drawn range ("" when there is no figure to export).
+	ExcelHref, PDFHref string
+}
+
+// CardWorkDayRow is one business day.
+type CardWorkDayRow struct {
+	No, Day, Start string
+	// Review is "{n} to review" ("" none); Pending "{n} pending" ("" none).
+	Review, Pending string
+	// Pairs are the day's clock-in and clock-out times ("09:00 – 13:00"); the day's pairs at venues out of the
+	// view are one "Times not shown · {minutes}" line (Q99 (b): name and minutes only).
+	Pairs []string
+	Hours string
+	Areas string
+	// Locked: the figure is the lock's; AfterLock: the week is locked and the lock does not hold the person.
+	Locked, AfterLock bool
+	// Progress is the day's minutes as a percent of the person's standard day, held to 100; ShowProgress false
+	// when the person has no standard day (choice 10).
+	Progress     int
+	ShowProgress bool
+	// ViewHref is the day modal in its person mode ("" none: a day the view lists no record of -- choice 11).
+	ViewHref string
 }

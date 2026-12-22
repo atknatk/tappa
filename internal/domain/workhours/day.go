@@ -29,6 +29,10 @@ const (
 	DayUnit DayMode = iota + 1
 	// DayElsewhere is a cell's elsewhere box: the home person's punches at other venues, no review panel.
 	DayElsewhere
+	// DayPerson is the person card's View (M17-36 choice 9, M17-35's old Kabul 15): no unit -- the card route's view
+	// is the gate --, the person's punches at every venue, the card's day figure; a venue out of a branch reader's view
+	// is a sentence (Q99 (b)). DayQuery.Unit is not read.
+	DayPerson
 )
 
 // DayQuery is one day modal read: the grid's query (its Week is the day's) and the person, the day and the mode.

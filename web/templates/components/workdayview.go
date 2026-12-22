@@ -42,8 +42,48 @@ type WorkDayView struct {
 	Leave *LeaveQuickView
 	// Worked is the footer's figure (the refreshed grid row's).
 	Worked string
-	// AddHref is "+ Add manual" ("" not drawn: no add right, or a locked day).
+	// AddHref is "+ Add manual" -- the manual dialog's address (M17-30), "" not drawn: no add right on any venue of
+	// the scope, a locked day, a day older than the manual record's bound, or a work day whose start did not resolve.
 	AddHref string
+}
+
+// WorkDayVenue is one venue the manual dialog offers.
+type WorkDayVenue struct {
+	Value, Label string
+	Selected     bool
+}
+
+// WorkDayManualView is the manual dialog (M17-30; PAGES §B.9): it replaces the day modal's content and returns to it.
+// Every word is the server's; the button's words are the verdict manual.Recorder.Preview answered.
+type WorkDayManualView struct {
+	// Back is the day modal's address (the way back); Action the dialog's write.
+	Back, Action string
+	Fields       WorkDayFields
+	Name, Sub    string
+	// Dir is the chosen type ("in" or "out"); Time the typed wall clock ("09:00" by default).
+	Dir, Time string
+	// Venues are the in-scope venues the record may be filed at; one venue is drawn read-only (Fixed).
+	Venues []WorkDayVenue
+	// Fixed is the one venue's name when there is only one ("" otherwise); its id is Venues[0].Value.
+	Fixed string
+	// Start is the work day's start ("05:00"): a wall clock before it is saved on the next calendar day.
+	Start string
+	// NextDay is the next-day hint ("→ 3 Nov"), NextDayFull its screen reader sentence; NextShown draws it for Time.
+	NextDay, NextDayFull string
+	NextShown            bool
+	// Approver: the verdict without "send it for review" is 'ok' -- the button says "Save" and the box is drawn.
+	Approver bool
+	// Hold echoes the box.
+	Hold bool
+	// SaveNow is the button's words for the verdict Preview gives the record as typed; SaveHeld its words with "send it
+	// for review" ticked -- Preview asked again with HoldForReview (N7), "" when that answer could not be read (no box
+	// is drawn then). The page swaps the two with the box; neither is written here as a literal of the verdict.
+	SaveNow, SaveHeld string
+	// Info is the non-approver's sentence ("" for an approver).
+	Info string
+	// Problem is the single error line; Closed draws no form (the dialog cannot write: Problem says why).
+	Problem string
+	Closed  bool
 }
 
 // WorkDayFields are the modal's query, posted back by each of its writes.
@@ -65,6 +105,11 @@ type WorkDayStart struct {
 type WorkDayReview struct {
 	Count string
 	Items []string
+	// EveryVenue: the list holds every venue's punches of the day (the person mode in a view of the whole business).
+	EveryVenue bool
+	// YourVenues: the person mode in a branch's view -- the list holds the view's venues' punches, the others are
+	// sentences.
+	YourVenues bool
 }
 
 // WorkDayRow is one display row: a check-in and a check-out side by side, or a punch without a direction alone.
@@ -72,6 +117,13 @@ type WorkDayRow struct {
 	In, Out, Undirected *WorkDaySide
 	// Suggest is the suggested check-in's sentence ("" none) -- a status line; its Accept is the manual dialog's.
 	Suggest string
+	// Accept is the suggestion's one-press write through the manual dialog's path (nil: not drawn).
+	Accept *WorkDayAccept
+}
+
+// WorkDayAccept is a suggested check-in's Accept: a check-in at Time, at Venue, posted to the dialog's write.
+type WorkDayAccept struct {
+	Action, Time, Venue string
 }
 
 // WorkDaySide is one punch of a display row.
@@ -92,6 +144,10 @@ type WorkDaySide struct {
 	VoidNote string
 	// VoidAction is the bin's write.
 	VoidAction string
+	// Decide draws Approve and Reject (M17-30 choice 7): review.Decidable's own answer for this record, in an open
+	// week; DecideAction is their write.
+	Decide       bool
+	DecideAction string
 }
 
 // WorkDayOtherLabel is another unit's planned label of the person on the day. Code and Word are "" when the record is

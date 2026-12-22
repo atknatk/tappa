@@ -33,12 +33,12 @@ import (
 // void's gate: the disclosure order, the bins, the writes and what the modal draws. No database.
 
 var (
-	wdPunchIn   = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d135")
-	wdPunchOut  = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d235")
-	wdPunchPeer = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d335")
-	wdRecord    = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d435")
-	wdZone      = mustLoadZone("Europe/Malta")
-	wdUnknown   = errors.New("no such person in this unit's week")
+	wdPunchIn    = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d135")
+	wdPunchOut   = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d235")
+	wdPunchPeer  = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d335")
+	wdRecord     = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d435")
+	wdZone       = mustLoadZone("Europe/Malta")
+	errWDUnknown = errors.New("no such person in this unit's week")
 )
 
 func mustLoadZone(name string) *time.Location {
@@ -156,7 +156,15 @@ type wdWorld struct {
 	void  *fakeVoidable
 	voids *fakeVoid
 	days  *fakeBusinessDays
+	// M17-30: the manual dialog's and the decision's domains, and FD-1's switch (on unless off is set).
+	manual  *fakeWorkDayManual
+	reviews *fakeWorkDayReviews
+	off     bool
+	// grid is the grid read the refreshed footer comes from (M17-30's review, N1).
+	grid *fakeWorkHoursGrid
 }
+
+func (w *wdWorld) on() bool { return !w.off }
 
 func newWDWorld(t *testing.T, role string, scope permission.Scope, suspended bool, d workhours.Day) *wdWorld {
 	t.Helper()
@@ -166,9 +174,10 @@ func newWDWorld(t *testing.T, role string, scope permission.Scope, suspended boo
 func newWDWorldLogged(t *testing.T, role string, scope permission.Scope, suspended bool, d workhours.Day, log *slog.Logger) *wdWorld {
 	t.Helper()
 	w := &wdWorld{day: &fakeWorkDay{day: d}, leave: &fakeWorkDayLeave{}, void: &fakeVoidable{answer: everyVoidable},
-		voids: &fakeVoid{}, days: &fakeBusinessDays{}}
-	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), On: func(uuid.UUID) bool { return true },
-		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: wdUnknown}
+		voids: &fakeVoid{}, days: &fakeBusinessDays{}, manual: newFakeWorkDayManual(), reviews: &fakeWorkDayReviews{},
+		grid: &fakeWorkHoursGrid{grid: whWeek()}}
+	deps := WorkHoursDeps{Grid: w.grid, Units: newGrid(), On: func(uuid.UUID) bool { return w.on() },
+		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: errWDUnknown, Manual: w.manual, Reviews: w.reviews}
 	records := newFakeLedger()
 	h, err := NewAdminAuth(leaveAdmins(role, scope, suspended), &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{},
 		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
@@ -261,7 +270,7 @@ func TestWorkDay_TheWritesStopWhileSuspended(t *testing.T) {
 // out-of-scope unit answer the same 404 bytes -- and none of them reaches leave or the void.
 func TestWorkDay_OneBodyForThePersonsThreeCasesBeforeAnyLeaveRead(t *testing.T) {
 	w := newWDWorld(t, "manager", branchScope(gridVenue), false, wdDay())
-	w.day.err = wdUnknown
+	w.day.err = errWDUnknown
 	unknown := w.hx(http.MethodGet, wdURL(gridVenue, uuid.New(), "unit"), nil, nil)
 	notAnID := w.hx(http.MethodGet, workDayHref+"?employee=nope&day="+wdWednesday.String()+"&unit="+gridVenue.String(), nil, nil)
 	outside := w.hx(http.MethodGet, wdURL(gridOther, whPersonA, "unit"), nil, nil)
@@ -313,7 +322,8 @@ func TestWorkDay_TheBinsAreTheVoidsOwnAnswer(t *testing.T) {
 			}
 			body := res.Body.String()
 			for _, id := range []uuid.UUID{wdPunchIn, wdPunchOut, wdPunchPeer} {
-				drawn := strings.Contains(body, `name="id" value="`+id.String()+`"`)
+				// The bin is the void's reason box (a pending record's Approve and Reject carry its id too, M17-30).
+				drawn := strings.Contains(body, `id="work-day-reason-`+id.String()+`"`)
 				if drawn != tt.bins[id] {
 					t.Errorf("punch %s: bin drawn %v, the void's answer says %v", id, drawn, tt.bins[id])
 				}
