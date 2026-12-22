@@ -1,9 +1,9 @@
 # ADR 0053 — Çalışılan saatin hafta kilidi, anlık görüntüsü ve parity yayın anahtarı (M17 Faz D)
 
-- **Durum:** **Önerildi (2026-12-22).** Kullanıcı kabul edene dek öneridir. Faz D'nin kartları (plan
-  [m17-ik.md](../plan/m17-ik.md) M17-27 … M17-37) bu ADR'yi öneri olarak okur. Kabulden önce kod yazabilen iki kart vardır: M17-27 (saf
-  motor; bu ADR'nin hiçbir maddesine dayanmaz) ve M17-28 (iş günü; bu ADR'nin yalnız §2.4 sırasına uyar). M17-29'dan itibaren kartlar
-  kabulü bekler.
+- **Durum:** **Kabul edildi (2026-12-22)** — koordinatör, kullanıcının verdiği yetkiyle; kullanıcı bilgilendirilir ve kararı yeniden
+  açabilir. Önerildi: 2026-12-22. Aynı gün cevaplanan sorular: Q73 (b) — anahtar env/Secret işletme listesidir (`TAPPA_PARITY_TENANTS`),
+  adım adım açılır, değer repoya yazılmaz; Q74 — `/v1/timesheets` alanları kalır, parity anlamları rehberde iki dilde yazılır; Q76 (a) —
+  şube anında iptal eder. M17-29'dan itibaren kartların kabul kapısı kalktı.
 - **Tarih:** 2026-12-22 · **Plan:** [m17-ik.md](../plan/m17-ik.md) Faz D · **Dal:** açılış `m17-fazd-open`, kartlar M17 dalında
 - **Üst karar:** [ADR 0052](0052-ik-modulu.md). Bu ADR onun **Ç5**'ini (hafta kilidi, anlık görüntü, kilit öncesi liste) ve **§6**'sını
   (yayın) uygular; K1–K6'yı ve Ç1–Ç7'yi değiştirmez. ADR 0052 §5.5 *"Faz ADR'leri"* ve plan *"Migration ve ADR numaraları"* bu ADR'yi

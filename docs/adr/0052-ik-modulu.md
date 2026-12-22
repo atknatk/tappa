@@ -1722,5 +1722,6 @@ Fiş iptal satırını yalnız anahtar açıkken çizer.
 **Bedel testi** (ADR 0052 Ç3) `internal/domain/void/cost_db_test.go`: fikstürün satırları ve `voids.sql`'in iptal kümesi, M17-27'nin saf
 motoru; 510 → 540 dk, 4 sa + açık çift → 5 sa. Bu yüzden dal M17-27'nin üstündedir.
 
-**Açık.** ADR 0053 *Önerildi*; M17-29 onun kabulünü bekler. Q76 açık; kart (a) ile yazıldı (şube anında iptal eder), Q76 cevaplanmadan
-birleşmez.
+**Kapılar kalktı (2026-12-22).** ADR 0053 kabul edildi; Q76 cevaplandı (a) — şube anında iptal eder (koordinatör, kullanıcının
+yetkisiyle). Q76'nın şartı 00147'dedir: kim (`voided_by`, NOT NULL, aktörle aynı), ne zaman (`created_at`, yalnız veritabanının
+varsayılanı, INSERT yetkisinin dışında) ve neden (`reason`, NOT NULL, 1–500 karakter).
