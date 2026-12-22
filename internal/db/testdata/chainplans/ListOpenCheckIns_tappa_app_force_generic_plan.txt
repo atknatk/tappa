@@ -1,0 +1,61 @@
+Limit
+  ->  Result
+        ->  Sort
+              Sort Key: t.occurred_at, t.id
+              ->  Result
+                    One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                    ->  Nested Loop Anti Join
+                          Join Filter: (v.transaction_id = t.id)
+                          ->  Nested Loop Left Join
+                                Join Filter: (l.id = t.location_id)
+                                ->  Nested Loop Left Join
+                                      Join Filter: (e.id = t.employee_id)
+                                      ->  Nested Loop Left Join
+                                            Filter: ((n.type IS DISTINCT FROM 'out'::text) OR (tappa_checkout_class(t.occurred_at, false, false, false, n.occurred_at, n.business_day_start) IS DISTINCT FROM 'closes'::text))
+                                            ->  Index Scan using t157_chain_copy_tenant_id_employee_id_occurred_at_id_idx1 on t157_chain_copy t
+                                                  Index Cond: ((tenant_id = $1) AND (occurred_at >= $4) AND (occurred_at < $5))
+                                                  Filter: ($2 OR ((location_id = ANY ($3)) AND (ANY (employee_id = (hashed SubPlan 3).col1))))
+                                                  SubPlan 3
+                                                    ->  Result
+                                                          One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                                                          ->  Bitmap Heap Scan on employees se
+                                                                Recheck Cond: (tenant_id = $1)
+                                                                Filter: (location_id = ANY ($3))
+                                                                ->  Bitmap Index Scan on employees_tenant_updated_idx
+                                                                      Index Cond: (tenant_id = $1)
+                                            ->  Limit
+                                                  ->  Result
+                                                        One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                                                        ->  Nested Loop Anti Join
+                                                              ->  Index Scan using t157_chain_copy_tenant_id_employee_id_occurred_at_id_idx on t157_chain_copy n
+                                                                    Index Cond: ((tenant_id = $1) AND (employee_id = t.employee_id) AND (ROW(occurred_at, id) > ROW(t.occurred_at, t.id)))
+                                                                    Filter: ($2 OR (location_id = ANY ($3)))
+                                                              ->  Result
+                                                                    One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                                                                    ->  Index Only Scan using transaction_voids_one_per_record on transaction_voids v_1
+                                                                          Index Cond: ((tenant_id = $1) AND (transaction_id = n.id))
+                                      ->  Materialize
+                                            ->  Result
+                                                  One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                                                  ->  Bitmap Heap Scan on employees e
+                                                        Recheck Cond: (tenant_id = $1)
+                                                        ->  Bitmap Index Scan on employees_tenant_updated_idx
+                                                              Index Cond: (tenant_id = $1)
+                                ->  Materialize
+                                      ->  Result
+                                            One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                                            ->  Index Scan using locations_tenant_external_ref_key on locations l
+                                                  Index Cond: (tenant_id = $1)
+                          ->  Materialize
+                                ->  Result
+                                      One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                                      ->  Bitmap Heap Scan on transaction_voids v
+                                            Recheck Cond: (tenant_id = $1)
+                                            ->  Bitmap Index Scan on transaction_voids_tenant_writer_idx
+                                                  Index Cond: (tenant_id = $1)
+        SubPlan 1
+          ->  Result
+                One-Time Filter: ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid = $1)
+                ->  Index Scan using t157_chain_copy_tenant_id_employee_id_occurred_at_idx1 on t157_chain_copy p
+                      Index Cond: ((tenant_id = $1) AND (employee_id = t.employee_id) AND (occurred_at > t.occurred_at))
+                      Filter: ($2 OR (location_id = ANY ($3)))

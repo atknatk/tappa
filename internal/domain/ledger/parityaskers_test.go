@@ -70,6 +70,10 @@ func askersIn(t *testing.T, root, dir, name string, skip ...string) []string {
 			if slices.Contains(skip, rel) {
 				return filepath.SkipDir
 			}
+			// A nested checkout (a worktree under the repository) is another tree, not this one (T218 (a)).
+			if _, statErr := os.Lstat(filepath.Join(path, ".git")); statErr == nil && path != root {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {

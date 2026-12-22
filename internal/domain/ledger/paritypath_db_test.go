@@ -8,7 +8,6 @@ package ledger
 
 import (
 	"context"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -568,9 +567,14 @@ func TestCountMaskedOpenCheckIns_AVoidedRecordIsInNeitherCount(t *testing.T) {
 
 // TestPresenceGap_MeasuredOnTheFixture is M17-32 B6's measurement: presenceGapAt over the seed fixture's Kebab
 // Factory (test/fixtures/seed.sql, which CI loads after migrating), at every hour of the last day of its records.
-// The numbers are logged, not asserted -- the gap is a question M17-37 carries, and it reads this log from CI. What
-// is asserted is that the measurement ran: the seed is there in CI, every instant was computed, and the counts are
-// consistent (each side's only-count is at most its set).
+// The numbers are logged, not asserted -- the gap is a question M17-37 carries. What is asserted is that, when it
+// runs, every instant was computed and the counts are consistent (each side's only-count is at most its set).
+//
+// IT SKIPS IN CI, AND THAT IS MEASURED, NOT A WAIVER (run 50998035488 on 1119ce84): the seed writes no record
+// (test/fixtures/seed.sql has no INSERT INTO transactions, scripts/seed.sh none either), and make seed-timesheets,
+// which CI does not run, fills its own business, not Kebab Factory. What Kebab Factory holds in CI is other
+// packages' run-stamped rows, there or not by package order -- no fixture to measure. The number M17-37 reads comes
+// from a database that holds Kebab Factory's history: a developer's dev database, this test run alone against it.
 func TestPresenceGap_MeasuredOnTheFixture(t *testing.T) {
 	w := cpNewWorld(t)
 	kf := uuid.MustParse("10000000-0000-4000-8000-000000000001")
@@ -579,10 +583,8 @@ func TestPresenceGap_MeasuredOnTheFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	if latest == nil {
-		if os.Getenv("CI") != "" {
-			t.Fatal("PREMISE: CI loads the seed, and Kebab Factory has no directed record")
-		}
-		t.Skip("the seed fixture is not loaded (make seed)")
+		t.Skip("Kebab Factory has no directed record in this database: the seed writes none (CI included), so the " +
+			"presence gap is measured on a dev database that holds its history -- see this test's comment")
 	}
 	var zoneName string
 	if err := w.owner.QueryRow(w.ctx, `SELECT timezone FROM tenants WHERE id = $1`, kf).Scan(&zoneName); err != nil {
