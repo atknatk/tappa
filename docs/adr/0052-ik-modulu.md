@@ -1691,8 +1691,7 @@ Büyük testler kapanış koşusunda bir kez CI'da; koşu ve güvenlik denetimin
 
 ## M17-28 uygulama notu (2026-12-22)
 
-Uygulama: tarihli iş günü (K2). Dalda (`m17-28-work`); **Q100 açık** — ortak dala birleştirme cevabı bekler, kart varsayılanı (a) ile
-yazıldı. Migration **00160** (`deploy/README.md` *"M17-28"*).
+Uygulama: tarihli iş günü (K2). Dalda (`m17-28-work`); kart varsayılanı (a) ile yazıldı. **USER kararı (2026-12-22): Q100 = (a)** — o günün birim ataması; geçmiş günler kaymaz. M17-28 ve M17-31 birleşebilir. Migration **00160** (`deploy/README.md` *"M17-28"*).
 
 1. **Üç append-only tablo, yalnız başlangıç** (FD-13): kişi geçmişi, istisna (NULL = geri çekildi, mezar taşı), kademe geçmişi
    (`tenant` | `location` | `department`; işletme düzeyi NOT NULL). Aynı başlangıca yeni satır `workweek.Resolve`'un kuralıyla kazanır;
