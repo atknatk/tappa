@@ -68,6 +68,8 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       yazmada kapsam okuması düşerse 503 (`writeFailed`).
                       Çalışan kartı ekranları (M17-06): `employeecard.go` — kart (görünümde okuma), düzenleme, sözlükler,
                       dizin süzgeç ve sayaçları; kişisel alanların tek handler dosyası `employeecardpersonal.go`.
+                      Bekleyen blok yokken inceleme sayfası bayt bayt aynıdır: blok `pages.spikeHead` (Go bileşeni) içinde yalnız
+                      `LeavePending.Shown` iken, kendi ayırıcı boşluğuyla çizilir.
 internal/handler/operator/  platform operatörü yüzeyi (/operator, ayrı host); müşteri
                       paneli bu paketi import etmez. DB'si db.OperatorDB (ADR 0020/0021).
                       Askı ekranı (OP-15C, ADR 0025 §5) genel bakışta.
@@ -187,6 +189,20 @@ internal/domain/leave/  izin yazma yolu ve okuyucuları (M17-22, ADR 0052 Ç4; 0
                       sorulur; başka birimin etiketi *"Day marked"*); haftalık izin tavanı görünüm dışını da sayar (adlandırılmış
                       bedel). `EditorLeave` birimi ve kişiyi kapılamaz, çağıran kapılar. Kart sayacı bu okuyucu değildir (M17-25'in
                       kardeş sayacı).
+                      İzin ekranlarının domain'i (M17-25): `card.go` — kartın yıllık bölümü: kişi önce `ActLeaveRead` ile profil
+                      şubesinden (`GetLeaveCardPerson`, kilitsiz; kartın kapısının tek okuyucusu, `GetLeavePerson` şubeyi taşımaz;
+                      yoksa ya da görünüm dışıysa tek `ErrUnknownPerson`; şubesiz kişi yalnız merkezin, K-14); liste yalnız `annual`
+                      ve yalnız görünümdeki kayıtlar (`view.go`, tarihli birim — profil şubesi değil), her durumda (reddedilen ve
+                      iptal dahil, durum çipiyle); sayaç kişinin bütün yılıdır — `readFacts` + `leaverules.AnnualFor` + `AnnualBadge`,
+                      editörün yıllık rozetiyle aynı sayı, `DayTypes` değil; punch'lı gün sayılmaz ve listede işaretlenir (Q92 (a));
+                      hastalık ve doğum kartta hiç çizilmez; *"Current"* yılın 31 Aralık'ında `workweek.Resolve`'un seçtiği satırdır.
+                      `entitlements.go` — yıllık hakkın iki yazarı (ekleme: 0–366 tam gün + zorunlu etkin tarih; yumuşak silme: yalnız
+                      `deleted_by`): `Actor.Mark` → `ActLeaveSettings` → kişinin izin kilidi → arşivli 409 → ADR 0037 (Go kapısı +
+                      00144 kemeri; sahibin kendi satırı `self_decided`); `audit_log` satırı gün sayısını taşımaz. `pending.go` —
+                      merkezin bekleyen listesi (`ListPendingLeave` LIMIT'siz; görünüm Go'da, `MaxBatch` sınırı görünümden sonra).
+                      `quick.go` — hızlı izin bileşeninin okuyucusu (`DayTypes`, `Actual` + etkin kaydın id'si ve durumu; M17-35
+                      yerleştirir); çağıran kapsam kontrolünü önce geçer. Bekleyen doğan ya da bekleyene onaylanan kaydın tek cümlesi
+                      `components.LeaveSentForApproval`'dır.
 internal/domain/leaverules/  izin kurallarının saf paketi (M17-21, ADR 0052): kapalı altı kod ve sınıfı (`ClassOf`); hastalık
                       (takvim yılı) ve doğum (dönem, takvim günü; 29 Şubat'ta başlayan dönem 1 Mart'ta yenilenir) kademeleri — her
                       okumada bütün işaretli günlerden türetilir, saklanmaz, görüntü penceresine kırpılmaz; `Blocked` ≠ `NextTier`
@@ -789,7 +805,7 @@ Detay ve token'lar: **skill `tappa-brand`** (UI'a dokunmadan önce oku).
 IBM Plex Mono (veri). İmza motif **mutfak adisyonu (kitchen docket)** — işlem kayıtları
 perforeli fiş kartı, APPROVED/FLAGGED/REJECTED hafif eğik kaşe damgası.
 
-**İK etiketlerinin palet istisnası (M17-16 — ADR 0052 K4, kullanıcı kararı Q86, 2026-12-20).** Shifts sayfası altı gün etiketini açık zemin / koyu yazı rozetiyle çizer — Weekly Off `#F1F5F9`/`#1E293B`, Annual `#D1FAE5`/`#065F46`, Unpaid `#FFE4E6`/`#9F1239`, Day Off `#E0F2FE`/`#075985`, Sick `#FFEDD5`/`#9A3412`, Maternity `#FCE7F3`/`#9D174D` — ve ziyaretçi etiketinin yazısı `#B45309`'dur; bu on üç değer (altı çift ve ziyaretçi yazısı) paletin dışında sayılı bir istisnadır: `tailwind.config.js`'te `colors`'ın dışındaki `hrLabel` bloğunda durur (hiçbir yardımcı sınıf üretmez), yalnız `input.css`'in rozet ve ziyaretçi kuralları okur, yalnız İK şablonlarında kullanılır (`hrLabelTemplates`: bugün `pages/shifts.templ` ve `pages/shiftedit.templ`; yenisi bilinçli eklenir); her çift WCAG AA'yı (≥ 4,5:1) geçer, ziyaretçi etiketi yalnız paper ve zebra (paper üstünde porcelain/50) zeminde durur (`internal/brand/labels_test.go`). Rozet kelimesini her zaman yazar (renk tek başına anlam taşımaz); çalışılan vardiya, toplamlar, düğmeler ve kilit bandı paletin içindedir. Başka her renk yine önce sorulur.
+**İK etiketlerinin palet istisnası (M17-16 — ADR 0052 K4, kullanıcı kararı Q86, 2026-12-20).** Shifts sayfası altı gün etiketini açık zemin / koyu yazı rozetiyle çizer — Weekly Off `#F1F5F9`/`#1E293B`, Annual `#D1FAE5`/`#065F46`, Unpaid `#FFE4E6`/`#9F1239`, Day Off `#E0F2FE`/`#075985`, Sick `#FFEDD5`/`#9A3412`, Maternity `#FCE7F3`/`#9D174D` — ve ziyaretçi etiketinin yazısı `#B45309`'dur; bu on üç değer (altı çift ve ziyaretçi yazısı) paletin dışında sayılı bir istisnadır: `tailwind.config.js`'te `colors`'ın dışındaki `hrLabel` bloğunda durur (hiçbir yardımcı sınıf üretmez), yalnız `input.css`'in rozet ve ziyaretçi kuralları okur, yalnız İK şablonlarında kullanılır (`hrLabelTemplates`: bugün `pages/shifts.templ`, `pages/shiftedit.templ`, `components/leavequick.templ` ve `components/leavepending.templ`; yenisi bilinçli eklenir); her çift WCAG AA'yı (≥ 4,5:1) geçer, ziyaretçi etiketi yalnız paper ve zebra (paper üstünde porcelain/50) zeminde durur (`internal/brand/labels_test.go`). Rozet kelimesini her zaman yazar (renk tek başına anlam taşımaz); çalışılan vardiya, toplamlar, düğmeler ve kilit bandı paletin içindedir. Başka her renk yine önce sorulur.
 
 Çalışan tap ekranı kutsaldır: **tek ekran, tek buton, sıfır öğrenme**. Onay ekranında
 buton YOK (talep kartı dışında) — "All done — you can close this page." Bir sonraki işlem zaten yeni fiziksel
