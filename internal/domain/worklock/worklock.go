@@ -15,8 +15,9 @@
 // (db/queries/worklock.sql HoldUnitWeeks) is called from here alone.
 //
 // WHAT WAITS FOR M17-32. The snapshot's figures come from M17-32's single computation path; this card builds the
-// tables, the seal, the membership (internal/domain/workhours.Rows) and the seam (Freezer). Production has no Freezer
-// yet, so Lock refuses with ErrNotAvailable before writing anything -- no event without its snapshot.
+// tables, the seal, the membership (internal/domain/workhours.Rows) and the seam (Freezer). cmd/tappa binds the grid
+// reader as the Freezer; without one Lock refuses with ErrNotAvailable before writing anything -- no event without
+// its snapshot.
 package worklock
 
 import (
