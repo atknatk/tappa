@@ -194,6 +194,7 @@ var panelMeasuredTemplates = map[string]int{
 	"pages/employeecard.templ":   3, // the person card, its edit page and the dictionary screens (M17-06)
 	"pages/daycutoff.templ":      1, // reviewing a business day change
 	"pages/liveqrcode.templ":     1, // a live QR screen's pairing code (M16-20)
+	"pages/hrsettings.templ":     2, // head office's HR settings and its "not available" state (M17-24)
 }
 
 // readPanelMeasureMarkers counts the marker in every template against the list above.

@@ -1,6 +1,13 @@
 package pages
 
-import "github.com/atknatk/tappa/web/templates/components"
+import (
+	"context"
+	"io"
+
+	"github.com/a-h/templ"
+
+	"github.com/atknatk/tappa/web/templates/components"
+)
 
 // The REVIEW QUEUE's view model (M6-04).
 //
@@ -60,6 +67,10 @@ type ReviewView struct {
 
 	// Queues is the pair of links to the Spike's two queues (M15-18). The zero value draws nothing.
 	Queues SpikeQueuesView
+
+	// LeavePending is head office's pending leave block (M17-25); unless Shown it draws nothing -- the page it was. A
+	// value, not a pointer: the view walk (TestSpikeViews_CarryNothingACoordinateCouldTravelIn) reads every field.
+	LeavePending components.LeavePendingView
 
 	// Action is where a decision POSTs — the section's OWN URL, supplied by the
 	// handler from pages.PanelSections.
@@ -151,4 +162,23 @@ type ReviewView struct {
 	// two halves and needs both: this sentence, and the note being rendered back on
 	// the record's docket so they can see what was actually kept.
 	Clipped bool
+}
+
+// spikeHead is the Spike's pair of queue links followed by head office's pending leave block (M17-25). It is a Go
+// component, not a templ `if`, because templ writes a separating space around every node whether or not it draws:
+// with no block the page must stay byte-identical to the one before M17-25 (TestPendingBlock_NothingPendingIsThePageItWas,
+// TestScopeGolden_OwnerAndHeadOfficeAnswerAsBeforeTheCard), so the space is written only with the block.
+func spikeHead(v ReviewView) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		if err := SpikeQueues(v.Queues).Render(ctx, w); err != nil {
+			return err
+		}
+		if !v.LeavePending.Shown {
+			return nil
+		}
+		if _, err := io.WriteString(w, " "); err != nil {
+			return err
+		}
+		return components.LeavePending(v.LeavePending).Render(ctx, w)
+	})
 }

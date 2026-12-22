@@ -53,8 +53,11 @@ import (
 
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/claim"
+	"github.com/atknatk/tappa/internal/domain/leave"
+	"github.com/atknatk/tappa/internal/domain/leaverules"
 	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/web"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -184,7 +187,8 @@ func assertSideNavForMembership(t *testing.T, member bool) {
 	for _, s := range pages.PanelSections {
 		// M17-16: the Shifts tab is drawn only while the panel has the plan's reader, and this harness wires none
 		// (shifts_test.go draws it with one). Its route still answers, and its page has no current tab.
-		if s.ShiftsOnly {
+		// M17-24: the HR settings tab likewise, drawn only with the HR service (hrsettings_test.go draws it).
+		if s.ShiftsOnly || s.HROnly {
 			shiftsOnly++
 			continue
 		}
@@ -264,7 +268,7 @@ func assertPhoneNavForMembership(t *testing.T, member bool) {
 	wantBar := []string{transactionsHref, reviewHref, "/admin/reports", "/admin/employees"}
 	offered := map[string]bool{}
 	for _, sec := range pages.PanelSections {
-		if (sec.GroupOnly && !member) || sec.ShiftsOnly { // ShiftsOnly: no plan reader here (M17-16)
+		if (sec.GroupOnly && !member) || sec.ShiftsOnly || sec.HROnly { // no plan reader (M17-16), no HR service (M17-24) here
 			continue
 		}
 		offered[sec.Href] = true
@@ -690,6 +694,17 @@ func panelNonSectionScreens(t *testing.T) map[string]string {
 			t.Fatalf("%s answered %d, want 200", where, rec.Code)
 		}
 		out[where] = htmlOf(t, rec)
+	}
+
+	// M17-24: the HR settings screen -- the section corpus skips it (no HR service there), so it is read here, with a
+	// holiday listed (its edit and remove forms) and the general settings (hrsettings_test.go's fake).
+	hrFake := newFakeHR()
+	hrFake.page.Holidays = []leave.Holiday{{ID: hrTestHoliday, Date: workweek.Date{Year: 2026, Month: 4, Day: 3}, Name: "Good Friday",
+		Kind: leaverules.HolidayReligious, Paid: true}}
+	if rec := hrPanel(t, "owner", leaveHeadScope, false, hrFake).do(http.MethodGet, hrSettingsHref, nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET %s answered %d, want 200", hrSettingsHref, rec.Code)
+	} else {
+		out["GET "+hrSettingsHref] = htmlOf(t, rec)
 	}
 
 	// ANTI-VACUITY: every page must actually carry press targets, or adding it to the
@@ -1195,7 +1210,14 @@ func TestBrand_NoOffPaletteColourInAnySource(t *testing.T) {
 //
 // M17-17 added pages/shiftedit.templ deliberately: the cell editor's six day-type buttons draw the same six badges
 // (their modifiers through shiftsBadgeClass), so the label a button sets looks like the label the cell shows.
-var hrLabelTemplates = map[string]bool{"pages/shifts.templ": true, "pages/shiftedit.templ": true}
+//
+// M17-25 added the quick-leave component and the review page's pending leave block: both draw a leave type's badge
+// (its modifier through leaveBadgeClass). The person card's annual section (components/leavecard.templ, and the card
+// page) is NOT here: it draws annual leave alone, with the palette's status chips -- a badge there is a leak.
+var hrLabelTemplates = map[string]bool{
+	"pages/shifts.templ": true, "pages/shiftedit.templ": true,
+	"components/leavequick.templ": true, "components/leavepending.templ": true,
+}
 
 var (
 	hrLabelClass    = regexp.MustCompile(`\bshift-(?:badge--[a-z][a-z-]*|visitor)\b`)
@@ -1250,6 +1272,15 @@ func TestBrand_TheHRLabelExceptionStaysInItsSlots(t *testing.T) {
 	}
 	if len(hrLabelLeaks("web/templates/pages/shifts.templ", `<span class="shift-badge--sick">`)) != 0 {
 		t.Error("the Shifts page's own badge was seen as a leak")
+	}
+	// M17-25's positive control: the card's annual section is not an HR template -- a badge there is red.
+	for _, card := range []string{"web/templates/components/leavecard.templ", "web/templates/pages/employeecard.templ"} {
+		if len(hrLabelLeaks(card, `<span class="shift-badge--annual">`)) != 1 {
+			t.Errorf("a badge class in %s was not seen as a leak", card)
+		}
+	}
+	if len(hrLabelLeaks("web/templates/components/leavequick.templ", `<span class="shift-badge--annual">`)) != 0 {
+		t.Error("the quick-leave component's own badge was seen as a leak")
 	}
 }
 

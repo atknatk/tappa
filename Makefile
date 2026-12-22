@@ -190,6 +190,13 @@ simulate-day:
 seed-timesheets: require-db-env
 	go test -tags timesheetseed -count=1 -timeout=30m -v -run '^TestSeedDB_MaltaCalculatorTestWeek$$' ./internal/domain/checkin
 
+## seed-shifts: KF St Julians -- uc haftalik vardiya plani, planin kendi yazmalariyla, sahip olarak (M17-19)
+# Yalniz dev veritabani (TAPPA_ENV=dev + loopback DSN + dev seed'i; ayrinti internal/domain/shifts/planseed_db_test.go).
+# Build tag'in arkasinda: `make test` onu kosmaz, `make lint` derler. Ilk hafta replace-day, ondan sablon, ikinci hafta
+# kopya (suresi basilir -- M17-15 madde 12), ucuncu hafta sablondan. Bir pencere bir kez planlanir; dolu haftayi reddeder.
+seed-shifts: require-db-env
+	go test -tags planseed -count=1 -timeout=10m -v -run '^TestSeedDB_KFStJuliansPlan$$' ./internal/domain/shifts
+
 ## sandbox-local: yerel sandbox -- yeni veritabani + yetkiler + migration + .sandbox-local/<db>.env (API-14)
 # Yalniz loopback; var olan veritabanini ya da env dosyasini reddeder (hicbir sey silinmez). Anahtarlar
 # taze uretilir, hicbiri basilmaz. Tarif: deploy/README.md "Sandbox (API-11)" §9.
@@ -547,8 +554,10 @@ cover: require-db-env
 	go tool cover -func=coverage.out | tail -1
 
 ## lint: vet + staticcheck
+# The second vet compiles the plan seed behind its build tag (make seed-shifts) in CI; nothing runs it there.
 lint:
 	go vet ./...
+	go vet -tags planseed ./internal/domain/shifts
 	go run honnef.co/go/tools/cmd/staticcheck@2025.1.1 ./...
 
 ## fmt: gofmt + templ fmt

@@ -52,17 +52,33 @@ const (
 	shiftsPDFShare  = "share"
 )
 
-// scheduleVariant is what a variant prints: the totals, and the words for the day labels. The label words are the
-// variant's own field so that what the staff's copy may name is one line to change (the pending product question on
-// the share file naming Sick and Maternity, GDPR Art. 9): today both variants print the page's words, option (a).
+// scheduleVariant is what a variant prints: the totals, and the words for the day labels.
 type scheduleVariant struct {
 	totals bool
 	labels map[shifts.LabelKind]string
 }
 
+// shiftShareLabel is the share copy's one word for every leave label (Q94 (b), user decision 2026-12-21).
+const shiftShareLabel = "Leave"
+
+// shareLabelWords are the share copy's label words. The file is handed to the team, and a leave's type is close to
+// health data (GDPR Art. 9; ADR 0052's visibility table): the four leave labels -- the paid and unpaid classes, Annual,
+// Unpaid, Sick, Maternity -- print the one word "Leave". The two rest labels keep their words: Weekly Off and Day Off
+// are the plan's rest days (the rest class, M17-20; the only labels a template keeps, 00144), not leave of the
+// person's -- "weekly off is not health data" (ADR 0052, M17-17 note) -- and the team's copy of a rota must say which
+// day is a person's rest day. The manager's variant keeps every word.
+var shareLabelWords = map[shifts.LabelKind]string{
+	shifts.LabelWeeklyOff: shiftLabelWords[shifts.LabelWeeklyOff],
+	shifts.LabelDayOff:    shiftLabelWords[shifts.LabelDayOff],
+	shifts.LabelAnnual:    shiftShareLabel,
+	shifts.LabelUnpaid:    shiftShareLabel,
+	shifts.LabelSick:      shiftShareLabel,
+	shifts.LabelMaternity: shiftShareLabel,
+}
+
 var (
 	scheduleWithTotals = scheduleVariant{totals: true, labels: shiftLabelWords}
-	scheduleShare      = scheduleVariant{labels: shiftLabelWords}
+	scheduleShare      = scheduleVariant{labels: shareLabelWords}
 )
 
 var problemShiftPDFVariant = pages.ProblemView{

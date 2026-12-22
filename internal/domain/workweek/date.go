@@ -1,7 +1,7 @@
 // Package workweek is the calendar and contract arithmetic of the HR module (M17-09; ADR 0052;
 // docs/plan/m17-ik.md): one pure place for the week, the month, the plan lock, the employment window, a
-// leave request's days, the effective-dated resolver and the contract's minutes, so that two screens never
-// work a date out two ways (HR-REF §0.3/1, §2.12/5).
+// leave request's days, the effective-dated resolver, the contract's minutes and the business day an instant
+// falls in (BusinessDayAt, M17-28), so that two screens never work a date out two ways (HR-REF §0.3/1, §2.12/5).
 //
 // ITS UNIT IS THE WORKING WEEK, Monday to Sunday (HR-REF §2.8): a month is a set of weeks, the plan lock is a
 // week's, a contract is weekly, and leave days are laid onto a week's or a month's window.

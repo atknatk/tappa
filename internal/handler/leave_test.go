@@ -31,6 +31,8 @@ type fakeLeave struct {
 	decides []leave.DecideCmd
 	err     error
 	decided leave.Decided
+	// pendingMark: Mark answers a record born pending (a branch's crediting leave, Q90 (b)).
+	pendingMark bool
 }
 
 func (f *fakeLeave) Mark(_ context.Context, _ leave.Actor, cmd leave.MarkCmd) (leave.Marked, error) {
@@ -39,6 +41,9 @@ func (f *fakeLeave) Mark(_ context.Context, _ leave.Actor, cmd leave.MarkCmd) (l
 	f.marks = append(f.marks, cmd)
 	if f.err != nil {
 		return leave.Marked{}, f.err
+	}
+	if f.pendingMark {
+		return leave.Marked{RecordID: uuid.New(), Status: leaverules.Pending}, nil
 	}
 	return leave.Marked{RecordID: uuid.New(), Status: leaverules.Approved}, nil
 }

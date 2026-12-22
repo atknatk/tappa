@@ -15,7 +15,8 @@
 -- restates it, although RLS is on. No unit filter: the view is Go's (M17-20's definition).
 --
 -- NOTHING HERE UPDATES OR DELETES A LEAVE ROW: the record and its steps are append-only for every role (00144). The two
--- configuration tables are only INSERTed, ON CONFLICT DO NOTHING (the materialiser).
+-- configuration tables are only INSERTed, ON CONFLICT DO NOTHING (the materialiser). The one UPDATE here is an annual
+-- allowance row's soft deletion (deleted_by alone, M17-25) -- an entitlement is configuration, not a leave record.
 
 -- name: LockLeavePerson :one
 -- THE PERSON'S LEAVE LOCK, and the facts the write checks about them, in one statement (shifts.sql's LockPlanPerson
@@ -43,6 +44,19 @@ WHERE e.tenant_id = @tenant_id
 -- asks the gate again (M17-23 step 10). A person not on this business's roster returns no row. No profile venue: the
 -- editor's view is the dated unit's (view.go), and the person's scope is the grid's question, asked before this read.
 SELECT e.status,
+       e.employment_type
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @employee_id;
+
+-- name: GetLeaveCardPerson :one
+-- The person's facts for the employee card's annual leave section (M17-25), WITHOUT the leave lock -- the card is a
+-- read and does not queue behind a write. The profile venue answers ONE question: may the actor read the person's
+-- leave at all (ActLeaveRead over the card's own venue, M17-06's card)? No: the one answer ErrUnknownPerson. The
+-- records' own view is the dated unit's (view.go), never this venue's. A person with no home venue is readable by head
+-- office alone (K-14). A person not on this business's roster returns no row.
+SELECT e.status,
+       e.location_id,
        e.employment_type
 FROM employees e
 WHERE e.tenant_id = @tenant_id
@@ -258,3 +272,72 @@ WHERE s.tenant_id = @tenant_id
   AND s.plan_entry_id = ANY(@entry_ids::uuid[])
   AND s.step = 'cancelled'
 ORDER BY s.plan_entry_id, r.start_date, s.id;
+
+-- ---------------------------------------------------------------- the leave screens (M17-25) --
+
+-- name: ListPersonAnnualHistory :many
+-- THE CARD'S ANNUAL LIST (M17-25): one person's ANNUAL records that start in [@from_day, @through_day] -- the year a
+-- record's days are counted in (M17-21: a record belongs to its start year) -- in every state, a rejected or cancelled
+-- one included, because the card draws each with its status. History, so no liveness anti-join (leaveRecordReaders).
+-- No unit filter: the caller keeps a record only when it is in the reader's view (view.go), and draws no other type.
+-- The four step flags derive the state (never born_status alone).
+SELECT r.id,
+       r.start_date,
+       r.end_date,
+       r.born_status,
+       r.origin,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'submitted')::boolean AS submitted,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'approved')::boolean AS approved,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'rejected')::boolean AS rejected,
+       EXISTS (SELECT 1 FROM leave_steps s WHERE s.tenant_id = r.tenant_id AND s.record_id = r.id AND s.step = 'cancelled')::boolean AS cancelled
+FROM leave_records r
+WHERE r.tenant_id = @tenant_id
+  AND r.employee_id = @employee_id
+  AND r.type_code = 'annual'
+  AND r.start_date >= @from_day::date
+  AND r.start_date <= @through_day::date
+ORDER BY r.start_date, r.id;
+
+-- name: ListPendingLeave :many
+-- THE PENDING BLOCK (M17-25; head office's alone): every live record waiting for a decision -- born pending, or a
+-- planned label submitted and not yet approved -- with its person, its writer (the actor who put it to pending:
+-- decide.go's four-eyes rule -- the birth's writer when it was born pending, else the submitted step's) and the moment
+-- it began to wait. NO LIMIT (M17-20's "Bedel"): the caller filters by the view in Go and cuts the list after it.
+SELECT r.id,
+       r.employee_id,
+       e.full_name AS employee_name,
+       r.type_code,
+       r.start_date,
+       r.end_date,
+       r.origin,
+       w.full_name AS writer_name,
+       (CASE WHEN r.born_status = 'pending' THEN r.created_at ELSE sub.created_at END)::timestamptz AS waiting_since
+FROM leave_records r
+JOIN employees e ON e.tenant_id = r.tenant_id AND e.id = r.employee_id
+LEFT JOIN leave_steps sub ON sub.tenant_id = r.tenant_id AND sub.record_id = r.id AND sub.step = 'submitted'
+JOIN admin_users w ON w.tenant_id = r.tenant_id
+                  AND w.id = (CASE WHEN r.born_status = 'pending' THEN r.created_by ELSE sub.created_by END)
+WHERE r.tenant_id = @tenant_id
+  AND (r.born_status = 'pending' OR sub.id IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM leave_steps a WHERE a.tenant_id = r.tenant_id AND a.record_id = r.id AND a.step = 'approved')
+  AND NOT EXISTS (SELECT 1 FROM leave_steps AS x WHERE x.tenant_id = r.tenant_id AND x.step IN ('rejected', 'cancelled') AND x.record_id = r.id)
+ORDER BY waiting_since, r.id;
+
+-- name: InsertAnnualEntitlement :one
+-- A dated annual allowance row (M17-25). created_by is the transaction's actor (00144's actor belt); 00144's own-row
+-- belt refuses a linked manager's own row (leave_not_on_own_row). days 0-366 is checked at the boundary first.
+INSERT INTO annual_leave_entitlements (tenant_id, employee_id, days, effective_from, created_by)
+VALUES (@tenant_id, @employee_id, @days, @effective_from::date, @created_by)
+RETURNING id;
+
+-- name: DeleteAnnualEntitlement :one
+-- THE SOFT DELETION of one live allowance row of the person (M17-25): deleted_by alone -- the one column tappa_app may
+-- update; deleted_at is 00144's trigger's. A row of another person, a deleted one or none at all returns NO ROW. The
+-- row stays (append-only history); the resolution leaves it out.
+UPDATE annual_leave_entitlements
+SET deleted_by = @deleted_by
+WHERE tenant_id = @tenant_id
+  AND employee_id = @employee_id
+  AND id = @id
+  AND deleted_by IS NULL
+RETURNING id;

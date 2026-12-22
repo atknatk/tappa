@@ -2385,6 +2385,21 @@
     .shift-who { min-width: 7rem; max-width: 9rem; }
     .shift-grid .shift-sub { display: none; }
   }
+  /* The leave screens (M17-25). Status chips are the palette's: the word is ink, the state's colour is the frame and
+     the tint (pending saffron, approved green, rejected tomato, cancelled porcelain, planned a dashed ink frame). The
+     counter's tone is the palette's too; neither is the HR label exception. */
+  .leave-chip { @apply inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 font-display text-xs font-medium text-ink; }
+  .leave-chip--planned { @apply border-dashed border-ink/40 bg-paper; }
+  .leave-chip--pending { @apply border-saffron bg-saffron-lite; }
+  .leave-chip--approved { @apply border-tappa-green bg-green-lite; }
+  .leave-chip--rejected { @apply border-tomato bg-tomato/10; }
+  .leave-chip--cancelled { @apply border-line bg-porcelain; }
+  .leave-chip--punched { @apply border-ink/40 bg-porcelain; }
+  .leave-counter { @apply inline-flex rounded-xl border border-line bg-paper px-3 py-1; }
+  .leave-counter--amber { @apply border-saffron bg-saffron-lite; }
+  .leave-counter--red { @apply border-tomato bg-tomato/10; }
+  .leave-reasons { @apply text-sm text-ink/70; }
+  .leave-failed { @apply border-l-4 border-tomato pl-3 text-sm text-ink; }
 }
 
 /* =====================================================================

@@ -49,6 +49,9 @@
 - **M17-14 uygulama notu (2026-12-20).** En sonda: planın yazma yolu (`internal/domain/shifts`) — adımların ifşa kuralı olan sırası, kişinin ad
   alanlı vardiya kilidi, kapsamın yazma içinde okunması ve birim çiftinin doğrulanması (D4), iki kemerin reddinin tek `ErrWeekLocked`'a
   çevrilmesi, Q85 (a)'nın 409 cümlesi, redline R5f (`SET CONSTRAINTS`) ve adlandırılmış bedeller.
+- **Faz D'nin ADR'si (2026-12-22).** Ç5'in (hafta kilidi, anlık görüntü, kilit öncesi liste) depolama ve kilit sınırı kararları ve §6'nın
+  yayın anahtarı önerisi [ADR 0053](0053-calisilan-saat-kilidi-ve-parity-yayini.md)'tedir (*Önerildi*). Bu ADR'nin K1–K6'sı ve Ç1–Ç7'si
+  değişmez; Faz D kartlarının iptal ve iş günü uygulama notları yine bu ADR'nin sonuna eklenir.
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
@@ -1458,7 +1461,7 @@ mutasyonlu).
 | Operatör (`op_*`), holding (`holding_*`), `/v1` (sandbox dahil), akış (`punch_feed`, `holding_feed`), tap yolu, aktivasyon, canlı QR, defter (ledger) | hiçbir şeyi — pozitif izin listesi (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`, mutasyon seti `TestLeave00144_TheAllowListCatchesTheShapesTheCardNames`) |
 | Ops insan rolleri (`tappa_readonly`, `tappa_readwrite`) | `leave_records` ve `leave_steps`'ten hiçbir şeyi (00123'ün DO bloğu, rol üyeliği üzerinden de); öteki dört tablo okunur kalır. `scoped-access.sql` istisnası kullanıcıdadır |
 | Çalışanın kendisi | M17'de yüzey yok (Q72) |
-| Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adı yalnız görünümdeki kayıtta; gerekçe asla |
+| Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adı yalnız görünümdeki kayıtta; gerekçe asla. Ekiple paylaşılan kopya (*"Share with team"*) dört izin etiketini (Annual, Unpaid, Sick, Maternity) tek sözcük *"Leave"* basar; Weekly Off ve Day Off dinlenme günüdür, adıyla kalır (Q94 (b), kullanıcı kararı 2026-12-21; `TestShiftsPDF_TheShareCopyNamesNoLeave`, `TestShiftsPDF_TheShareCopyIsTheSameBytesWhateverTheLeave`) |
 
 İzin tipi sağlık verisine yakındır (GDPR md. 9). `leave_records` ve `leave_steps` M17-05'in kişisel veri sevk kapısına girer: işletme
 silmesi (M16-61) ve Q13'ün anonimleştirmesi onları kapsamadan üretime çıkmaz (`deploy/README.md`, Q13 ve M16-61'in 2026-12-21 notları).
@@ -1588,6 +1591,7 @@ düzeltmesi M17-15 kartının sonundadır (madde 1–20).
    alır, her biri kişi uuid'inin bayt sırasıyla. replace-day bunun tek kişilik hâlidir; M17-22'nin yazarları (`Decide` dahil) yalnız
    `'leave:'` alır, aynı sırayla. Hiçbir iki yazar döngüde beklemez (`bulk_lock_db_test.go`: `pg_locks` ölçümü ve iki eşzamanlılık
    testi). N kişilik yazma 2N advisory kilidi tutar; kilit tablosu dolarsa 53200 ve bütün yazma düşer (kart madde 16).
+   Kilit tablosu paylaşılır; dolduğunda eşzamanlı başka işlemler de 53200 alabilir.
 2. **Etiketler yalnız tam görünümde kopyalanır.** Kaynağın etiketi yalnız kişinin ev birimi `ActLeaveMark` kapsamındaysa okunur
    (`leave.FullView`); değilse sayısız sabit cümle (*"Day labels are copied only for people whose home is in your branches."*).
    Şablon yalnız Weekly Off ve Day Off'u saklar; atlananlar sayılır, ama yalnız tam görünümdeki kişilerinkiler.
@@ -1602,3 +1606,85 @@ düzeltmesi M17-15 kartının sonundadır (madde 1–20).
 6. **Şablonun adı denetime girmez.** `shift_template.saved` / `.deleted` satırının `detail`'i kimlikleri ve dilim sayısını taşır; ad
    yöneticinin serbest metnidir. Kopya ve uygulama audit yazmaz: kayıtları `shift_log`'dur. Tek `UPDATE` şablonun yumuşak silmesidir
    (`DeleteShiftTemplate`, `deleted_by`); adlandırılmış istisna olarak `queries_test.go`'da tutulur.
+
+## M17-24 uygulama notu (2026-12-21)
+
+Uygulama: merkezin İK ayarları ekranı. Ekran `/admin/hr` adresindedir, panelin altbilgi satırıdır (`HROnly` + `HeadOfficeOnly`).
+Yazarlar `internal/domain/leave`'dedir: tatiller `holidays.go`'da; tipler, genel ayarlar ve sayfa okuması `settings.go`'da. Handler
+`internal/handler/hrsettings.go`'dur. Kart düzeltmesi M17-24 kartının sonundadır.
+
+1. **Adlandırılmış bedel: merkez kuralı yalnız Go'dadır** (güvenlik LOW, 2026-12-21; migration eklenmedi). `hr_settings`,
+   `leave_types` ve `public_holidays` yazmalarında veritabanı "yalnız merkez" kuralı taşımaz; 00144'ün kemeri yalnız yazanın işaretli
+   aktör olmasını ister. Kural iki kattadır: rota sınıfı (`scopeHeadOffice`) ve domain'in `settingsWriter`'ı (`Actor.Mark`'tan sonra
+   `ActLeaveSettings`). `leave_records`'taki Q90 kemerleri bunun tersidir; orada kural veritabanındadır. Bu tablolara yazan yeni bir
+   yol `settingsWriter`'dan geçer ya da bu bedeli yeniden açar.
+2. **İlk kayıt ön ayarı aynı işlemde yazar.** Değişiklik getirmeyen kayıt işlemi geri alır, materialiser'ın satırlarıyla birlikte.
+3. **Tohumlama kısmi indeksi hedefler** (`ON CONFLICT (tenant_id, holiday_date) WHERE deleted_at IS NULL DO NOTHING`), satır başına
+   bir ifadeyle. Hiçbir şey eklemeyen tohumlama iz yazmaz.
+4. **İz** alan adları, tarih, yıl ve sayı taşır; değer ve tatil adı taşımaz.
+
+## Faz B kapandı (2026-12-21, M17-19)
+
+Faz B'nin kartları (M17-12 … M17-18, etiket kolu M17-23) ortak dalda. Migration'lar **00142–00144**, üçü de yalnız genişletir (on yeni
+tablo; var olan tabloya sütun, tetikleyici ya da yetki eklenmez); geri dönüş binary'nindir ve Faz B yeni bir geri alma ön koşulu
+doğurmaz — eski binary için tek etki, plan ya da izin kaydı adlandıran şube/departman silmesinin *"in use"* olmasıdır
+(`deploy/README.md` *"M17-19 — Faz B"*). Büyük koşu kapanış commit'inin tek CI koşusudur (`make check` — tam `-race` takımı —,
+`make check-sandbox`, `make restore-check`, `make audit`); koşu numarası `state.md`'de. Etkin yetki kataloğu `privCatalogAllowed`'a eşittir
+(eşitlik testi); Faz B'nin satırları okundu: on tablonun hepsi RLS `enable,force`, `tappa_app` append-only dördünde yalnız INSERT +
+SELECT, hiçbir yerde DELETE yok, tetikleyici fonksiyonları yalnız sahibinde. Append-only aile on yedi tablodur ve üç yerde
+adlandırılır. Plan kilidi her yazma yolunda Go kapısı ve DB kemeriyle ayrı ölçüldü; etiket kolunun kemeri SQL düzeyinde ölçülür (kol
+üzerinden uçtan uca ölçüm adlandırılmış boşluktur: servisin saati leave paketinden kurulamaz). Tap yolunun Faz B diff'i boştur, plan
+tabloları tap yolunun hiçbir sorgusunda geçmez ve kişinin dokunuş kilidi değişmedi (`TestPhaseB_*`). Holding'siz golden'lar bayt bayt
+aynıdır; panel kabuğu yalnız Shifts sekmesi kadar değişti. Migration numaraları bütün uzak dallarda yeniden ölçüldü: `main` 00117,
+M16 Faz H 00118–00121, M17 00122–00144, çakışma yok.
+
+**Koşul — Q94 (b) — sağlandı.** Kullanıcı Q94'ü (b) olarak cevapladı (2026-12-21): *"Share with team"* PDF'i dört izin etiketini
+(Annual, Unpaid, Sick, Maternity) nötr *"Leave"* basar; Weekly Off ve Day Off adıyla kalır. Değişiklik ayrı dalda (`q94-work`)
+yazıldı ve ortak dala alındı (`15168d9c`); Faz B kapandı. 00144'ün ayar yetkileri
+M17-24'ün yazarlarına erken açıldı (`leave_types`, `hr_settings`, `annual_leave_entitlements`, `public_holidays`; Faz B'de yazarları
+yok — güvenlik denetimi LOW). **`main`'den önce kullanıcı adımları** (plan M17-19 *"Kapanış"*): PDF'in gerçek görüntüleyicilerde elle
+denetimi (Preview, Acrobat, pdf.js, Maltaca metin seçimi, telefonda *Export PDF*); `scoped-access.sql`'in iki izin tablosu istisnası;
+Faz A'nın kişisel veri kapısı (M16-61, Q13) ve binary geri alma ön koşulu (00136). **Faz B `main`'e alınmadı.** Sıradaki: Faz C'nin
+kapanışı (M17-26; M17-24 ve M17-25 ortak dalda).
+
+## Faz C kapandı (2026-12-21, M17-26)
+
+Faz C'nin altı kartı (M17-20 … M17-25) kapandı; Faz B'nin izne bağlı kartları (M17-15, M17-17, M17-18) aynı dalda onların arasında
+birleşti, Faz B'nin kapanışı M17-19'dur. Migration **00144** (M17-20; Faz B 00142–00143), genişletir; `origin/main` 00117'de, çakışma
+yok, M16 Faz H'nin sırası `deploy/README.md`'nin maddesidir (Faz H'nin dosyaları gerekirse 00145+'ya). Uygulanmış hiçbir migration
+değişmedi (birleşme tabanından bu yana yalnız eklemeler).
+
+1. **Katalog.** 00144'ün altı tablosunun (`leave_records`, `leave_steps`, `leave_types`, `hr_settings`, `annual_leave_entitlements`,
+   `public_holidays`) ve 00142'nin dördünün etkin yetkisi `privCatalogAllowed`'la sütun sütun aynı. Ops rollerinin iki izin tablosunda
+   yetkisi yok (`TestLeave00144_TheOpsRolesReachNoLeave`); üretimin `scoped-access.sql` istisnası kullanıcı adımıdır.
+2. **Append-only aile** on yedi tablo, üç listede aynı (`TestAppendOnlyTablesAreNamedByBothScripts`); Faz B ve C'nin dördü
+   (`planned_shifts`, `shift_log`, `leave_records`, `leave_steps`) içinde.
+3. **Geri alma.** 00144'ün `Down`'u satırsız veritabanında temiz, satırlı veritabanında 55000, `tappa_app`'le 42501
+   (`TestLeave00144_TheDown`); `leave_steps` satırı `leave_records` satırı olmadan var olamaz (FK), tek başına vakası yoktur.
+4. **Şablon CHECK'i.** `shift_template_slots`'ta dinlenme dışı `off_code` yok (`shift_template_slots_off_code_is_a_rest_label`,
+   `TestLeave00144_ATemplateKeepsTheRestLabelsAlone`).
+5. **Taramalar (M17-26).** İzin kaydı okuyan her işlev `view.go`'nun tanımını kendisi sorar (`TestLeaveView_EveryReaderAsksTheOneDefinition`,
+   işlev düzeyinde, go/ast; kapalı istisna listesi gerekçeli yedi işlevdir — iki sayılan okuma (kapıların olguları `read.go`'nun
+   `readFacts`'i; merkezin tip başına bekleyen sayısı `settings.go`'nun `pendingByType`'ı, yalnız merkez, `ActLeaveSettings`), tek kaydı
+   okuyan ilkel `getRecord` (her çağıranı taranır), çağıranın kapıladığı üç okuyucu (`decideOne`: `Decide` önce her id'yi `lookup`'tan
+   geçirir; `UnitLabels`: shifts'in toplu okuması yalnız `FullView`'un tuttuğu kişileri verir, `internal/domain/shifts/bulk.go`;
+   `heldDays`'in hedef hafta okuması (`bulk.go:677`) kişileri süzmez ve yalnız planlı biti okur — M17-15'in 17 (a) maddesinin adlandırılmış bedeli;
+   `endedBySlices`: plan kolunun kendi birimi) ve kartın kendi kapısı (`AnnualCard`: kişinin profil şubesi üzerinden `ActLeaveRead`,
+   M17-25)); izin alanının üç denetim yazarı kapalı listededir, her biri kapalı ayrıntı tipini `Detail: d` olarak yazar
+   (`TestLeaveTrail_EveryWriterHasAClosedDetail`; hak satırları `TestEntitlementDetail_CarriesNoTypeAndNoReason`); tap yolu, `/v1`, akış,
+   operatör ve sandbox iki izin tablosunu anmaz (`TestLeave00144_EveryLeaveNamingIsOnTheClosedList`); envanterdeki her panel yazması askı
+   yürüyüşündedir (`TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`); Q92 (a) ve Q93 (a)'nın (b) kolu soru kaydı dışında
+   anılmaz (`TestLeaveDecisions_OnlyTheAArmRemains`).
+6. **Goldenlar.** Holding'siz ve izinsiz işletmenin panel sayfaları bayt bayt aynı; Faz C'de golden verisi değişmedi. Değişenler gerekçeli
+   ve golden'ın dışında çizilir: Shifts'in hücre önceliği (M17-23 notu, madde 1), merkezin İK ayarları sekmesi (M17-24; İK servisi
+   bağlanmadan çizilen krom bayt-aynı, `HROnly`), çalışan kartının yıllık izin bölümü (M17-25; bağlı kartın golden'ı yok, bölüm
+   `TestLeaveCard_ThroughTheCardPage`'de) ve inceleme sayfasının bekleyen izin bloğu (M17-25, `spikeHead`; blok yokken sayfa bayt aynı).
+7. **`probeLockTimeout`.** Kapanış 60 ilişki (`tenantsClosureRelations`), 60 × 15 ms = 900 ms < 1 s; sabit türetilmedi.
+8. **Sorular.** Q89 (a) → M17-24 (ayarın metni), M17-38; Q90 (b) → M17-22, M17-25; Q91 usulle uygulandı (CLAUDE.md metni M17-26'da önerildi, onaylı metin ayrı
+   `docs(claude)` commit'iyle yazılır — Q88 emsali); Q92 (a) → M17-21, M17-22, M17-23, M17-17 (okuma yarısı), M17-25 (sayaç), M17-27 (inceleme işareti), M17-34 (hücre),
+   M17-38 (kredi); Q93 (a) → M17-21, M17-22, M17-23, M17-38.
+9. **Sevk.** Faz C `main`'e alınmaz: kişisel veri kapısı (M16-61, Q13) kapalı ve iki izin tablosunu ve hak satırlarını kapsar.
+10. **Devir.** Faz D ve E'nin devir notları yeniden okundu; her madde bir kartta. Yerini bulmayan tek madde: reddedilen iznin gerekçesini
+    (`leave_steps.reason`) kimin göreceği — bugün hiçbir ekran okumaz; Faz D'nin başında soru olarak açılır.
+
+Büyük testler kapanış koşusunda bir kez CI'da; koşu ve güvenlik denetiminin sonucu `state.md`'dedir.

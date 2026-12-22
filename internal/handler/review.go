@@ -138,6 +138,12 @@ const maxReviewBody = 8 << 10
 
 // reviewSection renders the queue.
 func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
+	a.renderReview(w, r, http.StatusOK, nil)
+}
+
+// renderReview renders the queue with status. decided is a pending leave decision's outcome (M17-25: the block's form
+// is answered by this page, drawn by the decision's own request); nil for a plain visit.
+func (a *AdminAuth) renderReview(w http.ResponseWriter, r *http.Request, status int, decided *pendingResult) {
 	id := httpx.AdminOf(r)
 	after := reviewCursor(r)
 
@@ -194,6 +200,11 @@ func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
 		zone = time.UTC
 	}
 	v.ZoneLabel = zone.String()
+	// M17-25: head office's pending leave block -- nil (the page as it was) when nothing waits.
+	if p := a.leavePendingBlock(r, decided, zone); p != nil {
+		p.Shown = true
+		v.LeavePending = *p
+	}
 	// THE FOCUS LINKS KEEP THE PAGE'S KEYSET POSITION, so choosing a record on page three
 	// reloads page three rather than the first. The position is re-encoded from the parsed
 	// cursor, never echoed from the address: half a position or a malformed one is dropped
@@ -244,7 +255,7 @@ func (a *AdminAuth) reviewSection(w http.ResponseWriter, r *http.Request) {
 		v.MoreHref = reviewHref + "?" + q.Encode()
 	}
 
-	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminReview(v))
+	a.renderPanel(w, r, status, v.PanelChrome, pages.AdminReview(v))
 }
 
 // confirmedDecision returns the outcome to confirm, having CHECKED IT, or "".
@@ -713,6 +724,9 @@ func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup b
 		// The Shifts tab is drawn while the plan's reader is wired (M17-16): a panel without it draws the chrome
 		// as it was before M17-16, byte for byte.
 		Shifts: a.shiftGrid != nil,
+		// The HR settings tab (M17-24) likewise: drawn while the service is wired, and for head office alone
+		// (HeadOfficeOnly); without it the chrome is as it was before M17-24, byte for byte.
+		HR: a.hr != nil,
 	}
 	// THE SUSPENSION STRIP (ADR 0025 §3) is built here for the reason the badge and the
 	// brand are: it sits in the chrome, so every section gets it from this one place.

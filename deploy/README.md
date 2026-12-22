@@ -6185,7 +6185,8 @@ gerekmez.
 **Kişisel tablo ve iki BYPASSRLS ops rolü (00123, ADR 0052 K6).** `employee_personal_details` oluşturulduğu
 migration'da `tappa_readonly` ve `tappa_readwrite`'tan (varsa) **bütün yetkileriyle** geri alınır (ADR 0051 §2'nin
 `DO` bloğu deseni; rol yoksa blok bir şey yapmaz). **Operatör kapısı:** `scoped-access.sql`'in (ADR 0048, bu dalda
-yok) yeniden koşusu tabloyu geri vermesin diye betiğe tablo için kalıcı istisna eklenir — `GRANT SELECT ON ALL
+yok) yeniden koşusu tabloyu geri vermesin diye betiğe tablo için kalıcı istisna eklendi (`ops-scoped-leave-work` @ `d29b36d5`,
+2026-12-22; üretim koşusu kullanıcıda — aşağıda *"Faz A"* kontrol listesindeki Q84 maddesi) — `GRANT SELECT ON ALL
 TABLES` ve `tappa_app`'ın yazmalarının kopyası bu tabloyu atlar. Migration'ın son kontrolü iki rolden birinin
 tabloda yetkisi kalırsa (ör. bir rol üyeliği yoluyla) 55000 ile **reddeder**: kişisel veri bir BYPASSRLS insan
 rolüne açık kalarak deploy edilmez.
@@ -6447,8 +6448,17 @@ onu `via = tappa_app` satırıyla bulur; aşağıdaki üç sorgunun kendisi de g
 tappa_identitydefiner` (ara halka `INHERIT FALSE`) zinciriyle koşuldu: ilk ikisi 0, üçüncüsü `via = tappa_identitydefiner`,
 `role_insert = true` tek satır döndürdü. Bu yüzden üyelik tek tek adlı rollerle değil, zincirin her halkasının yetkisiyle ölçülür.
 
-Betiğin değişikliği o daldadır; üretimdeki ölçüm kullanıcıdadır. **Ölçüm (salt okuma, `tappa_owner` ya da superuser ile; rol
-yoksa sorgular boş döner):**
+**Betiğin değişikliği yapıldı (2026-12-22):** `ops-scoped-leave-work` @ `d29b36d5` (tabanı `ops/tappa-scoped-access` @
+`3385743e`; M17 dalında değil, birleştirilmedi; iki mercek ONAY). Sekiz yazma betikte iki gruptur: kullanıcı kararı (a)'nın dördü ve
+yukarıdaki dört genişletme. Geçici veritabanlarında ölçüldü (goose 144'te yeni / eski / yeniden yeni betik; kişisel tablo / kapsam
+yazması satırı): 0/0, 10/6, 0/0; goose 117'de yeni betik 0/0. **Kullanıcıda kalan:** üretimde koşmadan önce Q84'ün dört
+genişletmesine onay (00117'de değişen tek yetkiler bunlardan ikisidir, `tappa_readwrite`'ın `admin_users (role)` INSERT/UPDATE'i —
+koordinatör kararı 2026-12-22), sonra koşu ve ölçüm. Betiğin sürümü hash'le değil **içerikle** sınanır: ops dalının `deploy/README.md`'si → *"Kapsamlı erişim (ADR
+0048)"* → *"2) Veritabanı rolleri ve yetkileri"* → *"M17'nin kişisel tabloları ve kapsam sınırı"* iki `grep`'i verir (`OK` ya da
+`ESKI SURUM -- KOSMA`). ⚠️ **Aşağıdaki üç sorgu yalnız M17 migration'larından sonra içindir:** `admin_user_scopes`'u ve
+`admin_users.scope_mode`/`scope_gen`'i adıyla anar, **00117'de hata verir** (ilişki/sütun yok). Bugünkü üretimde ops dalının aynı
+bölümündeki korumalı sorguyu kullan (var olmayan tablo ve sütunu atlar, M17'den sonra sekizini de ölçer). **Ölçüm (salt okuma,
+`tappa_owner` ya da superuser ile; rol yoksa sorgular boş döner):**
 
 ```sql
 -- Tablo düzeyi: 0 satır beklenir.
@@ -6781,10 +6791,13 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
 
 ### Kişisel veri ve ops rolleri — deploy'u durdurabilecek iki kapı
 
-- **Kişisel veri sevk kapısı (M17-05, M17-11; M17-20).** `employee_personal_details` (00123) ve izin kayıtları — `leave_records`,
+- **Kişisel veri sevk kapısı (M17-05, M17-11; M17-20; M17-26).** `employee_personal_details` (00123) ve izin kayıtları — `leave_records`,
   `leave_steps` (00144; izin tipi sağlık verisine yakındır, ret gerekçesi serbest metindir) — işletme silmesi (M16-61) ve Q13'ün
-  anonimleştirmesi onları kapsamadan **üretime çıkmaz**. Durum (2026-12-19, okundu): M16-61 `todo`, hiçbir dalda migration'ı yok
-  (`m16-55-business-deletion`'ın 00121'i yalnız ondan söz eder); Q13 açık. **Kapı kapalı: Faz A `main`'e birleştirilmez.**
+  anonimleştirmesi onları kapsamadan **üretime çıkmaz**. **M16-61'in koşulu — hak satırları:** `annual_leave_entitlements` (00144,
+  M17-25; kişinin yıllık izin hakkı) `tenants`'a, `employees`'a ve iki `admin_users` sütununa `ON DELETE RESTRICT` ile bağlıdır; işletme
+  silmesi bu satırları kişiden, hesaptan ve işletmeden **önce** siler, yoksa silme RESTRICT'e takılır. Durum (2026-12-21, M17-26
+  yeniden okudu): M16-61 `todo`, hiçbir dalda migration'ı yok (`m16-55-business-deletion`'ın 00121'i yalnız ondan söz eder); Q13 açık.
+  **Kapı kapalı: Faz A, B ve C `main`'e birleştirilmez.**
 - **Ops rollerinin üyelikleri.** 00123'ün son kontrolü `tappa_readonly` ya da `tappa_readwrite`'ın kişisel tabloda bir yetkisi
   kalırsa (ör. `pg_read_all_data` üyeliği yoluyla) 55000 ile reddeder: **deploy'un migration adımı durur.** `has_*_privilege`
   yalnız mirası sayar; `INHERIT FALSE` bir üyelik kontrolden geçer ama `SET ROLE` ile tabloya ulaşır (Q84 ölçümünün dersi,
@@ -6802,8 +6815,11 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
   ```
 
   Satır dönerse birleştirmeden önce kullanıcıya sorulur. Üyeliği kaldırmak ADR 0048/0051'in operatör kapısıdır.
-- **Betik (`ops/tappa-scoped-access`, ADR 0048).** Dalın ucu (`3385743e`, 2026-12-19 okundu) ne `employee_personal_details`'in
-  kalıcı istisnasını (M17-05) ne de M17-04'ün sekiz kapsam yetkisinin dışlanmasını (Q84) taşıyor. İkisi de kullanıcıdadır.
+- **Betik (ADR 0048).** `ops/tappa-scoped-access`'in ucu (`3385743e`) ikisini de taşımaz; değişiklik `ops-scoped-leave-work` @
+  `d29b36d5`'te yapıldı (2026-12-22, birleştirilmedi; iki mercek ONAY): `employee_personal_details`'in (M17-05), `leave_records`'ın
+  ve `leave_steps`'in (M17-20) kalıcı istisnası tek kaynaklı yasak listesinde, M17-04'ün sekiz kapsam yazmasının dışlanması (Q84)
+  iki grupta; listede olmayan bir geri alınmış tablo koşuyu reddeder (ilk koşu hariç, `tappa_owner`'ın `pg_default_acl` izi). Üretim
+  koşusu ve ölçümü kullanıcıdadır; koşudan önce Q84'ün dört genişletmesine onay bekleniyor (aşağıdaki kontrol listesi).
 
 ### ✅ `main` öncesi kontrol listesi — Faz A (hepsi kullanıcı adımı ya da kullanıcı kararı)
 
@@ -6812,21 +6828,27 @@ kararıdır (CLAUDE.md §10).
 
 - [ ] **M17-02 — üretim ölçümü** (salt okuma, yalnız sayı; kartın altı ölçümü). Kart `deferred`. Ölçüm üretim sınırının içinde
       yapılır.
-- [ ] **Q84 — betik ve ölçüm.** `scoped-access.sql`'e sekiz kapsam yetkisinin dışlanması ve kişisel tablonun kalıcı istisnası
-      eklenir. Üretimde M17-04 bölümünün üç sorgusu koşulur (hepsi 0).
-- [ ] **M17-20 — betik.** `scoped-access.sql`'e `leave_records` ve `leave_steps` için kalıcı istisna eklenir (iki rol, her yetki),
-      betiğin yeniden koşusu onları geri vermez.
+- [x] **Q84 ve M17-20 — betik.** Yapıldı (2026-12-22): `ops-scoped-leave-work` @ `d29b36d5` — sekiz kapsam yazmasının dışlanması
+      ve üç kişisel tablonun (`employee_personal_details`, `leave_records`, `leave_steps`; iki rol, her yetki) kalıcı istisnası;
+      geçici veritabanlarında ölçüldü (M17-04 bölümü).
+- [ ] **Q84 — onay.** Üretimde koşmadan önce kullanıcı Q84'ün dört genişletmesini onaylar (`admin_user_scopes` UPDATE,
+      `admin_users (scope_gen)` UPDATE, `admin_users (role)` UPDATE ve INSERT; 00117'de değişen tek yetkiler son ikisidir).
+- [ ] **Q84 — koşu ve ölçüm.** Koşmadan önce betiğin sürümü içerikle sınanır (ops dalının iki `grep`'i `OK` basmalı; daha eski bir
+      sürüm kişisel tabloları geri verir). Bugünkü üretimde (00117) ops dalının korumalı Q84 sorgusu koşulur — M17-04 bölümünün üç
+      sorgusu 00117'de hata verir —; M17 deploy'undan sonra betik yeniden koşulur ve üç sorgu da (hepsi 0) ölçülür.
 - [ ] **M17-20 — üretim ölçümü.** Betik koştuktan sonra üretimde `has_table_privilege` / `has_any_column_privilege` ile iki rolün
       iki tabloda hiçbir yetkisi olmadığı ölçülür (0 satır; yukarıdaki üyelik sorgusu da 0).
 - [ ] **Ops rollerinin üyelikleri** — yukarıdaki özyinelemeli sorgu üretimde 0 satır.
 - [ ] **Kişisel veri kapısı** — M16-61 üretimde çalışıyor ve Q13'ün anonimleştirmesi `employee_personal_details`'i, `leave_records`'ı
-      ve `leave_steps`'i kapsıyor. Bugün **kapalı**.
+      ve `leave_steps`'i kapsıyor; işletme silmesi kişinin hak satırlarını da (`annual_leave_entitlements`, M17-25) siler. Bugün
+      **kapalı** (M17-26 yeniden okudu).
 - [ ] **Binary geri alma ön koşulu okundu.** Yukarıdaki dört adım ve operasyonel kural deploy'u yapacak kişide hazır. Deploy günü
       yönetici daveti yollanmaz.
-- [ ] **Migration numaraları ve M16 Faz H.** Faz A 00122–00141'i kullanır. M16 Faz H **00118–00121**'i ayırmış ve uygulamamıştır
-      (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. Faz A önce
-      `main`'e girerse üretim 00141'de olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
-      karar verilir: Faz H önce ya da Faz H'nin dosyaları 00142+'ya yeniden numaralanır. Commit anında numara alacak M16-61 ve
+- [ ] **Migration numaraları ve M16 Faz H.** Faz A 00122–00141'i, Faz B 00142–00143'ü, Faz C 00144'ü kullanır (M17-26, 2026-12-21:
+      `origin/main` 00117'de, çakışma yok). M16 Faz H **00118–00121**'i ayırmış ve uygulamamıştır
+      (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. M17 önce
+      `main`'e girerse üretim 00144'te olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
+      karar verilir: Faz H önce ya da Faz H'nin dosyaları 00145+'ya yeniden numaralanır. Commit anında numara alacak M16-61 ve
       koşullu M16-56 da aynı ölçümü yapar.
 - [ ] **Birleşik dalda CI yeşil.** M17-06 birleştikten sonra `ci` koşusu `make check` ve `make audit` ile yeşil olmalı. M17-11
       kartının *"Kapanış"* bloğundaki yer tutucular o koşunun çıktısıyla doldurulur.
@@ -6906,9 +6928,45 @@ fonksiyonu düşürür. 00142'nin Down'ı artık 00144'ünkinden sonra koşar (`
 artık `CASCADE` ister ve o da izin tablolarının bekçisine takılır.
 
 **🔴 Kullanıcının adımı: `scoped-access.sql` (ADR 0048).** Migration `tappa_readonly` ve `tappa_readwrite`'tan `leave_records` ve
-`leave_steps`'i geri alır, ama ADR 0048'in yeniden koşulan `scoped-access.sql`'i bütün tabloları yeniden verir. O betiğe iki tablo
-için kalıcı istisna eklenmeli ve üretimde `has_table_privilege` ile ölçülmelidir; bu dal o betiği taşımaz. Yapılana dek betiğin her
-koşusundan sonra 00144'ün DO bloğu elle yeniden koşulur.
+`leave_steps`'i geri alır, ama ADR 0048'in yeniden koşulan `scoped-access.sql`'inin eski sürümü bütün tabloları yeniden verir.
+İki tablonun kalıcı istisnası yapıldı: `ops-scoped-leave-work` @ `d29b36d5` (2026-12-22; bu dal o betiği taşımaz). Kullanıcıda kalan:
+üretim koşusu (önce Q84'ün dört genişletmesine onay, yukarıdaki Faz A kontrol listesi) ve deploy'dan sonra koşu + ölçüm (ops dalının
+kişisel tablo sorgusu, 0 satır). Koşmadan önce sürüm içerikle sınanır (`OK` / `ESKI SURUM -- KOSMA`); M17 deploy'undan sonra daha
+eski bir sürüm koşulursa iki tablo geri verilir ve 00144'ün DO bloğu elle yeniden koşulur. 00123 ve 00144'ün ops rolleri yorumundaki
+*"not on this branch"* / *"needs a permanent exception"* cümleleri bu tarihten önce yazıldı ve eskidir; uygulanmış migration
+değiştirilmez, güncel durum bu paragraftır.
+
+## M17-19 — Faz B: expand/contract ve binary geri alma (00142–00144)
+
+> Yazıldı 2026-12-21 (M17-19 hazırlığı). İddialar **migration'lar ve `origin/main` (95392f9e) okunarak** kuruldu; DB'de ölçülmedi.
+> "Eski binary" = `main`'in bugünkü binary'si (son migration 00117); "yeni şema" = 00122–00144. Faz A'nın (00122–00141) tablosu
+> yukarıdaki *"M17-11 — Faz A"* bölümündedir ve aynen geçerlidir; bu bölüm yalnız Faz B'nin üç dosyasını ekler.
+
+**Faz B yalnız genişletir.** Üç dosya on tablo doğurur (dört plan, altı izin), fonksiyonlarının hepsi yeni addır (`CREATE FUNCTION`,
+`OR REPLACE` yok), tetikleyicileri yalnız kendi tablolarındadır ve var olan bir tabloya tek `ALTER`'ı 00142'nin `shift_template_slots`'unadır (00144'ün
+dinlenme etiketi CHECK'i). Faz B'den önce var olan hiçbir tabloya sütun, varsayılan, tetikleyici ya da yetki eklenmez veya geri alınmaz. Taramanın
+komutu (salt okuma): Up bölümlerinde `ALTER TABLE|CREATE TRIGGER|CREATE OR REPLACE FUNCTION|GRANT … ON` satırları on tablonun adı dışında
+boş döner.
+
+**Eski binary yeni şemada.** Plan ve izin tablolarını bilmez; okumaz, yazmaz. Tek adlandırılmış etki Faz A'nın *"in use"* satırının
+genişlemesidir: plan ve izin tablolarının `ON DELETE RESTRICT` anahtarları (`locations`, `departments`; ayrıca `employees` ve
+`admin_users`) — eski binary'nin ürün kodu bunlardan yalnız `locations` ve `departments`'ı siler (`locations.sql:386`,
+`departments.sql:175`); bir plan satırı, şablon ya da izin kaydı şubeyi ya da departmanı adlandırıyorsa silme 23503 alır ve
+`venue.go`'nun eşlemesiyle *"in use"* olur (500 değil). Kapalı başarısızlıktır; geri alma ön koşulu doğurmaz.
+
+**Rollout penceresi.** Migration Job'ı rollout'tan önce koşar; pencerede eski pod'lar yeni tabloları görmez ve plan/izin yüzeyi yoktur.
+Yeni pod'lar gelince yüzey açılır. Faz B'nin kendi kilitleri yukarıdaki M17-12 ve M17-20 bölümlerindedir (`lock_timeout = '1s'`).
+
+**Şema geri alınmaz; geri dönüş binary'nindir.** 00142 ve 00144'ün Down'ı satır varken reddeder (55000; plan ve izin kaydı bir
+yöneticinin kararıdır, izin hukuki iz taşır). Binary geri alındığında plan ve izin verisi tablolarında **kalır** ve eski binary ona
+dokunmaz; ileri deploy aynı veriyle devam eder. Binary geri alma ön koşulu Faz A'nınkidir (yukarıda, 00136'nın kapsam satırları);
+Faz B ona bir madde eklemez.
+
+**Migration numaraları (ölçüldü 2026-12-21, bütün uzak dallar).** `main` 00117'de. M16 Faz H 00118–00121'i kullanır
+(`m16-55-business-deletion` 00121'e kadar, diğer Faz H dalları 00120'ye kadar). M17'nin her dalı 00144'te biter; hiçbir dal
+00144'ü aşmaz ve çakışan numara yoktur. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
+biner (00122 > 00121). **M17 önce girerse** Faz H'nin 00118–00121'i M17'nin son dosyasından sonraya yeniden numaralanır (bugün
+00145'ten başlar; sonraki migration'lar eklendikçe kayar). Numara birleştirme anında yeniden ölçülür.
 
 ## Yedek ve geri yükleme
 

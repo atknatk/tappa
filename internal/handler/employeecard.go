@@ -246,6 +246,8 @@ func (a *AdminAuth) employeeCardPage(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Units = append(v.Units, pages.CardUnitRow{Unit: unit, From: u.EffectiveFrom.Format("Mon 2 Jan 2006")})
 	}
+	// M17-25: the annual leave section, after the card's own read (a person of the view).
+	v.Annual = a.cardAnnual(r, c)
 	for _, act := range c.Activity {
 		v.Activity = append(v.Activity, pages.CardActivityRow{When: act.At.In(c.Zone).Format("2 Jan 2006 15:04"), Text: activityText(act)})
 	}

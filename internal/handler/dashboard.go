@@ -106,6 +106,9 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 			// M17-17: the cell editor's fragment and the cover search (shiftedit.go) -- scoped reads.
 			r.Get(shiftsEditorHref, a.shiftsEditor)
 			r.Get(shiftsCoverHref, a.shiftsCover)
+		// M17-24: head office's HR settings (hrsettings.go) -- class 1, a branch manager is refused before it.
+		case pages.TabHR:
+			r.Get(s.Href, a.hrSection)
 		default:
 			r.Get(s.Href, a.section(s.Tab))
 		}
@@ -256,6 +259,18 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		r.Post(leaveConfirmHref, a.leaveConfirm)
 		r.Post(leaveCancelHref, a.leaveCancel)
 		r.Post(leaveDecideHref, a.leaveDecide)
+		// M17-25: the person card's annual allowance rows -- head office's (class 1), stopped by a suspension like the
+		// card's other edits (ADR 0025 §3's exception list is not widened).
+		r.Post(employeeCardAnnualHref, a.employeeCardAnnualAdd)
+		r.Post(employeeCardAnnualDeleteHref, a.employeeCardAnnualDelete)
+		// M17-24: head office's HR settings -- the parameters, a type's numbers and the holidays -- suspended like every
+		// write here (ADR 0025 §3's exception list is not widened).
+		r.Post(hrSettingsSaveHref, a.hrSettingsSave)
+		r.Post(hrTypesHref, a.hrTypeSave)
+		r.Post(hrHolidayAddHref, a.hrHolidayAdd)
+		r.Post(hrHolidayEditHref, a.hrHolidayEdit)
+		r.Post(hrHolidayRemoveHref, a.hrHolidayRemove)
+		r.Post(hrHolidaySeedHref, a.hrHolidaySeed)
 		// M17-16: the Shifts page's two preferences -- the unit (scoped) and the columns (one's own) -- stopped by a
 		// suspension like the header's branch choice (ADR 0025 §3's exception list is not widened).
 		r.Post(shiftsUnitHref, a.shiftsUnitSave)

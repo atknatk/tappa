@@ -36,7 +36,7 @@ func TestLeaveQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 		name := src[h[2]:h[3]]
 		stmt := leaveLineComment.ReplaceAllString(src[h[1]:end], "")
 		seen[name] = true
-		if leaveWriteVerb.MatchString(stmt) {
+		if leaveWriteVerb.MatchString(stmt) && !leaveNamedUpdate(name, stmt) {
 			t.Errorf("%s updates, deletes or truncates", name)
 		}
 		if leaveLimitWord.MatchString(stmt) {
@@ -54,7 +54,8 @@ func TestLeaveQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 	}
 	for _, want := range []string{"LockLeavePerson", "GetLeaveRecord", "ListLivePersonLeave", "ListLivePeopleLeave",
 		"ListLeavePunches", "ListLiveAnnualEntitlements", "ListLeaveTypes", "GetHRSettings", "InsertLeaveTypePreset",
-		"InsertHRSettingsPreset", "InsertLeaveRecord", "InsertLeaveStep"} {
+		"InsertHRSettingsPreset", "InsertLeaveRecord", "InsertLeaveStep",
+		"GetLeaveCardPerson", "ListPersonAnnualHistory", "ListPendingLeave", "InsertAnnualEntitlement", "DeleteAnnualEntitlement"} {
 		if !seen[want] {
 			t.Errorf("CONTROL: leave.sql has no %s", want)
 		}
@@ -62,6 +63,37 @@ func TestLeaveQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 	// The lock's key is the namespaced one 00144's belts take again ('leave:'), never the tap's unprefixed key.
 	if !strings.Contains(src, `hashtextextended('leave:' || e.tenant_id::text || ':' || e.id::text, 0)`) {
 		t.Error("LockLeavePerson's key is not 'leave:' || tenant || ':' || person")
+	}
+}
+
+// leaveNamedUpdate is leave.sql's one UPDATE (M17-25): an annual allowance row's soft deletion -- configuration, not a
+// leave record -- setting deleted_by alone (deleted_at is 00144's trigger's; tappa_app may update no other column).
+func leaveNamedUpdate(name, stmt string) bool {
+	if name != "DeleteAnnualEntitlement" {
+		return false
+	}
+	// The statement follows its header's sqlc command word (":one"), which is not part of the SQL.
+	body := strings.TrimPrefix(strings.Join(strings.Fields(stmt), " "), ":one ")
+	return strings.HasPrefix(body, "UPDATE annual_leave_entitlements SET deleted_by = @deleted_by WHERE ") &&
+		strings.Count(strings.ToUpper(body), "UPDATE") == 1 && !strings.Contains(strings.ToUpper(body), "DELETE ") &&
+		!strings.Contains(body, "leave_records") && !strings.Contains(body, "leave_steps")
+}
+
+// TestLeaveNamedUpdate_IsTheAllowanceSoftDeletionAlone is leaveNamedUpdate's control: another statement's UPDATE, a
+// second column, or a leave record are all refused.
+func TestLeaveNamedUpdate_IsTheAllowanceSoftDeletionAlone(t *testing.T) {
+	good := "UPDATE annual_leave_entitlements\nSET deleted_by = @deleted_by\nWHERE tenant_id = @tenant_id AND id = @id\nRETURNING id;"
+	if !leaveNamedUpdate("DeleteAnnualEntitlement", good) {
+		t.Error("the soft deletion was refused")
+	}
+	for _, c := range []struct{ name, stmt string }{
+		{"InsertLeaveRecord", good},
+		{"DeleteAnnualEntitlement", "UPDATE annual_leave_entitlements SET deleted_by = @deleted_by, days = 0 WHERE tenant_id = @tenant_id;"},
+		{"DeleteAnnualEntitlement", "UPDATE leave_records SET deleted_by = @deleted_by WHERE tenant_id = @tenant_id;"},
+	} {
+		if leaveNamedUpdate(c.name, c.stmt) {
+			t.Errorf("CONTROL: %s %q was let through", c.name, c.stmt)
+		}
 	}
 }
 

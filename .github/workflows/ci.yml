@@ -5,7 +5,8 @@
 #
 # Node YOK (CLAUDE.md §1): tailwind standalone ikilisi `make tools` ile iner;
 # `actions/setup-node`/npm/node adimi KULLANILMAZ. Yalnizca birinci-parti
-# action'lar (checkout, setup-go, setup-java), major tag ile pinli (Q25(b)'nin CI karsiligi).
+# action'lar (checkout, setup-go, setup-java), major tag ile pinli (Q25(b)'nin CI karsiligi);
+# actions/cache (2026-12-21, CI verimliligi P3) daha sikisi: tam commit SHA ile.
 name: ci
 
 # Kural her PUSH ve her PR'da zorlanir (kartin "her push" ifadesi).
@@ -98,6 +99,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Go
+        id: go
         uses: actions/setup-go@v5
         with:
           # govulncheck'in temiz kalmasi icin >=1.26.5 (dort stdlib CVE 1.26.5'te
@@ -144,9 +146,48 @@ jobs:
           # `make audit`i kirmiziya cevirdi. Kod degisikligi yok; Dockerfile ve
           # deploy.yml ayni surumu pinliyor.
           go-version: "1.26.12"
-          # Modul onbellegi go.sum'a gore (setup-go varsayilani; "modul onbellegi"
-          # kart adim 1).
-          cache: true
+          # Onbellek asagidaki adimda (CI verimliligi P3, 2026-12-21). setup-go'nun kendi
+          # onbellegi yalniz go.sum'a anahtarlidir ve restore-keys tasimaz: go.sum degismedikce
+          # HIC yenilenmiyordu (olculdu: 1,17 GB'lik hit, ama paketlerimizin derlemesi ve
+          # `go run` araclari her kosuda bastan).
+          cache: false
+
+      - name: Locate the Go caches
+        id: gocache
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: Go build and module cache (restore)
+        # Modul ve derleme onbellegi (CI verimliligi P3). Anahtar go.sum + Go kaynaklarinin
+        # ozeti: her agac kendi girdisini yazar, restore-keys en yakin onceki agacin onbellegini
+        # getirir -- onbellek boylece yenilenir. Derleme onbellegi icerik adreslidir: eski bir
+        # giris yanlis sonuc veremez, yalniz kullanilmaz. Test sonuclari yine onbellekten
+        # gelmez (`make test` -count=1). Kapsam GitHub'in kuralidir: bir dal kendi ve varsayilan
+        # dalin (main) onbelleklerini okur.
+        #
+        # HER DAL KAYDEDER (asagidaki save adimi, her push kosusu): bir ozellik dali entegrasyon
+        # dalinin onbellegini OKUYAMAZ, yalniz kendisininkini ve main'inkini; kaydetmeseydi her
+        # push'u main'in/setup-go'nun bayat onbellegine duserdi (~3,5 dk x ~30 kosu/gun). Bedeli
+        # bilinerek kabul edildi (2026-12-21): depo kotasi 10 GB, kayit basina ~1,2 GB (olculdu: 5
+        # onbellek, 5,87 GB); LRU tahliyesi setup-go onbellegini atarsa bir dalin YALNIZ ilk kosusu
+        # soguk baslar (~+5 dk).
+        #
+        # SON CARE `setup-go-`: yeni bir dalin ilk kosusu, varsa setup-go'nun eski onbellegine
+        # duser (olculdu 2026-12-21: hic onbelleksiz `make check` 28,6 dk, ayni agac setup-go'nun
+        # bayat onbellegiyle 23,2 dk). Yollar setup-go'nunkiyle AYNI SIRADA (once GOMODCACHE,
+        # sonra GOCACHE): onbellegin surumu yol listesinin ozetidir, sira degisirse eslesmez.
+        id: gocache-restore
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.mod }}
+            ${{ steps.gocache.outputs.build }}
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ hashFiles('**/*.go', '**/*.templ', 'db/queries/*.sql') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+            setup-go-${{ runner.os }}-
 
       - name: Install ripgrep and three awks
         # redline-check.sh `rg` yoksa taramayi SESSIZCE atlar ve yanlis guven
@@ -332,6 +373,22 @@ jobs:
         if: ${{ !cancelled() }}
         run: make audit
 
+      - name: Go build and module cache (save)
+        # KIRMIZI KOSUDA DA KAYDEDER: actions/cache'in tek adimli bicimi yalniz basarili iste
+        # kaydeder (olculdu: kirmizi bir kosu hicbir sey birakmadi), oysa bu dallarda kirmizi
+        # kosu siktir ve derleme onbellegi testin sonucundan bagimsizdir. Iptal edilen kosu
+        # kaydetmez (yarim bir onbellek kaydetmeye deger degil); tam isabette yazacak bir sey yok.
+        # Her dalin push kosusu (restore adiminin notu); pull request kosusu kaydetmez, onun
+        # kapsami (refs/pull/N/merge) baska hicbir kosuya okunmaz. Kosul cmd/tappa/scripttest'in
+        # kablo testinde sabittir.
+        if: ${{ !cancelled() && steps.gocache-restore.outputs.cache-hit != 'true' && github.event_name == 'push' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.mod }}
+            ${{ steps.gocache.outputs.build }}
+          key: ${{ steps.gocache-restore.outputs.cache-primary-key }}
+
   android:
     # M16-12 (Q36 (d), M16-11 review B-1): the two Android builds' JVM tests -- the staff app
     # (mobile/android, ADR 0045) and the plaque relay (android/, ADR 0017). Neither is part of
@@ -347,18 +404,40 @@ jobs:
     # NO timeout-minutes KEY: cmd/tappa's CI-timeout test allows exactly one, the `check` job's.
     # Every step that can hang is bounded on its own instead: the Gradle download by curl's
     # --max-time, sdkmanager and each Gradle run by coreutils `timeout`.
+    #
+    # CHANGE GATE (CI efficiency P2, 2026-12-21): scripts/ci-android-gate.sh decides whether
+    # anything the two JVM suites read changed on this branch since its merge base with the
+    # integration branch (their own trees, mobile/ios's copy, test/fixtures, this file, and the
+    # server files their Gradle files pin). If not, every later step is skipped and the job
+    # still reports green. The integration branch and main always run the full set; any doubt
+    # runs it (the script fails open). Full history: the merge base needs it. The wiring (one
+    # gate right after checkout, its inputs, every later step behind it) is pinned by
+    # cmd/tappa/scripttest's wiring test.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Change gate
+        id: gate
+        env:
+          GATE_INTEGRATION: claude/ecstatic-goodall-u9wq6y
+          GATE_REF: ${{ github.ref_name }}
+          GATE_EVENT: ${{ github.event_name }}
+          GATE_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/ci-android-gate.sh
 
       - name: Set up JDK 21
+        if: ${{ steps.gate.outputs.run == 'true' }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Install Gradle 9.7.1 (checksum-verified)
+        if: ${{ steps.gate.outputs.run == 'true' }}
         env:
           GRADLE_SHA256: acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a
         run: |
@@ -369,6 +448,7 @@ jobs:
           "$RUNNER_TEMP/gradle-9.7.1/bin/gradle" --version
 
       - name: Android SDK (measure the image, install only what is missing)
+        if: ${{ steps.gate.outputs.run == 'true' }}
         # The runner image ships an SDK under $ANDROID_HOME; what it holds is printed, and the
         # two parts both builds need (platform 36, build-tools 36.0.0 -- the measured chain) are
         # installed only when absent.
@@ -387,18 +467,19 @@ jobs:
           fi
 
       - name: Staff app JVM tests (mobile/android)
+        if: ${{ steps.gate.outputs.run == 'true' }}
         working-directory: mobile/android
         run: timeout 30m gradle --console=plain --no-daemon testDebugUnitTest
 
       - name: Relay JVM tests (android)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         working-directory: android
         run: timeout 30m gradle --console=plain --no-daemon testDebugUnitTest
 
       - name: Test classes run
         # The per-class counts from the JUnit XML, so the log shows which tests ran (the card
         # asks that MergedManifestTest and the vector tests be visible in CI).
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: |
           for f in mobile/android/app/build/test-results/testDebugUnitTest/*.xml android/app/build/test-results/testDebugUnitTest/*.xml; do
             if [ -f "$f" ]; then grep -o '<testsuite name="[^"]*" tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$f"; fi

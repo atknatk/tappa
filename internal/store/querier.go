@@ -1200,6 +1200,12 @@ type Querier interface {
 	// the caller renders "100+" and never a wrong exact figure. What it does NOT do is
 	// hide a record -- the list below pages through every one of them.
 	CountPendingFlagged(ctx context.Context, arg CountPendingFlaggedParams) (int32, error)
+	// How many of the business's records wait for a decision, by type: the screen's "they stay pending" count beside a
+	// type whose approval is turned off (M17-24 choice 4 -- turning approval off writes no decision). Pending is derived,
+	// never read from born_status alone: live (the anti-join), not approved, and born pending or submitted. HEAD OFFICE
+	// ALONE asks it (internal/domain/leave settings.go, ActLeaveSettings): head office's view of a record does not look
+	// at a unit (M17-22's view.go), so the business-wide count is exactly what its view holds. No LIMIT (M17-20's Bedel).
+	CountPendingLeaveByType(ctx context.Context, tenantID uuid.UUID) ([]CountPendingLeaveByTypeRow, error)
 	// HOW MANY CLAIMS WAIT FOR A DECISION, AS FAR AS IT COUNTS (M15-18 review round, user decision "Üç yerde
 	// sayı", 2026-10-26): The Spike's "Time claims · N" link, its empty state and The Pass's "On the spike"
 	// card. It rides the panel chrome's badge read (internal/domain/ledger.Pending), so it is paid on every
@@ -2012,6 +2018,10 @@ type Querier interface {
 	// request) or the send failed (back-off). The request stays, due again at @due. Only under this
 	// worker's lease.
 	DeferInviteRequest(ctx context.Context, arg DeferInviteRequestParams) (*time.Time, error)
+	// THE SOFT DELETION of one live allowance row of the person (M17-25): deleted_by alone -- the one column tappa_app may
+	// update; deleted_at is 00144's trigger's. A row of another person, a deleted one or none at all returns NO ROW. The
+	// row stays (append-only history); the resolution leaves it out.
+	DeleteAnnualEntitlement(ctx context.Context, arg DeleteAnnualEntitlementParams) (uuid.UUID, error)
 	// A label in use is refused by employees_company_label_fk (ON DELETE RESTRICT, 23503) -- by name.
 	DeleteCompanyLabel(ctx context.Context, arg DeleteCompanyLabelParams) (uuid.UUID, error)
 	// The cleanup decision of 00108: a device's dead nonces (consumed, or expired) are deleted by the
@@ -3020,6 +3030,12 @@ type Querier interface {
 	// The most recent row under the ref, live or not: what GET /v1/employees/{ref} answers when
 	// no live row holds the ref (the deactivated one; ADR 0010 -- a ref's history is its rows).
 	GetLatestEmployeeByExternalRef(ctx context.Context, arg GetLatestEmployeeByExternalRefParams) (uuid.UUID, error)
+	// The person's facts for the employee card's annual leave section (M17-25), WITHOUT the leave lock -- the card is a
+	// read and does not queue behind a write. The profile venue answers ONE question: may the actor read the person's
+	// leave at all (ActLeaveRead over the card's own venue, M17-06's card)? No: the one answer ErrUnknownPerson. The
+	// records' own view is the dated unit's (view.go), never this venue's. A person with no home venue is readable by head
+	// office alone (K-14). A person not on this business's roster returns no row.
+	GetLeaveCardPerson(ctx context.Context, arg GetLeaveCardPersonParams) (GetLeaveCardPersonRow, error)
 	// The person's employment facts WITHOUT the leave lock (M17-17): the shift editor's day-type gate and badges are a
 	// read, and a read does not queue behind a write. Its answer is advisory -- the label arm's write takes the lock and
 	// asks the gate again (M17-23 step 10). A person not on this business's roster returns no row. No profile venue: the
@@ -3763,6 +3779,9 @@ type Querier interface {
 	// FROM the inviter's own membership row: an active OWNER of this business (the panel's policy gate
 	// decided first; this is the belt -- no row, nothing written). tenant_id is the source row's own.
 	InsertAdminInvite(ctx context.Context, arg InsertAdminInviteParams) (InsertAdminInviteRow, error)
+	// A dated annual allowance row (M17-25). created_by is the transaction's actor (00144's actor belt); 00144's own-row
+	// belt refuses a linked manager's own row (leave_not_on_own_row). days 0-366 is checked at the boundary first.
+	InsertAnnualEntitlement(ctx context.Context, arg InsertAnnualEntitlementParams) (uuid.UUID, error)
 	// A template application's parent entry (kind apply_template). ITS UNIT IS THE TEMPLATE'S, READ IN THE STATEMENT, AND
 	// THE TEMPLATE IS LIVE (the D5 hand-over: an entry names only its own unit's live template) -- a deleted template, or
 	// one of another business, writes NO ROW, which the writer reads as the template's absence.
@@ -4017,6 +4036,10 @@ type Querier interface {
 	// NO ROW, which the writer reads as the pair's refusal. The writer has already refused the pair from
 	// GetShiftUnit; this is the belt under it.
 	InsertPlannedShift(ctx context.Context, arg InsertPlannedShiftParams) (uuid.UUID, error)
+	// One holiday the screen adds. A live holiday on the same day already: NO ROW (pgx.ErrNoRows), which the caller answers
+	// 409 -- the partial unique index decides, so two concurrent adds of one day cannot both land. created_by is the
+	// transaction's actor (00144's actor belt).
+	InsertPublicHoliday(ctx context.Context, arg InsertPublicHolidayParams) (uuid.UUID, error)
 	// punchclaims.sql -- an employee's claim of the missing half of a punch (M15-15, ADR 0032 §C.2-§C.3;
 	// migration 00068). The window, the K4 rule, the lock and the decision are M15-16's
 	// (internal/domain/claim); the schema card wrote the claim's INSERT, BUILT FROM THE ANCHOR ROW, and
@@ -5517,6 +5540,11 @@ type Querier interface {
 	// used_at is not selected: the WHERE pins it to NULL for every returned row.
 	// code_hash is not selected either (section 4.7).
 	ListPendingInvitesForEmployee(ctx context.Context, arg ListPendingInvitesForEmployeeParams) ([]ListPendingInvitesForEmployeeRow, error)
+	// THE PENDING BLOCK (M17-25; head office's alone): every live record waiting for a decision -- born pending, or a
+	// planned label submitted and not yet approved -- with its person, its writer (the actor who put it to pending:
+	// decide.go's four-eyes rule -- the birth's writer when it was born pending, else the submitted step's) and the moment
+	// it began to wait. NO LIMIT (M17-20's "Bedel"): the caller filters by the view in Go and cuts the list after it.
+	ListPendingLeave(ctx context.Context, tenantID uuid.UUID) ([]ListPendingLeaveRow, error)
 	// WHICH OF THESE RECORDS CARRY A CLAIM NOBODY HAS DECIDED (M15-18): the "claim pending" mark on
 	// Odd shapes' two lists (check-ins with no checkout, check-in missing). The lists name their rows
 	// by transactions.id and this joins them to punch_claims.anchor_transaction_id -- an id, never a
@@ -5536,6 +5564,13 @@ type Querier interface {
 	// every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 	// its cap to say "more").
 	ListPendingPunchClaims(ctx context.Context, arg ListPendingPunchClaimsParams) ([]ListPendingPunchClaimsRow, error)
+	// ---------------------------------------------------------------- the leave screens (M17-25) --
+	// THE CARD'S ANNUAL LIST (M17-25): one person's ANNUAL records that start in [@from_day, @through_day] -- the year a
+	// record's days are counted in (M17-21: a record belongs to its start year) -- in every state, a rejected or cancelled
+	// one included, because the card draws each with its status. History, so no liveness anti-join (leaveRecordReaders).
+	// No unit filter: the caller keeps a record only when it is in the reader's view (view.go), and draws no other type.
+	// The four step flags derive the state (never born_status alone).
+	ListPersonAnnualHistory(ctx context.Context, arg ListPersonAnnualHistoryParams) ([]ListPersonAnnualHistoryRow, error)
 	// EVERY row of ONE person's unit history, unfiltered by day (M17-22; M17-20's "bir kaydın görünümü", second round D1,
 	// fourth round O2): a leave record's view resolves the home unit of each Monday of the record in memory, from this one
 	// read. No as_of predicate, on purpose: a record whose days all precede the person's first row would read an empty set
@@ -5813,6 +5848,26 @@ type Querier interface {
 	ListPolicyVersions(ctx context.Context, arg ListPolicyVersionsParams) ([]ListPolicyVersionsRow, error)
 	// ---------------------------------------------------------------------- the dictionaries --
 	ListPositions(ctx context.Context, tenantID uuid.UUID) ([]ListPositionsRow, error)
+	// hrsettings.sql -- head office's HR settings screen (M17-24; docs/plan/m17-ik.md M17-24, ADR 0052 Ç7; migration
+	// 00144): the business's public holidays, its six leave types' numbers and its HR parameters. The reader and the
+	// materialiser of the two configuration tables are M17-22's (leave.sql: ListLeaveTypes, GetHRSettings, the two
+	// *Preset inserts); this file holds the screen's writers and the holiday reads.
+	//
+	// TENANT SCOPE (CLAUDE.md §4.5, belt and braces): every statement names the business itself, although RLS is on.
+	//
+	// A HOLIDAY IS A DATE, NOT AN INSTANT (HR-REF §3.4/17): holiday_date is a `date` and travels as one -- Go reads it as
+	// workweek.Date, never through a timestamptz, so no zone can move it by a day.
+	//
+	// A HOLIDAY KEEPS ITS DAY (00144's public_holidays_keep_their_day, and tappa_app has no UPDATE on holiday_date): the
+	// edit writes name, kind and paid; a removal writes deleted_by (deleted_at is the trigger's). No statement here names
+	// holiday_date in a SET.
+	//
+	// ONE LIVE HOLIDAY A DAY: the unique index public_holidays_live_date_key is PARTIAL (WHERE deleted_at IS NULL). Both
+	// inserts name it as their ON CONFLICT target, predicate included -- an inference without the predicate does not match
+	// a partial index and the insert fails 42P10.
+	// The business's live holidays in [@from_day, @through_day] (both inclusive), in date order: the screen's year. The
+	// bounds are bare parameters (CLAUDE.md §6).
+	ListPublicHolidays(ctx context.Context, arg ListPublicHolidaysParams) ([]ListPublicHolidaysRow, error)
 	// The four LEGAL TEXTS (M7-06, migration 00020).
 	//
 	// 🔴 THE QUERY NAMES NO TENANT, AND THAT IS THE STRUCTURAL HALF OF section 4.5
@@ -6708,6 +6763,8 @@ type Querier interface {
 	// SERIALISE ONE PERSON'S PERSONAL DETAILS WRITES: read-then-insert-or-update under a namespaced key
 	// ('personal-details:'), the person's row read in the same statement (no row, no lock).
 	LockEmployeePersonalDetails(ctx context.Context, arg LockEmployeePersonalDetailsParams) (LockEmployeePersonalDetailsRow, error)
+	// The business's HR parameters, locked for their change (the materialiser has written the row in the same transaction).
+	LockHRSettings(ctx context.Context, tenantID uuid.UUID) (LockHRSettingsRow, error)
 	// leave.sql -- the leave write path and its live reads (M17-22; docs/plan/m17-ik.md M17-22, ADR 0052 "M17-20 uygulama
 	// notu"; migration 00144).
 	//
@@ -6725,7 +6782,8 @@ type Querier interface {
 	// restates it, although RLS is on. No unit filter: the view is Go's (M17-20's definition).
 	//
 	// NOTHING HERE UPDATES OR DELETES A LEAVE ROW: the record and its steps are append-only for every role (00144). The two
-	// configuration tables are only INSERTed, ON CONFLICT DO NOTHING (the materialiser).
+	// configuration tables are only INSERTed, ON CONFLICT DO NOTHING (the materialiser). The one UPDATE here is an annual
+	// allowance row's soft deletion (deleted_by alone, M17-25) -- an entitlement is configuration, not a leave record.
 	// THE PERSON'S LEAVE LOCK, and the facts the write checks about them, in one statement (shifts.sql's LockPlanPerson
 	// shape): a person not on this business's roster returns NO ROW and takes no lock. The employees row is read with a
 	// plain SELECT -- no FOR SHARE or FOR UPDATE (M17-22 step 4, third eye D4): 00144's belts take the row FOR SHARE at the
@@ -6735,6 +6793,9 @@ type Querier interface {
 	// person lock is unprefixed) nor a tap behind a leave write, and a plan write takes 'shift-plan:' before it.
 	// The profile venue answers one question: may the actor read the person (ActEmployeeRead, M17-14's rule)?
 	LockLeavePerson(ctx context.Context, arg LockLeavePersonParams) (LockLeavePersonRow, error)
+	// One type row of the business, locked for its change (the materialiser has written it in the same transaction). The
+	// day counts are NULL on every type but sick and maternity (00144's leave_types_days_on_limited_types).
+	LockLeaveType(ctx context.Context, arg LockLeaveTypeParams) (LockLeaveTypeRow, error)
 	// §5.3 step 2: the grant's row, locked -- every refresh of one grant runs behind this lock, which is
 	// what makes the tolerance (step 4) leave exactly one live pair (§5.3's "Eşzamanlılık kanıtı"). No
 	// row: the grant is revoked (invalid_grant). scopes are the grant's: a refresh may narrow the access
@@ -6800,6 +6861,9 @@ type Querier interface {
 	// units queue here, so the second reads the first's committed rows before it decides (a read-then-write that two
 	// units could otherwise pass together).
 	LockPlanPerson(ctx context.Context, arg LockPlanPersonParams) (LockPlanPersonRow, error)
+	// One live holiday by id, locked for its edit or removal: the values the edit compares (an unchanged edit writes
+	// nothing) and the date the trail names. A removed or unknown holiday: no row.
+	LockPublicHoliday(ctx context.Context, arg LockPublicHolidayParams) (LockPublicHolidayRow, error)
 	// The sandbox's simulated tap holds the plaque it touches from the read of its counter to the end
 	// of the write's transaction (M11 API-11 fix 1). A simulation mints the chip's NEXT read --
 	// last_ctr+1 -- and the atomic advance then judges it (CLAUDE.md §4.4); two simulations of one
@@ -7337,6 +7401,8 @@ type Querier interface {
 	// @delay_seconds of back-off, dead) from the class and the claimed attempt; the remote's text is
 	// never here (ADR 0028 §6: only the closed class and the status). The lease ends with the result.
 	RecordWebhookDeliveryResult(ctx context.Context, arg RecordWebhookDeliveryResultParams) (RecordWebhookDeliveryResultRow, error)
+	// A soft removal: deleted_by is the transaction's actor (00144's actor belt); deleted_at is the trigger's.
+	RemovePublicHoliday(ctx context.Context, arg RemovePublicHolidayParams) (int64, error)
 	// Change a customer policy's NAME, and only a customer's.
 	//
 	// 🔴 IT EXISTS BECAUSE THE CONFIRMATION SCREEN PROMISED IT. The authoring form makes
@@ -7636,6 +7702,10 @@ type Querier interface {
 	// never debounces (the safe zero value, section 4.6) — the same answer the
 	// unbounded query produced by returning an age too large to win the min.
 	SecondsSinceLastRecordedTap(ctx context.Context, arg SecondsSinceLastRecordedTapParams) (float64, error)
+	// One day of "Seed Malta holidays for YYYY" (HR-REF §3.2.9), the caller's loop over the preset's year in one
+	// transaction; the rows written are the count the screen reports. IDEMPOTENT: a day already live keeps its row as it
+	// is (name, kind and paid untouched); a removed holiday is not live, so seeding the year brings it back as a new row.
+	SeedPublicHoliday(ctx context.Context, arg SeedPublicHolidayParams) (int64, error)
 	// owner <-> manager, on an ACTIVE membership only. No row when it is not here, not active, or
 	// already holds @role.
 	SetAdminMemberRole(ctx context.Context, arg SetAdminMemberRoleParams) (uuid.UUID, error)
@@ -8114,6 +8184,10 @@ type Querier interface {
 	UpdateEmployeePersonalDetails(ctx context.Context, arg UpdateEmployeePersonalDetailsParams) (uuid.UUID, error)
 	// The value never moves; only its label does.
 	UpdateEmploymentTypeLabel(ctx context.Context, arg UpdateEmploymentTypeLabelParams) (string, error)
+	// The business's HR parameters. They are dateless (M17-20 choice 10): a change reaches every week that is not locked.
+	UpdateHRSettings(ctx context.Context, arg UpdateHRSettingsParams) (int64, error)
+	// One type row's numbers. The caller passes NULL day counts for an unlimited type (00144's CHECK).
+	UpdateLeaveType(ctx context.Context, arg UpdateLeaveTypeParams) (int64, error)
 	// Rewrites a venue's configuration.
 	//
 	// 🔴 EVERY COLUMN IS ASSIGNED, INCLUDING THE ONES BEING CLEARED, and that is the
@@ -8136,6 +8210,8 @@ type Querier interface {
 	// Renames the venue and sets its label. Nothing else: the evidence, the shift and the network
 	// name are the panel's (see the block header), and tenant_id is not in the SET list.
 	UpdateLocationFromAPI(ctx context.Context, arg UpdateLocationFromAPIParams) (UpdateLocationFromAPIRow, error)
+	// A holiday's name, kind and paid -- never its date (the file's header).
+	UpdatePublicHoliday(ctx context.Context, arg UpdatePublicHolidayParams) (int64, error)
 	// Rewrites the three facts a business may change about itself (M7-05).
 	//
 	// 🔴 THE THREE COLUMNS tappa_app MAY UPDATE, AND THE TWO ABSENCES ARE THE DECISION

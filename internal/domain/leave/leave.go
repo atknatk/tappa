@@ -98,6 +98,17 @@ type Service struct {
 	// beforeWrite, when set, runs inside a Mark's transaction after every check and before the INSERT, the person's
 	// leave lock held -- a test's window. nil in production.
 	beforeWrite func(ctx context.Context)
+	// now, when set, is the clock the HR settings screen reads "today" from (M17-24: the year it opens on); a test's
+	// fixed instant. nil in production: time.Now.
+	now func() time.Time
+}
+
+// clock is the service's "now": the test's instant when set, the wall clock otherwise.
+func (s *Service) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // New wires the service. A nil database or trail is refused.

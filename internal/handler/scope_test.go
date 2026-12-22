@@ -465,9 +465,10 @@ func TestScopeGate_EveryHeadOfficeReadRefusesABranchManager(t *testing.T) {
 		}
 	}
 	// PINNED, not a floor (audit O3): a read moved out of class 1 leaves this loop, and only the count can see it go.
-	// Fourteen class-1 GETs: eleven mounted here (M17-06 added the card's edit page and the lists), three not.
-	if refused != 11 || len(unmounted) != 3 {
-		t.Errorf("%d head-office reads refused and %d unmounted, want 11 and 3 (unmounted here: %v)", refused, len(unmounted), unmounted)
+	// Fifteen class-1 GETs: twelve mounted here (M17-06 added the card's edit page and the lists, M17-24 the HR settings
+	// page -- mounted with or without its service, which answers its own "not available"), three not.
+	if refused != 12 || len(unmounted) != 3 {
+		t.Errorf("%d head-office reads refused and %d unmounted, want 12 and 3 (unmounted here: %v)", refused, len(unmounted), unmounted)
 	}
 	t.Logf("%d head-office reads refused; unmounted without their option: %v", refused, unmounted)
 }
@@ -561,6 +562,11 @@ func TestScopeGate_TheHeadOfficeRoutesArePinned(t *testing.T) {
 		"POST /admin/locations/department/delete", "POST /admin/locations/live-qr", "POST /admin/locations/live-qr/revoke",
 		"POST /admin/locations/plaque/mount", "POST /admin/locations/plaque/replace", "POST /admin/locations/plaque/unmount",
 		"POST /admin/leave/decide", // M17-22: a pending record is decided by an owner or head office (Ç4)
+		// M17-25: the card's annual allowance is a leave setting -- head office's (ActLeaveSettings).
+		"POST /admin/employees/card/annual", "POST /admin/employees/card/annual/delete",
+		// M17-24: head office's HR settings -- the page and its six presses (ActLeaveSettings).
+		"GET /admin/hr", "POST /admin/hr/settings", "POST /admin/hr/types", "POST /admin/hr/holidays",
+		"POST /admin/hr/holidays/edit", "POST /admin/hr/holidays/remove", "POST /admin/hr/holidays/seed",
 		"POST /admin/locations/venue", "POST /admin/locations/venue/delete", "POST /admin/locations/venue/external-ref",
 		"POST /admin/oauth/authorize", "POST /admin/plaques/encode", "POST /admin/plaques/encode/abort",
 		"POST /admin/plaques/encode/step", "POST /admin/policies/apply", "POST /admin/policies/change",

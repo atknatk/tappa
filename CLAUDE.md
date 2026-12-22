@@ -37,6 +37,7 @@ Yeni bağımlılık eklemeden önce sor. `stdlib > küçük kütüphane > framew
 ```bash
 make up            # postgres ayağa kalkar
 make migrate seed  # şema + KF/KM demo verisi
+make seed-shifts   # KF St Julians'ın sonraki üç haftalık planı (yalnız dev, make seed'den sonra; planın kendi yazmalarıyla, sahip olarak)
 make dev           # gen + css + çalıştır → localhost:8080
 make gen           # templ + sqlc üretimi   ← .templ veya .sql değişince ZORUNLU
 make test          # go test -race ./...
@@ -68,6 +69,14 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       yazmada kapsam okuması düşerse 503 (`writeFailed`).
                       Çalışan kartı ekranları (M17-06): `employeecard.go` — kart (görünümde okuma), düzenleme, sözlükler,
                       dizin süzgeç ve sayaçları; kişisel alanların tek handler dosyası `employeecardpersonal.go`.
+                      Bekleyen blok yokken inceleme sayfası bayt bayt aynıdır: blok `pages.spikeHead` (Go bileşeni) içinde yalnız
+                      `LeavePending.Shown` iken, kendi ayırıcı boşluğuyla çizilir.
+                      Panelin rota envanterindeki (`panelRouteScopes`) her yazma seçeneksiz panelde sunulur — `mountWriting`'in iki
+                      grubundan birinde (askının durdurduğu ana grup ya da askıdan muaf adlı kardeş grup), dağıtım seçeneğine bağlı
+                      olmadan; kimlik yüzeylerinin `mountGated`'i seçenek sayılmaz, panelin kipidir ve yürüyüş bayrağın iki hâlini de
+                      koşar —, böylece askı yürüyüşüne girer; yalnız bir dağıtım seçeneğiyle bağlanan yazma `routewalk_test.go`'nun
+                      `optionOnlyWrites`'ında gerekçesiyle adlanır — bugün canlı QR'ın iki yazması (M17-26). `/v1`, OAuth token
+                      uçları, operatör, dokunuş ve aktivasyon yazmaları bu envanterde değildir.
 internal/handler/operator/  platform operatörü yüzeyi (/operator, ayrı host); müşteri
                       paneli bu paketi import etmez. DB'si db.OperatorDB (ADR 0020/0021).
                       Askı ekranı (OP-15C, ADR 0025 §5) genel bakışta.
@@ -122,10 +131,33 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       (uyuşmayan çift satır yazmaz). Bütün tarihler yazmadan önce denetlenir; UPDATE/DELETE yok. Canlı okumalar
                       (birim × hafta, kişi × gün) `db/queries/shifts.sql`'dedir. Panel ucu `internal/handler/shiftwrite.go`
                       (kapsamlı sınıf, askıda reddedilir).
+                      Kopya ve şablon (M17-15) `bulk.go`/`templates.go`'dadır: kopya ve uygulama tek işlemde, tek ebeveyn altında kişi
+                      × içerik grubu başına replace-day'in kendi adımlarını (`planDays`, `writeDays`; etiket kolu dahil, aynı kapı ve
+                      sıra) koşar; tek ihlal bütün işlemi düşürür (tek kısmi başarı `skip` kipidir), kişi kontrolleri (yok, arşivli,
+                      istihdam dışı) ret değil `skipped`'dir. Kaynağın etiketi yalnız tam görünümdeki kişininkidir (`leave.FullView`);
+                      `UnitLabels` kendi kapsamını taşımaz, başka okuyucu onu yeniden kullanmaz. Plan ve günlük append-only;
+                      yukarıdaki "UPDATE/DELETE yok" replace-day'indir, paketin tek UPDATE'i şablonun yumuşak silmesidir
+                      (`DeleteShiftTemplate`, `deleted_by`, 00142; `queries_test.go`'da adlandırılmış istisna). Şablonun adı audit
+                      `detail`'ine girmez. Panel ucu `internal/handler/shiftbulk.go`.
                       Shifts sayfasının okumaları (M17-16) `grid.go`: seçicinin birimleri (görünüm sorgunun içinde), birimin
                       haftası — satırlar Pazartesi'deki tarihli birim ∩ istihdam penceresi + o birimde canlı satırı olan
                       ziyaretçiler; Fixed sütunu `UnitShare.Fixed`'dir (birimin payı, `Allocation.Budget` değil) —, etiket
-                      okuyucusu tüketici arayüzüdür (`Labels`, M17-23 bağlar) ve plan günlüğü. Sayfa `internal/handler/shifts.go`.
+                      okuyucusu tüketici arayüzüdür (`Labels`, M17-23 bağlar) ve plan günlüğü. Sayfa `internal/handler/shifts.go`;
+                      haftalık plan PDF'i `internal/handler/shiftspdf.go` (M17-18).
+                      Plan etiketi (M17-23, ADR 0052 Ç4) replace-day'in etiket koludur (`ReplaceDays.Label`); izinle ilgili yarıyı
+                      yalnız tüketici arayüzü `LeavePlan`'la tanır (`LockPerson` → `PlanDays` → `WritePlan`, `Refusal`; leave shifts'i
+                      import eder, tersi olmaz). İki kol da kişinin `'shift-plan:'` kilidinden sonra `'leave:'` kilidini alır (sıra
+                      §6'dadır). Hata kuyruğu `writeRefusal`'dır: TS001 her zaman `ErrWeekLocked`, leave'in `Refusal`'ı ancak ondan
+                      sonra sorulur. `Labels` ve `LogLabels` çağıranın işleminde (`tx`) okur, ikinci bağlantı açmaz. Grid okuyucuya
+                      yalnız tam çizilen kişileri verir; okuyucu bir kaydı yalnız bütün günlerinde görünümdeyse çizer (M17-20'nin "bir
+                      kaydın görünümü"; görünüm dışı kayıt hiç çizilmez). Hücre önceliği: birimin dilimleri › kişinin etiketi › *"Not
+                      planned"*.
+                      Hücre düzenleyicisi ve kapak araması (M17-17) `editor.go`: düzenleyici yalnız ızgaranın çizdiği kişiyi açar
+                      (`ActShiftPlan`'lı birimde; değilse `ErrUnknownPerson`), kilitli haftada yoktur; birimin o haftaki dilimlerini
+                      ve kişinin aynı haftadaki başka birim satırlarını taşır (Q85 (a): tarih, birim adı, saat). Kapak araması
+                      (`ActCoverSearch`, `LimitedFields`) işletmenin bütün kişilerinden yalnız ad, kod ve departman adını döner —
+                      ızgaradakiler ve arşivliler hariç, en çok 20, `LIKE` kaçışlı (`ESCAPE '\'`); kişisel veri tablosunu ve kartı
+                      okumaz. Panel ucu `internal/handler/shiftedit.go` (iki kapsamlı okuma).
 internal/domain/leave/  izin yazma yolu ve okuyucuları (M17-22, ADR 0052 Ç4; 00144): `Mark` / `Confirm` / `Cancel` / `Decide`.
                       Sıra ifşa kuralıdır. Mark: sınır → `Actor.Mark` → izin kilidi (§6) → tip (satırı yoksa preset aynı
                       işlemde yazılır, `settings.go`; kapalı tip kişiden önce 400) → kişi (`ActEmployeeRead` ile okunamayana
@@ -149,6 +181,61 @@ internal/domain/leave/  izin yazma yolu ve okuyucuları (M17-22, ADR 0052 Ç4; 0
                       sentinel'e eşlenir (`leaveRefusal`); log ve audit §7. Panel ucu `internal/handler/leave.go`:
                       `/admin/leave` tek gün alır (aralık 400; `Mark` da merkez olmayan aktörün aralığını kişiye dair her
                       okumadan önce reddeder), `/confirm`, `/cancel` `scoped`; `/decide` `head-office`; dördü askıda reddedilir.
+                      Roster etiketinin izin yarısı (M17-23) `plan.go`'dadır, yani `shifts.LeavePlan`'ın gövdesi: etiketin görünümü
+                      (`ActLeaveMark`, her günün Pazartesi ev birimi) → günde tek canlı kayıt (aynı birimin aynı tipli planlı etiketi
+                      değişmez, farklı tipi iptal edilip yeniden işaretlenir; başka birimin planlı etiketi birimi ve tarihi, tipini
+                      ise yalnız görünümdeyse adlandıran 409'dur; planlı olmayan her kayıt tek nötr 409 alır) → `Planning` tarafının
+                      kapıları (yıllık sayaç takvim yılı başına; retler `RefusalFor`'dan geçer). Grid'in etiketleri (`DayLabels`) ve
+                      plan günlüğünün satırları `labels.go`'dadır; ikisi de çağıranın işleminde ve `view.go`'nun tek görünüm tanımıyla
+                      okur.
+                      Shifts düzenleyicisinin gün tipleri ve rozetleri `editor.go`'dadır (`EditorLeave` / `DayTypes`; kilitsiz,
+                      tavsiye niteliğinde okuma — etiket kolu kilit altında yeniden sorar): `readFacts` + `gate` + `needOf`'un tek
+                      birleşimi, kapalı her neden `RefusalFor`'dan geçer, şubeden saklanan neden açık çizilir; günün Pazartesi ev
+                      birimi `ActLeaveMark` dışındaysa altı düğme kapalıdır ve hiçbir sayaç okunmaz; hastalık ve doğum rozetleri
+                      yalnız merkezde; görünüm dışı kayıt tiplenmez (etkin sayılmaz, kodu rozetlerin olgularıyla taze işaret gibi
+                      sorulur; başka birimin etiketi *"Day marked"*); haftalık izin tavanı görünüm dışını da sayar (adlandırılmış
+                      bedel). `EditorLeave` birimi ve kişiyi kapılamaz, çağıran kapılar. Kart sayacı bu okuyucu değildir (M17-25'in
+                      kardeş sayacı).
+                      İzin ekranlarının domain'i (M17-25): `card.go` — kartın yıllık bölümü: kişi önce `ActLeaveRead` ile profil
+                      şubesinden (`GetLeaveCardPerson`, kilitsiz; kartın kapısının tek okuyucusu, `GetLeavePerson` şubeyi taşımaz;
+                      yoksa ya da görünüm dışıysa tek `ErrUnknownPerson`; şubesiz kişi yalnız merkezin, K-14); liste yalnız `annual`
+                      ve yalnız görünümdeki kayıtlar (`view.go`, tarihli birim — profil şubesi değil), her durumda (reddedilen ve
+                      iptal dahil, durum çipiyle); sayaç kişinin bütün yılıdır — `readFacts` + `leaverules.AnnualFor` + `AnnualBadge`,
+                      editörün yıllık rozetiyle aynı sayı, `DayTypes` değil; punch'lı gün sayılmaz ve listede işaretlenir (Q92 (a));
+                      hastalık ve doğum kartta hiç çizilmez; *"Current"* yılın 31 Aralık'ında `workweek.Resolve`'un seçtiği satırdır.
+                      `entitlements.go` — yıllık hakkın iki yazarı (ekleme: 0–366 tam gün + zorunlu etkin tarih; yumuşak silme: yalnız
+                      `deleted_by`): `Actor.Mark` → `ActLeaveSettings` → kişinin izin kilidi → arşivli 409 → ADR 0037 (Go kapısı +
+                      00144 kemeri; sahibin kendi satırı `self_decided`); `audit_log` satırı gün sayısını taşımaz. `pending.go` —
+                      merkezin bekleyen listesi (`ListPendingLeave` LIMIT'siz; görünüm Go'da, `MaxBatch` sınırı görünümden sonra).
+                      `quick.go` — hızlı izin bileşeninin okuyucusu (`DayTypes`, `Actual` + etkin kaydın id'si ve durumu; M17-35
+                      yerleştirir); çağıran kapsam kontrolünü önce geçer. Bekleyen doğan ya da bekleyene onaylanan kaydın tek cümlesi
+                      `components.LeaveSentForApproval`'dır.
+                      İK ayarları (M17-24): `settings.go`'nun yazarları — `SaveSettings` (bölen 1–7, haftalık izin üst sınırı 0–7,
+                      yıllık varsayılan ve rozet eşiği 0–366, tatil kredisi) ve `SaveLeaveType` (açık, onay gereği; tam ve yarım
+                      ücretli gün yalnız hastalık ve doğumda, 0–366); ilk kayıt materialiser'dır (ön ayarın yedi satırı aynı işlemde),
+                      değişiklik getirmeyen kayıt `ErrUnchanged` ile geri alınır ve hiçbir satır bırakmaz; onayı kapatmak bekleyen
+                      kaydı karara bağlamaz. `HRPage` okur, yazmaz (kayıtsız işletmeye ön ayar; "bugün" `Service.now`'dan, `nil` →
+                      `time.Now`, işletmenin diliminde) ve tip başına bekleyen sayıyı okur (`CountPendingLeaveByType`, yalnız merkez).
+                      Tatiller `holidays.go`: ekleme, ad/tür/`paid` düzenleme (tarih hiçbir katmanda değişmez — silinip yeniden
+                      eklenir), yumuşak silme ve *"Seed Malta holidays for YYYY"* (`MaltaHolidays`; kısmi tekil indekse `ON CONFLICT …
+                      WHERE deleted_at IS NULL DO NOTHING`, idempotent, canlı satıra dokunmaz); tarih ve yıl 2000–2100; aynı günde
+                      ikinci canlı tatil 409. Her yazar `Actor.Mark` → `ActLeaveSettings` (yalnız merkez). Adlandırılmış bedel: bu üç
+                      tablonun "yalnız merkez" kuralı veritabanında değil, Go'dadır (rota sınıfı + `settingsWriter`; 00144'ün aktör
+                      kemeri rolü değil işareti ister) — bu tablolara yazan yeni bir yol `settingsWriter`'dan geçer (ADR 0052 M17-24
+                      notu). Audit `hr.*`: hedef tatil id'si, tip kodu, `hr_settings` ya da yıl; `detail` yalnız alan adları, tarih,
+                      yıl ve eklenen sayı — değer ve tatil adı yok. Panel ucu `internal/handler/hrsettings.go`: `/admin/hr` ve altı
+                      POST'u `head-office`, POST'lar askıda reddedilir; yönlendirme bekleyen sayıyı taşımaz (`kept=yes`, sayı sayfanın
+                      okuması) ve bekleyen sayı `/admin/review#leave-pending`'e bağlanır; tohumlama cümlesi sayfanın okuduğu listeyle
+                      sınanır — yılın canlı Malta tarihleri (`live`): *"All … already"* yalnız hepsi canlıyken, *"Added k"* yalnız `k
+                      ≤ live` iken, başka her yönlendirmede cümle yok; sekme Account'un yanında altbilgi satırıdır (`HROnly` +
+                      `HeadOfficeOnly`).
+                      Kapanış taramaları (M17-26): izin kaydı okuyan her işlev (`leave_records`'u okuyan bir sqlc ifadesini,
+                      `readFacts`'i ya da `getRecord`'u çağıran) bu pakettedir ve `view.go`'nun tanımını kendisi sorar (`inView`,
+                      `lookup`, `viewShows`); sormayan okuyucu `internal/db/leaveview_test.go`'nun gerekçeli kapalı listesindedir
+                      (`leaveUnviewedReaders`, işlev düzeyinde) ve oraya bilinçli eklenir; bir kaydın Pazartesi'lerini yalnız `view.go`
+                      ve `labels.go` yürür. Paket `audit_log`'a yalnız üç yazarla yazar, her biri kapalı ayrıntı tipini `Detail: d`
+                      olarak: `record` (`trailDetail`), `entitlementTrail` (`entitlementDetail`), `trailSettings` (`settingsTrail`);
+                      yeni bir `audit.Event` `leaveTrailWriters`'a bilinçli eklenir.
 internal/domain/leaverules/  izin kurallarının saf paketi (M17-21, ADR 0052): kapalı altı kod ve sınıfı (`ClassOf`); hastalık
                       (takvim yılı) ve doğum (dönem, takvim günü; 29 Şubat'ta başlayan dönem 1 Mart'ta yenilenir) kademeleri — her
                       okumada bütün işaretli günlerden türetilir, saklanmaz, görüntü penceresine kırpılmaz; `Blocked` ≠ `NextTier`
@@ -217,6 +304,18 @@ internal/netx/        adres aralığı aritmetiği (bir liste yer kanıtı olama
 internal/apiguide/    entegrasyon rehberinin (docs/api/*.md) goldmark ile HTML'e çevrimi (ADR 0030; `/docs/api`,
                       `/docs/api/tr`): ham HTML kapalı, link süzgeci renderer'ın yazdığı hedefe göre, süreç başına bir kez.
 internal/qrcode/      QR kodlayıcı (ISO/IEC 18004, byte modu, sürüm 1-40), yalnız stdlib — operatör kayıt QR'ı (ADR 0020 §3).
+internal/pdf/         stdlib PDF yazıcısı (M17-18, Q63 (b); yeni bağımlılık yok): sayfa (A4 dikey/yatay), metin (eğik = kesme
+                      matrisi), dolu dikdörtgen, çizgi; TrueType (`glyf`) yazı tipi Type0/CIDFontType2 Identity-H **alt kümesi** —
+                      yalnız çizilen glifler ve bileşik parçaları, glif kimlikleri aynı; `glyf`/`loca` yeniden yazılır, `cmap`,
+                      `OS/2`, `post`, `name` ve ipucu tabloları değişmeden taşınır — + ToUnicode (Maltaca metin çıkarımı); CFF
+                      reddedilir; yazı tipi bir girdidir: her ofset sınır denetimli, bir cmap'in eşlediği karakter toplamı okunmadan
+                      önce 2^18 ile sınırlı. `Face` `ParseFace`'ten sonra değişmez ve eşzamanlı kullanıma güvenlidir: panel dört yüzü
+                      `NewAdminAuth`'ta bir kez ayrıştırır, her dosya kendi `Document`'ına kaydeder. Akışlar `compress/zlib`; uzunluk
+                      tamsayıdır (`Length`, pt/1000, float yok); saat yok, aynı çizim aynı bayt. Vardiyayı ve kişiyi bilmez — üstüne
+                      M17-18'in haftalık planı (`internal/handler/shiftspdf.go`) ve M17-36'nın kişi PDF'i kurar. `fonts/`: Space
+                      Grotesk + IBM Plex Mono OFL 1.1 TTF, değiştirilmemiş; lisans metinleri yanında, köken ve sha256 `README.md`'de
+                      (Q87; ikiliye ~579 KB). `pdftest/`: yalnız testlerin okuyucusu — yazıcıdan bağımsız ayrıştırır, xref ofsetlerini
+                      ölçer, metni ToUnicode'dan çıkarır; ürün kodu import etmez.
 internal/apikey/      dış API anahtarı (M11 API-3): üretim, biçim kontrolü, HMAC; çözümleyicinin
                       taşıdığı olguyu (iptal, API erişimi) değerlendirir; owner paneli eylemleri.
                       Anahtar her yazdırma yolunda yer tutucu basar; log yok (ADR 0028 §3).
@@ -281,8 +380,9 @@ db/migrations/00144   izin tek model (M17-20, ADR 0052 Ç4): `leave_records` ve 
                       canlılık anti-join'ini taşır (adlandırılmış istisna: kimlikle arama `GetLeaveRecord`) ve hiçbiri LIMIT
                       taşımaz. İki kayıt tablosunu, onların sqlc ifadelerini, bir izin domain paketini ya da bir izin kaydının Go
                       tipini adlandıran her ürün Go dosyası `internal/db/leave_test.go`'nun `leavePlaces` izin listesindedir; liste
-                      kapalı alanlara (tap, aktivasyon, canlı QR, `/v1`, akış, operatör, holding, defter) giremez ve 00144'ten
-                      başka migration iki tabloyu anmaz.
+                      kapalı alanlara (tap, aktivasyon, canlı QR, `/v1` (sandbox dahil: `internal/sandbox/` ve `cmd/tappa`'nın
+                      `sandbox.go` / `nosandbox.go` ikizi, M17-26), akış, operatör, holding, defter) giremez ve 00144'ten başka
+                      migration iki tabloyu anmaz.
 db/queries/           sqlc kaynak SQL
 web/templates/        .templ dosyaları
 web/static/           css/img/js — Go binary'sine embed edilir
@@ -645,6 +745,12 @@ başlayan bir test durumu olmalı.
   `leave_checked_in_its_own_business` ile reddeder (TL001 RLS'e bağlı her rolde, plan kilidinin commit ikizi `tappa_app`'te;
   RLS'i aşan rol denetlenmez). Kemerler kişinin `employees` satırını commit'e dek `FOR SHARE` tutar: aynı kişinin aktivasyonu
   bekler, dokunuş beklemez.
+- Birden çok kişiye yazan bir işlem önce bütün `'shift-plan:'` anahtarlarını, sonra bütün `'leave:'` anahtarlarını alır, her
+  biri kişi uuid'inin bayt sırasıyla; replace-day bunun tek kişilik hâlidir, M17-22'nin yazarları (`Decide` dahil) yalnız
+  `'leave:'` alır, aynı sırayla — hiçbir yazar `'leave:'` tutarken `'shift-plan:'` beklemez
+  (`internal/domain/leave/bulk_lock_db_test.go`). N kişilik yazma 2N advisory kilidi tutar; kilit tablosu paylaşılır
+  (`max_locks_per_transaction × (max_connections + max_prepared_transactions)`) ve dolarsa 53200 döner: bu yazma bütünüyle
+  düşer, eşzamanlı başka işlemler de düşebilir (M17-15 kart madde 16).
 - Zaman: DB'de her şey `timestamptz`, **UTC**. Yerel saate çevirme sadece render
   katmanında. Gece vardiyası bug'larının kaynağı budur.
 - Para/saat hesabı `float` ile yapılmaz.
@@ -683,7 +789,10 @@ başlayan bir test durumu olmalı.
   taşır); izin ret gerekçesi ve kişinin izin tipi (ADR 0052 M17-20 — hata mesajı ve `audit_log` `detail`'i dahil; audit
   `detail`'i yalnız kayıt ve kişi kimliğini, geçişi, kökeni ve gerekiyorsa `self_decided` / `self_reviewed_own_entry` damgasını
   taşır, log yalnız kimliği ve kapalı hata sınıfını; `PgError.Detail` okunmaz ve loglanmaz — CHECK'in DETAIL'i satırı, tipi ve
-  gerekçeyi taşır); operatör tarafında okuma bileti,
+  gerekçeyi taşır; yıllık hak satırının audit `detail`'i yalnız hakkın ve kişinin kimliğini ve gerekiyorsa `self_decided`'ı taşır
+  (gün sayısı yok), İK ayarlarınınki yalnız alan adlarını (değer değil), tatilin tarihini, tohumlamanın yılını ve eklenen sayıyı —
+  `hr.leave_type_changed` satırının hedefi düzenlenen tipin kodudur: işletmenin kataloğu, kimsenin izni değil; üç yazarın kapalı
+  listesi §3 `internal/domain/leave/`'dedir, M17-26); operatör tarafında okuma bileti,
   TOTP kodu ve sırrı, enrollment token'ı (ADR 0020/0021 — hata mesajı ve audit
   `detail`'i dahil); dış API tarafında API anahtarı ve hash'i, `Authorization` başlığı,
   webhook imza anahtarı (`tt_whsec_` önekli), webhook URL'si (host'u ve yolu dahil) ve
@@ -733,7 +842,9 @@ Detay ve token'lar: **skill `tappa-brand`** (UI'a dokunmadan önce oku).
 IBM Plex Mono (veri). İmza motif **mutfak adisyonu (kitchen docket)** — işlem kayıtları
 perforeli fiş kartı, APPROVED/FLAGGED/REJECTED hafif eğik kaşe damgası.
 
-**İK etiketlerinin palet istisnası (M17-16 — ADR 0052 K4, kullanıcı kararı Q86, 2026-12-20).** Shifts sayfası altı gün etiketini açık zemin / koyu yazı rozetiyle çizer — Weekly Off `#F1F5F9`/`#1E293B`, Annual `#D1FAE5`/`#065F46`, Unpaid `#FFE4E6`/`#9F1239`, Day Off `#E0F2FE`/`#075985`, Sick `#FFEDD5`/`#9A3412`, Maternity `#FCE7F3`/`#9D174D` — ve ziyaretçi etiketinin yazısı `#B45309`'dur; bu on üç değer (altı çift ve ziyaretçi yazısı) paletin dışında sayılı bir istisnadır: `tailwind.config.js`'te `colors`'ın dışındaki `hrLabel` bloğunda durur (hiçbir yardımcı sınıf üretmez), yalnız `input.css`'in rozet ve ziyaretçi kuralları okur, yalnız İK şablonlarında kullanılır (bugün `pages/shifts.templ`; yenisi `hrLabelTemplates`'e bilinçli eklenir); her çift WCAG AA'yı (≥ 4,5:1) geçer, ziyaretçi etiketi yalnız paper ve zebra (paper üstünde porcelain/50) zeminde durur (`internal/brand/labels_test.go`). Rozet kelimesini her zaman yazar (renk tek başına anlam taşımaz); çalışılan vardiya, toplamlar, düğmeler ve kilit bandı paletin içindedir. Başka her renk yine önce sorulur.
+**İK etiketlerinin palet istisnası (M17-16 — ADR 0052 K4, kullanıcı kararı Q86, 2026-12-20).** Shifts sayfası altı gün etiketini açık zemin / koyu yazı rozetiyle çizer — Weekly Off `#F1F5F9`/`#1E293B`, Annual `#D1FAE5`/`#065F46`, Unpaid `#FFE4E6`/`#9F1239`, Day Off `#E0F2FE`/`#075985`, Sick `#FFEDD5`/`#9A3412`, Maternity `#FCE7F3`/`#9D174D` — ve ziyaretçi etiketinin yazısı `#B45309`'dur; bu on üç değer (altı çift ve ziyaretçi yazısı) paletin dışında sayılı bir istisnadır: `tailwind.config.js`'te `colors`'ın dışındaki `hrLabel` bloğunda durur (hiçbir yardımcı sınıf üretmez), yalnız `input.css`'in rozet ve ziyaretçi kuralları okur, yalnız İK şablonlarında kullanılır (`hrLabelTemplates`: bugün `pages/shifts.templ`, `pages/shiftedit.templ`, `components/leavequick.templ` ve `components/leavepending.templ`; yenisi bilinçli eklenir); her çift WCAG AA'yı (≥ 4,5:1) geçer, ziyaretçi etiketi yalnız paper ve zebra (paper üstünde porcelain/50) zeminde durur (`internal/brand/labels_test.go`). Rozet kelimesini her zaman yazar (renk tek başına anlam taşımaz); çalışılan vardiya, toplamlar, düğmeler ve kilit bandı paletin içindedir. Başka her renk yine önce sorulur.
+
+**Ekiple paylaşılan dosyada izin tek sözcüktür (Q94 (b), kullanıcı kararı 2026-12-21).** Haftalık plan PDF'inin *"Share with team"* kopyası dört izin etiketini (Annual, Unpaid, Sick, Maternity) tek sözcük *"Leave"* basar; Weekly Off ve Day Off planın dinlenme günüdür, adıyla kalır. Yöneticinin (toplamlı) kopyası ve Shifts ekranı altı etiketin hepsini adıyla basar — yalnız okuyucunun görünümündeki kayıtta (ADR 0052 görünürlük tablosu). Sözcükler `shareLabelWords`'tedir (`internal/handler/shiftspdf.go`); kapalı kümeye eklenen her etiketin paylaşım sözcüğü olmak zorundadır (`TestShiftsPDF_TheShareTableCoversTheClosedSet`). Ekibe giden yeni bir yüzey (paylaşım linki, takvim, e-posta, bildirim) aynı kuralla doğar; izin tipini çalışana gösteren her yüzey önce sorulur.
 
 Çalışan tap ekranı kutsaldır: **tek ekran, tek buton, sıfır öğrenme**. Onay ekranında
 buton YOK (talep kartı dışında) — "All done — you can close this page." Bir sonraki işlem zaten yeni fiziksel

@@ -106,7 +106,7 @@ func AdminReview(v ReviewView) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = SpikeQueues(v.Queues).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = spikeHead(v).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

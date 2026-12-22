@@ -1716,6 +1716,10 @@ var leaveRecordReaders = map[string]string{
 	// Go by the record's view (labels.go).
 	"ListPlanLeaveMarkedInEntries": "the plan log's history: the labels an entry wrote, live or not",
 	"ListPlanLeaveEndedInEntries":  "the plan log's history: the labels an entry ended, which are not live by definition",
+	// M17-25: the card lists the year's annual records with their state -- a rejected or cancelled one included (the
+	// card's status chips) -- so it reads past liveness; it returns the four step flags and the state is derived from
+	// them. The type is in its WHERE (annual alone), and each row passes view.go's inView in Go (card.go).
+	"ListPersonAnnualHistory": "the card's annual history: the year's annual records with their state, live or not",
 }
 
 // leaveLimitedReaders are the db/queries statements over leave_records that may carry a LIMIT, each with why. Empty: the
@@ -1856,8 +1860,11 @@ var leavePlaces = map[string]string{
 	"internal/domain/leave/read.go":     "a person's live leave (ListLivePersonLeave); imports leaverules",
 	"internal/domain/leave/view.go":     "the people's live leave in a view (ListLivePeopleLeave); imports leaverules",
 	"internal/domain/leave/birth.go":    "a birth's rules; imports leaverules",
-	"internal/domain/leave/settings.go": "the types and HR settings preset; imports leaverules",
+	"internal/domain/leave/settings.go": "the types and HR settings preset and their writers (M17-24), the pending count by type for head office (CountPendingLeaveByType); imports leaverules",
 	"internal/handler/leave.go":         "the panel's leave handler: imports internal/domain/leave and leaverules",
+	// M17-24: head office's HR settings screen -- the public holidays' writers (no leave record) and the panel handler.
+	"internal/domain/leave/holidays.go": "the public holidays' writers and the Malta seed; imports leaverules",
+	"internal/handler/hrsettings.go":    "head office's HR settings screen: imports internal/domain/leave and leaverules",
 	// M17-23: the roster label is a planned leave record. The plan write reaches leave only through shifts' consumer
 	// interfaces (LeavePlan, Labels, LogLabels); these files are leave's side of them and the press's answer.
 	"internal/domain/leave/plan.go":   "the label arm's leave half: InsertPlanLeave, InsertPlanLeaveCancel, ListLivePersonLeave; the bulk write's source labels (UnitLabels: ListLivePeopleLeave); imports leaverules",
@@ -1868,6 +1875,12 @@ var leavePlaces = map[string]string{
 	// and the panel handler that words them.
 	"internal/domain/leave/editor.go": "the editor's day types, badges and other units' labels (readFacts, GetLeaveUnitName); imports leaverules",
 	"internal/handler/shiftedit.go":   "the Shifts editor's handler: imports internal/domain/leave and leaverules",
+	// M17-25: the leave screens -- the card's annual section (annual records alone, in the reader's view), head
+	// office's pending block, the quick component's read -- and the panel handler that words them.
+	"internal/domain/leave/card.go":    "the card's annual section (ListPersonAnnualHistory, readFacts); imports leaverules",
+	"internal/domain/leave/pending.go": "head office's pending block (ListPendingLeave); imports leaverules",
+	"internal/domain/leave/quick.go":   "the quick component's read (DayTypes, PersonLeave); imports leaverules",
+	"internal/handler/leavescreens.go": "the leave screens' handler: imports internal/domain/leave and leaverules",
 }
 
 // leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --
@@ -1894,15 +1907,34 @@ var leaveNeverHere = []string{
 	"internal/domain/tenant/apiread.go", "internal/domain/tenant/apibusiness.go", "internal/domain/tenant/punchfeed.go",
 	"internal/domain/tenant/staffapi.go", "internal/domain/tenant/venueapi.go",
 	"internal/db/holding.go", "internal/db/virtualtags.go",
+	// The mail the team and the owners receive (invites, resets, address changes, owner notices, sign-up confirmations):
+	// a letter is handed on as freely as the team's schedule file (Q94's sweep).
+	"internal/mail/", "internal/invite/", "internal/handler/inviteemail.go", "internal/handler/resetmail.go",
+	"internal/handler/accountemail.go", "internal/handler/ownernotice.go", "internal/handler/signupconfirm.go",
+	// M17-26 (the closure's scan, "sandbox"): the sandbox build's wiring -- the package is closed above, its two
+	// build-tagged twins in cmd/tappa are named here.
+	"cmd/tappa/sandbox.go", "cmd/tappa/nosandbox.go",
 }
 
 var (
 	leavePersonalTable = regexp.MustCompile(`(?i)\bleave_(?:records|steps)\b`)
 	// A leave domain package (M17-21's leaverules, M17-22's domain) is the entry point another package reaches leave by.
-	leaveDomainImport = regexp.MustCompile(`"github\.com/atknatk/tappa/internal/domain/leave[a-z0-9_]*(?:/[^"]*)?"`)
+	leaveDomainImport = regexp.MustCompile(leaveImportOf(`github\.com/atknatk/tappa/internal/domain/leave[a-z0-9_]*`))
 	// A leave record's Go type, wherever its package (the domain's entry points return it).
 	leaveRecordType = regexp.MustCompile(`\bLeave(?:Record|Step)s?\b`)
+	// The day label: a leave's type reaches a reader without naming leave at all -- through the grid's label kind, the
+	// panel's label words or the grid itself (shifts.Grid, GridDay, GridPerson ...), and the shifts domain is the entry
+	// point to all three. They are the panel's (internal/handler/shift*.go, internal/domain/shifts), so they are not on
+	// leavePlaces: they are refused only in the closed areas (leaveNeverHere; Q94, the sweep of 2026-12-21).
+	leaveLabelName = regexp.MustCompile(`\b(?:LabelKind|shiftLabelWords|shareLabelWords)\b|\bshifts\.Grid[A-Za-z]*\b|` +
+		leaveImportOf(`github\.com/atknatk/tappa/internal/domain/shifts`))
 )
+
+// leaveImportOf is the pattern of an import path -- the package pathRe or one under it -- in either delimiter: an
+// interpreted or a raw string are both legal Go import paths.
+func leaveImportOf(pathRe string) string {
+	return "[\"`]" + pathRe + "(?:/[^\"`]*)?[\"`]"
+}
 
 // leaveGoProblems is what one Go source names: the two tables, a store method whose statement does, a leave domain
 // package or a leave record's type. A name built from pieces at run time escapes it (the redline's stated limit).
@@ -1977,12 +2009,17 @@ func leaveMethods(t *testing.T) []string {
 	return methods
 }
 
-// leaveGoFindings is every Go file off the allow-list that names leave, and every allow-list entry that stands in a
-// closed area or names nothing (stale).
+// leaveGoFindings is every Go file off the allow-list that names leave, every file in a closed area that names the day
+// label (leaveLabelName), and every allow-list entry that stands in a closed area or names nothing (stale).
 func leaveGoFindings(files map[string]string, methods []string) []string {
 	var out []string
 	named := map[string]bool{}
 	for _, rel := range slices.Sorted(maps.Keys(files)) {
+		if slices.ContainsFunc(leaveNeverHere, func(never string) bool { return strings.HasPrefix(rel, never) }) {
+			if m := leaveLabelName.FindString(files[rel]); m != "" {
+				out = append(out, rel+" names the day label's "+m+": an area the card gives nothing (Q94)")
+			}
+		}
 		problems := leaveGoProblems(files[rel], methods)
 		if len(problems) == 0 {
 			continue
@@ -2056,10 +2093,16 @@ func TestLeave00144_EveryLeaveNamingIsOnTheClosedList(t *testing.T) {
 	}
 	for _, must := range []string{"internal/handler/tap.go", "internal/handler/apptap.go", "internal/handler/appactivate.go",
 		"internal/handler/activate.go", "internal/domain/checkin/checkin.go", "internal/liveqr/liveqr.go",
-		"internal/domain/tenant/punchfeed.go", "internal/domain/tenant/staffapi.go", "internal/punchwire/punchwire.go"} {
+		"internal/domain/tenant/punchfeed.go", "internal/domain/tenant/staffapi.go", "internal/punchwire/punchwire.go",
+		// M17-26: the operator, the sandbox (its package and its build-tagged wiring) and the webhook feed's delivery.
+		"internal/handler/operator/audit.go", "internal/sandbox/runner.go", "cmd/tappa/sandbox.go",
+		"internal/webhook/delivery/delivery.go"} {
 		if _, ok := goFiles[must]; !ok {
 			t.Errorf("ANTI-VACUITY: the scan does not read %s (moved? the closed list is stale)", must)
 		}
+	}
+	if !leaveLabelName.MatchString(goFiles["internal/handler/shifts.go"]) || !leaveLabelName.MatchString(goFiles["internal/handler/shiftspdf.go"]) {
+		t.Error("ANTI-VACUITY: the day label's names match nothing in the panel's Shifts handlers -- the closed areas' label scan reads no shape")
 	}
 	feedBodies := 0
 	for _, src := range migrations {
@@ -2071,7 +2114,9 @@ func TestLeave00144_EveryLeaveNamingIsOnTheClosedList(t *testing.T) {
 }
 
 // TestLeave00144_TheAllowListCatchesTheShapesTheCardNames is the mutation set, injected into the real tree's text: the
-// tap handler naming the table, the app activation calling a leave statement, the ledger importing a leave package,
+// day label reaching a closed area without naming leave (the tap handler naming shifts.LabelKind, a /v1 read taking a
+// shifts.GridPerson, a webhook naming shiftLabelWords, the operator importing the shifts domain, the staff app naming
+// shareLabelWords -- Q94's sweep), the tap handler naming the table, the app activation calling a leave statement, the ledger importing a leave package,
 // a /v1 read in staffapi.go naming a leave record's type, the live QR naming the steps, My hours calling the leave
 // domain through its own interface, the app's hours naming a leave statement, a new definer migration
 // naming the table in its body, punch_feed's body naming it, and the allow-list widened into the tap path or the staff app -- each is a
@@ -2100,6 +2145,15 @@ func TestLeave00144_TheAllowListCatchesTheShapesTheCardNames(t *testing.T) {
 		{"My hours calling the leave domain through its own interface", "internal/handler/myhours.go", "\nfunc sneak(l interface{ PersonLeave() }) { l.PersonLeave() }\n", false},
 		{"the app's hours naming a leave statement", "internal/handler/apphours.go", "\nfunc sneak(q interface{ ListLivePersonLeave() }) { q.ListLivePersonLeave() }\n", false},
 		{"a new definer naming the table", "00999_read_leave_from_the_operator.sql", "CREATE FUNCTION public.op_read_leave() RETURNS int LANGUAGE sql AS $$ SELECT count(*)::int FROM public.leave_records $$;\n", true},
+		{"the tap handler naming the day label's kind", "internal/handler/tap.go", "\nvar _ shifts.LabelKind\n", false},
+		{"a /v1 read taking the grid", "internal/handler/api/employees.go", "\nfunc sneak(g shifts.GridPerson) string { return g.Name }\n", false},
+		{"a webhook naming the panel's label words", "internal/webhook/signing.go", "\nvar _ = shiftLabelWords\n", false},
+		{"the operator importing the shifts domain", "internal/handler/operator/apps.go", "\nimport _ \"github.com/atknatk/tappa/internal/domain/shifts\"\n", false},
+		{"the staff app naming the share words", "internal/handler/apptap.go", "\nvar _ = shareLabelWords\n", false},
+		{"the tap path importing a shifts subpackage in a raw string", "internal/domain/tap/sneak.go", "package tap\nimport _ `github.com/atknatk/tappa/internal/domain/shifts/sub`\n", false},
+		{"the ledger importing a leave package in a raw string", "internal/domain/ledger/sneak.go", "package ledger\nimport _ `github.com/atknatk/tappa/internal/domain/leaverules`\n", false},
+		{"an invite letter naming the day label's kind", "internal/invite/email.go", "\nvar _ shifts.LabelKind\n", false},
+		{"an owner notice naming the share words", "internal/handler/ownernotice.go", "\nvar _ = shareLabelWords\n", false},
 		{"punch_feed's body naming the table", feed, "\n-- +goose StatementBegin\nCREATE OR REPLACE FUNCTION public.punch_feed() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM 1 FROM public.leave_steps; RETURN NULL; END $f$;\n-- +goose StatementEnd\n", true},
 	} {
 		t.Run(m.what, func(t *testing.T) {

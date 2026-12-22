@@ -305,6 +305,13 @@ type AdminAuth struct {
 	// leave is leave's write path (M17-22, leave.go). Given by the LeaveWrites option; nil: the four routes answer 503
 	// and write nothing.
 	leave panelLeave
+	// leaveScreens is the leave screens' reads and the allowance writes (M17-25, leavescreens.go): the card's annual
+	// section, its two writes and the review page's pending block. Given by the LeaveScreens option; nil: the card draws no
+	// annual section, the review page no block, and the two writes answer 503.
+	leaveScreens panelLeaveScreens
+	// hr is head office's HR settings screen (M17-24, hrsettings.go). Given by the HRSettings option; nil: the tab is not
+	// drawn (PanelChrome.HR), the page says it is not available and the presses answer 503.
+	hr panelHR
 	// shiftGrid is the Shifts page's reads (M17-16, shifts.go). Given by the ShiftGrid option; nil: the tab is not
 	// drawn (PanelChrome.Shifts) and the page says the plan is not available.
 	shiftGrid panelShiftGrid

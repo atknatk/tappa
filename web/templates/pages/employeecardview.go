@@ -30,6 +30,8 @@ type EmployeeCardView struct {
 	BusinessDayHref string
 	Units           []CardUnitRow
 	Activity        []CardActivityRow
+	// Annual is the annual leave section (M17-25); nil draws nothing -- the card it was.
+	Annual *components.LeaveCardView
 }
 
 // CardArchiveView is THE ONE SEAM where the card's archive controls are drawn (M17-06 -> M17-07): today a link to

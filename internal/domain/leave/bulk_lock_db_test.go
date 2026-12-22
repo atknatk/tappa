@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -57,6 +58,29 @@ func noDeadlock(t *testing.T, what string, err error) {
 	}
 	if err != nil {
 		t.Fatalf("%s: %v", what, err)
+	}
+}
+
+// ciSummary appends one line to the CI job's summary when the runner offers one (GITHUB_STEP_SUMMARY): a passing
+// package prints nothing in CI, so the size measurement would otherwise be lost (M17-19; shifts has the twin).
+func ciSummary(t *testing.T, line string) {
+	t.Helper()
+	path := os.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Logf("the CI summary: %v", err)
+		return
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Logf("close the CI summary: %v", err)
+		}
+	}()
+	if _, err := fmt.Fprintln(f, line); err != nil {
+		t.Logf("write the CI summary: %v", err)
 	}
 }
 
@@ -310,6 +334,7 @@ func TestBulkDB_ThreeHundredPeopleWithTheLeaveHalf(t *testing.T) {
 		t.Fatalf("the copy: %v", err)
 	}
 	t.Logf("M17-15 size: one copy of 300 people x 5 days with the leave half took %s", took)
+	ciSummary(t, fmt.Sprintf("M17-15 size (leave half wired): one copy of 300 people x 5 days, 600 advisory keys, took %s", took.Round(time.Millisecond)))
 	// 301: the world's own employee has no row and no label in the source week, so 300 people x 5 days.
 	if got.Created != 1500 || got.LabelsWithheld {
 		t.Errorf("the copy %+v, want 1500 days created, nothing withheld", got)
