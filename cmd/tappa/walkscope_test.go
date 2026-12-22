@@ -34,6 +34,7 @@ var walkScopeListed = map[string]string{
 	"internal/adminauth/signupclaim_test.go:TestClaimSignup_HasNoCallerOutsideTheProof":                   "subtrees: internal, cmd",
 	"internal/db/scopefilter_test.go:TestScopeFilter_TheGoFieldsAreAViewsOwnMethods":                      "a subtree: internal",
 	"internal/config/secretfields_test.go:readInternalTree":                                               "a subtree: internal (its one caller)",
+	"internal/domain/worklock/lockorder_test.go:TestLockOrder_PeekIsOnlyAQuestionsHolder":                 "a subtree: internal",
 	"internal/domain/tenant/personaldetails_scan_test.go:personalRepoGo":                                  "subtrees: cmd, internal, test",
 	"internal/domain/shifts/bulk_db_test.go:TestTemplateSlots_HaveOneWriter":                              "subtrees: cmd, internal",
 	"internal/db/leave_test.go:leaveRepoGo":                                                               "subtrees: cmd, internal, test",
