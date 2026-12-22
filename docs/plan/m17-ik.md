@@ -8661,6 +8661,24 @@ satırları hedefli koşuyla okundu; büyük testler yine CI'da bir kez koşar.
    - **`ledger.ParityCutoffs` kişi başına bir ifadedir** (M17-28'in tek yola devri, M17-34 B2; adlandırılmış DÜŞÜK): büyük işletme
      ölçeğinde Hours'un (haftanın bütün kişileri) ve `/v1`'in (`/v1/timesheet` sayfası) gecikmesi ölçülür; bütçeyi aşarsa tek ifadelik
      toplu okuma (`dayread`'in kişi listesi biçimi) bu kartın kararıdır.
+     **Ölçüldü (2026-12-22, `m17-37-close`; karar (a), koordinatörün üretim dışı seçimler için verilmiş yetkisiyle: toplu okuma şimdi
+     yazılmaz).** Yöntem: yerel geçici veritabanı (00162'ye kadar göç etmiş), go1.26.12, **ağ gecikmesi yok**; her kişiye bir tarihli
+     birim satırı ve haftanın beş gününe giriş/çıkış; parity açık; ısınmadan sonra beş koşunun **medyanı**. Ölçen test commit edilmedi.
+
+     | Kişi | `ParityCutoffs` tek başına | Hours (tüm görünüm) | `/v1` timesheet sayfası (en çok 1000 kişi) |
+     |---|---|---|---|
+     | 100 | 84 ms | 106 ms | 118 ms |
+     | 300 | 275 ms | 333 ms | 336 ms |
+     | 1000 | 996 ms | 1,10 sn | 1,17 sn |
+     | 2000 | 1,77 sn | 1,93 sn | 1,13 sn (sayfa 1000 kişide kesilir) |
+
+     Okuma: kişi başına yaklaşık **0,9 ms** ve doğrusal; Hours okumasının %80–92'si bu fonksiyondur. Hours'un sabit bir sınırı yoktur
+     (sunucu bilerek `WriteTimeout` taşımaz — `cmd/tappa/main.go`), büyük işletmede sayfa sessizce yavaşlar. `/v1` sayfası 1000 kişiyle
+     sınırlı olduğundan yaklaşık **1,2 sn**'de tavan yapar; `APIReadTimeout`'un 5 sn'si ifade başınadır ve kişi başı ifadeler onun çok
+     altındadır. **Adlandırılmış bedel:** gecikme kişi sayısıyla doğrusal büyür ve üretimde her ifadeye küme içi ağ gecikmesi eklenir
+     (ölçülmedi). Bugünkü işletmelerin bu ölçeğin çok altında olduğu **ölçülmedi** — hiçbir işletmenin kişisi sayılmadı.
+     **Yeniden bakma tetiği:** 300 kişiyi aşan ilk işletmenin anahtarı açılmadan önce ölçüm küme gecikmesiyle yeniden koşulur ve
+     `dayread`'de tek ifadelik toplu okumaya (kişi listesi biçimi) karar verilir.
    - Ölçüm kümenin içinde (Job ya da sunucuda SQL/ikili) koşar; dışarı yalnız toplanmış sayılar çıkar. Satır, ad, e-posta, kod ya da
      kimlik repoya, log'a ya da rapora girmez. Üretim yedeği küme dışında geri yüklenmez (kişisel veri kopyası).
    - Bu oturumdan üretime erişim yoktur: **koşu kullanıcı adımıdır**; kart koşacak ikiliyi/sorguyu ve okuma talimatını hazırlar,
