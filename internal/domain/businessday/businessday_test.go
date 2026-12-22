@@ -247,7 +247,8 @@ func TestResolver_TheTierIsReadOnTheDaysUnit(t *testing.T) {
 		{"2026-06-14", 6 * time.Hour, SourceBranch, sliema},
 		{"2026-06-15", 23 * time.Hour, SourceDepartment, bakery}, // the Monday: the bakery
 		{"2026-07-01", 4 * time.Hour, SourceBranch, plant},       // the bakery inherits: its venue
-		{"2026-01-04", 5 * time.Hour, SourceBusiness, Key{}},     // before any unit: the business
+		// Before the first unit: the earliest unit's branch (the M17-28 review's B5; it read the business before).
+		{"2026-01-04", 6 * time.Hour, SourceBranch, sliema},
 	}
 	for _, tc := range tests {
 		got, ok := f.On(d(tc.day))
@@ -382,5 +383,44 @@ var w = math.MaxInt64
 	}
 	if read < 2 {
 		t.Fatalf("read %d source files; the scan has gone blind", read)
+	}
+}
+
+// TestResolver_ADayBeforeTheFirstUnitReadsTheEarliest is the M17-28 review's B5 (the security lens's option (b)): a person
+// hired next Monday has their first unit then; a tap this week reads THAT unit's branch, not the business's -- the
+// profile's answer before M17-28 -- and a day inside the history still reads its own row.
+func TestResolver_ADayBeforeTheFirstUnitReadsTheEarliest(t *testing.T) {
+	unit := func(from string, loc Key, n int) Unit {
+		return Unit{ID: Key{15: byte(n)}, From: d(from), Location: loc, CreatedAt: t0.Add(time.Duration(n) * time.Minute)}
+	}
+	units := []Unit{unit("2026-06-22", sliema, 3), unit("2026-06-15", plant, 1), unit("2026-06-15", bakery, 2)}
+	tests := []struct {
+		name string
+		day  string
+		want Key
+	}{
+		// Two rows on the earliest Monday: Resolve's tie-break on that day -- the newest created_at.
+		{"before the first row, the earliest (its newest)", "2026-06-10", bakery},
+		{"inside the history, the row in force", "2026-06-17", bakery},
+		{"after the move, the later row", "2026-06-23", sliema},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			u, ok := UnitOn(units, d(tc.day))
+			if !ok || u.Location != tc.want {
+				t.Fatalf("UnitOn(%s) = %v, %v; want %v", tc.day, u.Location, ok, tc.want)
+			}
+		})
+	}
+	if _, ok := UnitOn(nil, d("2026-06-10")); ok {
+		t.Fatal("a person with no unit row resolved one")
+	}
+	f := Facts{
+		Units:    []Unit{unit("2026-06-15", sliema, 1)},
+		Business: []Row{row("2026-01-01", h(5), 1)},
+		Branches: map[Key][]Row{sliema: {row("2026-01-01", h(3), 2)}},
+	}
+	if got := f.Tier(d("2026-06-10")); got.Source != SourceBranch || got.Cutoff != 3*time.Hour || got.Subject != sliema {
+		t.Fatalf("a tap before the hire Monday read %+v; want the hire unit's branch, 03:00", got)
 	}
 }

@@ -34,6 +34,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/domain/businessday"
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
@@ -497,8 +498,10 @@ type cutoffPerson struct {
 
 // cutoffWorld is one tenant's snapshot, read in one transaction.
 type cutoffWorld struct {
-	name        string
-	zone        string
+	name string
+	zone string
+	// today is the day every value of the world is read on (load).
+	today       workweek.Date
 	business    time.Duration
 	venues      map[uuid.UUID]cutoffPlace
 	departments map[uuid.UUID]cutoffPlace
@@ -548,9 +551,14 @@ func sameCutoff(a, b *time.Duration) bool {
 	return *a == *b
 }
 
-// load reads the snapshot. people narrows the people read (a person's filter). now is the server's clock: the
-// people's branch and department are their UNIT TODAY (M17-28 choice 8: employee_unit_assignments on today in the
-// business's zone, the tap's read -- choice 4), not the profile; a person with no unit today has neither.
+// load reads the snapshot. people narrows the people read (a person's filter). now is the server's clock.
+//
+// 🔴 THE WORLD IS THE RESOLVER'S, ON TODAY (the M17-28 review's B2 and B4): every value is the dated row in force today in
+// the business's zone -- the business's, each venue's and department's tier history, each person's own history -- and
+// each person's branch and department are their UNIT today (businessday.UnitOn: the row in force, before their first row
+// the earliest -- B5). The 00064 columns are a mirror and are not read: a drifted column (written by hand, or by an older
+// binary) no longer makes the screen, its heirs or Set's "already this value" disagree with the tap. A person's one-day
+// exception is not a layer here: it moves one day, the screen speaks of the value from today on (a named cost).
 func load(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people store.ListDayCutoffPeopleParams, now time.Time) (cutoffWorld, error) {
 	b, err := q.GetDayCutoffBusiness(ctx, tenantID)
 	if err != nil {
@@ -559,10 +567,12 @@ func load(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people stor
 		}
 		return cutoffWorld{}, fmt.Errorf("read the business cutoff: %w", err)
 	}
-	w := cutoffWorld{name: b.Name, zone: b.Timezone, venues: map[uuid.UUID]cutoffPlace{}, departments: map[uuid.UUID]cutoffPlace{}}
-	if v := durationOf(b.DayCutoff); v != nil {
-		w.business = *v
+	zone, err := time.LoadLocation(b.Timezone)
+	if b.Timezone == "" || b.Timezone == "Local" || err != nil {
+		return cutoffWorld{}, ErrNoBusinessToday
 	}
+	today := workweek.DateIn(now, zone)
+	w := cutoffWorld{name: b.Name, zone: b.Timezone, today: today, venues: map[uuid.UUID]cutoffPlace{}, departments: map[uuid.UUID]cutoffPlace{}}
 	venues, err := q.ListDayCutoffVenues(ctx, store.ListDayCutoffVenuesParams{TenantID: tenantID, RowLimit: dayCutoffRowLimit})
 	if err != nil {
 		return cutoffWorld{}, fmt.Errorf("read the venues' cutoffs: %w", err)
@@ -579,47 +589,78 @@ func load(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people stor
 	if len(venues) >= dayCutoffRowLimit || len(departments) >= dayCutoffRowLimit || len(staff) >= dayCutoffRowLimit {
 		return cutoffWorld{}, ErrDayCutoffTooLarge
 	}
-	for _, v := range venues {
-		w.venues[v.ID] = cutoffPlace{id: v.ID, venue: v.ID, name: v.Name, cutoff: durationOf(v.DayCutoff),
-			shift: cutoffShiftOf(v.Name, v.ShiftStart, v.ShiftEnd, v.Overnight)}
-	}
-	for _, d := range departments {
-		w.departments[d.ID] = cutoffPlace{id: d.ID, venue: d.LocationID, name: d.Name, cutoff: durationOf(d.DayCutoff),
-			shift: cutoffShiftOf(d.Name, d.ShiftStart, d.ShiftEnd, d.Overnight)}
-	}
-	units, err := unitsToday(ctx, q, tenantID, b.Timezone, now)
+	dated, err := readWorldRows(ctx, q, tenantID, today, people.EmployeeID)
 	if err != nil {
 		return cutoffWorld{}, err
 	}
+	w.business = businessday.Facts{Business: dated.business}.Tier(today).Cutoff
+	for _, v := range venues {
+		w.venues[v.ID] = cutoffPlace{id: v.ID, venue: v.ID, name: v.Name, cutoff: businessday.Own(dated.branches[v.ID], today),
+			shift: cutoffShiftOf(v.Name, v.ShiftStart, v.ShiftEnd, v.Overnight)}
+	}
+	for _, d := range departments {
+		w.departments[d.ID] = cutoffPlace{id: d.ID, venue: d.LocationID, name: d.Name, cutoff: businessday.Own(dated.departments[d.ID], today),
+			shift: cutoffShiftOf(d.Name, d.ShiftStart, d.ShiftEnd, d.Overnight)}
+	}
 	for _, p := range staff {
-		person := cutoffPerson{id: p.ID, own: durationOf(p.DayCutoff)}
-		if u, ok := units[p.ID]; ok {
-			loc := u.LocationID
-			person.branch, person.department = &loc, u.DepartmentID
+		person := cutoffPerson{id: p.ID, own: businessday.Own(dated.people[p.ID], today)}
+		if u, ok := businessday.UnitOn(dated.units[p.ID], today); ok {
+			loc := uuid.UUID(u.Location)
+			person.branch = &loc
+			if u.Department != nil {
+				dep := uuid.UUID(*u.Department)
+				person.department = &dep
+			}
 		}
 		w.people = append(w.people, person)
 	}
 	return w, nil
 }
 
-// unitsToday is every person's unit on today in the business's zone (ResolveUnits over the rows in force).
-func unitsToday(ctx context.Context, q *store.Queries, tenantID uuid.UUID, zone string, now time.Time) (map[uuid.UUID]UnitAssignment, error) {
-	loc, err := time.LoadLocation(zone)
-	if zone == "" || zone == "Local" || err != nil {
-		return nil, ErrNoBusinessToday
-	}
-	today := workweek.DateIn(now, loc)
-	got, err := q.ListEmployeeUnitAssignmentsUpTo(ctx, store.ListEmployeeUnitAssignmentsUpToParams{TenantID: tenantID, AsOf: pgDay(today)})
+// worldRows are ListDayCutoffWorldRows' rows as the resolver's, grouped by subject.
+type worldRows struct {
+	business    []businessday.Row
+	branches    map[uuid.UUID][]businessday.Row
+	departments map[uuid.UUID][]businessday.Row
+	people      map[uuid.UUID][]businessday.Row
+	units       map[uuid.UUID][]businessday.Unit
+}
+
+// readWorldRows reads the business's dated rows for today (one statement), one person's when employee is set.
+func readWorldRows(ctx context.Context, q *store.Queries, tenantID uuid.UUID, today workweek.Date, employee *uuid.UUID) (worldRows, error) {
+	got, err := q.ListDayCutoffWorldRows(ctx, store.ListDayCutoffWorldRowsParams{TenantID: tenantID, AsOf: pgDay(today), EmployeeID: employee})
 	if err != nil {
-		return nil, fmt.Errorf("read the people's units: %w", err)
+		return worldRows{}, fmt.Errorf("read the business day's dated rows: %w", err)
 	}
-	rows := make([]UnitAssignment, 0, len(got))
-	for _, g := range got {
-		rows = append(rows, UnitAssignment{ID: g.ID, EmployeeID: g.EmployeeID,
-			Unit:          Unit{LocationID: g.LocationID, DepartmentID: g.DepartmentID},
-			EffectiveFrom: workweek.DateIn(g.EffectiveFrom.Time, time.UTC), CreatedAt: g.CreatedAt})
+	out := worldRows{branches: map[uuid.UUID][]businessday.Row{}, departments: map[uuid.UUID][]businessday.Row{},
+		people: map[uuid.UUID][]businessday.Row{}, units: map[uuid.UUID][]businessday.Unit{}}
+	for _, r := range got {
+		if !r.EffectiveFrom.Valid {
+			return worldRows{}, fmt.Errorf("read the business day's dated rows: a %s row without a day", r.Kind)
+		}
+		from := workweek.DateIn(r.EffectiveFrom.Time, time.UTC)
+		row := businessday.Row{ID: r.ID, From: from, Cutoff: durationOf(r.DayCutoff), CreatedAt: r.CreatedAt}
+		switch {
+		case r.Kind == "tenant":
+			out.business = append(out.business, row)
+		case r.Kind == "location" && r.LocationID != nil:
+			out.branches[*r.LocationID] = append(out.branches[*r.LocationID], row)
+		case r.Kind == "department" && r.DepartmentID != nil:
+			out.departments[*r.DepartmentID] = append(out.departments[*r.DepartmentID], row)
+		case r.Kind == "person" && r.EmployeeID != nil:
+			out.people[*r.EmployeeID] = append(out.people[*r.EmployeeID], row)
+		case r.Kind == "unit" && r.EmployeeID != nil && r.LocationID != nil:
+			u := businessday.Unit{ID: r.ID, From: from, Location: businessday.Key(*r.LocationID), CreatedAt: r.CreatedAt}
+			if r.DepartmentID != nil {
+				k := businessday.Key(*r.DepartmentID)
+				u.Department = &k
+			}
+			out.units[*r.EmployeeID] = append(out.units[*r.EmployeeID], u)
+		default:
+			return worldRows{}, fmt.Errorf("read the business day's dated rows: a %s row without its subject", r.Kind)
+		}
 	}
-	return ResolveUnits(rows, today), nil
+	return out, nil
 }
 
 // stored is a level's own value under an override.
@@ -1316,10 +1357,8 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
 		}
 		q := store.New(tx)
-		today, err := s.businessToday(ctx, q, c.TenantID)
-		if err != nil {
-			return err
-		}
+		// The world is today's dated rows (load): stored is the level's dated value TODAY, not its column, so a drifted
+		// column saved back to the same value still writes its row (the M17-28 review's B4).
 		w, err := load(ctx, q, c.TenantID, peopleFilter(c.Level, c.SubjectID), s.dir.clock())
 		if err != nil {
 			return err
@@ -1383,7 +1422,7 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 		}
 		// THE DATED ROW (M17-28 choice 8): the value from TODAY on -- a tier never dates a past day (ADR 0052 K2:
 		// "geçmiş günler kaymaz"; a person's past is SetPersonFrom's). The column written above is its mirror.
-		if err := s.dateLevel(ctx, tx, q, c, today); err != nil {
+		if err := s.dateLevel(ctx, tx, q, c, w); err != nil {
 			return err
 		}
 		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
@@ -1396,7 +1435,7 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 				SubjectID:     c.SubjectID.String(),
 				From:          ClockText(stored),
 				To:            ClockText(c.Value),
-				EffectiveFrom: today.String(),
+				EffectiveFrom: w.today.String(),
 				SelfDecided:   own.selfDecided(true),
 			},
 		}); err != nil {

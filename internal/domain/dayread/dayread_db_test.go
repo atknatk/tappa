@@ -638,3 +638,45 @@ func TestDayReadDB_TheCutoffsShapes(t *testing.T) {
 		})
 	})
 }
+
+// TestDayReadDB_AHireNextMondayReadsItsBranchThisWeek is the M17-28 review's B5 (the security lens's MED 1, option (b)):
+// a person whose first unit starts next Monday -- Staff.Add with a future hire date -- taps this week. The day resolves
+// no unit, so the earliest row is applied to it: the tap reads the hire unit's BRANCH (03:00), what the profile gave
+// before M17-28, not the business's 05:00. The days of the history read as before: next Monday the same unit.
+func TestDayReadDB_AHireNextMondayReadsItsBranchThisWeek(t *testing.T) {
+	w := drNewWorld(t)
+	a := w.venue()
+	p := w.person(a)
+	now := time.Now()
+	today := workweek.DateIn(now, w.zone)
+	hire := workweek.WeekOf(today).Monday().AddDays(7)
+	w.tier("tenant", uuid.Nil, "2000-01-01", "05:00")
+	w.tier("location", a, "2000-01-01", "03:00")
+	w.unit(p, a, nil, hire.String(), true)
+	switchFrom := now.Add(-48 * time.Hour)
+
+	w.in(func(ctx context.Context, q *store.Queries) error {
+		got, err := Cutoff(ctx, q, w.tenant, p, "Europe/Malta", &switchFrom, now, now, Tap)
+		if err != nil {
+			return err
+		}
+		if got == nil || got.Cutoff != drHM(3, 0) {
+			t.Fatalf("a tap this week (hire %s) read %+v; want the hire unit's branch, 03:00", hire, got)
+		}
+		f, err := Read(ctx, q, w.tenant, p, today, today)
+		if err != nil {
+			return err
+		}
+		if on, ok := f.On(today); !ok || on.Source != businessday.SourceBranch || on.Subject != businessday.Key(a) {
+			t.Fatalf("today's source %+v (%v); want the hire unit's branch", on, ok)
+		}
+		g, err := Read(ctx, q, w.tenant, p, hire, hire)
+		if err != nil {
+			return err
+		}
+		if on, ok := g.On(hire); !ok || on.Cutoff != drHM(3, 0) || on.Source != businessday.SourceBranch {
+			t.Fatalf("the hire Monday reads %+v (%v); want the same branch", on, ok)
+		}
+		return nil
+	})
+}

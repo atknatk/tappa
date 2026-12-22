@@ -1,4 +1,4 @@
--- businessday.sql -- the DATED business day (M17-28; ADR 0052 K2; migration 00145): a person's history and
+-- businessday.sql -- the DATED business day (M17-28; ADR 0052 K2; migration 00160): a person's history and
 -- exceptions, the cascade's tier histories, and the one narrowed read the tap path and the panel resolve from.
 --
 -- THE RESOLVER IS GO'S (internal/domain/businessday): exception › person history › department › branch › business ›
@@ -23,14 +23,19 @@
 --
 -- The first branch fixes the column types (sqlc reads them there): its key columns and its cutoff are nullable.
 --
--- TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00145 lead
+-- TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
 -- with it.
 WITH units AS (
     SELECT a.id, a.location_id, a.department_id, a.effective_from, a.created_at
     FROM employee_unit_assignments AS a
     WHERE a.tenant_id = @tenant_id
       AND a.employee_id = @employee_id
-      AND a.effective_from <= @through_day::date
+      -- The EARLIEST row too, wherever it starts (businessday.UnitOn, the M17-28 review's B5): a day before the person's
+      -- first row resolves to it. When a row starts at or before @from_day the earliest is never above the bound below,
+      -- so it is read only when it can be chosen.
+      AND (a.effective_from <= @through_day::date
+           OR a.effective_from = (SELECT min(x.effective_from) FROM employee_unit_assignments AS x
+                                   WHERE x.tenant_id = @tenant_id AND x.employee_id = @employee_id))
       AND a.effective_from >= coalesce((SELECT max(x.effective_from) FROM employee_unit_assignments AS x
                                          WHERE x.tenant_id = @tenant_id AND x.employee_id = @employee_id
                                            AND x.effective_from <= @from_day::date), '-infinity'::date)
@@ -68,6 +73,39 @@ UNION ALL
 SELECT 'unit'::text, u.location_id, u.department_id, u.effective_from, NULL::time, u.created_at, u.id
 FROM units AS u;
 
+-- name: ListDayCutoffWorldRows :many
+-- The business-day screen's world on ONE day, @as_of (today in the business's zone): every row the resolver needs to
+-- answer every person's cutoff that day, for the whole business in one statement (the M17-28 review's B2 and B4). The
+-- review, its heirs, the person card, the move preview and Set's "the value is already this" read the dated rows
+-- through it, as the tap does, not the 00064 columns (their mirror):
+--
+--   kind 'tenant' | 'location' | 'department'   every tier row starting on or before @as_of
+--   kind 'person'                                every person's history row starting on or before @as_of
+--   kind 'unit'                                  EVERY unit row, later ones too: a day before a person's first row
+--                                                reads the earliest (businessday.UnitOn, B5)
+--
+-- @employee_id narrows the person and unit rows to one person (the person level's read); NULL reads everybody. The
+-- resolver picks; this statement only reads.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
+-- with it.
+SELECT h.level AS kind, NULL::uuid AS employee_id, h.location_id, h.department_id, h.effective_from, h.day_cutoff,
+       h.created_at, h.id
+FROM day_cutoff_tier_history AS h
+WHERE h.tenant_id = @tenant_id
+  AND h.effective_from <= @as_of::date
+UNION ALL
+SELECT 'person'::text, p.employee_id, NULL::uuid, NULL::uuid, p.effective_from, p.day_cutoff, p.created_at, p.id
+FROM employee_day_cutoff_history AS p
+WHERE p.tenant_id = @tenant_id
+  AND p.effective_from <= @as_of::date
+  AND (sqlc.narg('employee_id')::uuid IS NULL OR p.employee_id = sqlc.narg('employee_id')::uuid)
+UNION ALL
+SELECT 'unit'::text, a.employee_id, a.location_id, a.department_id, a.effective_from, NULL::time, a.created_at, a.id
+FROM employee_unit_assignments AS a
+WHERE a.tenant_id = @tenant_id
+  AND (sqlc.narg('employee_id')::uuid IS NULL OR a.employee_id = sqlc.narg('employee_id')::uuid);
+
 -- name: ListEmployeeDayCutoffHistory :many
 -- A person's whole history, oldest start first: the writer's reach (the next break after a day) and its "the value is
 -- already this" check read it in the write's transaction (M17-28 choices 2 and 9).
@@ -98,7 +136,7 @@ WHERE h.tenant_id = @tenant_id
 ORDER BY h.effective_from, h.created_at, h.id;
 
 -- name: InsertEmployeeDayCutoffHistory :one
--- A person's value from @effective_from (NULL = back to the cascade). source and created_at are the database's; 00145's
+-- A person's value from @effective_from (NULL = back to the cascade). source and created_at are the database's; 00160's
 -- belts check the writer is the transaction's actor and not the person's own linked manager login.
 INSERT INTO employee_day_cutoff_history (tenant_id, employee_id, effective_from, day_cutoff, created_by)
 VALUES (@tenant_id, @employee_id, @effective_from::date, sqlc.narg('day_cutoff')::time, @created_by)

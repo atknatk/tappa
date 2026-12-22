@@ -4742,6 +4742,22 @@ type Querier interface {
 	// venuePageLimit); row_limit is the caller's ceiling and reaching it is reported, never
 	// silently cut.
 	ListDayCutoffVenues(ctx context.Context, arg ListDayCutoffVenuesParams) ([]ListDayCutoffVenuesRow, error)
+	// The business-day screen's world on ONE day, @as_of (today in the business's zone): every row the resolver needs to
+	// answer every person's cutoff that day, for the whole business in one statement (the M17-28 review's B2 and B4). The
+	// review, its heirs, the person card, the move preview and Set's "the value is already this" read the dated rows
+	// through it, as the tap does, not the 00064 columns (their mirror):
+	//
+	//   kind 'tenant' | 'location' | 'department'   every tier row starting on or before @as_of
+	//   kind 'person'                                every person's history row starting on or before @as_of
+	//   kind 'unit'                                  EVERY unit row, later ones too: a day before a person's first row
+	//                                                reads the earliest (businessday.UnitOn, B5)
+	//
+	// @employee_id narrows the person and unit rows to one person (the person level's read); NULL reads everybody. The
+	// resolver picks; this statement only reads.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
+	// with it.
+	ListDayCutoffWorldRows(ctx context.Context, arg ListDayCutoffWorldRowsParams) ([]ListDayCutoffWorldRowsRow, error)
 	// The tenant's departments, for the panel's DEPARTMENT filter (M6-03).
 	//
 	// It exists beside GetDepartmentShift rather than widening it, which is the split

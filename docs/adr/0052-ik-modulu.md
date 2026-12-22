@@ -1712,9 +1712,21 @@ yazıldı. Migration **00160** (`deploy/README.md` *"M17-28"*).
 5. **Yazarlar** (`internal/domain/tenant/daycutoffhistory.go`): `SetPersonFrom` (bugün ya da geçmiş, gelecek yok; kişinin kendi değeri
    zaten buysa yazmaz — SDH-06), `SetException` (geçmiş, bugün, gelecek; geri çekme mezar taşı), `Set` her düzeyde bugünden itibaren
    tarihli satır + ayna + iz (`effective_from`, sahipte `self_decided`). Erim `businessday.HistoryReach` / `ExceptionReach`,
-   D−1 eki `LockReach`; kilit kontrolü `DayCutoffs.lockCheck` kancasıdır ve M17-31'e dek nil'dir. Panel uçları
+   D−1 eki `LockReach`; kilit kontrolü `DayCutoffs.lockCheck` kancasıdır ve M17-31'e dek nil'dir. Kanca bir `LockAsk` alır
+   (incelemenin B1'i): tür (kişi / istisna / kademe), düzey, özne, kademenin şubesi, kişi, ilk gün, erim ve devralanlar. Kişi geçmişi ve
+   kademe yazması ilk günün kesimi yükselince D−1'e uzar; istisna yalnız kendi günüdür (seçim 9). Hangi birim-haftaların denetleneceği
+   M17-31'indir (seçim 11). Panel uçları
    `/admin/business-day/history`, `/exception`, `/exception/withdraw` — `mountWriting` ana grubu, `scopeHeadOffice`.
 6. **Ekranın kişi dünyası** (seçim 8): `load` kişinin şube ve departmanını bugünkü birim atamasından okur; SQL artık şube ve departmana
-   göre daraltmaz (`inherits` Go'da karar verir).
+   göre daraltmaz (`inherits` Go'da karar verir). İncelemenin B2'si ve B4'ü: dünyanın **bütün** değerleri de bugünün tarihli satırlarıdır
+   (`ListDayCutoffWorldRows`, tek ifade) — işletmenin, her şubenin ve departmanın kademe geçmişi, kişinin kendi geçmişi; 00064 sütunları
+   okunmaz. Ekran, devralanları (`Review.People` ile kilit kancasının `Heirs`'ı tek kümedir), kişi kartı, taşıma önizlemesi ve `Set`'in
+   *"değer zaten bu"* karşılaştırması dokunuşla aynı çözücüyü okur; kaymış bir sütun aynı değerle kaydedilince satırını yazar. İstisna
+   dünyada bir katman değildir (tek günü taşır; ekran bugünden itibarenki değeri söyler).
 7. **Adlandırılmış bedeller.** Taşıma haftası sapması (ADR 0053 §3.3); bir kademe satırının adlandırdığı şube ve departman silinemez
-   (RESTRICT); istisna aynalanmaz; talebin bir yıllık penceresi; `TRUNCATE tenants CASCADE` kapanışı 63 (sınır 66).
+   (RESTRICT); istisna aynalanmaz; talebin bir yıllık penceresi; `TRUNCATE tenants CASCADE` kapanışı 63 (sınır 66). **İleri tarihli işe
+   giriş** (incelemenin B5'i, güvenlik merceğinin ORTA 1'i, seçenek (b)): birimi olmayan bir gün, kişinin daha sonra başlayan bir birim
+   satırı varsa **en erken** satırı okur (`businessday.UnitOn`; M17-22'nin izin görünümündeki kuralın eşi) — gelecek Pazartesi işe giren
+   kişinin bu haftaki dokunuşu yine o birimin şubesini okur, bugünkü profil sonucu geri gelir, geçmiş kaymaz (o gün hiç birim
+   çözmüyordu). Kalan tek artık: **konumu olmayan departmanlı eski satır** (profilde `department_id` dolu, `location_id` NULL); 00127
+   ona birim yazmadı, çözücü departmanını okumaz (eskiden sütunların birleşimi okurdu). Ürün böyle satır artık üretmez.

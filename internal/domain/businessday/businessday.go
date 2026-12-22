@@ -127,7 +127,7 @@ func (f Facts) resolve(day workweek.Date) Resolved {
 // Tier is the cascade alone on day -- department › branch › business › the system default, the unit read on day: the
 // person's default, the value their history's NULL and an exception's absence fall back to.
 func (f Facts) Tier(day workweek.Date) Resolved {
-	if u, ok := workweek.Resolve(f.Units, day, Unit.effective); ok {
+	if u, ok := UnitOn(f.Units, day); ok {
 		if u.Department != nil {
 			if d, ok := workweek.Resolve(f.Departments[*u.Department], day, Row.effective); ok && d.Cutoff != nil {
 				return Resolved{Cutoff: *d.Cutoff, Source: SourceDepartment, Subject: *u.Department}
@@ -143,15 +143,44 @@ func (f Facts) Tier(day workweek.Date) Resolved {
 	return Resolved{Cutoff: SystemDefault, Source: SourceDefault}
 }
 
-// PersonOwn is the person's own layer on day: their history's value, nil when it inherits (or there is no row). It is
-// what a person-level write compares with -- not the resolved value: choosing 05:00 and inheriting a 05:00 are different
-// facts, and only the first stays put when the tier changes (M17-28 choice 2, SDH-06).
-func PersonOwn(rows []Row, day workweek.Date) *time.Duration {
-	if p, ok := workweek.Resolve(rows, day, Row.effective); ok {
-		return p.Cutoff
+// UnitOn is the person's unit on day: the row in force; before their FIRST row, the earliest row (the M17-28 review's
+// B5, the security lens's option (b)). A person hired next Monday is given the unit then; a tap this week -- an early
+// start, a trial shift -- had no unit on its day, skipped the branch and the department, and read the business's cutoff
+// where the profile's branch was read before M17-28. The earliest row is what the profile said, so today's result comes
+// back, and no past day moves: a day before the first row resolved no unit at all. The earliest row is the smallest start,
+// then Resolve's tie-breaks on that day (the newest created_at, then the largest id) -- M17-22's leave view's rule
+// (internal/domain/leave's earliest). ok is false only for a person with no row.
+func UnitOn(units []Unit, day workweek.Date) (Unit, bool) {
+	if u, ok := workweek.Resolve(units, day, Unit.effective); ok {
+		return u, true
+	}
+	var first workweek.Date
+	found := false
+	for _, u := range units {
+		if !found || u.From.Before(first) {
+			first, found = u.From, true
+		}
+	}
+	if !found {
+		return Unit{}, false
+	}
+	return workweek.Resolve(units, first, Unit.effective)
+}
+
+// Own is one dated layer's own value on day -- a person's history or one tier subject's: the row in force, nil when it
+// inherits or there is no row. The review's world reads each tier's value on today through it (the M17-28 review's B2
+// and B4: the screen, its heirs and Set's "already this value" read the resolver's rows, not the 00064 columns).
+func Own(rows []Row, day workweek.Date) *time.Duration {
+	if r, ok := workweek.Resolve(rows, day, Row.effective); ok {
+		return r.Cutoff
 	}
 	return nil
 }
+
+// PersonOwn is the person's own layer on day: their history's value, nil when it inherits (or there is no row). It is
+// what a person-level write compares with -- not the resolved value: choosing 05:00 and inheriting a 05:00 are different
+// facts, and only the first stays put when the tier changes (M17-28 choice 2, SDH-06).
+func PersonOwn(rows []Row, day workweek.Date) *time.Duration { return Own(rows, day) }
 
 // ExceptionOn is day's exception in force: the newest row of the day, nil when there is none or it was withdrawn.
 func ExceptionOn(rows []Row, day workweek.Date) *time.Duration {

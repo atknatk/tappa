@@ -39,10 +39,46 @@ var (
 	ErrNoBusinessToday = errors.New("tenant: the business's time zone cannot be loaded, so today is unknown")
 )
 
-// LockCheck is the week lock's hook (M17-31): it is handed the reach of a write -- the days the change re-buckets, the
-// day before added when the first day's cutoff rises (businessday.LockReach) -- inside the write's transaction, and its
-// error refuses the write. nil until M17-31: no week is locked.
-type LockCheck func(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, employeeID *uuid.UUID, reach businessday.Reach) error
+// LockKind is which dated write asks the week lock.
+type LockKind string
+
+// The three dated writes.
+const (
+	LockPerson    LockKind = "person"    // a person's history from Day on (SetPersonFrom, Set at the person level)
+	LockException LockKind = "exception" // a person's one-day exception on Day, set or withdrawn
+	LockTier      LockKind = "tier"      // the business's, a branch's or a department's value from today on (Set)
+)
+
+// LockAsk is what a dated write hands the week lock (M17-31; the M17-28 review's B1): who and what is written, from which
+// day, how far its meaning reaches, and whose days it re-buckets. The lock decides which unit-weeks that touches (M17-31
+// choice 11) -- this package names no unit and no week.
+type LockAsk struct {
+	TenantID uuid.UUID
+	Kind     LockKind
+	// Level is the level written: CutoffPerson for a person's history and an exception.
+	Level CutoffLevel
+	// Subject is the level's subject: the business's id, the venue, the department, or the person.
+	Subject uuid.UUID
+	// Venue is a tier's venue: the branch itself, a department's own venue (departments.location_id); nil for the
+	// business and a person.
+	Venue *uuid.UUID
+	// EmployeeID is the person of a history or an exception write; nil for a tier.
+	EmployeeID *uuid.UUID
+	// Day is the write's first day: the history's start, the exception's day, today for a tier.
+	Day workweek.Date
+	// Reach is the run of days whose cutoff the write changes (businessday.HistoryReach / ExceptionReach), the day
+	// before added when Day's cutoff rises (businessday.LockReach) -- a history or a tier write; an exception reaches its
+	// day alone (the card's choice 9).
+	Reach businessday.Reach
+	// Heirs are the people whose days Reach re-buckets: the person, or a tier's heirs on Day -- the people who read it
+	// that day by the resolver (cutoffWorld.heirsOf over the dated world, the review's People; B2).
+	Heirs []uuid.UUID
+}
+
+// LockCheck is the week lock's hook (M17-31): it is handed the write's LockAsk inside the write's transaction, after the
+// person's lock and before the row, and its error refuses the write. nil in a test: no week is locked (00161's belt still
+// refuses).
+type LockCheck func(ctx context.Context, tx pgx.Tx, ask LockAsk) error
 
 // PersonCutoffCommand is a person's history write: Value from From on (nil = back to the cascade).
 type PersonCutoffCommand struct {
@@ -134,7 +170,8 @@ func (s *DayCutoffs) SetPersonFrom(ctx context.Context, c PersonCutoffCommand) (
 		}
 		reach := businessday.HistoryReach(before, c.From)
 		after := append(append([]businessday.Row(nil), before...), pendingRow(c.From, c.Value))
-		if err := s.checkLock(ctx, tx, q, c.TenantID, c.EmployeeID, reach, c.From, func(f *businessday.Facts) {
+		if err := s.checkLock(ctx, tx, q, LockAsk{TenantID: c.TenantID, Kind: LockPerson, Level: CutoffPerson,
+			Subject: c.EmployeeID, Day: c.From, Reach: reach}, func(f *businessday.Facts) {
 			f.Person = append(f.Person, pendingRow(c.From, c.Value))
 		}); err != nil {
 			return err
@@ -199,10 +236,12 @@ func (s *DayCutoffs) SetException(ctx context.Context, c ExceptionCutoffCommand)
 			return ErrSameDayCutoff
 		}
 		reach := businessday.ExceptionReach(c.Day)
-		if err := s.checkLock(ctx, tx, q, c.TenantID, c.EmployeeID, reach, c.Day, func(f *businessday.Facts) {
-			f.Exceptions = append(f.Exceptions, pendingRow(c.Day, c.Value))
-		}); err != nil {
-			return err
+		if s.lockCheck != nil {
+			person := c.EmployeeID
+			if err := s.lockCheck(ctx, tx, LockAsk{TenantID: c.TenantID, Kind: LockException, Level: CutoffPerson,
+				Subject: c.EmployeeID, EmployeeID: &person, Day: c.Day, Reach: reach, Heirs: []uuid.UUID{c.EmployeeID}}); err != nil {
+				return err
+			}
 		}
 		if _, err := q.InsertEmployeeDayCutoffException(ctx, store.InsertEmployeeDayCutoffExceptionParams{
 			TenantID: c.TenantID, EmployeeID: c.EmployeeID, Day: pgDay(c.Day), DayCutoff: pgTime(c.Value), CreatedBy: c.ActorID,
@@ -249,27 +288,30 @@ func (s *DayCutoffs) lockPerson(ctx context.Context, tx pgx.Tx, q *store.Queries
 	return own, nil
 }
 
-// checkLock hands the reach to the week lock (M17-31), the day before added when the first day's resolved cutoff rises
-// with the change (businessday.LockReach): the old and the new value on day are the resolver's, read in tx.
-func (s *DayCutoffs) checkLock(ctx context.Context, tx pgx.Tx, q *store.Queries, tenantID, employeeID uuid.UUID,
-	reach businessday.Reach, day workweek.Date, change func(*businessday.Facts)) error {
+// checkLock hands a person's history write to the week lock (M17-31), the day before added when the first day's resolved
+// cutoff rises with the change (businessday.LockReach): the old and the new value on ask.Day are the resolver's, read in
+// tx. The person is ask.Subject; EmployeeID and Heirs are filled here.
+func (s *DayCutoffs) checkLock(ctx context.Context, tx pgx.Tx, q *store.Queries, ask LockAsk, change func(*businessday.Facts)) error {
 	if s.lockCheck == nil {
 		return nil
 	}
-	f, err := dayread.Read(ctx, q, tenantID, employeeID, day.AddDays(-1), day.AddDays(1))
+	person := ask.Subject
+	f, err := dayread.Read(ctx, q, ask.TenantID, person, ask.Day.AddDays(-1), ask.Day.AddDays(1))
 	if err != nil {
 		return err
 	}
-	old, ok := f.On(day)
+	old, ok := f.On(ask.Day)
 	if !ok {
-		return fmt.Errorf("tenant: the business day of %s does not resolve", day)
+		return fmt.Errorf("tenant: the business day of %s does not resolve", ask.Day)
 	}
 	change(&f)
-	next, ok := f.On(day)
+	next, ok := f.On(ask.Day)
 	if !ok {
-		return fmt.Errorf("tenant: the business day of %s does not resolve", day)
+		return fmt.Errorf("tenant: the business day of %s does not resolve", ask.Day)
 	}
-	return s.lockCheck(ctx, tx, tenantID, &employeeID, businessday.LockReach(reach, old.Cutoff, next.Cutoff))
+	ask.EmployeeID, ask.Heirs = &person, []uuid.UUID{person}
+	ask.Reach = businessday.LockReach(ask.Reach, old.Cutoff, next.Cutoff)
+	return s.lockCheck(ctx, tx, ask)
 }
 
 // businessToday is today in the business's zone, on the directory's clock, read in tx.
@@ -322,15 +364,18 @@ func pendingRow(day workweek.Date, value *time.Duration) businessday.Row {
 }
 
 // dateLevel writes DayCutoffs.Set's dated row from today: the tier's (business, branch, department) or the person's
-// history. The reach goes to the lock check first (a tier's: from today to its next break; M17-31 applies it to every
-// heir).
-func (s *DayCutoffs) dateLevel(ctx context.Context, tx pgx.Tx, q *store.Queries, c SetCutoffCommand, today workweek.Date) error {
+// history. The write goes to the lock check first: a person's through checkLock; a tier's with its reach from today to
+// its next break, the day before added when today's cutoff rises for the level's heirs (LockReach over the level's
+// chain on today, w.effective -- the B1 fix: a tier asked from today alone missed D−1), and its heirs on today (B2).
+func (s *DayCutoffs) dateLevel(ctx context.Context, tx pgx.Tx, q *store.Queries, c SetCutoffCommand, w cutoffWorld) error {
+	today := w.today
 	if c.Level == CutoffPerson {
 		rows, err := personRows(ctx, q, c.TenantID, c.SubjectID)
 		if err != nil {
 			return err
 		}
-		if err := s.checkLock(ctx, tx, q, c.TenantID, c.SubjectID, businessday.HistoryReach(rows, today), today,
+		if err := s.checkLock(ctx, tx, q, LockAsk{TenantID: c.TenantID, Kind: LockPerson, Level: CutoffPerson,
+			Subject: c.SubjectID, Day: today, Reach: businessday.HistoryReach(rows, today)},
 			func(f *businessday.Facts) { f.Person = append(f.Person, pendingRow(today, c.Value)) }); err != nil {
 			return err
 		}
@@ -344,13 +389,24 @@ func (s *DayCutoffs) dateLevel(ctx context.Context, tx pgx.Tx, q *store.Queries,
 	}
 	p := store.InsertDayCutoffTierHistoryParams{TenantID: c.TenantID, EffectiveFrom: pgDay(today), DayCutoff: pgTime(c.Value),
 		CreatedBy: &c.ActorID}
+	// chain is a placement that reads the level on today: what its heirs' cutoff is, before and after.
+	var chain cutoffPerson
+	var venue *uuid.UUID
 	switch c.Level {
 	case CutoffBusiness:
 		p.Level = "tenant"
 	case CutoffBranch:
 		p.Level, p.LocationID = "location", &c.SubjectID
+		v := c.SubjectID
+		venue, chain.branch = &v, &v
 	case CutoffDepartment:
 		p.Level, p.DepartmentID = "department", &c.SubjectID
+		d, ok := w.departments[c.SubjectID]
+		if !ok {
+			return ErrUnknownDepartment
+		}
+		v, dep := d.venue, c.SubjectID
+		venue, chain.branch, chain.department = &v, &v, &dep
 	default:
 		return ErrDayCutoffUnknownLevel
 	}
@@ -359,7 +415,12 @@ func (s *DayCutoffs) dateLevel(ctx context.Context, tx pgx.Tx, q *store.Queries,
 		if err != nil {
 			return err
 		}
-		if err := s.lockCheck(ctx, tx, c.TenantID, nil, businessday.HistoryReach(rows, today)); err != nil {
+		old, _ := w.effective(chain, nil)
+		next, _ := w.effective(chain, &override{level: c.Level, subject: c.SubjectID, value: c.Value})
+		_, heirs := w.heirsOf(c.Level, c.SubjectID)
+		if err := s.lockCheck(ctx, tx, LockAsk{TenantID: c.TenantID, Kind: LockTier, Level: c.Level, Subject: c.SubjectID,
+			Venue: venue, Day: today, Reach: businessday.LockReach(businessday.HistoryReach(rows, today), old, next),
+			Heirs: heirs}); err != nil {
 			return err
 		}
 	}

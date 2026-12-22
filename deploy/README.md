@@ -6959,16 +6959,71 @@ EXCLUSIVE alır (00144'ün emsali): dokunuşun `FOR KEY SHARE`'i beklemez, bu ta
 (`tenantsClosureRelations`, sınır 66).
 
 **Rollout penceresi (adlandırılmış bedel).** Migration rollout'tan önce koşar; pencerede **eski** pod'un iş günü yazması (ayar ekranı)
-yalnız sütunu yazar, tarihli satırı yazmaz — yeni pod o düzeyi geri doldurmanın değeriyle okur. Rollout biter bitmez `tappa_owner` ile
-kapsama ve eşitlik sorgusu koşulur (salt okuma; 0 beklenir), sıfır değilse ayar ekranından aynı değer yeniden kaydedilir:
+yalnız sütunu yazar, tarihli satırı yazmaz — yeni pod o düzeyi geri doldurmanın değeriyle okur (ekran, `Set`'in *"değer zaten bu"*
+karşılaştırması ve dokunuş tarihli satırları okur, sütunu değil — M17-28 incelemesi B4). Rollout biter bitmez `tappa_owner` ile
+ayrışma sorgusu koşulur (salt okuma; **0 satır** beklenir). Dört düzeyi de kapsar; bugün (işletme diliminde) tarihli satırı olmayan bir
+özne yalnız sütunu çözücünün o özne için okuduğundan farklıysa sayılır — işletmede 05:00'tan farklı, şube/departman/kişide NULL değil:
 
 ```sql
--- bugünkü değeri sütunla ayrışan işletme düzeyi (en geç başlangıç, sonra en yeni created_at) -- 0 beklenir
-SELECT count(*) FROM public.tenants AS t
- WHERE t.day_cutoff IS DISTINCT FROM (SELECT h.day_cutoff FROM public.day_cutoff_tier_history AS h
-                                      WHERE h.tenant_id = t.id AND h.level = 'tenant'
-                                      ORDER BY h.effective_from DESC, h.created_at DESC, h.id DESC LIMIT 1);
+-- sütunu bugünkü tarihli değerden ayrışan özneler (en geç başlangıç <= bugün, sonra en yeni created_at, sonra en büyük id) -- 0 satır
+CREATE TEMP VIEW m1728_drift AS
+SELECT 'tenant'::text AS level, t.id AS tenant_id, t.id AS subject, t.day_cutoff AS col, d.id IS NOT NULL AS dated, d.day_cutoff AS value,
+       (now() AT TIME ZONE t.timezone)::date AS today
+  FROM public.tenants AS t
+  LEFT JOIN LATERAL (SELECT h.id, h.day_cutoff FROM public.day_cutoff_tier_history AS h
+                      WHERE h.tenant_id = t.id AND h.level = 'tenant' AND h.effective_from <= (now() AT TIME ZONE t.timezone)::date
+                      ORDER BY h.effective_from DESC, h.created_at DESC, h.id DESC LIMIT 1) AS d ON true
+UNION ALL
+SELECT 'location', l.tenant_id, l.id, l.day_cutoff, d.id IS NOT NULL, d.day_cutoff, (now() AT TIME ZONE t.timezone)::date
+  FROM public.locations AS l JOIN public.tenants AS t ON t.id = l.tenant_id
+  LEFT JOIN LATERAL (SELECT h.id, h.day_cutoff FROM public.day_cutoff_tier_history AS h
+                      WHERE h.tenant_id = l.tenant_id AND h.level = 'location' AND h.location_id = l.id
+                        AND h.effective_from <= (now() AT TIME ZONE t.timezone)::date
+                      ORDER BY h.effective_from DESC, h.created_at DESC, h.id DESC LIMIT 1) AS d ON true
+UNION ALL
+SELECT 'department', x.tenant_id, x.id, x.day_cutoff, d.id IS NOT NULL, d.day_cutoff, (now() AT TIME ZONE t.timezone)::date
+  FROM public.departments AS x JOIN public.tenants AS t ON t.id = x.tenant_id
+  LEFT JOIN LATERAL (SELECT h.id, h.day_cutoff FROM public.day_cutoff_tier_history AS h
+                      WHERE h.tenant_id = x.tenant_id AND h.level = 'department' AND h.department_id = x.id
+                        AND h.effective_from <= (now() AT TIME ZONE t.timezone)::date
+                      ORDER BY h.effective_from DESC, h.created_at DESC, h.id DESC LIMIT 1) AS d ON true
+UNION ALL
+SELECT 'person', e.tenant_id, e.id, e.day_cutoff, d.id IS NOT NULL, d.day_cutoff, (now() AT TIME ZONE t.timezone)::date
+  FROM public.employees AS e JOIN public.tenants AS t ON t.id = e.tenant_id
+  LEFT JOIN LATERAL (SELECT h.id, h.day_cutoff FROM public.employee_day_cutoff_history AS h
+                      WHERE h.tenant_id = e.tenant_id AND h.employee_id = e.id
+                        AND h.effective_from <= (now() AT TIME ZONE t.timezone)::date
+                      ORDER BY h.effective_from DESC, h.created_at DESC, h.id DESC LIMIT 1) AS d ON true;
+
+SELECT level, tenant_id, subject, col FROM m1728_drift
+ WHERE CASE WHEN dated THEN col IS DISTINCT FROM value
+            WHEN level = 'tenant' THEN col IS DISTINCT FROM time '05:00'
+            ELSE col IS NOT NULL END;
 ```
+
+Satır dönerse **çare sahibin SQL'idir** (ekrandan *"aynı değeri yeniden kaydet"* değil): her ayrışan özneye bugünden itibaren, sütunun
+değeriyle bir `backfill` satırı yazılır — sütun eski pod'un o pencerede yazdığı son karardır. Aynı oturumda, tek işlemde:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '1s';
+CREATE TEMP TABLE m1728_fix ON COMMIT DROP AS
+SELECT * FROM m1728_drift
+ WHERE CASE WHEN dated THEN col IS DISTINCT FROM value
+            WHEN level = 'tenant' THEN col IS DISTINCT FROM time '05:00'
+            ELSE col IS NOT NULL END;
+INSERT INTO public.day_cutoff_tier_history (tenant_id, level, location_id, department_id, effective_from, day_cutoff, source)
+SELECT f.tenant_id, f.level, CASE WHEN f.level = 'location' THEN f.subject END, CASE WHEN f.level = 'department' THEN f.subject END,
+       f.today, f.col, 'backfill'
+  FROM m1728_fix AS f WHERE f.level <> 'person';
+INSERT INTO public.employee_day_cutoff_history (tenant_id, employee_id, effective_from, day_cutoff, source)
+SELECT f.tenant_id, f.subject, f.today, f.col, 'backfill' FROM m1728_fix AS f WHERE f.level = 'person';
+-- ayrışma sorgusunu yeniden koş: 0 satır; değilse ROLLBACK ve dur
+COMMIT;
+```
+
+`backfill` satırı Down'ın reddini tetiklemez (yalnız `backfill` dışı satır reddettirir) ve aktör kemerleri yalnız `tappa_app` oturumunu
+bağlar. Sorgu bir yazmanın ortasında koşarsa bir sonraki koşu temizdir: yeni pod her yazmada sütunu ve satırı aynı işlemde yazar.
 
 **Down.** Koşan rol süper kullanıcı ya da BYPASSRLS değilse 42501. Sekiz tabloyu tek `LOCK` ile alır; `backfill` dışında bir satır
 (tarihli bir değişiklik ya da bir istisna) varsa 55000 ve hiçbir şey değişmez — satır bir yöneticinin tarihli kararıdır ve sütun onu

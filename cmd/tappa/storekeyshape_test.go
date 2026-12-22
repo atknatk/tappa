@@ -833,6 +833,7 @@ var storeSurface = map[string]string{
 	// person lock. Harmless by this inventory's test: uuids, strings, dates, times and timestamps -- no []byte, no key,
 	// no model type -- and none calls a definer.
 	"ListBusinessDayRows":               "(context.Context, ListBusinessDayRowsParams{TenantID uuid.UUID; EmployeeID uuid.UUID; ThroughDay pgtype.Date; FromDay pgtype.Date}) ([]ListBusinessDayRowsRow{Kind string; LocationID *uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; CreatedAt time.Time; ID uuid.UUID}, error)",
+	"ListDayCutoffWorldRows":            "(context.Context, ListDayCutoffWorldRowsParams{TenantID uuid.UUID; AsOf pgtype.Date; EmployeeID *uuid.UUID}) ([]ListDayCutoffWorldRowsRow{Kind string; EmployeeID *uuid.UUID; LocationID *uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; CreatedAt time.Time; ID uuid.UUID}, error)",
 	"ListEmployeeDayCutoffHistory":      "(context.Context, ListEmployeeDayCutoffHistoryParams{TenantID uuid.UUID; EmployeeID uuid.UUID}) ([]ListEmployeeDayCutoffHistoryRow{ID uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; Source string; CreatedBy *uuid.UUID; CreatedAt time.Time}, error)",
 	"ListEmployeeDayCutoffExceptionsOn": "(context.Context, ListEmployeeDayCutoffExceptionsOnParams{TenantID uuid.UUID; EmployeeID uuid.UUID; Day pgtype.Date}) ([]ListEmployeeDayCutoffExceptionsOnRow{ID uuid.UUID; Day pgtype.Date; DayCutoff pgtype.Time; CreatedBy uuid.UUID; CreatedAt time.Time}, error)",
 	"ListDayCutoffTierHistory":          "(context.Context, ListDayCutoffTierHistoryParams{TenantID uuid.UUID; Level string; LocationID *uuid.UUID; DepartmentID *uuid.UUID}) ([]ListDayCutoffTierHistoryRow{ID uuid.UUID; EffectiveFrom pgtype.Date; DayCutoff pgtype.Time; Source string; CreatedBy *uuid.UUID; CreatedAt time.Time}, error)",
@@ -1672,8 +1673,10 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 441 -> 449 on 2026-12-22 (M17-28, migration 00160): businessday.sql's eight -- the tap path's narrowed read, the
 	// person's history and day's exceptions, a tier's history, the three appends and the writers' person lock; each over
 	// the caller's own business's rows; none calls a definer.
-	if named != 449 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND FORTY-NINE were "+
+	// 449 -> 450 on 2026-12-22 (M17-28's review, B2/B4): businessday.sql's world read -- the business's dated rows on one
+	// day, over its own business's rows; it calls no definer.
+	if named != 450 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND FIFTY were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+

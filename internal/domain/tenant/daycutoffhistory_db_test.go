@@ -754,3 +754,199 @@ func TestDayCutoffHistoryDB_TheThreeReadersAgree(t *testing.T) {
 		t.Errorf("the prediction with no open check-in is %q, want in", page.Prediction.Direction)
 	}
 }
+
+// dchAsks records the week lock's asks (LockCheck) in order; take returns the last and forgets them.
+type dchAsks struct {
+	t    *testing.T
+	seen []LockAsk
+}
+
+func (r *dchAsks) check(_ context.Context, _ pgx.Tx, a LockAsk) error {
+	r.seen = append(r.seen, a)
+	return nil
+}
+
+func (r *dchAsks) take() LockAsk {
+	r.t.Helper()
+	if len(r.seen) == 0 {
+		r.t.Fatal("the write did not ask the week lock")
+	}
+	a := r.seen[len(r.seen)-1]
+	r.seen = nil
+	return a
+}
+
+// dchMove dates person into (venue, department) from monday on, as the panel's move does (a panel row naming the owner,
+// the actor marked in the owner's transaction -- a _test.go is R5d's exception) and moves the profile now.
+func (f *dchFixture) dchMove(person, venue uuid.UUID, department *uuid.UUID, monday workweek.Date) {
+	f.t.Helper()
+	f.owned(func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, f.owner.String()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, department_id, effective_from, created_by)
+		                           VALUES ($1, $2, $3, $4, $5::date, $6)`, f.tenant, person, venue, department, monday.String(), f.owner); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE employees SET location_id = $3, department_id = $4 WHERE tenant_id = $1 AND id = $2`,
+			f.tenant, person, venue, department)
+		return err
+	})
+}
+
+// TestDayCutoffHistoryDB_TheLockIsAskedTheWritesShape is the M17-28 review's B1: every dated write hands the week lock
+// its kind, level, subject, person, day, reach and heirs -- a person's history that RISES reaches the day before (D−1:
+// D's early punches move into it), one that falls does not, an exception reaches its day alone, and a tier arrives with
+// its level, its subject and its venue, its reach from today (D−1 added when it rises) and its heirs on today.
+func TestDayCutoffHistoryDB_TheLockIsAskedTheWritesShape(t *testing.T) {
+	f := newDchFixture(t)
+	asks := &dchAsks{t: t}
+	f.cutoffs.lockCheck = asks.check
+	p := f.person(f.venue, nil)
+	cook := f.person(f.venue2, &f.department)
+	today := f.today()
+	open := func(from workweek.Date) businessday.Reach { return businessday.Reach{From: from, Open: true} }
+
+	sameIDs := func(what string, got []uuid.UUID, want ...uuid.UUID) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: heirs %v, want %v", what, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s: heirs %v, want %v", what, got, want)
+			}
+		}
+	}
+	person := func(what string, a LockAsk, kind LockKind, day workweek.Date, reach businessday.Reach) {
+		t.Helper()
+		if a.Kind != kind || a.Level != CutoffPerson || a.Subject != p || a.EmployeeID == nil || *a.EmployeeID != p ||
+			a.Venue != nil || a.Day != day || a.Reach != reach || a.TenantID != f.tenant {
+			t.Fatalf("%s: asked %+v; want kind %s, the person, day %s, reach %+v", what, a, kind, day, reach)
+		}
+		sameIDs(what, a.Heirs, p)
+	}
+
+	// The business is 05:00 (the system default: no tier row); the person's own 07:00 from today RISES.
+	if _, err := f.setFrom(f.owner, p, today, dchAt(7, 0)); err != nil {
+		t.Fatal(err)
+	}
+	person("a rising history", asks.take(), LockPerson, today, open(today.AddDays(-1)))
+	// 07:00 -> 06:00 from today: it falls, nothing of today moves into yesterday.
+	if _, err := f.setFrom(f.owner, p, today, dchAt(6, 0)); err != nil {
+		t.Fatal(err)
+	}
+	person("a falling history", asks.take(), LockPerson, today, open(today))
+	// An exception that rises (06:00 -> 09:00) on a later day still reaches that day alone (the card's choice 9).
+	later := today.AddDays(2)
+	if _, err := f.setException(f.owner, p, later, dchAt(9, 0)); err != nil {
+		t.Fatal(err)
+	}
+	person("an exception", asks.take(), LockException, later, businessday.Reach{From: later, Through: later})
+
+	// A department's 08:00 (it inherited 05:00): a tier, with its venue; it rises; the cook reads it today.
+	if _, err := f.set(f.owner, CutoffDepartment, f.department, dchAt(8, 0)); err != nil {
+		t.Fatal(err)
+	}
+	a := asks.take()
+	if a.Kind != LockTier || a.Level != CutoffDepartment || a.Subject != f.department || a.Venue == nil || *a.Venue != f.venue2 ||
+		a.EmployeeID != nil || a.Day != today || a.Reach != open(today.AddDays(-1)) {
+		t.Fatalf("a department tier asked %+v; want the department, its venue, from yesterday", a)
+	}
+	sameIDs("the department", a.Heirs, cook)
+	// The first venue's 04:00: it falls; its one person has an own value today, so nobody reads the branch.
+	if _, err := f.set(f.owner, CutoffBranch, f.venue, dchAt(4, 0)); err != nil {
+		t.Fatal(err)
+	}
+	a = asks.take()
+	if a.Kind != LockTier || a.Level != CutoffBranch || a.Subject != f.venue || a.Venue == nil || *a.Venue != f.venue ||
+		a.EmployeeID != nil || a.Reach != open(today) {
+		t.Fatalf("a branch tier asked %+v; want the branch, from today", a)
+	}
+	sameIDs("the branch", a.Heirs)
+	// The business: no venue, no person.
+	if _, err := f.set(f.owner, CutoffBusiness, f.tenant, dchAt(6, 0)); err != nil {
+		t.Fatal(err)
+	}
+	a = asks.take()
+	if a.Kind != LockTier || a.Level != CutoffBusiness || a.Subject != f.tenant || a.Venue != nil || a.EmployeeID != nil ||
+		a.Reach != open(today.AddDays(-1)) {
+		t.Fatalf("the business tier asked %+v; want the business, from yesterday (05:00 -> 06:00 rises)", a)
+	}
+}
+
+// TestDayCutoffHistoryDB_TheReviewsPeopleAreTheTiersHeirs is the M17-28 review's B2: the review's People and the heirs a
+// tier write hands the week lock are ONE set, the resolver's on today -- with a move week in it. Mia's profile moved to
+// the second venue today, her unit moves next Monday: today she reads the first venue, so she is its heir. Ned is placed
+// there too but keeps his own value: not an heir. Ray's unit is the second venue until next Monday, when he moves in: not
+// an heir today.
+func TestDayCutoffHistoryDB_TheReviewsPeopleAreTheTiersHeirs(t *testing.T) {
+	f := newDchFixture(t)
+	asks := &dchAsks{t: t}
+	f.cutoffs.lockCheck = asks.check
+	today := f.today()
+	next := workweek.WeekOf(today).Monday().AddDays(7)
+	mia := f.person(f.venue, nil)
+	ned := f.person(f.venue, nil)
+	ray := f.person(f.venue2, nil)
+	f.dchMove(mia, f.venue2, nil, next)
+	f.dchMove(ray, f.venue, nil, next)
+	if _, err := f.setFrom(f.owner, ned, today, dchAt(7, 0)); err != nil {
+		t.Fatal(err)
+	}
+	asks.seen = nil
+
+	r, err := f.cutoffs.Review(context.Background(), CutoffReviewCommand{TenantID: f.tenant, Level: CutoffBranch,
+		SubjectID: f.venue, Value: dchAt(4, 0), Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.set(f.owner, CutoffBranch, f.venue, dchAt(4, 0)); err != nil {
+		t.Fatal(err)
+	}
+	a := asks.take()
+	if r.People != len(a.Heirs) || len(a.Heirs) != 1 || a.Heirs[0] != mia {
+		t.Fatalf("the review counted %d, the write's heirs are %v; want one set, Mia's (%s) -- not Ned (%s, own value) nor Ray (%s, moves in next Monday)",
+			r.People, a.Heirs, mia, ned, ray)
+	}
+}
+
+// TestDayCutoffHistoryDB_ADriftedColumnSavedBackWritesItsRow is the M17-28 review's B4: Set compares with the level's
+// DATED value today, not its column. A branch dated 06:00 whose column drifted to 07:00 (by hand, or an older binary):
+// the review shows 06:00; saving 06:00 writes nothing (the value is already that); saving the column's 07:00 writes its
+// dated row, and the tap reads 07:00 from today.
+func TestDayCutoffHistoryDB_ADriftedColumnSavedBackWritesItsRow(t *testing.T) {
+	f := newDchFixture(t)
+	if _, err := f.set(f.owner, CutoffBranch, f.venue, dchAt(6, 0)); err != nil {
+		t.Fatal(err)
+	}
+	f.owned(func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE locations SET day_cutoff = '07:00' WHERE tenant_id = $1 AND id = $2`, f.tenant, f.venue)
+		return err
+	})
+	rows := func() int64 {
+		return f.count(`SELECT count(*) FROM day_cutoff_tier_history WHERE tenant_id = $1 AND level = 'location' AND location_id = $2`,
+			f.tenant, f.venue)
+	}
+	before := rows()
+	r, err := f.cutoffs.Review(context.Background(), CutoffReviewCommand{TenantID: f.tenant, Level: CutoffBranch,
+		SubjectID: f.venue, Unchanged: true, Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameCutoff(r.Stored, dchAt(6, 0)) {
+		t.Fatalf("the review shows %s; want the dated 06:00, not the drifted column", ClockText(r.Stored))
+	}
+	if _, err := f.set(f.owner, CutoffBranch, f.venue, dchAt(6, 0)); !errors.Is(err, ErrSameDayCutoff) {
+		t.Fatalf("saving the dated value: %v; want ErrSameDayCutoff", err)
+	}
+	if _, err := f.set(f.owner, CutoffBranch, f.venue, dchAt(7, 0)); err != nil {
+		t.Fatalf("saving the drifted column's value: %v; want a write", err)
+	}
+	if got := rows(); got != before+1 {
+		t.Fatalf("%d dated row(s) after the save, want %d", got, before+1)
+	}
+	if _, _, now := f.dated(CutoffBranch, f.venue); !sameCutoff(now, dchAt(7, 0)) {
+		t.Fatalf("the branch reads %s today; want 07:00", ClockText(now))
+	}
+}
