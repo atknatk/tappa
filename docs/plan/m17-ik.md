@@ -7590,6 +7590,10 @@ durduran her yazma kilitle **phantom'suz** sıralanır ve tap bu sıralamanın h
     (8) punch'ı olmayan ev kadrosu. Her biri kişi adıyla değil sayıyla; sayıların hepsi sıfırsa *"Nothing is open."* Açık konuyla kilitlemek serbesttir (kaynak ve B.14/1); *Lock week* | *Cancel*.
     Liste görünümden okunur (merkezin görünümü `all`). Açma tek adımdır (PAGES §B.6'nın davranışı); sonuç satırı *"Unlocked. The
     figures are live again."*. Düğme, ipuçları, satır bayrağı ve banner M17-34'ündür; bu kart fragmanı ve iki POST'u taşır.
+    *Teslim düzeltmesi (2026-12-22, üçüncü göz B5):* fragman, kilit/açma POST rotaları ve `cmd/tappa/main.go` kablolaması
+    (`worklock.New`, `CountLeave`) bu dalda **yoktur; M17-34'te teslim edildi** (`internal/handler/workhours.go`,
+    `internal/handler/weeklock.go`, `main.go:1009-1014`, ölçüldü `origin/m17-34-work`). Bu kartın domain'i (`PreLock`, `Lock`,
+    `Unlock`, `StateOf`) onların tek okuyucusudur.
 14. **Kilitli hafta neyi dondurur, neyi canlı tutar** (FD-3, ADR 0053 §2.2'nin tek kuralı): grid, dışa aktarım ve kişi kartının
     tablosunun rakamları görüntüden; görüntüde olmayan ama geç satırı olan kişi canlı rakamla, *"kilitten sonra"* işaretiyle çizilir ve
     footer toplamına girmez; satırın kilit bayrağı, rozetler, izin rozetleri, gün modalının listesi ve geç sayaç canlı. Bu kart okuyucuyu
@@ -7702,7 +7706,7 @@ tablolar `work_week_locks`, `work_week_lock_days`, `work_week_lock_people` (yeni
 - Talep onayı: `'punch-decision:'` kişi kilidinden önce alınıyor (ifade kaydı); onay ile iptal aynı çapada yarışınca biri yazılır.
 - Kilit sırası taraması: `Hold` çağıran her yazarın işleminde `Hold`'dan önce INSERT, UPDATE ya da `FOR …` yoktur (ifade kaydı ile
   test; mutasyon: `Actor.Mark`'ı öne almak kırmızı); ürün kodunda `tappa.hr_unit_weeks`'i yalnız `worklock` yazar (redline).
-- Kilit/açma rotaları `scopeHeadOffice`'ta (`TestScopeGate_TheHeadOfficeRoutesArePinned`,
+- Kilit/açma rotaları (M17-34'te teslim edildi — madde 13'ün teslim düzeltmesi) `scopeHeadOffice`'ta (`TestScopeGate_TheHeadOfficeRoutesArePinned`,
   `TestScopeGate_EveryHeadOfficeWriteRefusesABranchManagerOnItsOwnBranch`) ve askı yürüyüşünde; anahtar kapalı işletmede 404.
 - Kilit öncesi liste her sayıyı görünümden okur ve kişi adı basmaz; sıfır sayılar *"Nothing is open."*.
 - `tappa-security-auditor` diff denetimi: §4.4–§4.6; envanter tablosu yapıcının ölçümüyle güncel.

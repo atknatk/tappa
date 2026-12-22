@@ -39,7 +39,8 @@ type LeaveOpen interface {
 	WeekOpen(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, people []uuid.UUID, week workweek.Week) (pending, planned int, err error)
 }
 
-// CountLeave gives PreLock the leave domain's figures (cmd/tappa wires leave's service). Without it PreLock is
+// CountLeave gives PreLock the leave domain's figures (cmd/tappa's wiring of leave's service is delivered in M17-34;
+// on this card nothing calls it). Without it PreLock is
 // ErrNotAvailable -- never a list that counts no leave.
 func (s *Service) CountLeave(l LeaveOpen) { s.leave = l }
 

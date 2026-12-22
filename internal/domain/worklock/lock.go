@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/audit"
@@ -295,6 +296,11 @@ func (s *Service) begin(ctx context.Context, tx pgx.Tx, actor Actor, unit tenant
 	if err := q.LockUnitForLocking(ctx, store.LockUnitForLockingParams{
 		TenantID: tenantID, LocationID: unit.LocationID, DepartmentID: unit.DepartmentID,
 	}); err != nil {
+		// The bounded wait ran out (BoundLockTimeout): somebody holds the unit's key -- Hold's own answer.
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.Code == "55P03" {
+			return nil, ErrUnitBusy
+		}
 		return nil, fmt.Errorf("worklock: take the unit's key: %w", err)
 	}
 	if s.afterKey != nil {
