@@ -259,7 +259,7 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   - Faz C'nin açık kullanıcı sorusu kalmadı.
 - **Talep kartı sorusu** (açık konu 3, §9) M17-33'ten ve parity yayınından (M17-37) önce cevaplanır.
 - **Faz D'nin iç sırası (2026-12-22, Faz D açılışı):** (M17-27 ∥ M17-28) → M17-29 → M17-32 → (M17-31 ∥ M17-33) → M17-34 →
-  (M17-35 ∥ M17-36) → M17-30 → M17-37. Gerekçe Faz D *Liste düzeltmesi* 7'dedir. Açık sorular: Q64 (M17-33, M17-37). Q100 (a) kullanıcı kararıdır (2026-12-22; M17-28, M17-31). Cevaplananlar (koordinatör, kullanıcının yetkisiyle, 2026-12-22): Q73 (b),
+  (M17-35 ∥ M17-36) → M17-30 → M17-37. Gerekçe Faz D *Liste düzeltmesi* 7'dedir. Açık sorular: Q64 (a) cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur) (M17-33, M17-37). Q100 (a) kullanıcı kararıdır (2026-12-22; M17-28, M17-31). Cevaplananlar (koordinatör, kullanıcının yetkisiyle, 2026-12-22): Q101–Q108 (M17-33; önerilerin hepsi), Q73 (b),
   Q74 (alanlar kalır, anlamlar rehberde), Q76 (a), ADR 0053 kabul edildi; Q95 (a) (M17-35, M17-36), Q97 — K4 uygulanır
   (M17-34), Q98 (a) (M17-31, M17-34), Q99 (b) (M17-34, M17-35, M17-36). M17-52 (dokunuş anının iptali görmesi) Faz D sırasının
   dışındadır ve kullanıcının onayını bekler.
@@ -6479,9 +6479,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - Faz C'den gelenler aynen bağlar: **Q70** (punch izni geçer, gün uyarı taşır), **Q92 (a)** (punch'lı izin günü kredi vermez; kredi
 >   M17-38'in), **Q93 (a)**, **Q90 (b)**.
 >
-> **Faz D'nin açık soruları** (`open-questions.md`): **Q64** (talep kartının parity koşulu, §9) → M17-33 ve yayın (M17-37);
+> **Faz D'nin açık soruları** (`open-questions.md`): **Q64** (talep kartının parity koşulu, §9) → M17-33 ve yayın (M17-37) — **(a), cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur)**;
 > **Q100** (kademenin şube/departman düzeyi neyden okunur; öneri (a) günün birim ataması; üçüncü göz turunda doğdu) → M17-28; M17-33'ün
-> hazırlığında açılan **Q101–Q108** → M17-33. **Cevaplandı (2026-12-22, koordinatör, kullanıcının verdiği yetkiyle):** **Q73 (b)**
+> hazırlığında açılan **Q101–Q108** cevaplandı (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle; önerilerin hepsi). **Cevaplandı (2026-12-22, koordinatör, kullanıcının verdiği yetkiyle):** **Q73 (b)**
 > (yayın anahtarı env/Secret işletme listesi, `TAPPA_PARITY_TENANTS`) → M17-32; **Q74** (`/v1/timesheets` alanları kalır, parity
 > anlamları rehberde iki dilde) → M17-32; **Q76 (a)** (şube anında iptal eder) → M17-29. Açılışta doğan üç soru aynı gün cevaplandı
 > (koordinatör, kullanıcının verdiği yetkiyle, 2026-12-22; kullanıcı bilgilendirilir ve yeniden açabilir): **Q97** — ADR 0052 K4
@@ -6489,7 +6489,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > (departman biriminin punch kümesi) → M17-31 (fonksiyonun doğduğu kart), M17-34; **Q99 (b)** (şube kapsam dışı lokasyonun dakikasını ve
 > adını görür, punch satırını görmez — kişisel veri için en dar görünüm) → M17-34, M17-35, M17-36. Açık sorular öneriyle kayıtlıdır ve
 > kartlar önerilen varsayılanla yazılır. Başlama kapısı yoktur: M17-27 ve M17-28 hiçbir soruyu beklemez. **Birleşme kapıları** ayrıdır:
-> bir kart önerilen varsayılanla yazılabilir ama sorusu cevaplanmadan birleşmez — Q100 → M17-28, Q64 (ve Q101–Q108) → M17-33.
+> bir kart önerilen varsayılanla yazılabilir ama sorusu cevaplanmadan birleşmez — Q100 → M17-28; Q64 (a) cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur) → M17-33 ortak dala birleşebilir, üretim kapısı M17-37'dedir.
 >
 > **Migration.** Faz D'nin migration'ları M17-28 (iş günü tabloları + sıcak tablo dosyaları), M17-29 (iptal tablosu) ve M17-31 (kilit
 > olayları ve görüntü + yazma yollarının kilit kemerleri) kartlarındadır; adaylar **`00160`'ten** başlar. Ölçüm (2026-12-22): bütün yerel
@@ -6902,6 +6902,14 @@ M17-34 (Work Hours) bu kuralla okur; yalnız `HasPunchInRange`'e bakmak kişiyi 
 başına tek bir süre okur ve `cutoffOf` onu her güne aynı verir. Bu kart tarihli çözücüyü kurduğunda `readCutoffs` o çözücüye taşınır ve
 `cutoffOf` gün başına olur (`workweek.CutoffOf` imzası zaten gün alır); `ledger.ParityDays`'in imzası değişmez. M17-37'nin kapısı: bu kart
 birleşmeden hiçbir işletmenin parity anahtarı açılmaz.
+
+**M17-33'ten devir (2026-12-22, M17-32 üçüncü göz yeniden denetimi).** Talep kartının parity günü kesimini **başka bir kaynaktan** okur
+(ölçüldü, `m17-33-work`): `readPerson` `GetEmployeeForTap`'in `effective_day_cutoff`'unu `tap.SwitchedDayCutoff` ile yayın anahtarından
+(`TAPPA_BUSINESS_DAY_FROM`, sunucunun şimdisinde) geçirir (`internal/domain/claim/claim.go:273`) ve o tek süreyi her güne verir
+(`claim.go:439-445`); `ledger`'in `readCutoffs`'u `ListPeopleDayCutoffs`'u okur ve anahtara bakmaz. Bugün ikisinin ifadesi aynı
+coalesce'tir (kişi, departman, profil şubesi, işletme); fark kaynak ve anahtar kapısıdır. Bu kart tarihli çözücüyü kurduğunda **ikisi
+aynı değişiklikte** o çözücüye taşınır — talebin çapası ile raporun günü bir kişinin bir gününü iki ayrı kesimle kovalamaz. (Üçüncü göz
+33'ün `ClaimClass`'ını meşru bir varyant saydı; bu not sınıfı değil, kesimin kaynağını devreder.)
 
 **Amaç.** ADR 0052 K2'yi kurmak: kişi başına tarihli **geçmiş** ve **tek gün istisnası**, kademe düzeylerinin (işletme, şube,
 departman) **tarihli** geçmişi, tek çözücü (istisna › kişi geçmişi › kademe › sistem varsayılanı) ve bir düzenlemenin **erimi**. Dokunuş
@@ -7940,7 +7948,7 @@ vakası) gerçek Postgres'te, tek yol üzerinden; satır adları vaka kimliğini
 ## M17-33 — Talep kartı parity'de
 
 - **Bağımlılık:** M17-32 (tek yol, anahtar); M17-31'in `internal/domain/claim/decide.go` değişikliği (`Hold`, `Within`'in kancası) —
-  bu kart `decide.go`'ya dokunmadan önce onun üstüne yeniden taban alır (*Liste düzeltmesi* 7). **Q64 birleşme kapısıdır** (ADR 0052 açık konu 3; CLAUDE.md §9 — sonuç ekranının ne zaman
+  bu kart `decide.go`'ya dokunmadan önce onun üstüne yeniden taban alır (*Liste düzeltmesi* 7). **Q64 (a) cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur)**: ortak dal kapısı kalktı, üretim kapısı M17-37'de; Q101–Q108 (kartın hazırlığında açıldı, *Açık sorular* #42–#49) cevaplandı (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle; önerilerin hepsi) (Q64 için: ADR 0052 açık konu 3; CLAUDE.md §9 — sonuç ekranının ne zaman
   soru sorduğunu değiştirir): kart Q64'ün önerisi (a) ile yazılır ve Q64 cevaplanmadan birleşmez (Faz D başlığının kuralı);
   **hiçbir işletmenin anahtarı Q64'ten önce açılmaz** (M17-37). ADR 0053 kabul edilmiş olmalı.
 - **Kırmızı çizgi:** §4.6 (talep kayıt değildir; saati yalnız onayın manuel satırı yazar), §9 (sonuç ekranı kutsal; metin değişmez).
@@ -8592,7 +8600,9 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
 Q95'in gerekçe saklaması Q13'ün hukuk turundadır), `scoped-access.sql` istisnaları (Faz D'nin yeni tabloları kişisel veri taşımıyorsa
 istisna gerekmez — kart ölçer ve yazar; görüntü izin tipi taşımaz, ADR 0053; **00147 `transaction_voids` bilinçli bir duruştur:** kişisel
 veri değil, ADR 0048'in betiği onu sıradan tablo gibi kapsar, istisna eklenmez, kod değişmez — yeni tablo sonrası yeniden koşu kullanıcı adımı), binary geri alma ön koşulu (00136 ve Faz D'nin yenileri),
-M16 Faz H migration sırası, M17-02 ölçümü, ops rol üyelikleri. **Hiçbir işletmenin anahtarı** Q64 cevaplanmadan, gölge ölçüm
+M16 Faz H migration sırası, M17-02 ölçümü, ops rol üyelikleri, **Q64'ün kullanıcı teyidi** (Q64 (a) cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur); M17-33'ün davranışı
+parity anahtarının arkasındadır, üretimde liste boştur — teyit gelmeden hiçbir işletme listeye girmez; teyit (a)'yı değiştirirse geri alma
+M17-33'ün tek commit'idir, `git revert`). **Hiçbir işletmenin anahtarı** Q64'ün kullanıcı teyidi gelmeden, gölge ölçüm
 okunmadan ve **M17-28 birleşmeden** açılmaz (M17-32'nin kesimi bugünkü çözümdür; tarihli kesim M17-28'in — M17-32 üçüncü göz B6).
 
 **Kabul kriterleri.**
@@ -8831,7 +8841,7 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 2 | Q61 | K2 yorumlarının teyidi: kademe = kişinin varsayılanı; dakika çözünürlüğü | §2.1 K2 | **cevaplandı (2026-12-09, kullanıcı): onaylandı; kademe tarihli** (#8 ile birlikte) — M17-28 |
 | 3 | Q62 | K3 alt kararı: (a) arşivden çıkarmada iptaller; (b) API'nin yönettiği satır panelden arşivden çıkarılır mı | §2.1 K3 | **cevaplandı (2026-12-09, kullanıcı): (3a) hepsi iptal, durum `invited`; (3b) panelden arşivden çıkarılamaz; API de arşivden çıkarmaz — K-25'e göre yeniden işe alım yeni satır açar** — M17-07 |
 | 4 | Q63 | PDF kütüphanesi (bağımlılık mı, elle mi) | açık konu 2 | **cevaplandı (2026-12-20): (b)** — stdlib ile elle asgari PDF yazıcısı, yeni bağımlılık yok — M17-18, M17-36 |
-| 5 | Q64 | Talep kartının parity'deki koşulu (§9) | açık konu 3 | açık — M17-33, M17-37 |
+| 5 | Q64 | Talep kartının parity'deki koşulu (§9) | açık konu 3 | **(a) cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur)** — M17-33, M17-37 |
 | 6 | Q65 | Bağlı merkez yöneticisinin holding eş mekânındaki kendi manuel kaydı | açık konu 16 | **cevaplandı (2026-12-09, kullanıcı): (a) giremez** — kaydı sahip ya da başka bir merkez yöneticisi girer; ADR 0037'ye tarihli not — M17-49, M17-50 |
 | 7 | Q66 | Şube müdürünün onayladığı talep ve çalışanın ekranı | açık konu 17 | **cevaplandı (2026-12-09, kullanıcı): (a) şube onaylayamaz** — yalnız reddeder ya da merkeze bırakır; ekran değişmez — M17-50 |
 | 8 | Q67 | Kademe değişikliği ve geçmiş | açık konu 4 | **cevaplandı (2026-12-09, kullanıcı): kademe tarihli** — işletme, şube, departman değişikliği *"bu günden itibaren"*; geçmiş ve kilitli haftalar kaymaz — M17-28 (şema) |
@@ -8868,6 +8878,14 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 39 | Q98 | Departman biriminin Work Hours'u hangi punch'ları sayar (M17-31 seçim 4 — fonksiyon orada doğar; M17-34 seçim 5). (a) alan = birimin lokasyonu ∧ Pazartesi'deki ev birimi; (b) punch'ın `department_id` damgası; (c) lokasyonun bütün punch'ları | K1 · M17-08 | **cevaplandı (2026-12-22, koordinatör, kullanıcının yetkisiyle): (a)** — kullanıcı bilgilendirilir, yeniden açabilir — M17-31, M17-34 |
 | 40 | Q99 | Şube, ev kişisinin kapsam dışı lokasyondaki saatinden ne görür (M17-34 seçim 10). (a) dakika, ad ve punch satırları; (b) dakika ve ad, satır yok; (c) hiçbiri | Ç1 | **cevaplandı (2026-12-22, koordinatör, kullanıcının yetkisiyle): (b)** — kişisel veri için en dar görünüm; kullanıcı bilgilendirilir, yeniden açabilir — M17-34, M17-35, M17-36 |
 | 41 | Q100 | **Kademenin şube/departman düzeyi neyden okunur?** (M17-28 seçim 4, FD-13, *Liste düzeltmesi* 6; üçüncü göz, 2026-12-22). (a) o günün birim ataması — bedel: taşıma haftasında dokunuş anının sonucu bugünden ayrılır; (b) profil — bedel: taşımadan sonra geçmiş günler yeniden kovalanır, K2'nin *"geçmiş günler kaymaz"*'ına aykırı | K2 · M17-08 | **cevaplandı (kullanıcı, 2026-12-22) — (a)**; o günün birim ataması, geçmiş günler kaymaz; M17-28 ve M17-31 birleşebilir — M17-28 |
+| 42 | Q101 | **Talebin parity günü hangi işlemde okunur?** (M17-33 seçim 1, 4, 6; 2026-12-22). kendi işleminde (a) · ledger'ın ayrı okuması (b) | K1 · açık konu 3 | **cevaplandı — (a)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |
+| 43 | Q102 | **K4 hangi iş gününde sayılır?** (M17-33 seçim 3; 2026-12-22). okuma anındaki gün (a) · donmuş `business_day_start` (b) | K1 · açık konu 3 | **cevaplandı — (a)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |
+| 44 | Q103 | **İş günü olmayan (manuel ya da M15 öncesi) açık punch kart alır mı?** (M17-33 seçim 2; 2026-12-22). Ü-Y2 kalır (a) · manuel çapa da kart alır (b) | K1 · açık konu 3 | **cevaplandı — (a)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |
+| 45 | Q104 | **Onayın ikinci kontrolü (`Closes`) parity'de neyi sınar?** (M17-33 seçim 5, 6; 2026-12-22). parity'de yeniden koşu (a) · zincirin `Closes`'u (b) | K1 · açık konu 3 | **cevaplandı — (a)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |
+| 46 | Q105 | **Bir sonuç ekranında iki aday çapa varsa hangisi sorulur?** (M17-33 seçim 3; 2026-12-22). bugünkü sıra (a) · türden bağımsız en taze (b) | K1 · açık konu 3 | **cevaplandı — (a)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |
+| 47 | Q106 | **Kuyruğun odağı (`InspectIn`) parity'de neyi gösterir?** (M17-33 seçim 6; 2026-12-22). komşular zincirden (a) · parity günüyle sınırlı (b) | K1 · açık konu 3 | **cevaplandı — (a)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |
+| 48 | Q107 | **Talebin tek sayılı günü hangi punch'lardan sayılır?** (M17-33 seçim 2 (kartın yazmadığı; hazırlıkta bulundu); 2026-12-22). yalnız sayılan (a) · sayılan ∪ bekleyen (b) · her yönlü kayıt (c) | K1 · açık konu 3 | **cevaplandı — (b)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |
+| 49 | Q108 | ***"Açık gün hâlâ bugünse kart yok"* giriş talebine de uygulanır mı?** (M17-33 seçim 4 (kartın iki seçimi çelişir; hazırlıkta bulundu); 2026-12-22). iki türe (a) · yalnız çıkış talebine (b) | K1 · açık konu 3 | **cevaplandı — (b)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |
 
 Kullanıcı ayrıca şunları onayladı (2026-12-09; ADR 0052 *Kabul notu*): kapsam ve kip yönetimi yalnız sahibin; geç kayıt
 sayacı (*"kilitten sonra N kayıt geldi"*, her hafta kilitlenebilir). Sahip istisnası #24'tedir.

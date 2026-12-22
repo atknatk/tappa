@@ -55,8 +55,9 @@ func weekLockProblem(admin adminauth.Resolved, err error) (int, pages.ProblemVie
 	if !ok {
 		return 0, pages.ProblemView{}, "", false
 	}
-	// The message IS the lock's sentence (weekLockedSentence for a locked week: it names the unit-week -- SDH-10), so
-	// every writer the lock stops says the same words; the page adds only the next step.
+	// The message IS the lock's sentence (weekLockedSentence for a locked week: it names the week, "Week of 2 Nov is
+	// locked."; the unit is the page's to name -- SDH-10, as above), so every writer the lock stops says the same words;
+	// this page adds only the next step.
 	v := pages.ProblemView{Title: "Not saved", Message: sentence, Hint: "Nothing was changed."}
 	if class == "week_locked" {
 		v.Hint = "Nothing was changed. " + weekHintBranch
