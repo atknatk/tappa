@@ -8588,6 +8588,10 @@ okunmadan ve **M17-28 birleşmeden** açılmaz (M17-32'nin kesimi bugünkü çö
 
 ## M17-52 — Dokunuş anının okuyucuları iptali görür
 
+> **USER kararı (2026-12-22): Q109 = (a); üretime çıkış ayrı kapı.** Kullanıcının onayı geldi: iptal edilmiş kayıt yön zincirinden
+> düşer; iptal olmayan işletmede sonuç birebir aynıdır ve bunu bir test kanıtlar. Kod yazılabilir; `main`'e ve üretime çıkış ayrı bir
+> karardır.
+
 - **Bağımlılık:** M17-29 (`transaction_voids` ve iptal anti-join'i). **Kullanıcının onayı kapıdır:** kart tap yoluna dokunur (CLAUDE.md
   §5'in yön kuralı ve §9 — tap ekranının tahmin ettiği düğme değişebilir); onay gelmeden yazılmaz. Faz D'nin sırasının dışındadır
   (*Liste düzeltmesi* 7): yayını (M17-37) beklemez, yayın da onu beklemez. ADR 0053 §3.3'ün *"dokunuş anı iptali görmez"* bedelini kapatır
