@@ -118,27 +118,17 @@ func (s *Service) Submit(ctx context.Context, c Claim) (Submitted, error) {
 		if c.ClaimedAt.IsZero() {
 			return ErrOutsideWindow
 		}
-		chain, err := chainAround(ctx, q, c.TenantID, c.EmployeeID, a.at, permission.ViewAll())
+		var (
+			kind Kind
+			w    Window
+		)
+		if s.parityFor(c.TenantID) {
+			kind, w, err = submitParity(ctx, q, c, a, p, now)
+		} else {
+			kind, w, err = submitChain(ctx, q, c, a, p, now)
+		}
 		if err != nil {
 			return err
-		}
-		i := chain.Index(a.id)
-		if i < 0 {
-			return ErrResolved // not a directed, non-practice record: it misses nothing
-		}
-		kind, ok := chain.Missing(i)
-		if !ok || kind != c.Kind || chain.DayCutShort(i, p.cutoff) {
-			return ErrResolved // DayCutShort: WindowOf would refuse it too; named as Decide names it
-		}
-		if chain.StillClosable(i, p.cutoff, now) {
-			// Y1 (M16-43): under the person's lock, on the chain read under it. A claim on the
-			// still-open check-in would write a manual `out` while the person is at work, and the
-			// evening's tap would then record a new `in` (the chain reversal M15 closed).
-			return ErrStillOpen
-		}
-		w, ok := chain.WindowOf(i, p.cutoff, now)
-		if !ok || !w.Contains(c.ClaimedAt) {
-			return ErrOutsideWindow
 		}
 		if now.Sub(c.ClaimedAt) > manual.MaxBackdate {
 			return ErrExpired
@@ -175,6 +165,61 @@ func (s *Service) Submit(ctx context.Context, c Claim) (Submitted, error) {
 	s.log.Info("punch claim submitted", "claim_id", out.ID, "anchor_id", c.AnchorID, "employee_id", c.EmployeeID,
 		"kind", string(c.Kind), "default_unchanged", out.DefaultUnchanged)
 	return out, nil
+}
+
+// submitChain is Submit's judgement on the direction chain: the half the anchor misses and its window, read under the
+// person's lock.
+func submitChain(ctx context.Context, q *store.Queries, c Claim, a anchorRecord, p person, now time.Time) (Kind, Window, error) {
+	chain, err := chainAround(ctx, q, c.TenantID, c.EmployeeID, a.at, permission.ViewAll())
+	if err != nil {
+		return "", Window{}, err
+	}
+	i := chain.Index(a.id)
+	if i < 0 {
+		return "", Window{}, ErrResolved // not a directed, non-practice record: it misses nothing
+	}
+	kind, ok := chain.Missing(i)
+	if !ok || kind != c.Kind || chain.DayCutShort(i, p.cutoff) {
+		return "", Window{}, ErrResolved // DayCutShort: WindowOf would refuse it too; named as Decide names it
+	}
+	if chain.StillClosable(i, p.cutoff, now) {
+		// Y1 (M16-43): under the person's lock, on the chain read under it. A claim on the
+		// still-open check-in would write a manual `out` while the person is at work, and the
+		// evening's tap would then record a new `in` (the chain reversal M15 closed).
+		return "", Window{}, ErrStillOpen
+	}
+	w, ok := chain.WindowOf(i, p.cutoff, now)
+	if !ok || !w.Contains(c.ClaimedAt) {
+		return "", Window{}, ErrOutsideWindow
+	}
+	return kind, w, nil
+}
+
+// submitParity is Submit's judgement on the parity day (M17-33), under the same lock: the anchor misses that half by
+// choice 2, is not a check-in still open today (Q108 (b)), the moment is inside the window -- and the decision's own
+// check passes: a claim no approval could pass (Closes) is refused at sending, ErrOutsideWindow, as the chain refuses
+// DayCutShort's anchor here rather than at the decision.
+func submitParity(ctx context.Context, q *store.Queries, c Claim, a anchorRecord, p person, now time.Time) (Kind, Window, error) {
+	days, err := readParity(ctx, q, c.TenantID, c.EmployeeID, a.at.Add(-parityBefore), now, p)
+	if err != nil {
+		return "", Window{}, err
+	}
+	i := days.Index(a.id)
+	if i < 0 {
+		return "", Window{}, ErrResolved // not in the claim's set (refused, voided, practice): it misses nothing
+	}
+	kind, ok := days.Missing(i)
+	if !ok || kind != c.Kind {
+		return "", Window{}, ErrResolved
+	}
+	if kind == KindOut && days.StillOpenToday(i, now) {
+		return "", Window{}, ErrStillOpen
+	}
+	w, ok := days.WindowOf(i, now)
+	if !ok || !w.Contains(c.ClaimedAt) || !days.Closes(i, c.ClaimedAt) {
+		return "", Window{}, ErrOutsideWindow
+	}
+	return kind, w, nil
 }
 
 // insertClaimError maps InsertPunchClaim's refusals (db/queries/punchclaims.sql).

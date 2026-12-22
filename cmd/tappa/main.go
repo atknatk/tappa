@@ -418,6 +418,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// M17-33: the claim's anchor follows the same switch as the hours (ADR 0053 §2.6).
+	claims.UseParity(cfg.Parity.On)
 	tap, err := handler.NewTap(verifier, directory, sessions, checkins, claims, activation, trail, cfg, slog.Default())
 	if err != nil {
 		return err

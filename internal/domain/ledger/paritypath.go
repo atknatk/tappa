@@ -231,6 +231,21 @@ func CountableClass(verdict, review string) parity.Class {
 	}
 }
 
+// ClaimClass is CountableClass's named variant for the claim's set (Q107 (b), M17-33): a flag still waiting is a
+// touched record, so it pairs with the counted ones (Counted, not Pending); everything else is CountableClass's
+// answer -- a refused flag stays Listed (out of the claim's set). One rule with one difference, never a second copy.
+// A verdict outside the countable set (reject, ignored: ListCountablePunches never returns one) is Listed, so the
+// difference can never count it.
+func ClaimClass(verdict, review string) parity.Class {
+	if verdict != "ok" && verdict != "flag" {
+		return parity.Listed
+	}
+	if c := CountableClass(verdict, review); c != parity.Pending {
+		return c
+	}
+	return parity.Counted
+}
+
 // refusedClass is the refused minutes' run (computeParity's second): the refused punches in Pending's place, the
 // pending ones Listed, so the run's Awaiting is the refused minutes.
 func refusedClass(verdict, review string) parity.Class {

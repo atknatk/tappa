@@ -90,8 +90,8 @@ func callersIn(files map[string]*ast.File, method string) []string {
 // TestParityKey_OnlyTheClosedListAsks is M17-32 choice 1's scan: the parity release switch is asked by a closed
 // list of functions, by name, so no reader can put the two algorithms on one page (ADR 0052 §6).
 //
-//   - the switch (config.ParitySwitch.On) is handed out only in cmd/tappa's wiring, to void.New and
-//     Reader.UseParity;
+//   - the switch (config.ParitySwitch.On) is handed out only in cmd/tappa's wiring, to void.New, Reader.UseParity
+//     and claim.Service.UseParity (M17-33);
 //   - in this package the switch field is called only by UsesParity, and UsesParity only by the readers that open
 //     the request's transaction (Hours, Timesheet, OwnHours, Anomalies and The Pass's widgets);
 //   - in internal/domain/void the switch is asked only by the void gate (run); the docket's reader (Voids) shows any
@@ -173,7 +173,8 @@ func (r *Reader) Fine() int { return 1 }
 	}
 	sort.Strings(handed)
 	main := filepath.Join("cmd", "tappa", "main.go")
-	want := []string{main + " -> records.UseParity", main + " -> void.New"}
+	// M17-33 added the claim service's hand-off (its anchor follows the same switch as the hours).
+	want := []string{main + " -> claims.UseParity", main + " -> records.UseParity", main + " -> void.New"}
 	if !slices.Equal(handed, want) {
 		t.Errorf("the switch is handed to %v; want %v", handed, want)
 	}
