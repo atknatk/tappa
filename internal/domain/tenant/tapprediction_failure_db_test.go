@@ -104,7 +104,7 @@ func TestTapPageDB_AFailedPredictionReadNeverDropsThePage(t *testing.T) {
 		t.Fatalf("save accent: %v", err)
 	}
 	if err := ownerTenantTx(t, f.tenant, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := fixtures.GiveFarDayCutoff(ctx, tx, f.tenant, emp, time.Now()); err != nil {
+		if _, err := fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), f.tenant, emp, time.Now()); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, created_at, verdict, channel, type, practice)
@@ -154,7 +154,7 @@ func TestPeerTapPageDB_AFailedPredictionReadNeverDropsThePage(t *testing.T) {
 	venue := f.venue("KF Sliema")
 	uid := f.plaque(venue)
 	if err := ownerTenantTx(t, f.km, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := fixtures.GiveFarDayCutoff(ctx, tx, f.km, f.emp, time.Now()); err != nil {
+		if _, err := fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), f.km, f.emp, time.Now()); err != nil {
 			return err
 		}
 		// 00133 (M17-49): a manual record names an active login of its business as its writer.

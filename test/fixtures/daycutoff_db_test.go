@@ -74,7 +74,7 @@ func TestGiveFarDayCutoff_WritesThePersonTierOnly(t *testing.T) {
 		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantID.String()); err != nil {
 			t.Fatal(err)
 		}
-		c, err := GiveFarDayCutoff(ctx, tx, tenantID, employeeID, time.Now())
+		c, err := GiveFarDayCutoff(ctx, tx, owner, tenantID, employeeID, time.Now())
 		if err != nil || !commit {
 			return c, err
 		}

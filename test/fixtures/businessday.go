@@ -6,8 +6,10 @@ package fixtures
 // employee_day_cutoff_history, employee_day_cutoff_exceptions, day_cutoff_tier_history -- and the branch and the
 // department are the person's UNIT on the day (employee_unit_assignments), not the profile. The 00064 columns are a
 // mirror the panel's writers keep equal to today's value. A fixture that writes a column with raw SQL therefore moves
-// nothing on the tap path; it must date the value too. These helpers do, AS THE OWNER (DATABASE_MIGRATE_URL), in
-// their own committed transaction:
+// nothing on the tap path; it must date the value too. These helpers do, AS THE OWNER, in their own committed
+// transaction on the Owner the calling test passes in -- a connection or a pool the TEST opened on the migration
+// role's URL. A fixture opens no connection: internal/db's two constructors are the module's only openers
+// (TestProductCode_ExecModeWireAndConnectWire type-checks this package too). What they write:
 //
 //   - the rows are 'backfill' rows (no writer): 00145's and 00127's actor belts bind the tappa_app session alone, and
 //     the actor marker is internal/adminauth's to write (redline R5d) -- a fixture does not mark one;
@@ -23,7 +25,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,21 +37,23 @@ const FixtureDayFrom = "2000-01-01"
 // fixtureUnitMonday is FixtureDayFrom's Monday (00127: a unit row starts on a Monday).
 const fixtureUnitMonday = "2000-01-03"
 
-// ErrNoOwnerDSN: DATABASE_MIGRATE_URL is not set, so no owner connection can date a fixture's value.
-var ErrNoOwnerDSN = errors.New("fixtures: DATABASE_MIGRATE_URL is required to date a business day value as the owner")
+// Owner is the owner-side handle a fixture dates a value on: a *pgx.Conn or a *pgxpool.Pool the TEST opened on the
+// migration role's URL (tappa_owner). Fixtures open no connection of their own -- opening one is internal/db's
+// connect wire, whose two constructors are the only openers the module has (internal/db's
+// TestProductCode_ExecModeWireAndConnectWire); a _test.go file may open one and pass it here.
+type Owner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
 
-// asOwner runs fn as the owner in tenantID's context, in its own committed transaction.
-func asOwner(ctx context.Context, tenantID uuid.UUID, fn func(tx pgx.Tx) error) error {
-	dsn := os.Getenv("DATABASE_MIGRATE_URL")
-	if dsn == "" {
-		return ErrNoOwnerDSN
+// errNoOwner: the test passed no owner, so nothing can date a fixture's value.
+var errNoOwner = errors.New("fixtures: no owner connection given; the test opens one as the migration role and passes it in to date a business day value")
+
+// asOwner runs fn as the owner in tenantID's context, in its own committed transaction on owner.
+func asOwner(ctx context.Context, owner Owner, tenantID uuid.UUID, fn func(tx pgx.Tx) error) error {
+	if owner == nil {
+		return errNoOwner
 	}
-	conn, err := pgx.Connect(ctx, dsn)
-	if err != nil {
-		return fmt.Errorf("fixtures: connect as the owner: %w", err)
-	}
-	defer func() { _ = conn.Close(context.Background()) }()
-	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, owner, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantID.String()); err != nil {
 			return err
 		}
@@ -68,8 +71,8 @@ func clockArg(cutoff *time.Duration) any {
 // DateTierCutoff dates a tier's value from FixtureDayFrom: level "tenant" (subject ignored; cutoff required),
 // "location" or "department" (subject the venue or the department; nil cutoff = inherit). It also writes the
 // tier's column, the mirror, so a screen that reads the column agrees.
-func DateTierCutoff(ctx context.Context, tenantID uuid.UUID, level string, subject uuid.UUID, cutoff *time.Duration) error {
-	return asOwner(ctx, tenantID, func(tx pgx.Tx) error {
+func DateTierCutoff(ctx context.Context, owner Owner, tenantID uuid.UUID, level string, subject uuid.UUID, cutoff *time.Duration) error {
+	return asOwner(ctx, owner, tenantID, func(tx pgx.Tx) error {
 		var loc, dep any
 		var mirror string
 		var args []any
@@ -106,11 +109,11 @@ func DateTierCutoff(ctx context.Context, tenantID uuid.UUID, level string, subje
 
 // DatePersonCutoff dates a person's own value from FixtureDayFrom (nil = back to the cascade) and writes the
 // person's column, the mirror.
-func DatePersonCutoff(ctx context.Context, tenantID, employeeID uuid.UUID, cutoff *time.Duration) error {
+func DatePersonCutoff(ctx context.Context, owner Owner, tenantID, employeeID uuid.UUID, cutoff *time.Duration) error {
 	if err := refuseSeedEmployee(employeeID); err != nil {
 		return err
 	}
-	return asOwner(ctx, tenantID, func(tx pgx.Tx) error {
+	return asOwner(ctx, owner, tenantID, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO employee_day_cutoff_history (tenant_id, employee_id, effective_from, day_cutoff, source)
 		                           VALUES ($1, $2, $3::date, $4::time, 'backfill')`, tenantID, employeeID, FixtureDayFrom, clockArg(cutoff)); err != nil {
 			return fmt.Errorf("fixtures: date the person's cutoff: %w", err)
@@ -130,11 +133,11 @@ func DatePersonCutoff(ctx context.Context, tenantID, employeeID uuid.UUID, cutof
 // DateUnit gives a person their starting unit from FixtureDayFrom's Monday -- the row 00127's backfill writes for
 // an employee that existed when it ran (one per person: 00127's unique index). A fixture that inserts an employee
 // with raw SQL has no unit, so the tap reads no branch or department for them.
-func DateUnit(ctx context.Context, tenantID, employeeID, locationID uuid.UUID, departmentID *uuid.UUID) error {
+func DateUnit(ctx context.Context, owner Owner, tenantID, employeeID, locationID uuid.UUID, departmentID *uuid.UUID) error {
 	if err := refuseSeedEmployee(employeeID); err != nil {
 		return err
 	}
-	return asOwner(ctx, tenantID, func(tx pgx.Tx) error {
+	return asOwner(ctx, owner, tenantID, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, department_id, effective_from, source)
 		                           VALUES ($1, $2, $3, $4, $5::date, 'backfill')`,
 			tenantID, employeeID, locationID, departmentID, fixtureUnitMonday); err != nil {
@@ -146,11 +149,11 @@ func DateUnit(ctx context.Context, tenantID, employeeID, locationID uuid.UUID, d
 
 // DateProfileUnit is DateUnit with the person's profile pair (employees.location_id, department_id) as it stands:
 // the unit 00127's backfill would write. A person with no profile venue gets none (K-14) and nil is returned.
-func DateProfileUnit(ctx context.Context, tenantID, employeeID uuid.UUID) error {
+func DateProfileUnit(ctx context.Context, owner Owner, tenantID, employeeID uuid.UUID) error {
 	if err := refuseSeedEmployee(employeeID); err != nil {
 		return err
 	}
-	return asOwner(ctx, tenantID, func(tx pgx.Tx) error {
+	return asOwner(ctx, owner, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, department_id, effective_from, source)
 		                        SELECT e.tenant_id, e.id, e.location_id, e.department_id, $3::date, 'backfill'
 		                        FROM employees AS e

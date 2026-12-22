@@ -505,7 +505,7 @@ func (f *seedFlow) insertEmployee(t *testing.T, name string, venueID uuid.UUID, 
 	// tier, never the shared tenant's or branch's (fixtures.GiveFarDayCutoff). After the
 	// hire commits: the helper dates the value as the owner on another connection (M17-28).
 	err = f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, e := fixtures.GiveFarDayCutoff(ctx, tx, f.tenantID, id, time.Now())
+		_, e := fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), f.tenantID, id, time.Now())
 		return e
 	})
 	if err != nil {
@@ -532,7 +532,7 @@ func (f *seedFlow) setDayCutoff(t *testing.T, p *phone, wall string) {
 		t.Fatalf("set %s's day cutoff: %q: %v", p.name, wall, err)
 	}
 	cutoff := time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute
-	if err := fixtures.DatePersonCutoff(context.Background(), f.tenantID, p.id, &cutoff); err != nil {
+	if err := fixtures.DatePersonCutoff(context.Background(), fixtureOwner(t), f.tenantID, p.id, &cutoff); err != nil {
 		t.Fatalf("set %s's day cutoff: %v", p.name, err)
 	}
 }

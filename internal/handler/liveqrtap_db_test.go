@@ -139,7 +139,7 @@ func (h *liveHarness) clone(t *testing.T) (uuid.UUID, *http.Cookie) {
 		c := time.Duration(own.Microseconds) * time.Microsecond
 		cutoff = &c
 	}
-	if err := fixtures.DatePersonCutoff(context.Background(), h.tenantID, id, cutoff); err != nil {
+	if err := fixtures.DatePersonCutoff(context.Background(), fixtureOwner(t), h.tenantID, id, cutoff); err != nil {
 		t.Fatalf("clone the cutoff: %v", err)
 	}
 	return id, h.cookieForEmployee(t, id)

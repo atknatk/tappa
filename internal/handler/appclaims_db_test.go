@@ -41,7 +41,7 @@ func TestAppClaimsDB_ListSendAndTheContextsHolder(t *testing.T) {
 	// person's 05:00 cutoff in the business's zone -- dated (M17-28: the tap and the claim read the person's dated
 	// row, not employees.day_cutoff; fixtures.DatePersonCutoff writes both), newer than the harness's far one.
 	five := 5 * time.Hour
-	if err := fixtures.DatePersonCutoff(ctx, h.tenantID, h.employeeID, &five); err != nil {
+	if err := fixtures.DatePersonCutoff(ctx, fixtureOwner(t), h.tenantID, h.employeeID, &five); err != nil {
 		t.Fatal(err)
 	}
 	var zone string

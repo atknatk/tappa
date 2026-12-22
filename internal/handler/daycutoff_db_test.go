@@ -69,6 +69,8 @@ func newDayDBFixture(t *testing.T, role string) *dayDBFixture {
 	// signs its row in once through the real Manager and hands the panel's double that verified session. Its role is
 	// the row's; its scope is cleared so the double gives it the fixture's 'all' as before (fakeAdmins.Verify): these
 	// tests are about the business day's presses, not M17-04's branch scope (a manager is born 'locations', 00136).
+	// The row is COMMITTED: hold the operator-tables lock shared while this fixture lives (holdPanelTablesLock says why).
+	t.Cleanup(holdPanelTablesLock(t))
 	email := "day-fixture-" + uuid.NewString() + "@example.test"
 	f.exec(t, f.tenant, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status)
 	                     VALUES ($1, $2, 'Fixture Admin', $3, $4, $5, 'active')`, f.admin, f.tenant, email, ownerDigest, role)

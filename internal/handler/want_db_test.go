@@ -462,7 +462,7 @@ func TestCheckinDB_AStalePagePressedAfterTheCutoffIsTheChoiceAndListedAsCheckInM
 		t.Fatalf("the wall clock a minute ago: %q: %v", wall, err)
 	}
 	aMinuteAgo := time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute
-	if err := fixtures.DatePersonCutoff(context.Background(), h.tenantID, emp, &aMinuteAgo); err != nil {
+	if err := fixtures.DatePersonCutoff(context.Background(), fixtureOwner(t), h.tenantID, emp, &aMinuteAgo); err != nil {
 		t.Fatalf("the employee's cutoff a minute ago: %v", err)
 	}
 	h.seedTapAgedBy(t, emp, 2*time.Hour, "in", false)

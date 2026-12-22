@@ -89,7 +89,7 @@ func newHarness(t *testing.T, employeeStatus string) *harness {
 	// own, after the employee is committed: GiveFarDayCutoff dates the value as the owner on another connection
 	// (M17-28), whose foreign key does not see a row an open transaction inserted.
 	err = th.data.WithTenant(context.Background(), th.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, e := fixtures.GiveFarDayCutoff(ctx, tx, th.tenantID, h.employeeID, time.Now())
+		_, e := fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), th.tenantID, h.employeeID, time.Now())
 		return e
 	})
 	if err != nil {

@@ -79,10 +79,10 @@ func (w *holdingWorld) employeeOnTheHierarchy(tenant uuid.UUID, profile *uuid.UU
 	w.t.Helper()
 	id := w.employee(tenant, "active")
 	w.exec(`UPDATE employees SET location_id = $3 WHERE tenant_id = $1 AND id = $2`, tenant, id, profile)
-	if err := fixtures.DatePersonCutoff(w.ctx, tenant, id, nil); err != nil {
+	if err := fixtures.DatePersonCutoff(w.ctx, w.owner, tenant, id, nil); err != nil {
 		w.t.Fatalf("the employee's own cutoff back to the cascade: %v", err)
 	}
-	if err := fixtures.DateProfileUnit(w.ctx, tenant, id); err != nil {
+	if err := fixtures.DateProfileUnit(w.ctx, w.owner, tenant, id); err != nil {
 		w.t.Fatalf("the employee's unit: %v", err)
 	}
 	return id
@@ -111,7 +111,7 @@ func (w *holdingWorld) branch(tenant uuid.UUID, cutoff, shiftStart, shiftEnd str
 func (w *holdingWorld) tierCutoff(tenant uuid.UUID, level string, subject uuid.UUID, wall string) {
 	w.t.Helper()
 	c := clockOf(w.t, wall)
-	if err := fixtures.DateTierCutoff(w.ctx, tenant, level, subject, &c); err != nil {
+	if err := fixtures.DateTierCutoff(w.ctx, w.owner, tenant, level, subject, &c); err != nil {
 		w.t.Fatalf("date the %s cutoff %s: %v", level, wall, err)
 	}
 }

@@ -61,9 +61,9 @@ func TestBinary_LinksNoTestCode(t *testing.T) {
 	}
 }
 
-// TestBinary_LinksNoFixtures (M17-28): test/fixtures dates business-day values AS THE OWNER (businessday.go reads
-// DATABASE_MIGRATE_URL; redline R5 exempts exactly that file), so no binary under cmd/ may link it -- the exemption is
-// only as narrow as this closure. Measured when written: no cmd/ closure contains the package.
+// TestBinary_LinksNoFixtures (M17-28): test/fixtures dates business-day values as the owner on a connection the test
+// hands it (fixtures.Owner; the package opens none -- internal/db's connect wire), so no binary under cmd/ may link it.
+// Measured when written: no cmd/ closure contains the package.
 //
 // POSITIVE CONTROL: the package is in its own closure, so the listing can see it.
 func TestBinary_LinksNoFixtures(t *testing.T) {
@@ -72,7 +72,6 @@ func TestBinary_LinksNoFixtures(t *testing.T) {
 		t.Fatalf("POSITIVE CONTROL FAILED: %s is not in its own closure", fixtures)
 	}
 	if deps := goListDeps(t, "github.com/atknatk/tappa/cmd/..."); slices.Contains(deps, fixtures) {
-		t.Errorf("a binary under cmd/ links %s, which connects as the owner: R5's exemption for "+
-			"test/fixtures/businessday.go no longer holds", fixtures)
+		t.Errorf("a binary under cmd/ links %s, which writes as the owner", fixtures)
 	}
 }

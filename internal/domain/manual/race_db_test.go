@@ -105,7 +105,7 @@ func newRaceWorld(t *testing.T) *raceWorld {
 		w.who, w.tenant, "ext-"+w.who.String()[:8], w.venue)
 	// A cutoff far from now (M15-04's helper), so the check-in 3 h ago and the tap now share a day.
 	if err := data.WithTenant(ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
-		_, e := fixtures.GiveFarDayCutoff(ctx, tx, w.tenant, w.who, time.Now())
+		_, e := fixtures.GiveFarDayCutoff(ctx, tx, w.owner, w.tenant, w.who, time.Now())
 		return e
 	}); err != nil {
 		t.Fatal(err)

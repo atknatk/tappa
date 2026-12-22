@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
@@ -45,6 +46,22 @@ func drData(t *testing.T) *db.DB {
 	}
 	t.Cleanup(data.Close)
 	return data
+}
+
+// fixtureOwner is the owner connection test/fixtures dates a value on (fixtures.Owner; a fixture opens none --
+// internal/db's connect wire): one pool on DATABASE_MIGRATE_URL, closed when the test ends. Call it once per test.
+func fixtureOwner(t *testing.T) fixtures.Owner {
+	t.Helper()
+	dsn := os.Getenv("DATABASE_MIGRATE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_MIGRATE_URL is required: the dated rows are written as the owner")
+	}
+	pool, err := pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		t.Fatalf("owner pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
 }
 
 // drOwner runs fn as the owner in tenant's context, in its own committed transaction (each call: a later created_at
@@ -402,6 +419,7 @@ func TestDayReadDB_TheSeedPeopleResolveAsTheOldCoalesce(t *testing.T) {
 func TestDayReadDB_TheMoveWeekReadsTheOldUnit(t *testing.T) {
 	w := drNewWorld(t)
 	ctx := context.Background()
+	owner := fixtureOwner(t)
 	a, b := w.venue(), w.venue()
 	for _, c := range []struct {
 		level   string
@@ -409,13 +427,13 @@ func TestDayReadDB_TheMoveWeekReadsTheOldUnit(t *testing.T) {
 		cutoff  time.Duration
 	}{{"tenant", w.tenant, drHM(5, 0)}, {"location", a, drHM(6, 0)}, {"location", b, drHM(4, 0)}} {
 		v := c.cutoff
-		if err := fixtures.DateTierCutoff(ctx, w.tenant, c.level, c.subject, &v); err != nil {
+		if err := fixtures.DateTierCutoff(ctx, owner, w.tenant, c.level, c.subject, &v); err != nil {
 			t.Fatal(err)
 		}
 	}
 	mover, stayer := w.person(a), w.person(a)
 	for _, p := range []uuid.UUID{mover, stayer} {
-		if err := fixtures.DateProfileUnit(ctx, w.tenant, p); err != nil {
+		if err := fixtures.DateProfileUnit(ctx, owner, w.tenant, p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -570,13 +588,14 @@ func TestDayReadDB_TheCutoffsShapes(t *testing.T) {
 	})
 	t.Run("one exception in the window", func(t *testing.T) {
 		w := drNewWorld(t)
+		owner := fixtureOwner(t)
 		v := drHM(5, 0)
-		if err := fixtures.DateTierCutoff(ctx, w.tenant, "tenant", uuid.Nil, &v); err != nil {
+		if err := fixtures.DateTierCutoff(ctx, owner, w.tenant, "tenant", uuid.Nil, &v); err != nil {
 			t.Fatal(err)
 		}
 		venue := w.venue()
 		p := w.person(venue)
-		if err := fixtures.DateProfileUnit(ctx, w.tenant, p); err != nil {
+		if err := fixtures.DateProfileUnit(ctx, owner, w.tenant, p); err != nil {
 			t.Fatal(err)
 		}
 		x := drDay(t, "2026-10-14")

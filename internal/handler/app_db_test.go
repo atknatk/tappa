@@ -284,7 +284,7 @@ func (h *appHarness) invitedEmployee(t *testing.T, status string) (uuid.UUID, st
 	}
 	// After the commit: GiveFarDayCutoff dates the value as the owner on another connection (M17-28).
 	err = h.data.WithTenant(context.Background(), h.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, e := fixtures.GiveFarDayCutoff(ctx, tx, h.tenantID, id, time.Now())
+		_, e := fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), h.tenantID, id, time.Now())
 		return e
 	})
 	if err != nil {

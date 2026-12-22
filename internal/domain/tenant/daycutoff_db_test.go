@@ -129,7 +129,7 @@ func (f *cutoffFixture) person(name string, branch *uuid.UUID, department *uuid.
 	        VALUES ($1, $2, $3, $4, $5, 'active', now(), $6)`, id, f.tenant, branch, department, name, ref)
 	// The screen reads the person's branch and department from TODAY's unit (M17-28 choice 8), not the profile: the
 	// profile pair is dated as the starting unit, the row 00127's backfill writes (none without a branch -- K-14).
-	if err := fixtures.DateProfileUnit(context.Background(), f.tenant, id); err != nil {
+	if err := fixtures.DateProfileUnit(context.Background(), fixtureOwner(f.t), f.tenant, id); err != nil {
 		f.t.Fatalf("the person's unit: %v", err)
 	}
 	return id

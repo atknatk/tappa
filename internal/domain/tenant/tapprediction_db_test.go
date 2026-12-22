@@ -48,7 +48,7 @@ func (f *predictionFixture) farCutoff(t *testing.T, employeeID uuid.UUID) time.D
 	var c time.Duration
 	if err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		c, err = fixtures.GiveFarDayCutoff(ctx, tx, f.tenantID, employeeID, time.Now())
+		c, err = fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), f.tenantID, employeeID, time.Now())
 		return err
 	}); err != nil {
 		t.Fatalf("far cutoff: %v", err)

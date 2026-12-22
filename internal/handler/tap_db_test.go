@@ -286,7 +286,7 @@ func (h *tapHarness) newTag(t *testing.T, kek []byte, tenantID, locationID uuid.
 		// Her own business day, far from now (M15-04): the harness runs with the switch on. After the
 		// employee commits: GiveFarDayCutoff dates the value as the owner on another connection (M17-28).
 		err = h.data.WithTenant(context.Background(), tenantID, func(ctx context.Context, tx pgx.Tx) error {
-			_, e := fixtures.GiveFarDayCutoff(ctx, tx, tenantID, h.employeeID, time.Now())
+			_, e := fixtures.GiveFarDayCutoff(ctx, tx, fixtureOwner(t), tenantID, h.employeeID, time.Now())
 			return e
 		})
 		if err != nil {

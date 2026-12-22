@@ -120,7 +120,7 @@ func (f *dchFixture) person(venue uuid.UUID, department *uuid.UUID) uuid.UUID {
 		                        VALUES ($1, $2, $3, $4, 'M17-28 Person', 'active', now())`, id, f.tenant, venue, department)
 		return err
 	})
-	if err := fixtures.DateProfileUnit(context.Background(), f.tenant, id); err != nil {
+	if err := fixtures.DateProfileUnit(context.Background(), fixtureOwner(f.t), f.tenant, id); err != nil {
 		f.t.Fatal(err)
 	}
 	return id

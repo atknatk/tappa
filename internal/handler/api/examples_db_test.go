@@ -223,7 +223,7 @@ func runExampleStory(t *testing.T) exampleStory {
 	// person tier, in each employer's own context; nothing of it reaches an example's body.
 	for _, b := range []punchBiz{kf, km} {
 		if err := r.d.WithTenant(ctx, b.id, func(ctx context.Context, tx pgx.Tx) error {
-			_, e := fixtures.GiveFarDayCutoff(ctx, tx, b.id, b.emp, time.Now())
+			_, e := fixtures.GiveFarDayCutoff(ctx, tx, r.owner, b.id, b.emp, time.Now())
 			return e
 		}); err != nil {
 			t.Fatalf("the employee's day cutoff: %v", err)
