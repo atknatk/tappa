@@ -1892,6 +1892,10 @@ var leavePlaces = map[string]string{
 	// M17-31: the week lock's pre-lock list counts the home staff's pending leave and unconfirmed labels through the leave
 	// domain (worklock reaches it by its consumer interface, LeaveOpen, and names no leave).
 	"internal/domain/leave/weekopen.go": "the pre-lock list's two counts (ListLivePeopleLeave), never a record shown",
+	// M17-35: the Work Hours day modal's handler words the leave component -- the quick buttons, the other units'
+	// labels and the rejected lines -- through its consumer interface (panelWorkDayLeave: EditorLeave, QuickLeave,
+	// RejectedLeave) and names no leave statement.
+	"internal/handler/workhoursday.go": "the day modal's leave component (EditorLeave, QuickLeave, RejectedLeave): imports internal/domain/leave",
 }
 
 // leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --
