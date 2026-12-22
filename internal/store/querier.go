@@ -4807,6 +4807,18 @@ type Querier interface {
 	//
 	// ORDERED BY (employee_id, occurred_at, id) and LIMITed one past ReportEventCap: a cut person is a floor, never a
 	// total (ADR 0046 §3, readLimit/truncatedBy).
+	//
+	// THE PLAN (M17-37, M17-32's named cost): EXPLAIN (ANALYZE, BUFFERS) of the GENERIC plan -- PREPARE with bare
+	// parameters, plan_cache_mode = force_generic_plan (the API-8 method) -- 2026-12-22, after ANALYZE, on M17-33's
+	// throwaway test database (not the seed: the seeded day could not be simulated there), its largest business: 24 000
+	// directed rows over ten days, the widened window returning 12 000, employee_ids NULL, scope all, row_limit 20 001;
+	// transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_occurred_idx with the type,
+	// practice, people and scope predicates as its Filter, the four left joins by their id_tenant keys, a Nested Loop
+	// Anti Join whose inner side is a Seq Scan on transaction_voids run once PER ROW (loops=12 000, 68 rows each), then
+	// a quicksort of the ORDER BY (about 2 MB); 131.5 / 118.7 ms, against ListWorkedShiftEvents' 21 ms for the same
+	// rows on the same day (that statement's index yields its order and its voids scan runs once). One observation: it
+	// names the shape, not a property; a larger voids table is expected to move the inner side to
+	// transaction_voids_one_per_record -- not measured here. No index is added on it.
 	ListCountablePunches(ctx context.Context, arg ListCountablePunchesParams) ([]ListCountablePunchesRow, error)
 	// Every department with its venue, its stored cutoff (NULL = inherit) and its own shift.
 	ListDayCutoffDepartments(ctx context.Context, arg ListDayCutoffDepartmentsParams) ([]ListDayCutoffDepartmentsRow, error)
@@ -6710,6 +6722,16 @@ type Querier interface {
 	// only for a row without a snapshot -- every row before 00095 and every manual row -- which the
 	// report counts and names on the screen. Still no minutes_late: the snapshot is an input the
 	// record carries, not a total, and the one lateness function (tap.MinutesLate) computes from it.
+	//
+	// M17-37 (the plan after M17-29's void anti-join, named M17-32's cost): EXPLAIN (ANALYZE, BUFFERS) of the GENERIC
+	// plan -- PREPARE with bare parameters, plan_cache_mode = force_generic_plan (the API-8 method) -- 2026-12-22, after
+	// ANALYZE, on M17-33's throwaway test database (not the seed: the seeded day could not be simulated there), its
+	// largest business: 24 000 directed rows over ten days, a week window returning 12 000, scope all, row_limit 20 001;
+	// transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_employee_directed_idx (it
+	// yields the ORDER BY, no Sort), the four left joins by their id_tenant keys, and a Nested Loop Anti Join whose inner
+	// side is a Seq Scan on transaction_voids run ONCE (loops=1); 21.3 / 21.0 ms. One observation on a small voids
+	// table: with many voids the planner's inner side is expected to move to transaction_voids_one_per_record
+	// (tenant_id, transaction_id) -- not measured here.
 	ListWorkedShiftEvents(ctx context.Context, arg ListWorkedShiftEventsParams) ([]ListWorkedShiftEventsRow, error)
 	// The staff app's My hours totals (M16-31): ListWorkedShiftEvents for ONE PERSON.
 	//

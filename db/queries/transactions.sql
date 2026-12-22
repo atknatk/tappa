@@ -1198,6 +1198,16 @@ WHERE t.tenant_id = @tenant_id
 -- only for a row without a snapshot -- every row before 00095 and every manual row -- which the
 -- report counts and names on the screen. Still no minutes_late: the snapshot is an input the
 -- record carries, not a total, and the one lateness function (tap.MinutesLate) computes from it.
+--
+-- M17-37 (the plan after M17-29's void anti-join, named M17-32's cost): EXPLAIN (ANALYZE, BUFFERS) of the GENERIC
+-- plan -- PREPARE with bare parameters, plan_cache_mode = force_generic_plan (the API-8 method) -- 2026-12-22, after
+-- ANALYZE, on M17-33's throwaway test database (not the seed: the seeded day could not be simulated there), its
+-- largest business: 24 000 directed rows over ten days, a week window returning 12 000, scope all, row_limit 20 001;
+-- transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_employee_directed_idx (it
+-- yields the ORDER BY, no Sort), the four left joins by their id_tenant keys, and a Nested Loop Anti Join whose inner
+-- side is a Seq Scan on transaction_voids run ONCE (loops=1); 21.3 / 21.0 ms. One observation on a small voids
+-- table: with many voids the planner's inner side is expected to move to transaction_voids_one_per_record
+-- (tenant_id, transaction_id) -- not measured here.
 SELECT t.employee_id, t.occurred_at, t.type, t.verdict, t.channel, t.location_id,
        t.site_location_id,
        t.created_at, t.business_day_start,
