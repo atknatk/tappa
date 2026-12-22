@@ -1003,6 +1003,11 @@ func (a *AdminAuth) employeeMove(w http.ResponseWriter, r *http.Request) {
 		// owner moves it. Its own word: the deactivation's sentence names a different act.
 		a.log.Warn("panel move refused: the manager's own linked row", "employee_id", employeeID)
 		a.redirect(w, rosterReturn(f, employeeID, "", "own-linked-row-move"))
+	case errors.Is(err, tenant.ErrHeadOfficeOnly):
+		// M17-37 gate 11: the domain's own head-office check. The route refuses a branch manager first, so this is
+		// reached only if that gate is ever lost; the answer is the route's own.
+		a.log.Info("panel move refused: not head office", "employee_id", employeeID)
+		a.renderProblem(w, r, http.StatusForbidden, problemHeadOfficeOnly)
 	case errors.Is(err, tenant.ErrWeekLocked):
 		// M17-31: the week the new unit counts from is locked in the old or the new unit. Nothing was changed.
 		a.log.Info("panel move refused: the week is locked", "employee_id", employeeID)

@@ -218,7 +218,9 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
 - **Dokunuş anı iptali görmez.** Yön zinciri ve varlık okuyucuları (`GetLastOpenTransaction`, `tap.PredictDirection`, `presence.go`,
   Pass'in şeridi) iptal tablosunu okumaz: iptal edilmiş bir `in` dokunuş anında açık sayılır ve sonraki dokunuş *"Clock out"* tahmin
   edilir. Çalışan *"Not right? …"* ile yönü değiştirebilir; kayıt yazılır, saat parity ile okunur. Tap yoluna dokunmak kullanıcının önceden
-  onayını ister; Faz D değiştirmez (plan M17-29 seçim 13). Düzeltmesi ayrı kart **M17-52**'dir ve kullanıcının onayına bağlıdır. O kart
+  onayını ister; Faz D değiştirmez (plan M17-29 seçim 13). Düzeltmesi ayrı kart **M17-52**'dir ve kullanıcının onayına bağlıdır
+  (**onay geldi: (a), 2026-12-22**, koordinatörün aktardığı kullanıcı kararı; kart yapımda — birleşince bu bedel kapanır, kapanış notu
+  M17-37'nindir). O kart
   gelene dek uygulamanın *"hâlâ içeridesin"* hatırlatması (ADR 0050 (ii)) da iptal edilmiş girişe göre kurulur; yayın duyurusu bunu söyler
   (plan M17-37).
   **USER kararı (2026-12-22): Q109 = (a); üretime çıkış ayrı kapı.** M17-52 yazılır: dokunuş anının okuyucuları iptal edilmiş kaydı

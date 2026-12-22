@@ -13,6 +13,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"html"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -1397,4 +1398,16 @@ func detailJSON(t *testing.T, detail any) string {
 		t.Fatalf("marshal audit detail: %v", err)
 	}
 	return string(b)
+}
+
+// TestEmployeeMove_TheDomainsHeadOfficeRefusalIsTheRoutes (M17-37 gate 11): if the domain's own head-office check
+// answers (the route's gate lost), the move is the route's 403 -- the same page a branch manager gets at the route --
+// never a redirect that reads as a sentence about the person, never a 500.
+func TestEmployeeMove_TheDomainsHeadOfficeRefusalIsTheRoutes(t *testing.T) {
+	b := panelBrowserWithActions(t, &fakeStaff{moveErr: tenant.ErrHeadOfficeOnly}, &fakeInviter{})
+	form := url.Values{"id": {uuid.New().String()}, "to_location": {panelTestLocation.String()}}
+	rec := b.do(http.MethodPost, employeeMoveHref, form)
+	if rec.Code != http.StatusForbidden || !strings.Contains(html.UnescapeString(rec.Body.String()), problemHeadOfficeOnly.Title) {
+		t.Errorf("answered %d, want 403 with %q", rec.Code, problemHeadOfficeOnly.Title)
+	}
 }
