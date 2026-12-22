@@ -72,18 +72,45 @@ func (s *Service) Grid(ctx context.Context, q workhours.GridQuery) (workhours.Gr
 // several weeks in one transaction (Export): past ledger.ReportEventCap in all the week answers TooMany, as one week
 // past the cap does -- the cap bounds the work of one request, not of one week.
 func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery, spent *int) (workhours.Grid, error) {
+	got, err := s.readWeek(ctx, tx, gq, uuid.Nil, spent)
+	return got.grid, err
+}
+
+// weekRead is one read of a unit's week: the grid, and what the day modal reads beside it from the SAME read (M17-35:
+// the modal's figures are the row's, never a second computation).
+type weekRead struct {
+	grid      workhours.Grid
+	week      workhours.WeekRead
+	read      countableRead
+	figs      map[uuid.UUID]figures
+	inView    func(uuid.UUID, workweek.Date) bool
+	venueName map[uuid.UUID]string
+	sites     map[uuid.UUID]string
+	about     map[uuid.UUID]store.ListShiftGridPeopleRow
+}
+
+// readWeek is the grid's read. only != uuid.Nil keeps one person of the row set (the day modal's one-row read): the
+// lock's late counter is counted over the whole set first, and every figure of a row is its own person's, so the row is
+// the grid's row byte for byte. A person outside the row set leaves no row. spent is grid's (nil: no file-level cap).
+func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery, only uuid.UUID, spent *int) (weekRead, error) {
 	q := store.New(tx)
 	g := workhours.Grid{Unit: gq.Unit, Week: gq.Week}
+	out := weekRead{inView: func(uuid.UUID, workweek.Date) bool { return false }}
 	w, err := workhours.ReadWeek(ctx, q, gq.TenantID, gq.Unit, gq.Week)
 	if err != nil {
-		return workhours.Grid{}, err
+		return weekRead{}, err
 	}
 	snap, err := lockOf(ctx, q, gq, w, &g)
 	if err != nil {
-		return workhours.Grid{}, err
+		return weekRead{}, err
 	}
+	if only != uuid.Nil {
+		w.People = slices.DeleteFunc(w.People, func(p workhours.Person) bool { return p.EmployeeID != only })
+	}
+	out.week = w
 	if len(w.People) == 0 {
-		return g, nil
+		out.grid = g
+		return out, nil
 	}
 	ids := make([]uuid.UUID, 0, len(w.People))
 	for _, p := range w.People {
@@ -91,18 +118,19 @@ func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery, s
 	}
 	people, err := q.ListShiftGridPeople(ctx, store.ListShiftGridPeopleParams{TenantID: gq.TenantID, Ids: ids})
 	if err != nil {
-		return workhours.Grid{}, fmt.Errorf("workhours: read the people: %w", err)
+		return weekRead{}, fmt.Errorf("workhours: read the people: %w", err)
 	}
 	about := make(map[uuid.UUID]store.ListShiftGridPeopleRow, len(people))
 	for _, p := range people {
 		about[p.ID] = p
 	}
+	out.about = about
 	// Every unit's name: a row's home unit may be one out of the reader's view (a visitor's), and the grid names it.
 	unscoped := permission.ViewAll()
 	units, err := q.ListShiftUnitsInView(ctx, store.ListShiftUnitsInViewParams{TenantID: gq.TenantID,
 		ScopeAll: unscoped.All(), ScopeLocations: unscoped.Locations()})
 	if err != nil {
-		return workhours.Grid{}, fmt.Errorf("workhours: read the unit names: %w", err)
+		return weekRead{}, fmt.Errorf("workhours: read the unit names: %w", err)
 	}
 	unitName := make(map[string]string, len(units))
 	venueName := map[uuid.UUID]string{}
@@ -115,9 +143,10 @@ func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery, s
 		}
 		unitName[tenant.Unit{LocationID: u.LocationID, DepartmentID: u.DepartmentID}.UnitText()] = n
 	}
+	out.venueName = venueName
 	homeLocked, err := homeLocks(ctx, q, gq, w)
 	if err != nil {
-		return workhours.Grid{}, err
+		return weekRead{}, err
 	}
 
 	// The Q70 bit needs the labels before the engine runs; the labels are read last (the comment above), so the engine
@@ -136,21 +165,25 @@ func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery, s
 	if err != nil {
 		if errors.Is(err, ErrTooMany) {
 			g.TooMany = true
-			return g, nil
+			out.grid = g
+			return out, nil
 		}
-		return workhours.Grid{}, err
+		return weekRead{}, err
 	}
 	if spent != nil {
 		*spent += len(countable.rows)
 		if *spent > ledger.ReportEventCap {
 			g.TooMany = true
-			return g, nil
+			out.grid = g
+			return out, nil
 		}
 	}
+	out.read = countable
 	sites, err := siteNames(ctx, tx, gq, countable)
 	if err != nil {
-		return workhours.Grid{}, err
+		return weekRead{}, err
 	}
+	out.sites = sites
 	labels := map[uuid.UUID]map[workweek.Date]shifts.DayLabel{}
 	if s.labels != nil && len(labelPeople) > 0 {
 		got, err := s.labels.DayLabels(ctx, tx, gq.TenantID, gq.View, labelPeople, workweek.Range{From: gq.Week.Monday(), Through: gq.Week.Sunday()})
@@ -167,10 +200,12 @@ func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery, s
 	}
 	// Y2a: only a record in view gives the bit (DayLabels returns only those), so a record out of view leaves no trace.
 	inView := func(id uuid.UUID, d workweek.Date) bool { _, ok := labels[id][d]; return ok }
+	out.inView = inView
 	figs, err := compute(gq, w, countable, inView)
 	if err != nil {
-		return workhours.Grid{}, err
+		return weekRead{}, err
 	}
+	out.figs = figs
 
 	for _, p := range w.People {
 		a := about[p.EmployeeID]
@@ -215,9 +250,7 @@ func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery, s
 		if p.Home {
 			row.Elsewhere = elsewhereDays(f, gq.Week, gq.Unit, venueName, sites)
 		}
-		if snap.locked {
-			fromSnapshot(&row, snap, gq.Week, gq.View.All())
-		}
+		frozen(&row, snap, gq.Week, gq.View)
 		for i := range 7 {
 			row.Total += row.Cells[i].Minutes
 		}
@@ -233,7 +266,8 @@ func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery, s
 		g.Rows = append(g.Rows, row)
 	}
 	sortRows(g.Rows)
-	return g, nil
+	out.grid = g
+	return out, nil
 }
 
 // sortRows is the grid's order (PAGES §B.5.2; Kabul 10): Total descending, then the name, then the id's bytes -- the same

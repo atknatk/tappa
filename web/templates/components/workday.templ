@@ -1,0 +1,265 @@
+package components
+
+// The Work Hours day modal's body (M17-35; PAGES §B.8): a person's one work day as the server reads it. The page script
+// (workhours.js) puts it in a native modal dialog; a request without the script gets it as a page. Every figure is the
+// server's; the punch list is a picture of the recorded directions and carries no minutes. The elsewhere band and the
+// review panel's ring are the HR exception's two existing marks (ADR 0052 K4); every other colour is the palette's.
+templ WorkDay(v WorkDayView) {
+	<div class="shift-sheet" data-work-day data-work-day-href={ v.Href }>
+		<div class="shift-sheet-head">
+			<div class="flex min-w-0 flex-col gap-1">
+				<h2 id="work-day-title" class="font-display text-[19px] font-bold leading-tight tracking-tight text-ink">{ v.Name }</h2>
+				<p class="font-mono text-sm text-ink">{ v.Sub }</p>
+				if v.Position != "" {
+					<p class="shift-sub">{ v.Position }</p>
+				}
+			</div>
+			<button type="button" class="shift-close" data-work-day-close aria-label="Close">×</button>
+		</div>
+		<div class="shift-sheet-body">
+			if v.Locked != "" {
+				<p class="shift-band" role="status" data-work-day-locked>
+					<span class="lock-mini" aria-hidden="true"></span>
+					<span>{ v.Locked }</span>
+				</p>
+			}
+			if v.Outcome != nil {
+				@PanelNotice(v.Outcome.Tone, v.Outcome.Heading) {
+					<p>{ v.Outcome.Text }</p>
+				}
+			}
+			if v.Problem != "" {
+				<p class="leave-failed" role="alert" data-work-day-problem>{ v.Problem }</p>
+			}
+			@workDayStart(v)
+			if v.Band != "" {
+				<div class="wh-day-band" data-work-day-band>
+					<span class="wh-elsewhere">{ v.Band }</span>
+					if v.BandNote != "" {
+						<span class="shift-sub">{ v.BandNote }</span>
+					}
+				</div>
+			}
+			for _, h := range v.Hidden {
+				<p class="text-sm text-ink" data-work-day-hidden>{ h }</p>
+			}
+			if v.TooMany {
+				@PanelNotice(ToneWarn, "There are too many records to draw this day") {
+					<p>This week holds more records than the page can count at once, so no figure is drawn. Nothing was changed.</p>
+				}
+			} else {
+				if v.Review != nil {
+					<section class="wh-ring wh-day-review" aria-labelledby="work-day-review" data-work-day-review>
+						<h3 id="work-day-review" class="lbl">{ v.Review.Count }</h3>
+						<p class="text-sm text-ink">The hours never change on their own: if a punch below is wrong, correct it here.</p>
+						<p class="text-sm text-ink">Punches pair in the order they happened; each one stands in the column of the direction it was recorded with. Only this unit's punches are listed.</p>
+						if len(v.Review.Items) > 0 {
+							<ul class="flex flex-col gap-1 text-sm text-ink">
+								for _, it := range v.Review.Items {
+									<li>{ it }</li>
+								}
+							</ul>
+						}
+					</section>
+				}
+				@workDayList(v)
+			}
+			@workDayPlanned(v)
+			if v.Leave != nil {
+				@LeaveQuick(*v.Leave)
+			}
+			<div class="shift-foot">
+				<p class="text-sm text-ink" data-work-day-worked>
+					Worked{ " " }
+					<span class="font-mono">{ v.Worked }</span>
+				</p>
+				<span class="shift-foot-gap" aria-hidden="true"></span>
+				if v.AddHref != "" {
+					<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.AddHref) }>+ Add manual</a>
+				}
+				<button type="button" class="btn btn--quiet rounded-xl" data-work-day-close>Close</button>
+			</div>
+		</div>
+	</div>
+}
+
+// workDayHidden are the fields each write posts back: the modal's own query.
+templ workDayHidden(f WorkDayFields) {
+	<input type="hidden" name="employee" value={ f.Employee }/>
+	<input type="hidden" name="day" value={ f.Day }/>
+	<input type="hidden" name="unit" value={ f.Unit }/>
+	<input type="hidden" name="mode" value={ f.Mode }/>
+	<input type="hidden" name="zebra" value={ f.Zebra }/>
+}
+
+// workDayStart is "Day starts at": head office's editor (one time, two presses), a branch's read-only pill; the window
+// under it either way.
+templ workDayStart(v WorkDayView) {
+	<div class="flex flex-col gap-2" data-work-day-start>
+		if v.Start.Editor && v.Start.Value != "" {
+			<form method="post" action={ templ.URL(Bound(ctx, v.Start.OnlyAction)) } hx-target="closest [data-work-day]" hx-swap="outerHTML" class="flex flex-wrap items-end gap-2">
+				@workDayHidden(v.Fields)
+				<div class="flex flex-col gap-1">
+					<label class="lbl" for="work-day-cutoff">Day starts at</label>
+					<input id="work-day-cutoff" class="shift-time" type="time" name="cutoff" value={ v.Start.Value } required/>
+				</div>
+				<button type="submit" class="btn btn--quiet rounded-xl" formaction={ Bound(ctx, v.Start.OnlyAction) } hx-post={ Bound(ctx, v.Start.OnlyAction) } disabled?={ v.Locked != "" }>Only this day</button>
+				<button type="submit" class="btn btn--quiet rounded-xl" formaction={ Bound(ctx, v.Start.OnwardAction) } hx-post={ Bound(ctx, v.Start.OnwardAction) } disabled?={ v.Locked != "" }>From this day onwards</button>
+			</form>
+		} else if v.Start.Value != "" {
+			<p class="text-sm text-ink">
+				Day starts at{ " " }
+				<span class="wh-day-pill">{ v.Start.Value }</span>
+			</p>
+		}
+		if v.Window != "" {
+			<p class="shift-sub" data-work-day-window>{ "Work day: " + v.Window }</p>
+		} else {
+			<p class="shift-sub" data-work-day-window>The work day's start could not be read, so no window is drawn.</p>
+		}
+	</div>
+}
+
+// workDayList is the punches: a row per display row, the check-in on the left and the check-out on the right; an empty
+// side says what is missing.
+templ workDayList(v WorkDayView) {
+	<section class="flex flex-col gap-2" aria-labelledby="work-day-punches">
+		<h3 id="work-day-punches" class="lbl">Punches</h3>
+		if len(v.Rows) == 0 {
+			<p class="shift-none">No punches on this day.</p>
+		} else {
+			<ul class="flex flex-col gap-2" data-work-day-rows>
+				for _, r := range v.Rows {
+					<li class="flex flex-col gap-1">
+						if r.Undirected != nil {
+							@workDaySide(*r.Undirected, v)
+						} else {
+							<div class="wh-day-pair">
+								if r.In != nil {
+									@workDaySide(*r.In, v)
+								} else {
+									<p class="wh-day-missing">{ WorkDayMissing(true) }</p>
+								}
+								if r.Out != nil {
+									@workDaySide(*r.Out, v)
+								} else {
+									<p class="wh-day-missing">{ WorkDayMissing(false) }</p>
+								}
+							</div>
+						}
+						if r.Suggest != "" {
+							<p class="wh-day-suggest" role="status" data-work-day-suggest>{ r.Suggest }</p>
+						}
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+// workDaySide is one punch: its direction chip, the time in the business's zone, the area, the manual mark, the
+// approval tag, the channel chip, its review warnings, and the bin when the void says the reader may void it.
+templ workDaySide(s WorkDaySide, v WorkDayView) {
+	<div class={ "wh-day-side", workDaySideTone(s.Tone) } data-work-day-punch={ s.ID }>
+		<p class="flex flex-wrap items-center gap-2">
+			if s.DirWord != "" {
+				<span class="wh-day-dir">{ s.DirWord }</span>
+			}
+			<span class="font-mono text-sm text-ink">{ s.Time }</span>
+			if s.Area != "" {
+				<span class="text-sm text-ink">{ s.Area }</span>
+			}
+		</p>
+		<p class="flex flex-wrap items-center gap-2">
+			if s.Manual {
+				<span class="wh-day-tag">⚠ Manual</span>
+			}
+			if s.Approval != "" {
+				<span class={ "wh-day-tag", workDayTagTone(s.Tone) }>{ s.Approval }</span>
+			}
+			if s.Channel != "" {
+				<span class="wh-day-tag">{ s.Channel }</span>
+			}
+		</p>
+		for _, w := range s.Warnings {
+			<p class="text-xs text-ink">{ w }</p>
+		}
+		if s.Void {
+			<details class="wh-day-void" data-work-day-void>
+				<summary class="wh-day-bin">Void<span class="sr-only">{ " the " + s.Time + " record" }</span></summary>
+				<form method="post" action={ templ.URL(Bound(ctx, s.VoidAction)) } hx-post={ Bound(ctx, s.VoidAction) } hx-target="closest [data-work-day]" hx-swap="outerHTML" class="flex flex-col gap-2 pt-2">
+					@workDayHidden(v.Fields)
+					<input type="hidden" name="id" value={ s.ID }/>
+					<label class="lbl" for={ "work-day-reason-" + s.ID }>Why is it voided?</label>
+					<textarea id={ "work-day-reason-" + s.ID } name="reason" class="field-input" maxlength="500" required></textarea>
+					<div class="flex flex-wrap gap-2">
+						<button type="submit" class="btn btn--danger rounded-xl">Confirm</button>
+						<button type="button" class="btn btn--quiet rounded-xl" data-work-day-void-cancel>Cancel</button>
+					</div>
+				</form>
+			</details>
+		} else if s.VoidNote != "" {
+			<p class="shift-sub">{ s.VoidNote }</p>
+		}
+	</div>
+}
+
+// workDayPlanned is the planned day: every live slice of the person, at every unit, and the day's rejected leave.
+templ workDayPlanned(v WorkDayView) {
+	<section class="flex flex-col gap-1" aria-labelledby="work-day-planned">
+		<h3 id="work-day-planned" class="lbl">Planned</h3>
+		if len(v.Shifts) == 0 && len(v.Labels) == 0 && len(v.OtherLabels) == 0 {
+			<p class="shift-none">No shift planned.</p>
+		}
+		for _, s := range v.Shifts {
+			<p class="font-mono text-sm text-ink">{ s }</p>
+		}
+		for _, l := range v.Labels {
+			<p class="text-sm text-ink">{ l }</p>
+		}
+		for _, o := range v.OtherLabels {
+			if o.Code != "" {
+				<p class="flex flex-wrap items-center gap-2 text-sm text-ink" data-work-day-other-label>
+					<span class={ "shift-badge", leaveBadgeClass(o.Code) }>{ o.Word }</span>
+					<span>at { o.Unit }</span>
+				</p>
+			} else {
+				<p class="text-sm text-ink" data-work-day-other-label>Day marked at { o.Unit }</p>
+			}
+		}
+		for _, r := range v.Rejected {
+			<p class="wh-day-rejected" data-work-day-rejected>
+				<span>{ r.Word }</span>
+				<span class="font-mono">{ r.Range }</span>
+				<span class="wh-day-tag wh-day-tag--rejected">Rejected</span>
+				if r.Reason != "" {
+					<span>{ r.Reason }</span>
+				}
+			</p>
+		}
+	</section>
+}
+
+// workDaySideTone and workDayTagTone are the side's and the tag's tone modifiers, written out in this scanned file so
+// the stylesheet keeps exactly these rules (palette only: a pending side's saffron tint, a rejected side faded).
+func workDaySideTone(tone string) string {
+	switch tone {
+	case "pending":
+		return "wh-day-side--pending"
+	case "rejected":
+		return "wh-day-side--rejected"
+	}
+	return ""
+}
+
+func workDayTagTone(tone string) string {
+	switch tone {
+	case "pending":
+		return "wh-day-tag--pending"
+	case "approved":
+		return "wh-day-tag--approved"
+	case "rejected":
+		return "wh-day-tag--rejected"
+	}
+	return ""
+}

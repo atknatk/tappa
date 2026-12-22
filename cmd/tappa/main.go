@@ -1013,9 +1013,12 @@ func run() error {
 	// The pre-lock list's leave counts are the leave domain's (M17-31 choice 13).
 	weekLocks.CountLeave(leaveWrites)
 	weekLocks.CountDays(workHoursGrid)
+	// M17-35: the day modal reads through the same grid reader (one path: the modal's figures are the row's), its leave
+	// section through leave's quick reader and its bins through the void's own gate (Voidable).
 	panelOptions = append(panelOptions, handler.WorkHours(handler.WorkHoursDeps{
 		Grid: workHoursGrid, Units: shiftPlan, Lock: weekLocks, On: records.UsesParity, Invalid: grid.ErrInvalid,
 		Export: workHoursGrid, Person: workHoursGrid, TooMany: grid.ErrTooMany,
+		Day: workHoursGrid, Leave: leaveWrites, Voidable: punchVoids, UnknownPerson: grid.ErrUnknownPerson,
 	}))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).

@@ -123,6 +123,7 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 	r.Get(workHoursLockHref, a.workHoursLockConfirm)
 	// M17-36: the unit's range as a spreadsheet (workhoursexport.go) -- a scoped read, 404 while the switch is off.
 	r.Get(workHoursExportHref, a.workHoursExport)
+	r.Get(workDayHref, a.workDaySection)
 	r.Get(docketFragmentPath, a.transactionDockets)
 	// 🔴 THE CSV EXPORT IS REGISTERED HERE FOR THE SAME REASON THE FRAGMENT IS, AND
 	// ITS ONE SIDE EFFECT WAS WEIGHED RATHER THAN OVERLOOKED. It is not a section —
@@ -293,6 +294,11 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		r.Post(workHoursUnitHref, a.workHoursUnitSave)
 		r.Post(workHoursLockHref, a.workHoursLock)
 		r.Post(workHoursUnlockHref, a.workHoursUnlock)
+		// M17-35: the day modal's bin (scoped) and its two "Day starts at" presses (head office) -- stopped by a
+		// suspension like every write here.
+		r.Post(workDayVoidHref, a.workDayVoid)
+		r.Post(workDayStartOnlyHref, a.workDayStartOnly)
+		r.Post(workDayStartOnwardHref, a.workDayStartOnward)
 		// 🔴 THE ADDRESS CHANGE (M10 EM-6). Here for the ordinary reason — the Origin
 		// check must run AHEAD of the resolver — and owner-only inside the handler.
 		r.Post(employeeEmailHref, a.employeeEmail)

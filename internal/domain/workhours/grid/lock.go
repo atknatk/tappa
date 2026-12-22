@@ -15,6 +15,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -94,6 +95,16 @@ func snapshotOf(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit 
 		snap.days[d.EmployeeID][workweek.DateIn(d.WorkDate.Time, time.UTC)] = d
 	}
 	return snap, nil
+}
+
+// frozen is the ONE place a row meets the snapshot, for the grid and the day modal alike (M17-35, Q99 (b)): in a
+// locked week the snapshot's figures, the frozen elsewhere minutes ONLY in head office's view (view.All) -- a branch
+// view keeps its live box of the business's own venues, because the frozen figure includes partner venues. An open
+// week leaves the row live.
+func frozen(row *workhours.Row, snap gridSnapshot, week workweek.Week, view permission.View) {
+	if snap.locked {
+		fromSnapshot(row, snap, week, view.All())
+	}
 }
 
 // fromSnapshot puts a locked week's figures on a live row (choice 14): a person the snapshot holds draws its minutes --

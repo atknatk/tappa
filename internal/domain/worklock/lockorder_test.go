@@ -129,6 +129,42 @@ func TestLockOrder_TheTapWaitsOnNoUnitKey(t *testing.T) {
 	}
 }
 
+// TestLockOrder_PeekIsOnlyAQuestionsHolder (M17-35 final gate, security LOW): worklock.Peek takes no unit key, so a
+// write behind it would not serialize with a lock. Product code names it only in a question's own branch -- the closed
+// list below, each file with the one guarded line that picks it. A new user is a decision: add it here with its guard.
+func TestLockOrder_PeekIsOnlyAQuestionsHolder(t *testing.T) {
+	allowed := map[string]string{
+		"internal/domain/void/void.go": "if mode == voidAsk {\n\t\tholder = worklock.Peek{}",
+	}
+	err := filepath.WalkDir(filepath.Join(repoRoot, "internal"), func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		rel, err := filepath.Rel(repoRoot, path)
+		if err != nil {
+			return err
+		}
+		if rel == "internal/domain/worklock/worklock.go" {
+			return nil
+		}
+		src := readSource(t, rel)
+		n := strings.Count(src, "worklock.Peek{}")
+		guard, ok := allowed[rel]
+		switch {
+		case n == 0 && ok:
+			t.Errorf("%s is on Peek's list but uses no worklock.Peek{}", rel)
+		case n > 0 && !ok:
+			t.Errorf("%s uses worklock.Peek{}: a writer's holder is worklock.Holder (Peek is a question's)", rel)
+		case n > 0 && (n != 1 || !strings.Contains(src, guard)):
+			t.Errorf("%s uses worklock.Peek{} %d time(s) outside its guard %q", rel, n, guard)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUnitWeek_TheDeclarationAndItsOrder(t *testing.T) {
 	loc := uuid.MustParse("00000000-0000-4000-8000-000000000002")
 	dep := uuid.MustParse("00000000-0000-4000-8000-000000000001")

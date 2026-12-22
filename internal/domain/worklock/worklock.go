@@ -61,6 +61,25 @@ func (Holder) Hold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, weeks []U
 
 var _ tenant.WeekHolder = Holder{}
 
+// Peek is the tenant.WeekHolder of a writer's QUESTION (a run that writes nothing and is rolled back: void.Voidable):
+// it takes no unit key and declares nothing, it only reads the set's committed lock state (LockedOf). A question asked
+// from a page's GET must not wait on a locker: behind Hold's shared key a head-office lock in progress held the page up
+// to Hold's 5 s and then answered ErrUnitBusy, so the page drew no control at all (M17-35 final gate, security LOW).
+// The cost is named: a lock committed after the read is not seen, so a control may be drawn for a week that is locked
+// by the time it is pressed -- the write takes the keys with Hold and judges again (and 00161's belt answers at the
+// INSERT). Never a writer's holder: a write without the shared key does not serialize with a lock.
+type Peek struct{}
+
+// Hold reads the set's locked unit-weeks; it takes no key.
+func (Peek) Hold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, weeks []UnitWeek) ([]UnitWeek, error) {
+	if tenantID == uuid.Nil {
+		return nil, errors.New("worklock: Peek needs a business")
+	}
+	return LockedOf(ctx, store.New(tx), tenantID, weeks)
+}
+
+var _ tenant.WeekHolder = Peek{}
+
 // Hold takes the units' keys SHARED and declares the unit-weeks (choice 6): it is the transaction's first statement
 // (after WithTenant's context). The units are deduplicated and taken in Unit.Key() byte order, in ONE statement that
 // also sets the transaction's declaration; its wait is bounded at 5 s and only it is (the previous lock_timeout is read

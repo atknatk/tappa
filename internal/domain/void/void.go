@@ -19,6 +19,8 @@
 //	  stamped self_decided)                                        else ErrOwnRecord
 //	the INSERT and its audit_log row, in one transaction
 //
+// Voidable asks the same order and stops before the INSERT (M17-35 choice 11): one gate, two answers.
+//
 // The holding refusal comes after the scope: a peer venue's row out of a branch manager's view is a 404, not a "not
 // voidable" that says it exists.
 //
@@ -226,7 +228,7 @@ func New(data Database, trail Trail, on func(tenantID uuid.UUID) bool, log *slog
 // Void voids one record: a refusal is its error (ErrUnknownRecord, ErrAlreadyVoided, ErrNotVoidable, ErrOwnRecord,
 // ErrNeedsDecision, ...), and nothing is written.
 func (s *Service) Void(ctx context.Context, actor Actor, id uuid.UUID, reason string) (Row, error) {
-	rows, err := s.run(ctx, actor, Request{IDs: []uuid.UUID{id}, Reason: reason}, true)
+	rows, err := s.run(ctx, actor, Request{IDs: []uuid.UUID{id}, Reason: reason}, voidOne)
 	if err != nil {
 		return Row{}, err
 	}
@@ -237,7 +239,7 @@ func (s *Service) Void(ctx context.Context, actor Actor, id uuid.UUID, reason st
 // record's class, in the request's order, and only the ClassVoided ones are written -- in one transaction (HR-REF's
 // partial success). A row the database refuses after the checks rolls the whole batch back (ErrChanged).
 func (s *Service) VoidMany(ctx context.Context, actor Actor, req Request) ([]Row, error) {
-	return s.run(ctx, actor, req, false)
+	return s.run(ctx, actor, req, voidMany)
 }
 
 // recordsWeeks is the records' unit-weeks (each one's read-time business day's week, its person's home unit on that
@@ -258,6 +260,35 @@ func recordsWeeks(ctx context.Context, q *store.Queries, tenantID uuid.UUID, ids
 	}
 	return tenant.RecordWeeks(ctx, q, tenantID, punches...)
 }
+
+// Voidable is the void's gate as a question (M17-35 choice 11, the review.Check precedent of M17-30 choice 7): for
+// each id, in the request's order, the class a VoidMany of the same ids by the same actor would give it now --
+// ClassVoided is "the void would pass". It is the write's own run, every step in the write's order (the switch, Mark,
+// the decision keys, the scope, the classes, the pending flag's decision gate, the own record), stopped before the
+// INSERT: nothing is written, no refusal is trailed, nothing is logged, and the transaction is rolled back. So a drawn
+// button is one the write accepts, and an undrawn one the write refuses -- there is no second copy of the gate to
+// drift. One step is not the write's: the unit keys. The question takes none (worklock.Peek) and reads the committed
+// lock state, so a page's GET never waits behind a head-office lock; the write takes them and judges again. The errors are VoidMany's: ErrNotAvailable (the switch), ErrUnknownRecord (an id out of view or unknown drops
+// the whole question, as it drops a batch -- ask about the reader's own listed records), ErrInvalid (no id, a repeat,
+// more than MaxBatch), ErrNotAWriter. The answer is advisory: the write judges again under the same keys.
+func (s *Service) Voidable(ctx context.Context, actor Actor, ids []uuid.UUID) ([]Row, error) {
+	return s.run(ctx, actor, Request{IDs: ids}, voidAsk)
+}
+
+// errAsked rolls the question's transaction back once every record is judged: it never leaves run.
+var errAsked = errors.New("void: asked")
+
+// runMode is what run does once every record is judged.
+type runMode uint8
+
+const (
+	// voidOne writes one record, and a refused class is the call's error.
+	voidOne runMode = iota
+	// voidMany writes the batch's passing records.
+	voidMany
+	// voidAsk writes nothing (Voidable).
+	voidAsk
+)
 
 // classError is a single void's error for a class.
 func classError(r Row) error {
@@ -289,7 +320,8 @@ type detail struct {
 	SelfDecided bool `json:"self_decided,omitempty"`
 }
 
-func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool) ([]Row, error) {
+func (s *Service) run(ctx context.Context, actor Actor, req Request, mode runMode) ([]Row, error) {
+	single := mode == voidOne
 	if actor == nil || actor.TenantID() == uuid.Nil || actor.AdminUserID() == uuid.Nil {
 		return nil, errors.New("void: a verified actor is required")
 	}
@@ -303,8 +335,11 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 		}
 		seen[id] = true
 	}
-	if err := checkReason(req.Reason); err != nil {
-		return nil, err
+	// The question carries no reason: it is asked before one is typed.
+	if mode != voidAsk {
+		if err := checkReason(req.Reason); err != nil {
+			return nil, err
+		}
 	}
 	tenantID, writer := actor.TenantID(), actor.AdminUserID()
 	// THE RELEASE SWITCH BEFORE ANY READ (FD-1): off, no void can be born, and nothing says whether the record exists.
@@ -314,7 +349,13 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 
 	var rows []Row
 	var refusals []refusalDetail
-	err := tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, tenant.InScope(tenantID, actor.AdminUserID(), func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	// THE QUESTION TAKES NO UNIT KEY (worklock.Peek): it is asked from the modal's GET, which must not wait behind a
+	// head-office lock; it reads the committed lock state, and the write judges again under Hold's keys.
+	var holder tenant.WeekHolder = worklock.Holder{}
+	if mode == voidAsk {
+		holder = worklock.Peek{}
+	}
+	err := tenant.HeldWrite(ctx, s.data, holder, tenantID, tenant.InScope(tenantID, actor.AdminUserID(), func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		return recordsWeeks(ctx, q, tenantID, req.IDs)
 	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		rows, refusals = make([]Row, len(req.IDs)), nil
@@ -435,6 +476,9 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 			rows[i].Class = ClassVoided
 		}
 
+		if mode == voidAsk {
+			return errAsked
+		}
 		if single && rows[0].Class != ClassVoided {
 			return classError(rows[0])
 		}
@@ -476,6 +520,12 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 	})
 	// THE REFUSALS' TRAIL, AFTER THE ATTEMPT AND IN ITS OWN TRANSACTION: a single void's refusal rolls the attempt
 	// back, and its trail row must outlive it.
+	if mode == voidAsk {
+		if err != nil && !errors.Is(err, errAsked) {
+			return nil, err
+		}
+		return rows, nil
+	}
 	for _, r := range refusals {
 		s.trailRefusal(ctx, tenantID, writer, r)
 	}

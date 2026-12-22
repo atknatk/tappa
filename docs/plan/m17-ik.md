@@ -7321,7 +7321,8 @@ değildir:** verdict M17-50'nin, kilit M17-31'in; bu kart yalnız onları çağ�
 1. **M17-35 ile sınır (Faz D *Liste düzeltmesi* 8).** M17-35 çerçeveyi, listeyi, iptali (çöp kutusu), önerilen girişin hesabını ve
    `role="status"` satırını, diyalog değişimini ve `+ Add manual` yuvasını kurar. Bu kart yuvaları doldurur: manuel diyalog, onay/ret
    düğmeleri ve önerinin *Accept*'i. Öneri satırı yalnız ekleme yetkisi olana çizilir (M17-35 kabul kriteri 13); *Accept* gelene dek
-   satır bilgi taşır, yazma taşımaz.
+   satır bilgi taşır, yazma taşımaz. **Düzeltme (2026-12-22, M17-35 son kapısı):** gün modalı ↔ manuel diyalog değişimi (PAGES §B.9,
+   üst üste değil) bu kartta; M17-35 yuvayı bağlantı olarak bıraktı (`web/templates/components/workday.templ:77-79`).
 2. **Diyalog tek adımlıdır.** Transactions bölümünün iki adımlı formu (`manualEntryHref` → `manualRecordHref`) **değişmez** ve eş
    mekân kaydının tek yolu olarak kalır. Diyalog yeni bir kapsamlı POST rotasıdır (Work Hours'un kökü altında, M17-34), aynı
    `manual.Recorder.Record`'u çağırır; aynı dakikada aynı yazarın ikinci beyanı domain'in bugünkü cevabını alır.
@@ -8214,6 +8215,8 @@ vardiyaları, gün başlangıcını ve iptali tek diyalogda; manuel kayıt diyal
    düğmeleri, önerinin **Accept** düğmesi (manuel yazma; lokasyon çıkışın lokasyonu — M17-30 seçim 9)
    ve manuel diyaloğun alanları M17-30'da. Bu kart diyalog değişimini (gün modalı ↔ manuel diyalog, üst üste değil — PAGES §B.9), footer'ın
    *"+ Add manual"* yuvasını ve tek hata satırını kurar; M17-30 yuvaları doldurur.
+   **Düzeltme (2026-12-22, son kapı):** diyalog değişimi kurulmadı; `+ Add manual` mevcut manuel kayıt sayfasına bağlantıdır;
+   değişim M17-30'un (M17-30 seçim 1).
 2. **Rota.** `GET /admin/work-hours/day` (kişi, iş günü, birim, kip: `unit` | `elsewhere`), `scopeScoped`. Sıra bir ifşa kuralıdır: rota
    sınıfı → birim kapsamda ve `ActWorkHours` → kişi o birimin o haftaki satır kümesinde (M17-31'in `workhours.Rows`'u, seçim 4) → okumalar. Kapsam dışı
    kişi, satır kümesinde olmayan kişi ve var olmayan kişi **aynı 404** (M17-25 devir notu: `DayTypes`'ın `ErrUnknownPerson` ayrımı varlık
@@ -8266,8 +8269,9 @@ vardiyaları, gün başlangıcını ve iptali tek diyalogda; manuel kayıt diyal
     sınırı ve NUL'suz UTF-8 M17-29'un), aynı anda tek satır onay kipinde. Yetki ve kemerler M17-29'un: eş mekân satırında düğme yok
     (`ActPunchVoid` reddi, FD-19), bağlı yöneticinin kendi satırında ret cümlesi, kilitli haftada düğme kapalı. Gerekçe loglanmaz.
     **Düğmenin görünürlüğü iptal kapısının tek fonksiyonundan okunur** (devir notu, 2026-12-22: M17-29 bu soruyu **henüz dışa açmadı** —
-    `void` paketinde yalnız yazma yolu var; soruyu bu kart `void` paketinde dışa açar, kapının sırasını yeniden yazmadan; `review.MayDecide`
-    emsali, M17-30 seçim 7): matris, holding, iptal edilemez sınıf, öz-iptal, kilit ve bekleyen `flag`'in karar kuralı (M17-29 seçim 12)
+    `void` paketinde yalnız yazma yolu var; soruyu bu kart `void` paketinde dışa açar, kapının sırasını yeniden yazmadan; `review.Check` emsali —
+    kararın sorusu `review.(*Reviewer).Decidable`'dır (M17-30 seçim 7, `m17-30-work`; eski `review.MayDecide` adı yoktur) ve
+    handler'daki manuel karar biti `mayDecideManual`'dır (`internal/handler/review.go:532`)): matris, holding, iptal edilemez sınıf, öz-iptal, kilit ve bekleyen `flag`'in karar kuralı (M17-29 seçim 12)
     dahil. Çizilen her düğme yazılabilir, çizilmeyen her iptal yazmada da reddedilir — ölü düğme yok (tablo testi iki cevabı karşılaştırır).
 12. **Önerilen giriş** (PAGES §B.8.8, §D.12): çıkışı olan girişsiz her görüntü satırı için planlı vardiyalardan aday — etiket satırları
     hariç, çıkıştan **önce** başlayan en geç başlangıç, eşitlikte çıkıştan önce/aynı anda biten, sonra çıkışa en yakın biten; her vardiya en
@@ -8278,10 +8282,37 @@ vardiyaları, gün başlangıcını ve iptali tek diyalogda; manuel kayıt diyal
     birlikte değiştirilir.
 14. **Kabuk.** M17-17'nin diyalog betiği (`web/static/js/shifts.js:1-13`'ün ilkeleri: native `<dialog>` + `showModal`, Esc doğal, metin
     yalnız sunucudan, `script-src 'self'`) genişletilir ya da aynı ilkelerle `workhours.js` yazılır; sayfa betikliyse `renderScripted`
-    (`internal/handler/shifts.go:282`). Telefonda alt sayfa (`dvh`), footer düğmeleri eşit genişlik, hedefler ≥ 44 px.
+    (`internal/handler/adminlogin.go:2262`, `AdminAuth`'un metodu; `shifts.go:283` yalnız çağrısıdır). Telefonda alt sayfa (`dvh`), footer düğmeleri eşit genişlik, hedefler ≥ 44 px.
 15. **Kilit cümlesi.** Kendi cümlesi: merkez *"This week is locked for payroll — view only. Unlock it on Work Hours to make changes."*,
     şube *"This week is locked for payroll — view only."*. `shiftEditLocked` (`internal/handler/shiftedit.go:87`) planın kilidini söyler
     ve burada **kullanılmaz** (iki kilit ayrı; HR-REF §2.2).
+
+**Domain parçaları (2026-12-22, `m17-35-work`, `m17-32-work` üstünde; UI M17-34'ün grid'i gelince):**
+- **İptalin sorusu** `void.Voidable(ctx, actor, ids) ([]Row, error)`: yazmanın kendi `run`'ı, aynı sıra ve aynı karar
+  anahtarları, INSERT'ten önce durur; hiçbir şey yazmaz, ret izi bırakmaz, log yazmaz, işlem geri alınır. `ClassVoided` =
+  *"iptal geçer"*. Hatalar `VoidMany`'ninkidir (anahtar kapalı `ErrNotAvailable`; görünüm dışı ya da bilinmeyen tek id bütün
+  soruyu düşürür → modal yalnız kendi listelediği satırları sorar). Tablo testi `TestVoidDB_TheQuestionIsTheWritesAnswer` iki
+  cevabı karşılaştırır. **Hafta kilidi:** 32'nin `void`'unda kilit adımı yok; M17-31'in `void.go`'su onu öz-kayıt
+  kontrolünden sonra, aynı döngüye ekler — 31 ile birleşince adım `Voidable`'a kendiliğinden girer (ikinci kopya yok); birleşme
+  `run`'ın imzasında (`single bool` → `mode runMode`) çakışır, çözümü 31'in kilit adımını `mode`'lu `run`'a taşımaktır.
+  **UI notu (üçüncü göz, 2026-12-22):** kapsam dışı bir ziyaretçinin satırları `Voidable`'dan `ErrUnknownRecord` alır — arayüz bunu
+  hata değil *"iptal düğmesi yok"* okur ve soruyu (kişi, hafta) grubu başına sorar (bir grubun 404'ü öteki grupların düğmesini
+  düşürmez). **31 birleşince:** `TestVoidDB_TheQuestionIsTheWritesAnswer`'a kilitli hafta şekli eklenir (Kabul 10) — soru
+  `ClassWeekLocked` der, iptal `ErrWeekLocked` ile reddeder; aynı birleşmede uçtan uca bir vaka: kilitli haftada `Mark` 00161'in izin
+  tetikleyicisiyle reddedilir, planlı etiketin *Remove*'u geçer (güvenlik LOW).
+- **Kilit** `QuickLeave(ctx, actor, employeeID, day, locked bool)`: kilit bayrağı **çağıranındır** (grid satırından; bu paket
+  kilit okumaz). `Locked` her yeni işaretlemeyi `ReasonWeekLocked` ile kapatır (etkin kod hariç; işaretlenemeyen gün değişmez);
+  `ConfirmOpen()` planlı kayıtta ve kilitsiz haftada; `RemoveOpen()` kilitsiz haftada ya da planlı kayıtta.
+- **Gerekçe okuyucusu** `leave.RejectedLeave(ctx, actor, employeeID, range) ([]Rejected, error)` (`view.go`; sorgu
+  `ListPersonRejectedLeave`, canlılık istisnası `leaveRecordReaders`'ta adlı): görünüm dışı kayıt yok; gerekçe yalnız doğuşun ya
+  da `submitted` adımının yazarına ve merkeze/sahibe (`reasonShown`).
+- **Başka birimin günlük etiketi (seçim 8; UI turunun incelemesi, 2026-12-22):** okuyucu vardır ve dışa açıktır —
+  `leave.(*Service).EditorLeave`, `EditorQuery.Unit` dolu çağrıldığında `Others`'u (`otherLabels`) verir: kişinin başka
+  birimlerdeki canlı planlı etiketleri, birim adıyla; `Code` yalnız kayıt `inView(ActLeaveRead)` ise dolu (`view.go`'nun tek
+  tanımı). Modal onu kendi kapısından sonra, `QuickLeave` gibi, modalın birimiyle ve `leaverules.Actual` tarafıyla çağırır;
+  `Others`'tan yalnız modalın gününü alır; tür doluysa İK etiket rozetini (K4) ve birimi, değilse *"Day marked at {unit}"*
+  basar. Görünümdeki başka birim etiketi günün etkin kaydıdır, bir kez çizilir. Hata izin bölümünün tek cümlesidir, ikinci
+  bir 404 değil. Seçim 6'daki *"modal onu çağırmaz"* kaydın kimliği ve durumu içindir, bir yasak değil.
 
 **Kapsam.** Modal okuyucusu (domain): kişi × iş günü penceresi (iki uç), görüntü eşleştirmesi, punch başına uyarılar, planlı dilimler, Q70
 biti, birim ya da elsewhere kapsamı, kilit bayrağı; önerilen giriş fonksiyonu; reddedilen kaydın gerekçe okuyucusu (leave paketi);
@@ -8313,9 +8344,11 @@ ve betik.
 12. Saatler işletme diliminde (tarayıcı dilimi farklı bir istekle aynı çıktı).
 13. SC-01…07 tablo testli; öneri satırı yalnız ekleme yetkisi olan, kilitsiz ve alanı çözülebilen günde.
 14. Yazmadan sonra grid satırı ve modal birlikte yenilenir; footer *Worked* yenilenen satırın değeri.
-15. `person` kipi (M17-36'nın kart tablosunun girişi): kişi kart rotasının görünümüyle kapılanır (birim yok); görünüm dışı kişi ve var
-    olmayan kişi aynı 404; kişinin bütün alanlarındaki punch'lar listelenir, şube okuyucusu için kapsam dışı lokasyonun punch'ları liste
-    yerine cümleyle (Q99 (b)); yazma denetimleri her satırda o satırın kendi kapsam ve kilit kuralıyla.
+    **Not (son kapı, üçüncü göz):** modal tek kişinin haftasını okur, okuma tavanına gridden (birimin bütün satırları) daha geç
+    ulaşır. Gridin tavanı aştığı (`TooMany`, rakam yok) bir haftada modal tavanın altında kalıp liste ve rakam çizebilir; tavanın
+    üstünde *"satır gridin satırıdır"* geçerli değildir — orada karşılaştırılacak grid rakamı yoktur.
+15. **M17-36'ya taşındı (5d3c8733).** `person` kipi (M17-36'nın kart tablosunun girişi) bu kartta kurulmadı; metni ve kabulü
+    M17-36'nın üçüncü commit'inin kapsamındadır (M17-36 seçim 9).
 16. Renkler K4'le: elsewhere bandı ve inceleme işaretleri M17-34'ün `hrLabel` değerlerini okur (WCAG testi orada), yeni değer eklemez;
     öteki sınıflar palette; istisna değerleri yalnız `hrLabelTemplates`'teki şablonlarda (`TestBrand_TheHRLabelExceptionStaysInItsSlots`).
 
@@ -8337,7 +8370,8 @@ rotası, ayrı ekran); kişinin bütün geçmiş punch'ları (M17-36'nın kart t
 ## M17-36 — XLSX dışa aktarım, özel aralık ve çalışan kartının Work Hours tablosu
 
 **Bağımlılık:** M17-34 (grid okuyucusu), M17-31 (satır kümesi ve birim kuralı — `workhours.Rows`/`UnitOf`; kilit ve görüntü), M17-32 (tek hesap yolu), M17-35 (kart
-tablosundan gün modalı, `person` kipi — yalnız üçüncü commit için; *Liste düzeltmesi* 7), M17-18 (`internal/pdf` ve tablo düzeni),
+tablosundan gün modalı — yalnız üçüncü commit için; *Liste düzeltmesi* 7; `person` kipi bu kartın üçüncü commit'inde kurulur —
+M17-35 Kabul 15'ten taşındı, 5d3c8733), M17-18 (`internal/pdf` ve tablo düzeni),
 ADR 0053 kabul edilmiş olmalı. · **Kırmızı çizgi:** §4.5 (kapsam sorguda), §4.3 (okur)
 · **Araç:** skill `tappa-brand` (dosya başlığı, PDF) · **Mercek:** tek (+ dosya yazımı için `tappa-security-auditor` diff denetimi)
 · **Commit'ler:** (1) `refactor(pdf): move the table layout out of the shifts export` (salt taşıma), (2) `feat(workhours): export a unit's
@@ -8394,6 +8428,10 @@ kartında aynı rakamlarla göstermek.
    aynı *"… couldn't be placed in a work day …"* cümlesi sayıyla. Kilitli haftaya düşen günde günün dakikası kişinin ev
    biriminin görüntüsünden okunur (kişi × gün satırı; birim ve elsewhere dakikalarının toplamı) ve satır kilit işaretini taşır; çiftler
    ve saatler canlı listeden (gün modalının listesi gibi). Görüntüde olmayan kilitli gün canlı rakamla ve *"after the lock"* işaretiyle.
+   **`person` kipi bu commit'te kurulur** (M17-35 Kabul 15'ten taşındı, 5d3c8733): gün modalının `person` kipi kişiyi kart rotasının
+   görünümüyle kapılar (birim yok); görünüm dışı kişi ve var olmayan kişi aynı 404; kişinin bütün alanlarındaki punch'lar listelenir,
+   şube okuyucusu için kapsam dışı lokasyonun punch'ları liste yerine cümleyle (Q99 (b)); yazma denetimleri her satırda o satırın kendi
+   kapsam ve kilit kuralıyla.
 10. **İlerleme** kaynakta sabit 480 dk = %100'dür; Tappa'da kişinin `standard_hours_per_day`'i (M17-05) payda olur, sıfır ya da yoksa
     ilerleme çizilmez (sabit 8 sa kontratsız kişiyi yanlış gösterirdi — adlandırılmış sapma). Görsel %100'de kesilir.
 11. **Kart tablosunun görünümü.** Kart rotası yalnız görünümdeki kişiye açılır (`internal/handler/employeecard.go:51`,
@@ -8438,7 +8476,9 @@ okuyucusu; yoksa bu kart ekler), `db/queries/leave.sql` (`ListPersonAnnualHistor
 7. Şube kendi birimini dışa aktarır, kapsam dışı birim 404; anahtar kapalı işletmede 404.
 8. Aralık sınırları: başlangıç > bitiş, 62 günü aşan aralık ve anlamsız tarih 400; okuma tavanı aşılınca dosya yok, açıklayan cevap.
 9. Kart tablosu: son 30 gün varsayılanı işletme diliminde; iş günü (takvim günü değil) satırı; parity çiftleri; ilerleme `standard_hours_per_day`'den,
-   sıfırsa yok; *View* M17-35'in modalını `person` kipinde açar.
+   sıfırsa yok; *View* M17-35'in modalını `person` kipinde açar — kip bu kartın üçüncü commit'inde kurulur ve seçim 9'un `person`
+   paragrafının her cümlesi (görünüm kapısı, aynı 404, bütün alanların punch'ları, şubeye Q99 (b) cümlesi, satır başına kapsam ve
+   kilit) bir testle bağlanır.
 10. Şube okuyucusu kartta kapsam dışı lokasyonun gününü dakika + adla görür, saatleri ve *View*'u görmez.
 11. Kart sayfası tablo eklendikten sonra izin bölümüyle birlikte çizilir (`TestLeaveCard_ThroughTheCardPage` yeşil kalır).
 12. Kişi PDF'i Latin genişletilmiş adı kendisi olarak çıkarır (`TestPDF_AMalteseNameExtractsAsItself`'in yöntemi).

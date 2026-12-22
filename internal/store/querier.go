@@ -5702,6 +5702,13 @@ type Querier interface {
 	// No unit filter: the caller keeps a record only when it is in the reader's view (view.go), and draws no other type.
 	// The four step flags derive the state (never born_status alone).
 	ListPersonAnnualHistory(ctx context.Context, arg ListPersonAnnualHistoryParams) ([]ListPersonAnnualHistoryRow, error)
+	// THE DAY MODAL'S REJECTED LINE (M17-35 choice 7, Q95 (a)): one person's REJECTED records overlapping
+	// [@from_day, @through_day] (both inclusive), each with its rejection -- the step's reason, writer and moment -- and the
+	// record's two writers: the birth's (created_by) and the submitted step's (NULL when it was born pending). Not live by
+	// definition, so no liveness anti-join (leaveRecordReaders); no unit filter and no LIMIT: the caller keeps a record only
+	// when it is in the reader's view (view.go's RejectedLeave) and decides there whether the reader is shown the reason.
+	// One rejected and one submitted step at most (00144's unique key on (tenant_id, record_id, step)).
+	ListPersonRejectedLeave(ctx context.Context, arg ListPersonRejectedLeaveParams) ([]ListPersonRejectedLeaveRow, error)
 	// EVERY row of ONE person's unit history, unfiltered by day (M17-22; M17-20's "bir kaydın görünümü", second round D1,
 	// fourth round O2): a leave record's view resolves the home unit of each Monday of the record in memory, from this one
 	// read. No as_of predicate, on purpose: a record whose days all precede the person's first row would read an empty set

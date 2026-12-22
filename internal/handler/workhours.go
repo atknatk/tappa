@@ -19,7 +19,8 @@ package handler
 //
 // EVERY FIGURE IS THE SERVER'S (choice 16): the rows come sorted from the reader (choice 12: Total descending, the name,
 // the id -- internal/domain/workhours/grid's one sort) and are drawn in that order, the footer is the reader's sums;
-// the page loads no script. Until M17-35 a cell is not a button.
+// the page loads no script unless the day modal is wired (M17-35, workhoursday.go): then a cell is a button and the
+// page loads the one script that opens the modal.
 
 import (
 	"context"
@@ -72,11 +73,18 @@ type panelWeekLock interface {
 }
 
 // WorkHoursDeps is what the Work Hours page needs. Grid, Units and On are required for the page to exist; Lock is
-// optional (nil: no lock button, and the lock routes answer 404).
+// optional (nil: no lock button, and the lock routes answer 404). Day is the day modal's reader (M17-35; nil: a cell
+// is not a button and the modal's routes answer 404); Leave and Voidable are its leave section and its bins (nil: not
+// drawn).
 type WorkHoursDeps struct {
-	Grid  panelWorkHoursGrid
-	Units panelWorkHoursUnits
-	Lock  panelWeekLock
+	Grid     panelWorkHoursGrid
+	Units    panelWorkHoursUnits
+	Lock     panelWeekLock
+	Day      panelWorkDay
+	Leave    panelWorkDayLeave
+	Voidable panelVoidable
+	// UnknownPerson is the day reader's answer for a person outside the unit's week row set: the page's one 404.
+	UnknownPerson error
 	// On is the parity release switch (FD-1): whether the business reads hours through parity.
 	On func(tenantID uuid.UUID) bool
 	// Export is the unit export's reader (M17-36); nil: the export route answers 404.
@@ -94,21 +102,25 @@ type WorkHoursDeps struct {
 
 // workHoursDeps is the panel's copy, with the nil interfaces normalised.
 type workHoursDeps struct {
-	grid    panelWorkHoursGrid
-	units   panelWorkHoursUnits
-	lock    panelWeekLock
-	export  panelWorkHoursExport
-	person  panelWorkHoursPerson
-	on      func(uuid.UUID) bool
-	invalid error
-	tooMany error
+	grid          panelWorkHoursGrid
+	units         panelWorkHoursUnits
+	lock          panelWeekLock
+	export        panelWorkHoursExport
+	person        panelWorkHoursPerson
+	day           panelWorkDay
+	leave         panelWorkDayLeave
+	voidable      panelVoidable
+	on            func(uuid.UUID) bool
+	invalid       error
+	unknownPerson error
+	tooMany       error
 }
 
 // WorkHours gives the panel the Work Hours page (M17-34). Without it -- or without its grid, its units or its switch --
 // the tab is not drawn and every route answers 404.
 func WorkHours(d WorkHoursDeps) AdminAuthOption {
 	return func(a *AdminAuth) {
-		w := workHoursDeps{on: d.On, invalid: d.Invalid, tooMany: d.TooMany}
+		w := workHoursDeps{on: d.On, invalid: d.Invalid, unknownPerson: d.UnknownPerson, tooMany: d.TooMany}
 		if !isNil(d.Person) {
 			w.person = d.Person
 		}
@@ -123,6 +135,15 @@ func WorkHours(d WorkHoursDeps) AdminAuthOption {
 		}
 		if !isNil(d.Lock) {
 			w.lock = d.Lock
+		}
+		if !isNil(d.Day) {
+			w.day = d.Day
+		}
+		if !isNil(d.Leave) {
+			w.leave = d.Leave
+		}
+		if !isNil(d.Voidable) {
+			w.voidable = d.Voidable
 		}
 		a.workHours = w
 	}
@@ -266,9 +287,17 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 		a.renderPanel(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminWorkHours(v))
 		return
 	}
-	workHoursFill(&v, g, week)
+	var open dayOpener
+	if a.workHours.day != nil {
+		open = workDayOpener(unit.ID(), week)
+	}
+	workHoursFill(&v, g, week, open)
 	canLock := a.workHours.lock != nil && permission.Decide(actor, permission.ActWeekLock, target).Allow
 	v.Lock = workHoursLockOf(g.Lock, !permission.HeadOffice(actor), canLock, unit.ID(), week, zone)
+	if v.DayModal {
+		a.renderScripted(w, r, http.StatusOK, v.PanelChrome, pages.AdminWorkHours(v))
+		return
+	}
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminWorkHours(v))
 }
 
@@ -281,7 +310,7 @@ func workHoursTitle(c *pages.PanelChrome) {
 // 12; the page does not sort a second time), the footer the reader's sums (choice 14: a NotInSnapshot row is in no
 // footer). A TooMany read draws no figure. A row with records no business day took, and the week's total when the week
 // has any, carry the "Incomplete" mark (choice 15).
-func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week) {
+func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week, open dayOpener) {
 	v.TooMany, v.LabelsFailed = g.TooMany, g.LabelsFailed
 	days := week.Days()
 	for i, d := range days {
@@ -293,34 +322,9 @@ func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week)
 	if g.Unbucketed > 0 {
 		v.Unbucketed = plural(g.Unbucketed, "record", "records") + " couldn't be placed in a work day — the totals are incomplete."
 	}
+	v.DayModal = open != nil && len(g.Rows) > 0
 	for n, p := range g.Rows {
-		row := pages.WorkHoursRow{ID: p.EmployeeID.String(), Initials: initials(p.Name), Name: p.Name, Zebra: n%2 == 1,
-			NotInSnapshot: p.NotInSnapshot, Total: shiftplan.FormatScreen(p.Total)}
-		if p.Unbucketed > 0 {
-			row.Incomplete = plural(p.Unbucketed, "record", "records") + " couldn't be placed in a work day"
-		}
-		row.Sub = p.Position
-		if row.Sub == "" {
-			row.Sub = p.Code
-		}
-		if p.Visitor {
-			row.Visitor = "Visitor"
-			if p.HomeUnit != "" {
-				row.Visitor += " · " + p.HomeUnit
-			}
-		}
-		if p.CardInView && !p.Limited {
-			row.CardHref = cardHref(p.EmployeeID)
-		}
-		// The elsewhere box is a home row's alone (choice 9, 11), and never in a total.
-		home := !p.Visitor
-		if home && p.ElsewhereTotal > 0 {
-			row.Elsewhere = shiftplan.FormatScreen(p.ElsewhereTotal)
-		}
-		for i, c := range p.Cells {
-			row.Cells[i] = workHoursCellOf(c, p, days[i], home)
-		}
-		v.Rows = append(v.Rows, row)
+		v.Rows = append(v.Rows, workHoursRowOf(p, n%2 == 1, week, open))
 	}
 	// The footer is the reader's (Grid.DayTotals, Grid.Total: the rows' sums with every NotInSnapshot row left out,
 	// summed in Go on the server -- choice 16); the page adds no second sum of its own.
@@ -330,6 +334,49 @@ func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week)
 	v.Footer.Total = shiftplan.FormatScreen(g.Total)
 	v.Footer.Incomplete = g.Unbucketed > 0
 	v.Footer.Summary = plural(len(g.Rows), "person", "people")
+}
+
+// dayOpener is a cell's day modal address (workDayOpener); nil: a cell is not a button.
+type dayOpener func(employee uuid.UUID, day workweek.Date, mode string, zebra bool) string
+
+// workHoursRowOf is one person's row -- the grid's, and the day modal's refreshed row after a write (M17-35 choice 13:
+// one path, so the refreshed row is the row the page would draw).
+func workHoursRowOf(p workhours.Row, zebra bool, week workweek.Week, open dayOpener) pages.WorkHoursRow {
+	days := week.Days()
+	row := pages.WorkHoursRow{ID: p.EmployeeID.String(), Initials: initials(p.Name), Name: p.Name, Zebra: zebra,
+		NotInSnapshot: p.NotInSnapshot, Total: shiftplan.FormatScreen(p.Total)}
+	if p.Unbucketed > 0 {
+		row.Incomplete = plural(p.Unbucketed, "record", "records") + " couldn't be placed in a work day"
+	}
+	row.Sub = p.Position
+	if row.Sub == "" {
+		row.Sub = p.Code
+	}
+	if p.Visitor {
+		row.Visitor = "Visitor"
+		if p.HomeUnit != "" {
+			row.Visitor += " · " + p.HomeUnit
+		}
+	}
+	if p.CardInView && !p.Limited {
+		row.CardHref = cardHref(p.EmployeeID)
+	}
+	// The elsewhere box is a home row's alone (choice 9, 11), and never in a total.
+	home := !p.Visitor
+	if home && p.ElsewhereTotal > 0 {
+		row.Elsewhere = shiftplan.FormatScreen(p.ElsewhereTotal)
+	}
+	for i, c := range p.Cells {
+		row.Cells[i] = workHoursCellOf(c, p, days[i], home)
+		if open != nil {
+			row.Cells[i].DayHref = open(p.EmployeeID, days[i], "unit", zebra)
+			row.Cells[i].Label = dayHead(days[i])
+			if row.Cells[i].ElsewhereMinutes != "" {
+				row.Cells[i].ElsewhereHref = open(p.EmployeeID, days[i], "elsewhere", zebra)
+			}
+		}
+	}
+	return row
 }
 
 // workHoursCellOf is one day (choice 6-9): the unit's minutes as a chip, else -- a day whose every record is pending --

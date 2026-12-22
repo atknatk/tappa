@@ -35,6 +35,7 @@ var panelTemplates = map[string]bool{
 	"components/daycutoff.templ":     true,
 	"components/docket.templ":        true,
 	"components/voidwrite.templ":     true,
+	"components/workday.templ":       true,
 	"components/filterbar.templ":     true,
 	"components/notice.templ":        true,
 	"components/onetimesecret.templ": true,

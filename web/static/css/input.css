@@ -2406,6 +2406,29 @@
   .wh-total { @apply block; }
   .wh-incomplete { @apply mt-1 inline-flex whitespace-nowrap rounded-full border border-saffron bg-saffron-lite px-1.5 font-mono text-[11px] text-ink; }
   .wh-unfrozen { @apply font-mono text-[11px] italic text-ink/70; }
+  /* M17-35 -- the day modal (components/workday.templ) and the cells that open it. Palette only, but for the two HR
+     marks it reuses as they are (the review ring round the review panel, the elsewhere box as the band): no new value
+     is read from the HR block here. A pending side is the saffron tint, a rejected one faded to 70 %; the bin is a
+     tomato frame round an ink word. Every press target reserves 44 px. */
+  .wh-press { @apply cursor-pointer text-left hover:bg-ink/5 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink; }
+  .wh-elsewhere-press { @apply mt-1 inline-flex min-h-11 items-center rounded-lg text-left hover:bg-ink/5 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink; }
+  .wh-day-band { @apply flex flex-col items-start gap-1; }
+  .wh-day-review { @apply flex flex-col gap-2 rounded-xl bg-paper p-3; }
+  .wh-day-pair { @apply grid grid-cols-1 gap-2 sm:grid-cols-2; }
+  .wh-day-side { @apply flex flex-col gap-1 rounded-xl border border-line bg-paper p-3; }
+  .wh-day-side--pending { @apply border-saffron bg-saffron-lite; }
+  .wh-day-side--rejected { @apply border-dashed text-ink opacity-70; }
+  .wh-day-missing { @apply flex min-h-11 items-center rounded-xl border border-dashed border-line bg-paper px-3 text-sm italic text-ink/70; }
+  .wh-day-dir { @apply inline-flex whitespace-nowrap rounded-full border border-ink/40 bg-paper px-2 font-mono text-xs text-ink; }
+  .wh-day-tag { @apply inline-flex whitespace-nowrap rounded-full border border-line bg-paper px-2 font-mono text-[11px] text-ink; }
+  .wh-day-tag--pending { @apply border-saffron bg-saffron-lite; }
+  .wh-day-tag--approved { @apply border-tappa-green bg-green-lite; }
+  .wh-day-tag--rejected { @apply border-tomato bg-tomato/10; }
+  .wh-day-bin { @apply inline-flex min-h-11 cursor-pointer list-none items-center rounded-xl border border-tomato bg-paper px-3 text-sm text-ink hover:bg-tomato/10; }
+  .wh-day-bin::-webkit-details-marker { display: none; }
+  .wh-day-suggest { @apply border-l-4 border-tappa-green pl-3 text-sm text-ink; }
+  .wh-day-pill { @apply inline-flex rounded-full border border-line bg-porcelain px-2 font-mono text-sm text-ink; }
+  .wh-day-rejected { @apply flex flex-wrap items-center gap-2 text-sm text-ink/70; }
   /* The name column stays put on a desktop only (PAGES §B.2): below it the whole row scrolls with the days. */
   @media (max-width: 1199px) {
     .wh-grid tbody th, .wh-grid tfoot th, .wh-grid thead th:first-child { position: static; }

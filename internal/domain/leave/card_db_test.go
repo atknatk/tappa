@@ -310,7 +310,7 @@ func TestQuickLeaveDB_TheRealReader(t *testing.T) {
 		{"CONTROL: the same record for head office", w.head, 8, leaverules.WeeklyOff, atB, leaverules.Approved},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := w.svc.QuickLeave(ctx, w.as(c.reader), w.employee, w.day(c.day))
+			got, err := w.svc.QuickLeave(ctx, w.as(c.reader), w.employee, w.day(c.day), false)
 			if err != nil {
 				t.Fatal(err)
 			}
