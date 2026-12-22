@@ -1951,6 +1951,12 @@ aşıyorsa `00056` bu hâliyle koşulmaz — indeks `CONCURRENTLY` ile, işlemsi
 runbook'u satır sayısını deploy'dan önce ölçer). Önündeki `00055` (`holding_directory`, `holding_site_locations`'ın gövdesi —
 `CREATE OR REPLACE`) tablo kilidi almaz.
 
+**`transaction_voids` — dokunuşun okuduğu tablo (M17-52):** M17-52'den beri dokunuşun açık giriş okuması
+(`GetLastOpenTransaction`) iptal satırlarını okur (anti-join, düz `SELECT`). Bu yüzden tabloda `ACCESS EXCLUSIVE` alan bir
+migration dokunuşları kilidin arkasında bekletir. Bugün bunu yalnız `00147`'nin ve `00161`'in Down'ları yapar; ikisinin de
+kilitten önceki ifadesi `SET LOCAL lock_timeout = '1s'`'dir. Tabloya dokunan yeni bir migration aynı kuralla başlar. Commit
+edilmemiş bir iptal yazması dokunuşu bekletmez (MVCC; M17-52 güvenlik turunda ölçüldü).
+
 **`employees` / `locations` / `tenants` üzerinde `ALTER` — `00037`, `00038` (M11 API-1; API-13 güvenlik turu):** ikisi de
 bu tablolarda `ACCESS EXCLUSIVE` alır (sütun/kısıt ekleme; Down'larında silme). Up'larının **ve** Down'larının ilk ifadesi
 `SET LOCAL lock_timeout = '1s'`: uzun bir okuyucunun (02:30 yedeğinin dökümü, açık bir panel işlemi) arkasında 55P03 ile
