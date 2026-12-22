@@ -24,7 +24,6 @@ package handler
 // payroll, and the card asks for none.
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -248,17 +247,10 @@ const (
 	pdfNameMaxW  pdf.Length = 170000
 )
 
-// pdfText is one line of a cell.
-type pdfText struct {
-	text  string
-	style pdf.TextStyle
-}
-
-// pdfRow is one table row: a cell per column, each a list of lines, and the row's fill.
-type pdfRow struct {
-	cells  [][]pdfText
-	fill   bool
-	height pdf.Length
+// scheduleTable is the schedule's table measures and colours (internal/pdf's layout; PAGES §A.9).
+var scheduleTable = pdf.TableStyle{
+	PadX: pdfPadX, PadY: pdfPadY, LineStep: pdfLineStep, Baseline: pdfBaseline, Rule: pdfRule,
+	Fill: pdfPorcelain, RuleColor: pdfLineTone,
 }
 
 // scheduleStyles are the schedule's text styles over one document's fonts.
@@ -266,42 +258,32 @@ type scheduleStyles struct {
 	name, head, title, time, total, label, none pdf.TextStyle
 }
 
-// scheduleFaces are the four embedded typefaces, parsed once (NewAdminAuth) and read-only afterwards: a pdf.Face is
-// safe for concurrent use, each export registers them in its own document.
-type scheduleFaces struct {
-	words, bold, mono, monoBold *pdf.Face
-}
-
-// loadScheduleFaces parses the embedded fonts (internal/pdf/fonts).
-func loadScheduleFaces() (scheduleFaces, error) {
-	var faces [4]*pdf.Face
-	for i, b := range [][]byte{fonts.SpaceGroteskRegular(), fonts.SpaceGroteskBold(), fonts.PlexMonoRegular(), fonts.PlexMonoBold()} {
-		f, err := pdf.ParseFace(b)
-		if err != nil {
-			return scheduleFaces{}, fmt.Errorf("schedule pdf: %w", err)
-		}
-		faces[i] = f
+// loadScheduleFaces parses the embedded fonts once, when the panel is built (internal/pdf/fonts).
+func loadScheduleFaces() (fonts.Faces, error) {
+	f, err := fonts.Load()
+	if err != nil {
+		return fonts.Faces{}, fmt.Errorf("schedule pdf: %w", err)
 	}
-	return scheduleFaces{words: faces[0], bold: faces[1], mono: faces[2], monoBold: faces[3]}, nil
+	return f, nil
 }
 
 // scheduleFonts registers the faces in one document and names its styles.
-func scheduleFonts(d *pdf.Document, f scheduleFaces) (scheduleStyles, error) {
-	if f.words == nil || f.bold == nil || f.mono == nil || f.monoBold == nil {
-		return scheduleStyles{}, errors.New("schedule pdf: the typefaces were not loaded")
+func scheduleFonts(d *pdf.Document, f fonts.Faces) (scheduleStyles, error) {
+	fs, err := fonts.Register(d, f)
+	if err != nil {
+		return scheduleStyles{}, fmt.Errorf("schedule pdf: %w", err)
 	}
-	words, bold, mono, monoBold := d.AddFont(f.words), d.AddFont(f.bold), d.AddFont(f.mono), d.AddFont(f.monoBold)
 	at := func(f *pdf.Font, size pdf.Length, c pdf.Color, oblique bool) pdf.TextStyle {
 		return pdf.TextStyle{Font: f, Size: size, Color: c, Oblique: oblique}
 	}
 	return scheduleStyles{
-		name:  at(words, pdfTableSize, pdfInk, false),
-		head:  at(bold, pdfTableSize, pdfInk, false),
-		title: at(bold, pdfTitleSize, pdfInk, false),
-		time:  at(mono, pdfTableSize, pdfInk, false),
-		total: at(monoBold, pdfTableSize, pdfInk, false),
-		label: at(words, pdfTableSize, pdfLabelTone, true),
-		none:  at(words, pdfTableSize, pdfNoneTone, true),
+		name:  at(fs.Words, pdfTableSize, pdfInk, false),
+		head:  at(fs.Bold, pdfTableSize, pdfInk, false),
+		title: at(fs.Bold, pdfTitleSize, pdfInk, false),
+		time:  at(fs.Mono, pdfTableSize, pdfInk, false),
+		total: at(fs.MonoBold, pdfTableSize, pdfInk, false),
+		label: at(fs.Words, pdfTableSize, pdfLabelTone, true),
+		none:  at(fs.Words, pdfTableSize, pdfNoneTone, true),
 	}, nil
 }
 
@@ -318,22 +300,22 @@ func scheduleDayHead(d workweek.Date) string {
 
 // scheduleDay is one day cell, in the grid's priority: the unit's slices, one per line; else the person's label;
 // else "Not planned" (M17-16's word, not the source's "Day Off").
-func scheduleDay(d shifts.GridDay, st scheduleStyles, labels map[shifts.LabelKind]string) []pdfText {
+func scheduleDay(d shifts.GridDay, st scheduleStyles, labels map[shifts.LabelKind]string) []pdf.Line {
 	if len(d.Shifts) > 0 {
-		out := make([]pdfText, 0, len(d.Shifts))
+		out := make([]pdf.Line, 0, len(d.Shifts))
 		for _, s := range d.Shifts {
-			out = append(out, pdfText{s.Start.String() + " - " + s.End.String(), st.time})
+			out = append(out, pdf.Line{Text: s.Start.String() + " - " + s.End.String(), Style: st.time})
 		}
 		return out
 	}
 	if word, ok := labels[d.Label]; ok {
-		return []pdfText{{word, st.label}}
+		return []pdf.Line{{Text: word, Style: st.label}}
 	}
-	return []pdfText{{"Not planned", st.none}}
+	return []pdf.Line{{Text: "Not planned", Style: st.none}}
 }
 
 // schedulePDF draws the grid's week as the export.
-func schedulePDF(faces scheduleFaces, g shifts.Grid, v scheduleVariant) ([]byte, error) {
+func schedulePDF(faces fonts.Faces, g shifts.Grid, v scheduleVariant) ([]byte, error) {
 	totals := v.totals
 	d := pdf.New()
 	st, err := scheduleFonts(d, faces)
@@ -377,58 +359,48 @@ func schedulePDF(faces scheduleFaces, g shifts.Grid, v scheduleVariant) ([]byte,
 		widths = append(widths, totalW)
 	}
 
-	head := pdfRow{fill: true, cells: [][]pdfText{{{"Employee", st.head}}}}
+	line := func(text string, style pdf.TextStyle) []pdf.Line { return []pdf.Line{{Text: text, Style: style}} }
+	head := pdf.Row{Fill: true, Cells: [][]pdf.Line{line("Employee", st.head)}}
 	for _, day := range g.Week.Days() {
-		head.cells = append(head.cells, []pdfText{{scheduleDayHead(day), st.head}})
+		head.Cells = append(head.Cells, line(scheduleDayHead(day), st.head))
 	}
 	if totals {
-		head.cells = append(head.cells, []pdfText{{"Total Hours", st.head}})
+		head.Cells = append(head.Cells, line("Total Hours", st.head))
 	}
-	var body []pdfRow
+	var body []pdf.Row
 	for i, p := range g.People {
-		row := pdfRow{cells: [][]pdfText{{{names[i], st.name}}}}
+		row := pdf.Row{Cells: [][]pdf.Line{line(names[i], st.name)}}
 		for _, day := range p.Days {
-			row.cells = append(row.cells, scheduleDay(day, st, v.labels))
+			row.Cells = append(row.Cells, scheduleDay(day, st, v.labels))
 		}
 		if totals {
-			row.cells = append(row.cells, []pdfText{{shiftplan.FormatPDF(p.Planned), st.total}})
+			row.Cells = append(row.Cells, line(shiftplan.FormatPDF(p.Planned), st.total))
 		}
 		body = append(body, row)
 	}
 	if len(g.People) == 0 {
-		body = append(body, pdfRow{cells: [][]pdfText{{{"No employees in this unit", st.none}}}})
+		body = append(body, pdf.Row{Cells: [][]pdf.Line{line("No employees in this unit", st.none)}})
 	}
 	if totals {
-		row := pdfRow{fill: true, cells: [][]pdfText{{{"Daily Total", st.head}}}}
+		row := pdf.Row{Fill: true, Cells: [][]pdf.Line{line("Daily Total", st.head)}}
 		for _, m := range g.DayMinutes {
-			row.cells = append(row.cells, []pdfText{{shiftplan.FormatPDF(m), st.total}})
+			row.Cells = append(row.Cells, line(shiftplan.FormatPDF(m), st.total))
 		}
-		row.cells = append(row.cells, []pdfText{{shiftplan.FormatPDF(g.Footer.PlannedMinutes), st.total}})
+		row.Cells = append(row.Cells, line(shiftplan.FormatPDF(g.Footer.PlannedMinutes), st.total))
 		body = append(body, row)
 	}
-	head = fitRow(head, widths)
+	head = scheduleTable.Fit(head, widths)
 	for i := range body {
-		body[i] = fitRow(body[i], widths)
+		body[i] = scheduleTable.Fit(body[i], widths)
 	}
 
 	// The pages: the title and the header row on each; a row that does not fit starts the next page.
-	titleLines := wrapText(title, st.title, usable)
+	titleLines := pdf.Wrap(title, st.title, usable)
 	tableTop := pdfMargin + pdf.Length(len(titleLines))*(pdfTitleSize+2000) + pdf.Pt(10)
 	bottom := page.H - pdfMargin - pdf.Pt(12)
-	var chunks [][]pdfRow
-	var cur []pdfRow
-	y := tableTop + head.height
-	for _, row := range body {
-		if len(cur) > 0 && y+row.height > bottom {
-			chunks = append(chunks, cur)
-			cur, y = nil, tableTop+head.height
-		}
-		cur = append(cur, row)
-		y += row.height
-	}
-	chunks = append(chunks, cur)
+	chunks := pdf.Paginate(body, tableTop+head.Height, bottom)
 
-	x0 := (page.W - sumLengths(widths)) / 2
+	x0 := (page.W - pdf.Sum(widths)) / 2
 	for n, rows := range chunks {
 		p := d.AddPage(page)
 		for i, line := range titleLines {
@@ -436,101 +408,19 @@ func schedulePDF(faces scheduleFaces, g shifts.Grid, v scheduleVariant) ([]byte,
 			p.Text((page.W-w)/2, page.H-pdfMargin-pdfTitleSize-pdf.Length(i)*(pdfTitleSize+2000), line, st.title)
 		}
 		top := tableTop
-		drawRow(p, x0, top, head, widths)
-		top += head.height
+		scheduleTable.DrawRow(p, x0, top, head, widths)
+		top += head.Height
 		for _, row := range rows {
-			drawRow(p, x0, top, row, widths)
-			top += row.height
+			scheduleTable.DrawRow(p, x0, top, row, widths)
+			top += row.Height
 		}
 		// The rules: the table's frame and its column lines, in the palette's line colour.
-		right := x0 + sumLengths(widths)
-		p.Line(x0, page.H-tableTop, right, page.H-tableTop, pdfRule, pdfLineTone)
-		x := x0
-		for _, w := range append([]pdf.Length{0}, widths...) {
-			x += w
-			p.Line(x, page.H-tableTop, x, page.H-top, pdfRule, pdfLineTone)
-		}
+		scheduleTable.DrawGrid(p, x0, tableTop, top, widths)
+		right := x0 + pdf.Sum(widths)
 		if len(chunks) > 1 {
 			label := fmt.Sprintf("Page %d of %d", n+1, len(chunks))
 			p.Text(right-st.name.Font.Width(label, pdfTableSize), pdfMargin, label, st.name)
 		}
 	}
 	return d.Bytes()
-}
-
-// fitRow wraps every cell's lines to its column and sets the row's height from its tallest cell.
-func fitRow(row pdfRow, widths []pdf.Length) pdfRow {
-	lines := 1
-	for i, cell := range row.cells {
-		var fitted []pdfText
-		for _, t := range cell {
-			for _, l := range wrapText(t.text, t.style, widths[i]-2*pdfPadX) {
-				fitted = append(fitted, pdfText{l, t.style})
-			}
-		}
-		row.cells[i] = fitted
-		lines = max(lines, len(fitted))
-	}
-	row.height = 2*pdfPadY + pdf.Length(lines)*pdfLineStep
-	return row
-}
-
-// drawRow draws a row whose top is top (measured from the page's top edge), its fill and its lower rule.
-func drawRow(p *pdf.Page, x0, top pdf.Length, row pdfRow, widths []pdf.Length) {
-	h := p.Size().H
-	if row.fill {
-		p.Rect(x0, h-top-row.height, sumLengths(widths), row.height, pdfPorcelain)
-	}
-	x := x0
-	for i, cell := range row.cells {
-		for k, t := range cell {
-			p.Text(x+pdfPadX, h-(top+pdfPadY+pdf.Length(k)*pdfLineStep+pdfBaseline), t.text, t.style)
-		}
-		x += widths[i]
-	}
-	p.Line(x0, h-top-row.height, x0+sumLengths(widths), h-top-row.height, pdfRule, pdfLineTone)
-}
-
-// wrapText breaks s into lines no wider than w, at spaces; a word wider than w alone is broken between characters.
-func wrapText(s string, st pdf.TextStyle, w pdf.Length) []string {
-	fits := func(t string) bool { return st.Font.Width(t, st.Size) <= w }
-	var out []string
-	line := ""
-	for _, word := range strings.Fields(s) {
-		if line != "" && fits(line+" "+word) {
-			line += " " + word
-			continue
-		}
-		if line != "" {
-			out = append(out, line)
-			line = ""
-		}
-		for !fits(word) {
-			cut := 0
-			for i := range word {
-				if i > 0 && !fits(word[:i]) {
-					break
-				}
-				cut = i
-			}
-			if cut == 0 {
-				_, cut = utf8.DecodeRuneInString(word)
-			}
-			out = append(out, word[:cut])
-			word = word[cut:]
-		}
-		line = word
-	}
-	if line != "" {
-		out = append(out, line)
-	}
-	return out
-}
-
-func sumLengths(ls []pdf.Length) pdf.Length {
-	var s pdf.Length
-	for _, l := range ls {
-		s += l
-	}
-	return s
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/atknatk/tappa/internal/brand"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/internal/pdf/fonts"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
 
@@ -326,7 +327,7 @@ type AdminAuth struct {
 	divisor panelDivisor
 	// pdfFaces are the schedule export's four typefaces (M17-18, shiftspdf.go), parsed once here and shared read-only
 	// by every export.
-	pdfFaces scheduleFaces
+	pdfFaces fonts.Faces
 	// columns is the members' column preferences (M17-10, M17-16's column menu). Given by the PanelColumns option;
 	// nil: the menu draws its defaults and a press writes nothing.
 	columns panelColumns
