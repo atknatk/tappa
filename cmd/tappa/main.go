@@ -166,6 +166,8 @@ func run() error {
 	config.AnnounceBusinessDay(slog.Default(), cfg.BusinessDayFrom, time.Now())
 	// The panel identity flag's state (ADR 0031 §8), the same way: a line in both states.
 	config.AnnounceAdminIdentity(slog.Default(), cfg.AdminIdentity)
+	// The parity switch's size (FD-1, M17-37): the count only, never the ids.
+	config.AnnounceParity(slog.Default(), cfg.Parity)
 
 	// 🔴 A DELIVERY MODE THE CONFIGURATION ACCEPTS AND THIS BUILD DOES NOT IMPLEMENT
 	// STOPS THE BOOT HERE, before the database is dialled (M10 EM-3). Since M10 EM-7B

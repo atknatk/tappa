@@ -7111,6 +7111,8 @@ bağlantıyı yazmaz.
 - [ ] Gölge ölçümün sayıları okundu; duyuru ve iki dilli rehber notu onaylı ve **en az bir bordro dönemi önce** yayında.
 - [ ] İşletmenin id'si listeye eklendi. Bu bir config değişikliğidir, yani bir deploy; `main`'e birleştirme kullanıcının kararıdır
       (CLAUDE.md §10).
+- [ ] Rollout'tan sonra pod'un açılış satırındaki `"parity_tenants"` sayısı listedeki işletme sayısıdır (`config.AnnounceParity`;
+      boş listede `0` ve *"OFF"*; id'ler satırda yoktur — `TestAnnounceParity_TheCountIsOnTheStartUpLineAndTheIdsAreNot`).
 - [ ] Rollout'tan sonra o işletmenin panelinde Work Hours sekmesi görünür; listede olmayan bir işletmede Work Hours rotaları 404'tür.
 
 **Geri dönüş — zorunlu sıra (ADR 0053 §2.6).** Listeden çıkan işletme zincir okumasına döner. Ama anahtar kapanınca kilit
@@ -7118,22 +7120,25 @@ bağlantıyı yazmaz.
 sürdürür: o haftaların bekleyen `flag`'ine karar, talep, izin ve manuel giriş bir daha yazılamaz. Bu yüzden sıra şudur:
 - [ ] Anahtar **hâlâ açıkken** merkez işletmenin bütün kilitli haftalarını açar (sıradan `unlock` olayları; `audit_log`'da
       `week.unlocked`).
-- [ ] Ölçüm sorgusu **0** okur. Salt okumadır; `tappa_owner` RLS'i atladığı için işletme açık `tenant_id` süzgeciyle adlandırılır.
+- [ ] Ölçüm sorgusu **0** okur. Salt okumadır ve salt okuma işleminde koşar (`BEGIN READ ONLY`: yapıştırılan bir yazma reddedilir);
+      `tappa_owner` RLS'i atladığı için işletme açık `tenant_id` süzgeciyle adlandırılır.
       İşletmenin id'si koşu anında `-v` ile verilir, repoya ve bu dosyaya yazılmaz:
       `psql -X -v ON_ERROR_STOP=1 -v tenant_id=<işletmenin id'si> -U tappa_owner -d tappa -At` ve şu ifade —
 
 ```sql
+BEGIN READ ONLY;
 SELECT count(*) AS locked_unit_weeks
   FROM (SELECT DISTINCT ON (l.location_id, l.department_id, l.week_start) l.action
           FROM work_week_locks l
          WHERE l.tenant_id = :'tenant_id'
          ORDER BY l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC) AS newest
  WHERE newest.action = 'lock';
+ROLLBACK;
 ```
 
       Birim-haftanın durumu en yeni olayıdır (00161: `created_at DESC, id DESC`; açma hiçbir şey silmez). Sayı, en yeni olayı
       `lock` olan birim-haftalardır.
-- [ ] Ancak ondan sonra env listesi değişir (deploy).
+- [ ] Ancak ondan sonra env listesi değişir (deploy); rollout'tan sonra açılış satırının `"parity_tenants"` sayısı bir eksilmiştir.
 
 **Kurtarma** (sıra atlandıysa): işletme listeye yeniden eklenir → haftalar açılır → sorgu 0 okur → işletme yeniden çıkarılır. Test
 bu sırayı da koşar.

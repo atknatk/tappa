@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 
@@ -32,8 +33,22 @@ func (s ParitySwitch) On(tenantID uuid.UUID) bool {
 	return ok
 }
 
-// Len is how many businesses the switch is on for -- the start-up line's count; the ids are never logged.
+// Len is how many businesses the switch is on for -- the start-up line's count (AnnounceParity); the ids are never
+// logged.
 func (s ParitySwitch) Len() int { return len(s.on) }
+
+// AnnounceParity writes the parity switch's size at start-up, a line in both states (AnnounceBusinessDay's rule: "off"
+// is read, not inferred from silence). After a rollout of TAPPA_PARITY_TENANTS the count is the one check that the pod
+// read the list (deploy/README.md, M17-37); the ids are never on the line -- a business's id is a customer's trace (FD-1).
+func AnnounceParity(log *slog.Logger, s ParitySwitch) {
+	if s.Len() == 0 {
+		log.Info("parity switch is OFF: no business reads the punch pairing", "variable", EnvParityTenants,
+			"parity_tenants", 0)
+		return
+	}
+	log.Info("parity switch is ON for the listed businesses; their ids are not logged", "variable", EnvParityTenants,
+		"parity_tenants", s.Len())
+}
 
 // ParseParityTenants reads TAPPA_PARITY_TENANTS: empty (or blanks) is "on for nobody" and not an error; otherwise a
 // comma-separated list, each entry trimmed and then a canonical lower-case UUID (36 characters, hyphens in place).
