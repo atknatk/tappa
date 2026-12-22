@@ -1665,6 +1665,7 @@ değişmedi (birleşme tabanından bu yana yalnız eklemeler).
    `readFacts`'i; merkezin tip başına bekleyen sayısı `settings.go`'nun `pendingByType`'ı, yalnız merkez, `ActLeaveSettings`), tek kaydı
    okuyan ilkel `getRecord` (her çağıranı taranır), çağıranın kapıladığı üç okuyucu (`decideOne`: `Decide` önce her id'yi `lookup`'tan
    geçirir; `UnitLabels`: shifts'in toplu okuması yalnız `FullView`'un tuttuğu kişileri verir, `internal/domain/shifts/bulk.go`;
+   `heldDays`'in hedef hafta okuması (`bulk.go:677`) kişileri süzmez ve yalnız planlı biti okur — M17-15'in 17 (a) maddesinin adlandırılmış bedeli;
    `endedBySlices`: plan kolunun kendi birimi) ve kartın kendi kapısı (`AnnualCard`: kişinin profil şubesi üzerinden `ActLeaveRead`,
    M17-25)); izin alanının üç denetim yazarı kapalı listededir, her biri kapalı ayrıntı tipini `Detail: d` olarak yazar
    (`TestLeaveTrail_EveryWriterHasAClosedDetail`; hak satırları `TestEntitlementDetail_CarriesNoTypeAndNoReason`); tap yolu, `/v1`, akış,

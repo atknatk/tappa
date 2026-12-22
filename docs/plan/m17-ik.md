@@ -4048,7 +4048,8 @@ yeniden girmekle anlamca aynı olmalıdır (HR-REF §2.10, §2.12/6).
 >     kaynakta boş günlerde hedefteki satırlar ve etiketler **kalır**. Overwrite *"hedefi kaynağa eşitle"* değildir; kaynağın
 >     yazdıklarında hedefin eskisini değiştirir. (c) Madde 8'in bedeli ADR 0052'nin M17-15 notunda da adlandırıldı.
 > 18. **`UnitLabels` kendi kapsamını taşımaz.** Birimin verilen kişilerinin canlı etiketlerini okur; süzgeç çağıranındır (kopya ve
->     şablon kaydı onu yalnız `FullView`'un tam görünüm dediği kişilerle çağırır). **M17-18 onu yeniden kullanmaz** — mobil/özet
+>     şablon kaydı onu yalnız `FullView`'un tam görünüm dediği kişilerle çağırır; hedef haftanın `heldDays` okuması herkesi verir ve
+>     yalnız tipsiz planlı biti okur — madde 17 (a)). **M17-18 onu yeniden kullanmaz** — mobil/özet
 >     görünüm kendi görünüm sorusunu sormalıdır; aksi halde kapak kişisinin tipi sızar.
 > 19. **Devir (M17-15 → M17-19), adıyla.** Madde 12 (kopya süresinin seed üstünde ölçülüp kesin rakamın kartın altına yazılması) ve
 >     madde 13 (demo seed'in kopyalama ucunu sahip olarak çağırması). M17-19 kartının devir bloğuna yazıldı.
@@ -6389,6 +6390,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    `readFacts`'i; merkezin tip başına bekleyen sayısı `settings.go`'nun `pendingByType`'ı, yalnız merkez, `ActLeaveSettings`), tek kaydı
 >    okuyan ilkel `getRecord` (her çağıranı taranır), çağıranın kapıladığı üç okuyucu (`decideOne`: `Decide` önce her id'yi `lookup`'tan
 >    geçirir; `UnitLabels`: shifts'in toplu okuması yalnız `FullView`'un tuttuğu kişileri verir, `internal/domain/shifts/bulk.go`;
+>    `heldDays`'in hedef hafta okuması (`bulk.go:677`) kişileri süzmez ve yalnız planlı biti okur — M17-15'in 17 (a) maddesinin adlandırılmış bedeli;
 >    `endedBySlices`: plan kolunun kendi birimi) ve kartın kendi kapısı (`AnnualCard`: kişinin profil şubesi üzerinden `ActLeaveRead`,
 >    M17-25). Bir kaydın Pazartesi'lerini yalnız `view.go` ve `labels.go`'nun
 >    `viewShows`'u yürür. Pozitif kontroller: görünümsüz bir izin okuyucusu, **görünümü başka bir işlevde soran dosyaya** konmuş görünümsüz
