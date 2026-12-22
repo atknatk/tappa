@@ -58,7 +58,7 @@ type PresenceGap struct {
 //
 // The candidates for "inside" are the people the parity read sees in the window: a check-in inside the horizon is a
 // countable record of the window, so nobody inside is missed. It reads and writes nothing else; nothing calls it on
-// a request (TestPresenceGap_MeasuredOnTheFixture logs it, M17-37 reads the number from CI).
+// a request. Its one caller is MeasurePresenceGap.
 func presenceGapAt(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, zone *time.Location, now time.Time) (PresenceGap, error) {
 	if zone == nil {
 		zone = time.UTC
@@ -107,4 +107,59 @@ func uniqueIDs(ids []uuid.UUID) map[uuid.UUID]bool {
 		out[id] = true
 	}
 	return out
+}
+
+// MaxPresenceGapHours bounds MeasurePresenceGap's window: eight weeks of hourly instants, the shadow measurement's
+// window (M17-02's sixth measurement, M17-37).
+const MaxPresenceGapHours = 8 * 7 * 24
+
+// PresenceGapTally is presenceGapAt at hourly instants (M17-32 B6, M17-37): how many instants were measured, the
+// counts summed over them, and the instant with the largest gap (InsideOnly + ParityOnly; the earliest on a tie).
+type PresenceGapTally struct {
+	Instants   int
+	Sum, Worst PresenceGap
+}
+
+// MeasurePresenceGap runs presenceGapAt in tx at `hours` hourly instants, the last one at end: the measurement
+// TestPresenceGap_MeasuredOnTheFixture logs and cmd/presencegap prints. It reads only; the caller's transaction
+// carries the tenant context, and the command makes it READ ONLY. An instant whose only-count exceeds its own set
+// is an error, not a number: the two counts are then not the two sets' difference.
+//
+// IT IS NEVER CALLED ON A REQUEST (ADR 0052, M17-32's note): TestPresenceGap_CalledOnlyByTheMeasurement scans the
+// product sources for any other caller.
+func MeasurePresenceGap(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, zone *time.Location, end time.Time, hours int) (PresenceGapTally, error) {
+	if hours < 1 || hours > MaxPresenceGapHours {
+		return PresenceGapTally{}, fmt.Errorf("presence gap: %d hourly instants; want 1..%d", hours, MaxPresenceGapHours)
+	}
+	var t PresenceGapTally
+	for h := hours - 1; h >= 0; h-- {
+		now := end.Add(-time.Duration(h) * time.Hour)
+		gap, err := presenceGapAt(ctx, tx, tenantID, zone, now)
+		if err != nil {
+			return PresenceGapTally{}, err
+		}
+		if gap.InsideOnly > gap.Inside || gap.ParityOnly > gap.ParityOpen {
+			return PresenceGapTally{}, fmt.Errorf("presence gap: instant %d of %d: %+v; an only-count is larger than its set", hours-h, hours, gap)
+		}
+		t.Instants++
+		t.Sum.Inside, t.Sum.ParityOpen = t.Sum.Inside+gap.Inside, t.Sum.ParityOpen+gap.ParityOpen
+		t.Sum.InsideOnly, t.Sum.ParityOnly = t.Sum.InsideOnly+gap.InsideOnly, t.Sum.ParityOnly+gap.ParityOnly
+		t.Sum.Truncated = t.Sum.Truncated || gap.Truncated
+		if gap.InsideOnly+gap.ParityOnly > t.Worst.InsideOnly+t.Worst.ParityOnly {
+			t.Worst = gap
+		}
+	}
+	return t, nil
+}
+
+// String is the tally as the test logs it and the command prints it: counts only -- no business, person, id or
+// time (M17-02's method: only numbers leave the production boundary).
+func (t PresenceGapTally) String() string {
+	return fmt.Sprintf("%d hourly instants: %s; worst instant: %s", t.Instants, t.Sum, t.Worst)
+}
+
+// String is one gap's counts.
+func (g PresenceGap) String() string {
+	return fmt.Sprintf("inside %d, parity open %d, inside only %d, parity only %d, truncated %v",
+		g.Inside, g.ParityOpen, g.InsideOnly, g.ParityOnly, g.Truncated)
 }

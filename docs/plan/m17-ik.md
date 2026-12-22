@@ -8636,12 +8636,25 @@ satırları hedefli koşuyla okundu; büyük testler yine CI'da bir kez koşar.
 1. **Gölge ölçüm, işletme başına, üretim sınırının içinde.** M17-02'nin 6. ölçümü (ertelendi, kullanıcı kararı 2026-12-10) burada koşar,
    aynı yöntemle: son 8 haftada her işletmenin kaç kişi-gününde zincir ile parity farklı dakika verir; dağılım 0 / ≤15 / ≤60 / >60 dk.
    Ek iki sayı: varlık ↔ parity farkı (M17-32 seçim 9) ve parity'de `parity_mismatch` / `employee_direction` uyarılı gün sayısı.
-   - Varlık ↔ parity farkının ilk sayısı **CI'dan gelmez** (ölçüldü, CI 50998035488, `b756eecf`): seed hiç kayıt yazmaz
-     (`test/fixtures/seed.sql`'de `INSERT INTO transactions` yok, `scripts/seed.sh` de yazmaz; `make seed-timesheets` CI'da koşmaz ve kendi
-     işletmesini doldurur), CI'daki Kebab Factory satırları paket sırasına bağlı başka testlerin satırlarıdır. `TestPresenceGap_MeasuredOnTheFixture`
-     (`internal/domain/ledger`) bu yüzden kayıt yoksa atlar, varsa 24 saatlik anda `presenceGapAt`'i koşup `t.Logf` ile basar. İlk sayı
-     Kebab Factory'nin geçmişini taşıyan bir **geliştirici veritabanında** bu testin tek başına koşusundan okunur ve tarihli tabloya yazılır
-     (kullanıcı adımı); üretimin sayısı gölge ölçümdür.
+   - Varlık ↔ parity farkının sayısı **CI'dan gelmez** (ölçüldü, CI 50998035488, `b756eecf`; 2026-12-22'de atılabilir bir veritabanında da
+     0 satır, test atladı): seed hiç kayıt yazmaz (`test/fixtures/seed.sql`'de `INSERT INTO transactions` yok, `scripts/seed.sh` de yazmaz;
+     `make seed-timesheets` CI'da koşmaz ve kendi işletmesini doldurur), CI'daki Kebab Factory satırları paket sırasına bağlı başka
+     testlerin satırlarıdır. `TestPresenceGap_MeasuredOnTheFixture` (`internal/domain/ledger`) bu yüzden kayıt yoksa atlar, varsa 24
+     saatlik anda `ledger.MeasurePresenceGap`'i koşup `t.Logf` ile basar; Kebab Factory'nin geçmişini taşıyan bir geliştirici
+     veritabanında tek başına koşusu yerel bir okumadır. **Sayının kaynağı ölçüm komutudur:** `cmd/presencegap` aynı fonksiyonu işletme
+     başına READ ONLY bir işlemde saatlik anlarda koşar ve yalnız sayı basar; üretimdeki koşusu gölge ölçümün parçasıdır ve kullanıcı/ops
+     adımıdır (`deploy/README.md` → *"M17-37 — varlık ↔ parity farkı ölçümü"*). SQL karşılığı yoktur: parity tarafı motorun cevabıdır.
+   - **Şekil denetimi (seed, sayı değil):** atılabilir veritabanında `make seed` + `make simulate-day` sonrası Kebab Factory, 24 saatlik an:
+     içeride 15, parity açık 7, yalnız içeride 15, yalnız parity 7, kesilme yok; en kötü an içeride 1 / parity açık 7. İki küme hiçbir
+     anda örtüşmedi ve ikisi de açıklandı:
+     - **Yalnız parity 7 simülasyonun artefaktıdır:** `simulate-day` yedi kişinin girişini ve çıkışını bir dakika arayla yazar; parity'nin
+       5 dk tekrar süzgeci (`parity.RepeatWindow`) çıkışı düşürür ve girişi açık tutar. Üretimde 5 dk içinde giriş-çıkış aynı farkı verir,
+       ama seed'deki büyüklük bir şey söylemez.
+     - **Yalnız içeride 15 yapısaldır:** zincirin sorgusu verdict'e nötrdür, parity'nin açık çiftleri yalnız sayılan punch'lardan çıkar;
+       iki `flag` giriş (biri manuel, biri gece vardiyası) 7 + 8 anda zincirde içeride, parity'de açık değildir.
+     Planlar (auto_explain, generic plan, 24 an): `ListCountablePunches` 24 çağrı / 10,8 ms / üst maliyet ≤ 38,97 / ≤ 133 buffer ·
+     `ListBusinessDayRows` 240 / 20,1 ms / ≤ 65,53 / ≤ 11 · `GetLastOpenTransaction` 177 / 5,1 ms / ≤ 45,50 / ≤ 14. Seed 22 satırdır;
+     ölçek maliyeti değildir.
    - **`EXPLAIN` yeniden ölçümü** (M17-32 tuzağı, adlandırılmış bedel): M17-32 yerelde veritabanı koşmadı; `ListCountablePunches`'ın
      ve iptal anti-join'i eklenmiş `ListWorkedShiftEvents`'in planı (çıplak parametre, API-8 yöntemi) seed'de bu kartta okunur ve
      sorguların başlığına yazılır.
@@ -8694,7 +8707,7 @@ dönüş, §3.3 bedeller). Durum sütunu bu listenin yazıldığı günündür; 
 |---|---|---|---|---|
 | 1 | **Anahtar kapalı, liste boş** | Üretimin `TAPPA_PARITY_TENANTS`'ı boş (hiçbir manifestte yok; değer repoda yok — `TestParityKey_TheValueIsNotInTheRepository`). Anahtarı yalnız kapalı liste sorar (`TestParityKey_OnlyTheClosedListAsks`, `TestParitySwitch_EveryAskerIsOnTheClosedList`; `internal/domain/ledger/parityaskers_test.go` — `parityAskers` M17-32'de boş, `claimParityAskers` M17-33'te talebin iki sorusu, Work Hours okuyucuları M17-34 ile girer). Kapı 2–9, 12 ve 13 kapanana dek liste boş kalır. | koordinatör (tarama CI'da) | açık — liste boş, beklenen durum |
 | 2 | **M17-28 birleşmeden hiçbir işletme açılmaz** | Parity yolunun kesimi tarihli çözücüden (M17-28'in `readCutoffs` devri — M17-28 kartı *"M17-32'den devir"*): `ledger.readCutoffs` `dayread`'e taşınmış, `cutoffOf` gün başına; `main`'e birleşme kullanıcının deploy kararıdır. | yapıcı (taşıma) · kullanıcı (birleşme) | **kod yarısı kapandı** — `ledger.readCutoffs` `ParityCutoffs`'u (kişi başına `dayread.Read`, gün başına `facts.CutoffOf()`) çağırır; M17-34 paylaşılan dalda (`bae589b1`). `main`'e birleşme kullanıcının deploy kararıdır (açık) |
-| 3 | **Varlık ↔ parity farkının sayısı** | `TestPresenceGap_MeasuredOnTheFixture`'ın geliştirici veritabanında koşusu (yukarıdaki madde: CI'da seed kaydı yok, test atlar) ve üretimin gölge ölçümü (madde 1); ikisi tarihli tabloda. | kullanıcı (koşu) · yapıcı (tablo) | açık — sayı yok |
+| 3 | **Varlık ↔ parity farkının sayısı** | Üretimin sayısı `cmd/presencegap`'in gölge ölçüm Job'undan (madde 1; `deploy/README.md` → *"M17-37 — varlık ↔ parity farkı ölçümü"*); CI'da seed kaydı yok, test atlar (yukarıdaki madde); seed'in şekil denetimi yazıldı (sayı değil). Sayı tarihli tabloda. | kullanıcı/ops (Job) · yapıcı (tablo) | açık — komut hazır, üretim sayısı yok |
 | 4 | **`EXPLAIN` yeniden ölçümü** | `ListCountablePunches` ve iptal anti-join'li `ListWorkedShiftEvents`'in planı seed'de, çıplak parametreyle (API-8 yöntemi), sorguların başlığında. Not: anti-join zincir aramalarının planını değiştirdi; `TestChainLookups_ReadTheirPartialIndexes` ve `TestChainGuarded_ReadsTheVoidAntiJoinsPlans` (`b756eecf`) kısmi indekslerin hâlâ okunduğunu CI'da ölçer. | yapıcı | **ölçüldü** (2026-12-22, `8b44d456`): iki sorgunun genel planı çıplak parametreyle, başlıklarında tarihli; ölçüm M17-33'ün geçici test veritabanında, **seed'de değil** (seed günü orada simüle edilemedi — `TestSeedDB_ADayAtKFStJulians` paylaşılan başta da aynı 500'ü verdi, ortamın). Seed'de yeniden okuma geliştirici veritabanında kullanıcı adımı olarak kalır |
 | 5 | **Manifest bağlantısı** | `TAPPA_PARITY_TENANTS` bir k8s Secret'tan (ya da GitHub `production` ortamından) deployment env'ine bağlı; bağlantı ve ilk değer tek, kullanıcı onaylı değişiklik; değer repoya girmez. | kullanıcı (onay) · yapıcı (manifest) | açık — `deploy/k8s`'e dokunulmadı |
 | 6 | **Q64 kullanıcı onayı** | Talep kartının parity koşulu: (a) paylaşılan dalda uygulandı (M17-33), **üretime kullanıcı onaylamadan çıkmaz**; onay `open-questions.md`'de tarihli. Çalışanın sonuç ekranını değiştirdiği için CLAUDE.md §9 gereği sorulur. | kullanıcı | **kapandı** — cevaplandı (kullanıcı, 2026-12-22) — (a); üretim teyidi alındı, özellik üretimde kapalı kalır (kapı 10) |

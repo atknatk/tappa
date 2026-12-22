@@ -565,16 +565,19 @@ func TestCountMaskedOpenCheckIns_AVoidedRecordIsInNeitherCount(t *testing.T) {
 	}
 }
 
-// TestPresenceGap_MeasuredOnTheFixture is M17-32 B6's measurement: presenceGapAt over the seed fixture's Kebab
+// TestPresenceGap_MeasuredOnTheFixture is M17-32 B6's measurement: MeasurePresenceGap over the seed fixture's Kebab
 // Factory (test/fixtures/seed.sql, which CI loads after migrating), at every hour of the last day of its records.
 // The numbers are logged, not asserted -- the gap is a question M17-37 carries. What is asserted is that, when it
-// runs, every instant was computed and the counts are consistent (each side's only-count is at most its set).
+// runs, every instant was computed and the counts are consistent (each side's only-count is at most its set;
+// MeasurePresenceGap refuses an instant where it is not).
 //
 // IT SKIPS IN CI, AND THAT IS MEASURED, NOT A WAIVER (run 50998035488 on 1119ce84): the seed writes no record
 // (test/fixtures/seed.sql has no INSERT INTO transactions, scripts/seed.sh none either), and make seed-timesheets,
 // which CI does not run, fills its own business, not Kebab Factory. What Kebab Factory holds in CI is other
-// packages' run-stamped rows, there or not by package order -- no fixture to measure. The number M17-37 reads comes
-// from a database that holds Kebab Factory's history: a developer's dev database, this test run alone against it.
+// packages' run-stamped rows, there or not by package order -- no fixture to measure. It runs on a database that
+// holds Kebab Factory's history (a developer's dev database; or a throwaway one after make seed and make
+// simulate-day, a shape check only: that day's taps are a minute apart, so the 5-minute repeat filter holds each
+// check-in open -- M17-37's card). Production's number comes from cmd/presencegap, the same function.
 func TestPresenceGap_MeasuredOnTheFixture(t *testing.T) {
 	w := cpNewWorld(t)
 	kf := uuid.MustParse("10000000-0000-4000-8000-000000000001")
@@ -594,34 +597,19 @@ func TestPresenceGap_MeasuredOnTheFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sum PresenceGap
-	instants, worst := 0, PresenceGap{}
-	for h := 23; h >= 0; h-- {
-		now := latest.Add(time.Minute - time.Duration(h)*time.Hour)
-		var gap PresenceGap
-		if err := w.data.WithTenant(w.ctx, kf, func(ctx context.Context, tx pgx.Tx) error {
-			var err error
-			gap, err = presenceGapAt(ctx, tx, kf, zone, now)
-			return err
-		}); err != nil {
-			t.Fatalf("presenceGapAt %v: %v", now, err)
-		}
-		if gap.InsideOnly > gap.Inside || gap.ParityOnly > gap.ParityOpen {
-			t.Errorf("%v: %+v; an only-count is larger than its set", now, gap)
-		}
-		instants++
-		sum.Inside, sum.ParityOpen = sum.Inside+gap.Inside, sum.ParityOpen+gap.ParityOpen
-		sum.InsideOnly, sum.ParityOnly = sum.InsideOnly+gap.InsideOnly, sum.ParityOnly+gap.ParityOnly
-		sum.Truncated = sum.Truncated || gap.Truncated
-		if gap.InsideOnly+gap.ParityOnly > worst.InsideOnly+worst.ParityOnly {
-			worst = gap
-		}
+	end := latest.Add(time.Minute)
+	var tally PresenceGapTally
+	if err := w.data.WithTenant(w.ctx, kf, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		tally, err = MeasurePresenceGap(ctx, tx, kf, zone, end, 24)
+		return err
+	}); err != nil {
+		t.Fatalf("MeasurePresenceGap up to %v: %v", end, err)
 	}
-	if instants != 24 {
-		t.Fatalf("measured %d instants, want 24", instants)
+	if tally.Instants != 24 {
+		t.Fatalf("measured %d instants, want 24", tally.Instants)
 	}
-	t.Logf("M17-32 B6 presence gap, seed Kebab Factory, 24 hourly instants up to %v: inside %d, parity open %d, inside only %d, parity only %d, truncated %v; worst instant %+v",
-		latest.Add(time.Minute), sum.Inside, sum.ParityOpen, sum.InsideOnly, sum.ParityOnly, sum.Truncated, worst)
+	t.Logf("M17-32 B6 presence gap, seed Kebab Factory, up to %v: %v", end, tally)
 }
 
 // throughTheOnePath is one person's parity.Result as every reader of the single path computes it: the countable
