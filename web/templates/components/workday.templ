@@ -52,7 +52,8 @@ templ WorkDay(v WorkDayView) {
 					<section class="wh-ring wh-day-review" aria-labelledby="work-day-review" data-work-day-review>
 						<h3 id="work-day-review" class="lbl">{ v.Review.Count }</h3>
 						<p class="text-sm text-ink">The hours never change on their own: if a punch below is wrong, correct it here.</p>
-						<p class="text-sm text-ink">Punches pair in the order they happened; each one stands in the column of the direction it was recorded with.
+						<p class="text-sm text-ink">
+							Punches pair in the order they happened; each one stands in the column of the direction it was recorded with.
 							if v.Review.EveryVenue {
 								Every venue's punches of the day are listed.
 							} else if v.Review.YourVenues {

@@ -27,6 +27,8 @@ type personDayWorld struct {
 	day   *fakeWorkDay
 	void  *fakeVoidable
 	leave *fakeWorkDayLeave
+	// manual is M17-30's dialog fake; only newPersonDayWorldWriting wires it.
+	manual *fakeWorkDayManual
 }
 
 func newPersonDayWorld(t *testing.T, role string, scope permission.Scope, d workhours.Day) *personDayWorld {
@@ -329,19 +331,21 @@ func TestWorkDay_TheAddIsTheDialogOutsideThePersonMode(t *testing.T) {
 // newPersonDayWorldWriting is the person mode's rig with M17-30's dialog and decision wired.
 func newPersonDayWorldWriting(t *testing.T, role string, scope permission.Scope, d workhours.Day) *personDayWorld {
 	t.Helper()
-	pd := &personDayWorld{day: &fakeWorkDay{day: d}, void: &fakeVoidable{answer: everyVoidable}, leave: &fakeWorkDayLeave{}}
+	pd := &personDayWorld{day: &fakeWorkDay{day: d}, void: &fakeVoidable{answer: everyVoidable}, leave: &fakeWorkDayLeave{},
+		manual: newFakeWorkDayManual()}
 	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
 		On: func(uuid.UUID) bool { return true }, Person: &fakeWorkHoursPerson{days: whPersonDays()},
 		Day: pd.day, Leave: pd.leave, Voidable: pd.void, UnknownPerson: wdUnknown,
-		Manual: newFakeWorkDayManual(), Reviews: &fakeWorkDayReviews{}}
+		Manual: pd.manual, Reviews: &fakeWorkDayReviews{}}
 	pd.cardWorld = newCardWorldWith(t, role, scope, nil, WorkHours(deps), PunchVoids(&fakeVoid{}))
 	return pd
 }
 
 // TestWorkDayPerson_TheWritesAnswerTheCardsOne404 (security lens LOW, f00e4e78): past the card's gate, M17-30's
 // dialog and decision answer a person-mode refusal with the card's 404 -- the bytes an unknown or out-of-view person
-// gets -- never the unit's: the dialog (no venue is offered in the person mode) and a decision on a record the modal
-// does not list as pending.
+// gets -- never the unit's: the dialog's GET and a readable POST naming a real venue (no venue is offered in the
+// person mode, M17-36 choice 12: the card adds nothing, so the POST writes no record) and a decision on a record the
+// modal does not list as pending.
 func TestWorkDayPerson_TheWritesAnswerTheCardsOne404(t *testing.T) {
 	d := wdDay()
 	d.Mode, d.Locked = workhours.DayPerson, false
@@ -355,10 +359,17 @@ func TestWorkDayPerson_TheWritesAnswerTheCardsOne404(t *testing.T) {
 	form := url.Values{"employee": {cardPersonHome.String()}, "day": {pdDay.String()}, "mode": {"person"},
 		"id": {uuid.MustParse("00000000-0000-4000-8000-0000000009aa").String()}, "outcome": {"approved"}}
 	decide := w.b.do(http.MethodPost, workDayDecideHref, form)
-	for name, res := range map[string]*httptest.ResponseRecorder{"the dialog": dialog, "an unlisted record's decision": decide} {
+	add := url.Values{"employee": {cardPersonHome.String()}, "day": {pdDay.String()}, "mode": {"person"},
+		"type": {"in"}, "time": {"10:00"}, "location": {gridVenue.String()}}
+	post := w.b.do(http.MethodPost, workDayManualHref, add)
+	for name, res := range map[string]*httptest.ResponseRecorder{"the dialog": dialog, "the dialog's post": post,
+		"an unlisted record's decision": decide} {
 		if res.Code != http.StatusNotFound || !strings.Contains(res.Body.String(), problemCardUnknown.Title) ||
 			strings.Contains(res.Body.String(), problemWorkHoursUnit.Title) {
 			t.Errorf("%s: %d, want the card's 404 (%q)", name, res.Code, problemCardUnknown.Title)
 		}
+	}
+	if n := w.manual.recorded(); n != 0 {
+		t.Errorf("the person mode's post wrote %d manual records, want none", n)
 	}
 }
