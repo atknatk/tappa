@@ -11487,7 +11487,9 @@ imaj kurulur, iş bitince ikisi de silinir.
    `kubectl -n tappa logs job/presencegap-m1737`. İşletme başına bir satır:
    `business 1 of 2: 1344 hourly instants: inside …, parity open …, inside only …, parity only …, truncated …; worst instant: …`.
    Toplamlar anların toplamıdır (bir kişi birçok anda sayılır). `truncated true` → parity okuması `ReportEventCap`'e çarptı,
-   `parity open` bir alt sınırdır. Ölçülemeyen işletme stderr'de sırasıyla adlanır ve çıkış kodu 1'dir; komut hiçbir argümanı geri
-   basmaz (bozuk bayrak sabit bir satır alır). Seed'de sekiz hafta ~2 sn sürdü; üretimin süresi **ölçülmedi** (her an bir parity okuması + aday başına kesim ve son açık giriş okuması).
+   `parity open` bir alt sınırdır. Ölçülemeyen işletme stderr'de sırası ve kapalı bir sınıfla adlanır
+   (`presencegap: business 2 of 3: not measured (class …)`; sınıflar `no_business`, `zone_unread`, `zone_unloadable`,
+   `read_only_refused`, `not_read_only`, `cancelled`, `measurement_failed`) ve çıkış kodu 1'dir. Hatanın kendi metni (bir sunucu
+   mesajı dahil) basılmaz; komut hiçbir argümanı geri basmaz (bozuk bayrak sabit bir satır alır). Seed'de sekiz hafta ~2 sn sürdü; üretimin süresi **ölçülmedi** (her an bir parity okuması + aday başına kesim ve son açık giriş okuması).
 5. **Temizlik.** `kubectl -n tappa delete job presencegap-m1737`; imaj etiketini Harbor arayüzünden silin (`robot$tappa-ci`'nin silme
    yetkisi yok). Sayıları tarihiyle M17-37 kartının ölçüm tablosuna yazın.
