@@ -262,6 +262,41 @@ func TestDayDB_ABranchSeesAnOtherUnitsSliceAndNothingElseOfIt(t *testing.T) {
 	if len(head.Shifts) != 1 {
 		t.Errorf("CONTROL: head office's planned day %+v, want the B slice", head.Shifts)
 	}
+
+	// Q99 (b) WITH ITS POSITIVE CONTROL (security re-audit LOW): unit mode never lists a partner punch for anyone -- it
+	// lists U's punches -- so the absence above proves nothing about the partner filter. The elsewhere box does: a person
+	// homed at A with a partner check-out that day. Head office's elsewhere list carries the partner punch (Partner, the
+	// peer venue's id; its name only through a holding membership, K-39, which this world has none of); the A branch's
+	// carries it in no field. Workhours.Day has no label or reason field, so the label scan above is the handler test's
+	// (TestWorkDay_ABranchIsDrawnTheOtherUnitsSliceAlone).
+	h := w.person(w.a)
+	w.tap(h, w.a, 2, 9, "in")
+	w.tap(h, w.a, 2, 12, "out")
+	peer2 := w.partnerPunch(h, 2, 15)
+	partnerIn := func(d workhours.Day) bool {
+		for _, r := range d.Rows {
+			for _, s := range []*workhours.DayPunch{r.In, r.Out, r.Undirected} {
+				if s != nil && (s.Partner || s.VenueID == peer2) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	headAway, err := svc.Day(w.ctx, w.dayQuery(h, 2, workhours.DayElsewhere, permission.ViewAll()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !partnerIn(headAway) {
+		t.Errorf("CONTROL: head office's elsewhere list %+v, want the partner's check-out (Partner, venue %s)", headAway.Rows, peer2)
+	}
+	branchAway, err := svc.Day(w.ctx, w.dayQuery(h, 2, workhours.DayElsewhere, permission.ViewOf(w.a)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if partnerIn(branchAway) || strings.Contains(fmt.Sprintf("%+v", branchAway), peer2.String()) {
+		t.Errorf("the branch's elsewhere answer carries the partner: %+v", branchAway)
+	}
 }
 
 // TestDayDB_AnOutOfScopeVisitorOpensWithTheUnitsPunchesAlone (N5, Kabul 1's second half): a visitor homed at B -- its
