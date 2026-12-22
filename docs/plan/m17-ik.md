@@ -8938,8 +8938,344 @@ paragrafına önerilen cümle (Q96 usulü, ayrı `docs(claude)` commit'i).
 |---|---|---|---|---|---|
 | M17-38 | Fazla mesai motoru (saf, sunucu) | haftalık bakiye (eşik, kredi tavanı, kısmi istihdam haftasında kesinti yok); aylık netleştirme; uygunluk (dönemli ödeme tipi aylık + tam zamanlı + kontrat saati > 0); istisnalar (`no_punches`, `no_fixed_hours`); bitmemiş hafta netlenmez; tatil kredisi ayarı; M17-09 notu: izin günleri haftaya ya da ayın `ReadWindow`'una açılır, takvim ayına değil (PW-07'nin penceresi takvim ayıdır; `ReadWindow` aynı istekte 35 gün verir) ve uygunluk okuması `payperiods.go`'nun gece yarısı UTC `civilDay`'ini `workweek.DateIn(…, time.UTC)` + `Resolve` ile okur; kişi kümesi için M17-40'ın notu | HR-REF §3.2.7, §4.4.1–§4.4.3, §4.7/11–12, §4.7/15 | OT-01…09, MN-01…11 | iki |
 | M17-39 | Work Hours ve Shifts'in Fixed / Overtime / Planned / Difference sütunları aynı fonksiyondan | ev satırı (çalışılan − Fixed, işaretli) ve ziyaretçi satırı (bütün saat); Planned birimin planından; Shifts grid'inin Fixed ve Overtime'ı sunucuya taşınır (PAGES §A.13'ün önerisi) | HR-REF §4.3.7; PAGES §A.13, §B.5.2, §B.12, §B.14/3 | GC-01…04 | iki |
-| M17-40 | Overtime sayfası | ay adımlayıcı; hafta hücreleri (*in progress*, *partial*, *—*, izin satırı); Month Net; uygunsuz satırlar ve nedenleri; şube ve merkez; satırın ev birimi **ayın son günündeki** atamadır (M17-08'in aylık okuması, HR-REF §1.2.5; M17-09 notu: o gün sonraki ayın haftasında olabilir — M17-08'deki adlandırılmış bedel); kişi kümesi (`InPayroll`) takvim ayı yerine ayın `ReadWindow`'u üzerinde sorulmazsa sınır haftasının fazla mesaisi hiçbir ayda sayılmaz (M17-09 denetimi ölçtü: 2026-06-30 çıkış, 08-01 giriş) — kart belgeye karşı ölçer ve seçer, bordro ihracı (§1.2.3) takvim ayında kalır; önbellek anahtarı şube + ay | HR-REF §1.2.5, §4.5.3; PAGES §C.1–§C.8 | — | iki |
+| M17-40 | Overtime sayfası | ay adımlayıcı; hafta hücreleri (*week not over*, *started or left mid-week*, *—*, izin satırı); Month Net; uygunsuz satırlar ve nedenleri; şube ve merkez; satırın ev birimi **ayın son günündeki** atamadır (M17-08'in aylık okuması, HR-REF §1.2.5; M17-09 notu: o gün sonraki ayın haftasında olabilir — M17-08'deki adlandırılmış bedel); kişi kümesi (`InPayroll`) takvim ayı yerine ayın `ReadWindow`'u üzerinde sorulmazsa sınır haftasının fazla mesaisi hiçbir ayda sayılmaz (M17-09 denetimi ölçtü: 2026-06-30 çıkış, 08-01 giriş) — kart belgeye karşı ölçer ve seçer, bordro ihracı (§1.2.3) takvim ayında kalır; önbellek anahtarı şube + ay | HR-REF §1.2.5, §4.5.3; PAGES §C.1–§C.8 | — | iki |
 | M17-41 | Faz E kapanışı | büyük testler bir kez, `make check`/`make audit`, güvenlik denetimi | — | — | iki |
+
+## M17-38 — Fazla mesai motoru (saf, sunucu)
+
+- **Bağımlılık:** Faz D kapanışı (M17-37). M17-09 (`workweek`: hafta, Perşembe kuralıyla ay, `ReadWindow`, `Employment`, `Contract`,
+  `Resolve`), M17-21 (`leaverules.ClassOf`), M17-20/M17-22 (izin modelinin onaylı kayıtları), M17-24 (`hr_settings.leave_divisor`,
+  `holiday_credit`, `public_holidays`), M17-31 (kilit görüntüsü ve `worklock.Freezer`), M17-32 (`ledger.ParityDays`, tek hesap yolu),
+  M17-34 (Work Hours grid'i: okuyucunun evi, seçim 1).
+  - Kullanıcı kararları: **Q69 (a)** (tatil kredisi işletme ayarı, varsayılan açık), **Q89 (a)** (her ücretli tatil, istihdamdayken, aynı
+    gün izinliyse bir kez), **Q92 (a)** (punch'lı onaylı izin günü kredi vermez), **Q93 (a)** (işaretli her hastalık günü kademe sayar).
+  - Taslağın açık soruları aşağıda **T1–T11**'dir (koordinatöre; numara verilince Q'ya çevrilir). Cevaplanmadan yapıcıya verilmez.
+- **Kırmızı çizgi:** §6 *float yok* (dakika tamsayıdır; `workweek.CentiHours`). §4.6: motor hiçbir kaydı düşürmez, yalnız sayar. §4.5:
+  okuyucu tek tenant bağlamında, açık `tenant_id` yüklemiyle. §7 log: izin tipi, gerekçe ve kişi adı loglanmaz; çıktı tipi taşımaz
+  (ADR 0053 §2.2'nin sağlık verisi kuralı, K6).
+- **Araç:** `tappa-db-migrator` (görüntü sütunları) · **Mercek: iki** (hesap motoru; Faz E'nin doğruluk çekirdeği) + `tappa-security-auditor`
+- **Commit:** `feat(overtime): balance a week and net a month on the server`
+
+**Amaç.** Kaynağın haftalık bakiyesini ve aylık netleştirmesini (HR-REF §3.2.7, §4.4.1–§4.4.3, §4.7/10–12, §4.7/15; PAGES §D.10) tek
+saf pakette ve onu çağıran **tek** sunucu fonksiyonunda kurmak; OT-01…09 ve MN-01…11 ile kanıtlamak. Bu kartta hiçbir ekran rakamı
+çizmez. Work Hours'un Fixed/Overtime sütunları (M17-39) ve Overtime sayfası (M17-40) aynı fonksiyonu çağırır, kopyasını yazmaz
+(HR-REF §4.7/10; Faz D'den devir notu *"Tek hesap fonksiyonu"*).
+
+Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
+
+**Kart seçimleri.**
+1. **İki katman; okuyucu grid'in servisindedir, kredi tüketici arayüzünden gelir.**
+   - **Saf paket** `internal/domain/overtime`'dır (ad önerisi). Yalnız stdlib ve `workweek`'i import eder. `go list -deps` testi
+     `TestShiftplan_LinksOnlyTheStandardLibraryAndWorkweek`'in emsalidir; float taraması `TestShiftplan_HasNoFloat`'ın biçimidir. Kapsam
+     hedefi **%90+**. Saat dilimi ve "şimdi" argümandır.
+   - **Okuyucu `(*grid.Service).Overtime`'dır** (`internal/domain/workhours/grid`, ad önerisi). Kişi kümesi + ay (ya da hafta) alır; kişi ×
+     hafta bakiyesini ve ay netini verir.
+   - **Neden `workhours` değil — ölçüldü (`go list -deps`, `1cc15e6a`):**
+     - `internal/domain/leave` zaten `workhours`'u ve `worklock`'u import eder. `workhours`'ta izin okuyan bir okuyucu döngü olurdu.
+     - `grid` `leave`'i import etmez, `leave` de `grid`'i. `grid` izni bugün `shifts.Labels` tüketici arayüzünden alır
+       (`internal/domain/shifts/grid.go:136`, `service.go` `New`).
+     - Kredi de aynı biçimde gelir: `grid`'de tanımlı bir **tüketici arayüzü**. Ad önerisi `grid.Credits`; tek metodu işlemin
+       `*store.Queries`'ini alır, freezer kilidin işleminde okuyabilsin diye.
+     - Arayüzün tek üreticisi `internal/domain/leave/credit.go`'dur (yeni). Kablolama `cmd/tappa`'dadır. CLAUDE.md §7: arayüz tüketici
+       tarafında.
+     - `internal/db/leave_test.go` `leavePlaces` (`:1864`) `credit.go`'yu bilinçli satırla alır.
+   - **Tek yol taraması.** `overtime.Week` ve `overtime.Month`'u ürün kodunda yalnız okuyucu çağırır.
+     - Emsal `internal/domain/claim/paritychain_test.go:500-508`: AST, `ledger.ParityDays` sayacı, `parity.Compute` reddi.
+     - Bu taban üstünde ikinci emsal `TestPresenceGap_CalledOnlyByTheMeasurement`'tır, `m17-37-measure` dalında; ortak başa o dal
+       birleşince gelir.
+     - İç içe checkout atlanır (T218 (a)); pozitif kontrol vardır. M17-39 ve M17-40 okuyucuyu çağırır.
+   - **CLAUDE.md §3 satırı** Q96'nın usulüyle önerilir, ayrı bir `docs(claude)` commit'iyle. Öneri:
+     `internal/domain/overtime/  fazla mesai motorunun saf aritmetiği (M17-38, ADR 0052): haftalık bakiye (eşik, kredi tavanı, kısmi
+     istihdam haftasında açık yok), Perşembe kuralıyla ay neti, uygunluk ve nedenleri; yalnız stdlib + workweek, float yok. Tek
+     çağıranı Work Hours'un okuyucusudur (grid.Service.Overtime); kredi leave'in tüketici arayüzünden gelir.`
+2. **Parity yayın anahtarı** (ADR 0053 §2.6; Work Hours'un emsali). Kart seçimidir, soru değildir.
+   - İşletmenin anahtarı kapalıyken okuyucu `ErrNotAvailable` döner ve hiçbir rakam vermez; zincir motorunun bir fazla mesai rakamı yoktur.
+   - Okuyucunun anahtarı `grid.New`'e enjekte edilen fonksiyondur (alan; paket düzeyinde durum yok).
+   - `internal/domain/ledger/parityaskers_test.go:20` `parityAskers`'a kendi satırını aynı değişiklikte ekler (ör. *"grid.New's on:
+     overtime is the parity path's (ErrNotAvailable while the business's key is off)"*). Listede olmayan sorucu kırmızıdır.
+3. **Haftanın girdisi motorun kendi türüdür:**
+   - eşik (`Contract.WeeklyThreshold`), izin günü değeri (`Contract.LeaveDayMinutes(divisor)`), kredi günü sayısı, çalışılan dakika;
+   - `Employed`, `CountsDeficit`, `Finished`, uygunluk.
+   - Hesap HR-REF §4.4.2'nin anlamıdır, kendi sözümüzle (paketin alanları `Credit`, `Owed`, `Overtime`, `Deficit`, `Balance`):
+     - kredi: kredi günü sayısı çarpı gün değeri, eşiği aşmaz;
+     - yükümlülük: eşikten kredinin düşülmüşü;
+     - fazla: çalışılan dakikanın yükümlülüğü aştığı kısım, aşmıyorsa 0;
+     - eksik: hafta eksik sayıyorsa (`CountsDeficit`) yükümlülüğün çalışılanı aştığı kısım, saymıyorsa 0;
+     - bakiye: fazla eksi eksik, işaretli.
+   - Değer önce yuvarlanır, sonra çarpılır (`Contract.LeaveMinutes`; M17-09 notu).
+4. **Ay neti** (HR-REF §4.4.3): yalnız bitmiş ve istihdam içindeki haftaların `balance` toplamı. `overtime = max(0, Σ)`,
+   `deficit = max(0, −Σ)`; ikisinden en çok biri sıfırdan büyük. Ayın haftaları `Month.Weeks()`'tir (Perşembe kuralı).
+   - Bitmemiş hafta toplama girmez ve *"week not over"* durumunu taşır (HR-REF §4.7/12).
+   - Tamamen istihdam dışı hafta *"—"*dir (`Employed` yanlış).
+   - Kısmi hafta *"started or left mid-week"*dir (`CountsDeficit` yanlış; OT-08, MN-07).
+5. **Çıktı** (MN-06 ve OT-04 kredi bekler).
+   - Kişi × hafta: durum, `worked`, `owed`, tavanlanmış haftalık `credit` dakikası, kredi günü sayısı, `OT`, `deficit`, `balance`, eksik
+     işareti.
+   - Ay: net OT, net deficit, Σ `credit` dakikası, uygunluk ve nedeni.
+   - İzin tipi, gerekçe, punch satırı yoktur (seçim 13).
+6. **Çalışılan dakika tek yoldandır.**
+   - Okuyucu kişinin haftasını `ledger.ParityDays` ile, haftanın iş günleri üzerinden okur. Punch'ın haftası **iş günüdür**: Pazartesi
+     03:00 çıkışı önceki haftadır (HR-REF §4.4.4). Haftanın dakikası `Day.TotalMinutes`'ların toplamıdır.
+   - Koşu **tam** (kapsamsız) koşudur: kişinin bütün lokasyonları ve eş mekân satırları (HR-REF §4.4.2: bütün şubeler; grid'in ev
+     satırındaki `full` koşusunun emsali, `grid/figures.go:130`). Görünüm ve eş mekân için **T6**'ya bakın.
+   - İzleyicinin görünümü yalnız **kişi kümesini** süzer, dakikayı değil.
+   - Kovaya düşmeyen punch (`Unbucketed > 0`) haftayı *eksik* işaretler (M17-32 seçim 7'nin kuralı); rakam yine verilir.
+   - `ParityDays`'in `leave` argümanı okuyucunun **kendi** kredi kümesinin izin günleridir (seçim 7'nin onaylı, `Rest` olmayan günleri;
+     T4 (b)'de ücretli tatil de). `Day.LeaveOnPunchedDay` o günü krediden düşürür (Q92 (a)). Grid'in görünüme süzülmüş `homeLeave`'i
+     (`figures.go:125`) bu koşuya verilmez.
+7. **Kredi günleri** — onaylı izin ∪ ücretli tatil, tarih kümesi olarak; bir gün bir kez sayılır.
+   - **İzin:** tek modelin yalnız **onaylı** kayıtları; bekleyen ve planlı hiçbir şey kredi etmez (Ç4; HR-REF §3.4/9). Hangi görünümle
+     okunduğu **T9**'dur.
+   - **Gün sınıfı** `leaverules.ClassOf`'tur: `Rest` (weekly off, day off) **hiç** kredi etmez; `UnpaidLeave` ve `PaidLeave` her
+     kademesiyle **tam bir gün** eder.
+     - Ölçüldü: HR-REF §3.2.7'nin üç sınıfının birleşimi (`paid` = tam kademe; `halfPaid` = yarım; `unpaid` = `unpaid` + `none` kademe)
+       bütün kademeleri kapsar. Kredi kademeye bakmaz; okuyucu M17-21'in `Usage`'ını çağırmaz.
+     - **Faz C devir notundan adlandırılmış sapma:** not *"Kademe M17-21'in `Usage`'ından gelir"* der. Bu kart kademeyi okumaz, çünkü
+       sonuç kademeden bağımsızdır. Q93 (a) kademe sayacının kuralıdır, krediyi değiştirmez.
+     - OT-09 ve bir `none` kademeli hastalık vakası bunu ölçer.
+   - **Q92 (a):** günde en az bir `Counted` punch varsa o günün izni kredi vermez. Sinyal seçim 6'nın `LeaveOnPunchedDay`'idir (aynı
+     küme, M17-21 seçim 2); ikinci bir "punch'lı gün" tanımı yazılmaz.
+   - **Tatil** yalnız `hr_settings.holiday_credit` açıkken sayılır (Q69 (a), Q89 (a)).
+     - Kaynak `public_holidays`'in `paid` ve `deleted_at IS NULL` satırlarıdır (00144:289).
+     - Canlı tatil tarih başına tektir (`public_holidays_live_date_key`, 00144:304).
+     - Rest etiketli güne ya da hafta sonuna düşen tatil de kredi eder (Q89 (a): *"her ücretli tatil"*).
+     - Punch'lı tatil için **T4**'e bakın.
+   - Kredi günleri istihdam penceresine kırpılır. Bu Q89'un *"istihdamdayken"*'idir; izin için de aynı kırpma uygulanır. Pencere dışı
+     onaylı gün oluşmamalıdır, ama okuyucu ona güvenmez.
+   - Bölen `hr_settings.leave_divisor`'dır; satır yoksa ön ayarınkidir (`leave.Service.LeaveDivisor`, `Settings` üzerinden; M17-23
+     seçim 6'nın okuyucusu). Arayüzün üreticisi bölen ve tatil kümesini de aynı çağrıda verir; okuyucu `hr_settings`'e ikinci bir
+     okumayla gitmez.
+8. **Uygunluk** (HR-REF §1.2.4, MN-10, MN-11): dönemli ödeme tipi `monthly` **ve** istihdam tipi `full_time` **ve** `fixed_hours > 0`.
+   - Ödeme dönemi `workweek.DateIn(…, time.UTC)` + `Resolve` ile okunur (M17-09 notu).
+     - Hangi günde okunduğu **T1**'dir.
+     - Dönem satırı olmayan kişi **T11**'dir.
+     - `probation` ve boş tip **T2**'dir; neden listesi **T3**'tür.
+   - `no_punches` istisnası (MN-11 (a)): ayın okuma penceresinde (`Month.ReadWindow`) motora verilen **hiçbir** punch'ı olmayan kişiye
+     açık verilmez.
+     - "Punch var" = `HasPunchInRange || Unbucketed > 0` (B3'ün satır kuralı).
+     - `Pending` ve `Listed` de sayar; yalnız bekleyen punch'ı olan kişi ofis personeli değildir.
+   - `no_fixed_hours` (MN-11 (b)): OT 0, açık 0, neden adlı.
+9. **Bitmiş hafta** **T5**'e bağlıdır. "Şimdi" çağırandan gelir; saf motor onu bilmez.
+10. **Kilit görüntüsüne sütunlar** (Faz D'den devir notu *"Kilit görüntüsünün sütunları"*; ADR 0053 §2.2).
+    - Görüntü append-only'dir. Sütunlar `work_week_lock_people`'a **NULL'lanabilir** eklenir; eski kilitlerin satırları NULL kalır.
+    - Tek bir sütun *"Faz E öncesi"* der: **`figures_version smallint`**.
+      - NULL = Faz D görüntüsü. Okuyucu onun Faz E alanlarını *"kilitten önce hesaplanmamış"* gösterir, canlı rakama düşmez (ADR 0053
+        §2.2); ay netine etkisi **T8**'dir.
+      - `1` = bu kartın sütunları yazıldı. M17-39 kendi sütunlarıyla CHECK'i `2`'ye genişletir.
+      - Okuyucu sütunun varlığını sürümden okur, NULL'un anlamını tahmin etmez.
+    - **Bu kartın sütunları** (T7 ve T10'un cevabına göre):
+      - `worked_minutes bigint`: ev satırında tam koşunun haftalık toplamı (seçim 11).
+      - `unbucketed integer`: ev satırında kovaya düşmeyen punch sayısı; kilitli haftanın *eksik* işareti budur.
+      - `credit_days smallint`: ev satırında kredi günü sayısı. Tip değil, **sayıdır**; tip, gerekçe ve ad girmez.
+      - T7 (a) ise `owed_minutes bigint`: donmuş yükümlülük, M17-39'un ev satırı Fixed'i.
+      - T10 (a) ise `overtime_applies boolean`: donmuş uygunluk; ev **ve** ziyaretçi satırında, çünkü ziyaretçinin Overtime'ı da uygunluğa
+        bakar (GC-03, M17-39).
+    - **CHECK'ler, adlarıyla** (T7 (a) + T10 (a) için; öteki dallarda ilgili sütun yoktur):
+      - `…_version_known`: `figures_version IS NULL OR figures_version IN (1)`.
+      - `…_pre_phase_e`: `figures_version IS NULL` ⇒ bu kartın bütün sütunları NULL.
+      - `…_home_frozen`: sürüm dolu ∧ `home` ⇒ `worked_minutes`, `unbucketed`, `credit_days`, `overtime_applies` NOT NULL.
+      - `…_owed_iff_applies`: sürüm dolu ∧ `home` ⇒ (`owed_minutes IS NOT NULL` ⇔ `overtime_applies`). Uygunsuzda `owed` NULL'dur.
+      - `…_visitor_has_no_week`: `NOT home` ⇒ `worked_minutes`, `unbucketed`, `credit_days`, `owed_minutes` NULL; sürüm dolu ise
+        `overtime_applies` NOT NULL.
+      - `…_ranges`: `credit_days BETWEEN 0 AND 7`, `worked_minutes >= 0`, `unbucketed >= 0`, `owed_minutes >= 0`.
+      - T10 (b) ise `overtime_applies` yoktur. `owed_minutes` her ev satırında yazılır (kontratsızda 0), NULL yalnız *"Faz E öncesi"*
+        demektir.
+    - **Freezer** (`grid.Service.Freeze`, `figures.go:172`) bugün izin okumaz (`:171`'in yorumu). Bu kartla kredi sayısını okuyucunun
+      **kendi** kredi fonksiyonundan alır: aynı `grid.Credits`, kilidin işleminin `q`'suyla. İkinci bir kredi hesabı yazılmaz (Kabul 6).
+    - **§6:**
+      - Sütun düzeyinde `GRANT INSERT (…)` ve `GRANT SELECT (…)`.
+      - Matrisler güncellenir: `internal/db/m11schema_test.go:494` (`work_week_lock_people`'ın `Select`/`Insert`'i) ve
+        `internal/db/privcatalog_test.go:568-569` (iki `column work_week_lock_people tappa_app …` satırı). `privCatalogAllowed` bilinçli.
+    - **Down, donmuş rakamı düşürür; bu yüzden iki koruma taşır** (00161'in emsali):
+      - **Rol koruması:** çalışan rol superuser ya da BYPASSRLS değilse `insufficient_privilege` (42501) ile reddeder (00161'in Down'u,
+        ~836-841). Aksi hâlde FORCE RLS altında satır görmeyen bir rol satırları görmeden sütunları düşürürdü.
+      - **Satır koruması:** `work_week_lock_people`'da `figures_version IS NOT NULL` bir satır varsa `object_not_in_prerequisite_state`
+        (55000) ile reddeder: *"… holds Phase E figures; going down would lose them. Nothing was changed."*
+      - **Satır koruması kalıcıdır.** Görüntü append-only'dir (`work_week_lock_people_no_mutation` / `_no_truncate`, 00161:199-204). Kilit
+        açmak yalnız bir `unlock` olayı yazar, satır silmez. Anahtarı geri açmak da satırı kaldırmaz. İlk Faz E görüntüsünden sonra Down
+        hiç geçmez.
+      - Ret yoksa (satırsız veritabanı) sütunlar düşer. Down testi `lockForDowns` ile ve geri alınan işlemde koşar (attnum notu).
+      - `deploy/README.md`'ye bir not eklenir: ilk Faz E görüntüsünden sonra geri dönüş **Down değildir**. Ya ileri bir migration'dır ya da
+        sütunları yerinde bırakan bir kod geri alımıdır; eski kod NULL'lanabilir sütunları okumaz ve yazmaz.
+11. **Kilitli haftanın bakiyesi** görüntüden okunur (**T7**).
+    - Çalışılan dakika `worked_minutes`'tır: kilit anının tam koşusu.
+    - **Neden gün satırlarından değil — ölçüldü:** freezer gün satırına `elsewhere = max(full − unit, 0)` yazar (`figures.go:199`). Bir
+      kilitli günün `unit + elsewhere` toplamı bu yüzden `max(full, unit)`'tir. Kapsamlı koşu tam koşudan büyük olduğunda (HR-REF §4.7/9:
+      kapsamlı görünüm çapraz birim çiftini sayamaz) bu toplam canlı tam koşudan sapar. Ayrı bir sütun sapmayı kapatır; günlerin toplamını
+      okumak adlandırılmış bir bedel olurdu.
+    - *Eksik* işareti `unbucketed > 0`'dır.
+    - Görüntüde olmayan kişi canlı ve *"kilitten sonra"* işaretlidir (ADR 0053 §2.2'nin tek kuralı).
+    - Kilitten sonraki geç punch kilitli rakama girmez; geç kayıt sayısı M17-31'in sayacıdır.
+12. **İK ayarlarının tatil uyarısı** (M17-24'ten devir notu).
+    - Kredi bu kartta görüntüye, yani kilitli rakama girer. Tatil ekleme, düzenleme (`paid`), silme ve tohumlama bu yüzden kilitsiz
+      geçmiş haftaları değiştirir.
+    - `hrHolidays` genel ayarların cümlesini taşır: *"Changes apply to every week that isn't locked, including past weeks."* Cümle yalnız
+      işletmenin parity anahtarı açıkken çizilir; anahtarı kapalı işletmede tatil hiçbir sayıyı beslemez. Handler (`*AdminAuth`'un yöntemi,
+      `internal/handler/hrsettings.go`) var olan `a.workHoursOn(tenantID)`'yu çağırır; yeni bir `.UsesParity` kullanımı ve `parityAskers`
+      satırı yoktur. Bir test iki hâli ölçer.
+    - Q69/Q89 etiketinin *"Faz E aynı sürümde gelmeyebilir"* gerekçesi de bu kartta kapanır.
+13. **Çıktı tipsizdir.** Overtime sayfasının izin ipucu (HR-REF §4.5.3) M17-40'ın konusudur ve tip gösterip göstermemesi o kartın kişisel
+    veri kararıdır.
+14. **Aynı tarihte iki ön ayar tatili** (M17-24 kapanış bulgusu; 2051, 2056).
+    - Canlı tatil tarih başına tek olduğundan (00144:304) kredi etkilenmez.
+    - Tohumlama cümlesinin *"Added k"* sayısı ayrı tarihlerle sayılır (`internal/handler/hrsettings.go`).
+    - Ön ayar (`leaverules/preset.go`) değişmez: ikinci kayıt bugünkü gibi `ON CONFLICT` ile atlanır.
+
+15. **ADR 0053'ün Faz E notu.** Bu kartın görüntü sütunları §2.2'nin *"tipsiz bir sayı sütunu"*nun ötesine geçer. ADR 0053'e bir
+    *"Faz E notu (M17-38)"* yazılır; not şunları kapsar:
+    - **Sütun listesi:** `figures_version`, `worked_minutes` (kapsamsız, eş mekân dahil), `unbucketed`, `credit_days`; T7 (a)'da
+      `owed_minutes`, T10 (a)'da `overtime_applies`.
+    - **`figures_version`'ın anlamı:** NULL = Faz D görüntüsü, `1` = M17-38'in sütunları. Okuyucu sütunun varlığını sürümden okur.
+    - **§3.2'nin yeni cümlesi:** görüntü artık kişi kimliği ve dakikadan fazlasını taşır. Sayılar (kredi günü, kovaya düşmeyen punch) ve
+      T10 (a)'da türetilmiş bir uygunluk biti (aylık + tam zamanlı + kontratlı) eklenir. İzin tipi, gerekçe, ödeme tipinin kendisi ve ad
+      yine taşınmaz.
+    - **Geri dönüş adımı** (§2.6, §3.3): Faz E görüntüsü olan bir veritabanında M17-38'in Down'u 55000 ile **kalıcı olarak** reddeder.
+      Görüntü append-only'dir; kilit açmak ve anahtarı geri açmak satırı kaldırmaz. Geri dönüş ileri bir migration ya da sütunları yerinde
+      bırakan bir kod geri alımıdır, hiçbir zaman Down değildir. Bu, §3.3'ün *"geri dönüş bir adım ister"*'inin Faz E eşidir.
+    - M17-39 aynı nota `planned_minutes`'ı ve sürüm `2`'yi ekler.
+    - ADR'nin kabulü kullanıcınındır; not *"öneri"* olarak yazılır (T23, M17-41).
+
+**Kapsam.**
+- Saf motor ve tek okuyucu.
+- Kredi arayüzü ve `leave/credit.go`.
+- Anahtar sorusu.
+- Görüntünün sütunları, CHECK'leri ve Down koruması; freezer'ın yazması.
+- Tatil uyarısı ve tohum sayacı düzeltmesi.
+- CLAUDE.md §3 önerisi.
+- ADR 0053'ün Faz E notu (seçim 15).
+
+**Dokunulan dosyalar ve tablolar.**
+- `internal/domain/overtime/` (yeni).
+- `internal/domain/workhours/grid/`: `service.go` (`New`'in iki yeni alanı, okuyucu), `figures.go` (freezer).
+- `internal/domain/leave/credit.go` (yeni), `internal/db/leave_test.go` (`leavePlaces`).
+- `cmd/tappa` (kablolama), `internal/domain/ledger/parityaskers_test.go`.
+- `db/migrations/00163_*` (numara yapıcının turunda).
+- `db/queries/worklock.sql`: `InsertWorkWeekLockPerson` ve `ListWeekLockPeople` sütunları. Onaylı izin ve tatil okuması için `leave`'in
+  sorguları (`db/queries/leave.sql`, `hrsettings.sql`).
+- `internal/db/m11schema_test.go`, `internal/db/privcatalog_test.go`.
+- `web/templates/pages/hrsettings.templ`, `internal/handler/hrsettings.go`.
+- `deploy/README.md` (Down notu).
+- `docs/adr/0053-calisilan-saat-kilidi-ve-parity-yayini.md` (Faz E notu, seçim 15).
+- `ledger`'a dokunulmaz (yalnız çağrılır); tap yoluna dokunulmaz.
+
+**Kabul kriterleri.**
+1. OT-01…09 ve MN-01…11 tablo testleri saf motorda yeşil; her vaka adıyla. Çıktının `credit` dakikası OT-04 ve MN-06'nın sütunudur.
+2. Kredi, DB'li testlerle:
+   - onaylı annual, sick (üç kademe), maternity ve unpaid günü tam gün kredi eder;
+   - weekly off ve day off hiç kredi etmez; bekleyen ve planlı kayıt da etmez;
+   - punch'lı izin günü kredi etmez (Q92 (a));
+   - tatil ayarı açıkken tatil kredi eder, kapalıyken etmez;
+   - tatil + izin aynı günde bir kez sayılır;
+   - weekly off ya da day off etiketli güne düşen ücretli tatil bir gün kredi eder (Q89 (a));
+   - silinmiş tatil kredi etmez;
+   - istihdam dışı gün kredi etmez.
+3. Uygunluk: T1–T3 ve T11'in cevabı vakalarla; `no_punches` ve `no_fixed_hours` MN-11'le.
+4. Bitmemiş hafta nete girmez ve durumunu taşır (T5'in sınırı iki taraftan ölçülür).
+5. Tek yol:
+   - ürün kodunda `overtime.Week`/`Month`'u yalnız okuyucu çağırır (tarama, pozitif kontrol);
+   - çalışılan dakika yalnız `ledger.ParityDays`'ten gelir; okuyucu `parity.Compute`'u çağırmaz.
+6. Freezer `credit_days`'i okuyucunun kredi fonksiyonundan alır. Bir test aynı haftada canlı okuyucunun ve görüntünün kredi sayısını
+   karşılaştırır.
+7. Görüntü:
+   - yeni kilit, CHECK'lerin istediği sütunları yazar; her CHECK bir ret vakasıyla ölçülür;
+   - eski kilidin `figures_version` NULL'u *"kilitten önce hesaplanmamış"* okunur, sıfır değil;
+   - T7 ve T8'in cevabı test edilir;
+   - Down, Faz E satırı varken 55000 ile reddeder, `tappa_app`'le 42501 verir ve satırsız veritabanında temiz düşer.
+8. Kilitli hafta:
+   - bakiye görüntüden okunur;
+   - kilitten sonraki punch kilitli bakiyeyi değiştirmez;
+   - T7 (a)'da kontrat değişikliği de, T10 (a)'da uygunluk değişikliği de değiştirmez;
+   - `worked_minutes`, `max(full, unit)` toplamından farklı olduğu bir vakada canlı tam koşuya eşittir.
+9. Anahtar: kapalı işletmede okuyucu `ErrNotAvailable` verir; `parityAskers` satırı vardır (listede olmayan sorucu kırmızı).
+10. RLS: okuyucu başka tenant'ın izin, tatil, punch ve görüntüsünü görmez. Sütunlar yeni tablo değildir; var olan RLS testi sütunları
+    kapsar.
+11. Log ve çıktı: tip, gerekçe, ad yok (tarama ya da test).
+12. Plan maliyeti tohumda ölçülür ve karta yazılır: bir şubenin ayı için kişi sayısı, sorgu sayısı, süre. Emsal M17-37'nin
+    `ParityCutoffs` ölçümüdür.
+13. `make gen`, gofmt/vet/staticcheck (`GOTOOLCHAIN=go1.26.12`), redline; büyük testler CI'da bir kez.
+
+**D testleri.** OT-01…09, MN-01…11 (LR-01…03 M17-09'dadır; GC-01…04 M17-39'undur).
+
+**Tuzaklar.**
+- Kaynağın eski *"kredi tavanı"* formülü açıkları şişiriyordu (HR-REF §4.4.2): tavan haftanın eşiğidir, ay değil. Boş kredi başka
+  haftaya taşınmaz (MN-05).
+- `weekly_off`/`day_off` hiçbir yapılandırmada kredi etmez (HR-REF §4.7/11); `unpaid` eder.
+- `fixed_hours = 0` ya da boş istihdam tipi fazla mesaiyi sessizce kapatır (HR-REF §4.7/15). Neden **adlı** döner; uyarı paneli
+  M17-40'ındır.
+- Takvim günü ile iş günü karışmaz: izin ve tatil takvim tarihidir, dakika iş günüdür; Q92'nin sinyali iş gününün `Counted` punch'ıdır.
+- Gece yarısı UTC ödeme dönemi tarihleri `DateIn(…, time.UTC)` ile okunur, işletme dilimiyle değil (M17-09 notu).
+- Okuyucuyu `workhours`'a koymak döngüdür (seçim 1). Derleyici yakalar, ama kart yerini baştan söyler.
+
+**Kapsam dışı.**
+- Work Hours ve Shifts'in Fixed/Overtime/Planned/Difference sütunları, sütun menüsü (`PrefWorkHoursColumns`) ve XLSX'in Fixed/Overtime
+  sütunları (M17-39; Faz D'den devir notu).
+- Overtime sayfası ve kişi kümesi (`InPayroll` takvim ayı mı `ReadWindow` mu — M17-40'ın notu; okuyucu verilen kişiyi puanlar, kümeyi
+  seçmez), uyarı paneli ve önbellek (M17-40).
+- Fazla mesai çarpanı ve tatil çarpanı (HR-REF §3.2.9 (b); ücret kapsam dışı, Ç6).
+- `/v1` (Faz F).
+
+**Bedeller (adlandırılmış).**
+- **Tarihsiz kart alanları.** İstihdam tipi ve `fixed_hours` tarihsizdir (M17-05; yalnız ödeme tipi dönemlidir). Ay ortasında değişmeleri
+  her **kilitsiz** haftayı, geçmiş haftalar dahil, yeniden yazar. Kilitli haftayı yalnız T7 (a) ve T10 (a) korur.
+- T10 (b) seçilirse ödeme tipi ve istihdam tipi kilitten sonra değişince kilitli haftanın uygunluğu canlı okunur.
+- T6 (a) seçilirse şube görünümü eş mekân dakikasını içeren bir neti görür (döküm yok).
+- T9 (a) seçilirse şube, görünümü dışında kalan bir izin kaydının **sayısını** Fixed'in düşüşünden çıkarabilir (tip yok, kayıt yok).
+
+**Açık sorular (taslak — koordinatöre, kullanıcıya).**
+- **T1 — Uygunluk hangi günün ödeme tipiyle okunur?**
+  - (a) Her haftanın Pazartesi'si (**öneri**): hafta puanlanan birimdir ve ev biriminin Pazartesi kuralıyla aynıdır; ay ortası geçişte
+    haftalar doğru bölünür.
+  - (b) Ayın son günü: satır başına tek uygunluk (M17-40'ın aylık ev birimi gibi), ama 15'inde aylığa geçen kişinin ayı bütünüyle değişir.
+  - (c) Haftanın herhangi bir günü `monthly` ise.
+- **T2 — `probation` ve boş istihdam tipi.**
+  - (a) Tam zamanlı değil → uygunsuz, adlı nedenle (**öneri**). Faz C emsali: yıllık hak 0, yalnız Day Off.
+  - (b) `probation` tam zamanlı sayılır (aylık + kontrat saati varsa).
+- **T3 — Neden listesi (kapalı küme).**
+  - (a) `hourly`, `daily`, `no_pay_type` (dönem yok; T11), `not_full_time` (part-time/probation/boş), `no_fixed_hours`; istisna `no_punches`
+    (**öneri**).
+  - (b) Kaynağın üçü (`hourly`, `daily`, `no_fixed_hours`); kısmi zamanlı nedensiz kalır (MN-10 onu istisna olarak işaretlemez).
+- **T4 — Punch'lı ücretli tatil kredi verir mi?**
+  - (a) Evet (**öneri**): Q89 (a)'nın harfi; tatil hak edilmiş bir gündür, o gün çalışılan saat fazla mesaiye gider.
+  - (b) Hayır: Q92 (a) gibi, o gün yalnız çalışılan saat sayılır.
+- **T5 — Hafta ne zaman biter?**
+  - (a) Kaynağın kuralı: Pazar takvim günü dün ya da daha önce.
+  - (b) Kişinin Pazar **iş günü** bittiğinde, yani Pazartesi'nin kesiminde (ör. 05:00) (**öneri**). (a)'da Pazar gece vardiyası Pazartesi
+    00:00–05:00 arasında açık çift (0 dk) olarak sahte açık üretir.
+- **T6 — Çalışılan dakika ve görünüm.**
+  - (a) Bütün lokasyonlar ve eş mekân; şube görünümü aynı neti görür, dökümü görmez (**öneri**: tek sayı, HR-REF §4.7/10). Bedel: Q99
+    (b)/GRP-1'in eş mekân sınırına bir sayı sızar.
+  - (b) Şube görünümünde eş mekân dakikası düşülür: aynı kişi için iki ayrı fazla mesai. Kilitli haftada bu, görüntüye ayrı ve donmuş bir
+    eş mekân dakikası sütunu ister: freezer `ViewAll`'la okur (`figures.go:179`), `worked_minutes` eş mekânı içerir ve şubenin kesintisi
+    ondan geri hesaplanamaz.
+  - (c) Eş mekân dakikası olan kişinin neti şubeye *"—"* gösterilir.
+- **T7 — Kilitli hafta Overtime'da nasıl okunur?**
+  - (a) Görüntüden (**öneri**; HR-REF §4.4.4, §4.7/13). M17-38 `worked_minutes`, `unbucketed`, `credit_days` **ve** `owed_minutes`'ı (donmuş
+    yükümlülük = M17-39'un ev satırı Fixed'i) ekler; kontrat değişikliği kilitli haftayı oynatmaz.
+  - (b) Devir notunun harfi: M17-38 yalnız `credit_days` (ve seçim 11'in `worked_minutes`/`unbucketed`'ı) ekler. Yükümlülük canlı kontrat ×
+    donmuş kredidir; M17-39 Fixed'i ekleyince ona geçer.
+  - (c) Overtime kilidi okumaz, hep canlıdır; grid ile sayfa kilitli haftada ayrışır.
+- **T8 — Faz E öncesi kilitlenmiş hafta (`figures_version` NULL) ayın netinde.**
+  - (a) Hafta *"kilitten önce hesaplanmamış"*; Month Net *"—"* ve *"haftayı yeniden kilitleyin"* cümlesi (**öneri**: bordroya eksik net
+    gitmez).
+  - (b) Net o hafta olmadan hesaplanır, *"eksik"* işaretiyle.
+  - Canlıya düşmek ADR 0053 §2.2'ce kapalıdır.
+- **T9 — Kredinin izni hangi görünümle okunur?** `leave/view.go:3-23` ve Y2a'ya göre her izin okuyucusu görünümü geçirir.
+  - (a) Görünümsüz: kayıt RLS + açık `tenant_id` ile okunur, birim süzgeci yoktur; kişi başına tek sayı çıkar (**öneri**).
+    - Gerekçe: Fixed kişinin yükümlülüğüdür. Görünümle okunursa, birim değiştiren kişinin haftaları kapsayan bir kaydı şubenin görünümünden
+      düşer (kayıt ancak **her** günü görünümdeyse görünür) ve şube yanlış Fixed görür.
+    - Freezer zaten `ViewAll`'la okur (`figures.go:179`).
+    - Bedel: Y2a'nın ötesine bir **sayı** sızar. Kart `view.go`'nun başlığına bu okuyucuyu adlandırılmış istisna olarak yazar.
+  - (b) İzleyicinin görünümüyle: aynı kişi için iki rakam çıkar (merkez ve şube), görüntü (ViewAll) ile şubenin canlısı ayrışır.
+- **T10 — Uygunluk kilitte donar mı?**
+  - (a) Evet (**öneri**: kilitli haftanın bütün rakamları aynı anda donar, M17-39'un ziyaretçi Overtime'ı da aynı biti okur).
+    `overtime_applies` M17-38'in migration'ında, `owed_minutes`'ın yanında doğar; seçim 10'un CHECK'leri.
+  - (b) Hayır, canlı okunur. `owed_minutes` her ev satırına yazılır; NULL yalnız *"Faz E öncesi"*. Bedel: kilitten sonra ödeme tipi ya da
+    istihdam tipi değişirse kilitli hafta *"—"*ye döner ya da sayı kazanır.
+- **T11 — Ödeme dönemi satırı olmayan kişi.**
+  - (a) `no_pay_type` nedeniyle uygunsuz (**öneri**). HR-REF §1.2.4: hesap dönemin ödeme tipini okur; `default_pay_type` yalnız yeni dönem
+    kaydının varsayılanıdır (M17-05).
+  - (b) `employees.default_pay_type`'a düşülür. Varsayılan `hourly` olduğundan çoğu kişi yine uygunsuz kalır, ama aylık varsayılanlı biri
+    dönemsiz sayı alır.
 
 > **Devir notu (2026-12-21, Faz C planından) — M17-38, M17-39, M17-45.**
 > - **M17-38:** haftalık yükümlülüğün izin kesintisi tek modelin **onaylı** kayıtlarındandır. Bekleyen ve planlı kayıt hiçbir şey kredi
