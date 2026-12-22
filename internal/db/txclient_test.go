@@ -397,7 +397,7 @@ func TestTxClient00109_OnlyTheTapsInsertNamesTheClient(t *testing.T) {
 			}
 		}
 	}
-	want := map[string]int{"InsertTransaction": 1, "InsertManualTransaction": 0, "InsertManualSiteTransaction": 0, "InsertManualTransactionAtAnchor": 0}
+	want := map[string]int{"InsertTransaction": 1, "InsertManualTransaction": 0, "InsertManualSiteTransaction": 0, "InsertManualTransactionAtAnchor": 0, "InsertManualTransactionAtVenue": 0}
 	if fmt.Sprint(named) != fmt.Sprint(want) {
 		t.Errorf("the INSERTs into transactions name client %v times, want %v", named, want)
 	}

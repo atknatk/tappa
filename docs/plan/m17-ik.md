@@ -7350,8 +7350,11 @@ değildir:** verdict M17-50'nin, kilit M17-31'in; bu kart yalnız onları çağ�
    açık kalır (M17-25 devir notunun 2026-12-22 düzeltmesi; FD-6; M17-35 seçim 6). Sunucu yine reddeder (yarış): *"This week is locked.
    Unlock it in Work Hours first."* (merkez) / *"This week is locked. Ask head office to unlock it."* (şube).
 7. **Onay ve ret.** Yalnız bekleyen satırda. Dokunuş `flag`'i `ActTapFlagDecide`, manuel `flag` `ActManualFlagDecide` ile; görünürlük
-   yazmanın kapısıyla **tek tanımdan** sorulur (`review` paketinde dışa açılan bir `MayDecide` — matris + dört göz + sahip istisnası
-   `otherApprover`; modal başına bir okuma). Kendi manuel kaydında onay düğmesi çizilmez; sahip başka onaylayıcı yoksa çizilir ve karar
+   yazmanın kapısıyla **tek tanımdan** sorulur: `review.(*Reviewer).Decidable` (`internal/domain/review/review.go`) — yazmanın
+   kendisinin kuru koşusu (`decide(…, ask=true)`, aynı işlemde kapı + kilit + karar satırı okuması, sonra geri alma); matris + dört göz +
+   sahip istisnası `otherApprover` + kilit tek yerden. Matris bayrağı handler'ın `mayDecideManual`'ıdır (`internal/handler/review.go:532`),
+   kayıt başına kapı sorusu `review.Check`'tir; modal başına bir çağrı, kimlikler toplu. (Kartın ilk metni `review.MayDecide` diyordu;
+   öyle bir fonksiyon yoktur, 2026-12-22 düzeltmesi.) Kendi manuel kaydında onay düğmesi çizilmez; sahip başka onaylayıcı yoksa çizilir ve karar
    `self_reviewed_own_entry` taşır. *✓ Approve* tek tık; *✕ Reject* yerinde isteğe bağlı bir not alanı açar (PAGES §B.14/6) ve
    *Reject* | *Cancel*. Not `transaction_reviews.note`'tur (FD-9), bugünkü `reviewNote`'un sınırı ve kırpma cümlesiyle; loglanmaz,
    `audit_log` `detail`'ine girmez. İkisi bir aradayken diğeri devre dışı. Yeni rota `review.Reviewer.Record`'u çağırır; review
@@ -7367,12 +7370,37 @@ değildir:** verdict M17-50'nin, kilit M17-31'in; bu kart yalnız onları çağ�
 11. **Dar ekran.** Şubenin telefonunda diyalog alt sayfa, düğmeler tam genişlik ve alt alta, saat alanı 16 px (iOS yakınlaştırmaz).
 
 **Kapsam.** İki yeni POST rotası (manuel kayıt; onay/ret); diyalog ve denetim şablonları; önerinin *Accept*'i;
-`InsertManualTransactionAtVenue`; `review.MayDecide`; anın geri okunması.
+`InsertManualTransactionAtVenue`; `review.(*Reviewer).Decidable`; anın geri okunması.
 
 **Dokunulan dosyalar ve tablolar.** `internal/handler/` (Work Hours modal uçları, `scope.go`), `web/templates/pages/` ve
 `components/` (diyalog, satır denetimleri), `internal/domain/manual/` (yeni giriş: lokasyonlu kayıt), `internal/domain/review/`
-(`MayDecide`), `db/queries/transactions.sql`, `internal/store/` (üretim),
+(`Decidable`), `db/queries/transactions.sql`, `internal/store/` (üretim),
 `cmd/tappa/storekeyshape_test.go`; tablolar `transactions`, `transaction_reviews` (yazılır, mevcut yazarlardan).
+
+**Domain parçaları (teslim, 2026-12-22 — arayüzden önce, `m17-30-work`).** Arayüz M17-35'in modalına ve M17-34'ün gridine bağlıdır;
+domain yarısı onlardan bağımsız teslim edildi:
+
+- `review.(*Reviewer).Decidable` — seçim 7'nin tek tanımı (yukarıda); `TestReviewDB_TheQuestionIsTheDecisionsAnswer`.
+- `manual.(*Recorder).Preview` M17-50'den hazırdır (seçim 4): bağlı yöneticinin kendi satırı `Writer.OwnRecord` ile `flag`.
+  Kabul 2'nin tablosu `TestManualAtVenueDB_PreviewForetellsTheWrittenVerdict`.
+- Seçim 3: `Entry.AtVenue` + `InsertManualTransactionAtVenue` (lokasyon parametreden, tenant içinde ve `active`; departman kişinin —
+  ölçüldü: dokunuş yolu başka şubedeki dokunuşta da `emp.DepartmentID` yazar, `internal/domain/checkin/checkin.go`). Şube
+  yöneticisinin kapsamı dışındaki lokasyon, var olmayan, başka işletmenin ve pasif lokasyon aynı `manual.ErrVenue` (aynı metin, satır ve
+  audit yok); lokasyon sorusu kişiyi bilmeyi gerektirmediği için kişinin birim yarısından önce sorulur. Eski formun profil kuralı değişmez.
+  `TestManualAtVenueDB_TheChosenVenueIsTheRecords`.
+- Seçim 5: `manual.WorkDayInstant` (saf) ve `(*Recorder).WorkDayInstant` (M17-28'in okuyucusu `dayread.Read` + `Facts.CutoffOf`):
+  başlangıçtan küçük saat ertesi takvim günü, an `workweek.BusinessDayAt` ile geri okunur — başka güne düşerse `ErrNotInWorkDay` (422),
+  DST boşluğu `ErrNoSuchWallClock` (400), çözülemeyen başlangıç `ErrWorkDayUnresolved`. Duvar saati çevirisi tek fonksiyondur
+  (`manual.WallClock`, `time.ParseInLocation`): eski form da onu çağırır, geri almadaki çift anlamlı saat iki yolda aynı ana düşer.
+  `Entry.WorkDay` doluyken yazma anı kişinin kilidi altında **yeniden** okur (başlangıç arada değişirse `ErrNotInWorkDay`, satır yok).
+  `TestWorkDayInstant_TheCardsCases`, `TestWallClock_SaysWhetherTheWallClockExists`, `TestManualAtVenueDB_TheInstantIsReadBackIntoTheWorkDay`.
+- Kabul 2'nin tablosu altı satırdır (rol × kip × bağ: sahip, merkez yönetici, şube yöneticisi; her biri düz kişiyle ve kendi bağlı
+  kişisiyle) × kutu kapalı/açık; Preview = Record = beklenen, ikisi reddederse aynı hata, koşu `ok`'u ve `flag`'i birlikte görür. Bağlı
+  **sahibin** kendi kaydı `ok`'tur ve `self_decided` damgalıdır (ADR 0037 §4, `VerdictFor`); `flag` yalnız bağlı **yöneticinin** kendi
+  kaydıdır (kabul 1).
+- **Arayüzle birlikte açık kalan kabul maddeleri** (kart `done` **değildir**; domain yarısı teslim, kart arayüzle kapanır): rotalar ve
+  FD-1'in 404'ü; askı yürüyüşü (askıda yazmaların reddi); kilitli haftada hiçbir denetimin çizilmemesi; ret notunun log ve audit
+  taramaları; önerilen girişin *Accept*'i; `tappa-brand` denetimi; CLAUDE.md §7 önerisi (Q96 usulü).
 
 **Kabul kriterleri.**
 
@@ -7385,7 +7413,7 @@ değildir:** verdict M17-50'nin, kilit M17-31'in; bu kart yalnız onları çağ�
   arasında değiştiği vakada 422; DST boşluğunda 400.
 - Kilit: Pzt 03:00 çıkışı (başlangıç 05:00) önceki hafta kilitliyken reddedilir, Pzt 06:00 girişi aynı durumda yazılır; kilitli
   haftada denetimler çizilmez ve doğrudan POST reddedilir.
-- Onay/ret görünürlüğü `MayDecide` ile yazmanın kapısı arasında fark yok (her satır sınıfı için tablo testi); kendi kaydında onay
+- Onay/ret görünürlüğü `Decidable` ile yazmanın kapısı arasında fark yok (her satır sınıfı için tablo testi); kendi kaydında onay
   çizilmez; tek sahip kendi kaydını onaylar ve damga yazılır.
 - Ret notu kaydın geçmişinde görünür, log yakalama testinde yoktur; `audit_log` `detail`'i notu taşımaz.
 - Önerinin *Accept*'i: 18:00–02:00 dilimi ve 01:30 çıkışında yazılan an iş gününe düşer; yetkiliye `ok`, şubeye `flag`; kapsam dışı

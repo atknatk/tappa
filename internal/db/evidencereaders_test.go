@@ -102,6 +102,8 @@ var evidenceReaders = map[string]evidenceReaderClass{
 	"InsertManualTransactionAtAnchor": {"not-rendered", "", 0,
 		"the writer (manual, answering a punch claim at its anchor's local venue -- M15-16); it reads the anchor's location_id only, " +
 			"and a peer's-venue anchor is filed by InsertManualSiteTransaction instead"},
+	"InsertManualTransactionAtVenue": {"not-rendered", "", 0,
+		"the writer (manual, the day modal's record at the venue chosen -- M17-30); it reads the location's id and active flag only"},
 	"InsertTransactionReview": {"not-rendered", "", 0, "the review writer reads the decided row's verdict to refuse a non-flag"},
 	"ExistingManualRecord": {"excluded", "t.channel = 'manual'", 1,
 		"T258 (2026-11-09/10): the manual row a press found for the same person, direction, minute and author. Its predicate " +

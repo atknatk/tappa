@@ -313,6 +313,14 @@ func writerInScope(ctx context.Context, q *store.Queries, e Entry, w Writer, hom
 	}
 	venue := home
 	switch {
+	case e.AtVenue:
+		// The dialog's venue is the record's (M17-30 choice 3). Asked on its own first: a venue outside the scope is
+		// the answer a venue that does not exist gets (ErrVenue), and it needs no knowledge of the person.
+		l := e.LocationID
+		if !permission.Decide(actor, permission.ActManualPunchAdd, permission.Target{Locations: []uuid.UUID{l}}).Allow {
+			return ErrVenue
+		}
+		venue = &l
 	case e.AnchorID != uuid.Nil:
 		t, err := q.ReadReviewTarget(ctx, store.ReadReviewTargetParams{TenantID: e.TenantID, ID: e.AnchorID})
 		if errors.Is(err, pgx.ErrNoRows) {
