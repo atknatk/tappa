@@ -83,6 +83,11 @@ type WorkHoursDeps struct {
 	Day      panelWorkDay
 	Leave    panelWorkDayLeave
 	Voidable panelVoidable
+	// Manual is the day modal's manual dialog and the suggestion's Accept (M17-30, internal/domain/manual); nil: not
+	// drawn and the routes answer 404.
+	Manual panelWorkDayManual
+	// Reviews is the day modal's Approve and Reject (M17-30, internal/domain/review); nil: not drawn, 404.
+	Reviews panelWorkDayReviews
 	// UnknownPerson is the day reader's answer for a person outside the unit's week row set: the page's one 404.
 	UnknownPerson error
 	// On is the parity release switch (FD-1): whether the business reads hours through parity.
@@ -101,6 +106,8 @@ type workHoursDeps struct {
 	day           panelWorkDay
 	leave         panelWorkDayLeave
 	voidable      panelVoidable
+	manual        panelWorkDayManual
+	reviews       panelWorkDayReviews
 	on            func(uuid.UUID) bool
 	invalid       error
 	unknownPerson error
@@ -128,6 +135,12 @@ func WorkHours(d WorkHoursDeps) AdminAuthOption {
 		}
 		if !isNil(d.Voidable) {
 			w.voidable = d.Voidable
+		}
+		if !isNil(d.Manual) {
+			w.manual = d.Manual
+		}
+		if !isNil(d.Reviews) {
+			w.reviews = d.Reviews
 		}
 		a.workHours = w
 	}

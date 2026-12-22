@@ -56,7 +56,8 @@ func TestLockOrder_EveryStoppedWriterTakesTheUnitKeysFirst(t *testing.T) {
 		file, decl, keys string
 		after            []string
 	}{
-		{"internal/domain/review/review.go", "func (r *Reviewer) Record(", "tenant.HeldWrite(", []string{"LockPunchDecision(", "gate("}},
+		// Record is decide(…, false) since M17-30's Decidable (decide(…, true), its question): the keys are decide's.
+		{"internal/domain/review/review.go", "func (r *Reviewer) decide(", "tenant.HeldWrite(", []string{"LockPunchDecision(", "gate("}},
 		{"internal/domain/void/void.go", "func (s *Service) run(", "tenant.HeldWrite(", []string{"actor.Mark(", "LockPunchDecision("}},
 		{"internal/domain/leave/leave.go", "func (s *Service) Mark(", "tenant.HeldWrite(", []string{"actor.Mark(", "lockPerson("}},
 		{"internal/domain/leave/leave.go", "func (s *Service) Confirm(", "tenant.HeldWrite(", []string{"actor.Mark(", "lockPerson("}},
@@ -134,7 +135,8 @@ func TestLockOrder_TheTapWaitsOnNoUnitKey(t *testing.T) {
 // list below, each file with the one guarded line that picks it. A new user is a decision: add it here with its guard.
 func TestLockOrder_PeekIsOnlyAQuestionsHolder(t *testing.T) {
 	allowed := map[string]string{
-		"internal/domain/void/void.go": "if mode == voidAsk {\n\t\tholder = worklock.Peek{}",
+		"internal/domain/void/void.go":     "if mode == voidAsk {\n\t\tholder = worklock.Peek{}",
+		"internal/domain/review/review.go": "if ask {\n\t\tholder = worklock.Peek{}",
 	}
 	err := filepath.WalkDir(filepath.Join(repoRoot, "internal"), func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

@@ -119,6 +119,7 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 	r.Get(workHoursHref, a.workHoursSection)
 	r.Get(workHoursLockHref, a.workHoursLockConfirm)
 	r.Get(workDayHref, a.workDaySection)
+	r.Get(workDayManualHref, a.workDayManualDialog)
 	r.Get(docketFragmentPath, a.transactionDockets)
 	// 🔴 THE CSV EXPORT IS REGISTERED HERE FOR THE SAME REASON THE FRAGMENT IS, AND
 	// ITS ONE SIDE EFFECT WAS WEIGHED RATHER THAN OVERLOOKED. It is not a section —
@@ -294,6 +295,10 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		r.Post(workDayVoidHref, a.workDayVoid)
 		r.Post(workDayStartOnlyHref, a.workDayStartOnly)
 		r.Post(workDayStartOnwardHref, a.workDayStartOnward)
+		// M17-30: the day modal's manual record (the dialog and the suggestion's Accept) and a pending record's Approve and
+		// Reject -- both scoped, stopped by a suspension like every write here.
+		r.Post(workDayManualHref, a.workDayManualWrite)
+		r.Post(workDayDecideHref, a.workDayDecide)
 		// 🔴 THE ADDRESS CHANGE (M10 EM-6). Here for the ordinary reason — the Origin
 		// check must run AHEAD of the resolver — and owner-only inside the handler.
 		r.Post(employeeEmailHref, a.employeeEmail)

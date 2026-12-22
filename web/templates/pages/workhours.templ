@@ -239,6 +239,15 @@ templ AdminWorkDay(v WorkDayPageView) {
 	}
 }
 
+// AdminWorkDayManual is the manual dialog as a page, for a request without the script (M17-30).
+templ AdminWorkDayManual(v WorkDayManualPageView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="panel-card max-w-3xl p-0">
+			@components.WorkDayManual(v.Dialog)
+		</div>
+	}
+}
+
 templ workHoursWho(r WorkHoursRow) {
 	<div class="shift-who">
 		<span class="shift-initials" aria-hidden="true">{ r.Initials }</span>

@@ -2429,6 +2429,25 @@
   .wh-day-suggest { @apply border-l-4 border-tappa-green pl-3 text-sm text-ink; }
   .wh-day-pill { @apply inline-flex rounded-full border border-line bg-porcelain px-2 font-mono text-sm text-ink; }
   .wh-day-rejected { @apply flex flex-wrap items-center gap-2 text-sm text-ink/70; }
+  /* M17-30 -- a pending record's Reject (an ink frame round an ink word: outlined, beside the green Approve) and the
+     manual dialog (components/workday.templ WorkDayManual). Palette only: the chosen type is an ink fill with a paper
+     word (16.17:1), the unchosen one paper with an ink word -- not PAGES' green and red: tomato is the palette's refusal
+     and destruction, and a check-out is neither; the word says which type is chosen. The approver's button swaps its words while the review box is ticked (no script). On a phone the dialog
+     is the modal's bottom sheet and its footer buttons stack at full width (.shift-foot). Every press target is 44 px. */
+  .wh-day-reject { @apply inline-flex min-h-11 cursor-pointer list-none items-center rounded-xl border border-ink bg-paper px-3 text-sm text-ink hover:bg-ink/5; }
+  .wh-day-reject::-webkit-details-marker { display: none; }
+  .wh-manual { @apply flex flex-col gap-4; }
+  .wh-manual-info { @apply rounded-xl border border-line bg-porcelain/50 px-3 py-2 text-sm text-ink; }
+  .wh-manual-dirs { @apply grid grid-cols-2 gap-2; }
+  .wh-manual-dir { @apply flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-line bg-paper px-3 font-display text-sm font-medium text-ink; }
+  .wh-manual-dir:has(input:focus-visible) { outline: 2px solid theme('colors.ink'); outline-offset: 2px; }
+  .wh-manual-dir:has(input:checked) { @apply border-ink bg-ink text-paper; }
+  .wh-manual-next { @apply font-mono text-sm text-ink; }
+  .wh-manual-fixed { @apply flex min-h-11 items-center rounded-[10px] border border-line bg-porcelain/50 px-3 text-sm text-ink; }
+  .wh-manual-hold { @apply inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-ink; }
+  .wh-manual-save-held { display: none; }
+  .wh-manual:has(input[name="hold"]:checked) .wh-manual-save-now { display: none; }
+  .wh-manual:has(input[name="hold"]:checked) .wh-manual-save-held { display: inline; }
   /* The name column stays put on a desktop only (PAGES §B.2): below it the whole row scrolls with the days. */
   @media (max-width: 1199px) {
     .wh-grid tbody th, .wh-grid tfoot th, .wh-grid thead th:first-child { position: static; }

@@ -324,6 +324,10 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 // one definition, not a copy. "Already decided" is the one fact Record learns only from the INSERT's unique key; the
 // question reads the review row instead and answers the same error.
 //
+// One step is not Record's: the unit keys. The question takes none (worklock.Peek) and reads the committed lock state,
+// so a page's GET never waits behind a head-office lock -- named cost: a lock committed after the read is not seen,
+// and Record then refuses the press.
+//
 // NAMED COST: one transaction per id (Record's own unit is one record) -- a day's pending records are a handful.
 // outcome is irrelevant to the gate (approve and reject pass the same checks) and is not asked. The answer is
 // advisory: Record judges again.
@@ -372,7 +376,14 @@ func (r *Reviewer) decide(ctx context.Context, d Decision, ask bool) error {
 	var refused *refusalDetail
 	// THE RECORD'S UNIT KEY FIRST (M17-31 choice 9): the week lock's key on the record's unit-week, shared, as the
 	// transaction's first statement (worklock.Hold, through tenant.HeldWrite), then the record's decision key.
-	err := tenant.HeldWrite(ctx, r.data, worklock.Holder{}, d.TenantID, tenant.InScope(d.TenantID, d.ReviewerID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	// THE QUESTION TAKES NO UNIT KEY (worklock.Peek; the M17-35 final gate's LOW, void's twin): Decidable is asked from
+	// the day modal's GET, which must not wait behind a head-office lock; it reads the committed lock state, and Record
+	// judges again under Hold's keys.
+	var holder tenant.WeekHolder = worklock.Holder{}
+	if ask {
+		holder = worklock.Peek{}
+	}
+	err := tenant.HeldWrite(ctx, r.data, holder, d.TenantID, tenant.InScope(d.TenantID, d.ReviewerID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		return recordWeeks(ctx, q, d.TenantID, d.TransactionID)
 	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		refused = nil

@@ -1454,9 +1454,14 @@ var panelTouchTargets = map[string]int{
 	"wh-cell":            44, // .wh-cell             -> min-h-11
 	"wh-elsewhere-press": 44, // .wh-elsewhere-press  -> min-h-11
 	"wh-day-bin":         44, // .wh-day-bin          -> min-h-11
-	"btn":                44, // .btn      -> min-h-11 = 2.75rem
-	"tab-link":           44, // .tab-link -> min-h-11 = 2.75rem
-	"tap-button":         64, // .tap-button -> min-h-16, the employee-facing target
+	// M17-30: the day modal's Reject (a <summary>), the manual dialog's two type presses and its review box (a <label>
+	// round a radio or a checkbox).
+	"wh-day-reject":  44, // .wh-day-reject   -> min-h-11
+	"wh-manual-dir":  44, // .wh-manual-dir   -> min-h-11
+	"wh-manual-hold": 44, // .wh-manual-hold  -> min-h-11
+	"btn":            44, // .btn      -> min-h-11 = 2.75rem
+	"tab-link":       44, // .tab-link -> min-h-11 = 2.75rem
+	"tap-button":     64, // .tap-button -> min-h-16, the employee-facing target
 	// 🔴 .filter-input WAS MISSING AND input.css CLAIMED IT WAS COVERED. M6-03 added
 	// six form controls (a date box and five selects) and wrote "the floor is
 	// asserted against the COMPILED stylesheet by
