@@ -38,6 +38,14 @@ func scopedAccessSQL(t *testing.T) string {
 	return s[i:j+len(end)] + "\n" + string(grants)
 }
 
+// scopedAccessWithheldColumn is the file's after-copy withholding as a predicate over c (pg_class),
+// a (pg_attribute) and v.p (the verb): the personal tables' every column, and Q84's scope writes
+// (deploy/db/scoped-access.sql, "THE M17 PERSONAL TABLES", "THE SCOPE BOUNDARY").
+const scopedAccessWithheldColumn = `(c.relname IN ('employee_personal_details', 'leave_records', 'leave_steps', 'admin_user_scopes')
+	     OR (c.relname = 'admin_users' AND v.p = 'UPDATE' AND a.attname IN ('scope_gen', 'scope_mode', 'role'))
+	     OR (c.relname = 'admin_users' AND v.p = 'INSERT' AND a.attname = 'role')
+	     OR (c.relname = 'employees' AND v.p = 'UPDATE' AND a.attname = 'admin_user_id'))`
+
 // scopedAccessSnapshot lists every privilege either role holds in public, one line each.
 func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 	t.Helper()
@@ -74,7 +82,8 @@ func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 // file's own postcondition refuses to finish if tappa_app is ever granted a write on a definer-only
 // table (the file then would copy it); (i) what BYPASSRLS would add beyond tappa_app is withheld:
 // UPDATE of id/tenant_id anywhere, and DELETE where a RESTRICTIVE policy narrows it
-// (oauth_codes, oauth_tokens, webhook_deliveries).
+// (oauth_codes, oauth_tokens, webhook_deliveries); (j) the M17 personal tables give either role
+// nothing, and Q84's eight scope writes are not copied ((f) leaves both out of its equality).
 //
 // MUTANT (measured, 2026-11-17, second model): the table-level copy loop's `x.grantee =
 // 'tappa_app'::regrole` removed (every grantee's verbs copied) -> the file's postcondition (1)
@@ -182,6 +191,7 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 	         AND has_column_privilege('tappa_readwrite', c.oid, a.attnum, v.p)
 	             <> (has_column_privilege('tappa_app', c.oid, a.attnum, v.p)
 	                 AND NOT (v.p = 'UPDATE' AND a.attname IN ('id', 'tenant_id'))
+	                 AND NOT `+scopedAccessWithheldColumn+`
 	                 AND NOT EXISTS (SELECT 1 FROM pg_policy pol WHERE pol.polrelid = c.oid AND NOT pol.polpermissive
 	                                  AND pol.polcmd IN ('*', CASE v.p WHEN 'INSERT' THEN 'a' ELSE 'w' END)))
 	      UNION ALL
@@ -189,11 +199,13 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 	       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname NOT IN ('tags', 'goose_db_version')
 	         AND has_table_privilege('tappa_readwrite', c.oid, 'DELETE')
 	             <> (has_table_privilege('tappa_app', c.oid, 'DELETE')
+	                 AND c.relname NOT IN ('employee_personal_details', 'leave_records', 'leave_steps', 'admin_user_scopes')
 	                 AND NOT EXISTS (SELECT 1 FROM pg_policy pol WHERE pol.polrelid = c.oid AND NOT pol.polpermissive
 	                                  AND pol.polcmd IN ('*', 'd')))
 	      UNION ALL
 	      SELECT c.relname || ' SELECT' FROM pg_class c
-	       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname <> 'tags'
+	       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+	         AND c.relname NOT IN ('tags', 'employee_personal_details', 'leave_records', 'leave_steps')
 	         AND NOT (has_table_privilege('tappa_readonly', c.oid, 'SELECT') AND has_table_privilege('tappa_readwrite', c.oid, 'SELECT'))`)
 	if err != nil {
 		t.Fatal(err)
@@ -243,6 +255,34 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM (VALUES ('oauth_codes'), ('oauth_tokens'), ('webhook_deliveries')) v(r)
 	        WHERE has_table_privilege('tappa_readwrite', ('public.' || v.r)::regclass, 'DELETE')`); n != 0 {
 		t.Errorf("(i) tappa_readwrite can DELETE from %d of the tables a RESTRICTIVE DELETE policy narrows", n)
+	}
+
+	// (j) the M17 withholdings (the file's header, "THE M17 PERSONAL TABLES" and "THE SCOPE BOUNDARY"):
+	// the personal tables give either role nothing at all, and tappa_readwrite holds none of Q84's eight
+	// scope writes. Tables and columns a schema does not have yet are skipped, as the file skips them;
+	// admin_users.role is the anchor that exists at every version this file meets.
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_attribute a WHERE a.attrelid = 'public.admin_users'::regclass AND a.attname = 'role'
+	        AND has_column_privilege('tappa_app', a.attrelid, a.attnum, 'INSERT') AND has_column_privilege('tappa_app', a.attrelid, a.attnum, 'UPDATE')`); n != 1 {
+		t.Fatalf("(j) anti-vacuity: tappa_app must INSERT and UPDATE admin_users.role (%d), or the withholding proves nothing", n)
+	}
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM (VALUES ('tappa_readonly'), ('tappa_readwrite')) r(n)
+	        CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps')) t(name)
+	        CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) v(p)
+	        WHERE to_regclass(t.name) IS NOT NULL
+	          AND (has_table_privilege(r.n, to_regclass(t.name), v.p)
+	               OR (v.p IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES') AND has_any_column_privilege(r.n, to_regclass(t.name), v.p)))`); n != 0 {
+		t.Errorf("(j) %d privileges of the two roles reach an M17 personal table", n)
+	}
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_class c
+	        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+	       CROSS JOIN (VALUES ('INSERT'), ('UPDATE')) v(p)
+	       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND `+scopedAccessWithheldColumn+`
+	         AND has_column_privilege('tappa_readwrite', c.oid, a.attnum, v.p)`); n != 0 {
+		t.Errorf("(j) tappa_readwrite holds %d of Q84's scope writes", n)
+	}
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = 'admin_user_scopes'
+	        AND has_table_privilege('tappa_readwrite', c.oid, 'DELETE')`); n != 0 {
+		t.Errorf("(j) tappa_readwrite can DELETE from admin_user_scopes")
 	}
 
 	// (g)

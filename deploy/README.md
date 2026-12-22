@@ -3413,6 +3413,33 @@ bu koşunun `tappa_app`'ın o tablodaki yetkisini kopyalamasıyla gelir. Aynı �
 `tappa_app`'ın yetkisini değiştirdiğinde de geçerlidir. Koşu idempotenttir (`internal/db/scopedaccess_test.go` iki
 kez koşup aynı sonucu ölçer).
 
+🔴 **M17'nin kişisel tabloları ve kapsam sınırı (2026-12-22).** Betik kopyadan **sonra** iki küme geri alır (başlığı:
+*"THE M17 PERSONAL TABLES"*, *"THE SCOPE BOUNDARY"*): (a) `employee_personal_details` (00123), `leave_records` ve
+`leave_steps` (00144) — iki rolden **her** yetki, SELECT dahil; migration'ların kendi `REVOKE ALL`'unun aynası; (b) Q84'ün sekiz
+kapsam yazması (`admin_user_scopes` INSERT/UPDATE/DELETE; `admin_users` `scope_gen`/`scope_mode`/`role` UPDATE ve `role` INSERT;
+`employees.admin_user_id` UPDATE). Var olmayan tablo ve sütun atlanır (`to_regclass` / `pg_attribute`): 00117'deki üretimde
+betiğin tek etkisi `tappa_readwrite`'ın `admin_users.role` INSERT/UPDATE'ini kaybetmesidir (geçici bir veritabanında ölçüldü,
+2026-12-22). Son koşullar (9) ve (10) iki kümeyi `pg_auth_members` zincirinin her halkasında (mirassız üyelik dahil) yeniden ölçer
+ve bir yetki kalırsa koşuyu reddeder. Koşudan sonra salt okuma ölçüm, **0 satır** beklenir:
+
+```sql
+WITH RECURSIVE up(member, via) AS (
+    SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+    UNION
+    SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+)
+SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userbyid(up.via) AS via, t.rel, v.verb
+  FROM up
+ CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps')) AS t(rel)
+ CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS v(verb)
+ WHERE pg_catalog.to_regclass(t.rel) IS NOT NULL
+   AND (pg_catalog.has_table_privilege(up.via, pg_catalog.to_regclass(t.rel), v.verb)
+        OR (v.verb IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
+            AND pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(t.rel), v.verb)));
+```
+
+Q84'ün sekiz yazmasının ölçümü M17 dalındaki `deploy/README.md` → *"Bekleyen ops adımı — Q84"* bölümünün üç sorgusudur.
+
 ### 3) Parolalar — üret, Secret'a yaz, rollere ver (ekrana basmadan)
 
 Değerler kabuk değişkeninde ve `mktemp -d`'nin 0700 dizinindedir; argv'ye, log'a, terminale

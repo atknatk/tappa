@@ -69,6 +69,33 @@
 --   * EXECUTE on SECURITY DEFINER functions: none is granted, and the postcondition REFUSES to
 --     finish if either role could execute one (through PUBLIC, say). The op_* / holding_* /
 --     identity_* / resolve_* doors keep their own boundaries (ADR 0020/0021/0027/0031).
+--   * THE M17 PERSONAL TABLES: no privilege at all, for either role -- not even SELECT. The
+--     migrations take them back from both roles (each role on its own, where it exists); this
+--     file's GRANT SELECT ON ALL TABLES and its copy of tappa_app's writes would hand them back on
+--     every re-run, so the file takes them back again, after the copy. The set mirrors the
+--     migrations' own REVOKE ALL exactly:
+--       employee_personal_details -- 00123 (M17-05): ADR 0052 K6's personal fields;
+--       leave_records, leave_steps -- 00144 (M17-20): the leave type is close to health data (GDPR
+--                                     art. 9), the rejection reason is free text.
+--     The other new tables stay readable on purpose (no personal data, the migrations say so):
+--     00144's annual_leave_entitlements, hr_settings, leave_types, public_holidays; 00122's
+--     admin_user_scopes; 00128's preferences; 00142's plan tables.
+--   * THE SCOPE BOUNDARY (M17-04, Q84: user decision (a) 2026-12-14, widened by the orchestrator and
+--     two audit rounds -- deploy/README.md on the M17 branch, "Bekleyen ops adimi -- Q84"). Each of
+--     these eight writes lets tappa_readwrite widen a manager's branch scope without the owner
+--     predicate and without a trail, so none is copied, whatever tappa_app holds:
+--       admin_user_scopes INSERT, UPDATE (table or column), DELETE;
+--       admin_users (scope_gen) UPDATE, (scope_mode) UPDATE, (role) UPDATE, (role) INSERT -- a row
+--         made or turned `owner` is `all` (00122's admin_users_scope_mode_follows_role), and
+--         00126's owner check is AFTER UPDATE only;
+--       employees (admin_user_id) UPDATE -- the link behind the self-decision rules (M17-49/51).
+--     tappa_app holds them column-level (and admin_user_scopes' DELETE table-level; measured on a
+--     throwaway database at goose 144, 2026-12-22), so the column REVOKEs below take them back; if
+--     tappa_app ever holds one table-level, the copy would grant it table-level, the column REVOKE
+--     would not reach it, and postcondition (10) refuses to finish -- closed, not silent.
+--   Both sets are guarded by to_regclass / pg_attribute: production is at 00117 today, where none
+--   of the M17 tables or columns exist (admin_users.role does); the file skips what is absent and
+--   takes it back on the first run after the deploy that creates it.
 --
 -- 🔴 WHEN TO RE-RUN IT: after any deploy whose migrations CREATE a table or change tappa_app's
 -- grants. The default privileges give a NEW table SELECT to both roles and NOTHING else: a write on
@@ -258,6 +285,41 @@ BEGIN
 END
 $$;
 
+-- Withheld after the copy (header: "THE M17 PERSONAL TABLES", "THE SCOPE BOUNDARY"). A table-level
+-- REVOKE also removes that table's column grants. Each object is looked up first, so the block runs
+-- unchanged on a database that does not have it yet (production at 00117).
+DO $$
+DECLARE
+    rel regclass;
+    w record;
+BEGIN
+    -- The personal tables: every privilege, both roles (00123's and 00144's REVOKE ALL).
+    FOR rel IN
+        SELECT pg_catalog.to_regclass(t.name)
+          FROM (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps')) AS t(name)
+         WHERE pg_catalog.to_regclass(t.name) IS NOT NULL
+    LOOP
+        EXECUTE format('REVOKE ALL ON %s FROM tappa_readonly, tappa_readwrite', rel);
+    END LOOP;
+
+    -- The scope boundary (Q84): admin_user_scopes' three writes, table-level (column grants with them).
+    IF pg_catalog.to_regclass('public.admin_user_scopes') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE, DELETE ON public.admin_user_scopes FROM tappa_readonly, tappa_readwrite;
+    END IF;
+    -- ... and the five column writes, each where its column exists.
+    FOR w IN
+        SELECT c.oid::regclass AS rel, quote_ident(a.attname) AS col, v.verb
+          FROM (VALUES ('admin_users', 'scope_gen', 'UPDATE'), ('admin_users', 'scope_mode', 'UPDATE'),
+                       ('admin_users', 'role', 'UPDATE'), ('admin_users', 'role', 'INSERT'),
+                       ('employees', 'admin_user_id', 'UPDATE')) AS v(tab, col, verb)
+          JOIN pg_catalog.pg_class c ON c.relname = v.tab AND c.relnamespace = 'public'::regnamespace
+          JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname = v.col AND a.attnum > 0 AND NOT a.attisdropped
+    LOOP
+        EXECUTE format('REVOKE %s (%s) ON %s FROM tappa_readonly, tappa_readwrite', w.verb, w.col, w.rel);
+    END LOOP;
+END
+$$;
+
 -- 🔴 NO CONNECTION LOG, AND WHY (ADR 0048 §5 madde 12). The intended belt was role-level
 -- `ALTER ROLE ... SET log_connections = on` / `log_disconnections = on`. Measured on PostgreSQL
 -- 17.10 (this image), as the superuser, inside and outside a transaction: "ERROR: parameter
@@ -400,6 +462,62 @@ BEGIN
        AND has_function_privilege(r.oid, p.oid, 'EXECUTE');
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'scoped-access: these roles can EXECUTE a SECURITY DEFINER function (the doors of ADR 0020/0021/0027/0031 are not theirs): %', bad;
+    END IF;
+
+    -- (9) the M17 personal tables: no privilege at all, for either role, ALSO THROUGH A MEMBERSHIP.
+    -- has_*_privilege(role, ...) counts only what the role INHERITS: after `GRANT tappa_app TO
+    -- tappa_readwrite WITH INHERIT FALSE` every has_* of tappa_readwrite is false, yet `SET ROLE
+    -- tappa_app` reaches the table (measured, deploy/README.md on the M17 branch, Q84). So the
+    -- privilege is asked of every role in the pg_auth_members chain (via), inherited or not. The
+    -- precondition already refuses any membership; this re-measures the result, not the intent.
+    WITH RECURSIVE up(member, via) AS (
+        SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+        UNION
+        SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+    )
+    SELECT string_agg(DISTINCT pg_catalog.pg_get_userbyid(up.member) || ' via ' || pg_catalog.pg_get_userbyid(up.via)
+                      || ':' || t.name || ':' || v.verb, ', ')
+      INTO bad
+      FROM up
+     CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps')) AS t(name)
+     CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'),
+                        ('MAINTAIN')) AS v(verb)
+     WHERE pg_catalog.to_regclass(t.name) IS NOT NULL
+       AND (pg_catalog.has_table_privilege(up.via, pg_catalog.to_regclass(t.name), v.verb)
+            OR (v.verb IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
+                AND pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(t.name), v.verb)));
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'scoped-access: tappa_readonly or tappa_readwrite reaches an M17 personal table (00123, 00144): %', bad;
+    END IF;
+
+    -- (10) the scope boundary (Q84): none of the eight writes, for either role, through the same
+    -- chain (a membership in tappa_app, tappa_owner or tappa_identitydefiner would lend one).
+    WITH RECURSIVE up(member, via) AS (
+        SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+        UNION
+        SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+    )
+    SELECT string_agg(DISTINCT pg_catalog.pg_get_userbyid(up.member) || ' via ' || pg_catalog.pg_get_userbyid(up.via)
+                      || ':' || w.name || coalesce('(' || w.col || ')', '') || ':' || w.verb, ', ')
+      INTO bad
+      FROM up
+     CROSS JOIN (VALUES ('public.admin_user_scopes', NULL, 'INSERT'), ('public.admin_user_scopes', NULL, 'UPDATE'),
+                        ('public.admin_user_scopes', NULL, 'DELETE'), ('public.admin_users', 'scope_gen', 'UPDATE'),
+                        ('public.admin_users', 'scope_mode', 'UPDATE'), ('public.admin_users', 'role', 'UPDATE'),
+                        ('public.admin_users', 'role', 'INSERT'), ('public.employees', 'admin_user_id', 'UPDATE'))
+                AS w(name, col, verb)
+     WHERE pg_catalog.to_regclass(w.name) IS NOT NULL
+       AND CASE WHEN w.col IS NULL AND w.verb = 'DELETE'
+                     THEN pg_catalog.has_table_privilege(up.via, pg_catalog.to_regclass(w.name), 'DELETE')
+                WHEN w.col IS NULL
+                     THEN pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(w.name), w.verb)
+                ELSE EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+                              WHERE a.attrelid = pg_catalog.to_regclass(w.name) AND a.attname = w.col
+                                AND a.attnum > 0 AND NOT a.attisdropped
+                                AND pg_catalog.has_column_privilege(up.via, a.attrelid, a.attnum, w.verb))
+           END;
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'scoped-access: tappa_readonly or tappa_readwrite holds a write that widens a manager''s scope (M17-04, Q84): %', bad;
     END IF;
 END
 $$;
