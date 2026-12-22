@@ -26,58 +26,58 @@ templ AdminWorkHours(v WorkHoursView) {
 
 // workHoursBody is the section's body: the toolbar and the board.
 templ workHoursBody(v WorkHoursView) {
-		<div class="flex min-w-0 flex-col gap-4">
-			@workHoursToolbar(v)
-			if v.Failed {
-				@components.PanelNotice(components.ToneAlert, "Failed to load work hours") {
-					<p>Nothing was changed. <a class="hit-link font-medium text-ink underline" href={ templ.URL(v.RetryHref) }>Try again</a></p>
+	<div class="flex min-w-0 flex-col gap-4">
+		@workHoursToolbar(v)
+		if v.Failed {
+			@components.PanelNotice(components.ToneAlert, "Failed to load work hours") {
+				<p>Nothing was changed. <a class="hit-link font-medium text-ink underline" href={ templ.URL(v.RetryHref) }>Try again</a></p>
+			}
+		} else if !v.Selected {
+			@components.PanelEmpty("Work Hours", "Select a unit", components.PanelEmptyCTA{}) {
+				<p>Choose a venue or a department in the unit list to see its week.</p>
+			}
+		} else if v.Mode.Custom {
+			@components.PanelEmpty(v.UnitName, "Choose the dates, then export.", components.PanelEmptyCTA{}) {
+				<p>The spreadsheet holds every day from the start date to the end date, at most 62 days. A locked week's days carry the figures of the lock.</p>
+			}
+		} else {
+			<div id="work-hours-board" class="flex min-w-0 flex-col gap-4">
+				if v.Lock.Band {
+					<p class="shift-band" role="status">
+						<span class="lock-mini" aria-hidden="true"></span>
+						<span>
+							{ v.Lock.Sentence }
+							if v.Lock.Late != "" {
+								{ " " }
+								<span class="font-mono">{ v.Lock.Late }</span>
+							}
+						</span>
+					</p>
 				}
-			} else if !v.Selected {
-				@components.PanelEmpty("Work Hours", "Select a unit", components.PanelEmptyCTA{}) {
-					<p>Choose a venue or a department in the unit list to see its week.</p>
-				}
-			} else if v.Mode.Custom {
-				@components.PanelEmpty(v.UnitName, "Choose the dates, then export.", components.PanelEmptyCTA{}) {
-					<p>The spreadsheet holds every day from the start date to the end date, at most 62 days. A locked week's days carry the figures of the lock.</p>
-				}
-			} else {
-				<div id="work-hours-board" class="flex min-w-0 flex-col gap-4">
-					if v.Lock.Band {
-						<p class="shift-band" role="status">
-							<span class="lock-mini" aria-hidden="true"></span>
-							<span>
-								{ v.Lock.Sentence }
-								if v.Lock.Late != "" {
-									{ " " }
-									<span class="font-mono">{ v.Lock.Late }</span>
-								}
-							</span>
-						</p>
+				if v.TooMany {
+					@components.PanelNotice(components.ToneWarn, "There are too many records to draw this week") {
+						<p>This week of { v.UnitName } holds more records than the page can count at once, so no figure is drawn: a total that leaves records out would read as complete. Nothing was changed.</p>
 					}
-					if v.TooMany {
-						@components.PanelNotice(components.ToneWarn, "There are too many records to draw this week") {
-							<p>This week of { v.UnitName } holds more records than the page can count at once, so no figure is drawn: a total that leaves records out would read as complete. Nothing was changed.</p>
+				} else {
+					if v.Unbucketed != "" {
+						<p class="wh-status" role="status">{ v.Unbucketed }</p>
+					}
+					if v.LabelsFailed {
+						@components.PanelNotice(components.ToneWarn, "Leave badges are missing") {
+							<p>The leave records could not be read, so this week's leave badges are not drawn. The hours below are complete.</p>
+						}
+					}
+					if len(v.Rows) == 0 {
+						@components.PanelEmpty(v.UnitName, "Nobody worked in this unit", components.PanelEmptyCTA{}) {
+							<p>Nobody belongs to this unit in the week of { v.Week.Range }, and nobody from another unit has a record here.</p>
 						}
 					} else {
-						if v.Unbucketed != "" {
-							<p class="wh-status" role="status">{ v.Unbucketed }</p>
-						}
-						if v.LabelsFailed {
-							@components.PanelNotice(components.ToneWarn, "Leave badges are missing") {
-								<p>The leave records could not be read, so this week's leave badges are not drawn. The hours below are complete.</p>
-							}
-						}
-						if len(v.Rows) == 0 {
-							@components.PanelEmpty(v.UnitName, "Nobody worked in this unit", components.PanelEmptyCTA{}) {
-								<p>Nobody belongs to this unit in the week of { v.Week.Range }, and nobody from another unit has a record here.</p>
-							}
-						} else {
-							@workHoursGrid(v)
-						}
+						@workHoursGrid(v)
 					}
-				</div>
-			}
-		</div>
+				}
+			</div>
+		}
+	</div>
 }
 
 // workHoursToolbar is the picker, the week's navigation and head office's lock button. On a phone it stacks.
@@ -206,9 +206,12 @@ templ workHoursGrid(v WorkHoursView) {
 // workHoursFoot is the grid's footer. oob marks it for an out-of-band swap: every day modal write answers with it, so
 // the day totals refresh with the person's row (M17-30's review, N1).
 templ workHoursFoot(f WorkHoursFooter, oob bool) {
-	<tfoot id="work-hours-foot" if oob {
-		hx-swap-oob="true"
-	}>
+	<tfoot
+		id="work-hours-foot"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
 		<tr>
 			<th scope="row" class="font-normal">Day total</th>
 			for _, d := range f.Days {
@@ -227,9 +230,13 @@ templ workHoursFoot(f WorkHoursFooter, oob bool) {
 // workHoursTr is one person's row. oob marks it for an out-of-band swap: the day modal's write answers with the modal and
 // this row, so the grid row refreshes with it (M17-35 choice 13). The id is the person's, so the swap finds its row.
 templ workHoursTr(r WorkHoursRow, oob bool) {
-	<tr id={ "work-hours-row-" + r.ID } class={ templ.KV("shift-zebra", r.Zebra) } if oob {
-		hx-swap-oob="true"
-	}>
+	<tr
+		id={ "work-hours-row-" + r.ID }
+		class={ templ.KV("shift-zebra", r.Zebra) }
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
 		<th scope="row" class="font-normal">
 			@workHoursWho(r)
 		</th>

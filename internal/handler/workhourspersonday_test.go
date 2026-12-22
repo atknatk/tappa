@@ -36,7 +36,7 @@ func newPersonDayWorld(t *testing.T, role string, scope permission.Scope, d work
 	w := &personDayWorld{day: &fakeWorkDay{day: d}, void: &fakeVoidable{answer: everyVoidable}, leave: &fakeWorkDayLeave{}}
 	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
 		On: func(uuid.UUID) bool { return true }, Person: &fakeWorkHoursPerson{days: whPersonDays()},
-		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: wdUnknown}
+		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: errWDUnknown}
 	w.cardWorld = newCardWorldWith(t, role, scope, nil, WorkHours(deps), PunchVoids(&fakeVoid{}))
 	return w
 }
@@ -173,7 +173,7 @@ func TestCardWorkHours_TheViewColumn(t *testing.T) {
 func personCardWorldWithDay(t *testing.T, p *fakeWorkHoursPerson, pd *personDayWorld) *cardWorld {
 	t.Helper()
 	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
-		On: func(uuid.UUID) bool { return true }, Person: p, Day: pd.day, Leave: pd.leave, Voidable: pd.void, UnknownPerson: wdUnknown}
+		On: func(uuid.UUID) bool { return true }, Person: p, Day: pd.day, Leave: pd.leave, Voidable: pd.void, UnknownPerson: errWDUnknown}
 	return newCardWorldWith(t, "owner", cardAllScope, nil, WorkHours(deps))
 }
 
@@ -335,7 +335,7 @@ func newPersonDayWorldWriting(t *testing.T, role string, scope permission.Scope,
 		manual: newFakeWorkDayManual()}
 	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
 		On: func(uuid.UUID) bool { return true }, Person: &fakeWorkHoursPerson{days: whPersonDays()},
-		Day: pd.day, Leave: pd.leave, Voidable: pd.void, UnknownPerson: wdUnknown,
+		Day: pd.day, Leave: pd.leave, Voidable: pd.void, UnknownPerson: errWDUnknown,
 		Manual: pd.manual, Reviews: &fakeWorkDayReviews{}}
 	pd.cardWorld = newCardWorldWith(t, role, scope, nil, WorkHours(deps), PunchVoids(&fakeVoid{}))
 	return pd
