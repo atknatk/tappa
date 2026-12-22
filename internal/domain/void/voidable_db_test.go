@@ -1,12 +1,15 @@
 package void
 
 import (
+	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/tenant"
 )
@@ -182,5 +185,51 @@ func TestVoidDB_TheQuestionIsTheWritesAnswer(t *testing.T) {
 	}
 	if n := w.voids(inLocked); n != 0 {
 		t.Errorf("a locked week's record carries %d void(s)", n)
+	}
+
+	// THE QUESTION WAITS ON NO LOCKER (M17-35 final gate, security LOW; worklock.Peek): a head-office locker holds A's
+	// unit key exclusively, as a lock in progress does. The modal's question answers at once -- the locked week's record
+	// ClassWeekLocked (its bin absent), a record of an open unit (B) ClassVoided (its bin drawn) -- while the void itself
+	// still takes A's key and is refused behind the locker (ErrUnitBusy after Hold's 5 s), writing nothing.
+	pOpen := w.person(w.b, uuid.Nil)
+	w.tenantExec(`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, source)
+	              VALUES ($1, $2, $3, current_date - 120, 'backfill')`, w.tenant, pOpen, w.b)
+	inOpen := w.record(rec{at: next(), person: pOpen, venue: w.b, verdict: "ok"})
+	locker, cerr := pgx.Connect(w.ctx, os.Getenv("DATABASE_MIGRATE_URL"))
+	if cerr != nil {
+		t.Fatal(cerr)
+	}
+	defer func() { _ = locker.Close(context.Background()) }()
+	ltx, err := locker.Begin(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ltx.Rollback(context.Background()) }()
+	key := "hr-unit:" + w.tenant.String() + ":" + tenant.Unit{LocationID: w.a}.UnitText()
+	if _, err := ltx.Exec(w.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	rows, err = w.svc.Voidable(w.ctx, w.actor(w.own), []uuid.UUID{inLocked, inOpen})
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("the question waited %v behind a locker's key, want no wait", took)
+	}
+	if err != nil || len(rows) != 2 || rows[0].Class != ClassWeekLocked || rows[1].Class != ClassVoided {
+		t.Errorf("the question behind a locker: %+v, %v; want [%q %q]", rows, err, ClassWeekLocked, ClassVoided)
+	}
+	start = time.Now()
+	if _, err := w.svc.Void(w.ctx, w.actor(w.own), inLocked, "behind the locker"); !errors.Is(err, tenant.ErrUnitBusy) {
+		t.Errorf("the void behind a locker's key: %v, want tenant.ErrUnitBusy", err)
+	}
+	if took := time.Since(start); took < 4*time.Second {
+		t.Errorf("the void answered in %v behind the locker: it did not take the unit key", took)
+	}
+	if err := ltx.Rollback(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{inLocked, inOpen} {
+		if n := w.voids(id); n != 0 {
+			t.Errorf("the locker round wrote %d void(s)", n)
+		}
 	}
 }

@@ -267,7 +267,8 @@ func recordsWeeks(ctx context.Context, q *store.Queries, tenantID uuid.UUID, ids
 // the decision keys, the scope, the classes, the pending flag's decision gate, the own record), stopped before the
 // INSERT: nothing is written, no refusal is trailed, nothing is logged, and the transaction is rolled back. So a drawn
 // button is one the write accepts, and an undrawn one the write refuses -- there is no second copy of the gate to
-// drift. The errors are VoidMany's: ErrNotAvailable (the switch), ErrUnknownRecord (an id out of view or unknown drops
+// drift. One step is not the write's: the unit keys. The question takes none (worklock.Peek) and reads the committed
+// lock state, so a page's GET never waits behind a head-office lock; the write takes them and judges again. The errors are VoidMany's: ErrNotAvailable (the switch), ErrUnknownRecord (an id out of view or unknown drops
 // the whole question, as it drops a batch -- ask about the reader's own listed records), ErrInvalid (no id, a repeat,
 // more than MaxBatch), ErrNotAWriter. The answer is advisory: the write judges again under the same keys.
 func (s *Service) Voidable(ctx context.Context, actor Actor, ids []uuid.UUID) ([]Row, error) {
@@ -348,7 +349,13 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, mode runMod
 
 	var rows []Row
 	var refusals []refusalDetail
-	err := tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, tenant.InScope(tenantID, actor.AdminUserID(), func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	// THE QUESTION TAKES NO UNIT KEY (worklock.Peek): it is asked from the modal's GET, which must not wait behind a
+	// head-office lock; it reads the committed lock state, and the write judges again under Hold's keys.
+	var holder tenant.WeekHolder = worklock.Holder{}
+	if mode == voidAsk {
+		holder = worklock.Peek{}
+	}
+	err := tenant.HeldWrite(ctx, s.data, holder, tenantID, tenant.InScope(tenantID, actor.AdminUserID(), func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		return recordsWeeks(ctx, q, tenantID, req.IDs)
 	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		rows, refusals = make([]Row, len(req.IDs)), nil
