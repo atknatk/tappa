@@ -1728,6 +1728,11 @@ var employeeLocationReaders = []string{
 	"ListRecentDeletionRequests", "ListRecentTapsForEmployee", "TenantHasAnyTransaction",
 	// M17-04 audit (LOW, D2): the roster's last-taps strip and the review's decision banner carry the same punch rule.
 	"ListLastTapsForEmployees", "GetTransactionReviewInView",
+	// M17-32: the parity path's countable set carries ListWorkedShiftEvents' scope predicate (EXISTS over
+	// employees.location_id): a person with no home venue is head office's alone, never a branch's. The parity
+	// cutoff read is GetEmployeeForTap's coalesce: no home venue is no branch tier (the skipped level), the
+	// department's or the business's cutoff applies -- never a guessed branch.
+	"ListCountablePunches", "ListPeopleDayCutoffs",
 	// Audit rounds 2 (item 9), 6, 7 and 8: a branch view's plaque "last seen" and chip reads -- the punch rule. Head
 	// office's ListTagLastSeen reads every tap, as before M17-04.
 	"ListTagViewCounters",

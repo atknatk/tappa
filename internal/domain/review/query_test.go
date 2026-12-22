@@ -101,19 +101,35 @@ var tableFreeLocks = map[string]string{
 	"LockPunchDecision": "the record's decision key (M17-29 choice 4, ADR 0053 §2.4): pg_advisory_xact_lock over a key built from the tenant and the record",
 }
 
-// tableFreeLockFindings is why body is not a table-free lock, or "": no FROM and no JOIN, the transaction-scoped
-// advisory lock, and the tenant parameter in its key.
+var (
+	// tableFreeLockShape is the WHOLE prepared body (security LOW 2): one SELECT of one pg_advisory_xact_lock over one
+	// hashtextextended, and nothing before or after it -- a CTE, a second column or a second statement is not a lock.
+	tableFreeLockShape = regexp.MustCompile(`(?is)^\s*SELECT\s+pg_advisory_xact_lock\(\s*hashtextextended\([^;]*\)\s*\)\s*;?\s*$`)
+	// tableFreeLockWords are what a lock never says: a write, a CTE, a table.
+	tableFreeLockWords = regexp.MustCompile(`(?i)\b(UPDATE|INSERT|DELETE|WITH|FROM|JOIN)\b`)
+	// tableFreeLockCall is every call in the body; a lock calls the two lock functions and sqlc.arg alone.
+	tableFreeLockCall  = regexp.MustCompile(`(?i)\b([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)\s*\(`)
+	tableFreeLockCalls = map[string]bool{"pg_advisory_xact_lock": true, "hashtextextended": true, "sqlc.arg": true}
+)
+
+// tableFreeLockFindings is why body is not a table-free lock, or "": the whole body is one transaction-scoped advisory
+// lock (tableFreeLockShape), it says no write, CTE or table, it calls nothing else (a session lock beside it, a
+// function with side effects), and the tenant parameter is in its key.
 func tableFreeLockFindings(body string) string {
 	prepared, err := sqlbelt.Prepare(body)
 	if err != nil {
 		return err.Error()
 	}
-	upper := strings.ToUpper(prepared)
-	switch {
-	case regexp.MustCompile(`\b(FROM|JOIN)\b`).MatchString(upper):
-		return "it reads a table"
-	case !strings.Contains(prepared, "pg_advisory_xact_lock("):
-		return "it is not pg_advisory_xact_lock"
+	if m := tableFreeLockWords.FindString(prepared); m != "" {
+		return "it says " + strings.ToUpper(m) + ": a lock reads no table and writes nothing"
+	}
+	for _, m := range tableFreeLockCall.FindAllStringSubmatch(prepared, -1) {
+		if name := strings.ToLower(m[1]); !tableFreeLockCalls[name] {
+			return "it calls " + name + "(: a lock calls pg_advisory_xact_lock and hashtextextended alone"
+		}
+	}
+	if strings.Count(strings.ToLower(prepared), "pg_advisory_xact_lock(") != 1 || !tableFreeLockShape.MatchString(prepared) {
+		return "it is not one SELECT pg_advisory_xact_lock(hashtextextended(...)) and nothing else"
 	}
 	// The literal is blanked in prepared, so the key is read from the raw text with its comment lines dropped.
 	var code []string
@@ -139,10 +155,22 @@ func TestTableFreeLocks_TheShapeIsChecked(t *testing.T) {
 		"a table read":    "SELECT pg_advisory_xact_lock(hashtextextended(t.id::text, 0)) FROM transactions t WHERE t.id = sqlc.arg('tenant_id');",
 		"a session lock":  "SELECT pg_advisory_lock(hashtextextended(sqlc.arg('tenant_id')::uuid::text, 0));",
 		"no tenant in it": "SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg('transaction_id')::uuid::text, 0));",
+		// Security LOW 2's three controls: each holds the real lock, and something beside it.
+		"a CTE with an UPDATE": "WITH x AS (UPDATE employees SET status = status RETURNING 1) " +
+			"SELECT pg_advisory_xact_lock(hashtextextended('punch-decision:' || sqlc.arg('tenant_id')::uuid::text, 0));",
+		"an extra function call": "SELECT pg_advisory_xact_lock(hashtextextended('punch-decision:' || sqlc.arg('tenant_id')::uuid::text, 0)), " +
+			"set_config('app.tenant_id', '', true);",
+		"a session lock beside the xact lock": "SELECT pg_advisory_xact_lock(hashtextextended('punch-decision:' || sqlc.arg('tenant_id')::uuid::text, 0)), " +
+			"pg_advisory_lock(hashtextextended(sqlc.arg('tenant_id')::uuid::text, 0));",
+		"a second statement": "SELECT pg_advisory_xact_lock(hashtextextended('k' || sqlc.arg('tenant_id')::uuid::text, 0)); SELECT 1;",
+		"two xact locks": "SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg('tenant_id')::uuid::text, 0)), " +
+			"pg_advisory_xact_lock(hashtextextended(sqlc.arg('tenant_id')::uuid::text, 1));",
 	} {
-		if tableFreeLockFindings(body) == "" {
+		f := tableFreeLockFindings(body)
+		if f == "" {
 			t.Errorf("CONTROL: %s passes as a table-free lock", what)
 		}
+		t.Logf("%s: %s", what, f)
 	}
 }
 

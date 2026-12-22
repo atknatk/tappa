@@ -280,7 +280,14 @@ func ParityDays(punches []ParityPunch, cutoffs map[uuid.UUID]workweek.CutoffOf, 
 	}
 	out := make(map[uuid.UUID]parity.Result, len(byPerson))
 	for id, ps := range byPerson {
-		in := parity.Input{Punches: ps, Range: rng, Zone: zone, Cutoff: cutoffs[id]}
+		cutoff := cutoffs[id]
+		if cutoff == nil {
+			// NO CUTOFF IS NO DAY, NOT A BAD INPUT (third eye N1): the engine refuses a nil Cutoff with ErrBadInput, which
+			// would fail every person's figures for one person's missing entry. A cutoff that never answers puts this
+			// person's punches in Unbucketed -- the doc's promise -- and leaves everybody else computed.
+			cutoff = noCutoff
+		}
+		in := parity.Input{Punches: ps, Range: rng, Zone: zone, Cutoff: cutoff}
 		if leave != nil {
 			person := id
 			in.LeaveInView = func(d workweek.Date) bool { return leave(person, d) }
@@ -293,6 +300,9 @@ func ParityDays(punches []ParityPunch, cutoffs map[uuid.UUID]workweek.CutoffOf, 
 	}
 	return out, nil
 }
+
+// noCutoff is a person's cutoff when ParityDays was given none: no day is ever answered.
+func noCutoff(workweek.Date) (time.Duration, bool) { return 0, false }
 
 // parityPunches is the report's events on ParityDays' input, each classed by class.
 func parityPunches(evs []reportEvent, class func(verdict, review string) parity.Class) []ParityPunch {
