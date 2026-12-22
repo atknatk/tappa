@@ -1239,8 +1239,9 @@ WHERE t.tenant_id = @tenant_id
 -- THE SEED (re-read 2026-12-22, M17-37 gate 4): once scripts/seed.sh's second step (seedkeys) had run -- the earlier
 -- 500 was a database loaded from seed.sql alone. Same method, GENERIC and CUSTOM (force_custom_plan), as tappa_app
 -- under the tenant's context, after ANALYZE: 106 KF rows, the week window returning 78, no voids. The seed does NOT
--- read transactions_tenant_employee_directed_idx: generic is an Index Scan on transactions_tenant_occurred_idx, the
--- joins and the voids anti-join probed per row (loops=78) and a quicksort of the 78 rows; shared hit 193,
+-- read transactions_tenant_employee_directed_idx: generic is an Index Scan on transactions_tenant_occurred_idx,
+-- employees hashed once (a Hash Right Join), the other three joins and the voids anti-join probed per row (loops=78)
+-- and a quicksort of the 78 rows; shared hit 193,
 -- 1.23 / 1.24 / 1.20 ms. Custom: a Seq Scan, hash joins, the voids side once under a Materialize; shared hit 18,
 -- 0.51 / 0.55 / 0.51 ms. The ordered index is the throwaway's 24 000-row choice; at the seed's size the planner
 -- sorts instead, and the times say nothing about scale.

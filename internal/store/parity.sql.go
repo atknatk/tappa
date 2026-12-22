@@ -191,7 +191,8 @@ type ListCountablePunchesRow struct {
 // refuses by name. Same method, both GENERIC and CUSTOM (force_custom_plan), as tappa_app under the tenant's
 // context, after ANALYZE: the KF tenant held 106 rows (seed.sql plus this machine's simulated days), the window
 // returned 78, no voids, no reviews. Generic, three runs: an Index Scan on transactions_tenant_occurred_idx (tenant
-// and range as its Index Cond), the four left joins and the voids anti-join probed per row (loops=78), a quicksort;
+// and range as its Index Cond), employees hashed once (a Hash Right Join), the other three joins and the voids
+// anti-join probed per row (loops=78), a quicksort;
 // shared hit 193, 1.40 / 1.20 / 1.20 ms. Custom: a Seq Scan of the table, hash joins, the voids side once under a
 // Materialize; shared hit 18, 0.70 / 0.55 / 0.62 ms, planning 1.5 ms. At this size the times say nothing about
 // scale (the throwaway reading above does); the seed answers the statement in the same shape.
