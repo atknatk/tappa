@@ -4689,6 +4689,45 @@ type Querier interface {
 	// live refresh token (none: "Expired -- reconnect from the app", the "Uygulama notları"). The app's
 	// name and state are resolve_oauth_client's (tappa_app reads nothing of oauth_clients).
 	ListConnectedApps(ctx context.Context, tenantID uuid.UUID) ([]ListConnectedAppsRow, error)
+	// GET /v1/timesheets' page on the parity path (ADR 0046): at most page_size employees, in id order after the cursor,
+	// among those with a countable punch in [from_at, to_at) -- the caller passes the punches' widened window, so a
+	// business day's after-midnight punch pages its person -- ListTimesheetShiftEvents' page CTE with the countable set's
+	// predicates (no void, no practice, a direction). The punches themselves are then read by
+	// ListCountablePunches over the widened window for exactly these people. /v1 has no branch view (the key is the
+	// business's), so the statement carries no scope.
+	ListCountablePeople(ctx context.Context, arg ListCountablePeopleParams) ([]uuid.UUID, error)
+	// M17-32 (ADR 0052 K1, K2, §6; ADR 0053 §2.6): the parity path's reads. The algorithm is M17-27's pure engine
+	// (internal/domain/parity); internal/domain/ledger asks the switch once per request and, when it is on, reads the
+	// hours through these statements instead of the chain's (ListWorkedShiftEvents and its two siblings).
+	// THE COUNTABLE SET (FD-10), ONE STATEMENT: every punch that may enter a parity day of the request.
+	//
+	// 🔴 IT IS A READ AND ONLY A READ (§4.3): no total is stored; internal/domain/ledger recomputes on every view.
+	//
+	// THE COLUMNS ARE ListWorkedShiftEvents' OWN, IN ITS ORDER, PLUS t.id AND t.direction_source. internal/domain/ledger
+	// maps each row onto a store.ListWorkedShiftEventsRow field by field (countableRow) so the same events() names the
+	// venue and resolves the shift for the lateness column; the engine orders two punches at one instant by t.id and the
+	// review warnings read direction_source. Everything ListWorkedShiftEvents' block says about what is NOT selected
+	// (no gps_lat, gps_lng, source_ip, policy_context, entered_by -- section 4.7) and about the LEFT JOINs (section 4.6)
+	// holds here.
+	//
+	// WHAT IS IN THE SET, IN THE STATEMENT (choice 3):
+	//   * a voided record is never read (M17-29's transaction_voids, the anti-join) -- in no total and no raw count;
+	//   * reject and ignored carry no direction (00014), so `t.type IS NOT NULL` leaves them out; practice is left out;
+	//   * a pending and a refused flag ARE read: the engine puts them in the raw and pending counts, never in the total
+	//     (the caller's class from the verdict and the review).
+	//
+	// THE WINDOW IS THE CALLER'S ±24 h WIDENING (HR-REF §4.3.2/1): from_at is the range's first local midnight minus
+	// 24 h, until_at its last plus 24 h; the engine drops the buckets outside the range. Bounds are bare parameters
+	// (CLAUDE.md §6, API-8). employee_ids NULL reads every person; a list narrows to them (My hours, /v1's page).
+	//
+	// THE SCOPE (M17-04, choice 3): ListWorkedShiftEvents' predicate -- the punch's venue AND the person's profile venue
+	// in the view -- inside the statement, before the LIMIT. A holding peer's row (location_id NULL) is head office's.
+	//
+	// TENANT SCOPE (§4.5): the explicit predicate beside RLS; every JOIN restates tenant_id.
+	//
+	// ORDERED BY (employee_id, occurred_at, id) and LIMITed one past ReportEventCap: a cut person is a floor, never a
+	// total (ADR 0046 §3, readLimit/truncatedBy).
+	ListCountablePunches(ctx context.Context, arg ListCountablePunchesParams) ([]ListCountablePunchesRow, error)
 	// Every department with its venue, its stored cutoff (NULL = inherit) and its own shift.
 	ListDayCutoffDepartments(ctx context.Context, arg ListDayCutoffDepartmentsParams) ([]ListDayCutoffDepartmentsRow, error)
 	// The people a level's cutoff can reach: everybody who is not deactivated (a person who
@@ -5569,6 +5608,13 @@ type Querier interface {
 	// every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 	// its cap to say "more").
 	ListPendingPunchClaims(ctx context.Context, arg ListPendingPunchClaimsParams) ([]ListPendingPunchClaimsRow, error)
+	// Each named person's day cutoff -- the wall-clock time their business day starts -- for the parity path's bucketing
+	// (ADR 0052 K2, M17-32 choice 5). It is GetEmployeeForTap's effective_day_cutoff, the same coalesce (person,
+	// department, PROFILE branch, business) and the same joins, so a read buckets a punch by the cutoff the tap path judged
+	// its direction by. M17-28's dated tiers replace the expression, not the caller (internal/domain/ledger's cutoffOf).
+	// tenants.day_cutoff is NOT NULL, so a person of the business always has one; a person not returned has none and their
+	// punches are Unbucketed (never a guessed day).
+	ListPeopleDayCutoffs(ctx context.Context, arg ListPeopleDayCutoffsParams) ([]ListPeopleDayCutoffsRow, error)
 	// ---------------------------------------------------------------- the leave screens (M17-25) --
 	// THE CARD'S ANNUAL LIST (M17-25): one person's ANNUAL records that start in [@from_day, @through_day] -- the year a
 	// record's days are counted in (M17-21: a record belongs to its start year) -- in every state, a rejected or cancelled

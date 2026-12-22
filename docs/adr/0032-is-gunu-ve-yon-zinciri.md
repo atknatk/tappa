@@ -1121,3 +1121,17 @@ alınır.
 deploy notu (migration sırası, `main`'in en büyük migration'ının yeniden ölçümü, M14 dallarının durumu, geri
 dönüş) `docs/plan/state.md`'nin 2026-10-26 M15-19 kaydındadır. Bu not yazıldığında M15-19'un iki merceği
 (genel + `tappa-security-auditor`) henüz karar vermemişti; kart onlarla kapanır.
+
+## M17-32 notu (2026-12-22): tek hesap yolu ve parity anahtarı
+
+Anahtarı açık işletmede (`TAPPA_PARITY_TENANTS`, Q73 (b)) saat hesabı zincirden değil parity'den gelir
+(`internal/domain/ledger/paritypath.go`):
+- **§A.5'in donması saat hesabında düşer:** parity `business_day_start`'ı kova olarak okumaz; iş günü okuma anında, kişinin kesimiyle
+  çözülür (ADR 0052 K2; bugün `GetEmployeeForTap`'in coalesce'i, M17-28'in tarihli kademesi gövdeyi değiştirir). Sütun yazılmaya
+  devam eder; tap yolu ve zincir onu okumaya devam eder.
+- **§A.6'nın altı çıkış sınıfı saat hesabında düşer:** parity'de `TooLong` ve `StartedEarlier` yoktur; açık kayıt parity'nin açık
+  çiftidir ve kaydedilen yönüne göre *"checkout missing"* ya da *"check-in missing"*tir (Q74). `resolveDirection`, `ClassifyCheckout`
+  ve `PredictDirection` tap anında kalır.
+- **Faz C'nin çapası** (talep kartı) M17-33'ündür; bu kart ona dokunmaz.
+- Zincir sorguları da iptal edilmiş kaydı aynı anti-join'le dışlar (M17-32 seçim 4): parity'den zincire dönen işletmede iptal edilen
+  punch saate geri gelmez. Anahtarı kapalı işletme iptal yazamaz; sonuç değişmez.

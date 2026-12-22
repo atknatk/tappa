@@ -469,6 +469,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// THE PARITY PATH (M17-32, FD-1): the reader asks the release switch once per request and reads the business's
+	// hours through parity or the chain. Off for every business not on TAPPA_PARITY_TENANTS.
+	records.UseParity(cfg.Parity.On)
 	// My hours in the staff app (M16-31): the panel's own reader, so a person's week is the
 	// report's arithmetic for them.
 	if err := app.ServeHours(records); err != nil {

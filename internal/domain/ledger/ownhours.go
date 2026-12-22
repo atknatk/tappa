@@ -22,6 +22,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -75,17 +77,20 @@ type OwnWeek struct {
 	HasPrev, HasNext bool
 	Worked, Awaiting time.Duration
 	Open, InMissing  int
-	Daily            []time.Duration
-	Truncated        bool
-	Records          []OwnRecord
-	Next             *OwnCursor
+	// Unbucketed is the parity path's punches of the week whose business day did not resolve (M17-32 choice 7):
+	// the week is incomplete and says so. Always 0 on the chain path.
+	Unbucketed int
+	Daily      []time.Duration
+	Truncated  bool
+	Records    []OwnRecord
+	Next       *OwnCursor
 	// WaitingRecords and WaitingClaims are the whole window's undecided flags and claims.
 	WaitingRecords, WaitingClaims int
 }
 
 // Complete is the timesheet's rule: nothing awaiting, nothing open, no check-in missing, no floor.
 func (w OwnWeek) Complete() bool {
-	return w.Awaiting == 0 && w.Open == 0 && w.InMissing == 0 && !w.Truncated
+	return w.Awaiting == 0 && w.Open == 0 && w.InMissing == 0 && w.Unbucketed == 0 && !w.Truncated
 }
 
 // OwnHours loads one page of the person's week.
@@ -122,29 +127,54 @@ func (r *Reader) OwnHours(ctx context.Context, tenantID uuid.UUID, q OwnQuery) (
 		out.Period = week
 		out.HasPrev = week.From.After(first.From)
 		out.HasNext = week.From.Before(this.From)
+		// THE PATH, ASKED ONCE (M17-32 choice 1). Parity's week is workweek's local midnights (choice 8); the
+		// navigation above (HasPrev, HasNext) is the chain's WeekOf, and FirstDay is the same Monday on both.
+		usesParity := r.parityFor(tenantID)
+		rng := workweek.WeekOf(week.FirstDay).Range()
+		if usesParity {
+			week = parityPeriod(rng, zone)
+			out.Period = week
+		}
 		if q.After != nil && (q.After.At.Before(week.From) || !q.After.At.Before(week.To)) {
 			return ErrOwnCursor
 		}
 
-		got, err := qs.ListWorkedShiftEventsForEmployee(ctx, store.ListWorkedShiftEventsForEmployeeParams{
-			TenantID:   tenantID,
-			EmployeeID: &emp,
-			FromAt:     week.From,
-			UntilAt:    week.To.Add(closingTail),
-			RowLimit:   readLimit(q.Cap),
-		})
-		if err != nil {
-			return fmt.Errorf("list the person's shift events: %w", err)
-		}
-		out.Truncated = len(got) > int(q.Cap)
-		if out.Truncated {
-			got = got[:q.Cap]
-		}
-		rows := make([]store.ListWorkedShiftEventsRow, len(got))
+		var rows []store.ListWorkedShiftEventsRow
+		var extra []countableExtra
 		need := false
-		for i := range got {
-			rows[i] = store.ListWorkedShiftEventsRow(got[i])
-			need = need || rows[i].SiteLocationID != nil
+		if usesParity {
+			// My hours is the person's own: no branch view.
+			rows, extra, err = readCountable(ctx, qs, tenantID, rng, zone, permission.ViewAll(), []uuid.UUID{emp}, q.Cap)
+			if err != nil {
+				return err
+			}
+			out.Truncated = len(rows) > int(q.Cap)
+			if out.Truncated {
+				rows, extra = rows[:q.Cap], extra[:q.Cap]
+			}
+			for _, row := range rows {
+				need = need || row.SiteLocationID != nil
+			}
+		} else {
+			got, err := qs.ListWorkedShiftEventsForEmployee(ctx, store.ListWorkedShiftEventsForEmployeeParams{
+				TenantID:   tenantID,
+				EmployeeID: &emp,
+				FromAt:     week.From,
+				UntilAt:    week.To.Add(closingTail),
+				RowLimit:   readLimit(q.Cap),
+			})
+			if err != nil {
+				return fmt.Errorf("list the person's shift events: %w", err)
+			}
+			out.Truncated = len(got) > int(q.Cap)
+			if out.Truncated {
+				got = got[:q.Cap]
+			}
+			rows = make([]store.ListWorkedShiftEventsRow, len(got))
+			for i := range got {
+				rows[i] = store.ListWorkedShiftEventsRow(got[i])
+				need = need || rows[i].SiteLocationID != nil
+			}
 		}
 
 		page := store.ListOwnRecordsParams{
@@ -175,14 +205,23 @@ func (r *Reader) OwnHours(ctx context.Context, tenantID uuid.UUID, q OwnQuery) (
 		if err != nil {
 			return err
 		}
-		evs, _ := events(rows, cfg.Timezone, sites)
-		body := accumulate(evs, week, zone, now)
+		var body Report
+		if usesParity {
+			evs, _ := countableEvents(rows, extra, cfg.Timezone, sites)
+			if body, _, err = parityReport(ctx, qs, tenantID, evs, rng, zone, now); err != nil {
+				return err
+			}
+		} else {
+			evs, _ := events(rows, cfg.Timezone, sites)
+			body = accumulate(evs, week, zone, now)
+		}
 		out.Daily = make([]time.Duration, week.Days())
 		for _, p := range body.People {
 			if p.EmployeeID != q.EmployeeID {
 				continue
 			}
 			out.Worked, out.Awaiting, out.Open, out.InMissing = p.Worked, p.Awaiting, p.Open, p.OutWithoutIn
+			out.Unbucketed = p.Unbucketed
 			copy(out.Daily, p.Daily)
 		}
 

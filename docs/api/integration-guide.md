@@ -1159,6 +1159,31 @@ counts no time, so KF's page is not complete. Joe is not on it — his time is K
 - Only `from`, `to`, `cursor` and `limit` are accepted ([3.7](#query)). While the business is
   suspended this endpoint stays open ([11](#suspension)).
 
+<a id="timesheets-parity"></a>
+### 9.4 Businesses counted by pairs
+
+Taptime is moving businesses, one at a time, to a second way of counting working time: **pairs within a
+business day**. A business is told at least one pay period before it moves; on the day it moves, its earlier
+periods are read the new way too, so figures you have already read can change. The endpoint, the fields and
+`complete`'s rule stay; what the fields mean becomes:
+
+- A **business day** starts at the business's day cut-off (a wall-clock time, 05:00 unless the business set
+  another) and ends at the next day's. A record belongs to the business day it falls in, whatever its
+  direction; the period's days are business days, so a record made after midnight and before the cut-off is
+  the previous day's.
+- Within a business day the records are paired in time order — the first with the second, the third with
+  the fourth — whatever direction each was recorded with; two records less than 5 minutes apart count once. A
+  day's time is the sum of its pairs, and there is no longest shift.
+- `workedMinutes` (and a day's `workedMinutes`) is the time of the business day's pairs; `shifts` counts the
+  pairs of more than 0 minutes and `manualShifts` those with a record a manager entered by hand.
+- A business day with an odd number of records has an open last record, and it counts that record no time.
+  If the record was recorded as a check-in, the day is in `openEntries` (and is the day's `open`); if as a
+  check-out, in `checkInMissing` (and the day's `checkInMissing`). The two never count the same day.
+- `awaitingMinutes` is, per business day, the time the day would count if the records waiting for a
+  manager's approval were approved, less the time it counts now — never below 0.
+- A record a manager voided is in no figure. A record whose business day cannot be worked out is in no day,
+  and its employee makes the page not `complete`.
+
 <a id="webhooks"></a>
 ## 10. Webhooks
 
@@ -1379,6 +1404,7 @@ explained.
 29. The directory (`GET /v1/directory`) is **paged** (`cursor`, at most 1000). ([8.2](#directory-walk))
 30. In a KM shift that starts at a KF location and ends **at a KM plaque**, KF (`scope=location`) receives only the **in**; the out is a punch at a KM location and comes in both of KM's scopes. Every punch carries the `direction` recorded **at the employer** (`in`/`out`); the integration does not have to work it out — except that a punch with `directionSource: employee` is not paired with the punch before it ([6.3](#feed-punch)). The Taptime panel of the location's company lists a group employee's touches but does not compute their time ("time is the employer's"). ([6.5](#feed-working-time))
 31. **An integration that computes working time with `scope=location`, beware:** a partner company's employee's punches at your locations do not include the employer's events in between (touches at the other company's plaques); pairing in and out from this scope alone can count the time **too long**. **This holds with `direction` too:** each punch's direction is right, but what is missing are the **events in between** — the pair of an `in` at your location may never appear there, or may be an `out` at another location. For a group employee's time, the employer company's data (its `employer` scope) is the record. ([6.5](#feed-working-time))
+32. **A business counted by pairs reads `/v1/timesheets` with other meanings:** from the day it moves (told at least one pay period before), `workedMinutes` is the time of a business day's pairs, `openEntries` and `checkInMissing` count the business days whose last record is open, by the direction that record was recorded with, and earlier periods are read the same way; the endpoint, the fields and `complete`'s rule stay. ([9.4](#timesheets-parity))
 
 <a id="oauth"></a>
 ## 13. Apps connecting with OAuth

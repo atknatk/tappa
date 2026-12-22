@@ -236,6 +236,8 @@ func TestTimesheets_CompleteFallsForEachSignalAlone(t *testing.T) {
 		{"only an open entry", func(p *ledger.TimesheetPerson, _ *ledger.TimesheetPage) { p.Hours.Open = 1 }, false, false},
 		{"only a missing check-in", func(p *ledger.TimesheetPerson, _ *ledger.TimesheetPage) { p.Hours.OutWithoutIn = 1 }, false, false},
 		{"only the read's truncation", func(_ *ledger.TimesheetPerson, page *ledger.TimesheetPage) { page.Truncated = true }, false, true},
+		// M17-32 choice 7: a punch the parity path could not place on a business day makes the period incomplete.
+		{"only a punch on no business day", func(p *ledger.TimesheetPerson, _ *ledger.TimesheetPage) { p.Hours.Unbucketed = 1 }, false, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

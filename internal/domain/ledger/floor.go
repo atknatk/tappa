@@ -86,6 +86,7 @@ type FloorVenue struct {
 func (r *Reader) passWidgets(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, out *Screen) {
 	now := r.now()
 	out.AsOf = now
+	parityOn := r.parityFor(tenantID)
 	out.Floor = widget(ctx, r, tx, tenantID, "floor", Floor{State: ReadFailed}, func(sp pgx.Tx) (Floor, error) {
 		return floorAt(ctx, sp, tenantID, view, now)
 	})
@@ -93,6 +94,11 @@ func (r *Reader) passWidgets(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 		return tapeAt(ctx, sp, tenantID, view, now, out.Zone)
 	})
 	out.LeftOpen = widget(ctx, r, tx, tenantID, "left open", LeftOpen{State: ReadFailed}, func(sp pgx.Tx) (LeftOpen, error) {
+		// THE PATH, ASKED ONCE for the widget (M17-32 choice 1): the floor and the tape are presence readers and do
+		// not ask (ADR 0052 K1).
+		if parityOn {
+			return leftOpenParity(ctx, sp, tenantID, view, now, out.Zone)
+		}
 		return leftOpenAt(ctx, store.New(sp), tenantID, view, now, out.Zone)
 	})
 }

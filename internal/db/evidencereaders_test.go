@@ -67,6 +67,10 @@ var evidenceReaders = map[string]evidenceReaderClass{
 	"ListTimesheetShiftEvents": {"residue", "", 0,
 		"GET /v1/timesheets (M11 API-14, ADR 0046): ListWorkedShiftEvents' columns exactly, for a page of employees; the verdict decides " +
 			"the hours state only and reaches the answer as minutes, never as evidence (§13 item 5: the verdict residue)"},
+	"ListCountablePunches": {"residue", "", 0,
+		"the parity path's countable set (M17-32): ListWorkedShiftEvents' columns plus the record id and direction source; the verdict " +
+			"and the review decide the punch's class (counted, pending, listed) only and reach a screen as minutes, never as evidence " +
+			"(§13 item 5: the verdict residue)"},
 	"ListWorkedShiftEventsForEmployee": {"residue", "", 0,
 		"the staff app's My hours (M16-31): ListWorkedShiftEvents' columns exactly, for the person themselves; the verdict decides " +
 			"the hours state only and reaches the answer as minutes (§13 item 5: the verdict residue)"},

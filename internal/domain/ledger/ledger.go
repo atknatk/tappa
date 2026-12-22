@@ -75,6 +75,9 @@ type Reader struct {
 	// now is the server's clock. It is a field so a DB test can stand the reader at a fixed instant
 	// (the Pass's widgets measure against "now"); NewReader sets time.Now and nothing else does.
 	now func() time.Time
+	// parity is the parity release switch (FD-1), set by UseParity; nil reads every business through the chain.
+	// parityFor is its only caller (M17-32 choice 1).
+	parity func(uuid.UUID) bool
 }
 
 // NewReader wires it. A nil database is refused rather than tolerated: a reader

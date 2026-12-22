@@ -811,6 +811,17 @@ paths:
         and a query string that does not parse, is 400. No answer carries an e-mail address, a
         coordinate, a network address, a note or the reason of a decision. While the business is
         suspended this endpoint stays open.
+
+        A business counted by pairs (moved one at a time, told at least one pay period before; on the day
+        it moves its earlier periods are read the same way): the days are BUSINESS days, from the
+        business's day cut-off to the next day's, and within one the records are paired in time order --
+        first with second, third with fourth -- whatever direction each was recorded with; two records
+        under 5 minutes apart count once and there is no longest shift. `workedMinutes` is the time of
+        the business days' pairs; `shifts` the pairs of more than 0 minutes; `openEntries` and
+        `checkInMissing` the business days whose odd last record was recorded as a check-in or as a
+        check-out (never both); `awaitingMinutes` per business day the time the waiting records would add
+        if approved, never below 0. A voided record is in no figure; a record with no business day makes
+        the page not `complete`. The endpoint, the fields and `complete`'s rule stay.
       x-error-codes: [invalid_request, body_too_large, unauthorized, api_disabled, insufficient_scope, rate_limited, unavailable]
       security:
         - bearer: []
@@ -1587,16 +1598,16 @@ components:
         workedMinutes:
           type: integer
           minimum: 0
-          description: The counted time of the shifts that STARTED this day, in whole minutes (rounded down).
+          description: The counted time of the shifts that STARTED this day, in whole minutes (rounded down). For a business counted by pairs, the time of this business day's pairs.
         manual:
           type: boolean
           description: One of those shifts has a check-in or a check-out a manager entered by hand.
         open:
           type: boolean
-          description: A check-in of this day has no check-out.
+          description: A check-in of this day has no check-out. For a business counted by pairs, this business day's odd last record was recorded as a check-in.
         checkInMissing:
           type: boolean
-          description: A check-out of this day has no check-in.
+          description: A check-out of this day has no check-in. For a business counted by pairs, this business day's odd last record was recorded as a check-out.
     Timesheet:
       type: object
       additionalProperties: true
@@ -1611,19 +1622,19 @@ components:
         awaitingMinutes:
           type: integer
           minimum: 0
-          description: Time waiting for a manager's approval, in whole minutes (rounded down); not in workedMinutes.
+          description: Time waiting for a manager's approval, in whole minutes (rounded down); not in workedMinutes. For a business counted by pairs, per business day the time the waiting records would add if approved, never below 0.
         shifts:
           type: integer
           minimum: 0
-          description: The shifts behind workedMinutes.
+          description: The shifts behind workedMinutes. For a business counted by pairs, the pairs of more than 0 minutes.
         openEntries:
           type: integer
           minimum: 0
-          description: Check-ins with no check-out; their time is in no figure.
+          description: Check-ins with no check-out; their time is in no figure. For a business counted by pairs, the business days whose odd last record was recorded as a check-in.
         checkInMissing:
           type: integer
           minimum: 0
-          description: Check-outs with no check-in; their time is in no figure.
+          description: Check-outs with no check-in; their time is in no figure. For a business counted by pairs, the business days whose odd last record was recorded as a check-out.
         manualShifts:
           type: integer
           minimum: 0

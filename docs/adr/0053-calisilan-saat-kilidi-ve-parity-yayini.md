@@ -257,3 +257,10 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
 | Kilit satırına `FOR SHARE` | ilk kilit bir INSERT'tir; satır yokken hiçbir şeyi korumaz (phantom) |
 | Plan yazmalarının da birim anahtarını alması | Work Hours kilidi planı kilitlemez (HR-REF §2.2); plan yollarına beşinci bir kilit eklerdi, bir şey korumazdı |
 | Kilit tap'i de durdurur ya da işaretler | CLAUDE.md §4.6 |
+
+## M17-32 notu (2026-12-22): anahtarın biçimi kesinleşti
+
+Q73 (b): anahtar `TAPPA_PARITY_TENANTS` env işletme listesidir (`internal/config/parity.go`; küçük harfli UUID'ler, virgülle; bozuk
+değer başlangıçta panic; boş = hiçbiri). Değer repoya yazılmaz: bir k8s Secret'ından ya da GitHub `production` ortamından gelir;
+`deploy/`, `.github/` ve `.env.example` değer taşımaz (`TestParityKey_TheValueIsNotInTheRepository`). Anahtarı soranlar kapalı listedir
+(M17-29'un iptal kapısı, M17-32'nin yol seçicisi; sonraki kartlar kendi satırlarını ekler).

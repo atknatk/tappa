@@ -826,6 +826,11 @@ func reportCSVExclusions(d *reportDoc, s ledger.ReportScreen) {
 		"Their shift started before this week, so their hours are in the previous report.")
 	d.row("Records naming no employee", strconv.Itoa(s.Unattributable), "",
 		"Direction-carrying records with nobody on them, so no hours could be attributed. Still on The Pass.")
+	// M17-32 choice 7: only when there are some, so a chain-path file is the file it was.
+	if s.Unbucketed > 0 {
+		d.row("Records on no business day", strconv.Itoa(s.Unbucketed), "",
+			"Records whose business day could not be worked out: in no day and no figure, so the total is incomplete. Still on The Pass.")
+	}
 	// T152 (ADR 0042): the arrivals whose late minutes a shift edit would move. A payroll
 	// process reads rows, so the file carries the screen's sentence as a figure. It sits in this
 	// block for its note and excludes no hours -- the note says so first.

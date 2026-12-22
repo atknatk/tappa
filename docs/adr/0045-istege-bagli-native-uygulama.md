@@ -537,3 +537,9 @@ iptal edilmiş anahtarı sunucu zaten reddeder. Tek silme: anahtar platform depo
 ## Not — ADR 0051 (2026-11-25, M16-50)
 
 §2.3 **değişmez**: uygulamada taşıyıcı token yoktur; parolayla giriş oturum ya da cihaz yaratmaz, yalnız bir aktivasyon daveti basar — cihaz ilk dokunuşta doğar.
+
+## M17-32 notu (2026-12-22): Saatlerim tek yolun okuyucusudur
+
+Uygulamanın ve tarayıcının *"My hours"*ı (`ledger.Reader.OwnHours`) panel raporuyla aynı yoldan okur: anahtarı açık işletmede parity
+(M17-32), kapalı işletmede zincir. Hafta parity'de `workweek`'in yerel gece yarılarıdır; iş günü çıkarılamayan kayıt *"total is
+incomplete"* notuyla söylenir (`OwnWeek.Unbucketed`, `Complete()` onu sayar). Tap ve sonuç ekranları değişmez.

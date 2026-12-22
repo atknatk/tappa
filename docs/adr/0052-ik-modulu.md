@@ -1739,3 +1739,19 @@ motoru; 510 → 540 dk, 4 sa + açık çift → 5 sa. Bu yüzden dal M17-27'nin 
 **Kapılar kalktı (2026-12-22).** ADR 0053 kabul edildi; Q76 cevaplandı (a) — şube anında iptal eder (koordinatör, kullanıcının
 yetkisiyle). Q76'nın şartı 00147'dedir: kim (`voided_by`, NOT NULL, aktörle aynı), ne zaman (`created_at`, yalnız veritabanının
 varsayılanı, INSERT yetkisinin dışında) ve neden (`reason`, NOT NULL, 1–500 karakter).
+
+## M17-32 uygulama notu (2026-12-22)
+
+- **Tek yol:** `ledger.Reader` anahtarı istekte bir kez sorar (`parityFor`; çağıranlar kapalı liste — `Hours`, `Timesheet`,
+  `OwnHours`, `Anomalies`, Pass'in widget'ları — `TestParityKey_OnlyTheClosedListAsks`); parity yolu tek hesap fonksiyonudur
+  (`parityReport` → `computeParity`) ve `accumulate`'i çağırmaz (`TestParityPath_CallsNoChainArithmetic`).
+- **Sayılabilir küme** tek sorgudadır (`db/queries/parity.sql` `ListCountablePunches`): ±24 sa genişletilmiş, iptal anti-join'i,
+  practice ve yönsüz verdict'ler dışarıda, kapsam yüklemi sınırdan önce.
+- **K1'in istisnası dördüncü okuyucuyu adlandırır:** Pass'in saatlik şeridi (`tapeAt`) varlık okuyucusudur ve yönle kalır; `floorAt`,
+  uygulamanın varlığı ve `PredictDirection` gibi anahtarı sormaz.
+- **Seçim 4'ün iptal tanımı:** zincirin beş sorgusu da iptal edilmiş kaydı dışlar.
+- **Adlandırılmış bedeller:** kesim bugünkü çözümdür (`ListPeopleDayCutoffs`, M17-28'in tarihli kademesine kadar); reddedilmiş dakika
+  ikinci bir motor koşusuyla ölçülür (bekleyen ve reddedilmiş punch aynı günde ayrı ölçülür); geç kalma zincirin tanımıyla kalır
+  (dönemin anlarındaki her giriş bir varıştır).
+- **Varlık ↔ parity farkı:** saf sayıcı (`presenceParityGap`, test dosyasında) yazıldı; seed ölçümü yerel test kuralı gereği
+  koşulmadı — sayı M17-37'nin gölge ölçümündedir.
