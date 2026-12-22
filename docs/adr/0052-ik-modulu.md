@@ -1843,7 +1843,9 @@ kemeri, ayrı dosya — sıcak tablo kuralı); `deploy/README.md` *"M17-31"*. So
    adlandırılmış sapma; kemer aynı kümeyi reddeder.
 6. **M17-32'yi bekleyenler:** `Freezer`'ın gerçek rakamları (`TODO(M17-32)`; o zamana dek `Lock` = `ErrNotAvailable`), PreLock'un 5–7.
    maddeleri, `worklock.Figures` okuyucusunun çizimi. Panel cümleleri (inceleme, manuel, talep reddi) M17-34'ündür; bugün erişilemezler
-   (kilit olamaz), yalnız `ErrUnitChanged` `writeFailed`'a düşer.
+   (kilit olamaz), yalnız `ErrUnitChanged` `writeFailed`'a düşer. **M17-34'te teslim edildi** (2026-12-22, M17-31 üçüncü göz B5): kilit
+   öncesi listenin fragmanı, kilit/açma rotaları ve `cmd/tappa/main.go`'nun kablolaması (`worklock.New`, `CountLeave`) — bu dalda
+   yoktur; `origin/m17-34-work`'te `internal/handler/workhours.go`, `internal/handler/weeklock.go`, `main.go:1009-1014`.
 7. **Adlandırılmış bedeller.** Geriye tarihli birim satırı reddi yalnız `tappa_app` oturumundadır (seed ve fikstür sahip olarak yazar);
    kemerin (c) kolu beyan etmeyen yazarda herhangi bir Pazartesi'de önceki hafta kilitliyse fazladan reddeder (ölçüldü); `RecordDay`
    iş günü satırı yoksa takvim gününe düşer (`TAPPA_BUSINESS_DAY_FROM`'a bakmaz); DETAIL birim id'lerini taşır, kişi taşımaz; birim
