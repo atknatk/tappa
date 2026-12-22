@@ -248,6 +248,18 @@ internal/domain/leaverules/  izin kurallarının saf paketi (M17-21, ADR 0052): 
                       (metin ve renk şablonda); Malta ön ayarı (`PresetTypes`, `PresetSettings`, `MaltaHolidays` 2000–2100, Kutsal
                       Cuma tamsayı Meeus). Saf: yalnız stdlib + `workweek` (`go list -deps` testi), float yok (kaynak taraması), saat
                       ve saat dilimi yok; `shiftplan`'ın sınıf eşlemesi M17-23'tedir.
+internal/domain/parity/  Work Hours'un saf parity motoru (M17-27, ADR 0052
+                      K1): ±24 sa okunmuş punch'ları iş gününe `workweek.BusinessDayAt` ile
+                      kovalar (kuralın kopyası yok; çözülemeyen kesim `Unbucketed`), 5 dk tekrar
+                      süzgeci (ölçü önceki tutulan punch; tek istisna kaydedilen yön out→in)
+                      kovalamadan önce kişinin bütün okumasında, kova içinde index parity
+                      çiftleri ve iki ucu dolu ve farklı alanlı çiftin önüne 0 dk genişletme;
+                      iki inceleme uyarısı (hesabı değiştirmez), ham ve bekleyen sayılar, yalnız
+                      bekleyen ya da reddedilmiş punch'ı olan güne boş kova, `Awaiting`, Q70
+                      işareti (çağıranın görünüm biti ∧ sayılabilir punch; kredi yok); görüntü
+                      eşleştirmesi (`Display`) yalnız gösterimdir. Sınıf (Counted | Pending |
+                      Listed) okuyucunundur (M17-32). Saf: yalnız stdlib + `workweek` (`go list
+                      -deps` testi), float yok, saat okumaz (kaynak taraması).
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
