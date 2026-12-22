@@ -386,7 +386,7 @@ var w = math.MaxInt64
 	}
 }
 
-// TestResolver_ADayBeforeTheFirstUnitReadsTheEarliest is the M17-28 review's B5 (the security lens's option (b)): a person
+// TestResolver_ADayBeforeTheFirstUnitReadsTheFirstWritten is the M17-28 review's B5 (the security lens's option (b)): a person
 // hired next Monday has their first unit then; a tap this week reads THAT unit's branch, not the business's -- the
 // profile's answer before M17-28 -- and a day inside the history still reads its own row.
 func TestResolver_ADayBeforeTheFirstUnitReadsTheFirstWritten(t *testing.T) {
