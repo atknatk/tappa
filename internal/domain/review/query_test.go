@@ -82,8 +82,66 @@ func TestReviewQueries_CarryAnExplicitTenantPredicate(t *testing.T) {
 			t.Errorf("no query named %q anywhere in db/queries -- this package calls it", name)
 			continue
 		}
+		if reason, ok := tableFreeLocks[name]; ok {
+			if f := tableFreeLockFindings(body); f != "" {
+				t.Errorf("%s (%s) is on tableFreeLocks (%s) but %s", name, file, reason, f)
+			}
+			continue
+		}
 		for _, f := range beltFindings(t, body) {
 			t.Errorf("%s (%s) %s", name, file, f)
+		}
+	}
+}
+
+// tableFreeLocks are the statements this package calls that read no table, each with its reason: the belt asks a
+// WHERE of a tenant read, and an advisory lock is no read. The opt-out is by name AND by shape
+// (tableFreeLockFindings), so a name kept here after its body starts reading a table goes red.
+var tableFreeLocks = map[string]string{
+	"LockPunchDecision": "the record's decision key (M17-29 choice 4, ADR 0053 §2.4): pg_advisory_xact_lock over a key built from the tenant and the record",
+}
+
+// tableFreeLockFindings is why body is not a table-free lock, or "": no FROM and no JOIN, the transaction-scoped
+// advisory lock, and the tenant parameter in its key.
+func tableFreeLockFindings(body string) string {
+	prepared, err := sqlbelt.Prepare(body)
+	if err != nil {
+		return err.Error()
+	}
+	upper := strings.ToUpper(prepared)
+	switch {
+	case regexp.MustCompile(`\b(FROM|JOIN)\b`).MatchString(upper):
+		return "it reads a table"
+	case !strings.Contains(prepared, "pg_advisory_xact_lock("):
+		return "it is not pg_advisory_xact_lock"
+	}
+	// The literal is blanked in prepared, so the key is read from the raw text with its comment lines dropped.
+	var code []string
+	for _, line := range strings.Split(body, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+			code = append(code, line)
+		}
+	}
+	if raw := strings.Join(code, "\n"); !strings.Contains(raw, "sqlc.arg('tenant_id')") && !strings.Contains(raw, tenantParam) {
+		return "its key does not carry the tenant"
+	}
+	return ""
+}
+
+// TestTableFreeLocks_TheShapeIsChecked is tableFreeLockFindings' CONTROL: the real lock passes, a lock that reads a
+// table, a session lock and a key without the tenant do not.
+func TestTableFreeLocks_TheShapeIsChecked(t *testing.T) {
+	ok := "SELECT pg_advisory_xact_lock(hashtextextended('punch-decision:' || sqlc.arg('tenant_id')::uuid::text || ':' || sqlc.arg('transaction_id')::uuid::text, 0));"
+	if f := tableFreeLockFindings(ok); f != "" {
+		t.Fatalf("CONTROL: the real shape is refused: %s", f)
+	}
+	for what, body := range map[string]string{
+		"a table read":    "SELECT pg_advisory_xact_lock(hashtextextended(t.id::text, 0)) FROM transactions t WHERE t.id = sqlc.arg('tenant_id');",
+		"a session lock":  "SELECT pg_advisory_lock(hashtextextended(sqlc.arg('tenant_id')::uuid::text, 0));",
+		"no tenant in it": "SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg('transaction_id')::uuid::text, 0));",
+	} {
+		if tableFreeLockFindings(body) == "" {
+			t.Errorf("CONTROL: %s passes as a table-free lock", what)
 		}
 	}
 }

@@ -44,15 +44,16 @@ import (
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
-	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/review"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
-// MaxBatch is the most records one void names: leave's batch ceiling (the card).
-const MaxBatch = leave.MaxBatch
+// MaxBatch is the most records one void names: leave's batch ceiling (the card). Written out rather than imported:
+// this package is off the leave allow-list (M17-20's visibility table, TestLeave00144_EveryLeaveNamingIsOnTheClosedList)
+// and names no leave; TestVoid_TheBatchIsLeaves pins the two equal.
+const MaxBatch = 100
 
 // MaxReason is the longest reason, in characters (00147's transaction_voids_reason_length; the review note's ceiling).
 const MaxReason = 500

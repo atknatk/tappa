@@ -149,7 +149,10 @@ func TestVoids00147_TheFiveAndTheReach(t *testing.T) {
 	if err := tx.QueryRow(ctx, `SELECT prosecdef, coalesce(proacl::text, '') FROM pg_proc WHERE oid = 'public.transaction_voids_belt()'::regprocedure`).Scan(&definer, &acl); err != nil {
 		t.Fatal(err)
 	}
-	if definer || strings.Contains(acl, "=X/") || strings.Contains(acl, "tappa_app=") {
+	// The acl is the owner's own grant alone (`{tappa_owner=X/tappa_owner}`): no PUBLIC entry (an empty grantee,
+	// `=X/` at an entry's start), no other role. An empty acl is the default, which is PUBLIC's EXECUTE.
+	entries := strings.Split(strings.Trim(acl, "{}"), ",")
+	if definer || len(entries) != 1 || !strings.HasPrefix(entries[0], "tappa_owner=X/") {
 		t.Errorf("the belt: definer %v, acl %q; want an invoker only its owner executes", definer, acl)
 	}
 }
@@ -163,9 +166,12 @@ func TestRLS_Voids_TenantIsolation(t *testing.T) {
 	kmRecord := vdRecord(t, ctx, tx, w, w.eOther, "ok", false)
 	aiExec(t, ctx, tx, voidSQL, w.km, kmRecord, "km's void", w.owner)
 	aiExec(t, ctx, tx, `SELECT set_config('app.tenant_id', $1, true)`, w.c.String())
+	// C's record is a flag: it writes no punch event (punch_feed's arm is `verdict = 'ok'`), so this one fixture
+	// transaction stays in KM's counter set -- one counter set per transaction (ADR 0028 §5, TF001). A flag is voidable
+	// (00147's belt), and isolation is all this record is for.
 	var cRecord uuid.UUID
 	if err := tx.QueryRow(ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type)
-	                            VALUES ($1, $2, $3, now() - interval '3 hours', 'ok', 'qr', 'in') RETURNING id`, w.c, w.cEmployee, w.cVenue).Scan(&cRecord); err != nil {
+	                            VALUES ($1, $2, $3, now() - interval '3 hours', 'flag', 'qr', 'in') RETURNING id`, w.c, w.cEmployee, w.cVenue).Scan(&cRecord); err != nil {
 		t.Fatal(err)
 	}
 	aiExec(t, ctx, tx, `SELECT set_config('app.tenant_id', '', true)`)
@@ -290,7 +296,13 @@ func TestVoids00147_OneVoidPerRecordAndTheReasonsChecks(t *testing.T) {
 		{"a trailing newline", "typed twice\n", "transaction_voids_reason_trimmed"},
 		{"a trailing tab", "typed twice\t", "transaction_voids_reason_trimmed"},
 	} {
-		mlRefused(t, opTry(t, ctx, tx, voidSQL, w.km, fresh, c.reason, w.owner), sqlstateCheckViolation, c.constraint, "", c.what)
+		// A table CHECK, not the belt: Postgres writes the message and its detail ("Failing row contains (...)", the
+		// row's ids among the values), so the refusal is asserted by its code and constraint name; mlRefused's "no id"
+		// rule is for the belt's own sentences.
+		var pg *pgconn.PgError
+		if err := opTry(t, ctx, tx, voidSQL, w.km, fresh, c.reason, w.owner); !errors.As(err, &pg) || pg.Code != sqlstateCheckViolation || pg.ConstraintName != c.constraint {
+			t.Errorf("%s: %v; want %s on %s", c.what, err, sqlstateCheckViolation, c.constraint)
+		}
 	}
 	for _, reason := range []string{"a", strings.Repeat("é", 500), "two  inner\nlines"} {
 		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {

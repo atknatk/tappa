@@ -124,6 +124,26 @@ func (w *vdWorld) exec(sql string, args ...any) {
 	}
 }
 
+// tenantExec runs sql as the owner in the business's context and commits: a write whose triggers read the context
+// (punch_feed's approval arm refuses a row of another tenant than app.tenant_id, 55000).
+func (w *vdWorld) tenantExec(sql string, args ...any) {
+	w.t.Helper()
+	tx, err := w.owner.Begin(w.ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	if _, err := tx.Exec(w.ctx, `SELECT set_config('app.tenant_id', $1, true)`, w.tenant.String()); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := tx.Exec(w.ctx, sql, args...); err != nil {
+		w.t.Fatalf("%s: %v", sql, err)
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 func (w *vdWorld) count(sql string, args ...any) int {
 	w.t.Helper()
 	var n int
@@ -251,9 +271,11 @@ func (w *vdWorld) peerRecord(person uuid.UUID) uuid.UUID {
 	if _, err := tx.Exec(w.ctx, `SET LOCAL session_replication_role = replica`); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := tx.QueryRow(w.ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, site_tenant_id, site_location_id, occurred_at, verdict, channel, type)
-	                              VALUES ($1, $2, NULL, $3, $4, now() - interval '2 hours', 'ok', 'qr', 'in') RETURNING id`,
-		w.tenant, person, peer, venue).Scan(&id); err != nil {
+	// The manual arm of transactions_site_by_channel (00043): a site venue and no site plaque, so the fixture makes no
+	// tags row; the writer is the business's owner (00133's rule, its trigger set aside with the others).
+	if err := tx.QueryRow(w.ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, site_tenant_id, site_location_id, occurred_at, verdict, channel, type, entered_by)
+	                              VALUES ($1, $2, NULL, $3, $4, now() - interval '2 hours', 'ok', 'manual', 'in', $5) RETURNING id`,
+		w.tenant, person, peer, venue, w.own).Scan(&id); err != nil {
 		w.t.Fatalf("a peer's row: %v", err)
 	}
 	if err := tx.Commit(w.ctx); err != nil {
@@ -492,7 +514,7 @@ func TestVoidDB_APendingFlagsVoidIsItsDecision(t *testing.T) {
 		pending bool
 	}
 	approved := func(r uuid.UUID) uuid.UUID {
-		w.exec(`INSERT INTO transaction_reviews (tenant_id, transaction_id, reviewer_id, outcome) VALUES ($1, $2, $3, 'approved')`, w.tenant, r, w.head2)
+		w.tenantExec(`INSERT INTO transaction_reviews (tenant_id, transaction_id, reviewer_id, outcome) VALUES ($1, $2, $3, 'approved')`, w.tenant, r, w.head2)
 		return r
 	}
 	shapes := []shape{
