@@ -4556,7 +4556,7 @@ vardiya günlüğü.
 **D testleri.** —
 
 > **Kapanış (2026-12-21, M17-19 yapıcısı; dal `m17-19-work`, `44b18107`'in üstünde).** M17-12 … M17-18 ve M17-23 ortak dalda.
-> **Faz B, Q94 (b)'nin `q94-work` dalının ortak dala alınmasına bağlı olarak kapanır** (aşağıda). Her madde kabul kriterinin sırasıyla:
+> **Faz B'nin koşulu, Q94 (b)'nin `q94-work` dalının ortak dala alınması, sağlandı** (`15168d9c`'de alındı; aşağıda). Her madde kabul kriterinin sırasıyla:
 >
 > | Kriter | Durum | Kanıt / kalan |
 > |---|---|---|
@@ -4583,16 +4583,17 @@ vardiya günlüğü.
 > haftayı reddeder; hiçbir satırı elle yazmaz. Gün etiketi planlanmaz: dev seed'in kişileri istihdam tipi taşımaz ve etiket kolu tipsiz
 > kişiye etiket vermez. `make lint` dosyayı etiketiyle derler (`go vet -tags planseed`); CI onu koşmaz.
 >
-> **Koşullu kapanış — Q94 (b), `q94-work`.** Kullanıcı Q94'ü (b) olarak cevapladı (2026-12-21): *"Share with team"* PDF'i Sick ve
-> Maternity yerine nötr *"Leave"* basar; toplamlı varyant ve ekran değişmez. Değişiklik M17-18'in yapıcısının ayrı dalında
-> (`q94-work`) yazılıyor; bu kapanış o dal ortak dala alınınca geçerlidir. Bu dal (`m17-19-work`) PDF koduna dokunmaz.
+> **Kapanışın koşulu — Q94 (b), `q94-work` — sağlandı.** Kullanıcı Q94'ü (b) olarak cevapladı (2026-12-21): *"Share with team"* PDF'i
+> dört izin etiketini (Annual, Unpaid, Sick, Maternity) nötr *"Leave"* basar, Weekly Off ve Day Off adıyla kalır; toplamlı varyant ve
+> ekran değişmez. Değişiklik M17-18'in yapıcısının ayrı dalında (`q94-work`) yazıldı ve ortak dala alındı (`15168d9c`); kapanış
+> geçerlidir. Bu dal (`m17-19-work`) PDF koduna dokunmaz.
 >
 > **Erken açılmış yetki (güvenlik denetimi, LOW).** 00144'ün ayar yetkileri M17-24'ün yazarlarına erken açıldı: `tappa_app`'ın
 > `leave_types`, `hr_settings`, `annual_leave_entitlements` ve `public_holidays` üzerindeki INSERT/UPDATE'inin Faz B'de yazarı yok;
 > yazarları M17-24 getirir.
 >
 > **Kullanıcı adımları (`main`'den önce).**
-> 1. **`q94-work`'ün ortak dala alınması** (Q94 (b); yukarıda) — kapanışın koşulu.
+> 1. ~~**`q94-work`'ün ortak dala alınması**~~ (Q94 (b); yukarıda) — kapanışın koşulu; sağlandı (`15168d9c`'de alındı).
 > 2. **PDF'in elle denetimi** (M17-18 kart düzeltmesi madde 17): haftalık plan PDF'ini Preview, Acrobat ve pdf.js'te aç; Maltaca
 >    metni (ġ, ħ, ż, għ) seç ve kopyala — doğru harfler gelmeli; telefonda araç çubuğunun *Export PDF* menüsünü dene.
 > 3. **`scoped-access.sql` istisnası** (`deploy/README.md` *"M17-20"*, ADR 0048): betiğe `leave_records` ve `leave_steps` için kalıcı
@@ -6509,6 +6510,11 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - Tatiller tatil kredisiyle bir sayı beslediğinde, tatil ekleme, düzenleme (`paid`), silme ve tohumlama da kilitsiz geçmiş haftaları
 >   değiştirir. O zaman tatil bölümü de aynı uyarıyı taşır (`web/templates/pages/hrsettings.templ` `hrHolidays`). Bir test uyarıyı
 >   ölçer.
+> - **Aynı tarihte iki ön ayar tatili (2026-12-21, M17-24 kapanışında bulundu; bugün etkisi yok).** 2051 ve 2056'da Kutsal Cuma
+>   31 Mart'a (Freedom Day) düşer: `leaverules.MaltaHolidays` aynı tarih için iki kayıt döndürür. Tohumlama ikincisini `ON CONFLICT`
+>   ile atlar (en çok 13 satır), ama `internal/handler/hrsettings.go`'nun tohumlama cümlesi `live`'ı kayıt başına sayar ve
+>   *"Added k"* sınırı bir fazla kalır. Düzeltme: `live`'ı ayrı tarihlerle saymak ya da ön ayarı tekilleştirmek
+>   (`internal/domain/leaverules/preset.go`). Tatil kredisi (Q89: aynı gün bir kez) de tarih kümesini okur.
 
 # Faz F — Entegrasyon (kart listesi; ADR 0052 açık konu 1'e — D1–D6 — bloke)
 

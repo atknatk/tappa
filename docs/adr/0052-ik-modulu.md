@@ -1620,7 +1620,7 @@ Yazarlar `internal/domain/leave`'dedir: tatiller `holidays.go`'da; tipler, genel
    bir ifadeyle. Hiçbir şey eklemeyen tohumlama iz yazmaz.
 4. **İz** alan adları, tarih, yıl ve sayı taşır; değer ve tatil adı taşımaz.
 
-## Faz B kapandı (2026-12-21, M17-19) — `q94-work`'e bağlı
+## Faz B kapandı (2026-12-21, M17-19)
 
 Faz B'nin kartları (M17-12 … M17-18, etiket kolu M17-23) ortak dalda. Migration'lar **00142–00144**, üçü de yalnız genişletir (on yeni
 tablo; var olan tabloya sütun, tetikleyici ya da yetki eklenmez); geri dönüş binary'nindir ve Faz B yeni bir geri alma ön koşulu
@@ -1635,10 +1635,11 @@ tabloları tap yolunun hiçbir sorgusunda geçmez ve kişinin dokunuş kilidi de
 aynıdır; panel kabuğu yalnız Shifts sekmesi kadar değişti. Migration numaraları bütün uzak dallarda yeniden ölçüldü: `main` 00117,
 M16 Faz H 00118–00121, M17 00122–00144, çakışma yok.
 
-**Koşul — Q94 (b).** Kullanıcı Q94'ü (b) olarak cevapladı (2026-12-21): *"Share with team"* PDF'i Sick ve Maternity yerine nötr
-*"Leave"* basar. Değişiklik ayrı dalda (`q94-work`) yazılıyor; Faz B o dal ortak dala alınınca kapanır. 00144'ün ayar yetkileri
+**Koşul — Q94 (b) — sağlandı.** Kullanıcı Q94'ü (b) olarak cevapladı (2026-12-21): *"Share with team"* PDF'i dört izin etiketini
+(Annual, Unpaid, Sick, Maternity) nötr *"Leave"* basar; Weekly Off ve Day Off adıyla kalır. Değişiklik ayrı dalda (`q94-work`)
+yazıldı ve ortak dala alındı (`15168d9c`); Faz B kapandı. 00144'ün ayar yetkileri
 M17-24'ün yazarlarına erken açıldı (`leave_types`, `hr_settings`, `annual_leave_entitlements`, `public_holidays`; Faz B'de yazarları
-yok — güvenlik denetimi LOW). **`main`'den önce kullanıcı adımları** (plan M17-19 *"Kapanış"*): `q94-work`'ün alınması; PDF'in gerçek görüntüleyicilerde elle
+yok — güvenlik denetimi LOW). **`main`'den önce kullanıcı adımları** (plan M17-19 *"Kapanış"*): PDF'in gerçek görüntüleyicilerde elle
 denetimi (Preview, Acrobat, pdf.js, Maltaca metin seçimi, telefonda *Export PDF*); `scoped-access.sql`'in iki izin tablosu istisnası;
 Faz A'nın kişisel veri kapısı (M16-61, Q13) ve binary geri alma ön koşulu (00136). **Faz B `main`'e alınmadı.** Sıradaki: Faz C'nin
-kalan kartları (M17-24 …).
+kapanışı (M17-26; M17-24 ve M17-25 ortak dalda).
