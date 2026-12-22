@@ -6524,7 +6524,8 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > - **FD-6 — kilidin durdurduğu yazmalar.** Manuel kayıt; dokunuş ve manuel `flag` kararı; talep onayı ve reddi; iptal; izin `Mark`,
 >   `Confirm`, bekleyen ya da onaylı kaydın `Cancel`'ı, `Decide`; iş günü yazmaları (erimin tamamı); `Staff.Move`. DB kemeri beklemeden
 >   reddeder; `transactions`'ınki `WHEN (NEW.channel = 'manual')`, `leave_records`'unki `WHEN (NEW.origin <> 'shift_plan')` taşır,
->   `leave_steps`'inki `plan_entry_id`'si dolu adımı ve `planned` doğmuş kaydın iptal adımını geçirir. **Plan yazmaları kilidi kontrol etmez
+>   `leave_steps`'inki `plan_entry_id`'si dolu adımı ve **güncel durumu hâlâ `planned`** olan kaydın (`born_status = 'planned'` ve
+>   `submitted` ya da `approved` adımı yok) iptal adımını geçirir; `Confirm` edilmiş planlı kayıt kemere girer. **Plan yazmaları kilidi kontrol etmez
 >   ve birim anahtarını almaz** (*Liste düzeltmesi* 1). **Durdurulmayan iki yazma daha (2026-12-22):** planlı kaydın `Cancel`'ı (*"Remove"*;
 >   kayıt plan etiketidir, kredi vermez; kilitli haftada reddedilen onu gerçeğe çeviren `Confirm`'dur) ve `Staff.Add` (kişinin ilk atama
 >   satırı; geçmiş haftaların hiçbir çözümünü değiştirmez — M17-31 seçim 12). Her hafta kilitlenebildiği için (gelecek hafta dahil) bu
@@ -6882,7 +6883,8 @@ M17-28'in ilk commit'indedir; *Liste düzeltmesi* 7). DB yok, `ledger` yok.
   - **Q100 birleşme kapısıdır** (kademenin şube/departman düzeyi neyden okunur): kart önerilen (a) — o günün birim ataması — ile yazılır,
     Q100 cevaplanmadan birleşmez (seçim 4).
   - **İlk commit** saf `workweek` kovalama fonksiyonudur (seçim 6) ve önce birleşir; M17-27 onun üstüne yeniden taban alır (*Liste
-    düzeltmesi* 7).
+    düzeltmesi* 7). İlk commit (saf `workweek` kovalama fonksiyonu) Q100'den bağımsızdır ve kapıdan muaftır; kapı seçim 4'ün okumasını
+    taşıyan commit'lere uygulanır. Böylece M17-27 Q100'ü beklemez.
 - **Kırmızı çizgi:** §4.3 (`transactions`'a dokunulmaz; `business_day_start` yazılmaya devam eder), §4.5 ve §6 (üç yeni tenant tablosu),
   §4.6 (dokunuş yolu fail-soft; okunamayan kesim kaydı düşürmez), §5 (iş günü paragrafı; yön kuralı aynı çözücüden).
 - **Araç:** agent `tappa-db-migrator` (şema + RLS + sqlc + izolasyon testi) · **Mercek: iki** (şema, dokunuş yolu, öz-karar kemeri)
@@ -7489,8 +7491,12 @@ durduran her yazma kilitle **phantom'suz** sıralanır ve tap bu sıralamanın h
    fonksiyona hiç girmez, ADR 0052 Ç5): `transactions`; `transaction_reviews` (incelenen satırın haftası); `punch_claim_decisions`
    (çapanın haftası); `transaction_voids`; `leave_records` (kaydın her gününün haftası; tanım `WHEN (NEW.origin <> 'shift_plan')` taşır —
    plan etiketi kemere hiç girmez); `leave_steps` (kaydın her gününün haftası; iki adım geçer: `plan_entry_id`'si dolu adım — planın
-   etiketi bitiren `cancelled` adımı, `00144:215` — ve `born_status = 'planned'` kaydın `cancelled` adımı, yani planlı kaydın *Remove*'u;
-   ikisi de FD-6'da değildir); `employee_unit_assignments`
+   etiketi bitiren `cancelled` adımı, `00144:215` — ve `born_status = 'planned'` **olup `submitted` ya da `approved` adımı olmayan**
+   (güncel durumu hâlâ `planned`) kaydın `cancelled` adımı, yani planlı kaydın *Remove*'u; ikisi de FD-6'da değildir). `born_status`
+   değişmez ve `Confirm` aynı kayda `submitted`/`approved` adımı ekler; bu yüzden muafiyet doğuşa değil güncel duruma bakar: tetikleyici
+   `NOT EXISTS (… leave_steps … step IN ('submitted', 'approved'))` ile okur — `stateFrom`'un kuralı (`internal/domain/leave/leave.go:696`;
+   adım varsa doğuş durumu değildir). Go yolu da aynı durumdan okur (`Cancel` güncel durumu `stateFrom`'dan alır; onaylanmış ya da
+   bekleyen kaydın iptali FD-6'dadır), böylece bu vakada da iki katman aynı cevabı verir. `employee_unit_assignments`
    (satırın `effective_from` haftası, eski ve yeni birim); M17-28'in iş günü tabloları (erim — seçim 11). `transactions` ve
    `employees`'e dokunan tetikleyici **ayrı bir migration dosyasındadır**, ilk ifadesi `SET LOCAL lock_timeout = '1s'` (00133'ün
    deseni; sıcak tablo kuralı §6). `employee_unit_assignments` ve M17-28'in tabloları da dokunuş yolunda okunur (M17-28 seçim 4):
@@ -7643,7 +7649,10 @@ tablolar `work_week_locks`, `work_week_lock_days`, `work_week_lock_people` (yeni
   eder; Work Hours kilidi için eşi yeni test). **Kilitli haftada yazılanlar (E1, yeni test):** bir plan etiketi (`origin='shift_plan'` kayıt
   ve `plan_entry_id`'li bitiş adımı) ve planlı kaydın *Remove*'u yazılır; aynı kaydın `Confirm`'u `ErrWeekLocked` ile reddedilir ve
   satır yazmaz. `Staff.Add` işe giriş haftası kilitliyken yazılır ve görüntü değişmez. Owner bağlantısıyla doğrudan INSERT aynı ayrımı
-  kemerde de veriyor (plan kökenli kayıt geçer, `work_hours` kökenli kayıt reddedilir).
+  kemerde de veriyor (plan kökenli kayıt geçer, `work_hours` kökenli kayıt reddedilir). **Muafiyetin sınırı (E1′):** planlı bir kayıt
+  hafta açıkken `Confirm` edilir (kilitli haftada `Confirm` zaten reddedilir), sonra hafta kilitlenir; owner bağlantısıyla aynı kayda
+  doğrudan bir `cancelled` adımı INSERT'i kemerde reddedilir; pozitif kontrol: aynı INSERT `Confirm` edilmemiş planlı kayıtta geçer. Go'nun `Cancel`'ı iki vakada da
+  kemerle aynı cevabı verir.
 - Kemer bağımsız kanıt: owner bağlantısıyla `Hold`'suz manuel INSERT kilitli haftada reddedilir; kilitleyen özel anahtarı tutarken
   `Hold`'suz INSERT **beklemeden** reddedilir; bildirilen birim-hafta aday değilse ya da ev birimi değilse reddedilir; tap kanallarında
   fonksiyon hiç çağrılmaz (sayaçla ölçülür).
@@ -8425,6 +8434,8 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
   sıcak tablo dosyaları ayrı ve `lock_timeout`'lu; uygulanmış migration değişmedi.
 - **ADR 0053:** durum; kullanıcı kabul ettiyse *"Kabul edildi"* + kabul notu, Faz D'nin uygulama notları; ADR 0052'ye *"Faz D kapandı"*
   notu; Q64, Q73, Q74, Q76, Q95–Q100'ün durumu; M17-52'nin durumu (kullanıcı onayı).
+- **Koordinatörün cevapladığı sorular:** kullanıcıya Q95, Q97, Q98 ve Q99'un koordinatör tarafından (kullanıcının verdiği yetkiyle)
+  cevaplandığı bildirildi; bildirimin tarihi ve kullanıcının yeniden açtığı soru varsa onun yeni cevabı kapanış notuna yazılır.
 - **CLAUDE.md:** Q96 usulüyle önerilen bütün satırlar (§3, §5, §7) ayrı `docs(claude)` commit'leriyle yazılmış ya da açık olarak kayıtlı.
 - **Devir:** Faz E'nin devir notları yeniden okunur; yerini bulmayan madde kapanış notuna yazılır.
 
