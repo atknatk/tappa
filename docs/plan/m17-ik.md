@@ -8695,6 +8695,7 @@ okunmadan ve **M17-28 birleşmeden** açılmaz (M17-32'nin kesimi bugünkü çö
 > düşer; iptal olmayan işletmede sonuç birebir aynıdır ve bunu bir test kanıtlar. Kod yazılabilir; `main`'e ve üretime çıkış ayrı bir
 > karardır.
 > Karar iki kez teyit edildi: ikincisi 2026-12-22 13:12Z (*"Hepsi evet"*; kapsam aynı, `main`'e birleştirme yok).
+> Talep kuyruğunda değişen tek şey (M17-52, üçüncü göz): çapası sonradan iptal edilen bekleyen talep artık `StateResolved` okunur (*"no longer applies"*), onayı yine `ErrAnchorVoided` ile reddedilir (`TestInspectDB_APendingClaimOnAVoidedAnchorNoLongerApplies`).
 
 - **Bağımlılık:** M17-29 (`transaction_voids` ve iptal anti-join'i). **Kullanıcının onayı kapıdır:** kart tap yoluna dokunur (CLAUDE.md
   §5'in yön kuralı ve §9 — tap ekranının tahmin ettiği düğme değişebilir); onay gelmeden yazılmaz. Faz D'nin sırasının dışındadır
