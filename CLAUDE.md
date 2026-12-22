@@ -987,7 +987,9 @@ başlayan bir test durumu olmalı.
   ve tebrik bayrağı (ADR 0052 K6 — hata mesajı ve `audit_log` `detail`'i dahil; audit satırı değişen alanın yalnız adını
   taşır); iptal gerekçesi (M17-29 — hata mesajı ve `audit_log` `detail`'i dahil: `record.voided` yalnız iptalin kimliğini ve
   `self_decided`'ı, `record.void_refused` yalnız kaydın kimliğini ve kapalı sınıf sözcüğünü — `own_record` | `own_entry` —
-  taşır); izin ret gerekçesi ve kişinin izin tipi (ADR 0052 M17-20 — hata mesajı ve `audit_log` `detail`'i dahil; audit
+  taşır); bir kararın notu (`transaction_reviews.note`; inceleme kuyruğu ve gün modalı, onay ya da ret — M17-30) ve talep kararının
+  notu (`punch_claim_decisions.note`) — ikisinde de hata mesajı ve `audit_log` `detail`'i dahil: audit satırı notun kendisini
+  değil, yalnız `has_note`'u taşır; izin ret gerekçesi ve kişinin izin tipi (ADR 0052 M17-20 — hata mesajı ve `audit_log` `detail`'i dahil; audit
   `detail`'i yalnız kayıt ve kişi kimliğini, geçişi, kökeni ve gerekiyorsa `self_decided` / `self_reviewed_own_entry` damgasını
   taşır, log yalnız kimliği ve kapalı hata sınıfını; `PgError.Detail` okunmaz ve loglanmaz — CHECK'in DETAIL'i satırı, tipi ve
   gerekçeyi taşır; yıllık hak satırının audit `detail`'i yalnız hakkın ve kişinin kimliğini ve gerekiyorsa `self_decided`'ı taşır
