@@ -2,7 +2,8 @@ package handler
 
 // daycutoffweeklock_test.go -- M17-31 B2's gap: the business-day writers' week-lock refusals (a locked unit-week in the
 // change's reach, a locker holding the unit key, a unit that moved under the write) answered a 500 with an error line.
-// They are answers: weekLockAnswer's status, the lock's own sentence (SDH-10: it names the unit-week), no error line.
+// They are answers: weekLockAnswer's status, the lock's own sentence word for word (it names the week; the unit is the
+// page's to name -- SDH-10), no error line.
 
 import (
 	"bytes"
