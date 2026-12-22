@@ -21,9 +21,12 @@
 - **Faz A** (14 kart): done 01, 03, 05, 08, 09, 10, 49, 50, 51 (2026-12-14), 04 (2026-12-15), 07 (2026-12-19), 06 ve 11 (2026-12-20) · deferred 02 · **Faz A bitti** (CI 50564282850; `main`'e alınmadı: kişisel veri kapısı, M16-61/Q13). Sıradaki: **Faz B — M17-12**.
 - **Faz B** (8 kart + M17-23'ün etiket kolu): **Faz B bitti** (2026-12-21, M17-19; CI 50925793356 `72076967`'de yeşil; `main`'e
   alınmadı — Faz A'nın kapısı ve kullanıcı adımları `state.md`'de). Sıradaki: **Faz C'nin kapanışı — M17-26**, sonra Faz D.
+- **Faz C** (7 kart): **Faz C bitti** (2026-12-22, M17-26; CI 50938315880 `1f14b855`'te yeşil; `main`'e alınmadı — aynı kapı ve
+  kullanıcı adımları `state.md`'de). Sıradaki: **Faz D** — açılışta kartlar ayrıntılanır ve Faz D'nin ADR'si açılır; ilk kart
+  **M17-27** (parity motoru, saf); başta açılan soru: reddedilen iznin gerekçesini (`leave_steps.reason`) kim görür.
 - **Yayın engeli (kalktı, 2026-12-14):** M17-49 ile M17-50 aynı deploy'da çıkar — ikisi de bu dalda done.
 - **Bloklayanlar:**
-  - ~~Q84 (ops kararı) → M17-04~~ cevaplandı (a), M17-04 done; betik değişikliği (`ops/tappa-scoped-access`) ve üretim ölçümü kullanıcıda;
+  - ~~Q84 (ops kararı) → M17-04~~ cevaplandı (a), M17-04 done; betik değişikliği `ops-scoped-leave-work` @ `d29b36d5`'te yapıldı (2026-12-22, birleştirilmedi); üretim koşusu (önce Q84'ün dört genişletmesine onay) ve ölçümü kullanıcıda;
   - M17-02 (üretimde salt okuma ölçümü; kullanıcı koşar) → Faz A `main`'den önce;
   - Q79 (veri sahipliği D1–D6) → Faz F; Q63 → M17-18; Q64 → M17-33/37; Q69 → M17-24/38; Q70 → M17-22; Q73, Q74 → M17-32;
     Q76 → M17-29; Q77 → M17-21. Q68 bloklamaz (M17-04 öneriyle ilerler). Q71, Q72 M17 dışı.
