@@ -19,9 +19,11 @@ import (
 // it reads no partner venue's punch (M17-04, GRP-1 -- the grid's rule), so a partner's minutes are in no figure of a
 // branch's card.
 //
-// TODO(M17-35, M17-36 hand-off): the table's *View* column (the day modal in its `person` mode) and the annual history's
-// rejection reason (Q95 (a), choice 13 -- through leave/view.go's one definition, which M17-35 owns) land when M17-35
-// does; until then the card draws neither, and the person exports carry neither.
+// THE VIEW COLUMN (choice 9) opens the day modal in its `person` mode (grid's personday.go): a day the view lists a live
+// record of (Viewable). A branch's day at venues out of its view alone has none (choice 11); a day only the snapshot
+// holds has no live record to list. The annual history's rejection reason (Q95 (a), choice 13) is leave/view.go's
+// RejectedLeave, drawn by the card's leave section. The exports carry neither (choice 12: the table's columns without
+// the progress -- and without the View, which is a link).
 
 // MaxPersonDays is the card's longest range: the unit export's (MaxExportDays), one bound for the panel's free ranges.
 const MaxPersonDays = MaxExportDays
@@ -65,6 +67,8 @@ type PersonDay struct {
 	Locked bool
 	// AfterLock: the week is locked and the snapshot does not hold the person -- drawn live, marked.
 	AfterLock bool
+	// Viewable: the day has a live record the view lists -- the card's View opens the person mode on it.
+	Viewable bool
 }
 
 // PersonDays is the person's range.

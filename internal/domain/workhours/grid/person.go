@@ -111,7 +111,8 @@ func readPerson(ctx context.Context, tx pgx.Tx, pq workhours.PersonQuery) (perso
 		return personRead{}, fmt.Errorf("workhours: read the countable punches: %w", err)
 	}
 	if len(rows) > ledger.ReportEventCap {
-		return personRead{}, ErrTooMany
+		// The zone stays with the refusal: the day modal's person mode says "too many" in the business's zone.
+		return personRead{zone: zone}, ErrTooMany
 	}
 	r.rows = rows
 	if r.cut, err = ledger.ParityCutoffs(ctx, q, pq.TenantID, []uuid.UUID{pq.EmployeeID}, pq.Range); err != nil {
@@ -144,6 +145,11 @@ func readPerson(ctx context.Context, tx pgx.Tx, pq workhours.PersonQuery) (perso
 	return r, nil
 }
 
+// personKeeps is the person's rows the view reads: theirs, and for a branch no partner venue's (M17-04, GRP-1).
+func personKeeps(pq workhours.PersonQuery, row store.ListCountablePunchesRow) bool {
+	return row.EmployeeID != nil && *row.EmployeeID == pq.EmployeeID && (pq.View.All() || !isPartner(row))
+}
+
 // isPartner is a holding row: made at a peer business's venue (K-30 -- it has no location_id).
 func isPartner(r store.ListCountablePunchesRow) bool {
 	return r.LocationID == nil && r.SiteLocationID != nil
@@ -162,8 +168,9 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 	// says nothing of itself -- security LOW on 61924f59, Q99 (b): name and minutes only); every record for head office.
 	inView := map[[16]byte]bool{}
 	pendingInView := map[workweek.Date]int{}
+	listed := map[workweek.Date]bool{} // a day with a live record the view lists: the card's View opens it
 	for _, row := range r.rows {
-		if row.EmployeeID == nil || *row.EmployeeID != id || (isPartner(row) && !pq.View.All()) {
+		if !personKeeps(pq, row) {
 			continue
 		}
 		venue := venueOf(row)
@@ -178,6 +185,9 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 			// The engine's own bucketing (parity.bucketOf is BusinessDayAt): the in-view count lands on the engine's day.
 			if shown && p.Class == parity.Pending {
 				pendingInView[bd.Day]++
+			}
+			if shown || isPartner(row) {
+				listed[bd.Day] = true
 			}
 			if h, ok := r.homes[workweek.WeekOf(bd.Day).Monday()]; ok && workhours.UnitOf(h, true, venue).UnitText() == h.UnitText() {
 				home = append(home, p)
@@ -229,7 +239,7 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 	}
 	seen := map[workweek.Date]bool{}
 	for _, d := range res.Days {
-		day := workhours.PersonDay{Date: d.Date, Start: d.Start, Review: len(d.Warnings), Pending: d.Pending}
+		day := workhours.PersonDay{Date: d.Date, Start: d.Start, Review: len(d.Warnings), Pending: d.Pending, Viewable: listed[d.Date]}
 		if !pq.View.All() {
 			day.Review, day.Pending = 0, pendingInView[d.Date]
 			for _, w := range d.Warnings {

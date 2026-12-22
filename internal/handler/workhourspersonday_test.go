@@ -1,0 +1,198 @@
+package handler
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/internal/domain/leave"
+	"github.com/atknatk/tappa/internal/domain/parity"
+	"github.com/atknatk/tappa/internal/domain/void"
+	"github.com/atknatk/tappa/internal/domain/workhours"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
+)
+
+// personDayWorld is the card's rig with the day modal wired (the person mode's two halves: the card's gate and the
+// modal's reader).
+type personDayWorld struct {
+	*cardWorld
+	day   *fakeWorkDay
+	void  *fakeVoidable
+	leave *fakeWorkDayLeave
+}
+
+func newPersonDayWorld(t *testing.T, role string, scope permission.Scope, d workhours.Day) *personDayWorld {
+	t.Helper()
+	w := &personDayWorld{day: &fakeWorkDay{day: d}, void: &fakeVoidable{answer: everyVoidable}, leave: &fakeWorkDayLeave{}}
+	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
+		On: func(uuid.UUID) bool { return true }, Person: &fakeWorkHoursPerson{days: whPersonDays()},
+		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: wdUnknown}
+	w.cardWorld = newCardWorldWith(t, role, scope, nil, WorkHours(deps))
+	return w
+}
+
+var (
+	pdDay      = workweek.Date{Year: 2026, Month: time.November, Day: 3}
+	pdPunchIn  = uuid.MustParse("00000000-0000-4000-8000-0000000007a1")
+	pdPunchOut = uuid.MustParse("00000000-0000-4000-8000-0000000007a2")
+)
+
+// pdBranchDay is the person mode's read for A's branch: Hana's 09:00 → 12:00 at Home, Bravo out of the view as a
+// sentence (2h 0m), the card's 300 minutes, the home unit's week locked.
+func pdBranchDay() workhours.Day {
+	at := func(hh int) time.Time { return time.Date(2026, 11, 3, hh, 0, 0, 0, time.UTC) }
+	return workhours.Day{Date: pdDay, Mode: workhours.DayPerson, Zone: time.UTC, Row: workhours.Row{Name: "Hana Home"}, Worked: 300,
+		Rows: []workhours.DayRow{{
+			In:  &workhours.DayPunch{ID: pdPunchIn, At: at(9), Direction: parity.In, VenueID: branchHome, VenueName: "Home", Channel: "qr", Class: parity.Counted},
+			Out: &workhours.DayPunch{ID: pdPunchOut, At: at(12), Direction: parity.Out, VenueID: branchHome, VenueName: "Home", Channel: "qr", Class: parity.Counted},
+		}},
+		Hidden: []workhours.DayVenue{{Name: "Bravo", Minutes: 120}}}
+}
+
+// TestWorkDayPerson_TheCardsGate (M17-36 choice 9, the person mode's gate): the card route's view, no unit -- a person
+// out of the branch's view and one who does not exist are the card's one 404, byte for byte, and the modal's reader is
+// never asked; a person of the view is read in the person mode, in the card's view, with no unit.
+func TestWorkDayPerson_TheCardsGate(t *testing.T) {
+	w := newPersonDayWorld(t, "manager", cardBranchScope, pdBranchDay())
+	other := w.b.do(http.MethodGet, workDayPersonURL(cardPersonOther, pdDay), nil)
+	missing := w.b.do(http.MethodGet, workDayPersonURL(uuid.MustParse("00000000-0000-4000-8000-0000000006ff"), pdDay), nil)
+	broken := w.b.do(http.MethodGet, workDayHref+"?mode=person&day="+pdDay.String()+"&employee=nobody", nil)
+	if other.Code != http.StatusNotFound || !strings.Contains(other.Body.String(), problemCardUnknown.Title) ||
+		other.Body.String() != missing.Body.String() || missing.Code != http.StatusNotFound || broken.Body.String() != missing.Body.String() {
+		t.Errorf("out of view %d, missing %d, not an id %d: want the card's one 404 for the three", other.Code, missing.Code, broken.Code)
+	}
+	if n := len(w.day.asked); n != 0 {
+		t.Fatalf("the reader was asked %d time(s) before the gate answered", n)
+	}
+	own := w.b.do(http.MethodGet, workDayPersonURL(cardPersonHome, pdDay), nil)
+	if own.Code != http.StatusOK {
+		t.Fatalf("the person of the view: %d\n%s", own.Code, own.Body.String())
+	}
+	q := w.day.asked[0]
+	if q.Mode != workhours.DayPerson || q.EmployeeID != cardPersonHome || q.Day != pdDay || q.Unit.LocationID != uuid.Nil ||
+		q.View.All() || !q.View.Shows(branchHome) {
+		t.Errorf("the reader was asked %+v, want the person mode in the branch's view and no unit", q)
+	}
+}
+
+// TestWorkDayPerson_TheBranchsSentenceAndRows (choice 9, Q99 (b)): the branch reads its own venue's rows and B in a
+// sentence with its minutes -- no row of B's, no time of B's -- the card's figure as Worked, every venue in the head,
+// and no add link (the card has no Add transaction).
+func TestWorkDayPerson_TheBranchsSentenceAndRows(t *testing.T) {
+	w := newPersonDayWorld(t, "manager", cardBranchScope, pdBranchDay())
+	body := w.b.do(http.MethodGet, workDayPersonURL(cardPersonHome, pdDay), nil).Body.String()
+	for _, want := range []string{"These punches are on Bravo&#39;s Work Hours (2h 0m).", "09:00", "12:00", "5h 0m", "every venue", "Hana Home"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the modal lacks %q", want)
+		}
+	}
+	if strings.Contains(body, manualEntryHref) {
+		t.Error("the person mode draws an add link")
+	}
+}
+
+// TestWorkDayPerson_EachRowKeepsItsOwnRules (choice 9): a listed record's bin is the void's own answer on that record
+// -- its own scope and its own unit-week's lock (Voidable runs the write's gate) --, so one record of the day draws a
+// bin and the other, whose week is locked, does not; the modal asks the void about the listed records alone.
+func TestWorkDayPerson_EachRowKeepsItsOwnRules(t *testing.T) {
+	w := newPersonDayWorld(t, "owner", cardAllScope, pdBranchDay())
+	w.void.answer = func(ids []uuid.UUID) ([]void.Row, error) {
+		rows := make([]void.Row, len(ids))
+		for i, id := range ids {
+			rows[i] = void.Row{ID: id, Class: void.ClassVoided}
+			if id == pdPunchOut {
+				rows[i].Class = void.ClassWeekLocked
+			}
+		}
+		return rows, nil
+	}
+	body := w.b.do(http.MethodGet, workDayPersonURL(cardPersonHome, pdDay), nil).Body.String()
+	if len(w.void.asked) != 1 || len(w.void.asked[0]) != 2 {
+		t.Fatalf("the void was asked %v, want the day's two listed records once", w.void.asked)
+	}
+	if !strings.Contains(body, `value="`+pdPunchIn.String()+`"`) || strings.Contains(body, `value="`+pdPunchOut.String()+`"`) {
+		t.Errorf("the bins: want one on the open week's record and none on the locked one")
+	}
+	// A void press in the person mode passes the same gate: the card's, no unit.
+	form := url.Values{"employee": {cardPersonOther.String()}, "day": {pdDay.String()}, "mode": {"person"}, "id": {pdPunchIn.String()}, "reason": {"wrong"}}
+	branch := newPersonDayWorld(t, "manager", cardBranchScope, pdBranchDay())
+	if rec := branch.b.do(http.MethodPost, workDayVoidHref, form); rec.Code != http.StatusNotFound {
+		t.Errorf("a void of an out-of-view person's record: %d, want the card's 404", rec.Code)
+	}
+}
+
+// TestCardWorkHours_TheViewColumn (choice 9, 11): a day the view lists a record of draws View, the day modal in its
+// person mode on that day; a branch's day at venues out of its view alone and a snapshot-only day draw none; without
+// the day modal no View is drawn.
+func TestCardWorkHours_TheViewColumn(t *testing.T) {
+	days := whPersonDays()
+	days.Days[0].Viewable = true
+	days.Days[1].Viewable = true
+	w := personCardWorld(t, "owner", cardAllScope, &fakeWorkHoursPerson{days: days}, true)
+	plain := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+	if strings.Contains(plain, "data-card-work-day-view") {
+		t.Error("a View is drawn without the day modal")
+	}
+	pd := newPersonDayWorld(t, "owner", cardAllScope, pdBranchDay())
+	pd.cardWorld = personCardWorldWithDay(t, &fakeWorkHoursPerson{days: days}, pd)
+	body := pd.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+	if n := strings.Count(body, "data-card-work-day-view"); n != 2 {
+		t.Errorf("View links %d, want the two viewable days'", n)
+	}
+	want := strings.ReplaceAll(workDayPersonURL(cardPersonHome, days.Days[0].Date), "&", "&amp;")
+	if !strings.Contains(body, `href="`+want+`"`) {
+		t.Errorf("the first day's View is not the person mode on it (%s)", want)
+	}
+}
+
+// personCardWorldWithDay is the card's rig with the given person reader and pd's day modal fakes.
+func personCardWorldWithDay(t *testing.T, p *fakeWorkHoursPerson, pd *personDayWorld) *cardWorld {
+	t.Helper()
+	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
+		On: func(uuid.UUID) bool { return true }, Person: p, Day: pd.day, Leave: pd.leave, Voidable: pd.void, UnknownPerson: wdUnknown}
+	return newCardWorldWith(t, "owner", cardAllScope, nil, WorkHours(deps))
+}
+
+// TestCardAnnual_ARejectedRecordsReason (M17-36 choice 13, Q95 (a)): the annual history's rejected record carries
+// its reason exactly when RejectedLeave shows it to the reader; a reason it does not show is never drawn, and a year
+// with no rejected record does not ask.
+func TestCardAnnual_ARejectedRecordsReason(t *testing.T) {
+	c := cardAnnualFixture()
+	c.EmployeeID = cardPersonHome
+	var shownID, hiddenID uuid.UUID
+	for i, r := range c.Records {
+		if r.State == leave.StateRejected {
+			shownID = r.ID
+			hidden := r
+			hidden.ID = uuid.New()
+			hiddenID = hidden.ID
+			c.Records = append(c.Records[:i+1], append([]leave.AnnualRecord{hidden}, c.Records[i+1:]...)...)
+			break
+		}
+	}
+	f := &fakeLeaveScreens{card: c, rejected: []leave.Rejected{
+		{ID: shownID, Reason: "The week is short-staffed.", ReasonShown: true},
+		{ID: hiddenID, Reason: "", ReasonShown: false},
+	}}
+	w := newCardWorldWith(t, "owner", cardAllScope, nil, LeaveScreens(f))
+	body := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+	if strings.Count(body, "data-leave-reason") != 1 || !strings.Contains(body, "The week is short-staffed.") {
+		t.Errorf("the history's reasons: want the one shown reason alone")
+	}
+	if len(f.rejectedAsked) != 1 || f.rejectedAsked[0].From != (workweek.Date{Year: c.Year, Month: time.January, Day: 1}) {
+		t.Errorf("RejectedLeave was asked %v, want the counter's year once", f.rejectedAsked)
+	}
+	none := cardAnnualFixture()
+	none.EmployeeID = cardPersonHome
+	none.Records = none.Records[:1]
+	g := &fakeLeaveScreens{card: none}
+	newCardWorldWith(t, "owner", cardAllScope, nil, LeaveScreens(g)).b.do(http.MethodGet, cardHref(cardPersonHome), nil)
+	if len(g.rejectedAsked) != 0 {
+		t.Error("a year with no rejected record asked RejectedLeave")
+	}
+}

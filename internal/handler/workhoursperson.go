@@ -8,8 +8,9 @@ package handler
 // Q99 (b): a branch reader's day at a venue out of the view carries its minutes and the venue's name, never the pair's
 // times -- on the card and in both files (the domain masks them; this file never had them).
 //
-// TODO(M17-35, M17-36 hand-off): the *View* column (the day modal's `person` mode) and the annual history's rejection
-// reason (Q95 (a)) are M17-35's to land; this file draws neither yet.
+// The *View* column opens the day modal's `person` mode (workhoursday.go's workDayPersonGate: the card's own gate) on a
+// day the reader's view lists a record of; the annual history's rejection reason (Q95 (a)) is leavescreens.go's
+// cardRejectedReasons.
 
 import (
 	"context"
@@ -104,7 +105,11 @@ func (a *AdminAuth) cardWorkHours(r *http.Request, c tenant.Card, view permissio
 		a.log.Error("panel: the card's work days came without the business's zone")
 		return nil, false
 	}
-	fillCardWorkHours(v, days, standardDayMinutes(c))
+	var viewOf func(workweek.Date) string
+	if a.workDayOn(id.TenantID()) {
+		viewOf = func(d workweek.Date) string { return workDayPersonURL(c.ID, d) }
+	}
+	fillCardWorkHours(v, days, standardDayMinutes(c), viewOf)
 	v.ExcelHref = personFileURL(employeeCardWorkHoursXLSXHref, c.ID, rng)
 	v.PDFHref = personFileURL(employeeCardWorkHoursPDFHref, c.ID, rng)
 	return v, true
@@ -121,11 +126,15 @@ func standardDayMinutes(c tenant.Card) int64 {
 }
 
 // fillCardWorkHours words the days (pure).
-func fillCardWorkHours(v *pages.CardWorkHoursView, d workhours.PersonDays, standard int64) {
+// viewOf is the View link of a day (nil: none is drawn).
+func fillCardWorkHours(v *pages.CardWorkHoursView, d workhours.PersonDays, standard int64, viewOf func(workweek.Date) string) {
 	for i, day := range d.Days {
 		row := personDayLine(d, day)
 		out := pages.CardWorkDayRow{No: strconv.Itoa(i + 1), Day: row.day, Start: row.start, Pairs: row.pairs, Hours: row.hours,
 			Areas: row.areas, Locked: day.Locked, AfterLock: day.AfterLock}
+		if day.Viewable && viewOf != nil {
+			out.ViewHref = viewOf(day.Date)
+		}
 		if day.Review > 0 {
 			out.Review = strconv.Itoa(day.Review) + " to review"
 		}

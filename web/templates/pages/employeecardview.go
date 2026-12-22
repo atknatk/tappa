@@ -212,7 +212,7 @@ func listProblemSentence(problem string) string {
 }
 
 // CardWorkHoursView is the card's Work hours section (M17-36 choices 9-12): a range, one row per business day, the
-// footer and the two files. TODO(M17-35): the *View* column (the day modal's `person` mode) lands with M17-35.
+// footer and the two files; a row's View opens the day modal in its `person` mode.
 type CardWorkHoursView struct {
 	// Action, EmployeeID, From and To are the range's form (a GET of the card).
 	Action, EmployeeID, From, To string
@@ -243,4 +243,6 @@ type CardWorkDayRow struct {
 	// when the person has no standard day (choice 10).
 	Progress     int
 	ShowProgress bool
+	// ViewHref is the day modal in its person mode ("" none: a day the view lists no record of -- choice 11).
+	ViewHref string
 }

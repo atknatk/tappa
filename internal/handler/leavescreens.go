@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -52,6 +53,9 @@ type panelLeaveScreens interface {
 	AddEntitlement(ctx context.Context, actor leave.Actor, cmd leave.EntitlementCmd) (uuid.UUID, error)
 	DeleteEntitlement(ctx context.Context, actor leave.Actor, employeeID, id uuid.UUID) error
 	PendingLeave(ctx context.Context, actor leave.Actor) (leave.Pending, error)
+	// RejectedLeave is the rejected records' reasons (M17-36 choice 13, Q95 (a)): leave/view.go's one definition, the
+	// day modal's reader (M17-35 choice 7).
+	RejectedLeave(ctx context.Context, actor leave.Actor, employeeID uuid.UUID, r workweek.Range) ([]leave.Rejected, error)
 }
 
 // LeaveScreens gives the panel the leave screens (M17-25). Without it the card draws no annual section, the review page
@@ -118,7 +122,37 @@ func (a *AdminAuth) cardAnnual(r *http.Request, c tenant.Card) *components.Leave
 		zone = time.UTC
 	}
 	linked, mayProtected := ownCardOf(id, c)
-	return annualCardView(got, linked && !mayProtected, time.Now().In(zone))
+	v := annualCardView(got, linked && !mayProtected, time.Now().In(zone))
+	a.cardRejectedReasons(r, c, got, v)
+	return v
+}
+
+// cardRejectedReasons puts Q95 (a)'s reason on the year's rejected records (M17-36 choice 13): RejectedLeave answers
+// it only to the record's writer while the record is in their view, and to head office -- the reason is the reader's
+// to see exactly when the day modal shows it. A read that fails draws no reason and the history stands. 🔴 The reason
+// is never logged: the domain's error carries none.
+func (a *AdminAuth) cardRejectedReasons(r *http.Request, c tenant.Card, got leave.AnnualCard, v *components.LeaveCardView) {
+	if !slices.ContainsFunc(got.Records, func(rec leave.AnnualRecord) bool { return rec.State == leave.StateRejected }) {
+		return
+	}
+	year := workweek.Range{From: workweek.Date{Year: got.Year, Month: time.January, Day: 1},
+		Through: workweek.Date{Year: got.Year, Month: time.December, Day: 31}}
+	rejected, err := a.leaveScreens.RejectedLeave(r.Context(), httpx.AdminOf(r).Admin.Actor(), c.ID, year)
+	if err != nil {
+		a.log.Warn("panel: could not read the card's rejected leave", "err", err)
+		return
+	}
+	reasons := map[uuid.UUID]string{}
+	for _, rj := range rejected {
+		if rj.ReasonShown {
+			reasons[rj.ID] = rj.Reason
+		}
+	}
+	for i, rec := range got.Records {
+		if i < len(v.Records) && rec.State == leave.StateRejected {
+			v.Records[i].Reason = reasons[rec.ID]
+		}
+	}
 }
 
 // annualCardView words the domain's section. ownLocked: the reader is a linked manager on their own card (ADR 0037):
