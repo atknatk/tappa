@@ -266,24 +266,56 @@ func TestColumn(t *testing.T) {
 
 // TestWrite_Refuses: no name, a name SheetName would change, a negative freeze, an unknown look, a row wider than a
 // sheet, a cell longer than Excel holds.
+// TestSheetName_IsIdempotent: Write refuses a name SheetName would change, so SheetName's own output must be one it
+// leaves alone -- including names whose ends only come clean in a second pass, or after the cut.
+func TestSheetName_IsIdempotent(t *testing.T) {
+	cut := strings.Repeat("a", 29) + " '" + "xyz"
+	tests := []struct{ name, in, want string }{
+		{"an apostrophe behind a space", "' 'x", "x"},
+		{"the cut leaves a space and an apostrophe", cut, strings.Repeat("a", 29)},
+		{"apostrophes alone", "'''", "Work hours"},
+		{"spaces and apostrophes alone", " ' ' ", "Work hours"},
+		{"ordinary", "Valletta · Kitchen", "Valletta · Kitchen"},
+		{"the forbidden characters", `a[b]c:d*e?f/g\h`, "abcdefgh"},
+		{"apostrophes at the ends", "'Kitchen'", "Kitchen"},
+		{"31 characters", strings.Repeat("ħ", 40), strings.Repeat("ħ", 31)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			once := SheetName(tt.in, "Work hours")
+			if once != tt.want {
+				t.Errorf("SheetName(%q) = %q, want %q", tt.in, once, tt.want)
+			}
+			if twice := SheetName(once, "Work hours"); twice != once {
+				t.Errorf("SheetName(SheetName(%q)) = %q, not %q", tt.in, twice, once)
+			}
+		})
+	}
+}
+
 func TestWrite_Refuses(t *testing.T) {
 	wide := make([]Cell, MaxColumns+1)
 	for name, s := range map[string]Sheet{
-		"no name":         {},
-		"negative freeze": {Name: "x", FreezeRows: -1},
-		"unknown look":    {Name: "x", Rows: [][]Cell{{{"a", Look(9)}}}},
-		"too wide":        {Name: "x", Rows: [][]Cell{wide}},
-		"a dirty name":    {Name: "a[b]"},
-		"a long name":     {Name: strings.Repeat("n", MaxSheetName+1)},
-		"an edge space":   {Name: " Valletta"},
-		"a long cell":     {Name: "x", Rows: [][]Cell{{{strings.Repeat("ħ", MaxCellText+1), Table}}}},
+		"no name":                           {},
+		"negative freeze":                   {Name: "x", FreezeRows: -1},
+		"unknown look":                      {Name: "x", Rows: [][]Cell{{{"a", Look(9)}}}},
+		"too wide":                          {Name: "x", Rows: [][]Cell{wide}},
+		"a dirty name":                      {Name: "a[b]"},
+		"a long name":                       {Name: strings.Repeat("n", MaxSheetName+1)},
+		"an edge space":                     {Name: " Valletta"},
+		"an edge apostrophe behind a space": {Name: "'x"},
+		"an emoji cell":                     {Name: "x", Rows: [][]Cell{{{strings.Repeat("😀", MaxCellText/2+1), Table}}}},
+		"a long cell":                       {Name: "x", Rows: [][]Cell{{{strings.Repeat("ħ", MaxCellText+1), Table}}}},
 	} {
 		if _, err := Write(s); err == nil {
 			t.Errorf("%s: written", name)
 		}
 	}
-	if _, err := Write(Sheet{Name: SheetName("Valletta · Kitchen", "x"), Rows: [][]Cell{{{strings.Repeat("ħ", MaxCellText), Table}}}}); err != nil {
+	if _, err := Write(Sheet{Name: SheetName(strings.Repeat("a", 29)+" 'xyz", "x"), Rows: [][]Cell{{{strings.Repeat("ħ", MaxCellText), Table}}}}); err != nil {
 		t.Errorf("CONTROL: a SheetName name and a cell at the limit are refused: %v", err)
+	}
+	if _, err := Write(Sheet{Name: SheetName("' 'x", "x"), Rows: [][]Cell{{{strings.Repeat("😀", MaxCellText/2), Table}}}}); err != nil {
+		t.Errorf("CONTROL: an emoji cell at the limit (two units each) is refused: %v", err)
 	}
 	if _, err := Write(Sheet{Name: "x", Rows: [][]Cell{make([]Cell, MaxColumns)}}); err != nil {
 		t.Errorf("CONTROL: a row exactly as wide as a sheet is refused: %v", err)

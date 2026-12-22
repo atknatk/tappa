@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -58,7 +59,9 @@ const MaxSheetName = 31
 
 // SheetName is name made a valid sheet name: the characters Excel forbids ([ ] : * ? / \) and every control
 // character are dropped, an apostrophe may not start or end it, spaces at the ends are trimmed, and it is cut to
-// MaxSheetName characters. An empty result is fallback.
+// MaxSheetName characters. An empty result is fallback. It is idempotent -- SheetName(SheetName(x)) is SheetName(x)
+// (Write's check depends on it): the ends are trimmed until nothing more comes off, and again after the cut, which can
+// leave a space or an apostrophe at the new end.
 func SheetName(name, fallback string) string {
 	var b strings.Builder
 	for _, r := range name {
@@ -67,15 +70,25 @@ func SheetName(name, fallback string) string {
 		}
 		b.WriteRune(r)
 	}
-	s := strings.Trim(strings.TrimSpace(b.String()), "'")
-	s = strings.TrimSpace(s)
+	s := trimEnds(b.String())
 	if r := []rune(s); len(r) > MaxSheetName {
-		s = strings.TrimRight(strings.TrimSpace(string(r[:MaxSheetName])), "'")
+		s = trimEnds(string(r[:MaxSheetName]))
 	}
 	if s == "" {
 		return fallback
 	}
 	return s
+}
+
+// trimEnds takes spaces and apostrophes off both ends until neither end has one: "' 'x" is "x", not "'x".
+func trimEnds(s string) string {
+	for {
+		t := strings.TrimSpace(strings.Trim(s, "'"))
+		if t == s {
+			return s
+		}
+		s = t
+	}
 }
 
 // Slug is s as a file-name part: lower-case ASCII letters and digits, every other run of characters one hyphen, no
@@ -113,8 +126,18 @@ func Column(n int) string {
 	return string(out)
 }
 
-// MaxCellText is the longest text a cell holds, in characters (Excel's 32,767).
+// MaxCellText is the longest text a cell holds (Excel's 32,767), in UTF-16 code units: Excel counts a character
+// outside the Basic Multilingual Plane (an emoji) as two.
 const MaxCellText = 32767
+
+// utf16Len is s's length in UTF-16 code units (an invalid byte counts as U+FFFD, one unit).
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
 
 // MaxColumns is the widest sheet written (Excel's XFD); a wider one is refused.
 const MaxColumns = 16384
@@ -141,8 +164,8 @@ func Write(s Sheet) ([]byte, error) {
 				return nil, fmt.Errorf("xlsx: unknown look %d", c.Look)
 			}
 			// Excel's limit is 32,767 characters a cell; past it the file opens with the text cut or not at all.
-			if utf8.RuneCountInString(c.Text) > MaxCellText {
-				return nil, fmt.Errorf("xlsx: a cell of %d characters is longer than a cell holds", utf8.RuneCountInString(c.Text))
+			if n := utf16Len(c.Text); n > MaxCellText {
+				return nil, fmt.Errorf("xlsx: a cell of %d UTF-16 units is longer than a cell holds", n)
 			}
 		}
 	}
