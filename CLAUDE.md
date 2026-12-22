@@ -331,7 +331,12 @@ internal/domain/ledger/paritypath.go  saatin tek hesap yolu (M17-32, ADR 0052 K1
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
-                      değildir; saat yalnız onayın manuel satırıyla doğar.
+                      değildir; saat yalnız onayın manuel satırıyla doğar. Parity günü (M17-33): `paritychain.go`
+                      (`ParityDays`); anahtarı (`TAPPA_PARITY_TENANTS`) dört giriş sorar — `Offer`, `Open`, `Submit`,
+                      `evaluate` — ve yalnız `parityFor` üzerinden (`TestParityKey_TheClaimAsksInTheFourEntryPoints`); okuma
+                      `readParity`: `ListCountablePunches`, küme Q107 (b)'nin (`ledger.ClaimClass`), görünüm bütün işletme;
+                      günün kesimi `ledger.ParityCutoffs`'tan, gün başına (raporun fonksiyonu;
+                      `TestParityClaimDB_TheClaimsDayIsTheReportsDay`), kişinin bugünkü kesimi yalnız kapıdır.
 internal/domain/manual/verdict.go  manuel kaydın verdict'i (M17-50, ADR 0052 Ç2, ADR 0037): yazarın kendi işlemde
                       okunan üyeliğinin saf fonksiyonu (`VerdictFor`). Yazar bu işletmenin aktif üyeliği değilse ret
                       (`ErrWriterUnresolved`, kayıt yok); aktif üyelikte `ok` ⇔ matrisin manuel onay yetkisi (sahip ya
@@ -727,6 +732,14 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   ise bu listededir; ADR 0032 §A.6'nın altı sınıfı (`ClassifyCheckout`) saat hesabında kullanılmaz — dokunuş anının yön çözümü onu
   kullanmaya devam eder. Kesimi çözülemeyen punch hiçbir güne girmez (`Unbucketed`); rapor, CSV ve My hours toplamın eksik
   olduğunu söyler, `/v1` `complete: false` döner.
+  Anahtarı açık işletmede talep kartı parity gününe bakar (M17-33, Q64 (a)). Çapa, tek sayılı bir parity gününün açık
+  punch'ıdır: çıkış eksikse açık `in`, giriş eksikse günün tek `out`'u. K4, gösterim sayısı, metin ve tek düğme değişmez. K4
+  zincirin kuralıdır ve gününü okuma anında, M17-28'in tarihli çözücüsüyle gün başına okur (`ledger.ParityCutoffs`, raporun
+  fonksiyonu; Q102 (a)). Tekrar süzgecinin günden düşürdüğü punch talebin kümesinde kalır ve K4 onu sayar.
+  `business_day_start`'sız çapa kart almaz (Q103 (a)). Pencere çapanın iş günüdür, çapanın 5 dk dilimi hariç; 18 sa sınırı
+  yoktur. Hâlâ bugünün gününde açık olan giriş, çıkış talebine konu olmaz (Q108 (b)). Onay, talebin satırı kümeye eklenince
+  gün çift sayılı oluyor **ve** çapa ile yeni satır aynı çiftin iki ucuysa kapatır (Q104 (a)). Bekleyen talep karar anında
+  yeniden yargılanır; artık geçerli değilse onay satır yazmaz, ret yine karar verir. Anahtarı kapalı işletmede zincir aynen.
 - **Unutulan giriş:** sistem giriş üretmez. Kapatacağı açık bir girişi olmayan çıkış
   (önceki kaydı bir çıkış, daha önceki bir iş gününün girişi ya da hiçbir şey; ADR 0032
   §A.6 (b), (c); yalnız `business_day_start` dolu satırlar) saate girmez,
