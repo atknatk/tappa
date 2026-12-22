@@ -8,6 +8,7 @@ package review
 // lets the decision through. The count is deploy/README.md's statement, run as the document writes it.
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -18,6 +19,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/tenant"
@@ -47,6 +50,77 @@ func rbRunbookCount(t *testing.T) string {
 		t.Fatalf("PREMISE: the count names the business %d times, want once (:'tenant_id')", n)
 	}
 	return strings.Replace(stmt, ":'tenant_id'", "$1", 1)
+}
+
+// rbRunbookBlock is deploy/README.md's whole read-only block around the count -- from its BEGIN READ ONLY to its
+// ROLLBACK, the guards included -- with psql's :'tenant_id' written as the literal id, as psql would send it.
+func rbRunbookBlock(t *testing.T, id string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(b)
+	at := strings.Index(doc, "AS locked_unit_weeks")
+	from := strings.LastIndex(doc[:at], "BEGIN READ ONLY;")
+	end := strings.Index(doc[at:], "ROLLBACK;")
+	if at < 0 || from < 0 || end < 0 {
+		t.Fatal("PREMISE: the count is not inside a BEGIN READ ONLY; ... ROLLBACK; block")
+	}
+	block := doc[from : at+end+len("ROLLBACK;")]
+	if n := strings.Count(block, ":'tenant_id'"); n != 2 {
+		t.Fatalf("PREMISE: the block names the business %d times, want twice (the guards' setting and the count)", n)
+	}
+	return strings.ReplaceAll(block, ":'tenant_id'", "'"+id+"'")
+}
+
+// runBlock sends the block in one simple-protocol message on a fresh connection (psql's way: one statement after the
+// other, the first error stops the rest) and returns the first error's SQLSTATE, "" when the block ran.
+func runBlock(t *testing.T, dsn, block string) (code, msg string) {
+	t.Helper()
+	conn, err := pgx.Connect(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	_, err = conn.PgConn().Exec(context.Background(), block).ReadAll()
+	if err == nil {
+		return "", ""
+	}
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) {
+		t.Fatalf("the block: %v, want a server error or none", err)
+	}
+	return pg.Code, pg.Message
+}
+
+// TestRollbackDB_TheCountRefusesToReadAFalseZero (third eye MEDIUM-1): the count is the one go-ahead for changing
+// the list, so it must not read 0 where a lock may remain -- a role that RLS still filters, a malformed id and an id
+// no business has each stop the block before the count; none of the errors repeats the id. CONTROL: the owner role
+// with the business's own id runs it.
+func TestRollbackDB_TheCountRefusesToReadAFalseZero(t *testing.T) {
+	w := newRVWorld(t)
+	app, owner := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
+	unknown := uuid.NewString()
+	for _, c := range []struct {
+		name, dsn, id, want string
+	}{
+		{"CONTROL: the owner role, the business's id", owner, w.tenant.String(), ""},
+		{"a role under RLS", app, w.tenant.String(), "42501"},
+		{"a malformed id", owner, "Not-A-Business-Id", "22023"},
+		{"an upper-case id", owner, strings.ToUpper(w.tenant.String()), "22023"},
+		{"an id no business has", owner, unknown, "P0002"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			code, msg := runBlock(t, c.dsn, rbRunbookBlock(t, c.id))
+			if code != c.want {
+				t.Fatalf("SQLSTATE %q (%s), want %q", code, msg, c.want)
+			}
+			if c.want != "" && strings.Contains(strings.ToLower(msg), strings.ToLower(c.id)) {
+				t.Errorf("the error repeats the id: %s", msg)
+			}
+		})
+	}
 }
 
 // openLocks runs the runbook's count for the world's business as the runbook does: tappa_owner, explicit tenant_id.
@@ -116,6 +190,39 @@ func TestRollbackDB_TheUnlockComesBeforeTheList(t *testing.T) {
 		}
 		if d := w.decisions(kept); d != 1 {
 			t.Errorf("%d decisions, want 1", d)
+		}
+	})
+
+	// Two units at one venue (third eye LOW-1): a unit is (location, department), so the venue's own unit and its
+	// department's unit are two unit-weeks. The venue unit's unlock, newest at the venue, leaves the department's lock.
+	t.Run("two units at one venue", func(t *testing.T) {
+		on.Store(true)
+		var dept uuid.UUID
+		if err := w.owner.QueryRow(w.ctx, `INSERT INTO departments (tenant_id, location_id, name) VALUES ($1, $2, 'm17-37 dept') RETURNING id`,
+			w.tenant, w.venue).Scan(&dept); err != nil {
+			t.Fatal(err)
+		}
+		deptUnit := tenant.Unit{LocationID: w.venue, DepartmentID: &dept}
+		if _, err := locks.Lock(w.ctx, actor, unit, week); err != nil {
+			t.Fatalf("PREMISE: the venue unit locks: %v", err)
+		}
+		if _, err := locks.Lock(w.ctx, actor, deptUnit, week); err != nil {
+			t.Fatalf("PREMISE: the department unit locks: %v", err)
+		}
+		if n := w.openLocks(count); n != 2 {
+			t.Fatalf("the count with both units locked: %d, want 2", n)
+		}
+		if _, err := locks.Unlock(w.ctx, actor, unit, week); err != nil {
+			t.Fatalf("the venue unit's unlock: %v", err)
+		}
+		if n := w.openLocks(count); n != 1 {
+			t.Fatalf("the count after the venue unit's unlock: %d, want 1 (the department's)", n)
+		}
+		if _, err := locks.Unlock(w.ctx, actor, deptUnit, week); err != nil {
+			t.Fatalf("the department unit's unlock: %v", err)
+		}
+		if n := w.openLocks(count); n != 0 {
+			t.Fatalf("the count after both unlocks: %d, want 0", n)
 		}
 	})
 

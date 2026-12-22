@@ -7125,19 +7125,43 @@ sürdürür: o haftaların bekleyen `flag`'ine karar, talep, izin ve manuel giri
       İşletmenin id'si koşu anında `-v` ile verilir, repoya ve bu dosyaya yazılmaz:
       `psql -X -v ON_ERROR_STOP=1 -v tenant_id=<işletmenin id'si> -U tappa_owner -d tappa -At` ve şu ifade —
 
-```sql
-BEGIN READ ONLY;
-SELECT count(*) AS locked_unit_weeks
-  FROM (SELECT DISTINCT ON (l.location_id, l.department_id, l.week_start) l.action
-          FROM work_week_locks l
-         WHERE l.tenant_id = :'tenant_id'
-         ORDER BY l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC) AS newest
- WHERE newest.action = 'lock';
-ROLLBACK;
-```
+  ```sql
+  BEGIN READ ONLY;
+  -- The business this run names, for the guards (psql expands no variable inside a DO body).
+  SELECT set_config('runbook.tenant_id', :'tenant_id', true) IS NOT NULL AS named;
+  DO $$
+  BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                      WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+          RAISE EXCEPTION 'M17-37 rollback count: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the count would read a false 0. Run it as tappa_owner.'
+              USING ERRCODE = 'insufficient_privilege';
+      END IF;
+      IF current_setting('runbook.tenant_id') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+          RAISE EXCEPTION 'M17-37 rollback count: tenant_id is not a lower-case business id. The value is not repeated here.'
+              USING ERRCODE = 'invalid_parameter_value';
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM public.tenants WHERE id = current_setting('runbook.tenant_id')::uuid) THEN
+          RAISE EXCEPTION 'M17-37 rollback count: no business has the id this run names; the count would read a false 0. Check the id.'
+              USING ERRCODE = 'no_data_found';
+      END IF;
+  END
+  $$;
+  SELECT count(*) AS locked_unit_weeks
+    FROM (SELECT DISTINCT ON (l.location_id, l.department_id, l.week_start) l.action
+            FROM work_week_locks l
+           WHERE l.tenant_id = :'tenant_id'
+           ORDER BY l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC) AS newest
+   WHERE newest.action = 'lock';
+  ROLLBACK;
+  ```
 
-      Birim-haftanın durumu en yeni olayıdır (00161: `created_at DESC, id DESC`; açma hiçbir şey silmez). Sayı, en yeni olayı
-      `lock` olan birim-haftalardır.
+  Önce iki kemer: rol superuser ya da BYPASSRLS değilse (FORCE RLS altında sayı yanlış bir **0** okurdu — M17-28 ve 00082
+  runbook'larının kuralı) ve verilen id biçimsizse ya da hiçbir işletmenin değilse (geçerli ama yanlış bir UUID de **0**
+  okurdu) blok hata verir, sayı basılmaz (`ON_ERROR_STOP`); hata id'yi tekrarlamaz. Geçen koşu `BEGIN`, `t`, `DO`, sayı, `ROLLBACK`
+  basar (psql ile 55441'deki geçici veritabanında okundu, 2026-12-22; `TestRollbackDB_TheCountRefusesToReadAFalseZero` bloğun
+  bütününü koşar). Birim-haftanın durumu en yeni olayıdır
+  (00161: `created_at DESC, id DESC`; açma hiçbir şey silmez). Sayı, en yeni olayı `lock` olan birim-haftalardır; birim
+  `(location_id, department_id)`'dir, yani aynı mekânın departman birimi ayrı sayılır.
 - [ ] Ancak ondan sonra env listesi değişir (deploy); rollout'tan sonra açılış satırının `"parity_tenants"` sayısı bir eksilmiştir.
 
 **Kurtarma** (sıra atlandıysa): işletme listeye yeniden eklenir → haftalar açılır → sorgu 0 okur → işletme yeniden çıkarılır. Test
@@ -7149,7 +7173,7 @@ iki yolda da sayılmaz (M17-32 seçim 4).
 
 **Migration numaraları (ölçüldü 2026-12-22, bütün uzak dallar).** `origin/main` 00117'de. Faz D 00147'yi (M17-29) ve 00160–00162'yi
 (M17-28, M17-31) kullanır; 00148–00159 boştur. M17'nin son dosyası 00162'dir; hiçbir uzak dal 00162'yi aşmaz. M16 Faz H 00118–00121'i
-taşır (`m16-55-business-deletion` 00121'e kadar; `m16-51-staff-password`, `m16-52-password-signin`, `m16-store` 00120'ye kadar) ve
+taşır (`m16-55-business-deletion` 00121'e kadar; `m16-51-staff-password`, `m16-52-password-signin`, `m16-store` ve `fix/ios-no-nfc-home` 00120'ye kadar) ve
 M17'nin hiçbir dosyası o aralıkta değildir. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
 biner; **M17 önce girerse** Faz H'nin dosyaları **00163**'ten başlayarak yeniden numaralanır. Aynı numarayla iki farklı dosya yalnız
 eski `activation-peer-plaque` dalında var (00100); M17 ve Faz H dallarında çakışma yok. Numara birleştirme anında yeniden ölçülür.
