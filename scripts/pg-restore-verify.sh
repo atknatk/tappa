@@ -517,8 +517,9 @@ fi
 # the plan each billing month is priced under -- T27), 00127 a thirteenth
 # (employee_unit_assignments, every employee's dated home unit -- M17-08), 00142 a
 # fourteenth and a fifteenth (planned_shifts and shift_log, a unit's shift plan and its
-# log -- M17-12) and 00144 a sixteenth and a seventeenth (leave_records and leave_steps,
-# a person's leave and its lifecycle -- M17-20); a restore
+# log -- M17-12), 00144 a sixteenth and a seventeenth (leave_records and leave_steps,
+# a person's leave and its lifecycle -- M17-20) and 00147 an eighteenth
+# (transaction_voids, a record's void -- M17-29); a restore
 # that lost them would pass every check above. The list below is not free text:
 # cmd/tappa/scriptguards_test.go derives the append-only tables from db/migrations
 # (every table bound to tappa_forbid_mutation) and fails if one is missing here.
@@ -569,7 +570,7 @@ fi
 # turns a FAILED CHECK into "no verdict", which is the wrong answer to "is the
 # guard there". A join simply matches nothing, and nothing is reported as missing.
 # =================================================================================
-trunc_tables="transactions audit_log transaction_reviews billing_periods policy_versions legal_documents operator_audit_log site_punches punch_events punch_claims punch_claim_decisions tenant_plan_history employee_unit_assignments planned_shifts shift_log leave_records leave_steps"
+trunc_tables="transactions audit_log transaction_reviews billing_periods policy_versions legal_documents operator_audit_log site_punches punch_events punch_claims punch_claim_decisions tenant_plan_history employee_unit_assignments planned_shifts shift_log leave_records leave_steps transaction_voids"
 psql_to "$TMP/have.truncguards" "SELECT c.relname
   FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
   JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -594,7 +595,7 @@ for t in $trunc_tables; do
   grep -qx "$t" "$TMP/have.truncguards" || missing="$missing $t"
 done
 if [ -z "$missing" ]; then
-  ok "append-only: all 17 tables carry an ENABLED BEFORE TRUNCATE guard bound to tappa_forbid_mutation"
+  ok "append-only: all 18 tables carry an ENABLED BEFORE TRUNCATE guard bound to tappa_forbid_mutation"
 else
   bad "these append-only tables have NO BEFORE TRUNCATE guard THAT WOULD FIRE, so tappa_owner can empty them (and reach the others by CASCADE):$missing
         every BEFORE TRUNCATE trigger this database does have, with its state: $(tr '\n' ' ' < "$TMP/have.truncstate")
@@ -602,7 +603,7 @@ else
 fi
 
 # The privilege belt for the same statement. tappa_app must not hold TRUNCATE on
-# any of the seventeen; db-init grants SELECT+INSERT and a restore is what re-widens
+# any of the eighteen; db-init grants SELECT+INSERT and a restore is what re-widens
 # privileges, which is the whole subject of section 3.
 psql_to "$TMP/have.truncpriv" "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relkind = 'r'
@@ -943,7 +944,7 @@ if [ "$fails" -eq 0 ]; then
   # catalog, including whether they would fire. None of them executes a TRUNCATE or
   # fires a trigger, so "the guards are present and would fire" is the claim, not
   # "TRUNCATE was tried and refused" -- that one is internal/db/appendonly_truncate_test.go's.
-  echo "pg-restore-verify: PASS — the restored database matches $(basename "$DUMP") in rows, schema, policies, BOTH table- and column-level privileges, every function's owner/SECURITY DEFINER/search_path/EXECUTE and the attributes of every role behind them, the UPDATE/DELETE privilege belt, a narrow default for new tables and no tappa_app write on tags' key columns or the append-only tables whatever the dump says, an enabled TRUNCATE guard on each of the seventeen append-only tables, every trigger the dump declares with its definition and enabled, the two guard functions' bodies ones this product shipped, where the database carries the punch feed, a counter for every tenant moved past its last restored event, and, where it carries the plan history, every tenant's plan in force agreeing with its current plan."
+  echo "pg-restore-verify: PASS — the restored database matches $(basename "$DUMP") in rows, schema, policies, BOTH table- and column-level privileges, every function's owner/SECURITY DEFINER/search_path/EXECUTE and the attributes of every role behind them, the UPDATE/DELETE privilege belt, a narrow default for new tables and no tappa_app write on tags' key columns or the append-only tables whatever the dump says, an enabled TRUNCATE guard on each of the eighteen append-only tables, every trigger the dump declares with its definition and enabled, the two guard functions' bodies ones this product shipped, where the database carries the punch feed, a counter for every tenant moved past its last restored event, and, where it carries the plan history, every tenant's plan in force agreeing with its current plan."
   exit 0
 fi
 echo "pg-restore-verify: $fails CHECK(S) FAILED — do not put this database into service." >&2

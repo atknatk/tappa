@@ -37,6 +37,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/signup"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/void"
 	"github.com/atknatk/tappa/internal/handler"
 	"github.com/atknatk/tappa/internal/handler/api"
 	"github.com/atknatk/tappa/internal/handler/oauthapi"
@@ -355,7 +356,9 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	must(err)
 	shiftPlan, err := shifts.New(data, shifts.WithLabels(leaveWrites), shifts.WithLeave(leaveWrites), shifts.WithLogLabels(leaveWrites), shifts.WithTrail(trail))
 	must(err)
-	panelOptions := append([]handler.AdminAuthOption{handler.IntegrationKeys(apiKeys), handler.OAuthConsent(oauthServer),
+	punchVoids, err := void.New(data, trail, cfg.Parity.On, log)
+	must(err)
+	panelOptions := append([]handler.AdminAuthOption{handler.PunchVoids(punchVoids), handler.IntegrationKeys(apiKeys), handler.OAuthConsent(oauthServer),
 		handler.PanelPreferences(panelPrefs), handler.ManagerScopes(managerScopes), handler.ShiftPlan(shiftPlan),
 		handler.ShiftGrid(shiftPlan), handler.ShiftBulk(shiftPlan), handler.PanelColumns(panelPrefs), handler.LeaveWrites(leaveWrites), handler.HRDivisor(leaveWrites),
 		handler.ShiftEditor(shiftPlan), handler.ShiftLeave(leaveWrites), handler.LeaveScreens(leaveWrites)}, liveQROptions...)

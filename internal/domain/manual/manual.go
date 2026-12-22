@@ -783,6 +783,13 @@ type TxFunc func(ctx context.Context, tx pgx.Tx, write Write) error
 // The records write appended are logged after the transaction commits, never before: a log line
 // for a record a later statement rolled back would be a statement about nothing.
 func (r *Recorder) Within(ctx context.Context, tenantID, employeeID uuid.UUID, fn TxFunc) error {
+	return r.WithinFirst(ctx, tenantID, employeeID, nil, fn)
+}
+
+// WithinFirst is Within with first run at the head of every attempt, BEFORE the person's tap lock (M17-29, ADR 0053
+// §2.4's order: a record's 'punch-decision:' key comes before the tap person lock). A claim's approval takes its
+// anchor's decision key there, so a void of the anchor and the approval are serial. nil: Within.
+func (r *Recorder) WithinFirst(ctx context.Context, tenantID, employeeID uuid.UUID, first func(ctx context.Context, tx pgx.Tx) error, fn TxFunc) error {
 	switch {
 	case tenantID == uuid.Nil:
 		return errors.New("manual: tenant id is required")
@@ -800,6 +807,11 @@ func (r *Recorder) Within(ctx context.Context, tenantID, employeeID uuid.UUID, f
 	for attempt := 0; ; attempt++ {
 		written = written[:0]
 		err = r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			if first != nil {
+				if err := first(ctx, tx); err != nil {
+					return err
+				}
+			}
 			if err := r.lock(ctx, tx, tenantID, employeeID, attempt); err != nil {
 				return err
 			}

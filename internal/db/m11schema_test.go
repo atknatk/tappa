@@ -474,6 +474,15 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Update: "name,kind,paid,deleted_by",
 		},
 	},
+	// 00147 (M17-29, ADR 0052): the void of a record -- append-only for every role (tappa_forbid_mutation, row and
+	// TRUNCATE): tappa_app reads every column and inserts every column but id and created_at; no UPDATE, no DELETE. No
+	// other role reaches it.
+	"transaction_voids": {
+		"tappa_app": {
+			Select: "id,tenant_id,transaction_id,reason,voided_by,created_at",
+			Insert: "tenant_id,transaction_id,reason,voided_by",
+		},
+	},
 	// 00128 (M17-10, ADR 0052): a panel member's own preferences -- configuration, not evidence. tappa_app
 	// reads every column, inserts a row by naming its tenant, member, key and value (updated_at is the
 	// database's: the DEFAULT and the BEFORE trigger), and updates the value alone (the upsert's one SET); no
@@ -916,6 +925,10 @@ var m11Functions = map[string]m11FunctionACL{
 	"annual_leave_entitlements_stamp_the_deletion()": {owner: "tappa_owner", execute: "tappa_owner"},
 	"annual_leave_entitlements_not_on_own_row()":     {owner: "tappa_owner", execute: "tappa_owner"},
 	"public_holidays_keep_their_day()":               {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00147 (M17-29): the void's belt -- a SECURITY INVOKER trigger function (it reads the marker, the record, the
+	// person's link and the writer's membership as the writer), EXECUTE in its owner alone, body asserting TG_WHEN,
+	// TG_LEVEL, TG_OP and TG_RELID.
+	"transaction_voids_belt()": {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00133 (M17-49): the manual record's check on transactions (WHEN channel = 'manual') -- a SECURITY INVOKER
 	// trigger function that reads the record's link and its writer's membership as the writer, EXECUTE in its
 	// owner alone, body asserting TG_RELID and the channel.

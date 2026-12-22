@@ -4203,6 +4203,9 @@ type Querier interface {
 	// loser of a race that their decision was recorded when somebody else's was
 	// (section 4.6).
 	InsertTransactionReview(ctx context.Context, arg InsertTransactionReviewParams) (InsertTransactionReviewRow, error)
+	// The void. created_at is the database's (outside the grant); 00147's belt re-checks the writer, the record, the
+	// holding row, the not-voidable classes, the own record and the writer's membership.
+	InsertTransactionVoid(ctx context.Context, arg InsertTransactionVoidParams) (InsertTransactionVoidRow, error)
 	// ============================================================================
 	// THE ENCODE SIDE (M8-05 FAZ B2c-2a, migration 00022). ADR 0017 §5.1: the row is
 	// written at step 3, BEFORE the chip's first irreversible command, and marked at
@@ -4334,6 +4337,8 @@ type Querier interface {
 	// fewer). GetInviteRecipient asks the same at send time; the API asks it at the request, so the
 	// integrator hears 422 instead of a queued request the worker would refuse.
 	IsAdministratorAddress(ctx context.Context, arg IsAdministratorAddressParams) (bool, error)
+	// Whether a record is voided -- a claim approval's anchor, read under the anchor's decision key (M17-29 choice 5).
+	IsTransactionVoided(ctx context.Context, arg IsTransactionVoidedParams) (bool, error)
 	// Records a nonce for a LIVE device and returns when it expires. The INSERT reads the device row in
 	// the same statement: a revoked device, a device of another tenant or an unknown id inserts nothing
 	// and the caller sees pgx.ErrNoRows -- "a device that is not active is given no nonce" (ADR 0045
@@ -6357,6 +6362,10 @@ type Querier interface {
 	// read, RLS beside both, every JOIN re-stating tenant_id. The tenant is the API key's, never a
 	// request parameter.
 	ListTimesheetShiftEvents(ctx context.Context, arg ListTimesheetShiftEventsParams) ([]ListTimesheetShiftEventsRow, error)
+	// The voids of a set of records, with the writer's name: the record's history line on its docket (M17-29 choice 10)
+	// and the void set a reader subtracts. The caller passes ids it already read in this business; the predicate and RLS
+	// keep it there.
+	ListTransactionVoids(ctx context.Context, arg ListTransactionVoidsParams) ([]ListTransactionVoidsRow, error)
 	// ListPersonUnitAssignments for several people in one read (M17-22; a grid week, a plan log day -- M17-23): every row
 	// of every person of @employee_ids, unfiltered by day, for the same in-memory resolution.
 	//
@@ -6864,6 +6873,14 @@ type Querier interface {
 	// One live holiday by id, locked for its edit or removal: the values the edit compares (an unchanged edit writes
 	// nothing) and the date the trail names. A removed or unknown holiday: no row.
 	LockPublicHoliday(ctx context.Context, arg LockPublicHolidayParams) (LockPublicHolidayRow, error)
+	// voids.sql -- M17-29 (ADR 0052 Ç3; docs/plan/m17-ik.md M17-29): a record's void, the second append-only row beside it
+	// (00147's transaction_voids). Every statement carries the explicit tenant predicate beside RLS (§4.5). The reason is
+	// read only by the record's history (the docket) and never by a count.
+	// The record's decision key (ADR 0053 §2.4; M17-29 choice 4): a void, a review's decision and a claim's approval of
+	// the same record take it, so none of them reads the other's absence and commits beside it (a write skew). Taken
+	// before the tap's person lock in every path that takes both; the tap never takes this namespace. A batch takes its
+	// keys in the transaction ids' byte order.
+	LockPunchDecision(ctx context.Context, arg LockPunchDecisionParams) error
 	// The sandbox's simulated tap holds the plaque it touches from the read of its counter to the end
 	// of the write's transaction (M11 API-11 fix 1). A simulation mints the chip's NEXT read --
 	// last_ctr+1 -- and the atomic advance then judges it (CLAUDE.md §4.4); two simulations of one
@@ -7293,7 +7310,16 @@ type Querier interface {
 	// M17-04: and the three facts the scope check reads (ADR 0052 Ç1's one rule): the punch's venue, whether it is a peer
 	// venue's row (no branch scope contains one), and its business-day anchor (the week whose Monday names the person's
 	// unit).
+	//
+	// M17-29 (choice 5): and whether the record is voided -- a voided record takes no decision (review.ErrVoided, read after
+	// the scope so another branch's voided record answers as one that does not exist).
 	ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error)
+	// What the void's gates read about a record, under its decision key (M17-29 choice 3): its person, its venue and its
+	// business-day anchor (the scope's two facts), whether it is a holding peer's row, its verdict, channel, writer and
+	// practice bit (the not-voidable classes and the pending flag's decision class), whether it is already voided, and
+	// whether it carries a decision (a `flag` without one is pending). No evidence column. Another business's id, or none,
+	// is no row.
+	ReadVoidTarget(ctx context.Context, arg ReadVoidTargetParams) (ReadVoidTargetRow, error)
 	// How many slots of the bucket this business spent in the last hour, and when the oldest was spent
 	// (the next slot frees an hour after it). A slot is a trail row of one of @actions -- the ping's row
 	// is written BEFORE the request goes out, in the transaction that holds the lock, so a slot is spent

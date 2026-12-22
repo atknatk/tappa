@@ -99,6 +99,9 @@ templ AdminReview(v ReviewView) {
 						case "own-entry":
 							// M17-50, four eyes: the manager wrote this manual record.
 							<p>You entered this record yourself, so somebody else decides it. Nothing was written; it stays in the queue for the owner or another manager of the whole business.</p>
+						case "voided":
+							// M17-29: a voided record's void is its decision.
+							<p>This record was voided, so it takes no decision. Nothing was written.</p>
 						case "head-office":
 							<p>Only the owner or a manager of the whole business decides a manually entered record. Nothing was written; it stays in their queue.</p>
 						default:
@@ -305,6 +308,8 @@ func problemHeading(problem string) string {
 		return "You entered this record"
 	case "head-office":
 		return "Manual records are for head office"
+	case "voided":
+		return "This record was voided"
 	case "unreadable":
 		return "We could not read that"
 	default:

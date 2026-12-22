@@ -456,6 +456,8 @@ WHERE t.tenant_id = $1
   AND t.occurred_at >= $3::timestamptz
   AND t.occurred_at < $4::timestamptz
   AND t.practice = false
+  -- M17-29 (the Faz C hand-over): a voided punch is no punch of the day -- neither the 409's nor the countable set.
+  AND NOT EXISTS (SELECT 1 FROM transaction_voids vd WHERE vd.tenant_id = $1 AND vd.transaction_id = t.id)
   AND (t.verdict = 'ok'
        OR (t.verdict = 'flag'
            AND NOT EXISTS (SELECT 1 FROM transaction_reviews v WHERE v.tenant_id = t.tenant_id AND v.transaction_id = t.id AND v.outcome = 'rejected')))

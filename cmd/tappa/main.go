@@ -59,6 +59,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/signup"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/void"
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/encode"
 	"github.com/atknatk/tappa/internal/handler"
@@ -969,6 +970,13 @@ func run() error {
 	panelOptions = append(panelOptions, handler.LeaveWrites(leaveWrites), handler.HRSettings(leaveWrites))
 	// THE LEAVE SCREENS (M17-25): the card's annual section and allowance writes, the review page's pending block.
 	panelOptions = append(panelOptions, handler.LeaveScreens(leaveWrites))
+	// THE VOID OF A RECORD (M17-29, ADR 0052 Ç3): the parity release switch's first caller (FD-1) -- off for a
+	// business, the route answers 404 and no void is born.
+	punchVoids, err := void.New(data, trail, cfg.Parity.On, slog.Default())
+	if err != nil {
+		return err
+	}
+	panelOptions = append(panelOptions, handler.PunchVoids(punchVoids))
 	// THE SHIFT PLAN'S WRITE (M17-14, ADR 0052): a replace of a person's days at one unit, under the plan lock. A day
 	// label is a planned leave record of the same model (M17-23, Ç4): leave is the label arm's other half (WithLeave),
 	// the grid's label reader (WithLabels) and the plan log's label lines (WithLogLabels).

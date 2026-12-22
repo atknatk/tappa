@@ -86,6 +86,8 @@ var evidenceReaders = map[string]evidenceReaderClass{
 	"GetLastOpenTransaction": {"not-rendered", "", 0, "the tap decision's input (direction chain), never shown"},
 	"ReadReviewTarget": {"not-rendered", "", 0,
 		"M17-50: the review's domain gate reads the record's verdict (only a flag is reviewable), channel, writer and person -- a decision input, never shown; no evidence column is selected"},
+	"ReadVoidTarget": {"not-rendered", "", 0,
+		"M17-29: the void's gates read the record's verdict (the not-voidable classes, a pending flag), channel, writer, person, venue and whether it is a peer's row -- a decision input, never shown; no evidence column is selected"},
 	"GetLastTransactionForEmployee": {"not-rendered", "", 0, "the tap decision's input (debounce), never shown"},
 	"InsertTransaction":             {"not-rendered", "", 0, "the writer"},
 	"InsertManualTransaction":       {"not-rendered", "", 0, "the writer (manual)"},

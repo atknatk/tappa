@@ -176,7 +176,7 @@ func (a *AdminAuth) renderReview(w http.ResponseWriter, r *http.Request, status 
 		Action:  reviewHref,
 		Queried: page.Queried,
 		Done:    a.confirmedDecision(r),
-		Problem: oneOfWords(r.URL.Query().Get("problem"), "taken", "gone", "yours", "own", "own-entry", "head-office", "unreadable"),
+		Problem: oneOfWords(r.URL.Query().Get("problem"), "taken", "gone", "yours", "own", "own-entry", "head-office", "voided", "unreadable"),
 		// Was is WHICH decision the caller had already recorded. It only means
 		// anything beside problem=yours; the template gates on that rather than on
 		// this being non-empty, so a hand-edited URL cannot make the page describe a
@@ -499,6 +499,10 @@ func (a *AdminAuth) reviewDecision(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, review.ErrManualNeedsHeadOffice):
 		a.log.Info("panel review refused: a manual record needs head office", "transaction_id", txnID)
 		a.redirect(w, reviewHref+"?problem=head-office")
+	case errors.Is(err, review.ErrVoided):
+		// M17-29: the record was voided -- its void is its decision. Before "gone", which it is a sub-class of.
+		a.log.Info("panel review refused: the record was voided", "transaction_id", txnID)
+		a.redirect(w, reviewHref+"?problem=voided")
 	case isReviewGone(err):
 		a.log.Warn("panel review refused: not a reviewable record", "transaction_id", txnID)
 		a.redirect(w, reviewHref+"?problem=gone")

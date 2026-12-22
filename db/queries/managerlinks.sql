@@ -86,7 +86,10 @@ SELECT
       AND NOT t.practice AND t.verdict = 'flag'
       AND a.role <> 'owner' AND a.id <> @reader_id
       AND NOT EXISTS (SELECT 1 FROM transaction_reviews rv
-                       WHERE rv.tenant_id = @tenant_id AND rv.transaction_id = t.id))::int AS records,
+                       WHERE rv.tenant_id = @tenant_id AND rv.transaction_id = t.id)
+      -- M17-29 (choice 6): a voided record waits for nobody.
+      AND NOT EXISTS (SELECT 1 FROM transaction_voids vd
+                       WHERE vd.tenant_id = @tenant_id AND vd.transaction_id = t.id))::int AS records,
   (SELECT count(*) FROM punch_claims c
      JOIN employees e ON e.tenant_id = c.tenant_id AND e.id = c.employee_id
      JOIN admin_users a ON a.tenant_id = e.tenant_id AND a.id = e.admin_user_id

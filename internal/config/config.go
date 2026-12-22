@@ -308,6 +308,11 @@ type Config struct {
 	// would switch the rule on before any business set its cutoff.
 	BusinessDayFrom *time.Time
 
+	// Parity is the parity release switch (TAPPA_PARITY_TENANTS, FD-1; parity.go): the businesses the punch pairing
+	// is on for. OPTIONAL: empty is on for nobody, and today's readers answer byte for byte as before. A malformed value
+	// is a start-up failure.
+	Parity ParitySwitch
+
 	// AdminIdentity is the panel identity flag (TAPPA_ADMIN_IDENTITY, ADR 0031 §8): true when every
 	// surface where a session linked to a person's identity could look different from an unlinked
 	// one is open -- the identity sign-in, "Switch business", the account page's identity sections,
@@ -542,6 +547,9 @@ func Load() (*Config, error) {
 		c.Freshness = time.Duration(secs * float64(time.Second))
 	}
 	if c.BusinessDayFrom, err = ParseBusinessDayFrom(os.Getenv(EnvBusinessDayFrom), time.Now()); err != nil {
+		push(err)
+	}
+	if c.Parity, err = parityFromEnv(); err != nil {
 		push(err)
 	}
 	if c.AdminIdentity, err = adminIdentityFlag(os.Getenv(EnvAdminIdentity)); err != nil {

@@ -109,6 +109,10 @@ var (
 	// review_needs_active_reviewer). The panel's session makes it unreachable; it is mapped so a disabled
 	// membership racing its own decision reads as a sentence, not a 500.
 	ErrNotAReviewer = errors.New("review: the reviewer is not an active manager login of this business")
+	// ErrVoided: the record was voided (M17-29, ADR 0052 Ç3) -- a void is its decision, so it takes no other. A
+	// sub-class of ErrNotReviewable (errors.Is holds for both), read after the scope: another branch's voided record
+	// answers as one that does not exist. 00147's review_of_voided_record is the belt.
+	ErrVoided = fmt.Errorf("%w: the record was voided", ErrNotReviewable)
 )
 
 // ActionRefused is the trail row of a refused attempt to decide one's OWN record or one's own manual entry
@@ -323,7 +327,12 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 	var refused *refusalDetail
 	err := r.data.WithTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
-		g, err := r.gate(ctx, tx, q, d)
+		// THE RECORD'S DECISION KEY FIRST (M17-29 choice 4, ADR 0053 §2.4): a void of the same record takes it too, so
+		// neither reads the other's absence and commits beside it. The review takes no other advisory lock.
+		if err := q.LockPunchDecision(ctx, store.LockPunchDecisionParams{TenantID: d.TenantID, TransactionID: d.TransactionID}); err != nil {
+			return fmt.Errorf("lock the record's decision: %w", err)
+		}
+		g, err := gate(ctx, tx, q, d)
 		refused = g.refused
 		if err != nil {
 			return err
@@ -477,6 +486,8 @@ func classify(err error) error {
 			return ErrManualNeedsHeadOffice
 		case pg.Code == "23514" && pg.ConstraintName == "review_needs_active_reviewer":
 			return ErrNotAReviewer
+		case pg.Code == "23514" && pg.ConstraintName == "review_of_voided_record":
+			return ErrVoided
 		case pg.Code == "23514" && containsSelfReview(pg.Message):
 
 			// check_violation raised by tappa_check_transaction_review. The trigger
@@ -519,7 +530,7 @@ type gated struct {
 //	  (the handler's matrix answer AND the membership read here)
 //	a manual record: not its writer (four eyes), save the owner
 //	  with no other eligible approver (self_reviewed_own_entry)   else ErrFourEyes (+ one trail row)
-func (r *Reviewer) gate(ctx context.Context, tx pgx.Tx, q *store.Queries, d Decision) (gated, error) {
+func gate(ctx context.Context, tx pgx.Tx, q *store.Queries, d Decision) (gated, error) {
 	var g gated
 	t, err := q.ReadReviewTarget(ctx, store.ReadReviewTargetParams{TenantID: d.TenantID, ID: d.TransactionID})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -573,6 +584,11 @@ func (r *Reviewer) gate(ctx context.Context, tx pgx.Tx, q *store.Queries, d Deci
 			return g, ErrNotReviewable
 		}
 	}
+	// A VOIDED RECORD TAKES NO DECISION (M17-29 choice 5), said after the scope so it reveals nothing out of view.
+	if t.Voided {
+		g.refused = nil
+		return g, ErrVoided
+	}
 	owner := m.Role == string(permission.RoleOwner)
 	if m.OwnRecord && !owner {
 		g.refused.Reason = reasonOf(ErrSelfReview)
@@ -599,6 +615,20 @@ func (r *Reviewer) gate(ctx context.Context, tx pgx.Tx, q *store.Queries, d Deci
 	}
 	g.selfReviewed = dec.SelfReviewed
 	return g, nil
+}
+
+// Check is the decision's gate as a question, in the caller's transaction (M17-29 choice 12): may reviewerID decide the
+// pending flag transactionID? nil when gate would let the decision through. A void of a pending flag is its decision, so
+// the void asks exactly this -- the same function, with the same refusals (ErrNotReviewable, ErrNotAReviewer,
+// ErrSelfReview, ErrManualNeedsHeadOffice, ErrFourEyes, ErrVoided) -- and writes no review row and no refusal trail row.
+// mayDecideManual is the matrix's ActManualFlagDecide for the caller, as Decision.MayDecideManual. The caller holds the
+// record's decision key (LockPunchDecision).
+func Check(ctx context.Context, tx pgx.Tx, tenantID, transactionID, reviewerID uuid.UUID, mayDecideManual bool) error {
+	_, err := gate(ctx, tx, store.New(tx), Decision{
+		TenantID: tenantID, TransactionID: transactionID, ReviewerID: reviewerID,
+		Outcome: Rejected, MayDecideManual: mayDecideManual,
+	})
+	return err
 }
 
 // otherApprover reports whether an eligible approver other than the reviewer exists (ADR 0052 Ç2's narrow

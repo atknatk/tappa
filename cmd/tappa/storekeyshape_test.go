@@ -742,7 +742,7 @@ var storeSurface = map[string]string{
 	// writer, verdict, direction and instant -- no evidence, no plaque, no key; the membership read hands back a
 	// role, a status and one boolean; the other managers' read hands back ids alone (their mode is read through
 	// ReadAdminScope). The changed signatures above add a boolean or a closed class word as a parameter.
-	"ReadReviewTarget":        "(context.Context, ReadReviewTargetParams{TenantID uuid.UUID; ID uuid.UUID}) (ReadReviewTargetRow{EmployeeID *uuid.UUID; Channel string; EnteredBy *uuid.UUID; Verdict string; Type *string; OccurredAt time.Time; LocationID *uuid.UUID; PeerVenue bool; BusinessDayStart *time.Time}, error)",
+	"ReadReviewTarget":        "(context.Context, ReadReviewTargetParams{TenantID uuid.UUID; ID uuid.UUID}) (ReadReviewTargetRow{EmployeeID *uuid.UUID; Channel string; EnteredBy *uuid.UUID; Verdict string; Type *string; OccurredAt time.Time; LocationID *uuid.UUID; PeerVenue bool; BusinessDayStart *time.Time; Voided bool}, error)",
 	"ReadMembershipOnPerson":  "(context.Context, ReadMembershipOnPersonParams{TenantID uuid.UUID; EmployeeID uuid.UUID; AdminUserID uuid.UUID}) (ReadMembershipOnPersonRow{Role string; Status string; OwnRecord bool}, error)",
 	"ListOtherActiveManagers": "(context.Context, ListOtherActiveManagersParams{TenantID uuid.UUID; AdminUserID uuid.UUID; EmployeeID uuid.UUID}) ([]uuid.UUID, error)", // M17-50 fix round 1: the record's person, whose linked manager is no approver of it
 	// M17-51 (migration 00135): the owner's link screen. The row's lock and the row read hand back the person's id,
@@ -852,6 +852,15 @@ var storeSurface = map[string]string{
 	"UpdateHRSettings":        "(context.Context, UpdateHRSettingsParams{LeaveDivisor int16; WeeklyOffCap int16; AnnualDefaultDays int16; BadgeAmberDays int16; HolidayCredit bool; TenantID uuid.UUID}) (int64, error)",
 	"UpdateLeaveType":         "(context.Context, UpdateLeaveTypeParams{RequiresApproval bool; Active bool; FullPayDays *int16; HalfPayDays *int16; TenantID uuid.UUID; Code string}) (int64, error)",
 	"UpdatePublicHoliday":     "(context.Context, UpdatePublicHolidayParams{Name string; Kind string; Paid bool; TenantID uuid.UUID; ID uuid.UUID}) (int64, error)",
+	// M17-29 (2026-12-22, migration 00147): a record's void (db/queries/voids.sql) -- the record's 'punch-decision:'
+	// key, the void's target read, its insert, the anchor's void read and the docket's void lines. Harmless by this
+	// inventory's test: uuids, strings, times and bools -- no []byte, no key, no model type -- and none calls a
+	// definer. (ReadReviewTarget gained Voided, a bool, the same day.)
+	"LockPunchDecision":     "(context.Context, LockPunchDecisionParams{TenantID uuid.UUID; TransactionID uuid.UUID}) (error)",
+	"ReadVoidTarget":        "(context.Context, ReadVoidTargetParams{TenantID uuid.UUID; ID uuid.UUID}) (ReadVoidTargetRow{EmployeeID *uuid.UUID; LocationID *uuid.UUID; BusinessDayStart *time.Time; OccurredAt time.Time; Type *string; Channel string; Verdict string; Practice bool; EnteredBy *uuid.UUID; PeerVenue bool; Voided bool; Reviewed bool}, error)",
+	"InsertTransactionVoid": "(context.Context, InsertTransactionVoidParams{TenantID uuid.UUID; TransactionID uuid.UUID; Reason string; VoidedBy uuid.UUID}) (InsertTransactionVoidRow{ID uuid.UUID; CreatedAt time.Time}, error)",
+	"IsTransactionVoided":   "(context.Context, IsTransactionVoidedParams{TenantID uuid.UUID; TransactionID uuid.UUID}) (bool, error)",
+	"ListTransactionVoids":  "(context.Context, ListTransactionVoidsParams{TenantID uuid.UUID; TransactionIds []uuid.UUID}) ([]ListTransactionVoidsRow{TransactionID uuid.UUID; Reason string; CreatedAt time.Time; VoidedBy uuid.UUID; VoidedByName string}, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1654,15 +1663,18 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 430 -> 441 on 2026-12-21 (M17-24): hrsettings.sql's eleven -- the public holidays' list, insert, seed, lock, edit
 	// and soft removal, the type row's and the settings row's lock and update, and the pending count by type; each over
 	// the caller's own business's rows; none calls a definer.
-	if named != 441 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND FORTY-ONE were "+
+	// 441 -> 446 on 2026-12-22 (M17-29, migration 00147): voids.sql's five -- the record's decision key, the void's
+	// target, its insert, the anchor's void and the docket's void lines; each over the caller's own business's rows;
+	// none calls a definer.
+	if named != 446 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND FORTY-SIX were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
 			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries, + M17-04's person unit history, its decision banner read, its branch plaque rows and its branch chip reads, + M17-07's unarchive write, + M17-06's nine card "+
-			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries). "+
+			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {

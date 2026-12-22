@@ -99,7 +99,7 @@ var problemClaimsUnavailable = pages.ProblemView{
 
 // claimProblems is the closed vocabulary of ?problem= (a reflected parameter is never echoed).
 var claimProblems = []string{"unreadable", "edit", "decided", "unknown", "resolved", "expired", "outside", "partnership", "novenue",
-	"own", "head-office", "refused"}
+	"own", "head-office", "voided", "refused"}
 
 // claimsSection serves GET /admin/review/claims.
 func (a *AdminAuth) claimsSection(w http.ResponseWriter, r *http.Request) {
@@ -510,6 +510,9 @@ func (a *AdminAuth) claimDecisionError(w http.ResponseWriter, r *http.Request, c
 		word = "partnership"
 	case errors.Is(err, claim.ErrNoVenue):
 		word = "novenue"
+	case errors.Is(err, claim.ErrAnchorVoided):
+		// M17-29 choice 5: the anchor was voided; the claim can still be rejected.
+		word = "voided"
 	case errors.Is(err, claim.ErrSelfDecision):
 		// ADR 0037 §4 (M17-50): the claimant's employee row is linked to this login. The domain left one
 		// trail row; the claim waits for somebody else.

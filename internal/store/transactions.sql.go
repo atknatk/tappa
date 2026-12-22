@@ -229,7 +229,10 @@ SELECT
        AND NOT t.practice AND t.verdict = 'flag'
        AND t.occurred_at >= $3 AND t.occurred_at < $4
        AND NOT EXISTS (SELECT 1 FROM transaction_reviews rv
-                        WHERE rv.tenant_id = $1 AND rv.transaction_id = t.id))::int AS records,
+                        WHERE rv.tenant_id = $1 AND rv.transaction_id = t.id)
+       -- M17-29 (choice 6): a voided record is waiting for nobody.
+       AND NOT EXISTS (SELECT 1 FROM transaction_voids vd
+                        WHERE vd.tenant_id = $1 AND vd.transaction_id = t.id))::int AS records,
   (SELECT count(*) FROM punch_claims c
      JOIN transactions a ON a.tenant_id = c.tenant_id AND a.id = c.anchor_transaction_id
      WHERE c.tenant_id = $1 AND a.tenant_id = $1 AND c.employee_id = $2

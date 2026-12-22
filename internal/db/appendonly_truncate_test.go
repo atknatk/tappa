@@ -114,6 +114,8 @@ var truncateTargets = []struct {
 	// 00144 (M17-20): a person's leave and its lifecycle. The steps name a record, hence CASCADE on the record.
 	{"leave_records", "TRUNCATE leave_records CASCADE"},
 	{"leave_steps", "TRUNCATE leave_steps"},
+	// 00147 (M17-29): a record's void. No table references it.
+	{"transaction_voids", "TRUNCATE transaction_voids"},
 }
 
 // SQLSTATEs the retry loop classifies on, named rather than matched on message

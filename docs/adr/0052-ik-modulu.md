@@ -1688,3 +1688,39 @@ değişmedi (birleşme tabanından bu yana yalnız eklemeler).
     (`leave_steps.reason`) kimin göreceği — bugün hiçbir ekran okumaz; Faz D'nin başında soru olarak açılır.
 
 Büyük testler kapanış koşusunda bir kez CI'da; koşu ve güvenlik denetiminin sonucu `state.md`'dedir.
+
+## M17-29 uygulama notu (2026-12-22)
+
+Uygulama: migration **00147** (`transaction_voids`, BEFORE INSERT kemeri `transaction_voids_belt`, `tappa_check_transaction_review`'ın
+00134 gövdesine eklenen *iptal edilmiş kayda karar yok* kolu), `db/queries/voids.sql`, `internal/domain/void/` (tekli `Void`, toplu
+`VoidMany`, fişin okuyucusu `Voids`), panel ucu `internal/handler/voidwrite.go` (`POST /transactions/voids`; ekranı M17-35'in),
+yayın anahtarı `internal/config/parity.go` (`TAPPA_PARITY_TENANTS`, FD-1; biçim Q73 (b) önerisi, M17-32 kesinleştirir). `transactions`
+değişmez (§4.3): iptal ayrı, yalnız ekleme alan bir satırdır; kayıt başına tek iptal (`transaction_voids_one_per_record`).
+
+**Sıra** (kişiyi bilmeyi gerektirmeyen ret önce): sınır (1–100 kanonik id, gerekçe 1–500 karakter, kırpılmamış gerekçe 400) → anahtar →
+`Actor.Mark` → kayıtların `'punch-decision:'` anahtarları bayt sırasıyla → yazarın kapsamı → her kayıt okunur ve kapsamlanır (merkez
+olmayan için `ActPunchVoid`; kapsam dışı = var olmayan, partide bütün parti 404) → sınıf (eş mekân, `reject`, `ignored`, practice →
+iptal edilemez; zaten iptal) → bekleyen `flag`'te kararın kendi kapısı (`review.Check`, seçim 12) → öz kayıt (bağlı yönetici reddedilir,
+bağlı sahip geçer ve denetim satırı `self_decided` taşır) → yazma ve satır başına `record.voided` denetim satırı.
+
+**Kilit sırası.** `'punch-decision:'||tenant||':'||kayıt` anahtarını iptal, inceleme (`review.Record`) ve talep onayı (çapanın
+anahtarı; `manual.Recorder.WithinFirst` kişi kilidinden önce alır) tutar; iptal ile karar seri olur (yazma çarpıklığı yok).
+
+**Okuyucular.** Bekleyeni sayan ve listeleyen her `flag` okuyucusu iptal edilmiş satırı düşer (`CountPendingFlagged`,
+`ListFlaggedForReview`, `CountAwaitingAnotherDecider`, `CountOwnWaiting`, `ListLeavePunches`; `InsertTransactionReview` iptal edilmiş
+kayda yazmaz); tek istisna geçmiş görünümüdür (`CountPanelTransactionsByVerdict`; tarama `TestVoidReaders_EveryFlagReaderDropsAVoidedRecord`).
+Fiş iptal satırını yalnız anahtar açıkken çizer.
+
+**Adlandırılmış bedeller.**
+1. Kırpılmamış gerekçe (sondaki boşluk) 400'dür; kart böyle ister, kullanıcı yazdığını düzeltir.
+2. İptal reddi `review.refused` denetim satırı yazmaz (reddin kaydı log satırıdır: sınıf ve durum).
+3. Fişin iptal okuması düşerse sayfa 500 olur (iptal satırı olmayan bir fiş, iptal edilmiş kaydı sayılır gösterirdi).
+4. Anahtarın değeri depoya yazılmaz; manifest bağlantısı M17-32'nindir — o zamana dek üretimde anahtar kapalıdır (güvenli varsayılan).
+   `TestPackaging_EverySecretConfigReadsIsInjectedByTheManifest` yalnız `config.go`'yu taradığı için adı bugün görmez.
+5. `scoped-access.sql` (ADR 0048) yeni tabloyu ister: kullanıcı adımı.
+
+**Bedel testi** (ADR 0052 Ç3) `internal/domain/void/cost_db_test.go`: fikstürün satırları ve `voids.sql`'in iptal kümesi, M17-27'nin saf
+motoru; 510 → 540 dk, 4 sa + açık çift → 5 sa. Bu yüzden dal M17-27'nin üstündedir.
+
+**Açık.** ADR 0053 *Önerildi*; M17-29 onun kabulünü bekler. Q76 açık; kart (a) ile yazıldı (şube anında iptal eder), Q76 cevaplanmadan
+birleşmez.

@@ -870,6 +870,15 @@ type TransactionReview struct {
 	ReviewedAt    time.Time
 }
 
+type TransactionVoid struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	TransactionID uuid.UUID
+	Reason        string
+	VoidedBy      uuid.UUID
+	CreatedAt     time.Time
+}
+
 type WebhookDelivery struct {
 	TenantID       uuid.UUID
 	ID             uuid.UUID
