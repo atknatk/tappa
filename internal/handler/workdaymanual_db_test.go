@@ -8,6 +8,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -156,6 +157,11 @@ func (w *wdmWorld) venue(name string, active bool) uuid.UUID {
 
 // admin adds an active login; a 'locations' manager is given venue A as its scope by the owner.
 func (w *wdmWorld) admin(role, mode string) uuid.UUID {
+	return w.adminOf(role, mode, w.a)
+}
+
+// adminOf adds an active login; a 'locations' manager is given venue as its scope by the owner.
+func (w *wdmWorld) adminOf(role, mode string, venue uuid.UUID) uuid.UUID {
 	w.t.Helper()
 	id := uuid.New()
 	release := holdPanelTablesLock(w.t)
@@ -171,7 +177,7 @@ func (w *wdmWorld) admin(role, mode string) uuid.UUID {
 		if _, err := tx.Exec(w.ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, w.ownerID.String()); err != nil {
 			w.t.Fatal(err)
 		}
-		if err := fixtures.GiveScope(w.ctx, tx, w.tenant, id, w.ownerID, w.a); err != nil {
+		if err := fixtures.GiveScope(w.ctx, tx, w.tenant, id, w.ownerID, venue); err != nil {
 			w.t.Fatal(err)
 		}
 		if err := tx.Commit(w.ctx); err != nil {
@@ -683,5 +689,60 @@ func TestWorkDayManualDB_AcceptNeverMovesTheSuggestion(t *testing.T) {
 	}
 	if after := trail(); after != before {
 		t.Errorf("the crafted Accept wrote %d audit_log row(s)", after-before)
+	}
+}
+
+// move gives person the dated unit venue from the Monday from (a unit move, as the owner).
+func (w *wdmWorld) move(person, venue uuid.UUID, from workweek.Date) {
+	w.t.Helper()
+	w.ownerTx(func(tx pgx.Tx) error {
+		_, err := tx.Exec(w.ctx, `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, created_by)
+		                          VALUES ($1, $2, $3, $4::date, $5)`, w.tenant, person, venue, from.String(), w.ownerID)
+		return err
+	})
+}
+
+// TestWorkDayManualDB_TheScopeReadsTheWorkDaysWeek (security LOW-1): a person moved from A to B on a Monday; a record
+// at Monday 03:00 typed into the previous Sunday's work day (05:00 start) belongs to Sunday's week, whose unit is A --
+// the scope's person half reads that week, as the week lock does, not the calendar day's.
+//   - A's branch manager files it through the Sunday modal: written (flag). On the calendar day the person is B's,
+//     which answered 404.
+//   - B's branch manager (the domain's own call: B's manager cannot open A's modal) is refused as a person out of
+//     scope (ErrUnknownEmployee, the 404) even with Sunday's week locked on A -- not tenant.ErrWeekLocked (409), the
+//     answer the calendar day's B let through to the lock.
+func TestWorkDayManualDB_TheScopeReadsTheWorkDaysWeek(t *testing.T) {
+	w, head := newWDMWorld(t, true)
+	branchA := w.admin("manager", "locations")
+	branchB := w.adminOf("manager", "locations", w.b)
+	sunday := w.lockable.Monday().AddDays(6)
+	monday := w.lastWeek.Monday()
+
+	p := w.person(uuid.Nil)
+	w.move(p, w.b, monday)
+	panel := w.as(branchA, "manager", permission.Scope{Mode: permission.ModeLocations, Locations: []uuid.UUID{w.a}}, slog.New(slog.DiscardHandler))
+	res := panel.hx(http.MethodPost, workDayManualHref, w.form(p, sunday, "out", "03:00", w.a), nil)
+	if res.Code != http.StatusOK {
+		t.Errorf("A's manager in Sunday's modal: %d, want the record written", res.Code)
+	}
+	if rows := w.manualRows(p); len(rows) != 1 || rows[0].verdict != "flag" || !rows[0].at.Equal(w.at(monday, 3, 0)) {
+		t.Errorf("A's manager wrote %+v, want one flag at Monday 03:00", rows)
+	}
+
+	q := w.person(uuid.Nil)
+	w.move(q, w.b, monday)
+	if _, err := w.locks.Lock(w.ctx, wdmActor{w.tenant, head}, tenant.Unit{LocationID: w.a}, w.lockable); err != nil {
+		t.Fatalf("PREMISE: head office locks Sunday's week on A: %v", err)
+	}
+	at, err := w.rec.WorkDayInstant(w.ctx, w.tenant, q, sunday, "03:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.rec.Record(w.ctx, manual.Entry{TenantID: w.tenant, EmployeeID: q, EnteredBy: branchB, Direction: manual.Out, At: at,
+		LocationID: w.b, AtVenue: true, WorkDay: sunday})
+	if !errors.Is(err, manual.ErrUnknownEmployee) {
+		t.Errorf("B's manager on Sunday's work day: %v, want manual.ErrUnknownEmployee (the person is A's that week)", err)
+	}
+	if n := len(w.manualRows(q)); n != 0 {
+		t.Errorf("%d record(s) written", n)
 	}
 }
