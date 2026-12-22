@@ -1724,6 +1724,10 @@ var leaveRecordReaders = map[string]string{
 	// card's status chips) -- so it reads past liveness; it returns the four step flags and the state is derived from
 	// them. The type is in its WHERE (annual alone), and each row passes view.go's inView in Go (card.go).
 	"ListPersonAnnualHistory": "the card's annual history: the year's annual records with their state, live or not",
+	// M17-35: the day modal's read-only rejected line (Q95 (a)) reads rejected records, which are not live by
+	// definition; its JOIN on the rejected step is its WHERE, and each row passes view.go's inView in Go (RejectedLeave),
+	// which decides the reason's reader too.
+	"ListPersonRejectedLeave": "the day modal's rejected line: rejected records, not live by definition",
 }
 
 // leaveLimitedReaders are the db/queries statements over leave_records that may carry a LIMIT, each with why. Empty: the

@@ -171,7 +171,8 @@ func leaveViewFindings(files map[string]string, reads []string) []string {
 // view, a second walk of the Mondays, and stale entries.
 func TestLeaveView_EveryReaderAsksTheOneDefinition(t *testing.T) {
 	files, reads := leaveRepoGo(t), leaveRecordReads(t)
-	for _, must := range []string{"ListLivePersonLeave", "ListLivePeopleLeave", "GetLeaveRecord"} {
+	// M17-35 widens the list on purpose: ListPersonRejectedLeave is a reader, and RejectedLeave asks the view.
+	for _, must := range []string{"ListLivePersonLeave", "ListLivePeopleLeave", "GetLeaveRecord", "ListPersonRejectedLeave"} {
 		if !slices.Contains(reads, must) {
 			t.Fatalf("ANTI-VACUITY: %s is not among the statements reading leave_records (%v)", must, reads)
 		}
