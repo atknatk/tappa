@@ -395,7 +395,9 @@ func sandboxTaggedPackages(t *testing.T) []string {
 
 // TestCI_RunsVetAndTestWithTheSandboxTag (ADR 0028 "Test edilecekler", API-11: "iş akışı go vet
 // -tags sandbox ./... ve go test -tags sandbox'ı da koşar"): ci.yml runs `make check-sandbox` as its
-// own step, after `make check`, with no `if:` and no continue-on-error; the Makefile's
+// own step with no `if:` and no continue-on-error, in the `gates` job beside `check`'s `make check`
+// (CI efficiency P4, 2026-12-22), after that job's own `make up`, `make migrate` and `make seed`; and
+// each gate the old single job ran is still run, exactly once, in the job it belongs to. The Makefile's
 // check-sandbox vets and staticchecks the WHOLE tree with the tag and tests, with the tag and -race,
 // a package list that covers every package the tag changes -- recomputed here from the tree, so a
 // sandbox-tagged file added to a package outside the list is red. (Why not ./... for the tests:
@@ -410,15 +412,22 @@ func TestCI_RunsVetAndTestWithTheSandboxTag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var steps []workflowStep
-	for _, l := range codeLinesOf(string(b)) {
-		tl := strings.TrimSpace(l)
-		if name, ok := strings.CutPrefix(tl, "- name: "); ok {
-			steps = append(steps, workflowStep{name: name})
-			continue
-		}
-		if len(steps) > 0 {
-			steps[len(steps)-1].code = append(steps[len(steps)-1].code, l)
+	type jobStep struct {
+		job string
+		workflowStep
+	}
+	var steps []jobStep
+	names, blocks := ciJobBlocks(string(b))
+	for _, job := range names {
+		for _, l := range codeLinesOf(blocks[job]) {
+			tl := strings.TrimSpace(l)
+			if name, ok := strings.CutPrefix(tl, "- name: "); ok {
+				steps = append(steps, jobStep{job: job, workflowStep: workflowStep{name: name}})
+				continue
+			}
+			if len(steps) > 0 && steps[len(steps)-1].job == job {
+				steps[len(steps)-1].code = append(steps[len(steps)-1].code, l)
+			}
 		}
 	}
 	runs := func(cmd string) []int {
@@ -430,15 +439,30 @@ func TestCI_RunsVetAndTestWithTheSandboxTag(t *testing.T) {
 		}
 		return out
 	}
-	check, sandbox := runs("make check"), runs("make check-sandbox")
-	if len(check) != 1 {
-		t.Fatalf("CONTROL FAILED: ci.yml runs `make check` in %d steps", len(check))
+	// Every gate of the old single `check` job, in the job it runs in since the split.
+	for _, g := range []struct{ cmd, job string }{
+		{"make check", "check"},
+		{"make check-sandbox", "gates"},
+		{"make restore-check", "gates"},
+		{"make audit", "gates"},
+	} {
+		at := runs(g.cmd)
+		if len(at) != 1 {
+			t.Errorf("ci.yml runs `%s` in %d steps, want 1", g.cmd, len(at))
+			continue
+		}
+		if steps[at[0]].job != g.job {
+			t.Errorf("ci.yml runs `%s` in the %s job, want the %s job", g.cmd, steps[at[0]].job, g.job)
+		}
 	}
-	if len(sandbox) != 1 {
-		t.Fatalf("ci.yml runs `make check-sandbox` in %d steps, want 1", len(sandbox))
+	sandbox := runs("make check-sandbox")
+	if len(sandbox) != 1 || steps[sandbox[0]].job != "gates" {
+		t.Fatalf("CONTROL FAILED: the sandbox step is not found in the gates job")
 	}
-	if sandbox[0] < check[0] {
-		t.Errorf("`make check-sandbox` (step %d) runs before `make check` (step %d)", sandbox[0], check[0])
+	for _, setup := range []string{"make up", "make migrate", "make seed"} {
+		if !slices.ContainsFunc(runs(setup), func(i int) bool { return steps[i].job == "gates" && i < sandbox[0] }) {
+			t.Errorf("the gates job does not run `%s` before `make check-sandbox`", setup)
+		}
 	}
 	for _, l := range steps[sandbox[0]].code {
 		if tl := strings.TrimSpace(l); strings.HasPrefix(tl, "if:") || strings.HasPrefix(tl, "continue-on-error:") {

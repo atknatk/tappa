@@ -1,7 +1,9 @@
 # CI-SPLIT — `check` işini iki paralel işe bölmek (öneri kartı)
 
-> **Durum:** öneri (2026-12-21, CI verimliliği ölçümünün P4'ü). Uygulanmadı. Yalnız koordinatörün "uygula" demesinden ve bir
-> denetçinin iş akışı farkını onaylamasından sonra, kendi dalında yapılır. Canlı durum yalnız [state.md](state.md)'dedir.
+> **Durum:** uygulandı, dal `ci-split-work` (2026-12-22; P2 + P3 entegrasyon dalından birleştirildi). İş akışı farkı ve
+> testlerin farkı denetçi onayı bekler; ölçüm kriteri (madde 4: üç yeşil koşu, medyan) ilk koşuyla başlar. Canlı durum yalnız
+> [state.md](state.md)'dedir. Uygulama notu: `gates`'in limiti 40 dk (`2:00 + ~8:00 + 20:00 + ~3:00 = ~33:00`); `check`
+> 55'te kaldı (yalnız `make check`: 38:15); Go sürümü iş akışı düzeyinde `GO_VERSION`'da (madde 3'ün seçeneği).
 >
 > **Bağımlılık:** CI verimliliği P2 (android değişiklik kapısı) ve P3 (Go önbelleği) önce entegre edilir; bu kartın ölçümü
 > sıcak önbellek üstünde yapılır, aksi hâlde iki iş de soğuk derlemeyi iki kez öder.

@@ -292,15 +292,67 @@ func TestPackaging_TheBuildPullsItsBaseImageThroughHarborByDigest(t *testing.T) 
 	if !regexp.MustCompile(`^sha256:[0-9a-f]{64}$`).MatchString(goImageDigest) {
 		t.Errorf("goImageDigest %q is not a sha256 digest", goImageDigest)
 	}
-	for _, wf := range []string{"ci.yml", "deploy.yml"} {
-		w, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", wf))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n := countTrimmed(codeLinesOf(string(w)), `go-version: "`+goImageVersion+`"`); n != 1 {
-			t.Errorf("%s pins go-version %q %d time(s), want once: the toolchain the tests run is the one the image builds with", wf, goImageVersion, n)
+	dy, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "deploy.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countTrimmed(codeLinesOf(string(dy)), `go-version: "`+goImageVersion+`"`); n != 1 {
+		t.Errorf("deploy.yml pins go-version %q %d time(s), want once: the toolchain the tests run is the one the image builds with", goImageVersion, n)
+	}
+	cy, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range ciGoVersionFaults(string(cy), goImageVersion) {
+		t.Errorf("ci.yml: %s", f)
+	}
+}
+
+// ciGoVersionFaults: ci.yml's Go jobs (CI efficiency P4: `check` and `gates`) each set Go up, so the version
+// is pinned ONCE, as the workflow-level GO_VERSION, and every setup-go step reads it -- one decision point,
+// as deploy.yml's single literal is. No other go-version line exists.
+func ciGoVersionFaults(ciYML, version string) []string {
+	code := codeLinesOf(ciYML)
+	var faults []string
+	pins := 0
+	for _, l := range code {
+		if l == `  GO_VERSION: "`+version+`"` {
+			pins++
 		}
 	}
+	if pins != 1 || countTrimmed(code, `GO_VERSION: "`+version+`"`) != 1 {
+		faults = append(faults, fmt.Sprintf("the workflow-level `GO_VERSION: %q` appears %d time(s) at the workflow's env, want once and nowhere else", version, pins))
+	}
+	const read = "go-version: ${{ env.GO_VERSION }}"
+	setups, reads, others := 0, 0, 0
+	for i, l := range code {
+		tl := strings.TrimSpace(l)
+		if strings.HasPrefix(tl, "uses: actions/setup-go@") {
+			setups++
+			st := stepOf(code, i)
+			end := st + 1
+			for end < len(code) && !strings.HasPrefix(strings.TrimSpace(code[end]), "- name: ") {
+				end++
+			}
+			if st < 0 || countTrimmed(code[st:end], read) != 1 {
+				faults = append(faults, fmt.Sprintf("the setup-go step at line %d does not read %q", i+1, read))
+			}
+		}
+		if strings.HasPrefix(tl, "go-version:") {
+			if tl == read {
+				reads++
+			} else {
+				others++
+			}
+		}
+	}
+	if setups < 2 {
+		faults = append(faults, fmt.Sprintf("CONTROL: %d setup-go step(s), want one per Go job (check, gates)", setups))
+	}
+	if others != 0 || reads != setups {
+		faults = append(faults, fmt.Sprintf("%d go-version line(s) read GO_VERSION and %d do not, for %d setup-go step(s)", reads, others, setups))
+	}
+	return faults
 }
 
 // secretRef is any expression reading a secret, spaced or not (`${{ secrets.X }}`,
@@ -1341,5 +1393,33 @@ func TestVerifyDeployment_ThePullSecretModeHoldsTheOperatorsSecret(t *testing.T)
 		!strings.Contains(stdout, harborRegistry) {
 		t.Errorf("no arguments: exit %d, kubectl %q; want exit 0 reading tappa/%s for %s\n%s%s", code, calls, pullSecretName,
 			harborRegistry, stdout, stderr)
+	}
+}
+
+// TestCI_EveryGoJobReadsTheOnePin: ci.yml as shipped has no fault, and each way the one pin can split -- a job's
+// own literal, a second GO_VERSION, the pin gone, a setup-go step that reads nothing -- is named.
+func TestCI_EveryGoJobReadsTheOnePin(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci := string(b)
+	if f := ciGoVersionFaults(ci, goImageVersion); len(f) != 0 {
+		t.Fatalf("ci.yml: %v", f)
+	}
+	read := "          go-version: ${{ env.GO_VERSION }}\n"
+	for _, m := range []struct{ name, old, new string }{
+		{"a job's own literal", read, `          go-version: "` + goImageVersion + "\"\n"},
+		{"a second GO_VERSION at a job's env", "    env:\n", "    env:\n      GO_VERSION: \"" + goImageVersion + "\"\n"},
+		{"the pin gone", `  GO_VERSION: "` + goImageVersion + `"`, `  GO_TOOLCHAIN: "` + goImageVersion + `"`},
+		{"a setup-go step that reads nothing", read, ""},
+	} {
+		if !strings.Contains(ci, m.old) {
+			t.Errorf("CONTROL FAILED: MUTATION %s: %q is not in ci.yml", m.name, m.old)
+			continue
+		}
+		if f := ciGoVersionFaults(strings.Replace(ci, m.old, m.new, 1), goImageVersion); len(f) == 0 {
+			t.Errorf("MUTATION %s: no fault named", m.name)
+		}
 	}
 }

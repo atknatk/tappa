@@ -1733,7 +1733,9 @@ for f in db/migrations/*.sql; do
   # olctu ki VIEW sinifi icin UCU DE TUTMUYOR, ve iki gerekce yanlisti:
   #
   #   ⚠️ `scripts/pg-restore-verify.sh` MIGRATION DONGUSUNDE HIC KOSMUYOR.
-  #      `.github/workflows/ci.yml`: make up -> migrate -> seed -> check -> audit.
+  #      `.github/workflows/ci.yml`: `check` isi make up -> migrate -> seed -> check;
+  #      `gates` isi (paralel) make up -> migrate -> seed -> check-sandbox -> restore-check -> audit
+  #      (restore-check script'i kendi yedek zincirinde kosar, T215 -- migration dongusunde degil).
   #      Script'i cagiran tek yer operator'un geri yukleme adimidir (deploy/README.md,
   #      iki yer). Ustelik referans kumesi DUMP'IN KENDISIDIR (§3'un kendi yorumu
   #      "EXPECTED comes from the dump" diyor), yani kaynakta verilmis bir yetki

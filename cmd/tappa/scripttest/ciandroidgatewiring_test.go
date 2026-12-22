@@ -3,8 +3,9 @@ package scripttest
 // ciandroidgatewiring_test.go -- ci.yml's side of the Android change gate (CI efficiency P2, 2026-12-21). The
 // script's verdict is tested in ciandroidgate_test.go; this pins what makes the verdict matter: the one gate step
 // right after the full-history checkout, the inputs it is handed and every later step of the job behind it -- and,
-// beside it, the Go cache's save step: every branch's push run saves (a feature branch cannot read the integration
-// branch's cache, so a branch that did not save would never be warm), except a cancelled run and an exact hit.
+// beside it, the Go cache's save step, in the check job alone (P4: gates restores only): every branch's push run
+// saves (a feature branch cannot read the integration branch's cache, so a branch that did not save would never
+// be warm), except a cancelled run and an exact hit.
 
 import (
 	"os"
@@ -140,6 +141,15 @@ func androidGateWiringFaults(ciYML string) []string {
 			save = st
 		}
 	}
+	// Only `check` saves (CI efficiency P4): `gates` restores the same key, and two jobs saving it would race for
+	// one entry (the second only warns) or, under another key, hold two ~1.2 GB entries per tree in the 10 GB quota.
+	for _, job := range []string{"gates", "android"} {
+		for _, st := range ciJobSteps(ciYML, job) {
+			if us := ciStepValues(st, 8, "uses"); len(us) == 1 && strings.HasPrefix(us[0], "actions/cache/save@") {
+				faults = append(faults, "the "+job+" job saves the Go cache: only the check job saves")
+			}
+		}
+	}
 	const saveIf = "${{ !cancelled() && steps.gocache-restore.outputs.cache-hit != 'true' && github.event_name == 'push' }}"
 	if ifs := ciStepValues(save, 8, "if"); len(ifs) != 1 || ifs[0] != saveIf {
 		faults = append(faults, "the Go cache's save step's if: is "+strings.Join(ifs, "|")+", want "+saveIf+
@@ -178,6 +188,7 @@ func TestCIAndroidGate_TheWorkflowWiresItIn(t *testing.T) {
 		{"a save on a cancelled run", "if: ${{ !cancelled() && steps.gocache-restore", "if: ${{ always() && steps.gocache-restore"},
 		{"a save over an exact hit", "!cancelled() && steps.gocache-restore.outputs.cache-hit != 'true' && ", "!cancelled() && "},
 		{"a save from pull request runs", " && github.event_name == 'push' }}", " }}"},
+		{"a save in the gates job", "      - name: The sandbox build (make check-sandbox)\n", "      - name: Save\n        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0\n\n      - name: The sandbox build (make check-sandbox)\n"},
 	} {
 		if strings.Count(ci, m.old) != 1 {
 			t.Errorf("MUTATION %s: its text is in ci.yml %d times, want once", m.name, strings.Count(ci, m.old))

@@ -126,7 +126,7 @@ migrate-new:
 # test/fixtures/restore-chain.sql) -> gercek scripts/pg-backup.sh -> deploy/README.md 9(d)'nin
 # bloklari runbook'tan KESILIP kosulur ((d2) hedef, (d3) B2+B3, (d3b) sayac adimi, (d4)
 # pg-restore-verify.sh, (d5) temizlik). Docker ister; `make up`in veritabanini kullanmaz, bu
-# yuzden `require-db-env` yok. CI'da `make check`ten SONRA ayri adim (ci.yml gerekcesi orada).
+# yuzden `require-db-env` yok. CI'da `gates` isinde ayri adim, `make check`le paralel (ci.yml gerekcesi orada).
 restore-check:
 	GOOSE="$(GOOSE)" ./scripts/restore-chain-check.sh
 

@@ -1,5 +1,12 @@
 # Tappa CI — her push ve PR'da `make check` + `make audit` kosar.
 #
+# Uc is, PARALEL (CI verimliligi P4, 2026-12-22): `check` (make check: fmt + uretim + vet +
+# staticcheck + `go test -race`), `gates` (make check-sandbox, make restore-check, make audit)
+# ve `android`. Eskiden ilk ikisi tek isti ve `make check`ten sonraki ~4-6 dk SIRAYLA kosuyordu.
+# Ikisi de kendi Postgres'ini kurar (her is kendi runner'inda; paylasilan servis yok). Is
+# akisinin sonucu ucunun birlesimidir: biri kirmiziysa `ci` kirmizidir ve deploy.yml (yalniz
+# `ci`'nin conclusion == success'ine bakar) baslamaz.
+#
 # Neden: CLAUDE.md §2 `make check`'i "CI'nin calistirdigi" diye tanimlar; kural
 # mekanik olarak zorlanmazsa er gec unutulur (docs/plan/m0-bootstrap.md → M0-06).
 #
@@ -38,6 +45,13 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Go TEK YERDE pinli: `check` ve `gates` ayni araci kullanir ve deploy.yml'nin imaji ayni
+  # surumle derler (cmd/tappa TestPackaging_TheBuildPullsItsBaseImageThroughHarborByDigest bu
+  # satiri ve her setup-go'nun ondan okudugunu sinar). Pin'in gecmisi ve gerekcesi `check`
+  # isinin "Set up Go" adiminda.
+  GO_VERSION: "1.26.12"
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -58,8 +72,12 @@ jobs:
     # `go test -timeout=20m` is per package, so its worst case is cmd/tappa at 20:00 -- but the
     # two worst cases cannot both happen in one run without a hang, and a hang is what the dump
     # is for: 28:15 + ~8:00 for the sandbox step's ordinary run = ~36:15, under 45.
-    # 45 -> 55 with `make test`'s -timeout 20m -> 30m (Makefile, 2026-10-21): 8:15 + 30:00 =
-    # 38:15 at worst for `make check`, + ~8:00 for the sandbox step = ~46:15, under 55.
+    # 45 -> 55 with `make test`'s -timeout 20m -> 30m (Makefile, 2026-10-21): `make check`'s
+    # 38:15 plus the sandbox step's ~8:00 came to ~46:15, under 55.
+    # 2026-12-22 (CI efficiency P4): the sandbox step, restore-check and audit moved to the
+    # `gates` job, which carries its own limit; here only `make check` is left, and 55 stays
+    # (lowering it would buy nothing on a green run):
+    # 8:15 + 30:00 = 38:15 at worst for `make check`, under 55.
     # cmd/tappa TestCITimeouts_TheJobOutlastsEveryGoAlarm reads this sum and the Makefile's values together.
     timeout-minutes: 55
     env:
@@ -145,7 +163,9 @@ jobs:
           # brandupload ve form okuma; hepsinin "Fixed in" satiri go1.26.12.
           # `make audit`i kirmiziya cevirdi. Kod degisikligi yok; Dockerfile ve
           # deploy.yml ayni surumu pinliyor.
-          go-version: "1.26.12"
+          # 2026-12-22 (CI verimliligi P4): deger is akisi duzeyindeki GO_VERSION'da (yukarida), cunku
+          # `gates` isi de ayni Go'yu kurar; surum degisikligi YALNIZ orada yapilir.
+          go-version: ${{ env.GO_VERSION }}
           # Onbellek asagidaki adimda (CI verimliligi P3, 2026-12-21). setup-go'nun kendi
           # onbellegi yalniz go.sum'a anahtarlidir ve restore-keys tasimaz: go.sum degismedikce
           # HIC yenilenmiyordu (olculdu: 1,17 GB'lik hit, ama paketlerimizin derlemesi ve
@@ -327,52 +347,6 @@ jobs:
         # edildigini de dogrular — commit edilmemisse CI kirmizi (istenen).
         run: make check
 
-      - name: The sandbox build (make check-sandbox)
-        # M11 API-11 (ADR 0028 §11): the sandbox server is the same source built with `-tags
-        # sandbox`, and a file only that build compiles (cmd/tappa/sandbox.go, internal/sandbox,
-        # internal/config/build_sandbox.go) is invisible to `make check`. This step vets and
-        # staticchecks the WHOLE tree with the tag and runs the tests of the packages the tag
-        # changes (Makefile, SANDBOX_TEST_PKGS -- the list and its reason are there; cmd/tappa's
-        # TestCI_RunsVetAndTestWithTheSandboxTag recomputes it from the tree and reads this step).
-        # After `make check`, on the same database: the suites share no state the order breaks.
-        run: make check-sandbox
-
-      - name: The restore chain (make restore-check)
-        # T215: backup -> restore -> verify, end to end, with the real scripts, on every run.
-        # scripts/pg-restore-verify.sh refused every restore from goose 74 on (T214) and nobody saw
-        # it, because nothing ran the chain. scripts/restore-chain-check.sh builds its OWN source
-        # container (scripts/db-init + goose + seed + test/fixtures/restore-chain.sql), runs
-        # scripts/pg-backup.sh in the CronJob's container shape, then deploy/README.md 9(d)'s blocks
-        # CUT OUT OF THE RUNBOOK -- (d2) target, (d3) B2 + B3, (d3b) the counter step, (d4)
-        # pg-restore-verify.sh, (d5) cleanup -- and needs exit 0. It does not touch `make up`'s
-        # database, so its place here is free.
-        # A STEP OF ITS OWN, NOT PART OF `make check`: it needs docker and two containers, which a
-        # developer's `make check` should not start, and `!cancelled()` (as the audit step below)
-        # keeps a red test from hiding a red restore and the other way round. After `make check`:
-        # goose is already compiled there (`make migrate`). Ordinary time 11 s on the runner (run
-        # 42402485491; locally 79 s with a cold goose, 30-52 s warm). The runbook's blocks have their
-        # own 300 s watchdog, but goose, the backup and docker itself do not, so the step carries its
-        # own limit: a hang here ends at 10 minutes and never reaches the job's (cmd/tappa
-        # TestCITimeouts_TheJobOutlastsEveryGoAlarm counts the job-level timeout-minutes and refuses
-        # one on any other step).
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: make restore-check
-
-      - name: make audit (govulncheck + redline-check)
-        # govulncheck@v1.6.0 (pinli) + scripts/redline-check.sh (kirmizi cizgi
-        # taramasi). rg yukarida kuruldu, tarama gercekten kosar.
-        #
-        # 🔴 ONCEKI ADIMLAR KIRMIZI OLSA DA KOSAR (M10 F0-5, 3. tur denetimi). Eskiden
-        # `make check` ya da migrate/seed dustugunde bu adim HIC kosmuyordu, yani
-        # R7d (sir DEGERI kapisi) bir TEST kirmizisinin arkasinda kor kaliyordu —
-        # depo PUBLIC, sir kapisi test durumuna bagli olmamali. redline-check ve
-        # govulncheck veritabani istemez. `always()` degil `!cancelled()`: iptal
-        # edilen bir kosuda (concurrency cancel-in-progress) bosuna calismaz.
-        # Isin sonucu yine kirmizi kalir; bu satir yalniz TARAMANIN kosmasini saglar.
-        if: ${{ !cancelled() }}
-        run: make audit
-
       - name: Go build and module cache (save)
         # KIRMIZI KOSUDA DA KAYDEDER: actions/cache'in tek adimli bicimi yalniz basarili iste
         # kaydeder (olculdu: kirmizi bir kosu hicbir sey birakmadi), oysa bu dallarda kirmizi
@@ -389,10 +363,156 @@ jobs:
             ${{ steps.gocache.outputs.build }}
           key: ${{ steps.gocache-restore.outputs.cache-primary-key }}
 
+  gates:
+    # CI efficiency P4 (2026-12-22): the steps that used to follow `make check` in the `check` job --
+    # `make check-sandbox`, `make restore-check`, `make audit` -- in a job of their own, so they run
+    # BESIDE `make check` instead of after it (they took ~4-6 min of the old job's ~21-30). Every gate is
+    # the same command as before; only its job changed. The setup steps repeat `check`'s (each job is its
+    # own runner with its own Postgres); their reasons are written there, once.
+    #
+    # The limit: a hang is one step at go's limit, the others at their ordinary time. Measured on the
+    # single job (runs 50925793356 .. 50959822697, 2026-12-21/22): 1:01-1:15 of steps before `make check`
+    # (cache restore included), `make check-sandbox` 2:23-3:44 with `make check`'s warm build cache before
+    # it, `make restore-check` 0:10-0:15, `make audit` 1:23-2:06. Here the sandbox step has no warm cache
+    # in front of it, so its ordinary time is taken as ~8:00 (the old job's figure), and setup and the
+    # steps after it are rounded up:
+    # 2:00 + ~8:00 + 20:00 + ~3:00 = ~33:00 at worst for `make check-sandbox`, under 40.
+    # A hang in restore-check ends at its own 10 minutes, well inside the same limit.
+    # cmd/tappa TestCITimeouts_TheJobOutlastsEveryGoAlarm reads this sum and the Makefile's values together.
+    timeout-minutes: 40
+    env:
+      # The same values as `check`'s, for the same reasons (see there): -race needs cgo, UTC, the two
+      # roles' URLs, and the CI-only fake KEK the seed wraps the demo plaques under and the tests open.
+      CGO_ENABLED: "1"
+      TZ: UTC
+      DATABASE_URL: postgres://tappa_app:tappa@localhost:5432/tappa?sslmode=disable
+      DATABASE_MIGRATE_URL: postgres://tappa_owner:tappa@localhost:5432/tappa?sslmode=disable
+      TAPPA_TAG_KEK: Q0ktT05MWS1mYWtlLUtFSy1ub3QtYS1zZWNyZXQhISE=
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        id: go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Locate the Go caches
+        id: gocache
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: Go build and module cache (restore)
+        # The same key and fallbacks as `check`'s restore. This job RESTORES ONLY: `check` saves, so two
+        # jobs never race to write the same key (the second would only warn) and the 10 GB quota holds
+        # one entry per tree, not two. The cost, accepted: the sandbox-tagged and govulncheck builds are
+        # not kept, so this job compiles them each run -- off the critical path (it ends well before
+        # `check`). cmd/tappa/scripttest's wiring test refuses a save step here.
+        id: gocache-restore
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.mod }}
+            ${{ steps.gocache.outputs.build }}
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ hashFiles('**/*.go', '**/*.templ', 'db/queries/*.sql') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+            setup-go-${{ runner.os }}-
+
+      - name: Install ripgrep and three awks
+        # redline-check.sh skips its scan without rg (see `check`'s step); the three awks are for
+        # cmd/tappa/scripttest's lexer comparison, which this job's sandbox step skips but keeps the
+        # same tools for.
+        run: |
+          echo "runner awk before install: $(readlink -f "$(command -v awk)")"; awk -W version 2>/dev/null | head -1 || true
+          sudo apt-get update
+          sudo apt-get install -y ripgrep gawk mawk original-awk
+          rg --version
+          for a in awk gawk mawk original-awk; do printf '%s -> %s\n' "$a" "$(readlink -f "$(command -v "$a")")"; done
+
+      - name: Fetch Tailwind CLI (make tools)
+        run: make tools
+
+      - name: Build the stylesheet (make css)
+        # The sandbox build embeds web/static at compile time and app.css is not in the checkout: built
+        # here as in `check`, so the tagged packages compile and test against the same tree.
+        run: make css
+
+      - name: Pre-pull Postgres from the Docker Hub mirror
+        # As in `check`: the mirror, no registry credential.
+        run: |
+          docker pull mirror.gcr.io/library/postgres:17-alpine
+          docker tag mirror.gcr.io/library/postgres:17-alpine postgres:17-alpine
+
+      - name: Start Postgres (make up)
+        run: make up
+
+      - name: Apply the schema (make migrate)
+        run: make migrate
+
+      - name: Load the demo fixture (make seed)
+        # The sandbox step used to run on `check`'s seeded database; it still does, on this job's own.
+        run: make seed
+
+      - name: The sandbox build (make check-sandbox)
+        # M11 API-11 (ADR 0028 §11): the sandbox server is the same source built with `-tags
+        # sandbox`, and a file only that build compiles (cmd/tappa/sandbox.go, internal/sandbox,
+        # internal/config/build_sandbox.go) is invisible to `make check`. This step vets and
+        # staticchecks the WHOLE tree with the tag and runs the tests of the packages the tag
+        # changes (Makefile, SANDBOX_TEST_PKGS -- the list and its reason are there; cmd/tappa's
+        # TestCI_RunsVetAndTestWithTheSandboxTag recomputes it from the tree and reads this step).
+        # Its own job since CI efficiency P4 (2026-12-22): on its own database (up -> migrate -> seed,
+        # the same steps as `check`'s), beside `make check` instead of after it. It used to run only
+        # when `make check` was green; now it always runs, so a red sandbox build is no longer hidden
+        # behind a red test.
+        run: make check-sandbox
+
+      - name: The restore chain (make restore-check)
+        # T215: backup -> restore -> verify, end to end, with the real scripts, on every run.
+        # scripts/pg-restore-verify.sh refused every restore from goose 74 on (T214) and nobody saw
+        # it, because nothing ran the chain. scripts/restore-chain-check.sh builds its OWN source
+        # container (scripts/db-init + goose + seed + test/fixtures/restore-chain.sql), runs
+        # scripts/pg-backup.sh in the CronJob's container shape, then deploy/README.md 9(d)'s blocks
+        # CUT OUT OF THE RUNBOOK -- (d2) target, (d3) B2 + B3, (d3b) the counter step, (d4)
+        # pg-restore-verify.sh, (d5) cleanup -- and needs exit 0. It does not touch `make up`'s
+        # database, so its place here is free (since P4 this job's, not `check`'s).
+        # A STEP OF ITS OWN, NOT PART OF `make check`: it needs docker and two containers, which a
+        # developer's `make check` should not start, and `!cancelled()` (as the audit step below)
+        # keeps a red sandbox build from hiding a red restore and the other way round. After `make
+        # migrate`: goose is already compiled. Ordinary time 11 s on the runner (run
+        # 42402485491; locally 79 s with a cold goose, 30-52 s warm). The runbook's blocks have their
+        # own 300 s watchdog, but goose, the backup and docker itself do not, so the step carries its
+        # own limit: a hang here ends at 10 minutes and never reaches the job's (cmd/tappa
+        # TestCITimeouts_TheJobOutlastsEveryGoAlarm reads each job's timeout-minutes and refuses
+        # one on any other step).
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: make restore-check
+
+      - name: make audit (govulncheck + redline-check)
+        # govulncheck@v1.6.0 (pinli) + scripts/redline-check.sh (kirmizi cizgi
+        # taramasi). rg yukarida kuruldu, tarama gercekten kosar.
+        #
+        # 🔴 ONCEKI ADIMLAR KIRMIZI OLSA DA KOSAR (M10 F0-5, 3. tur denetimi) — ve P4'ten
+        # (2026-12-22) beri `make check`ten AYRI bir iste, yani testin durumu onu hic
+        # beklemez; bu isteki sandbox ve restore adimlari kirmiziysa da `!cancelled()` kosar. Eskiden
+        # `make check` ya da migrate/seed dustugunde bu adim HIC kosmuyordu, yani
+        # R7d (sir DEGERI kapisi) bir TEST kirmizisinin arkasinda kor kaliyordu —
+        # depo PUBLIC, sir kapisi test durumuna bagli olmamali. redline-check ve
+        # govulncheck veritabani istemez. `always()` degil `!cancelled()`: iptal
+        # edilen bir kosuda (concurrency cancel-in-progress) bosuna calismaz.
+        # Isin sonucu yine kirmizi kalir; bu satir yalniz TARAMANIN kosmasini saglar.
+        if: ${{ !cancelled() }}
+        run: make audit
+
   android:
     # M16-12 (Q36 (d), M16-11 review B-1): the two Android builds' JVM tests -- the staff app
     # (mobile/android, ADR 0045) and the plaque relay (android/, ADR 0017). Neither is part of
-    # `make check` (no Go toolchain, no database); this job runs beside `check` and the workflow
+    # `make check` (no Go toolchain, no database); this job runs beside `check` and `gates` and the workflow
     # is red if either is.
     #
     # FIRST-PARTY ACTIONS ONLY (this file's header): checkout and setup-java. Gradle is not set
@@ -401,7 +521,8 @@ jobs:
     # next to it (fetched and verified against a download 2026-11-18). The repository carries no
     # wrapper JAR.
     #
-    # NO timeout-minutes KEY: cmd/tappa's CI-timeout test allows exactly one, the `check` job's.
+    # NO timeout-minutes KEY: cmd/tappa's CI-timeout test allows one per Go job (`check`, `gates`) and
+    # none here.
     # Every step that can hang is bounded on its own instead: the Gradle download by curl's
     # --max-time, sdkmanager and each Gradle run by coreutils `timeout`.
     #
