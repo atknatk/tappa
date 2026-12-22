@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -314,12 +315,7 @@ func TestWorkDay_TheAddIsTheDialogOutsideThePersonMode(t *testing.T) {
 	if !d.Window {
 		t.Fatal("PREMISE: the day has no window, so nothing would be writable")
 	}
-	pd := &personDayWorld{day: &fakeWorkDay{day: d}, void: &fakeVoidable{answer: everyVoidable}, leave: &fakeWorkDayLeave{}}
-	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
-		On: func(uuid.UUID) bool { return true }, Person: &fakeWorkHoursPerson{days: whPersonDays()},
-		Day: pd.day, Leave: pd.leave, Voidable: pd.void, UnknownPerson: wdUnknown,
-		Manual: newFakeWorkDayManual(), Reviews: &fakeWorkDayReviews{}}
-	pd.cardWorld = newCardWorldWith(t, "owner", cardAllScope, nil, WorkHours(deps), PunchVoids(&fakeVoid{}))
+	pd := newPersonDayWorldWriting(t, "owner", cardAllScope, d)
 	res := pd.b.do(http.MethodGet, workDayPersonURL(cardPersonHome, pdDay), nil)
 	if res.Code != http.StatusOK {
 		t.Fatalf("the person mode: %d", res.Code)
@@ -327,5 +323,42 @@ func TestWorkDay_TheAddIsTheDialogOutsideThePersonMode(t *testing.T) {
 	if body := res.Body.String(); strings.Contains(body, "data-work-day-add") || strings.Contains(body, workDayManualHref) ||
 		strings.Contains(body, manualEntryHref) {
 		t.Error("the person mode draws an Add")
+	}
+}
+
+// newPersonDayWorldWriting is the person mode's rig with M17-30's dialog and decision wired.
+func newPersonDayWorldWriting(t *testing.T, role string, scope permission.Scope, d workhours.Day) *personDayWorld {
+	t.Helper()
+	pd := &personDayWorld{day: &fakeWorkDay{day: d}, void: &fakeVoidable{answer: everyVoidable}, leave: &fakeWorkDayLeave{}}
+	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
+		On: func(uuid.UUID) bool { return true }, Person: &fakeWorkHoursPerson{days: whPersonDays()},
+		Day: pd.day, Leave: pd.leave, Voidable: pd.void, UnknownPerson: wdUnknown,
+		Manual: newFakeWorkDayManual(), Reviews: &fakeWorkDayReviews{}}
+	pd.cardWorld = newCardWorldWith(t, role, scope, nil, WorkHours(deps), PunchVoids(&fakeVoid{}))
+	return pd
+}
+
+// TestWorkDayPerson_TheWritesAnswerTheCardsOne404 (security lens LOW, f00e4e78): past the card's gate, M17-30's
+// dialog and decision answer a person-mode refusal with the card's 404 -- the bytes an unknown or out-of-view person
+// gets -- never the unit's: the dialog (no venue is offered in the person mode) and a decision on a record the modal
+// does not list as pending.
+func TestWorkDayPerson_TheWritesAnswerTheCardsOne404(t *testing.T) {
+	d := wdDay()
+	d.Mode, d.Locked = workhours.DayPerson, false
+	w := newPersonDayWorldWriting(t, "owner", cardAllScope, d)
+	unknown := w.b.do(http.MethodGet, workDayPersonURL(uuid.MustParse("00000000-0000-4000-8000-0000000006ff"), pdDay), nil)
+	if unknown.Code != http.StatusNotFound {
+		t.Fatalf("PREMISE: an unknown person is %d, want the card's 404", unknown.Code)
+	}
+	person := url.Values{"employee": {cardPersonHome.String()}, "day": {pdDay.String()}, "mode": {"person"}}
+	dialog := w.b.do(http.MethodGet, workDayManualHref+"?"+person.Encode(), nil)
+	form := url.Values{"employee": {cardPersonHome.String()}, "day": {pdDay.String()}, "mode": {"person"},
+		"id": {uuid.MustParse("00000000-0000-4000-8000-0000000009aa").String()}, "outcome": {"approved"}}
+	decide := w.b.do(http.MethodPost, workDayDecideHref, form)
+	for name, res := range map[string]*httptest.ResponseRecorder{"the dialog": dialog, "an unlisted record's decision": decide} {
+		if res.Code != http.StatusNotFound || !strings.Contains(res.Body.String(), problemCardUnknown.Title) ||
+			strings.Contains(res.Body.String(), problemWorkHoursUnit.Title) {
+			t.Errorf("%s: %d, want the card's 404 (%q)", name, res.Code, problemCardUnknown.Title)
+		}
 	}
 }

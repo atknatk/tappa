@@ -402,7 +402,7 @@ func (a *AdminAuth) workDayManualDialog(w http.ResponseWriter, r *http.Request) 
 	}
 	if len(venues) == 0 {
 		// No active venue of the scope takes this writer's manual record: the dialog does not exist for them.
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	}
 	a.workDayManualAnswer(w, r, http.StatusOK, a.workDayManualView(r.Context(), id, ask, d, venues, nil))
@@ -459,7 +459,7 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 		// A venue outside the scope's venues is a venue this door does not know: the modal's one 404, the same bytes as
 		// a venue the domain refuses below.
 		a.log.Info("panel manual dialog refused", "class", "venue", "status", http.StatusNotFound)
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	}
 	if !readable {
@@ -496,7 +496,7 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 	case errors.Is(err, manual.ErrVenue), errors.Is(err, manual.ErrUnknownEmployee):
 		a.log.Info("panel manual dialog refused", "class", "venue", "status", http.StatusNotFound)
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	default:
 		status, class, sentence := manualDialogRefusal(err)
@@ -659,7 +659,7 @@ func (a *AdminAuth) workDayDecide(w http.ResponseWriter, r *http.Request) {
 	}
 	if !slices.Contains(workDayPending(d), txn) {
 		// A record the modal does not list as pending is a record this door does not know: the modal's 404.
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	}
 	outcome, ok := review.Parse(r.PostForm.Get("outcome"))
