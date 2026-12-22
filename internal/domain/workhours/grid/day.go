@@ -143,7 +143,7 @@ func (s *Service) day(ctx context.Context, tx pgx.Tx, q workhours.DayQuery) (wor
 	}
 	out.ElsewhereVenues, out.ScopedTo = listed.venues, listed.scopedTo
 	if out.Window {
-		out.Suggestions = suggestions(out, listed.scopeVenue)
+		out.Suggestions = suggestions(out, listed.scopeVenue, wr.venueName)
 	}
 	return out, nil
 }
@@ -153,8 +153,9 @@ type listedDay struct {
 	punches  []workhours.DayPunch
 	venues   []string
 	scopedTo string
-	// scopeVenue is the modal's scope venue -- the unit's, or the one elsewhere venue the list is scoped to; uuid.Nil
-	// when the list is unscoped (the suggestion's fallback area).
+	// scopeVenue is the modal's scope venue -- the unit's, or the one elsewhere venue the list is scoped to when it is
+	// the business's own; uuid.Nil when the list is unscoped or scoped to a partner venue (the suggestion's fallback
+	// area: a check-in is never suggested at a partner venue, K-39).
 	scopeVenue uuid.UUID
 }
 
@@ -214,7 +215,10 @@ func (s *Service) dayPunches(q workhours.DayQuery, wr weekRead, isHome bool, hom
 		slices.Sort(out.venues)
 		out.venues = slices.Compact(out.venues)
 		if len(away) == 1 {
-			out.scopedTo, out.scopeVenue = s.venueWord(wr, away[0]), away[0]
+			out.scopedTo = s.venueWord(wr, away[0])
+			if _, own := wr.venueName[away[0]]; own {
+				out.scopeVenue = away[0]
+			}
 			for _, c := range day {
 				if c.venue == away[0] {
 					keep = append(keep, c)
@@ -361,23 +365,22 @@ func wallAt(d workweek.Date, m int, zone *time.Location) time.Time {
 
 // suggestions are the day's suggested check-ins (choice 12): every display row with a check-out and no check-in is an
 // orphan, every slice a candidate, both measured from H(D) on instants (MinutesFrom). The area is the check-out's own
-// venue, else the modal's scope venue; a partner venue's check-out is no area (a manual record is the business's own
-// venue's), and a row whose area does not resolve gets no suggestion.
-func suggestions(d workhours.Day, scopeVenue uuid.UUID) []workhours.DaySuggestion {
+// venue (SC-04: the check-in is written where the check-out was), else the modal's scope venue when it is one of the
+// business's own (own: the unit list's venues). A partner venue's check-out gets no suggestion at all -- its check-in
+// would be a manual record of the partner's venue, which the business never writes (K-39) -- and a row whose area
+// does not resolve to an own venue gets none either.
+func suggestions(d workhours.Day, scopeVenue uuid.UUID, own map[uuid.UUID]string) []workhours.DaySuggestion {
 	var orphans []workhours.SuggestOrphan
 	for i, r := range d.Rows {
-		if r.In != nil || r.Out == nil {
+		if r.In != nil || r.Out == nil || r.Out.Partner {
 			continue
 		}
 		area := r.Out.VenueID
-		if r.Out.Partner {
-			area = uuid.Nil
-		}
 		if area == uuid.Nil {
+			if _, ok := own[scopeVenue]; !ok {
+				continue
+			}
 			area = scopeVenue
-		}
-		if area == uuid.Nil {
-			continue
 		}
 		orphans = append(orphans, workhours.SuggestOrphan{Pair: i, Out: workhours.MinutesFrom(d.Start, r.Out.At), Area: area})
 	}

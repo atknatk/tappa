@@ -164,6 +164,11 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 func (a *AdminAuth) workDayRead(w http.ResponseWriter, r *http.Request, ask workDayAsk) (workhours.Day, bool) {
 	d, err := a.workHours.day.Day(r.Context(), ask.q)
 	switch {
+	case err == nil && d.Zone == nil:
+		// Times are the business's zone only (Kabul 12): a day without it is drawn in no zone, never in UTC. The line
+		// names no person and no time.
+		a.log.Error("panel: the work day came without the business's zone")
+		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
 	case err == nil:
 		return d, true
 	case a.workHours.unknownPerson != nil && errors.Is(err, a.workHours.unknownPerson),
@@ -246,10 +251,8 @@ func workDayModeWord(m workhours.DayMode) string {
 
 // workDayView is the modal's view model from the read and the three questions after it (leave, rejected leave, void).
 func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask workDayAsk, d workhours.Day) components.WorkDayView {
+	// workDayRead refuses a day without its zone, so zone is the business's.
 	zone := d.Zone
-	if zone == nil {
-		zone = time.UTC
-	}
 	q := ask.q
 	mode := workDayModeWord(q.Mode)
 	v := components.WorkDayView{
@@ -305,8 +308,8 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 		}
 	}
 	for i, r := range d.Rows {
-		row := components.WorkDayRow{In: workDaySideOf(r.In, zone, buttons, d.Locked), Out: workDaySideOf(r.Out, zone, buttons, d.Locked),
-			Undirected: workDaySideOf(r.Undirected, zone, buttons, d.Locked), Suggest: suggest[i]}
+		row := components.WorkDayRow{In: workDaySideOf(r.In, zone, buttons), Out: workDaySideOf(r.Out, zone, buttons),
+			Undirected: workDaySideOf(r.Undirected, zone, buttons), Suggest: suggest[i]}
 		v.Rows = append(v.Rows, row)
 	}
 	for _, s := range d.Shifts {
@@ -437,8 +440,10 @@ func (a *AdminAuth) workDayVoidable(ctx context.Context, id httpx.AdminIdentity,
 	})
 }
 
-// workDaySideOf is one punch as the modal draws it. A partner venue's punch draws no evidence (K-39) and no bin.
-func workDaySideOf(p *workhours.DayPunch, zone *time.Location, buttons map[uuid.UUID]void.Class, locked bool) *components.WorkDaySide {
+// workDaySideOf is one punch as the modal draws it. A partner venue's punch draws no evidence (K-39) and no bin. The bin
+// is the void's own answer and nothing else (choice 11): Voidable answers ClassWeekLocked on the record's own unit-week,
+// which is the lock the write obeys -- the modal's lock flag (the home unit's week, else the page's) is not asked here.
+func workDaySideOf(p *workhours.DayPunch, zone *time.Location, buttons map[uuid.UUID]void.Class) *components.WorkDaySide {
 	if p == nil {
 		return nil
 	}
@@ -465,13 +470,11 @@ func workDaySideOf(p *workhours.DayPunch, zone *time.Location, buttons map[uuid.
 	for _, w := range p.Warnings {
 		s.Warnings = append(s.Warnings, workDayWarning(w))
 	}
-	if !locked {
-		switch buttons[p.ID] {
-		case void.ClassVoided:
-			s.Void = true
-		case void.ClassOwnRecord:
-			s.VoidNote = voidSentenceOwn
-		}
+	switch buttons[p.ID] {
+	case void.ClassVoided:
+		s.Void = true
+	case void.ClassOwnRecord:
+		s.VoidNote = voidSentenceOwn
 	}
 	return s
 }
@@ -490,16 +493,27 @@ func workDayWarning(w parity.Warning) string {
 	return ""
 }
 
-// workDayReview is the unit mode's review panel: the day's warnings and the Q70 bit; nil when there is nothing.
+// workDayReview is the unit mode's review panel: the day's warnings and the Q70 bit; nil when there is nothing. The
+// count is the punches under review (a punch with two warnings is one punch), as the grid's ring counts them; the Q70
+// bit is a line of its own and no punch.
 func workDayReview(d workhours.Day, zone *time.Location) *components.WorkDayReview {
-	n := len(d.Warnings)
-	if d.LeaveOnPunchedDay {
-		n++
+	var flagged [][16]byte
+	for _, w := range d.Warnings {
+		if !slices.Contains(flagged, w.PunchID) {
+			flagged = append(flagged, w.PunchID)
+		}
 	}
-	if n == 0 {
+	if len(flagged) == 0 && !d.LeaveOnPunchedDay {
 		return nil
 	}
-	out := &components.WorkDayReview{Count: strconv.Itoa(n) + " to review"}
+	out := &components.WorkDayReview{Count: "To review"}
+	switch n := len(flagged); n {
+	case 0:
+	case 1:
+		out.Count = "1 punch to review"
+	default:
+		out.Count = strconv.Itoa(n) + " punches to review"
+	}
 	for _, w := range d.Warnings {
 		out.Items = append(out.Items, w.At.In(zone).Format("15:04")+" — "+workDayWarning(w))
 	}
@@ -560,6 +574,13 @@ func (a *AdminAuth) workDayVoid(w http.ResponseWriter, r *http.Request) {
 		a.workDayAnswer(w, r, http.StatusBadRequest, ask, d, nil, voidSentenceUnreadable, false)
 		return
 	}
+	if id, err := uuid.Parse(r.PostForm.Get("id")); err == nil && !workDayLists(d, id) {
+		// A record the modal does not list is a record this door does not know: the door's one 404, before the
+		// reason is looked at and before the void is asked (the disclosure order). An id that is not one is the
+		// boundary's 400 below.
+		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		return
+	}
 	req, err := void.Parse(r.PostForm["id"], r.PostForm.Get("reason"))
 	if err == nil && req.Reason == "" {
 		err = void.ErrInvalid
@@ -590,12 +611,29 @@ func (a *AdminAuth) workDayVoid(w http.ResponseWriter, r *http.Request) {
 	a.workDayAnswer(w, r, http.StatusOK, ask, d, &components.DayCutoffOutcome{Tone: components.ToneOK, Heading: "Done", Text: workDayVoided}, "", true)
 }
 
+// workDayLists reports whether id is one of the day's listed own-venue punches -- the rows the modal could draw a bin
+// on. A partner venue's punch is listed for head office but is never voidable, so it is not one.
+func workDayLists(d workhours.Day, id uuid.UUID) bool {
+	for _, r := range d.Rows {
+		for _, p := range []*workhours.DayPunch{r.In, r.Out, r.Undirected} {
+			if p != nil && !p.Partner && p.ID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // workDayReread reads the day again after a write; a failure keeps the read from before the write (the write's answer
 // is still said) and is logged.
 func (a *AdminAuth) workDayReread(r *http.Request, ask workDayAsk) (workhours.Day, bool) {
 	d, err := a.workHours.day.Day(r.Context(), ask.q)
 	if err != nil {
 		a.log.Warn("panel: could not read the work day again after a write", "err", err)
+		return workhours.Day{}, false
+	}
+	if d.Zone == nil {
+		a.log.Error("panel: the work day came without the business's zone")
 		return workhours.Day{}, false
 	}
 	return d, true
@@ -668,13 +706,23 @@ func (a *AdminAuth) workDayStart(w http.ResponseWriter, r *http.Request,
 		status, word = http.StatusForbidden, "own-card"
 	case errors.Is(err, tenant.ErrDayCutoff):
 		status, word = http.StatusBadRequest, "bad-time"
-	case errors.Is(err, tenant.ErrWeekLocked):
-		a.workDayAnswer(w, r, http.StatusConflict, ask, d, nil, workDayLockedHeadOffice, false)
-		return
 	case errors.Is(err, tenant.ErrUnknownEmployee):
 		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
 		return
 	default:
+		// The week lock's refusals (a locked unit-week in the change's reach -- "from this day onwards" can meet a
+		// later week from an open one --, a locker holding the key, a unit that moved under the write) are answers:
+		// the lock's own sentence, which names the locked week, and the next step for head office (the press is
+		// head office's alone).
+		if status, class, sentence, ok := weekLockAnswer(err); ok {
+			a.log.Warn("panel work day start refused: the week lock", "class", class, "status", status)
+			problem := sentence + " Nothing was changed."
+			if class == "week_locked" {
+				problem += " " + weekHintHeadOffice
+			}
+			a.workDayAnswer(w, r, status, ask, d, nil, problem, false)
+			return
+		}
 		a.log.Error("panel: could not save the work day's start", "err", err)
 		a.workDayAnswer(w, r, http.StatusInternalServerError, ask, d, nil, "The day's start could not be saved. Nothing was changed; try again.", false)
 		return

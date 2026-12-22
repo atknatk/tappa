@@ -221,8 +221,9 @@ func TestWindow_IsTheResolversTwoCutoffs(t *testing.T) {
 }
 
 // TestSuggestions_AreMeasuredFromTheWorkDaysStart: a check-out at 17:05 with no check-in and a 09:00-17:00 slice give a
-// suggestion at 09:00 at the check-out's venue; a night slice that crosses midnight is measured on the same line; a
-// partner venue's check-out takes the modal's scope venue, and with none it is no suggestion.
+// suggestion at 09:00 at the check-out's venue; a night slice that crosses midnight is measured on the same line, and so
+// is one across the autumn DST switch; a check-out with no venue falls back to the scope venue only when it is the
+// business's own. A pair with its check-in is no orphan.
 func TestSuggestions_AreMeasuredFromTheWorkDaysStart(t *testing.T) {
 	start := time.Date(2026, 11, 9, 5, 0, 0, 0, ewZone)
 	slice := func(from, until time.Time) workhours.DayShift { return workhours.DayShift{From: from, Until: until} }
@@ -232,7 +233,7 @@ func TestSuggestions_AreMeasuredFromTheWorkDaysStart(t *testing.T) {
 	day := workhours.Day{Start: start, Window: true,
 		Rows:   []workhours.DayRow{out(time.Date(2026, 11, 9, 17, 5, 0, 0, ewZone), ewB, false)},
 		Shifts: []workhours.DayShift{slice(time.Date(2026, 11, 9, 9, 0, 0, 0, ewZone), time.Date(2026, 11, 9, 17, 0, 0, 0, ewZone))}}
-	got := suggestions(day, ewA)
+	got := suggestions(day, ewA, ewNames)
 	if len(got) != 1 || got[0].Row != 0 || got[0].VenueID != ewB || !got[0].At.Equal(time.Date(2026, 11, 9, 9, 0, 0, 0, ewZone)) {
 		t.Errorf("suggestions %+v, want 09:00 at B for row 0", got)
 	}
@@ -240,21 +241,115 @@ func TestSuggestions_AreMeasuredFromTheWorkDaysStart(t *testing.T) {
 	night := workhours.Day{Start: start, Window: true,
 		Rows:   []workhours.DayRow{out(time.Date(2026, 11, 10, 2, 30, 0, 0, ewZone), ewA, false)},
 		Shifts: []workhours.DayShift{slice(time.Date(2026, 11, 9, 18, 0, 0, 0, ewZone), time.Date(2026, 11, 10, 2, 0, 0, 0, ewZone))}}
-	if got := suggestions(night, ewA); len(got) != 1 || !got[0].At.Equal(time.Date(2026, 11, 9, 18, 0, 0, 0, ewZone)) {
+	if got := suggestions(night, ewA, ewNames); len(got) != 1 || !got[0].At.Equal(time.Date(2026, 11, 9, 18, 0, 0, 0, ewZone)) {
 		t.Errorf("night suggestions %+v, want 18:00", got)
 	}
 
-	peer := day
-	peer.Rows = []workhours.DayRow{out(time.Date(2026, 11, 9, 17, 5, 0, 0, ewZone), ewC, true)}
-	if got := suggestions(peer, ewA); len(got) != 1 || got[0].VenueID != ewA {
-		t.Errorf("a partner check-out's suggestion %+v, want the scope venue A", got)
+	// N4: the autumn switch (Malta, 25 Oct 2026, 03:00 CEST -> 02:00 CET). H(D) is 05:00 CEST on the 24th; the slice is
+	// 22:00 -> 04:00 by the wall (planned instants through wallAt), the check-out 03:30 CET -- 1410 elapsed minutes
+	// after H(D), the wall clock's 22h30 being an hour short. The suggestion is the slice's start, 22:00 CEST.
+	dst := workweek.DateIn(time.Date(2026, 10, 24, 12, 0, 0, 0, ewZone), ewZone)
+	dstNight := workhours.Day{Start: time.Date(2026, 10, 24, 5, 0, 0, 0, ewZone), Window: true,
+		Rows:   []workhours.DayRow{out(time.Date(2026, 10, 25, 3, 30, 0, 0, ewZone), ewA, false)},
+		Shifts: []workhours.DayShift{slice(wallAt(dst, 22*60, ewZone), wallAt(dst.AddDays(1), 4*60, ewZone))}}
+	if m := workhours.MinutesFrom(dstNight.Start, dstNight.Rows[0].Out.At); m != 1410 {
+		t.Fatalf("PREMISE: the check-out is %d minutes after H(D), want 1410 (elapsed, across the switch)", m)
 	}
-	if got := suggestions(peer, uuid.Nil); len(got) != 0 {
-		t.Errorf("a partner check-out with no scope venue suggested %+v", got)
+	if got := suggestions(dstNight, ewA, ewNames); len(got) != 1 || !got[0].At.Equal(time.Date(2026, 10, 24, 22, 0, 0, 0, ewZone)) {
+		t.Errorf("DST night suggestions %+v, want 22:00 CEST on the 24th", got)
+	}
+
+	noVenue := day
+	noVenue.Rows = []workhours.DayRow{out(time.Date(2026, 11, 9, 17, 5, 0, 0, ewZone), uuid.Nil, false)}
+	if got := suggestions(noVenue, ewA, ewNames); len(got) != 1 || got[0].VenueID != ewA {
+		t.Errorf("a check-out with no venue: %+v, want the own scope venue A", got)
 	}
 	both := day
 	both.Rows = []workhours.DayRow{{In: &workhours.DayPunch{At: start}, Out: day.Rows[0].Out}}
-	if got := suggestions(both, ewA); len(got) != 0 {
+	if got := suggestions(both, ewA, ewNames); len(got) != 0 {
 		t.Errorf("a pair with its check-in suggested %+v", got)
+	}
+}
+
+// TestSuggestions_NeverAtAPartnerVenue (B2, SC-04, K-39): a partner venue's check-out gets no suggested check-in --
+// not at its own venue and not at the modal's scope venue; elsewhere mode scoped to a single partner venue has no
+// scope venue, so the fallback cannot land there; and a check-out with no venue never falls back to a venue that is
+// not the business's own. Each of the three gave a suggestion before the fix.
+func TestSuggestions_NeverAtAPartnerVenue(t *testing.T) {
+	partner := uuid.MustParse("0d000000-0000-4000-8000-0000000000d1")
+	start := time.Date(2026, 11, 9, 5, 0, 0, 0, ewZone)
+	shift := []workhours.DayShift{{From: time.Date(2026, 11, 9, 9, 0, 0, 0, ewZone), Until: time.Date(2026, 11, 9, 17, 0, 0, 0, ewZone)}}
+	at := time.Date(2026, 11, 9, 17, 5, 0, 0, ewZone)
+
+	peerOut := workhours.Day{Start: start, Window: true, Shifts: shift,
+		Rows: []workhours.DayRow{{Out: &workhours.DayPunch{At: at, VenueID: partner, Partner: true, Direction: parity.Out}}}}
+	if got := suggestions(peerOut, ewA, ewNames); len(got) != 0 {
+		t.Errorf("a partner check-out with the own scope venue A suggested %+v, want none", got)
+	}
+
+	peer := func(hh int, dir string) store.ListCountablePunchesRow {
+		r := ewPunch(ewPerson, partner, hh, 0, dir)
+		r.LocationID, r.SiteLocationID = nil, &partner
+		return r
+	}
+	q, wr := dayWorld(permission.ViewAll(), map[uuid.UUID]string{partner: "Partner Kitchen"},
+		ewPunch(ewPerson, ewA, 7, 0, "in"), ewPunch(ewPerson, ewA, 8, 0, "out"), peer(17, "out"))
+	q.Mode = workhours.DayElsewhere
+	listed, _, err := (&Service{}).dayPunches(q, wr, true, ewUnit, true, wr.read.cutoff[ewPerson])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed.scopedTo != "Partner Kitchen" || listed.scopeVenue != uuid.Nil {
+		t.Errorf("elsewhere scoped to the partner: scoped to %q, scope venue %v; want the partner's name and no scope venue", listed.scopedTo, listed.scopeVenue)
+	}
+	d := workhours.Day{Start: start, Window: true, Shifts: shift, Rows: []workhours.DayRow{{Out: &listed.punches[0]}}}
+	if got := suggestions(d, listed.scopeVenue, wr.venueName); len(got) != 0 {
+		t.Errorf("the partner-scoped elsewhere list suggested %+v, want none", got)
+	}
+
+	noVenue := workhours.Day{Start: start, Window: true, Shifts: shift,
+		Rows: []workhours.DayRow{{Out: &workhours.DayPunch{At: at, Direction: parity.Out}}}}
+	if got := suggestions(noVenue, partner, ewNames); len(got) != 0 {
+		t.Errorf("a check-out with no venue fell back to the partner venue: %+v", got)
+	}
+}
+
+// TestDayPunches_TheListIsTheWindowsTwoCutoffs (N4, Kabul 2 on the list): H(D) is 05:00 and H(D+1) 03:00, so the
+// Monday's list is the 06:00 check-in and the Tuesday 02:30 check-out; the Monday's 04:30 is Sunday's work day and the
+// Tuesday's 03:30 Tuesday's -- a list bucketed by D's cutoff a day later would hold it.
+func TestDayPunches_TheListIsTheWindowsTwoCutoffs(t *testing.T) {
+	tuesday := func(r store.ListCountablePunchesRow, hh, mm int) store.ListCountablePunchesRow {
+		r.OccurredAt = time.Date(2026, 11, 10, hh, mm, 0, 0, ewZone)
+		return r
+	}
+	rows := []store.ListCountablePunchesRow{
+		ewPunch(ewPerson, ewA, 4, 30, "out"), ewPunch(ewPerson, ewA, 6, 0, "in"),
+		tuesday(ewPunch(ewPerson, ewA, 0, 0, "out"), 2, 30), tuesday(ewPunch(ewPerson, ewA, 0, 0, "in"), 3, 30),
+	}
+	q, wr := dayWorld(permission.ViewAll(), nil, rows...)
+	next := ewMonday.AddDays(1)
+	cut := func(d workweek.Date) (time.Duration, bool) {
+		if d == next {
+			return 3 * time.Hour, true
+		}
+		return 5 * time.Hour, true
+	}
+	wr.read.cutoff[ewPerson] = cut
+	q.Mode = workhours.DayUnit
+	got, _, err := (&Service{}).dayPunches(q, wr, true, ewUnit, true, cut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Time{time.Date(2026, 11, 9, 6, 0, 0, 0, ewZone), time.Date(2026, 11, 10, 2, 30, 0, 0, ewZone)}
+	if len(got.punches) != len(want) {
+		t.Fatalf("listed %d punches, want %d", len(got.punches), len(want))
+	}
+	for i, p := range got.punches {
+		if !p.At.Equal(want[i]) {
+			t.Errorf("punch %d at %v, want %v", i, p.At, want[i])
+		}
+	}
+	if _, end, _, ok := window(ewMonday, ewZone, cut); !ok || !end.Equal(time.Date(2026, 11, 10, 3, 0, 0, 0, ewZone)) {
+		t.Errorf("PREMISE: the window ends at %v, want Tuesday 03:00", end)
 	}
 }

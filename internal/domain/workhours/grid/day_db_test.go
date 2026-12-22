@@ -2,6 +2,8 @@ package grid_test
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,5 +119,171 @@ func TestDayDB_ABranchInALockedWeekReadsItsLiveElsewhere(t *testing.T) {
 	}
 	if len(branch.Hidden) != 1 || branch.Hidden[0].Minutes != 240 || len(branch.Rows) != 0 {
 		t.Errorf("the branch's elsewhere read %+v rows, %+v sentences; want B's sentence with 240 and no rows", branch.Rows, branch.Hidden)
+	}
+}
+
+// planAt writes, as the owner with the triggers set aside (the world's week is past its plan lock), one live slice of
+// the person at venue on the week's day i and, when label is not "", a planned label of that code at the same venue
+// on the same day -- both under one replace entry, as the plan's writes leave them.
+func (w *gridWorld) planAt(person, venue uuid.UUID, i int, start, end, label string) {
+	w.t.Helper()
+	d := w.week.Monday().AddDays(i).String()
+	tx, err := w.owner.Begin(w.ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	if _, err := tx.Exec(w.ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+		w.t.Fatal(err)
+	}
+	var parent, shift uuid.UUID
+	if err := tx.QueryRow(w.ctx, `INSERT INTO shift_log (tenant_id, kind, location_id, department_id, created_by)
+	                              VALUES ($1, 'replace_days', $2, NULL, $3) RETURNING id`, w.tenant, venue, w.head).Scan(&parent); err != nil {
+		w.t.Fatalf("a plan entry: %v", err)
+	}
+	if err := tx.QueryRow(w.ctx, `INSERT INTO planned_shifts (tenant_id, employee_id, location_id, department_id, work_date, start_time, end_time, created_by)
+	                              VALUES ($1, $2, $3, NULL, $4::date, $5::time, $6::time, $7) RETURNING id`,
+		w.tenant, person, venue, d, start, end, w.head).Scan(&shift); err != nil {
+		w.t.Fatalf("a planned slice: %v", err)
+	}
+	if _, err := tx.Exec(w.ctx, `INSERT INTO shift_log (tenant_id, parent_id, kind, location_id, department_id, shift_id, created_by)
+	                             VALUES ($1, $2, 'created', $3, NULL, $4, $5)`, w.tenant, parent, venue, shift, w.head); err != nil {
+		w.t.Fatalf("a created entry: %v", err)
+	}
+	if label != "" {
+		if _, err := tx.Exec(w.ctx, `INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, location_id, plan_entry_id, created_by)
+		                             VALUES ($1, $2, $3, $4::date, $4::date, 'planned', 'shift_plan', $5, $6, $7)`,
+			w.tenant, person, label, d, venue, parent, w.head); err != nil {
+			w.t.Fatalf("a planned label: %v", err)
+		}
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// rejectedLeave writes a work-hours leave record of the person on the week's day i, rejected with reason.
+func (w *gridWorld) rejectedLeave(person uuid.UUID, i int, code, reason string) {
+	w.t.Helper()
+	d := w.week.Monday().AddDays(i).String()
+	tx, err := w.owner.Begin(w.ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	if _, err := tx.Exec(w.ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+		w.t.Fatal(err)
+	}
+	var record uuid.UUID
+	if err := tx.QueryRow(w.ctx, `INSERT INTO leave_records (tenant_id, employee_id, type_code, start_date, end_date, born_status, origin, created_by)
+	                              VALUES ($1, $2, $3, $4::date, $4::date, 'pending', 'work_hours', $5) RETURNING id`,
+		w.tenant, person, code, d, w.head).Scan(&record); err != nil {
+		w.t.Fatalf("a leave record: %v", err)
+	}
+	if _, err := tx.Exec(w.ctx, `INSERT INTO leave_steps (tenant_id, record_id, step, reason, created_by) VALUES ($1, $2, 'rejected', $3, $4)`,
+		w.tenant, record, reason, w.head); err != nil {
+		w.t.Fatalf("its rejection: %v", err)
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// partnerPunch writes the person's check-out on the week's day i at hh:00 at a partner business's venue (a holding
+// peer's row: no location_id, the site columns set), as the owner with the triggers set aside -- the projection and the
+// holding's gate are not this test's. It returns the partner venue's id.
+func (w *gridWorld) partnerPunch(person uuid.UUID, i, hh int) uuid.UUID {
+	w.t.Helper()
+	peerTenant, peerVenue := uuid.New(), uuid.New()
+	w.exec(`INSERT INTO tenants (id, name, vat_number, business_type, structure, timezone) VALUES ($1, 'm17-35 partner', $2, 'restaurant', 'multi', 'Europe/Malta')`,
+		peerTenant, "VAT-M1735-"+peerTenant.String())
+	w.exec(`INSERT INTO locations (id, tenant_id, name) VALUES ($1, $2, 'M1735-PARTNER-KITCHEN')`, peerVenue, peerTenant)
+	d := w.week.Monday().AddDays(i)
+	at := time.Date(d.Year, time.Month(d.Month), d.Day, hh, 0, 0, 0, w.zone)
+	tx, err := w.owner.Begin(w.ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(w.ctx) }()
+	if _, err := tx.Exec(w.ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := tx.Exec(w.ctx, `INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, site_tenant_id, site_location_id, site_tag_uid)
+	                             VALUES ($1, $2, $3, 'ok', 'qr', 'out', $4, $5, 'M1735PARTNER01')`, w.tenant, person, at, peerTenant, peerVenue); err != nil {
+		w.t.Fatalf("a partner punch: %v", err)
+	}
+	if err := tx.Commit(w.ctx); err != nil {
+		w.t.Fatal(err)
+	}
+	return peerVenue
+}
+
+// TestDayDB_ABranchSeesAnOtherUnitsSliceAndNothingElseOfIt (B3, choice 8, Q99 (b), K-39): the A branch reader opens a
+// visitor (homed at B, out of its scope) on a day the person has a 10:00-14:00 slice at B, a planned Day Off label at
+// B, a rejected leave record with a reason and a partner venue's check-out. The modal's planned day is exactly the B
+// slice, by its times and unit; the label's type, the reason and the partner (its name and its id) are in no field of
+// the answer. Head office's read of the same day is the control: it lists the partner's punch.
+func TestDayDB_ABranchSeesAnOtherUnitsSliceAndNothingElseOfIt(t *testing.T) {
+	w, _, _ := newGridWorld(t)
+	svc := w.labelled()
+	p := w.person(w.b)
+	w.tap(p, w.a, 2, 7, "in")
+	w.tap(p, w.a, 2, 9, "out")
+	w.planAt(p, w.b, 2, "10:00", "14:00", "day_off")
+	const reason = "M1735-REJECTED-REASON"
+	w.rejectedLeave(p, 2, "annual", reason)
+	peer := w.partnerPunch(p, 2, 18)
+
+	d, err := svc.Day(w.ctx, w.dayQuery(p, 2, workhours.DayUnit, permission.ViewOf(w.a)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Shifts) != 1 || d.Shifts[0].Start != 600 || d.Shifts[0].End != 840 || d.Shifts[0].Unit != "m17-34 B" {
+		t.Errorf("the branch's planned day %+v, want exactly the B slice 10:00-14:00 at m17-34 B", d.Shifts)
+	}
+	all := fmt.Sprintf("%+v", d)
+	for _, leak := range []string{"day_off", "Day Off", reason, "M1735-PARTNER-KITCHEN", peer.String()} {
+		if strings.Contains(all, leak) {
+			t.Errorf("the branch's answer carries %q", leak)
+		}
+	}
+	for _, r := range d.Rows {
+		for _, s := range []*workhours.DayPunch{r.In, r.Out, r.Undirected} {
+			if s != nil && (s.Partner || s.VenueID == peer || s.VenueName == "M1735-PARTNER-KITCHEN") {
+				t.Errorf("the branch's list holds the partner's punch %+v", s)
+			}
+		}
+	}
+
+	head, err := svc.Day(w.ctx, w.dayQuery(p, 2, workhours.DayUnit, permission.ViewAll()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(head.Shifts) != 1 {
+		t.Errorf("CONTROL: head office's planned day %+v, want the B slice", head.Shifts)
+	}
+}
+
+// TestDayDB_AnOutOfScopeVisitorOpensWithTheUnitsPunchesAlone (N5, Kabul 1's second half): a visitor homed at B -- its
+// profile out of the A branch's scope -- with a pair at A and a pair at B on the day is one of A's week row set, so the
+// branch opens it: the list is A's pair alone, the footer A's 120 minutes, and no sentence names B (unit mode lists
+// the unit's punches only).
+func TestDayDB_AnOutOfScopeVisitorOpensWithTheUnitsPunchesAlone(t *testing.T) {
+	w, svc, _ := newGridWorld(t)
+	v := w.person(w.b)
+	w.tap(v, w.a, 2, 9, "in")
+	w.tap(v, w.a, 2, 11, "out")
+	w.tap(v, w.b, 2, 13, "in")
+	w.tap(v, w.b, 2, 17, "out")
+	d, err := svc.Day(w.ctx, w.dayQuery(v, 2, workhours.DayUnit, permission.ViewOf(w.a)))
+	if err != nil {
+		t.Fatalf("the branch opening its visitor: %v, want the day", err)
+	}
+	if !d.Row.Visitor {
+		t.Errorf("PREMISE: the person is A's visitor (%+v)", d.Row)
+	}
+	if d.Worked != 120 || len(d.Rows) != 1 || d.Rows[0].In == nil || d.Rows[0].In.VenueID != w.a || d.Rows[0].Out == nil ||
+		d.Rows[0].Out.VenueID != w.a || len(d.Hidden) != 0 {
+		t.Errorf("the visitor's day: worked %d, rows %+v, sentences %+v; want A's 09:00-11:00 pair alone", d.Worked, d.Rows, d.Hidden)
 	}
 }

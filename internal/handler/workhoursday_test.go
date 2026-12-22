@@ -352,7 +352,7 @@ func TestWorkDay_TheModalDrawsTheDay(t *testing.T) {
 	body := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
 	for _, want := range []string{
 		"Maria Borg", "Cook", "Work day: 05:00 → 05:00 next day", `value="05:00"`, "Only this day", "From this day onwards",
-		"2 to review", "Only this unit's punches are listed.", "Recorded as a check-in, but it pairs as a check-out.",
+		"2 punches to review", "The hours never change on their own", "Only this unit's punches are listed.", "Recorded as a check-in, but it pairs as a check-out.",
 		"The employee chose this direction.", "Missing check in", "wh-day-side--pending", ">NFC<", ">QR<", "Partner Kitchen",
 		"09:00 → 17:00 · Sliema", `data-work-day-worked`, "8h 0m", "Suggested check-in: 11:00, from the planned shift.",
 		`role="status" data-work-day-suggest`, "+ Add manual", "wh-day-side--rejected",
@@ -390,14 +390,25 @@ func TestWorkDay_ElsewhereModeHasTheBandAndNoReview(t *testing.T) {
 	}
 }
 
+// weekLockedVoidable is the void's answer in a locked unit-week: ClassWeekLocked for every id.
+func weekLockedVoidable(ids []uuid.UUID) ([]void.Row, error) {
+	rows := make([]void.Row, len(ids))
+	for i, id := range ids {
+		rows[i] = void.Row{ID: id, Class: void.ClassWeekLocked}
+	}
+	return rows, nil
+}
+
 // TestWorkDay_TheLockClosesTheWrites (Kabul 3, 5, 10, 13): a locked day draws its sentence (head office's names where to
-// unlock), no bin even where the void would say yes, no suggestion and no "+ Add manual", the day start's presses
-// closed; leave is asked with the lock. A branch reader gets the shorter sentence and a read-only pill.
+// unlock), no bin -- the void answers ClassWeekLocked on the records' own unit-week --, no suggestion and no
+// "+ Add manual", the day start's presses closed; leave is asked with the lock. A branch reader gets the shorter
+// sentence and a read-only pill.
 func TestWorkDay_TheLockClosesTheWrites(t *testing.T) {
 	d := wdDay()
 	d.Locked = true
 	d.Suggestions = []workhours.DaySuggestion{{Row: 1, At: time.Date(2026, 6, 17, 11, 0, 0, 0, wdZone), VenueID: gridVenue}}
 	head := newWDWorld(t, "owner", ownerScope(), false, d)
+	head.void.answer = weekLockedVoidable
 	body := head.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
 	if !strings.Contains(body, workDayLockedHeadOffice) {
 		t.Error("head office's lock sentence is missing")
@@ -415,12 +426,43 @@ func TestWorkDay_TheLockClosesTheWrites(t *testing.T) {
 	}
 
 	branch := newWDWorld(t, "manager", branchScope(gridVenue), false, d)
+	branch.void.answer = weekLockedVoidable
 	body = branch.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
 	if !strings.Contains(body, workDayLockedBranch) || strings.Contains(body, workDayLockedHeadOffice) {
 		t.Error("the branch's lock sentence is not its own")
 	}
 	if strings.Contains(body, "Only this day") || !strings.Contains(body, `class="wh-day-pill"`) {
 		t.Error("the branch was drawn the day start's editor, not its pill")
+	}
+}
+
+// TestWorkDay_TheBinIsTheVoidsClassAlone (LOW-1, choice 11): the modal's lock flag is not a second gate on the bin --
+// the void's class is. A record whose own unit-week is locked draws no bin in a modal whose flag is open (a visitor's
+// home week, the page's lock), and the flag alone removes no bin the void would draw.
+func TestWorkDay_TheBinIsTheVoidsClassAlone(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		locked bool
+		answer func([]uuid.UUID) ([]void.Row, error)
+		bin    bool
+	}{
+		{"open flag, the record's week locked", false, weekLockedVoidable, false},
+		{"open flag, voidable", false, everyVoidable, true},
+		{"locked flag, the record's week locked", true, weekLockedVoidable, false},
+		// The flag is not asked: were the void to answer yes, the bin is drawn (the write would void). A second copy of
+		// the lock on the flag fails here.
+		{"locked flag, voidable", true, everyVoidable, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := wdDay()
+			d.Locked = tt.locked
+			w := newWDWorld(t, "owner", ownerScope(), false, d)
+			w.void.answer = tt.answer
+			body := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
+			if got := strings.Contains(body, `name="id" value="`+wdPunchIn.String()+`"`); got != tt.bin {
+				t.Errorf("bin drawn %v, want %v", got, tt.bin)
+			}
+		})
 	}
 }
 
@@ -546,10 +588,30 @@ func TestWorkDay_TheDayStartIsHeadOfficesAndSaysItsOutcome(t *testing.T) {
 	if res.Code != http.StatusForbidden || !strings.Contains(res.Body.String(), "their business day is the owner&#39;s to change") {
 		t.Errorf("the linked manager's own row: %d", res.Code)
 	}
-	w.days.datedErr = fmt.Errorf("x: %w", tenant.ErrWeekLocked)
-	res = w.hx(http.MethodPost, workDayStartOnwardHref, form, nil)
-	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), `data-work-day-problem>`+workDayLockedHeadOffice) {
-		t.Errorf("a locked range: %d, want 409 with the lock's sentence", res.Code)
+	// B1: "from this day onwards" from an open week meets a later locked one -- the refusal names THAT week (the
+	// lock's own sentence, weekLockedSentence), and the lock's two sibling refusals are answers with their sentences.
+	later := tenant.UnitWeek{Unit: tenant.Unit{LocationID: gridVenue}, Week: workweek.WeekOf(wdWednesday.AddDays(7))}
+	for _, tt := range []struct {
+		name   string
+		err    error
+		status int
+		want   string
+	}{
+		{"a later locked week", fmt.Errorf("x: %w", tenant.Locked(later)), http.StatusConflict,
+			"Week of 22 Jun is locked. Nothing was changed. " + weekHintHeadOffice},
+		{"a locker holds the key", fmt.Errorf("x: %w", tenant.ErrUnitBusy), http.StatusServiceUnavailable,
+			weekSentenceBusy + " Nothing was changed."},
+		{"the unit moved under the write", fmt.Errorf("x: %w", tenant.ErrUnitChanged), http.StatusConflict,
+			weekSentenceChanged + " Nothing was changed."},
+	} {
+		w.days.datedErr = tt.err
+		res = w.hx(http.MethodPost, workDayStartOnwardHref, form, nil)
+		if res.Code != tt.status || !strings.Contains(res.Body.String(), `data-work-day-problem>`+html.EscapeString(tt.want)) {
+			t.Errorf("%s: %d, want %d with %q", tt.name, res.Code, tt.status, tt.want)
+		}
+		if strings.Contains(res.Body.String(), "data-work-day-problem>"+html.EscapeString(workDayLockedHeadOffice)) {
+			t.Errorf("%s: drawn with the modal's generic lock sentence", tt.name)
+		}
 	}
 
 	branch := newWDWorld(t, "manager", branchScope(gridVenue), false, wdDay())
@@ -597,5 +659,81 @@ func TestWorkDay_TheLogCarriesNoReason(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "panel void refused") {
 		t.Error("CONTROL: the refusal was not logged at all")
+	}
+}
+
+// TestWorkDay_AVoidOfARecordTheModalDoesNotListIsTheDoorsOne404 (N3): the bin's press names a record the day does not
+// list -- another person's, another day's, or the partner venue's row (listed for head office, never voidable) -- and
+// the answer is the door's 404 bytes, before the reason is read and before the void is asked.
+func TestWorkDay_AVoidOfARecordTheModalDoesNotListIsTheDoorsOne404(t *testing.T) {
+	w := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+	door := w.hx(http.MethodGet, wdURL(uuid.New(), whPersonA, "unit"), nil, nil)
+	if door.Code != http.StatusNotFound {
+		t.Fatalf("PREMISE: the door's 404: %d", door.Code)
+	}
+	for name, id := range map[string]uuid.UUID{"a record not listed": uuid.New(), "the partner's row": wdPunchPeer} {
+		form := wdQuery(gridVenue, whPersonA, "unit")
+		form.Set("id", id.String())
+		form.Set("reason", "")
+		res := w.hx(http.MethodPost, workDayVoidHref, form, nil)
+		if res.Code != http.StatusNotFound || res.Body.String() != door.Body.String() {
+			t.Errorf("%s: %d, a body different from the door's", name, res.Code)
+		}
+	}
+	if w.voids.n() != 0 {
+		t.Error("a record the modal does not list reached the void")
+	}
+}
+
+// TestWorkDay_ADayWithoutItsZoneIsAnError (N6, Kabul 12): the reader's answer without the business's zone is a 500,
+// never a modal in UTC; the log line names no person and no time.
+func TestWorkDay_ADayWithoutItsZoneIsAnError(t *testing.T) {
+	var logs bytes.Buffer
+	d := wdDay()
+	d.Zone = nil
+	w := newWDWorldLogged(t, "owner", ownerScope(), false, d, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	res := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil)
+	if res.Code != http.StatusInternalServerError || strings.Contains(res.Body.String(), "Maria Borg") {
+		t.Errorf("a day without its zone: %d, want 500 with no modal", res.Code)
+	}
+	if w.leave.asked != 0 || len(w.void.asked) != 0 {
+		t.Error("a day without its zone went on to leave or the void")
+	}
+	if !strings.Contains(logs.String(), "without the business's zone") {
+		t.Error("CONTROL: the failure was not logged")
+	}
+	for _, leak := range []string{"Maria Borg", whPersonA.String(), "09:00", "07:00"} {
+		if strings.Contains(logs.String(), leak) {
+			t.Errorf("the log carries %q", leak)
+		}
+	}
+}
+
+// TestWorkDay_ABranchIsDrawnTheOtherUnitsSliceAlone (B3's handler half, choice 8, Q99 (b), K-39): the reader's branch
+// answer (TestDayDB_ABranchSeesAnOtherUnitsSliceAndNothingElseOfIt) is drawn as it is -- the other unit's slice by its
+// times and unit -- and leave's answers for an out-of-view day (no live record in view, a rejected record whose reason
+// is not shown) draw no label word and no reason; the partner's name appears nowhere. Head office's read of the same
+// day is the control: its list names the partner.
+func TestWorkDay_ABranchIsDrawnTheOtherUnitsSliceAlone(t *testing.T) {
+	const reason = "M1735-REJECTED-REASON"
+	branchDay := wdDay()
+	branchDay.Rows = branchDay.Rows[:1] // the reader drops the partner punch for a branch view
+	branchDay.Shifts = []workhours.DayShift{{Start: 600, End: 840, Unit: "Mosta"}}
+	w := newWDWorld(t, "manager", branchScope(gridVenue), false, branchDay)
+	w.leave.quick = leave.QuickLeave{DayTypes: leave.DayTypes{Markable: false}}
+	w.leave.rejected = []leave.Rejected{{ID: uuid.New(), Code: leaverules.DayOff, From: wdWednesday, Through: wdWednesday, Reason: reason, ReasonShown: false}}
+	body := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
+	if !strings.Contains(body, "10:00 → 14:00 · Mosta") {
+		t.Error("the other unit's slice is not drawn")
+	}
+	for _, leak := range []string{reason, "Planned: Day Off", "data-leave-active", "Day marked", "Partner Kitchen"} {
+		if strings.Contains(body, leak) {
+			t.Errorf("the branch's modal carries %q", leak)
+		}
+	}
+
+	head := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+	if !strings.Contains(head.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String(), "Partner Kitchen") {
+		t.Error("CONTROL: head office's modal does not list the partner punch")
 	}
 }

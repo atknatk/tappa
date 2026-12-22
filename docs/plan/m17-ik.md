@@ -8303,6 +8303,14 @@ vardiyaları, gün başlangıcını ve iptali tek diyalogda; manuel kayıt diyal
 - **Gerekçe okuyucusu** `leave.RejectedLeave(ctx, actor, employeeID, range) ([]Rejected, error)` (`view.go`; sorgu
   `ListPersonRejectedLeave`, canlılık istisnası `leaveRecordReaders`'ta adlı): görünüm dışı kayıt yok; gerekçe yalnız doğuşun ya
   da `submitted` adımının yazarına ve merkeze/sahibe (`reasonShown`).
+- **DEVİR — başka birimin günlük etiketi (seçim 8'in *"Day marked at {unit}"* satırı; UI turunun incelemesi N1, 2026-12-22):**
+  bu soruyu `view.go`'nun tek tanımıyla cevaplayan **dışa açık** bir okuyucu yok. Cevap `leave.otherLabels`'tadır (paket içi),
+  ona yalnız `EditorLeave` (`Unit` dolu) ulaşır ve modal `EditorLeave`'i çağırmaz; `QuickLeave` ise yalnız görünümdeki canlı
+  kaydın türünü verir (`DayTypes.Active`, hangi birim yazmış olursa — modal bunu zaten çizer), görünüm dışı etiket için hiçbir şey.
+  Bu yüzden modal bugün görünüm dışı etiketi **hiç çizmez** (ikinci bir tanım icat edilmedi). Kapanışı leave'in sahibinin (M17-22)
+  işidir: `otherLabels`'ın tek günlük, dışa açık bir kardeşi (ör. `OtherLabelsOn(ctx, actor, employeeID, day, unit)`) — aynı
+  `readFacts` kayıtları, aynı `inView(ActLeaveRead)` kararı, tür yalnız kayıt görünümdeyse; modal tür boşsa *"Day marked at
+  {unit}"* basar; iki şekil için bir handler testi (görünümde: tür; görünüm dışı: türsüz satır).
 
 **Kapsam.** Modal okuyucusu (domain): kişi × iş günü penceresi (iki uç), görüntü eşleştirmesi, punch başına uyarılar, planlı dilimler, Q70
 biti, birim ya da elsewhere kapsamı, kilit bayrağı; önerilen giriş fonksiyonu; reddedilen kaydın gerekçe okuyucusu (leave paketi);
