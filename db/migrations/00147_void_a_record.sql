@@ -16,8 +16,8 @@
 -- THE BELT (BEFORE INSERT, every role; the domain gates first, in the card's order -- this re-checks what a row can
 -- know). In order, each a 23514 with a CONSTRAINT name the domain maps (internal/domain/void's refusal), no id and no
 -- reason in any message:
---   void_names_its_writer        the tappa_app session's voided_by is the transaction's verified actor (tappa.admin_actor,
---                                Actor.Mark -- 00127/00132's pattern); another role (a migration, a test's owner
+--   void_names_its_writer        the tappa_app session's voided_by is the transaction's verified actor (the setting
+--                                Actor.Mark writes -- 00127/00132's pattern); another role (a migration, a test's owner
 --                                connection) is not asked
 --   void_record_unknown          the record is not this business's (the composite FK says the same; this names it)
 --   void_not_on_a_holding_record a holding peer's record (site_tenant_id set) -- the void would not reach site_punches
