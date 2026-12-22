@@ -1486,11 +1486,9 @@ func TestFactMechanisms_SayNoWhenTheFactIsAbsent(t *testing.T) {
 		{"the CSV drops the manager's entries", apiFeedViolation, reportsCSV, "manager_entered_arrivals", "arrivals"},
 		{"the holding feed admits a manual record", apiFeedViolation, migFeed, "v_event := NEW.verdict = 'ok' AND NEW.channel IN ('nfc', 'qr', 'qr_live')", "v_event := NEW.verdict = 'ok' AND NEW.channel IN ('nfc', 'qr', 'qr_live', 'manual')"},
 		{"the holding feed admits a manual approval", apiFeedViolation, migFeed, "AND v_verdict = 'flag' AND v_channel IN ('nfc', 'qr', 'qr_live')", "AND v_verdict = 'flag' AND v_channel IN ('nfc', 'qr', 'qr_live', 'manual')"},
-		// The anchor is ListWorkedShiftEvents' own: since M17-32 put the void anti-join after NOT t.practice, the old
-		// "NOT t.practice / occurred_at" pair first matches another statement, and the control edited that one.
-		{"the worked-hours read drops typed rows", apiFeedViolation, txQueries,
-			"  AND t.occurred_at <  @until_at\n  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken",
-			"  AND t.occurred_at <  @until_at\n  AND t.channel <> 'manual'\n  -- 🔴 THE SCOPE (M17-04, ADR 0052 Ç1): a branch manager reads the punches taken"},
+		// M17-32 put the void anti-join between practice and the window (choice 4); the anchor's first occurrence is
+		// ListWorkedShiftEvents' (the replace takes the first), the read the derivation inspects.
+		{"the worked-hours read drops typed rows", apiFeedViolation, txQueries, "v.transaction_id = t.id)\n  AND t.occurred_at >= @from_at", "v.transaction_id = t.id)\n  AND t.channel <> 'manual'\n  AND t.occurred_at >= @from_at"},
 		{"the ledger skips a typed row", apiFeedViolation, report, "if e.Manual {", "if e.Manual {\n\t\t\tcontinue\n\t\t}\n\t\tif e.Manual {"},
 		{"the ledger reads the channel again", apiFeedViolation, report, `Manual:       row.Channel == "manual",`, `Manual:       row.Channel == "manual" || row.Channel == "x",`},
 		{"a closed API is not refused", apiGateViolation, auth, "case k.APIEnabledAt == nil:", "case false:"},

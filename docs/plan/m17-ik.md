@@ -7885,7 +7885,7 @@ doğdu, burada biçim kesinleşir), `docs/adr/0011…`, `0032…`, `0045…`, `0
 - **Q74 eşlemesi** (Q74 cevaplandı, 2026-12-22): `openEntries` ve `checkInMissing` ayrık, toplamları açık çiftli gün sayısı; `awaitingMinutes`
   FD-12'nin tanımı (bekleyen bir manuel çıkış açık bir günü kapatırsa sayı o çiftin dakikası); `shifts` 0 dk genişletme çiftini saymıyor.
   OpenAPI ve rehber örnekleri gerçek handler'lardan basılıyor; `TestGuide_TheTwoLanguagesAreOneDocument` yeşil; sözleşme farkı sayacı
-  bilinçli güncellendi (`TestGuide_CarriesAll31ContractDifferences`'in sayısı — kart yeni sayıyı yazar).
+  bilinçli güncellendi (`TestGuide_CarriesAll32ContractDifferences`: sayı otuz bire otuz ikinci madde eklenerek yazıldı).
 - **Varlık okuyucuları değişmedi:** `floorAt`, `tapeAt`, `presence.go`, `PredictDirection` ve `decide.go:795`'in diff'i boş; fark ölçümü
   (`presenceGapAt`, ürün dosyası `presencegap.go`) seed'de koşar ve sayıyı CI logunda basar (`TestPresenceGap_MeasuredOnTheFixture`);
   M17-37 sayıyı logdan okur (üçüncü göz B6).
