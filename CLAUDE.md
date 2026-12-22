@@ -77,6 +77,25 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       koşar —, böylece askı yürüyüşüne girer; yalnız bir dağıtım seçeneğiyle bağlanan yazma `routewalk_test.go`'nun
                       `optionOnlyWrites`'ında gerekçesiyle adlanır — bugün canlı QR'ın iki yazması (M17-26). `/v1`, OAuth token
                       uçları, operatör, dokunuş ve aktivasyon yazmaları bu envanterde değildir.
+                      Work Hours (M17-34…M17-36, M17-30): `workhours.go` (grid, kilit ve açma), `workhoursday.go` (gün modalı;
+                      kipleri `unit`, `elsewhere`, `person`; `person` kipi kartın kapısıdır, kartın görünümünde, *Add* sunmaz;
+                      o kipte diyaloğun okuması ve her yazması kapıdan hemen sonra kartın tek 404'üdür —
+                      `TestWorkDay_TheAddIsTheDialogOutsideThePersonMode`, `TestWorkDayPerson_TheWritesAnswerTheCardsOne404`),
+                      `workhoursexport.go` (birim dosyası, en çok 62 gün — `MaxExportDays`), `workhoursperson.go` (kartın Work
+                      Hours tablosu, kişinin XLSX ve PDF dosyası; aralık en çok 62 gün — `MaxPersonDays`), `workdaymanual.go`
+                      (M17-30: gün modalının manuel diyaloğu, *Accept*, onayı ve reddi — `/admin/work-hours/day/manual`,
+                      `/admin/work-hours/day/decide`; iki yazma da `mountWriting`'dedir). Diyalog yalnız aktif mekânları sunar;
+                      *Accept* yalnız önerinin kendi anını yazar, sunucunun yeniden okuduğu günde o öneri yoksa 409 ve hiçbir
+                      şey yazmaz (`workDaySuggested`). Her modal yazması kişinin grid satırını ve grid'in footer'ını
+                      out-of-band yeniden çizer (yazma başına bir grid okuması); `HX-Trigger: workhours:changed`'i yalnız
+                      manuel diyaloğun ve kararın başarılı yazması taşır — iptal ve iş günü başlangıcı yazmaları taşımaz
+                      (iptal, manuel kayıt ve karar için `TestWorkDayManual_EveryModalWriteRefreshesTheFooter`; başlangıç yazmasını
+                      test sabitlemez).
+                      Kurallar domain'lerde kalır: verdict `manual.Recorder`'ın (`Preview`), kararın kapısı
+                      `review.(*Reviewer).Decidable`'ın (`Record`'un kendi yolu, INSERT'ten önce durur, hiçbir şey yazmaz;
+                      kilidi `worklock.Peek` ile anahtarsız sorar), kilit domain'lerin. Anahtarı kapalı işletmede her Work Hours
+                      rotası (kartın iki dosyası dahil) yönlendiricinin kendi 404'ünü verir; sekme ve kartın Work Hours tablosu
+                      çizilmez.
 internal/handler/operator/  platform operatörü yüzeyi (/operator, ayrı host); müşteri
                       paneli bu paketi import etmez. DB'si db.OperatorDB (ADR 0020/0021).
                       Askı ekranı (OP-15C, ADR 0025 §5) genel bakışta.
@@ -131,11 +150,27 @@ internal/domain/dayread/  tarihli iş gününün DB okuması (M17-28): tek daral
                       (`manual.(*Recorder).WorkDayInstant`, M17-30) okur. Pencereler: `Tap` (±4 gün), `Claim` (400 gün
                       geri — daha eski çapa iş günü çözmez, adlandırılmış bedel). Çözülemeyen değer *"iş günü yok"*tur,
                       uydurulmuş bir kesim değil.
-internal/domain/workhours/  bir birim × ISO haftanın satır kümesi (M17-31 seçim 4): `Rows` — birimin Pazartesi'deki ev
-                      kadrosu ∩ istihdam penceresi ∪ o birimde ham satırı olanlar (ziyaretçi); `UnitOf` punch'ın birimini
-                      verir (kişinin o Pazartesi'deki ev birimi; değilse punch'ın lokasyonunun kendi birimi). Punch'ın
-                      haftası okuma anı iş gününündür. `reject`/`ignored`/practice/iptal edilmiş satır ne üyelik ne
-                      `rows_seen` doğurur.
+internal/domain/workhours/  Work Hours sayfasının domain'i (M17-31…M17-36, M17-30; ADR 0052/0053). `rows.go` (M17-31 seçim 4): bir
+                      birim × ISO haftanın satır kümesi — `Rows`: birimin Pazartesi'deki ev kadrosu ∩ istihdam penceresi ∪ o
+                      birimde ham satırı olanlar (ziyaretçi; yalnız mekân biriminde görünür). Bir punch'ın birimi `UnitOf`'tur:
+                      kişinin o Pazartesi'deki ev birimi bu mekândaysa o birim, değilse mekânın kendi birimi. Punch'ın haftası
+                      okuma anı iş günündür (M17-28). `reject`/`ignored`/practice/iptal edilmiş satır ne üyelik ne `rows_seen`
+                      doğurur. Bu dosya rakam hesaplamaz; haftanın ortak okuması `ReadWeek`'tir. Grid'in, gün modalının ve kişi
+                      görünümünün tipleri `grid.go`, `day.go` ve `person.go`'da; dışa aktarımınki `export.go`; giriş önerisi
+                      `suggest.go` (M17-30: saf, yalnız iş gününün penceresi içindeki dilim).
+internal/domain/workhours/grid/  grid'in okuyucusu (M17-34). Tek hesap yolunu (`ledger`) ve hafta kilidini (`worklock`) çağırır ve
+                      kilidin `Freezer`'ıdır; `worklock` `workhours`'u import ettiği için ayrı pakettir (döngü). Ürün kodunda
+                      onu yalnız `cmd/tappa` bağlar. Bir istekte birimin haftası bir kez okunur (`readWeek`, `ReadWeek`'in
+                      üstünde). Kilitli haftanın görüntüsü satıra tek yerde, `frozen()`'da uygulanır (grid ve gün modalı);
+                      görüntünün elsewhere dakikasını yalnız merkez görünümü okur (Q99 (b)). Gün modalı (M17-35, `day.go`) aynı
+                      okumanın bir kişiye süzülmüşüdür; penceresi H(D)..H(D+1), liste `UnitOf`'la, şubenin göremediği mekân bir
+                      cümle. Kişi görünümü (M17-36, `person.go`, `personday.go`) kartın kendi okumasıdır, kartın görünümünde,
+                      bütün birimlerin punch'larıyla. Şube görünümünde görünüm dışı mekânın çiftleri tek *"Times not shown ·
+                      {süre}"* satırına katlanır; bir ucu dışarıda olan çift de dakikasıyla o satıra katlanır (saat yok);
+                      inceleme ve bekleyen sayıları yalnız görünümdeki kayıtlardandır. Dışa aktarımın (`export.go`) tavanı
+                      dosyanın tamamı için `ledger.ReportEventCap`'tir; sayaç `readWeek`'in içindedir.
+internal/xlsx/        tek sayfalı XLSX yazıcı (M17-36 seçim 2), yalnız stdlib (`archive/zip` + `encoding/xml`): her metin
+                      inline string, formül yok. Veritabanı okumaz, rakam hesaplamaz.
 internal/domain/worklock/  hafta kilidi (M17-31, ADR 0053 §2.1–§2.5): `Hold` (durdurulan yazmanın ilk ifadesi: birim
                       anahtarları paylaşımlı, `Unit.Key()` bayt sırasıyla, ve aynı ifadede `tappa.hr_unit_weeks` beyanı;
                       bekleme 5 sn'ye bağlı, sonra eski `lock_timeout` geri konur; 55P03 → `ErrUnitBusy`; reddetmez, kilitli
