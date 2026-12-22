@@ -7373,7 +7373,10 @@ değildir:** verdict M17-50'nin, kilit M17-31'in; bu kart yalnız onları çağ�
 9. **Önerilen girişin Accept'i (PAGES §B.8.8).** Aday M17-35'in saf fonksiyonundandır (SC-01…07). *Accept* diyaloğun yolundan geçer
    (yetkiliye `ok`, şubeye `flag`); lokasyon çıkışın lokasyonu, yoksa modalın birimi; kapsam dışı lokasyon önerilmez ve postalanırsa 404.
 10. **Yenileme.** Her başarılı yazma bir HTMX olayı (`HX-Trigger: workhours:changed`) döner; liste, grid satırı, izin listeleri ve
-    kullanım sayaçları onu dinler (M17-34/M17-35). Modal açık kalır; toplam, kilit bayrağı ve inceleme uyarıları yenilenen satırdan.
+    kullanım sayaçları onu dinler (M17-34/M17-35). **Düzeltme (2026-12-22, üçüncü göz N1, ölçüldü):** bugün olayın dinleyicisi
+    yoktur; yenileme cevabın gövdesinden (modal), grid satırının ve gridin footer'ının (*Day total*, `work-hours-foot`) OOB
+    şablonlarından gelir — her modal yazması (iptal dahil) üçünü birlikte taşır (`d7fde199`,
+    `TestWorkDayManual_EveryModalWriteRefreshesTheFooter`). Olay, ileride dinleyecek bileşenler için yayınlanır; başarısız yazma onu taşımaz. Modal açık kalır; toplam, kilit bayrağı ve inceleme uyarıları yenilenen satırdan.
     Hata: listenin altında tek kırmızı satır (`role="alert"`), sonraki eylemde temizlenir; metinler kapalı bir cümle kümesidir —
     sunucu iç hatası asla yankılanmaz (kaynağın *"verbatim"*inden bilinçli sapma).
 11. **Dar ekran.** Şubenin telefonunda diyalog alt sayfa, düğmeler tam genişlik ve alt alta, saat alanı 16 px (iOS yakınlaştırmaz).
@@ -7421,7 +7424,10 @@ domain yarısı onlardan bağımsız teslim edildi:
   `TestWorkDayManualDB_TheDrawnDecisionIsTheWrittenOne`; diyalog değişimi (seçim 1) →
   `TestWorkDayManual_TheDialogReplacesTheModalAndComesBack`. Modalın soruları (`void.Voidable`, `review.Decidable`) birim anahtarı
   almaz (`worklock.Peek`; M17-35 son kapısının güvenlik LOW'u; `TestWeekLockDB_TheQuestionWaitsOnNoLocker`,
-  `TestLockOrder_PeekIsOnlyAQuestionsHolder`). §7 önerisi `71515316`'nın gövdesindedir.
+  `TestLockOrder_PeekIsOnlyAQuestionsHolder`). §7 önerisi `71515316`'nın gövdesindedir. İlk mercek turunun düzeltmeleri:
+  *Accept* yalnız önerinin kendi anını yazar — gün başlangıcından önce başlayan planlı dilimde *Accept* çizilmez, sahte POST 409
+  ile satır ve audit yazmaz (`TestWorkDayManualDB_AcceptNeverMovesTheSuggestion`); diyalog kaydının kapsamı iş gününün haftasından
+  okunur (`TestWorkDayManualDB_TheScopeReadsTheWorkDaysWeek`); her modal yazması gridin footer'ını da tazeler (seçim 10).
 
 **Kabul kriterleri.**
 
