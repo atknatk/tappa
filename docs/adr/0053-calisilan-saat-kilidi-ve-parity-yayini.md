@@ -138,14 +138,18 @@ hangi yazmalar. Bunlar yeni bir güvenlik sınırıdır (eşzamanlılık ve tap 
   iptal (tekil; toplu iptalde kilitli haftanın punch'ı satır başına *"failed"*, kalanı yazılır — HR-REF §4.2.3); izin `Mark`,
   `Confirm`, bekleyen ya da onaylı kaydın `Cancel`'ı, `Decide` (çok günlü kayıt hafta sınırını aşabilir: aralığın her haftası
   denetlenir); iş günü geçmişi, istisnası ve kademe yazmaları (**erimin tamamı**: bir sonraki kırılma noktasına dek, açıksa bütün
-  gelecek haftalar — ADR 0052 K2); birim ataması yazan `Staff.Move` ve `Staff.Add` (atamanın Pazartesi'sinin haftası).
+  gelecek haftalar — ADR 0052 K2); birim ataması yazan `Staff.Move` (atamanın Pazartesi'sinin haftası; eski ve yeni birim).
 - **Durdurmaz:**
   - **tap yazmaları** — hiçbir kanal (CLAUDE.md §4.6);
   - **plan yazmaları** — replace-day'in dilim ve etiket kolu, haftayı kopyala, şablon uygulama. Work Hours kilidi planı kilitlemez
     (HR-REF §2.2); planın kendi zaman kilidi vardır (ADR 0052'nin M17-12 uygulama notu). Plan kökenli izin kaydı kredi vermez (Ç4) ve
     gerçeğe dönüşmesi (`Confirm`) kilitli haftada reddedilir. Bu yüzden plan yazmaları birim anahtarını **almaz**; plandaki M17-20
     kartının 4. seçimindeki *"M17-31'in birim kilidi gelince ikisinden önce o alınır"* cümlesi yalnız M17-22'nin izin yazarları içindir
-    (plan Faz D *Liste düzeltmesi*);
+    (plan Faz D *Liste düzeltmesi*). Kilit her haftaya, gelecek haftaya da konabildiği için DB kemeri de plan yazmasını geçirir: plan
+    kökenli kayıt (`origin='shift_plan'`) ve `plan_entry_id`'li adım kemere girmez (plan M17-31 seçim 8);
+  - **planlı kaydın iptali** (*Remove*) — kayıt plan etiketidir, kredi vermez; kilitli haftada reddedilen onu gerçeğe çeviren `Confirm`'dur;
+  - **kişinin ilk atama satırı** (`Staff.Add`) — işe giriş haftası kilitli olsa da yazılır; ilk satır geçmiş haftaların hiçbir çözümünü
+    değiştirmez ve kilitli haftanın görüntüsü kişiyi içermez (plan M17-31 seçim 12);
   - **yapılandırma** — İK ayarları, tatiller, izin tipleri, kontrat saati. Bunlar kilitli haftanın **canlı** rakamını değiştirebilirdi;
     görüntü onları korur (§2.2). Tatil yazmalarının kilidi durdurmaması bu yüzdendir.
 - Kilitli haftadaki bekleyen kayıt (dokunuş `flag`'i, manuel `flag`, izin, talep) kilit açılana dek kuyrukta bekler.
@@ -157,7 +161,9 @@ hangi yazmalar. Bunlar yeni bir güvenlik sınırıdır (eşzamanlılık ve tap 
 - **Öneri — Q73 (b):** env işletme listesi (ad önerisi `TAPPA_PARITY_TENANTS`; UUID listesi; bozuk değer başlangıçta reddedilir —
   `internal/config`'in kuralı; boş = hiçbir işletme). Biçim Q56'nın M16 Faz H için önerdiği işletme listesidir; o anahtarın kodu bu dalda yoktur, yani bu deponun ilk işletme
   listesi anahtarı olur — okuma ve doğrulama kalıbı bugünkü `TAPPA_BUSINESS_DAY_FROM`'unkidir (`internal/config`). Her açılış bir config değişikliğidir,
-  yani bir deploy; dört işletme için ucuzdur ve pilot işletmeleri ayrı açar.
+  yani bir deploy; dört işletme için ucuzdur ve pilot işletmeleri ayrı açar. **Değer repoya yazılmaz:** depo herkese açıktır ve işletme
+  kimlikleri müşteri izidir; listenin değeri bir k8s Secret'ından ya da GitHub `production` ortamından gelir, `deploy/k8s/05-config.yaml`'a
+  girmez (plan M17-32).
 - Elenen öneriler Q73'ün (a) global zaman anahtarı (herkesin geçmişi aynı anda değişir) ve (c) işletme ayarıdır (operatörse ADR 0021'in
   `op_*` listesi genişler; sahipse duyuru sahibin olur).
 - Anahtar kapalı işletmede: Work Hours sayfası çizilmez; iptal ve kilit **yazılamaz** (yalnız gizlenmez, domain reddeder); okuyucuların
@@ -210,7 +216,15 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
 - **Dokunuş anı iptali görmez.** Yön zinciri ve varlık okuyucuları (`GetLastOpenTransaction`, `tap.PredictDirection`, `presence.go`,
   Pass'in şeridi) iptal tablosunu okumaz: iptal edilmiş bir `in` dokunuş anında açık sayılır ve sonraki dokunuş *"Clock out"* tahmin
   edilir. Çalışan *"Not right? …"* ile yönü değiştirebilir; kayıt yazılır, saat parity ile okunur. Tap yoluna dokunmak kullanıcının önceden
-  onayını ister; Faz D değiştirmez (plan M17-29 seçim 13).
+  onayını ister; Faz D değiştirmez (plan M17-29 seçim 13). Düzeltmesi ayrı kart **M17-52**'dir ve kullanıcının onayına bağlıdır. O kart
+  gelene dek uygulamanın *"hâlâ içeridesin"* hatırlatması (ADR 0050 (ii)) da iptal edilmiş girişe göre kurulur; yayın duyurusu bunu söyler
+  (plan M17-37).
+- **Kademenin şube ve departman düzeyi günün birim atamasından okunur** (öneri; karar Q100'ündür — plan M17-28 seçim 4). ADR 0052 K2'nin
+  kademe sırası *"profil şubesi"* der, CLAUDE.md §5'in iş günü paragrafı *"çalışanın profil şubesi"*'ni anar. Profil tarihsizdir; ondan
+  okumak bir taşımadan sonra geçmiş günleri yeni şubenin kesimiyle yeniden kovalardı ve K2'nin *"geçmiş günler kaymaz"* kuralını bozardı.
+  Bu ADR iki metinden bilerek ayrılır: okuma günün birim atamasıdır (`UnitsOn`). Bedel: taşıma ile sonraki Pazartesi arasındaki
+  dokunuşlar eski birimin kesimini okur, yani dokunuş anının sonucu bugünden ayrılabilir. Q100 (b) seçilirse ayrılma geri alınır ve K2'nin
+  kuralı taşımada adlandırılmış bir istisna olur. §5'in cümlesi Q96 usulüyle güncellenir.
 - **Geri dönüş bir adım ister** (§2.6): kilitler açılmadan anahtar kapatılırsa kilitli haftalar takılır; kurtarma anahtarı geri açmaktır.
 
 ### 3.4 Etkilenen belgeler
@@ -228,6 +242,7 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
 2. **Q74** — `/v1/timesheets` alanlarının parity anlamı. Plan M17-32.
 3. **Q64** — talep kartının parity koşulu (§9). Plan M17-33 ve yayın (M17-37).
 4. **Q76** — şube yöneticisinin iptaline dört göz. Plan M17-29.
+5. **Q100** — kademenin şube/departman düzeyi neyden okunur (§3.3). Plan M17-28.
 
 ## 5. Elenen alternatifler
 
