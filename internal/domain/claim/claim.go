@@ -55,8 +55,11 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/dayread"
+	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/manual"
+	"github.com/atknatk/tappa/internal/domain/parity"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -216,6 +219,8 @@ type Service struct {
 	// correct WindowOf never admits such an instant. Production leaves it nil; Submit and Offer never
 	// read it.
 	widen func(Window) Window
+	// parity is the parity release switch (UseParity); only parityFor calls it.
+	parity func(uuid.UUID) bool
 }
 
 // windowOf is the decision's window: Chain.WindowOf, widened only by a test (widen).
@@ -381,3 +386,66 @@ func pgCode(err error) (code, constraint, message string) {
 
 // rfc3339 renders an instant for an audit detail: UTC, seconds.
 func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+// parityBefore is how far before the earliest record a parity read reaches: the anchor of a card lies at most a
+// business day (≤ 26 hours under one cutoff) and K4's T1 before the tap, and the engine needs the 24 hours before the
+// anchor's day (M17-27's widened read). Four days hold all of it; a day the read does not cover is said
+// (ParityDays.covered), never judged.
+const parityBefore = 4 * 24 * time.Hour
+
+// parityAhead is how far past now a parity read reaches: a tap's declared instant may run a little ahead of the
+// server's clock (the freshness guardrail's skew), and such a record is in the set.
+const parityAhead = time.Hour
+
+// UseParity hands the service the parity release switch (M17-33 choice 1; ADR 0053 §2.6): cmd/tappa's wiring passes
+// config.ParitySwitch.On. Nil -- tests, and every business until a switch is on -- is the chain for all.
+func (s *Service) UseParity(on func(uuid.UUID) bool) { s.parity = on }
+
+// parityFor is the one question (choice 1): does this business judge its claims on the parity day? Asked by the four
+// entry points (Offer, Open, Submit and evaluate) and nowhere else; the switch field has no other caller
+// (TestParityKey_TheClaimAsksInTheFourEntryPoints).
+func (s *Service) parityFor(tenantID uuid.UUID) bool {
+	return s.parity != nil && s.parity(tenantID)
+}
+
+// readParity is the claim's one parity read (Q101 (a)): the person's countable records from `from` up to now, in the
+// caller's transaction -- under the person's lock at Submit and Decide, as the chain is read. The set is Q107 (b)'s
+// (ledger.ClaimClass, FD-10's named variant), the statement M17-32's (ListCountablePunches: no voided, no practice, no undirected record), the view
+// the whole business's: every judgement reads it all (permission.ViewAll). A person with no resolvable cutoff gives a
+// set whose every record misses nothing.
+func readParity(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, from, now time.Time, p person) (ParityDays, error) {
+	unscoped := permission.ViewAll()
+	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{
+		TenantID: tenantID, FromAt: from, UntilAt: now.Add(parityAhead), EmployeeIds: []uuid.UUID{employeeID},
+		ScopeAll: unscoped.All(), ScopeLocations: unscoped.Locations(), RowLimit: chainRowLimit + 1,
+	})
+	if err != nil {
+		return ParityDays{}, fmt.Errorf("read the parity day: %w", err)
+	}
+	if len(rows) > chainRowLimit {
+		return ParityDays{}, errChainTooLong
+	}
+	events := make([]Event, 0, len(rows))
+	for _, r := range rows {
+		review := ""
+		if r.ReviewOutcome != nil {
+			review = *r.ReviewOutcome
+		}
+		if r.Type == nil || ledger.ClaimClass(r.Verdict, review) != parity.Counted {
+			continue
+		}
+		events = append(events, Event{ID: r.ID, Direction: tap.Type(*r.Type), At: r.OccurredAt, WrittenAt: r.CreatedAt,
+			DayStart: r.BusinessDayStart, Channel: tap.Channel(r.Channel)})
+	}
+	var (
+		zone   *time.Location
+		cutoff workweek.CutoffOf
+	)
+	if p.cutoff != nil && p.cutoff.Cutoff >= 0 && p.cutoff.Cutoff < 24*time.Hour {
+		if loc, err := time.LoadLocation(p.zone); err == nil {
+			c := p.cutoff.Cutoff
+			zone, cutoff = loc, func(workweek.Date) (time.Duration, bool) { return c, true }
+		}
+	}
+	return NewParityDays(events, zone, cutoff, from), nil
+}

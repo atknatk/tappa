@@ -32,7 +32,15 @@ var parityAskers = map[string][]string{
 // claimParityAskers is the same closed list for the claim package's own switch (M17-33's `s.parity` field, its
 // UseParity): every use of a `.parity` selector in internal/domain/claim's product code, as "file -> function". EMPTY
 // on M17-32, where the claim has no switch; M17-33 adds its one asker (parityFor).
-var claimParityAskers = map[string][]string{}
+var claimParityAskers = map[string][]string{
+	"internal/domain/claim/claim.go -> Service.UseParity": {
+		"the setter: cmd/tappa's wiring hands the switch in (M17-33 choice 1)",
+	},
+	"internal/domain/claim/claim.go -> Service.parityFor": {
+		"the nil guard: no switch handed in is the chain for all (M17-33 choice 1, UseParity's doc)",
+		"the one question: does this business judge its claims on the parity day (M17-33 choice 1)",
+	},
+}
 
 // selectorUses is every use of a selector named name in f, by enclosing function ("Recv.Func", "Func", or "<package
 // scope>" outside any function): a call, a method value, any position -- a use the scan cannot place is still a line.

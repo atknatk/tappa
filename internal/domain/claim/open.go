@@ -69,6 +69,10 @@ func (s *Service) Open(ctx context.Context, tenantID, employeeID uuid.UUID) ([]C
 			return nil
 		}
 		from := now.Add(-OpenLookback)
+		if s.parityFor(tenantID) {
+			out, err = s.openParity(ctx, q, tenantID, employeeID, from, p, now)
+			return err
+		}
 		// chainBefore before the first anchor, so each anchor's predecessor is in the chain (Offer's
 		// read).
 		chain, err := readChain(ctx, q, tenantID, employeeID, from.Add(-chainBefore), now, permission.ViewAll())
@@ -122,6 +126,57 @@ func (s *Service) Open(ctx context.Context, tenantID, employeeID uuid.UUID) ([]C
 			return nil, ErrUnknownAnchor
 		}
 		return nil, fmt.Errorf("claim: open: %w", err)
+	}
+	return out, nil
+}
+
+// openParity is Open on the parity day (M17-33 choice 7): the same list rule -- no K4, no check-in still open today
+// (Q108 (b)) -- over ParityDays' answers.
+func (s *Service) openParity(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, from time.Time, p person, now time.Time) ([]Card, error) {
+	days, err := readParity(ctx, q, tenantID, employeeID, from.Add(-parityBefore), now, p)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(days.events))
+	for _, e := range days.events {
+		ids = append(ids, e.ID)
+	}
+	claimedIDs, err := q.ListPunchClaimedAnchors(ctx, store.ListPunchClaimedAnchorsParams{
+		TenantID: tenantID, EmployeeID: employeeID, AnchorIds: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the claimed records: %w", err)
+	}
+	claimed := make(map[uuid.UUID]bool, len(claimedIDs))
+	for _, id := range claimedIDs {
+		claimed[id] = true
+	}
+	var out []Card
+	for i := len(days.events) - 1; i >= 0 && len(out) < OpenLimit; i-- {
+		e := days.events[i]
+		if e.At.Before(from) {
+			break
+		}
+		if claimed[e.ID] {
+			continue
+		}
+		kind, ok := days.Missing(i)
+		if !ok || kind == "" || (kind == KindOut && days.StillOpenToday(i, now)) {
+			continue
+		}
+		w, ok := days.WindowOf(i, now)
+		if !ok || w.Empty() {
+			continue
+		}
+		a, err := s.readAnchor(ctx, q, tenantID, employeeID, e.ID, p.zone)
+		if err != nil {
+			return nil, fmt.Errorf("read the anchor: %w", err)
+		}
+		if a.practice || a.direction == nil {
+			continue
+		}
+		out = append(out, Card{Kind: kind, AnchorID: a.id, AnchorAt: a.at, Window: w,
+			Prefilled: utcOrNil(Prefill(kind, a.at, a.shift, w)), Zone: p.zone})
 	}
 	return out, nil
 }
