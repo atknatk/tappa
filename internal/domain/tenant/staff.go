@@ -308,6 +308,16 @@ type Staff struct {
 	// now is the server's clock the unit history's Mondays are worked out from (units.go), in the
 	// business's zone. time.Now in production; a test sets an instant.
 	now func() time.Time
+	// weeks takes a move's unit keys (M17-31: worklock.Holder in production, HoldWeeks). nil holds nothing -- 00161's
+	// belt still refuses a unit row in a locked week, as an undeclared write.
+	weeks WeekHolder
+}
+
+// HoldWeeks puts the week lock's unit keys in front of Move (M17-31 choice 9; cmd/tappa wires worklock.Holder). It
+// returns s for the wiring's one line.
+func (s *Staff) HoldWeeks(h WeekHolder) *Staff {
+	s.weeks = h
+	return s
 }
 
 // NewStaff wires it. A nil database or a nil trail is REFUSED rather than
@@ -1153,11 +1163,15 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 		return Person{}, err
 	}
 	var out Person
-	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		// THE ACTOR IS NAMED FIRST (M17-08): a unit row's writer is the transaction's
-		// verified actor (00127's trigger). It takes no lock. ⚠️ M17-31: the week
-		// lock's unit advisory locks become this transaction's first LOCK, before the
-		// read below and MoveEmployee's row lock (the card's hand-off note).
+	// THE UNIT KEYS FIRST (M17-31 choices 6, 9): the person's unit-week of the move -- the old unit and the new one in
+	// the week the new row counts from -- shared, before the actor's mark, the read below and MoveEmployee's row lock.
+	weeks := func(ctx context.Context, q *store.Queries) ([]UnitWeek, error) {
+		return s.moveWeeks(ctx, q, c)
+	}
+	err := HeldWrite(ctx, s.data, s.weeks, c.TenantID, weeks, func(ctx context.Context, tx pgx.Tx, locked []UnitWeek) error {
+		out = Person{}
+		// THE ACTOR IS NAMED FIRST AFTER THE KEYS (M17-08): a unit row's writer is the transaction's verified actor
+		// (00127's trigger). It takes no lock.
 		if err := c.Actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
 		}
@@ -1213,6 +1227,11 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 				return err
 			}
 			from := workweek.TransferWeek(today).Monday()
+			// THE WEEK LOCK, AT THE UNIT STEP (choice 9): a move whose week is locked in the old or the new unit
+			// writes nothing (the profile's UPDATE above rolls back with it).
+			if len(locked) > 0 {
+				return Locked(locked[0])
+			}
 			written, err := writeUnit(ctx, q, c.Actor, c.TenantID, c.EmployeeID, from)
 			if err != nil {
 				return err
@@ -1239,6 +1258,12 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 		}
 		return nil
 	})
+	if week, ok := WeekBelt(err); ok {
+		return out, week
+	}
+	if errors.Is(err, ErrWeekLocked) || errors.Is(err, ErrUnitChanged) || errors.Is(err, ErrUnitBusy) {
+		return out, err
+	}
 	if err != nil {
 		return out, wrap("move", err)
 	}
@@ -1246,6 +1271,29 @@ func (s *Staff) Move(ctx context.Context, c MoveCommand) (Person, error) {
 		"employee_id", c.EmployeeID, "actor_id", c.ActorID,
 		"location_id", c.LocationID)
 	return out, nil
+}
+
+// moveWeeks is a move's unit-weeks: the week its new unit row would count from (the next Monday in the business's
+// zone), in the person's unit that Monday before the move and in the new one. A first row (no unit yet) is the new unit
+// alone.
+func (s *Staff) moveWeeks(ctx context.Context, q *store.Queries, c MoveCommand) ([]UnitWeek, error) {
+	today, err := s.businessToday(ctx, q, c.TenantID)
+	if errors.Is(err, ErrNoUnitDay) {
+		return nil, nil // the move writes no unit row then (its own answer); nothing to hold
+	}
+	if err != nil {
+		return nil, err
+	}
+	week := workweek.TransferWeek(today)
+	set := []UnitWeek{{Unit: Unit{LocationID: c.LocationID, DepartmentID: c.DepartmentID}, Week: week}}
+	old, ok, err := HomeUnitOn(ctx, q, c.TenantID, c.EmployeeID, week.Monday())
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		set = append(set, UnitWeek{Unit: old, Week: week})
+	}
+	return NormalUnitWeeks(set), nil
 }
 
 func (c DeactivateCommand) validate() error {

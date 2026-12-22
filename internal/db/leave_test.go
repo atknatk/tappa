@@ -334,6 +334,8 @@ func TestLeave00144_TheFiveAndTheReach(t *testing.T) {
 	wantTriggers := map[string][]string{
 		"leave_records": {
 			"CREATE CONSTRAINT TRIGGER leave_one_live_record_a_day AFTER INSERT ON public.leave_records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION leave_one_live_record_a_day()",
+			// 00161 (M17-31): the week lock's belt, WHEN origin <> 'shift_plan' (a plan label passes).
+			"CREATE TRIGGER leave_records_hr_week_is_open BEFORE INSERT ON public.leave_records FOR EACH ROW WHEN ((new.origin <> 'shift_plan'::text)) EXECUTE FUNCTION tappa_hr_leave_week_is_open()",
 			"CREATE TRIGGER leave_records_name_the_actor AFTER INSERT ON public.leave_records FOR EACH ROW EXECUTE FUNCTION leave_names_the_actor()",
 			"CREATE TRIGGER leave_records_no_mutation BEFORE DELETE OR UPDATE ON public.leave_records FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER leave_records_no_truncate BEFORE TRUNCATE ON public.leave_records FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",
@@ -344,6 +346,8 @@ func TestLeave00144_TheFiveAndTheReach(t *testing.T) {
 		},
 		"leave_steps": {
 			"CREATE TRIGGER leave_steps_follow_the_lifecycle BEFORE INSERT ON public.leave_steps FOR EACH ROW EXECUTE FUNCTION leave_steps_follow_the_lifecycle()",
+			// 00161 (M17-31): the week lock's belt.
+			"CREATE TRIGGER leave_steps_hr_week_is_open BEFORE INSERT ON public.leave_steps FOR EACH ROW EXECUTE FUNCTION tappa_hr_leave_week_is_open()",
 			"CREATE TRIGGER leave_steps_name_the_actor AFTER INSERT ON public.leave_steps FOR EACH ROW EXECUTE FUNCTION leave_names_the_actor()",
 			"CREATE TRIGGER leave_steps_no_mutation BEFORE DELETE OR UPDATE ON public.leave_steps FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER leave_steps_no_truncate BEFORE TRUNCATE ON public.leave_steps FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",
@@ -1881,12 +1885,18 @@ var leavePlaces = map[string]string{
 	"internal/domain/leave/pending.go": "head office's pending block (ListPendingLeave); imports leaverules",
 	"internal/domain/leave/quick.go":   "the quick component's read (DayTypes, PersonLeave); imports leaverules",
 	"internal/handler/leavescreens.go": "the leave screens' handler: imports internal/domain/leave and leaverules",
+	// M17-31: the week lock's pre-lock list counts the home staff's pending leave and unconfirmed labels through the leave
+	// domain (worklock reaches it by its consumer interface, LeaveOpen, and names no leave).
+	"internal/domain/leave/weekopen.go": "the pre-lock list's two counts (ListLivePeopleLeave), never a record shown",
 }
 
 // leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --
 // an op_* or holding_* definer, the feed's triggers (punch_feed, holding_feed), a resolver -- naming them is red.
 var leaveMigrations = map[string]string{
 	"00144_record_leave_in_one_model.sql": "the tables' own migration",
+	// M17-31 choice 8: the week lock's belt on a record and on a step reads the record's dates and person to name its
+	// weeks (tappa_hr_leave_week_is_open, SECURITY INVOKER -- no definer); the Down LOCKs both tables to drop the triggers.
+	"00161_lock_a_units_week.sql": "the week lock's belts on leave_records and leave_steps (an invoker trigger)",
 }
 
 // leaveNeverHere are the paths the card's visibility table gives "nothing" -- the tap path and the activation (browser

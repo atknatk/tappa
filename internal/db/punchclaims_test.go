@@ -919,7 +919,8 @@ func TestPunchClaims00068_OpensWithASecondsLockTimeoutAndLocksBeforeItLooks(t *t
 // file. The behavioural tests above prove what each one DOES; this pins that each is THERE, for the
 // objects no behaviour can see go missing (punch_claims_tenant_created_idx, the queue's read, has no
 // semantics a test could observe) and as the second net under the rest: a key turned tenant-less, a
-// policy without its NULLIF, a trigger disabled or rebound.
+// policy without its NULLIF, a trigger disabled or rebound. One line is not 00068's: 00161 (M17-31) binds the week
+// lock's belt on the decisions (punch_claim_decisions_hr_week_is_open), and the pin reads HEAD.
 const pc00068Catalogue = `
 con punch_claim_decisions punch_claim_decisions_claim_fk FOREIGN KEY (claim_id, tenant_id) REFERENCES punch_claims(id, tenant_id) ON DELETE RESTRICT
 con punch_claim_decisions punch_claim_decisions_decided_by_fk FOREIGN KEY (decided_by, tenant_id) REFERENCES admin_users(id, tenant_id) ON DELETE RESTRICT
@@ -946,6 +947,7 @@ idx punch_claims CREATE UNIQUE INDEX punch_claims_one_per_anchor ON public.punch
 idx punch_claims CREATE UNIQUE INDEX punch_claims_pkey ON public.punch_claims USING btree (id)
 pol punch_claim_decisions punch_claim_decisions_tenant_isolation * true (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) | (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
 pol punch_claims punch_claims_tenant_isolation * true (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) | (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+trg punch_claim_decisions O CREATE TRIGGER punch_claim_decisions_hr_week_is_open BEFORE INSERT ON public.punch_claim_decisions FOR EACH ROW EXECUTE FUNCTION tappa_hr_punch_week_is_open()
 trg punch_claim_decisions O CREATE TRIGGER punch_claim_decisions_no_mutation BEFORE DELETE OR UPDATE ON public.punch_claim_decisions FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()
 trg punch_claim_decisions O CREATE TRIGGER punch_claim_decisions_no_truncate BEFORE TRUNCATE ON public.punch_claim_decisions FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()
 trg punch_claim_decisions O CREATE TRIGGER punch_claim_decisions_validate BEFORE INSERT ON public.punch_claim_decisions FOR EACH ROW EXECUTE FUNCTION tappa_check_punch_claim_decision()

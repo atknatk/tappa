@@ -4759,7 +4759,9 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
    - **Kural Go'dadır** (M17-22, M17-23). Her izin yazması kişinin **izin kilidini** alır:
      `pg_advisory_xact_lock(hashtextextended('leave:' || tenant || ':' || employee, 0))`. Çakışmayı kilit altında okur.
      - Ad alanı dokunuşun öneksiz kişi kilidinden (`db/queries/transactions.sql:233`) ve `'shift-plan:'`'dan ayrıdır.
-     - Plan yazması ikisini de alır; sıra `'shift-plan:'` → `'leave:'`. M17-31'in birim kilidi gelince ikisinden önce o alınır.
+     - Plan yazması ikisini de alır; sıra `'shift-plan:'` → `'leave:'`. M17-31'in birim anahtarı yalnız M17-22'nin izin
+       yazarlarında (Mark, Confirm, gerçek iznin Cancel'ı, Decide) ikisinden önce alınır; plan yazmaları birim anahtarı almaz ve
+       `'shift-plan:'`/`'leave:'` tutarken birim anahtarı beklemez — sıra döngüsüz kalır (M17-31'in kart düzeltmesi, ADR 0053 §2.5).
    - **Kemer:** `leave_records`'ta `DEFERRABLE INITIALLY DEFERRED` bir kısıt tetikleyicisi commit anında aynı kilidi alır. Kişinin bu
      kayıtla örtüşen başka bir canlı kaydı varsa reddeder: SQLSTATE `TL001`, kısıt adı `leave_one_live_record_a_day` (`TS001` emsali).
    - **Adlandırılmış sınır:** kemer READ COMMITTED'da tutar. REPEATABLE READ'de anlık görüntü kilitten önce alınır ve kemer eşzamanlı
@@ -7067,7 +7069,7 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
     `tappa_app` oturumunu bağlar (seed ve Faz D/E fikstürleri sahip olarak yazar; R5d). Append-only her rolü bağlar.
 
 **Kapsam.**
-- Migration'lar (aday **00160…**, kart açılırken bütün dallarda ölçülür; karar FD-18). **Kart düzeltmesi (2026-12-22, koordinatör):** migration **00160** (`00160_date_the_business_day.sql`, tek dosya). İlk yazım 00145'ti; M17-28 Q100'ü beklediği için M17-29 (00147) ve M17-31 (00148+) ondan önce birleşir, numara aralıklı bir boşluğa alındı. Numara birleştirme anında bütün dallarda yeniden ölçülür.
+- Migration'lar (aday **00160…**, kart açılırken bütün dallarda ölçülür; karar FD-18). **Kart düzeltmesi (2026-12-22, koordinatör):** migration **00160** (`00160_date_the_business_day.sql`, tek dosya). İlk yazım 00160'ti; M17-28 Q100'ü beklediği için M17-29 (00147) ve M17-31 (00161+) ondan önce birleşir, numara aralıklı bir boşluğa alındı. Numara birleştirme anında bütün dallarda yeniden ölçülür.
   - üç tablo (§6 beşlisi, append-only, kemerler, `REVOKE ALL … FROM tappa_app` + `GRANT SELECT` ve sütun listeli `INSERT`; UPDATE yok),
     `SET LOCAL lock_timeout` ile (FK ebeveynleri `tenants`, `employees`, `locations`, `departments`, `admin_users` — `employees` sıcak
     tablodur; 00144'ün adlandırılmış bedeli (2) emsali);
@@ -7427,6 +7429,7 @@ talep kartı (M17-33), eş mekân manuel kaydı (Transactions formu, değişmez)
   M17-10 (`workhours.unit` tercihi), ADR 0053 (*Kabul edilmiş* olmalı). Q98 cevaplandı: (a) (koordinatör, kullanıcının yetkisiyle, 2026-12-22; seçim 4). D testi SDH-10.
   M17-33 ile paralel koşar; `internal/domain/claim/decide.go`'daki değişikliği (`Hold`, kanca) M17-33'ten **önce** birleşir (*Liste
   düzeltmesi* 7).
+- **Birleştirme sırası (kart düzeltmesi, 2026-12-22, koordinatör):** M17-31 M17-28'den **sonra** birleşir — `CutoffCheck`'in DB yarısı M17-28'in üç iş günü tablosuna kemer koyar. Migration'lar **00161** (`lock_a_units_week`) ve **00162** (`hold_a_manual_record_to_its_week`), M17-28'in 00160'ından sonra; FD-18'in yeniden ölçümü birleştirme anında yapılır.
 - **Kırmızı çizgi:** §4.6 (kilitli haftaya gelen dokunuş yazılır; tap hiçbir birim kilidini beklemez), §4.3 (kilit ve görüntü
   append-only; açma silmez), §4.5, §4.4 (tap'in kilit envanteri değişmez).
 - **Araç:** `tappa-db-migrator`, `tappa-security-auditor` · **Mercek: iki**
@@ -7595,6 +7598,10 @@ durduran her yazma kilitle **phantom'suz** sıralanır ve tap bu sıralamanın h
     (8) punch'ı olmayan ev kadrosu. Her biri kişi adıyla değil sayıyla; sayıların hepsi sıfırsa *"Nothing is open."* Açık konuyla kilitlemek serbesttir (kaynak ve B.14/1); *Lock week* | *Cancel*.
     Liste görünümden okunur (merkezin görünümü `all`). Açma tek adımdır (PAGES §B.6'nın davranışı); sonuç satırı *"Unlocked. The
     figures are live again."*. Düğme, ipuçları, satır bayrağı ve banner M17-34'ündür; bu kart fragmanı ve iki POST'u taşır.
+    *Teslim düzeltmesi (2026-12-22, üçüncü göz B5):* fragman, kilit/açma POST rotaları ve `cmd/tappa/main.go` kablolaması
+    (`worklock.New`, `CountLeave`) bu dalda **yoktur; M17-34'te teslim edildi** (`internal/handler/workhours.go`,
+    `internal/handler/weeklock.go`, `main.go:1009-1014`, ölçüldü `origin/m17-34-work`). Bu kartın domain'i (`PreLock`, `Lock`,
+    `Unlock`, `StateOf`) onların tek okuyucusudur.
 14. **Kilitli hafta neyi dondurur, neyi canlı tutar** (FD-3, ADR 0053 §2.2'nin tek kuralı): grid, dışa aktarım ve kişi kartının
     tablosunun rakamları görüntüden; görüntüde olmayan ama geç satırı olan kişi canlı rakamla, *"kilitten sonra"* işaretiyle çizilir ve
     footer toplamına girmez; satırın kilit bayrağı, rozetler, izin rozetleri, gün modalının listesi ve geç sayaç canlı. Bu kart okuyucuyu
@@ -7659,6 +7666,15 @@ yazarları, `internal/handler/` (uçlar, `scope.go`: kilit/açma ve fragman `sco
 `scripts/redline-check.sh`, `scripts/pg-restore-verify.sh`, `internal/db/privcatalog_test.go`, `internal/db/appendonly_truncate_test.go`;
 tablolar `work_week_locks`, `work_week_lock_days`, `work_week_lock_people` (yeni), kemer taşıyanlar yukarıda.
 
+**Adlandırılmış seçimler (2026-12-22, üçüncü göz turu; koordinatör kararı).**
+
+- **İstihdam penceresi dışında ham satırı olan kişi ziyaretçidir** (`home=false`): satır kümesinin birleşimi harfiyen okunur — pencere
+  yalnız ev kadrosunu daraltır, haftada U'ya düşen ham satırı olan herkes satırdır. Kayıt asla kaybolmaz (§4.6); pencere dışı bir
+  satır gridde görünür ve müdürün kararına kalır. `TestWorkHoursRowsDB_TheRowSetIsTheCardsDefinition` (vaka 3) bunu sabitler.
+- **`Move`'un kapsamı yalnız rota kapısıdır (merkez); domain'de ikinci kontrol yok.** `Staff.Move` şube kapsamını kendisi sormaz; rota
+  `scopeHeadOffice` sınıfındadır (`internal/handler/scope.go`). Domain kontrolü derinlemesine savunma olurdu — M17-37'nin yayın kapısı
+  listesinde açık LOW olarak kayıtlıdır.
+
 **Kabul kriterleri.**
 
 - Üç tablo §6'nın beşlisi, append-only deseni ve üç liste ile (`TestAppendOnlyTablesAreNamedByBothScripts`,
@@ -7707,7 +7723,7 @@ tablolar `work_week_locks`, `work_week_lock_days`, `work_week_lock_people` (yeni
 - Talep onayı: `'punch-decision:'` kişi kilidinden önce alınıyor (ifade kaydı); onay ile iptal aynı çapada yarışınca biri yazılır.
 - Kilit sırası taraması: `Hold` çağıran her yazarın işleminde `Hold`'dan önce INSERT, UPDATE ya da `FOR …` yoktur (ifade kaydı ile
   test; mutasyon: `Actor.Mark`'ı öne almak kırmızı); ürün kodunda `tappa.hr_unit_weeks`'i yalnız `worklock` yazar (redline).
-- Kilit/açma rotaları `scopeHeadOffice`'ta (`TestScopeGate_TheHeadOfficeRoutesArePinned`,
+- Kilit/açma rotaları (M17-34'te teslim edildi — madde 13'ün teslim düzeltmesi) `scopeHeadOffice`'ta (`TestScopeGate_TheHeadOfficeRoutesArePinned`,
   `TestScopeGate_EveryHeadOfficeWriteRefusesABranchManagerOnItsOwnBranch`) ve askı yürüyüşünde; anahtar kapalı işletmede 404.
 - Kilit öncesi liste her sayıyı görünümden okur ve kişi adı basmaz; sıfır sayılar *"Nothing is open."*.
 - `tappa-security-auditor` diff denetimi: §4.4–§4.6; envanter tablosu yapıcının ölçümüyle güncel.

@@ -79,6 +79,8 @@ var businessDayTables = []struct {
 			"employee_day_cutoff_history_tenant_employee_from_idx": "USING btree (tenant_id, employee_id, effective_from)",
 		},
 		triggers: []string{
+			// 00161 (M17-31): the week lock's belt.
+			"CREATE TRIGGER employee_day_cutoff_history_hr_weeks_are_open BEFORE INSERT ON public.employee_day_cutoff_history FOR EACH ROW EXECUTE FUNCTION tappa_hr_day_cutoff_weeks_are_open()",
 			"CREATE TRIGGER employee_day_cutoff_history_name_the_actor AFTER INSERT ON public.employee_day_cutoff_history FOR EACH ROW EXECUTE FUNCTION day_cutoff_names_the_actor()",
 			"CREATE TRIGGER employee_day_cutoff_history_no_mutation BEFORE DELETE OR UPDATE ON public.employee_day_cutoff_history FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER employee_day_cutoff_history_no_truncate BEFORE TRUNCATE ON public.employee_day_cutoff_history FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",
@@ -93,6 +95,8 @@ var businessDayTables = []struct {
 			"employee_day_cutoff_exceptions_tenant_employee_day_idx": "USING btree (tenant_id, employee_id, day)",
 		},
 		triggers: []string{
+			// 00161 (M17-31): the week lock's belt.
+			"CREATE TRIGGER employee_day_cutoff_exceptions_hr_weeks_are_open BEFORE INSERT ON public.employee_day_cutoff_exceptions FOR EACH ROW EXECUTE FUNCTION tappa_hr_day_cutoff_weeks_are_open()",
 			"CREATE TRIGGER employee_day_cutoff_exceptions_name_the_actor AFTER INSERT ON public.employee_day_cutoff_exceptions FOR EACH ROW EXECUTE FUNCTION day_cutoff_names_the_actor()",
 			"CREATE TRIGGER employee_day_cutoff_exceptions_no_mutation BEFORE DELETE OR UPDATE ON public.employee_day_cutoff_exceptions FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER employee_day_cutoff_exceptions_no_truncate BEFORE TRUNCATE ON public.employee_day_cutoff_exceptions FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",
@@ -110,6 +114,8 @@ var businessDayTables = []struct {
 		},
 		// The tier names no person: no own-row trigger (a named cost, ADR 0037 §7 does not list it).
 		triggers: []string{
+			// 00161 (M17-31): the week lock's belt.
+			"CREATE TRIGGER day_cutoff_tier_history_hr_weeks_are_open BEFORE INSERT ON public.day_cutoff_tier_history FOR EACH ROW EXECUTE FUNCTION tappa_hr_day_cutoff_weeks_are_open()",
 			"CREATE TRIGGER day_cutoff_tier_history_name_the_actor AFTER INSERT ON public.day_cutoff_tier_history FOR EACH ROW EXECUTE FUNCTION day_cutoff_names_the_actor()",
 			"CREATE TRIGGER day_cutoff_tier_history_no_mutation BEFORE DELETE OR UPDATE ON public.day_cutoff_tier_history FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER day_cutoff_tier_history_no_truncate BEFORE TRUNCATE ON public.day_cutoff_tier_history FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",

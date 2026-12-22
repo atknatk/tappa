@@ -100,10 +100,14 @@ var voidClassSentences = map[void.Class]string{
 	void.ClassNotVoidable:   voidSentenceNotVoidable,
 	void.ClassOwnRecord:     voidSentenceOwn,
 	void.ClassNeedsDecision: voidSentenceDecision,
+	void.ClassWeekLocked:    "This record's week is locked.",
 }
 
 // voidAnswer is a refusal as (status, class, sentence). class is the closed word the log carries.
 func voidAnswer(err error) (int, string, string) {
+	if status, class, sentence, ok := weekLockAnswer(err); ok {
+		return status, class, sentence
+	}
 	switch {
 	case errors.Is(err, void.ErrInvalid):
 		return http.StatusBadRequest, "invalid", voidSentenceUnreadable

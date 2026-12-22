@@ -474,6 +474,29 @@ var m11Tables = map[string]map[string]m11TableACL{
 			Update: "name,kind,paid,deleted_by",
 		},
 	},
+	// 00161 (M17-31, ADR 0053 §2.1-§2.2): the week lock's event and its numbers-only snapshot -- append-only for every
+	// role (tappa_forbid_mutation, row and TRUNCATE). tappa_app reads every column and inserts an event by naming its
+	// unit, week, action and actor, a snapshot row by naming its lock, person and numbers; id, created_at
+	// (clock_timestamp(), the state's order) and tx_id (pg_current_xact_id(), the snapshot seal's anchor) are the
+	// database's; no UPDATE, no DELETE. No other role reaches them.
+	"work_week_locks": {
+		"tappa_app": {
+			Select: "id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id",
+			Insert: "tenant_id,location_id,department_id,week_start,action,actor_id",
+		},
+	},
+	"work_week_lock_days": {
+		"tappa_app": {
+			Select: "id,tenant_id,lock_id,employee_id,work_date,unit_minutes,elsewhere_minutes,created_at",
+			Insert: "tenant_id,lock_id,employee_id,work_date,unit_minutes,elsewhere_minutes",
+		},
+	},
+	"work_week_lock_people": {
+		"tappa_app": {
+			Select: "id,tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,created_at",
+			Insert: "tenant_id,lock_id,employee_id,total_minutes,rows_seen,home",
+		},
+	},
 	// 00147 (M17-29, ADR 0052): the void of a record -- append-only for every role (tappa_forbid_mutation, row and
 	// TRUNCATE): tappa_app reads every column and inserts every column but id and created_at; no UPDATE, no DELETE. No
 	// other role reaches it.
@@ -948,6 +971,22 @@ var m11Functions = map[string]m11FunctionACL{
 	"annual_leave_entitlements_stamp_the_deletion()": {owner: "tappa_owner", execute: "tappa_owner"},
 	"annual_leave_entitlements_not_on_own_row()":     {owner: "tappa_owner", execute: "tappa_owner"},
 	"public_holidays_keep_their_day()":               {owner: "tappa_owner", execute: "tappa_owner"},
+	// 00161 (M17-31): the week lock's belt -- six SECURITY INVOKER helpers the trigger functions call as the writer
+	// (EXECUTE to tappa_app: the home unit, the declaration, one unit-week, a punch's and a day's weeks, the coarse
+	// business-day set) and six SECURITY INVOKER trigger functions, EXECUTE in their owner alone, bodies asserting
+	// TG_WHEN, TG_OP and TG_RELID.
+	"tappa_hr_home_unit(uuid,uuid,date)":                      {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"tappa_hr_declared(uuid,uuid,date)":                       {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"tappa_hr_unit_week_open(uuid,uuid,uuid,date,boolean)":    {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"tappa_hr_week_open(uuid,uuid,timestamp with time zone)":  {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"tappa_hr_week_open(uuid,uuid,date)":                      {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"tappa_hr_weeks_open_from(uuid,text,uuid,uuid,uuid,date)": {owner: "tappa_owner", execute: "tappa_app,tappa_owner"},
+	"work_week_locks_belt()":                                  {owner: "tappa_owner", execute: "tappa_owner"},
+	"work_week_lock_snapshot_sealed()":                        {owner: "tappa_owner", execute: "tappa_owner"},
+	"tappa_hr_punch_week_is_open()":                           {owner: "tappa_owner", execute: "tappa_owner"},
+	"tappa_hr_leave_week_is_open()":                           {owner: "tappa_owner", execute: "tappa_owner"},
+	"tappa_hr_unit_assignment_week_is_open()":                 {owner: "tappa_owner", execute: "tappa_owner"},
+	"tappa_hr_day_cutoff_weeks_are_open()":                    {owner: "tappa_owner", execute: "tappa_owner"},
 	// 00147 (M17-29): the void's belt -- a SECURITY INVOKER trigger function (it reads the marker, the record, the
 	// person's link and the writer's membership as the writer), EXECUTE in its owner alone, body asserting TG_WHEN,
 	// TG_LEVEL, TG_OP and TG_RELID.

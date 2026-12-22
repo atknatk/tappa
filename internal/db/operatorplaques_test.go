@@ -274,6 +274,11 @@ var opAtVersionSkips = map[int]string{
 		"object; its Down takes ACCESS EXCLUSIVE on the three, employees, locations, departments, admin_users and " +
 		"tenants (the DROPs' keys) and refuses while a panel row or an exception exists -- rows the business-day " +
 		"writers' tests commit",
+	161: "the week lock's three tables, their append-only triggers and the nine writers' belts (M17-31) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on the three, the belts' tables, employees, locations, departments, " +
+		"admin_users and tenants and refuses while a lock event exists -- rows the week lock's tests commit",
+	162: "the manual record's week belt (M17-31) -- no operator object; its Down takes ACCESS EXCLUSIVE on transactions " +
+		"to drop the trigger, held until the test's rollback",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

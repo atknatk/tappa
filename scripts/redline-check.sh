@@ -1108,18 +1108,19 @@ policy_tautology() {
 # T27), 00127'nin on ucuncusu `employee_unit_assignments` (calisanin tarihli ev birimi —
 # M17-08), 00142'nin on dorduncu ile on besincisi `planned_shifts`, `shift_log` (birimin
 # vardiya plani ve gunlugu — M17-12), 00144'un on altincisi ile on yedincisi `leave_records`,
-# `leave_steps` (kisinin izni ve yasam dongusu — M17-20), 00147'nin on sekizincisi
-# `transaction_voids` (kaydin iptali — M17-29) ve 00160'in on dokuzuncu, yirminci
-# ve yirmi birincisi `employee_day_cutoff_history`, `employee_day_cutoff_exceptions`,
+# `leave_steps` (kisinin izni ve yasam dongusu — M17-20), 00160'in on sekizinci, on dokuzuncu
+# ve yirmincisi `employee_day_cutoff_history`, `employee_day_cutoff_exceptions`,
 # `day_cutoff_tier_history` (tarihli is gunu: kisinin gecmisi, tek gunluk istisnasi ve
-# kademenin gecmisi — M17-28). Bu liste,
+# kademenin gecmisi — M17-28), 00147'nin yirmi birincisi `transaction_voids` (kaydin
+# iptali — M17-29) ve 00161'in yirmi ikinci, yirmi ucuncu ve yirmi dorduncusu `work_week_locks`,
+# `work_week_lock_days`, `work_week_lock_people` (birimin hafta kilidi ve goruntusu — M17-31). Bu liste,
 # scripts/pg-restore-verify.sh'in `trunc_tables` listesi ve migration'lardaki
 # tappa_forbid_mutation tetikleyicileri UC temsildir; cmd/tappa/scriptguards_test.go
 # kumeyi migration'lardan TURETIP ikisini de karsilastirir, yani bir sekizincisi
 # eklenip burada unutulursa test kirmizi verir.
 # ⚠️ `operator_audit_log` asagidaki `[^ ]*` onekiyle `audit_log` alt dizgisinden de
 # yakalanirdi (tesadufen); acikca yazilir ki liste turetilmis kumeyle esit olsun.
-APPEND_ONLY='(transactions|audit_log|transaction_reviews|policy_versions|billing_periods|legal_documents|operator_audit_log|site_punches|punch_events|punch_claims|punch_claim_decisions|tenant_plan_history|employee_unit_assignments|planned_shifts|shift_log|leave_records|leave_steps|transaction_voids|employee_day_cutoff_history|employee_day_cutoff_exceptions|day_cutoff_tier_history)'
+APPEND_ONLY='(transactions|audit_log|transaction_reviews|policy_versions|billing_periods|legal_documents|operator_audit_log|site_punches|punch_events|punch_claims|punch_claim_decisions|tenant_plan_history|employee_unit_assignments|planned_shifts|shift_log|leave_records|leave_steps|transaction_voids|employee_day_cutoff_history|employee_day_cutoff_exceptions|day_cutoff_tier_history|work_week_locks|work_week_lock_days|work_week_lock_people)'
 
 # R5b'nin 00058 muafiyetinin dosya sekli (asagida, muafiyetin yorumunda gerekcesiyle). 0 = sekil
 # sevk edilen dosyanin sekli; baska her sey (sha256 araci yoksa dahil) 1 -- muafiyet yok, FAIL.
@@ -2411,7 +2412,8 @@ report FAIL R5d "tappa.admin_actor tek yardimcinin disinda — dogrulanmamis bir
 #   ⚠️ KANIT DEGILDIR: `SET LOCAL` ayar adini bir TANIMLAYICI olarak alir ve bind parametresi almaz; Go'da
 #   parcalardan kurulan bir `SET` metni yine hicbir satir-grep'ine gorunmez (R5c'nin siniri).
 # Pin: cmd/tappa/scripttest TestRedline_R5e_EverySetConfigNamesAListedSetting.
-R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source"
+# tappa.hr_unit_weeks (M17-31): haftalik kilidin bildirimi; YERINI R5g baglar.
+R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks"
 R5E_CALL='set_config"?[[:space:]]*\('
 R5E_NAMED="set_config\"?[[:space:]]*\\([[:space:]]*'([a-z0-9_.]+)'[[:space:]]*,"
 r5e_hits=$(scan_in R5C_SCOPE -i -e 'set_config"?\s*\(' --glob '!*_test.go' --glob '!db/migrations/**' || true)
@@ -2449,6 +2451,55 @@ report FAIL R5e "set_config adi parcalardan, bir degiskenden ya da listede olmay
 # disi) -- urun kodunda 0. Pin: cmd/tappa/scripttest TestRedline_R5f_NoDeferredCheckIsFiredEarly.
 report FAIL R5f "SET CONSTRAINTS migration ve test disinda — ertelenmis plan kilidi denetimini (00143) erken harcama yolu" \
   "$(scan_in R5C_SCOPE -i -U -e 'set\s+constraints\b' --glob '!db/migrations/**' --glob '!*_test.go' --glob '!*.md' || true)"
+
+# R5g -- HAFTA KILIDININ BILDIRIMI TEK YAZARINDIR (M17-31; R5d'nin ikizi; docs/plan/m17-ik.md M17-31 secim 6, ADR 0052
+# "M17-31 uygulama notu"). Durdurulan her yazma islemin ilk ifadesinde birim anahtarlarini PAYLASIMLI alir ve
+# denetledigi birim-haftalari islem-yerel `tappa.hr_unit_weeks` ayarina AYNI ifadede yazar; 00161'in kemeri onu
+# OKUR -- bildirmis yazari bildirmemis yazardan (fikstur, unutulmus yazar) ayirir. Bildirim bir ATIFTIR: onu kimin
+# YAZABILDIGI kuralin kendisidir (bildirilmemis bir birim-haftayi "denetledim" diye yazmak kemeri kor eder).
+#   * `set_config('tappa.hr_unit_weeks', ...)` urun kodunda YALNIZ db/queries/worklock.sql'de ve onun uretilmis
+#     kopyasi internal/store/worklock.sql.go'da, her birinde TEK kez gecer. Baska hicbir dosyada (migration'lar
+#     dahil) ayar YAZILMAZ: `SET [LOCAL] tappa.hr_unit_weeks` ve set_config reddedilir; migration onu yalniz
+#     `current_setting('tappa.hr_unit_weeks', ...)` ile okur (ya da 00161'in katalog bekcisi adi veri olarak anar).
+#   * O ifadenin sqlc metodu `HoldUnitWeeks` urun kodunda YALNIZ internal/domain/worklock/'ta CAGRILIR (worklock.Hold:
+#     kilit sirasi, 5 sn'lik bekleme siniri ve 55P03'un kendi cevabi orada).
+#   * `_test.go` haric (kemerin testleri bildirimi elle kurar); yorumlar sayilmaz -- ad bir yorumda serbesttir, yazma
+#     bicimi degil.
+#   ⚠️ KANIT DEGILDIR (R5c'nin siniri): parcalardan kurulan bir ad hicbir grep'e gorunmez; R5e set_config'in adini
+#   duz dize sabiti olmaya zorlar.
+# Pin: cmd/tappa/scripttest TestRedline_R5g_TheWeekDeclarationIsWorklocks.
+R5G_QUERY="db/queries/worklock.sql"
+R5G_STORE="internal/store/worklock.sql.go"
+R5G_PKG="internal/domain/worklock/"
+r5g_bad=""
+r5g_writes=$(scan_in R5C_SCOPE -i -e "set_config\s*\(\s*'tappa\.hr_unit_weeks'" -e 'set\s+(local\s+)?tappa\.hr_unit_weeks' --glob '!*_test.go' || true)
+r5g_query=0
+r5g_store=0
+while IFS= read -r hit; do
+  [[ -n $hit ]] || continue
+  file=${hit%%:*}
+  rest=${hit#*:}
+  text=${rest#*:}
+  lower=$(tr '[:upper:]' '[:lower:]' <<<"$text")
+  if [[ $lower =~ set[[:space:]]+(local[[:space:]]+)?tappa\.hr_unit_weeks ]]; then
+    r5g_bad+="$hit  (bildirim SET ile kurulmaz -- yalniz $R5G_QUERY'nin set_config'i)"$'\n'
+    continue
+  fi
+  case $file in
+    "$R5G_QUERY") r5g_query=$((r5g_query + 1)) ;;
+    "$R5G_STORE") r5g_store=$((r5g_store + 1)) ;;
+    *) r5g_bad+="$hit  (bildirim yalniz $R5G_QUERY'de ve uretilmis kopyasinda yazilir)"$'\n' ;;
+  esac
+done <<<"$r5g_writes"
+(( r5g_query <= 1 )) || r5g_bad+="$R5G_QUERY: bildirimi $r5g_query kez yaziyor -- tek ifade"$'\n'
+(( r5g_store <= 1 )) || r5g_bad+="$R5G_STORE: bildirimi $r5g_store kez yaziyor -- tek ifade"$'\n'
+while IFS= read -r hit; do
+  [[ -n $hit ]] || continue
+  file=${hit%%:*}
+  [[ $file == "$R5G_PKG"* ]] && continue
+  r5g_bad+="$hit  (HoldUnitWeeks yalniz ${R5G_PKG}'ta cagrilir -- worklock.Hold)"$'\n'
+done <<<"$(scan_in R5C_SCOPE -e '\.HoldUnitWeeks\(' --glob '!*_test.go' --glob '!internal/store/**' || true)"
+report FAIL R5g "tappa.hr_unit_weeks tek yazarinin disinda — kilit kemerini bildirilmemis bir yazmaya kor etme yolu" "${r5g_bad%$'\n'}"
 
 # --- R7: sir sizintisi -------------------------------------------------------
 # `code[_a-z]*hash` ve `"code"[[:space:]]*,` (M5-02): davet AKISINDA hash bir

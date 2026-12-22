@@ -1767,6 +1767,7 @@ varsayılanı, INSERT yetkisinin dışında) ve neden (`reason`, NOT NULL, 1–5
   bağlantı M17-37'nin üretim adımıdır. Hiçbir işletmenin anahtarı M17-28 birleşmeden açılmaz (kesim bugünkü çözümdür).
 - **Adlandırılmış bedel — `EXPLAIN`:** `ListCountablePunches` ve iptal anti-join'li `ListWorkedShiftEvents`'in planı bu kartta ölçülmedi
   (yerel veritabanı koşusu yok); seed'deki okuma M17-37'dedir.
+
 ## M17-28 uygulama notu (2026-12-22)
 
 Uygulama: tarihli iş günü (K2). Dalda (`m17-28-work`); kart varsayılanı (a) ile yazıldı. **USER kararı (2026-12-22): Q100 = (a)** — o günün birim ataması; geçmiş günler kaymaz. M17-28 ve M17-31 birleşebilir. Migration **00160** (`deploy/README.md` *"M17-28"*).
@@ -1801,10 +1802,49 @@ Uygulama: tarihli iş günü (K2). Dalda (`m17-28-work`); kart varsayılanı (a)
    *"değer zaten bu"* karşılaştırması dokunuşla aynı çözücüyü okur; kaymış bir sütun aynı değerle kaydedilince satırını yazar. İstisna
    dünyada bir katman değildir (tek günü taşır; ekran bugünden itibarenki değeri söyler).
 7. **Adlandırılmış bedeller.** Taşıma haftası sapması (ADR 0053 §3.3); bir kademe satırının adlandırdığı şube ve departman silinemez
-   (RESTRICT); istisna aynalanmaz; talebin bir yıllık penceresi; `TRUNCATE tenants CASCADE` kapanışı 63 (sınır 66). **İleri tarihli işe
+   (RESTRICT); istisna aynalanmaz; talebin bir yıllık penceresi; `TRUNCATE tenants CASCADE` kapanışı 63 (sınır 66); M17-29'un `transaction_voids`'ıyla yığında 64. **İleri tarihli işe
    giriş** (incelemenin B5'i, güvenlik merceğinin ORTA 1'i, seçenek (b)): birimi olmayan bir gün, kişinin daha sonra başlayan bir birim
    satırı varsa **ilk yazılan** satırı okur (`businessday.UnitOn`: en küçük `created_at`, sonra en küçük id; yeniden incelemenin
    güvenlik DÜŞÜK'ü — en erken *başlayan* satır değil: işe girişten önce başlayan, sonradan yazılmış bir taşıma satırı deneme günlerini
    yeniden kovalardı) — gelecek Pazartesi işe giren kişinin bu haftaki dokunuşu yine o birimin şubesini okur, bugünkü profil sonucu geri
    gelir, geçmiş kaymaz (o gün hiç birim çözmüyordu). Kalan tek artık: **konumu olmayan departmanlı eski satır** (profilde `department_id` dolu, `location_id` NULL); 00127
    ona birim yazmadı, çözücü departmanını okumaz (eskiden sütunların birleşimi okurdu). Ürün böyle satır artık üretmez.
+
+## M17-31 uygulama notu (2026-12-22)
+
+Uygulama: hafta kilidinin **DB ve domain yarısı** (dal `m17-31-work`, M17-28 ve M17-29'un üstünde). Migration **00161** (olay
+`work_week_locks`, görüntü `work_week_lock_days` / `work_week_lock_people`, kemerler, `tappa_hr_week_open`) ve **00162** (`transactions`
+kemeri, ayrı dosya — sıcak tablo kuralı); `deploy/README.md` *"M17-31"*. Sorgular `db/queries/worklock.sql`; paketler
+`internal/domain/worklock` (Hold, Lock/Unlock, StateOf, PreLock, CutoffCheck) ve `internal/domain/workhours` (birim × hafta satırları,
+`Rows`); ortak dil `internal/domain/tenant/unitweek.go` (`UnitWeek`, `HeldWrite`, `WeekBelt`, tüketici arayüzü `WeekHolder` —
+`tenant` `worklock`'u import edemez).
+
+1. **Anahtar ve beyan tek ifadedir** (seçim 6): `Hold` işlemin ilk ifadesidir — `lock_timeout` 5 sn'ye bağlanır, birim anahtarları
+   (`'hr-unit:'||tenant||':'||lokasyon||':'||departman|-`) bayt sırasıyla **paylaşımlı** alınır ve aynı ifade `tappa.hr_unit_weeks`'i
+   yazar, sonra eski `lock_timeout` geri konur. `Hold` reddetmez; kilitli kümeyi döndürür, yazarın kendi adımı reddeder. 55P03 →
+   `ErrUnitBusy` (503). Beyanı yalnız `worklock` yazar (redline **R5g**).
+2. **`HeldWrite`**: kümeyi kendi işleminde ön okur, `Hold`'dan sonra yeniden okur; küme kaydıysa bir kez yeniden dener, ikincide
+   `ErrUnitChanged` (409). Durdurulan her yazar onunla açılır: manuel (`WithinWeeks`), talep kararı, inceleme, iptal (tekli ve toplu —
+   satır sınıfı `failed: week locked`), izin Mark/Confirm/gerçek iznin Cancel'ı/Decide, `Staff.Move`. Hafta adımı kapsamdan (ve ADR
+   0037'nin öz-karar kapısından) **sonradır**: kapsam dışı satır yine 404'tür. `Staff.Add` ve plan yazmaları anahtar almaz.
+3. **Dokunuş beklemez** (§4.6): 00162 `WHEN (NEW.channel = 'manual')`; tap yolu `worklock`'u, `'hr-unit:'`'ı ve beyanı anmaz (tarama
+   `TestLockOrder_TheTapWaitsOnNoUnitKey`). Kilitli haftadaki dokunuş yazılır ve geç sayaca düşer (`StateOf.Late`).
+4. **Kilitleme** (seçim 10): yalnız merkez (`permission.ActWeekLock`), işletme anahtarı açık **ve** görüntünün dikişi (`Freezer`) bağlı
+   olmalı; aksi `ErrNotAvailable`. Kilitleyen anahtarı **özel** alır (yöneticinin yazmalarını bekler), olay + görüntü + `week.locked`
+   iz satırı tek işlemdir; zaten kilitli `ErrAlreadyLocked` (yazmaz). Açma tek adım (`week.unlocked`), görüntü kalır.
+5. **İş günü yazarları kaba** (seçim 11): `CutoffCheck` M17-28'in `LockAsk`'ını alır (M17-28 incelemesinin B1'i) ve 00161'in kemeriyle
+   aynı kümeyi denetler, D−1 haftasından itibaren ve erimin sonu sınırlamadan: kişi geçmişinde yalnız kişinin kendi birimleri (o Pazartesi
+   ev birimi ve sonra taşınacağı birimler), departman kademesinde yalnız o `(lokasyon, departman)` birimi, şube kademesinde o lokasyonun
+   birimleri, işletme kademesinde bütün birimler; istisnada kendi gününün haftası ve gün Pazartesi ise önceki hafta, her biri o haftanın
+   Pazartesi ev biriminde. *"İşletmenin bütün birimleri"* kolu yalnız işletme kademesindedir. Anahtar almaz (kişi kilidi altında okur) —
+   adlandırılmış sapma; kemer aynı kümeyi reddeder.
+6. **M17-32'yi bekleyenler:** `Freezer`'ın gerçek rakamları (`TODO(M17-32)`; o zamana dek `Lock` = `ErrNotAvailable`), PreLock'un 5–7.
+   maddeleri, `worklock.Figures` okuyucusunun çizimi. Panel cümleleri (inceleme, manuel, talep reddi) M17-34'ündür; bugün erişilemezler
+   (kilit olamaz), yalnız `ErrUnitChanged` `writeFailed`'a düşer. **M17-34'te teslim edildi** (2026-12-22, M17-31 üçüncü göz B5): kilit
+   öncesi listenin fragmanı, kilit/açma rotaları ve `cmd/tappa/main.go`'nun kablolaması (`worklock.New`, `CountLeave`) — bu dalda
+   yoktur; `origin/m17-34-work`'te `internal/handler/workhours.go`, `internal/handler/weeklock.go`, `main.go:1009-1014`.
+7. **Adlandırılmış bedeller.** Geriye tarihli birim satırı reddi yalnız `tappa_app` oturumundadır (seed ve fikstür sahip olarak yazar);
+   kemerin (c) kolu beyan etmeyen yazarda herhangi bir Pazartesi'de önceki hafta kilitliyse fazladan reddeder (ölçüldü); `RecordDay`
+   iş günü satırı yoksa takvim gününe düşer (`TAPPA_BUSINESS_DAY_FROM`'a bakmaz); DETAIL birim id'lerini taşır, kişi taşımaz; birim
+   testlerinin saatleri 2054'e kaydırıldı (28 yıllık takvim tekrarı — geriye tarih kemeri); `TRUNCATE tenants CASCADE` kapanışı 67,
+   `probeLockTimeout` artık sayıdan türer.

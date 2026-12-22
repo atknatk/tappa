@@ -736,7 +736,9 @@ var isolationTables = map[string]string{
 // untenantedQueries are the two queries that name no business, each for its reason:
 // CreateTenant makes the business, and the legal documents are Taptime's own (a
 // no-tenant-scope table, redline R5's list).
-var untenantedQueries = map[string]bool{"CreateTenant": true, "ListPublishedLegalDocuments": true}
+// M17-31 adds the week lock's two lock_timeout statements (db/queries/worklock.sql): they read and set the
+// transaction's own setting and touch no table, so there is no business to name.
+var untenantedQueries = map[string]bool{"CreateTenant": true, "ListPublishedLegalDocuments": true, "BoundLockTimeout": true, "RestoreLockTimeout": true}
 
 var queryNameRE = regexp.MustCompile(`(?m)^-- name: (\w+)`)
 

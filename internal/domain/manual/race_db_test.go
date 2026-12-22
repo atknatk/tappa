@@ -31,6 +31,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/checkin"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -273,5 +274,85 @@ func TestManualRecord_WritesTheCorrectionAfterItsLastRetry(t *testing.T) {
 	var n int
 	if err := w.owner.QueryRow(w.ctx, `SELECT count(*) FROM transactions WHERE id = $1 AND channel = 'manual'`, got.ID).Scan(&n); err != nil || n != 1 {
 		t.Errorf("the correction's row: %d (%v), want 1", n, err)
+	}
+}
+
+// TestManualRecord_RetriesACorrectionThatWaitedOnTheUnitKey is M17-31's re-measure of M15-05's invariant: the
+// correction's transaction now starts with the week lock's unit key (Hold), so waiting on it moves the transaction's
+// start (now()) further BEFORE a tap that commits meanwhile. A locker holds the person's unit key exclusive; the
+// correction begins and waits on it in Hold; the person's checkout tap is written at once (the tap takes no unit key);
+// the locker lets go, the correction reaches the person's lock, sees the tap and starts again -- and is classified as
+// the correction's surplus (closes,extra), never as an orphan.
+func TestManualRecord_RetriesACorrectionThatWaitedOnTheUnitKey(t *testing.T) {
+	w := newRaceWorld(t)
+	now := time.Now()
+	start := now.Add(-3 * time.Hour)
+	w.directed("in", start, 90, &start)
+	monday := workweek.WeekAt(now.Add(-8*7*24*time.Hour), time.UTC).Monday()
+	w.exec(`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, source) VALUES ($1, $2, $3, $4::date, 'backfill')`,
+		w.tenant, w.who, w.venue, monday.String())
+	key := "hr-unit:" + w.tenant.String() + ":" + w.venue.String() + ":-"
+	locker, err := pgx.Connect(w.ctx, os.Getenv("DATABASE_MIGRATE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = locker.Close(context.Background()) }()
+	ltx, err := locker.Begin(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ltx.Rollback(w.ctx) }()
+	if _, err := ltx.Exec(w.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
+		t.Fatal(err)
+	}
+	var attempts []int
+	var mu sync.Mutex
+	w.rec.beforeLock = func(attempt int) {
+		mu.Lock()
+		attempts = append(attempts, attempt)
+		mu.Unlock()
+	}
+	var wg sync.WaitGroup
+	var typedErr error
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, typedErr = w.rec.Record(w.ctx, Entry{TenantID: w.tenant, EmployeeID: w.who, EnteredBy: w.admin,
+			Direction: Out, At: now.Add(-time.Hour).UTC()})
+	}()
+	for deadline := time.Now().Add(4 * time.Second); ; {
+		var waiting int
+		if err := w.owner.QueryRow(w.ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND mode = 'ShareLock'
+		                                   AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0)`, key).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the correction never waited on the unit key")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	res, err := w.svc.Record(w.ctx, checkin.Request{SessionTenantID: w.tenant, EmployeeID: w.who, TagUID: w.plaque, Ctr: 101,
+		Channel: tap.ChannelNFC, CMACVerified: true, TagTenantID: w.tenant, SourceIP: netip.MustParseAddr("203.0.113.7")})
+	if err != nil {
+		t.Fatalf("the tap while the unit key is held: %v", err)
+	}
+	if err := ltx.Rollback(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	if typedErr != nil {
+		t.Fatalf("the correction: %v", typedErr)
+	}
+	if res.Decision.Type == nil || *res.Decision.Type != tap.TypeOut {
+		t.Fatalf("PREMISE: the tap is %v, want out -- it must have read the check-in open before the correction", res.Decision.Type)
+	}
+	if got := w.classes(); got != "closes,extra" {
+		t.Errorf("checkout classes %q, want closes,extra: the correction that waited on the unit key must be written after the tap", got)
+	}
+	if len(attempts) != 2 || attempts[0] != 0 || attempts[1] != 1 {
+		t.Errorf("attempts %v, want [0 1]: one start again, because the tap committed while the correction waited", attempts)
 	}
 }

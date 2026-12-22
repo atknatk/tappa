@@ -56,7 +56,13 @@ func ReadScope(ctx context.Context, tx pgx.Tx, tenantID, adminUserID uuid.UUID) 
 // ReadActor is ReadScope with the membership's role (M17-04): the matrix's actor from ONE row of ONE statement, so
 // the role and the scope a decision reads are the same snapshot.
 func ReadActor(ctx context.Context, tx pgx.Tx, tenantID, adminUserID uuid.UUID) (permission.Actor, error) {
-	row, err := store.New(tx).ReadAdminScope(ctx, store.ReadAdminScopeParams{TenantID: tenantID, AdminUserID: adminUserID})
+	return ReadActorOn(ctx, store.New(tx), tenantID, adminUserID)
+}
+
+// ReadActorOn is ReadActor on the caller's queries (a week lock's unit-week read, which is handed queries, not the
+// transaction -- tenant.InScope).
+func ReadActorOn(ctx context.Context, q *store.Queries, tenantID, adminUserID uuid.UUID) (permission.Actor, error) {
+	row, err := q.ReadAdminScope(ctx, store.ReadAdminScopeParams{TenantID: tenantID, AdminUserID: adminUserID})
 	if err != nil {
 		return permission.Actor{}, fmt.Errorf("adminauth: read scope: %w", err)
 	}

@@ -121,6 +121,11 @@ var truncateTargets = []struct {
 	{"employee_day_cutoff_history", "TRUNCATE employee_day_cutoff_history"},
 	{"employee_day_cutoff_exceptions", "TRUNCATE employee_day_cutoff_exceptions"},
 	{"day_cutoff_tier_history", "TRUNCATE day_cutoff_tier_history"},
+	// 00161 (M17-31): a unit's week lock and its snapshot. The snapshot's rows name an event, hence CASCADE on the event;
+	// the named table's guard fires first.
+	{"work_week_locks", "TRUNCATE work_week_locks CASCADE"},
+	{"work_week_lock_days", "TRUNCATE work_week_lock_days"},
+	{"work_week_lock_people", "TRUNCATE work_week_lock_people"},
 }
 
 // SQLSTATEs the retry loop classifies on, named rather than matched on message
@@ -164,13 +169,16 @@ const (
 // and shift_log: about 60 relations, still under 66 -- the constant stays. The next phase's tables will cross it;
 // the gate below says so by name.
 //
-// DERIVED FROM THE COUNT (M17-29, 00147, 2026-12-22; M17-31's shape, so the stack's merge moves only the count):
-// transaction_voids takes the closure to 61 (CI run 50974462339), above M17-20's bound of 60, the crossing
-// m17-devir.md §5 named. The constant is no longer a remembered number moved by hand: it is probeHeadroom of
-// deadlock_timeout spread over the measured closure, in whole milliseconds -- 750ms / 64 = 11ms (704ms worst case). A
-// card that adds a tenant table writes the new count into tenantsClosureRelations (the gate below fails on a stale
-// one, naming the count) and the constant follows; the inequality gate still reads both operands from the live
-// database.
+// M17-28 (00160, 2026-12-22) adds three tenant tables keyed to tenants, employees, locations, departments and
+// admin_users: 63 relations, 63 x 15ms = 945ms. M17-29 (00147) takes it to 64.
+//
+// DERIVED FROM THE COUNT (M17-31, 00161, 2026-12-22): the week lock's three tables (the event keyed to tenants,
+// locations, departments and admin_users; the two snapshot tables to tenants and the event) take the closure to 67,
+// measured on the M17-31 scratch database -- 67 x 15ms = 1005ms, not below 1s, the crossing m17-devir.md §5 named. The
+// constant is no longer a remembered number moved by hand: it is probeHeadroom of deadlock_timeout spread over the
+// measured closure, in whole milliseconds -- 750ms / 67 = 11ms (737ms worst case). A card that adds a tenant table
+// writes the new count into tenantsClosureRelations (the gate below fails on a stale one, naming the count) and the
+// constant follows; the inequality gate still reads both operands from the live database.
 const (
 	probeDeadlockTimeout = time.Second // the server's deadlock_timeout; the gate below reads it and fails if it moved
 	probeHeadroom        = 3           // of 4: a quarter of the detector's window is left to the rest of the probe
@@ -179,9 +187,10 @@ const (
 
 // tenantsClosureRelations is the closure as measured, written down (the third eye's round 2: a bound alone hides the
 // number). A migration that adds a table keyed to the closure updates it -- the gate's message names the new count.
-// 60 at 00144; 00147's transaction_voids (keyed to tenants, referenced by nothing) makes it 61; 00160's three tables,
-// each keyed to tenants and referenced by nothing, make it 64.
-const tenantsClosureRelations = 64
+// 60 at 00144; 00160's three tables, each keyed to tenants and referenced by nothing, make it 63; 00147's
+// transaction_voids (keyed to tenants, referenced by nothing) makes the stack of M17-28 and M17-29 64 -- each branch
+// counted its own +n from 60, the merge adds both: 60 + 3 + 1; 00161's three (M17-31) make it 67.
+const tenantsClosureRelations = 67
 
 // probeAttempts is the retry budget, and it is dated rather than derived because
 // nothing mechanical can pin "generous enough".
@@ -629,7 +638,7 @@ func TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector(t *testing.T) 
 			"and a blind left operand makes this inequality pass for free", relations)
 	}
 
-	// probeLockTimeout is derived from tenantsClosureRelations and probeDeadlockTimeout (M17-29): both are checked
+	// probeLockTimeout is derived from tenantsClosureRelations and probeDeadlockTimeout (M17-31): both are checked
 	// against the live database here, so a stale count or a moved deadlock_timeout is red by name.
 	if deadlock != probeDeadlockTimeout {
 		t.Errorf("deadlock_timeout is %v and probeDeadlockTimeout says %v: probeLockTimeout is derived from it -- "+
@@ -637,7 +646,7 @@ func TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector(t *testing.T) 
 	}
 	if relations != tenantsClosureRelations {
 		t.Errorf("the cascade closure of tenants is %d relations, and tenantsClosureRelations says %d: write the measured "+
-			"count down (probeLockTimeout follows it; ADR 0052's M17-29 and M17-28 notes)", relations, tenantsClosureRelations)
+			"count down (probeLockTimeout follows it; ADR 0052's M17-31 note)", relations, tenantsClosureRelations)
 	}
 
 	worst := time.Duration(relations) * probeLockTimeout

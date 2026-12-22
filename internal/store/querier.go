@@ -152,6 +152,17 @@ type Querier interface {
 	AttachPolicyResource(ctx context.Context, arg AttachPolicyResourceParams) (AttachPolicyResourceRow, error)
 	// Is the row with this id this tenant's? It is what RecordAuditEventOnce's 0 rows means.
 	AuditEventVisible(ctx context.Context, arg AuditEventVisibleParams) (bool, error)
+	// worklock.sql -- M17-31 (ADR 0053 §2.1-§2.4; docs/plan/m17-ik.md M17-31): a unit's week lock (00161's work_week_locks and
+	// its two snapshot tables) and the unit advisory keys every stopped write holds against it. Every statement carries the
+	// explicit tenant predicate beside RLS (§4.5).
+	//
+	// THE KEY OF A UNIT is hashtextextended('hr-unit:' || tenant || ':' || location || ':' || coalesce(department, '-'), 0),
+	// written here (a unit is 'location:department-or-dash', internal/domain/tenant's UnitWeek.unitText) and in 00161's
+	// belt the same way (the belt takes it shared without waiting). Writers take it SHARED
+	// (HoldUnitWeeks), the locker EXCLUSIVE (LockUnitForLocking) -- one key, so the locker cannot be in a cycle.
+	// The bound of Hold's (and the locker's) wait (choice 6): the value in force before, then 5s for this transaction. Hold
+	// puts the previous value back after its keys (RestoreLockTimeout), so a later wait keeps today's bound.
+	BoundLockTimeout(ctx context.Context) (BoundLockTimeoutRow, error)
 	// One open invitation, by its id in this business. No row: unknown here, spent, or cancelled
 	// already -- the caller writes no audit row then.
 	CancelAdminInvite(ctx context.Context, arg CancelAdminInviteParams) (CancelAdminInviteRow, error)
@@ -1125,6 +1136,8 @@ type Querier interface {
 	// today's window, no filter: Bitmap Index Scan on transactions_tenant_occurred_idx -> Bitmap Heap
 	// Scan (21 rows) -> Aggregate, the CTE never executed; shared hit=5, 0.31 ms.
 	CountPanelTransactionsByVerdict(ctx context.Context, arg CountPanelTransactionsByVerdictParams) (CountPanelTransactionsByVerdictRow, error)
+	// The pre-lock list's pending claims (choice 13 (2)): claims anchored on the week's raw rows that no decision closed.
+	CountPendingClaimsOnRecords(ctx context.Context, arg CountPendingClaimsOnRecordsParams) (int64, error)
 	// reviews.sql -- the FLAGGED approval queue (M6-04): two reads and one write.
 	//
 	// 🔴 SECTION 4.3 IS THE WHOLE DESIGN OF THIS FILE. A manager approving or
@@ -3759,6 +3772,12 @@ type Querier interface {
 	// The endpoint with its sealed key, for a request that signs (the ping). The key is opened with the
 	// row's own id as AAD, so a sealed value moved to another row does not open.
 	GetWebhookEndpointForSigning(ctx context.Context, tenantID uuid.UUID) (GetWebhookEndpointForSigningRow, error)
+	// Hold's one statement (choice 6): every unit's key SHARED, in the caller's order (the keys' byte order, deduplicated by
+	// the caller; a unit is 'location:department-or-dash'), then -- in the same statement, after the keys -- the
+	// transaction's declaration of the unit-weeks it checked (tappa.hr_unit_weeks, transaction-local: the belt reads it).
+	// Only internal/domain/worklock calls this (redline R5g). The subquery's ORDER BY is the acquisition order: a volatile
+	// target is evaluated after the sort.
+	HoldUnitWeeks(ctx context.Context, arg HoldUnitWeeksParams) (HoldUnitWeeksRow, error)
 	// apikeys.sql -- the integration API's keys (M11 API-3, ADR 0028 §3; migration 00051).
 	//
 	// Every statement here runs inside WithTenant and carries an explicit tenant_id filter (CLAUDE.md
@@ -4330,6 +4349,11 @@ type Querier interface {
 	// rotated_at are the table's (default, NULL). A second endpoint of the business meets
 	// webhook_endpoints_one_per_tenant: a unique violation, SQLSTATE 23505.
 	InsertWebhookEndpoint(ctx context.Context, arg InsertWebhookEndpointParams) (time.Time, error)
+	InsertWorkWeekLock(ctx context.Context, arg InsertWorkWeekLockParams) (InsertWorkWeekLockRow, error)
+	// A snapshot row, person x day (00161's seal: only the lock's own transaction writes it). Numbers only.
+	InsertWorkWeekLockDay(ctx context.Context, arg InsertWorkWeekLockDayParams) error
+	// A snapshot row, person x week: the total, the raw rows the snapshot read (the late counter's input) and the home flag.
+	InsertWorkWeekLockPerson(ctx context.Context, arg InsertWorkWeekLockPersonParams) error
 	// A READ used to label a refused activation for audit_log (internal/invite
 	// classify): "nobody consented / another browser consented" versus the other
 	// refusals. It is NOT the gate -- the gate is the consuming statement's own WHERE.
@@ -5059,6 +5083,9 @@ type Querier interface {
 	// computes the haversine distance from the tap's GPS to each location and checks
 	// the < 150 m radius. Returns every location in the tenant so that check can run.
 	ListLocationsForTenant(ctx context.Context, tenantID uuid.UUID) ([]Location, error)
+	// The business's locked unit-weeks from @from_week on (each unit-week's newest event is a lock): the business-day
+	// writers' lock check (M17-31 choice 11, coarse by level). Rides work_week_locks_tenant_unit_week_idx.
+	ListLockedUnitWeeksFrom(ctx context.Context, arg ListLockedUnitWeeksFromParams) ([]ListLockedUnitWeeksFromRow, error)
 	// The panel's "Phones waiting for approval": the business's open, unexpired requests whose
 	// invitation can still be spent by the binding that asked (a request whose person has since
 	// activated another way, or whose consent moved to another phone, is not shown -- approving it would
@@ -5673,6 +5700,8 @@ type Querier interface {
 	// tenants.day_cutoff is NOT NULL, so a person of the business always has one; a person not returned has none and their
 	// punches are Unbucketed (never a guessed day).
 	ListPeopleDayCutoffs(ctx context.Context, arg ListPeopleDayCutoffsParams) ([]ListPeopleDayCutoffsRow, error)
+	// The employment window of the asked people (M17-09): the home staff is the dated unit intersected with it.
+	ListPeopleEmployment(ctx context.Context, arg ListPeopleEmploymentParams) ([]ListPeopleEmploymentRow, error)
 	// ---------------------------------------------------------------- the leave screens (M17-25) --
 	// THE CARD'S ANNUAL LIST (M17-25): one person's ANNUAL records that start in [@from_day, @through_day] -- the year a
 	// record's days are counted in (M17-21: a record belongs to its start year) -- in every state, a rejected or cancelled
@@ -6476,6 +6505,15 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
 	// employee_unit_assignments_tenant_employee_from_idx.
 	ListUnitAssignmentsOfPeople(ctx context.Context, arg ListUnitAssignmentsOfPeopleParams) ([]ListUnitAssignmentsOfPeopleRow, error)
+	// The raw rows a unit's week can hold (choice 4, FD-10), in ONE statement: every row of the home staff (every venue) and
+	// every row at the unit's venue, in [from_at, through_at) -- the week's business days read with a day's margin each side
+	// (the caller buckets each row into its read-time business day and keeps the week's). reject, ignored, practice and
+	// voided rows are not raw rows; a pending or a rejected flag is. The venue is the row's own or, on a holding row, its
+	// site's (FD-19).
+	ListUnitWeekRawPunches(ctx context.Context, arg ListUnitWeekRawPunchesParams) ([]ListUnitWeekRawPunchesRow, error)
+	// The newest event of each asked unit-week: units[i] ('location:department-or-dash'), weeks[i] and onward[i] (every week
+	// from weeks[i] on). Hold reads it after its keys; the caller keeps the ones whose newest action is 'lock'.
+	ListUnitWeekStates(ctx context.Context, arg ListUnitWeekStatesParams) ([]ListUnitWeekStatesRow, error)
 	// THE DELIVERY LOG (the owner's panel): the business's deliveries, newest first, a page at a time.
 	// The position is the last row shown, (created_at, id): every row strictly before it in that order.
 	// created_at <= @before_at is the index condition (webhook_deliveries_tenant_created_idx); the id
@@ -6483,6 +6521,8 @@ type Querier interface {
 	// delivery carries); nothing of the endpoint's address is read. A settled row past the retention is
 	// not shown (THE RETENTION above).
 	ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeliveriesParams) ([]ListWebhookDeliveriesRow, error)
+	// A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them).
+	ListWeekLockPeople(ctx context.Context, arg ListWeekLockPeopleParams) ([]ListWeekLockPeopleRow, error)
 	// The REPORTS section's read (M6-07 phase A): the raw material worked hours are
 	// computed from. One row per DIRECTION-CARRYING record, ordered so that one pass
 	// over the result reconstructs each person's in/out chain.
@@ -7031,6 +7071,9 @@ type Querier interface {
 	// Only the e-mail mode takes it (internal/invite); the panel mode's issuing
 	// transaction is unchanged.
 	LockTenantForInviteLimits(ctx context.Context, tenantID uuid.UUID) error
+	// The lock and unlock transactions' one key (choice 10), EXCLUSIVE: it waits for every writer holding the unit shared,
+	// and every later writer queues behind it.
+	LockUnitForLocking(ctx context.Context, arg LockUnitForLockingParams) error
 	// SERIALISE ONE BUSINESS'S PINGS (and, with API-10, its "resend"s -- ADR 0028 §6: one bucket, ten an
 	// hour). The bucket is a READ-THEN-DECIDE over audit_log (ReadWebhookBucket), and without a lock N
 	// concurrent pings all count before any has committed and all pass. LockAPIDeactivationBudget's
@@ -7422,6 +7465,11 @@ type Querier interface {
 	// M17-29 (choice 5): and whether the record is voided -- a voided record takes no decision (review.ErrVoided, read after
 	// the scope so another branch's voided record answers as one that does not exist).
 	ReadReviewTarget(ctx context.Context, arg ReadReviewTargetParams) (ReadReviewTargetRow, error)
+	// Whether the unit is this business's: the venue, and the department under it (the pair read from departments, M17-08).
+	ReadUnitPair(ctx context.Context, arg ReadUnitPairParams) (bool, error)
+	// One unit-week's newest event (its state, its moment and its actor): the lock transaction's idempotent short-circuit
+	// and the page's state.
+	ReadUnitWeekEvent(ctx context.Context, arg ReadUnitWeekEventParams) (ReadUnitWeekEventRow, error)
 	// What the void's gates read about a record, under its decision key (M17-29 choice 3): its person, its venue and its
 	// business-day anchor (the scope's two facts), whether it is a holding peer's row, its verdict, channel, writer and
 	// practice bit (the not-voidable classes and the pending flag's decision class), whether it is already voided, and
@@ -7574,6 +7622,7 @@ type Querier interface {
 	// revived by a resend gets ONE try -- failing, it is dead again -- so one bucket slot is one request;
 	// a pending one keeps the rest of its schedule. Not under a live lease (the caller refused that).
 	ResendWebhookDelivery(ctx context.Context, arg ResendWebhookDeliveryParams) (int64, error)
+	RestoreLockTimeout(ctx context.Context, previous string) error
 	// RETIRE: the old plaque of a "Replace tag", stamped with what replaced it.
 	//
 	// THE ROW IS NOT DELETED AND CANNOT BE (00004 revokes DELETE from tappa_app):

@@ -16,6 +16,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -437,7 +438,11 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 			return nil
 		}
 	}
-	err := s.rec.WithinFirst(ctx, d.TenantID, employeeID, first, func(ctx context.Context, tx pgx.Tx, write manual.Write) error {
+	// THE UNIT KEYS BEFORE EVERY OTHER (M17-31 choices 6, 9): the anchor's unit-week, and an approval's record's.
+	weeks := tenant.InScope(d.TenantID, d.DecidedBy, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+		return claimWeeks(ctx, q, d, anchorID)
+	})
+	err := s.rec.WithinWeeks(ctx, d.TenantID, employeeID, weeks, first, func(ctx context.Context, tx pgx.Tx, write manual.Write) error {
 		out, refused = Decided{}, nil
 		now := s.clock()
 		q := store.New(tx)
@@ -466,6 +471,12 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 		// under the person's FOR SHARE (00133, 00134); this read names the refusal.
 		selfDecided, err := gateDecider(ctx, tx, d, c.EmployeeID)
 		if err != nil {
+			return err
+		}
+		// THE WEEK LOCK, AFTER THE SCOPE AND THE DECIDER (M17-31 choice 9): the anchor's week and, for an approval, the
+		// record's -- a decision is refused, the claim stays pending. Read under the unit keys WithinWeeks holds.
+		if err := claimWeekOpen(ctx, q, d, c.AnchorTransactionID); err != nil {
+			refused = nil
 			return err
 		}
 		detail := decideDetail{ClaimID: c.ID.String(), AnchorID: c.AnchorTransactionID.String(), Kind: c.Kind,
@@ -574,11 +585,60 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 	return out, nil
 }
 
+// claimWeeks is a decision's unit-weeks: the anchor's (its read-time business day's week, the person's home unit on its
+// Monday) and, for an approval, the record's at its moment (the Edit's, else the claimed one). An unknown claim holds
+// nothing (the decision answers it).
+func claimWeeks(ctx context.Context, q *store.Queries, d Decision, anchorID uuid.UUID) ([]tenant.UnitWeek, error) {
+	c, err := q.GetPunchClaimForDecision(ctx, store.GetPunchClaimForDecisionParams{TenantID: d.TenantID, ID: d.ClaimID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the claim's weeks: %w", err)
+	}
+	a, err := q.ReadReviewTarget(ctx, store.ReadReviewTargetParams{TenantID: d.TenantID, ID: anchorID})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("read the anchor's week: %w", err)
+	}
+	var punches []tenant.Punch
+	if err == nil {
+		punches = append(punches, tenant.Punch{EmployeeID: c.EmployeeID, At: a.OccurredAt})
+	}
+	if d.Outcome == Approved {
+		at := c.ClaimedAt
+		if d.At != nil {
+			at = *d.At
+		}
+		punches = append(punches, tenant.Punch{EmployeeID: c.EmployeeID, At: at})
+	}
+	return tenant.RecordWeeks(ctx, q, d.TenantID, punches...)
+}
+
+// claimWeekOpen refuses a decision whose unit-weeks hold a locked one (tenant.ErrWeekLocked). The set is read again
+// here, under the keys; worklock's state read is the same statement Hold ran.
+func claimWeekOpen(ctx context.Context, q *store.Queries, d Decision, anchorID uuid.UUID) error {
+	ws, err := claimWeeks(ctx, q, d, anchorID)
+	if err != nil || len(ws) == 0 {
+		return err
+	}
+	locked, err := worklock.LockedOf(ctx, q, d.TenantID, ws)
+	if err != nil {
+		return err
+	}
+	if len(locked) > 0 {
+		return tenant.Locked(locked[0])
+	}
+	return nil
+}
+
 // insertDecisionError maps InsertPunchClaimDecision's refusals. The trigger's newer arms are mapped by
 // CONSTRAINT name (00134: claim_approval_needs_head_office, claim_decision_needs_active_decider -- the latter
 // is the domain gate's belt, refused as any other refusal); 00068's and 00133's self-decision arms keep
 // their message prefix (they carry no name).
 func insertDecisionError(err error) error {
+	if week, ok := tenant.WeekBelt(err); ok {
+		return week
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrUnknownClaim
 	}

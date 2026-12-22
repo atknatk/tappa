@@ -33,8 +33,11 @@
 // sentinels, so a race the Go gate lost still reads as a sentence. When the Go gate is right they never fire.
 //
 // LOCKS: every write takes the person's 'leave:' lock before it reads anything the rule reads, and a batch takes every
-// person's lock in uuid byte order before its first record. A plan write (M17-23) takes 'shift-plan:' before 'leave:';
-// M17-31's unit lock will come before both. No leave write takes the tap's person lock, tags or the feed counters, and
+// person's lock in uuid byte order before its first record. A plan write (M17-23) takes 'shift-plan:' before 'leave:'.
+// M17-31's unit key comes before every key here: Mark, Confirm, Cancel (of a pending or approved record) and Decide
+// take it shared as the transaction's first statement (worklock.Hold, through tenant.HeldWrite -- before Actor.Mark),
+// and a record in a locked unit-week is refused at its week step, after the record's view and ADR 0037. A plan write
+// takes no unit key: a planned label is not a figure a lock freezes (00161's belt passes origin 'shift_plan'). No leave write takes the tap's person lock, tags or the feed counters, and
 // the tap path reads no leave table (§4.6: a tap never waits for leave).
 //
 // PERSONAL DATA (M17-20's log rule, CLAUDE.md §7): an error here is a sentinel that echoes no input; the audit detail
@@ -60,6 +63,8 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/leaverules"
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
@@ -330,9 +335,11 @@ func (s *Service) Mark(ctx context.Context, actor Actor, cmd MarkCmd) (Marked, e
 		return Marked{}, err
 	}
 	var out Marked
-	err = s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, tenant.InScope(tenantID, actorID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+		return tenant.RangeWeeks(ctx, q, tenantID, cmd.EmployeeID, cmd.From, cmd.Through)
+	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		out = Marked{}
-		// 2. The actor's mark is the transaction's first statement; then the person's leave lock.
+		// 2. The actor's mark is the first statement after the unit keys; then the person's leave lock.
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("leave: mark the actor: %w", err)
 		}
@@ -398,6 +405,10 @@ func (s *Service) Mark(ctx context.Context, actor Actor, cmd MarkCmd) (Marked, e
 		if err != nil {
 			return err
 		}
+		// 6b. The week lock (M17-31 choice 9): after the days' view, so a locked week out of view is the 404 above.
+		if len(locked) > 0 {
+			return tenant.Locked(locked[0])
+		}
 
 		// 7-9. The punches, the overlap, the gates.
 		facts, err := s.readFacts(ctx, q, tenantID, cmd.EmployeeID, days, needAll)
@@ -451,7 +462,9 @@ func (s *Service) Confirm(ctx context.Context, actor Actor, recordID uuid.UUID) 
 		return 0, ErrInvalid
 	}
 	var out leaverules.Status
-	err = s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, tenant.InScope(tenantID, actorID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+		return recordWeeks(ctx, q, tenantID, recordID, false)
+	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("leave: mark the actor: %w", err)
 		}
@@ -503,6 +516,10 @@ func (s *Service) Confirm(ctx context.Context, actor Actor, recordID uuid.UUID) 
 		_, selfDecided, err := ownRow(who, p, actorID)
 		if err != nil {
 			return err
+		}
+		// 7b. The week lock (M17-31 choice 9), after the lookup's view.
+		if len(locked) > 0 {
+			return tenant.Locked(locked[0])
 		}
 		// 8-10. The punches, the overlap without the record itself, the gates (Actual: the planned day is new there).
 		facts, err := s.readFacts(ctx, q, tenantID, rec.EmployeeID, days, needAll)
@@ -556,7 +573,9 @@ func (s *Service) Cancel(ctx context.Context, actor Actor, recordID uuid.UUID) e
 	if recordID == uuid.Nil {
 		return ErrInvalid
 	}
-	err = s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, tenant.InScope(tenantID, actorID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+		return recordWeeks(ctx, q, tenantID, recordID, true)
+	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("leave: mark the actor: %w", err)
 		}
@@ -589,6 +608,11 @@ func (s *Service) Cancel(ctx context.Context, actor Actor, recordID uuid.UUID) e
 		own := p.link != nil && *p.link == actorID
 		if own && !owner && state != statePlanned {
 			return ErrOwnRow
+		}
+		// The week lock (M17-31 choice 9) stops the end of REAL leave only: a planned label's cancellation is no figure
+		// a lock froze (00161's belt passes it), so it holds nothing.
+		if len(locked) > 0 && state != statePlanned {
+			return tenant.Locked(locked[0])
 		}
 		if err := q.InsertLeaveStep(ctx, store.InsertLeaveStepParams{TenantID: tenantID, RecordID: recordID, Step: stepCancelled, CreatedBy: actorID}); err != nil {
 			if r := leaveRefusal(err); errors.Is(r, ErrNotPending) {
@@ -731,6 +755,22 @@ func statusWord(s leaverules.Status) string {
 	return ""
 }
 
+// recordWeeks is a record's unit-weeks (every day's week, the person's home unit on its Monday): the set a step of it
+// holds. realOnly holds nothing for a planned label (Cancel). An unknown record holds nothing (the lookup answers it).
+func recordWeeks(ctx context.Context, q *store.Queries, tenantID, recordID uuid.UUID, realOnly bool) ([]tenant.UnitWeek, error) {
+	rec, err := q.GetLeaveRecord(ctx, store.GetLeaveRecordParams{TenantID: tenantID, ID: recordID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("leave: read the record's weeks: %w", err)
+	}
+	if realOnly && stateOf(rec) == statePlanned {
+		return nil, nil
+	}
+	return tenant.RangeWeeks(ctx, q, tenantID, rec.EmployeeID, dateOf(rec.StartDate), dateOf(rec.EndDate))
+}
+
 func getRecord(ctx context.Context, q *store.Queries, tenantID, id uuid.UUID) (store.GetLeaveRecordRow, error) {
 	rec, err := q.GetLeaveRecord(ctx, store.GetLeaveRecordParams{TenantID: tenantID, ID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -782,13 +822,16 @@ func leaveRefusal(err error) error {
 // refusal is a transaction's error as the caller sees it: a sentinel of this package (or adminauth's) kept as it is,
 // a belt's refusal at the commit (TL001, WithTenant wraps the commit's error) mapped, anything else wrapped.
 func refusal(err error) error {
+	if week, ok := tenant.WeekBelt(err); ok {
+		return week
+	}
 	if mapped := leaveRefusal(err); mapped != err {
 		return mapped
 	}
 	for _, known := range []error{ErrInvalid, ErrTypeOff, ErrUnknownPerson, ErrArchived, ErrOutsideEmployment,
 		ErrDaysOutOfView, ErrOwnRow, ErrPunchesOnDay, ErrOverlap, ErrGate, ErrGateWithheld, ErrUnknownRecord, ErrNotPlanned, ErrNotLive,
 		ErrNotPending, ErrHeadOfficeOnly, ErrInactiveDecider, ErrNeedsHeadOffice, ErrWrittenByYou,
-		adminauth.ErrNoActor, adminauth.ErrScopeUnavailable} {
+		adminauth.ErrNoActor, adminauth.ErrScopeUnavailable, tenant.ErrWeekLocked, tenant.ErrUnitChanged, tenant.ErrUnitBusy} {
 		if errors.Is(err, known) {
 			return err
 		}

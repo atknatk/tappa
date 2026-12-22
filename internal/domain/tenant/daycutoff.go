@@ -309,8 +309,15 @@ type DayCutoffs struct {
 	// confirmations of one version reach the lock together (Staff.beforeBudget's pattern).
 	// nil in production.
 	beforeWrite func(ctx context.Context)
-	// lockCheck is the week lock's hook (LockCheck, M17-31): nil until then -- no week is locked.
+	// lockCheck is the week lock's hook (LockCheck, M17-31; CheckWeeks): nil in a test -- 00161's belt still refuses.
 	lockCheck LockCheck
+}
+
+// CheckWeeks fills the week lock's hook (M17-31: worklock.CutoffCheck in production). It returns s for the wiring's
+// one line.
+func (s *DayCutoffs) CheckWeeks(check LockCheck) *DayCutoffs {
+	s.lockCheck = check
+	return s
 }
 
 // NewDayCutoffs wires it. Every dependency is required: without the trail a change would
@@ -1444,6 +1451,9 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 		out = CutoffChange{From: stored, To: c.Value}
 		return nil
 	})
+	if week, ok := WeekBelt(err); ok {
+		return CutoffChange{}, week
+	}
 	if err != nil {
 		return CutoffChange{}, err
 	}

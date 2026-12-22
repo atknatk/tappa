@@ -38,7 +38,7 @@ func (stubTrail) RecordTx(context.Context, pgx.Tx, audit.Event) (uuid.UUID, erro
 
 type stubRecorder struct{ t *testing.T }
 
-func (s stubRecorder) WithinFirst(context.Context, uuid.UUID, uuid.UUID, func(context.Context, pgx.Tx) error, manual.TxFunc) error {
+func (s stubRecorder) WithinWeeks(context.Context, uuid.UUID, uuid.UUID, manual.WeeksOf, func(context.Context, pgx.Tx) error, manual.TxFunc) error {
 	s.t.Helper()
 	s.t.Fatal("the recorder was reached")
 	return nil

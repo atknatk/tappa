@@ -83,6 +83,8 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -669,7 +671,10 @@ func (r *Recorder) Record(ctx context.Context, e Entry) (Recorded, error) {
 		return Recorded{}, err
 	}
 	var out Recorded
-	err := r.Within(ctx, e.TenantID, e.EmployeeID, func(ctx context.Context, tx pgx.Tx, write Write) error {
+	weeks := tenant.InScope(e.TenantID, e.EnteredBy, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+		return tenant.RecordWeeks(ctx, q, e.TenantID, tenant.Punch{EmployeeID: e.EmployeeID, At: e.At})
+	})
+	err := r.WithinWeeks(ctx, e.TenantID, e.EmployeeID, weeks, nil, func(ctx context.Context, tx pgx.Tx, write Write) error {
 		q := store.New(tx)
 		prior, err := q.ExistingManualRecord(ctx, store.ExistingManualRecordParams{
 			TenantID:   e.TenantID,
@@ -701,7 +706,8 @@ func (r *Recorder) Record(ctx context.Context, e Entry) (Recorded, error) {
 		r.log.Info("manual record not written: this minute already has the author's record",
 			"record_id", out.ID, "employee_id", e.EmployeeID, "entered_by", e.EnteredBy, "same", same)
 		return out, err
-	case errors.Is(err, ErrVenue), errors.Is(err, ErrUnknownEmployee):
+	case errors.Is(err, ErrVenue), errors.Is(err, ErrUnknownEmployee),
+		errors.Is(err, tenant.ErrWeekLocked), errors.Is(err, tenant.ErrUnitChanged), errors.Is(err, tenant.ErrUnitBusy):
 		return Recorded{}, err
 	case isWriterRefusal(err):
 		// Nothing was written. An attempt at one's OWN record leaves one trail row, after the rollback.
@@ -790,6 +796,56 @@ func (r *Recorder) Within(ctx context.Context, tenantID, employeeID uuid.UUID, f
 // §2.4's order: a record's 'punch-decision:' key comes before the tap person lock). A claim's approval takes its
 // anchor's decision key there, so a void of the anchor and the approval are serial. nil: Within.
 func (r *Recorder) WithinFirst(ctx context.Context, tenantID, employeeID uuid.UUID, first func(ctx context.Context, tx pgx.Tx) error, fn TxFunc) error {
+	return r.WithinWeeks(ctx, tenantID, employeeID, nil, first, fn)
+}
+
+// WeeksOf reads the unit-weeks a write touches (tenant.RecordWeeks), with q the transaction's.
+type WeeksOf func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error)
+
+// WithinWeeks is WithinFirst behind the week lock's unit keys (M17-31 choices 6 and 9): weeks is read once in a
+// transaction of its own, and at the head of EVERY attempt -- before first and the person's tap lock -- worklock.Hold
+// takes the units' keys shared and declares the set; weeks is read again under the keys, and a set that moved starts the
+// whole write once more (twice: ErrUnitChanged). A record whose own unit-week is locked is refused by write at the
+// week step (after the writer's scope): tenant.ErrWeekLocked, nothing written. nil weeks: WithinFirst, no keys (the
+// belt of 00162 still refuses an undeclared record in a locked week).
+func (r *Recorder) WithinWeeks(ctx context.Context, tenantID, employeeID uuid.UUID, weeks WeeksOf, first func(ctx context.Context, tx pgx.Tx) error, fn TxFunc) error {
+	if weeks == nil {
+		return r.within(ctx, tenantID, employeeID, nil, first, fn)
+	}
+	for moved := 0; moved < 2; moved++ {
+		var before []tenant.UnitWeek
+		if err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			var err error
+			before, err = weeks(ctx, store.New(tx))
+			return err
+		}); err != nil {
+			return err
+		}
+		hold := func(ctx context.Context, tx pgx.Tx) ([]tenant.UnitWeek, error) {
+			locked, err := worklock.Hold(ctx, tx, tenantID, before)
+			if err != nil {
+				return nil, err
+			}
+			after, err := weeks(ctx, store.New(tx))
+			if err != nil {
+				return nil, err
+			}
+			if !tenant.SameUnitWeeks(before, after) {
+				return nil, tenant.ErrUnitsMoved
+			}
+			return locked, nil
+		}
+		err := r.within(ctx, tenantID, employeeID, hold, first, fn)
+		if !errors.Is(err, tenant.ErrUnitsMoved) {
+			return err
+		}
+	}
+	return tenant.ErrUnitChanged
+}
+
+// within is the attempts' loop: hold (the unit keys) first, then first, then the person's tap lock, then fn.
+func (r *Recorder) within(ctx context.Context, tenantID, employeeID uuid.UUID, hold func(ctx context.Context, tx pgx.Tx) ([]tenant.UnitWeek, error),
+	first func(ctx context.Context, tx pgx.Tx) error, fn TxFunc) error {
 	switch {
 	case tenantID == uuid.Nil:
 		return errors.New("manual: tenant id is required")
@@ -807,6 +863,13 @@ func (r *Recorder) WithinFirst(ctx context.Context, tenantID, employeeID uuid.UU
 	for attempt := 0; ; attempt++ {
 		written = written[:0]
 		err = r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			var locked []tenant.UnitWeek
+			if hold != nil {
+				var err error
+				if locked, err = hold(ctx, tx); err != nil {
+					return err
+				}
+			}
 			if first != nil {
 				if err := first(ctx, tx); err != nil {
 					return err
@@ -816,7 +879,7 @@ func (r *Recorder) WithinFirst(ctx context.Context, tenantID, employeeID uuid.UU
 				return err
 			}
 			return fn(ctx, tx, func(e Entry) (Recorded, error) {
-				out, err := r.writeTx(ctx, tx, tenantID, employeeID, e)
+				out, err := r.writeTx(ctx, tx, tenantID, employeeID, e, locked)
 				if err == nil {
 					written = append(written, entered{e, out})
 				}
@@ -899,7 +962,7 @@ func (r *Recorder) lock(ctx context.Context, tx pgx.Tx, tenantID, employeeID uui
 // writeTx is Write: the refusals, the read, the INSERT and the trail row, in Within's transaction.
 // The entry must be the locked person's -- a record of somebody else's would be written outside
 // their lock.
-func (r *Recorder) writeTx(ctx context.Context, tx pgx.Tx, tenantID, employeeID uuid.UUID, e Entry) (Recorded, error) {
+func (r *Recorder) writeTx(ctx context.Context, tx pgx.Tx, tenantID, employeeID uuid.UUID, e Entry, locked []tenant.UnitWeek) (Recorded, error) {
 	if e.TenantID != tenantID || e.EmployeeID != employeeID {
 		return Recorded{}, errors.New("manual: the entry is not the locked person's")
 	}
@@ -907,10 +970,15 @@ func (r *Recorder) writeTx(ctx context.Context, tx pgx.Tx, tenantID, employeeID 
 		return Recorded{}, err
 	}
 	var out Recorded
-	err := r.write(ctx, tx, e, r.Backdated(e.At), &out)
+	err := r.write(ctx, tx, e, r.Backdated(e.At), locked, &out)
+	if week, ok := tenant.WeekBelt(err); ok {
+		return Recorded{}, week
+	}
 	switch {
 	case err == nil:
 		return out, nil
+	case errors.Is(err, tenant.ErrWeekLocked):
+		return Recorded{}, err
 	case errors.Is(err, ErrVenue):
 		return Recorded{}, ErrVenue
 	case isWriterRefusal(err):
@@ -927,7 +995,7 @@ func (r *Recorder) writeTx(ctx context.Context, tx pgx.Tx, tenantID, employeeID 
 }
 
 // write is the read, the INSERT and the trail row of one record.
-func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool, out *Recorded) error {
+func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool, locked []tenant.UnitWeek, out *Recorded) error {
 	q := store.New(tx)
 	// WHO AND WHERE, READ FIRST IN THE SAME TRANSACTION, so a 0-row INSERT below can
 	// be told apart: no such person (ErrUnknownEmployee) or no venue to file a
@@ -947,6 +1015,16 @@ func (r *Recorder) write(ctx context.Context, tx pgx.Tx, e Entry, backdated bool
 	}
 	if err := writerInScope(ctx, q, e, w, who.LocationID); err != nil {
 		return err
+	}
+	// THE WEEK LOCK, AFTER THE WRITER'S SCOPE (M17-31 choice 9): the record's own unit-week, held by WithinWeeks.
+	if len(locked) > 0 {
+		uw, ok, err := tenant.RecordUnitWeek(ctx, q, e.TenantID, tenant.Punch{EmployeeID: e.EmployeeID, At: e.At})
+		if err != nil {
+			return err
+		}
+		if at, hit := tenant.LockedIn(locked, uw.Unit, uw.Week); ok && hit {
+			return tenant.Locked(at)
+		}
 	}
 	if e.SiteLocationID != uuid.Nil {
 		v, err := PartnerGate(w, e.HoldForReview)

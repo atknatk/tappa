@@ -5,7 +5,7 @@
 -- to judge where a tenant has a counter that moved, and the row counts only bite where there are rows.
 -- test/fixtures/seed.sql is master data and writes none of the append-only tables (its header says
 -- why) but the unit history's starting rows of its own employees (M17-08), so this file puts at least one
--- row into each of the twenty-one append-only tables
+-- row into each of the twenty-four append-only tables
 -- pg-restore-verify.sh's trunc_tables names, and moves one tenant's feed counter, the way the product
 -- writes them: transactions through the punch_feed trigger (punch_events and feed_counters are never
 -- written here by hand), a review through its validation trigger, a claim and its decision through
@@ -174,6 +174,18 @@ VALUES ('c4a10000-0000-4000-8000-000000000001', 'c4a10000-0000-4000-8000-0000000
 INSERT INTO employee_day_cutoff_exceptions (tenant_id, employee_id, day, day_cutoff, created_by)
 VALUES ('c4a10000-0000-4000-8000-000000000001', 'c4a10000-0000-4000-8000-000000000031', date '2026-12-31',
         time '06:00', 'c4a10000-0000-4000-8000-000000000041');
+
+-- The week lock (00161, M17-31): the cook's unit's past week locked by the owner, and its numbers-only snapshot -- one
+-- person row and one day row, in the lock's own transaction (work_week_lock_snapshot_sealed holds for every role). As
+-- tappa_owner: the actor belt binds the tappa_app session alone; the unit pair holds for every role.
+INSERT INTO work_week_locks (id, tenant_id, location_id, department_id, week_start, action, actor_id)
+VALUES ('c4a10000-0000-4000-8000-000000000096', 'c4a10000-0000-4000-8000-000000000001', 'c4a10000-0000-4000-8000-000000000011',
+        'c4a10000-0000-4000-8000-000000000021', date '2026-12-07', 'lock', 'c4a10000-0000-4000-8000-000000000041');
+INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home)
+VALUES ('c4a10000-0000-4000-8000-000000000001', 'c4a10000-0000-4000-8000-000000000096', 'c4a10000-0000-4000-8000-000000000031', 480, 2, true);
+INSERT INTO work_week_lock_days (tenant_id, lock_id, employee_id, work_date, unit_minutes, elsewhere_minutes)
+VALUES ('c4a10000-0000-4000-8000-000000000001', 'c4a10000-0000-4000-8000-000000000096', 'c4a10000-0000-4000-8000-000000000031', date '2026-12-07',
+        480, 0);
 
 -- The plan history (00097, T27), the way the product writes it: a plan change on tenants, and the
 -- tenants_plan_history trigger writes the tenant's first row (its founding plan, since signup) and

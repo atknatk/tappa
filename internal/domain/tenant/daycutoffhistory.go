@@ -76,8 +76,8 @@ type LockAsk struct {
 }
 
 // LockCheck is the week lock's hook (M17-31): it is handed the write's LockAsk inside the write's transaction, after the
-// person's lock and before the row, and its error refuses the write. nil in a test: no week is locked (00161's belt still
-// refuses).
+// person's lock and before the row, and its error refuses the write. worklock.CutoffCheck in production; nil in a test
+// (00161's belt answers then).
 type LockCheck func(ctx context.Context, tx pgx.Tx, ask LockAsk) error
 
 // PersonCutoffCommand is a person's history write: Value from From on (nil = back to the cascade).
@@ -197,6 +197,9 @@ func (s *DayCutoffs) SetPersonFrom(ctx context.Context, c PersonCutoffCommand) (
 		})
 		return err
 	})
+	if week, ok := WeekBelt(err); ok {
+		return DatedCutoffChange{}, week
+	}
 	if err != nil {
 		return DatedCutoffChange{}, err
 	}
@@ -257,6 +260,9 @@ func (s *DayCutoffs) SetException(ctx context.Context, c ExceptionCutoffCommand)
 		})
 		return err
 	})
+	if week, ok := WeekBelt(err); ok {
+		return DatedCutoffChange{}, week
+	}
 	if err != nil {
 		return DatedCutoffChange{}, err
 	}

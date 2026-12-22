@@ -53,6 +53,10 @@ var leaveUnviewedReaders = map[string]string{
 	"internal/domain/leave/plan.go:endedBySlices": "caller-gated: the slice arm returns before the view step (plan.go, " +
 		"in.Label empty); its gate is the plan write's ActShiftPlan on the unit, and the unit owns its label (00144's " +
 		"leave_plan_entry_names_the_unit, M17-23 cost (e)) -- the plan arm's own unit",
+	"internal/domain/leave/leave.go:recordWeeks": "counted (M17-31 choice 8): a record's unit-weeks, the week lock's Go " +
+		"gate on its step -- a rule's input, never shown",
+	"internal/domain/leave/weekopen.go:WeekOpen": "counted (M17-31 choice 13): the pre-lock list's two numbers for head " +
+		"office (ActWeekLock), whose view looks at no unit; no record, type or reason leaves it",
 	"internal/domain/leave/card.go:AnnualCard": "card-gated (M17-25): ActLeaveRead over the person's profile venue " +
 		"(card.go), the card's own rule, not view.go's dated unit; annual records only",
 }
