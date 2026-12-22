@@ -104,7 +104,9 @@ var tableFreeLocks = map[string]string{
 var (
 	// tableFreeLockShape is the WHOLE prepared body (security LOW 2): one SELECT of one pg_advisory_xact_lock over one
 	// hashtextextended, and nothing before or after it -- a CTE, a second column or a second statement is not a lock.
-	tableFreeLockShape = regexp.MustCompile(`(?is)^\s*SELECT\s+pg_advisory_xact_lock\(\s*hashtextextended\([^;]*\)\s*\)\s*;?\s*$`)
+	// queryBody hands over the rest of the `-- name:` line, so the body opens with sqlc's result annotation; a lock
+	// returns nothing, so the one annotation allowed is :exec (CI 50998035488 measured the real body refused without it).
+	tableFreeLockShape = regexp.MustCompile(`(?is)^\s*(?::exec\s+)?SELECT\s+pg_advisory_xact_lock\(\s*hashtextextended\([^;]*\)\s*\)\s*;?\s*$`)
 	// tableFreeLockWords are what a lock never says: a write, a CTE, a table.
 	tableFreeLockWords = regexp.MustCompile(`(?i)\b(UPDATE|INSERT|DELETE|WITH|FROM|JOIN)\b`)
 	// tableFreeLockCall is every call in the body; a lock calls the two lock functions and sqlc.arg alone.
@@ -151,6 +153,20 @@ func TestTableFreeLocks_TheShapeIsChecked(t *testing.T) {
 	if f := tableFreeLockFindings(ok); f != "" {
 		t.Fatalf("CONTROL: the real shape is refused: %s", f)
 	}
+	// The body as the belt reads it, from the file: a control on a hand-copied string passed while the real body, which
+	// opens with sqlc's :exec, was refused (CI 50998035488).
+	file, real, found := findQuery(t, "LockPunchDecision")
+	if !found {
+		t.Fatal("CONTROL: no LockPunchDecision in db/queries")
+	}
+	if f := tableFreeLockFindings(real); f != "" {
+		t.Fatalf("CONTROL: the real body in %s is refused: %s", file, f)
+	}
+	for _, annotation := range []string{":one\n", ":many\n", ":execrows\n"} {
+		if tableFreeLockFindings(annotation+ok) == "" {
+			t.Errorf("CONTROL: a lock annotated %q passes; a lock returns nothing, so only :exec is one", annotation)
+		}
+	}
 	for what, body := range map[string]string{
 		"a table read":    "SELECT pg_advisory_xact_lock(hashtextextended(t.id::text, 0)) FROM transactions t WHERE t.id = sqlc.arg('tenant_id');",
 		"a session lock":  "SELECT pg_advisory_lock(hashtextextended(sqlc.arg('tenant_id')::uuid::text, 0));",
@@ -166,11 +182,14 @@ func TestTableFreeLocks_TheShapeIsChecked(t *testing.T) {
 		"two xact locks": "SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg('tenant_id')::uuid::text, 0)), " +
 			"pg_advisory_xact_lock(hashtextextended(sqlc.arg('tenant_id')::uuid::text, 1));",
 	} {
-		f := tableFreeLockFindings(body)
-		if f == "" {
-			t.Errorf("CONTROL: %s passes as a table-free lock", what)
+		// Each control both bare and as queryBody hands it over, so the allowed annotation opens no way past them.
+		for _, b := range []string{body, ":exec\n" + body} {
+			f := tableFreeLockFindings(b)
+			if f == "" {
+				t.Errorf("CONTROL: %s passes as a table-free lock (body %q)", what, b)
+			}
+			t.Logf("%s: %s", what, f)
 		}
-		t.Logf("%s: %s", what, f)
 	}
 }
 

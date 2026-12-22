@@ -150,6 +150,10 @@ func (r *Reader) Fine() int { return 1 }
 			case ".git", "node_modules", "vendor", ".tools", "mobile", "android":
 				return filepath.SkipDir
 			}
+			// A nested checkout (a worktree under the repository) is another tree, not this one (T218 (a)).
+			if _, statErr := os.Lstat(filepath.Join(path, ".git")); statErr == nil && path != root {
+				return filepath.SkipDir
+			}
 			if rel, _ := filepath.Rel(root, path); rel == filepath.Join("internal", "config") {
 				return filepath.SkipDir
 			}
@@ -348,9 +352,14 @@ func TestParityKey_TheValueIsNotInTheRepository(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if !d.IsDir() {
-				scan(path)
+			if d.IsDir() {
+				// A nested checkout is another tree, not this one (T218 (a)).
+				if _, statErr := os.Lstat(filepath.Join(path, ".git")); statErr == nil && path != root {
+					return filepath.SkipDir
+				}
+				return nil
 			}
+			scan(path)
 			return nil
 		})
 		if err != nil {
