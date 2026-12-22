@@ -74,16 +74,18 @@ func personFileURL(base string, employeeID uuid.UUID, r workweek.Range) string {
 }
 
 // cardWorkHours is the card's section, after the card's own read (a person of the view); nil when it is not drawn.
-func (a *AdminAuth) cardWorkHours(r *http.Request, c tenant.Card, view permission.View) *pages.CardWorkHoursView {
+// False is the page's 500: a card or a read without the business's zone (the day modal's rule -- never UTC).
+func (a *AdminAuth) cardWorkHours(r *http.Request, c tenant.Card, view permission.View) (*pages.CardWorkHoursView, bool) {
 	id := httpx.AdminOf(r)
 	if !a.personWorkHoursOn(id.TenantID()) {
-		return nil
+		return nil, true
 	}
-	zone := c.Zone
-	if zone == nil {
-		zone = time.UTC
+	if c.Zone == nil {
+		// Times are the business's zone only (35's rule, Kabul 12): a card without it is drawn in no zone, never UTC.
+		a.log.Error("panel: the person card came without the business's zone")
+		return nil, false
 	}
-	rng, ok := personRange(r.URL.Query(), workweek.DateIn(time.Now(), zone))
+	rng, ok := personRange(r.URL.Query(), workweek.DateIn(time.Now(), c.Zone))
 	v := &pages.CardWorkHoursView{Action: employeeCardHref, EmployeeID: c.ID.String(), From: rng.From.String(), To: rng.Through.String(),
 		RangeInvalid: !ok}
 	days, err := a.workHours.person.Person(r.Context(), workhours.PersonQuery{TenantID: id.TenantID(), EmployeeID: c.ID, Range: rng, View: view})
@@ -92,16 +94,20 @@ func (a *AdminAuth) cardWorkHours(r *http.Request, c tenant.Card, view permissio
 	case a.workHours.tooMany != nil && errors.Is(err, a.workHours.tooMany):
 		a.log.Warn("panel: the card's work hours passed the read cap", "days", rng.Days())
 		v.TooMany = true
-		return v
+		return v, true
 	default:
 		a.log.Error("panel: could not read the card's work hours", "err", err, "employee_id", c.ID)
 		v.Failed = true
-		return v
+		return v, true
+	}
+	if days.Zone == nil {
+		a.log.Error("panel: the card's work days came without the business's zone")
+		return nil, false
 	}
 	fillCardWorkHours(v, days, standardDayMinutes(c))
 	v.ExcelHref = personFileURL(employeeCardWorkHoursXLSXHref, c.ID, rng)
 	v.PDFHref = personFileURL(employeeCardWorkHoursPDFHref, c.ID, rng)
-	return v
+	return v, true
 }
 
 // standardDayMinutes is the person's standard day in minutes (choice 10: the progress's denominator); 0 when none or
@@ -148,10 +154,7 @@ type personLine struct {
 }
 
 func personDayLine(d workhours.PersonDays, day workhours.PersonDay) personLine {
-	zone := d.Zone
-	if zone == nil {
-		zone = time.UTC
-	}
+	zone := d.Zone // never nil: the callers refuse a range without it
 	out := personLine{
 		day:   time.Date(day.Date.Year, day.Date.Month, day.Date.Day, 0, 0, 0, 0, time.UTC).Format("Mon 02 Jan"),
 		hours: shiftplan.FormatScreen(day.Minutes),
@@ -163,7 +166,8 @@ func personDayLine(d workhours.PersonDays, day workhours.PersonDay) personLine {
 	for _, p := range day.Pairs {
 		switch {
 		case p.Masked:
-			out.pairs = append(out.pairs, "Times not shown")
+			// The out-of-view venue's minutes are the line's one figure (Q99 (b): name and minutes); one line a day.
+			out.pairs = append(out.pairs, "Times not shown · "+shiftplan.FormatScreen(p.Minutes))
 		case p.Open:
 			out.pairs = append(out.pairs, p.In.In(zone).Format("15:04")+" – no clock-out")
 		default:
@@ -246,6 +250,11 @@ func (a *AdminAuth) personFileRead(w http.ResponseWriter, r *http.Request) (tena
 	default:
 		a.log.Error("panel: could not read the person's work hours file", "err", err)
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		return tenant.Card{}, workhours.PersonDays{}, workweek.Range{}, false
+	}
+	if days.Zone == nil {
+		a.log.Error("panel: the person's work hours file came without the business's zone")
+		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
 		return tenant.Card{}, workhours.PersonDays{}, workweek.Range{}, false
 	}
 	return c, days, rng, true

@@ -15,6 +15,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/pdf/pdftest"
 	"github.com/atknatk/tappa/internal/permission"
 )
 
@@ -73,7 +74,7 @@ func personFile(base string, id uuid.UUID, from, to string) string {
 }
 
 // TestCardWorkHours_TheSection (choices 9, 10): the card draws the person's work days after the annual leave -- each
-// row's number, day, start, review and pending marks, pairs (a pair out of the view as "Times not shown"), hours, the
+// row's number, day, start, review and pending marks, pairs (the pairs out of the view as one "Times not shown · {minutes}"), hours, the
 // lock's mark and "after the lock", venues and the progress of an 8 h day; the footer's total and the unplaced
 // sentence; the two files of the drawn range. With no dates the reader is asked the last 30 days to the business's
 // today in the card's view; asked dates pass; a bad range draws the default and says so.
@@ -82,7 +83,7 @@ func TestCardWorkHours_TheSection(t *testing.T) {
 	w := personCardWorld(t, "owner", cardAllScope, p, true)
 	body := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
 	for _, want := range []string{`id="card-work-hours"`, "Mon 02 Nov", "Start 05:00", "2 to review", "1 pending", "09:00 – 13:00",
-		"4h 0m", "Times not shown", "10h 0m", "(locked)", "after the lock", "22:30 – no clock-out", "Alpha, Bravo", "w-[50%]",
+		"4h 0m", "Times not shown · 2h 0m", "10h 0m", "(locked)", "after the lock", "22:30 – no clock-out", "Alpha, Bravo", "w-[50%]",
 		"14h 0m", "1 record couldn&#39;t be placed in a work day — the totals are incomplete.",
 		"/admin/employees/card/work-hours.xlsx?id=" + cardPersonHome.String(), "/admin/employees/card/work-hours.pdf?id="} {
 		if !strings.Contains(body, want) {
@@ -161,7 +162,7 @@ func TestCardWorkHours_TheFiles(t *testing.T) {
 		t.Fatalf("the spreadsheet: %d %v", x.Code, x.Header())
 	}
 	sheet := whSheetXML(t, x.Body.Bytes())
-	for _, want := range []string{"Hana Home · Work hours (2026/11/02 - 2026/11/15)", "Times not shown", "08:00 – 16:00, Times not shown",
+	for _, want := range []string{"Hana Home · Work hours (2026/11/02 - 2026/11/15)", "Times not shown · 2h 0m", "08:00 – 16:00, Times not shown · 2h 0m",
 		"Locked", "After the lock", "14h 0m", "1 record couldn"} {
 		if !strings.Contains(sheet, want) {
 			t.Errorf("the sheet does not carry %q", want)
@@ -224,7 +225,7 @@ func TestPersonSheet_TheLayout(t *testing.T) {
 		"",
 		"#|Work day|Start|Clock in – out|Hours|Venues|Lock",
 		"1|Mon 02 Nov|Start 05:00|09:00 – 13:00|4h 0m|Alpha|",
-		"2|Tue 03 Nov|Start 05:00|08:00 – 16:00, Times not shown|10h 0m|Alpha, Bravo|Locked",
+		"2|Tue 03 Nov|Start 05:00|08:00 – 16:00, Times not shown · 2h 0m|10h 0m|Alpha, Bravo|Locked",
 		"3|Mon 09 Nov|Start 05:00|22:30 – no clock-out|0h 0m|Alpha|After the lock",
 		"Total||||14h 0m||",
 		"",
@@ -269,5 +270,52 @@ func TestPersonPDF_EmptyAndLongRanges(t *testing.T) {
 	}
 	if n := bytes.Count(doc, []byte("/Type /Page /Parent")); n < 2 {
 		t.Errorf("62 days of two pairs drew %d page(s), want more than one", n)
+	}
+}
+
+// TestPersonPDF_AMalteseNameExtractsAsItself (M17-36 Kabul 12): the person's own name in the title -- Maltese letters
+// included -- extracts from the PDF as itself, no character lost or boxed.
+func TestPersonPDF_AMalteseNameExtractsAsItself(t *testing.T) {
+	faces, err := loadScheduleFaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "Ġużeppi Ħabib Żammit"
+	d := whPersonDays()
+	d.Range = workweek.Range{From: whExportDay(2), Through: whExportDay(15)}
+	doc, err := personPDF(faces, name, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := pdftest.Parse(doc)
+	if err != nil {
+		t.Fatalf("the PDF is not well formed: %v", err)
+	}
+	runs, err := f.Runs()
+	if err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	texts := pdftest.Texts(runs)
+	if len(texts) == 0 || texts[0] != personTitle(name, d.Range) || !strings.HasPrefix(texts[0], name+" · ") {
+		t.Errorf("the title extracts as %q, want %q", texts, personTitle(name, d.Range))
+	}
+	if strings.ContainsRune(joined(runs), '�') {
+		t.Errorf("a character does not extract: %q", joined(runs))
+	}
+}
+
+// TestCardWorkHours_NoZoneIsTheFiveHundred: a read that comes without the business's zone draws neither the card nor a
+// file in some other zone -- the day modal's rule (times are the business's zone only, never UTC): all three are 500.
+func TestCardWorkHours_NoZoneIsTheFiveHundred(t *testing.T) {
+	days := whPersonDays()
+	days.Zone = nil
+	w := personCardWorld(t, "owner", ownerScope(), &fakeWorkHoursPerson{days: days}, true)
+	for _, url := range []string{cardHref(cardPersonHome),
+		personFile(employeeCardWorkHoursXLSXHref, cardPersonHome, "2026-11-02", "2026-11-15"),
+		personFile(employeeCardWorkHoursPDFHref, cardPersonHome, "2026-11-02", "2026-11-15")} {
+		rec := w.b.do(http.MethodGet, url, nil)
+		if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "09:00") {
+			t.Errorf("%s without the zone: %d, want 500 and no time", url, rec.Code)
+		}
 	}
 }

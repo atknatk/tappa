@@ -12,6 +12,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/domain/parity"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workweek"
@@ -157,6 +158,10 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 	id := pq.EmployeeID
 	cut := r.cut[id]
 	var full, home []ledger.ParityPunch
+	// inView is the records a branch counts its "to review" and "pending" from (a record at a venue out of the view
+	// says nothing of itself -- security LOW on 61924f59, Q99 (b): name and minutes only); every record for head office.
+	inView := map[[16]byte]bool{}
+	pendingInView := map[workweek.Date]int{}
 	for _, row := range r.rows {
 		if row.EmployeeID == nil || *row.EmployeeID != id || (isPartner(row) && !pq.View.All()) {
 			continue
@@ -165,7 +170,15 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 		p := ledger.ParityPunch{ID: row.ID, EmployeeID: id, At: row.OccurredAt, LocationID: venue,
 			Direction: deref(row.Type), Source: deref(row.DirectionSource), Class: ledger.CountableClass(row.Verdict, deref(row.ReviewOutcome))}
 		full = append(full, p)
+		shown := pq.View.Shows(venue)
+		if shown {
+			inView[row.ID] = true
+		}
 		if bd, ok := workweek.BusinessDayAt(row.OccurredAt, r.zone, cut); ok {
+			// The engine's own bucketing (parity.bucketOf is BusinessDayAt): the in-view count lands on the engine's day.
+			if shown && p.Class == parity.Pending {
+				pendingInView[bd.Day]++
+			}
 			if h, ok := r.homes[workweek.WeekOf(bd.Day).Monday()]; ok && workhours.UnitOf(h, true, venue).UnitText() == h.UnitText() {
 				home = append(home, p)
 			}
@@ -217,6 +230,14 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 	seen := map[workweek.Date]bool{}
 	for _, d := range res.Days {
 		day := workhours.PersonDay{Date: d.Date, Start: d.Start, Review: len(d.Warnings), Pending: d.Pending}
+		if !pq.View.All() {
+			day.Review, day.Pending = 0, pendingInView[d.Date]
+			for _, w := range d.Warnings {
+				if inView[w.PunchID] {
+					day.Review++
+				}
+			}
+		}
 		day.Minutes, day.Locked, day.AfterLock = frozen(d.Date, d.TotalMinutes)
 		var names []string
 		for _, a := range d.Areas {
@@ -226,16 +247,25 @@ func personFold(pq workhours.PersonQuery, r personRead) (workhours.PersonDays, e
 		}
 		slices.Sort(names)
 		day.Areas = slices.Compact(names)
+		// THE MASKED PAIRS ARE ONE LINE (security LOW on 61924f59): a branch reads the out-of-view venue's minutes, never
+		// how many pairs made them, nor whether one is open -- every masked pair of the day folds into one, after the
+		// shown ones, no times, no Open.
+		var masked *workhours.PersonPair
 		for _, p := range d.Pairs {
 			if p.Expansion {
 				continue
 			}
-			pair := workhours.PersonPair{In: p.In.At, Out: p.Out.At, Open: p.Open, Minutes: p.Minutes}
-			pair.Masked = !pq.View.All() && (!pq.View.Shows(uuid.UUID(p.In.Area)) || (!p.Open && !pq.View.Shows(uuid.UUID(p.Out.Area))))
-			if pair.Masked {
-				pair.In, pair.Out = time.Time{}, time.Time{}
+			if !pq.View.All() && (!pq.View.Shows(uuid.UUID(p.In.Area)) || (!p.Open && !pq.View.Shows(uuid.UUID(p.Out.Area)))) {
+				if masked == nil {
+					masked = &workhours.PersonPair{Masked: true}
+				}
+				masked.Minutes += p.Minutes
+				continue
 			}
-			day.Pairs = append(day.Pairs, pair)
+			day.Pairs = append(day.Pairs, workhours.PersonPair{In: p.In.At, Out: p.Out.At, Open: p.Open, Minutes: p.Minutes})
+		}
+		if masked != nil {
+			day.Pairs = append(day.Pairs, *masked)
 		}
 		seen[d.Date] = true
 		out.Days = append(out.Days, day)

@@ -43,7 +43,8 @@ type PersonPair struct {
 	// Open is the day's odd last punch: no second time, 0 minutes.
 	Open    bool
 	Minutes int64
-	// Masked: an end of the pair is at a venue out of the view -- its times are not drawn (Q99 (b)).
+	// Masked: the day's pairs with an end at a venue out of the view, folded into this one line, last: their minutes,
+	// no times, never Open (Q99 (b): name and minutes only -- not how many pairs, nor whether one is open).
 	Masked bool
 }
 
@@ -57,7 +58,8 @@ type PersonDay struct {
 	Minutes int64
 	// Areas are the day's venues' names, distinct and sorted ("Elsewhere": a partner venue the holding read did not name).
 	Areas []string
-	// Review is the day's review warnings (the engine's); Pending its pending punches -- neither is in Minutes.
+	// Review is the day's review warnings (the engine's); Pending its pending punches -- neither is in Minutes. A branch
+	// counts only the records at venues of its view.
 	Review, Pending int
 	// Locked: the day's week is locked at the person's home unit and the snapshot holds them -- Minutes is the lock's.
 	Locked bool

@@ -1,6 +1,7 @@
 package grid
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -130,4 +131,61 @@ func TestPersonFold_TheCardsDays(t *testing.T) {
 		}
 		check(t, got, []want{{date: exportDay(3), minutes: 360, locked: true, areas: "Alpha,Bravo,Peer", pairs: 4}}, 360)
 	})
+}
+
+// TestPersonFold_AnOutOfViewVenueIsOneLine (security LOW on 61924f59, Q99 (b): name and minutes only): a branch's
+// day at a venue out of its view with three pairs -- one open, one record flagged, one direction the employee chose --
+// is drawn exactly as a one-pair day there of the same minutes: one "Times not shown" line, no Open, no "to review",
+// no "pending". Head office reads the same day whole (the control).
+func TestPersonFold_AnOutOfViewVenueIsOneLine(t *testing.T) {
+	zone := time.UTC
+	id, a, b := uuid.New(), uuid.New(), uuid.New()
+	at := func(day, hh int) time.Time { return time.Date(2026, 11, day, hh, 0, 0, 0, zone) }
+	word := func(s string) *string { return &s }
+	var rows []store.ListCountablePunchesRow
+	punch := func(day, hh int, dir, verdict string, source *string) {
+		rows = append(rows, store.ListCountablePunchesRow{ID: uuid.New(), EmployeeID: &id, OccurredAt: at(day, hh), Type: word(dir),
+			Verdict: verdict, DirectionSource: source, LocationID: &b})
+	}
+	// Tuesday: 13-14 and 15-16 at B, an open clock-in at 18, a flagged record at 17, the 15:00 clock-in the employee's.
+	punch(3, 13, "in", "ok", nil)
+	punch(3, 14, "out", "ok", nil)
+	punch(3, 15, "in", "ok", word("employee"))
+	punch(3, 16, "out", "ok", nil)
+	punch(3, 17, "out", "flag", nil)
+	punch(3, 18, "in", "ok", nil)
+	// Thursday: one pair at B of the same 120 minutes.
+	punch(5, 13, "in", "ok", nil)
+	punch(5, 15, "out", "ok", nil)
+	read := personRead{zone: zone, rows: rows,
+		cut:    map[uuid.UUID]workweek.CutoffOf{id: func(workweek.Date) (time.Duration, bool) { return 5 * time.Hour, true }},
+		homes:  map[workweek.Date]tenant.Unit{workweek.WeekOf(exportDay(3)).Monday(): {LocationID: a}},
+		snaps:  map[workweek.Date]gridSnapshot{},
+		venues: map[uuid.UUID]string{a: "Alpha", b: "Bravo"}}
+	rng := workweek.Range{From: exportDay(2), Through: exportDay(8)}
+
+	branch, err := personFold(workhours.PersonQuery{EmployeeID: id, Range: rng, View: permission.ViewOf(a)}, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(branch.Days) != 2 {
+		t.Fatalf("branch days %+v, want 2", branch.Days)
+	}
+	busy, plain := branch.Days[0], branch.Days[1]
+	busy.Date, busy.Start, plain.Date, plain.Start = workweek.Date{}, time.Time{}, workweek.Date{}, time.Time{}
+	if !reflect.DeepEqual(busy, plain) {
+		t.Errorf("the three-pair day reads\n%+v\nthe one-pair day\n%+v", busy, plain)
+	}
+	want := []workhours.PersonPair{{Masked: true, Minutes: 120}}
+	if !reflect.DeepEqual(plain.Pairs, want) || plain.Review != 0 || plain.Pending != 0 || plain.Minutes != 120 {
+		t.Errorf("the branch's day is %+v, want one masked 120-minute line and no counts", plain)
+	}
+
+	head, err := personFold(workhours.PersonQuery{EmployeeID: id, Range: rng, View: permission.ViewAll()}, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := head.Days[0]; len(d.Pairs) != 3 || d.Review == 0 || d.Pending != 1 || d.Minutes != 120 || !d.Pairs[2].Open {
+		t.Errorf("head office's day is %+v, want three pairs (the last open), a review, one pending, 120 minutes", d)
+	}
 }

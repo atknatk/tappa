@@ -232,8 +232,8 @@ type CardWorkDayRow struct {
 	No, Day, Start string
 	// Review is "{n} to review" ("" none); Pending "{n} pending" ("" none).
 	Review, Pending string
-	// Pairs are the day's clock-in and clock-out times ("09:00 – 13:00"); a pair at a venue out of the view is
-	// "Times not shown" (Q99 (b)).
+	// Pairs are the day's clock-in and clock-out times ("09:00 – 13:00"); the day's pairs at venues out of the
+	// view are one "Times not shown · {minutes}" line (Q99 (b): name and minutes only).
 	Pairs []string
 	Hours string
 	Areas string
