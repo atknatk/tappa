@@ -49,6 +49,9 @@
 - **M17-14 uygulama notu (2026-12-20).** En sonda: planın yazma yolu (`internal/domain/shifts`) — adımların ifşa kuralı olan sırası, kişinin ad
   alanlı vardiya kilidi, kapsamın yazma içinde okunması ve birim çiftinin doğrulanması (D4), iki kemerin reddinin tek `ErrWeekLocked`'a
   çevrilmesi, Q85 (a)'nın 409 cümlesi, redline R5f (`SET CONSTRAINTS`) ve adlandırılmış bedeller.
+- **Faz D'nin ADR'si (2026-12-22).** Ç5'in (hafta kilidi, anlık görüntü, kilit öncesi liste) depolama ve kilit sınırı kararları ve §6'nın
+  yayın anahtarı önerisi [ADR 0053](0053-calisilan-saat-kilidi-ve-parity-yayini.md)'tedir (*Önerildi*). Bu ADR'nin K1–K6'sı ve Ç1–Ç7'si
+  değişmez; Faz D kartlarının iptal ve iş günü uygulama notları yine bu ADR'nin sonuna eklenir.
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
