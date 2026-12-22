@@ -8621,9 +8621,23 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
 1. **Gölge ölçüm, işletme başına, üretim sınırının içinde.** M17-02'nin 6. ölçümü (ertelendi, kullanıcı kararı 2026-12-10) burada koşar,
    aynı yöntemle: son 8 haftada her işletmenin kaç kişi-gününde zincir ile parity farklı dakika verir; dağılım 0 / ≤15 / ≤60 / >60 dk.
    Ek iki sayı: varlık ↔ parity farkı (M17-32 seçim 9) ve parity'de `parity_mismatch` / `employee_direction` uyarılı gün sayısı.
-   - Varlık ↔ parity farkının ilk sayısı CI'dandır: `TestPresenceGap_MeasuredOnTheFixture` (`internal/domain/ledger`) seed'in Kebab
-     Factory'sinde 24 saatlik anda `presenceGapAt`'i koşar ve sonucu `t.Logf` ile basar; bu kart sayıyı CI koşusunun logundan okur ve
-     tarihli tabloya yazar. Üretimin sayısı gölge ölçümdür.
+   - Varlık ↔ parity farkının sayısı **CI'dan gelmez** (2026-12-22'de ölçüldü): `TestPresenceGap_MeasuredOnTheFixture`
+     (`internal/domain/ledger`) Kebab Factory'nin yönlü kaydı yoksa atlar ve CI'nın yüklediği seed hiç `transactions` yazmaz (atılabilir
+     veritabanında 0 satır, test atladı; testin yorumu CI koşusu 50998035488'i anar). Sayının kaynağı ölçüm komutudur: `cmd/presencegap`
+     aynı fonksiyonu (`ledger.MeasurePresenceGap`) işletme başına READ ONLY bir işlemde saatlik anlarda koşar ve yalnız sayı basar;
+     üretimdeki koşusu gölge ölçümün parçasıdır ve kullanıcı/ops adımıdır (`deploy/README.md` → *"M17-37 — varlık ↔ parity farkı
+     ölçümü"*). SQL karşılığı yoktur: parity tarafı motorun cevabıdır.
+   - **Şekil denetimi (seed, sayı değil):** atılabilir veritabanında `make seed` + `make simulate-day` sonrası Kebab Factory, 24 saatlik an:
+     içeride 15, parity açık 7, yalnız içeride 15, yalnız parity 7, kesilme yok; en kötü an içeride 1 / parity açık 7. İki küme hiçbir
+     anda örtüşmedi ve ikisi de açıklandı:
+     - **Yalnız parity 7 simülasyonun artefaktıdır:** `simulate-day` yedi kişinin girişini ve çıkışını bir dakika arayla yazar; parity'nin
+       5 dk tekrar süzgeci (`parity.RepeatWindow`) çıkışı düşürür ve girişi açık tutar. Üretimde 5 dk içinde giriş-çıkış aynı farkı verir,
+       ama seed'deki büyüklük bir şey söylemez.
+     - **Yalnız içeride 15 yapısaldır:** zincirin sorgusu verdict'e nötrdür, parity'nin açık çiftleri yalnız sayılan punch'lardan çıkar;
+       iki `flag` giriş (biri manuel, biri gece vardiyası) 7 + 8 anda zincirde içeride, parity'de açık değildir.
+     Planlar (auto_explain, generic plan, 24 an): `ListCountablePunches` 24 çağrı / 10,8 ms / üst maliyet ≤ 38,97 / ≤ 133 buffer ·
+     `ListBusinessDayRows` 240 / 20,1 ms / ≤ 65,53 / ≤ 11 · `GetLastOpenTransaction` 177 / 5,1 ms / ≤ 45,50 / ≤ 14. Seed 22 satırdır;
+     ölçek maliyeti değildir.
    - **`EXPLAIN` yeniden ölçümü** (M17-32 tuzağı, adlandırılmış bedel): M17-32 yerelde veritabanı koşmadı; `ListCountablePunches`'ın
      ve iptal anti-join'i eklenmiş `ListWorkedShiftEvents`'in planı (çıplak parametre, API-8 yöntemi) seed'de bu kartta okunur ve
      sorguların başlığına yazılır.
