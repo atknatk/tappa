@@ -83,7 +83,9 @@ func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 // table (the file then would copy it); (i) what BYPASSRLS would add beyond tappa_app is withheld:
 // UPDATE of id/tenant_id anywhere, and DELETE where a RESTRICTIVE policy narrows it
 // (oauth_codes, oauth_tokens, webhook_deliveries); (j) the M17 personal tables give either role
-// nothing, and Q84's eight scope writes are not copied ((f) leaves both out of its equality).
+// nothing, and Q84's eight scope writes are not copied ((f) leaves both out of its equality); (k) the
+// file refuses when one of them comes back by a path its REVOKEs do not reach, or when a table is
+// withheld outside its list.
 //
 // MUTANT (measured, 2026-11-17, second model): the table-level copy loop's `x.grantee =
 // 'tappa_app'::regrole` removed (every grantee's verbs copied) -> the file's postcondition (1)
@@ -93,7 +95,11 @@ func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 // (c) (audit_log, punch_claims, punch_claim_decisions, transactions: tappa_app's INSERT there is
 // column-level) and at (f). Third round: the `id`/`tenant_id` exclusion removed -> postcondition (7)
 // aborts the run ("can UPDATE a key or tenant column: departments.id, ..."); the restrictive-policy
-// filter of the INSERT/DELETE loop removed -> postcondition (8) aborts it.
+// filter of the INSERT/DELETE loop removed -> postcondition (8) aborts it. M17 round (2026-12-22,
+// throwaway databases at goose 144 and 117, psql): the personal-table REVOKE emptied -> postcondition
+// (9) aborts the run; the Q84 column REVOKE emptied -> (10) aborts it; a table created as a migration
+// would and then REVOKEd from both roles -> the withheld check aborts it before anything changes; (k)
+// pins all three, the personal case only where 00123 has run.
 func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing.T) {
 	ctx, tx := opTx(t)
 	sql := scopedAccessSQL(t)
@@ -265,9 +271,18 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 	        AND has_column_privilege('tappa_app', a.attrelid, a.attnum, 'INSERT') AND has_column_privilege('tappa_app', a.attrelid, a.attnum, 'UPDATE')`); n != 1 {
 		t.Fatalf("(j) anti-vacuity: tappa_app must INSERT and UPDATE admin_users.role (%d), or the withholding proves nothing", n)
 	}
+	// A schema that has 00144 (leave_types is its marker) must have all three personal tables: a rename
+	// would otherwise make (j), the file's REVOKE and postcondition (9) skip them in silence. The ops
+	// branch's own schema (goose 107) has none of them and passes with 3.
+	if n := opInt(t, ctx, tx, `SELECT CASE WHEN to_regclass('public.leave_types') IS NULL THEN 3
+	        ELSE (to_regclass('public.employee_personal_details') IS NOT NULL)::int + (to_regclass('public.leave_records') IS NOT NULL)::int
+	             + (to_regclass('public.leave_steps') IS NOT NULL)::int END`); n != 3 {
+		t.Fatalf("(j) anti-vacuity: leave_types exists but only %d of employee_personal_details, leave_records, leave_steps do", n)
+	}
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM (VALUES ('tappa_readonly'), ('tappa_readwrite')) r(n)
 	        CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps')) t(name)
-	        CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) v(p)
+	        CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'),
+	                           ('MAINTAIN')) v(p)
 	        WHERE to_regclass(t.name) IS NOT NULL
 	          AND (has_table_privilege(r.n, to_regclass(t.name), v.p)
 	               OR (v.p IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES') AND has_any_column_privilege(r.n, to_regclass(t.name), v.p)))`); n != 0 {
@@ -315,5 +330,40 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 	}
 	if err := sp.Rollback(ctx); err != nil {
 		t.Fatal(err)
+	}
+
+	// (k) the M17 refusals, each in its own savepoint as (h): a withheld privilege handed back by a path
+	// the file's REVOKEs do not reach must stop the run, and so must a table withheld outside its list.
+	for _, c := range []struct {
+		what  string
+		gate  string // the case runs only where this relation exists ("" = always)
+		setup []string
+		want  string
+	}{
+		{"tappa_app granted table-level INSERT on admin_users (part 1 copies it table-level, so role comes along)", "",
+			[]string{`GRANT INSERT ON public.admin_users TO tappa_app`}, "widens a manager's scope"},
+		{"a table created after the first run and then withheld from both roles", "",
+			[]string{`CREATE TABLE public.zz_scoped_access_withheld (x int)`,
+				`REVOKE ALL ON public.zz_scoped_access_withheld FROM tappa_readonly, tappa_readwrite`}, "withheld these from the ops roles"},
+		{"PUBLIC granted SELECT on a personal table (the file revokes from the two roles only)", "public.employee_personal_details",
+			[]string{`GRANT SELECT ON public.employee_personal_details TO PUBLIC`}, "reaches an M17 personal table"},
+	} {
+		if c.gate != "" && opInt(t, ctx, tx, `SELECT (to_regclass($1) IS NOT NULL)::int`, c.gate) == 0 {
+			continue
+		}
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range c.setup {
+			aiExec(t, ctx, sp, q)
+		}
+		_, err = sp.Conn().PgConn().Exec(ctx, sql).ReadAll()
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("(k) %s: the file must refuse with %q; got %v", c.what, c.want, err)
+		}
+		if err := sp.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

@@ -3414,13 +3414,30 @@ bu koşunun `tappa_app`'ın o tablodaki yetkisini kopyalamasıyla gelir. Aynı �
 kez koşup aynı sonucu ölçer).
 
 🔴 **M17'nin kişisel tabloları ve kapsam sınırı (2026-12-22).** Betik kopyadan **sonra** iki küme geri alır (başlığı:
-*"THE M17 PERSONAL TABLES"*, *"THE SCOPE BOUNDARY"*): (a) `employee_personal_details` (00123), `leave_records` ve
-`leave_steps` (00144) — iki rolden **her** yetki, SELECT dahil; migration'ların kendi `REVOKE ALL`'unun aynası; (b) Q84'ün sekiz
-kapsam yazması (`admin_user_scopes` INSERT/UPDATE/DELETE; `admin_users` `scope_gen`/`scope_mode`/`role` UPDATE ve `role` INSERT;
-`employees.admin_user_id` UPDATE). Var olmayan tablo ve sütun atlanır (`to_regclass` / `pg_attribute`): 00117'deki üretimde
-betiğin tek etkisi `tappa_readwrite`'ın `admin_users.role` INSERT/UPDATE'ini kaybetmesidir (geçici bir veritabanında ölçüldü,
-2026-12-22). Son koşullar (9) ve (10) iki kümeyi `pg_auth_members` zincirinin her halkasında (mirassız üyelik dahil) yeniden ölçer
-ve bir yetki kalırsa koşuyu reddeder. Koşudan sonra salt okuma ölçüm, **0 satır** beklenir:
+*"THE M17 PERSONAL TABLES"*, *"THE SCOPE BOUNDARY"*). Var olmayan tablo ve sütun atlanır (`to_regclass` / `pg_attribute`).
+
+- **(a) Kişisel tablolar** — `employee_personal_details` (00123), `leave_records` ve `leave_steps` (00144): iki rolden **her**
+  yetki, SELECT dahil; migration'ların kendi `REVOKE ALL`'unun aynası.
+- **(b) Q84'ün sekiz kapsam yazması**, iki grup:
+  - *kullanıcı kararı (a), 2026-12-14 — dört:* `admin_user_scopes` INSERT, `admin_user_scopes` DELETE,
+    `admin_users (scope_mode)` UPDATE, `employees (admin_user_id)` UPDATE;
+  - *(a)'nın ötesindeki genişletmeler — dört:* `admin_user_scopes` UPDATE (denetim turu 2), `admin_users (scope_gen)` UPDATE
+    (denetim turu 2), `admin_users (role)` UPDATE (orkestratör), `admin_users (role)` INSERT (denetim turu 3).
+- 🔴 **Bunu üretimde koşmak önce kullanıcının onayını ister:** 00117'de değişen tek yetkiler `tappa_readwrite`'ın `role`
+  INSERT/UPDATE'idir ve ikisi de (a)'nın ötesindeki genişletmelerdir (geçici veritabanında ölçüldü, 2026-12-22: eski ve yeni
+  betiğin yetki dökümü arasındaki tek fark bu iki satır).
+- **Liste bir yasak listesidir, betik onun boşluğunda kapalı başarısız olur.** Hiçbir şeyi geri almadan ve vermeden önce, iki
+  rolden birinin tablo düzeyi SELECT'i olmayan her tabloyu okur. Varsayılan yetki `tappa_owner`'ın yarattığı her tabloya ikisine
+  de SELECT verir; bu yüzden ilk koşudan sonra SELECT'siz bir tablo bilerek geri alınmıştır. O tablo listede (ya da `tags`)
+  değilse koşu adıyla reddeder: listeye ekle (üç yerde) ya da iki role bilerek `GRANT SELECT` ver ve yeniden koş. Varsayılan
+  yetkinin kapsamadığı bir rolün tablosu da aynı biçimde, sahibiyle birlikte reddedilir. Kontrol yalnız ilk koşuda (`tappa_readonly`
+  hiçbir tabloda SELECT taşımıyorken) atlanır.
+- 🔴 **M17 deploy'undan sonra betiğin daha eski bir sürümünü (ör. `3385743e`) asla koşma:** kişisel tabloları iki role geri verir.
+  En düşük sürüm `e9e29941`'dir (kişisel tabloları geri alan ilk commit); bu dalın ucunu koş (kapalı başarısız kontrol de onda).
+
+Son koşullar (9) ve (10) iki kümeyi `pg_auth_members` zincirinin her halkasında (mirassız üyelik dahil) yeniden ölçer ve bir
+yetki kalırsa koşuyu reddeder. Koşudan sonra salt okuma ölçüm — `tappa_owner` ya da süper kullanıcı ile; **0 satır** beklenir.
+Kişisel tablolar:
 
 ```sql
 WITH RECURSIVE up(member, via) AS (
@@ -3438,7 +3455,34 @@ SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userb
             AND pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(t.rel), v.verb)));
 ```
 
-Q84'ün sekiz yazmasının ölçümü M17 dalındaki `deploy/README.md` → *"Bekleyen ops adımı — Q84"* bölümünün üç sorgusudur.
+Q84 kapsam yazmaları — var olmayan tablo ve sütunu atlar, bu yüzden **00117'de de** koşar (orada yalnız
+`admin_users (role)` INSERT/UPDATE satırı çıkabilir, bugün ölçülebilen tek değişiklik budur) ve M17'den sonra sekizini de ölçer:
+
+```sql
+WITH RECURSIVE up(member, via) AS (
+    SELECT r.oid, r.oid FROM pg_catalog.pg_roles r WHERE r.rolname IN ('tappa_readonly', 'tappa_readwrite')
+    UNION
+    SELECT up.member, m.roleid FROM up JOIN pg_catalog.pg_auth_members m ON m.member = up.via
+)
+SELECT pg_catalog.pg_get_userbyid(up.member) AS rolname, pg_catalog.pg_get_userbyid(up.via) AS via, w.name, w.col, w.verb
+  FROM up
+ CROSS JOIN (VALUES ('public.admin_user_scopes', NULL, 'INSERT'), ('public.admin_user_scopes', NULL, 'UPDATE'),
+                    ('public.admin_user_scopes', NULL, 'DELETE'), ('public.admin_users', 'scope_gen', 'UPDATE'),
+                    ('public.admin_users', 'scope_mode', 'UPDATE'), ('public.admin_users', 'role', 'UPDATE'),
+                    ('public.admin_users', 'role', 'INSERT'), ('public.employees', 'admin_user_id', 'UPDATE')) AS w(name, col, verb)
+ WHERE pg_catalog.to_regclass(w.name) IS NOT NULL
+   AND CASE WHEN w.col IS NULL AND w.verb = 'DELETE'
+                 THEN pg_catalog.has_table_privilege(up.via, pg_catalog.to_regclass(w.name), 'DELETE')
+            WHEN w.col IS NULL
+                 THEN pg_catalog.has_any_column_privilege(up.via, pg_catalog.to_regclass(w.name), w.verb)
+            ELSE EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+                          WHERE a.attrelid = pg_catalog.to_regclass(w.name) AND a.attname = w.col AND a.attnum > 0 AND NOT a.attisdropped
+                            AND pg_catalog.has_column_privilege(up.via, a.attrelid, a.attnum, w.verb)) END;
+```
+
+⚠️ M17 dalındaki `deploy/README.md` → *"Bekleyen ops adımı — Q84"* bölümünün üç sorgusu `admin_user_scopes`'u ve
+`admin_users.scope_mode`/`scope_gen`'i adıyla anar: **00117'de hata verir** (ilişki/sütun yok). Onlar M17 migration'larından sonra
+içindir; bugün yukarıdaki korumalı sorguyu kullan.
 
 ### 3) Parolalar — üret, Secret'a yaz, rollere ver (ekrana basmadan)
 

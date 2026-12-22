@@ -77,22 +77,46 @@
 --       employee_personal_details -- 00123 (M17-05): ADR 0052 K6's personal fields;
 --       leave_records, leave_steps -- 00144 (M17-20): the leave type is close to health data (GDPR
 --                                     art. 9), the rejection reason is free text.
---     The other new tables stay readable on purpose (no personal data, the migrations say so):
---     00144's annual_leave_entitlements, hr_settings, leave_types, public_holidays; 00122's
---     admin_user_scopes; 00128's preferences; 00142's plan tables.
---   * THE SCOPE BOUNDARY (M17-04, Q84: user decision (a) 2026-12-14, widened by the orchestrator and
---     two audit rounds -- deploy/README.md on the M17 branch, "Bekleyen ops adimi -- Q84"). Each of
---     these eight writes lets tappa_readwrite widen a manager's branch scope without the owner
---     predicate and without a trail, so none is copied, whatever tappa_app holds:
---       admin_user_scopes INSERT, UPDATE (table or column), DELETE;
---       admin_users (scope_gen) UPDATE, (scope_mode) UPDATE, (role) UPDATE, (role) INSERT -- a row
---         made or turned `owner` is `all` (00122's admin_users_scope_mode_follows_role), and
---         00126's owner check is AFTER UPDATE only;
+--     Every other table M17 creates stays readable on purpose (no personal data; the migrations
+--     say so): 00122 admin_user_scopes; 00123 positions, company_labels, employment_type_labels,
+--     employee_pay_periods; 00127 employee_unit_assignments; 00128 admin_preferences; 00142
+--     planned_shifts, shift_templates, shift_template_slots, shift_log; 00144 leave_types,
+--     hr_settings, annual_leave_entitlements, public_holidays (every CREATE TABLE of 00122-00144,
+--     read 2026-12-22).
+--     🔴 THE LIST IS A DENY LIST, SO THE FILE FAILS CLOSED ON ITS GAPS: before anything is revoked
+--     or granted, it reads which tables either role lacks table-level SELECT on. The default
+--     privileges below give both roles SELECT on every table tappa_owner creates, so after the
+--     first run a table without it was withheld on purpose -- by a migration, by hand. If such a
+--     table is neither in this list nor `tags` (column-level SELECT, above), the run refuses and
+--     names it: add it to the list (in all three places: the withheld check, the REVOKE block,
+--     postcondition (9)), or GRANT it to both roles deliberately and run again. A table owned by
+--     a role the default privileges do not cover is refused the same way, by name and owner (every
+--     table in public is tappa_owner's -- measured, goose 144: 69 of 69). The check is skipped
+--     only on the very first run, when tappa_readonly holds SELECT on no table at all.
+--   * THE SCOPE BOUNDARY (M17-04, Q84 -- deploy/README.md on the M17 branch, "Bekleyen ops adimi --
+--     Q84"). Each of these eight writes lets tappa_readwrite widen a manager's branch scope without
+--     the owner predicate and without a trail, so none is copied, whatever tappa_app holds.
+--     User decision (a), 2026-12-14 -- four:
+--       admin_user_scopes INSERT; admin_user_scopes DELETE; admin_users (scope_mode) UPDATE;
 --       employees (admin_user_id) UPDATE -- the link behind the self-decision rules (M17-49/51).
---     tappa_app holds them column-level (and admin_user_scopes' DELETE table-level; measured on a
---     throwaway database at goose 144, 2026-12-22), so the column REVOKEs below take them back; if
---     tappa_app ever holds one table-level, the copy would grant it table-level, the column REVOKE
---     would not reach it, and postcondition (10) refuses to finish -- closed, not silent.
+--     Extensions beyond (a) -- four:
+--       admin_user_scopes UPDATE, table or column (audit round 2: a row's location_id or scope_gen
+--         changed in place widens the scope, and 00126 sees only INSERT);
+--       admin_users (scope_gen) UPDATE (audit round 2: old-generation rows become current);
+--       admin_users (role) UPDATE (orchestrator: a row turned `owner` is `all` -- 00122's
+--         admin_users_scope_mode_follows_role);
+--       admin_users (role) INSERT (audit round 3: a row born `owner` is `all`, and 00126's owner
+--         check is AFTER UPDATE only).
+--     🔴 RUNNING THIS IN PRODUCTION NEEDS THE USER'S APPROVAL FIRST: the only privileges that
+--     change on 00117 are tappa_readwrite's admin_users (role) INSERT and UPDATE, which are
+--     extensions beyond (a) (measured on a throwaway database, 2026-12-22).
+--     How tappa_app holds them (throwaway database, goose 144, 2026-12-22): admin_users INSERT and
+--     UPDATE column-level; admin_user_scopes INSERT column-level and DELETE table-level; employees
+--     UPDATE table-level (since 00003). UPDATE is always copied as a column list (part 3), so the
+--     column REVOKEs below always reach it; admin_user_scopes is revoked table-level, which reaches
+--     its column grants too. The one copy a column REVOKE could miss is admin_users INSERT: if
+--     tappa_app ever holds it table-level, part 1 copies it table-level, and postcondition (10)
+--     refuses to finish -- closed, not silent.
 --   Both sets are guarded by to_regclass / pg_attribute: production is at 00117 today, where none
 --   of the M17 tables or columns exist (admin_users.role does); the file skips what is absent and
 --   takes it back on the first run after the deploy that creates it.
@@ -163,6 +187,38 @@ $$;
 -- Only `tappa` can be opened (see the header).
 REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
 REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
+
+-- Fail closed on a withheld table (header: "THE LIST IS A DENY LIST"). Read BEFORE the REVOKE below,
+-- which would erase the evidence. Table-level SELECT, from relacl itself (not has_table_privilege:
+-- a PUBLIC grant must not hide a revoke). The withheld names are the same three as in the REVOKE
+-- block and postcondition (9).
+DO $$
+DECLARE
+    bad text;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) x
+                    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+                      AND x.grantee = 'tappa_readonly'::regrole AND x.privilege_type = 'SELECT') THEN
+        RETURN;  -- the first run: no table has been granted yet, so a missing SELECT says nothing.
+    END IF;
+    SELECT string_agg(format('%s (owner %s%s)', c.relname, pg_catalog.pg_get_userbyid(c.relowner),
+                             CASE WHEN EXISTS (
+                                    SELECT 1 FROM pg_catalog.pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) y
+                                     WHERE d.defaclrole = c.relowner AND d.defaclobjtype = 'r'
+                                       AND d.defaclnamespace IN (0, 'public'::regnamespace)
+                                       AND y.grantee = 'tappa_readonly'::regrole AND y.privilege_type = 'SELECT')
+                                  THEN '' ELSE ', which the default privileges do not cover' END), ', ' ORDER BY c.relname)
+      INTO bad
+      FROM pg_catalog.pg_class c
+     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+       AND c.relname NOT IN ('tags', 'employee_personal_details', 'leave_records', 'leave_steps')
+       AND NOT (EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 'tappa_readonly'::regrole AND x.privilege_type = 'SELECT')
+            AND EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 'tappa_readwrite'::regrole AND x.privilege_type = 'SELECT'));
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'scoped-access: a migration (or a hand) withheld these from the ops roles: %. Add each to the withheld list (deploy/db/scoped-access.sql, "THE M17 PERSONAL TABLES", all three places), or GRANT SELECT on it to tappa_readonly and tappa_readwrite deliberately, then run again', bad;
+    END IF;
+END
+$$;
 
 -- Start from nothing on every existing object, so a re-run converges instead of accumulating.
 -- (A table-level REVOKE also removes that table's column grants.)
