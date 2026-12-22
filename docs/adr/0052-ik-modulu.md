@@ -1688,3 +1688,33 @@ değişmedi (birleşme tabanından bu yana yalnız eklemeler).
     (`leave_steps.reason`) kimin göreceği — bugün hiçbir ekran okumaz; Faz D'nin başında soru olarak açılır.
 
 Büyük testler kapanış koşusunda bir kez CI'da; koşu ve güvenlik denetiminin sonucu `state.md`'dedir.
+
+## M17-28 uygulama notu (2026-12-22)
+
+Uygulama: tarihli iş günü (K2). Dalda (`m17-28-work`); **Q100 açık** — ortak dala birleştirme cevabı bekler, kart varsayılanı (a) ile
+yazıldı. Migration **00145** (`deploy/README.md` *"M17-28"*).
+
+1. **Üç append-only tablo, yalnız başlangıç** (FD-13): kişi geçmişi, istisna (NULL = geri çekildi, mezar taşı), kademe geçmişi
+   (`tenant` | `location` | `department`; işletme düzeyi NOT NULL). Aynı başlangıca yeni satır `workweek.Resolve`'un kuralıyla kazanır;
+   UPDATE yoktur. Aktör kemeri 00144'ün biçimidir (AFTER INSERT, yalnız `tappa_app` oturumu); öz-satır kemeri de **AFTER INSERT**'tir —
+   kartın *"BEFORE INSERT"* cümlesinden adlandırılmış sapma: 00144'ün `leave_not_on_own_row` biçimi satırı yazıldığı haliyle okur ve
+   aynı 42501'i verir; Go alan kapısı (`lockPerson`, `Set`'te `readOwnCard`) önce reddeder.
+2. **Çözücü saftır** (`internal/domain/businessday`: yalnız stdlib + `workweek`, float yok): istisna › kişi geçmişi › departman › şube
+   › işletme › 05:00; şube ve departman o günün birim atamasıdır (seçim 4, Q100 (a)). Çözücü 00064 sütunlarını **okumaz**; sütunlar
+   aynadır (`Set` her düzeyde, `SetPersonFrom` bugüne değdiğinde). İstisna aynalanmaz — eski binary istisnayı görmez (adlandırılmış).
+3. **Kovalama `workweek.BusinessDayAt`'tır** (seçim 6): pencere `[D @ H(D), min(D+1 @ H(D+1), D+2 @ H(D+2)))`; `min`, Santiago'nun gece
+   yarısı boşluğunda kesim değişirken pencerelerin çakışmasını önler (ölçüldü). Fonksiyon d−1…d+3'ü sorar; dokunuşun okuması
+   (`internal/domain/dayread`, tek ifade `ListBusinessDayRows`) d−4…d+4'tür, talebinki bir yıl geriye (`dayread.Claim`; daha eski
+   çapalı talep *"iş günü yok"* — adlandırılmış bedel).
+4. **Bayt bayt aynılık bir çöküşle korunur:** okuma penceresinin her günü tek değere çözülürse motora yalnız o değer gider (`Days` nil)
+   ve ADR 0032 §A.3'ün sabit kesim algoritması aynen koşar. Ölçüldü: 2026'nın tamamı, 15 dakikada bir, beş bölge ve beş kesim — 876 000
+   anda sabit ve gün başına tek değer aynı S ve Next'i verdi.
+5. **Yazarlar** (`internal/domain/tenant/daycutoffhistory.go`): `SetPersonFrom` (bugün ya da geçmiş, gelecek yok; kişinin kendi değeri
+   zaten buysa yazmaz — SDH-06), `SetException` (geçmiş, bugün, gelecek; geri çekme mezar taşı), `Set` her düzeyde bugünden itibaren
+   tarihli satır + ayna + iz (`effective_from`, sahipte `self_decided`). Erim `businessday.HistoryReach` / `ExceptionReach`,
+   D−1 eki `LockReach`; kilit kontrolü `DayCutoffs.lockCheck` kancasıdır ve M17-31'e dek nil'dir. Panel uçları
+   `/admin/business-day/history`, `/exception`, `/exception/withdraw` — `mountWriting` ana grubu, `scopeHeadOffice`.
+6. **Ekranın kişi dünyası** (seçim 8): `load` kişinin şube ve departmanını bugünkü birim atamasından okur; SQL artık şube ve departmana
+   göre daraltmaz (`inherits` Go'da karar verir).
+7. **Adlandırılmış bedeller.** Taşıma haftası sapması (ADR 0053 §3.3); bir kademe satırının adlandırdığı şube ve departman silinemez
+   (RESTRICT); istisna aynalanmaz; talebin bir yıllık penceresi; `TRUNCATE tenants CASCADE` kapanışı 63 (sınır 66).

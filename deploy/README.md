@@ -6936,6 +6936,52 @@ eski bir sürüm koşulursa iki tablo geri verilir ve 00144'ün DO bloğu elle y
 *"not on this branch"* / *"needs a permanent exception"* cümleleri bu tarihten önce yazıldı ve eskidir; uygulanmış migration
 değiştirilmez, güncel durum bu paragraftır.
 
+## M17-28 — tarihli iş günü (00145)
+
+> Yazıldı 2026-12-22 (M17-28). Q100 açıkken dalda; birleştirme Q100'ün cevabını bekler. İddialar migration okunarak kuruldu; üretimde
+> ölçülmedi.
+
+**Ne yapar.** Üç append-only tablo doğar (`employee_day_cutoff_history`, `employee_day_cutoff_exceptions`, `day_cutoff_tier_history`),
+iki tetikleyici fonksiyonu (`day_cutoff_names_the_actor`, `day_cutoff_not_on_own_row`) ve yetkileri geri okuyan bir öz denetim.
+Geri doldurma her işletmeye (`tenants.day_cutoff`) ve `day_cutoff`'u dolu her şubeye, departmana ve kişiye, işletmenin oluşturulduğu
+günden (işletme diliminde) bir `backfill` satırı yazar; NULL satır yazmaz. Son blok kapsama sorgusu 0 değilse **reddeder**; NOTICE
+*"migration 00145 (M17-28): N starting business-day row(s) written"* yazılan satır sayısıdır.
+
+**Okuma değişir.** Dokunuş, tap ekranının tahmini ve talep iş gününü artık bu tablolardan çözer (istisna › kişi geçmişi › departman ›
+şube › işletme › 05:00); şube ve departman kişinin **o günkü birim atamasıdır** (`employee_unit_assignments`), profil değil — ADR 0053
+§3.3'ün adlandırılmış sapması: taşıma haftasında dokunuş eski birimin kesimini okur. 00064'ün dört sütunu ayna olarak kalır: her yazma
+aynı işlemde sütunu bugünkü değere eşitler.
+
+**Kilitler.** Bileşik anahtarlar commit'e dek `tenants`, `employees`, `locations`, `departments` ve `admin_users` üzerinde SHARE ROW
+EXCLUSIVE alır (00144'ün emsali): dokunuşun `FOR KEY SHARE`'i beklemez, bu tabloların yazarları dosyanın süresince bekler. İlk ifade
+`lock_timeout = '1s'`. Sıcak tabloya indeks eklenmez; dokunuşun yeni okuması `employee_unit_assignments`'ta 00127'nin
+`(tenant_id, employee_id, effective_from)` indeksini kullanır. `TRUNCATE tenants CASCADE`'in kapanışı 00145'ten sonra 63 ilişkidir
+(`tenantsClosureRelations`, sınır 66).
+
+**Rollout penceresi (adlandırılmış bedel).** Migration rollout'tan önce koşar; pencerede **eski** pod'un iş günü yazması (ayar ekranı)
+yalnız sütunu yazar, tarihli satırı yazmaz — yeni pod o düzeyi geri doldurmanın değeriyle okur. Rollout biter bitmez `tappa_owner` ile
+kapsama ve eşitlik sorgusu koşulur (salt okuma; 0 beklenir), sıfır değilse ayar ekranından aynı değer yeniden kaydedilir:
+
+```sql
+-- bugünkü değeri sütunla ayrışan işletme düzeyi (en geç başlangıç, sonra en yeni created_at) -- 0 beklenir
+SELECT count(*) FROM public.tenants AS t
+ WHERE t.day_cutoff IS DISTINCT FROM (SELECT h.day_cutoff FROM public.day_cutoff_tier_history AS h
+                                      WHERE h.tenant_id = t.id AND h.level = 'tenant'
+                                      ORDER BY h.effective_from DESC, h.created_at DESC, h.id DESC LIMIT 1);
+```
+
+**Down.** Koşan rol süper kullanıcı ya da BYPASSRLS değilse 42501. Sekiz tabloyu tek `LOCK` ile alır; `backfill` dışında bir satır
+(tarihli bir değişiklik ya da bir istisna) varsa 55000 ve hiçbir şey değişmez — satır bir yöneticinin tarihli kararıdır ve sütun onu
+geri yazamaz. Aksi halde üç tabloyu ve iki fonksiyonu düşürür.
+
+**Eski binary yeni şemada.** Tabloları bilmez; sütunları okur ve yazar. Yeni binary'nin yazdığı istisna ve geçmiş tarihli değişiklik
+eski binary'de görünmez (ayna yalnız bugünün değerini taşır). Yeni tabloların `ON DELETE RESTRICT` anahtarları (şube, departman)
+Faz A/B'nin *"in use"* satırını genişletir: bir kademe satırının adlandırdığı şube ya da departman silinemez (23503 → *"in use"*).
+Kapalı başarısızlıktır.
+
+**🔴 Kullanıcının adımı: `scoped-access.sql` (ADR 0048).** Tablolar kişisel veri taşımaz (kesim ve tarih); ADR 0048'in betiği onları
+sıradan tablo gibi kapsar. Deploy'dan sonra betik yeniden koşulur.
+
 ## M17-19 — Faz B: expand/contract ve binary geri alma (00142–00144)
 
 > Yazıldı 2026-12-21 (M17-19 hazırlığı). İddialar **migration'lar ve `origin/main` (95392f9e) okunarak** kuruldu; DB'de ölçülmedi.

@@ -98,6 +98,9 @@ anında açık olan son girişidir (practice değil); `S(at)` `at`'in iş günü
 
 Eski giriş açık kalır ve *"çıkış eksik"* anomalisidir (§A.6). Hata **tek iş gününe** hapsolur.
 
+> *M17-28 notu (2026-12-22).* Yön kuralı aynen geçerlidir; değişen S ve Next'in kaynağıdır (§A.3 notu): gün başına
+> kesim, istisna › kişi geçmişi › kademe (ADR 0052 K2).
+
 **A.2 İş günü ve kademe (K1).** Bir iş günü **gün dönümü saatinde** (yerel duvar saati) başlar ve bir
 sonraki gün dönümünde biter; sınır anı **yeni** güne aittir. Kademe, en özel kazanır:
 
@@ -127,6 +130,11 @@ Rusty Bar 18:00–02:00 vardiyasında 05:00 dönümüyle 02:10 çıkışı Pzt 0
 içindedir → Pzt 18:05 girişini kapatır. Fabrika gece vardiyası 22:00–06:00 için 05:00 vardiyanın
 **içine** düşer (06:05 çıkışı yeni iş günüdür → `in`); bu departman bir override ister (ör. 14:00).
 Ayar ekranı kaydetmeden önce uyarır ve bir değer önerir (§A.7).
+
+> *M17-28 notu (2026-12-22).* Kademe artık **tarihlidir** ve kişinin geçmişi ile tek günlük istisnası onun önüne geçer:
+> istisna › kişi geçmişi › departman › şube › işletme › 05:00, her biri kendi tarihli geçmişinin o günkü değeri. Şube ve departman
+> kişinin **o günkü birim atamasıdır**, profil değil (ADR 0052 K2, ADR 0053 §3.3; Q100 açık, varsayılan (a)). 00064'ün sütunları
+> aynadır; çözücü onları okumaz (`internal/domain/businessday`, `internal/domain/dayread`).
 
 **A.3 Saflık ve tek temsil.** Yön **hesaptır, politika değildir** (§5): `internal/policy`'e anahtar,
 guardrail ya da baseline eklenmez. `tap.Decide` saf kalır. Brief *"saat dilimi/DST çözümü çağıranda"*
@@ -169,6 +177,10 @@ kabul eder) için özellik testi — yukarıdaki on iki bölgeyle: `S(at) ≤ at
 
 `DayCutoff == nil` (kesim verilmemiş — M4 çağıranları ve mevcut testler) ya da bölge yüklenemiyor →
 yalnız `StaleOpenIn` kuralı; motor 05:00 **uydurmaz**.
+
+> *M17-28 notu (2026-12-22).* `tap.DayCutoff.Days` gün başına kesim taşıyabilir; o zaman S ve Next
+> `workweek.BusinessDayAt`'tır ve pencerenin sağ ucu `+26 sa` ile değil doğrudan `D+1 @ H(D+1)`'den kurulur (değişken kesimde
+> `+26 sa` 47 saatlik bir günü böler). `Days` nil iken (penceredeki her gün tek değer) bu bölümün algoritması bayt bayt aynıdır.
 
 **A.4 Hangi an: `occurred_at`.** `at` = `tapInstant(in)`: istemci bir an beyan ettiyse `OccurredAt`,
 etmediyse `Now` — geç kalmanın bugün kullandığı fonksiyon. Bugünkü `StaleOpenIn` karşılaştırması
@@ -218,6 +230,9 @@ CONSTRAINT CHECK` ~2 M satırda ~195 ms `ACCESS EXCLUSIVE` altında tam tarama y
 veri işlemidir, CHECK değildir); her `ALTER TABLE transactions` dosyası `SET LOCAL lock_timeout = '1s'`
 ile başlar (`00037:52`, `00038:39`'un kuralı). Tarihsel NULL'lar CHECK'ten geçer — `NOT VALID`'in
 bilerek seçilmesinin nedeni doğruluk değil kilit süresidir.
+
+> *M17-28 notu (2026-12-22).* `business_day_start` yazılmaya devam eder: motorun o an kullandığı tarihli değerin kanıtıdır.
+> Okumanın kovası olarak kullanılmaz (M17-32).
 
 **A.6 Tek çıkış sınıflandırması — rapor, anomali ve talep kapısı aynı tanımı kullanır.** Bugün iki tanım
 var ve ikisi de Faz A'dan sonra yanlış:
@@ -430,6 +445,10 @@ yeni güne düşer ve `in` olur). Paylar adlandırılmış sabitlerdir (pilotta 
 **Ölçülen sonuç:** seed'deki KM departmanları 05:00 ile çakışıyor — *KM Pastry & Bakery* 04:00–12:00,
 *KM Meat Production* 05:00–13:00 (`test/fixtures/seed.sql:195-211`). KF'nin vardiyaları (10:00–22:00,
 Rusty Bar 18:00–02:00) çakışmaz. → Q30.
+
+> *M17-28 notu (2026-12-22).* Ekranın yükleyicileri (`load`, `heirsOf`, `Review`, `Move`) kişinin şube ve departmanını bugünkü
+> birim atamasından okur; her yazma bugünden itibaren tarihli bir satır yazar (kademe geçmiş tarih almaz — geçmiş günler kaymaz).
+> Kişinin geçmiş tarihli değeri ve istisnası `/admin/business-day/history` ve `/exception` uçlarıdır (editörü M17-35).
 
 **A.8 Geçmiş ve yayın günü.** Geçmiş ters kayıtlar kendiliğinden düzelmez (§4.3); kural yayından
 sonrasına uygulanır. Ters zincirde olan bir kişinin zinciri yayından sonraki **ilk iş günü sınırında**
