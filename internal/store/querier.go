@@ -4433,6 +4433,12 @@ type Querier interface {
 	// The creator's role rides along for one reason (T189): internal/apikey's mark of a creator who
 	// cannot sign in is the members page's rule, and that rule asks about active OWNER rows alone.
 	ListAPIKeys(ctx context.Context, tenantID uuid.UUID) ([]ListAPIKeysRow, error)
+	// THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
+	// list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
+	// pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in
+	// the list would be an option that always refuses (the dead-button trap). This read answers which of the listed ids
+	// are this business's active venues; the handler drops the rest. Ids only: no name, no address, no evidence column.
+	ListActiveVenuesAmong(ctx context.Context, arg ListActiveVenuesAmongParams) ([]uuid.UUID, error)
 	// The owner's list: newest first, at most 50, spent and cancelled ones included (the owner sees
 	// what was sent and what became of it).
 	ListAdminInvites(ctx context.Context, tenantID uuid.UUID) ([]ListAdminInvitesRow, error)

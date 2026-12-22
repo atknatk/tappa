@@ -56,6 +56,7 @@ const workDayChanged = "workhours:changed"
 
 // panelWorkDayManual is the slice of internal/domain/manual the dialog needs.
 type panelWorkDayManual interface {
+	ActiveVenues(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)
 	Bounds(at time.Time) error
 	Preview(ctx context.Context, e manual.Entry) (manual.Verdict, error)
 	Record(ctx context.Context, e manual.Entry) (manual.Recorded, error)
@@ -82,6 +83,7 @@ const (
 	workDayManualWriter     = "Your login can't enter records for this business any more. Nothing was saved."
 	workDayManualChanged    = "Who may approve this record changed while saving. Nothing was saved; try again."
 	workDayManualFailed     = "The record could not be saved. Nothing was written; try again."
+	workDayManualNoVenues   = "The venues could not be read, so no record can be entered now. Try again."
 	workDayManualCannot     = "A manual record can't be entered here: your login is not one of this business's."
 	workDayManualSaved      = "Saved."
 	workDayManualSavedHeld  = "Saved for review."
@@ -123,10 +125,14 @@ func (a *AdminAuth) workDayTooOld(d workhours.Day) bool {
 }
 
 // workDayVenues are the venues the dialog offers: the scope's units' venues (the gate's read, ListShiftUnitsInView's
-// order), each once, where the matrix lets the writer add a manual record. A unit list is the view's, so a branch
-// manager is offered their own venues only (choice 3).
-func workDayVenues(ask workDayAsk) []shifts.GridUnit {
-	var out []shifts.GridUnit
+// order), each once, where the matrix lets the writer add a manual record AND the venue is active -- the list rightly
+// carries an inactive venue for Shifts' history, but the manual record files at an active venue only, so an inactive
+// one would be an option that always refuses (choice 3). A unit list is the view's, so a branch manager is offered
+// their own venues only. A failed read of the active venues is logged and answered by the caller with its closed
+// sentence (no Add drawn); the error is never echoed.
+func (a *AdminAuth) workDayVenues(ctx context.Context, ask workDayAsk) ([]shifts.GridUnit, error) {
+	var candidates []shifts.GridUnit
+	var ids []uuid.UUID
 	seen := map[uuid.UUID]bool{}
 	for _, u := range ask.units {
 		if seen[u.LocationID] {
@@ -134,10 +140,25 @@ func workDayVenues(ask workDayAsk) []shifts.GridUnit {
 		}
 		seen[u.LocationID] = true
 		if permission.Decide(ask.actor, permission.ActManualPunchAdd, permission.Target{Locations: []uuid.UUID{u.LocationID}}).Allow {
+			candidates = append(candidates, u)
+			ids = append(ids, u.LocationID)
+		}
+	}
+	if len(candidates) == 0 || a.workHours.manual == nil {
+		return nil, nil
+	}
+	active, err := a.workHours.manual.ActiveVenues(ctx, ask.q.TenantID, ids)
+	if err != nil {
+		a.log.Error("panel: could not read the manual dialog's active venues", "err", err)
+		return nil, err
+	}
+	var out []shifts.GridUnit
+	for _, u := range candidates {
+		if active[u.LocationID] {
 			out = append(out, u)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // workDayManualURL is the dialog's address for the modal's query.
@@ -204,8 +225,9 @@ func readWorkDayManual(r *http.Request) (workDayManualForm, bool) {
 	return f, true
 }
 
-// workDayManualView draws the dialog for the modal's ask and read, with the form's values (nil: the defaults).
-func (a *AdminAuth) workDayManualView(ctx context.Context, id httpx.AdminIdentity, ask workDayAsk, d workhours.Day, f *workDayManualForm) components.WorkDayManualView {
+// workDayManualView draws the dialog for the modal's ask and read, the offered venues (workDayVenues) and the form's
+// values (nil: the defaults).
+func (a *AdminAuth) workDayManualView(ctx context.Context, id httpx.AdminIdentity, ask workDayAsk, d workhours.Day, venues []shifts.GridUnit, f *workDayManualForm) components.WorkDayManualView {
 	q := ask.q
 	v := components.WorkDayManualView{
 		Back:   workDayURL(ask.unit.ID(), q.EmployeeID, q.Day, workDayModeWord(q.Mode), ask.zebra),
@@ -231,7 +253,6 @@ func (a *AdminAuth) workDayManualView(ctx context.Context, id httpx.AdminIdentit
 		}
 		v.Hold = f.hold
 	}
-	venues := workDayVenues(ask)
 	for _, u := range venues {
 		v.Venues = append(v.Venues, components.WorkDayVenue{Value: u.LocationID.String(), Label: u.Venue, Selected: u.LocationID == chosen})
 	}
@@ -345,12 +366,19 @@ func (a *AdminAuth) workDayManualDialog(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if len(workDayVenues(ask)) == 0 {
-		// No venue of the scope takes this writer's manual record: the dialog does not exist for them.
+	venues, err := a.workDayVenues(r.Context(), ask)
+	if err != nil {
+		v := a.workDayManualView(r.Context(), id, ask, d, nil, nil)
+		v.Problem, v.Closed = workDayManualNoVenues, true
+		a.workDayManualAnswer(w, r, http.StatusServiceUnavailable, v)
+		return
+	}
+	if len(venues) == 0 {
+		// No active venue of the scope takes this writer's manual record: the dialog does not exist for them.
 		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
 		return
 	}
-	a.workDayManualAnswer(w, r, http.StatusOK, a.workDayManualView(r.Context(), id, ask, d, nil))
+	a.workDayManualAnswer(w, r, http.StatusOK, a.workDayManualView(r.Context(), id, ask, d, venues, nil))
 }
 
 // workDayManualAnswer draws the dialog: the script's request gets the body, a request without it the page.
@@ -385,17 +413,22 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f, readable := readWorkDayManual(r)
+	venues, verr := a.workDayVenues(r.Context(), ask)
 	// A refusal is the dialog again with its line -- or, for the suggestion's Accept, the modal with it.
 	refuse := func(status int, sentence string) {
 		if f.accept {
 			a.workDayAnswer(w, r, status, ask, d, nil, sentence, false)
 			return
 		}
-		v := a.workDayManualView(r.Context(), id, ask, d, &f)
+		v := a.workDayManualView(r.Context(), id, ask, d, venues, &f)
 		v.Problem = sentence
 		a.workDayManualAnswer(w, r, status, v)
 	}
-	if readable && !workDayOffers(ask, f.venue) {
+	if verr != nil {
+		refuse(http.StatusServiceUnavailable, workDayManualNoVenues)
+		return
+	}
+	if readable && !workDayOffers(venues, f.venue) {
 		// A venue outside the scope's venues is a venue this door does not know: the modal's one 404, the same bytes as
 		// a venue the domain refuses below.
 		a.log.Info("panel manual dialog refused", "class", "venue", "status", http.StatusNotFound)
@@ -457,8 +490,8 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 }
 
 // workDayOffers reports whether venue is one of the dialog's venues.
-func workDayOffers(ask workDayAsk, venue uuid.UUID) bool {
-	for _, u := range workDayVenues(ask) {
+func workDayOffers(venues []shifts.GridUnit, venue uuid.UUID) bool {
+	for _, u := range venues {
 		if u.LocationID == venue {
 			return true
 		}

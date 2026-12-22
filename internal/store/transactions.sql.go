@@ -1572,6 +1572,45 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 	return i, err
 }
 
+const listActiveVenuesAmong = `-- name: ListActiveVenuesAmong :many
+SELECT id
+FROM locations
+WHERE tenant_id = $1
+  AND active
+  AND id = ANY($2::uuid[])
+ORDER BY id
+`
+
+type ListActiveVenuesAmongParams struct {
+	TenantID uuid.UUID
+	Ids      []uuid.UUID
+}
+
+// THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
+// list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
+// pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in
+// the list would be an option that always refuses (the dead-button trap). This read answers which of the listed ids
+// are this business's active venues; the handler drops the rest. Ids only: no name, no address, no evidence column.
+func (q *Queries) ListActiveVenuesAmong(ctx context.Context, arg ListActiveVenuesAmongParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listActiveVenuesAmong, arg.TenantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOwnRecords = `-- name: ListOwnRecords :many
 SELECT t.id, t.occurred_at, t.type, t.channel, t.verdict,
        rv.outcome AS review_outcome,

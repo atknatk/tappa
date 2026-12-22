@@ -308,7 +308,11 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	// The dialog's write is drawn where it can be written (M17-30): an open week, a resolved work day, a day inside the
 	// manual record's bound, and a venue of the scope the writer may file at.
 	writable := a.workDayManualOn(id.TenantID()) && !d.Locked && d.Window && !a.workDayTooOld(d)
-	venues := workDayVenues(ask)
+	var venues []shifts.GridUnit
+	if writable {
+		// A failed read of the active venues draws no Add and no Accept (logged inside, never echoed).
+		venues, _ = a.workDayVenues(ctx, ask)
+	}
 	suggest := map[int]string{}
 	accept := map[int]*components.WorkDayAccept{}
 	for _, s := range d.Suggestions {

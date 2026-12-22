@@ -134,3 +134,25 @@ func (r *Recorder) WorkDayInstant(ctx context.Context, tenantID, employeeID uuid
 		return time.Time{}, fmt.Errorf("manual: work day instant: %w", err)
 	}
 }
+
+// ActiveVenues answers which of ids are this business's ACTIVE venues (M17-30 choice 3): the day modal's dialog offers
+// only a venue InsertManualTransactionAtVenue files at, so no option of the list always refuses. An id of another
+// business, an unknown one or an inactive venue is absent from the map. It is a read and only a read, in the tenant's
+// own transaction.
+func (r *Recorder) ActiveVenues(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		active, err := store.New(tx).ListActiveVenuesAmong(ctx, store.ListActiveVenuesAmongParams{TenantID: tenantID, Ids: ids})
+		for _, id := range active {
+			out[id] = true
+		}
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("manual: active venues: %w", err)
+	}
+	return out, nil
+}

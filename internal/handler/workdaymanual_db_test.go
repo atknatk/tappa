@@ -403,7 +403,8 @@ func TestWorkDayManualDB_TheButtonSaysTheVerdictTheDialogWrites(t *testing.T) {
 }
 
 // TestWorkDayManualDB_AVenueOutOfReachIsOne404AndNoRow (choice 3): a venue of the business outside the branch's scope,
-// another business's venue and an inactive venue of the scope answer the modal's one 404 bytes and write no row.
+// another business's venue and an inactive venue of the scope answer the modal's one 404 bytes and write no row, and
+// the dialog does not offer the inactive venue (ListActiveVenuesAmong).
 func TestWorkDayManualDB_AVenueOutOfReachIsOne404AndNoRow(t *testing.T) {
 	w, _ := newWDMWorld(t, false)
 	branch := w.admin("manager", "locations")
@@ -424,6 +425,13 @@ func TestWorkDayManualDB_AVenueOutOfReachIsOne404AndNoRow(t *testing.T) {
 	}
 	if n := len(w.manualRows(p)); n != 0 {
 		t.Errorf("%d record(s) written at a venue out of reach", n)
+	}
+	// The inactive venue is in the owner's scope (ListShiftUnitsInView lists it), yet the dialog does not offer it; the
+	// two active ones are offered.
+	dialog := owner.hx(http.MethodGet, workDayManualHref+"?"+w.query(p, day).Encode(), nil, nil).Body.String()
+	if strings.Contains(dialog, `value="`+w.inactive.String()+`"`) || !strings.Contains(dialog, `value="`+w.a.String()+`"`) ||
+		!strings.Contains(dialog, `value="`+w.b.String()+`"`) {
+		t.Error("the dialog offered the inactive venue, or dropped an active one")
 	}
 	// CONTROL: the scope's active venue is written.
 	if res := bp.hx(http.MethodPost, workDayManualHref, w.form(p, day, "in", "09:00", w.a), nil); res.Code != http.StatusOK || len(w.manualRows(p)) != 1 {

@@ -31,6 +31,8 @@ type fakeWorkDayManual struct {
 	recordEr  error
 	instantEr error
 	tooOld    bool
+	inactive  map[uuid.UUID]bool
+	venuesEr  error
 	previews  []manual.Entry
 	entries   []manual.Entry
 	instants  []string
@@ -38,6 +40,21 @@ type fakeWorkDayManual struct {
 
 func newFakeWorkDayManual() *fakeWorkDayManual {
 	return &fakeWorkDayManual{verdict: manual.Verdict{Value: "ok"}}
+}
+
+func (f *fakeWorkDayManual) ActiveVenues(_ context.Context, _ uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.venuesEr != nil {
+		return nil, f.venuesEr
+	}
+	out := map[uuid.UUID]bool{}
+	for _, id := range ids {
+		if !f.inactive[id] {
+			out[id] = true
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeWorkDayManual) Bounds(time.Time) error {
@@ -613,5 +630,53 @@ func TestWorkDayManual_OneConfirmationAtATime(t *testing.T) {
 	}
 	if !strings.Contains(body, `name="note" class="field-input" maxlength="500"`) {
 		t.Error("the reject note is not bounded with the queue's limit")
+	}
+}
+
+// TestWorkDayManual_OnlyActiveVenuesAreOffered (choice 3, "aktif lokasyonlar"): an inactive venue of the scope is not
+// in the dialog's list and a posted one is the modal's one 404 before the domain; with every venue inactive no Add is
+// drawn and the dialog is the 404. A failed read of the active venues draws no Add or Accept, closes the dialog with its
+// sentence and refuses a Save before the domain -- the error is never echoed.
+func TestWorkDayManual_OnlyActiveVenuesAreOffered(t *testing.T) {
+	w := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+	w.manual.inactive = map[uuid.UUID]bool{gridOther: true}
+	body := w.hx(http.MethodGet, wdManualURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
+	if strings.Contains(body, `value="`+gridOther.String()+`"`) || !strings.Contains(body, `value="`+gridVenue.String()+`"`) {
+		t.Error("the dialog offered the inactive venue, or dropped the active one")
+	}
+	res := w.hx(http.MethodPost, workDayManualHref, wdManualForm("in", "09:00", gridOther), nil)
+	if res.Code != http.StatusNotFound || w.manual.recorded() != 0 {
+		t.Errorf("a posted inactive venue: %d, %d record(s)", res.Code, w.manual.recorded())
+	}
+
+	w.manual.inactive = map[uuid.UUID]bool{gridVenue: true, gridOther: true}
+	if body := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String(); strings.Contains(body, "data-work-day-add") {
+		t.Error("no active venue, yet + Add manual was drawn")
+	}
+	if res := w.hx(http.MethodGet, wdManualURL(gridVenue, whPersonA, "unit"), nil, nil); res.Code != http.StatusNotFound {
+		t.Errorf("the dialog with no active venue: %d, want 404", res.Code)
+	}
+
+	d := wdDay()
+	d.Suggestions = []workhours.DaySuggestion{{Row: 1, At: time.Date(2026, 6, 17, 11, 0, 0, 0, wdZone), VenueID: gridVenue}}
+	failed := newWDWorld(t, "owner", ownerScope(), false, d)
+	failed.manual.venuesEr = errors.New("pq: SECRET-DETAIL")
+	modal := failed.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil)
+	if modal.Code != http.StatusOK || strings.Contains(modal.Body.String(), "data-work-day-add") || strings.Contains(modal.Body.String(), "data-work-day-accept") {
+		t.Errorf("a failed venue read: %d, Add or Accept drawn", modal.Code)
+	}
+	dialog := failed.hx(http.MethodGet, wdManualURL(gridVenue, whPersonA, "unit"), nil, nil)
+	if dialog.Code != http.StatusServiceUnavailable || !alertSays(dialog.Body.String(), workDayManualNoVenues) ||
+		strings.Contains(dialog.Body.String(), "data-work-day-manual-form") {
+		t.Errorf("the dialog after a failed venue read: %d", dialog.Code)
+	}
+	save := failed.hx(http.MethodPost, workDayManualHref, wdManualForm("in", "09:00", gridVenue), nil)
+	if save.Code != http.StatusServiceUnavailable || failed.manual.recorded() != 0 || save.Header().Get("HX-Trigger") != "" {
+		t.Errorf("a Save after a failed venue read: %d, %d record(s)", save.Code, failed.manual.recorded())
+	}
+	for _, b := range []string{modal.Body.String(), dialog.Body.String(), save.Body.String()} {
+		if strings.Contains(b, "SECRET-DETAIL") {
+			t.Error("the read's error was echoed")
+		}
 	}
 }

@@ -719,6 +719,19 @@ WHERE e.tenant_id = @tenant_id
   AND e.id = sqlc.arg('employee_id')::uuid
 RETURNING id, occurred_at, created_at, type, verdict, channel, trust, practice, queued;
 
+-- name: ListActiveVenuesAmong :many
+-- THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
+-- list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
+-- pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in
+-- the list would be an option that always refuses (the dead-button trap). This read answers which of the listed ids
+-- are this business's active venues; the handler drops the rest. Ids only: no name, no address, no evidence column.
+SELECT id
+FROM locations
+WHERE tenant_id = @tenant_id
+  AND active
+  AND id = ANY(@ids::uuid[])
+ORDER BY id;
+
 -- name: ListPanelTransactions :many
 -- The PANEL's read of the day (M6-03). One page of the immutable record, newest
 -- first, filtered by the six things a manager asks about: a day, a location, a
