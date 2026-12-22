@@ -3,6 +3,7 @@ package claim
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -20,12 +21,19 @@ func (w *world) parityOn() func(bool) {
 // check-out, so Monday is an odd day whose open punch is the check-in. With the switch off Offer, Open and Submit
 // see nothing (the identity criterion); with it on each of the three asks the checkout claim, and the approval's
 // 17:00 makes the day even -- Open has nothing more to ask.
+//
+// K4 is the chain's (choice 3): the repeat filter drops the 09:03 check-out from Monday's pairs, not from the claim's
+// set, so it is T1 -- the first record after A -- and the card is offered on its screen. Tuesday's check-in is
+// neither T1 nor an `out` of T1's day, so its screen asks nothing on either path. The clock is Wednesday noon: Open
+// lists only OpenLookback, and newWorld's Monday lies weeks back -- without it every Open here would see nothing on
+// either path, the switch-off one included.
 func TestParityClaimDB_TheFourEntriesFollowTheParityDay(t *testing.T) {
 	w := newWorld(t)
+	w.svc.now = func() time.Time { return w.at(2, 12, 0) }
 	set := w.parityOn()
 	a := w.tapAt("in", w.at(0, 9, 0), w.home)
-	w.tapAt("out", w.at(0, 9, 3), w.home)
-	t1 := w.tapAt("in", w.at(1, 9, 0), w.home)
+	t1 := w.tapAt("out", w.at(0, 9, 3), w.home)
+	tue := w.tapAt("in", w.at(1, 9, 0), w.home)
 	w.tapAt("out", w.at(1, 17, 0), w.home) // Tuesday is even on both paths: it asks nothing of Open
 
 	set(false)
@@ -46,6 +54,9 @@ func TestParityClaimDB_TheFourEntriesFollowTheParityDay(t *testing.T) {
 	card, err := w.svc.Offer(w.ctx, w.tenant, w.who, t1)
 	if err != nil || card == nil || card.AnchorID != a || card.Kind != KindOut {
 		t.Fatalf("switch on: Offer(T1) = %+v, %v; want Monday's checkout claim", card, err)
+	}
+	if card, err := w.svc.Offer(w.ctx, w.tenant, w.who, tue); err != nil || card != nil {
+		t.Errorf("switch on: Offer(Tuesday's check-in) = %+v, %v; want none (K4: not a showing of Monday's claim)", card, err)
 	}
 	cards, err := w.svc.Open(w.ctx, w.tenant, w.who)
 	if err != nil || len(cards) != 1 || cards[0].AnchorID != a {
