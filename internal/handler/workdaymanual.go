@@ -52,7 +52,8 @@ var (
 	workDayDecideHref = workDayHref + "/decide"
 )
 
-// workDayChanged is the HTMX event every successful write of the modal answers with (choice 10).
+// workDayChanged is the HTMX event the manual dialog's and the decision's successful writes answer with (choice 10);
+// the void and the business-day start writes redraw the row and footer without it.
 const workDayChanged = "workhours:changed"
 
 // panelWorkDayManual is the slice of internal/domain/manual the dialog needs.

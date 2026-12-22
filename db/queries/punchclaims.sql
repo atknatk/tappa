@@ -91,7 +91,8 @@ SELECT a.id,
 -- `in` is no anchor and offers no card, and a voided `out` closes nothing -- the set the parity path reads
 -- (ListCountablePunches) and the anomaly chain's (M17-32). A void is written only while the business's key
 -- is on (FD-1), so this matters after a roll-back; with no void the chain is today's. The anchor's own read
--- (GetPunchClaimAnchor) keeps a voided anchor, so the decision still refuses it by name (ErrAnchorVoided).
+-- (GetPunchClaimAnchor) keeps a voided anchor; an approval's refusal is its own void read (IsTransactionVoided,
+-- before the evaluation: ErrAnchorVoided).
 --
 -- BOUNDED BY TIME AND BY @row_limit: the caller asks for a window of hours (internal/domain/claim:
 -- the anchor's day and 18 hours on either side) and REFUSES when the limit is reached, rather than
