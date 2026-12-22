@@ -98,7 +98,8 @@ func (f *staffFixture) movedRows(t *testing.T) (trail, units int) {
 // TestStaffMove_ABranchManagerIsRefusedInTheDomain: a branch manager's move is ErrHeadOfficeOnly and writes nothing
 // (no move trail row, no unit row, the profile placement as it was) -- with an empty scope and with a scope that holds
 // both venues. The refusal comes before the person is read: an unknown person and the person's own placement (which
-// would otherwise answer ErrUnknownEmployee and a no-op) are the same ErrHeadOfficeOnly. CONTROL: a head-office
+// would otherwise answer ErrUnknownEmployee and a no-op), and a linked branch manager's own row (ErrOwnLinkedRow
+// otherwise), are the same ErrHeadOfficeOnly. CONTROL: a head-office
 // manager's identical move is written -- the refusal is the mode's, not the command's.
 func TestStaffMove_ABranchManagerIsRefusedInTheDomain(t *testing.T) {
 	f := newStaffFixture(t)
@@ -133,6 +134,21 @@ func TestStaffMove_ABranchManagerIsRefusedInTheDomain(t *testing.T) {
 				t.Errorf("%s, %s: %v, want ErrHeadOfficeOnly", branch.name, c.name, err)
 			}
 		}
+	}
+	// A branch manager linked to a row of their own (ADR 0037): the head-office refusal comes before
+	// refuseOwnLinkedRow, so their own row's move is ErrHeadOfficeOnly, not ErrOwnLinkedRow.
+	own := f.newEmployee(t)
+	if err := f.data.WithTenant(context.Background(), f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if e := f.actor().Mark(ctx, tx); e != nil {
+			return e
+		}
+		_, e := tx.Exec(ctx, `UPDATE employees SET admin_user_id = $2 WHERE tenant_id = $3 AND id = $1`, own, covering, f.tenantID)
+		return e
+	}); err != nil {
+		t.Fatalf("the branch manager's link: %v", err)
+	}
+	if err := move(covering, own, f.otherVenue, nil); !errors.Is(err, ErrHeadOfficeOnly) || errors.Is(err, ErrOwnLinkedRow) {
+		t.Errorf("the linked branch manager's own row: %v, want ErrHeadOfficeOnly", err)
 	}
 	if gotTrail, gotUnits := f.movedRows(t); gotTrail != trail || gotUnits != units {
 		t.Errorf("the refused moves wrote %d trail and %d unit rows, want none", gotTrail-trail, gotUnits-units)

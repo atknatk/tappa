@@ -7153,7 +7153,9 @@ sürdürür: o haftaların bekleyen `flag`'ine karar, talep, izin ve manuel giri
 
   Önce iki kemer: rol superuser ya da BYPASSRLS değilse (FORCE RLS altında sayı yanlış bir **0** okurdu — M17-28 ve 00082
   runbook'larının kuralı) ve verilen id biçimsizse ya da hiçbir işletmenin değilse (geçerli ama yanlış bir UUID de **0**
-  okurdu) blok hata verir, sayı basılmaz (`ON_ERROR_STOP`); hata id'yi tekrarlamaz. Geçen koşu `BEGIN`, `DO`, *"the business is
+  okurdu) blok hata verir, sayı basılmaz (`ON_ERROR_STOP`); istemcinin gördüğü hata id'yi tekrarlamaz. **Ama sunucu logu
+  tekrarlar:** kemer ateşlerse Postgres başarısız ifadenin metnini — psql'in yerine koyduğu id'yle — sunucu logunun `STATEMENT:`
+  satırına yazar (varsayılan `log_min_error_statement = error`); id yönetilen veritabanının sunucu logunda kalır. Geçen koşu `BEGIN`, `DO`, *"the business is
   found"*, sayı, `ROLLBACK`
   basar (psql ile 55441'deki geçici veritabanında okundu, 2026-12-22; `TestRollbackDB_TheCountRefusesToReadAFalseZero` bloğun
   bütününü koşar). Birim-haftanın durumu en yeni olayıdır
