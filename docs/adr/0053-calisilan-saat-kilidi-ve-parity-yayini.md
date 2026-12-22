@@ -147,7 +147,7 @@ hangi yazmalar. Bunlar yeni bir güvenlik sınırıdır (eşzamanlılık ve tap 
     kartının 4. seçimindeki *"M17-31'in birim kilidi gelince ikisinden önce o alınır"* cümlesi yalnız M17-22'nin izin yazarları içindir
     (plan Faz D *Liste düzeltmesi*). Kilit her haftaya, gelecek haftaya da konabildiği için DB kemeri de plan yazmasını geçirir: plan
     kökenli kayıt (`origin='shift_plan'`) ve `plan_entry_id`'li adım kemere girmez (plan M17-31 seçim 8);
-  - **planlı kaydın iptali** (*Remove*) — kayıt plan etiketidir, kredi vermez; kilitli haftada reddedilen onu gerçeğe çeviren `Confirm`'dur;
+  - **planlı kaydın iptali** (*Remove*; güncel durumu hâlâ `planned` olan kayıt — `Confirm` edilmiş kayıt değil) — kayıt plan etiketidir, kredi vermez; kilitli haftada reddedilen onu gerçeğe çeviren `Confirm`'dur;
   - **kişinin ilk atama satırı** (`Staff.Add`) — işe giriş haftası kilitli olsa da yazılır; ilk satır geçmiş haftaların hiçbir çözümünü
     değiştirmez ve kilitli haftanın görüntüsü kişiyi içermez (plan M17-31 seçim 12);
   - **yapılandırma** — İK ayarları, tatiller, izin tipleri, kontrat saati. Bunlar kilitli haftanın **canlı** rakamını değiştirebilirdi;
