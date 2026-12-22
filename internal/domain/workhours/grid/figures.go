@@ -49,14 +49,17 @@ func prefetch(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w w
 		ids = append(ids, p.EmployeeID)
 	}
 	monday, sunday := gq.Week.Monday(), gq.Week.Sunday()
+	unscoped := permission.ViewAll()
 	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{
 		TenantID:    gq.TenantID,
 		FromAt:      workweek.StartOfDay(monday, w.Zone).Add(-24 * time.Hour),
 		UntilAt:     workweek.StartOfDay(sunday.AddDays(1), w.Zone).Add(24 * time.Hour),
 		EmployeeIds: ids,
-		// The grid's gate is the unit in view and the person in Rows (choice 4), not the report's predicate.
-		ScopeAll: true,
-		RowLimit: ledger.ReportEventCap + 1,
+		// The grid's gate is the unit in view and the person in Rows (choice 4), not the report's predicate: the
+		// statement's scope is the whole business, named as a view.
+		ScopeAll:       unscoped.All(),
+		ScopeLocations: unscoped.Locations(),
+		RowLimit:       ledger.ReportEventCap + 1,
 	})
 	if err != nil {
 		return countableRead{}, fmt.Errorf("workhours: read the countable punches: %w", err)

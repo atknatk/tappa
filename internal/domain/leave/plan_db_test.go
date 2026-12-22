@@ -565,7 +565,8 @@ func TestPlanDB_TheGridReadsTheRecords(t *testing.T) {
 		{EmployeeID: w.employee, Day: w.day(0), Kind: shifts.LabelAnnual, Class: shiftplan.PaidLeave, Annual: true},
 		{EmployeeID: w.employee, Day: w.day(1), Kind: shifts.LabelSick, Class: shiftplan.PaidLeave},
 		{EmployeeID: w.employee, Day: w.day(2), Kind: shifts.LabelSick, Class: shiftplan.PaidLeave},
-		{EmployeeID: w.employee, Day: w.day(5), Kind: shifts.LabelDayOff, Class: shiftplan.RestOrUnpaid},
+		// Pending: the record is born pending (M17-34's ⏳ on the grid reads it).
+		{EmployeeID: w.employee, Day: w.day(5), Kind: shifts.LabelDayOff, Class: shiftplan.RestOrUnpaid, Pending: true},
 	}
 	slices.SortFunc(got, func(a, b shifts.DayLabel) int { return a.Day.Compare(b.Day) })
 	if !slices.Equal(got, want) {
