@@ -7410,6 +7410,18 @@ domain yarısı onlardan bağımsız teslim edildi:
 - **Arayüzle birlikte açık kalan kabul maddeleri** (kart `done` **değildir**; domain yarısı teslim, kart arayüzle kapanır): rotalar ve
   FD-1'in 404'ü; askı yürüyüşü (askıda yazmaların reddi); kilitli haftada hiçbir denetimin çizilmemesi; ret notunun log ve audit
   taramaları; önerilen girişin *Accept*'i; `tappa-brand` denetimi; CLAUDE.md §7 önerisi (Q96 usulü).
+- **Arayüz yarısı (2026-12-22, `m17-30-ui`; son kapı onayı bekleniyor — kart onaya dek `done` değildir).** Açık maddelerin bağları:
+  rotalar ve FD-1 → `TestWorkDayManual_FD1OffIsA404AndNoWrite`, `TestWorkDayManual_TheRoutesAreInTheInventory`; askı →
+  `TestWorkDayManual_TheWritesStopWhileSuspended` ve `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`; kilitli hafta →
+  `TestWorkDayManual_ALockedWeekDrawsNoWriteAndRefusesIt`, `TestWorkDayManualDB_TheLockedWeeksMondayNight`; ret notu →
+  `TestWorkDayManual_TheRejectNoteIsNeverLogged`, `TestWorkDayManualDB_TheRejectNoteIsKeptAndNeverLeaks`; *Accept* →
+  `TestWorkDayManualDB_AcceptTheNightShift`; düğme metni = verdict → `TestWorkDayManualDB_TheButtonSaysTheVerdictTheDialogWrites`;
+  lokasyon → `TestWorkDayManualDB_AVenueOutOfReachIsOne404AndNoRow` (yalnız **aktif** lokasyon sunulur:
+  `ListActiveVenuesAmong`, `TestWorkDayManual_OnlyActiveVenuesAreOffered`); `Decidable` = yazma kapısı →
+  `TestWorkDayManualDB_TheDrawnDecisionIsTheWrittenOne`; diyalog değişimi (seçim 1) →
+  `TestWorkDayManual_TheDialogReplacesTheModalAndComesBack`. Modalın soruları (`void.Voidable`, `review.Decidable`) birim anahtarı
+  almaz (`worklock.Peek`; M17-35 son kapısının güvenlik LOW'u; `TestWeekLockDB_TheQuestionWaitsOnNoLocker`,
+  `TestLockOrder_PeekIsOnlyAQuestionsHolder`). §7 önerisi `71515316`'nın gövdesindedir.
 
 **Kabul kriterleri.**
 
