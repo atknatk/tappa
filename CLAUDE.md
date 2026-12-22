@@ -203,6 +203,25 @@ internal/domain/leave/  izin yazma yolu ve okuyucuları (M17-22, ADR 0052 Ç4; 0
                       `quick.go` — hızlı izin bileşeninin okuyucusu (`DayTypes`, `Actual` + etkin kaydın id'si ve durumu; M17-35
                       yerleştirir); çağıran kapsam kontrolünü önce geçer. Bekleyen doğan ya da bekleyene onaylanan kaydın tek cümlesi
                       `components.LeaveSentForApproval`'dır.
+                      İK ayarları (M17-24): `settings.go`'nun yazarları — `SaveSettings` (bölen 1–7, haftalık izin üst sınırı 0–7,
+                      yıllık varsayılan ve rozet eşiği 0–366, tatil kredisi) ve `SaveLeaveType` (açık, onay gereği; tam ve yarım
+                      ücretli gün yalnız hastalık ve doğumda, 0–366); ilk kayıt materialiser'dır (ön ayarın yedi satırı aynı işlemde),
+                      değişiklik getirmeyen kayıt `ErrUnchanged` ile geri alınır ve hiçbir satır bırakmaz; onayı kapatmak bekleyen
+                      kaydı karara bağlamaz. `HRPage` okur, yazmaz (kayıtsız işletmeye ön ayar; "bugün" `Service.now`'dan, `nil` →
+                      `time.Now`, işletmenin diliminde) ve tip başına bekleyen sayıyı okur (`CountPendingLeaveByType`, yalnız merkez).
+                      Tatiller `holidays.go`: ekleme, ad/tür/`paid` düzenleme (tarih hiçbir katmanda değişmez — silinip yeniden
+                      eklenir), yumuşak silme ve *"Seed Malta holidays for YYYY"* (`MaltaHolidays`; kısmi tekil indekse `ON CONFLICT …
+                      WHERE deleted_at IS NULL DO NOTHING`, idempotent, canlı satıra dokunmaz); tarih ve yıl 2000–2100; aynı günde
+                      ikinci canlı tatil 409. Her yazar `Actor.Mark` → `ActLeaveSettings` (yalnız merkez). Adlandırılmış bedel: bu üç
+                      tablonun "yalnız merkez" kuralı veritabanında değil, Go'dadır (rota sınıfı + `settingsWriter`; 00144'ün aktör
+                      kemeri rolü değil işareti ister) — bu tablolara yazan yeni bir yol `settingsWriter`'dan geçer (ADR 0052 M17-24
+                      notu). Audit `hr.*`: hedef tatil id'si, tip kodu, `hr_settings` ya da yıl; `detail` yalnız alan adları, tarih,
+                      yıl ve eklenen sayı — değer ve tatil adı yok. Panel ucu `internal/handler/hrsettings.go`: `/admin/hr` ve altı
+                      POST'u `head-office`, POST'lar askıda reddedilir; yönlendirme bekleyen sayıyı taşımaz (`kept=yes`, sayı sayfanın
+                      okuması) ve bekleyen sayı `/admin/review#leave-pending`'e bağlanır; tohumlama cümlesi sayfanın okuduğu listeyle
+                      sınanır — yılın canlı Malta tarihleri (`live`): *"All … already"* yalnız hepsi canlıyken, *"Added k"* yalnız `k
+                      ≤ live` iken, başka her yönlendirmede cümle yok; sekme Account'un yanında altbilgi satırıdır (`HROnly` +
+                      `HeadOfficeOnly`).
 internal/domain/leaverules/  izin kurallarının saf paketi (M17-21, ADR 0052): kapalı altı kod ve sınıfı (`ClassOf`); hastalık
                       (takvim yılı) ve doğum (dönem, takvim günü; 29 Şubat'ta başlayan dönem 1 Mart'ta yenilenir) kademeleri — her
                       okumada bütün işaretli günlerden türetilir, saklanmaz, görüntü penceresine kırpılmaz; `Blocked` ≠ `NextTier`
