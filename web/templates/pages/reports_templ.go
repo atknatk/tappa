@@ -1880,8 +1880,6 @@ func outWithoutInLine(n int) string {
 	return itoa(n) + " checkouts have no open check-in for them to close, so no hours are counted for the shifts they end; they are listed on Odd shapes under \"Check-in missing\"."
 }
 
-// unattributableLine covers the record §4.6 requires to exist and no chain can hold:
-// a direction with nobody on it.
 // unbucketedLine is the parity path's records whose business day could not be worked out (M17-32 choice 7).
 func unbucketedLine(n int) string {
 	if n == 1 {
@@ -1890,6 +1888,8 @@ func unbucketedLine(n int) string {
 	return itoa(n) + " records could not be placed on a business day, so the total is incomplete. They are still on The Pass."
 }
 
+// unattributableLine covers the record §4.6 requires to exist and no chain can hold:
+// a direction with nobody on it.
 func unattributableLine(n int) string {
 	if n == 1 {
 		return "1 record in this week names no employee, so no hours could be attributed to anybody. It is still on The Pass."

@@ -76,7 +76,7 @@ type Reader struct {
 	// (the Pass's widgets measure against "now"); NewReader sets time.Now and nothing else does.
 	now func() time.Time
 	// parity is the parity release switch (FD-1), set by UseParity; nil reads every business through the chain.
-	// parityFor is its only caller (M17-32 choice 1).
+	// UsesParity is its only caller (M17-32 choice 1).
 	parity func(uuid.UUID) bool
 }
 

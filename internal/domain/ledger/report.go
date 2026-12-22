@@ -529,7 +529,7 @@ func (r *Reader) Hours(ctx context.Context, tenantID uuid.UUID, f ReportFilter) 
 		}
 		// THE PATH, ASKED ONCE (M17-32 choice 1): parity's week is workweek's (choice 8); the chain's stays
 		// WeekOf, byte for byte.
-		usesParity := r.parityFor(tenantID)
+		usesParity := r.UsesParity(tenantID)
 		period := WeekOf(day, zone)
 		rng := workweek.WeekOf(day).Range()
 		if usesParity {

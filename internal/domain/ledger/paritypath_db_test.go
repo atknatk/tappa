@@ -8,13 +8,16 @@ package ledger
 
 import (
 	"context"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/domain/parity"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
@@ -28,6 +31,8 @@ type ppRow struct {
 	review   string // "", "approved", "rejected"
 	practice bool
 	venue    uuid.UUID // uuid.Nil = the world's venue
+	noVenue  bool      // location_id NULL: a record with no area (WH-14)
+	source   string    // direction_source; "" = NULL
 	day      *time.Time
 }
 
@@ -44,15 +49,22 @@ func (w *cpWorld) write(person uuid.UUID, r ppRow) uuid.UUID {
 	if verdict == "reject" || verdict == "ignored" {
 		dir = nil
 	}
-	venue := r.venue
-	if venue == uuid.Nil {
+	var venue any = r.venue
+	switch {
+	case r.noVenue:
+		venue = nil
+	case r.venue == uuid.Nil:
 		venue = w.venue
+	}
+	var source any
+	if r.source != "" {
+		source = r.source
 	}
 	w.ownerTx(func(tx pgx.Tx) error {
 		if _, err := tx.Exec(w.ctx, `INSERT INTO transactions (id, tenant_id, employee_id, location_id, occurred_at, created_at,
-		                                                        verdict, channel, type, business_day_start, practice, queued)
-		                              VALUES ($1, $2, $3, $4, $5, $5, $6, 'nfc', $7, $8, $9, $6 = 'flag')`,
-			id, w.tenant, person, venue, r.at, verdict, dir, r.day, r.practice); err != nil {
+		                                                        verdict, channel, type, business_day_start, practice, queued, direction_source)
+		                              VALUES ($1, $2, $3, $4, $5, $5, $6, 'nfc', $7, $8, $9, $6 = 'flag', $10)`,
+			id, w.tenant, person, venue, r.at, verdict, dir, r.day, r.practice, source); err != nil {
 			return err
 		}
 		if r.review != "" {
@@ -160,41 +172,80 @@ func TestParityPath_TheTwinReadsTheChainOffAndParityOn(t *testing.T) {
 	}
 }
 
-// TestParityPath_FourReadersOneMinute: the report (and so its CSV), /v1/timesheets and My hours give the same
-// person-day minutes on the parity path. Tuesday 22:00 in, Wednesday 03:00 out is 300 minutes on TUESDAY's business
-// day (the 05:00 cutoff), whichever reader asks.
+// TestParityPath_FourReadersOneMinute: the report (and so its CSV), /v1/timesheets, My hours and the Odd shapes
+// lists read the one computation (M17-32 B5: the twin shape, where the two algorithms disagree). Monday 09:00 in,
+// 12:00 in, 17:00 out is 180 minutes on the parity path (09:00-12:00 by index; 17:00 is the day's open punch,
+// recorded `out`, so "check-in missing") and 300 on the chain (12:00-17:00; 09:00 a check-in its own next record
+// does not close, so "checkout missing"). A night person, Tuesday 22:00 in, Wednesday 03:00 out, is 300 minutes on
+// TUESDAY's business day (the 05:00 cutoff) on the parity path. Every reader, on both paths, gives the same minutes.
 func TestParityPath_FourReadersOneMinute(t *testing.T) {
 	w := cpNewWorld(t)
 	if _, err := w.owner.Exec(w.ctx, `UPDATE tenants SET staff_hours_weeks = 4 WHERE id = $1`, w.tenant); err != nil {
 		t.Fatal(err)
 	}
-	p := w.employee("Four")
-	w.write(p, ppRow{dir: "in", at: w.day(1, 22, 0)})
-	w.write(p, ppRow{dir: "out", at: w.day(2, 3, 0)})
-	w.parity(true)
+	twin, night := w.employee("Twin"), w.employee("Four")
+	w.write(twin, ppRow{dir: "in", at: w.day(0, 9, 0)})
+	w.write(twin, ppRow{dir: "in", at: w.day(0, 12, 0)})
+	twinOut := w.write(twin, ppRow{dir: "out", at: w.day(0, 17, 0)})
+	w.write(night, ppRow{dir: "in", at: w.day(1, 22, 0)})
+	w.write(night, ppRow{dir: "out", at: w.day(2, 3, 0)})
 
-	report, _ := w.person(w.hours(permission.ViewAll()), p)
-	page, err := w.r.Timesheet(w.ctx, w.tenant, TimesheetQuery{From: w.monday(), To: w.monday().AddDays(6), Limit: 10, Bound: 10 * time.Second})
-	if err != nil {
-		t.Fatalf("Timesheet: %v", err)
+	readers := func(p uuid.UUID) map[string]PersonHours {
+		report, _ := w.person(w.hours(permission.ViewAll()), p)
+		page, err := w.r.Timesheet(w.ctx, w.tenant, TimesheetQuery{From: w.monday(), To: w.monday().AddDays(6), Limit: 10, Bound: 10 * time.Second})
+		if err != nil {
+			t.Fatalf("Timesheet: %v", err)
+		}
+		var api PersonHours
+		for _, pp := range page.People {
+			if pp.Employee.ID == p {
+				api = pp.Hours
+			}
+		}
+		own, err := w.r.OwnHours(w.ctx, w.tenant, OwnQuery{EmployeeID: p, Week: w.monday(), Cap: 1000})
+		if err != nil {
+			t.Fatalf("OwnHours: %v", err)
+		}
+		return map[string]PersonHours{"report": report, "/v1": api, "my hours": {Daily: own.Daily, Worked: own.Worked}}
 	}
-	var api PersonHours
-	for _, pp := range page.People {
-		if pp.Employee.ID == p {
-			api = pp.Hours
+	check := func(path string, p uuid.UUID, day int, want time.Duration) {
+		t.Helper()
+		for name, h := range readers(p) {
+			if len(h.Daily) != 7 || h.Daily[day] != want || h.Worked != want {
+				t.Errorf("%s, %s: days %v, worked %v; want %v on day %d alone", path, name, h.Daily, h.Worked, want, day)
+			}
 		}
 	}
-	own, err := w.r.OwnHours(w.ctx, w.tenant, OwnQuery{EmployeeID: p, Week: w.monday(), Cap: 1000})
-	if err != nil {
-		t.Fatalf("OwnHours: %v", err)
-	}
-	for name, daily := range map[string][]time.Duration{"report": report.Daily, "/v1": api.Daily, "my hours": own.Daily} {
-		if len(daily) != 7 || daily[1] != 300*time.Minute || daily[2] != 0 {
-			t.Errorf("%s: days %v; want Tuesday 5h, Wednesday 0", name, daily)
+	odd := func() (open, inMissing []uuid.UUID) {
+		t.Helper()
+		s, err := w.r.Anomalies(w.ctx, w.tenant, ReportFilter{Day: w.monday(), View: permission.ViewAll()})
+		if err != nil {
+			t.Fatalf("Anomalies: %v", err)
 		}
+		for _, o := range s.Open {
+			if strings.HasPrefix(o.EmployeeName, "Twin ") {
+				open = append(open, o.ID)
+			}
+		}
+		for _, o := range s.InMissing {
+			if strings.HasPrefix(o.EmployeeName, "Twin ") {
+				inMissing = append(inMissing, o.ID)
+			}
+		}
+		return open, inMissing
 	}
-	if report.Worked != api.Worked || api.Worked != own.Worked || own.Worked != 300*time.Minute {
-		t.Errorf("worked: report %v, /v1 %v, my hours %v; want 5h on all", report.Worked, api.Worked, own.Worked)
+
+	w.parity(true)
+	check("parity", twin, 0, 180*time.Minute)
+	check("parity", night, 1, 300*time.Minute)
+	if open, inMissing := odd(); len(open) != 0 || !slices.Equal(inMissing, []uuid.UUID{twinOut}) {
+		t.Errorf("parity: the twin's odd shapes are open %v, check-in missing %v; want the 17:00 checkout on check-in missing alone", open, inMissing)
+	}
+	w.parity(false)
+	check("chain", twin, 0, 300*time.Minute)
+	check("chain", night, 1, 300*time.Minute)
+	if open, inMissing := odd(); len(open) != 1 || len(inMissing) != 0 {
+		t.Errorf("chain: the twin's odd shapes are open %v, check-in missing %v; want the 09:00 check-in on checkout missing alone", open, inMissing)
 	}
 }
 
@@ -416,13 +467,19 @@ func TestParityPath_TheOddShapesListsAreTheOpenDays(t *testing.T) {
 
 // TestParityPath_LeftOpenIsYesterdaysOpenBusinessDays is The Pass's "left open" on the parity path: yesterday's
 // business days whose open punch was recorded `in` -- the Odd shapes list's definition -- as of the reader's clock.
-// Monday 09:00 in alone, Monday 23:00 in + Tuesday 02:00 out (one pair of Monday's business day), read on Tuesday.
+// Monday 09:00 in alone, Monday 23:00 in + Tuesday 02:00 out (one pair of Monday's business day), and the twin
+// shape (M17-32 B5): Monday 09:00 in, 12:00 in, 17:00 out, read on Tuesday. On the parity path the twin's open
+// punch is the 17:00 checkout, so left open is the lone check-in alone (1); on the chain the twin's 09:00 check-in
+// is open too (2).
 func TestParityPath_LeftOpenIsYesterdaysOpenBusinessDays(t *testing.T) {
 	w := cpNewWorld(t)
-	alone, night := w.employee("Left open"), w.employee("Night")
+	alone, night, twin := w.employee("Left open"), w.employee("Night"), w.employee("Twin")
 	w.write(alone, ppRow{dir: "in", at: w.day(0, 9, 0)})
 	w.write(night, ppRow{dir: "in", at: w.day(0, 23, 0)})
 	w.write(night, ppRow{dir: "out", at: w.day(1, 2, 0)})
+	w.write(twin, ppRow{dir: "in", at: w.day(0, 9, 0)})
+	w.write(twin, ppRow{dir: "in", at: w.day(0, 12, 0)})
+	w.write(twin, ppRow{dir: "out", at: w.day(0, 17, 0)})
 	w.r.now = func() time.Time { return w.day(1, 12, 0) }
 	read := func() LeftOpen {
 		var out Screen
@@ -436,9 +493,12 @@ func TestParityPath_LeftOpenIsYesterdaysOpenBusinessDays(t *testing.T) {
 		return out.LeftOpen
 	}
 	w.parity(true)
-	got := read()
-	if got.State != Measured || got.N != 1 || got.Capped || got.Day != w.monday() {
+	if got := read(); got.State != Measured || got.N != 1 || got.Capped || got.Day != w.monday() {
 		t.Errorf("parity: %+v; want Measured, 1, not capped, Monday", got)
+	}
+	w.parity(false)
+	if got := read(); got.State != Measured || got.N != 2 || got.Capped {
+		t.Errorf("chain: %+v; want Measured, 2 (the lone check-in and the twin's 09:00), not capped", got)
 	}
 }
 
@@ -462,5 +522,183 @@ func TestParityPath_WH04_CrossAreaThroughTheOnePath(t *testing.T) {
 	}
 	if len(s.Venues) != 1 || s.Venues[0].LocationID != w.venue || s.Venues[0].Worked != 480*time.Minute {
 		t.Errorf("WH-04: venues %+v; want the check-in's venue alone with 8h", s.Venues)
+	}
+}
+
+// TestCountMaskedOpenCheckIns_AVoidedRecordIsInNeitherCount is M17-32 B4's voided-row case, on the chain's copy: a
+// voided check-in a training row follows is counted nowhere (the outer query's anti-join), and a voided checkout
+// closes nothing, so the check-in it would have closed is still open (the LATERAL's). The control, unvoided, is
+// {1 1}; with the two voids it is {1 0}. Then the parity path: the same week reads no tally at all.
+func TestCountMaskedOpenCheckIns_AVoidedRecordIsInNeitherCount(t *testing.T) {
+	w := cpNewWorld(t)
+	mon := func(hh, mm int) time.Time { return w.day(0, hh, mm) }
+	tapped := func(dir string, at time.Time) cpRow { return cpRow{id: uuid.New(), dir: dir, at: at, day: w.s(at)} }
+	voidedIn := tapped("in", mon(9, 0))
+	w.chain(w.employee("Voided masked"), []cpRow{voidedIn, {dir: "in", at: mon(10, 0), practice: true}})
+	voidedOut := tapped("out", mon(17, 0))
+	w.chain(w.employee("Closed by a voided out"), []cpRow{tapped("in", mon(9, 0)), {dir: "in", at: mon(12, 0), practice: true}, voidedOut})
+	count := func() store.CountMaskedOpenCheckInsRow {
+		var got store.CountMaskedOpenCheckInsRow
+		if err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			var err error
+			got, err = store.New(tx).CountMaskedOpenCheckIns(ctx, store.CountMaskedOpenCheckInsParams{ScopeAll: true, TenantID: w.tenant, FromAt: w.week.From, ToAt: w.week.To})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := count(); got.StillOpen != 1 || got.ClosedByItsCheckout != 1 {
+		t.Fatalf("PREMISE: unvoided, CountMaskedOpenCheckIns = %+v; want {1 1}", got)
+	}
+	w.void(voidedIn.id)
+	w.void(voidedOut.id)
+	if got := count(); got.StillOpen != 1 || got.ClosedByItsCheckout != 0 {
+		t.Errorf("voided, CountMaskedOpenCheckIns = %+v; want {StillOpen:1 ClosedByItsCheckout:0}", got)
+	}
+	w.parity(true)
+	s, err := w.r.Anomalies(w.ctx, w.tenant, ReportFilter{Day: w.monday(), View: permission.ViewAll()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Masked != (MaskedOpenTally{}) {
+		t.Errorf("parity path: Masked = %+v; the parity path reads no masked tally", s.Masked)
+	}
+}
+
+// TestPresenceGap_MeasuredOnTheFixture is M17-32 B6's measurement: presenceGapAt over the seed fixture's Kebab
+// Factory (test/fixtures/seed.sql, which CI loads after migrating), at every hour of the last day of its records.
+// The numbers are logged, not asserted -- the gap is a question M17-37 carries, and it reads this log from CI. What
+// is asserted is that the measurement ran: the seed is there in CI, every instant was computed, and the counts are
+// consistent (each side's only-count is at most its set).
+func TestPresenceGap_MeasuredOnTheFixture(t *testing.T) {
+	w := cpNewWorld(t)
+	kf := uuid.MustParse("10000000-0000-4000-8000-000000000001")
+	var latest *time.Time
+	if err := w.owner.QueryRow(w.ctx, `SELECT max(occurred_at) FROM transactions WHERE tenant_id = $1 AND type IS NOT NULL AND NOT practice`, kf).Scan(&latest); err != nil {
+		t.Fatal(err)
+	}
+	if latest == nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("PREMISE: CI loads the seed, and Kebab Factory has no directed record")
+		}
+		t.Skip("the seed fixture is not loaded (make seed)")
+	}
+	var zoneName string
+	if err := w.owner.QueryRow(w.ctx, `SELECT timezone FROM tenants WHERE id = $1`, kf).Scan(&zoneName); err != nil {
+		t.Fatal(err)
+	}
+	zone, err := time.LoadLocation(zoneName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum PresenceGap
+	instants, worst := 0, PresenceGap{}
+	for h := 23; h >= 0; h-- {
+		now := latest.Add(time.Minute - time.Duration(h)*time.Hour)
+		var gap PresenceGap
+		if err := w.data.WithTenant(w.ctx, kf, func(ctx context.Context, tx pgx.Tx) error {
+			var err error
+			gap, err = presenceGapAt(ctx, tx, kf, zone, now)
+			return err
+		}); err != nil {
+			t.Fatalf("presenceGapAt %v: %v", now, err)
+		}
+		if gap.InsideOnly > gap.Inside || gap.ParityOnly > gap.ParityOpen {
+			t.Errorf("%v: %+v; an only-count is larger than its set", now, gap)
+		}
+		instants++
+		sum.Inside, sum.ParityOpen = sum.Inside+gap.Inside, sum.ParityOpen+gap.ParityOpen
+		sum.InsideOnly, sum.ParityOnly = sum.InsideOnly+gap.InsideOnly, sum.ParityOnly+gap.ParityOnly
+		sum.Truncated = sum.Truncated || gap.Truncated
+		if gap.InsideOnly+gap.ParityOnly > worst.InsideOnly+worst.ParityOnly {
+			worst = gap
+		}
+	}
+	if instants != 24 {
+		t.Fatalf("measured %d instants, want 24", instants)
+	}
+	t.Logf("M17-32 B6 presence gap, seed Kebab Factory, 24 hourly instants up to %v: inside %d, parity open %d, inside only %d, parity only %d, truncated %v; worst instant %+v",
+		latest.Add(time.Minute), sum.Inside, sum.ParityOpen, sum.InsideOnly, sum.ParityOnly, sum.Truncated, worst)
+}
+
+// throughTheOnePath is one person's parity.Result as every reader of the single path computes it: the countable
+// read, its events, the cutoffs, CountableClass and ParityDays (M17-32 B1) -- the inputs M17-34 and M17-31 build.
+func (w *cpWorld) throughTheOnePath(person uuid.UUID) parity.Result {
+	w.t.Helper()
+	rng := workweek.WeekOf(w.monday()).Range()
+	var res parity.Result
+	if err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		q := store.New(tx)
+		rows, extra, err := readCountable(ctx, q, w.tenant, rng, w.zone, permission.ViewAll(), nil, ReportEventCap)
+		if err != nil {
+			return err
+		}
+		sites, err := siteVenuesFor(ctx, tx, false)
+		if err != nil {
+			return err
+		}
+		evs, _ := countableEvents(rows, extra, w.zone.String(), sites)
+		cutoffs, err := readCutoffs(ctx, q, w.tenant, evs)
+		if err != nil {
+			return err
+		}
+		days, err := ParityDays(parityPunches(evs, CountableClass), map[uuid.UUID]workweek.CutoffOf{person: cutoffOf(cutoffs, person)}, rng, w.zone, nil)
+		res = days[person]
+		return err
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+	return res
+}
+
+// TestParityPath_WH14_ANullAreaNeverExpandsThroughTheOnePath is B1's WH-14 end to end: 08:00 in at A, 12:00 and
+// 13:00 with no location, 17:00 out at B. A record with no area never expands: two pairs, neither an expansion,
+// 480 minutes. (The total alone cannot tell -- expansion pairs are 0 minutes -- so the pairs are read.)
+func TestParityPath_WH14_ANullAreaNeverExpandsThroughTheOnePath(t *testing.T) {
+	w := cpNewWorld(t)
+	p := w.employee("WH-14")
+	w.write(p, ppRow{dir: "in", at: w.day(0, 8, 0)})
+	w.write(p, ppRow{dir: "out", at: w.day(0, 12, 0), noVenue: true})
+	w.write(p, ppRow{dir: "in", at: w.day(0, 13, 0), noVenue: true})
+	w.write(p, ppRow{dir: "out", at: w.day(0, 17, 0), venue: w.otherVenue()})
+	res := w.throughTheOnePath(p)
+	if len(res.Days) != 1 {
+		t.Fatalf("WH-14: %d days; want Monday alone", len(res.Days))
+	}
+	d := res.Days[0]
+	if len(d.Pairs) != 2 || d.Pairs[0].Expansion || d.Pairs[1].Expansion || d.TotalMinutes != 480 {
+		t.Errorf("WH-14: pairs %+v, total %d; want two pairs, no expansion, 480", d.Pairs, d.TotalMinutes)
+	}
+}
+
+// TestParityPath_RW_TheWarningsThroughTheOnePath is B1's RW end to end, two cases on two days: RW-02 (b) (Monday
+// 08:00 in, 17:00 in -- the second is the pair's out by index, so parity_mismatch on it) and RW-06 (a) (Tuesday 08:00
+// in chosen by the employee, 17:00 out -- employee_direction on the first though the role agrees). The warnings
+// come from the recorded type and direction_source the countable read carries; they change no minute.
+func TestParityPath_RW_TheWarningsThroughTheOnePath(t *testing.T) {
+	w := cpNewWorld(t)
+	p := w.employee("RW")
+	w.write(p, ppRow{dir: "in", at: w.day(0, 8, 0)})
+	mismatch := w.write(p, ppRow{dir: "in", at: w.day(0, 17, 0)})
+	chosen := w.write(p, ppRow{dir: "in", at: w.day(1, 8, 0), source: "employee"})
+	w.write(p, ppRow{dir: "out", at: w.day(1, 17, 0), source: "auto"})
+	res := w.throughTheOnePath(p)
+	if len(res.Days) != 2 {
+		t.Fatalf("RW: %d days; want Monday and Tuesday", len(res.Days))
+	}
+	want := []struct {
+		name string
+		kind parity.WarningKind
+		id   uuid.UUID
+	}{{"RW-02 (b)", parity.ParityMismatch, mismatch}, {"RW-06 (a)", parity.EmployeeDirection, chosen}}
+	for i, c := range want {
+		d := res.Days[i]
+		if len(d.Warnings) != 1 || d.Warnings[0].Kind != c.kind || d.Warnings[0].PunchID != [16]byte(c.id) {
+			t.Errorf("%s: warnings %+v; want one %v on %v", c.name, d.Warnings, c.kind, c.id)
+		}
+		if d.TotalMinutes != 540 {
+			t.Errorf("%s: %d minutes; want 540 (a warning changes no minute)", c.name, d.TotalMinutes)
+		}
 	}
 }

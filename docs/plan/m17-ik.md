@@ -6896,6 +6896,11 @@ M17-34 (Work Hours) bu kuralla okur; yalnız `HasPunchInRange`'e bakmak kişiyi 
 - **Araç:** agent `tappa-db-migrator` (şema + RLS + sqlc + izolasyon testi) · **Mercek: iki** (şema, dokunuş yolu, öz-karar kemeri)
 - **Commit:** `feat(businessday): date the business day per person and per tier`
 
+**M17-32'den devir (2026-12-22, üçüncü göz B6).** Parity yolunun kesimi bugünkü çözümdür: `readCutoffs` (`ListPeopleDayCutoffs`) kişi
+başına tek bir süre okur ve `cutoffOf` onu her güne aynı verir. Bu kart tarihli çözücüyü kurduğunda `readCutoffs` o çözücüye taşınır ve
+`cutoffOf` gün başına olur (`workweek.CutoffOf` imzası zaten gün alır); `ledger.ParityDays`'in imzası değişmez. M17-37'nin kapısı: bu kart
+birleşmeden hiçbir işletmenin parity anahtarı açılmaz.
+
 **Amaç.** ADR 0052 K2'yi kurmak: kişi başına tarihli **geçmiş** ve **tek gün istisnası**, kademe düzeylerinin (işletme, şube,
 departman) **tarihli** geçmişi, tek çözücü (istisna › kişi geçmişi › kademe › sistem varsayılanı) ve bir düzenlemenin **erimi**. Dokunuş
 anının yön kuralı (ADR 0032 §A.1) ve okuma anı kovalaması (M17-27, M17-32) **aynı** çözücüyü okur; böylece tahmin edilen yön ile
@@ -7412,6 +7417,10 @@ talep kartı (M17-33), eş mekân manuel kaydı (Transactions formu, değişmez)
 - **Araç:** `tappa-db-migrator`, `tappa-security-auditor` · **Mercek: iki**
 - **Commit:** `feat(workhours): lock a unit's week with a snapshot, behind a unit advisory lock`
 
+**M17-32'den devir (2026-12-22, üçüncü göz B1).** Anlık görüntünün dakikaları tek yoldan gelir: `ledger.ParityDays(punches []ledger.ParityPunch, cutoffs map[uuid.UUID]workweek.CutoffOf, rng workweek.Range, zone *time.Location, leave func(uuid.UUID, workweek.Date) bool) (map[uuid.UUID]parity.Result, error)`, sınıf
+`ledger.CountableClass(verdict, review)` (FD-10), anahtar sorusu `(*ledger.Reader).UsesParity(tenantID)`. `parity.Compute`'u doğrudan
+çağırmaz; anahtarı soran yeni okuyucu `TestParityKey_OnlyTheClosedListAsks`'in kapalı listesine kendi commit'inde bir satır ekler.
+
 **Amaç.** Kaynağın hafta kilidini (HR-REF §4.1.4, §4.4.4, §4.7/13; PAGES §B.6, §B.14/1–2) ADR 0052 Ç5 ve ADR 0053 §2 içinde kurmak:
 birim × ISO hafta kilidi bir olaydır; kilit anında rakamlar dondurulur; kilitten sonra gelen kayıt sayılır ve söylenir; kilidi
 durduran her yazma kilitle **phantom'suz** sıralanır ve tap bu sıralamanın hiçbir halkasını beklemez.
@@ -7878,7 +7887,8 @@ doğdu, burada biçim kesinleşir), `docs/adr/0011…`, `0032…`, `0045…`, `0
   OpenAPI ve rehber örnekleri gerçek handler'lardan basılıyor; `TestGuide_TheTwoLanguagesAreOneDocument` yeşil; sözleşme farkı sayacı
   bilinçli güncellendi (`TestGuide_CarriesAll31ContractDifferences`'in sayısı — kart yeni sayıyı yazar).
 - **Varlık okuyucuları değişmedi:** `floorAt`, `tapeAt`, `presence.go`, `PredictDirection` ve `decide.go:795`'in diff'i boş; fark ölçümü
-  seed'de bir sayı veriyor ve bu kartın altına yazıldı.
+  (`presenceGapAt`, ürün dosyası `presencegap.go`) seed'de koşar ve sayıyı CI logunda basar (`TestPresenceGap_MeasuredOnTheFixture`);
+  M17-37 sayıyı logdan okur (üçüncü göz B6).
 - **`WeekOf`:** Sao Paulo ve Havana'nın ölçülen günlerinde parity yolunun haftası yerel Pazartesi gece yarısından başlıyor; anahtar
   kapalıyken zincir yolunun haftası bugünkü değer.
 - **Kapsam:** kapsam dışı lokasyonun punch'ı şube okuyucusunun parity çıktısında yok; sorgu süzgeci sınırdan önce (bir vaka, mutasyonla).
@@ -7912,6 +7922,10 @@ vakası) gerçek Postgres'te, tek yol üzerinden; satır adları vaka kimliğini
 - **Kırmızı çizgi:** §4.6 (talep kayıt değildir; saati yalnız onayın manuel satırı yazar), §9 (sonuç ekranı kutsal; metin değişmez).
 - **Araç:** — · **Mercek: iki** (çalışanın sonuç ekranı ve uygulamanın talep yüzeyi; kararın yeniden doğrulaması)
 - **Commit:** `feat(claim): anchor the claim card on the parity day`
+
+**M17-32'den devir (2026-12-22, üçüncü göz B1).** Çapanın günü tek yoldan gelir: `ledger.ParityDays(punches []ledger.ParityPunch, cutoffs map[uuid.UUID]workweek.CutoffOf, rng workweek.Range, zone *time.Location, leave func(uuid.UUID, workweek.Date) bool) (map[uuid.UUID]parity.Result, error)` ve
+`ledger.CountableClass`; talep kümesi (Q107 (b): bekleyen dokunulmuş sayılır) sınıf eşlemesinin adlandırılmış bir varyantıdır, ikinci bir
+kopya değil. Kendi `parity.Compute` çağrısı ve sınıf eşlemesi kalkar.
 
 **Amaç.** Eksik yarı talebinin (ADR 0032 Faz C) **çapasını** parity'ye geçen işletmede parity'nin açık çiftinden okumak. Bugün çapa yön
 zincirindendir: `claim.Chain.ClassOf` ve `Missing` (`internal/domain/claim/chain.go:116-128`, `:140`) `tap.ClassifyCheckout`'la sınıflar.
@@ -7994,6 +8008,10 @@ kararı 2026-12-09; Q97 cevaplandı — koordinatör, 2026-12-22): kaynağın re
 palette (*Tuzaklar*, Kabul 13). · **Kırmızı çizgi:** §4.3 (okur, yazmaz), §4.5
 (kapsam sorguda; RLS), §4.6 (bekleyen ve `flag` satırları ham sayıda görünür, kaybolmaz) · **Araç:** skill `tappa-brand`, agent
 `tappa-security-auditor` · **Mercek:** iki · **Commit:** `feat(workhours): draw a unit's week of worked hours`
+
+**M17-32'den devir (2026-12-22, üçüncü göz B1).** Grid'in günleri tek yoldan gelir: `ledger.ParityDays(punches []ledger.ParityPunch, cutoffs map[uuid.UUID]workweek.CutoffOf, rng workweek.Range, zone *time.Location, leave func(uuid.UUID, workweek.Date) bool) (map[uuid.UUID]parity.Result, error)`, sınıf
+`ledger.CountableClass`, anahtar `(*ledger.Reader).UsesParity` (kapalı listeye bir satır). İzin bitleri `leave` argümanıyla geçer
+(`LeaveInView`); `Days[].Areas` ve `Warnings` motorun çıktısıdır.
 
 **Amaç.** Bir birimin bir ISO haftasında kimin ne kadar çalıştığını, sunucunun hesapladığı rakamlarla, salt okur bir grid olarak çizmek.
 Grid merkezin ve şubenin ortak sayfasıdır; hücre gün modalını (M17-35) açar. Faz D'de grid **Total** taşır; Fixed / Overtime / Planned
@@ -8458,6 +8476,12 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
 1. **Gölge ölçüm, işletme başına, üretim sınırının içinde.** M17-02'nin 6. ölçümü (ertelendi, kullanıcı kararı 2026-12-10) burada koşar,
    aynı yöntemle: son 8 haftada her işletmenin kaç kişi-gününde zincir ile parity farklı dakika verir; dağılım 0 / ≤15 / ≤60 / >60 dk.
    Ek iki sayı: varlık ↔ parity farkı (M17-32 seçim 9) ve parity'de `parity_mismatch` / `employee_direction` uyarılı gün sayısı.
+   - Varlık ↔ parity farkının ilk sayısı CI'dandır: `TestPresenceGap_MeasuredOnTheFixture` (`internal/domain/ledger`) seed'in Kebab
+     Factory'sinde 24 saatlik anda `presenceGapAt`'i koşar ve sonucu `t.Logf` ile basar; bu kart sayıyı CI koşusunun logundan okur ve
+     tarihli tabloya yazar. Üretimin sayısı gölge ölçümdür.
+   - **`EXPLAIN` yeniden ölçümü** (M17-32 tuzağı, adlandırılmış bedel): M17-32 yerelde veritabanı koşmadı; `ListCountablePunches`'ın
+     ve iptal anti-join'i eklenmiş `ListWorkedShiftEvents`'in planı (çıplak parametre, API-8 yöntemi) seed'de bu kartta okunur ve
+     sorguların başlığına yazılır.
    - Ölçüm kümenin içinde (Job ya da sunucuda SQL/ikili) koşar; dışarı yalnız toplanmış sayılar çıkar. Satır, ad, e-posta, kod ya da
      kimlik repoya, log'a ya da rapora girmez. Üretim yedeği küme dışında geri yüklenmez (kişisel veri kopyası).
    - Bu oturumdan üretime erişim yoktur: **koşu kullanıcı adımıdır**; kart koşacak ikiliyi/sorguyu ve okuma talimatını hazırlar,
@@ -8470,6 +8494,9 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
    içeridesin"* hatırlatması (ADR 0050 (ii)) o girişe göre kurulur; düzeltme M17-52'dedir.
 3. **İşletme başına açılış bir kullanıcı kararıdır** ve Q73 (b)'de bir config değişikliğidir, yani bir deploy (`main`'e birleştirme
    kullanıcının deploy kararıdır, CLAUDE.md §10). Öneri: önce pilot işletmeler, gölge sayıları okunduktan sonra.
+   - **Manifest bağlantısı bu kartın üretim adımıdır** (M17-32 üçüncü göz B6): `TAPPA_PARITY_TENANTS` bugün hiçbir manifestte yoktur;
+     M17-32 `deploy/k8s`'e dokunmadı. Değer bir k8s Secret'tan (ya da GitHub `production` ortamından) deployment'ın env'ine bağlanır, değer
+     repoya yazılmaz (`TestParityKey_TheValueIsNotInTheRepository`); bağlantı ve ilk değer tek bir kullanıcı onaylı değişikliktir.
 4. **Geri dönüş.** İşletmeyi listeden çıkarmak zincir okumasına döndürür. İptal edilmiş punch'lar iki yolda da sayılmaz (M17-32 seçim 4).
    **Zorunlu adım — önce kilitler açılır** (ADR 0053 §2.6): anahtar listeden çıkınca kilit açılamaz (Work Hours 404, `Unlock`
    `ErrNotAvailable`), ama yazarların kilit adımı (`Hold`'un döndürdüğü küme) ve DB kemerleri kilitli haftayı reddetmeyi sürdürür; o haftaların bekleyen `flag`'i, talebi, izni ve
@@ -8488,8 +8515,8 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
 Q95'in gerekçe saklaması Q13'ün hukuk turundadır), `scoped-access.sql` istisnaları (Faz D'nin yeni tabloları kişisel veri taşımıyorsa
 istisna gerekmez — kart ölçer ve yazar; görüntü izin tipi taşımaz, ADR 0053; **00147 `transaction_voids` bilinçli bir duruştur:** kişisel
 veri değil, ADR 0048'in betiği onu sıradan tablo gibi kapsar, istisna eklenmez, kod değişmez — yeni tablo sonrası yeniden koşu kullanıcı adımı), binary geri alma ön koşulu (00136 ve Faz D'nin yenileri),
-M16 Faz H migration sırası, M17-02 ölçümü, ops rol üyelikleri. **Hiçbir işletmenin anahtarı** Q64 cevaplanmadan ve gölge ölçüm
-okunmadan açılmaz.
+M16 Faz H migration sırası, M17-02 ölçümü, ops rol üyelikleri. **Hiçbir işletmenin anahtarı** Q64 cevaplanmadan, gölge ölçüm
+okunmadan ve **M17-28 birleşmeden** açılmaz (M17-32'nin kesimi bugünkü çözümdür; tarihli kesim M17-28'in — M17-32 üçüncü göz B6).
 
 **Kabul kriterleri.**
 - Kapanış maddelerinin her biri CI koşusuyla ya da adlandırılmış testle kanıtlı; koşu numarası `state.md`'de.

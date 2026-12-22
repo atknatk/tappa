@@ -21,7 +21,7 @@ import (
 // THE PARITY PATH (M17-32, ADR 0052 K1, K2, §6; ADR 0053 §2.6).
 //
 // Every reader that produces hours -- the report and its CSV (Hours), /v1/timesheets (Timesheet), My hours
-// (OwnHours), the Odd shapes lists (Anomalies) and The Pass's "left open" (leftOpenAt) -- asks parityFor ONCE,
+// (OwnHours), the Odd shapes lists (Anomalies) and The Pass's "left open" (leftOpenAt) -- asks UsesParity ONCE,
 // at the start of its read, and takes one of two paths for the whole request:
 //
 //	the chain   ListWorkedShiftEvents & co. -> events -> accumulate (checkoutChain, ADR 0032 §A.6) -- today's
@@ -38,9 +38,11 @@ import (
 // given one reads every business through the chain -- the switch's own "off".
 func (r *Reader) UseParity(on func(uuid.UUID) bool) { r.parity = on }
 
-// parityFor is the one question (M17-32 choice 1): does this business read its hours through parity? It is asked
-// once per request, by the reader that opens the transaction, and nowhere else.
-func (r *Reader) parityFor(tenantID uuid.UUID) bool {
+// UsesParity is the one question (M17-32 choice 1): does this business read its hours through parity? It is asked
+// once per request, by the reader that opens the transaction, and nowhere else -- the closed list of
+// TestParityKey_OnlyTheClosedListAsks. Exported so a reader outside this package that takes the single path (Work
+// Hours, M17-34; the week lock's snapshot, M17-31) asks the same question and is a line on that list.
+func (r *Reader) UsesParity(tenantID uuid.UUID) bool {
 	return r.parity != nil && r.parity(tenantID)
 }
 
@@ -214,17 +216,92 @@ type parityOpen struct {
 	InMissing bool
 }
 
-// parityClasses is a punch's class on the two runs: the hours (FD-10 -- Counted, Pending, Listed) and the refused
-// minutes (the refused punches as the run's Pending, the pending ones Listed).
-func parityClasses(e reportEvent) (hours, refused parity.Class) {
-	switch endpointState(e.Verdict, e.Review) {
+// CountableClass is FD-10's mapping of a countable record onto the engine's class -- the hours run: an ok record and
+// an approved flag are Counted, a flag awaiting its decision Pending, a rejected flag Listed (on the day, in no
+// total). Every reader of the single path classes its punches here; a reader whose set differs (the claim's, Q107
+// (b)) is a named variant beside it, never a second copy of the rule.
+func CountableClass(verdict, review string) parity.Class {
+	switch endpointState(verdict, review) {
 	case HoursCounted:
-		return parity.Counted, parity.Counted
+		return parity.Counted
 	case HoursRefused:
-		return parity.Listed, parity.Pending
+		return parity.Listed
 	default:
-		return parity.Pending, parity.Listed
+		return parity.Pending
 	}
+}
+
+// refusedClass is the refused minutes' run (computeParity's second): the refused punches in Pending's place, the
+// pending ones Listed, so the run's Awaiting is the refused minutes.
+func refusedClass(verdict, review string) parity.Class {
+	switch endpointState(verdict, review) {
+	case HoursCounted:
+		return parity.Counted
+	case HoursRefused:
+		return parity.Pending
+	default:
+		return parity.Listed
+	}
+}
+
+// ParityPunch is one record of the countable set as the single path's engine reads it. LocationID uuid.Nil is a
+// punch with no area (WH-14, WH-15: it never expands); Direction is transactions.type ("in", "out" or empty) and
+// Source its direction_source, the review warnings' inputs (RW-01...12) -- the direction never pairs.
+type ParityPunch struct {
+	ID         uuid.UUID
+	EmployeeID uuid.UUID
+	At         time.Time
+	LocationID uuid.UUID
+	Direction  string
+	Source     string
+	Class      parity.Class
+}
+
+// ParityDays is the single path's one computation (M17-32 choice 2; B1 of its review): per person, M17-27's engine
+// over that person's punches, the range, the zone, the person's per-day cutoff and the leave in view. A person with
+// no cutoff in cutoffs has none: their punches are Unbucketed, never a guessed day. leave nil is no leave in view.
+// Every reader of hours -- this package's report, /v1, My hours, the odd shapes lists, and outside it Work Hours
+// (M17-34), the week lock's snapshot (M17-31) and the claim's anchor (M17-33) -- calls it rather than
+// parity.Compute.
+func ParityDays(punches []ParityPunch, cutoffs map[uuid.UUID]workweek.CutoffOf, rng workweek.Range, zone *time.Location, leave func(uuid.UUID, workweek.Date) bool) (map[uuid.UUID]parity.Result, error) {
+	if zone == nil {
+		zone = time.UTC
+	}
+	byPerson := map[uuid.UUID][]parity.Punch{}
+	for _, e := range punches {
+		byPerson[e.EmployeeID] = append(byPerson[e.EmployeeID], parity.Punch{
+			ID:        [16]byte(e.ID),
+			At:        e.At,
+			Area:      [16]byte(e.LocationID),
+			Direction: parity.ParseDirection(e.Direction),
+			Source:    parity.ParseSource(e.Source),
+			Class:     e.Class,
+		})
+	}
+	out := make(map[uuid.UUID]parity.Result, len(byPerson))
+	for id, ps := range byPerson {
+		in := parity.Input{Punches: ps, Range: rng, Zone: zone, Cutoff: cutoffs[id]}
+		if leave != nil {
+			person := id
+			in.LeaveInView = func(d workweek.Date) bool { return leave(person, d) }
+		}
+		res, err := parity.Compute(in)
+		if err != nil {
+			return nil, fmt.Errorf("parity: %w", err)
+		}
+		out[id] = res
+	}
+	return out, nil
+}
+
+// parityPunches is the report's events on ParityDays' input, each classed by class.
+func parityPunches(evs []reportEvent, class func(verdict, review string) parity.Class) []ParityPunch {
+	out := make([]ParityPunch, len(evs))
+	for i, e := range evs {
+		out[i] = ParityPunch{ID: e.ID, EmployeeID: e.EmployeeID, At: e.At, LocationID: e.LocationID,
+			Direction: e.Direction, Source: e.Source, Class: class(e.Verdict, e.Review)}
+	}
+	return out
 }
 
 // computeParity builds the report of rng from the countable events: per person, M17-27's engine over the read, and
@@ -265,34 +342,25 @@ func computeParity(evs []reportEvent, cutoffs map[uuid.UUID]time.Duration, rng w
 		byPerson[e.EmployeeID] = append(byPerson[e.EmployeeID], e)
 	}
 
+	cuts := make(map[uuid.UUID]workweek.CutoffOf, len(order))
+	for _, id := range order {
+		cuts[id] = cutoffOf(cutoffs, id)
+	}
+	hoursRun, err := ParityDays(parityPunches(evs, CountableClass), cuts, rng, zone, nil)
+	if err != nil {
+		return Report{}, nil, err
+	}
+	refusedRun, err := ParityDays(parityPunches(evs, refusedClass), cuts, rng, zone, nil)
+	if err != nil {
+		return Report{}, nil, fmt.Errorf("refused minutes: %w", err)
+	}
 	for _, id := range order {
 		person := byPerson[id]
-		hours := make([]parity.Punch, len(person))
-		refusedRun := make([]parity.Punch, len(person))
-		for i, e := range person {
-			punch := parity.Punch{
-				ID:        [16]byte(e.ID),
-				At:        e.At,
-				Area:      [16]byte(e.LocationID),
-				Direction: parity.ParseDirection(e.Direction),
-				Source:    parity.ParseSource(e.Source),
-			}
-			hc, rc := parityClasses(e)
-			hours[i], refusedRun[i] = punch, punch
-			hours[i].Class, refusedRun[i].Class = hc, rc
-		}
-		cut := cutoffOf(cutoffs, id)
-		res, err := parity.Compute(parity.Input{Punches: hours, Range: rng, Zone: zone, Cutoff: cut})
-		if err != nil {
-			return Report{}, nil, fmt.Errorf("parity: %w", err)
-		}
+		res := hoursRun[id]
 		if !res.HasPunchInRange && res.Unbucketed == 0 {
 			continue
 		}
-		ref, err := parity.Compute(parity.Input{Punches: refusedRun, Range: rng, Zone: zone, Cutoff: cut})
-		if err != nil {
-			return Report{}, nil, fmt.Errorf("parity (refused): %w", err)
-		}
+		ref := refusedRun[id]
 
 		ph := PersonHours{
 			EmployeeID: id,

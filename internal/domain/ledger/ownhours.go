@@ -129,7 +129,7 @@ func (r *Reader) OwnHours(ctx context.Context, tenantID uuid.UUID, q OwnQuery) (
 		out.HasNext = week.From.Before(this.From)
 		// THE PATH, ASKED ONCE (M17-32 choice 1). Parity's week is workweek's local midnights (choice 8); the
 		// navigation above (HasPrev, HasNext) is the chain's WeekOf, and FirstDay is the same Monday on both.
-		usesParity := r.parityFor(tenantID)
+		usesParity := r.UsesParity(tenantID)
 		rng := workweek.WeekOf(week.FirstDay).Range()
 		if usesParity {
 			week = parityPeriod(rng, zone)

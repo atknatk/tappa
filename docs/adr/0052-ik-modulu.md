@@ -1742,9 +1742,16 @@ varsayılanı, INSERT yetkisinin dışında) ve neden (`reason`, NOT NULL, 1–5
 
 ## M17-32 uygulama notu (2026-12-22)
 
-- **Tek yol:** `ledger.Reader` anahtarı istekte bir kez sorar (`parityFor`; çağıranlar kapalı liste — `Hours`, `Timesheet`,
+- **Tek yol:** `ledger.Reader` anahtarı istekte bir kez sorar (`UsesParity`; çağıranlar kapalı liste — `Hours`, `Timesheet`,
   `OwnHours`, `Anomalies`, Pass'in widget'ları — `TestParityKey_OnlyTheClosedListAsks`); parity yolu tek hesap fonksiyonudur
-  (`parityReport` → `computeParity`) ve `accumulate`'i çağırmaz (`TestParityPath_CallsNoChainArithmetic`).
+  (`ledger.ParityDays`, sınıf `ledger.CountableClass` — FD-10; `computeParity` onu çağırır) ve `accumulate`'i çağırmaz
+  (`TestParityPath_CallsNoChainArithmetic`). Paket dışındaki okuyucular (M17-31'in görüntüsü, M17-33'ün çapası, M17-34'ün grid'i) aynı
+  üç adı kullanır, `parity.Compute`'u doğrudan çağırmaz (üçüncü göz B1).
+- **Anahtarın dağıtımı** taranır (üçüncü göz B3): `internal/config` dışında her `<x>.Parity.On` (argüman, doğrudan çağrı, metot değeri) ve
+  her `config.ParitySwitch` anılışı bir satırdır; bugün yalnız `cmd/tappa/main.go`'nun iki bağlantısı (`records.UseParity`, `void.New`).
+- **CSV ve anomali parity'de** (B2, B4): dosyanın *Attribution* satırı ekranın iş günü cümlesidir; *Closed too late* ve *Checkouts that
+  began earlier* satırları parity dosyasında yoktur (parity gününde ikisi de hesaplanmaz); maskelenmiş açık giriş sayısı parity yolunda
+  okunmaz (0); zincirin kopyası iptal edilmiş kaydı dış sorguda ve LATERAL'da dışlar.
 - **Sayılabilir küme** tek sorgudadır (`db/queries/parity.sql` `ListCountablePunches`): ±24 sa genişletilmiş, iptal anti-join'i,
   practice ve yönsüz verdict'ler dışarıda, kapsam yüklemi sınırdan önce.
 - **K1'in istisnası dördüncü okuyucuyu adlandırır:** Pass'in saatlik şeridi (`tapeAt`) varlık okuyucusudur ve yönle kalır; `floorAt`,
@@ -1753,5 +1760,10 @@ varsayılanı, INSERT yetkisinin dışında) ve neden (`reason`, NOT NULL, 1–5
 - **Adlandırılmış bedeller:** kesim bugünkü çözümdür (`ListPeopleDayCutoffs`, M17-28'in tarihli kademesine kadar); reddedilmiş dakika
   ikinci bir motor koşusuyla ölçülür (bekleyen ve reddedilmiş punch aynı günde ayrı ölçülür); geç kalma zincirin tanımıyla kalır
   (dönemin anlarındaki her giriş bir varıştır).
-- **Varlık ↔ parity farkı:** saf sayıcı (`presenceParityGap`, test dosyasında) yazıldı; seed ölçümü yerel test kuralı gereği
-  koşulmadı — sayı M17-37'nin gölge ölçümündedir.
+- **Varlık ↔ parity farkı:** sayıcı ve ölçüm ürün dosyasındadır (`presencegap.go`: `presenceParityGap`, `presenceGapAt`); istekte
+  çağrılmaz. Seed ölçümü CI'da koşar ve sayıyı loga basar (`TestPresenceGap_MeasuredOnTheFixture`); M17-37 sayıyı logdan okur, üretimin
+  sayısı gölge ölçümdedir (üçüncü göz B6).
+- **Üretim bağlantısı bu kartın değildir** (B6): `TAPPA_PARITY_TENANTS` hiçbir manifestte yoktur, `deploy/k8s` değişmedi; Secret'tan env'e
+  bağlantı M17-37'nin üretim adımıdır. Hiçbir işletmenin anahtarı M17-28 birleşmeden açılmaz (kesim bugünkü çözümdür).
+- **Adlandırılmış bedel — `EXPLAIN`:** `ListCountablePunches` ve iptal anti-join'li `ListWorkedShiftEvents`'in planı bu kartta ölçülmedi
+  (yerel veritabanı koşusu yok); seed'deki okuma M17-37'dedir.

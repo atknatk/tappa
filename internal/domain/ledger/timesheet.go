@@ -164,7 +164,7 @@ func (r *Reader) Timesheet(ctx context.Context, tenantID uuid.UUID, q TimesheetQ
 		// THE PATH, ASKED ONCE (M17-32 choice 1). Both answer the same page shape; only the arithmetic differs.
 		var body Report
 		var order []uuid.UUID
-		if r.parityFor(tenantID) {
+		if r.UsesParity(tenantID) {
 			rng := workweek.Range{From: q.From, Through: q.To}
 			period = parityPeriod(rng, zone)
 			out.Period = period

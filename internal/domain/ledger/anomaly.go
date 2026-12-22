@@ -744,7 +744,8 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 		// The chain's rows, kept for the peers' venue names below; the parity path names them in its own read.
 		var open []store.ListOpenCheckInsRow
 		var inMissing []store.ListCheckoutsWithoutCheckInRow
-		if r.parityFor(tenantID) {
+		usesParity := r.UsesParity(tenantID)
+		if usesParity {
 			rng := workweek.WeekOf(period.FirstDay).Range()
 			_, opens, truncated, err := parityWindow(ctx, tx, tenantID, rng, zone, f.View, time.Now())
 			if err != nil {
@@ -873,19 +874,23 @@ func (r *Reader) Anomalies(ctx context.Context, tenantID uuid.UUID, f ReportFilt
 			})
 		}
 
-		masked, err := q.CountMaskedOpenCheckIns(ctx, store.CountMaskedOpenCheckInsParams{
-			ScopeAll:       f.View.All(),
-			ScopeLocations: f.View.Locations(),
-			TenantID:       tenantID,
-			FromAt:         period.From,
-			ToAt:           period.To,
-		})
-		if err != nil {
-			return fmt.Errorf("count masked open check-ins: %w", err)
-		}
-		body.Masked = MaskedOpenTally{
-			StillOpen:           int(masked.StillOpen),
-			ClosedByItsCheckout: int(masked.ClosedByItsCheckout),
+		// M17-32 B4: the masked tally is the chain's classification of a check-in a training tap follows; the parity
+		// path pairs by index and has no such check-in, so it reads no count and the tally stays zero.
+		if !usesParity {
+			masked, err := q.CountMaskedOpenCheckIns(ctx, store.CountMaskedOpenCheckInsParams{
+				ScopeAll:       f.View.All(),
+				ScopeLocations: f.View.Locations(),
+				TenantID:       tenantID,
+				FromAt:         period.From,
+				ToAt:           period.To,
+			})
+			if err != nil {
+				return fmt.Errorf("count masked open check-ins: %w", err)
+			}
+			body.Masked = MaskedOpenTally{
+				StillOpen:           int(masked.StillOpen),
+				ClosedByItsCheckout: int(masked.ClosedByItsCheckout),
+			}
 		}
 
 		rules, err := q.ListAnomalyPolicySids(ctx, store.ListAnomalyPolicySidsParams{

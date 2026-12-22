@@ -92,7 +92,7 @@ func callersIn(files map[string]*ast.File, method string) []string {
 //
 //   - the switch (config.ParitySwitch.On) is handed out only in cmd/tappa's wiring, to void.New and
 //     Reader.UseParity;
-//   - in this package the switch field is called only by parityFor, and parityFor only by the readers that open
+//   - in this package the switch field is called only by UsesParity, and UsesParity only by the readers that open
 //     the request's transaction (Hours, Timesheet, OwnHours, Anomalies and The Pass's widgets);
 //   - in internal/domain/void the switch is asked only by the void gate (run); the docket's reader (Voids) shows any
 //     void that exists.
@@ -115,11 +115,11 @@ func (r *Reader) Fine() int { return 1 }
 
 	root := repoRoot(t)
 	ledgerFiles := sourceFiles(t, ".")
-	if got, want := callersIn(ledgerFiles, "parity"), []string{"parityFor"}; !slices.Equal(got, want) {
+	if got, want := callersIn(ledgerFiles, "parity"), []string{"UsesParity"}; !slices.Equal(got, want) {
 		t.Errorf("the switch field is called by %v; want only %v", got, want)
 	}
-	if got, want := callersIn(ledgerFiles, "parityFor"), []string{"Anomalies", "Hours", "OwnHours", "Timesheet", "passWidgets"}; !slices.Equal(got, want) {
-		t.Errorf("parityFor is called by %v; want the closed list %v", got, want)
+	if got, want := callersIn(ledgerFiles, "UsesParity"), []string{"Anomalies", "Hours", "OwnHours", "Timesheet", "passWidgets"}; !slices.Equal(got, want) {
+		t.Errorf("UsesParity is called by %v; want the closed list %v", got, want)
 	}
 	voidFiles := sourceFiles(t, filepath.Join(root, "internal", "domain", "void"))
 	// Voids (the docket's reader) does not ask since the M17-29 security review: an existing void is shown whatever
@@ -131,15 +131,15 @@ func (r *Reader) Fine() int { return 1 }
 	// decide.go) do not ask: they stay on the recorded direction (ADR 0052 K1).
 	for _, pkg := range []string{"checkin", "tap", "tenant"} {
 		files := sourceFiles(t, filepath.Join(root, "internal", "domain", pkg))
-		for _, m := range []string{"parityFor", "UseParity", "parity"} {
+		for _, m := range []string{"UsesParity", "UseParity", "parity"} {
 			if got := callersIn(files, m); len(got) > 0 {
 				t.Errorf("internal/domain/%s calls %s in %v: the tap path and the presence readers do not ask the switch", pkg, m, got)
 			}
 		}
 	}
 
-	// Where the switch value is handed out: every `<x>.Parity.On` outside internal/config, and the call it is an
-	// argument of.
+	// Where the switch value is handed out (B3 of the M17-32 review): every `<x>.Parity.On` outside internal/config
+	// in any position, and every reference to config.ParitySwitch.
 	var handed []string
 	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -163,35 +163,97 @@ func (r *Reader) Fine() int { return 1 }
 			return err
 		}
 		rel, _ := filepath.Rel(root, path)
-		ast.Inspect(f, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			for _, arg := range call.Args {
-				sel, ok := arg.(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "On" {
-					continue
-				}
-				if inner, ok := sel.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "Parity" {
-					callee := "?"
-					if fs, ok := call.Fun.(*ast.SelectorExpr); ok {
-						callee = fs.Sel.Name
-					}
-					handed = append(handed, rel+" -> "+callee)
-				}
-			}
-			return true
-		})
+		for _, h := range parityHandOffs(f) {
+			handed = append(handed, rel+" -> "+h)
+		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sort.Strings(handed)
-	want := []string{filepath.Join("cmd", "tappa", "main.go") + " -> New", filepath.Join("cmd", "tappa", "main.go") + " -> UseParity"}
+	main := filepath.Join("cmd", "tappa", "main.go")
+	want := []string{main + " -> records.UseParity", main + " -> void.New"}
 	if !slices.Equal(handed, want) {
 		t.Errorf("the switch is handed to %v; want %v", handed, want)
+	}
+}
+
+// parityHandOffs is every use of the switch in f (B3 of the M17-32 review): `<x>.Parity.On` as an argument names
+// its callee ("New", "x.UseParity"); called directly it is "call"; anywhere else -- a method value assigned,
+// returned, put in a literal -- "value"; and every `config.ParitySwitch` is "config.ParitySwitch". A use the scan
+// cannot place is still a line, never skipped.
+func parityHandOffs(f *ast.File) []string {
+	var out []string
+	isOn := func(e ast.Expr) bool {
+		sel, ok := e.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "On" {
+			return false
+		}
+		inner, ok := sel.X.(*ast.SelectorExpr)
+		return ok && inner.Sel.Name == "Parity"
+	}
+	placed := map[ast.Expr]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			if isOn(x.Fun) {
+				out = append(out, "call")
+				placed[x.Fun] = true
+			}
+			for _, arg := range x.Args {
+				if !isOn(arg) {
+					continue
+				}
+				callee := "?"
+				if fs, ok := x.Fun.(*ast.SelectorExpr); ok {
+					callee = fs.Sel.Name
+					if id, ok := fs.X.(*ast.Ident); ok {
+						callee = id.Name + "." + callee
+					}
+				} else if id, ok := x.Fun.(*ast.Ident); ok {
+					callee = id.Name
+				}
+				out = append(out, callee)
+				placed[arg] = true
+			}
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "config" && x.Sel.Name == "ParitySwitch" {
+				out = append(out, "config.ParitySwitch")
+			}
+		}
+		return true
+	})
+	ast.Inspect(f, func(n ast.Node) bool {
+		if e, ok := n.(ast.Expr); ok && isOn(e) && !placed[e] {
+			out = append(out, "value")
+		}
+		return true
+	})
+	sort.Strings(out)
+	return out
+}
+
+// TestParityKey_TheHandOffScanSeesEveryShape is parityHandOffs' POSITIVE CONTROL: an argument, a direct call, a
+// method value and a type reference are each a line.
+func TestParityKey_TheHandOffScanSeesEveryShape(t *testing.T) {
+	probe, err := parser.ParseFile(token.NewFileSet(), "probe.go", `package p
+import "github.com/atknatk/tappa/internal/config"
+func wire(cfg *config.Config, r *Reader, id [16]byte) bool {
+	r.UseParity(cfg.Parity.On)
+	f := cfg.Parity.On
+	_ = f
+	var s config.ParitySwitch
+	_ = s
+	return cfg.Parity.On(id)
+}
+`, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, want := parityHandOffs(probe), []string{"call", "config.ParitySwitch", "r.UseParity", "value"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("POSITIVE CONTROL FAILED: the scan found %v; want %v", got, want)
 	}
 }
 
@@ -203,7 +265,7 @@ func TestParityPath_CallsNoChainArithmetic(t *testing.T) {
 	parityFuncs := map[string]bool{
 		"readCountable": true, "countableEvents": true, "parityReport": true, "computeParity": true,
 		"parityWindow": true, "parityArrival": true, "timesheetParity": true, "leftOpenParity": true,
-		"parityAnomalyLists": true, "readCutoffs": true,
+		"parityAnomalyLists": true, "readCutoffs": true, "ParityDays": true, "parityPunches": true,
 	}
 	chain := []string{"accumulate", "ListWorkedShiftEvents", "ListTimesheetShiftEvents", "ListWorkedShiftEventsForEmployee",
 		"ListOpenCheckIns", "ListCheckoutsWithoutCheckIn", "chainWeek", "timesheetChain", "leftOpenAt"}

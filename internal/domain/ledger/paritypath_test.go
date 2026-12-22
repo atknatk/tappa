@@ -1,6 +1,10 @@
 package ledger
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -8,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/store"
 )
 
 // ppWeek is the pure tests' week: Monday 2026-06-08 .. Sunday 2026-06-14, Malta, the 05:00 cutoff.
@@ -210,31 +215,6 @@ func TestParityPeriod_IsWorkweeksLocalMidnights(t *testing.T) {
 	}
 }
 
-// presenceParityGap counts how the presence readers and the parity disagree about who is open now (M17-32 choice
-// 9): the chain's "inside" set and the people with an open pair on today's business day. It counts and fixes
-// nothing; a measurable gap is a separate question (M17-37's shadow measurement carries production's number).
-func presenceParityGap(inside, parityOpen []uuid.UUID) (insideOnly, parityOnly int) {
-	in := map[uuid.UUID]bool{}
-	for _, id := range inside {
-		in[id] = true
-	}
-	open := map[uuid.UUID]bool{}
-	for _, id := range parityOpen {
-		open[id] = true
-	}
-	for id := range in {
-		if !open[id] {
-			insideOnly++
-		}
-	}
-	for id := range open {
-		if !in[id] {
-			parityOnly++
-		}
-	}
-	return insideOnly, parityOnly
-}
-
 func TestPresenceParityGap_CountsBothSides(t *testing.T) {
 	a, b, c, d := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	tests := []struct {
@@ -255,5 +235,52 @@ func TestPresenceParityGap_CountsBothSides(t *testing.T) {
 				t.Errorf("gap (%d, %d); want (%d, %d)", i, p, tt.insideOnly, tt.parityOnly)
 			}
 		})
+	}
+}
+
+// TestCountableRow_CopiesEveryColumn is the M17-32 review's non-blocker on countableRow: the countable statement's
+// row is the chain's row plus id and direction_source (countableExtra), column for column and type for type, and
+// countableRow's literal names every one of the chain row's fields. A column added to one statement and not the
+// other, or a field left out of the copy, is red here rather than a zero on the parity path.
+func TestCountableRow_CopiesEveryColumn(t *testing.T) {
+	chain := reflect.TypeFor[store.ListWorkedShiftEventsRow]()
+	countable := reflect.TypeFor[store.ListCountablePunchesRow]()
+	extra := map[string]bool{"ID": true, "DirectionSource": true}
+	for i := range countable.NumField() {
+		f := countable.Field(i)
+		if extra[f.Name] {
+			continue
+		}
+		c, ok := chain.FieldByName(f.Name)
+		if !ok || c.Type != f.Type {
+			t.Errorf("ListCountablePunchesRow.%s (%v) is not a column of ListWorkedShiftEventsRow of the same type", f.Name, f.Type)
+		}
+	}
+	if got, want := countable.NumField()-len(extra), chain.NumField(); got != want {
+		t.Errorf("the countable row has %d shared columns; the chain row has %d", got, want)
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), "paritypath.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]bool{}
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "countableRow" {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if kv, ok := n.(*ast.KeyValueExpr); ok {
+				if id, ok := kv.Key.(*ast.Ident); ok {
+					keys[id.Name] = true
+				}
+			}
+			return true
+		})
+	}
+	for i := range chain.NumField() {
+		if name := chain.Field(i).Name; !keys[name] {
+			t.Errorf("countableRow does not copy %s", name)
+		}
 	}
 }

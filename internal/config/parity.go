@@ -13,8 +13,8 @@ import (
 const EnvParityTenants = "TAPPA_PARITY_TENANTS"
 
 // ParitySwitch is the parity release switch (FD-1): the set of businesses the switch is on for. The zero value is on
-// for nobody. Its one question is On, injected as a struct field into the closed list of callers M17-32 scans (today:
-// internal/domain/void's gate); nothing else reads the set.
+// for nobody. Its one question is On, handed by cmd/tappa to the closed list TestParityKey_OnlyTheClosedListAsks scans
+// (ledger.Reader's UseParity, whose UsesParity the readers ask, and void.New); nothing else reads the set.
 //
 // 🔴 THE VALUE IS NEVER WRITTEN TO THE REPOSITORY: the repository is public and a business's id is a customer's trace
 // (FD-1). It comes from a k8s Secret or the GitHub `production` environment, not from deploy/k8s/05-config.yaml. A

@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1752,5 +1753,53 @@ func TestReportCSV_CarriesTheCheckoutsWithNoOpenCheckInPerPersonAndInTheTotals(t
 	}
 	if seen != 2 {
 		t.Errorf("found %d person rows, want 2", seen)
+	}
+}
+
+// TestReportCSV_TheParityFileIsTheChainFileWithItsThreeDifferences is M17-32 B2's twin: one report exported with
+// Parity false and true. The parity file is the chain file with exactly three changes -- the Attribution sentence
+// is the business day's, "Closed too late to be a shift" and "Checkouts that began earlier" are gone (the parity
+// day has neither), and "Checkouts with no open check-in" says it counts business days -- and nothing else moves.
+// The chain file carries all three rows as before (it is the file every business off the key receives).
+func TestReportCSV_TheParityFileIsTheChainFileWithItsThreeDifferences(t *testing.T) {
+	export := func(on bool) [][]string {
+		records := newFakeLedger()
+		records.hours = reportWith(func(r *ledger.Report) {
+			r.Parity = on
+			r.Totals = ledger.Totals{Worked: time.Hour, Shifts: 1, OutWithoutIn: 2, TooLong: 1}
+			r.StartedEarlier = 1
+		})
+		b, _ := exportBrowser(t, records)
+		rows, _ := exportCSV(t, b, "")
+		return rows
+	}
+	chain, on := export(false), export(true)
+	for _, key := range []string{"Closed too late to be a shift", "Checkouts that began earlier"} {
+		if rowStartingWith(chain, key) == nil {
+			t.Fatalf("PREMISE: the chain file has no %q row", key)
+		}
+		if rowStartingWith(on, key) != nil {
+			t.Errorf("the parity file carries %q", key)
+		}
+	}
+	var want [][]string
+	for _, row := range chain {
+		switch {
+		case len(row) > 0 && (row[0] == "Closed too late to be a shift" || row[0] == "Checkouts that began earlier"):
+			continue
+		case len(row) > 1 && row[0] == "Attribution":
+			row = []string{"Attribution", "Hours count on the business day they were worked, from the day's cut-off time, so an overnight shift belongs to the evening it began."}
+		case len(row) > 3 && row[0] == "Checkouts with no open check-in":
+			row = append(append([]string{}, row[:3]...), "Business days with an odd number of records whose last unpaired record is a checkout. That record's hours are worth NO hours here — not zero hours — and a manager enters the missing check-in. Listed on Odd shapes.")
+		}
+		want = append(want, row)
+	}
+	if len(want) != len(on) {
+		t.Fatalf("the parity file has %d rows; the chain file with its three differences has %d", len(on), len(want))
+	}
+	for i := range want {
+		if !slices.Equal(want[i], on[i]) {
+			t.Errorf("row %d: parity %q, want %q", i, on[i], want[i])
+		}
 	}
 }

@@ -86,7 +86,7 @@ type FloorVenue struct {
 func (r *Reader) passWidgets(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, out *Screen) {
 	now := r.now()
 	out.AsOf = now
-	parityOn := r.parityFor(tenantID)
+	parityOn := r.UsesParity(tenantID)
 	out.Floor = widget(ctx, r, tx, tenantID, "floor", Floor{State: ReadFailed}, func(sp pgx.Tx) (Floor, error) {
 		return floorAt(ctx, sp, tenantID, view, now)
 	})

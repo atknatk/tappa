@@ -770,7 +770,12 @@ func reportCSVPreamble(d *reportDoc, s ledger.ReportScreen, zone *time.Location,
 	d.row("Exported at (UTC)", isoUTC(now))
 	d.row("Times", "Every instant appears twice: local in the timezone above, and UTC. Both are ISO 8601.")
 	d.row("Durations", "Two columns each: h/m to read, whole minutes to add up. Seconds are dropped, never rounded up.")
-	d.row("Attribution", "A shift counts on the day it STARTED, so an overnight shift belongs to the evening it began.")
+	// M17-32 B2: the screen's own sentence on each path (pages/reports.templ); the chain's row is the row it was.
+	if s.Parity {
+		d.row("Attribution", "Hours count on the business day they were worked, from the day's cut-off time, so an overnight shift belongs to the evening it began.")
+	} else {
+		d.row("Attribution", "A shift counts on the day it STARTED, so an overnight shift belongs to the evening it began.")
+	}
 }
 
 // reportCSVExclusions is §4.6 in a file: every quantity the hours below leave out.
@@ -814,16 +819,31 @@ func reportCSVExclusions(d *reportDoc, s ledger.ReportScreen) {
 	// and the list cannot disagree.
 	d.row("Open too long to be somebody on shift", strconv.Itoa(needsActionTotal(s)), "",
 		"Open check-ins older than the engine's own forgotten-checkout threshold. A row cannot say WHY it is open — somebody still on shift and somebody who forgot look the same — so this measures how long only.")
-	d.row("Closed too late to be a shift", strconv.Itoa(s.Totals.TooLong), "",
-		"Check-ins closed so much later that the engine calls them probable missed checkouts. Reported as open rather than paid as very long shifts.")
+	// M17-32 B2: the parity day has no maximum and no "closed too late" (HR-REF §4.3.3), so the row is the chain's
+	// alone; a parity file carries no figure the parity path does not compute.
+	if !s.Parity {
+		d.row("Closed too late to be a shift", strconv.Itoa(s.Totals.TooLong), "",
+			"Check-ins closed so much later that the engine calls them probable missed checkouts. Reported as open rather than paid as very long shifts.")
+	}
 	// M15-06: the checkout-side twin of "Check-ins with no checkout" (ADR 0032 §A.6's (b) and
 	// (c)). A payroll process reads rows: a shift whose start is missing is short pay it must see.
-	d.row("Checkouts with no open check-in", strconv.Itoa(s.Totals.OutWithoutIn), "",
-		"Checkouts with no open check-in for them to close: the person's previous record is a checkout, a check-in of an earlier business day, or nothing (a checkout left over by a correction is not one). Their shift is worth NO hours here — not zero hours — and a manager enters the missing check-in. Listed on Odd shapes.")
+	// M17-32 B2: on the parity path the same figure is the business days whose open punch was recorded as a
+	// checkout (Q74), and the note says so.
+	if s.Parity {
+		d.row("Checkouts with no open check-in", strconv.Itoa(s.Totals.OutWithoutIn), "",
+			"Business days with an odd number of records whose last unpaired record is a checkout. That record's hours are worth NO hours here — not zero hours — and a manager enters the missing check-in. Listed on Odd shapes.")
+	} else {
+		d.row("Checkouts with no open check-in", strconv.Itoa(s.Totals.OutWithoutIn), "",
+			"Checkouts with no open check-in for them to close: the person's previous record is a checkout, a check-in of an earlier business day, or nothing (a checkout left over by a correction is not one). Their shift is worth NO hours here — not zero hours — and a manager enters the missing check-in. Listed on Odd shapes.")
+	}
 	d.row("Training taps", strconv.Itoa(s.PracticeTaps), "",
 		"Practice taps from the activation tour. In no figure in this file, and never in worked hours.")
-	d.row("Checkouts that began earlier", strconv.Itoa(s.StartedEarlier), "",
-		"Their shift started before this week, so their hours are in the previous report.")
+	// M17-32 B2: the parity path reads the week widened by a day and counts a business day by its membership of the
+	// week -- no seam, so no row.
+	if !s.Parity {
+		d.row("Checkouts that began earlier", strconv.Itoa(s.StartedEarlier), "",
+			"Their shift started before this week, so their hours are in the previous report.")
+	}
 	d.row("Records naming no employee", strconv.Itoa(s.Unattributable), "",
 		"Direction-carrying records with nobody on them, so no hours could be attributed. Still on The Pass.")
 	// M17-32 choice 7: only when there are some, so a chain-path file is the file it was.

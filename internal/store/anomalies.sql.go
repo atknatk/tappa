@@ -234,6 +234,8 @@ LEFT JOIN LATERAL (
       AND n.employee_id = t.employee_id
       AND n.type IS NOT NULL
       AND NOT n.practice
+      -- M17-32 B4: a voided record closes nothing (M17-29), as in ListOpenCheckIns' copy above.
+      AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = n.id)
       AND (n.occurred_at, n.id) > (t.occurred_at, t.id)
       -- THE CHAIN IS THE VIEW'S (M17-04 audit round 4): a branch pairs only the records it shows, so another branch's
       -- record can neither close a shown check-in nor be timed through one.
@@ -251,6 +253,8 @@ WHERE t.tenant_id = $1
   AND t.occurred_at < $5
   AND t.type = 'in'
   AND NOT t.practice
+  -- M17-32 B4: a voided check-in is on no list (M17-29), so it is in neither count.
+  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = t.id)
   AND EXISTS (
       SELECT 1
       FROM transactions p
