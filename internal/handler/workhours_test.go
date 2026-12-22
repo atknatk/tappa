@@ -376,7 +376,7 @@ func TestWorkHours_TheFooterIsTheReadersAndARowOutsideTheSnapshotIsMarked(t *tes
 	if strings.Count(body, "not in the locked figures") != 1 {
 		t.Error("the row outside the snapshot is not marked once")
 	}
-	foot := regexp.MustCompile(`(?s)<tfoot>(.*?)</tfoot>`).FindStringSubmatch(body)
+	foot := regexp.MustCompile(`(?s)<tfoot[^>]*>(.*?)</tfoot>`).FindStringSubmatch(body)
 	if foot == nil {
 		t.Fatal("no footer")
 	}
@@ -834,7 +834,7 @@ func TestWorkHours_ARowWithUnplacedRecordsSaysItsTotalIsIncomplete(t *testing.T)
 	if r := rowOf("Joe Camilleri"); strings.Contains(r, "wh-incomplete") {
 		t.Errorf("CONTROL: a row with every record placed carries the mark:\n%s", r)
 	}
-	foot := regexp.MustCompile(`(?s)<tfoot>(.*?)</tfoot>`).FindStringSubmatch(body)
+	foot := regexp.MustCompile(`(?s)<tfoot[^>]*>(.*?)</tfoot>`).FindStringSubmatch(body)
 	if foot == nil || !regexp.MustCompile(`<span class="wh-total">18h 0m</span>\s*<span class="wh-incomplete">Incomplete<span class="sr-only">: `).MatchString(foot[1]) {
 		t.Errorf("the week's total does not carry the incomplete mark:\n%v", foot)
 	}

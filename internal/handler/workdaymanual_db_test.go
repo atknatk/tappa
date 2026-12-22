@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -306,7 +307,7 @@ func (w *wdmWorld) as(admin uuid.UUID, role string, scope permission.Scope, log 
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
 		return adminauth.Resolved{SessionID: panelTestSession, TenantID: w.tenant, AdminUserID: admin, Role: role, FullName: "M17-30", Scope: scope}, nil
 	}}
-	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: w.units, On: func(id uuid.UUID) bool { return id == w.tenant },
+	deps := WorkHoursDeps{Grid: w.day, Units: w.units, On: func(id uuid.UUID) bool { return id == w.tenant },
 		Day: wdmDay{w}, UnknownPerson: grid.ErrUnknownPerson, Manual: w.rec, Reviews: w.rv}
 	records := newFakeLedger()
 	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{},
@@ -751,5 +752,41 @@ func TestWorkDayManualDB_TheScopeReadsTheWorkDaysWeek(t *testing.T) {
 	}
 	if n := len(w.manualRows(q)); n != 0 {
 		t.Errorf("%d record(s) written", n)
+	}
+}
+
+// TestWorkDayManualDB_TheSaveRefreshesTheFooter (M17-30's review, N1, measured on the real grid): a person with an ok
+// 17:00 check-out and no check-in; the owner's 09:00 check-in closes the pair, and the save's answer carries the grid's
+// footer read again -- that day's total and the week's total are 8h 0m, where the footer before the save had none.
+func TestWorkDayManualDB_TheSaveRefreshesTheFooter(t *testing.T) {
+	w, _ := newWDMWorld(t, false)
+	day := w.lastWeek.Monday().AddDays(2)
+	p := w.person(uuid.Nil)
+	w.punch(p, uuid.Nil, w.at(day, 17, 0), "out", "ok")
+	cells := regexp.MustCompile(`<td class="shift-num">(?:<span class="wh-total">)?([^<]*)`)
+	footOf := func(body string) []string {
+		t.Helper()
+		m := regexp.MustCompile(`(?s)<tfoot id="work-hours-foot" hx-swap-oob="true">(.*?)</tfoot>`).FindStringSubmatch(body)
+		if m == nil {
+			return nil
+		}
+		var got []string
+		for _, c := range cells.FindAllStringSubmatch(m[1], -1) {
+			got = append(got, c[1])
+		}
+		return got
+	}
+	owner := w.asOwner()
+	before := footOf(owner.hx(http.MethodGet, workDayHref+"?"+w.query(p, day).Encode()+"&refresh=1", nil, nil).Body.String())
+	if len(before) != 8 || before[2] != "0h 0m" {
+		t.Fatalf("PREMISE: the footer before the save is %q", before)
+	}
+	res := owner.hx(http.MethodPost, workDayManualHref, w.form(p, day, "in", "09:00", w.a), nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("the save: %d", res.Code)
+	}
+	after := footOf(res.Body.String())
+	if len(after) != 8 || after[2] != "8h 0m" || after[7] != "8h 0m" {
+		t.Errorf("the save's footer is %q, want Wednesday and the week at 8h 0m", after)
 	}
 }

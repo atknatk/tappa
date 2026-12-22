@@ -219,11 +219,29 @@ func (a *AdminAuth) workDayAnswer(w http.ResponseWriter, r *http.Request, status
 		return
 	}
 	var row *pages.WorkHoursRow
+	var foot *pages.WorkHoursFooter
 	if withRow && d.Row.EmployeeID != uuid.Nil {
 		got := workHoursRowOf(d.Row, ask.zebra, ask.q.Week, workDayOpener(ask.unit.ID(), ask.q.Week))
 		row = &got
+		foot = a.workDayFoot(r.Context(), ask)
 	}
-	a.render(w, r, status, pages.WorkDayAnswer(v, row))
+	a.render(w, r, status, pages.WorkDayAnswer(v, row, foot))
+}
+
+// workDayFoot is the grid's footer read again after a write (N1): the page's own grid read (the gate's GridQuery) and
+// footer path, so the day totals refresh with the row. A failed or too-large read is logged and draws none -- the
+// footer stays as it was; the write's answer is still said.
+func (a *AdminAuth) workDayFoot(ctx context.Context, ask workDayAsk) *pages.WorkHoursFooter {
+	g, err := a.workHours.grid.Grid(ctx, ask.q.GridQuery)
+	if err != nil {
+		a.log.Error("panel: could not read the work hours' footer after a write", "err", err)
+		return nil
+	}
+	if g.TooMany {
+		return nil
+	}
+	f := workHoursFooterOf(g)
+	return &f
 }
 
 // workDayURL is the modal's address.

@@ -160,6 +160,8 @@ type wdWorld struct {
 	manual  *fakeWorkDayManual
 	reviews *fakeWorkDayReviews
 	off     bool
+	// grid is the grid read the refreshed footer comes from (M17-30's review, N1).
+	grid *fakeWorkHoursGrid
 }
 
 func (w *wdWorld) on() bool { return !w.off }
@@ -172,8 +174,9 @@ func newWDWorld(t *testing.T, role string, scope permission.Scope, suspended boo
 func newWDWorldLogged(t *testing.T, role string, scope permission.Scope, suspended bool, d workhours.Day, log *slog.Logger) *wdWorld {
 	t.Helper()
 	w := &wdWorld{day: &fakeWorkDay{day: d}, leave: &fakeWorkDayLeave{}, void: &fakeVoidable{answer: everyVoidable},
-		voids: &fakeVoid{}, days: &fakeBusinessDays{}, manual: newFakeWorkDayManual(), reviews: &fakeWorkDayReviews{}}
-	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), On: func(uuid.UUID) bool { return w.on() },
+		voids: &fakeVoid{}, days: &fakeBusinessDays{}, manual: newFakeWorkDayManual(), reviews: &fakeWorkDayReviews{},
+		grid: &fakeWorkHoursGrid{grid: whWeek()}}
+	deps := WorkHoursDeps{Grid: w.grid, Units: newGrid(), On: func(uuid.UUID) bool { return w.on() },
 		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: wdUnknown, Manual: w.manual, Reviews: w.reviews}
 	records := newFakeLedger()
 	h, err := NewAdminAuth(leaveAdmins(role, scope, suspended), &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{},

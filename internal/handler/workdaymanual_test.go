@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/review"
+	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workweek"
@@ -686,5 +688,54 @@ func TestWorkDayManual_OnlyActiveVenuesAreOffered(t *testing.T) {
 		if strings.Contains(b, "SECRET-DETAIL") {
 			t.Error("the read's error was echoed")
 		}
+	}
+}
+
+// TestWorkDayManual_EveryModalWriteRefreshesTheFooter (M17-30's review, N1): the void, the manual save and the
+// decision each answer with the grid's footer out of band -- read again with the gate's own GridQuery, drawn by the
+// page's footer path -- beside the person's row. A failed footer read draws none and the write's answer still stands;
+// the first open draws neither.
+func TestWorkDayManual_EveryModalWriteRefreshesTheFooter(t *testing.T) {
+	foot := regexp.MustCompile(`(?s)<template><tfoot id="work-hours-foot" hx-swap-oob="true">(.*?)</tfoot></template>`)
+	want := shiftplan.FormatScreen(whWeek().Total)
+	void := wdQuery(gridVenue, whPersonA, "unit")
+	void.Set("id", wdPunchIn.String())
+	void.Set("reason", "a duplicate punch")
+	writes := []struct {
+		name string
+		href string
+		form url.Values
+		// event: the M17-30 writes send workhours:changed; the void (M17-35) answers with its row and footer only.
+		event string
+	}{
+		{"a void", workDayVoidHref, void, ""},
+		{"a manual save", workDayManualHref, wdManualForm("out", "02:30", gridOther), workDayChanged},
+		{"a decision", workDayDecideHref, wdDecideForm(wdPunchOut, "approved", ""), workDayChanged},
+	}
+	for _, c := range writes {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+			res := w.hx(http.MethodPost, c.href, c.form, nil)
+			if res.Code != http.StatusOK || res.Header().Get("HX-Trigger") != c.event {
+				t.Fatalf("the write: %d, trigger %q", res.Code, res.Header().Get("HX-Trigger"))
+			}
+			m := foot.FindStringSubmatch(res.Body.String())
+			if m == nil || !strings.Contains(m[1], "Day total") || !strings.Contains(m[1], want) {
+				t.Errorf("the answer carries no refreshed footer (want the week's %s)", want)
+			}
+			if w.grid.asked() != 1 || !reflect.DeepEqual(w.grid.queries[0], w.day.asked[0].GridQuery) {
+				t.Errorf("the footer read %d time(s), %+v, want once with the gate's GridQuery", w.grid.asked(), w.grid.queries)
+			}
+
+			w.grid.err = errors.New("the grid is down")
+			res = w.hx(http.MethodPost, c.href, c.form, nil)
+			if res.Code >= 400 || strings.Contains(res.Body.String(), `id="work-hours-foot"`) || !strings.Contains(res.Body.String(), `id="work-hours-row-`) {
+				t.Errorf("a failed footer read: %d, a footer drawn or the row lost", res.Code)
+			}
+		})
+	}
+	w := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+	if body := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String(); strings.Contains(body, `id="work-hours-foot"`) || w.grid.asked() != 0 {
+		t.Error("the first open drew or read the footer")
 	}
 }

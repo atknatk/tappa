@@ -311,12 +311,20 @@ func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week,
 	}
 	// The footer is the reader's (Grid.DayTotals, Grid.Total: the rows' sums with every NotInSnapshot row left out,
 	// summed in Go on the server -- choice 16); the page adds no second sum of its own.
+	v.Footer = workHoursFooterOf(g)
+}
+
+// workHoursFooterOf is the grid's footer from the read -- the page's, and the day modal's refreshed footer after a
+// write (one path, as workHoursRowOf is for the row).
+func workHoursFooterOf(g workhours.Grid) pages.WorkHoursFooter {
+	var f pages.WorkHoursFooter
 	for i, m := range g.DayTotals {
-		v.Footer.Days[i] = shiftplan.FormatScreen(m)
+		f.Days[i] = shiftplan.FormatScreen(m)
 	}
-	v.Footer.Total = shiftplan.FormatScreen(g.Total)
-	v.Footer.Incomplete = g.Unbucketed > 0
-	v.Footer.Summary = plural(len(g.Rows), "person", "people")
+	f.Total = shiftplan.FormatScreen(g.Total)
+	f.Incomplete = g.Unbucketed > 0
+	f.Summary = plural(len(g.Rows), "person", "people")
+	return f
 }
 
 // dayOpener is a cell's day modal address (workDayOpener); nil: a cell is not a button.
