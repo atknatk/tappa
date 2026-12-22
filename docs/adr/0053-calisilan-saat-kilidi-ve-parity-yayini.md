@@ -242,7 +242,7 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
 
 1. **Q73** — yayın anahtarının biçimi (§2.6). **Cevaplandı (2026-12-22): (b)**, env/Secret işletme listesi.
 2. **Q74** — `/v1/timesheets` alanlarının parity anlamı. **Cevaplandı (2026-12-22):** alanlar kalır, anlamlar rehberde iki dilde.
-3. **Q64** — talep kartının parity koşulu (§9). **(a), cevaplandı (koordinatör, 2026-12-22, ortak dal için; kullanıcı teyidi bekleniyor — teyit gelmeden üretime çıkmaz).** Plan M17-33; üretim kapısı M17-37. M17-33'ün hazırlığında açılan Q101–Q108 cevaplandı (2026-12-22, önerilerin hepsi).
+3. **Q64** — talep kartının parity koşulu (§9). **(a), cevaplandı (kullanıcı, 2026-12-22).** Üretim teyidi alındı: özellik üretimde kapalı kalır (parity listesi boş); açılması ayrıca sorulur. Plan M17-33; üretim kapısı M17-37. M17-33'ün hazırlığında açılan Q101–Q108 cevaplandı (2026-12-22, önerilerin hepsi).
 4. **Q76** — şube yöneticisinin iptaline dört göz. **Cevaplandı (2026-12-22): (a)**, şube anında iptal eder.
 5. **Q100** — kademenin şube/departman düzeyi neyden okunur (§3.3). Açık; plan M17-28.
 
