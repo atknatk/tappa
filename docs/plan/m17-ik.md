@@ -259,7 +259,7 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   - Faz C'nin açık kullanıcı sorusu kalmadı.
 - **Talep kartı sorusu** (açık konu 3, §9) M17-33'ten ve parity yayınından (M17-37) önce cevaplanır.
 - **Faz D'nin iç sırası (2026-12-22, Faz D açılışı):** (M17-27 ∥ M17-28) → M17-29 → M17-32 → (M17-31 ∥ M17-33) → M17-34 →
-  (M17-35 ∥ M17-36) → M17-30 → M17-37. Gerekçe Faz D *Liste düzeltmesi* 7'dedir. Açık sorular: Q64 (M17-33, M17-37), Q100 (M17-28). Cevaplananlar (koordinatör, kullanıcının yetkisiyle, 2026-12-22): Q73 (b),
+  (M17-35 ∥ M17-36) → M17-30 → M17-37. Gerekçe Faz D *Liste düzeltmesi* 7'dedir. Açık sorular: Q64 (M17-33, M17-37). Q100 (a) kullanıcı kararıdır (2026-12-22; M17-28, M17-31). Cevaplananlar (koordinatör, kullanıcının yetkisiyle, 2026-12-22): Q73 (b),
   Q74 (alanlar kalır, anlamlar rehberde), Q76 (a), ADR 0053 kabul edildi; Q95 (a) (M17-35, M17-36), Q97 — K4 uygulanır
   (M17-34), Q98 (a) (M17-31, M17-34), Q99 (b) (M17-34, M17-35, M17-36). M17-52 (dokunuş anının iptali görmesi) Faz D sırasının
   dışındadır ve kullanıcının onayını bekler.
@@ -6889,7 +6889,7 @@ M17-34 (Work Hours) bu kuralla okur; yalnız `HasPunchInRange`'e bakmak kişiyi 
   - **Q61 ve Q67 (kullanıcı kararları 2026-12-09):** kademe = kişinin varsayılanı ve **tarihlidir**; dakika çözünürlüğü korunur.
   - Hafta kilidi (SDH-10) **M17-31**'dedir; bu kart erimi hesaplar ve yazma yolunda kilidin takılacağı yeri bırakır.
   - **Q100 birleşme kapısıdır** (kademenin şube/departman düzeyi neyden okunur): kart önerilen (a) — o günün birim ataması — ile yazılır,
-    Q100 cevaplanmadan birleşmez (seçim 4).
+    Q100 cevaplanmadan birleşmez (seçim 4). **USER kararı (2026-12-22): Q100 = (a)** — o günün birim ataması; geçmiş günler kaymaz. M17-28 ve M17-31 birleşebilir. Kapı açıldı.
   - **İlk commit** saf `workweek` kovalama fonksiyonudur (seçim 6) ve önce birleşir; M17-27 onun üstüne yeniden taban alır (*Liste
     düzeltmesi* 7). İlk commit (saf `workweek` kovalama fonksiyonu) Q100'den bağımsızdır ve kapıdan muaftır; kapı seçim 4'ün okumasını
     taşıyan commit'lere uygulanır. Böylece M17-27 Q100'ü beklemez.
@@ -6964,7 +6964,7 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
    - Çözücü değerle birlikte **kaynağını** da döndürür (istisna / kişi / departman / şube / işletme): gün modalının *"Day starts at"*
      ipucu ve iş günü ayarları ekranının *"devralıyor"* cümlesi bunu okur.
 4. **Kademenin şube ve departmanı kişinin o günkü birim atamasıdır, profil değil** (karar FD-13; M17-08 devir notu — *"kademenin hangisini
-   okuyacağı M17-28'in kararıdır"*). **Varsayılan (a), Q100'e bağlı** (birleşme kapısı). Bu, ADR 0052 K2'nin kademe sırasındaki
+   okuyacağı M17-28'in kararıdır"*). **Varsayılan (a), Q100'e bağlı** (birleşme kapısı). **USER kararı (2026-12-22): Q100 = (a)** — o günün birim ataması; geçmiş günler kaymaz. M17-28 ve M17-31 birleşebilir. Bu, ADR 0052 K2'nin kademe sırasındaki
    *"profil şubesi"* ve CLAUDE.md §5'in iş günü paragrafındaki *"çalışanın profil şubesi"* ifadesinden adlandırılmış bir ayrılmadır (ADR
    0053 §3.3); §5'in yeni cümlesi Q96 usulüyle önerilir. Q100 (b) seçilirse okuma profile döner ve bu seçimin taşıma sapması kalkar,
    yerine K2'nin *"geçmiş günler kaymaz"* kuralı taşımada adlandırılmış bir istisna olur.
@@ -8813,7 +8813,7 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 38 | Q97 | **Work Hours grid'inin renkleri** (CLAUDE.md §9; M17-34). ADR 0052 K4 (kullanıcı, 2026-12-09) halkanın, bekleyen işaretinin ve elsewhere kutusunun kaynağın renklerini sayılı bir §9 istisnasıyla taşıdığını zaten söyler; açık olan WCAG'ı geçen değerler ve K4'ün anmadığı saat çipiydi. (a) K4'ü uygula — `hrLabel` istisnası kaynağın renk aileleriyle, WCAG'ı geçen tonlarda büyür, WCAG testi, çip palette; (b) K4'ü geri al — yalnız palet, ADR 0052 değişir | §9 · K4 | **cevaplandı (2026-12-22, koordinatör): K4 (kullanıcı kararı 2026-12-09) uygulanır; tonlar WCAG'a göre ayarlanır; çalışılan saat çipi palette kalır** — M17-34 (değerler ve WCAG testi; CLAUDE.md §9 metni kart birleşirken ayrı `docs(claude)` commit'iyle) |
 | 39 | Q98 | Departman biriminin Work Hours'u hangi punch'ları sayar (M17-31 seçim 4 — fonksiyon orada doğar; M17-34 seçim 5). (a) alan = birimin lokasyonu ∧ Pazartesi'deki ev birimi; (b) punch'ın `department_id` damgası; (c) lokasyonun bütün punch'ları | K1 · M17-08 | **cevaplandı (2026-12-22, koordinatör, kullanıcının yetkisiyle): (a)** — kullanıcı bilgilendirilir, yeniden açabilir — M17-31, M17-34 |
 | 40 | Q99 | Şube, ev kişisinin kapsam dışı lokasyondaki saatinden ne görür (M17-34 seçim 10). (a) dakika, ad ve punch satırları; (b) dakika ve ad, satır yok; (c) hiçbiri | Ç1 | **cevaplandı (2026-12-22, koordinatör, kullanıcının yetkisiyle): (b)** — kişisel veri için en dar görünüm; kullanıcı bilgilendirilir, yeniden açabilir — M17-34, M17-35, M17-36 |
-| 41 | Q100 | **Kademenin şube/departman düzeyi neyden okunur?** (M17-28 seçim 4, FD-13, *Liste düzeltmesi* 6; üçüncü göz, 2026-12-22). (a) o günün birim ataması — bedel: taşıma haftasında dokunuş anının sonucu bugünden ayrılır; (b) profil — bedel: taşımadan sonra geçmiş günler yeniden kovalanır, K2'nin *"geçmiş günler kaymaz"*'ına aykırı | K2 · M17-08 | **açık — öneri (a)**; kart (a) ile yazılır, Q100 cevaplanmadan birleşmez — M17-28 |
+| 41 | Q100 | **Kademenin şube/departman düzeyi neyden okunur?** (M17-28 seçim 4, FD-13, *Liste düzeltmesi* 6; üçüncü göz, 2026-12-22). (a) o günün birim ataması — bedel: taşıma haftasında dokunuş anının sonucu bugünden ayrılır; (b) profil — bedel: taşımadan sonra geçmiş günler yeniden kovalanır, K2'nin *"geçmiş günler kaymaz"*'ına aykırı | K2 · M17-08 | **cevaplandı (kullanıcı, 2026-12-22) — (a)**; o günün birim ataması, geçmiş günler kaymaz; M17-28 ve M17-31 birleşebilir — M17-28 |
 
 Kullanıcı ayrıca şunları onayladı (2026-12-09; ADR 0052 *Kabul notu*): kapsam ve kip yönetimi yalnız sahibin; geç kayıt
 sayacı (*"kilitten sonra N kayıt geldi"*, her hafta kilitlenebilir). Sahip istisnası #24'tedir.
