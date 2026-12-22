@@ -312,6 +312,50 @@ func NewReviewer(data Database, trail Trail, log *slog.Logger) (*Reviewer, error
 
 // Record writes the decision and its trail in ONE transaction.
 func (r *Reviewer) Record(ctx context.Context, d Decision) error {
+	return r.decide(ctx, d, false)
+}
+
+// Decidable is the decision's gate as the day modal's question (M17-30 choice 7): for each id, nil when a Record of
+// that record by reviewerID would pass now, else the refusal Record would give (ErrNotReviewable for a record out of
+// view or none, ErrVoided, ErrSelfReview, ErrManualNeedsHeadOffice, ErrFourEyes, ErrNotAReviewer, tenant.ErrWeekLocked,
+// ErrAlreadyDecided). It is Record's own path, every step in Record's order (the record's unit key, its decision key,
+// the gate, the week lock), stopped before the INSERT: nothing is written, no refusal is trailed, nothing is logged,
+// and each transaction is rolled back. So a drawn button is one Record accepts and an undrawn one Record refuses --
+// one definition, not a copy. "Already decided" is the one fact Record learns only from the INSERT's unique key; the
+// question reads the review row instead and answers the same error.
+//
+// NAMED COST: one transaction per id (Record's own unit is one record) -- a day's pending records are a handful.
+// outcome is irrelevant to the gate (approve and reject pass the same checks) and is not asked. The answer is
+// advisory: Record judges again.
+func (r *Reviewer) Decidable(ctx context.Context, tenantID, reviewerID uuid.UUID, mayDecideManual bool, ids []uuid.UUID) (map[uuid.UUID]error, error) {
+	out := make(map[uuid.UUID]error, len(ids))
+	for _, id := range ids {
+		err := r.decide(ctx, Decision{TenantID: tenantID, TransactionID: id, ReviewerID: reviewerID, Outcome: Approved, MayDecideManual: mayDecideManual}, true)
+		switch {
+		case errors.Is(err, errAsked):
+			out[id] = nil
+		case isRefusal(err):
+			out[id] = err
+		default:
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// errAsked rolls a question's transaction back once the gate and the lock passed: it never leaves Decidable.
+var errAsked = errors.New("review: asked")
+
+// isRefusal is the closed set Record returns as itself rather than wrapped (its own switch).
+func isRefusal(err error) bool {
+	return errors.Is(err, ErrNotReviewable) || errors.Is(err, ErrSelfReview) || errors.Is(err, ErrFourEyes) ||
+		errors.Is(err, ErrManualNeedsHeadOffice) || errors.Is(err, ErrNotAReviewer) || errors.Is(err, ErrVoided) ||
+		errors.Is(err, ErrAlreadyDecided) ||
+		errors.Is(err, tenant.ErrWeekLocked) || errors.Is(err, tenant.ErrUnitChanged) || errors.Is(err, tenant.ErrUnitBusy)
+}
+
+// decide is Record, or with ask its question (Decidable).
+func (r *Reviewer) decide(ctx context.Context, d Decision, ask bool) error {
 	switch {
 	case d.TenantID == uuid.Nil:
 		return errors.New("review: tenant id is required")
@@ -348,6 +392,17 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 		if len(locked) > 0 {
 			refused = nil
 			return tenant.Locked(locked[0])
+		}
+		if ask {
+			refused = nil
+			_, err := q.GetTransactionReview(ctx, store.GetTransactionReviewParams{TenantID: d.TenantID, TransactionID: d.TransactionID})
+			switch {
+			case err == nil:
+				return ErrAlreadyDecided
+			case !errors.Is(err, pgx.ErrNoRows):
+				return fmt.Errorf("read the record's review: %w", err)
+			}
+			return errAsked
 		}
 		if r.afterGate != nil {
 			r.afterGate()
@@ -407,6 +462,9 @@ func (r *Reviewer) Record(ctx context.Context, d Decision) error {
 		}
 		return nil
 	})
+	if ask {
+		return err
+	}
 	if err != nil {
 		if errors.Is(err, ErrAlreadyDecided) {
 			// 🔴 A SECOND TRANSACTION, NOT THE SAME ONE. The unique violation has
