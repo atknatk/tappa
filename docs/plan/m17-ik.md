@@ -8468,6 +8468,8 @@ okuyucusu; yoksa bu kart ekler), `db/queries/leave.sql` (`ListPersonAnnualHistor
 **Kapsam dışı.** Filtresiz bütün personel dışa aktarımı (FD-16); ücret sütunları; kart tablosundan manuel kayıt (*Add transaction*, M17-30);
 CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunlarının dosyaya girmesi (M17-39 ekler).
 
+**İlerleme.** M17-36 birim yarısı `b5db38ab`: Kabul 3–8, 15. Açık: Kabul 2'nin elle açılışı (bu makinede LibreOffice/Excel yok, ölçüldü) ve kart tablosu ile kişi XLSX/PDF'i (Kabul 9–14).
+
 ## M17-37 — Faz D kapanışı ve parity yayını
 
 - **Bağımlılık:** M17-27 … M17-36. **Q64, Q73 ve Q74 cevaplanmış olmalı** (Q73/Q74 M17-32'nin, Q64 M17-33'ün kapısıdır; yayın üçünü de

@@ -21,8 +21,8 @@ import (
 // abort the transaction under the next week's read either.
 //
 // A person a locked week's snapshot does not hold is in After for that week, live, and in no total; their other weeks
-// stay in the table. A week past the read cap (ErrTooMany) makes no file: a signed sheet of half the figures is worse
-// than none.
+// stay in the table. A week past the read cap, or the weeks' rows past it in sum (ErrTooMany), make no file: a signed
+// sheet of half the figures is worse than none.
 func (s *Service) Export(ctx context.Context, q workhours.ExportQuery) (workhours.Export, error) {
 	if q.TenantID == uuid.Nil || q.Unit.LocationID == uuid.Nil || !q.View.Shows(q.Unit.LocationID) {
 		return workhours.Export{}, ErrInvalid
@@ -34,8 +34,11 @@ func (s *Service) Export(ctx context.Context, q workhours.ExportQuery) (workhour
 	var weeks []workhours.Grid
 	err := s.data.WithTenant(ctx, q.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		weeks = nil
+		// The cap is the file's as well as each week's: the weeks' countable rows are summed (an edge row of two
+		// adjacent weeks' ±24 h reads counts twice -- it was read twice).
+		spent := 0
 		for w := workweek.WeekOf(q.Range.From); !w.Monday().After(q.Range.Through); w = w.Next() {
-			g, err := reader.grid(ctx, tx, workhours.GridQuery{TenantID: q.TenantID, Unit: q.Unit, Week: w, View: q.View})
+			g, err := reader.grid(ctx, tx, workhours.GridQuery{TenantID: q.TenantID, Unit: q.Unit, Week: w, View: q.View}, &spent)
 			if err != nil {
 				return err
 			}

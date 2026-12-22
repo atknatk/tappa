@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
@@ -60,13 +61,16 @@ func (s *Service) Grid(ctx context.Context, q workhours.GridQuery) (workhours.Gr
 	var g workhours.Grid
 	err := s.data.WithTenant(ctx, q.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		g, err = s.grid(ctx, tx, q)
+		g, err = s.grid(ctx, tx, q, nil)
 		return err
 	})
 	return g, err
 }
 
-func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery) (workhours.Grid, error) {
+// grid is one unit-week's read. spent, when not nil, is a caller's running count of the countable rows read across
+// several weeks in one transaction (Export): past ledger.ReportEventCap in all the week answers TooMany, as one week
+// past the cap does -- the cap bounds the work of one request, not of one week.
+func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery, spent *int) (workhours.Grid, error) {
 	q := store.New(tx)
 	g := workhours.Grid{Unit: gq.Unit, Week: gq.Week}
 	w, err := workhours.ReadWeek(ctx, q, gq.TenantID, gq.Unit, gq.Week)
@@ -131,6 +135,13 @@ func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery) (
 			return g, nil
 		}
 		return workhours.Grid{}, err
+	}
+	if spent != nil {
+		*spent += len(countable.rows)
+		if *spent > ledger.ReportEventCap {
+			g.TooMany = true
+			return g, nil
+		}
 	}
 	sites, err := siteNames(ctx, tx, gq, countable)
 	if err != nil {
