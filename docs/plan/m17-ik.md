@@ -7122,6 +7122,11 @@ dokunulmaz.
   oluşur; `BusinessDayStart`'ın tekrarlanan duvar saatini erken ana çözme kuralı (`decide.go:840` yorumu) aynen uygulanır, kenar bir
   vakayla sabitlenir.
 
+**Devir notu (yeniden inceleme, 2026-12-22).** M17-08'in artığı, kod yok: ileri tarihli işe girişten önce taşınan kişi (işe giriş
+satırı A, sonradan yazılan taşıma satırı B daha erken başlar) işe giriş günü A'ya geri döner — işe giriş satırı o gün başlar ve
+`workweek.Resolve`'da kazanır. `UnitOn`'un ilk yazılan kuralı yalnız her başlangıçtan önceki günleri korur; işe giriş satırını taşıma
+anında kapatmak `Move`/`TransferWeek`'in (M17-08) işidir.
+
 **Kapsam dışı.**
 - Hafta kilidi ve SDH-10'un reddi (M17-31; bu kart erimi ve takılma yerini bırakır).
 - Okuma anının kovası, raporların geçişi ve §5'in parity paragrafı (M17-32).

@@ -224,7 +224,7 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
   okumak bir taşımadan sonra geçmiş günleri yeni şubenin kesimiyle yeniden kovalardı ve K2'nin *"geçmiş günler kaymaz"* kuralını bozardı.
   Bu ADR iki metinden bilerek ayrılır: okuma günün birim atamasıdır (`UnitsOn`). Bedel: taşıma ile sonraki Pazartesi arasındaki
   dokunuşlar eski birimin kesimini okur, yani dokunuş anının sonucu bugünden ayrılabilir. Q100 (b) seçilirse ayrılma geri alınır ve K2'nin
-  kuralı taşımada adlandırılmış bir istisna olur. §5'in cümlesi Q96 usulüyle güncellenir. İlk birim satırından önceki bir gün en erken
+  kuralı taşımada adlandırılmış bir istisna olur. §5'in cümlesi Q96 usulüyle güncellenir. İlk birim satırından önceki bir gün ilk yazılan
   satırı okur (ileri tarihli işe giriş; ADR 0052 M17-28 notu §7); kalan tek artık ürünün artık üretmediği konumsuz departmanlı eski
   satırdır.
 - **Geri dönüş bir adım ister** (§2.6): kilitler açılmadan anahtar kapatılırsa kilitli haftalar takılır; kurtarma anahtarı geri açmaktır.

@@ -143,28 +143,26 @@ func (f Facts) Tier(day workweek.Date) Resolved {
 	return Resolved{Cutoff: SystemDefault, Source: SourceDefault}
 }
 
-// UnitOn is the person's unit on day: the row in force; before their FIRST row, the earliest row (the M17-28 review's
-// B5, the security lens's option (b)). A person hired next Monday is given the unit then; a tap this week -- an early
-// start, a trial shift -- had no unit on its day, skipped the branch and the department, and read the business's cutoff
-// where the profile's branch was read before M17-28. The earliest row is what the profile said, so today's result comes
-// back, and no past day moves: a day before the first row resolved no unit at all. The earliest row is the smallest start,
-// then Resolve's tie-breaks on that day (the newest created_at, then the largest id) -- M17-22's leave view's rule
-// (internal/domain/leave's earliest). ok is false only for a person with no row.
+// UnitOn is the person's unit on day: the row in force; before every row's start, the FIRST-WRITTEN row -- the smallest
+// created_at, then the smallest id (the M17-28 review's B5, the security lens's option (b); its re-review's LOW). A person
+// hired next Monday is given the unit then; a tap this week -- an early start, a trial shift -- had no unit on its day,
+// skipped the branch and the department, and read the business's cutoff where the profile's branch was read before
+// M17-28. The first-written row is the hire's, what the profile said, so today's result comes back and no past day moves:
+// a day before every start resolved no unit at all. Not the earliest-STARTING row: a move written later (Move,
+// TransferWeek -- next Monday's row) can start before a future hire date, and reading it would re-bucket the trial days
+// already read through the hire's unit. ok is false only for a person with no row.
 func UnitOn(units []Unit, day workweek.Date) (Unit, bool) {
 	if u, ok := workweek.Resolve(units, day, Unit.effective); ok {
 		return u, true
 	}
-	var first workweek.Date
+	var first Unit
 	found := false
 	for _, u := range units {
-		if !found || u.From.Before(first) {
-			first, found = u.From, true
+		if !found || u.CreatedAt.Before(first.CreatedAt) || (u.CreatedAt.Equal(first.CreatedAt) && bytes.Compare(u.ID[:], first.ID[:]) < 0) {
+			first, found = u, true
 		}
 	}
-	if !found {
-		return Unit{}, false
-	}
-	return workweek.Resolve(units, first, Unit.effective)
+	return first, found
 }
 
 // Own is one dated layer's own value on day -- a person's history or one tier subject's: the row in force, nil when it

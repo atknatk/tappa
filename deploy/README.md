@@ -6965,6 +6965,15 @@ ayrışma sorgusu koşulur (salt okuma; **0 satır** beklenir). Dört düzeyi de
 özne yalnız sütunu çözücünün o özne için okuduğundan farklıysa sayılır — işletmede 05:00'tan farklı, şube/departman/kişide NULL değil:
 
 ```sql
+-- rol denetimi (00082'nin biçimi): RLS altında sorgu hiçbir işletmeyi okumaz ve "0 satır" yanlış bir temizlik olurdu
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'M17-28 runbook: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the drift query would read no business and the fix would write nothing. Run it as tappa_owner. Nothing was changed.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+END $$;
 -- sütunu bugünkü tarihli değerden ayrışan özneler (en geç başlangıç <= bugün, sonra en yeni created_at, sonra en büyük id) -- 0 satır
 CREATE TEMP VIEW m1728_drift AS
 SELECT 'tenant'::text AS level, t.id AS tenant_id, t.id AS subject, t.day_cutoff AS col, d.id IS NOT NULL AS dated, d.day_cutoff AS value,
@@ -7007,6 +7016,14 @@ değeriyle bir `backfill` satırı yazılır — sütun eski pod'un o pencerede 
 ```sql
 BEGIN;
 SET LOCAL lock_timeout = '1s';
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'M17-28 runbook: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the drift query would read no business and the fix would write nothing. Run it as tappa_owner. Nothing was changed.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+END $$;
 CREATE TEMP TABLE m1728_fix ON COMMIT DROP AS
 SELECT * FROM m1728_drift
  WHERE CASE WHEN dated THEN col IS DISTINCT FROM value
@@ -7024,6 +7041,9 @@ COMMIT;
 
 `backfill` satırı Down'ın reddini tetiklemez (yalnız `backfill` dışı satır reddettirir) ve aktör kemerleri yalnız `tappa_app` oturumunu
 bağlar. Sorgu bir yazmanın ortasında koşarsa bir sonraki koşu temizdir: yeni pod her yazmada sütunu ve satırı aynı işlemde yazar.
+**Down ve yeniden Up'tan sonra çarenin `backfill` satırı tarihini kaybeder:** Down üç tabloyu düşürür, Up'ın geri doldurması sütunun
+(artık çarenin) değerini işletmenin oluşturulduğu günden yazar — çarenin gününden önceki günler de o değeri okur ve ayrışma sorgusu
+yine 0 satır döner; Down'dan önce `m1728_fix`'in satırlarını (düzey, özne, gün, değer) ve eski değeri kaydedin.
 
 **Down.** Koşan rol süper kullanıcı ya da BYPASSRLS değilse 42501. Sekiz tabloyu tek `LOCK` ile alır; `backfill` dışında bir satır
 (tarihli bir değişiklik ya da bir istisna) varsa 55000 ve hiçbir şey değişmez — satır bir yöneticinin tarihli kararıdır ve sütun onu

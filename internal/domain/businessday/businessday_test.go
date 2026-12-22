@@ -389,20 +389,22 @@ var w = math.MaxInt64
 // TestResolver_ADayBeforeTheFirstUnitReadsTheEarliest is the M17-28 review's B5 (the security lens's option (b)): a person
 // hired next Monday has their first unit then; a tap this week reads THAT unit's branch, not the business's -- the
 // profile's answer before M17-28 -- and a day inside the history still reads its own row.
-func TestResolver_ADayBeforeTheFirstUnitReadsTheEarliest(t *testing.T) {
+func TestResolver_ADayBeforeTheFirstUnitReadsTheFirstWritten(t *testing.T) {
 	unit := func(from string, loc Key, n int) Unit {
 		return Unit{ID: Key{15: byte(n)}, From: d(from), Location: loc, CreatedAt: t0.Add(time.Duration(n) * time.Minute)}
 	}
-	units := []Unit{unit("2026-06-22", sliema, 3), unit("2026-06-15", plant, 1), unit("2026-06-15", bakery, 2)}
+	// The re-review's scenario: hired for 2026-07-06 at plant (written first); a move on Wednesday 2026-06-17 writes
+	// bakery from next Monday, 2026-06-22 -- before the hire date. The trial days before 2026-06-22 keep plant.
+	units := []Unit{unit("2026-07-06", plant, 1), unit("2026-06-22", bakery, 2)}
 	tests := []struct {
 		name string
 		day  string
 		want Key
 	}{
-		// Two rows on the earliest Monday: Resolve's tie-break on that day -- the newest created_at.
-		{"before the first row, the earliest (its newest)", "2026-06-10", bakery},
-		{"inside the history, the row in force", "2026-06-17", bakery},
-		{"after the move, the later row", "2026-06-23", sliema},
+		{"a trial day before every start, the first-written (the hire's)", "2026-06-17", plant},
+		{"the moved-to row in force", "2026-06-23", bakery},
+		// M17-08's residue (named in the card's hand-off): on the hire day the hire's row starts and wins.
+		{"the hire day, the hire's row", "2026-07-06", plant},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -411,6 +413,11 @@ func TestResolver_ADayBeforeTheFirstUnitReadsTheEarliest(t *testing.T) {
 				t.Fatalf("UnitOn(%s) = %v, %v; want %v", tc.day, u.Location, ok, tc.want)
 			}
 		})
+	}
+	// Two rows written in the same instant: the smaller id.
+	tie := []Unit{{ID: Key{15: 9}, From: d("2026-07-06"), Location: sliema, CreatedAt: t0}, {ID: Key{15: 4}, From: d("2026-07-13"), Location: bakery, CreatedAt: t0}}
+	if u, _ := UnitOn(tie, d("2026-06-17")); u.Location != bakery {
+		t.Fatalf("the same created_at chose %v; want the smaller id's bakery", u.Location)
 	}
 	if _, ok := UnitOn(nil, d("2026-06-10")); ok {
 		t.Fatal("a person with no unit row resolved one")

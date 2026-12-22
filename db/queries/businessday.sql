@@ -30,12 +30,13 @@ WITH units AS (
     FROM employee_unit_assignments AS a
     WHERE a.tenant_id = @tenant_id
       AND a.employee_id = @employee_id
-      -- The EARLIEST row too, wherever it starts (businessday.UnitOn, the M17-28 review's B5): a day before the person's
-      -- first row resolves to it. When a row starts at or before @from_day the earliest is never above the bound below,
-      -- so it is read only when it can be chosen.
+      -- The FIRST-WRITTEN row too, wherever it starts (businessday.UnitOn, the M17-28 review's B5 and its re-review's
+      -- LOW): a day before every start resolves to it -- the smallest created_at, then the smallest id. When a row starts
+      -- at or before @from_day every day of the window resolves without it, and it is read only when it can be chosen.
       AND (a.effective_from <= @through_day::date
-           OR a.effective_from = (SELECT min(x.effective_from) FROM employee_unit_assignments AS x
-                                   WHERE x.tenant_id = @tenant_id AND x.employee_id = @employee_id))
+           OR a.id = (SELECT x.id FROM employee_unit_assignments AS x
+                      WHERE x.tenant_id = @tenant_id AND x.employee_id = @employee_id
+                      ORDER BY x.created_at, x.id LIMIT 1))
       AND a.effective_from >= coalesce((SELECT max(x.effective_from) FROM employee_unit_assignments AS x
                                          WHERE x.tenant_id = @tenant_id AND x.employee_id = @employee_id
                                            AND x.effective_from <= @from_day::date), '-infinity'::date)

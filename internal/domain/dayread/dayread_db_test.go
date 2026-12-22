@@ -680,3 +680,48 @@ func TestDayReadDB_AHireNextMondayReadsItsBranchThisWeek(t *testing.T) {
 		return nil
 	})
 }
+
+// TestDayReadDB_AMoveBeforeAFutureHireKeepsTheTrialDaysOnTheHire (the M17-28 re-review's security LOW): hired three
+// weeks out at branch A (written first); a move on this week writes branch B from next Monday -- before the hire date.
+// A day before every start reads the FIRST-WRITTEN row, so this week's taps still read A's 03:00 (not B's 04:00, which
+// the earliest-starting row would give) and the narrowed read agrees with the tap; next Monday reads B.
+func TestDayReadDB_AMoveBeforeAFutureHireKeepsTheTrialDaysOnTheHire(t *testing.T) {
+	w := drNewWorld(t)
+	a, b := w.venue(), w.venue()
+	p := w.person(a)
+	now := time.Now()
+	today := workweek.DateIn(now, w.zone)
+	next := workweek.WeekOf(today).Monday().AddDays(7)
+	hire := next.AddDays(14)
+	w.tier("tenant", uuid.Nil, "2000-01-01", "05:00")
+	w.tier("location", a, "2000-01-01", "03:00")
+	w.tier("location", b, "2000-01-01", "04:00")
+	w.unit(p, a, nil, hire.String(), true)
+	w.unit(p, b, nil, next.String(), false)
+	switchFrom := now.Add(-48 * time.Hour)
+
+	w.in(func(ctx context.Context, q *store.Queries) error {
+		got, err := Cutoff(ctx, q, w.tenant, p, "Europe/Malta", &switchFrom, now, now, Tap)
+		if err != nil {
+			return err
+		}
+		if got == nil || got.Cutoff != drHM(3, 0) {
+			t.Fatalf("a trial tap this week (hire %s, move %s) read %+v; want the hire's branch A, 03:00", hire, next, got)
+		}
+		f, err := Read(ctx, q, w.tenant, p, today, today)
+		if err != nil {
+			return err
+		}
+		if on, ok := f.On(today); !ok || on.Subject != businessday.Key(a) {
+			t.Fatalf("today's source %+v (%v); want branch A", on, ok)
+		}
+		g, err := Read(ctx, q, w.tenant, p, next, next)
+		if err != nil {
+			return err
+		}
+		if on, ok := g.On(next); !ok || on.Cutoff != drHM(4, 0) || on.Subject != businessday.Key(b) {
+			t.Fatalf("next Monday reads %+v (%v); want the move's branch B, 04:00", on, ok)
+		}
+		return nil
+	})
+}

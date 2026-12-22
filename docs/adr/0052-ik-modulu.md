@@ -1726,7 +1726,8 @@ yazıldı. Migration **00160** (`deploy/README.md` *"M17-28"*).
 7. **Adlandırılmış bedeller.** Taşıma haftası sapması (ADR 0053 §3.3); bir kademe satırının adlandırdığı şube ve departman silinemez
    (RESTRICT); istisna aynalanmaz; talebin bir yıllık penceresi; `TRUNCATE tenants CASCADE` kapanışı 63 (sınır 66). **İleri tarihli işe
    giriş** (incelemenin B5'i, güvenlik merceğinin ORTA 1'i, seçenek (b)): birimi olmayan bir gün, kişinin daha sonra başlayan bir birim
-   satırı varsa **en erken** satırı okur (`businessday.UnitOn`; M17-22'nin izin görünümündeki kuralın eşi) — gelecek Pazartesi işe giren
-   kişinin bu haftaki dokunuşu yine o birimin şubesini okur, bugünkü profil sonucu geri gelir, geçmiş kaymaz (o gün hiç birim
-   çözmüyordu). Kalan tek artık: **konumu olmayan departmanlı eski satır** (profilde `department_id` dolu, `location_id` NULL); 00127
+   satırı varsa **ilk yazılan** satırı okur (`businessday.UnitOn`: en küçük `created_at`, sonra en küçük id; yeniden incelemenin
+   güvenlik DÜŞÜK'ü — en erken *başlayan* satır değil: işe girişten önce başlayan, sonradan yazılmış bir taşıma satırı deneme günlerini
+   yeniden kovalardı) — gelecek Pazartesi işe giren kişinin bu haftaki dokunuşu yine o birimin şubesini okur, bugünkü profil sonucu geri
+   gelir, geçmiş kaymaz (o gün hiç birim çözmüyordu). Kalan tek artık: **konumu olmayan departmanlı eski satır** (profilde `department_id` dolu, `location_id` NULL); 00127
    ona birim yazmadı, çözücü departmanını okumaz (eskiden sütunların birleşimi okurdu). Ürün böyle satır artık üretmez.
