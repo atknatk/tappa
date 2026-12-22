@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // TestDecideDB_AVoidedAnchorTakesOnlyReject (M17-29 choice 5): the record a claim answers was voided -- its void
@@ -101,5 +103,63 @@ func TestDecideDB_AnApprovalTakesItsAnchorsDecisionKey(t *testing.T) {
 	}
 	if m, d := w.manualRows(), w.decisions(); m != 1 || d != 2 {
 		t.Errorf("%d records and %d decisions, want the approval's one record and two decisions", m, d)
+	}
+}
+
+// voidAnchor voids a record straight as the owner (TestDecideDB_AVoidedAnchorTakesOnlyReject's way).
+func (w *world) voidAnchor(id uuid.UUID) {
+	w.t.Helper()
+	w.exec(`INSERT INTO transaction_voids (tenant_id, transaction_id, reason, voided_by) VALUES ($1, $2, 'a test void', $3)`,
+		w.tenant, id, w.admin)
+}
+
+// TestOpenDB_AVoidedCheckInOpensNoCard (M17-52, Q109 (a); third eye): the claim's chain does not carry a voided record,
+// so a check-in left open for 18 h is listed (CONTROL) and, once voided, is listed no more -- the app's "Missing times"
+// asks the person about a record that no longer counts.
+func TestOpenDB_AVoidedCheckInOpensNoCard(t *testing.T) {
+	w := newWorld(t)
+	in := w.tapAt("in", w.at(1, 9, 0), w.home)
+	w.svc.now = func() time.Time { return w.at(2, 3, 1) }
+	cards, err := w.svc.Open(w.ctx, w.tenant, w.who)
+	if err != nil || len(cards) != 1 || cards[0].AnchorID != in {
+		t.Fatalf("PREMISE: before the void %+v, %v; want the check-in as one card", cards, err)
+	}
+	w.voidAnchor(in)
+	if cards, err := w.svc.Open(w.ctx, w.tenant, w.who); err != nil || len(cards) != 0 {
+		t.Errorf("after the void %+v, %v; want no card", cards, err)
+	}
+}
+
+// TestOfferDB_AVoidedCheckInOffersNoCard: the result screen's card on the tap that left yesterday's check-in open
+// (CONTROL) is not offered once that check-in is voided.
+func TestOfferDB_AVoidedCheckInOffersNoCard(t *testing.T) {
+	w := newWorld(t)
+	a := w.tapAt("in", w.at(0, 9, 12), w.home)
+	t1 := w.tapAt("in", w.at(1, 9, 0), w.home)
+	if card, err := w.svc.Offer(w.ctx, w.tenant, w.who, t1); err != nil || card == nil || card.AnchorID != a {
+		t.Fatalf("PREMISE: before the void %+v, %v; want a card on Monday's check-in", card, err)
+	}
+	w.voidAnchor(a)
+	if card, err := w.svc.Offer(w.ctx, w.tenant, w.who, t1); err != nil || card != nil {
+		t.Errorf("after the void %+v, %v; want no card", card, err)
+	}
+}
+
+// TestInspectDB_APendingClaimOnAVoidedAnchorNoLongerApplies pins the queue focus's change (M17-52; third eye NOT-2):
+// a claim sent before its anchor was voided reads StateResolved ("no longer applies") -- the chain no longer carries
+// the anchor -- while its approval is still refused by name (TestDecideDB_AVoidedAnchorTakesOnlyReject).
+func TestInspectDB_APendingClaimOnAVoidedAnchorNoLongerApplies(t *testing.T) {
+	w := newWorld(t)
+	in := w.tapAt("in", w.at(0, 9, 0), w.home)
+	c := w.mustSubmit(in, KindOut, w.at(0, 17, 0))
+	if got, err := w.svc.Inspect(w.ctx, w.tenant, c.ID, nil); err != nil || got.State != StatePending {
+		t.Fatalf("PREMISE: before the void %+v, %v; want pending", got, err)
+	}
+	w.voidAnchor(in)
+	if got, err := w.svc.Inspect(w.ctx, w.tenant, c.ID, nil); err != nil || got.State != StateResolved {
+		t.Errorf("after the void %+v, %v; want resolved", got, err)
+	}
+	if _, err := w.decide(c.ID, Approved, nil, false); !errors.Is(err, ErrAnchorVoided) {
+		t.Errorf("approving: %v, want ErrAnchorVoided", err)
 	}
 }
