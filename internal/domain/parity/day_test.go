@@ -89,7 +89,7 @@ func TestCompute_DropsTheBucketsOutsideTheRange(t *testing.T) {
 	if res.Days[0].TotalMinutes != 480 || res.Days[0].Raw != 2 {
 		t.Errorf("Monday %d min, Raw %d; want 480, 2 (the 03:00 out is the previous Sunday's)", res.Days[0].TotalMinutes, res.Days[0].Raw)
 	}
-	if got := show(res.Days[1].Pairs); !slices.Equal(got, []string{"22:00_-03:00 300"}) {
+	if got := show(res.Days[1].Pairs); !slices.Equal(got, []string{"22:00_-03:00_ 300"}) {
 		t.Errorf("Sunday %v, want the night shift 22:00-03:00 300", got)
 	}
 	if !res.HasPunchInRange || res.Unbucketed != 0 {
@@ -174,6 +174,43 @@ func TestCompute_TheCutoffMustAnswerPastTheRangesEnd(t *testing.T) {
 	}
 }
 
+// TestCompute_TheCutoffAnsweringFromMinus2ToThroughPlus4IsEnough is the contract's other half (third eye, note
+// 1): a cutoff that answers exactly Range.From − 2 .. Range.Through + 4 buckets every punch of the ±24 h read --
+// the read's calendar days are From − 1 .. Through + 1 and BusinessDayAt asks at most d − 1 .. d + 3 -- so
+// Unbucketed is 0. And when From − 1 does NOT answer, a punch on From before From's cutoff (its business day is
+// From − 1's) is unbucketed and COUNTED, conservatively: its calendar day is in Range, so the read says it is
+// incomplete rather than leave it out.
+func TestCompute_TheCutoffAnsweringFromMinus2ToThroughPlus4IsEnough(t *testing.T) {
+	week := workweek.Range{From: day("2026-06-08"), Through: day("2026-06-14")}
+	window := func(first, last workweek.Date) workweek.CutoffOf {
+		return func(d workweek.Date) (time.Duration, bool) {
+			if d.Before(first) || d.After(last) {
+				return 0, false
+			}
+			return 5 * time.Hour, true
+		}
+	}
+	punches := []Punch{
+		pn(1, "2026-06-07 01:00", in), // the read's first calendar day, From − 1
+		pn(2, "2026-06-08 09:00", in), pn(3, "2026-06-08 17:00", out),
+		pn(4, "2026-06-14 09:00", in), pn(5, "2026-06-14 17:00", out),
+		pn(6, "2026-06-15 23:00", in), // the read's last calendar day, Through + 1
+	}
+	res := compute(t, Input{Punches: punches, Range: week, Zone: malta, Cutoff: window(week.From.AddDays(-2), week.Through.AddDays(4))})
+	if got, want := dates(res), []string{"2026-06-08", "2026-06-14"}; !slices.Equal(got, want) || res.Unbucketed != 0 {
+		t.Errorf("From-2..Through+4: days %v, Unbucketed %d; want %v and 0", got, res.Unbucketed, want)
+	}
+
+	early := []Punch{pn(1, "2026-06-08 03:00", in), pn(2, "2026-06-08 09:00", in), pn(3, "2026-06-08 17:00", out)}
+	res = compute(t, Input{Punches: early, Range: week, Zone: malta, Cutoff: window(week.From, week.Through.AddDays(4))})
+	if res.Unbucketed != 1 {
+		t.Errorf("From-1 missing: Unbucketed %d; want 1 (the 03:00 punch, its calendar day in Range)", res.Unbucketed)
+	}
+	if got, want := dates(res), []string{"2026-06-08"}; !slices.Equal(got, want) {
+		t.Errorf("From-1 missing: days %v; want %v", got, want)
+	}
+}
+
 // TestCompute_CountsBeforeTheFilter: Raw is every class, before the filter; Pending is the Pending class
 // (HR-REF §4.3.2 step 2). Only Counted punches pair.
 func TestCompute_CountsBeforeTheFilter(t *testing.T) {
@@ -184,7 +221,7 @@ func TestCompute_CountsBeforeTheFilter(t *testing.T) {
 	if d.Raw != 5 || d.Pending != 1 {
 		t.Errorf("Raw %d, Pending %d; want 5, 1", d.Raw, d.Pending)
 	}
-	if want := []string{"08:00_-17:00 540"}; !slices.Equal(show(d.Pairs), want) {
+	if want := []string{"08:00_-17:00_ 540"}; !slices.Equal(show(d.Pairs), want) {
 		t.Errorf("pairs %v, want %v: only Counted punches pair", show(d.Pairs), want)
 	}
 }

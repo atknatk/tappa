@@ -75,7 +75,7 @@ func TestCompute_FilterDropsFromTheCountNotFromTheList(t *testing.T) {
 	if d.Raw != 3 {
 		t.Errorf("Raw = %d, want 3: the filter must not take the punch off the list", d.Raw)
 	}
-	if want := []string{"10:13_-16:10 356"}; !slices.Equal(show(d.Pairs), want) {
+	if want := []string{"10:13_-16:10_ 356"}; !slices.Equal(show(d.Pairs), want) {
 		t.Errorf("pairs %v, want %v", show(d.Pairs), want)
 	}
 }
@@ -90,7 +90,7 @@ func TestCompute_FilterRunsBeforeBucketing(t *testing.T) {
 	if got, want := dates(res), []string{"2026-06-10", "2026-06-11"}; !slices.Equal(got, want) {
 		t.Fatalf("days %v, want %v", got, want)
 	}
-	if got := show(res.Days[0].Pairs); !slices.Equal(got, []string{"20:00_-04:58 538"}) {
+	if got := show(res.Days[0].Pairs); !slices.Equal(got, []string{"20:00_-04:58_ 538"}) {
 		t.Errorf("06-10 pairs %v", got)
 	}
 	// 05:01 is 3 minutes after 04:58 and Out→In would be the exception -- so it is KEPT, by the exception.

@@ -3,6 +3,8 @@ package parity
 import (
 	"errors"
 	"testing"
+
+	"github.com/atknatk/tappa/internal/domain/workweek"
 )
 
 // TestParseDirection_IsClosed: only "in" and "out" are directions (HR-REF §4.3.4); a NULL read as "", a case
@@ -68,6 +70,12 @@ func TestCompute_RefusesBadInput(t *testing.T) {
 		{"no cutoff", func() Input { input := oneDay(); input.Cutoff = nil; return input }()},
 		{"punch without a class", oneDay(pn(2, "07:00"), classless)},
 		{"class out of range", func() Input { p := pn(1, "08:00"); p.Class = Listed + 1; return oneDay(p) }()},
+		{"zero range", func() Input { input := oneDay(pn(1, "08:00")); input.Range = workweek.Range{}; return input }()},
+		{"inverted range", func() Input {
+			input := oneDay(pn(1, "08:00"))
+			input.Range = workweek.Range{From: day("2026-06-10"), Through: day("2026-06-09")}
+			return input
+		}()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

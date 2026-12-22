@@ -14,7 +14,7 @@ import (
 //
 // WH-16 IS THE ORDER'S CASE: the expansion goes IN FRONT OF the parity pair, after the parity is built. An
 // engine that put the 0-minute pair after the parity pair fails the row's pair order; one that put the extra
-// punch into the sequence before pairing fails its 330 (the source measured 1141).
+// punch into the sequence before pairing fails its 330 (the source's wrong figure is 1141).
 func TestCompute_PairingCases(t *testing.T) {
 	tests := []struct {
 		name    string

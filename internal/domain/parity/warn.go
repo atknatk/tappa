@@ -59,7 +59,9 @@ func warnings(kept []Punch) []Warning {
 			role = Out
 		}
 		w := Warning{PunchID: p.ID, At: p.At, Role: role, Direction: p.Direction, Source: p.Source}
-		if p.Direction != NoDirection && p.Direction != role {
+		// A RECOGNISED DIRECTION ONLY (B1): In or Out. NoDirection and any value outside the two -- a Direction
+		// built by hand, not through ParseDirection -- raise no parity_mismatch, as RW-05's unknown word does not.
+		if (p.Direction == In || p.Direction == Out) && p.Direction != role {
 			w.Kind = ParityMismatch
 			out = append(out, w)
 		}

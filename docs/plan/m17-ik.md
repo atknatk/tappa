@@ -6874,6 +6874,10 @@ M17-28'in ilk commit'indedir; *Liste düzeltmesi* 7). DB yok, `ledger` yok.
 - İzin kredisi, Fixed/Overtime (M17-38, M17-39); talep kartının çapası (M17-33, Q64).
 - ND-01…05 (uygulanmaz, ADR 0052 §3) ve ±60 sn doğal anahtar.
 
+**Devir notu (M17-27 güvenlik denetimi B3, 2026-12-22).** Bir okuyucunun kişi satırı kümesi `Result.HasPunchInRange || Result.Unbucketed > 0`'dır: yalnız
+kovaya düşmeyen punch'ı olan kişi gün taşımaz ama satırı vardır ve toplamın eksik olduğunu söyler. M17-31 (görüntü), M17-32 (tek yol) ve
+M17-34 (Work Hours) bu kuralla okur; yalnız `HasPunchInRange`'e bakmak kişiyi sessizce düşürür (§4.6).
+
 ## M17-28 — İş günü geçmişi ve istisnası; tarihli kademe; dokunuş anı çözücüsü
 
 - **Bağımlılık:** M17-08 (`employee_unit_assignments`, `UnitsOn`), M17-09 (`workweek.Resolve`, `Date`), M17-49 (öz-kart kemeri
@@ -8438,6 +8442,8 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
   cevaplandığı bildirildi; bildirimin tarihi ve kullanıcının yeniden açtığı soru varsa onun yeni cevabı kapanış notuna yazılır.
 - **CLAUDE.md:** Q96 usulüyle önerilen bütün satırlar (§3, §5, §7) ayrı `docs(claude)` commit'leriyle yazılmış ya da açık olarak kayıtlı.
 - **Devir:** Faz E'nin devir notları yeniden okunur; yerini bulmayan madde kapanış notuna yazılır.
+- **Parity motorunun kapsamı** (M17-27 kartı %90+ ister; CI bugün ölçmez — üçüncü göz notu 2, 2026-12-22): `go test -cover
+  ./internal/domain/parity` CI'da bir kez ölçülür ve sonuç `state.md`'ye yazılır; yerelde koşulmaz.
 
 **Kapsam — parity yayını (ADR 0052 §6; *Yayın stratejisi*).** Sıra: gölge ölçüm → duyuru ve rehber notu → işletme başına açılış.
 1. **Gölge ölçüm, işletme başına, üretim sınırının içinde.** M17-02'nin 6. ölçümü (ertelendi, kullanıcı kararı 2026-12-10) burada koşar,

@@ -32,6 +32,7 @@ func TestCompute_ReviewWarningCases(t *testing.T) {
 		{"RW-04 legacy rows on an odd day", []Punch{pn(1, "08:00", dir("")), pn(2, "12:00", dir("")), pn(3, "13:00", dir(""))}, nil},
 		{"RW-05 (a) null direction", []Punch{pn(1, "08:00", dir(""), auto), pn(2, "17:00", out, auto)}, nil},
 		{"RW-05 (b) unknown direction", []Punch{pn(1, "08:00", dir("break"), auto), pn(2, "17:00", out, auto)}, nil},
+		{"RW-05 (c) direction value outside In and Out", []Punch{pn(1, "08:00", func(p *Punch) { p.Direction = Direction(3) }, auto), pn(2, "17:00", out, auto)}, nil},
 		{"RW-06 (a) employee-chosen direction that agrees", []Punch{pn(1, "08:00", in, employee), pn(2, "17:00", out, auto)},
 			[]string{"P1 employee_direction role:in dir:in src:employee"}},
 		{"RW-06 (b) employee source without a direction", []Punch{pn(1, "08:00", in, auto), pn(2, "17:00", dir(""), employee)},

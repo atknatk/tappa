@@ -81,10 +81,15 @@ type Result struct {
 	Unbucketed int
 	// HasPunchInRange reports whether any punch's business day is in Range (HR-REF §4.3.2 step 7: no ghost
 	// row for a visitor).
+	//
+	// A READER'S ROW SET IS `HasPunchInRange || Unbucketed > 0` (B3): a person whose only punches did not bucket
+	// has no day here but still has a row, and the row says the total is incomplete -- reading HasPunchInRange
+	// alone would drop them silently (§4.6). M17-31, M17-32 and M17-34 read it so.
 	HasPunchInRange bool
 }
 
-// ErrBadInput is a misuse of Compute: no zone, no cutoff, or a punch without a class.
+// ErrBadInput is a misuse of Compute: no zone, no cutoff, an empty range (zero or inverted), or a punch without
+// a class.
 var ErrBadInput = errors.New("parity: bad input")
 
 // bucket is one business day while it is being built.
@@ -108,10 +113,15 @@ type bucket struct {
 //  4. the kept punches are grouped by business day and paired by parity, with the cross-area expansion;
 //  5. the buckets outside Range are dropped.
 //
-// It returns ErrBadInput (wrapped) when Zone or Cutoff is nil or a punch has no class.
+// It returns ErrBadInput (wrapped) when Zone or Cutoff is nil, Range holds no day or a punch has no class.
 func Compute(in Input) (Result, error) {
 	if in.Zone == nil || in.Cutoff == nil {
 		return Result{}, fmt.Errorf("%w: zone and cutoff are required", ErrBadInput)
+	}
+	// B4: a zero or inverted range is a caller's mistake, not "no day" -- an empty answer would read as a quiet
+	// week (§4.6).
+	if in.Range.Days() == 0 {
+		return Result{}, fmt.Errorf("%w: the range holds no day", ErrBadInput)
 	}
 	for _, p := range in.Punches {
 		if !p.Class.valid() {
