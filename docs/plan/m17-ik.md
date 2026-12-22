@@ -8253,8 +8253,9 @@ vardiyaları, gün başlangıcını ve iptali tek diyalogda; manuel kayıt diyal
     sınırı ve NUL'suz UTF-8 M17-29'un), aynı anda tek satır onay kipinde. Yetki ve kemerler M17-29'un: eş mekân satırında düğme yok
     (`ActPunchVoid` reddi, FD-19), bağlı yöneticinin kendi satırında ret cümlesi, kilitli haftada düğme kapalı. Gerekçe loglanmaz.
     **Düğmenin görünürlüğü iptal kapısının tek fonksiyonundan okunur** (devir notu, 2026-12-22: M17-29 bu soruyu **henüz dışa açmadı** —
-    `void` paketinde yalnız yazma yolu var; soruyu bu kart `void` paketinde dışa açar, kapının sırasını yeniden yazmadan; `review.MayDecide`
-    emsali, M17-30 seçim 7): matris, holding, iptal edilemez sınıf, öz-iptal, kilit ve bekleyen `flag`'in karar kuralı (M17-29 seçim 12)
+    `void` paketinde yalnız yazma yolu var; soruyu bu kart `void` paketinde dışa açar, kapının sırasını yeniden yazmadan; `review.Check` emsali —
+    kartın eski `review.MayDecide`'i yoktur, handler'daki karşılığı `mayDecideManual`'dır (`internal/handler/review.go:532`),
+    M17-30 seçim 7): matris, holding, iptal edilemez sınıf, öz-iptal, kilit ve bekleyen `flag`'in karar kuralı (M17-29 seçim 12)
     dahil. Çizilen her düğme yazılabilir, çizilmeyen her iptal yazmada da reddedilir — ölü düğme yok (tablo testi iki cevabı karşılaştırır).
 12. **Önerilen giriş** (PAGES §B.8.8, §D.12): çıkışı olan girişsiz her görüntü satırı için planlı vardiyalardan aday — etiket satırları
     hariç, çıkıştan **önce** başlayan en geç başlangıç, eşitlikte çıkıştan önce/aynı anda biten, sonra çıkışa en yakın biten; her vardiya en
@@ -8265,10 +8266,25 @@ vardiyaları, gün başlangıcını ve iptali tek diyalogda; manuel kayıt diyal
     birlikte değiştirilir.
 14. **Kabuk.** M17-17'nin diyalog betiği (`web/static/js/shifts.js:1-13`'ün ilkeleri: native `<dialog>` + `showModal`, Esc doğal, metin
     yalnız sunucudan, `script-src 'self'`) genişletilir ya da aynı ilkelerle `workhours.js` yazılır; sayfa betikliyse `renderScripted`
-    (`internal/handler/shifts.go:282`). Telefonda alt sayfa (`dvh`), footer düğmeleri eşit genişlik, hedefler ≥ 44 px.
+    (`internal/handler/adminlogin.go:2262`, `AdminAuth`'un metodu; `shifts.go:283` yalnız çağrısıdır). Telefonda alt sayfa (`dvh`), footer düğmeleri eşit genişlik, hedefler ≥ 44 px.
 15. **Kilit cümlesi.** Kendi cümlesi: merkez *"This week is locked for payroll — view only. Unlock it on Work Hours to make changes."*,
     şube *"This week is locked for payroll — view only."*. `shiftEditLocked` (`internal/handler/shiftedit.go:87`) planın kilidini söyler
     ve burada **kullanılmaz** (iki kilit ayrı; HR-REF §2.2).
+
+**Domain parçaları (2026-12-22, `m17-35-work`, `m17-32-work` üstünde; UI M17-34'ün grid'i gelince):**
+- **İptalin sorusu** `void.Voidable(ctx, actor, ids) ([]Row, error)`: yazmanın kendi `run`'ı, aynı sıra ve aynı karar
+  anahtarları, INSERT'ten önce durur; hiçbir şey yazmaz, ret izi bırakmaz, log yazmaz, işlem geri alınır. `ClassVoided` =
+  *"iptal geçer"*. Hatalar `VoidMany`'ninkidir (anahtar kapalı `ErrNotAvailable`; görünüm dışı ya da bilinmeyen tek id bütün
+  soruyu düşürür → modal yalnız kendi listelediği satırları sorar). Tablo testi `TestVoidDB_TheQuestionIsTheWritesAnswer` iki
+  cevabı karşılaştırır. **Hafta kilidi:** 32'nin `void`'unda kilit adımı yok; M17-31'in `void.go`'su onu öz-kayıt
+  kontrolünden sonra, aynı döngüye ekler — 31 ile birleşince adım `Voidable`'a kendiliğinden girer (ikinci kopya yok); birleşme
+  `run`'ın imzasında (`single bool` → `mode runMode`) çakışır, çözümü 31'in kilit adımını `mode`'lu `run`'a taşımaktır.
+- **Kilit** `QuickLeave(ctx, actor, employeeID, day, locked bool)`: kilit bayrağı **çağıranındır** (grid satırından; bu paket
+  kilit okumaz). `Locked` her yeni işaretlemeyi `ReasonWeekLocked` ile kapatır (etkin kod hariç; işaretlenemeyen gün değişmez);
+  `ConfirmOpen()` planlı kayıtta ve kilitsiz haftada; `RemoveOpen()` kilitsiz haftada ya da planlı kayıtta.
+- **Gerekçe okuyucusu** `leave.RejectedLeave(ctx, actor, employeeID, range) ([]Rejected, error)` (`view.go`; sorgu
+  `ListPersonRejectedLeave`, canlılık istisnası `leaveRecordReaders`'ta adlı): görünüm dışı kayıt yok; gerekçe yalnız doğuşun ya
+  da `submitted` adımının yazarına ve merkeze/sahibe (`reasonShown`).
 
 **Kapsam.** Modal okuyucusu (domain): kişi × iş günü penceresi (iki uç), görüntü eşleştirmesi, punch başına uyarılar, planlı dilimler, Q70
 biti, birim ya da elsewhere kapsamı, kilit bayrağı; önerilen giriş fonksiyonu; reddedilen kaydın gerekçe okuyucusu (leave paketi);
