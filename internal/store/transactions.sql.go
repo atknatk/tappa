@@ -71,6 +71,8 @@ WHERE t.tenant_id = $1
             -- and the checkout that ends it, only from the records it shows. Named cost: a person who checked in here
             -- and out at another branch stays on this branch's floor until the entry is StaleOpenIn old.
             AND ($3::boolean OR x.location_id = ANY($4::uuid[]))
+            -- M17-52 (Q109 (a)): a voided check-in is nobody's last; the one before it is asked about.
+            AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = x.id)
           ORDER BY x.employee_id, x.occurred_at DESC, x.id DESC
       ) e
       WHERE e.tenant_id = $1
@@ -83,6 +85,8 @@ WHERE t.tenant_id = $1
                   AND NOT o.practice
                   AND o.occurred_at > e.occurred_at
                   AND ($3::boolean OR o.location_id = ANY($4::uuid[]))
+                  -- M17-52: a voided checkout closes nothing.
+                  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = o.id)
             )
         AND NOT EXISTS (
                 SELECT 1
@@ -93,6 +97,8 @@ WHERE t.tenant_id = $1
                   AND p.practice
                   AND p.occurred_at > e.occurred_at
                   AND ($3::boolean OR p.location_id = ANY($4::uuid[]))
+                  -- M17-52: a voided checkout closes nothing.
+                  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = p.id)
             )
   )
   AND ($3::boolean OR (t.location_id = ANY($4::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($4::uuid[]))))
@@ -550,6 +556,7 @@ WHERE t.tenant_id = $1
         AND l.type = 'in'
         AND NOT l.practice
         AND l.occurred_at <= $3
+        AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = l.id)
       ORDER BY l.occurred_at DESC, l.id DESC
       LIMIT 1
   )
@@ -562,6 +569,7 @@ WHERE t.tenant_id = $1
         AND NOT o.practice
         AND (o.occurred_at, o.id) > (t.occurred_at, t.id)
         AND o.occurred_at <= $3
+        AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = o.id)
   )
   AND NOT EXISTS (
       SELECT 1
@@ -572,6 +580,7 @@ WHERE t.tenant_id = $1
         AND p.practice
         AND (p.occurred_at, p.id) > (t.occurred_at, t.id)
         AND p.occurred_at <= $3
+        AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = p.id)
   )
 `
 
@@ -724,6 +733,17 @@ type GetLastOpenTransactionParams struct {
 // them. Whether this entry is still in the tap's business day is the engine's question
 // (M15-03), and ADR 0032 §A.6 says why this query does not need the classification
 // while the cutoff stays fixed.
+//
+// A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a), user decision 2026-12-22). M17-29's
+// anti-join, the hours readers' own text, on the three record sets: the latest `in` (l) skips a
+// voided entry, so the entry before it is the one asked about; the two "closed by a later `out`"
+// probes (o, p) skip a voided `out`, so a voided checkout closes nothing. With no void the three
+// NOT EXISTS hold for every row and the answer is today's (TestGetLastOpenTransaction_
+// NoVoidLeavesTheAnswerAsItWas). The read is the same statement -- no new round, no row lock
+// (transaction_voids is read plainly; the tap's lock inventory is unchanged) -- and a failure is
+// this query's failure, on the path it already had. The probe is transaction_voids' UNIQUE
+// (tenant_id, transaction_id). The engine (tap.PredictDirection, tap.Decide) is unchanged: only
+// its input is.
 func (q *Queries) GetLastOpenTransaction(ctx context.Context, arg GetLastOpenTransactionParams) (Transaction, error) {
 	row := q.db.QueryRow(ctx, getLastOpenTransaction, arg.TenantID, arg.EmployeeID, arg.At)
 	var i Transaction

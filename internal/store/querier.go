@@ -3034,6 +3034,17 @@ type Querier interface {
 	// them. Whether this entry is still in the tap's business day is the engine's question
 	// (M15-03), and ADR 0032 §A.6 says why this query does not need the classification
 	// while the cutoff stays fixed.
+	//
+	// A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a), user decision 2026-12-22). M17-29's
+	// anti-join, the hours readers' own text, on the three record sets: the latest `in` (l) skips a
+	// voided entry, so the entry before it is the one asked about; the two "closed by a later `out`"
+	// probes (o, p) skip a voided `out`, so a voided checkout closes nothing. With no void the three
+	// NOT EXISTS hold for every row and the answer is today's (TestGetLastOpenTransaction_
+	// NoVoidLeavesTheAnswerAsItWas). The read is the same statement -- no new round, no row lock
+	// (transaction_voids is read plainly; the tap's lock inventory is unchanged) -- and a failure is
+	// this query's failure, on the path it already had. The probe is transaction_voids' UNIQUE
+	// (tenant_id, transaction_id). The engine (tap.PredictDirection, tap.Decide) is unchanged: only
+	// its input is.
 	GetLastOpenTransaction(ctx context.Context, arg GetLastOpenTransactionParams) (Transaction, error)
 	// Debounce basis (CLAUDE.md section 5, row 5): the person's single most recent
 	// tap. Debounce is PER-PERSON, not per-tag, so a queue of different people can
@@ -6046,6 +6057,12 @@ type Querier interface {
 	// created_at is selected because the classification's W reads it (the database's write instant --
 	// TestTransactions_NoStatementWritesCreatedAt). Nothing read here is evidence: direction, two
 	// instants, the frozen business day and the channel.
+	//
+	// A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a)): both halves carry M17-29's anti-join, so a voided
+	// `in` is no anchor and offers no card, and a voided `out` closes nothing -- the set the parity path reads
+	// (ListCountablePunches) and the anomaly chain's (M17-32). A void is written only while the business's key
+	// is on (FD-1), so this matters after a roll-back; with no void the chain is today's. The anchor's own read
+	// (GetPunchClaimAnchor) keeps a voided anchor, so the decision still refuses it by name (ErrAnchorVoided).
 	//
 	// BOUNDED BY TIME AND BY @row_limit: the caller asks for a window of hours (internal/domain/claim:
 	// the anchor's day and 18 hours on either side) and REFUSES when the limit is reached, rather than

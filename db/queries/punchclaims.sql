@@ -87,6 +87,12 @@ SELECT a.id,
 -- TestTransactions_NoStatementWritesCreatedAt). Nothing read here is evidence: direction, two
 -- instants, the frozen business day and the channel.
 --
+-- A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a)): both halves carry M17-29's anti-join, so a voided
+-- `in` is no anchor and offers no card, and a voided `out` closes nothing -- the set the parity path reads
+-- (ListCountablePunches) and the anomaly chain's (M17-32). A void is written only while the business's key
+-- is on (FD-1), so this matters after a roll-back; with no void the chain is today's. The anchor's own read
+-- (GetPunchClaimAnchor) keeps a voided anchor, so the decision still refuses it by name (ErrAnchorVoided).
+--
 -- BOUNDED BY TIME AND BY @row_limit: the caller asks for a window of hours (internal/domain/claim:
 -- the anchor's day and 18 hours on either side) and REFUSES when the limit is reached, rather than
 -- judging a truncated chain.
@@ -100,6 +106,7 @@ SELECT p.id, p.type, p.occurred_at, p.created_at, p.business_day_start, p.channe
             AND b.type IS NOT NULL
             AND NOT b.practice
             AND b.occurred_at < @from_at
+            AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = b.id)
             -- THE VIEW'S CHAIN (M17-04 audit round 5): a branch's claim focus takes the anchor's neighbours from the
             -- records the view shows (the person is the view's already; a peer venue's row has no local venue).
             AND (sqlc.arg('scope_all')::boolean OR b.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
@@ -115,6 +122,7 @@ SELECT p.id, p.type, p.occurred_at, p.created_at, p.business_day_start, p.channe
             AND NOT r.practice
             AND r.occurred_at >= @from_at
             AND r.occurred_at <= @to_at
+            AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = @tenant_id AND v.transaction_id = r.id)
             AND (sqlc.arg('scope_all')::boolean OR r.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
           ORDER BY r.occurred_at, r.id
           LIMIT @row_limit)
