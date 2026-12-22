@@ -319,7 +319,10 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 		if canAdd(s.VenueID) {
 			at := s.At.In(zone).Format("15:04")
 			suggest[s.Row] = "Suggested check-in: " + at + ", from the planned shift."
-			if writable && slices.ContainsFunc(venues, func(v shifts.GridUnit) bool { return v.LocationID == s.VenueID }) {
+			// Accept only where the dialog's own rebuild of the shown clock is the suggestion's instant (B1): a slice that
+			// starts before the day start reads as a clock the rebuild puts on the NEXT calendar day.
+			if writable && slices.ContainsFunc(venues, func(v shifts.GridUnit) bool { return v.LocationID == s.VenueID }) &&
+				a.workDayAcceptable(ctx, ask, s, at) {
 				accept[s.Row] = &components.WorkDayAccept{Action: workDayManualHref, Time: at, Venue: s.VenueID.String()}
 			}
 		}

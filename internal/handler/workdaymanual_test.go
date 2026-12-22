@@ -612,6 +612,14 @@ func TestWorkDayManual_AcceptIsTheDialogsWrite(t *testing.T) {
 		t.Errorf("the Accept's entry %+v", e)
 	}
 
+	// A forged Accept -- a clock that is not the suggestion's -- is refused before the write (B1).
+	forged := wdManualForm("in", "12:00", gridVenue)
+	forged.Set("from", "suggestion")
+	res = w.hx(http.MethodPost, workDayManualHref, forged, nil)
+	if res.Code != http.StatusConflict || res.Header().Get("HX-Trigger") != "" || !alertSays(res.Body.String(), workDayManualStale) || w.manual.recorded() != 1 {
+		t.Errorf("a forged Accept: %d, trigger %q, %d record(s)", res.Code, res.Header().Get("HX-Trigger"), w.manual.recorded())
+	}
+
 	// A suggestion at a venue outside the scope is not offered an Accept.
 	d.Suggestions[0].VenueID = gridOther
 	branch := newWDWorld(t, "manager", branchScope(gridVenue), false, d)

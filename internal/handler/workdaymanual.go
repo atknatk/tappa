@@ -84,6 +84,7 @@ const (
 	workDayManualChanged    = "Who may approve this record changed while saving. Nothing was saved; try again."
 	workDayManualFailed     = "The record could not be saved. Nothing was written; try again."
 	workDayManualNoVenues   = "The venues could not be read, so no record can be entered now. Try again."
+	workDayManualStale      = "That suggestion is no longer the day's. Nothing was saved."
 	workDayManualCannot     = "A manual record can't be entered here: your login is not one of this business's."
 	workDayManualSaved      = "Saved."
 	workDayManualSavedHeld  = "Saved for review."
@@ -447,6 +448,14 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	at, err := a.workHours.manual.WorkDayInstant(r.Context(), id.TenantID(), ask.q.EmployeeID, ask.q.Day, f.clock)
+	if err == nil && f.accept && !workDaySuggested(d, f, at) {
+		// THE ACCEPT IS THE SERVER'S SUGGESTION, NOT THE FORM'S (B1): the re-read day must hold a suggestion at this
+		// venue whose own instant is the rebuilt one. A forged clock, a suggestion gone or one whose clock the rebuild
+		// moves to another calendar day writes nothing and trails nothing.
+		a.log.Info("panel manual dialog refused", "class", "suggestion_gone", "status", http.StatusConflict)
+		refuse(http.StatusConflict, workDayManualStale)
+		return
+	}
 	var rec manual.Recorded
 	if err == nil {
 		rec, err = a.workHours.manual.Record(r.Context(), manual.Entry{
@@ -487,6 +496,27 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("HX-Trigger", workDayChanged)
 	a.workDayAnswer(w, r, http.StatusOK, ask, d, &components.DayCutoffOutcome{Tone: components.ToneOK, Heading: "Done", Text: text}, "", true)
+}
+
+// workDayAcceptable reports whether the suggestion's shown clock, rebuilt as the dialog's write rebuilds it
+// (WorkDayInstant), is the suggestion's own instant. A failed rebuild draws no Accept.
+func (a *AdminAuth) workDayAcceptable(ctx context.Context, ask workDayAsk, s workhours.DaySuggestion, clock string) bool {
+	at, err := a.workHours.manual.WorkDayInstant(ctx, ask.q.TenantID, ask.q.EmployeeID, ask.q.Day, clock)
+	return err == nil && at.Equal(s.At)
+}
+
+// workDaySuggested reports whether the posted Accept is one of the re-read day's suggestions: a check-in at its venue
+// whose instant is the rebuilt one (at).
+func workDaySuggested(d workhours.Day, f workDayManualForm, at time.Time) bool {
+	if f.dir != manual.In {
+		return false
+	}
+	for _, s := range d.Suggestions {
+		if s.VenueID == f.venue && s.At.Equal(at) {
+			return true
+		}
+	}
+	return false
 }
 
 // workDayOffers reports whether venue is one of the dialog's venues.

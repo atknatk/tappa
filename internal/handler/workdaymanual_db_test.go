@@ -638,3 +638,50 @@ func TestWorkDayManualDB_AcceptTheNightShift(t *testing.T) {
 		})
 	}
 }
+
+// TestWorkDayManualDB_AcceptNeverMovesTheSuggestion (B1, measured): with the 05:00 start, a 04:00-12:00 slice and an
+// 11:00 check-out, the suggestion is the day's own 04:00 -- before the day start, so the dialog's rebuild of "04:00"
+// is the NEXT calendar day's 04:00. No Accept is drawn (the info row stays), and a crafted Accept posting that clock
+// writes no record, no trail row and no event: the next calendar day's 04:00 is never written. CONTROL (the night
+// shift test): a drawn Accept's rebuilt instant is the suggestion's.
+func TestWorkDayManualDB_AcceptNeverMovesTheSuggestion(t *testing.T) {
+	w, _ := newWDMWorld(t, false)
+	day := w.lastWeek.Monday().AddDays(2)
+	p := w.person(uuid.Nil)
+	w.plan(p, day, "04:00", "12:00")
+	w.punch(p, uuid.Nil, w.at(day, 11, 0), "out", "ok")
+	owner := w.asOwner()
+	modal := owner.hx(http.MethodGet, workDayHref+"?"+w.query(p, day).Encode(), nil, nil).Body.String()
+	if !strings.Contains(modal, "Suggested check-in: 04:00, from the planned shift.") {
+		t.Fatal("PREMISE: the day suggests its 04:00")
+	}
+	if strings.Contains(modal, "data-work-day-accept") {
+		t.Error("an Accept was drawn whose clock the rebuild moves to the next calendar day")
+	}
+	trail := func() int {
+		t.Helper()
+		var n int
+		if err := w.owner.QueryRow(w.ctx, `SELECT count(*) FROM audit_log WHERE tenant_id = $1`, w.tenant).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := trail()
+	f := w.form(p, day, "in", "04:00", w.a)
+	f.Set("from", "suggestion")
+	res := owner.hx(http.MethodPost, workDayManualHref, f, nil)
+	if res.Code != http.StatusConflict || res.Header().Get("HX-Trigger") != "" || !alertSays(res.Body.String(), workDayManualStale) {
+		t.Errorf("the crafted Accept: %d, trigger %q", res.Code, res.Header().Get("HX-Trigger"))
+	}
+	var next int
+	if err := w.owner.QueryRow(w.ctx, `SELECT count(*) FROM transactions WHERE tenant_id = $1 AND employee_id = $2 AND occurred_at = $3`,
+		w.tenant, p, w.at(day.AddDays(1), 4, 0)).Scan(&next); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(w.manualRows(p)); n != 0 || next != 0 {
+		t.Errorf("the crafted Accept wrote %d manual record(s), %d at the next day's 04:00", n, next)
+	}
+	if after := trail(); after != before {
+		t.Errorf("the crafted Accept wrote %d audit_log row(s)", after-before)
+	}
+}
