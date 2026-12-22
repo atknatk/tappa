@@ -418,6 +418,16 @@ func TestCI_RunsVetAndTestWithTheSandboxTag(t *testing.T) {
 	}
 	var steps []jobStep
 	names, blocks := ciJobBlocks(string(b))
+	// Every job on the standard hosted runner: no paid larger runner, and a job without runs-on is an invalid
+	// workflow that runs nothing (the split's first push, run 50968774633, lacked it on gates).
+	for _, job := range names {
+		if n := countTrimmed(codeLinesOf(blocks[job]), "runs-on: ubuntu-latest"); n != 1 {
+			t.Errorf("the %s job carries `runs-on: ubuntu-latest` %d time(s), want once", job, n)
+		}
+	}
+	if !slices.Equal(names, []string{"check", "gates", "android"}) {
+		t.Errorf("ci.yml's jobs are %v, want check, gates, android", names)
+	}
 	for _, job := range names {
 		for _, l := range codeLinesOf(blocks[job]) {
 			tl := strings.TrimSpace(l)

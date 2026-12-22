@@ -379,6 +379,7 @@ jobs:
     # 2:00 + ~8:00 + 20:00 + ~3:00 = ~33:00 at worst for `make check-sandbox`, under 40.
     # A hang in restore-check ends at its own 10 minutes, well inside the same limit.
     # cmd/tappa TestCITimeouts_TheJobOutlastsEveryGoAlarm reads this sum and the Makefile's values together.
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       # The same values as `check`'s, for the same reasons (see there): -race needs cgo, UTC, the two
