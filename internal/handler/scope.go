@@ -159,6 +159,7 @@ func routeScopes() map[string]scopeClass {
 		billingCloseHref, billingFreezeHref,
 		accountHref, accountStaffShiftHref, accountStaffHoursHref,
 		businessDayHref, businessDayApplyHref,
+		businessDayHistoryHref, businessDayExceptionHref, businessDayExceptionWithdrawHref, // M17-28: ActBusinessDayWrite
 		apiKeysHref, apiKeyRevokeHref, apiKeyRevokeAllHref, appDisconnectHref,
 		oauthAuthorizeHref,
 		managersInviteHref, managersCancelHref,
