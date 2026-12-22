@@ -2263,8 +2263,13 @@ report WARN R5 "Tablo yaratimi R5'in gorus alani disinda — elle denetle" "${un
 # trigger'i asamadigini kanitlamak icin (ADR 0002). Uretim kodundaki migrate-URL
 # kullanimi hala yakalanir. NOT: bu muafiyet R5'in yalniz bu (migrate-URL) taramasi
 # icindir; migration-besligi (db/migrations) ve SET-LOCAL kontrolu etkilenmez.
+#
+# test/fixtures/businessday.go MUAFIYETI (DAR — tek dosya, M17-28, 2026-12-22): fikstur tarihli is gunu
+# satirlarini SAHIP olarak yazar (00145'in `source`'u tappa_app'e kapali; R5d aktor isaretini test/ altinda
+# da yasaklar). Dosya urun ikilisine girmez: cmd/tappa'nin TestBinary_LinksNoFixtures'i cmd/... kapanisinda
+# paketin olmadigini olcer — bir ikili onu import ederse kirmizi.
 report FAIL R5 "Uygulama migration rolu ile baglaniyor — RLS etkisiz kalir" \
-  "$(scan_in SRC_CODE -e 'DATABASE_MIGRATE_URL' --glob '!cmd/migrate/*' --glob '!internal/config/*' --glob '!**/*_test.go' || true)"
+  "$(scan_in SRC_CODE -e 'DATABASE_MIGRATE_URL' --glob '!cmd/migrate/*' --glob '!internal/config/*' --glob '!**/*_test.go' --glob '!test/fixtures/businessday.go' || true)"
 
 # BOS DEGER MUAF -- DAR (M11 API-2, 00048): `SET app.tenant_id = ''` bir baglantiya TENANT
 # BIRAKMAZ -- birakabilecegi tek sey "baglam yok"tur, yani RLS'li her tablo bos okunur
