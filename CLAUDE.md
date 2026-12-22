@@ -71,9 +71,12 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       dizin süzgeç ve sayaçları; kişisel alanların tek handler dosyası `employeecardpersonal.go`.
                       Bekleyen blok yokken inceleme sayfası bayt bayt aynıdır: blok `pages.spikeHead` (Go bileşeni) içinde yalnız
                       `LeavePending.Shown` iken, kendi ayırıcı boşluğuyla çizilir.
-                      Envanterdeki her yazma seçeneksiz panelde sunulur (`mountWriting`'e koşulsuz bağlanır), böylece askı yürüyüşüne
-                      girer; yalnız bir dağıtım seçeneğiyle bağlanan yazma `routewalk_test.go`'nun `optionOnlyWrites`'ında gerekçesiyle
-                      adlanır — bugün canlı QR'ın iki yazması (M17-26).
+                      Panelin rota envanterindeki (`panelRouteScopes`) her yazma seçeneksiz panelde sunulur — `mountWriting`'in iki
+                      grubundan birinde (askının durdurduğu ana grup ya da askıdan muaf adlı kardeş grup), dağıtım seçeneğine bağlı
+                      olmadan; kimlik yüzeylerinin `mountGated`'i seçenek sayılmaz, panelin kipidir ve yürüyüş bayrağın iki hâlini de
+                      koşar —, böylece askı yürüyüşüne girer; yalnız bir dağıtım seçeneğiyle bağlanan yazma `routewalk_test.go`'nun
+                      `optionOnlyWrites`'ında gerekçesiyle adlanır — bugün canlı QR'ın iki yazması (M17-26). `/v1`, OAuth token
+                      uçları, operatör, dokunuş ve aktivasyon yazmaları bu envanterde değildir.
 internal/handler/operator/  platform operatörü yüzeyi (/operator, ayrı host); müşteri
                       paneli bu paketi import etmez. DB'si db.OperatorDB (ADR 0020/0021).
                       Askı ekranı (OP-15C, ADR 0025 §5) genel bakışta.
@@ -786,9 +789,10 @@ başlayan bir test durumu olmalı.
   taşır); izin ret gerekçesi ve kişinin izin tipi (ADR 0052 M17-20 — hata mesajı ve `audit_log` `detail`'i dahil; audit
   `detail`'i yalnız kayıt ve kişi kimliğini, geçişi, kökeni ve gerekiyorsa `self_decided` / `self_reviewed_own_entry` damgasını
   taşır, log yalnız kimliği ve kapalı hata sınıfını; `PgError.Detail` okunmaz ve loglanmaz — CHECK'in DETAIL'i satırı, tipi ve
-  gerekçeyi taşır; yıllık hak satırının izi yalnız hakkın ve kişinin kimliğini ve gerekiyorsa `self_decided`'ı (gün sayısı yok),
-  İK ayarlarının izi yalnız alan adlarını, tarihi, yılı ve eklenen sayıyı taşır — üç yazarın kapalı listesi §3
-  `internal/domain/leave/`'dedir, M17-26); operatör tarafında okuma bileti,
+  gerekçeyi taşır; yıllık hak satırının audit `detail`'i yalnız hakkın ve kişinin kimliğini ve gerekiyorsa `self_decided`'ı taşır
+  (gün sayısı yok), İK ayarlarınınki yalnız alan adlarını (değer değil), tatilin tarihini, tohumlamanın yılını ve eklenen sayıyı —
+  `hr.leave_type_changed` satırının hedefi düzenlenen tipin kodudur: işletmenin kataloğu, kimsenin izni değil; üç yazarın kapalı
+  listesi §3 `internal/domain/leave/`'dedir, M17-26); operatör tarafında okuma bileti,
   TOTP kodu ve sırrı, enrollment token'ı (ADR 0020/0021 — hata mesajı ve audit
   `detail`'i dahil); dış API tarafında API anahtarı ve hash'i, `Authorization` başlığı,
   webhook imza anahtarı (`tt_whsec_` önekli), webhook URL'si (host'u ve yolu dahil) ve
