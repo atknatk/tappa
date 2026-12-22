@@ -404,9 +404,10 @@ BEGIN
            OR pg_catalog.has_any_column_privilege('tappa_app', v_table, 'REFERENCES')
            OR pg_catalog.has_column_privilege('tappa_app', v_table, 'id', 'INSERT')
            OR pg_catalog.has_column_privilege('tappa_app', v_table, 'created_at', 'INSERT')
-           -- CASE, not AND: the exceptions table has no source column, and only CASE promises the order.
-           OR CASE WHEN v_table = 'public.employee_day_cutoff_exceptions' THEN false
-                   ELSE pg_catalog.has_column_privilege('tappa_app', v_table, 'source', 'INSERT') END
+           -- CASE, not AND: the exceptions table has no source column, and only CASE promises the order. In
+           -- parentheses: PL/pgSQL ends an IF condition at its first top-level THEN, the CASE's own included.
+           OR (CASE WHEN v_table = 'public.employee_day_cutoff_exceptions' THEN false
+                    ELSE pg_catalog.has_column_privilege('tappa_app', v_table, 'source', 'INSERT') END)
            OR EXISTS (SELECT 1 FROM (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) AS v(verb)
                        WHERE pg_catalog.has_any_column_privilege('public', v_table, v.verb))
            OR EXISTS (SELECT 1 FROM (VALUES ('DELETE'), ('TRUNCATE'), ('TRIGGER')) AS v(verb)
