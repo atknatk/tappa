@@ -7428,6 +7428,12 @@ domain yarısı onlardan bağımsız teslim edildi:
   *Accept* yalnız önerinin kendi anını yazar — gün başlangıcından önce başlayan planlı dilimde *Accept* çizilmez, sahte POST 409
   ile satır ve audit yazmaz (`TestWorkDayManualDB_AcceptNeverMovesTheSuggestion`); diyalog kaydının kapsamı iş gününün haftasından
   okunur (`TestWorkDayManualDB_TheScopeReadsTheWorkDaysWeek`); her modal yazması gridin footer'ını da tazeler (seçim 10).
+  Son kapı sonrası: öneri yalnız iş gününün penceresindeki dilimden doğar — başlangıcı H(D)'den önce ya da H(D+1)'de/sonra olan
+  dilim önerilmez, yani kabul edilemeyen öneri hiç gösterilmez (`workhours.SuggestCheckIns`'in `length`'i;
+  `TestSuggestCheckIns_OnlyTheWorkDaysWindow`, `TestSuggestions_StayInsideTheWorkDaysWindow`); `workDayAcceptable` derin savunma
+  olarak kalır. Kabul 11: `tappa-brand` → `TestBrand_NoOffPaletteColourInAnySource`,
+  `TestPanelScreens_TouchTargetClassesReserve44px`; odak sırası diyalog değişimi testinin odak kancalarıyla
+  (`TestWorkDayManual_TheDialogReplacesTheModalAndComesBack`).
 
 **Kabul kriterleri.**
 
