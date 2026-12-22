@@ -4603,7 +4603,7 @@ vardiya günlüğü.
 > 5. **Demo seed'i bir kez koş** (isteğe bağlı): `make seed-shifts`; kopyanın süresi çıktının son satırındadır.
 > 6. Faz A'nın kişisel veri kapısı (M16-61, Q13) ve binary geri alma ön koşulu (00136) aynen geçerlidir.
 >
-> **CLAUDE.md önerisi (kullanıcı onayı bekler; yazılmadı).** §2'nin komut listesine, `make restore-check` satırından sonra:
+> **CLAUDE.md önerisi (kullanıcı onaylı; `docs(claude): list make seed-shifts` ile `make migrate seed` satırından sonra yazıldı).** §2'nin komut listesine:
 > *"`make seed-shifts   # KF St Julians'ın sonraki üç haftalık planı (yalnız dev, make seed'den sonra; planın kendi yazmalarıyla, sahip olarak)`"*.
 
 # Faz C — İzin (kart listesi; ayrıntı faz başında)

@@ -37,6 +37,7 @@ Yeni bağımlılık eklemeden önce sor. `stdlib > küçük kütüphane > framew
 ```bash
 make up            # postgres ayağa kalkar
 make migrate seed  # şema + KF/KM demo verisi
+make seed-shifts   # KF St Julians'ın sonraki üç haftalık planı (yalnız dev, make seed'den sonra; planın kendi yazmalarıyla, sahip olarak)
 make dev           # gen + css + çalıştır → localhost:8080
 make gen           # templ + sqlc üretimi   ← .templ veya .sql değişince ZORUNLU
 make test          # go test -race ./...
