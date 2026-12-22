@@ -28,9 +28,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/dayread"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -348,4 +350,42 @@ func HeldWrite(ctx context.Context, data TenantTx, holder WeekHolder, tenantID u
 		}
 	}
 	return ErrUnitChanged
+}
+
+// WeeksOf is a writer's unit-week read: the set HeldWrite holds before the write.
+type WeeksOf = func(ctx context.Context, q *store.Queries) ([]UnitWeek, error)
+
+// InScope narrows a writer's unit-weeks to those the acting membership may write in (M17-31 security LOW 1): a
+// branch manager's unit-weeks outside their branches are dropped, so a target out of scope takes NO unit key. Without
+// it Hold waited on (or was refused by) a head-office lock of a unit the manager cannot see, and the 503/409 told them
+// the person exists and that a lock was in progress; now the writer reaches its own scope step and answers its 404
+// ("no such record"), and 00161's belt still guards any row the write reaches. Head office keeps the whole set. A
+// membership that cannot be read takes no key either: the writer's own read of it answers (503), unchanged.
+//
+// Dropping a unit-week never drops one an allowed write needs declared: every scoped writer's target names the
+// person's unit in the record's week (permission.Target: EVERY location in a branch manager's scope -- PunchTargetAt
+// for review, void and a manual record, deciderInScope for a claim, leave's inView over each week's home unit), so a
+// unit-week out of scope is a target the writer refuses at its own scope step, and writes no row of it. A batch keeps
+// its in-scope unit-weeks declared. A claim's approval is head office's alone (00134), and keeps them all.
+func InScope(tenantID, actorID uuid.UUID, weeksOf WeeksOf) WeeksOf {
+	return func(ctx context.Context, q *store.Queries) ([]UnitWeek, error) {
+		ws, err := weeksOf(ctx, q)
+		if err != nil || len(ws) == 0 {
+			return ws, err
+		}
+		a, err := adminauth.ReadActorOn(ctx, q, tenantID, actorID)
+		if err != nil {
+			return nil, nil
+		}
+		if permission.HeadOffice(a) {
+			return ws, nil
+		}
+		var out []UnitWeek
+		for _, w := range ws {
+			if a.Scope.Contains(w.Unit.LocationID) {
+				out = append(out, w)
+			}
+		}
+		return out, nil
+	}
 }

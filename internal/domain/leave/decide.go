@@ -178,7 +178,7 @@ func (s *Service) Decide(ctx context.Context, actor Actor, cmd DecideCmd) (Decid
 		return Decided{}, err
 	}
 	var out Decided
-	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	err = tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, tenant.InScope(tenantID, actorID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		var all []tenant.UnitWeek
 		for _, id := range cmd.IDs {
 			ws, err := recordWeeks(ctx, q, tenantID, id, false)
@@ -188,7 +188,7 @@ func (s *Service) Decide(ctx context.Context, actor Actor, cmd DecideCmd) (Decid
 			all = append(all, ws...)
 		}
 		return tenant.NormalUnitWeeks(all), nil
-	}, func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
+	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		out = Decided{}
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("leave: mark the actor: %w", err)

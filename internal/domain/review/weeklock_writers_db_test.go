@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -209,5 +210,75 @@ func TestWeekLockDB_AnotherBranchsRecordInALockedWeekIsNotReviewable(t *testing.
 	}
 	if err := w.decide(record, head, Rejected, true); !errors.Is(err, tenant.ErrWeekLocked) {
 		t.Errorf("CONTROL: head office's decision of the same record: %v, want ErrWeekLocked", err)
+	}
+}
+
+// TestWeekLockDB_AnOutOfScopeRecordTakesNoKeyWhileALockIsInProgress (M17-31 security LOW 1, tenant.InScope): while
+// head office's lock is in progress -- a locker's connection holds the venue unit's key EXCLUSIVE -- a branch manager
+// of another venue decides a flagged record of the locked venue. The answer is ErrNotReviewable at once (the "gone"
+// answer, as for a record that does not exist), never ErrUnitBusy after Hold's 5 s bound and never ErrUnitChanged:
+// the write took no key of a unit it cannot see, so its answer tells nothing of the person or of the lock. CONTROL:
+// head office's decision of the same record under the same locker waits and is ErrUnitBusy.
+func TestWeekLockDB_AnOutOfScopeRecordTakesNoKeyWhileALockIsInProgress(t *testing.T) {
+	w := newRVWorld(t)
+	owner := w.admin("owner", "all", "active")
+	head := w.admin("manager", "all", "active")
+	var other uuid.UUID
+	if err := w.owner.QueryRow(w.ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'm17-31 other branch') RETURNING id`, w.tenant).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	branch := uuid.New()
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status, scope_mode) VALUES ($1, $2, 'M17-31', $3, $4, 'manager', 'active', 'locations')`,
+		branch, w.tenant, "rv-"+branch.String()[:12]+"@example.test", "$2a$12$"+strings.Repeat("h", 53))
+	if err := giveScopeAs(w.ctx, w.owner, w.tenant, branch, owner, other); err != nil {
+		t.Fatal(err)
+	}
+	person := w.person(uuid.Nil)
+	w.homeUnit(person, w.venue)
+	_, noon := w.lastWeek()
+	record := w.flaggedAt(person, w.venue, uuid.Nil, noon)
+
+	locker, err := pgx.Connect(w.ctx, os.Getenv("DATABASE_MIGRATE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := locker.Close(context.Background()); err != nil {
+			t.Logf("close the locker: %v", err)
+		}
+	}()
+	ltx, err := locker.Begin(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := ltx.Rollback(context.Background()); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			t.Logf("release the locker: %v", err)
+		}
+	}()
+	key := "hr-unit:" + w.tenant.String() + ":" + tenant.Unit{LocationID: w.venue}.UnitText()
+	if _, err := ltx.Exec(w.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
+		t.Fatalf("PREMISE: the locker's exclusive key: %v", err)
+	}
+
+	for _, o := range []Outcome{Approved, Rejected} {
+		began := time.Now()
+		err := w.decide(record, branch, o, false)
+		took := time.Since(began)
+		if !errors.Is(err, ErrNotReviewable) || errors.Is(err, tenant.ErrUnitBusy) || errors.Is(err, tenant.ErrUnitChanged) {
+			t.Errorf("another branch's record during the lock, %s: %v, want ErrNotReviewable", o, err)
+		}
+		if took > 2*time.Second {
+			t.Errorf("another branch's record during the lock, %s: answered after %s -- it waited on the unit key", o, took)
+		}
+		if unknown := w.decide(uuid.New(), branch, o, false); err != nil && unknown != nil && err.Error() != unknown.Error() {
+			t.Errorf("%s: the out-of-scope answer %q differs from the unknown record's %q", o, err, unknown)
+		}
+	}
+	if d := w.decisions(record); d != 0 {
+		t.Errorf("%d decisions after the refusals, want 0", d)
+	}
+	if err := w.decide(record, head, Rejected, false); !errors.Is(err, tenant.ErrUnitBusy) {
+		t.Errorf("CONTROL: head office's decision under the locker: %v, want ErrUnitBusy", err)
 	}
 }

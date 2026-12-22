@@ -131,6 +131,12 @@ func (f *fakeBusinessDays) counts() (reviews, sets, moves int) {
 // dayBrowser is the panel with a session of the given role and the business-day service.
 func dayBrowser(t *testing.T, role string, days *fakeBusinessDays, staff *fakeStaff, trail *fakeTrail) *browser {
 	t.Helper()
+	return dayBrowserLogging(t, role, days, staff, trail, slog.New(slog.DiscardHandler))
+}
+
+// dayBrowserLogging is dayBrowser with the panel's logger given, for a test that reads what was logged.
+func dayBrowserLogging(t *testing.T, role string, days *fakeBusinessDays, staff *fakeStaff, trail *fakeTrail, log *slog.Logger) *browser {
+	t.Helper()
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
 		return adminauth.Resolved{
 			SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
@@ -144,7 +150,7 @@ func dayBrowser(t *testing.T, role string, days *fakeBusinessDays, staff *fakeSt
 	h, err := NewAdminAuth(admins, trail, newFakeLedger(), newFakeLedger(), &fakeReviewer{},
 		staff, &fakeInviter{}, &fakeVenues{}, &fakePlaques{}, &fakeRecorder{}, newFakeRules(),
 		newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(), newFakeBrandWriter(),
-		nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler), opts...)
+		nil, &fakeNotices{}, adminTestConfig(), log, opts...)
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
 	}
