@@ -6848,7 +6848,8 @@ kararıdır (CLAUDE.md §10).
       `origin/main` 00117'de, çakışma yok). M16 Faz H **00118–00121**'i ayırmış ve uygulamamıştır
       (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. M17 önce
       `main`'e girerse üretim 00144'te olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
-      karar verilir: Faz H önce ya da Faz H'nin dosyaları 00160+'ya yeniden numaralanır. Commit anında numara alacak M16-61 ve
+      karar verilir: Faz H önce ya da Faz H'nin dosyaları M17'nin son dosyasından sonraya yeniden numaralanır (bugün 00163+; ölçüm
+      M17-37 bölümünde). Commit anında numara alacak M16-61 ve
       koşullu M16-56 da aynı ölçümü yapar.
 - [ ] **Birleşik dalda CI yeşil.** M17-06 birleştikten sonra `ci` koşusu `make check` ve `make audit` ile yeşil olmalı. M17-11
       kartının *"Kapanış"* bloğundaki yer tutucular o koşunun çıktısıyla doldurulur.
@@ -7090,7 +7091,67 @@ Faz B ona bir madde eklemez.
 (`m16-55-business-deletion` 00121'e kadar, diğer Faz H dalları 00120'ye kadar). M17'nin her dalı 00144'te biter; hiçbir dal
 00144'ü aşmaz ve çakışan numara yoktur. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
 biner (00122 > 00121). **M17 önce girerse** Faz H'nin 00118–00121'i M17'nin son dosyasından sonraya yeniden numaralanır (bugün
-00160'ten başlar; sonraki migration'lar eklendikçe kayar). Numara birleştirme anında yeniden ölçülür.
+00163'ten başlar — M17-37 bölümünün ölçümü; sonraki migration'lar eklendikçe kayar). Numara birleştirme anında yeniden ölçülür.
+
+## M17-37 — Faz D: parity anahtarı, açılış ve geri dönüş (00147, 00160–00162)
+
+> Yazıldı 2026-12-22 (M17-37 hazırlığı). Anahtarın biçimi `config.ParseParityTenants`'tan, geri dönüşün davranışı
+> `worklock.Service`'ten okundu; ölçüm sorgusu bu bölümde yazıldığı gibi bir DB testinde koşuldu
+> (`TestRollbackDB_TheUnlockComesBeforeTheList`, `internal/domain/review`). Üretimde ölçülmedi.
+
+**Anahtar.** `TAPPA_PARITY_TENANTS`: boş ya da yalnız boşluk → hiçbir işletme. Değilse virgülle ayrılmış işletme id'leri; her giriş
+kırpılır ve küçük harf kanonik bir UUID'dir (36 karakter, tireler yerinde). Boş giriş, nil UUID, başka bir yazım (süslü parantez,
+`urn:uuid:`, büyük harf, tiresiz) ve tekrar **açılışı durdurur**; hata girişi sırasıyla adlandırır, değeri yazmaz. Değer repoya
+girmez (`TestParityKey_TheValueIsNotInTheRepository`). Bugün hiçbir manifestte yoktur: üretimde liste boştur. Manifest bağlantısı (bir
+k8s Secret'tan ya da GitHub `production` ortamından deployment env'ine) ve ilk değer tek, kullanıcı onaylı bir değişikliktir; bu bölüm
+bağlantıyı yazmaz.
+
+**Açılış (işletme başına, kullanıcı kararı).**
+- [ ] M17-37 kartının yayın kapısı listesindeki satırlar (`docs/plan/m17-ik.md`, *"Yayın kapısı kontrol listesi"*) kapalı okundu.
+- [ ] Gölge ölçümün sayıları okundu; duyuru ve iki dilli rehber notu onaylı ve **en az bir bordro dönemi önce** yayında.
+- [ ] İşletmenin id'si listeye eklendi. Bu bir config değişikliğidir, yani bir deploy; `main`'e birleştirme kullanıcının kararıdır
+      (CLAUDE.md §10).
+- [ ] Rollout'tan sonra o işletmenin panelinde Work Hours sekmesi görünür; listede olmayan bir işletmede Work Hours rotaları 404'tür.
+
+**Geri dönüş — zorunlu sıra (ADR 0053 §2.6).** Listeden çıkan işletme zincir okumasına döner. Ama anahtar kapanınca kilit
+**açılamaz** (`Unlock` `ErrNotAvailable`, Work Hours 404), yazarların kilit adımı ve DB kemerleri ise kilitli haftayı reddetmeyi
+sürdürür: o haftaların bekleyen `flag`'ine karar, talep, izin ve manuel giriş bir daha yazılamaz. Bu yüzden sıra şudur:
+- [ ] Anahtar **hâlâ açıkken** merkez işletmenin bütün kilitli haftalarını açar (sıradan `unlock` olayları; `audit_log`'da
+      `week.unlocked`).
+- [ ] Ölçüm sorgusu **0** okur. Salt okumadır; `tappa_owner` RLS'i atladığı için işletme açık `tenant_id` süzgeciyle adlandırılır.
+      İşletmenin id'si koşu anında `-v` ile verilir, repoya ve bu dosyaya yazılmaz:
+      `psql -X -v ON_ERROR_STOP=1 -v tenant_id=<işletmenin id'si> -U tappa_owner -d tappa -At` ve şu ifade —
+
+```sql
+SELECT count(*) AS locked_unit_weeks
+  FROM (SELECT DISTINCT ON (l.location_id, l.department_id, l.week_start) l.action
+          FROM work_week_locks l
+         WHERE l.tenant_id = :'tenant_id'
+         ORDER BY l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC) AS newest
+ WHERE newest.action = 'lock';
+```
+
+      Birim-haftanın durumu en yeni olayıdır (00161: `created_at DESC, id DESC`; açma hiçbir şey silmez). Sayı, en yeni olayı
+      `lock` olan birim-haftalardır.
+- [ ] Ancak ondan sonra env listesi değişir (deploy).
+
+**Kurtarma** (sıra atlandıysa): işletme listeye yeniden eklenir → haftalar açılır → sorgu 0 okur → işletme yeniden çıkarılır. Test
+bu sırayı da koşar.
+
+**Kalan bedel (adlandırılmış).** Kilit ve görüntü tabloları kalır ama zincir okuyucusu onları okumaz. Geri dönen işletmenin geçmiş
+haftaları zincirle okunur ve eski görüntülerden ayrışabilir. Work Hours sayfası anahtarla birlikte kaybolur. İptal edilmiş punch'lar
+iki yolda da sayılmaz (M17-32 seçim 4).
+
+**Migration numaraları (ölçüldü 2026-12-22, bütün uzak dallar).** `origin/main` 00117'de. Faz D 00147'yi (M17-29) ve 00160–00162'yi
+(M17-28, M17-31) kullanır; 00148–00159 boştur. M17'nin son dosyası 00162'dir; hiçbir uzak dal 00162'yi aşmaz. M16 Faz H 00118–00121'i
+taşır (`m16-55-business-deletion` 00121'e kadar; `m16-51-staff-password`, `m16-52-password-signin`, `m16-store` 00120'ye kadar) ve
+M17'nin hiçbir dosyası o aralıkta değildir. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
+biner; **M17 önce girerse** Faz H'nin dosyaları **00163**'ten başlayarak yeniden numaralanır. Aynı numarayla iki farklı dosya yalnız
+eski `activation-peer-plaque` dalında var (00100); M17 ve Faz H dallarında çakışma yok. Numara birleştirme anında yeniden ölçülür.
+
+**`main` kapıları (Faz D).** Faz A–C'nin kapıları aynen geçerlidir (kişisel veri kapısı, `scoped-access.sql`'in yeni tablo sonrası
+koşusu — 00147 `transaction_voids` bilinçli olarak istisnasızdır, binary geri alma ön koşulu, Faz H sırası, M17-02 ölçümü, ops rol
+üyelikleri). Hiçbir işletmenin anahtarı Q64'ün üretim teyidi, gölge ölçüm ve M17-28 birleşmeden açılmaz.
 
 ## Yedek ve geri yükleme
 
