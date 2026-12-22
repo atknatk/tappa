@@ -69,7 +69,7 @@ func rbRunbookBlock(t *testing.T, id string) string {
 	}
 	block := doc[from : at+end+len("ROLLBACK;")]
 	if n := strings.Count(block, ":'tenant_id'"); n != 2 {
-		t.Fatalf("PREMISE: the block names the business %d times, want twice (the guards' setting and the count)", n)
+		t.Fatalf("PREMISE: the block names the business %d times, want twice (the id guard and the count)", n)
 	}
 	return strings.ReplaceAll(block, ":'tenant_id'", "'"+id+"'")
 }
@@ -95,9 +95,9 @@ func runBlock(t *testing.T, dsn, block string) (code, msg string) {
 }
 
 // TestRollbackDB_TheCountRefusesToReadAFalseZero (third eye MEDIUM-1): the count is the one go-ahead for changing
-// the list, so it must not read 0 where a lock may remain -- a role that RLS still filters, a malformed id and an id
-// no business has each stop the block before the count; none of the errors repeats the id. CONTROL: the owner role
-// with the business's own id runs it.
+// the list, so it must not read 0 where a lock may remain -- a role that RLS still filters, a malformed id, an
+// upper-case id and an id no business has each stop the block before the count; none of the errors repeats the id.
+// CONTROL: the owner role with the business's own id runs it.
 func TestRollbackDB_TheCountRefusesToReadAFalseZero(t *testing.T) {
 	w := newRVWorld(t)
 	app, owner := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
@@ -107,14 +107,18 @@ func TestRollbackDB_TheCountRefusesToReadAFalseZero(t *testing.T) {
 	}{
 		{"CONTROL: the owner role, the business's id", owner, w.tenant.String(), ""},
 		{"a role under RLS", app, w.tenant.String(), "42501"},
-		{"a malformed id", owner, "Not-A-Business-Id", "22023"},
-		{"an upper-case id", owner, strings.ToUpper(w.tenant.String()), "22023"},
-		{"an id no business has", owner, unknown, "P0002"},
+		{"a malformed id", owner, "Not-A-Business-Id", "22P02"},
+		{"an upper-case id", owner, strings.ToUpper(w.tenant.String()), "22P02"},
+		{"an id no business has", owner, unknown, "22P02"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			code, msg := runBlock(t, c.dsn, rbRunbookBlock(t, c.id))
 			if code != c.want {
 				t.Fatalf("SQLSTATE %q (%s), want %q", code, msg, c.want)
+			}
+			// The id guard's error is its own sentence, not a cast of the id (22P02 is also what casting a bad id gives).
+			if c.want == "22P02" && !strings.Contains(msg, "0 businesses have the id this run names") {
+				t.Errorf("the error is %q, want the id guard's sentence", msg)
 			}
 			if c.want != "" && strings.Contains(strings.ToLower(msg), strings.ToLower(c.id)) {
 				t.Errorf("the error repeats the id: %s", msg)

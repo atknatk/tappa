@@ -7127,8 +7127,6 @@ sürdürür: o haftaların bekleyen `flag`'ine karar, talep, izin ve manuel giri
 
   ```sql
   BEGIN READ ONLY;
-  -- The business this run names, for the guards (psql expands no variable inside a DO body).
-  SELECT set_config('runbook.tenant_id', :'tenant_id', true) IS NOT NULL AS named;
   DO $$
   BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
@@ -7136,16 +7134,14 @@ sürdürür: o haftaların bekleyen `flag`'ine karar, talep, izin ve manuel giri
           RAISE EXCEPTION 'M17-37 rollback count: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the count would read a false 0. Run it as tappa_owner.'
               USING ERRCODE = 'insufficient_privilege';
       END IF;
-      IF current_setting('runbook.tenant_id') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-          RAISE EXCEPTION 'M17-37 rollback count: tenant_id is not a lower-case business id. The value is not repeated here.'
-              USING ERRCODE = 'invalid_parameter_value';
-      END IF;
-      IF NOT EXISTS (SELECT 1 FROM public.tenants WHERE id = current_setting('runbook.tenant_id')::uuid) THEN
-          RAISE EXCEPTION 'M17-37 rollback count: no business has the id this run names; the count would read a false 0. Check the id.'
-              USING ERRCODE = 'no_data_found';
-      END IF;
   END
   $$;
+  -- The id must be one business's, compared as text (never cast, so a bad value is not echoed back). With no match the
+  -- sentence's cast to int is the error that stops the block (it names the row count, never the id).
+  SELECT CASE WHEN count(*) = 1 THEN 'the business is found'
+              ELSE (count(*) || ' businesses have the id this run names; the count would read a false 0. Check the id.')::int::text
+         END AS business
+    FROM public.tenants WHERE id::text = :'tenant_id';
   SELECT count(*) AS locked_unit_weeks
     FROM (SELECT DISTINCT ON (l.location_id, l.department_id, l.week_start) l.action
             FROM work_week_locks l
@@ -7157,7 +7153,8 @@ sürdürür: o haftaların bekleyen `flag`'ine karar, talep, izin ve manuel giri
 
   Önce iki kemer: rol superuser ya da BYPASSRLS değilse (FORCE RLS altında sayı yanlış bir **0** okurdu — M17-28 ve 00082
   runbook'larının kuralı) ve verilen id biçimsizse ya da hiçbir işletmenin değilse (geçerli ama yanlış bir UUID de **0**
-  okurdu) blok hata verir, sayı basılmaz (`ON_ERROR_STOP`); hata id'yi tekrarlamaz. Geçen koşu `BEGIN`, `t`, `DO`, sayı, `ROLLBACK`
+  okurdu) blok hata verir, sayı basılmaz (`ON_ERROR_STOP`); hata id'yi tekrarlamaz. Geçen koşu `BEGIN`, `DO`, *"the business is
+  found"*, sayı, `ROLLBACK`
   basar (psql ile 55441'deki geçici veritabanında okundu, 2026-12-22; `TestRollbackDB_TheCountRefusesToReadAFalseZero` bloğun
   bütününü koşar). Birim-haftanın durumu en yeni olayıdır
   (00161: `created_at DESC, id DESC`; açma hiçbir şey silmez). Sayı, en yeni olayı `lock` olan birim-haftalardır; birim
