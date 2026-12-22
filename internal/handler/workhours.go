@@ -83,6 +83,9 @@ type WorkHoursDeps struct {
 	Export panelWorkHoursExport
 	// TooMany is the reader's refusal of a range past the read cap: no file is made (M17-36 choice 7).
 	TooMany error
+	// Person is the person card's work days reader (M17-36 choice 9); nil: the card draws no Work hours section and the
+	// person's two files answer 404.
+	Person panelWorkHoursPerson
 	// Invalid is the reader's refusal of a unit outside the query's view (or a read without a unit or a week). The
 	// handler has already allowed the unit, so the reader refusing it is answered as a unit that is not there -- the
 	// same 404 body. nil: no error is read that way.
@@ -95,6 +98,7 @@ type workHoursDeps struct {
 	units   panelWorkHoursUnits
 	lock    panelWeekLock
 	export  panelWorkHoursExport
+	person  panelWorkHoursPerson
 	on      func(uuid.UUID) bool
 	invalid error
 	tooMany error
@@ -105,6 +109,9 @@ type workHoursDeps struct {
 func WorkHours(d WorkHoursDeps) AdminAuthOption {
 	return func(a *AdminAuth) {
 		w := workHoursDeps{on: d.On, invalid: d.Invalid, tooMany: d.TooMany}
+		if !isNil(d.Person) {
+			w.person = d.Person
+		}
 		if !isNil(d.Export) {
 			w.export = d.Export
 		}

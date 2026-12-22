@@ -71,6 +71,9 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 			r.With(a.mintGate(armsRosterConfirmation)).Get(s.Href, a.employeesSection)
 			// M17-06: the person card (a scoped read), its edit page and the business's lists (head office).
 			r.Get(employeeCardHref, a.employeeCardPage)
+			// M17-36: the person's work hours as a spreadsheet and as a PDF (the card's gate, then the range).
+			r.Get(employeeCardWorkHoursXLSXHref, a.employeeCardWorkHoursXLSX)
+			r.Get(employeeCardWorkHoursPDFHref, a.employeeCardWorkHoursPDF)
 			r.Get(employeeCardEditHref, a.employeeCardEdit)
 			r.Get(employeeListsHref, a.employeeLists)
 		case pages.TabLocations:

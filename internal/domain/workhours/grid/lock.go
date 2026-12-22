@@ -28,14 +28,38 @@ const elsewhereName = "Elsewhere"
 // gridSnapshot is a locked week's figures, read in the grid's own transaction.
 type gridSnapshot struct {
 	locked bool
+	// rows are the snapshot's people as read (the late counter's input).
+	rows   []store.ListWeekLockPeopleRow
 	people map[uuid.UUID]store.ListWeekLockPeopleRow
 	days   map[uuid.UUID]map[workweek.Date]store.ListWeekLockDaysRow
 }
 
 // lockOf reads the unit-week's newest event into g.Lock and, when it is a lock, its snapshot.
 func lockOf(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead, g *workhours.Grid) (gridSnapshot, error) {
-	ev, err := q.ReadUnitWeekEvent(ctx, store.ReadUnitWeekEventParams{TenantID: gq.TenantID, LocationID: gq.Unit.LocationID,
-		DepartmentID: gq.Unit.DepartmentID, WeekStart: pgDate(gq.Week.Monday())})
+	snap, err := snapshotOf(ctx, q, gq.TenantID, gq.Unit, gq.Week, func(ev store.ReadUnitWeekEventRow) error {
+		g.Lock = workhours.Lock{Locked: true, At: ev.CreatedAt}
+		name, err := q.ReadWorkHoursLockActor(ctx, store.ReadWorkHoursLockActorParams{TenantID: gq.TenantID, ID: ev.ActorID})
+		switch {
+		case err == nil:
+			g.Lock.ActorName = name
+		case !errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("workhours: read the lock's actor: %w", err)
+		}
+		return nil
+	})
+	if err != nil || !snap.locked {
+		return snap, err
+	}
+	g.Lock.Late = workhours.Late(snap.rows, w.People)
+	return snap, nil
+}
+
+// snapshotOf is a unit-week's lock snapshot (ADR 0053 §2.2) -- the ONE reader of it: the grid's lockOf and the person
+// card's days (person.go) both read it here. onLock runs between the event and the snapshot rows, when the newest event
+// is a lock (the grid reads the actor's name there; nil reads nothing). Not locked: the zero snapshot.
+func snapshotOf(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week, onLock func(store.ReadUnitWeekEventRow) error) (gridSnapshot, error) {
+	ev, err := q.ReadUnitWeekEvent(ctx, store.ReadUnitWeekEventParams{TenantID: tenantID, LocationID: unit.LocationID,
+		DepartmentID: unit.DepartmentID, WeekStart: pgDate(week.Monday())})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return gridSnapshot{}, nil
 	}
@@ -45,24 +69,20 @@ func lockOf(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w wor
 	if ev.Action != actionLock {
 		return gridSnapshot{}, nil
 	}
-	g.Lock = workhours.Lock{Locked: true, At: ev.CreatedAt}
-	name, err := q.ReadWorkHoursLockActor(ctx, store.ReadWorkHoursLockActorParams{TenantID: gq.TenantID, ID: ev.ActorID})
-	switch {
-	case err == nil:
-		g.Lock.ActorName = name
-	case !errors.Is(err, pgx.ErrNoRows):
-		return gridSnapshot{}, fmt.Errorf("workhours: read the lock's actor: %w", err)
+	if onLock != nil {
+		if err := onLock(ev); err != nil {
+			return gridSnapshot{}, err
+		}
 	}
-	people, err := q.ListWeekLockPeople(ctx, store.ListWeekLockPeopleParams{TenantID: gq.TenantID, LockID: ev.ID})
+	people, err := q.ListWeekLockPeople(ctx, store.ListWeekLockPeopleParams{TenantID: tenantID, LockID: ev.ID})
 	if err != nil {
 		return gridSnapshot{}, fmt.Errorf("workhours: read the snapshot: %w", err)
 	}
-	days, err := q.ListWeekLockDays(ctx, store.ListWeekLockDaysParams{TenantID: gq.TenantID, LockID: ev.ID})
+	days, err := q.ListWeekLockDays(ctx, store.ListWeekLockDaysParams{TenantID: tenantID, LockID: ev.ID})
 	if err != nil {
 		return gridSnapshot{}, fmt.Errorf("workhours: read the snapshot's days: %w", err)
 	}
-	g.Lock.Late = workhours.Late(people, w.People)
-	snap := gridSnapshot{locked: true, people: make(map[uuid.UUID]store.ListWeekLockPeopleRow, len(people)),
+	snap := gridSnapshot{locked: true, rows: people, people: make(map[uuid.UUID]store.ListWeekLockPeopleRow, len(people)),
 		days: map[uuid.UUID]map[workweek.Date]store.ListWeekLockDaysRow{}}
 	for _, p := range people {
 		snap.people[p.EmployeeID] = p
