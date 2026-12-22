@@ -4813,7 +4813,9 @@ type Querier interface {
 	// throwaway test database (not the seed: the seeded day could not be simulated there), its largest business: 24 000
 	// directed rows over ten days, the widened window returning 12 000, employee_ids NULL, scope all, row_limit 20 001;
 	// transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_occurred_idx with the type,
-	// practice, people and scope predicates as its Filter, the four left joins by their id_tenant keys, a Nested Loop
+	// practice, people and scope predicates as its Filter, the four left joins probed per row (e and l by their
+	// id_tenant keys, rv by transaction_reviews_tenant_idx on (tenant_id, transaction_id), d by departments_tenant_idx
+	// with the id as a Join Filter; re-read 2026-12-22, 138.8 ms), a Nested Loop
 	// Anti Join whose inner side is a Seq Scan on transaction_voids run once PER ROW (loops=12 000, 68 rows each), then
 	// a quicksort of the ORDER BY (about 2 MB); 131.5 / 118.7 ms, against ListWorkedShiftEvents' 21 ms for the same
 	// rows on the same day (that statement's index yields its order and its voids scan runs once). One observation: it
@@ -6728,8 +6730,9 @@ type Querier interface {
 	// ANALYZE, on M17-33's throwaway test database (not the seed: the seeded day could not be simulated there), its
 	// largest business: 24 000 directed rows over ten days, a week window returning 12 000, scope all, row_limit 20 001;
 	// transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_employee_directed_idx (it
-	// yields the ORDER BY, no Sort), the four left joins by their id_tenant keys, and a Nested Loop Anti Join whose inner
-	// side is a Seq Scan on transaction_voids run ONCE (loops=1); 21.3 / 21.0 ms. One observation on a small voids
+	// yields the ORDER BY, no Sort), the four left joins each reading the business's rows ONCE under a Materialize (a
+	// tenant-index scan, the id as a Join Filter per row), and a Nested Loop Anti Join whose inner side is a Seq Scan on
+	// transaction_voids, also once under a Materialize (loops=1); 21.3 / 21.0 ms (re-read 2026-12-22: 24.8 ms). One observation on a small voids
 	// table: with many voids the planner's inner side is expected to move to transaction_voids_one_per_record
 	// (tenant_id, transaction_id) -- not measured here.
 	ListWorkedShiftEvents(ctx context.Context, arg ListWorkedShiftEventsParams) ([]ListWorkedShiftEventsRow, error)

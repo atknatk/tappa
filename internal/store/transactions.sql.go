@@ -2544,8 +2544,9 @@ type ListWorkedShiftEventsRow struct {
 // ANALYZE, on M17-33's throwaway test database (not the seed: the seeded day could not be simulated there), its
 // largest business: 24 000 directed rows over ten days, a week window returning 12 000, scope all, row_limit 20 001;
 // transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_employee_directed_idx (it
-// yields the ORDER BY, no Sort), the four left joins by their id_tenant keys, and a Nested Loop Anti Join whose inner
-// side is a Seq Scan on transaction_voids run ONCE (loops=1); 21.3 / 21.0 ms. One observation on a small voids
+// yields the ORDER BY, no Sort), the four left joins each reading the business's rows ONCE under a Materialize (a
+// tenant-index scan, the id as a Join Filter per row), and a Nested Loop Anti Join whose inner side is a Seq Scan on
+// transaction_voids, also once under a Materialize (loops=1); 21.3 / 21.0 ms (re-read 2026-12-22: 24.8 ms). One observation on a small voids
 // table: with many voids the planner's inner side is expected to move to transaction_voids_one_per_record
 // (tenant_id, transaction_id) -- not measured here.
 func (q *Queries) ListWorkedShiftEvents(ctx context.Context, arg ListWorkedShiftEventsParams) ([]ListWorkedShiftEventsRow, error) {
