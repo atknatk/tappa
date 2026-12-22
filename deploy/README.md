@@ -6965,6 +6965,8 @@ ayrışma sorgusu koşulur (salt okuma; **0 satır** beklenir). Dört düzeyi de
 özne yalnız sütunu çözücünün o özne için okuduğundan farklıysa sayılır — işletmede 05:00'tan farklı, şube/departman/kişide NULL değil:
 
 ```sql
+-- psql'de ilk satır: reddedilen rol denetiminden sonra psql sürmez; sürseydi aşağıdaki SELECT RLS altında yanlış bir "(0 rows)" basardı
+\set ON_ERROR_STOP on
 -- rol denetimi (00082'nin biçimi): RLS altında sorgu hiçbir işletmeyi okumaz ve "0 satır" yanlış bir temizlik olurdu
 DO $$
 BEGIN
@@ -7014,6 +7016,7 @@ Satır dönerse **çare sahibin SQL'idir** (ekrandan *"aynı değeri yeniden kay
 değeriyle bir `backfill` satırı yazılır — sütun eski pod'un o pencerede yazdığı son karardır. Aynı oturumda, tek işlemde:
 
 ```sql
+\set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL lock_timeout = '1s';
 DO $$
