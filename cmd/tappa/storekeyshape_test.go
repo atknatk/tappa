@@ -1429,12 +1429,14 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 40 -> 41 on 2026-12-21 (M17-24): db/queries/hrsettings.sql, head office's HR settings screen over
 	// public_holidays, leave_types, hr_settings and the pending count's leave_records and leave_steps; none calls a
 	// definer.
-	if files != 41 {
-		t.Fatalf("read %d .sql file(s) under db/queries; FORTY-ONE were there when this was "+
-			"pinned (2026-12-21; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
+	// 41 -> 42 on 2026-12-22 (M17-29, migration 00147): db/queries/voids.sql, a record's void over
+	// transaction_voids, transactions, employees and admin_users; none calls a definer.
+	if files != 42 {
+		t.Fatalf("read %d .sql file(s) under db/queries; FORTY-TWO were there when this was "+
+			"pinned (2026-12-22; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
-			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql and hrsettings.sql)", files)
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql and voids.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1911,9 +1913,11 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// and its live reads (twelve methods, in storeSurface). No result carries bytes or a digest; none reads tags.
 	// 41 -> 42 (2026-12-21, M17-24): db/queries/hrsettings.sql adds hrsettings.sql.go -- head office's HR settings
 	// screen (eleven methods, in storeSurface). No result carries bytes or a digest; none reads tags.
-	if len(out) != 42 {
-		t.Fatalf("parsed %d file(s) under %s; FORTY-TWO were generated when this floor was last set "+
-			"(2026-12-21). If sqlc genuinely emits a different number now, change this number "+
+	// 42 -> 43 (2026-12-22, M17-29, migration 00147): db/queries/voids.sql adds voids.sql.go -- a record's void (five
+	// methods, in storeSurface). No result carries bytes or a digest; none reads tags.
+	if len(out) != 43 {
+		t.Fatalf("parsed %d file(s) under %s; FORTY-THREE were generated when this floor was last set "+
+			"(2026-12-22). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
 	return out, fset
