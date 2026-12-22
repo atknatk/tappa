@@ -9481,6 +9481,215 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   - (c) Shifts'teki gibi (M17-16, PAGES §A.10): şubede Fixed/Overtime yok.
   - Not: (a) seçilirse şube Work Hours'ta Fixed görür, Shifts'te görmez. Kaynak da böyle; adlandırılmış sapma değil, kaynağın ayrımı.
 
+## M17-40 — Overtime sayfası
+
+- **Bağımlılık:** M17-38 (okuyucu `grid.Service.Overtime`: kişi × hafta bakiyesi, ay neti, kredi dakikası, uygunluk ve nedenleri), M17-39 (Work Hours'a bağlantı, sütun
+  ipuçlarının dili), M17-04 (şube seçici, `permission.View`), M17-08 (ayın son gününün ev birimi), M17-09 (`Month.Weeks`, `ReadWindow`,
+  `InPayroll`).
+  - Taslak M17-38/M17-39'un üstüne yazıldı; T-cevabı gereken yerlerde dal açıktır. Yeni sorular **T17–T20**.
+- **Kırmızı çizgi:** §4.5 (görünüm sorgunun içinde, M17-04); K6 ve M17-20: izin tipi sayfaya çıkmaz (**T17**); §6 *float yok*. Sayfa
+  hiçbir şey yazmaz (GET; askı kapısının açık sınıfı).
+- **Araç:** `tappa-brand` (sayfa, hücre durumları, negatif rengi, dar ekran) · **Mercek: iki** + `tappa-security-auditor`
+- **Commit:** `feat(overtime): show a month's weekly balances and net per person`
+
+**Amaç.** Kaynağın aylık Overtime sayfasını (PAGES §C.1–§C.8; HR-REF §1.2.5, §4.4, §4.5.3) panelin bir sekmesi olarak kurmak. Sayfa
+yalnız sunucunun rakamlarını çizer: haftalık işaretli bakiye ve ayın neti M17-38'in **tek** okuyucusundan gelir. İstemcide ve şablonda
+hesap yoktur, footer toplamı dahil (sunucu toplar).
+
+Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
+
+**Kart seçimleri.**
+1. **Rota ve kapı.**
+   - Sekme bir **anahtar bölümüdür**, `PanelSections` satırı değildir. Gerekçe `web/templates/pages/adminview.go:475-479`'un yorumudur:
+     anahtarı kapalı işletmelerde 404 dönen bir satır, `PanelSections` üstünde koşan *"her satır 200 ve krom"* testlerini kırardı.
+     - `pages.TabOvertime`, `/admin/overtime` (ad önerisi), `pages.SwitchSections`'ta (`:481-490`) Work Hours'tan **sonra** durur.
+     - `switchSectionAfter`'da (`:493`) `TabOvertime: TabShifts`'tir. `navSections` (`:496-507`) anahtar bölümlerini dilim sırasıyla
+       Shifts'in arkasına dizer; Overtime böylece Work Hours'un ardından çizilir. `After = TabWorkHours` hiç çizilmezdi, çünkü Work
+       Hours bir `PanelSections` satırı değildir.
+     - Bölüm `WorkHoursOnly: true` taşır (`:326-329`, `admin.templ:802`'nin süzgeci). Aynı okuyucuya ve aynı anahtara bağlıdır; ayrı bir
+       `OvertimeOnly` bayrağı gerekmez.
+     - Rota `mountSections`'ta elle bağlanır (`internal/handler/dashboard.go:119`'un Work Hours emsali); href `mustSectionHref` ile
+       okunur.
+   - Kapsam envanterinde sınıf 2'dir (`scopeScoped`, `internal/handler/scope.go`). Matrisin eylemi `ActWorkHours`'tır; adı zaten
+     *"the Work Hours export and the Overtime page"* der (`internal/permission/permission.go:99`).
+   - İşletmenin parity anahtarı kapalıyken rota 404 döner. Emsal Work Hours sayfası ve dışa aktarımıdır (`workHoursOn`,
+     `internal/handler/workhours.go:166`). Gerekçe: fazla mesai yalnız parity'den okunur, zincir motorunun bir fazla mesai rakamı yoktur.
+     - Okuyucunun kendi `ErrNotAvailable`'ı (M17-38 seçim 2) ikinci kemerdir; handler önce anahtarı sorar.
+     - Handler'ın anahtarı `cmd/tappa`'nın kablolamasından gelir (`WorkHoursDeps.On`'un emsali, ör. `OvertimeDeps.On`). Bu bir
+       `.UsesParity` kullanımıdır, bu yüzden `internal/domain/ledger/parityaskers_test.go:20` aynı değişiklikte kendi satırını alır.
+   - Sayfa GET'tir, askıda da okunur (okuma sınıfı).
+2. **Görünüm ve şube.**
+   - Sayfa M17-04'ün şube seçicisini ve `permission.View`'ı kullanır; ayrı bir birim seçicisi yoktur.
+   - Kaynağın *"branch"*'i Tappa'da lokasyondur. Satırın ev biriminin lokasyonu görünümdeyse satır çizilir.
+   - Merkezin işletmenin tamamını seçmesi **T19**'dır.
+   - Önbellek yoktur; her istek hesaplar. Kaynağın *"branch + month"* önbellek anahtarı istemci önbelleği içindir; sunucu çizimli
+     sayfada eski şubenin satırı zaten görünmez. Plan maliyeti ölçülür (seçim 11); yavaşsa önbellek ayrı bir karardır (geçersizleme:
+     geç punch, izin kararı, kilit).
+3. **Satır kümesi** — M17-09'un ölçtüğü sınır vakası burada seçilir (kartın satırı *"belgeye karşı ölçer ve seçer"* der).
+   - Satır = ayın **sahiplendiği haftalardan** (`Month.Weeks()`) en az birinde `Employed` olan kişi.
+   - Bunun üstüne `InPayroll(ilk Pazartesi … son Pazar, active)` da sağlanmalı. Arşivli ve çıkış tarihi yazılmamış kişi böylece sonsuza
+     dek satır olmaz; `Employed` `active`'i bilmez.
+   - Takvim ayının `InPayroll`'u kullanılmaz. M17-09'un ölçtüğü iki yarı (ikisi de test edilir):
+     - **2026-06-30 çıkış:** kişi Haziran'ın bütün haftalarında (06-01 … 06-22 Pazartesileri) istihdamdadır, yani Haziran satırıdır. 06-29
+       haftası Temmuz'undur, bu yüzden kişi **Temmuz satırı da**dır ve o hafta Temmuz'un netine girer, Haziran'ınkine değil. Takvim ayının
+       `InPayroll(Temmuz)`'u kişiyi düşürürdü ve 06-29 haftasının fazla mesaisi hiçbir ayda sayılmazdı.
+     - **2026-08-01 giriş:** Temmuz'un son haftası 07-27 … 08-02'dir. Kişi o haftada istihdamdadır, yani **Temmuz satırıdır**; takvim
+       ayının `InPayroll(Temmuz)`'u düşürürdü.
+   - **HR-REF §4.4.1'in harfinden adlandırılmış sapma.** Kaynak *"ayın herhangi bir gününde istihdam edilen herkes"* der. Bu kart ayın
+     sahiplendiği haftalardan okur: yalnız 06-30'da istihdam edilen kişi Haziran satırı **değildir** (o gün Temmuz'un haftasındadır),
+     Temmuz satırıdır. Gerekçe: satırın puanladığı haftalar ayın haftalarıdır; o kişinin Haziran'da puanlanacak haftası yoktur.
+   - Bordro ihracı (HR-REF §1.2.3) takvim ayında kalır. Bu sayfa bordro ihracı değildir.
+   - Uygunsuz kişi de satırdır: hafta sütunları tek hücrede birleşir, hücrede *"—"* ve nedeni (seçim 6).
+4. **Satırın ev birimi ayın son günündeki atamadır** (`Month.Last`, M17-08'in aylık okuması, HR-REF §1.2.5). Bedel M17-08'in notundadır:
+   ayın son günü sonraki ayın haftasında olabilir, o hafta başlayan bir taşıma bütün ayı yeni birime taşır. Bu kart bedeli taşır ve bir
+   test onu ölçer. Satırın kişi hücresi `{kod} · {ev birimi}` yazar.
+   - **Birim ataması olmayan kişi** (`/v1`'in yerleştirdiği, `punchscope.go`): ev birimi yoktur. Şube görünümünde **kapalı kalır** (satır
+     çizilmez), yalnız merkez görür ve ev birimi hücresi *"—"* yazar. Bu, M17-08'in ve `leave/view.go`'nun adlandırılmış bedelinin bu
+     sayfadaki karşılığıdır; M17-43 `/v1`'in birim yazmasını tarihli geçmişe bağlayınca kalkar. Bir test ölçer.
+5. **Hafta hücresi** (PAGES §C.4; ilk eşleşen kazanır).
+   - İstihdam dışı ya da veri yok: *"—"*.
+   - Bitmemiş hafta: *"week not over"*. T5 (a) ise kural Pazar takvim gününün bitişidir; T5 (b) ise kişinin Pazar iş gününün bitişi.
+   - Aksi hâlde işaretli bakiye `+2h 5m` / `-1h 30m` / `0h 0m`:
+     - negatif `tomato` ve metin eksisi; 0 soluk; tabular rakam;
+     - altında kredi satırı (**T17**);
+     - kısmi istihdam haftasında *"started or left mid-week"*.
+   - Kilitli hafta okuyucunun cevabıdır (T7, T10). Faz E öncesi kilit (`figures_version` NULL) T8'e göre: T8 (a) ise hücre *"Not computed when the week was
+     locked"* der ve Month Net *"—"* olur; T8 (b) ise net o hafta olmadan hesaplanır ve *"incomplete"* işareti taşır.
+   - Hücre ipucu çalışılanı, yükümlülüğü ve krediyi kendi sözlerimizle yazar (*"{w} worked, {d} due, {c} leave credit"*; PAGES §C.8/2'nin anlamı). Değerler okuyucunun `worked`, `owed` ve tavanlanmış `credit`
+     dakikasıdır (M17-38 seçim 5); `credit` T9 (a)'da görünümsüzdür. Branch görünümünde
+     `worked` T6'ya göre eş mekân dakikasını içerir (T6 (a)) ya da içermez.
+   - Hücre bağlantısı kişinin ev biriminin o haftasını Work Hours'ta açar (PAGES §C.8/1). Ev birimi görünüm dışıysa bağlantı yoktur.
+6. **Uygunsuzluk ve istisna** (PAGES §C.4, §C.8/3; T3'e bağlı).
+   - T3 (a) ise *"Not eligible — paid hourly"*, *"Not eligible — paid daily"*, *"Not eligible — no pay type"* (T11 (a)),
+     *"Not eligible — not full time"*, *"Not eligible — no contract hours"*.
+   - T3 (b) ise yalnız üç neden (saatlik, günlük, kontrat saati yok); kısmi zamanlı nedensiz *"Not eligible"*.
+   - `no_punches` istisnası satırda adlandırılır: Month Net hücresinin altında *"no punches — no deduction"*.
+7. **Month Net** (HR-REF §4.4.3).
+   - İşaretli net, kalın; negatif `tomato`; ikisi de 0 ise *"—"*.
+   - Footer ve özet kutucuğu **T20**'dir.
+   - Para sütunları (*Payable*, özet kutucuğunun parası) yoktur (Ç6).
+8. **Metinler** (öneri; `tappa-brand` okunarak kesinleşir).
+   - Giriş (kendi metnimiz; anlamı PAGES §C'nin giriş cümlesinindir): *"Overtime in {Month Year} at {branch}, for staff with weekly
+     contract hours. Approved leave reduces the hours a week is due, and the month is netted: each person shows overtime or a
+     deduction, not both."*
+   - Pencere notu: ayın haftalarının tarih aralığını, saatlerin hangi şubelerden sayıldığını ve bitmemiş ayda haftanın ne zaman
+     sayıldığını söyler. Metni T6'nın (bütün şubeler ya da şubenin görünümü) ve T5'in cevabıyla yazılır. Kaynağın bordro ekranına
+     göndermesi alınmaz; Tappa'da bordro ekranı yok.
+   - Netlenmediği hatırlatılır: Work Hours'un Overtime sütunu (M17-39 seçim 7) haftalık ve birim başınadır, bu sayfa net (PAGES §C.7).
+9. **Kontroller ve durumlar.**
+   - Ay adımlayıcısı `‹ ›` (aria *"Earlier month"* / *"Later month"*), etiket *"Payroll month"*. Varsayılan işletme diliminde bu ay;
+     saklanmaz (kaynak). Sorgu parametresi `?month=YYYY-MM`.
+   - Ay sınırı: geçersiz biçim ya da 2000-01 … 2099-12 dışı → 400 (CLAUDE.md §7). Emsal Work Hours'un hafta sınırıdır
+     (`problemWorkHoursWeek`: *"between 2000 and 2099"*). Gelecek ay izinlidir;
+     bütün haftaları *"week not over"*.
+   - HTMX: adımlayıcı tabloyu değiştirir. Hata durumu *"Couldn't load overtime"* + *Retry*; boş durum *"No one at {branch} is on fixed
+     weekly hours in {Month Year}."*. Kaynağın iskelet yüklemesi sunucu çizimde gerekmez.
+   - Dar ekran: yatay kaydırma bölgesi (`role="region"`, aria *"Overtime, week by week"*), yapışkan ad sütunu, *"← Swipe to see all
+     weeks →"* ipucu (M17-17'nin kuralları). Zebra yoktur (kaynak).
+   - Sıra: net fazla mesai azalan, sonra ad, sonra kişi id'si (belirlenimci; PAGES §B.14/7'nin emsali).
+10. **Birden çok birim satırı** (PAGES §C.4: kişi bu ay birden çok birimde punch'ladıysa kehribar satır).
+    - Adlar yalnız işletmenin **kendi** lokasyonlarıdır.
+    - Şube görünümünde eş mekân adı yazılmaz (M17-34 seçim 10, GRP-1 2026-12-09). Merkezde eş mekân `holding_site_locations` ile
+      adlandırılır; okuyucu kesilirse *"Elsewhere"*.
+11. **Plan maliyeti.** Tohumda en büyük şubenin bir ayı ölçülür: kişi sayısı, sorgu sayısı, süre. Okuyucu bir kez çağrılır; kişi başına
+    sorgu yoktur. M17-37'nin `ParityCutoffs` ölçeği emsal.
+12. **Veri kalitesi uyarısı** (PAGES §C.8/4, HR-REF §4.7/15) **T18**'e bağlı.
+13. **CLAUDE.md §3 satırı** Q96'nın usulüyle, ayrı bir `docs(claude)` commit'iyle önerilir (M17-06 ve M17-34'ün handler satırları emsal).
+    Öneri, `internal/handler/` maddesinin altına:
+    `Overtime sayfası (M17-40): overtime.go — ayın haftalık bakiyeleri ve neti grid.Service.Overtime'dan, satır kümesi ayın
+    sahiplendiği haftalardan; anahtar bölümü (SwitchSections, WorkHoursOnly), parity anahtarı kapalıyken 404; hesap yok.`
+
+**Kapsam.** Sekme ve rota; satır kümesi; hafta ve ay hücreleri; uygunsuzluk ve istisna metinleri; footer ve özet; adımlayıcı; durumlar;
+Work Hours bağlantısı; T18'e göre uyarı.
+
+**Dokunulan dosyalar ve tablolar.**
+- `internal/handler/overtime.go` (yeni), `internal/handler/scope.go` (envanter satırı), `internal/httpx` / `cmd/tappa`'nın rota bağlaması.
+- `web/templates/pages/overtime.templ` (yeni), panel sekme listesi.
+- `internal/domain/workhours/grid/` (okuyucunun ay çağrısı ve satır kümesi; M17-38'in `grid.Service.Overtime`'ı).
+- `web/templates/pages/adminview.go` (`SwitchSections`, `switchSectionAfter`), `internal/handler/dashboard.go` (`mountSections`),
+  `internal/domain/ledger/parityaskers_test.go` (asker satırı).
+- Yeni tablo ve migration yoktur.
+
+**Kabul kriterleri.**
+1. HR-REF §4.4.5'in uçtan uca örneği:
+   - Kasım 2026'nın dört haftası ve Month Net örneğin kendi sonuçlarıyla birebir çıkar (rakamlar örnektedir, burada tekrarlanmaz);
+   - ayın 25'inde bakıldığında dördüncü hafta *"week not over"* olur ve net değişmez.
+   - DB'li fikstürle. Fikstürün ihtiyaçları (örneğin kendisinden):
+     - kişinin kesimi 06:00 (Salı 01:30 çıkışı Salı'ya kovalanır);
+     - Çarşamba'nın unutulan çıkışı şubenin manuel girişidir ve merkez onaylar (bekleyen hâli 0 dk sayar);
+     - Perşembe aynı işletmenin B şubesindedir (çalışılan dakika kapsamsızdır);
+     - Cuma onaylı annual izin (kredi 8 sa), Pazar weekly off (kredi yok);
+     - "şimdi" enjekte edilir: ay sonrası bir an ve 25 Kasım.
+2. Satır kümesi:
+   - 2026-06-30 çıkış: kişi hem Haziran hem Temmuz satırıdır; 06-29 haftası Temmuz'un netine girer, Haziran'ınkine değil;
+   - 2026-08-01 giriş: kişi Temmuz satırıdır (07-27 … 08-02 haftası);
+   - yalnız 06-30'da istihdam edilen kişi Haziran satırı değildir, Temmuz satırıdır (seçim 3'ün sapması);
+   - arşivli ve çıkış tarihsiz kişi satır değildir;
+   - ay ortası çıkış ayda kalır;
+   - birim ataması olmayan kişi şube görünümünde satır değildir, merkezde satırdır.
+3. Ev birimi: ayın son günündeki atama; M17-08'in bedel vakası test edilir.
+4. Kapsam:
+   - şube görünümü yalnız kendi lokasyonlarının ev kişilerini görür;
+   - başka şubenin `?month` isteği o şubenin satırlarını vermez;
+   - görünüm dışı lokasyon seçimi M17-04'ün cevabını alır.
+   - Eş mekân adı şubeye yazılmaz.
+5. Uygunsuzluk metinleri T3'e, kredi satırı T17'ye, footer T20'ye, uyarı T18'e göre; her biri bir vaka.
+6. Kilitli hafta okuyucunun cevabını çizer; Faz E öncesi kilit T8'e göre.
+7. Parity anahtarı kapalı işletmede rota 404; açık işletmede 200. `parityAskers` satırı vardır.
+8. Ay parametresi: bozuk ve aralık dışı 400; gelecek ay 200 ve hepsi *"week not over"*.
+9. Tek yol taraması (M17-38 Kabul 5) bu handler'ı kapsar: handler bakiye ve net hesaplamaz, footer dahil.
+10. Erişilebilirlik:
+    - adımlayıcının aria adları;
+    - canlı bölge (*polite*) ay etiketinde;
+    - kaydırma bölgesinin adı;
+    - negatifin metin eksisi.
+11. Log: kişi adı, izin tipi, dakika değerleri loglanmaz; hata yalnız sınıfıyla.
+12. `make gen`, `make css`, gofmt/vet/staticcheck (`GOTOOLCHAIN=go1.26.12`), redline; büyük testler CI'da bir kez.
+
+**D testleri.** — (kaynağın sayfa vakaları HR-REF §4.4.5 ve PAGES §C.4'ün hücre tablosudur; OT/MN M17-38'indir).
+
+**Tuzaklar.**
+- Takvim ayı ile ayın sahiplendiği haftalar farklıdır (Perşembe kuralı). Satır kümesi haftalardan okunur, bordro takvim ayından (seçim 3).
+- Bitmemiş hafta nete girerse cari ay şişkin açık gösterir (HR-REF §4.7/12).
+- Kaynağın özet kutucuğu satırların işaretli netini toplar; bir kişinin fazla mesaisi başkasının açığını siler (T20).
+- Branch görünümünün dakikası kapsamsızdır (T6). Sayfa bunu pencere notunda söyler, aksi hâlde şube Work Hours toplamıyla karşılaştırır.
+
+**Kapsam dışı.**
+- Para sütunları ve fazla mesai çarpanı (Ç6).
+- Bordro ihracı (Faz F, M17-42…).
+- Önbellek (seçim 2).
+- `/v1`'in fazla mesai ucu (Faz F).
+- Overtime'ın XLSX/PDF'i (kaynakta yok).
+
+**Bedeller (adlandırılmış).**
+- Ayın son günü kuralı (seçim 4, M17-08'in bedeli).
+- Satır kümesi HR-REF §4.4.1'in harfinden sapar (seçim 3): yalnız ayın sahiplenmediği bir günde istihdam edilen kişi o ayın satırı olmaz.
+- Birim ataması olmayan kişiyi yalnız merkez görür (seçim 4).
+- Önbelleksiz hesap (seçim 2): büyük şubede istek süresi ölçümle bağlanır.
+
+**Açık sorular (taslak — koordinatöre, kullanıcıya).**
+- **T17 — Hafta hücresinin kredi satırı.** Kaynak *"{n} leave day(s) · {u} unpaid · {h} half-paid"* yazar; *half-paid* yalnız hastalıkta
+  oluşur.
+  - (a) Yalnız toplam: *"{n} credit day(s)"* (izin ve tatil birlikte, tipsiz) (**öneri**: *half-paid* hastalığı söyler, K6; kilit görüntüsü de
+    tipsizdir (ADR 0053 §2.2), kilitli haftada döküm zaten verilemez).
+  - (b) Kaynağın dökümü (unpaid, half-paid), yalnız kilitsiz haftada.
+  - (c) Satır yok; ipucunda yalnız `credit` dakikası.
+- **T18 — Veri kalitesi uyarısı** (PAGES §C.8/4; HR-REF §4.7/15: eksik kontrat ya da tip fazla mesaiyi sessizce kapatır).
+  - (a) Bu kartta, tablonun üstünde: görünümdeki ev kişilerinden aylık ödeme tipli olup kontrat saati 0 olan, istihdam tipi boş olan ya da
+    ödeme dönemi olmayanların sayısı ve kartlarına bağlantı. *"Şube N gündür punch göndermiyor"* uyarısı backlog'a (**öneri**).
+  - (b) İki uyarı birden; N kullanıcı belirler.
+  - (c) Uyarı yok; backlog.
+- **T19 — Merkezin görünümü.**
+  - (a) M17-04'ün şube seçicisi aynen: merkez işletmenin tamamını da seçebilir; satırlar bütün işletmenin ev kişileri, ev birimi sütunda
+    (**öneri**: View mekanizması zaten var, ayrı kod yok).
+  - (b) Kaynaktaki gibi her seferinde tek şube; *"All"* bu sayfada kapalı.
+- **T20 — Özet kutucuğu ve footer toplamı.**
+  - Kaynak satırların işaretli netini toplar: bir kişinin +5 sa'i ötekinin −5 sa'ini siler, kutucuk 0 der.
+  - (a) İki toplam: *"Overtime {+Xh}"* ve *"Deductions {−Yh}"* (kişi başına net zaten tek işaretlidir); footer da iki sütun (**öneri**:
+    bordro için anlamlı olan ikisidir).
+  - (b) Kaynağın tek işaretli toplamı.
+  - (c) Toplam yok.
+
 > **Devir notu (2026-12-21, Faz C planından) — M17-38, M17-39, M17-45.**
 > - **M17-38:** haftalık yükümlülüğün izin kesintisi tek modelin **onaylı** kayıtlarındandır. Bekleyen ve planlı kayıt hiçbir şey kredi
 >   etmez (Ç4; HR-REF §3.4/9).
