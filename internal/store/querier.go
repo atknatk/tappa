@@ -3034,6 +3034,30 @@ type Querier interface {
 	// them. Whether this entry is still in the tap's business day is the engine's question
 	// (M15-03), and ADR 0032 §A.6 says why this query does not need the classification
 	// while the cutoff stays fixed.
+	//
+	// A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a), user decision 2026-12-22). M17-29's
+	// void filter (two shapes, below) on the three record sets: the latest `in` (l) skips a
+	// voided entry, so the entry before it is the one asked about; the two "closed by a later `out`"
+	// probes (o, p) skip a voided `out`, so a voided checkout closes nothing. With no void the three
+	// void predicates hold for every row and the answer is today's (TestVoidedRecord_
+	// GetLastOpenTransactionSkipsIt, its void=false arms). The read is the same statement -- no new round, no row lock
+	// (transaction_voids is read plainly; the tap's lock inventory is unchanged) -- and a failure is
+	// this query's failure, on the path it already had. The engine (tap.PredictDirection, tap.Decide)
+	// is unchanged: only its input is.
+	// TWO SHAPES, MEASURED (M17-52 third-eye round, a person of 20 003 rows, as tappa_app): l stops at
+	// its first row that is not voided, so it probes transaction_voids' UNIQUE (tenant_id,
+	// transaction_id) per row. o and p may walk the person's whole out history under a generic plan
+	// (693 pages before M17-52), and a per-row probe there read 10 697; so they ask NOT IN over the
+	// business's voids, read once into a hashed SubPlan -- 695 pages (custom plan 11 -> 13).
+	// transaction_id is NOT NULL, so NOT IN is the anti-join. Named costs: the hash is the business's
+	// voids, read once per tap whose entry has a later out to check, so it grows with the business's
+	// lifetime void count (append-only; measured with 10 000 voids: custom plan 547 pages, 4.3 ms); and
+	// a business whose voids outgrow work_mem loses the hash and the probe becomes a scan of them per
+	// row. Narrowing the hash to the person's voids (joined to transactions on (tenant_id, id) with
+	// employee_id) was measured and refused (M17-52 final gate, 20 003-row person, 10 000 business
+	// voids, rolled back): custom 1 019-1 553 / generic 51 311 pages against this shape's 148-681 /
+	// 988-1 018 -- the join reads every void's record. p is a belt: a practice row is not voidable
+	// (00147's belt (d)), so no test can void one.
 	GetLastOpenTransaction(ctx context.Context, arg GetLastOpenTransactionParams) (Transaction, error)
 	// Debounce basis (CLAUDE.md section 5, row 5): the person's single most recent
 	// tap. Debounce is PER-PERSON, not per-tag, so a queue of different people can
@@ -6076,6 +6100,12 @@ type Querier interface {
 	// created_at is selected because the classification's W reads it (the database's write instant --
 	// TestTransactions_NoStatementWritesCreatedAt). Nothing read here is evidence: direction, two
 	// instants, the frozen business day and the channel.
+	//
+	// A VOIDED RECORD IS NOT IN THE CHAIN (M17-52, Q109 (a)): both halves carry M17-29's anti-join, so a voided
+	// `in` is no anchor and offers no card, and a voided `out` closes nothing -- the set the parity path reads
+	// (ListCountablePunches) and the anomaly chain's (M17-32). A void is written only while the business's key
+	// is on (FD-1), so this matters after a roll-back; with no void the chain is today's. The anchor's own read
+	// (GetPunchClaimAnchor) keeps a voided anchor, so the decision still refuses it by name (ErrAnchorVoided).
 	//
 	// BOUNDED BY TIME AND BY @row_limit: the caller asks for a window of hours (internal/domain/claim:
 	// the anchor's day and 18 hours on either side) and REFUSES when the limit is reached, rather than

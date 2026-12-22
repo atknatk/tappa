@@ -221,6 +221,8 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
   onayını ister; Faz D değiştirmez (plan M17-29 seçim 13). Düzeltmesi ayrı kart **M17-52**'dir ve kullanıcının onayına bağlıdır. O kart
   gelene dek uygulamanın *"hâlâ içeridesin"* hatırlatması (ADR 0050 (ii)) da iptal edilmiş girişe göre kurulur; yayın duyurusu bunu söyler
   (plan M17-37).
+  **USER kararı (2026-12-22): Q109 = (a); üretime çıkış ayrı kapı.** M17-52 yazılır: dokunuş anının okuyucuları iptal edilmiş kaydı
+  saymaz, iptal olmayan işletmede sonuç birebir aynıdır. Bu bedel M17-52 birleşince kapanır; `main`'e ve üretime çıkış ayrı bir karardır. Karar iki kez teyit edildi: ikincisi 2026-12-22 13:12Z (*"Hepsi evet"*; kapsam aynı, `main`'e birleştirme yok).
 - **Kademenin şube ve departman düzeyi günün birim atamasından okunur** (plan M17-28 seçim 4). **USER kararı (2026-12-22): Q100 = (a)** — o günün birim ataması; geçmiş günler kaymaz. M17-28 ve M17-31 birleşebilir. ADR 0052 K2'nin
   kademe sırası *"profil şubesi"* der, CLAUDE.md §5'in iş günü paragrafı *"çalışanın profil şubesi"*'ni anar. Profil tarihsizdir; ondan
   okumak bir taşımadan sonra geçmiş günleri yeni şubenin kesimiyle yeniden kovalardı ve K2'nin *"geçmiş günler kaymaz"* kuralını bozardı.

@@ -452,9 +452,14 @@ func TestCountOnTheFloorByVenue_ProbesEachEntryInsteadOfTheOutHistory(t *testing
 					t.Errorf("%s is read with %s %s, want one of %v:\n%s", m[3], m[1], index, want, text)
 				}
 				if m[3] == "o" {
+					// M17-52: with the void anti-join inside the probe the planner may read o through a bitmap -- the
+					// per-entry condition is then the child Bitmap Index Scan's, the next node, and it is read there.
 					cond := ""
-					for _, d := range plan[i+1:] {
+					for k, d := range plan[i+1:] {
 						if strings.Contains(d, "->") {
+							if m[1] == "Bitmap Heap Scan" && k > 0 && strings.Contains(d, "Bitmap Index Scan") && cond == "" {
+								continue
+							}
 							break
 						}
 						if c, ok := strings.CutPrefix(strings.TrimSpace(d), "Index Cond: "); ok {
