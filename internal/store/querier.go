@@ -4027,6 +4027,23 @@ type Querier interface {
 	// department is not a venue). created_at is not named: the database's clock (00068's decision trigger
 	// holds the row to being written no earlier than the claim).
 	InsertManualTransactionAtAnchor(ctx context.Context, arg InsertManualTransactionAtAnchorParams) (InsertManualTransactionAtAnchorRow, error)
+	// THE DAY MODAL'S MANUAL RECORD, FILED AT THE VENUE THE MANAGER CHOSE (M17-30 choice 3; PAGES §B.9).
+	// InsertManualTransaction's statement and its narrowing -- verdict 'ok' or 'flag' from one boolean, channel
+	// 'manual', practice false, queued the flag, no evidence column named, trust a parameter, entered_by required --
+	// word for word, with ONE difference: location_id is the PARAMETER, for everybody, not the profile's.
+	//
+	// 🔴 WHY A POSTED VENUE IS NOT "THE MANAGER'S GUESS" HERE. InsertManualTransaction keeps the profile venue so a
+	// form cannot mis-file somebody; the modal's dialog is where a manager files the shift a person covered at another
+	// branch, the record §5 wants at the TAPPED venue. The venue is still resolved by the database, never trusted: the
+	// join reads it inside THIS tenant and ACTIVE (an unknown, a foreign or an archived venue is ZERO ROWS, never a
+	// foreign write; the composite FK (location_id, tenant_id) is the braces), and internal/domain/manual holds a
+	// branch manager to the venues in their scope before the statement runs (writerInScope; ErrVenue, the same answer
+	// as a venue that does not exist).
+	//
+	// department_id IS THE EMPLOYEE'S, the pair the tap path writes for a tap at another branch
+	// (internal/domain/checkin: f.departmentID = emp.DepartmentID, whatever plaque was tapped): a department is not a
+	// venue (InsertManualSiteTransaction's sentence), so the two paths never file one shift two ways.
+	InsertManualTransactionAtVenue(ctx context.Context, arg InsertManualTransactionAtVenueParams) (InsertManualTransactionAtVenueRow, error)
 	// oauth.sql -- the OAuth 2.0 "Connected apps" statements (issue #37 phase 1; ADR 0047 §4.5, §5.2,
 	// §5.3, §6, §8.1, §11.3, §12; migrations 00104-00106).
 	//
@@ -4436,6 +4453,12 @@ type Querier interface {
 	// The creator's role rides along for one reason (T189): internal/apikey's mark of a creator who
 	// cannot sign in is the members page's rule, and that rule asks about active OWNER rows alone.
 	ListAPIKeys(ctx context.Context, tenantID uuid.UUID) ([]ListAPIKeysRow, error)
+	// THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
+	// list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
+	// pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in
+	// the list would be an option that always refuses (the dead-button trap). This read answers which of the listed ids
+	// are this business's active venues; the handler drops the rest. Ids only: no name, no address, no evidence column.
+	ListActiveVenuesAmong(ctx context.Context, arg ListActiveVenuesAmongParams) ([]uuid.UUID, error)
 	// The owner's list: newest first, at most 50, spent and cancelled ones included (the owner sees
 	// what was sent and what became of it).
 	ListAdminInvites(ctx context.Context, tenantID uuid.UUID) ([]ListAdminInvitesRow, error)
@@ -5722,6 +5745,13 @@ type Querier interface {
 	// No unit filter: the caller keeps a record only when it is in the reader's view (view.go), and draws no other type.
 	// The four step flags derive the state (never born_status alone).
 	ListPersonAnnualHistory(ctx context.Context, arg ListPersonAnnualHistoryParams) ([]ListPersonAnnualHistoryRow, error)
+	// THE DAY MODAL'S REJECTED LINE (M17-35 choice 7, Q95 (a)): one person's REJECTED records overlapping
+	// [@from_day, @through_day] (both inclusive), each with its rejection -- the step's reason, writer and moment -- and the
+	// record's two writers: the birth's (created_by) and the submitted step's (NULL when it was born pending). Not live by
+	// definition, so no liveness anti-join (leaveRecordReaders); no unit filter and no LIMIT: the caller keeps a record only
+	// when it is in the reader's view (view.go's RejectedLeave) and decides there whether the reader is shown the reason.
+	// One rejected and one submitted step at most (00144's unique key on (tenant_id, record_id, step)).
+	ListPersonRejectedLeave(ctx context.Context, arg ListPersonRejectedLeaveParams) ([]ListPersonRejectedLeaveRow, error)
 	// EVERY row of ONE person's unit history, unfiltered by day (M17-22; M17-20's "bir kaydın görünümü", second round D1,
 	// fourth round O2): a leave record's view resolves the home unit of each Monday of the record in memory, from this one
 	// read. No as_of predicate, on purpose: a record whose days all precede the person's first row would read an empty set

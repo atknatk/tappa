@@ -6,7 +6,9 @@ package pages
 // but the markup (choice 16: no script adds a number).
 //
 // FAZ D'S SUBSET: the grid carries the days and Total. Fixed / Overtime / Planned / Difference and the column menu are
-// M17-39's; the day modal (a cell as a button) is M17-35's -- until then a cell is not a button.
+// M17-39's. M17-35's day modal makes a cell a button when the panel has the day reader (WorkHoursCell.DayHref).
+
+import "github.com/atknatk/tappa/web/templates/components"
 
 // WorkHoursView is the Work Hours section.
 type WorkHoursView struct {
@@ -26,9 +28,13 @@ type WorkHoursView struct {
 	// Unbucketed is the week's line about records no business day took ("" none).
 	Unbucketed string
 	Lock       WorkHoursLock
-	Days       [7]ShiftsDayHead
-	Rows       []WorkHoursRow
-	Footer     WorkHoursFooter
+	// Mode is the page's Week / Custom switch (M17-36 choice 7).
+	Mode   WorkHoursMode
+	Days   [7]ShiftsDayHead
+	Rows   []WorkHoursRow
+	Footer WorkHoursFooter
+	// DayModal: the cells open the day modal (M17-35) -- the page loads its script and draws the dialog.
+	DayModal bool
 }
 
 // WorkHoursLock is the week lock as the page draws it: head office's toolbar button, and the page-level band.
@@ -84,6 +90,10 @@ type WorkHoursCell struct {
 	Review string
 	// Elsewhere is the day's box on a home row: the venues' names (or "Elsewhere") and the minutes.
 	ElsewhereVenues, ElsewhereMinutes string
+	// DayHref opens the day modal on the unit's punches, ElsewhereHref on the elsewhere box's ("" not a button).
+	DayHref, ElsewhereHref string
+	// Label is the button's accessible name's day ("Mon 15 Jun").
+	Label string
 }
 
 // None reports the third priority: no worked chip and no leave badge.
@@ -98,6 +108,18 @@ type WorkHoursFooter struct {
 	Incomplete bool
 	// Summary is "3 people".
 	Summary string
+}
+
+// WorkDayPageView is the day modal drawn as a page (a request without the script, M17-35).
+type WorkDayPageView struct {
+	PanelChrome
+	Day components.WorkDayView
+}
+
+// WorkDayManualPageView is the day modal's manual dialog as a page, for a request without the script (M17-30).
+type WorkDayManualPageView struct {
+	PanelChrome
+	Dialog components.WorkDayManualView
 }
 
 // WorkHoursLockView is head office's confirmation before a week is locked: the week, the unit and the pre-lock list
@@ -120,4 +142,17 @@ type WorkHoursLockView struct {
 type WorkHoursOpenItem struct {
 	Label string
 	Count string
+}
+
+// WorkHoursMode is the Week / Custom switch and the export's two forms (M17-36 choice 7). In Custom the page draws no
+// grid, no week navigation and no lock: a free range is exported, never drawn.
+type WorkHoursMode struct {
+	Custom bool
+	// WeekHref and CustomHref are the switch's two links for the unit.
+	WeekHref, CustomHref string
+	// ExportHref is Week's export of the drawn week.
+	ExportHref string
+	// Action, Unit, From and To are Custom's form: the export's route, the unit, and the dates shown (this week by
+	// default).
+	Action, Unit, From, To string
 }

@@ -313,6 +313,14 @@ func writerInScope(ctx context.Context, q *store.Queries, e Entry, w Writer, hom
 	}
 	venue := home
 	switch {
+	case e.AtVenue:
+		// The dialog's venue is the record's (M17-30 choice 3). Asked on its own first: a venue outside the scope is
+		// the answer a venue that does not exist gets (ErrVenue), and it needs no knowledge of the person.
+		l := e.LocationID
+		if !permission.Decide(actor, permission.ActManualPunchAdd, permission.Target{Locations: []uuid.UUID{l}}).Allow {
+			return ErrVenue
+		}
+		venue = &l
 	case e.AnchorID != uuid.Nil:
 		t, err := q.ReadReviewTarget(ctx, store.ReadReviewTargetParams{TenantID: e.TenantID, ID: e.AnchorID})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -327,7 +335,17 @@ func writerInScope(ctx context.Context, q *store.Queries, e Entry, w Writer, hom
 		venue = &l
 	}
 	person := e.EmployeeID
-	target, err := tenant.PunchTargetAt(ctx, q, e.TenantID, &person, venue, false, nil, e.At)
+	var target permission.Target
+	var err error
+	if !e.WorkDay.Zero() {
+		// THE DIALOG'S RECORD IS ON ITS WORK DAY (M17-30's review, security LOW-1): the person's half reads the unit on
+		// the Monday of the BUSINESS day the write and the week lock read (RecordDay; the readback below holds
+		// e.At to it), not of the calendar day -- a Monday 03:00 on Sunday's work day is Sunday's week, as void reads
+		// t.BusinessDayStart.
+		target, err = tenant.PunchTarget(ctx, q, e.TenantID, &person, venue, false, e.WorkDay)
+	} else {
+		target, err = tenant.PunchTargetAt(ctx, q, e.TenantID, &person, venue, false, nil, e.At)
+	}
 	if err != nil {
 		return err
 	}

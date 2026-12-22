@@ -104,6 +104,9 @@ templ AdminEmployeeCard(v EmployeeCardView) {
 			if v.Annual != nil {
 				@components.LeaveCard(*v.Annual)
 			}
+			if v.WorkHours != nil {
+				@cardWorkHours(*v.WorkHours)
+			}
 			<section class="panel-card min-w-0" aria-labelledby="card-activity">
 				<h2 id="card-activity" class="font-display text-lg font-bold tracking-tight text-ink">Recent activity</h2>
 				if len(v.Activity) == 0 {
@@ -491,4 +494,118 @@ templ listEntries(action, kind string, rows []ListRow) {
 			}
 		</ul>
 	}
+}
+
+// cardWorkHours is the person's work days (M17-36 choices 9-12): the range, one row per business day, the footer and
+// the two files. Every number is the server's; no script.
+templ cardWorkHours(v CardWorkHoursView) {
+	<section class="panel-card min-w-0" aria-labelledby="card-work-hours">
+		<h2 id="card-work-hours" class="font-display text-lg font-bold tracking-tight text-ink">Work hours</h2>
+		<form method="get" action={ templ.URL(v.Action) } class="flex flex-wrap items-end gap-2">
+			<input type="hidden" name="id" value={ v.EmployeeID }/>
+			<div class="flex flex-col gap-1">
+				<label class="lbl" for="card-work-hours-from">Start date</label>
+				<input id="card-work-hours-from" class="filter-input" type="date" name="from" value={ v.From } required/>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="lbl" for="card-work-hours-to">End date</label>
+				<input id="card-work-hours-to" class="filter-input" type="date" name="to" value={ v.To } required/>
+			</div>
+			<button type="submit" class="btn btn--primary rounded-xl">Show</button>
+			if v.ExcelHref != "" {
+				<a class="chip-link" href={ templ.URL(v.ExcelHref) } download>Excel</a>
+				<a class="chip-link" href={ templ.URL(v.PDFHref) } download>PDF</a>
+			}
+		</form>
+		if v.RangeInvalid {
+			<p class="wh-status" role="status">Those dates are not a range of at most 62 days, so the last 30 days are shown.</p>
+		}
+		if v.Failed {
+			@components.PanelNotice(components.ToneAlert, "Failed to load the work hours") {
+				<p>Nothing was changed. Reload the page to try again.</p>
+			}
+		} else if v.TooMany {
+			@components.PanelNotice(components.ToneWarn, "There are too many records to count this range") {
+				<p>This range holds more records than the card can count at once, so no figure is drawn. Choose a shorter range.</p>
+			}
+		} else if len(v.Rows) == 0 {
+			<p class="text-sm text-ink/70">No work day in this range.</p>
+		} else {
+			<div class="shift-scroll">
+				<table class="w-full border-t border-dashed border-line text-[13px]">
+					<caption class="sr-only">Work days from { v.From } to { v.To }</caption>
+					<thead>
+						<tr class="text-left text-ink/70">
+							<th scope="col" class="py-2 pr-3 font-medium">#</th>
+							<th scope="col" class="py-2 pr-3 font-medium">Work day</th>
+							<th scope="col" class="py-2 pr-3 font-medium">Clock in – out</th>
+							<th scope="col" class="py-2 pr-3 font-medium">Hours</th>
+							<th scope="col" class="py-2 pr-3 font-medium">Venues</th>
+							<th scope="col" class="py-2 pr-3 font-medium">Progress</th>
+							<th scope="col" class="py-2 font-medium"><span class="sr-only">View</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, row := range v.Rows {
+							<tr class="border-t border-dashed border-line align-top">
+								<td class="py-2 pr-3 font-mono text-ink/70">{ row.No }</td>
+								<td class="py-2 pr-3">
+									<span class="block font-mono text-ink">{ row.Day }</span>
+									if row.Start != "" {
+										<span class="block font-mono text-ink/70">{ row.Start }</span>
+									}
+									if row.Review != "" {
+										<span class="block text-xs font-medium text-ink">{ row.Review }</span>
+									}
+									if row.Pending != "" {
+										<span class="block text-xs text-ink/70">{ row.Pending }</span>
+									}
+								</td>
+								<td class="py-2 pr-3 font-mono text-ink">
+									for _, p := range row.Pairs {
+										<span class="block">{ p }</span>
+									}
+								</td>
+								<td class="py-2 pr-3 font-mono text-ink">
+									{ row.Hours }
+									if row.Locked {
+										{ " " }
+										<span class="lock-mini" aria-hidden="true"></span>
+										<span class="sr-only">(locked)</span>
+									}
+									if row.AfterLock {
+										<span class="wh-unfrozen block">after the lock</span>
+									}
+								</td>
+								<td class="py-2 pr-3 text-ink">{ row.Areas }</td>
+								<td class="py-2 pr-3">
+									if row.ShowProgress {
+										<span class="flex h-2 w-24 overflow-hidden rounded bg-porcelain" aria-hidden="true">
+											<span class={ "h-full shrink-0 bg-tappa-green", components.WidthPct(row.Progress) }></span>
+										</span>
+										<span class="sr-only">{ itoa(row.Progress) } per cent of the standard day</span>
+									}
+								</td>
+								<td class="py-2">
+									if row.ViewHref != "" {
+										<a href={ templ.URL(row.ViewHref) } class="inline-flex min-h-11 items-center text-sm font-medium text-tappa-green underline" data-card-work-day-view>View</a>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+					<tfoot>
+						<tr class="border-t border-line">
+							<th scope="row" colspan="3" class="py-2 pr-3 text-left font-medium text-ink">Total</th>
+							<td class="py-2 pr-3 font-mono font-bold text-ink">{ v.Total }</td>
+							<td colspan="3"></td>
+						</tr>
+					</tfoot>
+				</table>
+			</div>
+			if v.Unbucketed != "" {
+				<p class="wh-status" role="status">{ v.Unbucketed }</p>
+			}
+		}
+	</section>
 }

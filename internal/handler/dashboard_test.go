@@ -1223,6 +1223,10 @@ var hrLabelTemplates = map[string]bool{
 	"pages/shifts.templ": true, "pages/shiftedit.templ": true,
 	"components/leavequick.templ": true, "components/leavepending.templ": true,
 	"pages/workhours.templ": true,
+	// M17-35 added components/workday.templ deliberately (2026-12-22): the day modal reuses two of the grid's marks as
+	// they are -- the elsewhere box (wh-elsewhere) as its band and the review ring (wh-ring) round its review panel. It
+	// reads no new value from the HR block (the stylesheet's read count is unchanged).
+	"components/workday.templ": true,
 }
 
 var (
@@ -1445,9 +1449,19 @@ var panelTouchTargets = map[string]int{
 	"shift-pick":       44, // .shift-pick       -> min-h-11
 	"shift-time":       44, // .shift-time       -> min-h-11
 	"shift-daypick":    44, // .shift-daypick    -> min-h-11
-	"btn":              44, // .btn      -> min-h-11 = 2.75rem
-	"tab-link":         44, // .tab-link -> min-h-11 = 2.75rem
-	"tap-button":       64, // .tap-button -> min-h-16, the employee-facing target
+	// M17-35: the Work Hours cell that opens the day modal (a <button>), the elsewhere box's button beside it, and the
+	// day modal's bin (a <summary> that opens the void's confirmation).
+	"wh-cell":            44, // .wh-cell             -> min-h-11
+	"wh-elsewhere-press": 44, // .wh-elsewhere-press  -> min-h-11
+	"wh-day-bin":         44, // .wh-day-bin          -> min-h-11
+	// M17-30: the day modal's Reject (a <summary>), the manual dialog's two type presses and its review box (a <label>
+	// round a radio or a checkbox).
+	"wh-day-reject":  44, // .wh-day-reject   -> min-h-11
+	"wh-manual-dir":  44, // .wh-manual-dir   -> min-h-11
+	"wh-manual-hold": 44, // .wh-manual-hold  -> min-h-11
+	"btn":            44, // .btn      -> min-h-11 = 2.75rem
+	"tab-link":       44, // .tab-link -> min-h-11 = 2.75rem
+	"tap-button":     64, // .tap-button -> min-h-16, the employee-facing target
 	// 🔴 .filter-input WAS MISSING AND input.css CLAIMED IT WAS COVERED. M6-03 added
 	// six form controls (a date box and five selects) and wrote "the floor is
 	// asserted against the COMPILED stylesheet by

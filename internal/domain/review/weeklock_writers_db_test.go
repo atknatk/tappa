@@ -282,3 +282,70 @@ func TestWeekLockDB_AnOutOfScopeRecordTakesNoKeyWhileALockIsInProgress(t *testin
 		t.Errorf("CONTROL: head office's decision under the locker: %v, want ErrUnitBusy", err)
 	}
 }
+
+// TestWeekLockDB_TheQuestionWaitsOnNoLocker (the M17-35 final gate's LOW, void's twin; worklock.Peek): a head-office
+// locker holds the unit's key exclusively, as a lock in progress does. The day modal's question (Decidable) answers at
+// once -- the locked week's record tenant.ErrWeekLocked (no button), an open week's record nil (its buttons drawn) --
+// while the decision itself still takes the unit's key and is refused behind the locker (tenant.ErrUnitBusy after
+// Hold's 5 s), writing nothing.
+func TestWeekLockDB_TheQuestionWaitsOnNoLocker(t *testing.T) {
+	w := newRVWorld(t)
+	head := w.admin("manager", "all", "active")
+	person := w.person(uuid.Nil)
+	w.homeUnit(person, w.venue)
+	last, noon := w.lastWeek()
+	// The week before last is locked; last week stays open (whatever hour of this week the test runs).
+	locked := last.Prev()
+	inLocked := w.flaggedAt(person, w.venue, uuid.Nil, noon.AddDate(0, 0, -7))
+	inOpen := w.flaggedAt(person, w.venue, uuid.Nil, noon)
+	if _, err := w.weekLocks().Lock(w.ctx, wlActor{w.tenant, head}, tenant.Unit{LocationID: w.venue}, locked); err != nil {
+		t.Fatalf("PREMISE: head office locks the week: %v", err)
+	}
+	trail := w.reviewTrail()
+
+	locker, err := pgx.Connect(w.ctx, os.Getenv("DATABASE_MIGRATE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = locker.Close(context.Background()) }()
+	ltx, err := locker.Begin(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ltx.Rollback(context.Background()) }()
+	key := "hr-unit:" + w.tenant.String() + ":" + tenant.Unit{LocationID: w.venue}.UnitText()
+	if _, err := ltx.Exec(w.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	got, err := w.rv.Decidable(w.ctx, w.tenant, head, true, []uuid.UUID{inLocked, inOpen})
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("the question waited %v behind a locker's key, want no wait", took)
+	}
+	if err != nil || !errors.Is(got[inLocked], tenant.ErrWeekLocked) || got[inOpen] != nil {
+		t.Errorf("the question behind a locker: %v, %v; want the locked week's record ErrWeekLocked and the open one nil", got, err)
+	}
+	start = time.Now()
+	if err := w.decide(inOpen, head, Approved, true); !errors.Is(err, tenant.ErrUnitBusy) {
+		t.Errorf("the decision behind a locker's key: %v, want tenant.ErrUnitBusy", err)
+	}
+	if took := time.Since(start); took < 4*time.Second {
+		t.Errorf("the decision answered in %v behind the locker: it did not take the unit key", took)
+	}
+	if err := ltx.Rollback(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{inLocked, inOpen} {
+		if n := w.decisions(id); n != 0 {
+			t.Errorf("the locker round wrote %d decision(s)", n)
+		}
+	}
+	if n := w.reviewTrail(); n != trail {
+		t.Errorf("the locker round wrote %d trail row(s)", n-trail)
+	}
+	// CONTROL: with the locker gone the open week's record is decided.
+	if err := w.decide(inOpen, head, Approved, true); err != nil {
+		t.Errorf("CONTROL: the open week's decision after the locker: %v", err)
+	}
+}
