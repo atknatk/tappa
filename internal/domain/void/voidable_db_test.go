@@ -76,7 +76,25 @@ func TestVoidDB_TheQuestionIsTheWritesAnswer(t *testing.T) {
 			logBefore := w.log.String()
 			ask, err := w.svc.Voidable(w.ctx, w.actor(wr.id), []uuid.UUID{r})
 			if err != nil {
-				t.Errorf("%s, %s: the question: %v", wr.who, s.what, err)
+				// A question refused as a whole is the void's own refusal -- in ONE cell only: a holding peer's row is
+				// out of a branch manager's view, so both answer ErrUnknownRecord (the 404 that does not say the row
+				// exists). No button, no void, and the question still leaves no trail and logs nothing. Any other
+				// cell's error is a failure.
+				if wr.id != w.branch || s.what != "a holding peer's row" {
+					t.Errorf("%s, %s: the question: %v", wr.who, s.what, err)
+					continue
+				}
+				if n := len(w.trailOf(ActionRefused, r)); n != before {
+					t.Errorf("%s, %s: the refused question trailed %d refusal(s)", wr.who, s.what, n-before)
+				}
+				if strings.TrimPrefix(w.log.String(), logBefore) != "" {
+					t.Errorf("%s, %s: the refused question logged %q", wr.who, s.what, strings.TrimPrefix(w.log.String(), logBefore))
+				}
+				_, verr := w.svc.Void(w.ctx, w.actor(wr.id), r, "the table")
+				if !errors.Is(err, ErrUnknownRecord) || !errors.Is(verr, ErrUnknownRecord) {
+					t.Errorf("%s, %s: the question %v, the void %v; want both ErrUnknownRecord", wr.who, s.what, err, verr)
+				}
+				refused++
 				continue
 			}
 			if len(ask) != 1 || ask[0].ID != r || ask[0].VoidID != uuid.Nil {
