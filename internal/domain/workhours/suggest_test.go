@@ -95,7 +95,7 @@ func TestSuggestCheckIns_SC(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := SuggestCheckIns(tt.orphans, tt.shifts)
+			got := SuggestCheckIns(tt.orphans, tt.shifts, 1440)
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("SuggestCheckIns = %+v, want %+v", got, tt.want)
 			}
@@ -184,7 +184,7 @@ func TestSuggestCheckIns_Edges(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := SuggestCheckIns(tt.orphans, tt.shifts)
+			got := SuggestCheckIns(tt.orphans, tt.shifts, 1440)
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("SuggestCheckIns = %+v, want %+v", got, tt.want)
 			}
@@ -195,7 +195,7 @@ func TestSuggestCheckIns_Edges(t *testing.T) {
 func TestSuggestCheckIns_LeavesTheArgumentsAlone(t *testing.T) {
 	orphans := []SuggestOrphan{{Pair: 1, Out: 900, Area: areaA}, {Pair: 0, Out: 600, Area: areaB}}
 	before := append([]SuggestOrphan(nil), orphans...)
-	SuggestCheckIns(orphans, []SuggestShift{{Start: 300, End: 600}})
+	SuggestCheckIns(orphans, []SuggestShift{{Start: 300, End: 600}}, 1440)
 	if !reflect.DeepEqual(orphans, before) {
 		t.Fatalf("orphans reordered: %+v", orphans)
 	}
@@ -231,6 +231,42 @@ func TestMinutesFrom(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := MinutesFrom(tt.dayStart, tt.t); got != tt.want {
 				t.Fatalf("MinutesFrom = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestSuggestCheckIns_OnlyTheWorkDaysWindow (M17-30's review): a candidate starts inside [H(D), H(D+1)) -- minute 0 up
+// to length, exclusive. A slice planned before the day start (05:00 start, 04:00-12:00, an 11:00 check-out) is never
+// suggested: the dialog would write the clock 04:00 on the next calendar day. A day start that moves between D and
+// D+1 shortens the window (05:00 then 03:00: 1320 minutes); a start at its end belongs to D+1.
+func TestSuggestCheckIns_OnlyTheWorkDaysWindow(t *testing.T) {
+	out := func(minute int) []SuggestOrphan { return []SuggestOrphan{{Pair: 0, Out: minute, Area: areaA}} }
+	tests := []struct {
+		name    string
+		orphans []SuggestOrphan
+		shifts  []SuggestShift
+		length  int
+		want    []Suggestion
+	}{
+		{name: "a 04:00 slice on a 05:00 day is before the window", orphans: out(360), shifts: []SuggestShift{{Start: -60, End: 420}}, length: 1440},
+		{
+			name: "the slice before the window gives way to one inside it", orphans: out(360),
+			shifts: []SuggestShift{{Start: -60, End: 420}, {Start: 0, End: 300}}, length: 1440,
+			want: []Suggestion{{Pair: 0, Start: 0, Shift: 1, Area: areaA}},
+		},
+		{name: "a start at the window's end is D+1's", orphans: out(1400), shifts: []SuggestShift{{Start: 1320, End: 1500}}, length: 1320},
+		{
+			name: "a start one minute before the window's end is D's", orphans: out(1400),
+			shifts: []SuggestShift{{Start: 1319, End: 1500}}, length: 1320,
+			want: []Suggestion{{Pair: 0, Start: 1319, Shift: 0, Area: areaA}},
+		},
+		{name: "no window, no suggestion", orphans: out(600), shifts: []SuggestShift{{Start: 0, End: 300}}, length: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SuggestCheckIns(tt.orphans, tt.shifts, tt.length); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("SuggestCheckIns = %+v, want %+v", got, tt.want)
 			}
 		})
 	}

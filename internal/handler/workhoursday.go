@@ -231,6 +231,10 @@ func (a *AdminAuth) workDayAnswer(w http.ResponseWriter, r *http.Request, status
 // workDayFoot is the grid's footer read again after a write (N1): the page's own grid read (the gate's GridQuery) and
 // footer path, so the day totals refresh with the row. A failed or too-large read is logged and draws none -- the
 // footer stays as it was; the write's answer is still said.
+//
+// COST (N8): one full Grid read of the unit's week per write response (the day read is narrowed to the one person and
+// cannot give the footer). Accepted: it is the read the page itself makes on every open, a write is a manager's press
+// rather than a stream, and a stale "Day total" beside a refreshed row would be a wrong number on the screen.
 func (a *AdminAuth) workDayFoot(ctx context.Context, ask workDayAsk) *pages.WorkHoursFooter {
 	g, err := a.workHours.grid.Grid(ctx, ask.q.GridQuery)
 	if err != nil {
@@ -337,8 +341,10 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 		if canAdd(s.VenueID) {
 			at := s.At.In(zone).Format("15:04")
 			suggest[s.Row] = "Suggested check-in: " + at + ", from the planned shift."
-			// Accept only where the dialog's own rebuild of the shown clock is the suggestion's instant (B1): a slice that
-			// starts before the day start reads as a clock the rebuild puts on the NEXT calendar day.
+			// Accept only where the dialog's own rebuild of the shown clock is the suggestion's instant (B1). Since
+			// SuggestCheckIns keeps a candidate inside [H(D), H(D+1)) this should not trip; it stays as defence in depth
+			// -- the shown clock is rebuilt by the write's own path, so a reader and a writer that ever disagree on the
+			// day start draw no Accept rather than one that files another instant.
 			if writable && slices.ContainsFunc(venues, func(v shifts.GridUnit) bool { return v.LocationID == s.VenueID }) &&
 				a.workDayAcceptable(ctx, ask, s, at) {
 				accept[s.Row] = &components.WorkDayAccept{Action: workDayManualHref, Time: at, Venue: s.VenueID.String()}

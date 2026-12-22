@@ -658,10 +658,10 @@ func TestWorkDayManualDB_AcceptTheNightShift(t *testing.T) {
 }
 
 // TestWorkDayManualDB_AcceptNeverMovesTheSuggestion (B1, measured): with the 05:00 start, a 04:00-12:00 slice and an
-// 11:00 check-out, the suggestion is the day's own 04:00 -- before the day start, so the dialog's rebuild of "04:00"
-// is the NEXT calendar day's 04:00. No Accept is drawn (the info row stays), and a crafted Accept posting that clock
-// writes no record, no trail row and no event: the next calendar day's 04:00 is never written. CONTROL (the night
-// shift test): a drawn Accept's rebuilt instant is the suggestion's.
+// 11:00 check-out, the slice starts before the work day's window -- the dialog's rebuild of "04:00" is the NEXT
+// calendar day's 04:00. So no suggestion line and no Accept is drawn (the window rule of SuggestCheckIns), and a
+// crafted Accept posting that clock writes no record, no trail row and no event: the next calendar day's 04:00 is never
+// written. CONTROL (the night shift test): a drawn Accept's rebuilt instant is the suggestion's.
 func TestWorkDayManualDB_AcceptNeverMovesTheSuggestion(t *testing.T) {
 	w, _ := newWDMWorld(t, false)
 	day := w.lastWeek.Monday().AddDays(2)
@@ -670,8 +670,13 @@ func TestWorkDayManualDB_AcceptNeverMovesTheSuggestion(t *testing.T) {
 	w.punch(p, uuid.Nil, w.at(day, 11, 0), "out", "ok")
 	owner := w.asOwner()
 	modal := owner.hx(http.MethodGet, workDayHref+"?"+w.query(p, day).Encode(), nil, nil).Body.String()
-	if !strings.Contains(modal, "Suggested check-in: 04:00, from the planned shift.") {
-		t.Fatal("PREMISE: the day suggests its 04:00")
+	if !strings.Contains(modal, ">11:00<") || !strings.Contains(modal, "04:00") {
+		t.Fatal("PREMISE: the modal lists the 11:00 check-out and the 04:00-12:00 plan")
+	}
+	// The 04:00 is before the work day's window, so it is no suggestion at all (M17-30's review): neither the line
+	// nor the Accept is drawn.
+	if strings.Contains(modal, "Suggested check-in") {
+		t.Error("a suggestion was shown that cannot be accepted (its clock is the next calendar day's)")
 	}
 	if strings.Contains(modal, "data-work-day-accept") {
 		t.Error("an Accept was drawn whose clock the rebuild moves to the next calendar day")
