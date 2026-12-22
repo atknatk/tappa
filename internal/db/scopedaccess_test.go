@@ -85,7 +85,8 @@ func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 // (oauth_codes, oauth_tokens, webhook_deliveries); (j) the M17 personal tables give either role
 // nothing, and Q84's eight scope writes are not copied ((f) leaves both out of its equality); (k) the
 // file refuses when one of them comes back by a path its REVOKEs do not reach, or when a table is
-// withheld outside its list.
+// withheld outside its list -- and skips that check without an earlier run's default-privilege mark;
+// (l) the withheld list has one source in the file.
 //
 // MUTANT (measured, 2026-11-17, second model): the table-level copy loop's `x.grantee =
 // 'tappa_app'::regrole` removed (every grantee's verbs copied) -> the file's postcondition (1)
@@ -103,6 +104,18 @@ func scopedAccessSnapshot(t *testing.T, ctx context.Context, tx pgx.Tx) string {
 func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing.T) {
 	ctx, tx := opTx(t)
 	sql := scopedAccessSQL(t)
+	// (l) the withheld list is written once (set_config) and read by its three users; no copy of a name.
+	for _, want := range []struct {
+		text string
+		n    int
+	}{
+		{"set_config('scoped_access.withheld'", 1}, {"current_setting('scoped_access.withheld'", 3},
+		{"public.employee_personal_details", 1}, {"public.leave_records", 1}, {"public.leave_steps", 1},
+	} {
+		if got := strings.Count(sql, want.text); got != want.n {
+			t.Errorf("(l) %q occurs %d times in the file, want %d: the withheld list must have one source", want.text, got, want.n)
+		}
+	}
 	opRunSection(t, ctx, tx, sql, "the scoped-access block and file (first run)")
 	first := scopedAccessSnapshot(t, ctx, tx)
 	opRunSection(t, ctx, tx, sql, "the scoped-access block and file (second run)")
@@ -338,7 +351,7 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 		what  string
 		gate  string // the case runs only where this relation exists ("" = always)
 		setup []string
-		want  string
+		want  string // "" = the run must SUCCEED
 	}{
 		{"tappa_app granted table-level INSERT on admin_users (part 1 copies it table-level, so role comes along)", "",
 			[]string{`GRANT INSERT ON public.admin_users TO tappa_app`}, "widens a manager's scope"},
@@ -347,6 +360,13 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 				`REVOKE ALL ON public.zz_scoped_access_withheld FROM tappa_readonly, tappa_readwrite`}, "withheld these from the ops roles"},
 		{"PUBLIC granted SELECT on a personal table (the file revokes from the two roles only)", "public.employee_personal_details",
 			[]string{`GRANT SELECT ON public.employee_personal_details TO PUBLIC`}, "reaches an M17 personal table"},
+		// The first-run boundary: the same withheld table, but without an earlier run's mark (tappa_owner's
+		// default SELECT for tappa_readonly in public) the check is skipped and the run grants it -- the
+		// case above, with the mark, is refused.
+		{"a withheld table without an earlier run's default-privilege mark (the check is skipped)", "",
+			[]string{`ALTER DEFAULT PRIVILEGES FOR ROLE tappa_owner IN SCHEMA public REVOKE SELECT ON TABLES FROM tappa_readonly`,
+				`CREATE TABLE public.zz_scoped_access_withheld (x int)`,
+				`REVOKE ALL ON public.zz_scoped_access_withheld FROM tappa_readonly, tappa_readwrite`}, ""},
 	} {
 		if c.gate != "" && opInt(t, ctx, tx, `SELECT (to_regclass($1) IS NOT NULL)::int`, c.gate) == 0 {
 			continue
@@ -359,7 +379,10 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 			aiExec(t, ctx, sp, q)
 		}
 		_, err = sp.Conn().PgConn().Exec(ctx, sql).ReadAll()
-		if err == nil || !strings.Contains(err.Error(), c.want) {
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("(k) %s: the file must run; got %v", c.what, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("(k) %s: the file must refuse with %q; got %v", c.what, c.want, err)
 		}
 		if err := sp.Rollback(ctx); err != nil {

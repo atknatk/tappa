@@ -3429,11 +3429,28 @@ kez koşup aynı sonucu ölçer).
 - **Liste bir yasak listesidir, betik onun boşluğunda kapalı başarısız olur.** Hiçbir şeyi geri almadan ve vermeden önce, iki
   rolden birinin tablo düzeyi SELECT'i olmayan her tabloyu okur. Varsayılan yetki `tappa_owner`'ın yarattığı her tabloya ikisine
   de SELECT verir; bu yüzden ilk koşudan sonra SELECT'siz bir tablo bilerek geri alınmıştır. O tablo listede (ya da `tags`)
-  değilse koşu adıyla reddeder: listeye ekle (üç yerde) ya da iki role bilerek `GRANT SELECT` ver ve yeniden koş. Varsayılan
-  yetkinin kapsamadığı bir rolün tablosu da aynı biçimde, sahibiyle birlikte reddedilir. Kontrol yalnız ilk koşuda (`tappa_readonly`
-  hiçbir tabloda SELECT taşımıyorken) atlanır.
-- 🔴 **M17 deploy'undan sonra betiğin daha eski bir sürümünü (ör. `3385743e`) asla koşma:** kişisel tabloları iki role geri verir.
-  En düşük sürüm `e9e29941`'dir (kişisel tabloları geri alan ilk commit); bu dalın ucunu koş (kapalı başarısız kontrol de onda).
+  değilse koşu adıyla reddeder: listeye ekle (tek yer: betiğin başındaki `scoped_access.withheld`) ya da iki role bilerek `GRANT
+  SELECT` ver ve yeniden koş. Varsayılan yetkinin kapsamadığı bir rolün tablosu da aynı biçimde, sahibiyle birlikte reddedilir.
+  Kontrol yalnız önceki bir koşunun izi yokken atlanır: `tappa_owner`'ın `public`'teki, `tappa_readonly`'ye tablolarda SELECT veren
+  `pg_default_acl` satırı (betiğin `ALTER DEFAULT PRIVILEGES`'i). İlk koşuda yoktur; elle toplu `REVOKE` onu silmez (o durumda koşu
+  reddedilir). Bu deponun yedeği (`scripts/pg-backup.sh`, `pg_dump --format=plain`, `-x` yok) satırı taşır; `--no-acl`/`-x` ile
+  alınmış bir döküm onu bütün GRANT'larla birlikte düşürür (geçici veritabanında ölçüldü, 2026-12-22). Kontrol yalnız SELECT'i
+  görür: bir migration ops rollerinden yalnız bir **yazmayı** geri alır ve `tappa_app` onu tutarsa, betik onu sessizce geri
+  kopyalar; bugün bu sınıfın tek örneği Q84'tür ve kendi açık listesiyle korunur.
+- 🔴 **Yetkiler sıfırlandıktan sonra** (ACL'siz geri yükleme, elle `REVOKE ALL`, varsayılan yetkinin kaybı) betiği koşmadan önce
+  elle doğrula: migration'ların ops rollerinden geri aldığı her tablo listede mi — `grep -n -E 'tappa_readonly|tappa_readwrite'
+  db/migrations/*.sql` çıktısındaki her `REVOKE`'un tablosu `scoped_access.withheld`'de olmalı. İz yokken betik bunu kendisi
+  soramaz.
+- 🔴 **M17 deploy'undan sonra betiğin daha eski bir sürümünü asla koşma:** kişisel tabloları iki role geri verir. Sürüm commit
+  hash'iyle değil **içerikle** ölçülür (rebase/squash hash'i değiştirir): koşacağın betik hem tek kaynaklı listeyi hem önceden
+  kontrolü taşımalı. Koşmadan önce, depo kökünden:
+
+  ```bash
+  grep -q "set_config('scoped_access.withheld'" deploy/db/scoped-access.sql \
+    && grep -q 'withheld these from the ops roles' deploy/db/scoped-access.sql && echo OK || echo 'ESKI SURUM -- KOSMA'
+  ```
+
+  Bilgi için: bu iki satırı ilk taşıyan sürüm `ops-scoped-leave-work` dalındadır; `3385743e` ikisini de taşımaz.
 
 Son koşullar (9) ve (10) iki kümeyi `pg_auth_members` zincirinin her halkasında (mirassız üyelik dahil) yeniden ölçer ve bir
 yetki kalırsa koşuyu reddeder. Koşudan sonra salt okuma ölçüm — `tappa_owner` ya da süper kullanıcı ile; **0 satır** beklenir.

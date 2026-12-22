@@ -83,16 +83,26 @@
 --     planned_shifts, shift_templates, shift_template_slots, shift_log; 00144 leave_types,
 --     hr_settings, annual_leave_entitlements, public_holidays (every CREATE TABLE of 00122-00144,
 --     read 2026-12-22).
+--     The list is written ONCE, at the top of the file, into the transaction-local setting
+--     scoped_access.withheld; the withheld check, the REVOKE block and postcondition (9) read it,
+--     and each refuses if it is empty (what they would read outside one transaction).
 --     🔴 THE LIST IS A DENY LIST, SO THE FILE FAILS CLOSED ON ITS GAPS: before anything is revoked
 --     or granted, it reads which tables either role lacks table-level SELECT on. The default
---     privileges below give both roles SELECT on every table tappa_owner creates, so after the
---     first run a table without it was withheld on purpose -- by a migration, by hand. If such a
---     table is neither in this list nor `tags` (column-level SELECT, above), the run refuses and
---     names it: add it to the list (in all three places: the withheld check, the REVOKE block,
---     postcondition (9)), or GRANT it to both roles deliberately and run again. A table owned by
---     a role the default privileges do not cover is refused the same way, by name and owner (every
---     table in public is tappa_owner's -- measured, goose 144: 69 of 69). The check is skipped
---     only on the very first run, when tappa_readonly holds SELECT on no table at all.
+--     privileges below give both roles SELECT on every table tappa_owner creates, so after an
+--     earlier run a table without it was withheld on purpose -- by a migration, by hand. If such a
+--     table is neither in the list nor `tags` (column-level SELECT, above), the run refuses and
+--     names it: add it to the list, or GRANT it to both roles deliberately and run again. A table
+--     owned by a role the default privileges do not cover is refused the same way, by name and
+--     owner (every table in public is tappa_owner's -- measured, goose 144: 69 of 69).
+--     "An earlier run" is read from the mark that run leaves: the pg_default_acl row of tappa_owner
+--     in public granting SELECT on tables to tappa_readonly (the ALTER DEFAULT PRIVILEGES below).
+--     Without it -- the very first run, or a database whose default privileges were lost (a
+--     restore with --no-acl / -x drops them with every GRANT) -- the check is skipped, because a
+--     missing SELECT then says nothing; deploy/README.md says what to verify by hand in that case.
+--     A mass REVOKE on the tables leaves the mark in place, so it is refused, not skipped.
+--     ⚠️ The check sees a withheld SELECT only. A migration that takes only a WRITE back from the
+--     ops roles while tappa_app keeps it would be copied back by parts 1-3 without a word; the one
+--     such class today, Q84's scope writes, is guarded by its own explicit list below.
 --   * THE SCOPE BOUNDARY (M17-04, Q84 -- deploy/README.md on the M17 branch, "Bekleyen ops adimi --
 --     Q84"). Each of these eight writes lets tappa_readwrite widen a manager's branch scope without
 --     the owner predicate and without a trail, so none is copied, whatever tappa_app holds.
@@ -188,18 +198,33 @@ $$;
 REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
 REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
 
+-- THE WITHHELD LIST -- the one place it is written (header: "THE M17 PERSONAL TABLES"). Schema-
+-- qualified names, comma-separated; local to this transaction.
+DO $$
+BEGIN
+    PERFORM pg_catalog.set_config('scoped_access.withheld',
+                                  'public.employee_personal_details,public.leave_records,public.leave_steps', true);
+END
+$$;
+
 -- Fail closed on a withheld table (header: "THE LIST IS A DENY LIST"). Read BEFORE the REVOKE below,
 -- which would erase the evidence. Table-level SELECT, from relacl itself (not has_table_privilege:
--- a PUBLIC grant must not hide a revoke). The withheld names are the same three as in the REVOKE
--- block and postcondition (9).
+-- a PUBLIC grant must not hide a revoke).
 DO $$
 DECLARE
     bad text;
+    withheld text[] := pg_catalog.string_to_array(
+                           NULLIF(pg_catalog.current_setting('scoped_access.withheld', true), ''), ',');
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) x
-                    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-                      AND x.grantee = 'tappa_readonly'::regrole AND x.privilege_type = 'SELECT') THEN
-        RETURN;  -- the first run: no table has been granted yet, so a missing SELECT says nothing.
+    IF withheld IS NULL THEN
+        RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set; run the whole file in ONE transaction (psql -1), as the header says';
+    END IF;
+    -- No earlier run's mark (header): the first run, or lost default privileges. Skip.
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) y
+                    WHERE d.defaclrole = 'tappa_owner'::regrole AND d.defaclnamespace = 'public'::regnamespace
+                      AND d.defaclobjtype = 'r'
+                      AND y.grantee = 'tappa_readonly'::regrole AND y.privilege_type = 'SELECT') THEN
+        RETURN;
     END IF;
     SELECT string_agg(format('%s (owner %s%s)', c.relname, pg_catalog.pg_get_userbyid(c.relowner),
                              CASE WHEN EXISTS (
@@ -211,11 +236,12 @@ BEGIN
       INTO bad
       FROM pg_catalog.pg_class c
      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-       AND c.relname NOT IN ('tags', 'employee_personal_details', 'leave_records', 'leave_steps')
+       AND c.oid <> 'public.tags'::regclass
+       AND NOT EXISTS (SELECT 1 FROM unnest(withheld) AS w(name) WHERE pg_catalog.to_regclass(w.name) = c.oid)
        AND NOT (EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 'tappa_readonly'::regrole AND x.privilege_type = 'SELECT')
             AND EXISTS (SELECT 1 FROM aclexplode(c.relacl) x WHERE x.grantee = 'tappa_readwrite'::regrole AND x.privilege_type = 'SELECT'));
     IF bad IS NOT NULL THEN
-        RAISE EXCEPTION 'scoped-access: a migration (or a hand) withheld these from the ops roles: %. Add each to the withheld list (deploy/db/scoped-access.sql, "THE M17 PERSONAL TABLES", all three places), or GRANT SELECT on it to tappa_readonly and tappa_readwrite deliberately, then run again', bad;
+        RAISE EXCEPTION 'scoped-access: a migration (or a hand) withheld these from the ops roles: %. Add each to the withheld list (deploy/db/scoped-access.sql, scoped_access.withheld at the top), or GRANT SELECT on it to tappa_readonly and tappa_readwrite deliberately, then run again', bad;
     END IF;
 END
 $$;
@@ -348,11 +374,16 @@ DO $$
 DECLARE
     rel regclass;
     w record;
+    withheld text[] := pg_catalog.string_to_array(
+                           NULLIF(pg_catalog.current_setting('scoped_access.withheld', true), ''), ',');
 BEGIN
+    IF withheld IS NULL THEN
+        RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set; run the whole file in ONE transaction (psql -1), as the header says';
+    END IF;
     -- The personal tables: every privilege, both roles (00123's and 00144's REVOKE ALL).
     FOR rel IN
         SELECT pg_catalog.to_regclass(t.name)
-          FROM (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps')) AS t(name)
+          FROM unnest(withheld) AS t(name)
          WHERE pg_catalog.to_regclass(t.name) IS NOT NULL
     LOOP
         EXECUTE format('REVOKE ALL ON %s FROM tappa_readonly, tappa_readwrite', rel);
@@ -402,7 +433,12 @@ ALTER DEFAULT PRIVILEGES FOR ROLE tappa_owner IN SCHEMA public
 DO $$
 DECLARE
     bad text;
+    withheld text[] := pg_catalog.string_to_array(
+                           NULLIF(pg_catalog.current_setting('scoped_access.withheld', true), ''), ',');
 BEGIN
+    IF withheld IS NULL THEN
+        RAISE EXCEPTION 'scoped-access: the withheld list (scoped_access.withheld) is not set; run the whole file in ONE transaction (psql -1), as the header says';
+    END IF;
     -- (1) every write tappa_readwrite holds, tappa_app holds too (a subset), column by column.
     SELECT string_agg(c.relname || '.' || a.attname || ':' || v.p, ', ')
       INTO bad
@@ -535,7 +571,7 @@ BEGIN
                       || ':' || t.name || ':' || v.verb, ', ')
       INTO bad
       FROM up
-     CROSS JOIN (VALUES ('public.employee_personal_details'), ('public.leave_records'), ('public.leave_steps')) AS t(name)
+     CROSS JOIN unnest(withheld) AS t(name)
      CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'),
                         ('MAINTAIN')) AS v(verb)
      WHERE pg_catalog.to_regclass(t.name) IS NOT NULL
