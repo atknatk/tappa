@@ -137,7 +137,7 @@ var cgInsertList = regexp.MustCompile(`(?is)\binsert\s+into\s+(?:public\.)?"?tra
 
 // TestTransactions00088_EveryShippedInsertNamesOnlyGrantedColumns is the expand half of the deploy:
 // db/queries is the running binary's too (identical on main at 00088's writing), and its INSERTs
-// into transactions -- four of them -- must name only columns tappa_app holds INSERT on. A
+// into transactions -- five of them since M17-30 -- must name only columns tappa_app holds INSERT on. A
 // privilege is checked per named column, so this is the whole of what 00088 can refuse them.
 func TestTransactions00088_EveryShippedInsertNamesOnlyGrantedColumns(t *testing.T) {
 	_, tx := opTx(t)
@@ -173,8 +173,10 @@ func TestTransactions00088_EveryShippedInsertNamesOnlyGrantedColumns(t *testing.
 			}
 		}
 	}
-	if statements != 4 {
-		t.Errorf("db/queries holds %d INSERTs into transactions, want the four 00088's header reads (InsertTransaction and the three manual ones) -- read the new one against the grant", statements)
+	// 4 -> 5 on 2026-12-22 (M17-30 choice 3): InsertManualTransactionAtVenue, the day modal's manual record at a
+	// chosen venue, read against the grant above -- it names InsertManualTransaction's columns and nothing else.
+	if statements != 5 {
+		t.Errorf("db/queries holds %d INSERTs into transactions, want five: the four 00088's header reads (InsertTransaction and the three manual ones) and M17-30's InsertManualTransactionAtVenue -- read a new one against the grant", statements)
 	}
 }
 
