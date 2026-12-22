@@ -8490,9 +8490,12 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
 1. **Gölge ölçüm, işletme başına, üretim sınırının içinde.** M17-02'nin 6. ölçümü (ertelendi, kullanıcı kararı 2026-12-10) burada koşar,
    aynı yöntemle: son 8 haftada her işletmenin kaç kişi-gününde zincir ile parity farklı dakika verir; dağılım 0 / ≤15 / ≤60 / >60 dk.
    Ek iki sayı: varlık ↔ parity farkı (M17-32 seçim 9) ve parity'de `parity_mismatch` / `employee_direction` uyarılı gün sayısı.
-   - Varlık ↔ parity farkının ilk sayısı CI'dandır: `TestPresenceGap_MeasuredOnTheFixture` (`internal/domain/ledger`) seed'in Kebab
-     Factory'sinde 24 saatlik anda `presenceGapAt`'i koşar ve sonucu `t.Logf` ile basar; bu kart sayıyı CI koşusunun logundan okur ve
-     tarihli tabloya yazar. Üretimin sayısı gölge ölçümdür.
+   - Varlık ↔ parity farkının ilk sayısı **CI'dan gelmez** (ölçüldü, CI 50998035488, `b756eecf`): seed hiç kayıt yazmaz
+     (`test/fixtures/seed.sql`'de `INSERT INTO transactions` yok, `scripts/seed.sh` de yazmaz; `make seed-timesheets` CI'da koşmaz ve kendi
+     işletmesini doldurur), CI'daki Kebab Factory satırları paket sırasına bağlı başka testlerin satırlarıdır. `TestPresenceGap_MeasuredOnTheFixture`
+     (`internal/domain/ledger`) bu yüzden kayıt yoksa atlar, varsa 24 saatlik anda `presenceGapAt`'i koşup `t.Logf` ile basar. İlk sayı
+     Kebab Factory'nin geçmişini taşıyan bir **geliştirici veritabanında** bu testin tek başına koşusundan okunur ve tarihli tabloya yazılır
+     (kullanıcı adımı); üretimin sayısı gölge ölçümdür.
    - **`EXPLAIN` yeniden ölçümü** (M17-32 tuzağı, adlandırılmış bedel): M17-32 yerelde veritabanı koşmadı; `ListCountablePunches`'ın
      ve iptal anti-join'i eklenmiş `ListWorkedShiftEvents`'in planı (çıplak parametre, API-8 yöntemi) seed'de bu kartta okunur ve
      sorguların başlığına yazılır.
@@ -8531,6 +8534,25 @@ istisna gerekmez — kart ölçer ve yazar; görüntü izin tipi taşımaz, ADR 
 veri değil, ADR 0048'in betiği onu sıradan tablo gibi kapsar, istisna eklenmez, kod değişmez — yeni tablo sonrası yeniden koşu kullanıcı adımı), binary geri alma ön koşulu (00136 ve Faz D'nin yenileri),
 M16 Faz H migration sırası, M17-02 ölçümü, ops rol üyelikleri. **Hiçbir işletmenin anahtarı** Q64 cevaplanmadan, gölge ölçüm
 okunmadan ve **M17-28 birleşmeden** açılmaz (M17-32'nin kesimi bugünkü çözümdür; tarihli kesim M17-28'in — M17-32 üçüncü göz B6).
+
+**Yayın kapısı kontrol listesi (M17-37 hazırlığı, 2026-12-22).** Bir işletmenin anahtarı ancak bütün satırlar **kapalı** okununca açılır;
+her satırın kanıtı ve sahibi yanındadır. Kaynak: Faz D kartları (M17-28, M17-31, M17-32, M17-33, M17-52) ve ADR 0053 (§2.6 anahtar ve geri
+dönüş, §3.3 bedeller). Durum sütunu bu listenin yazıldığı günündür; kapanış her satırı yeniden okur.
+
+| # | Kapı | Kapanış koşulu ve kanıtı | Sahibi | Durum (2026-12-22) |
+|---|---|---|---|---|
+| 1 | **Anahtar kapalı, liste boş** | Üretimin `TAPPA_PARITY_TENANTS`'ı boş (hiçbir manifestte yok; değer repoda yok — `TestParityKey_TheValueIsNotInTheRepository`). Anahtarı yalnız kapalı liste sorar (`TestParityKey_OnlyTheClosedListAsks`, `TestParitySwitch_EveryAskerIsOnTheClosedList`; `internal/domain/ledger/parityaskers_test.go` — `parityAskers` M17-32'de boş, `claimParityAskers` M17-33'te talebin iki sorusu, Work Hours okuyucuları M17-34 ile girer). Kapı 2–9 kapanana dek liste boş kalır. | koordinatör (tarama CI'da) | açık — liste boş, beklenen durum |
+| 2 | **M17-28 birleşmeden hiçbir işletme açılmaz** | Parity yolunun kesimi tarihli çözücüden (M17-28'in `readCutoffs` devri — M17-28 kartı *"M17-32'den devir"*): `ledger.readCutoffs` `dayread`'e taşınmış, `cutoffOf` gün başına; `main`'e birleşme kullanıcının deploy kararıdır. | yapıcı (taşıma) · kullanıcı (birleşme) | açık — M17-28 yığına birleşti (`46ae5609`), `main`'de değil; `readCutoffs` hâlâ `ListPeopleDayCutoffs` |
+| 3 | **Varlık ↔ parity farkının sayısı** | `TestPresenceGap_MeasuredOnTheFixture`'ın geliştirici veritabanında koşusu (yukarıdaki madde: CI'da seed kaydı yok, test atlar) ve üretimin gölge ölçümü (madde 1); ikisi tarihli tabloda. | kullanıcı (koşu) · yapıcı (tablo) | açık — sayı yok |
+| 4 | **`EXPLAIN` yeniden ölçümü** | `ListCountablePunches` ve iptal anti-join'li `ListWorkedShiftEvents`'in planı seed'de, çıplak parametreyle (API-8 yöntemi), sorguların başlığında. Not: anti-join zincir aramalarının planını değiştirdi; `TestChainLookups_ReadTheirPartialIndexes` ve `TestChainGuarded_ReadsTheVoidAntiJoinsPlans` (`b756eecf`) kısmi indekslerin hâlâ okunduğunu CI'da ölçer. | yapıcı | açık |
+| 5 | **Manifest bağlantısı** | `TAPPA_PARITY_TENANTS` bir k8s Secret'tan (ya da GitHub `production` ortamından) deployment env'ine bağlı; bağlantı ve ilk değer tek, kullanıcı onaylı değişiklik; değer repoya girmez. | kullanıcı (onay) · yapıcı (manifest) | açık — `deploy/k8s`'e dokunulmadı |
+| 6 | **Q64 kullanıcı onayı** | Talep kartının parity koşulu: (a) paylaşılan dalda uygulandı (M17-33), **üretime kullanıcı onaylamadan çıkmaz**; onay `open-questions.md`'de tarihli. Çalışanın sonuç ekranını değiştirdiği için CLAUDE.md §9 gereği sorulur. | kullanıcı | açık |
+| 7 | **Q100** | Kademenin şube/departman düzeyi o günün birim atamasından (öneri (a)) — M17-28'in birleşme kapısı; CLAUDE.md §5 cümlesi Q96 usulüyle güncellenir. | kullanıcı | açık |
+| 8 | **Talebin kesim devri** | Talebin parity günü ile raporun günü aynı kesimden: `claim.readPerson`'ın `effective_day_cutoff` + `tap.SwitchedDayCutoff` kaynağı ve `ledger.readCutoffs` tarihli çözücüye **aynı değişiklikte** taşınır (M17-28 kartı *"M17-33'ten devir"*, `m17-33-work`). Dokunuş anı tarafı zaten `dayread.Cutoff`'tur (`claim.go`, `dayread.Claim`). | yapıcı (M17-28 ile) | açık |
+| 9 | **M17-52 — dokunuş anının okuyucuları** | Birleştiyse iptal edilmiş `in` açık sayılmaz; birleşmediyse duyuru madde 2'nin ek cümlesini taşır (tap ekranı *"Clock out"* tahmin eder, uygulamanın hatırlatması o girişe göre kurulur). Kart tap yoluna dokunduğu için **kullanıcı onayı** kapıdır; yayın onu beklemez. | kullanıcı (onay) · yapıcı | açık — kart yazılmadı |
+
+Satırların hiçbiri kapanmadan bir işletme açılırsa geri dönüş madde 4'ün zorunlu sırasıdır (önce kilitler açılır, ölçüm sorgusu 0, sonra
+liste — ADR 0053 §2.6).
 
 **Kabul kriterleri.**
 - Kapanış maddelerinin her biri CI koşusuyla ya da adlandırılmış testle kanıtlı; koşu numarası `state.md`'de.
