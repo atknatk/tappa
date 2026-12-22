@@ -10,8 +10,8 @@ package fixtures
 // day, so the tap is an `in` (ADR 0032 §A.1). Every test that expects the engine to say `out`
 // has such a window — a few seconds wide for two live taps, hours wide for an aged predecessor.
 //
-// THE FIX IS THE PERSON TIER, ON THE TEST'S OWN EMPLOYEE. GiveFarDayCutoff writes
-// employees.day_cutoff — the most specific tier, so it beats the department, the profile branch
+// THE FIX IS THE PERSON TIER, ON THE TEST'S OWN EMPLOYEE. GiveFarDayCutoff writes the person's
+// dated history row (M17-28: what the tap reads) and employees.day_cutoff, its mirror — the most specific tier, so it beats the department, the profile branch
 // and the business — for an employee the test itself created, with a value whose boundary is far
 // from now (FarDayCutoff). It never writes a tenant's or a location's cutoff: the seed tenant
 // (TenantKF) is shared by every harness that runs in parallel and by the developer's demo
@@ -72,7 +72,8 @@ func FarDayCutoff(now time.Time, zone string) (time.Duration, error) {
 
 // GiveFarDayCutoff writes FarDayCutoff(now, the tenant's zone) to the employee's own
 // day_cutoff, inside tx — a transaction that already carries the tenant's context (SET LOCAL
-// app.tenant_id; db.WithTenant gives one). It reads the zone from the tenant row, as the tap
+// app.tenant_id; db.WithTenant gives one) — and dates it on owner, the owner connection or pool
+// the test opened (businessday.go's Owner; a fixture opens none). It reads the zone from the tenant row, as the tap
 // does, and refuses unless exactly one row changed: a silent miss would leave the test on the
 // business's 05:00 and red at five in the morning, which is the failure this exists to remove.
 //
@@ -82,7 +83,7 @@ func FarDayCutoff(now time.Time, zone string) (time.Duration, error) {
 // helper is for an employee the test itself created. It writes the PERSON tier and nothing else —
 // TestGiveFarDayCutoff_WritesThePersonTierOnly measures that the tenant's and the profile
 // branch's cutoffs do not move.
-func GiveFarDayCutoff(ctx context.Context, tx pgx.Tx, tenantID, employeeID uuid.UUID, now time.Time) (time.Duration, error) {
+func GiveFarDayCutoff(ctx context.Context, tx pgx.Tx, owner Owner, tenantID, employeeID uuid.UUID, now time.Time) (time.Duration, error) {
 	if err := refuseSeedEmployee(employeeID); err != nil {
 		return 0, err
 	}
@@ -93,6 +94,18 @@ func GiveFarDayCutoff(ctx context.Context, tx pgx.Tx, tenantID, employeeID uuid.
 	cutoff, err := FarDayCutoff(now, zone)
 	if err != nil {
 		return 0, err
+	}
+	// THE DATED ROW FIRST (M17-28: the tap reads the person's history, not the column -- businessday.go), as the
+	// owner on the test's owner connection, so the employee must already be committed. It is written BEFORE the column:
+	// the owner's foreign-key check takes FOR KEY SHARE on the employee, which the column UPDATE below (FOR NO KEY
+	// UPDATE, held by tx until the caller commits) would not block -- but the other order is the same either way,
+	// and this one fails fast on an uncommitted employee instead of after a write.
+	if err := asOwner(ctx, owner, tenantID, func(o pgx.Tx) error {
+		_, err := o.Exec(ctx, `INSERT INTO employee_day_cutoff_history (tenant_id, employee_id, effective_from, day_cutoff, source)
+		                       VALUES ($1, $2, $3::date, $4::time, 'backfill')`, tenantID, employeeID, FixtureDayFrom, clockArg(&cutoff))
+		return err
+	}); err != nil {
+		return 0, fmt.Errorf("fixtures: date the employee's day cutoff (is the employee committed?): %w", err)
 	}
 	tag, err := tx.Exec(ctx, `UPDATE employees SET day_cutoff = $3::time WHERE tenant_id = $1 AND id = $2`,
 		tenantID, employeeID, fmt.Sprintf("%02d:%02d", int(cutoff.Hours()), int(cutoff.Minutes())%60))

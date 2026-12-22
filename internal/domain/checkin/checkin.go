@@ -122,6 +122,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/dayread"
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/geo"
 	"github.com/atknatk/tappa/internal/policy"
@@ -1709,12 +1710,17 @@ func (s *Service) gatherWith(ctx context.Context, tx pgx.Tx, req Request, tapped
 		// today: K-36 keeps a holding's members on one zone, so a mutation reading site.Timezone here
 		// stays green. The employer's zone is the rule (ADR 0032 §A.2), not an accident of K-36.
 		//
-		// The column is NOT NULL through tenants.day_cutoff, so an invalid value is a broken
-		// invariant rather than a setting; it is read as "no business day" (the engine's nil),
-		// never as an invented 05:00.
-		if emp.EffectiveDayCutoff.Valid {
-			f.dayCutoff = tap.SwitchedDayCutoff(s.businessDayFrom, now,
-				time.Duration(emp.EffectiveDayCutoff.Microseconds)*time.Microsecond, emp.TenantTimezone)
+		// DATED SINCE M17-28 (ADR 0052 K2): exception › the person's history › department › branch ›
+		// business, each on its own dated history, and the branch and the department are the
+		// person's UNIT ON THE DAY (employee_unit_assignments), not the profile (choice 4; Q100 (a)).
+		// GetEmployeeForTap's effective_day_cutoff is the columns' mirror and is no longer read here.
+		// The read is in this transaction (an error is this read's error, as GetEmployeeForTap's is),
+		// the switch is still tap.SwitchedDayCutoff's at the server's now, and a day that does not
+		// resolve is "no business day" (the engine's nil), never an invented 05:00.
+		f.dayCutoff, err = dayread.Cutoff(ctx, q, req.SessionTenantID, req.EmployeeID, emp.TenantTimezone,
+			s.businessDayFrom, now, at, dayread.Tap)
+		if err != nil {
+			return fmt.Errorf("load the business day: %w", err)
 		}
 
 		// The TAPPED location — the venue whose IP, GPS and shift this tap is

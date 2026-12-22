@@ -3,11 +3,14 @@ package handler
 import (
 	"context"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // ownerPoolForTest opens a pool that connects as tappa_owner via the
@@ -88,6 +91,32 @@ func ownerPoolForTest(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("owner pool current_user=%q rolsuper=%v, want tappa_owner/true "+
 			"(this fixture exists precisely because tappa_app may NOT write the column it writes)", user, super)
 	}
+	return pool
+}
+
+// fixtureOwnerPools caches fixtureOwner's pool per test: the harnesses date a business day value for every
+// employee they create, and a pool per call would multiply ownerPoolForTest's connections within one test.
+var fixtureOwnerPools = struct {
+	sync.Mutex
+	m map[*testing.T]*pgxpool.Pool
+}{m: map[*testing.T]*pgxpool.Pool{}}
+
+// fixtureOwner is the owner connection test/fixtures dates a value on (fixtures.Owner; a fixture opens none --
+// internal/db's connect wire): ownerPoolForTest's pool, one per test, closed when the test ends.
+func fixtureOwner(t *testing.T) fixtures.Owner {
+	t.Helper()
+	fixtureOwnerPools.Lock()
+	defer fixtureOwnerPools.Unlock()
+	if pool, ok := fixtureOwnerPools.m[t]; ok {
+		return pool
+	}
+	pool := ownerPoolForTest(t)
+	fixtureOwnerPools.m[t] = pool
+	t.Cleanup(func() {
+		fixtureOwnerPools.Lock()
+		delete(fixtureOwnerPools.m, t)
+		fixtureOwnerPools.Unlock()
+	})
 	return pool
 }
 

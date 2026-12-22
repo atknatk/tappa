@@ -34,7 +34,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/domain/businessday"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -307,6 +309,8 @@ type DayCutoffs struct {
 	// confirmations of one version reach the lock together (Staff.beforeBudget's pattern).
 	// nil in production.
 	beforeWrite func(ctx context.Context)
+	// lockCheck is the week lock's hook (LockCheck, M17-31): nil until then -- no week is locked.
+	lockCheck LockCheck
 }
 
 // NewDayCutoffs wires it. Every dependency is required: without the trail a change would
@@ -453,8 +457,8 @@ type SetCutoffCommand struct {
 	// Actor is the same admin as the verified panel session (adminauth.Actor in production; M17-49).
 	// A PERSON's cutoff is a protected card field (M17-05's list): the write names Actor as its
 	// transaction's actor first, and 00132's belt refuses it for the person's own linked manager login.
-	// It must be TenantID's and ActorID's, or a person-level write is ErrNoCardActor. The other levels
-	// write no protected field and ignore it (no trigger reads the marker there).
+	// It must be TenantID's and ActorID's, or the write is ErrNoCardActor: since M17-28 every level writes a
+	// dated row (00160) whose actor belt reads the marker.
 	Actor           CardActor
 	Level           CutoffLevel
 	SubjectID       uuid.UUID
@@ -494,8 +498,10 @@ type cutoffPerson struct {
 
 // cutoffWorld is one tenant's snapshot, read in one transaction.
 type cutoffWorld struct {
-	name        string
-	zone        string
+	name string
+	zone string
+	// today is the day every value of the world is read on (load).
+	today       workweek.Date
 	business    time.Duration
 	venues      map[uuid.UUID]cutoffPlace
 	departments map[uuid.UUID]cutoffPlace
@@ -545,8 +551,15 @@ func sameCutoff(a, b *time.Duration) bool {
 	return *a == *b
 }
 
-// load reads the snapshot. people narrows the people read (a level's filter).
-func load(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people store.ListDayCutoffPeopleParams) (cutoffWorld, error) {
+// load reads the snapshot. people narrows the people read (a person's filter). now is the server's clock.
+//
+// 🔴 THE WORLD IS THE RESOLVER'S, ON TODAY (the M17-28 review's B2 and B4): every value is the dated row in force today in
+// the business's zone -- the business's, each venue's and department's tier history, each person's own history -- and
+// each person's branch and department are their UNIT today (businessday.UnitOn: the row in force, before their first row
+// the earliest -- B5). The 00064 columns are a mirror and are not read: a drifted column (written by hand, or by an older
+// binary) no longer makes the screen, its heirs or Set's "already this value" disagree with the tap. A person's one-day
+// exception is not a layer here: it moves one day, the screen speaks of the value from today on (a named cost).
+func load(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people store.ListDayCutoffPeopleParams, now time.Time) (cutoffWorld, error) {
 	b, err := q.GetDayCutoffBusiness(ctx, tenantID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -554,10 +567,12 @@ func load(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people stor
 		}
 		return cutoffWorld{}, fmt.Errorf("read the business cutoff: %w", err)
 	}
-	w := cutoffWorld{name: b.Name, zone: b.Timezone, venues: map[uuid.UUID]cutoffPlace{}, departments: map[uuid.UUID]cutoffPlace{}}
-	if v := durationOf(b.DayCutoff); v != nil {
-		w.business = *v
+	zone, err := time.LoadLocation(b.Timezone)
+	if b.Timezone == "" || b.Timezone == "Local" || err != nil {
+		return cutoffWorld{}, ErrNoBusinessToday
 	}
+	today := workweek.DateIn(now, zone)
+	w := cutoffWorld{name: b.Name, zone: b.Timezone, today: today, venues: map[uuid.UUID]cutoffPlace{}, departments: map[uuid.UUID]cutoffPlace{}}
 	venues, err := q.ListDayCutoffVenues(ctx, store.ListDayCutoffVenuesParams{TenantID: tenantID, RowLimit: dayCutoffRowLimit})
 	if err != nil {
 		return cutoffWorld{}, fmt.Errorf("read the venues' cutoffs: %w", err)
@@ -574,18 +589,78 @@ func load(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people stor
 	if len(venues) >= dayCutoffRowLimit || len(departments) >= dayCutoffRowLimit || len(staff) >= dayCutoffRowLimit {
 		return cutoffWorld{}, ErrDayCutoffTooLarge
 	}
+	dated, err := readWorldRows(ctx, q, tenantID, today, people.EmployeeID)
+	if err != nil {
+		return cutoffWorld{}, err
+	}
+	w.business = businessday.Facts{Business: dated.business}.Tier(today).Cutoff
 	for _, v := range venues {
-		w.venues[v.ID] = cutoffPlace{id: v.ID, venue: v.ID, name: v.Name, cutoff: durationOf(v.DayCutoff),
+		w.venues[v.ID] = cutoffPlace{id: v.ID, venue: v.ID, name: v.Name, cutoff: businessday.Own(dated.branches[v.ID], today),
 			shift: cutoffShiftOf(v.Name, v.ShiftStart, v.ShiftEnd, v.Overnight)}
 	}
 	for _, d := range departments {
-		w.departments[d.ID] = cutoffPlace{id: d.ID, venue: d.LocationID, name: d.Name, cutoff: durationOf(d.DayCutoff),
+		w.departments[d.ID] = cutoffPlace{id: d.ID, venue: d.LocationID, name: d.Name, cutoff: businessday.Own(dated.departments[d.ID], today),
 			shift: cutoffShiftOf(d.Name, d.ShiftStart, d.ShiftEnd, d.Overnight)}
 	}
 	for _, p := range staff {
-		w.people = append(w.people, cutoffPerson{id: p.ID, branch: p.LocationID, department: p.DepartmentID, own: durationOf(p.DayCutoff)})
+		person := cutoffPerson{id: p.ID, own: businessday.Own(dated.people[p.ID], today)}
+		if u, ok := businessday.UnitOn(dated.units[p.ID], today); ok {
+			loc := uuid.UUID(u.Location)
+			person.branch = &loc
+			if u.Department != nil {
+				dep := uuid.UUID(*u.Department)
+				person.department = &dep
+			}
+		}
+		w.people = append(w.people, person)
 	}
 	return w, nil
+}
+
+// worldRows are ListDayCutoffWorldRows' rows as the resolver's, grouped by subject.
+type worldRows struct {
+	business    []businessday.Row
+	branches    map[uuid.UUID][]businessday.Row
+	departments map[uuid.UUID][]businessday.Row
+	people      map[uuid.UUID][]businessday.Row
+	units       map[uuid.UUID][]businessday.Unit
+}
+
+// readWorldRows reads the business's dated rows for today (one statement), one person's when employee is set.
+func readWorldRows(ctx context.Context, q *store.Queries, tenantID uuid.UUID, today workweek.Date, employee *uuid.UUID) (worldRows, error) {
+	got, err := q.ListDayCutoffWorldRows(ctx, store.ListDayCutoffWorldRowsParams{TenantID: tenantID, AsOf: pgDay(today), EmployeeID: employee})
+	if err != nil {
+		return worldRows{}, fmt.Errorf("read the business day's dated rows: %w", err)
+	}
+	out := worldRows{branches: map[uuid.UUID][]businessday.Row{}, departments: map[uuid.UUID][]businessday.Row{},
+		people: map[uuid.UUID][]businessday.Row{}, units: map[uuid.UUID][]businessday.Unit{}}
+	for _, r := range got {
+		if !r.EffectiveFrom.Valid {
+			return worldRows{}, fmt.Errorf("read the business day's dated rows: a %s row without a day", r.Kind)
+		}
+		from := workweek.DateIn(r.EffectiveFrom.Time, time.UTC)
+		row := businessday.Row{ID: r.ID, From: from, Cutoff: durationOf(r.DayCutoff), CreatedAt: r.CreatedAt}
+		switch {
+		case r.Kind == "tenant":
+			out.business = append(out.business, row)
+		case r.Kind == "location" && r.LocationID != nil:
+			out.branches[*r.LocationID] = append(out.branches[*r.LocationID], row)
+		case r.Kind == "department" && r.DepartmentID != nil:
+			out.departments[*r.DepartmentID] = append(out.departments[*r.DepartmentID], row)
+		case r.Kind == "person" && r.EmployeeID != nil:
+			out.people[*r.EmployeeID] = append(out.people[*r.EmployeeID], row)
+		case r.Kind == "unit" && r.EmployeeID != nil && r.LocationID != nil:
+			u := businessday.Unit{ID: r.ID, From: from, Location: businessday.Key(*r.LocationID), CreatedAt: r.CreatedAt}
+			if r.DepartmentID != nil {
+				k := businessday.Key(*r.DepartmentID)
+				u.Department = &k
+			}
+			out.units[*r.EmployeeID] = append(out.units[*r.EmployeeID], u)
+		default:
+			return worldRows{}, fmt.Errorf("read the business day's dated rows: a %s row without its subject", r.Kind)
+		}
+	}
+	return out, nil
 }
 
 // stored is a level's own value under an override.
@@ -741,14 +816,11 @@ func (c *conflictSet) sorted() []CutoffConflict {
 }
 
 // peopleFilter narrows the people read to the ones a level can reach.
+// A branch or a department reaches the people whose UNIT is there today (M17-28), which the profile columns the
+// statement could narrow by do not say -- so only a person is narrowed in SQL, and inherits decides the rest in Go.
 func peopleFilter(level CutoffLevel, subject uuid.UUID) store.ListDayCutoffPeopleParams {
 	var p store.ListDayCutoffPeopleParams
-	switch level {
-	case CutoffBranch:
-		p.LocationID = &subject
-	case CutoffDepartment:
-		p.DepartmentID = &subject
-	case CutoffPerson:
+	if level == CutoffPerson {
 		p.EmployeeID = &subject
 	}
 	return p
@@ -941,7 +1013,7 @@ func (s *DayCutoffs) Review(ctx context.Context, c CutoffReviewCommand) (CutoffR
 	var out CutoffReview
 	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
-		w, err := load(ctx, q, c.TenantID, peopleFilter(c.Level, c.SubjectID))
+		w, err := load(ctx, q, c.TenantID, peopleFilter(c.Level, c.SubjectID), s.dir.clock())
 		if err != nil {
 			return err
 		}
@@ -1100,7 +1172,7 @@ func (s *DayCutoffs) Version(ctx context.Context, tenantID uuid.UUID, level Cuto
 	var out string
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
-		w, err := load(ctx, q, tenantID, peopleFilter(level, subject))
+		w, err := load(ctx, q, tenantID, peopleFilter(level, subject), s.dir.clock())
 		if err != nil {
 			return err
 		}
@@ -1120,7 +1192,7 @@ func (s *DayCutoffs) Person(ctx context.Context, tenantID, employeeID uuid.UUID)
 	var out PersonCutoff
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		out, err = personCutoffTx(ctx, store.New(tx), tenantID, employeeID)
+		out, err = personCutoffTx(ctx, store.New(tx), tenantID, employeeID, s.dir.clock())
 		return err
 	})
 	if err != nil {
@@ -1131,8 +1203,8 @@ func (s *DayCutoffs) Person(ctx context.Context, tenantID, employeeID uuid.UUID)
 
 // personCutoffTx is Person's read inside the caller's transaction. It carries no view: Staff.Card calls it only
 // after its in-view read has answered, in the same transaction (TestCardReads_TheOrderProtectedReadsFollowTheViewRead).
-func personCutoffTx(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID) (PersonCutoff, error) {
-	w, err := load(ctx, q, tenantID, peopleFilter(CutoffPerson, employeeID))
+func personCutoffTx(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, now time.Time) (PersonCutoff, error) {
+	w, err := load(ctx, q, tenantID, peopleFilter(CutoffPerson, employeeID), now)
 	if err != nil {
 		return PersonCutoff{}, err
 	}
@@ -1152,7 +1224,7 @@ func (s *DayCutoffs) Move(ctx context.Context, c MoveCutoffCommand) (MoveCutoff,
 	var out MoveCutoff
 	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
-		w, err := load(ctx, q, c.TenantID, peopleFilter(CutoffPerson, c.EmployeeID))
+		w, err := load(ctx, q, c.TenantID, peopleFilter(CutoffPerson, c.EmployeeID), s.dir.clock())
 		if err != nil {
 			return err
 		}
@@ -1214,6 +1286,10 @@ type dayCutoffDetail struct {
 	SubjectID string `json:"subject_id"`
 	From      string `json:"from"`
 	To        string `json:"to"`
+	// EffectiveFrom is the day the dated row starts (M17-28: today, in the business's zone).
+	EffectiveFrom string `json:"effective_from,omitempty"`
+	// SelfDecided: an owner changed their own linked row's value (ADR 0037).
+	SelfDecided bool `json:"self_decided,omitempty"`
 }
 
 // ClockText is a cutoff as the screen and the trail write it ("05:00"), "" for nil.
@@ -1268,29 +1344,39 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 	if c.Level == CutoffBusiness {
 		c.SubjectID = c.TenantID
 	}
-	if c.Level == CutoffPerson {
-		if err := unitActor(c.Actor, c.TenantID, c.ActorID); err != nil {
-			return CutoffChange{}, err
-		}
+	if err := unitActor(c.Actor, c.TenantID, c.ActorID); err != nil {
+		return CutoffChange{}, err
 	}
 	var out CutoffChange
 	err := s.data.WithTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		// 🔴 A PERSON'S CUTOFF NAMES ITS ACTOR FIRST (M17-49; the M17-05 hand-off note): employees.day_cutoff
-		// is a protected card field, and 00132's belt reads the transaction's actor and refuses a write with
-		// none (fail-closed) or one by the person's own linked manager login.
-		if c.Level == CutoffPerson {
-			if err := c.Actor.Mark(ctx, tx); err != nil {
-				return fmt.Errorf("%w: %w", ErrNoCardActor, err)
-			}
+		// 🔴 EVERY LEVEL NAMES ITS ACTOR FIRST. A person's cutoff is a protected card field (M17-49; the M17-05
+		// hand-off note): 00132's belt reads the transaction's actor and refuses a write with none (fail-closed)
+		// or one by the person's own linked manager login. Since M17-28 every level also writes a dated row,
+		// and 00160's actor belt refuses a panel row that does not name the transaction's actor.
+		if err := c.Actor.Mark(ctx, tx); err != nil {
+			return fmt.Errorf("%w: %w", ErrNoCardActor, err)
 		}
 		q := store.New(tx)
-		w, err := load(ctx, q, c.TenantID, peopleFilter(c.Level, c.SubjectID))
+		// The world is today's dated rows (load): stored is the level's dated value TODAY, not its column, so a drifted
+		// column saved back to the same value still writes its row (the M17-28 review's B4).
+		w, err := load(ctx, q, c.TenantID, peopleFilter(c.Level, c.SubjectID), s.dir.clock())
 		if err != nil {
 			return err
 		}
 		_, stored, err := w.subject(c.Level, c.SubjectID)
 		if err != nil {
 			return err
+		}
+		// THE OWN ROW (ADR 0037 §4; M17-28 choice 10's Go layer): a manager linked to the person does not change
+		// the person's own value; an owner does, stamped self_decided. 00132's and 00160's belts are the second.
+		var own ownCard
+		if c.Level == CutoffPerson {
+			if own, err = readOwnCard(ctx, tx, q, c.Actor, c.SubjectID); err != nil {
+				return err
+			}
+			if own.linked && !own.owner {
+				return ErrOwnCardField
+			}
 		}
 		// The EARLY answer: a version that moved before this transaction began is refused
 		// without taking the lock. It is not the guarantee -- the check under the lock below
@@ -1334,16 +1420,23 @@ func (s *DayCutoffs) Set(ctx context.Context, c SetCutoffCommand) (CutoffChange,
 		} else if v != c.ExpectedVersion {
 			return ErrDayCutoffStale
 		}
+		// THE DATED ROW (M17-28 choice 8): the value from TODAY on -- a tier never dates a past day (ADR 0052 K2:
+		// "geçmiş günler kaymaz"; a person's past is SetPersonFrom's). The column written above is its mirror.
+		if err := s.dateLevel(ctx, tx, q, c, w); err != nil {
+			return err
+		}
 		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: c.TenantID,
 			ActorID:  &c.ActorID,
 			Action:   action,
 			Target:   c.SubjectID.String(),
 			Detail: dayCutoffDetail{
-				Level:     string(c.Level),
-				SubjectID: c.SubjectID.String(),
-				From:      ClockText(stored),
-				To:        ClockText(c.Value),
+				Level:         string(c.Level),
+				SubjectID:     c.SubjectID.String(),
+				From:          ClockText(stored),
+				To:            ClockText(c.Value),
+				EffectiveFrom: w.today.String(),
+				SelfDecided:   own.selfDecided(true),
 			},
 		}); err != nil {
 			return err

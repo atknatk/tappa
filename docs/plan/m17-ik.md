@@ -259,7 +259,7 @@ Kararların metni ve kaynakları [ADR 0052](../adr/0052-ik-modulu.md) §2.1'dedi
   - Faz C'nin açık kullanıcı sorusu kalmadı.
 - **Talep kartı sorusu** (açık konu 3, §9) M17-33'ten ve parity yayınından (M17-37) önce cevaplanır.
 - **Faz D'nin iç sırası (2026-12-22, Faz D açılışı):** (M17-27 ∥ M17-28) → M17-29 → M17-32 → (M17-31 ∥ M17-33) → M17-34 →
-  (M17-35 ∥ M17-36) → M17-30 → M17-37. Gerekçe Faz D *Liste düzeltmesi* 7'dedir. Açık sorular: Q100 (M17-28); Q64 (a) cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur) (M17-33, M17-37). Cevaplananlar (koordinatör, kullanıcının yetkisiyle, 2026-12-22): Q101–Q108 (M17-33; önerilerin hepsi), Q73 (b),
+  (M17-35 ∥ M17-36) → M17-30 → M17-37. Gerekçe Faz D *Liste düzeltmesi* 7'dedir. Açık sorular: Q64 (a) cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur) (M17-33, M17-37). Q100 (a) kullanıcı kararıdır (2026-12-22; M17-28, M17-31). Cevaplananlar (koordinatör, kullanıcının yetkisiyle, 2026-12-22): Q101–Q108 (M17-33; önerilerin hepsi), Q73 (b),
   Q74 (alanlar kalır, anlamlar rehberde), Q76 (a), ADR 0053 kabul edildi; Q95 (a) (M17-35, M17-36), Q97 — K4 uygulanır
   (M17-34), Q98 (a) (M17-31, M17-34), Q99 (b) (M17-34, M17-35, M17-36). M17-52 (dokunuş anının iptali görmesi) Faz D sırasının
   dışındadır ve kullanıcının onayını bekler.
@@ -6431,7 +6431,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 >    Faz B ve C'nin dördü içinde.
 > 8. **Migration numarası:** Faz C yalnız 00144'ü kullanır; `origin/main` 00117'de, çakışma yok; birleşme tabanından bu yana yalnız
 >    eklemeler (uygulanmış migration değişmedi). M16 Faz H'nin 00118–00121'i `deploy/README.md`'nin maddesidir: Faz H'nin dosyaları
->    gerekirse 00145+'ya (madde güncellendi).
+>    gerekirse 00160+'ya (madde güncellendi).
 > 9. **Geri alma:** `TestLeave00144_TheDown` (satırsız temiz, satırlı 55000, `tappa_app` 42501, Up yeniden). Yalnız `leave_steps` satırı
 >    olan vaka yok, çünkü o satır `leave_records` olmadan var olamaz (FK).
 > 10. **Şablon CHECK'i:** `shift_template_slots_off_code_is_a_rest_label` (00144), `TestLeave00144_ATemplateKeepsTheRestLabelsAlone`.
@@ -6490,7 +6490,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
 > bir kart önerilen varsayılanla yazılabilir ama sorusu cevaplanmadan birleşmez — Q100 → M17-28; Q64 (a) cevaplandı (kullanıcı, 2026-12-22; üretim teyidi alındı — özellik üretimde kapalı kalır, parity listesi boş; açılması ayrıca sorulur) → M17-33 ortak dala birleşebilir, üretim kapısı M17-37'dedir.
 >
 > **Migration.** Faz D'nin migration'ları M17-28 (iş günü tabloları + sıcak tablo dosyaları), M17-29 (iptal tablosu) ve M17-31 (kilit
-> olayları ve görüntü + yazma yollarının kilit kemerleri) kartlarındadır; adaylar **`00145`'ten** başlar. Ölçüm (2026-12-22): bütün yerel
+> olayları ve görüntü + yazma yollarının kilit kemerleri) kartlarındadır; adaylar **`00160`'ten** başlar. Ölçüm (2026-12-22): bütün yerel
 > ve uzak dallarda son dosya `00144`. M17-03'ün sıra kısıtı aynen geçerlidir; M16 Faz H M17'nin son dosyasından sonraya yeniden
 > numaralanır. Numara her kart açılırken yeniden ölçülür; kartlar numara vermez.
 >
@@ -6887,7 +6887,7 @@ M17-34 (Work Hours) bu kuralla okur; yalnız `HasPunchInRange`'e bakmak kişiyi 
   - **Q61 ve Q67 (kullanıcı kararları 2026-12-09):** kademe = kişinin varsayılanı ve **tarihlidir**; dakika çözünürlüğü korunur.
   - Hafta kilidi (SDH-10) **M17-31**'dedir; bu kart erimi hesaplar ve yazma yolunda kilidin takılacağı yeri bırakır.
   - **Q100 birleşme kapısıdır** (kademenin şube/departman düzeyi neyden okunur): kart önerilen (a) — o günün birim ataması — ile yazılır,
-    Q100 cevaplanmadan birleşmez (seçim 4).
+    Q100 cevaplanmadan birleşmez (seçim 4). **USER kararı (2026-12-22): Q100 = (a)** — o günün birim ataması; geçmiş günler kaymaz. M17-28 ve M17-31 birleşebilir. Kapı açıldı.
   - **İlk commit** saf `workweek` kovalama fonksiyonudur (seçim 6) ve önce birleşir; M17-27 onun üstüne yeniden taban alır (*Liste
     düzeltmesi* 7). İlk commit (saf `workweek` kovalama fonksiyonu) Q100'den bağımsızdır ve kapıdan muaftır; kapı seçim 4'ün okumasını
     taşıyan commit'lere uygulanır. Böylece M17-27 Q100'ü beklemez.
@@ -6961,13 +6961,16 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
    - Gün D için: D'nin en yeni istisna satırı (NULL değilse) › kişi geçmişinin D'deki değeri (NULL değilse) › kademe: departman ›
      şube › işletme, her biri **kendi tarihli geçmişinin D'deki değeri** › sistem varsayılanı. İşletme düzeyi her zaman doludur
      (başlangıç satırı + NOT NULL); sistem varsayılanına pratikte inilmez, ama çözücü onu adlandırır (SDH-03'ün ikinci yarısı).
-   - Her tarihli okuma `workweek.Resolve`'dur; SQL yalnız satırları **daraltır** (D−1…D+1'i kapsayan sınırlı bir okuma), kazananı
-     seçmez. Bir DB testi SQL daraltmasıyla Go çözümünün her seed kişisi ve her gün için aynı değeri verdiğini ölçer (daraltmanın bir
+   - Her tarihli okuma `workweek.Resolve`'dur; SQL yalnız satırları **daraltır** (yerel tarih d için d−1…d+3'ü kapsayan sınırlı bir
+     okuma), kazananı seçmez. *Düzeltme (2026-12-22, ölçüldü — `workweek.BusinessDayAt`, `businessday.go`):* pencerenin sağ ucu
+     `min(D+1 @ H(D+1), D+2 @ H(D+2))`'dir ve D, d+1'e kadar çıkabilir, yani fonksiyon d−1…d+3'ün kesimini sorar; D−1…D+1'e
+     daraltılmış bir okuma kesimden sonraki her dokunuşu sessizce *"iş günü yok"*a düşürürdü. Dokunuş yolunun okuması bu yüzden
+     en az d−1…d+3'ü kapsar. Bir DB testi SQL daraltmasıyla Go çözümünün her seed kişisi ve her gün için aynı değeri verdiğini ölçer (daraltmanın bir
      satırı kaçırması bir mutasyondur).
    - Çözücü değerle birlikte **kaynağını** da döndürür (istisna / kişi / departman / şube / işletme): gün modalının *"Day starts at"*
      ipucu ve iş günü ayarları ekranının *"devralıyor"* cümlesi bunu okur.
 4. **Kademenin şube ve departmanı kişinin o günkü birim atamasıdır, profil değil** (karar FD-13; M17-08 devir notu — *"kademenin hangisini
-   okuyacağı M17-28'in kararıdır"*). **Varsayılan (a), Q100'e bağlı** (birleşme kapısı). Bu, ADR 0052 K2'nin kademe sırasındaki
+   okuyacağı M17-28'in kararıdır"*). **Varsayılan (a), Q100'e bağlı** (birleşme kapısı). **USER kararı (2026-12-22): Q100 = (a)** — o günün birim ataması; geçmiş günler kaymaz. M17-28 ve M17-31 birleşebilir. Bu, ADR 0052 K2'nin kademe sırasındaki
    *"profil şubesi"* ve CLAUDE.md §5'in iş günü paragrafındaki *"çalışanın profil şubesi"* ifadesinden adlandırılmış bir ayrılmadır (ADR
    0053 §3.3); §5'in yeni cümlesi Q96 usulüyle önerilir. Q100 (b) seçilirse okuma profile döner ve bu seçimin taşıma sapması kalkar,
    yerine K2'nin *"geçmiş günler kaymaz"* kuralı taşımada adlandırılmış bir istisna olur.
@@ -6981,7 +6984,7 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
      günlerde dokunuş artık **eski** birimin kesimini okur (bugün yeni profilinkini okuyordu). Bu, *"geçmiş ve istisna yokken sonuç
      bugünküyle aynı"* kuralının tek istisnasıdır. Bir DB testi bunu ölçer: Çarşamba taşıması, iki şubede farklı kesim; Perşembe'nin
      dokunuşu eski şubenin kesimiyle, sonraki Pazartesi'ninki yenisiyle kovalanıyor; profille aynı olan atamada sonuç bugünküyle aynı.
-   - `TestDayCutoffDB_ABranchCutoffReachesItsProfilePeopleAsFromTheBranch` bugün profil anlamını sabitler; kart onu **bilerek** atama
+   - `TestDayCutoffDB_ABranchCutoffReachesItsUnitPeopleAsFromTheBranch` bugün profil anlamını sabitler; kart onu **bilerek** atama
      anlamına çevirir (profil = atama iken değer aynıdır, vaka adı değişir) ve gerekçeyi testin yorumuna yazar.
 5. **Geçiş: her düzeye bugünkü değeriyle başlangıç satırı** (ADR 0052 K2; HR-REF §1.5/7).
    - Migration her işletmeye (`tenants.day_cutoff`), `day_cutoff`'u dolu her şubeye ve departmana ve `employees.day_cutoff`'u dolu her
@@ -7064,8 +7067,7 @@ Atıflar `bd3146a9`'a göredir; yapıcı kendi turunda yeniden okur.
     `tappa_app` oturumunu bağlar (seed ve Faz D/E fikstürleri sahip olarak yazar; R5d). Append-only her rolü bağlar.
 
 **Kapsam.**
-- Migration'lar (aday **00145…**, kart açılırken bütün dallarda ölçülür; karar FD-18; **M17-29'un 00147'si önce birleşir — bu kartın
-  migration'ları birleşme anında en yüksek numaranın üstüne yeniden numaralanır**):
+- Migration'lar (aday **00160…**, kart açılırken bütün dallarda ölçülür; karar FD-18). **Kart düzeltmesi (2026-12-22, koordinatör):** migration **00160** (`00160_date_the_business_day.sql`, tek dosya). İlk yazım 00145'ti; M17-28 Q100'ü beklediği için M17-29 (00147) ve M17-31 (00148+) ondan önce birleşir, numara aralıklı bir boşluğa alındı. Numara birleştirme anında bütün dallarda yeniden ölçülür.
   - üç tablo (§6 beşlisi, append-only, kemerler, `REVOKE ALL … FROM tappa_app` + `GRANT SELECT` ve sütun listeli `INSERT`; UPDATE yok),
     `SET LOCAL lock_timeout` ile (FK ebeveynleri `tenants`, `employees`, `locations`, `departments`, `admin_users` — `employees` sıcak
     tablodur; 00144'ün adlandırılmış bedeli (2) emsali);
@@ -7138,6 +7140,11 @@ dokunulmaz.
 - **DST.** Değişken kesimde pencere 1 dk'ya kadar kısalabilir (H(D)=23:59, H(D+1)=00:00) ve bahar ileri sarmasında kenar vakası
   oluşur; `BusinessDayStart`'ın tekrarlanan duvar saatini erken ana çözme kuralı (`decide.go:840` yorumu) aynen uygulanır, kenar bir
   vakayla sabitlenir.
+
+**Devir notu (yeniden inceleme, 2026-12-22).** M17-08'in artığı, kod yok: ileri tarihli işe girişten önce taşınan kişi (işe giriş
+satırı A, sonradan yazılan taşıma satırı B daha erken başlar) işe giriş günü A'ya geri döner — işe giriş satırı o gün başlar ve
+`workweek.Resolve`'da kazanır. `UnitOn`'un ilk yazılan kuralı yalnız her başlangıçtan önceki günleri korur; işe giriş satırını taşıma
+anında kapatmak `Move`/`TransferWeek`'in (M17-08) işidir.
 
 **Kapsam dışı.**
 - Hafta kilidi ve SDH-10'un reddi (M17-31; bu kart erimi ve takılma yerini bırakır).
@@ -8800,7 +8807,7 @@ cevapladıkları *"cevaplandı"* diye işaretlidir; açık kalanların blokladı
 | 38 | Q97 | **Work Hours grid'inin renkleri** (CLAUDE.md §9; M17-34). ADR 0052 K4 (kullanıcı, 2026-12-09) halkanın, bekleyen işaretinin ve elsewhere kutusunun kaynağın renklerini sayılı bir §9 istisnasıyla taşıdığını zaten söyler; açık olan WCAG'ı geçen değerler ve K4'ün anmadığı saat çipiydi. (a) K4'ü uygula — `hrLabel` istisnası kaynağın renk aileleriyle, WCAG'ı geçen tonlarda büyür, WCAG testi, çip palette; (b) K4'ü geri al — yalnız palet, ADR 0052 değişir | §9 · K4 | **cevaplandı (2026-12-22, koordinatör): K4 (kullanıcı kararı 2026-12-09) uygulanır; tonlar WCAG'a göre ayarlanır; çalışılan saat çipi palette kalır** — M17-34 (değerler ve WCAG testi; CLAUDE.md §9 metni kart birleşirken ayrı `docs(claude)` commit'iyle) |
 | 39 | Q98 | Departman biriminin Work Hours'u hangi punch'ları sayar (M17-31 seçim 4 — fonksiyon orada doğar; M17-34 seçim 5). (a) alan = birimin lokasyonu ∧ Pazartesi'deki ev birimi; (b) punch'ın `department_id` damgası; (c) lokasyonun bütün punch'ları | K1 · M17-08 | **cevaplandı (2026-12-22, koordinatör, kullanıcının yetkisiyle): (a)** — kullanıcı bilgilendirilir, yeniden açabilir — M17-31, M17-34 |
 | 40 | Q99 | Şube, ev kişisinin kapsam dışı lokasyondaki saatinden ne görür (M17-34 seçim 10). (a) dakika, ad ve punch satırları; (b) dakika ve ad, satır yok; (c) hiçbiri | Ç1 | **cevaplandı (2026-12-22, koordinatör, kullanıcının yetkisiyle): (b)** — kişisel veri için en dar görünüm; kullanıcı bilgilendirilir, yeniden açabilir — M17-34, M17-35, M17-36 |
-| 41 | Q100 | **Kademenin şube/departman düzeyi neyden okunur?** (M17-28 seçim 4, FD-13, *Liste düzeltmesi* 6; üçüncü göz, 2026-12-22). (a) o günün birim ataması — bedel: taşıma haftasında dokunuş anının sonucu bugünden ayrılır; (b) profil — bedel: taşımadan sonra geçmiş günler yeniden kovalanır, K2'nin *"geçmiş günler kaymaz"*'ına aykırı | K2 · M17-08 | **açık — öneri (a)**; kart (a) ile yazılır, Q100 cevaplanmadan birleşmez — M17-28 |
+| 41 | Q100 | **Kademenin şube/departman düzeyi neyden okunur?** (M17-28 seçim 4, FD-13, *Liste düzeltmesi* 6; üçüncü göz, 2026-12-22). (a) o günün birim ataması — bedel: taşıma haftasında dokunuş anının sonucu bugünden ayrılır; (b) profil — bedel: taşımadan sonra geçmiş günler yeniden kovalanır, K2'nin *"geçmiş günler kaymaz"*'ına aykırı | K2 · M17-08 | **cevaplandı (kullanıcı, 2026-12-22) — (a)**; o günün birim ataması, geçmiş günler kaymaz; M17-28 ve M17-31 birleşebilir — M17-28 |
 | 42 | Q101 | **Talebin parity günü hangi işlemde okunur?** (M17-33 seçim 1, 4, 6; 2026-12-22). kendi işleminde (a) · ledger'ın ayrı okuması (b) | K1 · açık konu 3 | **cevaplandı — (a)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |
 | 43 | Q102 | **K4 hangi iş gününde sayılır?** (M17-33 seçim 3; 2026-12-22). okuma anındaki gün (a) · donmuş `business_day_start` (b) | K1 · açık konu 3 | **cevaplandı — (a)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |
 | 44 | Q103 | **İş günü olmayan (manuel ya da M15 öncesi) açık punch kart alır mı?** (M17-33 seçim 2; 2026-12-22). Ü-Y2 kalır (a) · manuel çapa da kart alır (b) | K1 · açık konu 3 | **cevaplandı — (a)** (koordinatör, 2026-12-22, kullanıcının verdiği yetkiyle) — M17-33 |

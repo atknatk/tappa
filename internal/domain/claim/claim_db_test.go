@@ -759,7 +759,7 @@ func TestDecideDB_TheThirdEyesCasePaysMondayEightHours(t *testing.T) {
 func TestDecideDB_TheLockHoldsATapUntilTheApprovalCommits(t *testing.T) {
 	w := newWorld(t)
 	if err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
-		_, e := fixtures.GiveFarDayCutoff(ctx, tx, w.tenant, w.who, time.Now())
+		_, e := fixtures.GiveFarDayCutoff(ctx, tx, w.owner, w.tenant, w.who, time.Now())
 		return e
 	}); err != nil {
 		t.Fatal(err)
@@ -1084,7 +1084,12 @@ func TestClaimDB_ACutoffThatEndsTheAnchorsDayEarlierAdmitsNoClaim(t *testing.T) 
 	before := w.mustSubmit(early, KindOut, w.at(0, 12, 0)) // sent while the cutoff was 05:00
 	other := w.tapAt("in", w.at(2, 5, 30), w.home)
 	t1 := w.tapAt("in", w.at(3, 9, 0), w.home)
-	w.exec(`UPDATE employees SET day_cutoff = '06:00' WHERE id = $1`, w.who)
+	// The claim reads the person's DATED value since M17-28 (claim.readPerson), so the move is dated: from
+	// fixtures.FixtureDayFrom, i.e. for every day -- what the column write used to mean (and the mirror is written too).
+	six := 6 * time.Hour
+	if err := fixtures.DatePersonCutoff(w.ctx, w.owner, w.tenant, w.who, &six); err != nil {
+		t.Fatal(err)
+	}
 	if card, err := w.svc.Offer(w.ctx, w.tenant, w.who, t1); err != nil || card != nil {
 		t.Errorf("Offer after the change = %+v, %v; want no card", card, err)
 	}

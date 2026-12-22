@@ -46,6 +46,24 @@ type fakeBusinessDays struct {
 	checks  []uuid.UUID
 	sets    []tenant.SetCutoffCommand
 	moves   []tenant.MoveCutoffCommand
+	// M17-28's dated presses.
+	datedErr   error
+	histories  []tenant.PersonCutoffCommand
+	exceptions []tenant.ExceptionCutoffCommand
+}
+
+func (f *fakeBusinessDays) SetPersonFrom(_ context.Context, c tenant.PersonCutoffCommand) (tenant.DatedCutoffChange, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.histories = append(f.histories, c)
+	return tenant.DatedCutoffChange{To: c.Value}, f.datedErr
+}
+
+func (f *fakeBusinessDays) SetException(_ context.Context, c tenant.ExceptionCutoffCommand) (tenant.DatedCutoffChange, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.exceptions = append(f.exceptions, c)
+	return tenant.DatedCutoffChange{To: c.Value}, f.datedErr
 }
 
 func (f *fakeBusinessDays) Review(_ context.Context, c tenant.CutoffReviewCommand) (tenant.CutoffReview, error) {

@@ -11,6 +11,11 @@ package checkin
 // employees have NO person-tier cutoff (employeeOnTheHierarchy), so the value comes from the tier
 // under test.
 //
+// SINCE M17-28 THE TAP READS DATED ROWS, not the cutoff columns (fixtures/businessday.go): a tier's
+// value is written with fixtures.DateTierCutoff (w.tierCutoff), and the branch that reaches a person
+// is their UNIT on the day (employee_unit_assignments), so employeeOnTheHierarchy dates the profile
+// branch as the person's unit too — profile = unit here, so the hierarchy each test names is the same.
+//
 // THE CLOCK IS THE SERVICE'S (svc.now): the taps happen on fixed wall clocks of a fixed week
 // (Mon 2026-10-19, Tue 2026-10-20, Malta CEST, before the 2026-10-25 change), so no test depends
 // on the hour it runs at. Predecessors are written as tappa_app with occurred_at = created_at at
@@ -65,15 +70,27 @@ func (w *holdingWorld) serviceWith(from *time.Time, debounce time.Duration) *Ser
 // employeeOnTheHierarchy is an active employee with NO cutoff of their own (the world's employee
 // helper gives one far from now), on the given profile branch (nil: none — the API-managed shape,
 // K-14). Their business day is the branch's or the business's.
+//
+// M17-28: "no cutoff of their own" is a dated person row of NULL (back to the cascade), newer than
+// the far one on the same start, so it wins (fixtures.DatePersonCutoff; the column mirror too). And
+// the branch reaches the person as their UNIT on the day, not the profile (M17-28 choice 4): the
+// profile branch is dated as the person's starting unit (fixtures.DateProfileUnit), so profile = unit.
 func (w *holdingWorld) employeeOnTheHierarchy(tenant uuid.UUID, profile *uuid.UUID) uuid.UUID {
 	w.t.Helper()
 	id := w.employee(tenant, "active")
-	w.exec(`UPDATE employees SET day_cutoff = NULL, location_id = $3 WHERE tenant_id = $1 AND id = $2`, tenant, id, profile)
+	w.exec(`UPDATE employees SET location_id = $3 WHERE tenant_id = $1 AND id = $2`, tenant, id, profile)
+	if err := fixtures.DatePersonCutoff(w.ctx, w.owner, tenant, id, nil); err != nil {
+		w.t.Fatalf("the employee's own cutoff back to the cascade: %v", err)
+	}
+	if err := fixtures.DateProfileUnit(w.ctx, w.owner, tenant, id); err != nil {
+		w.t.Fatalf("the employee's unit: %v", err)
+	}
 	return id
 }
 
-// branch is a location of tenant with its own cutoff (NULL: inherit) and shift, and an active
-// plaque on its wall.
+// branch is a location of tenant with its own cutoff ("": inherit — no dated row, whose absence is
+// "inherit") and shift, and an active plaque on its wall. The cutoff is dated (w.tierCutoff), the tap's
+// read since M17-28; the insert's column is its mirror.
 func (w *holdingWorld) branch(tenant uuid.UUID, cutoff, shiftStart, shiftEnd string, overnight bool) (uuid.UUID, string) {
 	w.t.Helper()
 	var id uuid.UUID
@@ -82,7 +99,31 @@ func (w *holdingWorld) branch(tenant uuid.UUID, cutoff, shiftStart, shiftEnd str
 		tenant, "branch "+uuid.NewString()[:8], shiftStart, shiftEnd, overnight, nullable(cutoff)).Scan(&id); err != nil {
 		w.t.Fatal(err)
 	}
+	if cutoff != "" {
+		w.tierCutoff(tenant, "location", id, cutoff)
+	}
 	return id, w.tag(tenant, &id, "active", 100)
+}
+
+// tierCutoff dates a tier's value ("HH:MM") from fixtures.FixtureDayFrom, column mirror included
+// (fixtures.DateTierCutoff): level "tenant" (subject ignored), "location" or "department". What the
+// tap reads since M17-28 — a raw UPDATE of the column would move nothing on the tap path.
+func (w *holdingWorld) tierCutoff(tenant uuid.UUID, level string, subject uuid.UUID, wall string) {
+	w.t.Helper()
+	c := clockOf(w.t, wall)
+	if err := fixtures.DateTierCutoff(w.ctx, w.owner, tenant, level, subject, &c); err != nil {
+		w.t.Fatalf("date the %s cutoff %s: %v", level, wall, err)
+	}
+}
+
+// clockOf is an "HH:MM" wall clock as a time of day.
+func clockOf(t *testing.T, wall string) time.Duration {
+	t.Helper()
+	c, err := time.Parse("15:04", wall)
+	if err != nil {
+		t.Fatalf("%q: %v", wall, err)
+	}
+	return time.Duration(c.Hour())*time.Hour + time.Duration(c.Minute())*time.Minute
 }
 
 func nullable(s string) any {
@@ -146,7 +187,7 @@ func sameInstant(got *time.Time, want time.Time) bool { return got != nil && got
 // the business's cutoff is the one that applies (§A.2).
 func TestRecordDB_ACheckInOfThePreviousBusinessDayStaysOpen(t *testing.T) {
 	w := newHoldingWorld(t)
-	w.exec(`UPDATE tenants SET day_cutoff = '05:00' WHERE id = $1`, w.kf)
+	w.tierCutoff(w.kf, "tenant", uuid.Nil, "05:00")
 	emp := w.employeeOnTheHierarchy(w.kf, nil)
 	w.seedIn(w.kf, emp, w.kfVenue, w.kfTag, maltaWall(t, monday, 16, 0))
 
@@ -175,7 +216,7 @@ func TestRecordDB_ACheckInOfThePreviousBusinessDayStaysOpen(t *testing.T) {
 func TestRecordDB_TheRustyBarNightIsOneBusinessDay(t *testing.T) {
 	t.Parallel()
 	w := newHoldingWorld(t)
-	w.exec(`UPDATE tenants SET day_cutoff = '05:00' WHERE id = $1`, w.kf)
+	w.tierCutoff(w.kf, "tenant", uuid.Nil, "05:00")
 	bar, barTag := w.branch(w.kf, "", "18:00", "02:00", true)
 	emp := w.employeeOnTheHierarchy(w.kf, &bar)
 	svc := w.serviceWith(fixtures.BusinessDaySwitchOn(), 30*time.Second)
@@ -210,10 +251,13 @@ func TestRecordDB_TheRustyBarNightIsOneBusinessDay(t *testing.T) {
 // TestRecordDB_TheBusinessDayIsTheProfileBranchesNotTheTappedOnes is the hierarchy end to end
 // (ADR 0032 §A.2, K1): branch A cuts at 06:00, branch B at 04:00, the business at 05:00. A
 // person of A tapping B's plaque meets A's 06:00 — the chain is the person's, not the plaque's —
-// and a person with no profile branch meets the business's 05:00, never the tapped B's.
+// and a person with no profile branch meets the business's 05:00, never the tapped B's. Since
+// M17-28 (choice 4) the person's branch is their UNIT on the day, not the profile;
+// employeeOnTheHierarchy dates the profile branch as the unit, so profile = unit and the value is
+// the same (the name keeps the inventory's handle in test/fixtures/daycutoff_test.go).
 func TestRecordDB_TheBusinessDayIsTheProfileBranchesNotTheTappedOnes(t *testing.T) {
 	w := newHoldingWorld(t)
-	w.exec(`UPDATE tenants SET day_cutoff = '05:00' WHERE id = $1`, w.kf)
+	w.tierCutoff(w.kf, "tenant", uuid.Nil, "05:00")
 	a, _ := w.branch(w.kf, "06:00", "09:00", "17:00", false)
 	b, bTag := w.branch(w.kf, "04:00", "09:00", "17:00", false)
 	tuesday0900 := maltaWall(t, tuesday, 9, 0)
@@ -242,9 +286,9 @@ func TestRecordDB_TheBusinessDayIsTheProfileBranchesNotTheTappedOnes(t *testing.
 // columns); by KF's it would have been the `out`.
 func TestHoldingTap_TheBusinessDayIsTheEmployersOnThePeersPlaque(t *testing.T) {
 	w := newHoldingWorld(t)
-	w.exec(`UPDATE tenants SET day_cutoff = '06:00' WHERE id = $1`, w.km)
-	w.exec(`UPDATE tenants SET day_cutoff = '04:00' WHERE id = $1`, w.kf)
-	w.exec(`UPDATE locations SET day_cutoff = '04:00' WHERE id = $1`, w.kfVenue)
+	w.tierCutoff(w.km, "tenant", uuid.Nil, "06:00")
+	w.tierCutoff(w.kf, "tenant", uuid.Nil, "04:00")
+	w.tierCutoff(w.kf, "location", w.kfVenue, "04:00")
 	emp := w.employeeOnTheHierarchy(w.km, nil)
 	w.seedIn(w.km, emp, w.kmVenue, w.kmTag, maltaWall(t, tuesday, 5, 30))
 
@@ -304,7 +348,7 @@ func TestRecordDB_OnlyADirectedTapFreezesABusinessDay(t *testing.T) {
 func cutShiftScene(t *testing.T) (w *holdingWorld, emp uuid.UUID, tag string, checkout time.Time) {
 	t.Helper()
 	w = newHoldingWorld(t)
-	w.exec(`UPDATE tenants SET day_cutoff = '05:00' WHERE id = $1`, w.kf)
+	w.tierCutoff(w.kf, "tenant", uuid.Nil, "05:00")
 	bakery, tag := w.branch(w.kf, "", "04:00", "12:00", false)
 	emp = w.employeeOnTheHierarchy(w.kf, &bakery)
 	w.seedIn(w.kf, emp, bakery, tag, maltaWall(t, tuesday, 3, 58))

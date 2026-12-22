@@ -23,10 +23,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // withPoolSize sets pool_max_conns on a DSN.
@@ -231,6 +233,41 @@ func ownerTenantTx(t *testing.T, tenantID uuid.UUID, fn func(ctx context.Context
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// fixtureOwnerPools caches fixtureOwner's pool per test: a fixture that dates a value for every person it adds
+// would otherwise open a pool per call.
+var fixtureOwnerPools = struct {
+	sync.Mutex
+	m map[*testing.T]*pgxpool.Pool
+}{m: map[*testing.T]*pgxpool.Pool{}}
+
+// fixtureOwner is the owner connection test/fixtures dates a business day value on (fixtures.Owner; a fixture
+// opens none -- internal/db's connect wire): one small pool on DATABASE_MIGRATE_URL per test, closed when the
+// test ends.
+func fixtureOwner(t *testing.T) fixtures.Owner {
+	t.Helper()
+	fixtureOwnerPools.Lock()
+	defer fixtureOwnerPools.Unlock()
+	if pool, ok := fixtureOwnerPools.m[t]; ok {
+		return pool
+	}
+	dsn := os.Getenv("DATABASE_MIGRATE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_MIGRATE_URL is required: a fixture dates a business day value as the owner (M17-28)")
+	}
+	pool, err := pgxpool.New(context.Background(), withPoolSize(t, dsn, 2))
+	if err != nil {
+		t.Fatalf("owner pool: %v", err)
+	}
+	fixtureOwnerPools.m[t] = pool
+	t.Cleanup(func() {
+		fixtureOwnerPools.Lock()
+		delete(fixtureOwnerPools.m, t)
+		fixtureOwnerPools.Unlock()
+		pool.Close()
+	})
+	return pool
 }
 
 func (f *staffFixture) liveRef(t *testing.T, tenantID uuid.UUID, ref string) int {

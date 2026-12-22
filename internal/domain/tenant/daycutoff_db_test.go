@@ -26,6 +26,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/dayread"
 	"github.com/atknatk/tappa/internal/store"
 	"github.com/atknatk/tappa/test/fixtures"
 )
@@ -64,6 +65,18 @@ func newCutoffFixture(t *testing.T, from *time.Time) *cutoffFixture {
 	f := &cutoffFixture{t: t, data: data, cutoffs: c, tenant: uuid.New(), actor: uuid.New()}
 	f.exec(`INSERT INTO tenants (id, name, vat_number, business_type, structure)
 	        VALUES ($1, 'Cutoff Test Ltd', $2, 'restaurant', 'multi')`, f.tenant, "VAT-"+f.tenant.String())
+	// THE ACTOR IS A REAL OWNER ROW (M17-28): since 00160 every level's Set writes a dated row whose created_by is a
+	// composite key to admin_users in the same business, and names the transaction's actor -- an id with no row is
+	// refused by the foreign key. As the owner (ownerTenantTx; it skips without DATABASE_MIGRATE_URL, which the
+	// fixture's people need anyway for their dated unit).
+	if err := ownerTenantTx(t, f.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role)
+		                        VALUES ($1, $2, 'Owner', $3, $4, 'owner')`,
+			f.actor, f.tenant, "cutoff-owner-"+f.actor.String()+"@example.test", "$2a$12$"+strings.Repeat("h", 53))
+		return err
+	}); err != nil {
+		t.Fatalf("the fixture's owner: %v", err)
+	}
 	return f
 }
 
@@ -115,6 +128,11 @@ func (f *cutoffFixture) person(name string, branch *uuid.UUID, department *uuid.
 	}
 	f.exec(`INSERT INTO employees (id, tenant_id, location_id, department_id, full_name, status, invited_at, external_ref)
 	        VALUES ($1, $2, $3, $4, $5, 'active', now(), $6)`, id, f.tenant, branch, department, name, ref)
+	// The screen reads the person's branch and department from TODAY's unit (M17-28 choice 8), not the profile: the
+	// profile pair is dated as the starting unit, the row 00127's backfill writes (none without a branch -- K-14).
+	if err := fixtures.DateProfileUnit(context.Background(), fixtureOwner(f.t), f.tenant, id); err != nil {
+		f.t.Fatalf("the person's unit: %v", err)
+	}
 	return id
 }
 
@@ -152,21 +170,62 @@ func (f *cutoffFixture) review(level CutoffLevel, subject uuid.UUID, value *time
 	return r
 }
 
-// tapCutoff is what the TAP reads for the person: GetEmployeeForTap's effective_day_cutoff.
+// tapCutoff is the tap's own read (the M17-28 review's B3): dayread.Cutoff over the dated rows and the day's unit, at
+// this instant, with the switch on -- not the columns' coalesce, which is only their mirror. The screen must agree with
+// it.
 func (f *cutoffFixture) tapCutoff(employee uuid.UUID) time.Duration {
 	f.t.Helper()
 	var out time.Duration
 	if err := f.data.WithTenant(context.Background(), f.tenant, func(ctx context.Context, tx pgx.Tx) error {
-		row, err := store.New(tx).GetEmployeeForTap(ctx, store.GetEmployeeForTapParams{TenantID: f.tenant, EmployeeID: employee})
+		q := store.New(tx)
+		clock, err := q.GetTenantClock(ctx, f.tenant)
 		if err != nil {
 			return err
 		}
-		out = time.Duration(row.EffectiveDayCutoff.Microseconds) * time.Microsecond
+		now := time.Now()
+		on := now.Add(-48 * time.Hour)
+		got, err := dayread.Cutoff(ctx, q, f.tenant, employee, clock.Timezone, &on, now, now, dayread.Tap)
+		if err != nil {
+			return err
+		}
+		if got == nil {
+			return errors.New("the tap read no business day")
+		}
+		out = got.Cutoff
 		return nil
 	}); err != nil {
 		f.t.Fatal(err)
 	}
 	return out
+}
+
+// dateTier and datePerson write a value the way the panel's history does (B3): a dated row from fixtures.FixtureDayFrom
+// and its column, the mirror -- never a column alone, which the screen and the tap no longer read. clock "" = inherit.
+func (f *cutoffFixture) dateTier(level string, subject uuid.UUID, clock string) {
+	f.t.Helper()
+	if err := fixtures.DateTierCutoff(context.Background(), fixtureOwner(f.t), f.tenant, level, subject, clockOf(f.t, clock)); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *cutoffFixture) datePerson(employee uuid.UUID, clock string) {
+	f.t.Helper()
+	if err := fixtures.DatePersonCutoff(context.Background(), fixtureOwner(f.t), f.tenant, employee, clockOf(f.t, clock)); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func clockOf(t *testing.T, clock string) *time.Duration {
+	t.Helper()
+	if clock == "" {
+		return nil
+	}
+	c, err := time.Parse("15:04", clock)
+	if err != nil {
+		t.Fatalf("clock %q: %v", clock, err)
+	}
+	d := time.Duration(c.Hour())*time.Hour + time.Duration(c.Minute())*time.Minute
+	return &d
 }
 
 func (f *cutoffFixture) trail(action string, target uuid.UUID) []string {
@@ -195,13 +254,15 @@ func (f *cutoffFixture) trail(action string, target uuid.UUID) []string {
 
 func dur(h, m int) *time.Duration { d := hm(h, m); return &d }
 
-// TestDayCutoffDB_ABranchCutoffReachesItsProfilePeopleAsFromTheBranch is the card's own
+// TestDayCutoffDB_ABranchCutoffReachesItsUnitPeopleAsFromTheBranch is the card's own
 // departmentless tenant: a cutoff written on a branch makes the card of each person whose
-// PROFILE branch it is say "from <branch>", with the value the tap itself reads
-// (GetEmployeeForTap) -- for the branch's people, for a person with their own value, for a
-// person of another branch and for one with no profile branch at all. The write is one row
-// and one trail entry with the old and new value; the same value again writes neither.
-func TestDayCutoffDB_ABranchCutoffReachesItsProfilePeopleAsFromTheBranch(t *testing.T) {
+// UNIT branch it is say "from <branch>", with the value the tap reads (dayread.Cutoff;
+// tapCutoff) -- for the branch's people, for a person with their own value, for a person of
+// another branch and for one with no branch at all. The write is one row and one trail entry
+// with the old and new value; the same value again writes neither. M17-28 choice 4: the
+// branch is the person's unit on the day, not the profile; with profile = unit (f.person
+// dates the profile pair) the value is the same.
+func TestDayCutoffDB_ABranchCutoffReachesItsUnitPeopleAsFromTheBranch(t *testing.T) {
 	f := newCutoffFixture(t, nil)
 	sliema := f.venue("Sliema", "10:00", "22:00", false)
 	gzira := f.venue("Gzira", "10:00", "22:00", false)
@@ -209,11 +270,11 @@ func TestDayCutoffDB_ABranchCutoffReachesItsProfilePeopleAsFromTheBranch(t *test
 	joe := f.person("Joe Vella", &sliema, nil)
 	anna := f.person("Anna Zammit", &gzira, nil)
 	api := f.person("Api Person", nil, nil)
-	f.exec(`UPDATE employees SET day_cutoff = '07:00' WHERE tenant_id = $1 AND id = $2`, f.tenant, joe)
+	f.datePerson(joe, "07:00")
 	// Kim is Sliema's too, in a department with its own value: the department is more
 	// specific than the branch, so the branch does not reach her either.
 	kitchen := f.department(sliema, "Kitchen", "10:00", "22:00")
-	f.exec(`UPDATE departments SET day_cutoff = '04:00' WHERE tenant_id = $1 AND id = $2`, f.tenant, kitchen)
+	f.dateTier("department", kitchen, "04:00")
 	f.person("Kim Abela", &sliema, &kitchen)
 
 	// Who the branch level reaches: Maria; not Joe (his own value is more specific), not Kim
@@ -335,7 +396,7 @@ func TestDayCutoffDB_ADepartmentsOwnShiftIsWarnedBeforeAnybodyIsPlaced(t *testin
 		t.Fatalf("suggestion %v is inside the band", r.Suggested)
 	}
 	baker := f.person("Baker", &plant, &bakery)
-	f.exec(`UPDATE locations SET day_cutoff = '06:00' WHERE tenant_id = $1 AND id = $2`, f.tenant, plant)
+	f.dateTier("location", plant, "06:00")
 	if _, err := f.set(CutoffDepartment, bakery, dur(23, 0)); err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +431,7 @@ func TestDayCutoffDB_CountsTheOpenCheckInsTheChangeWouldSplit(t *testing.T) {
 	in := now.Add(-2 * time.Hour)
 	f.tap(maria, sliema, in, "in")
 	f.tap(joe, sliema, in, "in")
-	f.exec(`UPDATE employees SET day_cutoff = '05:00' WHERE tenant_id = $1 AND id = $2`, f.tenant, joe)
+	f.datePerson(joe, "05:00")
 	f.tap(paul, sliema, in, "in")
 	f.tap(paul, sliema, in.Add(time.Hour), "out")
 
@@ -380,7 +441,7 @@ func TestDayCutoffDB_CountsTheOpenCheckInsTheChangeWouldSplit(t *testing.T) {
 	}
 	// The business day starts 6 h before the entry (B_old = in + 18 h) and would start 1 h
 	// after it (B_new = in + 1 h): earlier, and inside its 18 hours.
-	f.exec(`UPDATE locations SET day_cutoff = $3::time WHERE tenant_id = $1 AND id = $2`, f.tenant, sliema, ClockText(wall(in.Add(-6*time.Hour))))
+	f.dateTier("location", sliema, ClockText(wall(in.Add(-6*time.Hour))))
 	r := f.review(CutoffBranch, sliema, wall(in.Add(time.Hour)), now)
 	if r.OpenSplit != 1 || r.OpenCapped {
 		t.Fatalf("split %d (capped %v), want exactly Maria's entry", r.OpenSplit, r.OpenCapped)
@@ -400,8 +461,8 @@ func TestDayCutoffDB_AMoveSaysWhenItChangesTheCutoff(t *testing.T) {
 	plant := f.venue("Plant", "09:00", "17:00", false)
 	bakery := f.department(plant, "Pastry & Bakery", "04:00", "12:00")
 	julians := f.venue("St Julians", "10:00", "22:00", false)
-	f.exec(`UPDATE locations SET day_cutoff = '23:00' WHERE tenant_id = $1 AND id = $2`, f.tenant, sliema)
-	f.exec(`UPDATE locations SET day_cutoff = '23:00' WHERE tenant_id = $1 AND id = $2`, f.tenant, julians)
+	f.dateTier("location", sliema, "23:00")
+	f.dateTier("location", julians, "23:00")
 	maria := f.person("Maria Borg", &sliema, nil)
 	now := time.Now()
 
@@ -576,7 +637,7 @@ func TestDayCutoffDB_OnlyTheEntryTheEngineCouldCloseIsCounted(t *testing.T) {
 	f := newCutoffFixture(t, fixtures.BusinessDaySwitchOn())
 	now := time.Now().Truncate(time.Minute)
 	setBranch := func(venue uuid.UUID, at time.Time) {
-		f.exec(`UPDATE locations SET day_cutoff = $3::time WHERE tenant_id = $1 AND id = $2`, f.tenant, venue, ClockText(wallIn(t, at)))
+		f.dateTier("location", venue, ClockText(wallIn(t, at)))
 	}
 
 	a := f.venue("A", "", "", false)
@@ -645,15 +706,15 @@ func TestDayCutoffDB_OnlyTheEntryTheEngineCouldCloseIsCounted(t *testing.T) {
 // TestDayCutoffDB_ADepartmentsShiftIsCheckedAtItsMembersOwnCutoff is review ORTA-2's
 // measurement: Bakery sits at Plant (06:00), its shift is 05:00-13:00, its one member's
 // profile branch is Shop (no value) and the business is 23:00. The member's cutoff is 23:00
-// (GetEmployeeForTap), outside the band, so neither the department's review nor the
+// (the tap's read), outside the band, so neither the department's review nor the
 // business's says "06:00 falls inside Bakery's shift" -- the estimate from the department's
 // own venue is for a department with nobody in it.
 func TestDayCutoffDB_ADepartmentsShiftIsCheckedAtItsMembersOwnCutoff(t *testing.T) {
 	f := newCutoffFixture(t, nil)
-	f.exec(`UPDATE tenants SET day_cutoff = '23:00' WHERE id = $1`, f.tenant)
+	f.dateTier("tenant", uuid.Nil, "23:00")
 	plant := f.venue("Plant", "", "", false)
 	shop := f.venue("Shop", "", "", false)
-	f.exec(`UPDATE locations SET day_cutoff = '06:00' WHERE tenant_id = $1 AND id = $2`, f.tenant, plant)
+	f.dateTier("location", plant, "06:00")
 	bakery := f.department(plant, "Bakery", "05:00", "13:00")
 	baker := f.person("Baker", &shop, &bakery)
 	if got := f.tapCutoff(baker); got != hm(23, 0) {
@@ -676,7 +737,7 @@ func TestDayCutoffDB_ADepartmentsShiftIsCheckedAtItsMembersOwnCutoff(t *testing.
 	g := newCutoffFixture(t, nil)
 	yard := g.venue("Yard", "", "", false)
 	store := g.venue("Store", "", "", false)
-	g.exec(`UPDATE locations SET day_cutoff = '23:00' WHERE tenant_id = $1 AND id = $2`, g.tenant, store)
+	g.dateTier("location", store, "23:00")
 	mill := g.department(yard, "Mill", "05:00", "13:00")
 	g.person("Miller", &store, &mill)
 	if r := g.review(CutoffBusiness, uuid.Nil, dur(5, 0), now); len(r.Conflicts) != 0 {
@@ -690,7 +751,7 @@ func TestDayCutoffDB_ADepartmentsShiftIsCheckedAtItsMembersOwnCutoff(t *testing.
 	bar := h.venue("Bar", "04:00", "12:00", false)
 	for _, name := range []string{"Ann", "Bob"} {
 		p := h.person(name, &bar, nil)
-		h.exec(`UPDATE employees SET day_cutoff = '23:00' WHERE tenant_id = $1 AND id = $2`, h.tenant, p)
+		h.datePerson(p, "23:00")
 	}
 	if r := h.review(CutoffBranch, bar, nil, now); len(r.Conflicts) != 0 || r.People != 0 {
 		t.Errorf("Bar's branch level with only self-set members: %+v (people %d)", r.Conflicts, r.People)

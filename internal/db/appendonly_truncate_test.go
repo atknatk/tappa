@@ -79,8 +79,8 @@ import (
 // TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector.
 // ============================================================================
 
-// truncateTargets are the append-only tables -- 00021's six, 00068's two, 00097's one, 00127's one, 00142's two and
-// 00144's two -- and the statement that empties each. Six of them are written with CASCADE because a FK child would
+// truncateTargets are the append-only tables -- 00021's six, 00068's two, 00097's one, 00127's one, 00142's two,
+// 00144's two and 00160's three -- and the statement that empties each. Six of them are written with CASCADE because a FK child would
 // otherwise refuse the statement before any trigger could fire (transaction_reviews under
 // transactions; transactions under policy_versions; punch_claim_decisions under punch_claims; shift_log under
 // planned_shifts; leave_records and leave_steps under shift_log (00144); leave_steps under leave_records --
@@ -116,6 +116,11 @@ var truncateTargets = []struct {
 	{"leave_steps", "TRUNCATE leave_steps"},
 	// 00147 (M17-29): a record's void. No table references it.
 	{"transaction_voids", "TRUNCATE transaction_voids"},
+	// 00160 (M17-28): the dated business day -- a person's cutoff history, their one-day exceptions and the cascade's
+	// tier history. No table references them.
+	{"employee_day_cutoff_history", "TRUNCATE employee_day_cutoff_history"},
+	{"employee_day_cutoff_exceptions", "TRUNCATE employee_day_cutoff_exceptions"},
+	{"day_cutoff_tier_history", "TRUNCATE day_cutoff_tier_history"},
 }
 
 // SQLSTATEs the retry loop classifies on, named rather than matched on message
@@ -162,7 +167,7 @@ const (
 // DERIVED FROM THE COUNT (M17-29, 00147, 2026-12-22; M17-31's shape, so the stack's merge moves only the count):
 // transaction_voids takes the closure to 61 (CI run 50974462339), above M17-20's bound of 60, the crossing
 // m17-devir.md §5 named. The constant is no longer a remembered number moved by hand: it is probeHeadroom of
-// deadlock_timeout spread over the measured closure, in whole milliseconds -- 750ms / 61 = 12ms (732ms worst case). A
+// deadlock_timeout spread over the measured closure, in whole milliseconds -- 750ms / 64 = 11ms (704ms worst case). A
 // card that adds a tenant table writes the new count into tenantsClosureRelations (the gate below fails on a stale
 // one, naming the count) and the constant follows; the inequality gate still reads both operands from the live
 // database.
@@ -174,8 +179,9 @@ const (
 
 // tenantsClosureRelations is the closure as measured, written down (the third eye's round 2: a bound alone hides the
 // number). A migration that adds a table keyed to the closure updates it -- the gate's message names the new count.
-// 60 at 00144; 00147's transaction_voids (keyed to tenants, referenced by nothing) makes it 61.
-const tenantsClosureRelations = 61
+// 60 at 00144; 00147's transaction_voids (keyed to tenants, referenced by nothing) makes it 61; 00160's three tables,
+// each keyed to tenants and referenced by nothing, make it 64.
+const tenantsClosureRelations = 64
 
 // probeAttempts is the retry budget, and it is dated rather than derived because
 // nothing mechanical can pin "generous enough".
@@ -631,7 +637,7 @@ func TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector(t *testing.T) 
 	}
 	if relations != tenantsClosureRelations {
 		t.Errorf("the cascade closure of tenants is %d relations, and tenantsClosureRelations says %d: write the measured "+
-			"count down (probeLockTimeout follows it; ADR 0052's M17-29 note)", relations, tenantsClosureRelations)
+			"count down (probeLockTimeout follows it; ADR 0052's M17-29 and M17-28 notes)", relations, tenantsClosureRelations)
 	}
 
 	worst := time.Duration(relations) * probeLockTimeout

@@ -938,6 +938,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// same way.
 			down = voidSetAsideSQL + "\n" + down
 		}
+		if n == businessDayMigration {
+			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
+			// tests commit them -- set aside the same way.
+			down = businessDaySetAsideSQL + "\n" + down
+		}
 		if n == managerLinkMigration || n == managerLinkBeltMigration || n == managerLinkDecisionsMigration {
 			// M17-49: 00129's, 00132's and 00133's Downs refuse while an employee row is linked, and the card's
 			// domain tests commit links -- set aside the same way (unlinked in the walk's transaction).

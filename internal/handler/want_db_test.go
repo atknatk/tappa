@@ -14,7 +14,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/checkin"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // wantWarning is the one line Checkin writes for a want it cannot read.
@@ -447,14 +447,22 @@ func TestCheckinDB_AnUnparsableBodyIsA400BeforeWantIsRead(t *testing.T) {
 func TestCheckinDB_AStalePagePressedAfterTheCutoffIsTheChoiceAndListedAsCheckInMissing(t *testing.T) {
 	h := newTapHarness(t)
 	emp := h.newEmployee(t, "active")
+	// The wall clock a minute ago in the tenant's zone, by the database's clock; then DATED as the person's own
+	// value (M17-28: the tap reads the dated row, not employees.day_cutoff -- fixtures.DatePersonCutoff writes both),
+	// newer than newEmployee's far one on the same start, so it wins.
+	var wall string
 	if err := h.data.WithTenant(context.Background(), h.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE employees e SET day_cutoff = to_char((now() AT TIME ZONE t.timezone) - interval '1 minute', 'HH24:MI')::time
-		                            FROM tenants t WHERE t.id = e.tenant_id AND e.tenant_id = $1 AND e.id = $2`, h.tenantID, emp)
-		if err == nil && tag.RowsAffected() != 1 {
-			err = fmt.Errorf("%d rows", tag.RowsAffected())
-		}
-		return err
+		return tx.QueryRow(ctx, `SELECT to_char((now() AT TIME ZONE t.timezone) - interval '1 minute', 'HH24:MI')
+		                         FROM tenants t WHERE t.id = $1`, h.tenantID).Scan(&wall)
 	}); err != nil {
+		t.Fatalf("the wall clock a minute ago: %v", err)
+	}
+	clock, err := time.Parse("15:04", wall)
+	if err != nil {
+		t.Fatalf("the wall clock a minute ago: %q: %v", wall, err)
+	}
+	aMinuteAgo := time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute
+	if err := fixtures.DatePersonCutoff(context.Background(), fixtureOwner(t), h.tenantID, emp, &aMinuteAgo); err != nil {
 		t.Fatalf("the employee's cutoff a minute ago: %v", err)
 	}
 	h.seedTapAgedBy(t, emp, 2*time.Hour, "in", false)

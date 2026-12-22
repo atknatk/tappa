@@ -31,6 +31,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/atknatk/tappa/internal/domain/review"
 	"github.com/atknatk/tappa/internal/liveqr"
@@ -124,9 +125,21 @@ func (h *liveHarness) scan(t *testing.T, tok string, cookie *http.Cookie, remote
 func (h *liveHarness) clone(t *testing.T) (uuid.UUID, *http.Cookie) {
 	t.Helper()
 	id := h.newEmployee(t, "active")
-	if _, err := h.owner.Exec(context.Background(),
-		`UPDATE employees SET day_cutoff = (SELECT day_cutoff FROM employees WHERE id = $2), full_name = 'Maria Borg'
-		  WHERE id = $1`, id, h.employeeID); err != nil {
+	if _, err := h.owner.Exec(context.Background(), `UPDATE employees SET full_name = 'Maria Borg' WHERE id = $1`, id); err != nil {
+		t.Fatalf("clone the name: %v", err)
+	}
+	// The cutoff is copied as a DATED value (M17-28: the tap reads the person's dated row, not the column;
+	// fixtures.DatePersonCutoff writes both). The harness employee's column is the mirror of their own dated value.
+	var own pgtype.Time
+	if err := h.owner.QueryRow(context.Background(), `SELECT day_cutoff FROM employees WHERE id = $1`, h.employeeID).Scan(&own); err != nil {
+		t.Fatalf("read the cutoff: %v", err)
+	}
+	var cutoff *time.Duration
+	if own.Valid {
+		c := time.Duration(own.Microseconds) * time.Microsecond
+		cutoff = &c
+	}
+	if err := fixtures.DatePersonCutoff(context.Background(), fixtureOwner(t), h.tenantID, id, cutoff); err != nil {
 		t.Fatalf("clone the cutoff: %v", err)
 	}
 	return id, h.cookieForEmployee(t, id)

@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/geo"
 	"github.com/atknatk/tappa/internal/netx"
 	"github.com/atknatk/tappa/internal/policy"
@@ -843,7 +844,18 @@ func resolveDirection(in Input) direction {
 //     instant belongs to the new day, so the earlier one is where that day starts.
 //   - A wall clock that does NOT happen (spring, e.g. 02:30 in Malta) is the instant
 //     time.Date normalises it to; tests pin the result.
+//
+// PER-DAY CUTOFFS (M17-28, c.Days set): S is workweek.BusinessDayAt's Start -- the same
+// three candidates, each day's own cutoff on its own day, the latest DAY not after `at`.
+// With one value for every day it is this algorithm (workweek pins the instants below).
 func BusinessDayStart(at time.Time, c DayCutoff) (time.Time, bool) {
+	if c.Days != nil {
+		b, ok := perDay(at, c)
+		if !ok {
+			return time.Time{}, false // a day Days cannot resolve is no business day, never a guess
+		}
+		return b.Start, true
+	}
 	loc, ok := cutoffZone(c)
 	if !ok {
 		return time.Time{}, false
@@ -851,12 +863,41 @@ func BusinessDayStart(at time.Time, c DayCutoff) (time.Time, bool) {
 	return businessDayStartIn(at, c.Cutoff, loc)
 }
 
+// perDay is the business day of `at` under c's per-day cutoffs, in c's zone.
+func perDay(at time.Time, c DayCutoff) (workweek.BusinessDay, bool) {
+	if c.Timezone == "" {
+		return workweek.BusinessDay{}, false
+	}
+	loc, err := time.LoadLocation(c.Timezone)
+	if err != nil {
+		return workweek.BusinessDay{}, false
+	}
+	b, ok := workweek.BusinessDayAt(at, loc, c.Days)
+	if !ok {
+		return workweek.BusinessDay{}, false
+	}
+	return b, true
+}
+
 // NextBusinessDayStart is Next(S): the instant the business day starting at `start`
 // ends — S(start + 26 h) (ADR 0032 §A.3), NOT start's local date plus one day. A
 // business day is 22–26 h long across every zone the property test sweeps; 26 h past
 // a start is therefore always inside the following day and never past its end. Its
 // ok is BusinessDayStart's.
+//
+// PER-DAY CUTOFFS (M17-28, c.Days set): the END of the business day `start` falls in --
+// D+1 @ H(D+1), built directly (HR-REF §4.3.1). "+26 h" is wrong once the cutoff
+// changes: H(D) = 00:00 and H(D+1) = 23:00 make a 47-hour day, and 26 h past its start
+// is still inside it. For a true start the two rules agree whenever the cutoff is
+// constant; a frozen S (a claim's anchor) is read as "the day it falls in today".
 func NextBusinessDayStart(start time.Time, c DayCutoff) (time.Time, bool) {
+	if c.Days != nil {
+		b, ok := perDay(start, c)
+		if !ok {
+			return time.Time{}, false
+		}
+		return b.End, true
+	}
 	loc, ok := cutoffZone(c)
 	if !ok {
 		return time.Time{}, false

@@ -6848,7 +6848,7 @@ kararıdır (CLAUDE.md §10).
       `origin/main` 00117'de, çakışma yok). M16 Faz H **00118–00121**'i ayırmış ve uygulamamıştır
       (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. M17 önce
       `main`'e girerse üretim 00144'te olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
-      karar verilir: Faz H önce ya da Faz H'nin dosyaları 00145+'ya yeniden numaralanır. Commit anında numara alacak M16-61 ve
+      karar verilir: Faz H önce ya da Faz H'nin dosyaları 00160+'ya yeniden numaralanır. Commit anında numara alacak M16-61 ve
       koşullu M16-56 da aynı ölçümü yapar.
 - [ ] **Birleşik dalda CI yeşil.** M17-06 birleştikten sonra `ci` koşusu `make check` ve `make audit` ile yeşil olmalı. M17-11
       kartının *"Kapanış"* bloğundaki yer tutucular o koşunun çıktısıyla doldurulur.
@@ -6936,6 +6936,130 @@ eski bir sürüm koşulursa iki tablo geri verilir ve 00144'ün DO bloğu elle y
 *"not on this branch"* / *"needs a permanent exception"* cümleleri bu tarihten önce yazıldı ve eskidir; uygulanmış migration
 değiştirilmez, güncel durum bu paragraftır.
 
+## M17-28 — tarihli iş günü (00160)
+
+> Yazıldı 2026-12-22 (M17-28). Q100 açıkken dalda; birleştirme Q100'ün cevabını bekler. İddialar migration okunarak kuruldu; üretimde
+> ölçülmedi.
+
+**Ne yapar.** Üç append-only tablo doğar (`employee_day_cutoff_history`, `employee_day_cutoff_exceptions`, `day_cutoff_tier_history`),
+iki tetikleyici fonksiyonu (`day_cutoff_names_the_actor`, `day_cutoff_not_on_own_row`) ve yetkileri geri okuyan bir öz denetim.
+Geri doldurma her işletmeye (`tenants.day_cutoff`) ve `day_cutoff`'u dolu her şubeye, departmana ve kişiye, işletmenin oluşturulduğu
+günden (işletme diliminde) bir `backfill` satırı yazar; NULL satır yazmaz. Son blok kapsama sorgusu 0 değilse **reddeder**; NOTICE
+*"migration 00160 (M17-28): N starting business-day row(s) written"* yazılan satır sayısıdır.
+
+**Okuma değişir.** Dokunuş, tap ekranının tahmini ve talep iş gününü artık bu tablolardan çözer (istisna › kişi geçmişi › departman ›
+şube › işletme › 05:00); şube ve departman kişinin **o günkü birim atamasıdır** (`employee_unit_assignments`), profil değil — ADR 0053
+§3.3'ün adlandırılmış sapması: taşıma haftasında dokunuş eski birimin kesimini okur. 00064'ün dört sütunu ayna olarak kalır: her yazma
+aynı işlemde sütunu bugünkü değere eşitler.
+
+**Kilitler.** Bileşik anahtarlar commit'e dek `tenants`, `employees`, `locations`, `departments` ve `admin_users` üzerinde SHARE ROW
+EXCLUSIVE alır (00144'ün emsali): dokunuşun `FOR KEY SHARE`'i beklemez, bu tabloların yazarları dosyanın süresince bekler. İlk ifade
+`lock_timeout = '1s'`. Sıcak tabloya indeks eklenmez; dokunuşun yeni okuması `employee_unit_assignments`'ta 00127'nin
+`(tenant_id, employee_id, effective_from)` indeksini kullanır. `TRUNCATE tenants CASCADE`'in kapanışı 00160'ten sonra 63 ilişkidir
+(`tenantsClosureRelations`, sınır 66).
+
+**Rollout penceresi (adlandırılmış bedel).** Migration rollout'tan önce koşar; pencerede **eski** pod'un iş günü yazması (ayar ekranı)
+yalnız sütunu yazar, tarihli satırı yazmaz — yeni pod o düzeyi geri doldurmanın değeriyle okur (ekran, `Set`'in *"değer zaten bu"*
+karşılaştırması ve dokunuş tarihli satırları okur, sütunu değil — M17-28 incelemesi B4). Rollout biter bitmez `tappa_owner` ile
+ayrışma sorgusu koşulur (salt okuma; **0 satır** beklenir). Dört düzeyi de kapsar; bugün (işletme diliminde) tarihli satırı olmayan bir
+özne yalnız sütunu çözücünün o özne için okuduğundan farklıysa sayılır — işletmede 05:00'tan farklı, şube/departman/kişide NULL değil:
+
+```sql
+-- psql'de ilk satır: reddedilen rol denetiminden sonra psql sürmez; sürseydi aşağıdaki SELECT RLS altında yanlış bir "(0 rows)" basardı
+\set ON_ERROR_STOP on
+-- rol denetimi (00082'nin biçimi): RLS altında sorgu hiçbir işletmeyi okumaz ve "0 satır" yanlış bir temizlik olurdu
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'M17-28 runbook: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the drift query would read no business and the fix would write nothing. Run it as tappa_owner. Nothing was changed.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+END $$;
+-- sütunu bugünkü tarihli değerden ayrışan özneler (en geç başlangıç <= bugün, sonra en yeni created_at, sonra en büyük id) -- 0 satır
+CREATE TEMP VIEW m1728_drift AS
+SELECT 'tenant'::text AS level, t.id AS tenant_id, t.id AS subject, t.day_cutoff AS col, d.id IS NOT NULL AS dated, d.day_cutoff AS value,
+       (now() AT TIME ZONE t.timezone)::date AS today
+  FROM public.tenants AS t
+  LEFT JOIN LATERAL (SELECT h.id, h.day_cutoff FROM public.day_cutoff_tier_history AS h
+                      WHERE h.tenant_id = t.id AND h.level = 'tenant' AND h.effective_from <= (now() AT TIME ZONE t.timezone)::date
+                      ORDER BY h.effective_from DESC, h.created_at DESC, h.id DESC LIMIT 1) AS d ON true
+UNION ALL
+SELECT 'location', l.tenant_id, l.id, l.day_cutoff, d.id IS NOT NULL, d.day_cutoff, (now() AT TIME ZONE t.timezone)::date
+  FROM public.locations AS l JOIN public.tenants AS t ON t.id = l.tenant_id
+  LEFT JOIN LATERAL (SELECT h.id, h.day_cutoff FROM public.day_cutoff_tier_history AS h
+                      WHERE h.tenant_id = l.tenant_id AND h.level = 'location' AND h.location_id = l.id
+                        AND h.effective_from <= (now() AT TIME ZONE t.timezone)::date
+                      ORDER BY h.effective_from DESC, h.created_at DESC, h.id DESC LIMIT 1) AS d ON true
+UNION ALL
+SELECT 'department', x.tenant_id, x.id, x.day_cutoff, d.id IS NOT NULL, d.day_cutoff, (now() AT TIME ZONE t.timezone)::date
+  FROM public.departments AS x JOIN public.tenants AS t ON t.id = x.tenant_id
+  LEFT JOIN LATERAL (SELECT h.id, h.day_cutoff FROM public.day_cutoff_tier_history AS h
+                      WHERE h.tenant_id = x.tenant_id AND h.level = 'department' AND h.department_id = x.id
+                        AND h.effective_from <= (now() AT TIME ZONE t.timezone)::date
+                      ORDER BY h.effective_from DESC, h.created_at DESC, h.id DESC LIMIT 1) AS d ON true
+UNION ALL
+SELECT 'person', e.tenant_id, e.id, e.day_cutoff, d.id IS NOT NULL, d.day_cutoff, (now() AT TIME ZONE t.timezone)::date
+  FROM public.employees AS e JOIN public.tenants AS t ON t.id = e.tenant_id
+  LEFT JOIN LATERAL (SELECT h.id, h.day_cutoff FROM public.employee_day_cutoff_history AS h
+                      WHERE h.tenant_id = e.tenant_id AND h.employee_id = e.id
+                        AND h.effective_from <= (now() AT TIME ZONE t.timezone)::date
+                      ORDER BY h.effective_from DESC, h.created_at DESC, h.id DESC LIMIT 1) AS d ON true;
+
+SELECT level, tenant_id, subject, col FROM m1728_drift
+ WHERE CASE WHEN dated THEN col IS DISTINCT FROM value
+            WHEN level = 'tenant' THEN col IS DISTINCT FROM time '05:00'
+            ELSE col IS NOT NULL END;
+```
+
+Satır dönerse **çare sahibin SQL'idir** (ekrandan *"aynı değeri yeniden kaydet"* değil): her ayrışan özneye bugünden itibaren, sütunun
+değeriyle bir `backfill` satırı yazılır — sütun eski pod'un o pencerede yazdığı son karardır. Aynı oturumda, tek işlemde:
+
+```sql
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL lock_timeout = '1s';
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'M17-28 runbook: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the drift query would read no business and the fix would write nothing. Run it as tappa_owner. Nothing was changed.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+END $$;
+CREATE TEMP TABLE m1728_fix ON COMMIT DROP AS
+SELECT * FROM m1728_drift
+ WHERE CASE WHEN dated THEN col IS DISTINCT FROM value
+            WHEN level = 'tenant' THEN col IS DISTINCT FROM time '05:00'
+            ELSE col IS NOT NULL END;
+INSERT INTO public.day_cutoff_tier_history (tenant_id, level, location_id, department_id, effective_from, day_cutoff, source)
+SELECT f.tenant_id, f.level, CASE WHEN f.level = 'location' THEN f.subject END, CASE WHEN f.level = 'department' THEN f.subject END,
+       f.today, f.col, 'backfill'
+  FROM m1728_fix AS f WHERE f.level <> 'person';
+INSERT INTO public.employee_day_cutoff_history (tenant_id, employee_id, effective_from, day_cutoff, source)
+SELECT f.tenant_id, f.subject, f.today, f.col, 'backfill' FROM m1728_fix AS f WHERE f.level = 'person';
+-- ayrışma sorgusunu yeniden koş: 0 satır; değilse ROLLBACK ve dur
+COMMIT;
+```
+
+`backfill` satırı Down'ın reddini tetiklemez (yalnız `backfill` dışı satır reddettirir) ve aktör kemerleri yalnız `tappa_app` oturumunu
+bağlar. Sorgu bir yazmanın ortasında koşarsa bir sonraki koşu temizdir: yeni pod her yazmada sütunu ve satırı aynı işlemde yazar.
+**Down ve yeniden Up'tan sonra çarenin `backfill` satırı tarihini kaybeder:** Down üç tabloyu düşürür, Up'ın geri doldurması sütunun
+(artık çarenin) değerini işletmenin oluşturulduğu günden yazar — çarenin gününden önceki günler de o değeri okur ve ayrışma sorgusu
+yine 0 satır döner; Down'dan önce `m1728_fix`'in satırlarını (düzey, özne, gün, değer) ve eski değeri kaydedin.
+
+**Down.** Koşan rol süper kullanıcı ya da BYPASSRLS değilse 42501. Sekiz tabloyu tek `LOCK` ile alır; `backfill` dışında bir satır
+(tarihli bir değişiklik ya da bir istisna) varsa 55000 ve hiçbir şey değişmez — satır bir yöneticinin tarihli kararıdır ve sütun onu
+geri yazamaz. Aksi halde üç tabloyu ve iki fonksiyonu düşürür.
+
+**Eski binary yeni şemada.** Tabloları bilmez; sütunları okur ve yazar. Yeni binary'nin yazdığı istisna ve geçmiş tarihli değişiklik
+eski binary'de görünmez (ayna yalnız bugünün değerini taşır). Yeni tabloların `ON DELETE RESTRICT` anahtarları (şube, departman)
+Faz A/B'nin *"in use"* satırını genişletir: bir kademe satırının adlandırdığı şube ya da departman silinemez (23503 → *"in use"*).
+Kapalı başarısızlıktır.
+
+**🔴 Kullanıcının adımı: `scoped-access.sql` (ADR 0048).** Tablolar kişisel veri taşımaz (kesim ve tarih); ADR 0048'in betiği onları
+sıradan tablo gibi kapsar. Deploy'dan sonra betik yeniden koşulur.
+
 ## M17-19 — Faz B: expand/contract ve binary geri alma (00142–00144)
 
 > Yazıldı 2026-12-21 (M17-19 hazırlığı). İddialar **migration'lar ve `origin/main` (95392f9e) okunarak** kuruldu; DB'de ölçülmedi.
@@ -6966,7 +7090,7 @@ Faz B ona bir madde eklemez.
 (`m16-55-business-deletion` 00121'e kadar, diğer Faz H dalları 00120'ye kadar). M17'nin her dalı 00144'te biter; hiçbir dal
 00144'ü aşmaz ve çakışan numara yoktur. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
 biner (00122 > 00121). **M17 önce girerse** Faz H'nin 00118–00121'i M17'nin son dosyasından sonraya yeniden numaralanır (bugün
-00145'ten başlar; sonraki migration'lar eklendikçe kayar). Numara birleştirme anında yeniden ölçülür.
+00160'ten başlar; sonraki migration'lar eklendikçe kayar). Numara birleştirme anında yeniden ölçülür.
 
 ## Yedek ve geri yükleme
 
