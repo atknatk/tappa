@@ -69,8 +69,18 @@ type fakeWorkDayLeave struct {
 	mu       sync.Mutex
 	quick    leave.QuickLeave
 	rejected []leave.Rejected
+	others   []leave.OtherLabel
+	editors  []leave.EditorQuery
 	asked    int
 	locks    []bool
+}
+
+func (f *fakeWorkDayLeave) EditorLeave(_ context.Context, _ leave.Actor, q leave.EditorQuery) (leave.EditorLeave, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked++
+	f.editors = append(f.editors, q)
+	return leave.EditorLeave{Others: f.others}, nil
 }
 
 func (f *fakeWorkDayLeave) QuickLeave(_ context.Context, _ leave.Actor, _ uuid.UUID, _ workweek.Date, locked bool) (leave.QuickLeave, error) {
@@ -735,5 +745,41 @@ func TestWorkDay_ABranchIsDrawnTheOtherUnitsSliceAlone(t *testing.T) {
 	head := newWDWorld(t, "owner", ownerScope(), false, wdDay())
 	if !strings.Contains(head.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String(), "Partner Kitchen") {
 		t.Error("CONTROL: head office's modal does not list the partner punch")
+	}
+}
+
+// TestWorkDay_TheOtherUnitsLabelIsTypedOnlyInView (choice 8, Q85 (a)): the modal asks EditorLeave with its own unit
+// after the door and draws the other units' labels on its day -- the type (the HR label badge) when leave says the
+// record is in the reader's view, "Day marked at {unit}" and no type word when it is not. A label of another day of
+// the week is not the modal's. An in-view label of another unit is the day's active record: drawn once, by its badge.
+func TestWorkDay_TheOtherUnitsLabelIsTypedOnlyInView(t *testing.T) {
+	w := newWDWorld(t, "manager", branchScope(gridVenue), false, wdDay())
+	w.leave.others = []leave.OtherLabel{
+		{Day: wdWednesday, Venue: "Mosta", Code: ""},
+		{Day: wdWednesday.AddDays(1), Venue: "Gzira", Code: leaverules.Sick},
+	}
+	body := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
+	if !strings.Contains(body, "Day marked at Mosta") {
+		t.Error("an out-of-view label is not drawn as the unit's marked day")
+	}
+	for _, leak := range []string{"Gzira", "shift-badge--sick", ">Sick<"} {
+		if strings.Contains(body, leak) {
+			t.Errorf("the modal carries %q (another day's label, or a type)", leak)
+		}
+	}
+	if len(w.leave.editors) != 1 || w.leave.editors[0].Day != wdWednesday || w.leave.editors[0].Unit.LocationID != gridVenue ||
+		w.leave.editors[0].Side != leaverules.Actual || w.leave.editors[0].EmployeeID != whPersonA {
+		t.Errorf("EditorLeave was asked %+v, want the modal's person, day and unit on the actual side", w.leave.editors)
+	}
+
+	head := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+	head.leave.others = []leave.OtherLabel{{Day: wdWednesday, Venue: "Mosta", Department: "Kitchen", Code: leaverules.DayOff}}
+	head.leave.quick = leave.QuickLeave{DayTypes: leave.DayTypes{Markable: true, Active: leaverules.DayOff}, ActiveID: wdRecord, ActiveStatus: leaverules.Planned}
+	body = head.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
+	if !strings.Contains(body, `class="shift-badge shift-badge--day-off">Day Off</span> <span>at Mosta · Kitchen</span>`) {
+		t.Error("an in-view label of another unit is not drawn with its type and unit")
+	}
+	if strings.Contains(body, "Day marked at") || strings.Contains(body, "Planned: Day Off</p>") {
+		t.Error("the in-view label is drawn untyped, or twice")
 	}
 }

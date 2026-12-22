@@ -370,6 +370,17 @@ func wallAt(d workweek.Date, m int, zone *time.Location) time.Time {
 // would be a manual record of the partner's venue, which the business never writes (K-39) -- and a row whose area
 // does not resolve to an own venue gets none either.
 func suggestions(d workhours.Day, scopeVenue uuid.UUID, own map[uuid.UUID]string) []workhours.DaySuggestion {
+	orphans, shifts := suggestionInputs(d, scopeVenue, own)
+	var out []workhours.DaySuggestion
+	for _, g := range suggestCheckIns(orphans, shifts) {
+		out = append(out, workhours.DaySuggestion{Row: g.Pair, At: d.Start.Add(time.Duration(g.Start) * time.Minute), VenueID: g.Area})
+	}
+	return out
+}
+
+// suggestionInputs is suggestions' two sides on H(D)'s line: the orphans and the candidate slices, both measured with
+// MinutesFrom on instants. No orphan, no candidates (nil, nil).
+func suggestionInputs(d workhours.Day, scopeVenue uuid.UUID, own map[uuid.UUID]string) ([]workhours.SuggestOrphan, []workhours.SuggestShift) {
 	var orphans []workhours.SuggestOrphan
 	for i, r := range d.Rows {
 		if r.In != nil || r.Out == nil || r.Out.Partner {
@@ -385,15 +396,11 @@ func suggestions(d workhours.Day, scopeVenue uuid.UUID, own map[uuid.UUID]string
 		orphans = append(orphans, workhours.SuggestOrphan{Pair: i, Out: workhours.MinutesFrom(d.Start, r.Out.At), Area: area})
 	}
 	if len(orphans) == 0 {
-		return nil
+		return nil, nil
 	}
 	shifts := make([]workhours.SuggestShift, 0, len(d.Shifts))
 	for _, s := range d.Shifts {
 		shifts = append(shifts, workhours.SuggestShift{Start: workhours.MinutesFrom(d.Start, s.From), End: workhours.MinutesFrom(d.Start, s.Until)})
 	}
-	var out []workhours.DaySuggestion
-	for _, g := range suggestCheckIns(orphans, shifts) {
-		out = append(out, workhours.DaySuggestion{Row: g.Pair, At: d.Start.Add(time.Duration(g.Start) * time.Minute), VenueID: g.Area})
-	}
-	return out
+	return orphans, shifts
 }

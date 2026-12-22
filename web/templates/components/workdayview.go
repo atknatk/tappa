@@ -33,6 +33,9 @@ type WorkDayView struct {
 	// Shifts are the planned day's lines ("09:00 → 17:00 · Sliema"); Labels its label lines.
 	Shifts []string
 	Labels []string
+	// OtherLabels are the person's planned labels on the day at other units (choice 8): typed only when the record is
+	// in the reader's view, else "Day marked at {unit}".
+	OtherLabels []WorkDayOtherLabel
 	// Rejected are the day's rejected leave records (Q95 (a)).
 	Rejected []WorkDayRejected
 	// Leave is the quick leave section (nil: not drawn).
@@ -89,6 +92,13 @@ type WorkDaySide struct {
 	VoidNote string
 	// VoidAction is the bin's write.
 	VoidAction string
+}
+
+// WorkDayOtherLabel is another unit's planned label of the person on the day. Code and Word are "" when the record is
+// out of the reader's view: the line then names the unit alone.
+type WorkDayOtherLabel struct {
+	Unit       string
+	Code, Word string
 }
 
 // WorkDayRejected is one rejected leave record on the day.

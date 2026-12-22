@@ -14,8 +14,9 @@ package handler
 //	the person                        one of the unit's week row set (the reader's gate, grid.ErrUnknownPerson) -- out
 //	                                  of scope, in no row and not there at all are the SAME 404 (Kabul 1), answered
 //	                                  before the leave, the rejected leave or the void is asked anything
-//	the reads                         the day (internal/domain/workhours/grid), then leave.QuickLeave and
-//	                                  leave.RejectedLeave, then void.Voidable per (person, week) group
+//	the reads                         the day (internal/domain/workhours/grid), then leave.EditorLeave (the other
+//	                                  units' labels), leave.QuickLeave and leave.RejectedLeave, then void.Voidable
+//	                                  per (person, week) group
 //
 // THE VOID BUTTONS ARE THE VOID'S OWN ANSWER (choice 11): Voidable runs the write's gate and stops before the INSERT, so
 // a bin is drawn exactly where the write would void. An out-of-scope record makes its group answer ErrUnknownRecord: the
@@ -71,6 +72,7 @@ type panelWorkDay interface {
 
 // panelWorkDayLeave is the slice of internal/domain/leave the modal reads.
 type panelWorkDayLeave interface {
+	EditorLeave(ctx context.Context, actor leave.Actor, q leave.EditorQuery) (leave.EditorLeave, error)
 	QuickLeave(ctx context.Context, actor leave.Actor, employeeID uuid.UUID, day workweek.Date, locked bool) (leave.QuickLeave, error)
 	RejectedLeave(ctx context.Context, actor leave.Actor, employeeID uuid.UUID, r workweek.Range) ([]leave.Rejected, error)
 }
@@ -326,12 +328,40 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	return v
 }
 
-// workDayLeave is the leave section and the day's rejected leave: the leave's own readers, after the gate.
+// workDayLeave is the leave section, the other units' labels on the day and the day's rejected leave: the leave's own
+// readers, after the gate. The other units' labels are EditorLeave's Others (choice 8; leave's one view definition --
+// the type only when the record is in the reader's view): EditorLeave does not check that the unit is the reader's,
+// and the door has (the card's trap). Any of the three failing is the leave section's one sentence, never another 404:
+// the door already answered who may open the day.
 func (a *AdminAuth) workDayLeave(ctx context.Context, id httpx.AdminIdentity, q workhours.DayQuery, d workhours.Day, v *components.WorkDayView) {
 	if a.workHours.leave == nil {
 		return
 	}
 	actor := id.Admin.Actor()
+	typedElsewhere := map[leaverules.Code]bool{}
+	el, err := a.workHours.leave.EditorLeave(ctx, actor, leave.EditorQuery{EmployeeID: q.EmployeeID, Day: q.Day,
+		Unit: shifts.Unit{LocationID: q.Unit.LocationID, DepartmentID: q.Unit.DepartmentID}, Side: leaverules.Actual})
+	if err != nil {
+		// The error is the domain's (no reason, no note): safe to log.
+		a.log.Warn("panel: could not read the work day's labels at other units", "err", err)
+		v.Problem = workDayLeaveFailed
+	} else {
+		for _, o := range el.Others {
+			if o.Day != q.Day {
+				continue
+			}
+			unit := o.Venue
+			if o.Department != "" {
+				unit += " · " + o.Department
+			}
+			line := components.WorkDayOtherLabel{Unit: unit}
+			if o.Code != "" {
+				line.Code, line.Word = string(o.Code), shiftLabelWords[shifts.LabelKind(o.Code)]
+				typedElsewhere[o.Code] = true
+			}
+			v.OtherLabels = append(v.OtherLabels, line)
+		}
+	}
 	ql, err := a.workHours.leave.QuickLeave(ctx, actor, q.EmployeeID, q.Day, d.Locked)
 	if err != nil {
 		// The error is the domain's (no reason, no note): safe to log. The rest of the modal stands.
@@ -349,7 +379,9 @@ func (a *AdminAuth) workDayLeave(ctx context.Context, id httpx.AdminIdentity, q 
 			}
 		}
 		v.Leave = &lv
-		if ql.Active != "" {
+		// A person has one live record a day: an in-view label of another unit IS the active record, drawn once, by
+		// its badge and unit above.
+		if ql.Active != "" && !typedElsewhere[ql.Active] {
 			w := shiftLabelWords[shifts.LabelKind(ql.Active)]
 			switch ql.ActiveStatus {
 			case leaverules.Planned:

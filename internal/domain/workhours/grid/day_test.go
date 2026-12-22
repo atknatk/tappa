@@ -259,6 +259,22 @@ func TestSuggestions_AreMeasuredFromTheWorkDaysStart(t *testing.T) {
 		t.Errorf("DST night suggestions %+v, want 22:00 CEST on the 24th", got)
 	}
 
+	// N-a: the slice side is measured the way the check-out is. Two slices start at 22:00 CEST; one ends 04:00 CET
+	// (1440 minutes after H(D)), the other 03:30 CET (1410); the check-out is 03:45 CET (1425). On instants the 03:30
+	// slice had ended by the check-out and wins (SuggestCheckIns' step 2). Measured by the wall clock, the two ends
+	// read 60 minutes early (1380, 1350): both ended, the nearer end -- the 04:00 slice -- would win (step 3). The
+	// suggestion's time is 22:00 either way, so the pick is read as the shift index.
+	twoEnds := workhours.Day{Start: dstNight.Start, Window: true,
+		Rows: []workhours.DayRow{out(time.Date(2026, 10, 25, 3, 45, 0, 0, ewZone), ewA, false)},
+		Shifts: []workhours.DayShift{
+			slice(wallAt(dst, 22*60, ewZone), wallAt(dst.AddDays(1), 4*60, ewZone)),
+			slice(wallAt(dst, 22*60, ewZone), wallAt(dst.AddDays(1), 3*60+30, ewZone)),
+		}}
+	orphans, shifts := suggestionInputs(twoEnds, ewA, ewNames)
+	if picked := workhours.SuggestCheckIns(orphans, shifts); len(picked) != 1 || picked[0].Shift != 1 {
+		t.Errorf("DST night with two ends: picked %+v from %+v, want the 03:30 slice (index 1)", picked, shifts)
+	}
+
 	noVenue := day
 	noVenue.Rows = []workhours.DayRow{out(time.Date(2026, 11, 9, 17, 5, 0, 0, ewZone), uuid.Nil, false)}
 	if got := suggestions(noVenue, ewA, ewNames); len(got) != 1 || got[0].VenueID != ewA {

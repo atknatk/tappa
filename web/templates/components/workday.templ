@@ -208,7 +208,7 @@ templ workDaySide(s WorkDaySide, v WorkDayView) {
 templ workDayPlanned(v WorkDayView) {
 	<section class="flex flex-col gap-1" aria-labelledby="work-day-planned">
 		<h3 id="work-day-planned" class="lbl">Planned</h3>
-		if len(v.Shifts) == 0 && len(v.Labels) == 0 {
+		if len(v.Shifts) == 0 && len(v.Labels) == 0 && len(v.OtherLabels) == 0 {
 			<p class="shift-none">No shift planned.</p>
 		}
 		for _, s := range v.Shifts {
@@ -216,6 +216,16 @@ templ workDayPlanned(v WorkDayView) {
 		}
 		for _, l := range v.Labels {
 			<p class="text-sm text-ink">{ l }</p>
+		}
+		for _, o := range v.OtherLabels {
+			if o.Code != "" {
+				<p class="flex flex-wrap items-center gap-2 text-sm text-ink" data-work-day-other-label>
+					<span class={ "shift-badge", leaveBadgeClass(o.Code) }>{ o.Word }</span>
+					<span>at { o.Unit }</span>
+				</p>
+			} else {
+				<p class="text-sm text-ink" data-work-day-other-label>Day marked at { o.Unit }</p>
+			}
 		}
 		for _, r := range v.Rejected {
 			<p class="wh-day-rejected" data-work-day-rejected>
