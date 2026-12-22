@@ -113,6 +113,9 @@ func Column(n int) string {
 	return string(out)
 }
 
+// MaxCellText is the longest text a cell holds, in characters (Excel's 32,767).
+const MaxCellText = 32767
+
 // MaxColumns is the widest sheet written (Excel's XFD); a wider one is refused.
 const MaxColumns = 16384
 
@@ -120,6 +123,11 @@ const MaxColumns = 16384
 func Write(s Sheet) ([]byte, error) {
 	if s.Name == "" {
 		return nil, errors.New("xlsx: the sheet has no name")
+	}
+	// The name is used as given, so it must already be one SheetName leaves alone: Excel refuses to open a workbook whose
+	// sheet name holds []:*?/\ or runs past 31 characters (security LOW, M17-36 review).
+	if SheetName(s.Name, "") != s.Name {
+		return nil, errors.New("xlsx: the sheet name is not a clean sheet name (use SheetName)")
 	}
 	if s.FreezeRows < 0 || s.FreezeCols < 0 {
 		return nil, errors.New("xlsx: a negative freeze")
@@ -131,6 +139,10 @@ func Write(s Sheet) ([]byte, error) {
 		for _, c := range row {
 			if c.Look > Header {
 				return nil, fmt.Errorf("xlsx: unknown look %d", c.Look)
+			}
+			// Excel's limit is 32,767 characters a cell; past it the file opens with the text cut or not at all.
+			if utf8.RuneCountInString(c.Text) > MaxCellText {
+				return nil, fmt.Errorf("xlsx: a cell of %d characters is longer than a cell holds", utf8.RuneCountInString(c.Text))
 			}
 		}
 	}

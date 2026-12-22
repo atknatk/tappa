@@ -192,7 +192,7 @@ func TestWrite_NoValueBreaksAPart(t *testing.T) {
 	for _, v := range hostile {
 		row = append(row, Cell{v, Table})
 	}
-	b, err := Write(Sheet{Name: `a"<b>&'`, Rows: [][]Cell{row}})
+	b, err := Write(Sheet{Name: `a"<b>&'c`, Rows: [][]Cell{row}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,8 @@ func TestColumn(t *testing.T) {
 	}
 }
 
-// TestWrite_Refuses: no name, a negative freeze, an unknown look, a row wider than a sheet.
+// TestWrite_Refuses: no name, a name SheetName would change, a negative freeze, an unknown look, a row wider than a
+// sheet, a cell longer than Excel holds.
 func TestWrite_Refuses(t *testing.T) {
 	wide := make([]Cell, MaxColumns+1)
 	for name, s := range map[string]Sheet{
@@ -272,10 +273,17 @@ func TestWrite_Refuses(t *testing.T) {
 		"negative freeze": {Name: "x", FreezeRows: -1},
 		"unknown look":    {Name: "x", Rows: [][]Cell{{{"a", Look(9)}}}},
 		"too wide":        {Name: "x", Rows: [][]Cell{wide}},
+		"a dirty name":    {Name: "a[b]"},
+		"a long name":     {Name: strings.Repeat("n", MaxSheetName+1)},
+		"an edge space":   {Name: " Valletta"},
+		"a long cell":     {Name: "x", Rows: [][]Cell{{{strings.Repeat("ħ", MaxCellText+1), Table}}}},
 	} {
 		if _, err := Write(s); err == nil {
 			t.Errorf("%s: written", name)
 		}
+	}
+	if _, err := Write(Sheet{Name: SheetName("Valletta · Kitchen", "x"), Rows: [][]Cell{{{strings.Repeat("ħ", MaxCellText), Table}}}}); err != nil {
+		t.Errorf("CONTROL: a SheetName name and a cell at the limit are refused: %v", err)
 	}
 	if _, err := Write(Sheet{Name: "x", Rows: [][]Cell{make([]Cell, MaxColumns)}}); err != nil {
 		t.Errorf("CONTROL: a row exactly as wide as a sheet is refused: %v", err)
