@@ -127,6 +127,15 @@ func (r *Reader) Fine() int { return 1 }
 	if got, want := callersIn(voidFiles, "on"), []string{"run"}; !slices.Equal(got, want) {
 		t.Errorf("the void package asks the switch in %v; want %v", got, want)
 	}
+	// M17-34: the Work Hours page asks once, where it decides the page exists (its switch is UsesParity, wired in
+	// cmd/tappa); the week lock asks in its own service (FD-1); the grid's reader never asks -- it reads what it is
+	// given a key for.
+	if got, want := callersIn(sourceFiles(t, filepath.Join(root, "internal", "handler")), "on"), []string{"workHoursOn"}; !slices.Equal(got, want) {
+		t.Errorf("the panel asks the switch in %v; want %v", got, want)
+	}
+	if got := callersIn(sourceFiles(t, filepath.Join(root, "internal", "domain", "workhours", "grid")), "on"); len(got) > 0 {
+		t.Errorf("the Work Hours grid's reader asks the switch in %v; the page asks, the reader does not", got)
+	}
 	// The tap path and the presence readers outside this package (the app's presence, tap.PredictDirection,
 	// decide.go) do not ask: they stay on the recorded direction (ADR 0052 K1).
 	for _, pkg := range []string{"checkin", "tap", "tenant"} {

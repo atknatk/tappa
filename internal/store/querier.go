@@ -6514,6 +6514,11 @@ type Querier interface {
 	// delivery carries); nothing of the endpoint's address is read. A settled row past the retention is
 	// not shown (THE RETENTION above).
 	ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeliveriesParams) ([]ListWebhookDeliveriesRow, error)
+	// workhours.sql -- the Work Hours grid's reads (M17-34; internal/domain/workhours grid.go). Every statement names
+	// @tenant_id beside RLS (section 4.5); none writes, none calls a definer.
+	// A lock's snapshot of days: the unit's and the elsewhere minutes of each person's day, the figures a locked week draws
+	// (ADR 0053 §2.2).
+	ListWeekLockDays(ctx context.Context, arg ListWeekLockDaysParams) ([]ListWeekLockDaysRow, error)
 	// A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them).
 	ListWeekLockPeople(ctx context.Context, arg ListWeekLockPeopleParams) ([]ListWeekLockPeopleRow, error)
 	// The REPORTS section's read (M6-07 phase A): the raw material worked hours are
@@ -7480,6 +7485,8 @@ type Querier interface {
 	// audit.sql's ConfirmRecentRemoval does) -- now() is evaluated once per statement, so `at > <constant>` stays the index condition
 	// under the generic plan. TestWebhookPing_CountsTheLastHourOnly dates slots 59 and 61 minutes back.
 	ReadWebhookBucket(ctx context.Context, arg ReadWebhookBucketParams) (ReadWebhookBucketRow, error)
+	// The name of the panel login that locked a week (the band's "Locked by"): the business's own admin row.
+	ReadWorkHoursLockActor(ctx context.Context, arg ReadWorkHoursLockActorParams) (string, error)
 	// A new address for THIS endpoint; its key is unchanged.
 	ReaddressWebhookEndpoint(ctx context.Context, arg ReaddressWebhookEndpointParams) (int64, error)
 	// Did this person already ask, in the last @window_seconds (the repeat rule's window)? Read under

@@ -8068,7 +8068,10 @@ Grid merkezin ve şubenin ortak sayfasıdır; hücre gün modalını (M17-35) a�
 10. **Şubenin elsewhere'i** (Q99 (b), cevaplandı — koordinatör, 2026-12-22; kişisel veri için en dar görünüm): şube görünümlü okuyucu ev kişisinin kapsam dışı lokasyondaki **dakikasını ve
     lokasyon adını** görür (bugün ziyaretçinin ev birimi adı da şubeye görünür, M17-16 sınırlı alanları); o punch'ların satırlarını
     görmez — gün modalının elsewhere kipi o lokasyon kapsam dışıyken liste yerine bir cümle çizer (M17-35 seçim 9). Gerekçe: bugünkü
-    rapor şubeye yalnız kapsam lokasyonundaki punch'ı gösterir (`db/queries/anomalies.sql:158`'in yüklemi).
+    rapor şubeye yalnız kapsam lokasyonundaki punch'ı gösterir (`db/queries/anomalies.sql:158`'in yüklemi). **Kart düzeltmesi
+    (2026-12-22, güvenlik merceği):** Q99 (b) yalnız işletmenin kendi lokasyonları; şube görünümünde eş mekân yok (koordinatöre
+    bildirildi). Şube görünümü eş mekânın ne dakikasını ne adını taşır (M17-04: şube eş punch'ını okumaz; GRP-1 2026-12-09); kilitli
+    haftada görüntünün elsewhere dakikası merkezindir, şube canlı ve kendi mekânlarının kutusunu çizer. Merkez ikisini de tutar.
 11. **Ziyaretçi satırı** yalnız bu birimin punch'larıyla çizilir; izin rozeti, Q70 işareti ve elsewhere kutusu taşımaz (M17-16
     emsali; Faz C devir notu). Sınırlı ziyaretçinin (görünüm dışı ev birimi) id'si izin okuyucusuna gitmez (`TestGridDB_ALimitedVisitorCarriesNoLabelAndNoContract`'ın kuralı).
 12. **Sıralama** Total azalan, eşitlikte ad (panelin ad karşılaştırması), sonra kişi id'si — belirlenimci (PAGES §B.14/7).
@@ -8165,9 +8168,17 @@ Y2a'yı DB'li okuyucuda koşar.
   (`tailwind.config.js`'te `colors`'ın dışındaki blok; yalnız `input.css`'in kuralları okur; yalnız `hrLabelTemplates`'teki şablonlar).
   Tonlar **WCAG'a göre ayarlanır**: kaynağın değeri kendi zemininde kapıyı geçmiyorsa aynı ailenin koyu tonu alınır; kesin değerleri
   yapıcı seçer, Kabul 13'ün testi sabitler. **Çalışılan saat çipi K4'ün kapsamında değildir ve palette kalır** (`shift-chip`'in yeşil
-  tonu, `input.css:2321`); köşe rozetinin öteki iki tonu da palettedir. Renk tek başına anlam taşımaz: elsewhere kutusunda hep lokasyon
+  tonu, `input.css:2321`). Tonlar Q97'nindir (koordinatör onayı, 2026-12-22): inceleme halkası içi boş mor `#7C3AED`; bekleyen
+  rozet dolu koyu amber `#B45309` daire, beyaz `#FFFFFF` rakam; tuhaf sayı rozeti (ham kayıt 2 ya da 4 değil) 2 px koyu amber çerçeve,
+  kâğıt içi, mürekkep rakam; elsewhere kutusu kesikli mavi `#1D4ED8` çerçeve ve aynı mavi yazı, içi hep kâğıt; normal rozet palettedir
+  (mürekkep/%70 rakam, 1 px `line` çerçeve). Amber yazı rengi olarak yalnız ziyaretçi etiketidir ve yalnız kâğıt ya da zebra zeminde durur,
+  çipin açık yeşilinde asla (4,17:1). Renk tek başına anlam taşımaz: elsewhere kutusunda hep lokasyon
   adı ya da *"Elsewhere"* yazar, halkanın ekran okuyucu metni *"{n} to review"*'dur, bekleyen işaretinin kelimesi vardır. CLAUDE.md §9
   metni Kabul 13'ün usulüyle güncellenir.
+
+**Adlandırılmış seçim: punch izni yener** (Q70; koordinatör, 2026-12-22). Bütün kayıtları bekleyen bir izin günü izin rozetinden
+önce `0h 0m` çizer: bir kayıt var ve bekliyor; kaydı olmayan izin günü rozeti çizer
+(`TestWorkHours_AnAllPendingDayDrawsItsEmptyBucketBeforeTheLeaveBadge`).
 
 **Kapsam dışı.** Fixed / Overtime / Planned / Difference ve sütun menüsü (M17-39); Week/Custom anahtarı ve dışa aktarım (M17-36); gün modalı
 (M17-35); manuel kayıt ve karar düğmeleri (M17-30); ücret sütunları (M17'de yok); isme ya da *"needs review"*a göre sıralama seçeneği

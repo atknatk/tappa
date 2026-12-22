@@ -1849,3 +1849,44 @@ kemeri, ayrı dosya — sıcak tablo kuralı); `deploy/README.md` *"M17-31"*. So
    iş günü satırı yoksa takvim gününe düşer (`TAPPA_BUSINESS_DAY_FROM`'a bakmaz); DETAIL birim id'lerini taşır, kişi taşımaz; birim
    testlerinin saatleri 2054'e kaydırıldı (28 yıllık takvim tekrarı — geriye tarih kemeri); `TRUNCATE tenants CASCADE` kapanışı 67,
    `probeLockTimeout` artık sayıdan türer.
+
+## M17-34 uygulama notu (2026-12-22)
+
+Uygulama: Work Hours grid'i (dal `m17-34-work`, tek commit; yığın M17-32 → M17-28'in birleşmesi → M17-31 → M17-34). Migration
+yok; sorgular `db/queries/workhours.sql` (görüntünün günleri, kilitleyenin adı).
+
+1. **Okuyucu ayrı bir pakettir** (`internal/domain/workhours/grid`): tek yolu (`ledger.ParityDays`, `ledger.CountableClass`) ve hafta
+   kilidini çağırır; `workhours` ikisinin altındadır (ledger'ın testleri `manual` → `worklock` → `workhours.Rows`'a ulaşır, döngü).
+   Grid'in tipleri ve `Rows`/`ReadWeek` `workhours`'ta kalır; panelin altında hiçbir paket `grid`'i import etmez.
+2. **Tek okuma, iki koşu** (seçim 4, EW): kişinin ±24 sa genişletilmiş tam kümesi tek ifadedir (`ListCountablePunches`, `ScopeAll` —
+   raporun kapsam yüklemi bu okuyucuda yoktur; kapı birim görünümde + kişi `Rows`'ta). Birim koşusu `UnitOf`'un birime düşürdüğü
+   punch'lar, tam koşu ev kişisinin hepsi; elsewhere `tam(d) − kapsamlı(d)`, ≤ 0 gün yok. EW-01…05 saf testtir (`grid/elsewhere_test.go`,
+   tek yoldan); kesim tek yolun kesimidir (aşağıda madde 6).
+3. **Q70 biti yalnız görünümdeki kayıttan** (Y2a): `DayLabels` yalnız görünümdeki kayıtları döndürür; bit `ParityDays`'in `leave`
+   argümanıdır ve yalnız ev satırında. `shifts.DayLabel`'a `Pending` eklendi (rozetin ⏳'ı; Shifts sayfası okumaz).
+4. **Görüntünün tek hesabı** (ADR 0053 §2.2): `grid.Service` `worklock.Freezer`'dır — M17-31'in `TODO(M17-32)`'si; kilit anının
+   rakamı grid'in çizdiği hesaptır. Kilitli haftada dakikalar görüntüden, rozet/halka/izin/kilit bayrağı canlı, aynı işlemde; görüntüde
+   olmayan kişi canlı çizilir, işaretlenir ve footer'a girmez. Geç kayıt sayacının kuralı `workhours.Late`'tir (`worklock.LateCount` onu
+   çağırır).
+5. **Okuma sırası:** izin okuması işlemin son okumasıdır — başarısızlığı rakamları düşürmez (`LabelsFailed`) ve iptal etmiş olabileceği
+   işlemde ondan sonra okuma yoktur; hesap bütün okumalardan sonra koşar. Satır tavanı `ledger.ReportEventCap` (aşılınca `TooMany`, rakam
+   yok). Eş mekânın adı `holding_site_locations`'tan; kesilirse *"Elsewhere"*.
+6. **Tek kesim okuyucusu** (üçüncü göz B2): grid ve görüntü kesimi `ledger.ParityCutoffs`'tan okur — Hours, Timesheet, CSV ve
+   `/v1`'in okuduğu tek okuyucu. Okuyucunun kendisi M17-28'in tek yola devridir ve **ayrı commit'tir** (`refactor(ledger)`, M17-32
+   notunun kapanan bedeli): bu kartın geri alınması bordro rakamını oynatmaz. Grid'in kanıtı `TestGridDB_B2TheGridAndHoursReadOneCutoff`
+   (tarihli 10:00 ≠ birleşimin 05:00'ı; içerideki pozitif kontrol birleşimin kesimiyle saatin bir gün kaydığını gösterir).
+7. **Q99 (b): yalnız işletmenin kendi lokasyonları; şube görünümünde eş mekân yok** (koordinatöre bildirildi; M17-04, GRP-1
+   2026-12-09). Şube görünümünde tam koşuya eş mekân punch'ı girmez ve eş mekân adları okunmaz; kilitli haftada görüntünün elsewhere
+   dakikaları merkezindir (eş mekân dahil), bu yüzden şube görünümü canlı, kendi mekânlarının kutusunu tutar — birim dakikaları
+   görüntüden. Merkez ikisini de görüntüden alır (`TestElsewhere_Q99bABranchViewCarriesNoPartnerVenue`,
+   `TestFromSnapshot_Q99bALockedWeekKeepsTheBranchsLiveBox`).
+8. **Kilit öncesi listenin 5–7'si** grid'in hesabından (`worklock.DayFigures`, tüketici arayüzü; `grid.Service.OpenDays`, listenin
+   işleminde, merkezin görünümüyle): punch'lı izin günü, inceleme uyarılı gün, ham sayısı 2'den ve 4'ten farklı ve bekleyeni olmayan gün
+   (köşe rozetinin tonu — bekleyen gün (1)'indir). İzin okuması düşerse liste düşer. Onay sekiz maddeyi seçim 13'ün sırasıyla çizer.
+9. **Seçim: punch izni yener** (Q70): bütün kayıtları bekleyen bir izin günü izin rozetinden önce `0h 0m` çizer — bir kayıt var ve
+   bekliyor (`TestWorkHours_AnAllPendingDayDrawsItsEmptyBucketBeforeTheLeaveBadge`).
+10. **Renkler Q97'nin tablosudur:** elsewhere kesikli `#1D4ED8` çerçeve ve yazı (içi hep kâğıt), bekleyen dolu `#B45309` daire ve beyaz
+    rakam, tuhaf sayı 2 px `#B45309` çerçeve ve mürekkep rakam, inceleme halkası `#7C3AED`, normal rozet ink/70 ve 1 px `line`; amber
+    yazı yalnız ziyaretçi etiketinde, kâğıt ve zebra zemininde. Yazı ≥ 4,5:1, yazı olmayan işaret ≥ 3:1 (`internal/brand/labels_test.go`).
+11. **Tek sıralama** okuyucudadır (`sortRows`); sayfa satırları verildiği sırayla çizer. 44 px hedefler şablonda ve testte
+    (`TestWorkHours_EveryPressTargetReserves44px`); sınıflandırılamayan kaydı olan satır *"Incomplete"* der.

@@ -70,21 +70,35 @@ func (p Person) RowsSeen() int { return len(p.Punches) }
 // Rows reads a unit's week: its people in the employees' byte order, each with their raw rows in time order. q is the
 // caller's transaction (the lock's own, so the snapshot and its membership are one read).
 func Rows(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week) ([]Person, error) {
+	w, err := ReadWeek(ctx, q, tenantID, unit, week)
+	return w.People, err
+}
+
+// WeekRead is Rows' read with what the grid needs beside it: every person's home unit on the Monday (Homes; a person
+// with none is absent) and the business's zone.
+type WeekRead struct {
+	People []Person
+	Homes  map[uuid.UUID]tenant.UnitAssignment
+	Zone   *time.Location
+}
+
+// ReadWeek is Rows with the homes and the zone (the grid's read, internal/domain/workhours/grid).
+func ReadWeek(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week) (WeekRead, error) {
 	if tenantID == uuid.Nil || unit.LocationID == uuid.Nil || !week.Monday().Valid() {
-		return nil, fmt.Errorf("workhours: a unit's week needs a business, a unit and a week")
+		return WeekRead{}, fmt.Errorf("workhours: a unit's week needs a business, a unit and a week")
 	}
 	clock, err := q.GetTenantClock(ctx, tenantID)
 	if err != nil {
-		return nil, fmt.Errorf("workhours: read the business's zone: %w", err)
+		return WeekRead{}, fmt.Errorf("workhours: read the business's zone: %w", err)
 	}
 	zone, err := time.LoadLocation(clock.Timezone)
 	if err != nil {
-		return nil, fmt.Errorf("workhours: load the business's zone: %w", err)
+		return WeekRead{}, fmt.Errorf("workhours: load the business's zone: %w", err)
 	}
 	monday := week.Monday()
 	history, err := q.ListEmployeeUnitAssignmentsUpTo(ctx, store.ListEmployeeUnitAssignmentsUpToParams{TenantID: tenantID, AsOf: pgDate(monday)})
 	if err != nil {
-		return nil, fmt.Errorf("workhours: read the unit history: %w", err)
+		return WeekRead{}, fmt.Errorf("workhours: read the unit history: %w", err)
 	}
 	rows := make([]tenant.UnitAssignment, 0, len(history))
 	for _, r := range history {
@@ -102,7 +116,7 @@ func Rows(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant
 	if len(homeIDs) > 0 {
 		people, err := q.ListPeopleEmployment(ctx, store.ListPeopleEmploymentParams{TenantID: tenantID, Ids: homeIDs})
 		if err != nil {
-			return nil, fmt.Errorf("workhours: read the employment windows: %w", err)
+			return WeekRead{}, fmt.Errorf("workhours: read the employment windows: %w", err)
 		}
 		employed := map[uuid.UUID]bool{}
 		for _, p := range people {
@@ -125,7 +139,7 @@ func Rows(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant
 		TenantID: tenantID, FromAt: from, ThroughAt: through, HomeIds: homeIDs, LocationID: &venue,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("workhours: read the week's raw rows: %w", err)
+		return WeekRead{}, fmt.Errorf("workhours: read the week's raw rows: %w", err)
 	}
 	facts := map[uuid.UUID]func(time.Time) workweek.Date{}
 	dayOf := func(person uuid.UUID, at time.Time) (workweek.Date, error) {
@@ -157,7 +171,7 @@ func Rows(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant
 		}
 		d, err := dayOf(*r.EmployeeID, r.OccurredAt)
 		if err != nil {
-			return nil, err
+			return WeekRead{}, err
 		}
 		if !week.Contains(d) {
 			continue
@@ -180,7 +194,7 @@ func Rows(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant
 		out = append(out, *p)
 	}
 	slices.SortFunc(out, func(a, b Person) int { return bytes.Compare(a.EmployeeID[:], b.EmployeeID[:]) })
-	return out, nil
+	return WeekRead{People: out, Homes: homes, Zone: zone}, nil
 }
 
 // wall is day's 00:00 in zone.
@@ -197,4 +211,21 @@ func dateOf(d pgtype.Date) workweek.Date {
 		return workweek.Date{}
 	}
 	return workweek.DateIn(d.Time, time.UTC)
+}
+
+// Late is the late counter (FD-4, ADR 0053 §2.3; worklock.LateCount is it): per person, the live raw rows beyond the
+// snapshot's rows_seen, never below zero; a person the snapshot does not hold counts every raw row they have in the
+// unit's week.
+func Late(snap []store.ListWeekLockPeopleRow, live []Person) int {
+	seen := make(map[uuid.UUID]int, len(snap))
+	for _, p := range snap {
+		seen[p.EmployeeID] = int(p.RowsSeen)
+	}
+	late := 0
+	for _, p := range live {
+		if n := p.RowsSeen() - seen[p.EmployeeID]; n > 0 {
+			late += n
+		}
+	}
+	return late
 }

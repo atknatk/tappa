@@ -2385,6 +2385,31 @@
     .shift-who { min-width: 7rem; max-width: 9rem; }
     .shift-grid .shift-sub { display: none; }
   }
+  /* --- the Work Hours page (M17-34; PAGES §B.2-§B.6, §B.10) ---
+     A table of the server's figures, never a docket. The worked chip, the totals, the buttons, the band, the
+     incomplete mark and the normal corner badge are the palette's. The other marks are the HR exception's (CLAUDE.md
+     §9, ADR 0052 K4, Q97's tones), each read from tailwind.config.js's HR label block by its own rule below: the hollow
+     review ring, the pending corner badge's filled dot and white numeral, the odd-count badge's 2 px frame round a paper
+     inside, and the elsewhere box's dashed frame and text, the box always paper inside. internal/brand's labels_test.go
+     holds each to AA on its grounds. Amber is no text colour here: the dot's numeral is white, the odd numeral ink.
+     Colour never carries the meaning alone: the ring has its "{n} to review" words, the pending badge says "pending",
+     the box names its venue or "Elsewhere", the incomplete mark says so. Every press target reserves 44 px. */
+  .wh-toolbar { @apply flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-end; }
+  .wh-status { @apply border-l-4 border-saffron pl-3 text-sm text-ink; }
+  .wh-cell { @apply relative flex min-h-11 w-full min-w-[6.5rem] cursor-default flex-col items-start gap-1 rounded-lg px-1 py-1; }
+  .wh-ring { box-shadow: inset 0 0 0 2px theme('hrLabel.review-ring'); }
+  .wh-corner { @apply self-end whitespace-nowrap rounded-full border px-1.5 font-mono text-[11px] text-ink; }
+  .wh-corner--normal { @apply border-line bg-paper text-ink/70; }
+  .wh-corner--odd { border-color: theme('hrLabel.odd-frame'); @apply border-2 bg-paper; }
+  .wh-corner--pending { background-color: theme('hrLabel.pending-fill'); border-color: theme('hrLabel.pending-fill'); color: theme('hrLabel.pending-text'); }
+  .wh-elsewhere { border-color: theme('hrLabel.elsewhere'); color: theme('hrLabel.elsewhere'); @apply inline-flex flex-wrap gap-x-1 rounded-md border border-dashed bg-paper px-1.5 py-0.5 font-mono text-[11px]; }
+  .wh-total { @apply block; }
+  .wh-incomplete { @apply mt-1 inline-flex whitespace-nowrap rounded-full border border-saffron bg-saffron-lite px-1.5 font-mono text-[11px] text-ink; }
+  .wh-unfrozen { @apply font-mono text-[11px] italic text-ink/70; }
+  /* The name column stays put on a desktop only (PAGES §B.2): below it the whole row scrolls with the days. */
+  @media (max-width: 1199px) {
+    .wh-grid tbody th, .wh-grid tfoot th, .wh-grid thead th:first-child { position: static; }
+  }
   /* The leave screens (M17-25). Status chips are the palette's: the word is ink, the state's colour is the frame and
      the tint (pending saffron, approved green, rejected tomato, cancelled porcelain, planned a dashed ink frame). The
      counter's tone is the palette's too; neither is the HR label exception. */

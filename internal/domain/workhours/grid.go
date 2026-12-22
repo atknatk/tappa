@@ -1,0 +1,131 @@
+// grid.go -- M17-34's reader: one unit's ISO week of worked hours, as the Work Hours grid draws it (docs/plan/m17-ik.md
+// M17-34; PAGES §B.11's fields, Faz D's subset -- no planned, contract, Fixed or Overtime figure).
+//
+// THE GATE AND THE PUNCH SET (choice 4, one rule M17-35 and M17-36 read too): the caller has allowed the unit
+// (ActWorkHours on the unit's venue, the request's view); the rows are Rows' (M17-31), and a punch's unit is UnitOf's.
+// The report's scope predicate (the punch's venue AND the person's profile venue in scope) is NOT here: it would drop a
+// visitor whose profile is elsewhere and a home person's elsewhere minutes (Q99 (b)). The named widening: a branch sees
+// a visitor's punches in this unit whatever their profile's branch (M17-16's precedent), and a home person's elsewhere
+// minutes and venue names -- never those punches' rows.
+//
+// THE ARITHMETIC IS THE SINGLE PATH'S (ledger.ParityDays over M17-27's engine), never a second pairing, run twice per
+// person on ONE read:
+//
+//	scoped  the person's punches that fall to the unit -- the unit's own parity (EW-04: a cross-branch pair is an
+//	        open 0-minute pair in every scoped view, never the full set's pairs filtered by unit);
+//	full    every punch of the person's widened read (home rows only) -- elsewhere(d) = full(d) − scoped(d), > 0 only.
+//
+// Both are widened by ±24 h on the FULL set (EW-03 (b): widening the scoped set alone gives a negative difference).
+// A punch's class is the parity path's (ledger.CountableClass) and the computation its one function (ledger.ParityDays,
+// M17-32 B1); the cutoff is the single path's (ledger.ParityCutoffs over M17-28's dated resolver -- the one Hours,
+// Timesheet, the CSV and /v1 read, and the one Rows buckets the week by). The reader is
+// internal/domain/workhours/grid: this package is below ledger (ledger's tests reach worklock, which reads Rows).
+//
+// LOCKED WEEK (ADR 0053 §2.2's one rule, choice 14): the minute figures are the snapshot's, read in the SAME
+// transaction as the live flags (a lock between two reads would draw an opened week's figures); badges, rings, leave and
+// the lock flag stay live. A person the snapshot does not hold is drawn live, marked NotInSnapshot, and is in no footer.
+package workhours
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/internal/domain/shifts"
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
+)
+
+// GridQuery is one grid read.
+type GridQuery struct {
+	TenantID uuid.UUID
+	Unit     tenant.Unit
+	Week     workweek.Week
+	// View is the request's view: the leave reader's view (Y2a: a record out of view gives no bit and no badge) and
+	// the visitor's limited fields (M17-16's rule).
+	View permission.View
+	// CardView is the view the person card's own route reads: a row links the card only when it opens.
+	CardView permission.View
+}
+
+// Cell is one business day of one row.
+type Cell struct {
+	Date workweek.Date
+	// Minutes is the unit's parity total of the day (the scoped run; the snapshot's in a locked week).
+	Minutes int64
+	// Raw and Pending are the day's raw and pending punch counts in the unit (FD-10's raw set; the corner badge).
+	Raw, Pending int
+	// Review is the day's review warnings (the engine's two kinds) plus Q70's flag: the ring's "{n} to review".
+	Review int
+	// Leave is the person's leave label of the day in view ("" none) -- drawn when Minutes is 0; LeavePending its ⏳.
+	Leave        shifts.LabelKind
+	LeavePending bool
+	// Punched reports that the day holds a punch in the unit (Raw > 0): a day of only pending punches draws "0h 0m".
+	Punched bool
+}
+
+// ElsewhereDay is one day of a home row's elsewhere box.
+type ElsewhereDay struct {
+	Date    workweek.Date
+	Minutes int64
+	// Venues are the elsewhere venues' names, distinct and sorted; a peer venue the holding read cut off is
+	// "Elsewhere" (ErrHoldingSiteLocationsTruncated), its minutes still drawn.
+	Venues []string
+}
+
+// Row is one person of the unit's week.
+type Row struct {
+	EmployeeID uuid.UUID
+	Name, Code string
+	// Position is "" when the person has none -- or when Limited.
+	Position string
+	// Visitor: the person's home unit that Monday is not this unit; HomeUnit names it ("" none).
+	Visitor  bool
+	HomeUnit string
+	// Limited: a visitor whose home venue the view does not show -- name, code and home unit alone, no leave.
+	Limited bool
+	// CardInView: the person card opens for CardView.
+	CardInView bool
+	// HomeLocked is the person's HOME unit's lock that week (PAGES §B.6): a visitor is not read-only because this unit
+	// is locked.
+	HomeLocked bool
+	// NotInSnapshot: the week is locked and the snapshot does not hold the person -- drawn live, in no footer.
+	NotInSnapshot bool
+	Cells         [7]Cell
+	// Total is the unit's minutes of the week (the snapshot's in a locked week).
+	Total int64
+	// Elsewhere is a home row's elsewhere days (minutes > 0 only) and their sum; never in a total.
+	Elsewhere      []ElsewhereDay
+	ElsewhereTotal int64
+	// Unbucketed is the person's punches no business day took: their total is incomplete.
+	Unbucketed int
+}
+
+// Lock is the unit-week's lock as the grid draws it.
+type Lock struct {
+	Locked bool
+	// At and ActorName are the newest lock event's; ActorName "" when the actor's name does not read.
+	At        time.Time
+	ActorName string
+	// Late is the late counter (FD-4): the band's count.
+	Late int
+}
+
+// Grid is one unit's week.
+type Grid struct {
+	Unit tenant.Unit
+	Week workweek.Week
+	Rows []Row
+	// DayTotals and Total are the footer: the rows' sums in the handler's model, never the script's (choice 16) -- a
+	// NotInSnapshot row is in neither.
+	DayTotals [7]int64
+	Total     int64
+	Lock      Lock
+	// Unbucketed is the week's punches no business day took (the page's one status line).
+	Unbucketed int
+	// TooMany: the read passed the row cap -- no figure is drawn, the page says why (choice 14's bound).
+	TooMany bool
+	// LabelsFailed: the leave read failed -- the figures stand, the page says the badges are missing.
+	LabelsFailed bool
+}

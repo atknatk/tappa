@@ -1214,14 +1214,20 @@ func TestBrand_NoOffPaletteColourInAnySource(t *testing.T) {
 // M17-25 added the quick-leave component and the review page's pending leave block: both draw a leave type's badge
 // (its modifier through leaveBadgeClass). The person card's annual section (components/leavecard.templ, and the card
 // page) is NOT here: it draws annual leave alone, with the palette's status chips -- a badge there is a leak.
+//
+// M17-34 added pages/workhours.templ deliberately (2026-12-22): the Work Hours grid draws the same six leave badges
+// (their modifiers through shiftsBadgeClass), the visitor tag, and K4's marks of the grid with Q97's tones -- the
+// review ring (wh-ring), the pending corner badge (wh-corner--pending), the odd-count corner badge's frame
+// (wh-corner--odd) and the elsewhere box (wh-elsewhere). The normal corner badge is the palette's.
 var hrLabelTemplates = map[string]bool{
 	"pages/shifts.templ": true, "pages/shiftedit.templ": true,
 	"components/leavequick.templ": true, "components/leavepending.templ": true,
+	"pages/workhours.templ": true,
 }
 
 var (
-	hrLabelClass    = regexp.MustCompile(`\bshift-(?:badge--[a-z][a-z-]*|visitor)\b`)
-	hrLabelRuleLine = regexp.MustCompile(`^\.shift-(?:badge--[a-z][a-z-]*|visitor) \{`)
+	hrLabelClass    = regexp.MustCompile(`\b(?:shift-(?:badge--[a-z][a-z-]*|visitor)|wh-(?:ring|corner--pending|corner--odd|elsewhere))\b`)
+	hrLabelRuleLine = regexp.MustCompile(`^\.(?:shift-(?:badge--[a-z][a-z-]*|visitor)|wh-(?:ring|corner--pending|corner--odd|elsewhere)) \{`)
 )
 
 // hrLabelLeaks is where one source uses the exception outside its slots.
@@ -1260,8 +1266,11 @@ func TestBrand_TheHRLabelExceptionStaysInItsSlots(t *testing.T) {
 	}
 	// Six pairs (ground and text) and the visitor tag: thirteen reads. Fewer means a badge lost its colour, more
 	// that something else started reading the block.
-	if used != 13 {
-		t.Errorf("input.css reads the hrLabel block %d times, want 13 (six pairs and the visitor tag)", used)
+	// 2026-12-22 (M17-34, ADR 0052 K4, Q97): twenty -- the Work Hours grid adds the review ring (one read), the pending
+	// corner badge (its fill, its edge and its white numeral, three), the odd-count badge's frame (one) and the
+	// elsewhere box (its dashed border and its text, two).
+	if used != 20 {
+		t.Errorf("input.css reads the hrLabel block %d times, want 20 (six pairs, the visitor tag and the four Work Hours marks)", used)
 	}
 	// The negative control: one leak of each kind is seen.
 	if len(hrLabelLeaks("web/static/css/input.css", ".btn--primary { color: theme('hrLabel.annual-fg'); }")) != 1 {
@@ -1278,6 +1287,18 @@ func TestBrand_TheHRLabelExceptionStaysInItsSlots(t *testing.T) {
 		if len(hrLabelLeaks(card, `<span class="shift-badge--annual">`)) != 1 {
 			t.Errorf("a badge class in %s was not seen as a leak", card)
 		}
+	}
+	// M17-34's controls: a Work Hours mark outside the HR templates is a leak; on the Work Hours page it is not.
+	for _, mark := range []string{"wh-ring", "wh-corner--pending", "wh-corner--odd", "wh-elsewhere"} {
+		if len(hrLabelLeaks("web/templates/pages/reports.templ", `<span class="`+mark+`">`)) != 1 {
+			t.Errorf("%s on the Roll was not seen as a leak", mark)
+		}
+		if len(hrLabelLeaks("web/templates/pages/workhours.templ", `<span class="`+mark+`">`)) != 0 {
+			t.Errorf("%s on the Work Hours page was seen as a leak", mark)
+		}
+	}
+	if len(hrLabelLeaks("web/static/css/input.css", ".wh-corner--normal { color: theme('hrLabel.pending-fill'); }")) != 1 {
+		t.Error("the palette corner tone reading hrLabel was not seen as a leak")
 	}
 	if len(hrLabelLeaks("web/templates/components/leavequick.templ", `<span class="shift-badge--annual">`)) != 0 {
 		t.Error("the quick-leave component's own badge was seen as a leak")

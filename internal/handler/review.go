@@ -731,6 +731,9 @@ func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup b
 		// The HR settings tab (M17-24) likewise: drawn while the service is wired, and for head office alone
 		// (HeadOfficeOnly); without it the chrome is as it was before M17-24, byte for byte.
 		HR: a.hr != nil,
+		// The Work Hours tab (M17-34): drawn while the grid's reader is wired AND the parity release switch is on for
+		// the business (FD-1); otherwise the chrome is as it was before M17-34, byte for byte.
+		WorkHours: a.workHoursOn(id.TenantID()),
 	}
 	// THE SUSPENSION STRIP (ADR 0025 §3) is built here for the reason the badge and the
 	// brand are: it sits in the chrome, so every section gets it from this one place.

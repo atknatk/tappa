@@ -113,6 +113,11 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 			r.Get(s.Href, a.section(s.Tab))
 		}
 	}
+	// M17-34: the Work Hours grid (workhours.go) -- the one switch section (pages.SwitchSections), mounted by hand
+	// because it is not a PanelSections row: a scoped read that answers 404 while the parity switch is off; the
+	// week lock's confirmation is head office's (scope.go).
+	r.Get(workHoursHref, a.workHoursSection)
+	r.Get(workHoursLockHref, a.workHoursLockConfirm)
 	r.Get(docketFragmentPath, a.transactionDockets)
 	// 🔴 THE CSV EXPORT IS REGISTERED HERE FOR THE SAME REASON THE FRAGMENT IS, AND
 	// ITS ONE SIDE EFFECT WAS WEIGHED RATHER THAN OVERLOOKED. It is not a section —
@@ -278,6 +283,11 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// suspension like the header's branch choice (ADR 0025 §3's exception list is not widened).
 		r.Post(shiftsUnitHref, a.shiftsUnitSave)
 		r.Post(shiftsColumnsHref, a.shiftsColumnsSave)
+		// M17-34: the Work Hours page's unit (a preference, scoped) and head office's lock and unlock of a unit's week --
+		// stopped by a suspension like every write here (ADR 0025 §3's exception list is not widened).
+		r.Post(workHoursUnitHref, a.workHoursUnitSave)
+		r.Post(workHoursLockHref, a.workHoursLock)
+		r.Post(workHoursUnlockHref, a.workHoursUnlock)
 		// 🔴 THE ADDRESS CHANGE (M10 EM-6). Here for the ordinary reason — the Origin
 		// check must run AHEAD of the resolver — and owner-only inside the handler.
 		r.Post(employeeEmailHref, a.employeeEmail)
@@ -574,10 +584,8 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 var transactionsHref = mustSectionHref(pages.TabTransactions)
 
 func mustSectionHref(tab pages.PanelTab) string {
-	for _, s := range pages.PanelSections {
-		if s.Tab == tab {
-			return s.Href
-		}
+	if s, ok := pages.SectionOf(tab); ok {
+		return s.Href
 	}
 	panic("handler: no panel section for tab " + string(tab))
 }

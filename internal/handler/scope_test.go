@@ -467,8 +467,10 @@ func TestScopeGate_EveryHeadOfficeReadRefusesABranchManager(t *testing.T) {
 	// PINNED, not a floor (audit O3): a read moved out of class 1 leaves this loop, and only the count can see it go.
 	// Fifteen class-1 GETs: twelve mounted here (M17-06 added the card's edit page and the lists, M17-24 the HR settings
 	// page -- mounted with or without its service, which answers its own "not available"), three not.
-	if refused != 12 || len(unmounted) != 3 {
-		t.Errorf("%d head-office reads refused and %d unmounted, want 12 and 3 (unmounted here: %v)", refused, len(unmounted), unmounted)
+	// 2026-12-22 (M17-34): thirteen -- the week lock's confirmation is class 1 and mounted always; the gate refuses a
+	// branch manager before the handler asks the parity switch.
+	if refused != 13 || len(unmounted) != 3 {
+		t.Errorf("%d head-office reads refused and %d unmounted, want 13 and 3 (unmounted here: %v)", refused, len(unmounted), unmounted)
 	}
 	t.Logf("%d head-office reads refused; unmounted without their option: %v", refused, unmounted)
 }
@@ -568,6 +570,8 @@ func TestScopeGate_TheHeadOfficeRoutesArePinned(t *testing.T) {
 		// M17-24: head office's HR settings -- the page and its six presses (ActLeaveSettings).
 		"GET /admin/hr", "POST /admin/hr/settings", "POST /admin/hr/types", "POST /admin/hr/holidays",
 		"POST /admin/hr/holidays/edit", "POST /admin/hr/holidays/remove", "POST /admin/hr/holidays/seed",
+		// M17-34: the week lock's confirmation, the lock and the unlock -- head office's (ActWeekLock).
+		"GET /admin/work-hours/lock", "POST /admin/work-hours/lock", "POST /admin/work-hours/unlock",
 		"POST /admin/locations/venue", "POST /admin/locations/venue/delete", "POST /admin/locations/venue/external-ref",
 		"POST /admin/oauth/authorize", "POST /admin/plaques/encode", "POST /admin/plaques/encode/abort",
 		"POST /admin/plaques/encode/step", "POST /admin/policies/apply", "POST /admin/policies/change",

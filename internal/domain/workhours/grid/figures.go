@@ -1,0 +1,280 @@
+package grid
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/domain/parity"
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workhours"
+	"github.com/atknatk/tappa/internal/domain/worklock"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/internal/store"
+)
+
+// ErrTooMany is a week whose countable read passed ledger.ReportEventCap: no figure is computed -- a grid that drew a cut
+// read's minutes would not say they are short (§4.6's spirit), and a lock would freeze them.
+var ErrTooMany = errors.New("workhours: too many records to compute this week")
+
+// figures is one person's two results of the single path over one read (workhours/grid.go's file comment).
+type figures struct {
+	scoped parity.Result
+	// full is a home person's every punch (the elsewhere box's input); zero for a visitor.
+	full parity.Result
+}
+
+// countableRead is the week's reads the computation needs: the people's countable rows (the ±24 h widening of the FULL
+// set, HR-REF §4.3.2/1 and EW-03 (b): the scoped set is a subset of this one read) and each person's dated cutoff.
+type countableRead struct {
+	rows   []store.ListCountablePunchesRow
+	cutoff map[uuid.UUID]workweek.CutoffOf
+}
+
+// prefetch reads the countable rows and the cutoffs of w's people in q (the caller's transaction); ErrTooMany past
+// the cap.
+func prefetch(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead) (countableRead, error) {
+	out := countableRead{cutoff: map[uuid.UUID]workweek.CutoffOf{}}
+	if len(w.People) == 0 {
+		return out, nil
+	}
+	ids := make([]uuid.UUID, 0, len(w.People))
+	for _, p := range w.People {
+		ids = append(ids, p.EmployeeID)
+	}
+	monday, sunday := gq.Week.Monday(), gq.Week.Sunday()
+	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{
+		TenantID:    gq.TenantID,
+		FromAt:      workweek.StartOfDay(monday, w.Zone).Add(-24 * time.Hour),
+		UntilAt:     workweek.StartOfDay(sunday.AddDays(1), w.Zone).Add(24 * time.Hour),
+		EmployeeIds: ids,
+		// The grid's gate is the unit in view and the person in Rows (choice 4), not the report's predicate.
+		ScopeAll: true,
+		RowLimit: ledger.ReportEventCap + 1,
+	})
+	if err != nil {
+		return countableRead{}, fmt.Errorf("workhours: read the countable punches: %w", err)
+	}
+	if len(rows) > ledger.ReportEventCap {
+		return countableRead{}, ErrTooMany
+	}
+	out.rows = rows
+	// The single path's cutoffs (ledger.ParityCutoffs, M17-34 B2): the reader Hours, Timesheet, the CSV and /v1 read.
+	cut, err := ledger.ParityCutoffs(ctx, q, gq.TenantID, ids, workweek.Range{From: monday, Through: sunday})
+	if err != nil {
+		return countableRead{}, fmt.Errorf("workhours: %w", err)
+	}
+	out.cutoff = cut
+	return out, nil
+}
+
+// venueOf is a countable row's venue: its own, or its site's on a holding row (FD-19; K-30 -- a peer's row has no
+// location_id).
+func venueOf(r store.ListCountablePunchesRow) uuid.UUID {
+	switch {
+	case r.LocationID != nil:
+		return *r.LocationID
+	case r.SiteLocationID != nil:
+		return *r.SiteLocationID
+	}
+	return uuid.Nil
+}
+
+// compute is the single path over the read, twice: the unit's punches of everyone (scoped) and every punch of the home
+// staff (full). leave is the Q70 bit (nil: none). Pure: no read. Q99 (b): only head office's view (View.All) puts a
+// partner venue's punch into the full run -- a branch view reads no partner punch (M17-04; GRP-1, 2026-12-09), so its
+// elsewhere box is the business's own venues; a partner punch is never in the unit, so the scoped run is the same.
+func compute(gq workhours.GridQuery, w workhours.WeekRead, read countableRead, leave func(uuid.UUID, workweek.Date) bool) (map[uuid.UUID]figures, error) {
+	home := map[uuid.UUID]bool{}
+	for _, p := range w.People {
+		home[p.EmployeeID] = p.Home
+	}
+	var scoped, full []ledger.ParityPunch
+	for _, r := range read.rows {
+		if r.EmployeeID == nil {
+			continue
+		}
+		id := *r.EmployeeID
+		isHome, drawn := home[id]
+		if !drawn {
+			continue
+		}
+		venue := venueOf(r)
+		p := ledger.ParityPunch{ID: r.ID, EmployeeID: id, At: r.OccurredAt, LocationID: venue,
+			Direction: deref(r.Type), Source: deref(r.DirectionSource), Class: ledger.CountableClass(r.Verdict, deref(r.ReviewOutcome))}
+		h, hasHome := w.Homes[id]
+		if workhours.UnitOf(h.Unit, hasHome, venue).UnitText() == gq.Unit.UnitText() {
+			scoped = append(scoped, p)
+		}
+		partner := r.LocationID == nil && r.SiteLocationID != nil
+		if isHome && (gq.View.All() || !partner) {
+			full = append(full, p)
+		}
+	}
+	rng := workweek.Range{From: gq.Week.Monday(), Through: gq.Week.Sunday()}
+	// The Q70 bit is a home row's alone (a visitor's row carries no leave, choice 11).
+	homeLeave := func(id uuid.UUID, d workweek.Date) bool { return leave != nil && home[id] && leave(id, d) }
+	s, err := ledger.ParityDays(scoped, read.cutoff, rng, w.Zone, homeLeave)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: %w", err)
+	}
+	f, err := ledger.ParityDays(full, read.cutoff, rng, w.Zone, nil)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: %w", err)
+	}
+	out := make(map[uuid.UUID]figures, len(w.People))
+	for _, p := range w.People {
+		out[p.EmployeeID] = figures{scoped: s[p.EmployeeID], full: f[p.EmployeeID]}
+	}
+	return out, nil
+}
+
+// minutesByDay is a result's minutes per day of the week (index 0 = Monday); days outside the week are dropped.
+func minutesByDay(res parity.Result, week workweek.Week) [7]int64 {
+	var out [7]int64
+	for _, d := range res.Days {
+		if i := dayIndex(week, d.Date); i >= 0 {
+			out[i] += d.TotalMinutes
+		}
+	}
+	return out
+}
+
+// dayIndex is d's index in week (0 = Monday), −1 outside it.
+func dayIndex(week workweek.Week, d workweek.Date) int {
+	for i := range 7 {
+		if week.Monday().AddDays(i) == d {
+			return i
+		}
+	}
+	return -1
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// Freeze is worklock.Freezer (M17-31's TODO(M17-32)): the snapshot of a unit's week for the people the lock read, in
+// the lock's own transaction, by the same computation the grid draws -- the snapshot is what the page showed at the
+// lock's moment (ADR 0053 §2.2). The Q70 bit plays no part in a minute, so no leave is read.
+func (s *Service) Freeze(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week, people []workhours.Person) (worklock.Snapshot, error) {
+	w, err := workhours.ReadWeek(ctx, q, tenantID, unit, week)
+	if err != nil {
+		return worklock.Snapshot{}, err
+	}
+	w.People = people
+	// Head office's figures (the lock is ActWeekLock's): the snapshot's elsewhere minutes include partner venues.
+	gq := workhours.GridQuery{TenantID: tenantID, Unit: unit, Week: week, View: permission.ViewAll()}
+	read, err := prefetch(ctx, q, gq, w)
+	if err != nil {
+		return worklock.Snapshot{}, err
+	}
+	figs, err := compute(gq, w, read, nil)
+	if err != nil {
+		return worklock.Snapshot{}, err
+	}
+	var out worklock.Snapshot
+	for _, p := range people {
+		f := figs[p.EmployeeID]
+		unitDays := minutesByDay(f.scoped, week)
+		var fullDays [7]int64
+		if p.Home {
+			fullDays = minutesByDay(f.full, week)
+		}
+		var total int64
+		for i := range 7 {
+			total += unitDays[i]
+			elsewhere := max(fullDays[i]-unitDays[i], 0)
+			if unitDays[i] > 0 || elsewhere > 0 {
+				out.Days = append(out.Days, worklock.SnapshotDay{EmployeeID: p.EmployeeID, Day: week.Monday().AddDays(i),
+					UnitMinutes: unitDays[i], ElsewhereMinutes: elsewhere})
+			}
+		}
+		out.People = append(out.People, worklock.SnapshotPerson{EmployeeID: p.EmployeeID, TotalMinutes: total,
+			RowsSeen: int32(p.RowsSeen()), Home: p.Home})
+	}
+	return out, nil
+}
+
+var _ worklock.Freezer = (*Service)(nil)
+
+// OpenDays is worklock.DayFigures (the pre-lock list's (5)-(7), M17-31 choice 13): over the unit's week of the people
+// the list read, by the computation the grid draws -- the unit's days of each person (the scoped run), the Q70 bit
+// from head office's view (the list is ActWeekLock's). (5) counts a home row's punched leave days, (6) the days with a
+// review warning, (7) the days whose raw records are neither 2 nor 4 with none pending -- the corner badge's tone, so a
+// pending day is (1)'s alone. A failed leave read fails the list: a count that silently drops (5) would tell head office
+// nothing is open.
+func (s *Service) OpenDays(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week, people []workhours.Person) (worklock.OpenDays, error) {
+	q := store.New(tx)
+	w, err := workhours.ReadWeek(ctx, q, tenantID, unit, week)
+	if err != nil {
+		return worklock.OpenDays{}, err
+	}
+	w.People = people
+	gq := workhours.GridQuery{TenantID: tenantID, Unit: unit, Week: week, View: permission.ViewAll()}
+	read, err := prefetch(ctx, q, gq, w)
+	if err != nil {
+		return worklock.OpenDays{}, err
+	}
+	var leave func(uuid.UUID, workweek.Date) bool
+	if s.labels != nil {
+		var homes []uuid.UUID
+		for _, p := range people {
+			if p.Home {
+				homes = append(homes, p.EmployeeID)
+			}
+		}
+		if len(homes) > 0 {
+			got, err := s.labels.DayLabels(ctx, tx, tenantID, gq.View, homes, workweek.Range{From: week.Monday(), Through: week.Sunday()})
+			if err != nil {
+				return worklock.OpenDays{}, fmt.Errorf("workhours: read the week's leave labels: %w", err)
+			}
+			on := map[uuid.UUID]map[workweek.Date]bool{}
+			for _, l := range got {
+				if on[l.EmployeeID] == nil {
+					on[l.EmployeeID] = map[workweek.Date]bool{}
+				}
+				on[l.EmployeeID][l.Day] = true
+			}
+			leave = func(id uuid.UUID, d workweek.Date) bool { return on[id][d] }
+		}
+	}
+	figs, err := compute(gq, w, read, leave)
+	if err != nil {
+		return worklock.OpenDays{}, err
+	}
+	return openDaysOf(figs, week), nil
+}
+
+// openDaysOf counts (5)-(7) over the scoped runs (the unit's days; a day outside the week is not counted).
+func openDaysOf(figs map[uuid.UUID]figures, week workweek.Week) worklock.OpenDays {
+	var out worklock.OpenDays
+	for _, f := range figs {
+		for _, d := range f.scoped.Days {
+			if dayIndex(week, d.Date) < 0 {
+				continue
+			}
+			if d.LeaveOnPunchedDay {
+				out.LeaveOnPunched++
+			}
+			if len(d.Warnings) > 0 {
+				out.ReviewDays++
+			}
+			if d.Raw > 0 && d.Pending == 0 && d.Raw != 2 && d.Raw != 4 {
+				out.OddRawDays++
+			}
+		}
+	}
+	return out
+}
+
+var _ worklock.DayFigures = (*Service)(nil)

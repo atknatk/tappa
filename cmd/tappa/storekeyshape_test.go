@@ -895,10 +895,15 @@ var storeSurface = map[string]string{
 	"ReadUnitWeekEvent":           "(context.Context, ReadUnitWeekEventParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WeekStart pgtype.Date}) (ReadUnitWeekEventRow{ID uuid.UUID; Action string; ActorID uuid.UUID; CreatedAt time.Time}, error)",
 	"RestoreLockTimeout":          "(context.Context, string) (error)",
 	// M17-32 (2026-12-22): the parity path's reads (db/queries/parity.sql) -- the countable set (ListWorkedShiftEvents'
-	// columns plus the record id and direction source) and the /v1 page's people (M17-28's hand-off removed the day cutoff read). Harmless by
+	// columns plus the record id and direction source) and the /v1 page's people (M17-34 B2 removed the day cutoff read). Harmless by
 	// this inventory's test: uuids, strings, times, bools and wall-clock times; none calls a definer.
 	"ListCountablePunches": "(context.Context, ListCountablePunchesParams{TenantID uuid.UUID; FromAt time.Time; UntilAt time.Time; EmployeeIds []uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListCountablePunchesRow{EmployeeID *uuid.UUID; OccurredAt time.Time; Type *string; Verdict string; Channel string; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; CreatedAt time.Time; BusinessDayStart *time.Time; ShiftSource *string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight *bool; ShiftTimezone *string; ReviewOutcome *string; EmployeeName *string; LocationName *string; LocationShiftStart pgtype.Time; LocationShiftEnd pgtype.Time; LocationOvernight *bool; DepartmentShiftStart pgtype.Time; DepartmentShiftEnd pgtype.Time; DepartmentOvernight *bool; ID uuid.UUID; DirectionSource *string}, error)",
 	"ListCountablePeople":  "(context.Context, ListCountablePeopleParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; AfterEmployee *uuid.UUID; PageSize int32}) ([]uuid.UUID, error)",
+	// M17-34 (2026-12-22): the Work Hours grid's two reads (db/queries/workhours.sql) -- a lock's snapshot of days and the
+	// name of the login that locked the week. Harmless by this inventory's test: uuids, dates, ints and a string; none
+	// calls a definer.
+	"ListWeekLockDays":       "(context.Context, ListWeekLockDaysParams{TenantID uuid.UUID; LockID uuid.UUID}) ([]ListWeekLockDaysRow{EmployeeID uuid.UUID; WorkDate pgtype.Date; UnitMinutes int64; ElsewhereMinutes int64}, error)",
+	"ReadWorkHoursLockActor": "(context.Context, ReadWorkHoursLockActorParams{TenantID uuid.UUID; ID uuid.UUID}) (string, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1469,21 +1474,23 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// definer.
 	// 41 -> 42 on 2026-12-22 (M17-29, migration 00147): db/queries/voids.sql, a record's void over
 	// transaction_voids, transactions, employees and admin_users; none calls a definer.
-	// 42 -> 43 on 2026-12-22 (M17-32): db/queries/parity.sql, the parity path's countable set, the /v1 page's people
-	// and each person's day cutoff, over transactions, transaction_reviews, transaction_voids, employees, tenants,
-	// departments and locations; none calls a definer.
-	// 43 -> 44 on 2026-12-22 (M17-28, migration 00160, stacked on M17-32 by M17-31's rebase): db/queries/businessday.sql,
+	// 42 -> 43 on 2026-12-22 (M17-28, migration 00160, stacked with M17-29 by M17-31's merge): db/queries/businessday.sql,
 	// the dated business day over employee_day_cutoff_history, employee_day_cutoff_exceptions, day_cutoff_tier_history,
 	// employee_unit_assignments and employees; none calls a definer.
-	// 44 -> 45 on 2026-12-22 (M17-31, migrations 00161 and 00162): db/queries/worklock.sql, the week lock over
+	// 43 -> 44 on 2026-12-22 (M17-31, migrations 00161 and 00162): db/queries/worklock.sql, the week lock over
 	// work_week_locks, its two snapshot tables, employee_unit_assignments, employees, transactions and punch_claims;
 	// none calls a definer.
-	if files != 45 {
-		t.Fatalf("read %d .sql file(s) under db/queries; FORTY-FIVE were there when this was "+
+	// 44 -> 45 on 2026-12-22 (M17-32, stacked on M17-31 by M17-34): db/queries/parity.sql, the parity path's countable
+	// set, the /v1 page's people and each person's day cutoff, over transactions, transaction_reviews,
+	// transaction_voids, employees, tenants, departments and locations; none calls a definer.
+	// 45 -> 46 on 2026-12-22 (M17-34): db/queries/workhours.sql, the Work Hours grid's snapshot days and lock actor, over
+	// work_week_lock_days and admin_users; none calls a definer.
+	if files != 46 {
+		t.Fatalf("read %d .sql file(s) under db/queries; FORTY-SIX were there when this was "+
 			"pinned (2026-12-22; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
-			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, parity.sql, businessday.sql and worklock.sql)", files)
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, businessday.sql, worklock.sql, parity.sql and workhours.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1715,30 +1722,31 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 441 -> 446 on 2026-12-22 (M17-29, migration 00147): voids.sql's five -- the record's decision key, the void's
 	// target, its insert, the anchor's void and the docket's void lines; each over the caller's own business's rows;
 	// none calls a definer.
-	// 446 -> 449 on 2026-12-22 (M17-32): parity.sql's three -- the countable set, the /v1 page's people and the
-	// people's day cutoffs; each over the caller's own business's rows; none calls a definer.
-	// 449 -> 457 on 2026-12-22 (M17-28, migration 00160, stacked on M17-32 by M17-31's rebase -- 441 + 5 + 3 + 8):
+	// 446 -> 454 on 2026-12-22 (M17-28, migration 00160, stacked with M17-29 by M17-31's merge -- 441 + 5 + 8):
 	// businessday.sql's eight -- the tap path's narrowed read, the person's history and day's exceptions, a tier's
 	// history, the three appends and the writers' person lock; each over the caller's own business's rows; none calls
 	// a definer.
-	// 457 -> 472 on 2026-12-22 (M17-31, migrations 00161 and 00162): worklock.sql's fifteen -- Hold's three, the
+	// 454 -> 469 on 2026-12-22 (M17-31, migrations 00161 and 00162): worklock.sql's fifteen -- Hold's three, the
 	// locker's key, the states, the event and its two snapshot appends, the snapshot's people, the raw rows, the
 	// employment windows, the unit pair, the newest event, the pre-lock claims and the locked weeks; each over the
 	// caller's own business's rows; none calls a definer.
-	// 472 -> 473 on 2026-12-22 (M17-28's review, B2/B4, merged into the stack): businessday.sql's world read -- the
+	// 469 -> 470 on 2026-12-22 (M17-28's review, B2/B4, merged into the stack): businessday.sql's world read -- the
 	// business's dated rows on one day, over its own business's rows; it calls no definer.
-	// 473 -> 472 on 2026-12-22 (M17-28's hand-off to the single path, M17-34 B2): parity.sql's ListPeopleDayCutoffs
-	// removed -- the profile coalesce is no reader's cutoff now; the single path reads M17-28's dated rows
-	// (ledger.ParityCutoffs over dayread).
-	if named != 472 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND SEVENTY-TWO were "+
+	// 470 -> 473 on 2026-12-22 (M17-32, stacked on M17-31 by M17-34): parity.sql's three -- the countable set, the
+	// /v1 page's people and the people's day cutoffs; each over the caller's own business's rows; none calls a definer.
+	// 473 -> 475 on 2026-12-22 (M17-34): workhours.sql's two -- the snapshot's days and the lock's actor name; each
+	// over the caller's own business's rows; none calls a definer.
+	// 475 -> 474 on 2026-12-22 (M17-34 B2): parity.sql's ListPeopleDayCutoffs removed -- the profile coalesce is no
+	// reader's cutoff now; the single path reads M17-28's dated rows (ledger.ParityCutoffs over dayread).
+	if named != 474 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND SEVENTY-FOUR were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
 			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries, + M17-04's person unit history, its decision banner read, its branch plaque rows and its branch chip reads, + M17-07's unarchive write, + M17-06's nine card "+
-			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-32's three parity reads (less the removed day cutoff read), + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries). "+
+			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries, + M17-32's three parity reads (less M17-34's removed day cutoff read), + M17-34's two Work Hours reads). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {
@@ -1977,15 +1985,17 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// screen (eleven methods, in storeSurface). No result carries bytes or a digest; none reads tags.
 	// 42 -> 43 (2026-12-22, M17-29, migration 00147): db/queries/voids.sql adds voids.sql.go -- a record's void (five
 	// methods, in storeSurface). No result carries bytes or a digest; none reads tags.
-	// 43 -> 44 (2026-12-22, M17-32): db/queries/parity.sql adds parity.sql.go -- the parity path's three reads (in
-	// storeSurface). No result carries bytes or a digest; none reads tags.
-	// 44 -> 45 (2026-12-22, M17-28, migration 00160, stacked on M17-32 by M17-31's rebase): db/queries/businessday.sql
+	// 43 -> 44 (2026-12-22, M17-28, migration 00160, stacked with M17-29 by M17-31's merge): db/queries/businessday.sql
 	// adds businessday.sql.go -- the dated business day's narrowed read, histories, appends and person lock (eight
 	// methods, in storeSurface). No result carries bytes or a digest; none reads tags.
-	// 45 -> 46 (2026-12-22, M17-31, migrations 00161 and 00162): db/queries/worklock.sql adds worklock.sql.go -- the
+	// 44 -> 45 (2026-12-22, M17-31, migrations 00161 and 00162): db/queries/worklock.sql adds worklock.sql.go -- the
 	// week lock (fifteen methods, in storeSurface). No result carries bytes or a digest; none reads tags.
-	if len(out) != 46 {
-		t.Fatalf("parsed %d file(s) under %s; FORTY-SIX were generated when this floor was last set "+
+	// 45 -> 46 (2026-12-22, M17-32, stacked on M17-31 by M17-34): db/queries/parity.sql adds parity.sql.go -- the parity
+	// path's three reads (in storeSurface). No result carries bytes or a digest; none reads tags.
+	// 46 -> 47 (2026-12-22, M17-34): db/queries/workhours.sql adds workhours.sql.go -- the grid's two reads (in
+	// storeSurface). No result carries bytes or a digest; none reads tags.
+	if len(out) != 47 {
+		t.Fatalf("parsed %d file(s) under %s; FORTY-SEVEN were generated when this floor was last set "+
 			"(2026-12-22). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}

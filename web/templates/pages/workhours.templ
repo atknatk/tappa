@@ -1,0 +1,304 @@
+package pages
+
+import "github.com/atknatk/tappa/web/templates/components"
+
+// The Work Hours section (M17-34): the unit picker, the week's navigation, head office's week lock, and one unit's
+// week of worked hours as the server counts them. It loads no script: every number is the server's, and until M17-35
+// a cell is not a button.
+templ AdminWorkHours(v WorkHoursView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="flex min-w-0 flex-col gap-4">
+			@workHoursToolbar(v)
+			if v.Failed {
+				@components.PanelNotice(components.ToneAlert, "Failed to load work hours") {
+					<p>Nothing was changed. <a class="hit-link font-medium text-ink underline" href={ templ.URL(v.RetryHref) }>Try again</a></p>
+				}
+			} else if !v.Selected {
+				@components.PanelEmpty("Work Hours", "Select a unit", components.PanelEmptyCTA{}) {
+					<p>Choose a venue or a department in the unit list to see its week.</p>
+				}
+			} else {
+				<div id="work-hours-board" class="flex min-w-0 flex-col gap-4">
+					if v.Lock.Band {
+						<p class="shift-band" role="status">
+							<span class="lock-mini" aria-hidden="true"></span>
+							<span>
+								{ v.Lock.Sentence }
+								if v.Lock.Late != "" {
+									{ " " }
+									<span class="font-mono">{ v.Lock.Late }</span>
+								}
+							</span>
+						</p>
+					}
+					if v.TooMany {
+						@components.PanelNotice(components.ToneWarn, "There are too many records to draw this week") {
+							<p>This week of { v.UnitName } holds more records than the page can count at once, so no figure is drawn: a total that leaves records out would read as complete. Nothing was changed.</p>
+						}
+					} else {
+						if v.Unbucketed != "" {
+							<p class="wh-status" role="status">{ v.Unbucketed }</p>
+						}
+						if v.LabelsFailed {
+							@components.PanelNotice(components.ToneWarn, "Leave badges are missing") {
+								<p>The leave records could not be read, so this week's leave badges are not drawn. The hours below are complete.</p>
+							}
+						}
+						if len(v.Rows) == 0 {
+							@components.PanelEmpty(v.UnitName, "Nobody worked in this unit", components.PanelEmptyCTA{}) {
+								<p>Nobody belongs to this unit in the week of { v.Week.Range }, and nobody from another unit has a record here.</p>
+							}
+						} else {
+							@workHoursGrid(v)
+						}
+					}
+				</div>
+			}
+		</div>
+	}
+}
+
+// workHoursToolbar is the picker, the week's navigation and head office's lock button. On a phone it stacks.
+templ workHoursToolbar(v WorkHoursView) {
+	<div class="wh-toolbar">
+		<details class="shift-menu" open?={ v.Picker.Open }>
+			<summary class="chip-link">
+				if v.Selected {
+					{ v.UnitName }
+				} else {
+					Choose a unit
+				}
+			</summary>
+			<form method="post" action={ templ.URL(components.Bound(ctx, v.Picker.Action)) } class="shift-menu-sheet">
+				<input type="hidden" name="week" value={ v.Picker.Week }/>
+				<label class="lbl" for="work-hours-unit">Unit</label>
+				<select id="work-hours-unit" name="unit" class="filter-input">
+					if !v.Selected {
+						<option value="" selected>Choose a unit</option>
+					}
+					for _, g := range v.Picker.Groups {
+						<optgroup label={ g.Venue }>
+							for _, o := range g.Options {
+								<option value={ o.ID } selected?={ o.Selected }>{ o.Label }</option>
+							}
+						</optgroup>
+					}
+				</select>
+				<button type="submit" class="btn btn--primary rounded-xl">Show</button>
+			</form>
+		</details>
+		if v.Selected {
+			<nav class="flex flex-wrap items-center gap-2" aria-label="Week">
+				<a class="chip-link min-w-11 justify-center" href={ templ.URL(v.Week.PrevHref) } aria-label="Previous week">‹</a>
+				@shiftsWeekChip("Last Week", v.Week.LastHref, v.Week.IsLast)
+				@shiftsWeekChip("This Week", v.Week.ThisHref, v.Week.IsThis)
+				@shiftsWeekChip("Next Week", v.Week.NextHref, v.Week.IsNext)
+				<a class="chip-link min-w-11 justify-center" href={ templ.URL(v.Week.ForwardHref) } aria-label="Next week">›</a>
+				<p class="font-mono text-sm text-ink">
+					{ v.Week.Range }
+					if v.Lock.Locked {
+						{ " " }
+						<span class="lock-mini" aria-hidden="true"></span>
+						<span class="sr-only">(locked)</span>
+					}
+				</p>
+			</nav>
+			<form method="get" action={ templ.URL(v.Week.Action) } class="flex flex-wrap items-end gap-2">
+				<input type="hidden" name="unit" value={ v.Week.Unit }/>
+				<div class="flex flex-col gap-1">
+					<label class="lbl" for="work-hours-week">Week of</label>
+					<input id="work-hours-week" class="filter-input" type="date" name="week" value={ v.Week.Monday }/>
+				</div>
+				<button type="submit" class="btn btn--primary rounded-xl">Go</button>
+			</form>
+			if v.Lock.Press {
+				if v.Lock.Locked {
+					<form method="post" action={ templ.URL(components.Bound(ctx, v.Lock.UnlockAction)) }>
+						<input type="hidden" name="unit" value={ v.Lock.Unit }/>
+						<input type="hidden" name="week" value={ v.Lock.Week }/>
+						<button type="submit" class="chip-link chip-link--on" aria-pressed="true" aria-describedby="work-hours-lock-help">Locked</button>
+						<span id="work-hours-lock-help" class="sr-only">Press to unlock this week.</span>
+					</form>
+				} else {
+					<form method="get" action={ templ.URL(v.Lock.ConfirmHref) }>
+						<input type="hidden" name="unit" value={ v.Lock.Unit }/>
+						<input type="hidden" name="week" value={ v.Lock.Week }/>
+						<button type="submit" class="chip-link" aria-pressed="false">Lock</button>
+					</form>
+				}
+			}
+		}
+	</div>
+}
+
+// workHoursGrid is the unit's week: a person per row, a day per column, then Total and the footer. The days scroll
+// sideways on a narrow screen; the name column stays put on a desktop only.
+templ workHoursGrid(v WorkHoursView) {
+	<p class="shift-swipe" aria-hidden="true">Scroll sideways for the other days</p>
+	<div class="shift-scroll">
+		<table class="shift-grid wh-grid">
+			<caption class="sr-only">Worked hours of { v.UnitName }, { v.Week.Range }</caption>
+			<thead>
+				<tr>
+					<th scope="col">Employee</th>
+					for _, d := range v.Days {
+						<th scope="col">{ d.Label }</th>
+					}
+					<th scope="col">Total</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range v.Rows {
+					<tr class={ templ.KV("shift-zebra", r.Zebra) }>
+						<th scope="row" class="font-normal">
+							@workHoursWho(r)
+						</th>
+						for _, c := range r.Cells {
+							<td>
+								@workHoursCell(c)
+							</td>
+						}
+						<td class="shift-num">
+							<span class="wh-total">{ r.Total }</span>
+							if r.Incomplete != "" {
+								<span class="wh-incomplete">Incomplete<span class="sr-only">{ ": " + r.Incomplete }</span></span>
+							}
+							if r.Elsewhere != "" {
+								<span class="wh-elsewhere">
+									<span>Elsewhere</span>
+									<span>{ r.Elsewhere }</span>
+									<span class="sr-only">(not in the total)</span>
+								</span>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+			<tfoot>
+				<tr>
+					<th scope="row" class="font-normal">Day total</th>
+					for _, d := range v.Footer.Days {
+						<td class="shift-num">{ d }</td>
+					}
+					<td class="shift-num">
+						<span class="wh-total">{ v.Footer.Total }</span>
+						if v.Footer.Incomplete {
+							<span class="wh-incomplete">Incomplete<span class="sr-only">: some records of this week are in no total</span></span>
+						}
+					</td>
+				</tr>
+			</tfoot>
+		</table>
+	</div>
+	<p class="font-mono text-xs text-ink/70">{ v.Footer.Summary }</p>
+}
+
+templ workHoursWho(r WorkHoursRow) {
+	<div class="shift-who">
+		<span class="shift-initials" aria-hidden="true">{ r.Initials }</span>
+		<span class="flex min-w-0 flex-col">
+			if r.CardHref != "" {
+				<a class="hit-link font-display font-medium text-ink underline-offset-2 hover:underline" href={ templ.URL(r.CardHref) }>{ r.Name }</a>
+			} else {
+				<span class="font-display font-medium text-ink">{ r.Name }</span>
+			}
+			if r.Sub != "" {
+				<span class="shift-sub">{ r.Sub }</span>
+			}
+			if r.Visitor != "" {
+				<span class="shift-visitor">{ r.Visitor }</span>
+			}
+			if r.NotInSnapshot {
+				<span class="wh-unfrozen">not in the locked figures</span>
+			}
+		</span>
+	</div>
+}
+
+// workHoursCell is one day. Its body's priority is card choice 6: the unit's minutes (a duration chip), else the
+// person's leave badge, else "—". The corner badge counts the day's raw records; the ring says there is something to
+// review. It is not a button until M17-35 opens the day modal.
+templ workHoursCell(c WorkHoursCell) {
+	<div class={ "wh-cell", templ.KV("wh-ring", c.Review != "") }>
+		if c.Corner != "" {
+			if c.CornerSR != "" {
+				<span class={ "wh-corner", workHoursCornerClass(c.CornerTone) }><span aria-hidden="true">{ c.Corner }</span><span class="sr-only">{ c.CornerSR }</span></span>
+			} else {
+				<span class={ "wh-corner", workHoursCornerClass(c.CornerTone) }>{ c.Corner }</span>
+			}
+		}
+		if c.Worked != "" {
+			<span class="shift-chip">{ c.Worked }</span>
+		} else if c.Leave != "" {
+			<span class={ "shift-badge", shiftsBadgeClass(c.Leave) }>
+				{ c.LeaveText }
+				if c.LeavePending {
+					<span aria-hidden="true">{ " ⏳" }</span>
+					<span class="sr-only">(waiting for approval)</span>
+				}
+			</span>
+		} else {
+			<span class="shift-none" aria-hidden="true">—</span>
+			<span class="sr-only">No hours</span>
+		}
+		if c.ElsewhereMinutes != "" {
+			<span class="wh-elsewhere">
+				<span>{ c.ElsewhereVenues }</span>
+				<span>{ c.ElsewhereMinutes }</span>
+			</span>
+		}
+		if c.Review != "" {
+			<span class="sr-only">{ c.Review }</span>
+		}
+	</div>
+}
+
+// workHoursCornerClass is the corner badge's tone modifier. The names are written out here, in a scanned file, so the
+// stylesheet keeps exactly these three rules: pending (a filled amber dot, white numeral) and odd (an amber frame, ink
+// numeral) are the HR exception's, normal (a faint frame, a faint numeral) the palette's.
+func workHoursCornerClass(tone string) string {
+	switch tone {
+	case "pending":
+		return "wh-corner--pending"
+	case "odd":
+		return "wh-corner--odd"
+	}
+	return "wh-corner--normal"
+}
+
+// The week lock's confirmation (M17-34 choice 13): the week, the unit and the pre-lock list, then the press.
+templ AdminWorkHoursLock(v WorkHoursLockView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="flex min-w-0 max-w-2xl flex-col gap-4">
+			<section class="panel-card flex flex-col gap-3">
+				<p class="lbl">Lock this week</p>
+				<h2 class="font-display text-[19px] font-bold leading-tight tracking-tight text-ink">{ v.UnitName }</h2>
+				<p class="font-mono text-sm text-ink">{ v.Range }</p>
+				<p class="text-sm text-ink">Locking keeps this week's figures as they are now. Records that arrive later are counted on the page, not added to the figures, until the week is unlocked.</p>
+				if v.Failed {
+					@components.PanelNotice(components.ToneWarn, "The open items could not be read") {
+						<p>You can still lock the week.</p>
+					}
+				} else if v.Nothing {
+					<p class="text-sm text-ink">Nothing is open.</p>
+				} else {
+					<p class="text-sm text-ink">Still open in this week — you can lock it anyway:</p>
+					<ul class="flex flex-col gap-1 text-sm text-ink">
+						for _, it := range v.Items {
+							<li class="flex items-baseline justify-between gap-3 border-b border-line py-1">
+								<span>{ it.Label }</span>
+								<span class="font-mono">{ it.Count }</span>
+							</li>
+						}
+					</ul>
+				}
+				<form method="post" action={ templ.URL(components.Bound(ctx, v.Action)) } class="flex flex-wrap items-center gap-3">
+					<input type="hidden" name="unit" value={ v.Unit }/>
+					<input type="hidden" name="week" value={ v.Week }/>
+					<button type="submit" class="btn btn--primary rounded-xl">Lock this week</button>
+					<a class="chip-link" href={ templ.URL(v.Back) }>Cancel</a>
+				</form>
+			</section>
+		</div>
+	}
+}

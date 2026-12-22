@@ -98,7 +98,8 @@ func (s *Service) DayLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 			if !days.Contains(d) {
 				continue
 			}
-			out = append(out, shifts.DayLabel{EmployeeID: r.EmployeeID, Day: d, Kind: l.kind, Class: l.class, Annual: l.annual})
+			out = append(out, shifts.DayLabel{EmployeeID: r.EmployeeID, Day: d, Kind: l.kind, Class: l.class, Annual: l.annual,
+				Pending: stateFrom(r.BornStatus, r.Submitted, r.Approved, false, false) == statePending})
 		}
 	}
 	return out, nil

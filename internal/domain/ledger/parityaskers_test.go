@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -16,13 +17,22 @@ import (
 // third eye N2 of the M17-32 review): each use of a `.UsesParity` selector in product code -- a call or a method value
 // -- as "file -> function", with why. It starts EMPTY: on M17-32 only this package asks. A card that adds an asker
 // (M17-31's snapshot, M17-34's Work Hours) adds its own line here in the same change; an unlisted asker and a stale
-// line are both red.
-var parityAskers = map[string]string{}
+// line are both red. Each key holds one reason per use: two uses in one function are two lines, so a third is red.
+var parityAskers = map[string][]string{
+	"cmd/tappa/main.go -> run": {
+		// M17-31's week lock (worklock.New's on): Lock refuses while the business's key is off -- the snapshot freezes
+		// the single path's figures, which a business on the chain's arithmetic does not draw (choice 10).
+		"worklock.New: the week lock is the parity path's (ErrNotAvailable while the business's key is off)",
+		// M17-34's Work Hours page (WorkHoursDeps.On): the grid draws the single path's figures, so a business whose
+		// key is off is told the page is not available rather than shown a second arithmetic (workHoursOn).
+		"WorkHoursDeps.On: the Work Hours grid is the parity path's (the page refuses while the business's key is off)",
+	},
+}
 
 // claimParityAskers is the same closed list for the claim package's own switch (M17-33's `s.parity` field, its
 // UseParity): every use of a `.parity` selector in internal/domain/claim's product code, as "file -> function". EMPTY
 // on M17-32, where the claim has no switch; M17-33 adds its one asker (parityFor).
-var claimParityAskers = map[string]string{}
+var claimParityAskers = map[string][]string{}
 
 // selectorUses is every use of a selector named name in f, by enclosing function ("Recv.Func", "Func", or "<package
 // scope>" outside any function): a call, a method value, any position -- a use the scan cannot place is still a line.
@@ -96,18 +106,21 @@ func askersIn(t *testing.T, root, dir, name string, skip ...string) []string {
 }
 
 // closedListFindings compares the found uses with a closed list: every unlisted use and every stale line.
-func closedListFindings(found []string, list map[string]string, what string) []string {
+func closedListFindings(found []string, list map[string][]string, what string) []string {
 	var out []string
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for _, f := range found {
-		seen[f] = true
+		seen[f]++
 		if _, ok := list[f]; !ok {
 			out = append(out, f+" asks "+what+" and is not on the closed list")
 		}
 	}
-	for k := range list {
-		if !seen[k] {
+	for k, why := range list {
+		switch n := seen[k]; {
+		case n == 0:
 			out = append(out, "the closed list holds "+k+", which asks no "+what+" (stale)")
+		case n != len(why):
+			out = append(out, fmt.Sprintf("%s asks %s %d time(s) and the closed list gives %d reason(s): one line per use", k, what, n, len(why)))
 		}
 	}
 	sort.Strings(out)
@@ -158,14 +171,20 @@ var asked = reader.UsesParity
 	if !slices.Equal(found, want) {
 		t.Fatalf("the probe's uses %v; want %v", found, want)
 	}
-	if got := closedListFindings(found, map[string]string{}, "UsesParity"); len(got) != 3 {
+	if got := closedListFindings(found, map[string][]string{}, "UsesParity"); len(got) != 3 {
 		t.Errorf("an empty list: %d findings %v, want the three unlisted uses", len(got), got)
 	}
-	listed := map[string]string{"internal/handler/probe.go -> Hours.page": "the probe", "internal/handler/probe.go -> <package scope>": "the probe"}
+	// One reason per use: Hours.page asks twice, so one line for it is short by one (a third asker in a listed function
+	// is red).
+	short := map[string][]string{"internal/handler/probe.go -> Hours.page": {"the probe"}, "internal/handler/probe.go -> <package scope>": {"the probe"}}
+	if got := closedListFindings(found, short, "UsesParity"); len(got) != 1 || !strings.Contains(got[0], "one line per use") {
+		t.Errorf("a function asking twice under one line: %v, want the one count finding", got)
+	}
+	listed := map[string][]string{"internal/handler/probe.go -> Hours.page": {"the probe", "the probe's method value"}, "internal/handler/probe.go -> <package scope>": {"the probe"}}
 	if got := closedListFindings(found, listed, "UsesParity"); len(got) != 0 {
 		t.Errorf("a listed asker: %v, want no finding", got)
 	}
-	listed["internal/handler/gone.go -> Old"] = "stale"
+	listed["internal/handler/gone.go -> Old"] = []string{"stale"}
 	if got := closedListFindings(found, listed, "UsesParity"); len(got) != 1 || !strings.Contains(got[0], "stale") {
 		t.Errorf("a stale line: %v, want the one stale finding", got)
 	}

@@ -84,6 +84,8 @@ var panelTemplates = map[string]bool{
 	"pages/shiftedit.templ": true,
 	// M17-15: the Shifts toolbar's Copy to next and templates, and the bulk write's answer page.
 	"pages/shiftbulk.templ": true,
+	// M17-34: the Work Hours grid and the week lock's confirmation.
+	"pages/workhours.templ": true,
 	// M17-24: head office's HR settings screen (holidays, the leave types, the general settings).
 	"pages/hrsettings.templ":   true,
 	"pages/policychange.templ": true,

@@ -108,6 +108,7 @@ func routeScopes() map[string]scopeClass {
 		shiftsPDFHref,                       // the week's schedule as a PDF (M17-18): the page's unit, asked of the matrix
 		shiftsEditorHref,                    // a cell's editor (M17-17): ActShiftPlan on the unit, the person's leave by view
 		shiftsCoverHref,                     // the cover search (M17-17): ActCoverSearch on the unit, three limited fields
+		workHoursHref,                       // the Work Hours grid (M17-34): a unit of the scope, asked of the matrix (ActWorkHours)
 	)
 	add(scopeHeadOffice, get,
 		mustSectionHref(pages.TabPolicies), // the rulebook (business-wide)
@@ -123,6 +124,7 @@ func routeScopes() map[string]scopeClass {
 		employeeCardEditHref,            // the person card's edit page (M17-06)
 		employeeListsHref,               // the business's positions, companies and employment types (M17-06)
 		mustSectionHref(pages.TabHR),    // head office's HR settings (M17-24): holidays, leave types, HR parameters
+		workHoursLockHref,               // the week lock's confirmation (M17-34): the pre-lock list, ActWeekLock
 	)
 	add(scopeFree, get,
 		mustSectionHref(pages.TabAccount), // the business's details as a read, one's own password and address
@@ -147,6 +149,7 @@ func routeScopes() map[string]scopeClass {
 		leaveConfirmHref,     // confirming a roster label (M17-22): the record in view, else the same 404 as none
 		leaveCancelHref,      // cancelling leave (M17-22): the record in view, else the same 404 as none
 		voidsHref,            // voiding records (M17-29): each record in view inside the write, else the same 404 as none
+		workHoursUnitHref,    // the Work Hours page's unit (M17-34): a preference, the unit in scope
 	)
 	// Copying a week and the unit's templates (M17-15): the unit's venue (a template's unit) in scope, inside the write; a
 	// template of an out-of-scope unit answers as one that does not exist.
@@ -174,6 +177,8 @@ func routeScopes() map[string]scopeClass {
 		employeeCardAnnualHref, employeeCardAnnualDeleteHref, // the card's annual allowance rows (M17-25): ActLeaveSettings
 		// The HR settings' presses (M17-24): ActLeaveSettings, head office alone.
 		hrSettingsSaveHref, hrTypesHref, hrHolidayAddHref, hrHolidayEditHref, hrHolidayRemoveHref, hrHolidaySeedHref,
+		// Locking and unlocking a unit's week (M17-34): ActWeekLock, head office alone; the lock checks it again inside.
+		workHoursLockHref, workHoursUnlockHref,
 	)
 	for _, w := range (&AdminAuth{}).webhookWrites() {
 		add(scopeHeadOffice, post, w.href)

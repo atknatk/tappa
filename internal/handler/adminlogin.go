@@ -318,6 +318,10 @@ type AdminAuth struct {
 	// shiftGrid is the Shifts page's reads (M17-16, shifts.go). Given by the ShiftGrid option; nil: the tab is not
 	// drawn (PanelChrome.Shifts) and the page says the plan is not available.
 	shiftGrid panelShiftGrid
+	// workHours is the Work Hours page's reads and the week lock (M17-34, workhours.go). Given by the WorkHours
+	// option; without its grid, units or switch -- or for a business the parity switch is off for -- the tab is not
+	// drawn (PanelChrome.WorkHours) and every route answers 404.
+	workHours workHoursDeps
 	// shiftBulk is the Shifts page's bulk presses and template list (M17-15, shiftbulk.go). Given by the ShiftBulk option;
 	// nil: the tools are not drawn and the presses answer 503.
 	shiftBulk panelShiftBulk

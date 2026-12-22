@@ -2179,9 +2179,10 @@ func AdminDashboard(v AdminDashboardView) templ.Component {
 // of the four lists below is built from this one, so the filter applies to the
 // sidebar, the rail, the phone's bar and its More sheet alike.
 func panelTabs(c PanelChrome) []navTab {
-	out := make([]navTab, 0, len(PanelSections))
+	sections := navSections()
+	out := make([]navTab, 0, len(sections))
 	n := 0
-	for _, s := range PanelSections {
+	for _, s := range sections {
 		if s.OwnerOnly && c.Role != adminRoleOwner {
 			continue
 		}
@@ -2195,6 +2196,9 @@ func panelTabs(c PanelChrome) []navTab {
 			continue
 		}
 		if s.HROnly && !c.HR {
+			continue
+		}
+		if s.WorkHoursOnly && !c.WorkHours {
 			continue
 		}
 		t := components.Tab{Label: s.Label, Href: s.Href, Short: s.Short, Icon: s.Icon}
