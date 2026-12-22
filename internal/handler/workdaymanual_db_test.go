@@ -57,6 +57,7 @@ type wdmWorld struct {
 	foreign            uuid.UUID
 	ownerID            uuid.UUID
 	zone               *time.Location
+	trail              *audit.Recorder
 	rec                *manual.Recorder
 	rv                 *review.Reviewer
 	day                *grid.Service
@@ -100,7 +101,7 @@ func newWDMWorld(t *testing.T, withHeadOffice bool) (*wdmWorld, uuid.UUID) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = owner.Close(context.Background()) })
-	w := &wdmWorld{t: t, ctx: ctx, data: data, owner: owner, tenant: uuid.New()}
+	w := &wdmWorld{t: t, ctx: ctx, data: data, owner: owner, tenant: uuid.New(), trail: trail}
 	if w.zone, err = time.LoadLocation("Europe/Malta"); err != nil {
 		t.Fatal(err)
 	}
@@ -576,8 +577,14 @@ func TestWorkDayManualDB_TheRejectNoteIsKeptAndNeverLeaks(t *testing.T) {
 	p := w.person(uuid.Nil)
 	day := w.lastWeek.Monday().AddDays(2)
 	id := w.punch(p, uuid.Nil, w.at(day, 9, 0), "in", "flag")
+	// The handler's log and the domain Reviewer's log into ONE buffer (the third eye's N2).
 	var buf bytes.Buffer
-	panel := w.as(w.ownerID, "owner", permission.Scope{Mode: permission.ModeAll}, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	logged := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	var err error
+	if w.rv, err = review.NewReviewer(w.data, w.trail, logged); err != nil {
+		t.Fatal(err)
+	}
+	panel := w.as(w.ownerID, "owner", permission.Scope{Mode: permission.ModeAll}, logged)
 	const note = "NOTE-M1730-DB a private reason"
 	f := w.query(p, day)
 	f.Set("id", id.String())
@@ -601,8 +608,8 @@ func TestWorkDayManualDB_TheRejectNoteIsKeptAndNeverLeaks(t *testing.T) {
 	if leaked != 0 || strings.Contains(buf.String(), "NOTE-M1730") {
 		t.Errorf("the note leaked: %d audit row(s), in the log %v", leaked, strings.Contains(buf.String(), "NOTE-M1730"))
 	}
-	if !strings.Contains(buf.String(), "panel: decided a record") {
-		t.Error("the capture saw no log line")
+	if !strings.Contains(buf.String(), "panel: decided a record") || !strings.Contains(buf.String(), "flagged record decided") {
+		t.Error("the capture did not see both the handler's and the Reviewer's line")
 	}
 }
 

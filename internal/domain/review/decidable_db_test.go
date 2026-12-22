@@ -1,11 +1,14 @@
 package review
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 )
 
@@ -66,12 +69,27 @@ func TestReviewDB_TheQuestionIsTheDecisionsAnswer(t *testing.T) {
 		}},
 		{"an id no record has", func(uuid.UUID) uuid.UUID { return uuid.New() }},
 	}
+	// THE QUESTION LOGS NOTHING (M17-30's review, LOW-2): it is asked on every modal GET; a refusal is the write's to
+	// log, never the question's. Its own Reviewer logs into buf.
+	var buf bytes.Buffer
+	trail, err := audit.New(w.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asker, err := NewReviewer(w.data, trail, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	if err != nil {
+		t.Fatal(err)
+	}
 	passed, refused := 0, 0
 	for _, rv := range reviewers {
 		for _, s := range shapes {
 			r := s.make(rv.id)
 			before, refusedBefore := w.decisions(r), len(w.trail(ActionRefused, r))
-			got, err := w.rv.Decidable(w.ctx, w.tenant, rv.id, rv.manual, []uuid.UUID{r})
+			got, err := asker.Decidable(w.ctx, w.tenant, rv.id, rv.manual, []uuid.UUID{r})
+			if buf.Len() != 0 {
+				t.Errorf("%s, %s: the question logged %q", rv.who, s.what, buf.String())
+				buf.Reset()
+			}
 			if err != nil {
 				t.Errorf("%s, %s: the question: %v", rv.who, s.what, err)
 				continue
