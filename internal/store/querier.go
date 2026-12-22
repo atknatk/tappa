@@ -5693,13 +5693,6 @@ type Querier interface {
 	// every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 	// its cap to say "more").
 	ListPendingPunchClaims(ctx context.Context, arg ListPendingPunchClaimsParams) ([]ListPendingPunchClaimsRow, error)
-	// Each named person's day cutoff -- the wall-clock time their business day starts -- for the parity path's bucketing
-	// (ADR 0052 K2, M17-32 choice 5). It is GetEmployeeForTap's effective_day_cutoff, the same coalesce (person,
-	// department, PROFILE branch, business) and the same joins, so a read buckets a punch by the cutoff the tap path judged
-	// its direction by. M17-28's dated tiers replace the expression, not the caller (internal/domain/ledger's cutoffOf).
-	// tenants.day_cutoff is NOT NULL, so a person of the business always has one; a person not returned has none and their
-	// punches are Unbucketed (never a guessed day).
-	ListPeopleDayCutoffs(ctx context.Context, arg ListPeopleDayCutoffsParams) ([]ListPeopleDayCutoffsRow, error)
 	// The employment window of the asked people (M17-09): the home staff is the dated unit intersected with it.
 	ListPeopleEmployment(ctx context.Context, arg ListPeopleEmploymentParams) ([]ListPeopleEmploymentRow, error)
 	// ---------------------------------------------------------------- the leave screens (M17-25) --

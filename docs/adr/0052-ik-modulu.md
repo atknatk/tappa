@@ -1757,7 +1757,9 @@ varsayılanı, INSERT yetkisinin dışında) ve neden (`reason`, NOT NULL, 1–5
 - **K1'in istisnası dördüncü okuyucuyu adlandırır:** Pass'in saatlik şeridi (`tapeAt`) varlık okuyucusudur ve yönle kalır; `floorAt`,
   uygulamanın varlığı ve `PredictDirection` gibi anahtarı sormaz.
 - **Seçim 4'ün iptal tanımı:** zincirin beş sorgusu da iptal edilmiş kaydı dışlar.
-- **Adlandırılmış bedeller:** kesim bugünkü çözümdür (`ListPeopleDayCutoffs`, M17-28'in tarihli kademesine kadar); reddedilmiş dakika
+- **Adlandırılmış bedeller:** kesim bugünkü çözümdü (`ListPeopleDayCutoffs`, M17-28'in tarihli kademesine kadar) — **kapandı:** M17-28'in
+  devri `ledger.ParityCutoffs`'tur (tarihli satırlar, `dayread.Read`, D−2…D+4; birleşim sorgusu silindi; kişi başına bir ifade, DÜŞÜK,
+  M17-37 ölçer); reddedilmiş dakika
   ikinci bir motor koşusuyla ölçülür (bekleyen ve reddedilmiş punch aynı günde ayrı ölçülür); geç kalma zincirin tanımıyla kalır
   (dönemin anlarındaki her giriş bir varıştır).
 - **Varlık ↔ parity farkı:** sayıcı ve ölçüm ürün dosyasındadır (`presencegap.go`: `presenceParityGap`, `presenceGapAt`); istekte

@@ -895,11 +895,10 @@ var storeSurface = map[string]string{
 	"ReadUnitWeekEvent":           "(context.Context, ReadUnitWeekEventParams{TenantID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; WeekStart pgtype.Date}) (ReadUnitWeekEventRow{ID uuid.UUID; Action string; ActorID uuid.UUID; CreatedAt time.Time}, error)",
 	"RestoreLockTimeout":          "(context.Context, string) (error)",
 	// M17-32 (2026-12-22): the parity path's reads (db/queries/parity.sql) -- the countable set (ListWorkedShiftEvents'
-	// columns plus the record id and direction source), the /v1 page's people and each person's day cutoff. Harmless by
+	// columns plus the record id and direction source) and the /v1 page's people (M17-28's hand-off removed the day cutoff read). Harmless by
 	// this inventory's test: uuids, strings, times, bools and wall-clock times; none calls a definer.
 	"ListCountablePunches": "(context.Context, ListCountablePunchesParams{TenantID uuid.UUID; FromAt time.Time; UntilAt time.Time; EmployeeIds []uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListCountablePunchesRow{EmployeeID *uuid.UUID; OccurredAt time.Time; Type *string; Verdict string; Channel string; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; CreatedAt time.Time; BusinessDayStart *time.Time; ShiftSource *string; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight *bool; ShiftTimezone *string; ReviewOutcome *string; EmployeeName *string; LocationName *string; LocationShiftStart pgtype.Time; LocationShiftEnd pgtype.Time; LocationOvernight *bool; DepartmentShiftStart pgtype.Time; DepartmentShiftEnd pgtype.Time; DepartmentOvernight *bool; ID uuid.UUID; DirectionSource *string}, error)",
 	"ListCountablePeople":  "(context.Context, ListCountablePeopleParams{TenantID uuid.UUID; FromAt time.Time; ToAt time.Time; AfterEmployee *uuid.UUID; PageSize int32}) ([]uuid.UUID, error)",
-	"ListPeopleDayCutoffs": "(context.Context, ListPeopleDayCutoffsParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID}) ([]ListPeopleDayCutoffsRow{ID uuid.UUID; EffectiveDayCutoff pgtype.Time}, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1728,15 +1727,18 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// caller's own business's rows; none calls a definer.
 	// 472 -> 473 on 2026-12-22 (M17-28's review, B2/B4, merged into the stack): businessday.sql's world read -- the
 	// business's dated rows on one day, over its own business's rows; it calls no definer.
-	if named != 473 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND SEVENTY-THREE were "+
+	// 473 -> 472 on 2026-12-22 (M17-28's hand-off to the single path, M17-34 B2): parity.sql's ListPeopleDayCutoffs
+	// removed -- the profile coalesce is no reader's cutoff now; the single path reads M17-28's dated rows
+	// (ledger.ParityCutoffs over dayread).
+	if named != 472 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND SEVENTY-TWO were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
 			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries, + M17-04's person unit history, its decision banner read, its branch plaque rows and its branch chip reads, + M17-07's unarchive write, + M17-06's nine card "+
-			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-32's three parity reads, + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries). "+
+			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-32's three parity reads (less the removed day cutoff read), + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {

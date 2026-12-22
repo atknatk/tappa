@@ -641,11 +641,11 @@ func (w *cpWorld) throughTheOnePath(person uuid.UUID) parity.Result {
 			return err
 		}
 		evs, _ := countableEvents(rows, extra, w.zone.String(), sites)
-		cutoffs, err := readCutoffs(ctx, q, w.tenant, evs)
+		cutoffs, err := readCutoffs(ctx, q, w.tenant, evs, rng)
 		if err != nil {
 			return err
 		}
-		days, err := ParityDays(parityPunches(evs, CountableClass), map[uuid.UUID]workweek.CutoffOf{person: cutoffOf(cutoffs, person)}, rng, w.zone, nil)
+		days, err := ParityDays(parityPunches(evs, CountableClass), map[uuid.UUID]workweek.CutoffOf{person: cutoffs[person]}, rng, w.zone, nil)
 		res = days[person]
 		return err
 	}); err != nil {

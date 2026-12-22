@@ -82,19 +82,3 @@ WHERE p.tenant_id = @tenant_id
   AND (sqlc.narg('after_employee')::uuid IS NULL OR p.employee_id > sqlc.narg('after_employee')::uuid)
 ORDER BY 1
 LIMIT sqlc.arg('page_size')::int;
-
--- name: ListPeopleDayCutoffs :many
--- Each named person's day cutoff -- the wall-clock time their business day starts -- for the parity path's bucketing
--- (ADR 0052 K2, M17-32 choice 5). It is GetEmployeeForTap's effective_day_cutoff, the same coalesce (person,
--- department, PROFILE branch, business) and the same joins, so a read buckets a punch by the cutoff the tap path judged
--- its direction by. M17-28's dated tiers replace the expression, not the caller (internal/domain/ledger's cutoffOf).
--- tenants.day_cutoff is NOT NULL, so a person of the business always has one; a person not returned has none and their
--- punches are Unbucketed (never a guessed day).
-SELECT e.id,
-       coalesce(e.day_cutoff, d.day_cutoff, l.day_cutoff, t.day_cutoff)::time AS effective_day_cutoff
-FROM employees e
-JOIN tenants t ON t.id = e.tenant_id
-LEFT JOIN departments d ON d.id = e.department_id AND d.tenant_id = e.tenant_id
-LEFT JOIN locations l ON l.id = e.location_id AND l.tenant_id = e.tenant_id
-WHERE e.tenant_id = @tenant_id
-  AND e.id = ANY(sqlc.arg('employee_ids')::uuid[]);

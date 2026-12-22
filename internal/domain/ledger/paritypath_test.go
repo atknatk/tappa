@@ -47,9 +47,19 @@ func ppEvents(person uuid.UUID, name string, rows ...ppEvent) []reportEvent {
 	return out
 }
 
+// fixedCutoffs is one cutoff on every day per person -- the fixtures' business days do not move; a person missing has
+// none (Unbucketed).
+func fixedCutoffs(cutoffs map[uuid.UUID]time.Duration) map[uuid.UUID]workweek.CutoffOf {
+	out := make(map[uuid.UUID]workweek.CutoffOf, len(cutoffs))
+	for id, c := range cutoffs {
+		out[id] = func(workweek.Date) (time.Duration, bool) { return c, true }
+	}
+	return out
+}
+
 func ppCompute(t *testing.T, evs []reportEvent, cutoffs map[uuid.UUID]time.Duration) (Report, []parityOpen) {
 	t.Helper()
-	body, opens, err := computeParity(evs, cutoffs, ppWeek, malta(t), ppAt(t, 9, 12, 0))
+	body, opens, err := computeParity(evs, fixedCutoffs(cutoffs), ppWeek, malta(t), ppAt(t, 9, 12, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

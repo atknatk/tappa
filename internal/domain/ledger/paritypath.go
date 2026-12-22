@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/atknatk/tappa/internal/domain/dayread"
 	"github.com/atknatk/tappa/internal/domain/parity"
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/domain/workweek"
@@ -150,19 +150,15 @@ func countableEvents(rows []store.ListWorkedShiftEventsRow, extra []countableExt
 // parityReport is the parity path's one computation (M17-32 choice 2): the people's cutoffs, then
 // computeParity. Every parity reader goes through it.
 func parityReport(ctx context.Context, q *store.Queries, tenantID uuid.UUID, evs []reportEvent, rng workweek.Range, zone *time.Location, now time.Time) (Report, []parityOpen, error) {
-	cutoffs, err := readCutoffs(ctx, q, tenantID, evs)
+	cutoffs, err := readCutoffs(ctx, q, tenantID, evs, rng)
 	if err != nil {
 		return Report{}, nil, err
 	}
 	return computeParity(evs, cutoffs, rng, zone, now)
 }
 
-// readCutoffs is each person's day cutoff (ListPeopleDayCutoffs: GetEmployeeForTap's coalesce). A person the read
-// does not answer has none, and their punches are Unbucketed -- never a guessed day.
-//
-// NAMED COST (M17-32 choice 5): the cutoff is TODAY's resolution, one value for every day of the range. M17-28's
-// dated history replaces cutoffOf's body; the callers do not change.
-func readCutoffs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, evs []reportEvent) (map[uuid.UUID]time.Duration, error) {
+// readCutoffs is ParityCutoffs for the people the events name.
+func readCutoffs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, evs []reportEvent, rng workweek.Range) (map[uuid.UUID]workweek.CutoffOf, error) {
 	seen := map[uuid.UUID]bool{}
 	ids := make([]uuid.UUID, 0)
 	for _, e := range evs {
@@ -171,34 +167,31 @@ func readCutoffs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, evs 
 			ids = append(ids, e.EmployeeID)
 		}
 	}
-	out := make(map[uuid.UUID]time.Duration, len(ids))
-	if len(ids) == 0 {
-		return out, nil
-	}
-	rows, err := q.ListPeopleDayCutoffs(ctx, store.ListPeopleDayCutoffsParams{TenantID: tenantID, EmployeeIds: ids})
-	if err != nil {
-		return nil, fmt.Errorf("list day cutoffs: %w", err)
-	}
-	for _, row := range rows {
-		if d, ok := cutoffDuration(row.EffectiveDayCutoff); ok {
-			out[row.ID] = d
+	return ParityCutoffs(ctx, q, tenantID, ids, rng)
+}
+
+// ParityCutoffs is THE single path's day cutoffs (M17-34 B2): each person's dated business day (M17-28's
+// dayread.Read -- exception › person history › department › branch › business › 05:00, the branch and department
+// the day's unit assignment) over rng.From − 2 .. rng.Through + 4, the days ParityDays asks (parity.Input.Cutoff).
+// Hours, Timesheet, the CSV, /v1, the Work Hours grid and the week lock's snapshot read it, so one week never shows two
+// figures; the tap path reads the same rows (dayread). A person of the business always resolves (the business tier
+// is NOT NULL, the floor 05:00); a read error fails the read -- never a guessed day.
+//
+// NAMED COST: one statement per person (dayread.Read is a person's read). The claim's anchor still reads its own
+// cutoff source (internal/domain/claim claim.go, dayread.Claim) -- the next hand-off onto this function.
+func ParityCutoffs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, ids []uuid.UUID, rng workweek.Range) (map[uuid.UUID]workweek.CutoffOf, error) {
+	out := make(map[uuid.UUID]workweek.CutoffOf, len(ids))
+	for _, id := range ids {
+		if _, done := out[id]; done {
+			continue
 		}
+		facts, err := dayread.Read(ctx, q, tenantID, id, rng.From.AddDays(-2), rng.Through.AddDays(4))
+		if err != nil {
+			return nil, fmt.Errorf("read the business day: %w", err)
+		}
+		out[id] = facts.CutoffOf()
 	}
 	return out, nil
-}
-
-// cutoffDuration is a wall-clock time as the duration since midnight; false for NULL.
-func cutoffDuration(t pgtype.Time) (time.Duration, bool) {
-	if !t.Valid {
-		return 0, false
-	}
-	return time.Duration(t.Microseconds) * time.Microsecond, true
-}
-
-// cutoffOf is a person's workweek.CutoffOf: their one cutoff on every day, or none.
-func cutoffOf(cutoffs map[uuid.UUID]time.Duration, person uuid.UUID) workweek.CutoffOf {
-	c, ok := cutoffs[person]
-	return func(workweek.Date) (time.Duration, bool) { return c, ok }
 }
 
 // parityOpen is one open pair of a business day in the range: the odd last punch of the day (HR-REF §4.3.3). Its
@@ -333,7 +326,7 @@ func parityPunches(evs []reportEvent, class func(verdict, review string) parity.
 //
 // Lateness is the chain's: every attributed check-in in the period's instants is an arrival, measured against
 // its own shift -- the parity changes how hours are paired, not what turning up late means.
-func computeParity(evs []reportEvent, cutoffs map[uuid.UUID]time.Duration, rng workweek.Range, zone *time.Location, now time.Time) (Report, []parityOpen, error) {
+func computeParity(evs []reportEvent, cutoffs map[uuid.UUID]workweek.CutoffOf, rng workweek.Range, zone *time.Location, now time.Time) (Report, []parityOpen, error) {
 	if zone == nil {
 		zone = time.UTC
 	}
@@ -352,15 +345,11 @@ func computeParity(evs []reportEvent, cutoffs map[uuid.UUID]time.Duration, rng w
 		byPerson[e.EmployeeID] = append(byPerson[e.EmployeeID], e)
 	}
 
-	cuts := make(map[uuid.UUID]workweek.CutoffOf, len(order))
-	for _, id := range order {
-		cuts[id] = cutoffOf(cutoffs, id)
-	}
-	hoursRun, err := ParityDays(parityPunches(evs, CountableClass), cuts, rng, zone, nil)
+	hoursRun, err := ParityDays(parityPunches(evs, CountableClass), cutoffs, rng, zone, nil)
 	if err != nil {
 		return Report{}, nil, err
 	}
-	refusedRun, err := ParityDays(parityPunches(evs, refusedClass), cuts, rng, zone, nil)
+	refusedRun, err := ParityDays(parityPunches(evs, refusedClass), cutoffs, rng, zone, nil)
 	if err != nil {
 		return Report{}, nil, fmt.Errorf("refused minutes: %w", err)
 	}

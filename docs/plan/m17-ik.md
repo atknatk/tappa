@@ -8492,6 +8492,9 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
    - **`EXPLAIN` yeniden ölçümü** (M17-32 tuzağı, adlandırılmış bedel): M17-32 yerelde veritabanı koşmadı; `ListCountablePunches`'ın
      ve iptal anti-join'i eklenmiş `ListWorkedShiftEvents`'in planı (çıplak parametre, API-8 yöntemi) seed'de bu kartta okunur ve
      sorguların başlığına yazılır.
+   - **`ledger.ParityCutoffs` kişi başına bir ifadedir** (M17-28'in tek yola devri, M17-34 B2; adlandırılmış DÜŞÜK): büyük işletme
+     ölçeğinde Hours'un (haftanın bütün kişileri) ve `/v1`'in (`/v1/timesheet` sayfası) gecikmesi ölçülür; bütçeyi aşarsa tek ifadelik
+     toplu okuma (`dayread`'in kişi listesi biçimi) bu kartın kararıdır.
    - Ölçüm kümenin içinde (Job ya da sunucuda SQL/ikili) koşar; dışarı yalnız toplanmış sayılar çıkar. Satır, ad, e-posta, kod ya da
      kimlik repoya, log'a ya da rapora girmez. Üretim yedeği küme dışında geri yüklenmez (kişisel veri kopyası).
    - Bu oturumdan üretime erişim yoktur: **koşu kullanıcı adımıdır**; kart koşacak ikiliyi/sorguyu ve okuma talimatını hazırlar,
