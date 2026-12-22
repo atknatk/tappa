@@ -33,9 +33,11 @@ func TestLoadDatabase_ReadsOnlyTheEnvironmentAndTheDSN(t *testing.T) {
 			t.Setenv("TAPPA_ENV", tc.env)
 			t.Setenv("DATABASE_URL", tc.dsn)
 			t.Setenv("DATABASE_MIGRATE_URL", tc.migrate)
-			c, err := config.LoadDatabase()
 			if tc.refusal == "" {
 				untaggedOnly(t)
+			}
+			c, err := config.LoadDatabase()
+			if tc.refusal == "" {
 				if err != nil {
 					t.Fatalf("LoadDatabase: %v", err)
 				}
