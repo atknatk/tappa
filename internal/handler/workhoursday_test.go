@@ -38,7 +38,7 @@ var (
 	wdPunchPeer = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d335")
 	wdRecord    = uuid.MustParse("6f3c1d2a-0000-4000-8000-00000000d435")
 	wdZone      = mustLoadZone("Europe/Malta")
-	wdUnknown   = errors.New("no such person in this unit's week")
+	errWDUnknown   = errors.New("no such person in this unit's week")
 )
 
 func mustLoadZone(name string) *time.Location {
@@ -168,7 +168,7 @@ func newWDWorldLogged(t *testing.T, role string, scope permission.Scope, suspend
 	w := &wdWorld{day: &fakeWorkDay{day: d}, leave: &fakeWorkDayLeave{}, void: &fakeVoidable{answer: everyVoidable},
 		voids: &fakeVoid{}, days: &fakeBusinessDays{}}
 	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), On: func(uuid.UUID) bool { return true },
-		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: wdUnknown}
+		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: errWDUnknown}
 	records := newFakeLedger()
 	h, err := NewAdminAuth(leaveAdmins(role, scope, suspended), &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{},
 		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
@@ -261,7 +261,7 @@ func TestWorkDay_TheWritesStopWhileSuspended(t *testing.T) {
 // out-of-scope unit answer the same 404 bytes -- and none of them reaches leave or the void.
 func TestWorkDay_OneBodyForThePersonsThreeCasesBeforeAnyLeaveRead(t *testing.T) {
 	w := newWDWorld(t, "manager", branchScope(gridVenue), false, wdDay())
-	w.day.err = wdUnknown
+	w.day.err = errWDUnknown
 	unknown := w.hx(http.MethodGet, wdURL(gridVenue, uuid.New(), "unit"), nil, nil)
 	notAnID := w.hx(http.MethodGet, workDayHref+"?employee=nope&day="+wdWednesday.String()+"&unit="+gridVenue.String(), nil, nil)
 	outside := w.hx(http.MethodGet, wdURL(gridOther, whPersonA, "unit"), nil, nil)
