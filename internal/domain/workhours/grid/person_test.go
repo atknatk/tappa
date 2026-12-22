@@ -203,25 +203,52 @@ func TestPersonFold_TheViewColumnFollowsThePairRule(t *testing.T) {
 	id, a, b := uuid.New(), uuid.New(), uuid.New()
 	at := func(day, hh int) time.Time { return time.Date(2026, 11, day, hh, 0, 0, 0, zone) }
 	word := func(s string) *string { return &s }
-	var rows []store.ListCountablePunchesRow
-	punch := func(day, hh int, dir string, venue uuid.UUID) {
-		rows = append(rows, store.ListCountablePunchesRow{ID: uuid.New(), EmployeeID: &id, OccurredAt: at(day, hh), Type: word(dir),
-			Verdict: "ok", LocationID: &venue})
-	}
-	punch(3, 8, "in", b) // Tuesday: B's clock-in, A's clock-in pairs with it
-	punch(3, 10, "in", a)
-	punch(5, 9, "in", a) // Thursday: a pair at A
-	punch(5, 12, "out", a)
-	read := personRead{zone: zone, rows: rows,
-		cut:    map[uuid.UUID]workweek.CutoffOf{id: func(workweek.Date) (time.Duration, bool) { return 5 * time.Hour, true }},
-		homes:  map[workweek.Date]tenant.Unit{workweek.WeekOf(exportDay(3)).Monday(): {LocationID: a}},
-		snaps:  map[workweek.Date]gridSnapshot{},
-		venues: map[uuid.UUID]string{a: "Alpha", b: "Bravo"}}
-	got, err := personFold(workhours.PersonQuery{EmployeeID: id, Range: workweek.Range{From: exportDay(2), Through: exportDay(8)}, View: permission.ViewOf(a)}, read)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Days) != 2 || got.Days[0].Viewable || !got.Days[1].Viewable {
-		t.Errorf("days %+v, want Tuesday without a View and Thursday with one", got.Days)
+	// Both directions of a cross-venue pair (third eye B1, 86fafedd): an out-of-view clock-in paired with an in-view
+	// one, and an in-view clock-in paired with an out-of-view clock-out. Either way the branch reads one masked line of
+	// the pair's minutes, no time and no View.
+	for _, c := range []struct {
+		name    string
+		tuesday func(punch func(day, hh int, dir string, venue uuid.UUID))
+		minutes int64
+	}{
+		{"out of view, then in view", func(punch func(int, int, string, uuid.UUID)) { punch(3, 8, "in", b); punch(3, 10, "in", a) }, 120},
+		{"in view, then out of view", func(punch func(int, int, string, uuid.UUID)) { punch(3, 9, "in", a); punch(3, 11, "out", b) }, 120},
+	} {
+		var rows []store.ListCountablePunchesRow
+		punch := func(day, hh int, dir string, venue uuid.UUID) {
+			rows = append(rows, store.ListCountablePunchesRow{ID: uuid.New(), EmployeeID: &id, OccurredAt: at(day, hh), Type: word(dir),
+				Verdict: "ok", LocationID: &venue})
+		}
+		c.tuesday(punch)
+		punch(5, 9, "in", a) // Thursday: a pair at A
+		punch(5, 12, "out", a)
+		read := personRead{zone: zone, rows: rows,
+			cut:    map[uuid.UUID]workweek.CutoffOf{id: func(workweek.Date) (time.Duration, bool) { return 5 * time.Hour, true }},
+			homes:  map[workweek.Date]tenant.Unit{workweek.WeekOf(exportDay(3)).Monday(): {LocationID: a}},
+			snaps:  map[workweek.Date]gridSnapshot{},
+			venues: map[uuid.UUID]string{a: "Alpha", b: "Bravo"}}
+		got, err := personFold(workhours.PersonQuery{EmployeeID: id, Range: workweek.Range{From: exportDay(2), Through: exportDay(8)}, View: permission.ViewOf(a)}, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Days) != 2 || got.Days[0].Viewable || !got.Days[1].Viewable {
+			t.Errorf("%s: days %+v, want Tuesday without a View and Thursday with one", c.name, got.Days)
+			continue
+		}
+		var timed int
+		var masked int64
+		for _, pr := range got.Days[0].Pairs {
+			if pr.Masked {
+				masked += pr.Minutes
+				if !pr.In.IsZero() || !pr.Out.IsZero() || pr.Open {
+					t.Errorf("%s: the masked line carries a time or an Open: %+v", c.name, pr)
+				}
+				continue
+			}
+			timed++
+		}
+		if timed != 0 || masked != c.minutes {
+			t.Errorf("%s: Tuesday has %d timed pair(s) and %d masked minutes, want none and %d", c.name, timed, masked, c.minutes)
+		}
 	}
 }
