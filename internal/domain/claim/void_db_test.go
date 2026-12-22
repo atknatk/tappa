@@ -3,6 +3,7 @@ package claim
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 // TestDecideDB_AVoidedAnchorTakesOnlyReject (M17-29 choice 5): the record a claim answers was voided -- its void
@@ -29,5 +30,76 @@ func TestDecideDB_AVoidedAnchorTakesOnlyReject(t *testing.T) {
 	}
 	if d := w.decisions(); d != 1 {
 		t.Errorf("%d decisions after the rejection, want 1", d)
+	}
+}
+
+// TestDecideDB_AnApprovalTakesItsAnchorsDecisionKey (M17-29 choices 4 and 5; third eye): an approval takes the
+// anchor's 'punch-decision:' key before the person's lock -- the key a void of the anchor takes -- so with the key held
+// elsewhere the approval does not return within 500 ms, and returns, written, once it is released. CONTROL: a rejection
+// answers no record and takes no key -- it returns while another anchor's key is held.
+func TestDecideDB_AnApprovalTakesItsAnchorsDecisionKey(t *testing.T) {
+	w := newWorld(t)
+	a := w.tapAt("in", w.at(0, 9, 0), w.home)
+	b := w.tapAt("in", w.at(1, 9, 0), w.home)
+	ca := w.mustSubmit(a, KindOut, w.at(0, 17, 0))
+	cb := w.mustSubmit(b, KindOut, w.at(1, 17, 0))
+
+	hold := func(anchor [16]byte) func() {
+		t.Helper()
+		tx, err := w.owner.Begin(w.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(w.ctx, `SELECT pg_advisory_xact_lock(hashtextextended('punch-decision:' || $1::uuid::text || ':' || $2::uuid::text, 0))`,
+			w.tenant, anchor); err != nil {
+			t.Fatal(err)
+		}
+		return func() {
+			if err := tx.Commit(w.ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	release := hold(a)
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.decide(ca.ID, Approved, nil, false)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		release()
+		t.Fatalf("the approval returned (%v) while its anchor's key was held", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("the approval after the key's release: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the approval did not return after the key's release")
+	}
+
+	release = hold(b)
+	done = make(chan error, 1)
+	go func() {
+		_, err := w.decide(cb.ID, Rejected, nil, false)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		release()
+		if err != nil {
+			t.Fatalf("CONTROL: the rejection: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		release()
+		t.Fatal("CONTROL: the rejection waited on the anchor's key")
+	}
+	if m, d := w.manualRows(), w.decisions(); m != 1 || d != 2 {
+		t.Errorf("%d records and %d decisions, want the approval's one record and two decisions", m, d)
 	}
 }

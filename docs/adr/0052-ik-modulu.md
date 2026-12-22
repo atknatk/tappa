@@ -50,7 +50,7 @@
   alanlı vardiya kilidi, kapsamın yazma içinde okunması ve birim çiftinin doğrulanması (D4), iki kemerin reddinin tek `ErrWeekLocked`'a
   çevrilmesi, Q85 (a)'nın 409 cümlesi, redline R5f (`SET CONSTRAINTS`) ve adlandırılmış bedeller.
 - **Faz D'nin ADR'si (2026-12-22).** Ç5'in (hafta kilidi, anlık görüntü, kilit öncesi liste) depolama ve kilit sınırı kararları ve §6'nın
-  yayın anahtarı önerisi [ADR 0053](0053-calisilan-saat-kilidi-ve-parity-yayini.md)'tedir (*Önerildi*). Bu ADR'nin K1–K6'sı ve Ç1–Ç7'si
+  yayın anahtarı [ADR 0053](0053-calisilan-saat-kilidi-ve-parity-yayini.md)'tedir (*Kabul edildi, 2026-12-22*). Bu ADR'nin K1–K6'sı ve Ç1–Ç7'si
   değişmez; Faz D kartlarının iptal ve iş günü uygulama notları yine bu ADR'nin sonuna eklenir.
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
@@ -1694,30 +1694,44 @@ Büyük testler kapanış koşusunda bir kez CI'da; koşu ve güvenlik denetimin
 Uygulama: migration **00147** (`transaction_voids`, BEFORE INSERT kemeri `transaction_voids_belt`, `tappa_check_transaction_review`'ın
 00134 gövdesine eklenen *iptal edilmiş kayda karar yok* kolu), `db/queries/voids.sql`, `internal/domain/void/` (tekli `Void`, toplu
 `VoidMany`, fişin okuyucusu `Voids`), panel ucu `internal/handler/voidwrite.go` (`POST /transactions/voids`; ekranı M17-35'in),
-yayın anahtarı `internal/config/parity.go` (`TAPPA_PARITY_TENANTS`, FD-1; biçim Q73 (b) önerisi, M17-32 kesinleştirir). `transactions`
+yayın anahtarı `internal/config/parity.go` (`TAPPA_PARITY_TENANTS`, FD-1; biçim Q73 (b), cevaplandı 2026-12-22; M17-32 kesinleştirir). `transactions`
 değişmez (§4.3): iptal ayrı, yalnız ekleme alan bir satırdır; kayıt başına tek iptal (`transaction_voids_one_per_record`).
 
-**Sıra** (kişiyi bilmeyi gerektirmeyen ret önce): sınır (1–100 kanonik id, gerekçe 1–500 karakter, kırpılmamış gerekçe 400) → anahtar →
+**Sıra** (kişiyi bilmeyi gerektirmeyen ret önce): sınır (1–100 kanonik küçük harfli id, gerekçe sınırda kırpılır ve 1–500 karakter; domain
+kırpılmamış gerekçeyi yine reddeder) → anahtar →
 `Actor.Mark` → kayıtların `'punch-decision:'` anahtarları bayt sırasıyla → yazarın kapsamı → her kayıt okunur ve kapsamlanır (merkez
 olmayan için `ActPunchVoid`; kapsam dışı = var olmayan, partide bütün parti 404) → sınıf (eş mekân, `reject`, `ignored`, practice →
 iptal edilemez; zaten iptal) → bekleyen `flag`'te kararın kendi kapısı (`review.Check`, seçim 12) → öz kayıt (bağlı yönetici reddedilir,
-bağlı sahip geçer ve denetim satırı `self_decided` taşır) → yazma ve satır başına `record.voided` denetim satırı.
+bağlı sahip geçer ve denetim satırı `self_decided` taşır) → yazma ve satır başına `record.voided` denetim satırı. **Öz kayıt ve dört göz
+reddi** (ADR 0037 §10 ölçüt 5) deneme başına bir `record.void_refused` satırı bırakır — denemenin işleminden sonra, kendi işleminde;
+`detail` `{record_id, reason: own_record|own_entry, path: "void", layer: "domain"}` (`review.refused`'ın kelimeleri), yazılan gerekçe asla.
 
 **Kilit sırası.** `'punch-decision:'||tenant||':'||kayıt` anahtarını iptal, inceleme (`review.Record`) ve talep onayı (çapanın
 anahtarı; `manual.Recorder.WithinFirst` kişi kilidinden önce alır) tutar; iptal ile karar seri olur (yazma çarpıklığı yok).
 
 **Okuyucular.** Bekleyeni sayan ve listeleyen her `flag` okuyucusu iptal edilmiş satırı düşer (`CountPendingFlagged`,
 `ListFlaggedForReview`, `CountAwaitingAnotherDecider`, `CountOwnWaiting`, `ListLeavePunches`; `InsertTransactionReview` iptal edilmiş
-kayda yazmaz); tek istisna geçmiş görünümüdür (`CountPanelTransactionsByVerdict`; tarama `TestVoidReaders_EveryFlagReaderDropsAVoidedRecord`).
-Fiş iptal satırını yalnız anahtar açıkken çizer.
+kayda yazmaz); istisnalar geçmiş görünümüdür (`CountPanelTransactionsByVerdict`, `ListPanelTransactions`; tarama
+`TestVoidReaders_EveryFlagReaderDropsAVoidedRecord` — 2026-12-22'den beri parametreli verdict'i ve `transaction_reviews` anti-join'ini de
+okur). Fiş iptal satırını **anahtardan bağımsız** çizer (güvenlik incelemesi, MED): var olan bir iptal, işletme anahtar listesinden
+çıksa da görünür kalır.
 
 **Adlandırılmış bedeller.**
-1. Kırpılmamış gerekçe (sondaki boşluk) 400'dür; kart böyle ister, kullanıcı yazdığını düzeltir.
-2. İptal reddi `review.refused` denetim satırı yazmaz (reddin kaydı log satırıdır: sınıf ve durum).
-3. Fişin iptal okuması düşerse sayfa 500 olur (iptal satırı olmayan bir fiş, iptal edilmiş kaydı sayılır gösterirdi).
-4. Anahtarın değeri depoya yazılmaz; manifest bağlantısı M17-32'nindir — o zamana dek üretimde anahtar kapalıdır (güvenli varsayılan).
+1. Fişin iptal okuması düşerse sayfa 500 olur (iptal satırı olmayan bir fiş, iptal edilmiş kaydı sayılır gösterirdi;
+   `TestVoidWrite_ADocketWhoseVoidsCannotBeReadIs500`).
+2. Anahtarın değeri depoya yazılmaz; manifest bağlantısı M17-32'nindir — o zamana dek üretimde anahtar kapalıdır (güvenli varsayılan).
    `TestPackaging_EverySecretConfigReadsIsInjectedByTheManifest` yalnız `config.go`'yu taradığı için adı bugün görmez.
-5. `scoped-access.sql` (ADR 0048) yeni tabloyu ister: kullanıcı adımı.
+3. `scoped-access.sql` (ADR 0048): 00147 bilinçli bir duruştur — tablo kişisel veri taşımaz, betik onu sıradan tablo gibi kapsar,
+   istisna yoktur; yeni tablo sonrası yeniden koşu kullanıcı adımıdır.
+
+(2026-12-22 inceleme turu: eski bedel 1 — kırpılmamış gerekçe 400 — sınırda kırpmayla, eski bedel 2 — ret denetim satırı yazmaz —
+`record.void_refused` satırıyla kalktı.)
+
+**Kapanış ve Down yürüyüşü.** `transaction_voids` `TRUNCATE tenants CASCADE` kapanışını 60'tan 61 ilişkiye çıkarır (CI
+50974462339); `probeLockTimeout` artık sayıdan türetilir (M17-31'in biçimi: `probeDeadlockTimeout` × 3/4 ÷ `tenantsClosureRelations`,
+tam milisaniye — 750 ms / 61 = 12 ms; m17-devir §5). 00147 operatör nesnesi taşımadığı için `opAtVersion` ve holding yürüyüşleri onu geri
+almaz (`opAtVersionSkips`); `holdingSetAsideSiteRows`'un `TRUNCATE`'i tabloyu `transactions` ile birlikte boşaltır (savepoint içinde,
+koruması kapatılıp açılarak). Down'ın satır varken reddi aynen kalır.
 
 **Bedel testi** (ADR 0052 Ç3) `internal/domain/void/cost_db_test.go`: fikstürün satırları ve `voids.sql`'in iptal kümesi, M17-27'nin saf
 motoru; 510 → 540 dk, 4 sa + açık çift → 5 sa. Bu yüzden dal M17-27'nin üstündedir.

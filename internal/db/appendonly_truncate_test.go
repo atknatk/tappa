@@ -158,16 +158,24 @@ const (
 // M17-20 (00144, 2026-12-21) adds six tenant tables keyed to tenants, employees, locations, departments, admin_users
 // and shift_log: about 60 relations, still under 66 -- the constant stays. The next phase's tables will cross it;
 // the gate below says so by name.
-const probeLockTimeout = 15 * time.Millisecond
-
-// m1720ClosureBound is the closure M17-20 (00144) measured itself against: the deadlock-detector gate
-// (TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector) fails above it, naming the count, so the next
-// tenant table that crosses it derives probeLockTimeout instead of trusting an estimate.
-const m1720ClosureBound = 60
+//
+// DERIVED FROM THE COUNT (M17-29, 00147, 2026-12-22; M17-31's shape, so the stack's merge moves only the count):
+// transaction_voids takes the closure to 61 (CI run 50974462339), above M17-20's bound of 60, the crossing
+// m17-devir.md §5 named. The constant is no longer a remembered number moved by hand: it is probeHeadroom of
+// deadlock_timeout spread over the measured closure, in whole milliseconds -- 750ms / 61 = 12ms (732ms worst case). A
+// card that adds a tenant table writes the new count into tenantsClosureRelations (the gate below fails on a stale
+// one, naming the count) and the constant follows; the inequality gate still reads both operands from the live
+// database.
+const (
+	probeDeadlockTimeout = time.Second // the server's deadlock_timeout; the gate below reads it and fails if it moved
+	probeHeadroom        = 3           // of 4: a quarter of the detector's window is left to the rest of the probe
+	probeLockTimeout     = probeDeadlockTimeout * probeHeadroom / 4 / tenantsClosureRelations / time.Millisecond * time.Millisecond
+)
 
 // tenantsClosureRelations is the closure as measured, written down (the third eye's round 2: a bound alone hides the
 // number). A migration that adds a table keyed to the closure updates it -- the gate's message names the new count.
-const tenantsClosureRelations = 60
+// 60 at 00144; 00147's transaction_voids (keyed to tenants, referenced by nothing) makes it 61.
+const tenantsClosureRelations = 61
 
 // probeAttempts is the retry budget, and it is dated rather than derived because
 // nothing mechanical can pin "generous enough".
@@ -615,17 +623,15 @@ func TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector(t *testing.T) 
 			"and a blind left operand makes this inequality pass for free", relations)
 	}
 
-	// M17-20's own bound (the card's "probeLockTimeout" item): 00144 was estimated to take the closure to about 60
-	// relations. t.Logf is not printed without -v, so the measurement is this bound: above 60 the card applies
-	// m17-devir.md §5's backlog item (derive the constant from the count) instead of carrying the estimate on.
-	if relations > m1720ClosureBound {
-		t.Fatalf("the cascade closure of tenants is %d relations, above M17-20's bound of %d: derive probeLockTimeout "+
-			"from the count (m17-devir.md §5) rather than carrying the constant on", relations, m1720ClosureBound)
+	// probeLockTimeout is derived from tenantsClosureRelations and probeDeadlockTimeout (M17-29): both are checked
+	// against the live database here, so a stale count or a moved deadlock_timeout is red by name.
+	if deadlock != probeDeadlockTimeout {
+		t.Errorf("deadlock_timeout is %v and probeDeadlockTimeout says %v: probeLockTimeout is derived from it -- "+
+			"write the server's value down", deadlock, probeDeadlockTimeout)
 	}
-
 	if relations != tenantsClosureRelations {
 		t.Errorf("the cascade closure of tenants is %d relations, and tenantsClosureRelations says %d: write the measured "+
-			"count down (here, deploy/README.md \"M17-20\", ADR 0052's M17-20 note)", relations, tenantsClosureRelations)
+			"count down (probeLockTimeout follows it; ADR 0052's M17-29 note)", relations, tenantsClosureRelations)
 	}
 
 	worst := time.Duration(relations) * probeLockTimeout

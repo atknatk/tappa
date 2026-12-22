@@ -270,8 +270,14 @@ func (w *vdWorld) voids(record uuid.UUID) int {
 
 func (w *vdWorld) trail(record uuid.UUID) []map[string]any {
 	w.t.Helper()
+	return w.trailOf(Action, record)
+}
+
+// trailOf is the record's audit rows of one action, oldest first.
+func (w *vdWorld) trailOf(action string, record uuid.UUID) []map[string]any {
+	w.t.Helper()
 	rows, err := w.owner.Query(w.ctx, `SELECT detail FROM audit_log WHERE tenant_id = $1 AND action = $2 AND target = $3 ORDER BY at`,
-		w.tenant, Action, record.String())
+		w.tenant, action, record.String())
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -353,8 +359,25 @@ func TestVoidDB_ALinkedManagerVoidsNoRecordOfTheirOwn(t *testing.T) {
 		if n := w.voids(r); n != 0 {
 			t.Errorf("%s's refused void wrote %d rows", c.who, n)
 		}
+		// ADR 0037 §10 criterion 5 (M17-29 third eye): the refusal leaves one trail row per attempt -- outside the
+		// rolled-back attempt -- with the closed word, never the typed reason.
+		if _, err := w.svc.Void(w.ctx, w.actor(c.admin), r, "mine again"); !errors.Is(err, ErrOwnRecord) {
+			t.Errorf("%s's second attempt: %v", c.who, err)
+		}
+		refused := w.trailOf(ActionRefused, r)
+		if len(refused) != 2 {
+			t.Errorf("%s's two refused attempts left %d trail rows, want 2", c.who, len(refused))
+		}
+		for _, d := range refused {
+			if d["record_id"] != r.String() || d["reason"] != "own_record" || d["path"] != "void" || d["layer"] != "domain" || len(d) != 4 {
+				t.Errorf("%s's refusal row %v; want record_id, reason own_record, path void, layer domain and nothing else", c.who, d)
+			}
+		}
 		if _, err := w.svc.Void(w.ctx, w.actor(w.own2), r, "CONTROL"); err != nil {
 			t.Errorf("CONTROL: an owner voids %s's record: %v", c.who, err)
+		}
+		if n := len(w.trailOf(ActionRefused, r)); n != 2 {
+			t.Errorf("CONTROL: the owner's void added a refusal row (%d)", n)
 		}
 	}
 	p := w.person(w.a, w.own)
@@ -364,6 +387,9 @@ func TestVoidDB_ALinkedManagerVoidsNoRecordOfTheirOwn(t *testing.T) {
 	}
 	if rows := w.trail(r); len(rows) != 1 || rows[0]["self_decided"] != true {
 		t.Errorf("the linked owner's trail row: %v, want self_decided", rows)
+	}
+	if n := len(w.trailOf(ActionRefused, r)); n != 0 {
+		t.Errorf("CONTROL: the linked owner's void left %d refusal rows", n)
 	}
 }
 
@@ -472,6 +498,7 @@ func TestVoidDB_APendingFlagsVoidIsItsDecision(t *testing.T) {
 	shapes := []shape{
 		{"a pending tap flag", func() uuid.UUID { return w.record(rec{person: p, venue: w.a, verdict: "flag"}) }, true},
 		{"a pending manual flag head2 wrote", func() uuid.UUID { return w.record(rec{person: p, venue: w.a, verdict: "flag", by: w.head2}) }, true},
+		{"a pending manual flag the owner wrote", func() uuid.UUID { return w.record(rec{person: p, venue: w.a, verdict: "flag", by: w.own}) }, true},
 		{"an approved manual flag", func() uuid.UUID {
 			return approved(w.record(rec{person: p, venue: w.a, verdict: "flag", by: w.branch}))
 		}, false},
@@ -480,8 +507,8 @@ func TestVoidDB_APendingFlagsVoidIsItsDecision(t *testing.T) {
 	writers := []struct {
 		who string
 		id  uuid.UUID
-	}{{"the owner", w.own}, {"head office", w.head}, {"the branch manager", w.branch}}
-	seenRefusal, seenPass := false, false
+	}{{"the owner", w.own}, {"head office", w.head}, {"head2, the writer of a pending manual flag", w.head2}, {"the branch manager", w.branch}}
+	seenRefusal, seenPass, seenFourEyes := false, false, false
 	for _, wr := range writers {
 		for _, s := range shapes {
 			r := s.make()
@@ -503,6 +530,16 @@ func TestVoidDB_APendingFlagsVoidIsItsDecision(t *testing.T) {
 			case !wantPass && !errors.Is(err, ErrNeedsDecision):
 				t.Errorf("%s, %s: %v, want ErrNeedsDecision (the decision's gate refuses it)", wr.who, s.what, err)
 			}
+			// THE FOUR EYES' REFUSAL IS TRAILED (ADR 0037 §10 criterion 5): one own_entry row; any other refusal none.
+			refused := w.trailOf(ActionRefused, r)
+			if errors.Is(err, review.ErrFourEyes) {
+				seenFourEyes = true
+				if len(refused) != 1 || refused[0]["reason"] != "own_entry" {
+					t.Errorf("%s, %s: the four eyes' refusal left %v, want one own_entry row", wr.who, s.what, refused)
+				}
+			} else if len(refused) != 0 {
+				t.Errorf("%s, %s: %v left refusal rows %v", wr.who, s.what, err, refused)
+			}
 			if wantPass {
 				seenPass = true
 			} else {
@@ -516,8 +553,8 @@ func TestVoidDB_APendingFlagsVoidIsItsDecision(t *testing.T) {
 			}
 		}
 	}
-	if !seenRefusal || !seenPass {
-		t.Errorf("anti-vacuity: refusals %v, passes %v", seenRefusal, seenPass)
+	if !seenRefusal || !seenPass || !seenFourEyes {
+		t.Errorf("anti-vacuity: refusals %v, passes %v, four eyes %v", seenRefusal, seenPass, seenFourEyes)
 	}
 }
 
@@ -569,8 +606,9 @@ func TestVoidDB_AVoidedFlagLeavesTheQueueAndTakesNoDecision(t *testing.T) {
 	}
 }
 
-// TestVoidDB_TheSwitchOffVoidsNothing (FD-1): with the switch off the void is ErrNotAvailable, nothing written, and
-// the docket's reader answers no line even for a record voided while it was on.
+// TestVoidDB_TheSwitchOffVoidsNothing (FD-1): with the switch off the void is ErrNotAvailable and nothing is written --
+// but a void that exists stays visible (M17-29 security review, MED; ADR 0053 §2.6): the docket's reader answers the
+// line of the record voided while the switch was on, and none for the record the switch-off attempt left alone.
 func TestVoidDB_TheSwitchOffVoidsNothing(t *testing.T) {
 	w := newVDWorld(t)
 	p := w.person(w.a, uuid.Nil)
@@ -588,8 +626,8 @@ func TestVoidDB_TheSwitchOffVoidsNothing(t *testing.T) {
 	if n := w.voids(r2); n != 0 {
 		t.Errorf("%d rows written while off", n)
 	}
-	if lines, err := w.svc.Voids(w.ctx, w.tenant, []uuid.UUID{r1, r2}); err != nil || len(lines) != 0 {
-		t.Errorf("the lines while off: %v, %v; want none", lines, err)
+	if lines, err := w.svc.Voids(w.ctx, w.tenant, []uuid.UUID{r1, r2}); err != nil || len(lines) != 1 || lines[r1].Reason != "while on" {
+		t.Errorf("the lines while off: %v, %v; want r1's void alone, still shown", lines, err)
 	}
 }
 

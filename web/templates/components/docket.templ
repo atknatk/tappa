@@ -165,8 +165,8 @@ templ TransactionDocket(d DocketView) {
 		}
 		// THE VOID (M17-29 choice 10): one history line, ink and tomato, no stamp. The record itself is unchanged
 		// (§4.3); this says a manager took it out of the hours, when, and why.
-		if d.Void != nil {
-			<p class="mt-2 text-xs text-ink" data-docket-void="true"><span class="font-semibold text-tomato">Voided</span> by { d.Void.By } · { d.Void.At } — { d.Void.Reason }</p>
+		if d.Voided {
+			<p class="mt-2 text-xs text-ink" data-docket-void="true"><span class="font-semibold text-tomato">Voided</span> by { d.VoidBy } · { d.VoidAt } — { d.VoidReason }</p>
 		}
 	</article>
 }

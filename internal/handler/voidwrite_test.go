@@ -137,7 +137,6 @@ func TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 		{"101 ids", voidForm("x", many(101)...)},
 		{"no reason", url.Values{"id": {voidTestRecord.String()}}},
 		{"a blank reason", voidForm("   ", voidTestRecord)},
-		{"an untrimmed reason", voidForm("typed twice ", voidTestRecord)},
 		{"501 characters", voidForm(strings.Repeat("é", 501), voidTestRecord)},
 		{"a NUL", voidForm("a\x00b", voidTestRecord)},
 		{"two reasons", url.Values{"id": {voidTestRecord.String()}, "reason": {"a", "b"}}},
@@ -153,6 +152,12 @@ func TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 	f := &fakeVoid{}
 	if res := voidPanel(t, f, nil).do(http.MethodPost, voidsHref, voidForm(strings.Repeat("é", 500), voidTestRecord)); res.Code != http.StatusOK || f.n() != 1 {
 		t.Errorf("CONTROL: 500 characters answered %d with %d call(s)", res.Code, f.n())
+	}
+	// AN UNTRIMMED REASON IS TRIMMED, NOT REFUSED (M17-29 review, option (a)): the domain gets the trimmed text.
+	f = &fakeVoid{}
+	if res := voidPanel(t, f, nil).do(http.MethodPost, voidsHref, voidForm(" typed twice \n", voidTestRecord)); res.Code != http.StatusOK ||
+		len(f.reasons) != 1 || f.reasons[0] != "typed twice" {
+		t.Errorf("an untrimmed reason answered %d and reached the domain as %q", res.Code, f.reasons)
 	}
 }
 
@@ -267,5 +272,21 @@ func TestVoidWrite_TheDocketsVoidLineIsEscaped(t *testing.T) {
 	bare := htmlOf(t, voidPanel(t, nil, records).do(http.MethodGet, ledgerDayHref, nil))
 	if strings.Contains(bare, `data-docket-void`) {
 		t.Error("without the service a void line is drawn")
+	}
+}
+
+// TestVoidWrite_ADocketWhoseVoidsCannotBeReadIs500 (M17-29 third eye): a ledger day whose void read fails is the panel's
+// 500, never the day drawn without its void lines (§4.6: a voided record shown as counted would be a claim). The next
+// page's read says the same.
+func TestVoidWrite_ADocketWhoseVoidsCannotBeReadIs500(t *testing.T) {
+	records := newFakeLedger()
+	records.page.Records = []ledger.Record{{ID: voidTestRecord, OccurredAt: time.Date(2026, 8, 5, 8, 0, 0, 0, time.UTC),
+		Direction: "in", Verdict: "ok", Channel: "nfc", LocationName: "KF St Julians", EmployeeName: "Maria Borg"}}
+	f := &fakeVoid{linesErr: errors.New("the void read failed")}
+	if res := voidPanel(t, f, records).do(http.MethodGet, ledgerDayHref, nil); res.Code != http.StatusInternalServerError {
+		t.Errorf("the day with an unreadable void answered %d, want 500", res.Code)
+	}
+	if res := voidPanel(t, &fakeVoid{}, records).do(http.MethodGet, ledgerDayHref, nil); res.Code != http.StatusOK {
+		t.Errorf("CONTROL: the day with a readable void answered %d", res.Code)
 	}
 }

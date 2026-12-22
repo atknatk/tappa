@@ -14,11 +14,17 @@ import (
 var voidFlagReaderExceptions = map[string]string{
 	"CountPanelTransactionsByVerdict": "the transactions page's verdict tabs are a history view: a voided record stays " +
 		"in the history, its docket carries the void line",
+	"ListPanelTransactions": "the transactions page's list (its verdict filter is a parameter): the same history view " +
+		"as its tabs' count -- a voided record stays on the page with its void line",
 }
 
 var (
-	voidQueryName  = regexp.MustCompile(`(?m)^-- name: (\w+)`)
-	voidFlagFilter = regexp.MustCompile(`verdict\s*=\s*'flag'|verdict\s+IN\s*\([^)]*'flag'`)
+	voidQueryName = regexp.MustCompile(`(?m)^-- name: (\w+)`)
+	// A 'flag' reader is any of three shapes (the M17-29 security review widened the first): the literal verdict, a
+	// verdict the caller passes (sqlc.arg / @name / $n / ANY(...)), or an anti-join on transaction_reviews -- "not yet
+	// decided" is a reader of what waits whatever its verdict predicate says.
+	voidFlagFilter = regexp.MustCompile(`(?is)verdict\s*=\s*'flag'|verdict\s+IN\s*\([^)]*'flag'|` +
+		`verdict\s*(=|<>|!=)\s*(sqlc\.n?arg|@\w|\$\d)|verdict\s*=\s*ANY\s*\(|NOT\s+EXISTS\s*\(\s*SELECT[^;]*?transaction_reviews`)
 )
 
 // TestVoidReaders_EveryFlagReaderDropsAVoidedRecord: every sqlc query that reads a 'flag' verdict names

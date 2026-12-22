@@ -60,6 +60,11 @@ const MaxReason = 500
 // Action is the audit_log action of a void.
 const Action = "record.voided"
 
+// ActionRefused is the audit_log action of a void refused because the record is the writer's own (ADR 0037 §10
+// criterion 5; review.ActionRefused's precedent): one row per refused record, written after the attempt's
+// transaction, in its own. The reason the writer typed is never in it (CLAUDE.md §7).
+const ActionRefused = "record.void_refused"
+
 var (
 	// ErrInvalid: the request could not be read -- no id, too many, a malformed or repeated id, or a reason that is
 	// empty, untrimmed, longer than MaxReason, not valid UTF-8 or carrying NUL. The error never echoes the input.
@@ -133,13 +138,14 @@ type Row struct {
 	cause error
 }
 
-// Parse is the boundary: the ids (one form field, repeated) and the reason. The reason is taken as sent: one that is
-// not already trimmed is refused, not trimmed (the card: an untrimmed reason is a 400), so no input reaches 00147's
-// CHECKs, whose error detail would carry the row.
+// Parse is the boundary: the ids (one form field, repeated) and the reason. The reason is trimmed here (M17-29 review,
+// option (a)): a form's trailing space is no reason to refuse; what is left must still pass checkReason, which the
+// domain asks again (Void, VoidMany), so no input reaches 00147's CHECKs, whose error detail would carry the row.
 func Parse(ids []string, reason string) (Request, error) {
 	if len(ids) == 0 || len(ids) > MaxBatch {
 		return Request{}, ErrInvalid
 	}
+	reason = strings.TrimSpace(reason)
 	req := Request{IDs: make([]uuid.UUID, 0, len(ids)), Reason: reason}
 	seen := make(map[uuid.UUID]bool, len(ids))
 	for _, s := range ids {
@@ -162,7 +168,8 @@ func parseID(s string) (uuid.UUID, error) {
 		return uuid.Nil, ErrInvalid
 	}
 	id, err := uuid.Parse(s)
-	if err != nil || id == uuid.Nil {
+	// uuid.Parse also reads upper case: the canonical form is the lower-case one it prints.
+	if err != nil || id == uuid.Nil || id.String() != s {
 		return uuid.Nil, ErrInvalid
 	}
 	return id, nil
@@ -274,8 +281,9 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 	}
 
 	var rows []Row
+	var refusals []refusalDetail
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows = make([]Row, len(req.IDs))
+		rows, refusals = make([]Row, len(req.IDs)), nil
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("mark the actor: %w", err)
 		}
@@ -340,12 +348,16 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 				case err == nil:
 				case errors.Is(err, review.ErrSelfReview):
 					rows[i].Class = ClassOwnRecord
+					refusals = append(refusals, refusalOf(id, err))
 					continue
 				case errors.Is(err, review.ErrNotAReviewer):
 					return ErrNotAWriter
 				case errors.Is(err, review.ErrNotReviewable), errors.Is(err, review.ErrManualNeedsHeadOffice),
 					errors.Is(err, review.ErrFourEyes):
 					rows[i].Class, rows[i].cause = ClassNeedsDecision, err
+					if errors.Is(err, review.ErrFourEyes) {
+						refusals = append(refusals, refusalOf(id, err))
+					}
 					continue
 				default:
 					return fmt.Errorf("void: the decision's gate: %w", err)
@@ -371,6 +383,7 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 			owner := m.Role == string(permission.RoleOwner)
 			if m.OwnRecord && !owner {
 				rows[i].Class = ClassOwnRecord
+				refusals = append(refusals, refusalOf(id, review.ErrSelfReview))
 				continue
 			}
 			selfDecided[i] = m.OwnRecord && owner
@@ -410,6 +423,11 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 		}
 		return nil
 	})
+	// THE REFUSALS' TRAIL, AFTER THE ATTEMPT AND IN ITS OWN TRANSACTION: a single void's refusal rolls the attempt
+	// back, and its trail row must outlive it.
+	for _, r := range refusals {
+		s.trailRefusal(ctx, tenantID, writer, r)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -421,6 +439,40 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, single bool
 	return rows, nil
 }
 
+// refusalDetail is a refused void's trail row (review's refusalDetail's shape): the record, the closed reason word --
+// review.refused's own words, so one query reads both actions -- the path and the layer. Never the typed reason.
+type refusalDetail struct {
+	RecordID string `json:"record_id"`
+	Reason   string `json:"reason"`
+	Path     string `json:"path"`
+	Layer    string `json:"layer"`
+}
+
+// refusalOf is the trail row of a record refused by err: review.ErrSelfReview (the writer's own record, by the
+// review's gate or by the link) is own_record, review.ErrFourEyes (the writer's own manual entry) own_entry.
+func refusalOf(id uuid.UUID, err error) refusalDetail {
+	reason := "own_record"
+	if errors.Is(err, review.ErrFourEyes) {
+		reason = "own_entry"
+	}
+	return refusalDetail{RecordID: id.String(), Reason: reason, Path: "void", Layer: "domain"}
+}
+
+// trailRefusal writes one refused void's trail row in its own transaction. A failure is logged, never returned: the
+// attempt's answer is the refusal.
+func (s *Service) trailRefusal(ctx context.Context, tenantID, writer uuid.UUID, d refusalDetail) {
+	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := s.trail.RecordTx(ctx, tx, audit.Event{
+			TenantID: tenantID, ActorID: &writer, Action: ActionRefused, Target: d.RecordID, Detail: d,
+		})
+		return err
+	})
+	if err != nil {
+		s.log.Error("void: the refused void's trail row could not be written", "err", err, "record_id", d.RecordID,
+			"voided_by", writer)
+	}
+}
+
 // Line is a record's void as its history line reads it (choice 10): who, when, why.
 type Line struct {
 	TransactionID uuid.UUID
@@ -430,9 +482,11 @@ type Line struct {
 }
 
 // Voids reads the voids of records the caller already read in this business (the docket's ids: the page's own scope),
-// keyed by record. With the release switch off it reads nothing and answers none: today's readers stay as they are.
+// keyed by record. IT DOES NOT ASK THE SWITCH (M17-29 security review, MED): a void that exists is shown, switch on or
+// off -- a business taken off the parity list keeps its voids visible (ADR 0053 §2.6); with no void the answer is
+// empty, so a business that never voided reads as before.
 func (s *Service) Voids(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]Line, error) {
-	if len(ids) == 0 || tenantID == uuid.Nil || !s.on(tenantID) {
+	if len(ids) == 0 || tenantID == uuid.Nil {
 		return nil, nil
 	}
 	out := map[uuid.UUID]Line{}

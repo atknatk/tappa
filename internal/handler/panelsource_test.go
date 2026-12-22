@@ -34,6 +34,7 @@ var panelTemplates = map[string]bool{
 	"components/buckets.templ":       true,
 	"components/daycutoff.templ":     true,
 	"components/docket.templ":        true,
+	"components/voidwrite.templ":     true,
 	"components/filterbar.templ":     true,
 	"components/notice.templ":        true,
 	"components/onetimesecret.templ": true,

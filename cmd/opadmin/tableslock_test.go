@@ -134,11 +134,14 @@ var tablesLockRowOutside = map[string]rowOutsideKind{
 	// INSERT INTO admin_users through the owner connection, no lock.
 	"../../internal/domain/shifts": rowOutsidePlain,
 	"../../internal/domain/tenant": rowOutsidePlain,
-	"../../internal/apikey":        rowOutsidePlain,
-	"../../internal/egress":        rowOutsidePlain,
-	"../../internal/encode":        rowOutsidePlain,
-	"../../internal/invite":        rowOutsidePlain,
-	"../../internal/sandbox":       rowOutsidePlain,
+	// M17-29: the void's world (void_db_test.go) commits its business's owner and managers, each one plain INSERT INTO
+	// admin_users through the owner connection, no lock.
+	"../../internal/domain/void": rowOutsidePlain,
+	"../../internal/apikey":      rowOutsidePlain,
+	"../../internal/egress":      rowOutsidePlain,
+	"../../internal/encode":      rowOutsidePlain,
+	"../../internal/invite":      rowOutsidePlain,
+	"../../internal/sandbox":     rowOutsidePlain,
 	// Issue #37 (ADR 0047): the authorization server's tests -- internal/oauth's world
 	// (server_db_test.go) and the token endpoint's rig (internal/handler/oauthapi's
 	// surface_db_test.go) -- each commit their business's owner as one plain INSERT INTO admin_users

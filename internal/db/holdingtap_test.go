@@ -1788,6 +1788,9 @@ var holdingDownTables = []string{
 	// 00068 (M15-15): no Down here drops the claim tables, but holdingSetAsideSiteRows' TRUNCATE takes
 	// them with transactions (they reference it).
 	"punch_claims", "punch_claim_decisions",
+	// 00147 (M17-29): no Down here drops transaction_voids, but holdingSetAsideSiteRows' TRUNCATE takes it with
+	// transactions (it references it).
+	"transaction_voids",
 	// 00079 (M14-18): its Down gives admin_identity_events' event CHECK back (an ALTER TABLE) before
 	// 00072's Down drops the table.
 	"admin_identity_events",
@@ -2155,6 +2158,13 @@ func holdingSetAsideSiteRows(t *testing.T, ctx context.Context, sp pgx.Tx) {
 	if opInt(t, ctx, sp, `SELECT count(*) FROM pg_class WHERE oid = to_regclass('public.punch_claims')`) == 1 {
 		tables += ", punch_claims, punch_claim_decisions"
 		triggers = append(triggers, "punch_claims punch_claims_no_truncate", "punch_claim_decisions punch_claim_decisions_no_truncate")
+	}
+	// 00147 (M17-29): transaction_voids references transactions and is never dropped here (00147 is not walked,
+	// opAtVersionSkips), so it joins the one statement too, its guard switched off and on inside the savepoint; a void
+	// test's committed rows go back with the rollback.
+	if opInt(t, ctx, sp, `SELECT count(*) FROM pg_class WHERE oid = to_regclass('public.transaction_voids')`) == 1 {
+		tables += ", transaction_voids"
+		triggers = append(triggers, "transaction_voids transaction_voids_no_truncate")
 	}
 	var stmts []string
 	for _, tr := range triggers {

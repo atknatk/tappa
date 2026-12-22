@@ -154,11 +154,13 @@ hangi yazmalar. Bunlar yeni bir güvenlik sınırıdır (eşzamanlılık ve tap 
     görüntü onları korur (§2.2). Tatil yazmalarının kilidi durdurmaması bu yüzdendir.
 - Kilitli haftadaki bekleyen kayıt (dokunuş `flag`'i, manuel `flag`, izin, talep) kilit açılana dek kuyrukta bekler.
 
-### 2.6 Parity yayın anahtarı — öneri (karar Q73'ündür)
+### 2.6 Parity yayın anahtarı — karar Q73 (b) (2026-12-22)
 
 - Bütün okuyucular anahtarı **tek fonksiyondan** sorar (ADR 0052 §6): panel raporu, anomali, CSV, `/v1/timesheets`, Saatlerim
   (tarayıcı ve uygulama), Work Hours, Overtime. Fonksiyon yapı alanı olarak enjekte edilir (CLAUDE.md §7); paket düzeyinde durum yoktur.
-- **Öneri — Q73 (b):** env işletme listesi (ad önerisi `TAPPA_PARITY_TENANTS`; UUID listesi; bozuk değer başlangıçta reddedilir —
+- **İptal anahtardan bağımsız görünür** (M17-29 güvenlik incelemesi, 2026-12-22): bir işletme listeden çıkarılırsa yeni iptal doğmaz,
+  ama var olan iptal fişte görünür kalır.
+- **Karar — Q73 (b) (2026-12-22):** env işletme listesi (`TAPPA_PARITY_TENANTS`; UUID listesi; bozuk değer başlangıçta reddedilir —
   `internal/config`'in kuralı; boş = hiçbir işletme). Biçim Q56'nın M16 Faz H için önerdiği işletme listesidir; o anahtarın kodu bu dalda yoktur, yani bu deponun ilk işletme
   listesi anahtarı olur — okuma ve doğrulama kalıbı bugünkü `TAPPA_BUSINESS_DAY_FROM`'unkidir (`internal/config`). Her açılış bir config değişikliğidir,
   yani bir deploy; dört işletme için ucuzdur ve pilot işletmeleri ayrı açar. **Değer repoya yazılmaz:** depo herkese açıktır ve işletme
@@ -238,11 +240,11 @@ Görüntü kişi kimliği ve dakika taşır; izin tipi ve gerekçe taşımaz (§
 
 ## 4. Açık konular
 
-1. **Q73** — yayın anahtarının biçimi (§2.6). Plan M17-32'yi bloklar.
-2. **Q74** — `/v1/timesheets` alanlarının parity anlamı. Plan M17-32.
-3. **Q64** — talep kartının parity koşulu (§9). Plan M17-33 ve yayın (M17-37).
-4. **Q76** — şube yöneticisinin iptaline dört göz. Plan M17-29.
-5. **Q100** — kademenin şube/departman düzeyi neyden okunur (§3.3). Plan M17-28.
+1. **Q73** — yayın anahtarının biçimi (§2.6). **Cevaplandı (2026-12-22): (b)**, env/Secret işletme listesi.
+2. **Q74** — `/v1/timesheets` alanlarının parity anlamı. **Cevaplandı (2026-12-22):** alanlar kalır, anlamlar rehberde iki dilde.
+3. **Q64** — talep kartının parity koşulu (§9). Açık; plan M17-33 ve yayın (M17-37). M17-33'ün hazırlığında Q101–Q108 açıldı.
+4. **Q76** — şube yöneticisinin iptaline dört göz. **Cevaplandı (2026-12-22): (a)**, şube anında iptal eder.
+5. **Q100** — kademenin şube/departman düzeyi neyden okunur (§3.3). Açık; plan M17-28.
 
 ## 5. Elenen alternatifler
 

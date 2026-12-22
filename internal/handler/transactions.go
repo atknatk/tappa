@@ -140,6 +140,8 @@ func (a *AdminAuth) transactionsSection(w http.ResponseWriter, r *http.Request) 
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
 		return
 	}
+	// The hour groups hold copies of the dockets (hourGroups): grouped again, they carry the void lines.
+	v.Hours = hourGroups(screen.Page, f.After, v.Dockets)
 	// ONE URL, TWO LAYOUTS (M12-26/27): /admin with no day is The Pass, a day is its ledger.
 	// The verdict chips and the day's tally are both layouts'; the widgets are The Pass's.
 	pass := isPass(r, f)
@@ -230,6 +232,7 @@ func (a *AdminAuth) transactionDockets(w http.ResponseWriter, r *http.Request) {
 		a.renderProblem(w, r, http.StatusInternalServerError, problemPanelUnavailable)
 		return
 	}
+	v.Hours = hourGroups(page, f.After, v.Dockets)
 	a.render(w, r, http.StatusOK, pages.TransactionDockets(v))
 }
 

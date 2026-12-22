@@ -132,10 +132,15 @@ type DocketView struct {
 	// the manager who decides and the manager who reads have to share a surface, or
 	// the note is written into a place nobody looks.
 	ReviewNote string
-	// Void is the record's void (M17-29, ADR 0052 Ç3), nil when it has none: one history line under the record, no new
-	// stamp (the panel's stamps do not change, CLAUDE.md §9). The reason is a manager's free text and is printed through
-	// the template's escaping like every other field.
-	Void *DocketVoid
+	// Voided is the record's void (M17-29, ADR 0052 Ç3): one history line under the record -- "Voided by {VoidBy} ·
+	// {VoidAt} — {VoidReason}" -- and no new stamp (the panel's stamps do not change, CLAUDE.md §9). Flat words and a
+	// flag, as every field of the view model (TestTypes_NothingOnTheReadPathCanCarryACoordinate). VoidAt is the void's
+	// wall clock in the business's zone, already formatted; VoidReason a manager's free text, printed through the
+	// template's escaping like every other field.
+	Voided     bool
+	VoidBy     string
+	VoidAt     string
+	VoidReason string
 	// Note is the deciding rule's sentence. It carries no coordinate and no secret,
 	// and its WORDS are ours: tenant.copyOfShipped copies a shipped statement whole
 	// and changes only its sid and its resource list, so a customer document repeats
@@ -252,12 +257,4 @@ type OptionView struct {
 	// a list on 2026-08-06 (see FilterBarView.EmployeeName), so the department
 	// dropdown is the only caller left.
 	Group string
-}
-
-// DocketVoid is a record's void line: "Voided by {By} · {At} — {Reason}".
-type DocketVoid struct {
-	By string
-	// At is the void's wall-clock time in the business's zone, already formatted.
-	At     string
-	Reason string
 }

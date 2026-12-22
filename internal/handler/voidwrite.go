@@ -42,7 +42,8 @@ type panelVoid interface {
 }
 
 // voidLines puts each docket's void line on it (choice 10). dockets are index-aligned with recs (fillTransactionsView).
-// Without the service, or with the switch off, no line is read and the page is today's.
+// Without the service no line is read and the page is today's; the switch is not asked -- a void that exists is shown
+// (M17-29 security review), and a business that never voided has none.
 func (a *AdminAuth) voidLines(ctx context.Context, tenantID uuid.UUID, recs []ledger.Record, zone *time.Location, dockets []components.DocketView) error {
 	if a.voids == nil || len(recs) == 0 {
 		return nil
@@ -60,7 +61,8 @@ func (a *AdminAuth) voidLines(ctx context.Context, tenantID uuid.UUID, recs []le
 	}
 	for i, rec := range recs {
 		if l, ok := lines[rec.ID]; ok && i < len(dockets) {
-			dockets[i].Void = &components.DocketVoid{By: l.By, At: l.At.In(zone).Format("2 Jan 2006 15:04"), Reason: l.Reason}
+			d := &dockets[i]
+			d.Voided, d.VoidBy, d.VoidAt, d.VoidReason = true, l.By, l.At.In(zone).Format("2 Jan 2006 15:04"), l.Reason
 		}
 	}
 	return nil
