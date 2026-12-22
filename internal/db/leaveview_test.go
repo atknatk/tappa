@@ -47,10 +47,12 @@ var leaveUnviewedReaders = map[string]string{
 		"settings.go mayEditSettings); head office's view looks at no unit, so the business-wide count is its view's",
 	"internal/domain/leave/leave.go:getRecord":  "primitive: the one record by id; every caller is scanned (lookup asks the view)",
 	"internal/domain/leave/decide.go:decideOne": "caller-gated: Decide looks every id up through lookup before any decision",
-	"internal/domain/leave/plan.go:UnitLabels": "caller-gated: shifts' bulk read passes only the people FullView holds " +
-		"(internal/domain/shifts/bulk.go, the source's labels)",
-	"internal/domain/leave/plan.go:endedBySlices": "caller-gated: the plan arm's own unit and dates, asked inside the label " +
-		"write after its view (plan.go)",
+	"internal/domain/leave/plan.go:UnitLabels": "caller-gated, two callers in internal/domain/shifts/bulk.go: the source's " +
+		"labels pass only the people FullView holds; heldDays passes every person and reads only the untyped Planned bit " +
+		"(a held day, no type -- M17-15's named cost, card correction 17 (a))",
+	"internal/domain/leave/plan.go:endedBySlices": "caller-gated: the slice arm returns before the view step (plan.go, " +
+		"in.Label empty); its gate is the plan write's ActShiftPlan on the unit, and the unit owns its label (00144's " +
+		"leave_plan_entry_names_the_unit, M17-23 cost (e)) -- the plan arm's own unit",
 	"internal/domain/leave/card.go:AnnualCard": "card-gated (M17-25): ActLeaveRead over the person's profile venue " +
 		"(card.go), the card's own rule, not view.go's dated unit; annual records only",
 }
