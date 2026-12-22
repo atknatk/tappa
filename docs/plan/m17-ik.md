@@ -8639,10 +8639,7 @@ yazıldığı anda kartın dalında ölçüldü (dal ve SHA yanında). Kart birl
   *"Manuel kayıt"* maddesinin kurallarını değiştirmez: verdict, öz-karar ve eş mekân aynıdır. 001bd6ee'nin mesajı da
   Transactions formunun profil kuralının değişmediğini söylüyor. Öneri: §5 dokunulmaz; T4'ün cümlesi yeter.
 
-**Bu partinin dışında, CLAUDE.md'de hâlâ eksik (ölçüldü, `c5d14a72`).** M17-28'in §5 kademe cümlesi (Q100 (a); kapı 7). M17-31'in §3
-`internal/domain/worklock/` girdisi ve §5 kilit paragrafı (tap kilidi beklemez; kemer `WHEN manual`). M17-32'nin §5 *"Yön (in/out)"*
-son cümlesi ve *"Unutulan çıkış/giriş"* (açık kayıt = parity'nin açık çifti). Üçü de birleşmiş kartlardır. Kapanışın *CLAUDE.md*
-maddesi onları da ister; istenirse aynı partiye taslak olarak eklenir.
+**Bu partinin dışında.** M17-28'in, M17-31'in ve M17-32'nin CLAUDE.md metinleri paylaşılan dalda yok (ölçüldü, `c5d14a72`). Koordinatörün yerel `docs(claude)` commit'lerinde yazılı (`e4bd0dae`, `dbd12ce7`; FF zincirini bozmasın diye bekletiliyor). Burada taslakları yok; T1–T7 onlarla birlikte tek parti incelenir.
 
 **Kabul kriterleri.**
 - Kapanış maddelerinin her biri CI koşusuyla ya da adlandırılmış testle kanıtlı; koşu numarası `state.md`'de.
