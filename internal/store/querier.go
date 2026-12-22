@@ -3053,7 +3053,11 @@ type Querier interface {
 	// voids, read once per tap whose entry has a later out to check, so it grows with the business's
 	// lifetime void count (append-only; measured with 10 000 voids: custom plan 547 pages, 4.3 ms); and
 	// a business whose voids outgrow work_mem loses the hash and the probe becomes a scan of them per
-	// row. p is a belt: a practice row is not voidable (00147's belt (d)), so no test can void one.
+	// row. Narrowing the hash to the person's voids (joined to transactions on (tenant_id, id) with
+	// employee_id) was measured and refused (M17-52 final gate, 20 003-row person, 10 000 business
+	// voids, rolled back): custom 1 019-1 553 / generic 51 311 pages against this shape's 148-681 /
+	// 988-1 018 -- the join reads every void's record. p is a belt: a practice row is not voidable
+	// (00147's belt (d)), so no test can void one.
 	GetLastOpenTransaction(ctx context.Context, arg GetLastOpenTransactionParams) (Transaction, error)
 	// Debounce basis (CLAUDE.md section 5, row 5): the person's single most recent
 	// tap. Debounce is PER-PERSON, not per-tag, so a queue of different people can
