@@ -11297,7 +11297,7 @@ kişisel veriyle koşan bir DB testi aynı süreç log'una yazar.
 
 ## M17-31 — hafta kilidi (00161, 00162)
 
-> Yazıldı 2026-12-22 (M17-31). Dalda; iddialar migration okunarak ve atılabilir bir Postgres 17 kabında (goose 149) ölçülerek kuruldu;
+> Yazıldı 2026-12-22 (M17-31). Dalda; iddialar migration okunarak ve atılabilir bir Postgres 17 kabında (goose 162) ölçülerek kuruldu;
 > üretimde ölçülmedi.
 
 **Ne yapar.** 00161 üç append-only tablo (`work_week_locks`, `work_week_lock_days`, `work_week_lock_people`), yardımcı fonksiyonlar

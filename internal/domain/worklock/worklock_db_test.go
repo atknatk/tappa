@@ -638,6 +638,7 @@ func TestWorklockDB_TheCutoffCheckIsChoice11sSet(t *testing.T) {
 		{"the locked department's tier", tier(tenant.CutoffDepartment, inVenue), true},
 		{"a department elsewhere", tier(tenant.CutoffDepartment, elsewhere), false},
 		{"another branch", tier(tenant.CutoffBranch, v2), false},
+		{"the business reaches every unit, a department's alone included", tier(tenant.CutoffBusiness, w.tenant), true},
 		{"the venue unit's person, its week open", person(tenant.LockPerson, w.person, inWeek), false},
 	})
 }

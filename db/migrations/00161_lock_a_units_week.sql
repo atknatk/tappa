@@ -703,6 +703,11 @@ BEGIN
         RAISE EXCEPTION 'tappa_hr_unit_assignment_week_is_open: bound to a table or an event it is not for'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
+    -- An infinite day is no week: 00127's employee_unit_assignments_from_a_monday refuses it once this BEFORE trigger
+    -- returns (isfinite first -- EXTRACT and the week arithmetic below are meaningless on infinity).
+    IF NOT pg_catalog.isfinite(NEW.effective_from) THEN
+        RETURN NEW;
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM public.employee_unit_assignments AS a
                     WHERE a.tenant_id = NEW.tenant_id AND a.employee_id = NEW.employee_id) THEN
         RETURN NEW;                       -- the person's first row (Staff.Add)
