@@ -267,6 +267,27 @@ internal/domain/parity/  Work Hours'un saf parity motoru (M17-27, ADR 0052
                       eşleştirmesi (`Display`) yalnız gösterimdir. Sınıf (Counted | Pending |
                       Listed) okuyucunundur (M17-32). Saf: yalnız stdlib + `workweek` (`go list
                       -deps` testi), float yok, saat okumaz (kaynak taraması).
+internal/domain/ledger/paritypath.go  saatin tek hesap yolu (M17-32, ADR 0052 K1/K2, ADR 0053 §2.6): yayın anahtarı
+                      `TAPPA_PARITY_TENANTS` (işletme listesi, `config.ParitySwitch`) açık işletmede `Hours`, `Timesheet`
+                      (CSV ve `/v1/timesheets` dahil), `OwnHours` (My hours), `Anomalies` ve The Pass'in kartları
+                      (`passWidgets`) saati zincirden değil parity'den okur. Anahtarı istekte bir kez `(*Reader).UsesParity`
+                      sorar; ledger'da soranlar bu beşidir ve anahtarın kendisi yalnız `Reader.UseParity`'ye, talebin
+                      `claim.Service.UseParity`'sine (M17-33) ve `void.New`'e verilir (`TestParityKey_OnlyTheClosedListAsks`);
+                      ledger dışındaki her `.UsesParity` kullanımı `parityaskers_test.go`'nun kapalı listesindedir (bugün iki:
+                      hafta kilidi `worklock.New` ve Work Hours sayfası `WorkHoursDeps.On`; talebin `parityFor`'u kendi listesinde,
+                      `claimParityAskers`; `TestParitySwitch_EveryAskerIsOnTheClosedList`).
+                      Sayılabilir okuma tek ifadedir (`db/queries/parity.sql`: `ListCountablePunches`; `/v1` sayfalaması
+                      `ListCountablePeople`): iptal anti-join'i, practice yok, yönsüz verdict (`reject`/`ignored`) yok, kapsam
+                      LIMIT'ten önce, aralık iki yandan 24 sa genişletilmiş. Tek hesap dışa açıktır — `ParityDays`,
+                      `CountableClass` (FD-10: `ok` ve onaylı `flag` sayılır, bekleyen `flag` bekler, reddedilen listelenir),
+                      `ParityPunch` —; ürün kodunda `parity.Compute`'un tek çağıranı `ParityDays`'tir. Kesim tarihli iş günüdür
+                      (`ParityCutoffs`, M17-34: kişi başına M17-28'in `dayread.Read`'i, gün başına — istisna › kişi geçmişi ›
+                      departman › şube › işletme › 05:00, şube ve departman o günün birim atamasından —, aralığın iki gün
+                      öncesinden dört gün sonrasına; `TAPPA_BUSINESS_DAY_FROM`'a bakmaz); Hours, Timesheet, CSV, `/v1`, Work
+                      Hours grid'i ve hafta kilidinin anlık görüntüsü bu fonksiyonu okur, kişi başına bir ifade adlandırılmış
+                      bedeldir. `presencegap.go` sunum ↔ parity farkının ölçümüdür, hiçbir istek çağırmaz.
+                      Dokunuş anının ve sunumun okuyucuları (`floorAt`, `tapeAt`, uygulamanın sunumu, `tap.PredictDirection`,
+                      `decide.go`) anahtarı sormaz, kaydedilen yönde kalır.
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
                       (tap.ClassifyCheckout), pencere, ön dolgu, K4, bant; gönderim ve karar kişi
                       kilidi altında, karar manual.Recorder.Within ile tek işlem. Talep kayıt
@@ -630,6 +651,13 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   loglanmadan uyarılır (ADR 0032 §B.3). Rapor bir çıkışı yalnız kendi iş gününün ve 18 saatin içindeki
   girişle eşler; iş günü anı olmayan satırlar (manuel ve M15 öncesi) yalnız 18 sa
   kuralıyla eşlenir.
+  **Parity anahtarı açık işletmede** (`TAPPA_PARITY_TENANTS`, M17-32; ADR 0052 K1) saat raporun zincirinden değil parity'den ve
+  okuma anının iş gününden gelir (`internal/domain/ledger/paritypath.go`; bu iş günü `TAPPA_BUSINESS_DAY_FROM`'a bakmaz): bir
+  çıkışı hangi girişin kapattığına yön karar vermez, iş günü içindeki sıra karar verir. Kaydedilen yön yalnız dört yerde okunur —
+  5 dk tekrar süzgecinin tek istisnası (out→in), görüntü eşleştirmesi (`Display`, yalnız gösterim), `parity_mismatch` uyarısı
+  (`employee_direction` uyarısı `direction_source`'u okur) ve açık bir parity gününün *"checkout missing"* ile *"check-in missing"*
+  listelerine ayrılması (Q74) —; geç kalma yine kaydedilen `in` ile, kendi vardiyasına göre ölçülür. Dokunuş anının (yön tahmini
+  dahil) ve sunumun okuyucuları (The Pass'in tape'i dahil) kaydedilen yönde kalır.
 - **Geç kalma** çalışanın KENDİ vardiyasına göre: departman vardiyası varsa o,
   yoksa **tap edilen** lokasyonun vardiyası (profildeki lokasyon değil — zincirde
   şube değişimi normaldir). Farklı şubede tap nota işlenir, raporda ayrı görünür.
@@ -645,6 +673,10 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   **değildir** (`punch_claims`); saati yalnız müdürün onayı yazar — manuel kaydın tek
   yazarından bir `channel='manual'` satırı. Gönderilmeyen ya da reddedilen talepte
   açık kayıt listede kalır.
+  Parity anahtarı açık işletmede açık kayıt parity'nin açık çiftidir (iş gününün eşi olmayan son punch'ı) ve kaydedilen yönü `in`
+  ise bu listededir; ADR 0032 §A.6'nın altı sınıfı (`ClassifyCheckout`) saat hesabında kullanılmaz — dokunuş anının yön çözümü onu
+  kullanmaya devam eder. Kesimi çözülemeyen punch hiçbir güne girmez (`Unbucketed`); rapor, CSV ve My hours toplamın eksik
+  olduğunu söyler, `/v1` `complete: false` döner.
 - **Unutulan giriş:** sistem giriş üretmez. Kapatacağı açık bir girişi olmayan çıkış
   (önceki kaydı bir çıkış, daha önceki bir iş gününün girişi ya da hiçbir şey; ADR 0032
   §A.6 (b), (c); yalnız `business_day_start` dolu satırlar) saate girmez,
@@ -655,6 +687,9 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   cümle — *"You clocked out at 12:00 but there's no clock-in."* — ve *"What time did you
   come in?"*; aynı kart ve aynı kurallar); onaylanırsa müdürün manuel girişi o çıkışı
   kapatır.
+  Parity anahtarı açık işletmede bu liste açık çiftinin punch'ı `out` kaydedilmiş iş günleridir (*Check-in missing*, Q74);
+  `StartedEarlier` dikişi ve *"Closed too late to be a shift"* yoktur (parity gününün azami süresi yoktur, okuma iki yandan
+  24 sa genişletilir).
 - **QR kanalı** (`channel='qr'`): SUN yok → **IP zorunlu**, GPS tek başına yetmez
   → `flag`. QR fotoğraflanır ve süresiz geçerlidir; fiziksel dokunuş kanıtı yok.
   Baseline politikası `base:qr-requires-ip`, tenant değiştirebilir.
@@ -710,8 +745,11 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   iptal etmek onun kararını vermektir: iptal kararın yetkisini de ister. Bağlı yöneticinin kendi kaydını ve yazarın kendi
   girdiği bekleyen manuel kaydı iptali reddedilir; her ret gerekçesiz tek bir `record.void_refused` satırı bırakır (ADR 0037
   §10 ölçüt 5). Bağlı sahip kendi kaydını iptal edebilir (`self_decided`). Holding satırı, `reject`/`ignored` ve practice
-  satırı iptal edilmez. Rapor, anomali, CSV, `/v1` ve dokunuş anının okuyucuları (yön tahmini dahil) iptali henüz okumaz
-  (M17-32, M17-52).
+  satırı iptal edilmez. Saat okuyucuları iptal edilmiş kaydı
+  anahtardan bağımsız okumaz (M17-32): zincirin altı ifadesi (`ListWorkedShiftEvents`, `ListWorkedShiftEventsForEmployee`,
+  `ListTimesheetShiftEvents`, `ListOpenCheckIns`, `ListCheckoutsWithoutCheckIn`, `CountMaskedOpenCheckIns`) ve parity'nin
+  sayılabilir okuması iptal anti-join'ini taşır — rapor, anomali, CSV, `/v1` ve My hours. Dokunuş anının ve sunumun okuyucuları
+  (yön tahmini ve `GetLastOpenTransaction`, The Pass'in sayımı `CountOnTheFloorByVenue`) iptali henüz okumaz (M17-52).
 - **API'nin açtığı lokasyon** (`PUT /v1/locations`, M11) kanıtsız doğar: panelden IP/GPS tanımlanana
   kadar dokunuşları satır 7'ye (`flag`) düşer, kayıt yine yazılır. Lokasyonun `active` etiketi karar
   motoruna girmez (K-20).
