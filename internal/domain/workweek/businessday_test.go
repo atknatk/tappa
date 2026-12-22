@@ -229,8 +229,10 @@ func TestBusinessDayAt_EveryInstantHasOneBusinessDay(t *testing.T) {
 		name string
 		f    CutoffOf
 	}{{"changing", changing}, {"constant_0500", every(hm(5, 0))}, {"constant_0000", every(0)}}
+	// Beirut's spring gap and autumn repeat both sit at midnight; Casablanca leaves its +01:00 for Ramadan, two
+	// transitions a year at 03:00/02:00 that move with the lunar calendar.
 	zones := []string{"Europe/Malta", "America/Santiago", "America/Havana", "Australia/Lord_Howe",
-		"Antarctica/Troll", "Pacific/Chatham", "Fixed/+0545"}
+		"Antarctica/Troll", "Pacific/Chatham", "Asia/Beirut", "Africa/Casablanca", "Fixed/+0545"}
 	from := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, name := range zones {
