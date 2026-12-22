@@ -116,6 +116,12 @@ type WorkDayPageView struct {
 	Day components.WorkDayView
 }
 
+// WorkDayManualPageView is the day modal's manual dialog as a page, for a request without the script (M17-30).
+type WorkDayManualPageView struct {
+	PanelChrome
+	Dialog components.WorkDayManualView
+}
+
 // WorkHoursLockView is head office's confirmation before a week is locked: the week, the unit and the pre-lock list
 // (internal/domain/worklock's Open -- its one definition; this page draws it).
 type WorkHoursLockView struct {

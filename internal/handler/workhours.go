@@ -83,6 +83,11 @@ type WorkHoursDeps struct {
 	Day      panelWorkDay
 	Leave    panelWorkDayLeave
 	Voidable panelVoidable
+	// Manual is the day modal's manual dialog and the suggestion's Accept (M17-30, internal/domain/manual); nil: not
+	// drawn and the routes answer 404.
+	Manual panelWorkDayManual
+	// Reviews is the day modal's Approve and Reject (M17-30, internal/domain/review); nil: not drawn, 404.
+	Reviews panelWorkDayReviews
 	// UnknownPerson is the day reader's answer for a person outside the unit's week row set: the page's one 404.
 	UnknownPerson error
 	// On is the parity release switch (FD-1): whether the business reads hours through parity.
@@ -110,6 +115,8 @@ type workHoursDeps struct {
 	day           panelWorkDay
 	leave         panelWorkDayLeave
 	voidable      panelVoidable
+	manual        panelWorkDayManual
+	reviews       panelWorkDayReviews
 	on            func(uuid.UUID) bool
 	invalid       error
 	unknownPerson error
@@ -144,6 +151,12 @@ func WorkHours(d WorkHoursDeps) AdminAuthOption {
 		}
 		if !isNil(d.Voidable) {
 			w.voidable = d.Voidable
+		}
+		if !isNil(d.Manual) {
+			w.manual = d.Manual
+		}
+		if !isNil(d.Reviews) {
+			w.reviews = d.Reviews
 		}
 		a.workHours = w
 	}
@@ -328,12 +341,20 @@ func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week,
 	}
 	// The footer is the reader's (Grid.DayTotals, Grid.Total: the rows' sums with every NotInSnapshot row left out,
 	// summed in Go on the server -- choice 16); the page adds no second sum of its own.
+	v.Footer = workHoursFooterOf(g)
+}
+
+// workHoursFooterOf is the grid's footer from the read -- the page's, and the day modal's refreshed footer after a
+// write (one path, as workHoursRowOf is for the row).
+func workHoursFooterOf(g workhours.Grid) pages.WorkHoursFooter {
+	var f pages.WorkHoursFooter
 	for i, m := range g.DayTotals {
-		v.Footer.Days[i] = shiftplan.FormatScreen(m)
+		f.Days[i] = shiftplan.FormatScreen(m)
 	}
-	v.Footer.Total = shiftplan.FormatScreen(g.Total)
-	v.Footer.Incomplete = g.Unbucketed > 0
-	v.Footer.Summary = plural(len(g.Rows), "person", "people")
+	f.Total = shiftplan.FormatScreen(g.Total)
+	f.Incomplete = g.Unbucketed > 0
+	f.Summary = plural(len(g.Rows), "person", "people")
+	return f
 }
 
 // dayOpener is a cell's day modal address (workDayOpener); nil: a cell is not a button.

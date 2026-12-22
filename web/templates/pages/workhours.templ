@@ -197,23 +197,31 @@ templ workHoursGrid(v WorkHoursView) {
 					@workHoursTr(r, false)
 				}
 			</tbody>
-			<tfoot>
-				<tr>
-					<th scope="row" class="font-normal">Day total</th>
-					for _, d := range v.Footer.Days {
-						<td class="shift-num">{ d }</td>
-					}
-					<td class="shift-num">
-						<span class="wh-total">{ v.Footer.Total }</span>
-						if v.Footer.Incomplete {
-							<span class="wh-incomplete">Incomplete<span class="sr-only">: some records of this week are in no total</span></span>
-						}
-					</td>
-				</tr>
-			</tfoot>
+			@workHoursFoot(v.Footer, false)
 		</table>
 	</div>
 	<p class="font-mono text-xs text-ink/70">{ v.Footer.Summary }</p>
+}
+
+// workHoursFoot is the grid's footer. oob marks it for an out-of-band swap: every day modal write answers with it, so
+// the day totals refresh with the person's row (M17-30's review, N1).
+templ workHoursFoot(f WorkHoursFooter, oob bool) {
+	<tfoot id="work-hours-foot" if oob {
+		hx-swap-oob="true"
+	}>
+		<tr>
+			<th scope="row" class="font-normal">Day total</th>
+			for _, d := range f.Days {
+				<td class="shift-num">{ d }</td>
+			}
+			<td class="shift-num">
+				<span class="wh-total">{ f.Total }</span>
+				if f.Incomplete {
+					<span class="wh-incomplete">Incomplete<span class="sr-only">: some records of this week are in no total</span></span>
+				}
+			</td>
+		</tr>
+	</tfoot>
 }
 
 // workHoursTr is one person's row. oob marks it for an out-of-band swap: the day modal's write answers with the modal and
@@ -247,12 +255,18 @@ templ workHoursTr(r WorkHoursRow, oob bool) {
 }
 
 // WorkDayAnswer is the day modal's answer to a script's request: the modal's body and, after a write, the person's
-// grid row out of band (nil: none -- the first open does not redraw the row it was opened from).
-templ WorkDayAnswer(day components.WorkDayView, row *WorkHoursRow) {
+// grid row and the grid's footer out of band (nil: none -- the first open does not redraw the row it was opened from;
+// a failed footer read leaves the footer as it was).
+templ WorkDayAnswer(day components.WorkDayView, row *WorkHoursRow, foot *WorkHoursFooter) {
 	@components.WorkDay(day)
 	if row != nil {
 		<template>
 			@workHoursTr(*row, true)
+		</template>
+	}
+	if foot != nil {
+		<template>
+			@workHoursFoot(*foot, true)
 		</template>
 	}
 }
@@ -262,6 +276,15 @@ templ AdminWorkDay(v WorkDayPageView) {
 	@PanelShell(v.PanelChrome) {
 		<div class="panel-card max-w-3xl p-0">
 			@components.WorkDay(v.Day)
+		</div>
+	}
+}
+
+// AdminWorkDayManual is the manual dialog as a page, for a request without the script (M17-30).
+templ AdminWorkDayManual(v WorkDayManualPageView) {
+	@PanelShell(v.PanelChrome) {
+		<div class="panel-card max-w-3xl p-0">
+			@components.WorkDayManual(v.Dialog)
 		</div>
 	}
 }

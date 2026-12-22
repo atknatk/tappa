@@ -12,6 +12,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/parity"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/void"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workweek"
@@ -279,5 +280,52 @@ func TestWorkDayPerson_TheHeadSaysWhatIsListed(t *testing.T) {
 				t.Errorf("%s: the modal says %q", c.role, s)
 			}
 		}
+	}
+}
+
+// TestWorkDay_TheAddIsTheDialogOutsideThePersonMode (the M17-30 ↔ M17-36 merge, coordinator's resolution): the unit and
+// elsewhere modes draw "+ Add manual" as M17-30's dialog (never the old manual entry page); the person mode draws no
+// Add at all (M17-36 choice 12: the card has no Add transaction), with the dialog wired and the day open. Through the
+// route the person mode has two walls (the card's gate reads no unit list, so no venue is offered; and the mode), so
+// workDayAddHref is also asked directly with a venue: the mode alone refuses it.
+func TestWorkDay_TheAddIsTheDialogOutsideThePersonMode(t *testing.T) {
+	venues := []shifts.GridUnit{{Unit: shifts.Unit{LocationID: gridVenue}, Venue: "Valletta"}}
+	for _, c := range []struct {
+		mode workhours.DayMode
+		add  bool
+	}{{workhours.DayUnit, true}, {workhours.DayElsewhere, true}, {workhours.DayPerson, false}} {
+		ask := workDayAsk{q: workhours.DayQuery{EmployeeID: whPersonA, Day: pdDay, Mode: c.mode}}
+		if got := workDayAddHref(ask, true, venues); (got != "") != c.add || (c.add && !strings.HasPrefix(got, workDayManualHref+"?")) {
+			t.Errorf("mode %d: workDayAddHref = %q, want an Add %v (the dialog's address)", c.mode, got, c.add)
+		}
+	}
+	for _, mode := range []string{"unit", "elsewhere"} {
+		w := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+		body := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, mode), nil, nil).Body.String()
+		if !strings.Contains(body, `hx-get="`+htmlAttr(wdManualURL(gridVenue, whPersonA, mode))+`"`) || !strings.Contains(body, "data-work-day-add") {
+			t.Errorf("%s mode: no dialog Add", mode)
+		}
+		if strings.Contains(body, manualEntryHref) {
+			t.Errorf("%s mode: the old manual entry page is linked", mode)
+		}
+	}
+	d := wdDay()
+	d.Mode, d.Locked = workhours.DayPerson, false
+	if !d.Window {
+		t.Fatal("PREMISE: the day has no window, so nothing would be writable")
+	}
+	pd := &personDayWorld{day: &fakeWorkDay{day: d}, void: &fakeVoidable{answer: everyVoidable}, leave: &fakeWorkDayLeave{}}
+	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), TooMany: errPersonTooMany,
+		On: func(uuid.UUID) bool { return true }, Person: &fakeWorkHoursPerson{days: whPersonDays()},
+		Day: pd.day, Leave: pd.leave, Voidable: pd.void, UnknownPerson: wdUnknown,
+		Manual: newFakeWorkDayManual(), Reviews: &fakeWorkDayReviews{}}
+	pd.cardWorld = newCardWorldWith(t, "owner", cardAllScope, nil, WorkHours(deps), PunchVoids(&fakeVoid{}))
+	res := pd.b.do(http.MethodGet, workDayPersonURL(cardPersonHome, pdDay), nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("the person mode: %d", res.Code)
+	}
+	if body := res.Body.String(); strings.Contains(body, "data-work-day-add") || strings.Contains(body, workDayManualHref) ||
+		strings.Contains(body, manualEntryHref) {
+		t.Error("the person mode draws an Add")
 	}
 }

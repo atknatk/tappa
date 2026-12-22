@@ -83,7 +83,7 @@ templ WorkDay(v WorkDayView) {
 				</p>
 				<span class="shift-foot-gap" aria-hidden="true"></span>
 				if v.AddHref != "" {
-					<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.AddHref) }>+ Add manual</a>
+					<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.AddHref) } hx-get={ v.AddHref } hx-target="closest [data-work-day]" hx-swap="outerHTML" data-work-day-add>+ Add manual</a>
 				}
 				<button type="button" class="btn btn--quiet rounded-xl" data-work-day-close>Close</button>
 			</div>
@@ -157,6 +157,16 @@ templ workDayList(v WorkDayView) {
 						}
 						if r.Suggest != "" {
 							<p class="wh-day-suggest" role="status" data-work-day-suggest>{ r.Suggest }</p>
+							if r.Accept != nil {
+								<form method="post" action={ templ.URL(Bound(ctx, r.Accept.Action)) } hx-post={ Bound(ctx, r.Accept.Action) } hx-target="closest [data-work-day]" hx-swap="outerHTML" hx-disabled-elt="find button" data-work-day-accept>
+									@workDayHidden(v.Fields)
+									<input type="hidden" name="type" value="in"/>
+									<input type="hidden" name="time" value={ r.Accept.Time }/>
+									<input type="hidden" name="location" value={ r.Accept.Venue }/>
+									<input type="hidden" name="from" value="suggestion"/>
+									<button type="submit" class="btn btn--primary rounded-xl" aria-label={ "Accept the suggested check-in at " + r.Accept.Time }><span aria-hidden="true">✓</span>{ " Accept" }</button>
+								</form>
+							}
 						}
 					</li>
 				}
@@ -192,8 +202,11 @@ templ workDaySide(s WorkDaySide, v WorkDayView) {
 		for _, w := range s.Warnings {
 			<p class="text-xs text-ink">{ w }</p>
 		}
+		if s.Decide {
+			@workDayDecide(s, v)
+		}
 		if s.Void {
-			<details class="wh-day-void" data-work-day-void>
+			<details class="wh-day-void" data-work-day-void data-work-day-confirm>
 				<summary class="wh-day-bin">Void<span class="sr-only">{ " the " + s.Time + " record" }</span></summary>
 				<form method="post" action={ templ.URL(Bound(ctx, s.VoidAction)) } hx-post={ Bound(ctx, s.VoidAction) } hx-target="closest [data-work-day]" hx-swap="outerHTML" class="flex flex-col gap-2 pt-2">
 					@workDayHidden(v.Fields)
@@ -210,6 +223,142 @@ templ workDaySide(s WorkDaySide, v WorkDayView) {
 			<p class="shift-sub">{ s.VoidNote }</p>
 		}
 	</div>
+}
+
+// workDayDecide is a pending record's Approve and Reject (M17-30 choice 7): drawn where review.Decidable says the
+// decision would be written. Approve is one press; Reject opens an optional note in place, then Reject or Cancel.
+templ workDayDecide(s WorkDaySide, v WorkDayView) {
+	<div class="flex flex-wrap items-start gap-2" data-work-day-decide>
+		<form method="post" action={ templ.URL(Bound(ctx, s.DecideAction)) } hx-post={ Bound(ctx, s.DecideAction) } hx-target="closest [data-work-day]" hx-swap="outerHTML" hx-disabled-elt="find button">
+			@workDayHidden(v.Fields)
+			<input type="hidden" name="id" value={ s.ID }/>
+			<input type="hidden" name="outcome" value="approved"/>
+			<button type="submit" class="btn btn--primary rounded-xl" data-work-day-approve><span aria-hidden="true">✓</span>{ " Approve" }<span class="sr-only">{ " the " + s.Time + " record" }</span></button>
+		</form>
+		<details class="wh-day-void" data-work-day-reject data-work-day-confirm>
+			<summary class="wh-day-reject"><span aria-hidden="true">✕</span>{ " Reject" }<span class="sr-only">{ " the " + s.Time + " record" }</span></summary>
+			<form method="post" action={ templ.URL(Bound(ctx, s.DecideAction)) } hx-post={ Bound(ctx, s.DecideAction) } hx-target="closest [data-work-day]" hx-swap="outerHTML" hx-disabled-elt="find button" class="flex flex-col gap-2 pt-2">
+				@workDayHidden(v.Fields)
+				<input type="hidden" name="id" value={ s.ID }/>
+				<input type="hidden" name="outcome" value="rejected"/>
+				<label class="lbl" for={ "work-day-note-" + s.ID }>Note (optional)</label>
+				<textarea id={ "work-day-note-" + s.ID } name="note" class="field-input" maxlength="500"></textarea>
+				<div class="flex flex-wrap gap-2">
+					<button type="submit" class="btn btn--line rounded-xl">Reject</button>
+					<button type="button" class="btn btn--quiet rounded-xl" data-work-day-void-cancel>Cancel</button>
+				</div>
+			</form>
+		</details>
+	</div>
+}
+
+// WorkDayManual is the manual dialog (M17-30; PAGES §B.9). It REPLACES the day modal's content in the same native
+// dialog (the two are never stacked) and its Back and Cancel read the modal again. The type is two radio buttons drawn
+// as a pair of presses, the time a 24 h wall clock in the business's zone, the venue a list of the scope's venues (one
+// venue is a read-only box). A wall clock before the day's start is saved on the next calendar day: the hint says so
+// in a polite live region, and the page script only shows or hides the server's words.
+templ WorkDayManual(v WorkDayManualView) {
+	<div class="shift-sheet" data-work-day data-work-day-manual data-work-day-href={ v.Back }>
+		<div class="shift-sheet-head">
+			<div class="flex min-w-0 flex-col gap-1">
+				<h2 id="work-day-title" class="font-display text-[19px] font-bold leading-tight tracking-tight text-ink">Add a manual record</h2>
+				<p class="font-mono text-sm text-ink">{ v.Name }</p>
+				<p class="shift-sub">{ v.Sub }</p>
+			</div>
+			<a class="shift-close" href={ templ.URL(v.Back) } hx-get={ v.Back } hx-target="closest [data-work-day]" hx-swap="outerHTML" data-work-day-back aria-label="Back to the day"><span aria-hidden="true">←</span></a>
+		</div>
+		<div class="shift-sheet-body">
+			if v.Info != "" {
+				<p class="wh-manual-info" data-work-day-manual-info>{ v.Info }</p>
+			}
+			if v.Problem != "" {
+				<p class="leave-failed" role="alert" data-work-day-problem>{ v.Problem }</p>
+			}
+			if v.Closed {
+				<div class="shift-foot">
+					<span class="shift-foot-gap" aria-hidden="true"></span>
+					<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.Back) } hx-get={ v.Back } hx-target="closest [data-work-day]" hx-swap="outerHTML" data-work-day-back data-work-day-focus>Back to the day</a>
+				</div>
+			} else {
+				<form method="post" action={ templ.URL(Bound(ctx, v.Action)) } hx-post={ Bound(ctx, v.Action) } hx-target="closest [data-work-day]" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" class="wh-manual" data-work-day-manual-form>
+					@workDayHidden(v.Fields)
+					<fieldset class="flex flex-col gap-2">
+						<legend class="lbl">Type</legend>
+						<div class="wh-manual-dirs">
+							<label class="wh-manual-dir">
+								<input type="radio" name="type" value="in" class="sr-only accent-tappa-green" checked?={ v.Dir != "out" } data-work-day-focus/>
+								Check In
+							</label>
+							<label class="wh-manual-dir">
+								<input type="radio" name="type" value="out" class="sr-only accent-tappa-green" checked?={ v.Dir == "out" }/>
+								Check Out
+							</label>
+						</div>
+					</fieldset>
+					<div class="flex flex-col gap-1">
+						<p class="flex flex-wrap items-baseline gap-2">
+							<label class="lbl" for="work-day-manual-time">Time</label>
+							<span aria-live="polite" data-work-day-next data-work-day-start={ v.Start }>
+								<span class="wh-manual-next" hidden?={ !v.NextShown } data-work-day-next-hint>
+									<span aria-hidden="true">{ v.NextDay }</span>
+									<span class="sr-only">{ v.NextDayFull }</span>
+								</span>
+							</span>
+						</p>
+						<input id="work-day-manual-time" class="shift-time" type="time" name="time" value={ v.Time } step="60" required aria-describedby="work-day-manual-start"/>
+						if v.Start != "" {
+							<p id="work-day-manual-start" class="shift-sub">{ "This work day starts at " + v.Start + ". An earlier time is saved on the next calendar day." }</p>
+						}
+					</div>
+					if v.Fixed != "" && len(v.Venues) == 1 {
+						<div class="flex flex-col gap-1">
+							<p class="lbl" id="work-day-manual-venue-label">Venue</p>
+							<div class="wh-manual-fixed" role="group" aria-labelledby="work-day-manual-venue-label">{ v.Fixed }</div>
+							<input type="hidden" name="location" value={ v.Venues[0].Value }/>
+						</div>
+					} else {
+						<div class="flex flex-col gap-1">
+							<label class="lbl" for="work-day-manual-venue">Venue</label>
+							<select id="work-day-manual-venue" name="location" class="field-input" required>
+								<option value="" disabled selected?={ !workDayVenueChosen(v.Venues) }>Choose a venue…</option>
+								for _, o := range v.Venues {
+									<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+								}
+							</select>
+						</div>
+					}
+					if v.Approver && v.SaveHeld != "" {
+						<label class="wh-manual-hold">
+							<input type="checkbox" name="hold" value="1" class="h-5 w-5 accent-tappa-green" checked?={ v.Hold }/>
+							<span>Send it for review instead</span>
+						</label>
+					}
+					<div class="shift-foot">
+						<span class="shift-foot-gap" aria-hidden="true"></span>
+						<a class="btn btn--quiet rounded-xl" href={ templ.URL(v.Back) } hx-get={ v.Back } hx-target="closest [data-work-day]" hx-swap="outerHTML" data-work-day-back>Cancel</a>
+						<button type="submit" class="btn btn--primary rounded-xl" data-work-day-save>
+							if v.Approver && v.SaveHeld != "" {
+								<span class="wh-manual-save-now">{ v.SaveNow }</span>
+								<span class="wh-manual-save-held">{ v.SaveHeld }</span>
+							} else {
+								{ v.SaveNow }
+							}
+						</button>
+					</div>
+				</form>
+			}
+		</div>
+	</div>
+}
+
+// workDayVenueChosen reports whether one of the venues is preselected.
+func workDayVenueChosen(venues []WorkDayVenue) bool {
+	for _, o := range venues {
+		if o.Selected {
+			return true
+		}
+	}
+	return false
 }
 
 // workDayPlanned is the planned day: every live slice of the person, at every unit, and the day's rejected leave.

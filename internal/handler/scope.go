@@ -113,6 +113,7 @@ func routeScopes() map[string]scopeClass {
 		workHoursHref,                       // the Work Hours grid (M17-34): a unit of the scope, asked of the matrix (ActWorkHours)
 		workHoursExportHref,                 // the unit export (M17-36): the same unit rule (ActWorkHours), 404 while the switch is off
 		workDayHref,                         // the day modal (M17-35): the unit as the grid's, then the person in its week row set; its person mode (M17-36) the card's gate, in the card's view
+		workDayManualHref,                   // the day modal's manual dialog (M17-30): the modal's gate, the scope's venues
 	)
 	add(scopeHeadOffice, get,
 		mustSectionHref(pages.TabPolicies), // the rulebook (business-wide)
@@ -155,6 +156,8 @@ func routeScopes() map[string]scopeClass {
 		voidsHref,            // voiding records (M17-29): each record in view inside the write, else the same 404 as none
 		workHoursUnitHref,    // the Work Hours page's unit (M17-34): a preference, the unit in scope
 		workDayVoidHref,      // the day modal's bin (M17-35): the modal's gate, then the void's own (the record in view)
+		workDayManualHref,    // the day modal's manual record (M17-30): the modal's gate, a venue of the scope, the domain's own
+		workDayDecideHref,    // a pending record's decision in the day modal (M17-30): the modal's gate, then review's own
 	)
 	// Copying a week and the unit's templates (M17-15): the unit's venue (a template's unit) in scope, inside the write; a
 	// template of an out-of-scope unit answers as one that does not exist.

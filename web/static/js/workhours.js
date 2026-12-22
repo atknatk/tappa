@@ -6,6 +6,12 @@
 // into the dialog like a 200, and after a leave press the server saved reads the day again -- the modal and the
 // person's grid row together, from the server.
 //
+// M17-30: the manual dialog replaces the modal's content in the same dialog (never stacked); focus goes to the dialog's
+// first control, and back to "+ Add manual" when the dialog's Back, Cancel or Save brings the modal back. One
+// confirmation at a time: while a reject note or a void reason is open the other confirmations are inert. The next-day
+// hint is the server's words, shown when the typed wall clock is before the day's start -- two "HH:MM" texts compared as
+// text, which is the order they have as clocks; nothing is computed.
+//
 // WHAT IT DOES NOT: it holds no sentence of its own and computes no number or time -- every word and figure is the
 // server's -- and it sends nothing but what htmx sends. No storage, no cookie, no location read, no inline handler, no
 // eval: the panel's scripted policy is script-src 'self' and connect-src 'self', nothing more.
@@ -22,10 +28,32 @@
     if (dialog.open) dialog.close();
   }
 
+  // backToAdd: the next modal drawn came back from the manual dialog, so the focus returns to "+ Add manual".
+  var backToAdd = false;
+
   function focusFirst() {
-    var close = body.querySelector('[data-work-day-close]');
-    if (close) close.focus();
+    var manual = body.querySelector('[data-work-day-manual]');
+    var first = manual ? manual.querySelector('[data-work-day-focus]') : null;
+    if (!first && !manual && backToAdd) first = body.querySelector('[data-work-day-add]');
+    if (!manual) backToAdd = false;
+    if (!first) first = body.querySelector('[data-work-day-close]');
+    if (first) first.focus();
   }
+
+  // The next-day hint: shown while the typed time is before the day's start.
+  function nextDay(input) {
+    var form = input.closest('[data-work-day-manual-form]');
+    var live = form && form.querySelector('[data-work-day-next]');
+    var hint = live && live.querySelector('[data-work-day-next-hint]');
+    var start = live && live.getAttribute('data-work-day-start');
+    if (!hint || !start) return;
+    hint.hidden = !(input.value && input.value < start);
+  }
+
+  body.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t instanceof HTMLInputElement && t.type === 'time' && t.closest('[data-work-day-manual-form]')) nextDay(t);
+  });
 
   document.body.addEventListener('click', function (e) {
     var t = e.target instanceof Element ? e.target : null;
@@ -44,6 +72,9 @@
       closeDialog();
       return;
     }
+    if (t.closest('[data-work-day-back]') || t.closest('[data-work-day-save]')) {
+      backToAdd = true;
+    }
     var cancel = t.closest('[data-work-day-void-cancel]');
     if (cancel) {
       var d = cancel.closest('details');
@@ -51,12 +82,20 @@
     }
   });
 
-  // One void confirmation at a time: opening one closes the others.
+  // One confirmation at a time (a void reason, a reject note): while one is open the others are closed and inert.
   body.addEventListener('toggle', function (e) {
     var d = e.target;
-    if (!(d instanceof HTMLDetailsElement) || !d.open || !d.hasAttribute('data-work-day-void')) return;
-    body.querySelectorAll('details[data-work-day-void][open]').forEach(function (other) {
-      if (other !== d) other.open = false;
+    if (!(d instanceof HTMLDetailsElement) || !d.hasAttribute('data-work-day-confirm')) return;
+    body.querySelectorAll('details[data-work-day-confirm]').forEach(function (other) {
+      if (d.open && other !== d) other.open = false;
+    });
+    var open = body.querySelector('details[data-work-day-confirm][open]');
+    body.querySelectorAll('details[data-work-day-confirm]').forEach(function (other) {
+      if (open && other !== open) {
+        other.setAttribute('inert', '');
+      } else {
+        other.removeAttribute('inert');
+      }
     });
   }, true);
 

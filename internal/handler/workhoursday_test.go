@@ -156,7 +156,15 @@ type wdWorld struct {
 	void  *fakeVoidable
 	voids *fakeVoid
 	days  *fakeBusinessDays
+	// M17-30: the manual dialog's and the decision's domains, and FD-1's switch (on unless off is set).
+	manual  *fakeWorkDayManual
+	reviews *fakeWorkDayReviews
+	off     bool
+	// grid is the grid read the refreshed footer comes from (M17-30's review, N1).
+	grid *fakeWorkHoursGrid
 }
+
+func (w *wdWorld) on() bool { return !w.off }
 
 func newWDWorld(t *testing.T, role string, scope permission.Scope, suspended bool, d workhours.Day) *wdWorld {
 	t.Helper()
@@ -166,9 +174,10 @@ func newWDWorld(t *testing.T, role string, scope permission.Scope, suspended boo
 func newWDWorldLogged(t *testing.T, role string, scope permission.Scope, suspended bool, d workhours.Day, log *slog.Logger) *wdWorld {
 	t.Helper()
 	w := &wdWorld{day: &fakeWorkDay{day: d}, leave: &fakeWorkDayLeave{}, void: &fakeVoidable{answer: everyVoidable},
-		voids: &fakeVoid{}, days: &fakeBusinessDays{}}
-	deps := WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(), On: func(uuid.UUID) bool { return true },
-		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: wdUnknown}
+		voids: &fakeVoid{}, days: &fakeBusinessDays{}, manual: newFakeWorkDayManual(), reviews: &fakeWorkDayReviews{},
+		grid: &fakeWorkHoursGrid{grid: whWeek()}}
+	deps := WorkHoursDeps{Grid: w.grid, Units: newGrid(), On: func(uuid.UUID) bool { return w.on() },
+		Day: w.day, Leave: w.leave, Voidable: w.void, UnknownPerson: wdUnknown, Manual: w.manual, Reviews: w.reviews}
 	records := newFakeLedger()
 	h, err := NewAdminAuth(leaveAdmins(role, scope, suspended), &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{},
 		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
@@ -313,7 +322,8 @@ func TestWorkDay_TheBinsAreTheVoidsOwnAnswer(t *testing.T) {
 			}
 			body := res.Body.String()
 			for _, id := range []uuid.UUID{wdPunchIn, wdPunchOut, wdPunchPeer} {
-				drawn := strings.Contains(body, `name="id" value="`+id.String()+`"`)
+				// The bin is the void's reason box (a pending record's Approve and Reject carry its id too, M17-30).
+				drawn := strings.Contains(body, `id="work-day-reason-`+id.String()+`"`)
 				if drawn != tt.bins[id] {
 					t.Errorf("punch %s: bin drawn %v, the void's answer says %v", id, drawn, tt.bins[id])
 				}

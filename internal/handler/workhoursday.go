@@ -102,6 +102,8 @@ type workDayAsk struct {
 	unit  shifts.GridUnit
 	actor permission.Actor
 	zebra bool
+	// units are the scope's units (the gate's read): the manual dialog's venues come from them (M17-30 choice 3).
+	units []shifts.GridUnit
 }
 
 // workDayGate is the request's unit gate (the disclosure order's first two steps) over values (the query or the form).
@@ -159,7 +161,7 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 				Week: workweek.WeekOf(day), View: scope, CardView: cardView},
 			EmployeeID: employee, Day: day, Mode: mode,
 		},
-		unit: unit, actor: actor, zebra: values.Get("zebra") == "1",
+		unit: unit, actor: actor, zebra: values.Get("zebra") == "1", units: units,
 	}, true
 }
 
@@ -271,11 +273,29 @@ func (a *AdminAuth) workDayAnswer(w http.ResponseWriter, r *http.Request, status
 		return
 	}
 	var row *pages.WorkHoursRow
+	var foot *pages.WorkHoursFooter
 	if withRow && d.Row.EmployeeID != uuid.Nil {
 		got := workHoursRowOf(d.Row, ask.zebra, ask.q.Week, workDayOpener(ask.unit.ID(), ask.q.Week))
 		row = &got
+		foot = a.workDayFoot(r.Context(), ask)
 	}
-	a.render(w, r, status, pages.WorkDayAnswer(v, row))
+	a.render(w, r, status, pages.WorkDayAnswer(v, row, foot))
+}
+
+// workDayFoot is the grid's footer read again after a write (N1): the page's own grid read (the gate's GridQuery) and
+// footer path, so the day totals refresh with the row. A failed or too-large read is logged and draws none -- the
+// footer stays as it was; the write's answer is still said.
+func (a *AdminAuth) workDayFoot(ctx context.Context, ask workDayAsk) *pages.WorkHoursFooter {
+	g, err := a.workHours.grid.Grid(ctx, ask.q.GridQuery)
+	if err != nil {
+		a.log.Error("panel: could not read the work hours' footer after a write", "err", err)
+		return nil
+	}
+	if g.TooMany {
+		return nil
+	}
+	f := workHoursFooterOf(g)
+	return &f
 }
 
 // workDayURL is the modal's address.
@@ -378,28 +398,43 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 		return venue != uuid.Nil && !d.Locked &&
 			permission.Decide(ask.actor, permission.ActManualPunchAdd, permission.Target{Locations: []uuid.UUID{venue}}).Allow
 	}
+	// The dialog's write is drawn where it can be written (M17-30): an open week, a resolved work day, a day inside the
+	// manual record's bound, and a venue of the scope the writer may file at.
+	writable := a.workDayManualOn(id.TenantID()) && !d.Locked && d.Window && !a.workDayTooOld(d)
+	var venues []shifts.GridUnit
+	if writable {
+		// A failed read of the active venues draws no Add and no Accept (logged inside, never echoed).
+		venues, _ = a.workDayVenues(ctx, ask)
+	}
 	suggest := map[int]string{}
+	accept := map[int]*components.WorkDayAccept{}
 	for _, s := range d.Suggestions {
 		if canAdd(s.VenueID) {
-			suggest[s.Row] = "Suggested check-in: " + s.At.In(zone).Format("15:04") + ", from the planned shift."
+			at := s.At.In(zone).Format("15:04")
+			suggest[s.Row] = "Suggested check-in: " + at + ", from the planned shift."
+			// Accept only where the dialog's own rebuild of the shown clock is the suggestion's instant (B1): a slice that
+			// starts before the day start reads as a clock the rebuild puts on the NEXT calendar day.
+			if writable && slices.ContainsFunc(venues, func(v shifts.GridUnit) bool { return v.LocationID == s.VenueID }) &&
+				a.workDayAcceptable(ctx, ask, s, at) {
+				accept[s.Row] = &components.WorkDayAccept{Action: workDayManualHref, Time: at, Venue: s.VenueID.String()}
+			}
 		}
 	}
+	decidable := a.workDayDecidable(ctx, id, d)
 	for i, r := range d.Rows {
 		row := components.WorkDayRow{In: workDaySideOf(r.In, zone, buttons), Out: workDaySideOf(r.Out, zone, buttons),
-			Undirected: workDaySideOf(r.Undirected, zone, buttons), Suggest: suggest[i]}
+			Undirected: workDaySideOf(r.Undirected, zone, buttons), Suggest: suggest[i], Accept: accept[i]}
+		for _, side := range []*components.WorkDaySide{row.In, row.Out, row.Undirected} {
+			if side != nil && decidable[side.ID] {
+				side.Decide, side.DecideAction = true, workDayDecideHref
+			}
+		}
 		v.Rows = append(v.Rows, row)
 	}
 	for _, s := range d.Shifts {
 		v.Shifts = append(v.Shifts, clockOf(time.Duration(s.Start)*time.Minute)+" → "+clockOf(time.Duration(s.End%1440)*time.Minute)+" · "+s.Unit)
 	}
-	scopeVenue := q.Unit.LocationID
-	if q.Mode != workhours.DayUnit {
-		// Elsewhere: unscoped; person: no unit, and the card has no Add transaction (M17-30's hand-off, choice 12).
-		scopeVenue = uuid.Nil
-	}
-	if canAdd(scopeVenue) {
-		v.AddHref = manualEntryHref + "?id=" + q.EmployeeID.String()
-	}
+	v.AddHref = workDayAddHref(ask, writable, venues)
 	a.workDayLeave(ctx, id, q, d, &v)
 	return v
 }
