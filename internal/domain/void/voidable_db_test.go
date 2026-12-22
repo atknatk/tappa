@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/internal/domain/tenant"
 )
 
 // TestVoidDB_TheQuestionIsTheWritesAnswer (M17-35 choice 11: no dead button): for every writer x record shape,
@@ -136,5 +138,31 @@ func TestVoidDB_TheQuestionIsTheWritesAnswer(t *testing.T) {
 		if n := w.voids(id); n != 0 {
 			t.Errorf("a question wrote %d void(s)", n)
 		}
+	}
+
+	// THE LOCKED-WEEK SHAPE (Kabul 10, the 31 merge): a person homed at A by a unit row, a record of theirs, and A's
+	// week of that record locked -- both candidate Mondays (the record's local day and the day before, so a 05:00 cutoff
+	// cannot move it into an unlocked week). The question says ClassWeekLocked; the void refuses with ErrWeekLocked and
+	// writes nothing.
+	w.on = true
+	pl := w.person(w.a, uuid.Nil)
+	w.tenantExec(`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, source)
+	              VALUES ($1, $2, $3, current_date - 120, 'backfill')`, w.tenant, pl, w.a)
+	inLocked := w.record(rec{at: next(), person: pl, venue: w.a, verdict: "ok"})
+	w.tenantExec(`INSERT INTO work_week_locks (tenant_id, location_id, department_id, week_start, action, actor_id)
+	              SELECT DISTINCT $1::uuid, $2::uuid, NULL::uuid, date_trunc('week', d)::date, 'lock', $3::uuid
+	                FROM tenants t, transactions x,
+	                     LATERAL (VALUES ((x.occurred_at AT TIME ZONE t.timezone)::date),
+	                                     ((x.occurred_at AT TIME ZONE t.timezone)::date - 1)) AS v(d)
+	               WHERE t.id = $1 AND x.id = $4 AND x.tenant_id = $1`, w.tenant, w.a, w.own, inLocked)
+	rows, err = w.svc.Voidable(w.ctx, w.actor(w.own), []uuid.UUID{inLocked})
+	if err != nil || len(rows) != 1 || rows[0].Class != ClassWeekLocked {
+		t.Errorf("the question in a locked week: %+v, %v; want %q", rows, err, ClassWeekLocked)
+	}
+	if _, err := w.svc.Void(w.ctx, w.actor(w.own), inLocked, "the locked week"); !errors.Is(err, tenant.ErrWeekLocked) {
+		t.Errorf("the void in a locked week: %v, want tenant.ErrWeekLocked", err)
+	}
+	if n := w.voids(inLocked); n != 0 {
+		t.Errorf("a locked week's record carries %d void(s)", n)
 	}
 }
