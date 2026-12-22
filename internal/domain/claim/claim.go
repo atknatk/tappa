@@ -413,6 +413,12 @@ func (s *Service) parityFor(tenantID uuid.UUID) bool {
 // (ledger.ClaimClass, FD-10's named variant), the statement M17-32's (ListCountablePunches: no voided, no practice, no undirected record), the view
 // the whole business's: every judgement reads it all (permission.ViewAll). A person with no resolvable cutoff gives a
 // set whose every record misses nothing.
+//
+// THE DAY IS THE REPORT'S (gate 8, M17-37): each record's business day is read through ledger.ParityCutoffs -- the
+// single path's own function, M17-28's dated resolver day by day over the read's dates -- never the one cutoff
+// readPerson resolved at now. A person whose cutoff changed inside the read would otherwise see a claim on a day the
+// report does not draw. readPerson's cutoff stays the gate: nil (the business-day switch off, or no day today) is no
+// day at all, as before; a read error fails the claim, never a guessed day.
 func readParity(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, from, now time.Time, p person) (ParityDays, error) {
 	unscoped := permission.ViewAll()
 	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{
@@ -441,10 +447,14 @@ func readParity(ctx context.Context, q *store.Queries, tenantID, employeeID uuid
 		zone   *time.Location
 		cutoff workweek.CutoffOf
 	)
-	if p.cutoff != nil && p.cutoff.Cutoff >= 0 && p.cutoff.Cutoff < 24*time.Hour {
-		if loc, err := time.LoadLocation(p.zone); err == nil {
-			c := p.cutoff.Cutoff
-			zone, cutoff = loc, func(workweek.Date) (time.Duration, bool) { return c, true }
+	if p.cutoff != nil {
+		if loc, err := time.LoadLocation(p.zone); p.zone != "" && err == nil {
+			rng := workweek.Range{From: workweek.DateIn(from, loc), Through: workweek.DateIn(now.Add(parityAhead), loc)}
+			days, err := ledger.ParityCutoffs(ctx, q, tenantID, []uuid.UUID{employeeID}, rng)
+			if err != nil {
+				return ParityDays{}, fmt.Errorf("read the parity day's cutoffs: %w", err)
+			}
+			zone, cutoff = loc, days[employeeID]
 		}
 	}
 	return NewParityDays(events, zone, cutoff, from), nil

@@ -87,8 +87,8 @@ func (p ParityDays) Index(id uuid.UUID) int {
 	return -1
 }
 
-// dayAt is the business day of an instant, under the person's cutoff today (ADR 0052 K2; M17-28 replaces the
-// cutoff's source, not this).
+// dayAt is the business day of an instant under the person's dated cutoff (ADR 0052 K2; readParity reads it through
+// ledger.ParityCutoffs, the report's function, so the claim's day is the report's).
 func (p ParityDays) dayAt(at time.Time) (workweek.BusinessDay, bool) {
 	if p.zone == nil || p.cutoff == nil {
 		return workweek.BusinessDay{}, false
