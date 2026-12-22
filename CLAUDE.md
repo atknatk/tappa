@@ -725,7 +725,10 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   değil. 00064'ün kesim sütunları bugünkü değerin aynasıdır ve okunmaz. Rusty Bar 18:00–02:00 vardiyasında 05:00
   dönümüyle 02:00 çıkışı akşamın girişini kapatır; dönümü kesen bir gece vardiyası (fabrika
   22:00–06:00) departman override'ı ister — ayar ekranı uyarır. Yön **hesaptır**, politika
-  değildir. İş günü kuralı yalnız yayın anahtarı `TAPPA_BUSINESS_DAY_FROM` etkinken
+  değildir. İptal edilmiş kayıt (`transaction_voids`) yön zincirinde yoktur (M17-52, Q109 (a), kullanıcı kararı
+  2026-12-22): iptal edilmiş giriş açık giriş değildir, iptal edilmiş çıkış bir girişi kapatmaz; motor (`tap.Decide`,
+  `tap.PredictDirection`) değişmez, değişen yalnız girdisidir — iptal yoksa her cevap aynıdır; verdict, güven puanı ve
+  kural da aynıdır (`TestRecordDB_AVoidedRecordIsNotInTheDirectionChain`). İş günü kuralı yalnız yayın anahtarı `TAPPA_BUSINESS_DAY_FROM` etkinken
   (sunucunun saati ≥ değer) uygulanır; anahtar yokken yalnız 18 sa kuralı geçerlidir
   (ADR 0032 §A.8).
   Çalışan tap ekranında tahmini yönü değiştirebilir (ADR 0032 §B.3): iki düğme de açık
@@ -847,7 +850,11 @@ onu tek-tenant'taki anlamıyla uygular (kullanıcı kararı K-1i, 2026-10-14).
   anahtardan bağımsız okumaz (M17-32): zincirin altı ifadesi (`ListWorkedShiftEvents`, `ListWorkedShiftEventsForEmployee`,
   `ListTimesheetShiftEvents`, `ListOpenCheckIns`, `ListCheckoutsWithoutCheckIn`, `CountMaskedOpenCheckIns`) ve parity'nin
   sayılabilir okuması iptal anti-join'ini taşır — rapor, anomali, CSV, `/v1` ve My hours. Dokunuş anının ve sunumun okuyucuları
-  (yön tahmini ve `GetLastOpenTransaction`, The Pass'in sayımı `CountOnTheFloorByVenue`) iptali henüz okumaz (M17-52).
+  da onu okumaz (M17-52): `GetLastOpenTransaction` (dokunuşun ve tahminin açık girişi; app home'un varlık bilgisi de ondandır),
+  The Pass'in `CountOnTheFloorByVenue`'su ve talebin zinciri `ListPunchClaimChain`. Talebin çapa okuması (`GetPunchClaimAnchor`)
+  iptal edilmiş çapayı okumaya devam eder; onayın reddi ayrı bir iptal okumasıdır (`IsTransactionVoided`, değerlendirmeden
+  önce → `ErrAnchorVoided`). Debounce (§5 satır 5) iptali görmez: iptal
+  edilmiş bir dokunuş 60 sn içinde yine frendir.
 - **Hafta kilidi** (Work Hours, M17-31, ADR 0053 §2): merkez bir birimin (`(location_id, department_id)`)
   ISO haftasını kilitler. Kilit append-only bir **olaydır** (`work_week_locks`, `lock` | `unlock`; durum en
   yeni olaydır) ve aynı işlemde yalnız sayılardan oluşan bir **görüntü** dondurur (`work_week_lock_days`,
