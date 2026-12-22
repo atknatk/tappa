@@ -51,6 +51,9 @@
 --   punch_events, site_punches, tenant_plan_history, transaction_reviews, transactions -- the tables
 --   carrying a tappa_forbid_mutation row guard, which is pg-restore-verify.sh's trunc_tables and
 --   redline-check.sh's APPEND_ONLY). The postcondition still reads the guard from pg_trigger.
+--   Overlap: leave_records and leave_steps (00144) carry the guard AND are withheld below (THE M17
+--   PERSONAL TABLES): neither role holds anything on them, which (3) still holds; the test's
+--   append-only check (c) leaves the two to the withholding check (j).
 --
 -- 🔴 WHAT IS SUBTRACTED FROM tappa_app's SHAPE, EACH FOR A NAMED RULE:
 --   * tags: no INSERT, no DELETE, no table-level privilege at all. A tags row is never deleted

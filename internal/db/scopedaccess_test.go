@@ -199,12 +199,16 @@ func TestScopedAccess_TheOperatorFileConvergesAndWithholdsTheRedLines(t *testing
 		t.Errorf("(b) tappa_readonly can DELETE from %d tables", n)
 	}
 
-	// (c)
+	// (c) leave_records and leave_steps carry the guard too (00144, M17-20; employee_personal_details carries none) but
+	// are (j)'s: either role holds nothing on them (no SELECT, no INSERT -- tappa_app's INSERT is not copied), so (c)'s
+	// "SELECT, and INSERT where tappa_app does" would demand the opposite of the withholding. (j) measures the two;
+	// (c) measures every other guarded table. Before 00144 the exclusion names no table.
 	const guarded = `SELECT DISTINCT c.oid, c.relname FROM pg_class c
 	        JOIN pg_trigger g ON g.tgrelid = c.oid AND NOT g.tgisinternal
 	        JOIN pg_proc p ON p.oid = g.tgfoid
 	       WHERE c.relnamespace = 'public'::regnamespace AND p.proname = 'tappa_forbid_mutation'
-	         AND p.pronamespace = 'public'::regnamespace`
+	         AND p.pronamespace = 'public'::regnamespace
+	         AND c.relname NOT IN ('leave_records', 'leave_steps')`
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM (`+guarded+`) s`); n < 12 {
 		t.Fatalf("(c) anti-vacuity: %d tables carry the append-only guard, want at least 12", n)
 	}
