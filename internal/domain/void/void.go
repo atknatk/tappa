@@ -348,9 +348,9 @@ func (s *Service) run(ctx context.Context, actor Actor, req Request, mode runMod
 
 	var rows []Row
 	var refusals []refusalDetail
-	err := tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	err := tenant.HeldWrite(ctx, s.data, worklock.Holder{}, tenantID, tenant.InScope(tenantID, actor.AdminUserID(), func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		return recordsWeeks(ctx, q, tenantID, req.IDs)
-	}, func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
+	}), func(ctx context.Context, tx pgx.Tx, locked []tenant.UnitWeek) error {
 		rows, refusals = make([]Row, len(req.IDs)), nil
 		if err := actor.Mark(ctx, tx); err != nil {
 			return fmt.Errorf("mark the actor: %w", err)

@@ -397,9 +397,9 @@ func (s *Service) Decide(ctx context.Context, d Decision) (Decided, error) {
 		}
 	}
 	// THE UNIT KEYS BEFORE EVERY OTHER (M17-31 choices 6, 9): the anchor's unit-week, and an approval's record's.
-	weeks := func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
+	weeks := tenant.InScope(d.TenantID, d.DecidedBy, func(ctx context.Context, q *store.Queries) ([]tenant.UnitWeek, error) {
 		return claimWeeks(ctx, q, d, anchorID)
-	}
+	})
 	err := s.rec.WithinWeeks(ctx, d.TenantID, employeeID, weeks, first, func(ctx context.Context, tx pgx.Tx, write manual.Write) error {
 		out, refused = Decided{}, nil
 		now := s.clock()
