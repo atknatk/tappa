@@ -8332,7 +8332,11 @@ kartında aynı rakamlarla göstermek.
 5. **Satır kümesi ve rakam** M17-31'de doğan `workhours.Rows`/`UnitOf`'tan ve grid'in okuyucusundan (M17-34): aralığın her haftası için o haftanın Pazartesi kadrosu ∪ dokunanlar, istihdam
    süzgeci aralıkta; hücre birimin **kapsamlı** dakikası (elsewhere dışa aktarıma girmez). Kapı ve punch kümesi M17-34 seçim 4'ün tek
    kuralıdır: birim görünümde (`ActWorkHours`) + kişi `Rows`'ta, punch'lar `UnitOf`'la; raporun kapsam yüklemi okunmaz. Kilitli haftanın günleri görüntüden (FD-3, ADR
-   0053 §2.2'nin tek kuralı; M17-31'in `worklock.Figures`'ı); aralık kilitli bir haftayı kısmen kesse de o günler görüntüden okunur.
+   0053 §2.2'nin tek kuralı; M17-31'in görüntüsü — `worklock.Snapshot`, satırları `SnapshotPerson` ve `SnapshotDay`; yazarı `Freezer`
+   arayüzü, üretim uygulaması tek yolun sonucunu (`ledger.ParityDays`) dondurur); aralık kilitli bir haftayı kısmen kesse de o günler
+   görüntüden okunur. **Adres düzeltmesi (2026-12-22, ölçüldü `origin/m17-31-work`'te):** kart eskiden `worklock.Figures`'ı anıyordu;
+   31'de o ad yok, görüntüyü okuyan bir fonksiyon da henüz yok (M17-31 kartı onu `worklock.Figures` diye planlar). Okuyucu 31'de doğunca
+   bu madde onun adını anar; bu kart görüntüyü ikinci bir okuyucuyla okumaz.
    Görüntüde olmayan ama geç satırı olan kişi dosyada **ayrı bir bölümde**, tablonun altında *"After the lock"* başlığıyla canlı rakamla
    yer alır ve *Total* satırına girmez; tablonun kendisi kilit anının rakamıdır. Kilitli hafta varsa tablonun altında, tablodan bir boş satırla ayrılmış not
    satırları: *"Week of 2 Nov is locked; 3 records arrived after the lock."* (FD-4). Kilitli olmayan haftada yalnız bekleyen punch'lar
