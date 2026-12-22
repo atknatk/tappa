@@ -5,6 +5,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/db"
 
 	"github.com/atknatk/tappa/internal/domain/workweek"
 )
@@ -65,4 +68,26 @@ func TestRejectedLeaveDB_TheLineAndItsReason(t *testing.T) {
 			}
 		})
 	}
+
+	// Kabul 7: "ve kayıt hâlâ onun görünümünde". Branch A's manager is re-scoped to venue B alone (the owner's writers):
+	// the record they wrote at A leaves their view, and its reason with it; B's record is in view, its reason is not
+	// theirs.
+	t.Run("the writer re-scoped away from the record", func(t *testing.T) {
+		if err := w.ownerTx(true, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := db.DeleteAdminScopeRows(ctx, tx, w.tenant, w.owner, w.branchA); err != nil {
+				return err
+			}
+			_, err := db.InsertAdminScopeRow(ctx, tx, w.tenant, w.owner, w.branchA, w.venueB)
+			return err
+		}); err != nil {
+			t.Fatalf("PREMISE: re-scope branch A's manager to B: %v", err)
+		}
+		got, err := w.svc.RejectedLeave(ctx, w.as(w.branchA), w.employee, span)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].ID != atB || got[0].ReasonShown || got[0].Reason != "" {
+			t.Errorf("after the re-scope: %+v; want B's line alone, its reason withheld (byA gone with its reason)", got)
+		}
+	})
 }

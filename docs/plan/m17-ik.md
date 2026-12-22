@@ -8279,6 +8279,11 @@ vardiyaları, gün başlangıcını ve iptali tek diyalogda; manuel kayıt diyal
   cevabı karşılaştırır. **Hafta kilidi:** 32'nin `void`'unda kilit adımı yok; M17-31'in `void.go`'su onu öz-kayıt
   kontrolünden sonra, aynı döngüye ekler — 31 ile birleşince adım `Voidable`'a kendiliğinden girer (ikinci kopya yok); birleşme
   `run`'ın imzasında (`single bool` → `mode runMode`) çakışır, çözümü 31'in kilit adımını `mode`'lu `run`'a taşımaktır.
+  **UI notu (üçüncü göz, 2026-12-22):** kapsam dışı bir ziyaretçinin satırları `Voidable`'dan `ErrUnknownRecord` alır — arayüz bunu
+  hata değil *"iptal düğmesi yok"* okur ve soruyu (kişi, hafta) grubu başına sorar (bir grubun 404'ü öteki grupların düğmesini
+  düşürmez). **31 birleşince:** `TestVoidDB_TheQuestionIsTheWritesAnswer`'a kilitli hafta şekli eklenir (Kabul 10) — soru
+  `ClassWeekLocked` der, iptal `ErrWeekLocked` ile reddeder; aynı birleşmede uçtan uca bir vaka: kilitli haftada `Mark` 00161'in izin
+  tetikleyicisiyle reddedilir, planlı etiketin *Remove*'u geçer (güvenlik LOW).
 - **Kilit** `QuickLeave(ctx, actor, employeeID, day, locked bool)`: kilit bayrağı **çağıranındır** (grid satırından; bu paket
   kilit okumaz). `Locked` her yeni işaretlemeyi `ReasonWeekLocked` ile kapatır (etkin kod hariç; işaretlenemeyen gün değişmez);
   `ConfirmOpen()` planlı kayıtta ve kilitsiz haftada; `RemoveOpen()` kilitsiz haftada ya da planlı kayıtta.
