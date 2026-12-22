@@ -28,9 +28,11 @@ type WorkHoursView struct {
 	// Unbucketed is the week's line about records no business day took ("" none).
 	Unbucketed string
 	Lock       WorkHoursLock
-	Days       [7]ShiftsDayHead
-	Rows       []WorkHoursRow
-	Footer     WorkHoursFooter
+	// Mode is the page's Week / Custom switch (M17-36 choice 7).
+	Mode   WorkHoursMode
+	Days   [7]ShiftsDayHead
+	Rows   []WorkHoursRow
+	Footer WorkHoursFooter
 	// DayModal: the cells open the day modal (M17-35) -- the page loads its script and draws the dialog.
 	DayModal bool
 }
@@ -140,4 +142,17 @@ type WorkHoursLockView struct {
 type WorkHoursOpenItem struct {
 	Label string
 	Count string
+}
+
+// WorkHoursMode is the Week / Custom switch and the export's two forms (M17-36 choice 7). In Custom the page draws no
+// grid, no week navigation and no lock: a free range is exported, never drawn.
+type WorkHoursMode struct {
+	Custom bool
+	// WeekHref and CustomHref are the switch's two links for the unit.
+	WeekHref, CustomHref string
+	// ExportHref is Week's export of the drawn week.
+	ExportHref string
+	// Action, Unit, From and To are Custom's form: the export's route, the unit, and the dates shown (this week by
+	// default).
+	Action, Unit, From, To string
 }

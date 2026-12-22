@@ -167,6 +167,17 @@ func (a *AdminAuth) workDayVenues(ctx context.Context, ask workDayAsk) ([]shifts
 	return out, nil
 }
 
+// workDayAddHref is the modal's "+ Add manual": M17-30's dialog where it can be written and a venue is offered, in
+// the unit and elsewhere modes; none in the person mode -- the card has no Add transaction (M17-36 choice 12). The
+// card's gate reads no unit list, so the person mode offers no venue either; the mode is said here as well, so the
+// rule does not rest on that read alone.
+func workDayAddHref(ask workDayAsk, writable bool, venues []shifts.GridUnit) string {
+	if !writable || len(venues) == 0 || ask.q.Mode == workhours.DayPerson {
+		return ""
+	}
+	return workDayManualURL(ask)
+}
+
 // workDayManualURL is the dialog's address for the modal's query.
 func workDayManualURL(ask workDayAsk) string {
 	return strings.Replace(workDayURL(ask.unit.ID(), ask.q.EmployeeID, ask.q.Day, workDayModeWord(ask.q.Mode), ask.zebra),
@@ -378,6 +389,13 @@ func (a *AdminAuth) workDayManualDialog(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	if ask.q.Mode == workhours.DayPerson {
+		// The card's day adds nothing (M17-36 choice 12): the mode refuses before any read, so the answer does not
+		// depend on what the person's unit list holds, and every person-mode dialog read is the card's one 404.
+		a.log.Info("panel manual dialog refused", "class", "person", "status", http.StatusNotFound)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
+		return
+	}
 	d, ok := a.workDayRead(w, r, ask)
 	if !ok {
 		return
@@ -391,7 +409,7 @@ func (a *AdminAuth) workDayManualDialog(w http.ResponseWriter, r *http.Request) 
 	}
 	if len(venues) == 0 {
 		// No active venue of the scope takes this writer's manual record: the dialog does not exist for them.
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	}
 	a.workDayManualAnswer(w, r, http.StatusOK, a.workDayManualView(r.Context(), id, ask, d, venues, nil))
@@ -424,6 +442,13 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if ask.q.Mode == workhours.DayPerson {
+		// The card's day adds nothing (M17-36 choice 12): the mode refuses before any read, so the answer does not
+		// depend on what the person's unit list holds, and every person-mode post -- readable or not, Save or Accept -- is the card's one 404.
+		a.log.Info("panel manual dialog refused", "class", "person", "status", http.StatusNotFound)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
+		return
+	}
 	d, ok := a.workDayRead(w, r, ask)
 	if !ok {
 		return
@@ -448,7 +473,7 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 		// A venue outside the scope's venues is a venue this door does not know: the modal's one 404, the same bytes as
 		// a venue the domain refuses below.
 		a.log.Info("panel manual dialog refused", "class", "venue", "status", http.StatusNotFound)
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	}
 	if !readable {
@@ -485,7 +510,7 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 	case errors.Is(err, manual.ErrVenue), errors.Is(err, manual.ErrUnknownEmployee):
 		a.log.Info("panel manual dialog refused", "class", "venue", "status", http.StatusNotFound)
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	default:
 		status, class, sentence := manualDialogRefusal(err)
@@ -648,7 +673,7 @@ func (a *AdminAuth) workDayDecide(w http.ResponseWriter, r *http.Request) {
 	}
 	if !slices.Contains(workDayPending(d), txn) {
 		// A record the modal does not list as pending is a record this door does not know: the modal's 404.
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	}
 	outcome, ok := review.Parse(r.PostForm.Get("outcome"))

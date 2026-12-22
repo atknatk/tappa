@@ -131,6 +131,8 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 		mode = workhours.DayUnit
 	case "elsewhere":
 		mode = workhours.DayElsewhere
+	case "person":
+		return a.workDayPersonGate(w, r, values, day, cardView)
 	default:
 		a.renderProblem(w, r, http.StatusBadRequest, problemWorkHoursWeek)
 		return workDayAsk{}, false
@@ -163,6 +165,58 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 	}, true
 }
 
+// workDayPersonGate is the person mode's gate (M17-36 choice 9): no unit -- the card route's own, the card read in
+// the card's view: a person out of the view and one who does not exist are its one 404 (problemCardUnknown), answered
+// before the day, the leave or the void is asked anything. The modal exists only where the card draws its Work hours.
+func (a *AdminAuth) workDayPersonGate(w http.ResponseWriter, r *http.Request, values url.Values, day workweek.Date, view permission.View) (workDayAsk, bool) {
+	id := httpx.AdminOf(r)
+	if a.card == nil || !a.personWorkHoursOn(id.TenantID()) {
+		http.NotFound(w, r)
+		return workDayAsk{}, false
+	}
+	employee, err := uuid.Parse(strings.TrimSpace(values.Get("employee")))
+	if err != nil || employee == uuid.Nil {
+		a.renderProblem(w, r, http.StatusNotFound, problemCardUnknown)
+		return workDayAsk{}, false
+	}
+	c, err := a.card.Card(r.Context(), id.TenantID(), employee, view)
+	switch {
+	case err == nil:
+	case errors.Is(err, tenant.ErrUnknownEmployee):
+		a.renderProblem(w, r, http.StatusNotFound, problemCardUnknown)
+		return workDayAsk{}, false
+	default:
+		a.log.Error("panel: could not read the person card for its work day", "err", err)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		return workDayAsk{}, false
+	}
+	return workDayAsk{
+		q: workhours.DayQuery{
+			GridQuery:  workhours.GridQuery{TenantID: id.TenantID(), Week: workweek.WeekOf(day), View: view, CardView: view},
+			EmployeeID: c.ID, Day: day, Mode: workhours.DayPerson,
+		},
+		actor: reviewActor(id.Admin),
+	}, true
+}
+
+// workDayUnknown is the modal's one 404 after its gate: the card's in the person mode (its door is the card's), the
+// unit's otherwise.
+func workDayUnknown(ask workDayAsk) pages.ProblemView {
+	if ask.q.Mode == workhours.DayPerson {
+		return problemCardUnknown
+	}
+	return problemWorkHoursUnit
+}
+
+// workDayPersonURL is the card's View: the person mode's address (no unit).
+func workDayPersonURL(employee uuid.UUID, day workweek.Date) string {
+	q := url.Values{}
+	q.Set("employee", employee.String())
+	q.Set("day", day.String())
+	q.Set("mode", "person")
+	return workDayHref + "?" + q.Encode()
+}
+
 // workDayRead is the reader under the gate: a person outside the unit's week row set -- or a reader refusing a unit
 // the gate allowed -- is the page's one 404. It writes the refusal itself and reports false.
 func (a *AdminAuth) workDayRead(w http.ResponseWriter, r *http.Request, ask workDayAsk) (workhours.Day, bool) {
@@ -177,7 +231,7 @@ func (a *AdminAuth) workDayRead(w http.ResponseWriter, r *http.Request, ask work
 		return d, true
 	case a.workHours.unknownPerson != nil && errors.Is(err, a.workHours.unknownPerson),
 		a.workHours.invalid != nil && errors.Is(err, a.workHours.invalid):
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 	default:
 		a.log.Error("panel: could not read the work day", "err", err)
 		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
@@ -269,8 +323,11 @@ func workDayOpener(unit uuid.UUID, week workweek.Week) func(employee uuid.UUID, 
 }
 
 func workDayModeWord(m workhours.DayMode) string {
-	if m == workhours.DayElsewhere {
+	switch m {
+	case workhours.DayElsewhere:
 		return "elsewhere"
+	case workhours.DayPerson:
+		return "person"
 	}
 	return "unit"
 }
@@ -291,9 +348,22 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	if ask.zebra {
 		v.Fields.Zebra = "1"
 	}
-	if q.Mode == workhours.DayElsewhere {
+	person := q.Mode == workhours.DayPerson
+	// everyVenue: the person mode lists every venue's punches only in a view of the whole business; a branch's lists
+	// its own venues' and names the others in sentences, so its head and its review panel say so (no claim of a
+	// whole the branch does not see).
+	everyVenue := person && q.View.All()
+	switch {
+	case everyVenue:
+		// No unit: the card's day, every venue (choice 9).
+		v.Href, v.Fields.Unit = workDayPersonURL(q.EmployeeID, q.Day), ""
+		v.Sub = dayHead(q.Day) + " · every venue"
+	case person:
+		v.Href, v.Fields.Unit = workDayPersonURL(q.EmployeeID, q.Day), ""
+		v.Sub = dayHead(q.Day) + " · your venues"
+	case q.Mode == workhours.DayElsewhere:
 		v.Sub = dayHead(q.Day) + " · elsewhere"
-	} else {
+	default:
 		v.Sub = dayHead(q.Day) + " · " + ask.unit.Name()
 	}
 	headOffice := permission.HeadOffice(ask.actor)
@@ -313,9 +383,14 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	if a.businessDays != nil && mayChangeBusinessDay(id, tenant.CutoffPerson) {
 		v.Start.Editor, v.Start.OnlyAction, v.Start.OnwardAction = true, workDayStartOnlyHref, workDayStartOnwardHref
 	}
-	if q.Mode == workhours.DayUnit {
+	switch q.Mode {
+	case workhours.DayUnit, workhours.DayPerson:
+		// The person mode's warnings are the engine's on the records it lists (the reader's), the card's mark.
 		v.Review = workDayReview(d, zone)
-	} else {
+		if v.Review != nil {
+			v.Review.EveryVenue, v.Review.YourVenues = everyVenue, person && !everyVenue
+		}
+	default:
 		v.Band, v.BandNote = workDayBand(d)
 	}
 	for _, h := range d.Hidden {
@@ -365,9 +440,7 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	for _, s := range d.Shifts {
 		v.Shifts = append(v.Shifts, clockOf(time.Duration(s.Start)*time.Minute)+" → "+clockOf(time.Duration(s.End%1440)*time.Minute)+" · "+s.Unit)
 	}
-	if writable && len(venues) > 0 {
-		v.AddHref = workDayManualURL(ask)
-	}
+	v.AddHref = workDayAddHref(ask, writable, venues)
 	a.workDayLeave(ctx, id, q, d, &v)
 	return v
 }
@@ -383,8 +456,13 @@ func (a *AdminAuth) workDayLeave(ctx context.Context, id httpx.AdminIdentity, q 
 	}
 	actor := id.Admin.Actor()
 	typedElsewhere := map[leaverules.Code]bool{}
-	el, err := a.workHours.leave.EditorLeave(ctx, actor, leave.EditorQuery{EmployeeID: q.EmployeeID, Day: q.Day,
-		Unit: shifts.Unit{LocationID: q.Unit.LocationID, DepartmentID: q.Unit.DepartmentID}, Side: leaverules.Actual})
+	var el leave.EditorLeave
+	var err error
+	if q.Mode != workhours.DayPerson {
+		// The other units' labels are a unit's question; the person mode has no unit and draws the record itself.
+		el, err = a.workHours.leave.EditorLeave(ctx, actor, leave.EditorQuery{EmployeeID: q.EmployeeID, Day: q.Day,
+			Unit: shifts.Unit{LocationID: q.Unit.LocationID, DepartmentID: q.Unit.DepartmentID}, Side: leaverules.Actual})
+	}
 	if err != nil {
 		// The error is the domain's (no reason, no note): safe to log.
 		a.log.Warn("panel: could not read the work day's labels at other units", "err", err)
@@ -654,7 +732,7 @@ func (a *AdminAuth) workDayVoid(w http.ResponseWriter, r *http.Request) {
 		// A record the modal does not list is a record this door does not know: the door's one 404, before the
 		// reason is looked at and before the void is asked (the disclosure order). An id that is not one is the
 		// boundary's 400 below.
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	}
 	req, err := void.Parse(r.PostForm["id"], r.PostForm.Get("reason"))
@@ -783,7 +861,8 @@ func (a *AdminAuth) workDayStart(w http.ResponseWriter, r *http.Request,
 	case errors.Is(err, tenant.ErrDayCutoff):
 		status, word = http.StatusBadRequest, "bad-time"
 	case errors.Is(err, tenant.ErrUnknownEmployee):
-		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
+		// The person mode's door is the card's: its one 404 (a person gone between the gate and the write).
+		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	default:
 		// The week lock's refusals (a locked unit-week in the change's reach -- "from this day onwards" can meet a

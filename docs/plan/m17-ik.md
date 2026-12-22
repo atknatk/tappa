@@ -8460,7 +8460,12 @@ kartında aynı rakamlarla göstermek.
 5. **Satır kümesi ve rakam** M17-31'de doğan `workhours.Rows`/`UnitOf`'tan ve grid'in okuyucusundan (M17-34): aralığın her haftası için o haftanın Pazartesi kadrosu ∪ dokunanlar, istihdam
    süzgeci aralıkta; hücre birimin **kapsamlı** dakikası (elsewhere dışa aktarıma girmez). Kapı ve punch kümesi M17-34 seçim 4'ün tek
    kuralıdır: birim görünümde (`ActWorkHours`) + kişi `Rows`'ta, punch'lar `UnitOf`'la; raporun kapsam yüklemi okunmaz. Kilitli haftanın günleri görüntüden (FD-3, ADR
-   0053 §2.2'nin tek kuralı; M17-31'in `worklock.Figures`'ı); aralık kilitli bir haftayı kısmen kesse de o günler görüntüden okunur.
+   0053 §2.2'nin tek kuralı; M17-31'in görüntüsü — `worklock.Snapshot`, satırları `SnapshotPerson` ve `SnapshotDay`; yazarı `Freezer`
+   arayüzü, üretim uygulaması tek yolun sonucunu (`ledger.ParityDays`) dondurur); aralık kilitli bir haftayı kısmen kesse de o günler
+   görüntüden okunur. **Adres düzeltmesi (2026-12-22, üçüncü göz):** kart eskiden `worklock.Figures`'ı anıyordu; o ad yoktur ve
+   okuyucu 31'den gelmez. Görüntünün okuyucusu M17-34'ün `grid` paketindeki `lockOf` + `ListWeekLockDays`'tir
+   (`internal/domain/workhours/grid/lock.go:36`, dışa açık değil); bu kart onu dışa açar (ör. `grid.(*Service).Snapshot`) ya da
+   `worklock`'a taşır, ikincisini yazmaz.
    Görüntüde olmayan ama geç satırı olan kişi dosyada **ayrı bir bölümde**, tablonun altında *"After the lock"* başlığıyla canlı rakamla
    yer alır ve *Total* satırına girmez; tablonun kendisi kilit anının rakamıdır. Kilitli hafta varsa tablonun altında, tablodan bir boş satırla ayrılmış not
    satırları: *"Week of 2 Nov is locked; 3 records arrived after the lock."* (FD-4). Kilitli olmayan haftada yalnız bekleyen punch'lar
@@ -8487,6 +8492,10 @@ kartında aynı rakamlarla göstermek.
    görünümüyle kapılar (birim yok); görünüm dışı kişi ve var olmayan kişi aynı 404; kişinin bütün alanlarındaki punch'lar listelenir,
    şube okuyucusu için kapsam dışı lokasyonun punch'ları liste yerine cümleyle (Q99 (b)); yazma denetimleri her satırda o satırın kendi
    kapsam ve kilit kuralıyla.
+   Listelenen bekleyen bir kayda `person` kipinde onay/ret **bilinçli olarak** açıktır: karar satırın kendisine aittir, kapsamı o
+   satırın kendi kuralıyla denetlenir (adlandırılmış not: kilit bugün modalın okuduğu ev biriminin haftasından gelir, satır başına
+   kilitten katıdır). Kipin kapattığı yalnız ekleme yoludur (seçim 12): diyaloğun GET'i ve her POST'u (Save ya da önerinin Accept'i,
+   okunur ya da okunmaz) hiçbir okumadan önce kartın 404'ünü alır (`TestWorkDayPerson_TheWritesAnswerTheCardsOne404`).
 10. **İlerleme** kaynakta sabit 480 dk = %100'dür; Tappa'da kişinin `standard_hours_per_day`'i (M17-05) payda olur, sıfır ya da yoksa
     ilerleme çizilmez (sabit 8 sa kontratsız kişiyi yanlış gösterirdi — adlandırılmış sapma). Görsel %100'de kesilir.
 11. **Kart tablosunun görünümü.** Kart rotası yalnız görünümdeki kişiye açılır (`internal/handler/employeecard.go:51`,
@@ -8562,6 +8571,8 @@ okuyucusu; yoksa bu kart ekler), `db/queries/leave.sql` (`ListPersonAnnualHistor
 
 **Kapsam dışı.** Filtresiz bütün personel dışa aktarımı (FD-16); ücret sütunları; kart tablosundan manuel kayıt (*Add transaction*, M17-30);
 CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunlarının dosyaya girmesi (M17-39 ekler).
+
+**İlerleme.** M17-36 birim yarısı `b5db38ab`: Kabul 3–8, 15. Açık: Kabul 2'nin elle açılışı (bu makinede LibreOffice/Excel yok, ölçüldü) ve kart tablosu ile kişi XLSX/PDF'i (Kabul 9–14). Kişi yarısı (`feat(employees): show a person's work days on the card`): kart tablosu, kişi XLSX'i ve PDF'i, *View* sütunu ve yıllık geçmişin red gerekçesi olmadan (Kabul 9–12'nin geri kalanı). Üçüncü commit (M17-35 `b37cd283` birleştikten sonra): gün modalının `person` kipi (`grid/personday.go`, `workDayPersonGate` — kart rotasının görünümü, birim yok, görünüm dışı ve var olmayan kişi kartın tek 404'ü; bütün mekânların punch'ları; şubeye kapsam dışı mekân cümleyle; her kaydın kutusu void'in kendi cevabı), kartın *View* sütunu ve yıllık geçmişte Q95 (a) gerekçesi (`RejectedLeave`, `cardRejectedReasons`) — Kabul 9 ve 14. Adlandırılmış seçimler: *View* kart sayfasında betiksiz bağlantıdır (modalın betiksiz sayfası, aynı adres ve kapı); `person` kipinde ekleme bağlantısı ve öneri yok (kartta *Add transaction* yok, seçim 12), öteki birimlerin etiketleri (`EditorLeave`) okunmaz — kipin birimi yok, günün kaydı `QuickLeave`'den; *View* yalnız `person` kipinin bir kaydını listelediği günde (`PersonDay.Viewable`; gizli çiftin uçları sayılmaz). Mercek turu (`fd82132c`): şubede bir ucu kapsam dışı mekânda olan çift — kartın kuralı — bütün olarak gizlenir, dakikası o mekânın cümlesine gider (güvenlik MEDIUM: punch punch gizlemek *Worked*'ten çıkarımla gizli ucun saatini veriyordu); kipin kapıdan sonraki 404'leri de kartın 404'üdür. Adlandırılmış seçimler: şube okuyucusunun kilitli günü kilidin birim dakikası + canlı elsewhere'dir (grid'in kuralı; şube eş mekân punch'ı okumaz, görüntünün elsewhere'i eş mekânın dakikasını taşır); kapsam dışı mekânın çiftleri günde tek satıra katlanır — *"Times not shown · {dakika}"*, saat yok, açık çift bilgisi yok, kaç çift olduğu yok; şubenin *"to review"* / *"pending"* sayıları yalnız görünümdeki kayıtlardan (güvenlik LOW, `61924f59`; Q99 (b): ad ve dakika); işletme dilimi olmayan kart ve kişi dosyası 500 (gün modalının kuralı, UTC'ye düşmez); kilitli haftada canlı punch'ı kalmamış görüntü günü listelenir; kart aralığı da en çok 62 gündür; kartın inceleme işareti motorun uyarılarıdır (Q70'in izin biti okunmaz — izin etiketleri M17-35'in okuyucusundan geçer).
 
 ## M17-37 — Faz D kapanışı ve parity yayını
 

@@ -1019,6 +1019,7 @@ func run() error {
 	// section through leave's quick reader and its bins through the void's own gate (Voidable).
 	panelOptions = append(panelOptions, handler.WorkHours(handler.WorkHoursDeps{
 		Grid: workHoursGrid, Units: shiftPlan, Lock: weekLocks, On: records.UsesParity, Invalid: grid.ErrInvalid,
+		Export: workHoursGrid, Person: workHoursGrid, TooMany: grid.ErrTooMany,
 		Day: workHoursGrid, Leave: leaveWrites, Voidable: punchVoids, UnknownPerson: grid.ErrUnknownPerson,
 		Manual: entries, Reviews: reviewer,
 	}))

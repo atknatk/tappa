@@ -30,6 +30,8 @@ type LeaveCardRecord struct {
 	Origin    string
 	// Punched is the Q92 (a) mark, "" for none.
 	Punched string
+	// Reason is a rejected record's reason, for the reader Q95 (a) names ("" otherwise -- the row says "Rejected" alone).
+	Reason string
 }
 
 // LeaveCardAllowance is head office's allowance history and its form.
@@ -107,6 +109,9 @@ templ LeaveCard(v LeaveCardView) {
 									<span class="text-ink/70">{ r.Origin }</span>
 									if r.Punched != "" {
 										<span class="leave-chip leave-chip--punched" data-leave-punched>{ r.Punched }</span>
+									}
+									if r.Reason != "" {
+										<span class="text-sm text-ink" data-leave-reason>{ r.Reason }</span>
 									}
 								</li>
 							}

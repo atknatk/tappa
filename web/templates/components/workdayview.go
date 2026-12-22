@@ -105,6 +105,11 @@ type WorkDayStart struct {
 type WorkDayReview struct {
 	Count string
 	Items []string
+	// EveryVenue: the list holds every venue's punches of the day (the person mode in a view of the whole business).
+	EveryVenue bool
+	// YourVenues: the person mode in a branch's view -- the list holds the view's venues' punches, the others are
+	// sentences.
+	YourVenues bool
 }
 
 // WorkDayRow is one display row: a check-in and a check-out side by side, or a punch without a direction alone.

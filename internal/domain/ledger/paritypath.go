@@ -177,8 +177,8 @@ func readCutoffs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, evs 
 // figures; the tap path reads the same rows (dayread). A person of the business always resolves (the business tier
 // is NOT NULL, the floor 05:00); a read error fails the read -- never a guessed day.
 //
-// NAMED COST: one statement per person (dayread.Read is a person's read). The claim's anchor still reads its own
-// cutoff source (internal/domain/claim claim.go, dayread.Claim) -- the next hand-off onto this function.
+// NAMED COST: one statement per person (dayread.Read is a person's read). The claim's parity day reads this function
+// too (internal/domain/claim readParity, M17-37 gate 8); only the claim's gate and its chain path keep dayread.Claim.
 func ParityCutoffs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, ids []uuid.UUID, rng workweek.Range) (map[uuid.UUID]workweek.CutoffOf, error) {
 	out := make(map[uuid.UUID]workweek.CutoffOf, len(ids))
 	for _, id := range ids {
