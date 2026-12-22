@@ -7658,6 +7658,15 @@ yazarları, `internal/handler/` (uçlar, `scope.go`: kilit/açma ve fragman `sco
 `scripts/redline-check.sh`, `scripts/pg-restore-verify.sh`, `internal/db/privcatalog_test.go`, `internal/db/appendonly_truncate_test.go`;
 tablolar `work_week_locks`, `work_week_lock_days`, `work_week_lock_people` (yeni), kemer taşıyanlar yukarıda.
 
+**Adlandırılmış seçimler (2026-12-22, üçüncü göz turu; koordinatör kararı).**
+
+- **İstihdam penceresi dışında ham satırı olan kişi ziyaretçidir** (`home=false`): satır kümesinin birleşimi harfiyen okunur — pencere
+  yalnız ev kadrosunu daraltır, haftada U'ya düşen ham satırı olan herkes satırdır. Kayıt asla kaybolmaz (§4.6); pencere dışı bir
+  satır gridde görünür ve müdürün kararına kalır. `TestWorkHoursRowsDB_TheRowSetIsTheCardsDefinition` (vaka 3) bunu sabitler.
+- **`Move`'un kapsamı yalnız rota kapısıdır (merkez); domain'de ikinci kontrol yok.** `Staff.Move` şube kapsamını kendisi sormaz; rota
+  `scopeHeadOffice` sınıfındadır (`internal/handler/scope.go`). Domain kontrolü derinlemesine savunma olurdu — M17-37'nin yayın kapısı
+  listesinde açık LOW olarak kayıtlıdır.
+
 **Kabul kriterleri.**
 
 - Üç tablo §6'nın beşlisi, append-only deseni ve üç liste ile (`TestAppendOnlyTablesAreNamedByBothScripts`,

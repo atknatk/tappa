@@ -5,7 +5,10 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/web/templates/pages"
 )
 
 // weeklock.go -- the week lock's three refusals in our own words (M17-31 choices 6, 9, 11; ADR 0053 §2.4), one place for
@@ -36,4 +39,30 @@ func weekLockAnswer(err error) (int, string, string, bool) {
 		return http.StatusServiceUnavailable, "unit_busy", weekSentenceBusy, true
 	}
 	return 0, "", "", false
+}
+
+// The locked week's next step, by who can take it (M17-30 choice 6's two sentences).
+const (
+	weekHintHeadOffice = "Unlock it in Work Hours first."
+	weekHintBranch     = "Ask head office to unlock it."
+)
+
+// weekLockProblem is the week lock's refusal as a full page, for a writer whose press is a form post rather than a
+// fragment (the business-day settings, M17-31 B2's gap): weekLockAnswer's status and sentence, and the next step for
+// this session's role. ok is false when err is none of the lock's refusals.
+func weekLockProblem(admin adminauth.Resolved, err error) (int, pages.ProblemView, string, bool) {
+	status, class, sentence, ok := weekLockAnswer(err)
+	if !ok {
+		return 0, pages.ProblemView{}, "", false
+	}
+	// The message IS the lock's sentence (weekLockedSentence for a locked week: it names the unit-week -- SDH-10), so
+	// every writer the lock stops says the same words; the page adds only the next step.
+	v := pages.ProblemView{Title: "Not saved", Message: sentence, Hint: "Nothing was changed."}
+	if class == "week_locked" {
+		v.Hint = "Nothing was changed. " + weekHintBranch
+		if permission.HeadOffice(reviewActor(admin)) {
+			v.Hint = "Nothing was changed. " + weekHintHeadOffice
+		}
+	}
+	return status, v, class, true
 }

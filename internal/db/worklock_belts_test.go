@@ -393,7 +393,8 @@ func beltQuick(t *testing.T, took time.Duration, what string) {
 // TestWeekLockBelt_TheBusyArmRefusesAtOnce is arm (d): while a locker's connection holds the venue unit's key
 // EXCLUSIVE, a write that took no Hold is refused at once with state=busy -- a raw manual record as the owner and as
 // tappa_app (tappa_hr_unit_week_open's try-lock), a raw history row as the owner and the real writers that hold no
-// unit key: manual.Recorder.Within (the claim approval's path, no Hold) and DayCutoffs.SetPersonFrom with and without
+// unit key: manual.Recorder.Within (no Hold; it has no product caller -- a claim's approval goes through WithinWeeks, which
+// declares its weeks -- so it stands for any writer that reaches the belt undeclared) and DayCutoffs.SetPersonFrom with and without
 // Go's check (the business-day writers take no key; their belt's try-lock is tappa_hr_weeks_open_from's). Each answers
 // in under a second and writes nothing. CONTROL: the same records pass before the locker and after it lets go.
 func TestWeekLockBelt_TheBusyArmRefusesAtOnce(t *testing.T) {
