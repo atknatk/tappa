@@ -314,7 +314,7 @@ func workHoursCellOf(c workhours.Cell, p workhours.Row, day workweek.Date, home 
 	case c.Punched && c.Raw > 0 && c.Pending == c.Raw:
 		out.Worked = shiftplan.FormatScreen(0)
 	case c.Leave != "" && home && !p.Limited:
-		out.Leave, out.LeaveText, out.LeavePending = string(c.Leave), shiftLabelWords[c.Leave], c.LeavePending
+		out.Leave, out.LeaveText, out.LeavePending = c.Leave, shiftLabelWords[shifts.LabelKind(c.Leave)], c.LeavePending
 		if out.LeaveText == "" {
 			out.Leave = ""
 		}

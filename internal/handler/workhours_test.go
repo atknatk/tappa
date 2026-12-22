@@ -145,8 +145,8 @@ func whWeek() workhours.Grid {
 	a := workhours.Row{EmployeeID: whPersonA, Name: "Maria Borg", Code: "E-034", Position: "Cook", CardInView: true}
 	a.Cells = whCells()
 	a.Cells[0].Minutes, a.Cells[0].Raw, a.Cells[0].Punched, a.Cells[0].Review = 480, 2, true, 2
-	a.Cells[1].Leave = shifts.LabelAnnual
-	a.Cells[2].Leave, a.Cells[2].LeavePending = shifts.LabelSick, true
+	a.Cells[1].Leave = string(shifts.LabelAnnual)
+	a.Cells[2].Leave, a.Cells[2].LeavePending = string(shifts.LabelSick), true
 	a.Cells[3].Raw, a.Cells[3].Pending, a.Cells[3].Punched = 2, 2, true
 	a.Cells[4].Minutes, a.Cells[4].Raw, a.Cells[4].Punched = 240, 3, true
 	// Day 5 is empty: "—".
@@ -156,7 +156,7 @@ func whWeek() workhours.Grid {
 	a.ElsewhereTotal = 90
 	v := workhours.Row{EmployeeID: whGuest, Name: "Joe Camilleri", Code: "E-334", Visitor: true, HomeUnit: "Sliema", Limited: true}
 	v.Cells = whCells()
-	v.Cells[0].Leave = shifts.LabelDayOff
+	v.Cells[0].Leave = string(shifts.LabelDayOff)
 	v.Cells[2].Minutes, v.Cells[2].Raw, v.Cells[2].Punched = 300, 2, true
 	v.Total = 300
 	g := workhours.Grid{Rows: []workhours.Row{v, a}, Total: 1080}
