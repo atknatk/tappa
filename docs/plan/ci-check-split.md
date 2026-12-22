@@ -100,3 +100,13 @@ maliyet **duvar süresidir**: her ajan ve entegrasyon adımı bir yeşil koşuyu
    paylaşılan dal koşuları) ile karşılaştırılır. Medyan kazanç < 3 dk ise kart kapanmaz, geri alınır.
 5. Bilerek kırmızı yapılmış bir `make audit` (dalda, tek koşuluk deneme) `ci`'yi kırmızı yapar ve `check` yeşilken de raporlanır.
 6. Rehber metinleri güncel: `ci.yml` başlığı, `android` işinin yorumu, `redline-check.sh`'nin sıra yorumu.
+
+### Ölçüm kaydı (2026-12-22)
+
+- **Madde 4 (süre):** dalın ilk yeşil koşusu `8aa17453`, koşu **50968977163**: duvar süresi **20 dk**; iş süreleri `check` 20 dk,
+  `gates` 8 dk, `android` 2 dk. Taban (P2+P3 entegre edildikten sonraki paylaşılan dal koşuları) medyanı **27,6 dk**. Madde 4'ün üç
+  yeşil koşu medyanı için iki koşu daha gerekir; bu kayıt yalnız birini ölçer.
+- **Madde 5 (bilerek kırmızı denetim):** tek koşuluk deneme dalı `ci-split-redtrial`, `f25c3a52` (`internal/zzredtrial/doc.go`'da
+  R1'i tetikleyen bir sözcük; `8aa17453`'ün üstünde), koşu **50979018024**: `gates` = **failure**, `check` = **success**, `android` =
+  **success**, koşunun sonucu **failure** — `deploy.yml`'in `workflow_run` kapısı başarılı `ci` ister, yani deploy başlayamaz. Kırmızı
+  denetim `check` yeşilken de `ci`'yi kırmızı yapıyor; madde 5 sağlandı. Deneme dalı silindi; kodu `ci-split-work`'e girmedi.
