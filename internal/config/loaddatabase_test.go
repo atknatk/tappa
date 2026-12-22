@@ -35,6 +35,7 @@ func TestLoadDatabase_ReadsOnlyTheEnvironmentAndTheDSN(t *testing.T) {
 			t.Setenv("DATABASE_MIGRATE_URL", tc.migrate)
 			c, err := config.LoadDatabase()
 			if tc.refusal == "" {
+				untaggedOnly(t)
 				if err != nil {
 					t.Fatalf("LoadDatabase: %v", err)
 				}
