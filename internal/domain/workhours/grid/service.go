@@ -193,7 +193,7 @@ func (s *Service) grid(ctx context.Context, tx pgx.Tx, gq workhours.GridQuery) (
 		if p.Home && !row.Limited {
 			for i := range 7 {
 				if l, ok := labels[p.EmployeeID][row.Cells[i].Date]; ok {
-					row.Cells[i].Leave, row.Cells[i].LeavePending = l.Kind, l.Pending
+					row.Cells[i].Leave, row.Cells[i].LeavePending = string(l.Kind), l.Pending
 				}
 			}
 		}

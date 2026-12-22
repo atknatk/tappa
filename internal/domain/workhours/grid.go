@@ -31,7 +31,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
@@ -58,8 +57,11 @@ type Cell struct {
 	Raw, Pending int
 	// Review is the day's review warnings (the engine's two kinds) plus Q70's flag: the ring's "{n} to review".
 	Review int
-	// Leave is the person's leave label of the day in view ("" none) -- drawn when Minutes is 0; LeavePending its ⏳.
-	Leave        shifts.LabelKind
+	// Leave is the person's leave label of the day in view, as the label's code ("" none) -- drawn when Minutes is 0;
+	// LeavePending its ⏳. A code, not shifts.LabelKind: this package sits under worklock, and shifts' own tests reach
+	// worklock (a locked week's plan writes), so an import of shifts here is a cycle in shifts' test build. The grid's
+	// reader (the grid subpackage) converts.
+	Leave        string
 	LeavePending bool
 	// Punched reports that the day holds a punch in the unit (Raw > 0): a day of only pending punches draws "0h 0m".
 	Punched bool
