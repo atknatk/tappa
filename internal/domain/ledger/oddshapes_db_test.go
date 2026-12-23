@@ -20,6 +20,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // TestRLS_OddShapes_TenantIsolation: B (C in hWorld) has a record of every evidence shape at its
@@ -125,6 +126,10 @@ func TestRLS_OddShapes_TenantIsolation(t *testing.T) {
 	}
 }
 
+// anomaliesClearOfMonday is how far from KM's next Monday 00:00 S's half of TestAnomalies_ThePlaqueJumpNamesItsCounters
+// starts (fixtures.StayClearOf): two writes and one read, far below the bound.
+const anomaliesClearOfMonday = 2 * time.Minute
+
 // jumpTap writes one tap of KM's on uid at KM's venue: a verified read (ok, in) with the given
 // counter and tap:ctrGap, or -- sun false -- a replay refused (reject, no direction).
 func (w *hWorld) jumpTap(uid string, at time.Time, ctr, gap int, sun bool) {
@@ -149,7 +154,7 @@ func (w *hWorld) jumpTap(uid string, at time.Time, ctr, gap int, sun bool) {
 //	R  ctr 10 on Thu 12 08:00, ctr 20 gap 5 at 09:00 -> #14 -> #20, the earlier time NOT the
 //	   08:00 read's (its counter is 10, not 14)
 //
-// and on last week's Wednesday noon (that day asked), a KF employee's tap on KM's plaque S revealing a gap of 90 (the projection,
+// and now (this week asked, clear of KM's next Monday), a KF employee's tap on KM's plaque S revealing a gap of 90 (the projection,
 // K-1i) beside KM's own gap of 2 there -> the row's largest gap is the peer's, so its counters
 // are "elsewhere". MUTANTS (measured 2026-10-20): `q.sun_valid` dropped -> P's earlier time is the
 // replay's; the JumpFrom check dropped -> R carries the 08:00 time; the gap check dropped -> S
@@ -206,21 +211,28 @@ func TestAnomalies_ThePlaqueJumpNamesItsCounters(t *testing.T) {
 		}
 	}
 
-	// S's two reads are on last week's Wednesday noon (Malta, KM's zone) and that day is asked: "a minute ago" read
-	// through the default week lost them to the week before on Mondays just after 00:00.
+	// S CANNOT BE PINNED TO A PAST DAY the way P, Q and R are: the peer's gap reaches KM through the projection, which
+	// ListSitePlaqueGaps windows by site_punches.created_at -- the server's insertion time, written by holding_feed on an
+	// append-only table, so a test cannot date it back (pinned to last week's Wednesday, the peer's 90 fell in this week
+	// and the asked week showed KM's own 2: "#697 -> #700"). So S's two reads are written now and now's week is asked,
+	// after staying clear of KM's next Monday 00:00: "a minute ago" through the default week lost them to the week
+	// before on Mondays just after 00:00, and a read straddling the edge would ask a week the projection's row is not in.
 	malta, err := time.LoadLocation("Europe/Malta")
 	if err != nil {
 		t.Fatal(err)
 	}
-	wed := workweek.WeekOf(workweek.DateIn(time.Now(), malta)).Monday().AddDays(-5)
-	noon := hLocal(t, wed.String(), "12:00:00")
+	if waited := fixtures.StayClearOf(fixtures.Monday, anomaliesClearOfMonday, malta); waited > 0 {
+		t.Logf("waited %v to clear KM's Monday 00:00", waited)
+	}
+	now := time.Now()
+	asked := workweek.DateIn(now, malta)
 	s := w.tag(w.km, w.venue[w.km])
-	w.jumpTap(s, noon, 700, 2, true)
+	w.jumpTap(s, now, 700, 2, true)
 	w.exec(`INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, queued, policy_context,
 	                                  site_tenant_id, site_location_id, site_tag_uid)
 	        VALUES ($1, $2, $6, 'ok', 'nfc', 'in', true, 791, false, '{"tap:ctrGap": 90}', $3, $4, $5)`,
-		w.kf, w.staff[w.kf][0], w.km, w.venue[w.km], s, noon.Add(time.Minute))
-	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: wed})
+		w.kf, w.staff[w.kf][0], w.km, w.venue[w.km], s, now)
+	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: asked})
 	if err != nil {
 		t.Fatal(err)
 	}
