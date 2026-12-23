@@ -1035,7 +1035,8 @@ func TestOpReadTenantDetail_ReturnsTheNamedTenantsSuspension(t *testing.T) {
 	// fixtures' ROW EXCLUSIVE already held, it was ONE queued wait bounded by lock_timeout, and while it
 	// queued every reader of tenants in every other package queued behind it. lockForDowns takes it the
 	// suite's way instead: NOWAIT rounds, then bounded waits in turn, up to 90 s, while this transaction
-	// holds none of the tables and has no snapshot yet. Everything below runs on tx, so nothing waits on it.
+	// holds none of the tables and has no snapshot yet. Every table read and write below is on tx
+	// (opCommittedXact's own connection reads no table), so nothing waits on it.
 	lockForDowns(t, ctx, tx, []string{"tenants"})
 	a := opNewActive(t, ctx, tx)
 	hash, session := opNewSession(t, ctx, tx, a.id, true)
