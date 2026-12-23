@@ -149,7 +149,7 @@ func (w *hWorld) jumpTap(uid string, at time.Time, ctr, gap int, sun bool) {
 //	R  ctr 10 on Thu 12 08:00, ctr 20 gap 5 at 09:00 -> #14 -> #20, the earlier time NOT the
 //	   08:00 read's (its counter is 10, not 14)
 //
-// and this week, a KF employee's tap on KM's plaque S revealing a gap of 90 (the projection,
+// and on last week's Wednesday noon (that day asked), a KF employee's tap on KM's plaque S revealing a gap of 90 (the projection,
 // K-1i) beside KM's own gap of 2 there -> the row's largest gap is the peer's, so its counters
 // are "elsewhere". MUTANTS (measured 2026-10-20): `q.sun_valid` dropped -> P's earlier time is the
 // replay's; the JumpFrom check dropped -> R carries the 08:00 time; the gap check dropped -> S

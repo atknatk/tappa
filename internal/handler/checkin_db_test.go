@@ -2029,8 +2029,8 @@ func (h *tapHarness) verdictBreakdown(t *testing.T, employeeID uuid.UUID) map[st
 
 // ageInThisWeek is age, or less, so that a record aged by it from now is still in this week of the business's zone:
 // Hours reads the default week from its local Monday 00:00, so a check-in before that midnight leaves the check-out
-// a seam (StartedEarlier) and nothing awaiting -- red on Mondays just after 00:00. Inside the week's first two
-// minutes it waits them out, so the record is still more than 60 s (the person debounce) older than the tap.
+// a seam (StartedEarlier) and nothing awaiting -- red on Mondays just after 00:00. Inside the week's first 70 s it
+// waits them out, so the record is still more than 60 s (the person debounce) older than the tap.
 func (h *tapHarness) ageInThisWeek(t *testing.T, age time.Duration) time.Duration {
 	t.Helper()
 	var name string
@@ -2049,11 +2049,11 @@ func (h *tapHarness) ageInThisWeek(t *testing.T, age time.Duration) time.Duratio
 	if since >= age+time.Minute {
 		return age
 	}
-	if since < 2*time.Minute {
-		time.Sleep(2*time.Minute - since)
-		since = 2 * time.Minute
+	if since < 70*time.Second {
+		time.Sleep(70*time.Second - since)
+		since = 70 * time.Second
 	}
-	return since - 30*time.Second
+	return since - 5*time.Second
 }
 
 // TestCheckinDB_AFlaggedTapWithASilentScreenIsStillFlaggedQueuedAndNotCounted is the data half of
