@@ -22,16 +22,19 @@ import "runtime/debug"
 // gave the fastest sample of all (305 ms) -- one arm's own max/min there is 3.9x. A burst that slows
 // two of an arm's three samples moves its median; at 7 it must slow four of seven.
 //
-// WHY THE SAMPLE AND NOT THE STATISTIC OR THE GATE. The statistic stays the median, so every leak it
-// caught at 3 it catches at 7 (a constant shift moves every sample; one that slows most requests
-// moves the median) -- only the noise needs a majority of a larger sample. The per-arm minimum would
-// have passed the second run (1.67x) but not the first (837/331 = 2.52x), and it misses a leak that
-// slows only some requests. A wider gate gives up a signal (timingSpreadGate's limit).
+// WHY THE SAMPLE AND NOT THE STATISTIC OR THE GATE. The statistic stays the median. A leak that slows
+// every request (a constant shift) or most of them moves the median at 7 as it did at 3; only the noise
+// needs a majority of a larger sample. A MINORITY leak -- one that slows fewer than half of an arm's
+// requests -- is caught LESS often at 7 than at 3, because two of three samples are a majority and two
+// of seven are not; that is the price of this change, stated rather than implied. The per-arm minimum
+// would have passed the second run (1.67x) but not the first (837/331 = 2.52x), and it misses a leak
+// that slows only some requests. A wider gate gives up a signal (timingSpreadGate's limit).
 //
-// THE NOISE ANCHOR IS CARRIED FROM n=3, NOT RE-MEASURED AT 7 (worstObservedNoise): a median of more
-// interleaved samples is not expected to spread wider than one of fewer, so 1.59x stays a ceiling --
-// reasoning, not a measurement. Cost: 35 logins, ~11 s at that floor (arithmetic; the two reds took
-// 10.9 and 12.4 s for 15).
+// THE NOISE CEILING AT 7 IS AN UNMEASURED ASSUMPTION (worstObservedNoise, T331). CI has produced 2.65x
+// and 2.66x of noise alone at n=3 -- above the 1.59x anchor; at 7 no ratio has been collected yet. That
+// a median of more interleaved samples spreads no wider than one of fewer is reasoning, not a
+// measurement. Cost: 35 logins, ~11 s at the ~0.32 s floor (arithmetic) and ~25-29 s under CI's load
+// (the two reds' 10.9 and 12.4 s for 15, scaled to 35).
 //
 // `make test` compiles blowfish without the detector (the Makefile's RACE_OPT_OUT, T190): what holds
 // the spread there was first the sample's LENGTH (timingFixtureCostLong, with the measurement -- more
@@ -92,8 +95,11 @@ func timingFixtureCost() int {
 // The !race build keeps a 1.50x gate and does catch the 1.91x case.
 const timingSpreadGate = 2.5
 
-// worstObservedNoise is the highest median spread NOISE ALONE has produced in THIS
-// build. Under -race with 14 packages running concurrently: 1.59x, seen by an
-// independent audit on a loaded machine (10 local full-suite runs peaked at 1.07x).
+// worstObservedNoise is the noise anchor of THIS build: 1.59x, the median spread an
+// independent review measured under -race with 14 packages running concurrently on a
+// loaded machine, before T324 (10 local full-suite runs peaked at 1.07x). It is NOT the
+// worst noise ever seen: CI has since produced 2.65x and 2.66x of noise alone at n=3
+// (timingSamples). Whether 1.59x holds as the ceiling at n=7 is an unmeasured assumption
+// until T331 collects CI's logged ratios at 7 and this row is updated from them.
 // TestTimingThresholds_AreBetweenTheNoiseAndTheSignal keeps the gate above it.
 const worstObservedNoise = 1.59

@@ -749,9 +749,10 @@ var legalTimingConfigs = []struct {
 		build: "-race (what `make test` runs)", samples: 7, gate: 2.5, noise: 1.59,
 		why: "7, not the plain build's 20, to keep the race build's package time; not 3, " +
 			"because at 3 a burst that slowed two of an arm's samples took the median spread " +
-			"to 2.65x and 2.66x in CI (T324, timingSamples); the noise anchor is the worst " +
-			"median spread ever seen from noise alone at n=3 (an audit's loaded machine — 10 " +
-			"local full-suite runs peaked at 1.07x), carried to 7 as a ceiling, not re-measured",
+			"to 2.65x and 2.66x in CI, noise alone (T324, timingSamples); the noise anchor " +
+			"1.59x is the pre-T324 review measurement at n=3 (an audit's loaded machine — 10 " +
+			"local full-suite runs peaked at 1.07x), and that it holds at 7 is an unmeasured " +
+			"assumption until T331 collects CI's ratios at 7 and updates this row",
 	},
 	{
 		build: "plain (`go test ./internal/adminauth`)", samples: 20, gate: 1.5, noise: 1.10,
