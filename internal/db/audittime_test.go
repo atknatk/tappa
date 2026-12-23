@@ -95,6 +95,10 @@ func TestAuditLog00054_TheDeliveryIndexIsPartialAndGoesBack(t *testing.T) {
 		}
 	}
 	up, down := opMigrationSections(t, op00054File)
+	// The Down's DROP INDEX takes ACCESS EXCLUSIVE on audit_log under a one-second lock_timeout; behind
+	// a parallel package's trail write it gave up with 55P03 (CI, 2026-12-22). The lock is taken first,
+	// in turn with the other Downs, and the Up below runs under it.
+	lockForDowns(t, ctx, tx, []string{"audit_log"})
 	opRunSection(t, ctx, tx, down, "00054 Down")
 	if err := tx.QueryRow(ctx, def).Scan(&got); err != nil || got != "" {
 		t.Fatalf("after the Down the index is %q (%v)", got, err)
