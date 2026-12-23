@@ -2,10 +2,14 @@ package claim
 
 import (
 	"errors"
+	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/internal/domain/void"
 )
 
 // TestDecideDB_AVoidedAnchorTakesOnlyReject (M17-29 choice 5): the record a claim answers was voided -- its void
@@ -104,6 +108,61 @@ func TestDecideDB_AnApprovalTakesItsAnchorsDecisionKey(t *testing.T) {
 	if m, d := w.manualRows(), w.decisions(); m != 1 || d != 2 {
 		t.Errorf("%d records and %d decisions, want the approval's one record and two decisions", m, d)
 	}
+}
+
+// TestDecideDB_AnApprovalAndAVoidOfItsAnchorAreSerial ("onay ile iptal aynı çapada yarışınca biri yazılır", M17-31's
+// D tests; M17-29 choice 4): N rounds of a claim's approval and a void of its anchor, started together. The void is
+// always written -- an approved claim's anchor stays voidable on ActPunchVoid alone (choice 12, as
+// TestVoidDB_AVoidAndADecisionOfOneRecordAreSerial measures for a flag) --, and the approval is either written whole
+// (its manual record and its decision) or refused as ErrAnchorVoided with nothing written: it is never judged against
+// a voided anchor, so the write skew cannot happen. CI runs it under -race.
+func TestDecideDB_AnApprovalAndAVoidOfItsAnchorAreSerial(t *testing.T) {
+	w := newWorld(t)
+	voids, err := void.New(w.data, w.trail, func(id uuid.UUID) bool { return id == w.tenant }, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rounds = 6
+	written, refused := 0, 0
+	for d := 0; d < rounds; d++ {
+		in := w.tapAt("in", w.at(d, 9, 0), w.home)
+		c := w.mustSubmit(in, KindOut, w.at(d, 17, 0))
+		manualBefore, decisionsBefore := w.manualRows(), w.decisions()
+		var wg sync.WaitGroup
+		var voidErr, decideErr error
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, voidErr = voids.Void(w.ctx, wlActor{w.tenant, w.admin}, in, "race")
+		}()
+		go func() {
+			defer wg.Done()
+			_, decideErr = w.decide(c.ID, Approved, nil, false)
+		}()
+		wg.Wait()
+		if voidErr != nil {
+			t.Errorf("round %d: the void: %v, want it written (an approved claim's anchor is voidable too)", d, voidErr)
+		}
+		if n := w.count(`SELECT count(*) FROM transaction_voids WHERE tenant_id = $1 AND transaction_id = $2`, w.tenant, in); n != 1 {
+			t.Errorf("round %d: %d voids of the anchor, want 1", d, n)
+		}
+		manual, decisions := w.manualRows()-manualBefore, w.decisions()-decisionsBefore
+		switch {
+		case decideErr == nil:
+			written++
+			if manual != 1 || decisions != 1 {
+				t.Errorf("round %d: the written approval left %d records and %d decisions, want 1 and 1", d, manual, decisions)
+			}
+		case errors.Is(decideErr, ErrAnchorVoided):
+			refused++
+			if manual != 0 || decisions != 0 {
+				t.Errorf("round %d: the refused approval wrote %d records and %d decisions", d, manual, decisions)
+			}
+		default:
+			t.Errorf("round %d: the approval: %v, want it written or ErrAnchorVoided", d, decideErr)
+		}
+	}
+	t.Logf("%d rounds: %d approvals committed before the void, %d refused after it", rounds, written, refused)
 }
 
 // voidAnchor voids a record straight as the owner (TestDecideDB_AVoidedAnchorTakesOnlyReject's way).
