@@ -6065,7 +6065,7 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
      M17-38'de yeniden okunur.
      > **Kapanış (2026-12-23, M17-38 seçim 12).** Etiketin metni değişmedi; *"Faz E aynı sürümde gelmeyebilir"* gerekçesi kapandı.
      > Tatil kredisi işletmenin parity anahtarı açıkken fazla mesaiye girer. O hâlde tatil bölümü de genel ayarların cümlesini taşır
-     > (`hrHolidays`, `HRSettingsView.HolidaysCount`). Anahtarı kapalı işletmede tatil hiçbir sayıyı beslemez ve cümle çizilmez.
+     > (`hrHolidays`, `HRSettingsView.HolidaysFeedFigures`). Anahtarı kapalı işletmede tatil hiçbir sayıyı beslemez ve cümle çizilmez.
 6. **Kaydetme materialiser'dır.** İlk kayıt altı tip satırını ve ayar satırını ön ayardan yazar, sonra değişikliği uygular; ikisi aynı
    işlemde (M17-20 seçim 9).
 7. **İz.** `audit_log` eylemleri: `hr.holiday_added`, `hr.holiday_changed`, `hr.holiday_removed`, `hr.holidays_seeded` (yıl ve sayı),
@@ -9554,6 +9554,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   değiştirmez).
 - **Bekleyen:** seçim 6 (kilitli hafta; T7, T10; 00164'ün `planned_minutes`'ı ADR 0053'ün notuna bağlı); sınırlı ziyaretçi hücresi (T14);
   şube görünümünde Fixed ve Overtime'ın okuması (T6, T9).
+  - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
+    reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
 
 ## M17-40 — Overtime sayfası
 
@@ -9784,6 +9786,9 @@ Work Hours bağlantısı; T18'e göre uyarı.
 - Seçim 5'in kilitsiz haftası, kredi satırı hariç; seçim 7'nin kilitsiz ayı, footer ve özet kutucuğu hariç.
 - **Bekleyen:** seçim 5'in kredi satırı (T17), kilitli hafta hücresi (T7, T10) ve Faz E öncesi kilidin cümlesiyle Month Net'i (T8);
   seçim 7'nin footer ve özet kutucuğu (T20); seçim 8'in pencere notu (T6, T5); şube görünümünün rakamları (T6, T9, T14).
+  - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
+    reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
+  - T9 notu: (b) seçilirse şube kapsamı boş olan yönetici okuyucudan önce durdurulur; `ErrInvalid` değil boş sayfa alır.
 
 ## M17-41 — Faz E kapanışı
 
