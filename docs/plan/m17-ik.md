@@ -9313,6 +9313,15 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **Bekleyen:** seçim 9'un bitmiş hafta kuralı ve Kabul 4 (T5); seçim 6'nın eş mekân ve görünüm kuralı (T6); seçim 10'un migration'ı ve freezer değişikliği (T7, T10, ADR 0053'ün notu);
   seçim 11'in kilitli hafta okuması (T7); Faz E öncesi kilit (T8); kredinin görünümü (T9).
 
+**Kodun kart seçimleri (M17-38, 2026-12-23; `internal/domain/overtime`).**
+- **Ayın nedeni:** `MonthResult.Eligible` kişinin istihdamlı haftalarından en az biri uygunsa doğrudur. Değilse `Reason` en geç
+  istihdamlı haftanın nedenidir. Uygun ayın nedeni boştur, uygunsuz haftaları kendi nedenini taşır; hiçbir haftasında istihdamlı
+  olmayan kişinin ayı `Eligible` yanlış ve nedensizdir.
+- **Uygunsuz hafta** `Worked` ve `CreditDays`'i korur; `Credit`, `Owed`, `Overtime`, `Deficit` ve `Balance` 0'dır.
+- **Neden sırası:** önce ödeme tipi (`no_pay_type`, `hourly`, `daily`), sonra istihdam tipi (`not_full_time`), sonra kontrat
+  (`no_fixed_hours`). Birden çok koşulu tutmayan kişi ilk tutmayanın nedenini alır.
+- **Kapalı kümenin dışındaki ödeme tipi** `no_pay_type` sayılır ve hiçbir zaman yükümlülük doğurmaz.
+
 ## M17-39 — Work Hours'un Fixed / Overtime / Planned / Difference sütunları, sütun menüsü ve XLSX
 
 - **Bağımlılık:** M17-38 (okuyucu, `overtime` paketi, görüntünün `credit_days`'i), M17-34 (Work Hours grid'i), M17-36 (XLSX), M17-16
