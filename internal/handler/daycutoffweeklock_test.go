@@ -21,6 +21,7 @@ import (
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/permission"
 )
 
@@ -163,5 +164,44 @@ func TestWeekLockProblem_TheMessageIsTheSentenceAndTheHintTheRoles(t *testing.T)
 	}
 	if _, _, _, ok := weekLockProblem(branch, fmt.Errorf("boom"), ""); ok {
 		t.Error("an unnamed failure is answered as the lock's")
+	}
+}
+
+// TestLockedUnitName_NamesOnlyAUnitInTheSessionsView (third eye on M17-31's named sentence): the unit is named from the
+// session's OWN unit list (shiftsScope's view), so a branch manager scoped to Valletta, refused on Sliema's locked week
+// -- a unit the business has, outside their scope --, reads no name, while head office reads "Sliema" and the branch
+// manager reads their own "Valletta". The list was asked with the branch's view, not all (a ViewAll() mutation would
+// name Sliema to the branch manager and is red here).
+func TestLockedUnitName_NamesOnlyAUnitInTheSessionsView(t *testing.T) {
+	units := newGrid()
+	a := &AdminAuth{log: slog.New(slog.DiscardHandler)}
+	a.workHours.units = units
+	as := func(role string, scope permission.Scope) httpx.AdminIdentity {
+		return httpx.AdminIdentity{State: httpx.AdminLive, Admin: adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant,
+			AdminUserID: panelTestAdmin, Role: role, FullName: "KF Admin", Scope: scope}}
+	}
+	lockedAt := func(loc uuid.UUID) error {
+		return fmt.Errorf("x: %w", tenant.Locked(tenant.UnitWeek{Unit: tenant.Unit{LocationID: loc}, Week: workweek.WeekOf(wdWednesday)}))
+	}
+	for _, tc := range []struct {
+		name string
+		id   httpx.AdminIdentity
+		loc  uuid.UUID
+		want string
+	}{
+		{"head office, Sliema", as("owner", ownerScope()), gridOther, "Sliema"},
+		{"a branch manager of Valletta, Sliema (out of scope)", as("manager", branchScope(gridVenue)), gridOther, ""},
+		{"a branch manager of Valletta, Valletta", as("manager", branchScope(gridVenue)), gridVenue, "Valletta"},
+	} {
+		if got := a.lockedUnitName(t.Context(), tc.id, lockedAt(tc.loc)); got != tc.want {
+			t.Errorf("%s: named %q, want %q", tc.name, got, tc.want)
+		}
+		if s := weekLockedSentence(lockedAt(tc.loc), a.lockedUnitName(t.Context(), tc.id, lockedAt(tc.loc))); tc.want == "" && strings.Contains(s, "Sliema") {
+			t.Errorf("%s: the sentence %q names the out-of-scope unit", tc.name, s)
+		}
+	}
+	// Each case asks the list twice: the branch manager's first ask is the third.
+	if v := units.unitView[2]; v.Shows(gridOther) || !v.Shows(gridVenue) {
+		t.Errorf("the branch manager's list was asked with %+v, want Valletta's view alone", v)
 	}
 }
