@@ -51,11 +51,32 @@ func (w *gridWorld) overtimeService(svc *grid.Service) *grid.Service {
 	return svc
 }
 
-// query is the world's month for people, the world's week the only one over, partner punches counted, the credit
-// read in every venue.
+// over is an instant at which the world's week is over under the provisional rule (b) and the week after it is not:
+// the Monday after, at 12:00 local -- past the default 05:00 cutoff, which no test here moves.
+func (w *gridWorld) over() time.Time {
+	return workweek.StartOfDay(w.week.Sunday().AddDays(1), w.zone).Add(12 * time.Hour)
+}
+
+// during is an instant inside the world's week (its Monday, 12:00 local): the week is not over.
+func (w *gridWorld) during() time.Time {
+	return workweek.StartOfDay(w.week.Monday(), w.zone).Add(12 * time.Hour)
+}
+
+// fromTheWeek hires people on the world's Monday, so the month's weeks before it are NotEmployed and score nothing:
+// at a real instant every earlier week of the month is over too, and these tests read the world's week alone.
+func (w *gridWorld) fromTheWeek(people ...uuid.UUID) {
+	w.t.Helper()
+	for _, p := range people {
+		w.markedExec(w.head, `UPDATE employees SET hire_date = $3::date WHERE tenant_id = $1 AND id = $2`, w.tenant, p,
+			w.week.Monday().String())
+	}
+}
+
+// query is the world's month for people at w.over() under the provisional rule (b) -- the world's week over, the
+// weeks after it not --, partner punches counted, the credit read in every venue.
 func (w *gridWorld) query(people ...uuid.UUID) grid.OvertimeQuery {
 	return grid.OvertimeQuery{TenantID: w.tenant, Month: w.week.OwningMonth(), People: people,
-		Finished: func(x workweek.Week) bool { return x == w.week }, Partners: grid.PartnersCounted, CreditView: permission.ViewAll()}
+		WeekOver: workweek.WeekOverSundayBusinessDay, Now: w.over(), Partners: grid.PartnersCounted, CreditView: permission.ViewAll()}
 }
 
 // score runs q and returns each person's answer by id.
@@ -102,6 +123,7 @@ func TestOvertimeDB_ScoresTheWeekFromTheSinglePath(t *testing.T) {
 	w.staff(credited, "monthly")
 	w.staff(punched, "monthly")
 	w.staff(idle, "monthly")
+	w.fromTheWeek(long, hourly, credited, punched, idle)
 	w.workDays(long, 0, 1, 2, 3, 4)
 	w.workDays(hourly, 0, 1, 2, 3, 4)
 	w.workDays(credited, 0, 1, 2, 3)
@@ -134,7 +156,7 @@ func TestOvertimeDB_ScoresTheWeekFromTheSinglePath(t *testing.T) {
 		}
 		for _, r := range p.Month.Weeks {
 			if r.Week != w.week && r.State == overtime.Settled {
-				t.Errorf("%v: week %v is settled; the query finished only %v", id, r.Week, w.week)
+				t.Errorf("%v: week %v is settled; only %v is employed and over", id, r.Week, w.week)
 			}
 		}
 	}
@@ -151,6 +173,7 @@ func TestOvertimeDB_ThePartnerRuleIsTheCallers(t *testing.T) {
 	away, home := w.person(w.a), w.person(w.a)
 	w.staff(away, "monthly")
 	w.staff(home, "monthly")
+	w.fromTheWeek(away, home)
 	w.workDays(away, 0, 1, 2, 3)
 	w.tap(away, w.a, 4, 9, "in")
 	w.partnerPunch(away, peerTenant, peerVenue, plaque, 4, 18)
@@ -251,6 +274,7 @@ func TestOvertimeDB_TheCreditViewIsTheCallers(t *testing.T) {
 	svc = w.overtimeService(svc)
 	p := w.person(w.a)
 	w.staff(p, "monthly")
+	w.fromTheWeek(p)
 	w.workDays(p, 0, 1, 2, 3)
 	w.sickDay(p, 4)
 
@@ -285,6 +309,7 @@ func TestOvertimeDB_ReadsOneBusiness(t *testing.T) {
 	svcA, svcB = a.overtimeService(svcA), b.overtimeService(svcB)
 	p := b.person(b.a)
 	b.staff(p, "monthly")
+	b.fromTheWeek(p)
 	b.workDays(p, 0, 1, 3, 4)
 	b.sickDay(p, 2)
 
@@ -298,7 +323,7 @@ func TestOvertimeDB_ReadsOneBusiness(t *testing.T) {
 
 // TestOvertimeDB_TheSwitchAndTheUnsetAnswers (choice 2; T5, T6, T9): a business whose parity switch is off, or a
 // reader never handed its sources, gets ErrNotAvailable and no figure; a query that leaves an open answer unset --
-// Finished nil, PartnersUnset, an empty CreditView -- gets ErrInvalid, never a silent pick.
+// WeekOverUnset or out of range, a zero Now, PartnersUnset, an empty CreditView -- gets ErrInvalid, never a silent pick.
 func TestOvertimeDB_TheSwitchAndTheUnsetAnswers(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
 	q := w.query(w.person(w.a))
@@ -318,8 +343,12 @@ func TestOvertimeDB_TheSwitchAndTheUnsetAnswers(t *testing.T) {
 		t.Fatalf("CONTROL: the full query: %v", err)
 	}
 	for name, mutate := range map[string]func(*grid.OvertimeQuery){
-		"no business":         func(q *grid.OvertimeQuery) { q.TenantID = uuid.Nil },
-		"Finished nil":        func(q *grid.OvertimeQuery) { q.Finished = nil },
+		"no business":   func(q *grid.OvertimeQuery) { q.TenantID = uuid.Nil },
+		"WeekOverUnset": func(q *grid.OvertimeQuery) { q.WeekOver = workweek.WeekOverUnset },
+		"a WeekOver out of range": func(q *grid.OvertimeQuery) {
+			q.WeekOver = workweek.WeekOverSundayBusinessDay + 1
+		},
+		"a zero Now":          func(q *grid.OvertimeQuery) { q.Now = time.Time{} },
 		"PartnersUnset":       func(q *grid.OvertimeQuery) { q.Partners = grid.PartnersUnset },
 		"a rule out of range": func(q *grid.OvertimeQuery) { q.Partners = grid.PartnersDropped + 1 },
 		"an empty CreditView": func(q *grid.OvertimeQuery) { q.CreditView = permission.View{} },

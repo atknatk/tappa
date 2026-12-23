@@ -152,7 +152,7 @@ func TestOvertimePlan_ABranchsMonthOnTheSeed(t *testing.T) {
 	month := workweek.WeekAt(time.Now(), zone).OwningMonth()
 	start := time.Now()
 	got, err := svc.Overtime(ctx, grid.OvertimeQuery{TenantID: seedBusiness, Month: month, People: people,
-		Finished: func(workweek.Week) bool { return true }, Partners: grid.PartnersCounted, CreditView: permission.ViewAll()})
+		WeekOver: workweek.WeekOverSundayBusinessDay, Now: start, Partners: grid.PartnersCounted, CreditView: permission.ViewAll()})
 	took := time.Since(start)
 	if err != nil {
 		t.Logf("plan: the reader: %v", err)

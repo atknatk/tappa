@@ -59,8 +59,9 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 		TenantID: gq.TenantID,
 		Month:    gq.Week.OwningMonth(),
 		People:   ids,
-		// Bekleyen: T5 -- the grid's caller's answer, passed through (GridQuery.Overtime.Finished).
-		Finished: gq.Overtime.Finished,
+		// Bekleyen: T5 -- the grid's caller's rule and instant, passed through (GridQuery.Overtime).
+		WeekOver: gq.Overtime.WeekOver,
+		Now:      gq.Overtime.Now,
 		// Bekleyen: T6 -- only head office's view reaches here, where T6's three answers all count a partner venue's
 		// punches (PartnersCounted).
 		Partners: partnersOf(gq.View),

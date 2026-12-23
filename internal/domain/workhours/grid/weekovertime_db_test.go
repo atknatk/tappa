@@ -25,7 +25,7 @@ import (
 //   - hourly, part-time, no contract: "—" both (GC-03's gate);
 //   - credited: 36 h and an approved sick Friday: Fixed 2000, Overtime +160.
 //
-// The footer sums the drawn values with their sign. Finished moves only the "week not over" hint. A grid that does
+// The footer sums the drawn values with their sign. The ask's instant moves only the "week not over" hint. A grid that does
 // not ask, a branch view (T6, T9) and a locked week (T7, T10) draw neither column.
 func TestGridDB_FixedAndOvertimeFromTheReader(t *testing.T) {
 	w, svc, locks := newGridWorld(t)
@@ -49,7 +49,10 @@ func TestGridDB_FixedAndOvertimeFromTheReader(t *testing.T) {
 
 	unit := tenant.Unit{LocationID: w.a}
 	ask := func(done bool) *workhours.OvertimeAsk {
-		return &workhours.OvertimeAsk{Finished: func(x workweek.Week) bool { return done && x == w.week }}
+		if done {
+			return &workhours.OvertimeAsk{WeekOver: workweek.WeekOverSundayBusinessDay, Now: w.over()}
+		}
+		return &workhours.OvertimeAsk{WeekOver: workweek.WeekOverSundayBusinessDay, Now: w.during()}
 	}
 	q := workhours.GridQuery{TenantID: w.tenant, Unit: unit, Week: w.week, View: permission.ViewAll(), CardView: permission.ViewAll(),
 		Overtime: ask(true)}
@@ -168,7 +171,7 @@ func TestGridDB_TheRowsWeekStatesAndTheReadersRefusals(t *testing.T) {
 	w.sickDay(punched, 4)
 
 	q := workhours.GridQuery{TenantID: w.tenant, Unit: tenant.Unit{LocationID: w.a}, Week: w.week, View: permission.ViewAll(),
-		CardView: permission.ViewAll(), Overtime: &workhours.OvertimeAsk{Finished: func(x workweek.Week) bool { return x == w.week }}}
+		CardView: permission.ViewAll(), Overtime: &workhours.OvertimeAsk{WeekOver: workweek.WeekOverSundayBusinessDay, Now: w.over()}}
 	g, err := svc.Grid(w.ctx, q)
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +234,7 @@ func TestGridDB_TheHolidayCreditFollowsTheSwitch(t *testing.T) {
 	w.exec(`INSERT INTO public_holidays (tenant_id, holiday_date, name, kind, paid, created_by) VALUES ($1, $2::date, 'Test day', 'public', true, $3)`,
 		w.tenant, w.week.Monday().AddDays(2).String(), w.head)
 	q := workhours.GridQuery{TenantID: w.tenant, Unit: tenant.Unit{LocationID: w.a}, Week: w.week, View: permission.ViewAll(),
-		CardView: permission.ViewAll(), Overtime: &workhours.OvertimeAsk{Finished: func(x workweek.Week) bool { return x == w.week }}}
+		CardView: permission.ViewAll(), Overtime: &workhours.OvertimeAsk{WeekOver: workweek.WeekOverSundayBusinessDay, Now: w.over()}}
 	for _, c := range []struct {
 		name          string
 		holidays      bool

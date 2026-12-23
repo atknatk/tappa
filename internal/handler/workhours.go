@@ -103,6 +103,8 @@ type WorkHoursDeps struct {
 	// handler has already allowed the unit, so the reader refusing it is answered as a unit that is not there -- the
 	// same 404 body. nil: no error is read that way.
 	Invalid error
+	// Now is the clock the Fixed Hours and Overtime ask carries (T5's instant); nil is time.Now.
+	Now func() time.Time
 }
 
 // workHoursDeps is the panel's copy, with the nil interfaces normalised.
@@ -121,13 +123,14 @@ type workHoursDeps struct {
 	invalid       error
 	unknownPerson error
 	tooMany       error
+	now           func() time.Time
 }
 
 // WorkHours gives the panel the Work Hours page (M17-34). Without it -- or without its grid, its units or its switch --
 // the tab is not drawn and every route answers 404.
 func WorkHours(d WorkHoursDeps) AdminAuthOption {
 	return func(a *AdminAuth) {
-		w := workHoursDeps{on: d.On, invalid: d.Invalid, unknownPerson: d.UnknownPerson, tooMany: d.TooMany}
+		w := workHoursDeps{on: d.On, invalid: d.Invalid, unknownPerson: d.UnknownPerson, tooMany: d.TooMany, now: d.Now}
 		if !isNil(d.Person) {
 			w.person = d.Person
 		}
@@ -287,7 +290,7 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 	v.Week = weekNavAt(workHoursHref, unit.ID(), week, workweek.WeekOf(today))
 	g, err := a.workHours.grid.Grid(r.Context(), workhours.GridQuery{
 		TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
-		Week: week, View: scope, CardView: cardView, Overtime: workHoursOvertimeAsk(today),
+		Week: week, View: scope, CardView: cardView, Overtime: a.workHoursOvertimeAsk(),
 	})
 	if err != nil && a.workHours.invalid != nil && errors.Is(err, a.workHours.invalid) {
 		a.log.Error("panel: the work hours reader refused a unit the page allowed", "err", err)
@@ -318,10 +321,16 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 // ask, so a refreshed row keeps the page's columns. A branch view asks too and is drawn neither column today: the grid
 // reads none for it (Bekleyen: T6, T9); T16 (a) is then the branch's fixed set, Total, Fixed Hours and Overtime, with
 // no menu.
-func workHoursOvertimeAsk(today workweek.Date) *workhours.OvertimeAsk {
-	// T5 is the shared helper's (overtimeWeekOver). It moves only the "week not over" hint; Fixed is the week's
-	// obligation either way.
-	return &workhours.OvertimeAsk{Finished: overtimeWeekOver(today)}
+func (a *AdminAuth) workHoursOvertimeAsk() *workhours.OvertimeAsk {
+	now := time.Now
+	if a.workHours.now != nil {
+		now = a.workHours.now
+	}
+	// T5 moves only the "week not over" hint; Fixed is the week's obligation either way.
+	return &workhours.OvertimeAsk{
+		WeekOver: workweek.WeekOverSundayBusinessDay, // Bekleyen: T5 — provisional (recommended b).
+		Now:      now(),
+	}
 }
 
 // The Fixed Hours and Overtime headers' hints (M17-39 choice 7). Fixed Hours names the rule its figure follows: the

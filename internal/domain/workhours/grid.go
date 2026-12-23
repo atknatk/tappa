@@ -53,9 +53,11 @@ type GridQuery struct {
 
 // OvertimeAsk is a grid caller's request for the Fixed and Overtime columns: the open answers only the caller holds.
 type OvertimeAsk struct {
-	// Finished is whether a week is over (M17-38 T5; required, nil is the overtime reader's ErrInvalid). It moves only
-	// T13 (a)'s "week not over" hint: Fixed is the week's obligation whether the week is over or not.
-	Finished func(workweek.Week) bool
+	// WeekOver and Now are when a week is over and the instant asked at (M17-38 T5; both required, the overtime
+	// reader's ErrInvalid otherwise). They move only T13 (a)'s "week not over" hint: Fixed is the week's obligation
+	// whether the week is over or not.
+	WeekOver workweek.WeekOverRule
+	Now      time.Time
 }
 
 // Cell is one business day of one row.

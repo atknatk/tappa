@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workweek"
@@ -167,17 +168,22 @@ func TestWorkHours_AGridThatReadNoColumnDrawsNone(t *testing.T) {
 	}
 }
 
-// TestWorkHours_ThePageAsksWithItsWeekAnswer (Bekleyen: T5): the page asks the grid for the columns, and its answer to
-// "is the week over" is the business's today past the week's Sunday -- this week is not, last week is.
+// TestWorkHours_ThePageAsksWithItsWeekAnswer (Bekleyen: T5): the page asks the grid for the columns with the
+// provisional rule (b) -- the person's Sunday business day -- at the request's instant.
 func TestWorkHours_ThePageAsksWithItsWeekAnswer(t *testing.T) {
 	g := &fakeWorkHoursGrid{grid: whWeek()}
+	before := time.Now()
 	whGET(t, whBrowser(t, "owner", ownerScope(), g, nil, true), whURL(gridVenue), http.StatusOK)
-	if g.asked() != 1 || g.queries[0].Overtime == nil || g.queries[0].Overtime.Finished == nil {
+	after := time.Now()
+	if g.asked() != 1 || g.queries[0].Overtime == nil {
 		t.Fatal("the page did not ask for the Fixed Hours and Overtime columns")
 	}
-	this := workweek.WeekOf(gridToday)
-	if f := g.queries[0].Overtime.Finished; f(this) || !f(workweek.WeekOf(this.Monday().AddDays(-1))) {
-		t.Error("the week answer: this week over, or last week not over")
+	ask := g.queries[0].Overtime
+	if ask.WeekOver != workweek.WeekOverSundayBusinessDay {
+		t.Errorf("the week rule is %v; want WeekOverSundayBusinessDay", ask.WeekOver)
+	}
+	if ask.Now.Before(before) || ask.Now.After(after) {
+		t.Errorf("the ask's instant %v is not the request's (%v .. %v)", ask.Now, before, after)
 	}
 }
 
@@ -207,20 +213,8 @@ func TestWorkDay_TheRefreshedRowKeepsTheColumns(t *testing.T) {
 		t.Errorf("the refreshed footer lacks its Overtime:\n%s", foot)
 	}
 	for _, q := range w.day.asked {
-		if q.Overtime == nil || q.Overtime.Finished == nil {
+		if q.Overtime == nil || q.Overtime.WeekOver != workweek.WeekOverSundayBusinessDay || q.Overtime.Now.IsZero() {
 			t.Fatal("the day modal's gate did not ask for the columns as the page does")
 		}
-	}
-}
-
-// TestOvertimeWeekOver_EndsWithSundaysCalendarDay (Bekleyen: T5, the provisional (a)): on the week's Sunday the week is
-// not over; on the Monday after, it is.
-func TestOvertimeWeekOver_EndsWithSundaysCalendarDay(t *testing.T) {
-	w := workweek.WeekOf(gridToday)
-	if overtimeWeekOver(w.Sunday())(w) {
-		t.Error("the week is over on its own Sunday")
-	}
-	if !overtimeWeekOver(w.Sunday().AddDays(1))(w) {
-		t.Error("the week is not over on the Monday after")
 	}
 }

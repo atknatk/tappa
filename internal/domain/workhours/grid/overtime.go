@@ -11,7 +11,8 @@ package grid
 // one over the read window for the no-punches signal; parity.Compute is never called here.
 //
 // FOUR OPEN ANSWERS ARE INPUTS, NOT DEFAULTS -- and an unset one is ErrInvalid, never a silent pick:
-//   - T5 (when is a week over): OvertimeQuery.Finished, the caller's (nil is refused);
+//   - T5 (when is a week over): OvertimeQuery.WeekOver and Now, the caller's rule and instant (WeekOverUnset and a
+//     zero Now are refused), evaluated per person with the cutoffs read here;
 //   - T6 (a partner venue's minutes in a branch's view): OvertimeQuery.Partners, the caller's (PartnersUnset is
 //     refused);
 //   - T7 (a locked week's figures): the WeekSource the wiring hands in -- LiveWeeks today;
@@ -89,9 +90,13 @@ type OvertimeQuery struct {
 	// People is the caller's set: the viewer's view picks it and never touches the minutes (choice 6). A person of
 	// another business, or one not in the business at all, is left out.
 	People []uuid.UUID
-	// Finished is whether a week is over -- the engine never reads a clock. Required (nil is ErrInvalid). Bekleyen:
-	// T5 -- each caller (M17-39's columns, M17-40's page) passes its answer here, at its call site.
-	Finished func(workweek.Week) bool
+	// WeekOver is when a week is over (workweek.WeekOverRule) and Now the instant it is asked at -- the engine never
+	// reads a clock. Both required: WeekOverUnset, an unknown rule or a zero Now is ErrInvalid. The rule is evaluated
+	// per person, in the business's zone, with the person's cutoffs (the ones the single path reads); a cutoff it
+	// needs that does not resolve leaves the week not over (never a guessed settlement). Bekleyen: T5 -- each caller
+	// (M17-39's columns, M17-40's page) names its rule at its call site.
+	WeekOver workweek.WeekOverRule
+	Now      time.Time
 	// Partners is whether a partner venue's punches count in the worked minutes. Required (PartnersUnset is
 	// ErrInvalid). Bekleyen: T6 -- the caller sets it at its call site (PartnerRule names each answer's value).
 	Partners PartnerRule
@@ -113,7 +118,8 @@ type OvertimePerson struct {
 }
 
 // Overtime scores q's people over q's month, in the order of their ids. ErrNotAvailable while the business's switch
-// is off; ErrInvalid without a business, a month, Finished, a Partners rule or a non-empty CreditView; ErrTooMany
+// is off; ErrInvalid without a business, a month, a WeekOver rule and its Now, a Partners rule or a non-empty
+// CreditView; ErrTooMany
 // past the countable read's cap.
 func (s *Service) Overtime(ctx context.Context, q OvertimeQuery) ([]OvertimePerson, error) {
 	ids, err := s.overtimeIDs(q)
@@ -145,7 +151,10 @@ func (s *Service) overtimeTx(ctx context.Context, q *store.Queries, oq OvertimeQ
 // overtimeIDs is the reader's gate: the query's refusals (ErrInvalid), the switch (ErrNotAvailable), and the people
 // sorted by id, once each.
 func (s *Service) overtimeIDs(q OvertimeQuery) ([]uuid.UUID, error) {
-	if q.TenantID == uuid.Nil || !q.Month.First().Valid() || q.Finished == nil || q.CreditView.Empty() {
+	if q.TenantID == uuid.Nil || !q.Month.First().Valid() || q.Now.IsZero() || q.CreditView.Empty() {
+		return nil, ErrInvalid
+	}
+	if q.WeekOver != workweek.WeekOverCalendarSunday && q.WeekOver != workweek.WeekOverSundayBusinessDay {
 		return nil, ErrInvalid
 	}
 	if q.Partners != PartnersCounted && q.Partners != PartnersDropped {
@@ -305,7 +314,8 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, oq OvertimeQue
 		for k, w := range weeks {
 			pr := byWeek[k][p.ID]
 			pay, hasPay := overtime.PayTypeOn(periods[p.ID], w)
-			finished := oq.Finished != nil && oq.Finished(w)
+			over, known := w.OverAt(oq.WeekOver, oq.Now, zone, cutoffs[p.ID])
+			finished := over && known
 			live[p.ID] = append(live[p.ID], overtime.Input{
 				Week: w, Finished: finished, Employment: employment, Contract: contract, Divisor: book.Divisor,
 				Reason:     overtime.Eligibility(pay, hasPay, emp, contract),
