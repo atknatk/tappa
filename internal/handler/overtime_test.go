@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
@@ -85,15 +86,13 @@ type otWorld struct {
 	b       *browser
 	rows    *fakeOvertimeRows
 	figures *fakeOvertimeFigures
-	// todays are the days WeekOver was built from.
-	todays []workweek.Date
 }
 
 type otOptions struct {
-	role   string
-	scope  permission.Scope
-	on     bool
-	noWeek bool
+	role     string
+	scope    permission.Scope
+	on       bool
+	noReader bool
 	// branch is the branch manager's selected branch (uuid.Nil: none chosen).
 	branch uuid.UUID
 	// tenant is the signed-in business (uuid.Nil: panelTestTenant).
@@ -103,21 +102,20 @@ type otOptions struct {
 func newOvertimeWorld(t *testing.T, o otOptions, rows *fakeOvertimeRows, figures *fakeOvertimeFigures) *otWorld {
 	t.Helper()
 	w := &otWorld{rows: rows, figures: figures}
-	var weekOver func(workweek.Date) func(workweek.Week) bool
-	if !o.noWeek {
-		weekOver = func(today workweek.Date) func(workweek.Week) bool {
-			w.todays = append(w.todays, today)
-			return func(wk workweek.Week) bool { return wk.Sunday().Before(today) }
-		}
+	var reader panelOvertimeFigures = figures
+	if o.noReader {
+		reader = nil
 	}
-	w.b = newOvertimePanel(t, o, rows, figures, weekOver)
+	w.b = newOvertimePanel(t, o, rows, reader, func() time.Time { return otNow })
 	return w
 }
 
-// newOvertimePanel is a signed-in panel of o's business with the Overtime page wired to rows, figures and weekOver
-// (nil: unwired), the business's day newGrid()'s.
-func newOvertimePanel(t *testing.T, o otOptions, rows panelOvertimeRows, figures panelOvertimeFigures,
-	weekOver func(workweek.Date) func(workweek.Week) bool) *browser {
+// otNow is the fake panel's clock: the instant the page hands the reader as T5's.
+var otNow = time.Date(2026, time.June, 17, 10, 30, 0, 0, time.UTC)
+
+// newOvertimePanel is a signed-in panel of o's business with the Overtime page wired to rows, figures (nil: no reader)
+// and the clock now, the business's day newGrid()'s.
+func newOvertimePanel(t *testing.T, o otOptions, rows panelOvertimeRows, figures panelOvertimeFigures, now func() time.Time) *browser {
 	t.Helper()
 	tenantID := o.tenant
 	if tenantID == uuid.Nil {
@@ -127,7 +125,7 @@ func newOvertimePanel(t *testing.T, o otOptions, rows panelOvertimeRows, figures
 		return adminauth.Resolved{SessionID: panelTestSession, TenantID: tenantID, AdminUserID: panelTestAdmin,
 			Role: o.role, FullName: "KF Admin", Scope: o.scope}, nil
 	}}
-	deps := OvertimeDeps{Rows: rows, Figures: figures, Today: newGrid(), TooMany: grid.ErrTooMany, WeekOver: weekOver,
+	deps := OvertimeDeps{Rows: rows, Figures: figures, Today: newGrid(), TooMany: grid.ErrTooMany, Now: now,
 		On: func(id uuid.UUID) bool { return o.on && id == tenantID }}
 	prefs := &fakePrefs{}
 	if o.branch != uuid.Nil {
@@ -224,7 +222,7 @@ func otFigures() *fakeOvertimeFigures {
 const otJune = "/admin/overtime?month=2026-06"
 
 // TestOvertime_TheSwitchOffIsTheRoutersOwn404AndNoTab (Kabul 7): a business the parity switch is off for -- or a panel
-// whose T5 rule is not wired (TODO(M17-39)) -- answers the route with the bytes an unrouted path answers, and its chrome
+// with no overtime reader wired -- answers the route with the bytes an unrouted path answers, and its chrome
 // draws no tab. The positive control: with the switch on, the tab is drawn and the page opens.
 func TestOvertime_TheSwitchOffIsTheRoutersOwn404AndNoTab(t *testing.T) {
 	plain := httptest.NewRecorder()
@@ -232,8 +230,8 @@ func TestOvertime_TheSwitchOffIsTheRoutersOwn404AndNoTab(t *testing.T) {
 	off := headOffice()
 	off.on = false
 	unwired := headOffice()
-	unwired.noWeek = true
-	for name, o := range map[string]otOptions{"switch off": off, "no week rule": unwired} {
+	unwired.noReader = true
+	for name, o := range map[string]otOptions{"switch off": off, "no reader": unwired} {
 		w := newOvertimeWorld(t, o, otRows(), otFigures())
 		rec := w.b.do(http.MethodGet, otJune, nil)
 		if rec.Code != http.StatusNotFound || rec.Body.String() != plain.Body.String() {
@@ -253,7 +251,8 @@ func TestOvertime_TheSwitchOffIsTheRoutersOwn404AndNoTab(t *testing.T) {
 }
 
 // TestOvertime_TheMonthParameter (Kabul 8): a malformed or out-of-range month is 400 before any read; the default is
-// the business's month; a future month is 200 and every week of it is not over by T5's rule as wired.
+// the business's month; a future month is 200 (its cells are the reader's -- TestOvertimeDB_TheWeekOf29JuneIsJulysNet
+// draws a future month's "week not over" through the real one).
 func TestOvertime_TheMonthParameter(t *testing.T) {
 	for _, raw := range []string{"2026-13", "2026-6", "26-06", "1999-12", "2100-01", "2026-06-01", "june", "2026_06"} {
 		w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
@@ -281,19 +280,14 @@ func TestOvertime_TheMonthParameter(t *testing.T) {
 
 	w = newOvertimeWorld(t, headOffice(), otRows(), otFigures())
 	otGET(t, w, "/admin/overtime?month=2027-03", http.StatusOK)
-	q := w.figures.queries[0]
-	if len(w.todays) != 1 || w.todays[0] != gridToday {
-		t.Fatalf("T5's rule was built from %v, want the business's day %v", w.todays, gridToday)
-	}
-	for _, wk := range q.Month.Weeks() {
-		if q.Finished(wk) {
-			t.Errorf("a future month's week %v is over by the rule the page passed", wk.Monday())
-		}
+	if q := w.figures.queries[0]; q.Month != (workweek.Month{Year: 2027, Month: 3}) {
+		t.Errorf("a future month was asked as %v", q.Month)
 	}
 }
 
-// TestOvertime_HeadOfficeAsksTheReaderWithEveryOpenAnswerSet: the reader gets the view's people, the month, T5's rule,
-// T6 Counted and T9 the whole business -- each set at the call site, none left to a default.
+// TestOvertime_HeadOfficeAsksTheReaderWithEveryOpenAnswerSet: the reader gets the view's people, the month, T5's rule
+// (b) and the request's instant, T6 Counted and T9 the whole business -- each set at the call site, none left to a
+// default.
 func TestOvertime_HeadOfficeAsksTheReaderWithEveryOpenAnswerSet(t *testing.T) {
 	w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
 	otGET(t, w, otJune, http.StatusOK)
@@ -301,8 +295,11 @@ func TestOvertime_HeadOfficeAsksTheReaderWithEveryOpenAnswerSet(t *testing.T) {
 		t.Fatalf("the reader was asked %d times, want once", w.figures.calls())
 	}
 	q := w.figures.queries[0]
-	if q.TenantID != panelTestTenant || q.Month != otMonth || q.Finished == nil {
-		t.Errorf("query %+v: want this business, June 2026 and a week rule", q)
+	if q.TenantID != panelTestTenant || q.Month != otMonth {
+		t.Errorf("query %+v: want this business and June 2026", q)
+	}
+	if q.WeekOver != workweek.WeekOverSundayBusinessDay || !q.Now.Equal(otNow) {
+		t.Errorf("T5: rule %v at %v; want the Sunday business day (b) at the request's instant %v", q.WeekOver, q.Now, otNow)
 	}
 	if q.Partners != grid.PartnersCounted || !q.CreditView.All() {
 		t.Errorf("open answers: partners %v, credit view all %v; want Counted and the whole business", q.Partners, q.CreditView.All())

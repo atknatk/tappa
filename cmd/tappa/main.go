@@ -1030,8 +1030,7 @@ func run() error {
 	}))
 	// THE OVERTIME PAGE (M17-40): the month's rows from the employees' own service (the view in the statement), the
 	// figures from the overtime reader above, the business's day from the plan's service, behind the same switch.
-	// TODO(M17-39): WeekOver is T5's rule -- the recommended (b), provisional -- from M17-39's reader seam (pending
-	// M17-39 landing); until it is wired the page does not exist (no tab, 404) -- see handler.OvertimeDeps.WeekOver.
+	// T5's rule is set at the page's call site (Bekleyen: T5); the instant is the request's (Now nil: time.Now).
 	panelOptions = append(panelOptions, handler.Overtime(handler.OvertimeDeps{
 		Rows: staff, Figures: workHoursGrid, Today: shiftPlan, On: records.UsesParity, TooMany: grid.ErrTooMany,
 	}))

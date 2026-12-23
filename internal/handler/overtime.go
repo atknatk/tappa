@@ -17,7 +17,9 @@ package handler
 // and never reaches a reader (Kabul 4), since the overtime reader scores whoever it is handed and carries no view.
 //
 // WHO IS SCORED, AND THE OPEN ANSWERS. Head office's view calls the reader; its two open fields agree under every
-// option (T6, T9), and T5 is the recommended (b), provisional -- the reader's rule, wired with M17-39 (OvertimeDeps.WeekOver). A branch's view does NOT call the reader: its minutes
+// option (T6, T9), and T5 is the reader's rule (workweek.WeekOverRule), passed as the recommended (b), provisional, with
+// the request's instant -- the page writes no week-over logic: every week cell is the reader's. A branch's view does
+// NOT call the reader: its minutes
 // (T6) and its credit (T9) wait on the user, as Work Hours draws a branch no Fixed or Overtime (M17-39), so a branch
 // gets its rows with the figures marked as not available yet. Not drawn anywhere yet: the credit line (T17), the
 // footer and summary (T20), a locked week's own state (T7, T8, T10 -- every week is the live read, grid.LiveWeeks) and
@@ -68,40 +70,37 @@ type panelOvertimeToday interface {
 	Today(ctx context.Context, tenantID uuid.UUID) (workweek.Date, *time.Location, error)
 }
 
-// OvertimeDeps is what the Overtime page needs. Rows, Figures, Today, On and WeekOver are required for the page to exist.
+// OvertimeDeps is what the Overtime page needs. Rows, Figures, Today and On are required for the page to exist.
 type OvertimeDeps struct {
 	Rows    panelOvertimeRows
 	Figures panelOvertimeFigures
 	Today   panelOvertimeToday
 	// On is the parity release switch (FD-1): whether the business reads hours through parity.
 	On func(tenantID uuid.UUID) bool
-	// WeekOver is T5's rule, built from the business's day: whether a week is over. The page writes no week-over logic
-	// of its own.
-	// TODO(M17-39): M17-39 changes the reader's T5 seam to an explicit rule and an instant (announced as a
-	// WeekOverSundayBusinessDay rule plus Now; names to be confirmed). Once it lands and this branch is rebased on it, the
-	// call site passes that rule -- the recommended (b): the week is over when the person's Sunday business day ends,
-	// at Monday's cutoff -- and this field goes. Until it is set the page is as unwired as without a reader: no tab,
-	// and the route answers 404.
-	WeekOver func(today workweek.Date) func(workweek.Week) bool
+	// Now is the clock the reader's T5 instant is read from (WorkHoursDeps.Now's form); nil is time.Now.
+	Now func() time.Time
 	// TooMany is the reader's refusal of a month past the read cap: the rows are drawn, no figure.
 	TooMany error
 }
 
 // overtimeDeps is the panel's copy, with the nil interfaces normalised.
 type overtimeDeps struct {
-	rows     panelOvertimeRows
-	figures  panelOvertimeFigures
-	today    panelOvertimeToday
-	on       func(uuid.UUID) bool
-	weekOver func(workweek.Date) func(workweek.Week) bool
-	tooMany  error
+	rows    panelOvertimeRows
+	figures panelOvertimeFigures
+	today   panelOvertimeToday
+	on      func(uuid.UUID) bool
+	now     func() time.Time
+	tooMany error
 }
 
 // Overtime gives the panel the Overtime page (M17-40). Without it -- or without one of its readers or its switch -- the
 // tab is not drawn and the route answers 404.
 func Overtime(d OvertimeDeps) AdminAuthOption {
 	return func(a *AdminAuth) {
-		o := overtimeDeps{on: d.On, weekOver: d.WeekOver, tooMany: d.TooMany}
+		o := overtimeDeps{on: d.On, now: d.Now, tooMany: d.TooMany}
+		if o.now == nil {
+			o.now = time.Now
+		}
 		if !isNil(d.Rows) {
 			o.rows = d.Rows
 		}
@@ -118,7 +117,7 @@ func Overtime(d OvertimeDeps) AdminAuthOption {
 // overtimeOn reports whether the page exists for the business: its readers are wired and the switch is on.
 func (a *AdminAuth) overtimeOn(tenantID uuid.UUID) bool {
 	d := a.overtime
-	return d.rows != nil && d.figures != nil && d.today != nil && d.weekOver != nil && d.on != nil && d.on(tenantID)
+	return d.rows != nil && d.figures != nil && d.today != nil && d.on != nil && d.on(tenantID)
 }
 
 var problemOvertimeMonth = pages.ProblemView{
@@ -246,9 +245,8 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 		}
 		got, err := a.overtime.figures.Overtime(r.Context(), grid.OvertimeQuery{
 			TenantID: id.TenantID(), Month: month, People: ids,
-			// Bekleyen: T5 — provisional (recommended b): the week is over when the person's Sunday business day ends,
-			// at Monday's cutoff. TODO(M17-39): the reader's own (b) rule once M17-39 lands (OvertimeDeps.WeekOver).
-			Finished: a.overtime.weekOver(today),
+			WeekOver: workweek.WeekOverSundayBusinessDay, // Bekleyen: T5 — provisional (recommended b)
+			Now:      a.overtime.now(),
 			// Bekleyen: T6 — all options agree here (head office counts a partner venue's punches under (a), (b) and (c)).
 			Partners: grid.PartnersCounted,
 			// Bekleyen: T9 — all options agree here (head office's view is the whole business under (a) and (b)).

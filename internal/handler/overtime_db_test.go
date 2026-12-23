@@ -25,10 +25,12 @@ import (
 // TestOvertimeDB_TheWeekOf29JuneIsJulysNet (M17-40 Kabul 2, its second half): the page through the real row read
 // (tenant.Staff.OvertimeRows) and the real overtime reader (grid.Service.Overtime over the single path). One person,
 // full time on 40 h and paid monthly, works 45 h in the week Mon 29 June - Sun 5 July 2026; the week's Thursday is
-// 2 July, so the week is July's (workweek's Thursday rule), though two of its days are June's. The week rule the test
-// hands the page calls that week alone over.
-//   - July's page draws the week (29 Jun - 5 Jul) and nets its 5 h over: "+5h 0m".
+// 2 July, so the week is July's (workweek's Thursday rule), though two of its days are June's. The page's clock is Tue
+// 7 July 12:00 in Malta: under T5 (b) as the page passes it, the week of 29 June is over (its Sunday business day ended
+// at Monday's 05:00) and July's later weeks are not.
+//   - July's page draws the week (29 Jun - 5 Jul) and nets its 5 h over: "+5h 0m"; every later week is "week not over".
 //   - June's page has no such week and draws no 5 h: the two June days do not reach June's net.
+//   - A future month (March 2027) is 200 and every week of it is "week not over" (Kabul 8).
 func TestOvertimeDB_TheWeekOf29JuneIsJulysNet(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
@@ -126,9 +128,8 @@ func TestOvertimeDB_TheWeekOf29JuneIsJulysNet(t *testing.T) {
 	reader.UseOvertime(func(id uuid.UUID) bool { return id == tenantID }, credits, grid.LiveWeeks{})
 	o := headOffice()
 	o.tenant = tenantID
-	b := newOvertimePanel(t, o, staff, reader, func(workweek.Date) func(workweek.Week) bool {
-		return func(wk workweek.Week) bool { return wk == seam }
-	})
+	clock := time.Date(2026, time.July, 7, 12, 0, 0, 0, zone)
+	b := newOvertimePanel(t, o, staff, reader, func() time.Time { return clock })
 
 	row := regexp.MustCompile(`(?s)<tr id="overtime-row-` + p.String() + `">.*?</tr>`)
 	page := func(month string) (string, string) {
@@ -152,11 +153,22 @@ func TestOvertimeDB_TheWeekOf29JuneIsJulysNet(t *testing.T) {
 	if n := strings.Count(julyRow, "+5h 0m"); n < 2 {
 		t.Errorf("July's row draws +5h 0m %d time(s), want the week's cell and the month's net: %s", n, julyRow)
 	}
+	julyWeeks := workweek.Month{Year: 2026, Month: 7}.Weeks()
+	if julyWeeks[0] != seam {
+		t.Fatalf("PREMISE: July's first week is %v, not the week of 29 June", julyWeeks[0].Monday())
+	}
+	if n := strings.Count(julyRow, "week not over"); n != len(julyWeeks)-1 {
+		t.Errorf("July's row has %d weeks not over at Tue 7 July noon, want the %d after the week of 29 June", n, len(julyWeeks)-1)
+	}
 	june, juneRow := page("2026-06")
 	if strings.Contains(june, "29 Jun") {
 		t.Error("June's page heads the week of 29 June, a July week")
 	}
 	if strings.Contains(juneRow, "5h 0m") {
 		t.Errorf("June's row draws the week of 29 June's 5 h: %s", juneRow)
+	}
+	_, marchRow := page("2027-03")
+	if want, n := len(workweek.Month{Year: 2027, Month: 3}.Weeks()), strings.Count(marchRow, "week not over"); n != want {
+		t.Errorf("March 2027 has %d weeks not over, want all %d", n, want)
 	}
 }
