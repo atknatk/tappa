@@ -5240,6 +5240,18 @@ type Querier interface {
 	// record's person (@employee_id) is not one: they cannot decide that record (ADR 0037 §4), so they are no
 	// approver of it (the card's correction of 2026-12-13; 00134's trigger reads the same).
 	ListOtherActiveManagers(ctx context.Context, arg ListOtherActiveManagersParams) ([]uuid.UUID, error)
+	// The people's dated pay periods, with the resolver's two tie-breaks (created_at, id): the week is scored under the
+	// period in force on its Monday (T1 (a)), resolved in Go by workweek.Resolve.
+	ListOvertimePayPeriods(ctx context.Context, arg ListOvertimePayPeriodsParams) ([]ListOvertimePayPeriodsRow, error)
+	// M17-38 (ADR 0052): the overtime reader's two person reads (internal/domain/workhours/grid, Service.Overtime), for a
+	// set of people at once. The people are the caller's: the viewer's view picks the set, never the minutes (M17-38
+	// choice 6), and these statements carry no view of their own -- like the grid's ListShiftGridPeople. They return
+	// numbers and dates only: no name, no personal field (ADR 0052 K6). Every statement names the business itself
+	// (CLAUDE.md §4.5, belt and braces).
+	// The contract and employment fields the engine reads (choice 3, choice 8): the weekly contract and the standard day
+	// as text (numeric is never a float here, CLAUDE.md §6), the employment type (NULL is "not set") and the employment
+	// window. A person of another business is no row.
+	ListOvertimePeople(ctx context.Context, arg ListOvertimePeopleParams) ([]ListOvertimePeopleRow, error)
 	// The person's own recent claims for the staff app's "Missing times" screen (M16-43, Q50 (5) (b)):
 	// what was asked, about which record, and whether a manager has decided. The decision's note and
 	// its decider are NOT selected -- the person sees the answer to their own request, nothing about

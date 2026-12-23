@@ -1,0 +1,301 @@
+package grid
+
+// overtime.go -- THE OVERTIME READER (M17-38 choice 1): the one caller in product code of the pure engine
+// (internal/domain/overtime's Week and Month; TestOvertime_OnlyTheReaderCallsTheEngine). The Work Hours columns
+// (M17-39) and the Overtime page (M17-40) call this reader and never the engine, so the two cannot disagree (HR-REF
+// §4.7/10).
+//
+// ONE TRANSACTION per call, every read before the arithmetic: the zone, the people's contract and employment fields,
+// their pay periods, the countable punches of the month's read window, the cutoffs, and the credit (grid.Credits).
+// The worked minutes come from the single path alone (ledger.ParityDays, choice 6), one run per week of the month and
+// one over the read window for the no-punches signal; parity.Compute is never called here.
+//
+// FOUR OPEN ANSWERS ARE INPUTS, NOT DEFAULTS:
+//   - T5 (when is a week over): OvertimeQuery.Finished, the caller's;
+//   - T6 (a partner venue's minutes in a branch's view): OvertimeQuery.PartnerMinutes, the caller's;
+//   - T7 (a locked week's figures): the WeekSource the wiring hands in -- LiveWeeks today;
+//   - T9 (the credit's view): OvertimeQuery.CreditView, the caller's.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/domain/overtime"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/internal/store"
+)
+
+// ErrNotAvailable is an overtime read of a business whose parity release switch is off (M17-38 choice 2; ADR 0053
+// §2.6): the chain's arithmetic has no overtime figure, so none is given. It is also the answer when the wiring
+// handed no switch or no credit source in.
+var ErrNotAvailable = errors.New("workhours: overtime is not available for this business")
+
+// WeekSource is where each person's week inputs come from once the live read has built them -- THE T7 SEAM. Its one
+// producer today is LiveWeeks, which keeps the live input for every week, locked or not. T7's answer replaces the one
+// wiring line in cmd/tappa and adds a producer that reads the lock's snapshot; the engine does not change.
+type WeekSource interface {
+	Inputs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, month workweek.Month, live map[uuid.UUID][]overtime.Input) (map[uuid.UUID][]overtime.Input, error)
+}
+
+// LiveWeeks is the WeekSource that reads nothing: every week, a locked one included, is scored from the live read.
+type LiveWeeks struct{}
+
+// Inputs returns live unchanged.
+func (LiveWeeks) Inputs(_ context.Context, _ *store.Queries, _ uuid.UUID, _ workweek.Month, live map[uuid.UUID][]overtime.Input) (map[uuid.UUID][]overtime.Input, error) {
+	return live, nil
+}
+
+// UseOvertime hands the overtime reader its sources (cmd/tappa's wiring, M17-33's UseParity form): the business's
+// parity switch, the credit source and the week source. Until it is called, Overtime answers ErrNotAvailable.
+func (s *Service) UseOvertime(on func(uuid.UUID) bool, credits Credits, weeks WeekSource) {
+	s.overtimeOn, s.credits, s.weeks = on, credits, weeks
+}
+
+// OvertimeQuery is one month of a set of people.
+type OvertimeQuery struct {
+	TenantID uuid.UUID
+	Month    workweek.Month
+	// People is the caller's set: the viewer's view picks it and never touches the minutes (choice 6). A person of
+	// another business, or one not in the business at all, is left out.
+	People []uuid.UUID
+	// Finished is whether a week is over -- the engine never reads a clock. nil is "no week is over". Bekleyen: T5
+	// -- each caller (M17-39's columns, M17-40's page) passes its answer here, at its call site.
+	Finished func(workweek.Week) bool
+	// PartnerMinutes is whether a partner venue's punches count in the worked minutes. Bekleyen: T6 -- the caller
+	// sets it at its call site; the reader has no default of its own.
+	PartnerMinutes bool
+	// CreditView is the view the credit's leave is read in. Bekleyen: T9 -- a one-line choice at the caller's call
+	// site (the viewer's view or permission.ViewAll).
+	CreditView permission.View
+}
+
+// OvertimePerson is one person's month.
+type OvertimePerson struct {
+	EmployeeID uuid.UUID
+	Month      overtime.MonthResult
+}
+
+// Overtime scores q's people over q's month, in the order of their ids. ErrNotAvailable while the business's switch
+// is off; ErrInvalid without a business or a month; ErrTooMany past the countable read's cap.
+func (s *Service) Overtime(ctx context.Context, q OvertimeQuery) ([]OvertimePerson, error) {
+	if q.TenantID == uuid.Nil || !q.Month.First().Valid() {
+		return nil, ErrInvalid
+	}
+	if s.overtimeOn == nil || s.credits == nil || s.weeks == nil || !s.overtimeOn(q.TenantID) {
+		return nil, ErrNotAvailable
+	}
+	ids := slices.Clone(q.People)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var out []OvertimePerson
+	err := s.data.WithTenant(ctx, q.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = s.overtime(ctx, store.New(tx), q, ids)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// overtime is Overtime's transaction.
+func (s *Service) overtime(ctx context.Context, q *store.Queries, oq OvertimeQuery, ids []uuid.UUID) ([]OvertimePerson, error) {
+	clock, err := q.GetTenantClock(ctx, oq.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: read the business's zone: %w", err)
+	}
+	zone, err := time.LoadLocation(clock.Timezone)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: load the business's zone: %w", err)
+	}
+	people, err := q.ListOvertimePeople(ctx, store.ListOvertimePeopleParams{TenantID: oq.TenantID, EmployeeIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("workhours: read the overtime people: %w", err)
+	}
+	if len(people) == 0 {
+		return nil, nil
+	}
+	ids = ids[:0]
+	for _, p := range people {
+		ids = append(ids, p.ID)
+	}
+	periodRows, err := q.ListOvertimePayPeriods(ctx, store.ListOvertimePayPeriodsParams{TenantID: oq.TenantID, EmployeeIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("workhours: read the pay periods: %w", err)
+	}
+	periods := map[uuid.UUID][]overtime.PayPeriod{}
+	for _, r := range periodRows {
+		periods[r.EmployeeID] = append(periods[r.EmployeeID], overtime.PayPeriod{
+			Type: overtime.PayType(r.PayType),
+			Effective: workweek.Effective{From: dateOfPg(r.StartDate), Through: dateOfPg(r.EndDate),
+				CreatedAt: r.CreatedAt, ID: [16]byte(r.ID)},
+		})
+	}
+
+	window := oq.Month.ReadWindow()
+	unscoped := permission.ViewAll()
+	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{
+		TenantID:    oq.TenantID,
+		FromAt:      workweek.StartOfDay(window.From, zone).Add(-24 * time.Hour),
+		UntilAt:     workweek.StartOfDay(window.Through.AddDays(1), zone).Add(24 * time.Hour),
+		EmployeeIds: ids,
+		// The full run (choice 6): every venue of the business; a partner venue's punch is kept or dropped below by
+		// PartnerMinutes (T6), never by the statement.
+		ScopeAll:       unscoped.All(),
+		ScopeLocations: unscoped.Locations(),
+		RowLimit:       ledger.ReportEventCap + 1,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("workhours: read the countable punches: %w", err)
+	}
+	if len(rows) > ledger.ReportEventCap {
+		return nil, ErrTooMany
+	}
+	cutoffs, err := ledger.ParityCutoffs(ctx, q, oq.TenantID, ids, window)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: %w", err)
+	}
+	book, err := s.credits.Credits(ctx, q, oq.TenantID, oq.CreditView, ids, window)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: read the overtime credit: %w", err)
+	}
+
+	var punches []ledger.ParityPunch
+	for _, r := range rows {
+		if r.EmployeeID == nil {
+			continue
+		}
+		if partner := r.LocationID == nil && r.SiteLocationID != nil; partner && !oq.PartnerMinutes {
+			continue
+		}
+		punches = append(punches, ledger.ParityPunch{ID: r.ID, EmployeeID: *r.EmployeeID, At: r.OccurredAt, LocationID: venueOf(r),
+			Direction: deref(r.Type), Source: deref(r.DirectionSource), Class: ledger.CountableClass(r.Verdict, deref(r.ReviewOutcome))})
+	}
+	// Q92 (a)'s signal is the single path's own (Day.LeaveOnPunchedDay): the day's credit-bearing leave in the book.
+	leaveDays := map[uuid.UUID]map[workweek.Date]bool{}
+	for _, id := range ids {
+		for _, l := range book.Leave[[16]byte(id)] {
+			if l.Rest {
+				continue
+			}
+			if leaveDays[id] == nil {
+				leaveDays[id] = map[workweek.Date]bool{}
+			}
+			leaveDays[id][l.Day] = true
+		}
+	}
+	leave := func(id uuid.UUID, d workweek.Date) bool { return leaveDays[id][d] }
+
+	whole, err := ledger.ParityDays(punches, cutoffs, window, zone, nil)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: %w", err)
+	}
+	weeks := oq.Month.Weeks()
+	byWeek := make([]map[uuid.UUID]parityResult, len(weeks))
+	for k, w := range weeks {
+		res, err := ledger.ParityDays(punches, cutoffs, w.Range(), zone, leave)
+		if err != nil {
+			return nil, fmt.Errorf("workhours: %w", err)
+		}
+		byWeek[k] = map[uuid.UUID]parityResult{}
+		for id, r := range res {
+			var pr parityResult
+			for _, d := range r.Days {
+				pr.worked += d.TotalMinutes
+				if d.LeaveOnPunchedDay {
+					pr.punched = append(pr.punched, d.Date)
+				}
+			}
+			pr.unbucketed = r.Unbucketed
+			byWeek[k][id] = pr
+		}
+	}
+
+	live := make(map[uuid.UUID][]overtime.Input, len(people))
+	for _, p := range people {
+		contract, err := contractOf(p)
+		if err != nil {
+			return nil, err
+		}
+		employment := workweek.Employment{Hire: dateOfPg(p.HireDate), Termination: dateOfPg(p.TerminationDate)}
+		var emp overtime.EmploymentType
+		if p.EmploymentType != nil {
+			emp = overtime.EmploymentType(*p.EmploymentType)
+		}
+		for k, w := range weeks {
+			pr := byWeek[k][p.ID]
+			pay, hasPay := overtime.PayTypeOn(periods[p.ID], w)
+			finished := oq.Finished != nil && oq.Finished(w)
+			live[p.ID] = append(live[p.ID], overtime.Input{
+				Week: w, Finished: finished, Employment: employment, Contract: contract, Divisor: book.Divisor,
+				Reason:     overtime.Eligibility(pay, hasPay, emp, contract),
+				CreditDays: overtime.CreditDays(w, employment, book.For([16]byte(p.ID), pr.punched)),
+				Worked:     pr.worked, Unbucketed: pr.unbucketed,
+			})
+		}
+	}
+	inputs, err := s.weeks.Inputs(ctx, q, oq.TenantID, oq.Month, live)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: read the overtime weeks: %w", err)
+	}
+
+	out := make([]OvertimePerson, 0, len(people))
+	for _, p := range people {
+		in := inputs[p.ID]
+		r := whole[p.ID]
+		month := overtime.Month(oq.Month, func(w workweek.Week) overtime.Input {
+			for _, i := range in {
+				if i.Week == w {
+					return i
+				}
+			}
+			return overtime.Input{Week: w}
+		}, r.HasPunchInRange || r.Unbucketed > 0)
+		out = append(out, OvertimePerson{EmployeeID: p.ID, Month: month})
+	}
+	return out, nil
+}
+
+// parityResult is one person's week from the single path: the worked minutes, the days whose leave was punched and
+// the punches no day took.
+type parityResult struct {
+	worked     int64
+	punched    []workweek.Date
+	unbucketed int
+}
+
+// contractOf reads the person's contract fields; the database's numeric text always parses, so a failure is a
+// defect, not a person without a contract.
+func contractOf(p store.ListOvertimePeopleRow) (workweek.Contract, error) {
+	weekly, err := workweek.ParseCentiHours(p.FixedHours)
+	if err != nil {
+		return workweek.Contract{}, fmt.Errorf("workhours: read a person's contract hours: %w", err)
+	}
+	day, err := workweek.ParseCentiHours(p.StandardHoursPerDay)
+	if err != nil {
+		return workweek.Contract{}, fmt.Errorf("workhours: read a person's standard day: %w", err)
+	}
+	return workweek.Contract{Weekly: weekly, StandardDay: day}, nil
+}
+
+// dateOfPg is a date column's day, in UTC (dates are stored as midnight UTC; M17-09's note); the zero Date for NULL.
+func dateOfPg(d pgtype.Date) workweek.Date {
+	if !d.Valid {
+		return workweek.Date{}
+	}
+	return workweek.DateIn(d.Time, time.UTC)
+}
