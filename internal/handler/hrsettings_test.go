@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -370,6 +371,34 @@ func TestHRSettings_ThePageSaysWhatTheCardSays(t *testing.T) {
 			t.Errorf("%s: a seed sentence is drawn", c.name)
 		}
 	}
+	// M17-38 choice 14: 2051's Malta list holds two entries on one date (Good Friday on Freedom Day), and the seed
+	// writes one row per date. Counted by distinct dates, every date live draws "All ... already", "Added k" stops at
+	// the distinct count, and one more -- the entry count -- draws nothing.
+	dup, err := leaverules.MaltaHolidays(2051)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.page.Holidays = nil
+	seen := map[workweek.Date]bool{}
+	for _, h := range dup {
+		if !seen[h.Date] {
+			seen[h.Date] = true
+			f.page.Holidays = append(f.page.Holidays, leave.Holiday{ID: uuid.New(), Date: h.Date, Name: h.Name, Kind: h.Kind, Paid: h.Paid})
+		}
+	}
+	if len(dup) != len(seen)+1 {
+		t.Fatalf("CONTROL: 2051's Malta list has %d entries on %d dates; want one date twice", len(dup), len(seen))
+	}
+	const all2051 = "All Malta holidays for 2051 are already in the list."
+	if body := get(hrSettingsHref + "?year=2051&done=seeded&n=0"); !strings.Contains(body, all2051) {
+		t.Errorf("2051, every date live: the page does not say %q", all2051)
+	}
+	if want := "Added " + strconv.Itoa(len(seen)) + " holidays for 2051."; !strings.Contains(get(hrSettingsHref+"?year=2051&done=seeded&n="+strconv.Itoa(len(seen))), want) {
+		t.Errorf("2051: the page does not say %q", want)
+	}
+	if body := get(hrSettingsHref + "?year=2051&done=seeded&n=" + strconv.Itoa(len(dup))); strings.Contains(body, "Added ") {
+		t.Errorf("2051: a seed count of %d (the entries, not the dates) is drawn", len(dup))
+	}
 	f.page.Holidays = nil
 	// The count is the page's own read (Pending[annual] = 3), never the redirect's: a crafted n draws nothing.
 	if !strings.Contains(get(hrSettingsHref+"?done=type&type=annual&kept=yes"), "Annual Leave saved. 3 requests still wait for a decision.") {
@@ -389,6 +418,44 @@ func TestHRSettings_ThePageSaysWhatTheCardSays(t *testing.T) {
 	f.page.Stored = true
 	if strings.Contains(get(hrSettingsHref), pages.HRSentencePreset) {
 		t.Error("a business with its own rows is told it sees the preset")
+	}
+}
+
+// TestHRSettings_TheHolidaysWarnOnTheSwitch (M17-38 choice 12): the holidays section carries the undated sentence only
+// while the business is on the parity switch (a paid holiday is then overtime credit); off it, or without the Work
+// Hours page, the sentence is the general section's alone.
+func TestHRSettings_TheHolidaysWarnOnTheSwitch(t *testing.T) {
+	holidays := func(on *bool) string {
+		t.Helper()
+		more := []AdminAuthOption{HRSettings(newFakeHR())}
+		if on != nil {
+			more = append(more, WorkHours(WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(),
+				On: func(id uuid.UUID) bool { return *on && id == panelTestTenant }}))
+		}
+		b := claimPanelWith(t, leaveAdmins("owner", leaveHeadScope, false), nil, newFakeLedger(), more...)
+		res := b.do(http.MethodGet, hrSettingsHref, nil)
+		if res.Code != http.StatusOK {
+			t.Fatalf("GET: %d", res.Code)
+		}
+		body := html.UnescapeString(res.Body.String())
+		start, end := strings.Index(body, `aria-labelledby="hr-holidays"`), strings.Index(body, `aria-labelledby="hr-types"`)
+		if start < 0 || end < start {
+			t.Fatalf("CONTROL: the holidays section is not found (%d, %d)", start, end)
+		}
+		if !strings.Contains(body[end:], pages.HRSentenceUndated) {
+			t.Fatal("CONTROL: the general section does not carry the undated sentence")
+		}
+		return body[start:end]
+	}
+	yes, no := true, false
+	if s := holidays(&yes); !strings.Contains(s, pages.HRSentenceUndated) {
+		t.Error("on the switch, the holidays section does not carry the undated sentence")
+	}
+	if s := holidays(&no); strings.Contains(s, pages.HRSentenceUndated) {
+		t.Error("off the switch, the holidays section carries the undated sentence")
+	}
+	if s := holidays(nil); strings.Contains(s, pages.HRSentenceUndated) {
+		t.Error("without the Work Hours page, the holidays section carries the undated sentence")
 	}
 }
 
