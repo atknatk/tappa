@@ -287,7 +287,7 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 	v.Week = weekNavAt(workHoursHref, unit.ID(), week, workweek.WeekOf(today))
 	g, err := a.workHours.grid.Grid(r.Context(), workhours.GridQuery{
 		TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
-		Week: week, View: scope, CardView: cardView,
+		Week: week, View: scope, CardView: cardView, Overtime: workHoursOvertimeAsk(today),
 	})
 	if err != nil && a.workHours.invalid != nil && errors.Is(err, a.workHours.invalid) {
 		a.log.Error("panel: the work hours reader refused a unit the page allowed", "err", err)
@@ -314,6 +314,77 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminWorkHours(v))
 }
 
+// workHoursOvertimeAsk asks the grid for its Fixed Hours and Overtime (M17-39) -- the page's and the day modal's one
+// ask, so a refreshed row keeps the page's columns. A branch view asks too and is drawn neither column today: the grid
+// reads none for it (Bekleyen: T6, T9); T16 (a) is then the branch's fixed set, Total, Fixed Hours and Overtime, with
+// no menu.
+func workHoursOvertimeAsk(today workweek.Date) *workhours.OvertimeAsk {
+	// Bekleyen: T5 -- this call site's answer until T5 is decided: a week is over once the business's today is past its
+	// Sunday. It moves only the "week not over" hint; Fixed is the week's obligation either way.
+	return &workhours.OvertimeAsk{Finished: func(w workweek.Week) bool { return w.Sunday().Before(today) }}
+}
+
+// The Fixed Hours and Overtime headers' hints (M17-39 choice 7). Fixed Hours names the rule its figure follows: the
+// business's holiday credit switch, as the columns' own credit read found it (Grid.HolidayCredit).
+const (
+	workHoursFixedTipHolidays = "Weekly contract, less approved leave and paid public holidays. Home unit only."
+	workHoursFixedTip         = "Weekly contract, less approved leave. Home unit only."
+	workHoursOvertimeTip      = "Weekly, before netting: this unit's hours less Fixed Hours, and every hour a visitor works here. The month is netted on the Overtime page."
+	workHoursOvertimeUnread   = "This month holds too many records to count Fixed Hours and Overtime, so neither column is drawn. The hours below are complete."
+)
+
+// workHoursColumnsOf is the Fixed Hours and Overtime pair of the read: drawn only when the grid read them.
+func workHoursColumnsOf(g workhours.Grid) pages.WorkHoursColumns {
+	switch g.Overtime {
+	case workhours.OvertimeRead:
+		c := pages.WorkHoursColumns{Show: true, FixedTip: workHoursFixedTip, OvertimeTip: workHoursOvertimeTip}
+		if g.HolidayCredit {
+			c.FixedTip = workHoursFixedTipHolidays
+		}
+		return c
+	case workhours.OvertimeTooMany:
+		return pages.WorkHoursColumns{Unread: workHoursOvertimeUnread}
+	}
+	return pages.WorkHoursColumns{}
+}
+
+// workHoursFixed prints a Fixed Hours value: the obligation is never negative, so it carries no sign; nil is "—".
+func workHoursFixed(v *int64) string {
+	if v == nil {
+		return "—"
+	}
+	return shiftplan.FormatScreen(*v)
+}
+
+// workHoursSigned prints an Overtime value (choice 4): "+" above zero, the minus as text below it (and tomato), "0h 0m"
+// unsigned, nil "—".
+func workHoursSigned(v *int64) pages.WorkHoursSigned {
+	switch {
+	case v == nil:
+		return pages.WorkHoursSigned{Text: "—"}
+	case *v > 0:
+		return pages.WorkHoursSigned{Text: "+" + shiftplan.FormatScreen(*v)}
+	case *v < 0:
+		return pages.WorkHoursSigned{Text: shiftplan.FormatScreen(*v), Negative: true}
+	}
+	return pages.WorkHoursSigned{Text: shiftplan.FormatScreen(0)}
+}
+
+// workHoursHint is T13 (a)'s note under a drawn Overtime value: the engine's state of the person's week.
+func workHoursHint(p workhours.Row) string {
+	if p.Overtime == nil {
+		return ""
+	}
+	var notes []string
+	if p.WeekNotOver {
+		notes = append(notes, "week not over")
+	}
+	if p.MidWeek {
+		notes = append(notes, "started or left mid-week")
+	}
+	return strings.Join(notes, " · ")
+}
+
 func workHoursTitle(c *pages.PanelChrome) {
 	c.Title = "Work Hours"
 	c.Kicker = "The hours"
@@ -336,8 +407,9 @@ func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week,
 		v.Unbucketed = plural(g.Unbucketed, "record", "records") + " couldn't be placed in a work day — the totals are incomplete."
 	}
 	v.DayModal = open != nil && len(g.Rows) > 0
+	v.Columns = workHoursColumnsOf(g)
 	for n, p := range g.Rows {
-		v.Rows = append(v.Rows, workHoursRowOf(p, n%2 == 1, week, open))
+		v.Rows = append(v.Rows, workHoursRowOf(p, n%2 == 1, week, open, v.Columns.Show))
 	}
 	// The footer is the reader's (Grid.DayTotals, Grid.Total: the rows' sums with every NotInSnapshot row left out,
 	// summed in Go on the server -- choice 16); the page adds no second sum of its own.
@@ -354,6 +426,9 @@ func workHoursFooterOf(g workhours.Grid) pages.WorkHoursFooter {
 	f.Total = shiftplan.FormatScreen(g.Total)
 	f.Incomplete = g.Unbucketed > 0
 	f.Summary = plural(len(g.Rows), "person", "people")
+	if workHoursColumnsOf(g).Show {
+		f.Columns, f.Fixed, f.Overtime = true, workHoursFixed(g.FixedTotal), workHoursSigned(g.OvertimeTotal)
+	}
 	return f
 }
 
@@ -361,11 +436,14 @@ func workHoursFooterOf(g workhours.Grid) pages.WorkHoursFooter {
 type dayOpener func(employee uuid.UUID, day workweek.Date, mode string, zebra bool) string
 
 // workHoursRowOf is one person's row -- the grid's, and the day modal's refreshed row after a write (M17-35 choice 13:
-// one path, so the refreshed row is the row the page would draw).
-func workHoursRowOf(p workhours.Row, zebra bool, week workweek.Week, open dayOpener) pages.WorkHoursRow {
+// one path, so the refreshed row is the row the page would draw). columns draws the Fixed Hours and Overtime cells.
+func workHoursRowOf(p workhours.Row, zebra bool, week workweek.Week, open dayOpener, columns bool) pages.WorkHoursRow {
 	days := week.Days()
 	row := pages.WorkHoursRow{ID: p.EmployeeID.String(), Initials: initials(p.Name), Name: p.Name, Zebra: zebra,
 		NotInSnapshot: p.NotInSnapshot, Total: shiftplan.FormatScreen(p.Total)}
+	if columns {
+		row.Columns, row.Fixed, row.Overtime, row.OvertimeHint = true, workHoursFixed(p.Fixed), workHoursSigned(p.Overtime), workHoursHint(p)
+	}
 	if p.Unbucketed > 0 {
 		row.Incomplete = plural(p.Unbucketed, "record", "records") + " couldn't be placed in a work day"
 	}

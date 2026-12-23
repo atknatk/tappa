@@ -217,3 +217,42 @@ func TestGridDB_TheRowsWeekStatesAndTheReadersRefusals(t *testing.T) {
 	svc.UseOvertime(func(id uuid.UUID) bool { return id == w.tenant }, credits, tooManyWeeks{})
 	readsNone("month past the cap", workhours.OvertimeTooMany)
 }
+
+// TestGridDB_TheHolidayCreditFollowsTheSwitch (M17-39 Kabul 2's holiday case, choice 7): a paid public holiday on an
+// unworked Wednesday credits a day while the business's holiday credit is on (the preset, no settings row): Fixed
+// 2000, Overtime +160 on 36 h worked; with the switch off it credits nothing: Fixed 2400, Overtime -240. The grid says
+// which rule its figure followed (Grid.HolidayCredit), from the columns' own credit read.
+func TestGridDB_TheHolidayCreditFollowsTheSwitch(t *testing.T) {
+	w, svc, _ := newGridWorld(t)
+	svc = w.overtimeService(svc)
+	p := w.person(w.a)
+	w.staff(p, "monthly")
+	w.workDays(p, 0, 1, 3, 4)
+	w.exec(`INSERT INTO public_holidays (tenant_id, holiday_date, name, kind, paid, created_by) VALUES ($1, $2::date, 'Test day', 'public', true, $3)`,
+		w.tenant, w.week.Monday().AddDays(2).String(), w.head)
+	q := workhours.GridQuery{TenantID: w.tenant, Unit: tenant.Unit{LocationID: w.a}, Week: w.week, View: permission.ViewAll(),
+		CardView: permission.ViewAll(), Overtime: &workhours.OvertimeAsk{Finished: func(x workweek.Week) bool { return x == w.week }}}
+	for _, c := range []struct {
+		name          string
+		holidays      bool
+		fixed, ot     string
+		settingsWrite string
+	}{
+		{"on (the preset)", true, "2000", "160", ""},
+		{"off", false, "2400", "-240",
+			`INSERT INTO hr_settings (tenant_id, leave_divisor, weekly_off_cap, annual_default_days, badge_amber_days, holiday_credit) VALUES ($1, 6, 1, 24, 3, false)`},
+	} {
+		if c.settingsWrite != "" {
+			w.exec(c.settingsWrite, w.tenant)
+		}
+		g, err := svc.Grid(w.ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := rowOf(t, g, p)
+		if g.Overtime != workhours.OvertimeRead || g.HolidayCredit != c.holidays || num(r.Fixed) != c.fixed || num(r.Overtime) != c.ot {
+			t.Errorf("%s: state %v, holiday credit %v, Fixed %s, Overtime %s; want read, %v, %s, %s", c.name, g.Overtime,
+				g.HolidayCredit, num(r.Fixed), num(r.Overtime), c.holidays, c.fixed, c.ot)
+		}
+	}
+}

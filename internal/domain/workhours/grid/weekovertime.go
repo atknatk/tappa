@@ -17,6 +17,14 @@ import (
 	"github.com/atknatk/tappa/internal/store"
 )
 
+// weekColumns is the grid's Fixed and Overtime read: each drawn person's week, whether the columns were read, and the
+// holiday credit switch the credit read found (the Fixed Hours hint's rule).
+type weekColumns struct {
+	weeks         map[uuid.UUID]overtime.WeekResult
+	state         workhours.OvertimeState
+	holidayCredit bool
+}
+
 // weekOvertime is each drawn person's week from the overtime reader, and whether the columns were read. The people are
 // the drawn rows' -- no other set -- less a limited visitor, who is not read (Bekleyen: T14).
 //
@@ -26,17 +34,17 @@ import (
 // the grid as it is; this mapping is the reader's own answer, so a page whose switch and reader disagree draws no
 // column rather than failing.
 func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead,
-	limited func(workhours.Person) bool, locked bool) (map[uuid.UUID]overtime.WeekResult, workhours.OvertimeState, error) {
+	limited func(workhours.Person) bool, locked bool) (weekColumns, error) {
 	switch {
 	case gq.Overtime == nil:
-		return nil, workhours.OvertimeNotRead, nil
+		return weekColumns{}, nil
 	case locked:
 		// Bekleyen: T7, T10 -- a locked week's Fixed and Overtime are the snapshot's (choice 6); none until then.
-		return nil, workhours.OvertimeNotRead, nil
+		return weekColumns{}, nil
 	case !gq.View.All():
 		// Bekleyen: T6, T9 -- a branch view's Fixed and Overtime (the card's codable block is head office's view,
 		// where every answer of both reads the same figure).
-		return nil, workhours.OvertimeNotRead, nil
+		return weekColumns{}, nil
 	}
 	var ids []uuid.UUID
 	for _, p := range w.People {
@@ -45,9 +53,9 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 		}
 	}
 	if len(ids) == 0 {
-		return nil, workhours.OvertimeRead, nil
+		return weekColumns{state: workhours.OvertimeRead}, nil
 	}
-	people, err := s.overtimeTx(ctx, q, OvertimeQuery{
+	read, err := s.overtimeTx(ctx, q, OvertimeQuery{
 		TenantID: gq.TenantID,
 		Month:    gq.Week.OwningMonth(),
 		People:   ids,
@@ -61,21 +69,22 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 	})
 	switch {
 	case errors.Is(err, ErrNotAvailable):
-		return nil, workhours.OvertimeNotRead, nil
+		return weekColumns{}, nil
 	case errors.Is(err, ErrTooMany):
-		return nil, workhours.OvertimeTooMany, nil
+		return weekColumns{state: workhours.OvertimeTooMany}, nil
 	case err != nil:
-		return nil, workhours.OvertimeNotRead, fmt.Errorf("workhours: %w", err)
+		return weekColumns{}, fmt.Errorf("workhours: %w", err)
 	}
-	out := make(map[uuid.UUID]overtime.WeekResult, len(people))
-	for _, p := range people {
+	out := weekColumns{weeks: make(map[uuid.UUID]overtime.WeekResult, len(read.people)), state: workhours.OvertimeRead,
+		holidayCredit: read.holidayCredit}
+	for _, p := range read.people {
 		for _, r := range p.Month.Weeks {
 			if r.Week == gq.Week {
-				out[p.EmployeeID] = r
+				out.weeks[p.EmployeeID] = r
 			}
 		}
 	}
-	return out, workhours.OvertimeRead, nil
+	return out, nil
 }
 
 // partnersOf is the partner rule of the grid's view. Head office's arm is the one reached today (all three of T6's

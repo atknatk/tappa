@@ -155,10 +155,18 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
 		return workDayAsk{}, false
 	}
+	// The page's own ask (workHoursOvertimeAsk), on the business's today as the page reads it: the refreshed row and
+	// footer keep the page's Fixed Hours and Overtime.
+	today, _, err := a.workHours.units.Today(r.Context(), id.TenantID())
+	if err != nil {
+		a.log.Error("panel: could not read the business's day for the work day", "err", err)
+		a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
+		return workDayAsk{}, false
+	}
 	return workDayAsk{
 		q: workhours.DayQuery{
 			GridQuery: workhours.GridQuery{TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
-				Week: workweek.WeekOf(day), View: scope, CardView: cardView},
+				Week: workweek.WeekOf(day), View: scope, CardView: cardView, Overtime: workHoursOvertimeAsk(today)},
 			EmployeeID: employee, Day: day, Mode: mode,
 		},
 		unit: unit, actor: actor, zebra: values.Get("zebra") == "1", units: units,
@@ -275,7 +283,7 @@ func (a *AdminAuth) workDayAnswer(w http.ResponseWriter, r *http.Request, status
 	var row *pages.WorkHoursRow
 	var foot *pages.WorkHoursFooter
 	if withRow && d.Row.EmployeeID != uuid.Nil {
-		got := workHoursRowOf(d.Row, ask.zebra, ask.q.Week, workDayOpener(ask.unit.ID(), ask.q.Week))
+		got := workHoursRowOf(d.Row, ask.zebra, ask.q.Week, workDayOpener(ask.unit.ID(), ask.q.Week), d.Overtime == workhours.OvertimeRead)
 		row = &got
 		foot = a.workDayFoot(r.Context(), ask)
 	}

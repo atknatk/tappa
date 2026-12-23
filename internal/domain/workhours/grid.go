@@ -159,6 +159,9 @@ type Grid struct {
 	Total     int64
 	// Overtime is whether the two columns were read (M17-39): only OvertimeRead draws them.
 	Overtime OvertimeState
+	// HolidayCredit is the business's holiday credit switch as the columns' credit read found it (choice 7: the Fixed
+	// Hours hint names the rule the figure follows); false unless Overtime is OvertimeRead.
+	HolidayCredit bool
 	// FixedTotal and OvertimeTotal are the footer of the two columns (M17-39 choice 4): the sums of the drawn
 	// values, sign kept; nil when no row has one ("—").
 	FixedTotal, OvertimeTotal *int64

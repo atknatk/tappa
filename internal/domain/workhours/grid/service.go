@@ -189,11 +189,11 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 	}
 	out.sites = sites
 	// The Fixed and Overtime columns (M17-39) read before the labels, which are read last.
-	ot, otState, err := s.weekOvertime(ctx, q, gq, w, limited, g.Lock.Locked)
+	cols, err := s.weekOvertime(ctx, q, gq, w, limited, g.Lock.Locked)
 	if err != nil {
 		return weekRead{}, err
 	}
-	g.Overtime = otState
+	g.Overtime, g.HolidayCredit = cols.state, cols.holidayCredit
 	labels := map[uuid.UUID]map[workweek.Date]shifts.DayLabel{}
 	if s.labels != nil && len(labelPeople) > 0 {
 		got, err := s.labels.DayLabels(ctx, tx, gq.TenantID, gq.View, labelPeople, workweek.Range{From: gq.Week.Monday(), Through: gq.Week.Sunday()})
@@ -267,7 +267,7 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 		for _, e := range row.Elsewhere {
 			row.ElsewhereTotal += e.Minutes
 		}
-		if r, ok := ot[p.EmployeeID]; ok {
+		if r, ok := cols.weeks[p.EmployeeID]; ok {
 			setOvertime(&row, r, p.Home)
 		}
 		if !row.NotInSnapshot {
