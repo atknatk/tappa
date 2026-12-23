@@ -863,7 +863,7 @@ func (m *Marketing) writePage(w http.ResponseWriter, r *http.Request, status int
 // surfaces happen to load exactly one stylesheet and the brand faces and nothing
 // else, so the same six directives fall out of both derivations. Writing
 // `= adminCSP` would have made a future widening of the PANEL widen the public
-// surface too, silently. TestMarketing_PolicyNamesWhatThePageLoads checks the
+// surface too, silently. TestMarketing_PolicyNamesWhatThePageLoadsAndNothingElse checks the
 // directives one at a time rather than comparing the two strings, so the two are
 // free to diverge without a test having to be edited to permit it.
 const marketingCSP = "default-src 'none'; style-src 'self'; font-src 'self'; " +

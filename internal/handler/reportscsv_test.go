@@ -932,7 +932,7 @@ func TestReportCSV_PutsTheBOMWhereNoColumnHeadingIs(t *testing.T) {
 // matches no token at all, and it is one of the five §4.7 keeps out of this path. So
 // the schema column names are named outright.
 //
-// TestForbiddenColumn_RefusesTheFiveByName measures every one of these claims.
+// TestForbiddenColumn_RefusesTheFiveByNameAndAcceptsTheColumnsThisFileHas measures every one of these claims.
 func forbiddenColumn(name string) string {
 	low := strings.ToLower(name)
 	for _, col := range []string{"gps_lat", "gps_lng", "source_ip", "policy_context", "entered_by"} {

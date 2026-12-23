@@ -118,7 +118,7 @@ func TestCode_NoLeakThroughUnexportedField(t *testing.T) {
 	}
 }
 
-// TestCode_NoExportedAccessor is a compile-time-ish guard expressed as a runtime
+// TestCode_KnownLimitIsReflection is a compile-time-ish guard expressed as a runtime
 // one: the ONLY way to get a string out of a Code from another package is a
 // delivery Channel (channel.go). If someone adds a Reveal()/Value()/String()
 // that returns the real value, this test's expectations break loudly.
