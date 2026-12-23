@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -369,6 +370,34 @@ func TestHRSettings_ThePageSaysWhatTheCardSays(t *testing.T) {
 		if c.say == "" && (strings.Contains(body, all) || strings.Contains(body, "Added ")) {
 			t.Errorf("%s: a seed sentence is drawn", c.name)
 		}
+	}
+	// M17-38 choice 14: 2051's Malta list holds two entries on one date (Good Friday on Freedom Day), and the seed
+	// writes one row per date. Counted by distinct dates, every date live draws "All ... already", "Added k" stops at
+	// the distinct count, and one more -- the entry count -- draws nothing.
+	dup, err := leaverules.MaltaHolidays(2051)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.page.Holidays = nil
+	seen := map[workweek.Date]bool{}
+	for _, h := range dup {
+		if !seen[h.Date] {
+			seen[h.Date] = true
+			f.page.Holidays = append(f.page.Holidays, leave.Holiday{ID: uuid.New(), Date: h.Date, Name: h.Name, Kind: h.Kind, Paid: h.Paid})
+		}
+	}
+	if len(dup) != len(seen)+1 {
+		t.Fatalf("CONTROL: 2051's Malta list has %d entries on %d dates; want one date twice", len(dup), len(seen))
+	}
+	const all2051 = "All Malta holidays for 2051 are already in the list."
+	if body := get(hrSettingsHref + "?year=2051&done=seeded&n=0"); !strings.Contains(body, all2051) {
+		t.Errorf("2051, every date live: the page does not say %q", all2051)
+	}
+	if want := "Added " + strconv.Itoa(len(seen)) + " holidays for 2051."; !strings.Contains(get(hrSettingsHref+"?year=2051&done=seeded&n="+strconv.Itoa(len(seen))), want) {
+		t.Errorf("2051: the page does not say %q", want)
+	}
+	if body := get(hrSettingsHref + "?year=2051&done=seeded&n=" + strconv.Itoa(len(dup))); strings.Contains(body, "Added ") {
+		t.Errorf("2051: a seed count of %d (the entries, not the dates) is drawn", len(dup))
 	}
 	f.page.Holidays = nil
 	// The count is the page's own read (Pending[annual] = 3), never the redirect's: a crafted n draws nothing.

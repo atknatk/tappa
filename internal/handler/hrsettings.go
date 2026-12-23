@@ -260,6 +260,8 @@ func hrDoneSentence(q url.Values, year int, p leave.HRPage) string {
 		// read: live is how many of the year's Malta dates are on the live list (a holiday added by hand on another day
 		// widens nothing). "All ... already in the list" only when every Malta date is live; "Added k" only when k of
 		// them are; any other redirect is none of ours and draws no seed sentence (M17-24 security rounds).
+		// The Malta list is counted by DISTINCT dates (M17-38 choice 14): in 2051 and 2056 Good Friday falls on Freedom
+		// Day, the seed's ON CONFLICT skips the second entry, and the live list holds one holiday per date.
 		malta, err := leaverules.MaltaHolidays(year)
 		if err != nil {
 			return ""
@@ -268,15 +270,19 @@ func hrDoneSentence(q url.Values, year int, p leave.HRPage) string {
 		for _, h := range p.Holidays {
 			listed[h.Date] = true
 		}
-		live := 0
+		dates := make(map[workweek.Date]bool, len(malta))
 		for _, h := range malta {
-			if listed[h.Date] {
+			dates[h.Date] = true
+		}
+		live := 0
+		for d := range dates {
+			if listed[d] {
 				live++
 			}
 		}
 		y := strconv.Itoa(year)
 		switch {
-		case n == 0 && live == len(malta):
+		case n == 0 && live == len(dates):
 			return "All Malta holidays for " + y + " are already in the list."
 		case n == 1 && live >= 1:
 			return "Added 1 holiday for " + y + "."
