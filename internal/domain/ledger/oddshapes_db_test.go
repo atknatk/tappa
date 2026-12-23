@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 )
 
@@ -205,13 +206,21 @@ func TestAnomalies_ThePlaqueJumpNamesItsCounters(t *testing.T) {
 		}
 	}
 
+	// S's two reads are on last week's Wednesday noon (Malta, KM's zone) and that day is asked: "a minute ago" read
+	// through the default week lost them to the week before on Mondays just after 00:00.
+	malta, err := time.LoadLocation("Europe/Malta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wed := workweek.WeekOf(workweek.DateIn(time.Now(), malta)).Monday().AddDays(-5)
+	noon := hLocal(t, wed.String(), "12:00:00")
 	s := w.tag(w.km, w.venue[w.km])
-	w.jumpTap(s, time.Now().Add(-2*time.Minute), 700, 2, true)
+	w.jumpTap(s, noon, 700, 2, true)
 	w.exec(`INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, queued, policy_context,
 	                                  site_tenant_id, site_location_id, site_tag_uid)
-	        VALUES ($1, $2, now() - interval '1 minute', 'ok', 'nfc', 'in', true, 791, false, '{"tap:ctrGap": 90}', $3, $4, $5)`,
-		w.kf, w.staff[w.kf][0], w.km, w.venue[w.km], s)
-	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll()})
+	        VALUES ($1, $2, $6, 'ok', 'nfc', 'in', true, 791, false, '{"tap:ctrGap": 90}', $3, $4, $5)`,
+		w.kf, w.staff[w.kf][0], w.km, w.venue[w.km], s, noon.Add(time.Minute))
+	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: wed})
 	if err != nil {
 		t.Fatal(err)
 	}

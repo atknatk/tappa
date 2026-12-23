@@ -48,6 +48,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/checkin"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/policy"
 	"github.com/atknatk/tappa/internal/session"
@@ -2026,6 +2027,35 @@ func (h *tapHarness) verdictBreakdown(t *testing.T, employeeID uuid.UUID) map[st
 	return out
 }
 
+// ageInThisWeek is age, or less, so that a record aged by it from now is still in this week of the business's zone:
+// Hours reads the default week from its local Monday 00:00, so a check-in before that midnight leaves the check-out
+// a seam (StartedEarlier) and nothing awaiting -- red on Mondays just after 00:00. Inside the week's first two
+// minutes it waits them out, so the record is still more than 60 s (the person debounce) older than the tap.
+func (h *tapHarness) ageInThisWeek(t *testing.T, age time.Duration) time.Duration {
+	t.Helper()
+	var name string
+	if err := ownerTenantTx(t, h.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT timezone FROM tenants WHERE id = $1`, h.tenantID).Scan(&name)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		t.Fatalf("the business's zone %q: %v", name, err)
+	}
+	now := time.Now()
+	monday := workweek.WeekAt(now, zone).Monday()
+	since := now.Sub(time.Date(monday.Year, monday.Month, monday.Day, 0, 0, 0, 0, zone))
+	if since >= age+time.Minute {
+		return age
+	}
+	if since < 2*time.Minute {
+		time.Sleep(2*time.Minute - since)
+		since = 2 * time.Minute
+	}
+	return since - 30*time.Second
+}
+
 // TestCheckinDB_AFlaggedTapWithASilentScreenIsStillFlaggedQueuedAndNotCounted is the data half of
 // the user's §9 decision of 2026-11-02: the employee's screen says nothing of approval, and
 // nothing below the screen moved. A real flagged check-out off the network, closing a flagged
@@ -2034,7 +2064,7 @@ func (h *tapHarness) verdictBreakdown(t *testing.T, employeeID uuid.UUID) map[st
 func TestCheckinDB_AFlaggedTapWithASilentScreenIsStillFlaggedQueuedAndNotCounted(t *testing.T) {
 	h := newTapHarness(t)
 	in := "in"
-	h.seedAgedRecord(t, h.employeeID, 10*time.Minute, &in, "flag", false)
+	h.seedAgedRecord(t, h.employeeID, h.ageInThisWeek(t, 10*time.Minute), &in, "flag", false)
 
 	w := h.postFrom(t, h.nfcContext(uint32(h.startCtr)+1), h.sessionCookieFor(t), "198.51.100.9:5000", nil)
 	if w.Code != http.StatusOK {
