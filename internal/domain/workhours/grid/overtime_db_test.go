@@ -191,8 +191,22 @@ func TestOvertimeDB_PartnerPunchesIsByBusinessDay(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
 	svc = w.overtimeService(svc)
 	peerTenant, peerVenue, plaque := w.partner()
+	// The month is one whose read window ends on its last owned week's Sunday. A month whose last calendar day comes
+	// after that Sunday (November 2026 ends on Monday the 30th, a day of December's week) ends its window on a day no
+	// scored week holds: the pair would set the bit and add no worked minute under either rule -- the weeks are the
+	// month's owned weeks (HR-REF §4.4.1), the window only what is fetched. Which month that is depends on the day the
+	// test runs, so it is searched for, not assumed (this test was red on 2026-12-23 for exactly that).
 	month := workweek.WeekOf(w.week.Monday().AddDays(-35)).OwningMonth()
+	for range 12 {
+		if ws := month.Weeks(); month.ReadWindow().Through == ws[len(ws)-1].Sunday() {
+			break
+		}
+		month = month.Prev()
+	}
 	window := month.ReadWindow()
+	if ws := month.Weeks(); window.Through != ws[len(ws)-1].Sunday() {
+		t.Fatalf("CONTROL: no month in a year before %v ends its window on its last owned Sunday", w.week)
+	}
 	if !window.Through.Before(w.week.Monday()) {
 		t.Fatalf("CONTROL: the month's window %v reaches the world's week %v", window, w.week)
 	}
