@@ -28,3 +28,17 @@ WHERE e.tenant_id = @tenant_id
                     AND a.effective_from <= @as_of::date
                     AND a.location_id = ANY (@scope_locations::uuid[])))
 ORDER BY e.id;
+
+-- name: ListOvertimeRowUnits :many
+-- The unit rows the resolver chooses from on @as_of (the month's last calendar day) for the month's candidates
+-- alone: ListEmployeeUnitAssignmentsUpTo's columns and order, narrowed to @employee_ids so that a branch's month does
+-- not read the unit history of the whole business. tenant.ResolveUnits picks each person's row.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+-- employee_unit_assignments_tenant_employee_from_idx (tenant_id, employee_id, effective_from).
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = @tenant_id
+  AND a.employee_id = ANY (@employee_ids::uuid[])
+  AND a.effective_from <= @as_of::date
+ORDER BY a.employee_id, a.effective_from, a.created_at, a.id;

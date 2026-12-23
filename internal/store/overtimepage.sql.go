@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -81,6 +82,63 @@ func (q *Queries) ListOvertimeRowPeople(ctx context.Context, arg ListOvertimeRow
 			&i.Status,
 			&i.HireDate,
 			&i.TerminationDate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOvertimeRowUnits = `-- name: ListOvertimeRowUnits :many
+SELECT a.id, a.employee_id, a.location_id, a.department_id, a.effective_from, a.created_at
+FROM employee_unit_assignments a
+WHERE a.tenant_id = $1
+  AND a.employee_id = ANY ($2::uuid[])
+  AND a.effective_from <= $3::date
+ORDER BY a.employee_id, a.effective_from, a.created_at, a.id
+`
+
+type ListOvertimeRowUnitsParams struct {
+	TenantID    uuid.UUID
+	EmployeeIds []uuid.UUID
+	AsOf        pgtype.Date
+}
+
+type ListOvertimeRowUnitsRow struct {
+	ID            uuid.UUID
+	EmployeeID    uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	CreatedAt     time.Time
+}
+
+// The unit rows the resolver chooses from on @as_of (the month's last calendar day) for the month's candidates
+// alone: ListEmployeeUnitAssignmentsUpTo's columns and order, narrowed to @employee_ids so that a branch's month does
+// not read the unit history of the whole business. tenant.ResolveUnits picks each person's row.
+//
+// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+// employee_unit_assignments_tenant_employee_from_idx (tenant_id, employee_id, effective_from).
+func (q *Queries) ListOvertimeRowUnits(ctx context.Context, arg ListOvertimeRowUnitsParams) ([]ListOvertimeRowUnitsRow, error) {
+	rows, err := q.db.Query(ctx, listOvertimeRowUnits, arg.TenantID, arg.EmployeeIds, arg.AsOf)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOvertimeRowUnitsRow{}
+	for rows.Next() {
+		var i ListOvertimeRowUnitsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EmployeeID,
+			&i.LocationID,
+			&i.DepartmentID,
+			&i.EffectiveFrom,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

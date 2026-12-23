@@ -233,6 +233,9 @@ const (
 	// release switch is on for (FD-1), so it lives in SwitchSections (below) and its route answers 404 while the
 	// switch is off.
 	TabWorkHours PanelTab = "work-hours"
+	// TabOvertime is a payroll month's weekly overtime balances and net per person (M17-40, ADR 0052): the overtime
+	// reader's figures, drawn and never computed. A switch section like Work Hours (SwitchSections, OvertimeOnly).
+	TabOvertime PanelTab = "overtime"
 	// TabHR is head office's HR settings (M17-24, ADR 0052 Ç7): the public holidays, the six leave types' numbers and
 	// the HR parameters. Drawn only for head office while the panel has the HR settings service (HROnly).
 	TabHR PanelTab = "hr"
@@ -327,6 +330,12 @@ type PanelSection struct {
 	// is on for the business (M17-34, FD-1) -- ShiftsOnly's shape. A chrome with the bit unset (PanelChrome.WorkHours
 	// false) is byte for byte the chrome before M17-34.
 	WorkHoursOnly bool
+
+	// OvertimeOnly hides this section's TAB unless the panel has the Overtime page's readers AND the parity release
+	// switch is on for the business (M17-40) -- WorkHoursOnly's shape, with its own bit so that no tab is drawn for a
+	// panel whose overtime reader is not wired. A chrome with the bit unset (PanelChrome.Overtime false) is byte for
+	// byte the chrome before M17-40.
+	OvertimeOnly bool
 }
 
 // PanelSections is the panel's sections, in the order CLAUDE.md §9 and
@@ -487,10 +496,17 @@ var SwitchSections = []PanelSection{
 		Blurb:         "A unit's week of worked hours as the server counts them: who worked which day, and the week's total.",
 		WorkHoursOnly: true,
 	},
+	{
+		// Drawn after Work Hours (M17-40 choice 1): both follow Shifts, in this table's order.
+		Tab: TabOvertime, Label: "Overtime", Href: "/admin/overtime", Task: "M17-40",
+		Short: "Overtime", Icon: components.IconOvertime,
+		Blurb:        "A payroll month per person: each week's balance against the contract hours, and what the month comes to.",
+		OvertimeOnly: true,
+	},
 }
 
 // switchSectionAfter is the PanelSections row each switch section is drawn after.
-var switchSectionAfter = map[PanelTab]PanelTab{TabWorkHours: TabShifts}
+var switchSectionAfter = map[PanelTab]PanelTab{TabWorkHours: TabShifts, TabOvertime: TabShifts}
 
 // navSections is PanelSections with each switch section after the row it follows: the navigation's order.
 func navSections() []PanelSection {
@@ -579,6 +595,10 @@ type PanelChrome struct {
 	// WorkHours draws the Work Hours tab (M17-34): true when the panel has the grid's reader and the parity release
 	// switch is on for the business (FD-1). The zero value draws the chrome exactly as it was before M17-34.
 	WorkHours bool
+
+	// Overtime draws the Overtime tab (M17-40): true when the panel has the Overtime page's readers and the parity
+	// release switch is on for the business. The zero value draws the chrome exactly as it was before M17-40.
+	Overtime bool
 
 	// THE SECTION'S OWN HEADING (M12-01). Every board of the redesign opens its page the same
 	// way -- a mono eyebrow line, a big title, sometimes a trail back to the parent page and a

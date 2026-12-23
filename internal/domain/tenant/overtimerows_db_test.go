@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/internal/store"
 )
 
 // TestOvertimeRowsDB_TheViewIsInTheStatement: head office reads the business's three people -- the fixture's person
@@ -77,5 +79,119 @@ func TestOvertimeRowsDB_TheViewIsInTheStatement(t *testing.T) {
 	}
 	if _, err := f.staff.OvertimeRows(ctx, uuid.Nil, june, permission.ViewAll()); err == nil {
 		t.Error("a read with no business answered, want a refusal")
+	}
+}
+
+// TestOvertimeRowsDB_AMoveInsideTheMonthIsTheStatementsSupersetAndGosDrop (choices 2 and 4): a person added at St
+// Julians and moved to Sliema inside June (the move takes effect on 06-15) has both unit rows in force by 06-30.
+//   - The statement, asked for St Julians' view, returns them: one of their rows is at St Julians (the superset).
+//   - The row read drops them from St Julians' view: the row in force on the month's last day is Sliema's.
+//   - Sliema's view and head office's draw them with Sliema as the home unit.
+func TestOvertimeRowsDB_AMoveInsideTheMonthIsTheStatementsSupersetAndGosDrop(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	f.at(t, "2054-06-03T10:00:00Z")
+	mover, err := f.staff.Add(ctx, f.addCmd("Overtime Mover"))
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	f.at(t, "2054-06-10T10:00:00Z")
+	if _, err := f.staff.Move(ctx, MoveCommand{TenantID: f.tenantID, EmployeeID: mover.ID, ActorID: f.actorID, Actor: f.actor(),
+		LocationID: f.otherVenue}); err != nil {
+		t.Fatalf("Move: %v", err)
+	}
+	d, err := workweek.ParseDate("2054-06-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	june := workweek.MonthOf(d)
+
+	var superset bool
+	if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		got, err := store.New(tx).ListOvertimeRowPeople(ctx, store.ListOvertimeRowPeopleParams{
+			TenantID: f.tenantID, AsOf: pgDay(june.Last()), ScopeLocations: []uuid.UUID{f.locationID},
+		})
+		for _, p := range got {
+			superset = superset || p.ID == mover.ID
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !superset {
+		t.Fatal("PREMISE: the statement does not return the mover for St Julians' view, so the Go drop is not exercised")
+	}
+
+	rows := func(view permission.View) map[uuid.UUID]OvertimeRow {
+		t.Helper()
+		got, err := f.staff.OvertimeRows(ctx, f.tenantID, june, view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[uuid.UUID]OvertimeRow{}
+		for _, r := range got {
+			out[r.EmployeeID] = r
+		}
+		return out
+	}
+	if _, ok := rows(permission.ViewOf(f.locationID))[mover.ID]; ok {
+		t.Error("St Julians' view draws the mover, whose unit on 06-30 is Sliema's")
+	}
+	if r, ok := rows(permission.ViewOf(f.otherVenue))[mover.ID]; !ok || r.Home.LocationID != f.otherVenue || r.HomeName != "Sliema" {
+		t.Errorf("Sliema's view: the mover is %+v (drawn %v), want a row with Sliema as home", r, ok)
+	}
+	if r := rows(permission.ViewAll())[mover.ID]; r.Home.LocationID != f.otherVenue {
+		t.Errorf("head office: the mover's home is %+v, want Sliema", r.Home)
+	}
+}
+
+// TestOvertimeRowsStoreDB_TheStatementsReadOneBusiness (the store-level twin of a96779bb for this file's two
+// statements; CLAUDE.md §6: the isolation test and the production query want different shapes). The data is the
+// fixture's business A -- a person added there has a unit row --, the other business is B:
+//   - Belt: in A's transaction (RLS shows A), asked for B by name, head office's view -- only the statements' own
+//     tenant predicates hide A's rows.
+//   - RLS: in B's transaction, asked for A by name -- the predicates name A, so only RLS hides them.
+//   - CONTROL: in A's transaction, asked for A, each statement reads the person.
+func TestOvertimeRowsStoreDB_TheStatementsReadOneBusiness(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	f.at(t, "2054-06-03T10:00:00Z")
+	p, err := f.staff.Add(ctx, f.addCmd("Overtime Store"))
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	asOf, err := workweek.ParseDate("2054-06-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(ctxTenant, asked uuid.UUID) (people, units int) {
+		t.Helper()
+		if err := f.data.WithTenant(ctx, ctxTenant, func(ctx context.Context, tx pgx.Tx) error {
+			q := store.New(tx)
+			got, err := q.ListOvertimeRowPeople(ctx, store.ListOvertimeRowPeopleParams{TenantID: asked, AsOf: pgDay(asOf), ScopeAll: true})
+			if err != nil {
+				return err
+			}
+			for _, g := range got {
+				if g.ID == p.ID {
+					people++
+				}
+			}
+			u, err := q.ListOvertimeRowUnits(ctx, store.ListOvertimeRowUnitsParams{TenantID: asked, EmployeeIds: []uuid.UUID{p.ID}, AsOf: pgDay(asOf)})
+			units = len(u)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return people, units
+	}
+	if people, units := count(f.tenantID, f.tenantID); people != 1 || units != 1 {
+		t.Fatalf("CONTROL: A reads %d of its person and %d unit rows; want 1 and 1", people, units)
+	}
+	if people, units := count(f.tenantID, f.foreignTenant); people != 0 || units != 0 {
+		t.Errorf("belt: in A's transaction, asked for B, %d people and %d unit rows of A's person are read", people, units)
+	}
+	if people, units := count(f.foreignTenant, f.tenantID); people != 0 || units != 0 {
+		t.Errorf("RLS: in B's transaction, asked for A, %d people and %d unit rows of A's person are read", people, units)
 	}
 }

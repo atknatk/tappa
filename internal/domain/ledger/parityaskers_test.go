@@ -29,6 +29,9 @@ var parityAskers = map[string][]string{
 		// M17-38's overtime reader (grid.Service.UseOvertime's on): the engine scores the single path's minutes, so a
 		// business whose key is off gets no overtime figure (choice 2).
 		"grid.UseOvertime: overtime is the parity path's (ErrNotAvailable while the business's key is off)",
+		// M17-40's Overtime page (OvertimeDeps.On): the page draws the overtime reader's figures, so a business whose
+		// key is off gets the router's 404 and no tab rather than a page the reader would refuse (overtimeOn).
+		"OvertimeDeps.On: the Overtime page is the parity path's (the page answers 404 while the business's key is off)",
 	},
 }
 

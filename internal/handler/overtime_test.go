@@ -1,0 +1,474 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/a-h/templ"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/internal/adminauth"
+	"github.com/atknatk/tappa/internal/domain/overtime"
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workhours/grid"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/web/templates/pages"
+)
+
+// The Overtime page (M17-40) through the real router, with fakes of the row read and the overtime reader: what the page
+// draws for each shape of answer, what it hands each reader, and what it never reads. No database.
+
+var (
+	otAda   = uuid.MustParse("00000000-0000-4000-8000-0000000007a1")
+	otBen   = uuid.MustParse("00000000-0000-4000-8000-0000000007a2")
+	otCleo  = uuid.MustParse("00000000-0000-4000-8000-0000000007a3")
+	otDan   = uuid.MustParse("00000000-0000-4000-8000-0000000007a4")
+	otMonth = workweek.Month{Year: 2026, Month: 6}
+)
+
+// fakeOvertimeRows answers the row read and records each view it was asked in.
+type fakeOvertimeRows struct {
+	mu     sync.Mutex
+	rows   []tenant.OvertimeRow
+	err    error
+	views  []permission.View
+	months []workweek.Month
+}
+
+func (f *fakeOvertimeRows) OvertimeRows(_ context.Context, _ uuid.UUID, m workweek.Month, view permission.View) ([]tenant.OvertimeRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.views, f.months = append(f.views, view), append(f.months, m)
+	return append([]tenant.OvertimeRow(nil), f.rows...), f.err
+}
+
+func (f *fakeOvertimeRows) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.views)
+}
+
+// fakeOvertimeFigures answers the overtime reader and records each query.
+type fakeOvertimeFigures struct {
+	mu      sync.Mutex
+	people  []grid.OvertimePerson
+	err     error
+	queries []grid.OvertimeQuery
+}
+
+func (f *fakeOvertimeFigures) Overtime(_ context.Context, q grid.OvertimeQuery) ([]grid.OvertimePerson, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queries = append(f.queries, q)
+	return f.people, f.err
+}
+
+func (f *fakeOvertimeFigures) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.queries)
+}
+
+// otWorld is a signed-in panel with the Overtime page wired.
+type otWorld struct {
+	b       *browser
+	rows    *fakeOvertimeRows
+	figures *fakeOvertimeFigures
+	// todays are the days WeekOver was built from.
+	todays []workweek.Date
+}
+
+type otOptions struct {
+	role   string
+	scope  permission.Scope
+	on     bool
+	noWeek bool
+	// branch is the branch manager's selected branch (uuid.Nil: none chosen).
+	branch uuid.UUID
+}
+
+func newOvertimeWorld(t *testing.T, o otOptions, rows *fakeOvertimeRows, figures *fakeOvertimeFigures) *otWorld {
+	t.Helper()
+	w := &otWorld{rows: rows, figures: figures}
+	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
+		return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
+			Role: o.role, FullName: "KF Admin", Scope: o.scope}, nil
+	}}
+	deps := OvertimeDeps{Rows: rows, Figures: figures, Today: newGrid(), TooMany: grid.ErrTooMany,
+		On: func(id uuid.UUID) bool { return o.on && id == panelTestTenant }}
+	if !o.noWeek {
+		deps.WeekOver = func(today workweek.Date) func(workweek.Week) bool {
+			w.todays = append(w.todays, today)
+			return func(wk workweek.Week) bool { return wk.Sunday().Before(today) }
+		}
+	}
+	prefs := &fakePrefs{}
+	if o.branch != uuid.Nil {
+		prefs.choice = adminauth.UnitChoice{Selected: true, Unit: adminauth.PanelUnit{LocationID: o.branch}}
+	}
+	records := newFakeLedger()
+	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{},
+		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
+		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler),
+		ShiftGrid(newGrid()), PanelPreferences(prefs), EmployeeCard(newFakeCard()), Overtime(deps))
+	if err != nil {
+		t.Fatalf("NewAdminAuth: %v", err)
+	}
+	r := chi.NewRouter()
+	h.Mount(r)
+	registerPanel(r, h)
+	w.b = newBrowser(t, r)
+	w.b.cookies[adminauth.CookieName] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	return w
+}
+
+func headOffice() otOptions { return otOptions{role: "owner", scope: ownerScope(), on: true} }
+
+func otGET(t *testing.T, w *otWorld, path string, want int) string {
+	t.Helper()
+	rec := w.b.do(http.MethodGet, path, nil)
+	if rec.Code != want {
+		t.Fatalf("GET %s: %d, want %d\n%s", path, rec.Code, want, rec.Body.String())
+	}
+	return rec.Body.String()
+}
+
+// otRows are four people of the view: Ada and Ben at the venue of gridVenue, Cleo at a department, Dan with no unit.
+func otRows() *fakeOvertimeRows {
+	dept := gridDept
+	return &fakeOvertimeRows{rows: []tenant.OvertimeRow{
+		{EmployeeID: otAda, Name: "Ada Abela", Code: "E-001", Home: tenant.Unit{LocationID: gridVenue}, HasHome: true, HomeName: "St Julians"},
+		{EmployeeID: otBen, Name: "Ben Borg", Code: "E-002", Home: tenant.Unit{LocationID: gridVenue}, HasHome: true, HomeName: "St Julians"},
+		{EmployeeID: otCleo, Name: "Cleo Cassar", Home: tenant.Unit{LocationID: gridVenue, DepartmentID: &dept}, HasHome: true, HomeName: "St Julians · Kitchen"},
+		{EmployeeID: otDan, Name: "Dan Debono", Code: "E-004"},
+	}}
+}
+
+// otMonthOf is a month result over June 2026's weeks, each week built by shape(i, week).
+func otMonthOf(t overtime.Totals, shape func(i int, wk workweek.Week) overtime.WeekResult) overtime.MonthResult {
+	m := overtime.MonthResult{Month: otMonth, Totals: t, Eligible: true}
+	for i, wk := range otMonth.Weeks() {
+		r := shape(i, wk)
+		r.Week = wk
+		m.Weeks = append(m.Weeks, r)
+	}
+	return m
+}
+
+func settled(balance int64) overtime.WeekResult {
+	return overtime.WeekResult{State: overtime.Settled, Balance: balance, Worked: 2400 + balance, Owed: 2400}
+}
+
+// otFigures: Ada +2h 5m over the month, Ben 1h 30m short, Cleo paid hourly, Dan eligible at zero with no punches.
+func otFigures() *fakeOvertimeFigures {
+	ada := otMonthOf(overtime.Totals{Overtime: 125}, func(i int, _ workweek.Week) overtime.WeekResult {
+		switch i {
+		case 0:
+			return overtime.WeekResult{State: overtime.NotEmployed}
+		case 1:
+			r := settled(125)
+			r.Partial, r.Credit = true, 480
+			return r
+		case 2:
+			return settled(0)
+		}
+		return overtime.WeekResult{State: overtime.NotOver}
+	})
+	ben := otMonthOf(overtime.Totals{Deficit: 90, Incomplete: true}, func(i int, _ workweek.Week) overtime.WeekResult {
+		r := settled(-90)
+		r.Incomplete = i == 0
+		return r
+	})
+	dan := otMonthOf(overtime.Totals{}, func(int, workweek.Week) overtime.WeekResult { return settled(0) })
+	dan.Exempt = overtime.NoPunches
+	return &fakeOvertimeFigures{people: []grid.OvertimePerson{
+		{EmployeeID: otAda, Month: ada},
+		{EmployeeID: otBen, Month: ben},
+		{EmployeeID: otCleo, Month: overtime.MonthResult{Month: otMonth, Reason: overtime.Hourly}},
+		{EmployeeID: otDan, Month: dan},
+	}}
+}
+
+const otJune = "/admin/overtime?month=2026-06"
+
+// TestOvertime_TheSwitchOffIsTheRoutersOwn404AndNoTab (Kabul 7): a business the parity switch is off for -- or a panel
+// whose T5 rule is not wired (TODO(M17-39)) -- answers the route with the bytes an unrouted path answers, and its chrome
+// draws no tab. The positive control: with the switch on, the tab is drawn and the page opens.
+func TestOvertime_TheSwitchOffIsTheRoutersOwn404AndNoTab(t *testing.T) {
+	plain := httptest.NewRecorder()
+	http.NotFound(plain, httptest.NewRequest(http.MethodGet, "/", nil))
+	off := headOffice()
+	off.on = false
+	unwired := headOffice()
+	unwired.noWeek = true
+	for name, o := range map[string]otOptions{"switch off": off, "no week rule": unwired} {
+		w := newOvertimeWorld(t, o, otRows(), otFigures())
+		rec := w.b.do(http.MethodGet, otJune, nil)
+		if rec.Code != http.StatusNotFound || rec.Body.String() != plain.Body.String() {
+			t.Errorf("%s: GET %s answered %d %q, want the router's own 404", name, otJune, rec.Code, rec.Body.String())
+		}
+		if strings.Contains(otGET(t, w, "/admin", http.StatusOK), `href="/admin/overtime"`) {
+			t.Errorf("%s: the chrome links the Overtime page", name)
+		}
+		if w.rows.calls() != 0 || w.figures.calls() != 0 {
+			t.Errorf("%s: a reader was asked behind a closed page", name)
+		}
+	}
+	w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+	if body := otGET(t, w, otJune, http.StatusOK); !strings.Contains(body, `href="/admin/overtime"`) {
+		t.Error("POSITIVE CONTROL FAILED: the switch is on and the chrome draws no Overtime tab")
+	}
+}
+
+// TestOvertime_TheMonthParameter (Kabul 8): a malformed or out-of-range month is 400 before any read; the default is
+// the business's month; a future month is 200 and every week of it is not over by T5's rule as wired.
+func TestOvertime_TheMonthParameter(t *testing.T) {
+	for _, raw := range []string{"2026-13", "2026-6", "26-06", "1999-12", "2100-01", "2026-06-01", "june", "2026_06"} {
+		w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+		body := otGET(t, w, "/admin/overtime?month="+raw, http.StatusBadRequest)
+		if !strings.Contains(body, "That month could not be read") {
+			t.Errorf("month %q: the 400 is not the month's problem page", raw)
+		}
+		if w.rows.calls() != 0 || w.figures.calls() != 0 {
+			t.Errorf("month %q: a reader was asked for a month refused", raw)
+		}
+	}
+	for raw, want := range map[string]workweek.Month{"2000-01": {Year: 2000, Month: 1}, "2099-12": {Year: 2099, Month: 12}} {
+		w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+		otGET(t, w, "/admin/overtime?month="+raw, http.StatusOK)
+		if w.rows.months[0] != want {
+			t.Errorf("month %q read as %v", raw, w.rows.months[0])
+		}
+	}
+
+	w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+	body := otGET(t, w, "/admin/overtime", http.StatusOK)
+	if w.rows.months[0] != workweek.MonthOf(gridToday) || !strings.Contains(body, "June 2026") {
+		t.Errorf("the default month is %v, want the business's (%v), labelled June 2026", w.rows.months[0], workweek.MonthOf(gridToday))
+	}
+
+	w = newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+	otGET(t, w, "/admin/overtime?month=2027-03", http.StatusOK)
+	q := w.figures.queries[0]
+	if len(w.todays) != 1 || w.todays[0] != gridToday {
+		t.Fatalf("T5's rule was built from %v, want the business's day %v", w.todays, gridToday)
+	}
+	for _, wk := range q.Month.Weeks() {
+		if q.Finished(wk) {
+			t.Errorf("a future month's week %v is over by the rule the page passed", wk.Monday())
+		}
+	}
+}
+
+// TestOvertime_HeadOfficeAsksTheReaderWithEveryOpenAnswerSet: the reader gets the view's people, the month, T5's rule,
+// T6 Counted and T9 the whole business -- each set at the call site, none left to a default.
+func TestOvertime_HeadOfficeAsksTheReaderWithEveryOpenAnswerSet(t *testing.T) {
+	w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+	otGET(t, w, otJune, http.StatusOK)
+	if w.figures.calls() != 1 {
+		t.Fatalf("the reader was asked %d times, want once", w.figures.calls())
+	}
+	q := w.figures.queries[0]
+	if q.TenantID != panelTestTenant || q.Month != otMonth || q.Finished == nil {
+		t.Errorf("query %+v: want this business, June 2026 and a week rule", q)
+	}
+	if q.Partners != grid.PartnersCounted || !q.CreditView.All() {
+		t.Errorf("open answers: partners %v, credit view all %v; want Counted and the whole business", q.Partners, q.CreditView.All())
+	}
+	if len(q.People) != 4 || !w.rows.views[0].All() {
+		t.Errorf("people %v in view all %v; want the four rows of head office's view", q.People, w.rows.views[0].All())
+	}
+}
+
+// TestOvertime_ABranchGetsItsRowsAndNoFigure: a branch's view reads its rows in its own view and never asks the
+// reader (Bekleyen: T6, T9); every row says its figures are not available yet.
+func TestOvertime_ABranchGetsItsRowsAndNoFigure(t *testing.T) {
+	o := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true, branch: branchHome}
+	w := newOvertimeWorld(t, o, otRows(), otFigures())
+	body := otGET(t, w, otJune, http.StatusOK)
+	if w.figures.calls() != 0 {
+		t.Error("a branch's view asked the overtime reader")
+	}
+	if v := w.rows.views; len(v) != 1 || v[0].All() || len(v[0].Locations()) != 1 || v[0].Locations()[0] != branchHome {
+		t.Errorf("the rows were read in %v, want the selected branch alone", v)
+	}
+	if n := strings.Count(body, "Not available yet"); n != 4 {
+		t.Errorf("%d rows say their figures are not available, want 4", n)
+	}
+	for _, never := range []string{"+2h", "week not over", "Not eligible"} {
+		if strings.Contains(body, never) {
+			t.Errorf("a branch's page draws %q", never)
+		}
+	}
+}
+
+// TestOvertime_AnEmptyViewReadsNothing (the T9 note): a branch manager with no branch chosen gets an empty page, and
+// neither reader is asked.
+func TestOvertime_AnEmptyViewReadsNothing(t *testing.T) {
+	o := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true}
+	w := newOvertimeWorld(t, o, otRows(), otFigures())
+	body := otGET(t, w, otJune, http.StatusOK)
+	if w.rows.calls() != 0 || w.figures.calls() != 0 {
+		t.Errorf("an empty view asked the readers: rows %d, figures %d", w.rows.calls(), w.figures.calls())
+	}
+	if !strings.Contains(body, "Choose a branch") {
+		t.Error("the empty view does not say to choose a branch")
+	}
+}
+
+// TestOvertime_APersonFromTheRequestIsAskedOfTheCardFirst (Kabul 4's new line): ?person= is checked against the card's
+// scope before any read. Another branch's person, a malformed id and nobody get the card's one 404 and reach no
+// reader; the branch's own person opens the page narrowed to them.
+func TestOvertime_APersonFromTheRequestIsAskedOfTheCardFirst(t *testing.T) {
+	o := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true, branch: branchHome}
+	for name, raw := range map[string]string{
+		"another branch's person": cardPersonOther.String(),
+		"nobody":                  uuid.NewString(),
+		"a malformed id":          "not-an-id",
+	} {
+		w := newOvertimeWorld(t, o, otRows(), otFigures())
+		body := otGET(t, w, otJune+"&person="+raw, http.StatusNotFound)
+		if !strings.Contains(body, problemCardUnknown.Title) {
+			t.Errorf("%s: the 404 is not the card's", name)
+		}
+		if w.rows.calls() != 0 || w.figures.calls() != 0 {
+			t.Errorf("%s: a reader was asked before the card's scope refused", name)
+		}
+	}
+	rows := otRows()
+	rows.rows = append(rows.rows, tenant.OvertimeRow{EmployeeID: cardPersonHome, Name: "Hana Home", HasHome: true,
+		Home: tenant.Unit{LocationID: branchHome}, HomeName: "Branch"})
+	w := newOvertimeWorld(t, o, rows, otFigures())
+	body := otGET(t, w, otJune+"&person="+cardPersonHome.String(), http.StatusOK)
+	if !strings.Contains(body, "Hana Home") || strings.Contains(body, "Ada Abela") {
+		t.Error("the page opened for a person draws other rows, or not theirs")
+	}
+	if !strings.Contains(body, "person="+cardPersonHome.String()) {
+		t.Error("the month stepper drops the person the page was opened for")
+	}
+}
+
+// TestOvertime_TheCellsTheNetAndTheOrder (choices 5-7 and 9): what each week and each month draws, and the rows in
+// net overtime descending, then the name, then the id.
+func TestOvertime_TheCellsTheNetAndTheOrder(t *testing.T) {
+	w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+	body := otGET(t, w, otJune, http.StatusOK)
+	order := []string{"Ada Abela", "Cleo Cassar", "Dan Debono", "Ben Borg"}
+	last := -1
+	for _, name := range order {
+		i := strings.Index(body, name)
+		if i < last {
+			t.Errorf("rows are not in the order %v", order)
+		}
+		last = i
+	}
+	row := func(id uuid.UUID) string {
+		t.Helper()
+		m := regexp.MustCompile(`(?s)<tr id="overtime-row-` + id.String() + `">.*?</tr>`).FindString(body)
+		if m == "" {
+			t.Fatalf("no row for %s", id)
+		}
+		return m
+	}
+	ada := row(otAda)
+	for _, want := range []string{"E-001 · St Julians", "week not over", "+2h 5m", "joined or left during the week",
+		"2h 5m", "8h 0m leave credit", "/admin/work-hours?unit=" + gridVenue.String() + "&amp;week=2026-06-08"} {
+		if !strings.Contains(ada, want) {
+			t.Errorf("Ada's row lacks %q", want)
+		}
+	}
+	ben := row(otBen)
+	if !strings.Contains(ben, "-1h 30m") || !strings.Contains(ben, `class="text-tomato"`) || !strings.Contains(ben, "Incomplete") {
+		t.Errorf("Ben's shortfall is not a tomato minus with its incomplete mark: %s", ben)
+	}
+	cleo := row(otCleo)
+	if !strings.Contains(cleo, "— · St Julians · Kitchen") || !strings.Contains(cleo, "Not eligible — paid hourly") {
+		t.Errorf("Cleo's row is not the merged ineligible cell with a dashed code: %s", cleo)
+	}
+	if strings.Contains(cleo, "/admin/work-hours") {
+		t.Errorf("an ineligible row links Work Hours: %s", cleo)
+	}
+	dan := row(otDan)
+	if !strings.Contains(dan, "E-004 · —") || !strings.Contains(dan, "No clock-ins in the month") || strings.Contains(dan, "/admin/work-hours") {
+		t.Errorf("Dan (no unit, no punches) is not drawn without a link and with the exemption: %s", dan)
+	}
+}
+
+// TestOvertime_FailuresAndTheReadCap: a row read that fails is 503 with a retry; the reader's cap draws the rows and
+// no figure; the reader's other failure is 503.
+func TestOvertime_FailuresAndTheReadCap(t *testing.T) {
+	rows := otRows()
+	rows.err = errors.New("down")
+	w := newOvertimeWorld(t, headOffice(), rows, otFigures())
+	if body := otGET(t, w, otJune, http.StatusServiceUnavailable); !strings.Contains(body, "Try again") {
+		t.Error("a failed row read draws no retry")
+	}
+	capped := otFigures()
+	capped.err = grid.ErrTooMany
+	w = newOvertimeWorld(t, headOffice(), otRows(), capped)
+	body := otGET(t, w, otJune, http.StatusOK)
+	if !strings.Contains(body, "too many records") || !strings.Contains(body, "Ada Abela") || strings.Contains(body, "+2h 5m") {
+		t.Error("the read cap does not draw the rows with no figure")
+	}
+	broken := otFigures()
+	broken.err = errors.New("down")
+	w = newOvertimeWorld(t, headOffice(), otRows(), broken)
+	otGET(t, w, otJune, http.StatusServiceUnavailable)
+}
+
+// TestOvertime_TheStepperAndItsNames (Kabul 10): the arrows' names, the polite month label, the scroll region's name and
+// the stepper's two neighbours.
+func TestOvertime_TheStepperAndItsNames(t *testing.T) {
+	w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+	body := otGET(t, w, otJune, http.StatusOK)
+	for _, want := range []string{`aria-label="Earlier month"`, `aria-label="Later month"`, `id="overtime-month" class="font-mono" aria-live="polite">June 2026<`,
+		`role="region" aria-label="Overtime, week by week"`, `href="/admin/overtime?month=2026-05"`, `href="/admin/overtime?month=2026-07"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+}
+
+// TestPanelChrome_TheOvertimeTabIsTheOnlyDifference (choice 1): a chrome with the Overtime bit draws exactly its two
+// links more than one without it, after Work Hours; without the bit the chrome is the one before M17-40.
+func TestPanelChrome_TheOvertimeTabIsTheOnlyDifference(t *testing.T) {
+	render := func(c pages.PanelChrome) string {
+		var buf bytes.Buffer
+		if err := pages.PanelShell(c).Render(templ.WithChildren(context.Background(), templ.Raw(`<p>body</p>`)), &buf); err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		return buf.String()
+	}
+	side := regexp.MustCompile(`<a href="/admin/overtime" class="tab-link[^"]*"[^>]*>.*?</a>`)
+	sheet := regexp.MustCompile(`<li><a href="/admin/overtime" class="sheet-link[^"]*"[^>]*>.*?</a></li>`)
+	for _, c := range []pages.PanelChrome{
+		{FullName: "Maria Borg", Role: "owner", Tab: pages.TabTransactions, Shifts: true, WorkHours: true},
+		{FullName: "Maria Borg", Role: "manager", BranchManager: true, Tab: pages.TabReview, Shifts: true, WorkHours: true},
+	} {
+		off := render(c)
+		c.Overtime = true
+		on := render(c)
+		if strings.Contains(off, `href="/admin/overtime"`) {
+			t.Errorf("%s: the chrome without the bit links the Overtime page", c.Role)
+		}
+		if len(side.FindAllString(on, -1)) != 1 || len(sheet.FindAllString(on, -1)) != 1 {
+			t.Errorf("%s: the Overtime tab is not drawn once in each list", c.Role)
+		}
+		if sheet.ReplaceAllString(side.ReplaceAllString(on, ""), "") != off {
+			t.Errorf("%s: the chrome with the bit differs by more than the tab's two links", c.Role)
+		}
+		if wh, o := strings.Index(on, `href="/admin/work-hours" class="tab-link`), strings.Index(on, `href="/admin/overtime" class="tab-link`); wh < 0 || o < wh {
+			t.Errorf("%s: the Overtime tab is not after Work Hours", c.Role)
+		}
+	}
+}

@@ -13,7 +13,7 @@ package tenant
 //     letter ("employed on any day of the month"): June owns no week that person is scored in;
 //   - an archived person with no termination date is never a row (InPayroll needs a termination in or after the span).
 //
-// THE HOME UNIT (choice 4) is the unit row in force on the month's LAST CALENDAR DAY (MonthUnits' rule, HR-REF §1.2.5),
+// THE HOME UNIT (choice 4) is the unit row that applies on the month's LAST CALENDAR DAY (MonthUnits' rule, HR-REF §1.2.5),
 // with its named cost: that day can sit in the next month's first week, so a move effective that week carries the whole
 // month. A person with no unit row on that day has no home unit: only head office's view draws them (the "—" home cell);
 // a branch's view never does (M17-08's and leave/view.go's named cost, until M17-43 dates /v1's unit writes).
@@ -45,7 +45,7 @@ type OvertimeRow struct {
 	Name       string
 	// Code is employee_code, display only ("" when unset).
 	Code string
-	// Home is the unit in force on the month's last calendar day; HasHome false for a person with no unit then (a row
+	// Home is the unit row that applies on the month's last calendar day; HasHome false for a person with no unit then (a row
 	// of head office's view only).
 	Home    Unit
 	HasHome bool
@@ -94,7 +94,11 @@ func (s *Staff) OvertimeRows(ctx context.Context, tenantID uuid.UUID, m workweek
 				employment: workweek.Employment{Hire: workDate(p.HireDate), Termination: workDate(p.TerminationDate)},
 			})
 		}
-		rows, err := q.ListEmployeeUnitAssignmentsUpTo(ctx, store.ListEmployeeUnitAssignmentsUpToParams{TenantID: tenantID, AsOf: pgDay(last)})
+		ids := make([]uuid.UUID, len(cands))
+		for i, c := range cands {
+			ids[i] = c.id
+		}
+		rows, err := q.ListOvertimeRowUnits(ctx, store.ListOvertimeRowUnitsParams{TenantID: tenantID, EmployeeIds: ids, AsOf: pgDay(last)})
 		if err != nil {
 			return fmt.Errorf("read the unit history: %w", err)
 		}

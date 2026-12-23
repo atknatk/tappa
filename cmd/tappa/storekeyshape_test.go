@@ -910,6 +910,11 @@ var storeSurface = map[string]string{
 	// over a range of days with the rejection's reason, writer and moment, over the caller's own business's rows (the
 	// record view filters in Go, leave.RejectedLeave). Harmless: uuids, dates, strings and a time; no definer.
 	"ListPersonRejectedLeave": "(context.Context, ListPersonRejectedLeaveParams{TenantID uuid.UUID; EmployeeID uuid.UUID; ThroughDay pgtype.Date; FromDay pgtype.Date}) ([]ListPersonRejectedLeaveRow{ID uuid.UUID; TypeCode string; StartDate pgtype.Date; EndDate pgtype.Date; CreatedBy uuid.UUID; SubmittedBy *uuid.UUID; RejectionReason *string; RejectedBy uuid.UUID; RejectedAt time.Time}, error)",
+	// M17-40 (2026-12-23): the Overtime page's rows (db/queries/overtimepage.sql) -- the people of a view in the month's
+	// payroll (the person cell and the employment window) and their unit rows in force by the month's last day. Harmless
+	// by this inventory's test: uuids, strings, dates and a time; none calls a definer.
+	"ListOvertimeRowPeople": "(context.Context, ListOvertimeRowPeopleParams{TenantID uuid.UUID; ScopeAll bool; AsOf pgtype.Date; ScopeLocations []uuid.UUID}) ([]ListOvertimeRowPeopleRow{ID uuid.UUID; FullName string; EmployeeCode *string; Status string; HireDate pgtype.Date; TerminationDate pgtype.Date}, error)",
+	"ListOvertimeRowUnits":  "(context.Context, ListOvertimeRowUnitsParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID; AsOf pgtype.Date}) ([]ListOvertimeRowUnitsRow{ID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.

@@ -5265,6 +5265,13 @@ type Querier interface {
 	//
 	// TENANT SCOPE (section 4.5, belt + braces): each block carries its own tenant_id = @tenant_id beside RLS.
 	ListOvertimeRowPeople(ctx context.Context, arg ListOvertimeRowPeopleParams) ([]ListOvertimeRowPeopleRow, error)
+	// The unit rows the resolver chooses from on @as_of (the month's last calendar day) for the month's candidates
+	// alone: ListEmployeeUnitAssignmentsUpTo's columns and order, narrowed to @employee_ids so that a branch's month does
+	// not read the unit history of the whole business. tenant.ResolveUnits picks each person's row.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx (tenant_id, employee_id, effective_from).
+	ListOvertimeRowUnits(ctx context.Context, arg ListOvertimeRowUnitsParams) ([]ListOvertimeRowUnitsRow, error)
 	// The person's own recent claims for the staff app's "Missing times" screen (M16-43, Q50 (5) (b)):
 	// what was asked, about which record, and whether a manager has decided. The decision's note and
 	// its decider are NOT selected -- the person sees the answer to their own request, nothing about

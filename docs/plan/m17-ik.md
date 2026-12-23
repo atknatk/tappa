@@ -9592,6 +9592,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
        Hours bir `PanelSections` satırı değildir.
      - Bölüm `WorkHoursOnly: true` taşır (`:326-329`, `admin.templ:802`'nin süzgeci). Aynı okuyucuya ve aynı anahtara bağlıdır; ayrı bir
        `OvertimeOnly` bayrağı gerekmez.
+       - **Kod seçimi (2026-12-23, koordinatör onayı):** bölüm ayrı bir `OvertimeOnly` krom biti taşır (`PanelChrome.Overtime`,
+         `overtimeOn`). Gerekçe: T5'in kuralı (M17-39) bağlanmadan sekme çizilmez ve rota 404 döner, Work Hours ise aynı anahtarla açık
+         kalır; bit kapalıyken krom bayt bayt eskisidir (`TestPanelChrome_TheOvertimeTabIsTheOnlyDifference`).
      - Rota `mountSections`'ta elle bağlanır (`internal/handler/dashboard.go:119`'un Work Hours emsali); href `mustSectionHref` ile
        okunur.
    - Kapsam envanterinde sınıf 2'dir (`scopeScoped`, `internal/handler/scope.go`). Matrisin eylemi `ActWorkHours`'tır; adı zaten

@@ -1,0 +1,74 @@
+package pages
+
+// OvertimeView is the Overtime page (M17-40): a payroll month of people, each week's signed balance and the month's
+// result. Every figure is a string the handler printed from the overtime reader's minutes; the template computes
+// nothing, and draws no footer, no summary and no credit line (Bekleyen: T20, T17).
+type OvertimeView struct {
+	PanelChrome
+	// Month is the month's label ("June 2026"); Step is its stepper.
+	Month string
+	Step  OvertimeStep
+	// NoView is a branch manager with no branch chosen: an empty page, and no reader was asked.
+	NoView bool
+	// Failed is a read that failed: the retry sentence, no table.
+	Failed    bool
+	RetryHref string
+	// TooMany is the reader's refusal of a month past the read cap: rows, and no figure.
+	TooMany bool
+	// Pending is a branch's view: the rows are drawn and the figures are not (Bekleyen: T6, T9 -- the branch view's
+	// minutes and credit wait on the user's answers, as on Work Hours' Fixed and Overtime columns).
+	Pending bool
+	// Person is the one person the page was opened for (?person=), "" for everybody in the view.
+	Person string
+	// Weeks are the weeks the month owns, as column heads.
+	Weeks []OvertimeWeekHead
+	Rows  []OvertimeRowView
+}
+
+// OvertimeStep is the month stepper: the month before and after, as page addresses.
+type OvertimeStep struct {
+	PrevHref, NextHref string
+}
+
+// OvertimeWeekHead is one week column's head: "1 Jun — 7 Jun".
+type OvertimeWeekHead struct {
+	Range string
+}
+
+// OvertimeRowView is one person's row.
+type OvertimeRowView struct {
+	ID   string
+	Name string
+	// Who is "{code} · {home unit}", "—" for a missing part.
+	Who string
+	// Ineligible is the merged cell's sentence for a person whose month carries no obligation ("Not eligible —
+	// paid hourly"); "" for an eligible month.
+	Ineligible string
+	Cells      []OvertimeCellView
+	Net        OvertimeFigure
+	// NetIncomplete marks a net over a week with records no business day took.
+	NetIncomplete bool
+	// NoPunches is the no_punches exemption: no shortfall was charged.
+	NoPunches bool
+}
+
+// OvertimeCellView is one week of a row.
+type OvertimeCellView struct {
+	OvertimeFigure
+	// Partial: employed for part of the week (it can add overtime, never a shortfall).
+	Partial bool
+	// Incomplete: some record of the week took no business day.
+	Incomplete bool
+	// Hint is the week's worked, due and leave-credit minutes, in words.
+	Hint string
+	// Href opens the person's home unit's week on Work Hours; "" when there is none to open.
+	Href string
+}
+
+// OvertimeFigure is a printed figure and its tone.
+type OvertimeFigure struct {
+	Text string
+	// Tone is "neg" (a shortfall: tomato, with its minus in the text), "none" (zero, a dash, a week that is not
+	// over: muted) or "" (ink).
+	Tone string
+}
