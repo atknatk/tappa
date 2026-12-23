@@ -17,6 +17,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // bonds is everything an unarchive cancels, counted live for one person.
@@ -324,6 +325,9 @@ func TestUnarchiveDB_ACommandWithoutAVerifiedActorWritesNothing(t *testing.T) {
 	}
 }
 
+// archiveClearOfMidnight is how far from Malta's midnight TestArchiveDB_TheLastWorkingDay starts (fixtures.StayClearOf).
+const archiveClearOfMidnight = 2 * time.Minute
+
 // TestArchiveDB_TheLastWorkingDay: the archive writes termination_date -- today in the business's zone when none is
 // given, the given day otherwise -- and its trail row names it; a day after today, before the hire date or before
 // 1900 is refused with nothing written. And the card's writer holds the same rule from the other side: a hire
@@ -334,6 +338,11 @@ func TestArchiveDB_TheLastWorkingDay(t *testing.T) {
 	loc, err := time.LoadLocation("Europe/Malta") // the fixture's zone (00001's default)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// today here and the archive's own today (its default and its "after today" refusal) must be one day: the test is
+	// a handful of writes, far below the bound.
+	if waited := fixtures.StayClearOf(fixtures.Midnight, archiveClearOfMidnight, loc); waited > 0 {
+		t.Logf("waited %v past Malta's midnight", waited)
 	}
 	today := workweek.DateIn(time.Now(), loc)
 	hire := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
