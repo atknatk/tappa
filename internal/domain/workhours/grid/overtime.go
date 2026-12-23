@@ -237,8 +237,8 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, oq OvertimeQue
 		punches = append(punches, p)
 	}
 	// PartnerPunches is read the way no_punches is: by business day, not by calendar instant. A partner punch belongs
-	// to the month when the single path buckets it into a day of the read window -- a Monday 01:00 check-out closes the
-	// window's last Sunday; a first Monday 03:00 one is the day before the window -- or when it buckets nowhere.
+	// to the month when the single path buckets it into a day of the read window -- a 01:00 check-out the day after the
+	// window closes its last day; a 03:00 one on its first day is the day before it -- or when it buckets nowhere.
 	partners, err := ledger.ParityDays(partnerOnly, cutoffs, window, zone, nil)
 	if err != nil {
 		return nil, fmt.Errorf("workhours: %w", err)

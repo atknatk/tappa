@@ -181,12 +181,14 @@ func (w *gridWorld) dayIndex(d workweek.Date) int {
 }
 
 // TestOvertimeDB_PartnerPunchesIsByBusinessDay: the bit reads the business day, as no_punches does, on a past month
-// whose read window ends before the world's week.
-//   - late: in at A on the window's last Sunday at 18:00, out on the partner's plaque at Monday 01:00 -- before the
-//     05:00 cutoff, so Sunday's business day, in the window. The bit is set; Counted works 420 minutes more than
-//     Dropped.
-//   - early: one check-out on the partner's plaque at the window's first Monday 03:00 -- the business day before the
-//     window. The bit is not set (a calendar-instant reading would set it).
+// whose read window ends before the world's week. The window's last day is its last week's Sunday or the month's last
+// calendar day, whichever is later, and its first day the first week's Monday or the 1st, whichever is earlier
+// (Month.ReadWindow): the edges below are the window's own days, whatever weekday they fall on.
+//   - late: in at A on the window's last day at 18:00, out on the partner's plaque at 01:00 the day after -- before
+//     the 05:00 cutoff, so the last day's business day, in the window. The bit is set; Counted works 420 minutes
+//     more than Dropped.
+//   - early: one check-out on the partner's plaque at 03:00 on the window's first day -- the business day before
+//     the window. The bit is not set (a calendar-instant reading would set it).
 func TestOvertimeDB_PartnerPunchesIsByBusinessDay(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
 	svc = w.overtimeService(svc)
@@ -216,10 +218,10 @@ func TestOvertimeDB_PartnerPunchesIsByBusinessDay(t *testing.T) {
 	dropped := w.score(svc, q)
 	for name, by := range map[string]map[uuid.UUID]grid.OvertimePerson{"counted": counted, "dropped": dropped} {
 		if !by[late].PartnerPunches {
-			t.Errorf("%s: late's Monday 01:00 partner check-out closes the window's last Sunday; the bit is not set", name)
+			t.Errorf("%s: late's 01:00 partner check-out closes the window's last day; the bit is not set", name)
 		}
 		if by[early].PartnerPunches {
-			t.Errorf("%s: early's first Monday 03:00 partner punch is the day before the window; the bit is set", name)
+			t.Errorf("%s: early's 03:00 partner punch on the window's first day is the business day before it; the bit is set", name)
 		}
 	}
 	if c, d := worked(counted[late].Month), worked(dropped[late].Month); c != d+420 {
