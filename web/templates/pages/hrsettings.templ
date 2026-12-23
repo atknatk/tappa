@@ -55,6 +55,9 @@ templ hrHolidays(v HRSettingsView) {
 			</span>
 		</div>
 		<p class="text-sm text-ink/70">{ HRSentenceDate }</p>
+		if v.HolidaysCount {
+			<p class="text-sm text-ink/70">{ HRSentenceUndated }</p>
+		}
 		if len(v.Holidays) == 0 {
 			<p class="text-sm text-ink/70">No public holidays for this year yet.</p>
 		} else {

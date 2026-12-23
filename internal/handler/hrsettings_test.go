@@ -392,6 +392,44 @@ func TestHRSettings_ThePageSaysWhatTheCardSays(t *testing.T) {
 	}
 }
 
+// TestHRSettings_TheHolidaysWarnOnTheSwitch (M17-38 choice 12): the holidays section carries the undated sentence only
+// while the business is on the parity switch (a paid holiday is then overtime credit); off it, or without the Work
+// Hours page, the sentence is the general section's alone.
+func TestHRSettings_TheHolidaysWarnOnTheSwitch(t *testing.T) {
+	holidays := func(on *bool) string {
+		t.Helper()
+		more := []AdminAuthOption{HRSettings(newFakeHR())}
+		if on != nil {
+			more = append(more, WorkHours(WorkHoursDeps{Grid: &fakeWorkHoursGrid{grid: whWeek()}, Units: newGrid(),
+				On: func(id uuid.UUID) bool { return *on && id == panelTestTenant }}))
+		}
+		b := claimPanelWith(t, leaveAdmins("owner", leaveHeadScope, false), nil, newFakeLedger(), more...)
+		res := b.do(http.MethodGet, hrSettingsHref, nil)
+		if res.Code != http.StatusOK {
+			t.Fatalf("GET: %d", res.Code)
+		}
+		body := html.UnescapeString(res.Body.String())
+		start, end := strings.Index(body, `aria-labelledby="hr-holidays"`), strings.Index(body, `aria-labelledby="hr-types"`)
+		if start < 0 || end < start {
+			t.Fatalf("CONTROL: the holidays section is not found (%d, %d)", start, end)
+		}
+		if !strings.Contains(body[end:], pages.HRSentenceUndated) {
+			t.Fatal("CONTROL: the general section does not carry the undated sentence")
+		}
+		return body[start:end]
+	}
+	yes, no := true, false
+	if s := holidays(&yes); !strings.Contains(s, pages.HRSentenceUndated) {
+		t.Error("on the switch, the holidays section does not carry the undated sentence")
+	}
+	if s := holidays(&no); strings.Contains(s, pages.HRSentenceUndated) {
+		t.Error("off the switch, the holidays section carries the undated sentence")
+	}
+	if s := holidays(nil); strings.Contains(s, pages.HRSentenceUndated) {
+		t.Error("without the Work Hours page, the holidays section carries the undated sentence")
+	}
+}
+
 // TestHRSettings_WithoutTheServiceNothingIsWritten: no HRSettings option -- the page says so, a press is 503.
 func TestHRSettings_WithoutTheServiceNothingIsWritten(t *testing.T) {
 	b := hrPanel(t, "owner", leaveHeadScope, false, nil)

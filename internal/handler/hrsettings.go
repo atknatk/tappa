@@ -165,6 +165,9 @@ func (a *AdminAuth) hrRender(w http.ResponseWriter, r *http.Request, status, yea
 		return
 	}
 	v := hrView(page)
+	// M17-38 choice 12: on the parity switch a paid holiday is overtime credit, so the holidays section says what the
+	// general settings say. The question is the Work Hours page's own (workHoursOn): no new switch use.
+	v.HolidaysCount = a.workHoursOn(httpx.AdminOf(r).TenantID())
 	v.PanelChrome = a.chrome(r, pages.TabHR)
 	hrTitle(&v.PanelChrome)
 	if done != nil {
