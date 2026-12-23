@@ -143,6 +143,9 @@ punch'ın akış olayı kalır ve `status` `valid` kalır.
   - §9.4'ün mevcut iptal maddesine ek, EN: *A voided record that had entered the feed stays there as `valid`, in `/v1/punches` and the
     webhook.* TR: *Akışa girmiş bir kayıt iptal edilirse `/v1/punches`'ta ve webhook'ta `valid` olarak kalır.* (Olay yalnız `ok` bir dokunuşta
     ya da bir `flag`'in onayında yazılır — 00112 `punch_feed`; bekleyen bir `flag` ve manuel kayıt akışa girmemiştir.)
+  - §6.1'e ek (onay), EN: *A manual record never enters `/v1/punches` or the webhook, whether it counts at once or is approved after
+    review; a flagged tap still enters the feed once it is approved, as before.* TR: *Manuel kayıt, hemen sayılsa da incelemeden sonra
+    onaylansa da `/v1/punches`'a ve webhook'a hiç girmez; onaylanan bir `flag` dokunuşu ise eskisi gibi akışa girer.*
 - **R3 — §9.4'e yeni madde:**
   - EN: *A business can lock a week in its panel. The lock freezes the panel's figures for that week, not this endpoint's: a tap that
     lands in a locked week afterwards still changes its figures here.*

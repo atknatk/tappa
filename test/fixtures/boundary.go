@@ -9,7 +9,10 @@ package fixtures
 // A zone whose daylight-saving change falls at midnight (America/Havana) has a missing or doubled 00:00 that
 // NextBoundary does not model; none of the zones the callers name (Europe/Malta and fixed offsets) has one.
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Boundary is a local calendar edge.
 type Boundary int
@@ -54,6 +57,10 @@ func ClearOf(b Boundary, now time.Time, runtime time.Duration, zones ...*time.Lo
 	return wait
 }
 
+// maxStayClear is the longest runtime StayClearOf takes: an hour, far below the day between two midnights, and far above
+// any test that reads the calendar twice.
+const maxStayClear = time.Hour
+
 // StayClearOf waits until no zone's next edge of kind b lies within runtime and returns how long it waited. runtime is
 // the caller's named bound on how long its test reads the calendar; it must comfortably exceed the test's own runtime.
 func StayClearOf(b Boundary, runtime time.Duration, zones ...*time.Location) time.Duration {
@@ -63,8 +70,13 @@ func StayClearOf(b Boundary, runtime time.Duration, zones ...*time.Location) tim
 // stayClear asks ClearOf again after every sleep, because a sleep that clears one zone's edge can carry a second zone's
 // edge, at first just outside runtime, inside it. It ends: a zone whose edge was cleared has its next one a day or more
 // away, so each round clears at least one zone that a later round cannot bring back, and there are at most len(zones)
-// rounds.
+// rounds -- provided runtime is shorter than the shortest period between two edges (a day; 23 hours on a spring-forward
+// day), or a wait past one edge lands inside the runtime of the next and the loop never ends. maxStayClear bounds it well
+// below that, and a runtime past it is a caller's mistake, named.
 func stayClear(b Boundary, runtime time.Duration, now func() time.Time, sleep func(time.Duration), zones ...*time.Location) time.Duration {
+	if runtime > maxStayClear {
+		panic(fmt.Sprintf("fixtures: StayClearOf's runtime %v is over %v: no wait can clear an edge that close to the next", runtime, maxStayClear))
+	}
 	var waited time.Duration
 	for {
 		wait := ClearOf(b, now(), runtime, zones...)

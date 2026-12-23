@@ -1,6 +1,7 @@
 package fixtures
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,28 +78,51 @@ func TestClearOf_WaitsPastTheFarthestNearEdge(t *testing.T) {
 
 // TestStayClearOf_AsksAgainAfterEverySleep: one near edge is one sleep; when the sleep past zone A's edge (60 s off)
 // carries zone B's edge (runtime + 10 s off) inside the runtime, a second sleep clears B too, and none is near after.
+// A runtime of exactly maxStayClear is taken; a day's runtime is refused by name before any sleep (without the guard the
+// loop never ends and the case hangs to the package's timeout).
 func TestStayClearOf_AsksAgainAfterEverySleep(t *testing.T) {
 	const runtime = 2 * time.Minute
 	start := time.Date(2026, 12, 23, 23, 59, 0, 0, time.UTC)                           // UTC's midnight 60 s off
 	b := time.FixedZone("B", -int((runtime + 10*time.Second - time.Minute).Seconds())) // B's midnight runtime + 10 s off
 	tests := []struct {
-		name   string
-		zones  []*time.Location
-		sleeps []time.Duration
+		name    string
+		runtime time.Duration // 0: the const above
+		zones   []*time.Location
+		sleeps  []time.Duration
+		panics  bool
 	}{
-		{"no edge near", []*time.Location{time.FixedZone("far", 12*3600)}, nil},
-		{"one near edge, one sleep", []*time.Location{time.UTC}, []time.Duration{61 * time.Second}},
-		{"the sleep pulls the second zone's edge in", []*time.Location{time.UTC, b},
-			[]time.Duration{61 * time.Second, 70 * time.Second}},
+		{"no edge near", 0, []*time.Location{time.FixedZone("far", 12*3600)}, nil, false},
+		{"one near edge, one sleep", 0, []*time.Location{time.UTC}, []time.Duration{61 * time.Second}, false},
+		{"the sleep pulls the second zone's edge in", 0, []*time.Location{time.UTC, b},
+			[]time.Duration{61 * time.Second, 70 * time.Second}, false},
+		{"exactly the longest runtime is taken", maxStayClear, []*time.Location{time.FixedZone("far", 12*3600)}, nil, false},
+		// Without the guard this one never ends: every wait past a midnight lands within a day of the next.
+		{"a runtime of a day is refused, not looped", 24 * time.Hour, []*time.Location{time.UTC}, nil, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			rt := tc.runtime
+			if rt == 0 {
+				rt = runtime
+			}
 			clock := start
 			var slept []time.Duration
-			got := stayClear(Midnight, runtime, func() time.Time { return clock }, func(d time.Duration) {
+			if tc.panics {
+				defer func() {
+					r := recover()
+					msg, _ := r.(string)
+					if !strings.Contains(msg, "runtime 24h0m0s is over 1h0m0s") || len(slept) != 0 {
+						t.Errorf("recovered %v after sleeps %v, want the named refusal before any sleep", r, slept)
+					}
+				}()
+			}
+			got := stayClear(Midnight, rt, func() time.Time { return clock }, func(d time.Duration) {
 				slept = append(slept, d)
 				clock = clock.Add(d)
 			}, tc.zones...)
+			if tc.panics {
+				t.Fatalf("stayClear returned %v, want a panic", got)
+			}
 			var want time.Duration
 			for _, d := range tc.sleeps {
 				want += d
@@ -112,8 +136,8 @@ func TestStayClearOf_AsksAgainAfterEverySleep(t *testing.T) {
 				}
 			}
 			for _, z := range tc.zones {
-				if left := NextBoundary(Midnight, clock, z).Sub(clock); left < runtime {
-					t.Errorf("%s's midnight %v off after the wait, inside %v", z, left, runtime)
+				if left := NextBoundary(Midnight, clock, z).Sub(clock); left < rt {
+					t.Errorf("%s's midnight %v off after the wait, inside %v", z, left, rt)
 				}
 			}
 		})
