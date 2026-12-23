@@ -3,6 +3,7 @@ package grid_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -170,6 +171,59 @@ func TestOvertimeDB_ThePartnerRuleIsTheCallers(t *testing.T) {
 		if p := by[home]; p.PartnerPunches || p.Month.Overtime != 300 {
 			t.Errorf("%s, CONTROL: the person who never left A: partner %v, overtime %d; want unset, 300", name, p.PartnerPunches, p.Month.Overtime)
 		}
+	}
+}
+
+// dayIndex is d's offset from the world's Monday, for tap and partnerPunch (negative before it).
+func (w *gridWorld) dayIndex(d workweek.Date) int {
+	at := func(x workweek.Date) time.Time { return time.Date(x.Year, x.Month, x.Day, 12, 0, 0, 0, time.UTC) }
+	return int(at(d).Sub(at(w.week.Monday())).Hours() / 24)
+}
+
+// TestOvertimeDB_PartnerPunchesIsByBusinessDay: the bit reads the business day, as no_punches does, on a past month
+// whose read window ends before the world's week.
+//   - late: in at A on the window's last Sunday at 18:00, out on the partner's plaque at Monday 01:00 -- before the
+//     05:00 cutoff, so Sunday's business day, in the window. The bit is set; Counted works 420 minutes more than
+//     Dropped.
+//   - early: one check-out on the partner's plaque at the window's first Monday 03:00 -- the business day before the
+//     window. The bit is not set (a calendar-instant reading would set it).
+func TestOvertimeDB_PartnerPunchesIsByBusinessDay(t *testing.T) {
+	w, svc, _ := newGridWorld(t)
+	svc = w.overtimeService(svc)
+	peerTenant, peerVenue, plaque := w.partner()
+	month := workweek.WeekOf(w.week.Monday().AddDays(-35)).OwningMonth()
+	window := month.ReadWindow()
+	if !window.Through.Before(w.week.Monday()) {
+		t.Fatalf("CONTROL: the month's window %v reaches the world's week %v", window, w.week)
+	}
+	late, early := w.person(w.a), w.person(w.a)
+	last := w.dayIndex(window.Through)
+	w.tap(late, w.a, last, 18, "in")
+	w.partnerPunch(late, peerTenant, peerVenue, plaque, last+1, 1)
+	w.partnerPunch(early, peerTenant, peerVenue, plaque, w.dayIndex(window.From), 3)
+
+	worked := func(m overtime.MonthResult) int64 {
+		var n int64
+		for _, r := range m.Weeks {
+			n += r.Worked
+		}
+		return n
+	}
+	q := w.query(late, early)
+	q.Month = month
+	counted := w.score(svc, q)
+	q.Partners = grid.PartnersDropped
+	dropped := w.score(svc, q)
+	for name, by := range map[string]map[uuid.UUID]grid.OvertimePerson{"counted": counted, "dropped": dropped} {
+		if !by[late].PartnerPunches {
+			t.Errorf("%s: late's Monday 01:00 partner check-out closes the window's last Sunday; the bit is not set", name)
+		}
+		if by[early].PartnerPunches {
+			t.Errorf("%s: early's first Monday 03:00 partner punch is the day before the window; the bit is set", name)
+		}
+	}
+	if c, d := worked(counted[late].Month), worked(dropped[late].Month); c != d+420 {
+		t.Errorf("late: counted worked %d, dropped %d; want the partner pair's 420 minutes between them", c, d)
 	}
 }
 

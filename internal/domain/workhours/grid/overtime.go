@@ -105,8 +105,10 @@ type OvertimeQuery struct {
 type OvertimePerson struct {
 	EmployeeID uuid.UUID
 	Month      overtime.MonthResult
-	// PartnerPunches: the person has a countable punch at a partner venue in the month's read window, whatever the
-	// query's Partners rule (T6 (c)'s "—" reads it). It names no venue and no minute.
+	// PartnerPunches: a punch of the person at a partner venue falls on a business day of the month's read window (or
+	// on none: it took no day), whatever the query's Partners rule -- T6 (c)'s "—" reads it. Every class the single
+	// path buckets sets it (whether a rejected or pending partner tap should is decided with (c)). It names no venue
+	// and no minute.
 	PartnerPunches bool
 }
 
@@ -203,24 +205,27 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, oq OvertimeQue
 		return nil, fmt.Errorf("workhours: read the overtime credit: %w", err)
 	}
 
-	// The month's own span, without the read's ±24 h margins: a partner punch there is the person's PartnerPunches.
-	monthFrom, monthUntil := workweek.StartOfDay(window.From, zone), workweek.StartOfDay(window.Through.AddDays(1), zone)
-	partnered := map[uuid.UUID]bool{}
-	var punches []ledger.ParityPunch
+	var punches, partnerOnly []ledger.ParityPunch
 	for _, r := range rows {
 		if r.EmployeeID == nil {
 			continue
 		}
+		p := ledger.ParityPunch{ID: r.ID, EmployeeID: *r.EmployeeID, At: r.OccurredAt, LocationID: venueOf(r),
+			Direction: deref(r.Type), Source: deref(r.DirectionSource), Class: ledger.CountableClass(r.Verdict, deref(r.ReviewOutcome))}
 		if partner := r.LocationID == nil && r.SiteLocationID != nil; partner {
-			if !r.OccurredAt.Before(monthFrom) && r.OccurredAt.Before(monthUntil) {
-				partnered[*r.EmployeeID] = true
-			}
+			partnerOnly = append(partnerOnly, p)
 			if oq.Partners == PartnersDropped {
 				continue
 			}
 		}
-		punches = append(punches, ledger.ParityPunch{ID: r.ID, EmployeeID: *r.EmployeeID, At: r.OccurredAt, LocationID: venueOf(r),
-			Direction: deref(r.Type), Source: deref(r.DirectionSource), Class: ledger.CountableClass(r.Verdict, deref(r.ReviewOutcome))})
+		punches = append(punches, p)
+	}
+	// PartnerPunches is read the way no_punches is: by business day, not by calendar instant. A partner punch belongs
+	// to the month when the single path buckets it into a day of the read window -- a Monday 01:00 check-out closes the
+	// window's last Sunday; a first Monday 03:00 one is the day before the window -- or when it buckets nowhere.
+	partners, err := ledger.ParityDays(partnerOnly, cutoffs, window, zone, nil)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: %w", err)
 	}
 	// Q92 (a)'s signal is the single path's own (Day.LeaveOnPunchedDay): the day's credit-bearing leave in the book.
 	leaveDays := map[uuid.UUID]map[workweek.Date]bool{}
@@ -302,7 +307,8 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, oq OvertimeQue
 			}
 			return overtime.Input{Week: w}
 		}, r.HasPunchInRange || r.Unbucketed > 0)
-		out = append(out, OvertimePerson{EmployeeID: p.ID, Month: month, PartnerPunches: partnered[p.ID]})
+		pr := partners[p.ID]
+		out = append(out, OvertimePerson{EmployeeID: p.ID, Month: month, PartnerPunches: pr.HasPunchInRange || pr.Unbucketed > 0})
 	}
 	return out, nil
 }
