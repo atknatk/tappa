@@ -1373,11 +1373,30 @@ func TestAdminScope00122_DownRefusesAScopeAndOtherwiseWalksBackAndUp(t *testing.
 // asCanCreateRoles reports whether the test's owner connection may create roles (in dev and CI the
 // owner is the bootstrap superuser). Where it may not, the role tests prove nothing: red in CI, where every
 // database is built the same way, a skip elsewhere (m11schema_test.go's arwd witness decides the same way).
+//
+// 🔴 IT READS ON ANOTHER CONNECTION, NEVER ON tx (CI 51125262922 attempt 1: 40001 in
+// TestEmployeeCard00123_TheOpsRolesReachNoPersonalRow, on employeeCardColumnsSetAsideSQL's UPDATE of
+// employees). Its callers call it right after opTx and BEFORE lockForDowns; a SELECT on tx there fixed the
+// REPEATABLE READ snapshot before the locks were granted, so an employees row another package committed
+// during the wait was a concurrent update to the walk's set-aside UPDATE (T255, T278 -- lockForDowns and
+// opAtVersionLocking say why). Asked of tx's backend by pid, the role is the one tx logged in as, and tx
+// keeps no snapshot (TestAsCanCreateRoles_LeavesTheTransactionWithoutASnapshot).
 func asCanCreateRoles(t *testing.T, ctx context.Context, tx pgx.Tx) {
 	t.Helper()
+	watcher, err := pgx.Connect(ctx, opOwnerDSN(t))
+	if err != nil {
+		t.Fatalf("connect the role reader: %v", err)
+	}
+	defer func() {
+		if err := watcher.Close(context.Background()); err != nil {
+			t.Logf("close the role reader: %v", err)
+		}
+	}()
 	var can bool
-	if err := tx.QueryRow(ctx, `SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user`).Scan(&can); err != nil {
-		t.Fatal(err)
+	if err := watcher.QueryRow(ctx, `SELECT r.rolsuper OR r.rolcreaterole FROM pg_catalog.pg_stat_activity a
+	                                  JOIN pg_catalog.pg_roles r ON r.oid = a.usesysid WHERE a.pid = $1`,
+		tx.Conn().PgConn().PID()).Scan(&can); err != nil {
+		t.Fatalf("read whether tx's role may create roles: %v", err)
 	}
 	if !can {
 		report := t.Skipf
@@ -1385,6 +1404,23 @@ func asCanCreateRoles(t *testing.T, ctx context.Context, tx pgx.Tx) {
 			report = t.Fatalf
 		}
 		report("the owner connection cannot create roles, so this test proves nothing here -- THIS IS NOT A PASS")
+	}
+}
+
+// TestAsCanCreateRoles_LeavesTheTransactionWithoutASnapshot: the role check its callers run before
+// lockForDowns fixes no REPEATABLE READ snapshot on the test's transaction (asCanCreateRoles says why).
+// CONTROL: a SELECT on the transaction does fix one -- so the watcher would see it.
+func TestAsCanCreateRoles_LeavesTheTransactionWithoutASnapshot(t *testing.T) {
+	ctx, tx := opTx(t)
+	asCanCreateRoles(t, ctx, tx)
+	if txHasSnapshot(t, ctx, tx) {
+		t.Fatal("asCanCreateRoles fixed tx's snapshot: a lockForDowns after it would meet rows committed during its wait as 40001")
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1`); err != nil {
+		t.Fatal(err)
+	}
+	if !txHasSnapshot(t, ctx, tx) {
+		t.Fatal("CONTROL: a SELECT on tx did not fix its snapshot -- the read above measures nothing")
 	}
 }
 
