@@ -158,6 +158,21 @@ func TestParityAnchor_Q108OnlyTheCheckoutClaimWaitsForTheDayToEnd(t *testing.T) 
 	if _, ok := r.Offer(1, nil, pat(0, 9, 3)); ok {
 		t.Error("the filtered tap's screen asked about today's still-open check-in")
 	}
+	// M17-33/4b: at 09:03 the window [09:05, 09:03] is empty, so that screen would ask nothing without the check. Read
+	// at Monday 15:00 the window [09:05, 15:00] is open and T1 is K4's showing: only StillOpenToday stops the card.
+	// CONTROL: read once Monday's business day has ended (Tuesday 06:00), the same screen asks Monday's checkout.
+	if !r.StillOpenToday(0, pat(0, 15, 0)) {
+		t.Fatal("PREMISE: Monday's check-in is not still open at Monday 15:00")
+	}
+	if w, ok := r.WindowOf(0, pat(0, 15, 0)); !ok || w.Empty() {
+		t.Fatalf("PREMISE: the window at Monday 15:00 is %+v (%v), want an open one", w, ok)
+	}
+	if cand, ok := r.Offer(1, nil, pat(0, 15, 0)); ok {
+		t.Errorf("at Monday 15:00 the screen asked %+v about the check-in still open today", cand)
+	}
+	if cand, ok := r.Offer(1, nil, pat(1, 6, 0)); !ok || cand.Anchor.ID != a.ID || cand.Kind != KindOut {
+		t.Errorf("CONTROL: at Tuesday 06:00 the screen asks %+v, %v; want Monday's checkout claim", cand, ok)
+	}
 }
 
 // TestParityAnchor_K4IsTheChainsRuleOnTheReadTimeDay (Q102 (a)): the checkout claim of Monday's open check-in is
