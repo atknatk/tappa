@@ -461,6 +461,76 @@ func TestTape_IsReadFromTodaysRecordsAsOfNow(t *testing.T) {
 	}
 }
 
+// voidedTap writes r as p.tap does and voids it as the fixture writer, in one tappa_app transaction marked with the
+// writer as its verified actor (00147's belt; a _test.go may set the marker -- redline R5d).
+func (p *passTenant) voidedTap(r passTap) {
+	p.t.Helper()
+	writer := manualWriter(p.t, p.data, p.id)
+	if err := p.data.WithTenant(context.Background(), p.id, func(ctx context.Context, tx pgx.Tx) error {
+		var id uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, type, verdict, channel)
+		                            VALUES ($1, $2, $3, $4, $5, 'ok', 'nfc') RETURNING id`, p.id, r.who, p.venues[r.venue], r.at, r.kind).Scan(&id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, writer.String()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO transaction_voids (tenant_id, transaction_id, reason, voided_by) VALUES ($1, $2, 'M17-52', $3)`,
+			p.id, id, writer)
+		return err
+	}); err != nil {
+		p.t.Fatalf("a voided tap: %v", err)
+	}
+}
+
+// TestTape_AVoidedCheckInIsNotOnTheTapeOrTheFloor (M17-52 Kabul: "Varlık ve Pass'in şeridi iptal edilmiş in'i açık
+// saymıyor"): today's 08:05 check-in at the Bar, voided, puts nobody on the Bar's hours of the tape and nobody on the
+// floor; the same check-in unvoided at the Kitchen (CONTROL) is on the Kitchen's hours from 08:00 to now and on the floor.
+func TestTape_AVoidedCheckInIsNotOnTheTapeOrTheFloor(t *testing.T) {
+	data := passDB(t)
+	now := hLocal(t, "2026-09-02", "10:30:00")
+	b := newPassTenant(t, data, "Tape void", "Bar", "Kitchen")
+	gone := b.person("Voided check-in", "Bar")
+	b.voidedTap(passTap{who: gone, venue: "Bar", at: hLocal(t, "2026-09-02", "08:05:00"), kind: "in"})
+	kept := b.person("Kept check-in", "Kitchen")
+	b.tap(passTap{who: kept, venue: "Kitchen", at: hLocal(t, "2026-09-02", "08:05:00"), kind: "in"})
+
+	s, err := readerAt(t, data, now, nil).Screen(context.Background(), b.id, Filter{View: permission.ViewAll()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tp := s.Tape
+	if tp.State != Measured || len(tp.Hours) != 11 {
+		t.Fatalf("the tape is %v with %d hours, want Measured with 11", tp.State, len(tp.Hours))
+	}
+	kitchen := false
+	for _, v := range tp.Venues {
+		switch v.Name {
+		case "Tape void Bar":
+			for i, n := range v.People {
+				if n != 0 {
+					t.Errorf("the Bar's hour %d counts %d: the voided check-in is on the tape", i, n)
+				}
+			}
+		case "Tape void Kitchen":
+			kitchen = true
+			for i, n := range v.People {
+				if want := map[bool]int{true: 1, false: 0}[i >= 8]; n != want {
+					t.Errorf("CONTROL: the Kitchen's hour %d counts %d, want %d", i, n, want)
+				}
+			}
+		default:
+			t.Errorf("unexpected row %+v", v)
+		}
+	}
+	if !kitchen {
+		t.Errorf("CONTROL: the Kitchen's unvoided check-in is not on the tape: %+v", tp.Venues)
+	}
+	if s.Floor.State != Measured || s.Floor.People != 1 {
+		t.Errorf("the floor is %v with %d people, want Measured with the Kitchen's 1", s.Floor.State, s.Floor.People)
+	}
+}
+
 // TestRLS_Tape_AnotherTenantsShiftsAreNotOnThisTape: the tape's statement, asked in A's context
 // for B (its explicit filter admits B's rows), answers nothing; a probe with no tenant predicate in
 // A's context sees A's records and not B's. Positive control: B's context sees B's.
