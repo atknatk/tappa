@@ -5,8 +5,9 @@ package pages
 // (shiftplan.FormatScreen), the rows in the reader's order and the footer already summed, and the template decides nothing
 // but the markup (choice 16: no script adds a number).
 //
-// FAZ D'S SUBSET: the grid carries the days and Total. Fixed / Overtime / Planned / Difference and the column menu are
-// M17-39's. M17-35's day modal makes a cell a button when the panel has the day reader (WorkHoursCell.DayHref).
+// FAZ D'S SUBSET: the grid carries the days and Total. M17-39 adds Fixed Hours and Overtime (WorkHoursColumns) when the
+// grid read them; Planned / Difference and the column menu are its later slices. M17-35's day modal makes a cell a
+// button when the panel has the day reader (WorkHoursCell.DayHref).
 
 import "github.com/atknatk/tappa/web/templates/components"
 
@@ -33,8 +34,27 @@ type WorkHoursView struct {
 	Days   [7]ShiftsDayHead
 	Rows   []WorkHoursRow
 	Footer WorkHoursFooter
+	// Columns is the Fixed Hours and Overtime pair (M17-39).
+	Columns WorkHoursColumns
 	// DayModal: the cells open the day modal (M17-35) -- the page loads its script and draws the dialog.
 	DayModal bool
+}
+
+// WorkHoursColumns is the Fixed Hours and Overtime pair (M17-39 choices 1, 2, 7): drawn only when the grid read them.
+type WorkHoursColumns struct {
+	Show bool
+	// FixedTip and OvertimeTip are the two headers' hints, drawn as the headers' descriptions and as the legend under
+	// the grid (a hover title alone reaches no touch screen).
+	FixedTip, OvertimeTip string
+	// Unread is the status line of a month whose read passed its cap: neither column is drawn ("" none).
+	Unread string
+}
+
+// WorkHoursSigned is a signed duration as printed ("+5h 0m", "-13h 0m", "0h 0m", "—"): the sign is always text, and
+// Negative draws it in tomato as well (the colour never says it alone).
+type WorkHoursSigned struct {
+	Text     string
+	Negative bool
 }
 
 // WorkHoursLock is the week lock as the page draws it: head office's toolbar button, and the page-level band.
@@ -73,6 +93,14 @@ type WorkHoursRow struct {
 	// Incomplete is the screen-reader words of the row's "Incomplete" mark beside Total ("2 records couldn't be placed
 	// in a work day"): the person has records no business day took, so the total leaves them out. "" draws no mark.
 	Incomplete string
+	// Columns draws the row's Fixed Hours and Overtime cells (the page's WorkHoursColumns.Show; the day modal's
+	// refreshed row carries the same bit, so the row keeps the table's columns).
+	Columns bool
+	// Fixed is the week's obligation ("40h 0m"; "—" none). Overtime is signed, and OvertimeHint is T13 (a)'s note under
+	// it ("week not over", "started or left mid-week"; "" none).
+	Fixed        string
+	Overtime     WorkHoursSigned
+	OvertimeHint string
 }
 
 // WorkHoursCell is one business day of one row. Exactly one of Worked, Leave and None is drawn, in that order (card
@@ -108,6 +136,10 @@ type WorkHoursFooter struct {
 	Incomplete bool
 	// Summary is "3 people".
 	Summary string
+	// Columns draws the Fixed Hours and Overtime sums: the drawn values', sign kept; "—" when no row has one.
+	Columns  bool
+	Fixed    string
+	Overtime WorkHoursSigned
 }
 
 // WorkDayPageView is the day modal drawn as a page (a request without the script, M17-35).

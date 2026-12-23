@@ -89,6 +89,8 @@ type WorkDayManualView struct {
 // WorkDayFields are the modal's query, posted back by each of its writes.
 type WorkDayFields struct {
 	Employee, Day, Unit, Mode, Zebra string
+	// Columns is "1" when the page drew Fixed Hours and Overtime: the refreshed row and footer keep that shape.
+	Columns string
 }
 
 // WorkDayStart is the "Day starts at" line: head office's two-way editor, or a branch's read-only pill.
