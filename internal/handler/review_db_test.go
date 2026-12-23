@@ -720,7 +720,7 @@ func TestReviewDB_AHostileNoteIsEscapedWhereItIsRendered(t *testing.T) {
 	}
 }
 
-// TestReviewDB_ALongNoteIsCutAndTheManagerIsTOLD is the other half of the user
+// TestReviewDB_ALongNoteIsCutAndTheManagerIsTold is the other half of the user
 // decision (2026-08-06), and it is the half that decision was actually made for.
 //
 // 🔴 THE SILENT VERSION WAS THE DEFECT. maxReviewNote cut at 500 characters, the

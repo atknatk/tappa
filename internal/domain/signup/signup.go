@@ -318,7 +318,7 @@ const NameBreaksIsolationSentence = "That name has a tab, a line break, a direct
 //
 // 🔴 THE VAT FORMAT CHECK IS HERE AND IT IS MANDATORY (the M7-02 card: "VAT
 // zorunlu"; "sunucu tarafı doğrulama tam"). The browser may do the same check for
-// convenience; nothing on this path trusts it, and TestSignupHandler_* drives every
+// convenience; nothing on this path trusts it, and TestSignup_ServerRefusesWhatTheBrowserWouldHave drives every
 // field with a browser that validates nothing.
 func ValidateBusiness(b Business) (Business, Errors) {
 	errs := Errors{}

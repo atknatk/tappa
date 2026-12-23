@@ -3205,8 +3205,8 @@ Ayrıca iş yalnız CSS+bileşen değil — kabuk `pages/` + `handler/`'a da dok
 > ve sevk edilen üç sorgu **temiz kalmalı** diye ikinci yönü de kontrol ediliyor.
 > **Mutasyonlar:** CTE-`WHERE`'siz-UPDATE → **KIRMIZI** · CTE-kapsamsız-`WHERE` →
 > **KIRMIZI** · alt sorgu-`WHERE`'siz-okuma → **KIRMIZI** · blok yürüyüşünü tek
-> gövdeye kör et → kontrolün **üç probe'u KIRMIZI**. `TestStaffQueries_ASubqueryWith
-> NoWhereIsInvisible` **silindi**; delik yok, limit cümlesi de yok.
+> gövdeye kör et → kontrolün **üç probe'u KIRMIZI**. `TestStaffQueries_ASubqueryWithNoWhereIsInvisible`
+> **silindi**; delik yok, limit cümlesi de yok.
 >
 > **✅ (iia) `CanInvite`/`CanDeactivate` AĞSIZDI — kapatıldı.** Denetçi ikisini de
 > sabit `true` yaptı, **tam paket iki koşuda da YEŞİL** (`-race`). Ürün doğruydu;
@@ -5129,7 +5129,7 @@ Ayrıca iş yalnız CSS+bileşen değil — kabuk `pages/` + `handler/`'a da dok
 >    koşuyor) → KIRMIZI.
 > 2. *tenant yüklemi düşürüldü* → yeşil çünkü **RLS örtüyor**; §4.5'in kuşağı uçtan
 >    uca testle **görülemiyor** (§6 zaten bunu söylüyor). Yeni **metin** ağı eklendi
->    (`TestManualQuery_CARRIESTheTenantPredicate…`) → KIRMIZI. ⚠️ Metin iddiası
+>    (`TestManualQuery_CARRIESTheTenantPredicateItselfIsATextAssertion`) → KIRMIZI. ⚠️ Metin iddiası
 >    olduğu **kodda yazılı**.
 > 3. *audit `direction` değeri boşaltıldı* → yeşil çünkü test **anahtarın varlığına**
 >    bakıyordu, değerine değil; JSON parse edilip **değerler** pinlendi → KIRMIZI.
@@ -5207,7 +5207,7 @@ Ayrıca iş yalnız CSS+bileşen değil — kabuk `pages/` + `handler/`'a da dok
 > `TestManualDB_TheSchemaREFUSESADirectedRefusalNow` **KIRMIZI** (`accepted=true want
 > false`), `make migrate` → yeşil.
 >
-> ✅ **E2 — `make test` ARTIK DETERMİNİSTİK.** `TestPlaqueJourneyDB_TheBudget…` iki
+> ✅ **E2 — `make test` ARTIK DETERMİNİSTİK.** `TestPlaqueJourneyDB_TheBudgetOnATenantWithHistory` iki
 > yönden düzeltildi: (1) liste iddiası artık **YEDEK** plakete bakıyor (o `unassigned`,
 > yani sorgunun `NULLS FIRST` ilk grubunda — kapaktan bağımsız); bozuk plaket **kendi
 > uid'siyle** açılıyor, ki `plaqueByUID` zaten kapağın arkasına düşüyor. (2) Test
@@ -5296,8 +5296,8 @@ Ayrıca iş yalnız CSS+bileşen değil — kabuk `pages/` + `handler/`'a da dok
 > **KIRMIZI**.
 >
 > ✅ **E8 — ÖLÇÜLDÜ VE KISMEN UYGULANDI (zorunlu değildi).** ⚠️ **Sayı artık burada
-> değil, TÜRETİLİYOR:** `TestPanelProblemPages_CountTheWriteRoutesStillTellingReaders
-> TheirPageIsEmpty` paketi `go/ast` ile geziyor, çağrı yerlerini `mountWriting`'in
+> değil, TÜRETİLİYOR:** `TestPanelProblemPages_CountTheWriteRoutesStillTellingReadersTheirPageIsEmpty`
+> paketi `go/ast` ile geziyor, çağrı yerlerini `mountWriting`'in
 > kayıtlı rotalarına göre sınıflandırıyor ve her koşuda basıyor. (Elle yazdığım ilk
 > sayı **yanlıştı** — grep kendi yorumumdaki geçişi de saymıştı.) İkinci bir `ProblemView` eklendi
 > (`problemPanelWriteFailed` — *"nothing was written: no record, no change and no trail
@@ -5310,7 +5310,7 @@ Ayrıca iş yalnız CSS+bileşen değil — kabuk `pages/` + `handler/`'a da dok
 > ⚠️ **KENDİ HATALARIM (bu turda iki tane).** (a) E6'nın mutasyonu ilk koşuda
 > **YEŞİL** geçti çünkü marka aksanı için hiç test yazmamıştım — mutasyon önce
 > **ağın yokluğunu** buldu. (b) E4 davranışı değiştirdiği için M6-08'in kendi
-> `TestManualEntryRecord_RefusesWithoutTheConfirmation…` testi 303 bekliyordu ve
+> `TestManualEntryRecord_RefusesWithoutTheConfirmationAndWritesNothing` testi 303 bekliyordu ve
 > kırmızıya döndü; iddia **yeni davranışa** taşındı (200 + yeniden render), iki gerçek
 > savı korunarak.
 
@@ -5870,7 +5870,7 @@ parametrelerini ayarlaması. Policy motorunun kullanıcıya bakan yüzü.
 > `lockout-stands`'ın apply-idempotence paragrafındaki **dördüncü dalı** (durum
 > idempotent, **trail değil** — her deneme iki satır bırakıyor, ve bırakmalı) ·
 > ve dal/kör-nokta sayıları **karta yazılmadı**: ikisi de testin log satırında basılıyor
-> (`go test -run 'TestPolicyFixtures_DriveEvery|TestPolicyBranchDerivation' -v
+> (`go test -run 'TestPolicyFixtures_DriveEveryConditionalBranchOfTheTemplate|TestPolicyBranchDerivation_ReportsTheSizeOfItsOwnBlindSpot' -v
 > ./internal/handler/`), bugün **40 dal / 11 fixture** ve **18 switch / 9 şablon**.
 >
 > ---
@@ -6179,7 +6179,7 @@ parametrelerini ayarlaması. Policy motorunun kullanıcıya bakan yüzü.
 > `policySettings`'in *"may be set between 25 m and 1000 m"* cümlesi hemen ardından
 > *"there is nothing to change here"* diyordu, sıra düzeltildi · aynı bloğun son cümlesi
 > müşterinin **giremediği** bir sayıyı ima ediyordu → ölçüme eşitlendi ·
-> `TestPolicyTables_Keep…`'in her koşuda bıraktığı silinemez `delete-probe-<uuid>`
+> `TestPolicyTables_KeepTheirRLSAndPrivilegesAfterTheNameIndex`'in her koşuda bıraktığı silinemez `delete-probe-<uuid>`
 > satırı **sayıldı** (yabancı tenant'a taşındı; `policies` DELETE vermediği için satır
 > yine kalıyor, ama artık seed'lenmiş bir işletmeye değil).
 >
@@ -6517,7 +6517,7 @@ parametrelerini ayarlaması. Policy motorunun kullanıcıya bakan yüzü.
 > `TestSeedDB_WithoutTheWaitTheDayCollapsesIntoIgnoredRows` *"flag, want ok"* dedi.
 > Sebep: canlı bayt ölçümü için KF'nin `IP proof of place` baseline kuralını
 > **aynı geliştirme veritabanında** test suite koşarken kapatmıştım. Kural geri
-> açıldıktan sonra ikisi de **yeşil** (`go test -run 'TestSeedDB_ADayAtKFStJulians|TestSeedDB_WithoutTheWait'
+> açıldıktan sonra ikisi de **yeşil** (`go test -run 'TestSeedDB_ADayAtKFStJulians|TestSeedDB_WithoutTheWaitTheDayCollapsesIntoIgnoredRows'
 > ./internal/handler/ → ok, 63,9 sn`). Ders: bu repoda **canlı panel yazma ölçümü
 > ile `make test` aynı anda koşturulamaz** — dev veritabanı paylaşımlı.
 
@@ -6838,8 +6838,8 @@ URL biriktirme) görünür kalması buna bağlı.
 >
 > **8c. Atıf hijyeni.** `anomaly.go` başlığı iki test adını **yanlış** yazıyordu; biri
 > (`TestAnomalies_EveryQueryBindsTheTenant`) repoda **hiç yoktu** ve yanına bir de
-> varlık gerekçesi uydurulmuştu. Özellik gerçekti (`TestPanelQueries_CarryAnExplicit-
-> TenantPredicate` sekiz sorgunun sekizini de kapsıyor), **beyan** kırıktı. Düzeltildi
+> varlık gerekçesi uydurulmuştu. Özellik gerçekti (`TestPanelQueries_CarryAnExplicitTenantPredicate`
+> sekiz sorgunun sekizini de kapsıyor), **beyan** kırıktı. Düzeltildi
 > ve dosyada anılan her test adı `grep` ile doğrulandı.
 >
 > **8d. İkinci temsil kapatıldı.** `anomalyReadLimit` kendi `+1`'ini taşıyordu;
