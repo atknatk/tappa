@@ -117,7 +117,11 @@ func TestVoidWrite_OneIdIsASingleVoidAndManyAreABatch(t *testing.T) {
 	}
 }
 
-// TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain: a malformed press is 400 and never reaches the domain.
+// voidEchoMark leads the reasons the boundary refuses for their bytes; no refusal may carry it back.
+const voidEchoMark = "M17-29-ECHO"
+
+// TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain: a malformed press is 400 and never reaches the domain, and its
+// answer never echoes the typed reason.
 func TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 	many := func(n int) []uuid.UUID {
 		out := make([]uuid.UUID, n)
@@ -138,7 +142,8 @@ func TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 		{"no reason", url.Values{"id": {voidTestRecord.String()}}},
 		{"a blank reason", voidForm("   ", voidTestRecord)},
 		{"501 characters", voidForm(strings.Repeat("é", 501), voidTestRecord)},
-		{"a NUL", voidForm("a\x00b", voidTestRecord)},
+		{"a NUL", voidForm(voidEchoMark+"\x00b", voidTestRecord)},
+		{"invalid UTF-8", voidForm(voidEchoMark+"\xffb", voidTestRecord)},
 		{"two reasons", url.Values{"id": {voidTestRecord.String()}, "reason": {"a", "b"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -146,6 +151,10 @@ func TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 			res := voidPanel(t, f, nil).do(http.MethodPost, voidsHref, c.form)
 			if res.Code != http.StatusBadRequest || f.n() != 0 || !strings.Contains(res.Body.String(), html.EscapeString(voidSentenceUnreadable)) {
 				t.Errorf("answered %d with %d call(s): %s", res.Code, f.n(), res.Body.String())
+			}
+			// M17-29 Kabul 3: the refusal never echoes what was typed.
+			if strings.Contains(res.Body.String(), voidEchoMark) {
+				t.Errorf("the refusal echoes the typed reason: %s", res.Body.String())
 			}
 		})
 	}

@@ -300,6 +300,49 @@ func TestWorklockDB_TheLockWritesItsEventSnapshotAndTrail(t *testing.T) {
 	}
 }
 
+// TestWorklockDB_ARelockWritesANewSnapshotAndTheNewestIsRead (M17-31 Kabul 2, 3): lock, a late tap, unlock, lock again --
+// two lock events and two snapshot sets; the first stays as it was (one raw row seen), the relock's holds the late tap
+// (two), and the state reads the relock with nothing late.
+func TestWorklockDB_ARelockWritesANewSnapshotAndTheNewestIsRead(t *testing.T) {
+	w := newWLWorld(t)
+	w.tap(w.owner)
+	first := w.lock()
+	w.tap(w.owner)
+	if st, err := w.svc.StateOf(w.ctx, w.tenant, w.unit, w.week); err != nil || st.LockID != first.LockID || st.Late != 1 {
+		t.Fatalf("PREMISE: after a late tap the state is %+v (%v), want the first lock with one late row", st, err)
+	}
+	if _, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week); err != nil {
+		t.Fatalf("unlock: %v", err)
+	}
+	second := w.lock()
+	if second.LockID == uuid.Nil || second.LockID == first.LockID {
+		t.Fatalf("the relock's event %v, want a new one beside the first lock's %v", second.LockID, first.LockID)
+	}
+	for _, c := range []struct {
+		name string
+		lock uuid.UUID
+		seen int
+	}{
+		{"the first lock's snapshot stays as it was", first.LockID, 1},
+		{"the relock's snapshot holds the late tap", second.LockID, 2},
+	} {
+		if n := w.count(`SELECT count(*) FROM work_week_lock_people WHERE tenant_id = $1 AND lock_id = $2 AND employee_id = $3 AND rows_seen = $4 AND home`,
+			w.tenant, c.lock, w.person, c.seen); n != 1 {
+			t.Errorf("%s: %d home rows with %d raw rows seen, want 1", c.name, n, c.seen)
+		}
+	}
+	if n := w.count(`SELECT count(*) FROM work_week_locks WHERE tenant_id = $1 AND action = 'lock'`, w.tenant); n != 2 {
+		t.Errorf("%d lock events, want 2", n)
+	}
+	st, err := w.svc.StateOf(w.ctx, w.tenant, w.unit, w.week)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Locked || st.LockID != second.LockID || st.Late != 0 {
+		t.Errorf("the state after the relock: %+v, want the relock (%v) with nothing late", st, second.LockID)
+	}
+}
+
 // TestWorklockDB_OnlyHeadOfficeLocksAndOnlyWhenAvailable: a branch manager is ErrNotAllowed; the switch off and a
 // missing Freezer (M17-32's seam) are ErrNotAvailable; none writes an event.
 func TestWorklockDB_OnlyHeadOfficeLocksAndOnlyWhenAvailable(t *testing.T) {
