@@ -123,18 +123,37 @@ func TestCreditDB_TheViewIsTheCallers(t *testing.T) {
 	}
 }
 
-// TestCreditDB_ReadsOneBusiness (CLAUDE.md §8's RLS rule, through the reader): asked in one business's transaction
-// for another business's person, the reader finds no record and none of the other business's holidays.
+// TestCreditDB_ReadsOneBusiness is two cases (CLAUDE.md §6: the isolation test and the production query want different
+// shapes):
+//   - RLS: inside business A's transaction the reader is asked for business B by name. Only RLS can hide B's rows
+//     there -- every statement's tenant predicate names B -- so B's record, holiday and settings row stay unseen and
+//     the answer is the preset's.
+//   - Belt: asked for A, the reader's own tenant predicate leaves out B's person. This case stays green with RLS off.
 func TestCreditDB_ReadsOneBusiness(t *testing.T) {
 	a, b := newLeaveWorld(t), newLeaveWorld(t)
 	b.record(rec{person: b.employee, code: "sick", from: b.day(1), to: b.day(1), born: "approved"})
 	b.holiday(b.day(2), true)
+	b.exec(`INSERT INTO hr_settings (tenant_id, leave_divisor, weekly_off_cap, annual_default_days, badge_amber_days, holiday_credit) VALUES ($1, 7, 1, 24, 3, false)`, b.tenant)
+	window := workweek.Range{From: b.day(0), Through: b.day(6)}
 
-	book := a.credits(permission.ViewAll(), []uuid.UUID{b.employee}, workweek.Range{From: b.day(0), Through: b.day(6)})
-	if book.Leave != nil || book.Holidays != nil {
-		t.Errorf("business A read business B's credit: %+v", book)
+	var leaked overtime.Book
+	if err := a.data.WithTenant(context.Background(), a.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		leaked, err = a.svc.Credits(ctx, a.svc.queries(tx), b.tenant, permission.ViewAll(), []uuid.UUID{b.employee}, window)
+		return err
+	}); err != nil {
+		t.Fatalf("Credits for B in A's transaction: %v", err)
 	}
-	if control := b.credits(permission.ViewAll(), []uuid.UUID{b.employee}, workweek.Range{From: b.day(0), Through: b.day(6)}); control.Leave == nil || len(control.Holidays) != 1 {
+	if leaked.Leave != nil || leaked.Holidays != nil ||
+		leaked.Divisor != workweek.DefaultLeaveDivisor || !leaked.HolidayCredit {
+		t.Errorf("RLS: business A's transaction read business B's credit: %+v; want no leave, no holiday and the preset (6, on)", leaked)
+	}
+
+	if belt := a.credits(permission.ViewAll(), []uuid.UUID{b.employee}, window); belt.Leave != nil || belt.Holidays != nil {
+		t.Errorf("belt: asked for A, the reader returned B's credit: %+v", belt)
+	}
+	if control := b.credits(permission.ViewAll(), []uuid.UUID{b.employee}, window); control.Leave == nil || len(control.Holidays) != 1 ||
+		control.Divisor != 7 || control.HolidayCredit {
 		t.Errorf("CONTROL: business B does not read its own credit: %+v", control)
 	}
 }
