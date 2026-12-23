@@ -169,6 +169,15 @@ internal/domain/workhours/grid/  grid'in okuyucusu (M17-34). Tek hesap yolunu (`
                       {süre}"* satırına katlanır; bir ucu dışarıda olan çift de dakikasıyla o satıra katlanır (saat yok);
                       inceleme ve bekleyen sayıları yalnız görünümdeki kayıtlardandır. Dışa aktarımın (`export.go`) tavanı
                       dosyanın tamamı için `ledger.ReportEventCap`'tir; sayaç `readWeek`'in içindedir.
+                      Fazla mesai okuyucusu (M17-38, `overtime.go`): bir kişi kümesinin ayı tek işlemde; dakika yalnız
+                      `ParityDays`'ten, kredi `Credits` tüketici arayüzünden (üreticisi `leave/credit.go`). Açık cevaplar
+                      çağırandandır — T5 `Finished`, T6 `Partners`, T9 `CreditView`; boş bırakılanı `ErrInvalid`, hiçbiri
+                      varsayılan değildir —; kilitli haftanın kaynağı `WeekSource`'tur (bugün `LiveWeeks`, tek bağlantı satırı
+                      T7'yi bekler). Anahtar kapalı işletmede `ErrNotAvailable`.
+internal/domain/overtime/  fazla mesai motorunun saf aritmetiği (M17-38, ADR 0052): haftalık bakiye (eşik, kredi tavanı, kısmi
+                      istihdam haftasında açık yok), Perşembe kuralıyla ay neti, uygunluk ve nedenleri; yalnız stdlib +
+                      `workweek`, float yok. Ürün kodunda tek çağıranı Work Hours'un okuyucusudur (`grid.Service.Overtime`;
+                      kapalı liste `TestOvertime_OnlyTheReaderCallsTheEngine`).
 internal/xlsx/        tek sayfalı XLSX yazıcı (M17-36 seçim 2), yalnız stdlib (`archive/zip` + `encoding/xml`): her metin
                       inline string, formül yok. Veritabanı okumaz, rakam hesaplamaz.
 internal/domain/worklock/  hafta kilidi (M17-31, ADR 0053 §2.1–§2.5): `Hold` (durdurulan yazmanın ilk ifadesi: birim
