@@ -162,9 +162,20 @@ func TestOvertimePlan_ABranchsMonthOnTheSeed(t *testing.T) {
 		month.Year, month.Month, len(people), len(got), len(sent), took.Round(time.Millisecond)))
 
 	// EXPLAIN ANALYZE runs its statement: only a read is explained, each in its own savepoint (a failed one does not
-	// abort the next), and the whole pass is rolled back.
+	// abort the next), in a READ ONLY transaction that is rolled back. READ ONLY is the pass's first statement and is
+	// read back before anything runs: a statement isRead lets through that still writes (a data-modifying CTE,
+	// nextval) is refused by Postgres, not by the prefix check.
 	errRollBack := errors.New("plan: roll the EXPLAIN pass back")
 	err = data.WithTenant(ctx, seedBusiness, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
+			overtimeSummary(t, "  EXPLAIN pass not run: the transaction could not be made read only: "+sqlState(err))
+			return errRollBack
+		}
+		var ro string
+		if err := tx.QueryRow(ctx, "SHOW transaction_read_only").Scan(&ro); err != nil || ro != "on" {
+			overtimeSummary(t, "  EXPLAIN pass not run: the transaction is not read only")
+			return errRollBack
+		}
 		for i, s := range sent {
 			if !isRead(s.sql) {
 				overtimeSummary(t, fmt.Sprintf("  statement %d (%s): not a read, not explained", i+1, firstWords(s.sql)))
@@ -172,7 +183,7 @@ func TestOvertimePlan_ABranchsMonthOnTheSeed(t *testing.T) {
 			}
 			lines, err := explain(ctx, tx, s)
 			if err != nil || len(lines) == 0 {
-				overtimeSummary(t, fmt.Sprintf("  statement %d (%s): EXPLAIN failed: %v", i+1, firstWords(s.sql), err))
+				overtimeSummary(t, fmt.Sprintf("  statement %d (%s): EXPLAIN failed: %s", i+1, firstWords(s.sql), sqlState(err)))
 				continue
 			}
 			line := fmt.Sprintf("  statement %d (%s): %s", i+1, firstWords(s.sql), strings.TrimSpace(lines[0]))
@@ -186,8 +197,21 @@ func TestOvertimePlan_ABranchsMonthOnTheSeed(t *testing.T) {
 		return errRollBack
 	})
 	if err != nil && !errors.Is(err, errRollBack) {
-		t.Logf("plan: EXPLAIN pass: %v", err)
+		t.Logf("plan: EXPLAIN pass: %s", sqlState(err))
 	}
+}
+
+// sqlState names a failed statement by its SQLSTATE alone: Postgres's message can quote the statement's values (a
+// key, a row), and the summary is a CI page.
+func sqlState(err error) string {
+	var pg *pgconn.PgError
+	switch {
+	case err == nil:
+		return "no plan lines"
+	case errors.As(err, &pg):
+		return "SQLSTATE " + pg.Code
+	}
+	return "not a Postgres error"
 }
 
 // explain is EXPLAIN ANALYZE of s in a savepoint of tx, rolled back.
