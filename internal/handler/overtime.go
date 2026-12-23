@@ -11,7 +11,8 @@ package handler
 //
 // THE VIEW (choice 2) is M17-04's: the branch selector's view (viewOf). The rows are the month's people of that view
 // (tenant.Staff.OvertimeRows: the view in the statement, the home unit on the month's last day). An empty view -- a
-// branch manager with no branch chosen -- is an empty page and no read at all. A ?person= is asked of the person card's
+// branch manager with no branch chosen -- is an empty page and reads no person data: only the business's day (Today,
+// for the month and the stepper), neither the rows nor the overtime reader. A ?person= is asked of the person card's
 // scope (ActEmployeeRead through the card's view) BEFORE anything is read: a person outside it gets the card's one 404
 // and never reaches a reader (Kabul 4), since the overtime reader scores whoever it is handed and carries no view.
 //
@@ -171,7 +172,7 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The matrix's act (choice 1, ActWorkHours): head office, or a branch manager inside its branch. viewOf hands a
-	// branch its own selected branch alone, so a refusal here is a view that reads nothing.
+	// branch its own selected branch alone, so a refusal here is an empty view: no person data is read.
 	if !view.Empty() && !permission.Decide(reviewActor(id.Admin), permission.ActWorkHours, permission.Target{Locations: view.Locations()}).Allow {
 		view = permission.View{}
 	}

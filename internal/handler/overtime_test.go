@@ -33,6 +33,7 @@ var (
 	otBen   = uuid.MustParse("00000000-0000-4000-8000-0000000007a2")
 	otCleo  = uuid.MustParse("00000000-0000-4000-8000-0000000007a3")
 	otDan   = uuid.MustParse("00000000-0000-4000-8000-0000000007a4")
+	otEve   = uuid.MustParse("00000000-0000-4000-8000-0000000007a5")
 	otMonth = workweek.Month{Year: 2026, Month: 6}
 )
 
@@ -143,7 +144,8 @@ func otGET(t *testing.T, w *otWorld, path string, want int) string {
 	return rec.Body.String()
 }
 
-// otRows are four people of the view: Ada and Ben at the venue of gridVenue, Cleo at a department, Dan with no unit.
+// otRows are five people of the view: Ada, Ben and Eve at the venue of gridVenue, Cleo at a department, Dan with no
+// unit.
 func otRows() *fakeOvertimeRows {
 	dept := gridDept
 	return &fakeOvertimeRows{rows: []tenant.OvertimeRow{
@@ -151,6 +153,7 @@ func otRows() *fakeOvertimeRows {
 		{EmployeeID: otBen, Name: "Ben Borg", Code: "E-002", Home: tenant.Unit{LocationID: gridVenue}, HasHome: true, HomeName: "St Julians"},
 		{EmployeeID: otCleo, Name: "Cleo Cassar", Home: tenant.Unit{LocationID: gridVenue, DepartmentID: &dept}, HasHome: true, HomeName: "St Julians · Kitchen"},
 		{EmployeeID: otDan, Name: "Dan Debono", Code: "E-004"},
+		{EmployeeID: otEve, Name: "Eve Ellul", Code: "E-005", Home: tenant.Unit{LocationID: gridVenue}, HasHome: true, HomeName: "St Julians"},
 	}}
 }
 
@@ -169,7 +172,8 @@ func settled(balance int64) overtime.WeekResult {
 	return overtime.WeekResult{State: overtime.Settled, Balance: balance, Worked: 2400 + balance, Owed: 2400}
 }
 
-// otFigures: Ada +2h 5m over the month, Ben 1h 30m short, Cleo paid hourly, Dan eligible at zero with no punches.
+// otFigures: Ada +2h 5m over the month, Ben 1h 30m short, Eve 30m short, Cleo paid hourly, Dan eligible at zero with
+// no punches.
 func otFigures() *fakeOvertimeFigures {
 	ada := otMonthOf(overtime.Totals{Overtime: 125}, func(i int, _ workweek.Week) overtime.WeekResult {
 		switch i {
@@ -189,6 +193,7 @@ func otFigures() *fakeOvertimeFigures {
 		r.Incomplete = i == 0
 		return r
 	})
+	eve := otMonthOf(overtime.Totals{Deficit: 30}, func(int, workweek.Week) overtime.WeekResult { return settled(-30) })
 	dan := otMonthOf(overtime.Totals{}, func(int, workweek.Week) overtime.WeekResult { return settled(0) })
 	dan.Exempt = overtime.NoPunches
 	return &fakeOvertimeFigures{people: []grid.OvertimePerson{
@@ -196,6 +201,7 @@ func otFigures() *fakeOvertimeFigures {
 		{EmployeeID: otBen, Month: ben},
 		{EmployeeID: otCleo, Month: overtime.MonthResult{Month: otMonth, Reason: overtime.Hourly}},
 		{EmployeeID: otDan, Month: dan},
+		{EmployeeID: otEve, Month: eve},
 	}}
 }
 
@@ -285,8 +291,8 @@ func TestOvertime_HeadOfficeAsksTheReaderWithEveryOpenAnswerSet(t *testing.T) {
 	if q.Partners != grid.PartnersCounted || !q.CreditView.All() {
 		t.Errorf("open answers: partners %v, credit view all %v; want Counted and the whole business", q.Partners, q.CreditView.All())
 	}
-	if len(q.People) != 4 || !w.rows.views[0].All() {
-		t.Errorf("people %v in view all %v; want the four rows of head office's view", q.People, w.rows.views[0].All())
+	if len(q.People) != 5 || !w.rows.views[0].All() {
+		t.Errorf("people %v in view all %v; want the five rows of head office's view", q.People, w.rows.views[0].All())
 	}
 }
 
@@ -302,8 +308,8 @@ func TestOvertime_ABranchGetsItsRowsAndNoFigure(t *testing.T) {
 	if v := w.rows.views; len(v) != 1 || v[0].All() || len(v[0].Locations()) != 1 || v[0].Locations()[0] != branchHome {
 		t.Errorf("the rows were read in %v, want the selected branch alone", v)
 	}
-	if n := strings.Count(body, "Not available yet"); n != 4 {
-		t.Errorf("%d rows say their figures are not available, want 4", n)
+	if n := strings.Count(body, "Not available yet"); n != 5 {
+		t.Errorf("%d rows say their figures are not available, want 5", n)
 	}
 	for _, never := range []string{"+2h", "week not over", "Not eligible"} {
 		if strings.Contains(body, never) {
@@ -312,9 +318,9 @@ func TestOvertime_ABranchGetsItsRowsAndNoFigure(t *testing.T) {
 	}
 }
 
-// TestOvertime_AnEmptyViewReadsNothing (the T9 note): a branch manager with no branch chosen gets an empty page, and
-// neither reader is asked.
-func TestOvertime_AnEmptyViewReadsNothing(t *testing.T) {
+// TestOvertime_AnEmptyViewReadsNoPersonData (the T9 note): a branch manager with no branch chosen gets an empty page;
+// only the business's day is read (the month and the stepper), neither the rows nor the overtime reader.
+func TestOvertime_AnEmptyViewReadsNoPersonData(t *testing.T) {
 	o := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true}
 	w := newOvertimeWorld(t, o, otRows(), otFigures())
 	body := otGET(t, w, otJune, http.StatusOK)
@@ -359,15 +365,16 @@ func TestOvertime_APersonFromTheRequestIsAskedOfTheCardFirst(t *testing.T) {
 }
 
 // TestOvertime_TheCellsTheNetAndTheOrder (choices 5-7 and 9): what each week and each month draws, and the rows in
-// net overtime descending, then the name, then the id.
+// net overtime descending, then the shortfall ascending, then the name, then the id. Eve (30m short) sorts before Ben
+// (1h 30m short) though her name sorts after his: the smaller shortfall first.
 func TestOvertime_TheCellsTheNetAndTheOrder(t *testing.T) {
 	w := newOvertimeWorld(t, headOffice(), otRows(), otFigures())
 	body := otGET(t, w, otJune, http.StatusOK)
-	order := []string{"Ada Abela", "Cleo Cassar", "Dan Debono", "Ben Borg"}
+	order := []string{"Ada Abela", "Cleo Cassar", "Dan Debono", "Eve Ellul", "Ben Borg"}
 	last := -1
 	for _, name := range order {
 		i := strings.Index(body, name)
-		if i < last {
+		if i < 0 || i < last {
 			t.Errorf("rows are not in the order %v", order)
 		}
 		last = i
@@ -381,7 +388,7 @@ func TestOvertime_TheCellsTheNetAndTheOrder(t *testing.T) {
 		return m
 	}
 	ada := row(otAda)
-	for _, want := range []string{"E-001 · St Julians", "week not over", "+2h 5m", "joined or left during the week",
+	for _, want := range []string{"E-001 · St Julians", "week not over", "+2h 5m", "started or left mid-week",
 		"2h 5m", "8h 0m leave credit", "/admin/work-hours?unit=" + gridVenue.String() + "&amp;week=2026-06-08"} {
 		if !strings.Contains(ada, want) {
 			t.Errorf("Ada's row lacks %q", want)
