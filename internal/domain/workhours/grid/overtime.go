@@ -116,6 +116,35 @@ type OvertimePerson struct {
 // is off; ErrInvalid without a business, a month, Finished, a Partners rule or a non-empty CreditView; ErrTooMany
 // past the countable read's cap.
 func (s *Service) Overtime(ctx context.Context, q OvertimeQuery) ([]OvertimePerson, error) {
+	ids, err := s.overtimeIDs(q)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	var out []OvertimePerson
+	err = s.data.WithTenant(ctx, q.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = s.overtime(ctx, store.New(tx), q, ids)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// overtimeTx is Overtime in the caller's transaction (the Work Hours grid's, M17-39): the same refusals, the same
+// computation.
+func (s *Service) overtimeTx(ctx context.Context, q *store.Queries, oq OvertimeQuery) ([]OvertimePerson, error) {
+	ids, err := s.overtimeIDs(oq)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	return s.overtime(ctx, q, oq, ids)
+}
+
+// overtimeIDs is the reader's gate: the query's refusals (ErrInvalid), the switch (ErrNotAvailable), and the people
+// sorted by id, once each.
+func (s *Service) overtimeIDs(q OvertimeQuery) ([]uuid.UUID, error) {
 	if q.TenantID == uuid.Nil || !q.Month.First().Valid() || q.Finished == nil || q.CreditView.Empty() {
 		return nil, ErrInvalid
 	}
@@ -127,20 +156,7 @@ func (s *Service) Overtime(ctx context.Context, q OvertimeQuery) ([]OvertimePers
 	}
 	ids := slices.Clone(q.People)
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
-	ids = slices.Compact(ids)
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	var out []OvertimePerson
-	err := s.data.WithTenant(ctx, q.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		out, err = s.overtime(ctx, store.New(tx), q, ids)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
+	return slices.Compact(ids), nil
 }
 
 // overtime is Overtime's transaction.

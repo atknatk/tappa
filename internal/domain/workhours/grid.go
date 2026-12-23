@@ -46,6 +46,16 @@ type GridQuery struct {
 	View permission.View
 	// CardView is the view the person card's own route reads: a row links the card only when it opens.
 	CardView permission.View
+	// Overtime asks for the Fixed and Overtime columns (M17-39). nil: the caller draws neither and the grid reads
+	// nothing more -- the day modal, the freezer and the file read the grid without them.
+	Overtime *OvertimeAsk
+}
+
+// OvertimeAsk is a grid caller's request for the Fixed and Overtime columns: the open answers only the caller holds.
+type OvertimeAsk struct {
+	// Finished is whether a week is over (M17-38 T5; required, nil is the overtime reader's ErrInvalid). It moves only
+	// T13 (a)'s "week not over" hint: Fixed is the week's obligation whether the week is over or not.
+	Finished func(workweek.Week) bool
 }
 
 // Cell is one business day of one row.
@@ -102,6 +112,15 @@ type Row struct {
 	ElsewhereTotal int64
 	// Unbucketed is the person's punches no business day took: their total is incomplete.
 	Unbucketed int
+	// Fixed and Overtime are the row's columns (M17-39 choices 1, 2), from M17-38's reader alone: Fixed is the
+	// week's obligation (owed), Overtime the row's Total less Fixed on a home row and the whole Total on a visitor's,
+	// signed and never netted (T13 (a)). nil is drawn "—": a visitor's Fixed, a person the engine scores no obligation
+	// (GC-03: the eligibility gate), a week the person was not employed in, a limited visitor (T14), and a grid that
+	// did not ask (GridQuery.Overtime) or reads them later (a locked week: T7, T10; a branch view: T6, T9).
+	Fixed, Overtime *int64
+	// WeekNotOver and MidWeek are T13 (a)'s hints on the Overtime cell: the engine's state of the person's week (not
+	// over; employed for part of it).
+	WeekNotOver, MidWeek bool
 }
 
 // Lock is the unit-week's lock as the grid draws it.
@@ -123,7 +142,10 @@ type Grid struct {
 	// NotInSnapshot row is in neither.
 	DayTotals [7]int64
 	Total     int64
-	Lock      Lock
+	// FixedTotal and OvertimeTotal are the footer of the two columns (M17-39 choice 4): the sums of the drawn
+	// values, sign kept; nil when no row has one ("—").
+	FixedTotal, OvertimeTotal *int64
+	Lock                      Lock
 	// Unbucketed is the week's punches no business day took (the page's one status line).
 	Unbucketed int
 	// TooMany: the read passed the row cap -- no figure is drawn, the page says why (choice 14's bound).
