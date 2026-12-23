@@ -746,11 +746,13 @@ var legalTimingConfigs = []struct {
 	why     string
 }{
 	{
-		build: "-race (what `make test` runs)", samples: 3, gate: 2.5, noise: 1.59,
-		why: "one cost-12 comparison is ~11 s under the detector, so 20 rounds per arm " +
-			"would exceed Go's per-package timeout; the noise anchor is the worst median " +
-			"spread ever seen from noise alone (an audit's loaded machine — 10 local " +
-			"full-suite runs peaked at 1.07x)",
+		build: "-race (what `make test` runs)", samples: 7, gate: 2.5, noise: 1.59,
+		why: "7, not the plain build's 20, to keep the race build's package time; not 3, " +
+			"because at 3 a burst that slowed two of an arm's samples took the median spread " +
+			"to 2.65x and 2.66x in CI, noise alone (T324, timingSamples); the noise anchor " +
+			"1.59x is the pre-T324 review measurement at n=3 (an audit's loaded machine — 10 " +
+			"local full-suite runs peaked at 1.07x), and that it holds at 7 is an unmeasured " +
+			"assumption until T331 collects CI's ratios at 7 and updates this row",
 	},
 	{
 		build: "plain (`go test ./internal/adminauth`)", samples: 20, gate: 1.5, noise: 1.10,
@@ -908,12 +910,13 @@ func TestTimingConfig_RejectsTheKnownBadTuples(t *testing.T) {
 		gate    float64
 		noise   float64
 	}{
-		{"the audit's repair: gate AND its own anchor lowered together", 3, 1.5, 1.00},
-		{"the anchor lowered on its own", 3, 2.5, 1.00},
-		{"the gate widened on its own (60%)", 3, 4.0, 1.59},
-		{"the gate widened absurdly", 3, 100.0, 1.59},
+		{"the audit's repair: gate AND its own anchor lowered together", 7, 1.5, 1.00},
+		{"the anchor lowered on its own", 7, 2.5, 1.00},
+		{"the gate widened on its own (60%)", 7, 4.0, 1.59},
+		{"the gate widened absurdly", 7, 100.0, 1.59},
 		{"a single-sample 'median'", 1, 2.5, 1.59},
-		{"the plain build's gate with the race build's samples", 3, 1.5, 1.59},
+		{"the plain build's gate with the race build's samples", 7, 1.5, 1.59},
+		{"the race build's samples back to 3, where CI's noise went over the gate (T324)", 3, 2.5, 1.59},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
