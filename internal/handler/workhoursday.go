@@ -746,7 +746,7 @@ func (a *AdminAuth) workDayVoid(w http.ResponseWriter, r *http.Request) {
 	}
 	got, err := a.voids.Void(r.Context(), id.Admin.Actor(), req.IDs[0], req.Reason)
 	if err != nil {
-		status, class, sentence := voidAnswer(err)
+		status, class, sentence := voidAnswer(err, a.lockedUnitName(r.Context(), httpx.AdminOf(r), err))
 		if status >= http.StatusInternalServerError {
 			a.log.Error("panel: could not void a record", "class", class, "status", status, "err", err)
 		} else {
@@ -869,7 +869,7 @@ func (a *AdminAuth) workDayStart(w http.ResponseWriter, r *http.Request,
 		// later week from an open one --, a locker holding the key, a unit that moved under the write) are answers:
 		// the lock's own sentence, which names the locked week, and the next step for head office (the press is
 		// head office's alone).
-		if status, class, sentence, ok := weekLockAnswer(err); ok {
+		if status, class, sentence, ok := weekLockAnswer(err, a.lockedUnitName(r.Context(), httpx.AdminOf(r), err)); ok {
 			a.log.Warn("panel work day start refused: the week lock", "class", class, "status", status)
 			problem := sentence + " Nothing was changed."
 			if class == "week_locked" {

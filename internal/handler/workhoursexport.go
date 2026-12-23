@@ -197,7 +197,8 @@ func workHoursExportNotes(e workhours.Export) []string {
 		if !w.Locked {
 			continue
 		}
-		s := weekLockedSentence(&tenant.WeekLockedError{At: tenant.UnitWeek{Unit: e.Unit, Week: w.Week}})
+		// The sheet is the unit's own: its notes name the week alone.
+		s := weekLockedSentence(&tenant.WeekLockedError{At: tenant.UnitWeek{Unit: e.Unit, Week: w.Week}}, "")
 		if w.Late > 0 {
 			s = s[:len(s)-1] + "; " + plural(w.Late, "record", "records") + " arrived after the lock."
 		}

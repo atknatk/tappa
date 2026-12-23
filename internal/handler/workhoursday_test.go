@@ -608,8 +608,9 @@ func TestWorkDay_TheDayStartIsHeadOfficesAndSaysItsOutcome(t *testing.T) {
 	if res.Code != http.StatusForbidden || !strings.Contains(res.Body.String(), "their business day is the owner&#39;s to change") {
 		t.Errorf("the linked manager's own row: %d", res.Code)
 	}
-	// B1: "from this day onwards" from an open week meets a later locked one -- the refusal names THAT week (the
-	// lock's own sentence, weekLockedSentence), and the lock's two sibling refusals are answers with their sentences.
+	// B1: "from this day onwards" from an open week meets a later locked one -- the refusal names THAT week and its unit
+	// (the lock's own sentence, weekLockedSentence; a unit the session's list does not hold is not named), and the lock's
+	// two sibling refusals are answers with their sentences.
 	later := tenant.UnitWeek{Unit: tenant.Unit{LocationID: gridVenue}, Week: workweek.WeekOf(wdWednesday.AddDays(7))}
 	for _, tt := range []struct {
 		name   string
@@ -617,7 +618,11 @@ func TestWorkDay_TheDayStartIsHeadOfficesAndSaysItsOutcome(t *testing.T) {
 		status int
 		want   string
 	}{
+		// M17-31 Kabul 7f: the sentence names the unit as the session's unit list spells it.
 		{"a later locked week", fmt.Errorf("x: %w", tenant.Locked(later)), http.StatusConflict,
+			"Week of 22 Jun at Valletta is locked. Nothing was changed. " + weekHintHeadOffice},
+		{"a later locked week of a unit the list does not hold", fmt.Errorf("x: %w", tenant.Locked(tenant.UnitWeek{
+			Unit: tenant.Unit{LocationID: uuid.New()}, Week: later.Week})), http.StatusConflict,
 			"Week of 22 Jun is locked. Nothing was changed. " + weekHintHeadOffice},
 		{"a locker holds the key", fmt.Errorf("x: %w", tenant.ErrUnitBusy), http.StatusServiceUnavailable,
 			weekSentenceBusy + " Nothing was changed."},

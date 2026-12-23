@@ -2,8 +2,8 @@ package handler
 
 // daycutoffweeklock_test.go -- M17-31 B2's gap: the business-day writers' week-lock refusals (a locked unit-week in the
 // change's reach, a locker holding the unit key, a unit that moved under the write) answered a 500 with an error line.
-// They are answers: weekLockAnswer's status, the lock's own sentence word for word (it names the week; the unit is the
-// page's to name -- SDH-10), no error line.
+// They are answers: weekLockAnswer's status, the lock's own sentence word for word (it names the week, and the unit when
+// the session's unit list names it -- M17-31 Kabul 7f), no error line.
 
 import (
 	"bytes"
@@ -32,8 +32,15 @@ func lockedOn(monday workweek.Date) error {
 func TestBusinessDay_TheWeekLocksRefusalsAreAnswersNotFailures(t *testing.T) {
 	nov2 := workweek.Date{Year: 2026, Month: 11, Day: 2}
 	locked := lockedOn(nov2)
-	if s := weekLockedSentence(locked); s != "Week of 2 Nov is locked." {
-		t.Fatalf("PREMISE: the lock's sentence is %q, want it to name the week", s)
+	for _, c := range []struct {
+		unit, want string
+	}{
+		{"Valletta · Kitchen", "Week of 2 Nov at Valletta · Kitchen is locked."},
+		{"", "Week of 2 Nov is locked."},
+	} {
+		if s := weekLockedSentence(locked, c.unit); s != c.want {
+			t.Fatalf("PREMISE: the lock's sentence for unit %q is %q, want %q", c.unit, s, c.want)
+		}
 	}
 	refusals := []struct {
 		name   string
@@ -87,14 +94,14 @@ func TestBusinessDay_TheWeekLocksRefusalsAreAnswersNotFailures(t *testing.T) {
 				if status != rf.status {
 					t.Errorf("answered %d, want %d", status, rf.status)
 				}
-				want, _, sentence, _ := weekLockAnswer(rf.err)
+				want, _, sentence, _ := weekLockAnswer(rf.err, "")
 				if want != rf.status {
 					t.Fatalf("PREMISE: weekLockAnswer says %d", want)
 				}
 				if !strings.Contains(body, html.EscapeString(sentence)) {
 					t.Errorf("the page does not carry the lock's sentence %q", sentence)
 				}
-				if rf.class == "week_locked" && !strings.Contains(body, html.EscapeString(weekLockedSentence(rf.err))) {
+				if rf.class == "week_locked" && !strings.Contains(body, html.EscapeString(weekLockedSentence(rf.err, ""))) {
 					t.Errorf("the page does not carry weekLockedSentence")
 				}
 				if rf.hint != "" && !strings.Contains(body, html.EscapeString(rf.hint)) {
@@ -136,25 +143,25 @@ func TestWeekLockProblem_TheMessageIsTheSentenceAndTheHintTheRoles(t *testing.T)
 		{"a head-office manager", adminauth.Resolved{Role: "manager", Scope: permission.Scope{Mode: permission.ModeAll}}, weekHintHeadOffice},
 		{"a branch manager", branch, weekHintBranch},
 	} {
-		status, v, class, ok := weekLockProblem(tc.admin, locked)
+		status, v, class, ok := weekLockProblem(tc.admin, locked, "Valletta")
 		if !ok || status != http.StatusConflict || class != "week_locked" {
 			t.Fatalf("%s: %d %q %v", tc.who, status, class, ok)
 		}
-		if v.Message != weekLockedSentence(locked) {
-			t.Errorf("%s: the message %q is not weekLockedSentence %q", tc.who, v.Message, weekLockedSentence(locked))
+		if v.Message != weekLockedSentence(locked, "Valletta") || !strings.Contains(v.Message, " at Valletta ") {
+			t.Errorf("%s: the message %q is not weekLockedSentence %q", tc.who, v.Message, weekLockedSentence(locked, "Valletta"))
 		}
 		if !strings.HasSuffix(v.Hint, tc.hint) {
 			t.Errorf("%s: the hint %q, want it to end %q", tc.who, v.Hint, tc.hint)
 		}
 	}
 	for _, err := range []error{tenant.ErrUnitBusy, tenant.ErrUnitChanged} {
-		_, v, _, ok := weekLockProblem(branch, err)
-		_, _, sentence, _ := weekLockAnswer(err)
+		_, v, _, ok := weekLockProblem(branch, err, "")
+		_, _, sentence, _ := weekLockAnswer(err, "")
 		if !ok || v.Message != sentence {
 			t.Errorf("%v: message %q, want %q", err, v.Message, sentence)
 		}
 	}
-	if _, _, _, ok := weekLockProblem(branch, fmt.Errorf("boom")); ok {
+	if _, _, _, ok := weekLockProblem(branch, fmt.Errorf("boom"), ""); ok {
 		t.Error("an unnamed failure is answered as the lock's")
 	}
 }
