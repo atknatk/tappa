@@ -9307,7 +9307,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - Saf `internal/domain/overtime` paketi: seçim 3, 5 ve 8 (T1, T2, T3, T11'in cevaplarıyla); seçim 4 (ay neti; *"kilitten önce
   hesaplanmamış"* hafta durumu T8'den sonra eklenir); seçim 7'nin kredi kuralı (T4 ile, Q92'nin istisnası dahil); seçim 13; OT-01…09,
   MN-01…11 (Kabul 4 T5'e bağlıdır, *Bekleyen*'dedir). Bitmiş haftanın girdisi (`Finished`) paketin türünde bir alandır, onu hesaplayan kural (seçim 9) T5'tir. Kilitli haftanın
-  girdisi de bir alandır; değerinin kaynağı T7'dir.
+  girdisi bugün bir alan değildir: okuyucu her haftayı canlı girdiyle hesaplar (`grid.LiveWeeks`, T7'nin tek bağlantı satırı). T7 (a)
+  motorun `Input`'una donmuş yükümlülük alanını, T8 de *"kilitten önce hesaplanmamış"* hafta durumunu ekler; ikisi cevapla gelir.
 - Seçim 1'in iki katmanı ve `grid.Credits` arayüzü; seçim 2 (parity anahtarı), seçim 12 (tatil uyarısı, `workHoursOn`), seçim 14.
 - `leave/credit.go`'nun gün kümesi, **görünüm parametresi hariç** (T9).
 - **Bekleyen:** seçim 9'un bitmiş hafta kuralı ve Kabul 4 (T5); seçim 6'nın eş mekân ve görünüm kuralı (T6); seçim 10'un migration'ı ve freezer değişikliği (T7, T10, ADR 0053'ün notu);
@@ -9704,6 +9705,8 @@ Work Hours bağlantısı; T18'e göre uyarı.
    - başka şubenin `?month` isteği o şubenin satırlarını vermez;
    - görünüm dışı lokasyon seçimi M17-04'ün cevabını alır.
    - Eş mekân adı şubeye yazılmaz.
+   - Kişi kimliği istekten geliyorsa okuyucudan önce kartın kapsamına (`ActEmployeeRead`) sınanır; kapsam dışı kişi okuyucuya gitmez
+     (test; M17-38 okuyucusu kişi kümesini çağırandan alır ve görünüm taşımaz).
 5. Uygunsuzluk metinleri T3'e, kredi satırı T17'ye, footer T20'ye, uyarı T18'e göre; her biri bir vaka.
 6. Kilitli hafta okuyucunun cevabını çizer; Faz E öncesi kilit T8'e göre.
 7. Parity anahtarı kapalı işletmede rota 404; açık işletmede 200. `parityAskers` satırı vardır.
