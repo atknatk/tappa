@@ -8825,6 +8825,10 @@ yazıldığı anda kartın dalında ölçüldü (dal ve SHA yanında). Kart birl
 
 **Duyuru ve rehber notu taslakları — kullanıcı onayı için (M17-37 yayın madde 2; 2026-12-22).** Metinler ürüne ve rehbere
 **yazılmadı**; onaylanan metin ayrı bir commit'le girer. `{…}` yer tutucuları açılış kararıyla doldurulur. Her cümlenin olgusu yanında.
+- **2026-12-23:** Faz D'nin tam yayın notu ve rehberin `/v1` notları [m17-37-yayin-notu.md](m17-37-yayin-notu.md)'dedir.
+  - Yayın notu EN + TR'dir: Work Hours, gün modalı, manuel kayıt, iptal, gün başlangıcı, hafta kilidi, XLSX.
+  - Rehber notları üçtür: R1 = D2; R2: iptal `/v1/punches` ve webhook'ta görünmez; R3: kilit `/v1`'i dondurmaz.
+  - D1 ve D2 o notun parçasıdır. Hepsi kullanıcı onayı bekler.
 
 - **D1 — panel duyurusu** (anahtarı açılan işletmenin sahibine ve merkezine; panel metni İngilizcedir):
   > **Work hours are now counted by punch order**
