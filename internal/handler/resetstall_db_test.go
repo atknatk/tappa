@@ -100,6 +100,12 @@ func (w *outcomeWorld) post(t *testing.T) func(string) (int, string, time.Durati
 func TestResetOutcomeDB_AStalledKeptRowAnswersAtTheFloor(t *testing.T) {
 	n := adminauth.ResetWindow
 	w := newOutcomeWorld(t, outcomeWorldOptions{n: n, channel: &recordingChannel{}})
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (T329, as the three tests below do): internal/db's Down
+	// walks (opTx, EXCLUSIVE) take ACCESS EXCLUSIVE on admin_users and tenants. Read from the code, not seen red: one
+	// landing during the seed request stalls an account's mint (the CONTROL below then reads 7 of 8 links), and one
+	// landing during the stalled rounds or the worker's kept rows holds the very tables this test's own lock is about.
+	// newOutcomeWorld holds the lock only while it writes the fixtures.
+	holdPanelTablesLock(t)
 	w.request(t)
 	deadline := time.Now().Add(15 * time.Second)
 	for w.count(t, ActionAdminResetRequested) < n {
