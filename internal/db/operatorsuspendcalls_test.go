@@ -1029,6 +1029,14 @@ func TestOpSuspendTenant_TheWidthChannelsAreMeasured(t *testing.T) {
 //   - the list returns suspended_at for each row of a search that finds the three.
 func TestOpReadTenantDetail_ReturnsTheNamedTenantsSuspension(t *testing.T) {
 	ctx, tx := opTx(t)
+	// 🔴 tenants' ACCESS EXCLUSIVE IS TAKEN HERE, BEFORE ANYTHING ELSE (CI 51080588424 attempt 1, at
+	// d08b2415: 55P03 on the DROP CONSTRAINT below, the test 10.10 s -- opTx's 10 s lock_timeout). That
+	// DROP needs ACCESS EXCLUSIVE on the hottest table of the suite; asked for mid-test, with the
+	// fixtures' ROW EXCLUSIVE already held, it was ONE queued wait bounded by lock_timeout, and while it
+	// queued every reader of tenants in every other package queued behind it. lockForDowns takes it the
+	// suite's way instead: NOWAIT rounds, then bounded waits in turn, up to 90 s, while this transaction
+	// holds none of the tables and has no snapshot yet. Everything below runs on tx, so nothing waits on it.
+	lockForDowns(t, ctx, tx, []string{"tenants"})
 	a := opNewActive(t, ctx, tx)
 	hash, session := opNewSession(t, ctx, tx, a.id, true)
 	tok := opToken(t)
