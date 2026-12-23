@@ -81,7 +81,11 @@ func personFile(base string, id uuid.UUID, from, to string) string {
 func TestCardWorkHours_TheSection(t *testing.T) {
 	p := &fakeWorkHoursPerson{days: whPersonDays()}
 	w := personCardWorld(t, "owner", cardAllScope, p, true)
+	// The business's today is read inside the request: bracket it, so a request that straddles the zone's midnight
+	// (the card's zone is UTC here) is not answered against the next day's date.
+	before := workweek.DateIn(time.Now(), time.UTC)
 	body := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil).Body.String()
+	after := workweek.DateIn(time.Now(), time.UTC)
 	for _, want := range []string{`id="card-work-hours"`, "Mon 02 Nov", "Start 05:00", "2 to review", "1 pending", "09:00 – 13:00",
 		"4h 0m", "Times not shown · 2h 0m", "10h 0m", "(locked)", "after the lock", "22:30 – no clock-out", "Alpha, Bravo", "w-[50%]",
 		"14h 0m", "1 record couldn&#39;t be placed in a work day — the totals are incomplete.",
@@ -97,11 +101,10 @@ func TestCardWorkHours_TheSection(t *testing.T) {
 	if strings.Index(body, `id="card-work-hours"`) < strings.Index(body, `id="card-units"`) {
 		t.Error("the Work hours section is not after the card's own panels")
 	}
-	today := workweek.DateIn(time.Now(), time.UTC)
 	q := p.asked()
-	if len(q) != 1 || q[0].EmployeeID != cardPersonHome || !q[0].View.All() || q[0].Range.Through != today ||
-		q[0].Range.Days() != workhours.PersonDefaultDays {
-		t.Fatalf("the reader was asked %+v, want the last 30 days to %s in head office's view", q, today)
+	if len(q) != 1 || q[0].EmployeeID != cardPersonHome || !q[0].View.All() ||
+		(q[0].Range.Through != before && q[0].Range.Through != after) || q[0].Range.Days() != workhours.PersonDefaultDays {
+		t.Fatalf("the reader was asked %+v, want the last 30 days to %s (or %s) in head office's view", q, before, after)
 	}
 	w.b.do(http.MethodGet, cardHref(cardPersonHome)+"&from=2026-11-02&to=2026-11-15", nil)
 	if q := p.asked(); q[1].Range != (workweek.Range{From: whExportDay(2), Through: whExportDay(15)}) {
