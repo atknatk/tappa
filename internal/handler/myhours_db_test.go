@@ -235,7 +235,7 @@ func TestMyHoursDB_ThePersonSeesOnlyTheirOwnRecords(t *testing.T) {
 	                                                  VALUES ($1, $2, $3, 'Tenant B Person', 'active', now())`, empB, tenantB, locB); err != nil {
 		t.Fatal(err)
 	}
-	f.setWeeks(t, tenantB, 1)
+	f.setWeeks(t, tenantB, 2)
 	issued, err := f.h.sessions.Issue(context.Background(), session.IssueParams{TenantID: tenantB, EmployeeID: empB, DeviceInfo: "test"})
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +250,8 @@ func TestMyHoursDB_ThePersonSeesOnlyTheirOwnRecords(t *testing.T) {
 			cookieB = c
 		}
 	}
-	wb := f.get(t, MyHoursPath, cookieB)
+	// B asks the same week as A's records, so a leaked row would be in B's window.
+	wb := f.get(t, MyHoursPath+"?week="+monday.Format("2006-01-02"), cookieB)
 	bodyB := html.UnescapeString(wb.Body.String())
 	if wb.Code != http.StatusOK || strings.Contains(bodyB, mine.In(zone).Format("15:04")) || strings.Contains(bodyB, "Waiting for your manager") {
 		t.Fatalf("another business's session = %d, and it shows this business's record:\n%s", wb.Code, bodyB)
