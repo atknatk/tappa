@@ -189,15 +189,11 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 	}
 	out.sites = sites
 	// The Fixed and Overtime columns (M17-39) read before the labels, which are read last.
-	ot, err := s.weekOvertime(ctx, q, gq, w, limited, g.Lock.Locked)
+	ot, otState, err := s.weekOvertime(ctx, q, gq, w, limited, g.Lock.Locked)
 	if err != nil {
-		if errors.Is(err, ErrTooMany) {
-			g.TooMany = true
-			out.grid = g
-			return out, nil
-		}
 		return weekRead{}, err
 	}
+	g.Overtime = otState
 	labels := map[uuid.UUID]map[workweek.Date]shifts.DayLabel{}
 	if s.labels != nil && len(labelPeople) > 0 {
 		got, err := s.labels.DayLabels(ctx, tx, gq.TenantID, gq.View, labelPeople, workweek.Range{From: gq.Week.Monday(), Through: gq.Week.Sunday()})

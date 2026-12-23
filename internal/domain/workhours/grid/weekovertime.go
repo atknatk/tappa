@@ -6,6 +6,7 @@ package grid
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -16,20 +17,26 @@ import (
 	"github.com/atknatk/tappa/internal/store"
 )
 
-// weekOvertime is each drawn person's week from the overtime reader, or nil when the grid draws no Fixed and Overtime
-// for this read. The people are the drawn rows' -- no other set -- less a limited visitor, who is not read (T14).
+// weekOvertime is each drawn person's week from the overtime reader, and whether the columns were read. The people are
+// the drawn rows' -- no other set -- less a limited visitor, who is not read (Bekleyen: T14).
+//
+// Two of the reader's answers are not the grid's failure: ErrNotAvailable (the business has no overtime reader) is a
+// grid without the columns, and ErrTooMany (the month passed the countable cap) is a grid without the columns that says
+// so -- the week's own minutes are read under their own cap and stand. The handler's switch check stays in front of
+// the grid as it is; this mapping is the reader's own answer, so a page whose switch and reader disagree draws no
+// column rather than failing.
 func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead,
-	limited func(workhours.Person) bool, locked bool) (map[uuid.UUID]overtime.WeekResult, error) {
+	limited func(workhours.Person) bool, locked bool) (map[uuid.UUID]overtime.WeekResult, workhours.OvertimeState, error) {
 	switch {
 	case gq.Overtime == nil:
-		return nil, nil
+		return nil, workhours.OvertimeNotRead, nil
 	case locked:
 		// Bekleyen: T7, T10 -- a locked week's Fixed and Overtime are the snapshot's (choice 6); none until then.
-		return nil, nil
+		return nil, workhours.OvertimeNotRead, nil
 	case !gq.View.All():
 		// Bekleyen: T6, T9 -- a branch view's Fixed and Overtime (the card's codable block is head office's view,
 		// where every answer of both reads the same figure).
-		return nil, nil
+		return nil, workhours.OvertimeNotRead, nil
 	}
 	var ids []uuid.UUID
 	for _, p := range w.People {
@@ -38,7 +45,7 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 		}
 	}
 	if len(ids) == 0 {
-		return nil, nil
+		return nil, workhours.OvertimeRead, nil
 	}
 	people, err := s.overtimeTx(ctx, q, OvertimeQuery{
 		TenantID: gq.TenantID,
@@ -46,14 +53,19 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 		People:   ids,
 		// Bekleyen: T5 -- the grid's caller's answer, passed through (GridQuery.Overtime.Finished).
 		Finished: gq.Overtime.Finished,
-		// Bekleyen: T6 -- today's grid rule (Q99 (b), figures.go's full run), which is T6 (b): head office counts a
-		// partner venue's punches, a branch does not.
+		// Bekleyen: T6 -- only head office's view reaches here, where T6's three answers all count a partner venue's
+		// punches (PartnersCounted).
 		Partners: partnersOf(gq.View),
 		// Bekleyen: T9 -- the grid's own view (head office's here, where T9 (a) and (b) read the same credit).
 		CreditView: gq.View,
 	})
-	if err != nil {
-		return nil, fmt.Errorf("workhours: %w", err)
+	switch {
+	case errors.Is(err, ErrNotAvailable):
+		return nil, workhours.OvertimeNotRead, nil
+	case errors.Is(err, ErrTooMany):
+		return nil, workhours.OvertimeTooMany, nil
+	case err != nil:
+		return nil, workhours.OvertimeNotRead, fmt.Errorf("workhours: %w", err)
 	}
 	out := make(map[uuid.UUID]overtime.WeekResult, len(people))
 	for _, p := range people {
@@ -63,10 +75,12 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 			}
 		}
 	}
-	return out, nil
+	return out, workhours.OvertimeRead, nil
 }
 
-// partnersOf is T6 (b) as the grid reads it today: a partner venue's punch counts in head office's view alone.
+// partnersOf is the partner rule of the grid's view. Head office's arm is the one reached today (all three of T6's
+// answers count there); the branch arm (PartnersDropped) is T6 (b)'s answer, ready and unreachable until a branch view
+// reads the columns (Bekleyen: T6, T9).
 func partnersOf(v permission.View) PartnerRule {
 	if v.All() {
 		return PartnersCounted
