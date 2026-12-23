@@ -5,6 +5,9 @@ package fixtures
 // named kind is closer than the test's own named runtime bound, the test first waits until just past it. Then the
 // whole test runs inside one day, week or month of every zone it names, at a cost of at most that bound, and only on a
 // run that starts that close to an edge.
+//
+// A zone whose daylight-saving change falls at midnight (America/Havana) has a missing or doubled 00:00 that
+// NextBoundary does not model; none of the zones the callers name (Europe/Malta and fixed offsets) has one.
 
 import "time"
 
@@ -51,12 +54,24 @@ func ClearOf(b Boundary, now time.Time, runtime time.Duration, zones ...*time.Lo
 	return wait
 }
 
-// StayClearOf sleeps ClearOf(b, now, runtime, zones...) and returns it. runtime is the caller's named bound on how long
-// its test reads the calendar; it must comfortably exceed the test's own runtime.
+// StayClearOf waits until no zone's next edge of kind b lies within runtime and returns how long it waited. runtime is
+// the caller's named bound on how long its test reads the calendar; it must comfortably exceed the test's own runtime.
 func StayClearOf(b Boundary, runtime time.Duration, zones ...*time.Location) time.Duration {
-	wait := ClearOf(b, time.Now(), runtime, zones...)
-	if wait > 0 {
-		time.Sleep(wait)
+	return stayClear(b, runtime, time.Now, time.Sleep, zones...)
+}
+
+// stayClear asks ClearOf again after every sleep, because a sleep that clears one zone's edge can carry a second zone's
+// edge, at first just outside runtime, inside it. It ends: a zone whose edge was cleared has its next one a day or more
+// away, so each round clears at least one zone that a later round cannot bring back, and there are at most len(zones)
+// rounds.
+func stayClear(b Boundary, runtime time.Duration, now func() time.Time, sleep func(time.Duration), zones ...*time.Location) time.Duration {
+	var waited time.Duration
+	for {
+		wait := ClearOf(b, now(), runtime, zones...)
+		if wait == 0 {
+			return waited
+		}
+		sleep(wait)
+		waited += wait
 	}
-	return wait
 }

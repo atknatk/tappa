@@ -74,3 +74,48 @@ func TestClearOf_WaitsPastTheFarthestNearEdge(t *testing.T) {
 		})
 	}
 }
+
+// TestStayClearOf_AsksAgainAfterEverySleep: one near edge is one sleep; when the sleep past zone A's edge (60 s off)
+// carries zone B's edge (runtime + 10 s off) inside the runtime, a second sleep clears B too, and none is near after.
+func TestStayClearOf_AsksAgainAfterEverySleep(t *testing.T) {
+	const runtime = 2 * time.Minute
+	start := time.Date(2026, 12, 23, 23, 59, 0, 0, time.UTC)                           // UTC's midnight 60 s off
+	b := time.FixedZone("B", -int((runtime + 10*time.Second - time.Minute).Seconds())) // B's midnight runtime + 10 s off
+	tests := []struct {
+		name   string
+		zones  []*time.Location
+		sleeps []time.Duration
+	}{
+		{"no edge near", []*time.Location{time.FixedZone("far", 12*3600)}, nil},
+		{"one near edge, one sleep", []*time.Location{time.UTC}, []time.Duration{61 * time.Second}},
+		{"the sleep pulls the second zone's edge in", []*time.Location{time.UTC, b},
+			[]time.Duration{61 * time.Second, 70 * time.Second}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := start
+			var slept []time.Duration
+			got := stayClear(Midnight, runtime, func() time.Time { return clock }, func(d time.Duration) {
+				slept = append(slept, d)
+				clock = clock.Add(d)
+			}, tc.zones...)
+			var want time.Duration
+			for _, d := range tc.sleeps {
+				want += d
+			}
+			if got != want || len(slept) != len(tc.sleeps) {
+				t.Fatalf("waited %v in sleeps %v, want %v in %v", got, slept, want, tc.sleeps)
+			}
+			for i := range slept {
+				if slept[i] != tc.sleeps[i] {
+					t.Errorf("sleep %d = %v, want %v", i, slept[i], tc.sleeps[i])
+				}
+			}
+			for _, z := range tc.zones {
+				if left := NextBoundary(Midnight, clock, z).Sub(clock); left < runtime {
+					t.Errorf("%s's midnight %v off after the wait, inside %v", z, left, runtime)
+				}
+			}
+		})
+	}
+}
