@@ -27,6 +27,10 @@ type HRSettingsView struct {
 	NextHref string
 	// Stored is false while the business keeps no rows of its own: the screen shows the preset (HRSentencePreset).
 	Stored bool
+	// HolidaysFeedFigures: the holidays feed a figure -- the business is on the parity switch, so a paid holiday is overtime
+	// credit (M17-38 choice 12) and a holiday change moves every unlocked week, past ones included. The holidays section
+	// then carries HRSentenceUndated too; off the switch a holiday feeds no number and it does not.
+	HolidaysFeedFigures bool
 	// PendingHref is where a type's pending count leads: the review page's pending leave block (M17-25's anchor).
 	PendingHref string
 	// Done is a press's outcome sentence (the ok notice); Problem is a refused press's sentence (the warn notice).

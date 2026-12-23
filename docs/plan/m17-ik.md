@@ -6063,6 +6063,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
      2026-12-21): *"Count public holidays against the weekly contract: each paid holiday in the week, while the person is employed,
      reduces the hours owed by one leave day — once, even if the day is also leave."* Tüketicisi M17-38'dir; Faz C'de hiçbir rakam okumaz. Ekran bunu söylemez, çünkü Faz E aynı sürümde gelmeyebilir; metin
      M17-38'de yeniden okunur.
+     > **Kapanış (2026-12-23, M17-38 seçim 12).** Etiketin metni değişmedi; *"Faz E aynı sürümde gelmeyebilir"* gerekçesi kapandı.
+     > Tatil kredisi işletmenin parity anahtarı açıkken fazla mesaiye girer. O hâlde tatil bölümü de genel ayarların cümlesini taşır
+     > (`hrHolidays`, `HRSettingsView.HolidaysFeedFigures`). Anahtarı kapalı işletmede tatil hiçbir sayıyı beslemez ve cümle çizilmez.
 6. **Kaydetme materialiser'dır.** İlk kayıt altı tip satırını ve ayar satırını ön ayardan yazar, sonra değişikliği uygular; ikisi aynı
    işlemde (M17-20 seçim 9).
 7. **İz.** `audit_log` eylemleri: `hr.holiday_added`, `hr.holiday_changed`, `hr.holiday_removed`, `hr.holidays_seeded` (yıl ve sayı),
@@ -9314,11 +9317,21 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - Saf `internal/domain/overtime` paketi: seçim 3, 5 ve 8 (T1, T2, T3, T11'in cevaplarıyla); seçim 4 (ay neti; *"kilitten önce
   hesaplanmamış"* hafta durumu T8'den sonra eklenir); seçim 7'nin kredi kuralı (T4 ile, Q92'nin istisnası dahil); seçim 13; OT-01…09,
   MN-01…11 (Kabul 4 T5'e bağlıdır, *Bekleyen*'dedir). Bitmiş haftanın girdisi (`Finished`) paketin türünde bir alandır, onu hesaplayan kural (seçim 9) T5'tir. Kilitli haftanın
-  girdisi de bir alandır; değerinin kaynağı T7'dir.
+  girdisi bugün bir alan değildir: okuyucu her haftayı canlı girdiyle hesaplar (`grid.LiveWeeks`, T7'nin tek bağlantı satırı). T7 (a)
+  motorun `Input`'una donmuş yükümlülük alanını, T8 de *"kilitten önce hesaplanmamış"* hafta durumunu ekler; ikisi cevapla gelir.
 - Seçim 1'in iki katmanı ve `grid.Credits` arayüzü; seçim 2 (parity anahtarı), seçim 12 (tatil uyarısı, `workHoursOn`), seçim 14.
 - `leave/credit.go`'nun gün kümesi, **görünüm parametresi hariç** (T9).
 - **Bekleyen:** seçim 9'un bitmiş hafta kuralı ve Kabul 4 (T5); seçim 6'nın eş mekân ve görünüm kuralı (T6); seçim 10'un migration'ı ve freezer değişikliği (T7, T10, ADR 0053'ün notu);
   seçim 11'in kilitli hafta okuması (T7); Faz E öncesi kilit (T8); kredinin görünümü (T9).
+
+**Kodun kart seçimleri (M17-38, 2026-12-23; `internal/domain/overtime`).**
+- **Ayın nedeni:** `MonthResult.Eligible` kişinin istihdamlı haftalarından en az biri uygunsa doğrudur. Değilse `Reason` en geç
+  istihdamlı haftanın nedenidir. Uygun ayın nedeni boştur, uygunsuz haftaları kendi nedenini taşır; hiçbir haftasında istihdamlı
+  olmayan kişinin ayı `Eligible` yanlış ve nedensizdir.
+- **Uygunsuz hafta** `Worked` ve `CreditDays`'i korur; `Credit`, `Owed`, `Overtime`, `Deficit` ve `Balance` 0'dır.
+- **Neden sırası:** önce ödeme tipi (`no_pay_type`, `hourly`, `daily`), sonra istihdam tipi (`not_full_time`), sonra kontrat
+  (`no_fixed_hours`). Birden çok koşulu tutmayan kişi ilk tutmayanın nedenini alır.
+- **Kapalı kümenin dışındaki ödeme tipi** `no_pay_type` sayılır ve hiçbir zaman yükümlülük doğurmaz.
 
 ## M17-39 — Work Hours'un Fixed / Overtime / Planned / Difference sütunları, sütun menüsü ve XLSX
 
@@ -9548,6 +9561,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   değiştirmez).
 - **Bekleyen:** seçim 6 (kilitli hafta; T7, T10; 00164'ün `planned_minutes`'ı ADR 0053'ün notuna bağlı); sınırlı ziyaretçi hücresi (T14);
   şube görünümünde Fixed ve Overtime'ın okuması (T6, T9).
+  - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
+    reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
 
 ## M17-40 — Overtime sayfası
 
@@ -9702,6 +9717,8 @@ Work Hours bağlantısı; T18'e göre uyarı.
    - başka şubenin `?month` isteği o şubenin satırlarını vermez;
    - görünüm dışı lokasyon seçimi M17-04'ün cevabını alır.
    - Eş mekân adı şubeye yazılmaz.
+   - Kişi kimliği istekten geliyorsa okuyucudan önce kartın kapsamına (`ActEmployeeRead`) sınanır; kapsam dışı kişi okuyucuya gitmez
+     (test; M17-38 okuyucusu kişi kümesini çağırandan alır ve görünüm taşımaz).
 5. Uygunsuzluk metinleri T3'e, kredi satırı T17'ye, footer T20'ye, uyarı T18'e göre; her biri bir vaka.
 6. Kilitli hafta okuyucunun cevabını çizer; Faz E öncesi kilit T8'e göre.
 7. Parity anahtarı kapalı işletmede rota 404; açık işletmede 200. `parityAskers` satırı vardır.
@@ -9776,6 +9793,9 @@ Work Hours bağlantısı; T18'e göre uyarı.
 - Seçim 5'in kilitsiz haftası, kredi satırı hariç; seçim 7'nin kilitsiz ayı, footer ve özet kutucuğu hariç.
 - **Bekleyen:** seçim 5'in kredi satırı (T17), kilitli hafta hücresi (T7, T10) ve Faz E öncesi kilidin cümlesiyle Month Net'i (T8);
   seçim 7'nin footer ve özet kutucuğu (T20); seçim 8'in pencere notu (T6, T5); şube görünümünün rakamları (T6, T9, T14).
+  - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
+    reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
+  - T9 notu: (b) seçilirse şube kapsamı boş olan yönetici okuyucudan önce durdurulur; `ErrInvalid` değil boş sayfa alır.
 
 ## M17-41 — Faz E kapanışı
 

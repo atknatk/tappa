@@ -41,6 +41,10 @@ type Service struct {
 	data   Database
 	labels shifts.Labels
 	log    *slog.Logger
+	// The overtime reader's sources (UseOvertime, M17-38): nil until the wiring hands them in.
+	overtimeOn func(uuid.UUID) bool
+	credits    Credits
+	weeks      WeekSource
 }
 
 // New is the grid reader. labels may be nil: no badge is drawn and LabelsFailed stays false.
