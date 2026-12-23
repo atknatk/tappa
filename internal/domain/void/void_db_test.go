@@ -513,10 +513,13 @@ func TestVoidDB_APendingFlagsVoidIsItsDecision(t *testing.T) {
 		// pending: the record is a flag nobody decided.
 		pending bool
 	}
-	approved := func(r uuid.UUID) uuid.UUID {
-		w.tenantExec(`INSERT INTO transaction_reviews (tenant_id, transaction_id, reviewer_id, outcome) VALUES ($1, $2, $3, 'approved')`, w.tenant, r, w.head2)
-		return r
+	decided := func(outcome string) func(uuid.UUID) uuid.UUID {
+		return func(r uuid.UUID) uuid.UUID {
+			w.tenantExec(`INSERT INTO transaction_reviews (tenant_id, transaction_id, reviewer_id, outcome) VALUES ($1, $2, $3, $4)`, w.tenant, r, w.head2, outcome)
+			return r
+		}
 	}
+	approved, rejected := decided("approved"), decided("rejected")
 	shapes := []shape{
 		{"a pending tap flag", func() uuid.UUID { return w.record(rec{person: p, venue: w.a, verdict: "flag"}) }, true},
 		{"a pending manual flag head2 wrote", func() uuid.UUID { return w.record(rec{person: p, venue: w.a, verdict: "flag", by: w.head2}) }, true},
@@ -525,6 +528,13 @@ func TestVoidDB_APendingFlagsVoidIsItsDecision(t *testing.T) {
 			return approved(w.record(rec{person: p, venue: w.a, verdict: "flag", by: w.branch}))
 		}, false},
 		{"an ok tap", func() uuid.UUID { return w.record(rec{person: p, venue: w.a, verdict: "ok"}) }, false},
+		// M17-29 Kabul 8: the other decided and 'ok' classes -- each voided on ActPunchVoid alone.
+		{"an approved tap flag", func() uuid.UUID { return approved(w.record(rec{person: p, venue: w.a, verdict: "flag"})) }, false},
+		{"a rejected tap flag", func() uuid.UUID { return rejected(w.record(rec{person: p, venue: w.a, verdict: "flag"})) }, false},
+		{"a rejected manual flag", func() uuid.UUID {
+			return rejected(w.record(rec{person: p, venue: w.a, verdict: "flag", by: w.branch}))
+		}, false},
+		{"an ok manual record head office wrote", func() uuid.UUID { return w.record(rec{person: p, venue: w.a, verdict: "ok", by: w.head}) }, false},
 	}
 	writers := []struct {
 		who string
