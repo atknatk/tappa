@@ -135,7 +135,10 @@ func TestManualAtVenueDB_TheInstantIsReadBackIntoTheWorkDay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	day := workweek.DateIn(time.Now(), zone).AddDays(-3)
+	// Last week's Wednesday: 02:30 of its work day is Thursday's wall clock, and no daylight-saving change falls on a
+	// Thursday (EU: Sundays). "Three days ago" put 02:30 on the spring-forward Sunday each year, a wall clock that does
+	// not exist (ErrNoSuchWallClock).
+	day := workweek.WeekOf(workweek.DateIn(time.Now(), zone)).Monday().AddDays(-5)
 	for _, clock := range []string{"10:00", "02:30"} {
 		at, err := w.rec.WorkDayInstant(w.ctx, w.km, person, day, clock)
 		if err != nil {
