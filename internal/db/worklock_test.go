@@ -199,29 +199,47 @@ func TestWeekLock00161_AppendOnlyForEveryRole(t *testing.T) {
 	}
 }
 
-// TestRLS_WeekLock_TenantIsolation: a lock event in KM and one in C; KM's unfiltered read counts its own one, a read with
-// no tenant context counts none.
+// TestRLS_WeekLock_TenantIsolation (M17-31 Kabul: "filtresiz RLS testi"): KM and C each hold a lock event and its
+// snapshot (one day, one person). For each of the three tables, a tappa_app read with NO tenant predicate (CLAUDE.md §6:
+// with one, a 0 would be the WHERE's) counts its own business's one row in KM's context and in C's, and none with no
+// tenant context. PREMISE: the owner sees both businesses' rows of every table.
 func TestRLS_WeekLock_TenantIsolation(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := wlNewWorld(t, ctx, tx)
-	w.event(t, ctx, tx, "lock")
-	aiExec(t, ctx, tx, weekLockEventSQL, w.c, w.cVenue, w.monday, "lock", w.cOwner)
-	if n := opInt(t, ctx, tx, `SELECT count(*) FROM work_week_locks WHERE tenant_id = ANY ($1)`, []uuid.UUID{w.km, w.c}); n != 2 {
-		t.Fatalf("PREMISE: the owner sees %d lock events of the two businesses, want 2", n)
+	const day = `INSERT INTO work_week_lock_days (tenant_id, lock_id, employee_id, work_date, unit_minutes, elsewhere_minutes)
+	             VALUES ($1, $2, $3, $4::date, 480, 0)`
+	const person = `INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home)
+	                VALUES ($1, $2, $3, 480, 2, true)`
+	kmLock := w.event(t, ctx, tx, "lock")
+	var cLock uuid.UUID
+	if err := tx.QueryRow(ctx, weekLockEventSQL, w.c, w.cVenue, w.monday, "lock", w.cOwner).Scan(&cLock); err != nil {
+		t.Fatalf("PREMISE: C's lock event: %v", err)
 	}
-	for _, c := range []struct {
-		tenant uuid.UUID
-		want   int64
-		what   string
-	}{{w.km, 1, "KM's unfiltered read"}, {uuid.Nil, 0, "a read with no tenant context"}} {
-		var seen int64
-		if err := aiApp(t, ctx, tx, c.tenant, func(app pgx.Tx) error {
-			return app.QueryRow(ctx, `SELECT count(*) FROM work_week_locks`).Scan(&seen)
-		}); err != nil {
-			t.Fatal(err)
+	// The snapshot's employee_id carries no foreign key; C's person need not exist.
+	for _, b := range []struct{ tenant, lock, person uuid.UUID }{{w.km, kmLock, w.eOther}, {w.c, cLock, uuid.New()}} {
+		aiExec(t, ctx, tx, day, b.tenant, b.lock, b.person, w.monday)
+		aiExec(t, ctx, tx, person, b.tenant, b.lock, b.person)
+	}
+	for _, table := range weekLockTables {
+		if n := opInt(t, ctx, tx, `SELECT count(*) FROM `+table+` WHERE tenant_id = ANY ($1)`, []uuid.UUID{w.km, w.c}); n != 2 {
+			t.Fatalf("PREMISE: the owner sees %d rows of %s of the two businesses, want 2", n, table)
 		}
-		if seen != c.want {
-			t.Errorf("%s counts %d lock events, want %d", c.what, seen, c.want)
+		for _, c := range []struct {
+			tenant uuid.UUID
+			want   int64
+			what   string
+		}{{w.km, 1, "KM's unfiltered read"}, {w.c, 1, "C's unfiltered read"}, {uuid.Nil, 0, "a read with no tenant context"}} {
+			var seen int64
+			var own bool
+			if err := aiApp(t, ctx, tx, c.tenant, func(app pgx.Tx) error {
+				// bool_and over the rows read: every row seen is the context's own business's (no predicate filters them).
+				return app.QueryRow(ctx, `SELECT count(*), coalesce(bool_and(tenant_id = $1), true) FROM `+table, c.tenant).Scan(&seen, &own)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if seen != c.want || !own {
+				t.Errorf("%s: %s counts %d rows (all its own: %v), want %d of its own", table, c.what, seen, own, c.want)
+			}
 		}
 	}
 }
