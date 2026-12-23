@@ -7212,7 +7212,10 @@ kuralı, yukarıda).
       *"M17-28"* bölümündeki ayrışma sorgusu `tappa_owner` ile koşulur: **0 satır** beklenir.
 - [ ] **00161** (M17-31; hafta kilidi tabloları ve kemerleri) — dört okunan tabloya (`employee_unit_assignments`, üç iş günü
       tablosu) SHARE ROW EXCLUSIVE; anahtarları `tenants`, `locations`, `departments`, `admin_users` üzerinde aynı kilidi commit'e dek
-      tutar. Geri doldurma yok; kilit olayı olmadan hiçbir kemer reddetmez.
+      tutar. `CREATE TRIGGER` ayrıca kemerli beş tabloya (`leave_records`, `leave_steps`, `transaction_reviews`,
+      `punch_claim_decisions`, `transaction_voids`) SHARE ROW EXCLUSIVE alır: bu tabloların yazarları (izin işaretleri ve kararları,
+      `flag` ve talep kararları, iptaller) dosyanın süresince bekler; dokunuş beklemez. Geri doldurma yok; kilit olayı olmadan hiçbir
+      kemer reddetmez.
 - [ ] **00162** (M17-31; `transactions_hr_week_is_open`) — **kendi dosyasında** (sıcak tablo kuralı): `CREATE TRIGGER`
       `transactions`'a SHARE ROW EXCLUSIVE alır. Meşgul tabloda 1 sn'de düşer, yeniden koşulur. Tetikleyici yalnız manuel
       satırda (`WHEN (NEW.channel = 'manual')`) koşar; dokunuş fonksiyona girmez.
@@ -7220,11 +7223,15 @@ kuralı, yukarıda).
       `transaction_voids` bilinçli olarak istisnasızdır).
 - [ ] Rollout'tan sonra pod'un açılış satırında `"parity_tenants"` **0** ve *"OFF"*'tur (üretimde liste boş; `config.AnnounceParity`).
 
-**Down'lar — üretimde koşulmaz (bilgi).** Dört dosyanın Down'ı koşan rol süper kullanıcı ya da BYPASSRLS değilse 42501 verir ve
-satır varken reddeder (55000, hiçbir şey değişmez): 00147 bir iptal, 00160 panelden yazılmış bir iş günü satırı, 00161 bir kilit olayı
-varken; 00144 izin tablolarından birinde satır varken. 00147'nin ve 00161'in Down'ları `transaction_voids`'e ACCESS EXCLUSIVE alır,
-yani dokunuşun açık giriş okumasını (M17-52) bekletir; 00147'ninki aynı ifadede `transactions`'ı da ACCESS EXCLUSIVE alır (her dokunuş
-bekler). İkisinin de kilitten önceki ifadesi `lock_timeout = '1s'`'dir. Sıra 00162 →
+**Down'lar — üretimde koşulmaz (bilgi).** Dört dosyanın Down'ı (00144, 00147, 00160, 00161) koşan rol süper kullanıcı ya da
+BYPASSRLS değilse 42501 verir ve satır varken reddeder (55000, hiçbir şey değişmez): 00147 bir iptal, 00160 panelden yazılmış bir iş
+günü satırı, 00161 bir kilit olayı varken; 00144 izin tablolarından birinde satır varken. Bu dört Down'ın **her biri** dokunuşun
+okuduğu tablolara ACCESS EXCLUSIVE alır, yani **her dokunuş Down'ın süresince bekler**: 00144 `employees`, `locations`,
+`departments`, `admin_users`, `tenants`'ı (izin, şablon ve `shift_log` tablolarıyla birlikte); 00160 aynı beşini (üç iş günü
+tablosuyla birlikte); 00161 `tenants`, `locations`, `departments`, `admin_users`'ı (kendi üç tablosu, kemerli beş tablo,
+`employee_unit_assignments` ve üç iş günü tablosuyla birlikte — `transaction_voids` dokunuşun açık giriş okumasıdır, M17-52); 00147
+`transactions`, `transaction_voids`, `admin_users`, `tenants`'ı. 00162'nin Down'ı tek bir `DROP TRIGGER`'dır; o da `transactions`'a
+ACCESS EXCLUSIVE alır (Postgres'in kuralı; ifade anlıktır). Beşinin de kilitten önceki ifadesi `lock_timeout = '1s'`'dir. Sıra 00162 →
 00161 → 00160 → 00147 → 00144'tür. Şema geri alınmaz; geri dönüş binary'nindir.
 
 **Binary geri alma ve kilitli haftalar.** Kilit olayı yoksa eski binary'nin hiçbir yazması kemerlere takılmaz (*"M17-31"* bölümü);
