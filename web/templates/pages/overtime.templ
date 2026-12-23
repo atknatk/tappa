@@ -57,9 +57,12 @@ templ overtimeBoard(v OvertimeView) {
 			}
 		} else {
 			<p class="max-w-3xl text-sm text-ink">
-				{ v.Month }: each week's balance is what the person worked against what their contract asked of that week,
-				after approved leave lowered it. The month adds the finished weeks up into one result per person,
-				either overtime or a shortfall.
+				Overtime in { v.Month } at { v.Where }, for staff with weekly contract hours. Approved leave reduces the
+				hours a week is due, and the month is netted: each person shows overtime or a deduction, not both.
+			</p>
+			<p class="max-w-3xl text-sm text-ink/70">
+				The Overtime column on Work Hours is one week at one unit, before netting. The figures here are the whole
+				month per person, after it.
 			</p>
 			if v.Pending {
 				@components.PanelNotice(components.ToneWarn, "A branch's figures are not shown yet") {
@@ -71,9 +74,12 @@ templ overtimeBoard(v OvertimeView) {
 					<p>This month holds more records than the page can count at once, so no figure is drawn: a total that leaves records out would read as complete. Nothing was changed.</p>
 				}
 			}
+			if len(v.Gaps) > 0 {
+				@overtimeGaps(v.Gaps)
+			}
 			if len(v.Rows) == 0 {
 				@components.PanelEmpty(v.Month, "Nobody to show", components.PanelEmptyCTA{}) {
-					<p>Nobody in this view was employed in a week of { v.Month }.</p>
+					<p>Nobody at { v.Where } was employed in a week of { v.Month }.</p>
 				}
 			} else {
 				@overtimeTable(v)
@@ -177,4 +183,20 @@ templ overtimeFigure(f OvertimeFigure, hint string) {
 			title={ hint }
 		}
 	>{ f.Text }</span>
+}
+
+// overtimeGaps is T18 (a)'s warning above the table (choice 12): the rows whose card leaves their overtime off, each a
+// link to the card.
+templ overtimeGaps(gaps []OvertimeGapView) {
+	@components.PanelNotice(components.ToneWarn, overtimeGapsTitle(len(gaps))) {
+		<p>Until the card is filled in, the person is shown as not eligible and their month counts neither overtime nor a deduction.</p>
+		<ul class="mt-2 space-y-1">
+			for _, g := range gaps {
+				<li>
+					<a class="hit-link font-medium text-ink underline" href={ templ.URL(g.Href) }>{ g.Name }</a>
+					<span class="text-ink/70">— { g.What }</span>
+				</li>
+			}
+		</ul>
+	}
 }

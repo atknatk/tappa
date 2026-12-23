@@ -9799,6 +9799,9 @@ Work Hours bağlantısı; T18'e göre uyarı.
   - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
     reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
   - T9 notu: (b) seçilirse şube kapsamı boş olan yönetici okuyucudan önce durdurulur; `ErrInvalid` değil boş sayfa alır.
+- **Kodlanabilir, henüz çizilmemiş (2026-12-23; sayfa parity anahtarının arkasında canlı):** seçim 10'un kehribar satırı
+  (dilim 3b). Dilim 3a şube adını (seçim 8'in *"{branch}"*'i), *"netlendi"* hatırlatmasını ve T18 (a) uyarısını çizer; her biri
+  çizildiği commit'te bu satırdan ve `internal/handler/overtime.go`'nun *NOT DRAWN YET* listesinden düşer.
 
 ## M17-41 — Faz E kapanışı
 

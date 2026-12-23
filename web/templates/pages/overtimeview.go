@@ -1,5 +1,7 @@
 package pages
 
+import "strconv"
+
 // OvertimeView is the Overtime page (M17-40): a payroll month of people, each week's signed balance and the month's
 // result. Every figure is a string the handler printed from the overtime reader's minutes; the template computes
 // nothing, and draws no footer, no summary and no credit line (Bekleyen: T20, T17).
@@ -20,9 +22,20 @@ type OvertimeView struct {
 	Pending bool
 	// Person is the one person the page was opened for (?person=), "" for everybody in the view.
 	Person string
+	// Where is the view's name in the sentences: "all branches" for head office, the branch's name for a branch.
+	Where string
+	// Gaps is T18 (a)'s warning (choice 12): the view's rows whose card leaves their overtime off, with what is missing.
+	// Built from the rows alone, so a branch's lists only its own people.
+	Gaps []OvertimeGapView
 	// Weeks are the weeks the month owns, as column heads.
 	Weeks []OvertimeWeekHead
 	Rows  []OvertimeRowView
+}
+
+// OvertimeGapView is one person of the data-quality warning: their card's address and the missing fields
+// ("no pay type, no contract hours").
+type OvertimeGapView struct {
+	Name, Href, What string
 }
 
 // OvertimeStep is the month stepper: the month before and after, as page addresses.
@@ -71,4 +84,12 @@ type OvertimeFigure struct {
 	// Tone is "neg" (a shortfall: tomato, with its minus in the text), "none" (zero, a dash, a week that is not
 	// over: muted) or "" (ink).
 	Tone string
+}
+
+// overtimeGapsTitle is the warning's title for n people.
+func overtimeGapsTitle(n int) string {
+	if n == 1 {
+		return "1 person's card is missing a field overtime needs"
+	}
+	return strconv.Itoa(n) + " people's cards are missing a field overtime needs"
 }

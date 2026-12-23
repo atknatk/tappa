@@ -7,6 +7,7 @@ package tenant
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -193,5 +194,75 @@ func TestOvertimeRowsStoreDB_TheStatementsReadOneBusiness(t *testing.T) {
 	}
 	if people, units := count(f.foreignTenant, f.tenantID); people != 0 || units != 0 {
 		t.Errorf("RLS: in B's transaction, asked for A, %d people and %d unit rows of A's person are read", people, units)
+	}
+}
+
+// TestOvertimeRowsDB_TheCardGapsAreTheRowsOwn (choice 12, T18 (a)): the gaps come from the real card and pay period
+// reads, asked for the rows alone. St Julians has a complete person (monthly, full time, 40 h) and one on 0 h; Sliema
+// has a bare person (no pay type, no employment type).
+//   - St Julians' view: the complete person has no gap, the 0 h one has NoContractHours, and the bare person -- whose
+//     gaps are the largest -- is neither a row nor a gap there.
+//   - Head office's view: the bare person is a row with NoPayType and NoEmploymentType (the control: the read sees them).
+func TestOvertimeRowsDB_TheCardGapsAreTheRowsOwn(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	f.at(t, "2054-06-03T10:00:00Z")
+	add := func(name string, venue uuid.UUID) uuid.UUID {
+		t.Helper()
+		cmd := f.addCmd(name)
+		cmd.LocationID = venue
+		p, err := f.staff.Add(ctx, cmd)
+		if err != nil {
+			t.Fatalf("Add %s: %v", name, err)
+		}
+		return p.ID
+	}
+	card := func(id uuid.UUID, hours string) {
+		t.Helper()
+		e, err := f.staff.Employment(ctx, f.tenantID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		full := "full_time"
+		e.EmploymentType, e.FixedHours = &full, hours
+		if _, err := f.staff.SetEmployment(ctx, f.actor(), id, e); err != nil {
+			t.Fatalf("SetEmployment: %v", err)
+		}
+		if _, err := f.staff.SetPayType(ctx, f.actor(), id, "monthly", time.Date(2054, time.May, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatalf("SetPayType: %v", err)
+		}
+	}
+	complete, zero, bare := add("Gap Complete", f.locationID), add("Gap Zero", f.locationID), add("Gap Bare", f.otherVenue)
+	card(complete, "40")
+	card(zero, "0")
+
+	d, err := workweek.ParseDate("2054-06-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := func(view permission.View) map[uuid.UUID]OvertimeRow {
+		t.Helper()
+		got, err := f.staff.OvertimeRows(ctx, f.tenantID, workweek.MonthOf(d), view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[uuid.UUID]OvertimeRow{}
+		for _, r := range got {
+			out[r.EmployeeID] = r
+		}
+		return out
+	}
+	julians := rows(permission.ViewOf(f.locationID))
+	if r, ok := julians[complete]; !ok || r.Gaps.Any() {
+		t.Errorf("the complete person: row %v, gaps %+v; want a row with no gap", ok, r.Gaps)
+	}
+	if r := julians[zero]; r.Gaps != (OvertimeGaps{NoContractHours: true}) {
+		t.Errorf("the 0 h person's gaps %+v, want NoContractHours alone", r.Gaps)
+	}
+	if _, ok := julians[bare]; ok {
+		t.Error("St Julians' view carries Sliema's bare person")
+	}
+	if r := rows(permission.ViewAll())[bare]; r.Gaps != (OvertimeGaps{NoPayType: true, NoEmploymentType: true}) {
+		t.Errorf("CONTROL: head office reads the bare person's gaps as %+v, want no pay type and no employment type", r.Gaps)
 	}
 }

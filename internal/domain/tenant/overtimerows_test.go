@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/internal/store"
 )
 
 func otDate(t *testing.T, s string) workweek.Date {
@@ -146,5 +148,60 @@ func TestOvertimeRowSet_ByNameThenID(t *testing.T) {
 	}
 	if want := []uuid.UUID{ids[2], ids[0], ids[1]}; !slices.Equal(got, want) {
 		t.Errorf("order %v, want %v (Borg ...02, Borg ...03, Zammit)", got, want)
+	}
+}
+
+// TestOvertimeGapsOf_TheCardFieldsOnTheMonthsLastDay (choice 12, T18 (a)): a gap is a pay period missing on the day, an
+// employment type not set, or monthly pay on the day with 0 contract hours; hourly or daily pay on 0 hours is no gap,
+// and a period that ended before the day -- or starts after it -- is no pay type then.
+func TestOvertimeGapsOf_TheCardFieldsOnTheMonthsLastDay(t *testing.T) {
+	day := otDate(t, "2026-06-30")
+	pg := func(s string) pgtype.Date {
+		if s == "" {
+			return pgtype.Date{}
+		}
+		return pgtype.Date{Time: time.Date(otDate(t, s).Year, time.Month(otDate(t, s).Month), otDate(t, s).Day, 0, 0, 0, 0, time.UTC), Valid: true}
+	}
+	full := "full_time"
+	person := func(kind *string, hours string) store.ListOvertimePeopleRow {
+		return store.ListOvertimePeopleRow{ID: uuid.New(), EmploymentType: kind, FixedHours: hours, StandardHoursPerDay: "8.00"}
+	}
+	period := func(pay, from, through string) store.ListOvertimePayPeriodsRow {
+		return store.ListOvertimePayPeriodsRow{ID: uuid.New(), PayType: pay, StartDate: pg(from), EndDate: pg(through), CreatedAt: time.Unix(0, 0)}
+	}
+	tests := []struct {
+		name    string
+		p       store.ListOvertimePeopleRow
+		periods []store.ListOvertimePayPeriodsRow
+		want    OvertimeGaps
+	}{
+		{"complete", person(&full, "40.00"), []store.ListOvertimePayPeriodsRow{period("monthly", "2026-01-01", "")}, OvertimeGaps{}},
+		{"monthly on 0 hours", person(&full, "0.00"), []store.ListOvertimePayPeriodsRow{period("monthly", "2026-01-01", "")}, OvertimeGaps{NoContractHours: true}},
+		{"hourly on 0 hours", person(&full, "0.00"), []store.ListOvertimePayPeriodsRow{period("hourly", "2026-01-01", "")}, OvertimeGaps{}},
+		{"daily on 0 hours", person(&full, "0"), []store.ListOvertimePayPeriodsRow{period("daily", "2026-01-01", "")}, OvertimeGaps{}},
+		{"no employment type", person(nil, "40.00"), []store.ListOvertimePayPeriodsRow{period("monthly", "2026-01-01", "")}, OvertimeGaps{NoEmploymentType: true}},
+		{"no pay period", person(&full, "40.00"), nil, OvertimeGaps{NoPayType: true}},
+		{"the period ended before the day", person(&full, "0.00"), []store.ListOvertimePayPeriodsRow{period("monthly", "2026-01-01", "2026-06-29")}, OvertimeGaps{NoPayType: true}},
+		{"the period starts after the day", person(&full, "40.00"), []store.ListOvertimePayPeriodsRow{period("monthly", "2026-07-01", "")}, OvertimeGaps{NoPayType: true}},
+		{"hourly then monthly on the day", person(&full, "0.00"), []store.ListOvertimePayPeriodsRow{
+			period("hourly", "2026-01-01", "2026-06-14"), period("monthly", "2026-06-15", "")}, OvertimeGaps{NoContractHours: true}},
+		{"everything missing", person(nil, "0.00"), nil, OvertimeGaps{NoPayType: true, NoEmploymentType: true}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := overtimeGapsOf(tc.p, tc.periods, day)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("gaps %+v, want %+v", got, tc.want)
+			}
+			if got.Any() != (tc.want != OvertimeGaps{}) {
+				t.Errorf("Any() is %v for %+v", got.Any(), got)
+			}
+		})
+	}
+	if _, err := overtimeGapsOf(person(&full, "forty"), []store.ListOvertimePayPeriodsRow{period("monthly", "2026-01-01", "")}, day); err == nil {
+		t.Error("unreadable contract hours on monthly pay are not an error")
 	}
 }

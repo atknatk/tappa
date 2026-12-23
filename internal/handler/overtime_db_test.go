@@ -164,7 +164,7 @@ func TestOvertimeDB_TheWeekOf29JuneIsJulysNet(t *testing.T) {
 	if strings.Contains(june, "29 Jun") {
 		t.Error("June's page heads the week of 29 June, a July week")
 	}
-	if strings.Contains(juneRow, "5h 0m") {
+	if strings.Contains(juneRow, "+5h 0m") {
 		t.Errorf("June's row draws the week of 29 June's 5 h: %s", juneRow)
 	}
 	_, marchRow := page("2027-03")

@@ -97,6 +97,8 @@ type otOptions struct {
 	branch uuid.UUID
 	// tenant is the signed-in business (uuid.Nil: panelTestTenant).
 	tenant uuid.UUID
+	// branchName is the venue the venue read names for a branch's view ("": none).
+	branchName string
 }
 
 func newOvertimeWorld(t *testing.T, o otOptions, rows *fakeOvertimeRows, figures *fakeOvertimeFigures) *otWorld {
@@ -131,8 +133,12 @@ func newOvertimePanel(t *testing.T, o otOptions, rows panelOvertimeRows, figures
 	if o.branch != uuid.Nil {
 		prefs.choice = adminauth.UnitChoice{Selected: true, Unit: adminauth.PanelUnit{LocationID: o.branch}}
 	}
+	venues := &fakeVenues{}
+	if o.branchName != "" {
+		venues.screen = tenant.VenueScreen{Venues: []tenant.Venue{{ID: o.branch, Name: o.branchName}}}
+	}
 	records := newFakeLedger()
-	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{},
+	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, venues,
 		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
 		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler),
 		ShiftGrid(newGrid()), PanelPreferences(prefs), EmployeeCard(newFakeCard()), Overtime(deps))
@@ -490,5 +496,48 @@ func TestPanelChrome_TheOvertimeTabIsTheOnlyDifference(t *testing.T) {
 		if wh, o := strings.Index(on, `href="/admin/work-hours" class="tab-link`), strings.Index(on, `href="/admin/overtime" class="tab-link`); wh < 0 || o < wh {
 			t.Errorf("%s: the Overtime tab is not after Work Hours", c.Role)
 		}
+	}
+}
+
+// TestOvertime_TheSentencesAndTheCardGaps (choices 8 and 12, T18 (a)): the intro names the view and says the month is
+// netted; the warning lists exactly the rows with a card gap, each linked to the card, in head office's view and in a
+// branch's -- where the figures are not drawn, but the warning is.
+func TestOvertime_TheSentencesAndTheCardGaps(t *testing.T) {
+	gapped := func() *fakeOvertimeRows {
+		rows := otRows()
+		rows.rows[1].Gaps = tenant.OvertimeGaps{NoPayType: true, NoEmploymentType: true} // Ben
+		rows.rows[3].Gaps = tenant.OvertimeGaps{NoContractHours: true}                   // Dan
+		return rows
+	}
+	w := newOvertimeWorld(t, headOffice(), gapped(), otFigures())
+	body := otGET(t, w, otJune, http.StatusOK)
+	for _, want := range []string{"Overtime in June 2026 at all branches,", "the month is netted",
+		"The Overtime column on Work Hours is one week at one unit, before netting.",
+		"2 people&#39;s cards are missing a field overtime needs",
+		`href="` + cardHref(otBen) + `"`, "— no pay type, no employment type",
+		`href="` + cardHref(otDan) + `"`, "— no contract hours"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("head office's page lacks %q", want)
+		}
+	}
+	for _, never := range []string{cardHref(otAda), cardHref(otCleo), cardHref(otEve)} {
+		if strings.Contains(body, `href="`+never+`"`) {
+			t.Errorf("the warning links %s, whose card has no gap", never)
+		}
+	}
+
+	o := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true, branch: branchHome, branchName: "Sliema"}
+	w = newOvertimeWorld(t, o, gapped(), otFigures())
+	body = otGET(t, w, otJune, http.StatusOK)
+	if !strings.Contains(body, "Overtime in June 2026 at Sliema,") || !strings.Contains(body, "2 people&#39;s cards are missing") {
+		t.Error("a branch's page does not name its branch or draw the warning")
+	}
+	if w.figures.calls() != 0 {
+		t.Error("the warning asked the overtime reader in a branch's view")
+	}
+
+	w = newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+	if body := otGET(t, w, otJune, http.StatusOK); strings.Contains(body, "missing a field overtime needs") {
+		t.Error("the warning is drawn with no card gap")
 	}
 }

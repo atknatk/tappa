@@ -20,6 +20,10 @@ package tenant
 //
 // THE VIEW is in the statement (ListOvertimeRowPeople, M17-04) as a superset, and the resolved unit is asked of the view
 // again here: a row is the view's when its home unit's venue is one the view shows.
+//
+// THE CARD GAPS (choice 12, T18 (a)) are read for the rows alone, after the row rule and in the same transaction: the two
+// person reads (M17-38's ListOvertimePeople and ListOvertimePayPeriods) are asked for the rows' ids and nobody else's, so
+// a branch's warning counts and links only the branch's own people.
 
 import (
 	"bytes"
@@ -51,7 +55,23 @@ type OvertimeRow struct {
 	HasHome bool
 	// HomeName is the home unit as the panel names it ("Venue" or "Venue · Department"); "" without a home unit.
 	HomeName string
+	// Gaps is the row's card fields that leave its overtime off without anyone having decided it (T18 (a)).
+	Gaps OvertimeGaps
 }
+
+// OvertimeGaps is T18 (a)'s data-quality read of one row on the month's last calendar day (choice 12; HR-REF §4.7/15:
+// a missing contract or type turns overtime off silently). Each is a card field to fill in, never a figure.
+type OvertimeGaps struct {
+	// NoPayType: no pay period applies on the day.
+	NoPayType bool
+	// NoEmploymentType: the employment type is not set.
+	NoEmploymentType bool
+	// NoContractHours: paid monthly on the day, with weekly contract hours of 0.
+	NoContractHours bool
+}
+
+// Any reports whether a field is missing.
+func (g OvertimeGaps) Any() bool { return g.NoPayType || g.NoEmploymentType || g.NoContractHours }
 
 // overtimeCandidate is a person the statement returned, before the row rule.
 type overtimeCandidate struct {
@@ -74,10 +94,11 @@ func (s *Staff) OvertimeRows(ctx context.Context, tenantID uuid.UUID, m workweek
 		return nil, nil
 	}
 	last := m.Last()
-	var cands []overtimeCandidate
-	var assignments []UnitAssignment
-	names := map[uuid.UUID]string{}
+	var out []OvertimeRow
 	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var cands []overtimeCandidate
+		var assignments []UnitAssignment
+		names := map[uuid.UUID]string{}
 		q := store.New(tx)
 		people, err := q.ListOvertimeRowPeople(ctx, store.ListOvertimeRowPeopleParams{
 			TenantID: tenantID, AsOf: pgDay(last), ScopeAll: view.All(), ScopeLocations: view.Locations(),
@@ -120,12 +141,70 @@ func (s *Staff) OvertimeRows(ctx context.Context, tenantID uuid.UUID, m workweek
 			}
 			names[unit.Key()] = name
 		}
-		return nil
+		out = overtimeRowSet(cands, ResolveUnits(assignments, last), names, m, view)
+		return readOvertimeGaps(ctx, q, tenantID, last, out)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("tenant: overtime rows: %w", err)
 	}
-	return overtimeRowSet(cands, ResolveUnits(assignments, last), names, m, view), nil
+	return out, nil
+}
+
+// readOvertimeGaps fills each row's Gaps from the two person reads, asked for the rows' ids alone.
+func readOvertimeGaps(ctx context.Context, q *store.Queries, tenantID uuid.UUID, day workweek.Date, rows []OvertimeRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.EmployeeID
+	}
+	people, err := q.ListOvertimePeople(ctx, store.ListOvertimePeopleParams{TenantID: tenantID, EmployeeIds: ids})
+	if err != nil {
+		return fmt.Errorf("read the card fields: %w", err)
+	}
+	periods, err := q.ListOvertimePayPeriods(ctx, store.ListOvertimePayPeriodsParams{TenantID: tenantID, EmployeeIds: ids})
+	if err != nil {
+		return fmt.Errorf("read the pay periods: %w", err)
+	}
+	byPerson := map[uuid.UUID][]store.ListOvertimePayPeriodsRow{}
+	for _, p := range periods {
+		byPerson[p.EmployeeID] = append(byPerson[p.EmployeeID], p)
+	}
+	gaps := make(map[uuid.UUID]OvertimeGaps, len(people))
+	for _, p := range people {
+		g, err := overtimeGapsOf(p, byPerson[p.ID], day)
+		if err != nil {
+			return err
+		}
+		gaps[p.ID] = g
+	}
+	for i := range rows {
+		rows[i].Gaps = gaps[rows[i].EmployeeID]
+	}
+	return nil
+}
+
+// overtimeGapsOf is one person's gaps on day: the pay period that applies then (workweek.Resolve; the periods never
+// share a day, 00123), the employment type, and the weekly contract when the pay is monthly.
+func overtimeGapsOf(p store.ListOvertimePeopleRow, periods []store.ListOvertimePayPeriodsRow, day workweek.Date) (OvertimeGaps, error) {
+	g := OvertimeGaps{NoEmploymentType: p.EmploymentType == nil || *p.EmploymentType == ""}
+	period, ok := workweek.Resolve(periods, day, func(r store.ListOvertimePayPeriodsRow) workweek.Effective {
+		return workweek.Effective{From: workDate(r.StartDate), Through: workDate(r.EndDate), CreatedAt: r.CreatedAt, ID: [16]byte(r.ID)}
+	})
+	if !ok {
+		g.NoPayType = true
+		return g, nil
+	}
+	if period.PayType == PayMonthly {
+		weekly, err := workweek.ParseCentiHours(p.FixedHours)
+		if err != nil {
+			// The database's numeric text always parses (grid's contractOf): a failure is a defect.
+			return OvertimeGaps{}, fmt.Errorf("read a person's contract hours: %w", err)
+		}
+		g.NoContractHours = weekly == 0
+	}
+	return g, nil
 }
 
 // overtimeRowSet is the row rule over what was read (the file comment): pure, so every boundary case is a table case.

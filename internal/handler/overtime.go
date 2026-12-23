@@ -19,11 +19,17 @@ package handler
 // WHO IS SCORED, AND THE OPEN ANSWERS. Head office's view calls the reader; its two open fields agree under every
 // option (T6, T9), and T5 is the reader's rule (workweek.WeekOverRule), passed as the recommended (b), provisional, with
 // the request's instant -- the page writes no week-over logic: every week cell is the reader's. A branch's view does
-// NOT call the reader: its minutes
-// (T6) and its credit (T9) wait on the user, as Work Hours draws a branch no Fixed or Overtime (M17-39), so a branch
-// gets its rows with the figures marked as not available yet. Not drawn anywhere yet: the credit line (T17), the
-// footer and summary (T20), a locked week's own state (T7, T8, T10 -- every week is the live read, grid.LiveWeeks) and
-// the window note (T5, T6).
+// NOT call the reader: its minutes (T6) and its credit (T9) wait on the user, as Work Hours draws a branch no Fixed or
+// Overtime (M17-39), so a branch gets its rows with the figures marked as not available yet.
+//
+// NOT DRAWN YET. Waiting on the user: the credit line (T17), the footer and summary (T20), a locked week's own state
+// (T7, T8, T10 -- every week is the live read, grid.LiveWeeks) and the window note (T5, T6). Answered and owed by this
+// card's next slice (3b): choice 10's amber row for a person who punched at more than one unit in the month.
+//
+// THE SENTENCES AND THE WARNING (choices 8 and 12). The intro names the view ("all branches", or the branch's venue)
+// and says the month is netted, beside Work Hours' weekly, per-unit Overtime column. T18 (a)'s warning lists the rows
+// whose card leaves their overtime off (no pay type, no employment type, or monthly pay with 0 contract hours), each
+// linked to the card; it is built from the rows alone, so a branch's counts and links only its own people.
 //
 // EVERY FIGURE IS THE READER'S (Kabul 9): the handler prints minutes and orders rows; it adds, nets and balances
 // nothing. The order is choice 9's: the month's net overtime descending -- a person's overtime first, then the smaller
@@ -233,6 +239,9 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 	if person != uuid.Nil {
 		rows = slices.DeleteFunc(rows, func(row tenant.OvertimeRow) bool { return row.EmployeeID != person })
 	}
+	v.Where = a.overtimeWhere(r, id.TenantID(), view)
+	// T18 (a): the warning is the rows' own gaps -- the row read asked the card fields for these ids alone.
+	v.Gaps = overtimeGapViews(rows)
 
 	figures := map[uuid.UUID]overtime.MonthResult{}
 	// Head office alone is scored (the file comment): a branch's minutes and credit wait on T6 and T9.
@@ -275,6 +284,46 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 		v.Rows = append(v.Rows, overtimeRowOf(row, figures[row.EmployeeID], scored, view))
 	}
 	a.renderScripted(w, r, http.StatusOK, v.PanelChrome, pages.AdminOvertime(v))
+}
+
+// overtimeWhere names the view in the page's sentences (choice 8's "{branch}"): head office's is the whole business; a
+// branch's is its venue, read through the view (the venue read filters by it). A failed read is logged and the
+// sentence falls back to "your branch" -- the name is a label, and the rows are still the view's.
+func (a *AdminAuth) overtimeWhere(r *http.Request, tenantID uuid.UUID, view permission.View) string {
+	if view.All() {
+		return "all branches"
+	}
+	screen, err := a.venues.Screen(r.Context(), tenantID, view)
+	if err != nil {
+		a.log.Error("panel: could not read the branch's name for overtime", "err", err)
+		return "your branch"
+	}
+	if len(screen.Venues) != 1 {
+		return "your branch"
+	}
+	return screen.Venues[0].Name
+}
+
+// overtimeGapViews is T18 (a)'s list: each row whose card leaves its overtime off, in the rows' order.
+func overtimeGapViews(rows []tenant.OvertimeRow) []pages.OvertimeGapView {
+	var out []pages.OvertimeGapView
+	for _, row := range rows {
+		if !row.Gaps.Any() {
+			continue
+		}
+		var what []string
+		if row.Gaps.NoPayType {
+			what = append(what, "no pay type")
+		}
+		if row.Gaps.NoEmploymentType {
+			what = append(what, "no employment type")
+		}
+		if row.Gaps.NoContractHours {
+			what = append(what, "no contract hours")
+		}
+		out = append(out, pages.OvertimeGapView{Name: row.Name, Href: cardHref(row.EmployeeID), What: strings.Join(what, ", ")})
+	}
+	return out
 }
 
 // monthLabel is "June 2026".
