@@ -175,7 +175,7 @@ type ListCountablePunchesRow struct {
 //
 // THE PLAN (M17-37, M17-32's named cost): EXPLAIN (ANALYZE, BUFFERS) of the GENERIC plan -- PREPARE with bare
 // parameters, plan_cache_mode = force_generic_plan (the API-8 method) -- 2026-12-22, after ANALYZE, on M17-33's
-// throwaway test database (not the seed: the seeded day could not be simulated there), its largest business: 24 000
+// throwaway test database (the seed's reading follows), its largest business: 24 000
 // directed rows over ten days, the widened window returning 12 000, employee_ids NULL, scope all, row_limit 20 001;
 // transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_occurred_idx with the type,
 // practice, people and scope predicates as its Filter, the four left joins probed per row (e and l by their
@@ -186,6 +186,16 @@ type ListCountablePunchesRow struct {
 // rows on the same day (that statement's index yields its order and its voids scan runs once). One observation: it
 // names the shape, not a property; a larger voids table is expected to move the inner side to
 // transaction_voids_one_per_record -- not measured here. No index is added on it.
+// THE SEED (re-read 2026-12-22, M17-37 gate 4): the seeded day could be simulated once scripts/seed.sh's second
+// step (seedkeys) had run -- the earlier 500 was a database loaded from seed.sql alone, which newSeedFlow now
+// refuses by name. Same method, both GENERIC and CUSTOM (force_custom_plan), as tappa_app under the tenant's
+// context, after ANALYZE: the KF tenant held 106 rows (seed.sql plus this machine's simulated days), the window
+// returned 78, no voids, no reviews. Generic, three runs: an Index Scan on transactions_tenant_occurred_idx (tenant
+// and range as its Index Cond), employees hashed once (a Hash Right Join), the other three joins and the voids
+// anti-join probed per row (loops=78), a quicksort;
+// shared hit 193, 1.40 / 1.20 / 1.20 ms. Custom: a Seq Scan of the table, hash joins, the voids side once under a
+// Materialize; shared hit 18, 0.70 / 0.55 / 0.62 ms, planning 1.5 ms. At this size the times say nothing about
+// scale (the throwaway reading above does); the seed answers the statement in the same shape.
 func (q *Queries) ListCountablePunches(ctx context.Context, arg ListCountablePunchesParams) ([]ListCountablePunchesRow, error) {
 	rows, err := q.db.Query(ctx, listCountablePunches,
 		arg.TenantID,

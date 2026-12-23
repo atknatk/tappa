@@ -11414,3 +11414,82 @@ yani bu dal canlıya çıksa da olay doğmaz.
 tek `LOCK ... ACCESS EXCLUSIVE` ile alır; `work_week_locks`'ta bir olay varsa 55000 ve hiçbir şey değişmez (olay ve görüntüsü geri
 yazılamaz). Aksi halde kemerleri, fonksiyonları ve üç tabloyu düşürür. `scoped-access.sql` (ADR 0048) yeni tabloları ister: kullanıcı
 adımı.
+
+## M17-37 — varlık ↔ parity farkı ölçümü (`cmd/presencegap`)
+
+> Yazıldı 2026-12-22 (M17-37). Komut atılabilir bir Postgres 17 kabında (goose 162, `make seed` + `make simulate-day`) ve bu bölümün
+> imaj tarifiyle yerelde kurulan imajla (salt okunur kök, kullanıcı 65532) ölçüldü; aşağıdaki `jq` dönüşümü deponun
+> `deploy/k8s/20-app.yaml`'ı üzerinde denendi. **Kümede koşulmadı.** Koşmak kullanıcı/ops adımıdır.
+
+**Ne ölçer.** M17-32 B6'nın farkı: varlık okuyucularının "içeride" kümesi (zincir, `GetLastOpenTransaction`) ile parity'nin açık
+tuttuğu kişiler (Odd shapes'in *"checkout missing"*'i), saatlik anlarda sayılır. Sayı ürünün kendi fonksiyonudur
+(`ledger.MeasurePresenceGap`); SQL karşılığı yoktur, çünkü parity tarafı motorun cevabıdır (5 dk tekrar süzgeci, tarihli iş günü,
+sayılan sınıf) ve ikinci bir motor ADR 0052 K1'in tek yoluna aykırıdır. Seed'deki şekil denetimi M17-37 kartındadır.
+
+**Sınır (M17-02'nin yöntemi).** Komut uygulamanın rolüyle bağlanır (`tappa_app`, NOBYPASSRLS; `db.New` sertleşmiş ortamda ayrıcalıklı
+rolü reddeder), ama yalnız `TAPPA_ENV` ve `DATABASE_URL`'i okur (`config.LoadDatabase`): Job'un taşıdığı tek sır `DATABASE_URL`'dir —
+anahtar, KEK, posta ya da operatör sırrı yoktur. Her işletme kendi `WithTenant` işleminde ve o işlem ilk okumadan önce **READ ONLY**'dir
+(mod geri okunur; değilse ölçülmez). **Adlandırılmış bedel:** salt okuma güvencesi rolün değil ikilinindir — `tappa_app` yazabilir, yani
+koşan imaj adı verilen commit'ten bu tarifle kurulmuş olmalıdır. ADR 0048'in salt okuma rolünün bu iş için uygunluğu doğrulanmadı. Çıktı yalnız sayıdır: işletme, kişi, kimlik, ad ve zaman basılmaz; işletmeler komut satırındaki sıralarıyla
+anılır. Komut dağıtılan imajda **yoktur** (`app` aşaması yalnız `./cmd/tappa`'dan kurulan `/tappa`'yı kopyalar); bir Job için geçici bir
+imaj kurulur, iş bitince ikisi de silinir.
+
+1. İşletmeler. Ölçülecek işletmelerin kimliklerini operatör konsolundan alın. Sıra ↔ işletme eşlemesini kendi notunuzda tutun; rapora
+   ve repoya yalnız sıra ve sayı girer.
+2. Geçici imaj — ortak dalın ölçülecek commit'inin temiz checkout'unda, `deploy.yml`'in `GO_BUILD_IMAGE` değeriyle (Harbor'ın
+   Docker Hub proxy'si, digest'li). İtme `tappa` projesine push yetkili bir Harbor kimliğiyle: tek push robotu `robot$tappa-ci`'nin
+   sırrı yalnız GitHub `production` ortamındadır (CLAUDE.md §10), yani elle itme bir Harbor yönetici kimliği ister (doğrulanmadı):
+   ```bash
+   GO_BUILD_IMAGE=$(sed -n 's/^ *GO_BUILD_IMAGE=//p' .github/workflows/deploy.yml)
+   IMG=registry.everva.com.tr/tappa/presencegap:m1737-$(git rev-parse --short HEAD)
+   docker build --build-arg GO_IMAGE="$GO_BUILD_IMAGE" -t "$IMG" -f - . <<'DOCKERFILE'
+   ARG GO_IMAGE
+   FROM ${GO_IMAGE} AS build
+   WORKDIR /src
+   COPY go.mod go.sum ./
+   RUN go mod download
+   COPY . .
+   RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /presencegap ./cmd/presencegap
+   FROM scratch
+   COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+   COPY --from=build /presencegap /presencegap
+   USER 65532:65532
+   ENTRYPOINT ["/presencegap"]
+   DOCKERFILE
+   docker push "$IMG"
+   ```
+   Yerelde (Docker Hub pin'iyle) 37 sn'de 14,7 MB'lık imaj çıktı; salt okunur kökle, 65532 kullanıcısıyla ve yalnız `TAPPA_ENV` +
+   `DATABASE_URL` ile koştu.
+3. Job — uygulamanın pod tarifinden türetilir: aynı ConfigMap (`TAPPA_ENV` oradan), Secret'tan **yalnız** `DATABASE_URL`, aynı
+   `securityContext`, `harbor-pull`, `automountServiceAccountToken: false`; init kabı, port ve problar düşer; `activeDeadlineSeconds: 3600`. Etiket `app.kubernetes.io/component: measure`'dır:
+   Service yalnız `server`'ı seçer (Job trafik almaz), Postgres'in NetworkPolicy'si `app.kubernetes.io/name: tappa`'yı kabul eder.
+   `-hours 1344` sekiz haftadır (üst sınır); kimlikler 1. adımdan. Tailnet'ten, yönetici kimliğiyle (`github-deployer`'ın Job yetkisi
+   doğrulanmadı); `jq` gerekir. Postgres'e ek yük getirir ve işletme başına tek bir uzun okuma işlemi `transactions`, `employees` gibi
+   tablolarda AccessShareLock tutar — yoğun olmayan bir saatte ve **bir deploy sırasında değil** koşun (migration'ların `lock_timeout`'u
+   bu kilide takılır):
+   ```bash
+   kubectl -n tappa get deploy tappa -o json \
+     | jq --arg img "$IMG" --argjson args '["-hours","1344","<işletme-1>","<işletme-2>"]' '
+       {apiVersion: "batch/v1", kind: "Job",
+        metadata: {name: "presencegap-m1737", namespace: .metadata.namespace,
+                   labels: {"app.kubernetes.io/name": "tappa", "app.kubernetes.io/component": "measure"}},
+        spec: {backoffLimit: 0, activeDeadlineSeconds: 3600, ttlSecondsAfterFinished: 86400,
+               template: {metadata: {labels: {"app.kubernetes.io/name": "tappa", "app.kubernetes.io/component": "measure"}},
+                          spec: (.spec.template.spec | del(.initContainers) | .restartPolicy = "Never"
+                                 | .containers = [.containers[] | select(.name == "tappa")
+                                                  | .image = $img | .command = ["/presencegap"] | .args = $args
+                                                  | .env = [.env[] | select(.name == "DATABASE_URL")]
+                                                  | del(.ports, .livenessProbe, .readinessProbe, .startupProbe, .lifecycle)])}}}' \
+     | kubectl apply -f -
+   ```
+4. Okuma. `kubectl -n tappa wait --for=condition=complete --timeout=60m job/presencegap-m1737` (Job'un `activeDeadlineSeconds`'ıyla
+   aynı süre), ardından
+   `kubectl -n tappa logs job/presencegap-m1737`. İşletme başına bir satır:
+   `business 1 of 2: 1344 hourly instants: inside …, parity open …, inside only …, parity only …, truncated …; worst instant: …`.
+   Toplamlar anların toplamıdır (bir kişi birçok anda sayılır). `truncated true` → parity okuması `ReportEventCap`'e çarptı,
+   `parity open` bir alt sınırdır. Ölçülemeyen işletme stderr'de sırası ve kapalı bir sınıfla adlanır
+   (`presencegap: business 2 of 3: not measured (class …)`; sınıflar `no_business`, `zone_unread`, `zone_unloadable`,
+   `read_only_refused`, `not_read_only`, `cancelled`, `measurement_failed`) ve çıkış kodu 1'dir. Hatanın kendi metni (bir sunucu
+   mesajı dahil) basılmaz; komut hiçbir argümanı geri basmaz (bozuk bayrak sabit bir satır alır). Seed'de sekiz hafta ~2 sn sürdü; üretimin süresi **ölçülmedi** (her an bir parity okuması + aday başına kesim ve son açık giriş okuması).
+5. Temizlik. `kubectl -n tappa delete job presencegap-m1737`; imaj etiketini Harbor arayüzünden silin (`robot$tappa-ci`'nin silme
+   yetkisi yok). Sayıları tarihiyle M17-37 kartının ölçüm tablosuna yazın.

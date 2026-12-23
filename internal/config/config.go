@@ -415,11 +415,7 @@ func Load() (*Config, error) {
 	// sandbox binary (go build -tags sandbox) refuses every other value -- an empty one included, so
 	// "unset falls back to dev" cannot happen there. A sandbox image deployed as production, or a
 	// production image told it is the sandbox, stops here, before anything is dialled.
-	if err := envForBuild(rawEnv, sandboxBuild); err != nil {
-		push(err)
-	} else {
-		push(validEnv(c.Env))
-	}
+	push(checkEnv(rawEnv, c.Env))
 	push(validLogFormat(c.LogFormat))
 	push(validAddr(c.Addr))
 	push(validBaseURL(c.BaseURL, c.IsHardened()))
@@ -427,16 +423,9 @@ func Load() (*Config, error) {
 	c.DevTools = devTools
 	push(devErr)
 
-	databaseURL := os.Getenv("DATABASE_URL")
-	c.DatabaseURL = NewDSN(databaseURL)
-	if databaseURL == "" {
-		push(errors.New("DATABASE_URL is required"))
-	}
-	// The app must never hold the migration role: RLS is skipped for table
-	// owners and BYPASSRLS roles, which would silently void tenant isolation.
-	if databaseURL != "" && databaseURL == os.Getenv("DATABASE_MIGRATE_URL") {
-		push(errors.New("DATABASE_URL must not equal DATABASE_MIGRATE_URL: the app connects as tappa_app (NOBYPASSRLS), migrations as tappa_owner"))
-	}
+	var dbErr error
+	c.DatabaseURL, dbErr = appDatabaseURL()
+	push(dbErr)
 
 	var err error
 	if c.SessionHMACKey, err = key32("TAPPA_SESSION_HMAC_KEY"); err != nil {
@@ -565,6 +554,49 @@ func Load() (*Config, error) {
 		push(err)
 	}
 
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("config: %w", errors.Join(errs...))
+	}
+	return c, nil
+}
+
+// checkEnv is TAPPA_ENV's check, Load's and LoadDatabase's: the build decides the sandbox member, and the rest is a
+// closed set (the reasons are at Load's call).
+func checkEnv(rawEnv, env string) error {
+	if err := envForBuild(rawEnv, sandboxBuild); err != nil {
+		return err
+	}
+	return validEnv(env)
+}
+
+// appDatabaseURL is DATABASE_URL, required, and never the migration role's: RLS is skipped for table owners and
+// BYPASSRLS roles, which would silently void tenant isolation.
+func appDatabaseURL() (DSN, error) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		return NewDSN(databaseURL), errors.New("DATABASE_URL is required")
+	}
+	if databaseURL == os.Getenv("DATABASE_MIGRATE_URL") {
+		return NewDSN(databaseURL), errors.New("DATABASE_URL must not equal DATABASE_MIGRATE_URL: the app connects as tappa_app (NOBYPASSRLS), migrations as tappa_owner")
+	}
+	return NewDSN(databaseURL), nil
+}
+
+// LoadDatabase is Load narrowed to a one-off read-only tool's needs (cmd/presencegap, M17-37): TAPPA_ENV, with
+// Load's check, and DATABASE_URL, with Load's two refusals. It reads no key, KEK, mail or operator secret, so a Job
+// that runs such a tool carries one secret, not the server's set. Every other field is its zero value; the result
+// is for db.New, not for a server.
+func LoadDatabase() (*Config, error) {
+	rawEnv := os.Getenv("TAPPA_ENV")
+	c := &Config{Env: envDefault(rawEnv, sandboxBuild), EnvExplicit: rawEnv != ""}
+	var errs []error
+	if err := checkEnv(rawEnv, c.Env); err != nil {
+		errs = append(errs, err)
+	}
+	var err error
+	if c.DatabaseURL, err = appDatabaseURL(); err != nil {
+		errs = append(errs, err)
+	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("config: %w", errors.Join(errs...))
 	}

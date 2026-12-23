@@ -284,6 +284,10 @@ func newSeedFlow(t *testing.T) *seedFlow {
 		t.Fatalf("TAPPA_TAG_KEK is not 32 base64 bytes (decoded length %d)", len(kek))
 	}
 	cfg.TagKEK = config.NewKey(kek)
+	// The seed's SECOND step, before any test spends a tap on it: a database loaded
+	// from seed.sql alone holds 44-byte placeholders that pass every check above and
+	// answer 500 on the first tap (seedkeycheck_test.go).
+	requireSeedKeysWrapped(t, data, kek)
 
 	sessions, err := session.New(data, cfg)
 	if err != nil {
@@ -968,7 +972,7 @@ func TestSeedDB_ANFCTapOnASeededPlaqueReachesTheDecisionEngine(t *testing.T) {
 	ctr := f.tagCounter(t, fixtures.TagKFStJulians) + 1
 	status, page := f.openPage(t, p, nfcURL(fixtures.TagKFStJulians, ctr, "0000000000000000"), venue.OnSiteIP)
 	if status == http.StatusInternalServerError {
-		t.Fatal("GET /t on a seeded plaque answered 500 — tags.aes_key_ref is not a 44-byte KEK envelope. " +
+		t.Fatal("GET /t on a seeded plaque answered 500 — tags.aes_key_ref does not open under TAPPA_TAG_KEK. " +
 			"Run `make seed`: the key-wrapping half is scripts/seed.sh step 2.")
 	}
 	if status != http.StatusOK {

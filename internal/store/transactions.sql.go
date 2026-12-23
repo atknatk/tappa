@@ -2574,7 +2574,7 @@ type ListWorkedShiftEventsRow struct {
 //
 // M17-37 (the plan after M17-29's void anti-join, named M17-32's cost): EXPLAIN (ANALYZE, BUFFERS) of the GENERIC
 // plan -- PREPARE with bare parameters, plan_cache_mode = force_generic_plan (the API-8 method) -- 2026-12-22, after
-// ANALYZE, on M17-33's throwaway test database (not the seed: the seeded day could not be simulated there), its
+// ANALYZE, on M17-33's throwaway test database (the seed's reading follows), its
 // largest business: 24 000 directed rows over ten days, a week window returning 12 000, scope all, row_limit 20 001;
 // transaction_voids held 68 rows in all. Two runs: an Index Scan on transactions_tenant_employee_directed_idx (it
 // yields the ORDER BY, no Sort), the four left joins each reading the business's rows ONCE under a Materialize (a
@@ -2582,6 +2582,15 @@ type ListWorkedShiftEventsRow struct {
 // transaction_voids, also once under a Materialize (loops=1); 21.3 / 21.0 ms (re-read 2026-12-22: 24.8 ms). One observation on a small voids
 // table: with many voids the planner's inner side is expected to move to transaction_voids_one_per_record
 // (tenant_id, transaction_id) -- not measured here.
+// THE SEED (re-read 2026-12-22, M17-37 gate 4): once scripts/seed.sh's second step (seedkeys) had run -- the earlier
+// 500 was a database loaded from seed.sql alone. Same method, GENERIC and CUSTOM (force_custom_plan), as tappa_app
+// under the tenant's context, after ANALYZE: 106 KF rows, the week window returning 78, no voids. The seed does NOT
+// read transactions_tenant_employee_directed_idx: generic is an Index Scan on transactions_tenant_occurred_idx,
+// employees hashed once (a Hash Right Join), the other three joins and the voids anti-join probed per row (loops=78)
+// and a quicksort of the 78 rows; shared hit 193,
+// 1.23 / 1.24 / 1.20 ms. Custom: a Seq Scan, hash joins, the voids side once under a Materialize; shared hit 18,
+// 0.51 / 0.55 / 0.51 ms. The ordered index is the throwaway's 24 000-row choice; at the seed's size the planner
+// sorts instead, and the times say nothing about scale.
 func (q *Queries) ListWorkedShiftEvents(ctx context.Context, arg ListWorkedShiftEventsParams) ([]ListWorkedShiftEventsRow, error) {
 	rows, err := q.db.Query(ctx, listWorkedShiftEvents,
 		arg.TenantID,

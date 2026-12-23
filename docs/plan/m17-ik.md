@@ -7685,7 +7685,7 @@ işlem o anda aşağıdakilerden biriyle çakışan bir kilit tutmaz — `Hold` 
 | feed sayaçları, kendi ve saha (`INSERT … ON CONFLICT DO UPDATE`) | `00049:304-305`, holding kolu `00049:342-345`; tetikleyiciler `transactions_punch_feed` `00049:325`, `transaction_reviews_punch_feed` `00049:330`, `transactions_holding_feed` `00046:382`, `transaction_reviews_holding_feed` `00046:387` (holding_feed'in gövdesi 00049'da) — bir onayın INSERT'i aynı sayaçları kilitler, o yüzden onay birim anahtarını sayaçtan **önce** alır |
 | holding kapısının iki üyelik satırı `FOR SHARE` (`lock_timeout` 2 sn) | tetikleyici `00043:394`, kip `00043:324`, `:350`; açıklama `internal/domain/checkin/checkin.go:1894` |
 | sahanın `tenants` satırı `KEY SHARE` | `checkin.go:1918` |
-| `transactions`'ın FK ebeveynleri `FOR KEY SHARE` | `tenants` `00005:51`, `tags` `00005:154-155`, `employees` `00005:157-158`, `locations` `00005:160-161`, `departments` `00005:163-164`, `policy_versions` `00008:129` |
+| `transactions`'ın FK ebeveynleri `FOR KEY SHARE` | `tenants` `00005:51`, `tags` `00005:154-155`, `employees` `00005:157-158`, `locations` `00005:160-161`, `departments` `00005:163-164`, `policy_versions` `00008:129`; holding dokunuşunun saha ebeveynleri `locations` (`transactions_site_location_fk`) ve `tags` (`transactions_site_tag_fk`) `00043:129-132`, `00044:39-41` (doğrulandı 2026-12-22) |
 | aktivasyonun `employees` güncellemesi (`FOR NO KEY UPDATE`) | `db/queries/invites.sql:251-253` |
 | uygulama cihazı satırı `FOR SHARE` | `db/queries/appdevices.sql:118`, `:160` |
 
@@ -8617,22 +8617,72 @@ CSV biçimi (raporların CSV'si ayrı, ADR 0046); grid'in Fixed/Overtime sütunl
 - **Parity motorunun kapsamı** (M17-27 kartı %90+ ister; CI bugün ölçmez — üçüncü göz notu 2, 2026-12-22): `go test -cover
   ./internal/domain/parity` CI'da bir kez ölçülür ve sonuç `state.md`'ye yazılır; yerelde koşulmaz.
 
+**Kapanışın yerel ön okuması (2026-12-22, `m17-37-close`, 00162'ye kadar göç etmiş geçici veritabanı).** Kapanışın yerelde okunabilen
+satırları hedefli koşuyla okundu; büyük testler yine CI'da bir kez koşar.
+- **Katalog:** `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist` yeşil (atlanmadı: taze hacim üretimin `arwd`'ini kurar).
+- **Append-only aile ve ilişki sayısı:** `TestAppendOnlyTablesAreNamedByBothScripts` yeşil; `tenants`'ın kapanışı **67** ilişki, sabit
+  `tenantsClosureRelations` aynı (67 × 11 ms = 737 ms < 1 s; `TestAppendOnly_TruncateProbeCannotOutwaitTheDeadlockDetector`).
+- **Rota envanteri ve askı:** `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`, `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`
+  yeşil; `TestEvidenceReaders_EveryOneIsClassified`, holding'siz golden'lar ve `TestPhaseB_` yeşil.
+- **Geri alma:** 00147 (`TestVoids00147_TheDown`) ve 00160 (`TestBusinessDay00160_TheBackfillAndTheDown`) üç durumu da ölçüyordu.
+  **İki boşluk kapandı:** 00161'in `Down`'u `tappa_app`'le hiç koşulmamıştı — `TestWeekLock00161_TheDown` artık koşturuyor, cevap koşucu
+  kemerinin 42501'i (kemersiz mutant: `permission denied for table work_week_locks`, kırmızı); 00162'nin `Down`'unun kendi testi yoktu —
+  `TestWeekLock00162_TheDown`: satır tutmadığı için 55000 durumu yok (yalnız kemer), `tappa_app`'le 42501 ve kemer kalır, koşunca gider,
+  Up aynı tetikleyiciyi karakter karakter geri getirir.
+- **Kalanlar CI'ındır ya da kullanıcınındır:** tam `-race`, mutasyon seti, `make check`/`audit`/`check-sandbox`/`restore-check`, parity
+  kapsamı (`go test -cover ./internal/domain/parity`) ve ADR 0053 durumu.
+- **Faz E devir notları okundu (2026-12-22):** Faz D'nin Faz E'ye bıraktığı dört madde (görüntü sütunları, tek hesap fonksiyonu, sütun
+  menüsü, XLSX sütunları) yeri olmadığı için Faz E bölümüne *"Faz D'den devir notu"* olarak yazıldı; geri kalanı (Q92'nin kredisi,
+  Fixed/Overtime/Planned/Difference) M17-38 ve M17-39'un satırlarında ya da Faz C'nin devir notunda zaten duruyor.
+
 **Kapsam — parity yayını (ADR 0052 §6; *Yayın stratejisi*).** Sıra: gölge ölçüm → duyuru ve rehber notu → işletme başına açılış.
 1. **Gölge ölçüm, işletme başına, üretim sınırının içinde.** M17-02'nin 6. ölçümü (ertelendi, kullanıcı kararı 2026-12-10) burada koşar,
    aynı yöntemle: son 8 haftada her işletmenin kaç kişi-gününde zincir ile parity farklı dakika verir; dağılım 0 / ≤15 / ≤60 / >60 dk.
    Ek iki sayı: varlık ↔ parity farkı (M17-32 seçim 9) ve parity'de `parity_mismatch` / `employee_direction` uyarılı gün sayısı.
-   - Varlık ↔ parity farkının ilk sayısı **CI'dan gelmez** (ölçüldü, CI 50998035488, `b756eecf`): seed hiç kayıt yazmaz
-     (`test/fixtures/seed.sql`'de `INSERT INTO transactions` yok, `scripts/seed.sh` de yazmaz; `make seed-timesheets` CI'da koşmaz ve kendi
-     işletmesini doldurur), CI'daki Kebab Factory satırları paket sırasına bağlı başka testlerin satırlarıdır. `TestPresenceGap_MeasuredOnTheFixture`
-     (`internal/domain/ledger`) bu yüzden kayıt yoksa atlar, varsa 24 saatlik anda `presenceGapAt`'i koşup `t.Logf` ile basar. İlk sayı
-     Kebab Factory'nin geçmişini taşıyan bir **geliştirici veritabanında** bu testin tek başına koşusundan okunur ve tarihli tabloya yazılır
-     (kullanıcı adımı); üretimin sayısı gölge ölçümdür.
+   - Varlık ↔ parity farkının sayısı **CI'dan gelmez** (ölçüldü, CI 50998035488, `b756eecf`; 2026-12-22'de atılabilir bir veritabanında da
+     0 satır, test atladı): seed hiç kayıt yazmaz (`test/fixtures/seed.sql`'de `INSERT INTO transactions` yok, `scripts/seed.sh` de yazmaz;
+     `make seed-timesheets` CI'da koşmaz ve kendi işletmesini doldurur), CI'daki Kebab Factory satırları paket sırasına bağlı başka
+     testlerin satırlarıdır. `TestPresenceGap_MeasuredOnTheFixture` (`internal/domain/ledger`) bu yüzden kayıt yoksa atlar, varsa 24
+     saatlik anda `ledger.MeasurePresenceGap`'i koşup `t.Logf` ile basar; Kebab Factory'nin geçmişini taşıyan bir geliştirici
+     veritabanında tek başına koşusu yerel bir okumadır. **Sayının kaynağı ölçüm komutudur:** `cmd/presencegap` aynı fonksiyonu işletme
+     başına READ ONLY bir işlemde saatlik anlarda koşar ve yalnız sayı basar; üretimdeki koşusu gölge ölçümün parçasıdır ve kullanıcı/ops
+     adımıdır (`deploy/README.md` → *"M17-37 — varlık ↔ parity farkı ölçümü"*). SQL karşılığı yoktur: parity tarafı motorun cevabıdır.
+   - **Şekil denetimi (seed, sayı değil):** atılabilir veritabanında `make seed` + `make simulate-day` sonrası Kebab Factory, 24 saatlik an:
+     içeride 15, parity açık 7, yalnız içeride 15, yalnız parity 7, kesilme yok; en kötü an içeride 1 / parity açık 7. İki küme hiçbir
+     anda örtüşmedi ve ikisi de açıklandı:
+     - **Yalnız parity 7 simülasyonun artefaktıdır:** `simulate-day` yedi kişinin girişini ve çıkışını bir dakika arayla yazar; parity'nin
+       5 dk tekrar süzgeci (`parity.RepeatWindow`) çıkışı düşürür ve girişi açık tutar. Üretimde 5 dk içinde giriş-çıkış aynı farkı verir,
+       ama seed'deki büyüklük bir şey söylemez.
+     - **Yalnız içeride 15 yapısaldır:** zincirin sorgusu verdict'e nötrdür, parity'nin açık çiftleri yalnız sayılan punch'lardan çıkar;
+       iki `flag` giriş (biri manuel, biri gece vardiyası) 7 + 8 anda zincirde içeride, parity'de açık değildir.
+     Planlar (auto_explain, generic plan, 24 an): `ListCountablePunches` 24 çağrı / 10,8 ms / üst maliyet ≤ 38,97 / ≤ 133 buffer ·
+     `ListBusinessDayRows` 240 / 20,1 ms / ≤ 65,53 / ≤ 11 · `GetLastOpenTransaction` 177 / 5,1 ms / ≤ 45,50 / ≤ 14. Seed 22 satırdır;
+     ölçek maliyeti değildir.
    - **`EXPLAIN` yeniden ölçümü** (M17-32 tuzağı, adlandırılmış bedel): M17-32 yerelde veritabanı koşmadı; `ListCountablePunches`'ın
      ve iptal anti-join'i eklenmiş `ListWorkedShiftEvents`'in planı (çıplak parametre, API-8 yöntemi) seed'de bu kartta okunur ve
      sorguların başlığına yazılır.
    - **`ledger.ParityCutoffs` kişi başına bir ifadedir** (M17-28'in tek yola devri, M17-34 B2; adlandırılmış DÜŞÜK): büyük işletme
      ölçeğinde Hours'un (haftanın bütün kişileri) ve `/v1`'in (`/v1/timesheet` sayfası) gecikmesi ölçülür; bütçeyi aşarsa tek ifadelik
      toplu okuma (`dayread`'in kişi listesi biçimi) bu kartın kararıdır.
+     **Ölçüldü (2026-12-22, `m17-37-close`; karar (a), koordinatörün üretim dışı seçimler için verilmiş yetkisiyle: toplu okuma şimdi
+     yazılmaz).** Yöntem: yerel geçici veritabanı (00162'ye kadar göç etmiş), go1.26.12, **ağ gecikmesi yok**; her kişiye bir tarihli
+     birim satırı ve haftanın beş gününe giriş/çıkış; parity açık; ısınmadan sonra beş koşunun **medyanı**. Ölçen test commit edilmedi.
+
+     | Kişi | `ParityCutoffs` tek başına | Hours (tüm görünüm) | `/v1` timesheet sayfası (en çok 1000 kişi) |
+     |---|---|---|---|
+     | 100 | 84 ms | 106 ms | 118 ms |
+     | 300 | 275 ms | 333 ms | 336 ms |
+     | 1000 | 996 ms | 1,10 sn | 1,17 sn |
+     | 2000 | 1,77 sn | 1,93 sn | 1,13 sn (sayfa 1000 kişide kesilir) |
+
+     Okuma: kişi başına yaklaşık **0,9 ms** ve doğrusal; Hours okumasının %79–92'si bu fonksiyondur. Hours'un sınırı isteğin
+     30 sn'lik bağlamıdır (`middleware.Timeout(RequestTimeout)`, `internal/httpx/router.go:32`, `:91`); kişi başı ~0,9 ms ile bu ~30 000
+     kişiye denk gelir ve sayfa o noktaya kadar sessizce yavaşlar. `/v1` sayfası 1000 kişiyle
+     sınırlı olduğundan yaklaşık **1,2 sn**'de tavan yapar; `APIReadTimeout`'un 5 sn'si ifade başınadır ve kişi başı ifadeler onun çok
+     altındadır. **Adlandırılmış bedel:** gecikme kişi sayısıyla doğrusal büyür ve üretimde her ifadeye küme içi ağ gecikmesi eklenir
+     (ölçülmedi). Bugünkü işletmelerin bu ölçeğin çok altında olduğu **ölçülmedi** — hiçbir işletmenin kişisi sayılmadı.
+     **Yeniden bakma tetiği:** 300 kişiyi aşan ilk işletmenin anahtarı açılmadan önce ölçüm küme gecikmesiyle yeniden koşulur ve
+     `dayread`'de tek ifadelik toplu okumaya (kişi listesi biçimi) karar verilir.
    - Ölçüm kümenin içinde (Job ya da sunucuda SQL/ikili) koşar; dışarı yalnız toplanmış sayılar çıkar. Satır, ad, e-posta, kod ya da
      kimlik repoya, log'a ya da rapora girmez. Üretim yedeği küme dışında geri yüklenmez (kişisel veri kopyası).
    - Bu oturumdan üretime erişim yoktur: **koşu kullanıcı adımıdır**; kart koşacak ikiliyi/sorguyu ve okuma talimatını hazırlar,
@@ -8679,16 +8729,16 @@ dönüş, §3.3 bedeller). Durum sütunu bu listenin yazıldığı günündür; 
 |---|---|---|---|---|
 | 1 | **Anahtar kapalı, liste boş** | Üretimin `TAPPA_PARITY_TENANTS`'ı boş (hiçbir manifestte yok; değer repoda yok — `TestParityKey_TheValueIsNotInTheRepository`). Anahtarı yalnız kapalı liste sorar (`TestParityKey_OnlyTheClosedListAsks`, `TestParitySwitch_EveryAskerIsOnTheClosedList`; `internal/domain/ledger/parityaskers_test.go` — `parityAskers` M17-32'de boş, `claimParityAskers` M17-33'te talebin iki sorusu, Work Hours okuyucuları M17-34 ile girer). Kapı 2–9, 12 ve 13 kapanana dek liste boş kalır. | koordinatör (tarama CI'da) | açık — liste boş, beklenen durum |
 | 2 | **M17-28 birleşmeden hiçbir işletme açılmaz** | Parity yolunun kesimi tarihli çözücüden (M17-28'in `readCutoffs` devri — M17-28 kartı *"M17-32'den devir"*): `ledger.readCutoffs` `dayread`'e taşınmış, `cutoffOf` gün başına; `main`'e birleşme kullanıcının deploy kararıdır. | yapıcı (taşıma) · kullanıcı (birleşme) | **kod yarısı kapandı** — `ledger.readCutoffs` `ParityCutoffs`'u (kişi başına `dayread.Read`, gün başına `facts.CutoffOf()`) çağırır; M17-34 paylaşılan dalda (`bae589b1`). `main`'e birleşme kullanıcının deploy kararıdır (açık) |
-| 3 | **Varlık ↔ parity farkının sayısı** | `TestPresenceGap_MeasuredOnTheFixture`'ın geliştirici veritabanında koşusu (yukarıdaki madde: CI'da seed kaydı yok, test atlar) ve üretimin gölge ölçümü (madde 1); ikisi tarihli tabloda. | kullanıcı (koşu) · yapıcı (tablo) | açık — sayı yok |
-| 4 | **`EXPLAIN` yeniden ölçümü** | `ListCountablePunches` ve iptal anti-join'li `ListWorkedShiftEvents`'in planı seed'de, çıplak parametreyle (API-8 yöntemi), sorguların başlığında. Not: anti-join zincir aramalarının planını değiştirdi; `TestChainLookups_ReadTheirPartialIndexes` ve `TestChainGuarded_ReadsTheVoidAntiJoinsPlans` (`b756eecf`) kısmi indekslerin hâlâ okunduğunu CI'da ölçer. | yapıcı | **ölçüldü** (2026-12-22, `8b44d456`): iki sorgunun genel planı çıplak parametreyle, başlıklarında tarihli; ölçüm M17-33'ün geçici test veritabanında, **seed'de değil** (seed günü orada simüle edilemedi — `TestSeedDB_ADayAtKFStJulians` paylaşılan başta da aynı 500'ü verdi, ortamın). Seed'de yeniden okuma geliştirici veritabanında kullanıcı adımı olarak kalır |
+| 3 | **Varlık ↔ parity farkının sayısı** | Üretimin sayısı `cmd/presencegap`'in gölge ölçüm Job'undan (madde 1; `deploy/README.md` → *"M17-37 — varlık ↔ parity farkı ölçümü"*); CI'da seed kaydı yok, test atlar (yukarıdaki madde); seed'in şekil denetimi yazıldı (sayı değil). Sayı tarihli tabloda. | kullanıcı/ops (Job) · yapıcı (tablo) | açık — komut hazır, üretim sayısı yok |
+| 4 | **`EXPLAIN` yeniden ölçümü** | `ListCountablePunches` ve iptal anti-join'li `ListWorkedShiftEvents`'in planı seed'de, çıplak parametreyle (API-8 yöntemi), sorguların başlığında. Not: anti-join zincir aramalarının planını değiştirdi; `TestChainLookups_ReadTheirPartialIndexes` ve `TestChainGuarded_ReadsTheVoidAntiJoinsPlans` (`b756eecf`) kısmi indekslerin hâlâ okunduğunu CI'da ölçer. | yapıcı | **ölçüldü** (2026-12-22, `8b44d456`): iki sorgunun genel planı çıplak parametreyle, başlıklarında tarihli; ölçüm M17-33'ün geçici test veritabanında. **Seed yarısı da ölçüldü** (2026-12-22, `m17-37-seedexplain`): eski 500'ün sebebi ortamdı — veritabanı `seed.sql`'le yüklenmiş, `scripts/seed.sh`'in 2. adımı (seedkeys) koşmamıştı; `m17-37-seedcheck` (`7f3c71d0`) bunu ilk dokunuştan önce adıyla reddeder. seedkeys'ten sonra seed günü simüle edildi; iki sorgu seed'de (`tappa_app`, işletme bağlamı, `ANALYZE` sonrası; KF 106 satır, pencere 78 döndürür, iptal ve inceleme yok) genel ve özel planla okundu: genel planda ikisi de `transactions_tenant_occurred_idx` + `employees` bir kez hash'lenir (Hash Right Join), öteki üç birleşim ve anti-join satır başına + Sort (~1,2 ms), özel planda Seq Scan + hash birleşimleri + bir kez Materialize edilen iptal tarafı (~0,5–0,6 ms). `ListWorkedShiftEvents` seed'de `transactions_tenant_employee_directed_idx`'i **okumaz** (78 satırı sıralar); geçici veritabanının 24 000 satırlık okuması ölçeğin kaydıdır, seed'inki yalnız biçimin. Ayrıntı sorguların başlığında |
 | 5 | **Manifest bağlantısı** | `TAPPA_PARITY_TENANTS` bir k8s Secret'tan (ya da GitHub `production` ortamından) deployment env'ine bağlı; bağlantı ve ilk değer tek, kullanıcı onaylı değişiklik; değer repoya girmez. | kullanıcı (onay) · yapıcı (manifest) | açık — `deploy/k8s`'e dokunulmadı |
 | 6 | **Q64 kullanıcı onayı** | Talep kartının parity koşulu: (a) paylaşılan dalda uygulandı (M17-33), **üretime kullanıcı onaylamadan çıkmaz**; onay `open-questions.md`'de tarihli. Çalışanın sonuç ekranını değiştirdiği için CLAUDE.md §9 gereği sorulur. | kullanıcı | **kapandı** — cevaplandı (kullanıcı, 2026-12-22) — (a); üretim teyidi alındı, özellik üretimde kapalı kalır (kapı 10) |
 | 7 | **Q100** | Kademenin şube/departman düzeyi o günün birim atamasından (öneri (a)) — M17-28'in birleşme kapısı; CLAUDE.md §5 cümlesi Q96 usulüyle güncellenir. | kullanıcı | **kapandı** — (a), 2026-12-22 (koordinatörün aktardığı karar); M17-28 ve M17-31 birleşebilir |
 | 8 | **Talebin kesim devri** | Talebin parity günü ile raporun günü aynı kesimden: `claim.readPerson`'ın `effective_day_cutoff` + `tap.SwitchedDayCutoff` kaynağı ve `ledger.readCutoffs` tarihli çözücüye **aynı değişiklikte** taşınır (M17-28 kartı *"M17-33'ten devir"*, `m17-33-work`). Dokunuş anı tarafı zaten `dayread.Cutoff`'tur (`claim.go`, `dayread.Claim`). | yapıcı (M17-28 ile) | **kapandı** — `m17-33-cutoff` (`605bc5b5` + `f4e329e2`): `readParity` kesimi `ledger.ParityCutoffs`'tan gün başına okur; `TestParityClaimDB_TheClaimsDayIsTheReportsDay` düzeltmesiz kırmızı ölçüldü; iki mercek ONAY; FF zincirinde 36'dan sonra (`0d167b9d`) |
-| 9 | **M17-52 — dokunuş anının okuyucuları** | Birleştiyse iptal edilmiş `in` açık sayılmaz; birleşmediyse duyuru madde 2'nin ek cümlesini taşır (tap ekranı *"Clock out"* tahmin eder, uygulamanın hatırlatması o girişe göre kurulur). Kart tap yoluna dokunduğu için **kullanıcı onayı** kapıdır; yayın onu beklemez. | kullanıcı (onay) · yapıcı | **kullanıcı onayı geldi: (a)** (2026-12-22, koordinatörün aktardığı karar); kartı başka yapıcı paylaşılan baştan yeniden kuruyor; `m17-52-work` hazırlığı silindi (kendi commit'i yoktu). Birleşince duyurunun ek cümlesi düşer |
+| 9 | **M17-52 — dokunuş anının okuyucuları** | Birleştiyse iptal edilmiş `in` açık sayılmaz; birleşmediyse duyuru madde 2'nin ek cümlesini taşır (tap ekranı *"Clock out"* tahmin eder, uygulamanın hatırlatması o girişe göre kurulur). Kart tap yoluna dokunduğu için **kullanıcı onayı** kapıdır; yayın onu beklemez. | kullanıcı (onay) · yapıcı | **kapandı** — kullanıcı onayı (a) (2026-12-22, koordinatörün aktardığı karar); M17-52' paylaşılan dalda (`c7bfd20a`, baş `d08b2415`'te; ölçüldü 2026-12-22). Duyurunun koşullu ek cümlesi (D1, *"M17-52 birleşmediyse"*) kullanılmaz |
 | 10 | **Parity'nin üretimde açılması** | Parity'nin üretimde açılması ayrıca kullanıcıya sorulur: kapı 1–9, 12 ve 13 kapandıktan sonra ilk işletmenin `TAPPA_PARITY_TENANTS`'a girmesi ayrı, tarihli bir kullanıcı kararıdır (Q64'ün üretim teyidi özelliği kapalı tutar, açmaz). | kullanıcı | açık — sorulmadı |
-| 11 | **`Staff.Move`'un domain kapsam kontrolü** (LOW) | `Move`'un kapsamı bugün yalnız rota kapısıdır (`scopeHeadOffice`, `internal/handler/scope.go`); domain'de ikinci kontrol yok (M17-31 kartının adlandırılmış seçimi). Derinlemesine savunma: `Staff.Move` işlemin içinde aktörün merkez olduğunu sorar (`permission.HeadOffice`), değilse rotanın cevabıyla aynı ret; bir domain testi şube yöneticisinin `Move`'unu reddeder. Yayını bloklamaz. | yapıcı | **yapıldı** (`9d7920ac`, `m17-37-prep`): `Staff.Move` üyeliği kendi işleminde okur ve `permission.HeadOffice`'i sorar, kişiyi okumadan önce; şube yöneticisi `ErrHeadOfficeOnly`, hiçbir şey yazılmaz; panel rotanın 403'ünü verir. `TestStaffMove_ABranchManagerIsRefusedInTheDomain` ve `TestEmployeeMove_TheDomainsHeadOfficeRefusalIsTheRoutes` kontrolsüz kırmızı ölçüldü. Güvenlik ONAY (iki LOW düzeltildi); üçüncü göz RED (runbook sayımının yanlış 0'ı, MEDIUM) → ikinci tur: sayım bloğu rol, biçim ve işletme kemeriyle, test kontrolü kişiyi okumadan önce bağlar (bilinmeyen kişi, aynı yerleşim, kapsamı dolu şube yöneticisi); iki mercek yeniden okuyacak |
-| 12 | **Faz D kartlarının birleşmesi** | Her kartın üçüncü göz ve güvenlik onayı ve yeşil CI'ı, sonra paylaşılan dala birleşmesi; `main`'e geçiş kullanıcının deploy kararıdır (CLAUDE.md §10). | koordinatör · kullanıcı (`main`) | açık — paylaşılan dalda M17-27, 28, 29, 31, 32, 34 (`bae589b1`). FF zinciri (koordinatör): 34'' → 35''' `d0becc0b` → 30-ui' `2a68b76f` → 36 `baa60553` → 33-cutoff `0d167b9d` → kanarya `13e3117d`; 36 ve 33-cutoff iki mercekten ve koordinatörün denetiminden geçti. M17-52 yapımda; M17-37 bu zincirin üstünde |
+| 11 | **`Staff.Move`'un domain kapsam kontrolü** (LOW) | `Move`'un kapsamı bugün yalnız rota kapısıdır (`scopeHeadOffice`, `internal/handler/scope.go`); domain'de ikinci kontrol yok (M17-31 kartının adlandırılmış seçimi). Derinlemesine savunma: `Staff.Move` işlemin içinde aktörün merkez olduğunu sorar (`permission.HeadOffice`), değilse rotanın cevabıyla aynı ret; bir domain testi şube yöneticisinin `Move`'unu reddeder. Yayını bloklamaz. | yapıcı | **yapıldı** (`9d7920ac`, `m17-37-prep`): `Staff.Move` üyeliği kendi işleminde okur ve `permission.HeadOffice`'i sorar, kişiyi okumadan önce; şube yöneticisi `ErrHeadOfficeOnly`, hiçbir şey yazılmaz; panel rotanın 403'ünü verir. `TestStaffMove_ABranchManagerIsRefusedInTheDomain` ve `TestEmployeeMove_TheDomainsHeadOfficeRefusalIsTheRoutes` kontrolsüz kırmızı ölçüldü. Güvenlik ONAY (iki LOW düzeltildi); üçüncü göz RED (runbook sayımının yanlış 0'ı, MEDIUM) → ikinci tur: sayım bloğu rol ve işletme kemeriyle, test kontrolü kişiyi okumadan önce bağlar (bilinmeyen kişi, aynı yerleşim, kapsamı dolu şube yöneticisi) → iki mercek ONAY (`353050ff`); son tur (bağlı şube yöneticisinin kendi satırı, sunucu logu cümlesi) `b22eb749`, koordinatörün denetimi OK. **Kapandı** — paylaşılan dala inmesi FF zincirindedir (satır 12) |
+| 12 | **Faz D kartlarının birleşmesi** | Her kartın üçüncü göz ve güvenlik onayı ve yeşil CI'ı, sonra paylaşılan dala birleşmesi; `main`'e geçiş kullanıcının deploy kararıdır (CLAUDE.md §10). | koordinatör · kullanıcı (`main`) | açık — paylaşılan dalda (baş `d6d75e03`, ölçüldü 2026-12-22) M17-27, 28, 29, 30 (arayüz `2a68b76f`, kanarya `d08b2415`), 31, 32, 33'', 34, 35''' (`d0becc0b`), 36 (`baa60553`), 33'ün kesim devri (`0d167b9d`), 52' (`c7bfd20a`) ve CLAUDE.md partisi (`d6d75e03`). FF zincirinde kalan: M17-37 hazırlığı `1cc15e6a` → gölge ölçüm aracı `03af7a31` → kapanışın ön okuması (`m17-37-close`). `main`'e geçiş kullanıcının deploy kararıdır |
 | 13 | **M17-36 Kabul 2 — dosyanın elle açılışı** | Kabul 2: üretilen XLSX LibreOffice/Excel'de açılır (kart: *"yapıcı bir kez elle doğrular"*) — birim dosyası ve kişi dosyası. Bu makinede elektronik tablo uygulaması yok (ölçüldü), bu yüzden **kullanıcı adımıdır**; sonuç tarihli olarak M17-36 kartına yazılır. | kullanıcı (açılış) · yapıcı (kayıt) | açık — açılmadı |
 
 Satırların hiçbiri kapanmadan bir işletme açılırsa geri dönüş madde 4'ün zorunlu sırasıdır (önce kilitler açılır, ölçüm sorgusu 0, sonra
@@ -8913,6 +8963,19 @@ paragrafına önerilen cümle (Q96 usulü, ayrı `docs(claude)` commit'i).
 > - **M17-45:** `/v1` izni M17-20'nin görünürlük tablosunu açar. `leave_records.origin`'in CHECK'i `api`'yi ekler. Tipin `/v1`'deki
 >   görünürlüğü ve log kuralı (tip ve gerekçe loglanmaz) Faz F ADR'sinin konusudur (Q79). Kapalı liste taraması (M17-20) bilerek
 >   genişletilir.
+
+> **Faz D'den devir notu (2026-12-22, M17-37 kapanışının okuması) — M17-38, M17-39, M17-40.** Faz D kartlarının Faz E'ye bıraktığı ve
+> yukarıdaki satırlarda ya da notlarda yeri olmayan dört madde; her biri kaynağının cümlesiyle.
+> - **Kilit görüntüsünün sütunları** (M17-31 madde 3, 00161): `work_week_lock_days` / `work_week_lock_people` bugün yalnız sayı taşır.
+>   M17-38 kredi veren izin günü sayısını, M17-39 planlı ve Fixed/Overtime sütunlarını **NULL'lanabilir** ekler; görüntü append-only'dir
+>   ve çocuk yalnız aynı işlemde yazılmış `lock` olayına bağlanır, yani eski kilitlerin satırları NULL kalır — Faz E okuyucusu NULL'u
+>   *"kilitlendiğinde yoktu"* diye okur, sıfır diye değil. Ad, kod, izin tipi, gerekçe yine girmez (sağlık verisi, K6).
+> - **Tek hesap fonksiyonu** (M17-32 madde 2): Overtime (M17-38, M17-40) parity'yi Work Hours gibi `ledger`'in tek yolundan okur;
+>   ikinci bir parity kopyası yazılmaz (HR-REF §4.7/10).
+> - **Sütun menüsü** (M17-34): `PrefWorkHoursColumns` (`internal/adminauth/preferences.go`) Faz D'de okunmaz; menüyü ve tercihin
+>   okunmasını M17-39 getirir.
+> - **XLSX** (M17-36 *Kapsam dışı*): grid'in Fixed/Overtime sütunlarının dışa aktarılan dosyaya girmesi M17-39'undur; dışa aktarımın sütun
+>   testleri (`internal/handler/workhoursexport_test.go`) o kartta genişler (XLSX'in bayt sabiti yoktur — ölçüldü, 2026-12-22).
 
 > **M17-24'ten devir notu (2026-12-21) — M17-38.** İK ayarlarının metni M17-38'de yeniden okunur.
 > - Genel ayarlar bugün *"Changes apply to every week that isn't locked, including past weeks."* der.
