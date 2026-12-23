@@ -23,7 +23,8 @@ const (
 )
 
 // engineCallers is THE CLOSED LIST of product code that calls the overtime engine (choice 1): each use of
-// overtime.Week or overtime.Month, as "file -> function", with its count. The Work Hours columns and the Overtime page
+// overtime.Week, overtime.Month or overtime.Net (the month's netting, exported for its table tests), as "file ->
+// function", with its count. The Work Hours columns and the Overtime page
 // call the reader, never the engine.
 var engineCallers = map[string]int{
 	"internal/domain/workhours/grid/overtime.go -> Service.overtime": 1,
@@ -174,7 +175,7 @@ func closedList(t *testing.T, what string, found, list map[string]int) {
 // the engine through an alias, a dot import and another file is read as exactly those uses, its test file skipped.
 func TestOvertime_OnlyTheReaderCallsTheEngine(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
-	engine := productUses(t, root, overtimePkg, false, "Week", "Month")
+	engine := productUses(t, root, overtimePkg, false, "Week", "Month", "Net")
 	compute := productUses(t, root, parityPkg, false, "Compute")
 	inputs := productUses(t, root, overtimePkg, true, "Input")
 	for what, c := range map[string]struct {
@@ -189,7 +190,7 @@ func TestOvertime_OnlyTheReaderCallsTheEngine(t *testing.T) {
 			t.Fatalf("POSITIVE CONTROL FAILED: the walk does not see %s in %s (%v)", what, c.known, c.found)
 		}
 	}
-	closedList(t, "the overtime engine (overtime.Week, overtime.Month)", engine, engineCallers)
+	closedList(t, "the overtime engine (overtime.Week, overtime.Month, overtime.Net)", engine, engineCallers)
 	closedList(t, "parity.Compute", compute, computeCallers)
 	closedList(t, "a week's input (overtime.Input{…})", inputs, inputBuilders)
 
@@ -199,7 +200,7 @@ func TestOvertime_OnlyTheReaderCallsTheEngine(t *testing.T) {
 
 import ot "github.com/atknatk/tappa/internal/domain/overtime"
 
-func viaAlias() { _ = ot.Month(m, f, true); _ = ot.Input{Worked: 1} }
+func viaAlias() { _ = ot.Month(m, f, true); _ = ot.Net(nil); _ = ot.Input{Worked: 1} }
 `,
 		"internal/x/dot.go": `package x
 
@@ -240,7 +241,7 @@ func notTheEngine() { _ = time.Month(1); _ = Week{} }
 	}
 	want := map[string]map[string]int{
 		"engine": {
-			"internal/x/alias.go -> viaAlias":          1,
+			"internal/x/alias.go -> viaAlias":          2,
 			"internal/x/dot.go -> viaDot (dot import)": 1,
 			"internal/y/compute.go -> S.minutes":       1,
 		},
@@ -248,7 +249,7 @@ func notTheEngine() { _ = time.Month(1); _ = Week{} }
 		"inputs":  {"internal/x/alias.go -> viaAlias": 1},
 	}
 	got := map[string]map[string]int{
-		"engine":  productUses(t, planted, overtimePkg, false, "Week", "Month"),
+		"engine":  productUses(t, planted, overtimePkg, false, "Week", "Month", "Net"),
 		"compute": productUses(t, planted, parityPkg, false, "Compute"),
 		"inputs":  productUses(t, planted, overtimePkg, true, "Input"),
 	}
