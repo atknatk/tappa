@@ -8042,7 +8042,7 @@ kart, parity'nin *"tamam"* dediği bir gün için soru sorabilir ya da tersi olu
      seçilirse yalnız çapa fonksiyonunun koşulu değişir (seçim 1'in tek fonksiyonu).
 3. **K4, gösterim sayısı, metin ve tek düğme değişmez** (CLAUDE.md §9; ADR 0032 §C.1). Değişen yalnız kartın **koşuludur**.
 4. **Pencere.** Talebin adlandırabileceği an (ADR 0032 §C.3) parity'de iş gününün iki ucuyla (M17-28'in çözücüsü, sunucuda) ve açık
-   punch'ın komşularıyla sınırlanır; gün dışına düşen saat 422'dir (talebin var olan sözleşmesi, `claim.ErrOutsideWindow`; düzeltme 2026-12-23 — kart önce 400 diyordu). Zincirin `StillClosable` kuralı (`chain.go:173`) parity'de *"bir
+   punch'ın komşularıyla sınırlanır; gün dışına düşen saat tarayıcıda 422'dir (form yeniden çizilir), uygulamanın yolunda (ADR 0050 K-1) 200 + `{"result":"outside_window"}` (talebin var olan sözleşmesi, `claim.ErrOutsideWindow`; `internal/handler/claim.go`, `appclaims.go` `appClaimOutsideWindow`; düzeltme 2026-12-23 — kart önce 400 diyordu). Zincirin `StillClosable` kuralı (`chain.go:173`) parity'de *"bir
    dokunuş şimdi bu günü kapatır mı"* sorusuyla yeniden yazılır: açık gün hâlâ bugünün iş günüyse kart çıkmaz (çalışan dokunabilir).
 5. **Onayın yazdığı satır değişmez.** Onay `manual.Recorder.Within` ile tek manuel satır yazar (CLAUDE.md §5); parity'de bu satır günü
    çift sayılıya tamamlar. Şube talebi onaylayamaz (Q66 (a)), ret her kipte; M17-31'in kilidi talep kararını kilitli haftada reddeder
@@ -8068,7 +8068,7 @@ kullanıcının onayıdır).
   çift saydığı gün (kart yok) ve tersi (kart var).
 - `Offer`, `Open`, `Submit` ve `evaluate` aynı fikstürde aynı cevabı veriyor (dört giriş, tek beklenen değer); biri ikinci kopyaya
   dönerse kırmızı (mutasyon).
-- Pencere: iş gününün iki ucu dışındaki saat 422 (düzeltme 2026-12-23); açık gün bugünün iş günüyse kart yok.
+- Pencere: iş gününün iki ucu dışındaki saat tarayıcıda 422, uygulamada 200 + `outside_window` (düzeltme 2026-12-23); açık gün bugünün iş günüyse kart yok.
 - Karar anında yol değişmişse talep yazmadan reddediliyor (satır sayısı 0).
 - Sonuç ekranının metni, düğmesi ve K4'ü değişmedi (şablon diff'i boş).
 
