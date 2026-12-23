@@ -104,6 +104,25 @@ type workDayAsk struct {
 	zebra bool
 	// units are the scope's units (the gate's read): the manual dialog's venues come from them (M17-30 choice 3).
 	units []shifts.GridUnit
+	// columns is the page's shape (?columns=1, carried as zebra is): the page drew Fixed Hours and Overtime. A
+	// refreshed row and footer are drawn in that shape whatever the read after the write found -- "—" when it did not
+	// read them -- so the table stays rectangular; without it the columns are not asked for at all.
+	columns bool
+}
+
+// flagValue is a form flag's value: "1" or "".
+func flagValue(on bool) string {
+	if on {
+		return "1"
+	}
+	return ""
+}
+
+// bare is the ask without the Fixed Hours and Overtime read: a write's own read before it writes. A write never
+// depends on a display read -- a failed or refused overtime read must not refuse it.
+func (ask workDayAsk) bare() workDayAsk {
+	ask.q.Overtime = nil
+	return ask
 }
 
 // workDayGate is the request's unit gate (the disclosure order's first two steps) over values (the query or the form).
@@ -155,15 +174,21 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
 		return workDayAsk{}, false
 	}
-	// The page's own ask (workHoursOvertimeAsk): the refreshed row and footer keep the page's Fixed Hours and Overtime.
-	// It reads no business day -- the reader reads the zone and the cutoffs itself -- so the gate refuses nothing on it.
+	// The page's own ask (workHoursOvertimeAsk), only when the page drew the columns: the refreshed row and footer keep
+	// them. It reads no business day -- the reader reads the zone and the cutoffs itself -- so the gate refuses nothing
+	// on it.
+	columns := values.Get("columns") == "1"
+	var overtimeAsk *workhours.OvertimeAsk
+	if columns {
+		overtimeAsk = a.workHoursOvertimeAsk()
+	}
 	return workDayAsk{
 		q: workhours.DayQuery{
 			GridQuery: workhours.GridQuery{TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
-				Week: workweek.WeekOf(day), View: scope, CardView: cardView, Overtime: a.workHoursOvertimeAsk()},
+				Week: workweek.WeekOf(day), View: scope, CardView: cardView, Overtime: overtimeAsk},
 			EmployeeID: employee, Day: day, Mode: mode,
 		},
-		unit: unit, actor: actor, zebra: values.Get("zebra") == "1", units: units,
+		unit: unit, actor: actor, zebra: values.Get("zebra") == "1", units: units, columns: columns,
 	}, true
 }
 
@@ -277,7 +302,10 @@ func (a *AdminAuth) workDayAnswer(w http.ResponseWriter, r *http.Request, status
 	var row *pages.WorkHoursRow
 	var foot *pages.WorkHoursFooter
 	if withRow && d.Row.EmployeeID != uuid.Nil {
-		got := workHoursRowOf(d.Row, ask.zebra, ask.q.Week, workDayOpener(ask.unit.ID(), ask.q.Week), d.Overtime == workhours.OvertimeRead)
+		// The page's shape (ask.columns), not the read's: after a write that took the month past the countable cap the
+		// read is TooMany, and a failed read after the write leaves the bare read from before it -- either way the
+		// two cells say "—" and the header's status line stays as the page drew it until the next open.
+		got := workHoursRowOf(d.Row, ask.zebra, ask.q.Week, workDayOpener(ask.unit.ID(), ask.q.Week, ask.columns), ask.columns)
 		row = &got
 		foot = a.workDayFoot(r.Context(), ask)
 	}
@@ -300,12 +328,12 @@ func (a *AdminAuth) workDayFoot(ctx context.Context, ask workDayAsk) *pages.Work
 	if g.TooMany {
 		return nil
 	}
-	f := workHoursFooterOf(g)
+	f := workHoursFooterOf(g, ask.columns)
 	return &f
 }
 
 // workDayURL is the modal's address.
-func workDayURL(unit uuid.UUID, employee uuid.UUID, day workweek.Date, mode string, zebra bool) string {
+func workDayURL(unit uuid.UUID, employee uuid.UUID, day workweek.Date, mode string, zebra, columns bool) string {
 	q := url.Values{}
 	q.Set("employee", employee.String())
 	q.Set("day", day.String())
@@ -314,13 +342,16 @@ func workDayURL(unit uuid.UUID, employee uuid.UUID, day workweek.Date, mode stri
 	if zebra {
 		q.Set("zebra", "1")
 	}
+	if columns {
+		q.Set("columns", "1")
+	}
 	return workDayHref + "?" + q.Encode()
 }
 
-// workDayOpener is the grid's cell hrefs for a unit's week.
-func workDayOpener(unit uuid.UUID, week workweek.Week) func(employee uuid.UUID, day workweek.Date, mode string, zebra bool) string {
+// workDayOpener is the grid's cell hrefs for a unit's week; columns is the page's shape (workDayAsk.columns).
+func workDayOpener(unit uuid.UUID, week workweek.Week, columns bool) func(employee uuid.UUID, day workweek.Date, mode string, zebra bool) string {
 	return func(employee uuid.UUID, day workweek.Date, mode string, zebra bool) string {
-		return workDayURL(unit, employee, day, mode, zebra)
+		return workDayURL(unit, employee, day, mode, zebra, columns)
 	}
 }
 
@@ -341,7 +372,7 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	q := ask.q
 	mode := workDayModeWord(q.Mode)
 	v := components.WorkDayView{
-		Href: workDayURL(ask.unit.ID(), q.EmployeeID, q.Day, mode, ask.zebra),
+		Href: workDayURL(ask.unit.ID(), q.EmployeeID, q.Day, mode, ask.zebra, ask.columns),
 		Name: d.Row.Name, Position: d.Position,
 		Fields: components.WorkDayFields{Employee: q.EmployeeID.String(), Day: q.Day.String(), Unit: ask.unit.ID().String(),
 			Mode: mode},
@@ -349,6 +380,9 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	}
 	if ask.zebra {
 		v.Fields.Zebra = "1"
+	}
+	if ask.columns {
+		v.Fields.Columns = "1"
 	}
 	person := q.Mode == workhours.DayPerson
 	// everyVenue: the person mode lists every venue's punches only in a view of the whole business; a branch's lists
@@ -718,7 +752,7 @@ func (a *AdminAuth) workDayVoid(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, ok := a.workDayRead(w, r, ask)
+	d, ok := a.workDayRead(w, r, ask.bare())
 	if !ok {
 		return
 	}
@@ -838,7 +872,7 @@ func (a *AdminAuth) workDayStart(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	d, ok := a.workDayRead(w, r, ask)
+	d, ok := a.workDayRead(w, r, ask.bare())
 	if !ok {
 		return
 	}

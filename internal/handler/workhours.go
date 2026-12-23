@@ -305,7 +305,7 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 	}
 	var open dayOpener
 	if a.workHours.day != nil {
-		open = workDayOpener(unit.ID(), week)
+		open = workDayOpener(unit.ID(), week, workHoursColumnsOf(g).Show)
 	}
 	workHoursFill(&v, g, week, open)
 	canLock := a.workHours.lock != nil && permission.Decide(actor, permission.ActWeekLock, target).Allow
@@ -422,12 +422,13 @@ func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week,
 	}
 	// The footer is the reader's (Grid.DayTotals, Grid.Total: the rows' sums with every NotInSnapshot row left out,
 	// summed in Go on the server -- choice 16); the page adds no second sum of its own.
-	v.Footer = workHoursFooterOf(g)
+	v.Footer = workHoursFooterOf(g, v.Columns.Show)
 }
 
 // workHoursFooterOf is the grid's footer from the read -- the page's, and the day modal's refreshed footer after a
 // write (one path, as workHoursRowOf is for the row).
-func workHoursFooterOf(g workhours.Grid) pages.WorkHoursFooter {
+// columns is the shape the footer is drawn in (the page's); its values are the read's when it read them, else "—".
+func workHoursFooterOf(g workhours.Grid, columns bool) pages.WorkHoursFooter {
 	var f pages.WorkHoursFooter
 	for i, m := range g.DayTotals {
 		f.Days[i] = shiftplan.FormatScreen(m)
@@ -435,8 +436,11 @@ func workHoursFooterOf(g workhours.Grid) pages.WorkHoursFooter {
 	f.Total = shiftplan.FormatScreen(g.Total)
 	f.Incomplete = g.Unbucketed > 0
 	f.Summary = plural(len(g.Rows), "person", "people")
-	if workHoursColumnsOf(g).Show {
-		f.Columns, f.Fixed, f.Overtime = true, workHoursFixed(g.FixedTotal), workHoursSigned(g.OvertimeTotal)
+	if columns {
+		f.Columns, f.Fixed, f.Overtime = true, workHoursFixed(nil), workHoursSigned(nil)
+		if g.Overtime == workhours.OvertimeRead {
+			f.Fixed, f.Overtime = workHoursFixed(g.FixedTotal), workHoursSigned(g.OvertimeTotal)
+		}
 	}
 	return f
 }

@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -15,6 +17,10 @@ func whMinutes(v int64) *int64 { return &v }
 
 // whColumnsWeek is whWeek with the Fixed Hours and Overtime the grid read: Maria at home under her contract and short
 // of it in a week she joined mid-week, Joe a limited visitor ("—" both: Bekleyen T14).
+//
+// Joe, whWeek's limited visitor, stays beside OvertimeRead here: a shape the grid cannot reach today -- it reads the
+// columns only in head office's view, where nobody is limited (Bekleyen: T14) -- kept so that a limited row's "—" is
+// pinned for the day T14 opens it.
 func whColumnsWeek(holidays bool) workhours.Grid {
 	g := whWeek()
 	g.Overtime, g.HolidayCredit = workhours.OvertimeRead, holidays
@@ -196,10 +202,7 @@ func TestWorkDay_TheRefreshedRowKeepsTheColumns(t *testing.T) {
 	d.Row.Fixed, d.Row.Overtime = whMinutes(2400), whMinutes(480-2400)
 	w := newWDWorld(t, "owner", ownerScope(), false, d)
 	w.grid.grid = whColumnsWeek(false)
-	form := wdQuery(gridVenue, whPersonA, "unit")
-	form.Set("id", wdPunchIn.String())
-	form.Set("reason", "a duplicate punch")
-	res := w.hx(http.MethodPost, workDayVoidHref, form, nil)
+	res := w.hx(http.MethodPost, workDayVoidHref, whVoidForm(true), nil)
 	if res.Code != http.StatusOK {
 		t.Fatalf("a void: %d", res.Code)
 	}
@@ -212,9 +215,96 @@ func TestWorkDay_TheRefreshedRowKeepsTheColumns(t *testing.T) {
 	if !strings.Contains(foot, `<span class="wh-total text-tomato">-27h 0m</span>`) {
 		t.Errorf("the refreshed footer lacks its Overtime:\n%s", foot)
 	}
+	asked := w.day.asked
+	if len(asked) != 2 || asked[0].Overtime != nil {
+		t.Fatalf("the day reads: %d, the write's own first; want two, the first without the columns", len(asked))
+	}
+	if q := asked[1].Overtime; q == nil || q.WeekOver != workweek.WeekOverSundayBusinessDay || q.Now.IsZero() {
+		t.Error("the read after the write did not ask for the columns as the page does")
+	}
+	if w.grid.asked() != 1 || w.grid.queries[0].Overtime == nil {
+		t.Error("the footer read did not ask for the columns")
+	}
+}
+
+// whVoidForm is a void of the person's check-in from a page that drew the columns (columns) or not.
+func whVoidForm(columns bool) url.Values {
+	form := wdQuery(gridVenue, whPersonA, "unit")
+	form.Set("id", wdPunchIn.String())
+	form.Set("reason", "a duplicate punch")
+	if columns {
+		form.Set("columns", "1")
+	}
+	return form
+}
+
+// whAnswerCells is the refreshed row's and the refreshed footer's cell counts in a write's answer (0: not drawn).
+func whAnswerCells(body string) (row, foot int) {
+	count := func(s string) int { return strings.Count(s, "<td") + strings.Count(s, `<th scope="row"`) }
+	r := regexp.MustCompile(`(?s)<tr[^>]*id="work-hours-row-` + whPersonA.String() + `".*?</tr>`).FindString(body)
+	f := regexp.MustCompile(`(?s)<tfoot.*?</tfoot>`).FindString(body)
+	return count(r), count(f)
+}
+
+// TestWorkDay_AWriteDoesNotNeedTheColumnsRead (the lens's LOW on slice 2): the write's own read does not ask for Fixed
+// Hours and Overtime, so an overtime read that fails refuses nothing -- the void is reached once and said. The read
+// after the write fails on it; the row is then the read from before the write, drawn in the page's shape with "—" in
+// both cells (11, the header's count), so the table stays rectangular.
+func TestWorkDay_AWriteDoesNotNeedTheColumnsRead(t *testing.T) {
+	d := wdDay()
+	d.Overtime = workhours.OvertimeRead
+	w := newWDWorld(t, "owner", ownerScope(), false, d)
+	w.grid.grid = whColumnsWeek(false)
+	w.day.columnsErr = errors.New("the overtime read is down")
+	res := w.hx(http.MethodPost, workDayVoidHref, whVoidForm(true), nil)
+	if res.Code != http.StatusOK || w.voids.n() != 1 {
+		t.Fatalf("a void with the overtime read down: %d, %d void(s); want 200 and one", res.Code, w.voids.n())
+	}
+	body := res.Body.String()
+	if !strings.Contains(body, workDayVoided) {
+		t.Error("the void's outcome is not said")
+	}
+	if row, _ := whAnswerCells(body); row != 11 {
+		t.Errorf("the refreshed row has %d cells; the page's header has 11", row)
+	}
+}
+
+// TestWorkDay_ARefreshPastTheCapKeepsThePageShape (the third eye's LOW on slice 2): a write that takes the month past
+// the countable cap reads TooMany after it -- the row and the footer are still drawn in the page's shape, "—" in both
+// columns; the header's status line stays as the page drew it until the next open. A page that drew no columns asks
+// for none and draws none (9 cells).
+func TestWorkDay_ARefreshPastTheCapKeepsThePageShape(t *testing.T) {
+	d := wdDay()
+	d.Overtime = workhours.OvertimeTooMany
+	w := newWDWorld(t, "owner", ownerScope(), false, d)
+	g := whWeek()
+	g.Overtime = workhours.OvertimeTooMany
+	w.grid.grid = g
+	res := w.hx(http.MethodPost, workDayVoidHref, whVoidForm(true), nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("a void: %d", res.Code)
+	}
+	if row, foot := whAnswerCells(res.Body.String()); row != 11 || foot != 11 {
+		t.Errorf("past the cap: the row has %d cells, the footer %d; the page's header has 11", row, foot)
+	}
+	dash := `<span class="wh-total">—</span>`
+	row := regexp.MustCompile(`(?s)<tr[^>]*id="work-hours-row-` + whPersonA.String() + `".*?</tr>`).FindString(res.Body.String())
+	foot := regexp.MustCompile(`(?s)<tfoot.*?</tfoot>`).FindString(res.Body.String())
+	if strings.Count(row, dash) < 2 || strings.Count(foot, dash) < 2 {
+		t.Errorf("past the cap the two columns are not \"—\":\n%s\n%s", row, foot)
+	}
+
+	w = newWDWorld(t, "owner", ownerScope(), false, wdDay())
+	res = w.hx(http.MethodPost, workDayVoidHref, whVoidForm(false), nil)
+	if row, foot := whAnswerCells(res.Body.String()); res.Code != http.StatusOK || row != 9 || foot != 9 {
+		t.Errorf("no columns on the page: %d, the row has %d cells, the footer %d; want 200, 9 and 9", res.Code, row, foot)
+	}
 	for _, q := range w.day.asked {
-		if q.Overtime == nil || q.Overtime.WeekOver != workweek.WeekOverSundayBusinessDay || q.Overtime.Now.IsZero() {
-			t.Fatal("the day modal's gate did not ask for the columns as the page does")
+		if q.Overtime != nil {
+			t.Error("a page without the columns had them asked for")
 		}
+	}
+	if w.grid.asked() != 1 || w.grid.queries[0].Overtime != nil {
+		t.Error("the footer read of a page without the columns asked for them")
 	}
 }
