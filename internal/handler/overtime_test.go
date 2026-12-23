@@ -96,23 +96,39 @@ type otOptions struct {
 	noWeek bool
 	// branch is the branch manager's selected branch (uuid.Nil: none chosen).
 	branch uuid.UUID
+	// tenant is the signed-in business (uuid.Nil: panelTestTenant).
+	tenant uuid.UUID
 }
 
 func newOvertimeWorld(t *testing.T, o otOptions, rows *fakeOvertimeRows, figures *fakeOvertimeFigures) *otWorld {
 	t.Helper()
 	w := &otWorld{rows: rows, figures: figures}
-	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
-		return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
-			Role: o.role, FullName: "KF Admin", Scope: o.scope}, nil
-	}}
-	deps := OvertimeDeps{Rows: rows, Figures: figures, Today: newGrid(), TooMany: grid.ErrTooMany,
-		On: func(id uuid.UUID) bool { return o.on && id == panelTestTenant }}
+	var weekOver func(workweek.Date) func(workweek.Week) bool
 	if !o.noWeek {
-		deps.WeekOver = func(today workweek.Date) func(workweek.Week) bool {
+		weekOver = func(today workweek.Date) func(workweek.Week) bool {
 			w.todays = append(w.todays, today)
 			return func(wk workweek.Week) bool { return wk.Sunday().Before(today) }
 		}
 	}
+	w.b = newOvertimePanel(t, o, rows, figures, weekOver)
+	return w
+}
+
+// newOvertimePanel is a signed-in panel of o's business with the Overtime page wired to rows, figures and weekOver
+// (nil: unwired), the business's day newGrid()'s.
+func newOvertimePanel(t *testing.T, o otOptions, rows panelOvertimeRows, figures panelOvertimeFigures,
+	weekOver func(workweek.Date) func(workweek.Week) bool) *browser {
+	t.Helper()
+	tenantID := o.tenant
+	if tenantID == uuid.Nil {
+		tenantID = panelTestTenant
+	}
+	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
+		return adminauth.Resolved{SessionID: panelTestSession, TenantID: tenantID, AdminUserID: panelTestAdmin,
+			Role: o.role, FullName: "KF Admin", Scope: o.scope}, nil
+	}}
+	deps := OvertimeDeps{Rows: rows, Figures: figures, Today: newGrid(), TooMany: grid.ErrTooMany, WeekOver: weekOver,
+		On: func(id uuid.UUID) bool { return o.on && id == tenantID }}
 	prefs := &fakePrefs{}
 	if o.branch != uuid.Nil {
 		prefs.choice = adminauth.UnitChoice{Selected: true, Unit: adminauth.PanelUnit{LocationID: o.branch}}
@@ -128,9 +144,9 @@ func newOvertimeWorld(t *testing.T, o otOptions, rows *fakeOvertimeRows, figures
 	r := chi.NewRouter()
 	h.Mount(r)
 	registerPanel(r, h)
-	w.b = newBrowser(t, r)
-	w.b.cookies[adminauth.CookieName] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	return w
+	b := newBrowser(t, r)
+	b.cookies[adminauth.CookieName] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	return b
 }
 
 func headOffice() otOptions { return otOptions{role: "owner", scope: ownerScope(), on: true} }
