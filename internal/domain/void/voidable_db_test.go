@@ -168,7 +168,7 @@ func TestVoidDB_TheQuestionIsTheWritesAnswer(t *testing.T) {
 	w.on = true
 	pl := w.person(w.a, uuid.Nil)
 	w.tenantExec(`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, source)
-	              VALUES ($1, $2, $3, current_date - 120, 'backfill')`, w.tenant, pl, w.a)
+	              VALUES ($1, $2, $3, date_trunc('week', current_date - 120)::date, 'backfill')`, w.tenant, pl, w.a)
 	inLocked := w.record(rec{at: next(), person: pl, venue: w.a, verdict: "ok"})
 	w.tenantExec(`INSERT INTO work_week_locks (tenant_id, location_id, department_id, week_start, action, actor_id)
 	              SELECT DISTINCT $1::uuid, $2::uuid, NULL::uuid, date_trunc('week', d)::date, 'lock', $3::uuid
@@ -193,7 +193,7 @@ func TestVoidDB_TheQuestionIsTheWritesAnswer(t *testing.T) {
 	// still takes A's key and is refused behind the locker (ErrUnitBusy after Hold's 5 s), writing nothing.
 	pOpen := w.person(w.b, uuid.Nil)
 	w.tenantExec(`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, source)
-	              VALUES ($1, $2, $3, current_date - 120, 'backfill')`, w.tenant, pOpen, w.b)
+	              VALUES ($1, $2, $3, date_trunc('week', current_date - 120)::date, 'backfill')`, w.tenant, pOpen, w.b)
 	inOpen := w.record(rec{at: next(), person: pOpen, venue: w.b, verdict: "ok"})
 	locker, cerr := pgx.Connect(w.ctx, os.Getenv("DATABASE_MIGRATE_URL"))
 	if cerr != nil {
