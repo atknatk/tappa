@@ -2,8 +2,8 @@ package overtime
 
 import "github.com/atknatk/tappa/internal/domain/workweek"
 
-// Input is one person's week as the engine reads it (card choice 3). A locked week's input is added with T7's
-// answer.
+// Input is one person's week as the engine reads it (card choice 3). It has no locked-week field yet: T7 (a) adds the
+// frozen obligation and T8 a "not computed before the lock" state, with their answers.
 type Input struct {
 	Week workweek.Week
 	// Finished is whether the week is over -- the caller's answer (card choice 9; T5). The engine never reads

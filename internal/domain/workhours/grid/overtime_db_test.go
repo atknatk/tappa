@@ -39,26 +39,68 @@ func (w *gridWorld) workDays(person uuid.UUID, days ...int) {
 	}
 }
 
+// overtimeService is the world's grid reader with the overtime sources handed in, the switch on for the world.
+func (w *gridWorld) overtimeService(svc *grid.Service) *grid.Service {
+	w.t.Helper()
+	credits, err := leave.New(w.data, w.trail)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	svc.UseOvertime(func(id uuid.UUID) bool { return id == w.tenant }, credits, grid.LiveWeeks{})
+	return svc
+}
+
+// query is the world's month for people, the world's week the only one over, partner punches counted, the credit
+// read in every venue.
+func (w *gridWorld) query(people ...uuid.UUID) grid.OvertimeQuery {
+	return grid.OvertimeQuery{TenantID: w.tenant, Month: w.week.OwningMonth(), People: people,
+		Finished: func(x workweek.Week) bool { return x == w.week }, Partners: grid.PartnersCounted, CreditView: permission.ViewAll()}
+}
+
+// score runs q and returns each person's answer by id.
+func (w *gridWorld) score(svc *grid.Service, q grid.OvertimeQuery) map[uuid.UUID]grid.OvertimePerson {
+	w.t.Helper()
+	got, err := svc.Overtime(w.ctx, q)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	by := map[uuid.UUID]grid.OvertimePerson{}
+	for _, p := range got {
+		by[p.EmployeeID] = p
+	}
+	return by
+}
+
+// weekOf is the world's week in m.
+func (w *gridWorld) weekOf(m overtime.MonthResult) overtime.WeekResult {
+	w.t.Helper()
+	for _, r := range m.Weeks {
+		if r.Week == w.week {
+			return r
+		}
+	}
+	w.t.Fatalf("the month %v holds no week %v", m.Month, w.week)
+	return overtime.WeekResult{}
+}
+
 // TestOvertimeDB_ScoresTheWeekFromTheSinglePath (M17-38 choices 1-8): the reader scores the world's week -- the one
 // the query calls finished -- from the single path's minutes, the person's pay period on the Monday and the leave
 // credit, and nets the month over it alone.
 //   - long: 45 h on 40 h is 300 minutes over;
 //   - hourly: no obligation, named;
 //   - credited: 36 h and an approved sick Friday owe 2000 minutes, so 160 over;
-//   - punched: a sick Monday the person worked credits nothing (Q92 (a)), so 45 h are 300 over, not 700.
+//   - punched: a sick Monday the person worked credits nothing (Q92 (a)), so 45 h are 300 over, not 700;
+//   - idle: eligible with no punch in the month, so no_punches and no deficit (MN-11), where the week alone owes 2400.
 func TestOvertimeDB_ScoresTheWeekFromTheSinglePath(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
-	credits, err := leave.New(w.data, w.trail)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc.UseOvertime(func(id uuid.UUID) bool { return id == w.tenant }, credits, grid.LiveWeeks{})
+	svc = w.overtimeService(svc)
 
-	long, hourly, credited, punched := w.person(w.a), w.person(w.a), w.person(w.a), w.person(w.a)
+	long, hourly, credited, punched, idle := w.person(w.a), w.person(w.a), w.person(w.a), w.person(w.a), w.person(w.a)
 	w.staff(long, "monthly")
 	w.staff(hourly, "hourly")
 	w.staff(credited, "monthly")
 	w.staff(punched, "monthly")
+	w.staff(idle, "monthly")
 	w.workDays(long, 0, 1, 2, 3, 4)
 	w.workDays(hourly, 0, 1, 2, 3, 4)
 	w.workDays(credited, 0, 1, 2, 3)
@@ -66,46 +108,30 @@ func TestOvertimeDB_ScoresTheWeekFromTheSinglePath(t *testing.T) {
 	w.workDays(punched, 0, 1, 2, 3, 4)
 	w.sickDay(punched, 0)
 
-	month := w.week.OwningMonth()
-	got, err := svc.Overtime(w.ctx, grid.OvertimeQuery{
-		TenantID: w.tenant, Month: month, People: []uuid.UUID{long, hourly, credited, punched, uuid.New()},
-		Finished:   func(x workweek.Week) bool { return x == w.week },
-		CreditView: permission.ViewAll(),
-	})
-	if err != nil {
-		t.Fatal(err)
+	by := w.score(svc, w.query(long, hourly, credited, punched, idle, uuid.New()))
+	if len(by) != 5 {
+		t.Fatalf("%d people scored; want the five of the business (an unknown id is left out)", len(by))
 	}
-	by := map[uuid.UUID]overtime.MonthResult{}
-	for _, p := range got {
-		by[p.EmployeeID] = p.Month
-	}
-	if len(got) != 4 {
-		t.Fatalf("%d people scored; want the four of the business (an unknown id is left out)", len(got))
-	}
-	weekOf := func(m overtime.MonthResult) overtime.WeekResult {
-		for _, r := range m.Weeks {
-			if r.Week == w.week {
-				return r
-			}
-		}
-		t.Fatalf("the month %v holds no week %v", m.Month, w.week)
-		return overtime.WeekResult{}
-	}
-
-	if m := by[long]; !m.Eligible || m.Overtime != 300 || m.Deficit != 0 || weekOf(m).Worked != 2700 {
+	if m := by[long].Month; !m.Eligible || m.Overtime != 300 || m.Deficit != 0 || w.weekOf(m).Worked != 2700 {
 		t.Errorf("long: %+v; want eligible, 300 over, the week worked 2700", m.Totals)
 	}
-	if m := by[hourly]; m.Eligible || m.Reason != overtime.Hourly || m.Overtime != 0 {
+	if m := by[hourly].Month; m.Eligible || m.Reason != overtime.Hourly || m.Overtime != 0 {
 		t.Errorf("hourly: eligible %v, reason %q, overtime %d; want not eligible, hourly, 0", m.Eligible, m.Reason, m.Overtime)
 	}
-	if m := by[credited]; m.Overtime != 160 || weekOf(m).CreditDays != 1 || weekOf(m).Owed != 2000 {
-		t.Errorf("credited: overtime %d, credit days %d, owed %d; want 160, 1, 2000", m.Overtime, weekOf(m).CreditDays, weekOf(m).Owed)
+	if m := by[credited].Month; m.Overtime != 160 || w.weekOf(m).CreditDays != 1 || w.weekOf(m).Owed != 2000 {
+		t.Errorf("credited: overtime %d, credit days %d, owed %d; want 160, 1, 2000", m.Overtime, w.weekOf(m).CreditDays, w.weekOf(m).Owed)
 	}
-	if m := by[punched]; m.Overtime != 300 || weekOf(m).CreditDays != 0 {
-		t.Errorf("punched: overtime %d, credit days %d; want 300 and 0 (the worked sick day credits nothing)", m.Overtime, weekOf(m).CreditDays)
+	if m := by[punched].Month; m.Overtime != 300 || w.weekOf(m).CreditDays != 0 {
+		t.Errorf("punched: overtime %d, credit days %d; want 300 and 0 (the worked sick day credits nothing)", m.Overtime, w.weekOf(m).CreditDays)
 	}
-	for id, m := range by {
-		for _, r := range m.Weeks {
+	if m := by[idle].Month; !m.Eligible || m.Exempt != overtime.NoPunches || m.Deficit != 0 || w.weekOf(m).Owed != 2400 {
+		t.Errorf("idle: eligible %v, exempt %q, deficit %d, owed %d; want eligible, no_punches, 0, 2400", m.Eligible, m.Exempt, m.Deficit, w.weekOf(m).Owed)
+	}
+	for id, p := range by {
+		if p.PartnerPunches {
+			t.Errorf("%v: PartnerPunches is set with no partner venue in the world", id)
+		}
+		for _, r := range p.Month.Weeks {
 			if r.Week != w.week && r.State == overtime.Settled {
 				t.Errorf("%v: week %v is settled; the query finished only %v", id, r.Week, w.week)
 			}
@@ -113,11 +139,77 @@ func TestOvertimeDB_ScoresTheWeekFromTheSinglePath(t *testing.T) {
 	}
 }
 
-// TestOvertimeDB_TheSwitch (choice 2): a business whose parity switch is off, or a reader never handed its sources,
-// gets ErrNotAvailable and no figure.
-func TestOvertimeDB_TheSwitch(t *testing.T) {
+// TestOvertimeDB_ThePartnerRuleIsTheCallers (T6): a person homed at A checks in at A every weekday and, on Friday, out
+// on a partner's plaque (a real holding). Counted, Friday's pair is worked (2700, 300 over); dropped, Friday's
+// check-in has no pair (2160, a 240 deficit). PartnerPunches is set under both rules, and not for a person who never
+// punched at the partner.
+func TestOvertimeDB_ThePartnerRuleIsTheCallers(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
-	q := grid.OvertimeQuery{TenantID: w.tenant, Month: w.week.OwningMonth(), People: []uuid.UUID{w.person(w.a)}, CreditView: permission.ViewAll()}
+	svc = w.overtimeService(svc)
+	peerTenant, peerVenue, plaque := w.partner()
+	away, home := w.person(w.a), w.person(w.a)
+	w.staff(away, "monthly")
+	w.staff(home, "monthly")
+	w.workDays(away, 0, 1, 2, 3)
+	w.tap(away, w.a, 4, 9, "in")
+	w.partnerPunch(away, peerTenant, peerVenue, plaque, 4, 18)
+	w.workDays(home, 0, 1, 2, 3, 4)
+
+	q := w.query(away, home)
+	counted := w.score(svc, q)
+	q.Partners = grid.PartnersDropped
+	dropped := w.score(svc, q)
+	if p := counted[away]; !p.PartnerPunches || p.Month.Overtime != 300 || w.weekOf(p.Month).Worked != 2700 {
+		t.Errorf("counted: partner %v, overtime %d, worked %d; want set, 300, 2700", p.PartnerPunches, p.Month.Overtime, w.weekOf(p.Month).Worked)
+	}
+	if p := dropped[away]; !p.PartnerPunches || p.Month.Overtime != 0 || p.Month.Deficit != 240 || w.weekOf(p.Month).Worked != 2160 {
+		t.Errorf("dropped: partner %v, overtime %d, deficit %d, worked %d; want set, 0, 240, 2160",
+			p.PartnerPunches, p.Month.Overtime, p.Month.Deficit, w.weekOf(p.Month).Worked)
+	}
+	for name, by := range map[string]map[uuid.UUID]grid.OvertimePerson{"counted": counted, "dropped": dropped} {
+		if p := by[home]; p.PartnerPunches || p.Month.Overtime != 300 {
+			t.Errorf("%s, CONTROL: the person who never left A: partner %v, overtime %d; want unset, 300", name, p.PartnerPunches, p.Month.Overtime)
+		}
+	}
+}
+
+// TestOvertimeDB_TheCreditViewIsTheCallers (T9): the sick Friday of a person homed at A credits in a view that shows
+// A, and not in B's branch view (the leave reader's own rule: a record is shown when its unit is in view) -- there the
+// week owes 2400 and 36 h are a 240 deficit. Which view a caller passes is T9's answer.
+func TestOvertimeDB_TheCreditViewIsTheCallers(t *testing.T) {
+	w, svc, _ := newGridWorld(t)
+	svc = w.overtimeService(svc)
+	p := w.person(w.a)
+	w.staff(p, "monthly")
+	w.workDays(p, 0, 1, 2, 3)
+	w.sickDay(p, 4)
+
+	q := w.query(p)
+	for _, c := range []struct {
+		name            string
+		view            permission.View
+		days            int
+		overtime, short int64
+	}{
+		{"every venue", permission.ViewAll(), 1, 160, 0},
+		{"branch A", permission.ViewOf(w.a), 1, 160, 0},
+		{"branch B", permission.ViewOf(w.b), 0, 0, 240},
+	} {
+		q.CreditView = c.view
+		m := w.score(svc, q)[p].Month
+		if w.weekOf(m).CreditDays != c.days || m.Overtime != c.overtime || m.Deficit != c.short {
+			t.Errorf("%s: credit days %d, overtime %d, deficit %d; want %d, %d, %d", c.name, w.weekOf(m).CreditDays, m.Overtime, m.Deficit,
+				c.days, c.overtime, c.short)
+		}
+	}
+}
+
+// TestOvertimeDB_TheSwitchAndTheUnsetAnswers (choice 2; T5, T6, T9): a business whose parity switch is off, or a
+// reader never handed its sources, gets ErrNotAvailable and no figure; a query that leaves an open answer unset --
+// Finished nil, PartnersUnset, an empty CreditView -- gets ErrInvalid, never a silent pick.
+func TestOvertimeDB_TheSwitchAndTheUnsetAnswers(t *testing.T) {
+	w, svc, _ := newGridWorld(t)
+	q := w.query(w.person(w.a))
 	if _, err := svc.Overtime(w.ctx, q); !errors.Is(err, grid.ErrNotAvailable) {
 		t.Errorf("no sources: %v; want ErrNotAvailable", err)
 	}
@@ -129,7 +221,22 @@ func TestOvertimeDB_TheSwitch(t *testing.T) {
 	if got, err := svc.Overtime(w.ctx, q); !errors.Is(err, grid.ErrNotAvailable) || got != nil {
 		t.Errorf("switch off: %v, %v; want ErrNotAvailable and nothing", got, err)
 	}
-	if _, err := svc.Overtime(w.ctx, grid.OvertimeQuery{Month: q.Month}); !errors.Is(err, grid.ErrInvalid) {
-		t.Errorf("no business: %v; want ErrInvalid", err)
+	svc = w.overtimeService(svc)
+	if _, err := svc.Overtime(w.ctx, q); err != nil {
+		t.Fatalf("CONTROL: the full query: %v", err)
+	}
+	for name, mutate := range map[string]func(*grid.OvertimeQuery){
+		"no business":         func(q *grid.OvertimeQuery) { q.TenantID = uuid.Nil },
+		"Finished nil":        func(q *grid.OvertimeQuery) { q.Finished = nil },
+		"PartnersUnset":       func(q *grid.OvertimeQuery) { q.Partners = grid.PartnersUnset },
+		"a rule out of range": func(q *grid.OvertimeQuery) { q.Partners = grid.PartnersDropped + 1 },
+		"an empty CreditView": func(q *grid.OvertimeQuery) { q.CreditView = permission.View{} },
+		"a view of no venue":  func(q *grid.OvertimeQuery) { q.CreditView = permission.ViewOf() },
+	} {
+		bad := q
+		mutate(&bad)
+		if _, err := svc.Overtime(w.ctx, bad); !errors.Is(err, grid.ErrInvalid) {
+			t.Errorf("%s: %v; want ErrInvalid", name, err)
+		}
 	}
 }
