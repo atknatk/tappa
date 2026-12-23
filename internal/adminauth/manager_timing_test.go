@@ -378,12 +378,45 @@ func TestAuthenticate_TimingIsFlat(t *testing.T) {
 	ratio := float64(slowest) / float64(fastest)
 	t.Logf("median spread: slowest/fastest = %.2fx (gate: < %.2fx), samples per arm = %d",
 		ratio, timingSpreadGate, timingSamples)
+	// The ratio is written to the CI job's summary too, before the gate, so a red run's figure is kept as well: a
+	// passing package prints none of its t.Logf lines in CI, and the n=7 ratios worstObservedNoise is set from are
+	// harvested from the run's Summary page (backlog T331). Only the arms' names, n and the ratio are written.
+	names := make([]string, len(arms))
+	for i, a := range arms {
+		names[i] = a.name
+	}
+	ciSummary(t, fmt.Sprintf("adminauth TestAuthenticate_TimingIsFlat: median spread %.2fx, n=%d per arm, arms: %s",
+		ratio, timingSamples, strings.Join(names, "; ")))
 	if ratio >= timingSpreadGate {
 		t.Fatalf("the arms are distinguishable by TIME: median spread %.2fx, gate "+
 			"%.2fx. Check the FOUR structural tests first (this file's header) — they pin "+
 			"the three known failure shapes exactly, so a red here with those green means "+
 			"either a FOURTH shape or an unusually loaded machine",
 			ratio, timingSpreadGate)
+	}
+}
+
+// ciSummary appends one line to the CI job's summary when the runner offers one (GITHUB_STEP_SUMMARY; GitHub sets it in
+// every step, so `make test` under CI writes it with no workflow change). Best effort: a summary that cannot be opened
+// or written is logged and never fails the test. internal/domain/shifts carries the same helper.
+func ciSummary(t *testing.T, line string) {
+	t.Helper()
+	path := os.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Logf("the CI summary: %v", err)
+		return
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Logf("close the CI summary: %v", err)
+		}
+	}()
+	if _, err := fmt.Fprintln(f, line); err != nil {
+		t.Logf("write the CI summary: %v", err)
 	}
 }
 
