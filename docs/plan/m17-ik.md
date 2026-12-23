@@ -7840,7 +7840,7 @@ Satır kaynağı `ListWorkedShiftEvents`'tir (`db/queries/transactions.sql:995`)
 - Pass'in *"on the floor now"*ı: `floorAt` (`internal/domain/ledger/floor.go:122`) → `CountOnTheFloorByVenue` (`transactions.sql:1396`);
 - **Pass'in saatlik şeridi (tape): `tapeAt` (`internal/domain/ledger/tape.go:108`), zinciri `checkoutChain` ile yürür (`tape.go:194`).
   ADR 0052 K1'in listesinde yoktur** — bu kart onu dördüncü varlık okuyucusu olarak adlandırır (ADR 0052'ye tarihli not);
-- uygulamanın içeride durumu ve *"hâlâ içeridesin"*: `internal/domain/tenant/presence.go:68` → `GetLastOpenTransaction` (`transactions.sql:16`);
+- uygulamanın içeride durumu ve *"Hâlâ işte misin?"* hatırlatması: `internal/domain/tenant/presence.go:68` → `GetLastOpenTransaction` (`transactions.sql:16`);
 - tap ekranının tahmini: `tap.PredictDirection`; dokunuş anının yön çözümü `ClassifyCheckout`'u kullanmaya devam eder
   (`internal/domain/tap/decide.go:795`, `:964`).
 - Talep kartının çapası (`internal/domain/claim/chain.go:116-128`) bu kartın değil, M17-33'ündür.
@@ -8691,8 +8691,8 @@ satırları hedefli koşuyla okundu; büyük testler yine CI'da bir kez koşar.
    ve **rehber notu** (iki dil, `/v1/timesheets` tüketicilerine en az bir bordro dönemi önceden; M17-32'nin anlam bölümüne tarih) —
    ikisinin de metni **kullanıcının onayıdır**. Duyuru geçmiş haftaların rakamlarının değiştiğini, iptalin artık saati artırabildiğini
    (Ç3'ün bedeli) ve bekleyen taleplerin yeniden değerlendirildiğini (M17-33 seçim 6) söyler. M17-52 birleşmediyse duyuru bir cümle
-   daha taşır: iptal edilmiş bir giriş dokunuş anında hâlâ açık sayılır — tap ekranı *"Clock out"* tahmin eder ve uygulamanın *"hâlâ
-   içeridesin"* hatırlatması (ADR 0050 (ii)) o girişe göre kurulur; düzeltme M17-52'dedir.
+   daha taşır: iptal edilmiş bir giriş dokunuş anında hâlâ açık sayılır — tap ekranı *"Clock out"* tahmin eder ve uygulamanın *"Hâlâ işte
+   misin?"* hatırlatması (ADR 0050 (ii)) o girişe göre kurulur; düzeltme M17-52'dedir.
 3. **İşletme başına açılış bir kullanıcı kararıdır** ve Q73 (b)'de bir config değişikliğidir, yani bir deploy (`main`'e birleştirme
    kullanıcının deploy kararıdır, CLAUDE.md §10). Öneri: önce pilot işletmeler, gölge sayıları okunduktan sonra.
    - **Manifest bağlantısı bu kartın üretim adımıdır** (M17-32 üçüncü göz B6): `TAPPA_PARITY_TENANTS` bugün hiçbir manifestte yoktur;
@@ -8841,7 +8841,7 @@ yazıldığı anda kartın dalında ölçüldü (dal ve SHA yanında). Kart birl
   iptalin saati artırabilmesi (Ç3'ün bedeli, M17-32 seçim 4); talebin karar anında yeniden yargılanması (M17-33 seçim 6).
   **M17-52 birleşmediyse** eklenecek cümle:
   > One thing still follows the old count: at the moment of a tap, a voided clock-in is still read as open, so the tap screen
-  > suggests "Clock out" and the app's "still clocked in" reminder follows that clock-in.
+  > suggests "Clock out" and the app's "Still at work?" reminder follows that clock-in.
 - **D2 — rehber notu** (`docs/api/integration-guide.md` §9.4'ün başına, iki dilde birlikte; eşlik testleri iki dili birlikte okur):
   > The first businesses move on {date}. Each is told at least one pay period before; ask the business which period is its first.
   TR (`integration-guide.tr.md`'nin aynı bölümü):
