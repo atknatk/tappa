@@ -275,6 +275,37 @@ func TestVoidWrite_TheDocketsVoidLineIsEscaped(t *testing.T) {
 	}
 }
 
+// TestVoidWrite_AVoidOffThePageIsNotDrawn (M17-29 Kabul, "punch'ı göremeyen okuyucuya fiş zaten çizilmez"): the void
+// reader answers a line for a record the view's page does not hold; the page draws no void line, no reason and no
+// voider of it -- a line has only a docket of the page to stand on (the page is the view's:
+// void's TestVoidDB_AnOutOfViewReaderGetsNoDocketOfAVoid). The reader is asked the page's ids alone.
+func TestVoidWrite_AVoidOffThePageIsNotDrawn(t *testing.T) {
+	records := newFakeLedger()
+	shown := uuid.New()
+	records.page.Records = []ledger.Record{{ID: shown, OccurredAt: time.Date(2026, 8, 5, 9, 0, 0, 0, time.UTC), Direction: "in",
+		Verdict: "ok", Channel: "nfc", LocationName: "KF St Julians", EmployeeName: "Maria Borg"}}
+	const marker = "OFF-PAGE-VOID-MARKER-5e1c"
+	f := &fakeVoid{lines: map[uuid.UUID]void.Line{voidTestRecord: {
+		TransactionID: voidTestRecord, By: "Offpage Voider", At: time.Date(2026, 8, 5, 10, 30, 0, 0, time.UTC), Reason: marker,
+	}}}
+	res := voidPanel(t, f, records).do(http.MethodGet, ledgerDayHref, nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("the day answered %d", res.Code)
+	}
+	body := htmlOf(t, res)
+	if !strings.Contains(body, "Maria Borg") {
+		t.Fatalf("PREMISE: the page's own record is not drawn: %s", body)
+	}
+	for _, never := range []string{`data-docket-void`, marker, "Offpage Voider"} {
+		if strings.Contains(body, never) {
+			t.Errorf("a void of a record off the page is drawn (%q)", never)
+		}
+	}
+	if len(f.asked) != 1 || len(f.asked[0]) != 1 || f.asked[0][0] != shown {
+		t.Errorf("the reader was asked %v, want the page's one id", f.asked)
+	}
+}
+
 // TestVoidWrite_ADocketWhoseVoidsCannotBeReadIs500 (M17-29 third eye): a ledger day whose void read fails is the panel's
 // 500, never the day drawn without its void lines (§4.6: a voided record shown as counted would be a claim). The next
 // page's read says the same.

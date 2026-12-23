@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -114,6 +115,49 @@ func TestCardWorkHours_TheSection(t *testing.T) {
 	}
 	if strings.Contains(body, "Day Off") {
 		t.Error("the card's table writes the source's Day Off")
+	}
+}
+
+// TestCardWorkHours_TheDefaultRangeIsTheBusinesssToday (M17-36 Kabul 9: "son 30 gün varsayılanı işletme diliminde"):
+// with no dates the card asks the reader, and links the spreadsheet and the PDF to, the last 30 days to the business's
+// today in the card's zone. Two zones 25 hours apart (UTC+14, UTC-11): at every instant at least one of them is on
+// another date than UTC (the PREMISE), so a range computed in UTC -- or in the server's zone -- fails a row whatever
+// the hour the test runs at. The range's end is the zone's date of the instant before or after the request.
+func TestCardWorkHours_TheDefaultRangeIsTheBusinesssToday(t *testing.T) {
+	zones := []*time.Location{time.FixedZone("UTC+14", 14*3600), time.FixedZone("UTC-11", -11*3600)}
+	probe := time.Now()
+	if workweek.DateIn(probe, zones[0]) == workweek.DateIn(probe, time.UTC) && workweek.DateIn(probe, zones[1]) == workweek.DateIn(probe, time.UTC) {
+		t.Fatalf("PREMISE: both zones are on UTC's date at %v", probe)
+	}
+	for _, zone := range zones {
+		t.Run(zone.String(), func(t *testing.T) {
+			p := &fakeWorkHoursPerson{days: whPersonDays()}
+			w := personCardWorld(t, "owner", cardAllScope, p, true)
+			c := w.card.cards[cardPersonHome]
+			c.Zone = zone
+			w.card.cards[cardPersonHome] = c
+			before := time.Now()
+			res := w.b.do(http.MethodGet, cardHref(cardPersonHome), nil)
+			after := time.Now()
+			q := p.asked()
+			if res.Code != http.StatusOK || len(q) != 1 {
+				t.Fatalf("the card answered %d and asked %+v", res.Code, q)
+			}
+			rng := q[0].Range
+			if rng.Through != workweek.DateIn(before, zone) && rng.Through != workweek.DateIn(after, zone) {
+				t.Errorf("the range ends %s, want the business's today in %s (%s or %s)", rng.Through, zone,
+					workweek.DateIn(before, zone), workweek.DateIn(after, zone))
+			}
+			if rng.Days() != workhours.PersonDefaultDays {
+				t.Errorf("the range is %d days, want %d", rng.Days(), workhours.PersonDefaultDays)
+			}
+			body := html.UnescapeString(res.Body.String())
+			for _, base := range []string{"/admin/employees/card/work-hours.xlsx", "/admin/employees/card/work-hours.pdf"} {
+				if want := personFile(base, cardPersonHome, rng.From.String(), rng.Through.String()); !strings.Contains(body, want) {
+					t.Errorf("the card does not link %s", want)
+				}
+			}
+		})
 	}
 }
 
