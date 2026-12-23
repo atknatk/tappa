@@ -56,10 +56,15 @@ func TestWeekOverAt(t *testing.T) {
 		{"no rule", spring, WeekOverUnset, "2026-04-06T12:00:00Z", malta, five, false, false},
 		{"a rule out of range", spring, WeekOverSundayBusinessDay + 1, "2026-04-06T12:00:00Z", malta, five, false, false},
 		{"no zone", spring, WeekOverCalendarSunday, "2026-04-06T12:00:00Z", nil, five, false, false},
+		{"a zero now", spring, WeekOverCalendarSunday, "", malta, five, false, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			over, ok := tc.week.OverAt(tc.rule, instant(tc.now), tc.loc, tc.cutoffOf)
+			var now time.Time
+			if tc.now != "" {
+				now = instant(tc.now)
+			}
+			over, ok := tc.week.OverAt(tc.rule, now, tc.loc, tc.cutoffOf)
 			if over != tc.over || ok != tc.ok {
 				t.Errorf("OverAt = (%v, %v), want (%v, %v)", over, ok, tc.over, tc.ok)
 			}

@@ -19,14 +19,14 @@ const (
 )
 
 // OverAt reports whether the week is over at now under rule, in the business's zone loc, with the person's cutoffs
-// cutoffOf (read only by WeekOverSundayBusinessDay). ok is false for an unknown rule, a nil zone, or a cutoff the
-// answer needs that does not resolve -- the caller then knows no answer, and must not guess one.
+// cutoffOf (read only by WeekOverSundayBusinessDay). ok is false for an unknown rule, a nil zone, a zero now, or a
+// cutoff the answer needs that does not resolve -- the caller then knows no answer, and must not guess one.
 //
 // THE BUSINESS DAY'S END IS BusinessDayAt's: the Sunday business day ends at the earlier of Monday's and Tuesday's
 // starts (the midnight-gap case BusinessDayAt describes), so "the week is over" and "now's business day is after
 // the Sunday" never disagree (pinned by a sweep test).
 func (w Week) OverAt(rule WeekOverRule, now time.Time, loc *time.Location, cutoffOf CutoffOf) (over, ok bool) {
-	if loc == nil {
+	if loc == nil || now.IsZero() {
 		return false, false
 	}
 	monday := w.Sunday().AddDays(1)

@@ -246,16 +246,19 @@ func whAnswerCells(body string) (row, foot int) {
 	return count(r), count(f)
 }
 
-// TestWorkDay_AWriteDoesNotNeedTheColumnsRead (the lens's LOW on slice 2): the write's own read does not ask for Fixed
-// Hours and Overtime, so an overtime read that fails refuses nothing -- the void is reached once and said. The read
-// after the write fails on it; the row is then the read from before the write, drawn in the page's shape with "—" in
-// both cells (11, the header's count), so the table stays rectangular.
+// TestWorkDay_AWriteDoesNotNeedTheColumnsRead (the lens's LOW on slice 2; the third eye's on cd3ad59f): the write's
+// own read does not ask for Fixed Hours and Overtime, so an overtime read that fails refuses nothing -- the void is
+// reached once and said. The read after the write fails on the columns alone and is read once more without them: the
+// row is the fresh one (its new Total), drawn in the page's shape with "—" in both cells (11, the header's count).
 func TestWorkDay_AWriteDoesNotNeedTheColumnsRead(t *testing.T) {
 	d := wdDay()
 	d.Overtime = workhours.OvertimeRead
 	w := newWDWorld(t, "owner", ownerScope(), false, d)
 	w.grid.grid = whColumnsWeek(false)
 	w.day.columnsErr = errors.New("the overtime read is down")
+	after := wdDay()
+	after.Row.Total = 999
+	w.day.then = &after
 	res := w.hx(http.MethodPost, workDayVoidHref, whVoidForm(true), nil)
 	if res.Code != http.StatusOK || w.voids.n() != 1 {
 		t.Fatalf("a void with the overtime read down: %d, %d void(s); want 200 and one", res.Code, w.voids.n())
@@ -264,8 +267,46 @@ func TestWorkDay_AWriteDoesNotNeedTheColumnsRead(t *testing.T) {
 	if !strings.Contains(body, workDayVoided) {
 		t.Error("the void's outcome is not said")
 	}
-	if row, _ := whAnswerCells(body); row != 11 {
-		t.Errorf("the refreshed row has %d cells; the page's header has 11", row)
+	row := regexp.MustCompile(`(?s)<tr[^>]*id="work-hours-row-` + whPersonA.String() + `".*?</tr>`).FindString(body)
+	if cells, _ := whAnswerCells(body); cells != 11 || !strings.Contains(row, "16h 39m") {
+		t.Errorf("the refreshed row has %d cells (the header has 11) and is not the fresh read's (16h 39m):\n%s", cells, row)
+	}
+	asked := w.day.asked
+	if len(asked) != 3 || asked[0].Overtime != nil || asked[1].Overtime == nil || asked[2].Overtime != nil {
+		t.Errorf("the day reads: %d; want the bare write's read, the columns' read, and one bare read again", len(asked))
+	}
+}
+
+// TestWorkDay_TheModalOpensWithoutTheColumns (the lens's LOW on fada9b34): the modal's GET whose columns' read fails is
+// read once more without them -- 200, not 503.
+func TestWorkDay_TheModalOpensWithoutTheColumns(t *testing.T) {
+	w := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+	w.day.columnsErr = errors.New("the overtime read is down")
+	q := wdQuery(gridVenue, whPersonA, "unit")
+	q.Set("columns", "1")
+	if res := w.hx(http.MethodGet, workDayHref+"?"+q.Encode(), nil, nil); res.Code != http.StatusOK {
+		t.Fatalf("the modal with the columns' read down: %d; want 200", res.Code)
+	}
+	if asked := w.day.asked; len(asked) != 2 || asked[1].Overtime != nil {
+		t.Errorf("the modal's reads: %d; want the columns' read and one bare read", len(asked))
+	}
+}
+
+// TestWorkDay_ABranchCannotAskForTheColumns (the lens's LOW on fada9b34): only head office's view draws the columns,
+// so a branch's ?columns=1 asks for nothing and its refreshed row keeps the branch's 9 cells.
+func TestWorkDay_ABranchCannotAskForTheColumns(t *testing.T) {
+	w := newWDWorld(t, "manager", branchScope(gridVenue), false, wdDay())
+	res := w.hx(http.MethodPost, workDayVoidHref, whVoidForm(true), nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("a branch's void: %d", res.Code)
+	}
+	if row, foot := whAnswerCells(res.Body.String()); row != 9 || foot != 9 {
+		t.Errorf("a branch's refreshed row has %d cells and its footer %d; want 9 and 9", row, foot)
+	}
+	for _, q := range w.day.asked {
+		if q.Overtime != nil {
+			t.Error("a branch's ?columns=1 asked for the columns")
+		}
 	}
 }
 

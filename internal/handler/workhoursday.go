@@ -177,7 +177,9 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 	// The page's own ask (workHoursOvertimeAsk), only when the page drew the columns: the refreshed row and footer keep
 	// them. It reads no business day -- the reader reads the zone and the cutoffs itself -- so the gate refuses nothing
 	// on it.
-	columns := values.Get("columns") == "1"
+	// Only head office's view draws the columns (a branch's are Bekleyen: T6, T9), so only it may ask: a branch's
+	// ?columns=1 would add two unheaded cells to its row.
+	columns := values.Get("columns") == "1" && scope.All()
 	var overtimeAsk *workhours.OvertimeAsk
 	if columns {
 		overtimeAsk = a.workHoursOvertimeAsk()
@@ -244,10 +246,29 @@ func workDayPersonURL(employee uuid.UUID, day workweek.Date) string {
 	return workDayHref + "?" + q.Encode()
 }
 
+// workDayDay is the day read. A read that asked for the columns and failed is read once more without them (ask.bare):
+// the columns' read never takes the day's own figures with it -- the modal opens, a refreshed row keeps its fresh
+// Total, and the two cells say "—". A refusal (a person outside the row set, a unit the reader refuses) is not read
+// again: the bare read would answer it the same.
+func (a *AdminAuth) workDayDay(ctx context.Context, ask workDayAsk) (workhours.Day, error) {
+	d, err := a.workHours.day.Day(ctx, ask.q)
+	if err == nil || ask.q.Overtime == nil || a.workDayRefusal(err) {
+		return d, err
+	}
+	a.log.Warn("panel: the work day's columns did not read; reading the day without them", "err", err)
+	return a.workHours.day.Day(ctx, ask.bare().q)
+}
+
+// workDayRefusal is whether err is the day reader's refusal rather than a failure.
+func (a *AdminAuth) workDayRefusal(err error) bool {
+	return (a.workHours.unknownPerson != nil && errors.Is(err, a.workHours.unknownPerson)) ||
+		(a.workHours.invalid != nil && errors.Is(err, a.workHours.invalid))
+}
+
 // workDayRead is the reader under the gate: a person outside the unit's week row set -- or a reader refusing a unit
 // the gate allowed -- is the page's one 404. It writes the refusal itself and reports false.
 func (a *AdminAuth) workDayRead(w http.ResponseWriter, r *http.Request, ask workDayAsk) (workhours.Day, bool) {
-	d, err := a.workHours.day.Day(r.Context(), ask.q)
+	d, err := a.workDayDay(r.Context(), ask)
 	switch {
 	case err == nil && d.Zone == nil:
 		// Times are the business's zone only (Kabul 12): a day without it is drawn in no zone, never in UTC. The line
@@ -817,7 +838,7 @@ func workDayLists(d workhours.Day, id uuid.UUID) bool {
 // workDayReread reads the day again after a write; a failure keeps the read from before the write (the write's answer
 // is still said) and is logged.
 func (a *AdminAuth) workDayReread(r *http.Request, ask workDayAsk) (workhours.Day, bool) {
-	d, err := a.workHours.day.Day(r.Context(), ask.q)
+	d, err := a.workDayDay(r.Context(), ask)
 	if err != nil {
 		a.log.Warn("panel: could not read the work day again after a write", "err", err)
 		return workhours.Day{}, false
