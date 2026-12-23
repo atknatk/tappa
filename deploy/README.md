@@ -7187,6 +7187,71 @@ eski `activation-peer-plaque` dalında var (00100); M17 ve Faz H dallarında ça
 koşusu — 00147 `transaction_voids` bilinçli olarak istisnasızdır, binary geri alma ön koşulu, Faz H sırası, M17-02 ölçümü, ops rol
 üyelikleri). Hiçbir işletmenin anahtarı Q64'ün üretim teyidi, gölge ölçüm ve M17-28 birleşmeden açılmaz.
 
+### ✅ Deploy listesi — Faz D (sırayla; her madde kullanıcı adımı ya da kullanıcı kararı)
+
+> Yazıldı 2026-12-23 (M17-37 kapanışı). Migration satırları dosyaların başlığından ve bu dosyanın kart bölümlerinden okundu
+> (M17-20, M17-28, M17-31; 00147'nin başlığı); geri dönüş provası `TestRollbackDB_TheUnlockComesBeforeTheList`'in
+> (`internal/domain/review`) adımlarıdır ve burada **anlatılır, koşulmaz** — üretimde ve bir üretim kopyasında ölçülmedi.
+> Faz A–C'nin listeleri (*"M17-11 — Faz A"*, *"M17-19 — Faz B"*) aynen geçerlidir; bu liste onlara Faz D'yi ekler.
+
+**Migration'lar, sırayla (goose tek tek, her dosya kendi işleminde).** `main` 00117'de; Faz A–C 00122–00144'ü, Faz D 00147 ve
+00160–00162'yi taşır; 00145–00146 ve 00148–00159 boştur (dosya yok). Beş dosyanın beşi de ilk ifadesi olarak `SET LOCAL
+lock_timeout = '1s'` koyar; hiçbiri `CONCURRENTLY` ya da `NO TRANSACTION` kullanmaz, hiçbiri sıcak tabloya indeks eklemez. Bir
+dosya 55P03 ile düşerse migrate Job'ı `Failed` olur, rollout yapılmaz ve dosya sakin bir anda yeniden koşulur (00037/00038'in
+kuralı, yukarıda).
+- [ ] **00144** (M17-20, Faz C; izin tek model) — bileşik anahtarlar commit'e dek `tenants`, `employees`, `locations`,
+      `departments`, `admin_users`, `shift_log` üzerinde SHARE ROW EXCLUSIVE; şablon CHECK'i `shift_template_slots`'a ACCESS
+      EXCLUSIVE. Dokunuşun `FOR KEY SHARE`'i beklemez; bu tabloların yazarları (aktivasyonun `UPDATE employees`'i dahil) dosyanın
+      süresince bekler. Up'ın reddi (55000) ve el işi yukarıdaki *"M17-20"* bölümündedir.
+- [ ] **00147** (M17-29; iptal satırı `transaction_voids`) — `transactions`'a bileşik anahtar SHARE ROW EXCLUSIVE alır, yani
+      **her dokunuşun yazdığı tablo** commit'e dek kilitlidir: meşgul `transactions` arkasında bekleyip dokunuşları sıraya sokmak
+      yerine 1 sn'de düşer. Dokunuşların az olduğu bir saatte koşulur. Önkoşulu 00134'ün gövdesidir; eksikse 55000 ve hiçbir şey
+      değişmez.
+- [ ] **00160** (M17-28; tarihli iş günü) — 00144'ün kilit biçimi (`tenants`, `employees`, `locations`, `departments`,
+      `admin_users` SHARE ROW EXCLUSIVE). Geri doldurma yazar; kapsama sorgusu 0 değilse **reddeder**. Rollout biter bitmez
+      *"M17-28"* bölümündeki ayrışma sorgusu `tappa_owner` ile koşulur: **0 satır** beklenir.
+- [ ] **00161** (M17-31; hafta kilidi tabloları ve kemerleri) — dört okunan tabloya (`employee_unit_assignments`, üç iş günü
+      tablosu) SHARE ROW EXCLUSIVE; anahtarları `tenants`, `locations`, `departments`, `admin_users` üzerinde aynı kilidi commit'e dek
+      tutar. Geri doldurma yok; kilit olayı olmadan hiçbir kemer reddetmez.
+- [ ] **00162** (M17-31; `transactions_hr_week_is_open`) — **kendi dosyasında** (sıcak tablo kuralı): `CREATE TRIGGER`
+      `transactions`'a SHARE ROW EXCLUSIVE alır. Meşgul tabloda 1 sn'de düşer, yeniden koşulur. Tetikleyici yalnız manuel
+      satırda (`WHEN (NEW.channel = 'manual')`) koşar; dokunuş fonksiyona girmez.
+- [ ] Rollout'tan sonra `scoped-access.sql` (ADR 0048) yeniden koşulur — Faz D'nin yeni tabloları için (Faz A'nın maddesi; 00147
+      `transaction_voids` bilinçli olarak istisnasızdır).
+- [ ] Rollout'tan sonra pod'un açılış satırında `"parity_tenants"` **0** ve *"OFF"*'tur (üretimde liste boş; `config.AnnounceParity`).
+
+**Down'lar — üretimde koşulmaz (bilgi).** Dört dosyanın Down'ı koşan rol süper kullanıcı ya da BYPASSRLS değilse 42501 verir ve
+satır varken reddeder (55000, hiçbir şey değişmez): 00147 bir iptal, 00160 panelden yazılmış bir iş günü satırı, 00161 bir kilit olayı
+varken; 00144 izin tablolarından birinde satır varken. 00147'nin ve 00161'in Down'ları `transaction_voids`'e ACCESS EXCLUSIVE alır,
+yani dokunuşun açık giriş okumasını (M17-52) bekletir; 00147'ninki aynı ifadede `transactions`'ı da ACCESS EXCLUSIVE alır (her dokunuş
+bekler). İkisinin de kilitten önceki ifadesi `lock_timeout = '1s'`'dir. Sıra 00162 →
+00161 → 00160 → 00147 → 00144'tür. Şema geri alınmaz; geri dönüş binary'nindir.
+
+**Binary geri alma ve kilitli haftalar.** Kilit olayı yoksa eski binary'nin hiçbir yazması kemerlere takılmaz (*"M17-31"* bölümü);
+üretimde parity listesi boş olduğu sürece kilit olayı doğmaz (`Lock` anahtar kapalıyken `ErrNotAvailable`). Bir işletme parity'de
+haftalarını kilitledikten **sonra** binary geri alınacaksa, kemerler veritabanındadır ve kilitli haftayı eski binary'ye karşı da
+reddetmeyi sürdürür: önce aşağıdaki geri dönüş sırası (anahtar açıkken kilitleri aç → ölçüm 0), sonra binary. Eski binary'nin bu
+yoldaki davranışı **ölçülmedi**; sıra kemerin kendisinden türetildi.
+
+**Geri dönüş provası — anlatılır, koşulmaz.** Kabul kriterinin provası bir DB testidir (`TestRollbackDB_TheUnlockComesBeforeTheList`;
+ölçüm sorgusunun kemerleri `TestRollbackDB_TheCountRefusesToReadAFalseZero`). Bir üretim kopyasında elle tekrarlanacaksa adımlar
+şunlardır; hiçbiri bugün üretimde koşulmadı:
+- [ ] **Doğru sıra.** Anahtarı açık bir işletmede bekleyen bir `flag`'i olan haftayı merkez kilitler → ölçüm sorgusu **1** okur
+      (pozitif kontrol) → anahtar hâlâ açıkken merkez haftayı açar → sorgu **0** okur → işletme listeden çıkar (deploy) → bekleyen
+      `flag`'e karar yazılır.
+- [ ] **Aynı mekânda iki birim.** Birim `(location_id, department_id)`'dir: mekânın kendi birimi ve departmanının birimi ayrı iki
+      birim-haftadır. İkisi kilitliyken sorgu **2**, mekân biriminin açılmasından sonra **1** (departmanınki), ikisinden sonra **0**
+      okur.
+- [ ] **Atlanmış sıra ve kurtarma.** Hafta kilitliyken anahtar kapanırsa açma `ErrNotAvailable` (Work Hours 404), karar
+      `ErrWeekLocked` alır ve hiçbir şey yazmaz, sorgu **1** okumaya devam eder. Kurtarma: işletme listeye geri eklenir → hafta
+      açılır → sorgu **0** → işletme yeniden çıkarılır → karar yazılır.
+
+**Parity yayını — işletme başına kullanıcı kararı.** Deploy parity'yi **açmaz**: `TAPPA_PARITY_TENANTS` üretimde boştur ve hiçbir
+manifestte yoktur. Her işletmenin açılışı ayrı, tarihli bir kullanıcı kararıdır ve bir config değişikliğidir, yani bir deploy
+(CLAUDE.md §10). Sıra yukarıdaki *"Açılış"* listesidir; ön koşulları M17-37 kartının yayın kapısı listesindedir (kapı 3: gölge
+ölçümün sayısı, kapı 5: manifest bağlantısı, kapı 10: üretimde açılma kararı; duyuru D1 ve rehber notu D2 kullanıcının onayıdır ve
+en az bir bordro dönemi önce yayındadır). Öneri: önce pilot işletmeler, gölge sayıları okunduktan sonra.
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI
