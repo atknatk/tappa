@@ -141,7 +141,7 @@ func TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 		{"101 ids", voidForm("x", many(101)...)},
 		{"no reason", url.Values{"id": {voidTestRecord.String()}}},
 		{"a blank reason", voidForm("   ", voidTestRecord)},
-		{"501 characters", voidForm(strings.Repeat("é", 501), voidTestRecord)},
+		{"501 characters", voidForm(voidEchoMark+strings.Repeat("é", 501-len(voidEchoMark)), voidTestRecord)},
 		{"a NUL", voidForm(voidEchoMark+"\x00b", voidTestRecord)},
 		{"invalid UTF-8", voidForm(voidEchoMark+"\xffb", voidTestRecord)},
 		{"two reasons", url.Values{"id": {voidTestRecord.String()}, "reason": {"a", "b"}}},

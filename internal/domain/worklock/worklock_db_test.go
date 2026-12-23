@@ -219,6 +219,16 @@ func (w *wlWorld) lock() worklock.State {
 	return st
 }
 
+// pinLastWeek moves the probes' moment to noon on the Wednesday of the week before (lastWeekNoon) and the world's week
+// with it. The snapshot and the late counter read a row's business day (05:00 cutoff), so a tap at "a minute ago"
+// between Monday 00:00 and 05:00 belongs to the previous week; a test that counts the locked week's rows (or writes into
+// it) taps at a moment whose business day is its calendar day, whatever the clock says.
+func (w *wlWorld) pinLastWeek() {
+	w.t.Helper()
+	week, at := w.lastWeekNoon()
+	w.week, w.at = week, at.UTC()
+}
+
 // unitKey is the unit's advisory key, as 00161 and worklock.sql spell it.
 func (w *wlWorld) unitKey() string { return "hr-unit:" + w.tenant.String() + ":" + w.unit.UnitText() }
 
@@ -264,6 +274,7 @@ func TestWorklockDB_HoldReturnsTheLockedSetAndRefusesNothing(t *testing.T) {
 // its event and trail and the snapshot stays; a second unlock is ErrNotLocked.
 func TestWorklockDB_TheLockWritesItsEventSnapshotAndTrail(t *testing.T) {
 	w := newWLWorld(t)
+	w.pinLastWeek()
 	w.tap(w.owner)
 	st := w.lock()
 	if !st.Locked || st.LockID == uuid.Nil {
@@ -305,6 +316,7 @@ func TestWorklockDB_TheLockWritesItsEventSnapshotAndTrail(t *testing.T) {
 // (two), and the state reads the relock with nothing late.
 func TestWorklockDB_ARelockWritesANewSnapshotAndTheNewestIsRead(t *testing.T) {
 	w := newWLWorld(t)
+	w.pinLastWeek()
 	w.tap(w.owner)
 	first := w.lock()
 	w.tap(w.owner)
@@ -457,6 +469,7 @@ func TestWorklockDB_ALockerWaitsForAHolderAndAHolderAfterALockerIsBusy(t *testin
 // held, a tap of the unit's week is written at once; in the locked week it is written and the late counter counts it.
 func TestWorklockDB_ATapIsWrittenWhileTheWeekIsLockedOrBeingLocked(t *testing.T) {
 	w := newWLWorld(t)
+	w.pinLastWeek()
 	locker, err := pgx.Connect(w.ctx, w.ownerDSN)
 	if err != nil {
 		t.Fatal(err)
@@ -493,6 +506,7 @@ func TestWorklockDB_ATapIsWrittenWhileTheWeekIsLockedOrBeingLocked(t *testing.T)
 // written; CONTROL: after the unlock the manual record is written.
 func TestWorklockDB_E1_TheWritersRefuseALockedWeek(t *testing.T) {
 	w := newWLWorld(t)
+	w.pinLastWeek()
 	rec, err := manual.NewRecorder(w.data, w.trail, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

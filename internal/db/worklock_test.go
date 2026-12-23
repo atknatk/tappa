@@ -255,8 +255,13 @@ func TestWeekLock00161_TheBeltRefusesALockedWeek(t *testing.T) {
 	wlLocked(t, manual(""), w, "locked", "an undeclared manual record in the locked week")
 	wlLocked(t, manual("#"+unit), w, "locked", "a declared manual record in the locked week")
 	wlLocked(t, manual("#"+w.kmVenue.String()+":-:2001-01-01"), w, "undeclared", "a declaration that misses the record's unit-week")
-	// M17-31 Kabul 23: the record's week declared for a unit that is not the person's home unit is no declaration of it.
-	wlLocked(t, manual("#"+uuid.New().String()+":-:"+w.monday), w, "undeclared", "a declaration of another unit for the record's week")
+	// "Kemer bağımsız kanıt ... ev birimi değilse reddedilir" (m17-ik.md:7761): the record's week declared for another
+	// venue of the business -- not the person's home unit -- is no declaration of it.
+	var second uuid.UUID
+	if err := tx.QueryRow(ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'M17-31 second venue') RETURNING id`, w.km).Scan(&second); err != nil {
+		t.Fatalf("PREMISE: KM's second venue: %v", err)
+	}
+	wlLocked(t, manual("#"+second.String()+":-:"+w.monday), w, "undeclared", "a declaration of KM's other venue for the record's week")
 	wlLocked(t, manual("#"), w, "undeclared", "an empty declaration")
 	wlLocked(t, opTry(t, ctx, tx, mlReviewSQL, w.km, flagged, w.head, "approved"), w, "locked", "the owner's review in the locked week")
 	wlLocked(t, opTry(t, ctx, tx, voidSQL, w.km, plain, "typed twice", w.owner), w, "locked", "the owner's void in the locked week")
@@ -274,9 +279,9 @@ func TestWeekLock00161_TheBeltRefusesALockedWeek(t *testing.T) {
 	mlPasses(t, opTry(t, ctx, tx, mlReviewSQL, w.km, flagged, w.head, "approved"), "the owner's review after the unlock")
 }
 
-// TestWeekLock00161_AUnitlessPersonPassesBothArms (M17-31 S3): in a locked week of the venue unit, a person with no unit
-// row has no unit-week to hold, so their manual record is written undeclared and declared alike. CONTROL: the home person
-// of the locked unit is refused on both arms.
+// TestWeekLock00161_AUnitlessPersonPassesBothArms (FD-7, m17-ik.md:7570: "Birimsiz kişi ... iki kolda da geçer"): in a
+// locked week of the venue unit, a person with no unit row has no unit-week to hold, so their manual record is written
+// undeclared and declared alike. CONTROL: the home person of the locked unit is refused on both arms.
 func TestWeekLock00161_AUnitlessPersonPassesBothArms(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := wlNewWorld(t, ctx, tx)
