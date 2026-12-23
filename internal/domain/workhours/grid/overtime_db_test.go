@@ -204,6 +204,28 @@ func TestOvertimeDB_TheCreditViewIsTheCallers(t *testing.T) {
 	}
 }
 
+// TestOvertimeDB_ReadsOneBusiness (Kabul 10, the belt): business A's reader asked for business B's person -- four days
+// of B's taps, B's card fields, B's pay period and B's approved sick day -- scores nobody: the people read names
+// A, and every statement after it reads only the people it returned. The reader opens its transaction in the query's
+// own business, so no call can put B's id under A's RLS context; RLS on the tables is the existing tests'.
+// CONTROL: B's own reader scores the person.
+func TestOvertimeDB_ReadsOneBusiness(t *testing.T) {
+	a, svcA, _ := newGridWorld(t)
+	b, svcB, _ := newGridWorld(t)
+	svcA, svcB = a.overtimeService(svcA), b.overtimeService(svcB)
+	p := b.person(b.a)
+	b.staff(p, "monthly")
+	b.workDays(p, 0, 1, 3, 4)
+	b.sickDay(p, 2)
+
+	if got := a.score(svcA, a.query(p)); len(got) != 0 {
+		t.Errorf("A's reader scored B's person: %+v", got)
+	}
+	if got := b.score(svcB, b.query(p)); got[p].Month.Overtime != 160 || b.weekOf(got[p].Month).CreditDays != 1 {
+		t.Errorf("CONTROL: B's reader does not score its own person: %+v", got[p].Month.Totals)
+	}
+}
+
 // TestOvertimeDB_TheSwitchAndTheUnsetAnswers (choice 2; T5, T6, T9): a business whose parity switch is off, or a
 // reader never handed its sources, gets ErrNotAvailable and no figure; a query that leaves an open answer unset --
 // Finished nil, PartnersUnset, an empty CreditView -- gets ErrInvalid, never a silent pick.
