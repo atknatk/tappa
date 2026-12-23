@@ -6063,6 +6063,9 @@ Kaynakta plan etiketi ile gerçek izin iki ayrı sistemdi ve sayaçları birbiri
      2026-12-21): *"Count public holidays against the weekly contract: each paid holiday in the week, while the person is employed,
      reduces the hours owed by one leave day — once, even if the day is also leave."* Tüketicisi M17-38'dir; Faz C'de hiçbir rakam okumaz. Ekran bunu söylemez, çünkü Faz E aynı sürümde gelmeyebilir; metin
      M17-38'de yeniden okunur.
+     > **Kapanış (2026-12-23, M17-38 seçim 12).** Etiketin metni değişmedi; *"Faz E aynı sürümde gelmeyebilir"* gerekçesi kapandı.
+     > Tatil kredisi işletmenin parity anahtarı açıkken fazla mesaiye girer. O hâlde tatil bölümü de genel ayarların cümlesini taşır
+     > (`hrHolidays`, `HRSettingsView.HolidaysCount`). Anahtarı kapalı işletmede tatil hiçbir sayıyı beslemez ve cümle çizilmez.
 6. **Kaydetme materialiser'dır.** İlk kayıt altı tip satırını ve ayar satırını ön ayardan yazar, sonra değişikliği uygular; ikisi aynı
    işlemde (M17-20 seçim 9).
 7. **İz.** `audit_log` eylemleri: `hr.holiday_added`, `hr.holiday_changed`, `hr.holiday_removed`, `hr.holidays_seeded` (yıl ve sayı),
