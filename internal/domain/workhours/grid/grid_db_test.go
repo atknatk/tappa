@@ -236,6 +236,83 @@ func TestGridDB_TheLiveWeekThenTheLockedFigures(t *testing.T) {
 	}
 }
 
+// TestGridDB_TheGridAndTheSnapshotTakeOnePersonSet (M17-31 Kabul, "Satır kümesi": "aynı fonksiyon grid'e ve görüntüye
+// aynı kümeyi veriyor (bir DB testi ikisini aynı fikstürde karşılaştırır)"): in one fixture -- a home person with a pair,
+// a home person with no punch, a visitor with a pair at A, a visitor whose only row at A is voided, and B's person with
+// nothing at A -- A's live grid of last week and the snapshot its lock writes hold the same people, each home or
+// visitor alike. PREMISE: the set is not trivial (three people, both kinds).
+func TestGridDB_TheGridAndTheSnapshotTakeOnePersonSet(t *testing.T) {
+	w, svc, locks := newGridWorld(t)
+	worked, idle := w.person(w.a), w.person(w.a)
+	visitor, voided := w.person(w.b), w.person(w.b)
+	w.person(w.b) // nothing at A: in neither
+	w.tap(worked, w.a, 1, 9, "in")
+	w.tap(worked, w.a, 1, 15, "out")
+	w.tap(visitor, w.a, 2, 10, "in")
+	w.tap(visitor, w.a, 2, 12, "out")
+	d := w.week.Monday().AddDays(3)
+	var gone uuid.UUID
+	if err := pgx.BeginFunc(w.ctx, w.owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(w.ctx, `SELECT set_config('app.tenant_id', $1, true)`, w.tenant.String()); err != nil {
+			return err
+		}
+		return tx.QueryRow(w.ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type)
+		                           VALUES ($1, $2, $3, $4, 'ok', 'qr', 'in') RETURNING id`,
+			w.tenant, voided, w.a, time.Date(d.Year, time.Month(d.Month), d.Day, 9, 0, 0, 0, w.zone)).Scan(&gone)
+	}); err != nil {
+		t.Fatalf("PREMISE: the visitor's row to void: %v", err)
+	}
+	w.exec(`INSERT INTO transaction_voids (tenant_id, transaction_id, reason, voided_by) VALUES ($1, $2, 'M17-31 set', $3)`, w.tenant, gone, w.head)
+	unit := tenant.Unit{LocationID: w.a}
+
+	g, err := svc.Grid(w.ctx, workhours.GridQuery{TenantID: w.tenant, Unit: unit, Week: w.week, View: permission.ViewAll(), CardView: permission.ViewAll()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := map[uuid.UUID]bool{} // employee -> home
+	for _, r := range g.Rows {
+		live[r.EmployeeID] = !r.Visitor
+	}
+	want := map[uuid.UUID]bool{worked: true, idle: true, visitor: false}
+	if len(live) != len(want) {
+		t.Errorf("PREMISE: the live grid holds %v, want %v (two home people and the visitor)", live, want)
+	}
+	for id, home := range want {
+		if h, ok := live[id]; !ok || h != home {
+			t.Errorf("PREMISE: the live grid's %s: present %v, home %v; want home %v", id, ok, h, home)
+		}
+	}
+
+	st, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+	if err != nil {
+		t.Fatalf("PREMISE: head office locks the week through the grid's Freezer: %v", err)
+	}
+	rows, err := w.owner.Query(w.ctx, `SELECT employee_id, home FROM work_week_lock_people WHERE tenant_id = $1 AND lock_id = $2`, w.tenant, st.LockID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := map[uuid.UUID]bool{}
+	for rows.Next() {
+		var id uuid.UUID
+		var home bool
+		if err := rows.Scan(&id, &home); err != nil {
+			t.Fatal(err)
+		}
+		snap[id] = home
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap) != len(live) {
+		t.Errorf("the snapshot holds %v and the live grid %v: two sets", snap, live)
+	}
+	for id, home := range live {
+		if h, ok := snap[id]; !ok || h != home {
+			t.Errorf("%s: the grid's home %v, the snapshot's present %v home %v", id, home, ok, h)
+		}
+	}
+}
+
 // TestGridDB_AUnitOutOfViewIsNoRead: the reader refuses a unit its query's view does not show (belt and braces).
 func TestGridDB_AUnitOutOfViewIsNoRead(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
