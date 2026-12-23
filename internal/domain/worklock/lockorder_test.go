@@ -259,3 +259,27 @@ func TestLateCount_RowsBeyondTheSnapshot(t *testing.T) {
 		t.Errorf("LateCount %d, want 3", got)
 	}
 }
+
+// TestOpen_NothingIsEveryCountZero (M17-31 Kabul: "sıfır sayılar 'Nothing is open.'"): the zero list is Nothing; each of
+// the eight counts alone at 1 is not.
+func TestOpen_NothingIsEveryCountZero(t *testing.T) {
+	if !(worklock.Open{}).Nothing() {
+		t.Error("the zero list is not Nothing")
+	}
+	for name, set := range map[string]func(*worklock.Open){
+		"(1) PendingPunches": func(o *worklock.Open) { o.PendingPunches = 1 },
+		"(2) PendingClaims":  func(o *worklock.Open) { o.PendingClaims = 1 },
+		"(3) PendingLeave":   func(o *worklock.Open) { o.PendingLeave = 1 },
+		"(4) PlannedLabels":  func(o *worklock.Open) { o.PlannedLabels = 1 },
+		"(5) LeaveOnPunched": func(o *worklock.Open) { o.LeaveOnPunched = 1 },
+		"(6) ReviewDays":     func(o *worklock.Open) { o.ReviewDays = 1 },
+		"(7) OddRawDays":     func(o *worklock.Open) { o.OddRawDays = 1 },
+		"(8) NoPunch":        func(o *worklock.Open) { o.NoPunch = 1 },
+	} {
+		var o worklock.Open
+		set(&o)
+		if o.Nothing() {
+			t.Errorf("%s at 1 is Nothing", name)
+		}
+	}
+}

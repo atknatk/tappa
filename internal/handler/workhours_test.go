@@ -569,6 +569,40 @@ func TestWorkHours_TheLockConfirmationDrawsThePreLockListAndLocks(t *testing.T) 
 	}
 }
 
+// TestWorkHours_AnEmptyPreLockListSaysNothingIsOpen (M17-31 Kabul: "sıfır sayılar 'Nothing is open.'"): with every
+// count zero the confirmation says "Nothing is open." and draws none of the eight items (nor the list's lead-in); the
+// press stays. CONTROL: one count at 1 draws the list and not the sentence.
+func TestWorkHours_AnEmptyPreLockListSaysNothingIsOpen(t *testing.T) {
+	items := []string{"Records waiting for a decision", "Time claims waiting for a decision", "Leave waiting for approval",
+		"Planned day labels not confirmed", "Leave days with records", "Days with a review warning",
+		"Days with an odd number of records", "People of this unit with no record this week"}
+	for _, c := range []struct {
+		name    string
+		open    worklock.Open
+		nothing bool
+	}{{"every count zero", worklock.Open{}, true}, {"CONTROL: one pending claim", worklock.Open{PendingClaims: 1}, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			lock := &fakeWeekLock{open: c.open}
+			b := whBrowser(t, "owner", ownerScope(), &fakeWorkHoursGrid{grid: whWeek()}, lock, true)
+			page := whGET(t, b, workHoursLockHref+"?unit="+gridVenue.String()+"&week=2026-06-17", http.StatusOK)
+			if got := strings.Contains(page, "Nothing is open."); got != c.nothing {
+				t.Errorf("\"Nothing is open.\" drawn %v, want %v", got, c.nothing)
+			}
+			if got := strings.Contains(page, "Still open in this week"); got == c.nothing {
+				t.Errorf("the list's lead-in drawn %v, want %v", got, !c.nothing)
+			}
+			for _, it := range items {
+				if got := strings.Contains(page, it); got == c.nothing {
+					t.Errorf("the item %q drawn %v, want %v", it, got, !c.nothing)
+				}
+			}
+			if !strings.Contains(page, `<button type="submit" class="btn btn--primary rounded-xl">Lock this week</button>`) {
+				t.Error("the lock press is not drawn")
+			}
+		})
+	}
+}
+
 // whAmberEntries is the hrLabel block's entries whose value is the dark amber #B45309, read from tailwind.config.js:
 // the visitor tag, the pending dot's fill and the odd badge's frame (Q97).
 func whAmberEntries(t *testing.T) map[string]bool {
