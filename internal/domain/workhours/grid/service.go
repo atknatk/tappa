@@ -194,6 +194,11 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 		return weekRead{}, err
 	}
 	g.Overtime, g.HolidayCredit = cols.state, cols.holidayCredit
+	planned, plannedRead, err := weekPlanned(ctx, q, gq, w, limited, g.Lock.Locked)
+	if err != nil {
+		return weekRead{}, err
+	}
+	g.Planned = plannedRead
 	labels := map[uuid.UUID]map[workweek.Date]shifts.DayLabel{}
 	if s.labels != nil && len(labelPeople) > 0 {
 		got, err := s.labels.DayLabels(ctx, tx, gq.TenantID, gq.View, labelPeople, workweek.Range{From: gq.Week.Monday(), Through: gq.Week.Sunday()})
@@ -270,6 +275,7 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 		if r, ok := cols.weeks[p.EmployeeID]; ok {
 			setOvertime(&row, r, p.Home)
 		}
+		setPlanned(&row, planned[p.EmployeeID])
 		if !row.NotInSnapshot {
 			for i := range 7 {
 				g.DayTotals[i] += row.Cells[i].Minutes
@@ -277,6 +283,8 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 			g.Total += row.Total
 			addTotal(&g.FixedTotal, row.Fixed)
 			addTotal(&g.OvertimeTotal, row.Overtime)
+			addTotal(&g.PlannedTotal, row.Planned)
+			addTotal(&g.DifferenceTotal, row.Difference)
 		}
 		g.Rows = append(g.Rows, row)
 	}

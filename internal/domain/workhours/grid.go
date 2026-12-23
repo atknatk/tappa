@@ -49,6 +49,8 @@ type GridQuery struct {
 	// Overtime asks for the Fixed and Overtime columns (M17-39). nil: the caller draws neither and the grid reads
 	// nothing more -- the day modal, the freezer and the file read the grid without them.
 	Overtime *OvertimeAsk
+	// Planned asks for Planned Hours and Difference (M17-39 choice 3). false: the grid reads no plan.
+	Planned bool
 }
 
 // OvertimeAsk is a grid caller's request for the Fixed and Overtime columns: the open answers only the caller holds.
@@ -123,6 +125,10 @@ type Row struct {
 	// WeekNotOver and MidWeek are T13 (a)'s hints on the Overtime cell: the engine's state of the person's week (not
 	// over; employed for part of it).
 	WeekNotOver, MidWeek bool
+	// Planned and Difference are the row's plan columns (M17-39 choice 3): the person's planned minutes in this unit
+	// (the Shifts grid's Planned Hours, from shifts.PlannedMinutes) and Total less them, signed. nil is drawn "—": no
+	// plan (none, or 0), a limited visitor (Bekleyen: T14), or a grid that read no plan (Grid.Planned).
+	Planned, Difference *int64
 }
 
 // OvertimeState is whether a grid read its Fixed and Overtime columns (M17-39).
@@ -167,7 +173,11 @@ type Grid struct {
 	// FixedTotal and OvertimeTotal are the footer of the two columns (M17-39 choice 4): the sums of the drawn
 	// values, sign kept; nil when no row has one ("—").
 	FixedTotal, OvertimeTotal *int64
-	Lock                      Lock
+	// Planned is whether the plan columns were read (asked, head office's view, a live week). PlannedTotal and
+	// DifferenceTotal are their footer, as FixedTotal's.
+	Planned                       bool
+	PlannedTotal, DifferenceTotal *int64
+	Lock                          Lock
 	// Unbucketed is the week's punches no business day took (the page's one status line).
 	Unbucketed int
 	// TooMany: the read passed the row cap -- no figure is drawn, the page says why (choice 14's bound).

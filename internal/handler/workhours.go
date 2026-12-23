@@ -290,7 +290,7 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 	v.Week = weekNavAt(workHoursHref, unit.ID(), week, workweek.WeekOf(today))
 	g, err := a.workHours.grid.Grid(r.Context(), workhours.GridQuery{
 		TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
-		Week: week, View: scope, CardView: cardView, Overtime: a.workHoursOvertimeAsk(),
+		Week: week, View: scope, CardView: cardView, Overtime: a.workHoursOvertimeAsk(), Planned: true,
 	})
 	if err != nil && a.workHours.invalid != nil && errors.Is(err, a.workHours.invalid) {
 		a.log.Error("panel: the work hours reader refused a unit the page allowed", "err", err)
@@ -305,7 +305,7 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 	}
 	var open dayOpener
 	if a.workHours.day != nil {
-		open = workDayOpener(unit.ID(), week, workHoursColumnsOf(g).Show)
+		open = workDayOpener(unit.ID(), week, workHoursShapeOf(g))
 	}
 	workHoursFill(&v, g, week, open)
 	canLock := a.workHours.lock != nil && permission.Decide(actor, permission.ActWeekLock, target).Allow
@@ -342,22 +342,36 @@ const (
 	workHoursOvertimeUnread   = "This month holds too many records to count Fixed Hours and Overtime, so neither column is drawn. The hours below are complete."
 )
 
-// workHoursColumnsOf is the Fixed Hours and Overtime pair of the read: drawn only when the grid read them.
+// workHoursColumnsOf is the column groups of the read, each drawn only when the grid read it: the Fixed Hours and
+// Overtime pair, and the Planned Hours and Difference pair (Grid.Planned: head office's view, a live week).
 func workHoursColumnsOf(g workhours.Grid) pages.WorkHoursColumns {
+	var c pages.WorkHoursColumns
 	switch g.Overtime {
 	case workhours.OvertimeRead:
-		c := pages.WorkHoursColumns{Show: true, FixedTip: workHoursFixedTip, OvertimeTip: workHoursOvertimeTip}
+		c = pages.WorkHoursColumns{Show: true, FixedTip: workHoursFixedTip, OvertimeTip: workHoursOvertimeTip}
 		if g.HolidayCredit {
 			c.FixedTip = workHoursFixedTipHolidays
 		}
-		return c
 	case workhours.OvertimeTooMany:
-		return pages.WorkHoursColumns{Unread: workHoursOvertimeUnread}
+		c = pages.WorkHoursColumns{Unread: workHoursOvertimeUnread}
 	}
-	return pages.WorkHoursColumns{}
+	c.Plan = g.Planned
+	return c
 }
 
-// workHoursFixed prints a Fixed Hours value: the obligation is never negative, so it carries no sign; nil is "—".
+// workHoursShape is the column groups a page drew (M17-39): Fixed Hours with Overtime, and Planned Hours with
+// Difference. The day modal carries it (?columns=1, ?planned=1, as zebra is) so a refreshed row and footer keep the
+// page's cells whatever the read after a write found; a group the page did not draw is not asked for.
+type workHoursShape struct{ overtime, plan bool }
+
+// workHoursShapeOf is the shape the page draws for g.
+func workHoursShapeOf(g workhours.Grid) workHoursShape {
+	c := workHoursColumnsOf(g)
+	return workHoursShape{overtime: c.Show, plan: c.Plan}
+}
+
+// workHoursFixed prints a Fixed Hours or a Planned Hours value: neither is ever negative, so it carries no sign; nil is
+// "—".
 func workHoursFixed(v *int64) string {
 	if v == nil {
 		return "—"
@@ -365,7 +379,7 @@ func workHoursFixed(v *int64) string {
 	return shiftplan.FormatScreen(*v)
 }
 
-// workHoursSigned prints an Overtime value (choice 4): "+" above zero, the minus as text below it (and tomato), "0h 0m"
+// workHoursSigned prints an Overtime or a Difference value (choice 4): "+" above zero, the minus as text below it (and tomato), "0h 0m"
 // unsigned, nil "—".
 func workHoursSigned(v *int64) pages.WorkHoursSigned {
 	switch {
@@ -417,18 +431,19 @@ func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week,
 	}
 	v.DayModal = open != nil && len(g.Rows) > 0
 	v.Columns = workHoursColumnsOf(g)
+	shape := workHoursShape{overtime: v.Columns.Show, plan: v.Columns.Plan}
 	for n, p := range g.Rows {
-		v.Rows = append(v.Rows, workHoursRowOf(p, n%2 == 1, week, open, v.Columns.Show))
+		v.Rows = append(v.Rows, workHoursRowOf(p, n%2 == 1, week, open, shape))
 	}
 	// The footer is the reader's (Grid.DayTotals, Grid.Total: the rows' sums with every NotInSnapshot row left out,
 	// summed in Go on the server -- choice 16); the page adds no second sum of its own.
-	v.Footer = workHoursFooterOf(g, v.Columns.Show)
+	v.Footer = workHoursFooterOf(g, shape)
 }
 
 // workHoursFooterOf is the grid's footer from the read -- the page's, and the day modal's refreshed footer after a
 // write (one path, as workHoursRowOf is for the row).
-// columns is the shape the footer is drawn in (the page's); its values are the read's when it read them, else "—".
-func workHoursFooterOf(g workhours.Grid, columns bool) pages.WorkHoursFooter {
+// shape is what the footer is drawn in (the page's); its values are the read's when it read them, else "—".
+func workHoursFooterOf(g workhours.Grid, shape workHoursShape) pages.WorkHoursFooter {
 	var f pages.WorkHoursFooter
 	for i, m := range g.DayTotals {
 		f.Days[i] = shiftplan.FormatScreen(m)
@@ -436,10 +451,16 @@ func workHoursFooterOf(g workhours.Grid, columns bool) pages.WorkHoursFooter {
 	f.Total = shiftplan.FormatScreen(g.Total)
 	f.Incomplete = g.Unbucketed > 0
 	f.Summary = plural(len(g.Rows), "person", "people")
-	if columns {
+	if shape.overtime {
 		f.Columns, f.Fixed, f.Overtime = true, workHoursFixed(nil), workHoursSigned(nil)
 		if g.Overtime == workhours.OvertimeRead {
 			f.Fixed, f.Overtime = workHoursFixed(g.FixedTotal), workHoursSigned(g.OvertimeTotal)
+		}
+	}
+	if shape.plan {
+		f.PlanColumns, f.Planned, f.Difference = true, workHoursFixed(nil), workHoursSigned(nil)
+		if g.Planned {
+			f.Planned, f.Difference = workHoursFixed(g.PlannedTotal), workHoursSigned(g.DifferenceTotal)
 		}
 	}
 	return f
@@ -449,13 +470,17 @@ func workHoursFooterOf(g workhours.Grid, columns bool) pages.WorkHoursFooter {
 type dayOpener func(employee uuid.UUID, day workweek.Date, mode string, zebra bool) string
 
 // workHoursRowOf is one person's row -- the grid's, and the day modal's refreshed row after a write (M17-35 choice 13:
-// one path, so the refreshed row is the row the page would draw). columns draws the Fixed Hours and Overtime cells.
-func workHoursRowOf(p workhours.Row, zebra bool, week workweek.Week, open dayOpener, columns bool) pages.WorkHoursRow {
+// one path, so the refreshed row is the row the page would draw). shape draws the Fixed Hours and Overtime cells and
+// the Planned Hours and Difference cells; a value the read did not give is "—".
+func workHoursRowOf(p workhours.Row, zebra bool, week workweek.Week, open dayOpener, shape workHoursShape) pages.WorkHoursRow {
 	days := week.Days()
 	row := pages.WorkHoursRow{ID: p.EmployeeID.String(), Initials: initials(p.Name), Name: p.Name, Zebra: zebra,
 		NotInSnapshot: p.NotInSnapshot, Total: shiftplan.FormatScreen(p.Total)}
-	if columns {
+	if shape.overtime {
 		row.Columns, row.Fixed, row.Overtime, row.OvertimeHint = true, workHoursFixed(p.Fixed), workHoursSigned(p.Overtime), workHoursHint(p)
+	}
+	if shape.plan {
+		row.PlanColumns, row.Planned, row.Difference = true, workHoursFixed(p.Planned), workHoursSigned(p.Difference)
 	}
 	if p.Unbucketed > 0 {
 		row.Incomplete = plural(p.Unbucketed, "record", "records") + " couldn't be placed in a work day"

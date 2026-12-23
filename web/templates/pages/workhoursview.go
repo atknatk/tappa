@@ -48,6 +48,8 @@ type WorkHoursColumns struct {
 	FixedTip, OvertimeTip string
 	// Unread is the status line of a month whose read passed its cap: neither column is drawn ("" none).
 	Unread string
+	// Plan draws Planned Hours and Difference (M17-39 choice 3): head office's view, a live week.
+	Plan bool
 }
 
 // WorkHoursSigned is a signed duration as printed ("+5h 0m", "-13h 0m", "0h 0m", "—"): the sign is always text, and
@@ -101,6 +103,11 @@ type WorkHoursRow struct {
 	Fixed        string
 	Overtime     WorkHoursSigned
 	OvertimeHint string
+	// PlanColumns draws the row's Planned Hours and Difference cells (WorkHoursColumns.Plan, carried as Columns is).
+	// Planned is the unit's planned week ("—" no plan); Difference is Total less it, signed ("—" no plan).
+	PlanColumns bool
+	Planned     string
+	Difference  WorkHoursSigned
 }
 
 // WorkHoursCell is one business day of one row. Exactly one of Worked, Leave and None is drawn, in that order (card
@@ -140,6 +147,10 @@ type WorkHoursFooter struct {
 	Columns  bool
 	Fixed    string
 	Overtime WorkHoursSigned
+	// PlanColumns draws the Planned Hours and Difference sums, as Columns does.
+	PlanColumns bool
+	Planned     string
+	Difference  WorkHoursSigned
 }
 
 // WorkDayPageView is the day modal drawn as a page (a request without the script, M17-35).

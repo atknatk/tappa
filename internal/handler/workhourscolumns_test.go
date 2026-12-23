@@ -349,3 +349,92 @@ func TestWorkDay_ARefreshPastTheCapKeepsThePageShape(t *testing.T) {
 		t.Error("the footer read of a page without the columns asked for them")
 	}
 }
+
+// TestWorkDay_ARefusalIsNotReadAgain (the lens's LOW on 0e943483): the columns' fallback re-reads a failure, never a
+// refusal -- a person outside the row set with ?columns=1 is one read and the page's one 404.
+func TestWorkDay_ARefusalIsNotReadAgain(t *testing.T) {
+	w := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+	w.day.err = errWDUnknown
+	q := wdQuery(gridVenue, whPersonA, "unit")
+	q.Set("columns", "1")
+	if res := w.hx(http.MethodGet, workDayHref+"?"+q.Encode(), nil, nil); res.Code != http.StatusNotFound {
+		t.Fatalf("an unknown person with the columns asked: %d; want 404", res.Code)
+	}
+	if asked := w.day.asked; len(asked) != 1 || asked[0].Overtime == nil {
+		t.Errorf("the day reads: %d; want one, with the columns", len(asked))
+	}
+}
+
+// whPlanWeek is whColumnsWeek with the plan read (M17-39 choice 3): Maria planned 600 minutes in the unit, so +180 against
+// her 780; Joe, the limited visitor, has neither ("—").
+func whPlanWeek() workhours.Grid {
+	g := whColumnsWeek(false)
+	g.Planned = true
+	for i := range g.Rows {
+		if g.Rows[i].EmployeeID == whPersonA {
+			g.Rows[i].Planned, g.Rows[i].Difference = whMinutes(600), whMinutes(180)
+		}
+	}
+	g.PlannedTotal, g.DifferenceTotal = whMinutes(600), whMinutes(180)
+	return g
+}
+
+// TestWorkHours_PlannedAndDifferenceAreDrawnFromTheRead (M17-39 choices 3, 4): with the plan read, Planned Hours and
+// Difference follow Overtime -- Planned unsigned, Difference signed -- and the footer carries their sums. Every row has
+// the header's 13 cells, and a cell's modal address carries the page's shape (planned=1). The page asks for the plan.
+func TestWorkHours_PlannedAndDifferenceAreDrawnFromTheRead(t *testing.T) {
+	g := &fakeWorkHoursGrid{grid: whPlanWeek()}
+	body := whGET(t, whBrowser(t, "owner", ownerScope(), g, nil, true), whURL(gridVenue), http.StatusOK)
+	if g.asked() != 1 || !g.queries[0].Planned {
+		t.Fatal("the page did not ask for the plan")
+	}
+	for _, want := range []string{`<th scope="col">Planned Hours</th>`, `<th scope="col">Difference</th>`, "planned=1"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	row := regexp.MustCompile(`(?s)<tr[^>]*id="work-hours-row-` + whPersonA.String() + `".*?</tr>`).FindString(body)
+	if !strings.Contains(row, `<span class="wh-total">10h 0m</span>`) || !strings.Contains(row, `<span class="wh-total">+3h 0m</span>`) {
+		t.Errorf("Maria's row lacks Planned 10h 0m and Difference +3h 0m:\n%s", row)
+	}
+	foot := regexp.MustCompile(`(?s)<tfoot.*?</tfoot>`).FindString(body)
+	if !strings.Contains(foot, `<span class="wh-total">10h 0m</span>`) || !strings.Contains(foot, `<span class="wh-total">+3h 0m</span>`) {
+		t.Errorf("the footer lacks the plan's sums:\n%s", foot)
+	}
+	head, rows := whColumnCounts(t, body)
+	if head != 13 {
+		t.Errorf("the header has %d columns; want 13", head)
+	}
+	for i, n := range rows {
+		if n != head {
+			t.Errorf("row %d has %d cells; the header has %d", i, n, head)
+		}
+	}
+}
+
+// TestWorkDay_TheRefreshedRowKeepsThePlan: a write's refreshed row and footer carry Planned Hours and Difference when the
+// page drew them (planned=1), from the read after the write; the write's own read asks for no plan.
+func TestWorkDay_TheRefreshedRowKeepsThePlan(t *testing.T) {
+	d := wdDay()
+	d.Overtime, d.Planned = workhours.OvertimeRead, true
+	d.Row.Planned, d.Row.Difference = whMinutes(600), whMinutes(480-600)
+	w := newWDWorld(t, "owner", ownerScope(), false, d)
+	w.grid.grid = whPlanWeek()
+	form := whVoidForm(true)
+	form.Set("planned", "1")
+	res := w.hx(http.MethodPost, workDayVoidHref, form, nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("a void: %d", res.Code)
+	}
+	body := res.Body.String()
+	if row, foot := whAnswerCells(body); row != 13 || foot != 13 {
+		t.Errorf("the refreshed row has %d cells and the footer %d; want 13 and 13", row, foot)
+	}
+	row := regexp.MustCompile(`(?s)<tr[^>]*id="work-hours-row-` + whPersonA.String() + `".*?</tr>`).FindString(body)
+	if !strings.Contains(row, `<span class="wh-total">10h 0m</span>`) || !strings.Contains(row, `<span class="wh-total text-tomato">-2h 0m</span>`) {
+		t.Errorf("the refreshed row lacks its plan:\n%s", row)
+	}
+	if asked := w.day.asked; len(asked) != 2 || asked[0].Planned || !asked[1].Planned {
+		t.Errorf("the day reads: %d; want the write's bare read and a read with the plan", len(asked))
+	}
+}

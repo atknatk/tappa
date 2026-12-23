@@ -181,7 +181,7 @@ func workDayAddHref(ask workDayAsk, writable bool, venues []shifts.GridUnit) str
 
 // workDayManualURL is the dialog's address for the modal's query.
 func workDayManualURL(ask workDayAsk) string {
-	return strings.Replace(workDayURL(ask.unit.ID(), ask.q.EmployeeID, ask.q.Day, workDayModeWord(ask.q.Mode), ask.zebra, ask.columns),
+	return strings.Replace(workDayURL(ask.unit.ID(), ask.q.EmployeeID, ask.q.Day, workDayModeWord(ask.q.Mode), ask.zebra, ask.shape),
 		workDayHref+"?", workDayManualHref+"?", 1)
 }
 
@@ -248,10 +248,11 @@ func readWorkDayManual(r *http.Request) (workDayManualForm, bool) {
 func (a *AdminAuth) workDayManualView(ctx context.Context, id httpx.AdminIdentity, ask workDayAsk, d workhours.Day, venues []shifts.GridUnit, f *workDayManualForm) components.WorkDayManualView {
 	q := ask.q
 	v := components.WorkDayManualView{
-		Back:   workDayURL(ask.unit.ID(), q.EmployeeID, q.Day, workDayModeWord(q.Mode), ask.zebra, ask.columns),
+		Back:   workDayURL(ask.unit.ID(), q.EmployeeID, q.Day, workDayModeWord(q.Mode), ask.zebra, ask.shape),
 		Action: workDayManualHref,
 		Fields: components.WorkDayFields{Employee: q.EmployeeID.String(), Day: q.Day.String(), Unit: ask.unit.ID().String(),
-			Mode: workDayModeWord(q.Mode), Zebra: flagValue(ask.zebra), Columns: flagValue(ask.columns)},
+			Mode: workDayModeWord(q.Mode), Zebra: flagValue(ask.zebra), Columns: flagValue(ask.shape.overtime),
+			Planned: flagValue(ask.shape.plan)},
 		Name: d.Row.Name, Sub: dayHead(q.Day) + " · work day",
 		Dir: string(manual.In), Time: "09:00",
 	}

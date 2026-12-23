@@ -104,10 +104,10 @@ type workDayAsk struct {
 	zebra bool
 	// units are the scope's units (the gate's read): the manual dialog's venues come from them (M17-30 choice 3).
 	units []shifts.GridUnit
-	// columns is the page's shape (?columns=1, carried as zebra is): the page drew Fixed Hours and Overtime. A
-	// refreshed row and footer are drawn in that shape whatever the read after the write found -- "—" when it did not
-	// read them -- so the table stays rectangular; without it the columns are not asked for at all.
-	columns bool
+	// shape is the page's (workHoursShape, carried as zebra is): a refreshed row and footer are drawn in it whatever
+	// the read after the write found -- "—" when it did not read a group -- so the table stays rectangular; a group
+	// the page did not draw is not asked for at all.
+	shape workHoursShape
 }
 
 // flagValue is a form flag's value: "1" or "".
@@ -118,10 +118,10 @@ func flagValue(on bool) string {
 	return ""
 }
 
-// bare is the ask without the Fixed Hours and Overtime read: a write's own read before it writes. A write never
-// depends on a display read -- a failed or refused overtime read must not refuse it.
+// bare is the ask without the columns' reads (Fixed Hours and Overtime, Planned Hours and Difference): a write's own
+// read before it writes. A write never depends on a display read -- a failed or refused one must not refuse it.
 func (ask workDayAsk) bare() workDayAsk {
-	ask.q.Overtime = nil
+	ask.q.Overtime, ask.q.Planned = nil, false
 	return ask
 }
 
@@ -174,23 +174,23 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 		a.renderProblem(w, r, http.StatusNotFound, problemWorkHoursUnit)
 		return workDayAsk{}, false
 	}
-	// The page's own ask (workHoursOvertimeAsk), only when the page drew the columns: the refreshed row and footer keep
-	// them. It reads no business day -- the reader reads the zone and the cutoffs itself -- so the gate refuses nothing
-	// on it.
-	// Only head office's view draws the columns (a branch's are Bekleyen: T6, T9), so only it may ask: a branch's
-	// ?columns=1 would add two unheaded cells to its row.
-	columns := values.Get("columns") == "1" && scope.All()
+	// The page's own asks, only for the groups the page drew: the refreshed row and footer keep them. The overtime ask
+	// (workHoursOvertimeAsk) reads no business day -- the reader reads the zone and the cutoffs itself -- so the gate
+	// refuses nothing on it. Only head office's view draws either group (a branch's Fixed and Overtime are Bekleyen:
+	// T6, T9; T16 (a) gives a branch no Planned and no Difference), so only it may ask: a branch's flag would add
+	// unheaded cells to its row.
+	shape := workHoursShape{overtime: values.Get("columns") == "1" && scope.All(), plan: values.Get("planned") == "1" && scope.All()}
 	var overtimeAsk *workhours.OvertimeAsk
-	if columns {
+	if shape.overtime {
 		overtimeAsk = a.workHoursOvertimeAsk()
 	}
 	return workDayAsk{
 		q: workhours.DayQuery{
 			GridQuery: workhours.GridQuery{TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
-				Week: workweek.WeekOf(day), View: scope, CardView: cardView, Overtime: overtimeAsk},
+				Week: workweek.WeekOf(day), View: scope, CardView: cardView, Overtime: overtimeAsk, Planned: shape.plan},
 			EmployeeID: employee, Day: day, Mode: mode,
 		},
-		unit: unit, actor: actor, zebra: values.Get("zebra") == "1", units: units, columns: columns,
+		unit: unit, actor: actor, zebra: values.Get("zebra") == "1", units: units, shape: shape,
 	}, true
 }
 
@@ -246,13 +246,13 @@ func workDayPersonURL(employee uuid.UUID, day workweek.Date) string {
 	return workDayHref + "?" + q.Encode()
 }
 
-// workDayDay is the day read. A read that asked for the columns and failed is read once more without them (ask.bare):
+// workDayDay is the day read. A read that asked for a column group and failed is read once more without them (ask.bare):
 // the columns' read never takes the day's own figures with it -- the modal opens, a refreshed row keeps its fresh
 // Total, and the two cells say "—". A refusal (a person outside the row set, a unit the reader refuses) is not read
 // again: the bare read would answer it the same.
 func (a *AdminAuth) workDayDay(ctx context.Context, ask workDayAsk) (workhours.Day, error) {
 	d, err := a.workHours.day.Day(ctx, ask.q)
-	if err == nil || ask.q.Overtime == nil || a.workDayRefusal(err) {
+	if err == nil || (ask.q.Overtime == nil && !ask.q.Planned) || a.workDayRefusal(err) {
 		return d, err
 	}
 	a.log.Warn("panel: the work day's columns did not read; reading the day without them", "err", err)
@@ -323,10 +323,10 @@ func (a *AdminAuth) workDayAnswer(w http.ResponseWriter, r *http.Request, status
 	var row *pages.WorkHoursRow
 	var foot *pages.WorkHoursFooter
 	if withRow && d.Row.EmployeeID != uuid.Nil {
-		// The page's shape (ask.columns), not the read's: after a write that took the month past the countable cap the
-		// read is TooMany, and a failed read after the write leaves the bare read from before it -- either way the
-		// two cells say "—" and the header's status line stays as the page drew it until the next open.
-		got := workHoursRowOf(d.Row, ask.zebra, ask.q.Week, workDayOpener(ask.unit.ID(), ask.q.Week, ask.columns), ask.columns)
+		// The page's shape (ask.shape), not the read's: after a write that took the month past the countable cap the
+		// overtime read is TooMany, and a failed read after the write leaves the bare read from before it -- either way
+		// a group's cells say "—" and the header's status line stays as the page drew it until the next open.
+		got := workHoursRowOf(d.Row, ask.zebra, ask.q.Week, workDayOpener(ask.unit.ID(), ask.q.Week, ask.shape), ask.shape)
 		row = &got
 		foot = a.workDayFoot(r.Context(), ask)
 	}
@@ -349,12 +349,12 @@ func (a *AdminAuth) workDayFoot(ctx context.Context, ask workDayAsk) *pages.Work
 	if g.TooMany {
 		return nil
 	}
-	f := workHoursFooterOf(g, ask.columns)
+	f := workHoursFooterOf(g, ask.shape)
 	return &f
 }
 
 // workDayURL is the modal's address.
-func workDayURL(unit uuid.UUID, employee uuid.UUID, day workweek.Date, mode string, zebra, columns bool) string {
+func workDayURL(unit uuid.UUID, employee uuid.UUID, day workweek.Date, mode string, zebra bool, shape workHoursShape) string {
 	q := url.Values{}
 	q.Set("employee", employee.String())
 	q.Set("day", day.String())
@@ -363,16 +363,19 @@ func workDayURL(unit uuid.UUID, employee uuid.UUID, day workweek.Date, mode stri
 	if zebra {
 		q.Set("zebra", "1")
 	}
-	if columns {
+	if shape.overtime {
 		q.Set("columns", "1")
+	}
+	if shape.plan {
+		q.Set("planned", "1")
 	}
 	return workDayHref + "?" + q.Encode()
 }
 
-// workDayOpener is the grid's cell hrefs for a unit's week; columns is the page's shape (workDayAsk.columns).
-func workDayOpener(unit uuid.UUID, week workweek.Week, columns bool) func(employee uuid.UUID, day workweek.Date, mode string, zebra bool) string {
+// workDayOpener is the grid's cell hrefs for a unit's week; shape is the page's (workDayAsk.shape).
+func workDayOpener(unit uuid.UUID, week workweek.Week, shape workHoursShape) func(employee uuid.UUID, day workweek.Date, mode string, zebra bool) string {
 	return func(employee uuid.UUID, day workweek.Date, mode string, zebra bool) string {
-		return workDayURL(unit, employee, day, mode, zebra, columns)
+		return workDayURL(unit, employee, day, mode, zebra, shape)
 	}
 }
 
@@ -393,7 +396,7 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	q := ask.q
 	mode := workDayModeWord(q.Mode)
 	v := components.WorkDayView{
-		Href: workDayURL(ask.unit.ID(), q.EmployeeID, q.Day, mode, ask.zebra, ask.columns),
+		Href: workDayURL(ask.unit.ID(), q.EmployeeID, q.Day, mode, ask.zebra, ask.shape),
 		Name: d.Row.Name, Position: d.Position,
 		Fields: components.WorkDayFields{Employee: q.EmployeeID.String(), Day: q.Day.String(), Unit: ask.unit.ID().String(),
 			Mode: mode},
@@ -402,9 +405,7 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	if ask.zebra {
 		v.Fields.Zebra = "1"
 	}
-	if ask.columns {
-		v.Fields.Columns = "1"
-	}
+	v.Fields.Columns, v.Fields.Planned = flagValue(ask.shape.overtime), flagValue(ask.shape.plan)
 	person := q.Mode == workhours.DayPerson
 	// everyVenue: the person mode lists every venue's punches only in a view of the whole business; a branch's lists
 	// its own venues' and names the others in sentences, so its head and its review panel say so (no claim of a
