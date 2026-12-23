@@ -319,9 +319,9 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 // reads none for it (Bekleyen: T6, T9); T16 (a) is then the branch's fixed set, Total, Fixed Hours and Overtime, with
 // no menu.
 func workHoursOvertimeAsk(today workweek.Date) *workhours.OvertimeAsk {
-	// Bekleyen: T5 -- this call site's answer until T5 is decided: a week is over once the business's today is past its
-	// Sunday. It moves only the "week not over" hint; Fixed is the week's obligation either way.
-	return &workhours.OvertimeAsk{Finished: func(w workweek.Week) bool { return w.Sunday().Before(today) }}
+	// T5 is the shared helper's (overtimeWeekOver). It moves only the "week not over" hint; Fixed is the week's
+	// obligation either way.
+	return &workhours.OvertimeAsk{Finished: overtimeWeekOver(today)}
 }
 
 // The Fixed Hours and Overtime headers' hints (M17-39 choice 7). Fixed Hours names the rule its figure follows: the

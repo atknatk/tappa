@@ -212,3 +212,15 @@ func TestWorkDay_TheRefreshedRowKeepsTheColumns(t *testing.T) {
 		}
 	}
 }
+
+// TestOvertimeWeekOver_EndsWithSundaysCalendarDay (Bekleyen: T5, the provisional (a)): on the week's Sunday the week is
+// not over; on the Monday after, it is.
+func TestOvertimeWeekOver_EndsWithSundaysCalendarDay(t *testing.T) {
+	w := workweek.WeekOf(gridToday)
+	if overtimeWeekOver(w.Sunday())(w) {
+		t.Error("the week is over on its own Sunday")
+	}
+	if !overtimeWeekOver(w.Sunday().AddDays(1))(w) {
+		t.Error("the week is not over on the Monday after")
+	}
+}
