@@ -5252,6 +5252,19 @@ type Querier interface {
 	// as text (numeric is never a float here, CLAUDE.md §6), the employment type (NULL is "not set") and the employment
 	// window. A person of another business is no row.
 	ListOvertimePeople(ctx context.Context, arg ListOvertimePeopleParams) ([]ListOvertimePeopleRow, error)
+	// overtimepage.sql -- the Overtime page's row set (M17-40 choices 3 and 4). The figures are the overtime reader's
+	// (overtime.sql, M17-38); this file names who is a row, never a minute.
+	// The month's candidates in the reader's view, with the fields the row set reads in Go (internal/domain/tenant,
+	// overtimerows.go): the name and code the person cell draws, the status (archived or not) and the employment window.
+	//
+	// THE VIEW IS IN THE STATEMENT (M17-04): head office (scope_all) reads every person of the business, a person with no
+	// unit row included; a branch reads a person only when one of their unit rows in force by @as_of (the month's last
+	// calendar day) is at a venue of the view. That is a SUPERSET of the rows: which row is in force on @as_of is the one
+	// resolver's (workweek.Resolve through tenant.ResolveUnits), and Go keeps a person only when THAT unit's venue is in
+	// the view. A person with no unit row is never a branch's candidate.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): each block carries its own tenant_id = @tenant_id beside RLS.
+	ListOvertimeRowPeople(ctx context.Context, arg ListOvertimeRowPeopleParams) ([]ListOvertimeRowPeopleRow, error)
 	// The person's own recent claims for the staff app's "Missing times" screen (M16-43, Q50 (5) (b)):
 	// what was asked, about which record, and whether a manager has decided. The decision's note and
 	// its decider are NOT selected -- the person sees the answer to their own request, nothing about
