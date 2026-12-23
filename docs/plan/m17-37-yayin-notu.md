@@ -120,7 +120,7 @@ açılan işletmede geçerli.
 
 **Değişmeyenler** (rehber metni gerekmez):
 - gün modalı ve Excel dışa aktarımı (yalnız panel);
-- manuel kaydın akışa girişi (yeni değil: §6.1, onaylanınca);
+- manuel kayıt akışa girmez (yeni değil: §6.1);
 - `/v1` yazma uçları;
 - hata kodu listesi.
 
