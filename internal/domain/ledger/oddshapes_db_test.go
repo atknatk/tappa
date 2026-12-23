@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 )
 
@@ -148,7 +149,7 @@ func (w *hWorld) jumpTap(uid string, at time.Time, ctr, gap int, sun bool) {
 //	R  ctr 10 on Thu 12 08:00, ctr 20 gap 5 at 09:00 -> #14 -> #20, the earlier time NOT the
 //	   08:00 read's (its counter is 10, not 14)
 //
-// and this week, a KF employee's tap on KM's plaque S revealing a gap of 90 (the projection,
+// and on last week's Wednesday noon (that day asked), a KF employee's tap on KM's plaque S revealing a gap of 90 (the projection,
 // K-1i) beside KM's own gap of 2 there -> the row's largest gap is the peer's, so its counters
 // are "elsewhere". MUTANTS (measured 2026-10-20): `q.sun_valid` dropped -> P's earlier time is the
 // replay's; the JumpFrom check dropped -> R carries the 08:00 time; the gap check dropped -> S
@@ -205,13 +206,21 @@ func TestAnomalies_ThePlaqueJumpNamesItsCounters(t *testing.T) {
 		}
 	}
 
+	// S's two reads are on last week's Wednesday noon (Malta, KM's zone) and that day is asked: "a minute ago" read
+	// through the default week lost them to the week before on Mondays just after 00:00.
+	malta, err := time.LoadLocation("Europe/Malta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wed := workweek.WeekOf(workweek.DateIn(time.Now(), malta)).Monday().AddDays(-5)
+	noon := hLocal(t, wed.String(), "12:00:00")
 	s := w.tag(w.km, w.venue[w.km])
-	w.jumpTap(s, time.Now().Add(-2*time.Minute), 700, 2, true)
+	w.jumpTap(s, noon, 700, 2, true)
 	w.exec(`INSERT INTO transactions (tenant_id, employee_id, occurred_at, verdict, channel, type, sun_valid, ctr, queued, policy_context,
 	                                  site_tenant_id, site_location_id, site_tag_uid)
-	        VALUES ($1, $2, now() - interval '1 minute', 'ok', 'nfc', 'in', true, 791, false, '{"tap:ctrGap": 90}', $3, $4, $5)`,
-		w.kf, w.staff[w.kf][0], w.km, w.venue[w.km], s)
-	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll()})
+	        VALUES ($1, $2, $6, 'ok', 'nfc', 'in', true, 791, false, '{"tap:ctrGap": 90}', $3, $4, $5)`,
+		w.kf, w.staff[w.kf][0], w.km, w.venue[w.km], s, noon.Add(time.Minute))
+	a, err = w.r.Anomalies(w.ctx, w.km, ReportFilter{View: permission.ViewAll(), Day: wed})
 	if err != nil {
 		t.Fatal(err)
 	}

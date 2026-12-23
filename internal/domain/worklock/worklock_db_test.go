@@ -550,10 +550,23 @@ func TestWorklockDB_E1_TheWritersRefuseALockedWeek(t *testing.T) {
 	}
 }
 
+// wlMoveClearOfMonday is how far from Malta's Monday 00:00 TestWorklockDB_E1_AMoveIntoALockedWeekIsRefused starts
+// (fixtures.StayClearOf).
+const wlMoveClearOfMonday = 2 * time.Minute
+
 // TestWorklockDB_E1_AMoveIntoALockedWeekIsRefused: a move's unit row counts from next Monday; with that week locked in
 // the person's old unit the move is ErrWeekLocked and changes nothing -- neither the profile nor the unit history.
 // CONTROL: unlocked, the same move is written.
 func TestWorklockDB_E1_AMoveIntoALockedWeekIsRefused(t *testing.T) {
+	// The test's next week (the one it locks) and the move's own next Monday must be one week: a run across Malta's
+	// Monday 00:00 would lock one week and move into the next. The test is a world, a lock, two moves and an unlock.
+	malta, err := time.LoadLocation("Europe/Malta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waited := fixtures.StayClearOf(fixtures.Monday, wlMoveClearOfMonday, malta); waited > 0 {
+		t.Logf("waited %v past Malta's Monday 00:00", waited)
+	}
 	w := newWLWorld(t)
 	var other uuid.UUID
 	if err := w.owner.QueryRow(w.ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'm17-31 other venue') RETURNING id`, w.tenant).Scan(&other); err != nil {
