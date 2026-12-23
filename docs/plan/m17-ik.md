@@ -8949,7 +8949,9 @@ paragrafına önerilen cümle (Q96 usulü, ayrı `docs(claude)` commit'i).
   M17-34 (Work Hours grid'i: okuyucunun evi, seçim 1).
   - Kullanıcı kararları: **Q69 (a)** (tatil kredisi işletme ayarı, varsayılan açık), **Q89 (a)** (her ücretli tatil, istihdamdayken, aynı
     gün izinliyse bir kez), **Q92 (a)** (punch'lı onaylı izin günü kredi vermez), **Q93 (a)** (işaretli her hastalık günü kademe sayar).
-  - Taslağın açık soruları aşağıda **T1–T11**'dir (koordinatöre; numara verilince Q'ya çevrilir). Cevaplanmadan yapıcıya verilmez.
+  - Kartın soruları aşağıda **T1–T11**'dir. **2026-12-23:** T1–T4 ve T11 cevaplandı; T5–T10 ve ADR 0053'ün Faz E notu (seçim 15)
+    **açık**, kullanıcı kararı bekler (soruların sonundaki *Cevaplar* bloğu). Cevapsız parça yapıcıya verilmez; cevaptan önce
+    kodlanabilen parçalar aynı blokta adıyla yazılıdır.
 - **Kırmızı çizgi:** §6 *float yok* (dakika tamsayıdır; `workweek.CentiHours`). §4.6: motor hiçbir kaydı düşürmez, yalnız sayar. §4.5:
   okuyucu tek tenant bağlamında, açık `tenant_id` yüklemiyle. §7 log: izin tipi, gerekçe ve kişi adı loglanmaz; çıktı tipi taşımaz
   (ADR 0053 §2.2'nin sağlık verisi kuralı, K6).
@@ -9277,12 +9279,47 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   - (b) `employees.default_pay_type`'a düşülür. Varsayılan `hourly` olduğundan çoğu kişi yine uygunsuz kalır, ama aylık varsayılanlı biri
     dönemsiz sayı alır.
 
+**Cevaplar ve açık kalanlar (2026-12-23).** Onay koordinatörün, kullanıcı adına, yalnız paylaşılan dal için (2026-12-23); `main`'den önce kullanıcıya gösterilir. Her cevabın dayanağı (kullanıcı kararı ya da kaynağın bölümü) ADR 0052'nin *Faz E notu*ndadır.
+- **T1 → (a)** uygunluk her haftanın Pazartesi'sindeki ödeme tipiyle okunur. Dayanak: HR-REF §1.2.4 (ödeme tipi dönem başınadır;
+  yükümlülük o dönemin tipini izler) ve kaynağın hafta geleneği: §1.2.5 (vardiya ve kadro ekranları her haftayı o haftanın Pazartesi'sinde
+  kurar), §4.4.2 (bakiye hafta başınadır), §4.4.4 (kilidin ev birimi Pazartesi'nindir). §1.2.5'in ay sonu kuralı **ev birimi** içindir,
+  ödeme tipi için değil. ADR 0052 Ç1'in Pazartesi kuralı (kullanıcı kabulü 2026-12-09) **birim atamasıdır**; onu ödeme tipine uygulamak bu
+  geleneğin genişletilmesidir.
+  - **`main` öncesi kullanıcıya söylenecek:** ay ortasında aylığa geçen kişi, geçişten sonraki ilk Pazartesi'nin haftasından itibaren
+    sayılır; geçiş haftası ve öncesi fazla mesai ya da eksik vermez. (b)'de (ayın son günü) ayın bütün haftaları sayılırdı. Bu, o
+    kişinin **ödenen tutarını değiştirir**. Aynı satır koordinatörün `main` öncesi listesindedir (repo dışı).
+- **T2 → (a)** `probation` ve boş istihdam tipi uygunsuzdur, adlı nedenle. Dayanak: HR-REF §4.3.7 (yükümlülük yalnız aylık + tam zamanlı
+  + kontrat saati > 0), §1.2.8 (deneme ayrı bir istihdam tipidir).
+- **T3 → (a)** beş neden (`hourly`, `daily`, `no_pay_type`, `not_full_time`, `no_fixed_hours`) ve `no_punches` istisnası. Dayanak:
+  PAGES §C.8/3 (kaynak istisnanın satırda açıklanmasını önerir), HR-REF §4.3.7 (kısmi zamanlı uygunsuzdur), §4.4.3; `no_pay_type`
+  T11'dir (§1.2.4). Adlandırılmış sapma: HR-REF §4.5.3 ve MN-10 kısmi zamanlıya neden yazmaz, bu kart `not_full_time` yazar.
+- **T4 → (a)** punch'lı ücretli tatil kredi verir. Dayanak: **Q89 (a)**, kullanıcı kararı 2026-12-21 (istihdamdaki kişinin haftasındaki
+  her ücretli tatil bir gün düşürür; istisnası yoktur).
+  - **`main` öncesi kullanıcıya söylenecek:** ücretli tatilde çalışan uygun kişinin o haftaki yükümlülüğü yine bir gün düşer ve o gün
+    çalıştığı saat fazla mesaiye gider. (b)'ye göre bu kişinin haftası bir gün değeri kadar (42 sa kontratta 7 sa) daha çok fazla mesai
+    verir, yani **ödenen tutarı değiştirir**. Aynı satır koordinatörün `main` öncesi listesindedir (repo dışı).
+- **Kullanıcıya taşındı: T5** (hafta ne zaman biter; üçüncü göz, 2026-12-23). Öneri (b) HR-REF §4.4.1'in açık takvim Pazar'ı kuralından
+  kartın kendi gerekçesiyle (Pazar gece vardiyasının Pazartesi sabahki çıkışı) sapar; koşul (iii).
+- **T11 → (a)** ödeme dönemi satırı olmayan kişi `no_pay_type` nedeniyle uygunsuzdur. Dayanak: HR-REF §1.2.4.
+- **Açık, kullanıcı kararı bekler:** T5, T6, T7, T8, T9, T10 ve ADR 0053'ün Faz E notu (seçim 15). Kullanıcının karar dosyasındadır.
+
+**Cevaptan önce kodlanabilir (M17-38).**
+- Saf `internal/domain/overtime` paketi: seçim 3, 5 ve 8 (T1, T2, T3, T11'in cevaplarıyla); seçim 4 (ay neti; *"kilitten önce
+  hesaplanmamış"* hafta durumu T8'den sonra eklenir); seçim 7'nin kredi kuralı (T4 ile, Q92'nin istisnası dahil); seçim 13; OT-01…09,
+  MN-01…11 (Kabul 4 T5'e bağlıdır, *Bekleyen*'dedir). Bitmiş haftanın girdisi (`Finished`) paketin türünde bir alandır, onu hesaplayan kural (seçim 9) T5'tir. Kilitli haftanın
+  girdisi de bir alandır; değerinin kaynağı T7'dir.
+- Seçim 1'in iki katmanı ve `grid.Credits` arayüzü; seçim 2 (parity anahtarı), seçim 12 (tatil uyarısı, `workHoursOn`), seçim 14.
+- `leave/credit.go`'nun gün kümesi, **görünüm parametresi hariç** (T9).
+- **Bekleyen:** seçim 9'un bitmiş hafta kuralı ve Kabul 4 (T5); seçim 6'nın eş mekân ve görünüm kuralı (T6); seçim 10'un migration'ı ve freezer değişikliği (T7, T10, ADR 0053'ün notu);
+  seçim 11'in kilitli hafta okuması (T7); Faz E öncesi kilit (T8); kredinin görünümü (T9).
+
 ## M17-39 — Work Hours'un Fixed / Overtime / Planned / Difference sütunları, sütun menüsü ve XLSX
 
 - **Bağımlılık:** M17-38 (okuyucu, `overtime` paketi, görüntünün `credit_days`'i), M17-34 (Work Hours grid'i), M17-36 (XLSX), M17-16
   (Shifts'in planlı dakikası ve `Split`'i), M17-10 (sütun tercihi).
   - Bu kart M17-38'in **taslak** okuyucusunun üstüne yazıldı. T1–T11'in cevabı gerektiren yerlerde dal açıktır ("T7 (a) ise …, değilse
-    …"). Yeni sorular **T12–T16** aşağıda. Hiçbiri cevaplanmadan yapıcıya verilmez.
+    …"). Yeni sorular **T12–T16** aşağıda. **2026-12-23:** T12, T13, T15, T16 cevaplandı; T14 kullanıcıya taşındı (soruların sonundaki
+    *Cevaplar* bloğu). Cevapsız parça yapıcıya verilmez.
 - **Kırmızı çizgi:** §6 *float yok*. §4.5: sütun tercihi üyeliğin kendi satırıdır (00128); kapsam M17-04'ün. K6 ve ADR 0053 §2.2: görüntüye
   tip ve ad girmez; Fixed'in arkasındaki izin günleri yalnız **sayıdır**.
 - **Araç:** `tappa-brand` (sütunlar, ipuçları, negatif değer rengi), `tappa-db-migrator` (görüntü sütunları) · **Mercek: iki** +
@@ -9481,12 +9518,37 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   - (c) Shifts'teki gibi (M17-16, PAGES §A.10): şubede Fixed/Overtime yok.
   - Not: (a) seçilirse şube Work Hours'ta Fixed görür, Shifts'te görmez. Kaynak da böyle; adlandırılmış sapma değil, kaynağın ayrımı.
 
+**Cevaplar ve açık kalanlar (2026-12-23).** Onay koordinatörün, kullanıcı adına, yalnız paylaşılan dal için (2026-12-23); `main`'den önce kullanıcıya gösterilir. Her cevabın dayanağı (kullanıcı kararı ya da kaynağın bölümü) ADR 0052'nin *Faz E notu*ndadır.
+- **T12 → (a)** iki Fixed'in farkı korunur, iki sütunun ipucu kendi anlamını söyler. Dayanak: kaynak iki kesintiyi ayrı tanımlar —
+  Shifts'in bütçesi HR-REF §2.6 (PD-05), Work Hours'un yükümlülüğü §3.2.7 ve §4.3.7 (OT-07); Faz C devir notu.
+- **T13 → (a)** grid ham, işaretli değeri birim başına her zaman gösterir; bitmemiş ve kısmi haftada hücrede ipucu. Dayanak: HR-REF §4.4.3'ün
+  son notu (grid haftayı netlemeden gösterir; doğru aylık rakam netlenmiş olandır), §4.4.1 ve §4.4.2 (bitmemiş ve kısmi hafta).
+- **T15 → (a)** Week kipindeki dosya Total'dan sonra Fixed Hours ve Overtime'ı taşır; Custom aralık taşımaz. Dayanak: HR-REF §4.4.4'ün
+  önerisi (kilit görüntüsünün fazla mesai rakamlarını grid de dışa aktarım da okur), PAGES §B.7 (serbest aralık haftalık değildir; kontrat
+  ve fazla mesai haftalıktır). Adlandırılmış sapma: PAGES §B.7'nin sütun listesi. Dosyanın Overtime başlığı *"Overtime (weekly, before netting)"*
+  der: haftalık ve birim başınadır, bordronun rakamı Overtime sayfasının netidir. **Ödenen tutarı değiştirmez:** hesap M17-38'in tek
+  fonksiyonudur, dosya grid'in rakamını yazar; `main` öncesi satırı gerekmez.
+- **T16 → (a)** şube görünümü: Total, Fixed, Overtime sabit, menü yok. Dayanak: PAGES §B.13, HR-REF §4.5.3.
+- **Kullanıcıya taşındı: T14** (sınırlı ziyaretçinin Overtime'ı). Önerisi (a) kaynağa dayanmaz (HR-REF §4.3.7 ziyaretçi satırının bütün
+  dakikasını fazla mesai sayar); dayanağı Q99 (b)'dir ve Q99 bir **koordinatör** kararıdır (2026-12-22, kullanıcının verdiği yetkiyle),
+  kullanıcı kararı değildir. Şube yöneticisinin ne gördüğü sorusudur; kullanıcının karar dosyasındadır.
+- **Açık, kullanıcı kararı bekler:** T14; seçim 6'nın sütunları T7 ve T10'a, şube görünümündeki Fixed'in kaynağı T6 ve T9'a bağlıdır.
+
+**Cevaptan önce kodlanabilir (M17-39).**
+- Seçim 3 (Planned ve Difference; `shifts.PlannedMinutes`), 4 (biçim ve footer), 5 (sütun menüsü), 7 (ipuçları), 8 (Shifts, T12 (a)),
+  9 (XLSX, T15 (a)), 10 (plan maliyeti) ve şubenin sabit sütun seti (T16 (a)).
+- Seçim 1 ve 2'nin ev ve kapsamlı ziyaretçi satırları, kilitsiz haftada ve merkezin `all` görünümünde (orada T6 ve T9'un cevabı rakamı
+  değiştirmez).
+- **Bekleyen:** seçim 6 (kilitli hafta; T7, T10; 00164'ün `planned_minutes`'ı ADR 0053'ün notuna bağlı); sınırlı ziyaretçi hücresi (T14);
+  şube görünümünde Fixed ve Overtime'ın okuması (T6, T9).
+
 ## M17-40 — Overtime sayfası
 
 - **Bağımlılık:** M17-38 (okuyucu `grid.Service.Overtime`: kişi × hafta bakiyesi, ay neti, kredi dakikası, uygunluk ve nedenleri), M17-39 (Work Hours'a bağlantı, sütun
   ipuçlarının dili), M17-04 (şube seçici, `permission.View`), M17-08 (ayın son gününün ev birimi), M17-09 (`Month.Weeks`, `ReadWindow`,
   `InPayroll`).
-  - Taslak M17-38/M17-39'un üstüne yazıldı; T-cevabı gereken yerlerde dal açıktır. Yeni sorular **T17–T20**.
+  - Taslak M17-38/M17-39'un üstüne yazıldı; T-cevabı gereken yerlerde dal açıktır. Yeni sorular **T17–T20**. **2026-12-23:** T18 ve T19
+    cevaplandı; T17 açık, T20 kullanıcıya taşındı (soruların sonundaki *Cevaplar* bloğu).
 - **Kırmızı çizgi:** §4.5 (görünüm sorgunun içinde, M17-04); K6 ve M17-20: izin tipi sayfaya çıkmaz (**T17**); §6 *float yok*. Sayfa
   hiçbir şey yazmaz (GET; askı kapısının açık sınıfı).
 - **Araç:** `tappa-brand` (sayfa, hücre durumları, negatif rengi, dar ekran) · **Mercek: iki** + `tappa-security-auditor`
@@ -9572,9 +9634,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
    - Giriş (kendi metnimiz; anlamı PAGES §C'nin giriş cümlesinindir): *"Overtime in {Month Year} at {branch}, for staff with weekly
      contract hours. Approved leave reduces the hours a week is due, and the month is netted: each person shows overtime or a
      deduction, not both."*
-   - Pencere notu: ayın haftalarının tarih aralığını, saatlerin hangi şubelerden sayıldığını ve bitmemiş ayda haftanın ne zaman
-     sayıldığını söyler. Metni T6'nın (bütün şubeler ya da şubenin görünümü) ve T5'in cevabıyla yazılır. Kaynağın bordro ekranına
-     göndermesi alınmaz; Tappa'da bordro ekranı yok.
+   - Pencere notu (**T6 ve T5'e bağlı**, aşağıda *Bekleyen*): ayın haftalarının tarih aralığını, saatlerin hangi şubelerden sayıldığını
+     ve bitmemiş ayda haftanın ne zaman sayıldığını söyler. Metni T6'nın (bütün şubeler ya da şubenin görünümü) ve T5'in cevabıyla
+     yazılır. Kaynağın bordro ekranına göndermesi alınmaz; Tappa'da bordro ekranı yok.
    - Netlenmediği hatırlatılır: Work Hours'un Overtime sütunu (M17-39 seçim 7) haftalık ve birim başınadır, bu sayfa net (PAGES §C.7).
 9. **Kontroller ve durumlar.**
    - Ay adımlayıcısı `‹ ›` (aria *"Earlier month"* / *"Later month"*), etiket *"Payroll month"*. Varsayılan işletme diliminde bu ay;
@@ -9690,9 +9752,28 @@ Work Hours bağlantısı; T18'e göre uyarı.
   - (b) Kaynağın tek işaretli toplamı.
   - (c) Toplam yok.
 
+**Cevaplar ve açık kalanlar (2026-12-23).** Onay koordinatörün, kullanıcı adına, yalnız paylaşılan dal için (2026-12-23); `main`'den önce kullanıcıya gösterilir. Her cevabın dayanağı (kullanıcı kararı ya da kaynağın bölümü) ADR 0052'nin *Faz E notu*ndadır.
+- **T18 → (a)** veri kalitesi uyarısı bu kartta, tablonun üstünde. Dayanak: PAGES §C.8/4, HR-REF §4.7/15. **Kart seçimi
+  (adlandırılmış):** kaynağın önerdiği iki uyarıdan yalnız eksik kontrat ya da tip uyarısı bu karttadır; punch göndermeyen şube uyarısı
+  backlog'a gider (N gününün tanımı ve ayarı ayrı bir iştir).
+- **T19 → (a)** merkez M17-04'ün şube seçicisini aynen kullanır, işletmenin tamamı seçeneği dahil. Dayanak: ADR 0052 Ç1 (merkezin kipi `all`:
+  işletmenin tamamı; kullanıcı kabulü 2026-12-09), HR-REF §4.6 (merkez her birimi görür). Adlandırılmış sapma: kaynağın her seferinde tek
+  şube seçimi; erişim genişlemez, yalnız aynı kapsam tek ekranda okunur.
+- **Kullanıcıya taşındı: T20** (özet kutucuğu ve footer toplamı). Önerisi (a) kaynağın tek işaretli toplamından yalnız kartın gerekçesiyle
+  (bordronun okunuşu) sapar; ne bir kullanıcı kararına ne kaynağa dayanır.
+- **Açık, kullanıcı kararı bekler:** T17, T20. Sayfanın şubeye gösterdiği rakamlar T6, T9 ve T14'e, kilitli hafta T7, T8 ve T10'a bağlıdır.
+
+**Cevaptan önce kodlanabilir (M17-40).**
+- Seçim 1 (rota, kapı, sekme), 2 (görünüm ve seçici, T19 (a)), 3 (satır kümesi), 4 (ev birimi), 6 (uygunsuzluk metinleri, T3 (a)),
+  8 (metinler; kredi satırı ve pencere notu hariç), 9 (kontroller ve durumlar), 10, 11, 12 (uyarı, T18 (a)) ve 13.
+- Seçim 5'in kilitsiz haftası, kredi satırı hariç; seçim 7'nin kilitsiz ayı, footer ve özet kutucuğu hariç.
+- **Bekleyen:** seçim 5'in kredi satırı (T17), kilitli hafta hücresi (T7, T10) ve Faz E öncesi kilidin cümlesiyle Month Net'i (T8);
+  seçim 7'nin footer ve özet kutucuğu (T20); seçim 8'in pencere notu (T6, T5); şube görünümünün rakamları (T6, T9, T14).
+
 ## M17-41 — Faz E kapanışı
 
-- **Bağımlılık:** M17-38 … M17-40 birleşmiş; T1–T20 cevaplanmış ve kartlarda uygulanmış.
+- **Bağımlılık:** M17-38 … M17-40 birleşmiş; T1–T23'ün kullanıcıya kalan onu (T5, T6, T7, T8, T9, T10, T14, T17, T20, T21) ve ADR 0053'ün
+  Faz E notu cevaplanmış ve kartlarda uygulanmış (2026-12-23'te cevaplananlar her kartın *Cevaplar* bloğunda).
 - **Kırmızı çizgi:** hepsi (güvenlik denetimi).
 - **Araç:** agent `tappa-security-auditor` · **Mercek: iki**
 - **Commit:** `docs(plan): close M17 phase E`
@@ -9774,6 +9855,20 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   - (a) ADR 0052'ye *"Faz E kapandı"* notu (**öneri**). Önceki fazların emsalidir; fazla mesai ADR 0052'nin kendi konusudur (Ç-serisi ve
     K-serisi).
   - (b) Yeni bir ADR 0054: fazla mesai motoru; ADR 0053'ün notu ona atıf yapar.
+
+**Cevaplar ve açık kalanlar (2026-12-23).** Onay koordinatörün, kullanıcı adına, yalnız paylaşılan dal için (2026-12-23); `main`'den önce kullanıcıya gösterilir. Her cevabın dayanağı (kullanıcı kararı ya da kaynağın bölümü) ADR 0052'nin *Faz E notu*ndadır.
+- **T22 → (a)** Faz E öncesi kilitli haftalar olduğu gibi kalır; duyuru yeniden kilitlemeyi söyler, kapanış sayıyı okur. Dayanak: HR-REF
+  §4.4.4 (yeniden kilitleme düzeltilmiş rakamları yeniden dondurur; kilit merkezin elle verdiği karardır), ADR 0053 (kilit olayının aktörü
+  vardır). Sayfanın cümlesi T8'in cevabıdır.
+- **T23 → (a)** hesap kararları ADR 0052'nin notudur. Dayanak: ADR 0052'nin konusu fazla mesaidir (başlığı; kullanıcı kabulü 2026-12-09) ve
+  önceki fazların notları oradadır; CLAUDE.md §10. Not 2026-12-23'te ADR 0052'nin *Faz E notu* olarak başladı; kapanış onu *"Faz E
+  kapandı"* notuna çevirir.
+- **Açık, kullanıcı kararı bekler:** T21 (yayın ve duyuru metni). *T cevaplarına bağlı maddeler*den T12 ve T18 artık cevaplıdır; T7, T8,
+  T10 ve T17 açıktır.
+
+**Cevaptan önce kodlanabilir (M17-41).** M17-37 biçimindeki kontrol listesi; T12 (a)'nın Shifts goldenı (yalnız ipucu); T18 (a)'nın
+kapanış satırı; T22 (a)'nın sayım adımı. **Bekleyen:** yayın biçimi ve duyuru metni (T21; metin kullanıcının onayıdır); T7, T8, T10,
+T17'ye bağlı maddeler.
 
 > **Devir notu (2026-12-21, Faz C planından) — M17-38, M17-39, M17-45.**
 > - **M17-38:** haftalık yükümlülüğün izin kesintisi tek modelin **onaylı** kayıtlarındandır. Bekleyen ve planlı kayıt hiçbir şey kredi
