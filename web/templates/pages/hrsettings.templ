@@ -55,7 +55,7 @@ templ hrHolidays(v HRSettingsView) {
 			</span>
 		</div>
 		<p class="text-sm text-ink/70">{ HRSentenceDate }</p>
-		if v.HolidaysCount {
+		if v.HolidaysFeedFigures {
 			<p class="text-sm text-ink/70">{ HRSentenceUndated }</p>
 		}
 		if len(v.Holidays) == 0 {
