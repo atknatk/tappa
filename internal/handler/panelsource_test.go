@@ -89,6 +89,8 @@ var panelTemplates = map[string]bool{
 	"pages/workhours.templ": true,
 	// M17-40: the Overtime page (the month's stepper, the person rows, the card warning).
 	"pages/overtime.templ": true,
+	// T21: the overtime release's announcement in the panel's shell, and its Dismiss form.
+	"pages/announcement.templ": true,
 	// M17-24: head office's HR settings screen (holidays, the leave types, the general settings).
 	"pages/hrsettings.templ":   true,
 	"pages/policychange.templ": true,

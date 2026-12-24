@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -89,12 +90,14 @@ func (r recordingDB) WithTenant(ctx context.Context, tenantID uuid.UUID, fn db.T
 	})
 }
 
-// TestOvertimePlan_ABranchsMonthOnTheSeed (M17-38 Kabul 12) MEASURES, IT DOES NOT GATE: the overtime reader over the
+// TestOvertimePlan_ABranchsMonthOnTheSeed (M17-38 Kabul 12) MEASURES AND GATES ONE THING: the overtime reader over the
 // seed's largest branch for the current month -- the number of people, the number of statements and the wall time --
 // then EXPLAIN ANALYZE of each statement it sent, in a second transaction of the same business with the same
-// arguments (each a read). The figures go to the CI job's summary; the card cites the run. Every failure is logged,
-// never an error: the seed carries no contract hours or pay periods, so every person scores no obligation, and the
-// reader still sends every statement -- the cost does not depend on the eligibility.
+// arguments (each a read). The figures go to the CI job's summary; the card cites the run. THE GATE (m17-batch-bdrows):
+// with more than one person, no statement is sent more than once -- a per-person statement is a failure; so is the
+// reader's own error. Every other failure (the connection, the EXPLAIN pass) is logged, never an error; without the
+// seed the test is skipped. The seed carries no contract hours or pay periods, so every person scores no obligation,
+// and the reader still sends every statement -- the cost does not depend on the eligibility.
 func TestOvertimePlan_ABranchsMonthOnTheSeed(t *testing.T) {
 	appDSN := os.Getenv("DATABASE_URL")
 	if appDSN == "" {
@@ -154,12 +157,28 @@ func TestOvertimePlan_ABranchsMonthOnTheSeed(t *testing.T) {
 	got, err := svc.Overtime(ctx, grid.OvertimeQuery{TenantID: seedBusiness, Month: month, People: people,
 		WeekOver: workweek.WeekOverSundayBusinessDay, Now: start, Partners: grid.PartnersCounted, CreditView: permission.ViewAll()})
 	took := time.Since(start)
+	if errors.Is(err, grid.ErrTooMany) {
+		t.Fatalf("Kabul 12: PREMISE (the seed changed, not the reader): the seed branch's month %d-%02d is past the countable "+
+			"cap -- the gate reads a month under it", month.Year, month.Month)
+	}
 	if err != nil {
-		t.Logf("plan: the reader: %s", sqlState(err))
+		t.Errorf("plan: the reader: %s", sqlState(err))
 		return
 	}
 	overtimeSummary(t, fmt.Sprintf("M17-38 Kabul 12 -- the overtime reader, the seed's largest branch, %d-%02d: %d people (%d scored), %d statements, %s",
 		month.Year, month.Month, len(people), len(got), len(sent), took.Round(time.Millisecond)))
+	if repeated := sentMoreThanOnce(sent); len(repeated) == 0 {
+		overtimeSummary(t, "  every statement was sent once")
+	} else {
+		overtimeSummary(t, "  sent more than once: "+strings.Join(repeated, ", "))
+		if len(people) < 2 {
+			t.Fatalf("Kabul 12: PREMISE (the seed changed, not the reader): the seed's largest branch has %d person(s) -- the gate "+
+				"needs two or more", len(people))
+		} else {
+			t.Errorf("Kabul 12: over %d people a statement was sent more than once (a per-person statement): %s",
+				len(people), strings.Join(repeated, ", "))
+		}
+	}
 
 	// EXPLAIN ANALYZE runs its statement: only a read is explained, each in its own savepoint (a failed one does not
 	// abort the next), in a READ ONLY transaction that is rolled back. READ ONLY is the pass's first statement and is
@@ -239,6 +258,22 @@ func isRead(sql string) bool {
 		return strings.HasPrefix(u, "SELECT") || strings.HasPrefix(u, "WITH")
 	}
 	return false
+}
+
+// sentMoreThanOnce is every statement name (firstWords) sent more than once, with its count, in name order.
+func sentMoreThanOnce(sent []statement) []string {
+	counts := map[string]int{}
+	for _, s := range sent {
+		counts[firstWords(s.sql)]++
+	}
+	var out []string
+	for n, c := range counts {
+		if c > 1 {
+			out = append(out, fmt.Sprintf("%s ×%d", n, c))
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // firstWords is a statement's sqlc name when it carries one ("-- name: X"), or its first words.

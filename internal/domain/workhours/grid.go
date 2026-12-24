@@ -131,6 +131,12 @@ type Row struct {
 	// plan (none, or 0), or a grid that read no plan (Grid.Planned). The plan is read only in head office's view, where
 	// no visitor is limited.
 	Planned, Difference *int64
+	// NotComputed and PlanNotComputed: the person's week was locked before the columns were kept (T8 (a)) -- this unit's
+	// snapshot row, or for a visitor their home unit's, has no figures_version (00163) for Fixed and Overtime; no planned
+	// minutes (version 2, 00164) for Planned and Difference. The cells say "Not computed when the week was locked";
+	// their values stay nil and never the live read (ADR 0053 §2.2), and a footer over such a row is "—" (a sum short of
+	// it would not say so).
+	NotComputed, PlanNotComputed bool
 }
 
 // OvertimeState is whether a grid read its Fixed and Overtime columns (M17-39).
@@ -138,8 +144,8 @@ type OvertimeState int
 
 const (
 	// OvertimeNotRead draws neither column: the caller did not ask (GridQuery.Overtime), the business has no
-	// overtime reader (the reader's ErrNotAvailable -- a page without the columns, not a failed page), or the week's
-	// columns are read later (a locked week: Bekleyen T7, T10).
+	// overtime reader (the reader's ErrNotAvailable -- a page without the columns, not a failed page). Every view and
+	// every week is read (T6 (a), T9 (a), T7 (a)); a Phase D lock's rows say NotComputed (T8 (a)).
 	OvertimeNotRead OvertimeState = iota
 	// OvertimeRead draws both columns from the rows' Fixed and Overtime.
 	OvertimeRead

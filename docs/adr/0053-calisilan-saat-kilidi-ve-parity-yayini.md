@@ -270,3 +270,34 @@ Q73 (b): anahtar `TAPPA_PARITY_TENANTS` env işletme listesidir (`internal/confi
 değer başlangıçta panic; boş = hiçbiri). Değer repoya yazılmaz: bir k8s Secret'ından ya da GitHub `production` ortamından gelir;
 `deploy/`, `.github/` ve `.env.example` değer taşımaz (`TestParityKey_TheValueIsNotInTheRepository`). Anahtarı soranlar kapalı listedir
 (M17-29'un iptal kapısı, M17-32'nin yol seçicisi; sonraki kartlar kendi satırlarını ekler).
+
+## Faz E notu (M17-38, M17-39; 2026-12-24): kilit görüntüsünün Faz E sütunları — Kabul edildi
+
+**Kabul edildi** — kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti: T7 (a), T10 (a) ve M17-38 seçim 15'in önerdiği görüntü
+şeması (sütunlar, `figures_version`, Down'ların reddi). Uygulama `m17-t7-t10-snapshot` dalında: migration 00163 (M17-38 seçim 10) ve
+00164 (M17-39 seçim 6). Aşağıdaki *"Okuma"* maddesi ve kredi dakikasının taşınmaması kabulün parçası değildir: kodun kart seçimleridir
+(`m17-ik.md` M17-38, *"Kodun kart seçimleri (T7, T10)"*).
+
+- **Sütunlar** (`work_week_lock_people`, hepsi NULL'lanabilir; eski kilitlerin satırları NULL kalır):
+  - 00163: `figures_version`, `worked_minutes` (kapsamsız tam koşu, eş mekân dahil), `unbucketed`, `credit_days`, `owed_minutes`
+    (donmuş yükümlülük = ev satırının Fixed'i, T7 (a)), `overtime_applies` (donmuş uygunluk biti, ev ve ziyaretçi satırında, T10 (a));
+  - 00164: `planned_minutes` (her satırda, ziyaretçi dahil; 0 = plan yok). Overtime saklanmaz: donmuş kapsamlı dakika eksi donmuş Fixed.
+- **`figures_version`** "bu satır Faz E öncesi mi?" sorusunun tek cevabıdır: NULL = Faz D görüntüsü, `1` = 00163'ün sütunları, `2` =
+  00164'ün sütunu da. Freezer `2` yazar. Okuyucu sütunun varlığını sürümden okur, NULL'un anlamını tahmin etmez. **T8 (a)** (kullanıcı
+  kararı 2026-12-24 07:05Z, koordinatör iletti) §2.2'nin *"canlı rakama düşmez"* kuralını Faz D satırında tamamlar: Faz D kilidinin haftası
+  motorda `NotComputed`'tır (`overtime.Input.PreLock`), Overtime sayfasında *"Not computed when the week was locked"* der ve ayın neti
+  *"—"* olur (haftayı açıp yeniden kilitlemeyi söyleyen cümleyle); Work Hours'ta görüntünün tuttuğu kişinin Faz E hücreleri aynı cümleyi
+  yazar (sürüm `1`'de yalnız Planned ve Difference). Kilitten sonra gelen kişi canlıdır.
+- **§3.2'nin Faz E cümlesi:** görüntü artık kişi kimliği ve dakikadan fazlasını taşır — sayılar (kredi günü, kovaya düşmeyen punch,
+  planlı dakika) ve türetilmiş bir uygunluk biti (aylık ödeme + tam zamanlı + kontrat). İzin tipi, gerekçe, ödeme tipinin kendisi ve ad yine
+  taşınmaz. Kredinin dakikası da taşınmaz: donmuş yükümlülük ondan zaten düşülmüştür; Overtime sayfasının kilitli hafta ipucu kredi
+  **gününü** yazar.
+- **Okuma:** Overtime okuyucusunun hafta kaynağı üretimde `grid.SnapshotWeeks`'tir: kişinin ev birim-haftasının en yeni olayı bir kilitse ve
+  satırı Faz E ise hafta görüntüden puanlanır (`overtime.Input.Locked`); haftanın bitip bitmediği ve istihdam penceresi canlıdır. Work
+  Hours'un kilitli kolu Fixed'i, uygunluğu ve Planned'i aynı satırdan okur; kilitten sonra gelen kişi canlıdır.
+- **Kilidin gecikmesi — ölçülmedi** (kodun notu, kabulün parçası değildir): freezer ayın okumasını kilidin işleminin içinde koşar, kilit
+  o okuma kadar uzar ve bu süre ölçülmedi.
+- **Geri dönüş adımı** (§2.6, §3.3): Faz E görüntüsü olan bir veritabanında 00163'ün Down'u, sürüm `2` satırı olan bir veritabanında
+  00164'ün Down'u 55000 ile **kalıcı olarak** reddeder; ikisi de superuser ya da BYPASSRLS olmayan rolü 42501 ile reddeder. Görüntü
+  append-only'dir; kilit açmak ve anahtarı geri açmak satırı kaldırmaz. Geri dönüş ileri bir migration ya da sütunları yerinde bırakan bir
+  kod geri alımıdır, hiçbir zaman Down değildir (`deploy/README.md`). Bu, §3.3'ün *"geri dönüş bir adım ister"*'inin Faz E eşidir.

@@ -10,16 +10,22 @@ type Totals struct {
 	Credit int64
 	// Incomplete: a week the net counts is incomplete.
 	Incomplete bool
+	// NotComputed: a week of the month was locked before Phase E (T8 (a)). The month has no net -- every figure above
+	// is 0 -- until that week is locked again: a payroll never gets a net short of a week.
+	NotComputed bool
 }
 
 // Net nets weeks: the signed balances of the Settled, eligible weeks are added, and the sum is split into
 // overtime (above zero) and a deficit (below). A week that is not over, outside the employment window or
 // ineligible adds nothing. A partial week adds its overtime and never a deficit (MN-07) -- Week already gave
-// it none.
+// it none. A NotComputed week leaves the month without a net (Totals.NotComputed).
 func Net(weeks []WeekResult) Totals {
 	var t Totals
 	var sum int64
 	for _, w := range weeks {
+		if w.State == NotComputed {
+			return Totals{NotComputed: true}
+		}
 		if w.State != Settled || w.Reason != "" {
 			continue
 		}
@@ -60,6 +66,8 @@ func Month(m workweek.Month, in func(workweek.Week) Input, hasPunches bool) Mont
 		i := in(w)
 		i.Week = w
 		wr := Week(i)
+		// A NotComputed week's standing at the lock is unknown; it counts as eligible, so the month is drawn with the
+		// week that has to be locked again rather than dropped as not eligible.
 		if wr.State != NotEmployed {
 			if wr.Reason == "" {
 				eligible = true

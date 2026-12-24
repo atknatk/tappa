@@ -36,18 +36,21 @@ type weekColumns struct {
 // hours, nor a leave record's type, days or reason: the reader hands back minutes per week, and nothing else of the
 // place reaches the grid.
 //
+// A LOCKED WEEK'S COLUMNS ARE THE SNAPSHOT'S (M17-39 choice 6; T7 (a), T10 (a)): a person the snapshot holds takes its
+// frozen eligibility bit and, on a home row, its frozen Fixed (owed_minutes) over the reader's live state (whether the
+// week is over, the employment window); the Overtime is the row's frozen Total less that Fixed, never stored. A person
+// added after the lock is live, as their minutes are. A person whose snapshot row predates Phase E (figures_version NULL)
+// is NotComputed: the cells say "Not computed when the week was locked", never the live figure (T8 (a)).
+//
 // Two of the reader's answers are not the grid's failure: ErrNotAvailable (the business has no overtime reader) is a
 // grid without the columns, and ErrTooMany (the month passed the countable cap) is a grid without the columns that says
 // so -- the week's own minutes are read under their own cap and stand. The handler's switch check stays in front of
 // the grid as it is; this mapping is the reader's own answer, so a page whose switch and reader disagree draws no
 // column rather than failing.
 func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead,
-	limited func(workhours.Person) bool, locked bool) (weekColumns, error) {
+	limited func(workhours.Person) bool, snap gridSnapshot, month *monthInputs) (weekColumns, error) {
 	switch {
 	case gq.Overtime == nil:
-		return weekColumns{}, nil
-	case locked:
-		// Bekleyen: T7, T10 -- a locked week's Fixed and Overtime are the snapshot's (choice 6); none until then.
 		return weekColumns{}, nil
 	}
 	var ids []uuid.UUID
@@ -59,7 +62,7 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 	if len(ids) == 0 {
 		return weekColumns{state: workhours.OvertimeRead}, nil
 	}
-	read, err := s.overtimeTx(ctx, q, OvertimeQuery{
+	read, err := s.overtimeTx(ctx, q, monthPre{zone: w.Zone, inputs: month}, OvertimeQuery{
 		TenantID: gq.TenantID,
 		Month:    gq.Week.OwningMonth(),
 		People:   ids,
@@ -83,17 +86,56 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 		holidayCredit: read.holidayCredit}
 	for _, p := range read.people {
 		for _, r := range p.Month.Weeks {
-			if r.Week == gq.Week {
-				out.weeks[p.EmployeeID] = r
+			if r.Week != gq.Week {
+				continue
 			}
+			if row, ok := snap.people[p.EmployeeID]; ok && snap.locked {
+				r = lockedWeek(r, row)
+			}
+			out.weeks[p.EmployeeID] = r
 		}
 	}
 	return out, nil
 }
 
-// setOvertime draws the reader's week on the row, after its Total is final: GC-03's gate first (no obligation, or a
-// week the person was not employed in: "—"), then Fixed on a home row and the signed Overtime.
+// wideFor is whether the grid's read takes the overtime month's reads with the week's (prefetch's month): the columns
+// asked, the week not locked, head office's view (every row read, none limited) and the business's reader on. Otherwise
+// the week is read alone, as before. A locked week's columns are read too (the snapshot's, T7 (a)), but its month is the
+// reader's own read (monthPre's inputs nil), as on m17-t7-t10-snapshot: the batch kept both behaviours.
+func (s *Service) wideFor(gq workhours.GridQuery, locked bool) bool {
+	return gq.Overtime != nil && !locked && gq.View.All() &&
+		s.overtimeOn != nil && s.credits != nil && s.weeks != nil && s.overtimeOn(gq.TenantID)
+}
+
+// lockedWeek is a snapshot person's week in a locked unit-week: the frozen bit's reason (overtime.Locked.Reason, the
+// engine's one rule) and, on a home row with the bit on, the frozen obligation as Fixed. The reader already scored a home
+// row this way (SnapshotWeeks reads the same row); a visitor's week is scored at their home unit, and their Overtime here
+// follows this unit's frozen bit, which the snapshot took at the lock (T10 (a), GC-03). A row from before Phase E
+// (figures_version NULL) is NotComputed in an employed week -- for a visitor too, whose home unit may be live (T8 (a)).
+func lockedWeek(r overtime.WeekResult, p store.ListWeekLockPeopleRow) overtime.WeekResult {
+	if p.FiguresVersion == nil {
+		if r.State == overtime.NotEmployed {
+			return r
+		}
+		return overtime.WeekResult{Week: r.Week, State: overtime.NotComputed}
+	}
+	l := overtime.Locked{Applies: p.OvertimeApplies != nil && *p.OvertimeApplies}
+	if l.Applies && p.Home && p.OwedMinutes != nil {
+		l.Owed = *p.OwedMinutes
+		r.Owed = l.Owed
+	}
+	r.Reason, r.Locked = l.Reason(r.Reason), true
+	return r
+}
+
+// setOvertime draws the reader's week on the row, after its Total is final: a week locked before Phase E first (its
+// cells say so, T8 (a)), then GC-03's gate (no obligation, or a week the person was not employed in: "—"), then Fixed
+// on a home row and the signed Overtime.
 func setOvertime(row *workhours.Row, r overtime.WeekResult, home bool) {
+	if r.State == overtime.NotComputed {
+		row.NotComputed = true
+		return
+	}
 	if r.State == overtime.NotEmployed || r.Reason != "" {
 		return
 	}

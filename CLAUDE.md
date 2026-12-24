@@ -77,6 +77,9 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       yazmada kapsam okuması düşerse 503 (`writeFailed`).
                       Çalışan kartı ekranları (M17-06): `employeecard.go` — kart (görünümde okuma), düzenleme, sözlükler,
                       dizin süzgeç ve sayaçları; kişisel alanların tek handler dosyası `employeecardpersonal.go`.
+                      Overtime duyurusu (T21): `announcement.go` — Overtime yayınının panel kabuğundaki duyurusu ve kapatma POST'u
+                      (`/admin/announcements/overtime/dismiss`); metin `pages/announcement.templ`'dedir, kapatma üyeliğin
+                      `announce.overtime` tercihidir (00165).
                       Bekleyen blok yokken inceleme sayfası bayt bayt aynıdır: blok `pages.spikeHead` (Go bileşeni) içinde yalnız
                       `LeavePending.Shown` iken, kendi ayırıcı boşluğuyla çizilir.
                       Panelin rota envanterindeki (`panelRouteScopes`) her yazma seçeneksiz panelde sunulur — `mountWriting`'in iki
@@ -189,8 +192,8 @@ internal/domain/workhours/grid/  grid'in okuyucusu (M17-34). Tek hesap yolunu (`
                       Fazla mesai okuyucusu (M17-38, `overtime.go`): bir kişi kümesinin ayı tek işlemde; dakika yalnız
                       `ParityDays`'ten, kredi `Credits` tüketici arayüzünden (üreticisi `leave/credit.go`). Açık cevaplar
                       çağırandandır — T5 `WeekOver` (`workweek.WeekOverRule`) ve sorulduğu an `Now`, T6 `Partners`, T9 `CreditView`; boş bırakılanı `ErrInvalid`, hiçbiri
-                      varsayılan değildir —; kilitli haftanın kaynağı `WeekSource`'tur (bugün `LiveWeeks`, tek bağlantı satırı
-                      T7'yi bekler). Anahtar kapalı işletmede `ErrNotAvailable`.
+                      varsayılan değildir —; kilitli haftanın kaynağı `WeekSource`'tur (`grid/snapshotweeks.go`: `SnapshotWeeks`; donmuş rakam
+                      sütunları `work_week_lock_people`'dadır, 00163 ve 00164). Anahtar kapalı işletmede `ErrNotAvailable`.
                       Grid'in Fixed ve Overtime'ı (M17-39, `weekovertime.go`) o okuyucunun haftasıdır, satırın Overtime'ı
                       kendi toplamı eksi Fixed; Planned ve Difference (`weekplanned.go`) `shifts.PlannedMinutes`'tandır.
 internal/domain/overtime/  fazla mesai motorunun saf aritmetiği (M17-38, ADR 0052): haftalık bakiye (eşik, kredi tavanı, kısmi
@@ -387,11 +390,12 @@ internal/domain/ledger/paritypath.go  saatin tek hesap yolu (M17-32, ADR 0052 K1
                       LIMIT'ten önce, aralık iki yandan 24 sa genişletilmiş. Tek hesap dışa açıktır — `ParityDays`,
                       `CountableClass` (FD-10: `ok` ve onaylı `flag` sayılır, bekleyen `flag` bekler, reddedilen listelenir),
                       `ParityPunch` —; ürün kodunda `parity.Compute`'un tek çağıranı `ParityDays`'tir. Kesim tarihli iş günüdür
-                      (`ParityCutoffs`, M17-34: kişi başına M17-28'in `dayread.Read`'i, gün başına — istisna › kişi geçmişi ›
-                      departman › şube › işletme › 05:00, şube ve departman o günün birim atamasından —, aralığın iki gün
-                      öncesinden dört gün sonrasına; `TAPPA_BUSINESS_DAY_FROM`'a bakmaz); Hours, Timesheet, CSV, `/v1`, Work
-                      Hours grid'i ve hafta kilidinin anlık görüntüsü bu fonksiyonu okur, kişi başına bir ifade adlandırılmış
-                      bedeldir. `presencegap.go` varlık ↔ parity farkının ölçümüdür, hiçbir istek çağırmaz.
+                      (`ParityCutoffs`, M17-34: kişi listesine tek ifadede `dayread.ReadPeople` — M17-28'in `dayread.Read`'inin eşi —,
+                      gün başına — istisna › kişi geçmişi › departman › şube › işletme › 05:00, şube ve departman o günün birim
+                      atamasından —, aralığın iki gün öncesinden dört gün sonrasına; `TAPPA_BUSINESS_DAY_FROM`'a bakmaz); Hours,
+                      Timesheet, CSV, `/v1`, Work Hours grid'i ve hafta kilidinin anlık görüntüsü bu fonksiyonu okur (grid aynı okumayı
+                      `ReadWeek`'te bir kez yapar; kişi başına ifade yok — `m17-batch-bdrows`). `presencegap.go` varlık ↔ parity
+                      farkının ölçümüdür, hiçbir istek çağırmaz.
                       Dokunuş anının ve sunumun okuyucuları (`floorAt`, `tapeAt`, uygulamanın sunumu, `tap.PredictDirection`,
                       `decide.go`) anahtarı sormaz, kaydedilen yönde kalır.
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından

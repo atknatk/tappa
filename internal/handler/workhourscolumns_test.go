@@ -143,8 +143,8 @@ func num64(v *int64) string {
 	return workHoursSigned(v).Text
 }
 
-// TestWorkHours_AGridThatReadNoColumnDrawsNone: a grid that did not read the columns (a locked week, a business
-// without the reader: Bekleyen T7, T10) draws neither header nor cell -- the page as before -- and a
+// TestWorkHours_AGridThatReadNoColumnDrawsNone: a grid that did not read the columns (a business without the reader;
+// a Phase D lock is read since T8 (a), its cells say so) draws neither header nor cell -- the page as before -- and a
 // month past its cap says why in a status line while the hours stand.
 func TestWorkHours_AGridThatReadNoColumnDrawsNone(t *testing.T) {
 	for _, c := range []struct {

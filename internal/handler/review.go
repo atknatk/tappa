@@ -750,6 +750,9 @@ func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup b
 	// THE LINK BY E-MAIL'S BANNER (M14-22): every section of a linked sign-in while another business
 	// of its address is on no sign-in (accountlinkbusinesses.go). Nothing is read for anybody else.
 	c.AddBusiness = a.addBusinessBanner(r, id)
+	// THE OVERTIME RELEASE'S ANNOUNCEMENT (T21 (a)): every section of head office's panel on the Work Hours switch, until this
+	// membership dismisses it. A branch manager's chrome reads nothing for it (announcement.go).
+	c.OvertimeAnnouncement = a.overtimeAnnouncement(r, id)
 	// THE BRANCH SELECTOR (M17-04): a branch manager of several branches; nothing is read for anybody else.
 	c.Branch = a.branchSelector(r)
 	class, ok := reviewChannelClass(id.Admin)

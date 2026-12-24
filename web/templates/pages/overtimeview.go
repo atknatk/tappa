@@ -80,6 +80,8 @@ type OvertimeRowView struct {
 	NetIncomplete bool
 	// NoPunches is the no_punches exemption: no deduction.
 	NoPunches bool
+	// NetNotComputed is the month's sentence when a week of it was locked before Phase E (T8 (a)); "" otherwise.
+	NetNotComputed string
 }
 
 // OvertimeCellView is one week of a row.

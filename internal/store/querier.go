@@ -4393,7 +4393,8 @@ type Querier interface {
 	InsertWorkWeekLock(ctx context.Context, arg InsertWorkWeekLockParams) (InsertWorkWeekLockRow, error)
 	// A snapshot row, person x day (00161's seal: only the lock's own transaction writes it). Numbers only.
 	InsertWorkWeekLockDay(ctx context.Context, arg InsertWorkWeekLockDayParams) error
-	// A snapshot row, person x week: the total, the raw rows the snapshot read (the late counter's input) and the home flag.
+	// A snapshot row, person x week: the total, the raw rows the snapshot read (the late counter's input), the home flag and
+	// the Phase E figures (00163, 00164: all NULL on a Phase D row; the CHECKs say which are set for which version and row).
 	InsertWorkWeekLockPerson(ctx context.Context, arg InsertWorkWeekLockPersonParams) error
 	// A READ used to label a refused activation for audit_log (internal/invite
 	// classify): "nobody consented / another browser consented" versus the other
@@ -4701,6 +4702,18 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
 	// with it.
 	ListBusinessDayRows(ctx context.Context, arg ListBusinessDayRowsParams) ([]ListBusinessDayRowsRow, error)
+	// ListBusinessDayRows for a SET of people in one statement (the single path's cutoffs, ledger.ParityCutoffs): the same
+	// rows, the same narrowing, per person -- each person's units, own history and exceptions are narrowed by that person's
+	// own starts (the correlated subqueries name the row's employee_id). A tier row ('tenant' | 'location' | 'department')
+	// carries no person: it is read once for every venue and department any person's units name, and the caller hands each
+	// person only the subjects their own units name (dayread.ReadPeople), so each person's facts are ListBusinessDayRows'.
+	//
+	// THE PERSON SET IS THE CALLER'S (@employee_ids) and the statement carries no view: like the overtime readers, a caller
+	// hands it only people it may read (the M17-41 audit's named cost).
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every table it touches, every subquery included, names @tenant_id beside
+	// RLS; the indexes of 00127 and 00160 lead with it.
+	ListBusinessDayRowsOfPeople(ctx context.Context, arg ListBusinessDayRowsOfPeopleParams) ([]ListBusinessDayRowsOfPeopleRow, error)
 	// Checkouts in the window with no open check-in for them to close -- the person's previous
 	// record is a checkout (not a correction's surplus), a check-in of an earlier business day, or
 	// nothing: the "check-in missing" list (M15-06; ADR 0032 §A.6, classes (b) other_day and (c) orphan).
@@ -5154,6 +5167,11 @@ type Querier interface {
 	// computes the haversine distance from the tap's GPS to each location and checks
 	// the < 150 m radius. Returns every location in the tenant so that check can run.
 	ListLocationsForTenant(ctx context.Context, tenantID uuid.UUID) ([]Location, error)
+	// The overtime reader's locked weeks (M17-38 choice 11, T7 (a)): each asked person's home row in the snapshot of a
+	// unit-week whose newest event is a lock, for the weeks from @from_week through @through_week (Mondays). A person is home
+	// at one unit a week (the dated unit; a locked week's unit rows cannot move), so a second row is not expected; should
+	// one appear, the newest lock's row is the one (DISTINCT ON). Rides work_week_locks_tenant_unit_week_idx.
+	ListLockedHomeWeeks(ctx context.Context, arg ListLockedHomeWeeksParams) ([]ListLockedHomeWeeksRow, error)
 	// The business's locked unit-weeks from @from_week on (each unit-week's newest event is a lock): the business-day
 	// writers' lock check (M17-31 choice 11, coarse by level). Rides work_week_locks_tenant_unit_week_idx.
 	ListLockedUnitWeeksFrom(ctx context.Context, arg ListLockedUnitWeeksFromParams) ([]ListLockedUnitWeeksFromRow, error)
@@ -6658,7 +6676,8 @@ type Querier interface {
 	// A lock's snapshot of days: the unit's and the elsewhere minutes of each person's day, the figures a locked week draws
 	// (ADR 0053 §2.2).
 	ListWeekLockDays(ctx context.Context, arg ListWeekLockDaysParams) ([]ListWeekLockDaysRow, error)
-	// A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them).
+	// A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them) and their Phase E figures
+	// (figures_version NULL: a Phase D row).
 	ListWeekLockPeople(ctx context.Context, arg ListWeekLockPeopleParams) ([]ListWeekLockPeopleRow, error)
 	// The REPORTS section's read (M6-07 phase A): the raw material worked hours are
 	// computed from. One row per DIRECTION-CARRYING record, ordered so that one pass

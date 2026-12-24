@@ -1,16 +1,20 @@
 package grid
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/domain/overtime"
 	"github.com/atknatk/tappa/internal/domain/parity"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/worklock"
@@ -35,11 +39,38 @@ type figures struct {
 type countableRead struct {
 	rows   []store.ListCountablePunchesRow
 	cutoff map[uuid.UUID]workweek.CutoffOf
+	// month is the overtime month's reads when the grid's Fixed and Overtime columns are read (wideFor): the countable
+	// rows and the cutoffs of the week's people over the month's read window, read ONCE for both -- rows and cutoff
+	// above are the week's share of them. nil when the columns are not read. A month past the cap is tooMany alone:
+	// the week is then read by itself, under its own cap, and the fold answers ErrTooMany without reading the month
+	// again (the same people over the same window -- the same count).
+	month *monthInputs
+}
+
+// monthInputs are the overtime fold's two reads, shared with the grid's week (m17-batch-bdrows).
+type monthInputs struct {
+	// ids are the people the two reads were for, in byte order: the fold takes the share only for exactly this set
+	// (monthInputsOf) -- tooMany in particular is a count of these people's rows, and says nothing of another set's.
+	ids     []uuid.UUID
+	rows    []store.ListCountablePunchesRow
+	cutoff  map[uuid.UUID]workweek.CutoffOf
+	tooMany bool
+}
+
+// sortedIDs is ids cloned, in byte order, once each.
+func sortedIDs(ids []uuid.UUID) []uuid.UUID {
+	out := slices.Clone(ids)
+	slices.SortFunc(out, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	return slices.Compact(out)
 }
 
 // prefetch reads the countable rows and the cutoffs of w's people in q (the caller's transaction); ErrTooMany past
-// the cap.
-func prefetch(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead) (countableRead, error) {
+// the cap. month, when set, is the overtime month's read window (wideFor): the two reads then run once over it and
+// the week takes its share -- the rows inside the week's widened window, in the statement's order (employee_id,
+// occurred_at, id), and the month's cutoffs, which answer every day the week asks as the week's own read would
+// (ParityCutoffs reads From−2 .. Through+4, and a week's punches ask no day outside the week's). A month past the cap
+// is not the week's refusal: the week is then read alone, as before, and the fold answers ErrTooMany from the mark.
+func prefetch(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead, month *workweek.Range) (countableRead, error) {
 	out := countableRead{cutoff: map[uuid.UUID]workweek.CutoffOf{}}
 	if len(w.People) == 0 {
 		return out, nil
@@ -49,11 +80,32 @@ func prefetch(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w w
 		ids = append(ids, p.EmployeeID)
 	}
 	monday, sunday := gq.Week.Monday(), gq.Week.Sunday()
+	fromAt := workweek.StartOfDay(monday, w.Zone).Add(-24 * time.Hour)
+	untilAt := workweek.StartOfDay(sunday.AddDays(1), w.Zone).Add(24 * time.Hour)
+	if month != nil {
+		got, ok, err := monthPrefetch(ctx, q, gq.TenantID, w, ids, *month, fromAt, untilAt)
+		if err != nil {
+			return countableRead{}, err
+		}
+		if got.tooMany {
+			out.month = &got
+		}
+		if ok {
+			out.month = &got
+			for _, r := range got.rows {
+				if !r.OccurredAt.Before(fromAt) && r.OccurredAt.Before(untilAt) {
+					out.rows = append(out.rows, r)
+				}
+			}
+			out.cutoff = got.cutoff
+			return out, nil
+		}
+	}
 	unscoped := permission.ViewAll()
 	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{
 		TenantID:    gq.TenantID,
-		FromAt:      workweek.StartOfDay(monday, w.Zone).Add(-24 * time.Hour),
-		UntilAt:     workweek.StartOfDay(sunday.AddDays(1), w.Zone).Add(24 * time.Hour),
+		FromAt:      fromAt,
+		UntilAt:     untilAt,
 		EmployeeIds: ids,
 		// The grid's gate is the unit in view and the person in Rows (choice 4), not the report's predicate: the
 		// statement's scope is the whole business, named as a view.
@@ -68,13 +120,75 @@ func prefetch(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w w
 		return countableRead{}, ErrTooMany
 	}
 	out.rows = rows
-	// The single path's cutoffs (ledger.ParityCutoffs, M17-34 B2): the reader Hours, Timesheet, the CSV and /v1 read.
-	cut, err := ledger.ParityCutoffs(ctx, q, gq.TenantID, ids, workweek.Range{From: monday, Through: sunday})
+	// The single path's cutoffs (ledger.ParityCutoffs, M17-34 B2): the reader Hours, Timesheet, the CSV and /v1 read --
+	// here the week read's, which already holds them (cutoffsOf).
+	cut, err := cutoffsOf(ctx, q, gq.TenantID, w, ids, workweek.Range{From: monday, Through: sunday})
 	if err != nil {
-		return countableRead{}, fmt.Errorf("workhours: %w", err)
+		return countableRead{}, err
 	}
 	out.cutoff = cut
 	return out, nil
+}
+
+// monthPrefetch is the month's two reads for the week's people: the countable rows over the month's read window
+// widened by a day each side (the fold's own statement, overtime.go) and the cutoffs over the window. ok is false when
+// the month's window does not hold the week's (no share to take) or the rows passed the cap (tooMany set): no cutoff
+// is read then.
+func monthPrefetch(ctx context.Context, q *store.Queries, tenantID uuid.UUID, w workhours.WeekRead, ids []uuid.UUID,
+	window workweek.Range, weekFrom, weekUntil time.Time) (monthInputs, bool, error) {
+	zone := w.Zone
+	fromAt := workweek.StartOfDay(window.From, zone).Add(-24 * time.Hour)
+	untilAt := workweek.StartOfDay(window.Through.AddDays(1), zone).Add(24 * time.Hour)
+	if fromAt.After(weekFrom) || untilAt.Before(weekUntil) {
+		return monthInputs{}, false, nil
+	}
+	unscoped := permission.ViewAll()
+	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{
+		TenantID:       tenantID,
+		FromAt:         fromAt,
+		UntilAt:        untilAt,
+		EmployeeIds:    ids,
+		ScopeAll:       unscoped.All(),
+		ScopeLocations: unscoped.Locations(),
+		RowLimit:       ledger.ReportEventCap + 1,
+	})
+	if err != nil {
+		return monthInputs{}, false, fmt.Errorf("workhours: read the countable punches: %w", err)
+	}
+	if len(rows) > ledger.ReportEventCap {
+		return monthInputs{ids: sortedIDs(ids), tooMany: true}, false, nil
+	}
+	cut, err := cutoffsOf(ctx, q, tenantID, w, ids, window)
+	if err != nil {
+		return monthInputs{}, false, err
+	}
+	return monthInputs{ids: sortedIDs(ids), rows: rows, cutoff: cut}, true, nil
+}
+
+// cutoffsOf is ledger.ParityCutoffs(ids, rng) taken from the week read (w.Cutoffs) when that read holds every one of
+// ids and covers ParityCutoffs' own window (rng two days before, four after) -- by construction it does for the grid's
+// week and its owning month -- and ParityCutoffs' own statement otherwise. A day inside both windows resolves alike.
+func cutoffsOf(ctx context.Context, q *store.Queries, tenantID uuid.UUID, w workhours.WeekRead, ids []uuid.UUID,
+	rng workweek.Range) (map[uuid.UUID]workweek.CutoffOf, error) {
+	from, through := rng.From.AddDays(-2), rng.Through.AddDays(4)
+	held := w.Cutoffs != nil && !w.CutoffWindow.From.After(from) && !w.CutoffWindow.Through.Before(through)
+	out := make(map[uuid.UUID]workweek.CutoffOf, len(ids))
+	for _, id := range ids {
+		c, ok := w.Cutoffs[id]
+		if !ok {
+			held = false
+			break
+		}
+		out[id] = c
+	}
+	if held {
+		return out, nil
+	}
+	cut, err := ledger.ParityCutoffs(ctx, q, tenantID, ids, rng)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: %w", err)
+	}
+	return cut, nil
 }
 
 // venueOf is a countable row's venue: its own, or its site's on a holding row (FD-19; K-30 -- a peer's row has no
@@ -168,7 +282,8 @@ func deref(s *string) string {
 
 // Freeze is worklock.Freezer (M17-31's TODO(M17-32)): the snapshot of a unit's week for the people the lock read, in
 // the lock's own transaction, by the same computation the grid draws -- the snapshot is what the page showed at the
-// lock's moment (ADR 0053 §2.2). The Q70 bit plays no part in a minute, so no leave is read.
+// lock's moment (ADR 0053 §2.2). The Q70 bit plays no part in a minute, so the minutes read no leave; the Phase E figures
+// (lockFigures) are the overtime reader's own, credit included.
 func (s *Service) Freeze(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week, people []workhours.Person) (worklock.Snapshot, error) {
 	w, err := workhours.ReadWeek(ctx, q, tenantID, unit, week)
 	if err != nil {
@@ -177,11 +292,15 @@ func (s *Service) Freeze(ctx context.Context, q *store.Queries, tenantID uuid.UU
 	w.People = people
 	// Head office's figures (the lock is ActWeekLock's): the snapshot's elsewhere minutes include partner venues.
 	gq := workhours.GridQuery{TenantID: tenantID, Unit: unit, Week: week, View: permission.ViewAll()}
-	read, err := prefetch(ctx, q, gq, w)
+	read, err := prefetch(ctx, q, gq, w, nil)
 	if err != nil {
 		return worklock.Snapshot{}, err
 	}
 	figs, err := compute(gq, w, read, nil)
+	if err != nil {
+		return worklock.Snapshot{}, err
+	}
+	phaseE, err := s.lockFigures(ctx, q, tenantID, unit, week, people)
 	if err != nil {
 		return worklock.Snapshot{}, err
 	}
@@ -203,7 +322,74 @@ func (s *Service) Freeze(ctx context.Context, q *store.Queries, tenantID uuid.UU
 			}
 		}
 		out.People = append(out.People, worklock.SnapshotPerson{EmployeeID: p.EmployeeID, TotalMinutes: total,
-			RowsSeen: int32(p.RowsSeen()), Home: p.Home})
+			RowsSeen: int32(p.RowsSeen()), Home: p.Home, Figures: phaseE[p.EmployeeID]})
+	}
+	return out, nil
+}
+
+// lockFigures is each snapshot person's Phase E figures (M17-38 choice 10, M17-39 choice 6), in the lock's transaction:
+// the overtime reader's week (Service.overtime -- the same reads, the same grid.Credits, the same single path; no second
+// credit or contract computation, Kabul 6) in head office's figures (the lock is ActWeekLock's: every venue, partner
+// venues counted, the credit's leave unscoped), and the unit's planned minutes from the Shifts grid's own path
+// (shifts.PlannedMinutes). Whether the week is over is not frozen, so no rule and no instant are given: the reader then
+// takes every week as not over, which no frozen column reads.
+//
+// nil when the business has no overtime reader (the release switch off, or the wiring handed no source): the rows are
+// Phase D's, figures_version NULL. So are they when the month passed the countable cap (ErrTooMany): the week's own
+// read is under its cap (Freeze read it), so the lock -- the payroll hours -- goes ahead, and a cut month read is not
+// frozen; the Overtime page cannot net that month either (it says too many), and the week reads "not computed" (T8 (a)).
+func (s *Service) lockFigures(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week, people []workhours.Person) (map[uuid.UUID]*worklock.Figures, error) {
+	if len(people) == 0 || s.overtimeOn == nil || s.credits == nil || s.weeks == nil || !s.overtimeOn(tenantID) {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, 0, len(people))
+	for _, p := range people {
+		ids = append(ids, p.EmployeeID)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	read, err := s.overtime(ctx, q, monthPre{}, OvertimeQuery{TenantID: tenantID, Month: week.OwningMonth(), People: ids,
+		Partners: PartnersCounted, CreditView: permission.ViewAll()}, ids)
+	switch {
+	case errors.Is(err, ErrTooMany):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	plan, err := shifts.PlannedMinutes(ctx, q, tenantID, shifts.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID}, week, ids)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: the planned hours: %w", err)
+	}
+	weeks := make(map[uuid.UUID]overtime.WeekResult, len(read.people))
+	for _, p := range read.people {
+		for _, r := range p.Month.Weeks {
+			if r.Week == week {
+				weeks[p.EmployeeID] = r
+			}
+		}
+	}
+	out := make(map[uuid.UUID]*worklock.Figures, len(people))
+	for _, p := range people {
+		r, ok := weeks[p.EmployeeID]
+		if !ok {
+			return nil, fmt.Errorf("workhours: the overtime read has no week for a snapshot person")
+		}
+		if r.State == overtime.NotComputed {
+			// The person's home week is locked before Phase E (a visitor here: the unit-week being locked is not locked,
+			// so no home row is). Their standing at that lock is unknown, and an empty reason is not "eligible": this unit
+			// keeps no figure for them either, and the row is Phase D's (T8 (a)).
+			continue
+		}
+		f := &worklock.Figures{Version: worklock.FiguresVersion, Applies: r.Reason == "", Planned: plan[p.EmployeeID].Minutes}
+		if p.Home {
+			worked, unbucketed, credit := r.Worked, int32(r.Unbucketed), int16(r.CreditDays)
+			f.Worked, f.Unbucketed, f.CreditDays = &worked, &unbucketed, &credit
+			if f.Applies {
+				owed := r.Owed
+				f.Owed = &owed
+			}
+		}
+		out[p.EmployeeID] = f
 	}
 	return out, nil
 }
@@ -224,7 +410,7 @@ func (s *Service) OpenDays(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, u
 	}
 	w.People = people
 	gq := workhours.GridQuery{TenantID: tenantID, Unit: unit, Week: week, View: permission.ViewAll()}
-	read, err := prefetch(ctx, q, gq, w)
+	read, err := prefetch(ctx, q, gq, w, nil)
 	if err != nil {
 		return worklock.OpenDays{}, err
 	}

@@ -1011,8 +1011,8 @@ func run() error {
 		return err
 	}
 	// M17-38: the overtime reader's sources -- the same parity switch, leave's credit source (grid.Credits) and the
-	// week source. Bekleyen: T7 -- grid.LiveWeeks scores a locked week from the live read until T7 is answered.
-	workHoursGrid.UseOvertime(records.UsesParity, leaveWrites, grid.LiveWeeks{})
+	// week source: grid.SnapshotWeeks scores a locked week from its snapshot (T7 (a), T10 (a)).
+	workHoursGrid.UseOvertime(records.UsesParity, leaveWrites, grid.SnapshotWeeks{})
 	weekLocks, err := worklock.New(data, trail, records.UsesParity, workHoursGrid, slog.Default())
 	if err != nil {
 		return err
@@ -1034,6 +1034,9 @@ func run() error {
 	panelOptions = append(panelOptions, handler.Overtime(handler.OvertimeDeps{
 		Rows: staff, Figures: workHoursGrid, Today: shiftPlan, On: records.UsesParity, TooMany: grid.ErrTooMany,
 	}))
+	// THE OVERTIME RELEASE'S ANNOUNCEMENT (T21 (a)): behind the Overtime page's own gate above (the same switch), for head
+	// office alone, dismissed per membership in the members' preferences (migration 00165).
+	panelOptions = append(panelOptions, handler.PanelAnnouncements(panelPrefs))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, slog.Default())

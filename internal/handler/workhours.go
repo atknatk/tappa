@@ -362,6 +362,9 @@ const (
 	workHoursFixedTip         = "Weekly contract, less approved leave. Home unit only."
 	workHoursOvertimeTip      = "Weekly, before netting: this unit's hours less Fixed Hours, and every hour a visitor works here. The month is netted on the Overtime page."
 	workHoursOvertimeUnread   = "This month holds too many records to count Fixed Hours and Overtime, so neither column is drawn. The hours below are complete."
+	// workHoursNotComputed is a cell of a person whose lock snapshot predates the column (T8 (a); M17-39 choice 6): the
+	// week was locked before the figure was kept, and the live figure is not drawn in its place (ADR 0053 §2.2).
+	workHoursNotComputed = "Not computed when the week was locked"
 )
 
 // workHoursColumnsOf is the four columns as shape draws them, with the two hints and the unread month's line.
@@ -596,6 +599,12 @@ func workHoursRowOf(p workhours.Row, zebra bool, week workweek.Week, open dayOpe
 	row.Shown = shape.shown()
 	row.Fixed, row.Overtime, row.OvertimeHint = workHoursFixed(p.Fixed), workHoursSigned(p.Overtime), workHoursHint(p)
 	row.Planned, row.Difference = workHoursFixed(p.Planned), workHoursSigned(p.Difference)
+	if p.NotComputed {
+		row.Fixed, row.Overtime = workHoursNotComputed, pages.WorkHoursSigned{Text: workHoursNotComputed}
+	}
+	if p.PlanNotComputed {
+		row.Planned, row.Difference = workHoursNotComputed, pages.WorkHoursSigned{Text: workHoursNotComputed}
+	}
 	if p.Unbucketed > 0 {
 		row.Incomplete = plural(p.Unbucketed, "record", "records") + " couldn't be placed in a work day"
 	}

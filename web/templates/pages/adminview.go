@@ -643,7 +643,24 @@ type PanelChrome struct {
 	// its e-mail address and is on no sign-in (M14-22, linkbusinesses.templ). The zero value draws
 	// nothing, and the chrome is then byte-for-byte what it was before M14-22.
 	AddBusiness PanelAddBusiness
+
+	// OvertimeAnnouncement is the overtime release's one-time announcement (T21 (a), announcement.templ): every section of the
+	// owner's and head office's panel while the business's Work Hours switch is on and until this membership dismisses it. The
+	// zero value draws nothing, and the chrome is then byte-for-byte what it was before T21.
+	OvertimeAnnouncement PanelAnnouncement
 }
+
+// PanelAnnouncement is a one-time announcement's dismiss form: the press's address and the page it returns to. The words are
+// the template's own -- the user approved them as written (2026-12-24) -- so no string of the announcement passes through here.
+type PanelAnnouncement struct {
+	// Action is the dismiss POST's path; "" draws nothing.
+	Action string
+	// Back is the page the press returns to (the handler checks it again against the route inventory).
+	Back string
+}
+
+// Shown reports whether the announcement is drawn.
+func (a PanelAnnouncement) Shown() bool { return a.Action != "" }
 
 // Crumb is one step of a section's breadcrumb trail.
 type Crumb struct {

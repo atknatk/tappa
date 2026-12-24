@@ -2162,7 +2162,7 @@ func TestIdentity00072_DownRefusesWhileItHoldsSomethingAndOtherwiseWalksBackAndU
 		"locations":                      "00111's Down: live_qr_displays' composite FK to locations (it LOCKs it first); 00122's Down: admin_user_scopes' composite FK (M17-03); 00127's Down: the unit history's composite FK (M17-08); 00142's Down: the shift plan's three keys (it LOCKs it first; M17-12); 00144's Down: leave_records' key (it LOCKs it first; M17-20); 00160's Down: the tier history's key (it LOCKs it first; M17-28); 00161's Down: work_week_locks' composite FK (it LOCKs it first; M17-31)",
 		"departments":                    "00127's Down: the unit history's composite FK to departments (it LOCKs it first; M17-08); 00142's Down: the shift plan's three keys (it LOCKs it first; M17-12); 00144's Down: leave_records' key (it LOCKs it first; M17-20); 00160's Down: the tier history's key (it LOCKs it first; M17-28); 00161's Down: work_week_locks' composite FK (it LOCKs it first; M17-31)",
 		"employee_unit_assignments":      "00127's Down locks and drops its own table (M17-08); 00161's Down LOCKs it first and drops the week lock's belt (M17-31)",
-		"admin_preferences":              "00128's Down locks and drops its own table (M17-10)",
+		"admin_preferences":              "00128's Down locks and drops its own table (M17-10); 00165's Down LOCKs it first, removes the dismissals and narrows its key CHECK (T21)",
 		"planned_shifts":                 "00142's Down locks and drops its own table; 00143's Down locks it first and drops its commit-time trigger and key indexes (M17-12)",
 		"shift_log":                      "00142's Down locks and drops its own table; 00143's Down locks it first and drops its commit-time trigger and key indexes (M17-12); 00144's Down: leave_records' and leave_steps' plan-entry keys (it LOCKs it first; M17-20)",
 		"shift_templates":                "00142's Down locks and drops its own table; 00143's Down locks it first and drops its commit-time trigger and key indexes (M17-12)",
@@ -2186,7 +2186,7 @@ func TestIdentity00072_DownRefusesWhileItHoldsSomethingAndOtherwiseWalksBackAndU
 		"punch_claim_decisions":          "00161's Down LOCKs it first and drops the week lock's belt (M17-31)",
 		"work_week_locks":                "00161's Down locks and drops its own table (M17-31)",
 		"work_week_lock_days":            "00161's Down locks and drops its own table (M17-31)",
-		"work_week_lock_people":          "00161's Down locks and drops its own table (M17-31)",
+		"work_week_lock_people":          "00161's Down locks and drops its own table (M17-31); 00164's and 00163's Downs LOCK it first and drop the Phase E columns (M17-39, M17-38)",
 	}
 	walked := strongTableLocksOutside(t, ctx, tx, tables)
 	for _, w := range walked {
