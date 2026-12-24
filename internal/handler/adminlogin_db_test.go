@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"sort"
@@ -45,6 +46,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/review"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/policy"
 	"github.com/atknatk/tappa/internal/session"
@@ -174,6 +176,12 @@ type panelHarnessOptions struct {
 	// card wires the person card's screens with the REAL tenant.Staff over this database (M17-06), as cmd/tappa
 	// does. Off by default: the People page of every other test stays the page it was.
 	card bool
+	// trustedProxies, when set, mounts httpx.RealIP over these hops first on the harness router, as
+	// httpx.NewRouter does with cfg.TrustedProxies -- so a test can speak as a client behind a trusted
+	// proxy (X-Forwarded-For), and every per-address budget and adminauth's work source key on that
+	// client exactly as they do in production. nil keeps the bare router (ClientIP's fallback: the TCP
+	// peer, and no work source).
+	trustedProxies []netip.Prefix
 }
 
 func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
@@ -200,6 +208,9 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 	// round rather than the check being relaxed for tests. chi accepts routes added
 	// before the first request is served.
 	r := chi.NewRouter()
+	if o.trustedProxies != nil {
+		r.Use(httpx.RealIP(o.trustedProxies))
+	}
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 
