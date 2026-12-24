@@ -62,14 +62,16 @@ type Counts struct {
 	LeaveSteps   int64
 }
 
-// maxAfterDays is the largest day count the query's int parameter holds.
-const maxAfterDays = 1<<31 - 1
+// maxAfterDays is the longest period counted: a hundred years, deploy/README.md's dry-run block's ceiling. Past it a
+// count says nothing a hundred years does not, and a large enough count would move the cutoff out of the date range
+// (22008).
+const maxAfterDays = 36500
 
 var (
 	// ErrNegativeDays: a period is never negative.
 	ErrNegativeDays = errors.New("retention: the day count is negative")
-	// ErrTooManyDays: the day count does not fit the query's parameter.
-	ErrTooManyDays = errors.New("retention: the day count is out of range")
+	// ErrTooManyDays: the day count is past maxAfterDays.
+	ErrTooManyDays = errors.New("retention: the day count is above 36500")
 	// ErrNoClock: the clock is the caller's argument and a zero time is no clock.
 	ErrNoClock = errors.New("retention: no clock")
 	// ErrNoBusiness: the business's row is not visible in its own context (or the id is the nil id).

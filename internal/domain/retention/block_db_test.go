@@ -80,18 +80,11 @@ func dryRunLines(results []*pgconn.Result) *pgconn.Result {
 	return nil
 }
 
-// TestDryRunBlockDB_TheBlockCountsAsTheCounterDoes [H63-d]: exactly one line carries the distinctive business's five
-// figures (7 / 3 / 5 / 11 / 13), the same five Counter.Count gives; the columns are a place and the five figures.
-func TestDryRunBlockDB_TheBlockCountsAsTheCounterDoes(t *testing.T) {
-	w := newRTWorld(t)
-	now, cutoff := w.dbClock(30)
-	b, want := w.distinctive(cutoff)
-	got, err := w.counter.Count(w.ctx, b.tenant, now, 30)
-	if err != nil || got != want {
-		t.Fatalf("PREMISE: Count = %+v, %v; want %+v", got, err, want)
-	}
-
-	results, code, msg := runDryRun(t, w.ctx, os.Getenv("DATABASE_MIGRATE_URL"), withDays(dryRunBlock(t), "30"))
+// dryRunMatches runs the block as tappa_owner for 30 days, checks its shape -- the columns are a place and the five
+// figures, none an id or a name, the places in order -- and returns how many lines carry the five figures of want.
+func dryRunMatches(t *testing.T, ctx context.Context, want Counts) int {
+	t.Helper()
+	results, code, msg := runDryRun(t, ctx, os.Getenv("DATABASE_MIGRATE_URL"), withDays(dryRunBlock(t), "30"))
 	if code != "" {
 		t.Fatalf("the block as tappa_owner: SQLSTATE %s (%s), want it to run", code, msg)
 	}
@@ -111,14 +104,12 @@ func TestDryRunBlockDB_TheBlockCountsAsTheCounterDoes(t *testing.T) {
 			t.Errorf("the column %q names an id or a name", n)
 		}
 	}
-	wantLine := []int64{got.LeftPeople, got.UndatedArchived, got.PersonalRows, got.LeaveRecords, got.LeaveSteps}
-	matches, previous := 0, int64(0)
+	wantLine := []int64{want.LeftPeople, want.UndatedArchived, want.PersonalRows, want.LeaveRecords, want.LeaveSteps}
+	matches := 0
 	for i, row := range out.Rows {
-		place, err := strconv.ParseInt(string(row[0]), 10, 64)
-		if err != nil || place != int64(i+1) || place <= previous {
+		if place, err := strconv.ParseInt(string(row[0]), 10, 64); err != nil || place != int64(i+1) {
 			t.Errorf("line %d's place is %q, want %d (the lines in their order)", i, row[0], i+1)
 		}
-		previous = place
 		same := true
 		for j, v := range wantLine {
 			n, err := strconv.ParseInt(string(row[j+1]), 10, 64)
@@ -131,13 +122,34 @@ func TestDryRunBlockDB_TheBlockCountsAsTheCounterDoes(t *testing.T) {
 			matches++
 		}
 	}
-	if matches != 1 {
-		t.Errorf("%d lines carry the distinctive figures %v, want exactly one", matches, wantLine)
+	return matches
+}
+
+// TestDryRunBlockDB_TheBlockCountsAsTheCounterDoes [H63-d]: the block's lines carrying this test's distinctive figures
+// (8 / 4 / 6 / 12 / 14 -- not the count test's 7 / 3 / 5 / 11 / 13) grow by exactly one when its business is built,
+// and that business's figures are the same five Counter.Count gives. The baseline is the block's own count before the
+// business exists: leave rows cannot be deleted, so a database a run has used before already holds such a line.
+func TestDryRunBlockDB_TheBlockCountsAsTheCounterDoes(t *testing.T) {
+	w := newRTWorld(t)
+	now, cutoff := w.dbClock(30)
+	want := Counts{LeftPeople: 8, UndatedArchived: 4, PersonalRows: 6, LeaveRecords: 12, LeaveSteps: 14}
+	before := dryRunMatches(t, w.ctx, want)
+	b, built := w.distinctive(cutoff, 1)
+	if built != want {
+		t.Fatalf("PREMISE: the fixture builds %+v, want %+v", built, want)
+	}
+	got, err := w.counter.Count(w.ctx, b.tenant, now, 30)
+	if err != nil || got != want {
+		t.Fatalf("PREMISE: Count = %+v, %v; want %+v", got, err, want)
+	}
+	if after := dryRunMatches(t, w.ctx, want); after != before+1 {
+		t.Errorf("%d lines carry the distinctive figures after the business is built, %d before; want one more", after, before)
 	}
 }
 
 // TestDryRunBlockDB_TheBlockStopsBeforeAFigure [H63-e]: a role under RLS (42501), no variable (42601), a day count that
-// is no whole number or not an int (22P02, the guard's own sentence) and a negative one (22023) each stop the block
+// is no whole number or not an int (22P02, the guard's own sentence), a negative one and one past 36500 days (22023)
+// each stop the block
 // before its SELECT; none of the errors repeats the value. CONTROL: the owner role with a day count runs it.
 func TestDryRunBlockDB_TheBlockStopsBeforeAFigure(t *testing.T) {
 	w := newRTWorld(t)
@@ -155,6 +167,9 @@ func TestDryRunBlockDB_TheBlockStopsBeforeAFigure(t *testing.T) {
 		{"past int", owner, withDays(block, "99999999999"), "99999999999", "22P02", "not a whole number of days"},
 		{"empty", owner, withDays(block, ""), "", "22P02", "not a whole number of days"},
 		{"negative", owner, withDays(block, "-1"), "-1", "22023", "negative"},
+		{"CONTROL: the ceiling, 36500 days", owner, withDays(block, "36500"), "36500", "", ""},
+		{"past the ceiling", owner, withDays(block, "36501"), "36501", "22023", "above 36500"},
+		{"far past the ceiling (a cutoff out of the date range)", owner, withDays(block, "2000000000"), "2000000000", "22023", "above 36500"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			results, code, msg := runDryRun(t, w.ctx, c.dsn, c.text)

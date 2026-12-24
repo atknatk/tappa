@@ -11571,8 +11571,8 @@ sıra numarası ve beş sayı; işletmenin adı da id'si de yoktur. Sıra beş s
 
 **Nasıl koşulur.** `tappa_owner` ile, `psql -v ON_ERROR_STOP=1 -v after_days=<gün>`. Blok salt okuma işlemidir ve hiçbir şey yazmaz.
 İlk iki ifadesi zaman sınırlarıdır (kilit beklemesi 2 sn, ifade 60 sn). Bekçi: RLS'li bir rol (`tappa_app`) yanlış 0 okumasın diye
-rolü sorar ve 42501 ile durur; gün tam sayı değilse ya da `int` aralığında değilse 22P02, negatifse 22023 ile durur — üçü de sayı
-basmaz. `-v after_days` verilmezse psql değişkeni çözmez ve blok sözdizimi hatasıyla (42601) durur.
+rolü sorar ve 42501 ile durur; gün tam sayı değilse ya da `int` aralığında değilse 22P02, negatifse ya da 36500'ü (yüz yıl,
+`Counter.Count`'un da tavanı) aşıyorsa 22023 ile durur — hiçbiri sayı basmaz; tavan kesimin tarih aralığından taşmasını (22008) da önler. `-v after_days` verilmezse psql değişkeni çözmez ve blok sözdizimi hatasıyla (42601) durur.
 
 ```sql
 BEGIN READ ONLY;
@@ -11596,6 +11596,10 @@ BEGIN
     END;
     IF v_days < 0 THEN
         RAISE EXCEPTION 'Q13 dry run: after_days is negative; a period is never negative'
+            USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    IF v_days > 36500 THEN
+        RAISE EXCEPTION 'Q13 dry run: after_days is above 36500 (a hundred years); the count takes no longer period'
             USING ERRCODE = 'invalid_parameter_value';
     END IF;
 END

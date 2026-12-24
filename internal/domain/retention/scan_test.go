@@ -31,6 +31,10 @@ var scanImports = []string{
 // scanStore are the store methods the package may call (a3) -- retention.sql's names, one for one.
 var scanStore = []string{"MarkRetentionReadOnly", "CountRetentionReach"}
 
+// scanPackageNames are the names the package may take from db and pgx (a3): the transaction's type and the no-row
+// error -- no pool, no other transaction runner, no batch.
+var scanPackageNames = map[string][]string{"db": {"TxFunc"}, "pgx": {"Tx", "ErrNoRows"}}
+
 // scanRawCalls are the pgx methods that take SQL text or a raw write (a4).
 var scanRawCalls = []string{"Query", "QueryRow", "Exec", "SendBatch", "CopyFrom", "Prepare"}
 
@@ -186,6 +190,10 @@ func scanGoFindings(files map[string]string) []string {
 			if !slices.Contains(scanImports, path) {
 				out = append(out, "a5: "+name+" imports "+path)
 			}
+			// A renamed, dot or blank import would hide store, db or pgx from the rules below, which read them by name.
+			if imp.Name != nil {
+				out = append(out, "a5: "+name+" imports "+path+" as "+imp.Name.Name)
+			}
 		}
 		direct := map[ast.Node]bool{}
 		var calls []ast.Node
@@ -210,6 +218,11 @@ func scanGoFindings(files map[string]string) []string {
 			case *ast.SelectorExpr:
 				if id, ok := v.X.(*ast.Ident); ok && id.Name == "store" && !slices.Contains(storeNames, v.Sel.Name) {
 					out = append(out, "a3: "+name+" names store."+v.Sel.Name)
+				}
+				if id, ok := v.X.(*ast.Ident); ok {
+					if allowed, listed := scanPackageNames[id.Name]; listed && !slices.Contains(allowed, v.Sel.Name) {
+						out = append(out, "a3: "+name+" names "+id.Name+"."+v.Sel.Name)
+					}
 				}
 			case *ast.CallExpr:
 				if isStoreNew(v) {
@@ -302,6 +315,11 @@ func TestRetentionScan_ThePackageHoldsNoWritePath(t *testing.T) {
 		{"a raw QueryRow", "a4", "plant.go", "", "package retention\n\nfunc planted(tx any) { _ = tx.QueryRow(nil, \"SELECT 1\") }\n"},
 		{"a domain import", "a5", "count.go", storeImport, storeImport + "\n\t\"github.com/atknatk/tappa/internal/domain/tenant\""},
 		{"an HTTP import", "a5", "count.go", storeImport, storeImport + "\n\t\"net/http\""},
+		{"store renamed", "a5", "count.go", storeImport, "st " + storeImport},
+		{"store as a dot import", "a5", "count.go", storeImport, ". " + storeImport},
+		{"db's pool", "a3", "plant.go", "", "package retention\n\nvar planted *db.DB\n"},
+		{"db's other runner", "a3", "plant.go", "", "package retention\n\nvar planted = db.WithTenantIn\n"},
+		{"pgx's own transaction runner", "a3", "plant.go", "", "package retention\n\nvar planted = pgx.BeginFunc\n"},
 		{"the count in a plain WithTenant", "r", "count.go", "err := readOnlyTenant(ctx, c.data, tenant, func(", "err := c.data.WithTenant(ctx, tenant, func("},
 		{"a second transaction", "r", "plant.go", "", "package retention\n\nfunc planted(d Database) { _ = d.WithTenantIn(nil, nil, nil) }\n"},
 		{"the mark after the work", "r", "count.go",

@@ -23,6 +23,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/store"
 )
 
 // rtWorld is the app's pool (tappa_app), an owner connection for the fixtures and the counter.
@@ -157,26 +158,30 @@ func (w *rtWorld) dbClock(afterDays int) (time.Time, time.Time) {
 
 func day(t time.Time, d int) string { return t.AddDate(0, 0, d).Format(time.DateOnly) }
 
-// distinctive builds the card's business: 7 left people, 3 undated archives, 5 filled personal rows, 11 leave records
-// and 13 steps reached -- five different figures, so the dry-run block and Count cannot agree by accident -- and, on
-// each side of every rule, rows that are not reached. Every date is at least five days from the cutoff (the clock is
-// read once; a midnight between two reads moves nothing).
-func (w *rtWorld) distinctive(cutoff time.Time) (*rtBusiness, Counts) {
+// rtColumns are the ten value columns, in the order the fixture fills them.
+var rtColumns = []string{"nickname", "gender", "birth_date", "nationality", "greeting_language", "id_card_number",
+	"passport_number", "address", "phone_primary", "phone_secondary"}
+
+// distinctive builds a business that reaches 7+p left people, 3+p undated archives, 5+p filled personal rows, 11+p
+// leave records and 13+p steps -- five different figures, so the dry-run block and Count cannot agree by accident, and
+// a different p gives each test its own five -- and, on each side of every rule, rows that are not reached. Every date
+// is at least five days from the cutoff (the clock is read once; a midnight between two reads moves nothing).
+func (w *rtWorld) distinctive(cutoff time.Time, p int) (*rtBusiness, Counts) {
 	w.t.Helper()
 	b := w.business()
 	var left []uuid.UUID
-	for i := range 7 {
+	for i := range 7 + p {
 		left = append(left, b.person("deactivated", day(cutoff, -5-60*i)))
 	}
-	for i, column := range []string{"nickname", "gender", "birth_date", "nationality", "greeting_language"} {
-		b.personal(left[i], column)
+	for i := range 5 + p {
+		b.personal(left[i], rtColumns[i%len(rtColumns)])
 	}
-	b.personal(left[5], "") // a row with no value: not counted
-	steps := b.leave(left[0], 6, 2) + b.leave(left[1], 5, 0)
+	b.personal(left[5+p], "") // a row with no value: not counted
+	steps := b.leave(left[0], 6+p, 2) + b.leave(left[1], 5, 0)
 
 	// Not reached: the undated archive (counted apart), the left-after-the-cutoff, an active and an invited person
 	// with an old termination date -- each with a filled personal row and a leave record.
-	for range 3 {
+	for range 3 + p {
 		u := b.person("deactivated", "")
 		b.personal(u, "phone_primary")
 		b.leave(u, 1, 0)
@@ -189,18 +194,20 @@ func (w *rtWorld) distinctive(cutoff time.Time) (*rtBusiness, Counts) {
 		b.personal(p, "address")
 		b.leave(p, 1, 0)
 	}
-	if steps != 13 {
-		w.t.Fatalf("PREMISE: the fixture wrote %d reached steps, want 13", steps)
+	if steps != 13+p {
+		w.t.Fatalf("PREMISE: the fixture wrote %d reached steps, want %d", steps, 13+p)
 	}
-	return b, Counts{LeftPeople: 7, UndatedArchived: 3, PersonalRows: 5, LeaveRecords: 11, LeaveSteps: 13}
+	n := int64(p)
+	return b, Counts{LeftPeople: 7 + n, UndatedArchived: 3 + n, PersonalRows: 5 + n, LeaveRecords: 11 + n, LeaveSteps: 13 + n}
 }
 
-// TestCountDB_TheDefinitionCountsWhatItSays [H63-c]: the distinctive business's five figures; a second business's
-// rows are not in them and its own count is its own; a business id nothing has is ErrNoBusiness, not zeros.
+// TestCountDB_TheDefinitionCountsWhatItSays [H63-c]: the distinctive business's five figures (7 / 3 / 5 / 11 / 13); a
+// second business's rows are not in them and its own count is its own; a business id nothing has is ErrNoBusiness,
+// not zeros.
 func TestCountDB_TheDefinitionCountsWhatItSays(t *testing.T) {
 	w := newRTWorld(t)
 	now, cutoff := w.dbClock(30)
-	a, want := w.distinctive(cutoff)
+	a, want := w.distinctive(cutoff, 0)
 
 	other := w.business()
 	for range 2 {
@@ -218,6 +225,35 @@ func TestCountDB_TheDefinitionCountsWhatItSays(t *testing.T) {
 	}
 	if _, err := w.counter.Count(w.ctx, uuid.New(), now, 30); !errors.Is(err, ErrNoBusiness) {
 		t.Errorf("Count(an id no business has) = %v, want ErrNoBusiness", err)
+	}
+}
+
+// TestCountDB_AnotherBusinessIsNotSeenUnderRLS [H63-c]: the count's statement, run as tappa_app in business A's
+// context with business B's id, gives no row -- RLS hides B's tenants row, and nothing in the statement's WHERE
+// excludes it (it names B). CONTROL: the same call in B's own context gives B's figures.
+func TestCountDB_AnotherBusinessIsNotSeenUnderRLS(t *testing.T) {
+	w := newRTWorld(t)
+	now, cutoff := w.dbClock(30)
+	a := w.business()
+	b := w.business()
+	p := b.person("deactivated", day(cutoff, -10))
+	b.personal(p, "nickname")
+	b.leave(p, 1, 0)
+	count := func(in uuid.UUID) (store.CountRetentionReachRow, error) {
+		var row store.CountRetentionReachRow
+		err := w.data.WithTenant(w.ctx, in, func(ctx context.Context, tx pgx.Tx) error {
+			var err error
+			row, err = store.New(tx).CountRetentionReach(ctx, store.CountRetentionReachParams{TenantID: b.tenant, Now: now, AfterDays: 30})
+			return err
+		})
+		return row, err
+	}
+	if _, err := count(a.tenant); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("B's count in A's context: %v, want no row (RLS)", err)
+	}
+	want := store.CountRetentionReachRow{LeftPeople: 1, PersonalRows: 1, LeaveRecords: 1, LeaveSteps: 1}
+	if got, err := count(b.tenant); err != nil || got != want {
+		t.Errorf("CONTROL: B's count in B's context = %+v, %v; want %+v", got, err, want)
 	}
 }
 

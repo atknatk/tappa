@@ -4078,12 +4078,12 @@ satırları; (5) o kayıtların `leave_steps` satırları.
      listesindendir — `MarkRetentionReadOnly`, `CountRetentionReach` (`retention.sql`'in ad kümesiyle birebir); (a4) `Query(`, `QueryRow(`,
      `Exec(` çağrısı yoktur (ham SQL dizesi yolu kapalı); (a5) paketin import'ları adlı bir izin listesindendir — standart kütüphanenin
      `context`, `errors`, `fmt`, `log/slog`, `time`'ı, `github.com/google/uuid`, `github.com/jackc/pgx/v5`, `internal/db`, `internal/store`
-     (başka bir alan paketi ya da HTTP yok; **KONTROL:** dikilmiş bir `internal/domain/tenant` ve `net/http` import'u kırmızı). Bu tarama *"paketin kaynağında yazma ifadesi yok"* der; çalışma anını kanıtlamaz.
+     (başka bir alan paketi ya da HTTP yok; adlandırılmış, nokta ya da boş import yok — `st "…/internal/store"` a3'ü ve "r"yi atlatamaz; `db.` ve `pgx.`'ten yalnız `TxFunc`, `Tx`, `ErrNoRows` adları; **KONTROL:** dikilmiş bir `internal/domain/tenant` ve `net/http` import'u, yeniden adlandırılmış ve nokta `store` import'u, `db.DB`, `db.WithTenantIn` ve `pgx.BeginFunc` kırmızı). Bu tarama *"paketin kaynağında yazma ifadesi yok"* der; çalışma anını kanıtlamaz.
      (b) DB: `readOnlyTenant`'a verilen bir `fn`'deki `INSERT` 25006 ile reddedilir (paket içi test, aynı yardımcı); **KONTROL:** aynı
      `INSERT` düz `db.WithTenant`'ta geçer (geri alınır). Tarama ayrıca `Count`'un okumayı yalnız `readOnlyTenant`'tan yaptığını ve
      paketteki tek `WithTenant` çağrısının onun içinde olduğunu sınar. İkisi birlikte *"Count'un işlemi salt okumadır ve paket yazma
      ifadesi taşımaz"* der.
-   - **DB testleri:** iki işletme (RLS: A'nın sayımı B'yi görmez); kesimin iki yanında ayrılmış kişi; **tarihsiz arşiv fikstürü** (sayı (2)
+   - **DB testleri:** iki işletme — **RLS:** `tappa_app` olarak A'nın `WithTenant`'ında `CountRetentionReach(B)` satır vermez (yüklem B'yi adlandırır, gizleyen RLS'tir; **KONTROL:** B'nin bağlamında B'nin sayıları) ve açık yüklem: A'nın sayımı B'nin satırlarını içermez; kesimin iki yanında ayrılmış kişi; **tarihsiz arşiv fikstürü** (sayı (2)
      ve (1)'e girmediği); dolu ve boş kişisel satır; izin kaydı ve adımları; `active`/`invited` kişi sayılmaz; dilim kenarı (kesim günü
      işletmenin diliminde). Saat olarak test veritabanının `now()`'ını okuyup `Count`'a verir.
    - **İzin listeleri bilinçli genişler** (adlarıyla): `personalStatements`'a `CountRetentionReach` — *"the retention dry run: a count,
@@ -4098,17 +4098,18 @@ satırları; (5) o kayıtların `leave_steps` satırları.
 2. **Kuru sayım bloğu** (`deploy/README.md`, yeni bölüm, T22 deseni). Koşu: `tappa_owner` ile `psql -v ON_ERROR_STOP=1 -v after_days=<gün>`.
    Sıra: `BEGIN READ ONLY;` → `lock_timeout` 2 sn, `statement_timeout` 60 sn → `SET LOCAL q13.after_days = :'after_days';` (redline R5e `set_config`'in adını kapalı listeden ister; `SET LOCAL` psql değişkenini aynı biçimde alır)
    → tek `DO` bekçisi: rol superuser ya da BYPASSRLS değilse 42501; ayar tam sayı değilse **ya da `int` aralığının dışındaysa** bekçi
-   dönüşümü kendisi yakalar (`invalid_text_representation`, `numeric_value_out_of_range`) ve tek bir 22P02 ile durur; **negatifse ret**
-   (22023) — sayı basmaz →
+   dönüşümü kendisi yakalar (`invalid_text_representation`, `numeric_value_out_of_range`) ve tek bir 22P02 ile durur; **negatifse ya da 36500'ü (yüz yıl) aşıyorsa ret**
+   (22023; tavan kesimin tarih aralığından taşmasını — 22008 — da önler; `Counter.Count`'un tavanı aynıdır, `ErrTooManyDays`) — sayı basmaz →
    tek `SELECT` (gün `current_setting('q13.after_days')::int`'ten) → `ROLLBACK;`. Değişken verilmezse `:'after_days'` çözülmez ve blok
    42601 ile durur.
    - Çıktı işletme başına: **sıra numarası** + Tanım'ın beş sayısı; ad ve id yok. Sıra anahtarı: `row_number() OVER (ORDER BY` ayrılmış
      kişi `DESC`, tarihsiz arşiv `DESC`, kişisel satır `DESC`, izin kaydı `DESC`, izin adımı `DESC)`; satırlar aynı sırayla basılır
      (eşitlik sırası tanımsız, id sızdırmaz). Kullanıcı adımıdır; üretimde koşulmaz.
    - DB testi (`internal/domain/retention`): metni README'den okur (tek çapa), `:'after_days'`'i yerine koyup koşar. Fikstürün işletmesi
-     **ayırt edici** sayılar taşır (her biri farklı, örn. 7 / 3 / 5 / 11 / 13); çıktıda bu beş sayıyı taşıyan **tam bir** satır ve
-     aynı beş sayı `Counter.Count`'ta — iki tanım **fikstürde ayrışmaz**. Çıktı sütun adlarında id ya da ad yok; `tappa_app` ile 42501 ve
-     satır yok; değişkensiz metin 42601; negatif gün 22023.
+     **ayırt edici** sayılar taşır (her biri farklı; bu test 8 / 4 / 6 / 12 / 14, `Count`'un testi 7 / 3 / 5 / 11 / 13); bu beş sayıyı taşıyan
+     satırlar işletme kurulunca **tam bir** artar (taban, bloğun kurulumdan önceki kendi sayımıdır: izin satırları silinemez, kullanılmış bir
+     veritabanı böyle bir satırı zaten taşır) ve aynı beş sayı `Counter.Count`'ta — iki tanım **fikstürde ayrışmaz**. Çıktı sütun adlarında id ya da ad yok; `tappa_app` ile 42501 ve
+     satır yok; değişkensiz metin 42601; negatif gün ve 36500'ü aşan gün 22023 (36500 koşar).
 3. **Envanter** — yazıldı (`docs/legal/data-inventory-draft.md`, `1720209d`): 14 satır, süreler `[N: …]`; ADR 0051 §2.9 madde 9'u
    00123/00124/00144 ve kişi başına işlemle genişletir. Ölçülen not: madde 9'un `punch_claims.note`'u 00068'de yoktur — `note` yalnız
    `punch_claim_decisions`'tadır (ADR 0051'e dokunulmadı; M16-61'in kapsamına koordinatör alır).

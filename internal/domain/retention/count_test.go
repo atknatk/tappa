@@ -45,7 +45,8 @@ func TestCount_ARefusedArgumentOpensNoTransaction(t *testing.T) {
 		want   error
 	}{
 		{"a negative day count", uuid.New(), now, -1, ErrNegativeDays},
-		{"a day count past the parameter", uuid.New(), now, maxAfterDays + 1, ErrTooManyDays},
+		{"a day count past the ceiling", uuid.New(), now, maxAfterDays + 1, ErrTooManyDays},
+		{"a day count past the query's parameter", uuid.New(), now, 1 << 31, ErrTooManyDays},
 		{"no clock", uuid.New(), time.Time{}, 30, ErrNoClock},
 		{"the nil business", uuid.Nil, now, 30, ErrNoBusiness},
 	} {
@@ -69,8 +70,10 @@ func TestCount_ARefusedArgumentOpensNoTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := counter.Count(context.Background(), uuid.New(), now, 0); err == nil || data.calls != 1 {
-		t.Errorf("CONTROL: Count with day count 0: %v after %d transactions, want the database's refusal after one", err, data.calls)
+	for i, days := range []int{0, maxAfterDays} {
+		if _, err := counter.Count(context.Background(), uuid.New(), now, days); err == nil || data.calls != i+1 {
+			t.Errorf("CONTROL: Count with day count %d: %v after %d transactions, want the database's refusal", days, err, data.calls)
+		}
 	}
 }
 
