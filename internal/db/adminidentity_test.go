@@ -938,9 +938,10 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// same way.
 			down = voidSetAsideSQL + "\n" + down
 		}
-		if n == weekLockMigration {
+		if n == weekLockMigration || n == weekLockFiguresMigration || n == weekLockPlannedMigration {
 			// M17-31: 00161's Down refuses while a lock event exists, and the worklock domain's tests commit them -- set
-			// aside the same way.
+			// aside the same way. M17-38/M17-39: 00163's and 00164's refuse while a snapshot row carries Phase E figures,
+			// which the grid's lock tests commit -- the same set-aside lifts them.
 			down = weekLockSetAsideSQL + "\n" + down
 		}
 		if n == businessDayMigration {

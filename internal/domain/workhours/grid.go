@@ -139,7 +139,7 @@ type OvertimeState int
 const (
 	// OvertimeNotRead draws neither column: the caller did not ask (GridQuery.Overtime), the business has no
 	// overtime reader (the reader's ErrNotAvailable -- a page without the columns, not a failed page), or the week's
-	// columns are read later (a locked week: Bekleyen T7, T10; a branch view: Bekleyen T6, T9).
+	// columns are read later (a Phase D lock, figures_version NULL: Bekleyen T8; a branch view: Bekleyen T6, T9).
 	OvertimeNotRead OvertimeState = iota
 	// OvertimeRead draws both columns from the rows' Fixed and Overtime.
 	OvertimeRead

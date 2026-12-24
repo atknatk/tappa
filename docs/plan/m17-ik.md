@@ -8966,7 +8966,7 @@ paragrafına önerilen cümle (Q96 usulü, ayrı `docs(claude)` commit'i).
   - Kullanıcı kararları: **Q69 (a)** (tatil kredisi işletme ayarı, varsayılan açık), **Q89 (a)** (her ücretli tatil, istihdamdayken, aynı
     gün izinliyse bir kez), **Q92 (a)** (punch'lı onaylı izin günü kredi vermez), **Q93 (a)** (işaretli her hastalık günü kademe sayar).
   - Kartın soruları aşağıda **T1–T11**'dir. **2026-12-23:** T1–T4 ve T11 cevaplandı; T5–T10 ve ADR 0053'ün Faz E notu (seçim 15)
-    **açık**, kullanıcı kararı bekler (soruların sonundaki *Cevaplar* bloğu). Cevapsız parça yapıcıya verilmez; cevaptan önce
+    **açık**, kullanıcı kararı bekler (**2026-12-24:** T7, T10 ve not cevaplandı, kullanıcı kararı 07:05Z, koordinatör iletti) (soruların sonundaki *Cevaplar* bloğu). Cevapsız parça yapıcıya verilmez; cevaptan önce
     kodlanabilen parçalar aynı blokta adıyla yazılıdır.
 - **Kırmızı çizgi:** §6 *float yok* (dakika tamsayıdır; `workweek.CentiHours`). §4.6: motor hiçbir kaydı düşürmez, yalnız sayar. §4.5:
   okuyucu tek tenant bağlamında, açık `tenant_id` yüklemiyle. §7 log: izin tipi, gerekçe ve kişi adı loglanmaz; çıktı tipi taşımaz
@@ -9342,20 +9342,59 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **Kullanıcıya taşındı: T5** (hafta ne zaman biter; üçüncü göz, 2026-12-23). Öneri (b) HR-REF §4.4.1'in açık takvim Pazar'ı kuralından
   kartın kendi gerekçesiyle (Pazar gece vardiyasının Pazartesi sabahki çıkışı) sapar; koşul (iii).
 - **T11 → (a)** ödeme dönemi satırı olmayan kişi `no_pay_type` nedeniyle uygunsuzdur. Dayanak: HR-REF §1.2.4.
-- **Açık, kullanıcı kararı bekler:** T5, T6, T7, T8, T9, T10 ve ADR 0053'ün Faz E notu (seçim 15). Kullanıcının karar dosyasındadır.
+- **T7 → (a)** kilitli hafta görüntüden okunur; görüntü `worked_minutes`, `unbucketed`, `credit_days` ve donmuş yükümlülük
+  `owed_minutes`'ı taşır, kontrat değişikliği kilitli haftayı oynatmaz. Dayanak: **kullanıcı kararı 2026-12-24 07:05Z, koordinatör
+  iletti**; HR-REF §4.4.4, §4.7/13.
+- **T10 → (a)** uygunluk kilitte donar: `overtime_applies` ev ve ziyaretçi satırında. Dayanak: **kullanıcı kararı 2026-12-24 07:05Z,
+  koordinatör iletti**.
+- **ADR 0053'ün Faz E notu (seçim 15) kabul edildi.** Dayanak: **kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti**; not ADR 0053'ün
+  sonundadır.
+- **Açık, kullanıcı kararı bekler:** T5, T6, T8, T9. Kullanıcının karar dosyasındadır.
+
+**Kodun kart seçimleri (T7, T10; 2026-12-24, `m17-t7-t10-snapshot`).**
+- **Migration'lar** 00163 (seçim 10'un sütunları ve altı CHECK'i) ve 00164 (M17-39 seçim 6). Freezer sürüm `2` yazar.
+- **Freezer'ın Faz E rakamları okuyucunun kendisidir** (`grid.Service.lockFigures` → `Service.overtime`, kilidin `q`'suyla; aynı
+  `grid.Credits`, aynı tek yol, merkezin görünümü, eş mekân sayılır). Bitmiş hafta dondurulmaz, bu yüzden kural ve an verilmez.
+  Okuyucu yoksa (anahtar kapalı ya da bağlantı yok) satır Faz D biçimindedir (`figures_version` NULL). Ayın okuması tavanı aşarsa
+  (`ErrTooMany`) kilit Faz D biçiminde (rakamsız) yazılır; kesik bir ay okuması dondurulmaz (aşağıda *"Ay tavanı kilidi durdurmaz"*).
+- **Okuyucu:** `grid.SnapshotWeeks` üretimin hafta kaynağıdır. Kişinin ev birim-haftasının en yeni olayı bir kilitse ve satırı Faz E ise
+  haftanın `Worked`, `Unbucketed`, `CreditDays`'i görüntünündür ve `overtime.Input.Locked` donmuş biti ve yükümlülüğü taşır. Haftanın bitip
+  bitmediği ve istihdam penceresi (kısmi hafta) canlıdır. Görüntüde olmayan kişi canlıdır. **Adlandırılmış boşluk (seçim 11):** grid böyle
+  kişiyi *"kilitten sonra"* diye işaretler (`NotInSnapshot`); Overtime sayfası işaretlemez (`WeekResult`'ta alan yok). Sayfanın işareti
+  M17-40'ın bir sonraki dokunuşudur, kapanış ölçer.
+- **Kilitli haftanın kredi dakikası yoktur.** Görüntü günü taşır, dakikasını taşımaz; donmuş yükümlülük ondan zaten düşülmüştür.
+  `WeekResult.Credit` kilitli haftada 0'dır, ipucu kredi **gününü** yazar (*"…, 1 leave credit day, as locked"*). Ayın `Totals.Credit`'i
+  kilitli haftayı saymaz (bugün hiçbir ekran okumaz). **T17 sorulmadan önce söylenecek:** T17 (a)'nın gün sayısı etkilenmez
+  (`CreditDays` kilitli haftada da vardır); T17 (c)'nin *"ipucunda yalnız credit dakikası"* ve seçim 5 / Kabul 1'in *"Σ credit dakikası"*
+  kilitli haftada karşılanamaz.
+- **Biti kapalı kilitli hafta:** canlı neden varsa o, yoksa `ineligible_when_locked` (*"Not eligible — when the week was locked"*):
+  görüntü neden taşımaz (ADR 0053 §3.2). Kural tek yerdedir (`overtime.Locked.Reason`). **`main` öncesi kullanıcıya söylenecek:** bu, T3
+  (a)'nın kapalı neden listesine altıncı bir neden ekler; ve biti kapalı haftada gösterilen neden **bugünkü** nedendir, kilitteki değil
+  (kilitte başka bir nedenle uygunsuz olan kişi bugünkü nedenini gösterir).
+- **Ay tavanı kilidi durdurmaz.** Freezer'ın ay okuması tavanı aşarsa (`ErrTooMany`) kilit Faz D biçiminde (rakamsız) yazılır: haftanın
+  kendi okuması tavanın altındadır (Freeze onu okudu), bordro saatleri kilitlenir, kesik bir ay okuması dondurulmaz. Overtime sayfası o
+  ayı zaten netleyemez (*"too many"*). Haftanın kendi tavanı kilidi eskisi gibi reddeder.
+- **Plan maliyeti ölçümleri** (`grid_plan_db_test.go`, `overtime_plan_db_test.go`, handler'ın `overtime_plan_db_test.go`)
+  `grid.LiveWeeks` ile ölçer: `ListLockedHomeWeeks`'i ve freezer'ın kilit işlemindeki ay okumasını ölçmezler. Adlandırılmış boşluk;
+  kapanış satırı 8 ölçer. Ay okuması birim anahtarı altında koşar, ADR 0053 §3.3'ün *"kısa süre bekletir"*'ini uzatır.
+- **Kilidin yeni gecikmesi — ölçülmedi.** Freezer ayın okumasını (Overtime okuyucusunun tek yolu) kilidin işleminin içinde koşar, bu
+  yüzden kilit artık o okuma kadar uzar; bu süre ölçülmedi.
+- **Bekleyen: T8.** Faz D kilidi (`figures_version` NULL) bugün Overtime sayfasında canlı puanlanır, Work Hours'ta sütun çizmez; T8 ikisine
+  *"kilitten önce hesaplanmamış"* hâlini getirir.
 
 **Cevaptan önce kodlanabilir (M17-38).**
 - Saf `internal/domain/overtime` paketi: seçim 3, 5 ve 8 (T1, T2, T3, T11'in cevaplarıyla); seçim 4 (ay neti; *"kilitten önce
   hesaplanmamış"* hafta durumu T8'den sonra eklenir); seçim 7'nin kredi kuralı (T4 ile, Q92'nin istisnası dahil); seçim 13; OT-01…09,
   MN-01…11 (Kabul 4 T5 (b) ile ölçüldü, *Ölçüldü*'dedir). Bitmiş haftanın girdisi (`Finished`) paketin türünde bir alandır, onu hesaplayan kural (seçim 9) T5'tir. Kilitli haftanın
-  girdisi bugün bir alan değildir: okuyucu her haftayı canlı girdiyle hesaplar (`grid.LiveWeeks`, T7'nin tek bağlantı satırı). T7 (a)
-  motorun `Input`'una donmuş yükümlülük alanını, T8 de *"kilitten önce hesaplanmamış"* hafta durumunu ekler; ikisi cevapla gelir.
+  girdisi T7 (a) ile `Input.Locked`'tır (donmuş bit ve yükümlülük; üretimin kaynağı `grid.SnapshotWeeks`); T8 *"kilitten önce
+  hesaplanmamış"* hafta durumunu ekler, cevapla gelir.
 - Seçim 1'in iki katmanı ve `grid.Credits` arayüzü; seçim 2 (parity anahtarı), seçim 12 (tatil uyarısı, `workHoursOn`), seçim 14.
 - `leave/credit.go`'nun gün kümesi, **görünüm parametresi hariç** (T9).
 - **Ölçüldü:** seçim 9'un bitmiş hafta kuralı ve Kabul 4 (T5 (b); `TestOvertimeDB_ASundayNightShiftEndsTheWeekAtMondaysCutoff`,
   `TestOvertimeDB_APersonsLaterCutoffEndsTheWeekAtItsHour` — `m17-t5-sunday-edge`).
-- **Bekleyen:** seçim 6'nın eş mekân ve görünüm kuralı (T6); seçim 10'un migration'ı ve freezer değişikliği (T7, T10, ADR 0053'ün notu);
-  seçim 11'in kilitli hafta okuması (T7); Faz E öncesi kilit (T8); kredinin görünümü (T9).
+- **Bekleyen:** seçim 6'nın eş mekân ve görünüm kuralı (T6); Faz E öncesi kilit (T8); kredinin görünümü (T9). Seçim 10'un migration'ı
+  ve freezer değişikliği ile seçim 11'in kilitli hafta okuması T7 (a), T10 (a) ve ADR 0053'ün notunun kabulüyle yazıldı
+  (`m17-t7-t10-snapshot`).
 
 **Kodun kart seçimleri (M17-38, 2026-12-23; `internal/domain/overtime`).**
 - **Ayın nedeni:** `MonthResult.Eligible` kişinin istihdamlı haftalarından en az biri uygunsa doğrudur. Değilse `Reason` en geç
@@ -9608,15 +9647,22 @@ taşımaz (koordinatörün kararı, 2026-12-24; okuyucunun `workhours.OneWeek`'i
 - **Kullanıcıya taşındı: T14** (sınırlı ziyaretçinin Overtime'ı). Önerisi (a) kaynağa dayanmaz (HR-REF §4.3.7 ziyaretçi satırının bütün
   dakikasını fazla mesai sayar); dayanağı Q99 (b)'dir ve Q99 bir **koordinatör** kararıdır (2026-12-22, kullanıcının verdiği yetkiyle),
   kullanıcı kararı değildir. Şube yöneticisinin ne gördüğü sorusudur; kullanıcının karar dosyasındadır.
-- **Açık, kullanıcı kararı bekler:** T14; seçim 6'nın sütunları T7 ve T10'a, şube görünümündeki Fixed'in kaynağı T6 ve T9'a bağlıdır.
+- **Seçim 6 (kilit görüntüsü) T7 (a), T10 (a) ile:** Fixed M17-38'in `owed_minutes`'ıdır, ziyaretçinin Overtime'ı satırının donmuş
+  `overtime_applies`'ını okur, Planned 00164'ün `planned_minutes`'ıdır. Dayanak: **kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti**
+  (ADR 0053'ün Faz E notu kabulüyle).
+- **Açık, kullanıcı kararı bekler:** T14; şube görünümündeki Fixed'in kaynağı T6 ve T9'a bağlıdır.
 
 **Cevaptan önce kodlanabilir (M17-39).**
 - Seçim 3 (Planned ve Difference; `shifts.PlannedMinutes`), 4 (biçim ve footer), 5 (sütun menüsü), 7 (ipuçları), 8 (Shifts, T12 (a)),
   9 (XLSX, T15 (a)), 10 (plan maliyeti) ve şubenin sabit sütun seti (T16 (a)).
 - Seçim 1 ve 2'nin ev ve kapsamlı ziyaretçi satırları, kilitsiz haftada ve merkezin `all` görünümünde (orada T6 ve T9'un cevabı rakamı
   değiştirmez).
-- **Bekleyen:** seçim 6 (kilitli hafta; T7, T10; 00164'ün `planned_minutes`'ı ADR 0053'ün notuna bağlı); sınırlı ziyaretçi hücresi (T14);
-  şube görünümünde Fixed ve Overtime'ın okuması (T6, T9).
+- **Bekleyen:** sınırlı ziyaretçi hücresi (T14); şube görünümünde Fixed ve Overtime'ın okuması (T6, T9); Faz D kilidinin *"Not computed
+  when the week was locked"* hücreleri (T8).
+- **Seçim 6 yazıldı (2026-12-24, `m17-t7-t10-snapshot`).** Kilitli haftada görüntünün tuttuğu kişi donmuş biti, ev satırında donmuş Fixed'i
+  ve sürüm `2`'de donmuş Planned'i okur; haftanın bitip bitmediği ve kısmi hafta canlıdır; Overtime satırın donmuş Total'ı eksi donmuş
+  Fixed'dir. Kilitten sonra gelen kişi canlıdır. Sürüm `2`'den önceki kilitte Planned ve Difference çizilmez, Faz D kilidinde dört sütun
+  da çizilmez (T8 cümleyi getirir; canlıya düşülmez).
   - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
     reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
 
@@ -9844,13 +9890,15 @@ Work Hours bağlantısı; T18'e göre uyarı.
   şube seçimi; erişim genişlemez, yalnız aynı kapsam tek ekranda okunur.
 - **Kullanıcıya taşındı: T20** (özet kutucuğu ve footer toplamı). Önerisi (a) kaynağın tek işaretli toplamından yalnız kartın gerekçesiyle
   (bordronun okunuşu) sapar; ne bir kullanıcı kararına ne kaynağa dayanır.
-- **Açık, kullanıcı kararı bekler:** T17, T20. Sayfanın şubeye gösterdiği rakamlar T6, T9 ve T14'e, kilitli hafta T7, T8 ve T10'a bağlıdır.
+- **Açık, kullanıcı kararı bekler:** T17, T20. Sayfanın şubeye gösterdiği rakamlar T6, T9 ve T14'e, Faz E öncesi kilit T8'e bağlıdır
+  (kilitli hafta T7 (a), T10 (a) ile okuyucunun cevabıdır, `m17-t7-t10-snapshot`).
 
 **Cevaptan önce kodlanabilir (M17-40).**
 - Seçim 1 (rota, kapı, sekme), 2 (görünüm ve seçici, T19 (a)), 3 (satır kümesi), 4 (ev birimi), 6 (uygunsuzluk metinleri, T3 (a)),
   8 (metinler; kredi satırı ve pencere notu hariç), 9 (kontroller ve durumlar), 10, 11, 12 (uyarı, T18 (a)) ve 13.
 - Seçim 5'in kilitsiz haftası, kredi satırı hariç; seçim 7'nin kilitsiz ayı, footer ve özet kutucuğu hariç.
-- **Bekleyen:** seçim 5'in kredi satırı (T17), kilitli hafta hücresi (T7, T10) ve Faz E öncesi kilidin cümlesiyle Month Net'i (T8);
+- **Bekleyen:** seçim 5'in kredi satırı (T17) ve Faz E öncesi kilidin cümlesiyle Month Net'i (T8); kilitli hafta hücresi T7 (a), T10 (a)
+  ile çizildi (ipucu *"…, as locked"*, `m17-t7-t10-snapshot`);
   seçim 7'nin footer ve özet kutucuğu (T20); seçim 8'in pencere notu (T6, T5); şube görünümünün rakamları (T6, T9, T14).
   - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
     reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
@@ -9877,7 +9925,7 @@ Work Hours bağlantısı; T18'e göre uyarı.
 ## M17-41 — Faz E kapanışı
 
 - **Bağımlılık:** M17-38 … M17-40 birleşmiş; T1–T23'ün kullanıcıya kalan onu (T5, T6, T7, T8, T9, T10, T14, T17, T20, T21) ve ADR 0053'ün
-  Faz E notu cevaplanmış ve kartlarda uygulanmış (2026-12-23'te cevaplananlar her kartın *Cevaplar* bloğunda).
+  Faz E notu cevaplanmış ve kartlarda uygulanmış (T7, T10 ve not 2026-12-24'te cevaplandı ve `m17-t7-t10-snapshot`'ta uygulandı) (2026-12-23'te cevaplananlar her kartın *Cevaplar* bloğunda).
 - **Kırmızı çizgi:** hepsi (güvenlik denetimi).
 - **Araç:** agent `tappa-security-auditor` · **Mercek: iki**
 - **Commit:** `docs(plan): close M17 phase E`
@@ -9922,7 +9970,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **Devir:** Faz F'nin devir notları yeniden okunur (M17-45'in `/v1` izni dahil); yerini bulmayan madde kapanış notuna yazılır.
 
 **T cevaplarına bağlı maddeler (cevapsız yazılmaz).**
-- **T7 / T10:** kilitli hafta dondurmasının kapanış ölçümü (görüntü ↔ canlı karşılaştırma) seçilen sütun setiyle yazılır.
+- **T7 / T10:** kilitli hafta dondurmasının kapanış ölçümü (görüntü ↔ canlı karşılaştırma) seçilen sütun setiyle yazıldı
+  (`TestGridDB_ALockedWeekReadsItsSnapshot`; aşağıda satır 16).
 - **T8:** Faz E öncesi kilitlerin sayısı ve yeniden kilitleme adımı T22'ye bağlanır.
 - **T17:** kredi satırı tipliyse (b) kişisel veri taraması genişler; (a) ise tarama değişmez.
 - **T18:** uyarı paneli seçildiyse (a, b) onun kapanış satırı.
@@ -9939,8 +9988,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
    - T22'nin cevabına göre yeniden kilitleme cümlesini taşır.
    - Metin **kullanıcının onayıdır**.
 
-**ADR.** ADR 0053'ün Faz E notu M17-38 seçim 15'te ve M17-39'da *"öneri"* olarak yazılır; kapanış onu kullanıcının kabulüyle
-*"Kabul edildi"*ye çevirir. Hesap kararlarının (T1–T20) nerede kayıtlı duracağı **T23**'tür.
+**ADR.** ADR 0053'ün Faz E notu M17-38 seçim 15'te ve M17-39'da *"öneri"* olarak yazılır; kullanıcının kabulüyle (2026-12-24 07:05Z,
+koordinatör iletti) *"Kabul edildi"* olarak ADR 0053'ün sonuna yazıldı. Hesap kararlarının (T1–T20) nerede kayıtlı duracağı **T23**'tür.
 
 **Açık sorular (taslak — koordinatöre, kullanıcıya).**
 - **T21 — Faz E'nin yayını.**
@@ -9967,44 +10016,45 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **T23 → (a)** hesap kararları ADR 0052'nin notudur. Dayanak: ADR 0052'nin konusu fazla mesaidir (başlığı; kullanıcı kabulü 2026-12-09) ve
   önceki fazların notları oradadır; CLAUDE.md §10. Not 2026-12-23'te ADR 0052'nin *Faz E notu* olarak başladı; kapanış onu *"Faz E
   kapandı"* notuna çevirir.
-- **Açık, kullanıcı kararı bekler:** T21 (yayın ve duyuru metni). *T cevaplarına bağlı maddeler*den T12 ve T18 artık cevaplıdır; T7, T8,
-  T10 ve T17 açıktır.
+- **Açık, kullanıcı kararı bekler:** T21 (yayın ve duyuru metni). *T cevaplarına bağlı maddeler*den T12, T18, T7 ve T10 artık cevaplıdır;
+  T8 ve T17 açıktır.
 
 **Cevaptan önce kodlanabilir (M17-41).** M17-37 biçimindeki kontrol listesi; T12 (a)'nın Shifts goldenı (yalnız ipucu); T18 (a)'nın
-kapanış satırı; T22 (a)'nın sayım adımı. **Bekleyen:** yayın biçimi ve duyuru metni (T21; metin kullanıcının onayıdır); T7, T8, T10,
-T17'ye bağlı maddeler.
+kapanış satırı; T22 (a)'nın sayım adımı. **Bekleyen:** yayın biçimi ve duyuru metni (T21; metin kullanıcının onayıdır); T8 ve T17'ye bağlı
+maddeler.
 
 **Kapanış kontrol listesi — taslak (M17-41 hazırlığı, 2026-12-24).** M17-37'nin biçimi. Her satır kanıtını bir testin ya da bir CI
 koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu taslağın yazıldığı gün hiçbir satır kapalı değildir. Atıflar
-`m17-39-code`'a göredir; kapanış her satırı yeniden okur. T7, T8, T10 ve T17'ye bağlı satırlar adlarıyla bekler, cevapsız yazılmaz.
+`m17-39-code`'a göredir; kapanış her satırı yeniden okur. T8 ve T17'ye bağlı satırlar adlarıyla bekler, cevapsız yazılmaz (T7, T10: 2026-12-24'te cevaplandı).
 
 | # | Kapı | Kapanış koşulu ve kanıtı | Sahibi | Durum (2026-12-24) |
 |---|---|---|---|---|
 | 1 | **Büyük testler bir kez, CI'da** | Tam `-race`, mutasyon seti, `make check`, `make audit`, `make check-sandbox`, `make restore-check`; Faz E kartları birleştikten sonraki tek koşu, numarasıyla. | koordinatör | açık — koşu yok |
-| 2 | **Katalog** | `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist` (`internal/db/privcatalog_test.go`) dökümden satır satır okunur (`TAPPA_PRIVCATALOG_DUMP=1`). `work_week_lock_people`'ın Faz E sütunları T7/T10'a bağlıdır (aşağıda satır 9). | yapıcı | açık — Faz E'nin katalog satırı bugün yok |
+| 2 | **Katalog** | `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist` (`internal/db/privcatalog_test.go`) dökümden satır satır okunur (`TAPPA_PRIVCATALOG_DUMP=1`). `work_week_lock_people`'ın Faz E sütunları T7 (a)/T10 (a) ile yazıldı (aşağıda satır 9): iki genişlemiş satır (`column work_week_lock_people tappa_app INSERT/SELECT`). | yapıcı | açık — satırlar `m17-t7-t10-snapshot`'ta, kapanış koşusunda okunur |
 | 3 | **Rota envanteri** | `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass` (`cmd/tappa/approuter_test.go`) ve `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk` (`internal/handler/routewalk_test.go`). Faz E'nin tek yazma rotası sütun menüsüdür (`POST /admin/work-hours/columns`, sınıf 0; `TestWorkHours_TheRoutesAreInTheInventory`); Overtime sayfasının rotaları M17-40'ındır. | yapıcı | açık — CI'da okunmadı |
 | 4 | **Tek yol** | `TestOvertime_OnlyTheReaderCallsTheEngine` (M17-38 Kabul 5), `TestFixed_ComesFromTheReaderAlone` (M17-39 Kabul 3, Fixed), `TestPlanned_OnlyShiftsLaysThePlanOut` (M17-39 Kabul 3, plan), M17-40 Kabul 9'un testi (adı kapanışta M17-40'ın dalından okunur), `TestParitySwitch_EveryAskerIsOnTheClosedList` (`parityAskers`). | yapıcı | açık — CI'da okunmadı |
 | 5 | **Tap yolu** | Faz E tap yoluna dokunmaz: `TestDecide_` önekli tablolar ve tap goldenları değişmeden geçer (satır 1'in koşusu). | yapıcı | açık |
 | 6 | **Goldenlar** | `TestHoldinglessPanels_AreByteIdenticalToTheGolden` (`reports.golden`, `anomalies.golden`) ve `TestHoldinglessViews_AreByteIdenticalToTheGolden`. Bayt aynılığı yalnız bu ikisi için iddia edilir. Shifts'in T12 (a) ipucu (M17-39 seçim 8, `m17-39-code` `25216c40`) Shifts'in kendi testleriyle ölçülür: `TestShifts_TheHeadersSayWhatTheyCount` ipucunu, `TestShifts_TheTwoViews` değişmeyen rakamları. | yapıcı | açık — ipucu kodlandı, CI'da okunmadı |
 | 7 | **Kapsam ölçümü** | `go test -cover ./internal/domain/overtime` CI'da bir kez, %90+ (M17-38 seçim 1); sonuç `state.md`'ye. | koordinatör | açık |
 | 8 | **Plan maliyeti** | Üç tohum ölçümü tek tabloda: `TestOvertimePlan_ABranchsMonthOnTheSeed` (M17-38 Kabul 12), `TestGridPlan_AUnitsWeekOnTheSeed` (M17-39 seçim 10), M17-40 seçim 11'in ölçümü. Rakamların kaynağı artık `gh run view <id> --log`, adım *"The seed's query plans, printed"* (`m17-ci-measure-log`); KULLANICI'nın elle okuması gerekmez (önceki rakamlar 51481626339'un, `87e03704`, Summary sekmesindendi; M17-38 ve M17-39 ikisi de). | yapıcı | **ölçüldü** (run 51481626339, `87e03704`, koordinatör okudu 2026-12-24): Kabul 12 15 kişi, 23 ifade, 113 ms; seçim 10 15 satır, 48 ifade, 143 ms — beklenti tutmadı (kişi başına `ListBusinessDayRows` ×2), kapandı — `m17-batch-bdrows`; M17-40 seçim 11 okunmadı |
-| 9 | **Geri alma** (T7, T10'a bağlı) | Faz E'nin **iki** görüntü migration'ı: M17-38'inki (seçim 10: `figures_version` ve `1`'in sütunları) ve M17-39'unki (seçim 6: CHECK'in `2`'ye genişlemesi ve `planned_minutes`). Her `Down`: satırsızda temiz, `tappa_app`'le 42501, kendi sürümünün satırı varken kalıcı 55000 (M17-38'de `figures_version IS NOT NULL`, M17-39'da `figures_version = 2`); `deploy/README.md` notu ve iki 55000'i pinleyen test. İkisi de T7/T10'un cevabını bekler. | yapıcı | **bekler** — ölçüldü 2026-12-24: hiçbir uzak dal 00162'yi aşmıyor, `figures_version` hiçbir migration'da yok |
+| 9 | **Geri alma** (T7, T10'a bağlı) | Faz E'nin **iki** görüntü migration'ı: M17-38'inki (seçim 10: `figures_version` ve `1`'in sütunları) ve M17-39'unki (seçim 6: CHECK'in `2`'ye genişlemesi ve `planned_minutes`). Her `Down`: satırsızda temiz, `tappa_app`'le 42501, kendi sürümünün satırı varken kalıcı 55000 (M17-38'de `figures_version IS NOT NULL`, M17-39'da `figures_version = 2`); `deploy/README.md` notu ve iki 55000'i pinleyen test. İkisi de T7/T10'un cevabını bekler. | yapıcı | **yazıldı, CI bekler** — T7 (a), T10 (a) (kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti): 00163, 00164; `TestWeekLock00163_TheDown`, `TestWeekLock00164_TheDown`, `TestWeekLock00163_TheChecksRefuseEachShape`; `deploy/README.md`'nin M17-38 / M17-39 bölümü (`m17-t7-t10-snapshot`) |
 | 10 | **Migration numarası** | M16 Faz H'ye ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık — bugünkü son numara 00162 (bütün uzak dallar, 2026-12-24) |
-| 11 | **T22 (a) sayımı** (T8'e bağlı) | Üretimde `figures_version IS NULL` olan kilitli birim-hafta sayısı, işletme başına; ad ve kimlik okunmaz; M17-37'nin salt-okur komut emsali, kullanıcı adımı. Sütun satır 9'un migration'ıyla doğar. Komutun taslağı aşağıda (*"T22 (a) sayım komutu — taslak"*). | kullanıcı (komut) · yapıcı (komut metni) | **bekler** — sütun yok |
+| 11 | **T22 (a) sayımı** (T8'e bağlı) | Üretimde `figures_version IS NULL` olan kilitli birim-hafta sayısı, işletme başına; ad ve kimlik okunmaz; M17-37'nin salt-okur komut emsali, kullanıcı adımı. Sütun satır 9'un migration'ıyla doğar. Komutun taslağı aşağıda (*"T22 (a) sayım komutu — taslak"*). | kullanıcı (komut) · yapıcı (komut metni) | **bekler** — T8 (sütun 00163'le doğdu, `m17-t7-t10-snapshot`) |
 | 12 | **CLAUDE.md** | Q96 usulüyle önerilen satırlar ayrı `docs(claude)` commit'leriyle ya da açık olarak kayıtlı: M17-38 seçim 1'in `internal/domain/overtime/` satırı, M17-40 seçim 13'ün `overtime.go` satırı. | koordinatör | **yarısı yazıldı** — M17-38'in `internal/domain/overtime/` satırı ve okuyucu satırı `188cfe97`'de; M17-40 seçim 13'ün satırı ve Faz E'nin öteki satırları koordinatör onaylı, batch5 ile girer |
 | 13 | **Devir** | Faz F'nin devir notları (M17-45'in `/v1` izni dahil) yeniden okunur; yerini bulmayan madde kapanış notuna. | yapıcı | açık |
 | 14 | **T18 (a) — veri kalitesi uyarısı** | Overtime sayfasında, tablonun üstünde, eksik kontrat ya da tip uyarısı (M17-40; kaynağın ikinci uyarısı backlog'da). Testi M17-40'ın dalındadır; adı kapanışta okunur. | yapıcı (M17-40) | açık — M17-40 birleşmedi |
 | 15 | **Güvenlik denetimi** | `tappa-security-auditor` ajanı Faz E'nin birleşmiş diff'ini (M17-38…M17-41) kırmızı çizgilere karşı okur: §4.5 (görünüm sorgunun içinde, okuyucunun ve handler'ın iki kemeri), §6 *float yok*, K6 (izin tipi sayfaya ve log'a çıkmaz), görüntünün append-only'si. Bulgu varsa düzeltilir ve yeniden denetlenir. | koordinatör (ajan) · yapıcı (düzeltme) | **denetlendi — ONAY** (`edeb9b84..e94c7186`, 2026-12-24), kapanış: iki dalın inişi (batch6: `m17-android-gate-flake` `cbecae61`, `m17-selector-logclass`) |
-| 16 | **Görüntü ↔ canlı** (T7, T10'a bağlı) | Kilitli haftanın donmuş rakamı (Fixed, Overtime, Planned; T7 (a)'da kontrat dahil) kilitten sonra plan, kontrat ya da izin değişince oynamaz; canlı okuma oynar. Ölçüm, seçilen sütun setiyle bir DB testinde iki okumanın karşılaştırmasıdır. | yapıcı | **bekler** — T7, T10 |
+| 16 | **Görüntü ↔ canlı** (T7, T10'a bağlı) | Kilitli haftanın donmuş rakamı (Fixed, Overtime, Planned; T7 (a)'da kontrat dahil) kilitten sonra plan, kontrat ya da izin değişince oynamaz; canlı okuma oynar. Ölçüm, seçilen sütun setiyle bir DB testinde iki okumanın karşılaştırmasıdır. | yapıcı | **yazıldı, CI bekler** — T7 (a), T10 (a): `TestGridDB_ALockedWeekReadsItsSnapshot` (kilitte görüntü = canlı; kilitten sonra kontrat, istihdam tipi ve plan değişir, kilitli grid ve Overtime haftası oynamaz, geç ziyaretçi canlı; CONTROL: açınca canlı okuma oynar) (`m17-t7-t10-snapshot`) |
 | 17 | **Kişisel veri taraması** (T17'ye bağlı) | Hafta hücresinin kredi satırı: T17 (a) ise tarama değişmez, (b) (tipli satır) ise izin tipinin sayfaya çıktığı tek yer adlandırılır ve tarama genişler (K6, M17-20). Taramanın adı kapanışta M17-40'ın dalından okunur. | yapıcı | **bekler** — T17 |
 | 18 | **Yayın ve duyuru** (T21) | Yayın biçimi T21'in cevabıdır; duyurunun metni (Fixed'in, Overtime sütununun ve sayfasının anlamı; tatil kredisinin varsayılan açık olduğu; T22'ye göre yeniden kilitleme cümlesi) **kullanıcının onayıdır**, onaysız yazılmaz. | kullanıcı (metin) · koordinatör | **bekler** — T21, metin |
-| 19 | **ADR notları** (T23) | ADR 0053'ün Faz E notu *"öneri"*den *"Kabul edildi"*ye, kullanıcının kabulüyle; T23 (a) ise ADR 0052'nin *"Faz E notu (2026-12-23)"* bölümü *"Faz E kapandı"* notuna çevrilir; iskeleti ayrı bir commit'te *"öneri"* olarak yazılır. | koordinatör · kullanıcı (kabul) | **bekler** — T23, kabul |
+| 19 | **ADR notları** (T23) | ADR 0053'ün Faz E notu *"öneri"*den *"Kabul edildi"*ye, kullanıcının kabulüyle; T23 (a) ise ADR 0052'nin *"Faz E notu (2026-12-23)"* bölümü *"Faz E kapandı"* notuna çevrilir; iskeleti ayrı bir commit'te *"öneri"* olarak yazılır. | koordinatör · kullanıcı (kabul) | **bekler** — T23; ADR 0053'ün yarısı yazıldı (kabul 2026-12-24 07:05Z, koordinatör iletti) |
 
 **Adlandırılmış bedel (Faz F'ye; satır 15'in denetimi, 2026-12-24):** `ListOvertimePeople`, `ListOvertimePayPeriods`
 (`db/queries/overtime.sql`), `ListOvertimeRowUnits` ve `ListOvertimeRowVenues` (`db/queries/overtimepage.sql`) ve `m17-batch-bdrows`'un
-`ListBusinessDayRowsOfPeople`'ı (`db/queries/businessday.sql`) kişi kümesini çağırandan alır (`@employee_ids`) ve görünüm taşımaz. 2026-12-24
+`ListBusinessDayRowsOfPeople`'ı (`db/queries/businessday.sql`) ve `ListLockedHomeWeeks` (`db/queries/worklock.sql`, M17-38 T7; tek
+çağıranı `grid.SnapshotWeeks`, kümeyi okuyucudan alır) kişi kümesini çağırandan alır (`@employee_ids`) ve görünüm taşımaz. 2026-12-24
 denetimi ilk dördünün bugünkü çağıranlarına ONAY verdi; beşincinin (`ListBusinessDayRowsOfPeople`) çağıranları `m17-batch-bdrows`'un
-incelemesinde denetlendi: ONAY. Yeni bir çağıran kümeyi görünüme göre süzmek zorundadır.
+incelemesinde denetlendi: ONAY; altıncınınki (`ListLockedHomeWeeks`) `m17-t7-t10-snapshot`'ın güvenlik denetiminde: ONAY. Yeni bir çağıran kümeyi görünüme göre süzmek zorundadır.
 
 **T22 (a) sayım komutu — taslak, çalıştırılması bekler (2026-12-24).** Sütun (`work_week_lock_people.figures_version`) satır 9'un
 migration'ıyla doğar; o güne dek bu metin çalışmaz, adı migration'ın adını izler. M17-37'nin geri dönüş sayımının biçimi

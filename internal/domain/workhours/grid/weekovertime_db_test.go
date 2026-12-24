@@ -26,7 +26,8 @@ import (
 //   - credited: 36 h and an approved sick Friday: Fixed 2000, Overtime +160.
 //
 // The footer sums the drawn values with their sign. The ask's instant moves only the "week not over" hint. A grid that does
-// not ask, a branch view (T6, T9) and a locked week (T7, T10) draw neither column.
+// not ask and a branch view (T6, T9) draw neither column; a locked week draws the figures it was locked with (T7 (a),
+// T10 (a): the snapshot's, snapshot_db_test.go measures them moving by nothing after the lock).
 func TestGridDB_FixedAndOvertimeFromTheReader(t *testing.T) {
 	w, svc, locks := newGridWorld(t)
 	svc = w.overtimeService(svc)
@@ -123,10 +124,28 @@ func TestGridDB_FixedAndOvertimeFromTheReader(t *testing.T) {
 	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
 		t.Fatalf("PREMISE: head office locks the week: %v", err)
 	}
+	q.Overtime = ask(true)
 	if g, err = svc.Grid(w.ctx, q); err != nil {
 		t.Fatal(err)
 	}
-	drawsNeither("locked week", g)
+	for _, c := range []struct {
+		name      string
+		id        uuid.UUID
+		fixed, ot string
+	}{
+		{"over", over, "2400", "300"},
+		{"visitor", visitor, "—", "540"},
+		{"hourly", hourly, "—", "—"},
+		{"credited", credited, "2000", "160"},
+	} {
+		if r := rowOf(t, g, c.id); g.Overtime != workhours.OvertimeRead || num(r.Fixed) != c.fixed || num(r.Overtime) != c.ot {
+			t.Errorf("locked week, %s: state %v, Fixed %s, Overtime %s; want read, the figures it was locked with: %s, %s",
+				c.name, g.Overtime, num(r.Fixed), num(r.Overtime), c.fixed, c.ot)
+		}
+	}
+	if num(g.FixedTotal) != "6800" || num(g.OvertimeTotal) != "220" {
+		t.Errorf("locked week, footer: Fixed %s, Overtime %s; want 6800 and 220", num(g.FixedTotal), num(g.OvertimeTotal))
+	}
 }
 
 // num is a column's value as the test reads it: "—" for nil.

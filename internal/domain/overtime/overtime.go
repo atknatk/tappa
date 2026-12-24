@@ -51,6 +51,10 @@ const (
 	// NoFixedHours: no weekly contract (fixed_hours 0 or not set). Overtime would be silent otherwise
 	// (HR-REF §4.7/15); the reason is named instead.
 	NoFixedHours Reason = "no_fixed_hours"
+	// IneligibleWhenLocked: a locked week whose frozen eligibility bit is off while the live read has no reason of its
+	// own (T10 (a)): the snapshot keeps the bit, never the reason (ADR 0053 §3.2), so the week says only that it was not
+	// eligible at the lock.
+	IneligibleWhenLocked Reason = "ineligible_when_locked"
 )
 
 // Exemption is a month-level exception to the deficit. The zero value is "none".

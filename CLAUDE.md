@@ -189,8 +189,8 @@ internal/domain/workhours/grid/  grid'in okuyucusu (M17-34). Tek hesap yolunu (`
                       Fazla mesai okuyucusu (M17-38, `overtime.go`): bir kişi kümesinin ayı tek işlemde; dakika yalnız
                       `ParityDays`'ten, kredi `Credits` tüketici arayüzünden (üreticisi `leave/credit.go`). Açık cevaplar
                       çağırandandır — T5 `WeekOver` (`workweek.WeekOverRule`) ve sorulduğu an `Now`, T6 `Partners`, T9 `CreditView`; boş bırakılanı `ErrInvalid`, hiçbiri
-                      varsayılan değildir —; kilitli haftanın kaynağı `WeekSource`'tur (bugün `LiveWeeks`, tek bağlantı satırı
-                      T7'yi bekler). Anahtar kapalı işletmede `ErrNotAvailable`.
+                      varsayılan değildir —; kilitli haftanın kaynağı `WeekSource`'tur (`grid/snapshotweeks.go`: `SnapshotWeeks`; donmuş rakam
+                      sütunları `work_week_lock_people`'dadır, 00163 ve 00164). Anahtar kapalı işletmede `ErrNotAvailable`.
                       Grid'in Fixed ve Overtime'ı (M17-39, `weekovertime.go`) o okuyucunun haftasıdır, satırın Overtime'ı
                       kendi toplamı eksi Fixed; Planned ve Difference (`weekplanned.go`) `shifts.PlannedMinutes`'tandır.
 internal/domain/overtime/  fazla mesai motorunun saf aritmetiği (M17-38, ADR 0052): haftalık bakiye (eşik, kredi tavanı, kısmi

@@ -2,8 +2,8 @@ package overtime
 
 import "github.com/atknatk/tappa/internal/domain/workweek"
 
-// Input is one person's week as the engine reads it (card choice 3). It has no locked-week field yet: T7 (a) adds the
-// frozen obligation and T8 a "not computed before the lock" state, with their answers.
+// Input is one person's week as the engine reads it (card choice 3). A locked week's input carries the lock's frozen
+// figures (Locked, T7 (a)); Bekleyen: T8 -- a "not computed before the lock" state for a Phase D lock.
 type Input struct {
 	Week workweek.Week
 	// Finished is whether the week is over -- the caller's answer (card choice 9; T5). The engine never reads
@@ -24,6 +24,30 @@ type Input struct {
 	// its figures are still given (M17-32 choice 7).
 	Worked     int64
 	Unbucketed int
+	// Locked is the week's lock snapshot (M17-38 choice 11; T7 (a), T10 (a)), nil for a week that is not locked or
+	// whose snapshot predates Phase E. When set, Worked, Unbucketed and CreditDays above are the snapshot's too (the
+	// caller's WeekSource puts them there), and the week is scored against the frozen eligibility and obligation, not
+	// the live pay type, employment type, contract and credit.
+	Locked *Locked
+}
+
+// Locked is a locked week's frozen obligation: the eligibility bit at the lock (monthly pay + full time + a contract)
+// and, when it is on, what the week owed (the threshold less the credit, at the lock).
+type Locked struct {
+	Applies bool
+	Owed    int64
+}
+
+// Reason is a locked week's reason given the live read's: none when the frozen bit is on, else the live reason or, when
+// the live read has none, IneligibleWhenLocked. Week and the Work Hours grid's locked columns both ask it here.
+func (l Locked) Reason(live Reason) Reason {
+	switch {
+	case l.Applies:
+		return ""
+	case live == "":
+		return IneligibleWhenLocked
+	}
+	return live
 }
 
 // WeekResult is a person's week (card choice 5). Every minute is an integer; Balance is signed.
@@ -32,10 +56,15 @@ type WeekResult struct {
 	State State
 	// Partial: employed for part of the week only, so it can add overtime but never a deficit (OT-08).
 	Partial bool
-	// Incomplete: some punch took no day (Unbucketed > 0).
+	// Incomplete: some punch took no day (Unbucketed > 0); Unbucketed is the count (the lock freezes it).
 	Incomplete bool
-	// Reason is the input's; an ineligible week scores nothing.
+	Unbucketed int
+	// Reason is the input's; an ineligible week scores nothing. On a locked week it is the frozen bit's: none when it is
+	// on, else the live reason or, when the live read has none, IneligibleWhenLocked.
 	Reason Reason
+	// Locked: scored from the lock's snapshot. Credit is then 0 -- the snapshot keeps the credit days, not their
+	// minutes, and Owed is already net of them.
+	Locked bool
 
 	Worked     int64
 	CreditDays int
@@ -59,6 +88,10 @@ type WeekResult struct {
 //
 // A week outside the employment window is NotEmployed and scores nothing (its worked minutes are kept). An
 // ineligible week keeps its worked minutes and credit days and scores nothing, Credit and Owed included.
+//
+// A locked week (in.Locked) is scored the same way against the lock's frozen bit and obligation: what is owed is the
+// frozen Owed, so a contract or credit change after the lock does not move it (T7 (a)); the overtime, the deficit and
+// the balance follow from it by the rules above. Whether the week is over and the employment window stay the caller's.
 func Week(in Input) WeekResult {
 	r := WeekResult{
 		Week:       in.Week,
@@ -66,6 +99,11 @@ func Week(in Input) WeekResult {
 		Worked:     in.Worked,
 		CreditDays: in.CreditDays,
 		Incomplete: in.Unbucketed > 0,
+		Unbucketed: in.Unbucketed,
+		Locked:     in.Locked != nil,
+	}
+	if in.Locked != nil {
+		r.Reason = in.Locked.Reason(in.Reason)
 	}
 	switch {
 	case !in.Employment.Employed(in.Week):
@@ -75,12 +113,16 @@ func Week(in Input) WeekResult {
 		r.State = NotOver
 	}
 	r.Partial = !in.Employment.CountsDeficit(in.Week)
-	if in.Reason != "" {
+	if r.Reason != "" {
 		return r
 	}
-	threshold := in.Contract.WeeklyThreshold()
-	r.Credit = min(in.Contract.LeaveMinutes(in.CreditDays, in.Divisor), threshold)
-	r.Owed = threshold - r.Credit
+	if in.Locked != nil {
+		r.Owed = max(0, in.Locked.Owed)
+	} else {
+		threshold := in.Contract.WeeklyThreshold()
+		r.Credit = min(in.Contract.LeaveMinutes(in.CreditDays, in.Divisor), threshold)
+		r.Owed = threshold - r.Credit
+	}
 	r.Overtime = max(0, in.Worked-r.Owed)
 	if !r.Partial {
 		r.Deficit = max(0, r.Owed-in.Worked)

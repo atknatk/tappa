@@ -196,12 +196,12 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 	}
 	out.sites = sites
 	// The Fixed and Overtime columns (M17-39) read before the labels, which are read last.
-	cols, err := s.weekOvertime(ctx, q, gq, w, limited, g.Lock.Locked, countable.month)
+	cols, err := s.weekOvertime(ctx, q, gq, w, limited, snap, countable.month)
 	if err != nil {
 		return weekRead{}, err
 	}
 	g.Overtime, g.HolidayCredit = cols.state, cols.holidayCredit
-	planned, plannedRead, err := weekPlanned(ctx, q, gq, w, limited, g.Lock.Locked)
+	planned, plannedRead, err := weekPlanned(ctx, q, gq, w, limited, snap)
 	if err != nil {
 		return weekRead{}, err
 	}

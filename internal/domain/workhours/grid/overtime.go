@@ -15,7 +15,7 @@ package grid
 //     zero Now are refused), evaluated per person with the cutoffs read here;
 //   - T6 (a partner venue's minutes in a branch's view): OvertimeQuery.Partners, the caller's (PartnersUnset is
 //     refused);
-//   - T7 (a locked week's figures): the WeekSource the wiring hands in -- LiveWeeks today;
+//   - T7 (a locked week's figures): the WeekSource the wiring hands in -- SnapshotWeeks in production (T7 (a));
 //   - T9 (the credit's view): OvertimeQuery.CreditView, the caller's (an empty view is refused).
 
 import (
@@ -42,12 +42,11 @@ import (
 // handed no switch or no credit source in.
 var ErrNotAvailable = errors.New("workhours: overtime is not available for this business")
 
-// WeekSource is where each person's week inputs come from once the live read has built them -- THE T7 SEAM. Its one
-// producer today is LiveWeeks, which keeps the live input for every week, locked or not. T7's answer replaces the one
-// wiring line in cmd/tappa with a producer that reads the lock's snapshot, and it widens the engine's input too: T7
-// (a) scores a locked week against its frozen obligation, a field overtime.Input does not have yet, and T8's week
-// "not computed before the lock" is a state the engine does not have yet. Until both are answered every week is
-// scored live.
+// WeekSource is where each person's week inputs come from once the live read has built them -- THE T7 SEAM.
+// Production's is SnapshotWeeks (T7 (a), the user's answer 2026-12-24): a locked week is scored from its snapshot,
+// against the frozen obligation (overtime.Input.Locked). LiveWeeks keeps the live input for every week, locked or not
+// (the tests' plain source). Bekleyen: T8 -- a Phase D lock's week "not computed before the lock" is a state the engine
+// does not have yet; until then SnapshotWeeks leaves such a week live.
 type WeekSource interface {
 	Inputs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, month workweek.Month, live map[uuid.UUID][]overtime.Input) (map[uuid.UUID][]overtime.Input, error)
 }

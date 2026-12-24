@@ -2186,7 +2186,7 @@ func TestIdentity00072_DownRefusesWhileItHoldsSomethingAndOtherwiseWalksBackAndU
 		"punch_claim_decisions":          "00161's Down LOCKs it first and drops the week lock's belt (M17-31)",
 		"work_week_locks":                "00161's Down locks and drops its own table (M17-31)",
 		"work_week_lock_days":            "00161's Down locks and drops its own table (M17-31)",
-		"work_week_lock_people":          "00161's Down locks and drops its own table (M17-31)",
+		"work_week_lock_people":          "00161's Down locks and drops its own table (M17-31); 00164's and 00163's Downs LOCK it first and drop the Phase E columns (M17-39, M17-38)",
 	}
 	walked := strongTableLocksOutside(t, ctx, tx, tables)
 	for _, w := range walked {

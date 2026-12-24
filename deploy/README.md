@@ -11487,6 +11487,31 @@ tek `LOCK ... ACCESS EXCLUSIVE` ile alır; `work_week_locks`'ta bir olay varsa 5
 yazılamaz). Aksi halde kemerleri, fonksiyonları ve üç tabloyu düşürür. `scoped-access.sql` (ADR 0048) yeni tabloları ister: kullanıcı
 adımı.
 
+## M17-38 / M17-39 — kilit görüntüsünün Faz E sütunları (00163, 00164)
+
+> Yazıldı 2026-12-24 (T7 (a), T10 (a), ADR 0053'ün Faz E notu: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti). Dalda; iddialar
+> migration okunarak kuruldu; DB testleri CI'da koşar, üretimde ölçülmedi.
+
+**Ne yapar.** 00163 `work_week_lock_people`'a altı NULL'lanabilir sütun (`figures_version`, `worked_minutes`, `unbucketed`, `credit_days`,
+`owed_minutes`, `overtime_applies`) ve altı adlı CHECK ekler; 00164 `planned_minutes`'ı ve üç yeni CHECK'i ekler, `_version_known`'ı
+`IN (1, 2)` olarak yeniden tanımlar. İkisi de `tappa_app`'e sütun düzeyinde yalnız SELECT ve INSERT verir (tablo düzeyinde REVOKE önce). Geri doldurma
+yoktur: eski kilitlerin satırları NULL kalır (Faz D görüntüsü). Yeni kod kilitlerken sürüm `2` yazar.
+
+**Kilitler.** İkisinin de ilk ifadesi `lock_timeout = '1s'`. `ALTER TABLE ... ADD COLUMN` (varsayılansız) katalog işidir; CHECK eklemek
+tabloyu okur ve ACCESS EXCLUSIVE tutar — kilit yazması ve tablonun okuyucuları (Work Hours grid'i, Overtime okuyucusunun
+`ListLockedHomeWeeks`'i) migration commit edene dek bekler; dokunuş bu tabloya yazmaz. Meşgulse düşer; yeniden koşulur.
+
+**Rollout penceresi.** Migration rollout'tan önce koşar. Eski pod sütunları ne yazar ne okur: kilitlediği hafta Faz D satırıdır
+(`figures_version` NULL). Yeni kod o haftayı bugün Overtime sayfasında canlı puanlar ve Work Hours'ta Faz E sütunlarını çizmez;
+*"kilitten önce hesaplanmamış"* hâli T8'indir (Bekleyen).
+
+**🔴 Down — ilk Faz E görüntüsünden sonra geri dönüş Down DEĞİLDİR.** 00164'ün Down'ı sürüm `2` satırı varken, 00163'ünki herhangi bir
+Faz E satırı (`figures_version IS NOT NULL`) varken 55000 ile **kalıcı olarak** reddeder; ikisi de süper kullanıcı ya da BYPASSRLS olmayan
+rolü 42501 ile reddeder. Görüntü append-only'dir: kilit açmak yalnız bir `unlock` olayı yazar, anahtarı geri açmak da satırı kaldırmaz.
+Geri dönüş ya ileri bir migration'dır ya da sütunları yerinde bırakan bir **kod geri alımıdır** (önceki imaj): eski kod NULL'lanabilir
+sütunları okumaz ve yazmaz, satırları ise CHECK'ler Faz D biçiminde kabul eder. Satırsız bir veritabanında Down sütunları ve CHECK'leri
+düşürür. `scoped-access.sql` (ADR 0048) tabloyu sütun düzeyinde veriyorsa yeni sütunlar kullanıcı adımıdır (ölçülmedi).
+
 ## M17-37 — varlık ↔ parity farkı ölçümü (`cmd/presencegap`)
 
 > Yazıldı 2026-12-22 (M17-37). Komut atılabilir bir Postgres 17 kabında (goose 162, `make seed` + `make simulate-day`) ve bu bölümün
