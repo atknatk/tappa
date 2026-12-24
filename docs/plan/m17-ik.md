@@ -9032,6 +9032,12 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
      satırındaki `full` koşusunun emsali, `grid/figures.go:130`). Görünüm ve eş mekân için **T6**'ya bakın.
    - İzleyicinin görünümü yalnız **kişi kümesini** süzer, dakikayı değil.
    - Kovaya düşmeyen punch (`Unbucketed > 0`) haftayı *eksik* işaretler (M17-32 seçim 7'nin kuralı); rakam yine verilir.
+     - **Not (2026-12-24):** DB'den **ulaşılamaz**: her kesim sütunu `< '24:00'` CHECK'lidir ve `ParityCutoffs` From−2..Through+4'ü okur;
+       okuyucunun çektiği her punch'ın `BusinessDayAt`'e sorduğu günler (d−1..d+3) bu aralıktadır, DST kenarında çözülmeyen punch
+       `mayFallIn` dışında kalır. Ölçüldüğü yer: saf motor (`TestWeek_StatesAndMarks`, `TestNet_IncompleteAndSkippedWeeks`) ve okuyucunun
+       hafta başına `ParityDays` çağrısının saf testi (`TestOvertimeWeeks_AnUnbucketedPunchMarksOnlyTheWeeksItCouldFallIn`). Hafta başına
+       çağrı hata değildir: motor çözülmeyen punch'ı yalnız takvim günü ya da komşusu aralıktaysa sayar, yani tek bir kötü kesim ayın her
+       haftasını değil, punch'ın düşebileceği bir ya da (Pazar/Pazartesi'de) iki haftayı eksik işaretler. Kapanmadı: ulaşılamaz.
    - `ParityDays`'in `leave` argümanı okuyucunun **kendi** kredi kümesinin izin günleridir (seçim 7'nin onaylı, `Rest` olmayan günleri;
      T4 (b)'de ücretli tatil de). `Day.LeaveOnPunchedDay` o günü krediden düşürür (Q92 (a)). Grid'in görünüme süzülmüş `homeLeave`'i
      (`figures.go:125`) bu koşuya verilmez.
@@ -9181,6 +9187,11 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
    - weekly off ya da day off etiketli güne düşen ücretli tatil bir gün kredi eder (Q89 (a));
    - silinmiş tatil kredi etmez;
    - istihdam dışı gün kredi etmez.
+   - **Kanıtın yeri (2026-12-24):** okuyucu düzeyinde (`grid.Service.Overtime`, gerçek DB) annual, sick (üç kademe), weekly off (tatil
+     testinin `rest` kişisi), punch'lı izin, tatil (bir kez, rest güne düşen, silinmiş, ücretsiz, ayar kapalı) ve istihdam dışı gün
+     (`grid/overtime_db_test.go`, `grid/overtime_gaps_db_test.go`). Maternity, unpaid, day off ve bekleyen, planlı, reddedilmiş kayıt
+     yalnız kredi katmanında ölçülür: `leave/credit_db_test.go:39-49` (`TestCreditDB_ReadsApprovedLeaveWithItsClass`; kodlar kitaba
+     sınıflarıyla girer, haftanın `CreditDays`'i 4'tür).
 3. Uygunluk: T1–T3 ve T11'in cevabı vakalarla; `no_punches` ve `no_fixed_hours` MN-11'le.
 4. Bitmemiş hafta nete girmez ve durumunu taşır (T5'in sınırı iki taraftan ölçülür).
 5. Tek yol:
