@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -317,6 +318,13 @@ func (a *AdminAuth) employeeCardWorkHoursPDF(w http.ResponseWriter, r *http.Requ
 // personHeader is the files' columns: the card table's, without the progress (choice 12).
 var personHeader = []string{"#", "Work day", "Start", "Clock in – out", "Hours", "Venues", "Lock"}
 
+// personWidths are the person file's column widths in personHeader's order, by role (M17-36 Kabul 2, found by the B5
+// render check of the unit file, whose writer this file shares): the day's number; "Mon 02 Nov"; "Start 08:00"; two
+// or three clock pairs ("08:00 – 12:00, 13:00 – 17:00"); a day's figure; the venues a day touched; "After the lock".
+// Characters of Calibri 11 with room for the header's bold, not measured per file. The title row and the unbucketed
+// sentence are plain, alone in their row, and run on across the empty cells.
+var personWidths = []int{6, 13, 13, 34, 12, 30, 16}
+
 // personHoursCol is the Hours column's index in personHeader (the Total row's figure).
 const personHoursCol = 4
 
@@ -351,7 +359,7 @@ func personSheet(name string, d workhours.PersonDays) xlsx.Sheet {
 	if s := personUnbucketed(d); s != "" {
 		rows = append(rows, nil, []xlsx.Cell{{Text: s, Look: xlsx.Plain}})
 	}
-	return xlsx.Sheet{Name: xlsx.SheetName(name, "Work hours"), Rows: rows, FreezeRows: 3}
+	return xlsx.Sheet{Name: xlsx.SheetName(name, "Work hours"), Rows: rows, FreezeRows: 3, Widths: slices.Clone(personWidths)}
 }
 
 // personTitle is "{Name} · Work hours (2026/11/02 - 2026/11/15)".

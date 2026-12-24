@@ -23,6 +23,14 @@ package leave
 //
 // THE BEDEL: the filter is Go's, not the statement's, so no reader of this definition limits its rows before it (no
 // LIMIT -- TestLeave00144_EveryLeaveReadIsLiveAndUnlimited).
+//
+// THE NAMED EXCEPTION -- THE CREDIT (M17-38 T9 (a), the user's decision of 2026-12-24). Credits (credit.go) asks this
+// definition too, but both of its callers hand it permission.ViewAll -- M17-39's Fixed and Overtime columns and
+// M17-40's page, in a branch's view as in head office's -- so a person's credit counts every approved record, one in
+// view or not. That is one number past Y2a's boundary: the week's obligation in minutes. No record, type, day or
+// reason reaches the branch; the reader returns the Book's days only to the engine, which folds them into the figure.
+// Reading it in the viewer's view would give the same person two figures (a record straddling two branches drops out
+// of each branch's view, see 2 and 3).
 
 import (
 	"bytes"

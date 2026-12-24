@@ -44,12 +44,19 @@ type Cell struct {
 }
 
 // Sheet is the workbook's one sheet. Name is used as given: clean it with SheetName first. FreezeRows and FreezeCols
-// keep that many top rows and left columns in view (0 freezes nothing).
+// keep that many top rows and left columns in view (0 freezes nothing). Widths are the columns' widths, column A
+// first, in characters of the default font (whole characters: no float); a column past the list keeps the
+// application's default width, which clips a centred text longer than about eight characters on both sides (M17-36
+// Kabul 2, found by the B5 render check).
 type Sheet struct {
 	Name                   string
 	Rows                   [][]Cell
 	FreezeRows, FreezeCols int
+	Widths                 []int
 }
+
+// MaxColumnWidth is the widest column Excel draws, in characters.
+const MaxColumnWidth = 255
 
 // zipTime is every part's timestamp: fixed, so the bytes do not depend on when the file was written.
 var zipTime = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
@@ -164,6 +171,14 @@ func Write(s Sheet) ([]byte, error) {
 	if s.FreezeRows < 0 || s.FreezeCols < 0 {
 		return nil, errors.New("xlsx: a negative freeze")
 	}
+	if len(s.Widths) > MaxColumns {
+		return nil, fmt.Errorf("xlsx: %d column widths for a sheet of %d columns", len(s.Widths), MaxColumns)
+	}
+	for i, w := range s.Widths {
+		if w < 1 || w > MaxColumnWidth {
+			return nil, fmt.Errorf("xlsx: column %s is %d characters wide, want 1 to %d", Column(i+1), w, MaxColumnWidth)
+		}
+	}
 	for _, row := range s.Rows {
 		if len(row) > MaxColumns {
 			return nil, fmt.Errorf("xlsx: a row of %d cells is wider than a sheet", len(row))
@@ -249,6 +264,16 @@ func sheetXML(s Sheet) ([]byte, error) {
 			pane = "topRight"
 		}
 		b.WriteString(` topLeftCell="` + Column(s.FreezeCols+1) + strconv.Itoa(s.FreezeRows+1) + `" activePane="` + pane + `" state="frozen"/></sheetView></sheetViews>`)
+	}
+	// <cols> comes after <sheetViews> and before <sheetData> (the schema's order). One <col> a column, in order: the
+	// same widths are the same bytes.
+	if len(s.Widths) > 0 {
+		b.WriteString(`<cols>`)
+		for i, w := range s.Widths {
+			n := strconv.Itoa(i + 1)
+			b.WriteString(`<col min="` + n + `" max="` + n + `" width="` + strconv.Itoa(w) + `" customWidth="1"/>`)
+		}
+		b.WriteString(`</cols>`)
 	}
 	b.WriteString(`<sheetData>`)
 	for i, row := range s.Rows {

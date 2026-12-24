@@ -210,10 +210,10 @@ const resetFullWindowMedian = 64 * time.Millisecond
 
 // TestResetMintLockWait_FitsUnderTheFloor (T219's third eye): a stalled mint spends at most
 // adminauth.ResetMintLockWait waiting, on top of the request's other work, and the answer is flat only
-// while the two together end before the floor does. The stall tests time it; this pins the constant so
-// raising it cannot pass by luck on a quiet machine.
+// while the two together end before the floor does. This pins the constant without a clock: the stall tests in
+// internal/adminauth judge a stall by its mechanism and no longer time the budget.
 //
-// MUTATION: ResetMintLockWait 900 ms (an audit's) -> red here, and over the band in the stall tests.
+// MUTATION: ResetMintLockWait 900 ms (an audit's) -> red here.
 func TestResetMintLockWait_FitsUnderTheFloor(t *testing.T) {
 	if sum := adminauth.ResetMintLockWait + resetFullWindowMedian; sum >= resetRequestFloor {
 		t.Errorf("ResetMintLockWait (%v) + a full window's median (%v) = %v, not under resetRequestFloor (%v): "+

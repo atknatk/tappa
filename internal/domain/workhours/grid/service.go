@@ -155,9 +155,15 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 
 	// The Q70 bit needs the labels before the engine runs; the labels are read last (the comment above), so the engine
 	// runs after them -- the countable read is a read like the others and comes first.
+	// A limited visitor is one whose home unit is not in the view -- and a visitor with no home unit on the Monday counts
+	// as one (T14 (a): "the home unit is not in the view"; no home is not a home in the view). Head office's view shows
+	// every unit, so it limits no one, the unit-less visitor included.
 	limited := func(p workhours.Person) bool {
+		if p.Home || gq.View.All() {
+			return false
+		}
 		h, ok := w.Homes[p.EmployeeID]
-		return !p.Home && ok && !gq.View.Shows(h.Unit.LocationID)
+		return !ok || !gq.View.Shows(h.Unit.LocationID)
 	}
 	var labelPeople []uuid.UUID
 	for _, p := range w.People {

@@ -851,11 +851,15 @@ func TestAdminResetSubmit_AMistypedConfirmationCostsNoDigest(t *testing.T) {
 		password, confirm string
 	}{
 		{"empty", "", ""},
-		{"too short", "Zq7", "Zq7"},
+		// Short on purpose, and distinctive: '~' and '!' are in no base64, base64url or hex alphabet, so
+		// the page's random CSRF token cannot hold it by chance ("Zq7" did, now and then -- a CI flake),
+		// and templ does not escape either, so a page that echoed it would still be caught.
+		{"too short", "~!Zq7!~", "~!Zq7!~"},
 		{"mismatched", "a-good-enough-password", "a-good-enough-passwerd"},
 		{"over 72 bytes", strings.Repeat("y", 73), strings.Repeat("y", 73)},
 	}
 	for _, tc := range cases {
+		echoNeedle(t, tc.password)
 		rec := b.do(http.MethodPost, adminResetNewPath, url.Values{
 			"csrf": {csrf}, "password": {tc.password}, "password_confirm": {tc.confirm},
 		})

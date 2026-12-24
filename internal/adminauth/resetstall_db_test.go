@@ -8,6 +8,7 @@ package adminauth
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"sync"
@@ -64,12 +65,13 @@ func holdIssuingLocks(t *testing.T, hold time.Duration, keys ...string) (release
 	return release
 }
 
-// stallCeiling is how long a stalled call may take: internal/handler's resetRequestFloor, written here
-// as a number because this package cannot import that one. It does NOT follow ResetMintLockWait on
-// purpose -- a ceiling derived from the constant would stay green while the constant grew past the
-// floor (an audit raised it to 900 ms and every stall test stayed green);
-// TestResetMintLockWait_FitsUnderTheFloor pins the constant itself.
-const stallCeiling = 250 * time.Millisecond
+// stallHolderHold is how long the two held-lock tests' holder keeps the lock unless released: long beside
+// ResetMintLockWait (150 ms), so a call that returned in under half of it did not wait for the holder.
+const stallHolderHold = 3 * time.Second
+
+// stalledAgain is how long the held-lock tests keep asking the request after the release while it stalls:
+// liveLinkStallWindow's 10 s, for its reason (another test's lock; a stall writes nothing).
+const stalledAgain = liveLinkStallWindow
 
 // The issuers' advisory keys: LockAdminForResetIssue's and identity_open_reset's (00072).
 func adminIssuingKey(admin uuid.UUID) string { return "admin-reset:" + admin.String() }
@@ -82,8 +84,16 @@ func identityOpeningKey(id uuid.UUID) string { return "admin-identity-reset:" + 
 // request mints. Before T219 the same setup waited for the lock (measured over HTTP: the request's
 // deadline, then a 500).
 //
+// THE MECHANISM, NOT A STOPWATCH: the stall is judged by what the call returned -- a nil error, nothing minted, the
+// account stalled -- and by its having returned well inside the holder's stallHolderHold, which a call that waited for
+// the lock cannot do (it would wait out the hold and then mint). A ceiling of a few hundred milliseconds on a shared
+// runner measured the runner, not the code; the budget's own size is pinned without a clock by internal/handler's
+// TestResetMintLockWait_FitsUnderTheFloor. The request after the release is asked again while it stalls
+// (stalledAgain): on the shared test database another package's lock can stall it (CI 51606324049: "after the lock
+// went: <nil>, 0 grant(s), 1 stalled"), and a stall writes nothing.
+//
 // MUTATIONS: no lock_timeout in the mint transaction (BoundLockWaits removed) -> the call waits for the
-// holder's 3 s and mints -> red. ResetMintLockWait raised to 900 ms -> over stallCeiling -> red. The stall treated as an error (the LockWaitExpired branch removed) ->
+// holder's 3 s and mints -> red. The stall treated as an error (the LockWaitExpired branch removed) ->
 // a non-nil error -> red.
 func TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing(t *testing.T) {
 	d := testDB(t)
@@ -93,7 +103,7 @@ func TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing(t *testing.T) {
 	admin := newAdminRow(t, d, tenantID, email, "p", "active", "owner", "Stalled")
 	r := cheapResets(t, d)
 
-	release := holdIssuingLocks(t, 3*time.Second, adminIssuingKey(admin))
+	release := holdIssuingLocks(t, stallHolderHold, adminIssuingKey(admin))
 	start := time.Now()
 	grants, kept, stalled, err := r.IssueForEmail(ctx, email)
 	took := time.Since(start)
@@ -107,8 +117,8 @@ func TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing(t *testing.T) {
 	if len(stalled) != 1 || stalled[0].TenantID != tenantID || stalled[0].AdminUserID != admin || stalled[0].IdentityID != uuid.Nil {
 		t.Fatalf("stalled %+v, want exactly this account", stalled)
 	}
-	if ceiling := stallCeiling; took > ceiling {
-		t.Errorf("the call took %v, over %v: the mint waited for the lock instead of giving up", took, ceiling)
+	if took >= stallHolderHold/2 {
+		t.Errorf("the call took %v, half the holder's %v: the mint waited for the lock instead of giving up", took, stallHolderHold)
 	}
 	if ids := liveLinkIDs(t, d, tenantID, admin); len(ids) != 0 {
 		t.Fatalf("%d live link(s) after a stalled mint, want 0: the owner would be answered kept with a link no inbox holds", len(ids))
@@ -116,6 +126,15 @@ func TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing(t *testing.T) {
 	release()
 
 	grants, _, stalled, err = r.IssueForEmail(ctx, email)
+	asked := 1
+	for until := time.Now().Add(stalledAgain); err == nil && len(grants) == 0 && len(stalled) > 0 && time.Now().Before(until); {
+		time.Sleep(50 * time.Millisecond)
+		grants, _, stalled, err = r.IssueForEmail(ctx, email)
+		asked++
+	}
+	// Logged on every run, not only on a retry: a first request after the release that always stalls once would
+	// stay green, and only this line shows it.
+	t.Logf("after the release: asked %d time(s); last answer %v, %d grant(s), %d stalled", asked, err, len(grants), len(stalled))
 	if err != nil || len(grants) != 1 || len(stalled) != 0 {
 		t.Fatalf("after the lock went: %v, %d grant(s), %d stalled; want one fresh link", err, len(grants), len(stalled))
 	}
@@ -188,6 +207,10 @@ func TestIssueForEmail_OneWaitBudgetForTheWholeWindow(t *testing.T) {
 // the stall is not a failure, so nothing is withdrawn. Before T219 the opening waited for the lock
 // (over HTTP: the request deadline, then a 500).
 //
+// The stall is judged as TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing judges it: by what the call returned
+// and by its returning well inside the holder's stallHolderHold; the request after the release is asked again while
+// it stalls.
+//
 // MUTATIONS: no lock_timeout in OpenIdentityReset -> the call waits for the holder's 3 s and opens ->
 // red. The stall treated as an error -> a non-nil error and the row's link withdrawn -> red.
 func TestIssueForPerson_AHeldIdentityLockStallsOnlyTheIdentity(t *testing.T) {
@@ -196,7 +219,7 @@ func TestIssueForPerson_AHeldIdentityLockStallsOnlyTheIdentity(t *testing.T) {
 	w := newPersonResetWorld(t)
 	r := cheapResets(t, d)
 
-	release := holdIssuingLocks(t, 3*time.Second, identityOpeningKey(w.ident))
+	release := holdIssuingLocks(t, stallHolderHold, identityOpeningKey(w.ident))
 	start := time.Now()
 	p, err := r.IssueForPerson(ctx, w.typed)
 	took := time.Since(start)
@@ -207,8 +230,8 @@ func TestIssueForPerson_AHeldIdentityLockStallsOnlyTheIdentity(t *testing.T) {
 	if len(p.Stalled) != 1 || p.Stalled[0].IdentityID != w.ident || p.IdentityKept != nil {
 		t.Fatalf("stalled %+v, identity kept %v; want exactly the identity stalled", p.Stalled, p.IdentityKept)
 	}
-	if ceiling := stallCeiling; took > ceiling {
-		t.Errorf("the call took %v, over %v: the opening waited for the lock instead of giving up", took, ceiling)
+	if took >= stallHolderHold/2 {
+		t.Errorf("the call took %v, half the holder's %v: the opening waited for the lock instead of giving up", took, stallHolderHold)
 	}
 	if len(p.Grants) != 1 || p.Grants[0].IdentityID != uuid.Nil || p.Grants[0].Issued.Reset.AdminUserID != w.rowB {
 		t.Fatalf("%d grant(s), want the unlinked row's link only", len(p.Grants))
@@ -225,6 +248,15 @@ func TestIssueForPerson_AHeldIdentityLockStallsOnlyTheIdentity(t *testing.T) {
 	release()
 
 	p, err = r.IssueForPerson(ctx, w.typed)
+	asked := 1
+	for until := time.Now().Add(stalledAgain); err == nil && len(p.Stalled) > 0 && time.Now().Before(until); {
+		time.Sleep(50 * time.Millisecond)
+		p, err = r.IssueForPerson(ctx, w.typed)
+		asked++
+	}
+	// Logged on every run, not only on a retry: a first request after the release that always stalls once would
+	// stay green, and only this line shows it.
+	t.Logf("after the release: asked %d time(s); last answer %v, %d grant(s), %d stalled", asked, err, len(p.Grants), len(p.Stalled))
 	if err != nil || len(p.Stalled) != 0 || len(p.Grants) != 1 || p.Grants[0].IdentityID != w.ident {
 		t.Fatalf("after the lock went: %v, %+v; want the identity's link opened", err, p)
 	}
@@ -366,12 +398,21 @@ func holdInOwnSession(t *testing.T, dsn, query string, args ...any) lockHolder {
 	return lockHolder{pid: c.PgConn().PID(), release: release}
 }
 
-// releaseOnceWaitedOn watches, from an owner session, for a backend blocked by first
-// (pg_blocking_pids), and `after` the moment it sees one releases every holder; waited reports
-// whether it saw one. Counting from the WAIT, not from the call, is what keeps the tests below off
-// the clock: whatever the call spent before the statement, the statement's first wait is held
-// exactly `after` past its start.
-func releaseOnceWaitedOn(t *testing.T, after time.Duration, first lockHolder, all ...lockHolder) (waited func() bool) {
+// releaseOnceWaitedOn watches, from an owner session, for a backend running a statement that
+// contains waiter and blocked by first (pg_blocking_pids), and `after` the moment it sees one releases
+// every holder; waited reports whether it saw one. Counting from the WAIT, not from the call, is what
+// keeps the tests below off the clock: whatever the call spent before the statement, the statement's
+// first wait is held exactly `after` past its start.
+//
+// THE WAITER IS NAMED BY ITS STATEMENT because the database is shared with the other packages' tests:
+// a backend of theirs that queues behind first -- 00073's backfill tests take FOR KEY SHARE on every
+// administrator's tenants row (bfLockAdminTenants) -- is not the call's wait, and counting it would
+// both pass the CONTROL and release the holders early.
+//
+// The test's cleanup brings the watch's 30 s deadline forward (quit): a test that never saw a waiter
+// used to keep its holders -- a tenants row FOR UPDATE among them -- until that deadline ran out, and a
+// backfill test's FOR KEY SHARE over that row ran into its 10 s lock_timeout (55P03, CI 51564187492).
+func releaseOnceWaitedOn(t *testing.T, after time.Duration, waiter string, first lockHolder, all ...lockHolder) (waited func() bool) {
 	t.Helper()
 	ctx := context.Background()
 	w, err := pgx.Connect(ctx, os.Getenv("DATABASE_MIGRATE_URL"))
@@ -379,7 +420,7 @@ func releaseOnceWaitedOn(t *testing.T, after time.Duration, first lockHolder, al
 		t.Fatalf("connect the watcher: %v", err)
 	}
 	var saw atomic.Bool
-	ended := make(chan struct{})
+	ended, quit := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(ended)
 		defer func() {
@@ -387,10 +428,16 @@ func releaseOnceWaitedOn(t *testing.T, after time.Duration, first lockHolder, al
 				t.Errorf("close the watcher: %v", err)
 			}
 		}()
-		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
+			select {
+			case <-quit:
+				return
+			case <-time.After(2 * time.Millisecond):
+			}
 			var blocked bool
 			if err := w.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity a
-			                            WHERE $1 = ANY (pg_catalog.pg_blocking_pids(a.pid)))`, int64(first.pid)).Scan(&blocked); err != nil {
+			                            WHERE $1 = ANY (pg_catalog.pg_blocking_pids(a.pid))
+			                              AND pg_catalog.strpos(a.query, $2) > 0)`, int64(first.pid), waiter).Scan(&blocked); err != nil {
 				t.Errorf("watch for a waiter: %v", err)
 				return
 			}
@@ -404,7 +451,10 @@ func releaseOnceWaitedOn(t *testing.T, after time.Duration, first lockHolder, al
 			}
 		}
 	}()
-	t.Cleanup(func() { <-ended })
+	t.Cleanup(func() {
+		close(quit)
+		<-ended
+	})
 	return saw.Load
 }
 
@@ -433,9 +483,6 @@ const (
 func TestIssueForEmail_TheInsertsTwoWaitsSplitWhatIsLeft(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
-	tenantID := newTenantRow(t, d, "Split Waits Ltd")
-	email := randEmail(t)
-	admin := newAdminRow(t, d, tenantID, email, "p", "active", "owner", "Split Waits")
 	r := cheapResets(t, d)
 	r.mintLockWait = stallSplitBudget
 
@@ -464,27 +511,61 @@ func TestIssueForEmail_TheInsertsTwoWaitsSplitWhatIsLeft(t *testing.T) {
 		t.Fatalf("PREMISE: password_resets' foreign-key checks fire in the order %v, want [tenants admin_users]", order)
 	}
 	owner := os.Getenv("DATABASE_MIGRATE_URL")
-	business := holdInOwnSession(t, owner, `SELECT 1 FROM tenants WHERE id = $1 FOR UPDATE`, tenantID)
-	account := holdInOwnSession(t, owner, `SELECT 1 FROM admin_users WHERE id = $1 FOR UPDATE`, admin)
-	waited := releaseOnceWaitedOn(t, stallSplitAfter, business, business, account)
+	stallSplitAttempts(t, "the INSERT's first wait (the business row)", func(t *testing.T) bool {
+		tenantID := newTenantRow(t, d, "Split Waits Ltd")
+		email := randEmail(t)
+		admin := newAdminRow(t, d, tenantID, email, "p", "active", "owner", "Split Waits")
+		business := holdInOwnSession(t, owner, `SELECT 1 FROM tenants WHERE id = $1 FOR UPDATE`, tenantID)
+		account := holdInOwnSession(t, owner, `SELECT 1 FROM admin_users WHERE id = $1 FOR UPDATE`, admin)
+		waited := releaseOnceWaitedOn(t, stallSplitAfter, "INSERT INTO password_resets", business, business, account)
 
-	start := time.Now()
-	grants, _, stalled, err := r.IssueForEmail(ctx, email)
-	t.Logf("both rows held, the business row's wait %v: returned after %v (budget %v)", stallSplitAfter, time.Since(start), r.mintLockWait)
-	if err != nil {
-		t.Fatalf("IssueForEmail: %v", err)
-	}
-	if !waited() {
-		t.Fatal("CONTROL: no backend ever waited on the business row: the INSERT's first wait did not happen")
-	}
-	if len(grants) != 0 || len(stalled) != 1 {
-		t.Fatalf("%d grant(s), %d stalled; want the account stalled at the INSERT's first wait -- a grant means "+
-			"that wait was given the whole remainder, and its second could have been too", len(grants), len(stalled))
-	}
-	if ids := liveLinkIDs(t, d, tenantID, admin); len(ids) != 0 {
-		t.Fatalf("%d live link(s), want 0", len(ids))
-	}
+		start := time.Now()
+		grants, _, stalled, err := r.IssueForEmail(ctx, email)
+		t.Logf("both rows held, the business row's wait %v: returned after %v (budget %v)", stallSplitAfter, time.Since(start), r.mintLockWait)
+		business.release()
+		account.release()
+		if err != nil {
+			t.Fatalf("IssueForEmail: %v", err)
+		}
+		if !waited() {
+			return false
+		}
+		if len(grants) != 0 || len(stalled) != 1 {
+			t.Fatalf("%d grant(s), %d stalled; want the account stalled at the INSERT's first wait -- a grant means "+
+				"that wait was given the whole remainder, and its second could have been too", len(grants), len(stalled))
+		}
+		if ids := liveLinkIDs(t, d, tenantID, admin); len(ids) != 0 {
+			t.Fatalf("%d live link(s), want 0", len(ids))
+		}
+		return true
+	})
 }
+
+// stallSplitAttempts runs attempt -- a fresh account, its holders and one call -- until one is
+// CONCLUSIVE: its call was seen waiting on the held lock (attempt returns true after judging it). An
+// attempt that was not seen proves nothing either way and is run again, at most stallSplitTries times.
+// CI 51564187492 (attempt 1) is such a run: the call stalled after 412 ms of its 800 ms budget -- what a
+// halved first wait does -- and the watch never saw the wait. The log does not say why (a poll slower
+// than the wait on a loaded runner, or the call queued behind another package's backend, which is
+// blocked by that one and not by the holder, are both possible); either way the attempt judged
+// nothing. The mutation stays red: in a conclusive attempt the wait was held stallSplitAfter, and a
+// divisor of 1 mints. Each attempt is a subtest so that its cleanups -- the watch, then the holders --
+// run before the next one opens.
+func stallSplitAttempts(t *testing.T, wait string, attempt func(t *testing.T) bool) {
+	t.Helper()
+	for i := 1; i <= stallSplitTries; i++ {
+		var conclusive bool
+		t.Run(fmt.Sprintf("attempt %d", i), func(t *testing.T) { conclusive = attempt(t) })
+		if t.Failed() || conclusive {
+			return
+		}
+		t.Logf("attempt %d: the call was never seen waiting at %s; trying again", i, wait)
+	}
+	t.Fatalf("CONTROL: in %d attempts the call was never seen waiting at %s", stallSplitTries, wait)
+}
+
+// stallSplitTries is how many inconclusive attempts stallSplitAttempts tolerates.
+const stallSplitTries = 3
 
 // TestIssueForPerson_TheOpeningsTwoWaitsSplitWhatIsLeft (T236 (d)), flag on: identity_open_reset can
 // wait twice -- its advisory lock, then admin_identity_resets' foreign key on the identity row -- so
@@ -496,28 +577,33 @@ func TestIssueForEmail_TheInsertsTwoWaitsSplitWhatIsLeft(t *testing.T) {
 func TestIssueForPerson_TheOpeningsTwoWaitsSplitWhatIsLeft(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
-	w := newPersonResetWorld(t)
 	r := cheapResets(t, d)
 	r.mintLockWait = stallSplitBudget
 
-	opening := holdInOwnSession(t, os.Getenv("DATABASE_URL"), `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, identityOpeningKey(w.ident))
-	row := holdInOwnSession(t, os.Getenv("DATABASE_MIGRATE_URL"), `SELECT 1 FROM admin_identities WHERE id = $1 FOR UPDATE`, w.ident)
-	waited := releaseOnceWaitedOn(t, stallSplitAfter, opening, opening, row)
+	stallSplitAttempts(t, "the opening's first wait (the opening lock)", func(t *testing.T) bool {
+		w := newPersonResetWorld(t)
+		opening := holdInOwnSession(t, os.Getenv("DATABASE_URL"), `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, identityOpeningKey(w.ident))
+		row := holdInOwnSession(t, os.Getenv("DATABASE_MIGRATE_URL"), `SELECT 1 FROM admin_identities WHERE id = $1 FOR UPDATE`, w.ident)
+		waited := releaseOnceWaitedOn(t, stallSplitAfter, "identity_open_reset(", opening, opening, row)
 
-	start := time.Now()
-	p, err := r.IssueForPerson(ctx, w.typed)
-	t.Logf("opening lock and identity row held, the opening's wait %v: returned after %v (budget %v)", stallSplitAfter, time.Since(start), r.mintLockWait)
-	if err != nil {
-		t.Fatalf("IssueForPerson: %v", err)
-	}
-	if !waited() {
-		t.Fatal("CONTROL: no backend ever waited on the opening lock: the opening's first wait did not happen")
-	}
-	if len(p.Stalled) != 1 || p.Stalled[0].IdentityID != w.ident || p.IdentityKept != nil {
-		t.Fatalf("stalled %+v, identity kept %v; want exactly the identity stalled -- an opened link means the "+
-			"opening's first wait was given the whole remainder, and its second could have been too", p.Stalled, p.IdentityKept)
-	}
-	if n := w.int(`SELECT count(*) FROM admin_identity_resets WHERE identity_id = $1`, w.ident); n != 0 {
-		t.Fatalf("%d identity link(s) after a stalled opening, want 0", n)
-	}
+		start := time.Now()
+		p, err := r.IssueForPerson(ctx, w.typed)
+		t.Logf("opening lock and identity row held, the opening's wait %v: returned after %v (budget %v)", stallSplitAfter, time.Since(start), r.mintLockWait)
+		opening.release()
+		row.release()
+		if err != nil {
+			t.Fatalf("IssueForPerson: %v", err)
+		}
+		if !waited() {
+			return false
+		}
+		if len(p.Stalled) != 1 || p.Stalled[0].IdentityID != w.ident || p.IdentityKept != nil {
+			t.Fatalf("stalled %+v, identity kept %v; want exactly the identity stalled -- an opened link means the "+
+				"opening's first wait was given the whole remainder, and its second could have been too", p.Stalled, p.IdentityKept)
+		}
+		if n := w.int(`SELECT count(*) FROM admin_identity_resets WHERE identity_id = $1`, w.ident); n != 0 {
+			t.Fatalf("%d identity link(s) after a stalled opening, want 0", n)
+		}
+		return true
+	})
 }

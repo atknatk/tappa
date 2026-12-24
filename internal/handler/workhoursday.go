@@ -176,12 +176,12 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 	}
 	// The page's own asks, only for the groups the page drew: the refreshed row and footer keep them. The overtime ask
 	// (workHoursOvertimeAsk) reads no business day -- the reader reads the zone and the cutoffs itself -- so the gate
-	// refuses nothing on it. Only head office's view draws either group (a branch's Fixed and Overtime are Bekleyen:
-	// T6, T9; T16 (a) gives a branch no Planned and no Difference), so only it may ask: a branch's flag would add
+	// refuses nothing on it. Every view draws Fixed and Overtime (a branch's are head office's figure, T6 (a), T9 (a));
+	// only head office's draws Planned and Difference (T16 (a)), so a branch's plan flag is dropped: it would add
 	// unheaded cells to its row.
-	var shape workHoursShape
-	if scope.All() {
-		shape = workHoursShapeFrom(values.Get("columns"), values.Get("planned"))
+	shape := workHoursShapeFrom(values.Get("columns"), values.Get("planned"))
+	if !scope.All() {
+		shape.planned, shape.difference = false, false
 	}
 	var overtimeAsk *workhours.OvertimeAsk
 	if shape.overtimeGroup() {

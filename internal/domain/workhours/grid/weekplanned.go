@@ -20,9 +20,9 @@ import (
 // Difference). A locked week's Planned is the snapshot's planned_minutes (choice 6), not the live plan: a plan written
 // after the lock moves neither Planned nor Difference; a person added after the lock reads the live plan. A snapshot row
 // before version 2 (00164) has no planned minutes: the person is in the second map, and the cells say "Not computed when
-// the week was locked", never the live plan (T8 (a)). No limited visitor reaches the read: a visitor is limited when the view does not show their home venue, and
-// head office's view shows every venue; the filter below keeps that true if the gate ever widens (T14 itself is about
-// Overtime).
+// the week was locked", never the live plan (T8 (a)). No limited visitor reaches the read: a visitor is limited when the
+// view does not show their home venue or they have none on the Monday, and head office's view limits no one; the filter
+// below keeps that true if the gate ever widens (T14 itself is about Overtime).
 func weekPlanned(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead,
 	limited func(workhours.Person) bool, snap gridSnapshot) (map[uuid.UUID]int64, map[uuid.UUID]bool, bool, error) {
 	if !gq.Planned || !gq.View.All() {

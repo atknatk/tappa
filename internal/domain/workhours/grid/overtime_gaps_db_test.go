@@ -5,7 +5,7 @@ package grid_test
 // credit cases against the real database (the three sick tiers, a holiday and leave on one day, a holiday on a weekly
 // off, a leave day outside the employment window). Every figure is read through grid.Service.Overtime; the numbers are
 // the card's rules on a 40 h contract with the preset divisor (a credit day is 2400 / 6 = 400 minutes). Every query is
-// w.query's: at w.over() (the Monday after the world's week, 12:00 local) under the provisional rule (b), the people hired
+// w.query's: at w.over() (the Monday after the world's week, 12:00 local) under the decided rule (b), the people hired
 // on the world's Monday (fromTheWeek) so the month's earlier weeks -- over at that instant too -- score nothing. The one
 // clock read is the world's week (newGridWorld); every instant after it is derived from that week, so no edge needs
 // staying clear of.

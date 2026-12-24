@@ -155,7 +155,7 @@ func TestOvertimePlan_ThePageOnTheSeed(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		view permission.View
-	}{{"head office", permission.ViewAll()}, {"the largest branch", permission.ViewOf(venue)}} {
+	}{{"head office", permission.ViewAll()}, {"largest branch", permission.ViewOf(venue)}} {
 		start := time.Now()
 		rows, err := staff.OvertimeRows(ctx, seed, month, c.view)
 		took := time.Since(start)

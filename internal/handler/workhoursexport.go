@@ -91,9 +91,10 @@ func (a *AdminAuth) workHoursExport(w http.ResponseWriter, r *http.Request) {
 	e, err := a.workHours.export.Export(r.Context(), workhours.ExportQuery{
 		TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
 		Range: rng, View: scope,
-		// T15 (a): the page's own ask, for the Week mode's file alone and in head office's view alone (a branch's Fixed
-		// and Overtime are Bekleyen: T6, T9); the reader honours it only for one Monday-to-Sunday week (workhours.OneWeek).
-		Overtime: workHoursExportAsk(scope, q.Get("mode") == workHoursExportWeekMode, a.workHoursOvertimeAsk),
+		// T15 (a): the page's own ask, for the Week mode's file alone, in every view (a branch's Fixed and Overtime are
+		// head office's figure, T6 (a), T9 (a)); the reader honours it only for one Monday-to-Sunday week
+		// (workhours.OneWeek).
+		Overtime: workHoursExportAsk(q.Get("mode") == workHoursExportWeekMode, a.workHoursOvertimeAsk),
 	})
 	switch {
 	case err == nil:
@@ -135,9 +136,9 @@ func (a *AdminAuth) workHoursExport(w http.ResponseWriter, r *http.Request) {
 }
 
 // workHoursExportAsk is the export's overtime ask: the Week mode's file alone (T15 (a): a Custom range carries no
-// column), in head office's view alone, as the page's.
-func workHoursExportAsk(scope permission.View, weekMode bool, ask func() *workhours.OvertimeAsk) *workhours.OvertimeAsk {
-	if !weekMode || !scope.All() {
+// column), in every view, as the page's.
+func workHoursExportAsk(weekMode bool, ask func() *workhours.OvertimeAsk) *workhours.OvertimeAsk {
+	if !weekMode {
 		return nil
 	}
 	return ask()
@@ -157,22 +158,46 @@ func workHoursExportFilename(unitName string, r workweek.Range) string {
 // Hours: the grid's figures and footer sums, Overtime signed and named weekly -- the payroll figure is the Overtime
 // page's netted month. The named deviation from PAGES §B.7's column list. A person after the lock carries their live
 // figures, in no sum.
+// The unit file's column widths, by role (M17-36 Kabul 2, found by the B5 render check: with the default width every
+// centred header and name was clipped on both sides). Sized for the kind of text a column holds, in characters of
+// Calibri 11 with room for the header's bold, not measured per file -- the same columns are the same bytes. The note
+// lines under the table ("After the lock", the lock, pending and unbucketed sentences) are plain, left-aligned and the
+// only cell in their row: they run on across the empty cells and need no column of their own.
+const (
+	// workHoursNameWidth: a person's name, a long Maltese one ("Censu Guzeppi Habib Zammit", 26) with room.
+	workHoursNameWidth = 36
+	// workHoursDayWidth: "Mon 02 Nov" in bold over a day's figure ("10h 45m", "—").
+	workHoursDayWidth = 13
+	// workHoursTotalWidth: "Total Hours" in bold over a range's figure ("312h 45m").
+	workHoursTotalWidth = 14
+	// workHoursSentenceWidth: Fixed Hours and Overtime -- the header "Overtime (weekly, before netting)" in bold, and a
+	// Phase D week's workHoursNotComputed sentence in either column.
+	workHoursSentenceWidth = 40
+	// workHoursSignatureWidth: an empty cell to sign in by hand.
+	workHoursSignatureWidth = 24
+)
+
 func workHoursSheet(e workhours.Export, unitName string) xlsx.Sheet {
 	var days []workweek.Date
 	for d := e.Range.From; !d.After(e.Range.Through); d = d.AddDays(1) {
 		days = append(days, d)
 	}
 	header := []xlsx.Cell{{Text: "Employee Name", Look: xlsx.Header}}
+	widths := []int{workHoursNameWidth}
 	for _, d := range days {
 		header = append(header, xlsx.Cell{Text: time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC).Format("Mon 02 Jan"), Look: xlsx.Header})
+		widths = append(widths, workHoursDayWidth)
 	}
 	columns := e.Overtime == workhours.OvertimeRead
 	header = append(header, xlsx.Cell{Text: "Total Hours", Look: xlsx.Header})
+	widths = append(widths, workHoursTotalWidth)
 	if columns {
 		header = append(header, xlsx.Cell{Text: "Fixed Hours", Look: xlsx.Header},
 			xlsx.Cell{Text: "Overtime (weekly, before netting)", Look: xlsx.Header})
+		widths = append(widths, workHoursSentenceWidth, workHoursSentenceWidth)
 	}
 	header = append(header, xlsx.Cell{Text: "Signature", Look: xlsx.Header})
+	widths = append(widths, workHoursSignatureWidth)
 	// pair is the two columns' cells of a row or of the Total row.
 	pair := func(fixed, overtime *int64, notComputed bool, look xlsx.Look) []xlsx.Cell {
 		switch {
@@ -221,7 +246,7 @@ func workHoursSheet(e workhours.Export, unitName string) xlsx.Sheet {
 			rows = append(rows, []xlsx.Cell{{Text: n, Look: xlsx.Plain}})
 		}
 	}
-	return xlsx.Sheet{Name: xlsx.SheetName(unitName, "Work hours"), Rows: rows, FreezeRows: 1, FreezeCols: 1}
+	return xlsx.Sheet{Name: xlsx.SheetName(unitName, "Work hours"), Rows: rows, FreezeRows: 1, FreezeCols: 1, Widths: widths}
 }
 
 // workHoursExportOvertimeUnread is a Week-mode file's note when the month passed the overtime read's cap: the page's

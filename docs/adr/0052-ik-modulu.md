@@ -1937,61 +1937,82 @@ dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan 
     paragraf T8 (a) cevabıyla doğrudur; T8'in kaydı `m17-t8-prelock`'ta. Başka bir cevapta metin yeniden onaya gider. Duyuru panel kabuğunun her
     bölümünde, Overtime sayfasının kapısıyla (`overtimeOn`) ve yalnız sahibe ve merkeze (`permission.HeadOffice`; kipi `locations` olan
     yönetici görmez); üyelik kapatana dek. Kapatma üyeliğin kendi tercihidir, yetki değildir: 00128'in tablosunda altıncı anahtar
-    `announce.overtime`, değer `{"dismissed": true}` (migration **00165**; 00163–00164 başka bir dalda). Tercih yazmaları gibi
+    `announce.overtime`, değer `{"dismissed": true}` (migration **00165**; 00163–00164 aynı dalda, ondan önce). Tercih yazmaları gibi
     `audit_log` satırı yazmaz. Rota `POST /admin/announcements/overtime/dismiss`, sınıf serbest (sütun menülerinin emsali), ana yazma
     grubunda (askıda reddedilir). Çalışanın tap, sonuç ve aktivasyon ekranlarında yoktur.
+19. **T5 → (b)** hafta, kişinin Pazar iş günü bittiğinde biter (ertesi Pazartesi'nin kesiminde). kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış sapma:
+    HR-REF §4.4.1'in takvim Pazar'ı.
+20. **T6 → (a)** çalışılan dakika bütün lokasyonları ve eş mekânı sayar; şube görünümü merkezin tek rakamını görür, dökümü görmez.
+    kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; HR-REF §4.7/10. Adlandırılmış bedel: eş mekân sınırına (Q99 (b), GRP-1) bir süre sızar; adı, günü ve saati sızmaz.
+21. **T9 → (a)** kredinin izni görünümsüz okunur, kişi başına tek sayı. kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış istisna `leave/view.go`'nun
+    başlığında; Y2a'nın ötesine bir sayı sızar, kayıt sızmaz.
+22. **T14 → (a)** sınırlı ziyaretçinin Fixed ve Overtime'ı şubede *"—"*. kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; Q99 (b)'nin en dar görünümü. Bedel: şube o
+    ziyaretçinin fazla mesaisini görmez, merkez görür.
+    Pazartesi'de ev birimi olmayan ziyaretçi de sınırlıdır (ev birimi görünümde değil). Shifts'in `limitedIn`'i bu ziyaretçiyi merkezde
+    de sınırlar (ev birimi yoksa görünüme bakmaz: etiket, kontrat rakamı ve kart bağlantısı yok); Work Hours merkezde kimseyi
+    sınırlamaz (`View.All`). Adlandırılmış bedel: kapsamı kişinin profil şubesini tutan şube yöneticisi, sınırlı ziyaretçinin kart
+    bağlantısını kaybeder — kart kendi kuralıyla (`tenant.CardOpensIn`) açılırdı, iki sayfa da bağlantıyı sınırlı satıra çizmez.
+23. **T17 → (a)** Overtime sayfasının hafta hücresi kredi günlerini tek, tipsiz bir sayı olarak yazar (*"2 credit days"*). kullanıcı kararı
+    2026-12-24 07:05Z, koordinatör iletti; K6 (tip sağlık verisi söyler: yarım ücretli gün yalnız hastalıkta). Adlandırılmış sapma: kaynağın
+    tipli dökümü.
+24. **T20 → (a)** Overtime sayfasının özeti ve alt toplamı iki toplamdır: fazla mesai ve kesinti ayrı, birbirine netlenmez. kullanıcı kararı
+    2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış sapma: kaynağın tek işaretli toplamı; dayanağı yalnız kartın gerekçesi (bordro iki
+    kalemi ayrı okur).
 
-**Kullanıcı kararı bekleyenler:** T5, T6, T9, T14, T17, T20. T5, T14 ve T20
-koordinatörün onay listesindeydi ve oradan çıkarıldı:
+**Kullanıcı kararı bekleyenler:** yok. T5, T14 ve T20 koordinatörün onay listesindeydi ve oradan çıkarılmıştı (yukarıda
+19, 22 ve 24):
 - T5'in önerisi HR-REF §4.4.1'in açık takvim Pazar'ından kartın kendi gerekçesiyle sapar (üçüncü göz, 2026-12-23);
 - T14'ünki kaynağa değil bir koordinatör kararına (Q99 (b), 2026-12-22) dayanır;
 - T20'ninki yalnız kartın kendi gerekçesine dayanır.
 
-## Faz E kapandı — **öneri, taslak** (2026-12-24, M17-41; T23 (a))
+## Faz E kapandı (2026-12-24, M17-41) — **kullanıcı kabulü bekleniyor**
 
-> **Taslak.** Bu bölüm kullanıcının bekleyen cevapları gelene dek *"öneri"*dir; kapanış onu *"Faz E kapandı (tarih, M17-41)"* başlığına
-> çevirir ve yukarıdaki *"Faz E notu (2026-12-23)"*nin yerini alır. Hiçbir madde CI onu göstermeden kapalı yazılmaz; *"Bekleyen"* bir
-> kullanıcı cevabını, *"kapanışta okunur"* bir CI koşusunu ya da bir ölçümü bekler. Kontrol listesi: [m17-ik.md](../plan/m17-ik.md) M17-41,
-> *"Kapanış kontrol listesi"*.
+> Kapanış koşusu CI 51594669019 (`3f79c9a5`) yeşil. Maddeler CI'da ya da adlı testle kanıtlı; kullanıcının kabulü gelince başlıktaki *"kullanıcı
+> kabulü bekleniyor"* düşer ve yukarıdaki *"Faz E notu (2026-12-23)"* bu bölüme yerini bırakır (T23 (a)). Kontrol listesi:
+> [m17-ik.md](../plan/m17-ik.md) M17-41.
 
 Faz E'nin üç kartı (M17-38 … M17-40) ve kapanış kartı (M17-41). Migration'lar: M17-38 seçim 10'unki ve M17-39 seçim 6'nınki, ikisi de
-genişletir — T7 (a) ve T10 (a) ile 00163 ve 00164 (`m17-t7-t10-snapshot`; 2026-12-24'te ölçüldü: hiçbir uzak dal 00162'yi aşmıyordu). Numaralar kapanışta M16 Faz H'ye ve bütün
-uzak dallara karşı yeniden ölçülür. Uygulanmış hiçbir migration değişmez.
+genişletir — T7 (a) ve T10 (a) ile 00163 ve 00164 (`m17-t7-t10-snapshot`) ve 00165 (T21'in tercihi); son numara 00165 (bütün uzak dallar, 2026-12-24, yeniden ölçüldü). Uygulanmış hiçbir migration değişmez.
 
 1. **Katalog.** `work_week_lock_people`'ın Faz E sütunlarının etkin yetkisi `privCatalogAllowed`'la sütun sütun aynı: 00163'ün altı ve
-   00164'ün bir sütunu, SELECT ve INSERT (`TestWeekLock00163_TheReach`). Kapanışta okunur.
+   00164'ün bir sütunu, SELECT ve INSERT (`TestWeekLock00163_TheReach`). CI 51594669019'da okundu.
 2. **Append-only aile.** Kartların adlandırdığı iki migration yalnız `work_week_lock_people`'a sütun ekler (M17-38 seçim 10, M17-39
-   seçim 6); görüntü append-only kalır (`TestAppendOnlyTablesAreNamedByBothScripts`). Yeni tablo açılıp açılmadığı kapanışta ölçülür.
+   seçim 6); görüntü append-only kalır (`TestAppendOnlyTablesAreNamedByBothScripts`). Faz E yeni tablo açmadı (00162–00165'te `CREATE TABLE` yok); append-only aile yirmi
+   dört tablo (`transactions` ve restore-check'in *"the other 23 append-only tables"*'ı), iki betikte aynı.
 3. **Geri alma.** İki `Down`: satırsızda temiz, `tappa_app`'le 42501, kendi sürümünün satırı varken kalıcı 55000
-   (`TestWeekLock00163_TheDown`, `TestWeekLock00164_TheDown`); `deploy/README.md`'nin M17-38 / M17-39 bölümü. Kapanışta okunur.
+   (`TestWeekLock00163_TheDown`, `TestWeekLock00164_TheDown`); `deploy/README.md`'nin M17-38 / M17-39 bölümü. CI 51594669019'da okundu.
 4. **Tek yol.** Motor yalnız M17-38'in okuyucusundan çağrılır (`TestOvertime_OnlyTheReaderCallsTheEngine`); Fixed yalnız okuyucudan
    (`TestFixed_ComesFromTheReaderAlone`), plan yalnız `shifts.PlannedMinutes`'tan (`TestPlanned_OnlyShiftsLaysThePlanOut`); Overtime
-   sayfasının taraması M17-40'ındır. Kapanışta okunur.
-5. **Görünüm.** Şube görünümü Fixed, Overtime, Planned ve Difference okumaz: okuyucunun kapısı ve handler'ın kemeri (M17-39 kod
-   seçimleri). T16 (a) şubenin sabit setini verir (Total, Fixed, Overtime); şubenin Fixed ve Overtime'ı **Bekleyen: T6, T9**, o güne dek
-   şube ikisini de okumaz. Overtime sayfasında da (M17-40) şube görünümü okuyucuyu çağırmaz: satırlarını alır, rakamları henüz yok
-   olarak işaretlenir. Şubenin rakamları **Bekleyen: T6, T9, T14** (M17-40).
+   sayfasının taraması M17-40'ındır. CI 51594669019'da okundu.
+5. **Görünüm.** Şube görünümü Fixed ve Overtime'ı merkezin tek rakamıyla okur (T6 (a), T9 (a)), Planned ve Difference okumaz (T16 (a)
+   sabit seti: Total, Fixed, Overtime); sınırlı ziyaretçi *"—"* (T14 (a)). Overtime sayfasında (M17-40) şube okuyucuyu merkezin
+   cevaplarıyla çağırır. Eş mekânın adı, günü ve saati şubeye çizilmez (`TestGridDB_ABranchDrawsHeadOfficesFigures`,
+   `TestGridDB_ALimitedVisitorsColumnsAreADashInABranch`, `TestOvertime_ABranchGetsHeadOfficesFigure`,
+   `TestOvertimeRowsDB_TheVenuesWorkedArms`). CI 51594669019'da okundu.
 6. **Goldenlar.** Holding'siz panel sayfaları bayt bayt aynı kalmalıdır (`TestHoldinglessPanels_AreByteIdenticalToTheGolden`,
    `TestHoldinglessViews_AreByteIdenticalToTheGolden`). Shifts'te değişen yalnız ipucu olmalıdır (T12 (a); `TestShifts_TheHeadersSayWhatTheyCount`,
-   rakamlar `TestShifts_TheTwoViews`). Kapanışta okunur.
-7. **Kapsam.** `internal/domain/overtime` %90+ (M17-38 seçim 1). Kapanışta okunur.
-8. **Plan maliyeti.** Üç tohum ölçümü (M17-38 Kabul 12, M17-39 seçim 10, M17-40 seçim 11), rakamlar CI koşularının Summary sekmesinden.
-   Kapanışta okunur.
+   rakamlar `TestShifts_TheTwoViews`). CI 51594669019'da okundu.
+7. **Kapsam.** `internal/domain/overtime` %100,0, `internal/domain/parity` %100,0 (M17-38 seçim 1'in %90+'ı; CI 51594669019'ın kapsam adımı, `continue-on-error`).
+8. **Plan maliyeti.** Üç tohum ölçümü, rakamlar CI 51594669019'ın log'unda, adım *"The seed's query plans, printed"*: M17-38 Kabul 12
+   38 kişi, 9 ifade, 44 ms, her ifade bir kez gönderildi; M17-39 seçim 10 34 satır, 17 ifade, 65 ms, her ifade bir kez gönderildi; M17-40 seçim 11 merkez satırları 47 satır, 7 ifade, 28 ms; en büyük şube 14 satır, 7 ifade, 8 ms; bütün sayfa durum 200, 16 ifade, 68 ms.
 9. **Sorular — cevap ve kaydın yeri.**
    - Cevaplı (yukarıdaki *Faz E notu*, madde numarasıyla): T1 (1), T2 (2), T3 (3), T4 (4), T11 (5), T12 (6), T13 (7), T15 (8), T16 (9),
-     T18 (10), T19 (11), T22 (12), T23 (13), T7 (14), T10 (15), T8 (17), T21 (18). Uygulandıkları kartlar: T1–T4, T11 → M17-38; T12, T13, T15, T16 →
+     T18 (10), T19 (11), T22 (12), T23 (13), T7 (14), T10 (15), T8 (17), T21 (18), T5 (19), T6 (20), T9 (21), T14 (22), T17 (23), T20 (24). Uygulandıkları kartlar: T1–T4, T11 → M17-38; T12, T13, T15, T16 →
      M17-39; T18, T19 → M17-40; T22, T23 → M17-41; T7, T10 → M17-38 ve M17-39 (`m17-t7-t10-snapshot`); T8 → M17-38, M17-39, M17-40
-     (`m17-t8-prelock`); T21 → M17-41 (`m17-t21-announce`).
-   - **Bekleyen:** T5 (hafta ne zaman biter; M17-38 seçim 9) · T6 (çalışılan dakika ve görünüm; M17-38 seçim 6, M17-39) · T9 (kredinin görünümü; M17-38 seçim 7) · T14 (sınırlı ziyaretçinin Overtime'ı; M17-39,
-     M17-40) · T17 (kredi satırı; M17-40) · T20 (özet ve footer; M17-40). T21 cevaplıdır (yukarıdaki *Faz E notu* madde 18).
+     (`m17-t8-prelock`); T21 → M17-41 (`m17-t21-announce`); T5, T6, T9 → M17-38, M17-39,
+     M17-40; T14 → M17-39; T17, T20 → M17-40 (`m17-t17-t20-page`).
+   - **Bekleyen:** yok.
    - Her cevap geldiğinde kaydı buraya, dayanağıyla (kullanıcı kararı ya da kaynağın bölümü) girer; dayanaksız öneri girmez.
 10. **ADR 0053.** Faz E notu (görüntünün şeması, M17-38 seçim 15) **Kabul edildi** — kullanıcı kararı 2026-12-24 07:05Z, koordinatör
     iletti; not ADR 0053'ün sonundadır (*"Faz E notu (M17-38, M17-39; 2026-12-24)"*).
 11. **Yayın.** Biçim T21 (a), duyurunun metni onaylı (kullanıcı kararı 2026-12-24 (duyuru onay), koordinatör iletti; *Faz E notu*
-    madde 18); kod `m17-t21-announce` dalında, migration 00165 — kapanışta CI'da okunur. T22 (a)'nın sayımı (üretimde Faz E öncesi kilitli
-    birim-hafta, işletme başına, adsız ve kimliksiz) kullanıcı adımıdır; komutun taslağı M17-41 kartında.
-12. **Sevk.** Faz C'nin gerekçesi (kişisel veri kapısı, M16-61, Q13) kapanışta yeniden ölçülür; kapalıysa Faz E de `main`'e alınmaz.
-13. **Devir.** Faz F'nin devir notları okundu (2026-12-24); yerini bulmayan altı madde M17-41 kartında *"Faz F'ye devir — yeri yok"*
-    listesinde, Faz F tablosuna eklenmesi planlayıcının işidir.
+    madde 18); kod `bb42a233` ile indi, migration 00165 — CI 51594669019'da okundu. T22 (a)'nın sayımı (üretimde Faz E öncesi kilitli
+    birim-hafta, işletme başına, adsız ve kimliksiz) kullanıcı adımıdır; komut `deploy/README.md`'de, `TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness` ile
+    sınanmış, kendi işleminde 2 sn kilit beklemesi ve 60 sn ifade sınırıyla (`cf05f86c`).
+12. **Sevk.** Faz C'nin gerekçesi (kişisel veri kapısı, M16-61, Q13) `main` öncesi yeniden ölçülür (kullanıcı adımı,
+    `main-oncesi-adimlar.md`); kapalıysa Faz E de `main`'e alınmaz.
+13. **Devir.** Faz F'nin devir notları okundu (2026-12-24): A–E'nin bıraktığı maddeler ADR 0054 taslağının §5'inde (`m17-42-decisions`);
+    dokuzunun yeri yoktur ve kartı önerilmiştir, dağıtımı M17-42'nindir.
 
-Büyük testler kapanış koşusunda bir kez CI'da; koşu ve güvenlik denetiminin (`tappa-security-auditor`) sonucu `state.md`'ye.
+Büyük testler CI 51594669019'da bir kez koştu. Güvenlik denetimi: Faz D PASS `59501ee7..edeb9b84`, Faz E ONAY `edeb9b84..e94c7186` +
+PASS `e94c7186..3f79c9a5` (2026-12-24; bir DÜŞÜK — T22 bloğunda zaman aşımı — bu commit setinde kapandı, `cf05f86c`); sonuçlar `state.md`'de.

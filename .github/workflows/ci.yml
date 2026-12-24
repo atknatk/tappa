@@ -366,6 +366,19 @@ jobs:
             ./internal/handler/ || { second=$?; [ "$status" -ne 0 ] || status=$second; }
           exit "$status"
 
+      - name: The pure engines' coverage, printed (M17-37 closure, M17-38 choice 1, M17-41 line 7)
+        # The cards ask for at least 90% statement coverage on the overtime engine and the parity engine
+        # (CLAUDE.md section 8's rule for the correctness cores), measured in CI once and written into
+        # docs/plan/state.md by hand. No other step measured it: `make test` runs without -cover. This step
+        # only PRINTS each package's coverage line for `gh run view --log`; it gates nothing
+        # (continue-on-error), the 90% is read, not enforced. No -race: the two packages are pure (no
+        # database, no HTTP -- their deps tests say so), so the race build adds time and measures nothing
+        # here. -count=1 so the figure is this run's, not the cache's. Under `!cancelled()` and after the
+        # print step above, as the steps below: the figures print on a red run too.
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: go test -count=1 -cover ./internal/domain/overtime/ ./internal/domain/parity/
+
       - name: The restore chain (make restore-check)
         # T215: backup -> restore -> verify, end to end, with the real scripts, on every run.
         # scripts/pg-restore-verify.sh refused every restore from goose 74 on (T214) and nobody saw

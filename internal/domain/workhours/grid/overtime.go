@@ -65,12 +65,10 @@ func (s *Service) UseOvertime(on func(uuid.UUID) bool, credits Credits, weeks We
 	s.overtimeOn, s.credits, s.weeks = on, credits, weeks
 }
 
-// PartnerRule is T6's answer for the worked minutes: does a partner venue's punch count? The zero is unset, and the
-// reader refuses it (ErrInvalid) rather than pick an answer.
-//   - T6 (a) is PartnersCounted in every view.
-//   - T6 (b) is today's grid rule (Q99 (b), figures.go's full run): PartnersCounted in head office's view
-//     (View.All), PartnersDropped in a branch's.
-//   - T6 (c) is PartnersCounted, and the caller draws "—" for a person whose OvertimePerson.PartnerPunches is set.
+// PartnerRule is whether a partner venue's punch counts in the worked minutes. The zero is unset, and the reader
+// refuses it (ErrInvalid) rather than pick an answer. T6 (a) (the user's decision of 2026-12-24) is PartnersCounted in
+// every view: both callers (M17-39's columns, M17-40's page) pass it. PartnersDropped is the reader's other value, kept
+// and tested, and no caller passes it.
 type PartnerRule int
 
 const (
@@ -92,16 +90,16 @@ type OvertimeQuery struct {
 	// WeekOver is when a week is over (workweek.WeekOverRule) and Now the instant it is asked at -- the engine never
 	// reads a clock. Both required: WeekOverUnset, an unknown rule or a zero Now is ErrInvalid. The rule is evaluated
 	// per person, in the business's zone, with the person's cutoffs (the ones the single path reads); a cutoff it
-	// needs that does not resolve leaves the week not over (never a guessed settlement). Bekleyen: T5 -- each caller
-	// (M17-39's columns, M17-40's page) names its rule at its call site.
+	// needs that does not resolve leaves the week not over (never a guessed settlement). T5 (b) (the user's decision of
+	// 2026-12-24): each caller (M17-39's columns, M17-40's page) passes WeekOverSundayBusinessDay at its call site.
 	WeekOver workweek.WeekOverRule
 	Now      time.Time
 	// Partners is whether a partner venue's punches count in the worked minutes. Required (PartnersUnset is
-	// ErrInvalid). Bekleyen: T6 -- the caller sets it at its call site (PartnerRule names each answer's value).
+	// ErrInvalid). The caller sets it at its call site: T6 (a), PartnersCounted.
 	Partners PartnerRule
 	// CreditView is the view the credit's leave is read in. Required: an empty view (permission.View's zero) reads no
-	// leave, so every week would owe a fake deficit -- it is ErrInvalid. Bekleyen: T9 -- a one-line choice at the
-	// caller's call site (the viewer's view or permission.ViewAll).
+	// leave, so every week would owe a fake deficit -- it is ErrInvalid. T9 (a) (the user's decision of 2026-12-24):
+	// every caller passes permission.ViewAll, so the credit is the person's whole leave in every view.
 	CreditView permission.View
 }
 
@@ -109,11 +107,6 @@ type OvertimeQuery struct {
 type OvertimePerson struct {
 	EmployeeID uuid.UUID
 	Month      overtime.MonthResult
-	// PartnerPunches: a punch of the person at a partner venue falls on a business day of the month's read window (or
-	// on none: it took no day), whatever the query's Partners rule -- T6 (c)'s "—" reads it. Every class the single
-	// path buckets sets it (whether a rejected or pending partner tap should is decided with (c)). It names no venue
-	// and no minute.
-	PartnerPunches bool
 }
 
 // Overtime scores q's people over q's month, in the order of their ids. ErrNotAvailable while the business's switch
@@ -229,27 +222,17 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, pre monthPre, 
 		return monthRead{}, fmt.Errorf("workhours: read the overtime credit: %w", err)
 	}
 
-	var punches, partnerOnly []ledger.ParityPunch
+	var punches []ledger.ParityPunch
 	for _, r := range rows {
 		if r.EmployeeID == nil {
 			continue
 		}
 		p := ledger.ParityPunch{ID: r.ID, EmployeeID: *r.EmployeeID, At: r.OccurredAt, LocationID: venueOf(r),
 			Direction: deref(r.Type), Source: deref(r.DirectionSource), Class: ledger.CountableClass(r.Verdict, deref(r.ReviewOutcome))}
-		if partner := r.LocationID == nil && r.SiteLocationID != nil; partner {
-			partnerOnly = append(partnerOnly, p)
-			if oq.Partners == PartnersDropped {
-				continue
-			}
+		if partner := r.LocationID == nil && r.SiteLocationID != nil; partner && oq.Partners == PartnersDropped {
+			continue
 		}
 		punches = append(punches, p)
-	}
-	// PartnerPunches is read the way no_punches is: by business day, not by calendar instant. A partner punch belongs
-	// to the month when the single path buckets it into a day of the read window -- a 01:00 check-out the day after the
-	// window closes its last day; a 03:00 one on its first day is the day before it -- or when it buckets nowhere.
-	partners, err := ledger.ParityDays(partnerOnly, cutoffs, window, zone, nil)
-	if err != nil {
-		return monthRead{}, fmt.Errorf("workhours: %w", err)
 	}
 	// Q92 (a)'s signal is the single path's own (Day.LeaveOnPunchedDay): the day's credit-bearing leave in the book.
 	leaveDays := map[uuid.UUID]map[workweek.Date]bool{}
@@ -332,8 +315,7 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, pre monthPre, 
 			}
 			return overtime.Input{Week: w}
 		}, r.HasPunchInRange || r.Unbucketed > 0)
-		pr := partners[p.ID]
-		out = append(out, OvertimePerson{EmployeeID: p.ID, Month: month, PartnerPunches: pr.HasPunchInRange || pr.Unbucketed > 0})
+		out = append(out, OvertimePerson{EmployeeID: p.ID, Month: month})
 	}
 	return monthRead{people: out, holidayCredit: book.HolidayCredit}, nil
 }

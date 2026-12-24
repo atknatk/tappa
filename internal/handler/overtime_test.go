@@ -322,24 +322,44 @@ func TestOvertime_HeadOfficeAsksTheReaderWithEveryOpenAnswerSet(t *testing.T) {
 	}
 }
 
-// TestOvertime_ABranchGetsItsRowsAndNoFigure: a branch's view reads its rows in its own view and never asks the
-// reader (Bekleyen: T6, T9); every row says its figures are not available yet.
-func TestOvertime_ABranchGetsItsRowsAndNoFigure(t *testing.T) {
+// TestOvertime_ABranchGetsHeadOfficesFigure (T6 (a), T9 (a), the user's decision of 2026-12-24): a branch's view reads
+// its rows in its own view and asks the reader once, with head office's answers at the call site -- the Sunday
+// business day at the request's instant, a partner venue's punches counted, the credit in the whole business -- so
+// every person's figures are head office's: each row's text, links aside, is the same in both views. The links are
+// the view's own (a week cell links Work Hours only when the view shows the person's home venue), and so is the one
+// space templ writes after a link's </a> (run 51534874752: the only difference of Ada's, Ben's and Eve's rows).
+func TestOvertime_ABranchGetsHeadOfficesFigure(t *testing.T) {
 	o := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true, branch: branchHome}
 	w := newOvertimeWorld(t, o, otRows(), otFigures())
 	body := otGET(t, w, otJune, http.StatusOK)
-	if w.figures.calls() != 0 {
-		t.Error("a branch's view asked the overtime reader")
-	}
 	if v := w.rows.views; len(v) != 1 || v[0].All() || len(v[0].Locations()) != 1 || v[0].Locations()[0] != branchHome {
 		t.Errorf("the rows were read in %v, want the selected branch alone", v)
 	}
-	if n := strings.Count(body, "Not available yet"); n != 5 {
-		t.Errorf("%d rows say their figures are not available, want 5", n)
+	if w.figures.calls() != 1 {
+		t.Fatalf("a branch's view asked the reader %d times, want once", w.figures.calls())
 	}
-	for _, never := range []string{"+2h", "week not over", "Not eligible"} {
+	q := w.figures.queries[0]
+	if q.WeekOver != workweek.WeekOverSundayBusinessDay || !q.Now.Equal(otNow) || q.Partners != grid.PartnersCounted || !q.CreditView.All() {
+		t.Errorf("a branch's query: rule %v at %v, partners %v, credit view all %v; want head office's answers",
+			q.WeekOver, q.Now, q.Partners, q.CreditView.All())
+	}
+	if len(q.People) != 5 {
+		t.Errorf("people %v; want the branch's five rows", q.People)
+	}
+	head := otGET(t, newOvertimeWorld(t, headOffice(), otRows(), otFigures()), otJune, http.StatusOK)
+	// A link is the view's own, and so is the space templ writes after the </a> of a linked figure.
+	unlink := regexp.MustCompile(`<a\b[^>]*>\s*|\s*</a>\s*`)
+	for _, id := range []uuid.UUID{otAda, otBen, otCleo, otDan, otEve} {
+		if b, h := unlink.ReplaceAllString(overtimeRowIn(t, body, id), ""), unlink.ReplaceAllString(overtimeRowIn(t, head, id), ""); b != h {
+			t.Errorf("%s: the branch's row differs from head office's:\nbranch: %s\nhead:   %s", id, b, h)
+		}
+	}
+	if !strings.Contains(overtimeRowIn(t, body, otAda), "+2h 5m") {
+		t.Error("POSITIVE CONTROL: Ada's +2h 5m is not on the branch's page")
+	}
+	for _, never := range []string{"Not available yet", "not shown yet"} {
 		if strings.Contains(body, never) {
-			t.Errorf("a branch's page draws %q", never)
+			t.Errorf("a branch's page still says %q", never)
 		}
 	}
 }
@@ -540,8 +560,9 @@ func TestOvertime_TheSentencesAndTheCardGaps(t *testing.T) {
 	if !strings.Contains(body, "Overtime in June 2026 at Sliema,") || !strings.Contains(body, "2 people&#39;s cards are missing") {
 		t.Error("a branch's page does not name its branch or draw the warning")
 	}
-	if w.figures.calls() != 0 {
-		t.Error("the warning asked the overtime reader in a branch's view")
+	// The warning is the rows' own; the reader is asked beside it for the figures, as in head office's view (T6 (a)).
+	if w.figures.calls() != 1 {
+		t.Errorf("a branch's view asked the overtime reader %d times, want once", w.figures.calls())
 	}
 
 	w = newOvertimeWorld(t, headOffice(), otRows(), otFigures())
