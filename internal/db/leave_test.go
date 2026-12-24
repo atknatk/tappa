@@ -1892,6 +1892,9 @@ var leavePlaces = map[string]string{
 	// M17-31: the week lock's pre-lock list counts the home staff's pending leave and unconfirmed labels through the leave
 	// domain (worklock reaches it by its consumer interface, LeaveOpen, and names no leave).
 	"internal/domain/leave/weekopen.go": "the pre-lock list's two counts (ListLivePeopleLeave), never a record shown",
+	// M17-38: the overtime engine's credit source -- grid.Credits' one producer (approved records only, in the view
+	// the caller gives; T9 is open).
+	"internal/domain/leave/credit.go": "the overtime credit's leave days and holidays (ListLivePeopleLeave, ListPublicHolidays); imports leaverules",
 	// M17-35: the Work Hours day modal's handler words the leave component -- the quick buttons, the other units'
 	// labels and the rejected lines -- through its consumer interface (panelWorkDayLeave: EditorLeave, QuickLeave,
 	// RejectedLeave) and names no leave statement.

@@ -47,7 +47,7 @@ import (
 // moneyScale is how many decimal places a money value has. Migration 0016 declares
 // numeric(10,2) for the unit price and numeric(12,2) for the amount, so Postgres
 // hands back exactly two -- this constant is the Go side of that same decision, and
-// TestMoney_ScaleMatchesTheSchema pins the two together against a live column rather
+// TestBillingDB_MoneyScaleMatchesTheSchema (billing_db_test.go) pins the two together against a live column rather
 // than trusting this comment.
 const moneyScale = 2
 

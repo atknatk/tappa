@@ -100,6 +100,12 @@ func (w *outcomeWorld) post(t *testing.T) func(string) (int, string, time.Durati
 func TestResetOutcomeDB_AStalledKeptRowAnswersAtTheFloor(t *testing.T) {
 	n := adminauth.ResetWindow
 	w := newOutcomeWorld(t, outcomeWorldOptions{n: n, channel: &recordingChannel{}})
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (T329, as the three tests below do): internal/db's Down
+	// walks (opTx, EXCLUSIVE) take ACCESS EXCLUSIVE on admin_users and tenants. Read from the code, not seen red: one
+	// landing during the seed request stalls an account's mint (the CONTROL below then reads 7 of 8 links), and one
+	// landing during the stalled rounds or the worker's kept rows holds the very tables this test's own lock is about.
+	// newOutcomeWorld holds the lock only while it writes the fixtures.
+	holdPanelTablesLock(t)
 	w.request(t)
 	deadline := time.Now().Add(15 * time.Second)
 	for w.count(t, ActionAdminResetRequested) < n {
@@ -140,6 +146,13 @@ func TestResetOutcomeDB_AStalledKeptRowAnswersAtTheFloor(t *testing.T) {
 // adminauth.ResetMintLockWait raised to 900 ms -> about 910 ms -> red.
 func TestPanelRecoveryDB_AStalledMintAnswersLikeAnUnknownAddress(t *testing.T) {
 	w := newOutcomeWorld(t, outcomeWorldOptions{n: 1, channel: &recordingChannel{}})
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (T329, as the full-window test below and the kept-rows
+	// test do): internal/db's Down walks (opTx, EXCLUSIVE) take ACCESS EXCLUSIVE on admin_users and tenants, and the
+	// ask-again's mint waits only ResetMintLockWait for them -- most likely a Down landing then stalled it (inferred
+	// from the code, not measured): "0 live link(s) after asking again with the lock gone, want 1", the band and the
+	// stalled-mint lines green (CI 51101036152, at d08b2415, 10.61 s). newOutcomeWorld holds the lock only while it writes the fixtures. A lock this test does not
+	// hold stalling the mint is the product's rule, not this test's subject.
+	holdPanelTablesLock(t)
 	wantCode, wantBody, _ := timedRequest(t, w.router, "nobody-"+uuid.NewString()+"@outcome.example")
 
 	release := w.stall(t, false, true)

@@ -116,8 +116,9 @@ import (
 // into the page and its twin cookie is HttpOnly, SameSite=Lax and Path=/admin, so a
 // cross-origin document cannot read either (same-origin policy). If the Origin check
 // were ever to fall — most plausibly on a request that carries NO Origin header at
-// all, which is the counted limit at TestEmployeeActions_SecFetchSiteSameSitePasses
-// TheOriginGate — this would still stand in its way as a second layer.
+// all (the gate refuses one with same-site fetch metadata:
+// TestEmployeeActions_SecFetchSiteSameSiteIsRefusedByTheOriginGate) — this would
+// still stand in its way as a second layer.
 //
 // SAID AT THE RIGHT STRENGTH: it is not the panel's CSRF defence and must not be
 // relied on as one, but it is not nothing either. Its PURPOSE remains the other

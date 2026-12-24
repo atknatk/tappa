@@ -813,7 +813,7 @@ func TestPanelEmployeesDB_ACursorPastTheEndDoesNotClaimTheBusinessIsEmpty(t *tes
 		t.Errorf("the past-the-end page offers no way back to the top of the list")
 	}
 	// THE WAY BACK MUST WORK. A control that leads nowhere is the failure
-	// TestEmployeesSection_OffersNoWriteAtAll exists to prevent, and it would be
+	// TestEmployeesSection_EveryControlLeadsSomewhereThatExists exists to prevent, and it would be
 	// introduced HERE rather than there.
 	if href := nextRosterHref(body); href != "" {
 		t.Errorf("the past-the-end page still offers a Next page link to %s", href)
