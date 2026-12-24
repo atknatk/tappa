@@ -24,7 +24,7 @@ func TestOvertime_AWeekLockedBeforePhaseE(t *testing.T) {
 		t.Errorf("the not computed cell: %+v; want the sentence, muted, no hint, the link", c)
 	}
 	figures := &fakeOvertimeFigures{people: []grid.OvertimePerson{{EmployeeID: otAda, Month: overtime.MonthResult{Month: otMonth,
-		Eligible: true, Totals: overtime.Totals{NotComputed: true},
+		Eligible: true, Totals: overtime.Totals{NotComputed: true}, Exempt: overtime.NoPunches,
 		Weeks: []overtime.WeekResult{{State: overtime.NotComputed}, {State: overtime.Settled, Balance: 125, Overtime: 125}}}}}}
 	row := overtimeRowIn(t, otGET(t, newOvertimeWorld(t, headOffice(), otRows(), figures), otJune, http.StatusOK), otAda)
 	for _, want := range []string{"Not computed when the week was locked", overtimeNetNotComputed} {
@@ -34,6 +34,9 @@ func TestOvertime_AWeekLockedBeforePhaseE(t *testing.T) {
 	}
 	if !regexp.MustCompile(`<td class="shift-num font-semibold">\s*<span class="text-ink/70">—</span>`).MatchString(row) {
 		t.Errorf("the not computed month is not the muted dash: %s", row)
+	}
+	if strings.Contains(row, "No clock-ins in the month") {
+		t.Errorf("a month with no net says no shortfall was charged: %s", row)
 	}
 	figures.people[0].Month.Totals = overtime.Totals{Overtime: 125}
 	figures.people[0].Month.Weeks[0] = overtime.WeekResult{State: overtime.Settled}
@@ -45,7 +48,8 @@ func TestOvertime_AWeekLockedBeforePhaseE(t *testing.T) {
 
 // TestWorkHours_ANotComputedRowSaysSo (T8 (a), M17-39 choice 6): a row whose snapshot predates the columns says "Not
 // computed when the week was locked" in Fixed Hours and Overtime (NotComputed) and in Planned Hours and Difference
-// (PlanNotComputed), each pair on its own flag; the file's two cells say it too and the Total row stays the sums.
+// (PlanNotComputed), each pair on its own flag; the file's two cells say it too, and its Total row prints the grid's
+// footer, "—" over such a row (grid: a sum short of the row is not drawn).
 func TestWorkHours_ANotComputedRowSaysSo(t *testing.T) {
 	week := workweek.WeekOf(workweek.Date{Year: 2026, Month: 11, Day: 2})
 	for _, c := range []struct {
@@ -73,7 +77,7 @@ func TestWorkHours_ANotComputedRowSaysSo(t *testing.T) {
 	}
 	e := whExportFixture()
 	e.Range = workweek.Range{From: whExportDay(2), Through: whExportDay(3)}
-	e.Overtime, e.FixedTotal, e.OvertimeTotal = workhours.OvertimeRead, whMinutes(2400), whMinutes(-2400)
+	e.Overtime = workhours.OvertimeRead
 	e.Rows[0].NotComputed = true
 	e.Rows[1].Fixed, e.Rows[1].Overtime = whMinutes(2400), whMinutes(-2400)
 	s := workHoursSheet(e, "Valletta")
@@ -87,7 +91,7 @@ func TestWorkHours_ANotComputedRowSaysSo(t *testing.T) {
 	if row := cells(1); len(row) < 3 || row[len(row)-3] != workHoursNotComputed || row[len(row)-2] != workHoursNotComputed {
 		t.Errorf("the file's not computed row: %q", row)
 	}
-	if got := strings.Join(cells(3), "|"); got != "Total|8h 0m|0h 0m|8h 0m|40h 0m|-40h 0m|" {
+	if got := strings.Join(cells(3), "|"); got != "Total|8h 0m|0h 0m|8h 0m|—|—|" {
 		t.Errorf("the file's Total row: %q", got)
 	}
 }

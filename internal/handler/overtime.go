@@ -428,7 +428,8 @@ func overtimeRowOf(row tenant.OvertimeRow, m overtime.MonthResult, scored bool, 
 	out.NetIncomplete = m.Incomplete
 	out.NoPunches = m.Exempt == overtime.NoPunches
 	if m.NotComputed {
-		out.Net, out.NetNotComputed = pages.OvertimeFigure{Text: overtimeNone, Tone: "none"}, overtimeNetNotComputed
+		// No net, so no "no shortfall charged" either.
+		out.Net, out.NetNotComputed, out.NoPunches = pages.OvertimeFigure{Text: overtimeNone, Tone: "none"}, overtimeNetNotComputed, false
 	}
 	return out
 }

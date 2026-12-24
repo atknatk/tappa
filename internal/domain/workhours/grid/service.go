@@ -222,6 +222,8 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 	}
 	out.figs = figs
 
+	// A footer over a row that is not computed (T8 (a)) would be a sum short of that row: it is "—" instead.
+	var fixedShort, planShort bool
 	for _, p := range w.People {
 		a := about[p.EmployeeID]
 		f := figs[p.EmployeeID]
@@ -286,8 +288,16 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 			addTotal(&g.OvertimeTotal, row.Overtime)
 			addTotal(&g.PlannedTotal, row.Planned)
 			addTotal(&g.DifferenceTotal, row.Difference)
+			fixedShort = fixedShort || row.NotComputed
+			planShort = planShort || row.PlanNotComputed
 		}
 		g.Rows = append(g.Rows, row)
+	}
+	if fixedShort {
+		g.FixedTotal, g.OvertimeTotal = nil, nil
+	}
+	if planShort {
+		g.PlannedTotal, g.DifferenceTotal = nil, nil
 	}
 	sortRows(g.Rows)
 	out.grid = g

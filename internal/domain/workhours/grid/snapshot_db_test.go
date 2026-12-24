@@ -250,7 +250,10 @@ func ptr2(b bool) *bool { return &b }
 //   - the locked grid reads its columns, and the snapshot person's four cells are "not computed" (Row.NotComputed,
 //     Row.PlanNotComputed) with no value and nothing in the footers -- never the live figures (ADR 0053 §2.2);
 //   - a person added after the lock is live, as their minutes are (NotInSnapshot);
-//   - the Overtime page's week is NotComputed and the month has no net, though the live week owes 2400 and is short.
+//   - the Overtime page's week is NotComputed and the month has no net, though the live week owes 2400 and is short;
+//   - on B, which is not locked, the same person is a visitor whose home week is the Phase D lock: their row is not
+//     computed (the reader's PreLock), and B's Fixed and Overtime footer is "—", not a sum short of them, while B's own
+//     home person keeps their live figures.
 //
 // CONTROL: unlocked, the same person's week is the live read (owed 2400) on both pages.
 func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
@@ -259,6 +262,12 @@ func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
 	w.staff(p, "monthly")
 	w.workDays(p, 0, 1, 2, 3, 4)
 	w.planAt(p, w.a, 0, "09:00", "17:00")
+	w.tap(p, w.b, 5, 9, "in")
+	w.tap(p, w.b, 5, 12, "out")
+	bHome := w.person(w.b)
+	w.staff(bHome, "monthly")
+	w.tap(bHome, w.b, 0, 9, "in")
+	w.tap(bHome, w.b, 0, 18, "out")
 	unit := tenant.Unit{LocationID: w.a}
 	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
 		t.Fatalf("PREMISE: head office locks the week: %v", err)
@@ -292,6 +301,19 @@ func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
 	if g.FixedTotal != nil || g.OvertimeTotal != nil || g.PlannedTotal != nil || g.DifferenceTotal != nil {
 		t.Errorf("the Phase D lock's footer: %s %s %s %s; want — in every column (the late person is in no footer)",
 			num(g.FixedTotal), num(g.OvertimeTotal), num(g.PlannedTotal), num(g.DifferenceTotal))
+	}
+	bq := q
+	bq.Unit = tenant.Unit{LocationID: w.b}
+	bg := mustGrid(t, svc, w, bq)
+	if r := rowOf(t, bg, p); !r.Visitor || !r.NotComputed || r.Overtime != nil {
+		t.Errorf("on B, the visitor whose home week is the Phase D lock: visitor %v, not computed %v, Overtime %s; want "+
+			"true, true, —", r.Visitor, r.NotComputed, num(r.Overtime))
+	}
+	if r := rowOf(t, bg, bHome); r.NotComputed || r.Fixed == nil || r.Overtime == nil {
+		t.Errorf("B's home person: not computed %v, Fixed %s, Overtime %s; want their live figures", r.NotComputed, num(r.Fixed), num(r.Overtime))
+	}
+	if bg.FixedTotal != nil || bg.OvertimeTotal != nil {
+		t.Errorf("B's footer over a not computed row: Fixed %s, Overtime %s; want — and —", num(bg.FixedTotal), num(bg.OvertimeTotal))
 	}
 	m := w.score(svc, w.query(p))[p].Month
 	if r := w.weekOf(m); r.State != overtime.NotComputed || r.Owed != 0 || r.Worked != 0 {
