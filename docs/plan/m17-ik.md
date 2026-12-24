@@ -9379,6 +9379,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
     haftası *"week not over"* değil *"not computed"* der; (6) istihdam dışı haftada sürümsüz satırın Fixed/Overtime'ı *"—"*, Planned ve
     Difference'ı cümledir; (7) evi Faz D kilitli ziyaretçinin Faz E kilitli bir birimdeki hücreleri de *"not computed"* der (güvenli
     taraf: o birim onun için bit dondurmaz; o birimdeki planı da dondurulmaz, Planned ve Difference de cümledir).
+  - **Bilinen bedel (lensin LOW'u):** evi Faz D kilitli ziyaretçinin bu birimdeki planlı dakikası dondurulmaz; Planned ve Difference,
+    evi Faz E biçiminde kilitlendikten sonra bu birim yeniden kilitlenene dek *"Not computed"* okur.
   - **Bekleyen (koordinatörün listesinde yoktu):** kontrol listesi satır 11'in sayım komutunun `deploy/README.md`'ye taşınması ve
     `TestRollbackDB_…` emsalinde testi (planın T8 (a) maddesi).
 
