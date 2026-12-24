@@ -36,7 +36,8 @@ func TestOvertime_TheCreditLineTheTotalsAndTheWindow(t *testing.T) {
 	summaryOf := func(body string) string {
 		return regexp.MustCompile(`(?s)<dl class="grid[^"]*">.*?</dl>`).FindString(body)
 	}
-	incomplete := "A person&#39;s month has records that fell on no business day, so these totals may be off."
+	// The sentence is the template's static text, which templ writes as it stands.
+	incomplete := "A person's month has records that fell on no business day, so these totals may be off."
 
 	t.Run("the credit line", func(t *testing.T) {
 		row := func(id string) string {
