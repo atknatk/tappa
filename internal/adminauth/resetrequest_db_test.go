@@ -103,6 +103,12 @@ func TestIssueForEmail_DeliversToTheAddressOnTheRow(t *testing.T) {
 func TestIssueForEmail_MintsForTheSignInWindowAndNoWider(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (T329, as TestIssueForEmail_OneWaitBudgetForTheWholeWindow):
+	// internal/db's Down walks (opTx, EXCLUSIVE) hold ACCESS EXCLUSIVE on admin_users and tenants, and each of the
+	// window's mints waits only for what is left of ResetMintLockWait -- one landing mid-window stalled three accounts:
+	// "got 5 link(s) for an address resolving to 11 identities" (CI 51472341484, at 2aed898d). newAdminRow holds the
+	// lock only around its insert. The window is this test's subject; a lock it does not hold is not.
+	holdTablesLock(t)
 	r := cheapResets(t, d)
 	shared := randEmail(t)
 
@@ -114,16 +120,18 @@ func TestIssueForEmail_MintsForTheSignInWindowAndNoWider(t *testing.T) {
 		tenants = append(tenants, tid)
 	}
 
-	grants, _, _, err := r.IssueForEmail(ctx, shared)
+	grants, _, stalled, err := r.IssueForEmail(ctx, shared)
 	if err != nil {
 		t.Fatalf("IssueForEmail: %v", err)
 	}
 	if len(grants) != ResetWindow {
-		t.Fatalf("got %d link(s) for an address resolving to %d identities, want exactly "+
-			"ResetWindow (%d).\nFewer would refuse recovery to somebody who CAN sign in; "+
+		// The stalled count tells a lock held elsewhere (grants + stalled == ResetWindow) from a window of the wrong
+		// width (they do not add up).
+		t.Fatalf("got %d link(s) and %d stalled for an address resolving to %d identities, want exactly "+
+			"ResetWindow (%d) links.\nFewer would refuse recovery to somebody who CAN sign in; "+
 			"more would mint a credential that cannot restore a sign-in, because "+
 			"Authenticate compares only the first %d.",
-			len(grants), planted, ResetWindow, MaxCandidates)
+			len(grants), len(stalled), planted, ResetWindow, MaxCandidates)
 	}
 	// AND THEY ARE THE FIRST ONES, which is what makes the window the SAME window
 	// sign-in uses. The resolver orders by created_at, so the first ResetWindow
