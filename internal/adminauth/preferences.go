@@ -88,6 +88,19 @@ func (k UnitKey) venueOnly() bool { return k == PrefPanelBranch }
 
 func (k ColumnsKey) known() bool { return k == PrefShiftsColumns || k == PrefWorkHoursColumns }
 
+// AnnouncementKey names a one-time panel announcement a membership dismisses (T21, migration 00165). The set is closed (00165's
+// CHECK). Who is SHOWN an announcement is the panel's (internal/handler, announcement.go); a row only says that this membership
+// pressed Dismiss -- like every preference here it is never a permission.
+type AnnouncementKey string
+
+// PrefOvertimeAnnouncement is the overtime release's announcement (T21 (a): head office of a business on the Work Hours switch).
+const PrefOvertimeAnnouncement AnnouncementKey = "announce.overtime"
+
+func (k AnnouncementKey) known() bool { return k == PrefOvertimeAnnouncement }
+
+// dismissedValue is a dismissal's one stored value.
+const dismissedValue = `{"dismissed": true}`
+
 // PanelUnit is a unit a preference names: M17-08's pair -- a venue, and the department within it when there
 // is one (internal/domain/tenant's Unit; this package does not import the domain, so the pair is spelled here).
 type PanelUnit struct {
@@ -303,6 +316,70 @@ func (p *Preferences) SetColumns(ctx context.Context, r Resolved, key ColumnsKey
 		return fmt.Errorf("adminauth: write a column preference: %w", err)
 	}
 	return nil
+}
+
+// Dismissed reports whether the member has dismissed the announcement key names. Nothing stored, or a stored value that is not
+// exactly the writer's, is false -- the announcement is drawn again, which is the honest failure for a one-time notice. An error
+// is a read that failed (the caller draws no announcement and logs it; it never reads as "dismissed").
+func (p *Preferences) Dismissed(ctx context.Context, r Resolved, key AnnouncementKey) (bool, error) {
+	a := r.Actor()
+	if !a.Valid() {
+		return false, ErrNoActor
+	}
+	if !key.known() {
+		return false, ErrPreferenceInvalid
+	}
+	var raw []byte
+	err := p.data.WithTenant(ctx, a.TenantID(), func(ctx context.Context, tx pgx.Tx) error {
+		v, err := store.New(tx).ReadAdminPreference(ctx, store.ReadAdminPreferenceParams{
+			TenantID: a.TenantID(), AdminUserID: a.AdminUserID(), Key: string(key),
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return nil
+		case err != nil:
+			return err
+		}
+		raw = v
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("adminauth: read an announcement preference: %w", err)
+	}
+	return raw != nil && decodeDismissed(raw), nil
+}
+
+// Dismiss stores the member's dismissal of the announcement key names. It is idempotent: a second press rewrites the same value.
+// There is no way back through the product (tappa_app holds no DELETE on the table and this is the only value written).
+func (p *Preferences) Dismiss(ctx context.Context, r Resolved, key AnnouncementKey) error {
+	a := r.Actor()
+	if !a.Valid() {
+		return ErrNoActor
+	}
+	if !key.known() {
+		return ErrPreferenceInvalid
+	}
+	err := p.data.WithTenant(ctx, a.TenantID(), func(ctx context.Context, tx pgx.Tx) error {
+		_, err := store.New(tx).WriteAdminPreference(ctx, store.WriteAdminPreferenceParams{
+			TenantID: a.TenantID(), AdminUserID: a.AdminUserID(), Key: string(key), Value: []byte(dismissedValue),
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("adminauth: write an announcement preference: %w", err)
+	}
+	return nil
+}
+
+// decodeDismissed reads a stored dismissal: exactly one field, "dismissed", whose value is the JSON literal true. Anything else
+// (another field, false, a string "true") is not a dismissal.
+func decodeDismissed(raw []byte) bool {
+	fields, err := strictObject(raw)
+	if err != nil || len(fields) != 1 {
+		return false
+	}
+	v, ok := fields["dismissed"]
+	return ok && bytes.Equal(bytes.TrimSpace(v), []byte("true"))
 }
 
 // panelUnits is the business's units in ListPanelUnits' order -- for a venue-only key, its venues alone.
