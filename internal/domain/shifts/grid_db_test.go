@@ -415,7 +415,8 @@ func TestGridDB_TheLogsFiltersAndScope(t *testing.T) {
 }
 
 // TestGridDB_ACardWithNoProfileVenueOpensAtHeadOffice: the card link is the card's own rule (tenant.CardOpensIn). A
-// person homed at A by the dated unit with no profile venue (K-14) has a linked name in head office's view -- the
+// person homed at A by the dated unit with no profile venue (K-14: an external reference stands in, as the CHECK
+// employees_home_or_external_ref asks) has a linked name in head office's view -- the
 // card opens for head office -- and an unlinked one in A's view, as before.
 func TestGridDB_ACardWithNoProfileVenueOpensAtHeadOffice(t *testing.T) {
 	w := newPlanWorld(t)
@@ -423,7 +424,8 @@ func TestGridDB_ACardWithNoProfileVenueOpensAtHeadOffice(t *testing.T) {
 	bare := uuid.New()
 	w.person(bare, w.venueA, "active", "", "")
 	if err := w.ownerTx(true, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE employees SET location_id = NULL WHERE tenant_id = $1 AND id = $2`, w.tenant, bare)
+		_, err := tx.Exec(ctx, `UPDATE employees SET location_id = NULL, external_ref = $3 WHERE tenant_id = $1 AND id = $2`, w.tenant, bare,
+			"no-profile-"+bare.String()[:8])
 		return err
 	}); err != nil {
 		t.Fatalf("fixture: no profile venue: %v", err)
