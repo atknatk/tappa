@@ -1,0 +1,108 @@
+# ADR 0054 — RMS ↔ Taptime veri sahipliği ve Faz F (M17)
+
+- **Durum:** **ÖNERİ — kullanıcı cevabı bekleniyor.** Bu belgede hiçbir karar verilmiş değildir. Her madde bir öneridir; kullanıcının
+  cevabı gelince madde madde *"Kabul"* ya da başka bir seçenekle yeniden yazılır. Q79 (D1–D6) bu ADR'nin konusudur ve açıktır.
+- **Tarih:** 2026-12-24 (taslak) · **Plan:** [m17-ik.md](../plan/m17-ik.md) Faz F (M17-42 … M17-48) · **Dal:** `m17-42-decisions`
+- **Üst karar:** [ADR 0052](0052-ik-modulu.md) açık konu 1. K1–K6'yı ve Ç1–Ç7'yi değiştirmez. Numara 2026-12-24'te bütün uzak dallarda
+  ölçüldü: son ADR `0053`.
+- **Kaynaklar:** HR-REF §5.1–§5.4. Belgeler repoda yoktur (depo public); seçenekler Tappa'nın gereksinimi olarak yeniden yazılır, bölüm
+  numarasıyla anılır.
+- **İlgili:** CLAUDE.md §4.3, §4.5, §4.6, §5, §7, §9 · ADR 0028 (K-6, §4, §8) · 0032 · 0045 · 0047 · 0053 · Q75, Q79.
+
+---
+
+## 1. Bağlam
+
+Bugün (v1) RMS kayıt sistemidir, Taptime dokunuş kaynağıdır: birimler ve çalışanlar `/v1` ile RMS'ten gelir, dokunuşlar `/v1/punches`
+akışıyla RMS'e gider, düzeltmeler (manuel kayıt, eksik saat talebi) yalnız RMS'te yapılır ve Taptime'daki düzeltme akışa girmez
+(ADR 0028 K-6). M17'nin A–E fazları Taptime'a kendi vardiya planını, iznini, çalışılan saatini ve fazla mesaisini verdi. İki sistemi
+birlikte kullanan bir işletmede her veri türünün **tek bir sahibi** olmalıdır; öteki okur. Kaynak belge kararı açık bırakır (HR-REF §5.2,
+§5.4).
+
+**Kapsam:** kararlar yalnız **RMS'e bağlı işletmeye** uygulanır. RMS'siz işletme Taptime'ın İK'sını bugünkü gibi kullanır. Bağlı
+işletmenin işareti (işletme ayarı mı, `/v1` anahtarının özelliği mi) M17-42'nin kartında ölçülüp seçilir.
+
+## 2. Kararlar — hepsi ÖNERİ
+
+### D1 — Veri türü başına sahip
+
+ÖNERİ — kullanıcı cevabı bekleniyor. Seçenekler: (A) RMS hepsine sahip, Taptime yalnız dokunuş · (B) bölünmüş · (C) Taptime İK'ya sahip.
+**Öneri: (B).**
+
+| Veri | Önerilen sahip | Öteki sistem |
+|---|---|---|
+| Çalışan kaydı ve birim ataması | RMS | Taptime `/v1` ile alır (M17-43) |
+| Lokasyon / birim | RMS | Taptime alır (bugünkü `PUT /v1/locations`) |
+| Vardiya planı | RMS | Taptime salt okur gösterir (D5, M17-44) |
+| İzin isteği | Taptime (çalışanın isteği, müdürün onayı) | onaylı izin RMS'e (D2, M17-45) |
+| Eksik saat talebi ve düzeltme | Taptime | düzeltilmiş kayıt RMS'e (D3, M17-46) |
+| Çalışılan saat ve fazla mesai | RMS | Taptime'ın sayfaları bilgi amaçlı (D4) |
+| Hafta kilidi | RMS | Taptime'a itilir (D6, M17-47) |
+
+Gerekçe: Taptime'ın talep kartı (M15) ve izin yolu (M17 Faz C) çalışanın telefonda kullandığı yüzeylerdir; RMS'in doğrulanmış hesabı
+yerinde kalır; (C)'nin göçü en büyüğüdür.
+
+### D2 — Çalışan izni Taptime'dan ister mi
+
+ÖNERİ — kullanıcı cevabı bekleniyor. (a) evet, onaylı izin RMS'e akar · (b) hayır. **Öneri: (a).** Çalışan yüzeyine yeni bir ekran
+demektir: tap ve sonuç ekranına eklenmez (CLAUDE.md §9); ekranın yeri ve metni ayrıca kullanıcıya sorulur.
+
+### D3 — Eksik punch nerede düzeltilir
+
+ÖNERİ — kullanıcı cevabı bekleniyor. (a) Taptime (talep + müdür onayı, akışla RMS'e) · (b) yalnız RMS · (c) işletme ayarı.
+**Öneri: (a);** M17-46'nın akışı inene dek (c) geçici ayar.
+
+### D4 — Eşleştirme ve hesabın yetkilisi
+
+ÖNERİ — kullanıcı cevabı bekleniyor. (a) RMS'in rakamı yetkilidir, Taptime'ın Work Hours ve Overtime sayfaları bağlı işletmede bilgi
+amaçlıdır · (b) iki sistem aynı eşleme ve iş günü tanımıyla hesaplar, fark ölçülür. **Öneri: (a)** — tek hesaplayan sistem (HR-REF §5.3/3).
+
+### D5 — Vardiyanın görünürlüğü
+
+ÖNERİ — kullanıcı cevabı bekleniyor. (a) RMS'ten salt okur itme · (b) Taptime'da düzenlenebilir. **Öneri: (a);** bağlı işletmede
+replace-day yazma yolu kapanır.
+
+### D6 — Kilit yayılımı
+
+ÖNERİ — kullanıcı cevabı bekleniyor. (a) RMS'in kilidi Taptime'daki panel yazmalarını durdurur; kilitli haftaya gelen geç dokunuş
+**yazılır** ve `flag` ile kuyruğa düşer (CLAUDE.md §4.6) · (b) hayır. **Öneri: (a).** Kilit M17-31'in hafta kilidi yolunda uygulanır;
+tap karar motoruna girerse §5'in tablosu, `TestDecide_` vakası ve bu ADR'ye not gerekir — kart ölçüp seçer.
+
+### K-6 — Düzeltmeler akışa girer mi (ADR 0028)
+
+ÖNERİ — kullanıcı cevabı bekleniyor. (a) manuel kayıt, iptal ve onaylar `/v1` akışına sürüm numarasıyla girer · (b) ayrı uç, akış
+değişmez. **Öneri: (a)**, ADR 0028'e tarihli notla. `punch_events`'in yazar listesi kapalıdır (CLAUDE.md §4.3); yeni olay türü ya da
+yazar kullanıcı onayı ister. Düzeltme yeni olaydır; eski olay değişmez.
+
+### Q75 — Çalışan kodunun sahibi
+
+ÖNERİ — kullanıcı cevabı bekleniyor. (a) kodu RMS verir ve tekilliğini RMS korur, Taptime olduğu gibi saklar · (b) Taptime tekil
+anahtar koyar (kapalı hata koduna yeni kod: v1 sözleşme değişikliği). **Öneri: (a)**, M17-02'nin sayısı gelene dek.
+
+## 3. Her seçenekte geçerli gereksinimler
+
+- Kararlı dış anahtarlar, idempotent upsert, silme yerine pasifleştirme (HR-REF §5.3/1; ADR 0028 §8).
+- Zaman: UTC an + lokasyonun saat dilimi; iş tarihi düz `YYYY-MM-DD` (HR-REF §5.3/5; CLAUDE.md §6).
+- Tek iş günü tanımı: iki sistem hesaplıyorsa aynı kesim, geçmişi ve istisnası; D4 (a) ile yalnız RMS hesaplar (HR-REF §5.3/3).
+- İzin ve gün tipi sözlüğü birebir: `leaverules.Codes()` (HR-REF §5.3/8).
+- `/v1` alanları yalnız eklemeli; rehber EN/TR birlikte değişir (ADR 0028 §8, docs/api).
+- Kişisel alanlar `/v1`'e çıkmaz (CLAUDE.md §7, `personaldetails_scan_test.go`).
+
+## 4. Faz F kartlarına etkisi (öneriler kabul edilirse)
+
+| Kart | Gereken cevap | Not |
+|---|---|---|
+| M17-42 | D1 | bu ADR ve Faz F'nin ayrıntılı kartları; kod yok |
+| M17-43 `/v1` çalışan alanları | D1, Q75 | birim yazması M17-08'in tarihli atamasını yazar |
+| M17-46 düzeltmelerin akışı | D3, K-6 | ADR 0028 notu |
+| M17-45 `/v1` izin | D2 | `leave_records.origin` CHECK'ine `api` |
+| M17-44 `/v1` vardiya | D5 | (a) ise yalnız okuma |
+| M17-47 onay/ret ve kilit | D4, D6 | §4.6: geç dokunuş `flag` |
+| M17-48 kapanış | — | büyük koşu bir kez |
+
+## 5. Bedeller (öneriler kabul edilirse)
+
+- Bağlı işletmede Taptime'ın vardiya düzenleme ve saat hesabı ekranları salt okur ya da bilgi amaçlı olur; iki tür işletme için iki
+  davranış bakımı gerekir.
+- RMS tarafında akışın sürümlü düzeltme olaylarını okuyan bir uyarlama gerekir (K-6 (a)).
+- D2 (a) çalışanın gördüğü yeni bir ekrandır; metni ve yeri ayrı bir §9 kararıdır.
