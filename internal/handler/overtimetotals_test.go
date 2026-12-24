@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/atknatk/tappa/internal/domain/leaverules"
+	"github.com/atknatk/tappa/internal/domain/overtime"
 	"github.com/atknatk/tappa/internal/domain/workhours/grid"
 )
 
@@ -20,7 +21,11 @@ import (
 //   - the window note names the month's run of days (June 2026 owns Mon 1 Jun .. Sun 28 Jun), the venues' hours and
 //     when a week counts;
 //   - no leave kind reaches the board (K6);
-//   - a month past the read cap draws neither the summary nor the footer.
+//   - a month past the read cap draws neither the summary nor the footer;
+//   - an ineligible person's month adds nothing, its Incomplete mark included (Cleo, paid hourly, with figures and
+//     the mark: without Ben the totals are Ada's and Eve's and unmarked);
+//   - a branch's totals are its own rows' -- the rows arrive in its view --, with head office's as the control: Ada,
+//     out of the branch's rows, is in head office's overtime and not in the branch's.
 func TestOvertime_TheCreditLineTheTotalsAndTheWindow(t *testing.T) {
 	figures := otFigures()
 	ada := &figures.people[0].Month
@@ -53,8 +58,9 @@ func TestOvertime_TheCreditLineTheTotalsAndTheWindow(t *testing.T) {
 			t.Errorf("the summary lacks %q: %s", want, summary)
 		}
 	}
-	if !strings.Contains(body, "these totals may be short") {
-		t.Error("Ben's incomplete month does not mark the totals")
+	incomplete := "A person&#39;s month has records that fell on no business day, so overtime may be higher and deductions lower than shown."
+	if !strings.Contains(body, incomplete) {
+		t.Error("Ben's incomplete month does not mark the totals with the sentence")
 	}
 	foot := regexp.MustCompile(`(?s)<tfoot>.*?</tfoot>`).FindString(body)
 	if !regexp.MustCompile(`(?s)Total overtime</th>.*?>\+2h 5m<.*?Total deductions</th>.*?>-2h 0m<`).MatchString(foot) {
@@ -96,6 +102,34 @@ func TestOvertime_TheCreditLineTheTotalsAndTheWindow(t *testing.T) {
 	w = newOvertimeWorld(t, headOffice(), otRows(), capped)
 	if body := otGET(t, w, otJune, http.StatusOK); strings.Contains(body, "<tfoot>") || strings.Contains(body, "Total overtime") || strings.Contains(body, `<dl class="grid`) {
 		t.Error("a month past the read cap draws a total")
+	}
+
+	// An ineligible month's figures and mark add to neither total.
+	marked := otFigures()
+	marked.people[2].Month.Totals = overtime.Totals{Overtime: 600, Deficit: 300, Incomplete: true} // Cleo, hourly
+	noBen := otRows()
+	noBen.rows = append(noBen.rows[:1:1], noBen.rows[2:]...)
+	w = newOvertimeWorld(t, headOffice(), noBen, marked)
+	body = otGET(t, w, otJune, http.StatusOK)
+	summary = regexp.MustCompile(`(?s)<dl class="grid[^"]*">.*?</dl>`).FindString(body)
+	if !strings.Contains(summary, ">+2h 5m<") || !strings.Contains(summary, ">-0h 30m<") || strings.Contains(body, incomplete) {
+		t.Errorf("an ineligible month reached the totals or their mark: %s", summary)
+	}
+
+	// A branch's totals are its rows': Ada is not among them, her +2h 5m with head office's only.
+	branch := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true, branch: branchHome}
+	inBranch := otRows()
+	inBranch.rows = inBranch.rows[1:]
+	w = newOvertimeWorld(t, branch, inBranch, otFigures())
+	body = otGET(t, w, otJune, http.StatusOK)
+	summary = regexp.MustCompile(`(?s)<dl class="grid[^"]*">.*?</dl>`).FindString(body)
+	if strings.Contains(summary, "+2h 5m") || !strings.Contains(summary, "Nobody with overtime") ||
+		!strings.Contains(summary, ">-2h 0m<") || !strings.Contains(summary, "2 people short") {
+		t.Errorf("a branch's totals are not its own rows' (no overtime, Ben's and Eve's -2h 0m): %s", summary)
+	}
+	w = newOvertimeWorld(t, headOffice(), otRows(), otFigures())
+	if summary := regexp.MustCompile(`(?s)<dl class="grid[^"]*">.*?</dl>`).FindString(otGET(t, w, otJune, http.StatusOK)); !strings.Contains(summary, ">+2h 5m<") {
+		t.Errorf("CONTROL: head office's totals lack Ada's +2h 5m: %s", summary)
 	}
 
 	// An eligible month with nothing either way: both totals are a muted zero and nobody is counted.
