@@ -11527,10 +11527,13 @@ birim-haftaları sayar ve yayından hemen sonra koşulursa bu üç biçimin pay�
 Çıktı yalnız sayıdır, en büyüğü önce; işletmenin adı da id'si de yoktur, id parametresi de yoktur (bütün işletmeleri sayar).
 
 **Nasıl koşulur.** M17-37'nin geri dönüş sayımı gibi: `tappa_owner` ile, `psql -v ON_ERROR_STOP=1`. Blok salt okuma işlemidir ve hiçbir
-şey yazmaz; RLS'li bir rol (`tappa_app`) yanlış 0 okumasın diye ilk ifadesi rolü sorar ve 42501 ile durur, sayı basmaz.
+şey yazmaz. İlk iki ifadesi iki zaman sınırıdır (kilit beklemesi 2 sn, ifade 60 sn): bir kilide takılan ya da uzayan sayım
+kendiliğinden durur. Ardından RLS'li bir rol (`tappa_app`) yanlış 0 okumasın diye rolü sorar ve 42501 ile durur, sayı basmaz.
 
 ```sql
 BEGIN READ ONLY;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '60s';
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
