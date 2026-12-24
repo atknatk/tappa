@@ -9344,7 +9344,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **T11 → (a)** ödeme dönemi satırı olmayan kişi `no_pay_type` nedeniyle uygunsuzdur. Dayanak: HR-REF §1.2.4.
 - **T5 → (b)** hafta, kişinin Pazar **iş günü** bittiğinde biter (ertesi Pazartesi'nin kesiminde). Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış
   sapma: HR-REF §4.4.1'in takvim Pazar'ı (gerekçe: Pazar gece vardiyasının Pazartesi sabahki çıkışı sahte açık bırakmaz). Kod zaten
-  (b)'yi geçiriyordu; yorumlar karara döndü (`m17-t6-t9-branch`). Kabul 4'ün Pazar gecesi DB vakası ölçüldü (`m17-t5-sunday-edge`).
+  (b)'yi geçiriyordu; yorumlar karara döndü (`m17-t6-t9-branch`). Kabul 4'ün Pazar gecesi DB vakası ölçüldü (`m17-t5-sunday-edge`, run 51549367211:
+  `TestOvertimeDB_ASundayNightShiftEndsTheWeekAtMondaysCutoff`, `TestOvertimeDB_APersonsLaterCutoffEndsTheWeekAtItsHour`).
 - **T6 → (a)** çalışılan dakika bütün lokasyonları ve eş mekânı sayar; şube görünümü merkezin tek rakamını görür, dökümü görmez.
   Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; HR-REF §4.7/10. Adlandırılmış bedel: Q99 (b)/GRP-1'in eş mekân sınırına bir **süre** sızar; eş mekânın adı,
   günü ve saati sızmaz (`TestGridDB_ABranchDrawsHeadOfficesFigures`, `TestOvertimeRowsDB_TheVenuesWorkedArms`).
@@ -10088,7 +10089,8 @@ koordinatör iletti) *"Kabul edildi"* olarak ADR 0053'ün sonuna yazıldı. Hesa
 - *T cevaplarına bağlı maddeler*den T12, T18, T7, T10, T17 ve T21 artık cevaplıdır (T8: 2026-12-24'te cevaplandı).
 
 **Cevaptan önce kodlanabilir (M17-41).** M17-37 biçimindeki kontrol listesi; T12 (a)'nın Shifts goldenı (yalnız ipucu); T18 (a)'nın
-kapanış satırı; T22 (a)'nın sayım adımı. **Bekleyen:** T17'ye bağlı maddeler.
+kapanış satırı; T22 (a)'nın sayım adımı. **Ölçüldü ve çizildi:** M17-38 Kabul 4'ün Pazar gecesi DB vakası
+(`m17-t5-sunday-edge`, run 51549367211) ve M17-40 seçim 8'in pencere notu (`m17-t17-t20-page`). **Bekleyen:** T17'ye bağlı maddeler.
 
 **Kapanış kontrol listesi — taslak (M17-41 hazırlığı, 2026-12-24).** M17-37'nin biçimi. Her satır kanıtını bir testin ya da bir CI
 koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu taslağın yazıldığı gün hiçbir satır kapalı değildir. Atıflar
