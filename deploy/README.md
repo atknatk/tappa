@@ -11523,7 +11523,7 @@ bir kişi satırı bulunan birim-hafta sayısı: Faz E'den önce kilitlenmiş, r
 yeniden kilitlemeyi söyler). Açılmış hafta, kişi satırı olmayan görüntü ve yeniden kilitlenip Faz E satırı yazılmış hafta sayılmaz. **Sayı bir üst sınırdır:**
 Faz E kodu da rakamsız satır yazar — anahtar kapalıyken ya da okuyucu bağlı değilken, ay sayılabilir satır tavanını aşınca ve ev haftası
 Faz E'den önce kilitlenmiş bir ziyaretçinin satırında (`grid.lockFigures`); sayım bu üç biçimi de sayar, yani rakamsız kilitli
-birim-haftaları sayar ve yayından hemen sonra koşulursa sıfıra yakındır.
+birim-haftaları sayar ve yayından hemen sonra koşulursa bu üç biçimin payı sıfıra yakındır.
 Çıktı yalnız sayıdır, en büyüğü önce; işletmenin adı da id'si de yoktur, id parametresi de yoktur (bütün işletmeleri sayar).
 
 **Nasıl koşulur.** M17-37'nin geri dönüş sayımı gibi: `tappa_owner` ile, `psql -v ON_ERROR_STOP=1`. Blok salt okuma işlemidir ve hiçbir

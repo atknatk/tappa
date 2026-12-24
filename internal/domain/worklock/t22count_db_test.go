@@ -122,9 +122,9 @@ func t22Connect(t *testing.T, dsn string) *pgx.Conn {
 //     (counted); a Phase E lock (version 1); an unlocked week; a lock with no person row; lock, unlock, lock again with a
 //     Phase D row (counted); the same relocked with a Phase E row; a Phase E lock whose home row is frozen and whose
 //     visitor's row is figure-less, as lockFigures writes it when the visitor's home week was locked before Phase E
-//     (counted: the count is an upper bound, deploy/README.md says so). B's venue: a Phase D lock (counted) and a version 2 lock. So the fixture adds exactly 3 and 1 -- one
-//     row per business, not per unit -- and every row is ordered largest first. The output's one column is the count:
-//     no name, no id.
+//     (counted: the count is an upper bound, deploy/README.md says so). B's venue: a Phase D lock (counted) and a
+//     version 2 lock. So the fixture adds exactly 3 and 1 -- one row per business, not per unit -- and every row is
+//     ordered largest first. The output's one column is the count: no name, no id.
 func TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
