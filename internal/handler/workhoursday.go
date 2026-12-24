@@ -258,7 +258,7 @@ func (a *AdminAuth) workDayDay(ctx context.Context, ask workDayAsk) (workhours.D
 	if err == nil || (ask.q.Overtime == nil && !ask.q.Planned) || a.workDayRefusal(err) {
 		return d, err
 	}
-	a.log.Warn("panel: the work day's columns did not read; reading the day without them", "err", err)
+	a.log.Warn("panel: the work day's columns did not read; reading the day without them", "class", logErrClass(err))
 	return a.workHours.day.Day(ctx, ask.bare().q)
 }
 

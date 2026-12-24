@@ -426,7 +426,7 @@ func (a *AdminAuth) branchSelector(r *http.Request) pages.PanelBranch {
 	}
 	screen, err := a.venues.Screen(r.Context(), id.TenantID(), permission.ViewOf(actor.Scope.Locations...))
 	if err != nil {
-		a.log.Error("panel: could not read the branches for the selector", "err", err)
+		a.log.Error("panel: could not read the branches for the selector", "class", logErrClass(err))
 		return pages.PanelBranch{}
 	}
 	view, err := a.viewOf(r)

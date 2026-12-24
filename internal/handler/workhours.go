@@ -441,7 +441,7 @@ func (a *AdminAuth) workHoursChosen(r *http.Request, id httpx.AdminIdentity, sco
 	}
 	cols, err := a.columns.Columns(r.Context(), id.Admin, adminauth.PrefWorkHoursColumns)
 	if err != nil {
-		a.log.Error("panel: could not read the work hours' columns", "err", err)
+		a.log.Error("panel: could not read the work hours' columns", "class", logErrClass(err))
 		return workHoursAllColumns
 	}
 	shown := func(k string) bool {
@@ -481,7 +481,7 @@ func (a *AdminAuth) workHoursColumnsSave(w http.ResponseWriter, r *http.Request)
 		cols[k] = r.PostForm.Get(k) == "on"
 	}
 	if err := a.columns.SetColumns(r.Context(), id.Admin, adminauth.PrefWorkHoursColumns, cols); err != nil {
-		a.log.Error("panel: could not store the work hours' columns", "err", err)
+		a.log.Error("panel: could not store the work hours' columns", "class", logErrClass(err))
 		a.writeFailed(w, r, err)
 		return
 	}

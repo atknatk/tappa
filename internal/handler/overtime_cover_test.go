@@ -157,7 +157,7 @@ func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 			f.err = grid.ErrTooMany
 			return f
 		}, otJune, http.StatusOK},
-		"the branch name failing": {func() otOptions { o := branch; o.venueErr = errOvertimeVenues; return o }(), otRows, otFigures,
+		"the branch name failing": {func() otOptions { o := branch; o.venueErr = errOvertimeNamed; return o }(), otRows, otFigures,
 			otJune, http.StatusOK},
 	} {
 		var buf bytes.Buffer
@@ -177,10 +177,6 @@ func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 		}
 	}
 }
-
-// errOvertimeVenues fails the venue read. Its text names no person: the panel's branch selector (scope.go, shared
-// by every page) logs that read's error as it comes, and a venue read cannot carry a person, minutes or a leave type.
-var errOvertimeVenues = fmt.Errorf("read the venues: %w", errors.New("down"))
 
 // errOvertimeNamed is a reader failure whose text carries what a domain error could: a person's name, minutes, a leave type.
 var errOvertimeNamed = fmt.Errorf("read Ada Abela's annual leave, 2h 5m: %w", errors.New("down"))

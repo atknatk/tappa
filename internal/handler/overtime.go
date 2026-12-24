@@ -46,7 +46,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -55,7 +54,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/domain/overtime"
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
@@ -201,7 +199,7 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := a.card.Card(r.Context(), id.TenantID(), p, view); err != nil {
 			if !errors.Is(err, tenant.ErrUnknownEmployee) {
-				a.log.Error("panel: could not ask the overtime person's card", "class", overtimeErrClass(err))
+				a.log.Error("panel: could not ask the overtime person's card", "class", logErrClass(err))
 				a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
 				return
 			}
@@ -216,7 +214,7 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 	v.Title, v.Kicker = "Overtime", "The hours"
 	today, _, err := a.overtime.today.Today(r.Context(), id.TenantID())
 	if err != nil {
-		a.log.Error("panel: could not read the business's day for overtime", "class", overtimeErrClass(err))
+		a.log.Error("panel: could not read the business's day for overtime", "class", logErrClass(err))
 		v.Failed, v.RetryHref = true, r.URL.RequestURI()
 		a.renderScripted(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminOvertime(v))
 		return
@@ -240,7 +238,7 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.overtime.rows.OvertimeRows(r.Context(), id.TenantID(), month, view)
 	if err != nil {
-		a.log.Error("panel: could not read the overtime rows", "class", overtimeErrClass(err))
+		a.log.Error("panel: could not read the overtime rows", "class", logErrClass(err))
 		v.Failed, v.RetryHref = true, r.URL.RequestURI()
 		a.renderScripted(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminOvertime(v))
 		return
@@ -276,10 +274,10 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 				figures[p.EmployeeID] = p.Month
 			}
 		case a.overtime.tooMany != nil && errors.Is(err, a.overtime.tooMany):
-			a.log.Warn("panel: the overtime month is past the read cap", "class", overtimeErrClass(err))
+			a.log.Warn("panel: the overtime month is past the read cap", "class", logErrClass(err))
 			v.TooMany = true
 		default:
-			a.log.Error("panel: could not read the overtime figures", "class", overtimeErrClass(err))
+			a.log.Error("panel: could not read the overtime figures", "class", logErrClass(err))
 			v.Failed, v.RetryHref = true, r.URL.RequestURI()
 			a.renderScripted(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminOvertime(v))
 			return
@@ -304,7 +302,7 @@ func (a *AdminAuth) overtimeWhere(r *http.Request, tenantID uuid.UUID, view perm
 	}
 	screen, err := a.venues.Screen(r.Context(), tenantID, view)
 	if err != nil {
-		a.log.Error("panel: could not read the branch's name for overtime", "class", overtimeErrClass(err))
+		a.log.Error("panel: could not read the branch's name for overtime", "class", logErrClass(err))
 		return "your branch"
 	}
 	if len(screen.Venues) != 1 {
@@ -337,24 +335,6 @@ func overtimeGapViews(rows []tenant.OvertimeRow) []pages.OvertimeGapView {
 		out = append(out, g)
 	}
 	return out
-}
-
-// overtimeErrClass is a failure's class for the log (Kabul 11: "the error only by its class"): an error's text can carry
-// what a reader read -- a person's name, a figure -- so the line names the cancellation, the deadline, the read cap, a
-// Postgres SQLSTATE, or the error's type, never its message.
-func overtimeErrClass(err error) string {
-	var pg *pgconn.PgError
-	switch {
-	case errors.Is(err, context.Canceled):
-		return "canceled"
-	case errors.Is(err, context.DeadlineExceeded):
-		return "deadline"
-	case errors.Is(err, grid.ErrTooMany):
-		return "too_many"
-	case errors.As(err, &pg):
-		return "sqlstate_" + pg.Code
-	}
-	return fmt.Sprintf("%T", err)
 }
 
 // overtimeMonthLabel is "June 2026".
