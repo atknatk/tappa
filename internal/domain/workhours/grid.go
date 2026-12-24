@@ -101,7 +101,8 @@ type Row struct {
 	HomeUnit string
 	// Limited: a visitor whose home venue the view does not show -- name, code and home unit alone, no leave.
 	Limited bool
-	// CardInView: the person card opens for CardView.
+	// CardInView: the person card opens for CardView (tenant.CardOpensIn over the profile venue: head office's view
+	// opens a card with no profile venue too).
 	CardInView bool
 	// HomeLocked is the person's HOME unit's lock that week (PAGES §B.6): a visitor is not read-only because this unit
 	// is locked.
