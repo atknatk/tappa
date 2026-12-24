@@ -6854,8 +6854,8 @@ kararıdır (CLAUDE.md §10).
       `origin/main` 00117'de, çakışma yok). M16 Faz H **00118–00121**'i ayırmış ve uygulamamıştır
       (`m16-51-staff-password`, `m16-55-business-deletion` dalları). Depo goose'u `-allow-missing` olmadan koşar. M17 önce
       `main`'e girerse üretim 00144'te olur ve 00118–00121 sonradan **uygulanamaz**. Birleştirme anında hangisinin önce gittiğine
-      karar verilir: Faz H önce ya da Faz H'nin dosyaları M17'nin son dosyasından sonraya yeniden numaralanır (bugün 00163+; ölçüm
-      M17-37 bölümünde). Commit anında numara alacak M16-61 ve
+      karar verilir: Faz H önce ya da Faz H'nin dosyaları M17'nin son dosyasından sonraya yeniden numaralanır. Karar (2026-12-24): M17 önce;
+      Faz H'nin numaraları aşağıdaki tablodadır (*"Migration numarası ayırma tablosu"*, M17-19 bölümünün altında). Commit anında numara alacak M16-61 ve
       koşullu M16-56 da aynı ölçümü yapar.
 - [ ] **Birleşik dalda CI yeşil.** M17-06 birleştikten sonra `ci` koşusu `make check` ve `make audit` ile yeşil olmalı. M17-11
       kartının *"Kapanış"* bloğundaki yer tutucular o koşunun çıktısıyla doldurulur.
@@ -7096,8 +7096,22 @@ Faz B ona bir madde eklemez.
 **Migration numaraları (ölçüldü 2026-12-21, bütün uzak dallar).** `main` 00117'de. M16 Faz H 00118–00121'i kullanır
 (`m16-55-business-deletion` 00121'e kadar, diğer Faz H dalları 00120'ye kadar). M17'nin her dalı 00144'te biter; hiçbir dal
 00144'ü aşmaz ve çakışan numara yoktur. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
-biner (00122 > 00121). **M17 önce girerse** Faz H'nin 00118–00121'i M17'nin son dosyasından sonraya yeniden numaralanır (bugün
-00163'ten başlar — M17-37 bölümünün ölçümü; sonraki migration'lar eklendikçe kayar). Numara birleştirme anında yeniden ölçülür.
+biner (00122 > 00121). **M17 önce girerse** Faz H'nin 00118–00121'i M17'nin son dosyasından sonraya yeniden numaralanır. Karar (2026-12-24, koordinatör): **M17 önce**; Faz H'nin aralığı aşağıdaki tablodadır. Numara birleştirme anında
+yeniden ölçülür.
+
+### Migration numarası ayırma tablosu
+
+> Yazıldı 2026-12-24. Henüz dosyası olmayan ya da yeniden numaralanacak migration'ların **tek** ayırma kaydı; kartlar ve plan notları
+> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00165'tir (Faz E, `00165_remember_a_dismissed_announcement.sql`).
+
+| Aralık | Sahibi | Durum |
+|---|---|---|
+| 00166–00168 | Faz F: M17-42 (00166), M17-43 (00167), M17-46 (00168) | ayrıldı |
+| 00169–00172 | M16 Faz H: bugünkü 00118–00121 (`m16-55-business-deletion` dördünü taşır; öteki Faz H dalları 00118–00120'yi), sırasıyla 00169–00172 | ayrıldı |
+
+**Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
+bu tablo bütün uzak dallara karşı yeniden doğrulanır; tablo doğrulanmadan hiçbir dosya yeniden numaralanmaz. goose `-allow-missing`'siz
+koştuğu için `main`'deki son numaradan küçük bir dosya sonradan uygulanamaz. Yeni bir ayırma önce bu tabloya satır olarak girer.
 
 ## M17-37 — Faz D: parity anahtarı, açılış ve geri dönüş (00147, 00160–00162)
 
@@ -7180,7 +7194,7 @@ iki yolda da sayılmaz (M17-32 seçim 4).
 (M17-28, M17-31) kullanır; 00148–00159 boştur. M17'nin son dosyası 00162'dir; hiçbir uzak dal 00162'yi aşmaz. M16 Faz H 00118–00121'i
 taşır (`m16-55-business-deletion` 00121'e kadar; `m16-51-staff-password`, `m16-52-password-signin`, `m16-store` ve `fix/ios-no-nfc-home` 00120'ye kadar) ve
 M17'nin hiçbir dosyası o aralıkta değildir. goose `-allow-missing`'siz koşar: **Faz H önce `main`'e girerse** M17 olduğu gibi üstüne
-biner; **M17 önce girerse** Faz H'nin dosyaları **00163**'ten başlayarak yeniden numaralanır. Aynı numarayla iki farklı dosya yalnız
+biner; **M17 önce girerse** Faz H'nin dosyaları yeniden numaralanır (aralık: M17-19 bölümünün altındaki *"Migration numarası ayırma tablosu"*). Aynı numarayla iki farklı dosya yalnız
 eski `activation-peer-plaque` dalında var (00100); M17 ve Faz H dallarında çakışma yok. Numara birleştirme anında yeniden ölçülür.
 
 **`main` kapıları (Faz D).** Faz A–C'nin kapıları aynen geçerlidir (kişisel veri kapısı, `scoped-access.sql`'in yeni tablo sonrası
