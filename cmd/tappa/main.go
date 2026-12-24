@@ -1030,7 +1030,7 @@ func run() error {
 	}))
 	// THE OVERTIME PAGE (M17-40): the month's rows from the employees' own service (the view in the statement), the
 	// figures from the overtime reader above, the business's day from the plan's service, behind the same switch.
-	// T5's rule is set at the page's call site (Bekleyen: T5); the instant is the request's (Now nil: time.Now).
+	// T5's rule (b) is set at the page's call site; the instant is the request's (Now nil: time.Now).
 	panelOptions = append(panelOptions, handler.Overtime(handler.OvertimeDeps{
 		Rows: staff, Figures: workHoursGrid, Today: shiftPlan, On: records.UsesParity, TooMany: grid.ErrTooMany,
 	}))

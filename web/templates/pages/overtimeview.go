@@ -17,9 +17,6 @@ type OvertimeView struct {
 	RetryHref string
 	// TooMany is the reader's refusal of a month past the read cap: rows, and no figure.
 	TooMany bool
-	// Pending is a branch's view: the rows are drawn and the figures are not (Bekleyen: T6, T9 -- the branch view's
-	// minutes and credit wait on the user's answers, as on Work Hours' Fixed and Overtime columns).
-	Pending bool
 	// Person is the one person the page was opened for (?person=), "" for everybody in the view.
 	Person string
 	// Where is the view's name in the sentences: "all branches" for head office, the branch's name for a branch.

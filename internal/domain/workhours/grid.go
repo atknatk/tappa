@@ -120,7 +120,7 @@ type Row struct {
 	// Fixed and Overtime are the row's columns (M17-39 choices 1, 2), from M17-38's reader alone: Fixed is the
 	// week's obligation (owed), Overtime the row's Total less Fixed on a home row and the whole Total on a visitor's,
 	// signed and never netted (T13 (a)). nil is drawn "—": a visitor's Fixed, a person the engine scores no obligation
-	// (GC-03: the eligibility gate), a week the person was not employed in, and a limited visitor (Bekleyen: T14 --
+	// (GC-03: the eligibility gate), a week the person was not employed in, and a limited visitor (T14 (a) --
 	// the reader is not asked for them). A grid that read neither column (Grid.Overtime) leaves every row nil.
 	Fixed, Overtime *int64
 	// WeekNotOver and MidWeek are T13 (a)'s hints on the Overtime cell: the engine's state of the person's week (not

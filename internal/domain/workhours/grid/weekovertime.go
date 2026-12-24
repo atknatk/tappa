@@ -26,7 +26,15 @@ type weekColumns struct {
 }
 
 // weekOvertime is each drawn person's week from the overtime reader, and whether the columns were read. The people are
-// the drawn rows' -- no other set -- less a limited visitor, who is not read (Bekleyen: T14).
+// the drawn rows' -- no other set -- less a limited visitor, who is not read: their cells are "—" (T14 (a), the user's
+// decision of 2026-12-24: neither the contract nor the eligibility of a person homed outside the view is read for it).
+//
+// EVERY VIEW READS THE ONE FIGURE (T6 (a), T9 (a), the user's decision of 2026-12-24). A branch's Fixed and Overtime
+// are head office's: the worked minutes count every venue's punches, a partner venue's included (PartnersCounted), and
+// the credit counts every approved leave record of the person (CreditView: ViewAll), so a person has one number
+// whoever looks. What a branch learns past its own view is that one duration -- never a partner venue's name, day or
+// hours, nor a leave record's type, days or reason: the reader hands back minutes per week, and nothing else of the
+// place reaches the grid.
 //
 // Two of the reader's answers are not the grid's failure: ErrNotAvailable (the business has no overtime reader) is a
 // grid without the columns, and ErrTooMany (the month passed the countable cap) is a grid without the columns that says
@@ -40,10 +48,6 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 		return weekColumns{}, nil
 	case locked:
 		// Bekleyen: T7, T10 -- a locked week's Fixed and Overtime are the snapshot's (choice 6); none until then.
-		return weekColumns{}, nil
-	case !gq.View.All():
-		// Bekleyen: T6, T9 -- a branch view's Fixed and Overtime (the card's codable block is head office's view,
-		// where every answer of both reads the same figure).
 		return weekColumns{}, nil
 	}
 	var ids []uuid.UUID
@@ -59,14 +63,13 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 		TenantID: gq.TenantID,
 		Month:    gq.Week.OwningMonth(),
 		People:   ids,
-		// Bekleyen: T5 -- the grid's caller's rule and instant, passed through (GridQuery.Overtime).
+		// T5 (b): the grid's caller's rule and instant, passed through (GridQuery.Overtime).
 		WeekOver: gq.Overtime.WeekOver,
 		Now:      gq.Overtime.Now,
-		// Bekleyen: T6 -- only head office's view reaches here, where T6's three answers all count a partner venue's
-		// punches (PartnersCounted).
-		Partners: partnersOf(gq.View),
-		// Bekleyen: T9 -- the grid's own view (head office's here, where T9 (a) and (b) read the same credit).
-		CreditView: gq.View,
+		// T6 (a): a partner venue's punches count in every view.
+		Partners: PartnersCounted,
+		// T9 (a): the credit is the person's whole leave, whatever view draws the row.
+		CreditView: permission.ViewAll(),
 	})
 	switch {
 	case errors.Is(err, ErrNotAvailable):
@@ -86,16 +89,6 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 		}
 	}
 	return out, nil
-}
-
-// partnersOf is the partner rule of the grid's view. Head office's arm is the one reached today (all three of T6's
-// answers count there); the branch arm (PartnersDropped) is T6 (b)'s answer, ready and unreachable until a branch view
-// reads the columns (Bekleyen: T6, T9).
-func partnersOf(v permission.View) PartnerRule {
-	if v.All() {
-		return PartnersCounted
-	}
-	return PartnersDropped
 }
 
 // setOvertime draws the reader's week on the row, after its Total is final: GC-03's gate first (no obligation, or a

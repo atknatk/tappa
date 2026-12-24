@@ -16,20 +16,22 @@ package handler
 // scope (ActEmployeeRead through the card's view) BEFORE anything is read: a person outside it gets the card's one 404
 // and never reaches a reader (Kabul 4), since the overtime reader scores whoever it is handed and carries no view.
 //
-// WHO IS SCORED, AND THE OPEN ANSWERS. Head office's view calls the reader; its two open fields agree under every
-// option (T6, T9), and T5 is the reader's rule (workweek.WeekOverRule), passed as the recommended (b), provisional, with
-// the request's instant -- the page writes no week-over logic: every week cell is the reader's. A branch's view does
-// NOT call the reader: its minutes (T6) and its credit (T9) wait on the user, as Work Hours draws a branch no Fixed or
-// Overtime (M17-39), so a branch gets its rows with the figures marked as not available yet.
+// WHO IS SCORED. Every view with people calls the reader, with the user's answers of 2026-12-24 at the call site: T5
+// (b), a week is over when the person's Sunday business day is (workweek.WeekOverSundayBusinessDay), at the request's
+// instant -- the page writes no week-over logic, every week cell is the reader's; T6 (a), a partner venue's punches
+// count (PartnersCounted); T9 (a), the credit is the person's whole leave (CreditView: ViewAll). A branch therefore
+// sees head office's one figure per person, as Work Hours draws it the branch's Fixed and Overtime (M17-39): a
+// duration, and nothing else of a place outside the view -- the amber row below still names no partner venue for it.
 //
-// NOT DRAWN YET. Waiting on the user: the credit line (T17), the footer and summary (T20), a locked week's own state
-// (T7, T8, T10 -- every week is the live read, grid.LiveWeeks) and the window note (T5, T6).
+// NOT DRAWN YET. Waiting on their branches: the credit line (T17), the footer and summary (T20), a locked week's own
+// state (T7, T8, T10 -- every week is the live read, grid.LiveWeeks) and the window note.
 //
 // THE AMBER ROW (choice 10). A person whose worked records in the month sit at more than one venue -- each venue is one
 // unit by workhours.UnitOf's rule: the home venue the home unit, any other venue the venue's own -- is drawn amber with
-// the units named, the home unit by its panel name and any other by its venue's. A branch's view reads no partner
-// punch and names only its own venues: an own venue outside the view is "another branch", once however many there
-// are; head office's names a partner venue by the holding's read or "Elsewhere" (tenant.OvertimeRows).
+// the units named, the home unit by its panel name and any other by its venue's. A branch's venue read for this line
+// takes no partner punch (its minutes count them, T6 (a); its names do not) and names only its own venues: an own venue
+// outside the view is "another branch", once however many there are; head office's names a partner venue by the
+// holding's read or "Elsewhere" (tenant.OvertimeRows).
 //
 // THE SENTENCES AND THE WARNING (choices 8 and 12). The intro names the view ("all branches", or the branch's venue)
 // and says the month is netted, beside Work Hours' weekly, per-unit Overtime column. T18 (a)'s warning lists the rows
@@ -251,21 +253,18 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 	v.Gaps = overtimeGapViews(rows)
 
 	figures := map[uuid.UUID]overtime.MonthResult{}
-	// Head office alone is scored (the file comment): a branch's minutes and credit wait on T6 and T9.
-	if !view.All() {
-		v.Pending = true
-	} else if len(rows) > 0 {
+	if len(rows) > 0 {
 		ids := make([]uuid.UUID, len(rows))
 		for i, row := range rows {
 			ids[i] = row.EmployeeID
 		}
 		got, err := a.overtime.figures.Overtime(r.Context(), grid.OvertimeQuery{
 			TenantID: id.TenantID(), Month: month, People: ids,
-			WeekOver: workweek.WeekOverSundayBusinessDay, // Bekleyen: T5 — provisional (recommended b)
+			WeekOver: workweek.WeekOverSundayBusinessDay, // T5 (b)
 			Now:      a.overtime.now(),
-			// Bekleyen: T6 — all options agree here (head office counts a partner venue's punches under (a), (b) and (c)).
-			Partners: grid.PartnersCounted,
-			// Bekleyen: T9 — all options agree here (head office's view is the whole business under (a) and (b)).
+			Partners: grid.PartnersCounted, // T6 (a): every view
+			// T9 (a): the person's whole leave in every view -- never the viewer's view, which would give a branch a
+			// second figure for the same person.
 			CreditView: permission.ViewAll(),
 		})
 		switch {
@@ -283,7 +282,7 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	scored := !v.Pending && !v.TooMany
+	scored := !v.TooMany
 	if scored {
 		sortOvertimeRows(rows, figures)
 	}

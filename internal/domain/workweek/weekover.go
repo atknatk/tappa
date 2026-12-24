@@ -10,11 +10,11 @@ const (
 	// WeekOverUnset is no rule (the reader's ErrInvalid).
 	WeekOverUnset WeekOverRule = iota
 	// WeekOverCalendarSunday: the week is over once its Sunday's calendar day has ended in the business's zone --
-	// from Monday 00:00 there. Bekleyen: T5 -- answer (a).
+	// from Monday 00:00 there. T5's answer (a), not chosen: no caller passes it.
 	WeekOverCalendarSunday
 	// WeekOverSundayBusinessDay: the week is over once the person's business day named by its Sunday has ended -- at
 	// the start of the next one, the following Monday's cutoff (05:00 by default) on that Monday, in the business's
-	// zone. Per person, because the cutoff is. Bekleyen: T5 -- answer (b).
+	// zone. Per person, because the cutoff is. T5 (b), the user's decision of 2026-12-24: every caller passes it.
 	WeekOverSundayBusinessDay
 )
 
