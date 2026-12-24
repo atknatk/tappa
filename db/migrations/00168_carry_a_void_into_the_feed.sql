@@ -34,6 +34,17 @@
 --     tappa_app cannot get there (transaction_voids' policy demands the context, 00147); only a BYPASSRLS session can --
 --     a migration or the runbook.
 --
+-- THE GUARD FOR A NEVER-OPENED BUSINESS (acceptance 1) is computed, not a file recorded before this migration, and it
+-- is at least as strong. TestFeedVoids00168_ANeverOpenedBusinessReadsAsBefore makes one record and one void in one
+-- transaction and reads every punch_events row and every webhook delivery of the business as jsonb twice: with 00168 and
+-- after 00168's own Down, which is the schema before this file. The "before" is therefore that schema itself on every CI
+-- run, not one moment's fixture that a regenerate could launder; and a CONTROL (the switch open) shows the comparison
+-- tells the two apart. Those rows are the whole input of GET /v1/punches and of the webhook body (punchwire builds both
+-- from the event, and this change touches neither reader), so equal rows are equal answers. The bytes themselves are
+-- pinned by TestPunches_AVoidOnAClosedSwitchLeavesTheAnswerByteForByte (the same page, byte for byte, before and after a
+-- void on a never-opened business; CONTROL: open, the bytes change), next to TestPunches_NothingButTheFeedsColumnsAnswers
+-- and TestWebhookPayload_CarriesNothingButTheFeedItem, unchanged.
+--
 -- THE ANNOUNCEMENT'S DISMISSAL (the coordinator's addition, 2026-12-24): admin_preferences_key_known (00165's six) gains
 -- 'announce.feed-corrections', the same value shape as 00165's ({"dismissed": true}). Who sees the announcement is the
 -- panel's (both paths on, owner and head office, not a suspended business), not this table's.

@@ -5,6 +5,8 @@ package api
 
 import (
 	"context"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,6 +96,42 @@ func TestPunches_AVoidIsThePunchsVersion2(t *testing.T) {
 	for _, scope := range []string{"employer", "location"} {
 		if got := w.all(w.km, scope, 1000); len(got) != 0 {
 			t.Errorf("KM scope=%s answers %v, want none of KF's own punches", scope, ids(got))
+		}
+	}
+}
+
+// TestPunches_AVoidOnAClosedSwitchLeavesTheAnswerByteForByte (acceptance 1, the byte half of the guard): on a business
+// whose switch was never opened, GET /v1/punches answers the same bytes, for both scopes, before and after one of its
+// punches is voided -- the void writes no event, so no page, cursor or delivery moves. CONTROL: with the switch open
+// the next void changes the answer, and the new bytes name "voided".
+func TestPunches_AVoidOnAClosedSwitchLeavesTheAnswerByteForByte(t *testing.T) {
+	w := newPunchWorld(t)
+	first := w.write(own(w.kf, "nfc", "in"))
+	second := w.write(own(w.kf, "qr", "out"))
+	page := func(scope string) string {
+		rec := w.get(w.kf.raw, "scope="+scope+"&limit=1000")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("scope=%s: %d %s", scope, rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+	before := map[string]string{"employer": page("employer"), "location": page("location")}
+	w.void(w.kf, first)
+	for scope, want := range before {
+		if got := page(scope); got != want {
+			t.Errorf("scope=%s: a void on a never-opened switch changed the answer:\n %s\nwant\n %s", scope, got, want)
+		}
+	}
+	w.exec(`UPDATE tenants SET rms_connected_at = now(), feed_corrections_from = now() WHERE id = $1`, w.kf.id)
+	t.Cleanup(func() {
+		if _, err := w.r.owner.Exec(context.Background(), `UPDATE tenants SET feed_corrections_from = NULL, rms_connected_at = NULL WHERE id = $1`, w.kf.id); err != nil {
+			t.Errorf("clear the marks: %v", err)
+		}
+	})
+	w.void(w.kf, second)
+	for scope, was := range before {
+		if got := page(scope); got == was || !strings.Contains(got, `"status":"voided"`) {
+			t.Errorf("CONTROL: scope=%s with the switch open the void did not reach the answer: %s", scope, got)
 		}
 	}
 }

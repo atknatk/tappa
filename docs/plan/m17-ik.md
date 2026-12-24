@@ -10722,6 +10722,14 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
      yazılır.
    - Bu üç test **koruma testidir**: bugünkü kodda yeşil doğar; kırmızısı yalnız CONTROL mutantıyla gösterilir (anahtara bakmayan
      mutant → `version` 2 `voided` öğe görünür → kırmızı). Golden migration'dan **önce** kaydedilir.
+   - **Uygulama notu (2026-12-24, `m17-46-feed-voids`):** golden dosya olarak kaydedilmedi, hesaplanır; gerekçe 00168'in
+     başlığında (*"THE GUARD FOR A NEVER-OPENED BUSINESS"*). `TestFeedVoids00168_ANeverOpenedBusinessReadsAsBefore` bir işlemde
+     aynı kayıt ve aynı iptal için işletmenin bütün `punch_events` satırlarını ve teslimlerini 00168'le ve 00168'in kendi Down'ından
+     sonra (migration'dan önceki şema) okur ve karşılaştırır; "önce" her CI koşusunda şemanın kendisidir, yeniden üretilip
+     aklanabilecek bir anın dosyası değildir; CONTROL (anahtar açık) farkı gösterir. Bu satırlar `/v1/punches`'ın ve webhook
+     gövdesinin tek girdisidir (ikisini punchwire olaydan kurar; değişiklik okuyuculara dokunmaz). Baytlar ayrıca
+     `TestPunches_AVoidOnAClosedSwitchLeavesTheAnswerByteForByte`'ta: anahtarı hiç açılmamış işletmede aynı sayfa iptalden önce
+     ve sonra bayt bayt aynı; CONTROL: anahtar açıkken baytlar değişir.
 2. Anahtar açık işletmede iptal, aynı `punch_id`'nin bir sonraki satırını yazar (DB `version` 2, `voided`). Telde aynı `id`,
    `version` 2, `status` `voided` (soru 11 (a')); `id` + `version` tekilleştirmesi iptali atmaz (test).
 3. Olayı olmayan punch'ın iptali olay yazmaz. Holding ve eş mekân için olay yok. Manuel kayıt anahtar açıkken de olay yazmaz
