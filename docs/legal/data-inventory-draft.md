@@ -10,10 +10,13 @@ yönde genişletir: (1) M17'nin kişisel tabloları — `employee_personal_detai
 tabloları (00144); (2) **kişi başına** işlem — çalışan ayrıldıktan sonra, işletme hizmette kalırken. Her satır şemadan okundu
 (migration dosyası adıyla); kimlik doğrulama, davet ve API tabloları ADR 0051 §2.9 madde 9'daki gibidir ve burada yinelenmez.
 
-**Bugün (ölçüldü, 2026-12-24):** aşağıdaki her satır **süresiz** saklanır; `TAPPA_RETENTION_YEARS` bir yer tutucudur ve hiçbir kod
-onu okumaz (`.env.example`). Yedekler 30 gün (`scripts/pg-backup-ship.sh`), log'lar 15 gün (Q28 b) sonra düşer.
+**Bugün (ölçüldü, 2026-12-24):** aşağıdaki her satır **süresiz** saklanır. `TAPPA_RETENTION_YEARS` açılışta okunur ve aralığı
+denetlenir (`internal/config/config.go` `RetentionYears`) ama hiçbir şey uygulamaz: hiçbir ekran ya da akış onu kullanmaz, hiçbir kod
+onunla kayıt silmez; değeri bir geliştirme yer tutucusudur (`.env.example`). Yedekler 30 gün (`scripts/pg-backup-ship.sh`), log'lar 15 gün (Q28 b) sonra düşer.
 
 **Ayrılmış kişi** (M16-63'ün tanımı): `employees.status = 'deactivated'` ve `termination_date` dolu (00137 ayrılışta damgalar).
+**Tarihsiz arşiv:** `status = 'deactivated'` ve `termination_date IS NULL` — 00137'den önce arşivlenen herkes (00124 geri doldurmadı);
+tarih uydurulmaz, ayrı sayılır, nasıl ele alınacağına M16-61 (kişi için Q13 kart A) karar verir.
 
 | Veri sınıfı | Tablo · sütun (migration) | Önerilen işlem — kişi ayrıldıktan sonra | İşletme silmesinde | Süre |
 |---|---|---|---|---|
@@ -29,7 +32,7 @@ onu okumaz (`.env.example`). Yedekler 30 gün (`scripts/pg-backup-ship.sh`), log
 | İzin türü (sağlığa yakın) | `leave_records.type_code` — hastalık, doğum (GDPR md. 9) | izin kaydıyla aynı ya da önce; biçim hukuk sorusu | M16-61 | `[N: izin]` |
 | Serbest metin (ret gerekçesi) | `leave_steps.reason` (00144) | boşaltılır (sağlık bilgisi içerebilir); append-only istisnası | M16-61 | `[N: izin]` |
 | İzin adımı | `leave_steps` (00144): `step`, `created_by`, `created_at` | izin kaydıyla | M16-61 | `[N: izin]` |
-| Dış akış ve holding izdüşümü | `punch_events`, `site_punches` (00046, 00048) | kalır — ad taşır, ekleme-yalnız (K-D; hukuk sorusu) | kalır (K-D) | `[N: mesai kaydı]` |
+| Dış akış ve holding izdüşümü | `site_punches.employee_name`, `employee_ref`, `employee_code` (00046); `punch_events.employee_ref`, `employee_code` (00048) — adı yalnız `site_punches` taşır | kalır — ekleme-yalnız (K-D; hukuk sorusu) | kalır (K-D) | `[N: mesai kaydı]` |
 | Denetim izi | `audit_log` | kalır — kişisel alan **değeri** taşımaz, yalnız alan adı (ADR 0052 K6) | kalır | — |
 
 **Açık.** Süreler (`[N: …]`) ve her "hukuk sorusu" işareti Q13'ün hukuk turundadır. Kart A (kişi anonimleştirmesi) ve kart B (saklama

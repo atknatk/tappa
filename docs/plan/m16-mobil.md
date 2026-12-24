@@ -4072,11 +4072,13 @@ satırları; (5) o kayıtların `leave_steps` satırları.
      sayı, açık `tenant_id` yüklemi). İkisi `db/queries/retention.sql`'dedir. Öncül — işlemin ortasında salt okumaya geçmek serbesttir,
      yalnız ters yön reddedilir — **CI'da ilk ölçülen şeydir** (b'nin testi); tutmazsa yol koordinatöre sorulur.
    - **Log:** işletme başına tek satır — tenant id, `afterDays` ve beş sayı; kişi id'si, ad ya da K6 değeri **asla** (§7).
-   - **Yazma yolu olmadığının kanıtı — neyi kanıtladığıyla.** (a) Kaynak taraması (paketin test dışı Go dosyaları + `retention.sql`) dört
+   - **Yazma yolu olmadığının kanıtı — neyi kanıtladığıyla.** (a) Kaynak taraması (paketin test dışı Go dosyaları + `retention.sql`) beş
      kural, her biri dikilmiş bir **KONTROL** metninde kırmızı olur: (a1) `retention.sql`'in her ifadesi `SELECT` ile başlar ve
      `INSERT|UPDATE|DELETE|TRUNCATE|MERGE` içermez; (a2) Go dize sabitlerinde bu beş fiil yoktur; (a3) `store` çağrıları yalnız adlı izin
      listesindendir — `MarkRetentionReadOnly`, `CountRetentionReach` (`retention.sql`'in ad kümesiyle birebir); (a4) `Query(`, `QueryRow(`,
-     `Exec(` çağrısı yoktur (ham SQL dizesi yolu kapalı). Bu tarama *"paketin kaynağında yazma ifadesi yok"* der; çalışma anını kanıtlamaz.
+     `Exec(` çağrısı yoktur (ham SQL dizesi yolu kapalı); (a5) paketin import'ları adlı bir izin listesindendir — standart kütüphanenin
+     `context`, `errors`, `fmt`, `log/slog`, `time`'ı, `github.com/google/uuid`, `github.com/jackc/pgx/v5`, `internal/db`, `internal/store`
+     (başka bir alan paketi ya da HTTP yok; **KONTROL:** dikilmiş bir `internal/domain/tenant` ve `net/http` import'u kırmızı). Bu tarama *"paketin kaynağında yazma ifadesi yok"* der; çalışma anını kanıtlamaz.
      (b) DB: `readOnlyTenant`'a verilen bir `fn`'deki `INSERT` 25006 ile reddedilir (paket içi test, aynı yardımcı); **KONTROL:** aynı
      `INSERT` düz `db.WithTenant`'ta geçer (geri alınır). Tarama ayrıca `Count`'un okumayı yalnız `readOnlyTenant`'tan yaptığını ve
      paketteki tek `WithTenant` çağrısının onun içinde olduğunu sınar. İkisi birlikte *"Count'un işlemi salt okumadır ve paket yazma
@@ -4091,7 +4093,9 @@ satırları; (5) o kayıtların `leave_steps` satırları.
      Yeni tablo ya da fonksiyon yok → `privCatalogAllowed` değişmez.
 2. **Kuru sayım bloğu** (`deploy/README.md`, yeni bölüm, T22 deseni). Koşu: `tappa_owner` ile `psql -v ON_ERROR_STOP=1 -v after_days=<gün>`.
    Sıra: `BEGIN READ ONLY;` → `lock_timeout` 2 sn, `statement_timeout` 60 sn → `SELECT set_config('q13.after_days', :'after_days', true);`
-   → tek `DO` bekçisi: rol superuser ya da BYPASSRLS değilse 42501; ayar tam sayı değilse 22P02; **negatifse ret** (22023) — sayı basmaz →
+   → tek `DO` bekçisi: rol superuser ya da BYPASSRLS değilse 42501; ayar tam sayı değilse **ya da `int` aralığının dışındaysa** bekçi
+   dönüşümü kendisi yakalar (`invalid_text_representation`, `numeric_value_out_of_range`) ve tek bir 22P02 ile durur; **negatifse ret**
+   (22023) — sayı basmaz →
    tek `SELECT` (gün `current_setting('q13.after_days')::int`'ten) → `ROLLBACK;`. Değişken verilmezse `:'after_days'` çözülmez ve blok
    42601 ile durur.
    - Çıktı işletme başına: **sıra numarası** + Tanım'ın beş sayısı; ad ve id yok. Sıra anahtarı: `row_number() OVER (ORDER BY` ayrılmış
@@ -4110,7 +4114,7 @@ satırları; (5) o kayıtların `leave_steps` satırları.
    öneri olduğunu ve bugün hiçbir kodun uygulamadığını söyler; bölüm 10'un `[DOĞRULA]`'sı envantere işaret eder; kaynak tablosuna bir
    satır. Operatör runbook'u taslağı `docs/legal/erasure-runbook-draft.md`. Kaynak belge metni yok (shingle taraması diff üstünde).
 
-*Testler.* [H63-a] kaynak taramasının dört kuralı + her birinin kontrolü · [H63-b] salt okuma 25006 + kontrolü · [H63-c] Tanım
+*Testler.* [H63-a] kaynak taramasının beş kuralı + her birinin kontrolü · [H63-b] salt okuma 25006 + kontrolü · [H63-c] Tanım
 fikstürleri (kesim, tarihsiz arşiv, dilim, durumlar, RLS) · [H63-d] README bloğu = `Counter`, ayırt edici sayılarla · [H63-e] blok: rol
 bekçisi, değişkensiz durma, negatif gün, sütun adları · [H63-f] izin listeleri yeni yerleri tanır, ayrılmış silme yerleri boş kalır.
 
