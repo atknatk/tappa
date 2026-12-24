@@ -112,8 +112,8 @@ var leaveFailureSentences = map[leave.Failure]string{
 }
 
 // leaveAnswer is a write's outcome as (status, class, sentence). class is the closed word the log carries.
-func leaveAnswer(err error) (int, string, string) {
-	if status, class, sentence, ok := weekLockAnswer(err); ok {
+func leaveAnswer(err error, unit string) (int, string, string) {
+	if status, class, sentence, ok := weekLockAnswer(err, unit); ok {
 		return status, class, sentence
 	}
 	var outside *leave.EmploymentError
@@ -194,7 +194,7 @@ func (a *AdminAuth) leaveRefuse(w http.ResponseWriter, r *http.Request, status i
 
 // leaveFailed answers a refusal and logs its status and class -- never the sentence.
 func (a *AdminAuth) leaveFailed(w http.ResponseWriter, r *http.Request, act string, err error) {
-	status, class, sentence := leaveAnswer(err)
+	status, class, sentence := leaveAnswer(err, a.lockedUnitName(r.Context(), httpx.AdminOf(r), err))
 	if status >= http.StatusInternalServerError {
 		a.log.Error("panel: could not write leave", "act", act, "class", class, "status", status, "err", err)
 	} else {
@@ -300,7 +300,7 @@ func (a *AdminAuth) leaveDecide(w http.ResponseWriter, r *http.Request) {
 		a.leaveFailed(w, r, "decide", err)
 		return
 	}
-	status, class, sentence := leaveAnswer(err)
+	status, class, sentence := leaveAnswer(err, a.lockedUnitName(r.Context(), httpx.AdminOf(r), err))
 	if errors.Is(err, leave.ErrInvalid) {
 		sentence = pendingInvalid(r.PostForm)
 	}

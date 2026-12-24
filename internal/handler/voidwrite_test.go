@@ -117,7 +117,11 @@ func TestVoidWrite_OneIdIsASingleVoidAndManyAreABatch(t *testing.T) {
 	}
 }
 
-// TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain: a malformed press is 400 and never reaches the domain.
+// voidEchoMark leads the reasons the boundary refuses for their bytes; no refusal may carry it back.
+const voidEchoMark = "M17-29-ECHO"
+
+// TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain: a malformed press is 400 and never reaches the domain, and its
+// answer never echoes the typed reason.
 func TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 	many := func(n int) []uuid.UUID {
 		out := make([]uuid.UUID, n)
@@ -137,8 +141,9 @@ func TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 		{"101 ids", voidForm("x", many(101)...)},
 		{"no reason", url.Values{"id": {voidTestRecord.String()}}},
 		{"a blank reason", voidForm("   ", voidTestRecord)},
-		{"501 characters", voidForm(strings.Repeat("é", 501), voidTestRecord)},
-		{"a NUL", voidForm("a\x00b", voidTestRecord)},
+		{"501 characters", voidForm(voidEchoMark+strings.Repeat("é", 501-len(voidEchoMark)), voidTestRecord)},
+		{"a NUL", voidForm(voidEchoMark+"\x00b", voidTestRecord)},
+		{"invalid UTF-8", voidForm(voidEchoMark+"\xffb", voidTestRecord)},
 		{"two reasons", url.Values{"id": {voidTestRecord.String()}, "reason": {"a", "b"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -146,6 +151,10 @@ func TestVoidWrite_TheBoundaryIsAnsweredBeforeTheDomain(t *testing.T) {
 			res := voidPanel(t, f, nil).do(http.MethodPost, voidsHref, c.form)
 			if res.Code != http.StatusBadRequest || f.n() != 0 || !strings.Contains(res.Body.String(), html.EscapeString(voidSentenceUnreadable)) {
 				t.Errorf("answered %d with %d call(s): %s", res.Code, f.n(), res.Body.String())
+			}
+			// M17-29 Kabul 3: the refusal never echoes what was typed.
+			if strings.Contains(res.Body.String(), voidEchoMark) {
+				t.Errorf("the refusal echoes the typed reason: %s", res.Body.String())
 			}
 		})
 	}
@@ -272,6 +281,37 @@ func TestVoidWrite_TheDocketsVoidLineIsEscaped(t *testing.T) {
 	bare := htmlOf(t, voidPanel(t, nil, records).do(http.MethodGet, ledgerDayHref, nil))
 	if strings.Contains(bare, `data-docket-void`) {
 		t.Error("without the service a void line is drawn")
+	}
+}
+
+// TestVoidWrite_AVoidOffThePageIsNotDrawn (M17-29 Kabul, "punch'ı göremeyen okuyucuya fiş zaten çizilmez"): the void
+// reader answers a line for a record the view's page does not hold; the page draws no void line, no reason and no
+// voider of it -- a line has only a docket of the page to stand on (the page is the view's:
+// void's TestVoidDB_AnOutOfViewReaderGetsNoDocketOfAVoid). The reader is asked the page's ids alone.
+func TestVoidWrite_AVoidOffThePageIsNotDrawn(t *testing.T) {
+	records := newFakeLedger()
+	shown := uuid.New()
+	records.page.Records = []ledger.Record{{ID: shown, OccurredAt: time.Date(2026, 8, 5, 9, 0, 0, 0, time.UTC), Direction: "in",
+		Verdict: "ok", Channel: "nfc", LocationName: "KF St Julians", EmployeeName: "Maria Borg"}}
+	const marker = "OFF-PAGE-VOID-MARKER-5e1c"
+	f := &fakeVoid{lines: map[uuid.UUID]void.Line{voidTestRecord: {
+		TransactionID: voidTestRecord, By: "Offpage Voider", At: time.Date(2026, 8, 5, 10, 30, 0, 0, time.UTC), Reason: marker,
+	}}}
+	res := voidPanel(t, f, records).do(http.MethodGet, ledgerDayHref, nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("the day answered %d", res.Code)
+	}
+	body := htmlOf(t, res)
+	if !strings.Contains(body, "Maria Borg") {
+		t.Fatalf("PREMISE: the page's own record is not drawn: %s", body)
+	}
+	for _, never := range []string{`data-docket-void`, marker, "Offpage Voider"} {
+		if strings.Contains(body, never) {
+			t.Errorf("a void of a record off the page is drawn (%q)", never)
+		}
+	}
+	if len(f.asked) != 1 || len(f.asked[0]) != 1 || f.asked[0][0] != shown {
+		t.Errorf("the reader was asked %v, want the page's one id", f.asked)
 	}
 }
 

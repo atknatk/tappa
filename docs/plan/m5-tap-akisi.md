@@ -2273,7 +2273,7 @@ sözleşme aşağıdaki kart düzeltmesinde.
 > *(Bu satır ilk yazılışında çıplak `go test ./...` diye alıntılanmıştı — tam da
 > `agent-brief.md`'nin "her DB testini sessizce SKIP eder" diye işaretlediği komut.
 > Denetimde yakalandı, `make test` ile yeniden ölçüldü, sayı değişmedi; ve
-> `TestCheckinDB_PracticeThenDirection…` ile `TourDB_Skipping…`'in gerçekten
+> `TestCheckinDB_PracticeThenDirectionTogglesAgainstTheLastOpenCheckIn` ile `TourDB_Skipping…`'in gerçekten
 > PASS olduğu — SKIP değil — ayrıca doğrulandı.)* (Öbür yön
 > zaten kırmızıydı: `decide.go` guard'ı silinince
 > `TestDecide_DirectionPracticeOpenInDoesNotCloseChain` **RED**.) Yani "iki koruma"

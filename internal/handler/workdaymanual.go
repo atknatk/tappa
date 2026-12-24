@@ -311,13 +311,13 @@ func (a *AdminAuth) workDayManualView(ctx context.Context, id httpx.AdminIdentit
 			v.SaveHeld = workDaySaveWords(held)
 		} else {
 			// No box then: the approver's Save still says the verdict it writes.
-			status, class, _ := manualDialogRefusal(herr)
+			status, class, _ := manualDialogRefusal(herr, "")
 			a.workDayLogRefusal("panel manual dialog: the held preview failed", status, class, herr)
 		}
 	case err == nil:
 		v.SaveNow, v.Info = workDaySaveWords(verdict), workDayManualInfo
 	default:
-		status, class, sentence := manualDialogRefusal(err)
+		status, class, sentence := manualDialogRefusal(err, "")
 		a.workDayLogRefusal("panel manual dialog refused", status, class, err)
 		v.Problem, v.Closed = sentence, true
 		if errors.Is(err, manual.ErrWriterUnresolved) {
@@ -347,7 +347,7 @@ func (a *AdminAuth) workDayLogRefusal(msg string, status int, class string, err 
 
 // manualDialogRefusal maps a manual write's refusal to its (status, class, sentence). The venue's and the person's
 // refusals are not here: they are the modal's 404 (the caller's).
-func manualDialogRefusal(err error) (int, string, string) {
+func manualDialogRefusal(err error, unit string) (int, string, string) {
 	switch {
 	case errors.Is(err, manual.ErrNotInWorkDay):
 		return http.StatusUnprocessableEntity, "not_in_work_day", workDayManualNotInDay
@@ -374,7 +374,7 @@ func manualDialogRefusal(err error) (int, string, string) {
 		errors.Is(err, manual.ErrNoHoldAtPartnerVenue):
 		return http.StatusConflict, "changed", workDayManualChanged
 	}
-	if status, class, sentence, ok := weekLockAnswer(err); ok {
+	if status, class, sentence, ok := weekLockAnswer(err, unit); ok {
 		return status, class, sentence
 	}
 	return http.StatusInternalServerError, "failed", workDayManualFailed
@@ -517,7 +517,7 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 		a.renderProblem(w, r, http.StatusNotFound, workDayUnknown(ask))
 		return
 	default:
-		status, class, sentence := manualDialogRefusal(err)
+		status, class, sentence := manualDialogRefusal(err, "")
 		if class == "week_locked" {
 			sentence = a.workDayLockedSentence(ask)
 		}
@@ -622,7 +622,7 @@ func (a *AdminAuth) workDayDecidable(ctx context.Context, id httpx.AdminIdentity
 }
 
 // workDayDecideAnswer maps a decision's refusal to its (status, class, sentence).
-func workDayDecideAnswer(err error) (int, string, string) {
+func workDayDecideAnswer(err error, unit string) (int, string, string) {
 	var decided *review.DecidedError
 	switch {
 	case errors.As(err, &decided) && decided.ByYou:
@@ -640,7 +640,7 @@ func workDayDecideAnswer(err error) (int, string, string) {
 	case errors.Is(err, review.ErrNotReviewable), errors.Is(err, review.ErrNotAReviewer):
 		return http.StatusConflict, "gone", workDayDecideGone
 	}
-	if status, class, sentence, ok := weekLockAnswer(err); ok {
+	if status, class, sentence, ok := weekLockAnswer(err, unit); ok {
 		return status, class, sentence
 	}
 	return http.StatusInternalServerError, "failed", workDayDecideFailed
@@ -700,7 +700,7 @@ func (a *AdminAuth) workDayDecide(w http.ResponseWriter, r *http.Request) {
 		Outcome: outcome, Note: note, MayDecideManual: mayDecideManual(id.Admin),
 	})
 	if err != nil {
-		status, class, sentence := workDayDecideAnswer(err)
+		status, class, sentence := workDayDecideAnswer(err, "")
 		if class == "week_locked" {
 			sentence = a.workDayLockedSentence(ask)
 		}

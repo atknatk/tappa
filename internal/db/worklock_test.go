@@ -255,6 +255,13 @@ func TestWeekLock00161_TheBeltRefusesALockedWeek(t *testing.T) {
 	wlLocked(t, manual(""), w, "locked", "an undeclared manual record in the locked week")
 	wlLocked(t, manual("#"+unit), w, "locked", "a declared manual record in the locked week")
 	wlLocked(t, manual("#"+w.kmVenue.String()+":-:2001-01-01"), w, "undeclared", "a declaration that misses the record's unit-week")
+	// "Kemer bağımsız kanıt ... ev birimi değilse reddedilir" (m17-ik.md:7761): the record's week declared for another
+	// venue of the business -- not the person's home unit -- is no declaration of it.
+	var second uuid.UUID
+	if err := tx.QueryRow(ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'M17-31 second venue') RETURNING id`, w.km).Scan(&second); err != nil {
+		t.Fatalf("PREMISE: KM's second venue: %v", err)
+	}
+	wlLocked(t, manual("#"+second.String()+":-:"+w.monday), w, "undeclared", "a declaration of KM's other venue for the record's week")
 	wlLocked(t, manual("#"), w, "undeclared", "an empty declaration")
 	wlLocked(t, opTry(t, ctx, tx, mlReviewSQL, w.km, flagged, w.head, "approved"), w, "locked", "the owner's review in the locked week")
 	wlLocked(t, opTry(t, ctx, tx, voidSQL, w.km, plain, "typed twice", w.owner), w, "locked", "the owner's void in the locked week")
@@ -270,6 +277,46 @@ func TestWeekLock00161_TheBeltRefusesALockedWeek(t *testing.T) {
 	// refusals above stopped at the belt, before it).
 	aiExec(t, ctx, tx, `SELECT set_config('app.tenant_id', $1, true)`, w.km.String())
 	mlPasses(t, opTry(t, ctx, tx, mlReviewSQL, w.km, flagged, w.head, "approved"), "the owner's review after the unlock")
+}
+
+// TestWeekLock00161_AUnitlessPersonPassesBothArms (FD-7, m17-ik.md:7570: "Birimsiz kişi ... iki kolda da geçer"): in a
+// locked week of the venue unit, a person with no unit row has no unit-week to hold, so their manual record is written
+// undeclared and declared alike. CONTROL: the home person of the locked unit is refused on both arms.
+func TestWeekLock00161_AUnitlessPersonPassesBothArms(t *testing.T) {
+	ctx, tx := opTx(t)
+	w := wlNewWorld(t, ctx, tx)
+	unitless := mlEmployee(t, ctx, tx, w.km, w.kmVenue)
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM employee_unit_assignments WHERE tenant_id = $1 AND employee_id = $2`, w.km, unitless); n != 0 {
+		t.Fatalf("PREMISE: the unit-less person has %d unit rows", n)
+	}
+	w.event(t, ctx, tx, "lock")
+	unit := "#" + w.kmVenue.String() + ":-:" + w.monday
+	for _, c := range []struct {
+		name     string
+		employee uuid.UUID
+		decl     string
+		refused  string
+	}{
+		{"unit-less, undeclared", unitless, "", ""},
+		{"unit-less, declared", unitless, unit, ""},
+		{"CONTROL: the home person, undeclared", w.eOther, "", "locked"},
+		{"CONTROL: the home person, declared", w.eOther, unit, "locked"},
+	} {
+		err := mlApp(t, ctx, tx, w.km, mlActor(w.head), func(app pgx.Tx) error {
+			if c.decl != "" {
+				if _, err := app.Exec(ctx, `SELECT set_config('tappa.hr_unit_weeks', $1, true)`, c.decl); err != nil {
+					return err
+				}
+			}
+			_, err := w.manual(ctx, app, mlManual{employee: c.employee, by: w.head, verdict: "ok", at: w.at})
+			return err
+		})
+		if c.refused == "" {
+			mlPasses(t, err, c.name)
+		} else {
+			wlLocked(t, err, w, c.refused, c.name)
+		}
+	}
 }
 
 // TestWeekLock00161_TheSnapshotIsSealedToItsLock: a snapshot row joins a lock written in its own transaction; a lock

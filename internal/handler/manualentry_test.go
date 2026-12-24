@@ -504,7 +504,7 @@ func TestManualEntryRoutes_TakeTheWRITINGChainAndTheFormTakesTheREADOne(t *testi
 //	  admits no third role                so a gate would refuse nobody today
 //
 // If the baseline ever narrows, this goes red and the decision is retaken. It is
-// M6-07 phase B's TestReportExportAuthority shape, applied to the action whose
+// M6-07 phase B's TestReportExportAuthority_IsGrantedToBothPanelRolesByTheBaseline shape, applied to the action whose
 // exemption sentence made the same claim in stronger words.
 func TestManualEntryAction_HitsNoGuardrailAndIsGrantedToBothPanelRoles(t *testing.T) {
 	rails := policy.Guardrails(policy.DefaultParams())

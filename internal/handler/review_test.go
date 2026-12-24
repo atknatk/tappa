@@ -101,7 +101,7 @@ func TestReviewSection_AnUnqueriedViewClaimsNothing(t *testing.T) {
 	}
 }
 
-// TestReviewBadge_AFailedCountNeverReadsAsZERO is the same class in the ONE place
+// TestReviewBadge_AFailedCountNeverReadsAsZero is the same class in the ONE place
 // it is easiest to get wrong, because the natural implementation is silent.
 //
 // 🔴 THE BADGE IS ON EVERY PANEL PAGE, so a count that fails and renders nothing
@@ -134,7 +134,7 @@ func TestReviewBadge_AFailedCountNeverReadsAsZero(t *testing.T) {
 	}
 }
 
-// TestReviewBadge_PrintsNothingWhenTheQueueIsMEASUREDEmpty is the other half, and
+// TestReviewBadge_PrintsNothingWhenTheQueueIsMeasuredEmpty is the other half, and
 // it is what stops the fix above from being "always show a badge": zero waiting is
 // a measured fact and the honest rendering of it is no badge.
 func TestReviewBadge_PrintsNothingWhenTheQueueIsMeasuredEmpty(t *testing.T) {
@@ -167,7 +167,7 @@ func TestReviewBadge_CappedCountsSayTheyAreAFloor(t *testing.T) {
 
 // --- the decision endpoint --------------------------------------------------
 
-// TestReviewDecision_RefusesAnUnknownOutcomeWithoutTOUCHINGTheDatabase.
+// TestReviewDecision_RefusesAnUnknownOutcome.
 //
 // 🔴 DEFAULTING WOULD BE THE PLAUSIBLE BUG AND IT IS THE DANGEROUS DIRECTION: a
 // mistyped, truncated or absent outcome becoming "approved" silently adds paid
@@ -266,7 +266,7 @@ func TestReviewDecision_TheLoserOfARaceIsTold(t *testing.T) {
 	}
 }
 
-// TestReviewDecision_ADoubleClickSaysYOU is the screen half of the same rule the
+// TestReviewDecision_ADoubleClickSaysYou is the screen half of the same rule the
 // database half measures in review_db_test.go.
 //
 // 🔴 THE BROKEN SENTENCE WAS "Somebody else decided that record first", SHOWN TO
@@ -301,7 +301,7 @@ func TestReviewDecision_ADoubleClickSaysYou(t *testing.T) {
 	}
 }
 
-// TestReviewDecision_TheYoursScreenNeverGUESSESTheOutcome. `was` is reflected, so
+// TestReviewDecision_TheYoursScreenNeverGuessesTheOutcome. `was` is reflected, so
 // it is held to the closed set — and an absent or unknown value must degrade to the
 // sentence with no outcome in it rather than to a default.
 func TestReviewDecision_TheYoursScreenNeverGuessesTheOutcome(t *testing.T) {
@@ -340,7 +340,7 @@ func TestReviewDecision_ARealFailureIsNotDressedAsARefusal(t *testing.T) {
 	}
 }
 
-// TestReviewDecision_ConfirmsWhatWasRecordedAndSaysTheRecordIsUNCHANGED.
+// TestReviewDecision_ConfirmsAndSaysTheRecordIsUnchanged.
 //
 // The second half is §4.3's user-facing edge: a manager who has just pressed
 // Approve must not be left thinking the tap record was altered.
@@ -544,7 +544,7 @@ func TestReviewDecision_RefusesAnOversizedBody(t *testing.T) {
 	}
 }
 
-// TestReviewDecision_AMalformedREQUESTSaysNothingAboutTheRECORD is F3's net, and
+// TestReviewDecision_AMalformedRequestSaysNothingAboutTheRecord is F3's net, and
 // it is B4's rule applied one layer out: a refusal may not name a fact the server
 // never looked up.
 //

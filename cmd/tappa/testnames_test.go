@@ -295,7 +295,7 @@ func TestEveryNamedTestExists(t *testing.T) {
 	t.Logf("dangling citations: %d live, %d budgeted", len(dangling), danglingBudget)
 }
 
-const danglingBudget = 58
+const danglingBudget = 20
 
 // fixtureTestDeclRe is a test declared inside a string: Go source a test hands to a checker. It asks for
 // the whole signature because a test that LOOKS FOR a declaration carries the same words: `goFuncBody(src,

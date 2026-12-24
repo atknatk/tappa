@@ -252,3 +252,57 @@ func TestPersonFold_TheViewColumnFollowsThePairRule(t *testing.T) {
 		}
 	}
 }
+
+// TestPersonFold_AfterMidnightBeforeTheCutoffIsTheDayBefore (M17-36 Kabul 9: "iş günü (takvim günü değil) satırı"): the
+// person's cutoff is 05:00 and the business's zone UTC+3. A pair that runs past midnight, a pair wholly between
+// midnight and the cutoff and one that ends a minute before it are each Tuesday's row, which starts Tuesday 05:00; a
+// pair from the cutoff itself is Wednesday's, and so is one at 06:00 local -- 03:00 UTC, which a fold in UTC would put
+// on Tuesday. Every punch is placed (nothing unbucketed).
+func TestPersonFold_AfterMidnightBeforeTheCutoffIsTheDayBefore(t *testing.T) {
+	zone := time.FixedZone("UTC+3", 3*3600)
+	id, a := uuid.New(), uuid.New()
+	tue, wed := exportDay(10), exportDay(11)
+	wall := func(d workweek.Date, hh, mm int) time.Time {
+		return time.Date(d.Year, d.Month, d.Day, hh, mm, 0, 0, zone)
+	}
+	word := func(s string) *string { return &s }
+	tests := []struct {
+		name    string
+		in, out time.Time
+		day     workweek.Date
+		minutes int64
+	}{
+		{"an evening that runs past midnight", wall(tue, 22, 0), wall(wed, 2, 0), tue, 240},
+		{"a pair between midnight and the cutoff", wall(wed, 1, 0), wall(wed, 4, 30), tue, 210},
+		{"a pair that ends a minute before the cutoff", wall(wed, 4, 0), wall(wed, 4, 59), tue, 59},
+		{"a pair from the cutoff itself", wall(wed, 5, 0), wall(wed, 6, 0), wed, 60},
+		{"06:00 local is 03:00 UTC", wall(wed, 6, 0), wall(wed, 7, 0), wed, 60},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			read := personRead{zone: zone,
+				rows: []store.ListCountablePunchesRow{
+					{ID: uuid.New(), EmployeeID: &id, OccurredAt: tc.in, Type: word("in"), Verdict: "ok", LocationID: &a},
+					{ID: uuid.New(), EmployeeID: &id, OccurredAt: tc.out, Type: word("out"), Verdict: "ok", LocationID: &a},
+				},
+				cut:    map[uuid.UUID]workweek.CutoffOf{id: func(workweek.Date) (time.Duration, bool) { return 5 * time.Hour, true }},
+				venues: map[uuid.UUID]string{a: "Alpha"}}
+			got, err := personFold(workhours.PersonQuery{EmployeeID: id, Range: workweek.Range{From: exportDay(9), Through: exportDay(15)},
+				View: permission.ViewAll()}, read)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Days) != 1 || got.Unbucketed != 0 {
+				t.Fatalf("days %+v, unbucketed %d; want one row and every punch placed", got.Days, got.Unbucketed)
+			}
+			d := got.Days[0]
+			if d.Date != tc.day || d.Minutes != tc.minutes || !d.Start.Equal(wall(tc.day, 5, 0)) || got.Total != tc.minutes {
+				t.Errorf("the row %s, %d min, starts %v (total %d); want %s, %d min, starting %v",
+					d.Date, d.Minutes, d.Start.In(zone), got.Total, tc.day, tc.minutes, wall(tc.day, 5, 0))
+			}
+			if len(d.Pairs) != 1 || !d.Pairs[0].In.Equal(tc.in) || !d.Pairs[0].Out.Equal(tc.out) || d.Pairs[0].Open {
+				t.Errorf("the row's pairs %+v, want the one pair %v - %v", d.Pairs, tc.in, tc.out)
+			}
+		})
+	}
+}

@@ -7639,7 +7639,9 @@ durduran her yazma kilitle **phantom'suz** sıralanır ve tap bu sıralamanın h
     iki katman aynı cevabı verir. İstisna tablosu kesin kümeyle denetlenir (seçim 7). **Ret cümlesi kilitli birim-haftayı adlandırır:**
     *"Week of 2 Nov at {unit} is locked."* Go yolu ilk kilitli birim-haftayı (`week_start`, sonra `Unit.Key()` bayt sırası) adlandırır;
     DB kemeri aynı birim-haftanın `week_start`'ını ve birim kimliğini hatanın `DETAIL`'ine koyar (kişisel veri değil; ad yok), Go adı
-    okur ve aynı cümleyi kurar (M17-28 seçim 8).
+    okur ve aynı cümleyi kurar (M17-28 seçim 8). *(2026-12-23: kod bu cümleye getirildi — handler adı oturumun kendi birim listesinden
+    okur (`lockedUnitName`); görünüm dışındaki ya da adlandırılamayan birimde cümle yalnız haftayı söyler. Gün modalının kendi kilit
+    cümlesi (M17-30 seçim 6) ve dışa aktarımın notları değişmedi.)*
 12. **Geriye tarihli atama (M17-08 devir notu (a)).** `employee_unit_assignments`'a panel satırı `effective_from` bu haftanın
     Pazartesi'sinden (işletme diliminde) önceyse DB reddeder; tek istisna kişinin **ilk** satırıdır (`Staff.Add`, işe giriş haftası —
     M17-06'nın geriye tarihli işe girişi). İlk satır geçmiş haftaların hiçbir başka kişisinin çözümünü değiştirmez; kendi kişisinin
@@ -7843,7 +7845,7 @@ Satır kaynağı `ListWorkedShiftEvents`'tir (`db/queries/transactions.sql:995`)
 - Pass'in *"on the floor now"*ı: `floorAt` (`internal/domain/ledger/floor.go:122`) → `CountOnTheFloorByVenue` (`transactions.sql:1396`);
 - **Pass'in saatlik şeridi (tape): `tapeAt` (`internal/domain/ledger/tape.go:108`), zinciri `checkoutChain` ile yürür (`tape.go:194`).
   ADR 0052 K1'in listesinde yoktur** — bu kart onu dördüncü varlık okuyucusu olarak adlandırır (ADR 0052'ye tarihli not);
-- uygulamanın içeride durumu ve *"hâlâ içeridesin"*: `internal/domain/tenant/presence.go:68` → `GetLastOpenTransaction` (`transactions.sql:16`);
+- uygulamanın içeride durumu ve *"Hâlâ işte misin?"* hatırlatması: `internal/domain/tenant/presence.go:68` → `GetLastOpenTransaction` (`transactions.sql:16`);
 - tap ekranının tahmini: `tap.PredictDirection`; dokunuş anının yön çözümü `ClassifyCheckout`'u kullanmaya devam eder
   (`internal/domain/tap/decide.go:795`, `:964`).
 - Talep kartının çapası (`internal/domain/claim/chain.go:116-128`) bu kartın değil, M17-33'ündür.
@@ -8043,7 +8045,7 @@ kart, parity'nin *"tamam"* dediği bir gün için soru sorabilir ya da tersi olu
      seçilirse yalnız çapa fonksiyonunun koşulu değişir (seçim 1'in tek fonksiyonu).
 3. **K4, gösterim sayısı, metin ve tek düğme değişmez** (CLAUDE.md §9; ADR 0032 §C.1). Değişen yalnız kartın **koşuludur**.
 4. **Pencere.** Talebin adlandırabileceği an (ADR 0032 §C.3) parity'de iş gününün iki ucuyla (M17-28'in çözücüsü, sunucuda) ve açık
-   punch'ın komşularıyla sınırlanır; gün dışına düşen saat 400'dür. Zincirin `StillClosable` kuralı (`chain.go:173`) parity'de *"bir
+   punch'ın komşularıyla sınırlanır; gün dışına düşen saat 422'dir (talebin var olan sözleşmesi, `claim.ErrOutsideWindow`; düzeltme 2026-12-23 — kart önce 400 diyordu). Zincirin `StillClosable` kuralı (`chain.go:173`) parity'de *"bir
    dokunuş şimdi bu günü kapatır mı"* sorusuyla yeniden yazılır: açık gün hâlâ bugünün iş günüyse kart çıkmaz (çalışan dokunabilir).
 5. **Onayın yazdığı satır değişmez.** Onay `manual.Recorder.Within` ile tek manuel satır yazar (CLAUDE.md §5); parity'de bu satır günü
    çift sayılıya tamamlar. Şube talebi onaylayamaz (Q66 (a)), ret her kipte; M17-31'in kilidi talep kararını kilitli haftada reddeder
@@ -8069,7 +8071,7 @@ kullanıcının onayıdır).
   çift saydığı gün (kart yok) ve tersi (kart var).
 - `Offer`, `Open`, `Submit` ve `evaluate` aynı fikstürde aynı cevabı veriyor (dört giriş, tek beklenen değer); biri ikinci kopyaya
   dönerse kırmızı (mutasyon).
-- Pencere: iş gününün iki ucu dışındaki saat 400; açık gün bugünün iş günüyse kart yok.
+- Pencere: iş gününün iki ucu dışındaki saat 422 (düzeltme 2026-12-23); açık gün bugünün iş günüyse kart yok.
 - Karar anında yol değişmişse talep yazmadan reddediliyor (satır sayısı 0).
 - Sonuç ekranının metni, düğmesi ve K4'ü değişmedi (şablon diff'i boş).
 
@@ -8199,7 +8201,8 @@ tablo yok; migration yok.
    (`TestScopeGolden_OwnerAndHeadOfficeAnswerAsBeforeTheCard`, `TestHoldinglessViews_AreByteIdenticalToTheGolden` yeşil kalır).
 2. Rota envanterde `scopeScoped`; kapsam dışı birim ve var olmayan birim aynı 404 gövdesi; matris `ActWorkHours`'u reddeden aktöre 404.
 3. `Selected == false` iken grid boş, seçici açık (M17-10 devir notu; bir test).
-4. Satır kümesi M17-31'in fonksiyonundan: Pazartesi'deki ev kadrosu ∪ birime düşen ham satırı olanlar; istihdam dışı kişi yok; punch'sız
+4. Satır kümesi M17-31'in fonksiyonundan: Pazartesi'deki ev kadrosu ∩ istihdam penceresi ∪ birime düşen ham satırı olanlar (pencere yalnız
+   ev kadrosunu süzer; M17-31'in kuralı, düzeltme 2026-12-23 — kart önce *"istihdam dışı kişi yok"* diyordu); punch'sız
    ziyaretçi yok; departman biriminde ziyaretçi yok; taşıma haftasında kişi Pazartesi'deki biriminde. **Kapı kuralı (seçim 4, yeni
    test):** aynı fikstürde şubenin U grid'i merkezin U grid'iyle Q99 (b)'nin alanları dışında aynıdır (satırlar, rakamlar, ziyaretçiler;
    fark yalnız elsewhere kutusunun gün modalına açtığı listededir); profili kapsam dışı ziyaretçinin satırı şubede de çizilir; ziyaretçinin
@@ -8694,8 +8697,8 @@ satırları hedefli koşuyla okundu; büyük testler yine CI'da bir kez koşar.
    ve **rehber notu** (iki dil, `/v1/timesheets` tüketicilerine en az bir bordro dönemi önceden; M17-32'nin anlam bölümüne tarih) —
    ikisinin de metni **kullanıcının onayıdır**. Duyuru geçmiş haftaların rakamlarının değiştiğini, iptalin artık saati artırabildiğini
    (Ç3'ün bedeli) ve bekleyen taleplerin yeniden değerlendirildiğini (M17-33 seçim 6) söyler. M17-52 birleşmediyse duyuru bir cümle
-   daha taşır: iptal edilmiş bir giriş dokunuş anında hâlâ açık sayılır — tap ekranı *"Clock out"* tahmin eder ve uygulamanın *"hâlâ
-   içeridesin"* hatırlatması (ADR 0050 (ii)) o girişe göre kurulur; düzeltme M17-52'dedir.
+   daha taşır: iptal edilmiş bir giriş dokunuş anında hâlâ açık sayılır — tap ekranı *"Clock out"* tahmin eder ve uygulamanın *"Hâlâ işte
+   misin?"* hatırlatması (ADR 0050 (ii)) o girişe göre kurulur; düzeltme M17-52'dedir.
 3. **İşletme başına açılış bir kullanıcı kararıdır** ve Q73 (b)'de bir config değişikliğidir, yani bir deploy (`main`'e birleştirme
    kullanıcının deploy kararıdır, CLAUDE.md §10). Öneri: önce pilot işletmeler, gölge sayıları okunduktan sonra.
    - **Manifest bağlantısı bu kartın üretim adımıdır** (M17-32 üçüncü göz B6): `TAPPA_PARITY_TENANTS` bugün hiçbir manifestte yoktur;
@@ -8828,6 +8831,10 @@ yazıldığı anda kartın dalında ölçüldü (dal ve SHA yanında). Kart birl
 
 **Duyuru ve rehber notu taslakları — kullanıcı onayı için (M17-37 yayın madde 2; 2026-12-22).** Metinler ürüne ve rehbere
 **yazılmadı**; onaylanan metin ayrı bir commit'le girer. `{…}` yer tutucuları açılış kararıyla doldurulur. Her cümlenin olgusu yanında.
+- **2026-12-23:** Faz D'nin tam yayın notu ve rehberin `/v1` notları [m17-37-yayin-notu.md](m17-37-yayin-notu.md)'dedir.
+  - Yayın notu EN + TR'dir: Work Hours, gün modalı, manuel kayıt, iptal, gün başlangıcı, hafta kilidi, XLSX.
+  - Rehber notları üçtür: R1 = D2; R2: iptal `/v1/punches` ve webhook'ta görünmez; R3: kilit `/v1`'i dondurmaz.
+  - D1 ve D2 o notun parçasıdır. Hepsi kullanıcı onayı bekler.
 
 - **D1 — panel duyurusu** (anahtarı açılan işletmenin sahibine ve merkezine; panel metni İngilizcedir):
   > **Work hours are now counted by punch order**
@@ -8840,7 +8847,7 @@ yazıldığı anda kartın dalında ölçüldü (dal ve SHA yanında). Kart birl
   iptalin saati artırabilmesi (Ç3'ün bedeli, M17-32 seçim 4); talebin karar anında yeniden yargılanması (M17-33 seçim 6).
   **M17-52 birleşmediyse** eklenecek cümle:
   > One thing still follows the old count: at the moment of a tap, a voided clock-in is still read as open, so the tap screen
-  > suggests "Clock out" and the app's "still clocked in" reminder follows that clock-in.
+  > suggests "Clock out" and the app's "Still at work?" reminder follows that clock-in.
 - **D2 — rehber notu** (`docs/api/integration-guide.md` §9.4'ün başına, iki dilde birlikte; eşlik testleri iki dili birlikte okur):
   > The first businesses move on {date}. Each is told at least one pay period before; ask the business which period is its first.
   TR (`integration-guide.tr.md`'nin aynı bölümü):
