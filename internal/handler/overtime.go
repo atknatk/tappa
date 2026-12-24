@@ -454,6 +454,7 @@ func overtimeUnitsOf(row tenant.OvertimeRow) string {
 	}
 	names := make([]string, 0, len(row.Worked))
 	var generic []tenant.OvertimeVenue
+	var seen []uuid.UUID
 	for _, v := range row.Worked {
 		name := v.Name
 		if !v.Partner && row.HasHome && row.HomeName != "" && v.LocationID == row.Home.LocationID {
@@ -464,13 +465,20 @@ func overtimeUnitsOf(row tenant.OvertimeRow) string {
 				continue
 			}
 			generic = append(generic, v)
+		} else {
+			// A venue is written once, first seen first. Names are not unique in a business (no constraint on
+			// locations' names), so two venues of one name are two entries -- each was worked at.
+			if slices.Contains(seen, v.LocationID) {
+				continue
+			}
+			seen = append(seen, v.LocationID)
 		}
 		names = append(names, name)
 	}
 	if len(names) == 1 {
-		// One generic name left: unnamed partner venues are still several venues; venues outside a branch's view are
-		// one (written once here too, should the read ever hand two), so the row is plain.
-		if generic[0].Partner {
+		// One name left: unnamed partner venues are still several venues; venues outside a branch's view are one
+		// (written once here too, should the read ever hand two), and so is one venue handed twice: a plain row.
+		if len(generic) == 1 && generic[0].Partner {
 			return "Worked at more than one unit, all of them at partner venues"
 		}
 		return ""

@@ -578,12 +578,13 @@ func TestOvertime_APersonNarrowsTheWarning(t *testing.T) {
 
 // TestOvertime_TheAmberRowNamesTheUnits (choice 10): a person with worked records at more than one venue is drawn amber
 // with the units named in the rows' order -- the home venue as the home unit (department included), a partner venue as
-// the row gives it -- and a person with one venue, or none, is drawn plain with no line.
+// the row gives it -- and a person with one venue, or none, is drawn plain with no line. One venue handed twice is one
+// venue (Ben: plain, no "St Julians, St Julians").
 func TestOvertime_TheAmberRowNamesTheUnits(t *testing.T) {
 	sliema, partner := uuid.New(), uuid.New()
 	rows := otRows()
-	rows.rows[0].Worked = []tenant.OvertimeVenue{{LocationID: sliema, Name: "Sliema"}, {LocationID: gridVenue, Name: "St Julians"}} // Ada
-	rows.rows[1].Worked = []tenant.OvertimeVenue{{LocationID: gridVenue, Name: "St Julians"}}                                       // Ben
+	rows.rows[0].Worked = []tenant.OvertimeVenue{{LocationID: sliema, Name: "Sliema"}, {LocationID: gridVenue, Name: "St Julians"}}        // Ada
+	rows.rows[1].Worked = []tenant.OvertimeVenue{{LocationID: gridVenue, Name: "St Julians"}, {LocationID: gridVenue, Name: "St Julians"}} // Ben: one venue twice
 	rows.rows[2].Worked = []tenant.OvertimeVenue{{LocationID: partner, Name: "Elsewhere", Partner: true},
 		{LocationID: gridVenue, Name: "St Julians"}} // Cleo, home St Julians · Kitchen
 	rows.rows[4].Worked = []tenant.OvertimeVenue{{LocationID: gridVenue, Name: "St Julians"},
