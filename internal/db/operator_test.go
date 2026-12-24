@@ -161,8 +161,8 @@ func TestOperatorSQL_OnlyBoundParameters(t *testing.T) {
 		_ = sql
 		return true
 	})
-	if calls != 31 {
-		t.Fatalf("%d Exec/QueryRow/Query call(s) in operator.go, want 31 -- one per statement", calls)
+	if calls != 32 {
+		t.Fatalf("%d Exec/QueryRow/Query call(s) in operator.go, want 32 -- one per statement", calls)
 	}
 
 	doc, err := os.ReadFile(filepath.Join("..", "..", "db", "queries", "operator.sql"))
