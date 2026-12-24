@@ -9360,6 +9360,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **Plan maliyeti ölçümleri** (`grid_plan_db_test.go`, `overtime_plan_db_test.go`, handler'ın `overtime_plan_db_test.go`)
   `grid.LiveWeeks` ile ölçer: `ListLockedHomeWeeks`'i ve freezer'ın kilit işlemindeki ay okumasını ölçmezler. Adlandırılmış boşluk;
   kapanış satırı 8 ölçer. Ay okuması birim anahtarı altında koşar, ADR 0053 §3.3'ün *"kısa süre bekletir"*'ini uzatır.
+- **Kilidin yeni gecikmesi — ölçülmedi.** Freezer ayın okumasını (Overtime okuyucusunun tek yolu) kilidin işleminin içinde koşar, bu
+  yüzden kilit artık o okuma kadar uzar; bu süre ölçülmedi.
 - **Bekleyen: T8.** Faz D kilidi (`figures_version` NULL) bugün Overtime sayfasında canlı puanlanır, Work Hours'ta sütun çizmez; T8 ikisine
   *"kilitten önce hesaplanmamış"* hâlini getirir.
 

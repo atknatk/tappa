@@ -293,6 +293,8 @@ değer başlangıçta panic; boş = hiçbiri). Değer repoya yazılmaz: bir k8s 
 - **Okuma:** Overtime okuyucusunun hafta kaynağı üretimde `grid.SnapshotWeeks`'tir: kişinin ev birim-haftasının en yeni olayı bir kilitse ve
   satırı Faz E ise hafta görüntüden puanlanır (`overtime.Input.Locked`); haftanın bitip bitmediği ve istihdam penceresi canlıdır. Work
   Hours'un kilitli kolu Fixed'i, uygunluğu ve Planned'i aynı satırdan okur; kilitten sonra gelen kişi canlıdır.
+- **Kilidin gecikmesi — ölçülmedi** (kodun notu, kabulün parçası değildir): freezer ayın okumasını kilidin işleminin içinde koşar, kilit
+  o okuma kadar uzar ve bu süre ölçülmedi.
 - **Geri dönüş adımı** (§2.6, §3.3): Faz E görüntüsü olan bir veritabanında 00163'ün Down'u, sürüm `2` satırı olan bir veritabanında
   00164'ün Down'u 55000 ile **kalıcı olarak** reddeder; ikisi de superuser ya da BYPASSRLS olmayan rolü 42501 ile reddeder. Görüntü
   append-only'dir; kilit açmak ve anahtarı geri açmak satırı kaldırmaz. Geri dönüş ileri bir migration ya da sütunları yerinde bırakan bir
