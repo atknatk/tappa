@@ -10466,7 +10466,8 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
 - `TestScopes_EveryAuthenticatedRouteIsInTheTable`, `TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll`,
   `TestOpenAPI_TheOAuthSchemeIsTheScopeTable` (iki yeni kapsam).
 - Golden: `TestEmployeesPut_TheBodyContract` ve `TestEmployeesPut_APutReplacesALeftOutOptionalFieldIsNull` (taban PUT değişmez);
-  `TestEmployees_SuspensionClassesAreSection10` (yeni sınıf satırı); `TestEmployees_OutsiderKeyCannotTouchAnotherTenant`,
+  `TestEmployees_SuspensionClassesAreSection10` (yeni sınıf satırı);
+- `TestEmployees_OutsiderKeyCannotTouchAnotherTenant`,
   `TestEmployees_NothingOfTheAddressOrTheKeyReachesALogOrATrail`.
 - `TestLockOrder_TheTapWaitsOnNoUnitKey` (tap yolu birim anahtarını beklemez; `/v1` yazması eklenince yeniden okunur) ve
   `TestLockOrder_EveryStoppedWriterTakesTheUnitKeysFirst` (adlı istisna satırı).
