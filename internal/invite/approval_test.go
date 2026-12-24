@@ -16,7 +16,14 @@ import (
 func TestPairingCode_PrintsRedactedEverywhereButDigits(t *testing.T) {
 	p := ParsePairingCode("482913")
 	var buf bytes.Buffer
-	slog.New(slog.NewJSONHandler(&buf, nil)).Info("x", "code", p, "approval", Approval{PairingCode: p})
+	// The record's time is dropped: its nine nanosecond digits could hold "482913" by chance.
+	noTime := func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 && a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}
+	slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{ReplaceAttr: noTime})).Info("x", "code", p, "approval", Approval{PairingCode: p})
 	j, _ := json.Marshal(struct{ C PairingCode }{p})
 	for name, out := range map[string]string{
 		"%v": fmt.Sprintf("%v", p), "%s": fmt.Sprintf("%s", p), "%#v": fmt.Sprintf("%#v", p), "%d": fmt.Sprintf("%d", p),
