@@ -74,4 +74,8 @@ const (
 	NotOver
 	// NotEmployed: no day of the week is inside the employment window; it is not scored at all.
 	NotEmployed
+	// NotComputed: the week was locked before Phase E (its snapshot has no figures, figures_version NULL; T8 (a)). It is
+	// not scored -- the live read is not its figure (ADR 0053 §2.2) -- and the month it is in has no net until the week
+	// is locked again.
+	NotComputed
 )

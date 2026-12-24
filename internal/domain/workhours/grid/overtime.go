@@ -45,8 +45,8 @@ var ErrNotAvailable = errors.New("workhours: overtime is not available for this 
 // WeekSource is where each person's week inputs come from once the live read has built them -- THE T7 SEAM.
 // Production's is SnapshotWeeks (T7 (a), the user's answer 2026-12-24): a locked week is scored from its snapshot,
 // against the frozen obligation (overtime.Input.Locked). LiveWeeks keeps the live input for every week, locked or not
-// (the tests' plain source). Bekleyen: T8 -- a Phase D lock's week "not computed before the lock" is a state the engine
-// does not have yet; until then SnapshotWeeks leaves such a week live.
+// (the tests' plain source). A Phase D lock's week (figures_version NULL) is PreLock in SnapshotWeeks, NotComputed in the
+// engine (T8 (a)).
 type WeekSource interface {
 	Inputs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, month workweek.Month, live map[uuid.UUID][]overtime.Input) (map[uuid.UUID][]overtime.Input, error)
 }

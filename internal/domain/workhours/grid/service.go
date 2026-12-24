@@ -194,7 +194,7 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 		return weekRead{}, err
 	}
 	g.Overtime, g.HolidayCredit = cols.state, cols.holidayCredit
-	planned, plannedRead, err := weekPlanned(ctx, q, gq, w, limited, snap)
+	planned, planNotComputed, plannedRead, err := weekPlanned(ctx, q, gq, w, limited, snap)
 	if err != nil {
 		return weekRead{}, err
 	}
@@ -276,6 +276,7 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 			setOvertime(&row, r, p.Home)
 		}
 		setPlanned(&row, planned[p.EmployeeID])
+		row.PlanNotComputed = planNotComputed[p.EmployeeID]
 		if !row.NotInSnapshot {
 			for i := range 7 {
 				g.DayTotals[i] += row.Cells[i].Minutes

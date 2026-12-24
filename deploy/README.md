@@ -11502,8 +11502,8 @@ tabloyu okur ve ACCESS EXCLUSIVE tutar — kilit yazması ve tablonun okuyucular
 `ListLockedHomeWeeks`'i) migration commit edene dek bekler; dokunuş bu tabloya yazmaz. Meşgulse düşer; yeniden koşulur.
 
 **Rollout penceresi.** Migration rollout'tan önce koşar. Eski pod sütunları ne yazar ne okur: kilitlediği hafta Faz D satırıdır
-(`figures_version` NULL). Yeni kod o haftayı bugün Overtime sayfasında canlı puanlar ve Work Hours'ta Faz E sütunlarını çizmez;
-*"kilitten önce hesaplanmamış"* hâli T8'indir (Bekleyen).
+(`figures_version` NULL). Yeni kod o haftayı *"Not computed when the week was locked"* diye çizer ve ayını netlemez (T8 (a)); merkez
+haftayı açıp yeniden kilitleyince rakamlar donar.
 
 **🔴 Down — ilk Faz E görüntüsünden sonra geri dönüş Down DEĞİLDİR.** 00164'ün Down'ı sürüm `2` satırı varken, 00163'ünki herhangi bir
 Faz E satırı (`figures_version IS NOT NULL`) varken 55000 ile **kalıcı olarak** reddeder; ikisi de süper kullanıcı ya da BYPASSRLS olmayan

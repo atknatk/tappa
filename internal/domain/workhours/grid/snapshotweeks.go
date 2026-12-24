@@ -20,8 +20,8 @@ import (
 // SnapshotWeeks is the WeekSource that reads the lock snapshot (cmd/tappa's wiring): each person's week whose home
 // unit-week's newest event is a lock with a Phase E row (figures_version set, 00163) takes the row's figures; every
 // other week keeps its live input. A person who is not in the snapshot -- added after the lock -- is live, as on the grid
-// (ADR 0053 §2.2). Bekleyen: T8 -- a Phase D row (figures_version NULL) is scored live until T8's "not computed before
-// the lock" state exists.
+// (ADR 0053 §2.2). A Phase D row (figures_version NULL) has no figures: its week is PreLock, NotComputed (T8 (a)), never
+// the live read.
 type SnapshotWeeks struct{}
 
 // Inputs replaces live's locked weeks with their snapshot's figures, in q (the reader's transaction).
@@ -44,9 +44,6 @@ func (SnapshotWeeks) Inputs(ctx context.Context, q *store.Queries, tenantID uuid
 	}
 	locked := map[uuid.UUID]map[workweek.Date]store.ListLockedHomeWeeksRow{}
 	for _, r := range rows {
-		if r.FiguresVersion == nil {
-			continue
-		}
 		if locked[r.EmployeeID] == nil {
 			locked[r.EmployeeID] = map[workweek.Date]store.ListLockedHomeWeeksRow{}
 		}
@@ -78,8 +75,13 @@ func (SnapshotWeeks) Inputs(ctx context.Context, q *store.Queries, tenantID uuid
 }
 
 // lockedInput is in with a Phase E home row's figures. 00163's CHECKs give a home row with a version every one of
-// them (and the owed minutes exactly when the bit is on), so a missing one is a defect, never a live fallback.
+// them (and the owed minutes exactly when the bit is on), so a missing one is a defect, never a live fallback. A Phase D
+// row (no version) is the week locked before Phase E: PreLock, and the engine scores nothing (T8 (a)).
 func lockedInput(in overtime.Input, r store.ListLockedHomeWeeksRow) (overtime.Input, error) {
+	if r.FiguresVersion == nil {
+		in.PreLock = true
+		return in, nil
+	}
 	if r.WorkedMinutes == nil || r.Unbucketed == nil || r.CreditDays == nil || r.OvertimeApplies == nil ||
 		(*r.OvertimeApplies && r.OwedMinutes == nil) {
 		return in, fmt.Errorf("workhours: a locked week's snapshot row lacks a Phase E figure")

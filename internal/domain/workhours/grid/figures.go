@@ -227,7 +227,7 @@ func (s *Service) Freeze(ctx context.Context, q *store.Queries, tenantID uuid.UU
 // nil when the business has no overtime reader (the release switch off, or the wiring handed no source): the rows are
 // Phase D's, figures_version NULL. So are they when the month passed the countable cap (ErrTooMany): the week's own
 // read is under its cap (Freeze read it), so the lock -- the payroll hours -- goes ahead, and a cut month read is not
-// frozen; the Overtime page cannot net that month either (it says too many). Bekleyen: T8 -- the week's "not computed".
+// frozen; the Overtime page cannot net that month either (it says too many), and the week reads "not computed" (T8 (a)).
 func (s *Service) lockFigures(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week, people []workhours.Person) (map[uuid.UUID]*worklock.Figures, error) {
 	if len(people) == 0 || s.overtimeOn == nil || s.credits == nil || s.weeks == nil || !s.overtimeOn(tenantID) {
 		return nil, nil

@@ -35,30 +35,6 @@ type gridSnapshot struct {
 	days   map[uuid.UUID]map[workweek.Date]store.ListWeekLockDaysRow
 }
 
-// phaseD is a locked week whose snapshot predates Phase E: a row without figures_version (00163). Its rows carry no
-// overtime figure; the reader does not guess one (ADR 0053 §2.2).
-func (s gridSnapshot) phaseD() bool {
-	if !s.locked {
-		return false
-	}
-	for _, r := range s.rows {
-		if r.FiguresVersion == nil {
-			return true
-		}
-	}
-	return false
-}
-
-// planned is a locked week whose every snapshot row carries planned minutes (version 2, 00164's _planned_from_v2).
-func (s gridSnapshot) planned() bool {
-	for _, r := range s.rows {
-		if r.PlannedMinutes == nil {
-			return false
-		}
-	}
-	return true
-}
-
 // lockOf reads the unit-week's newest event into g.Lock and, when it is a lock, its snapshot.
 func lockOf(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead, g *workhours.Grid) (gridSnapshot, error) {
 	snap, err := snapshotOf(ctx, q, gq.TenantID, gq.Unit, gq.Week, func(ev store.ReadUnitWeekEventRow) error {

@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/domain/leave"
+	"github.com/atknatk/tappa/internal/domain/overtime"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workhours/grid"
@@ -244,11 +245,15 @@ func TestGridDB_ALockedWeekReadsItsSnapshot(t *testing.T) {
 
 func ptr2(b bool) *bool { return &b }
 
-// TestGridDB_APhaseDLockDrawsNoFrozenColumn (Bekleyen: T8): a week locked while the business had no overtime reader
-// holds Phase D rows (figures_version NULL). Read once the reader is there, the locked grid draws neither Fixed and
-// Overtime nor Planned and Difference -- it never falls back to live figures (ADR 0053 §2.2) -- and the Overtime page
-// scores that week live, not Locked, until T8's "not computed before the lock" state.
-func TestGridDB_APhaseDLockDrawsNoFrozenColumn(t *testing.T) {
+// TestGridDB_APhaseDLockIsNotComputed (T8 (a)): a week locked while the business had no overtime reader holds Phase D
+// rows (figures_version NULL). Read once the reader is there:
+//   - the locked grid reads its columns, and the snapshot person's four cells are "not computed" (Row.NotComputed,
+//     Row.PlanNotComputed) with no value and nothing in the footers -- never the live figures (ADR 0053 §2.2);
+//   - a person added after the lock is live, as their minutes are (NotInSnapshot);
+//   - the Overtime page's week is NotComputed and the month has no net, though the live week owes 2400 and is short.
+//
+// CONTROL: unlocked, the same person's week is the live read (owed 2400) on both pages.
+func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
 	w, svc, locks := newGridWorld(t)
 	p := w.person(w.a)
 	w.staff(p, "monthly")
@@ -262,18 +267,59 @@ func TestGridDB_APhaseDLockDrawsNoFrozenColumn(t *testing.T) {
 		t.Fatalf("PREMISE: the lock without an overtime reader wrote version %s, applies %s, planned %s; want a Phase D row",
 			val(f.version), val(f.applies), val(f.planned))
 	}
+	// A visitor (home at B, which is not locked): a unit assignment into A's locked week is a write the lock refuses.
+	late := w.person(w.b)
+	w.staff(late, "monthly")
+	w.workDays(late, 2)
 	svc = w.snapshotService(svc)
-	g, err := svc.Grid(w.ctx, workhours.GridQuery{TenantID: w.tenant, Unit: unit, Week: w.week, View: permission.ViewAll(),
+	q := workhours.GridQuery{TenantID: w.tenant, Unit: unit, Week: w.week, View: permission.ViewAll(),
 		CardView: permission.ViewAll(), Overtime: &workhours.OvertimeAsk{WeekOver: workweek.WeekOverSundayBusinessDay, Now: w.over()},
-		Planned: true})
+		Planned: true}
+	g, err := svc.Grid(w.ctx, q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := rowOf(t, g, p); g.Overtime != workhours.OvertimeNotRead || g.Planned || r.Fixed != nil || r.Overtime != nil || r.Planned != nil {
-		t.Errorf("the Phase D lock: state %v, planned read %v, Fixed %s, Overtime %s, Planned %s; want no column read",
-			g.Overtime, g.Planned, num(r.Fixed), num(r.Overtime), num(r.Planned))
+	if r := rowOf(t, g, p); g.Overtime != workhours.OvertimeRead || !g.Planned || !r.NotComputed || !r.PlanNotComputed ||
+		r.Fixed != nil || r.Overtime != nil || r.Planned != nil || r.Difference != nil {
+		t.Errorf("the Phase D lock: state %v, planned read %v, not computed %v/%v, Fixed %s, Overtime %s, Planned %s, "+
+			"Difference %s; want read, not computed, no value", g.Overtime, g.Planned, r.NotComputed, r.PlanNotComputed,
+			num(r.Fixed), num(r.Overtime), num(r.Planned), num(r.Difference))
 	}
-	if r := w.weekOf(w.score(svc, w.query(p))[p].Month); r.Locked || r.Owed != 2400 {
-		t.Errorf("the Phase D lock on the page: locked %v, owed %d; want the live week (Bekleyen: T8)", r.Locked, r.Owed)
+	if r := rowOf(t, g, late); !r.NotInSnapshot || r.NotComputed || r.PlanNotComputed || r.Overtime == nil {
+		t.Errorf("the visitor added after the lock: not in the snapshot %v, not computed %v/%v, Overtime %s; want live",
+			r.NotInSnapshot, r.NotComputed, r.PlanNotComputed, num(r.Overtime))
 	}
+	if g.FixedTotal != nil || g.OvertimeTotal != nil || g.PlannedTotal != nil || g.DifferenceTotal != nil {
+		t.Errorf("the Phase D lock's footer: %s %s %s %s; want — in every column (the late person is in no footer)",
+			num(g.FixedTotal), num(g.OvertimeTotal), num(g.PlannedTotal), num(g.DifferenceTotal))
+	}
+	m := w.score(svc, w.query(p))[p].Month
+	if r := w.weekOf(m); r.State != overtime.NotComputed || r.Owed != 0 || r.Worked != 0 {
+		t.Errorf("the Phase D lock on the page: state %v owed %d worked %d; want NotComputed and no figure", r.State, r.Owed, r.Worked)
+	}
+	if !m.NotComputed || !m.Eligible || m.Overtime != 0 || m.Deficit != 0 {
+		t.Errorf("the Phase D lock's month: not computed %v eligible %v net %d/%d; want no net", m.NotComputed, m.Eligible,
+			m.Overtime, m.Deficit)
+	}
+
+	if _, err := locks.Unlock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
+		t.Fatalf("CONTROL: head office unlocks the week: %v", err)
+	}
+	if r := rowOf(t, mustGrid(t, svc, w, q), p); r.NotComputed || r.PlanNotComputed || num(r.Fixed) != "2400" {
+		t.Errorf("CONTROL: the unlocked grid: not computed %v/%v, Fixed %s; want the live 2400", r.NotComputed, r.PlanNotComputed, num(r.Fixed))
+	}
+	m = w.score(svc, w.query(p))[p].Month
+	if r := w.weekOf(m); r.State == overtime.NotComputed || r.Owed != 2400 || m.NotComputed {
+		t.Errorf("CONTROL: the unlocked page week: state %v owed %d, month not computed %v; want the live 2400", r.State, r.Owed, m.NotComputed)
+	}
+}
+
+// mustGrid is svc's grid for q.
+func mustGrid(t *testing.T, svc *grid.Service, w *gridWorld, q workhours.GridQuery) workhours.Grid {
+	t.Helper()
+	g, err := svc.Grid(w.ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
 }

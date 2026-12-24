@@ -3,7 +3,7 @@ package overtime
 import "github.com/atknatk/tappa/internal/domain/workweek"
 
 // Input is one person's week as the engine reads it (card choice 3). A locked week's input carries the lock's frozen
-// figures (Locked, T7 (a)); Bekleyen: T8 -- a "not computed before the lock" state for a Phase D lock.
+// figures (Locked, T7 (a)); a week locked before Phase E carries PreLock (T8 (a)).
 type Input struct {
 	Week workweek.Week
 	// Finished is whether the week is over -- the caller's answer (card choice 9; T5). The engine never reads
@@ -29,6 +29,10 @@ type Input struct {
 	// caller's WeekSource puts them there), and the week is scored against the frozen eligibility and obligation, not
 	// the live pay type, employment type, contract and credit.
 	Locked *Locked
+	// PreLock: the week is locked and its snapshot predates Phase E (figures_version NULL; T8 (a)). The week is
+	// NotComputed: none of the live fields above is its figure. The employment window still tells a week that is not
+	// the person's at all (NotEmployed).
+	PreLock bool
 }
 
 // Locked is a locked week's frozen obligation: the eligibility bit at the lock (monthly pay + full time + a contract)
@@ -92,7 +96,12 @@ type WeekResult struct {
 // A locked week (in.Locked) is scored the same way against the lock's frozen bit and obligation: what is owed is the
 // frozen Owed, so a contract or credit change after the lock does not move it (T7 (a)); the overtime, the deficit and
 // the balance follow from it by the rules above. Whether the week is over and the employment window stay the caller's.
+//
+// A week locked before Phase E (in.PreLock) is NotComputed and carries nothing else: no reason, no minute (T8 (a)).
 func Week(in Input) WeekResult {
+	if in.PreLock && in.Employment.Employed(in.Week) {
+		return WeekResult{Week: in.Week, State: NotComputed}
+	}
 	r := WeekResult{
 		Week:       in.Week,
 		Reason:     in.Reason,
