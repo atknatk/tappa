@@ -10451,6 +10451,7 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
       satırının başlangıçtan itibaren, üst sınırsız kolu);
     - kapsamın kapalı kümesi: 00104'ün dört kontrolü ve `op_register_oauth_client` iki kapsamla (yeni gövdeler); `KnownScopes` aynı
       değişiklikte; Down yeni kapsamı taşıyan satır varken durur;
+    - istemcinin izinli kapsamlarının yazarı `op_set_oauth_client_scopes` de 00167'dedir (S4; altı koşul M17-53'ün *Sorular*ında);
     - `lock_timeout` ve `NOT VALID` + `VALIDATE` sırası (sıcak tablo, CLAUDE.md §6);
     - **Down** `api` satırı varken 00112'nin biçimiyle durur: tabloları kilitler, satır varsa hiçbir şeyi değiştirmeden reddeder
       (55000), yoksa geri alır; `tappa_app`'le 42501 (00127'nin kalıbı).
@@ -10503,6 +10504,7 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
     patch"* maddesi iki istisnayı adıyla yazar.
 14. `make gen`, gofmt/vet/staticcheck, redline; büyük testler CI'da bir kez.
 15. Kapsamın kapalı kümeleri (00104, 00107, `KnownScopes`, `scopeLabels`) birlikte genişler; Down yeni kapsamlı satır varken 55000.
+    `op_set_oauth_client_scopes` (00167) M17-53'ün S4 kaydındaki altı koşulla kabul edilir.
 16. Tek yeni hata kodu `week_locked`; Hold meşgulken ve birim değişince 503 `unavailable`.
     - Meşgul Hold vakası 5 sn beklemez: bugün sınır `worklock.sql`'in `BoundLockTimeout`'unda sabit 5s'dir ve kancası yoktur
       (ölçüldü). Kart bir test kancası ekler: test daha kısa bir bütçe enjekte eder, ürün değeri 5 sn kalır; kancanın ürün yolunda
@@ -10901,11 +10903,15 @@ M17-47'dedir.
     iki yeni kapsamı da aynı boşluğa düşüyordu.
     - Yeni bir operatör yazarı (ad önerisi `op_set_oauth_client_scopes`). **Yalnız kod**; A yazar, M17-43'ün 00167'sinde. Bu kartın işi
       değildir, M17-53 ona dayanır.
-    - Koşullar:
-      - `allowed_scopes`'u yalnız kapalı kümenin içinde değiştirir;
-      - her değişiklik `operator_audit_log`'a yazılır;
-      - var olan onayları ve token'ları genişletmez;
-      - ADR 0021'in `op_*` listesi bu yazarla genişler.
+    - **Koşullar** (koordinatörün altı koşulu, aynen; lens 2. okuma):
+      1. Yalnız operatör çağırır; başka her rol reddedilir.
+      2. Yalnız kapalı kümenin kapsamları.
+      3. Her çağrı `operator_audit_log`'a önceki **ve** sonraki kapsam kümesiyle yazar.
+      4. Var olan onaylar ve token'lar genişlemez.
+      5. Daraltmada eski bir token'ın çıkarılan kapsamı **hemen** geçersizdir, çünkü token kendi `oauth_tokens.scopes`'unu taşır
+         (00104:385). Yalnız `allowed_scopes`'u daraltmak yetmez; bir test bunu kanıtlar.
+      6. Gizli mutant testleri: küme dışı bir kapsam ve yetkisiz bir çağıran ayrı ayrı kırmızıya döner.
+    - ADR 0021'in `op_*` listesi bu yazarla genişler.
     - **Üretimde bir istemciye kapsam vermek ayrı bir kullanıcı sözüdür.** Yazarın varlığı o izni vermez.
     - Reddedilen (a): uygulamayı yeni istemci olarak yeniden kaydetmek. Yeni `client_id` ve sır gerekir ve iki kayıt aynı uygulamayı
       adlandırır.
