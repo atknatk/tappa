@@ -168,13 +168,13 @@ func TestReadPeopleDB_IsReadForEveryPersonAndDay(t *testing.T) {
 			return err
 		}
 		if u := win[p7].Units; len(u) != 1 || u[0].Location != businessday.Key(c) {
-			t.Errorf("PREMISE: p7's 2026 window holds units %+v; want their one first-written unit at C", u)
+			t.Fatalf("PREMISE: p7's 2026 window holds units %+v; want their one first-written unit at C", u)
 		}
 		if u := win[p8].Units; len(u) != 1 || u[0].Location != businessday.Key(a) {
-			t.Errorf("PREMISE: p8's 2026 window holds units %+v; want their first-written unit at A alone", u)
+			t.Fatalf("PREMISE: p8's 2026 window holds units %+v; want their first-written unit at A alone", u)
 		}
 		if r, ok := win[p6].On(drDay(t, "2026-02-12")); !ok || r.Source != businessday.SourcePerson || r.Cutoff != drHM(4, 30) {
-			t.Errorf("PREMISE: p6 on 12 Feb resolves %+v (ok %v); want their own 04:30, while p1's latest start is later", r, ok)
+			t.Fatalf("PREMISE: p6 on 12 Feb resolves %+v (ok %v); want their own 04:30, while p1's latest start is later", r, ok)
 		}
 		return nil
 	})

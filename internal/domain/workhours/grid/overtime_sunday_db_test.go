@@ -17,8 +17,11 @@ const sundayEdgeRuntime = 2 * time.Minute
 // TestOvertimeDB_ASundayNightShiftEndsTheWeekAtMondaysCutoff (M17-38 Kabul 4, T5 (b), the user's decision of
 // 2026-12-24): a week is over when the person's Sunday business day ends -- at the next Monday's cutoff (05:00, the
 // default) -- not at the calendar's Monday 00:00. The week measured is the one before the world's, so its Sunday-night
-// shift closes on the world's Monday, which is always in the past: Monday to Friday 09:00-18:00 (2700 minutes) and
-// Sunday 22:00 to Monday 03:00 (300), a 40 h contract, hired on that week's Monday.
+// shift closes on the world's Monday: Monday to Friday 09:00-18:00 (2700 minutes) and Sunday 22:00 to Monday 03:00
+// (300), a 40 h contract, hired on that week's Monday. That Monday 03:00 is in the past unless the test runs on a Monday
+// between 00:00 and 03:00 Malta time (StayClearOf keeps it off Monday 00:00 itself, not off that span); then the
+// check-out is written ahead of the wall clock. The reader is asked at the query's Now, never the clock, and nothing on
+// transactions refuses a later occurred_at; a run in that span is not measured here.
 //   - Monday 04:00, before the cutoff: the week is not over; it stays out of the month's net and carries its state.
 //   - Monday 06:00, past it: the week is settled, the Monday 03:00 check-out closing Sunday's business day -- worked
 //     3000, balance +600 -- and the month's net is that week's +600.
