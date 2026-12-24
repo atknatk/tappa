@@ -1937,7 +1937,7 @@ dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan 
     paragraf T8 (a) cevabıyla doğrudur; T8'in kaydı `m17-t8-prelock`'ta. Başka bir cevapta metin yeniden onaya gider. Duyuru panel kabuğunun her
     bölümünde, Overtime sayfasının kapısıyla (`overtimeOn`) ve yalnız sahibe ve merkeze (`permission.HeadOffice`; kipi `locations` olan
     yönetici görmez); üyelik kapatana dek. Kapatma üyeliğin kendi tercihidir, yetki değildir: 00128'in tablosunda altıncı anahtar
-    `announce.overtime`, değer `{"dismissed": true}` (migration **00165**; 00163–00164 başka bir dalda). Tercih yazmaları gibi
+    `announce.overtime`, değer `{"dismissed": true}` (migration **00165**; 00163–00164 aynı dalda, ondan önce). Tercih yazmaları gibi
     `audit_log` satırı yazmaz. Rota `POST /admin/announcements/overtime/dismiss`, sınıf serbest (sütun menülerinin emsali), ana yazma
     grubunda (askıda reddedilir). Çalışanın tap, sonuç ve aktivasyon ekranlarında yoktur.
 19. **T5 → (b)** hafta, kişinin Pazar iş günü bittiğinde biter (ertesi Pazartesi'nin kesiminde). kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış sapma:
