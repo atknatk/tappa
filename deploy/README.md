@@ -11513,6 +11513,46 @@ Geri dönüş ya ileri bir migration'dır ya da sütunları yerinde bırakan bir
 sütunları okumaz ve yazmaz, satırları ise CHECK'ler Faz D biçiminde kabul eder. Satırsız bir veritabanında Down sütunları ve CHECK'leri
 düşürür. `scoped-access.sql` (ADR 0048) tabloyu sütun düzeyinde veriyorsa yeni sütunlar kullanıcı adımıdır (ölçülmedi).
 
+### T22 (a) sayımı — Faz D görüntülü kilitli birim-haftalar (M17-41 satır 11)
+
+> Yazıldı 2026-12-24 (T22 (a), kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti). Komut kullanıcı adımıdır; üretimde
+> koşulmadı. Metni `TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness` (`internal/domain/worklock`) buradan okur ve koşar.
+
+**Ne sayar.** İşletme başına, en yeni olayı `lock` olan (00161: `created_at DESC, id DESC`) ve görüntüsünde `figures_version IS NULL`
+bir kişi satırı bulunan birim-hafta sayısı: Faz E'den önce kilitlenmiş, rakamı donmamış haftalar (T22 (a): olduğu gibi kalırlar, duyuru
+yeniden kilitlemeyi söyler). Açılmış hafta, kişi satırı olmayan görüntü ve yeniden kilitlenip Faz E satırı yazılmış hafta sayılmaz. **Sayı bir üst sınırdır:**
+Faz E kodu da rakamsız satır yazar — anahtar kapalıyken ya da okuyucu bağlı değilken, ay sayılabilir satır tavanını aşınca ve ev haftası
+Faz E'den önce kilitlenmiş bir ziyaretçinin satırında (`grid.lockFigures`); sayım bu üç biçimi de sayar, yani rakamsız kilitli
+birim-haftaları sayar ve yayından hemen sonra koşulursa sıfıra yakındır.
+Çıktı yalnız sayıdır, en büyüğü önce; işletmenin adı da id'si de yoktur, id parametresi de yoktur (bütün işletmeleri sayar).
+
+**Nasıl koşulur.** M17-37'nin geri dönüş sayımı gibi: `tappa_owner` ile, `psql -v ON_ERROR_STOP=1`. Blok salt okuma işlemidir ve hiçbir
+şey yazmaz; RLS'li bir rol (`tappa_app`) yanlış 0 okumasın diye ilk ifadesi rolü sorar ve 42501 ile durur, sayı basmaz.
+
+```sql
+BEGIN READ ONLY;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'T22 count: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the count would read a false 0. Run it as tappa_owner.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+END
+$$;
+-- One line per business that has a pre-Phase E locked unit-week: the count alone, largest first; no name, no id.
+SELECT count(*) AS pre_phase_e_locked_unit_weeks
+  FROM (SELECT DISTINCT ON (l.tenant_id, l.location_id, l.department_id, l.week_start) l.id, l.tenant_id, l.action
+          FROM work_week_locks l
+         ORDER BY l.tenant_id, l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC) AS newest
+ WHERE newest.action = 'lock'
+   AND EXISTS (SELECT 1 FROM work_week_lock_people p
+                WHERE p.tenant_id = newest.tenant_id AND p.lock_id = newest.id AND p.figures_version IS NULL)
+ GROUP BY newest.tenant_id
+ ORDER BY 1 DESC;
+ROLLBACK;
+```
+
 ## M17-37 — varlık ↔ parity farkı ölçümü (`cmd/presencegap`)
 
 > Yazıldı 2026-12-22 (M17-37). Komut atılabilir bir Postgres 17 kabında (goose 162, `make seed` + `make simulate-day`) ve bu bölümün

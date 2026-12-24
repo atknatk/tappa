@@ -10125,7 +10125,7 @@ koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu ta
 | 8 | **Plan maliyeti** | Üç tohum ölçümü tek tabloda: `TestOvertimePlan_ABranchsMonthOnTheSeed` (M17-38 Kabul 12), `TestGridPlan_AUnitsWeekOnTheSeed` (M17-39 seçim 10), `TestOvertimePlan_ThePageOnTheSeed` (M17-40 seçim 11). Üçünün de rakamlarının kaynağı artık `gh run view <id> --log`, adım *"The seed's query plans, printed"* (`m17-ci-measure-log`); KULLANICI'nın elle okuması gerekmez (önceki rakamlar 51481626339'un, `87e03704`, Summary sekmesindendi; M17-38 ve M17-39 ikisi de). | yapıcı | **ölçüldü** (run 51481626339, `87e03704`, koordinatör okudu 2026-12-24): Kabul 12 15 kişi, 23 ifade, 113 ms; seçim 10 15 satır, 48 ifade, 143 ms — beklenti tutmadı (kişi başına `ListBusinessDayRows` ×2), kapandı — `m17-batch-bdrows`; düzeltmeden sonra (run 51561545863, `11607857`, `gh run view --log`'tan okundu 2026-12-24) Kabul 12 38 kişi, 9 ifade, 37 ms, seçim 10 34 satır, 17 ifade, 53 ms, ikisinde de her ifade bir kez gönderildi; M17-40 seçim 11 **ölçüldü** (run 51561545863, `11607857`, `gh run view --log`'tan okundu 2026-12-24): merkez satırları 47 satır, 7 ifade, 23 ms; en büyük şube 14 satır, 7 ifade, 6 ms; bütün sayfa 200, 16 ifade, 55 ms — yalnız ölçer, kapı değildir (sayfa testi tekrarı saymaz) |
 | 9 | **Geri alma** (T7, T10'a bağlı) | Faz E'nin **iki** görüntü migration'ı: M17-38'inki (seçim 10: `figures_version` ve `1`'in sütunları) ve M17-39'unki (seçim 6: CHECK'in `2`'ye genişlemesi ve `planned_minutes`). Her `Down`: satırsızda temiz, `tappa_app`'le 42501, kendi sürümünün satırı varken kalıcı 55000 (M17-38'de `figures_version IS NOT NULL`, M17-39'da `figures_version = 2`); `deploy/README.md` notu ve iki 55000'i pinleyen test. İkisi de T7/T10'un cevabını bekler. | yapıcı | **yazıldı, CI bekler** — T7 (a), T10 (a) (kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti): 00163, 00164; `TestWeekLock00163_TheDown`, `TestWeekLock00164_TheDown`, `TestWeekLock00163_TheChecksRefuseEachShape`; `deploy/README.md`'nin M17-38 / M17-39 bölümü (`m17-t7-t10-snapshot`) |
 | 10 | **Migration numarası** | M16 Faz H'ye ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık — bugünkü son numara **00165** (bütün uzak dallar, 2026-12-24, `m17-closure-docs` kesilirken) |
-| 11 | **T22 (a) sayımı** (T8'e bağlı) | Üretimde `figures_version IS NULL` olan kilitli birim-hafta sayısı, işletme başına; ad ve kimlik okunmaz; M17-37'nin salt-okur komut emsali, kullanıcı adımı. Sütun satır 9'un migration'ıyla doğar. Komutun taslağı aşağıda (*"T22 (a) sayım komutu — taslak"*). | kullanıcı (komut) · yapıcı (komut metni) | **bekler** — kullanıcı adımı (T8 (a) `m17-t8-prelock`; sütun 00163'le doğdu); komutun testi henüz yok. Testin ispat edeceği (2026-12-24): blok `deploy/README.md`'den bütünüyle okunur ve yazmaz; `tappa_app`'le 42501, sahip rolüyle koşar; yalnız Faz D kilitleri (yeniden kilitlenen dahil) sayılır, Faz E kilidi, açılmış hafta ve kişisiz kilit sayılmaz, çıktıda ad ve id yok |
+| 11 | **T22 (a) sayımı** (T8'e bağlı) | Üretimde `figures_version IS NULL` olan kilitli birim-hafta sayısı, işletme başına; ad ve kimlik okunmaz; M17-37'nin salt-okur komut emsali, kullanıcı adımı. Sütun satır 9'un migration'ıyla doğar. Komutun metni `deploy/README.md`'dedir (*"T22 (a) sayımı"*). | kullanıcı (komut) · yapıcı (komut metni) | **bekler** — kullanıcı adımı (T8 (a) `m17-t8-prelock`; sütun 00163'le doğdu); komutun testi `TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness` (`m17-t22-count-test`); komut CI'da sınandı (run 51582887446, `57edebb1`) |
 | 12 | **CLAUDE.md** | Q96 usulüyle önerilen satırlar ayrı `docs(claude)` commit'leriyle ya da açık olarak kayıtlı: M17-38 seçim 1'in `internal/domain/overtime/` satırı, M17-40 seçim 13'ün `overtime.go` satırı. | koordinatör | **yarısı yazıldı** — M17-38'in `internal/domain/overtime/` satırı ve okuyucu satırı `188cfe97`'de; M17-40 seçim 13'ün satırı ve Faz E'nin öteki satırları koordinatör onaylı, batch5 ile girer |
 | 13 | **Devir** | Faz F'nin devir notları (M17-45'in `/v1` izni dahil) yeniden okunur; yerini bulmayan madde kapanış notuna. | yapıcı | **okundu** (2026-12-24): A–E'nin Faz F'ye bıraktığı maddeler ADR 0054 taslağının §5'inde (`m17-42-decisions` `aa40e475`); dokuzunun yeri yoktur, kartı önerilir, dağıtımı M17-42'nin işidir |
 | 14 | **T18 (a) — veri kalitesi uyarısı** | Overtime sayfasında, tablonun üstünde, eksik kontrat ya da tip uyarısı (M17-40; kaynağın ikinci uyarısı backlog'da). Testi M17-40'ın dalındadır; adı kapanışta okunur. | yapıcı (M17-40) | açık — M17-40 birleşmedi |
@@ -10142,39 +10142,19 @@ koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu ta
 denetimi ilk dördünün bugünkü çağıranlarına ONAY verdi; beşincinin (`ListBusinessDayRowsOfPeople`) çağıranları `m17-batch-bdrows`'un
 incelemesinde denetlendi: ONAY; altıncınınki (`ListLockedHomeWeeks`) `m17-t7-t10-snapshot`'ın güvenlik denetiminde: ONAY. Yeni bir çağıran kümeyi görünüme göre süzmek zorundadır.
 
-**T22 (a) sayım komutu — taslak, çalıştırılması bekler (2026-12-24).** Sütun (`work_week_lock_people.figures_version`) satır 9'un
-migration'ıyla doğar; o güne dek bu metin çalışmaz, adı migration'ın adını izler. M17-37'nin geri dönüş sayımının biçimi
+**T22 (a) sayım komutu (2026-12-24).** Sütun (`work_week_lock_people.figures_version`) 00163'le doğdu; komut CI'da sınanır, üretimde
+koşmak kullanıcı adımıdır. Sayı rakamsız kilitli birim-haftaların üst sınırıdır (Faz E'nin rakamsız üç biçimi dahil; README). M17-37'nin geri dönüş sayımının biçimi
 (`deploy/README.md` → *"M17-37 — Faz D: parity anahtarı, açılış ve geri dönüş"*): salt okuma işlemi, rol kemeri, `tappa_owner`. Bütün
 işletmeleri sayar, bu yüzden id parametresi yoktur; çıktıda işletme adı da id'si de yoktur, yalnız sayılar.
 - Birim-haftanın durumu en yeni olayıdır (00161: `created_at DESC, id DESC`); sayılan, en yeni olayı `lock` olan ve görüntüsünde
   `figures_version IS NULL` bir kişi satırı bulunan birim-haftadır. Kişi satırı olmayan görüntü (boş hafta) sayılmaz: donduracak rakamı
   yoktur.
-- Komutun sınanması migration'la birlikte gelir: M17-37'nin `TestRollbackDB_TheCountRefusesToReadAFalseZero` emsalinde bir DB testi bloğun
-  bütününü koşar (rol kemeri ve bir Faz D kilidiyle bir Faz E kilidinin ayrımı).
+- Komutun sınanması: `TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness` bloğu README'den okur ve bütününü koşar (rol kemeri,
+  salt okuma, Faz D ile Faz E kilidinin, açılmış haftanın, boş görüntünün ve yeniden kilitlenmiş haftanın ayrımı; çıktının sütunları);
+  emsali M17-37'nin `TestRollbackDB_TheCountRefusesToReadAFalseZero`'su.
 
-```sql
-BEGIN READ ONLY;
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
-                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
-        RAISE EXCEPTION 'T22 count: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the count would read a false 0. Run it as tappa_owner.'
-            USING ERRCODE = 'insufficient_privilege';
-    END IF;
-END
-$$;
--- One line per business that has a pre-Phase E locked unit-week: the count alone, largest first; no name, no id.
-SELECT count(*) AS pre_phase_e_locked_unit_weeks
-  FROM (SELECT DISTINCT ON (l.tenant_id, l.location_id, l.department_id, l.week_start) l.id, l.tenant_id, l.action
-          FROM work_week_locks l
-         ORDER BY l.tenant_id, l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC) AS newest
- WHERE newest.action = 'lock'
-   AND EXISTS (SELECT 1 FROM work_week_lock_people p
-                WHERE p.tenant_id = newest.tenant_id AND p.lock_id = newest.id AND p.figures_version IS NULL)
- GROUP BY newest.tenant_id
- ORDER BY 1 DESC;
-ROLLBACK;
-```
+Komutun metni `deploy/README.md`'dedir (*"T22 (a) sayımı — Faz D görüntülü kilitli birim-haftalar"*); burada kopyası tutulmaz.
+
 
 **Faz F'ye devir — yeri yok (kapanış notu taslağı, 2026-12-24).** Devir notlarının kuru okuması (M17-41 *Devir*): aşağıdakilerin Faz F
 tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işidir; burada yalnız adlandırılır. Satır numaraları bu dosyanın
