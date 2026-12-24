@@ -359,8 +359,10 @@ func silentArms(rel string, src []byte) (silent []string, absent int, err error)
 //
 // What the scan does not see (none of it exists when written): a variable read at package level
 // (`var dsn = os.Getenv(...)` outside a function), a helper function that returns the variable
-// and is tested by its caller, a name bound in one function and tested in another, and a
-// variable named through a constant rather than a string literal.
+// and is tested by its caller, a name bound in one function and tested in another, a
+// variable named through a constant rather than a string literal, a log-only arm that also
+// carries another statement (`{ t.Log(...); n++; return }` is not onlyLogs), and an else that
+// is an `else if` chain rather than a block (only a block's arm is read).
 func TestDBEnv_EveryEnvSkipGoesThroughHere(t *testing.T) {
 	files := repoGoFiles(t)
 	tests, via, absent := 0, 0, 0
