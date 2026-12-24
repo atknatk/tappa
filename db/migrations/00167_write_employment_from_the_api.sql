@@ -31,7 +31,7 @@
 --    §10.2): op_set_oauth_client_scopes replaces an app's allowed set within the closed set -- before it only
 --    op_register_oauth_client wrote allowed_scopes, so a connected app could never ask for a new scope. Its row is
 --    a new kind, 'oauth_client_scopes_changed', with its own shape (the app and the sets before and after);
---    op_begin_read's filter and op_read_audit's recognition gain it (00107's bodies, the kind added to their lists
+--    op_begin_read's filter and op_read_audit's recognition gain it (00166's bodies, the kind added to their lists
 --    and one recognition arm). tappa_opdefiner gains UPDATE (allowed_scopes) on oauth_clients and nothing else.
 --    NO GRANT WIDENS: a grant's and a token's scopes are never written; a widening reaches only an authorization
 --    the owner consents to afterwards. A NARROWING BITES AT ONCE: resolve_oauth_token_by_hash answers a token's
@@ -58,6 +58,43 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_db_role_setting AS s, pg_catalog.unnest(s.setconfig) AS c(kv)
                 WHERE pg_catalog.lower(pg_catalog.split_part(c.kv, '=', 1)) IN ('tappa.admin_actor', 'tappa.admin_actor_source')) THEN
         RAISE EXCEPTION 'migration 00167 (M17-43): a role or database default names an actor marker; every session would carry a standing one and the unit row''s source would read it. Reset it, then migrate again. Nothing was changed.'
+            USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+END
+$$;
+-- +goose StatementEnd
+
+-- THE STATE THIS FILE REPLACES (00166's way): the audit kind CHECK as 00166 left it, and every body this file replaces
+-- whole, by digest (md5(prosrc)) -- 00166's op_begin_read and op_read_audit, 00107's op_register_oauth_client, 00105's
+-- resolver, 00161's unit belt. A migration in between that changed one of them would be silently undone; the Down
+-- gives each back verbatim.
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF (SELECT pg_catalog.replace(pg_catalog.pg_get_constraintdef(c.oid), ' NOT VALID', '')
+          FROM pg_catalog.pg_constraint c
+         WHERE c.conrelid = 'public.operator_audit_log'::pg_catalog.regclass
+           AND c.conname = 'operator_audit_log_kind_check')
+         IS DISTINCT FROM 'CHECK ((kind = ANY (ARRAY[''login_failed''::text, ''unknown_email''::text, ''totp_failed''::text, ''locked''::text, ''enrollment_failed''::text, ''password_ok''::text, ''login''::text, ''enrollment''::text, ''logout''::text, ''read''::text, ''legal_publish''::text, ''operator_created''::text, ''operator_mfa_reset''::text, ''operator_disabled''::text, ''tenant_vat_checked''::text, ''tenant_api_enabled''::text, ''tenant_api_disabled''::text, ''holding_created''::text, ''holding_member_added''::text, ''holding_member_removed''::text, ''tenant_suspended''::text, ''tenant_reinstated''::text, ''oauth_client_registered''::text, ''oauth_client_secret_rotated''::text, ''oauth_client_redirects_changed''::text, ''oauth_client_disabled''::text, ''rms_connected_set''::text, ''rms_connected_cleared''::text, ''feed_corrections_opened''::text, ''feed_corrections_closed''::text])))' THEN
+        RAISE EXCEPTION 'migration 00167 (M17-43) widens operator_audit_log_kind_check as migration 00166 left it, and the constraint is not in that state -- a migration between 00166 and this one changed it; rebase this file onto it. Migrate in order. Nothing was changed.'
+            USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+    IF (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc p
+            WHERE p.oid = pg_catalog.to_regprocedure('public.op_begin_read(text, text, jsonb)'))
+         IS DISTINCT FROM '285269c8fd36e41bfd2cd5bcf03603f2'
+       OR (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc p
+            WHERE p.oid = pg_catalog.to_regprocedure('public.op_read_audit(text, text, text, integer, integer)'))
+         IS DISTINCT FROM '11af52c9b90b76a7e66163b5bba454c4'
+       OR (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc p
+            WHERE p.oid = pg_catalog.to_regprocedure('public.op_register_oauth_client(text, text, text[], text[], text, text)'))
+         IS DISTINCT FROM '6de0fb4e096b1c3704f181c7eec95f0c'
+       OR (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc p
+            WHERE p.oid = pg_catalog.to_regprocedure('public.resolve_oauth_token_by_hash(text)'))
+         IS DISTINCT FROM '9786140c2976ec9d42e3981a17a0cfb7'
+       OR (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc p
+            WHERE p.oid = pg_catalog.to_regprocedure('public.tappa_hr_unit_assignment_week_is_open()'))
+         IS DISTINCT FROM '2a7adf7167449b9ac84eb4b7a39c22bd' THEN
+        RAISE EXCEPTION 'migration 00167 (M17-43) replaces op_begin_read, op_read_audit, op_register_oauth_client, resolve_oauth_token_by_hash and tappa_hr_unit_assignment_week_is_open whole with the bodies migrations 00166, 00107, 00105 and 00161 left plus its edits, and a live body is not that -- a migration in between changed it, and this file would silently undo that; rebase this file onto it. Migrate in order. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 END
@@ -250,7 +287,7 @@ REVOKE ALL ON FUNCTION public.op_register_oauth_client(text, text, text[], text[
 GRANT EXECUTE ON FUNCTION public.op_register_oauth_client(text, text, text[], text[], text, text) TO tappa_operator;
 
 -- --- 4. an app's scopes change ----------------------------------------------------------------------------------
--- The kind CHECK: 00107's set and 'oauth_client_scopes_changed', NOT VALID only when a row of a kind outside it
+-- The kind CHECK: 00166's set and 'oauth_client_scopes_changed', NOT VALID only when a row of a kind outside it
 -- exists (00031's rule); the new kind's own shape; the read's filter and the log's recognition.
 ALTER TABLE operator_audit_log DROP CONSTRAINT operator_audit_log_kind_check;
 -- +goose StatementBegin
@@ -265,7 +302,8 @@ BEGIN
                                          'holding_member_removed', 'tenant_suspended', 'tenant_reinstated',
                                          'oauth_client_registered', 'oauth_client_secret_rotated',
                                          'oauth_client_redirects_changed', 'oauth_client_disabled',
-                                         'oauth_client_scopes_changed'])) THEN
+                                         'rms_connected_set', 'rms_connected_cleared', 'feed_corrections_opened',
+                                         'feed_corrections_closed', 'oauth_client_scopes_changed'])) THEN
         ALTER TABLE public.operator_audit_log ADD CONSTRAINT operator_audit_log_kind_check
             CHECK (kind IN ('login_failed', 'unknown_email', 'totp_failed', 'locked',
                             'enrollment_failed', 'password_ok', 'login', 'enrollment',
@@ -275,7 +313,8 @@ BEGIN
                             'holding_member_removed', 'tenant_suspended', 'tenant_reinstated',
                             'oauth_client_registered', 'oauth_client_secret_rotated',
                             'oauth_client_redirects_changed', 'oauth_client_disabled',
-                            'oauth_client_scopes_changed'))
+                            'rms_connected_set', 'rms_connected_cleared', 'feed_corrections_opened',
+                            'feed_corrections_closed', 'oauth_client_scopes_changed'))
             NOT VALID;
     ELSE
         ALTER TABLE public.operator_audit_log ADD CONSTRAINT operator_audit_log_kind_check
@@ -287,7 +326,8 @@ BEGIN
                             'holding_member_removed', 'tenant_suspended', 'tenant_reinstated',
                             'oauth_client_registered', 'oauth_client_secret_rotated',
                             'oauth_client_redirects_changed', 'oauth_client_disabled',
-                            'oauth_client_scopes_changed'));
+                            'rms_connected_set', 'rms_connected_cleared', 'feed_corrections_opened',
+                            'feed_corrections_closed', 'oauth_client_scopes_changed'));
     END IF;
 END
 $$;
@@ -376,7 +416,7 @@ ALTER FUNCTION public.op_set_oauth_client_scopes(text, uuid, text[]) OWNER TO ta
 REVOKE ALL ON FUNCTION public.op_set_oauth_client_scopes(text, uuid, text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.op_set_oauth_client_scopes(text, uuid, text[]) TO tappa_operator;
 
--- op_begin_read: 00107's body, the new kind in the log filter's closed list.
+-- op_begin_read: 00166's body, the new kind in the log filter's closed list.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION public.op_begin_read(p_session text, p_kind text, p_params jsonb)
     RETURNS text
@@ -525,7 +565,10 @@ BEGIN
                                                    'tenant_reinstated', 'oauth_client_registered',
                                                    'oauth_client_secret_rotated',
                                                    'oauth_client_redirects_changed',
-                                                   'oauth_client_disabled',
+                                                   'oauth_client_disabled', 'rms_connected_set',
+                                                   'rms_connected_cleared',
+                                                   'feed_corrections_opened',
+                                                   'feed_corrections_closed',
                                                    'oauth_client_scopes_changed') THEN
                 RAISE EXCEPTION 'op_begin_read: read parameters refused'
                     USING ERRCODE = 'invalid_parameter_value';
@@ -584,7 +627,7 @@ ALTER FUNCTION public.op_begin_read(text, text, jsonb) OWNER TO tappa_opdefiner;
 REVOKE ALL ON FUNCTION public.op_begin_read(text, text, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.op_begin_read(text, text, jsonb) TO tappa_operator;
 
--- op_read_audit: 00107's body, the new kind in the filter's list and its row recognised by its shape.
+-- op_read_audit: 00166's body, the new kind in the filter's list and its row recognised by its shape.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION public.op_read_audit(p_session text, p_ticket text, p_kind text,
                                      p_page_number integer, p_page_size integer)
@@ -661,7 +704,10 @@ BEGIN
                                                             'tenant_reinstated', 'oauth_client_registered',
                                                             'oauth_client_secret_rotated',
                                                             'oauth_client_redirects_changed',
-                                                            'oauth_client_disabled',
+                                                            'oauth_client_disabled', 'rms_connected_set',
+                                                            'rms_connected_cleared',
+                                                            'feed_corrections_opened',
+                                                            'feed_corrections_closed',
                                                             'oauth_client_scopes_changed')
                        WHEN p.kind = 'read' THEN
                             p.target_scope IN ('legal_versions', 'tenant_detail', 'tenant_plaques', 'tenant_billing',
@@ -780,9 +826,9 @@ GRANT EXECUTE ON FUNCTION public.resolve_oauth_token_by_hash(text) TO tappa_app;
 -- them. The tables are LOCKED BEFORE THEY ARE LOOKED AT, in the Up's order. Only a role that sees every row may
 -- judge "no such row" (00127's guard): the tables are FORCE RLS.
 --
--- The CHECKs come back by 00104's and 00127's texts, VALID as they were; the functions by 00161's, 00107's and
--- 00105's bodies, byte for byte; source's DEFAULT is 00127's 'panel'; op_set_oauth_client_scopes, its UPDATE and
--- its shape go; the audit kind CHECK is 00107's again, NOT VALID when a row of the new kind stays (00107's own
+-- The CHECKs come back by 00104's and 00127's texts, VALID as they were; the functions by 00161's, 00166's, 00107's
+-- and 00105's bodies, byte for byte; source's DEFAULT is 00127's 'panel'; op_set_oauth_client_scopes, its UPDATE and
+-- its shape go; the audit kind CHECK is 00166's again, NOT VALID when a row of the new kind stays (00107's own
 -- rule: the operator's record is append-only and outlives the writer).
 SET LOCAL lock_timeout = '1s';
 
@@ -929,7 +975,10 @@ BEGIN
                                                             'tenant_reinstated', 'oauth_client_registered',
                                                             'oauth_client_secret_rotated',
                                                             'oauth_client_redirects_changed',
-                                                            'oauth_client_disabled')
+                                                            'oauth_client_disabled', 'rms_connected_set',
+                                                            'rms_connected_cleared',
+                                                            'feed_corrections_opened',
+                                                            'feed_corrections_closed')
                        WHEN p.kind = 'read' THEN
                             p.target_scope IN ('legal_versions', 'tenant_detail', 'tenant_plaques', 'tenant_billing',
                                                 'tenant_vat', 'holdings', 'oauth_clients')
@@ -1140,7 +1189,10 @@ BEGIN
                                                    'tenant_reinstated', 'oauth_client_registered',
                                                    'oauth_client_secret_rotated',
                                                    'oauth_client_redirects_changed',
-                                                   'oauth_client_disabled') THEN
+                                                   'oauth_client_disabled', 'rms_connected_set',
+                                                   'rms_connected_cleared',
+                                                   'feed_corrections_opened',
+                                                   'feed_corrections_closed') THEN
                 RAISE EXCEPTION 'op_begin_read: read parameters refused'
                     USING ERRCODE = 'invalid_parameter_value';
             END IF;
@@ -1211,7 +1263,9 @@ BEGIN
                                          'tenant_api_disabled', 'holding_created', 'holding_member_added',
                                          'holding_member_removed', 'tenant_suspended', 'tenant_reinstated',
                                          'oauth_client_registered', 'oauth_client_secret_rotated',
-                                         'oauth_client_redirects_changed', 'oauth_client_disabled'])) THEN
+                                         'oauth_client_redirects_changed', 'oauth_client_disabled',
+                                         'rms_connected_set', 'rms_connected_cleared', 'feed_corrections_opened',
+                                         'feed_corrections_closed'])) THEN
         ALTER TABLE public.operator_audit_log ADD CONSTRAINT operator_audit_log_kind_check
             CHECK (kind IN ('login_failed', 'unknown_email', 'totp_failed', 'locked',
                             'enrollment_failed', 'password_ok', 'login', 'enrollment',
@@ -1220,7 +1274,9 @@ BEGIN
                             'tenant_api_disabled', 'holding_created', 'holding_member_added',
                             'holding_member_removed', 'tenant_suspended', 'tenant_reinstated',
                             'oauth_client_registered', 'oauth_client_secret_rotated',
-                            'oauth_client_redirects_changed', 'oauth_client_disabled'))
+                            'oauth_client_redirects_changed', 'oauth_client_disabled',
+                            'rms_connected_set', 'rms_connected_cleared', 'feed_corrections_opened',
+                            'feed_corrections_closed'))
             NOT VALID;
     ELSE
         ALTER TABLE public.operator_audit_log ADD CONSTRAINT operator_audit_log_kind_check
@@ -1231,7 +1287,9 @@ BEGIN
                             'tenant_api_disabled', 'holding_created', 'holding_member_added',
                             'holding_member_removed', 'tenant_suspended', 'tenant_reinstated',
                             'oauth_client_registered', 'oauth_client_secret_rotated',
-                            'oauth_client_redirects_changed', 'oauth_client_disabled'));
+                            'oauth_client_redirects_changed', 'oauth_client_disabled',
+                            'rms_connected_set', 'rms_connected_cleared', 'feed_corrections_opened',
+                            'feed_corrections_closed'));
     END IF;
 END
 $$;

@@ -235,7 +235,7 @@ func TestEmployment00167_OpensWithASecondsLockTimeout(t *testing.T) {
 // TestEmployment00167_TheDown (Kabul 11, 15): over an api unit row and over a grant carrying a new scope it refuses
 // (55000) and changes nothing; as tappa_app it refuses at its runner guard (42501); run, source's set, its DEFAULT, the
 // four scope CHECKs and the functions are 00127's, 00104's, 00105's, 00107's and 00161's again, the scope writer, its
-// grant and its shape are gone and the audit kinds are 00107's; the Up takes them back.
+// grant and its shape are gone and the audit kinds are 00166's; the Up takes them back.
 func TestEmployment00167_TheDown(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, employmentFile)
@@ -311,6 +311,10 @@ func TestEmployment00167_TheDown(t *testing.T) {
 	up107, _ := opMigrationSections(t, "00107_register_oauth_clients_from_the_operator.sql")
 	up161, _ := opMigrationSections(t, weekLockFile)
 
+	opMustHoldTheTablesLockExclusive(t, ctx, tx)
+	aiExec(t, ctx, tx, `ALTER TABLE public.operator_audit_log DISABLE TRIGGER operator_audit_log_append_only;
+DELETE FROM public.operator_audit_log WHERE kind = 'oauth_client_scopes_changed';
+ALTER TABLE public.operator_audit_log ENABLE TRIGGER operator_audit_log_append_only`)
 	opRunSection(t, ctx, tx, down, "00167's Down")
 	source, def := state()
 	if !strings.Contains(source, "'panel'::text, 'backfill'::text]") || strings.Contains(source, "'api'") || def != "'panel'::text" {
@@ -333,8 +337,8 @@ func TestEmployment00167_TheDown(t *testing.T) {
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_proc WHERE proname = 'op_set_oauth_client_scopes'`); n != 0 {
 		t.Error("after the Down op_set_oauth_client_scopes is still there")
 	}
-	if kinds, _ := opConstraint(t, ctx, tx, "operator_audit_log", "operator_audit_log_kind_check"); kinds != opKindCheckDef(opAuditKinds107) {
-		t.Errorf("after the Down the audit kinds are %s, want 00107's", kinds)
+	if kinds, _ := opConstraint(t, ctx, tx, "operator_audit_log", "operator_audit_log_kind_check"); kinds != opKindCheckDef(opAuditKinds166) {
+		t.Errorf("after the Down the audit kinds are %s, want 00166's", kinds)
 	}
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM pg_constraint WHERE conname = 'operator_audit_log_oauth_client_scopes_shape'`); n != 0 {
 		t.Error("after the Down the scope change's shape is still there")
@@ -565,25 +569,26 @@ func TestEmployment00167_TheScopeWriterRefusesOutsideTheSetAndOtherCallers(t *te
 	})
 }
 
-// TestEmployment00167_TheOperatorBodiesAre00107sWithTheirEdits: op_begin_read, op_read_audit and op_register_oauth_client
-// are 00107's Up bodies, and resolve_oauth_token_by_hash 00105's, with exactly 00167's edits; 00167's Down gives each
+// TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits: op_begin_read and op_read_audit are 00166's Up bodies,
+// op_register_oauth_client 00107's and resolve_oauth_token_by_hash 00105's, with exactly 00167's edits; 00167's Down gives each
 // base body back verbatim; the live bodies are 00167's (the newest).
-func TestEmployment00167_TheOperatorBodiesAre00107sWithTheirEdits(t *testing.T) {
+func TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, employmentFile)
 	up107, _ := opMigrationSections(t, "00107_register_oauth_clients_from_the_operator.sql")
+	up166, _ := opMigrationSections(t, op00166File)
 	up105, _ := opMigrationSections(t, "00105_resolve_the_oauth_credentials.sql")
 	const k = "'oauth_client_scopes_changed'"
 	for fn, c := range map[string]struct {
 		base  string
 		edits [][2]string
 	}{
-		"op_begin_read": {up107, [][2]string{{
-			"                                                   'oauth_client_disabled') THEN",
-			"                                                   'oauth_client_disabled',\n                                                   " + k + ") THEN"}}},
-		"op_read_audit": {up107, [][2]string{
-			{"                                                            'oauth_client_redirects_changed',\n                                                            'oauth_client_disabled')",
-				"                                                            'oauth_client_redirects_changed',\n                                                            'oauth_client_disabled',\n                                                            " + k + ")"},
+		"op_begin_read": {up166, [][2]string{{
+			"                                                   'feed_corrections_closed') THEN",
+			"                                                   'feed_corrections_closed',\n                                                   " + k + ") THEN"}}},
+		"op_read_audit": {up166, [][2]string{
+			{"                                                            'feed_corrections_closed')\n",
+				"                                                            'feed_corrections_closed',\n                                                            " + k + ")\n"},
 			{"                       ELSE p.target_scope IS NULL AND p.detail = '{}'::jsonb",
 				"                       WHEN p.kind = 'oauth_client_scopes_changed' THEN\n" +
 					"                            p.target_scope IS NULL\n" +

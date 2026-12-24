@@ -381,6 +381,17 @@ func (h *hashRecorder) DisableTenantAPI(ctx context.Context, s string, id uuid.U
 	return h.fakeStore.DisableTenantAPI(ctx, s, id)
 }
 
+// The RMS marks' two writes (M17-42): the session hash.
+func (h *hashRecorder) SetRMSConnected(ctx context.Context, s string, id uuid.UUID, on bool) error {
+	h.record("SetRMSConnected", s)
+	return h.fakeStore.SetRMSConnected(ctx, s, id, on)
+}
+
+func (h *hashRecorder) SetFeedCorrections(ctx context.Context, s string, id uuid.UUID, on bool) error {
+	h.record("SetFeedCorrections", s)
+	return h.fakeStore.SetFeedCorrections(ctx, s, id, on)
+}
+
 // The plaque screen's call (OP-13): the session hash. The tenant id is printed on the
 // screen by design.
 func (h *hashRecorder) TenantPlaques(ctx context.Context, s string, id uuid.UUID) (db.TenantPlaqueInventory, error) {

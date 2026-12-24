@@ -6129,4 +6129,4 @@ Bu ADR'nin sözleşmesi (§1–§6) `op_*` için aynen geçerlidir. Değişenler
   satır `before: null` ile yazılır ve uygulama değişmez.
 - **Definer'ın sütun matrisine** `oauth_clients (UPDATE (allowed_scopes))` eklendi. Yazdığı tablo tenant kapsamsızdır
   (`oauth_clients`); tenant satırına dokunmaz, §4.5'in istisna sayımı değişmez. `op_begin_read`/`op_read_audit`
-  00167'de yeni türle yeniden tanımlandı (`TestEmployment00167_TheOperatorBodiesAre00107sWithTheirEdits`).
+  00167'de yeni türle yeniden tanımlandı (`TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`).

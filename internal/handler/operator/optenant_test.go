@@ -50,6 +50,15 @@ const (
 	// The close form: its button the phone's full width, its own width from the tablet.
 	apiCloseRest = ` class="flex flex-col md:block"><button type="submit" class="btn btn--quiet">Close the API</button></form>`
 
+	// The RMS card (M17-42): its state lines are the API card's; each form is one button.
+	rmsCard       = `<section class="op-card" aria-labelledby="tenant-rms">`
+	rmsHeading    = `<h2 id="tenant-rms" class="docket-label">RMS connection</h2>`
+	rmsFirstForm  = ` class="flex flex-col border-t border-dashed border-line pt-3.5 md:block">`
+	rmsClearForm  = ` class="flex flex-col md:block">`
+	rmsLaterHelp  = `<p class="text-xs leading-[1.45] text-ink/70">The connection can be cleared once the correction feed is closed.</p>`
+	rmsPrimaryBtn = `<button type="submit" class="btn btn--primary">`
+	rmsQuietBtn   = `<button type="submit" class="btn btn--quiet">`
+
 	suspensionCard      = `<section class="op-card" aria-labelledby="tenant-suspension">`
 	suspensionHeading   = `<h2 id="tenant-suspension" class="docket-label">Panel writes</h2>`
 	suspensionFacts     = `<dl class="grid grid-cols-1 gap-4 md:grid-cols-2">`
@@ -81,10 +90,15 @@ const (
 	reinstateP = "The business's panel accepts its writes again from its next request. The suspension and its lifting stay on " +
 		"record in the business's own audit log and in the operator audit log."
 	boxWords = "I have checked that this is the right tenant."
+
+	rmsConnectedWords    = "The business is marked connected to its RMS. Its correction feed opens only while it is."
+	rmsNotConnectedWords = "The business is not marked connected to an RMS. Mark it once its RMS is set up to work with this business."
 )
 
 // TestTenantOverviewScreen_IsTheFactsTheCountsAndTheTwoWriteCards (M13-08; screens.md §6 and its
-// "Panel writes card", README §2 annex (c), §6 "Card", "Fact grid", "Suspension card"): each
+// "Panel writes card", README §2 annex (c), §6 "Card", "Fact grid", "Suspension card"; M17-42 adds
+// the RMS card between the Integration API card and the Panel writes card, its three states one
+// in each of screens()'s first three renders): each
 // overview state -- screens()'s four "tenant overview" renders (active with the API open; unnamed,
 // the API closed under a code; suspended for a known reason; suspended for an unrecognised one)
 // and three rendered here (the API never opened; a refused open's warn notice with its rules; a
@@ -132,6 +146,8 @@ func TestTenantOverviewScreen_IsTheFactsTheCountsAndTheTwoWriteCards(t *testing.
 		BusinessType: "restaurant", Locations: "9", ActiveEmployees: "41", ActivePlaques: "9", ActiveAdmins: "2",
 		PlaquesPath: path + "/plaques", BillingPath: path + "/billing", VATPath: path + "/vat", Tabs: fixtureTabs,
 		API: operatorpages.TenantAPIView{OpenPath: path + "/integration", ClosePath: path + "/integration/close"},
+		RMS: operatorpages.TenantRMSView{ConnectPath: path + "/rms", ClearPath: path + "/rms/clear", FeedPath: path + "/rms/feed",
+			FeedClosePath: path + "/rms/feed/close"},
 		Suspension: operatorpages.TenantSuspensionView{SuspendPath: path + "/suspend", ReinstatePath: path + "/reinstate",
 			Reasons: []operatorpages.SuspensionReasonOption{{Value: "non_payment", Label: "Non-payment"},
 				{Value: "terms_breach", Label: "Breach of the terms"}, {Value: "security_hold", Label: "Security hold", Hold: true},
@@ -159,18 +175,19 @@ func TestTenantOverviewScreen_IsTheFactsTheCountsAndTheTwoWriteCards(t *testing.
 		noticeTag string
 		suspended bool
 		reason    string // the Reason fact's words
+		rms       string // feed-open, feed-closed (connected), none
 	}
 	const warnTag, okTag = `<section role="status" class="op-notice op-notice--warn">`, `<section role="status" class="op-notice op-notice--ok">`
 	states := map[string]state{
-		"tenant overview":                         {api: "open"},
-		"tenant overview, unnamed":                {api: "closed"},
-		"tenant overview, suspended":              {api: "open", suspended: true, reason: "Security hold"},
-		"tenant overview, an unrecognised reason": {api: "open", suspended: true, reason: "zz_later_reason Unrecognised"},
-		"tenant overview, never opened":           {api: "never"},
-		"tenant overview, a refused open": {api: "closed", noticeTag: warnTag, notice: "Not opened — nothing changed. The database opens " +
+		"tenant overview":                         {api: "open", rms: "feed-open"},
+		"tenant overview, unnamed":                {api: "closed", rms: "none"},
+		"tenant overview, suspended":              {api: "open", suspended: true, reason: "Security hold", rms: "feed-closed"},
+		"tenant overview, an unrecognised reason": {api: "open", suspended: true, reason: "zz_later_reason Unrecognised", rms: "feed-open"},
+		"tenant overview, never opened":           {api: "never", rms: "none"},
+		"tenant overview, a refused open": {api: "closed", rms: "none", noticeTag: warnTag, notice: "Not opened — nothing changed. The database opens " +
 			"the API under a code only when every rule below holds. The API section shows the business as it is now. The code is a " +
 			"capital letter followed by 1 to 15 capital letters or digits. The business exists."},
-		"tenant overview, closed": {api: "closed", noticeTag: okTag, notice: "Closed. The integration API is closed for this business: " +
+		"tenant overview, closed": {api: "closed", rms: "none", noticeTag: okTag, notice: "Closed. The integration API is closed for this business: " +
 			"its keys are refused from the next request and no webhook is sent. The code is kept."},
 	}
 	for rn, s := range states {
@@ -188,7 +205,7 @@ func TestTenantOverviewScreen_IsTheFactsTheCountsAndTheTwoWriteCards(t *testing.
 		if s.noticeTag != "" {
 			want = append(want, s.noticeTag)
 		}
-		want = append(want, apiCard, suspensionCard, overviewBack[:strings.Index(overviewBack, "<a ")])
+		want = append(want, apiCard, rmsCard, suspensionCard, overviewBack[:strings.Index(overviewBack, "<a ")])
 		var got []string
 		for _, k := range kids {
 			got = append(got, openingTag(k))
@@ -199,10 +216,10 @@ func TestTenantOverviewScreen_IsTheFactsTheCountsAndTheTwoWriteCards(t *testing.
 		if kids[len(kids)-1] != overviewBack {
 			t.Errorf("%s: the back links are %s, want %s", rn, kids[len(kids)-1], overviewBack)
 		}
-		facts, docket, api, sus := kids[0], kids[1], kids[len(kids)-3], kids[len(kids)-2]
+		facts, docket, api, rms, sus := kids[0], kids[1], kids[len(kids)-4], kids[len(kids)-3], kids[len(kids)-2]
 
 		// No top margin on a card's or a form's children.
-		for _, card := range []string{facts, api, sus} {
+		for _, card := range []string{facts, api, rms, sus} {
 			for _, child := range childElements(innerOf(card)) {
 				checkNoTopMargin(t, rn, child)
 				if strings.HasPrefix(child, "<form") {
@@ -228,6 +245,17 @@ func TestTenantOverviewScreen_IsTheFactsTheCountsAndTheTwoWriteCards(t *testing.
 			words = append(words, "Closed API code KF", apiClosedWords, "API code", apiHelpWords, "Open the API")
 		default:
 			words = append(words, "Closed No API code", apiNeverWords, "API code", apiHelpWords, "Open the API")
+		}
+		words = append(words, "RMS connection")
+		switch s.rms {
+		case "feed-open":
+			words = append(words, "Connected Since 2026-12-20 09:30 UTC", rmsConnectedWords, "Correction feed open Since 2026-12-22 09:30 UTC",
+				"Close the correction feed", "The connection can be cleared once the correction feed is closed.")
+		case "feed-closed":
+			words = append(words, "Connected Since 2026-12-20 09:30 UTC", rmsConnectedWords, "Correction feed closed", "Open the correction feed",
+				"Clear the connection")
+		default:
+			words = append(words, "Not connected", rmsNotConnectedWords, "Mark as connected")
 		}
 		words = append(words, "Panel writes")
 		if s.suspended {
@@ -279,6 +307,31 @@ func TestTenantOverviewScreen_IsTheFactsTheCountsAndTheTwoWriteCards(t *testing.
 			t.Errorf("%s: the close form %s is not there exactly when the API is open", rn, closeForm)
 		}
 
+		// The RMS card: heading, the state line, the sentence, [the feed's line,] the state's forms.
+		rmsForms := map[string][]string{
+			"none": {`<form method="post" action="` + path + `/rms"` + rmsFirstForm + rmsPrimaryBtn + "Mark as connected</button></form>"},
+			"feed-closed": {`<form method="post" action="` + path + `/rms/feed"` + rmsFirstForm + rmsPrimaryBtn + "Open the correction feed</button></form>",
+				`<form method="post" action="` + path + `/rms/clear"` + rmsClearForm + rmsQuietBtn + "Clear the connection</button></form>"},
+			"feed-open": {`<form method="post" action="` + path + `/rms/feed/close"` + rmsFirstForm + rmsQuietBtn + "Close the correction feed</button></form>"},
+		}[s.rms]
+		rkids := childElements(innerOf(rms))
+		wantR := 3 + btoi(s.rms != "none") + len(rmsForms) + btoi(s.rms == "feed-open")
+		if !strings.HasPrefix(rms, rmsCard+rmsHeading+apiState) || len(rkids) != wantR || !strings.HasPrefix(rkids[1], apiState) ||
+			!strings.HasPrefix(rkids[2], apiTextP) {
+			t.Errorf("%s: the RMS card is not heading, state line, sentence, [feed line,] forms: %q", rn, rkids)
+		} else {
+			first := 3 + btoi(s.rms != "none")
+			if s.rms != "none" && !strings.HasPrefix(rkids[3], apiState) {
+				t.Errorf("%s: the RMS card's feed line is %s", rn, rkids[3])
+			}
+			if got := rkids[first : first+len(rmsForms)]; !slices.Equal(got, rmsForms) {
+				t.Errorf("%s: the RMS card's forms are %q, want %q", rn, got, rmsForms)
+			}
+			if s.rms == "feed-open" && rkids[len(rkids)-1] != rmsLaterHelp {
+				t.Errorf("%s: the RMS card does not end with %s", rn, rmsLaterHelp)
+			}
+		}
+
 		// The Panel writes card.
 		action, h3, btn := "/suspend", suspendH3, suspendButton
 		chip := chipActive
@@ -320,8 +373,8 @@ func TestTenantOverviewScreen_IsTheFactsTheCountsAndTheTwoWriteCards(t *testing.
 		if !strings.Contains(inputs[0], ` class="op-input font-mono"`) {
 			t.Errorf("%s: the API code box is not a mono op-input: %s", rn, inputs[0])
 		}
-		if n := strings.Count(column, "<form"); n != 2+btoi(s.api == "open") {
-			t.Errorf("%s: %d form(s) in the column, want the open form, [the close form,] one suspension form", rn, n)
+		if n := strings.Count(column, "<form"); n != 2+btoi(s.api == "open")+len(rmsForms) {
+			t.Errorf("%s: %d form(s) in the column, want the open form, [the close form,] the RMS card's, one suspension form", rn, n)
 		}
 
 		// The anchors.

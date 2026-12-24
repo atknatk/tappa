@@ -66,6 +66,11 @@ var operatorRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/operator/tenants/{id}"},
 	{http.MethodPost, "/operator/tenants/{id}/integration"},
 	{http.MethodPost, "/operator/tenants/{id}/integration/close"},
+	// M17-42: the RMS marks' four writes (tenantrms.go).
+	{http.MethodPost, "/operator/tenants/{id}/rms"},
+	{http.MethodPost, "/operator/tenants/{id}/rms/clear"},
+	{http.MethodPost, "/operator/tenants/{id}/rms/feed"},
+	{http.MethodPost, "/operator/tenants/{id}/rms/feed/close"},
 	{http.MethodGet, "/operator/tenants/{id}/plaques"},
 	{http.MethodGet, "/operator/tenants/{id}/billing"},
 	{http.MethodPost, "/operator/tenants/{id}/billing"},
@@ -104,6 +109,9 @@ var (
 	holdingMembersPath = regexp.MustCompile(`^/operator/holdings/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/members$`)
 	holdingRemovePath  = regexp.MustCompile(`^/operator/holdings/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/members/` +
 		`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/remove$`)
+	// tenantRMSWritePath (M17-42): the overview's four RMS forms.
+	tenantRMSWritePath = regexp.MustCompile(
+		`^/operator/tenants/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/rms(/clear|/feed|/feed/close)?$`)
 	// tenantSuspensionPath (OP-15 C): the overview's two suspension forms.
 	tenantSuspensionPath = regexp.MustCompile(
 		`^/operator/tenants/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(suspend|reinstate)$`)
@@ -123,7 +131,7 @@ func mountedPath(v string) bool {
 	return tenantOverviewPath.MatchString(p) || tenantPlaquesPath.MatchString(p) || tenantBillingPath.MatchString(p) ||
 		tenantVATPath.MatchString(p) || holdingMembersPath.MatchString(p) || holdingRemovePath.MatchString(p) ||
 		tenantAPIPath.MatchString(p) || tenantAPIClosePath.MatchString(p) || tenantSuspensionPath.MatchString(p) ||
-		appWritePath.MatchString(p)
+		tenantRMSWritePath.MatchString(p) || appWritePath.MatchString(p)
 }
 
 // appWritePath is a concrete path of the app registry's three per-app writes (issue #37).
@@ -199,7 +207,8 @@ func TestHostGate_OperatorRoutesAnswerTheRoutersOwn404OnEveryOtherHost(t *testin
 		"/operator/logout", "/operator/tenants", "/operator/tenants/x", "/operator/tenants/" + uuidString(t),
 		"/operator/tenants/" + uuidString(t) + "/plaques", "/operator/tenants/" + uuidString(t) + "/billing",
 		"/operator/tenants/" + uuidString(t) + "/vat", "/operator/tenants/" + uuidString(t) + "/suspend",
-		"/operator/tenants/" + uuidString(t) + "/reinstate", "/operator/legal",
+		"/operator/tenants/" + uuidString(t) + "/reinstate", "/operator/tenants/" + uuidString(t) + "/rms",
+		"/operator/tenants/" + uuidString(t) + "/rms/feed/close", "/operator/legal",
 		"/operator/audit", "/operator/holdings", "/operator/holdings?page=2",
 		"/operator/holdings/" + uuidString(t) + "/members",
 		"/operator/holdings/" + uuidString(t) + "/members/" + uuidString(t) + "/remove", "/operator/no-such"}
@@ -610,12 +619,20 @@ func screens(t *testing.T) map[string]string {
 		API: operatorpages.TenantAPIView{Open: true, OpenedAt: "2026-10-16 09:30 UTC", Code: "KF",
 			OpenPath: row.Path + "/integration", ClosePath: row.Path + "/integration/close"},
 		Suspension: operatorpages.TenantSuspensionView{SuspendPath: row.Path + "/suspend", ReinstatePath: row.Path + "/reinstate",
-			Reasons: reasons}}
-	// The unnamed one is closed (M11 API-13a): the open form alone, no Close button.
+			Reasons: reasons},
+		RMS: operatorpages.TenantRMSView{Connected: true, ConnectedAt: "2026-12-20 09:30 UTC", FeedOpen: true, FeedFrom: "2026-12-22 09:30 UTC",
+			ConnectPath: row.Path + "/rms", ClearPath: row.Path + "/rms/clear", FeedPath: row.Path + "/rms/feed",
+			FeedClosePath: row.Path + "/rms/feed/close"}}
+	// The unnamed one is closed (M11 API-13a): the open form alone, no Close button; and (M17-42)
+	// not connected to an RMS: the mark form alone.
 	unnamedOverview := overview
 	unnamedOverview.Name = unnamed
 	unnamedOverview.API.Open, unnamedOverview.API.OpenedAt = false, ""
+	unnamedOverview.RMS.Connected, unnamedOverview.RMS.ConnectedAt, unnamedOverview.RMS.FeedOpen, unnamedOverview.RMS.FeedFrom = false, "", false, ""
 	suspendedOverview, unknownReasonOverview := overview, overview
+	// The suspended one is connected with its correction feed closed (M17-42): the open-feed and
+	// clear forms.
+	suspendedOverview.RMS.FeedOpen, suspendedOverview.RMS.FeedFrom = false, ""
 	suspendedOverview.Suspension.Suspended, suspendedOverview.Suspension.Since = true, "2026-10-08 09:30 UTC"
 	suspendedOverview.Suspension.Reason = operatorpages.AuditWord{Text: "Security hold"}
 	unknownReasonOverview.Suspension = suspendedOverview.Suspension
@@ -1347,6 +1364,15 @@ func TestOperatorScreens_EveryActionAndLinkIsAMountedRoute(t *testing.T) {
 		strings.Count(all["tenant overview, unnamed"], `action="/operator/tenants/10000000-0000-4000-8000-000000000001/integration"`) != 1 ||
 		strings.Contains(all["tenant overview, unnamed"], `/integration/close"`) {
 		t.Fatal("CONTROL: the overview's integration API forms are not where they should be (open: both; closed: the open form alone)")
+	}
+	rmsForm := func(render, tail string) int {
+		return strings.Count(all[render], `<form method="post" action="/operator/tenants/10000000-0000-4000-8000-000000000001`+tail+`" class=`)
+	}
+	if rmsForm("tenant overview", "/rms/feed/close") != 1 || rmsForm("tenant overview", "/rms") != 0 || rmsForm("tenant overview", "/rms/clear") != 0 ||
+		rmsForm("tenant overview, unnamed", "/rms") != 1 || rmsForm("tenant overview, unnamed", "/rms/feed") != 0 ||
+		rmsForm("tenant overview, suspended", "/rms/feed") != 1 || rmsForm("tenant overview, suspended", "/rms/clear") != 1 ||
+		rmsForm("tenant overview, suspended", "/rms/feed/close") != 0 {
+		t.Fatal("CONTROL: the overview's RMS forms are not where they should be (feed open: close it; not connected: mark; connected, feed closed: open the feed, clear)")
 	}
 	if !strings.Contains(inMain("home"), `<a href="/operator/holdings" class="op-link">Holdings</a>`) ||
 		strings.Count(all["holdings"], `<form method="post" action="/operator/holdings" class=`) != 1 ||

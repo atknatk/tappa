@@ -600,13 +600,15 @@ func TestOperator00034_TheFunctionsAndTheirExactSignatures(t *testing.T) {
 		// Since 00039 (M11 API-1) two more definer functions write tenants and audit_log: the API
 		// gate's pair, whose own test holds the columns they reach.
 		// Since 00063 (M10 OP-15) the suspension's pair too; its own test holds the columns.
+		// Since 00166 (M17-42) the connected business's pair; its own test holds the columns.
 		{"write tenants", `(update|insert into|delete from)\s+public\.tenants`, []string{"op_disable_tenant_api", "op_enable_tenant_api", "op_record_vat_check",
-			"op_reinstate_tenant", "op_suspend_tenant"}},
+			"op_reinstate_tenant", "op_set_feed_corrections", "op_set_rms_connected", "op_suspend_tenant"}},
 		// Since 00042 (M11 API-1a) the two membership writers name it too (K6 rows of the tenants
 		// whose membership changed); their own test holds which rows. Since 00063 (M10 OP-15) the
-		// suspension's pair (their K6 rows).
+		// suspension's pair (their K6 rows); since 00166 (M17-42) the connected business's pair (theirs).
 		{"name audit_log", `public\.audit_log\M`, []string{"op_add_holding_member", "op_disable_tenant_api", "op_enable_tenant_api",
-			"op_record_vat_check", "op_reinstate_tenant", "op_remove_holding_member", "op_suspend_tenant"}},
+			"op_record_vat_check", "op_reinstate_tenant", "op_remove_holding_member", "op_set_feed_corrections", "op_set_rms_connected",
+			"op_suspend_tenant"}},
 		{"name the kind tenant_vat_checked", `tenant_vat_checked`, []string{"op_begin_read", "op_read_audit", "op_record_vat_check"}},
 	} {
 		if got := naming(c.re); !slices.Equal(got, c.want) {
@@ -670,9 +672,9 @@ func TestOperator00034_TheDefinerWritesTheVerdictAndNotTheNumber(t *testing.T) {
 	for _, c := range []struct{ role, table, priv, want string }{
 		// At HEAD: 00034's lists plus 00039's API columns (opDefinerTenantsSel39/Upd39),
 		// 00042's SELECT on api_code (opDefinerTenantsSel42) and 00063's two suspension columns
-		// (opDefinerTenantsSel63/Upd63).
-		{"tappa_opdefiner", "tenants", "SELECT", opDefinerTenantsSel63},
-		{"tappa_opdefiner", "tenants", "UPDATE", opDefinerTenantsUpd63},
+		// (opDefinerTenantsSel63/Upd63), and 00166's two connected-business marks (opDefinerTenantsSelHead/UpdHead).
+		{"tappa_opdefiner", "tenants", "SELECT", opDefinerTenantsSelHead},
+		{"tappa_opdefiner", "tenants", "UPDATE", opDefinerTenantsUpdHead},
 		{"tappa_opdefiner", "tenants", "INSERT", ""},
 		{"tappa_opdefiner", "audit_log", "INSERT", opDefinerAuditIns34},
 		{"tappa_opdefiner", "audit_log", "SELECT", ""},

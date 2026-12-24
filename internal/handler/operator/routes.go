@@ -49,15 +49,18 @@ import (
 //	/operator/tenants/{id}/suspend,
 //	POST
 //	/operator/tenants/{id}/reinstate;
-//	OP-15)
+//	OP-15) and a tenant's RMS marks
+//	(POST /operator/tenants/{id}/rms,
+//	/rms/clear, /rms/feed,
+//	/rms/feed/close; M17-42)
 //	sign-out (POST /operator/logout)   sameOriginGate(false) -> requireOperator -> logoutGate
 //
 // The reads behind sessionGate -- the legal page, the tenant list and search, the overview,
 // the plaques, the audit log, the billing months, the VAT screen and the holdings (the list, and
 // a refused holdings form that shows it again) -- each charge the read budget once more in their
 // handler (spendRead); an ask of VIES from the VAT screen charges the VIES budget as well
-// (spendVIES). The three holding writes read nothing and charge no read; nor do the two
-// suspension writes, which charge only the gate's request unit -- the overview their 303 lands on
+// (spendVIES). The three holding writes read nothing and charge no read; nor do the four RMS
+// writes, nor the two suspension writes, which charge only the gate's request unit -- the overview their 303 lands on
 // is a read (suspension.go).
 //
 // Sign-out is its own group, after the panel's measured lesson (adminlogin.go's sign-out
@@ -103,6 +106,11 @@ func (s *Surface) mount(r chi.Router) {
 			r.Get("/tenants/{id}", s.tenantOverview)
 			r.Post("/tenants/{id}/integration", s.enableTenantAPI)
 			r.Post("/tenants/{id}/integration/close", s.disableTenantAPI)
+			// The business's RMS marks (M17-42; tenantrms.go).
+			r.Post("/tenants/{id}/rms", s.markRMSConnected)
+			r.Post("/tenants/{id}/rms/clear", s.clearRMSConnected)
+			r.Post("/tenants/{id}/rms/feed", s.openFeedCorrections)
+			r.Post("/tenants/{id}/rms/feed/close", s.closeFeedCorrections)
 			r.Get("/tenants/{id}/plaques", s.tenantPlaques)
 			r.Get("/tenants/{id}/billing", s.tenantBilling)
 			r.Post("/tenants/{id}/billing", s.pageTenantBilling)

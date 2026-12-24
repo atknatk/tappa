@@ -1163,7 +1163,9 @@ func TestOAuthOp_EveryWriteLeavesItsAuditRow(t *testing.T) {
 
 // TestOperator00107_TheBodiesAre00063sWithTheirEdits -- 00107 replaces op_begin_read and op_read_audit
 // whole: undoing its edits gives 00063's Up bodies byte for byte, its Down gives those bodies back
-// verbatim, and the live bodies are the newest Up's (00167's since M17-43 S4).
+// verbatim, and the live bodies are the newest migration's. Since 00166 (M17-42) that is 00166's, which
+// TestOperator00166_TheBodiesAreTheEarlierOnesWithTheirEdits holds to 00107's plus its edits; since 00167 (M17-43 S4)
+// 00167's, which TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits holds to 00166's plus its own.
 func TestOperator00107_TheBodiesAre00063sWithTheirEdits(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, "00107_register_oauth_clients_from_the_operator.sql")
@@ -1212,8 +1214,8 @@ func TestOperator00107_TheBodiesAre00063sWithTheirEdits(t *testing.T) {
 		if err := tx.QueryRow(ctx, `SELECT prosrc FROM pg_proc WHERE proname = $1 AND pronamespace = 'public'::regnamespace`, fn).Scan(&live); err != nil {
 			t.Fatal(err)
 		}
-		// 00167 (M17-43 S4) replaces both again, 00107's bodies with its own edits
-		// (TestEmployment00167_TheOperatorBodiesAre00107sWithTheirEdits): the live body is the newest Up's.
+		// 00167 (M17-43 S4) replaces both again, 00166's bodies with its own edits
+		// (TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits): the live body is the newest Up's.
 		if live != opNewestUpBody(t, fn) {
 			t.Errorf("the live %s is not its newest migration's body", fn)
 		}

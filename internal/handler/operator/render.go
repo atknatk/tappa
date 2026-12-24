@@ -480,6 +480,16 @@ var (
 		BackLabel: "Back to the tenants",
 		SignedIn:  true,
 	}
+	// The RMS marks' four forms on the overview (tenantrms.go, M17-42): the fault page, the API's
+	// shape.
+	problemTenantRMSNotConfirmed = operatorpages.ProblemView{
+		Title: "The change was not confirmed",
+		Message: "The database did not confirm it. Open the business's overview again — its RMS section shows " +
+			"the marks as the database holds them — and try again from there if nothing changed.",
+		Back:      pathTenants,
+		BackLabel: "Back to the tenants",
+		SignedIn:  true,
+	}
 	problemHoldingChangeNotConfirmed = operatorpages.ProblemView{
 		Title: "The change was not confirmed",
 		Message: "The database did not confirm it. Open the holdings again — the list shows each holding's " +
@@ -588,7 +598,7 @@ func problemPages() []operatorpages.ProblemView {
 		problemVATUnreadable, problemVATNotRecorded,
 		problemHoldingsPageRefused, problemHoldingNotAnID, problemHoldingFormTooLarge, problemHoldingsUnreadable,
 		problemHoldingNotCreated, problemHoldingChangeNotConfirmed,
-		problemTenantAPIFormTooLarge, problemTenantAPINotConfirmed,
+		problemTenantAPIFormTooLarge, problemTenantAPINotConfirmed, problemTenantRMSNotConfirmed,
 		problemSuspensionFormTooLarge, problemSuspensionUnconfirmed, problemSuspensionReasonRefused,
 		problemReinstateUnconfirmed, problemSuspendNotConfirmed, problemReinstateNotConfirmed,
 		problemAppsUnreadable, problemAppFormTooLarge, problemAppNotAnID, problemAppNotSaved,

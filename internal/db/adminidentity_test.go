@@ -964,6 +964,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// every row other packages' tests commit -- set aside the same way (clSetAside's statements).
 			down = clSetAsideSQL + "\n" + down
 		}
+		if n == opRMSMarkMigration {
+			// M17-42: 00166's Down refuses while a business carries a mark, and the operator E2E tests commit
+			// marks they clear in their cleanup -- set aside the same way (cleared in the walk's transaction).
+			down = opRMSMarkSetAsideSQL + "\n" + down
+		}
 		if n == returnedMarkMigration {
 			// M17-07: 00139's Down refuses while a person carries the returned mark, and the billing and unarchive
 			// tests commit marked rows -- set aside the same way (returnedMarkSetAsideSQL; 00141's Down, which ran

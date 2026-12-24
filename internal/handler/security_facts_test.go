@@ -871,7 +871,8 @@ func operatorViolation(s securityFactSources) string {
 	// CONTROL against a blind scan: the account changes the console is known to make are
 	// all seen as changes.
 	for _, name := range []string{"op_suspend_tenant", "op_reinstate_tenant", "op_enable_tenant_api",
-		"op_disable_tenant_api", "op_add_holding_member", "op_remove_holding_member"} {
+		"op_disable_tenant_api", "op_add_holding_member", "op_remove_holding_member",
+		"op_set_rms_connected", "op_set_feed_corrections"} {
 		if !writers[name] {
 			return "the scan no longer sees " + name + " change an account"
 		}
