@@ -2411,16 +2411,22 @@ report FAIL R5d "tappa.admin_actor tek yardimcinin disinda — dogrulanmamis bir
 # hemen ardindan `'<ad>'` ve virgul gelmeli ve <ad> R5E_SET_CONFIG'de olmali. Birlestirme, degisken, parametre,
 # satir sonunda kalan ilk arguman ve listede olmayan ad reddedilir; yorum da sayilir (bir yorum cagrinin
 # bicimini yaziyorsa listeden bir adla yazar). Kapsam R5c'ninki (db/queries dahil), migration'lar haric (R5b'nin
-# kendi kurali) ve `_test.go` haric. Liste sevk edilen agactan olculdu (8 cagri, 6 ad: internal/db/tenant.go,
-# lockwait.go, adminauth/actor.go, apikey/writes.go); aktor ve kaynak isaretinin YERINI ayrica R5d bagler. Yeni
+# kendi kurali) ve `_test.go` haric. Liste sevk edilen agactan olculdu (ilk olcum M17-05'te: 8 cagri, 6 ad --
+# internal/db/tenant.go, lockwait.go, adminauth/actor.go, apikey/writes.go; sonra db/queries/worklock.sql ve
+# retention.sql ile uretilen ikizleri, bugun 8 ad); aktor ve kaynak isaretinin YERINI ayrica R5d bagler. Yeni
 # bir ad yalniz okunup gerekcesi yazilarak eklenir.
 #   ⚠️ KANIT DEGILDIR: `SET LOCAL` ayar adini bir TANIMLAYICI olarak alir ve bind parametresi almaz; Go'da
 #   parcalardan kurulan bir `SET` metni yine hicbir satir-grep'ine gorunmez (R5c'nin siniri).
 # Pin: cmd/tappa/scripttest TestRedline_R5e_EverySetConfigNamesAListedSetting.
 # tappa.hr_unit_weeks (M17-31): haftalik kilidin bildirimi; YERINI R5g baglar.
-R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks"
+# transaction_read_only (M16-63): saklama kuru sayiminin islemi salt okumaya gecirmesi (db/queries/retention.sql,
+# MarkRetentionReadOnly). DEGERI de okunur: bu ad yalniz ikinci arguman duz 'on' iken sayilir (R5E_READ_ONLY_ON);
+# 'off', bir parametre ya da baska bir deger reddedilir -- yani depo genelinde yalniz DARALTAN bicim gecer. Paketin
+# icinde cagrinin YERINI ayrica internal/domain/retention'in kaynak taramasi baglar (tek cagri, readOnlyTenant'ta).
+R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks transaction_read_only"
 R5E_CALL='set_config"?[[:space:]]*\('
 R5E_NAMED="set_config\"?[[:space:]]*\\([[:space:]]*'([a-z0-9_.]+)'[[:space:]]*,"
+R5E_READ_ONLY_ON="^[[:space:]]*'on'[[:space:]]*,"
 r5e_hits=$(scan_in R5C_SCOPE -i -e 'set_config"?\s*\(' --glob '!*_test.go' --glob '!db/migrations/**' || true)
 r5e_bad=""
 while IFS= read -r hit; do
@@ -2432,8 +2438,13 @@ while IFS= read -r hit; do
   n_ok=0
   rest=$lower
   while [[ $rest =~ $R5E_NAMED ]]; do
-    [[ " $R5E_SET_CONFIG " == *" ${BASH_REMATCH[1]} "* ]] && n_ok=$((n_ok + 1))
+    r5e_name=${BASH_REMATCH[1]}
     rest=${rest#*"${BASH_REMATCH[0]}"}
+    if [[ " $R5E_SET_CONFIG " == *" $r5e_name "* ]]; then
+      if [[ $r5e_name != transaction_read_only ]] || [[ $rest =~ $R5E_READ_ONLY_ON ]]; then
+        n_ok=$((n_ok + 1))
+      fi
+    fi
   done
   (( n_call == n_ok )) || r5e_bad+="$hit  (set_config'in ilk argumani TEK bir duz dize sabiti ve R5E_SET_CONFIG'de olmali)"$'\n'
 done <<<"$r5e_hits"

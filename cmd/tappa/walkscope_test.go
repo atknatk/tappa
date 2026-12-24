@@ -65,6 +65,7 @@ var walkScopeListed = map[string]string{
 	"internal/httpx/static_cache_test.go:TestStaticImmutableRule_OnlyVersionedNames":                      "the embedded static file system, not the disk",
 	"internal/sandbox/virtualuid_db_test.go:theWritersAskTheDoorFirst":                                    "skips every directory whose path starts with a dot",
 	"internal/webhook/delivery/delivery_test.go:TestPace_IsReachedOnlyFromTests":                          "skips every directory whose name starts with a dot",
+	"internal/domain/retention/wiring_test.go:retentionProductFiles":                                      "skips every directory whose name starts with a dot",
 }
 
 // treeWalk is one filepath.Walk / filepath.WalkDir / fs.WalkDir call in a test file.

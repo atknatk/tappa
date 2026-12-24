@@ -385,6 +385,7 @@ Bunlar ajanın yapamayacağı işlerdir; ilgili kart bunlar olmadan başlamaz.
 | H | M16-60 | ~~Operatör yüzeyinden KDV'siz işletme~~ — **düştü (2026-11-25, K-C2)** | — |
 | H | M16-61 | İşletme silmesinin tamamlanması — uygulama tarafı (K-A, K-D; numara commit anında) | iki |
 | H | M16-62 | Taban ölçümü ve SigNoz kuralları (Faz H birleştirmesinden önce) | tek |
+| H | M16-63 | Q13 hazırlığı: yalnız sayan saklama iskeleti, kuru sayım, envanter, taslaklar (migration yok) | iki |
 | F | M16-27 | Gizlilik: `/legal/privacy`, mağaza etiketleri | tek |
 | F | M16-28 | İmza, iç test dağıtımı, sürüm süreci | iki |
 | F | M16-29 | KF/KM pilotu ve M16 kapanışı | tek |
@@ -4038,6 +4039,89 @@ kilitlenme yok) *[B7-M3a]* ve **`op_cancel_business_deletion` ile silici yarış
 sonra kazanırsa iptal tamamlanmış talepte etkisizdir) *[B7-M3b]* · [H61-o] silmeden sonra eski bir personelin plaket dokunuşu `transactions` satırı **yazmaz** (iptal edilmiş oturum dalı)
 *[B5-O2]*; silinmiş işletmede T59 (a)'nın `tap.signed_out_phone` satırı da **yazılmaz**, çünkü silici `staff_password_signin`'i `false` yapar (adım 6) ve T59 (a) yalnız ayarı
 açık işletmede yazar *[A6-cosmetic]* · [H61-p] her `admin_invites` satırı (kullanılmış dahil) yer tutucuyu taşır ve `email_ascii` / `filled` / `≤ 120` CHECK'lerini geçer.
+
+## M16-63 — Q13 hazırlığı: yalnız sayan saklama iskeleti, kuru sayım, envanter, taslaklar
+
+> Yazıldı 2026-12-24 (koordinatör onayı, kullanıcı vekili; Q13'ün hukuk cevabı beklenirken); mercek turu 1'in bulgularıyla yeniden
+> yazıldı (2026-12-24). **Hiçbir şey silmez ya da anonimleştirmez;** süreler `[N]` boş kalır; migration yok (gerekirse önce
+> koordinatöre sorulur); üretimde koşmaz; yayımlanan metin yok. M16-61'in ve Q13'ün ayrılmış silme yerlerine (`personalPlaces`'in iki
+> boş satırı) dokunmaz.
+
+- **Bağımlılık:** yok (M16-61'den bağımsız; Q13'ün cevabı beklenmez) · **Mercek: iki** (+ `tappa-security-auditor`, (1) ve (2)) ·
+  **Kırmızı çizgi:** §4.3, §4.5, §7 (K6) · **Dal:** `m16-q13-prep` (ortak `edc13905`'ten)
+- **Commit'ler:** `feat(retention): count what a retention period would reach` · `docs(deploy): count the Q13 dry run per business` ·
+  (3) ve (4) yazıldı: `1720209d`, `d6d14134`
+
+**Tanım (iki yolda aynı).** *Ayrılmış kişi:* `employees.status = 'deactivated'` ve `termination_date` **kesimden önce**; kesim = saatin
+işletme dilimindeki (`tenants.timezone`) tarihi eksi `after_days`. *Tarihsiz arşiv:* `status = 'deactivated'` ve `termination_date IS NULL`.
+`termination_date` 00124'te geri doldurmasız geldi ve 00137 onu yalnız kendinden sonraki geçişlerde damgalar; 00137'den önce arşivlenen
+herkes tarihsizdir (üretimde bugün arşivlenmiş herkes). **Tarih uydurulmaz:** `deactivated_at` yedek olarak kullanılmaz (00016 tarihsiz
+`deactivated` satırının var olduğunu söyler); tarihsiz arşivin nasıl ele alınacağına **silme kartı (M16-61; kişi için Q13 kart A) karar
+verir.** İşletme başına beş sayı: (1) ayrılmış kişi; (2) tarihsiz arşiv; (3) ayrılmış kişilerin değer taşıyan `employee_personal_details`
+satırı (on değer sütunundan en az biri dolu; `greetings_enabled` varsayılanlı olduğundan sayılmaz); (4) ayrılmış kişilerin `leave_records`
+satırları; (5) o kayıtların `leave_steps` satırları.
+
+**Kabul kriterleri**
+1. **Saklama iskeleti** (yeni paket `internal/domain/retention`): `Counter.Count(ctx, tenant, now, afterDays) (Counts, error)` ve
+   `Run(ctx, now, afterDays)`.
+   - **Anahtar:** tüketici arayüzü `Switch.Tenants() []uuid.UUID` — boş liste hiçbir işletme (varsayılan **kapalı**); `Run` yalnız bu
+     listeyi sayar, işletmeleri **asla listelemez**. Config anahtarı, zamanlayıcı ve `cmd/tappa` bağlantısı bu kartta **yoktur** (Q13 kart B).
+   - Saat ve `afterDays` argümandır; ürün kodunda süre sabiti yok; `afterDays < 0` reddedilir.
+   - **Salt okuma:** okuma tek bir paket içi yardımcıdan geçer (`readOnlyTenant`): `db.WithTenant`'ın `fn`'inin ilk ifadesi sqlc
+     `MarkRetentionReadOnly` (`SELECT set_config('transaction_read_only', 'on', true)`); ardından `CountRetentionReach` (tek ifade, beş
+     sayı, açık `tenant_id` yüklemi). İkisi `db/queries/retention.sql`'dedir. Öncül — işlemin ortasında salt okumaya geçmek serbesttir,
+     yalnız ters yön reddedilir — **CI'da ilk ölçülen şeydir** (b'nin testi); tutmazsa yol koordinatöre sorulur.
+   - **Log:** işletme başına tek satır — tenant id, `afterDays` ve beş sayı; kişi id'si, ad ya da K6 değeri **asla** (§7).
+   - **Yazma yolu olmadığının kanıtı — neyi kanıtladığıyla.** (a) Kaynak taraması (paketin test dışı Go dosyaları + `retention.sql`) beş
+     kural, her biri dikilmiş bir **KONTROL** metninde kırmızı olur: (a1) `retention.sql`'in her ifadesi `SELECT` ile başlar ve
+     `INSERT|UPDATE|DELETE|TRUNCATE|MERGE` içermez; (a2) Go dize sabitlerinde bu beş fiil yoktur; (a3) `store` çağrıları yalnız adlı izin
+     listesindendir — `MarkRetentionReadOnly`, `CountRetentionReach` (`retention.sql`'in ad kümesiyle birebir); (a4) `Query(`, `QueryRow(`,
+     `Exec(` çağrısı yoktur (ham SQL dizesi yolu kapalı); (a5) paketin import'ları adlı bir izin listesindendir — standart kütüphanenin
+     `context`, `errors`, `fmt`, `log/slog`, `time`'ı, `github.com/google/uuid`, `github.com/jackc/pgx/v5`, `internal/db`, `internal/store`
+     (başka bir alan paketi ya da HTTP yok; adlandırılmış, nokta ya da boş import yok — `st "…/internal/store"` a3'ü ve "r"yi atlatamaz; `db.` ve `pgx.`'ten yalnız `TxFunc`, `Tx`, `ErrNoRows` adları; **KONTROL:** dikilmiş bir `internal/domain/tenant` ve `net/http` import'u, yeniden adlandırılmış ve nokta `store` import'u, `db.DB`, `db.WithTenantIn` ve `pgx.BeginFunc` kırmızı). Bu tarama *"paketin kaynağında yazma ifadesi yok"* der; çalışma anını kanıtlamaz.
+     (b) DB: `readOnlyTenant`'a verilen bir `fn`'deki `INSERT` 25006 ile reddedilir (paket içi test, aynı yardımcı); **KONTROL:** aynı
+     `INSERT` düz `db.WithTenant`'ta geçer (geri alınır). Tarama ayrıca `Count`'un okumayı yalnız `readOnlyTenant`'tan yaptığını ve
+     paketteki tek `WithTenant` çağrısının onun içinde olduğunu sınar. İkisi birlikte *"Count'un işlemi salt okumadır ve paket yazma
+     ifadesi taşımaz"* der.
+   - **DB testleri:** iki işletme — **RLS:** `tappa_app` olarak A'nın `WithTenant`'ında `CountRetentionReach(B)` satır vermez (yüklem B'yi adlandırır, gizleyen RLS'tir; **KONTROL:** B'nin bağlamında B'nin sayıları) ve açık yüklem: A'nın sayımı B'nin satırlarını içermez; kesimin iki yanında ayrılmış kişi; **tarihsiz arşiv fikstürü** (sayı (2)
+     ve (1)'e girmediği); dolu ve boş kişisel satır; izin kaydı ve adımları; `active`/`invited` kişi sayılmaz; dilim kenarı (kesim günü
+     işletmenin diliminde). Saat olarak test veritabanının `now()`'ını okuyup `Count`'a verir.
+   - **İzin listeleri bilinçli genişler** (adlarıyla): `personalStatements`'a `CountRetentionReach` — *"the retention dry run: a count,
+     never a value"*; `personalPlaces`'e `internal/domain/retention/count.go` · `Counter.Count` (`CountRetentionReach`'i
+     çağıran tek yer; `readOnlyTenant` tabloyu anmaz); `leavePlaces`'e `internal/domain/retention/count.go` (`internal/db/leave_test.go`). Ayrılmış silme yerleri değişmez.
+     `leaveNeverHere` ve `personalNeverHere` bugün `internal/domain/retention`'ı içermez (grep, 2026-12-24); açılışta yeniden ölçülür.
+     Yeni tablo ya da fonksiyon yok → `privCatalogAllowed` değişmez.
+   - **Depo geneli sabitler** (yapımda ölçüldü): `cmd/tappa/storekeyshape_test.go` — `storeSurface`'e iki imza, üretilen dosya
+     49 → 50, sorgu dosyası 48 → 49, adlı ifade 484 → 486; `internal/handler/security_facts_test.go` `untenantedQueries`'e
+     `MarkRetentionReadOnly` (tablo anmaz, yalnız işlemin ayarı); `scripts/redline-check.sh` R5e'nin `R5E_SET_CONFIG`
+     listesine `transaction_read_only`, gerekçesiyle (yalnız daraltır; yerini paketin kaynak taraması bağlar).
+2. **Kuru sayım bloğu** (`deploy/README.md`, yeni bölüm, T22 deseni). Koşu: `tappa_owner` ile `psql -v ON_ERROR_STOP=1 -v after_days=<gün>`.
+   Sıra: `BEGIN READ ONLY;` → `lock_timeout` 2 sn, `statement_timeout` 60 sn → `SET LOCAL q13.after_days = :'after_days';` (redline R5e `set_config`'in adını kapalı listeden ister; `SET LOCAL` psql değişkenini aynı biçimde alır)
+   → tek `DO` bekçisi: rol superuser ya da BYPASSRLS değilse 42501; ayar tam sayı değilse **ya da `int` aralığının dışındaysa** bekçi
+   dönüşümü kendisi yakalar (`invalid_text_representation`, `numeric_value_out_of_range`) ve tek bir 22P02 ile durur; **negatifse ya da 36500'ü (yüz yıl) aşıyorsa ret**
+   (22023; tavan kesimin tarih aralığından taşmasını — 22008 — da önler; `Counter.Count`'un tavanı aynıdır, `ErrTooManyDays`) — sayı basmaz →
+   tek `SELECT` (gün `current_setting('q13.after_days')::int`'ten) → `ROLLBACK;`. Değişken verilmezse `:'after_days'` çözülmez ve blok
+   42601 ile durur.
+   - Çıktı işletme başına: **sıra numarası** + Tanım'ın beş sayısı; ad ve id yok. Sıra anahtarı: `row_number() OVER (ORDER BY` ayrılmış
+     kişi `DESC`, tarihsiz arşiv `DESC`, kişisel satır `DESC`, izin kaydı `DESC`, izin adımı `DESC)`; satırlar aynı sırayla basılır
+     (eşitlik sırası tanımsız, id sızdırmaz). Kullanıcı adımıdır; üretimde koşulmaz.
+   - DB testi (`internal/domain/retention`): metni README'den okur (tek çapa), `:'after_days'`'i yerine koyup koşar. Fikstürün işletmesi
+     **ayırt edici** sayılar taşır (her biri farklı; bu test 8 / 4 / 6 / 12 / 14, `Count`'un testi 7 / 3 / 5 / 11 / 13); bu beş sayıyı taşıyan
+     satırlar işletme kurulunca **tam bir** artar (taban, bloğun kurulumdan önceki kendi sayımıdır: izin satırları silinemez, kullanılmış bir
+     veritabanı böyle bir satırı zaten taşır) ve aynı beş sayı `Counter.Count`'ta — iki tanım **fikstürde ayrışmaz**. Çıktı sütun adlarında id ya da ad yok; `tappa_app` ile 42501 ve
+     satır yok; değişkensiz metin 42601; negatif gün ve 36500'ü aşan gün 22023 (36500 koşar).
+3. **Envanter** — yazıldı (`docs/legal/data-inventory-draft.md`, `1720209d`): 14 satır, süreler `[N: …]`; ADR 0051 §2.9 madde 9'u
+   00123/00124/00144 ve kişi başına işlemle genişletir. Ölçülen not: madde 9'un `punch_claims.note`'u 00068'de yoktur — `note` yalnız
+   `punch_claim_decisions`'tadır (ADR 0051'e dokunulmadı; M16-61'in kapsamına koordinatör alır).
+4. **Taslaklar** — yazıldı (`d6d14134`; TASLAK, yayımlanmaz, hiçbir sayfadan bağlantısız; `docs/legal` hiçbir `go:embed`'e girmez —
+   ölçüldü): `docs/legal/privacy-draft.md` bölüm 9'un *"Attendance records: [DOĞRULA: …]"* paragrafı üç paragrafla değişti — mesai
+   kaydı `[N: mesai kaydı]`, kart bilgileri `[N: sicil alanları]` / `[N: sicil dışı]`, izin `[N: izin]` — ve altındaki `[DOĞRULA]` bunun
+   öneri olduğunu ve bugün hiçbir kodun uygulamadığını söyler; bölüm 10'un `[DOĞRULA]`'sı envantere işaret eder; kaynak tablosuna bir
+   satır. Operatör runbook'u taslağı `docs/legal/erasure-runbook-draft.md`. Kaynak belge metni yok (shingle taraması diff üstünde).
+
+*Testler.* [H63-a] kaynak taramasının beş kuralı + her birinin kontrolü · [H63-b] salt okuma 25006 + kontrolü · [H63-c] Tanım
+fikstürleri (kesim, tarihsiz arşiv, dilim, durumlar, RLS) · [H63-d] README bloğu = `Counter`, ayırt edici sayılarla · [H63-e] blok: rol
+bekçisi, değişkensiz durma, negatif gün, sütun adları · [H63-f] izin listeleri yeni yerleri tanır, ayrılmış silme yerleri boş kalır.
 
 ## M16-62 — Taban ölçümü ve SigNoz kuralları (Faz H birleştirmesinden ÖNCE)
 
