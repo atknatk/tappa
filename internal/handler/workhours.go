@@ -51,6 +51,17 @@ var (
 	workHoursUnitHref   = workHoursHref + "/unit"
 	workHoursLockHref   = workHoursHref + "/lock"
 	workHoursUnlockHref = workHoursHref + "/unlock"
+	// workHoursColumnsHref is head office's column menu (M17-39 choice 5): one's own display preference.
+	workHoursColumnsHref = workHoursHref + "/columns"
+)
+
+// The column menu's names (M17-39 choice 5): the stored preference's keys (adminauth.PrefWorkHoursColumns) and the
+// menu's checkbox names.
+const (
+	workHoursColumnFixed      = "fixed_hours"
+	workHoursColumnOvertime   = "overtime"
+	workHoursColumnPlanned    = "planned_hours"
+	workHoursColumnDifference = "difference"
 )
 
 // panelWorkHoursGrid is the slice of workhours.Service the page reads.
@@ -288,9 +299,16 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	v.Week = weekNavAt(workHoursHref, unit.ID(), week, workweek.WeekOf(today))
+	// The member's columns (choice 5): a hidden column's group is not asked for, so it is not computed. Difference
+	// needs Planned Hours' read, so either of the two asks for the plan.
+	chosen := a.workHoursChosen(r, id, scope)
+	var overtimeAsk *workhours.OvertimeAsk
+	if chosen.overtimeGroup() {
+		overtimeAsk = a.workHoursOvertimeAsk()
+	}
 	g, err := a.workHours.grid.Grid(r.Context(), workhours.GridQuery{
 		TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
-		Week: week, View: scope, CardView: cardView, Overtime: a.workHoursOvertimeAsk(), Planned: true,
+		Week: week, View: scope, CardView: cardView, Overtime: overtimeAsk, Planned: chosen.planGroup(),
 	})
 	if err != nil && a.workHours.invalid != nil && errors.Is(err, a.workHours.invalid) {
 		a.log.Error("panel: the work hours reader refused a unit the page allowed", "err", err)
@@ -303,11 +321,16 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 		a.renderPanel(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminWorkHours(v))
 		return
 	}
+	shape := workHoursShapeOf(g, chosen)
 	var open dayOpener
 	if a.workHours.day != nil {
-		open = workDayOpener(unit.ID(), week, workHoursShapeOf(g))
+		open = workDayOpener(unit.ID(), week, shape)
 	}
-	workHoursFill(&v, g, week, open)
+	workHoursFill(&v, g, week, open, shape)
+	if a.columns != nil && scope.All() {
+		v.Columns.Menu = &pages.WorkHoursMenu{Action: workHoursColumnsHref, Unit: unit.ID().String(),
+			Week: week.Monday().String(), Checked: chosen.shown()}
+	}
 	canLock := a.workHours.lock != nil && permission.Decide(actor, permission.ActWeekLock, target).Allow
 	v.Lock = workHoursLockOf(g.Lock, !permission.HeadOffice(actor), canLock, unit.ID(), week, zone)
 	if v.DayModal {
@@ -342,32 +365,123 @@ const (
 	workHoursOvertimeUnread   = "This month holds too many records to count Fixed Hours and Overtime, so neither column is drawn. The hours below are complete."
 )
 
-// workHoursColumnsOf is the column groups of the read, each drawn only when the grid read it: the Fixed Hours and
-// Overtime pair, and the Planned Hours and Difference pair (Grid.Planned: head office's view, a live week).
-func workHoursColumnsOf(g workhours.Grid) pages.WorkHoursColumns {
-	var c pages.WorkHoursColumns
-	switch g.Overtime {
-	case workhours.OvertimeRead:
-		c = pages.WorkHoursColumns{Show: true, FixedTip: workHoursFixedTip, OvertimeTip: workHoursOvertimeTip}
-		if g.HolidayCredit {
-			c.FixedTip = workHoursFixedTipHolidays
-		}
-	case workhours.OvertimeTooMany:
-		c = pages.WorkHoursColumns{Unread: workHoursOvertimeUnread}
+// workHoursColumnsOf is the four columns as shape draws them, with the two hints and the unread month's line.
+func workHoursColumnsOf(g workhours.Grid, shape workHoursShape) pages.WorkHoursColumns {
+	c := pages.WorkHoursColumns{Shown: shape.shown(), FixedTip: workHoursFixedTip, OvertimeTip: workHoursOvertimeTip}
+	if g.HolidayCredit {
+		c.FixedTip = workHoursFixedTipHolidays
 	}
-	c.Plan = g.Planned
+	if g.Overtime == workhours.OvertimeTooMany {
+		c.Unread = workHoursOvertimeUnread
+	}
 	return c
 }
 
-// workHoursShape is the column groups a page drew (M17-39): Fixed Hours with Overtime, and Planned Hours with
-// Difference. The day modal carries it (?columns=1, ?planned=1, as zebra is) so a refreshed row and footer keep the
-// page's cells whatever the read after a write found; a group the page did not draw is not asked for.
-type workHoursShape struct{ overtime, plan bool }
+// workHoursShape is the columns a page drew (M17-39): Fixed Hours and Overtime (one read), Planned Hours and Difference
+// (one read). The day modal carries it (?columns=, ?planned=, as zebra is) so a refreshed row and footer keep the
+// page's cells whatever the read after a write found; a group the page drew none of is not asked for.
+type workHoursShape struct{ fixed, overtime, planned, difference bool }
 
-// workHoursShapeOf is the shape the page draws for g.
-func workHoursShapeOf(g workhours.Grid) workHoursShape {
-	c := workHoursColumnsOf(g)
-	return workHoursShape{overtime: c.Show, plan: c.Plan}
+// workHoursAllColumns is every column: the menu's default, and a branch's set (T16 (a): the grid reads the plan for no
+// branch, so a branch is drawn Total, Fixed Hours and Overtime and no menu).
+var workHoursAllColumns = workHoursShape{fixed: true, overtime: true, planned: true, difference: true}
+
+func (s workHoursShape) overtimeGroup() bool { return s.fixed || s.overtime }
+func (s workHoursShape) planGroup() bool     { return s.planned || s.difference }
+
+func (s workHoursShape) shown() pages.WorkHoursShown {
+	return pages.WorkHoursShown{Fixed: s.fixed, Overtime: s.overtime, Planned: s.planned, Difference: s.difference}
+}
+
+// workHoursShapeOf is what the page draws: a column the member chose and the grid read.
+func workHoursShapeOf(g workhours.Grid, chosen workHoursShape) workHoursShape {
+	read := g.Overtime == workhours.OvertimeRead
+	return workHoursShape{fixed: chosen.fixed && read, overtime: chosen.overtime && read,
+		planned: chosen.planned && g.Planned, difference: chosen.difference && g.Planned}
+}
+
+// The shape's two modal parameters: "1" both columns of a group, a column's name for one alone, "" neither.
+func (s workHoursShape) columnsValue() string {
+	return workHoursPair(s.fixed, s.overtime, workHoursColumnFixed, workHoursColumnOvertime)
+}
+
+func (s workHoursShape) plannedValue() string {
+	return workHoursPair(s.planned, s.difference, workHoursColumnPlanned, workHoursColumnDifference)
+}
+
+func workHoursPair(a, b bool, aName, bName string) string {
+	switch {
+	case a && b:
+		return "1"
+	case a:
+		return aName
+	case b:
+		return bName
+	}
+	return ""
+}
+
+// workHoursShapeFrom reads the modal's two parameters; a value it does not know is neither column.
+func workHoursShapeFrom(columns, planned string) workHoursShape {
+	return workHoursShape{
+		fixed: columns == "1" || columns == workHoursColumnFixed, overtime: columns == "1" || columns == workHoursColumnOvertime,
+		planned: planned == "1" || planned == workHoursColumnPlanned, difference: planned == "1" || planned == workHoursColumnDifference,
+	}
+}
+
+// workHoursChosen is the member's columns (choice 5): head office's stored menu, every column it did not turn off; a
+// read that fails, or a panel without preferences, is every column. A branch has no menu (workHoursAllColumns).
+func (a *AdminAuth) workHoursChosen(r *http.Request, id httpx.AdminIdentity, scope permission.View) workHoursShape {
+	if a.columns == nil || !scope.All() {
+		return workHoursAllColumns
+	}
+	cols, err := a.columns.Columns(r.Context(), id.Admin, adminauth.PrefWorkHoursColumns)
+	if err != nil {
+		a.log.Error("panel: could not read the work hours' columns", "err", err)
+		return workHoursAllColumns
+	}
+	shown := func(k string) bool {
+		on, set := cols[k]
+		return !set || on
+	}
+	return workHoursShape{fixed: shown(workHoursColumnFixed), overtime: shown(workHoursColumnOvertime),
+		planned: shown(workHoursColumnPlanned), difference: shown(workHoursColumnDifference)}
+}
+
+// workHoursColumnsSave stores the column menu (M17-39 choice 5, adminauth.PrefWorkHoursColumns) and returns to the same
+// unit's week. Only head office has a menu: anyone else's press writes nothing.
+func (a *AdminAuth) workHoursColumnsSave(w http.ResponseWriter, r *http.Request) {
+	id := httpx.AdminOf(r)
+	if !a.workHoursOn(id.TenantID()) {
+		http.NotFound(w, r)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxShiftsForm)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	back := workHoursHref
+	if unit, err := uuid.Parse(r.PostForm.Get("unit")); err == nil {
+		back = workHoursHref + "?unit=" + unit.String()
+		if d, ok := shiftsDate(r.PostForm.Get("week")); ok {
+			back += "&week=" + workweek.WeekOf(d).Monday().String()
+		}
+	}
+	if a.columns == nil || !id.Live() || !permission.HeadOffice(reviewActor(id.Admin)) {
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
+	cols := map[string]bool{}
+	for _, k := range []string{workHoursColumnFixed, workHoursColumnOvertime, workHoursColumnPlanned, workHoursColumnDifference} {
+		cols[k] = r.PostForm.Get(k) == "on"
+	}
+	if err := a.columns.SetColumns(r.Context(), id.Admin, adminauth.PrefWorkHoursColumns, cols); err != nil {
+		a.log.Error("panel: could not store the work hours' columns", "err", err)
+		a.writeFailed(w, r, err)
+		return
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 // workHoursFixed prints a Fixed Hours or a Planned Hours value: neither is ever negative, so it carries no sign; nil is
@@ -417,7 +531,7 @@ func workHoursTitle(c *pages.PanelChrome) {
 // 12; the page does not sort a second time), the footer the reader's sums (choice 14: a NotInSnapshot row is in no
 // footer). A TooMany read draws no figure. A row with records no business day took, and the week's total when the week
 // has any, carry the "Incomplete" mark (choice 15).
-func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week, open dayOpener) {
+func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week, open dayOpener, shape workHoursShape) {
 	v.TooMany, v.LabelsFailed = g.TooMany, g.LabelsFailed
 	days := week.Days()
 	for i, d := range days {
@@ -430,8 +544,7 @@ func workHoursFill(v *pages.WorkHoursView, g workhours.Grid, week workweek.Week,
 		v.Unbucketed = plural(g.Unbucketed, "record", "records") + " couldn't be placed in a work day — the totals are incomplete."
 	}
 	v.DayModal = open != nil && len(g.Rows) > 0
-	v.Columns = workHoursColumnsOf(g)
-	shape := workHoursShape{overtime: v.Columns.Show, plan: v.Columns.Plan}
+	v.Columns = workHoursColumnsOf(g, shape)
 	for n, p := range g.Rows {
 		v.Rows = append(v.Rows, workHoursRowOf(p, n%2 == 1, week, open, shape))
 	}
@@ -451,17 +564,13 @@ func workHoursFooterOf(g workhours.Grid, shape workHoursShape) pages.WorkHoursFo
 	f.Total = shiftplan.FormatScreen(g.Total)
 	f.Incomplete = g.Unbucketed > 0
 	f.Summary = plural(len(g.Rows), "person", "people")
-	if shape.overtime {
-		f.Columns, f.Fixed, f.Overtime = true, workHoursFixed(nil), workHoursSigned(nil)
-		if g.Overtime == workhours.OvertimeRead {
-			f.Fixed, f.Overtime = workHoursFixed(g.FixedTotal), workHoursSigned(g.OvertimeTotal)
-		}
+	f.Shown = shape.shown()
+	f.Fixed, f.Overtime, f.Planned, f.Difference = workHoursFixed(nil), workHoursSigned(nil), workHoursFixed(nil), workHoursSigned(nil)
+	if g.Overtime == workhours.OvertimeRead {
+		f.Fixed, f.Overtime = workHoursFixed(g.FixedTotal), workHoursSigned(g.OvertimeTotal)
 	}
-	if shape.plan {
-		f.PlanColumns, f.Planned, f.Difference = true, workHoursFixed(nil), workHoursSigned(nil)
-		if g.Planned {
-			f.Planned, f.Difference = workHoursFixed(g.PlannedTotal), workHoursSigned(g.DifferenceTotal)
-		}
+	if g.Planned {
+		f.Planned, f.Difference = workHoursFixed(g.PlannedTotal), workHoursSigned(g.DifferenceTotal)
 	}
 	return f
 }
@@ -476,12 +585,9 @@ func workHoursRowOf(p workhours.Row, zebra bool, week workweek.Week, open dayOpe
 	days := week.Days()
 	row := pages.WorkHoursRow{ID: p.EmployeeID.String(), Initials: initials(p.Name), Name: p.Name, Zebra: zebra,
 		NotInSnapshot: p.NotInSnapshot, Total: shiftplan.FormatScreen(p.Total)}
-	if shape.overtime {
-		row.Columns, row.Fixed, row.Overtime, row.OvertimeHint = true, workHoursFixed(p.Fixed), workHoursSigned(p.Overtime), workHoursHint(p)
-	}
-	if shape.plan {
-		row.PlanColumns, row.Planned, row.Difference = true, workHoursFixed(p.Planned), workHoursSigned(p.Difference)
-	}
+	row.Shown = shape.shown()
+	row.Fixed, row.Overtime, row.OvertimeHint = workHoursFixed(p.Fixed), workHoursSigned(p.Overtime), workHoursHint(p)
+	row.Planned, row.Difference = workHoursFixed(p.Planned), workHoursSigned(p.Difference)
 	if p.Unbucketed > 0 {
 		row.Incomplete = plural(p.Unbucketed, "record", "records") + " couldn't be placed in a work day"
 	}

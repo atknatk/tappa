@@ -179,15 +179,18 @@ func (a *AdminAuth) workDayGate(w http.ResponseWriter, r *http.Request, values u
 	// refuses nothing on it. Only head office's view draws either group (a branch's Fixed and Overtime are Bekleyen:
 	// T6, T9; T16 (a) gives a branch no Planned and no Difference), so only it may ask: a branch's flag would add
 	// unheaded cells to its row.
-	shape := workHoursShape{overtime: values.Get("columns") == "1" && scope.All(), plan: values.Get("planned") == "1" && scope.All()}
+	var shape workHoursShape
+	if scope.All() {
+		shape = workHoursShapeFrom(values.Get("columns"), values.Get("planned"))
+	}
 	var overtimeAsk *workhours.OvertimeAsk
-	if shape.overtime {
+	if shape.overtimeGroup() {
 		overtimeAsk = a.workHoursOvertimeAsk()
 	}
 	return workDayAsk{
 		q: workhours.DayQuery{
 			GridQuery: workhours.GridQuery{TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
-				Week: workweek.WeekOf(day), View: scope, CardView: cardView, Overtime: overtimeAsk, Planned: shape.plan},
+				Week: workweek.WeekOf(day), View: scope, CardView: cardView, Overtime: overtimeAsk, Planned: shape.planGroup()},
 			EmployeeID: employee, Day: day, Mode: mode,
 		},
 		unit: unit, actor: actor, zebra: values.Get("zebra") == "1", units: units, shape: shape,
@@ -259,6 +262,16 @@ func (a *AdminAuth) workDayDay(ctx context.Context, ask workDayAsk) (workhours.D
 	return a.workHours.day.Day(ctx, ask.bare().q)
 }
 
+// settle is the ask after the day's first read: a locked unit-week reads no plan (weekPlanned) and the page draws
+// neither plan column for it, so a ?planned= on a locked week -- hand-set, or from a page drawn before the lock --
+// draws neither either (no unheaded "—" cell) and is not asked for again. Every read site calls it.
+func (ask *workDayAsk) settle(d workhours.Day) {
+	if d.PageLock.Locked {
+		ask.shape.planned, ask.shape.difference = false, false
+		ask.q.Planned = false
+	}
+}
+
 // workDayRefusal is whether err is the day reader's refusal rather than a failure.
 func (a *AdminAuth) workDayRefusal(err error) bool {
 	return (a.workHours.unknownPerson != nil && errors.Is(err, a.workHours.unknownPerson)) ||
@@ -302,6 +315,7 @@ func (a *AdminAuth) workDaySection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	ask.settle(d)
 	a.workDayAnswer(w, r, http.StatusOK, ask, d, nil, "", r.URL.Query().Get("refresh") == "1")
 }
 
@@ -363,11 +377,11 @@ func workDayURL(unit uuid.UUID, employee uuid.UUID, day workweek.Date, mode stri
 	if zebra {
 		q.Set("zebra", "1")
 	}
-	if shape.overtime {
-		q.Set("columns", "1")
+	if c := shape.columnsValue(); c != "" {
+		q.Set("columns", c)
 	}
-	if shape.plan {
-		q.Set("planned", "1")
+	if p := shape.plannedValue(); p != "" {
+		q.Set("planned", p)
 	}
 	return workDayHref + "?" + q.Encode()
 }
@@ -405,7 +419,7 @@ func (a *AdminAuth) workDayView(ctx context.Context, id httpx.AdminIdentity, ask
 	if ask.zebra {
 		v.Fields.Zebra = "1"
 	}
-	v.Fields.Columns, v.Fields.Planned = flagValue(ask.shape.overtime), flagValue(ask.shape.plan)
+	v.Fields.Columns, v.Fields.Planned = ask.shape.columnsValue(), ask.shape.plannedValue()
 	person := q.Mode == workhours.DayPerson
 	// everyVenue: the person mode lists every venue's punches only in a view of the whole business; a branch's lists
 	// its own venues' and names the others in sentences, so its head and its review panel say so (no claim of a
@@ -778,6 +792,7 @@ func (a *AdminAuth) workDayVoid(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	ask.settle(d)
 	if a.voids == nil {
 		a.workDayAnswer(w, r, http.StatusServiceUnavailable, ask, d, nil, voidSentenceUnavailable, false)
 		return
@@ -898,6 +913,7 @@ func (a *AdminAuth) workDayStart(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
+	ask.settle(d)
 	value, ok := parseCutoffValue(r.PostForm.Get("cutoff"))
 	if !ok || value == nil {
 		a.workDayAnswer(w, r, http.StatusBadRequest, ask, d, businessDayOutcomeOf("bad-time"), "", false)

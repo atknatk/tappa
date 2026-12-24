@@ -127,7 +127,8 @@ type Row struct {
 	WeekNotOver, MidWeek bool
 	// Planned and Difference are the row's plan columns (M17-39 choice 3): the person's planned minutes in this unit
 	// (the Shifts grid's Planned Hours, from shifts.PlannedMinutes) and Total less them, signed. nil is drawn "—": no
-	// plan (none, or 0), a limited visitor (Bekleyen: T14), or a grid that read no plan (Grid.Planned).
+	// plan (none, or 0), or a grid that read no plan (Grid.Planned). The plan is read only in head office's view, where
+	// no visitor is limited.
 	Planned, Difference *int64
 }
 

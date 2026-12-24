@@ -18,7 +18,9 @@ import (
 // weekPlanned is each drawn person's planned minutes in the grid's unit (a person with no live row is absent), and
 // whether the plan was read: only when asked, in head office's view (T16 (a): a branch has no Planned and no
 // Difference) and in a live week. A locked week's Planned is the snapshot's planned_minutes (choice 6), not the live
-// plan -- none until then (Bekleyen: T7, T10). A limited visitor is not read (Bekleyen: T14).
+// plan -- none until then (Bekleyen: T7, T10). No limited visitor reaches the read: a visitor is limited when the view
+// does not show their home venue, and head office's view shows every venue; the filter below keeps that true if the
+// gate ever widens (T14 itself is about Overtime).
 func weekPlanned(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead,
 	limited func(workhours.Person) bool, locked bool) (map[uuid.UUID]int64, bool, error) {
 	if !gq.Planned || locked || !gq.View.All() {

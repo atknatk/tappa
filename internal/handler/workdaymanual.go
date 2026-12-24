@@ -251,8 +251,8 @@ func (a *AdminAuth) workDayManualView(ctx context.Context, id httpx.AdminIdentit
 		Back:   workDayURL(ask.unit.ID(), q.EmployeeID, q.Day, workDayModeWord(q.Mode), ask.zebra, ask.shape),
 		Action: workDayManualHref,
 		Fields: components.WorkDayFields{Employee: q.EmployeeID.String(), Day: q.Day.String(), Unit: ask.unit.ID().String(),
-			Mode: workDayModeWord(q.Mode), Zebra: flagValue(ask.zebra), Columns: flagValue(ask.shape.overtime),
-			Planned: flagValue(ask.shape.plan)},
+			Mode: workDayModeWord(q.Mode), Zebra: flagValue(ask.zebra), Columns: ask.shape.columnsValue(),
+			Planned: ask.shape.plannedValue()},
 		Name: d.Row.Name, Sub: dayHead(q.Day) + " · work day",
 		Dir: string(manual.In), Time: "09:00",
 	}
@@ -402,6 +402,7 @@ func (a *AdminAuth) workDayManualDialog(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	ask.settle(d)
 	venues, err := a.workDayVenues(r.Context(), ask)
 	if err != nil {
 		v := a.workDayManualView(r.Context(), id, ask, d, nil, nil)
@@ -455,6 +456,7 @@ func (a *AdminAuth) workDayManualWrite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	ask.settle(d)
 	f, readable := readWorkDayManual(r)
 	venues, verr := a.workDayVenues(r.Context(), ask)
 	// A refusal is the dialog again with its line -- or, for the suggestion's Accept, the modal with it.
@@ -664,6 +666,7 @@ func (a *AdminAuth) workDayDecide(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	ask.settle(d)
 	if len(r.PostForm["id"]) != 1 || len(r.PostForm["outcome"]) != 1 || len(r.PostForm["note"]) > 1 {
 		a.workDayAnswer(w, r, http.StatusBadRequest, ask, d, nil, workDayDecideUnreadable, false)
 		return

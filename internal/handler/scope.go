@@ -201,7 +201,8 @@ func routeScopes() map[string]scopeClass {
 		accountUnlinkHref, accountUndoHref, accountLinkBusinessesHref, accountLinkBusinessesConfirmHref,
 		accountEmailHref, accountEmailConfirmHref,
 		adminSwitchHref,
-		shiftsColumnsHref, // the Shifts page's columns (M17-16): one's own display preference, head office's menu
+		shiftsColumnsHref,    // the Shifts page's columns (M17-16): one's own display preference, head office's menu
+		workHoursColumnsHref, // the Work Hours page's columns (M17-39): the same
 	)
 	return out
 }

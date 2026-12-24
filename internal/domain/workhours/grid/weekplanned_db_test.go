@@ -15,9 +15,10 @@ import (
 //   - unplanned: worked, no plan: both nil ("—").
 //
 // The footer sums the drawn values with their sign (3060, +180). A branch's view (T16 (a)) and a grid not asked read
-// no plan: Grid.Planned false and every row nil.
+// no plan: Grid.Planned false and every row nil -- and so does the same grid once the week is locked (a locked week's
+// Planned is choice 6's snapshot, Bekleyen: T7, T10; weekPlanned's locked arm).
 func TestGridDB_PlannedAndDifference(t *testing.T) {
-	w, svc, _ := newGridWorld(t)
+	w, svc, locks := newGridWorld(t)
 	planned, visitor, unplanned := w.person(w.a), w.person(w.b), w.person(w.a)
 	w.workDays(planned, 0, 1, 2, 3, 4)
 	for i := range 4 {
@@ -59,7 +60,8 @@ func TestGridDB_PlannedAndDifference(t *testing.T) {
 	branch.View = permission.ViewOf(w.a)
 	notAsked := q
 	notAsked.Planned = false
-	for name, q := range map[string]workhours.GridQuery{"a branch's view": branch, "not asked": notAsked} {
+	noPlan := func(name string, q workhours.GridQuery) {
+		t.Helper()
 		g, err := svc.Grid(w.ctx, q)
 		if err != nil {
 			t.Fatal(err)
@@ -73,4 +75,11 @@ func TestGridDB_PlannedAndDifference(t *testing.T) {
 			}
 		}
 	}
+	// The live week first, so neither arm passes on the lock's.
+	noPlan("a branch's view", branch)
+	noPlan("not asked", notAsked)
+	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, q.Unit, w.week); err != nil {
+		t.Fatalf("PREMISE: head office locks the week: %v", err)
+	}
+	noPlan("a locked week", q)
 }
