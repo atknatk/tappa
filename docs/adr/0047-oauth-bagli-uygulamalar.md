@@ -1714,6 +1714,8 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   token'lar **genişlemez**. **Daraltma anında etkilidir:** `resolve_oauth_token_by_hash` (00105, aynı imza ve
   sütunlar) token'ın kapsamlarını uygulamanın canlı `allowed_scopes`'uyla kesişerek döndürür; çıkarılan kapsam
   eski token'da bir sonraki istekte 403'tür. Refresh de aynı kesişimi basar (`Server.Refresh`: onayın kapsamları ∩ uygulamanın canlı
-  kümesi; hiçbiri kalmadıysa `invalid_scope`), yani token yanıtı çıkarılan kapsamı listelemez. **Adlandırılmış bedel:** uygulama yeniden genişletilirse eski token
+  kümesi; hiçbiri kalmadıysa `invalid_scope`), yani token yanıtı çıkarılan kapsamı listelemez. Adlandırılmış artık: istemcinin
+  kümesi refresh işleminden önce kilitsiz okunur; o anda yarışan bir daraltmada yanıtın `scope`'u eski kümeyi gösterebilir —
+  yetki genişlemez, çözümleyici kullanımda yine canlı kümeyle keser. **Adlandırılmış bedel:** uygulama yeniden genişletilirse eski token
   sahibinin **onayladığı** kapsamı geri alır — onaylamadığını asla. Üretimde bir uygulamaya kapsam vermek ayrı bir
   kullanıcı kararıdır; operatör ekranı yoktur.

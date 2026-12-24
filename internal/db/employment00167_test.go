@@ -347,6 +347,31 @@ ALTER TABLE public.operator_audit_log ENABLE TRIGGER operator_audit_log_append_o
 		t.Error("after the Down tappa_opdefiner still updates allowed_scopes")
 	}
 
+	// The Up's precondition (00166's way): a kind CHECK or a replaced body that changed after 00166 is 55000 naming
+	// the rebase, before anything is written -- source's DEFAULT is still 00127's after each refusal.
+	up166, _ := opMigrationSections(t, op00166File)
+	for _, c := range []struct{ what, drift string }{
+		{"a kind CHECK changed in between", `ALTER TABLE public.operator_audit_log DROP CONSTRAINT operator_audit_log_kind_check;
+ALTER TABLE public.operator_audit_log ADD CONSTRAINT operator_audit_log_kind_check CHECK (kind IS NOT NULL) NOT VALID`},
+		{"a body changed in between", strings.Replace(empCreate(t, up166, "op_begin_read"), "\nBEGIN\n", "\nBEGIN\n    -- a later migration's edit\n", 1)},
+	} {
+		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+			if !strings.Contains(c.drift, "a later migration") && !strings.Contains(c.drift, "kind IS NOT NULL") {
+				t.Fatalf("PREMISE: the drift for %s changes nothing", c.what)
+			}
+			aiExec(t, ctx, sp, c.drift)
+			err := opTry(t, ctx, sp, up)
+			var pg *pgconn.PgError
+			if !errors.As(err, &pg) || pg.Code != "55000" || !strings.Contains(pg.Message, "migration 00167 (M17-43)") ||
+				!strings.Contains(pg.Message, "rebase this file onto it") {
+				t.Errorf("the Up over %s answered %v, want 55000 naming 00167's precondition", c.what, err)
+			}
+			if _, d := state(); d != "'panel'::text" {
+				t.Errorf("after the refused Up over %s source's DEFAULT is %s, want 00127's", c.what, d)
+			}
+		})
+	}
+
 	opRunSection(t, ctx, tx, up, "00167's Up again")
 	if s, d := state(); s != headSource || d != headDefault {
 		t.Errorf("after the Up source is %s with DEFAULT %s, want HEAD's", s, d)

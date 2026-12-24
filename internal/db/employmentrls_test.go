@@ -84,6 +84,15 @@ func TestRLS_TheEmploymentQueries_TenantIsolation(t *testing.T) {
 	if seen != 1 {
 		t.Errorf("A's connection sees %d venues under the ref with no tenant filter, want 1 (its own)", seen)
 	}
+	var businesses int64
+	if err := aiApp(t, ctx, tx, a.tenant, func(app pgx.Tx) error {
+		return app.QueryRow(ctx, `SELECT count(*) FROM tenants WHERE id IN ($1, $2)`, a.tenant, b.tenant).Scan(&businesses)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if businesses != 1 {
+		t.Errorf("A's connection sees %d of the two businesses with no tenant filter, want 1 (its own)", businesses)
+	}
 
 	// CONTROL: B's own context is answered by every call, in order (the move before the unit row it needs).
 	for _, c := range calls {
