@@ -792,7 +792,7 @@ func overtimeTr(v OvertimeView, r OvertimeRowView) templ.Component {
 				}
 			}
 			if r.NoPunches {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 64, "<span class=\"block font-sans text-xs font-normal text-ink/70\">No clock-ins in the month: no shortfall charged</span>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 64, "<span class=\"block font-sans text-xs font-normal text-ink/70\">No clock-ins in the month: no deduction</span>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

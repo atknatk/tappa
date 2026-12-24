@@ -78,7 +78,7 @@ type OvertimeRowView struct {
 	Net        OvertimeFigure
 	// NetIncomplete marks a net over a week with records no business day took.
 	NetIncomplete bool
-	// NoPunches is the no_punches exemption: no shortfall was charged.
+	// NoPunches is the no_punches exemption: no deduction.
 	NoPunches bool
 }
 

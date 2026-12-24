@@ -25,7 +25,7 @@ package handler
 //
 // THE CREDIT LINE, THE TOTALS AND THE WINDOW NOTE (the user's answers of 2026-12-24: T17 (a), T20 (a); choice 8). A
 // week cell carries its credit days as one count of no kind ("2 credit days", the engine's CreditDays): a kind --
-// unpaid, half-paid -- would tell a branch a person was ill (K6). The month has two totals, its overtime and its
+// unpaid, half-pay -- would tell a branch a person was ill (K6). The month has two totals, its overtime and its
 // deductions, each the sum of the people's own month figure of that kind: payroll pays the one and deducts the other,
 // so one person's overtime never cancels another's shortfall. The window note says the month's run of days, that
 // the hours are every venue's (T6 (a)) and when a week counts (T5 (b)).
@@ -336,12 +336,12 @@ func overtimeTotalsOf(rows []tenant.OvertimeRow, figures map[uuid.UUID]overtime.
 	}
 	return &pages.OvertimeTotalsView{
 		Overtime: signedFigure(over), Deductions: signedFigure(-short),
-		OvertimePeople: overtimePeople(overPeople, "with overtime"), DeductionsPeople: overtimePeople(shortPeople, "short"),
+		OvertimePeople: overtimePeople(overPeople, "with overtime"), DeductionsPeople: overtimePeople(shortPeople, "with deductions"),
 		Incomplete: incomplete,
 	}
 }
 
-// overtimePeople is a total's count: "1 person with overtime", "3 people short", "Nobody short".
+// overtimePeople is a total's count: "1 person with overtime", "3 people with deductions", "Nobody with deductions".
 func overtimePeople(n int, what string) string {
 	switch n {
 	case 0:
