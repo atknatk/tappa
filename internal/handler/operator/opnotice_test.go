@@ -71,7 +71,8 @@ func noticesOn(t *testing.T, name, body string) []noticeOf {
 // section with the tone's role and class -- with the tone and the heading it had in
 // components.Notice before the port, and no operator render draws components.Notice's frame.
 //
-// PART I -- the 50 renders of screens() and eight more (the API card's two answers, the legal
+// PART I -- the 50 renders of screens() and ten more (the API card's two answers, the RMS card's
+// two (M17-42), the legal
 // screen behind its page, the enrollment's three refusals one at a time, the code step's two):
 // each render carries exactly the notices the table below names, in order, tone by tone and
 // heading by heading, each saying the part of its body sentence the table names -- the whole of a
@@ -100,19 +101,31 @@ func TestOperatorNotice_EveryCallerKeepsItsToneAndHeadingInTheOperatorsOwnBox(t 
 		t.Fatal(err)
 	}
 	path := "/operator/tenants/10000000-0000-4000-8000-000000000001"
-	overviewWith := func(api operatorpages.TenantAPIView) templ.Component {
+	overviewWithBoth := func(api operatorpages.TenantAPIView, rms operatorpages.TenantRMSView) templ.Component {
 		api.OpenPath, api.ClosePath = path+"/integration", path+"/integration/close"
+		rms.ConnectPath, rms.ClearPath, rms.FeedPath, rms.FeedClosePath = path+"/rms", path+"/rms/clear", path+"/rms/feed", path+"/rms/feed/close"
 		return operatorpages.TenantOverview(operatorpages.TenantOverviewView{Name: name, ID: path[len("/operator/tenants/"):],
 			CreatedAt: "2026-07-05 09:30 UTC", Plan: "founding", PlaquesPath: path + "/plaques", BillingPath: path + "/billing",
-			VATPath: path + "/vat", Tabs: fixtureTabs, API: api,
+			VATPath: path + "/vat", Tabs: fixtureTabs, API: api, RMS: rms,
 			Suspension: operatorpages.TenantSuspensionView{SuspendPath: path + "/suspend", ReinstatePath: path + "/reinstate",
 				Reasons: []operatorpages.SuspensionReasonOption{{Value: "security_hold", Label: "Security hold", Hold: true}}}})
+	}
+	overviewWith := func(api operatorpages.TenantAPIView) templ.Component {
+		return overviewWithBoth(api, operatorpages.TenantRMSView{})
+	}
+	overviewWithRMS := func(rms operatorpages.TenantRMSView) templ.Component {
+		return overviewWithBoth(operatorpages.TenantAPIView{}, rms)
 	}
 	for k, c := range map[string]templ.Component{
 		"overview, API opened": overviewWith(operatorpages.TenantAPIView{Open: true, OpenedAt: "2026-10-16 09:30 UTC", Code: "KF",
 			NoticeTone: operatorpages.HoldingNoticeOK, NoticeHeading: "Opened.", Notice: "N"}),
 		"overview, API code refused": overviewWith(operatorpages.TenantAPIView{NoticeTone: operatorpages.HoldingNoticeWarn,
 			NoticeHeading: "That code cannot be used", Notice: "N", NoticeRules: []string{"R1", "R2"}}),
+		"overview, RMS marked": overviewWithRMS(operatorpages.TenantRMSView{Connected: true, ConnectedAt: "2026-12-20 09:30 UTC",
+			NoticeTone: operatorpages.HoldingNoticeOK, NoticeHeading: "Marked connected.", Notice: "N"}),
+		"overview, RMS not cleared": overviewWithRMS(operatorpages.TenantRMSView{Connected: true, ConnectedAt: "2026-12-20 09:30 UTC",
+			FeedOpen: true, FeedFrom: "2026-12-22 09:30 UTC", NoticeTone: operatorpages.HoldingNoticeWarn,
+			NoticeHeading: "Not cleared — the correction feed is open.", Notice: "N"}),
 		"legal, behind": operatorpages.Legal(operatorpages.LegalView{Limit: 1, Docs: []operatorpages.LegalDoc{{Slug: "privacy",
 			Path: "/legal/privacy", Published: true, PublishedAt: "2026-10-03 09:30 UTC", Body: "T", Behind: true,
 			LiveAt: "2026-10-03 09:31 UTC"}}}),
@@ -152,6 +165,8 @@ func TestOperatorNotice_EveryCallerKeepsItsToneAndHeadingInTheOperatorsOwnBox(t 
 		"tenant overview, unnamed":   {{"warn", hold, holdFirst}},
 		"overview, API opened":       {{"ok", "Opened.", "N"}, {"warn", hold, holdFirst}},
 		"overview, API code refused": {{"warn", "That code cannot be used", "N R1 R2"}, {"warn", hold, holdFirst}},
+		"overview, RMS marked":       {{"ok", "Marked connected.", "N"}, {"warn", hold, holdFirst}},
+		"overview, RMS not cleared":  {{"warn", "Not cleared — the correction feed is open.", "N"}, {"warn", hold, holdFirst}},
 		"legal, behind": {{"warn", "The public page is behind", "The newest version, published 2026-10-03 09:31 UTC, has not " +
 			"reached the public page yet. This editor opened on the text the page shows, so publishing it replaces the newest " +
 			"version. Reload this screen to try again. The page also catches up after the next publication or a restart."}},
@@ -159,8 +174,8 @@ func TestOperatorNotice_EveryCallerKeepsItsToneAndHeadingInTheOperatorsOwnBox(t 
 		"holdings, added":      {{"ok", "Added.", "N"}},
 		"holdings, not added":  {{"warn", "Not added — nothing changed.", "N R1 R2"}},
 	}
-	if len(renders) != 50+6 {
-		t.Fatalf("PREMISE: %d renders, want 56", len(renders))
+	if len(renders) != 50+8 {
+		t.Fatalf("PREMISE: %d renders, want 58", len(renders))
 	}
 	for k := range want {
 		if _, ok := renders[k]; !ok {

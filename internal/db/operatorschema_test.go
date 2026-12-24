@@ -1032,11 +1032,16 @@ func TestOperator00026_PrivilegeMatrix(t *testing.T) {
 	// suspension columns -- SELECT and UPDATE on suspended_at and suspension_reason, nothing else
 	// of tenants (ADR 0025 §1; asserted by name above) -- and append to audit_log through 00034's
 	// INSERT, which 00063 does not widen. The two reads return the same two columns.
+	//
+	// 00166 (M17-42): op_set_rms_connected and op_set_feed_corrections write the business's two
+	// connected-business marks -- SELECT and UPDATE on rms_connected_at and feed_corrections_from,
+	// nothing else of tenants -- and append to audit_log through 00034's INSERT. The overview returns
+	// the same two columns.
 	opdefinerTenantGrants := map[string]string{
 		"legal_documents:SELECT": "id,slug,body,published_at,published_by",
 		"legal_documents:INSERT": "slug,body,published_by",
-		"tenants:SELECT":         "id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason",
-		"tenants:UPDATE":         "vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason",
+		"tenants:SELECT":         "id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason,rms_connected_at,feed_corrections_from",
+		"tenants:UPDATE":         "vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason,rms_connected_at,feed_corrections_from",
 		"audit_log:INSERT":       "tenant_id,actor_id,action,target,detail,at",
 		"locations:SELECT":       "id,tenant_id,name",
 		// 00140 (M17-07): op_read_tenant_billing counts a returned person as unstamped for good -- returned_at, one

@@ -620,7 +620,8 @@ func hostileOn(r *http.Request) {
 // measured on them (2026-10-02, the 4th round; C41-C48 the 5th; C49-C66 OP-10, 2026-10-03;
 // C67-C93 OP-11, 2026-10-03; C94-C103 OP-13, 2026-10-06; C104-C121 OP-14, 2026-10-07;
 // C122-C141 OP-12, 2026-10-07; C142-C165 OP-16, 2026-10-07; C166-C199 M11 API-1a, 2026-10-13;
-// C200-C217 M11 API-13a; C218-C242 OP-15 C, 2026-10-08, renumbered 2026-10-20).
+// C200-C217 M11 API-13a; C218-C242 OP-15 C, 2026-10-08, renumbered 2026-10-20; C243-C252 issue #37;
+// C253-C271 M17-42, 2026-12-24 -- written, not run locally).
 type designed struct {
 	loc, ct, allow string
 	cookies        []string
@@ -783,6 +784,19 @@ var designedHeaders = map[string]designed{
 	"C234": {loc: "/operator/tenants/51500000-0000-4000-8000-000000000099"},
 	"C235": {loc: "/operator/login"}, "C236": {ct: pageType}, "C237": {ct: pageType}, "C238": {ct: pageType},
 	"C239": {ct: pageType}, "C240": {ct: pageType}, "C241": {loc: "/operator/login"}, "C242": {allow: "POST"},
+	// M17-42's RMS marks on the tenant overview (tenantrms_test.go): each accepted write is a 303 to
+	// the overview with the asked word and nothing else; the sign-in redirects of the gate and of a
+	// write whose session the store refuses; the refusals and the faults are pages, none carrying a
+	// Location; each GET's 405 names POST alone.
+	"C253": {loc: "/operator/tenants/61400000-0000-4000-8000-0000000000d1?done=rms-connected"},
+	"C254": {loc: "/operator/login"}, "C255": {ct: pageType}, "C256": {ct: pageType}, "C257": {ct: pageType},
+	"C258": {loc: "/operator/login"}, "C259": {allow: "POST"},
+	"C260": {loc: "/operator/tenants/61400000-0000-4000-8000-0000000000d1?done=rms-cleared"},
+	"C261": {ct: pageType}, "C262": {ct: pageType}, "C263": {allow: "POST"},
+	"C264": {loc: "/operator/tenants/61400000-0000-4000-8000-0000000000d1?done=feed-opened"},
+	"C265": {ct: pageType}, "C266": {ct: pageType}, "C267": {allow: "POST"},
+	"C268": {loc: "/operator/tenants/61400000-0000-4000-8000-0000000000d1?done=feed-closed"},
+	"C269": {ct: pageType}, "C270": {ct: pageType}, "C271": {allow: "POST"},
 }
 
 // checkDesignedHeaders holds the response headers AT WriteHeader (w.Result().Header, the

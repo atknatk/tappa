@@ -102,10 +102,13 @@
 -- counts (locations; active employees, plaques and panel accounts), and -- since 00057 (M11
 -- API-13a) -- the integration API's state: api_enabled_at (NULL while closed) and api_code; and
 -- since 00063 (M10 OP-15) the suspension at the end: suspended_at and suspension_reason (both
--- NULL, or both set -- the reason a code of the closed set, returned as stored).
+-- NULL, or both set -- the reason a code of the closed set, returned as stored); and since 00166
+-- (M17-42) the connected business's two marks: rms_connected_at and feed_corrections_from (NULL
+-- while unset; the second is NULL whenever the first is).
 --   SELECT tenant_id, tenant_name, created_at, plan, business_type,
 --          location_count, active_employee_count, active_plaque_count, active_admin_count,
---          api_enabled_at, api_code, suspended_at, suspension_reason
+--          api_enabled_at, api_code, suspended_at, suspension_reason,
+--          rms_connected_at, feed_corrections_from
 --   FROM public.op_read_tenant_detail($1, $2, $3);
 
 -- ============================================================================
@@ -291,6 +294,28 @@
 -- `at` the call's one wall-clock read) -- whether or not it was suspended; on every accepted
 -- call the operator's 'tenant_reinstated' row.
 --   SELECT public.op_reinstate_tenant($1, $2);
+
+-- ============================================================================
+-- M17-42 (migration 00166; ADR 0054): the connected business's two marks -- two one-phase writes,
+-- RETURNS void, in OP-15's shape. Inside both functions no row level security applies: every
+-- statement that names a tenant names $2. The definer writes the business's two mark columns and
+-- nothing else of it, appends the business's audit_log row when its row was written (K6) and the
+-- operator's row on every accepted call. The answer is the same whatever the business held or
+-- whether it exists; what happened is read back through ReadTenantDetail.
+
+-- SetRMSConnected -- $2 the business, $3 on (true) or off (false); a NULL is refused with 22023
+-- before anything is read. On: rms_connected_at keeps its first instant (else the call's one
+-- wall-clock read) and 'tenant.rms_connected_set'. Off: rms_connected_at becomes NULL -- only while
+-- feed_corrections_from is NULL -- and 'tenant.rms_connected_cleared'. On every accepted call the
+-- operator's 'rms_connected_set' / 'rms_connected_cleared' row naming the business, detail {}.
+--   SELECT public.op_set_rms_connected($1, $2, $3);
+
+-- SetFeedCorrections -- $2 the business, $3 on or off. On: feed_corrections_from keeps an open
+-- feed's instant, or takes the call's -- only while rms_connected_at is set -- and
+-- 'tenant.feed_corrections_opened'. Off: feed_corrections_from becomes NULL and
+-- 'tenant.feed_corrections_closed'. On every accepted call the operator's 'feed_corrections_opened' /
+-- 'feed_corrections_closed' row.
+--   SELECT public.op_set_feed_corrections($1, $2, $3);
 
 -- ============================================================================
 -- Issue #37 phase 1 (migration 00107; ADR 0047 §10.2): the OAuth app registry. Four one-phase

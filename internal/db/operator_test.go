@@ -109,9 +109,10 @@ func TestOperatorSQL_OnlyBoundParameters(t *testing.T) {
 	// M11 API-13a two (op_enable_tenant_api, op_disable_tenant_api -- 00039's writes, unused until then),
 	// and 00063 (M10 OP-15) two (op_suspend_tenant, op_reinstate_tenant), and 00107 (issue #37) five
 	// (op_register_oauth_client, op_rotate_oauth_client_secret, op_set_oauth_client_redirects,
-	// op_disable_oauth_client, op_read_oauth_clients).
-	if len(consts) != 31 {
-		t.Fatalf("found %d statement constants in operator.go, want 31 (two lookups, twenty-eight op_* calls, one SET LOCAL)", len(consts))
+	// op_disable_oauth_client, op_read_oauth_clients), and 00166 (M17-42) two (op_set_rms_connected,
+	// op_set_feed_corrections).
+	if len(consts) != 33 {
+		t.Fatalf("found %d statement constants in operator.go, want 33 (two lookups, thirty op_* calls, one SET LOCAL)", len(consts))
 	}
 	quoted := regexp.MustCompile(`'[^']*'`)
 	placeholder := regexp.MustCompile(`\$(\d+)`)
@@ -161,8 +162,8 @@ func TestOperatorSQL_OnlyBoundParameters(t *testing.T) {
 		_ = sql
 		return true
 	})
-	if calls != 31 {
-		t.Fatalf("%d Exec/QueryRow/Query call(s) in operator.go, want 31 -- one per statement", calls)
+	if calls != 33 {
+		t.Fatalf("%d Exec/QueryRow/Query call(s) in operator.go, want 33 -- one per statement", calls)
 	}
 
 	doc, err := os.ReadFile(filepath.Join("..", "..", "db", "queries", "operator.sql"))
@@ -308,6 +309,9 @@ func TestOperatorAccessors_TheCustomerRoleCannotUseThem(t *testing.T) {
 			return SuspendTenant(ctx, c, opRandHex(t), uuid.New(), SuspensionNonPayment)
 		},
 		"ReinstateTenant": func(c OperatorConn) error { return ReinstateTenant(ctx, c, opRandHex(t), uuid.New()) },
+		// M17-42 (00166): each write meets the missing EXECUTE in its one statement.
+		"SetRMSConnected":    func(c OperatorConn) error { return SetRMSConnected(ctx, c, opRandHex(t), uuid.New(), true) },
+		"SetFeedCorrections": func(c OperatorConn) error { return SetFeedCorrections(ctx, c, opRandHex(t), uuid.New(), true) },
 	} {
 		err := opAs(t, ctx, tx, "tappa_app", func(sp pgx.Tx) error { return call(sp) })
 		if err == nil || errors.Is(err, ErrOperatorRefused) || errors.Is(err, ErrNoOperator) || !strings.Contains(err.Error(), "SQLSTATE 42501") {

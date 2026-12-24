@@ -104,12 +104,23 @@ var opAuditKindsAddedBy = map[int][]string{
 	42:  {"holding_created", "holding_member_added", "holding_member_removed"},
 	63:  {"tenant_suspended", "tenant_reinstated"},
 	107: {"oauth_client_registered", "oauth_client_secret_rotated", "oauth_client_redirects_changed", "oauth_client_disabled"},
+	166: {"rms_connected_set", "rms_connected_cleared", "feed_corrections_opened", "feed_corrections_closed"},
 }
 
 // opSuspensionMigration is 00063's number (M10 OP-15): its Down REFUSES while a tenant is
 // suspended (ADR 0025 §2, K15-6), so opAtVersion lifts every suspension inside the test's
 // transaction before it runs that Down.
 const opSuspensionMigration = 63
+
+// opRMSMarkMigration is 00166's number (M17-42): its Down REFUSES while a business is marked
+// connected or has its correction feed open, so opAtVersion -- and the identity walks
+// (aiLaterMigrations) -- clear the two marks inside the test's transaction before they run that Down.
+const opRMSMarkMigration = 166
+
+// opRMSMarkSetAsideSQL clears the two marks, both in one statement (tenants_feed_corrections_need_rms
+// refuses a feed left open on a business no longer connected). The rollback brings them back.
+const opRMSMarkSetAsideSQL = `UPDATE public.tenants SET feed_corrections_from = NULL, rms_connected_at = NULL
+ WHERE rms_connected_at IS NOT NULL OR feed_corrections_from IS NOT NULL;`
 
 // opAtVersionSkips are the later migrations opAtVersion does NOT walk back, each with why. They
 // touch no operator object (TestOpAtVersion_SkipsOnlyMigrationsWithoutAnOperatorObject reads
@@ -287,7 +298,9 @@ var opAtVersionSkips = map[int]string{
 		"tests commit",
 	168: "a void's event in the punch feed, the feed writer's read of 00166's switch and the announcement's dismissal key " +
 		"(M17-46) -- no operator object (the switch's writer is 00166's); its Down takes ACCESS EXCLUSIVE on tenants, transaction_voids, punch_events and " +
-		"admin_preferences and refuses while a void's event or a dismissal of the key exists",
+		"admin_preferences and refuses while a void's event or a dismissal of the key exists. A walk below 00166 then leaves " +
+		"punch_feed's void arm reading a column 00166's Down dropped (its grant goes with it); no operator walk writes a " +
+		"void, and the transaction rolls back",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file
@@ -434,6 +447,14 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 			// (admin_users is held: 00136's Down names it), back with the rollback.
 			if _, err := tx.Exec(ctx, adminScopeSetAsideSQL); err != nil {
 				t.Fatalf("set aside the 'locations' memberships 00136's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == opRMSMarkMigration {
+			// M17-42: 00166's Down refuses while a business carries a mark -- a committed one (an E2E test
+			// that failed before its cleanup, or a real one on a development database) is cleared HERE,
+			// inside the transaction (tenants is held: 00166's Down names it), back with the rollback.
+			if _, err := tx.Exec(ctx, opRMSMarkSetAsideSQL); err != nil {
+				t.Fatalf("clear the marks 00166's Down refuses over, inside the transaction: %v", err)
 			}
 		}
 		if f.n != opSuspensionMigration {

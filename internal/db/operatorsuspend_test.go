@@ -66,7 +66,7 @@ var op00063Functions = map[string]struct{ args, result string }{
 // the END (Go scans by position).
 var op00063Reads = map[string]struct{ args, result string }{
 	"op_read_tenants":       {"p_session text, p_ticket text, p_query text, p_page_number integer, p_page_size integer", opReadTenantsResult63},
-	"op_read_tenant_detail": {"p_session text, p_ticket text, p_tenant_id uuid", opReadDetailResult63},
+	"op_read_tenant_detail": {"p_session text, p_ticket text, p_tenant_id uuid", opReadDetailResultHead},
 }
 
 const (
@@ -91,6 +91,10 @@ const (
 	opDefinerTenantsSel63 = opDefinerTenantsSel42 + ",suspended_at,suspension_reason"
 	opDefinerTenantsUpd63 = opDefinerTenantsUpd39 + ",suspended_at,suspension_reason"
 
+	// ... and since 00166 (M17-42) the two connected-business marks after them: HEAD's lists.
+	opDefinerTenantsSelHead = opDefinerTenantsSel63 + ",rms_connected_at,feed_corrections_from"
+	opDefinerTenantsUpdHead = opDefinerTenantsUpd63 + ",rms_connected_at,feed_corrections_from"
+
 	// tappa_app's lists on tenants, which 00063 does not touch: 00024's UPDATE (and, since 00064 --
 	// M15-02 -- the business-day cutoff, the one column it added to that list), 00016/00017's INSERT.
 	// 00116 (M16-45) adds the owner's staff_shift_visible switch, a later migration's.
@@ -110,6 +114,11 @@ const (
 	opReadDetailResult63 = "TABLE(tenant_id uuid, tenant_name text, created_at timestamp with time zone, plan text, business_type text, " +
 		"location_count bigint, active_employee_count bigint, active_plaque_count bigint, active_admin_count bigint, " +
 		"api_enabled_at timestamp with time zone, api_code text, suspended_at timestamp with time zone, suspension_reason text)"
+	// HEAD's overview: 00063's, and 00166's (M17-42) two connected-business marks at the end.
+	opReadDetailResultHead = "TABLE(tenant_id uuid, tenant_name text, created_at timestamp with time zone, plan text, business_type text, " +
+		"location_count bigint, active_employee_count bigint, active_plaque_count bigint, active_admin_count bigint, " +
+		"api_enabled_at timestamp with time zone, api_code text, suspended_at timestamp with time zone, suspension_reason text, " +
+		"rms_connected_at timestamp with time zone, feed_corrections_from timestamp with time zone)"
 )
 
 // opSuspensionReasons is the closed reason set in the CHECK's order -- the list the copies are
@@ -188,7 +197,7 @@ func opReinstate(t *testing.T, ctx context.Context, tx pgx.Tx, hash string, tena
 }
 
 // opReadDetailHead and opReadTenantsHead run the two SHIPPED read statements (readTenantDetailSQL,
-// readTenantsSQL -- HEAD's columns, the suspension last) as tappa_operator inside a savepoint of tx,
+// readTenantsSQL -- HEAD's columns: the suspension, and since 00166 the two connected-business marks, last) as tappa_operator inside a savepoint of tx,
 // with scans written HERE, independent of readTenantDetail's and readTenants'. operatortenants_test.go's
 // opReadDetail and opReadTenants read 00029's named columns, which every version from 00029 on has
 // (a test that walks below 00063 reads with them); the suspension is read through these.
@@ -205,7 +214,8 @@ func opReadDetailHead(t *testing.T, ctx context.Context, tx pgx.Tx, hash, ticket
 			var o TenantOverview
 			var reason *string
 			if err := rows.Scan(&o.ID, &o.Name, &o.CreatedAt, &o.Plan, &o.BusinessType, &o.Locations, &o.ActiveEmployees,
-				&o.ActivePlaques, &o.ActiveAdmins, &o.APIEnabledAt, &o.APICode, &o.SuspendedAt, &reason); err != nil {
+				&o.ActivePlaques, &o.ActiveAdmins, &o.APIEnabledAt, &o.APICode, &o.SuspendedAt, &reason,
+				&o.RMSConnectedAt, &o.FeedCorrectionsFrom); err != nil {
 				return err
 			}
 			if reason != nil {
@@ -528,9 +538,11 @@ func TestOperator00063_TheFunctionsAndTheirExactSignatures(t *testing.T) {
 		// Since 00107 (issue #37) 00063's op_begin_read and op_read_audit are no longer the newest: the
 		// live one is the newest migration's, and 00107's own test holds that one to 00063's plus its
 		// edits (TestOperator00107_TheBodiesAre00063sWithTheirEdits). op_read_tenants and
-		// op_read_tenant_detail are still 00063's.
-		if got := live(fn); got != opNewestUpBody(t, fn) || (fn != "op_begin_read" && fn != "op_read_audit" && got != b63) {
-			t.Errorf("the live %s is not its newest migration's body (00063's, for the two reads it alone redefines)", fn)
+		// op_read_tenant_detail are still 00063's. Since 00166 (M17-42) op_read_tenant_detail is 00166's too
+		// (TestOperator00166_TheBodiesAreTheEarlierOnesWithTheirEdits holds it to 00063's plus its edits);
+		// op_read_tenants alone is still 00063's.
+		if got := live(fn); got != opNewestUpBody(t, fn) || (fn == "op_read_tenants" && got != b63) {
+			t.Errorf("the live %s is not its newest migration's body (00063's, for the read it alone redefines)", fn)
 		}
 	}
 
@@ -635,11 +647,12 @@ func TestOperator00063_TheFunctionsAndTheirExactSignatures(t *testing.T) {
 		want     []string
 	}{
 		// HEAD's whole sets: 00034's VAT write, 00039's API pair, 00042's membership writers (K6
-		// rows) and 00063's two.
+		// rows), 00063's two and 00166's (M17-42) two.
 		{"write tenants", `(update|insert into|delete from)\s+public\.tenants`, []string{"op_disable_tenant_api", "op_enable_tenant_api",
-			"op_record_vat_check", "op_reinstate_tenant", "op_suspend_tenant"}},
+			"op_record_vat_check", "op_reinstate_tenant", "op_set_feed_corrections", "op_set_rms_connected", "op_suspend_tenant"}},
 		{"name audit_log", `public\.audit_log\M`, []string{"op_add_holding_member", "op_disable_tenant_api", "op_enable_tenant_api",
-			"op_record_vat_check", "op_reinstate_tenant", "op_remove_holding_member", "op_suspend_tenant"}},
+			"op_record_vat_check", "op_reinstate_tenant", "op_remove_holding_member", "op_set_feed_corrections", "op_set_rms_connected",
+			"op_suspend_tenant"}},
 		{"name the kind tenant_suspended", `tenant_suspended`, []string{"op_begin_read", "op_read_audit", "op_suspend_tenant"}},
 		{"name the kind tenant_reinstated", `tenant_reinstated`, []string{"op_begin_read", "op_read_audit", "op_reinstate_tenant"}},
 		{"name a suspension column", `suspended_at|suspension_reason`, []string{"op_read_tenant_detail", "op_read_tenants", "op_reinstate_tenant", "op_suspend_tenant"}},
@@ -696,8 +709,9 @@ func TestOperator00063_TheFunctionsAndTheirExactSignatures(t *testing.T) {
 	}
 	for sig, want := range map[string]string{
 		"public.op_read_tenants(text, text, text, integer, integer)": "return query select t.id, t.name, t.created_at, t.plan, t.suspended_at from public.tenants as t where",
-		"public.op_read_tenant_detail(text, text, uuid)": "where a.tenant_id = p_tenant_id and a.status = 'active'), t.api_enabled_at, t.api_code, t.suspended_at, t.suspension_reason " +
-			"from public.tenants as t where t.id = p_tenant_id;",
+		// Since 00166 (M17-42) the two connected-business marks follow the suspension.
+		"public.op_read_tenant_detail(text, text, uuid)": "where a.tenant_id = p_tenant_id and a.status = 'active'), t.api_enabled_at, t.api_code, t.suspended_at, t.suspension_reason, " +
+			"t.rms_connected_at, t.feed_corrections_from from public.tenants as t where t.id = p_tenant_id;",
 	} {
 		if n := strings.Count(opNormalisedBody(t, ctx, tx, sig), want); n != 1 {
 			t.Errorf("%s's RETURN QUERY does not end its row with the suspension (%d occurrence(s))", sig, n)
@@ -758,8 +772,8 @@ func TestOperator00063_TheAppCannotWriteASuspensionAndTheDefinerWritesOnlyItsCol
 		{"tappa_app", "UPDATE", opAppTenantsUpd},
 		{"tappa_app", "INSERT", opAppTenantsIns},
 		{"tappa_app", "SELECT", opAllColumns(t, ctx, tx, "tenants")},
-		{"tappa_opdefiner", "SELECT", opDefinerTenantsSel63},
-		{"tappa_opdefiner", "UPDATE", opDefinerTenantsUpd63},
+		{"tappa_opdefiner", "SELECT", opDefinerTenantsSelHead},
+		{"tappa_opdefiner", "UPDATE", opDefinerTenantsUpdHead},
 		{"tappa_opdefiner", "INSERT", ""},
 		{"tappa_operator", "SELECT", ""},
 		{"tappa_operator", "INSERT", ""},
@@ -771,7 +785,7 @@ func TestOperator00063_TheAppCannotWriteASuspensionAndTheDefinerWritesOnlyItsCol
 	}
 	// The two suspension columns are 00063's, the last it added; what follows them is a later
 	// migration's and none of the definer's (00064's day_cutoff -- tappa_app's setting, M15-02).
-	if !strings.HasSuffix(opAllColumns(t, ctx, tx, "tenants"), ",suspended_at,suspension_reason,day_cutoff,staff_shift_visible,staff_hours_weeks") {
+	if !strings.HasSuffix(opAllColumns(t, ctx, tx, "tenants"), ",suspended_at,suspension_reason,day_cutoff,staff_shift_visible,staff_hours_weeks,rms_connected_at,feed_corrections_from") {
 		t.Error("PREMISE: the two suspension columns are not tenants' last columns before 00064's day_cutoff")
 	}
 	if reach := opTenantWriteReach(t, ctx, tx); len(reach) != 0 {

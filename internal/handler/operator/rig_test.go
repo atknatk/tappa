@@ -133,6 +133,10 @@ type fakeStore struct {
 	// take (a holding's live members, by tenant), and the accepted writes in order.
 	apiPeers  map[uuid.UUID][]uuid.UUID
 	apiWrites []fakeAPIWrite
+	// The RMS marks' (M17-42): the accepted writes in order, and the tick that makes each new
+	// instant later than the last (a reopened feed moves its instant).
+	rmsWrites []fakeRMSWrite
+	rmsTick   int64
 	// The suspension's (OP-15 C): every write the fake took past its refusals, in order, and a
 	// hook that runs inside either write before it checks its context -- a test's hook for a
 	// client that leaves before the write.
@@ -638,6 +642,85 @@ func (f *fakeStore) apiWrite(ctx context.Context, m, h string, id uuid.UUID, cod
 	}
 	f.apiWrites = append(f.apiWrites, fakeAPIWrite{method: m, tenant: id, code: code, deadline: deadlineOf(ctx)})
 	return nil
+}
+
+// SetRMSConnected answers as op_set_rms_connected does (00166): the write's refusals, then -- nil
+// either way -- on marks the business connected (a mark already there keeps its instant), off
+// clears the mark only while the correction feed is closed. A business the fake does not hold is
+// the same nil.
+func (f *fakeStore) SetRMSConnected(ctx context.Context, h string, id uuid.UUID, on bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.rmsWrite(ctx, "SetRMSConnected", h, id, on); err != nil {
+		return err
+	}
+	o, ok := f.overviews[id]
+	if !ok {
+		return nil
+	}
+	switch {
+	case on && o.RMSConnectedAt == nil:
+		o.RMSConnectedAt = f.rmsInstant()
+	case !on && o.FeedCorrectionsFrom == nil:
+		o.RMSConnectedAt = nil
+	}
+	f.overviews[id] = o
+	return nil
+}
+
+// SetFeedCorrections answers as op_set_feed_corrections does (00166): the write's refusals, then
+// on opens the feed only on a business marked connected (an open feed keeps its instant), off
+// closes it.
+func (f *fakeStore) SetFeedCorrections(ctx context.Context, h string, id uuid.UUID, on bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.rmsWrite(ctx, "SetFeedCorrections", h, id, on); err != nil {
+		return err
+	}
+	o, ok := f.overviews[id]
+	if !ok {
+		return nil
+	}
+	switch {
+	case on && o.RMSConnectedAt != nil && o.FeedCorrectionsFrom == nil:
+		o.FeedCorrectionsFrom = f.rmsInstant()
+	case !on:
+		o.FeedCorrectionsFrom = nil
+	}
+	f.overviews[id] = o
+	return nil
+}
+
+// rmsInstant is a new instant, later than every one before it. Under f.mu.
+func (f *fakeStore) rmsInstant() *time.Time {
+	f.rmsTick++
+	at := time.Unix(1_900_000_000+60*f.rmsTick, 0).UTC()
+	return &at
+}
+
+// rmsWrite is the two RMS writes' common entry: the call count, a failure a test set, the
+// context, the session; an accepted call is recorded.
+func (f *fakeStore) rmsWrite(ctx context.Context, m, h string, id uuid.UUID, on bool) error {
+	if err := f.enter(m); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, ok := f.live[h]; !ok {
+		return db.ErrOperatorRefused
+	}
+	f.rmsWrites = append(f.rmsWrites, fakeRMSWrite{method: m, tenant: id, on: on, deadline: deadlineOf(ctx)})
+	return nil
+}
+
+// fakeRMSWrite is one accepted RMS write: which, for whom, on or off and how far its context's
+// deadline was.
+type fakeRMSWrite struct {
+	method   string
+	tenant   uuid.UUID
+	on       bool
+	deadline time.Duration
 }
 
 // fakeAPIWrite is one accepted API write: which, for whom, the code (enable only) and how far its

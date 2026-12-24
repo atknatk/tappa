@@ -167,11 +167,12 @@ FROM public.op_read_legal_versions($1, $2, $3, $4)`
 FROM public.op_read_tenants($1, $2, $3, $4, $5)`
 
 	// M11 API-13a (migration 00057): the API state at the end of the row; after it, 00063's
-	// (OP-15) suspension.
+	// (OP-15) suspension, and after that 00166's (M17-42) two connected-business marks.
 	readTenantDetailSQL = `SELECT tenant_id, tenant_name, created_at, plan, business_type,
        location_count, active_employee_count, active_plaque_count, active_admin_count,
        api_enabled_at, api_code,
-       suspended_at, suspension_reason
+       suspended_at, suspension_reason,
+       rms_connected_at, feed_corrections_from
 FROM public.op_read_tenant_detail($1, $2, $3)`
 
 	// OP-13 (migration 00030). Phase one is beginOperatorReadSQL above.
@@ -534,6 +535,12 @@ type TenantOverview struct {
 	// never as a neighbour; its words are the screen's.
 	SuspendedAt      *time.Time
 	SuspensionReason SuspensionReason
+	// The connected business (00166, M17-42; ADR 0054): RMSConnectedAt is when the operator first
+	// marked the business connected to its RMS, nil while it is not; FeedCorrectionsFrom is when its
+	// versioned void feed was opened, nil while the feed is closed. The database keeps the second nil
+	// while the first is (tenants_feed_corrections_need_rms).
+	RMSConnectedAt      *time.Time
+	FeedCorrectionsFrom *time.Time
 }
 
 // tenantsParams and tenantDetailParams are the two kinds' parameter objects as
@@ -622,7 +629,7 @@ func readTenantDetail(ctx context.Context, c OperatorConn, sessionHash string, t
 	err := c.QueryRow(ctx, readTenantDetailSQL, sessionHash, t.reveal(), tenantID).Scan(
 		&o.ID, &o.Name, &o.CreatedAt, &o.Plan, &o.BusinessType,
 		&o.Locations, &o.ActiveEmployees, &o.ActivePlaques, &o.ActiveAdmins, &o.APIEnabledAt, &o.APICode,
-		&o.SuspendedAt, &reason)
+		&o.SuspendedAt, &reason, &o.RMSConnectedAt, &o.FeedCorrectionsFrom)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TenantOverview{}, ErrNoSuchTenant
 	}
@@ -902,6 +909,8 @@ var operatorAuditKinds = [...]OperatorAuditKind{
 	OperatorAuditTenantSuspended, OperatorAuditTenantReinstated,
 	OperatorAuditOAuthClientRegistered, OperatorAuditOAuthClientSecretRotated,
 	OperatorAuditOAuthClientRedirectsChanged, OperatorAuditOAuthClientDisabled,
+	OperatorAuditRMSConnectedSet, OperatorAuditRMSConnectedCleared,
+	OperatorAuditFeedCorrectionsOpened, OperatorAuditFeedCorrectionsClosed,
 }
 
 // OperatorAuditKinds returns the closed set of audit kinds, in the CHECK's order -- a fresh
@@ -1709,6 +1718,61 @@ func SuspendTenant(ctx context.Context, c OperatorConn, sessionHash string, tena
 func ReinstateTenant(ctx context.Context, c OperatorConn, sessionHash string, tenantID uuid.UUID) error {
 	_, err := c.Exec(ctx, reinstateTenantSQL, sessionHash, tenantID)
 	return operatorErr("reinstate tenant", err)
+}
+
+// ----------------------------------------------------------------- M17-42 --
+//
+// The connected business's two operator-set facts (migration 00166; ADR 0054, ADR 0021 §2 v 7):
+// tenants.rms_connected_at (the business takes its units and employment fields from its RMS) and
+// tenants.feed_corrections_from (the versioned void feed is open). Two one-statement writes in
+// SuspendTenant's shape; the tenants CHECK tenants_feed_corrections_need_rms keeps the feed shut on
+// a business that is not connected, for every writer.
+//
+// 🔴 NOTHING HERE TELLS WHAT THE TENANT HELD. Both return nil for a business that is connected,
+// one that is not, and an id that names no business alike. The two rules the writes obey -- the
+// feed opens only on a connected business, the connection clears only while the feed is closed --
+// are a write that does not happen, not an error: the result is read back through TenantDetail
+// (RMSConnectedAt, FeedCorrectionsFrom). A dead session is ErrOperatorRefused; any other failure is
+// a database error carrying its SQLSTATE and nothing else.
+
+// The operator's four kinds (00166, CHECK order: after oauth_client_disabled). Each is written on
+// EVERY accepted call -- whether the business exists and whatever it held -- naming the session, the
+// operator and the business and nothing else (operator_audit_log_rms_shape). What changed is the
+// business's own audit_log row ('tenant.rms_connected_set', 'tenant.rms_connected_cleared',
+// 'tenant.feed_corrections_opened', 'tenant.feed_corrections_closed'), written only when the
+// business's row was written.
+const (
+	OperatorAuditRMSConnectedSet       OperatorAuditKind = "rms_connected_set"
+	OperatorAuditRMSConnectedCleared   OperatorAuditKind = "rms_connected_cleared"
+	OperatorAuditFeedCorrectionsOpened OperatorAuditKind = "feed_corrections_opened"
+	OperatorAuditFeedCorrectionsClosed OperatorAuditKind = "feed_corrections_closed"
+)
+
+// The two statements. Mirrored in db/queries/operator.sql.
+const (
+	setRMSConnectedSQL = `SELECT public.op_set_rms_connected($1, $2, $3)`
+
+	setFeedCorrectionsSQL = `SELECT public.op_set_feed_corrections($1, $2, $3)`
+)
+
+// SetRMSConnected is op_set_rms_connected: on marks the business connected to its RMS (keeping the
+// first instant of a mark already set), off clears the mark -- but only while the business's
+// correction feed is closed. Whenever the business's row is written, its own audit_log row too
+// ({"actor_kind": "operator"}); on every accepted call the operator's 'rms_connected_set' /
+// 'rms_connected_cleared' row.
+func SetRMSConnected(ctx context.Context, c OperatorConn, sessionHash string, tenantID uuid.UUID, on bool) error {
+	_, err := c.Exec(ctx, setRMSConnectedSQL, sessionHash, tenantID, on)
+	return operatorErr("set rms connected", err)
+}
+
+// SetFeedCorrections is op_set_feed_corrections: on opens the business's versioned void feed -- but
+// only on a business marked connected; an open feed keeps its instant, a closed one takes the call's
+// (re-opening moves the instant) -- and off closes it. The business's own audit_log row whenever its
+// row is written; on every accepted call the operator's 'feed_corrections_opened' /
+// 'feed_corrections_closed' row.
+func SetFeedCorrections(ctx context.Context, c OperatorConn, sessionHash string, tenantID uuid.UUID, on bool) error {
+	_, err := c.Exec(ctx, setFeedCorrectionsSQL, sessionHash, tenantID, on)
+	return operatorErr("set feed corrections", err)
 }
 
 // readTicket is op_begin_read's answer: the RAW read ticket, which CLAUDE.md §7 and ADR

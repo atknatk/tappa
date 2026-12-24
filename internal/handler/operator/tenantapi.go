@@ -322,5 +322,5 @@ func (s *Surface) refuseTenantAPIForm(w http.ResponseWriter, r *http.Request, id
 	if !ok {
 		return
 	}
-	s.renderOverview(w, r, http.StatusUnprocessableEntity, o, apiNoticeCode)
+	s.renderOverview(w, r, http.StatusUnprocessableEntity, o, apiNoticeCode, rmsNoticeNone)
 }

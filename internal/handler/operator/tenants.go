@@ -83,6 +83,13 @@ type TenantStore interface {
 	EnableTenantAPI(ctx context.Context, sessionHash string, tenantID uuid.UUID, code string) error
 	// DisableTenantAPI is op_disable_tenant_api: nil says the call was accepted.
 	DisableTenantAPI(ctx context.Context, sessionHash string, tenantID uuid.UUID) error
+	// SetRMSConnected is op_set_rms_connected (M17-42, 00166; tenantrms.go): on marks the business
+	// connected to its RMS, off clears the mark. nil says the call was ACCEPTED, not that the mark
+	// changed -- the overview's read says that. A dead session is db.ErrOperatorRefused.
+	SetRMSConnected(ctx context.Context, sessionHash string, tenantID uuid.UUID, on bool) error
+	// SetFeedCorrections is op_set_feed_corrections (M17-42, 00166): on opens the business's
+	// correction feed, off closes it. nil says the call was accepted.
+	SetFeedCorrections(ctx context.Context, sessionHash string, tenantID uuid.UUID, on bool) error
 }
 
 // tenantPageSize is the screens' page: 50 tenants, the panel's roster page (M6-05). The
@@ -183,9 +190,10 @@ func (s *Surface) tenantOverview(w http.ResponseWriter, r *http.Request) {
 		s.problem(w, r, http.StatusNotFound, problemTenantNotAnID)
 		return
 	}
-	// The sentence of the last API write (tenantapi.go), if the query names one; a malformed
-	// query is no sentence, never a refusal.
-	result := apiResultOf(r.URL.Query().Get("done"), r.URL.Query().Get("api_code"))
+	// The sentence of the last API write (tenantapi.go) or RMS write (tenantrms.go), if the query
+	// names one; a malformed query is no sentence, never a refusal.
+	done := r.URL.Query().Get("done")
+	result := apiResultOf(done, r.URL.Query().Get("api_code"))
 	if !s.spendRead(w, r, id) {
 		return
 	}
@@ -193,7 +201,7 @@ func (s *Surface) tenantOverview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.renderOverview(w, r, http.StatusOK, o, apiResultNotice(result, o))
+	s.renderOverview(w, r, http.StatusOK, o, apiResultNotice(result, o), rmsResultNotice(done, o))
 }
 
 // readOverview reads one tenant's overview (both phases) and answers the read's refusals itself:
@@ -218,8 +226,9 @@ func (s *Surface) readOverview(w http.ResponseWriter, r *http.Request, hash stri
 	return o, true
 }
 
-// renderOverview renders the overview with the API notice (apiNoticeNone draws nothing).
-func (s *Surface) renderOverview(w http.ResponseWriter, r *http.Request, status int, o db.TenantOverview, notice apiNotice) {
+// renderOverview renders the overview with the API notice and the RMS notice (apiNoticeNone and
+// rmsNoticeNone draw nothing; the query names one write, so at most one is drawn).
+func (s *Surface) renderOverview(w http.ResponseWriter, r *http.Request, status int, o db.TenantOverview, notice apiNotice, rms rmsNotice) {
 	name, err := tenantBanner(o.ID, o.Name)
 	if err != nil {
 		// Not reached: tenantBanner names a tenant without a visible name by its id,
@@ -227,7 +236,7 @@ func (s *Surface) renderOverview(w http.ResponseWriter, r *http.Request, status 
 		// TenantScreen refuse and render answers a plain 500 -- this line says why first.
 		s.log.ErrorContext(r.Context(), "operator: a tenant could not be named on its screen", "tenant_id", o.ID.String(), "err", err)
 	}
-	s.render(w, r, status, operatorpages.TenantOverview(tenantOverviewView(o, name, notice)))
+	s.render(w, r, status, operatorpages.TenantOverview(tenantOverviewView(o, name, notice, rms)))
 }
 
 // tenantSearchTerm is the posted term as the list sends it, or false for one this screen
@@ -386,8 +395,9 @@ func tenantsView(rows []db.TenantSummary, term formValue, page int32) operatorpa
 // formatted for the page's mono figures, the paths of the tenant's plaques (OP-13), billing
 // months (OP-12) and VAT number (OP-16), the integration API section (M11 API-13a): its state as
 // the read returned it, the two forms' paths and the notice, and (OP-15 C) its suspension with the
-// one form its state calls for (suspension.go).
-func tenantOverviewView(o db.TenantOverview, name operatorpages.TenantName, notice apiNotice) operatorpages.TenantOverviewView {
+// one form its state calls for (suspension.go), and (M17-42) its RMS marks with the forms their state
+// calls for (tenantrms.go).
+func tenantOverviewView(o db.TenantOverview, name operatorpages.TenantName, notice apiNotice, rms rmsNotice) operatorpages.TenantOverviewView {
 	count := func(n int64) string { return strconv.FormatInt(n, 10) }
 	api := operatorpages.TenantAPIView{
 		Open:      o.APIEnabledAt != nil,
@@ -422,5 +432,6 @@ func tenantOverviewView(o db.TenantOverview, name operatorpages.TenantName, noti
 		ActivePlaques:   count(o.ActivePlaques),
 		ActiveAdmins:    count(o.ActiveAdmins),
 		Suspension:      suspensionView(o),
+		RMS:             rmsView(o, rms),
 	}
 }

@@ -322,12 +322,14 @@ SELECT line FROM (
 // -- 00163 -- M17-38 -- and -- 00164 -- M17-39 -- add the lock snapshot's Phase E columns to work_week_lock_people
 // (figures_version, worked_minutes, unbucketed, credit_days, owed_minutes, overtime_applies; planned_minutes): tappa_app
 // SELECT and INSERT each, by column, after a table-level REVOKE; no UPDATE (the table stays append-only, 00161); the two
-// column lines above widen and no line is added; no other role
-// -- 00168 -- M17-46 -- adds tenants.feed_corrections_from (tappa_app reads it by its table-wide SELECT, which no line
-// lists, and neither inserts nor updates it -- the operator's alone) and widens tappa_feedwriter: SELECT
-// (feed_corrections_from) on tenants, INSERT (version, status) on punch_events and SELECT of the eighteen punch_events
-// columns its void arm keys on and copies (never seq, status, recorded_at or created_at); the feed writer's two lines
-// widen and one is added; tappa_holdingdefiner's lines do not move; no other role -- and READ line by line before
+// column lines above widen and no line is added; no other role; 00166 -- M17-42 -- adds the connected business's two
+// writers op_set_rms_connected and op_set_feed_corrections (owner tappa_opdefiner, EXECUTE tappa_operator) and its two
+// mark columns (rms_connected_at, feed_corrections_from) to the end of tappa_opdefiner's two tenants lines; tappa_app
+// reads them through its table-level SELECT and writes neither; no other role
+// -- 00168 -- M17-46 -- widens tappa_feedwriter on 00166's switch: SELECT (feed_corrections_from) on tenants, INSERT
+// (version, status) on punch_events and SELECT of the eighteen punch_events columns its void arm keys on and copies
+// (never seq, status, recorded_at or created_at); the feed writer's two lines widen and one is added;
+// tappa_holdingdefiner's lines do not move; no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -556,8 +558,8 @@ column tenants tappa_app UPDATE name,business_type,timezone,day_cutoff,staff_shi
 column tenants tappa_feedwriter SELECT id,api_enabled_at,api_code,feed_corrections_from
 column tenants tappa_holdingdefiner SELECT id,name,timezone,vat_verified,api_enabled_at,api_code
 column tenants tappa_identitydefiner SELECT id,name,vat_number,created_at,suspended_at
-column tenants tappa_opdefiner SELECT id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason
-column tenants tappa_opdefiner UPDATE vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason
+column tenants tappa_opdefiner SELECT id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason,rms_connected_at,feed_corrections_from
+column tenants tappa_opdefiner UPDATE vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason,rms_connected_at,feed_corrections_from
 column tenants tappa_resolver SELECT id,api_enabled_at,api_code
 column transaction_voids tappa_app INSERT tenant_id,transaction_id,reason,voided_by
 column transaction_voids tappa_app SELECT id,tenant_id,transaction_id,reason,voided_by,created_at
@@ -694,7 +696,9 @@ function op_register_oauth_client(text,text,text[],text[],text,text) owner=tappa
 function op_reinstate_tenant(text,uuid) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_remove_holding_member(text,uuid,uuid) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_rotate_oauth_client_secret(text,uuid,text,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
+function op_set_feed_corrections(text,uuid,boolean) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_set_oauth_client_redirects(text,uuid,text[]) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
+function op_set_rms_connected(text,uuid,boolean) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_suspend_tenant(text,uuid,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_touch_session(text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function planned_shifts_carry_a_created_entry() owner=tappa_owner definer=false execute=-

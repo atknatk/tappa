@@ -160,6 +160,12 @@ func (surfTenants) EnableTenantAPI(context.Context, string, uuid.UUID, string) e
 func (surfTenants) DisableTenantAPI(context.Context, string, uuid.UUID) error {
 	return db.ErrOperatorRefused
 }
+func (surfTenants) SetRMSConnected(context.Context, string, uuid.UUID, bool) error {
+	return db.ErrOperatorRefused
+}
+func (surfTenants) SetFeedCorrections(context.Context, string, uuid.UUID, bool) error {
+	return db.ErrOperatorRefused
+}
 func (surfTenants) TenantPlaques(context.Context, string, uuid.UUID) (db.TenantPlaqueInventory, error) {
 	return db.TenantPlaqueInventory{}, db.ErrOperatorRefused
 }
