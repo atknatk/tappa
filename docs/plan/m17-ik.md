@@ -10863,7 +10863,7 @@ M17-47'dedir.
      *"açık dönemi yeniden okuyun"* kuralı onu kapatır.
 7. **Sorgu:** `db/queries/manualrecords.sql` (ad önerisi), tek ifade, `WithTenant` + açık `tenant_id` (§4.5). Karar ve iptal LEFT
    JOIN'dir. Askıda açıktır (okuma, ADR 0028 §10). İstek `tenant.APIReadTimeout` altında koşar.
-   - İndeks kart açılırken `EXPLAIN` ile ölçülür. Gerekirse kısmi indeks `(tenant_id, occurred_at, id) WHERE channel = 'manual'`,
+   - İndeks kart açılırken, rota birleşmeden önce `EXPLAIN` ile ölçülür. Gerekirse kısmi indeks `(tenant_id, occurred_at, id) WHERE channel = 'manual'`,
      **ayrı** bir migration dosyasında (sıcak tablo, `CONCURRENTLY`, kendi `lock_timeout`'u — §6). Numarası ayırma tablosundan alınır
      ve önce koordinatöre sorulur.
    - Ölçü indeks gerektirmezse M17-53'ün kendi migration'ı yoktur; kapsam 00167'dedir (seçim 8).
@@ -10934,6 +10934,7 @@ M17-47'dedir.
    `TestWebhookPayload_CarriesNothingButTheFeedItem` değişmeden yeşil.
 2. Açık işletmede dört yazarın her birinin kaydı listelenir. Dört `status` (`counted` iki yoldan, `awaiting`, `rejected`, `voided`)
    ayrı vakalardır. `voided` kararın üstündedir. `fromClaim` yalnız talep onayının satırında true'dur.
+   - Handler fazının uçtan uca testi kaydı panelin manuel giriş yolundan yazar ve kaydın `/v1` okumasında listelendiğini doğrular.
 3. Tap kanalının satırı (`nfc`, `qr`, `qr_live`), `practice` satırı ve başka işletmenin satırı listelenmez. RLS izolasyon testi
    ayrıca koşar (A'nın bağlamı B'yi görmez; §8, test sorguda `tenant_id` süzgeci olmadan).
 4. Eş mekân kaydı:
