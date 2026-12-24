@@ -93,10 +93,11 @@ var scopeLabels = map[string]string{
 	ScopeEmployeesWrite: "Add, change and deactivate your employees, and send their activation invitations",
 	ScopeLocationsWrite: "Add and change your locations",
 	ScopePunchesRead:    "Read your employees' clock-ins and clock-outs",
-	// The three below are the card's wording, pending the USER's approval (M17-43 choice 1; M17-53).
+	// The three below are the card's wording, pending the USER's approval (M17-43 choice 1; M17-53 -- the last is the
+	// sentence that went to the USER, word for word).
 	ScopeEmploymentRead:    "See your employees' branch, contract hours, employment details and pay type",
 	ScopeEmploymentWrite:   "Change your employees' branch, contract hours, employment details and pay type",
-	ScopeManualRecordsRead: "Read the clock-ins and clock-outs your managers entered by hand",
+	ScopeManualRecordsRead: "Read the time records your managers entered by hand",
 }
 
 // ScopeLabel is the consent page's sentence for one scope; "" for a word outside the set.
@@ -143,6 +144,17 @@ func SubsetOf(s, of []string) bool {
 		}
 	}
 	return true
+}
+
+// Intersect is the words of s that are also in of, canonical (sorted, no repeats).
+func Intersect(s, of []string) []string {
+	out := make([]string, 0, len(s))
+	for _, w := range s {
+		if slices.Contains(of, w) {
+			out = append(out, w)
+		}
+	}
+	return Canonical(out)
 }
 
 // Canonical is s sorted and without repeats (a copy).

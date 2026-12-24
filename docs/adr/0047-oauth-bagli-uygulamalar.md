@@ -1713,6 +1713,7 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   `allowed_scopes`'unu kapalı kümenin içinde yeniden yazar (ADR 0021 notu). Onaylar (`oauth_grants.scopes`) ve
   token'lar **genişlemez**. **Daraltma anında etkilidir:** `resolve_oauth_token_by_hash` (00105, aynı imza ve
   sütunlar) token'ın kapsamlarını uygulamanın canlı `allowed_scopes`'uyla kesişerek döndürür; çıkarılan kapsam
-  eski token'da bir sonraki istekte 403'tür. **Adlandırılmış bedel:** uygulama yeniden genişletilirse eski token
+  eski token'da bir sonraki istekte 403'tür. Refresh de aynı kesişimi basar (`Server.Refresh`: onayın kapsamları ∩ uygulamanın canlı
+  kümesi; hiçbiri kalmadıysa `invalid_scope`), yani token yanıtı çıkarılan kapsamı listelemez. **Adlandırılmış bedel:** uygulama yeniden genişletilirse eski token
   sahibinin **onayladığı** kapsamı geri alır — onaylamadığını asla. Üretimde bir uygulamaya kapsam vermek ayrı bir
   kullanıcı kararıdır; operatör ekranı yoktur.

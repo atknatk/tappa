@@ -564,9 +564,16 @@ func (s *Server) Refresh(ctx, live context.Context, c Client, refresh Value, sco
 		// The scope is checked AFTER the reuse branches: a replayed token past the window ends the
 		// grant whatever scope it asks for (a wide scope must not buy a replay an invalid_scope that
 		// leaves the grant alive). A refusal here rolls the rotation back -- nothing is used.
-		accessScopes := Canonical(g.Scopes)
+		// M17-43 S4: an app whose allowed scopes were narrowed is minted only the grant's scopes it still has -- the token
+		// response says what the token can do (the resolver also cuts them at use, 00167). None left is invalid_scope,
+		// and the rotation rolls back.
+		held := Intersect(g.Scopes, c.AllowedScopes)
+		if len(held) == 0 {
+			return ErrInvalidScope
+		}
+		accessScopes := held
 		if scope != nil {
-			if !SubsetOf(scope, g.Scopes) {
+			if !SubsetOf(scope, held) {
 				return ErrInvalidScope
 			}
 			accessScopes = Canonical(scope)
