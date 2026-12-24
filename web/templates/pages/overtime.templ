@@ -165,7 +165,7 @@ templ overtimeTr(v OvertimeView, r OvertimeRowView) {
 			<td class="shift-num font-semibold">
 				@overtimeFigure(r.Net, "")
 				if r.NetIncomplete {
-					<span class="wh-incomplete">Incomplete<span class="sr-only">: a week of this month has records in no total</span></span>
+					<span class="wh-incomplete">Incomplete<span class="sr-only">: a week of this month has records that fell on no business day</span></span>
 				}
 				if r.NoPunches {
 					<span class="block font-sans text-xs font-normal text-ink/70">No clock-ins in the month: no deduction</span>
@@ -230,7 +230,7 @@ templ overtimeSummary(t OvertimeTotalsView) {
 	if t.Incomplete {
 		<p class="text-sm text-ink">
 			<span class="wh-incomplete">Incomplete</span>
-			{ " " }A person's month has records that fell on no business day, so overtime may be higher and deductions lower than shown.
+			{ " " }A person's month has records that fell on no business day, so these totals may be off.
 		</p>
 	}
 }

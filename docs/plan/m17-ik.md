@@ -9698,12 +9698,14 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
    - T3 (a) ise *"Not eligible — paid hourly"*, *"Not eligible — paid daily"*, *"Not eligible — no pay type"* (T11 (a)),
      *"Not eligible — not full time"*, *"Not eligible — no contract hours"*.
    - T3 (b) ise yalnız üç neden (saatlik, günlük, kontrat saati yok); kısmi zamanlı nedensiz *"Not eligible"*.
-   - `no_punches` istisnası satırda adlandırılır: Month Net hücresinin altında *"no punches — no deduction"*.
+   - `no_punches` istisnası satırda adlandırılır: Month Net hücresinin altında *"No clock-ins in the month: no deduction"*.
 7. **Month Net** (HR-REF §4.4.3).
    - İşaretli net, kalın; negatif `tomato`; ikisi de 0 ise *"—"*.
    - Özet ve footer (**T20 (a)**): iki toplam, tablonun üstünde iki kutucuk (*"Overtime"*, *"Deductions"*, her biri kaç kişiyi topladığıyla)
      ve tablonun altında iki satır (*"Total overtime"*, *"Total deductions"*). Her toplam kişilerin kendi ay rakamının toplamıdır; biri
-     ötekine netlenmez. Uygunsuz kişi ve sıfır ay ikisine de girmez; sayılan bir ayın *Incomplete* işareti toplamların altında bir cümledir.
+     ötekine netlenmez. Uygunsuz kişi ve sıfır ay ikisine de girmez; sayılan bir ayın *Incomplete* işareti toplamların altında bir cümledir:
+     *"A person's month has records that fell on no business day, so these totals may be off."* — yön iddia etmez (gün almayan
+     bir punch eşleşmeyi de kısaltabilir).
      Okuma tavanını aşan ayda ikisi de yok. Tam sayı dakika, float yok.
    - Para sütunları (*Payable*, özet kutucuğunun parası) yoktur (Ç6).
 8. **Metinler** (öneri; `tappa-brand` okunarak kesinleşir).

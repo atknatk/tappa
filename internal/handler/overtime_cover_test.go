@@ -182,7 +182,13 @@ func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 var errOvertimeNamed = fmt.Errorf("read Ada Abela's annual leave, 2h 5m: %w", errors.New("down"))
 
 // overtimeEngine is the engine's arithmetic: the overtime reader's to call (M17-38), never the page's.
-var overtimeEngine = []string{"Net", "Month", "Week", "CreditDays", "PayTypeOn", "Eligibility", "WeeklyThreshold", "LeaveMinutes", "LeaveDayMinutes"}
+var overtimeEngine = []string{"Net", "Month", "Week", "CreditDays", "PayTypeOn", "Eligibility", "WeeklyThreshold", "LeaveMinutes", "LeaveDayMinutes",
+	"PayrollOf"}
+
+// overtimeEngineAllowed is the page's one engine call: T20 (a)'s two totals are overtime.PayrollOf's sum of the
+// reader's months (the user's answer of 2026-12-24), called from overtimeTotalsOf alone. Any other call is the page
+// computing.
+var overtimeEngineAllowed = "overtimeTotalsOf (calls overtime.PayrollOf)"
 
 // overtimeFigureFields are the reader's minute fields: the page prints and compares them, never adds, subtracts or
 // scales them.
@@ -260,8 +266,16 @@ func gap(m overtime.Totals) int64 { return m.Overtime - m.Deficit }
 	}
 	for _, f := range []string{"overtime.go", filepath.Join("..", "..", "web", "templates", "pages", "overtimeview.go"),
 		filepath.Join("..", "..", "web", "templates", "pages", "overtime_templ.go")} {
+		allowed := 0
 		for _, c := range overtimeArithmetic(t, f, nil) {
+			if f == "overtime.go" && c == overtimeEngineAllowed {
+				allowed++
+				continue
+			}
 			t.Errorf("%s: %s -- the figures are the overtime reader's", f, c)
+		}
+		if f == "overtime.go" && allowed != 1 {
+			t.Errorf("overtime.go: %q %d times; want exactly once (T20 (a))", overtimeEngineAllowed, allowed)
 		}
 	}
 }

@@ -786,7 +786,7 @@ func overtimeTr(v OvertimeView, r OvertimeRowView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if r.NetIncomplete {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 63, "<span class=\"wh-incomplete\">Incomplete<span class=\"sr-only\">: a week of this month has records in no total</span></span> ")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 63, "<span class=\"wh-incomplete\">Incomplete<span class=\"sr-only\">: a week of this month has records that fell on no business day</span></span> ")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -1081,7 +1081,7 @@ func overtimeSummary(t OvertimeTotalsView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 88, "A person's month has records that fell on no business day, so overtime may be higher and deductions lower than shown.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 88, "A person's month has records that fell on no business day, so these totals may be off.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

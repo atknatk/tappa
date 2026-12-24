@@ -36,7 +36,7 @@ func TestOvertime_TheCreditLineTheTotalsAndTheWindow(t *testing.T) {
 	summaryOf := func(body string) string {
 		return regexp.MustCompile(`(?s)<dl class="grid[^"]*">.*?</dl>`).FindString(body)
 	}
-	incomplete := "A person&#39;s month has records that fell on no business day, so overtime may be higher and deductions lower than shown."
+	incomplete := "A person&#39;s month has records that fell on no business day, so these totals may be off."
 
 	t.Run("the credit line", func(t *testing.T) {
 		row := func(id string) string {
@@ -94,7 +94,6 @@ func TestOvertime_TheCreditLineTheTotalsAndTheWindow(t *testing.T) {
 	// K6: the leave kinds are the domain's own -- the six codes, written with a space or a hyphen, the Shifts page's
 	// badge words and the panel's own half-pay words -- and the board writes none of them.
 	t.Run("no leave kind", func(t *testing.T) {
-		board := strings.ToLower(body[strings.Index(body, `id="overtime-board"`):])
 		kinds := []string{"half-pay", "half-pay days"}
 		for _, c := range leaverules.Codes() {
 			kinds = append(kinds, strings.ReplaceAll(string(c), "_", " "), strings.ReplaceAll(string(c), "_", "-"))
@@ -107,10 +106,23 @@ func TestOvertime_TheCreditLineTheTotalsAndTheWindow(t *testing.T) {
 				t.Fatalf("PREMISE: the word list lacks the code %q", c)
 			}
 		}
-		for _, kind := range kinds {
-			if strings.Contains(board, kind) {
-				t.Errorf("the board names a leave kind (%q, K6)", kind)
+		named := func(body string) []string {
+			board := strings.ToLower(body[strings.Index(body, `id="overtime-board"`):])
+			var out []string
+			for _, kind := range kinds {
+				if strings.Contains(board, kind) {
+					out = append(out, kind)
+				}
 			}
+			return out
+		}
+		// POSITIVE CONTROL: a board with a badge word and a code planted is caught.
+		if got := named(`<div id="overtime-board"><span>2 credit days</span> Sick Leave, weekly off</div>`); !slices.Contains(got, "sick leave") ||
+			!slices.Contains(got, "weekly off") {
+			t.Fatalf("POSITIVE CONTROL FAILED: a planted board named %v; want sick leave and weekly off caught", got)
+		}
+		if got := named(body); len(got) != 0 {
+			t.Errorf("the board names a leave kind (%q, K6)", got)
 		}
 	})
 
