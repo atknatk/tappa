@@ -100,9 +100,12 @@ func ptr(v int64) *int64 { return &v }
 // THE SNAPSHOT IS THE LIVE READ AT THE LOCK: each person's row holds version 2 and exactly the figures the grid and the
 // Overtime page drew a moment before (worked = the page's full run, owed = the grid's Fixed, the credit days, the bit,
 // planned = the grid's Planned; a visitor's week figures NULL). Then, after the lock: over's contract drops to 30 h and
-// a Saturday is planned, changed becomes part time, and a late visitor works at A. The locked grid and the locked
-// Overtime page move by none of it (the late visitor is live and marked, NotInSnapshot); the CONTROL unlocks the week
-// and the live figures move (Fixed 1800, changed "—", Planned 2880).
+// a Saturday is planned, changed becomes part time, over works three more hours at A on the Sunday (a late home punch,
+// M17-38 Kabul 8) and a late visitor works at A. The locked grid and the locked Overtime page move by none of it (the
+// late visitor is live and marked, NotInSnapshot); the CONTROL unlocks the week and the live figures move (Fixed 1800,
+// over's Total 2880 with the Sunday, changed "—", Planned 2880). Leave is not changed after the lock: the lock refuses
+// a leave write into its week (00161's belt). over's worked minutes (3240, the full run with B's Saturday) are not its
+// unit Total (2700), so the snapshot's worked_minutes is the full run, not the unit's.
 func TestGridDB_ALockedWeekReadsItsSnapshot(t *testing.T) {
 	w, svc, locks := newGridWorld(t)
 	svc = w.snapshotService(svc)
@@ -197,6 +200,8 @@ func TestGridDB_ALockedWeekReadsItsSnapshot(t *testing.T) {
 	w.markedExec(w.head, `UPDATE employees SET fixed_hours = 30 WHERE tenant_id = $1 AND id = $2`, w.tenant, over)
 	w.markedExec(w.head, `UPDATE employees SET employment_type = 'part_time' WHERE tenant_id = $1 AND id = $2`, w.tenant, changed)
 	w.planAt(over, w.a, 5, "09:00", "17:00")
+	w.tap(over, w.a, 6, 9, "in")
+	w.tap(over, w.a, 6, 12, "out")
 	late := w.person(w.b)
 	w.staff(late, "monthly")
 	w.workDays(late, 2)
@@ -228,7 +233,7 @@ func TestGridDB_ALockedWeekReadsItsSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("CONTROL: the unlocked week", open, []want{
-		{over, "1800", "900", "2880", "-180"},
+		{over, "1800", "1080", "2880", "0"},
 		{changed, "—", "—", "—", "—"},
 	})
 	page = w.score(svc, w.query(over))

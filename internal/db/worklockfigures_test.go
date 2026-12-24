@@ -211,7 +211,9 @@ func TestWeekLock00163_TheDown(t *testing.T) {
 	aiExec(t, ctx, tx, plannedDown)
 	w := wlNewWorld(t, ctx, tx)
 	lock := w.event(t, ctx, tx, "lock")
-	mlPasses(t, wlShape{home: true}.insert(t, ctx, tx, w, lock), "PREMISE: a Phase D row")
+	// Six columns named: 00164's Down above dropped planned_minutes, which wlFiguresInsertSQL names.
+	mlPasses(t, opTry(t, ctx, tx, `INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home)
+	                               VALUES ($1, $2, $3, 0, 0, true)`, w.km, lock, w.eOther), "PREMISE: a Phase D row")
 	wlDownAsApp(t, ctx, tx, down, "00163")
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 		mlPasses(t, opTry(t, ctx, sp, `INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home, figures_version, overtime_applies)

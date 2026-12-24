@@ -11493,15 +11493,17 @@ adımı.
 > migration okunarak kuruldu; DB testleri CI'da koşar, üretimde ölçülmedi.
 
 **Ne yapar.** 00163 `work_week_lock_people`'a altı NULL'lanabilir sütun (`figures_version`, `worked_minutes`, `unbucketed`, `credit_days`,
-`owed_minutes`, `overtime_applies`) ve altı adlı CHECK ekler; 00164 `planned_minutes`'ı, dört CHECK'i ekler ve `_version_known`'ı
-`IN (1, 2)`'ye genişletir. İkisi de `tappa_app`'e sütun düzeyinde yalnız SELECT ve INSERT verir (tablo düzeyinde REVOKE önce). Geri doldurma
+`owed_minutes`, `overtime_applies`) ve altı adlı CHECK ekler; 00164 `planned_minutes`'ı ve üç yeni CHECK'i ekler, `_version_known`'ı
+`IN (1, 2)` olarak yeniden tanımlar. İkisi de `tappa_app`'e sütun düzeyinde yalnız SELECT ve INSERT verir (tablo düzeyinde REVOKE önce). Geri doldurma
 yoktur: eski kilitlerin satırları NULL kalır (Faz D görüntüsü). Yeni kod kilitlerken sürüm `2` yazar.
 
 **Kilitler.** İkisinin de ilk ifadesi `lock_timeout = '1s'`. `ALTER TABLE ... ADD COLUMN` (varsayılansız) katalog işidir; CHECK eklemek
-tabloyu okur ve ACCESS EXCLUSIVE tutar — yalnız kilit yazması bekler, dokunuş bu tabloya yazmaz. Meşgulse düşer; yeniden koşulur.
+tabloyu okur ve ACCESS EXCLUSIVE tutar — kilit yazması ve tablonun okuyucuları (Work Hours grid'i, Overtime okuyucusunun
+`ListLockedHomeWeeks`'i) migration commit edene dek bekler; dokunuş bu tabloya yazmaz. Meşgulse düşer; yeniden koşulur.
 
 **Rollout penceresi.** Migration rollout'tan önce koşar. Eski pod sütunları ne yazar ne okur: kilitlediği hafta Faz D satırıdır
-(`figures_version` NULL) ve yeni kod onu *"kilitten önce hesaplanmamış"* sayar (T8'e dek canlı okunur; T8 bunu kapatır).
+(`figures_version` NULL). Yeni kod o haftayı bugün Overtime sayfasında canlı puanlar ve Work Hours'ta Faz E sütunlarını çizmez;
+*"kilitten önce hesaplanmamış"* hâli T8'indir (Bekleyen).
 
 **🔴 Down — ilk Faz E görüntüsünden sonra geri dönüş Down DEĞİLDİR.** 00164'ün Down'ı sürüm `2` satırı varken, 00163'ünki herhangi bir
 Faz E satırı (`figures_version IS NOT NULL`) varken 55000 ile **kalıcı olarak** reddeder; ikisi de süper kullanıcı ya da BYPASSRLS olmayan

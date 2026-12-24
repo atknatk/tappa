@@ -273,16 +273,19 @@ değer başlangıçta panic; boş = hiçbiri). Değer repoya yazılmaz: bir k8s 
 
 ## Faz E notu (M17-38, M17-39; 2026-12-24): kilit görüntüsünün Faz E sütunları — Kabul edildi
 
-**Kabul edildi** — kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti (T7 (a), T10 (a), bu not; önerilerin hepsi). Uygulama
-`m17-t7-t10-snapshot` dalında: migration 00163 (M17-38 seçim 10) ve 00164 (M17-39 seçim 6).
+**Kabul edildi** — kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti: T7 (a), T10 (a) ve M17-38 seçim 15'in önerdiği görüntü
+şeması (sütunlar, `figures_version`, Down'ların reddi). Uygulama `m17-t7-t10-snapshot` dalında: migration 00163 (M17-38 seçim 10) ve
+00164 (M17-39 seçim 6). Aşağıdaki *"Okuma"* maddesi ve kredi dakikasının taşınmaması kabulün parçası değildir: kodun kart seçimleridir
+(`m17-ik.md` M17-38, *"Kodun kart seçimleri (T7, T10)"*).
 
 - **Sütunlar** (`work_week_lock_people`, hepsi NULL'lanabilir; eski kilitlerin satırları NULL kalır):
   - 00163: `figures_version`, `worked_minutes` (kapsamsız tam koşu, eş mekân dahil), `unbucketed`, `credit_days`, `owed_minutes`
     (donmuş yükümlülük = ev satırının Fixed'i, T7 (a)), `overtime_applies` (donmuş uygunluk biti, ev ve ziyaretçi satırında, T10 (a));
   - 00164: `planned_minutes` (her satırda, ziyaretçi dahil; 0 = plan yok). Overtime saklanmaz: donmuş kapsamlı dakika eksi donmuş Fixed.
 - **`figures_version`** "bu satır Faz E öncesi mi?" sorusunun tek cevabıdır: NULL = Faz D görüntüsü, `1` = 00163'ün sütunları, `2` =
-  00164'ün sütunu da. Freezer `2` yazar. Okuyucu sütunun varlığını sürümden okur, NULL'un anlamını tahmin etmez; Faz D satırı canlı rakama
-  düşmez (§2.2), *"kilitten önce hesaplanmamış"* hâli T8'indir.
+  00164'ün sütunu da. Freezer `2` yazar. Okuyucu sütunun varlığını sürümden okur, NULL'un anlamını tahmin etmez. **Bekleyen: T8** —
+  §2.2'nin *"canlı rakama düşmez"* kuralı Faz D satırında T8'le tamamlanır: o güne dek Faz D kilidinin haftası Overtime sayfasında canlı
+  puanlanır, Work Hours'ta Faz E sütunları çizilmez.
 - **§3.2'nin Faz E cümlesi:** görüntü artık kişi kimliği ve dakikadan fazlasını taşır — sayılar (kredi günü, kovaya düşmeyen punch,
   planlı dakika) ve türetilmiş bir uygunluk biti (aylık ödeme + tam zamanlı + kontrat). İzin tipi, gerekçe, ödeme tipinin kendisi ve ad yine
   taşınmaz. Kredinin dakikası da taşınmaz: donmuş yükümlülük ondan zaten düşülmüştür; Overtime sayfasının kilitli hafta ipucu kredi
