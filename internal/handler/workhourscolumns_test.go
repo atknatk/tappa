@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -63,7 +64,8 @@ func TestWorkHours_FixedAndOvertimeAreDrawnFromTheRead(t *testing.T) {
 		`aria-describedby="work-hours-fixed-tip">Fixed Hours</th>`,
 		`aria-describedby="work-hours-overtime-tip">Overtime</th>`,
 		`id="work-hours-fixed-tip"`, `id="work-hours-overtime-tip"`,
-		workHoursFixedTip, workHoursOvertimeTip,
+		// The hints as the page writes them: templ escapes the apostrophe ("unit's" is "unit&#39;s").
+		html.EscapeString(workHoursFixedTip), html.EscapeString(workHoursOvertimeTip),
 		`<span class="wh-total text-tomato">-27h 0m</span>`,
 		`started or left mid-week`,
 	} {
