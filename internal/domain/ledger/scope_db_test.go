@@ -26,6 +26,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -42,7 +43,7 @@ func newScopeWorld(t *testing.T) *scopeWorld {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required)")
 	}
 	ctx := context.Background()
 	data, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(dsn)})
@@ -448,7 +449,7 @@ func TestScopeFilterDB_EveryOtherReadHasBothCases(t *testing.T) {
 	ctx := context.Background()
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
 	}
 	owner, err := pgx.Connect(ctx, ownerDSN)
 	if err != nil {
@@ -1050,7 +1051,7 @@ func TestScopeFilterDB_APlaqueRowIsTheViewsPunches(t *testing.T) {
 	ctx := context.Background()
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
 	}
 	zone, err := time.LoadLocation(maltaTenantZone)
 	if err != nil {
@@ -1213,7 +1214,7 @@ func TestScopeFilterDB_AWholeViewDiffersFromHeadOfficeOnlyWhereNamed(t *testing.
 	ctx := context.Background()
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
 	}
 	zone, err := time.LoadLocation(maltaTenantZone)
 	if err != nil {
@@ -1404,7 +1405,7 @@ func TestScopeFilterDB_WhereAHiddenReadSatIsNotShown(t *testing.T) {
 	ctx := context.Background()
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
 	}
 	zone, err := time.LoadLocation(maltaTenantZone)
 	if err != nil {
@@ -1485,7 +1486,7 @@ func TestScopeFilterDB_ThePersonsBitPlacesNoHiddenRead(t *testing.T) {
 	ctx := context.Background()
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
 	}
 	zone, err := time.LoadLocation(maltaTenantZone)
 	if err != nil {
@@ -1594,7 +1595,7 @@ func TestScopeFilterDB_ThePlaqueGateIsThePeopleBit(t *testing.T) {
 	ctx := context.Background()
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the plaques are written by the owner")
 	}
 	zone, err := time.LoadLocation(maltaTenantZone)
 	if err != nil {

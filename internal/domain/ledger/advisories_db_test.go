@@ -41,6 +41,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // shadowTagsDB is the production Database with one statement inserted at the top of
@@ -64,7 +65,7 @@ func (d shadowTagsDB) WithTenant(ctx context.Context, tenantID uuid.UUID, fn db.
 func TestAdvisoriesDB_AFailedAdviceCostsTheSentenceAndNeverTheRecords(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required). " +
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required). "+
 			"Run `make test` -- a bare `go test` skips this silently and proves nothing.")
 	}
 	ctx := context.Background()
@@ -214,7 +215,7 @@ func seedOneRecordedTenant(t *testing.T, ctx context.Context, data *db.DB, zone 
 func TestAdvisories_TheSavepointIsWhatMakesTheDegradationReal(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required). " +
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required). "+
 			"Run `make test` -- a bare `go test` skips this silently and proves nothing.")
 	}
 	ctx := context.Background()
@@ -349,7 +350,7 @@ func zoneAheadOfUTCsDate(t *testing.T) string {
 func TestAdvisoriesDB_TheDayIsTheTENANTsAndNeverUTCs(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required). " +
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required). "+
 			"Run `make test` -- a bare `go test` skips this silently and proves nothing.")
 	}
 	ctx := context.Background()

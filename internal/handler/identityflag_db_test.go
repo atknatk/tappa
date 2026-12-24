@@ -22,6 +22,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // operatorTablesTestLock is internal/db's schema-test lock (identityAuditTablesLock is the same
@@ -120,7 +122,7 @@ func linkHarness(t *testing.T, p *panelHarness) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the identity fixture is written as the owner (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the identity fixture is written as the owner (real Postgres required)")
 	}
 	ctx := context.Background()
 	owner, err := pgx.Connect(ctx, dsn)
@@ -319,7 +321,7 @@ func TestPanelPassword_ALinkedRowChangesThroughTheIdentity(t *testing.T) {
 // held for the parent. MUTATION: holdPanelTablesLock connects and locks on every call -> red.
 func TestHoldPanelTablesLock_IsReEntrant(t *testing.T) {
 	if os.Getenv("DATABASE_MIGRATE_URL") == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; nothing is held without the owner connection")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; nothing is held without the owner connection")
 	}
 	newPanelHarness(t)
 	panelTablesLock.mu.Lock()

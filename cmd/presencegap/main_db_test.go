@@ -16,13 +16,14 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 func appDB(t *testing.T) *db.DB {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL is required (real Postgres)")
+		dbenv.Skip(t, "DATABASE_URL is required (real Postgres)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -120,7 +121,7 @@ func TestMeasure_AnUnknownBusinessIsRefused(t *testing.T) {
 func TestRun_AFailedBusinessPrintsItsClass(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL is required (real Postgres)")
+		dbenv.Skip(t, "DATABASE_URL is required (real Postgres)")
 	}
 	t.Setenv("TAPPA_ENV", "dev")
 	unknown := uuid.New()

@@ -12,6 +12,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 
 	"github.com/atknatk/tappa/test/fixtures"
 )
@@ -31,7 +32,7 @@ import (
 func TestFeedEligible_IsPunchFeedsEntryRule(t *testing.T) {
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" || os.Getenv("DATABASE_URL") == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; the trigger is the reference)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres; the trigger is the reference)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

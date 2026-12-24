@@ -38,6 +38,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // SQLSTATEs this file and operatorfuncs_test.go name. 28000 is what every op_* raises
@@ -87,7 +89,7 @@ func opOwnerDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the operator tests impersonate NOLOGIN roles from the owner session (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the operator tests impersonate NOLOGIN roles from the owner session (real Postgres required -- CLAUDE.md §8)")
 	}
 	return dsn
 }

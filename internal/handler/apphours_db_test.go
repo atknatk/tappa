@@ -20,13 +20,14 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 func TestAppHoursDB_TheSettingTheWindowAndThePerson(t *testing.T) {
 	h := newAppHarness(t)
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the fixture's records are written as the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the fixture's records are written as the owner")
 	}
 	reader, err := ledger.NewReader(h.data, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -147,7 +148,7 @@ func TestAppHoursDB_TheCursorIsBoundToThePersonAndTheWeek(t *testing.T) {
 	h := newAppHarness(t)
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the fixture's records are written as the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the fixture's records are written as the owner")
 	}
 	reader, err := ledger.NewReader(h.data, slog.New(slog.DiscardHandler))
 	if err != nil {

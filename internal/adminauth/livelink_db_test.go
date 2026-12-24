@@ -14,6 +14,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // One live recovery link per account (M10 EM-7C, ADR 0022's EM-7C note), against REAL
@@ -414,7 +415,7 @@ func bigPoolDB(t *testing.T) *db.DB {
 	t.Helper()
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping adminauth DB tests (real Postgres required).")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping adminauth DB tests (real Postgres required).")
 	}
 	sep := "?"
 	if strings.Contains(raw, "?") {

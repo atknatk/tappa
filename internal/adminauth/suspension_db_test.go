@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // suspension_db_test.go -- ADR 0025 §3's hot path against real Postgres: the
@@ -31,7 +32,7 @@ func suspensionOwnerPool(t *testing.T) *pgxpool.Pool {
 	raw := os.Getenv("DATABASE_MIGRATE_URL")
 	if raw == "" {
 		if os.Getenv("DATABASE_URL") == "" {
-			t.Skip("no database configured; skipping (real Postgres required)")
+			dbenv.Skip(t, "no database configured; skipping (real Postgres required)")
 		}
 		t.Fatal("DATABASE_URL is set but DATABASE_MIGRATE_URL is not: a suspension can only be " +
 			"written as the owner, and skipping would drop ADR 0025's hot-path measurement silently")

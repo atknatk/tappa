@@ -32,6 +32,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/appdevice"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // appPhone is one activated device: its id and the private key only the phone would hold.
@@ -455,7 +456,7 @@ func TestStaffDB_SignOutRacingTheAppsRequests(t *testing.T) {
 func TestStaffDB_ADeadlockedSignOutIsRetriedNotShown(t *testing.T) {
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the crossing transaction needs a role that may set deadlock_timeout")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the crossing transaction needs a role that may set deadlock_timeout")
 	}
 	f := newStaffFixture(t)
 	ctx := context.Background()

@@ -27,6 +27,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -35,10 +36,10 @@ func drData(t *testing.T) *db.DB {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the business day read's database tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the business day read's database tests (real Postgres required)")
 	}
 	if os.Getenv("DATABASE_MIGRATE_URL") == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required: the dated rows are written as the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required: the dated rows are written as the owner")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -54,7 +55,7 @@ func fixtureOwner(t *testing.T) fixtures.Owner {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required: the dated rows are written as the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required: the dated rows are written as the owner")
 	}
 	pool, err := pgxpool.New(context.Background(), dsn)
 	if err != nil {

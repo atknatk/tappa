@@ -33,6 +33,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -55,10 +56,10 @@ func newDchFixture(t *testing.T) *dchFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the dated business day writers' tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the dated business day writers' tests (real Postgres required)")
 	}
 	if os.Getenv("DATABASE_MIGRATE_URL") == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required: the fixture's people are dated into their units as the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required: the fixture's people are dated into their units as the owner")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
