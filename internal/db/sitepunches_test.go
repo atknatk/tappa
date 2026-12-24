@@ -899,6 +899,9 @@ func TestHoldingFeed_NameOrderIsFirst(t *testing.T) {
 // back. The site rows other tests committed are set aside in the savepoint (holdingBelow46's helper).
 func TestHolding00046And00047_DownGiveBackAndUpTakesItAgain(t *testing.T) {
 	ctx, tx := opTx(t)
+	// The Down tables before the HEAD read fixes the snapshot, held to the end: 00112's Down (through feedBelow48's
+	// qlDown) must see every committed qr_live row (TestHolding00041_PreconditionRefusesAWrongCluster says why).
+	holdingLockForDowns(t, ctx, tx)
 	up46, down46 := opMigrationSections(t, op00046File)
 	up47, down47 := opMigrationSections(t, op00047File)
 	read := func(q pgx.Tx) string {
