@@ -10234,9 +10234,20 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
 **Kabul — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
 - ADR 0054'te hiçbir madde *"ÖNERİ"* kalmaz: her biri kabul ya da cevaplanmış seçenek, tarihli.
 - M17-43 … M17-47'nin her birinin bölümleri cevaplara göre yeniden okunmuş; öneriden ayrılan cevap kartı yeniden yazdırır.
-- İşaretin migration'ı (Down dahil), `op_*` yazarı ve izi, `privCatalogAllowed` satırları; yazarın bağlı olmayan işletmeyi ve
-  operatör dışı rolü reddettiği DB testi.
+- İşaretin migration'ı (Down dahil), `op_*` yazarı ve izi, `privCatalogAllowed` satırları; yazarın operatör dışı rolü reddettiği
+  DB testi. (*"Bağlı olmayan işletmeyi reddeder"* kuralı bu yazarın değildir, M17-46'nın `op_set_feed_corrections`'ınındır; işareti
+  kuran yazar onu reddedemez — düzeltme 2026-12-24.)
+- **Down, işaretli satır varken:** `rms_connected_at`'i dolu bir işletme varken 00112'nin biçimiyle durur — tabloyu önce kilitler
+  (`lock_timeout`), satır varsa hiçbir şeyi değiştirmeden reddeder (55000); yoksa sütunu, yazarı ve iz eylemlerini geri alır;
+  `tappa_app`'le 42501 (00127'nin kalıbı). M17-46'nın Down'ı (00168) önce koşar; işaretli satırı o silmez. DB testi üç durumu ölçer:
+  işaretli satır varken 55000 ve katalog aynı, satırsızda temiz Down/Up, `tappa_app`'le 42501.
 - Scanler ve redline.
+
+**ADR 0054'ün dışındaki iki cevap (2026-12-24).** Tek sayfanın 10. (departman RMS'ten gelir mi) ve 11. (duyuru metni) soruları ADR
+0054'ün maddesi değildir; yukarıdaki *"ADR 0054'te hiçbir madde ÖNERİ kalmaz"* kabulü onları kapsamaz. Cevap 10 M17-43'ün *Sorular*ındaki
+departman satırına tarihli yazılır ve **M17-43 Kabul 5'i değiştirir**: (b) gelirse *"departman boşalır"* maddesi ve seçim 4 koddan önce
+yeniden yazılır. Cevap 11 M17-46'nın *Kullanıcıya sorular*ındaki duyuru satırına tarihli yazılır; (a)'da metin yayından önce kullanıcının
+onayına sunulur. İkisi de M17-42'nin kapanışında yazılmış olmalıdır.
 
 ## Faz F — yürütme sırası (ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı)
 
@@ -10349,7 +10360,7 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
    - Açık `null` 422'dir: `validation_failed`, `field` `locationRef`, neden `type` (seçim 9; yeni kod yok).
    - Aynı lokasyon yeniden gönderilirse birim değişmez. Lokasyon değişince departman boşalır: yeni birim `(yeni lokasyon, NULL)`'dır,
      çünkü departman lokasyona bağlıdır. Departmanı panel seçer (kullanıcı sorusu: departman `/v1`'den gelir mi). `(lokasyon, NULL)`
-     biriminin departmanlı işletmede geçerli olduğu kart açılırken ölçülür (ölçülmedi).
+     biriminin departmanlı işletmede geçerli olduğu ölçülmedi; kartın **ilk ölçülen testi** odur (Kabul 5'in ilk maddesi).
 5. **Birim yazması ve kilit sırası** (M17-31'in emsali: `Staff.Move`, `internal/domain/tenant/staff.go`):
    0. koşucu: `markAPISourceSQL` (kilit almaz), aynı anahtarın süresi geçmiş satırının silinmesi (`DeleteExpiredIdempotencyForKey`;
       OAuth'ta `DeleteExpiredIdempotencyForGrantKey`, `db/queries/apiidempotency.sql`) ve idempotency talebi (`ClaimIdempotency`;
@@ -10454,13 +10465,20 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
 2. `employees:write`'lı eski bir OAuth onayı alt kaynağa yazamaz (403, kapsam adı). `employment:write`'lı yeni onay yazar
    (`dc kararı` 10 (ii)). API anahtarı ikisini de yapar.
 3. Taban `PUT /v1/employees/{ref}` ve `GET /v1/employees` bayt bayt aynı. Alt kaynağın GET'i `employment:read` ister.
+   - Bayt eşitliği **koruma testidir**: bugünkü kodda yeşil doğar; kırmızısı yalnız CONTROL mutantıyla gösterilir (taban DTO'ya yeni
+     alan sızdıran mutant → kırmızı). Golden migration'dan **önce** kaydedilir.
 4. Bağlı olmayan işletmede alt kaynak açılmaz.
 5. `locationRef` değişikliği:
+   - **İlk ölçülen test, kod yazılmadan önce:** departmanlı bir işletmede `(lokasyon, NULL)` birimi yazılır ve `UnitsOn` onu çözer.
+     Test önce yazılır ve önce koşar; bugün kırmızıysa öncül yanlıştır ve seçim 4 koddan önce yeniden yazılır. Yeşil doğarsa öncül
+     tutar ve kırmızısı CONTROL'le gösterilir (departmanlı işletmede departmansız birimi reddeden mutant → kırmızı);
    - profil hemen değişir; departman boşalır (seçim 4);
    - birim satırı sonraki Pazartesi'den (ilk satır seçim 5'in günü);
    - kilit sırası seçim 5'tir, adlı istisnası envanter testinde;
    - arada birim değişirse 503 `unavailable`, hiçbir şey yazılmaz.
-6. Başka tenant'ın ve eş tenant'ın lokasyonu "yok"; hiçbir şey yazılmaz.
+6. Başka tenant'ın, eş tenant'ın ve bilinmeyen bir `locationRef`'in cevabı **tek ve bayt bayt aynıdır**: 404 `not_found` (var olan
+   `problemNotFound` gövdesi; kartın hata tablosundaki bilinmeyen ref sınıfı, yeni kod yok). Böylece cevap lokasyonun başka bir
+   tenant'ta var olduğunu söylemez (kâhin yok). Hiçbir şey yazılmaz; test üç durumun gövdesini birbiriyle karşılaştırır.
 7. `source = 'api'` satırı yalnız işaretle doğar. İşaretsiz bağlantı `api` yazamaz, `tappa_app` `backfill` yazamaz. `api` satırının
    `created_by`'ı NULL'dur.
 8. 00161'in kemeri `api`'nin sonraki satırlarını geri tarihlemekten korur. `api` ilk satırı, başlangıçtan sonraki en geç kilitli haftanın
@@ -10480,6 +10498,9 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
 14. `make gen`, gofmt/vet/staticcheck, redline; büyük testler CI'da bir kez.
 15. Kapsamın kapalı kümeleri (00104, 00107, `KnownScopes`, `scopeLabels`) birlikte genişler; Down yeni kapsamlı satır varken 55000.
 16. Tek yeni hata kodu `week_locked`; Hold meşgulken ve birim değişince 503 `unavailable`.
+    - Meşgul Hold vakası 5 sn beklemez: bugün sınır `worklock.sql`'in `BoundLockTimeout`'unda sabit 5s'dir ve kancası yoktur
+      (ölçüldü). Kart bir test kancası ekler: test daha kısa bir bütçe enjekte eder, ürün değeri 5 sn kalır; kancanın ürün yolunda
+      kurulamadığını bir test ölçer.
 17. Askıda PUT 403 `tenant_suspended`; aynı gövde yeniden 200 ve iz yok.
 
 **Testler — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** Genişleyen var olan testler:
@@ -10641,6 +10662,8 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
    - **yeni bir golden testi** (bugün `internal/handler/api`, `internal/punchwire` ve webhook altında golden yok, ölçüldü): anahtarı hiç
      açılmamış işletmenin `/v1/punches` sayfası ve webhook gövdesi migration'dan önce ve sonra bayt bayt aynı. Adı kart açılırken
      yazılır.
+   - Bu üç test **koruma testidir**: bugünkü kodda yeşil doğar; kırmızısı yalnız CONTROL mutantıyla gösterilir (anahtara bakmayan
+     mutant → `version` 2 `voided` öğe görünür → kırmızı). Golden migration'dan **önce** kaydedilir.
 2. Anahtar açık işletmede iptal, aynı `punch_id`'nin bir sonraki satırını yazar (DB `version` 2, `voided`). Telde aynı `id`,
    `version` 2, `status` `voided` (soru 11 (a')); `id` + `version` tekilleştirmesi iptali atmaz (test).
 3. Olayı olmayan punch'ın iptali olay yazmaz. Holding ve eş mekân için olay yok. Manuel kayıt anahtar açıkken de olay yazmaz
@@ -10658,6 +10681,8 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
    önce yazılan iptal akmaz. Kapamak yazılmış olayı silmez; yeniden açmada aradaki iptaller akmaz.
 6. İkinci iptal `transaction_voids_one_per_record`'da reddedilir; `punch_events_once`'a ulaşılmaz. 55P03'te panel yazması geri
    alınır, `audit_log` satırı da; cevap 503 ve `voidSentenceUnavailable`.
+   - **55P03 → 503 hiçbir cevaba bağlı değildir** (2026-12-24): bugünkü iptal yolu da 55P03'te 500 `failed` verir. Ayrı dalda
+     (`m17-46-503`) bu karttan önce yapılır; bu kart onu var sayar ve yalnız olay yazımının 55P03'ünün aynı cevaba düştüğünü ölçer.
 7. Down `voided` satırı varken 55000 ve hiçbir şey değişmez.
 8. Akışta, webhook'ta ve log'da gerekçe ve not yok.
 9. Tap yolu `TestLockOrder_TheTapWaitsOnNoUnitKey` ve `TestPhaseB_ThePersonsTapLockIsUnchanged` ile değişmeden yeşil.
