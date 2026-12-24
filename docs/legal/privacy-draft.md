@@ -119,7 +119,13 @@ The application, the database and the logs run on one server in Falkenstein, Ger
 
 9. How long we keep it
 
-Attendance records: [DOĞRULA: saklama süresi KARARA BAĞLI DEĞİL (Q13). Yapılandırmadaki TAPPA_RETENTION_YEARS="2" bir geliştirme yer tutucusudur, avukattan geçmedi ve hiçbir kod onunla kayıt silmiyor (deploy/k8s/05-config.yaml). Bugün kayıtlar süresiz tutuluyor; silme/anonimleştirme akışı yok. Yayımlanan süre ürünün gerçekten uyguladığı süre olmalı — önce Q13 kapanmalı.]
+Attendance records: kept for [N: mesai kaydı] after the end of the year they belong to. They are never edited or deleted during that time (section 1); when you leave, your name is removed from them as described below, and the records stay without it.
+
+Staff card details: your name, address, gender, identity document number and date of birth are removed [N: sicil alanları] after you leave. Your passport number, nationality, phone numbers, nickname and greeting preferences are removed [N: sicil dışı] after you leave.
+
+Leave records: kept for [N: izin] after the end of the leave year, and longer while a disagreement about them is open. The written reason for a refused leave is removed with them.
+
+[DOĞRULA: yukarıdaki üç paragraf Q13'ün hukuk turundaki ÖNERİYİ anlatır, bugünkü davranışı DEĞİL. Hiçbir süre karara bağlı değil (`[N: …]` boş kalır) ve bugün HİÇBİR KOD bunları uygulamaz: kayıtlar ve kart bilgileri süresiz tutuluyor, M16-63 yalnız sayar. Yapılandırmadaki TAPPA_RETENTION_YEARS="2" bir geliştirme yer tutucusudur (deploy/k8s/05-config.yaml). Sınıflar ve sütunlar: `docs/legal/data-inventory-draft.md`. Yayımlanan süre ürünün gerçekten uyguladığı süre olmalı — önce Q13 kapanmalı ve anonimleştirme ile saklama işi (Q13 kart A ve B) canlıda olmalı.]
 
 Application logs: logs record requests to the service, which may include network addresses, the browser identification and internal record identifiers. The log collector keeps them for 15 days and then deletes them. A copy also stays on the server next to the running service until the next software release replaces it, and that copy is limited in size rather than in time. [DOĞRULA: konteyner kopyası boyutla (10 MiB × 5) ve bir sonraki deploy'la sınırlı; deploy seyrekse 15 günü aşar (deploy/README.md; m10-a1 dalındaki Q28 (b) notu). Bu cümle bunu söylüyor; metin düz "15 gün" diyecekse kopya da 15 günle sınırlanmalı.]
 
@@ -129,7 +135,7 @@ Sign-in sessions: until they expire or are revoked; see the cookie list for thei
 
 10. Your rights
 
-You can ask for a copy of your data, its correction, its erasure, a restriction of its use, or to object to it, and you can ask for the data you provided in a portable format. [DOĞRULA: haklar listesi ve sınırları — özellikle silme: mesai kayıtları değişmezdir (yalnız düzeltme kaydı eklenir); silme talebinin nasıl karşılanacağı Q13'te açık (öneri: çalışan anonimleştirilir, kayıtlar korunur — hukuki onay ister).]
+You can ask for a copy of your data, its correction, its erasure, a restriction of its use, or to object to it, and you can ask for the data you provided in a portable format. [DOĞRULA: haklar listesi ve sınırları — özellikle silme: mesai kayıtları değişmezdir (yalnız düzeltme kaydı eklenir); silme talebinin nasıl karşılanacağı Q13'te açık (öneri: çalışan anonimleştirilir, kayıtlar korunur — hukuki onay ister; sınıf başına öneri `docs/legal/data-inventory-draft.md`'de).]
 
 If you clock in for an employer, send your request to your employer first: the employer decides about its staff records, and Taptime will help it answer. You can also contact Taptime directly at [DOĞRULA: iletişim adresi].
 
@@ -214,6 +220,7 @@ When this notice changes, the new version is published here with its date, and e
 | Cloudflare yalnız DNS (proxy kapalı) — trafik geçmiyor, bu yüzden listede değil. [DOĞRULA: bu süregiden bir işletim olgusu; her Taptime host'u için DNS-only kalmalı] | **Ölçüldü 2026-11-11T09:15Z (salt-okur):** `dig +short A <host> @1.1.1.1` → `taptime.mt`, `www.taptime.mt`, `api.taptime.mt`, `ops.taptime.mt`, `tappa.everva.com.tr` hepsi `144.76.158.60` (origin, Cloudflare kenar adresi değil); `curl -sI` `https://tappa.everva.com.tr/activate?x=1` (301 → `taptime.mt`), `https://taptime.mt/` (200), `https://www.taptime.mt/` (301) — hiçbirinde `cf-ray` ya da `server: cloudflare` yok. Denetim anında `tappa.everva.com.tr` joker kayıtla proxy'liydi; orkestratör 2026-11-11'de DNS-only A kaydı ekledi. `deploy/README.md` *"1. DNS"* |
 | Yedek 30 gün, kova kilidi 14 gün | `deploy/k8s/50-backup.yaml` `BACKUP_RETENTION_DAYS`; `deploy/README.md` *"Kova kilidi"* |
 | Saklama süresi kararsız | `deploy/k8s/05-config.yaml` `TAPPA_RETENTION_YEARS` yorumu; open-questions Q13 |
+| Bölüm 9'un `[N: …]` yer tutucuları ve sınıfları (öneri, uygulanmıyor) | `docs/legal/data-inventory-draft.md` (M16-63); open-questions Q13 |
 | Log'lar 15 gün | Q28 (b), kullanıcı 2026-10-14 (`2ef582ea`, dal `m10-a1`; bu dalda yok — T285) |
 
 ## Bölüm 12'nin kaynağı (okundu, 6fdeaced; e-posta ve iOS sayacı satırları 250bd852)
