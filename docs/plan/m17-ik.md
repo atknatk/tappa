@@ -10226,7 +10226,7 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
     `rms_connected_set` ve `rms_connected_cleared` (ad önerisi).
   - `tenants.feed_corrections_from`: M17-46'nın akış anahtarı, M17-46'nın migration'ında. Ayrıdır, çünkü RMS'in düzeltme olaylarını
     okumaya hazır olması birim ve istihdam alanlarını almaya hazır olmasından sonra gelebilir. Yazarı bağlı olmayan işletmede reddeder.
-- **Migration numaraları önceden ayrılır** (M17-43 ve M17-46 paralel koşar): M17-42 **00166**, M17-43 **00167**, M17-46 **00168**.
+- **Migration numaraları önceden ayrılır** (M17-43 ve M17-46 paralel koşar): ayırma tablosundaki Faz F satırının M17-42, M17-43 ve M17-46 girdileri (`deploy/README.md`, *"Migration numarası ayırma tablosu"*; bugün sırasıyla 00166, 00167, 00168). Kart numarayı tekrar etmez; birleştirme anında tablo geçerlidir.
   Kart açılırken yeniden ölçülür; numara alınmışsa üçü birlikte kayar.
 - **Dağıtım:** ADR 0054 §5'in yeri olmayan dokuz devir maddesi kartlara dağıtılır.
 - **Sıra:** aşağıdaki *"Faz F — yürütme sırası"*.
@@ -10431,7 +10431,7 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
     M17-22'nin ve M17-40'ın iki bedeli onlar için sürer.
 11. **Ad** bugünkü kurallarla saklanır (`apiPersonName`). Panelin normalizasyonu `/v1`'e uygulanmaz (D1 (B): kaydın sahibi RMS).
     K-25 ve API'nin yönettiği satırın panelden arşivden çıkarılmaması aynen kalır.
-12. **Migration** (**00167**, M17-42'de önceden ayrılır; açılışta yeniden ölçülür):
+12. **Migration** (ayırma tablosundaki Faz F satırının M17-43 girdisi — `deploy/README.md`; bugün 00167; açılışta yeniden ölçülür):
     - `source` CHECK'i, `panel_rows_name_a_writer` CHECK'i, sütun varsayılanı, 00161 kemerinin gövdesi (geri tarihleme ve `api` ilk
       satırının başlangıçtan itibaren, üst sınırsız kolu);
     - kapsamın kapalı kümesi: 00104'ün dört kontrolü ve `op_register_oauth_client` iki kapsamla (yeni gövdeler); `KnownScopes` aynı
@@ -10593,7 +10593,7 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
    - Olayı olmayan bir punch'ın iptali olay yazmaz. Ana olay yoksa düzeltme de yoktur: flag, reject, ignored ve manuel satırlar.
 3. **Anahtar** (`dc kararı` EK 2 (B); D'nin bulgusu 10):
    - Yer: `tenants.feed_corrections_from timestamptz` (NULL = kapalı; ad önerisi), emsal `tenants.api_enabled_at` (00038:53, 00039).
-     Migration **00168** (M17-42'de önceden ayrılır).
+     Migration: ayırma tablosundaki Faz F satırının M17-46 girdisi (`deploy/README.md`; bugün 00168).
    - Yazar yalnız `op_set_feed_corrections(session, tenant, on)` (ad önerisi); `operator_audit_log` eylemleri `feed_corrections_opened`
      ve `feed_corrections_closed` (ad önerisi). M17-42'nin `rms_connected_at`'i NULL olan işletmede reddeder.
    - Ne zaman: operatör, işletmenin RMS'inin `version` 2 ve `voided`'ı okuduğunu doğruladıktan sonra açar. Doğrulama operatörün
