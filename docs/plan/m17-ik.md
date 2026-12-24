@@ -10438,6 +10438,10 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
      sınır dışı saat (`invalid`), deneme süresinde kayıt durumu (`mismatch`), `terminationDate` (`unknown_field`), arşivli kişi
      (`ref`, `invalid`). Yeni neden yok. `field` enum'u yeni alan adlarıyla genişler (yalnız yeni uçta görülür).
    - İstihdam alanları (tip, saat, kayıt durumu) panelde olduğu gibi kilitsizdir: hata kodu yok, kilitli rakam görüntüden okunur.
+   - **Yeni hata sınıfı (kod değil):** `locationRef` bu işletmede çözülmezse 404 `not_found`, gövde *"This business has no location
+     with that reference."* (`problemLocationNotFound`, ad önerisi; `problemEmployeeNotFound`'ın kalıbı). Başka tenant'ın, eş tenant'ın
+     ve bilinmeyen ref'in cevabı budur (Kabul 6). Kod geldiğinde `openapi.yaml` ve rehber EN/TR onu birlikte yazar
+     (`internal/sandbox/openapi.json` dahil; Kabul 13).
 10. **Var olan `/v1` kişileri.** Geri doldurma yok. Birimsiz kişi ilk `employment` PUT'unda ilk satırını alır (seçim 5). O güne dek
     M17-22'nin ve M17-40'ın iki bedeli onlar için sürer.
 11. **Ad** bugünkü kurallarla saklanır (`apiPersonName`). Panelin normalizasyonu `/v1`'e uygulanmaz (D1 (B): kaydın sahibi RMS).
@@ -10476,9 +10480,11 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
    - birim satırı sonraki Pazartesi'den (ilk satır seçim 5'in günü);
    - kilit sırası seçim 5'tir, adlı istisnası envanter testinde;
    - arada birim değişirse 503 `unavailable`, hiçbir şey yazılmaz.
-6. Başka tenant'ın, eş tenant'ın ve bilinmeyen bir `locationRef`'in cevabı **tek ve bayt bayt aynıdır**: 404 `not_found` (var olan
-   `problemNotFound` gövdesi; kartın hata tablosundaki bilinmeyen ref sınıfı, yeni kod yok). Böylece cevap lokasyonun başka bir
-   tenant'ta var olduğunu söylemez (kâhin yok). Hiçbir şey yazılmaz; test üç durumun gövdesini birbiriyle karşılaştırır.
+6. Başka tenant'ın, eş tenant'ın ve bilinmeyen bir `locationRef`'in cevabı **tek ve bayt bayt aynıdır**: 404 `not_found`, kendi
+   gövdesiyle — *"This business has no location with that reference."* (seçim 9'un yeni hata sınıfı; `problemEmployeeNotFound`'ın
+   eşi). Böylece cevap lokasyonun başka bir tenant'ta var olduğunu söylemez (kâhin yok). Gövde, kapalı işletmenin bilinmeyen rota
+   cevabından (`problemNotFound`, *"There is no such resource."*, Kabul 4) ayrıdır: entegratör "uç kapalı"yı "lokasyon yok"tan ayırır
+   (düzeltme 2026-12-24). Hiçbir şey yazılmaz; test üç durumun gövdesini birbiriyle ve Kabul 4'ün gövdesiyle karşılaştırır.
 7. `source = 'api'` satırı yalnız işaretle doğar. İşaretsiz bağlantı `api` yazamaz, `tappa_app` `backfill` yazamaz. `api` satırının
    `created_by`'ı NULL'dur.
 8. 00161'in kemeri `api`'nin sonraki satırlarını geri tarihlemekten korur. `api` ilk satırı, başlangıçtan sonraki en geç kilitli haftanın
@@ -10567,7 +10573,8 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - Rehber: *"Deduplicate by `id` + `version`"* (`docs/api/integration-guide.md:790`, :1326, :1391; `openapi.yaml:955`) ve `voided`
   hiç üretilmez (`integration-guide.md:718`, :1378).
 - Panelin iptal yolunda INSERT'in dışındaki bir 55P03 bugün varsayılan dala düşer: 500 `failed` (`internal/handler/voidwrite.go:141`);
-  INSERT'inki `void.belt`'ten `ErrRefused` olur, 503 (düzeltme 2026-12-24). Var olan 503 cümlesi
+  INSERT'inki `void.belt`'ten `ErrRefused` olur, 503 (düzeltme 2026-12-24). O 500 dalı bugün erişilemez (bkz. Kabul 6'nın 55P03
+  notu): o adımlarda `lock_timeout` yoktur. Var olan 503 cümlesi
   `voidSentenceUnavailable`'dır (`void.ErrRefused` dalı).
 - Yayımlanmış şema iki yerde kapalıdır (`internal/handler/api/openapi.yaml` 1309-1326 ve 1386-1403):
   - `version` `[1]`, `status` `[valid]`, `channel` `[nfc, qr]`;
