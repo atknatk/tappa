@@ -46,6 +46,20 @@ type GridQuery struct {
 	View permission.View
 	// CardView is the view the person card's own route reads: a row links the card only when it opens.
 	CardView permission.View
+	// Overtime asks for the Fixed and Overtime columns (M17-39). nil: the caller draws neither and the grid reads
+	// nothing more -- the day modal, the freezer and the file read the grid without them.
+	Overtime *OvertimeAsk
+	// Planned asks for Planned Hours and Difference (M17-39 choice 3). false: the grid reads no plan.
+	Planned bool
+}
+
+// OvertimeAsk is a grid caller's request for the Fixed and Overtime columns: the open answers only the caller holds.
+type OvertimeAsk struct {
+	// WeekOver and Now are when a week is over and the instant asked at (M17-38 T5; both required, the overtime
+	// reader's ErrInvalid otherwise). They move only T13 (a)'s "week not over" hint: Fixed is the week's obligation
+	// whether the week is over or not.
+	WeekOver workweek.WeekOverRule
+	Now      time.Time
 }
 
 // Cell is one business day of one row.
@@ -102,7 +116,36 @@ type Row struct {
 	ElsewhereTotal int64
 	// Unbucketed is the person's punches no business day took: their total is incomplete.
 	Unbucketed int
+	// Fixed and Overtime are the row's columns (M17-39 choices 1, 2), from M17-38's reader alone: Fixed is the
+	// week's obligation (owed), Overtime the row's Total less Fixed on a home row and the whole Total on a visitor's,
+	// signed and never netted (T13 (a)). nil is drawn "—": a visitor's Fixed, a person the engine scores no obligation
+	// (GC-03: the eligibility gate), a week the person was not employed in, and a limited visitor (Bekleyen: T14 --
+	// the reader is not asked for them). A grid that read neither column (Grid.Overtime) leaves every row nil.
+	Fixed, Overtime *int64
+	// WeekNotOver and MidWeek are T13 (a)'s hints on the Overtime cell: the engine's state of the person's week (not
+	// over; employed for part of it).
+	WeekNotOver, MidWeek bool
+	// Planned and Difference are the row's plan columns (M17-39 choice 3): the person's planned minutes in this unit
+	// (the Shifts grid's Planned Hours, from shifts.PlannedMinutes) and Total less them, signed. nil is drawn "—": no
+	// plan (none, or 0), or a grid that read no plan (Grid.Planned). The plan is read only in head office's view, where
+	// no visitor is limited.
+	Planned, Difference *int64
 }
+
+// OvertimeState is whether a grid read its Fixed and Overtime columns (M17-39).
+type OvertimeState int
+
+const (
+	// OvertimeNotRead draws neither column: the caller did not ask (GridQuery.Overtime), the business has no
+	// overtime reader (the reader's ErrNotAvailable -- a page without the columns, not a failed page), or the week's
+	// columns are read later (a locked week: Bekleyen T7, T10; a branch view: Bekleyen T6, T9).
+	OvertimeNotRead OvertimeState = iota
+	// OvertimeRead draws both columns from the rows' Fixed and Overtime.
+	OvertimeRead
+	// OvertimeTooMany: the month's read passed the countable cap. Neither column is drawn and the page says why; the
+	// grid's own minutes stand (they are the week's read, under its own cap).
+	OvertimeTooMany
+)
 
 // Lock is the unit-week's lock as the grid draws it.
 type Lock struct {
@@ -123,7 +166,19 @@ type Grid struct {
 	// NotInSnapshot row is in neither.
 	DayTotals [7]int64
 	Total     int64
-	Lock      Lock
+	// Overtime is whether the two columns were read (M17-39): only OvertimeRead draws them.
+	Overtime OvertimeState
+	// HolidayCredit is the business's holiday credit switch as the columns' credit read found it (choice 7: the Fixed
+	// Hours hint names the rule the figure follows); false unless Overtime is OvertimeRead.
+	HolidayCredit bool
+	// FixedTotal and OvertimeTotal are the footer of the two columns (M17-39 choice 4): the sums of the drawn
+	// values, sign kept; nil when no row has one ("—").
+	FixedTotal, OvertimeTotal *int64
+	// Planned is whether the plan columns were read (asked, head office's view, a live week). PlannedTotal and
+	// DifferenceTotal are their footer, as FixedTotal's.
+	Planned                       bool
+	PlannedTotal, DifferenceTotal *int64
+	Lock                          Lock
 	// Unbucketed is the week's punches no business day took (the page's one status line).
 	Unbucketed int
 	// TooMany: the read passed the row cap -- no figure is drawn, the page says why (choice 14's bound).

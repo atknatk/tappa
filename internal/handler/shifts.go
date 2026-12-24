@@ -255,6 +255,7 @@ func (a *AdminAuth) shiftsSection(w http.ResponseWriter, r *http.Request) {
 	v.Columns = pages.ShiftsColumns{Action: shiftsColumnsHref, Unit: unit.ID().String(), Week: week.Monday().String()}
 	if !v.BranchView {
 		v.ShowFixed, v.ShowOvertime = a.shiftsColumns(r, id)
+		v.FixedTip, v.OvertimeTip = shiftsFixedTip, shiftsOvertimeTip
 	}
 	// The divisor is head office's alone to need (the split; a branch manager's grid draws "Sum"). A read that fails
 	// fails the page: a split by the wrong divisor would be a wrong number, not a missing one.
@@ -335,6 +336,14 @@ func (a *AdminAuth) storedPanelUnit(r *http.Request, id httpx.AdminIdentity, uni
 	}
 	return shifts.GridUnit{}, false
 }
+
+// The Fixed Hours and Overtime headers' hints (M17-39 choice 8, T12 (a)): the two Fixeds keep their two meanings -- this
+// page's is the plan's budget (paid leave in the plan, the home unit first), Work Hours' the week's obligation -- and the
+// hint names this one's. Only the hint changes; the figures are M17-16's.
+const (
+	shiftsFixedTip    = "Planned against the weekly contract, less paid leave in the plan, home unit first."
+	shiftsOvertimeTip = "Planned hours less Fixed Hours, this unit's share."
+)
 
 // shiftsColumns is the menu's state: both shown unless the member turned one off. A read that fails shows both.
 func (a *AdminAuth) shiftsColumns(r *http.Request, id httpx.AdminIdentity) (fixed, overtime bool) {

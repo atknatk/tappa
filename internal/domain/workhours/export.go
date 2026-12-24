@@ -27,7 +27,13 @@ type ExportQuery struct {
 	Range    workweek.Range
 	// View is the request's view (the grid's: a visitor homed out of view is name and code alone).
 	View permission.View
+	// Overtime asks for Fixed Hours and Overtime (M17-39 T15 (a)), the grid's own ask. It is honoured only when Range
+	// is one week, Monday to Sunday (OneWeek): a free range is not weekly, and the contract and the overtime are.
+	Overtime *OvertimeAsk
 }
+
+// OneWeek reports whether r is exactly one Monday-to-Sunday week: the export's Week mode (T15 (a)).
+func OneWeek(r workweek.Range) bool { return r.From.Valid() && r == workweek.WeekOf(r.From).Range() }
 
 // CheckRange is ErrExportRange's test: both dates valid, From on or before Through, at most MaxExportDays days.
 func CheckRange(r workweek.Range) error {
@@ -52,6 +58,9 @@ type ExportRow struct {
 	// Days holds only the range's days the row has a figure on.
 	Days  map[workweek.Date]ExportDay
 	Total int64
+	// Fixed and Overtime are the week's, as the grid's row draws them (Row.Fixed, Row.Overtime: nil is "—"), when the
+	// export read them (Export.Overtime).
+	Fixed, Overtime *int64
 }
 
 // ExportWeek is a week the range touches, as its lock stood at the read.
@@ -78,4 +87,8 @@ type Export struct {
 	// Unbucketed is the punches no business day took in the range's weeks (the grid's count, week by week: a punch of
 	// an edge week outside the range is in it -- it has no day to be placed by, so the sentence stays on the safe side).
 	Unbucketed int
+	// Overtime is whether the one week's grid read Fixed Hours and Overtime (T15 (a)); the zero for any other range.
+	// FixedTotal and OvertimeTotal are then that grid's footer sums (a person after the lock in neither).
+	Overtime                  OvertimeState
+	FixedTotal, OvertimeTotal *int64
 }

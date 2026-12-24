@@ -293,6 +293,7 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// M17-34: the Work Hours page's unit (a preference, scoped) and head office's lock and unlock of a unit's week --
 		// stopped by a suspension like every write here (ADR 0025 §3's exception list is not widened).
 		r.Post(workHoursUnitHref, a.workHoursUnitSave)
+		r.Post(workHoursColumnsHref, a.workHoursColumnsSave)
 		r.Post(workHoursLockHref, a.workHoursLock)
 		r.Post(workHoursUnlockHref, a.workHoursUnlock)
 		// M17-35: the day modal's bin (scoped) and its two "Day starts at" presses (head office) -- stopped by a

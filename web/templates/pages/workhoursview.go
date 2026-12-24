@@ -5,8 +5,9 @@ package pages
 // (shiftplan.FormatScreen), the rows in the reader's order and the footer already summed, and the template decides nothing
 // but the markup (choice 16: no script adds a number).
 //
-// FAZ D'S SUBSET: the grid carries the days and Total. Fixed / Overtime / Planned / Difference and the column menu are
-// M17-39's. M17-35's day modal makes a cell a button when the panel has the day reader (WorkHoursCell.DayHref).
+// FAZ D'S SUBSET: the grid carries the days and Total. M17-39 adds Fixed Hours, Overtime, Planned Hours and Difference
+// (WorkHoursColumns): each drawn when the grid read it and head office's column menu does not hide it. M17-35's day
+// modal makes a cell a button when the panel has the day reader (WorkHoursCell.DayHref).
 
 import "github.com/atknatk/tappa/web/templates/components"
 
@@ -33,8 +34,43 @@ type WorkHoursView struct {
 	Days   [7]ShiftsDayHead
 	Rows   []WorkHoursRow
 	Footer WorkHoursFooter
+	// Columns is M17-39's four columns and the menu.
+	Columns WorkHoursColumns
 	// DayModal: the cells open the day modal (M17-35) -- the page loads its script and draws the dialog.
 	DayModal bool
+}
+
+// WorkHoursShown is which of M17-39's four columns a table draws -- the header, every row and the footer alike, so
+// the table stays rectangular.
+type WorkHoursShown struct {
+	Fixed, Overtime, Planned, Difference bool
+}
+
+// WorkHoursColumns is M17-39's four columns (choices 1, 2, 3, 5, 7): each drawn only when the grid read it and the
+// menu does not hide it.
+type WorkHoursColumns struct {
+	Shown WorkHoursShown
+	// FixedTip and OvertimeTip are the two headers' hints, drawn as the headers' descriptions and as the legend under
+	// the grid (a hover title alone reaches no touch screen).
+	FixedTip, OvertimeTip string
+	// Unread is the status line of a month whose read passed its cap: neither Fixed Hours nor Overtime is drawn ("" none).
+	Unread string
+	// Menu is head office's column menu (choice 5); nil draws none (a branch's view has a fixed set, T16 (a)).
+	Menu *WorkHoursMenu
+}
+
+// WorkHoursMenu is the column menu: the member's own preference, one checkbox a column. The press returns to the same
+// unit's same week.
+type WorkHoursMenu struct {
+	Action, Unit, Week string
+	Checked            WorkHoursShown
+}
+
+// WorkHoursSigned is a signed duration as printed ("+5h 0m", "-13h 0m", "0h 0m", "—"): the sign is always text, and
+// Negative draws it in tomato as well (the colour never says it alone).
+type WorkHoursSigned struct {
+	Text     string
+	Negative bool
 }
 
 // WorkHoursLock is the week lock as the page draws it: head office's toolbar button, and the page-level band.
@@ -73,6 +109,17 @@ type WorkHoursRow struct {
 	// Incomplete is the screen-reader words of the row's "Incomplete" mark beside Total ("2 records couldn't be placed
 	// in a work day"): the person has records no business day took, so the total leaves them out. "" draws no mark.
 	Incomplete string
+	// Shown is the table's columns (the page's WorkHoursColumns.Shown; the day modal's refreshed row carries the same
+	// set, so the row keeps the table's columns).
+	Shown WorkHoursShown
+	// Fixed is the week's obligation ("40h 0m"; "—" none). Overtime is signed, and OvertimeHint is T13 (a)'s note under
+	// it ("week not over", "started or left mid-week"; "" none).
+	Fixed        string
+	Overtime     WorkHoursSigned
+	OvertimeHint string
+	// Planned is the unit's planned week ("—" no plan); Difference is Total less it, signed ("—" no plan).
+	Planned    string
+	Difference WorkHoursSigned
 }
 
 // WorkHoursCell is one business day of one row. Exactly one of Worked, Leave and None is drawn, in that order (card
@@ -108,6 +155,12 @@ type WorkHoursFooter struct {
 	Incomplete bool
 	// Summary is "3 people".
 	Summary string
+	// Shown is the table's columns; each sum is the drawn values', sign kept, "—" when no row has one.
+	Shown      WorkHoursShown
+	Fixed      string
+	Overtime   WorkHoursSigned
+	Planned    string
+	Difference WorkHoursSigned
 }
 
 // WorkDayPageView is the day modal drawn as a page (a request without the script, M17-35).

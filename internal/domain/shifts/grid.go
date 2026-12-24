@@ -286,16 +286,14 @@ func (s *Service) Grid(ctx context.Context, q GridQuery, u GridUnit) (Grid, erro
 		if err != nil {
 			return err
 		}
-		rows, err := db.ListLiveUnitShiftsInWeek(ctx, store.ListLiveUnitShiftsInWeekParams{
-			TenantID: q.TenantID, LocationID: q.Unit.LocationID, DepartmentID: q.Unit.DepartmentID,
-			Monday: pgDay(q.Week.Monday()), Sunday: pgDay(q.Week.Sunday()),
-		})
+		// The unit's live rows and each person's Planned Hours: the planned minutes' one path (PlannedMinutes).
+		plan, err := PlannedMinutes(ctx, db, q.TenantID, q.Unit, q.Week, nil)
 		if err != nil {
-			return fmt.Errorf("read the unit's week: %w", err)
+			return err
 		}
 		withRows := map[uuid.UUID]bool{}
-		for _, r := range rows {
-			withRows[r.EmployeeID] = true
+		for id := range plan {
+			withRows[id] = true
 		}
 		var ids []uuid.UUID
 		for id, h := range homes {
@@ -356,7 +354,7 @@ func (s *Service) Grid(ctx context.Context, q GridQuery, u GridUnit) (Grid, erro
 				return err
 			}
 		}
-		g.People, err = gridRows(q, key, drawn, homes, names, rows, labels, week)
+		g.People, err = gridRows(q, key, drawn, homes, names, plan, labels, week)
 		return err
 	})
 	if err != nil {
@@ -390,20 +388,12 @@ func limitedIn(q GridQuery, homes map[uuid.UUID]Unit, id uuid.UUID) bool {
 // gridRows builds the rows over values already read: the drawn people in the statement's order, each with its seven
 // cells, its unit figures and -- when q.Split -- its contract split.
 func gridRows(q GridQuery, key [16]byte, drawn []store.ListShiftGridPeopleRow, homes map[uuid.UUID]Unit,
-	names map[[16]byte]string, rows []store.ListLiveUnitShiftsInWeekRow, labels []DayLabel,
+	names map[[16]byte]string, plan map[uuid.UUID]UnitPlan, labels []DayLabel,
 	week map[uuid.UUID][]shiftplan.Planned) ([]GridPerson, error) {
 	days := q.Week.Days()
 	index := map[workweek.Date]int{}
 	for i, d := range days {
 		index[d] = i
-	}
-	byPerson := map[uuid.UUID][]shiftplan.Planned{}
-	for _, r := range rows {
-		sh, err := shiftOf(r.StartTime, r.EndTime)
-		if err != nil {
-			return nil, fmt.Errorf("read the unit's week: %w", err)
-		}
-		byPerson[r.EmployeeID] = append(byPerson[r.EmployeeID], shiftplan.Planned{Day: dateOf(r.WorkDate), Shift: sh, Unit: key})
 	}
 	labelled := map[uuid.UUID][]DayLabel{}
 	for _, l := range labels {
@@ -439,8 +429,8 @@ func gridRows(q GridQuery, key [16]byte, drawn []store.ListShiftGridPeopleRow, h
 			gp.Days[i].Label = l.Kind
 			marks = append(marks, shiftplan.Mark{Day: l.Day, Class: l.Class, Annual: l.Annual})
 		}
-		mine := byPerson[p.ID]
-		for _, sl := range mine {
+		mine := plan[p.ID]
+		for _, sl := range mine.Slices {
 			i, ok := index[sl.Day]
 			if !ok {
 				return nil, errors.New("shifts: read the unit's week: a row outside the week")
@@ -448,12 +438,7 @@ func gridRows(q GridQuery, key [16]byte, drawn []store.ListShiftGridPeopleRow, h
 			gp.Days[i].Shifts = append(gp.Days[i].Shifts, sl.Shift)
 			gp.Days[i].Minutes += sl.Minutes()
 		}
-		planned, err := shiftplan.PlannedDays(mine, nil, q.Week.Range())
-		if err != nil {
-			return nil, fmt.Errorf("lay out the unit's days: %w", err)
-		}
-		uw := shiftplan.Summarize(planned).Of(key)
-		gp.Planned, gp.Shifts = uw.PlannedMinutes, uw.Shifts
+		gp.Planned, gp.Shifts = mine.Minutes, mine.Shifts
 		contract, err := contractOf(p.FixedHours, p.StandardHoursPerDay)
 		if err != nil {
 			return nil, err

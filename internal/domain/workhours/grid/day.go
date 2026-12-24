@@ -79,7 +79,8 @@ func (s *Service) day(ctx context.Context, tx pgx.Tx, q workhours.DayQuery) (wor
 		return workhours.Day{}, ErrUnknownPerson
 	}
 	person := wr.week.People[0]
-	out := workhours.Day{Date: q.Day, Mode: q.Mode, Zone: wr.week.Zone, PageLock: wr.grid.Lock, Locked: wr.grid.Lock.Locked}
+	out := workhours.Day{Date: q.Day, Mode: q.Mode, Zone: wr.week.Zone, PageLock: wr.grid.Lock, Locked: wr.grid.Lock.Locked,
+		Overtime: wr.grid.Overtime, Planned: wr.grid.Planned}
 	home, hasHome := wr.week.Homes[q.EmployeeID]
 	if len(wr.grid.Rows) == 1 {
 		out.Row = wr.grid.Rows[0]

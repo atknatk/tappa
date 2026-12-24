@@ -39,6 +39,7 @@ var walkScopeListed = map[string]string{
 	"internal/db/leave_test.go:leaveRepoGo":                                                               "subtrees: cmd, internal, test",
 	"internal/db/adminscope_test.go:asGoStrings":                                                          "subtrees: internal, cmd, web, docs",
 	"internal/db/execmodetypes_test.go:constrainedProductFiles":                                           "skips every directory holding a go.mod file, which a nested checkout of this module does (T87 measured it)",
+	"internal/domain/workhours/grid/fixedonepath_test.go:methodCalls":                                     "subtrees: internal/domain/overtime, internal/domain/workhours, internal/handler, web",
 	"internal/domain/worklock/lockorder_test.go:TestLockOrder_PeekIsOnlyAQuestionsHolder":                 "a subtree: internal",
 	"internal/handler/api/suspension_db_test.go:TestSuspension_NoWorkerOrTriggerReadsIt":                  "subtrees: internal/webhook, internal/invite",
 	"internal/handler/brandupload_test.go:TestBrandUpload_TheGateIsBuiltOnceWithTheRulesSlots":            "subtrees: internal, cmd",

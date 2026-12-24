@@ -9461,6 +9461,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 **Kabul kriterleri.**
 1. GC-01…04 DB'li testlerle: ev satırı +120 / −480; ziyaretçi +600, Fixed *"—"*; hourly, daily, kontratsız ve part-time *"—"*; bir kredi
    günüyle Fixed 2400, Difference +120, plansız *"—"*.
+   - **Kart düzeltmesi (2026-12-24).** Kredi vakasının kontratı **48 saattir**: `2880 − 480 = 2400` (izin günü bölen 6 ile 480 dakika).
+     40 saatte bir kredi günü Fixed'i 2000 yapar (`2400 − 400`). Test: `TestGridDB_GC01To04OnTheCardsNumbers`.
 2. Q92 (a) ve tatil vakası: punch'lı izin günü Fixed'i düşürmez; tatil ayarı açıkken düşürür (M17-38'in vakalarını grid üstünden bir
    kez daha).
 3. Tek yol taraması:
@@ -9505,6 +9507,18 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 **Bedeller (adlandırılmış).**
 - Grid'in birim satırları netlemez. Haftalık işaretli değer ile ayın neti farklı rakamlardır (kaynağın kendi kuralı, HR-REF §4.4.3 notu).
 - T12 (a) seçilirse aynı adlı iki sütun iki anlam taşır; ipucu onları adlandırır.
+
+**Kod seçimleri (uygulama, 2026-12-24; üçüncü göz ve mercek notu).** Kartın harfinden ayrılan üç nokta, gerekçesiyle:
+- **Tam Pazartesi–Pazar bir Custom aralık da sütunları taşır.** T15 (a) Week kipini adlandırır; okuyucu kipi değil aralığı sorar
+  (`workhours.OneWeek`): Custom'da seçilmiş tam bir hafta Week kipinin dosyasıyla aynı haftadır. T15 (a)'nın gerekçesi (serbest aralık
+  haftalık değildir) bu aralıkta düşer; başka her Custom aralık taşımaz.
+- **Yalnız Fixed'i gizlemek onu hesaplamayı durdurmaz.** Overtime Fixed'den türer (`toplam − Fixed`); çiftin bir sütunu görünürse okuma
+  yapılır. Yalnız çiftin ikisi de gizliyse okunmaz (seçim 5: gizli sütun hesaplanmaz, çift düzeyinde).
+- **Menü kipi değil görünümü izler** (`View.All()`). Menü, tercih okuması ve iki okuma okuyucunun kendi kapısıyla aynı yüklemdedir.
+  Bugün ikisi çakışır: Work Hours'un görünümü `shiftsScope`'tur ve `ViewAll` yalnız `permission.HeadOffice`'e (sahip ya da kipi `all`
+  yönetici) verilir; şube seçicisi bu sayfanın görünümünü daraltmaz. Merkezin görünümünü daraltan bir gelecek sayfa menüyü de götürür.
+  Handler şube görünümüne ne overtime isteği ne plan bayrağı verir: okuyucunun kapısının yanında ikinci kemer (sayfa, gün modalı ve
+  ihraç).
 
 **Açık sorular (taslak — koordinatöre, kullanıcıya).**
 - **T12 — İki "Fixed" (Faz C devir notu).**
