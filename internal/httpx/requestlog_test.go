@@ -135,7 +135,9 @@ func TestRequestID_AnOversizedHeaderCannotFloodTheLog(t *testing.T) {
 	if len(id) > httpx.MaxRequestIDLen {
 		t.Fatalf("request_id is %d characters, over the %d cap", len(id), httpx.MaxRequestIDLen)
 	}
-	if strings.Contains(id, "AAAA") {
+	// The minted id is rand.Text() -- base32, 'A' among its letters -- so "AAAA" turned up in it by
+	// chance. The caller's bytes are a run of 'A': twelve in a row, or an id that is nothing but them.
+	if strings.Contains(id, strings.Repeat("A", 12)) || (id != "" && strings.Trim(id, "A") == "") {
 		t.Fatalf("the caller's bytes reached the record: %q", id)
 	}
 }
