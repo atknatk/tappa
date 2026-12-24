@@ -25,7 +25,8 @@ import (
 // too many, because the grid's own month read passes the cap too (the page's "too many", the lens's copy LOW left as is).
 func TestGridDB_AMonthPastTheCapLocksInPhaseDForm(t *testing.T) {
 	w, svc, locks := newGridWorld(t)
-	svc = w.snapshotService(svc)
+	// The freezer is the same service: the lock writes Phase E figures once the reader is on.
+	w.snapshotService(svc)
 	p := w.person(w.a)
 	w.staff(p, "monthly")
 	w.workDays(p, 0, 1, 2, 3, 4)
