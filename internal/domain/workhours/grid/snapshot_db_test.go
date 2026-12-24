@@ -323,8 +323,17 @@ func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
 		if r := rowOf(t, bg, bHome); r.NotComputed || r.Fixed == nil || r.Overtime == nil {
 			t.Errorf("%s: B's home person: not computed %v, Fixed %s, Overtime %s; want figures", name, r.NotComputed, num(r.Fixed), num(r.Overtime))
 		}
-		if bg.FixedTotal != nil || bg.OvertimeTotal != nil {
-			t.Errorf("%s: B's footer over a not computed row: Fixed %s, Overtime %s; want — and —", name, num(bg.FixedTotal), num(bg.OvertimeTotal))
+		// A visitor has no Fixed, so the not computed visitor shortens the Overtime footer alone (the lens's LOW): Fixed
+		// is the home rows' sum.
+		var homeFixed int64
+		for _, r := range bg.Rows {
+			if !r.Visitor && !r.NotInSnapshot && r.Fixed != nil {
+				homeFixed += *r.Fixed
+			}
+		}
+		if bg.FixedTotal == nil || *bg.FixedTotal != homeFixed || homeFixed == 0 || bg.OvertimeTotal != nil {
+			t.Errorf("%s: B's footer over a not computed visitor: Fixed %s, Overtime %s; want %d (the home rows) and —", name,
+				num(bg.FixedTotal), num(bg.OvertimeTotal), homeFixed)
 		}
 	}
 	// Unlocked B: the visitor is not computed through the reader alone (their home week's PreLock).
