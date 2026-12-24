@@ -2,6 +2,7 @@ package grid_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,7 +25,12 @@ import (
 //     business it is Monday's credit in both views: Fixed 2000, Overtime +160.
 //
 // What stays closed: A's grid names no partner venue anywhere (Q99 (b)), and away's branch row carries no elsewhere
-// day. Only the duration reaches the branch.
+// day. The positive control is head office's away row: its elsewhere box holds Friday's partner pair (540 minutes, the
+// partner venue named), so the fixture did write a partner row the branch could have leaked.
+//
+// What this test does not tell apart: PartnersCounted from PartnersDropped. The grid's Overtime is Total less Fixed,
+// and the Total is the unit's own punches, so neither rule moves away's figure here (the grid reads no Worked). T6's
+// counting is pinned by TestOvertimeDB_ThePartnerRuleIsTheCallers and by the Overtime page's handler test.
 func TestGridDB_ABranchDrawsHeadOfficesFigures(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
 	svc = w.overtimeService(svc)
@@ -32,8 +38,10 @@ func TestGridDB_ABranchDrawsHeadOfficesFigures(t *testing.T) {
 	away, straddling := w.person(w.a), w.person(w.b)
 	w.staff(away, "monthly")
 	w.staff(straddling, "monthly")
-	w.exec(`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, source) VALUES ($1, $2, $3, $4::date, 'backfill')`,
-		w.tenant, straddling, w.a, w.week.Monday().String())
+	// The move to A is a panel row (one backfill row per person: employee_unit_assignments_one_backfill_key), written
+	// for head office under its actor marker.
+	w.markedExec(w.head, `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, created_by) VALUES ($1, $2, $3, $4::date, $5)`,
+		w.tenant, straddling, w.a, w.week.Monday().String(), w.head)
 	w.workDays(away, 0, 1, 2, 3)
 	w.tap(away, w.a, 4, 9, "in")
 	w.partnerPunch(away, peerTenant, peerVenue, plaque, 4, 18)
@@ -73,6 +81,15 @@ func TestGridDB_ABranchDrawsHeadOfficesFigures(t *testing.T) {
 		t.Errorf("the footer: head office Fixed %s, Overtime %s; the branch Fixed %s, Overtime %s; want the same",
 			num(head.FixedTotal), num(head.OvertimeTotal), num(branch.FixedTotal), num(branch.OvertimeTotal))
 	}
+	headAway := rowOf(t, head, away)
+	named := false
+	for _, e := range headAway.Elsewhere {
+		named = named || slices.Contains(e.Venues, partnerVenueName)
+	}
+	if !named || headAway.ElsewhereTotal != 540 {
+		t.Fatalf("POSITIVE CONTROL: head office's away row: elsewhere %+v (%d minutes); want Friday's partner pair, 540 minutes, %q named",
+			headAway.Elsewhere, headAway.ElsewhereTotal, partnerVenueName)
+	}
 	if r := rowOf(t, branch, away); len(r.Elsewhere) != 0 || r.ElsewhereTotal != 0 {
 		t.Errorf("the branch's away row carries elsewhere days %+v (%d minutes); want none", r.Elsewhere, r.ElsewhereTotal)
 	}
@@ -85,13 +102,23 @@ func TestGridDB_ABranchDrawsHeadOfficesFigures(t *testing.T) {
 // B who worked a day at A is drawn in A's branch view with "—" in both columns -- the reader is not asked for a person
 // homed outside the view, so neither the contract nor the eligibility is read for them -- while head office's view
 // draws the same visitor's Overtime as the whole Total (540) and Fixed "—" (a visitor's Fixed is never drawn).
+//
+// THE UNIT-LESS VISITOR: a person with no dated home unit on the Monday (unitless: a profile at B and no
+// employee_unit_assignments row) who worked a day at A is a visitor of A's week (UnitOf: the venue's own unit). No
+// home unit is not a home unit in the view, so the branch draws "—" and no hint for them as for the B visitor (T14
+// (a)); head office's view limits no one and draws their Overtime, 540.
 func TestGridDB_ALimitedVisitorsColumnsAreADashInABranch(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
 	svc = w.overtimeService(svc)
 	visitor, home := w.person(w.b), w.person(w.a)
+	unitless := uuid.New()
+	w.exec(`INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at) VALUES ($1, $2, $3, 'M17-34 Person', 'active', now())`,
+		unitless, w.tenant, w.b)
 	w.staff(visitor, "monthly")
 	w.staff(home, "monthly")
+	w.staff(unitless, "monthly")
 	w.workDays(visitor, 1)
+	w.workDays(unitless, 2)
 	w.workDays(home, 0, 1, 2, 3, 4)
 	q := workhours.GridQuery{TenantID: w.tenant, Unit: tenant.Unit{LocationID: w.a}, Week: w.week, View: permission.ViewAll(),
 		CardView: permission.ViewAll(), Overtime: &workhours.OvertimeAsk{WeekOver: workweek.WeekOverSundayBusinessDay, Now: w.over()}}
@@ -101,6 +128,10 @@ func TestGridDB_ALimitedVisitorsColumnsAreADashInABranch(t *testing.T) {
 	}
 	if r := rowOf(t, head, visitor); num(r.Fixed) != "—" || num(r.Overtime) != "540" {
 		t.Errorf("POSITIVE CONTROL: head office's visitor: Fixed %s, Overtime %s; want — and 540", num(r.Fixed), num(r.Overtime))
+	}
+	if r := rowOf(t, head, unitless); !r.Visitor || r.Limited || num(r.Fixed) != "—" || num(r.Overtime) != "540" {
+		t.Errorf("POSITIVE CONTROL: head office's unit-less visitor: visitor %v, limited %v, Fixed %s, Overtime %s; want a visitor, not limited, — and 540",
+			r.Visitor, r.Limited, num(r.Fixed), num(r.Overtime))
 	}
 	q.View, q.CardView = permission.ViewOf(w.a), permission.ViewOf(w.a)
 	branch, err := svc.Grid(w.ctx, q)
@@ -113,6 +144,10 @@ func TestGridDB_ALimitedVisitorsColumnsAreADashInABranch(t *testing.T) {
 	if r := rowOf(t, branch, visitor); r.Fixed != nil || r.Overtime != nil || r.WeekNotOver || r.MidWeek {
 		t.Errorf("the branch's limited visitor: Fixed %s, Overtime %s, hints %v %v; want — both and no hint",
 			num(r.Fixed), num(r.Overtime), r.WeekNotOver, r.MidWeek)
+	}
+	if r := rowOf(t, branch, unitless); !r.Limited || r.Fixed != nil || r.Overtime != nil || r.WeekNotOver || r.MidWeek {
+		t.Errorf("the branch's unit-less visitor: limited %v, Fixed %s, Overtime %s, hints %v %v; want limited, — both and no hint",
+			r.Limited, num(r.Fixed), num(r.Overtime), r.WeekNotOver, r.MidWeek)
 	}
 	if r := rowOf(t, branch, home); num(r.Fixed) != "2400" || num(r.Overtime) != "300" {
 		t.Errorf("CONTROL: the branch's own person: Fixed %s, Overtime %s; want 2400 and 300", num(r.Fixed), num(r.Overtime))
