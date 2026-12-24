@@ -35,6 +35,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -790,7 +791,7 @@ func TestPanelAnomaliesDB_ListsTheLastNinetyDaysDeletionRequests(t *testing.T) {
 		}
 		oldPlanted = true
 	} else {
-		t.Log("DATABASE_MIGRATE_URL not set: the 90-day bound is not exercised")
+		dbenv.Absent(t, "DATABASE_MIGRATE_URL not set: the 90-day bound is not exercised")
 	}
 
 	var (

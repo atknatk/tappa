@@ -17,6 +17,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // t22Marker is the count's column, the block's one anchor in the README.
@@ -128,7 +130,7 @@ func t22Connect(t *testing.T, dsn string) *pgx.Conn {
 func TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
 	}
 	block := t22Block(t)
 	ctx := context.Background()

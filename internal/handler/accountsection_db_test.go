@@ -39,6 +39,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // accountDBFixture is one business, the REAL account writer and the REAL trail behind
@@ -54,7 +55,7 @@ func newAccountDBFixture(t *testing.T, role string) *accountDBFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the account section's end-to-end tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the account section's end-to-end tests (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {

@@ -44,6 +44,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/manual"
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // manualFixture is one tenant with a venue, a department and an employee, plus a
@@ -66,7 +67,7 @@ func newManualFixture(t *testing.T) *manualFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping manual entry write tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping manual entry write tests (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {

@@ -53,6 +53,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -77,7 +78,7 @@ func newPlaqueFixture(t *testing.T) *plaqueFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping plaque tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping plaque tests (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -189,7 +190,7 @@ func (f *plaqueFixture) loadStamped(t *testing.T, tenantID uuid.UUID, uid, statu
 	if status == PlaqueActive && !stamped {
 		dsn := os.Getenv("DATABASE_MIGRATE_URL")
 		if dsn == "" {
-			t.Skip("DATABASE_MIGRATE_URL not set; incident A-1's row is written by the owner")
+			dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; incident A-1's row is written by the owner")
 		}
 		ctx := context.Background()
 		owner, err := pgx.Connect(ctx, dsn)

@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/config"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // poolStatementCalls is one call per function of this package that runs a statement on the customer
@@ -349,7 +350,7 @@ func (p *stoppableProxy) stop() {
 func TestPoolStatements_AConnectFailureCarriesOnlyItsClass(t *testing.T) {
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.User == nil {
@@ -629,7 +630,7 @@ func TestOperatorErr_AConnectFailureCarriesOnlyItsClass(t *testing.T) {
 func TestWithTenant_AResetConnectionCarriesNoAddress(t *testing.T) {
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -803,7 +804,7 @@ func TestInTransaction_ClassesTheFailedNode(t *testing.T) {
 func TestTransactionSteps_AResetConnectionCarriesNoAddress(t *testing.T) {
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
 	}
 	u, err := url.Parse(pinToOneConn(t, raw))
 	if err != nil {

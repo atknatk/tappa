@@ -28,6 +28,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/handler"
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // serving_test.go — "the deployment is one file", tested by taking the files away.
@@ -93,7 +94,7 @@ func TestPackaging_AssetsAndTemplatesComeFromTheBinary(t *testing.T) {
 func TestArtifact_ServesFromAnEmptyWorkingDirectory(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the shipped-artifact test (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the shipped-artifact test (real Postgres required)")
 	}
 	bin := theArtifact(t)
 

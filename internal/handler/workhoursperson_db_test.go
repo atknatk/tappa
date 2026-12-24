@@ -22,6 +22,7 @@ import (
 	"github.com/atknatk/tappa/internal/pdf/pdftest"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/xlsx"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // personFileActor is the lock's head office writer (an owner of the business).
@@ -41,7 +42,7 @@ func (a personFileActor) Mark(ctx context.Context, tx pgx.Tx) error {
 func TestPersonFilesDB_ABranchsFilesCarryNoTimeOutOfItsView(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	t.Cleanup(cancel)

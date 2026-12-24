@@ -19,6 +19,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -26,7 +27,7 @@ func appDB(t *testing.T) *db.DB {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required)")
 	}
 	d, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -41,7 +42,7 @@ func ownerExec(t *testing.T, sql string, args ...any) {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; skipping (the owner opens the API gate)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; skipping (the owner opens the API gate)")
 	}
 	c, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {

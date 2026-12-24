@@ -10,6 +10,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -90,7 +91,7 @@ func ownerDB(t *testing.T) *DB {
 	t.Helper()
 	raw := os.Getenv("DATABASE_MIGRATE_URL")
 	if raw == "" {
-		t.Skip("migration-role DB URL not set; skipping owner-role RLS tests (real Postgres required -- CLAUDE.md section 8, Q04)")
+		dbenv.Skip(t, "migration-role DB URL not set; skipping owner-role RLS tests (real Postgres required -- CLAUDE.md section 8, Q04)")
 	}
 	d, err := New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(raw)})
 	if err != nil {

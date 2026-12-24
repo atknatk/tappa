@@ -32,6 +32,7 @@ import (
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/sun"
 	"github.com/atknatk/tappa/internal/webhook"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -41,7 +42,7 @@ func appDB(t *testing.T) *db.DB {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" || os.Getenv("DATABASE_MIGRATE_URL") == "" {
-		t.Skip("DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping (real Postgres required)")
 	}
 	d, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {

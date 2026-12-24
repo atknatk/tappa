@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // TestAPIWiring_TheChainTakesThePanelsPrefixAndTheOneWorker pins M11 API-4's wiring as the command
@@ -443,7 +445,7 @@ func TestAPIWiring_TheSuspensionReaderFollowsTheColumn(t *testing.T) {
 
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Log("DATABASE_URL / DATABASE_MIGRATE_URL not set: the schema and behaviour arms are skipped (CI runs them)")
+		dbenv.Absent(t, "DATABASE_URL / DATABASE_MIGRATE_URL not set: the schema and behaviour arms are skipped (CI runs them)")
 		return
 	}
 	sh := newShippedAPI(t, "API-4b wiring", "APIFOURB")

@@ -31,6 +31,7 @@ import (
 	"github.com/atknatk/tappa/internal/invite"
 	"github.com/atknatk/tappa/internal/session"
 	"github.com/atknatk/tappa/internal/sun"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -45,7 +46,7 @@ type wl13Business struct {
 func TestActivationLogoDB_OnlyAVerifiedBusinessesOwnLogoIsServed(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the activation brand over real Postgres")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the activation brand over real Postgres")
 	}
 	kek, err := hex.DecodeString(tapFakeKEK)
 	if err != nil {

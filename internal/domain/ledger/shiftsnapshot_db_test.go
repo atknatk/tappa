@@ -25,12 +25,13 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 func TestHoursDB_EditingAVenuesShiftDoesNotMoveASnapshottedWeek(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required). " +
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required). "+
 			"Run `make test` -- a bare `go test` skips this silently and proves nothing.")
 	}
 	ctx := context.Background()

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/atknatk/tappa/internal/config"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -149,7 +150,7 @@ func TestBoundAcquireWait_ABoundThatRanOutWithRoomInThePoolIsNotACut(t *testing.
 	const conns = 2
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required)")
 	}
 	u, err := url.Parse(raw)
 	if err != nil {

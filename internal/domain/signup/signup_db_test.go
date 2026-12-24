@@ -20,6 +20,7 @@ import (
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // PROVISIONING, AGAINST REAL POSTGRES.
@@ -81,7 +82,7 @@ func identityOwner(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; a registration births an identity and the fixture must take it back (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; a registration births an identity and the fixture must take it back (real Postgres required)")
 	}
 	ctx := context.Background()
 	c, err := pgx.Connect(ctx, dsn)
@@ -124,7 +125,7 @@ func newProvisionerFixtureWithOwner(t *testing.T) (*Provisioner, *db.DB, *pgx.Co
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping signup provisioning tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping signup provisioning tests (real Postgres required)")
 	}
 	owner := identityOwner(t)
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})

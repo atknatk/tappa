@@ -21,6 +21,7 @@ import (
 	"github.com/atknatk/tappa/internal/apikey"
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // writeWorld is a business whose API is open, with one key and the runner.
@@ -84,7 +85,7 @@ func ownerConn(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; skipping (the owner reads the ledger)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; skipping (the owner reads the ledger)")
 	}
 	c, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {

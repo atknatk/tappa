@@ -42,6 +42,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/sun"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // ownerDSN is the migration role's URL, or a skip. Test-only owner access (redline R5
@@ -50,7 +51,7 @@ func ownerDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the operator tests impersonate tappa_operator from the owner session (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the operator tests impersonate tappa_operator from the owner session (real Postgres required -- CLAUDE.md §8)")
 	}
 	return dsn
 }

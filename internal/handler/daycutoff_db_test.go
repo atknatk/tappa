@@ -25,6 +25,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 type dayDBFixture struct {
@@ -41,7 +42,7 @@ func newDayDBFixture(t *testing.T, role string) *dayDBFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the business day end-to-end tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the business day end-to-end tests (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {

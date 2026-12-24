@@ -44,6 +44,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/handler"
 	"github.com/atknatk/tappa/internal/mail"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 const (
@@ -1161,7 +1162,7 @@ func TestArtifact_BootsInProductionWithTheShippedConfigMap(t *testing.T) {
 	t.Run("real database", func(t *testing.T) {
 		dsn := os.Getenv("DATABASE_URL")
 		if dsn == "" {
-			t.Skip("DATABASE_URL not set; skipping the full production boot (real Postgres required)")
+			dbenv.Skip(t, "DATABASE_URL not set; skipping the full production boot (real Postgres required)")
 		}
 		_, env := shippedPodEnv(t, dsn)
 		addr := freeAddr(t)
