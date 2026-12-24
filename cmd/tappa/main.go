@@ -1034,6 +1034,9 @@ func run() error {
 	panelOptions = append(panelOptions, handler.Overtime(handler.OvertimeDeps{
 		Rows: staff, Figures: workHoursGrid, Today: shiftPlan, On: records.UsesParity, TooMany: grid.ErrTooMany,
 	}))
+	// THE OVERTIME RELEASE'S ANNOUNCEMENT (T21 (a)): behind the Overtime page's own gate above (the same switch), for head
+	// office alone, dismissed per membership in the members' preferences (migration 00165).
+	panelOptions = append(panelOptions, handler.PanelAnnouncements(panelPrefs))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, slog.Default())

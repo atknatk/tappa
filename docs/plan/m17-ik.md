@@ -10045,8 +10045,20 @@ koordinatör iletti) *"Kabul edildi"* olarak ADR 0053'ün sonuna yazıldı. Hesa
 - **T23 → (a)** hesap kararları ADR 0052'nin notudur. Dayanak: ADR 0052'nin konusu fazla mesaidir (başlığı; kullanıcı kabulü 2026-12-09) ve
   önceki fazların notları oradadır; CLAUDE.md §10. Not 2026-12-23'te ADR 0052'nin *Faz E notu* olarak başladı; kapanış onu *"Faz E
   kapandı"* notuna çevirir.
-- **Açık, kullanıcı kararı bekler:** T21 (yayın ve duyuru metni). *T cevaplarına bağlı maddeler*den T12, T18, T7 ve T10 artık cevaplıdır;
-  T17 açıktır (T8: 2026-12-24'te cevaplandı).
+- **T21 → (a)** ayrı anahtar yok; duyuru metni onaylı. **Kullanıcı kararı 2026-12-24 (duyuru onay), koordinatör iletti.** Metin onaylı
+  İngilizce bloğun aynısıdır; son paragraf T8 (a) cevabıyla doğrudur; T8'in kaydı `m17-t8-prelock`'ta. Uygulama (`m17-t21-announce`):
+  - Kim görür: Work Hours anahtarı açık işletmede (Overtime sayfasının kapısı `overtimeOn`), yalnız sahip ve merkez
+    (`permission.HeadOffice`); kipi `locations` olan yönetici görmez ve kabuğu onun için okuma yapmaz.
+  - Ne zamana dek: üyelik *Dismiss*'e basana dek; kapatma üyelik başınadır (iki işletmedeki kişi her üyeliği ayrı kapatır).
+  - Askıdaki işletmede çizilmez (kapatma yazması askıda reddedilir, düğme bozuk görünmesin); askı kalkınca, kapatılmadıysa yeniden görünür.
+  - Depolama: 00128'in `admin_preferences`'ında altıncı anahtar `announce.overtime`, değer `{"dismissed": true}`; migration **00165**
+    yalnız anahtar CHECK'ini genişletir (00163–00164 başka dalda). Yeni tablo, yetki ve `privCatalogAllowed` satırı yok; tercih yazmaları
+    gibi `audit_log` satırı yok.
+  - Rota: `POST /admin/announcements/overtime/dismiss`, sınıf serbest, ana yazma grubunda (askıda reddedilir); anahtar kapalıyken
+    yönlendiricinin 404'ü.
+  - Testler: `TestOvertimeAnnouncement_*` (handler), `TestAnnouncementDB_*` (adminauth), `TestAdminPreferences00165_*` ve
+    `TestRLS_AdminPreferences00165_ADismissalIsItsBusinesss` (db).
+- *T cevaplarına bağlı maddeler*den T12, T18, T7, T10 ve T21 artık cevaplıdır; T17 açıktır (T8: 2026-12-24'te cevaplandı).
 
 **Cevaptan önce kodlanabilir (M17-41).** M17-37 biçimindeki kontrol listesi; T12 (a)'nın Shifts goldenı (yalnız ipucu); T18 (a)'nın
 kapanış satırı; T22 (a)'nın sayım adımı. **Bekleyen:** yayın biçimi ve duyuru metni (T21; metin kullanıcının onayıdır); T17'ye bağlı
@@ -10075,7 +10087,7 @@ koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu ta
 | 15 | **Güvenlik denetimi** | `tappa-security-auditor` ajanı Faz E'nin birleşmiş diff'ini (M17-38…M17-41) kırmızı çizgilere karşı okur: §4.5 (görünüm sorgunun içinde, okuyucunun ve handler'ın iki kemeri), §6 *float yok*, K6 (izin tipi sayfaya ve log'a çıkmaz), görüntünün append-only'si. Bulgu varsa düzeltilir ve yeniden denetlenir. | koordinatör (ajan) · yapıcı (düzeltme) | **denetlendi — ONAY** (`edeb9b84..e94c7186`, 2026-12-24), kapanış: iki dalın inişi (batch6: `m17-android-gate-flake` `cbecae61`, `m17-selector-logclass`) |
 | 16 | **Görüntü ↔ canlı** (T7, T10'a bağlı) | Kilitli haftanın donmuş rakamı (Fixed, Overtime, Planned; T7 (a)'da kontrat dahil) kilitten sonra plan, kontrat ya da izin değişince oynamaz; canlı okuma oynar. Ölçüm, seçilen sütun setiyle bir DB testinde iki okumanın karşılaştırmasıdır. | yapıcı | **yazıldı, CI bekler** — T7 (a), T10 (a): `TestGridDB_ALockedWeekReadsItsSnapshot` (kilitte görüntü = canlı; kilitten sonra kontrat, istihdam tipi ve plan değişir, kilitli grid ve Overtime haftası oynamaz, geç ziyaretçi canlı; CONTROL: açınca canlı okuma oynar) (`m17-t7-t10-snapshot`) |
 | 17 | **Kişisel veri taraması** (T17'ye bağlı) | Hafta hücresinin kredi satırı: T17 (a) ise tarama değişmez, (b) (tipli satır) ise izin tipinin sayfaya çıktığı tek yer adlandırılır ve tarama genişler (K6, M17-20). Taramanın adı kapanışta M17-40'ın dalından okunur. | yapıcı | **bekler** — T17 |
-| 18 | **Yayın ve duyuru** (T21) | Yayın biçimi T21'in cevabıdır; duyurunun metni (Fixed'in, Overtime sütununun ve sayfasının anlamı; tatil kredisinin varsayılan açık olduğu; T22'ye göre yeniden kilitleme cümlesi) **kullanıcının onayıdır**, onaysız yazılmaz. | kullanıcı (metin) · koordinatör | **bekler** — T21, metin |
+| 18 | **Yayın ve duyuru** (T21) | Yayın biçimi T21'in cevabıdır; duyurunun metni (Fixed'in, Overtime sütununun ve sayfasının anlamı; tatil kredisinin varsayılan açık olduğu; T22'ye göre yeniden kilitleme cümlesi) **kullanıcının onayıdır**, onaysız yazılmaz. | kullanıcı (metin) · koordinatör | **kodlandı** — T21 (a), metin onaylı (kullanıcı kararı 2026-12-24 (duyuru onay), koordinatör iletti); `m17-t21-announce`, 00165; CI'da okunmadı |
 | 19 | **ADR notları** (T23) | ADR 0053'ün Faz E notu *"öneri"*den *"Kabul edildi"*ye, kullanıcının kabulüyle; T23 (a) ise ADR 0052'nin *"Faz E notu (2026-12-23)"* bölümü *"Faz E kapandı"* notuna çevrilir; iskeleti ayrı bir commit'te *"öneri"* olarak yazılır. | koordinatör · kullanıcı (kabul) | **bekler** — T23; ADR 0053'ün yarısı yazıldı (kabul 2026-12-24 07:05Z, koordinatör iletti) |
 
 **Adlandırılmış bedel (Faz F'ye; satır 15'in denetimi, 2026-12-24):** `ListOvertimePeople`, `ListOvertimePayPeriods`

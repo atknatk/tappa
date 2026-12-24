@@ -1,0 +1,40 @@
+package pages
+
+import "github.com/atknatk/tappa/web/templates/components"
+
+// The first paragraph's plain runs, between its three bold phrases. They are Go constants in THIS file, cut across lines,
+// because one source line of the whole paragraph is longer than the Tailwind scan's hand-written line limit; the words are
+// the approved ones, and a templ text run on several lines would put extra spaces between the sentences.
+const (
+	annFirstLead   = "Work Hours now shows "
+	annFirstMiddle = " for monthly, full-time staff with contract hours. " +
+		"Fixed Hours is the week's contract hours less approved leave and paid public holidays. " +
+		"Overtime is what was worked beyond that; a negative figure is a shortfall. " +
+		"The new "
+	annFirstTail = " page nets each person's finished weeks into one monthly figure."
+)
+
+// THE OVERTIME RELEASE'S ANNOUNCEMENT (T21 (a); docs/plan/m17-ik.md M17-41 "Kapsam — yayın" 3; kullanıcı kararı 2026-12-24
+// (duyuru onay), koordinatör iletti). Panel chrome only -- never the tap, result or activation screens, which do not draw the
+// panel's shell.
+//
+// THE WORDS ARE THE USER'S, VERBATIM: the English block of the approved draft, its four bold phrases bold (the heading and
+// three in the first paragraph), its three paragraphs three paragraphs. They live here, not in a view field, so that no handler can change one of them; a change of wording is a
+// change of the approval and goes back to the user. The last paragraph is true under T22 (a) and T8 (a).
+//
+// The panel's own notice frame in its warning tone, as the shell's other notices (the business day check, the link by e-mail),
+// but WITHOUT the opening word the panel notice prints: the approved text begins with "Overtime is here." and nothing is added
+// before it (coordinator decision 2026-12-24), so this is the unlabelled variant. The tenant's accent never paints it. The one
+// control is Dismiss -- a plain form, no script, bound to the tenant like every panel form -- which stores this membership's
+// dismissal and returns to the page.
+templ panelOvertimeAnnouncement(a PanelAnnouncement) {
+	@components.PanelNoticeUnlabelled(components.ToneWarn, "Overtime is here.") {
+		<p>{ annFirstLead }<strong>Fixed Hours</strong>{ " and " }<strong>Overtime</strong>{ annFirstMiddle }<strong>Overtime</strong>{ annFirstTail }</p>
+		<p class="mt-2">Paid public holidays reduce Fixed Hours by default. You can turn this off in HR settings.</p>
+		<p class="mt-2">Weeks locked before today don't carry these figures. To include one, unlock the week, check it and lock it again.</p>
+		<form method="post" action={ templ.URL(components.Bound(ctx, a.Action)) } class="mt-3">
+			<input type="hidden" name="back" value={ a.Back }/>
+			<button class="btn btn--line" type="submit">Dismiss</button>
+		</form>
+	}
+}

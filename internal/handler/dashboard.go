@@ -297,6 +297,9 @@ func (a *AdminAuth) mountWriting(r chi.Router) {
 		// stopped by a suspension like every write here (ADR 0025 §3's exception list is not widened).
 		r.Post(workHoursUnitHref, a.workHoursUnitSave)
 		r.Post(workHoursColumnsHref, a.workHoursColumnsSave)
+		// T21: dismissing the overtime announcement -- one's own preference, stopped by a suspension like the column menus
+		// beside it (ADR 0025 §3's exception list is not widened).
+		r.Post(overtimeAnnouncementHref, a.overtimeAnnouncementDismiss)
 		r.Post(workHoursLockHref, a.workHoursLock)
 		r.Post(workHoursUnlockHref, a.workHoursUnlock)
 		// M17-35: the day modal's bin (scoped) and its two "Day starts at" presses (head office) -- stopped by a

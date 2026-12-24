@@ -77,6 +77,9 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       yazmada kapsam okuması düşerse 503 (`writeFailed`).
                       Çalışan kartı ekranları (M17-06): `employeecard.go` — kart (görünümde okuma), düzenleme, sözlükler,
                       dizin süzgeç ve sayaçları; kişisel alanların tek handler dosyası `employeecardpersonal.go`.
+                      Overtime duyurusu (T21): `announcement.go` — Overtime yayınının panel kabuğundaki duyurusu ve kapatma POST'u
+                      (`/admin/announcements/overtime/dismiss`); metin `pages/announcement.templ`'dedir, kapatma üyeliğin
+                      `announce.overtime` tercihidir (00165).
                       Bekleyen blok yokken inceleme sayfası bayt bayt aynıdır: blok `pages.spikeHead` (Go bileşeni) içinde yalnız
                       `LeavePending.Shown` iken, kendi ayırıcı boşluğuyla çizilir.
                       Panelin rota envanterindeki (`panelRouteScopes`) her yazma seçeneksiz panelde sunulur — `mountWriting`'in iki

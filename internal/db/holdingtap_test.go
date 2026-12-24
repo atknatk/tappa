@@ -1812,6 +1812,9 @@ var holdingDownTables = []string{
 	// 00107 (issue #37): its Down LOCKs oauth_clients (with platform_admins, operator_audit_log and
 	// operator_read_tickets, above) before it drops the registry's key to platform_admins.
 	"oauth_grants", "oauth_clients",
+	// 00165 (T21): its Down LOCKs admin_preferences first, deletes the dismissals and narrows the key CHECK (an ALTER
+	// TABLE) before 00128's Down drops the table.
+	"admin_preferences",
 }
 
 // holdingLockForDowns takes, inside the savepoint sp, ACCESS EXCLUSIVE on every one of
