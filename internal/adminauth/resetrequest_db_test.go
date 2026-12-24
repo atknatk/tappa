@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -223,7 +224,18 @@ func TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing(t *testing.T) {
 	}
 
 	for i := 0; i < 25; i++ {
-		again, kept, _, err := r.IssueForEmail(ctx, email)
+		again, kept, stalled, err := r.IssueForEmail(ctx, email)
+		// A STALL IS NOT AN ANSWER: the request's lock waits ran out (ResetMintLockWait, 150 ms) before it
+		// read the live links, so it wrote nothing and learned nothing -- on the shared test database
+		// another package's test can hold a lock the issuing transaction reads behind (CI 51549184452:
+		// "request 6 kept []"). The same request is asked again; what is judged is an answer.
+		for try := 1; err == nil && len(stalled) > 0 && len(again) == 0 && len(kept) == 0 && try <= liveLinkStallTries; try++ {
+			if len(stalled) != 1 || stalled[0].AdminUserID != victim {
+				t.Fatalf("request %d stalled %+v, want at most the victim's account", i+2, stalled)
+			}
+			time.Sleep(50 * time.Millisecond)
+			again, kept, stalled, err = r.IssueForEmail(ctx, email)
+		}
 		if err != nil {
 			t.Fatalf("request %d: %v", i+2, err)
 		}
@@ -244,6 +256,10 @@ func TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing(t *testing.T) {
 		t.Errorf("the owner's link was unusable after 25 requests by somebody else: %v", err)
 	}
 }
+
+// liveLinkStallTries is how many times TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing asks a
+// stalled request again before judging what it got.
+const liveLinkStallTries = 5
 
 // TestNoticeRecipient_IsTheAddressOnTheRowAndNothingElse is where the "your password
 // was changed" notice (M10 EM-9) gets its address, against REAL Postgres: the
