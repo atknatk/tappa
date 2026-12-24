@@ -9231,10 +9231,12 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
     - **Ölçüldü (CI, 2026-12-23):** `TestOvertimePlan_ABranchsMonthOnTheSeed`, run 51462661330 (`m17-38-code` `4910f3f1`), `check`
       işi. Grid paketi geçti; geçen paket log basmaz, kesin rakamlar o koşunun **Summary** sekmesinde, `M17-38 Kabul 12` satırları
       (M17-15'in emsali).
-    - **Rakamlar** (run 51481626339, `m17-39-code` `87e03704`; Summary'yi koordinatör okudu, 2026-12-24): 15 kişi (15 puanlandı),
-      23 ifade, 113 ms; `ListBusinessDayRows` kişi başına bir kez (15). Kişi başına ifade: kapandı — `m17-batch-bdrows`
-      (`ListBusinessDayRowsOfPeople`, tek ifade; ölçüm artık kapıdır). Rakamların kaynağı artık `gh run view <id> --log`, adım *"The seed's query plans, printed"* (`m17-ci-measure-log`); elle okuma
-      gerekmez.
+    - **Rakamlar — önce** (run 51481626339, `m17-39-code` `87e03704`; Summary'yi koordinatör okudu, 2026-12-24): 15 kişi
+      (15 puanlandı), 23 ifade, 113 ms; `ListBusinessDayRows` kişi başına bir kez (15). Kişi başına ifade: kapandı —
+      `m17-batch-bdrows` (`ListBusinessDayRowsOfPeople`, tek ifade; ölçüm artık kapıdır). Rakamların kaynağı artık
+      `gh run view <id> --log`, adım *"The seed's query plans, printed"* (`m17-ci-measure-log`); elle okuma gerekmez.
+    - **Rakamlar — sonra** (run 51561545863, `11607857`; `gh run view --log`'tan okundu, 2026-12-24): 38 kişi (38 puanlandı), 9 ifade, 37 ms; her ifade bir kez gönderildi
+      (*"every statement was sent once"*).
 13. `make gen`, gofmt/vet/staticcheck (`GOTOOLCHAIN=go1.26.12`), redline; büyük testler CI'da bir kez.
 
 **D testleri.** OT-01…09, MN-01…11 (LR-01…03 M17-09'dadır; GC-01…04 M17-39'undur).
@@ -9541,10 +9543,12 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
     - **Ölçüm:** `TestGridPlan_AUnitsWeekOnTheSeed` (`m17-39-code` `7267ed35`): tek grid okuması (sütunlar ve plan), satır, ifade,
       süre, birden çok gönderilen ifade adı ve her okumanın `EXPLAIN ANALYZE`'ı; `m17-batch-bdrows`'tan beri kapıdır (her ifade bir kez). Rakamlar run 51481626339'un
       (`87e03704`) **Summary** sekmesinde, `M17-39 choice 10` satırları.
-    - **Rakamlar** (run 51481626339, `m17-39-code` `87e03704`; Summary'yi koordinatör okudu, 2026-12-24): 15 satır, sütunlar ve plan
-      okundu, 48 ifade, 143 ms; birden çok gönderilen: `GetTenantClock` ×2, `ListBusinessDayRows` ×30, `ListCountablePunches` ×2;
+    - **Rakamlar — önce** (run 51481626339, `m17-39-code` `87e03704`; Summary'yi koordinatör okudu, 2026-12-24): 15 satır, sütunlar
+      ve plan okundu, 48 ifade, 143 ms; birden çok gönderilen: `GetTenantClock` ×2, `ListBusinessDayRows` ×30, `ListCountablePunches` ×2;
       `EXPLAIN` hatasız. **Beklenti tutmadı: kişi başına `ListBusinessDayRows` ×2 — kapandı — `m17-batch-bdrows`.** Rakamların
       kaynağı artık `gh run view <id> --log`, adım *"The seed's query plans, printed"* (`m17-ci-measure-log`); elle okuma gerekmez.
+    - **Rakamlar — sonra** (run 51561545863, `11607857`; `gh run view --log`'tan okundu, 2026-12-24): 34 satır, sütunlar ve plan okundu, 17 ifade, 53 ms; her ifade bir kez
+      gönderildi (*"every statement was sent once"*).
 
 **Kapsam.** Dört sütun ve footer'ları; sütun menüsü ve tercihi; görüntünün `planned_minutes`'ı (ve T7 (b)'de `fixed_minutes`'ı),
 `figures_version` `2` ve freezer'ın yazması; `shifts.PlannedMinutes`; ADR 0053'ün Faz E notuna `planned_minutes` ve sürüm `2`; XLSX'in sütunları (T15'e göre); Shifts ipuçları (T12'ye göre).
@@ -10081,7 +10085,7 @@ koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu ta
 | 5 | **Tap yolu** | Faz E tap yoluna dokunmaz: `TestDecide_` önekli tablolar ve tap goldenları değişmeden geçer (satır 1'in koşusu). | yapıcı | açık |
 | 6 | **Goldenlar** | `TestHoldinglessPanels_AreByteIdenticalToTheGolden` (`reports.golden`, `anomalies.golden`) ve `TestHoldinglessViews_AreByteIdenticalToTheGolden`. Bayt aynılığı yalnız bu ikisi için iddia edilir. Shifts'in T12 (a) ipucu (M17-39 seçim 8, `m17-39-code` `25216c40`) Shifts'in kendi testleriyle ölçülür: `TestShifts_TheHeadersSayWhatTheyCount` ipucunu, `TestShifts_TheTwoViews` değişmeyen rakamları. | yapıcı | açık — ipucu kodlandı, CI'da okunmadı |
 | 7 | **Kapsam ölçümü** | `go test -cover ./internal/domain/overtime` CI'da bir kez, %90+ (M17-38 seçim 1); sonuç `state.md`'ye. | koordinatör | açık |
-| 8 | **Plan maliyeti** | Üç tohum ölçümü tek tabloda: `TestOvertimePlan_ABranchsMonthOnTheSeed` (M17-38 Kabul 12), `TestGridPlan_AUnitsWeekOnTheSeed` (M17-39 seçim 10), `TestOvertimePlan_ThePageOnTheSeed` (M17-40 seçim 11). Üçünün de rakamlarının kaynağı artık `gh run view <id> --log`, adım *"The seed's query plans, printed"* (`m17-ci-measure-log`); KULLANICI'nın elle okuması gerekmez (önceki rakamlar 51481626339'un, `87e03704`, Summary sekmesindendi; M17-38 ve M17-39 ikisi de). | yapıcı | **ölçüldü** (run 51481626339, `87e03704`, koordinatör okudu 2026-12-24): Kabul 12 15 kişi, 23 ifade, 113 ms; seçim 10 15 satır, 48 ifade, 143 ms — beklenti tutmadı (kişi başına `ListBusinessDayRows` ×2), kapandı — `m17-batch-bdrows`; M17-40 seçim 11 **ölçüldü** (run 51561545863, `11607857`, `gh run view --log`'tan okundu 2026-12-24): merkez satırları 47 satır, 7 ifade, 23 ms; en büyük şube 14 satır, 7 ifade, 6 ms; bütün sayfa 200, 16 ifade, 55 ms — yalnız ölçer, kapı değildir (sayfa testi tekrarı saymaz) |
+| 8 | **Plan maliyeti** | Üç tohum ölçümü tek tabloda: `TestOvertimePlan_ABranchsMonthOnTheSeed` (M17-38 Kabul 12), `TestGridPlan_AUnitsWeekOnTheSeed` (M17-39 seçim 10), `TestOvertimePlan_ThePageOnTheSeed` (M17-40 seçim 11). Üçünün de rakamlarının kaynağı artık `gh run view <id> --log`, adım *"The seed's query plans, printed"* (`m17-ci-measure-log`); KULLANICI'nın elle okuması gerekmez (önceki rakamlar 51481626339'un, `87e03704`, Summary sekmesindendi; M17-38 ve M17-39 ikisi de). | yapıcı | **ölçüldü** (run 51481626339, `87e03704`, koordinatör okudu 2026-12-24): Kabul 12 15 kişi, 23 ifade, 113 ms; seçim 10 15 satır, 48 ifade, 143 ms — beklenti tutmadı (kişi başına `ListBusinessDayRows` ×2), kapandı — `m17-batch-bdrows`; düzeltmeden sonra (run 51561545863, `11607857`, `gh run view --log`'tan okundu 2026-12-24) Kabul 12 38 kişi, 9 ifade, 37 ms, seçim 10 34 satır, 17 ifade, 53 ms, ikisinde de her ifade bir kez gönderildi; M17-40 seçim 11 **ölçüldü** (run 51561545863, `11607857`, `gh run view --log`'tan okundu 2026-12-24): merkez satırları 47 satır, 7 ifade, 23 ms; en büyük şube 14 satır, 7 ifade, 6 ms; bütün sayfa 200, 16 ifade, 55 ms — yalnız ölçer, kapı değildir (sayfa testi tekrarı saymaz) |
 | 9 | **Geri alma** (T7, T10'a bağlı) | Faz E'nin **iki** görüntü migration'ı: M17-38'inki (seçim 10: `figures_version` ve `1`'in sütunları) ve M17-39'unki (seçim 6: CHECK'in `2`'ye genişlemesi ve `planned_minutes`). Her `Down`: satırsızda temiz, `tappa_app`'le 42501, kendi sürümünün satırı varken kalıcı 55000 (M17-38'de `figures_version IS NOT NULL`, M17-39'da `figures_version = 2`); `deploy/README.md` notu ve iki 55000'i pinleyen test. İkisi de T7/T10'un cevabını bekler. | yapıcı | **yazıldı, CI bekler** — T7 (a), T10 (a) (kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti): 00163, 00164; `TestWeekLock00163_TheDown`, `TestWeekLock00164_TheDown`, `TestWeekLock00163_TheChecksRefuseEachShape`; `deploy/README.md`'nin M17-38 / M17-39 bölümü (`m17-t7-t10-snapshot`) |
 | 10 | **Migration numarası** | M16 Faz H'ye ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık — bugünkü son numara 00162 (bütün uzak dallar, 2026-12-24) |
 | 11 | **T22 (a) sayımı** (T8'e bağlı) | Üretimde `figures_version IS NULL` olan kilitli birim-hafta sayısı, işletme başına; ad ve kimlik okunmaz; M17-37'nin salt-okur komut emsali, kullanıcı adımı. Sütun satır 9'un migration'ıyla doğar. Komutun taslağı aşağıda (*"T22 (a) sayım komutu — taslak"*). | kullanıcı (komut) · yapıcı (komut metni) | **bekler** — kullanıcı adımı (T8 (a) `m17-t8-prelock`; sütun 00163'le doğdu); komutun testi henüz yok |
