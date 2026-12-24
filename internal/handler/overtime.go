@@ -219,7 +219,7 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 	if person != uuid.Nil {
 		keep, v.Person = person.String(), person.String()
 	}
-	v.Month = monthLabel(month)
+	v.Month = overtimeMonthLabel(month)
 	v.Step = pages.OvertimeStep{PrevHref: overtimeURL(month.Prev(), keep), NextHref: overtimeURL(month.Next(), keep)}
 	for _, wk := range month.Weeks() {
 		v.Weeks = append(v.Weeks, pages.OvertimeWeekHead{Range: dayMonth(wk.Monday()) + " — " + dayMonth(wk.Sunday())})
@@ -326,8 +326,8 @@ func overtimeGapViews(rows []tenant.OvertimeRow) []pages.OvertimeGapView {
 	return out
 }
 
-// monthLabel is "June 2026".
-func monthLabel(m workweek.Month) string {
+// overtimeMonthLabel is "June 2026".
+func overtimeMonthLabel(m workweek.Month) string {
 	f := m.First()
 	return f.Month.String() + " " + strconv.Itoa(f.Year)
 }
