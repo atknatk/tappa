@@ -19,6 +19,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
@@ -1001,7 +1002,17 @@ func TestPanelE2E_TimingIsFlatOverHTTP(t *testing.T) {
 	_, page := p.get(t, "/admin/login")
 	csrf := csrfFrom(t, page)
 
-	// ⚠️ SAMPLES WERE 2 AND ARE NOW 1 (M7-02, orchestrator decision 2026-08-13 —
+	// ✅ SAMPLES ARE 2 AGAIN (2026-12-24), AS THE NOTE BELOW SAID TO DO IF THIS FLAKED. CI 51477986209 (at 37ce4f8b)
+	// read 2.07 s, 1.98 s and 2.08 s in three cells and 37.79 s in one (100 bytes, known): 19.10x against the 4x gate.
+	// One cell 18x its siblings is a stall of the runner, not of the work -- the hole this guards made the over-long
+	// known cell FASTER (5.53 ms against 295 ms), never slower, and the other three cells agree within 5%. At n=2 the
+	// minimum drops a single stalled sample; the gate is unchanged (httpTimingGate, pinned by
+	// TestHTTPTimingGate_IsBetweenTheNoiseAndTheSignal). The budget allows it: 4 cells x 2 = 8 failed logins from one
+	// address, under adminAttemptLimit's 10 (n=3's twelfth request was the 429 below), and far under the work budget.
+	// Cost: four more cost-12 logins, about 8 s on CI. The figures are written to the run's Summary page too (T331's
+	// ciSummary), so a pass still records its spread.
+	//
+	// ⚠️ SAMPLES WERE 2 AND WERE THEN 1 (M7-02, orchestrator decision 2026-08-13 —
 	// deliberate M6-01 scope). The three things that decision needs on the record:
 	//
 	//	WHAT IT WAS   one observation per cell was doubled purely to damp scheduler
@@ -1025,10 +1036,10 @@ func TestPanelE2E_TimingIsFlatOverHTTP(t *testing.T) {
 	// earlier n=3 made the twelfth request answer 429 instead of 401 — the rate limiter
 	// working as designed, and a reminder that a timing probe is itself abuse-shaped.
 	//
-	// The estimator is the MINIMUM, which at n=1 is the single observation. It stays a
-	// minimum rather than a mean because scheduler noise only ever adds, so the
-	// smallest reading is the closest to the work actually done.
-	const samples = 1
+	// The estimator is the MINIMUM. It stays a minimum rather than a mean because
+	// scheduler noise only ever adds, so the smallest reading is the closest to the
+	// work actually done.
+	const samples = 2
 	median := func(email, password string) time.Duration {
 		var d []time.Duration
 		for i := 0; i < samples; i++ {
@@ -1075,6 +1086,13 @@ func TestPanelE2E_TimingIsFlatOverHTTP(t *testing.T) {
 	}
 	ratio := float64(slowest) / float64(fastest)
 	t.Logf("HTTP spread across all four cells: slowest/fastest = %.2fx", ratio)
+	// Before the gate, so a red run's figures are kept too (T331): the cells' names, their minima, n and the ratio.
+	mins := make([]string, len(cells))
+	for i, c := range cells {
+		mins[i] = fmt.Sprintf("%s %v", strings.TrimSpace(c.name), c.med)
+	}
+	ciSummary(t, fmt.Sprintf("handler TestPanelE2E_TimingIsFlatOverHTTP: spread %.2fx, n=%d per cell (min), cells: %s",
+		ratio, samples, strings.Join(mins, "; ")))
 
 	// The band is wide because this measures a whole HTTP + Postgres round trip
 	// under -race, where the audit's signal was 53x. Anything near 1 is right;
@@ -1091,6 +1109,30 @@ func TestPanelE2E_TimingIsFlatOverHTTP(t *testing.T) {
 
 // httpTimingGate bounds the spread across the four HTTP cells.
 const httpTimingGate = 4.0
+
+// ciSummary appends one line to the CI job's summary when the runner offers one (GITHUB_STEP_SUMMARY), as
+// internal/adminauth's does (T331). Best effort: a summary that cannot be opened or written is logged and never fails
+// the test.
+func ciSummary(t *testing.T, line string) {
+	t.Helper()
+	path := os.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Logf("the CI summary: %v", err)
+		return
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Logf("close the CI summary: %v", err)
+		}
+	}()
+	if _, err := fmt.Fprintln(f, line); err != nil {
+		t.Logf("write the CI summary: %v", err)
+	}
+}
 
 // TestHTTPTimingGate_IsBetweenTheNoiseAndTheSignal pins that gate as a RELATION,
 // for the reason its adminauth twin gives: the tempting repair for a flaky timing

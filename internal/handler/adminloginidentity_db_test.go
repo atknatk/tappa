@@ -359,7 +359,9 @@ const (
 // product and cannot be made cheaper from this package -- so every row here is cost 12 too, or the
 // cells would differ by the fixtures. The identity's event row is written inside the measured
 // request in three of the five (failLogin's pattern; S15). One sample per cell, the minimum being
-// the single observation: TestPanelE2E_TimingIsFlatOverHTTP's argument, and its gate.
+// the single observation, under TestPanelE2E_TimingIsFlatOverHTTP's gate. That test went back to two samples
+// (2026-12-24, a single 37 s stall); here two would be 5 x 2 = 10 failed logins from one address, the whole of
+// adminAttemptLimit, so it stays at one until it flakes too.
 //
 // ⚠️ WHAT httpTimingGate (4.0x) CAN SEE HERE, stated so it is not over-read (M14-09's security
 // audit): only a GROSS loss of the padding -- a cell that skips most of its nine comparisons (the
