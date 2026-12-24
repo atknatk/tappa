@@ -10210,6 +10210,195 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 | M17-47 | API'den onay ve ret; kilit yayılımı | `flag`, talep ve izin için onay ve ret; dış sistemin kilidi Tappa'daki yazmaları durdurur ya da işaretler (D6) | HR-REF §5.3/4, §5.3/6; §5.4 D3, D6 | — | iki |
 | M17-48 | Faz F kapanışı ve M17 kapanışı | büyük testler bir kez; KF/KM pilotu; M17'nin kapanış notu | — | — | iki |
 
+## M17-43 — `/v1`: çalışanın birimi, istihdam alanları ve ödeme tipi (taslak kart)
+
+> **Durum: ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** Bu kart D1 (B) ve Q75 (a) önerilerine göre yazıldı (ADR 0054 taslağı,
+> `m17-42-decisions`). Hiçbir madde karar değildir. Kullanıcının cevabı öneriden ayrılırsa kart **koddan önce** yeniden yazılır.
+
+**Bağımlılık — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+- M17-42: ADR 0054'ün D1'i ve Q75'i cevaplanmış ve kabul edilmiş olmalı.
+- M17-05 (istihdam alanları; öz-kart kemeri 00132), M17-08 (tarihli birim, 00127), M17-31 (hafta kilidi ve birim kilidi),
+  M17-07 (arşiv ve K-25).
+- ADR 0028 §8 (ileri uyum: yalnız eklemeli alanlar), §2 (anahtarın tenant'ı tek otoritedir).
+
+**Kırmızı çizgi — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+- **§4.5:**
+  - lokasyon dış anahtarı (`external_ref`) yalnız anahtarın tenant'ında çözülür; eş holding tenant'ının ya da başka bir tenant'ın
+    lokasyonu "yok" cevabını alır;
+  - her yeni sorgu açık `tenant_id` filtresi taşır, RLS testi kemersiz biçimle yazılır (CLAUDE.md §6).
+- **§7:** kişisel alanlar (`employee_personal_details`) `/v1`'e girmez, `personaldetails_scan_test.go`'nun kapalı listesi değişmez.
+  Log'da e-posta ve kişisel alan yok.
+- **Kemer (00127 ve 00132):** `/v1` yazmasının doğrulanmış panel aktörü yoktur.
+  - Birim satırının üçüncü kaynağı (`api`) ve korunan kart alanlarının `api` kolu yeni bir yetki sınırıdır.
+  - ADR 0054'e not ve iki mercekli güvenlik denetimi gerekir.
+
+**Kart seçimleri — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+1. **Alanlar** (`PUT /v1/employees/{ref}` gövdesine; hepsi isteğe bağlı, yokluk "değiştirme" demektir):
+   - `locationRef`;
+   - `employmentType`;
+   - `payType`;
+   - `contractHours`, `standardHoursPerDay` (dakika değil saat; ondalık yok, float yok);
+   - `hireDate`, `terminationDate` (düz `YYYY-MM-DD`).
+
+   `employeeCode` olduğu gibi saklanır (Q75 (a)): tekillik yok, yeni hata kodu yok. Departmanın dış anahtarı yoktur (00037 yalnız
+   çalışana ve lokasyona verir; ölçüldü): birim `/v1`'de yalnız lokasyondur (`department_id` NULL). Departman anahtarı ayrı bir sorudur.
+2. **Birim yazması** M17-08'in tek yazar biçimindedir:
+   - yeni satır sonraki Pazartesi'den;
+   - işe girişte işe giriş haftasının Pazartesi'sinden.
+
+   İşlemin **ilk** ifadesi birim kilididir, `LockEmployeeForAPI`'nin `FOR UPDATE`'inden önce (M17-31'in sırası).
+3. **Kaynak `api`:** `employee_unit_assignments.source`'un CHECK'ine `api` girer.
+   - Öneri: `tappa_app`'e `source` sütun yetkisi verilmez. Sütunun varsayılanı işaretten türer:
+     `tappa.admin_actor_source = 'api'` ise `api`, değilse `panel`.
+   - Böylece uygulama yazarsız bir `backfill` satırı yazamaz (M17-08 denetiminin üçüncü parçası). Panel yolu da `api` satırı
+     yazamaz, çünkü işaret yalnız `/v1` koşucusunda kurulur (redline R5d).
+4. **Korunan kart alanları:** 00132'nin kemeri işaretsiz yazmayı reddeder.
+   - Kemere bir `api` kolu eklenir; o kol yalnız `/v1` koşucusunun işaretiyle açılır.
+   - Bağlı yöneticinin kendi satırı (ADR 0037) `/v1`'den yazılabilir, çünkü yazan o yönetici değildir. `audit_log` satırı `via = api`
+     ve anahtarın kimliğini taşır.
+5. **Kilitli hafta:** kilitli bir haftaya düşen birim veya istihdam değişikliği panelinkiyle aynı reddi alır
+   (`ErrWeekLocked` → `/v1` 409, kapalı hata kodu listesine yeni kod; rehber EN/TR birlikte).
+6. **Yaşam döngüsü (D1 (B)):** K-25 aynen kalır: pasif çalışana `active:true` yeni satır açar. API'nin yönettiği satır panelden
+   arşivden çıkarılmaz (ADR 0052, kullanıcı kararı 2026-12-09).
+7. **Ad:** `/v1` adı bugünkü kurallarla (`apiPersonName`) saklar. Panelin İK formlarının ad normalizasyonu `/v1`'e uygulanmaz,
+   çünkü kaydın sahibi RMS'tir (D1 (B)).
+
+**Kabul kriterleri — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+1. Alanların her biri gönderilince yazılır, gönderilmeyince değişmez. Bilinmeyen alan bugünkü gibi davranır (ileri uyum).
+2. `locationRef` değişince:
+   - profil (`employees.location_id`) hemen değişir;
+   - birim satırı sonraki Pazartesi'den başlar;
+   - aynı haftada ikinci değişiklik M17-08'in panel taşımasıyla aynı sonucu verir (kural kartta ölçülür, burada varsayılmaz).
+3. Başka tenant'ın ve eş holding tenant'ının lokasyon anahtarı "yok" alır, hiçbir şey yazılmaz.
+4. `/v1` işareti olmayan bir bağlantı `source = 'api'` satırı yazamaz. `tappa_app` `backfill` satırı yazamaz.
+5. Korunan alanlar `/v1`'den yazılır. Panelin işaretsiz yazması yine reddedilir (00132'nin bugünkü testleri yeşil kalır).
+6. Kilitli haftaya düşen yazma 409 ve kapalı kod alır; kayıt yazılmaz.
+7. `employeeCode` yinelenebilir (Q75 (a)), yeni hata yok.
+8. Kişisel alan `/v1` yanıtında ve log'da yok.
+9. İki adlandırılmış bedel kalkar:
+   - `/v1`'in yerleştirdiği kişinin iznini şube yöneticisi görür ve işaretler (M17-22);
+   - birimli `/v1` kişisi Overtime sayfasının şube görünümünde satırdır (M17-40 seçim 4).
+10. Rehber (EN/TR), `openapi.yaml` ve örnekler birlikte değişir; örnekler gerçek handler'dan basılır.
+11. `make gen`, gofmt/vet/staticcheck, redline; büyük testler CI'da bir kez.
+
+**Testler — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+- **DB:**
+  - alan başına yaz ve değiştirme;
+  - sonraki Pazartesi;
+  - aynı hafta iki değişiklik;
+  - kilitli hafta 409;
+  - başka tenant / eş tenant lokasyonu;
+  - RLS izolasyonu.
+- **Kemer:**
+  - `source` varsayılanı işaretle `api`, işaretsiz `panel`;
+  - `tappa_app`'le `backfill` yazma denemesi reddedilir (kontrollü mutant: yetki verilince kırmızı);
+  - 00132'nin `api` kolu yalnız işaretle açılır.
+- **Kilit sırası:** birim kilidi `LockEmployeeForAPI`'den önce (M17-31'in kilit envanteri testi genişler); eşzamanlı panel taşıması
+  ile `/v1` yazması kilitlenmez (40P01 yok).
+- **Bedeller:** M17-22'nin ve M17-40'ın iki bedel vakası ters çevrilir (bugün kırmızı olması beklenen satırlar yeşile döner).
+- **Tarama ve sözleşme:**
+  - kişisel veri taraması değişmez;
+  - `openapi_validate_test`, rehberin eşlik testleri ve `surface_db_test` yeni alanlarla.
+
+**ADR 0054 §5'ten bu karta düşen devir — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+- Tarihli atama ve sonraki Pazartesi (M17-08).
+- Kilit sırası ve `source = 'api'` kolu, `backfill` yolunun kapanması (M17-08 denetimi, M17-31).
+- K-25 ve API'nin yönettiği satır (ADR 0052, M17-07).
+- `/v1`'de ad normalizasyonu (M17-05, M17-06).
+- Q75.
+- M17-22'nin ve M17-40'ın iki bedeli.
+
+**Kullanıcıya sorular — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+- Korunan kart alanlarına `/v1` kolu (seçim 4): yeni bir yazar sınıfıdır. Kemer değişikliği kullanıcı onayı ister.
+- Departman dış anahtarı: bugün yok. `/v1` birimi yalnız lokasyon mu kalsın?
+
+**Kapsam dışı.** Vardiya (M17-44), izin (M17-45), düzeltmelerin akışı (M17-46), onay ve kilit (M17-47); kişisel alanlar.
+
+## M17-46 — Düzeltmelerin sürümlü akışı (taslak kart)
+
+> **Durum: ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** Bu kart D3 (a) ve K-6 (a) önerilerine göre yazıldı (ADR 0054 taslağı). Hiçbir
+> madde karar değildir. Cevap öneriden ayrılırsa kart **koddan önce** yeniden yazılır.
+
+**Bağımlılık — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+- M17-42: D3 ve K-6 cevaplanmış.
+- **ADR 0028'in K-5 ve K-6'sının değişikliği:** kullanıcı onayı ve tarihli not.
+- M17-29 (iptal, 00147), M17-30 (manuel kayıt ve onay), M15 (talep onayının manuel satırı).
+
+**Kırmızı çizgi — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+- **§4.3 (kullanıcı sorusu).** `punch_events`'in yazar listesi kapalıdır: iki tetikleyici (`holding_feed`, `punch_feed`) ve `00050`.
+  - Manuel kaydın ve iptalin olayı için ya `punch_feed`'in bugünkü kollarından biri genişler ya da `transaction_voids` üstünde yeni
+    bir tetikleyici kolu doğar.
+  - **İkisi de kapalı listeyi ya da bir yazarın kapsamını değiştirir.** Bu, kullanıcı onayı, ADR 0028 değişikliği ve CLAUDE.md §4.3'e
+    ayrı bir `docs(claude)` commit'i ister.
+  - Eski olay **değişmez**: düzeltme yeni olaydır (append-only; UPDATE/DELETE yok).
+- **§4.5:** olayı `tappa_feedwriter` yazar (NOBYPASSRLS, yalnız kendi tenant'ı). Holding satırı iptal edilemez (FD-19), yani holding
+  kolu yoktur. TF001'in tek sayaç kümesi kuralı aynen geçer: iptal ve manuel kayıt kendi tenant'ında tek bir küme yazar.
+- **§4.6:** tap yolu değişmez. Yeni kollar yalnız panel yazmalarında koşar ve tap yolunun 55P03 yeniden denemesine girmez. Olay
+  yazılamazsa panel yazması geri alınır (kayıt kaybolmaz, yazma reddedilir).
+- **§7:** iptal gerekçesi ve manuel ret notu akışa, webhook'a ve log'a girmez.
+
+**Kart seçimleri — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+1. **Olay biçimi (K-6 (a)).**
+   - `punch_events_v1` CHECK'i genişler: `status ∈ {valid, voided}`, `version ≥ 1`; `channel`'e `manual`.
+   - Bir punch'ın her yeni olayı aynı `punch_id` ile bir sonraki `version`'dur (`punch_events_once` zaten
+     `(punch_id, tenant_id, version)`).
+   - Olay türleri:
+     - **manuel kayıt:** `version 1`, `valid`; `flag` doğduysa onay anında, bugünkü onay kolu gibi;
+     - **iptal:** önceki en yüksek sürümün üstüne `voided`;
+     - **düzeltme:** iptal + yeni manuel kayıt, yani iki olay.
+2. **İşletme başına açılış.** Yeni `status` ve `channel` değerleri v1 sözleşmesinde yeni bir değerdir ve katı bir istemciyi
+   kırabilir. Öneri: akışın yeni olayları işletme başına bir anahtarla açılır (D3 (c)'nin geçici ayarı). Anahtar kapalı işletmede
+   akış bayt bayt bugünküdür.
+3. **Geriye dönük yazma yok.** Anahtar açılmadan önceki manuel kayıtlar ve iptaller akışa sonradan yazılmaz. Bu, `00050` benzeri
+   ikinci bir geri doldurma yazarı doğurmaz.
+4. **Çift sayım.** K-6'nın gerekçesi RMS'te de girilen manuel punch'tı. D3 (a)'da düzeltme yalnız Taptime'da yapılır. Rehber, bağlı
+   işletmenin RMS'te manuel punch girmeyi bırakmasını söyler. Duyuru metni kullanıcı onayıdır.
+5. **Tel biçimi.** `punchwire` DTO'su `version` ve `status`'u zaten taşır. Webhook gövdesi aynı DTO'dur; yeni alan yok, yeni değer var.
+
+**Kabul kriterleri — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+1. Anahtar kapalı işletmede `/v1/punches` ve webhook bayt bayt aynı (golden).
+2. Anahtar açık işletmede:
+   - manuel `ok` kayıt bir `valid` olay yazar;
+   - manuel `flag` onayda yazar, retle yazmaz;
+   - iptal, aynı `punch_id`'nin bir sonraki sürümünü `voided` yazar.
+3. Eski olay hiçbir yolda değişmez; append-only tetikleyicileri ve R3 taraması yeşil.
+4. Holding ve eş mekân satırları için yeni olay yok.
+5. Olay yazılamazsa panel yazması geri alınır, `audit_log` satırı da yazılmaz.
+6. Akışta, webhook'ta ve log'da gerekçe ve not yok.
+7. `punch_events`'i yazan fonksiyonlar bir testle adıyla sabitlenir; listede olmayan yazar kırmızıdır. Bugün böyle bir katalog testi
+   bulunamadı (2026-12-24; yazarın erişimini `TestDirectionSource_TheFeedWritersReachIsNotWidened` sabitler); kart onu yazar.
+8. Rehber EN/TR, `openapi.yaml` (`status`, `channel` enum'ları) ve örnekler birlikte değişir.
+9. `make gen`, gofmt/vet/staticcheck, redline; büyük testler CI'da bir kez.
+
+**Testler — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+- **DB:**
+  - anahtar kapalı ve açık;
+  - manuel `ok` / `flag` → onay / ret;
+  - iptal sürümü;
+  - aynı punch'a iki iptal denemesi (ikinci 23505 ya da iptalin kendi reddi);
+  - RLS izolasyonu.
+- **Kilit ve sayaç:** TF001 vakası (tek sayaç kümesi); iptal ile eşzamanlı dokunuşta 40P01 yok; tap yolunun kilit envanteri değişmez
+  (`TestPhaseB_ThePersonsTapLockIsUnchanged`).
+- **Golden:** anahtar kapalı işletmenin `/v1/punches` sayfası ve webhook gövdesi.
+- **Katalog:**
+  - `privCatalogAllowed`'a yeni tetikleyici fonksiyonu satırı (EXECUTE yalnız sahipte);
+  - yazar listesi testi (yeni; kabul 7);
+  - `TestFeedBackfill_ThePlanIsTheTexts` değişmez.
+- **Gizlilik:** gerekçe ve not taraması.
+
+**ADR 0054 §5'ten bu karta düşen devir — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+- K-6 (ADR 0052, ADR 0028): düzeltmeler akışta.
+- `/v1` iptalin **okunması** (M17-29: *"Faz F'ye dek dış sistem iptali görmez"*).
+- İptalin `/v1` **yazma** ucu bu kartta değildir: M17-47.
+
+**Kullanıcıya sorular — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+- **§4.3:** `punch_events`'in kapalı yazar listesine yeni bir kol ya da yazar eklenmesi ve ADR 0028'in K-5 ile K-6'sının değişmesi.
+  Onay olmadan kod yazılmaz.
+- Yeni olayların işletme başına anahtarla açılması (seçim 2).
+- Bağlı işletmeye RMS'te manuel punch'ı bırakmasını söyleyen duyuru metni (seçim 4).
+
+**Kapsam dışı.** İptalin ve onayın `/v1` yazma ucu (M17-47); geriye dönük akış; holding kolu.
+
 ---
 
 ## Kabul testleri eşlemesi (PAGES §D)
