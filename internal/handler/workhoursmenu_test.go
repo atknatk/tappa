@@ -96,9 +96,9 @@ func TestWorkHours_AHiddenPairIsNotRead(t *testing.T) {
 	}
 }
 
-// TestWorkHours_ABranchHasNoMenu (T16 (a)): a branch manager's page reads no column preference and draws no menu --
-// and asks the grid for neither read, the handler's guard beside the reader's own (a branch's Fixed and Overtime are
-// T6, T9's; its Planned and Difference T16 (a)'s none).
+// TestWorkHours_ABranchHasNoMenu (T16 (a)): a branch manager's page reads no column preference and draws no menu; it
+// asks the grid for the Fixed and Overtime read (head office's figure, T6 (a), T9 (a)) and never for the plan (T16
+// (a): no Planned and no Difference).
 func TestWorkHours_ABranchHasNoMenu(t *testing.T) {
 	prefs := &fakeColumns{cols: map[string]bool{workHoursColumnFixed: false}}
 	g := &fakeWorkHoursGrid{grid: whWeek()}
@@ -107,8 +107,8 @@ func TestWorkHours_ABranchHasNoMenu(t *testing.T) {
 	if strings.Contains(body, `aria-label="Choose columns"`) || prefs.reads != 0 {
 		t.Errorf("a branch's page: menu drawn %v, preference read %d times", strings.Contains(body, "Choose columns"), prefs.reads)
 	}
-	if g.asked() != 1 || g.queries[0].Overtime != nil || g.queries[0].Planned {
-		t.Errorf("a branch's page asked for a column read (Overtime %v, Planned %v)", g.queries[0].Overtime != nil, g.queries[0].Planned)
+	if g.asked() != 1 || g.queries[0].Overtime == nil || g.queries[0].Planned {
+		t.Errorf("a branch's page: Overtime asked %v, Planned asked %v; want the columns and no plan", g.queries[0].Overtime != nil, g.queries[0].Planned)
 	}
 }
 

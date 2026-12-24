@@ -17,11 +17,11 @@ import (
 func whMinutes(v int64) *int64 { return &v }
 
 // whColumnsWeek is whWeek with the Fixed Hours and Overtime the grid read: Maria at home under her contract and short
-// of it in a week she joined mid-week, Joe a limited visitor ("—" both: Bekleyen T14).
+// of it in a week she joined mid-week, Joe a limited visitor ("—" both: T14 (a), the user's decision of 2026-12-24).
 //
-// Joe, whWeek's limited visitor, stays beside OvertimeRead here: a shape the grid cannot reach today -- it reads the
-// columns only in head office's view, where nobody is limited (Bekleyen: T14) -- kept so that a limited row's "—" is
-// pinned for the day T14 opens it.
+// Joe, whWeek's limited visitor, beside OvertimeRead is the shape a branch's view reaches since T6 (a) opened its
+// columns: a visitor homed outside the view is not read, and the row draws "—" (the grid's own pin:
+// TestGridDB_ALimitedVisitorsColumnsAreADashInABranch).
 func whColumnsWeek(holidays bool) workhours.Grid {
 	g := whWeek()
 	g.Overtime, g.HolidayCredit = workhours.OvertimeRead, holidays
@@ -143,8 +143,8 @@ func num64(v *int64) string {
 	return workHoursSigned(v).Text
 }
 
-// TestWorkHours_AGridThatReadNoColumnDrawsNone: a grid that did not read the columns (a branch view, a locked week, a
-// business without the reader: Bekleyen T6, T9, T7, T10) draws neither header nor cell -- the page as before -- and a
+// TestWorkHours_AGridThatReadNoColumnDrawsNone: a grid that did not read the columns (a locked week, a business
+// without the reader: Bekleyen T7, T10) draws neither header nor cell -- the page as before -- and a
 // month past its cap says why in a status line while the hours stand.
 func TestWorkHours_AGridThatReadNoColumnDrawsNone(t *testing.T) {
 	for _, c := range []struct {
@@ -176,8 +176,8 @@ func TestWorkHours_AGridThatReadNoColumnDrawsNone(t *testing.T) {
 	}
 }
 
-// TestWorkHours_ThePageAsksWithItsWeekAnswer (Bekleyen: T5): the page asks the grid for the columns with the
-// provisional rule (b) -- the person's Sunday business day -- at the request's instant.
+// TestWorkHours_ThePageAsksWithItsWeekAnswer (T5 (b)): the page asks the grid for the columns with the
+// decided rule (b) -- the person's Sunday business day -- at the request's instant.
 func TestWorkHours_ThePageAsksWithItsWeekAnswer(t *testing.T) {
 	g := &fakeWorkHoursGrid{grid: whWeek()}
 	before := time.Now()
@@ -294,21 +294,30 @@ func TestWorkDay_TheModalOpensWithoutTheColumns(t *testing.T) {
 	}
 }
 
-// TestWorkDay_ABranchCannotAskForTheColumns (the lens's LOW on fada9b34): only head office's view draws the columns,
-// so a branch's ?columns=1 asks for nothing and its refreshed row keeps the branch's 9 cells.
-func TestWorkDay_ABranchCannotAskForTheColumns(t *testing.T) {
-	w := newWDWorld(t, "manager", branchScope(gridVenue), false, wdDay())
+// TestWorkDay_ABranchAsksForTheColumnsAsHeadOfficeDoes (T6 (a), T9 (a)): a branch's page draws Fixed Hours and
+// Overtime, so its ?columns=1 asks the day reader for them as head office's does, and the refreshed row and footer
+// keep the page's 11 cells (the base 9 and the two columns).
+func TestWorkDay_ABranchAsksForTheColumnsAsHeadOfficeDoes(t *testing.T) {
+	d := wdDay()
+	d.Overtime = workhours.OvertimeRead
+	w := newWDWorld(t, "manager", branchScope(gridVenue), false, d)
+	w.grid.grid = whColumnsWeek(false)
 	res := w.hx(http.MethodPost, workDayVoidHref, whVoidForm(true), nil)
 	if res.Code != http.StatusOK {
 		t.Fatalf("a branch's void: %d", res.Code)
 	}
-	if row, foot := whAnswerCells(res.Body.String()); row != 9 || foot != 9 {
-		t.Errorf("a branch's refreshed row has %d cells and its footer %d; want 9 and 9", row, foot)
+	if row, foot := whAnswerCells(res.Body.String()); row != 11 || foot != 11 {
+		t.Errorf("a branch's refreshed row has %d cells and its footer %d; want 11 and 11", row, foot)
 	}
+	asked := false
 	for _, q := range w.day.asked {
-		if q.Overtime != nil {
-			t.Error("a branch's ?columns=1 asked for the columns")
+		asked = asked || q.Overtime != nil
+		if q.Planned {
+			t.Error("a branch's columns asked for the plan")
 		}
+	}
+	if !asked {
+		t.Error("a branch's ?columns=1 did not ask for the columns")
 	}
 }
 

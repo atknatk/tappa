@@ -51,7 +51,7 @@ func (w *gridWorld) overtimeService(svc *grid.Service) *grid.Service {
 	return svc
 }
 
-// over is an instant at which the world's week is over under the provisional rule (b) and the week after it is not:
+// over is an instant at which the world's week is over under the decided rule (b) and the week after it is not:
 // the Monday after, at 12:00 local -- past the default 05:00 cutoff, which no test here moves.
 func (w *gridWorld) over() time.Time {
 	return workweek.StartOfDay(w.week.Sunday().AddDays(1), w.zone).Add(12 * time.Hour)
@@ -72,7 +72,7 @@ func (w *gridWorld) fromTheWeek(people ...uuid.UUID) {
 	}
 }
 
-// query is the world's month for people at w.over() under the provisional rule (b) -- the world's week over, the
+// query is the world's month for people at w.over() under the decided rule (b) -- the world's week over, the
 // weeks after it not --, partner punches counted, the credit read in every venue.
 func (w *gridWorld) query(people ...uuid.UUID) grid.OvertimeQuery {
 	return grid.OvertimeQuery{TenantID: w.tenant, Month: w.week.OwningMonth(), People: people,

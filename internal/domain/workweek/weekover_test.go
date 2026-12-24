@@ -10,7 +10,7 @@ func constantCutoff(h time.Duration) CutoffOf {
 	return func(Date) (time.Duration, bool) { return h, true }
 }
 
-// TestWeekOverAt (Bekleyen: T5): both rules at their edges in Europe/Malta, over the spring and autumn DST weeks --
+// TestWeekOverAt (T5; (b) is the callers' rule): both rules at their edges in Europe/Malta, over the spring and autumn DST weeks --
 // (a) at Monday 00:00, (b) at Monday's own cutoff -- and every case with no answer.
 func TestWeekOverAt(t *testing.T) {
 	malta := zone(t, "Europe/Malta")

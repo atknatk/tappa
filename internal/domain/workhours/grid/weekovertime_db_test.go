@@ -26,7 +26,8 @@ import (
 //   - credited: 36 h and an approved sick Friday: Fixed 2000, Overtime +160.
 //
 // The footer sums the drawn values with their sign. The ask's instant moves only the "week not over" hint. A grid that does
-// not ask, a branch view (T6, T9) and a locked week (T7, T10) draw neither column.
+// not ask and a locked week (T7, T10) draw neither column; a branch's view draws head office's figures
+// (TestGridDB_ABranchDrawsHeadOfficesFigures).
 func TestGridDB_FixedAndOvertimeFromTheReader(t *testing.T) {
 	w, svc, locks := newGridWorld(t)
 	svc = w.overtimeService(svc)
@@ -114,12 +115,6 @@ func TestGridDB_FixedAndOvertimeFromTheReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	drawsNeither("not asked", g)
-	branch := q
-	branch.View, branch.CardView = permission.ViewOf(w.a), permission.ViewOf(w.a)
-	if g, err = svc.Grid(w.ctx, branch); err != nil {
-		t.Fatal(err)
-	}
-	drawsNeither("branch view", g)
 	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
 		t.Fatalf("PREMISE: head office locks the week: %v", err)
 	}
