@@ -61,11 +61,12 @@ import (
 // This pin reads the HEAD catalogue, so it carries the newest results: since 00057 (M11 API-13a)
 // the overview ends with the API state, and since 00063 (M10 OP-15) the list ends with
 // suspended_at and the overview with the suspension after the API state (opReadTenantsResult63,
-// opReadDetailResult63; their earlier shapes are operatorsuspend_test.go's).
+// opReadDetailResult63; their earlier shapes are operatorsuspend_test.go's); since 00166 (M17-42)
+// the overview ends with the two connected-business marks (opReadDetailResultHead).
 var op00029Functions = map[string]struct{ args, result string }{
 	"op_begin_read":         {"p_session text, p_kind text, p_params jsonb", "text"},
 	"op_read_tenants":       {"p_session text, p_ticket text, p_query text, p_page_number integer, p_page_size integer", opReadTenantsResult63},
-	"op_read_tenant_detail": {"p_session text, p_ticket text, p_tenant_id uuid", opReadDetailResult63},
+	"op_read_tenant_detail": {"p_session text, p_ticket text, p_tenant_id uuid", opReadDetailResultHead},
 }
 
 const (

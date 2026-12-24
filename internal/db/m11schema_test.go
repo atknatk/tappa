@@ -733,6 +733,12 @@ var m11Columns = []m11Column{
 	{"tenants", "staff_shift_visible", map[string]string{"tappa_app": "SU"}},
 	// 00117 (M16-30): the owner's My hours window -- the same column-by-column UPDATE.
 	{"tenants", "staff_hours_weeks", map[string]string{"tappa_app": "SU"}},
+	// 00166 (M17-42, ADR 0054): the connected business's two marks -- 00063's suspension pattern. tappa_app
+	// READS both through its table-level SELECT (00001) and writes neither (00024's UPDATE is a column list
+	// that does not name them; 00166's precondition refuses a table-level UPDATE or INSERT reaching them);
+	// the one writer is the operator's definer, op_set_rms_connected / op_set_feed_corrections.
+	{"tenants", "rms_connected_at", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU"}},
+	{"tenants", "feed_corrections_from", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU"}},
 	// 00124 (M17-05): the employee card's employment fields. employees hands tappa_app SELECT, INSERT and
 	// UPDATE table-wide (00003), which the new columns fall under -- the card writes them
 	// (internal/domain/tenant). No other role reads one: the feed writer's and the holding definer's
@@ -1086,6 +1092,9 @@ var m11Functions = map[string]m11FunctionACL{
 	"op_set_oauth_client_redirects(text,uuid,text[])":             {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_disable_oauth_client(text,uuid)":                          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_read_oauth_clients(text,text,integer,integer)":            {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	// 00166 (M17-42): the connected business's two op_* of ADR 0021's class.
+	"op_set_rms_connected(text,uuid,boolean)":    {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_set_feed_corrections(text,uuid,boolean)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 }
 
 // m11DefaultACLStatement is production's pg_default_acl, which m11DefaultACLInit gives every

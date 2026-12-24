@@ -1161,7 +1161,8 @@ func TestOAuthOp_EveryWriteLeavesItsAuditRow(t *testing.T) {
 
 // TestOperator00107_TheBodiesAre00063sWithTheirEdits -- 00107 replaces op_begin_read and op_read_audit
 // whole: undoing its edits gives 00063's Up bodies byte for byte, its Down gives those bodies back
-// verbatim, and the live bodies are 00107's (the newest).
+// verbatim, and the live bodies are the newest migration's. Since 00166 (M17-42) that is 00166's, which
+// TestOperator00166_TheBodiesAreTheEarlierOnesWithTheirEdits holds to 00107's plus its edits.
 func TestOperator00107_TheBodiesAre00063sWithTheirEdits(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, "00107_register_oauth_clients_from_the_operator.sql")
@@ -1210,8 +1211,8 @@ func TestOperator00107_TheBodiesAre00063sWithTheirEdits(t *testing.T) {
 		if err := tx.QueryRow(ctx, `SELECT prosrc FROM pg_proc WHERE proname = $1 AND pronamespace = 'public'::regnamespace`, fn).Scan(&live); err != nil {
 			t.Fatal(err)
 		}
-		if live != b107 || live != opNewestUpBody(t, fn) {
-			t.Errorf("the live %s is not 00107's body (or 00107 is not its newest definition)", fn)
+		if live != opNewestUpBody(t, fn) {
+			t.Errorf("the live %s is not its newest migration's body", fn)
 		}
 	}
 	for _, c := range []struct{ table, name, want string }{
@@ -1253,7 +1254,7 @@ func TestOperator00107_DownGivesBack00106AndUpTakesItAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		if at107 {
-			if fns != 5 || fk != 1 || shape != 1 || reach != 1 || kinds != opKindCheckDef(opAuditKinds) || tickets != opKindCheckDef(opKindsAtHead) ||
+			if fns != 5 || fk != 1 || shape != 1 || reach != 1 || kinds != opKindCheckDef(opAuditKinds107) || tickets != opKindCheckDef(opKindsAtHead) ||
 				begin == "0f57e3a5444bdefad336f2fdb877d984" || audit == "75df477d8d45c986b7e4943e7051ec18" {
 				t.Errorf("%s: functions %d key %d shape %d reach %d\n kinds %s\n tickets %s\n bodies %s %s; want 00107's state", when, fns, fk, shape, reach, kinds, tickets, begin, audit)
 			}
