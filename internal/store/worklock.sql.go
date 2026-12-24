@@ -156,21 +156,34 @@ func (q *Queries) InsertWorkWeekLockDay(ctx context.Context, arg InsertWorkWeekL
 }
 
 const insertWorkWeekLockPerson = `-- name: InsertWorkWeekLockPerson :exec
-INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home)
+INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home,
+                                   figures_version, worked_minutes, unbucketed, credit_days, owed_minutes,
+                                   overtime_applies, planned_minutes)
 VALUES ($1, $2, $3, $4,
-        $5, $6)
+        $5, $6,
+        $7::smallint, $8::bigint, $9::integer,
+        $10::smallint, $11::bigint,
+        $12::boolean, $13::bigint)
 `
 
 type InsertWorkWeekLockPersonParams struct {
-	TenantID     uuid.UUID
-	LockID       uuid.UUID
-	EmployeeID   uuid.UUID
-	TotalMinutes int64
-	RowsSeen     int32
-	Home         bool
+	TenantID        uuid.UUID
+	LockID          uuid.UUID
+	EmployeeID      uuid.UUID
+	TotalMinutes    int64
+	RowsSeen        int32
+	Home            bool
+	FiguresVersion  *int16
+	WorkedMinutes   *int64
+	Unbucketed      *int32
+	CreditDays      *int16
+	OwedMinutes     *int64
+	OvertimeApplies *bool
+	PlannedMinutes  *int64
 }
 
-// A snapshot row, person x week: the total, the raw rows the snapshot read (the late counter's input) and the home flag.
+// A snapshot row, person x week: the total, the raw rows the snapshot read (the late counter's input), the home flag and
+// the Phase E figures (00163, 00164: all NULL on a Phase D row; the CHECKs say which are set for which version and row).
 func (q *Queries) InsertWorkWeekLockPerson(ctx context.Context, arg InsertWorkWeekLockPersonParams) error {
 	_, err := q.db.Exec(ctx, insertWorkWeekLockPerson,
 		arg.TenantID,
@@ -179,8 +192,89 @@ func (q *Queries) InsertWorkWeekLockPerson(ctx context.Context, arg InsertWorkWe
 		arg.TotalMinutes,
 		arg.RowsSeen,
 		arg.Home,
+		arg.FiguresVersion,
+		arg.WorkedMinutes,
+		arg.Unbucketed,
+		arg.CreditDays,
+		arg.OwedMinutes,
+		arg.OvertimeApplies,
+		arg.PlannedMinutes,
 	)
 	return err
+}
+
+const listLockedHomeWeeks = `-- name: ListLockedHomeWeeks :many
+SELECT DISTINCT ON (p.employee_id, n.week_start)
+       p.employee_id, n.week_start, p.figures_version, p.worked_minutes, p.unbucketed, p.credit_days, p.owed_minutes,
+       p.overtime_applies
+FROM (SELECT DISTINCT ON (l.location_id, l.department_id, l.week_start)
+             l.id, l.action, l.week_start, l.created_at
+      FROM work_week_locks l
+      WHERE l.tenant_id = $1
+        AND l.week_start >= $2::date
+        AND l.week_start <= $3::date
+      ORDER BY l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC) n
+JOIN work_week_lock_people p ON p.tenant_id = $1 AND p.lock_id = n.id
+WHERE n.action = 'lock'
+  AND p.home
+  AND p.employee_id = ANY ($4::uuid[])
+ORDER BY p.employee_id, n.week_start, n.created_at DESC, n.id DESC
+`
+
+type ListLockedHomeWeeksParams struct {
+	TenantID    uuid.UUID
+	FromWeek    pgtype.Date
+	ThroughWeek pgtype.Date
+	EmployeeIds []uuid.UUID
+}
+
+type ListLockedHomeWeeksRow struct {
+	EmployeeID      uuid.UUID
+	WeekStart       pgtype.Date
+	FiguresVersion  *int16
+	WorkedMinutes   *int64
+	Unbucketed      *int32
+	CreditDays      *int16
+	OwedMinutes     *int64
+	OvertimeApplies *bool
+}
+
+// The overtime reader's locked weeks (M17-38 choice 11, T7 (a)): each asked person's home row in the snapshot of a
+// unit-week whose newest event is a lock, for the weeks from @from_week through @through_week (Mondays). A person is home
+// at one unit a week (the dated unit; a locked week's unit rows cannot move), so a second row is not expected; should
+// one appear, the newest lock's row is the one (DISTINCT ON). Rides work_week_locks_tenant_unit_week_idx.
+func (q *Queries) ListLockedHomeWeeks(ctx context.Context, arg ListLockedHomeWeeksParams) ([]ListLockedHomeWeeksRow, error) {
+	rows, err := q.db.Query(ctx, listLockedHomeWeeks,
+		arg.TenantID,
+		arg.FromWeek,
+		arg.ThroughWeek,
+		arg.EmployeeIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLockedHomeWeeksRow{}
+	for rows.Next() {
+		var i ListLockedHomeWeeksRow
+		if err := rows.Scan(
+			&i.EmployeeID,
+			&i.WeekStart,
+			&i.FiguresVersion,
+			&i.WorkedMinutes,
+			&i.Unbucketed,
+			&i.CreditDays,
+			&i.OwedMinutes,
+			&i.OvertimeApplies,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listLockedUnitWeeksFrom = `-- name: ListLockedUnitWeeksFrom :many
@@ -401,7 +495,9 @@ func (q *Queries) ListUnitWeekStates(ctx context.Context, arg ListUnitWeekStates
 }
 
 const listWeekLockPeople = `-- name: ListWeekLockPeople :many
-SELECT p.employee_id, p.total_minutes, p.rows_seen, p.home
+SELECT p.employee_id, p.total_minutes, p.rows_seen, p.home,
+       p.figures_version, p.worked_minutes, p.unbucketed, p.credit_days, p.owed_minutes, p.overtime_applies,
+       p.planned_minutes
 FROM work_week_lock_people p
 WHERE p.tenant_id = $1 AND p.lock_id = $2
 ORDER BY p.employee_id
@@ -413,13 +509,21 @@ type ListWeekLockPeopleParams struct {
 }
 
 type ListWeekLockPeopleRow struct {
-	EmployeeID   uuid.UUID
-	TotalMinutes int64
-	RowsSeen     int32
-	Home         bool
+	EmployeeID      uuid.UUID
+	TotalMinutes    int64
+	RowsSeen        int32
+	Home            bool
+	FiguresVersion  *int16
+	WorkedMinutes   *int64
+	Unbucketed      *int32
+	CreditDays      *int16
+	OwedMinutes     *int64
+	OvertimeApplies *bool
+	PlannedMinutes  *int64
 }
 
-// A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them).
+// A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them) and their Phase E figures
+// (figures_version NULL: a Phase D row).
 func (q *Queries) ListWeekLockPeople(ctx context.Context, arg ListWeekLockPeopleParams) ([]ListWeekLockPeopleRow, error) {
 	rows, err := q.db.Query(ctx, listWeekLockPeople, arg.TenantID, arg.LockID)
 	if err != nil {
@@ -434,6 +538,13 @@ func (q *Queries) ListWeekLockPeople(ctx context.Context, arg ListWeekLockPeople
 			&i.TotalMinutes,
 			&i.RowsSeen,
 			&i.Home,
+			&i.FiguresVersion,
+			&i.WorkedMinutes,
+			&i.Unbucketed,
+			&i.CreditDays,
+			&i.OwedMinutes,
+			&i.OvertimeApplies,
+			&i.PlannedMinutes,
 		); err != nil {
 			return nil, err
 		}

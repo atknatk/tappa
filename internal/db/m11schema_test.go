@@ -492,9 +492,10 @@ var m11Tables = map[string]map[string]m11TableACL{
 		},
 	},
 	"work_week_lock_people": {
+		// 00163 (M17-38) and 00164 (M17-39): the Phase E columns, SELECT and INSERT only (append-only, 00161).
 		"tappa_app": {
-			Select: "id,tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,created_at",
-			Insert: "tenant_id,lock_id,employee_id,total_minutes,rows_seen,home",
+			Select: "id,tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,created_at,figures_version,worked_minutes,unbucketed,credit_days,owed_minutes,overtime_applies,planned_minutes",
+			Insert: "tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,figures_version,worked_minutes,unbucketed,credit_days,owed_minutes,overtime_applies,planned_minutes",
 		},
 	},
 	// 00147 (M17-29, ADR 0052): the void of a record -- append-only for every role (tappa_forbid_mutation, row and

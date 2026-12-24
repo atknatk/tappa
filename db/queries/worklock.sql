@@ -83,17 +83,47 @@ VALUES (@tenant_id, @lock_id, @employee_id, @work_date,
         @unit_minutes, @elsewhere_minutes);
 
 -- name: InsertWorkWeekLockPerson :exec
--- A snapshot row, person x week: the total, the raw rows the snapshot read (the late counter's input) and the home flag.
-INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home)
+-- A snapshot row, person x week: the total, the raw rows the snapshot read (the late counter's input), the home flag and
+-- the Phase E figures (00163, 00164: all NULL on a Phase D row; the CHECKs say which are set for which version and row).
+INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home,
+                                   figures_version, worked_minutes, unbucketed, credit_days, owed_minutes,
+                                   overtime_applies, planned_minutes)
 VALUES (@tenant_id, @lock_id, @employee_id, @total_minutes,
-        @rows_seen, @home);
+        @rows_seen, @home,
+        sqlc.narg('figures_version')::smallint, sqlc.narg('worked_minutes')::bigint, sqlc.narg('unbucketed')::integer,
+        sqlc.narg('credit_days')::smallint, sqlc.narg('owed_minutes')::bigint,
+        sqlc.narg('overtime_applies')::boolean, sqlc.narg('planned_minutes')::bigint);
 
 -- name: ListWeekLockPeople :many
--- A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them).
-SELECT p.employee_id, p.total_minutes, p.rows_seen, p.home
+-- A lock's snapshot of people (the late counter: Σ max(0, live raw rows − rows_seen) over them) and their Phase E figures
+-- (figures_version NULL: a Phase D row).
+SELECT p.employee_id, p.total_minutes, p.rows_seen, p.home,
+       p.figures_version, p.worked_minutes, p.unbucketed, p.credit_days, p.owed_minutes, p.overtime_applies,
+       p.planned_minutes
 FROM work_week_lock_people p
 WHERE p.tenant_id = sqlc.arg('tenant_id') AND p.lock_id = sqlc.arg('lock_id')
 ORDER BY p.employee_id;
+
+-- name: ListLockedHomeWeeks :many
+-- The overtime reader's locked weeks (M17-38 choice 11, T7 (a)): each asked person's home row in the snapshot of a
+-- unit-week whose newest event is a lock, for the weeks from @from_week through @through_week (Mondays). A person is home
+-- at one unit a week (the dated unit; a locked week's unit rows cannot move), so a second row is not expected; should
+-- one appear, the newest lock's row is the one (DISTINCT ON). Rides work_week_locks_tenant_unit_week_idx.
+SELECT DISTINCT ON (p.employee_id, n.week_start)
+       p.employee_id, n.week_start, p.figures_version, p.worked_minutes, p.unbucketed, p.credit_days, p.owed_minutes,
+       p.overtime_applies
+FROM (SELECT DISTINCT ON (l.location_id, l.department_id, l.week_start)
+             l.id, l.action, l.week_start, l.created_at
+      FROM work_week_locks l
+      WHERE l.tenant_id = sqlc.arg('tenant_id')
+        AND l.week_start >= sqlc.arg('from_week')::date
+        AND l.week_start <= sqlc.arg('through_week')::date
+      ORDER BY l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC) n
+JOIN work_week_lock_people p ON p.tenant_id = sqlc.arg('tenant_id') AND p.lock_id = n.id
+WHERE n.action = 'lock'
+  AND p.home
+  AND p.employee_id = ANY (sqlc.arg('employee_ids')::uuid[])
+ORDER BY p.employee_id, n.week_start, n.created_at DESC, n.id DESC;
 
 -- name: ListUnitWeekRawPunches :many
 -- The raw rows a unit's week can hold (choice 4, FD-10), in ONE statement: every row of the home staff (every venue) and

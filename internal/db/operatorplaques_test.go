@@ -279,6 +279,12 @@ var opAtVersionSkips = map[int]string{
 		"admin_users and tenants and refuses while a lock event exists -- rows the week lock's tests commit",
 	162: "the manual record's week belt (M17-31) -- no operator object; its Down takes ACCESS EXCLUSIVE on transactions " +
 		"to drop the trigger, held until the test's rollback",
+	163: "the lock snapshot's overtime columns and their CHECKs (M17-38) -- no operator object; its Down takes ACCESS " +
+		"EXCLUSIVE on work_week_lock_people and refuses while a snapshot row carries Phase E figures -- rows the grid's " +
+		"lock tests commit",
+	164: "the lock snapshot's planned minutes and their CHECKs (M17-39) -- no operator object; its Down takes ACCESS " +
+		"EXCLUSIVE on work_week_lock_people and refuses while a version 2 snapshot row exists -- rows the grid's lock " +
+		"tests commit",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file

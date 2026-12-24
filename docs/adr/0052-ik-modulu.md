@@ -1921,8 +1921,14 @@ dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan 
     kaynağın tek şube seçimi.
 12. **T22 → (a)** Faz E öncesi kilitler kalır, yeniden kilitleme merkezindir. HR-REF §4.4.4; [ADR 0053](0053-calisilan-saat-kilidi-ve-parity-yayini.md).
 13. **T23 → (a)** hesap kararları bu ADR'nin notudur. Bu ADR'nin konusu (kullanıcı kabulü 2026-12-09); CLAUDE.md §10.
+14. **T7 → (a)** kilitli hafta görüntüden okunur, donmuş yükümlülükle (`owed_minutes`; kontrat değişikliği kilitli haftayı oynatmaz).
+    Kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; HR-REF §4.4.4, §4.7/13. Uygulama 00163 ve `grid.SnapshotWeeks`.
+15. **T10 → (a)** uygunluk kilitte donar (`overtime_applies`, ev ve ziyaretçi satırında). Kullanıcı kararı 2026-12-24 07:05Z, koordinatör
+    iletti. Biti kapalı, canlı nedeni olmayan kilitli hafta *"Not eligible — when the week was locked"* der (görüntü neden taşımaz).
+16. **ADR 0053'ün Faz E notu** (M17-38 seçim 15) **kabul edildi** — kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; not ADR
+    0053'ün sonundadır.
 
-**Kullanıcı kararı bekleyenler:** T5, T6, T7, T8, T9, T10, T14, T17, T20, T21 ve ADR 0053'ün Faz E notu (M17-38 seçim 15). T5, T14 ve T20
+**Kullanıcı kararı bekleyenler:** T5, T6, T8, T9, T14, T17, T20, T21. T5, T14 ve T20
 koordinatörün onay listesindeydi ve oradan çıkarıldı:
 - T5'in önerisi HR-REF §4.4.1'in açık takvim Pazar'ından kartın kendi gerekçesiyle sapar (üçüncü göz, 2026-12-23);
 - T14'ünki kaynağa değil bir koordinatör kararına (Q99 (b), 2026-12-22) dayanır;
@@ -1936,15 +1942,15 @@ koordinatörün onay listesindeydi ve oradan çıkarıldı:
 > *"Kapanış kontrol listesi"*.
 
 Faz E'nin üç kartı (M17-38 … M17-40) ve kapanış kartı (M17-41). Migration'lar: M17-38 seçim 10'unki ve M17-39 seçim 6'nınki, ikisi de
-genişletir — **Bekleyen: T7, T10** (2026-12-24'te ölçüldü: hiçbir uzak dal 00162'yi aşmıyor). Numaralar kapanışta M16 Faz H'ye ve bütün
+genişletir — T7 (a) ve T10 (a) ile 00163 ve 00164 (`m17-t7-t10-snapshot`; 2026-12-24'te ölçüldü: hiçbir uzak dal 00162'yi aşmıyordu). Numaralar kapanışta M16 Faz H'ye ve bütün
 uzak dallara karşı yeniden ölçülür. Uygulanmış hiçbir migration değişmez.
 
-1. **Katalog.** `work_week_lock_people`'ın Faz E sütunlarının etkin yetkisi `privCatalogAllowed`'la sütun sütun aynı. **Bekleyen: T7, T10**
-   (sütun seti).
+1. **Katalog.** `work_week_lock_people`'ın Faz E sütunlarının etkin yetkisi `privCatalogAllowed`'la sütun sütun aynı: 00163'ün altı ve
+   00164'ün bir sütunu, SELECT ve INSERT (`TestWeekLock00163_TheReach`). Kapanışta okunur.
 2. **Append-only aile.** Kartların adlandırdığı iki migration yalnız `work_week_lock_people`'a sütun ekler (M17-38 seçim 10, M17-39
    seçim 6); görüntü append-only kalır (`TestAppendOnlyTablesAreNamedByBothScripts`). Yeni tablo açılıp açılmadığı kapanışta ölçülür.
-3. **Geri alma.** İki `Down`: satırsızda temiz, `tappa_app`'le 42501, kendi sürümünün satırı varken kalıcı 55000; `deploy/README.md`
-   notu. **Bekleyen: T7, T10.**
+3. **Geri alma.** İki `Down`: satırsızda temiz, `tappa_app`'le 42501, kendi sürümünün satırı varken kalıcı 55000
+   (`TestWeekLock00163_TheDown`, `TestWeekLock00164_TheDown`); `deploy/README.md`'nin M17-38 / M17-39 bölümü. Kapanışta okunur.
 4. **Tek yol.** Motor yalnız M17-38'in okuyucusundan çağrılır (`TestOvertime_OnlyTheReaderCallsTheEngine`); Fixed yalnız okuyucudan
    (`TestFixed_ComesFromTheReaderAlone`), plan yalnız `shifts.PlannedMinutes`'tan (`TestPlanned_OnlyShiftsLaysThePlanOut`); Overtime
    sayfasının taraması M17-40'ındır. Kapanışta okunur.
@@ -1960,15 +1966,14 @@ uzak dallara karşı yeniden ölçülür. Uygulanmış hiçbir migration değiş
    Kapanışta okunur.
 9. **Sorular — cevap ve kaydın yeri.**
    - Cevaplı (yukarıdaki *Faz E notu*, madde numarasıyla): T1 (1), T2 (2), T3 (3), T4 (4), T11 (5), T12 (6), T13 (7), T15 (8), T16 (9),
-     T18 (10), T19 (11), T22 (12), T23 (13). Uygulandıkları kartlar: T1–T4, T11 → M17-38; T12, T13, T15, T16 → M17-39; T18, T19 → M17-40;
-     T22, T23 → M17-41.
-   - **Bekleyen:** T5 (hafta ne zaman biter; M17-38 seçim 9) · T6 (çalışılan dakika ve görünüm; M17-38 seçim 6, M17-39) · T7 (kilitli
-     hafta; M17-38 seçim 11, M17-39 seçim 6, M17-40) · T8 (Faz E öncesi kilit ayın netinde; M17-38, M17-40) · T9 (kredinin görünümü;
-     M17-38 seçim 7) · T10 (uygunluk kilitte donar mı; M17-38, M17-39) · T14 (sınırlı ziyaretçinin Overtime'ı; M17-39, M17-40) · T17 (kredi
-     satırı; M17-40) · T20 (özet ve footer; M17-40) · T21 (yayın; M17-41).
+     T18 (10), T19 (11), T22 (12), T23 (13), T7 (14), T10 (15). Uygulandıkları kartlar: T1–T4, T11 → M17-38; T12, T13, T15, T16 → M17-39;
+     T18, T19 → M17-40; T22, T23 → M17-41; T7, T10 → M17-38 ve M17-39 (`m17-t7-t10-snapshot`).
+   - **Bekleyen:** T5 (hafta ne zaman biter; M17-38 seçim 9) · T6 (çalışılan dakika ve görünüm; M17-38 seçim 6, M17-39) · T8 (Faz E
+     öncesi kilit ayın netinde; M17-38, M17-40) · T9 (kredinin görünümü; M17-38 seçim 7) · T14 (sınırlı ziyaretçinin Overtime'ı; M17-39,
+     M17-40) · T17 (kredi satırı; M17-40) · T20 (özet ve footer; M17-40) · T21 (yayın; M17-41).
    - Her cevap geldiğinde kaydı buraya, dayanağıyla (kullanıcı kararı ya da kaynağın bölümü) girer; dayanaksız öneri girmez.
-10. **ADR 0053.** Faz E notu (görüntünün şeması, M17-38 seçim 15) *"öneri"*den *"Kabul edildi"*ye kullanıcının kabulüyle döner. **Bekleyen:
-    kullanıcının kabulü.**
+10. **ADR 0053.** Faz E notu (görüntünün şeması, M17-38 seçim 15) **Kabul edildi** — kullanıcı kararı 2026-12-24 07:05Z, koordinatör
+    iletti; not ADR 0053'ün sonundadır (*"Faz E notu (M17-38, M17-39; 2026-12-24)"*).
 11. **Yayın.** Biçim **Bekleyen: T21**; duyurunun metni kullanıcının onayıdır. T22 (a)'nın sayımı (üretimde Faz E öncesi kilitli
     birim-hafta, işletme başına, adsız ve kimliksiz) kullanıcı adımıdır; komutun taslağı M17-41 kartında.
 12. **Sevk.** Faz C'nin gerekçesi (kişisel veri kapısı, M16-61, Q13) kapanışta yeniden ölçülür; kapalıysa Faz E de `main`'e alınmaz.

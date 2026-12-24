@@ -1011,8 +1011,8 @@ func run() error {
 		return err
 	}
 	// M17-38: the overtime reader's sources -- the same parity switch, leave's credit source (grid.Credits) and the
-	// week source. Bekleyen: T7 -- grid.LiveWeeks scores a locked week from the live read until T7 is answered.
-	workHoursGrid.UseOvertime(records.UsesParity, leaveWrites, grid.LiveWeeks{})
+	// week source: grid.SnapshotWeeks scores a locked week from its snapshot (T7 (a), T10 (a)).
+	workHoursGrid.UseOvertime(records.UsesParity, leaveWrites, grid.SnapshotWeeks{})
 	weekLocks, err := worklock.New(data, trail, records.UsesParity, workHoursGrid, slog.Default())
 	if err != nil {
 		return err

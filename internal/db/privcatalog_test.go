@@ -318,7 +318,11 @@ SELECT line FROM (
 // column but id, created_at (and tx_id on the event); the belt's six INVOKER helpers (tappa_hr_*: execute=tappa_app
 // alone -- the trigger functions run as the writer and call them) and six INVOKER trigger functions (execute=- each:
 // the event's actor and unit pair, the snapshot's seal, the punch-decision, leave, unit-row and business-day belts);
-// 00162 binds the punch belt on transactions (WHEN manual) and adds no line; no other role -- and READ line by line before
+// 00162 binds the punch belt on transactions (WHEN manual) and adds no line; no other role
+// -- 00163 -- M17-38 -- and -- 00164 -- M17-39 -- add the lock snapshot's Phase E columns to work_week_lock_people
+// (figures_version, worked_minutes, unbucketed, credit_days, owed_minutes, overtime_applies; planned_minutes): tappa_app
+// SELECT and INSERT each, by column, after a table-level REVOKE; no UPDATE (the table stays append-only, 00161); the two
+// column lines above widen and no line is added; no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -565,8 +569,8 @@ column webhook_endpoints tappa_feedwriter SELECT tenant_id,id,active
 column webhook_endpoints tappa_holdingdefiner SELECT tenant_id,id,active
 column work_week_lock_days tappa_app INSERT tenant_id,lock_id,employee_id,work_date,unit_minutes,elsewhere_minutes
 column work_week_lock_days tappa_app SELECT id,tenant_id,lock_id,employee_id,work_date,unit_minutes,elsewhere_minutes,created_at
-column work_week_lock_people tappa_app INSERT tenant_id,lock_id,employee_id,total_minutes,rows_seen,home
-column work_week_lock_people tappa_app SELECT id,tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,created_at
+column work_week_lock_people tappa_app INSERT tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,figures_version,worked_minutes,unbucketed,credit_days,owed_minutes,overtime_applies,planned_minutes
+column work_week_lock_people tappa_app SELECT id,tenant_id,lock_id,employee_id,total_minutes,rows_seen,home,created_at,figures_version,worked_minutes,unbucketed,credit_days,owed_minutes,overtime_applies,planned_minutes
 column work_week_locks tappa_app INSERT tenant_id,location_id,department_id,week_start,action,actor_id
 column work_week_locks tappa_app SELECT id,tenant_id,location_id,department_id,week_start,action,actor_id,created_at,tx_id
 database public CONNECT,TEMPORARY

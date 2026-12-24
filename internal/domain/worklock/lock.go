@@ -76,13 +76,36 @@ type Snapshot struct {
 	Days   []SnapshotDay
 }
 
-// SnapshotPerson is one person's week: the total, the raw rows the snapshot read (the late counter's input) and whether
-// they were home staff.
+// SnapshotPerson is one person's week: the total, the raw rows the snapshot read (the late counter's input), whether
+// they were home staff and the Phase E figures (nil: a Phase D row, figures_version NULL).
 type SnapshotPerson struct {
 	EmployeeID   uuid.UUID
 	TotalMinutes int64
 	RowsSeen     int32
 	Home         bool
+	Figures      *Figures
+}
+
+// FiguresVersion is the version the freezer writes: 2 = 00163's overtime columns and 00164's planned minutes.
+const FiguresVersion int16 = 2
+
+// Figures is a snapshot person's Phase E figures (M17-38 choice 10, M17-39 choice 6; ADR 0053's Phase E note): counts,
+// minutes and one derived bit -- never a pay type, a leave type, a reason or a name. 00163's and 00164's CHECKs say
+// which are set for which row.
+type Figures struct {
+	Version int16
+	// Applies is the eligibility bit at the lock (monthly pay + full time + a contract), on every row: a visitor's
+	// Overtime looks at it too (GC-03).
+	Applies bool
+	// Owed is a home row's frozen obligation (the Fixed column), set exactly when Applies.
+	Owed *int64
+	// Worked (the full run's week), Unbucketed and CreditDays are a home row's; a visitor's are nil -- their week is
+	// scored at their home unit.
+	Worked     *int64
+	Unbucketed *int32
+	CreditDays *int16
+	// Planned is the person's planned minutes in the unit, on every row; 0 = no plan.
+	Planned int64
 }
 
 // SnapshotDay is one person's day: the unit's minutes and, on a home row, the minutes elsewhere.
@@ -200,10 +223,16 @@ func (s *Service) Lock(ctx context.Context, actor Actor, unit tenant.Unit, week 
 			return fmt.Errorf("worklock: write the lock: %w", err)
 		}
 		for _, p := range snap.People {
-			if err := q.InsertWorkWeekLockPerson(ctx, store.InsertWorkWeekLockPersonParams{
+			row := store.InsertWorkWeekLockPersonParams{
 				TenantID: tenantID, LockID: got.ID, EmployeeID: p.EmployeeID, TotalMinutes: p.TotalMinutes,
 				RowsSeen: p.RowsSeen, Home: p.Home,
-			}); err != nil {
+			}
+			if f := p.Figures; f != nil {
+				version, applies, planned := f.Version, f.Applies, f.Planned
+				row.FiguresVersion, row.OvertimeApplies, row.PlannedMinutes = &version, &applies, &planned
+				row.OwedMinutes, row.WorkedMinutes, row.Unbucketed, row.CreditDays = f.Owed, f.Worked, f.Unbucketed, f.CreditDays
+			}
+			if err := q.InsertWorkWeekLockPerson(ctx, row); err != nil {
 				return fmt.Errorf("worklock: write the snapshot: %w", err)
 			}
 		}

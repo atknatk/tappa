@@ -21,6 +21,8 @@ const (
 // plannedCallers is THE CLOSED LIST of product code outside package shifts that calls shifts.PlannedMinutes.
 var plannedCallers = map[string]int{
 	"internal/domain/workhours/grid/weekplanned.go -> weekPlanned": 1,
+	// M17-39 choice 6: the lock's freezer writes the same planned minutes into the snapshot (planned_minutes).
+	"internal/domain/workhours/grid/figures.go -> Service.lockFigures": 1,
 }
 
 // workHoursSide is whether a file is the Work Hours grid's or one of its handlers'.

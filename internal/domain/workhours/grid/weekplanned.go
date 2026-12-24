@@ -16,31 +16,38 @@ import (
 )
 
 // weekPlanned is each drawn person's planned minutes in the grid's unit (a person with no live row is absent), and
-// whether the plan was read: only when asked, in head office's view (T16 (a): a branch has no Planned and no
-// Difference) and in a live week. A locked week's Planned is the snapshot's planned_minutes (choice 6), not the live
-// plan -- none until then (Bekleyen: T7, T10). No limited visitor reaches the read: a visitor is limited when the view
-// does not show their home venue, and head office's view shows every venue; the filter below keeps that true if the
-// gate ever widens (T14 itself is about Overtime).
+// whether the plan was read: only when asked and in head office's view (T16 (a): a branch has no Planned and no
+// Difference). A locked week's Planned is the snapshot's planned_minutes (choice 6), not the live plan: a plan written
+// after the lock moves neither Planned nor Difference; a person added after the lock reads the live plan. Bekleyen: T8 --
+// a snapshot before version 2 (00164) has no planned minutes and draws none until T8's "Not computed when the week was
+// locked". No limited visitor reaches the read: a visitor is limited when the view does not show their home venue, and
+// head office's view shows every venue; the filter below keeps that true if the gate ever widens (T14 itself is about
+// Overtime).
 func weekPlanned(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead,
-	limited func(workhours.Person) bool, locked bool) (map[uuid.UUID]int64, bool, error) {
-	if !gq.Planned || locked || !gq.View.All() {
+	limited func(workhours.Person) bool, snap gridSnapshot) (map[uuid.UUID]int64, bool, error) {
+	if !gq.Planned || !gq.View.All() || (snap.locked && !snap.planned()) {
 		return nil, false, nil
 	}
-	ids := make([]uuid.UUID, 0, len(w.People))
+	out := map[uuid.UUID]int64{}
+	var live []uuid.UUID
 	for _, p := range w.People {
-		if !limited(p) {
-			ids = append(ids, p.EmployeeID)
+		if limited(p) {
+			continue
 		}
+		if row, ok := snap.people[p.EmployeeID]; ok && snap.locked {
+			out[p.EmployeeID] = *row.PlannedMinutes
+			continue
+		}
+		live = append(live, p.EmployeeID)
 	}
-	if len(ids) == 0 {
-		return nil, true, nil
+	if len(live) == 0 {
+		return out, true, nil
 	}
 	plan, err := shifts.PlannedMinutes(ctx, q, gq.TenantID, shifts.Unit{LocationID: gq.Unit.LocationID, DepartmentID: gq.Unit.DepartmentID},
-		gq.Week, ids)
+		gq.Week, live)
 	if err != nil {
 		return nil, false, fmt.Errorf("workhours: the planned hours: %w", err)
 	}
-	out := make(map[uuid.UUID]int64, len(plan))
 	for id, p := range plan {
 		out[id] = p.Minutes
 	}

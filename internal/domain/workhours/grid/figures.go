@@ -1,16 +1,20 @@
 package grid
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
+	"github.com/atknatk/tappa/internal/domain/overtime"
 	"github.com/atknatk/tappa/internal/domain/parity"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/worklock"
@@ -168,7 +172,8 @@ func deref(s *string) string {
 
 // Freeze is worklock.Freezer (M17-31's TODO(M17-32)): the snapshot of a unit's week for the people the lock read, in
 // the lock's own transaction, by the same computation the grid draws -- the snapshot is what the page showed at the
-// lock's moment (ADR 0053 §2.2). The Q70 bit plays no part in a minute, so no leave is read.
+// lock's moment (ADR 0053 §2.2). The Q70 bit plays no part in a minute, so the minutes read no leave; the Phase E figures
+// (lockFigures) are the overtime reader's own, credit included.
 func (s *Service) Freeze(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week, people []workhours.Person) (worklock.Snapshot, error) {
 	w, err := workhours.ReadWeek(ctx, q, tenantID, unit, week)
 	if err != nil {
@@ -182,6 +187,10 @@ func (s *Service) Freeze(ctx context.Context, q *store.Queries, tenantID uuid.UU
 		return worklock.Snapshot{}, err
 	}
 	figs, err := compute(gq, w, read, nil)
+	if err != nil {
+		return worklock.Snapshot{}, err
+	}
+	phaseE, err := s.lockFigures(ctx, q, tenantID, unit, week, people)
 	if err != nil {
 		return worklock.Snapshot{}, err
 	}
@@ -203,7 +212,64 @@ func (s *Service) Freeze(ctx context.Context, q *store.Queries, tenantID uuid.UU
 			}
 		}
 		out.People = append(out.People, worklock.SnapshotPerson{EmployeeID: p.EmployeeID, TotalMinutes: total,
-			RowsSeen: int32(p.RowsSeen()), Home: p.Home})
+			RowsSeen: int32(p.RowsSeen()), Home: p.Home, Figures: phaseE[p.EmployeeID]})
+	}
+	return out, nil
+}
+
+// lockFigures is each snapshot person's Phase E figures (M17-38 choice 10, M17-39 choice 6), in the lock's transaction:
+// the overtime reader's week (Service.overtime -- the same reads, the same grid.Credits, the same single path; no second
+// credit or contract computation, Kabul 6) in head office's figures (the lock is ActWeekLock's: every venue, partner
+// venues counted, the credit's leave unscoped), and the unit's planned minutes from the Shifts grid's own path
+// (shifts.PlannedMinutes). Whether the week is over is not frozen, so no rule and no instant are given: the reader then
+// takes every week as not over, which no frozen column reads.
+//
+// nil when the business has no overtime reader (the release switch off, or the wiring handed no source): the rows are
+// Phase D's, figures_version NULL. ErrTooMany (the month passed the countable cap) refuses the lock, as the week's own
+// cap does: a lock would freeze a cut read.
+func (s *Service) lockFigures(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week, people []workhours.Person) (map[uuid.UUID]*worklock.Figures, error) {
+	if len(people) == 0 || s.overtimeOn == nil || s.credits == nil || s.weeks == nil || !s.overtimeOn(tenantID) {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, 0, len(people))
+	for _, p := range people {
+		ids = append(ids, p.EmployeeID)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	read, err := s.overtime(ctx, q, OvertimeQuery{TenantID: tenantID, Month: week.OwningMonth(), People: ids,
+		Partners: PartnersCounted, CreditView: permission.ViewAll()}, ids)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := shifts.PlannedMinutes(ctx, q, tenantID, shifts.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID}, week, ids)
+	if err != nil {
+		return nil, fmt.Errorf("workhours: the planned hours: %w", err)
+	}
+	weeks := make(map[uuid.UUID]overtime.WeekResult, len(read.people))
+	for _, p := range read.people {
+		for _, r := range p.Month.Weeks {
+			if r.Week == week {
+				weeks[p.EmployeeID] = r
+			}
+		}
+	}
+	out := make(map[uuid.UUID]*worklock.Figures, len(people))
+	for _, p := range people {
+		r, ok := weeks[p.EmployeeID]
+		if !ok {
+			return nil, fmt.Errorf("workhours: the overtime read has no week for a snapshot person")
+		}
+		f := &worklock.Figures{Version: worklock.FiguresVersion, Applies: r.Reason == "", Planned: plan[p.EmployeeID].Minutes}
+		if p.Home {
+			worked, unbucketed, credit := r.Worked, int32(r.Unbucketed), int16(r.CreditDays)
+			f.Worked, f.Unbucketed, f.CreditDays = &worked, &unbucketed, &credit
+			if f.Applies {
+				owed := r.Owed
+				f.Owed = &owed
+			}
+		}
+		out[p.EmployeeID] = f
 	}
 	return out, nil
 }

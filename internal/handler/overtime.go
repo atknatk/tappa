@@ -22,8 +22,12 @@ package handler
 // NOT call the reader: its minutes (T6) and its credit (T9) wait on the user, as Work Hours draws a branch no Fixed or
 // Overtime (M17-39), so a branch gets its rows with the figures marked as not available yet.
 //
-// NOT DRAWN YET. Waiting on the user: the credit line (T17), the footer and summary (T20), a locked week's own state
-// (T7, T8, T10 -- every week is the live read, grid.LiveWeeks) and the window note (T5, T6).
+// A LOCKED WEEK (T7 (a), T10 (a)) is the reader's: scored from its lock's snapshot (grid.SnapshotWeeks), its hint says
+// "as locked" and names the frozen credit days (the snapshot keeps no credit minutes), and a frozen "not eligible" with
+// no live reason is its own sentence.
+//
+// NOT DRAWN YET. Waiting on the user: the credit line (T17), the footer and summary (T20), a lock from before Phase E
+// (T8 -- today such a week is the live read) and the window note (T5, T6).
 //
 // THE AMBER ROW (choice 10). A person whose worked records in the month sit at more than one venue -- each venue is one
 // unit by workhours.UnitOf's rule: the home venue the home unit, any other venue the venue's own -- is drawn amber with
@@ -375,6 +379,8 @@ var overtimeIneligible = map[overtime.Reason]string{
 	overtime.Daily:        "Not eligible — paid daily",
 	overtime.NotFullTime:  "Not eligible — not full time",
 	overtime.NoFixedHours: "Not eligible — no contract hours",
+	// T10 (a): the lock froze the bit, not the reason.
+	overtime.IneligibleWhenLocked: "Not eligible — when the week was locked",
 }
 
 // overtimeNone is the dash of a figureless cell.
@@ -479,6 +485,11 @@ func overtimeCellOf(wk overtime.WeekResult, home tenant.Unit, open bool) pages.O
 		OvertimeFigure: signedFigure(wk.Balance), Partial: wk.Partial, Incomplete: wk.Incomplete,
 		Hint: shiftplan.FormatScreen(wk.Worked) + " worked, " + shiftplan.FormatScreen(wk.Owed) + " due, " +
 			shiftplan.FormatScreen(wk.Credit) + " leave credit",
+	}
+	if wk.Locked {
+		// The snapshot keeps the credit days, not their minutes (T7 (a)): the frozen due is already net of them.
+		c.Hint = shiftplan.FormatScreen(wk.Worked) + " worked, " + shiftplan.FormatScreen(wk.Owed) + " due, " +
+			plural(wk.CreditDays, "leave credit day", "leave credit days") + ", as locked"
 	}
 	if open {
 		c.Href = workHoursURL(home.Key(), wk.Week)

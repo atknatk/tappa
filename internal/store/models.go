@@ -963,12 +963,19 @@ type WorkWeekLockDay struct {
 }
 
 type WorkWeekLockPerson struct {
-	ID           uuid.UUID
-	TenantID     uuid.UUID
-	LockID       uuid.UUID
-	EmployeeID   uuid.UUID
-	TotalMinutes int64
-	RowsSeen     int32
-	Home         bool
-	CreatedAt    time.Time
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	LockID          uuid.UUID
+	EmployeeID      uuid.UUID
+	TotalMinutes    int64
+	RowsSeen        int32
+	Home            bool
+	CreatedAt       time.Time
+	FiguresVersion  *int16
+	WorkedMinutes   *int64
+	Unbucketed      *int32
+	CreditDays      *int16
+	OwedMinutes     *int64
+	OvertimeApplies *bool
+	PlannedMinutes  *int64
 }
