@@ -414,6 +414,18 @@ Pinned by `TestTenantOverviewScreen_IsTheFactsTheCountsAndTheTwoWriteCards` (the
 tags, each input's attribute set, the forms and anchors, no hidden or preselected control),
 `TestTenantScreens_EachHasOneH1InTheMainAndNoneInTheBanner` and `TestTenantOverviewCounts_TheScopedRuleKeepsTheBoardsSizes`.
 
+**RMS card (M17-42, migration 00166; `tenantRMSSection`, words `rmsSentences` in `tenantrms.go`).** Between the Integration
+API card and the Panel writes card: `<section class="op-card" aria-labelledby="tenant-rms">`, heading "RMS connection"; the
+state line in the API card's shape — `Connected` (`tally--active`) with *Since* and the instant, or `Not connected`
+(`tally--deactivated`); one sentence; when connected, a second state line — `Correction feed open` with *Since*, or
+`Correction feed closed`. Forms by state, each a bare button (no field, no confirmation step, like *Close the API*): not
+connected → *Mark as connected* (`POST …/rms`, primary); connected, feed closed → *Open the correction feed* (`POST …/rms/feed`,
+primary) and *Clear the connection* (`POST …/rms/clear`, quiet); feed open → *Close the correction feed* (`POST
+…/rms/feed/close`, quiet) and the help line *"The connection can be cleared once the correction feed is closed."* The notice
+sits above the card, decided by the fresh read after `?done=rms-connected|rms-cleared|feed-opened|feed-closed` (a refused clear
+says *"Not cleared — the correction feed is open."*, a refused open *"Not opened — the business is not marked connected."*).
+Pinned by the same overview test and `TestOperatorRMS_TheResultIsReadNotPosted`.
+
 **States:** API open · closed with code · never opened · each notice · unnamed tenant banner ·
 suspension: active, suspended, suspended with an unrecognised reason (below).
 **Not shown (OP-11 minimisation, `tenants.templ:115-125`):** any person, address, plaque uid,

@@ -87,6 +87,12 @@ func (noStore) EnableTenantAPI(context.Context, string, uuid.UUID, string) error
 func (noStore) DisableTenantAPI(context.Context, string, uuid.UUID) error {
 	return db.ErrOperatorRefused
 }
+func (noStore) SetRMSConnected(context.Context, string, uuid.UUID, bool) error {
+	return db.ErrOperatorRefused
+}
+func (noStore) SetFeedCorrections(context.Context, string, uuid.UUID, bool) error {
+	return db.ErrOperatorRefused
+}
 func (noStore) TenantPlaques(context.Context, string, uuid.UUID) (db.TenantPlaqueInventory, error) {
 	return db.TenantPlaqueInventory{}, db.ErrOperatorRefused
 }

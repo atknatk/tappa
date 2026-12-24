@@ -151,6 +151,18 @@ func (s *liveStore) DisableTenantAPI(ctx context.Context, h string, id uuid.UUID
 	return db.DisableTenantAPI(ctx, s.conn, h, id)
 }
 
+func (s *liveStore) SetRMSConnected(ctx context.Context, h string, id uuid.UUID, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return db.SetRMSConnected(ctx, s.conn, h, id, on)
+}
+
+func (s *liveStore) SetFeedCorrections(ctx context.Context, h string, id uuid.UUID, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return db.SetFeedCorrections(ctx, s.conn, h, id, on)
+}
+
 func (s *liveStore) TenantPlaques(ctx context.Context, h string, id uuid.UUID) (db.TenantPlaqueInventory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
