@@ -110,8 +110,9 @@ func weekRangeCalls(f *ast.File) (perWeek, other map[string]int) {
 // and each week's Unbucketed come from ONE ledger.ParityDays call per week of the month, over that week's Range -- the
 // call TestOvertimeWeeks_AnUnbucketedPunchMarksOnlyTheWeeksItCouldFallIn measures. One month-wide call would mark every
 // week incomplete for one unbucketed punch, and that test, which builds its own loop, would stay green; this scan reads
-// the reader's source. Its two other calls (the read window: the no-punches signal and the partner bit) are the
-// window's, named here so a third is a decision.
+// the reader's source. Its one other call (the read window: the no-punches signal) is the window's, named here so a
+// second is a decision (the partner bit's was removed with OvertimePerson.PartnerPunches, the lens's review of
+// 2026-12-24).
 //
 // POSITIVE CONTROLS (sources in the test): a month-wide call, a loop over the weeks with the window's range, and a loop
 // over something other than the weeks each count no per-week call; the reader's own shape counts one.
@@ -125,8 +126,8 @@ func TestOvertime_TheReaderAsksParityDaysOncePerWeek(t *testing.T) {
 	if perWeek["Service.overtime"] != 1 || len(perWeek) != 1 {
 		t.Errorf("per-week ParityDays calls %v; want exactly one, in Service.overtime, over each week's Range", perWeek)
 	}
-	if other["Service.overtime"] != 2 || len(other) != 1 {
-		t.Errorf("other ParityDays calls %v; want the read window's two (no punches, partner punches) in Service.overtime", other)
+	if other["Service.overtime"] != 1 || len(other) != 1 {
+		t.Errorf("other ParityDays calls %v; want the read window's one (no punches) in Service.overtime", other)
 	}
 
 	for _, c := range []struct {
