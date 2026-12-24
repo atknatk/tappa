@@ -6705,11 +6705,15 @@ bağlı satır varken; 00139 işaretli satır varken. Geri alma = binary'yi geri
 
 Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'nın Down reddi bu ön koşulun **kemeridir**, kendisi değil.
 
+Bloklar `psql -X -v ON_ERROR_STOP=1` ile koşulur: ilk hatada durur. 1. ve 3. adım `BEGIN READ ONLY; … ROLLBACK;` içindedir (T22'nin
+sayımı gibi); `ON_ERROR_STOP` unutulsa da rol kemerinin hatası işlemi düşürür ve arkasındaki SELECT sahte bir 0 basamaz.
+
 1. **Say — her satır, durumdan ve `unlinked_at`'ten bağımsız.** Yüklem yalnız `scope_mode = 'locations'`. Devre dışı ya da bağı
    çözülmüş bir satır da eski binary altında yeniden etkinleştirilip ya da canlandırılıp her şeyi gören bir yöneticiye dönebilir.
    `tappa_owner` (RLS'siz) ile salt okuma:
 
    ```sql
+   BEGIN READ ONLY;
    DO $$
    BEGIN
        IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
@@ -6721,6 +6725,7 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
    $$;
    SELECT tenant_id, count(*) AS rows, count(*) FILTER (WHERE status = 'active') AS active
      FROM public.admin_users WHERE scope_mode = 'locations' GROUP BY tenant_id ORDER BY tenant_id;
+   ROLLBACK;
    ```
 
 2. **Her satır için tek çare: devre dışı bırak + oturumlarını iptal et + o tenant'ın `audit_log`'una bir satır.** `all`'a
@@ -6780,13 +6785,14 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
      yalnız yeniden denenir); (b) **yalıtım farkı** — test REPEATABLE READ'de koşar (sayılar paylaşılan veritabanında
      anlık görüntüye bağlı olsun diye), psql'in varsayılanı READ COMMITTED'dır: üretimde 1. ve 3. adım kendi anlarını,
      blok kilit beklemesinde commit edilen satırları görür; (c) **rol varsayımı** — prova CI'ın owner'ı ile, süper kullanıcı
-     ya da BYPASSRLS bir rolle koşar; üç bloğun rol kemeri başka her rolü 42501 ile durdurur ve bu yalnız `tappa_app`
-     altında sınanır; (d) **kısıtlı bir rol** — `tappa_readonly`/`tappa_readwrite` gibi bir rolle koşu denenmez (kemer onu
-     da durdurmalıdır, ölçülmedi).
+     ya da BYPASSRLS bir rolle koşar; üç bloğun rol kemeri süper kullanıcı ya da BYPASSRLS olmayan her rolü 42501 ile
+     durdurur ve bu yalnız `tappa_app` altında sınanır; (d) **kısıtlı bir rol** — koruma `tappa_readonly`/`tappa_readwrite`'ı
+     durdurmaz (ikisi de `NOSUPERUSER BYPASSRLS`, ADR 0048); 2. adımın onlarla koşusu denenmedi.
 
 3. **Doğrula (salt okuma), sonra binary'yi geri al.** Üç sayı da **0** olmalı:
 
    ```sql
+   BEGIN READ ONLY;
    DO $$
    BEGIN
        IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
@@ -6802,6 +6808,7 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
    SELECT count(*) FROM public.admin_sessions AS s JOIN public.admin_users AS a
        ON a.tenant_id = s.tenant_id AND a.id = s.admin_user_id
     WHERE a.scope_mode = 'locations' AND s.revoked_at IS NULL;
+   ROLLBACK;
    ```
 
 4. **Bu yöneticiler ileri deploy'a kadar yeniden etkinleştirilmez.** İleri deploy'dan sonra sahip onları şube atayarak açar.

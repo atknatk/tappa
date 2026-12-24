@@ -137,25 +137,22 @@ func rbCounts(t *testing.T, results []*pgconn.Result) []int {
 // string (binary_rollback_below_m17_04) is not the verb.
 var rbVerbs = regexp.MustCompile(`(?i)\b(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|START\s+TRANSACTION|SET\s+TRANSACTION|SET\s+SESSION|ABORT|END)\b`)
 
-// rbOpsBody is the ops block between its BEGIN; and its COMMIT;, checked to be one transaction with nothing in it that
-// ends or splits it: what ran in the README's transaction is exactly what runs here inside the test's savepoint.
-func rbOpsBody(t *testing.T, ops string) string {
+// rbTxBody is a block between its opening (BEGIN; for step 2's ops block, BEGIN READ ONLY; for the read-only steps 1
+// and 3, as T22's count) and its end (COMMIT; or ROLLBACK;), checked to be that one transaction with its whole role
+// guard and nothing else in it that ends or splits it: what ran in the README's transaction is exactly what runs here
+// inside the test's own -- whose fixture the block's own ROLLBACK would take away.
+func rbTxBody(t *testing.T, name, block, begin, end string) string {
 	t.Helper()
-	if !strings.HasPrefix(ops, "BEGIN;\n") || !strings.HasSuffix(ops, "\nCOMMIT;") {
-		t.Fatalf("PREMISE: step 2's block is not one BEGIN; ... COMMIT; transaction:\n%s", ops)
+	if !strings.HasPrefix(block, begin+"\n") || !strings.HasSuffix(block, "\n"+end) {
+		t.Fatalf("PREMISE: %s's block is not one %s ... %s transaction:\n%s", name, begin, end, block)
 	}
-	body := strings.TrimSuffix(strings.TrimPrefix(ops, "BEGIN;\n"), "COMMIT;")
+	body := strings.TrimSuffix(strings.TrimPrefix(block, begin+"\n"), end)
 	scan, guarded := rbGuardOut(body)
 	if !guarded {
-		t.Fatal("PREMISE: step 2's body lost its role guard")
+		t.Fatalf("PREMISE: %s's block lost its role guard", name)
 	}
 	if verb := rbVerbs.FindString(scan); verb != "" {
-		t.Fatalf("PREMISE: step 2's body carries %q, which would end or change the test's transaction", verb)
-	}
-	for _, must := range []string{"SET LOCAL lock_timeout", "LOCK TABLE public.admin_users IN SHARE ROW EXCLUSIVE MODE"} {
-		if !strings.Contains(body, must) {
-			t.Fatalf("PREMISE: step 2's body lost %q", must)
-		}
+		t.Fatalf("PREMISE: %s's block carries %q inside its transaction, which would end or change the test's", name, verb)
 	}
 	return body
 }
@@ -166,9 +163,11 @@ func rbOpsBody(t *testing.T, ops string) string {
 //
 // A deadlock's victim is the server's choice: it can be the other package's transaction, which then fails in its own
 // test instead of this one. That is rare: the block takes its table lock first (SHARE ROW EXCLUSIVE on admin_users,
-// under a 1 s lock_timeout), so the only cycle is a transaction that locked an invite or session row first (an
-// acceptance, a panel request's session stamp) and then writes admin_users -- it waits on this block's table lock while
-// the block's UPDATE waits on its row -- and both must fall inside the block's few milliseconds; the shared
+// under a 1 s lock_timeout), so the likely cycles are two. A transaction that locked an invite or session row first (an
+// acceptance, a panel request's session stamp) and then writes admin_users waits on this block's table lock while the
+// block's UPDATE waits on its row. A transaction that locked an admin_users row with SELECT ... FOR UPDATE (a row
+// lock, which SHARE ROW EXCLUSIVE does not block) and then wants a row this block has written waits on the block while
+// the block's UPDATE of admin_users waits on its row. Either must fall inside the block's few milliseconds; the shared
 // operator-tables lock keeps the Down walks, the long holders of these tables, out of the window.
 var rbRetryable = []string{"55P03", "40P01", "40001"}
 
@@ -176,8 +175,10 @@ type rbRetry struct{ code string }
 
 func (e rbRetry) Error() string { return "retryable SQLSTATE " + e.code }
 
-// rbRun sends sql in one simple-protocol message (psql's way) and returns its results; a retryable server error comes
-// back as rbRetry, any other error fails the test.
+// rbRun sends sql in one simple-protocol message and returns its results; a retryable server error comes back as
+// rbRetry, any other error fails the test. One message stops at its first error, as the README's invocation does
+// (psql -X -v ON_ERROR_STOP=1); plain psql sends statement after statement and runs on past an error, which the
+// blocks' own transactions answer (an aborted transaction runs no later statement).
 func rbRun(t *testing.T, conn *pgx.Conn, what, sql string) ([]*pgconn.Result, error) {
 	t.Helper()
 	results, err := conn.PgConn().Exec(context.Background(), sql).ReadAll()
@@ -501,8 +502,11 @@ func rbAttempt(t *testing.T, conn *pgx.Conn, count, body, verify string) (rbWorl
 //
 //   - Step 3 detects what it is there to detect: run first as the baseline and again after the savepoint's rollback,
 //     it counts the fixture's 1 active branch manager, 1 pending invite and 2 live branch-manager sessions exactly.
-//   - The role belt: under tappa_app (RLS, FORCE) each of the three blocks stops at its guard with 42501 and prints no
-//     count; the owner's run above is the control.
+//   - The role belt: under tappa_app (RLS, FORCE) each of the three blocks, whole, stops at its guard with 42501 and
+//     prints no count; the owner's run above is the control. Steps 1 and 3 are READ ONLY transactions (a write spliced
+//     in is refused with 25006), so a guard's error leaves no later statement to print a false 0 even when psql runs on
+//     past errors. The attempt runs each block's body inside its own transaction: the blocks' BEGIN ... ROLLBACK and
+//     BEGIN ... COMMIT would end the test's.
 //
 // MUTATION: drop the sessions UPDATE from the README's block -> step 3's third count is at least 2 (the fixture's two
 // live branch-manager sessions, one of a disabled manager: the join does not read status) and the live sessions stay
@@ -515,18 +519,41 @@ func TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing(t
 		t.Skip("DATABASE_MIGRATE_URL is required (real Postgres, the owner role)")
 	}
 	count, ops, verify, section := rbSteps(t)
-	body := rbOpsBody(t, ops)
+	countBody := rbTxBody(t, "step 1", count, "BEGIN READ ONLY;", "ROLLBACK;")
+	body := rbTxBody(t, "step 2", ops, "BEGIN;", "COMMIT;")
+	verifyBody := rbTxBody(t, "step 3", verify, "BEGIN READ ONLY;", "ROLLBACK;")
+	for _, must := range []string{"SET LOCAL lock_timeout", "LOCK TABLE public.admin_users IN SHARE ROW EXCLUSIVE MODE"} {
+		if !strings.Contains(body, must) {
+			t.Fatalf("PREMISE: step 2's body lost %q", must)
+		}
+	}
+	if !strings.Contains(section, "psql -X -v ON_ERROR_STOP=1") {
+		t.Fatal("PREMISE: the section no longer names the invocation that stops at the first error")
+	}
 	if !strings.Contains(section, "4. **Bu y\u00f6neticiler ileri deploy'a kadar yeniden etkinle\u015ftirilmez.**") {
 		t.Fatal("PREMISE: the section's step 4 is not the rule this test reads it as (no SQL: not re-enabled until the forward deploy)")
 	}
 	if n := strings.Count(verify, "SELECT count(*)"); n != 3 {
 		t.Fatalf("PREMISE: step 3 holds %d counts, want 3", n)
 	}
-	for name, block := range map[string]string{"step 1": count, "step 3": verify} {
-		if _, guarded := rbGuardOut(block); !guarded {
-			t.Fatalf("PREMISE: %s's block has no role guard", name)
+
+	// Steps 1 and 3 write nothing: their READ ONLY holds -- the same block with a write spliced before its ROLLBACK is
+	// refused with 25006 (T22's probe).
+	t.Run("the read-only steps write nothing", func(t *testing.T) {
+		for _, b := range []struct{ name, sql string }{{"step 1", count}, {"step 3", verify}} {
+			owner, err := pgx.Connect(context.Background(), ownerDSN)
+			if err != nil {
+				t.Fatal(err)
+			}
+			probe := strings.TrimSuffix(b.sql, "ROLLBACK;") + "CREATE TABLE zz_rb_read_only_probe ();\nROLLBACK;"
+			_, err = owner.PgConn().Exec(context.Background(), probe).ReadAll()
+			_ = owner.Close(context.Background())
+			var pg *pgconn.PgError
+			if !errors.As(err, &pg) || pg.Code != "25006" {
+				t.Errorf("CONTROL: %s with a write spliced before its ROLLBACK: %v, want 25006 (read-only transaction)", b.name, err)
+			}
 		}
-	}
+	})
 
 	t.Run("the role belt", func(t *testing.T) {
 		appDSN := os.Getenv("DATABASE_URL")
@@ -571,7 +598,7 @@ func TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing(t
 	const attempts = 8
 	var w rbWorld
 	for i := 1; ; i++ {
-		w, err = rbAttempt(t, conn, count, body, verify)
+		w, err = rbAttempt(t, conn, countBody, body, verifyBody)
 		var retry rbRetry
 		if err == nil {
 			break
