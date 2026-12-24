@@ -126,10 +126,15 @@ func TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing(t *testing.T) {
 	release()
 
 	grants, _, stalled, err = r.IssueForEmail(ctx, email)
+	asked := 1
 	for until := time.Now().Add(stalledAgain); err == nil && len(grants) == 0 && len(stalled) > 0 && time.Now().Before(until); {
 		time.Sleep(50 * time.Millisecond)
 		grants, _, stalled, err = r.IssueForEmail(ctx, email)
+		asked++
 	}
+	// Logged on every run, not only on a retry: a first request after the release that always stalls once would
+	// stay green, and only this line shows it.
+	t.Logf("after the release: asked %d time(s); last answer %v, %d grant(s), %d stalled", asked, err, len(grants), len(stalled))
 	if err != nil || len(grants) != 1 || len(stalled) != 0 {
 		t.Fatalf("after the lock went: %v, %d grant(s), %d stalled; want one fresh link", err, len(grants), len(stalled))
 	}
@@ -243,10 +248,15 @@ func TestIssueForPerson_AHeldIdentityLockStallsOnlyTheIdentity(t *testing.T) {
 	release()
 
 	p, err = r.IssueForPerson(ctx, w.typed)
+	asked := 1
 	for until := time.Now().Add(stalledAgain); err == nil && len(p.Stalled) > 0 && time.Now().Before(until); {
 		time.Sleep(50 * time.Millisecond)
 		p, err = r.IssueForPerson(ctx, w.typed)
+		asked++
 	}
+	// Logged on every run, not only on a retry: a first request after the release that always stalls once would
+	// stay green, and only this line shows it.
+	t.Logf("after the release: asked %d time(s); last answer %v, %d grant(s), %d stalled", asked, err, len(p.Grants), len(p.Stalled))
 	if err != nil || len(p.Stalled) != 0 || len(p.Grants) != 1 || p.Grants[0].IdentityID != w.ident {
 		t.Fatalf("after the lock went: %v, %+v; want the identity's link opened", err, p)
 	}
