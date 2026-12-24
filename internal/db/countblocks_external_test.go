@@ -227,11 +227,11 @@ func (f *cbFixture) id(sql string, args ...any) uuid.UUID {
 	return id
 }
 
-func (f *cbFixture) business(label string) uuid.UUID {
+func (f *cbFixture) business(label, zone string) uuid.UUID {
 	f.t.Helper()
 	id := uuid.New()
-	f.exec(`INSERT INTO tenants (id, name, vat_number, business_type, structure, timezone) VALUES ($1, $2, $3, 'restaurant', 'multi', 'Europe/Malta')`,
-		id, "cb "+label, "VAT-CB-"+id.String())
+	f.exec(`INSERT INTO tenants (id, name, vat_number, business_type, structure, timezone) VALUES ($1, $2, $3, 'restaurant', 'multi', $4)`,
+		id, "cb "+label, "VAT-CB-"+id.String(), zone)
 	return id
 }
 
@@ -278,7 +278,7 @@ func TestM1702CountDB_TheBlockCountsPerBusinessAndNamesNoBusiness(t *testing.T) 
 
 	t.Run("the counts", func(t *testing.T) {
 		f := cbBegin(t, ownerDSN)
-		a, b := f.business("baseline a"), f.business("baseline b")
+		a, b := f.business("baseline a", "Europe/Malta"), f.business("baseline b", "Europe/Malta")
 		owner := f.admin(a, "owner")
 		f.admin(a, "manager")
 		f.admin(a, "manager")
@@ -379,9 +379,12 @@ func TestM1702CountDB_TheBlockCountsPerBusinessAndNamesNoBusiness(t *testing.T) 
 //     business's committed records, the other tests' included); one business in Malta then writes, inside the last 28
 //     days, two QR taps at 10:15 and 10:40 and a refused one at 11:05 on a Tuesday, and one tap at 22:30 on a Saturday,
 //     all Malta wall clock; and, as CONTROLS, a manual record at 10:20 on that Tuesday and a tap 40 days ago at 10:15.
-//     The block, run whole in that transaction, adds exactly two weekday taps at hour 10, one at hour 11 and one weekend
-//     tap at hour 22 to the baseline: the manual record and the old tap add nothing, and the hour is the business's
-//     own wall clock, not UTC's.
+//     A second business in New York writes one flagged tap at 10:15 on a Tuesday, New York wall clock (a flag writes no
+//     punch event, so one transaction still writes one business's events: the feed's counter rule). The block, run
+//     whole in that transaction, adds exactly three weekday taps at hour 10 (two in Malta, one in New York), one at hour
+//     11 and one weekend tap at hour 22 to the baseline: the manual record and the old tap add nothing, and the hour is
+//     each business's own wall clock -- not UTC's (New York's tap would be at 15) and not one zone written into the
+//     block (Malta's clock would put it at 16).
 //   - NO NAME, NO ID: 24 lines, hours 0-23 in order, three columns of whole numbers.
 func TestTapHoursCountDB_TheBlockCountsTapsPerLocalHourAndNamesNoBusiness(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
@@ -403,28 +406,34 @@ func TestTapHoursCountDB_TheBlockCountsTapsPerLocalHourAndNamesNoBusiness(t *tes
 			t.Fatal("PREMISE: the baseline count printed no result")
 		}
 
-		malta, err := time.LoadLocation("Europe/Malta")
-		if err != nil {
-			t.Fatal(err)
+		zone := func(name string) *time.Location {
+			t.Helper()
+			loc, err := time.LoadLocation(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return loc
 		}
-		// on is the last given weekday at least a week ago, at hh:mm Malta wall clock: inside the 28 days.
-		on := func(day time.Weekday, hh, mm int) time.Time {
-			d := time.Now().In(malta).AddDate(0, 0, -7)
+		malta, newYork := zone("Europe/Malta"), zone("America/New_York")
+		// at is the last given weekday at least a week ago, at hh:mm wall clock in loc: inside the 28 days.
+		at := func(loc *time.Location, day time.Weekday, hh, mm int) time.Time {
+			d := time.Now().In(loc).AddDate(0, 0, -7)
 			for d.Weekday() != day {
 				d = d.AddDate(0, 0, -1)
 			}
-			return time.Date(d.Year(), d.Month(), d.Day(), hh, mm, 0, 0, malta)
+			return time.Date(d.Year(), d.Month(), d.Day(), hh, mm, 0, 0, loc)
 		}
-		c := f.business("tap hours")
+		on := func(day time.Weekday, hh, mm int) time.Time { return at(malta, day, hh, mm) }
+		c := f.business("tap hours", "Europe/Malta")
 		owner := f.admin(c, "owner")
 		venue := f.id(`INSERT INTO locations (tenant_id, name) VALUES ($1, 'cb venue') RETURNING id`, c)
 		person := uuid.New()
 		f.exec(`INSERT INTO employees (id, tenant_id, location_id, full_name, status) VALUES ($1, $2, $3, 'CB Person', 'active')`, person, c, venue)
 		f.exec(`SELECT set_config('app.tenant_id', $1, true)`, c.String())
-		tap := func(at time.Time, verdict string, typ *string) {
+		tap := func(when time.Time, verdict string, typ *string) {
 			t.Helper()
 			f.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type)
-			        VALUES ($1, $2, $3, $4, $5, 'qr', $6)`, c, person, venue, at, verdict, typ)
+			        VALUES ($1, $2, $3, $4, $5, 'qr', $6)`, c, person, venue, when, verdict, typ)
 		}
 		in, out := "in", "out"
 		tap(on(time.Tuesday, 10, 15), "ok", &in)
@@ -435,6 +444,14 @@ func TestTapHoursCountDB_TheBlockCountsTapsPerLocalHourAndNamesNoBusiness(t *tes
 		tap(old, "ok", &in) // CONTROL: outside the 28 days
 		f.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type, entered_by, trust)
 		        VALUES ($1, $2, $3, $4, 'ok', 'manual', 'in', $5, 0)`, c, person, venue, on(time.Tuesday, 10, 20), owner) // CONTROL: not a tap
+
+		// The second zone: a flagged tap writes no punch event (punch_feed: an ok, directed tap only).
+		ny := f.business("tap hours ny", "America/New_York")
+		nyVenue := f.id(`INSERT INTO locations (tenant_id, name) VALUES ($1, 'cb ny venue') RETURNING id`, ny)
+		nyPerson := uuid.New()
+		f.exec(`INSERT INTO employees (id, tenant_id, location_id, full_name, status) VALUES ($1, $2, $3, 'CB NY Person', 'active')`, nyPerson, ny, nyVenue)
+		f.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type)
+		        VALUES ($1, $2, $3, $4, 'flag', 'qr', 'in')`, ny, nyPerson, nyVenue, at(newYork, time.Tuesday, 10, 15))
 
 		results, code := cbRun(t, f.conn, block)
 		if code != "" {
@@ -448,7 +465,7 @@ func TestTapHoursCountDB_TheBlockCountsTapsPerLocalHourAndNamesNoBusiness(t *tes
 		if len(after.rows) != 24 || len(before.rows) != 24 {
 			t.Fatalf("the block printed %d lines (baseline %d), want 24: one per hour of the day", len(after.rows), len(before.rows))
 		}
-		want := map[int][2]int64{10: {2, 0}, 11: {1, 0}, 22: {0, 1}}
+		want := map[int][2]int64{10: {3, 0}, 11: {1, 0}, 22: {0, 1}}
 		for h := range 24 {
 			if after.rows[h][0] != strconv.Itoa(h) || before.rows[h][0] != strconv.Itoa(h) {
 				t.Fatalf("line %d is hour %q (baseline %q), want %d: the hours in order", h, after.rows[h][0], before.rows[h][0], h)
