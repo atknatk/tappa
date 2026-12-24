@@ -541,10 +541,11 @@ func TestWorkDay_TheLeaveSection(t *testing.T) {
 }
 
 // TestWorkDay_ABranchReaderSeesNoWithheldLimit (M17-35 Kabul 6: "Şube okuyucusu hastalık/doğum/ücretsiz kilidinin tipli
-// cümlesini hiçbir yolda görmez"): the leave component is asked with the session's own actor -- the domain reads the
-// membership from it and draws a withheld limit open for a branch (RefusalFor; TestDayTypes_TheConditionalCells) -- so
-// a branch reader's modal carries none of the three typed sentences, while head office's, given the same limits closed,
-// draws all three (CONTROL: the sentences exist on this surface).
+// cümlesini hiçbir yolda görmez"): the modal passes the leave component's sentence and adds none -- given the three limits
+// open (what the domain answers a branch), a branch reader's modal carries none of the three typed sentences, while head
+// office's, given the same limits closed, draws all three (CONTROL: the sentences exist on this surface). The rule that a
+// branch gets them open is the domain's, proved there (RefusalFor; TestDayTypes_TheConditionalCells); this world's
+// Resolved is built by hand, so its Actor is the zero one and the actor's id is not measured here.
 func TestWorkDay_ABranchReaderSeesNoWithheldLimit(t *testing.T) {
 	typed := []string{"Sick leave limit reached", "Maternity leave used", "Unpaid opens once annual leave is used up"}
 	codes := []struct {
@@ -575,9 +576,6 @@ func TestWorkDay_ABranchReaderSeesNoWithheldLimit(t *testing.T) {
 			t.Errorf("a branch reader's modal carries %q", s)
 		}
 	}
-	// The actor's id is not asserted here: this world's Resolved is built by hand, so its Actor is the zero one
-	// (adminauth's type rule -- only Verify makes an Actor). The membership read from the actor is the domain's
-	// (TestDayTypes_TheConditionalCells).
 	if branch.leave.quickCalls == 0 {
 		t.Fatal("PREMISE: the branch reader's modal did not ask the leave component")
 	}

@@ -8400,7 +8400,7 @@ ve betik.
 5. Planlı etiket günü *"Planned: {label}"* + Confirm + Remove. Kilitli haftada Confirm ve altı düğme kapalı; planlı kaydın Remove'u
    açık ve basışı kaydı iptal ediyor (kemer geçirir). Bekleyen ya da onaylı gerçek kaydın Remove'u kilitli haftada kapalı; yarışta sunucu
    `ErrWeekLocked` ile reddediyor ve satır yazmıyor.
-6. Şube okuyucusu hastalık/doğum/ücretsiz kilidinin tipli cümlesini hiçbir yolda görmez (`TestRefusalFor`'un kuralı bu bileşende).
+6. Şube okuyucusu hastalık/doğum/ücretsiz kilidinin tipli cümlesini hiçbir yolda görmez (`TestRefusalFor`'un kuralı bu bileşende). Kuralın kanıtı domain'dedir: `TestDayTypes_TheConditionalCells` (`internal/domain/leave/editor_test.go`; üyelik aktörden okunur, şubeye kilit açık çizilir). Handler testi `TestWorkDay_ABranchReaderSeesNoWithheldLimit` yalnız bileşenin cümlesini geçirdiğini ve hiçbirini eklemediğini ölçer; aktörün kimliğini ölçmez (fake dünyanın `Resolved`'ı elle kurulur, `Actor`'ı sıfırdır).
 7. Q95 (a): reddedilen kaydın gerekçesini kaydın yazarı (kayıt görünümündeyken), merkez ve sahip görür; başka bir şube yöneticisi ve
    kaydı görünümünden çıkmış yazar görmez; gerekçe log ve audit `detail`'inde yok (mutasyonlu tarama).
 8. Görüntü eşleştirmesi yönle, *Worked* parity ile; uyarılı günde ikisinin ayrıştığı bir vaka çizilir ve panel cümlesi görünür.
