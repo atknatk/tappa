@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -84,6 +85,37 @@ func TestBranchSelector_LogsTheReadByItsClass(t *testing.T) {
 		t.Errorf("the selector's line carries the error's text attribute: %s", line)
 	}
 	out := strings.ToLower(buf.String())
+	for _, h := range []string{"ada", "abela", "valletta", "2h 5m"} {
+		if strings.Contains(out, h) {
+			t.Errorf("the log carries %q: %s", h, out)
+		}
+	}
+}
+
+// TestWorkDay_TheColumnlessReReadLogsTheClass: the modal's columns read fails with an error whose text names a person,
+// minutes and a venue; the day is read once more without them (200), and the line saying so names the class alone.
+func TestWorkDay_TheColumnlessReReadLogsTheClass(t *testing.T) {
+	var logs bytes.Buffer
+	w := newWDWorldLogged(t, "owner", ownerScope(), false, wdDay(), slog.New(slog.NewTextHandler(&logs, nil)))
+	w.day.columnsErr = fmt.Errorf("read Ada Abela at Valletta, 2h 5m: %w", errors.New("down"))
+	q := wdQuery(gridVenue, whPersonA, "unit")
+	q.Set("columns", "1")
+	if res := w.hx(http.MethodGet, workDayHref+"?"+q.Encode(), nil, nil); res.Code != http.StatusOK {
+		t.Fatalf("PREMISE: the modal with the columns' read down: %d; want 200", res.Code)
+	}
+	var line string
+	for _, l := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(l, "columns did not read; reading the day without them") {
+			line = l
+		}
+	}
+	if line == "" {
+		t.Fatalf("PREMISE: the columnless re-read logged no line: %s", logs.String())
+	}
+	if !strings.Contains(line, "class=*errors.errorString") || strings.Contains(line, "err=") {
+		t.Errorf("the re-read's line is not its class alone: %s", line)
+	}
+	out := strings.ToLower(logs.String())
 	for _, h := range []string{"ada", "abela", "valletta", "2h 5m"} {
 		if strings.Contains(out, h) {
 			t.Errorf("the log carries %q: %s", h, out)
