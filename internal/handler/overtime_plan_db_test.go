@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -46,6 +47,19 @@ func overtimePageSummary(t *testing.T, line string) {
 	if _, err := fmt.Fprintln(f, line); err != nil {
 		t.Logf("write the CI summary: %v", err)
 	}
+}
+
+// overtimeSQLState names a failure by its SQLSTATE alone (m17-39's sqlState): Postgres's message can quote a
+// statement's values, a connect error the DSN's host and user, and the summary is a CI page.
+func overtimeSQLState(err error) string {
+	var pg *pgconn.PgError
+	switch {
+	case err == nil:
+		return "no error"
+	case errors.As(err, &pg):
+		return "SQLSTATE " + pg.Code
+	}
+	return "not a Postgres error"
 }
 
 // overtimeSent counts the statements the page's two readers send.
@@ -107,13 +121,13 @@ func TestOvertimePlan_ThePageOnTheSeed(t *testing.T) {
 	defer cancel()
 	data, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(appDSN)})
 	if err != nil {
-		t.Logf("overtime page plan: connect: %v", err)
+		t.Logf("overtime page plan: connect: %s", overtimeSQLState(err)) // the DSN's host and user stay out of the log
 		return
 	}
 	defer data.Close()
 	trail, err := audit.New(data)
 	if err != nil {
-		t.Logf("overtime page plan: audit: %v", err)
+		t.Logf("overtime page plan: audit: %s", overtimeSQLState(err))
 		return
 	}
 	var venue uuid.UUID
@@ -122,18 +136,18 @@ func TestOvertimePlan_ThePageOnTheSeed(t *testing.T) {
 		                         GROUP BY location_id ORDER BY count(DISTINCT employee_id) DESC, location_id LIMIT 1`, seed).Scan(&venue)
 	})
 	if err != nil {
-		t.Skipf("the seed is not loaded (%v): nothing to measure", err)
+		t.Skipf("the seed is not loaded (%s): nothing to measure", overtimeSQLState(err))
 	}
 	sent := &overtimeSent{}
 	rec := overtimeRecordingDB{data: data, sent: sent}
 	staff, err := tenant.NewStaff(rec, trail, slog.New(slog.DiscardHandler))
 	if err != nil {
-		t.Logf("overtime page plan: staff: %v", err)
+		t.Logf("overtime page plan: staff: %s", overtimeSQLState(err))
 		return
 	}
 	zone, err := time.LoadLocation("Europe/Malta")
 	if err != nil {
-		t.Logf("overtime page plan: zone: %v", err)
+		t.Logf("overtime page plan: zone: %s", overtimeSQLState(err))
 		return
 	}
 	now := time.Now()
@@ -146,7 +160,7 @@ func TestOvertimePlan_ThePageOnTheSeed(t *testing.T) {
 		rows, err := staff.OvertimeRows(ctx, seed, month, c.view)
 		took := time.Since(start)
 		if err != nil {
-			t.Logf("overtime page plan: %s's rows: %v", c.name, err)
+			t.Logf("overtime page plan: %s's rows: %s", c.name, overtimeSQLState(err))
 			return
 		}
 		overtimePageSummary(t, fmt.Sprintf("M17-40 choice 11 -- the Overtime page's row read, the seed's %s, %d-%02d: %d rows, "+
@@ -155,12 +169,12 @@ func TestOvertimePlan_ThePageOnTheSeed(t *testing.T) {
 
 	reader, err := grid.New(rec, nil, slog.New(slog.DiscardHandler))
 	if err != nil {
-		t.Logf("overtime page plan: grid: %v", err)
+		t.Logf("overtime page plan: grid: %s", overtimeSQLState(err))
 		return
 	}
 	credits, err := leave.New(data, trail)
 	if err != nil {
-		t.Logf("overtime page plan: leave: %v", err)
+		t.Logf("overtime page plan: leave: %s", overtimeSQLState(err))
 		return
 	}
 	reader.UseOvertime(func(id uuid.UUID) bool { return id == seed }, credits, grid.LiveWeeks{})

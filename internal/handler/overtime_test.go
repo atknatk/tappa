@@ -587,7 +587,7 @@ func TestOvertime_TheAmberRowNamesTheUnits(t *testing.T) {
 	rows.rows[2].Worked = []tenant.OvertimeVenue{{LocationID: partner, Name: "Elsewhere", Partner: true},
 		{LocationID: gridVenue, Name: "St Julians"}} // Cleo, home St Julians · Kitchen
 	rows.rows[4].Worked = []tenant.OvertimeVenue{{LocationID: gridVenue, Name: "St Julians"},
-		{Name: "another branch", Outside: true}, {Name: "another branch", Outside: true}} // Eve, two venues outside a view
+		{Name: "another branch", Outside: true, Generic: true}, {Name: "another branch", Outside: true, Generic: true}} // Eve, two venues outside a view
 	w := newOvertimeWorld(t, headOffice(), rows, otFigures())
 	body := otGET(t, w, otJune, http.StatusOK)
 	for _, want := range []string{"Worked at more than one unit: Sliema, St Julians<", "Worked at more than one unit: Elsewhere, St Julians · Kitchen<",
@@ -596,6 +596,9 @@ func TestOvertime_TheAmberRowNamesTheUnits(t *testing.T) {
 			t.Errorf("no line %q", want)
 		}
 	}
+	if !strings.Contains(body, "Worked at more than one unit: St Julians, another branch<") {
+		t.Error("Eve's line does not fold her two venues outside the view into one \"another branch\"")
+	}
 	if n := strings.Count(body, "Worked at more than one unit"); n != 3 {
 		t.Errorf("%d unit lines, want 3 (Ada, Cleo and Eve)", n)
 	}
@@ -603,5 +606,38 @@ func TestOvertime_TheAmberRowNamesTheUnits(t *testing.T) {
 		if got := strings.Contains(body, `id="overtime-row-`+id.String()+`" class="bg-saffron/10"`); got != amber {
 			t.Errorf("row %s amber %v, want %v", id, got, amber)
 		}
+	}
+}
+
+// TestOvertime_VenuesOutsideTheViewTellNoCount (choice 10, coordinator's decision 2026-12-24): two venues outside a
+// branch's view draw the same row as one -- with the home venue, the same amber line; alone, a plain row with no line
+// --, so amber or plain says nothing of how many. Two partner venues the holding's read left unnamed are still two
+// venues: amber, in a sentence of its own.
+func TestOvertime_VenuesOutsideTheViewTellNoCount(t *testing.T) {
+	outside := tenant.OvertimeVenue{Name: "another branch", Outside: true, Generic: true}
+	home := tenant.OvertimeVenue{LocationID: gridVenue, Name: "St Julians"}
+	draw := func(worked []tenant.OvertimeVenue) string {
+		t.Helper()
+		rows := otRows()
+		rows.rows[4].Worked = worked // Eve
+		return overtimeRowIn(t, otGET(t, newOvertimeWorld(t, headOffice(), rows, otFigures()), otJune, http.StatusOK), otEve)
+	}
+	for name, pair := range map[string][2][]tenant.OvertimeVenue{
+		"with the home venue": {{home, outside}, {home, outside, outside}},
+		"alone":               {{outside}, {outside, outside}},
+	} {
+		if one, two := draw(pair[0]), draw(pair[1]); one != two {
+			t.Errorf("%s: one venue outside the view draws\n%s\ntwo draw\n%s", name, one, two)
+		}
+	}
+	if alone := draw([]tenant.OvertimeVenue{outside, outside}); strings.Contains(alone, "Worked at") || strings.Contains(alone, "bg-saffron/10") {
+		t.Errorf("a person who worked only outside the view is not a plain row: %s", alone)
+	}
+	elsewhere := tenant.OvertimeVenue{Name: "Elsewhere", Partner: true, Generic: true}
+	a, b := elsewhere, elsewhere
+	a.LocationID, b.LocationID = uuid.New(), uuid.New()
+	if row := draw([]tenant.OvertimeVenue{a, b}); !strings.Contains(row, "Worked at more than one unit, all of them at partner venues<") ||
+		!strings.Contains(row, `class="bg-saffron/10"`) {
+		t.Errorf("two unnamed partner venues are not an amber row with their own sentence: %s", row)
 	}
 }

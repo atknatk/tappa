@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -129,7 +130,8 @@ func TestOvertime_AnOutOfViewSelectionIsM17_04s(t *testing.T) {
 
 // TestOvertime_TheLogCarriesNoPersonNoMinutes (Kabul 11): every log line the page writes -- a person nobody can see
 // here, the rows, the figures and the branch name failing, the read cap -- carries no person's name, no minute value
-// and no leave type, and a page that draws them logs nothing of them either.
+// and no leave type, and a page that draws them logs nothing of them either. The failing readers' errors WRAP a name,
+// minutes and a leave type, as a domain error could: the line carries the error's class, never its text.
 func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 	hidden := []string{"ada abela", "abela", "borg", "cassar", "debono", "ellul", "2h 5m", "1h 30m", "40h 0m", "annual", "leave credit"}
 	branch := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true, branch: branchHome}
@@ -143,11 +145,11 @@ func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 		"a drawn month": {headOffice(), otRows, otFigures, otJune, http.StatusOK},
 		"a person nobody can see here": {branch, otRows, otFigures, otJune + "&person=" + cardPersonOther.String(),
 			http.StatusNotFound},
-		"the rows failing": {headOffice(), func() *fakeOvertimeRows { r := otRows(); r.err = errors.New("down"); return r },
+		"the rows failing": {headOffice(), func() *fakeOvertimeRows { r := otRows(); r.err = otNamedErr; return r },
 			otFigures, otJune, http.StatusServiceUnavailable},
 		"the figures failing": {headOffice(), otRows, func() *fakeOvertimeFigures {
 			f := otFigures()
-			f.err = errors.New("down")
+			f.err = otNamedErr
 			return f
 		}, otJune, http.StatusServiceUnavailable},
 		"the read cap": {headOffice(), otRows, func() *fakeOvertimeFigures {
@@ -155,7 +157,7 @@ func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 			f.err = grid.ErrTooMany
 			return f
 		}, otJune, http.StatusOK},
-		"the branch name failing": {func() otOptions { o := branch; o.venueErr = errors.New("down"); return o }(), otRows, otFigures,
+		"the branch name failing": {func() otOptions { o := branch; o.venueErr = otNamedErr; return o }(), otRows, otFigures,
 			otJune, http.StatusOK},
 	} {
 		var buf bytes.Buffer
@@ -165,6 +167,9 @@ func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 		if name != "a drawn month" && !strings.Contains(out, "overtime") {
 			t.Errorf("%s: PREMISE: no overtime line was logged: %s", name, out)
 		}
+		if strings.HasSuffix(name, "failing") && !strings.Contains(out, "class=") {
+			t.Errorf("%s: the line names no class: %s", name, out)
+		}
 		for _, h := range hidden {
 			if strings.Contains(out, h) {
 				t.Errorf("%s: the log carries %q: %s", name, h, out)
@@ -172,6 +177,9 @@ func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 		}
 	}
 }
+
+// otNamedErr is a reader failure whose text carries what a domain error could: a person's name, minutes, a leave type.
+var otNamedErr = fmt.Errorf("read Ada Abela's annual leave, 2h 5m: %w", errors.New("down"))
 
 // overtimeEngine is the engine's arithmetic: the overtime reader's to call (M17-38), never the page's.
 var overtimeEngine = []string{"Net", "Month", "Week", "CreditDays", "PayTypeOn", "Eligibility", "WeeklyThreshold", "LeaveMinutes", "LeaveDayMinutes"}
