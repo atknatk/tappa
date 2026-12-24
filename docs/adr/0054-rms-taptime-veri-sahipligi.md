@@ -73,7 +73,8 @@ tap karar motoruna girerse §5'in tablosu, `TestDecide_` vakası ve bu ADR'ye no
 ÖNERİ — kullanıcı cevabı bekleniyor. (a) manuel kayıt, iptal ve onaylar `/v1` akışına sürüm numarasıyla girer · (b) ayrı uç, akış
 değişmez. **Öneri: (a)**, ADR 0028'e tarihli notla. M17-46'nın ölçümünden sonra (2026-12-24) öneri ikiye ayrılır: iptal (a)'yla
 akışa girer; manuel kayıt (onaylanan eksik saat talebi dahil) (b)'yle ayrı bir okuma ucundan okunur, çünkü kapalı `channel`'da
-değeri yoktur ve Q38 korunur (M17-46'nın soru 11b'si, öneri (a2)). Akış işletme başına bir anahtarın arkasındadır, varsayılan
+değeri yoktur ve Q38 bu noktada korunur (M17-46'nın soru 11b'si, öneri (a2)). İptal aynı akışta aynı kaydın 2. sürümüdür
+(soru 11, öneri (a'); rehberin tekilleştirme kuralı yüzünden ayrı alan seçeneği iptali düşürür). Akış işletme başına bir anahtarın arkasındadır, varsayılan
 kapalı (`dc kararı` 2026-12-24). `punch_events`'in yazar listesi kapalıdır (CLAUDE.md §4.3); yeni olay türü ya da
 yazar kullanıcı onayı ister. Düzeltme yeni olaydır; eski olay değişmez.
 
