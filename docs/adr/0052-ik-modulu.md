@@ -1921,8 +1921,16 @@ dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan 
     kaynağın tek şube seçimi.
 12. **T22 → (a)** Faz E öncesi kilitler kalır, yeniden kilitleme merkezindir. HR-REF §4.4.4; [ADR 0053](0053-calisilan-saat-kilidi-ve-parity-yayini.md).
 13. **T23 → (a)** hesap kararları bu ADR'nin notudur. Bu ADR'nin konusu (kullanıcı kabulü 2026-12-09); CLAUDE.md §10.
+14. **T21 → (a)** ayrı anahtar yok: Faz E, Work Hours anahtarı açık işletmede görünür; duyuru metni onaylandı. **Kullanıcı kararı
+    2026-12-24 (duyuru onay), koordinatör iletti.** Metin İngilizce bloğun aynısıdır (`web/templates/pages/announcement.templ`); son
+    paragrafı T22 (a) ve koordinatörün ilettiği T8 (a) ile doğrudur, başka bir cevapta yeniden onaya gider. Duyuru panel kabuğunun her
+    bölümünde, Overtime sayfasının kapısıyla (`overtimeOn`) ve yalnız sahibe ve merkeze (`permission.HeadOffice`; kipi `locations` olan
+    yönetici görmez); üyelik kapatana dek. Kapatma üyeliğin kendi tercihidir, yetki değildir: 00128'in tablosunda altıncı anahtar
+    `announce.overtime`, değer `{"dismissed": true}` (migration **00165**; 00163–00164 başka bir dalda). Tercih yazmaları gibi
+    `audit_log` satırı yazmaz. Rota `POST /admin/announcements/overtime/dismiss`, sınıf serbest (sütun menülerinin emsali), ana yazma
+    grubunda (askıda reddedilir). Çalışanın tap, sonuç ve aktivasyon ekranlarında yoktur.
 
-**Kullanıcı kararı bekleyenler:** T5, T6, T7, T8, T9, T10, T14, T17, T20, T21 ve ADR 0053'ün Faz E notu (M17-38 seçim 15). T5, T14 ve T20
+**Kullanıcı kararı bekleyenler:** T5, T6, T7, T8, T9, T10, T14, T17, T20 ve ADR 0053'ün Faz E notu (M17-38 seçim 15). T5, T14 ve T20
 koordinatörün onay listesindeydi ve oradan çıkarıldı:
 - T5'in önerisi HR-REF §4.4.1'in açık takvim Pazar'ından kartın kendi gerekçesiyle sapar (üçüncü göz, 2026-12-23);
 - T14'ünki kaynağa değil bir koordinatör kararına (Q99 (b), 2026-12-22) dayanır;
@@ -1965,11 +1973,12 @@ uzak dallara karşı yeniden ölçülür. Uygulanmış hiçbir migration değiş
    - **Bekleyen:** T5 (hafta ne zaman biter; M17-38 seçim 9) · T6 (çalışılan dakika ve görünüm; M17-38 seçim 6, M17-39) · T7 (kilitli
      hafta; M17-38 seçim 11, M17-39 seçim 6, M17-40) · T8 (Faz E öncesi kilit ayın netinde; M17-38, M17-40) · T9 (kredinin görünümü;
      M17-38 seçim 7) · T10 (uygunluk kilitte donar mı; M17-38, M17-39) · T14 (sınırlı ziyaretçinin Overtime'ı; M17-39, M17-40) · T17 (kredi
-     satırı; M17-40) · T20 (özet ve footer; M17-40) · T21 (yayın; M17-41).
+     satırı; M17-40) · T20 (özet ve footer; M17-40). T21 cevaplıdır (yukarıdaki *Faz E notu* madde 14).
    - Her cevap geldiğinde kaydı buraya, dayanağıyla (kullanıcı kararı ya da kaynağın bölümü) girer; dayanaksız öneri girmez.
 10. **ADR 0053.** Faz E notu (görüntünün şeması, M17-38 seçim 15) *"öneri"*den *"Kabul edildi"*ye kullanıcının kabulüyle döner. **Bekleyen:
     kullanıcının kabulü.**
-11. **Yayın.** Biçim **Bekleyen: T21**; duyurunun metni kullanıcının onayıdır. T22 (a)'nın sayımı (üretimde Faz E öncesi kilitli
+11. **Yayın.** Biçim T21 (a), duyurunun metni onaylı (kullanıcı kararı 2026-12-24 (duyuru onay), koordinatör iletti; *Faz E notu*
+    madde 14); kod `m17-t21-announce` dalında, migration 00165 — kapanışta CI'da okunur. T22 (a)'nın sayımı (üretimde Faz E öncesi kilitli
     birim-hafta, işletme başına, adsız ve kimliksiz) kullanıcı adımıdır; komutun taslağı M17-41 kartında.
 12. **Sevk.** Faz C'nin gerekçesi (kişisel veri kapısı, M16-61, Q13) kapanışta yeniden ölçülür; kapalıysa Faz E de `main`'e alınmaz.
 13. **Devir.** Faz F'nin devir notları okundu (2026-12-24); yerini bulmayan altı madde M17-41 kartında *"Faz F'ye devir — yeri yok"*
