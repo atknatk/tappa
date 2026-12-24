@@ -3958,10 +3958,12 @@ onay. Kart: [m17-ik.md](../plan/m17-ik.md) *"M17-46"*; migration `00168_carry_a_
   değişmez (append-only). `punch_events_v1` yerine `punch_events_version_status` yalnız `(1, 'valid')` ve `(2, 'voided')`'ı kabul
   eder (NOT VALID: var olan her satır daha dar kısıttan geçmişti). İkinci iptali `transaction_voids_one_per_record` olaydan önce
   reddeder; `punch_events_once`'a ulaşılmaz.
-- **İşletme başına anahtar, varsayılan kapalı.** `tenants.feed_corrections_from` (NULL = kapalı). Açılış anından sonra yazılan
-  iptal akar, önceki hiç akmaz; kapatmak akmış olayı silmez; yeniden açmak anı taşır, aradaki iptaller akmaz (adlı bedel).
-  Anahtarın tek yazarı operatörün `op_set_feed_corrections`'ıdır (M17-42'nin RMS bağlı işaretine bağlı; ayrı commit); o gelene
-  dek üründe sütunu yazan yol yoktur ve her işletmenin akışı bayt bayt eskisidir
+- **İşletme başına anahtar, varsayılan kapalı.** `tenants.feed_corrections_from` (NULL = kapalı) 00166'nındır (M17-42): sütun,
+  `tenants_feed_corrections_need_rms` CHECK'i (RMS bağlı işareti olmadan anahtar yok) ve tek yazarı operatörün
+  `op_set_feed_corrections`'ı. 00168 sütun eklemez, onu okur. Açılış anından sonra yazılan iptal akar, önceki hiç akmaz;
+  kapatmak akmış olayı silmez; yeniden açmak anı taşır, aradaki iptaller akmaz (adlı bedel). Açılışın kenarı da adlı bedeldir:
+  işlemi açılış anından sonra başlayıp INSERT'i operatörün commit'inden önce koşan iptal anahtarı kapalı okur ve akmaz
+  (milisaniyelik pencere; kayıt yazılır, yalnız olayı yazılmaz). Anahtarı hiç açılmamış işletmenin akışı bayt bayt eskisidir
   (`TestFeedVoids00168_ANeverOpenedBusinessReadsAsBefore`). Bütün tüketicilere aynıdır: API anahtarı, OAuth `punches:read`,
   webhook (`TestPunches_AVoidIsThePunchsVersion2`).
 - **K-4 ve K-6 değişmez, yalnız kapsamları adlandırılır.** Akışa yeni olarak yalnız iptaller girer (11b (a2)). Olayı olmayan
@@ -3972,7 +3974,9 @@ onay. Kart: [m17-ik.md](../plan/m17-ik.md) *"M17-46"*; migration `00168_carry_a_
   eder. `tappa_feedwriter` (NOBYPASSRLS, kendi tenant'ı) `punch_events`'te ilk olayın anahtarını ve kopyaladığı sütunları okur
   (`seq`, `status`, `recorded_at`, `created_at` asla), `version` ve `status`'u yazar ve `tenants.feed_corrections_from`'u okur
   (`TestFeedwriter_EveryGrantIsIndividuallyNecessary`, `TestFeedVoids00168_TheWriterAndItsReach`). Holding kaydı iptal edilemez
-  (00147'nin kemeri), holding akışı ve `tappa_holdingdefiner`'ın sütun matrisi değişmez — ADR 0027 §2'ye dokunulmaz.
+  (00147'nin kemeri); kemer gevşese de iptal kolu yalnız `{employer,location}` rollü kendi olayını arar, holding punch'ının
+  olayını bulmaz (`TestFeedVoids00168_AHoldingPunchHasNoCorrection`). Holding akışı ve `tappa_holdingdefiner`'ın sütun matrisi
+  değişmez — ADR 0027 §2'ye dokunulmaz.
 - **§4.6.** Olay yazımı 55P03 alırsa iptal ve iz satırı birlikte geri alınır; panel 503 ve var olan cümle
   (`TestVoidDB_AFeedLockWaitRollsTheVoidBack`). Tap yolu değişmez.
 - **§7.** İptalin gerekçesi akışa, webhook'a ve log'a girmez: olay yalnız ilk olayın sütunlarını taşır.

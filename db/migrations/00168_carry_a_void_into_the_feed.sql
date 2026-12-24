@@ -15,14 +15,24 @@
 -- the user approved that the list's writer now also writes a void's event and READS punch_events to copy the first event
 -- (tappa_feedwriter gains SELECT on the columns it copies and keys on -- nothing more; still NOBYPASSRLS, own tenant only).
 --
--- THE SWITCH -- tenants.feed_corrections_from timestamptz, NULL = off (the coordinator's decision EK 2 (B); the
--- precedent is tenants.api_enabled_at, 00038 / 00039). A void written at or after the instant flows; one written before
--- never does (no backfill). Closing it (NULL) stops new ones and keeps what flowed (append-only); opening it again moves
--- the instant, and the voids in between never flow -- a named cost. It applies to every consumer alike (API key, OAuth
--- punches:read, webhook): they all read punch_events. Its one writer is the operator (op_set_feed_corrections, refusing a
--- business M17-42 has not marked RMS-connected); until that writer lands nothing in the product sets the column, so every
--- business reads its feed byte for byte as before. punch_feed reads the switch FIRST on the void arm, before its context
--- guard: an off switch writes and raises nothing, so every void inserted today behaves exactly as before this file.
+-- THE SWITCH -- tenants.feed_corrections_from timestamptz, NULL = off, is 00166's (M17-42): the column, its CHECK
+-- tenants_feed_corrections_need_rms (no switch without the RMS mark) and its one writer op_set_feed_corrections, with
+-- the operator's trail. This file adds no column; it reads that one (the coordinator's scope of 2026-12-24: both columns
+-- in 00166, the feed here). A void written at or after the instant flows; one written before never does (no backfill).
+-- Closing it (NULL) stops new ones and keeps what flowed (append-only); opening it again moves the instant, and the
+-- voids in between never flow -- a named cost. It applies to every consumer alike (API key, OAuth punches:read,
+-- webhook): they all read punch_events. punch_feed reads the switch FIRST on the void arm, before its context guard: an
+-- off switch writes and raises nothing, so every void inserted while it is off behaves exactly as before this file.
+--
+-- NAMED COSTS OF THAT READ (the security audit of 2026-12-24):
+--   * The opening's edge. The void compares its created_at (its transaction's start) with the instant the operator's
+--     write stored; a void whose transaction began after that instant but whose INSERT ran before the operator's commit
+--     reads the switch as off and never flows. The window is the operator's transaction, milliseconds; no record is lost
+--     (the void is written, only its event is not).
+--   * No context. Under this role's RLS a tenant row outside the transaction's tenant context reads as no row, which is
+--     off: a void inserted without a context writes no event and raises nothing, where the two other arms raise 55000.
+--     tappa_app cannot get there (transaction_voids' policy demands the context, 00147); only a BYPASSRLS session can --
+--     a migration or the runbook.
 --
 -- THE ANNOUNCEMENT'S DISMISSAL (the coordinator's addition, 2026-12-24): admin_preferences_key_known (00165's six) gains
 -- 'announce.feed-corrections', the same value shape as 00165's ({"dismissed": true}). Who sees the announcement is the
@@ -34,6 +44,8 @@
 -- stays so: a validating ADD would scan punch_events under the ACCESS EXCLUSIVE every tap waits on, and every existing row
 -- already passed the narrower CHECK it replaces. A NOT VALID CHECK binds every new row.
 --
+-- 00166's DOWN DROPS THE COLUMN this file's body reads and its grant names: walk 00168 back first (goose's order).
+--
 -- LOCKS. lock_timeout 1 s is the first statement of both sections. The four tables are locked in ONE statement, in the
 -- order a void takes them (tenants is read before the void's INSERT, then transaction_voids, then the event its trigger
 -- writes; admin_preferences is on no such path). CREATE OR REPLACE FUNCTION takes no table lock. Behind a long reader the
@@ -43,7 +55,8 @@
 -- coordinator's instruction -- unlike 00165's Down, which removes its dismissals): records are immutable and a version 2
 -- row could not stay under the CHECK it would narrow. It checks the running role first (the tables are FORCE RLS: only a
 -- role that sees every row may judge "no row"), locks before it looks, pins this file's body by md5 and gives 00112's
--- body back byte for byte. Walking it back is then the binary's way back, not the schema's.
+-- body back byte for byte. Walking it back is then the binary's way back, not the schema's. It adds 00048's
+-- punch_events_v1 back VALID, which scans punch_events under the ACCESS EXCLUSIVE it holds -- a named cost of a Down.
 
 -- +goose Up
 SET LOCAL lock_timeout = '1s';
@@ -75,24 +88,43 @@ BEGIN
         RAISE EXCEPTION 'migration 00168 (M17-46) widens punch_events_v1 (00048) and admin_preferences_key_known (00165), and one of them is not there as they left it. Migrate in order. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
-                WHERE attrelid = 'public.tenants'::pg_catalog.regclass AND attname = 'feed_corrections_from' AND NOT attisdropped)
+    -- 00166's switch: the column, its CHECK and its one writer.
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+                    WHERE attrelid = 'public.tenants'::pg_catalog.regclass AND attname = 'feed_corrections_from' AND NOT attisdropped
+                      AND atttypid = 'timestamptz'::pg_catalog.regtype)
+       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint
+                       WHERE conrelid = 'public.tenants'::pg_catalog.regclass AND conname = 'tenants_feed_corrections_need_rms'
+                         AND contype = 'c')
+       OR pg_catalog.to_regprocedure('public.op_set_feed_corrections(text, uuid, boolean)') IS NULL THEN
+        RAISE EXCEPTION 'migration 00168 (M17-46) reads the feed''s correction switch, and 00166 (M17-42) -- its column, its CHECK and its writer -- is not there. Migrate in order. Nothing was changed.'
+            USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+    -- 00165's six keys exactly: a key another file added in between would be dropped silently by the CHECK below. The
+    -- keys are read out of the definition's quoted literals (chr(39) is the quote).
+    IF (SELECT pg_catalog.array_agg(m[1] ORDER BY m[1])
+          FROM pg_catalog.pg_constraint AS c,
+               LATERAL pg_catalog.regexp_matches(pg_catalog.pg_get_constraintdef(c.oid),
+                                                 pg_catalog.chr(39) || '([^' || pg_catalog.chr(39) || ']+)' || pg_catalog.chr(39) || '::text',
+                                                 'g') AS m
+         WHERE c.conrelid = 'public.admin_preferences'::pg_catalog.regclass AND c.conname = 'admin_preferences_key_known')
+       IS DISTINCT FROM ARRAY['announce.overtime', 'panel.branch', 'shifts.columns', 'shifts.unit', 'workhours.columns',
+                              'workhours.unit']::text[] THEN
+        RAISE EXCEPTION 'migration 00168 (M17-46) widens admin_preferences_key_known, and its keys are not the six 00165 left. Rebase this file on the change that moved them. Nothing was changed.'
+            USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+    IF pg_catalog.has_column_privilege('tappa_feedwriter', 'public.tenants', 'feed_corrections_from', 'SELECT')
+       OR pg_catalog.has_column_privilege('tappa_feedwriter', 'public.punch_events', 'version', 'INSERT')
        OR EXISTS (SELECT 1 FROM pg_catalog.pg_trigger
                    WHERE tgrelid = 'public.transaction_voids'::pg_catalog.regclass AND tgname = 'transaction_voids_punch_feed')
        OR EXISTS (SELECT 1 FROM pg_catalog.pg_constraint
                    WHERE conrelid = 'public.admin_preferences'::pg_catalog.regclass AND conname = 'admin_preferences_key_known'
                      AND pg_catalog.pg_get_constraintdef(oid) LIKE '%announce.feed-corrections%') THEN
-        RAISE EXCEPTION 'migration 00168 (M17-46) adds the feed''s correction switch, the void trigger and the key announce.feed-corrections, and one is already there. Migrate in order. Nothing was changed.'
+        RAISE EXCEPTION 'migration 00168 (M17-46) gives the feed writer the switch and the version, adds the void trigger and the key announce.feed-corrections, and one is already there. Migrate in order. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 END
 $$;
 -- +goose StatementEnd
-
--- ---------------------------------------------------------------------------
--- 1. The switch -- NULL is off, and every business starts off.
--- ---------------------------------------------------------------------------
-ALTER TABLE tenants ADD COLUMN feed_corrections_from timestamptz;
 
 -- ---------------------------------------------------------------------------
 -- 2. The version CHECK, one pair wider (NOT VALID -- the header says why).
@@ -230,7 +262,8 @@ BEGIN
     IF v_void THEN
         -- THE RECORD'S EVENT, COPIED (K-32): no event, no correction -- a flag never approved, a reject, an ignored tap
         -- and a manual record have none. A holding record is refused before this row exists (00147's belt,
-        -- void_not_on_a_holding_record); the punch_tenant_id arm keeps this writer off any event that is not its own.
+        -- void_not_on_a_holding_record); were that belt ever loosened, the roles predicate still finds no event -- a
+        -- holding punch's employer event is '{employer}' alone (holding_feed) and its site's is another business's.
         SELECT pe.roles, pe.punch_time, pe.channel, pe.direction, pe.employee_id, pe.employee_ref, pe.employee_code,
                pe.employee_company, pe.location_id, pe.location_ref, pe.location_name, pe.location_company, pe.tag_uid,
                pe.direction_source
@@ -240,6 +273,7 @@ BEGIN
           FROM public.punch_events AS pe
          WHERE pe.tenant_id = v_tenant
            AND pe.punch_id = NEW.transaction_id
+           AND pe.roles = '{employer,location}'::text[]
            AND pe.punch_tenant_id = v_tenant
            AND pe.version = 1;
         IF NOT FOUND THEN
@@ -360,7 +394,7 @@ $$;
 -- 🔴 A DOWN OVER A void's EVENT REFUSES (CLAUDE.md §4.3): a version 2 row is a record of the feed and nothing could keep
 -- it under the CHECK this Down narrows. A dismissal of the new key refuses too (the coordinator's instruction). The
 -- runner check comes first (00147's guard); then the tables, in the Up's order, LOCKED BEFORE THEY ARE LOOKED AT; then
--- this file's body by md5. The switch is configuration: its column goes with the Down whatever it holds.
+-- this file's body by md5. The switch is 00166's: this Down takes only the feed writer's read of it away.
 SET LOCAL lock_timeout = '1s';
 
 -- +goose StatementBegin
@@ -389,7 +423,7 @@ BEGIN
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
     IF (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc p
-         WHERE p.oid = 'public.punch_feed()'::pg_catalog.regprocedure) IS DISTINCT FROM '1b90e755cb99ccae96053e451088158c' THEN
+         WHERE p.oid = 'public.punch_feed()'::pg_catalog.regprocedure) IS DISTINCT FROM '7a2ad3ee5298498ad861c15a960dff50' THEN
         RAISE EXCEPTION 'migration 00168 Down: punch_feed is not the body 00168 installed. Another change reached it after this file: walk that one back first. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
@@ -564,4 +598,3 @@ ALTER TABLE punch_events
     DROP CONSTRAINT punch_events_version_status,
     ADD CONSTRAINT punch_events_v1 CHECK (version = 1 AND status = 'valid');
 
-ALTER TABLE tenants DROP COLUMN feed_corrections_from;

@@ -26,7 +26,7 @@ const (
 	// fvKey is the announcement key 00168 adds to admin_preferences_key_known.
 	fvKey = "announce.feed-corrections"
 	// fvBodyMD5 is md5(prosrc) of 00168's punch_feed; fvBody00112MD5 is 00112's, which the Down gives back.
-	fvBodyMD5      = "1b90e755cb99ccae96053e451088158c"
+	fvBodyMD5      = "7a2ad3ee5298498ad861c15a960dff50"
 	fvBody00112MD5 = "1bda5aeed5b21a4bc7f83358cc980c9c"
 	// fvReadColumns are the punch_events columns tappa_feedwriter reads (attnum order): the first event's key and the
 	// snapshot the void arm copies -- never seq, status, recorded_at or created_at.
@@ -48,10 +48,12 @@ DELETE FROM public.admin_preferences WHERE key = 'announce.feed-corrections';
 SET LOCAL session_replication_role = origin;`
 
 // fvSwitch sets tenant's switch to the SQL expression from ("NULL" closes it), as the owner -- the write the operator's
-// function makes.
+// op_set_feed_corrections makes (00166). Opening it marks the business RMS-connected first when it is not, as
+// 00166's CHECK tenants_feed_corrections_need_rms demands; closing it leaves the mark.
 func fvSwitch(t *testing.T, ctx context.Context, q opQuerier, tenant uuid.UUID, from string) {
 	t.Helper()
-	if _, err := q.Exec(ctx, `UPDATE tenants SET feed_corrections_from = `+from+` WHERE id = $1`, tenant); err != nil {
+	if _, err := q.Exec(ctx, `UPDATE tenants SET rms_connected_at = CASE WHEN `+from+` IS NULL THEN rms_connected_at ELSE coalesce(rms_connected_at, now()) END,
+	                                  feed_corrections_from = `+from+` WHERE id = $1`, tenant); err != nil {
 		t.Fatalf("set the feed's correction switch to %s: %v", from, err)
 	}
 }
@@ -261,6 +263,53 @@ func TestFeedVoids00168_NoEventNoCorrection(t *testing.T) {
 	}
 }
 
+// TestFeedVoids00168_AHoldingPunchHasNoCorrection (acceptance 3; the security audit of 2026-12-24): with KM's switch
+// open, the void of KM's employee's ok tap on KF's plaque is 00147's belt refusal (void_not_on_a_holding_record); with
+// the belt set aside in a savepoint the void is written and still no event is -- KM's event of a holding punch is
+// '{employer}' alone and KF's is KF's, so the void arm's roles predicate finds neither. CONTROL: KM's own ok tap's void
+// writes its version 2.
+func TestFeedVoids00168_AHoldingPunchHasNoCorrection(t *testing.T) {
+	ctx, tx := opTx(t)
+	w := feedWorldTx(t, ctx, tx, "")
+	feedOpen(t, ctx, tx, w.km, "KM", true)
+	actor := holdingNewAdmin(t, ctx, tx, w.km)
+	fvSwitch(t, ctx, tx, w.km, "now()")
+	void := func(q pgx.Tx, id uuid.UUID) error {
+		return holdingAppIn(t, ctx, q, w.km, func(sp pgx.Tx) error {
+			if _, err := sp.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, actor.String()); err != nil {
+				return err
+			}
+			_, err := sp.Exec(ctx, voidSQL, w.km, id, "a holding void", actor)
+			return err
+		})
+	}
+	held := feedMust(t, ctx, tx, w.kmAtKF("nfc", "ok"))
+	if ev := fvEventsOf(t, ctx, tx, held); len(ev) != 2 {
+		t.Fatalf("PREMISE: the holding punch has %d events, want 2 (KM's and KF's)", len(ev))
+	}
+	mlRefused(t, void(tx, held), sqlstateCheckViolation, "void_not_on_a_holding_record", "a holding record is not voidable", "the void of a holding punch")
+	holdingLockedSavepoint(t, tx, func(sp pgx.Tx) {
+		if _, err := sp.Exec(ctx, `ALTER TABLE transaction_voids DISABLE TRIGGER transaction_voids_belt`); err != nil {
+			t.Fatal(err)
+		}
+		mlPasses(t, void(sp, held), "PREMISE: the void with the belt set aside")
+		ev := fvEventsOf(t, ctx, sp, held)
+		if len(ev) != 2 {
+			t.Errorf("with the belt set aside the holding punch's void wrote an event: %+v", ev)
+		}
+		for _, e := range ev {
+			if e.version != 1 {
+				t.Errorf("the holding punch has a version %d event: %+v", e.version, e)
+			}
+		}
+	})
+	own := feedMust(t, ctx, tx, w.own(w.km, w.kmEmployee, w.kmVenue, w.kmTag, "nfc", "ok"))
+	mlPasses(t, void(tx, own), "CONTROL: the void of KM's own tap")
+	if ev := fvEventsOf(t, ctx, tx, own); len(ev) != 2 || ev[1].version != 2 || ev[1].status != "voided" {
+		t.Errorf("CONTROL: KM's own tap's events are %+v, want its version 1 and the void's version 2", ev)
+	}
+}
+
 // TestFeedVoids00168_ASecondVoidStopsAtTheVoidsKey (card choice 5, acceptance 6): a second void of the record is
 // transaction_voids_one_per_record's 23505 before any event -- punch_events_once is never reached, the record keeps its
 // two events and the counter does not move.
@@ -415,7 +464,7 @@ func fvSurface(t *testing.T, ctx context.Context, q opQuerier) string {
 // TestFeedVoids00168_TheDown (card choice 6, acceptance 7), in this test's transaction (rolled back), with the tables
 // the Down locks taken first and the committed corrections set aside: over a void's event, and over a dismissal of the
 // key, it refuses (55000) and the catalogue is HEAD's; as tappa_app it refuses at its runner guard (42501); run, the
-// switch, the trigger and the reach are gone, punch_events_v1 is back VALID by 00048's text, punch_feed is 00112's body
+// trigger and the reach are gone and the switch's column (00166's) stays, punch_events_v1 is back VALID by 00048's text, punch_feed is 00112's body
 // and the key set is 00165's six, and no strong lock is taken outside its tables; a void then writes no event; the Up
 // takes HEAD again, and a second Up refuses (55000).
 func TestFeedVoids00168_TheDown(t *testing.T) {
@@ -470,7 +519,7 @@ func TestFeedVoids00168_TheDown(t *testing.T) {
 			at167[k] = v
 		}
 		for k, want := range map[string]string{
-			"column":                               "-",
+			"column":                               "timestamp with time zone", // 00166's: this Down leaves it
 			"trigger":                              "0",
 			"body":                                 fvBody00112MD5,
 			"tappa_feedwriter SELECT punch_events": "",

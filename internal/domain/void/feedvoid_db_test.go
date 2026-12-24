@@ -33,8 +33,9 @@ func TestVoidDB_AFeedLockWaitRollsTheVoidBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = holder.Close(w.ctx) })
-	w.exec(`UPDATE tenants SET feed_corrections_from = now() WHERE id = $1`, w.tenant)
-	defer w.exec(`UPDATE tenants SET feed_corrections_from = NULL WHERE id = $1`, w.tenant)
+	// 00166's CHECK: the switch needs the RMS mark.
+	w.exec(`UPDATE tenants SET rms_connected_at = coalesce(rms_connected_at, now()), feed_corrections_from = now() WHERE id = $1`, w.tenant)
+	defer w.exec(`UPDATE tenants SET feed_corrections_from = NULL, rms_connected_at = NULL WHERE id = $1`, w.tenant)
 
 	hold, err := holder.Begin(w.ctx)
 	if err != nil {

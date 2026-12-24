@@ -39,7 +39,13 @@ func TestPunches_AVoidIsThePunchsVersion2(t *testing.T) {
 	w := newPunchWorld(t)
 	early := w.write(own(w.kf, "nfc", "in"))
 	w.void(w.kf, early)
-	w.exec(`UPDATE tenants SET feed_corrections_from = now() WHERE id = $1`, w.kf.id)
+	// 00166's CHECK: the switch needs the RMS mark. Both are cleared again: 00166's Down refuses over a mark.
+	w.exec(`UPDATE tenants SET rms_connected_at = now(), feed_corrections_from = now() WHERE id = $1`, w.kf.id)
+	t.Cleanup(func() {
+		if _, err := w.r.owner.Exec(context.Background(), `UPDATE tenants SET feed_corrections_from = NULL, rms_connected_at = NULL WHERE id = $1`, w.kf.id); err != nil {
+			t.Errorf("clear the marks: %v", err)
+		}
+	})
 	voided := w.write(own(w.kf, "qr", "out"))
 	voidedAt := w.void(w.kf, voided)
 	kept := w.write(own(w.kf, "nfc", "in"))
