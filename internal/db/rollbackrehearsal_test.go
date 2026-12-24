@@ -427,8 +427,9 @@ func rbAttempt(t *testing.T, conn *pgx.Conn, count, body, verify string) (rbWorl
 //     rehearsal's reason; after the transaction's rollback a new connection finds no row of the fixture's business.
 //
 // The block is global (every business's 'locations' rows): in the shared CI database it locks admin_users for a few
-// milliseconds and touches other packages' rows inside a transaction that is never committed. Its lock_timeout and a
-// REPEATABLE READ conflict are retried, as the README says to run the block again.
+// milliseconds and touches other packages' rows inside a transaction that is never committed. The operator-tables test
+// lock is held shared, so no Down walk runs beside it; its lock_timeout, a deadlock and a REPEATABLE READ conflict with
+// another package's write are retried, as the README says to run the block again.
 //
 // MUTATION: drop the sessions UPDATE from the README's block -> step 3's third count is 1 and the live sessions stay
 // live -> red. Commit the transaction instead of rolling it back -> the new connection finds the business -> red.
@@ -447,6 +448,17 @@ func TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing(t
 	}
 
 	ctx := context.Background()
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE REHEARSAL (opTx's protocol, operatorTablesTestLock): a Down walk
+	// holds ACCESS EXCLUSIVE on admin_users for longer than the block's 1 s lock_timeout and its retries; with the lock
+	// held no walk starts until the rehearsal ends, and one already running is waited for here, before the block.
+	lock, err := pgx.Connect(ctx, ownerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lock.Close(context.Background()) })
+	if _, err := lock.Exec(ctx, `SELECT pg_advisory_lock_shared(hashtext($1))`, operatorTablesTestLock); err != nil {
+		t.Fatalf("operator-tables test lock: %v", err)
+	}
 	conn, err := pgx.Connect(ctx, ownerDSN)
 	if err != nil {
 		t.Fatal(err)
