@@ -9364,6 +9364,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **Plan maliyeti ölçümleri** (`grid_plan_db_test.go`, `overtime_plan_db_test.go`, handler'ın `overtime_plan_db_test.go`)
   `grid.LiveWeeks` ile ölçer: `ListLockedHomeWeeks`'i ve freezer'ın kilit işlemindeki ay okumasını ölçmezler. Adlandırılmış boşluk;
   kapanış satırı 8 ölçer. Ay okuması birim anahtarı altında koşar, ADR 0053 §3.3'ün *"kısa süre bekletir"*'ini uzatır.
+- **Kilidin yeni gecikmesi — ölçülmedi.** Freezer ayın okumasını (Overtime okuyucusunun tek yolu) kilidin işleminin içinde koşar, bu
+  yüzden kilit artık o okuma kadar uzar; bu süre ölçülmedi.
 - **T8 (a) yazıldı (2026-12-24, `m17-t8-prelock`; migration yok).** Motorda `State` `NotComputed`, girdide `Input.PreLock`; `Week` istihdam
   dışı haftayı yine `NotEmployed` sayar, istihdamlı haftayı rakamsız ve nedensiz `NotComputed` yapar (canlı alanların hiçbiri onun rakamı
   değildir). `Net`, ayın haftalarından biri `NotComputed` ise hiçbir rakam vermez (`Totals.NotComputed`; bordroya eksik net gitmez).
@@ -10052,7 +10054,8 @@ koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu ta
 | 19 | **ADR notları** (T23) | ADR 0053'ün Faz E notu *"öneri"*den *"Kabul edildi"*ye, kullanıcının kabulüyle; T23 (a) ise ADR 0052'nin *"Faz E notu (2026-12-23)"* bölümü *"Faz E kapandı"* notuna çevrilir; iskeleti ayrı bir commit'te *"öneri"* olarak yazılır. | koordinatör · kullanıcı (kabul) | **bekler** — T23; ADR 0053'ün yarısı yazıldı (kabul 2026-12-24 07:05Z, koordinatör iletti) |
 
 **Adlandırılmış bedel (Faz F'ye; satır 15'in denetimi, 2026-12-24):** `ListOvertimePeople`, `ListOvertimePayPeriods`
-(`db/queries/overtime.sql`), `ListOvertimeRowUnits` ve `ListOvertimeRowVenues` (`db/queries/overtimepage.sql`) kişi kümesini çağırandan
+(`db/queries/overtime.sql`), `ListOvertimeRowUnits` ve `ListOvertimeRowVenues` (`db/queries/overtimepage.sql`) ve `ListLockedHomeWeeks`
+(`db/queries/worklock.sql`, M17-38 T7; tek çağıranı `grid.SnapshotWeeks`, kümeyi okuyucudan alır) kişi kümesini çağırandan
 alır (`@employee_ids`) ve görünüm taşımaz; denetim bugünkü çağıranlarla ONAY verdi, yeni bir çağıran kümeyi görünüme göre süzmek zorundadır.
 
 **T22 (a) sayım komutu — taslak, çalıştırılması bekler (2026-12-24).** Sütun (`work_week_lock_people.figures_version`) satır 9'un
