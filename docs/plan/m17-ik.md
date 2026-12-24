@@ -10468,7 +10468,8 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
    - W1 ve W3 kilitli, W2 açık, başlangıç W1: satır W4'ün Pazartesi'sinden başlar;
    - **CONTROL:** kırpmayı atlayıp W2'ye yazılan bir `api` ilk satırını kemer reddeder (W3 kilitli), 409 `week_locked`;
    - başlangıçtan sonra kilit yoksa başlangıç kalır;
-   - en geç kilitli hafta gelecekte: kırpma bugünden sonraki Pazartesi'ye düşer, kemer geçer, Hold o haftayı bildirir.
+   - en geç kilitli hafta gelecekte: kırpma en geç kilitli (gelecekteki) haftanın ardından gelen Pazartesi'ye düşer, kemer geçer, Hold
+     o haftayı bildirir.
 9. `contractHours` panelin desenindedir (≤ 9999.99, en çok iki ondalık); float, üç ondalık, negatif ve sınır dışı 422 `invalid`.
    `standardHoursPerDay` 0 < x ≤ 24. Deneme süresinde kayıt durumu 422 `mismatch`.
 10. `terminationDate` PUT'ta 422 `unknown_field`, GET'te okunur. Arşivli kişiye PUT 422. Arşivin damgasını hiçbir PUT silemez (test).
