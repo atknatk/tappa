@@ -21,6 +21,9 @@ import (
 //     'locations') is never shown it and its chrome reads nothing for it;
 //   - this MEMBERSHIP has not dismissed it (adminauth.PrefOvertimeAnnouncement, migration 00165). A person in two businesses
 //     has two memberships and dismisses each on its own.
+//   - the business is not suspended: the Dismiss press is a write the suspension gate refuses, so a suspended business's
+//     chrome does not draw a button that cannot work. Once the suspension lifts the announcement comes back, unless this
+//     membership had dismissed it before.
 //
 // A read that fails draws no announcement and logs the class (the chrome's rule: the section is still worth rendering). It
 // never reads as "dismissed" in the store -- only Dismiss writes that.
@@ -59,6 +62,9 @@ func (a *AdminAuth) overtimeAnnouncementFor(id httpx.AdminIdentity) bool {
 // it is for and has not dismissed it.
 func (a *AdminAuth) overtimeAnnouncement(r *http.Request, id httpx.AdminIdentity) pages.PanelAnnouncement {
 	if !a.overtimeAnnouncementFor(id) {
+		return pages.PanelAnnouncement{}
+	}
+	if _, suspended := id.Suspension(); suspended {
 		return pages.PanelAnnouncement{}
 	}
 	dismissed, err := a.announcements.Dismissed(r.Context(), id.Admin, adminauth.PrefOvertimeAnnouncement)

@@ -14,7 +14,7 @@ import "github.com/atknatk/tappa/web/templates/components"
 // (duyuru onay), koordinatör iletti). Panel chrome only -- never the tap, result or activation screens, which do not draw the
 // panel's shell.
 //
-// THE WORDS ARE THE USER'S, VERBATIM: the English block of the approved draft, its three bold phrases bold, its three paragraphs
+// THE WORDS ARE THE USER'S, VERBATIM: the English block of the approved draft, its four bold phrases bold (the heading and three in the first paragraph), its three paragraphs
 // three paragraphs. They live here, not in a view field, so that no handler can change one of them; a change of wording is a
 // change of the approval and goes back to the user. The last paragraph is true under T22 (a) and T8 (a).
 //

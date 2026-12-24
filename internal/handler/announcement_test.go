@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/adminauth"
+	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/workhours/grid"
 	"github.com/atknatk/tappa/internal/permission"
 )
@@ -66,11 +67,15 @@ func (f *fakeAnnouncements) counts() (reads, writes int) {
 
 // annPanel is a signed-in panel for one membership (member) of panelTestTenant, the Overtime page wired behind the switch (on),
 // and the announcements given store.
-func annPanel(t *testing.T, role string, scope permission.Scope, member uuid.UUID, on bool, store *fakeAnnouncements) *browser {
+func annPanel(t *testing.T, role string, scope permission.Scope, member uuid.UUID, on bool, store *fakeAnnouncements, suspended ...*adminauth.Suspension) *browser {
 	t.Helper()
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
-		return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: member,
-			Role: role, FullName: "KF Admin", Scope: scope}, nil
+		r := adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: member,
+			Role: role, FullName: "KF Admin", Scope: scope}
+		if len(suspended) > 0 {
+			r.Suspended = suspended[0]
+		}
+		return r, nil
 	}}
 	deps := OvertimeDeps{Rows: otRows(), Figures: &fakeOvertimeFigures{}, Today: newGrid(), TooMany: grid.ErrTooMany,
 		On: func(id uuid.UUID) bool { return on && id == panelTestTenant }}
@@ -262,6 +267,23 @@ func TestOvertimeAnnouncement_OneMembershipsDismissalIsItsOwn(t *testing.T) {
 	}
 }
 
+// TestOvertimeAnnouncement_NotDrawnWhileSuspended (lens, 2026-12-24): a suspended business's chrome draws no announcement --
+// its Dismiss is a write the suspension refuses -- and reads nothing for it; the same membership, not dismissed, sees it again
+// once the suspension lifts.
+func TestOvertimeAnnouncement_NotDrawnWhileSuspended(t *testing.T) {
+	store := newFakeAnnouncements()
+	held := &adminauth.Suspension{Since: suspendedSince, Reason: string(db.SuspensionNonPayment)}
+	if body := annHome(t, annPanel(t, "owner", ownerScope(), panelTestAdmin, true, store, held)); annShown(body) || strings.Contains(body, annHeading) {
+		t.Error("a suspended business draws the announcement")
+	}
+	if reads, writes := store.counts(); reads != 0 || writes != 0 {
+		t.Errorf("a suspended business's chrome read %d and wrote %d dismissals; want none", reads, writes)
+	}
+	if !annShown(annHome(t, annPanel(t, "owner", ownerScope(), panelTestAdmin, true, store))) {
+		t.Error("after the suspension lifts the announcement, never dismissed, is not drawn again")
+	}
+}
+
 // TestOvertimeAnnouncement_AFailedReadDrawsNothing: the chrome's rule -- a dismissal that cannot be read draws no
 // announcement (never "dismissed" in the store) and the page still renders.
 func TestOvertimeAnnouncement_AFailedReadDrawsNothing(t *testing.T) {
@@ -275,8 +297,10 @@ func TestOvertimeAnnouncement_AFailedReadDrawsNothing(t *testing.T) {
 	}
 }
 
-// TestOvertimeAnnouncement_TheRouteIsInTheInventory: the press is class "free" (one's own preference, as the column menus)
-// and a write the suspension gate stops.
+// TestOvertimeAnnouncement_TheRouteIsInTheInventory: the press is class "free" (one's own preference, as the column menus).
+// That the suspension gate stops it is not checked here: the generic walk proves it for every inventoried write
+// (TestSuspensionRoutes_EveryPanelWriteIsGatedOrANamedException, with TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk
+// holding the route to that walk).
 func TestOvertimeAnnouncement_TheRouteIsInTheInventory(t *testing.T) {
 	if got := panelRouteScopes[routeKey(http.MethodPost, overtimeAnnouncementHref)]; got != scopeFree {
 		t.Errorf("POST %s is %s, want %s", overtimeAnnouncementHref, got, scopeFree)
