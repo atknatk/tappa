@@ -9194,6 +9194,10 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
      sınıflarıyla girer, haftanın `CreditDays`'i 4'tür).
 3. Uygunluk: T1–T3 ve T11'in cevabı vakalarla; `no_punches` ve `no_fixed_hours` MN-11'le.
 4. Bitmemiş hafta nete girmez ve durumunu taşır (T5'in sınırı iki taraftan ölçülür).
+   - **Ölçüldü (2026-12-24, T5 (b), kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti):**
+     `TestOvertimeDB_ASundayNightShiftEndsTheWeekAtMondaysCutoff` (`grid/overtime_sunday_db_test.go`, gerçek DB). Pazar 22:00 –
+     Pazartesi 03:00 vardiyası Pazar iş gününe aittir: Pazartesi 04:00'te (kesimden önce) hafta bitmemiştir, nete girmez ve durumunu
+     taşır; 06:00'da biter (çalışılan 3000, bakiye +600) ve ay neti +600 olur. Saat kenarından `fixtures.StayClearOf` ile uzak durur.
 5. Tek yol:
    - ürün kodunda `overtime.Week`/`Month`'u yalnız okuyucu çağırır (tarama, pozitif kontrol);
    - çalışılan dakika yalnız `ledger.ParityDays`'ten gelir; okuyucu `parity.Compute`'u çağırmaz.
