@@ -19,7 +19,10 @@ import (
 //	(a) a Phase E lock: away works Monday to Thursday at A and Friday in at A, out on a holding partner's plaque. The
 //	    branch draws head office's frozen Fixed and Overtime; head office's locked row carries the frozen elsewhere
 //	    minutes with the partner venue named (POSITIVE CONTROL: 540), and the branch's locked row carries none and
-//	    names the partner nowhere (Q99 (b): the frozen elsewhere figure is head office's, fromSnapshot).
+//	    names the partner nowhere (Q99 (b): the frozen elsewhere figure is head office's, fromSnapshot). Then away's
+//	    contract drops to 30 h through the owner connection: the locked branch row still draws the frozen Fixed and
+//	    Overtime (a branch-only bypass of the snapshot would draw the live 1800); CONTROL: unlocked, the same branch read
+//	    draws the changed figure.
 //	(c) the same lock: a visitor homed at B who worked a day at A is limited in A's branch view -- "—" both and no hint
 //	    (T14 (a)) -- while head office draws the visitor's Overtime (POSITIVE CONTROL: 540).
 //	(b) a Phase D lock (no reader at the lock): the branch's row reads NotComputed, the columns read.
@@ -81,6 +84,23 @@ func TestGridDB_ALockedWeekInABranchView(t *testing.T) {
 		if r := rowOf(t, branch, visitor); !r.Limited || r.Fixed != nil || r.Overtime != nil || r.WeekNotOver || r.MidWeek || r.NotComputed {
 			t.Errorf("(c) the branch's limited visitor in the locked week: limited %v, Fixed %s, Overtime %s, hints %v %v, not computed %v; "+
 				"want limited, — both and no hint", r.Limited, num(r.Fixed), num(r.Overtime), r.WeekNotOver, r.MidWeek, r.NotComputed)
+		}
+
+		// After the lock the live figure moves; the locked branch row must not.
+		owed := w.frozenRows()[away].owed
+		if owed == nil || *owed == 1800 {
+			t.Fatalf("PREMISE: away's frozen obligation is %s; want a figure the 30 h contract would change", num(owed))
+		}
+		w.markedExec(w.head, `UPDATE employees SET fixed_hours = 30 WHERE tenant_id = $1 AND id = $2`, w.tenant, away)
+		if r := rowOf(t, mustGrid(t, svc, w, q), away); num(r.Fixed) != num(owed) || num(r.Overtime) != num(b.Overtime) {
+			t.Errorf("(a) the locked branch row after the contract change: Fixed %s, Overtime %s; want the frozen %s and %s",
+				num(r.Fixed), num(r.Overtime), num(owed), num(b.Overtime))
+		}
+		if _, err := locks.Unlock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
+			t.Fatalf("CONTROL: head office unlocks A's week: %v", err)
+		}
+		if r := rowOf(t, mustGrid(t, svc, w, q), away); num(r.Fixed) != "1800" {
+			t.Fatalf("CONTROL: the unlocked branch row: Fixed %s; want the live 1800 (the change did not reach the live read)", num(r.Fixed))
 		}
 	})
 
