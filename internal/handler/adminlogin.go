@@ -323,6 +323,9 @@ type AdminAuth struct {
 	// option; without its grid, units or switch -- or for a business the parity switch is off for -- the tab is not
 	// drawn (PanelChrome.WorkHours) and every route answers 404.
 	workHours workHoursDeps
+	// overtime is the Overtime page's reads (M17-40, overtime.go). Given by the Overtime option; without one of its
+	// readers or its switch the tab is not drawn (PanelChrome.Overtime) and the route answers 404.
+	overtime overtimeDeps
 	// shiftBulk is the Shifts page's bulk presses and template list (M17-15, shiftbulk.go). Given by the ShiftBulk option;
 	// nil: the tools are not drawn and the presses answer 503.
 	shiftBulk panelShiftBulk

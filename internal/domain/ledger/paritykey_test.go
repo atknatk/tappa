@@ -129,8 +129,9 @@ func (r *Reader) Fine() int { return 1 }
 	}
 	// M17-34: the Work Hours page asks once, where it decides the page exists (its switch is UsesParity, wired in
 	// cmd/tappa); the week lock asks in its own service (FD-1); the grid's reader never asks -- it reads what it is
-	// given a key for.
-	if got, want := callersIn(sourceFiles(t, filepath.Join(root, "internal", "handler")), "on"), []string{"workHoursOn"}; !slices.Equal(got, want) {
+	// given a key for. M17-40 (choice 1): the Overtime page asks the same way, once, where it decides the page exists
+	// (overtimeOn; its switch is UsesParity, wired in cmd/tappa) -- the overtime reader it calls never asks.
+	if got, want := callersIn(sourceFiles(t, filepath.Join(root, "internal", "handler")), "on"), []string{"overtimeOn", "workHoursOn"}; !slices.Equal(got, want) {
 		t.Errorf("the panel asks the switch in %v; want %v", got, want)
 	}
 	if got := callersIn(sourceFiles(t, filepath.Join(root, "internal", "domain", "workhours", "grid")), "on"); len(got) > 0 {

@@ -9032,6 +9032,12 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
      satırındaki `full` koşusunun emsali, `grid/figures.go:130`). Görünüm ve eş mekân için **T6**'ya bakın.
    - İzleyicinin görünümü yalnız **kişi kümesini** süzer, dakikayı değil.
    - Kovaya düşmeyen punch (`Unbucketed > 0`) haftayı *eksik* işaretler (M17-32 seçim 7'nin kuralı); rakam yine verilir.
+     - **Not (2026-12-24):** DB'den **ulaşılamaz**: her kesim sütunu `< '24:00'` CHECK'lidir ve `ParityCutoffs` From−2..Through+4'ü okur;
+       okuyucunun çektiği her punch'ın `BusinessDayAt`'e sorduğu günler (d−1..d+3) bu aralıktadır, DST kenarında çözülmeyen punch
+       `mayFallIn` dışında kalır. Ölçüldüğü yer: saf motor (`TestWeek_StatesAndMarks`, `TestNet_IncompleteAndSkippedWeeks`) ve okuyucunun
+       hafta başına `ParityDays` çağrısının saf testi (`TestOvertimeWeeks_AnUnbucketedPunchMarksOnlyTheWeeksItCouldFallIn`). Hafta başına
+       çağrı hata değildir: motor çözülmeyen punch'ı yalnız takvim günü ya da komşusu aralıktaysa sayar, yani tek bir kötü kesim ayın her
+       haftasını değil, punch'ın düşebileceği bir ya da (Pazar/Pazartesi'de) iki haftayı eksik işaretler. Kapanmadı: ulaşılamaz.
    - `ParityDays`'in `leave` argümanı okuyucunun **kendi** kredi kümesinin izin günleridir (seçim 7'nin onaylı, `Rest` olmayan günleri;
      T4 (b)'de ücretli tatil de). `Day.LeaveOnPunchedDay` o günü krediden düşürür (Q92 (a)). Grid'in görünüme süzülmüş `homeLeave`'i
      (`figures.go:125`) bu koşuya verilmez.
@@ -9181,6 +9187,11 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
    - weekly off ya da day off etiketli güne düşen ücretli tatil bir gün kredi eder (Q89 (a));
    - silinmiş tatil kredi etmez;
    - istihdam dışı gün kredi etmez.
+   - **Kanıtın yeri (2026-12-24):** okuyucu düzeyinde (`grid.Service.Overtime`, gerçek DB) annual, sick (üç kademe), weekly off (tatil
+     testinin `rest` kişisi), punch'lı izin, tatil (bir kez, rest güne düşen, silinmiş, ücretsiz, ayar kapalı) ve istihdam dışı gün
+     (`grid/overtime_db_test.go`, `grid/overtime_gaps_db_test.go`). Maternity, unpaid, day off ve bekleyen, planlı, reddedilmiş kayıt
+     yalnız kredi katmanında ölçülür: `leave/credit_db_test.go:39-49` (`TestCreditDB_ReadsApprovedLeaveWithItsClass`; kodlar kitaba
+     sınıflarıyla girer, haftanın `CreditDays`'i 4'tür).
 3. Uygunluk: T1–T3 ve T11'in cevabı vakalarla; `no_punches` ve `no_fixed_hours` MN-11'le.
 4. Bitmemiş hafta nete girmez ve durumunu taşır (T5'in sınırı iki taraftan ölçülür).
 5. Tek yol:
@@ -9614,6 +9625,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
        Hours bir `PanelSections` satırı değildir.
      - Bölüm `WorkHoursOnly: true` taşır (`:326-329`, `admin.templ:802`'nin süzgeci). Aynı okuyucuya ve aynı anahtara bağlıdır; ayrı bir
        `OvertimeOnly` bayrağı gerekmez.
+       - **Kod seçimi (2026-12-23, koordinatör onayı):** bölüm ayrı bir `OvertimeOnly` krom biti taşır (`PanelChrome.Overtime`,
+         `overtimeOn`). Gerekçe: T5'in kuralı (M17-39) bağlanmadan sekme çizilmez ve rota 404 döner, Work Hours ise aynı anahtarla açık
+         kalır; bit kapalıyken krom bayt bayt eskisidir (`TestPanelChrome_TheOvertimeTabIsTheOnlyDifference`).
      - Rota `mountSections`'ta elle bağlanır (`internal/handler/dashboard.go:119`'un Work Hours emsali); href `mustSectionHref` ile
        okunur.
    - Kapsam envanterinde sınıf 2'dir (`scopeScoped`, `internal/handler/scope.go`). Matrisin eylemi `ActWorkHours`'tır; adı zaten
@@ -9818,6 +9832,24 @@ Work Hours bağlantısı; T18'e göre uyarı.
   - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
     reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
   - T9 notu: (b) seçilirse şube kapsamı boş olan yönetici okuyucudan önce durdurulur; `ErrInvalid` değil boş sayfa alır.
+- **Çizildi (sayfa parity anahtarının arkasında canlı):** şube adı (seçim 8'in *"{branch}"*'i), *"netlendi"* hatırlatması ve T18 (a)
+  uyarısı dilim 3a'da (`ff432d92`); seçim 10'un kehribar satırı dilim 3b'de. Kodlanabilir olup çizilmemiş madde kalmadı.
+- **Kehribar satır (seçim 10, dilim 3b):** kişinin aydaki çalışılmış kayıtları (sayılabilir küme; reddedilmiş `flag` hariç, bekleyen
+  dahil) birden çok lokasyondaysa satır kehribar çizilir ve birimler adlandırılır: ev lokasyonu ev biriminin panel adıyla, öteki
+  lokasyon kendi adıyla (`workhours.UnitOf`'un kuralı). Şube görünümü eş mekân punch'ı okumaz (`@with_partners`); merkez eş mekânı
+  `holding_site_locations` ile, okuyucu kesilirse *"Elsewhere"* ile adlandırır. Şube görünümü yalnız kendi görünümündeki lokasyonları
+  adlandırır; görünüm dışındaki kendi lokasyonları kimliksiz, genel *"another branch"* olarak **tek bir girdiye** katlanır ve
+  bu, kehribarın "birden çok" kararından **önce** olur: kehribar ya da düz satır görünüm dışında kaç lokasyon çalışıldığını söylemez;
+  yalnız görünüm dışında çalışmış kişi düz satırdır (koordinatör kararları, 2026-12-24: bu sayfa kişi görünümü değildir, Q99 (b)
+  emsali alınmaz). Merkezde holding okuyucusunun adlandıramadığı iki eş mekân yine iki mekândır; satır kendi cümlesiyle kehribardır. Sorgu `ListOvertimeRowVenues` (adlı sorgu pini 481 → 482).
+  **Adlandırılmış bedel:** pencere takvim anlarıyla okunur — ilk Pazartesi 00:00'dan son Pazar'ın ertesi 00:00'ına, işletme
+  diliminde; kenarlarda kişinin gün dönümünden önceki gece kaydı (komşu ayın iş günü) lokasyonunu satıra ekleyebilir. Satır yalnız
+  ad taşır; sayılar okuyucunundur.
+- **Kart bağlantısı (koordinatör kararı, 2026-12-24):** satırın ve uyarının adı karta yalnız kart görünümde açılıyorsa bağlanır
+  (`tenant.CardOpensIn`, kartın kendi kapsamı: profil lokasyonu görünümde ya da `All()`); değilse bağlantısız ad. Kart kapısı tek
+  otoritedir, değişmez. **Adlandırılmış bedel:** profil şubesi görünümün dışında olan kişi (şube değiştiren herkes, geçmiş her ayda)
+  şubenin satırıdır ama `?person=` ile açılan sayfası kartın tek 404'ünü alır (Kabul 4: kişi okuyucudan önce kartın kapsamına
+  sorulur).
 
 ## M17-41 — Faz E kapanışı
 

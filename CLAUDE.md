@@ -104,6 +104,15 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       kilidi `worklock.Peek` ile anahtarsız sorar), kilit domain'lerin. Anahtarı kapalı işletmede her Work Hours
                       rotası (kartın iki dosyası dahil) yönlendiricinin kendi 404'ünü verir; sekme ve kartın Work Hours tablosu
                       çizilmez.
+                      Grid'in dört toplam sütunu (M17-39: Fixed Hours, Overtime, Planned Hours, Difference) ve sütun menüsü
+                      `workhours.go`'dadır (`workhours.columns` tercihi; menünün yazması `POST /admin/work-hours/columns`);
+                      çiftin ikisi de gizliyse okunmaz. Tek bir Pazartesi–Pazar haftalık dosya Fixed Hours ve Overtime'ı taşır
+                      (`workhours.OneWeek`).
+                      Overtime sayfası (M17-40): `overtime.go` (`/admin/overtime`, sekme `pages.TabOvertime`) — görünümdeki
+                      kişilerin bir bordro ayı, her haftanın işaretli bakiyesi ve ayın sonucu, salt okur. Satırlar
+                      `tenant.Staff.OvertimeRows`'tan (görünüm ifadenin içinde, ev birimi ayın son günündeki), her rakam
+                      `grid.Service.Overtime`'ındır; handler toplamaz, netlemez. Anahtarı kapalı işletmede rotalar
+                      yönlendiricinin 404'üdür ve sekme çizilmez.
 internal/handler/operator/  platform operatörü yüzeyi (/operator, ayrı host); müşteri
                       paneli bu paketi import etmez. DB'si db.OperatorDB (ADR 0020/0021).
                       Askı ekranı (OP-15C, ADR 0025 §5) genel bakışta.
@@ -179,9 +188,11 @@ internal/domain/workhours/grid/  grid'in okuyucusu (M17-34). Tek hesap yolunu (`
                       dosyanın tamamı için `ledger.ReportEventCap`'tir; sayaç `readWeek`'in içindedir.
                       Fazla mesai okuyucusu (M17-38, `overtime.go`): bir kişi kümesinin ayı tek işlemde; dakika yalnız
                       `ParityDays`'ten, kredi `Credits` tüketici arayüzünden (üreticisi `leave/credit.go`). Açık cevaplar
-                      çağırandandır — T5 `Finished`, T6 `Partners`, T9 `CreditView`; boş bırakılanı `ErrInvalid`, hiçbiri
+                      çağırandandır — T5 `WeekOver` (`workweek.WeekOverRule`) ve sorulduğu an `Now`, T6 `Partners`, T9 `CreditView`; boş bırakılanı `ErrInvalid`, hiçbiri
                       varsayılan değildir —; kilitli haftanın kaynağı `WeekSource`'tur (bugün `LiveWeeks`, tek bağlantı satırı
                       T7'yi bekler). Anahtar kapalı işletmede `ErrNotAvailable`.
+                      Grid'in Fixed ve Overtime'ı (M17-39, `weekovertime.go`) o okuyucunun haftasıdır, satırın Overtime'ı
+                      kendi toplamı eksi Fixed; Planned ve Difference (`weekplanned.go`) `shifts.PlannedMinutes`'tandır.
 internal/domain/overtime/  fazla mesai motorunun saf aritmetiği (M17-38, ADR 0052): haftalık bakiye (eşik, kredi tavanı, kısmi
                       istihdam haftasında açık yok), Perşembe kuralıyla ay neti, uygunluk ve nedenleri; yalnız stdlib +
                       `workweek`, float yok. Ürün kodunda tek çağıranı Work Hours'un okuyucusudur (`grid.Service.Overtime`;
@@ -243,6 +254,9 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       ziyaretçiler; Fixed sütunu `UnitShare.Fixed`'dir (birimin payı, `Allocation.Budget` değil) —, etiket
                       okuyucusu tüketici arayüzüdür (`Labels`, M17-23 bağlar) ve plan günlüğü. Sayfa `internal/handler/shifts.go`;
                       haftalık plan PDF'i `internal/handler/shiftspdf.go` (M17-18).
+                      Planlı dakikanın tek yolu `planned.go`'dur (M17-39, `PlannedMinutes`): birimin haftasının canlı plan
+                      satırları ve kişi başına planlı dakika, çağıranın işleminde; Shifts grid'inin hücreleri ve Planned Hours'u
+                      ile Work Hours'un Planned sütunu ondandır.
                       Plan etiketi (M17-23, ADR 0052 Ç4) replace-day'in etiket koludur (`ReplaceDays.Label`); izinle ilgili yarıyı
                       yalnız tüketici arayüzü `LeavePlan`'la tanır (`LockPerson` → `PlanDays` → `WritePlan`, `Refusal`; leave shifts'i
                       import eder, tersi olmaz). İki kol da kişinin `'shift-plan:'` kilidinden sonra `'leave:'` kilidini alır (sıra

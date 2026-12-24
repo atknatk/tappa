@@ -1028,6 +1028,12 @@ func run() error {
 		Day: workHoursGrid, Leave: leaveWrites, Voidable: punchVoids, UnknownPerson: grid.ErrUnknownPerson,
 		Manual: entries, Reviews: reviewer,
 	}))
+	// THE OVERTIME PAGE (M17-40): the month's rows from the employees' own service (the view in the statement), the
+	// figures from the overtime reader above, the business's day from the plan's service, behind the same switch.
+	// T5's rule is set at the page's call site (Bekleyen: T5); the instant is the request's (Now nil: time.Now).
+	panelOptions = append(panelOptions, handler.Overtime(handler.OvertimeDeps{
+		Rows: staff, Figures: workHoursGrid, Today: shiftPlan, On: records.UsesParity, TooMany: grid.ErrTooMany,
+	}))
 	// THE LIVE QR SCREENS (M16-20, ADR 0045 §2.5): only while TAPPA_LIVE_QR_KEY is set -- the panel's
 	// screens block and its two writes, and the screen page (liveScreen, a nil Mounter when off).
 	liveQROptions, liveScreen, err := openLiveQR(cfg, data, trail, tap, app, slog.Default())

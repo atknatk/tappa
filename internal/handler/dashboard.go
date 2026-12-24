@@ -123,6 +123,9 @@ func (a *AdminAuth) mountSections(r chi.Router) {
 	r.Get(workHoursLockHref, a.workHoursLockConfirm)
 	// M17-36: the unit's range as a spreadsheet (workhoursexport.go) -- a scoped read, 404 while the switch is off.
 	r.Get(workHoursExportHref, a.workHoursExport)
+	// M17-40: the Overtime page (overtime.go) -- the second switch section, mounted by hand for Work Hours' reason: a
+	// scoped read that answers 404 while the parity switch is off.
+	r.Get(overtimeHref, a.overtimeSection)
 	r.Get(workDayHref, a.workDaySection)
 	r.Get(workDayManualHref, a.workDayManualDialog)
 	r.Get(docketFragmentPath, a.transactionDockets)

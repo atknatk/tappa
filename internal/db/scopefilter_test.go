@@ -43,6 +43,8 @@ var scopedStatements = []string{
 	"ListShiftUnitsInView", "ListShiftLogEntries", "ListShiftLogChildren", "ListShiftLogWriters",
 	// M17-32: the parity path's countable set, ListWorkedShiftEvents' predicate inside the statement.
 	"ListCountablePunches",
+	// M17-40: the Overtime page's candidates, the PLACE predicate over their unit rows in force by the month's last day.
+	"ListOvertimeRowPeople",
 }
 
 var (

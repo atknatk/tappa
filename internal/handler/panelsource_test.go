@@ -87,6 +87,8 @@ var panelTemplates = map[string]bool{
 	"pages/shiftbulk.templ": true,
 	// M17-34: the Work Hours grid and the week lock's confirmation.
 	"pages/workhours.templ": true,
+	// M17-40: the Overtime page (the month's stepper, the person rows, the card warning).
+	"pages/overtime.templ": true,
 	// M17-24: head office's HR settings screen (holidays, the leave types, the general settings).
 	"pages/hrsettings.templ":   true,
 	"pages/policychange.templ": true,

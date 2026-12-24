@@ -5252,6 +5252,48 @@ type Querier interface {
 	// as text (numeric is never a float here, CLAUDE.md §6), the employment type (NULL is "not set") and the employment
 	// window. A person of another business is no row.
 	ListOvertimePeople(ctx context.Context, arg ListOvertimePeopleParams) ([]ListOvertimePeopleRow, error)
+	// overtimepage.sql -- the Overtime page's row set (M17-40 choices 3 and 4). The figures are the overtime reader's
+	// (overtime.sql, M17-38); this file names who is a row, never a minute.
+	// The month's candidates in the reader's view, with the fields the row set reads in Go (internal/domain/tenant,
+	// overtimerows.go): the name and code the person cell draws, the status (archived or not) and the employment window.
+	// The profile venue (e.location_id) answers ONE question -- does the person card's own route open for the view (its
+	// scope reads that venue, GetEmployeeCardInView; tenant.CardOpensIn is its Go form)? It decides only whether the name
+	// links the card; the row's own view is the dated unit's (M17-08), never the profile venue's.
+	//
+	// THE VIEW IS IN THE STATEMENT (M17-04): head office (scope_all) reads every person of the business, a person with no
+	// unit row included; a branch reads a person only when one of their unit rows in force by @as_of (the month's last
+	// calendar day) is at a venue of the view. That is a SUPERSET of the rows: which row is in force on @as_of is the one
+	// resolver's (workweek.Resolve through tenant.ResolveUnits), and Go keeps a person only when THAT unit's venue is in
+	// the view. A person with no unit row is never a branch's candidate.
+	//
+	// THE SHAPE is M17-04's canonical PLACE predicate (internal/db/scopefilter_test.go) over the LEFT JOINed unit rows:
+	// head office's arm keeps every person, a person with no unit row too (the join's NULL row); a branch's arm keeps a
+	// person once a unit row's venue is in the list, so an empty list (= ANY('{}')) and a NULL venue read nothing. DISTINCT
+	// folds a person's several unit rows back to one.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): each block carries its own tenant_id = @tenant_id beside RLS.
+	ListOvertimeRowPeople(ctx context.Context, arg ListOvertimeRowPeopleParams) ([]ListOvertimeRowPeopleRow, error)
+	// The unit rows the resolver chooses from on @as_of (the month's last calendar day) for the month's candidates
+	// alone: ListEmployeeUnitAssignmentsUpTo's columns and order, narrowed to @employee_ids so that a branch's month does
+	// not read the unit history of the whole business. tenant.ResolveUnits picks each person's row.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
+	// employee_unit_assignments_tenant_employee_from_idx (tenant_id, employee_id, effective_from).
+	ListOvertimeRowUnits(ctx context.Context, arg ListOvertimeRowUnitsParams) ([]ListOvertimeRowUnitsRow, error)
+	// The venues each row person has a worked record at in the month's span (choice 10, the amber line of a person who
+	// worked at more than one unit): one row per (person, venue). The caller passes the rows' ids and the span's two
+	// instants, the first Monday's 00:00 and the day after the last Sunday's 00:00 in the business's zone.
+	//
+	// A WORKED RECORD is the countable set's (ListCountablePunches': a direction, no practice, no void) less a refused
+	// flag -- a flag the review rejected is listed, never worked (ledger's endpointState, HoursRefused). A flag still
+	// waiting is kept: the person was there.
+	//
+	// A PARTNER VENUE (a holding row: no location_id, the venue in site_location_id) is read only when @with_partners is
+	// true -- head office's view; a branch's view reads no partner punch (M17-04, GRP-1 2026-12-09; Work Hours' Q99 (b)),
+	// so its line names only the business's own venues (CLAUDE.md §9, K-39).
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): tenant_id = @tenant_id on each table beside RLS.
+	ListOvertimeRowVenues(ctx context.Context, arg ListOvertimeRowVenuesParams) ([]ListOvertimeRowVenuesRow, error)
 	// The person's own recent claims for the staff app's "Missing times" screen (M16-43, Q50 (5) (b)):
 	// what was asked, about which record, and whether a manager has decided. The decision's note and
 	// its decider are NOT selected -- the person sees the answer to their own request, nothing about

@@ -2201,6 +2201,9 @@ func panelTabs(c PanelChrome) []navTab {
 		if s.WorkHoursOnly && !c.WorkHours {
 			continue
 		}
+		if s.OvertimeOnly && !c.Overtime {
+			continue
+		}
 		t := components.Tab{Label: s.Label, Href: s.Href, Short: s.Short, Icon: s.Icon}
 		if !s.Footer {
 			n++

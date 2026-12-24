@@ -734,6 +734,9 @@ func (a *AdminAuth) chromeInGroup(r *http.Request, tab pages.PanelTab, inGroup b
 		// The Work Hours tab (M17-34): drawn while the grid's reader is wired AND the parity release switch is on for
 		// the business (FD-1); otherwise the chrome is as it was before M17-34, byte for byte.
 		WorkHours: a.workHoursOn(id.TenantID()),
+		// The Overtime tab (M17-40): drawn while its readers are wired AND the switch is on; otherwise the chrome is as
+		// it was before M17-40, byte for byte.
+		Overtime: a.overtimeOn(id.TenantID()),
 	}
 	// THE SUSPENSION STRIP (ADR 0025 §3) is built here for the reason the badge and the
 	// brand are: it sits in the chrome, so every section gets it from this one place.
