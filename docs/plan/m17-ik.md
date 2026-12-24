@@ -10728,12 +10728,15 @@ M17-47'dedir.
 
 **Kapsam dışı.** İptalin ve onayın `/v1` yazma ucu (M17-47); geriye dönük akış; holding kolu; manuel kaydın ayrı okuma ucu (M17-53, 11b (a2)).
 
-## M17-53 — `/v1`: manuel kaydın ayrı okuma ucu (taslak kart, 1. yazım)
+## M17-53 — `/v1`: manuel kaydın ayrı okuma ucu (taslak kart, 2. yazım)
 
-> **Durum: TASLAK — 1. yazım (2026-12-24), lens incelemesi bekleniyor. Kod yok.** Kullanıcı Faz F'yi *"hepsi önerildiği gibi"*
+> **Durum: TASLAK — 2. yazım (2026-12-24), lens incelemesi bekleniyor. Kod yok.** Kullanıcı Faz F'yi *"hepsi önerildiği gibi"*
 > cevapladı (2026-12-24, koordinatör iletti): 11b (a2) geçerlidir. Manuel kayıt akışa girmez, RMS'e bu uçtan gider (K-6 (b),
 > ADR 0054). Kartın yeri ve ayrılığı `dc kararı`dır (2026-12-24): M17-46'dan sonra gelir, M17-47'ye katılmaz. Aşağıdaki seçimler
-> ÖNERİ'dir. *"Sorular"*daki üç satır koddan önce koordinatöre gider. Cevap öneriden ayrılırsa kart koddan önce yeniden yazılır.
+> ÖNERİ'dir.
+> 2. yazım (2026-12-24): koordinatör 1. yazımın üç sorusunu cevapladı (S1 (b), S2 (a), S3 (a); *"Sorular"*). S1 (b) yeni bir OAuth
+> kapsamı getirir (seçim 8). Kapsamın kaydı ölçülürken açık bir boşluk bulundu: var olan istemcinin izinli kapsamlarını genişleten
+> yazar yok. Bu S4'tür; koddan önce koordinatöre gider.
 
 **Ölçülen bugün** (dal `m17-42-decisions`, 904b2461).
 - **Rehber manuel kaydı RMS'e bırakır:** *"manual records are your system's"* (`docs/api/integration-guide.md:661`, TR
@@ -10768,7 +10771,17 @@ M17-47'dedir.
   - kapsam kümesi kapalıdır (`internal/oauth/params.go:71-75`, 00104'ün CHECK'i, `op_register_oauth_client`);
   - rota tablosu `internal/handler/api/scope.go` `routeScopes`'tadır; tabloda olmayan rota OAuth token'ına 403 döner
     (`TestScopes_EveryAuthenticatedRouteIsInTheTable`);
-  - eşin verisi OAuth token'ıyla hiçbir uçtan çıkmaz (ADR 0047 OA-4, §8.5; akışta `own_only`).
+  - eşin verisi OAuth token'ıyla hiçbir uçtan çıkmaz (ADR 0047 OA-4, §8.5; akışta `own_only`);
+  - kapsamın DB'deki kapalı kümesi dört CHECK'tir: `oauth_clients.allowed_scopes` (00104:151), `oauth_grants.scopes` (:214),
+    `oauth_codes.scopes` (:303), `oauth_tokens.scopes` (:385). Beşinci yer `op_register_oauth_client`'in listesidir (00107:695);
+  - **`allowed_scopes`'un tek yazarı istemcinin kaydıdır** (`op_register_oauth_client`, 00107:664). Öteki üç operatör yazarı
+    yalnız sırrı, dönüş adreslerini ve kapatmayı yazar (`op_rotate_oauth_client_secret`, `op_set_oauth_client_redirects`,
+    `op_disable_oauth_client`). Var olan bir istemcinin izinli kapsamını genişleten yol yoktur (S4).
+- **API anahtarının bugünkü kuralı** (`internal/handler/api/chain.go:15-38`, akışta da aynıdır):
+  - kapsam kapısından `Full` olarak geçer, yani hiçbir zaman `insufficient_scope` almaz
+    (`TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll`);
+  - operatör işletmenin API'sini kapattıysa 403 `api_disabled` alır (K-22, zincirin 4. adımı; iki kimlik türü için aynı);
+  - `own_only` false okur: eşin yarısı görünür (akışta holding punch'ı).
 - **Eş mekân:** işverenin eş mekândaki manuel kaydı sahanın `site_punches` izdüşümüne `employer_manual` olarak düşer (00112:355).
   Saha onu kendi raporunda görür (§9).
 - **Hata kodları kapalıdır** (`internal/handler/api/errors.go`). Yeni kod bir v1 sözleşme değişikliğidir.
@@ -10801,9 +10814,9 @@ M17-47'dedir.
    tarafı (eşin çalışanının bu işletmedeki manuel kaydı) bu uçta yoktur: o kayıt işverenindir, RMS'i de işverenin RMS'idir.
 4. **Anahtar:** M17-46'nın işletme başına anahtarı (`dc kararı` EK 2 (B); M17-46 seçim 3'ün sütunu). Uç bu anahtarı okur, kendi
    anahtarı yoktur.
-   - **Kapalı:** 404 `not_found`, kendi cümlesiyle (*"Manual records are not opened for this business."*, metin önerisi). Yeni hata
+   - **Kapalı** (S2 (a)): 404 `not_found`, kendi cümlesiyle (*"Manual records are not opened for this business."*, metin önerisi). Yeni hata
      kodu yok. Boş 200 dönmez, çünkü RMS *"manuel kayıt yok"* diye okur.
-   - **Açık:** yalnız `created_at` ≥ anahtarın `_from`'u olan kayıtlar listelenir. Daha önce yazılan kayıt rehberin eski kuralıyla
+   - **Açık** (S3 (a)): yalnız `created_at` ≥ anahtarın `_from`'u olan kayıtlar listelenir. Daha önce yazılan kayıt rehberin eski kuralıyla
      RMS'indir; listelenirse, işletmenin RMS'e zaten elle girdiği düzeltme ikinci kez sayılır.
    - **Kapatıp yeniden açma** `_from`'u yeni ana taşır. Aradaki kayıtlar ve ilk penceredeki kayıtlar artık listelenmez (M17-46'nın
      *"aradaki iptaller akmaz"* bedelinin eşi, adlı bedel).
@@ -10822,19 +10835,43 @@ M17-47'dedir.
    - İndeks kart açılırken `EXPLAIN` ile ölçülür. Gerekirse kısmi indeks `(tenant_id, occurred_at, id) WHERE channel = 'manual'`,
      **ayrı** bir migration dosyasında (sıcak tablo, `CONCURRENTLY`, kendi `lock_timeout`'u — §6). Numarası ayırma tablosundan alınır
      ve önce koordinatöre sorulur.
-   - Ölçü indeks gerektirmezse migration yoktur.
+   - Ölçü indeks gerektirmezse M17-53'ün kendi migration'ı yoktur; kapsam 00167'dedir (seçim 8).
 
-**Sorular** (koordinatöre; koddan önce):
-- **S1 — OAuth kapsamı:**
-  - (a) var olan `punches:read` (onay cümlesi *"Read your employees' clock-ins and clock-outs"* manuel kaydı da kapsar; var olan
-    grant yeniden onay istemez);
-  - (b) yeni `manual-records:read` (kapalı küme, 00104'ün CHECK'i, onay metni; ADR 0047 §8.2 değişikliği).
+8. **OAuth kapsamı: yeni `manual-records:read`** (S1 (b), koordinatör kararı 2026-12-24; `dc kararı` 10 (ii)'nin ilkesi: var olan
+   onaylar genişlemez. `punches:read` için verilmiş bir onay manuel kaydı hiç kapsamadı, çünkü rehber onları *"your system's"* der).
+   - **Migration:** kapsam M17-43'ün kapsam genişlemesine katılır, aynı kapalı küme değişikliğinde (ayırma tablosunun M17-43 girdisi,
+     bugün 00167; dördüncü bir numara alınmaz). Beş kapalı yer (00104'ün dört CHECK'i, 00107:695'in listesi) ve `KnownScopes` üç
+     kapsamla birlikte genişler. Down kuralı M17-43'ünkidir: yeni kapsamlardan birini taşıyan satır varken 55000, hiçbir şey değişmez.
+     M17-43 ile M17-53'ün sırası: kapsam 00167'de doğar, rota M17-53'ün kodunda bağlanır. 00167 M17-53'ten önce birleşir.
+   - `routeScopes`'a `GET /v1/manual-records` → `manual-records:read`. `punches:read` bu rotayı açmaz.
+   - **Onay ekranı** (`scopeLabels`, kullanıcıya görünen metin): yer tutucu *"Read the clock-ins and clock-outs your managers entered
+     by hand"*. Kullanıcı onaylayana dek yer tutucudur, onaysız yayımlanmaz.
+   - **ADR 0047 §8.2'ye tarihli not:** kapsam tablosuna bir satır; OA-4 bu uca da uygulanır.
+   - **API anahtarı** bugünkü kuralla, akıştaki gibi: kapsam sormadan geçer (`Full`); API'si kapalı işletmede 403 `api_disabled`;
+     `own_only` false (eş mekân kaydı görünür, seçim 3).
+   - **Cevapların sırası:**
+     1. kimlik (401);
+     2. K-22 (403 `api_disabled`);
+     3. kapsam (403 `insufficient_scope`, yalnız OAuth);
+     4. M17-46'nın anahtarı (404, seçim 4);
+     5. parametreler (400).
+   - Var olan bağlı uygulamanın bu kapsamı alması için (1) istemcinin izinli kapsamı genişlemeli (S4), (2) işletme sahibi yeniden
+     onay vermelidir. Uygulamanın var olan onayları ve token'ları olduğu gibi kalır.
 
-  **Öneri (a).**
-- **S2 — anahtar kapalıyken cevap:** (a) 404 `not_found` + kendi cümlesi / (b) yeni hata kodu (v1 sözleşme değişikliği).
-  **Öneri (a).**
-- **S3 — `_from` öncesi kayıtlar:** (a) listelenmez (seçim 4) / (b) listelenir ve rehber RMS'e ayıklamayı söyler. **Öneri (a)**:
-  (b) çift sayımı RMS'in disiplinine bırakır.
+**Sorular.**
+- **Cevaplandı (koordinatör, 2026-12-24):**
+  - **S1 → (b)**, yeni kapsam (seçim 8);
+  - **S2 → (a)**, 404 `not_found` + kendi cümlesi (seçim 4);
+  - **S3 → (a)**, `_from` öncesi kayıt listelenmez (seçim 4).
+- **Açık — S4 (koordinatöre; koddan önce; M17-43'ün iki yeni kapsamı da aynı boşluğa düşer):** var olan bir istemcinin izinli
+  kapsamları nasıl genişler?
+  - (a) operatör uygulamayı yeni bir istemci olarak yeniden kaydeder. Yeni `client_id` ve sır olur; eski istemcinin onayları ayrı
+    durur, iki kayıt aynı uygulamayı adlandırır.
+  - (b) yeni bir operatör yazarı, örneğin `op_set_oauth_client_scopes` (ad önerisi). `allowed_scopes`'u yalnız kapalı kümenin içinde
+    değiştirir ve `operator_audit_log`'a yazar. Var olan onayları genişletmez. ADR 0021'in `op_*` listesini genişletir, kullanıcı
+    onayı ister. 00167'ye katılabilir.
+
+  **Öneri (b):** tek kayıt tek uygulamadır; onayların genişlememesi ilkesi aynen kalır.
 
 **Kırmızı çizgi.**
 - **§4.3:** yazma yok. `transactions`, `transaction_reviews`, `transaction_voids` ve `punch_events` yalnız okunur. Yazar listesi
@@ -10860,7 +10897,13 @@ M17-47'dedir.
 6. Parametre kuralı `/v1/timesheets`'inkidir: bilinmeyen ad, tekrar, bozuk tarih ve 31 günü aşan aralık 400. Başka işletmenin ya da
    başka aralığın imleci 400.
 7. Telde `note`, gerekçe ve yazan yoktur. Öğenin anahtarları sözleşmeyle birebir karşılaştırılır (akışın testinin kalıbıyla).
-8. Rota `routeScopes`'ta (S1'in cevabıyla). `TestScopes_EveryAuthenticatedRouteIsInTheTable` yeşil.
+8. Rota `routeScopes`'ta `manual-records:read` ile (seçim 8):
+   - `TestScopes_EveryAuthenticatedRouteIsInTheTable` yeşil;
+   - `TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll` ve `TestOpenAPI_TheOAuthSchemeIsTheScopeTable` yeni kapsamla genişler;
+   - yalnız `punches:read` taşıyan token 403 `insufficient_scope` alır, `details.scope` `manual-records:read`'dir;
+   - API anahtarı kapsam sormadan geçer; API'si kapalı işletmede 403 `api_disabled`;
+   - beş kapalı yer (00104'ün dört CHECK'i, 00107) ve `KnownScopes` birlikte genişler. Down, yeni kapsamı taşıyan satır varken 55000
+     ile durur ve hiçbir şeyi değiştirmez.
 9. Rehber EN/TR birlikte: :661/:671'in cümlesi yeniden yazılır, yeni bölüm eklenir; yapısal ve sayı eşlik testi yeşil. `openapi.yaml`
    ve `internal/sandbox/openapi.json` birlikte. Örnekler gerçek handler'dan basılır.
 10. Duyuru seçim 5'in koşuluyla çizilir; metin onaylı bloktur, bayt bayt.
