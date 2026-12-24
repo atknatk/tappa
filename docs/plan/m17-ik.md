@@ -10445,7 +10445,7 @@ Aşağısı (a) + (a2) varsayımıdır. Yazar listesinin genişlemesi soruyla bi
 varsayılan **KAPALI**. Soru 11'in (a) cevabında da (seçim 1'in ikinci engeli).
 
 **Kart seçimleri — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
-1. **Telde (a):** var olan alanların değerleri değişmez: `version: 1`, `status: valid`, `channel ∈ {nfc, qr}`, `type: punch`.
+1. **Telde (a):** var olan alanların değerleri değişmez: `version` 1, `status` `valid`, `channel` `nfc` ya da `qr`, öğe türü `punch`.
    Düzeltme yeni, eklemeli bir nesneyle taşınır: `correction: {kind: "void", of: "pch_…", at}`. (a2)'de `kind`'ın tek değeri
    vardır; şeması öteki alanlar gibi kapalıdır, ikinci bir değer yeni bir soru 11 olur. Onay olayı bugün zaten akar (K-40), değişmez.
    **(a)'nın ölçülen iki engeli, soruyla birlikte söylenir:**
@@ -10476,7 +10476,7 @@ varsayılan **KAPALI**. Soru 11'in (a) cevabında da (seçim 1'in ikinci engeli)
 5. **Hata.** İkinci iptali `transaction_voids_one_per_record` reddeder (00147:75; `transaction_voids`'ta 23505, olaydan önce).
    `punch_events_once`'un 23505'ine hiç ulaşılmaz (test). Olay yazımı 55P03 alırsa panel yazması geri alınır; kullanıcıya
    iptal yolunun bugünkü hata cevabı gider. Yeni metin yazılmaz; hangi cümle olduğu kart açılırken ölçülür (ölçülmedi).
-6. **Down** 00112'nin biçimindedir: `voided` ya da `version > 1` satırı varken hiçbir şeyi değiştirmeden durur. Tablolar önce
+6. **Down** 00112'nin biçimindedir: `voided` ya da sürümü 2+ olan satır varken hiçbir şeyi değiştirmeden durur. Tablolar önce
    kilitlenir; `lock_timeout`.
 
 **Kırmızı çizgi — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
