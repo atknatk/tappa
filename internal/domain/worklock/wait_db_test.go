@@ -1,9 +1,12 @@
 package worklock_test
 
 // wait_db_test.go -- M17-31's "beklemez" (ADR 0053 §2.4; docs/plan/m17-ik.md M17-31, the acceptance line "Beklemez"):
-// while a locker holds a unit's EXCLUSIVE key, the tap path commits in bounded time (<= 2 s) without a 55P03, and a
-// stopped writer that waits on the same key really waits (its NOT granted ShareLock row in pg_locks) and writes once
-// the key is let go. The card's four cases:
+// while a locker holds a unit's EXCLUSIVE key, the tap path commits without a 55P03 and without waiting on the key, and
+// a stopped writer that waits on the same key really waits (its NOT granted ShareLock row in pg_locks) and writes once
+// the key is let go. "Without waiting" is proven by mechanism, not by a shared runner's clock: the tap returns while
+// the locker's key is still granted (pg_locks, read right after the tap -- a tap that waited on the key could only have
+// returned after the key was let go), and no NOT granted lock behind the locker or the waiter is seen while it runs.
+// The card's four cases:
 //
 //	(1) nfc, qr and qr_live taps through checkin.Service.Record -- TestWorklockDB_ATapWaitsOnNoUnitKeyOnAnyChannel;
 //	(2) a person's tap while a manual correction of that person waits on the unit key -- already measured by
@@ -46,7 +49,15 @@ import (
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
-// tapBound is the card's bound on a tap while the unit key is held exclusive.
+// tapHold is case (1)'s hold: its locker lets the unit key go on its own after tapHold, so a tap that waited on the key
+// would return only after it -- with the key no longer held -- instead of hanging the test. A tap's time bound in case
+// (1) is derived from the hold (tapHold/2), not from a runner's speed: it only says the tap did not ride the release.
+// The proof is the key still held when the tap returns (holds).
+const tapHold = 20 * time.Second
+
+// tapBound is cases (3) and (4)'s bound on a tap: there a writer waits on the key behind the locker, and Hold gives it
+// up after 5 s (ErrUnitBusy), so the taps measured between its wait and the release must fit inside that budget. It is
+// not their proof either (holds and the pg_locks watcher are); it keeps the waiter inside its 5 s.
 const tapBound = 2 * time.Second
 
 // waitCfg is the tap path's configuration (the switches the checkin and invite services read). The business-day switch
@@ -126,11 +137,14 @@ func (p *tapper) live(person, screen uuid.UUID) checkin.Request {
 }
 
 // unitLocker is the locker's transaction on its own owner connection: the unit's key EXCLUSIVE, as worklock.Lock
-// takes it, held until release.
+// takes it, held until release (or, after releaseAfter, until its timer lets it go).
 type unitLocker struct {
-	tx   pgx.Tx
-	pid  int32
-	done bool
+	tx    pgx.Tx
+	pid   int32
+	key   string
+	mu    sync.Mutex // release may run on releaseAfter's timer goroutine
+	done  bool
+	timer *time.Timer
 }
 
 func (w *wlWorld) holdUnitKey(key string) *unitLocker {
@@ -144,7 +158,7 @@ func (w *wlWorld) holdUnitKey(key string) *unitLocker {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	l := &unitLocker{tx: tx}
+	l := &unitLocker{tx: tx, key: key}
 	w.t.Cleanup(func() { l.release(w) })
 	if err := tx.QueryRow(w.ctx, `SELECT pg_backend_pid()`).Scan(&l.pid); err != nil {
 		w.t.Fatal(err)
@@ -156,6 +170,11 @@ func (w *wlWorld) holdUnitKey(key string) *unitLocker {
 }
 
 func (l *unitLocker) release(w *wlWorld) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.timer != nil {
+		l.timer.Stop()
+	}
 	if l.done {
 		return
 	}
@@ -163,6 +182,30 @@ func (l *unitLocker) release(w *wlWorld) {
 	if err := l.tx.Rollback(context.Background()); err != nil {
 		w.t.Errorf("the locker's release: %v", err)
 	}
+}
+
+// releaseAfter lets the key go on its own after d. The cleanup's release stops the timer, so it never fires after the
+// test.
+func (l *unitLocker) releaseAfter(w *wlWorld, d time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.done {
+		l.timer = time.AfterFunc(d, func() { l.release(w) })
+	}
+}
+
+// holds reports whether the locker's EXCLUSIVE key is still granted to it. Read right after a tap returns, true says
+// the tap finished while the key was held: a tap that waited on the key cannot (it is granted only after the release).
+func (w *wlWorld) holds(t *testing.T, l *unitLocker) bool {
+	t.Helper()
+	var held bool
+	if err := w.owner.QueryRow(w.ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted
+	                                   AND mode = 'ExclusiveLock' AND pid = $1
+	                                   AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($2, 0))`,
+		l.pid, l.key).Scan(&held); err != nil {
+		t.Fatalf("read the locker's key: %v", err)
+	}
+	return held
 }
 
 // shareWaiters lists the backends whose SHARED request of the key is not granted (Hold's wait).
@@ -251,9 +294,9 @@ func (w *wlWorld) measure(t *testing.T, locker, waiter int32, fn func() error) (
 	return took, most, err
 }
 
-// noWait asserts one measured tap path call: committed, no 55P03, within tapBound, and blocked by neither the locker
-// nor the waiter.
-func noWait(t *testing.T, what string, took time.Duration, blocked int, err error) {
+// noWait asserts one measured tap path call: committed, no 55P03, returned while the locker still held the key (held,
+// read by holds right after it), blocked by neither the locker nor the waiter, and within bound.
+func noWait(t *testing.T, what string, took, bound time.Duration, held bool, blocked int, err error) {
 	t.Helper()
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "55P03" {
@@ -262,8 +305,11 @@ func noWait(t *testing.T, what string, took time.Duration, blocked int, err erro
 	if err != nil {
 		t.Fatalf("%s while the unit key is held: %v", what, err)
 	}
-	if took > tapBound {
-		t.Errorf("%s took %v while the unit key was held, want <= %v", what, took, tapBound)
+	if !held {
+		t.Errorf("%s returned only after the locker's key was let go: it waited on the unit key", what)
+	}
+	if took > bound {
+		t.Errorf("%s took %v while the unit key was held, want <= %v", what, took, bound)
 	}
 	if blocked != 0 {
 		t.Errorf("%s: %d NOT granted lock rows blocked by the locker or the waiter while it ran, want 0", what, blocked)
@@ -309,10 +355,11 @@ func (w *wlWorld) settle(l *unitLocker, done <-chan error, what string) error {
 }
 
 // TestWorklockDB_ATapWaitsOnNoUnitKeyOnAnyChannel is the card's case (1): with the locker's exclusive key on the unit
-// held for the whole test, a tap through checkin.Service.Record (tappa_app, the world's pool) on each channel -- nfc,
-// qr, qr_live -- commits its row within 2 s, without a 55P03 and without one NOT granted lock behind the locker; then
-// the three at once, as the card says them (eşzamanlı). The tap path takes no unit key (lockorder_test.go reads that
-// from the source; this measures it).
+// held (it lets the key go on its own only after tapHold), a tap through checkin.Service.Record (tappa_app, the world's
+// pool) on each channel -- nfc, qr, qr_live -- commits its row while the key is still granted to the locker, without a
+// 55P03 and without one NOT granted lock behind the locker; then the three at once, as the card says them (eşzamanlı).
+// A tap that waited on the key would return only after tapHold, with the key gone: red on holds, and on tapHold/2. The
+// tap path takes no unit key (lockorder_test.go reads that from the source; this measures it).
 func TestWorklockDB_ATapWaitsOnNoUnitKeyOnAnyChannel(t *testing.T) {
 	w := newWLWorld(t)
 	p := newTapper(w)
@@ -336,6 +383,7 @@ func TestWorklockDB_ATapWaitsOnNoUnitKeyOnAnyChannel(t *testing.T) {
 		alone[i], together[i] = build(ch), build(ch)
 	}
 	l := w.holdUnitKey(w.unitKey())
+	l.releaseAfter(w, tapHold)
 	for i, ch := range channels {
 		t.Run(string(ch), func(t *testing.T) {
 			var res checkin.Result
@@ -344,7 +392,7 @@ func TestWorklockDB_ATapWaitsOnNoUnitKeyOnAnyChannel(t *testing.T) {
 				res, e = p.svc.Record(w.ctx, alone[i])
 				return e
 			})
-			noWait(t, "the "+string(ch)+" tap", took, blocked, err)
+			noWait(t, "the "+string(ch)+" tap", took, tapHold/2, w.holds(t, l), blocked, err)
 			w.recorded(t, "the "+string(ch)+" tap", res, w.tenant, ch)
 		})
 	}
@@ -366,8 +414,9 @@ func TestWorklockDB_ATapWaitsOnNoUnitKeyOnAnyChannel(t *testing.T) {
 			wg.Wait()
 			return nil
 		})
+		held := w.holds(t, l) // after all three returned
 		for i, ch := range channels {
-			noWait(t, "the concurrent "+string(ch)+" tap", tooks[i], blocked, errs[i])
+			noWait(t, "the concurrent "+string(ch)+" tap", tooks[i], tapHold/2, held, blocked, errs[i])
 			w.recorded(t, "the concurrent "+string(ch)+" tap", results[i], w.tenant, ch)
 		}
 	})
@@ -453,7 +502,7 @@ func TestWorklockDB_ATapAndAnActivationGoThroughWhileAMoveWaits(t *testing.T) {
 		res, e = p.svc.Record(w.ctx, p.nfc(w.tenant, w.person, plaque, w.tenant))
 		return e
 	})
-	noWait(t, "the moved person's tap", took, blocked, err)
+	noWait(t, "the moved person's tap", took, tapBound, w.holds(t, l), blocked, err)
 	w.recorded(t, "the moved person's tap", res, w.tenant, tap.ChannelNFC)
 
 	var act invite.Activation
@@ -462,7 +511,7 @@ func TestWorklockDB_ATapAndAnActivationGoThroughWhileAMoveWaits(t *testing.T) {
 		act, e = invites.Activate(w.ctx, code, binding)
 		return e
 	})
-	noWait(t, "the moved person's activation", took, blocked, err)
+	noWait(t, "the moved person's activation", took, tapBound, w.holds(t, l), blocked, err)
 	if act.EmployeeID != w.person {
 		t.Errorf("the activation names %s, want the moved person", act.EmployeeID)
 	}
@@ -550,7 +599,7 @@ func TestWorklockDB_AFeedTapAndAHoldingTapGoThroughWhileAnApprovalWaits(t *testi
 		res, e = p.svc.Record(w.ctx, p.nfc(w.tenant, colleague, own, w.tenant))
 		return e
 	})
-	noWait(t, "the business's ok tap", took, blocked, err)
+	noWait(t, "the business's ok tap", took, tapBound, w.holds(t, l), blocked, err)
 	if v := w.recorded(t, "the business's ok tap", res, w.tenant, tap.ChannelNFC); v != string(tap.VerdictOK) {
 		t.Fatalf("PREMISE: the business's tap is %s via %s, want ok (the feed path)", v, res.Decision.MatchedSid)
 	}
@@ -563,7 +612,7 @@ func TestWorklockDB_AFeedTapAndAHoldingTapGoThroughWhileAnApprovalWaits(t *testi
 		res, e = p.svc.Record(w.ctx, p.nfc(peer, peerPerson, site, w.tenant))
 		return e
 	})
-	noWait(t, "the holding peer's tap at this site", took, blocked, err)
+	noWait(t, "the holding peer's tap at this site", took, tapBound, w.holds(t, l), blocked, err)
 	if v := w.recorded(t, "the holding peer's tap at this site", res, peer, tap.ChannelNFC); v != string(tap.VerdictOK) {
 		t.Fatalf("PREMISE: the holding tap is %s via %s, want ok (the holding feed path)", v, res.Decision.MatchedSid)
 	}
