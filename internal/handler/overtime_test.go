@@ -326,7 +326,8 @@ func TestOvertime_HeadOfficeAsksTheReaderWithEveryOpenAnswerSet(t *testing.T) {
 // its rows in its own view and asks the reader once, with head office's answers at the call site -- the Sunday
 // business day at the request's instant, a partner venue's punches counted, the credit in the whole business -- so
 // every person's figures are head office's: each row's text, links aside, is the same in both views. The links are
-// the view's own (a week cell links Work Hours only when the view shows the person's home venue).
+// the view's own (a week cell links Work Hours only when the view shows the person's home venue), and so is the one
+// space templ writes after a link's </a> (run 51534874752: the only difference of Ada's, Ben's and Eve's rows).
 func TestOvertime_ABranchGetsHeadOfficesFigure(t *testing.T) {
 	o := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true, branch: branchHome}
 	w := newOvertimeWorld(t, o, otRows(), otFigures())
@@ -346,7 +347,8 @@ func TestOvertime_ABranchGetsHeadOfficesFigure(t *testing.T) {
 		t.Errorf("people %v; want the branch's five rows", q.People)
 	}
 	head := otGET(t, newOvertimeWorld(t, headOffice(), otRows(), otFigures()), otJune, http.StatusOK)
-	unlink := regexp.MustCompile(`</?a\b[^>]*>`)
+	// A link is the view's own, and so is the space templ writes after the </a> of a linked figure.
+	unlink := regexp.MustCompile(`<a\b[^>]*>\s*|\s*</a>\s*`)
 	for _, id := range []uuid.UUID{otAda, otBen, otCleo, otDan, otEve} {
 		if b, h := unlink.ReplaceAllString(overtimeRowIn(t, body, id), ""), unlink.ReplaceAllString(overtimeRowIn(t, head, id), ""); b != h {
 			t.Errorf("%s: the branch's row differs from head office's:\nbranch: %s\nhead:   %s", id, b, h)

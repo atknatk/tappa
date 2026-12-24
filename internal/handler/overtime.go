@@ -379,8 +379,8 @@ var overtimeIneligible = map[overtime.Reason]string{
 // overtimeNone is the dash of a figureless cell.
 const overtimeNone = "—"
 
-// overtimeRowOf prints one row. scored is false for a branch's view and a month past the read cap: the person cell
-// alone.
+// overtimeRowOf prints one row. scored is false only for a month past the read cap (every view is scored, T6 (a)): the
+// person cell alone.
 func overtimeRowOf(row tenant.OvertimeRow, m overtime.MonthResult, scored bool, view permission.View) pages.OvertimeRowView {
 	code := row.Code
 	if code == "" {

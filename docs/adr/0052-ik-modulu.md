@@ -1929,6 +1929,7 @@ dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan 
     başlığında; Y2a'nın ötesine bir sayı sızar, kayıt sızmaz.
 17. **T14 → (a)** sınırlı ziyaretçinin Fixed ve Overtime'ı şubede *"—"*. kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; Q99 (b)'nin en dar görünümü. Bedel: şube o
     ziyaretçinin fazla mesaisini görmez, merkez görür.
+    Pazartesi'de ev birimi olmayan ziyaretçi de sınırlıdır (ev birimi görünümde değil).
 
 **Kayıt bekleyenler:** T7, T8, T10, T17, T20, T21 ve ADR 0053'ün Faz E notu (M17-38 seçim 15) — kullanıcı 2026-12-24 07:05Z'de
 hepsinde öneriyi seçti (koordinatör iletti); her biri kendi dalında buraya girer. T5, T14 ve T20 koordinatörün onay listesindeydi ve

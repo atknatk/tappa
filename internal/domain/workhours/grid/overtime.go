@@ -108,10 +108,6 @@ type OvertimeQuery struct {
 type OvertimePerson struct {
 	EmployeeID uuid.UUID
 	Month      overtime.MonthResult
-	// PartnerPunches: a punch of the person at a partner venue falls on a business day of the month's read window (or
-	// on none: it took no day), whatever the query's Partners rule. It was T6 (c)'s input; T6 (a) was chosen, and no
-	// caller reads it. Every class the single path buckets sets it. It names no venue and no minute.
-	PartnerPunches bool
 }
 
 // Overtime scores q's people over q's month, in the order of their ids. ErrNotAvailable while the business's switch
@@ -235,27 +231,17 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, oq OvertimeQue
 		return monthRead{}, fmt.Errorf("workhours: read the overtime credit: %w", err)
 	}
 
-	var punches, partnerOnly []ledger.ParityPunch
+	var punches []ledger.ParityPunch
 	for _, r := range rows {
 		if r.EmployeeID == nil {
 			continue
 		}
 		p := ledger.ParityPunch{ID: r.ID, EmployeeID: *r.EmployeeID, At: r.OccurredAt, LocationID: venueOf(r),
 			Direction: deref(r.Type), Source: deref(r.DirectionSource), Class: ledger.CountableClass(r.Verdict, deref(r.ReviewOutcome))}
-		if partner := r.LocationID == nil && r.SiteLocationID != nil; partner {
-			partnerOnly = append(partnerOnly, p)
-			if oq.Partners == PartnersDropped {
-				continue
-			}
+		if partner := r.LocationID == nil && r.SiteLocationID != nil; partner && oq.Partners == PartnersDropped {
+			continue
 		}
 		punches = append(punches, p)
-	}
-	// PartnerPunches is read the way no_punches is: by business day, not by calendar instant. A partner punch belongs
-	// to the month when the single path buckets it into a day of the read window -- a 01:00 check-out the day after the
-	// window closes its last day; a 03:00 one on its first day is the day before it -- or when it buckets nowhere.
-	partners, err := ledger.ParityDays(partnerOnly, cutoffs, window, zone, nil)
-	if err != nil {
-		return monthRead{}, fmt.Errorf("workhours: %w", err)
 	}
 	// Q92 (a)'s signal is the single path's own (Day.LeaveOnPunchedDay): the day's credit-bearing leave in the book.
 	leaveDays := map[uuid.UUID]map[workweek.Date]bool{}
@@ -338,8 +324,7 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, oq OvertimeQue
 			}
 			return overtime.Input{Week: w}
 		}, r.HasPunchInRange || r.Unbucketed > 0)
-		pr := partners[p.ID]
-		out = append(out, OvertimePerson{EmployeeID: p.ID, Month: month, PartnerPunches: pr.HasPunchInRange || pr.Unbucketed > 0})
+		out = append(out, OvertimePerson{EmployeeID: p.ID, Month: month})
 	}
 	return monthRead{people: out, holidayCredit: book.HolidayCredit}, nil
 }
