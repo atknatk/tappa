@@ -2420,10 +2420,12 @@ report FAIL R5d "tappa.admin_actor tek yardimcinin disinda — dogrulanmamis bir
 # tappa.hr_unit_weeks (M17-31): haftalik kilidin bildirimi; YERINI R5g baglar.
 # transaction_read_only (M16-63): saklama kuru sayiminin islemi salt okumaya gecirmesi (db/queries/retention.sql,
 # MarkRetentionReadOnly). Yalniz DARALTIR: Postgres islemin ilk sorgusundan sonra okuma-yazmaya donusu reddeder; YERINI
-# internal/domain/retention'in kaynak taramasi baglar (tek cagri, readOnlyTenant'in ilk ifadesi).
+# internal/domain/retention'in kaynak taramasi baglar (tek cagri, readOnlyTenant'in ilk ifadesi). DEGERI de okunur: bu ad
+# yalniz ikinci arguman duz 'on' iken sayilir (R5E_READ_ONLY_ON); 'off', bir parametre ya da baska bir deger reddedilir.
 R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks transaction_read_only"
 R5E_CALL='set_config"?[[:space:]]*\('
 R5E_NAMED="set_config\"?[[:space:]]*\\([[:space:]]*'([a-z0-9_.]+)'[[:space:]]*,"
+R5E_READ_ONLY_ON="^[[:space:]]*'on'[[:space:]]*,"
 r5e_hits=$(scan_in R5C_SCOPE -i -e 'set_config"?\s*\(' --glob '!*_test.go' --glob '!db/migrations/**' || true)
 r5e_bad=""
 while IFS= read -r hit; do
@@ -2435,8 +2437,13 @@ while IFS= read -r hit; do
   n_ok=0
   rest=$lower
   while [[ $rest =~ $R5E_NAMED ]]; do
-    [[ " $R5E_SET_CONFIG " == *" ${BASH_REMATCH[1]} "* ]] && n_ok=$((n_ok + 1))
+    r5e_name=${BASH_REMATCH[1]}
     rest=${rest#*"${BASH_REMATCH[0]}"}
+    if [[ " $R5E_SET_CONFIG " == *" $r5e_name "* ]]; then
+      if [[ $r5e_name != transaction_read_only ]] || [[ $rest =~ $R5E_READ_ONLY_ON ]]; then
+        n_ok=$((n_ok + 1))
+      fi
+    fi
   done
   (( n_call == n_ok )) || r5e_bad+="$hit  (set_config'in ilk argumani TEK bir duz dize sabiti ve R5E_SET_CONFIG'de olmali)"$'\n'
 done <<<"$r5e_hits"
