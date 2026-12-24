@@ -106,6 +106,14 @@ func (s *poolStarver) GetAdminByEmail(ctx context.Context, email string) ([]db.R
 func TestIssueForEmail_AStarvedPoolStallsTheMintNotTheRequest(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (T329; TestIssueForEmail_OneWaitBudgetForTheWholeWindow's
+	// holder): internal/db's Down walks (opTx, EXCLUSIVE) hold ACCESS EXCLUSIVE on admin_users and tenants, and the
+	// mint waits only ResetMintLockWait for them. One landing after the pool was freed stalled the third call: "with
+	// the pool free again: <nil>, 0 grant(s), 1 stalled" (CI 51472341484, at 2aed898d). newAdminRow holds the lock only
+	// around its insert. TestIssueForPerson_AStarvedPoolStallsTheOpening below holds it already (ownerConn) and was
+	// green in the same run. A lock this test does not hold stalling the mint is the product's rule, not this test's
+	// subject.
+	holdTablesLock(t)
 	tenantID := newTenantRow(t, d, "Starved Pool Ltd")
 	email := randEmail(t)
 	admin := newAdminRow(t, d, tenantID, email, "p", "active", "owner", "Starved")
