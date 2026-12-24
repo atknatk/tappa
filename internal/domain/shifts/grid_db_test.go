@@ -413,3 +413,30 @@ func TestGridDB_TheLogsFiltersAndScope(t *testing.T) {
 		t.Errorf("a reversed range: %v, want ErrInvalid", err)
 	}
 }
+
+// TestGridDB_ACardWithNoProfileVenueOpensAtHeadOffice: the card link is the card's own rule (tenant.CardOpensIn). A
+// person homed at A by the dated unit with no profile venue (K-14) has a linked name in head office's view -- the
+// card opens for head office -- and an unlinked one in A's view, as before.
+func TestGridDB_ACardWithNoProfileVenueOpensAtHeadOffice(t *testing.T) {
+	w := newPlanWorld(t)
+	wk := w.planWeek(2)
+	bare := uuid.New()
+	w.person(bare, w.venueA, "active", "", "")
+	if err := w.ownerTx(true, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE employees SET location_id = NULL WHERE tenant_id = $1 AND id = $2`, w.tenant, bare)
+		return err
+	}); err != nil {
+		t.Fatalf("fixture: no profile venue: %v", err)
+	}
+	w.home(bare, w.unitA(), wk.Prev().Monday())
+	head, ok := peopleOf(w.grid(w.unitA(), wk, permission.ViewAll(), false))[bare]
+	if !ok {
+		t.Fatal("PREMISE: the person homed at A is not a row of A's week")
+	}
+	if !head.CardInView {
+		t.Error("head office's view gives a person with no profile venue no card link, though the card opens for head office")
+	}
+	if branch := peopleOf(w.grid(w.unitA(), wk, permission.ViewOf(w.venueA), false))[bare]; branch.CardInView {
+		t.Error("A's view links the card of a person with no profile venue, which the card refuses a branch")
+	}
+}

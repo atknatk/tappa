@@ -414,7 +414,9 @@ func gridRows(q GridQuery, key [16]byte, drawn []store.ListShiftGridPeopleRow, h
 			if p.PositionName != nil {
 				gp.Position = *p.PositionName
 			}
-			gp.CardInView = p.LocationID != nil && q.CardView.Shows(*p.LocationID)
+			// The card's own rule (GetEmployeeCardInView's predicate in Go): head office opens every card, one with no
+			// profile venue included; a branch only one whose profile venue it shows.
+			gp.CardInView = tenant.CardOpensIn(q.CardView, p.LocationID)
 		}
 		for i, d := range days {
 			gp.Days[i].Date = d
