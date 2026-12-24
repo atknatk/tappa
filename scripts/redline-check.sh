@@ -2225,8 +2225,13 @@ for f in db/migrations/*.sql; do
       rls_mutations+="$f: set_config — '$name' R5B_SET_CONFIG listesinde degil (inceleme + listeye ekleme gerekir)"$'\n'
     fi
   done < <(grep -E $'^setcfg\t' <<<"$scan" || true)
+  # Burada BORU YOK (2026-12-24): `grep -E … | grep -qE …` pipefail altinda bir yaristi -- grep -q ilk
+  # isabette cikar, ciktisi ~4 KiB'yi asan ilk grep hala yazarken SIGPIPE ile oluyor, boru 141 donuyor ve
+  # gercek bir pg_settings / SET NAMES isabeti TEMIZ okunuyordu (make audit'te sahte yesil). Ilk grep'in
+  # ciktisi once tamamen okunur, ikincisi onu here-string olarak alir: erken cikan okuyucunun arkasinda
+  # yazan kimse kalmaz (ayni kalip: scripts/ci-android-gate.sh).
   if grep -qE $'^qsettings\t' <<<"$scan" ||
-    grep -E $'^(top|body\t[a-z]+)\t' <<<"$scan" | grep -qE '(^|[^a-z0-9_$])(pg_settings|set (local |session )?names)([^a-z0-9_$]|$)'; then
+    grep -qE '(^|[^a-z0-9_$])(pg_settings|set (local |session )?names)([^a-z0-9_$]|$)' <<<"$(grep -E $'^(top|body\t[a-z]+)\t' <<<"$scan")"; then
     rls_mutations+="$f: pg_settings / SET NAMES kodda — bir ayari adini yazmadan degistirir"$'\n'
   fi
   if grep -qE $'^uident\t' <<<"$scan"; then

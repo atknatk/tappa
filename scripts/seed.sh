@@ -55,7 +55,9 @@ fi
 # checkout dizini yeniden adlandirilinca ayrisamaz.
 COMPOSE=(docker compose -f docker-compose.yml -p tappa)
 
-if ! "${COMPOSE[@]}" ps --status running --services 2>/dev/null | grep -qx db; then
+# Boru degil here-string: pipefail altinda `ps … | grep -q` erken cikan okuyucunun arkasinda yazan ps'i
+# SIGPIPE ile oldurur ve ayakta bir db'yi "ayakta degil" okur (ayni kalip: scripts/ci-android-gate.sh).
+if ! grep -qx db <<<"$("${COMPOSE[@]}" ps --status running --services 2>/dev/null)"; then
   echo "seed: postgres ayakta degil — once 'make up'." >&2
   exit 1
 fi
