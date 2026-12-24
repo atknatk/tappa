@@ -146,6 +146,8 @@ func TestManualRecords_RefusesBeforeOpeningATransaction(t *testing.T) {
 		{name: "no switch wired", q: func() ManualRecordsQuery { return good }, wantErr: ErrManualRecordsClosed},
 		{name: "no bound", wire: true, q: func() ManualRecordsQuery { q := good; q.Bound = 0; return q }, wantErr: ErrManualRecordsUnbounded},
 		{name: "a page of zero", wire: true, q: func() ManualRecordsQuery { q := good; q.Limit = 0; return q }},
+		{name: "a page above the most", wire: true, q: func() ManualRecordsQuery { q := good; q.Limit = ManualRecordsMaxLimit + 1; return q }},
+		{name: "a page that would wrap int32", wire: true, q: func() ManualRecordsQuery { q := good; q.Limit = 1 << 32; return q }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

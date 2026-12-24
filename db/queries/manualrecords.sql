@@ -24,6 +24,9 @@
 -- venue (site_tenant_id set) is not on its page; an API key passes false and the record is listed with its site ids --
 -- the peer venue's name is holding_site_locations' (ledger, never a join here: tappa_app cannot read the peer's row).
 --
+-- THE EMPLOYEE IS A LEFT JOIN so a manual row with no person is listed and REFUSED in Go (ErrManualRecordShape), never
+-- dropped by the join (§4.6). No manual writer produces one: 00005 lets employee_id be NULL only on reject/ignored.
+--
 -- 🔴 NOTHING ELSE LEAVES: no note, no review or void reason, no writer (entered_by, reviewer_id, voided_by), no trust, no
 -- evidence column (a manual row has none -- 00005's NULLs, InsertManualTransaction's absent columns). Every table carries
 -- an explicit tenant_id predicate on top of RLS (§4.5).
@@ -49,9 +52,9 @@ SELECT t.id,
                 WHERE d.tenant_id = @tenant_id
                   AND d.transaction_id = t.id)::boolean AS from_claim
 FROM transactions t
-JOIN employees e
-  ON e.tenant_id = @tenant_id
- AND e.id = t.employee_id
+LEFT JOIN employees e
+       ON e.tenant_id = @tenant_id
+      AND e.id = t.employee_id
 LEFT JOIN locations l
        ON l.tenant_id = @tenant_id
       AND l.id = t.location_id

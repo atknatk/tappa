@@ -199,6 +199,11 @@ func TestManualRecordsDB_OnlyThisBusinesssManualRecords(t *testing.T) {
 		VALUES ($1, $2, $3, $4, 1002, true, $5, 'flag', 'nfc', 'in', true, false) RETURNING id`,
 		w.kf, w.staff[w.kf][1], w.venue[w.kf], w.plaque[w.kf], hLocal(t, mrDay, "09:30:00"))
 	theirs := w.mrManual(w.km, w.staff[w.km][0], hLocal(t, mrDay, "09:00:00"), "in", "ok")
+	// A practice row is in no count (ADR 0008); no manual writer produces one, but the read keeps one out (NOT practice).
+	w.mrInsert(w.kf, `
+		INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type, queued, entered_by, practice)
+		VALUES ($1, $2, $3, $4, 'ok', 'manual', 'in', false, $5, true) RETURNING id`,
+		w.kf, w.staff[w.kf][2], w.venue[w.kf], hLocal(t, mrDay, "10:00:00"), w.admin[w.kf])
 
 	page, err := w.mrRead(w.kf, mrDay, mrDay, mrSwitch{from: opened, open: true}, false, 100, nil)
 	if err != nil {
@@ -328,8 +333,9 @@ func TestManualRecordsDB_TheCalendarDayAndTheWalk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, listed := mrByID(second)[behind]; listed {
-		t.Fatalf("a record written behind the cursor is in the walk's next page")
+	if got := mrByID(second); len(got) != 1 || got[in].ID != in || second.HasMore {
+		t.Fatalf("page two is %v (hasMore %v); want exactly the 18:00 check-in, and the record written behind the cursor not in it",
+			second.Records, second.HasMore)
 	}
 	again, err := w.mrRead(w.kf, mrDay, mrDay, sw, false, 100, nil)
 	if err != nil {
@@ -337,6 +343,51 @@ func TestManualRecordsDB_TheCalendarDayAndTheWalk(t *testing.T) {
 	}
 	if _, listed := mrByID(again)[behind]; !listed {
 		t.Fatalf("the period's next read lacks the record written behind the cursor")
+	}
+}
+
+// TestManualRecordsDB_TiesAndTheFirstInstant is the cursor's own case (M17-53 choice 6; the security review's
+// MEDIUM): records that share an instant -- a manager entering several people at 09:00:00 -- and a record at the
+// period's first instant (local midnight) are each on exactly one page of a walk, whatever the page size. A cursor on
+// occurred_at alone would drop the rest of a tie at a page edge and say there is no more.
+func TestManualRecordsDB_TiesAndTheFirstInstant(t *testing.T) {
+	w := newHWorld(t)
+	opened := w.mrClock()
+	sw := mrSwitch{from: opened, open: true}
+	e := w.staff[w.kf]
+	want := map[uuid.UUID]bool{
+		w.mrManual(w.kf, e[0], hLocal(t, mrDay, "00:00:00"), "in", "ok"):  true,
+		w.mrManual(w.kf, e[0], hLocal(t, mrDay, "09:00:00"), "out", "ok"): true,
+		w.mrManual(w.kf, e[1], hLocal(t, mrDay, "09:00:00"), "in", "ok"):  true,
+		w.mrManual(w.kf, e[2], hLocal(t, mrDay, "09:00:00"), "in", "ok"):  true,
+	}
+	for _, limit := range []int{1, 2, 3} {
+		seen := map[uuid.UUID]int{}
+		var after *ManualRecordsCursor
+		for pages := 0; ; pages++ {
+			if pages > len(want) {
+				t.Fatalf("limit %d: the walk did not end", limit)
+			}
+			page, err := w.mrRead(w.kf, mrDay, mrDay, sw, false, limit, after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range page.Records {
+				seen[r.ID]++
+			}
+			if !page.HasMore {
+				break
+			}
+			after = page.Next
+		}
+		if len(seen) != len(want) {
+			t.Fatalf("limit %d: the walk saw %d records; want %d", limit, len(seen), len(want))
+		}
+		for id, n := range seen {
+			if !want[id] || n != 1 {
+				t.Fatalf("limit %d: record %v seen %d times (wanted: %v)", limit, id, n, want[id])
+			}
+		}
 	}
 }
 

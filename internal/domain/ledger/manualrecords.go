@@ -42,6 +42,10 @@ import (
 // ManualRecordsMaxDays is the most local days one read covers -- /v1/timesheets' (TimesheetMaxDays).
 const ManualRecordsMaxDays = TimesheetMaxDays
 
+// ManualRecordsMaxLimit is the most records one page holds (the API's 1..1000). The domain holds it itself: a larger
+// Limit would wrap in the statement's int32 LIMIT and answer a short page that says it is the last.
+const ManualRecordsMaxLimit = 1000
+
 var (
 	// ErrManualRecordsClosed: the business's switch is closed, or no switch is wired. Nothing was read.
 	ErrManualRecordsClosed = errors.New("ledger: manual records are not opened for this business")
@@ -53,7 +57,9 @@ var (
 )
 
 // CorrectionsSwitch is what this read needs of M17-46's per-business switch: whether it is open for the business and
-// since when, read in the read's own transaction (so the opening and the page are one snapshot).
+// since when, read in the read's own transaction. The transaction is READ COMMITTED (WithTenant's), so the switch and
+// the page are two statements' snapshots, not one: a switch closed between them still serves this one page (named,
+// harmless -- the page holds only records the opening already allowed).
 type CorrectionsSwitch interface {
 	OpenedFrom(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (from time.Time, open bool, err error)
 }
@@ -163,7 +169,7 @@ type ManualRecordsPage struct {
 // ManualRecords reads one page. Its errors: ErrManualRecordsClosed, ErrManualRecordsUnbounded, ErrTimesheetRange (the
 // range), ErrManualRecordShape, db.ErrHoldingSiteLocationsTruncated, and the database's.
 func (r *Reader) ManualRecords(ctx context.Context, tenantID uuid.UUID, q ManualRecordsQuery) (ManualRecordsPage, error) {
-	if q.Limit < 1 {
+	if q.Limit < 1 || q.Limit > ManualRecordsMaxLimit {
 		return ManualRecordsPage{}, fmt.Errorf("ledger: manual records: a page of %d records", q.Limit)
 	}
 	if q.Bound <= 0 {
