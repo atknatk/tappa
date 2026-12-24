@@ -11586,10 +11586,11 @@ sözlüklerdir (`role`: owner/manager, `status`, `channel`). Yalnız `main`'in �
 önce de sonra da koşar.
 
 **Nasıl koşulur.** T22 sayımı gibi: `tappa_owner` ile, `psql -v ON_ERROR_STOP=1`. Salt okuma işlemidir, hiçbir şey yazmaz; iki zaman
-sınırı (kilit beklemesi 2 sn, ifade 60 sn); RLS'li bir rol yanlış 0 okumasın diye rolü sorar ve 42501 ile durur. Dört sonuç basar.
+sınırı (kilit beklemesi 2 sn, ifade 60 sn); RLS'li bir rol yanlış 0 okumasın diye rolü sorar ve 42501 ile durur. Dört sonuç basar;
+işlem `REPEATABLE READ`'dir, yani dördü aynı anlık görüntüyü okur ve `business` numarası dördünde aynı işletmedir.
 
 ```sql
-BEGIN READ ONLY;
+BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '60s';
 DO $$

@@ -39,10 +39,10 @@ func cbBlock(t *testing.T, marker string) string {
 		t.Fatalf("PREMISE: deploy/README.md holds %q %d times, want 1", marker, n)
 	}
 	at := strings.Index(doc, marker)
-	from := strings.LastIndex(doc[:at], "BEGIN READ ONLY;")
+	from := strings.LastIndex(doc[:at], "BEGIN READ ONLY")
 	end := strings.Index(doc[at:], "ROLLBACK;")
 	if from < 0 || end < 0 {
-		t.Fatalf("PREMISE: %q is not inside a BEGIN READ ONLY; ... ROLLBACK; block", marker)
+		t.Fatalf("PREMISE: %q is not inside a BEGIN READ ONLY ... ROLLBACK; block", marker)
 	}
 	return doc[from : at+end+len("ROLLBACK;")]
 }
@@ -63,15 +63,36 @@ func cbStatement(t *testing.T, block, marker string) string {
 // the rest) and returns every result it got and the first error's SQLSTATE ("" when it ran).
 func cbRun(t *testing.T, conn *pgx.Conn, sql string) (results []*pgconn.Result, code string) {
 	t.Helper()
+	results, code, _ = cbRunMessage(t, conn, sql)
+	return results, code
+}
+
+// cbRunMessage is cbRun with the first error's message as well ("" when it ran).
+func cbRunMessage(t *testing.T, conn *pgx.Conn, sql string) (results []*pgconn.Result, code, message string) {
+	t.Helper()
 	results, err := conn.PgConn().Exec(context.Background(), sql).ReadAll()
 	if err == nil {
-		return results, ""
+		return results, "", ""
 	}
 	var pg *pgconn.PgError
 	if !errors.As(err, &pg) {
 		t.Fatalf("the block: %v, want a server error or none", err)
 	}
-	return results, pg.Code
+	return results, pg.Code, pg.Message
+}
+
+// cbUnguarded is block with its DO $$ ... $$; role guard cut out: the CONTROL that the belt is the guard's.
+func cbUnguarded(t *testing.T, block string) string {
+	t.Helper()
+	from := strings.Index(block, "DO $$")
+	if from < 0 {
+		t.Fatal("PREMISE: the block has no DO $$ guard")
+	}
+	end := strings.Index(block[from:], "\n$$;\n")
+	if end < 0 {
+		t.Fatal("PREMISE: the guard's DO $$ is not closed by a $$; line")
+	}
+	return block[:from] + block[from+end+len("\n$$;\n"):]
 }
 
 func cbConnect(t *testing.T, dsn string) *pgx.Conn {
@@ -153,21 +174,31 @@ func cbNamesNothing(t *testing.T, what string, table cbTable, want []string, voc
 
 // cbBelts is what both blocks owe before they count: the role belt and the read-only transaction.
 //
-//   - THE ROLE BELT: under tappa_app (RLS, FORCE) the block stops at its guard with 42501 and prints no count -- a role
-//     RLS filters would read a false 0. CONTROL: the owner runs it and gets the count's result.
-//   - IT WRITES NOTHING: the block is one READ ONLY transaction ended by ROLLBACK, with no other transaction statement
-//     in it to lift the mode, and the mode holds -- the same block with a write spliced before its ROLLBACK is refused
-//     with 25006.
-func cbBelts(t *testing.T, appDSN, ownerDSN, block, column string) {
+//   - THE ROLE BELT: under tappa_app (RLS, FORCE) the block stops at its guard -- 42501 with the guard's own message
+//     -- and prints no count: a role RLS filters would read a false 0. CONTROLS: the owner runs it and gets the
+//     count's result; and the block with its guard cut out does not pass the belt under tappa_app (a column-limited
+//     table's "permission denied" is 42501 too, so the code alone would not tell the guard from its absence).
+//   - IT WRITES NOTHING: the block's first line is begin, its next two are the lock and statement timeouts, it ends
+//     with ROLLBACK and carries no other transaction statement to lift the mode, and the mode holds -- the same block
+//     with a write spliced before its ROLLBACK is refused with 25006.
+func cbBelts(t *testing.T, appDSN, ownerDSN, block, column, begin, guard string) {
 	t.Run("the role belt", func(t *testing.T) {
-		results, code := cbRun(t, cbConnect(t, appDSN), block)
-		if code != "42501" {
-			t.Fatalf("under tappa_app: SQLSTATE %q, want 42501", code)
+		stopped := func(sql string) (bool, string, string, bool) {
+			results, code, message := cbRunMessage(t, cbConnect(t, appDSN), sql)
+			_, counted := cbFind(results, column)
+			return code == "42501" && strings.HasPrefix(message, guard), code, message, counted
 		}
-		if _, found := cbFind(results, column); found {
+		ok, code, message, counted := stopped(block)
+		if !ok {
+			t.Fatalf("under tappa_app: SQLSTATE %q %q, want 42501 from the guard (%q)", code, message, guard)
+		}
+		if counted {
 			t.Error("under tappa_app the block printed a count")
 		}
-		results, code = cbRun(t, cbConnect(t, ownerDSN), block)
+		if ok, code, message, _ := stopped(cbUnguarded(t, block)); ok {
+			t.Errorf("CONTROL: with the guard cut out the belt still passes under tappa_app (SQLSTATE %q %q)", code, message)
+		}
+		results, code := cbRun(t, cbConnect(t, ownerDSN), block)
 		if code != "" {
 			t.Fatalf("CONTROL: under the owner: SQLSTATE %q, want none", code)
 		}
@@ -177,8 +208,12 @@ func cbBelts(t *testing.T, appDSN, ownerDSN, block, column string) {
 	})
 
 	t.Run("it writes nothing", func(t *testing.T) {
-		if !strings.HasPrefix(block, "BEGIN READ ONLY;\n") || !strings.HasSuffix(block, "\nROLLBACK;") {
-			t.Fatalf("the block is not one BEGIN READ ONLY; ... ROLLBACK; transaction:\n%s", block)
+		lines := strings.Split(block, "\n")
+		if len(lines) < 4 || lines[0] != begin || lines[len(lines)-1] != "ROLLBACK;" {
+			t.Fatalf("the block is not one %q ... ROLLBACK; transaction:\n%s", begin, block)
+		}
+		if !strings.HasPrefix(lines[1], "SET LOCAL lock_timeout = '") || !strings.HasPrefix(lines[2], "SET LOCAL statement_timeout = '") {
+			t.Errorf("the block's second and third lines %q, %q, want its lock and statement timeouts", lines[1], lines[2])
 		}
 		upper := strings.ToUpper(block)
 		for _, verb := range []string{"COMMIT", "START TRANSACTION", "SET TRANSACTION", "SET SESSION", "SAVEPOINT", "ABORT", "BEGIN READ WRITE"} {
@@ -274,7 +309,7 @@ func TestM1702CountDB_TheBlockCountsPerBusinessAndNamesNoBusiness(t *testing.T) 
 		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
 	}
 	block := cbBlock(t, cbBaselineMarker)
-	cbBelts(t, appDSN, ownerDSN, block, "m17_02_admin_users")
+	cbBelts(t, appDSN, ownerDSN, block, "m17_02_admin_users", "BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;", "M17-02 count:")
 
 	t.Run("the counts", func(t *testing.T) {
 		f := cbBegin(t, ownerDSN)
@@ -392,7 +427,7 @@ func TestTapHoursCountDB_TheBlockCountsTapsPerLocalHourAndNamesNoBusiness(t *tes
 		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
 	}
 	block := cbBlock(t, cbTapHoursMarker)
-	cbBelts(t, appDSN, ownerDSN, block, "taps_mon_fri")
+	cbBelts(t, appDSN, ownerDSN, block, "taps_mon_fri", "BEGIN READ ONLY;", "tap hours count:")
 
 	t.Run("the count", func(t *testing.T) {
 		f := cbBegin(t, ownerDSN)
