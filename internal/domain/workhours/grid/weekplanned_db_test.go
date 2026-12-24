@@ -15,10 +15,10 @@ import (
 //   - unplanned: worked, no plan: both nil ("—").
 //
 // The footer sums the drawn values with their sign (3060, +180). A branch's view (T16 (a)) and a grid not asked read
-// no plan: Grid.Planned false and every row nil -- and so does the same grid once the week is locked by this world's
-// freezer, which has no overtime reader: a Phase D snapshot (figures_version NULL) has no planned minutes, and the
-// locked arm never falls back to the live plan (Bekleyen: T8). A version 2 snapshot's Planned is
-// TestGridDB_ALockedWeekReadsItsSnapshot's.
+// no plan: Grid.Planned false and every row nil. Once the week is locked by this world's freezer, which has no overtime
+// reader, the snapshot (figures_version NULL) has no planned minutes: the plan is read, and every snapshot row is
+// PlanNotComputed with no value and nothing in the footer -- the locked arm never falls back to the live plan (T8 (a)).
+// A version 2 snapshot's Planned is TestGridDB_ALockedWeekReadsItsSnapshot's.
 func TestGridDB_PlannedAndDifference(t *testing.T) {
 	w, svc, locks := newGridWorld(t)
 	planned, visitor, unplanned := w.person(w.a), w.person(w.b), w.person(w.a)
@@ -83,5 +83,17 @@ func TestGridDB_PlannedAndDifference(t *testing.T) {
 	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, q.Unit, w.week); err != nil {
 		t.Fatalf("PREMISE: head office locks the week: %v", err)
 	}
-	noPlan("a Phase D lock", q)
+	g, err = svc.Grid(w.ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !g.Planned || g.PlannedTotal != nil || g.DifferenceTotal != nil {
+		t.Errorf("a Phase D lock: planned read %v, footer %s %s; want read, — and —", g.Planned, num(g.PlannedTotal), num(g.DifferenceTotal))
+	}
+	for _, r := range g.Rows {
+		if r.NotInSnapshot || !r.PlanNotComputed || r.Planned != nil || r.Difference != nil {
+			t.Errorf("a Phase D lock: %v not in the snapshot %v, not computed %v, Planned %s, Difference %s; want a snapshot "+
+				"row, not computed, no value", r.EmployeeID, r.NotInSnapshot, r.PlanNotComputed, num(r.Planned), num(r.Difference))
+		}
+	}
 }

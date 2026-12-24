@@ -283,9 +283,11 @@ değer başlangıçta panic; boş = hiçbiri). Değer repoya yazılmaz: bir k8s 
     (donmuş yükümlülük = ev satırının Fixed'i, T7 (a)), `overtime_applies` (donmuş uygunluk biti, ev ve ziyaretçi satırında, T10 (a));
   - 00164: `planned_minutes` (her satırda, ziyaretçi dahil; 0 = plan yok). Overtime saklanmaz: donmuş kapsamlı dakika eksi donmuş Fixed.
 - **`figures_version`** "bu satır Faz E öncesi mi?" sorusunun tek cevabıdır: NULL = Faz D görüntüsü, `1` = 00163'ün sütunları, `2` =
-  00164'ün sütunu da. Freezer `2` yazar. Okuyucu sütunun varlığını sürümden okur, NULL'un anlamını tahmin etmez. **Bekleyen: T8** —
-  §2.2'nin *"canlı rakama düşmez"* kuralı Faz D satırında T8'le tamamlanır: o güne dek Faz D kilidinin haftası Overtime sayfasında canlı
-  puanlanır, Work Hours'ta Faz E sütunları çizilmez.
+  00164'ün sütunu da. Freezer `2` yazar. Okuyucu sütunun varlığını sürümden okur, NULL'un anlamını tahmin etmez. **T8 (a)** (kullanıcı
+  kararı 2026-12-24 07:05Z, koordinatör iletti) §2.2'nin *"canlı rakama düşmez"* kuralını Faz D satırında tamamlar: Faz D kilidinin haftası
+  motorda `NotComputed`'tır (`overtime.Input.PreLock`), Overtime sayfasında *"Not computed when the week was locked"* der ve ayın neti
+  *"—"* olur (haftayı açıp yeniden kilitlemeyi söyleyen cümleyle); Work Hours'ta görüntünün tuttuğu kişinin Faz E hücreleri aynı cümleyi
+  yazar (sürüm `1`'de yalnız Planned ve Difference). Kilitten sonra gelen kişi canlıdır.
 - **§3.2'nin Faz E cümlesi:** görüntü artık kişi kimliği ve dakikadan fazlasını taşır — sayılar (kredi günü, kovaya düşmeyen punch,
   planlı dakika) ve türetilmiş bir uygunluk biti (aylık ödeme + tam zamanlı + kontrat). İzin tipi, gerekçe, ödeme tipinin kendisi ve ad yine
   taşınmaz. Kredinin dakikası da taşınmaz: donmuş yükümlülük ondan zaten düşülmüştür; Overtime sayfasının kilitli hafta ipucu kredi

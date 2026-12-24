@@ -174,9 +174,12 @@ func workHoursSheet(e workhours.Export, unitName string) xlsx.Sheet {
 	}
 	header = append(header, xlsx.Cell{Text: "Signature", Look: xlsx.Header})
 	// pair is the two columns' cells of a row or of the Total row.
-	pair := func(fixed, overtime *int64, look xlsx.Look) []xlsx.Cell {
-		if !columns {
+	pair := func(fixed, overtime *int64, notComputed bool, look xlsx.Look) []xlsx.Cell {
+		switch {
+		case !columns:
 			return nil
+		case notComputed:
+			return []xlsx.Cell{{Text: workHoursNotComputed, Look: look}, {Text: workHoursNotComputed, Look: look}}
 		}
 		return []xlsx.Cell{{Text: workHoursFixed(fixed), Look: look}, {Text: workHoursSigned(overtime).Text, Look: look}}
 	}
@@ -186,7 +189,7 @@ func workHoursSheet(e workhours.Export, unitName string) xlsx.Sheet {
 			row = append(row, xlsx.Cell{Text: workHoursExportCell(x.Days[d]), Look: xlsx.Table})
 		}
 		row = append(row, xlsx.Cell{Text: shiftplan.FormatScreen(x.Total), Look: xlsx.Table})
-		row = append(row, pair(x.Fixed, x.Overtime, xlsx.Table)...)
+		row = append(row, pair(x.Fixed, x.Overtime, x.NotComputed, xlsx.Table)...)
 		return append(row, xlsx.Cell{Look: xlsx.Table})
 	}
 	rows := [][]xlsx.Cell{header}
@@ -204,7 +207,7 @@ func workHoursSheet(e workhours.Export, unitName string) xlsx.Sheet {
 		footer = append(footer, xlsx.Cell{Text: shiftplan.FormatScreen(m), Look: xlsx.Header})
 	}
 	footer = append(footer, xlsx.Cell{Text: shiftplan.FormatScreen(total), Look: xlsx.Header})
-	footer = append(footer, pair(e.FixedTotal, e.OvertimeTotal, xlsx.Header)...)
+	footer = append(footer, pair(e.FixedTotal, e.OvertimeTotal, false, xlsx.Header)...)
 	rows = append(rows, append(footer, xlsx.Cell{Look: xlsx.Header}))
 	if len(e.After) > 0 {
 		rows = append(rows, nil, []xlsx.Cell{{Text: "After the lock", Look: xlsx.Plain}})

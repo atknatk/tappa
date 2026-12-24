@@ -157,6 +157,9 @@ templ overtimeTr(v OvertimeView, r OvertimeRowView) {
 				if r.NoPunches {
 					<span class="block font-sans text-xs font-normal text-ink/70">No clock-ins in the month: no shortfall charged</span>
 				}
+				if r.NetNotComputed != "" {
+					<span class="block font-sans text-xs font-normal text-ink/70">{ r.NetNotComputed }</span>
+				}
 			</td>
 		}
 	</tr>

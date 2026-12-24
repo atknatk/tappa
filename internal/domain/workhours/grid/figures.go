@@ -337,7 +337,7 @@ func (s *Service) Freeze(ctx context.Context, q *store.Queries, tenantID uuid.UU
 // nil when the business has no overtime reader (the release switch off, or the wiring handed no source): the rows are
 // Phase D's, figures_version NULL. So are they when the month passed the countable cap (ErrTooMany): the week's own
 // read is under its cap (Freeze read it), so the lock -- the payroll hours -- goes ahead, and a cut month read is not
-// frozen; the Overtime page cannot net that month either (it says too many). Bekleyen: T8 -- the week's "not computed".
+// frozen; the Overtime page cannot net that month either (it says too many), and the week reads "not computed" (T8 (a)).
 func (s *Service) lockFigures(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week, people []workhours.Person) (map[uuid.UUID]*worklock.Figures, error) {
 	if len(people) == 0 || s.overtimeOn == nil || s.credits == nil || s.weeks == nil || !s.overtimeOn(tenantID) {
 		return nil, nil
@@ -373,6 +373,12 @@ func (s *Service) lockFigures(ctx context.Context, q *store.Queries, tenantID uu
 		r, ok := weeks[p.EmployeeID]
 		if !ok {
 			return nil, fmt.Errorf("workhours: the overtime read has no week for a snapshot person")
+		}
+		if r.State == overtime.NotComputed {
+			// The person's home week is locked before Phase E (a visitor here: the unit-week being locked is not locked,
+			// so no home row is). Their standing at that lock is unknown, and an empty reason is not "eligible": this unit
+			// keeps no figure for them either, and the row is Phase D's (T8 (a)).
+			continue
 		}
 		f := &worklock.Figures{Version: worklock.FiguresVersion, Applies: r.Reason == "", Planned: plan[p.EmployeeID].Minutes}
 		if p.Home {

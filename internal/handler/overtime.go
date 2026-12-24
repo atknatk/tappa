@@ -26,8 +26,10 @@ package handler
 // "as locked" and names the frozen credit days (the snapshot keeps no credit minutes), and a frozen "not eligible" with
 // no live reason is its own sentence.
 //
-// NOT DRAWN YET. Waiting on the user: the credit line (T17), the footer and summary (T20), a lock from before Phase E
-// (T8 -- today such a week is the live read) and the window note (T5, T6).
+// A WEEK LOCKED BEFORE PHASE E (T8 (a)) is "Not computed when the week was locked" -- never the live read (ADR 0053
+// §2.2) -- and its month has no net: a muted "—" and the sentence that says to lock the week again.
+//
+// NOT DRAWN YET. Waiting on the user: the credit line (T17), the footer and summary (T20) and the window note (T5, T6).
 //
 // THE AMBER ROW (choice 10). A person whose worked records in the month sit at more than one venue -- each venue is one
 // unit by workhours.UnitOf's rule: the home venue the home unit, any other venue the venue's own -- is drawn amber with
@@ -425,8 +427,19 @@ func overtimeRowOf(row tenant.OvertimeRow, m overtime.MonthResult, scored bool, 
 	}
 	out.NetIncomplete = m.Incomplete
 	out.NoPunches = m.Exempt == overtime.NoPunches
+	if m.NotComputed {
+		// No net, so no "no shortfall charged" either.
+		out.Net, out.NetNotComputed, out.NoPunches = pages.OvertimeFigure{Text: overtimeNone, Tone: "none"}, overtimeNetNotComputed, false
+	}
 	return out
 }
+
+// overtimeWeekNotComputed and overtimeNetNotComputed are T8 (a)'s cell and month: a week whose lock snapshot predates
+// Phase E keeps no figure, and the month is not netted short of it.
+const (
+	overtimeWeekNotComputed = "Not computed when the week was locked"
+	overtimeNetNotComputed  = "Not computed: a week was locked before overtime was kept. Unlock the week and lock it again."
+)
 
 // overtimeUnitsOf is choice 10's line: the units of the person's worked venues when there is more than one, "" otherwise.
 // The venues are tenant.OvertimeRows' order (name, then id); the home venue is named as the home unit, and a generic
@@ -478,6 +491,13 @@ func overtimeCellOf(wk overtime.WeekResult, home tenant.Unit, open bool) pages.O
 	switch {
 	case wk.State == overtime.NotEmployed || wk.Reason != "":
 		return pages.OvertimeCellView{OvertimeFigure: pages.OvertimeFigure{Text: overtimeNone, Tone: "none"}}
+	case wk.State == overtime.NotComputed:
+		// The link stays: the week is relocked on Work Hours.
+		c := pages.OvertimeCellView{OvertimeFigure: pages.OvertimeFigure{Text: overtimeWeekNotComputed, Tone: "none"}}
+		if open {
+			c.Href = workHoursURL(home.Key(), wk.Week)
+		}
+		return c
 	case wk.State == overtime.NotOver:
 		return pages.OvertimeCellView{OvertimeFigure: pages.OvertimeFigure{Text: "week not over", Tone: "none"}}
 	}

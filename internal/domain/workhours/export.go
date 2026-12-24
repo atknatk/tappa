@@ -63,6 +63,8 @@ type ExportRow struct {
 	// Fixed and Overtime are the week's, as the grid's row draws them (Row.Fixed, Row.Overtime: nil is "—"), when the
 	// export read them (Export.Overtime).
 	Fixed, Overtime *int64
+	// NotComputed is the row's Row.NotComputed: the week was locked before Phase E, and both cells say so (T8 (a)).
+	NotComputed bool
 }
 
 // ExportWeek is a week the range touches, as its lock stood at the read.

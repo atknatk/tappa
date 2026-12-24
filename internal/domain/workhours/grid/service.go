@@ -201,7 +201,7 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 		return weekRead{}, err
 	}
 	g.Overtime, g.HolidayCredit = cols.state, cols.holidayCredit
-	planned, plannedRead, err := weekPlanned(ctx, q, gq, w, limited, snap)
+	planned, planNotComputed, plannedRead, err := weekPlanned(ctx, q, gq, w, limited, snap)
 	if err != nil {
 		return weekRead{}, err
 	}
@@ -229,6 +229,9 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 	}
 	out.figs = figs
 
+	// A footer over a row that is not computed (T8 (a)) would be a sum short of that row: it is "—" instead. A visitor
+	// has no Fixed (setOvertime), so a not computed visitor shortens the Overtime footer alone.
+	var fixedShort, overtimeShort, planShort bool
 	for _, p := range w.People {
 		a := about[p.EmployeeID]
 		f := figs[p.EmployeeID]
@@ -283,6 +286,7 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 			setOvertime(&row, r, p.Home)
 		}
 		setPlanned(&row, planned[p.EmployeeID])
+		row.PlanNotComputed = planNotComputed[p.EmployeeID]
 		if !row.NotInSnapshot {
 			for i := range 7 {
 				g.DayTotals[i] += row.Cells[i].Minutes
@@ -292,8 +296,20 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 			addTotal(&g.OvertimeTotal, row.Overtime)
 			addTotal(&g.PlannedTotal, row.Planned)
 			addTotal(&g.DifferenceTotal, row.Difference)
+			fixedShort = fixedShort || (row.NotComputed && p.Home)
+			overtimeShort = overtimeShort || row.NotComputed
+			planShort = planShort || row.PlanNotComputed
 		}
 		g.Rows = append(g.Rows, row)
+	}
+	if fixedShort {
+		g.FixedTotal = nil
+	}
+	if overtimeShort {
+		g.OvertimeTotal = nil
+	}
+	if planShort {
+		g.PlannedTotal, g.DifferenceTotal = nil, nil
 	}
 	sortRows(g.Rows)
 	out.grid = g

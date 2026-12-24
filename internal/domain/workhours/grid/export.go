@@ -109,7 +109,7 @@ func fold(q workhours.ExportQuery, weeks []workhours.Grid) workhours.Export {
 				x = rowOf(set, r)
 			}
 			if x != nil && out.Overtime == workhours.OvertimeRead {
-				x.Fixed, x.Overtime = r.Fixed, r.Overtime
+				x.Fixed, x.Overtime, x.NotComputed = r.Fixed, r.Overtime, r.NotComputed
 			}
 		}
 	}

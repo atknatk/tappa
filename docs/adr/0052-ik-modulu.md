@@ -1929,8 +1929,11 @@ dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan 
     iletti. Biti kapalı, canlı nedeni olmayan kilitli hafta *"Not eligible — when the week was locked"* der (görüntü neden taşımaz).
 16. **ADR 0053'ün Faz E notu** (M17-38 seçim 15) **kabul edildi** — kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; not ADR
     0053'ün sonundadır.
+17. **T8 → (a)** Faz E öncesi kilitlenmiş hafta (`figures_version` NULL) *"kilitten önce hesaplanmamış"*tır; ayın neti *"—"* ve haftayı
+    yeniden kilitlemeyi söyleyen cümle (bordroya eksik net gitmez). Kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; ADR 0053
+    §2.2 (canlıya düşülmez). Uygulama `m17-t8-prelock` (migration yok).
 
-**Kullanıcı kararı bekleyenler:** T5, T6, T8, T9, T14, T17, T20, T21. T5, T14 ve T20
+**Kullanıcı kararı bekleyenler:** T5, T6, T9, T14, T17, T20, T21. T5, T14 ve T20
 koordinatörün onay listesindeydi ve oradan çıkarıldı:
 - T5'in önerisi HR-REF §4.4.1'in açık takvim Pazar'ından kartın kendi gerekçesiyle sapar (üçüncü göz, 2026-12-23);
 - T14'ünki kaynağa değil bir koordinatör kararına (Q99 (b), 2026-12-22) dayanır;
@@ -1968,10 +1971,10 @@ uzak dallara karşı yeniden ölçülür. Uygulanmış hiçbir migration değiş
    Kapanışta okunur.
 9. **Sorular — cevap ve kaydın yeri.**
    - Cevaplı (yukarıdaki *Faz E notu*, madde numarasıyla): T1 (1), T2 (2), T3 (3), T4 (4), T11 (5), T12 (6), T13 (7), T15 (8), T16 (9),
-     T18 (10), T19 (11), T22 (12), T23 (13), T7 (14), T10 (15). Uygulandıkları kartlar: T1–T4, T11 → M17-38; T12, T13, T15, T16 → M17-39;
-     T18, T19 → M17-40; T22, T23 → M17-41; T7, T10 → M17-38 ve M17-39 (`m17-t7-t10-snapshot`).
-   - **Bekleyen:** T5 (hafta ne zaman biter; M17-38 seçim 9) · T6 (çalışılan dakika ve görünüm; M17-38 seçim 6, M17-39) · T8 (Faz E
-     öncesi kilit ayın netinde; M17-38, M17-40) · T9 (kredinin görünümü; M17-38 seçim 7) · T14 (sınırlı ziyaretçinin Overtime'ı; M17-39,
+     T18 (10), T19 (11), T22 (12), T23 (13), T7 (14), T10 (15), T8 (17). Uygulandıkları kartlar: T1–T4, T11 → M17-38; T12, T13, T15, T16 →
+     M17-39; T18, T19 → M17-40; T22, T23 → M17-41; T7, T10 → M17-38 ve M17-39 (`m17-t7-t10-snapshot`); T8 → M17-38, M17-39, M17-40
+     (`m17-t8-prelock`).
+   - **Bekleyen:** T5 (hafta ne zaman biter; M17-38 seçim 9) · T6 (çalışılan dakika ve görünüm; M17-38 seçim 6, M17-39) · T9 (kredinin görünümü; M17-38 seçim 7) · T14 (sınırlı ziyaretçinin Overtime'ı; M17-39,
      M17-40) · T17 (kredi satırı; M17-40) · T20 (özet ve footer; M17-40) · T21 (yayın; M17-41).
    - Her cevap geldiğinde kaydı buraya, dayanağıyla (kullanıcı kararı ya da kaynağın bölümü) girer; dayanaksız öneri girmez.
 10. **ADR 0053.** Faz E notu (görüntünün şeması, M17-38 seçim 15) **Kabul edildi** — kullanıcı kararı 2026-12-24 07:05Z, koordinatör
