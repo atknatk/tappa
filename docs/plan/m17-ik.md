@@ -10566,7 +10566,8 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
   bekçisi yalnız `transactions` ve `transaction_reviews`'u kabul eder (00112:732).
 - Rehber: *"Deduplicate by `id` + `version`"* (`docs/api/integration-guide.md:790`, :1326, :1391; `openapi.yaml:955`) ve `voided`
   hiç üretilmez (`integration-guide.md:718`, :1378).
-- Panelin iptal yolunda 55P03 bugün varsayılan dala düşer: 500 `failed` (`internal/handler/voidwrite.go:141`). Var olan 503 cümlesi
+- Panelin iptal yolunda INSERT'in dışındaki bir 55P03 bugün varsayılan dala düşer: 500 `failed` (`internal/handler/voidwrite.go:141`);
+  INSERT'inki `void.belt`'ten `ErrRefused` olur, 503 (düzeltme 2026-12-24). Var olan 503 cümlesi
   `voidSentenceUnavailable`'dır (`void.ErrRefused` dalı).
 - Yayımlanmış şema iki yerde kapalıdır (`internal/handler/api/openapi.yaml` 1309-1326 ve 1386-1403):
   - `version` `[1]`, `status` `[valid]`, `channel` `[nfc, qr]`;
@@ -10681,8 +10682,12 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
    önce yazılan iptal akmaz. Kapamak yazılmış olayı silmez; yeniden açmada aradaki iptaller akmaz.
 6. İkinci iptal `transaction_voids_one_per_record`'da reddedilir; `punch_events_once`'a ulaşılmaz. 55P03'te panel yazması geri
    alınır, `audit_log` satırı da; cevap 503 ve `voidSentenceUnavailable`.
-   - **55P03 → 503 hiçbir cevaba bağlı değildir** (2026-12-24): bugünkü iptal yolu da 55P03'te 500 `failed` verir. Ayrı dalda
-     (`m17-46-503`) bu karttan önce yapılır; bu kart onu var sayar ve yalnız olay yazımının 55P03'ünün aynı cevaba düştüğünü ölçer.
+   - **55P03 → 503 hiçbir cevaba bağlı değildir** (2026-12-24). Kodun okuması: INSERT'in (ve onun tetikleyicilerinin) 55P03'ü bugün de
+     `void.belt`'ten `ErrRefused`'a, yani 503 ve `voidSentenceUnavailable`'a düşer; 500 `failed`'a düşen yalnız INSERT'in **dışındaki**
+     55P03'tür (karar anahtarları, iz). Bugün o adımların hiçbiri `lock_timeout` koymaz (yalnız Hold, o da kendi cevabıyla), yani 500
+     bugün depodaki ayarlarla erişilemez bir daldır. Dal `m17-46-503` o dalı da 503'e çevirir (`db.LockWaitExpired`); bu kart onu var
+     sayar. Olay yazımı `transaction_voids`'un tetikleyicisindeyse 55P03'ü INSERT'in içindedir ve aynı 503'e düşer; kart bunu bir testle
+     ölçer.
 7. Down `voided` satırı varken 55000 ve hiçbir şey değişmez.
 8. Akışta, webhook'ta ve log'da gerekçe ve not yok.
 9. Tap yolu `TestLockOrder_TheTapWaitsOnNoUnitKey` ve `TestPhaseB_ThePersonsTapLockIsUnchanged` ile değişmeden yeşil.
