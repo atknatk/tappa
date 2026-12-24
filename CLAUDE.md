@@ -245,6 +245,9 @@ internal/domain/shifts/  vardiya planının yazma yolu (M17-14, ADR 0052; M17-15
                       ziyaretçiler; Fixed sütunu `UnitShare.Fixed`'dir (birimin payı, `Allocation.Budget` değil) —, etiket
                       okuyucusu tüketici arayüzüdür (`Labels`, M17-23 bağlar) ve plan günlüğü. Sayfa `internal/handler/shifts.go`;
                       haftalık plan PDF'i `internal/handler/shiftspdf.go` (M17-18).
+                      Planlı dakikanın tek yolu `planned.go`'dur (M17-39, `PlannedMinutes`): birimin haftasının canlı plan
+                      satırları ve kişi başına planlı dakika, çağıranın işleminde; Shifts grid'inin hücreleri ve Planned Hours'u
+                      ile Work Hours'un Planned sütunu ondandır.
                       Plan etiketi (M17-23, ADR 0052 Ç4) replace-day'in etiket koludur (`ReplaceDays.Label`); izinle ilgili yarıyı
                       yalnız tüketici arayüzü `LeavePlan`'la tanır (`LockPerson` → `PlanDays` → `WritePlan`, `Refusal`; leave shifts'i
                       import eder, tersi olmaz). İki kol da kişinin `'shift-plan:'` kilidinden sonra `'leave:'` kilidini alır (sıra
