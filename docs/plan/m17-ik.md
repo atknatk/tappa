@@ -10728,15 +10728,22 @@ M17-47'dedir.
 
 **Kapsam dışı.** İptalin ve onayın `/v1` yazma ucu (M17-47); geriye dönük akış; holding kolu; manuel kaydın ayrı okuma ucu (M17-53, 11b (a2)).
 
-## M17-53 — `/v1`: manuel kaydın ayrı okuma ucu (taslak kart, 2. yazım)
+## M17-53 — `/v1`: manuel kaydın ayrı okuma ucu (taslak kart, 3. yazım)
 
-> **Durum: TASLAK — 2. yazım (2026-12-24), lens incelemesi bekleniyor. Kod yok.** Kullanıcı Faz F'yi *"hepsi önerildiği gibi"*
+> **Durum: TASLAK — 3. yazım (2026-12-24), lens incelemesi bekleniyor. Kod yok.** Kullanıcı Faz F'yi *"hepsi önerildiği gibi"*
 > cevapladı (2026-12-24, koordinatör iletti): 11b (a2) geçerlidir. Manuel kayıt akışa girmez, RMS'e bu uçtan gider (K-6 (b),
 > ADR 0054). Kartın yeri ve ayrılığı `dc kararı`dır (2026-12-24): M17-46'dan sonra gelir, M17-47'ye katılmaz. Aşağıdaki seçimler
 > ÖNERİ'dir.
 > 2. yazım (2026-12-24): koordinatör 1. yazımın üç sorusunu cevapladı (S1 (b), S2 (a), S3 (a); *"Sorular"*). S1 (b) yeni bir OAuth
 > kapsamı getirir (seçim 8). Kapsamın kaydı ölçülürken açık bir boşluk bulundu: var olan istemcinin izinli kapsamlarını genişleten
 > yazar yok. Bu S4'tür; koddan önce koordinatöre gider.
+> 3. yazım (2026-12-24): lens 61689a5f'de RED verdi (iki ORTA, üç DÜŞÜK); düzeltmeler ve koordinatörün kararları aşağıda:
+> - eş mekânın lokasyonu `holding_site_locations`'tan okunur (seçim 3);
+> - adlı bedel geç yazılan kayıttır ve frenini adlandırır (seçim 1);
+> - yürüyüş sırasındaki ekleme boşluğu adlandırıldı (seçim 6);
+> - takvim günü / iş günü farkı adlandırıldı (seçim 1);
+> - kapsamla rota arasındaki boşluk ve aynı sürüm kuralı eklendi (seçim 8);
+> - S4 cevaplandı; onay ekranı yer tutucusu kullanıcıya gidenle eşlendi.
 
 **Ölçülen bugün** (dal `m17-42-decisions`, 904b2461).
 - **Rehber manuel kaydı RMS'e bırakır:** *"manual records are your system's"* (`docs/api/integration-guide.md:661`, TR
@@ -10795,8 +10802,19 @@ M17-47'dedir.
    - RMS bordroyu dönem dönem okur (`/v1/timesheets`'in modeli: aynı parametreler, en çok 31 gün).
    - Yeniden okuma idempotenttir: RMS kaydı `id` ile eşler ve `status`'unu son okumadan alır.
    - Yeni tablo, yeni yazar ya da tetikleyici yoktur; §4.3'ün yazar listesi değişmez.
-   - **Adlı bedel:** RMS'in artık okumadığı kapanmış bir dönemde sonradan yazılan bir iptal ya da karar, o dönem yeniden okunmadıkça
-     RMS'e ulaşmaz. Rehber bunu açıkça söyler: *"açık dönemi her okumada yeniden okuyun"*.
+   - **Adlı bedel — "Tappa'da kilitlenmemiş ama RMS'te kapanmış dönem":** RMS bir dönemi kapattıktan sonra o döneme yazılan manuel
+     kayıt, o dönem yeniden okunmadıkça RMS'e ulaşmaz. Aynısı kayda sonradan verilen karar, onaylanan talep ve iptal için geçerlidir.
+     - **Fren:** manuel kaydın dört yolu (yazma, karar, talep kararı, iptal) kilitli haftada reddedilir (`tenant.ErrWeekLocked`).
+       Dördü de birimin anahtarını işlemin ilk ifadesi olarak alır (`internal/domain/worklock/worklock.go` başlığı, FD-6). Manuel
+       satırın kemeri 00162'dir (`WHEN channel = 'manual'`).
+     - **Rehber:** entegratör RMS'teki dönem kapanışını Taptime'ın hafta kilidine bağlar. Bir dönemi, haftaları Taptime'da
+       kilitlendikten sonra kapatır ve o ana dek açık dönemi her okumada yeniden okur.
+   - **Takvim günü, iş günü değil:** dönem kaydın kendi `occurred_at`'inin işletme dilimindeki takvim günüdür. `/v1/timesheets` ise
+     bir vardiyayı **başladığı** yerel güne sayar (girişle çıkışı defter motoru eşler, rehber §9.1). Dönem sınırında bunlar ayrışır:
+     son günün 18:00 girişini kapatan 02:00 manuel çıkışı bu uçta **sonraki** dönemin okumasındadır, timesheets ise vardiyayı bu
+     dönemde sayar. Hizalamak ucuz değil: manuel satır `business_day_start` taşımaz (CLAUDE.md §5), eşleme defter motorunun işidir.
+     **Seçim: takvim günü; fark adlı bedeldir.** Rehber bunu söyler ve sınırdaki kaydı eşlemek için dönemi bir gün taşan okumayı
+     önerir.
    - Reddedilen seçenek, sıralı değişiklik akışı: yeni bir append-only izdüşüm ve sayaç gerekir. Bu §4.3'ün yazar listesini genişletir
      ve kullanıcı onayı ister; dönem okuması aynı ihtiyacı onsuz karşılar.
 2. **Öğe** (alan adları önerisi; `punchwire`'ın adlandırması):
@@ -10810,8 +10828,16 @@ M17-47'dedir.
    - `employee` alanları akıştaki gibi anlık görüntü **değildir**: manuel satır görüntü taşımaz, değerler okuma anının çalışan
      satırıdır. Rehber bunu söyler.
 3. **Kapsam: yalnız işverenin kendi çalışanları** (`scope` parametresi yok). Eş mekândaki kendi kaydı (`site_*` dolu) API anahtarıyla
-   görünür; `location` alanları akışın K-32 kuralıyla **eşin** lokasyonunu adlandırır. OAuth token'ıyla görünmez (OA-4). Sahanın
-   tarafı (eşin çalışanının bu işletmedeki manuel kaydı) bu uçta yoktur: o kayıt işverenindir, RMS'i de işverenin RMS'idir.
+   görünür, OAuth token'ıyla görünmez (OA-4). Sahanın tarafı (eşin çalışanının bu işletmedeki manuel kaydı) bu uçta yoktur: o kayıt
+   işverenindir, RMS'i de işverenin RMS'idir.
+   - **Eşin lokasyonunun adı** (lens ORTA 1, koordinatör kararı 2026-12-24): eş mekân satırında yalnız `site_location_id` vardır.
+     `tappa_app` eşin `locations` satırını RLS altında okuyamaz. Ad, ADR 0027'nin kapalı listesindeki `holding_site_locations`'tan
+     gelir; liste genişlemez. İşverenin okuyucuları onu zaten kullanır (`internal/db/holding.go:292-298`, `Holding.SiteLocations`).
+   - Öğenin `location`'ı fonksiyonun döndürdüğüdür: `id` (`site_location_id`), `externalRef` (`location_external_ref`), `name`
+     (`location_name`). Fonksiyon şirket kodunu döndürmez, bu yüzden öğe K-32'nin `company` alanını taşımaz (akışın `Location`'ından
+     farkı budur).
+   - **Adlı bedel:** fonksiyon yalnız canlı üyelikte cevap verir (üyelik bitince 0 satır, ADR 0027 §6). Üyelik bittikten sonra eski
+     bir eş mekân kaydının `location.id`'si kalır, `externalRef` ve `name` null olur.
 4. **Anahtar:** M17-46'nın işletme başına anahtarı (`dc kararı` EK 2 (B); M17-46 seçim 3'ün sütunu). Uç bu anahtarı okur, kendi
    anahtarı yoktur.
    - **Kapalı** (S2 (a)): 404 `not_found`, kendi cümlesiyle (*"Manual records are not opened for this business."*, metin önerisi). Yeni hata
@@ -10830,6 +10856,9 @@ M17-47'dedir.
    - `nextCursor` yalnız `hasMore` iken dolu.
    - Bir sayfa bir **an görüntüsü** değildir: sayfalar arasında bir kayıt iptal edilirse sonraki okuma onu `voided` gösterir. Rehber
      *"dönemi baştan sona okuyun, sonra `id` ile eşleyin"* der.
+   - **Yürüyüş sırasında ekleme boşluğu (adlı bedel):** yürüyüş sürerken imlecin **gerisine** `(occurred_at, id)` sırasında yazılan
+     kayıt o okumada görünmez. Örnek: geriye tarihli bir manuel kayıt. Kayıt dönemin bir sonraki okumasında görünür; rehberin
+     *"açık dönemi yeniden okuyun"* kuralı onu kapatır.
 7. **Sorgu:** `db/queries/manualrecords.sql` (ad önerisi), tek ifade, `WithTenant` + açık `tenant_id` (§4.5). Karar ve iptal LEFT
    JOIN'dir. Askıda açıktır (okuma, ADR 0028 §10). İstek `tenant.APIReadTimeout` altında koşar.
    - İndeks kart açılırken `EXPLAIN` ile ölçülür. Gerekirse kısmi indeks `(tenant_id, occurred_at, id) WHERE channel = 'manual'`,
@@ -10844,8 +10873,8 @@ M17-47'dedir.
      kapsamla birlikte genişler. Down kuralı M17-43'ünkidir: yeni kapsamlardan birini taşıyan satır varken 55000, hiçbir şey değişmez.
      M17-43 ile M17-53'ün sırası: kapsam 00167'de doğar, rota M17-53'ün kodunda bağlanır. 00167 M17-53'ten önce birleşir.
    - `routeScopes`'a `GET /v1/manual-records` → `manual-records:read`. `punches:read` bu rotayı açmaz.
-   - **Onay ekranı** (`scopeLabels`, kullanıcıya görünen metin): yer tutucu *"Read the clock-ins and clock-outs your managers entered
-     by hand"*. Kullanıcı onaylayana dek yer tutucudur, onaysız yayımlanmaz.
+   - **Onay ekranı** (`scopeLabels`, kullanıcıya görünen metin): yer tutucu *"Read the time records your managers entered by hand"*
+     (kullanıcıya gidenle aynı metin, koordinatör 2026-12-24). Kullanıcı onaylayana dek yer tutucudur, onaysız yayımlanmaz.
    - **ADR 0047 §8.2'ye tarihli not:** kapsam tablosuna bir satır; OA-4 bu uca da uygulanır.
    - **API anahtarı** bugünkü kuralla, akıştaki gibi: kapsam sormadan geçer (`Full`); API'si kapalı işletmede 403 `api_disabled`;
      `own_only` false (eş mekân kaydı görünür, seçim 3).
@@ -10857,27 +10886,36 @@ M17-47'dedir.
      5. parametreler (400).
    - Var olan bağlı uygulamanın bu kapsamı alması için (1) istemcinin izinli kapsamı genişlemeli (S4), (2) işletme sahibi yeniden
      onay vermelidir. Uygulamanın var olan onayları ve token'ları olduğu gibi kalır.
+   - **Kapsamla rota arasındaki boşluk (lens DÜŞÜK 5):** kapsam 00167'de M17-53'ün rotasından önce doğar. Arada bir istemci bu kapsamla
+     kaydedilebilir ve onay alabilir, ama kapsam hiçbir rotayı açmaz (OAuth token'ı her rotada eskisi gibi kendi kapsamıyla ölçülür).
+     - **Kural:** 00167 ile M17-53 `main`'e aynı sürümde girer.
+     - M17-53 yeni bir test ekler: `oauth.KnownScopes`'un her kapsamı `routeScopes`'ta en az bir rotayı açar. CONTROL: rotası olmayan
+       ekilmiş bir kapsam testi kırmızıya çevirir. Adı kart açılırken yazılır.
 
 **Sorular.**
 - **Cevaplandı (koordinatör, 2026-12-24):**
   - **S1 → (b)**, yeni kapsam (seçim 8);
   - **S2 → (a)**, 404 `not_found` + kendi cümlesi (seçim 4);
   - **S3 → (a)**, `_from` öncesi kayıt listelenmez (seçim 4).
-- **Açık — S4 (koordinatöre; koddan önce; M17-43'ün iki yeni kapsamı da aynı boşluğa düşer):** var olan bir istemcinin izinli
-  kapsamları nasıl genişler?
-  - (a) operatör uygulamayı yeni bir istemci olarak yeniden kaydeder. Yeni `client_id` ve sır olur; eski istemcinin onayları ayrı
-    durur, iki kayıt aynı uygulamayı adlandırır.
-  - (b) yeni bir operatör yazarı, örneğin `op_set_oauth_client_scopes` (ad önerisi). `allowed_scopes`'u yalnız kapalı kümenin içinde
-    değiştirir ve `operator_audit_log`'a yazar. Var olan onayları genişletmez. ADR 0021'in `op_*` listesini genişletir, kullanıcı
-    onayı ister. 00167'ye katılabilir.
-
-  **Öneri (b):** tek kayıt tek uygulamadır; onayların genişlememesi ilkesi aynen kalır.
+  - **S4 → (b)** (2026-12-24, koordinatör, kullanıcı vekâleti). Soru: var olan bir istemcinin izinli kapsamları nasıl genişler? M17-43'ün
+    iki yeni kapsamı da aynı boşluğa düşüyordu.
+    - Yeni bir operatör yazarı (ad önerisi `op_set_oauth_client_scopes`). **Yalnız kod**; A yazar, M17-43'ün 00167'sinde. Bu kartın işi
+      değildir, M17-53 ona dayanır.
+    - Koşullar:
+      - `allowed_scopes`'u yalnız kapalı kümenin içinde değiştirir;
+      - her değişiklik `operator_audit_log`'a yazılır;
+      - var olan onayları ve token'ları genişletmez;
+      - ADR 0021'in `op_*` listesi bu yazarla genişler.
+    - **Üretimde bir istemciye kapsam vermek ayrı bir kullanıcı sözüdür.** Yazarın varlığı o izni vermez.
+    - Reddedilen (a): uygulamayı yeni istemci olarak yeniden kaydetmek. Yeni `client_id` ve sır gerekir ve iki kayıt aynı uygulamayı
+      adlandırır.
 
 **Kırmızı çizgi.**
 - **§4.3:** yazma yok. `transactions`, `transaction_reviews`, `transaction_voids` ve `punch_events` yalnız okunur. Yazar listesi
   değişmez.
 - **§4.5:** `tappa_app`, RLS, açık `tenant_id`. Eşin satırı yalnız işverenin kendi kaydıdır (`tenant_id` = anahtarın işletmesi).
-  Holding fonksiyonu çağrılmaz. OAuth'ta eş verisi yoktur (OA-4).
+  Kapalı listedeki `holding_site_locations` çağrılır; liste genişlemez (seçim 3). OAuth'ta eş verisi yoktur (OA-4); fonksiyon yalnız
+  API anahtarının okumasında çağrılır.
 - **§4.6:** reddedilen ve `awaiting` kayıt da listelenir; hiçbir kayıt cevaptan düşmez. `status` söyler.
 - **§7:** not, gerekçe, yazan ve kişisel alanlar telde yoktur. Log yalnız sınıf taşır. Okuyucu kişisel alan taramasının
   (`internal/domain/tenant/personaldetails_scan_test.go`) dışında kalır, çünkü kişisel tabloyu okumaz.
@@ -10892,10 +10930,16 @@ M17-47'dedir.
    ayrı vakalardır. `voided` kararın üstündedir. `fromClaim` yalnız talep onayının satırında true'dur.
 3. Tap kanalının satırı (`nfc`, `qr`, `qr_live`), `practice` satırı ve başka işletmenin satırı listelenmez. RLS izolasyon testi
    ayrıca koşar (A'nın bağlamı B'yi görmez; §8, test sorguda `tenant_id` süzgeci olmadan).
-4. Eş mekân kaydı: API anahtarıyla eşin lokasyonu adlandırılır; OAuth token'ıyla görünmez. Sahanın tarafında görünmez.
+4. Eş mekân kaydı:
+   - API anahtarıyla eşin lokasyonu `holding_site_locations`'ın değerleriyle adlandırılır; `company` yok.
+   - Üyelik bittikten sonra `id` kalır, `externalRef` ve `name` null olur.
+   - OAuth token'ıyla görünmez. Sahanın tarafında görünmez.
 5. `_from` öncesi yazılan kayıt listelenmez. Kapatma 404 verir. Yeniden açmada aradaki kayıtlar listelenmez.
 6. Parametre kuralı `/v1/timesheets`'inkidir: bilinmeyen ad, tekrar, bozuk tarih ve 31 günü aşan aralık 400. Başka işletmenin ya da
    başka aralığın imleci 400.
+   - Takvim günü sınırı (seçim 1): son günün 18:00 girişini kapatan 02:00 manuel çıkışı sonraki dönemin okumasındadır.
+   - Ekleme boşluğu (seçim 6): yürüyüş sırasında imlecin gerisine yazılan kayıt o yürüyüşte yoktur, dönemin yeniden okumasında
+     vardır.
 7. Telde `note`, gerekçe ve yazan yoktur. Öğenin anahtarları sözleşmeyle birebir karşılaştırılır (akışın testinin kalıbıyla).
 8. Rota `routeScopes`'ta `manual-records:read` ile (seçim 8):
    - `TestScopes_EveryAuthenticatedRouteIsInTheTable` yeşil;
@@ -10903,7 +10947,8 @@ M17-47'dedir.
    - yalnız `punches:read` taşıyan token 403 `insufficient_scope` alır, `details.scope` `manual-records:read`'dir;
    - API anahtarı kapsam sormadan geçer; API'si kapalı işletmede 403 `api_disabled`;
    - beş kapalı yer (00104'ün dört CHECK'i, 00107) ve `KnownScopes` birlikte genişler. Down, yeni kapsamı taşıyan satır varken 55000
-     ile durur ve hiçbir şeyi değiştirmez.
+     ile durur ve hiçbir şeyi değiştirmez;
+   - her bilinen kapsam en az bir rotayı açar (seçim 8'in yeni testi, CONTROL'üyle).
 9. Rehber EN/TR birlikte: :661/:671'in cümlesi yeniden yazılır, yeni bölüm eklenir; yapısal ve sayı eşlik testi yeşil. `openapi.yaml`
    ve `internal/sandbox/openapi.json` birlikte. Örnekler gerçek handler'dan basılır.
 10. Duyuru seçim 5'in koşuluyla çizilir; metin onaylı bloktur, bayt bayt.
