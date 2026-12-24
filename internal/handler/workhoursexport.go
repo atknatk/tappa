@@ -85,6 +85,8 @@ func (a *AdminAuth) workHoursExport(w http.ResponseWriter, r *http.Request) {
 	e, err := a.workHours.export.Export(r.Context(), workhours.ExportQuery{
 		TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
 		Range: rng, View: scope,
+		// T15 (a): the page's own ask; the reader honours it only for one Monday-to-Sunday week (workhours.OneWeek).
+		Overtime: a.workHoursOvertimeAsk(),
 	})
 	switch {
 	case err == nil:
@@ -134,6 +136,11 @@ func workHoursExportFilename(unitName string, r workweek.Range) string {
 // Signature (empty); every table cell bordered and centred; the header row and the name column frozen; the rows
 // alphabetical; a Total row of the table's sums. Under it, after a blank row, the people a locked week's snapshot does
 // not hold ("After the lock", live, in no total), then the notes. No wage column.
+//
+// A Week-mode file whose grid read them (M17-39 T15 (a), Export.Overtime) carries Fixed Hours and Overtime after Total
+// Hours: the grid's figures and footer sums, Overtime signed and named weekly -- the payroll figure is the Overtime
+// page's netted month. The named deviation from PAGES §B.7's column list. A person after the lock carries their live
+// figures, in no sum.
 func workHoursSheet(e workhours.Export, unitName string) xlsx.Sheet {
 	var days []workweek.Date
 	for d := e.Range.From; !d.After(e.Range.Through); d = d.AddDays(1) {
@@ -143,13 +150,28 @@ func workHoursSheet(e workhours.Export, unitName string) xlsx.Sheet {
 	for _, d := range days {
 		header = append(header, xlsx.Cell{Text: time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC).Format("Mon 02 Jan"), Look: xlsx.Header})
 	}
-	header = append(header, xlsx.Cell{Text: "Total Hours", Look: xlsx.Header}, xlsx.Cell{Text: "Signature", Look: xlsx.Header})
+	columns := e.Overtime == workhours.OvertimeRead
+	header = append(header, xlsx.Cell{Text: "Total Hours", Look: xlsx.Header})
+	if columns {
+		header = append(header, xlsx.Cell{Text: "Fixed Hours", Look: xlsx.Header},
+			xlsx.Cell{Text: "Overtime (weekly, before netting)", Look: xlsx.Header})
+	}
+	header = append(header, xlsx.Cell{Text: "Signature", Look: xlsx.Header})
+	// pair is the two columns' cells of a row or of the Total row.
+	pair := func(fixed, overtime *int64, look xlsx.Look) []xlsx.Cell {
+		if !columns {
+			return nil
+		}
+		return []xlsx.Cell{{Text: workHoursFixed(fixed), Look: look}, {Text: workHoursSigned(overtime).Text, Look: look}}
+	}
 	rowOf := func(x workhours.ExportRow) []xlsx.Cell {
 		row := []xlsx.Cell{{Text: x.Name, Look: xlsx.Table}}
 		for _, d := range days {
 			row = append(row, xlsx.Cell{Text: workHoursExportCell(x.Days[d]), Look: xlsx.Table})
 		}
-		return append(row, xlsx.Cell{Text: shiftplan.FormatScreen(x.Total), Look: xlsx.Table}, xlsx.Cell{Look: xlsx.Table})
+		row = append(row, xlsx.Cell{Text: shiftplan.FormatScreen(x.Total), Look: xlsx.Table})
+		row = append(row, pair(x.Fixed, x.Overtime, xlsx.Table)...)
+		return append(row, xlsx.Cell{Look: xlsx.Table})
 	}
 	rows := [][]xlsx.Cell{header}
 	sums := make([]int64, len(days))
@@ -165,7 +187,9 @@ func workHoursSheet(e workhours.Export, unitName string) xlsx.Sheet {
 	for _, m := range sums {
 		footer = append(footer, xlsx.Cell{Text: shiftplan.FormatScreen(m), Look: xlsx.Header})
 	}
-	rows = append(rows, append(footer, xlsx.Cell{Text: shiftplan.FormatScreen(total), Look: xlsx.Header}, xlsx.Cell{Look: xlsx.Header}))
+	footer = append(footer, xlsx.Cell{Text: shiftplan.FormatScreen(total), Look: xlsx.Header})
+	footer = append(footer, pair(e.FixedTotal, e.OvertimeTotal, xlsx.Header)...)
+	rows = append(rows, append(footer, xlsx.Cell{Look: xlsx.Header}))
 	if len(e.After) > 0 {
 		rows = append(rows, nil, []xlsx.Cell{{Text: "After the lock", Look: xlsx.Plain}})
 		for _, x := range e.After {
@@ -180,6 +204,10 @@ func workHoursSheet(e workhours.Export, unitName string) xlsx.Sheet {
 	}
 	return xlsx.Sheet{Name: xlsx.SheetName(unitName, "Work hours"), Rows: rows, FreezeRows: 1, FreezeCols: 1}
 }
+
+// workHoursExportOvertimeUnread is a Week-mode file's note when the month passed the overtime read's cap: the page's
+// status line, said of the file.
+const workHoursExportOvertimeUnread = "This month holds too many records to count Fixed Hours and Overtime, so the file carries neither column. The hours above are complete."
 
 // workHoursExportCell is a day's figure: {h}h {m}m, 0h 0m for a punched day of no minutes, — for none.
 func workHoursExportCell(d workhours.ExportDay) string {
@@ -205,6 +233,9 @@ func workHoursExportNotes(e workhours.Export) []string {
 	}
 	if e.Pending {
 		out = append(out, "Pending records are not counted.")
+	}
+	if e.Overtime == workhours.OvertimeTooMany {
+		out = append(out, workHoursExportOvertimeUnread)
 	}
 	if e.Unbucketed > 0 {
 		out = append(out, plural(e.Unbucketed, "record", "records")+" couldn't be placed in a work day — the totals are incomplete.")

@@ -100,3 +100,63 @@ func TestExportFold_TheRangesRows(t *testing.T) {
 		t.Error("CONTROL: a pending record of an open week in the range does not raise the note")
 	}
 }
+
+// TestExportFold_AWeekFilesColumns (M17-39 T15 (a)): one Monday-to-Sunday week's grid that read the columns gives each
+// row -- a named home row with no figure included -- its Fixed and Overtime, the person after the lock their live
+// pair, and the table the grid's sums. A TooMany read carries its state and no figure; any other range carries none.
+func TestExportFold_AWeekFilesColumns(t *testing.T) {
+	w := workweek.WeekOf(exportDay(2))
+	ann, eve, cal := uuid.New(), uuid.New(), uuid.New()
+	m := func(v int64) *int64 { return &v }
+	g := workhours.Grid{Week: w, Overtime: workhours.OvertimeRead, FixedTotal: m(4800), OvertimeTotal: m(-1800)}
+	a := exportRow(ann, "Ann", w, map[int]int64{3: 600})
+	a.Fixed, a.Overtime = m(2400), m(600-2400)
+	e := exportRow(eve, "Eve", w, nil)
+	e.Fixed, e.Overtime = m(2400), m(-2400)
+	c := exportRow(cal, "Cal", w, map[int]int64{4: 60})
+	c.NotInSnapshot, c.Fixed, c.Overtime = true, m(2400), m(60-2400)
+	g.Rows = []workhours.Row{a, e, c}
+	q := workhours.ExportQuery{Unit: tenant.Unit{LocationID: uuid.New()}, Range: w.Range()}
+
+	out := fold(q, []workhours.Grid{g})
+	if out.Overtime != workhours.OvertimeRead || *out.FixedTotal != 4800 || *out.OvertimeTotal != -1800 {
+		t.Errorf("the file's columns %v, sums %v / %v", out.Overtime, out.FixedTotal, out.OvertimeTotal)
+	}
+	if len(out.Rows) != 2 || *out.Rows[0].Fixed != 2400 || *out.Rows[0].Overtime != -1800 || *out.Rows[1].Overtime != -2400 {
+		t.Errorf("the table's columns: %+v", out.Rows)
+	}
+	if len(out.After) != 1 || *out.After[0].Overtime != 60-2400 {
+		t.Errorf("after the lock: %+v, want Cal's live pair", out.After)
+	}
+
+	tooMany := g
+	tooMany.Overtime, tooMany.FixedTotal, tooMany.OvertimeTotal = workhours.OvertimeTooMany, nil, nil
+	// The rows keep their pairs: a TooMany read must not copy a figure the grid did not draw.
+	if got := fold(q, []workhours.Grid{tooMany}); got.Overtime != workhours.OvertimeTooMany || got.Rows[0].Fixed != nil {
+		t.Errorf("a TooMany week: %v, %v", got.Overtime, got.Rows[0].Fixed)
+	}
+	short := q
+	short.Range = workweek.Range{From: w.Monday(), Through: w.Monday().AddDays(1)}
+	if got := fold(short, []workhours.Grid{g}); got.Overtime != workhours.OvertimeNotRead || got.FixedTotal != nil || got.Rows[0].Fixed != nil {
+		t.Errorf("a two-day range carries the columns (%v)", got.Overtime)
+	}
+}
+
+// TestOneWeek: Monday to Sunday, and nothing else, is a Week-mode range.
+func TestOneWeek(t *testing.T) {
+	w := workweek.WeekOf(exportDay(4))
+	for _, c := range []struct {
+		r    workweek.Range
+		want bool
+	}{
+		{w.Range(), true},
+		{workweek.Range{From: w.Monday(), Through: w.Sunday().AddDays(-1)}, false},
+		{workweek.Range{From: w.Monday().AddDays(1), Through: w.Sunday().AddDays(1)}, false},
+		{workweek.Range{From: w.Monday(), Through: w.Sunday().AddDays(7)}, false},
+		{workweek.Range{}, false},
+	} {
+		if got := workhours.OneWeek(c.r); got != c.want {
+			t.Errorf("OneWeek(%v) = %v, want %v", c.r, got, c.want)
+		}
+	}
+}
