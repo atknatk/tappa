@@ -9341,7 +9341,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **Freezer'ın Faz E rakamları okuyucunun kendisidir** (`grid.Service.lockFigures` → `Service.overtime`, kilidin `q`'suyla; aynı
   `grid.Credits`, aynı tek yol, merkezin görünümü, eş mekân sayılır). Bitmiş hafta dondurulmaz, bu yüzden kural ve an verilmez.
   Okuyucu yoksa (anahtar kapalı ya da bağlantı yok) satır Faz D biçimindedir (`figures_version` NULL). Ayın okuması tavanı aşarsa
-  (`ErrTooMany`) kilit reddedilir: kesik bir okumayı dondurmaz, haftanın kendi tavanı gibi.
+  (`ErrTooMany`) de öyledir; kilit durmaz (aşağıda *"Ay tavanı kilidi durdurmaz"*). Böyle bir hafta yeniden kilitlemeyle de rakam
+  kazanmaz, ay tavanın altına inene dek *"not computed"* kalır. Evi Faz D kilitli bir ziyaretçinin satırı da Faz D'dir (T8 (a)):
+  kilitteki durumu bilinmez, boş neden *"uygun"* sayılmaz.
 - **Okuyucu:** `grid.SnapshotWeeks` üretimin hafta kaynağıdır. Kişinin ev birim-haftasının en yeni olayı bir kilitse ve satırı Faz E ise
   haftanın `Worked`, `Unbucketed`, `CreditDays`'i görüntünündür ve `overtime.Input.Locked` donmuş biti ve yükümlülüğü taşır. Haftanın bitip
   bitmediği ve istihdam penceresi (kısmi hafta) canlıdır. Görüntüde olmayan kişi canlıdır. **Adlandırılmış boşluk (seçim 11):** grid böyle
@@ -9367,6 +9369,16 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   değildir). `Net`, ayın haftalarından biri `NotComputed` ise hiçbir rakam vermez (`Totals.NotComputed`; bordroya eksik net gitmez).
   `NotComputed` hafta ayı **uygun** sayar: kilitteki durumu bilinmez, ay *"not eligible"* diye düşmez, yeniden kilitlenecek haftayla
   çizilir (kart seçimi). `grid.SnapshotWeeks` NULL sürümlü ev satırını `PreLock` yapar. Sıralamada böyle ay sıfır sayılır.
+  - **`main` öncesi kullanıcıya gösterilecek (kart seçimleri, kararı değil):** (1) ayın cümlesi *"Not computed: a week was locked before
+    overtime was kept. Unlock the week and lock it again."* haftayı adlandırmaz (hücrenin bağlantısı adlandırır) ve yeniden kilitlemenin
+    saatleri bugünkü hâliyle dondurduğunu söylemez; (2) `NotComputed` hafta ayı uygun sayar: canlıda her haftası saatlik olan kişi de
+    yeniden kilitleme cümlesini görür; (3) böyle ay sıralamada sıfırdır (T20'nin alt toplamı gelince orada da 0); (4) Work Hours'ta cümle
+    satır başına dört sayısal hücrede tam yazılır, Overtime sayfasındaki gibi soluk değil (`tappa-brand` sorusu); (5) bitmemiş Faz D
+    haftası *"week not over"* değil *"not computed"* der; (6) istihdam dışı haftada sürümsüz satırın Fixed/Overtime'ı *"—"*, Planned ve
+    Difference'ı cümledir; (7) evi Faz D kilitli ziyaretçinin Faz E kilitli bir birimdeki hücreleri de *"not computed"* der (güvenli
+    taraf: o birim onun için bit dondurmaz; o birimdeki planı da dondurulmaz, Planned ve Difference de cümledir).
+  - **Bekleyen (koordinatörün listesinde yoktu):** kontrol listesi satır 11'in sayım komutunun `deploy/README.md`'ye taşınması ve
+    `TestRollbackDB_…` emsalinde testi (planın T8 (a) maddesi).
 
 **Cevaptan önce kodlanabilir (M17-38).**
 - Saf `internal/domain/overtime` paketi: seçim 3, 5 ve 8 (T1, T2, T3, T11'in cevaplarıyla); seçim 4 (ay neti; *"kilitten önce
@@ -9630,6 +9642,8 @@ taşımaz (koordinatörün kararı, 2026-12-24; okuyucunun `workhours.OneWeek`'i
 - **Seçim 6 (kilit görüntüsü) T7 (a), T10 (a) ile:** Fixed M17-38'in `owed_minutes`'ıdır, ziyaretçinin Overtime'ı satırının donmuş
   `overtime_applies`'ını okur, Planned 00164'ün `planned_minutes`'ıdır. Dayanak: **kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti**
   (ADR 0053'ün Faz E notu kabulüyle).
+- **T8 → (a)** görüntünün tuttuğu kişinin sürümsüz satırında Faz E hücreleri, sürüm `1`'de Planned ve Difference *"Not computed when
+  the week was locked"* der. Dayanak: **kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti** (seçim 6'nın metni).
 - **Açık, kullanıcı kararı bekler:** T14; şube görünümündeki Fixed'in kaynağı T6 ve T9'a bağlıdır.
 
 **Cevaptan önce kodlanabilir (M17-39).**
@@ -9725,8 +9739,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
      - negatif `tomato` ve metin eksisi; 0 soluk; tabular rakam;
      - altında kredi satırı (**T17**);
      - kısmi istihdam haftasında *"started or left mid-week"*.
-   - Kilitli hafta okuyucunun cevabıdır (T7, T10). Faz E öncesi kilit (`figures_version` NULL) T8'e göre: T8 (a) ise hücre *"Not computed when the week was
-     locked"* der ve Month Net *"—"* olur; T8 (b) ise net o hafta olmadan hesaplanır ve *"incomplete"* işareti taşır.
+   - Kilitli hafta okuyucunun cevabıdır (T7, T10). Faz E öncesi kilit (`figures_version` NULL) T8 (a)'yla (kullanıcı kararı 2026-12-24):
+     hücre *"Not computed when the week was locked"* der ve Month Net *"—"* olur. Bu hücre *"week not over"*'dan önce gelir (kart seçimi:
+     bitmemiş bir Faz D haftası da *"not computed"* der).
    - Hücre ipucu çalışılanı, yükümlülüğü ve krediyi kendi sözlerimizle yazar (*"{w} worked, {d} due, {c} leave credit"*; PAGES §C.8/2'nin anlamı). Değerler okuyucunun `worked`, `owed` ve tavanlanmış `credit`
      dakikasıdır (M17-38 seçim 5); `credit` T9 (a)'da görünümsüzdür. Branch görünümünde
      `worked` T6'ya göre eş mekân dakikasını içerir (T6 (a)) ya da içermez.
@@ -9808,7 +9823,7 @@ Work Hours bağlantısı; T18'e göre uyarı.
    - Kişi kimliği istekten geliyorsa okuyucudan önce kartın kapsamına (`ActEmployeeRead`) sınanır; kapsam dışı kişi okuyucuya gitmez
      (test; M17-38 okuyucusu kişi kümesini çağırandan alır ve görünüm taşımaz).
 5. Uygunsuzluk metinleri T3'e, kredi satırı T17'ye, footer T20'ye, uyarı T18'e göre; her biri bir vaka.
-6. Kilitli hafta okuyucunun cevabını çizer; Faz E öncesi kilit T8'e göre.
+6. Kilitli hafta okuyucunun cevabını çizer; Faz E öncesi kilit T8 (a)'ya göre (`TestOvertime_AWeekLockedBeforePhaseE`).
 7. Parity anahtarı kapalı işletmede rota 404; açık işletmede 200. `parityAskers` satırı vardır.
 8. Ay parametresi: bozuk ve aralık dışı 400; gelecek ay 200 ve hepsi *"week not over"*.
 9. Tek yol taraması (M17-38 Kabul 5) bu handler'ı kapsar: handler bakiye ve net hesaplamaz, footer dahil.
@@ -9873,8 +9888,10 @@ Work Hours bağlantısı; T18'e göre uyarı.
   şube seçimi; erişim genişlemez, yalnız aynı kapsam tek ekranda okunur.
 - **Kullanıcıya taşındı: T20** (özet kutucuğu ve footer toplamı). Önerisi (a) kaynağın tek işaretli toplamından yalnız kartın gerekçesiyle
   (bordronun okunuşu) sapar; ne bir kullanıcı kararına ne kaynağa dayanır.
-- **Açık, kullanıcı kararı bekler:** T17, T20. Sayfanın şubeye gösterdiği rakamlar T6, T9 ve T14'e, Faz E öncesi kilit T8'e bağlıdır
-  (kilitli hafta T7 (a), T10 (a) ile okuyucunun cevabıdır, `m17-t7-t10-snapshot`).
+- **T8 → (a)** Faz E öncesi kilidin haftası *"Not computed when the week was locked"*, Month Net *"—"* ve yeniden kilitleme cümlesi.
+  Dayanak: **kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti**.
+- **Açık, kullanıcı kararı bekler:** T17, T20. Sayfanın şubeye gösterdiği rakamlar T6, T9 ve T14'e bağlıdır (kilitli hafta T7 (a), T10
+  (a) ile, Faz E öncesi kilit T8 (a) ile okuyucunun cevabıdır).
 
 **Cevaptan önce kodlanabilir (M17-40).**
 - Seçim 1 (rota, kapı, sekme), 2 (görünüm ve seçici, T19 (a)), 3 (satır kümesi), 4 (ev birimi), 6 (uygunsuzluk metinleri, T3 (a)),

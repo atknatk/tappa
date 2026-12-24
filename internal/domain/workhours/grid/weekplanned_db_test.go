@@ -83,7 +83,7 @@ func TestGridDB_PlannedAndDifference(t *testing.T) {
 	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, q.Unit, w.week); err != nil {
 		t.Fatalf("PREMISE: head office locks the week: %v", err)
 	}
-	g, err := svc.Grid(w.ctx, q)
+	g, err = svc.Grid(w.ctx, q)
 	if err != nil {
 		t.Fatal(err)
 	}

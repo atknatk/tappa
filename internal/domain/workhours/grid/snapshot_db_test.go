@@ -39,6 +39,12 @@ type frozenRow struct {
 // frozenRows is the world's unit A's newest lock snapshot of the world's week, by person.
 func (w *gridWorld) frozenRows() map[uuid.UUID]frozenRow {
 	w.t.Helper()
+	return w.frozenRowsAt(w.a)
+}
+
+// frozenRowsAt is frozenRows for the unit of venue loc.
+func (w *gridWorld) frozenRowsAt(loc uuid.UUID) map[uuid.UUID]frozenRow {
+	w.t.Helper()
 	rows, err := w.owner.Query(w.ctx, `
 		SELECT p.employee_id, p.home, p.figures_version, p.worked_minutes, p.owed_minutes, p.planned_minutes, p.unbucketed,
 		       p.credit_days, p.overtime_applies
@@ -47,7 +53,7 @@ func (w *gridWorld) frozenRows() map[uuid.UUID]frozenRow {
 		  AND p.lock_id = (SELECT l.id FROM work_week_locks l
 		                    WHERE l.tenant_id = $1 AND l.location_id = $2 AND l.department_id IS NULL AND l.week_start = $3::date
 		                      AND l.action = 'lock'
-		                    ORDER BY l.created_at DESC, l.id DESC LIMIT 1)`, w.tenant, w.a, w.week.Monday().String())
+		                    ORDER BY l.created_at DESC, l.id DESC LIMIT 1)`, w.tenant, loc, w.week.Monday().String())
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -251,9 +257,12 @@ func ptr2(b bool) *bool { return &b }
 //     Row.PlanNotComputed) with no value and nothing in the footers -- never the live figures (ADR 0053 §2.2);
 //   - a person added after the lock is live, as their minutes are (NotInSnapshot);
 //   - the Overtime page's week is NotComputed and the month has no net, though the live week owes 2400 and is short;
-//   - on B, which is not locked, the same person is a visitor whose home week is the Phase D lock: their row is not
+//   - on B, while it is not locked, the same person is a visitor whose home week is the Phase D lock: their row is not
 //     computed (the reader's PreLock), and B's Fixed and Overtime footer is "—", not a sum short of them, while B's own
-//     home person keeps their live figures.
+//     home person keeps their live figures;
+//   - B is then locked with the reader on: B's home person's row is version 2, and the visitor's is Phase D's -- their
+//     home week's standing at the Phase D lock is unknown, so B freezes no bit for them (an empty reason is not
+//     "eligible") and their B cells stay not computed (their B plan is not frozen either: Figures holds it).
 //
 // CONTROL: unlocked, the same person's week is the live read (owed 2400) on both pages.
 func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
@@ -276,7 +285,7 @@ func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
 		t.Fatalf("PREMISE: the lock without an overtime reader wrote version %s, applies %s, planned %s; want a Phase D row",
 			val(f.version), val(f.applies), val(f.planned))
 	}
-	// A visitor (home at B, which is not locked): a unit assignment into A's locked week is a write the lock refuses.
+	// A visitor (home at B, not locked yet): a unit assignment into A's locked week is a write the lock refuses.
 	late := w.person(w.b)
 	w.staff(late, "monthly")
 	w.workDays(late, 2)
@@ -304,17 +313,31 @@ func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
 	}
 	bq := q
 	bq.Unit = tenant.Unit{LocationID: w.b}
-	bg := mustGrid(t, svc, w, bq)
-	if r := rowOf(t, bg, p); !r.Visitor || !r.NotComputed || r.Overtime != nil {
-		t.Errorf("on B, the visitor whose home week is the Phase D lock: visitor %v, not computed %v, Overtime %s; want "+
-			"true, true, —", r.Visitor, r.NotComputed, num(r.Overtime))
+	checkB := func(name string) {
+		t.Helper()
+		bg := mustGrid(t, svc, w, bq)
+		if r := rowOf(t, bg, p); !r.Visitor || !r.NotComputed || r.Overtime != nil {
+			t.Errorf("%s: the visitor whose home week is the Phase D lock: visitor %v, not computed %v, Overtime %s; want "+
+				"true, true, —", name, r.Visitor, r.NotComputed, num(r.Overtime))
+		}
+		if r := rowOf(t, bg, bHome); r.NotComputed || r.Fixed == nil || r.Overtime == nil {
+			t.Errorf("%s: B's home person: not computed %v, Fixed %s, Overtime %s; want figures", name, r.NotComputed, num(r.Fixed), num(r.Overtime))
+		}
+		if bg.FixedTotal != nil || bg.OvertimeTotal != nil {
+			t.Errorf("%s: B's footer over a not computed row: Fixed %s, Overtime %s; want — and —", name, num(bg.FixedTotal), num(bg.OvertimeTotal))
+		}
 	}
-	if r := rowOf(t, bg, bHome); r.NotComputed || r.Fixed == nil || r.Overtime == nil {
-		t.Errorf("B's home person: not computed %v, Fixed %s, Overtime %s; want their live figures", r.NotComputed, num(r.Fixed), num(r.Overtime))
+	// Unlocked B: the visitor is not computed through the reader alone (their home week's PreLock).
+	checkB("B, not locked")
+	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, tenant.Unit{LocationID: w.b}, w.week); err != nil {
+		t.Fatalf("PREMISE: head office locks B's week with the reader on: %v", err)
 	}
-	if bg.FixedTotal != nil || bg.OvertimeTotal != nil {
-		t.Errorf("B's footer over a not computed row: Fixed %s, Overtime %s; want — and —", num(bg.FixedTotal), num(bg.OvertimeTotal))
+	if f := w.frozenRowsAt(w.b); f[bHome].version == nil || !f[bHome].home || f[p].version != nil || f[p].applies != nil {
+		t.Errorf("B's snapshot: home person version %s, visitor version %s applies %s; want 2 and a Phase D visitor row",
+			val(f[bHome].version), val(f[p].version), val(f[p].applies))
 	}
+	// Locked B: the visitor's B row is Phase D's, so the grid's own snapshot says the same; bHome's figures are frozen.
+	checkB("B, locked")
 	m := w.score(svc, w.query(p))[p].Month
 	if r := w.weekOf(m); r.State != overtime.NotComputed || r.Owed != 0 || r.Worked != 0 {
 		t.Errorf("the Phase D lock on the page: state %v owed %d worked %d; want NotComputed and no figure", r.State, r.Owed, r.Worked)

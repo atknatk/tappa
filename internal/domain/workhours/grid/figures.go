@@ -264,6 +264,12 @@ func (s *Service) lockFigures(ctx context.Context, q *store.Queries, tenantID uu
 		if !ok {
 			return nil, fmt.Errorf("workhours: the overtime read has no week for a snapshot person")
 		}
+		if r.State == overtime.NotComputed {
+			// The person's home week is locked before Phase E (a visitor here: the unit-week being locked is not locked,
+			// so no home row is). Their standing at that lock is unknown, and an empty reason is not "eligible": this unit
+			// keeps no figure for them either, and the row is Phase D's (T8 (a)).
+			continue
+		}
 		f := &worklock.Figures{Version: worklock.FiguresVersion, Applies: r.Reason == "", Planned: plan[p.EmployeeID].Minutes}
 		if p.Home {
 			worked, unbucketed, credit := r.Worked, int32(r.Unbucketed), int16(r.CreditDays)
