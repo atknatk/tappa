@@ -71,7 +71,10 @@ tap karar motoruna girerse §5'in tablosu, `TestDecide_` vakası ve bu ADR'ye no
 ### K-6 — Düzeltmeler akışa girer mi (ADR 0028)
 
 ÖNERİ — kullanıcı cevabı bekleniyor. (a) manuel kayıt, iptal ve onaylar `/v1` akışına sürüm numarasıyla girer · (b) ayrı uç, akış
-değişmez. **Öneri: (a)**, ADR 0028'e tarihli notla. `punch_events`'in yazar listesi kapalıdır (CLAUDE.md §4.3); yeni olay türü ya da
+değişmez. **Öneri: (a)**, ADR 0028'e tarihli notla. M17-46'nın ölçümünden sonra (2026-12-24) öneri ikiye ayrılır: iptal (a)'yla
+akışa girer; manuel kayıt (onaylanan eksik saat talebi dahil) (b)'yle ayrı bir okuma ucundan okunur, çünkü kapalı `channel`'da
+değeri yoktur ve Q38 korunur (M17-46'nın soru 11b'si, öneri (a2)). Akış işletme başına bir anahtarın arkasındadır, varsayılan
+kapalı (`dc kararı` 2026-12-24). `punch_events`'in yazar listesi kapalıdır (CLAUDE.md §4.3); yeni olay türü ya da
 yazar kullanıcı onayı ister. Düzeltme yeni olaydır; eski olay değişmez.
 
 ### Q75 — Çalışan kodunun sahibi
@@ -125,5 +128,5 @@ A–E kartlarının Faz F'ye bıraktığı maddeler. ✓ = bu taslakta yeri var;
 
 - Bağlı işletmede Taptime'ın vardiya düzenleme ve saat hesabı ekranları salt okur ya da bilgi amaçlı olur; iki tür işletme için iki
   davranış bakımı gerekir.
-- RMS tarafında akışın sürümlü düzeltme olaylarını okuyan bir uyarlama gerekir (K-6 (a)).
+- RMS tarafında akışın sürümlü düzeltme olaylarını okuyan bir uyarlama gerekir (K-6, iptal); manuel kayıt için ayrı okuma ucunu okuyan ikinci bir uyarlama (K-6 (b), soru 11b (a2)).
 - D2 (a) çalışanın gördüğü yeni bir ekrandır; metni ve yeri ayrı bir §9 kararıdır.

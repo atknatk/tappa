@@ -10245,7 +10245,7 @@ yalnız D1'in sahipliğine dayanır.
 
 ## M17-43 — `/v1`: çalışanın birimi, istihdam alanları ve ödeme tipi (taslak kart, 2. yazım)
 
-> **Durum: ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** D1 (B) ve Q75 (a) önerilerine göre; iki madde koordinatörün kararıdır
+> **Durum: ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** D1 (B) ve Q75 (a) önerilerine göre; üç madde koordinatörün kararıdır
 > (**`dc kararı` 2026-12-24**, aşağıda adıyla). Kod yok. Cevap öneriden ayrılırsa kart koddan önce yeniden yazılır.
 > 2. yazım (2026-12-24): D'nin sıfır hafızalı plan incelemesi (NO-GO) ilk yazımın iki yanlış öncülünü ölçtü; ikisi de düzeltildi
 > (00132 `api`'yi zaten geçirir; birim kilidi işlemin ilk ifadesi olamaz).
@@ -10270,6 +10270,8 @@ yalnız D1'in sahipliğine dayanır.
 - `termination_date`'in tek yazarı M17-07'nin arşividir (`internal/domain/tenant/employeecard.go:262`'nin notu).
 - Rehber: *"A `PUT` replaces, it does not patch"* (`docs/api/integration-guide.md`, §5'in PUT maddesi).
 - OAuth kapsamı rota başınadır (`internal/handler/api/scope.go`; `employees:write` `employees:read`'i taşımaz).
+- Taban PUT'un ayrıştırıcısı gövdeyi ham alanlara açar ve gönderilmeyen alanı açık `null`'dan ayırır
+  (`internal/handler/api/employees.go:185-195`, `isNull`). Alt kaynağın üç hâli (yok, `null`, değer) aynı kalıpla okunur.
 - Son migration 00165'tir (bütün uzak dallar, 2026-12-24). Kart açılırken yeniden ölçülür.
 
 **Koordinatör kararları — `dc kararı` (2026-12-24).**
@@ -10277,6 +10279,9 @@ yalnız D1'in sahipliğine dayanır.
   tutarlı).
 - **10 (ii):** yeni alanlar `employees:write` iznine **katılmaz**. Ayrı bir OAuth kapsamı alır; var olan onaylar genişlemez
   (ADR 0047).
+- **EK 2 (C):** gönderilmeyen `locationRef` ve `payType` mevcut değeri **değiştirmez**. Bu, 10 (i)'nin iki adlandırılmış
+  istisnasıdır ve rehber EN/TR ikisini adıyla yazar. Açık `null` 422'dir. Yalnız göndermemek 422 **değildir**: bugünkü istemciler bu
+  alanları göndermez.
 
 **Kart seçimleri — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
 1. **Alt kaynak.** `PUT` ve `GET /v1/employees/{ref}/employment`, kapsamlar `employment:write` ve `employment:read`.
@@ -10285,23 +10290,25 @@ yalnız D1'in sahipliğine dayanır.
    - `PUT /v1/employees/{ref}` ve `GET /v1/employees` bayt bayt aynı kalır.
 2. **İşletme kapısı.** Alt kaynak yalnız bağlı işletmede açılır (M17-42'nin işareti). Kapalı işletmede bugünkü bilinmeyen rota
    cevabını verir.
-3. **Alanlar ve tel biçimi** (`dc kararı` 10 (i): gönderilmeyen alan boş kalır):
+3. **Alanlar ve tel biçimi** (`dc kararı` 10 (i): gönderilmeyen alan boş kalır; iki istisna EK 2 (C)):
 
    | Alan | Kolon | Tel biçimi | Boş |
    |---|---|---|---|
-   | `locationRef` | `employees.location_id` + birim satırı | lokasyonun `external_ref`'i | seçim 4 |
+   | `locationRef` | `employees.location_id` + birim satırı | lokasyonun `external_ref`'i | gönderilmezse değişmez, `null` 422 (seçim 4) |
    | `employmentType` | `employment_type` | 00123'ün kapalı listesi | NULL |
    | `registrationStatus` | `registration_status` | `registered` \| `unregistered`; `probation`'da NULL (00124'ün CHECK'i) | NULL |
    | `contractHours` | `fixed_hours numeric(6,2)` | en çok iki ondalıklı ondalık **metin** (`"37.50"`); yüzlük tamsayıya çevrilir, float yok (CLAUDE.md §6) | 0 (kolonun varsayılanı) |
    | `standardHoursPerDay` | `standard_hours_per_day numeric(4,2)` | aynı biçim; 0 < x ≤ 24 | 8 (varsayılan) |
-   | `payType` + `payTypeFrom` | ödeme dönemleri | tip + başlangıç günü (`YYYY-MM-DD`) | seçim 6 |
+   | `payType` + `payTypeFrom` | ödeme dönemleri | tip + başlangıç günü (`YYYY-MM-DD`) | gönderilmezse değişmez, `null` 422 (seçim 6) |
    | `hireDate` | `hire_date` | `YYYY-MM-DD` | NULL |
    | `terminationDate` | `termination_date` | `YYYY-MM-DD` | seçim 7 |
 
+   Öteki alanlarda açık `null` ile göndermemek aynıdır: alan boş olur.
+
    `employeeCode` taban PUT'ta kalır, olduğu gibi (Q75 (a)): tekillik yok, yeni hata kodu yok.
-4. **`locationRef` boş.** Birim geçmişi append-only'dir ve *"birimsiz"* satır yoktur. Boş `locationRef`, yeni birim satırı yazmaz ve
-   profil lokasyonunu değiştirmez. Bu `dc kararı` 10 (i)'nin tek istisnasıdır, **koordinatöre soru**.
-   Seçenekler: (a) 422 `location_required` · (b) "değiştirme". Öneri (a).
+4. **`locationRef` gönderilmezse** (`dc kararı` EK 2 (C)). Birim geçmişi append-only'dir ve *"birimsiz"* satır yoktur.
+   - Gönderilmeyen `locationRef` yeni birim satırı yazmaz ve profil lokasyonunu değiştirmez. Birimsiz kişi birimsiz kalır.
+   - Açık `null` 422'dir (kod adı önerisi: `location_required`).
 5. **Birim yazması ve kilit sırası** (M17-31'in emsali: `Staff.Move`, `internal/domain/tenant/staff.go`):
    1. kilitsiz okuma (kişinin bugünkü ev birimi ve yeni birim);
    2. `worklock.Hold(ctx, tx, tenant, weeks)`: eski ve yeni birimin, yeni satırın sayıldığı haftası, paylaşımlı;
@@ -10312,8 +10319,9 @@ yalnız D1'in sahipliğine dayanır.
    Pazartesi'sinden (M17-06). İlk satır 00161'in geri tarihleme kemerine girmez (00161: *"the person's first row"*).
    Kilit kümesi yalnız bu haftalardır.
 6. **Ödeme dönemi.** `payTypeFrom` `planPayType`'ın kuralıyla yazılır (`internal/domain/tenant/payperiods.go`). Aynı başlangıçtaki
-   dönem yerinde değişir; kapsayan dönem başlangıçtan önceki gün kapanır. Gönderilmeyen `payType` mevcut dönemleri değiştirmez
-   (dönem geçmiştir, "boş" yoktur; `dc kararı` 10 (i)'nin ikinci istisnası, koordinatöre soru).
+   dönem yerinde değişir; kapsayan dönem başlangıçtan önceki gün kapanır.
+   - Gönderilmeyen `payType` mevcut dönemleri değiştirmez (dönem geçmiştir, "boş" yoktur; `dc kararı` EK 2 (C)).
+   - Açık `null` 422'dir. `payType` ve `payTypeFrom` birlikte gönderilir; biri tek başına 422.
 7. **`terminationDate` aktif kişide.** Tek yazar arşivdir (M17-07). Öneri: aktif kişiye `terminationDate` 422
    (`terminate_by_deactivation`). Çıkış `active:false` ya da DELETE yolundandır.
 8. **Kaynak `api`, 00127 ve 00161.**
@@ -10349,7 +10357,9 @@ yalnız D1'in sahipliğine dayanır.
   denetlenir.
 
 **Kabul — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
-1. Alt kaynağın PUT'u her alanı yazar; gönderilmeyen alan boş olur (`dc kararı` 10 (i)), seçim 4 ve 6'nın istisnalarıyla.
+1. Alt kaynağın PUT'u her alanı yazar; gönderilmeyen alan boş olur (`dc kararı` 10 (i)). İki istisna (`dc kararı` EK 2 (C)):
+   - gönderilmeyen `locationRef` ve `payType` hiçbir şeyi değiştirmez ve 422 **almaz**;
+   - açık `null`'ları 422'dir ve hiçbir şey yazılmaz.
 2. `employees:write`'lı eski bir OAuth onayı alt kaynağa yazamaz (403, kapsam adı). `employment:write`'lı yeni onay yazar
    (`dc kararı` 10 (ii)). API anahtarı ikisini de yapar.
 3. Taban `PUT /v1/employees/{ref}` ve `GET /v1/employees` bayt bayt aynı. Alt kaynağın GET'i `employment:read` ister.
@@ -10367,7 +10377,8 @@ yalnız D1'in sahipliğine dayanır.
 10. Aktif kişiye `terminationDate` 422 (seçim 7).
 11. Down: `api` satırı varken 55000 ve hiçbir şey değişmez; satırsızda temiz; `tappa_app`'le 42501.
 12. İki adlandırılmış bedel kalkar: M17-22 (izin) ve M17-40 seçim 4 (birimsiz satır).
-13. Rehber EN/TR, `openapi.yaml`, `internal/sandbox/openapi.json` ve örnekler birlikte değişir.
+13. Rehber EN/TR, `openapi.yaml`, `internal/sandbox/openapi.json` ve örnekler birlikte değişir. Rehberin *"replaces, it does not
+    patch"* maddesi iki istisnayı adıyla yazar.
 14. `make gen`, gofmt/vet/staticcheck, redline; büyük testler CI'da bir kez.
 
 **Testler — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** Genişleyen var olan testler:
@@ -10383,22 +10394,21 @@ yalnız D1'in sahipliğine dayanır.
 - `TestLockOrder_TheTapWaitsOnNoUnitKey` (tap yolu birim anahtarını beklemez; `/v1` yazması eklenince yeniden okunur).
 - `TestRLS_EmployeeUnitAssignments_TenantIsolation`.
 
-Yeni testler: alt kaynağın DB testi (alan başına; boş alan; istisnalar; kilit sırası; `unit_changed`; kilitli hafta); eski onay /
+Yeni testler: alt kaynağın DB testi (alan başına; gönderilmeyen alan; açık `null`; iki istisnanın üç hâli; kilit sırası; `unit_changed`; kilitli hafta); eski onay /
 yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersine dönmesi.
 
 **ADR 0054 §5'ten bu karta düşen devir.** Tarihli atama (M17-08); kilit sırası ve `api` kaynağı, `backfill` yolunun kapanması
 (M17-08 denetimi, M17-31); K-25 ve API'nin yönettiği satır; `/v1`'de ad normalizasyonu; Q75; M17-22'nin ve M17-40'ın iki bedeli.
 
 **Sorular — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
-- Koordinatöre: seçim 4 (boş `locationRef`) ve seçim 6 (gönderilmeyen `payType`): `dc kararı` 10 (i)'nin iki istisnası.
 - Kullanıcıya: departmanın dış anahtarı bugün yok. `/v1` birimi yalnız lokasyon mu kalsın?
 
 **Kapsam dışı.** Vardiya (M17-44), izin (M17-45), akış (M17-46), onay ve kilit (M17-47), kişisel alanlar, departman anahtarı.
 
 ## M17-46 — Düzeltmelerin sürümlü akışı (taslak kart, 2. yazım)
 
-> **Durum: ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** D3 (a) ve K-6 (a) önerilerine göre. Tel biçimi **kullanıcı sorusu 11**'in önerilen
-> cevabı (a) varsayımıyla yazıldı; soruyu koordinatör sorar. Kod yok. Cevap öneriden ayrılırsa kart koddan önce yeniden yazılır.
+> **Durum: ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** D3 (a) ve K-6 önerilerine göre. Tel biçimi **kullanıcı sorusu 11**'in önerilen
+> cevabı (a) ve **11b**'nin önerilen cevabı (a2) varsayımıyla yazıldı; iki soruyu koordinatör sorar. Anahtar `dc kararı`dır (EK 2 (B)). Kod yok. Cevap öneriden ayrılırsa kart koddan önce yeniden yazılır.
 > 2. yazım (2026-12-24): D'nin incelemesi (NO-GO) iki yanlış öncül ölçtü. Akışın yazarları adıyla sabitlidir; `channel` ayrı bir
 > kısıttır. İkisi de düzeltildi.
 
@@ -10424,17 +10434,25 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - (b) `/v2`;
 - (c) anahtara bağlı yeni enum değerleri.
 
-Aşağısı (a) varsayımıdır. Yazar listesinin genişlemesi soruyla birlikte **açıkça** söylenir (§4.3).
+**Kullanıcı sorusu 11b — manuel kayıt akışa girer mi (koordinatör sorar; (a)'nın ölçülen birinci engelinden doğdu, seçim 1).**
+- (a1) `channel`'a yeni bir `manual` değeri, anahtarın arkasında. Q38 emsalinden ayrılır.
+- (a2) akışa yeni olarak yalnız iptaller girer. Manuel kayıt (onaylanan eksik saat talebi dahil, o da `channel = 'manual'`'dır) RMS'e
+  ayrı bir okuma ucuyla gider (K-6 (b)). Q38 korunur. **Öneri.**
+
+Aşağısı (a) + (a2) varsayımıdır. Yazar listesinin genişlemesi soruyla birlikte **açıkça** söylenir (§4.3).
+
+**Koordinatör kararı — `dc kararı` (2026-12-24, EK 2 (B)).** Düzeltmelerin akışı işletme başına bir anahtarın arkasındadır,
+varsayılan **KAPALI**. Soru 11'in (a) cevabında da (seçim 1'in ikinci engeli).
 
 **Kart seçimleri — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
 1. **Telde (a):** var olan alanların değerleri değişmez: `version: 1`, `status: valid`, `channel ∈ {nfc, qr}`, `type: punch`.
-   Düzeltme yeni, eklemeli bir nesneyle taşınır: `correction: {kind: "void" | "manual", of: "pch_…", at}`.
+   Düzeltme yeni, eklemeli bir nesneyle taşınır: `correction: {kind: "void", of: "pch_…", at}`. (a2)'de `kind`'ın tek değeri
+   vardır; şeması öteki alanlar gibi kapalıdır, ikinci bir değer yeni bir soru 11 olur. Onay olayı bugün zaten akar (K-40), değişmez.
    **(a)'nın ölçülen iki engeli, soruyla birlikte söylenir:**
-   - Manuel kaydın gerçek bir `channel` değeri yoktur, `channel` zorunlu ve kapalıdır. (a)'da manuel kayıt öğesi ya yazılmaz
-     (yalnız iptal ve onay akar) ya da `channel` için bir değer uydurulur. Öneri: manuel kayıt (a)'da akmaz; manuel düzeltmeyi
-     taşıyan tek biçim (b) ya da (c)'dir.
+   - Manuel kaydın gerçek bir `channel` değeri yoktur, `channel` zorunlu ve kapalıdır. Manuel kayıt (a)'da ya akmaz ya da
+     `channel`'a yeni değer ister: bu soru 11b'dir, öneri (a2).
    - Eski bir tüketici bilmediği alanı atlar ve bir `void` öğesini **bir geçerli punch daha** diye okur. Bu yüzden anahtar
-     (seçim 3) (a)'da da zorunludur.
+     (seçim 3) (a)'da da zorunludur (`dc kararı` EK 2 (B)).
 2. **DB'de olay:** iptal, aynı `punch_id`'nin bir sonraki satırıdır. `punch_events_once` `(punch_id, tenant_id, version)`'dır, bu
    yüzden DB'de `version` 2+ ve `status = 'voided'` gerekir (`punch_events_v1` genişler). Tel (a)'da onları göstermez,
    `correction`'ı gösterir.
@@ -10444,7 +10462,7 @@ Aşağısı (a) varsayımıdır. Yazar listesinin genişlemesi soruyla birlikte 
 3. **Anahtar:**
    - Yer: `tenants.feed_corrections_from timestamptz` (NULL = kapalı; ad önerisidir), emsal `tenants.api_enabled_at`.
    - Yazar yalnız `op_*`; `operator_audit_log`'a iz.
-   - Varsayılan kapalı. Geri alınabilir: kapatmak yeni düzeltmeleri durdurur, yazılmış olaylar kalır (append-only).
+   - Varsayılan kapalı (`dc kararı` EK 2 (B)). Geri alınabilir: kapatmak yeni düzeltmeleri durdurur, yazılmış olaylar kalır (append-only).
    - Bütün tüketicilere uygulanır: API anahtarı, OAuth `punches:read`, webhook.
    - `tappa_feedwriter`'ın matrisi bir sütunun SELECT'iyle genişler.
    - Not: D3 (c) bir ayardır ama bu anahtar **opt-in değildir**: işletme sahibi açamaz, operatör açar.
@@ -10478,7 +10496,8 @@ Aşağısı (a) varsayımıdır. Yazar listesinin genişlemesi soruyla birlikte 
    - golden.
 2. Anahtar açık işletmede iptal, aynı `punch_id`'nin bir sonraki satırını yazar (DB `version` 2+, `voided`). Telde `correction`;
    `version`, `status` ve `channel` var olan değerlerdedir (soru 11 (a)).
-3. Olayı olmayan punch'ın iptali olay yazmaz. Holding ve eş mekân için olay yok.
+3. Olayı olmayan punch'ın iptali olay yazmaz. Holding ve eş mekân için olay yok. Manuel kayıt anahtar açıkken de olay yazmaz
+   (11b (a2)).
 4. Var olan sabitler **genişler**, adlarıyla:
    - `TestFeedCatalog_TwoRolesTriggerOrderExecuteOwnerOnlyRelid` (5 → 6);
    - `TestFeed00048And00049_DownGiveBackAndUpTakesItAgain`;
@@ -10513,10 +10532,12 @@ M17-47'dedir.
 
 **Kullanıcıya sorular — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
 - **11:** tel biçimi (a) / (b) / (c), öneri (a), seçim 1'in iki engeliyle birlikte.
+- **11b:** manuel kayıt akışa girer mi: (a1) anahtarlı `manual` değeri / (a2) yalnız iptaller akar, manuel kayıt ayrı okuma ucundan;
+  öneri (a2).
 - **§4.3:** yazar listesinin seçim 4'le genişlemesi ve ADR 0028'in K-4, K-5, K-6 ve :745'inin değişmesi.
 - Bağlı işletmeye RMS'te manuel punch girmeyi bırakmasını söyleyen duyuru metni (çift sayımın önlemi; K-6'nın gerekçesi).
 
-**Kapsam dışı.** İptalin ve onayın `/v1` yazma ucu (M17-47); geriye dönük akış; holding kolu; (a)'da manuel kaydın akışı.
+**Kapsam dışı.** İptalin ve onayın `/v1` yazma ucu (M17-47); geriye dönük akış; holding kolu; manuel kaydın ayrı okuma ucu (11b (a2); kartı cevaptan sonra açılır).
 
 ---
 
