@@ -10293,8 +10293,11 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
   sınanır.
 - Hata gövdesinde `field` ve `reason` kapalı enum'dur (`openapi.yaml` 1688-1695). Var olan nedenler arasında `required`, `type`,
   `invalid`, `mismatch`, `unknown_field` vardır.
-- `ErrUnitBusy` panelde 503'tür (`internal/domain/worklock/worklock.go:48`); `ErrUnitChanged` panelde bir kez yeniden dener (aynı
-  yerdeki not). `ErrEmployeeChangedConcurrently`'nin `/v1` eşlemesi yoktur, yani 503 `unavailable` (`employeeProblem`).
+- `ErrUnitBusy` panelde 503'tür (`internal/domain/worklock/worklock.go:48`). `ErrUnitChanged` panelde bir kez yeniden dener, ikinci
+  farkta **409**'dur (`worklock.go:46`). `/v1` aynı durumu 503 `unavailable` ve istemcinin yeniden denemesiyle seçer (seçim 5, 9):
+  koşucu talebi işle aynı işlemde tutar, işlem içinde yeniden deneme yoktur; 503 kapalı listede "tekrar dene" demektir, 409 ise
+  bir çakışma kodu ister ve yeni kod olurdu. `ErrEmployeeChangedConcurrently`'nin `/v1` eşlemesi yoktur, yani 503 `unavailable`
+  (`employeeProblem`) — emsal budur.
 - Kart yazarları `CardActor` ister (`writeUnit`, `internal/domain/tenant/units.go:166`; `SetPayType`,
   `internal/domain/tenant/payperiods.go:122`); `/v1`'de `CardActor` yoktur. Ödeme dönemi yazması kişi başına
   `LockEmployeePayPeriods` anahtarını alır (`payperiods.go:136`). Var olan iz eylemleri: `employee.employment_updated`,
@@ -10330,7 +10333,7 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
    | Alan | Kolon | Tel biçimi | Boş |
    |---|---|---|---|
    | `locationRef` | `employees.location_id` + birim satırı | lokasyonun `external_ref`'i | gönderilmezse değişmez, `null` 422 (seçim 4) |
-   | `employmentType` | `employment_type` | 00123'ün kapalı listesi | NULL |
+   | `employmentType` | `employment_type` | 00124'ün kapalı listesi (00124:61-62) | NULL |
    | `registrationStatus` | `registration_status` | `registered` \| `unregistered`; `probation`'da NULL (00124'ün CHECK'i) | NULL |
    | `contractHours` | `fixed_hours numeric(6,2)` | panelin deseni (`fixedHoursPattern`): ondalık **metin**, en çok 4 tam 2 ondalık basamak (≤ 9999.99); yüzlük tamsayıya çevrilir, float yok (CLAUDE.md §6) | 0 (kolonun varsayılanı) |
    | `standardHoursPerDay` | `standard_hours_per_day numeric(4,2)` | `dayHoursPattern`; 0 < x ≤ 24 | 8 (varsayılan) |
@@ -10348,7 +10351,8 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
      çünkü departman lokasyona bağlıdır. Departmanı panel seçer (kullanıcı sorusu: departman `/v1`'den gelir mi). `(lokasyon, NULL)`
      biriminin departmanlı işletmede geçerli olduğu kart açılırken ölçülür (ölçülmedi).
 5. **Birim yazması ve kilit sırası** (M17-31'in emsali: `Staff.Move`, `internal/domain/tenant/staff.go`):
-   0. koşucu: `markAPISourceSQL` (kilit almaz), anahtarın satırı ve idempotency talebi;
+   0. koşucu: `markAPISourceSQL` (kilit almaz), aynı anahtarın süresi geçmiş satırının silinmesi (`DeleteExpiredIdempotencyForKey`,
+      `db/queries/apiidempotency.sql`) ve idempotency talebi (`ClaimIdempotency`);
    1. kilitsiz okuma (kişinin bugünkü ev birimi ve yeni birim);
    2. `worklock.Hold(ctx, tx, tenant, weeks)`: eski ve yeni birimin, yeni satırın sayıldığı haftası, paylaşımlı;
    3. `LockEmployeeForAPI`;
@@ -10357,18 +10361,26 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
       talep işle aynı işlemdedir ve onunla geri alınır, istemci aynı `Idempotency-Key`'le yeniden dener.
 
    **Adlı istisna (D'nin bulgusu 8):** `TestLockOrder_EveryStoppedWriterTakesTheUnitKeysFirst` birim anahtarlarını ilk ister. `/v1`
-   yazmasında anahtarın satırı ve talep, işle aynı işlemde ve ondan önce olmak zorundadır (ADR 0028 §8). Talebin anahtarı işletme ve
-   `Idempotency-Key`'dir; birim anahtarını tutan hiçbir yazar onu ya da `/v1` anahtarının satırını istemez, bu yüzden döngü yoktur.
+   yazmasında süresi geçmiş satırın silinmesi ve talep, işle aynı işlemde ve ondan önce olmak zorundadır (ADR 0028 §8). İkisinin de
+   satırı işletme, `/v1` anahtarı ve `Idempotency-Key`'dir; birim anahtarını tutan hiçbir yazar `api_idempotency`'e dokunmaz, bu
+   yüzden döngü yoktur (aynı anahtarlı ikinci istek beklemek için tasarlanmıştır, sorgunun notu).
    Envanter testine gerekçesiyle adlı bir istisna satırı eklenir (`Staff.Move` satırının yanına).
 
    Yeni satır sonraki Pazartesi'den. Kişinin **ilk** satırı işe giriş haftasının Pazartesi'sinden, `hireDate` yoksa bu haftanın
    Pazartesi'sinden (M17-06). Kilit kümesi yalnız bu haftalardır.
 
-   **İlk satırın kırpılması (öneri, D'nin bulgusu 4).** 00161 ilk satırı sınamaz. `/v1`'in ilk satırı eski bir `hireDate`'le kilitli
-   haftaya düşebilir. Öneri: tarih, giriş Pazartesi'sinden itibaren kilitli olmayan ilk haftanın Pazartesi'sine çekilir (Go'da, seçilen
-   hafta Hold altında). Kemer: 00161'in ilk satır kolu `source = 'api'` için kilitli haftayı da sınar; panelin ilk satırı (`Staff.Add`)
-   değişmez. Seçilen hafta arada kilitlenirse kemer reddeder → 409 `week_locked`.
-   - Bedel: kilitli haftalarda kişi birimsizdir; M17-22'nin ve M17-40'ın bedeli o haftalarda sürer.
+   **İlk satırın kırpılması (D'nin bulguları 4 ve 2. incelemenin A'sı; koordinatörün uygulama kararı 2026-12-24).** 00161 ilk satırı
+   sınamaz; birim kolu da yalnız `NEW.effective_from`'un haftasını sınar (00161:745-751). Kilitler kilit/açma olaylarıdır, bu yüzden
+   **ardışık olmayabilir**: W1 ve W3 kilitli, W2 açık olabilir. Satır W2'den başlarsa W3'e de uzanır ve ne kemer ne Hold W3'ü sınar.
+   - (i) **Kırpma:** ilk satır, istenen başlangıçta ya da sonrasında kilitli **en geç** haftanın ardından gelen Pazartesi'ye çekilir.
+     Başlangıçtan bu yana kilitli hafta yoksa başlangıç kalır. Okuma Go'dadır, (iii)'nin Hold'u altında.
+   - (ii) **Kemer:** `api` ilk satırının kendi kolu `effective_from`'un haftasından bugünün haftasına dek her haftayı sınar; emsal
+     00161'in kaba kolu (`tappa_hr_unit_week_open(…, p_onward)`, *"every week from p_week on"*; `tappa_hr_weeks_open_from`). Panelin
+     ilk satırı (`Staff.Add`) değişmez.
+   - (iii) **Hold** aynı aralığı alır: istenen başlangıçtan bugünün haftasına dek birimin her haftası, paylaşımlı.
+   - Arada bir hafta kilitlenirse kemer reddeder → 409 `week_locked`.
+   - Bedel: kişi kırpılan tarihten önceki **her** haftada birimsizdir, arada açık kalan haftalar (W2) dahil; M17-22'nin ve M17-40'ın
+     bedeli o haftalarda sürer.
    - Seçilmeyen yol: her zaman 409. O zaman eski tarihli kişi `/v1`'den hiç yerleştirilemez.
 6. **Ödeme dönemi.** `payTypeFrom` `planPayType`'ın kuralıyla yazılır (`internal/domain/tenant/payperiods.go`). Aynı başlangıçtaki
    dönem yerinde değişir; kapsayan dönem başlangıçtan önceki gün kapanır.
@@ -10388,7 +10400,8 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
      `CASE WHEN current_setting('tappa.admin_actor_source', true) = 'api' THEN 'api' ELSE 'panel' END`.
      Uygulama yazarsız `backfill` satırı yazamaz (M17-08 denetiminin üçüncü parçası); panel yolu `api` yazamaz (işaret yalnız
      koşucuda, R5d).
-   - 00161'in geri tarihleme kemeri `source IN ('panel', 'api')` olur; ilk satır kolu `api` için kilitli haftayı sınar (seçim 5).
+   - 00161'in geri tarihleme kemeri `source IN ('panel', 'api')` olur; `api` ilk satırının kendi kolu başlangıçtan bugüne her haftayı
+     sınar (seçim 5 (ii)).
    - **Yazar:** yeni domain fonksiyonu `(*tenant.Staff).PutEmploymentAPI` (ad önerisi), koşucunun işleminde. `writeUnit` ve
      `SetPayType`'ın çekirdeği aktörden ayrılır: panelin aktörlü sarmalayıcısı değişmez, `/v1` çekirdeği `created_by` NULL ve
      `source` işaretten yazar. Yeni sorgu `InsertEmployeeUnitAssignmentAPI` (ad önerisi; `created_by`'sız).
@@ -10398,7 +10411,7 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
    - **Cevaplar:** PUT 200 ve GET'in gövdesi; bilinmeyen ref 404 `not_found`; panelde açılmış, `external_ref`'siz kişiye ulaşılmaz
      (404); arşivli kişi seçim 7.
    - **GET gövdesi:** PUT'un alanları, salt okunur `terminationDate` ve `unitFrom` (bugünkü birimin başladığı Pazartesi; ad önerisi).
-   - **Askı:** PUT `WriteEmployeeChange` sınıfıdır (askıda 403 `tenant_suspended`); GET okumadır.
+   - **Askı:** PUT var olan `WriteEmployeeChange` sınıfını kullanır, yeni WriteClass yok (askıda 403 `tenant_suspended`); GET okumadır.
 9. **Hata kodları — en küçük küme** (öneri; koordinatörün 15:30Z partisinde):
    - **Tek yeni kod `week_locked`** (409): birim satırı kilitli haftaya düşer (00161'in kemeri). Kapalı listeye girer: v1 sözleşme
      değişikliği (`internal/handler/api/errors.go`, `openapi.yaml`, `internal/sandbox/openapi.json`, rehber EN/TR).
@@ -10413,7 +10426,8 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
 11. **Ad** bugünkü kurallarla saklanır (`apiPersonName`). Panelin normalizasyonu `/v1`'e uygulanmaz (D1 (B): kaydın sahibi RMS).
     K-25 ve API'nin yönettiği satırın panelden arşivden çıkarılmaması aynen kalır.
 12. **Migration** (**00167**, M17-42'de önceden ayrılır; açılışta yeniden ölçülür):
-    - `source` CHECK'i, `panel_rows_name_a_writer` CHECK'i, sütun varsayılanı, 00161 kemerinin gövdesi (geri tarihleme ve ilk satır kolu);
+    - `source` CHECK'i, `panel_rows_name_a_writer` CHECK'i, sütun varsayılanı, 00161 kemerinin gövdesi (geri tarihleme ve `api` ilk
+      satırının başlangıçtan bugüne kolu);
     - kapsamın kapalı kümesi: 00104'ün dört kontrolü ve `op_register_oauth_client` iki kapsamla (yeni gövdeler); `KnownScopes` aynı
       değişiklikte; Down yeni kapsamı taşıyan satır varken durur;
     - `lock_timeout` ve `NOT VALID` + `VALIDATE` sırası (sıcak tablo, CLAUDE.md §6);
@@ -10443,8 +10457,11 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
 6. Başka tenant'ın ve eş tenant'ın lokasyonu "yok"; hiçbir şey yazılmaz.
 7. `source = 'api'` satırı yalnız işaretle doğar. İşaretsiz bağlantı `api` yazamaz, `tappa_app` `backfill` yazamaz. `api` satırının
    `created_by`'ı NULL'dur.
-8. 00161'in kemeri `api`'nin sonraki satırlarını geri tarihlemekten korur. `api` ilk satırı kilitli olmayan ilk haftaya kırpılır;
-   kırpılmamış bir `api` ilk satırını kemer reddeder. Kilitli haftaya düşen satır 409 `week_locked`.
+8. 00161'in kemeri `api`'nin sonraki satırlarını geri tarihlemekten korur. `api` ilk satırı, başlangıçtan sonraki en geç kilitli haftanın
+   ardından gelen Pazartesi'ye kırpılır (seçim 5 (i)). Kilitli haftaya düşen satır 409 `week_locked`. Vakalar:
+   - W1 ve W3 kilitli, W2 açık, başlangıç W1: satır W4'ün Pazartesi'sinden başlar;
+   - **CONTROL:** kırpmayı atlayıp W2'ye yazılan bir `api` ilk satırını kemer reddeder (W3 kilitli), 409 `week_locked`;
+   - başlangıçtan bu yana kilit yoksa başlangıç kalır.
 9. `contractHours` panelin desenindedir (≤ 9999.99, en çok iki ondalık); float, üç ondalık, negatif ve sınır dışı 422 `invalid`.
    `standardHoursPerDay` 0 < x ≤ 24. Deneme süresinde kayıt durumu 422 `mismatch`.
 10. `terminationDate` PUT'ta 422 `unknown_field`, GET'te okunur. Arşivli kişiye PUT 422. Arşivin damgasını hiçbir PUT silemez (test).
@@ -10466,7 +10483,7 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
 - `TestScopes_EveryAuthenticatedRouteIsInTheTable`, `TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll`,
   `TestOpenAPI_TheOAuthSchemeIsTheScopeTable` (iki yeni kapsam).
 - Golden: `TestEmployeesPut_TheBodyContract` ve `TestEmployeesPut_APutReplacesALeftOutOptionalFieldIsNull` (taban PUT değişmez);
-  `TestEmployees_SuspensionClassesAreSection10` (yeni sınıf satırı);
+  `TestEmployees_SuspensionClassesAreSection10` (yeni rota, var olan `WriteEmployeeChange` sınıfıyla; yeni WriteClass yok);
 - `TestEmployees_OutsiderKeyCannotTouchAnotherTenant`,
   `TestEmployees_NothingOfTheAddressOrTheKeyReachesALogOrATrail`.
 - `TestLockOrder_TheTapWaitsOnNoUnitKey` (tap yolu birim anahtarını beklemez; `/v1` yazması eklenince yeniden okunur) ve
@@ -10474,7 +10491,8 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
 - Bedel testleri (`/v1` birimi gelince tersine döner): M17-40'ın bedeli `TestOvertimeRowSet_TheHomeUnitAndTheView`; M17-22'nin
   bedeli `TestViewDB`'nin *"a person with no unit row is head office's alone"* alt testi
   (`internal/domain/leave/lifecycle_db_test.go:382`).
-- Mutantlar: kemerde `api` yok; ilk satır kolunda `api` yok; kırpma yok (kemer reddeder); `scopeLabels`'da yeni kapsam yok.
+- Mutantlar: kemerde `api` yok; `api` ilk satır kolu yalnız ilk haftayı sınar (W1+W3 vakasında kırmızı); kırpma ilk açık haftaya
+  (W2) çeker; kırpma yok (kemer reddeder); Hold yalnız seçilen haftayı alır; `scopeLabels`'da yeni kapsam yok.
 - `TestRLS_EmployeeUnitAssignments_TenantIsolation`.
 
 Yeni testler: alt kaynağın DB testi (alan başına; gönderilmeyen alan; açık `null`; iki istisnanın üç hâli; ilk satırın kırpılması;
@@ -10610,8 +10628,11 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
 **Kabul — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
 1. Anahtarı **hiç açılmamış** işletmede `/v1/punches` ve webhook bayt bayt aynı (D'nin bulgusu 10; kapatılmış işletmede akmış
    iptaller kalır, kabul 5):
-   - `TestPunches_NothingButTheFeedsColumnsAnswers`, `TestWebhookPayload_CarriesNothingButTheFeedItem` değişmeden yeşil;
-   - golden.
+   - `TestPunches_NothingButTheFeedsColumnsAnswers` ve `TestWebhookPayload_CarriesNothingButTheFeedItem` değişmeden yeşil (ikisi
+     anahtarları sözleşmeyle karşılaştırır, baytları değil);
+   - **yeni bir golden testi** (bugün `internal/handler/api`, `internal/punchwire` ve webhook altında golden yok, ölçüldü): anahtarı hiç
+     açılmamış işletmenin `/v1/punches` sayfası ve webhook gövdesi migration'dan önce ve sonra bayt bayt aynı. Adı kart açılırken
+     yazılır.
 2. Anahtar açık işletmede iptal, aynı `punch_id`'nin bir sonraki satırını yazar (DB `version` 2, `voided`). Telde aynı `id`,
    `version` 2, `status` `voided` (soru 11 (a')); `id` + `version` tekilleştirmesi iptali atmaz (test).
 3. Olayı olmayan punch'ın iptali olay yazmaz. Holding ve eş mekân için olay yok. Manuel kayıt anahtar açıkken de olay yazmaz
