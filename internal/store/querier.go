@@ -5256,6 +5256,9 @@ type Querier interface {
 	// (overtime.sql, M17-38); this file names who is a row, never a minute.
 	// The month's candidates in the reader's view, with the fields the row set reads in Go (internal/domain/tenant,
 	// overtimerows.go): the name and code the person cell draws, the status (archived or not) and the employment window.
+	// The profile venue (e.location_id) answers ONE question -- does the person card's own route open for the view (its
+	// scope reads that venue, GetEmployeeCardInView; tenant.CardOpensIn is its Go form)? It decides only whether the name
+	// links the card; the row's own view is the dated unit's (M17-08), never the profile venue's.
 	//
 	// THE VIEW IS IN THE STATEMENT (M17-04): head office (scope_all) reads every person of the business, a person with no
 	// unit row included; a branch reads a person only when one of their unit rows in force by @as_of (the month's last

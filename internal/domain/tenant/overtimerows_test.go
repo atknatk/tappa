@@ -205,3 +205,27 @@ func TestOvertimeGapsOf_TheCardFieldsOnTheMonthsLastDay(t *testing.T) {
 		t.Error("unreadable contract hours on monthly pay are not an error")
 	}
 }
+
+// TestCardOpensIn_IsTheCardStatementsPredicate: head office opens every card, a person with no profile venue included;
+// a branch opens a card only when the profile venue is one of its venues; an empty view opens none.
+func TestCardOpensIn_IsTheCardStatementsPredicate(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	tests := []struct {
+		name    string
+		view    permission.View
+		profile *uuid.UUID
+		want    bool
+	}{
+		{"head office, a venue", permission.ViewAll(), &a, true},
+		{"head office, no venue", permission.ViewAll(), nil, true},
+		{"the branch of the venue", permission.ViewOf(a), &a, true},
+		{"another branch", permission.ViewOf(b), &a, false},
+		{"a branch, no venue", permission.ViewOf(a), nil, false},
+		{"an empty view", permission.View{}, &a, false},
+	}
+	for _, tc := range tests {
+		if got := CardOpensIn(tc.view, tc.profile); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

@@ -266,3 +266,63 @@ func TestOvertimeRowsDB_TheCardGapsAreTheRowsOwn(t *testing.T) {
 		t.Errorf("CONTROL: head office reads the bare person's gaps as %+v, want no pay type and no employment type", r.Gaps)
 	}
 }
+
+// TestCardOpensInDB_IsTheCardsOwnAnswer: CardInView, the page's link decision, is the card's own read for every view.
+// A person added at St Julians in May 2054 and moved to Sliema in June (the profile venue moves now, the dated unit on
+// the next Monday) is a May row of St Julians by the unit and has a Sliema profile: St Julians' May row is an unlinked
+// name, because St Julians' card read refuses the person; head office's links. Each (view, person) answer is asked of
+// Staff.Card too.
+func TestCardOpensInDB_IsTheCardsOwnAnswer(t *testing.T) {
+	f := newStaffFixture(t)
+	ctx := context.Background()
+	f.at(t, "2054-05-06T10:00:00Z")
+	mover, err := f.staff.Add(ctx, f.addCmd("Card Mover"))
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	stayer, err := f.staff.Add(ctx, f.addCmd("Card Stayer"))
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	f.at(t, "2054-06-10T10:00:00Z")
+	if _, err := f.staff.Move(ctx, MoveCommand{TenantID: f.tenantID, EmployeeID: mover.ID, ActorID: f.actorID, Actor: f.actor(),
+		LocationID: f.otherVenue}); err != nil {
+		t.Fatalf("Move: %v", err)
+	}
+	d, err := workweek.ParseDate("2054-05-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	may := workweek.MonthOf(d)
+	for _, view := range []permission.View{permission.ViewAll(), permission.ViewOf(f.locationID), permission.ViewOf(f.otherVenue)} {
+		got, err := f.staff.OvertimeRows(ctx, f.tenantID, may, view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range got {
+			if r.EmployeeID != mover.ID && r.EmployeeID != stayer.ID {
+				continue
+			}
+			_, cardErr := f.staff.Card(ctx, f.tenantID, r.EmployeeID, view)
+			if opens := cardErr == nil; opens != r.CardInView {
+				t.Errorf("view all %v, %s: CardInView %v, the card read opens %v (%v)", view.All(), r.Name, r.CardInView, opens, cardErr)
+			}
+		}
+	}
+	julians, err := f.staff.OvertimeRows(ctx, f.tenantID, may, permission.ViewOf(f.locationID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var moverRow *OvertimeRow
+	for i := range julians {
+		if julians[i].EmployeeID == mover.ID {
+			moverRow = &julians[i]
+		}
+	}
+	if moverRow == nil {
+		t.Fatal("PREMISE: the mover is not St Julians' May row (their unit on 05-31 is St Julians')")
+	}
+	if moverRow.CardInView {
+		t.Error("St Julians' May row links the mover, whose card (profile at Sliema) is not St Julians'")
+	}
+}

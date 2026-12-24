@@ -57,6 +57,10 @@ type OvertimeRow struct {
 	HomeName string
 	// Gaps is the row's card fields that leave its overtime off without anyone having decided it (T18 (a)).
 	Gaps OvertimeGaps
+	// CardInView: the person's card opens for the view (CardOpensIn over the profile venue) -- the page links the name
+	// only then. A person whose profile venue is another branch's (somebody who moved, in any past month) is a row of
+	// the branch by the dated unit and an unlinked name.
+	CardInView bool
 }
 
 // OvertimeGaps is T18 (a)'s data-quality read of one row on the month's last calendar day (choice 12; HR-REF §4.7/15:
@@ -79,6 +83,8 @@ type overtimeCandidate struct {
 	name, code string
 	active     bool
 	employment workweek.Employment
+	// profile is the profile venue (employees.location_id), read for CardOpensIn alone.
+	profile *uuid.UUID
 }
 
 // errOvertimeRowsInput is a call with no business or no month: a defect of the caller, never an empty page.
@@ -113,6 +119,7 @@ func (s *Staff) OvertimeRows(ctx context.Context, tenantID uuid.UUID, m workweek
 			cands = append(cands, overtimeCandidate{
 				id: p.ID, name: p.FullName, code: deref(p.EmployeeCode), active: p.Status != statusDeactivated,
 				employment: workweek.Employment{Hire: workDate(p.HireDate), Termination: workDate(p.TerminationDate)},
+				profile:    p.LocationID,
 			})
 		}
 		ids := make([]uuid.UUID, len(cands))
@@ -219,7 +226,7 @@ func overtimeRowSet(cands []overtimeCandidate, units map[uuid.UUID]UnitAssignmen
 		if !slices.ContainsFunc(weeks, c.employment.Employed) || !c.employment.InPayroll(span, c.active) {
 			continue
 		}
-		row := OvertimeRow{EmployeeID: c.id, Name: c.name, Code: c.code}
+		row := OvertimeRow{EmployeeID: c.id, Name: c.name, Code: c.code, CardInView: CardOpensIn(view, c.profile)}
 		if home, ok := units[c.id]; ok {
 			if !view.Shows(home.LocationID) {
 				continue

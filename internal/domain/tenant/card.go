@@ -173,6 +173,15 @@ func zoneOf(name string) *time.Location {
 	return loc
 }
 
+// CardOpensIn is the person card's scope in Go: GetEmployeeCardInView's predicate (scope_all OR e.location_id =
+// ANY(scope_locations)) over the person's profile venue -- head office's view opens every card, a person with no
+// profile venue included; a branch's opens a card only when the profile venue is one of its venues. A page that links
+// the card asks this, so a link never opens the card's 404; the card's own read stays the gate
+// (TestCardOpensInDB_IsTheCardsOwnAnswer pins the two together).
+func CardOpensIn(view permission.View, profile *uuid.UUID) bool {
+	return view.All() || (profile != nil && view.Shows(*profile))
+}
+
 // Card reads one person's card in view. A person the view does not show, one of another business and one that
 // does not exist are all ErrUnknownEmployee.
 func (s *Staff) Card(ctx context.Context, tenantID, employeeID uuid.UUID, view permission.View) (Card, error) {

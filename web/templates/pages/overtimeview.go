@@ -32,8 +32,8 @@ type OvertimeView struct {
 	Rows  []OvertimeRowView
 }
 
-// OvertimeGapView is one person of the data-quality warning: their card's address and the missing fields
-// ("no pay type, no contract hours").
+// OvertimeGapView is one person of the data-quality warning: their card's address ("" when the card does not open
+// for the view: the name is drawn unlinked) and the missing fields ("no pay type, no contract hours").
 type OvertimeGapView struct {
 	Name, Href, What string
 }
@@ -52,6 +52,8 @@ type OvertimeWeekHead struct {
 type OvertimeRowView struct {
 	ID   string
 	Name string
+	// CardHref links the name to the person card when the card opens for the view; "" draws the name unlinked.
+	CardHref string
 	// Who is "{code} · {home unit}", "—" for a missing part.
 	Who string
 	// Ineligible is the merged cell's sentence for a person whose month carries no obligation ("Not eligible —

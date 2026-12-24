@@ -1833,6 +1833,11 @@ var employeeLocationReaders = []string{
 	// records' own view is the dated unit's (M17-20's definition). A person with no home venue is readable by head
 	// office alone (K-14), a branch manager gets the one answer.
 	"GetLeaveCardPerson",
+	// M17-40: the Overtime page's row people return the profile venue for ONE question -- does the person card's own
+	// route open for the view (tenant.CardOpensIn, GetEmployeeCardInView's predicate)? A name links the card only then;
+	// the row itself is the view's by the dated unit on the month's last day (M17-08), never by the profile venue. A
+	// person with no home venue gets a link from head office alone (K-14).
+	"ListOvertimeRowPeople",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees
@@ -1858,7 +1863,6 @@ var employeeLocationNonReaders = map[string]string{
 	"ListShiftLogChildren": "c.location_id, the shift log entry's venue; employees is joined for full_name",
 	// M17-40: the Overtime page's row set -- a.location_id is a unit row's venue (employee_unit_assignments), the view's
 	// subject; a person with no unit row is head office's row alone (scope_all), so no home venue is ever read.
-	"ListOvertimeRowPeople": "a.location_id, a unit row's venue (the view's subject); employees is read for the person cell and the employment window",
 }
 
 // TestEmployeeLocationReaders_Counted pins K-14's count: the statements of db/queries that

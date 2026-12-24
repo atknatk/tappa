@@ -9799,9 +9799,14 @@ Work Hours bağlantısı; T18'e göre uyarı.
   - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
     reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
   - T9 notu: (b) seçilirse şube kapsamı boş olan yönetici okuyucudan önce durdurulur; `ErrInvalid` değil boş sayfa alır.
-- **Kodlanabilir, henüz çizilmemiş (2026-12-23; sayfa parity anahtarının arkasında canlı):** seçim 10'un kehribar satırı
-  (dilim 3b). Dilim 3a şube adını (seçim 8'in *"{branch}"*'i), *"netlendi"* hatırlatmasını ve T18 (a) uyarısını çizer; her biri
+- **Kodlanabilir, henüz çizilmemiş (sayfa parity anahtarının arkasında canlı):** seçim 10'un kehribar satırı (dilim 3b). Şube adı
+  (seçim 8'in *"{branch}"*'i), *"netlendi"* hatırlatması ve T18 (a) uyarısı dilim 3a'da çizildi (`ff432d92`); kehribar satır
   çizildiği commit'te bu satırdan ve `internal/handler/overtime.go`'nun *NOT DRAWN YET* listesinden düşer.
+- **Kart bağlantısı (koordinatör kararı, 2026-12-24):** satırın ve uyarının adı karta yalnız kart görünümde açılıyorsa bağlanır
+  (`tenant.CardOpensIn`, kartın kendi kapsamı: profil lokasyonu görünümde ya da `All()`); değilse bağlantısız ad. Kart kapısı tek
+  otoritedir, değişmez. **Adlandırılmış bedel:** profil şubesi görünümün dışında olan kişi (şube değiştiren herkes, geçmiş her ayda)
+  şubenin satırıdır ama `?person=` ile açılan sayfası kartın tek 404'ünü alır (Kabul 4: kişi okuyucudan önce kartın kapsamına
+  sorulur).
 
 ## M17-41 — Faz E kapanışı
 

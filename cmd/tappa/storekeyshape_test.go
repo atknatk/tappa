@@ -916,9 +916,9 @@ var storeSurface = map[string]string{
 	"ListOvertimePayPeriods": "(context.Context, ListOvertimePayPeriodsParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID}) ([]ListOvertimePayPeriodsRow{ID uuid.UUID; EmployeeID uuid.UUID; PayType string; StartDate pgtype.Date; EndDate pgtype.Date; CreatedAt time.Time}, error)",
 	"ListOvertimePeople":     "(context.Context, ListOvertimePeopleParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID}) ([]ListOvertimePeopleRow{ID uuid.UUID; EmploymentType *string; FixedHours string; StandardHoursPerDay string; HireDate pgtype.Date; TerminationDate pgtype.Date}, error)",
 	// M17-40 (2026-12-23): the Overtime page's rows (db/queries/overtimepage.sql) -- the people of a view in the month's
-	// payroll (the person cell and the employment window) and their unit rows in force by the month's last day. Harmless
-	// by this inventory's test: uuids, strings, dates and a time; none calls a definer.
-	"ListOvertimeRowPeople": "(context.Context, ListOvertimeRowPeopleParams{TenantID uuid.UUID; ScopeAll bool; AsOf pgtype.Date; ScopeLocations []uuid.UUID}) ([]ListOvertimeRowPeopleRow{ID uuid.UUID; FullName string; EmployeeCode *string; Status string; HireDate pgtype.Date; TerminationDate pgtype.Date}, error)",
+	// payroll (the person cell, the employment window and the profile venue the card link asks) and their unit rows in force
+	// by the month's last day. Harmless by this inventory's test: uuids, strings, dates and a time; none calls a definer.
+	"ListOvertimeRowPeople": "(context.Context, ListOvertimeRowPeopleParams{TenantID uuid.UUID; ScopeAll bool; AsOf pgtype.Date; ScopeLocations []uuid.UUID}) ([]ListOvertimeRowPeopleRow{ID uuid.UUID; FullName string; EmployeeCode *string; Status string; HireDate pgtype.Date; TerminationDate pgtype.Date; LocationID *uuid.UUID}, error)",
 	"ListOvertimeRowUnits":  "(context.Context, ListOvertimeRowUnitsParams{TenantID uuid.UUID; EmployeeIds []uuid.UUID; AsOf pgtype.Date}) ([]ListOvertimeRowUnitsRow{ID uuid.UUID; EmployeeID uuid.UUID; LocationID uuid.UUID; DepartmentID *uuid.UUID; EffectiveFrom pgtype.Date; CreatedAt time.Time}, error)",
 }
 

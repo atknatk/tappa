@@ -28,8 +28,10 @@ package handler
 //
 // THE SENTENCES AND THE WARNING (choices 8 and 12). The intro names the view ("all branches", or the branch's venue)
 // and says the month is netted, beside Work Hours' weekly, per-unit Overtime column. T18 (a)'s warning lists the rows
-// whose card leaves their overtime off (no pay type, no employment type, or monthly pay with 0 contract hours), each
-// linked to the card; it is built from the rows alone, so a branch's counts and links only its own people.
+// whose card leaves their overtime off (no pay type, no employment type, or monthly pay with 0 contract hours); it is
+// built from the rows alone, so a branch's counts and links only its own people. A name -- the row's and the
+// warning's -- links the card only when the card opens for the view (tenant.CardOpensIn, the card's own scope over
+// the profile venue): a person who moved branch is the branch's row by the dated unit and an unlinked name.
 //
 // EVERY FIGURE IS THE READER'S (Kabul 9): the handler prints minutes and orders rows; it adds, nets and balances
 // nothing. The order is choice 9's: the month's net overtime descending -- a person's overtime first, then the smaller
@@ -321,7 +323,11 @@ func overtimeGapViews(rows []tenant.OvertimeRow) []pages.OvertimeGapView {
 		if row.Gaps.NoContractHours {
 			what = append(what, "no contract hours")
 		}
-		out = append(out, pages.OvertimeGapView{Name: row.Name, Href: cardHref(row.EmployeeID), What: strings.Join(what, ", ")})
+		g := pages.OvertimeGapView{Name: row.Name, What: strings.Join(what, ", ")}
+		if row.CardInView {
+			g.Href = cardHref(row.EmployeeID)
+		}
+		out = append(out, g)
 	}
 	return out
 }
@@ -381,6 +387,9 @@ func overtimeRowOf(row tenant.OvertimeRow, m overtime.MonthResult, scored bool, 
 		home = overtimeNone
 	}
 	out := pages.OvertimeRowView{ID: row.EmployeeID.String(), Name: row.Name, Who: code + " · " + home}
+	if row.CardInView {
+		out.CardHref = cardHref(row.EmployeeID)
+	}
 	if !scored {
 		return out
 	}

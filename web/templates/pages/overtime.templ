@@ -117,7 +117,11 @@ templ overtimeTr(v OvertimeView, r OvertimeRowView) {
 	<tr id={ "overtime-row-" + r.ID }>
 		<th scope="row" class="font-normal">
 			<div class="flex flex-col">
-				<span class="font-medium text-ink">{ r.Name }</span>
+				if r.CardHref != "" {
+					<a class="hit-link font-medium text-ink underline" href={ templ.URL(r.CardHref) }>{ r.Name }</a>
+				} else {
+					<span class="font-medium text-ink">{ r.Name }</span>
+				}
 				<span class="font-mono text-xs text-ink/70">{ r.Who }</span>
 			</div>
 		</th>
@@ -189,11 +193,15 @@ templ overtimeFigure(f OvertimeFigure, hint string) {
 // link to the card.
 templ overtimeGaps(gaps []OvertimeGapView) {
 	@components.PanelNotice(components.ToneWarn, overtimeGapsTitle(len(gaps))) {
-		<p>Until the card is filled in, the person is shown as not eligible and their month counts neither overtime nor a deduction.</p>
+		<p>Overtime cannot be counted for a person until these card fields are filled in.</p>
 		<ul class="mt-2 space-y-1">
 			for _, g := range gaps {
 				<li>
-					<a class="hit-link font-medium text-ink underline" href={ templ.URL(g.Href) }>{ g.Name }</a>
+					if g.Href != "" {
+						<a class="hit-link font-medium text-ink underline" href={ templ.URL(g.Href) }>{ g.Name }</a>
+					} else {
+						<span class="font-medium text-ink">{ g.Name }</span>
+					}
 					<span class="text-ink/70">— { g.What }</span>
 				</li>
 			}

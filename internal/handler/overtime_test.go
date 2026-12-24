@@ -97,8 +97,9 @@ type otOptions struct {
 	branch uuid.UUID
 	// tenant is the signed-in business (uuid.Nil: panelTestTenant).
 	tenant uuid.UUID
-	// branchName is the venue the venue read names for a branch's view ("": none).
+	// branchName is the venue the venue read names for a branch's view ("": none); venueErr fails that read.
 	branchName string
+	venueErr   error
 }
 
 func newOvertimeWorld(t *testing.T, o otOptions, rows *fakeOvertimeRows, figures *fakeOvertimeFigures) *otWorld {
@@ -133,7 +134,7 @@ func newOvertimePanel(t *testing.T, o otOptions, rows panelOvertimeRows, figures
 	if o.branch != uuid.Nil {
 		prefs.choice = adminauth.UnitChoice{Selected: true, Unit: adminauth.PanelUnit{LocationID: o.branch}}
 	}
-	venues := &fakeVenues{}
+	venues := &fakeVenues{screenErr: o.venueErr}
 	if o.branchName != "" {
 		venues.screen = tenant.VenueScreen{Venues: []tenant.Venue{{ID: o.branch, Name: o.branchName}}}
 	}
@@ -165,15 +166,15 @@ func otGET(t *testing.T, w *otWorld, path string, want int) string {
 }
 
 // otRows are five people of the view: Ada, Ben and Eve at the venue of gridVenue, Cleo at a department, Dan with no
-// unit.
+// unit. Every card but Dan's opens for the view (CardInView).
 func otRows() *fakeOvertimeRows {
 	dept := gridDept
 	return &fakeOvertimeRows{rows: []tenant.OvertimeRow{
-		{EmployeeID: otAda, Name: "Ada Abela", Code: "E-001", Home: tenant.Unit{LocationID: gridVenue}, HasHome: true, HomeName: "St Julians"},
-		{EmployeeID: otBen, Name: "Ben Borg", Code: "E-002", Home: tenant.Unit{LocationID: gridVenue}, HasHome: true, HomeName: "St Julians"},
-		{EmployeeID: otCleo, Name: "Cleo Cassar", Home: tenant.Unit{LocationID: gridVenue, DepartmentID: &dept}, HasHome: true, HomeName: "St Julians · Kitchen"},
+		{EmployeeID: otAda, CardInView: true, Name: "Ada Abela", Code: "E-001", Home: tenant.Unit{LocationID: gridVenue}, HasHome: true, HomeName: "St Julians"},
+		{EmployeeID: otBen, CardInView: true, Name: "Ben Borg", Code: "E-002", Home: tenant.Unit{LocationID: gridVenue}, HasHome: true, HomeName: "St Julians"},
+		{EmployeeID: otCleo, CardInView: true, Name: "Cleo Cassar", Home: tenant.Unit{LocationID: gridVenue, DepartmentID: &dept}, HasHome: true, HomeName: "St Julians · Kitchen"},
 		{EmployeeID: otDan, Name: "Dan Debono", Code: "E-004"},
-		{EmployeeID: otEve, Name: "Eve Ellul", Code: "E-005", Home: tenant.Unit{LocationID: gridVenue}, HasHome: true, HomeName: "St Julians"},
+		{EmployeeID: otEve, CardInView: true, Name: "Eve Ellul", Code: "E-005", Home: tenant.Unit{LocationID: gridVenue}, HasHome: true, HomeName: "St Julians"},
 	}}
 }
 
@@ -515,15 +516,16 @@ func TestOvertime_TheSentencesAndTheCardGaps(t *testing.T) {
 		"The Overtime column on Work Hours is one week at one unit, before netting.",
 		"2 people&#39;s cards are missing a field overtime needs",
 		`href="` + cardHref(otBen) + `"`, "— no pay type, no employment type",
-		`href="` + cardHref(otDan) + `"`, "— no contract hours"} {
+		"Dan Debono</span>", "— no contract hours"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("head office's page lacks %q", want)
 		}
 	}
-	for _, never := range []string{cardHref(otAda), cardHref(otCleo), cardHref(otEve)} {
-		if strings.Contains(body, `href="`+never+`"`) {
-			t.Errorf("the warning links %s, whose card has no gap", never)
-		}
+	if strings.Contains(body, `href="`+cardHref(otDan)+`"`) {
+		t.Error("Dan's name links a card that does not open for the view (CardInView false)")
+	}
+	if n := strings.Count(body, `href="`+cardHref(otBen)+`"`); n != 2 {
+		t.Errorf("Ben's card is linked %d time(s), want the row's name and the warning's", n)
 	}
 
 	o := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true, branch: branchHome, branchName: "Sliema"}
@@ -539,5 +541,31 @@ func TestOvertime_TheSentencesAndTheCardGaps(t *testing.T) {
 	w = newOvertimeWorld(t, headOffice(), otRows(), otFigures())
 	if body := otGET(t, w, otJune, http.StatusOK); strings.Contains(body, "missing a field overtime needs") {
 		t.Error("the warning is drawn with no card gap")
+	}
+
+	// The venue read failing: the sentence says "your branch", and the page still draws the branch's rows.
+	o.venueErr = errors.New("down")
+	w = newOvertimeWorld(t, o, gapped(), otFigures())
+	body = otGET(t, w, otJune, http.StatusOK)
+	if !strings.Contains(body, "Overtime in June 2026 at your branch,") || !strings.Contains(body, "Ada Abela") {
+		t.Error("a failed venue read does not fall back to \"your branch\" with the rows drawn")
+	}
+}
+
+// TestOvertime_APersonNarrowsTheWarning: ?person= narrows the warning with the rows -- one person's gaps, nobody
+// else's name.
+func TestOvertime_APersonNarrowsTheWarning(t *testing.T) {
+	o := otOptions{role: "manager", scope: branchScope(branchHome, branchOther), on: true, branch: branchHome}
+	rows := otRows()
+	rows.rows[1].Gaps = tenant.OvertimeGaps{NoPayType: true} // Ben
+	rows.rows = append(rows.rows, tenant.OvertimeRow{EmployeeID: cardPersonHome, Name: "Hana Home", HasHome: true, CardInView: true,
+		Home: tenant.Unit{LocationID: branchHome}, HomeName: "Branch", Gaps: tenant.OvertimeGaps{NoEmploymentType: true}})
+	w := newOvertimeWorld(t, o, rows, otFigures())
+	body := otGET(t, w, otJune+"&person="+cardPersonHome.String(), http.StatusOK)
+	if !strings.Contains(body, "1 person&#39;s card is missing a field overtime needs") || !strings.Contains(body, "— no employment type") {
+		t.Error("the warning for one person does not list them alone")
+	}
+	if strings.Contains(body, "Ben Borg") || strings.Contains(body, "no pay type") {
+		t.Error("the warning for one person lists another row's gap")
 	}
 }
