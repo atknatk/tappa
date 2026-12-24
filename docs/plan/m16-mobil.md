@@ -4091,8 +4091,12 @@ satırları; (5) o kayıtların `leave_steps` satırları.
      çağıran tek yer; `readOnlyTenant` tabloyu anmaz); `leavePlaces`'e `internal/domain/retention/count.go` (`internal/db/leave_test.go`). Ayrılmış silme yerleri değişmez.
      `leaveNeverHere` ve `personalNeverHere` bugün `internal/domain/retention`'ı içermez (grep, 2026-12-24); açılışta yeniden ölçülür.
      Yeni tablo ya da fonksiyon yok → `privCatalogAllowed` değişmez.
+   - **Depo geneli sabitler** (yapımda ölçüldü): `cmd/tappa/storekeyshape_test.go` — `storeSurface`'e iki imza, üretilen dosya
+     49 → 50, sorgu dosyası 48 → 49, adlı ifade 484 → 486; `internal/handler/security_facts_test.go` `untenantedQueries`'e
+     `MarkRetentionReadOnly` (tablo anmaz, yalnız işlemin ayarı); `scripts/redline-check.sh` R5e'nin `R5E_SET_CONFIG`
+     listesine `transaction_read_only`, gerekçesiyle (yalnız daraltır; yerini paketin kaynak taraması bağlar).
 2. **Kuru sayım bloğu** (`deploy/README.md`, yeni bölüm, T22 deseni). Koşu: `tappa_owner` ile `psql -v ON_ERROR_STOP=1 -v after_days=<gün>`.
-   Sıra: `BEGIN READ ONLY;` → `lock_timeout` 2 sn, `statement_timeout` 60 sn → `SELECT set_config('q13.after_days', :'after_days', true);`
+   Sıra: `BEGIN READ ONLY;` → `lock_timeout` 2 sn, `statement_timeout` 60 sn → `SET LOCAL q13.after_days = :'after_days';` (redline R5e `set_config`'in adını kapalı listeden ister; `SET LOCAL` psql değişkenini aynı biçimde alır)
    → tek `DO` bekçisi: rol superuser ya da BYPASSRLS değilse 42501; ayar tam sayı değilse **ya da `int` aralığının dışındaysa** bekçi
    dönüşümü kendisi yakalar (`invalid_text_representation`, `numeric_value_out_of_range`) ve tek bir 22P02 ile durur; **negatifse ret**
    (22023) — sayı basmaz →

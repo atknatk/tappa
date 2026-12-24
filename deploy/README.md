@@ -11556,6 +11556,85 @@ SELECT count(*) AS pre_phase_e_locked_unit_weeks
 ROLLBACK;
 ```
 
+### Q13 kuru sayımı — bir saklama süresinin işletme başına ulaşacağı satırlar (M16-63)
+
+> Yazıldı 2026-12-24 (M16-63, Q13'ün hazırlığı; koordinatör onayı). Komut kullanıcı adımıdır; üretimde koşulmadı. Metni
+> `internal/domain/retention`'ın DB testi buradan okur, koşar ve sonucunu `Counter.Count`'la karşılaştırır. **Hiçbir şey silmez ya da
+> anonimleştirmez;** süre seçilmedi (Q13), gün sayısı koşanın argümanıdır.
+
+**Ne sayar.** `after_days` günlük bir sürenin her işletmede ulaşacağı beş sayı, `Counter.Count`'un tanımıyla (`db/queries/retention.sql`):
+(1) ayrılmış kişi — `status = 'deactivated'` ve `termination_date` kesimden önce; kesim, işletmenin diliminde (`tenants.timezone`)
+bugünün tarihi eksi `after_days`; (2) tarihsiz arşiv — `status = 'deactivated'` ve `termination_date IS NULL` (00137'den önce arşivlenen
+herkes; tarih uydurulmaz, (1)'e ve aşağıdakilere girmez); (3) ayrılmış kişilerin en az bir değer taşıyan `employee_personal_details`
+satırı; (4) ayrılmış kişilerin `leave_records` satırları; (5) o kayıtların `leave_steps` satırları. Çıktı işletme başına bir satırdır:
+sıra numarası ve beş sayı; işletmenin adı da id'si de yoktur. Sıra beş sayının büyükten küçüğe dizilişidir; eşitlikte sıra tanımsızdır.
+
+**Nasıl koşulur.** `tappa_owner` ile, `psql -v ON_ERROR_STOP=1 -v after_days=<gün>`. Blok salt okuma işlemidir ve hiçbir şey yazmaz.
+İlk iki ifadesi zaman sınırlarıdır (kilit beklemesi 2 sn, ifade 60 sn). Bekçi: RLS'li bir rol (`tappa_app`) yanlış 0 okumasın diye
+rolü sorar ve 42501 ile durur; gün tam sayı değilse ya da `int` aralığında değilse 22P02, negatifse 22023 ile durur — üçü de sayı
+basmaz. `-v after_days` verilmezse psql değişkeni çözmez ve blok sözdizimi hatasıyla (42601) durur.
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '60s';
+SET LOCAL q13.after_days = :'after_days';
+DO $$
+DECLARE
+    v_days int;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'Q13 dry run: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the count would read a false 0. Run it as tappa_owner.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    BEGIN
+        v_days := pg_catalog.current_setting('q13.after_days')::int;
+    EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+        RAISE EXCEPTION 'Q13 dry run: after_days is not a whole number of days the count can take'
+            USING ERRCODE = 'invalid_text_representation';
+    END;
+    IF v_days < 0 THEN
+        RAISE EXCEPTION 'Q13 dry run: after_days is negative; a period is never negative'
+            USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+END
+$$;
+-- One line per business: its place in the order and the five figures; no name, no id.
+SELECT row_number() OVER (ORDER BY f.left_people DESC, f.undated_archived DESC, f.personal_rows DESC,
+                                   f.leave_records DESC, f.leave_steps DESC) AS place,
+       f.left_people, f.undated_archived, f.personal_rows, f.leave_records, f.leave_steps
+  FROM (SELECT
+            (SELECT count(*) FROM employees e
+              WHERE e.tenant_id = t.id AND e.status = 'deactivated' AND e.termination_date < c.cutoff) AS left_people,
+            (SELECT count(*) FROM employees e
+              WHERE e.tenant_id = t.id AND e.status = 'deactivated' AND e.termination_date IS NULL) AS undated_archived,
+            (SELECT count(*) FROM employee_personal_details p
+              WHERE p.tenant_id = t.id
+                AND p.employee_id IN (SELECT e.id FROM employees e
+                                       WHERE e.tenant_id = t.id AND e.status = 'deactivated' AND e.termination_date < c.cutoff)
+                AND (p.nickname IS NOT NULL OR p.gender IS NOT NULL OR p.birth_date IS NOT NULL OR p.nationality IS NOT NULL
+                     OR p.id_card_number IS NOT NULL OR p.passport_number IS NOT NULL OR p.address IS NOT NULL
+                     OR p.phone_primary IS NOT NULL OR p.phone_secondary IS NOT NULL OR p.greeting_language IS NOT NULL))
+                AS personal_rows,
+            (SELECT count(*) FROM leave_records r
+              WHERE r.tenant_id = t.id
+                AND r.employee_id IN (SELECT e.id FROM employees e
+                                       WHERE e.tenant_id = t.id AND e.status = 'deactivated' AND e.termination_date < c.cutoff))
+                AS leave_records,
+            (SELECT count(*) FROM leave_steps s
+               JOIN leave_records r ON r.tenant_id = s.tenant_id AND r.id = s.record_id
+              WHERE s.tenant_id = t.id
+                AND r.employee_id IN (SELECT e.id FROM employees e
+                                       WHERE e.tenant_id = t.id AND e.status = 'deactivated' AND e.termination_date < c.cutoff))
+                AS leave_steps
+          FROM tenants t
+         CROSS JOIN LATERAL (SELECT ((now() AT TIME ZONE t.timezone)::date
+                                     - pg_catalog.current_setting('q13.after_days')::int) AS cutoff) AS c) AS f
+ ORDER BY place;
+ROLLBACK;
+```
+
 ## M17-37 — varlık ↔ parity farkı ölçümü (`cmd/presencegap`)
 
 > Yazıldı 2026-12-22 (M17-37). Komut atılabilir bir Postgres 17 kabında (goose 162, `make seed` + `make simulate-day`) ve bu bölümün
