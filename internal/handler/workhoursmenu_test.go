@@ -95,13 +95,50 @@ func TestWorkHours_AHiddenPairIsNotRead(t *testing.T) {
 	}
 }
 
-// TestWorkHours_ABranchHasNoMenu (T16 (a)): a branch manager's page reads no column preference and draws no menu.
+// TestWorkHours_ABranchHasNoMenu (T16 (a)): a branch manager's page reads no column preference and draws no menu --
+// and asks the grid for neither read, the handler's guard beside the reader's own (a branch's Fixed and Overtime are
+// T6, T9's; its Planned and Difference T16 (a)'s none).
 func TestWorkHours_ABranchHasNoMenu(t *testing.T) {
 	prefs := &fakeColumns{cols: map[string]bool{workHoursColumnFixed: false}}
-	b := whBrowser(t, "manager", branchScope(gridVenue), &fakeWorkHoursGrid{grid: whWeek()}, nil, true, PanelColumns(prefs))
+	g := &fakeWorkHoursGrid{grid: whWeek()}
+	b := whBrowser(t, "manager", branchScope(gridVenue), g, nil, true, PanelColumns(prefs))
 	body := whGET(t, b, whURL(gridVenue), http.StatusOK)
 	if strings.Contains(body, `aria-label="Choose columns"`) || prefs.reads != 0 {
 		t.Errorf("a branch's page: menu drawn %v, preference read %d times", strings.Contains(body, "Choose columns"), prefs.reads)
+	}
+	if g.asked() != 1 || g.queries[0].Overtime != nil || g.queries[0].Planned {
+		t.Errorf("a branch's page asked for a column read (Overtime %v, Planned %v)", g.queries[0].Overtime != nil, g.queries[0].Planned)
+	}
+}
+
+// TestWorkHours_TheStoredMenuIgnoresUnknownNamesAndRestores (M17-39 Kabul 5): a stored name the menu does not know is
+// ignored -- every known column is drawn and the unknown one is not written back --, and a press that turns a hidden
+// column back on restores it: the next page draws it again and asks for its read.
+func TestWorkHours_TheStoredMenuIgnoresUnknownNamesAndRestores(t *testing.T) {
+	b, g, prefs := whMenuBrowser(t, map[string]bool{"break_minutes": false, workHoursColumnOvertime: false})
+	body := whGET(t, b, whURL(gridVenue), http.StatusOK)
+	if head, _ := whColumnCounts(t, body); head != 12 || strings.Contains(strings.Join(whHeads(t, body), "|"), "Overtime") {
+		t.Errorf("an unknown stored name: the header has %d columns (want 12, Overtime alone hidden)", head)
+	}
+	if strings.Contains(body, `name="break_minutes"`) {
+		t.Error("the menu draws a box for a name it does not know")
+	}
+
+	rec := b.do(http.MethodPost, workHoursColumnsHref, url.Values{workHoursColumnFixed: {"on"}, workHoursColumnOvertime: {"on"},
+		workHoursColumnPlanned: {"on"}, workHoursColumnDifference: {"on"}, "unit": {gridVenue.String()}, "week": {"2026-06-15"}})
+	if rec.Code != http.StatusSeeOther || len(prefs.writes) != 1 {
+		t.Fatalf("the restoring press: %d, %d writes", rec.Code, len(prefs.writes))
+	}
+	if _, ok := prefs.writes[0]["break_minutes"]; ok || !prefs.writes[0][workHoursColumnOvertime] {
+		t.Errorf("stored %v; want the four known columns, Overtime on", prefs.writes[0])
+	}
+	prefs.cols = prefs.writes[0]
+	body = whGET(t, b, whURL(gridVenue), http.StatusOK)
+	if head, _ := whColumnCounts(t, body); head != 13 || !strings.Contains(strings.Join(whHeads(t, body), "|"), "Overtime") {
+		t.Errorf("restored: the header has %d columns; want 13 with Overtime", head)
+	}
+	if last := g.queries[len(g.queries)-1]; last.Overtime == nil || !last.Planned {
+		t.Error("the restored page did not ask for both reads")
 	}
 }
 

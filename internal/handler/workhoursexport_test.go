@@ -369,4 +369,13 @@ func TestWorkHoursExport_AsksAsThePageAsks(t *testing.T) {
 	if x.asked() != 1 || x.queries[0].Overtime == nil || x.queries[0].Overtime.WeekOver != workweek.WeekOverSundayBusinessDay {
 		t.Error("the export did not ask for the page's columns")
 	}
+	// The handler's guard beside the reader's: a branch's view is handed no ask (its Fixed and Overtime are T6, T9's).
+	bx := &fakeWorkHoursExport{export: whExportFixture()}
+	branch := whExportBrowser(t, "manager", branchScope(gridVenue), bx, true)
+	if rec := branch.do(http.MethodGet, whExportURL(gridVenue, "2026-11-02", "2026-11-08"), nil); rec.Code != http.StatusOK {
+		t.Fatalf("CONTROL: the branch's export answered %d", rec.Code)
+	}
+	if bx.asked() != 1 || bx.queries[0].Overtime != nil {
+		t.Error("a branch's export asked for the columns")
+	}
 }

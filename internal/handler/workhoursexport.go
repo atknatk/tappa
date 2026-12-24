@@ -85,8 +85,9 @@ func (a *AdminAuth) workHoursExport(w http.ResponseWriter, r *http.Request) {
 	e, err := a.workHours.export.Export(r.Context(), workhours.ExportQuery{
 		TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
 		Range: rng, View: scope,
-		// T15 (a): the page's own ask; the reader honours it only for one Monday-to-Sunday week (workhours.OneWeek).
-		Overtime: a.workHoursOvertimeAsk(),
+		// T15 (a): the page's own ask, in head office's view alone (a branch's Fixed and Overtime are Bekleyen: T6, T9);
+		// the reader honours it only for one Monday-to-Sunday week (workhours.OneWeek).
+		Overtime: workHoursExportAsk(scope, a.workHoursOvertimeAsk),
 	})
 	switch {
 	case err == nil:
@@ -125,6 +126,14 @@ func (a *AdminAuth) workHoursExport(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write(doc); err != nil {
 		a.log.Error("panel: writing the work hours export failed", "err", err)
 	}
+}
+
+// workHoursExportAsk is the export's overtime ask: head office's view alone, as the page's.
+func workHoursExportAsk(scope permission.View, ask func() *workhours.OvertimeAsk) *workhours.OvertimeAsk {
+	if !scope.All() {
+		return nil
+	}
+	return ask()
 }
 
 // workHoursExportFilename is work-hours_{unit-slug}_{from}_{to}.xlsx (choice 4).

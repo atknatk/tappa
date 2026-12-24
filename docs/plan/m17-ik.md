@@ -9499,6 +9499,18 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - Grid'in birim satırları netlemez. Haftalık işaretli değer ile ayın neti farklı rakamlardır (kaynağın kendi kuralı, HR-REF §4.4.3 notu).
 - T12 (a) seçilirse aynı adlı iki sütun iki anlam taşır; ipucu onları adlandırır.
 
+**Kod seçimleri (uygulama, 2026-12-24; üçüncü göz ve mercek notu).** Kartın harfinden ayrılan üç nokta, gerekçesiyle:
+- **Tam Pazartesi–Pazar bir Custom aralık da sütunları taşır.** T15 (a) Week kipini adlandırır; okuyucu kipi değil aralığı sorar
+  (`workhours.OneWeek`): Custom'da seçilmiş tam bir hafta Week kipinin dosyasıyla aynı haftadır. T15 (a)'nın gerekçesi (serbest aralık
+  haftalık değildir) bu aralıkta düşer; başka her Custom aralık taşımaz.
+- **Yalnız Fixed'i gizlemek onu hesaplamayı durdurmaz.** Overtime Fixed'den türer (`toplam − Fixed`); çiftin bir sütunu görünürse okuma
+  yapılır. Yalnız çiftin ikisi de gizliyse okunmaz (seçim 5: gizli sütun hesaplanmaz, çift düzeyinde).
+- **Menü kipi değil görünümü izler** (`View.All()`). Menü, tercih okuması ve iki okuma okuyucunun kendi kapısıyla aynı yüklemdedir.
+  Bugün ikisi çakışır: Work Hours'un görünümü `shiftsScope`'tur ve `ViewAll` yalnız `permission.HeadOffice`'e (sahip ya da kipi `all`
+  yönetici) verilir; şube seçicisi bu sayfanın görünümünü daraltmaz. Merkezin görünümünü daraltan bir gelecek sayfa menüyü de götürür.
+  Handler şube görünümüne ne overtime isteği ne plan bayrağı verir: okuyucunun kapısının yanında ikinci kemer (sayfa, gün modalı ve
+  ihraç).
+
 **Açık sorular (taslak — koordinatöre, kullanıcıya).**
 - **T12 — İki "Fixed" (Faz C devir notu).**
   - Shifts'in Fixed'i planlama bütçesidir: yalnız ücretli tipler (annual, sick, maternity) düşer, planlı ve bekleyen izin de sayılır, pay
