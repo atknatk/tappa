@@ -9198,6 +9198,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
      `TestOvertimeDB_ASundayNightShiftEndsTheWeekAtMondaysCutoff` (`grid/overtime_sunday_db_test.go`, gerçek DB). Pazar 22:00 –
      Pazartesi 03:00 vardiyası Pazar iş gününe aittir: Pazartesi 04:00'te (kesimden önce) hafta bitmemiştir, nete girmez ve durumunu
      taşır; 06:00'da biter (çalışılan 3000, bakiye +600) ve ay neti +600 olur. Saat kenarından `fixtures.StayClearOf` ile uzak durur.
+     Kişi düzeyinde kesim: `TestOvertimeDB_APersonsLaterCutoffEndsTheWeekAtItsHour` (aynı dosya) — kişinin tarihli kesimi 08:00
+     (`employee_day_cutoff_history`); Pazartesi 06:00'da hafta bitmemiştir (varsayılan 05:00 sabit kodlansa düşerdi), 09:00'da biter
+     (3000, +600, ay neti +600).
 5. Tek yol:
    - ürün kodunda `overtime.Week`/`Month`'u yalnız okuyucu çağırır (tarama, pozitif kontrol);
    - çalışılan dakika yalnız `ledger.ParityDays`'ten gelir; okuyucu `parity.Compute`'u çağırmaz.
