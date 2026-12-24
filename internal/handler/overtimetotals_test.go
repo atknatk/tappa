@@ -82,6 +82,35 @@ func TestOvertime_TheCreditLineTheTotalsAndTheWindow(t *testing.T) {
 		}
 	})
 
+	// T8 (a): a counted month that is not computed leaves both totals without a figure -- both tiles and both footer
+	// totals are "—", no people line and no incomplete sentence; the other subtests are the CONTROL (the same rows with
+	// every month computed draw the figures).
+	t.Run("a not computed month blanks both totals", func(t *testing.T) {
+		nc := otFigures()
+		nc.people[0].Month.Totals = overtime.Totals{NotComputed: true} // Ada, eligible
+		if !nc.people[0].Month.Eligible {
+			t.Fatal("PREMISE: Ada's month is not eligible")
+		}
+		body := otGET(t, newOvertimeWorld(t, headOffice(), otRows(), nc), otJune, http.StatusOK)
+		summary := summaryOf(body)
+		if strings.Count(summary, `class="text-ink/70">—<`) != 2 {
+			t.Errorf("the summary does not draw two muted dashes: %s", summary)
+		}
+		for _, banned := range []string{"+2h 5m", "-2h 0m", "with overtime", "with deductions"} {
+			if strings.Contains(summary, banned) {
+				t.Errorf("the summary still draws %q: %s", banned, summary)
+			}
+		}
+		if strings.Contains(body, incomplete) {
+			t.Error("a not computed total carries the incomplete sentence")
+		}
+		foot := regexp.MustCompile(`(?s)<tfoot>.*?</tfoot>`).FindString(body)
+		if !regexp.MustCompile(`(?s)Total overtime</th>.*?>—<.*?Total deductions</th>.*?>—<`).MatchString(foot) ||
+			strings.Contains(foot, "2h") {
+			t.Errorf("the footer is not two dashes: %s", foot)
+		}
+	})
+
 	t.Run("the window note", func(t *testing.T) {
 		for _, want := range []string{"This payroll month runs from Mon 1 Jun to Sun 28 Jun.",
 			"Hours count at every venue a person worked, so a branch sees the same figure as head office.",

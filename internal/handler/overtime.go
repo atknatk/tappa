@@ -327,6 +327,11 @@ func overtimeTotalsOf(rows []tenant.OvertimeRow, figures map[uuid.UUID]overtime.
 		}
 	}
 	p := overtime.PayrollOf(months)
+	if p.NotComputed {
+		// T8 (a): a counted month is not computed, so neither total has a figure -- the month's own Net is "—" too.
+		none := pages.OvertimeFigure{Text: overtimeNone, Tone: "none"}
+		return &pages.OvertimeTotalsView{Overtime: none, Deductions: none}
+	}
 	return &pages.OvertimeTotalsView{
 		Overtime: signedFigure(p.Overtime), Deductions: signedFigure(-p.Deductions),
 		OvertimePeople: overtimePeople(p.OvertimePeople, "with overtime"), DeductionsPeople: overtimePeople(p.DeductionPeople, "with deductions"),

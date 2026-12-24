@@ -220,14 +220,18 @@ templ overtimeSummary(t OvertimeTotalsView) {
 			<dd class="font-mono text-3xl">
 				@overtimeFigure(t.Overtime, "")
 			</dd>
-			<dd class="text-sm text-ink/70">{ t.OvertimePeople }</dd>
+			if t.OvertimePeople != "" {
+				<dd class="text-sm text-ink/70">{ t.OvertimePeople }</dd>
+			}
 		</div>
 		<div class="stat-card">
 			<dt class="lbl">Deductions</dt>
 			<dd class="font-mono text-3xl">
 				@overtimeFigure(t.Deductions, "")
 			</dd>
-			<dd class="text-sm text-ink/70">{ t.DeductionsPeople }</dd>
+			if t.DeductionsPeople != "" {
+				<dd class="text-sm text-ink/70">{ t.DeductionsPeople }</dd>
+			}
 		</div>
 	</dl>
 	if t.Incomplete {

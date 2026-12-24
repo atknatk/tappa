@@ -9401,7 +9401,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   - **`main` öncesi kullanıcıya gösterilecek (kart seçimleri, kararı değil):** (1) ayın cümlesi *"Not computed: a week was locked before
     overtime was kept. Unlock the week and lock it again."* haftayı adlandırmaz (hücrenin bağlantısı adlandırır) ve yeniden kilitlemenin
     saatleri bugünkü hâliyle dondurduğunu söylemez; (2) `NotComputed` hafta ayı uygun sayar: canlıda her haftası saatlik olan kişi de
-    yeniden kilitleme cümlesini görür; (3) böyle ay sıralamada sıfırdır (T20'nin alt toplamı gelince orada da 0); (4) Work Hours'ta cümle
+    yeniden kilitleme cümlesini görür; (3) böyle ay sıralamada sıfırdır; T20'nin iki kutusu ve iki alt toplamı ise *"—"*'dır (sayılan bir ay hesaplanmamışsa
+    `overtime.PayrollOf` rakam vermez, `m17-payroll-notcomputed`); (4) Work Hours'ta cümle
     satır başına dört sayısal hücrede tam yazılır, Overtime sayfasındaki gibi soluk değil (`tappa-brand` sorusu); (5) bitmemiş Faz D
     haftası *"week not over"* değil *"not computed"* der; (6) istihdam dışı haftada sürümsüz satırın Fixed/Overtime'ı *"—"*, Planned ve
     Difference'ı cümledir; (7) evi Faz D kilitli ziyaretçinin Faz E kilitli bir birimdeki hücreleri de *"not computed"* der (güvenli

@@ -36,7 +36,8 @@ type OvertimeView struct {
 
 // OvertimeTotalsView is T20 (a): the month's overtime and its deductions as two totals -- each the sum of the people's
 // own month figure of that kind, never netted against each other (one person's overtime does not cancel another's
-// shortfall) -- each with the number of people it adds.
+// shortfall) -- each with the number of people it adds. When a counted month is not computed (T8 (a)) both figures are
+// "—" and the people lines are "" (not drawn).
 type OvertimeTotalsView struct {
 	Overtime, Deductions             OvertimeFigure
 	OvertimePeople, DeductionsPeople string
