@@ -2418,7 +2418,10 @@ report FAIL R5d "tappa.admin_actor tek yardimcinin disinda — dogrulanmamis bir
 #   parcalardan kurulan bir `SET` metni yine hicbir satir-grep'ine gorunmez (R5c'nin siniri).
 # Pin: cmd/tappa/scripttest TestRedline_R5e_EverySetConfigNamesAListedSetting.
 # tappa.hr_unit_weeks (M17-31): haftalik kilidin bildirimi; YERINI R5g baglar.
-R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks"
+# transaction_read_only (M16-63): saklama kuru sayiminin islemi salt okumaya gecirmesi (db/queries/retention.sql,
+# MarkRetentionReadOnly). Yalniz DARALTIR: Postgres islemin ilk sorgusundan sonra okuma-yazmaya donusu reddeder; YERINI
+# internal/domain/retention'in kaynak taramasi baglar (tek cagri, readOnlyTenant'in ilk ifadesi).
+R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks transaction_read_only"
 R5E_CALL='set_config"?[[:space:]]*\('
 R5E_NAMED="set_config\"?[[:space:]]*\\([[:space:]]*'([a-z0-9_.]+)'[[:space:]]*,"
 r5e_hits=$(scan_in R5C_SCOPE -i -e 'set_config"?\s*\(' --glob '!*_test.go' --glob '!db/migrations/**' || true)

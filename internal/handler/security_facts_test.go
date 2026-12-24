@@ -738,7 +738,10 @@ var isolationTables = map[string]string{
 // no-tenant-scope table, redline R5's list).
 // M17-31 adds the week lock's two lock_timeout statements (db/queries/worklock.sql): they read and set the
 // transaction's own setting and touch no table, so there is no business to name.
-var untenantedQueries = map[string]bool{"CreateTenant": true, "ListPublishedLegalDocuments": true, "BoundLockTimeout": true, "RestoreLockTimeout": true}
+// M16-63 adds the retention dry run's read-only mark (db/queries/retention.sql, MarkRetentionReadOnly): it sets the
+// transaction's own transaction_read_only and touches no table; the count after it names its business.
+var untenantedQueries = map[string]bool{"CreateTenant": true, "ListPublishedLegalDocuments": true, "BoundLockTimeout": true, "RestoreLockTimeout": true,
+	"MarkRetentionReadOnly": true}
 
 var queryNameRE = regexp.MustCompile(`(?m)^-- name: (\w+)`)
 
