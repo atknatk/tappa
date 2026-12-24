@@ -108,6 +108,11 @@ internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → r
                       `workhours.go`'dadır (`workhours.columns` tercihi; menünün yazması `POST /admin/work-hours/columns`);
                       çiftin ikisi de gizliyse okunmaz. Tek bir Pazartesi–Pazar haftalık dosya Fixed Hours ve Overtime'ı taşır
                       (`workhours.OneWeek`).
+                      Overtime sayfası (M17-40): `overtime.go` (`/admin/overtime`, sekme `pages.TabOvertime`) — görünümdeki
+                      kişilerin bir bordro ayı, her haftanın işaretli bakiyesi ve ayın sonucu, salt okur. Satırlar
+                      `tenant.Staff.OvertimeRows`'tan (görünüm ifadenin içinde, ev birimi ayın son günündeki), her rakam
+                      `grid.Service.Overtime`'ındır; handler toplamaz, netlemez. Anahtarı kapalı işletmede rotalar
+                      yönlendiricinin 404'üdür ve sekme çizilmez.
 internal/handler/operator/  platform operatörü yüzeyi (/operator, ayrı host); müşteri
                       paneli bu paketi import etmez. DB'si db.OperatorDB (ADR 0020/0021).
                       Askı ekranı (OP-15C, ADR 0025 §5) genel bakışta.
