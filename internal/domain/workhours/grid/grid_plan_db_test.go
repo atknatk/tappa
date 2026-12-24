@@ -89,15 +89,23 @@ func TestGridPlan_AUnitsWeekOnTheSeed(t *testing.T) {
 	overtimeSummary(t, fmt.Sprintf("M17-39 choice 10 -- one Work Hours grid read, the seed's largest branch, week of %s: %d rows, "+
 		"columns read %v, plan read %v, %d statements, %s", week.Monday(), len(g.Rows), g.Overtime == workhours.OvertimeRead,
 		g.Planned, len(sent), took.Round(time.Millisecond)))
+	// The gate's premises are the seed's, and a seed change reads as one, not as a regression of the reads.
+	switch {
+	case g.Lock.Locked:
+		t.Fatalf("choice 10: PREMISE (the seed changed, not the reads): the seed branch's week of %s is locked -- the gate reads an "+
+			"unlocked week", week.Monday())
+	case g.Overtime == workhours.OvertimeTooMany || g.TooMany:
+		t.Fatalf("choice 10: PREMISE (the seed changed, not the reads): the seed branch's month is past the countable cap -- the " +
+			"gate reads a month under it")
+	case g.Overtime != workhours.OvertimeRead || !g.Planned || len(g.Rows) == 0:
+		t.Fatalf("choice 10: PREMISE (the seed changed, not the reads): the grid read %d rows, columns %v, plan %v -- the gate "+
+			"needs rows with both read", len(g.Rows), g.Overtime == workhours.OvertimeRead, g.Planned)
+	}
 	if repeated := sentMoreThanOnce(sent); len(repeated) == 0 {
 		overtimeSummary(t, "  every statement was sent once")
 	} else {
 		overtimeSummary(t, "  sent more than once: "+strings.Join(repeated, ", "))
 		t.Errorf("choice 10: a statement was sent more than once: %s", strings.Join(repeated, ", "))
-	}
-	if g.Overtime != workhours.OvertimeRead || !g.Planned || len(g.Rows) == 0 {
-		t.Errorf("choice 10: PREMISE: the grid read %d rows, columns %v, plan %v -- the gate needs all three", len(g.Rows),
-			g.Overtime == workhours.OvertimeRead, g.Planned)
 	}
 
 	errRollBack := errors.New("grid plan: roll the EXPLAIN pass back")

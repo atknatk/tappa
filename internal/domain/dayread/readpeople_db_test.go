@@ -101,12 +101,19 @@ func rpSame(t *testing.T, ctx context.Context, q *store.Queries, tenant uuid.UUI
 //   - p3: venue C's department E, whose value overrides C's.
 //   - p4: no profile venue and no unit (an API-managed person): the business alone.
 //   - p5: venue A beside p1 -- A's rows are both people's, once each.
-//   - an outsider in venue Z, not asked: Z's branch row reaches no asked person.
+//   - p6: a person-level history of their own, starting earlier than p1's last change before most windows: a
+//     narrowing that read another person's latest start (the correlation on employee_id dropped) loses p6's row.
+//   - p7 and p8: every unit starts after the dated windows (2030, 2031; p8 moved once more in 2032), so in those
+//     windows the first-written unit arm alone gives them a unit -- each their own first row.
+//   - an outsider in venue Z, not asked: the statement reads no row of theirs (the units CTE names the asked
+//     alone), so Z's branch row is never read. The leak proof between asked people is p1's venues (A, B) against
+//     p2's and p3's (C): each is handed only the branch rows its own units name.
 func TestReadPeopleDB_IsReadForEveryPersonAndDay(t *testing.T) {
 	w := drNewWorld(t)
 	a, b, c, z := w.venue(), w.venue(), w.venue(), w.venue()
 	d, e := w.department(b), w.department(c)
 	p1, p2, p3, p4, p5, outsider := w.person(a), w.person(c), w.person(c), w.person(uuid.Nil), w.person(a), w.person(z)
+	p6, p7, p8 := w.person(b), w.person(c), w.person(a)
 	move := workweek.WeekOf(drDay(t, "2026-02-18")).Monday()
 	if move.Weekday() != time.Monday {
 		t.Fatalf("PREMISE: the move's Monday is %s (%s)", move, move.Weekday())
@@ -123,14 +130,20 @@ func TestReadPeopleDB_IsReadForEveryPersonAndDay(t *testing.T) {
 	w.history(p1, "2026-01-20", "02:00")
 	w.history(p1, "2026-02-05", "")
 	w.exception(p1, "2026-03-05", "21:00")
+	w.history(p6, "2026-01-10", "04:30")
+	w.history(p6, "2026-02-20", "01:15")
 	w.unit(p1, a, nil, "2000-01-03", true)
 	w.unit(p1, b, &d, move.String(), false)
 	w.unit(p2, c, nil, "2000-01-03", true)
 	w.unit(p3, c, &e, "2000-01-03", true)
 	w.unit(p5, a, nil, "2000-01-03", true)
 	w.unit(outsider, z, nil, "2000-01-03", true)
+	w.unit(p6, b, nil, "2000-01-03", true)
+	w.unit(p7, c, &e, "2030-01-07", true)
+	w.unit(p8, a, nil, "2031-01-06", true)
+	w.unit(p8, b, &d, "2032-01-05", false)
 
-	asked := []uuid.UUID{p1, p2, p3, p4, p5, p2, uuid.New()}
+	asked := []uuid.UUID{p1, p2, p3, p4, p5, p6, p7, p8, p2, uuid.New()}
 	seen := map[businessday.Source]bool{}
 	w.in(func(ctx context.Context, q *store.Queries) error {
 		got, err := rpSame(t, ctx, q, w.tenant, asked, drFrom, drThrough)
@@ -148,6 +161,20 @@ func TestReadPeopleDB_IsReadForEveryPersonAndDay(t *testing.T) {
 			for s := range got {
 				seen[s] = true
 			}
+		}
+		// The premises of the two arms the equality alone could pass without reaching.
+		win, err := ReadPeople(ctx, q, w.tenant, asked, drDay(t, "2026-02-08"), drDay(t, "2026-02-16"))
+		if err != nil {
+			return err
+		}
+		if u := win[p7].Units; len(u) != 1 || u[0].Location != businessday.Key(c) {
+			t.Errorf("PREMISE: p7's 2026 window holds units %+v; want their one first-written unit at C", u)
+		}
+		if u := win[p8].Units; len(u) != 1 || u[0].Location != businessday.Key(a) {
+			t.Errorf("PREMISE: p8's 2026 window holds units %+v; want their first-written unit at A alone", u)
+		}
+		if r, ok := win[p6].On(drDay(t, "2026-02-12")); !ok || r.Source != businessday.SourcePerson || r.Cutoff != drHM(4, 30) {
+			t.Errorf("PREMISE: p6 on 12 Feb resolves %+v (ok %v); want their own 04:30, while p1's latest start is later", r, ok)
 		}
 		return nil
 	})

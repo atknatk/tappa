@@ -1,6 +1,7 @@
 package grid_test
 
 import (
+	"log/slog"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
+	"github.com/atknatk/tappa/internal/domain/workhours/grid"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 )
@@ -18,7 +20,9 @@ import (
 // in the grid's week; another home person has ReportEventCap+1 records in another week of the same owning month, from
 // its Wednesday 00:00 ten seconds apart (about 56 h, inside that week, so the grid's ±24 h read does not reach them).
 // CONTROL: before those records the columns are read. After them the month is past the cap and the week is not: the
-// grid is drawn (no TooMany), the worker's Total is 1080, and the columns say OvertimeTooMany with no figure.
+// grid is drawn (no TooMany), the worker's Total is 1080, and the columns say OvertimeTooMany with no figure -- and,
+// counted on a recording service, the month is read once: two countable reads (the month past the cap, then the week
+// alone) and one cutoff read; the fold takes the mark and reads no month of its own.
 func TestGridDB_AMonthPastTheCapLeavesTheWeekDrawn(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
 	svc = w.overtimeService(svc)
@@ -59,9 +63,23 @@ func TestGridDB_AMonthPastTheCapLeavesTheWeekDrawn(t *testing.T) {
 		t.Fatalf("the other week's records: %v", err)
 	}
 
-	g, err = svc.Grid(w.ctx, q)
+	var sent []statement
+	rec, err := grid.New(recordingDB{data: w.data, sent: &sent}, nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = w.overtimeService(rec)
+	g, err = rec.Grid(w.ctx, q)
 	if err != nil {
 		t.Fatalf("the grid fails: %v; want the week drawn without the columns", err)
+	}
+	counts := map[string]int{}
+	for _, st := range sent {
+		counts[firstWords(st.sql)]++
+	}
+	if counts["ListCountablePunches"] != 2 || counts["ListBusinessDayRowsOfPeople"] != 1 {
+		t.Errorf("the capped grid sent ListCountablePunches ×%d and ListBusinessDayRowsOfPeople ×%d; want ×2 (the month, "+
+			"then the week alone) and ×1", counts["ListCountablePunches"], counts["ListBusinessDayRowsOfPeople"])
 	}
 	if g.TooMany {
 		t.Fatalf("the grid says too many; want the week drawn (its own read is under the cap)")

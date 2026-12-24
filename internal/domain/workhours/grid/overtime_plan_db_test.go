@@ -157,6 +157,10 @@ func TestOvertimePlan_ABranchsMonthOnTheSeed(t *testing.T) {
 	got, err := svc.Overtime(ctx, grid.OvertimeQuery{TenantID: seedBusiness, Month: month, People: people,
 		WeekOver: workweek.WeekOverSundayBusinessDay, Now: start, Partners: grid.PartnersCounted, CreditView: permission.ViewAll()})
 	took := time.Since(start)
+	if errors.Is(err, grid.ErrTooMany) {
+		t.Fatalf("Kabul 12: PREMISE (the seed changed, not the reader): the seed branch's month %d-%02d is past the countable "+
+			"cap -- the gate reads a month under it", month.Year, month.Month)
+	}
 	if err != nil {
 		t.Errorf("plan: the reader: %s", sqlState(err))
 		return
@@ -167,7 +171,10 @@ func TestOvertimePlan_ABranchsMonthOnTheSeed(t *testing.T) {
 		overtimeSummary(t, "  every statement was sent once")
 	} else {
 		overtimeSummary(t, "  sent more than once: "+strings.Join(repeated, ", "))
-		if len(people) > 1 {
+		if len(people) < 2 {
+			t.Fatalf("Kabul 12: PREMISE (the seed changed, not the reader): the seed's largest branch has %d person(s) -- the gate "+
+				"needs two or more", len(people))
+		} else {
 			t.Errorf("Kabul 12: over %d people a statement was sent more than once (a per-person statement): %s",
 				len(people), strings.Join(repeated, ", "))
 		}
@@ -253,7 +260,6 @@ func isRead(sql string) bool {
 	return false
 }
 
-// firstWords is a statement's sqlc name when it carries one ("-- name: X"), or its first words.
 // sentMoreThanOnce is every statement name (firstWords) sent more than once, with its count, in name order.
 func sentMoreThanOnce(sent []statement) []string {
 	counts := map[string]int{}
@@ -270,6 +276,7 @@ func sentMoreThanOnce(sent []statement) []string {
 	return out
 }
 
+// firstWords is a statement's sqlc name when it carries one ("-- name: X"), or its first words.
 func firstWords(sql string) string {
 	if i := strings.Index(sql, "-- name: "); i >= 0 {
 		name := sql[i+len("-- name: "):]

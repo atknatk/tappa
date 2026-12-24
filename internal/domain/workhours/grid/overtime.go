@@ -339,28 +339,20 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, pre monthPre, 
 	return monthRead{people: out, holidayCredit: book.HolidayCredit}, nil
 }
 
-// monthInputsOf is the fold's countable rows and cutoffs: the grid's month share when it read one (pre.inputs, a
-// superset of ids -- the rows and cutoffs of ids alone are kept, in the statement's order), else the fold's own two
-// statements.
+// monthInputsOf is the fold's countable rows and cutoffs: the grid's month share when it read one FOR EXACTLY ids
+// (pre.inputs.ids -- its tooMany is a count of that set's rows, and a subset or another set could be under the cap),
+// else the fold's own two statements.
 func (s *Service) monthInputsOf(ctx context.Context, q *store.Queries, pre monthPre, oq OvertimeQuery, ids []uuid.UUID,
 	window workweek.Range, zone *time.Location) ([]store.ListCountablePunchesRow, map[uuid.UUID]workweek.CutoffOf, error) {
-	if pre.inputs != nil && pre.inputs.tooMany {
-		return nil, nil, ErrTooMany
-	}
-	if pre.inputs != nil {
-		keep := make(map[uuid.UUID]bool, len(ids))
+	if pre.inputs != nil && slices.Equal(pre.inputs.ids, sortedIDs(ids)) {
+		if pre.inputs.tooMany {
+			return nil, nil, ErrTooMany
+		}
 		cutoffs := make(map[uuid.UUID]workweek.CutoffOf, len(ids))
 		for _, id := range ids {
-			keep[id] = true
 			cutoffs[id] = pre.inputs.cutoff[id]
 		}
-		var rows []store.ListCountablePunchesRow
-		for _, r := range pre.inputs.rows {
-			if r.EmployeeID != nil && keep[*r.EmployeeID] {
-				rows = append(rows, r)
-			}
-		}
-		return rows, cutoffs, nil
+		return pre.inputs.rows, cutoffs, nil
 	}
 	unscoped := permission.ViewAll()
 	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{

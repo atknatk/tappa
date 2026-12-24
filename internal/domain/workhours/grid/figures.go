@@ -1,9 +1,11 @@
 package grid
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,9 +47,19 @@ type countableRead struct {
 
 // monthInputs are the overtime fold's two reads, shared with the grid's week (m17-batch-bdrows).
 type monthInputs struct {
+	// ids are the people the two reads were for, in byte order: the fold takes the share only for exactly this set
+	// (monthInputsOf) -- tooMany in particular is a count of these people's rows, and says nothing of another set's.
+	ids     []uuid.UUID
 	rows    []store.ListCountablePunchesRow
 	cutoff  map[uuid.UUID]workweek.CutoffOf
 	tooMany bool
+}
+
+// sortedIDs is ids cloned, in byte order, once each.
+func sortedIDs(ids []uuid.UUID) []uuid.UUID {
+	out := slices.Clone(ids)
+	slices.SortFunc(out, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	return slices.Compact(out)
 }
 
 // prefetch reads the countable rows and the cutoffs of w's people in q (the caller's transaction); ErrTooMany past
@@ -142,13 +154,13 @@ func monthPrefetch(ctx context.Context, q *store.Queries, tenantID uuid.UUID, w 
 		return monthInputs{}, false, fmt.Errorf("workhours: read the countable punches: %w", err)
 	}
 	if len(rows) > ledger.ReportEventCap {
-		return monthInputs{tooMany: true}, false, nil
+		return monthInputs{ids: sortedIDs(ids), tooMany: true}, false, nil
 	}
 	cut, err := cutoffsOf(ctx, q, tenantID, w, ids, window)
 	if err != nil {
 		return monthInputs{}, false, err
 	}
-	return monthInputs{rows: rows, cutoff: cut}, true, nil
+	return monthInputs{ids: sortedIDs(ids), rows: rows, cutoff: cut}, true, nil
 }
 
 // cutoffsOf is ledger.ParityCutoffs(ids, rng) taken from the week read (w.Cutoffs) when that read holds every one of

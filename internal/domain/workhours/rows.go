@@ -79,6 +79,9 @@ func Rows(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant
 // CutoffWindow -- the rows' own days, the week's and its owning month's read windows, each with ledger.ParityCutoffs'
 // margin (m17-batch-bdrows). A day of CutoffWindow resolves as any read whose window holds it would (the narrowing is
 // exact, dayread's TestDayReadDB_TheNarrowingIsExact), so the grid's figures take these instead of a read of their own.
+// NAMED COST: the read ALWAYS covers the owning month's window, for every caller -- the week lock's snapshot, the day
+// modal and a branch's view included, which never read the overtime columns: still one statement, but its rows grow
+// with the month's dated rows rather than the week's.
 type WeekRead struct {
 	People       []Person
 	Homes        map[uuid.UUID]tenant.UnitAssignment
