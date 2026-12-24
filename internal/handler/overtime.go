@@ -313,31 +313,20 @@ func overtimeWindow(m workweek.Month) string {
 		`A week counts once the person's Sunday business day is over; until then it says "week not over".`
 }
 
-// overtimeTotalsOf is T20 (a)'s two totals over the rows the page draws: each eligible person's month overtime added
-// to the one, their deduction to the other -- never netted against each other. Whole minutes, as the reader gives them.
+// overtimeTotalsOf is T20 (a)'s two totals over the rows the page draws -- the rows arrive in the view, so a branch's
+// totals are its own people's. The sums are overtime.PayrollOf's: the page adds no figure (Kabul 9).
 func overtimeTotalsOf(rows []tenant.OvertimeRow, figures map[uuid.UUID]overtime.MonthResult) *pages.OvertimeTotalsView {
-	var over, short int64
-	var overPeople, shortPeople int
-	var incomplete bool
+	months := make([]overtime.MonthResult, 0, len(rows))
 	for _, row := range rows {
-		m, ok := figures[row.EmployeeID]
-		if !ok || !m.Eligible {
-			continue
+		if m, ok := figures[row.EmployeeID]; ok {
+			months = append(months, m)
 		}
-		if m.Overtime > 0 {
-			over += m.Overtime
-			overPeople++
-		}
-		if m.Deficit > 0 {
-			short += m.Deficit
-			shortPeople++
-		}
-		incomplete = incomplete || m.Incomplete
 	}
+	p := overtime.PayrollOf(months)
 	return &pages.OvertimeTotalsView{
-		Overtime: signedFigure(over), Deductions: signedFigure(-short),
-		OvertimePeople: overtimePeople(overPeople, "with overtime"), DeductionsPeople: overtimePeople(shortPeople, "with deductions"),
-		Incomplete: incomplete,
+		Overtime: signedFigure(p.Overtime), Deductions: signedFigure(-p.Deductions),
+		OvertimePeople: overtimePeople(p.OvertimePeople, "with overtime"), DeductionsPeople: overtimePeople(p.DeductionPeople, "with deductions"),
+		Incomplete: p.Incomplete,
 	}
 }
 

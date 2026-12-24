@@ -9779,7 +9779,7 @@ Work Hours bağlantısı; T18'e göre uyarı.
 7. Parity anahtarı kapalı işletmede rota 404; açık işletmede 200. `parityAskers` satırı vardır.
 8. Ay parametresi: bozuk ve aralık dışı 400; gelecek ay 200 ve hepsi *"week not over"*.
 9. Tek yol taraması (M17-38 Kabul 5) bu handler'ı kapsar: handler bakiye ve net hesaplamaz, footer dahil. Footer'ın iki toplamı okuyucu
-   rakamlarının toplamıdır (T20 (a)); net değildir.
+   rakamlarının toplamıdır (T20 (a)); net değildir. Toplamı `overtime.PayrollOf` yapar, handler değil.
 10. Erişilebilirlik:
     - adımlayıcının aria adları;
     - canlı bölge (*polite*) ay etiketinde;
