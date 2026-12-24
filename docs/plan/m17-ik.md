@@ -10237,11 +10237,13 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 | 2 | M17-46 | D3, K-6; kullanıcı sorusu 11 ve §4.3 onayı | M17-43 ile |
 | 3 | M17-45 | D2 | M17-44 ile |
 | 3 | M17-44 | D5 | M17-45 ile |
+| 3 | M17-53 (yer tutucu) | kullanıcı sorusu 11b (a2); K-6 (M17-46'dan sonra) | M17-44, M17-45 ile |
 | 4 | M17-47 | D4, D6 (M17-46'nın akışı ve M17-43'ün birimi üstüne) | — |
-| 5 | M17-48 | — (büyük koşu bir kez; KF/KM pilotu) | — |
+| 5 | M17-48 | — (büyük koşu bir kez; KF/KM pilotu; M17-53 açıldıysa o da) | — |
 
 Gerekçe: M17-47'nin onay/ret ve kilit yayılımı M17-46'nın sürümlü olaylarını ve M17-43'ün tarihli birimini okur; M17-44 ve M17-45
-yalnız D1'in sahipliğine dayanır.
+yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kararını okur, M17-47'ye katılmaz (`dc kararı` 2026-12-24);
+11b'nin cevabı (a1) olursa kart açılmaz ve sıradan düşer.
 
 ## M17-43 — `/v1`: çalışanın birimi, istihdam alanları ve ödeme tipi (taslak kart, 2. yazım)
 
@@ -10532,12 +10534,32 @@ M17-47'dedir.
 
 **Kullanıcıya sorular — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
 - **11:** tel biçimi (a) / (b) / (c), öneri (a), seçim 1'in iki engeliyle birlikte.
-- **11b:** manuel kayıt akışa girer mi: (a1) anahtarlı `manual` değeri / (a2) yalnız iptaller akar, manuel kayıt ayrı okuma ucundan;
-  öneri (a2).
+- **11b:** manuel kayıt akışa girer mi: (a1) anahtarlı `manual` değeri / (a2) yalnız iptaller akar, manuel kayıt ayrı okuma ucundan
+  (M17-53); öneri (a2).
 - **§4.3:** yazar listesinin seçim 4'le genişlemesi ve ADR 0028'in K-4, K-5, K-6 ve :745'inin değişmesi.
 - Bağlı işletmeye RMS'te manuel punch girmeyi bırakmasını söyleyen duyuru metni (çift sayımın önlemi; K-6'nın gerekçesi).
 
-**Kapsam dışı.** İptalin ve onayın `/v1` yazma ucu (M17-47); geriye dönük akış; holding kolu; manuel kaydın ayrı okuma ucu (11b (a2); kartı cevaptan sonra açılır).
+**Kapsam dışı.** İptalin ve onayın `/v1` yazma ucu (M17-47); geriye dönük akış; holding kolu; manuel kaydın ayrı okuma ucu (M17-53, 11b (a2)).
+
+## M17-53 — `/v1`: manuel kaydın ayrı okuma ucu (yer tutucu kart)
+
+> **Durum: YER TUTUCU — kullanıcı sorusu 11b'nin (a2) cevabına bağlı.** Kartın yeri ve ayrılığı `dc kararı`dır (2026-12-24): M17-46'dan
+> sonra gelir ve M17-47'ye katılmaz. Kapsamı, tel biçimi, kabulü ve testleri yazılmadı. Cevap (a2) gelirse kart M17-43 ve M17-46'nın
+> biçiminde yazılır ve sıfır hafızalı incelemeden geçer. Cevap (a1) olursa kart açılmaz. Kod yok.
+
+**Bilinen bağlam — ÖNERİ — 11b cevabına bağlı.**
+- (a2)'de akışa yeni olarak yalnız iptaller girer (M17-46 seçim 1). Manuel kayıt (`channel = 'manual'`, onaylanan eksik saat talebi
+  dahil) RMS'e bu uçtan gider (K-6 (b), ADR 0054).
+- M17-46'nın işletme başına anahtarını okur (`dc kararı` EK 2 (B), varsayılan kapalı).
+- Yazmaz: `punch_events`'e ve `transactions`'a dokunmaz (§4.3).
+
+**Kart açılırken ölçülecekler.**
+- Ucun yolu ve OAuth kapsamı (`dc kararı` 10 (ii)'nin rota başına kapsam kuralı).
+- Sayfalama ve imleç biçimi (`/v1/punches`'ın emsali; CLAUDE.md §6'nın çıplak sınır parametresi kuralı).
+- Manuel kaydın notu ve `entered_by`'ın tele girip girmeyeceği (§7).
+- Eş mekân satırının bu uçta görünmesi (§9, K-39) ve RMS'te çift sayımın önlemi (M17-46'nın duyuru sorusu).
+
+**Kapsam dışı.** Manuel kaydın `/v1` yazma ucu; iptalin ve onayın yazma ucu (M17-47).
 
 ---
 
