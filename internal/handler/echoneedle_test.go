@@ -12,9 +12,10 @@ import (
 const echoNeedleMinRunes = 16
 
 // inTokenAlphabet reports whether r is a character a random token on a page can be made of: base64 (+ / =),
-// base64url (- _), hex and decimal digits all fall inside these ranges.
+// base64url (- _), hex and decimal digits, and the '.' that joins a signed token's payload to its MAC (the claim
+// and tap ctx, claimcontext.go) all fall inside these ranges.
 func inTokenAlphabet(r rune) bool {
-	return (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || strings.ContainsRune("+/=-_", r)
+	return (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || strings.ContainsRune("+/=-_.", r)
 }
 
 // echoNeedle fails the test when needle -- a value a "never echoed back" check looks for in a page -- could be
@@ -56,6 +57,7 @@ func TestEchoNeedle_RefusesWhatATokenCanHold(t *testing.T) {
 		{"Zq7", false},
 		{"zzqqxx", false},
 		{"482913", false},
+		{"q.Z", false},
 		{"~!Zq7!~", true},
 		{"a good one", true},
 		{"a-good-enough-password", true},
