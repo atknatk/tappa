@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -25,12 +24,14 @@ import (
 	"github.com/atknatk/tappa/internal/permission"
 )
 
-// TestGridPlan_AUnitsWeekOnTheSeed (M17-39 choice 10) MEASURES, IT DOES NOT GATE: one Work Hours grid read as head
+// TestGridPlan_AUnitsWeekOnTheSeed (M17-39 choice 10) MEASURES AND GATES ONE THING: one Work Hours grid read as head
 // office's page asks it -- Fixed Hours and Overtime (M17-38's reader, once for the week's people) and Planned Hours
 // (shifts.PlannedMinutes) -- over the seed's largest branch for this week: the rows, the statements and the wall time,
 // each named statement's count (a name sent more than once would be a per-person query), then EXPLAIN ANALYZE of each
 // read, as TestOvertimePlan_ABranchsMonthOnTheSeed does. The figures go to the CI job's summary; the card cites the
-// run. Every failure is logged, never an error.
+// run. THE GATE (m17-batch-bdrows): with the columns and the plan read, every statement is sent once -- the grid's
+// error, a grid that did not read them, or a name sent twice is a failure. Every other failure (the connection, the
+// EXPLAIN pass) is logged, never an error; without the seed the test is skipped.
 func TestGridPlan_AUnitsWeekOnTheSeed(t *testing.T) {
 	appDSN := os.Getenv("DATABASE_URL")
 	if appDSN == "" {
@@ -82,31 +83,21 @@ func TestGridPlan_AUnitsWeekOnTheSeed(t *testing.T) {
 		Overtime: &workhours.OvertimeAsk{WeekOver: workweek.WeekOverSundayBusinessDay, Now: start}})
 	took := time.Since(start)
 	if err != nil {
-		t.Logf("grid plan: the grid: %s", sqlState(err))
+		t.Errorf("grid plan: the grid: %s", sqlState(err))
 		return
 	}
 	overtimeSummary(t, fmt.Sprintf("M17-39 choice 10 -- one Work Hours grid read, the seed's largest branch, week of %s: %d rows, "+
 		"columns read %v, plan read %v, %d statements, %s", week.Monday(), len(g.Rows), g.Overtime == workhours.OvertimeRead,
 		g.Planned, len(sent), took.Round(time.Millisecond)))
-	counts := map[string]int{}
-	for _, s := range sent {
-		counts[firstWords(s.sql)]++
-	}
-	names := make([]string, 0, len(counts))
-	for n := range counts {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	var repeated []string
-	for _, n := range names {
-		if counts[n] > 1 {
-			repeated = append(repeated, fmt.Sprintf("%s ×%d", n, counts[n]))
-		}
-	}
-	if len(repeated) == 0 {
+	if repeated := sentMoreThanOnce(sent); len(repeated) == 0 {
 		overtimeSummary(t, "  every statement was sent once")
 	} else {
 		overtimeSummary(t, "  sent more than once: "+strings.Join(repeated, ", "))
+		t.Errorf("choice 10: a statement was sent more than once: %s", strings.Join(repeated, ", "))
+	}
+	if g.Overtime != workhours.OvertimeRead || !g.Planned || len(g.Rows) == 0 {
+		t.Errorf("choice 10: PREMISE: the grid read %d rows, columns %v, plan %v -- the gate needs all three", len(g.Rows),
+			g.Overtime == workhours.OvertimeRead, g.Planned)
 	}
 
 	errRollBack := errors.New("grid plan: roll the EXPLAIN pass back")

@@ -75,11 +75,16 @@ func Rows(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant
 }
 
 // WeekRead is Rows' read with what the grid needs beside it: every person's home unit on the Monday (Homes; a person
-// with none is absent) and the business's zone.
+// with none is absent), the business's zone, and the dated cutoff of every person in People (Cutoffs), read once over
+// CutoffWindow -- the rows' own days, the week's and its owning month's read windows, each with ledger.ParityCutoffs'
+// margin (m17-batch-bdrows). A day of CutoffWindow resolves as any read whose window holds it would (the narrowing is
+// exact, dayread's TestDayReadDB_TheNarrowingIsExact), so the grid's figures take these instead of a read of their own.
 type WeekRead struct {
-	People []Person
-	Homes  map[uuid.UUID]tenant.UnitAssignment
-	Zone   *time.Location
+	People       []Person
+	Homes        map[uuid.UUID]tenant.UnitAssignment
+	Zone         *time.Location
+	Cutoffs      map[uuid.UUID]workweek.CutoffOf
+	CutoffWindow workweek.Range
 }
 
 // ReadWeek is Rows with the homes and the zone (the grid's read, internal/domain/workhours/grid).
@@ -141,24 +146,38 @@ func ReadWeek(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit te
 	if err != nil {
 		return WeekRead{}, fmt.Errorf("workhours: read the week's raw rows: %w", err)
 	}
-	facts := map[uuid.UUID]func(time.Time) workweek.Date{}
-	dayOf := func(person uuid.UUID, at time.Time) (workweek.Date, error) {
-		f, ok := facts[person]
-		if !ok {
-			got, err := dayread.Read(ctx, q, tenantID, person, monday.AddDays(-dayread.Tap.Before), week.Sunday().AddDays(dayread.Tap.After+2))
-			if err != nil {
-				return workweek.Date{}, fmt.Errorf("workhours: read the business day: %w", err)
-			}
-			cut := got.CutoffOf()
-			f = func(at time.Time) workweek.Date {
-				if bd, ok := workweek.BusinessDayAt(at, zone, cut); ok {
-					return bd.Day
-				}
-				return workweek.DateIn(at, zone) // tenant.RecordDay's fallback, the same named cost
-			}
-			facts[person] = f
+	// Every home person and every person a raw row names -- a superset of the people below -- their business days in
+	// ONE statement (dayread.ReadPeople), over the rows' own days (Tap's span around the week, the loop below) joined
+	// with the week's and the owning month's read windows widened as ledger.ParityCutoffs widens them (two days
+	// before, four after): the grid's figures and its overtime month read these, not a statement of their own.
+	named := slices.Clone(homeIDs)
+	for _, r := range raw {
+		if r.EmployeeID != nil && r.VenueID != nil {
+			named = append(named, *r.EmployeeID)
 		}
-		return f(at), nil
+	}
+	window := workweek.Range{From: monday.AddDays(-dayread.Tap.Before), Through: week.Sunday().AddDays(dayread.Tap.After + 2)}
+	for _, need := range []workweek.Range{{From: monday, Through: week.Sunday()}, week.OwningMonth().ReadWindow()} {
+		if lo := need.From.AddDays(-2); lo.Before(window.From) {
+			window.From = lo
+		}
+		if hi := need.Through.AddDays(4); hi.After(window.Through) {
+			window.Through = hi
+		}
+	}
+	got, err := dayread.ReadPeople(ctx, q, tenantID, named, window.From, window.Through)
+	if err != nil {
+		return WeekRead{}, fmt.Errorf("workhours: read the business day: %w", err)
+	}
+	facts := make(map[uuid.UUID]workweek.CutoffOf, len(got))
+	for id, f := range got {
+		facts[id] = f.CutoffOf()
+	}
+	dayOf := func(person uuid.UUID, at time.Time) (workweek.Date, error) {
+		if bd, ok := workweek.BusinessDayAt(at, zone, facts[person]); ok {
+			return bd.Day, nil
+		}
+		return workweek.DateIn(at, zone), nil // tenant.RecordDay's fallback, the same named cost
 	}
 
 	byPerson := map[uuid.UUID]*Person{}
@@ -194,7 +213,7 @@ func ReadWeek(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit te
 		out = append(out, *p)
 	}
 	slices.SortFunc(out, func(a, b Person) int { return bytes.Compare(a.EmployeeID[:], b.EmployeeID[:]) })
-	return WeekRead{People: out, Homes: homes, Zone: zone}, nil
+	return WeekRead{People: out, Homes: homes, Zone: zone, Cutoffs: facts, CutoffWindow: window}, nil
 }
 
 // wall is day's 00:00 in zone.
