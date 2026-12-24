@@ -5208,6 +5208,37 @@ type Querier interface {
 	// The business's locked unit-weeks from @from_week on (each unit-week's newest event is a lock): the business-day
 	// writers' lock check (M17-31 choice 11, coarse by level). Rides work_week_locks_tenant_unit_week_idx.
 	ListLockedUnitWeeksFrom(ctx context.Context, arg ListLockedUnitWeeksFromParams) ([]ListLockedUnitWeeksFromRow, error)
+	// THE MANUAL RECORDS' PERIOD READ (M17-53; docs/plan/m17-ik.md M17-53 choices 1-7; ADR 0054 K-6 (b), question 11b (a2)).
+	//
+	// A page of the business's manual records (channel = 'manual') whose occurred_at falls in [from_time, to_time) -- the
+	// local days the caller asked for, as instants (ledger.RangeOf) -- each with what a connected system needs to know of it
+	// NOW: its verdict, its one review's outcome, whether it is voided, whether a claim's approval wrote it. The status is
+	// Go's (ledger.manualStatus), from these three facts; the statement does not decide it.
+	//
+	// WHY A PERIOD READ AND NOT A FEED (choice 1). transactions has no commit-ordered column: created_at is DEFAULT now(),
+	// the writing transaction's START, so a cursor on it skips a row whose transaction commits late. The feed's seq is a
+	// per-business counter row (ADR 0028 K-13); a manual record has no event. The connected system rereads its open period
+	// and matches records by id, so a record's later review or void reaches it on the next read.
+	//
+	// THE CURSOR IS A POSITION IN (occurred_at, id) ORDER, both bounds bare parameters (CLAUDE.md §6: a coalesce() in the
+	// bound turns the index condition into a filter). The first page passes after_time = from_time and after_id = the nil
+	// uuid: no gen_random_uuid() value is below it, so every row at from_time itself is on the page. A row written BEHIND the
+	// cursor while a reader walks is not in that walk; the next read of the period has it (choice 6's named cost).
+	//
+	// THE SWITCH (choice 4, S3 (a)): only records written at or after M17-46's opening (opened_from) are listed -- a record
+	// written before it is the connected system's under the guide's old rule, and listing it would count a correction the
+	// business already typed there a second time. Whether the switch is open is asked before this statement runs; a closed
+	// switch never reaches it.
+	//
+	// OWN ONLY (choice 3; ADR 0047 OA-4): an OAuth token's read passes own_only = true and a record at a holding peer's
+	// venue (site_tenant_id set) is not on its page; an API key passes false and the record is listed with its site ids --
+	// the peer venue's name is holding_site_locations' (ledger, never a join here: tappa_app cannot read the peer's row).
+	//
+	// 🔴 NOTHING ELSE LEAVES: no note, no review or void reason, no writer (entered_by, reviewer_id, voided_by), no trust, no
+	// evidence column (a manual row has none -- 00005's NULLs, InsertManualTransaction's absent columns). Every table carries
+	// an explicit tenant_id predicate on top of RLS (§4.5).
+	//
+	ListManualRecordsPage(ctx context.Context, arg ListManualRecordsPageParams) ([]ListManualRecordsPageRow, error)
 	// The panel's "Phones waiting for approval": the business's open, unexpired requests whose
 	// invitation can still be spent by the binding that asked (a request whose person has since
 	// activated another way, or whose consent moved to another phone, is not shown -- approving it would
