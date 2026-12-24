@@ -115,9 +115,14 @@ func TestLockOrder_EveryStoppedWriterTakesTheUnitKeysFirst(t *testing.T) {
 		t.Error("claim's Decide calls WithinFirst: its unit keys would not be taken")
 	}
 	// Hold's statement is the transaction's: the declaration and the keys in ONE statement, the bound before it and the
-	// restore after.
-	hold := funcBody(t, readSource(t, "internal/domain/worklock/worklock.go"), "func Hold(")
-	b, h, r := strings.Index(hold, "BoundLockTimeout("), strings.Index(hold, "HoldUnitWeeks("), strings.Index(hold, "RestoreLockTimeout(")
+	// restore after. Hold is hold with no test bound (M17-43, Kabul 16: a test's shorter bound is set between the bound
+	// and the keys, so the restore is the LAST RestoreLockTimeout).
+	src := readSource(t, "internal/domain/worklock/worklock.go")
+	if pub := funcBody(t, src, "func Hold("); !strings.Contains(pub, `hold(ctx, tx, tenantID, weeks, "")`) {
+		t.Errorf("Hold does not run hold with no test bound:\n%s", pub)
+	}
+	hold := funcBody(t, src, "func hold(")
+	b, h, r := strings.Index(hold, "BoundLockTimeout("), strings.Index(hold, "HoldUnitWeeks("), strings.LastIndex(hold, "RestoreLockTimeout(")
 	if b < 0 || h < 0 || r < 0 || !(b < h && h < r) {
 		t.Errorf("Hold is not bound → keys and declaration → restore (%d, %d, %d)", b, h, r)
 	}

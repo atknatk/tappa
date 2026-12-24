@@ -53,11 +53,16 @@ var (
 // long for a locker; the previous lock_timeout is put back after it, so every later wait of the write keeps today's bound.
 
 // Holder is the production tenant.WeekHolder.
-type Holder struct{}
+type Holder struct {
+	// bound, when set, replaces Hold's 5 s wait (M17-43, Kabul 16: a busy-key test must not wait 5 s). It is unexported
+	// and only export_test.go's HolderBoundedAt sets it, so no product file can: production's Holder{} waits 5 s
+	// (TestHolder_TheBoundHookIsTestsOnly measures it).
+	bound string
+}
 
 // Hold is the package's Hold.
-func (Holder) Hold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, weeks []UnitWeek) ([]UnitWeek, error) {
-	return Hold(ctx, tx, tenantID, weeks)
+func (h Holder) Hold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, weeks []UnitWeek) ([]UnitWeek, error) {
+	return hold(ctx, tx, tenantID, weeks, h.bound)
 }
 
 var _ tenant.WeekHolder = Holder{}
@@ -90,6 +95,11 @@ var _ tenant.WeekHolder = Peek{}
 // at its own disclosure step (choice 9). An empty set declares an empty declaration (the belt then refuses a row of a
 // unit the writer did not name) and takes no key.
 func Hold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, weeks []UnitWeek) ([]UnitWeek, error) {
+	return hold(ctx, tx, tenantID, weeks, "")
+}
+
+// hold is Hold with an optional bound in place of the 5 s (a test's, through Holder.bound).
+func hold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, weeks []UnitWeek, testBound string) ([]UnitWeek, error) {
 	if tenantID == uuid.Nil {
 		return nil, errors.New("worklock: Hold needs a business")
 	}
@@ -99,6 +109,12 @@ func Hold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, weeks []UnitWeek) 
 	bound, err := q.BoundLockTimeout(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("worklock: bound the wait: %w", err)
+	}
+	if testBound != "" {
+		// RestoreLockTimeout is worklock.sql's one setter of lock_timeout; here it puts the test's bound in place.
+		if err := q.RestoreLockTimeout(ctx, testBound); err != nil {
+			return nil, fmt.Errorf("worklock: bound the wait: %w", err)
+		}
 	}
 	if _, err := q.HoldUnitWeeks(ctx, store.HoldUnitWeeksParams{
 		Declaration: declaration(set), TenantID: tenantID, Units: units,

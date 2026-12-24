@@ -10273,7 +10273,10 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 >   eski token'a yalnız sahibin onayladığını geri verir (ADR 0047 notu).
 > - **Kabul 12:** iki bedel kalktı — M17-22'ninki `lifecycle_db_test.go`'nun *"a /v1 placement's api row is its branch's"* alt
 >   testinde, M17-40'ınki `TestOvertimeRowSet_TheHomeUnitAndTheView`'un notunda (saf okuyucu satırın kaynağını okumaz).
-> - **Açık kalanlar (bu turda yazılmadı, adıyla):** Kabul 16'nın Hold zaman aşımı kancası; birim değişimi 503'ünün eşzamanlı testi;
+> - **Kabul 16'nın kancası:** `worklock.Holder`'ın dışa açılmamış `bound` alanı; onu yalnız `export_test.go`'nun `HolderBoundedAt`'i
+>   kurar, ürün `Holder{}`'ı 5 sn bekler (`TestHolder_TheBoundHookIsTestsOnly` kaynak taraması; meşgul birim vakası
+>   `TestEmploymentAPIDB_ABusyUnitIsUnitBusyWithinTheBound`).
+> - **Açık kalanlar (bu turda yazılmadı, adıyla):** birim değişimi 503'ünün eşzamanlı testi;
 >   holding eşinin ref'iyle 404 eşitliği; `TestEmployees_SuspensionClassesAreSection10`'a satır (askı, alt kaynağın kendi testinde
 >   ölçülür); ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin dalında).
 

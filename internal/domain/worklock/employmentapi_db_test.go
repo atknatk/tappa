@@ -11,7 +11,11 @@ package worklock_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -290,5 +294,85 @@ func TestEmploymentAPIDB_ArchivedAndForeignRefs(t *testing.T) {
 		if _, err := e.put(tenant.EmploymentPut{ExternalRef: live, LocationRef: sp(venue)}); !errors.Is(err, tenant.ErrUnknownVenueRef) {
 			t.Errorf("venue ref %s: %v, want ErrUnknownVenueRef", venue, err)
 		}
+	}
+}
+
+// TestEmploymentAPIDB_ABusyUnitIsUnitBusyWithinTheBound (Kabul 16): with venue b's unit key held EXCLUSIVE by a locker
+// (a head-office lock in progress), a move into venue b is ErrUnitBusy (503 unavailable) after the injected bound --
+// not after the product's 5 s -- and writes nothing. CONTROL: with the key let go the same move is written.
+func TestEmploymentAPIDB_ABusyUnitIsUnitBusyWithinTheBound(t *testing.T) {
+	e := newEmpWorld(t)
+	e.staff.HoldWeeks(worklock.HolderBoundedAt("200ms"))
+	id, ref := e.staffer(true)
+	l := e.holdUnitKey("hr-unit:" + e.tenant.String() + ":" + tenant.Unit{LocationID: e.venueB}.UnitText())
+	rows, trail := e.unitRows(id), e.trailRows(id)
+	start := time.Now()
+	_, err := e.put(tenant.EmploymentPut{ExternalRef: ref, LocationRef: sp(e.refB)})
+	took := time.Since(start)
+	if !errors.Is(err, tenant.ErrUnitBusy) {
+		t.Fatalf("a move into a busy unit: %v, want ErrUnitBusy", err)
+	}
+	if took >= 3*time.Second {
+		t.Errorf("the busy move answered after %s: the injected 200ms bound did not hold", took)
+	}
+	if e.unitRows(id) != rows || e.trailRows(id) != trail {
+		t.Errorf("the busy move wrote: unit rows %d -> %d, trail %d -> %d", rows, e.unitRows(id), trail, e.trailRows(id))
+	}
+	l.release(e.wlWorld)
+	if _, err := e.put(tenant.EmploymentPut{ExternalRef: ref, LocationRef: sp(e.refB)}); err != nil {
+		t.Fatalf("CONTROL: the same move with the key let go: %v", err)
+	}
+}
+
+// TestHolder_TheBoundHookIsTestsOnly (Kabul 16): the hook that shortens Hold's wait cannot be set on a product path --
+// HolderBoundedAt is named only in _test.go files, no product file builds a Holder with a field, worklock's own
+// product files set the field nowhere -- and the product bound is still worklock.sql's 5s.
+func TestHolder_TheBoundHookIsTestsOnly(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	literal := regexp.MustCompile(`Holder\{\s*[a-zA-Z]`)
+	scanned := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", ".tools", "mobile", "android", "node_modules":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		scanned++
+		src := string(b)
+		if strings.Contains(src, "HolderBoundedAt") {
+			t.Errorf("%s: a product file names HolderBoundedAt", path)
+		}
+		if literal.MatchString(src) {
+			t.Errorf("%s: a product file builds a Holder with a field", path)
+		}
+		if filepath.Base(filepath.Dir(path)) == "worklock" && strings.Contains(src, "bound:") {
+			t.Errorf("%s: a worklock product file sets Holder.bound", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scanned < 100 {
+		t.Fatalf("anti-vacuity: %d product files scanned", scanned)
+	}
+	sql, err := os.ReadFile(filepath.Join(root, "db", "queries", "worklock.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(sql), "set_config('lock_timeout', '5s', true)") {
+		t.Error("worklock.sql's BoundLockTimeout no longer sets 5s: the product bound moved")
 	}
 }
