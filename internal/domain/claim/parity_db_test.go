@@ -93,12 +93,63 @@ func TestParityClaimDB_APathChangeIsResolvedAndWritesNothing(t *testing.T) {
 	if _, err := w.decide(c.ID, Approved, nil, true); !errors.Is(err, ErrResolved) {
 		t.Fatalf("approve after the switch went off: %v, want ErrResolved", err)
 	}
-	if m := w.manualRows(); m != 0 {
-		t.Errorf("%d manual records, want none", m)
+	if m, d := w.manualRows(), w.decisions(); m != 0 || d != 0 {
+		t.Errorf("%d manual records and %d decisions, want none", m, d)
 	}
 	if _, err := w.decide(c.ID, Rejected, nil, false); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
+}
+
+// TestParityClaimDB_APathChangeToParityIsResolvedAndWritesNothing (choice 6, chain -> parity): a claim sent on the
+// chain -- Monday 09:00 in and 13:00 in, the chain's first check-in misses its checkout -- and decided after the
+// tenant joined the switch list is judged by parity, which sees Monday even (two punches): the approval is
+// ErrResolved and writes no record and no decision; Reject still decides.
+func TestParityClaimDB_APathChangeToParityIsResolvedAndWritesNothing(t *testing.T) {
+	w := newWorld(t)
+	set := w.parityOn()
+	set(false)
+	a := w.tapAt("in", w.at(0, 9, 0), w.home)
+	w.tapAt("in", w.at(0, 13, 0), w.home)
+	c := w.mustSubmit(a, KindOut, w.at(0, 11, 0))
+	set(true)
+	if _, err := w.decide(c.ID, Approved, nil, true); !errors.Is(err, ErrResolved) {
+		t.Fatalf("approve after the switch went on: %v, want ErrResolved", err)
+	}
+	if m, d := w.manualRows(), w.decisions(); m != 0 || d != 0 {
+		t.Errorf("%d manual records and %d decisions, want none", m, d)
+	}
+	if _, err := w.decide(c.ID, Rejected, nil, false); err != nil {
+		t.Fatalf("reject: %v", err)
+	}
+	if d := w.decisions(); d != 1 {
+		t.Errorf("%d decisions after the rejection, want 1", d)
+	}
+}
+
+// TestParityClaimDB_ACheckInStillOpenTodayTakesNoClaim (choice 4, Kabul: "açık gün bugünün iş günüyse kart yok"):
+// Monday 09:00's lone check-in read at Monday 15:00 -- the window [09:05, 15:00] holds 14:00 -- is ErrStillOpen at
+// Submit, writes no claim, and is not on Open's list. CONTROL: the same claim read at Tuesday 06:00, after Monday's
+// business day, is listed and written: only the still-open rule stopped it.
+func TestParityClaimDB_ACheckInStillOpenTodayTakesNoClaim(t *testing.T) {
+	w := newWorld(t)
+	w.parityOn()
+	a := w.tapAt("in", w.at(0, 9, 0), w.home)
+	w.svc.now = func() time.Time { return w.at(0, 15, 0) }
+	if _, err := w.submit(a, KindOut, w.at(0, 14, 0)); !errors.Is(err, ErrStillOpen) {
+		t.Errorf("Submit at Monday 15:00: %v, want ErrStillOpen", err)
+	}
+	if n := w.claims(); n != 0 {
+		t.Fatalf("the refusal wrote %d claims", n)
+	}
+	if cards, err := w.svc.Open(w.ctx, w.tenant, w.who); err != nil || len(cards) != 0 {
+		t.Errorf("Open at Monday 15:00 = %+v, %v; want none", cards, err)
+	}
+	w.svc.now = func() time.Time { return w.at(1, 6, 0) }
+	if cards, err := w.svc.Open(w.ctx, w.tenant, w.who); err != nil || len(cards) != 1 || cards[0].AnchorID != a {
+		t.Fatalf("CONTROL: Open at Tuesday 06:00 = %+v, %v; want Monday's check-in", cards, err)
+	}
+	w.mustSubmit(a, KindOut, w.at(0, 14, 0))
 }
 
 // TestParityClaimDB_TheWindowIsTheParityDays (choice 4): the checkout claim's window starts past the repeat filter and

@@ -66,13 +66,14 @@ func (f *fakeWorkDay) Day(_ context.Context, q workhours.DayQuery) (workhours.Da
 
 // fakeWorkDayLeave answers leave's two readers and counts them.
 type fakeWorkDayLeave struct {
-	mu       sync.Mutex
-	quick    leave.QuickLeave
-	rejected []leave.Rejected
-	others   []leave.OtherLabel
-	editors  []leave.EditorQuery
-	asked    int
-	locks    []bool
+	mu         sync.Mutex
+	quick      leave.QuickLeave
+	rejected   []leave.Rejected
+	others     []leave.OtherLabel
+	editors    []leave.EditorQuery
+	asked      int
+	locks      []bool
+	quickCalls int // QuickLeave's calls
 }
 
 func (f *fakeWorkDayLeave) EditorLeave(_ context.Context, _ leave.Actor, q leave.EditorQuery) (leave.EditorLeave, error) {
@@ -88,6 +89,7 @@ func (f *fakeWorkDayLeave) QuickLeave(_ context.Context, _ leave.Actor, _ uuid.U
 	defer f.mu.Unlock()
 	f.asked++
 	f.locks = append(f.locks, locked)
+	f.quickCalls++
 	q := f.quick
 	q.Locked = locked
 	return q, nil
@@ -535,6 +537,75 @@ func TestWorkDay_TheLeaveSection(t *testing.T) {
 	body = locked.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
 	if strings.Contains(body, `data-leave-remove disabled`) || !strings.Contains(body, `data-leave-confirm disabled`) {
 		t.Error("a locked planned label: Remove must stay open and Confirm be closed")
+	}
+}
+
+// TestWorkDay_ABranchReaderSeesNoWithheldLimit (M17-35 Kabul 6: "Şube okuyucusu hastalık/doğum/ücretsiz kilidinin tipli
+// cümlesini hiçbir yolda görmez"): the modal passes the leave component's sentence and adds none -- given the three limits
+// open (what the domain answers a branch), a branch reader's modal carries none of the three typed sentences, while head
+// office's, given the same limits closed, draws all three (CONTROL: the sentences exist on this surface). The rule that a
+// branch gets them open is the domain's, proved there (RefusalFor; TestDayTypes_TheConditionalCells); this world's
+// Resolved is built by hand, so its Actor is the zero one and the actor's id is not measured here.
+func TestWorkDay_ABranchReaderSeesNoWithheldLimit(t *testing.T) {
+	typed := []string{"Sick leave limit reached", "Maternity leave used", "Unpaid opens once annual leave is used up"}
+	codes := []struct {
+		code   leaverules.Code
+		reason leaverules.Reason
+	}{{leaverules.Sick, leaverules.ReasonSickLimit}, {leaverules.Maternity, leaverules.ReasonMaternityLimit}, {leaverules.Unpaid, leaverules.ReasonUnpaidLocked}}
+	headQ := leave.QuickLeave{DayTypes: leave.DayTypes{Markable: true}}
+	branchQ := leave.QuickLeave{DayTypes: leave.DayTypes{Markable: true}}
+	for _, c := range codes {
+		headQ.Types = append(headQ.Types, leave.DayType{Code: c.code, Reason: c.reason})
+		branchQ.Types = append(branchQ.Types, leave.DayType{Code: c.code, Open: true})
+	}
+
+	head := newWDWorld(t, "owner", ownerScope(), false, wdDay())
+	head.leave.quick = headQ
+	body := head.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
+	for _, s := range typed {
+		if !strings.Contains(body, s) {
+			t.Errorf("CONTROL: head office's modal lacks %q", s)
+		}
+	}
+
+	branch := newWDWorld(t, "manager", branchScope(gridVenue), false, wdDay())
+	branch.leave.quick = branchQ
+	body = branch.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
+	for _, s := range append(typed, "sick leave limit", "maternity leave limit", "data-leave-reasons") {
+		if strings.Contains(body, s) {
+			t.Errorf("a branch reader's modal carries %q", s)
+		}
+	}
+	if branch.leave.quickCalls == 0 {
+		t.Fatal("PREMISE: the branch reader's modal did not ask the leave component")
+	}
+}
+
+// TestWorkDay_NoSuggestionWithoutTheRightToAdd (M17-35 Kabul 13: "öneri satırı yalnız ekleme yetkisi olan ... günde"): a
+// branch manager of Valletta has ActManualPunchAdd at Valletta and not at Sliema, so a suggestion at Sliema draws no
+// line and no Accept. CONTROL: the same suggestion at Valletta is drawn.
+func TestWorkDay_NoSuggestionWithoutTheRightToAdd(t *testing.T) {
+	branch := permission.Actor{Role: permission.RoleManager, Scope: branchScope(gridVenue)}
+	for _, c := range []struct {
+		name  string
+		venue uuid.UUID
+		want  bool
+	}{{"CONTROL: a venue of the branch", gridVenue, true}, {"a venue outside the branch", gridOther, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := permission.Decide(branch, permission.ActManualPunchAdd, permission.Target{Locations: []uuid.UUID{c.venue}}).Allow; got != c.want {
+				t.Fatalf("PREMISE: the branch manager may add at the venue: %v, want %v", got, c.want)
+			}
+			d := wdDay()
+			d.Suggestions = []workhours.DaySuggestion{{Row: 1, At: time.Date(2026, 6, 17, 11, 0, 0, 0, wdZone), VenueID: c.venue}}
+			w := newWDWorld(t, "manager", branchScope(gridVenue), false, d)
+			body := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil).Body.String()
+			if got := strings.Contains(body, "Suggested check-in: 11:00"); got != c.want {
+				t.Errorf("the suggestion line drawn %v, want %v", got, c.want)
+			}
+			if !c.want && strings.Contains(body, "data-work-day-accept") {
+				t.Error("an Accept is drawn without the right to add")
+			}
+		})
 	}
 }
 
