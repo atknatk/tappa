@@ -9936,7 +9936,7 @@ koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu ta
 | 9 | **Geri alma** (T7, T10'a bağlı) | Faz E'nin **iki** görüntü migration'ı: M17-38'inki (seçim 10: `figures_version` ve `1`'in sütunları) ve M17-39'unki (seçim 6: CHECK'in `2`'ye genişlemesi ve `planned_minutes`). Her `Down`: satırsızda temiz, `tappa_app`'le 42501, kendi sürümünün satırı varken kalıcı 55000 (M17-38'de `figures_version IS NOT NULL`, M17-39'da `figures_version = 2`); `deploy/README.md` notu ve iki 55000'i pinleyen test. İkisi de T7/T10'un cevabını bekler. | yapıcı | **bekler** — ölçüldü 2026-12-24: hiçbir uzak dal 00162'yi aşmıyor, `figures_version` hiçbir migration'da yok |
 | 10 | **Migration numarası** | M16 Faz H'ye ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık — bugünkü son numara 00162 (bütün uzak dallar, 2026-12-24) |
 | 11 | **T22 (a) sayımı** (T8'e bağlı) | Üretimde `figures_version IS NULL` olan kilitli birim-hafta sayısı, işletme başına; ad ve kimlik okunmaz; M17-37'nin salt-okur komut emsali, kullanıcı adımı. Sütun satır 9'un migration'ıyla doğar. Komutun taslağı aşağıda (*"T22 (a) sayım komutu — taslak"*). | kullanıcı (komut) · yapıcı (komut metni) | **bekler** — sütun yok |
-| 12 | **CLAUDE.md** | Q96 usulüyle önerilen satırlar ayrı `docs(claude)` commit'leriyle ya da açık olarak kayıtlı: M17-38 seçim 1'in `internal/domain/overtime/` satırı, M17-40 seçim 13'ün `overtime.go` satırı. | koordinatör | açık |
+| 12 | **CLAUDE.md** | Q96 usulüyle önerilen satırlar ayrı `docs(claude)` commit'leriyle ya da açık olarak kayıtlı: M17-38 seçim 1'in `internal/domain/overtime/` satırı, M17-40 seçim 13'ün `overtime.go` satırı. | koordinatör | **yarısı yazıldı** — M17-38'in `internal/domain/overtime/` satırı ve okuyucu satırı `188cfe97`'de; M17-40 seçim 13'ün satırı ve Faz E'nin öteki satırları koordinatör onaylı, batch5 ile girer |
 | 13 | **Devir** | Faz F'nin devir notları (M17-45'in `/v1` izni dahil) yeniden okunur; yerini bulmayan madde kapanış notuna. | yapıcı | açık |
 | 14 | **T18 (a) — veri kalitesi uyarısı** | Overtime sayfasında, tablonun üstünde, eksik kontrat ya da tip uyarısı (M17-40; kaynağın ikinci uyarısı backlog'da). Testi M17-40'ın dalındadır; adı kapanışta okunur. | yapıcı (M17-40) | açık — M17-40 birleşmedi |
 | 15 | **Güvenlik denetimi** | `tappa-security-auditor` ajanı Faz E'nin birleşmiş diff'ini (M17-38…M17-41) kırmızı çizgilere karşı okur: §4.5 (görünüm sorgunun içinde, okuyucunun ve handler'ın iki kemeri), §6 *float yok*, K6 (izin tipi sayfaya ve log'a çıkmaz), görüntünün append-only'si. Bulgu varsa düzeltilir ve yeniden denetlenir. | koordinatör (ajan) · yapıcı (düzeltme) | açık — Faz E birleşmedi |
@@ -9988,7 +9988,7 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 - **`/v1` iptal ucu** (M17-29, satır 7225 ve 7313): *"Faz F'nin `/v1`'i aynı domain fonksiyonunu çağırır"*. M17-46 düzeltmelerin akışını
   okunur kılar; yazma ucunun yeri yoktur.
 - **Bordro ihracı** (M17-40 *Kapsam dışı*, satır 9738: *"Faz F, M17-42…"*). Hiçbir satır anmaz.
-- **`/v1`'in fazla mesai ucu** (M17-40 *Kapsam dışı*, satır 9740). Hiçbir satır anmaz.
+- **`/v1`'in fazla mesai ucu** (M17-40 *Kapsam dışı*, satır 9740; ayrıca M17-38 *Kapsam dışı*, satır 9220 ve M17-39 *Kapsam dışı*, satır 9496: *"`/v1` (Faz F)"*). Hiçbir satır anmaz.
 - **`leave_records.origin`'e `api`** (M17-20, satır 4750: CHECK o gün genişler, M17-45). M17-41'in devir notunda M17-45'e yazılıdır; M17-45'in
   tablo satırı anmaz (kart doğarken girer).
 

@@ -1950,9 +1950,10 @@ uzak dallara karşı yeniden ölçülür. Uygulanmış hiçbir migration değiş
    sayfasının taraması M17-40'ındır. Kapanışta okunur.
 5. **Görünüm.** Şube görünümü Fixed, Overtime, Planned ve Difference okumaz: okuyucunun kapısı ve handler'ın kemeri (M17-39 kod
    seçimleri). T16 (a) şubenin sabit setini verir (Total, Fixed, Overtime); şubenin Fixed ve Overtime'ı **Bekleyen: T6, T9**, o güne dek
-   şube ikisini de okumaz.
-6. **Goldenlar.** Holding'siz panel sayfaları bayt bayt aynı (`TestHoldinglessPanels_AreByteIdenticalToTheGolden`,
-   `TestHoldinglessViews_AreByteIdenticalToTheGolden`). Shifts'te değişen yalnız ipucudur (T12 (a); `TestShifts_TheHeadersSayWhatTheyCount`,
+   şube ikisini de okumaz. Overtime sayfasında da (M17-40) şube görünümü okuyucuyu çağırmaz: satırlarını alır, rakamları henüz yok
+   olarak işaretlenir. Şubenin rakamları **Bekleyen: T6, T9, T14** (M17-40).
+6. **Goldenlar.** Holding'siz panel sayfaları bayt bayt aynı kalmalıdır (`TestHoldinglessPanels_AreByteIdenticalToTheGolden`,
+   `TestHoldinglessViews_AreByteIdenticalToTheGolden`). Shifts'te değişen yalnız ipucu olmalıdır (T12 (a); `TestShifts_TheHeadersSayWhatTheyCount`,
    rakamlar `TestShifts_TheTwoViews`). Kapanışta okunur.
 7. **Kapsam.** `internal/domain/overtime` %90+ (M17-38 seçim 1). Kapanışta okunur.
 8. **Plan maliyeti.** Üç tohum ölçümü (M17-38 Kabul 12, M17-39 seçim 10, M17-40 seçim 11), rakamlar CI koşularının Summary sekmesinden.
@@ -1963,7 +1964,7 @@ uzak dallara karşı yeniden ölçülür. Uygulanmış hiçbir migration değiş
      T22, T23 → M17-41.
    - **Bekleyen:** T5 (hafta ne zaman biter; M17-38 seçim 9) · T6 (çalışılan dakika ve görünüm; M17-38 seçim 6, M17-39) · T7 (kilitli
      hafta; M17-38 seçim 11, M17-39 seçim 6, M17-40) · T8 (Faz E öncesi kilit ayın netinde; M17-38, M17-40) · T9 (kredinin görünümü;
-     M17-38 seçim 7) · T10 (uygunluk kilitte donar mı; M17-38, M17-39) · T14 (sınırlı ziyaretçinin Overtime'ı; M17-39) · T17 (kredi
+     M17-38 seçim 7) · T10 (uygunluk kilitte donar mı; M17-38, M17-39) · T14 (sınırlı ziyaretçinin Overtime'ı; M17-39, M17-40) · T17 (kredi
      satırı; M17-40) · T20 (özet ve footer; M17-40) · T21 (yayın; M17-41).
    - Her cevap geldiğinde kaydı buraya, dayanağıyla (kullanıcı kararı ya da kaynağın bölümü) girer; dayanaksız öneri girmez.
 10. **ADR 0053.** Faz E notu (görüntünün şeması, M17-38 seçim 15) *"öneri"*den *"Kabul edildi"*ye kullanıcının kabulüyle döner. **Bekleyen:
