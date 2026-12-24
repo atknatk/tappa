@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/adminauth"
+	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/review"
 	"github.com/atknatk/tappa/internal/domain/void"
@@ -136,6 +137,11 @@ func voidAnswer(err error, unit string) (int, string, string) {
 	case errors.Is(err, void.ErrChanged):
 		return http.StatusConflict, "changed", voidSentenceChanged
 	case errors.Is(err, adminauth.ErrScopeUnavailable), errors.Is(err, void.ErrRefused):
+		return http.StatusServiceUnavailable, "unavailable", voidSentenceUnavailable
+	case db.LockWaitExpired(err):
+		// A lock wait that ran out outside the INSERT (the decision keys, the trail) never reaches the belt, whose
+		// ErrRefused answers one inside it. The transaction is aborted, so nothing was written: "not right now", the
+		// belt's own answer, not "could not be saved" (M17-46 Kabul 6).
 		return http.StatusServiceUnavailable, "unavailable", voidSentenceUnavailable
 	}
 	return http.StatusInternalServerError, "failed", voidSentenceFailed
