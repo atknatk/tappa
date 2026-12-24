@@ -9339,7 +9339,7 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **Freezer'ın Faz E rakamları okuyucunun kendisidir** (`grid.Service.lockFigures` → `Service.overtime`, kilidin `q`'suyla; aynı
   `grid.Credits`, aynı tek yol, merkezin görünümü, eş mekân sayılır). Bitmiş hafta dondurulmaz, bu yüzden kural ve an verilmez.
   Okuyucu yoksa (anahtar kapalı ya da bağlantı yok) satır Faz D biçimindedir (`figures_version` NULL). Ayın okuması tavanı aşarsa
-  (`ErrTooMany`) kilit reddedilir: kesik bir okumayı dondurmaz, haftanın kendi tavanı gibi.
+  (`ErrTooMany`) kilit Faz D biçiminde (rakamsız) yazılır; kesik bir ay okuması dondurulmaz (aşağıda *"Ay tavanı kilidi durdurmaz"*).
 - **Okuyucu:** `grid.SnapshotWeeks` üretimin hafta kaynağıdır. Kişinin ev birim-haftasının en yeni olayı bir kilitse ve satırı Faz E ise
   haftanın `Worked`, `Unbucketed`, `CreditDays`'i görüntünündür ve `overtime.Input.Locked` donmuş biti ve yükümlülüğü taşır. Haftanın bitip
   bitmediği ve istihdam penceresi (kısmi hafta) canlıdır. Görüntüde olmayan kişi canlıdır. **Adlandırılmış boşluk (seçim 11):** grid böyle
@@ -10025,7 +10025,8 @@ koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu ta
 | 19 | **ADR notları** (T23) | ADR 0053'ün Faz E notu *"öneri"*den *"Kabul edildi"*ye, kullanıcının kabulüyle; T23 (a) ise ADR 0052'nin *"Faz E notu (2026-12-23)"* bölümü *"Faz E kapandı"* notuna çevrilir; iskeleti ayrı bir commit'te *"öneri"* olarak yazılır. | koordinatör · kullanıcı (kabul) | **bekler** — T23; ADR 0053'ün yarısı yazıldı (kabul 2026-12-24 07:05Z, koordinatör iletti) |
 
 **Adlandırılmış bedel (Faz F'ye; satır 15'in denetimi, 2026-12-24):** `ListOvertimePeople`, `ListOvertimePayPeriods`
-(`db/queries/overtime.sql`), `ListOvertimeRowUnits` ve `ListOvertimeRowVenues` (`db/queries/overtimepage.sql`) kişi kümesini çağırandan
+(`db/queries/overtime.sql`), `ListOvertimeRowUnits` ve `ListOvertimeRowVenues` (`db/queries/overtimepage.sql`) ve `ListLockedHomeWeeks`
+(`db/queries/worklock.sql`, M17-38 T7; tek çağıranı `grid.SnapshotWeeks`, kümeyi okuyucudan alır) kişi kümesini çağırandan
 alır (`@employee_ids`) ve görünüm taşımaz; denetim bugünkü çağıranlarla ONAY verdi, yeni bir çağıran kümeyi görünüme göre süzmek zorundadır.
 
 **T22 (a) sayım komutu — taslak, çalıştırılması bekler (2026-12-24).** Sütun (`work_week_lock_people.figures_version`) satır 9'un
