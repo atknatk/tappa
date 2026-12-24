@@ -944,6 +944,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// which the grid's lock tests commit -- the same set-aside lifts them.
 			down = weekLockSetAsideSQL + "\n" + down
 		}
+		if n == employmentMigration {
+			// M17-43: 00167's Down refuses while a unit row is 'api' or an OAuth row carries one of its three scopes, and
+			// the /v1 employment tests commit both -- set aside the same way.
+			down = employmentSetAsideSQL + "\n" + down
+		}
 		if n == businessDayMigration {
 			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
 			// tests commit them -- set aside the same way.

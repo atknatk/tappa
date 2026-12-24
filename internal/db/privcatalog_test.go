@@ -322,7 +322,10 @@ SELECT line FROM (
 // -- 00163 -- M17-38 -- and -- 00164 -- M17-39 -- add the lock snapshot's Phase E columns to work_week_lock_people
 // (figures_version, worked_minutes, unbucketed, credit_days, owed_minutes, overtime_applies; planned_minutes): tappa_app
 // SELECT and INSERT each, by column, after a table-level REVOKE; no UPDATE (the table stays append-only, 00161); the two
-// column lines above widen and no line is added; no other role -- and READ line by line before
+// column lines above widen and no line is added; no other role -- 00167 -- M17-43 (S4) -- adds
+// op_set_oauth_client_scopes (tappa_opdefiner's definer, EXECUTE tappa_operator alone) and widens tappa_opdefiner's
+// UPDATE on oauth_clients by allowed_scopes; its other changes (the source CHECK and DEFAULT, the scope CHECKs, the
+// five replaced bodies) change no privilege -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -477,7 +480,7 @@ column locations tappa_opdefiner SELECT id,tenant_id,name
 column locations tappa_resolver SELECT id,tenant_id,active
 column oauth_clients tappa_opdefiner INSERT name,redirect_uris,allowed_scopes,secret_hash,secret_hint,created_by
 column oauth_clients tappa_opdefiner SELECT id,name,redirect_uris,allowed_scopes,secret_hint,secret_rotated_at,created_at,created_by,disabled_at
-column oauth_clients tappa_opdefiner UPDATE redirect_uris,secret_hash,secret_hint,secret_rotated_at,disabled_at
+column oauth_clients tappa_opdefiner UPDATE redirect_uris,allowed_scopes,secret_hash,secret_hint,secret_rotated_at,disabled_at
 column oauth_clients tappa_resolver SELECT id,name,redirect_uris,allowed_scopes,secret_hash,disabled_at
 column oauth_codes tappa_app INSERT tenant_id,code_hash,client_id,created_by,redirect_uri,scopes,code_challenge
 column oauth_codes tappa_app SELECT tenant_id,id,client_id,created_by,redirect_uri,scopes,code_challenge,created_at,expires_at,consumed_at,grant_id
@@ -689,6 +692,7 @@ function op_reinstate_tenant(text,uuid) owner=tappa_opdefiner definer=true execu
 function op_remove_holding_member(text,uuid,uuid) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_rotate_oauth_client_secret(text,uuid,text,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_set_oauth_client_redirects(text,uuid,text[]) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
+function op_set_oauth_client_scopes(text,uuid,text[]) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_suspend_tenant(text,uuid,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_touch_session(text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function planned_shifts_carry_a_created_entry() owner=tappa_owner definer=false execute=-

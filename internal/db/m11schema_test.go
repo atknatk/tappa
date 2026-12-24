@@ -1084,6 +1084,7 @@ var m11Functions = map[string]m11FunctionACL{
 	"op_register_oauth_client(text,text,text[],text[],text,text)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_rotate_oauth_client_secret(text,uuid,text,text)":          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_set_oauth_client_redirects(text,uuid,text[])":             {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_set_oauth_client_scopes(text,uuid,text[])":                {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_disable_oauth_client(text,uuid)":                          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_read_oauth_clients(text,text,integer,integer)":            {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 }

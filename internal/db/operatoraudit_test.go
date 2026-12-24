@@ -100,8 +100,13 @@ const (
 // constants). 00031 made it eleven; 00033 (OP-14 D) added the three owner kinds, opOwnerKinds;
 // 00034 (OP-16) the first tenant-writing kind, opTenantWriteKinds; 00039 (M11 API-1) the two
 // API-gate kinds; 00042 (M11 API-1a) the three holding kinds, opHoldingKinds; 00063 (M10 OP-15)
-// the two suspension kinds, tenant-writing kinds too.
-var opAuditKinds = []string{"login_failed", "unknown_email", "totp_failed", "locked", "enrollment_failed",
+// the two suspension kinds, tenant-writing kinds too; 00107 (issue #37) the four app kinds
+// (opAuditKinds107); 00167 (M17-43 S4) the app's scope change.
+var opAuditKinds = append(slices.Clone(opAuditKinds107), "oauth_client_scopes_changed")
+
+// opAuditKinds107 is the set 00107 writes -- what 00167's Down gives back, and what a test that runs 00107's Up again
+// reads.
+var opAuditKinds107 = []string{"login_failed", "unknown_email", "totp_failed", "locked", "enrollment_failed",
 	"password_ok", "login", "enrollment", "logout", "read", "legal_publish",
 	"operator_created", "operator_mfa_reset", "operator_disabled", "tenant_vat_checked",
 	"tenant_api_enabled", "tenant_api_disabled",

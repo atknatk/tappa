@@ -1038,6 +1038,9 @@ components:
             "employees:write": Creating, changing and deactivating the business's employees and asking for an activation e-mail (PUT and DELETE /v1/employees/{ref}, POST /v1/employees/{ref}/resend-activation).
             "locations:write": Creating and changing the business's locations (PUT /v1/locations/{ref}).
             "punches:read": The business's punch feed and history query, its own punches alone (GET /v1/punches).
+            "employment:read": An employee's branch, employment details and pay type (GET /v1/employees/{ref}/employment). employees:read does not open it.
+            "employment:write": Changing an employee's branch, employment details and pay type (PUT /v1/employees/{ref}/employment). employees:write does not open it.
+            "manual-records:read": Reserved for reading the records the business's managers enter by hand; no route of this version opens to it.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
@@ -1733,7 +1736,7 @@ components:
         scope:
           type: string
           description: The OAuth scope the route needs (insufficient_scope; an OAuth access token only).
-          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read]
+          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read, employment:read, employment:write]
   responses:
     BadRequest:
       description: "invalid_request or body_too_large: a parameter, header or body the contract refuses."

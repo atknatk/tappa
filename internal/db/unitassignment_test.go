@@ -254,8 +254,8 @@ func TestUnitAssignments00127_RowsAreAppendOnlyForEveryRole(t *testing.T) {
 // TestUnitAssignments00127_TheChecksAndTheKeys: a row starts on a Monday (23514 on
 // employee_unit_assignments_from_a_monday for every other weekday and for 'infinity' and '-infinity' -- their
 // ISODOW is NULL, and a NULL CHECK would pass; a Monday passes); a panel row names a
-// writer and a backfill row names none (23514 on employee_unit_assignments_panel_rows_name_a_writer, both
-// ways); the source is one of two; the writer, the employee and the unit are this business's (23503 on the
+// writer and a backfill or an api row names none (23514 on employee_unit_assignments_panel_rows_name_a_writer,
+// both ways); the source is one of three (00167); the writer, the employee and the unit are this business's (23503 on the
 // composite keys -- another business's admin, venue or department is refused).
 func TestUnitAssignments00127_TheChecksAndTheKeys(t *testing.T) {
 	ctx, tx := opTx(t)
@@ -287,8 +287,16 @@ func TestUnitAssignments00127_TheChecksAndTheKeys(t *testing.T) {
 		unitWantConstraint(t, opTry(t, ctx, sp, owned, w.tenant, w.employee, w.venue, "panel", nil),
 			sqlstateCheckViolation, "employee_unit_assignments_panel_rows_name_a_writer", "a panel row naming no writer (triggers aside)")
 	})
-	unitWantConstraint(t, opTry(t, ctx, tx, owned, w.tenant, w.employee, w.venue, "api", nil),
-		sqlstateCheckViolation, "employee_unit_assignments_source_known", "a source outside the two")
+	// M17-43 (00167): 'api' joined the set; like a backfill row it names no writer (the same CHECK, both ways).
+	unitWantConstraint(t, opTry(t, ctx, tx, owned, w.tenant, w.employee, w.venue, "sandbox", nil),
+		sqlstateCheckViolation, "employee_unit_assignments_source_known", "a source outside the three")
+	unitWantConstraint(t, opTry(t, ctx, tx, owned, w.tenant, w.employee, w.venue, "api", w.owner),
+		sqlstateCheckViolation, "employee_unit_assignments_panel_rows_name_a_writer", "an api row naming a writer")
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		if err := opTry(t, ctx, sp, owned, w.tenant, w.employee, w.venue, "api", nil); err != nil {
+			t.Errorf("the owner's api row (no writer): %v", err)
+		}
+	})
 	if err := opTry(t, ctx, tx, owned, w.tenant, w.employee, w.venue, "backfill", nil); err != nil {
 		t.Fatalf("the owner's backfill row (no writer): %v", err)
 	}
@@ -360,6 +368,33 @@ func TestUnitAssignments00127_APanelRowNamesTheTransactionsActor(t *testing.T) {
 	var source string
 	if err := tx.QueryRow(ctx, `SELECT source FROM employee_unit_assignments WHERE employee_id = $1`, w.employee).Scan(&source); err != nil || source != "panel" {
 		t.Fatalf("tappa_app's row: source %q (%v), want panel", source, err)
+	}
+	// M17-43 (00167): inside a /v1 write -- the runner's transaction-local source marker -- tappa_app's writer-less row
+	// is 'api' (source's DEFAULT); the same row unmarked is a panel row naming no writer, and a marked row naming an
+	// admin is an api row naming one: both refused by the one CHECK. From next Monday: a later row is not backdated.
+	next := planWeek(t, 1).Monday().String()
+	apiRow := func(mark bool, writer any) error {
+		return aiApp(t, ctx, tx, w.tenant, func(app pgx.Tx) error {
+			if mark {
+				if _, err := app.Exec(ctx, `SELECT set_config('tappa.admin_actor_source', 'api', true)`); err != nil {
+					return err
+				}
+			}
+			_, err := app.Exec(ctx, unitPanelInsert, w.tenant, w.employee, w.venue, nil, next, writer)
+			return err
+		})
+	}
+	unitWantConstraint(t, apiRow(false, nil), sqlstateCheckViolation, "employee_unit_assignments_panel_rows_name_a_writer",
+		"tappa_app's writer-less row with no source marker")
+	unitWantConstraint(t, apiRow(true, w.owner), sqlstateCheckViolation, "employee_unit_assignments_panel_rows_name_a_writer",
+		"tappa_app's marked row naming an admin")
+	if err := apiRow(true, nil); err != nil {
+		t.Fatalf("tappa_app's marked, writer-less row: %v", err)
+	}
+	var writer *uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT source, created_by FROM employee_unit_assignments WHERE employee_id = $1 AND effective_from = $2::date`,
+		w.employee, next).Scan(&source, &writer); err != nil || source != "api" || writer != nil {
+		t.Fatalf("the marked row: source %q, created_by %v (%v), want api and none", source, writer, err)
 	}
 }
 

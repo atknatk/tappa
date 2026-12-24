@@ -109,9 +109,9 @@ func TestOperatorSQL_OnlyBoundParameters(t *testing.T) {
 	// M11 API-13a two (op_enable_tenant_api, op_disable_tenant_api -- 00039's writes, unused until then),
 	// and 00063 (M10 OP-15) two (op_suspend_tenant, op_reinstate_tenant), and 00107 (issue #37) five
 	// (op_register_oauth_client, op_rotate_oauth_client_secret, op_set_oauth_client_redirects,
-	// op_disable_oauth_client, op_read_oauth_clients).
-	if len(consts) != 31 {
-		t.Fatalf("found %d statement constants in operator.go, want 31 (two lookups, twenty-eight op_* calls, one SET LOCAL)", len(consts))
+	// op_disable_oauth_client, op_read_oauth_clients), and 00167 (M17-43 S4) one (op_set_oauth_client_scopes).
+	if len(consts) != 32 {
+		t.Fatalf("found %d statement constants in operator.go, want 32 (two lookups, twenty-nine op_* calls, one SET LOCAL)", len(consts))
 	}
 	quoted := regexp.MustCompile(`'[^']*'`)
 	placeholder := regexp.MustCompile(`\$(\d+)`)

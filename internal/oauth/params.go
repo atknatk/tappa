@@ -73,10 +73,17 @@ const (
 	ScopeEmployeesWrite = "employees:write"
 	ScopeLocationsWrite = "locations:write"
 	ScopePunchesRead    = "punches:read"
+	// M17-43 (00167; decision 10 (ii)): the employment sub-resource has scopes of its own, so a grant of
+	// employees:write made before them cannot reach it.
+	ScopeEmploymentRead  = "employment:read"
+	ScopeEmploymentWrite = "employment:write"
+	// M17-53's manual records read (00167 put it in the closed set; its route comes with M17-53).
+	ScopeManualRecordsRead = "manual-records:read"
 )
 
 // KnownScopes is the closed set, sorted (the canonical order every stored scope array takes).
-var KnownScopes = []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeLocationsWrite, ScopePunchesRead, ScopeTimesheetsRead}
+var KnownScopes = []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeEmploymentRead, ScopeEmploymentWrite, ScopeLocationsWrite,
+	ScopeManualRecordsRead, ScopePunchesRead, ScopeTimesheetsRead}
 
 // scopeLabels names each scope in words for the consent page (§4.3) -- what the business allows, not
 // the wire word.
@@ -86,6 +93,10 @@ var scopeLabels = map[string]string{
 	ScopeEmployeesWrite: "Add, change and deactivate your employees, and send their activation invitations",
 	ScopeLocationsWrite: "Add and change your locations",
 	ScopePunchesRead:    "Read your employees' clock-ins and clock-outs",
+	// The three below are the card's wording, pending the USER's approval (M17-43 choice 1; M17-53).
+	ScopeEmploymentRead:    "See your employees' branch, contract hours, employment details and pay type",
+	ScopeEmploymentWrite:   "Change your employees' branch, contract hours, employment details and pay type",
+	ScopeManualRecordsRead: "Read the clock-ins and clock-outs your managers entered by hand",
 }
 
 // ScopeLabel is the consent page's sentence for one scope; "" for a word outside the set.

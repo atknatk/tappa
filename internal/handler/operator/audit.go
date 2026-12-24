@@ -233,6 +233,8 @@ var auditKindWords = map[db.OperatorAuditKind]string{
 	db.OperatorAuditOAuthClientSecretRotated:    "Asked to rotate a connected app's secret",
 	db.OperatorAuditOAuthClientRedirectsChanged: "Asked to change a connected app's redirect addresses",
 	db.OperatorAuditOAuthClientDisabled:         "Asked to disable a connected app",
+	// M17-43 S4 (migration 00167): written on every accepted call, like the three edits above.
+	db.OperatorAuditOAuthClientScopesChanged: "Asked to change a connected app's scopes",
 }
 
 // auditScopeWords is the word for each read kind op_read_audit returns as a row's scope --

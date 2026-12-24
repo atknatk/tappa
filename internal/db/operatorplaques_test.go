@@ -104,6 +104,7 @@ var opAuditKindsAddedBy = map[int][]string{
 	42:  {"holding_created", "holding_member_added", "holding_member_removed"},
 	63:  {"tenant_suspended", "tenant_reinstated"},
 	107: {"oauth_client_registered", "oauth_client_secret_rotated", "oauth_client_redirects_changed", "oauth_client_disabled"},
+	167: {"oauth_client_scopes_changed"},
 }
 
 // opSuspensionMigration is 00063's number (M10 OP-15): its Down REFUSES while a tenant is
@@ -431,6 +432,14 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 			// (admin_users is held: 00136's Down names it), back with the rollback.
 			if _, err := tx.Exec(ctx, adminScopeSetAsideSQL); err != nil {
 				t.Fatalf("set aside the 'locations' memberships 00136's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == employmentMigration {
+			// M17-43: 00167 is walked (op_register_oauth_client is an operator object); its Down refuses while a unit row
+			// is 'api' or an OAuth row carries one of its three scopes -- rows the /v1 employment tests commit. Set aside
+			// inside the transaction (its five tables are held: its Down LOCKs them), back with the rollback.
+			if _, err := tx.Exec(ctx, employmentSetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00167's Down refuses over, inside the transaction: %v", err)
 			}
 		}
 		if f.n != opSuspensionMigration {
