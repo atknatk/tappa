@@ -8,7 +8,9 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // TestGridDB_AMonthPastTheCapLocksInPhaseDForm (the lens's ORTA on 87f01d76): the freezer's month read passes
@@ -18,6 +20,9 @@ import (
 // The month's extra records sit in another week the month owns, from its Wednesday 00:00, ten seconds apart (about
 // 56 h, so the locked week's ±24 h read reaches none of them). CONTROL: the same person's lock before those records
 // writes version 2, so the NULL is the cap's and not a missing reader.
+//
+// T8 (a): the locked grid then reads the Phase D row's Planned and Difference as not computed; its Fixed and Overtime say
+// too many, because the grid's own month read passes the cap too (the page's "too many", the lens's copy LOW left as is).
 func TestGridDB_AMonthPastTheCapLocksInPhaseDForm(t *testing.T) {
 	w, svc, locks := newGridWorld(t)
 	svc = w.snapshotService(svc)
@@ -73,5 +78,17 @@ func TestGridDB_AMonthPastTheCapLocksInPhaseDForm(t *testing.T) {
 	if f.version != nil || f.worked != nil || f.owed != nil || f.planned != nil || f.unbucketed != nil || f.credit != nil || f.applies != nil {
 		t.Errorf("the lock past the month cap: version %s, worked %s, owed %s, planned %s, unbucketed %s, credit %s, applies %s; want a Phase D row (all NULL)",
 			val(f.version), val(f.worked), val(f.owed), val(f.planned), val(f.unbucketed), val(f.credit), val(f.applies))
+	}
+	g, err := svc.Grid(w.ctx, workhours.GridQuery{TenantID: w.tenant, Unit: unit, Week: w.week, View: permission.ViewAll(),
+		CardView: permission.ViewAll(), Overtime: &workhours.OvertimeAsk{WeekOver: workweek.WeekOverSundayBusinessDay, Now: w.over()},
+		Planned: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := rowOf(t, g, p); g.Overtime != workhours.OvertimeTooMany || !g.Planned || !r.PlanNotComputed || r.Planned != nil ||
+		r.Difference != nil || r.Fixed != nil || r.Overtime != nil {
+		t.Errorf("the locked grid past the month cap: overtime %v, planned read %v, plan not computed %v, Planned %s, Difference %s, "+
+			"Fixed %s, Overtime %s; want too many, read, not computed, no value", g.Overtime, g.Planned, r.PlanNotComputed,
+			num(r.Planned), num(r.Difference), num(r.Fixed), num(r.Overtime))
 	}
 }
