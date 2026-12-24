@@ -16,8 +16,8 @@
 --   leave records   the left people's leave_records rows, and leave steps: those records' leave_steps rows.
 
 -- MarkRetentionReadOnly makes the transaction read-only. It is the first statement of the package's one transaction
--- (readOnlyTenant): switching a transaction to read-only after its first query is allowed (only the other way is
--- refused), and every write after it is refused with 25006.
+-- after WithTenant's tenant context (readOnlyTenant): switching a transaction to read-only after its first query is
+-- allowed (only the other way is refused), and every write after it is refused with 25006.
 -- name: MarkRetentionReadOnly :exec
 SELECT pg_catalog.set_config('transaction_read_only', 'on', true);
 

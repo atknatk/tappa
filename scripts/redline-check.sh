@@ -2411,17 +2411,18 @@ report FAIL R5d "tappa.admin_actor tek yardimcinin disinda — dogrulanmamis bir
 # hemen ardindan `'<ad>'` ve virgul gelmeli ve <ad> R5E_SET_CONFIG'de olmali. Birlestirme, degisken, parametre,
 # satir sonunda kalan ilk arguman ve listede olmayan ad reddedilir; yorum da sayilir (bir yorum cagrinin
 # bicimini yaziyorsa listeden bir adla yazar). Kapsam R5c'ninki (db/queries dahil), migration'lar haric (R5b'nin
-# kendi kurali) ve `_test.go` haric. Liste sevk edilen agactan olculdu (8 cagri, 6 ad: internal/db/tenant.go,
-# lockwait.go, adminauth/actor.go, apikey/writes.go); aktor ve kaynak isaretinin YERINI ayrica R5d bagler. Yeni
+# kendi kurali) ve `_test.go` haric. Liste sevk edilen agactan olculdu (ilk olcum M17-05'te: 8 cagri, 6 ad --
+# internal/db/tenant.go, lockwait.go, adminauth/actor.go, apikey/writes.go; sonra db/queries/worklock.sql ve
+# retention.sql ile uretilen ikizleri, bugun 8 ad); aktor ve kaynak isaretinin YERINI ayrica R5d bagler. Yeni
 # bir ad yalniz okunup gerekcesi yazilarak eklenir.
 #   ⚠️ KANIT DEGILDIR: `SET LOCAL` ayar adini bir TANIMLAYICI olarak alir ve bind parametresi almaz; Go'da
 #   parcalardan kurulan bir `SET` metni yine hicbir satir-grep'ine gorunmez (R5c'nin siniri).
 # Pin: cmd/tappa/scripttest TestRedline_R5e_EverySetConfigNamesAListedSetting.
 # tappa.hr_unit_weeks (M17-31): haftalik kilidin bildirimi; YERINI R5g baglar.
 # transaction_read_only (M16-63): saklama kuru sayiminin islemi salt okumaya gecirmesi (db/queries/retention.sql,
-# MarkRetentionReadOnly). Yalniz DARALTIR: Postgres islemin ilk sorgusundan sonra okuma-yazmaya donusu reddeder; YERINI
-# internal/domain/retention'in kaynak taramasi baglar (tek cagri, readOnlyTenant'in ilk ifadesi). DEGERI de okunur: bu ad
-# yalniz ikinci arguman duz 'on' iken sayilir (R5E_READ_ONLY_ON); 'off', bir parametre ya da baska bir deger reddedilir.
+# MarkRetentionReadOnly). DEGERI de okunur: bu ad yalniz ikinci arguman duz 'on' iken sayilir (R5E_READ_ONLY_ON);
+# 'off', bir parametre ya da baska bir deger reddedilir -- yani depo genelinde yalniz DARALTAN bicim gecer. Paketin
+# icinde cagrinin YERINI ayrica internal/domain/retention'in kaynak taramasi baglar (tek cagri, readOnlyTenant'ta).
 R5E_SET_CONFIG="app.tenant_id jit lock_timeout statement_timeout tappa.admin_actor tappa.admin_actor_source tappa.hr_unit_weeks transaction_read_only"
 R5E_CALL='set_config"?[[:space:]]*\('
 R5E_NAMED="set_config\"?[[:space:]]*\\([[:space:]]*'([a-z0-9_.]+)'[[:space:]]*,"

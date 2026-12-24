@@ -8,8 +8,9 @@
 // only, never a person, a name or a personal value -- CLAUDE.md §7, ADR 0052 K6) and to nobody else.
 //
 // THE NO-WRITE SHAPE, and what proves it (the card's words, measured by this package's tests):
-//   - every read runs in readOnlyTenant: db.WithTenant, whose first statement makes the transaction read-only
-//     (store MarkRetentionReadOnly); a write after it is refused with 25006 (the DB test hands readOnlyTenant a write);
+//   - every read runs in readOnlyTenant: db.WithTenant, whose first statement after the tenant context makes the
+//     transaction read-only (store MarkRetentionReadOnly); a write after it is refused with 25006 (the DB test hands
+//     readOnlyTenant a write);
 //   - the package calls two store methods, both SELECTs of db/queries/retention.sql, and no Query, QueryRow or Exec of
 //     its own; its string literals carry no write verb; its imports are a closed list (the source scan, each rule with a
 //     planted control).
@@ -73,6 +74,9 @@ var (
 	ErrNoClock = errors.New("retention: no clock")
 	// ErrNoBusiness: the business's row is not visible in its own context (or the id is the nil id).
 	ErrNoBusiness = errors.New("retention: no such business")
+	// ErrCountFailed: Run's error for a business whose count failed for any other reason. The cause is not wrapped:
+	// a database error's text is not Run's to hand on (CLAUDE.md §7); its class is in Run's log line.
+	ErrCountFailed = errors.New("retention: a business could not be counted")
 )
 
 // Counter counts one business at a time; Run counts the switch's list.
@@ -133,7 +137,8 @@ func (c *Counter) Count(ctx context.Context, tenant uuid.UUID, now time.Time, af
 
 // Run counts every business on the switch and logs one line each: the business's id, the day count and the five
 // figures -- never a person's id, a name or a personal value. A business whose count fails is logged by its id and
-// the error's class alone, and the others still run; the errors come back joined.
+// the error's class alone, and the others still run; the errors come back joined, each naming the business and
+// wrapping a package error or a context error -- never a database error's text (runError).
 func (c *Counter) Run(ctx context.Context, now time.Time, afterDays int) error {
 	var errs []error
 	for _, tenant := range c.sw.Tenants() {
@@ -141,7 +146,7 @@ func (c *Counter) Run(ctx context.Context, now time.Time, afterDays int) error {
 		if err != nil {
 			c.log.Warn("retention dry run: a business could not be counted", "tenant_id", tenant,
 				"after_days", afterDays, "error_class", errorClass(err))
-			errs = append(errs, fmt.Errorf("retention: business %s: %w", tenant, err))
+			errs = append(errs, runError(tenant, err))
 			continue
 		}
 		c.log.Info("retention dry run counted a business", "tenant_id", tenant, "after_days", afterDays,
@@ -149,6 +154,17 @@ func (c *Counter) Run(ctx context.Context, now time.Time, afterDays int) error {
 			"leave_records", n.LeaveRecords, "leave_steps", n.LeaveSteps)
 	}
 	return errors.Join(errs...)
+}
+
+// runError is Run's error for one business: its id and the cause when the cause is the package's own or the context's,
+// ErrCountFailed otherwise.
+func runError(tenant uuid.UUID, err error) error {
+	for _, known := range []error{ErrNegativeDays, ErrTooManyDays, ErrNoClock, ErrNoBusiness, context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, known) {
+			return fmt.Errorf("retention: business %s: %w", tenant, known)
+		}
+	}
+	return fmt.Errorf("retention: business %s: %w", tenant, ErrCountFailed)
 }
 
 // errorClass is a closed word for the log: the package's own errors by name, everything else "database".
@@ -167,8 +183,8 @@ func errorClass(err error) string {
 	}
 }
 
-// readOnlyTenant is the package's one transaction: db.WithTenant, its first statement turning the transaction
-// read-only, then fn. Every read of the package goes through here (the source scan holds that: this is the one
+// readOnlyTenant is the package's one transaction: db.WithTenant, its first statement after the tenant context turning
+// the transaction read-only, then fn. Every read of the package goes through here (the source scan holds that: this is the one
 // WithTenant call), so every read runs where a write is refused with 25006.
 func readOnlyTenant(ctx context.Context, data Database, tenant uuid.UUID, fn db.TxFunc) error {
 	return data.WithTenant(ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {

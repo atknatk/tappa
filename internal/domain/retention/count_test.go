@@ -116,8 +116,11 @@ func TestCount_RunCountsTheSwitchAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = counter.Run(context.Background(), now, 30)
-	if !errors.Is(err, sentinel) || data.calls != 2 {
-		t.Errorf("Run: %v after %d transactions, want the database's error after both businesses", err, data.calls)
+	if !errors.Is(err, ErrCountFailed) || errors.Is(err, sentinel) || data.calls != 2 {
+		t.Errorf("Run: %v after %d transactions, want ErrCountFailed (the database's error not wrapped) after both businesses", err, data.calls)
+	}
+	if err != nil && (strings.Contains(err.Error(), "host named") || !strings.Contains(err.Error(), a.String())) {
+		t.Errorf("Run's error carries the database's text or misses the business: %v", err)
 	}
 	out := buf.String()
 	for _, id := range []uuid.UUID{a, b} {
