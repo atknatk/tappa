@@ -65,12 +65,13 @@ func holdIssuingLocks(t *testing.T, hold time.Duration, keys ...string) (release
 	return release
 }
 
-// stallCeiling is how long a stalled call may take: internal/handler's resetRequestFloor, written here
-// as a number because this package cannot import that one. It does NOT follow ResetMintLockWait on
-// purpose -- a ceiling derived from the constant would stay green while the constant grew past the
-// floor (an audit raised it to 900 ms and every stall test stayed green);
-// TestResetMintLockWait_FitsUnderTheFloor pins the constant itself.
-const stallCeiling = 250 * time.Millisecond
+// stallHolderHold is how long the two held-lock tests' holder keeps the lock unless released: long beside
+// ResetMintLockWait (150 ms), so a call that returned in under half of it did not wait for the holder.
+const stallHolderHold = 3 * time.Second
+
+// stalledAgain is how long the held-lock tests keep asking the request after the release while it stalls:
+// liveLinkStallWindow's 10 s, for its reason (another test's lock; a stall writes nothing).
+const stalledAgain = liveLinkStallWindow
 
 // The issuers' advisory keys: LockAdminForResetIssue's and identity_open_reset's (00072).
 func adminIssuingKey(admin uuid.UUID) string { return "admin-reset:" + admin.String() }
@@ -83,8 +84,16 @@ func identityOpeningKey(id uuid.UUID) string { return "admin-identity-reset:" + 
 // request mints. Before T219 the same setup waited for the lock (measured over HTTP: the request's
 // deadline, then a 500).
 //
+// THE MECHANISM, NOT A STOPWATCH: the stall is judged by what the call returned -- a nil error, nothing minted, the
+// account stalled -- and by its having returned well inside the holder's stallHolderHold, which a call that waited for
+// the lock cannot do (it would wait out the hold and then mint). A ceiling of a few hundred milliseconds on a shared
+// runner measured the runner, not the code; the budget's own size is pinned without a clock by internal/handler's
+// TestResetMintLockWait_FitsUnderTheFloor. The request after the release is asked again while it stalls
+// (stalledAgain): on the shared test database another package's lock can stall it (CI 51606324049: "after the lock
+// went: <nil>, 0 grant(s), 1 stalled"), and a stall writes nothing.
+//
 // MUTATIONS: no lock_timeout in the mint transaction (BoundLockWaits removed) -> the call waits for the
-// holder's 3 s and mints -> red. ResetMintLockWait raised to 900 ms -> over stallCeiling -> red. The stall treated as an error (the LockWaitExpired branch removed) ->
+// holder's 3 s and mints -> red. The stall treated as an error (the LockWaitExpired branch removed) ->
 // a non-nil error -> red.
 func TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing(t *testing.T) {
 	d := testDB(t)
@@ -94,7 +103,7 @@ func TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing(t *testing.T) {
 	admin := newAdminRow(t, d, tenantID, email, "p", "active", "owner", "Stalled")
 	r := cheapResets(t, d)
 
-	release := holdIssuingLocks(t, 3*time.Second, adminIssuingKey(admin))
+	release := holdIssuingLocks(t, stallHolderHold, adminIssuingKey(admin))
 	start := time.Now()
 	grants, kept, stalled, err := r.IssueForEmail(ctx, email)
 	took := time.Since(start)
@@ -108,8 +117,8 @@ func TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing(t *testing.T) {
 	if len(stalled) != 1 || stalled[0].TenantID != tenantID || stalled[0].AdminUserID != admin || stalled[0].IdentityID != uuid.Nil {
 		t.Fatalf("stalled %+v, want exactly this account", stalled)
 	}
-	if ceiling := stallCeiling; took > ceiling {
-		t.Errorf("the call took %v, over %v: the mint waited for the lock instead of giving up", took, ceiling)
+	if took >= stallHolderHold/2 {
+		t.Errorf("the call took %v, half the holder's %v: the mint waited for the lock instead of giving up", took, stallHolderHold)
 	}
 	if ids := liveLinkIDs(t, d, tenantID, admin); len(ids) != 0 {
 		t.Fatalf("%d live link(s) after a stalled mint, want 0: the owner would be answered kept with a link no inbox holds", len(ids))
@@ -117,6 +126,15 @@ func TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing(t *testing.T) {
 	release()
 
 	grants, _, stalled, err = r.IssueForEmail(ctx, email)
+	asked := 1
+	for until := time.Now().Add(stalledAgain); err == nil && len(grants) == 0 && len(stalled) > 0 && time.Now().Before(until); {
+		time.Sleep(50 * time.Millisecond)
+		grants, _, stalled, err = r.IssueForEmail(ctx, email)
+		asked++
+	}
+	// Logged on every run, not only on a retry: a first request after the release that always stalls once would
+	// stay green, and only this line shows it.
+	t.Logf("after the release: asked %d time(s); last answer %v, %d grant(s), %d stalled", asked, err, len(grants), len(stalled))
 	if err != nil || len(grants) != 1 || len(stalled) != 0 {
 		t.Fatalf("after the lock went: %v, %d grant(s), %d stalled; want one fresh link", err, len(grants), len(stalled))
 	}
@@ -189,6 +207,10 @@ func TestIssueForEmail_OneWaitBudgetForTheWholeWindow(t *testing.T) {
 // the stall is not a failure, so nothing is withdrawn. Before T219 the opening waited for the lock
 // (over HTTP: the request deadline, then a 500).
 //
+// The stall is judged as TestIssueForEmail_AHeldLockStallsTheMintAndLeavesNothing judges it: by what the call returned
+// and by its returning well inside the holder's stallHolderHold; the request after the release is asked again while
+// it stalls.
+//
 // MUTATIONS: no lock_timeout in OpenIdentityReset -> the call waits for the holder's 3 s and opens ->
 // red. The stall treated as an error -> a non-nil error and the row's link withdrawn -> red.
 func TestIssueForPerson_AHeldIdentityLockStallsOnlyTheIdentity(t *testing.T) {
@@ -197,7 +219,7 @@ func TestIssueForPerson_AHeldIdentityLockStallsOnlyTheIdentity(t *testing.T) {
 	w := newPersonResetWorld(t)
 	r := cheapResets(t, d)
 
-	release := holdIssuingLocks(t, 3*time.Second, identityOpeningKey(w.ident))
+	release := holdIssuingLocks(t, stallHolderHold, identityOpeningKey(w.ident))
 	start := time.Now()
 	p, err := r.IssueForPerson(ctx, w.typed)
 	took := time.Since(start)
@@ -208,8 +230,8 @@ func TestIssueForPerson_AHeldIdentityLockStallsOnlyTheIdentity(t *testing.T) {
 	if len(p.Stalled) != 1 || p.Stalled[0].IdentityID != w.ident || p.IdentityKept != nil {
 		t.Fatalf("stalled %+v, identity kept %v; want exactly the identity stalled", p.Stalled, p.IdentityKept)
 	}
-	if ceiling := stallCeiling; took > ceiling {
-		t.Errorf("the call took %v, over %v: the opening waited for the lock instead of giving up", took, ceiling)
+	if took >= stallHolderHold/2 {
+		t.Errorf("the call took %v, half the holder's %v: the opening waited for the lock instead of giving up", took, stallHolderHold)
 	}
 	if len(p.Grants) != 1 || p.Grants[0].IdentityID != uuid.Nil || p.Grants[0].Issued.Reset.AdminUserID != w.rowB {
 		t.Fatalf("%d grant(s), want the unlinked row's link only", len(p.Grants))
@@ -226,6 +248,15 @@ func TestIssueForPerson_AHeldIdentityLockStallsOnlyTheIdentity(t *testing.T) {
 	release()
 
 	p, err = r.IssueForPerson(ctx, w.typed)
+	asked := 1
+	for until := time.Now().Add(stalledAgain); err == nil && len(p.Stalled) > 0 && time.Now().Before(until); {
+		time.Sleep(50 * time.Millisecond)
+		p, err = r.IssueForPerson(ctx, w.typed)
+		asked++
+	}
+	// Logged on every run, not only on a retry: a first request after the release that always stalls once would
+	// stay green, and only this line shows it.
+	t.Logf("after the release: asked %d time(s); last answer %v, %d grant(s), %d stalled", asked, err, len(p.Grants), len(p.Stalled))
 	if err != nil || len(p.Stalled) != 0 || len(p.Grants) != 1 || p.Grants[0].IdentityID != w.ident {
 		t.Fatalf("after the lock went: %v, %+v; want the identity's link opened", err, p)
 	}

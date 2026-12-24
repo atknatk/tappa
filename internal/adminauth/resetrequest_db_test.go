@@ -229,6 +229,7 @@ func TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing(t *testing.T) {
 		// read the live links, so it wrote nothing and learned nothing -- on the shared test database
 		// another package's test can hold a lock the issuing transaction reads behind (CI 51549184452:
 		// "request 6 kept []"). The same request is asked again; what is judged is an answer.
+		asked := 1
 		for until := time.Now().Add(liveLinkStallWindow); err == nil && len(stalled) > 0 && len(again) == 0 && len(kept) == 0 &&
 			time.Now().Before(until); {
 			if len(stalled) != 1 || stalled[0].AdminUserID != victim {
@@ -236,6 +237,12 @@ func TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond)
 			again, kept, stalled, err = r.IssueForEmail(ctx, email)
+			asked++
+		}
+		// Logged whenever the request was asked again (25 requests: a line each would bury the rest): a request that
+		// always stalls once would stay green, and these lines show it.
+		if asked > 1 {
+			t.Logf("request %d: asked %d time(s); last answer %v, %d minted, %d kept, %d stalled", i+2, asked, err, len(again), len(kept), len(stalled))
 		}
 		if err != nil {
 			t.Fatalf("request %d: %v", i+2, err)
