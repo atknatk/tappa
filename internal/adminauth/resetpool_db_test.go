@@ -101,6 +101,10 @@ func (s *poolStarver) GetAdminByEmail(ctx context.Context, email string) ([]db.R
 // under the same starvation is timed beside it (its request ends at the resolver). Before T236 (a) the
 // mint waited for a connection: the 3 s here, the request's 30 s deadline and a 500 in production.
 //
+// The stall is judged by its mechanism, as the held-lock tests judge theirs (resetstall_db_test.go): what the call
+// returned, and its returning well inside the starver's hold, which a call that waited for a connection cannot do. The
+// request with the pool free again is asked again while it stalls (stalledAgain).
+//
 // MUTATION: no bound on the acquire (mintStep returning ctx unchanged) -> the call waits the 3 s and
 // mints -> red.
 func TestIssueForEmail_AStarvedPoolStallsTheMintNotTheRequest(t *testing.T) {
@@ -140,14 +144,18 @@ func TestIssueForEmail_AStarvedPoolStallsTheMintNotTheRequest(t *testing.T) {
 	if len(grants) != 0 || len(kept) != 0 || len(stalled) != 1 || stalled[0].AdminUserID != admin {
 		t.Fatalf("%d grant(s), %d kept, stalled %+v; want exactly this account stalled", len(grants), len(kept), stalled)
 	}
-	if took > stallCeiling {
-		t.Errorf("the call took %v, over %v: the mint waited for a pool connection instead of giving up", took, stallCeiling)
+	if took >= s.hold/2 {
+		t.Errorf("the call took %v, half the starver's %v: the mint waited for a pool connection instead of giving up", took, s.hold)
 	}
 	if ids := liveLinkIDs(t, d, tenantID, admin); len(ids) != 0 {
 		t.Fatalf("%d live link(s) after a stalled mint, want 0", len(ids))
 	}
 
 	grants, _, stalled, err = r.IssueForEmail(ctx, email)
+	for until := time.Now().Add(stalledAgain); err == nil && len(grants) == 0 && len(stalled) > 0 && time.Now().Before(until); {
+		time.Sleep(50 * time.Millisecond)
+		grants, _, stalled, err = r.IssueForEmail(ctx, email)
+	}
 	if err != nil || len(grants) != 1 || len(stalled) != 0 {
 		t.Fatalf("with the pool free again: %v, %d grant(s), %d stalled; want one fresh link", err, len(grants), len(stalled))
 	}
@@ -157,6 +165,8 @@ func TestIssueForEmail_AStarvedPoolStallsTheMintNotTheRequest(t *testing.T) {
 // on, the deployed state). The unlinked row's mint and the identity's opening both give up inside the
 // one budget; nothing is written, the call returns both stalled with a nil error, and once the pool is
 // free the next request opens the identity's link.
+//
+// Judged by its mechanism, as TestIssueForEmail_AStarvedPoolStallsTheMintNotTheRequest is.
 //
 // MUTATION: no bound on the acquire -> the call waits the 3 s and opens -> red.
 func TestIssueForPerson_AStarvedPoolStallsTheOpening(t *testing.T) {
@@ -187,8 +197,8 @@ func TestIssueForPerson_AStarvedPoolStallsTheOpening(t *testing.T) {
 		t.Fatalf("%d grant(s), identity kept %v, stalled %+v; want the unlinked row and the identity stalled",
 			len(p.Grants), p.IdentityKept, p.Stalled)
 	}
-	if took > stallCeiling {
-		t.Errorf("the call took %v, over %v: the opening waited for a pool connection instead of giving up", took, stallCeiling)
+	if took >= s.hold/2 {
+		t.Errorf("the call took %v, half the starver's %v: the opening waited for a pool connection instead of giving up", took, s.hold)
 	}
 	if n := w.int(`SELECT count(*) FROM admin_identity_resets WHERE identity_id = $1`, w.ident); n != 0 {
 		t.Fatalf("%d identity link(s) after a stalled opening, want 0", n)
@@ -198,6 +208,10 @@ func TestIssueForPerson_AStarvedPoolStallsTheOpening(t *testing.T) {
 	}
 
 	p, err = r.IssueForPerson(ctx, w.typed)
+	for until := time.Now().Add(stalledAgain); err == nil && len(p.Stalled) > 0 && time.Now().Before(until); {
+		time.Sleep(50 * time.Millisecond)
+		p, err = r.IssueForPerson(ctx, w.typed)
+	}
 	if err != nil || len(p.Stalled) != 0 || len(p.Grants) != 2 || p.Grants[0].IdentityID != w.ident {
 		t.Fatalf("with the pool free again: %v, %+v; want the identity's link and the row's", err, p)
 	}

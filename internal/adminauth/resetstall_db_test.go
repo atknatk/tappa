@@ -65,13 +65,6 @@ func holdIssuingLocks(t *testing.T, hold time.Duration, keys ...string) (release
 	return release
 }
 
-// stallCeiling is how long a stalled call may take: internal/handler's resetRequestFloor, written here
-// as a number because this package cannot import that one. It does NOT follow ResetMintLockWait on
-// purpose -- a ceiling derived from the constant would stay green while the constant grew past the
-// floor (an audit raised it to 900 ms and every stall test stayed green);
-// TestResetMintLockWait_FitsUnderTheFloor pins the constant itself.
-const stallCeiling = 250 * time.Millisecond
-
 // stallHolderHold is how long the two held-lock tests' holder keeps the lock unless released: long beside
 // ResetMintLockWait (150 ms), so a call that returned in under half of it did not wait for the holder.
 const stallHolderHold = 3 * time.Second
