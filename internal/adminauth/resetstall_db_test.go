@@ -378,8 +378,8 @@ func holdInOwnSession(t *testing.T, dsn, query string, args ...any) lockHolder {
 // administrator's tenants row (bfLockAdminTenants) -- is not the call's wait, and counting it would
 // both pass the CONTROL and release the holders early.
 //
-// The watch ends at the test's cleanup, not at a deadline: a test that never saw a waiter used to
-// keep its holders -- a tenants row FOR UPDATE among them -- until the watch's 30 s ran out, and a
+// The test's cleanup brings the watch's 30 s deadline forward (quit): a test that never saw a waiter
+// used to keep its holders -- a tenants row FOR UPDATE among them -- until that deadline ran out, and a
 // backfill test's FOR KEY SHARE over that row ran into its 10 s lock_timeout (55P03, CI 51564187492).
 func releaseOnceWaitedOn(t *testing.T, after time.Duration, waiter string, first lockHolder, all ...lockHolder) (waited func() bool) {
 	t.Helper()

@@ -229,7 +229,8 @@ func TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing(t *testing.T) {
 		// read the live links, so it wrote nothing and learned nothing -- on the shared test database
 		// another package's test can hold a lock the issuing transaction reads behind (CI 51549184452:
 		// "request 6 kept []"). The same request is asked again; what is judged is an answer.
-		for try := 1; err == nil && len(stalled) > 0 && len(again) == 0 && len(kept) == 0 && try <= liveLinkStallTries; try++ {
+		for until := time.Now().Add(liveLinkStallWindow); err == nil && len(stalled) > 0 && len(again) == 0 && len(kept) == 0 &&
+			time.Now().Before(until); {
 			if len(stalled) != 1 || stalled[0].AdminUserID != victim {
 				t.Fatalf("request %d stalled %+v, want at most the victim's account", i+2, stalled)
 			}
@@ -257,9 +258,12 @@ func TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing(t *testing.T) {
 	}
 }
 
-// liveLinkStallTries is how many times TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing asks a
-// stalled request again before judging what it got.
-const liveLinkStallTries = 5
+// liveLinkStallWindow is how long TestIssueForEmail_KeepsTheLiveLinkAndRetiresNothing keeps asking a
+// stalled request again before judging what it got: bounded by time, not by count, because what stalls
+// it is another test's lock, and the longest measured on the same day was a holding Down walk's ACCESS
+// EXCLUSIVE on admin_users and tenants, 593-913 ms (opAtVersion(62)). 10 s is the backfill tests'
+// lock_timeout (bfLockTimeout); a stall writes nothing, so waiting longer costs only time.
+const liveLinkStallWindow = 10 * time.Second
 
 // TestNoticeRecipient_IsTheAddressOnTheRowAndNothingElse is where the "your password
 // was changed" notice (M10 EM-9) gets its address, against REAL Postgres: the
