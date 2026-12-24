@@ -10258,6 +10258,25 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 | M17-47 | API'den onay ve ret; kilit yayılımı | `flag`, talep ve izin için onay ve ret; dış sistemin kilidi Tappa'daki yazmaları durdurur ya da işaretler (D6) | HR-REF §5.3/4, §5.3/6; §5.4 D3, D6 | — | iki |
 | M17-48 | Faz F kapanışı ve M17 kapanışı | büyük testler bir kez; KF/KM pilotu; M17'nin kapanış notu | — | — | iki |
 
+> **M17-43 uygulama notu (2026-12-24, dal `m17-43-employment`).**
+> - **Alt kaynak:** `GET`/`PUT /v1/employees/{ref}/employment` (`internal/handler/api/employment.go`, domain
+>   `internal/domain/tenant/employmentapi.go`); migration 00167. Tek yeni kod `week_locked` (409); yeni 404 cümlesi
+>   *"This business has no location with that reference."*
+> - **Kapı yer tutucusu:** `Staff.EmploymentOpen` M17-42'nin *"RMS bağlı"* bayrağını (D'nin 00166'sı) okuyana dek **her işletmeye
+>   kapalıdır** (404, bilinmeyen rotanın gövdesi). 00166 uzak dala gelince birleştirilir ve gövde bayrağı okur.
+> - **`manual-records:read`** (M17-53 (B) için): aynı kapalı küme genişlemesinde, rotasız ve onay cümlesi yer tutucu (kullanıcı
+>   onayı bekler).
+> - **Boşluk ve bağımlılık:** var olan bir OAuth uygulamasının `allowed_scopes`'unu genişleten bir **ürün** yolu yoktur. Kod olarak
+>   `op_set_oauth_client_scopes` (S4) gelir; operatör ekranı yoktur ve üretimde bir uygulamaya kapsam vermek ayrı bir kullanıcı
+>   kararıdır. O kararı ve onayı (`oauth_grants.scopes` genişlemez — sahip yeniden onaylar) bekleyen her tüketici (Malta Calculator'ın
+>   istihdam yazması, M17-53) buna bağlıdır. Daraltma anında etkilidir (çözümleyici canlı kümeyle kesişir); yeniden genişletme
+>   eski token'a yalnız sahibin onayladığını geri verir (ADR 0047 notu).
+> - **Kabul 12:** iki bedel kalktı — M17-22'ninki `lifecycle_db_test.go`'nun *"a /v1 placement's api row is its branch's"* alt
+>   testinde, M17-40'ınki `TestOvertimeRowSet_TheHomeUnitAndTheView`'un notunda (saf okuyucu satırın kaynağını okumaz).
+> - **Açık kalanlar (bu turda yazılmadı, adıyla):** Kabul 16'nın Hold zaman aşımı kancası; birim değişimi 503'ünün eşzamanlı testi;
+>   holding eşinin ref'iyle 404 eşitliği; `TestEmployees_SuspensionClassesAreSection10`'a satır (askı, alt kaynağın kendi testinde
+>   ölçülür); ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin dalında).
+
 ---
 
 ## Kabul testleri eşlemesi (PAGES §D)

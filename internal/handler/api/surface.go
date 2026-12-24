@@ -104,6 +104,9 @@ type Config struct {
 	Locations Locations
 	// Employees is the employee domain (*tenant.Staff -- the panel's own) behind /v1/employees.
 	Employees Employees
+	// Employment is the same domain's employment (*tenant.Staff) behind /v1/employees/{ref}/employment (M17-43).
+	// Optional: without it the sub-resource answers the unknown-route 404, as it does for a business it is closed to.
+	Employment Employment
 	// Punches is the punch feed's reader (*tenant.PunchFeed) behind GET /v1/punches.
 	Punches Punches
 	// Directory is the directory's reader (*tenant.EmployeeDirectory) behind GET /v1/directory.
@@ -136,6 +139,7 @@ type Surface struct {
 	work       WorkNoticer
 	locations  Locations
 	employees  Employees
+	employment Employment
 	punches    Punches
 	directory  Directory
 	timesheets Timesheets
@@ -201,7 +205,7 @@ func New(c Config) (*Surface, error) {
 	}
 	return &Surface{
 		host: c.Host, keys: c.Keys, grants: c.Grants, writes: c.Writes, suspension: c.Suspension, work: c.Work, locations: c.Locations,
-		employees: c.Employees, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
+		employees: c.Employees, employment: c.Employment, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
 		byAddress:  httpx.NewLimiter(pick(c.AddressLimit, addressLimit), pickd(c.AddressPeriod, addressPeriod)),
 		byKey:      httpx.NewLimiter(pick(c.KeyLimit, keyLimit), pickd(c.KeyPeriod, keyPeriod)),
 		byGrant:    httpx.NewLimiter(pick(c.GrantLimit, grantLimit), pickd(c.GrantPeriod, grantPeriod)),
@@ -238,6 +242,8 @@ func (s *Surface) Mount(r chi.Router) {
 			r.Put(employeePath, s.putEmployee)
 			r.Delete(employeePath, s.deleteEmployee)
 			r.Post(employeeResend, s.resendActivation)
+			r.Get(employmentPath, s.getEmployment)
+			r.Put(employmentPath, s.putEmployment)
 			r.Get(punchesPath, s.listPunches)
 			r.Get(directoryPath, s.listDirectory)
 			r.Get(timesheetsPath, s.listTimesheets)

@@ -257,6 +257,8 @@ func TestScopes_EveryAuthenticatedRouteIsInTheTable(t *testing.T) {
 		"PUT /v1/employees/{ref}": "employees:write", "DELETE /v1/employees/{ref}": "employees:write",
 		"POST /v1/employees/{ref}/resend-activation": "employees:write",
 		"PUT /v1/locations/{ref}":                    "locations:write", "GET /v1/punches": "punches:read",
+		// M17-43 (the coordinator's 10 (ii)): the employment sub-resource has scopes of its own.
+		"GET /v1/employees/{ref}/employment": "employment:read", "PUT /v1/employees/{ref}/employment": "employment:write",
 	}
 	for k, v := range want {
 		if routeScopes[k] != v {
@@ -291,6 +293,8 @@ func TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll(t *testing.T) {
 		{"PUT", "/v1/employees/E-1", `{"firstName":"J","lastName":"E","active":true}`, "PUT /v1/employees/{ref}"},
 		{"DELETE", "/v1/employees/E-1", "", "DELETE /v1/employees/{ref}"},
 		{"POST", "/v1/employees/E-1/resend-activation", "", "POST /v1/employees/{ref}/resend-activation"},
+		{"GET", "/v1/employees/E-1/employment", "", "GET /v1/employees/{ref}/employment"},
+		{"PUT", "/v1/employees/E-1/employment", `{"locationRef":"L-1"}`, "PUT /v1/employees/{ref}/employment"},
 		{"GET", "/v1/directory", "", "GET /v1/directory"},
 		{"PUT", "/v1/locations/L-1", `{"name":"V","active":true}`, "PUT /v1/locations/{ref}"},
 		{"GET", "/v1/punches?scope=employer", "", "GET /v1/punches"},

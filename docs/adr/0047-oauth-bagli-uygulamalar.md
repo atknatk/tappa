@@ -1699,3 +1699,20 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
 - **Testler:** `TestConnectedApps_TheOwnerListsAndDisconnects` (kart sayfada, sırası, eski adresin 303'ü,
   yöneticinin üç 403'ü, kart içi sonuçlar, boş durum), `TestConnectedApps_AnUnreadableListLeavesTheRestOfTheSection`.
   Rehber §13.10 (EN/TR) kartın yerini *"Developers → Connected apps"* olarak anlatır.
+
+## Not — M17-43 (2026-12-24): üç kapsam ve kapsam değişikliği (migration 00167)
+
+- **§8.2'nin kapalı kümesi** üç kapsamla genişledi: `employment:read` (`GET /v1/employees/{ref}/employment`),
+  `employment:write` (`PUT /v1/employees/{ref}/employment`) ve `manual-records:read` (M17-53 için ayrılmış; bu
+  sürümde onunla açılan rota yoktur, OpenAPI onu "ayrılmış" diye yazar). 00104'ün dört CHECK'i,
+  `op_register_oauth_client` ve `oauth.KnownScopes` aynı migration'da genişler; Down yeni kapsamlı bir satır
+  varken 55000'le durur. Onay ekranının üç cümlesi yer tutucudur, kullanıcı onayı bekler.
+- **Örtük içerme yine yok:** `employees:write` alt kaynağı açmaz (koordinatör kararı 10 (ii)); var olan onaylar
+  genişlemez.
+- **Kapsam değişikliği (S4, koordinatör kararı (b), yalnız kod):** `op_set_oauth_client_scopes` bir uygulamanın
+  `allowed_scopes`'unu kapalı kümenin içinde yeniden yazar (ADR 0021 notu). Onaylar (`oauth_grants.scopes`) ve
+  token'lar **genişlemez**. **Daraltma anında etkilidir:** `resolve_oauth_token_by_hash` (00105, aynı imza ve
+  sütunlar) token'ın kapsamlarını uygulamanın canlı `allowed_scopes`'uyla kesişerek döndürür; çıkarılan kapsam
+  eski token'da bir sonraki istekte 403'tür. **Adlandırılmış bedel:** uygulama yeniden genişletilirse eski token
+  sahibinin **onayladığı** kapsamı geri alır — onaylamadığını asla. Üretimde bir uygulamaya kapsam vermek ayrı bir
+  kullanıcı kararıdır; operatör ekranı yoktur.

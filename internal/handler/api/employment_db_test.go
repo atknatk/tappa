@@ -1,0 +1,210 @@
+package api
+
+// employment_db_test.go -- M17-43's /v1/employees/{ref}/employment through the shipped chain on real Postgres: a key's
+// PUT writes and answers what GET reads, a replay is the first answer, the 'api' unit row from the hire week's Monday;
+// a closed business, another business's ref and a ref never held answer bodies an integrator cannot tell apart (Kabul 6);
+// an OAuth grant of employees:write is 403 insufficient_scope on both routes (no implied scope, choice 10 (ii)); while
+// suspended a PUT is 403 with no trail and a GET reads. The domain's rules are pinned in
+// internal/domain/worklock/employmentapi_db_test.go.
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
+	"github.com/atknatk/tappa/internal/oauth"
+)
+
+// openEmployment is the shipped Staff with the "RMS connected" gate open for every business -- the gate is M17-42's
+// flag, which this branch does not carry yet (EmploymentOpen's named placeholder).
+type openEmployment struct{ *tenant.Staff }
+
+func (openEmployment) EmploymentOpen(context.Context, uuid.UUID) (bool, error) { return true, nil }
+
+// newEmploymentRig wires the employment routes as production does (HoldWeeks(worklock.Holder{})), gate open.
+func newEmploymentRig(t *testing.T) *dbRig {
+	t.Helper()
+	return newDBRig(t, func(c *Config) {
+		st, ok := c.Employees.(*tenant.Staff)
+		if !ok {
+			t.Fatalf("the rig's Employees is %T, want *tenant.Staff", c.Employees)
+		}
+		st.HoldWeeks(worklock.Holder{})
+		c.Employment = openEmployment{st}
+	})
+}
+
+func employmentPathOf(ref string) string { return "/v1/employees/" + ref + "/employment" }
+
+// jobOf decodes an employment answer, refusing any key the contract does not name.
+func jobOf(t *testing.T, w *httptest.ResponseRecorder) employmentBody {
+	t.Helper()
+	var b employmentBody
+	dec := json.NewDecoder(strings.NewReader(w.Body.String()))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&b); err != nil {
+		t.Fatalf("status %d: the answer %q is not an employment: %v", w.Code, w.Body.String(), err)
+	}
+	return b
+}
+
+func textOf(p *string) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return *p
+}
+
+// TestEmployment_APutIsWhatAGetReads: a key's PUT is 200 with every field, its unit row is the business's 'api' row
+// with no writer from the hire week's Monday; GET answers the same bytes; the same Idempotency-Key again is the first
+// answer and writes nothing.
+func TestEmployment_APutIsWhatAGetReads(t *testing.T) {
+	r := newEmploymentRig(t)
+	biz, owner := r.business(true)
+	raw, _ := r.key(biz, owner)
+	ref, loc := newRef("JOB"), newRef("JOBLOC")
+	if w := r.putEmp(raw, ref, empBody("Rita", "Vella", nil, true)); w.Code != http.StatusCreated {
+		t.Fatalf("the employee: %d %s", w.Code, w.Body.String())
+	}
+	if w := r.putLoc(raw, loc, `{"name":"Sliema","active":true,"timezone":"Europe/Malta"}`); w.Code != http.StatusCreated {
+		t.Fatalf("the location: %d %s", w.Code, w.Body.String())
+	}
+	body := jsonBody(map[string]any{
+		"locationRef": loc, "employmentType": "full_time", "registrationStatus": "registered",
+		"contractHours": "40", "standardHoursPerDay": "8", "payType": "monthly", "payTypeFrom": "2026-01-01",
+		"hireDate": "2026-01-05",
+	})
+	key := uuid.NewString()
+	w := r.do(http.MethodPut, employmentPathOf(ref), raw, body, "Idempotency-Key", key)
+	if w.Code != http.StatusOK {
+		t.Fatalf("the PUT: %d %s", w.Code, w.Body.String())
+	}
+	got := jobOf(t, w)
+	if textOf(got.LocationRef) != loc || textOf(got.UnitFrom) != "2026-01-05" || textOf(got.EmploymentType) != "full_time" ||
+		textOf(got.RegistrationStatus) != "registered" || got.ContractHours != "40" || got.StandardHoursPerDay != "8" ||
+		textOf(got.PayType) != "monthly" || textOf(got.PayTypeFrom) != "2026-01-01" || textOf(got.HireDate) != "2026-01-05" ||
+		got.TerminationDate != nil || !strings.HasPrefix(got.ID, "emp_") {
+		t.Fatalf("the PUT answered %s", w.Body.String())
+	}
+	if n := r.ownerCount(`SELECT count(*) FROM employee_unit_assignments a JOIN employees e ON e.tenant_id = a.tenant_id AND e.id = a.employee_id
+	                      WHERE a.tenant_id = $1 AND e.external_ref = $2 AND a.effective_from = '2026-01-05' AND a.source = 'api' AND a.created_by IS NULL`,
+		biz, ref); n != 1 {
+		t.Errorf("%d 'api' unit rows from the hire week's Monday, want 1", n)
+	}
+	put := w.Body.String()
+	if g := r.do(http.MethodGet, employmentPathOf(ref), raw, ""); g.Code != http.StatusOK || g.Body.String() != put {
+		t.Errorf("the GET: %d %s, want 200 and the PUT's answer %s", g.Code, g.Body.String(), put)
+	}
+	trail := r.ownerCount(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, biz)
+	if w := r.do(http.MethodPut, employmentPathOf(ref), raw, body, "Idempotency-Key", key); w.Code != http.StatusOK || w.Body.String() != put {
+		t.Errorf("the replay: %d %s, want the first answer", w.Code, w.Body.String())
+	}
+	if n := r.ownerCount(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, biz); n != trail {
+		t.Errorf("the replay wrote %d trail rows", n-trail)
+	}
+}
+
+// TestEmployment_NotFoundTellsNothing (Kabul 6): a closed business's employment path is the unknown route's 404 body;
+// with the gate open, another business's ref and a ref never held are the same bytes; a location ref another business
+// holds is the location 404, the same as one no business holds.
+func TestEmployment_NotFoundTellsNothing(t *testing.T) {
+	closed := newDBRig(t)
+	cBiz, cOwner := closed.business(true)
+	cRaw, _ := closed.key(cBiz, cOwner)
+	cRef := newRef("JOBC")
+	if w := closed.putEmp(cRaw, cRef, empBody("Closed", "Gate", nil, true)); w.Code != http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+	route := closed.do(http.MethodGet, "/v1/no-such-route", cRaw, "").Body.String()
+	for _, m := range []string{http.MethodGet, http.MethodPut} {
+		if w := closed.do(m, employmentPathOf(cRef), cRaw, `{}`); w.Code != http.StatusNotFound || w.Body.String() != route {
+			t.Errorf("a closed business's %s: %d %s, want the unknown route's 404 %s", m, w.Code, w.Body.String(), route)
+		}
+	}
+
+	r := newEmploymentRig(t)
+	biz, owner := r.business(true)
+	raw, _ := r.key(biz, owner)
+	other, otherOwner := r.business(true)
+	otherRaw, _ := r.key(other, otherOwner)
+	theirs, theirLoc := newRef("JOBO"), newRef("JOBOLOC")
+	if w := r.putEmp(otherRaw, theirs, empBody("Other", "Business", nil, true)); w.Code != http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+	if w := r.putLoc(otherRaw, theirLoc, `{"name":"Elsewhere","active":true,"timezone":"Europe/Malta"}`); w.Code != http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+	never := r.do(http.MethodGet, employmentPathOf(newRef("JOBN")), raw, "")
+	if never.Code != http.StatusNotFound {
+		t.Fatalf("a ref never held: %d %s", never.Code, never.Body.String())
+	}
+	for _, m := range []string{http.MethodGet, http.MethodPut} {
+		if w := r.do(m, employmentPathOf(theirs), raw, `{}`); w.Code != http.StatusNotFound || w.Body.String() != never.Body.String() {
+			t.Errorf("another business's ref, %s: %d %s, want %s", m, w.Code, w.Body.String(), never.Body.String())
+		}
+	}
+
+	mine := newRef("JOBM")
+	if w := r.putEmp(raw, mine, empBody("Mine", "Own", nil, true)); w.Code != http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+	trail := r.ownerCount(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, biz)
+	var first string
+	for i, loc := range []string{theirLoc, newRef("JOBNLOC")} {
+		w := r.do(http.MethodPut, employmentPathOf(mine), raw, jsonBody(map[string]any{"locationRef": loc}))
+		if w.Code != http.StatusNotFound || problemOf(t, w).Message != problemLocationNotFound.Message {
+			t.Errorf("location ref %d: %d %s, want the location 404", i, w.Code, w.Body.String())
+		}
+		if i == 0 {
+			first = w.Body.String()
+		} else if w.Body.String() != first {
+			t.Errorf("another business's location %s and one no business holds %s differ", first, w.Body.String())
+		}
+	}
+	if n := r.ownerCount(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, biz); n != trail {
+		t.Errorf("the refused PUTs wrote %d trail rows", n-trail)
+	}
+}
+
+// TestEmployment_ScopesAndSuspension (choice 10 (ii), ADR 0028 §10): a grant of employees:read and employees:write
+// is 403 insufficient_scope on both routes, details.scope naming the route's own; a grant of the employment scopes
+// passes. While suspended a PUT is 403 tenant_suspended and writes nothing; a GET reads.
+func TestEmployment_ScopesAndSuspension(t *testing.T) {
+	r := newEmploymentRig(t)
+	biz, owner := r.business(true)
+	raw, _ := r.key(biz, owner)
+	ref := newRef("JOBS")
+	if w := r.putEmp(raw, ref, empBody("Scope", "Probe", nil, true)); w.Code != http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+	old := r.connect(biz, owner, r.app([]string{oauth.ScopeEmployeesRead, oauth.ScopeEmployeesWrite}), oauth.ScopeEmployeesRead, oauth.ScopeEmployeesWrite)
+	for _, x := range []struct{ method, scope string }{{http.MethodGet, oauth.ScopeEmploymentRead}, {http.MethodPut, oauth.ScopeEmploymentWrite}} {
+		w := r.do(x.method, employmentPathOf(ref), old.raw, `{}`)
+		if w.Code != http.StatusForbidden || problemOf(t, w).Code != CodeInsufficientScope || !strings.Contains(w.Body.String(), x.scope) {
+			t.Errorf("an employees grant, %s: %d %s, want 403 insufficient_scope naming %s", x.method, w.Code, w.Body.String(), x.scope)
+		}
+	}
+	scoped := r.connect(biz, owner, r.app([]string{oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite}), oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite)
+	if w := r.do(http.MethodPut, employmentPathOf(ref), scoped.raw, `{"employmentType":"part_time"}`); w.Code != http.StatusOK {
+		t.Errorf("an employment grant's PUT: %d %s", w.Code, w.Body.String())
+	}
+
+	r.suspend(biz)
+	trail := r.ownerCount(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, biz)
+	if w := r.do(http.MethodPut, employmentPathOf(ref), raw, `{"employmentType":"full_time"}`); w.Code != http.StatusForbidden || problemOf(t, w).Code != CodeTenantSuspended {
+		t.Errorf("a suspended PUT: %d %s, want 403 tenant_suspended", w.Code, w.Body.String())
+	}
+	if n := r.ownerCount(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, biz); n != trail {
+		t.Errorf("the suspended PUT wrote %d trail rows", n-trail)
+	}
+	if w := r.do(http.MethodGet, employmentPathOf(ref), raw, ""); w.Code != http.StatusOK || textOf(jobOf(t, w).EmploymentType) != "part_time" {
+		t.Errorf("a suspended GET: %d %s, want 200 and the last write", w.Code, w.Body.String())
+	}
+}

@@ -1408,6 +1408,55 @@ func (q *Queries) InsertEmployeeUnitAssignment(ctx context.Context, arg InsertEm
 	return i, err
 }
 
+const insertEmployeeUnitAssignmentAPI = `-- name: InsertEmployeeUnitAssignmentAPI :one
+INSERT INTO employee_unit_assignments (
+    tenant_id, employee_id, location_id, department_id, effective_from
+)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id, $1::date
+FROM employees e
+WHERE e.tenant_id = $2
+  AND e.id = $3
+  AND e.location_id IS NOT NULL
+RETURNING id, location_id, department_id, effective_from, created_at
+`
+
+type InsertEmployeeUnitAssignmentAPIParams struct {
+	EffectiveFrom pgtype.Date
+	TenantID      uuid.UUID
+	EmployeeID    uuid.UUID
+}
+
+type InsertEmployeeUnitAssignmentAPIRow struct {
+	ID            uuid.UUID
+	LocationID    uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	CreatedAt     time.Time
+}
+
+// InsertEmployeeUnitAssignment's /v1 twin (M17-43, migration 00167): the unit the employees row holds NOW, from
+// @effective_from, written inside the /v1 runner's transaction. created_by is not named -- the writer is an API key or
+// an OAuth grant, not an admin_users row (its id is in the trail, K-23) -- and source is not named either: its DEFAULT
+// reads the runner's 'api' marker (00167), and 00127's CHECK holds that an api row names no writer. Without the marker
+// the DEFAULT is 'panel' and the same CHECK refuses the writer-less row, so this statement cannot write a panel row.
+//
+// A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows); the writer sets the venue first, in the same transaction.
+//
+// TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, matched by @tenant_id as a
+// top-level conjunct, on top of RLS and the composite keys.
+func (q *Queries) InsertEmployeeUnitAssignmentAPI(ctx context.Context, arg InsertEmployeeUnitAssignmentAPIParams) (InsertEmployeeUnitAssignmentAPIRow, error) {
+	row := q.db.QueryRow(ctx, insertEmployeeUnitAssignmentAPI, arg.EffectiveFrom, arg.TenantID, arg.EmployeeID)
+	var i InsertEmployeeUnitAssignmentAPIRow
+	err := row.Scan(
+		&i.ID,
+		&i.LocationID,
+		&i.DepartmentID,
+		&i.EffectiveFrom,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const isAdministratorAddress = `-- name: IsAdministratorAddress :one
 SELECT EXISTS (
     SELECT 1

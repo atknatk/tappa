@@ -1,0 +1,294 @@
+package worklock_test
+
+// employmentapi_db_test.go -- M17-43's domain write (tenant.PutEmploymentTx, PUT /v1/employees/{ref}/employment) on real
+// Postgres, wired as production wires Staff (HoldWeeks(worklock.Holder{})) and run in a transaction marked as the /v1
+// runner marks it (tappa.admin_actor_source = 'api'): a PUT replaces with its two named exceptions (choice 10 (i), EK 2
+// (C)), the same body changes nothing, a move counts from next Monday as an 'api' row with no writer and clears the
+// department, a move into a locked week is ErrWeekLocked and writes nothing, a person's FIRST row is clamped past the
+// unit's locked weeks (choice 5 (i)), an archived person is refused and still read, and a venue ref of another business
+// is no venue at all. The HTTP surface's tests (internal/handler/api) drive the same code through the chain.
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/worklock"
+	"github.com/atknatk/tappa/internal/domain/workweek"
+)
+
+type empWorld struct {
+	*wlWorld
+	staff        *tenant.Staff
+	key          uuid.UUID
+	refA, refB   string
+	venueB       uuid.UUID
+	foreignVenue string // a venue ref another business holds -- and this one does not
+}
+
+func newEmpWorld(t *testing.T) *empWorld {
+	t.Helper()
+	w := newWLWorld(t)
+	staff, err := tenant.NewStaff(w.data, w.trail, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staff.HoldWeeks(worklock.Holder{})
+	e := &empWorld{wlWorld: w, staff: staff, key: uuid.New(), refA: empRef("loc-a"), refB: empRef("loc-b"), foreignVenue: empRef("loc-f")}
+	w.exec(`UPDATE locations SET external_ref = $3 WHERE tenant_id = $1 AND id = $2`, w.tenant, w.venue, e.refA)
+	if err := w.owner.QueryRow(w.ctx, `INSERT INTO locations (tenant_id, name, external_ref) VALUES ($1, 'm17-43 venue b', $2) RETURNING id`,
+		w.tenant, e.refB).Scan(&e.venueB); err != nil {
+		t.Fatal(err)
+	}
+	other := uuid.New()
+	w.exec(`INSERT INTO tenants (id, name, vat_number, business_type, structure, timezone) VALUES ($1, 'm17-43 other', $2, 'restaurant', 'multi', 'Europe/Malta')`,
+		other, "VAT-M1743-"+other.String())
+	w.exec(`INSERT INTO locations (tenant_id, name, external_ref) VALUES ($1, 'm17-43 foreign venue', $2)`, other, e.foreignVenue)
+	return e
+}
+
+func empRef(prefix string) string {
+	return prefix + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+}
+
+// staffer adds an active employee at venue a under a ref; homed says whether they have an eight-weeks-old unit row
+// (not homed: no unit row yet -- the first-row case).
+func (e *empWorld) staffer(homed bool) (uuid.UUID, string) {
+	e.t.Helper()
+	id, ref := uuid.New(), empRef("emp")
+	if homed {
+		e.exec(`INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at, external_ref) VALUES ($1, $2, $3, 'M17-43 Person', 'active', now(), $4)`,
+			id, e.tenant, e.venue, ref)
+		e.exec(`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, source) VALUES ($1, $2, $3, $4::date, 'backfill')`,
+			e.tenant, id, e.venue, e.week.Monday().AddDays(-56).String())
+		return id, ref
+	}
+	e.exec(`INSERT INTO employees (id, tenant_id, location_id, full_name, status, invited_at, external_ref) VALUES ($1, $2, $3, 'M17-43 New', 'active', now(), $4)`,
+		id, e.tenant, e.venue, ref)
+	return id, ref
+}
+
+// put runs PutEmploymentTx as the /v1 runner does: the business's transaction, the 'api' marker first.
+func (e *empWorld) put(c tenant.EmploymentPut) (tenant.EmploymentPutResult, error) {
+	c.TenantID, c.ActorID, c.Via = e.tenant, e.key, "api"
+	var out tenant.EmploymentPutResult
+	err := e.data.WithTenant(e.ctx, e.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config('tappa.admin_actor_source', 'api', true)`); err != nil {
+			return err
+		}
+		var err error
+		out, err = e.staff.PutEmploymentTx(ctx, tx, c, func(context.Context) error { return nil })
+		return err
+	})
+	return out, err
+}
+
+func (e *empWorld) trailRows(id uuid.UUID) int {
+	e.t.Helper()
+	return e.count(`SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND target = $2`, e.tenant, id.String())
+}
+
+func (e *empWorld) unitRows(id uuid.UUID) int {
+	e.t.Helper()
+	return e.count(`SELECT count(*) FROM employee_unit_assignments WHERE tenant_id = $1 AND employee_id = $2`, e.tenant, id)
+}
+
+func sp(s string) *string { return &s }
+
+func day(t *testing.T, s string) workweek.Date {
+	t.Helper()
+	d, err := workweek.ParseDate(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func strOf(p *string) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return *p
+}
+
+// TestEmploymentAPIDB_APutReplacesWithTwoExceptions (choice 10 (i), EK 2 (C)): a full body is written field by field;
+// a body with no field clears every employment field to its default (null, "0", "8") but keeps the venue and the pay
+// type -- the two named exceptions -- and the same body again changes nothing and trails nothing.
+func TestEmploymentAPIDB_APutReplacesWithTwoExceptions(t *testing.T) {
+	e := newEmpWorld(t)
+	id, ref := e.staffer(true)
+	hire := day(t, "2026-03-02")
+	full := tenant.EmploymentPut{
+		ExternalRef: ref, EmploymentType: sp("full_time"), RegistrationStatus: sp("registered"),
+		ContractHours: sp("37.5"), StandardHoursPerDay: sp("7.5"), HireDate: &hire,
+		PayType: sp("hourly"), PayTypeFrom: day(t, "2026-03-02"),
+	}
+	res, err := e.put(full)
+	if err != nil {
+		t.Fatalf("a full PUT: %v", err)
+	}
+	got := res.Employment
+	if !res.Changed || got.EmployeeID != id || strOf(got.EmploymentType) != "full_time" || strOf(got.RegistrationStatus) != "registered" ||
+		got.ContractHours != "37.5" || got.StandardHoursPerDay != "7.5" || got.HireDate == nil || *got.HireDate != hire ||
+		strOf(got.PayType) != "hourly" || got.PayTypeFrom == nil || got.PayTypeFrom.String() != "2026-03-02" || strOf(got.LocationRef) != e.refA {
+		t.Fatalf("the full PUT answered %+v (changed %v)", got, res.Changed)
+	}
+
+	res, err = e.put(tenant.EmploymentPut{ExternalRef: ref})
+	if err != nil {
+		t.Fatalf("an empty PUT: %v", err)
+	}
+	got = res.Employment
+	if got.EmploymentType != nil || got.RegistrationStatus != nil || got.HireDate != nil || got.ContractHours != "0" || got.StandardHoursPerDay != "8" {
+		t.Errorf("an empty PUT left %+v, want every employment field cleared to null, \"0\", \"8\"", got)
+	}
+	if strOf(got.LocationRef) != e.refA || strOf(got.PayType) != "hourly" {
+		t.Errorf("an empty PUT answered venue %s, pay type %s: the two exceptions keep %s and hourly", strOf(got.LocationRef), strOf(got.PayType), e.refA)
+	}
+	if n := e.count(`SELECT count(*) FROM employees WHERE tenant_id = $1 AND id = $2 AND location_id = $3`, e.tenant, id, e.venue); n != 1 {
+		t.Error("an empty PUT moved the person")
+	}
+
+	trail := e.trailRows(id)
+	res, err = e.put(tenant.EmploymentPut{ExternalRef: ref})
+	if err != nil {
+		t.Fatalf("the same PUT again: %v", err)
+	}
+	if res.Changed || e.trailRows(id) != trail {
+		t.Errorf("the same PUT again: changed %v, trail %d -> %d; want nothing", res.Changed, trail, e.trailRows(id))
+	}
+	if _, err := e.put(full); err != nil {
+		t.Fatal(err)
+	}
+	trail = e.trailRows(id)
+	if res, err := e.put(full); err != nil || res.Changed || e.trailRows(id) != trail {
+		t.Errorf("the full body again: %v, changed %v, trail %d -> %d; want nothing", err, res.Changed, trail, e.trailRows(id))
+	}
+}
+
+// TestEmploymentAPIDB_AMoveCountsFromNextMondayAsAnAPIRow (choice 10, 00167): a new venue moves the profile now and
+// clears the department; the unit row counts from next Monday (TransferWeek), source 'api', created_by NULL -- the
+// marker's DEFAULT, no column the application writes. The answer's unitFrom is that Monday.
+func TestEmploymentAPIDB_AMoveCountsFromNextMondayAsAnAPIRow(t *testing.T) {
+	e := newEmpWorld(t)
+	id, ref := e.staffer(true)
+	var dep uuid.UUID
+	if err := e.owner.QueryRow(e.ctx, `INSERT INTO departments (tenant_id, location_id, name) VALUES ($1, $2, 'm17-43 kitchen') RETURNING id`,
+		e.tenant, e.venue).Scan(&dep); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE employees SET department_id = $3 WHERE tenant_id = $1 AND id = $2`, e.tenant, id, dep)
+	from := workweek.TransferWeek(workweek.DateIn(time.Now(), e.zone)).Monday()
+
+	res, err := e.put(tenant.EmploymentPut{ExternalRef: ref, LocationRef: sp(e.refB)})
+	if err != nil {
+		t.Fatalf("a move: %v", err)
+	}
+	if strOf(res.Employment.LocationRef) != e.refB || res.Employment.UnitFrom == nil || *res.Employment.UnitFrom != from {
+		t.Errorf("the move answered venue %s from %v, want %s from %s", strOf(res.Employment.LocationRef), res.Employment.UnitFrom, e.refB, from)
+	}
+	if n := e.count(`SELECT count(*) FROM employees WHERE tenant_id = $1 AND id = $2 AND location_id = $3 AND department_id IS NULL`, e.tenant, id, e.venueB); n != 1 {
+		t.Error("the profile is not at venue b with no department")
+	}
+	if n := e.count(`SELECT count(*) FROM employee_unit_assignments WHERE tenant_id = $1 AND employee_id = $2 AND location_id = $3
+	                 AND department_id IS NULL AND effective_from = $4::date AND source = 'api' AND created_by IS NULL`,
+		e.tenant, id, e.venueB, from.String()); n != 1 {
+		t.Errorf("%d unit rows at venue b from %s as source api with no writer, want 1", n, from)
+	}
+	rows := e.unitRows(id)
+	if res, err := e.put(tenant.EmploymentPut{ExternalRef: ref, LocationRef: sp(e.refB)}); err != nil || e.unitRows(id) != rows {
+		t.Errorf("the same venue again: %v, unit rows %d -> %d (changed %v); want none", err, rows, e.unitRows(id), res.Changed)
+	}
+}
+
+// TestEmploymentAPIDB_AMoveIntoALockedWeekIsRefusedAndWritesNothing (the new code week_locked): with venue b's week of
+// the move locked, the move is ErrWeekLocked and the profile, the unit rows and the trail are as they were. CONTROL:
+// the same move with no lock is written (the test above).
+func TestEmploymentAPIDB_AMoveIntoALockedWeekIsRefusedAndWritesNothing(t *testing.T) {
+	e := newEmpWorld(t)
+	id, ref := e.staffer(true)
+	e.lockAs(tenant.Unit{LocationID: e.venueB}, workweek.TransferWeek(workweek.DateIn(time.Now(), e.zone)))
+	rows, trail := e.unitRows(id), e.trailRows(id)
+
+	_, err := e.put(tenant.EmploymentPut{ExternalRef: ref, LocationRef: sp(e.refB), EmploymentType: sp("part_time")})
+	if !errors.Is(err, tenant.ErrWeekLocked) {
+		t.Fatalf("a move into a locked week: %v, want ErrWeekLocked", err)
+	}
+	if n := e.count(`SELECT count(*) FROM employees WHERE tenant_id = $1 AND id = $2 AND location_id = $3 AND employment_type IS NULL`, e.tenant, id, e.venue); n != 1 {
+		t.Error("the refused move changed the profile")
+	}
+	if e.unitRows(id) != rows || e.trailRows(id) != trail {
+		t.Errorf("the refused move: unit rows %d -> %d, trail %d -> %d; want none", rows, e.unitRows(id), trail, e.trailRows(id))
+	}
+}
+
+// TestEmploymentAPIDB_AFirstRowStartsPastTheUnitsLockedWeeks (choice 5 (i), 00161's p_onward): a person with no unit row
+// hired on the Monday of W1 (three weeks back), with W1 and W3 of the unit locked, gets their first row from W4 (this
+// week) -- never inside a locked week -- and the write is not refused. CONTROL: with no lock the row is from W1.
+func TestEmploymentAPIDB_AFirstRowStartsPastTheUnitsLockedWeeks(t *testing.T) {
+	e := newEmpWorld(t)
+	w1 := e.week.Prev().Prev().Prev()
+	hire := w1.Monday()
+	unitB := tenant.Unit{LocationID: e.venueB}
+
+	ctl, ctlRef := e.staffer(false)
+	if _, err := e.put(tenant.EmploymentPut{ExternalRef: ctlRef, LocationRef: sp(e.refB), HireDate: &hire}); err != nil {
+		t.Fatalf("CONTROL: a first row with no lock: %v", err)
+	}
+	if n := e.count(`SELECT count(*) FROM employee_unit_assignments WHERE tenant_id = $1 AND employee_id = $2 AND effective_from = $3::date AND source = 'api'`,
+		e.tenant, ctl, w1.Monday().String()); n != 1 {
+		t.Fatalf("CONTROL: %d first rows from the hire week's Monday %s, want 1", n, w1.Monday())
+	}
+
+	id, ref := e.staffer(false)
+	e.lockAs(unitB, w1)
+	e.lockAs(unitB, e.week.Prev())
+	res, err := e.put(tenant.EmploymentPut{ExternalRef: ref, LocationRef: sp(e.refB), HireDate: &hire})
+	if err != nil {
+		t.Fatalf("a first row behind locked weeks: %v, want it written past them", err)
+	}
+	if n := e.count(`SELECT count(*) FROM employee_unit_assignments WHERE tenant_id = $1 AND employee_id = $2 AND effective_from = $3::date AND source = 'api'`,
+		e.tenant, id, e.week.Monday().String()); n != 1 || e.unitRows(id) != 1 {
+		t.Errorf("%d first rows from %s (of %d), want the one row from this week's Monday", n, e.week.Monday(), e.unitRows(id))
+	}
+	if res.Employment.UnitFrom == nil || *res.Employment.UnitFrom != e.week.Monday() {
+		t.Errorf("unitFrom %v, want %s", res.Employment.UnitFrom, e.week.Monday())
+	}
+}
+
+// TestEmploymentAPIDB_ArchivedAndForeignRefs: an archived person's PUT is ErrEmployeeArchived and writes nothing, but
+// APIEmploymentByRef reads them; a ref the business never held is ErrUnknownEmployee; a venue ref only ANOTHER business
+// holds is ErrUnknownVenueRef, the same as one no business holds.
+func TestEmploymentAPIDB_ArchivedAndForeignRefs(t *testing.T) {
+	e := newEmpWorld(t)
+	id, ref := e.staffer(true)
+	e.exec(`UPDATE employees SET status = 'deactivated' WHERE tenant_id = $1 AND id = $2`, e.tenant, id)
+	trail := e.trailRows(id)
+	if _, err := e.put(tenant.EmploymentPut{ExternalRef: ref, EmploymentType: sp("full_time")}); !errors.Is(err, tenant.ErrEmployeeArchived) {
+		t.Errorf("an archived person's PUT: %v, want ErrEmployeeArchived", err)
+	}
+	if e.trailRows(id) != trail {
+		t.Error("the refused PUT trailed")
+	}
+	got, err := e.staff.APIEmploymentByRef(e.ctx, e.tenant, ref)
+	if err != nil || got.EmployeeID != id {
+		t.Errorf("GET of an archived person: %+v, %v; want them read", got, err)
+	}
+	if _, err := e.put(tenant.EmploymentPut{ExternalRef: empRef("never")}); !errors.Is(err, tenant.ErrUnknownEmployee) {
+		t.Errorf("a ref never held: %v, want ErrUnknownEmployee", err)
+	}
+
+	_, live := e.staffer(true)
+	for _, venue := range []string{e.foreignVenue, empRef("loc-none")} {
+		if _, err := e.put(tenant.EmploymentPut{ExternalRef: live, LocationRef: sp(venue)}); !errors.Is(err, tenant.ErrUnknownVenueRef) {
+			t.Errorf("venue ref %s: %v, want ErrUnknownVenueRef", venue, err)
+		}
+	}
+}

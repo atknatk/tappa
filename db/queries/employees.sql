@@ -1641,6 +1641,27 @@ WHERE e.tenant_id = @tenant_id
   AND e.location_id IS NOT NULL
 RETURNING id, location_id, department_id, effective_from, created_at;
 
+-- name: InsertEmployeeUnitAssignmentAPI :one
+-- InsertEmployeeUnitAssignment's /v1 twin (M17-43, migration 00167): the unit the employees row holds NOW, from
+-- @effective_from, written inside the /v1 runner's transaction. created_by is not named -- the writer is an API key or
+-- an OAuth grant, not an admin_users row (its id is in the trail, K-23) -- and source is not named either: its DEFAULT
+-- reads the runner's 'api' marker (00167), and 00127's CHECK holds that an api row names no writer. Without the marker
+-- the DEFAULT is 'panel' and the same CHECK refuses the writer-less row, so this statement cannot write a panel row.
+--
+-- A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows); the writer sets the venue first, in the same transaction.
+--
+-- TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, matched by @tenant_id as a
+-- top-level conjunct, on top of RLS and the composite keys.
+INSERT INTO employee_unit_assignments (
+    tenant_id, employee_id, location_id, department_id, effective_from
+)
+SELECT e.tenant_id, e.id, e.location_id, e.department_id, @effective_from::date
+FROM employees e
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @employee_id
+  AND e.location_id IS NOT NULL
+RETURNING id, location_id, department_id, effective_from, created_at;
+
 -- name: ListEmployeeUnitAssignmentsUpTo :many
 -- The rows the unit resolver chooses from on day @as_of (M17-08): every row of the business already in force
 -- on that day (effective_from <= @as_of). internal/domain/tenant hands them, per employee, to

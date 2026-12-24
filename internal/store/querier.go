@@ -2755,6 +2755,14 @@ type Querier interface {
 	// The card's employment fields of one employee. The hours come as text: numeric is never a float here
 	// (CLAUDE.md §6), and the domain reads the decimal as written.
 	GetEmployeeEmployment(ctx context.Context, arg GetEmployeeEmploymentParams) (GetEmployeeEmploymentRow, error)
+	// --------------------------------------------------------- the /v1 employment (M17-43) --
+	// What GET and PUT /v1/employees/{ref}/employment answer, for one employee: the employment fields, the home venue and
+	// the ref the integrator knows it by (NULL when the venue was opened in the panel and carries none). NOT the position,
+	// the company label or the personal details: /v1 names none of them.
+	//
+	// ⚠️ THE VENUE'S TENANT PREDICATE SITS IN A LEFT JOIN ... ON (ListPanelEmployees' counted note): the composite key
+	// employees (location_id, tenant_id) -> locations is what makes another business's venue unreachable here.
+	GetEmployeeEmploymentAPI(ctx context.Context, arg GetEmployeeEmploymentAPIParams) (GetEmployeeEmploymentAPIRow, error)
 	// Everything the DECISION engine needs to know about the person tapping
 	// (M5-05). It is a SECOND read of the same table rather than a widening of
 	// GetEmployeeActivationContext above, and the reason is that the two answer
@@ -3208,6 +3216,11 @@ type Querier interface {
 	// it must be RECORDED (hand-off N5). All this does is make sure the decision is
 	// never made on another tenant's evidence.
 	GetLocationForTap(ctx context.Context, arg GetLocationForTapParams) (GetLocationForTapRow, error)
+	// The venue this business has bound to the integrator's ref, NOT locked (M17-43): the employment PUT names a home
+	// venue by its ref and resolves it before it takes its unit keys. A ref another business holds -- a holding peer's
+	// included -- is no row here (RLS and the explicit predicate), the same answer as a ref nobody holds, so the 404 tells
+	// the caller nothing about other businesses (the card's Kabul 6).
+	GetLocationIDByExternalRef(ctx context.Context, arg GetLocationIDByExternalRefParams) (uuid.UUID, error)
 	// THE ACTIVATION READ (M5-02 phase B / Q14): the network name the page asks the
 	// employee to join, for ONE location. Separate from the two queries above on
 	// purpose -- neither of them is the activation path. GetLocationByIP is keyed by
@@ -3861,6 +3874,17 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, and that row is
 	// matched by @tenant_id as a top-level conjunct, on top of RLS and the composite keys.
 	InsertEmployeeUnitAssignment(ctx context.Context, arg InsertEmployeeUnitAssignmentParams) (InsertEmployeeUnitAssignmentRow, error)
+	// InsertEmployeeUnitAssignment's /v1 twin (M17-43, migration 00167): the unit the employees row holds NOW, from
+	// @effective_from, written inside the /v1 runner's transaction. created_by is not named -- the writer is an API key or
+	// an OAuth grant, not an admin_users row (its id is in the trail, K-23) -- and source is not named either: its DEFAULT
+	// reads the runner's 'api' marker (00167), and 00127's CHECK holds that an api row names no writer. Without the marker
+	// the DEFAULT is 'panel' and the same CHECK refuses the writer-less row, so this statement cannot write a panel row.
+	//
+	// A PERSON WITH NO HOME VENUE GETS NO ROW (zero rows); the writer sets the venue first, in the same transaction.
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): the row's tenant_id is the employee row's own, matched by @tenant_id as a
+	// top-level conjunct, on top of RLS and the composite keys.
+	InsertEmployeeUnitAssignmentAPI(ctx context.Context, arg InsertEmployeeUnitAssignmentAPIParams) (InsertEmployeeUnitAssignmentAPIRow, error)
 	InsertEmploymentTypeLabel(ctx context.Context, arg InsertEmploymentTypeLabelParams) (string, error)
 	// THE MATERIALISER'S SETTINGS ROW, written after the six type rows.
 	InsertHRSettingsPreset(ctx context.Context, arg InsertHRSettingsPresetParams) error
@@ -8138,6 +8162,11 @@ type Querier interface {
 	// The card's rename (M17-06): full_name and nothing else. The name arrives normalised and checked by the panel's
 	// rule (tenant.panelPersonName); /v1's names (first_name, last_name) are not touched -- the panel has one name.
 	SetEmployeeFullName(ctx context.Context, arg SetEmployeeFullNameParams) (uuid.UUID, error)
+	// The /v1 employment PUT's new home venue (M17-43): the venue changes now and the department is cleared -- a department
+	// sits under one venue, and /v1 names no department (the panel chooses one). The venue is JOINED inside the tenant, so a
+	// venue of another business is zero rows, never a foreign write (MoveEmployee's argument; the composite key is the
+	// second wall). status is not named.
+	SetEmployeeLocationFromAPI(ctx context.Context, arg SetEmployeeLocationFromAPIParams) (SetEmployeeLocationFromAPIRow, error)
 	// THE OWNER'S LINK STATEMENT -- one of the link's two writers. admin_user_id NULL is the unlink. The composite key
 	// (00129) refuses a login of another business; 00135 refuses a transaction whose actor is no owner of this business
 	// who can sign in (the domain marks the verified actor first); 00132 writes the trail row.

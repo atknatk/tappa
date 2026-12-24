@@ -6117,3 +6117,16 @@ Bu ADR'nin sözleşmesi (§1–§6) `op_*` için aynen geçerlidir. Değişenler
   (SELECT, INSERT, UPDATE (disabled_at))`. `tenants`'taki *"ASLA"* hücresi **değişmez**.
 - *"Operatör yüzeyi uygulama tarafına bir `(tenant_id, request_id)` çifti bildirir, yazma yetkisi ve havuz almaz"* (ADR 0051 §2.9.7). Yeni yazma `op_*`'ları §2 v 7'ye uyar:
   yalnız `void`, her çağrıda operatör satırı (ADR 0051 §2.9.6). Uygulama M16-55 / M16-56'dadır.
+
+## Not — M17-43 (2026-12-24, S4): `op_set_oauth_client_scopes` (migration 00167)
+
+- **Yeni yazma `op_*`:** `op_set_oauth_client_scopes(p_session text, p_client_id uuid, p_scopes text[]) RETURNS void`,
+  SECURITY DEFINER, sahibi `tappa_opdefiner`, `EXECUTE` yalnız `tappa_operator` (PUBLIC'ten `REVOKE ALL`). §2 v 7'ye
+  uyar: `void`, ne bulursa bulsun aynı yanıt; kapalı kümenin dışındaki kapsam, NULL öğe, boş ya da eksik küme tek
+  bir 22023'tür ve hiçbir şey yazmaz.
+- **Her çağrı `operator_audit_log`'a yazar:** yeni tür `oauth_client_scopes_changed`, `detail` yalnız `client_id`,
+  `before` ve `after` (CHECK `operator_audit_log_oauth_client_scopes_shape`); kapalı ya da var olmayan uygulamada
+  satır `before: null` ile yazılır ve uygulama değişmez.
+- **Definer'ın sütun matrisine** `oauth_clients (UPDATE (allowed_scopes))` eklendi. Yazdığı tablo tenant kapsamsızdır
+  (`oauth_clients`); tenant satırına dokunmaz, §4.5'in istisna sayımı değişmez. `op_begin_read`/`op_read_audit`
+  00167'de yeni türle yeniden tanımlandı (`TestEmployment00167_TheOperatorBodiesAre00107sWithTheirEdits`).

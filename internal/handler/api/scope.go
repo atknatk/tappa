@@ -41,6 +41,8 @@ var routeScopes = map[string]string{
 	http.MethodPut + " " + Prefix + employeePath:    oauth.ScopeEmployeesWrite,
 	http.MethodDelete + " " + Prefix + employeePath: oauth.ScopeEmployeesWrite,
 	http.MethodPost + " " + Prefix + employeeResend: oauth.ScopeEmployeesWrite,
+	http.MethodGet + " " + Prefix + employmentPath:  oauth.ScopeEmploymentRead,
+	http.MethodPut + " " + Prefix + employmentPath:  oauth.ScopeEmploymentWrite,
 	http.MethodGet + " " + Prefix + directoryPath:   oauth.ScopeEmployeesRead,
 	http.MethodPut + " " + Prefix + locationPath:    oauth.ScopeLocationsWrite,
 	http.MethodGet + " " + Prefix + punchesPath:     oauth.ScopePunchesRead,

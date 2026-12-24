@@ -44,6 +44,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/egress"
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/invite"
@@ -702,6 +703,49 @@ func (probeDirectory) DirectoryPage(context.Context, uuid.UUID, tenant.Directory
 	return tenant.DirectoryPage{AsOf: time.Now()}, nil
 }
 
+// probeEmployment answers one employee's employment with every field set (M17-43); closed is a business the
+// sub-resource is closed to, err the domain's refusal, byIDErr a replay's read.
+type probeEmployment struct {
+	closed       bool
+	err, byIDErr error
+}
+
+func probeEmploymentOf() tenant.APIEmployment {
+	ref, typ, reg, pay := "KF-VLT", "full_time", "registered", "hourly"
+	day := workweek.Date{Year: 2026, Month: time.November, Day: 2}
+	return tenant.APIEmployment{EmployeeID: uuid.New(), LocationRef: &ref, UnitFrom: &day, EmploymentType: &typ,
+		RegistrationStatus: &reg, ContractHours: "40", StandardHoursPerDay: "8", PayType: &pay, PayTypeFrom: &day,
+		HireDate: &day, TerminationDate: &day}
+}
+
+func (p probeEmployment) EmploymentOpen(context.Context, uuid.UUID) (bool, error) {
+	return !p.closed, nil
+}
+
+func (p probeEmployment) PutEmploymentTx(ctx context.Context, _ pgx.Tx, _ tenant.EmploymentPut, admit func(context.Context) error) (tenant.EmploymentPutResult, error) {
+	if err := admit(ctx); err != nil {
+		return tenant.EmploymentPutResult{}, err
+	}
+	if p.err != nil {
+		return tenant.EmploymentPutResult{}, p.err
+	}
+	return tenant.EmploymentPutResult{Employment: probeEmploymentOf(), Changed: true}, nil
+}
+
+func (p probeEmployment) APIEmploymentByRef(context.Context, uuid.UUID, string) (tenant.APIEmployment, error) {
+	if p.err != nil {
+		return tenant.APIEmployment{}, p.err
+	}
+	return probeEmploymentOf(), nil
+}
+
+func (p probeEmployment) APIEmploymentByID(context.Context, uuid.UUID, uuid.UUID) (tenant.APIEmployment, error) {
+	if p.byIDErr != nil {
+		return tenant.APIEmployment{}, p.byIDErr
+	}
+	return probeEmploymentOf(), nil
+}
+
 // probeBusiness answers a business with a company code.
 type probeBusiness struct{}
 
@@ -761,6 +805,7 @@ func (p probe) run(t *testing.T) *httptest.ResponseRecorder {
 	r := newRig(t, answer, func(c *Config) {
 		c.Writes = &fakeWrites{}
 		c.Locations, c.Employees, c.Punches, c.Directory = probeLocations{created: true}, probeEmployees{created: true}, probePunches{}, probeDirectory{}
+		c.Employment = probeEmployment{}
 		c.Timesheets = probeTimesheets{}
 		c.Business = probeBusiness{}
 		if p.cfg != nil {
@@ -824,6 +869,8 @@ func surfaceProbes() []probe {
 	loc := func(l probeLocations) func(*Config) { return func(c *Config) { c.Locations = l } }
 	locBody := `{"name":"Valletta","active":true}`
 	empBody := `{"firstName":"Jane","lastName":"Example","email":"jane.example@example.com","active":true}`
+	jobBody := `{"locationRef":"KF-VLT","employmentType":"full_time","contractHours":"40","payType":"hourly","payTypeFrom":"2026-11-02"}`
+	job := func(e probeEmployment) func(*Config) { return func(c *Config) { c.Employment = e } }
 	var out []probe
 	// The three documents.
 	for _, doc := range []string{"/v1/openapi.yaml", "/v1/guide.md", "/v1/guide.tr.md"} {
@@ -843,7 +890,7 @@ func surfaceProbes() []probe {
 	routes := []route{{"PUT", "/v1/locations/KF-VLT", locBody}, {"GET", "/v1/employees", ""}, {"GET", "/v1/employees/E-1042", ""},
 		{"PUT", "/v1/employees/E-1042", empBody}, {"DELETE", "/v1/employees/E-1042", ""}, {"POST", "/v1/employees/E-1042/resend-activation", ""},
 		{"GET", "/v1/punches?scope=employer", ""}, {"GET", "/v1/directory", ""}, {"GET", "/v1/timesheets?from=2026-11-02&to=2026-11-08", ""},
-		{"GET", "/v1/business", ""}}
+		{"GET", "/v1/business", ""}, {"GET", "/v1/employees/E-1042/employment", ""}, {"PUT", "/v1/employees/E-1042/employment", jobBody}}
 	for _, rt := range routes {
 		out = append(out,
 			probe{name: "no key", method: rt.method, path: rt.path, body: rt.body, want: 401, code: CodeUnauthorized},
@@ -856,8 +903,11 @@ func surfaceProbes() []probe {
 	}
 	// An OAuth access token (issue #37, ADR 0047 §8.2, §8.3): on every route of a scope, a token of
 	// another scope is 403 insufficient_scope; GET /v1/business opens to a token of any scope.
+	// employment:read and employment:write are refused to employees:read and employees:write (the coordinator's
+	// 10 (ii): an old grant does not reach the employment sub-resource).
 	other := map[string][]string{"locations:write": {"employees:write"}, "employees:read": {"timesheets:read"},
-		"employees:write": {"employees:read"}, "punches:read": {"employees:read"}, "timesheets:read": {"punches:read"}}
+		"employees:write": {"employees:read"}, "punches:read": {"employees:read"}, "timesheets:read": {"punches:read"},
+		"employment:read": {"employees:read", "employees:write"}, "employment:write": {"employees:read", "employees:write"}}
 	for _, rt := range routes {
 		pattern := strings.NewReplacer("/KF-VLT", "/{ref}", "/E-1042", "/{ref}").Replace(strings.SplitN(rt.path, "?", 2)[0])
 		need, listed := RouteScope(rt.method, pattern)
@@ -871,7 +921,28 @@ func surfaceProbes() []probe {
 		out = append(out, probe{name: "a token of another scope", method: rt.method, path: rt.path, body: rt.body, token: other[need], want: 403, code: CodeInsufficientScope})
 	}
 	k := "key"
+	jobPath := "/v1/employees/E-1042/employment"
 	out = append(out,
+		// GET /v1/employees/{ref}/employment (M17-43)
+		probe{name: "one employment", method: "GET", path: jobPath, auth: k, want: 200},
+		probe{name: "a query parameter", method: "GET", path: jobPath + "?x=1", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a reference never held", method: "GET", path: jobPath, auth: k, cfg: job(probeEmployment{err: tenant.ErrUnknownEmployee}), want: 404, code: CodeNotFound},
+		probe{name: "a business it is closed to", method: "GET", path: jobPath, auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "a reference outside the pattern", method: "GET", path: "/v1/employees/E%2F1042/employment", auth: k, want: 422, code: CodeValidationFailed},
+		// PUT /v1/employees/{ref}/employment
+		probe{name: "an employment", method: "PUT", path: jobPath, body: jobBody, auth: k, want: 200},
+		probe{name: "a replay", method: "PUT", path: jobPath, body: jobBody, auth: k, hdr: idem, cfg: replay, want: 200},
+		probe{name: "malformed JSON", method: "PUT", path: jobPath, body: `{"locationRef":`, auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "terminationDate", method: "PUT", path: jobPath, body: `{"terminationDate":"2026-11-02"}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a null locationRef", method: "PUT", path: jobPath, body: `{"locationRef":null}`, auth: k, want: 422, code: CodeValidationFailed},
+		probe{name: "a reference never held", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: job(probeEmployment{err: tenant.ErrUnknownEmployee}), want: 404, code: CodeNotFound},
+		probe{name: "a location never held", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: job(probeEmployment{err: tenant.ErrUnknownVenueRef}), want: 404, code: CodeNotFound},
+		probe{name: "a business it is closed to", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "a locked week", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: job(probeEmployment{err: tenant.ErrWeekLocked}), want: 409, code: CodeWeekLocked},
+		probe{name: "an archived employee", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: job(probeEmployment{err: tenant.ErrEmployeeArchived}), want: 422, code: CodeValidationFailed},
+		probe{name: "suspended", method: "PUT", path: jobPath, body: jobBody, auth: k, cfg: suspended, want: 403, code: CodeTenantSuspended},
+		probe{name: "a key reused", method: "PUT", path: jobPath, body: jobBody, auth: k, hdr: idem, cfg: mismatch, want: 422, code: CodeIdempotencyKeyReused},
+		probe{name: "a replay whose employee is gone", method: "PUT", path: jobPath, body: jobBody, auth: k, hdr: idem, cfg: func(c *Config) { replay(c); c.Employment = probeEmployment{byIDErr: tenant.ErrUnknownEmployee} }, want: 404, code: CodeNotFound},
 		// PUT /v1/locations/{ref}
 		probe{name: "a new location", method: "PUT", path: "/v1/locations/KF-VLT", body: locBody, auth: k, want: 201},
 		probe{name: "a known location", method: "PUT", path: "/v1/locations/KF-VLT", body: locBody, auth: k, cfg: loc(probeLocations{}), want: 200},
@@ -1050,6 +1121,7 @@ func TestOpenAPI_EveryRouteAndErrorDocumented(t *testing.T) {
 		"Forbidden/api_disabled":    problemAPIDisabled, "Forbidden/tenant_suspended": problemTenantSuspended,
 		"NotFound/not_found":         problemEmployeeNotFound,
 		"Conflict/email_unavailable": problemEmailUnavailable, "Conflict/already_activated": problemAlreadyActivated,
+		"Conflict/week_locked":        problemWeekLocked,
 		"Unprocessable/unknown_field": problemUnknownField, "Unprocessable/timezone_mismatch": timezoneMismatch("Europe/Malta"),
 		"Unprocessable/idempotency_key_reused": problemIdempotencyReused,
 		"TooManyRequests/rate_limited":         rateLimited(addressPeriod), "TooManyRequests/deactivation_budget_exceeded": budgetExceeded(1500 * time.Second),

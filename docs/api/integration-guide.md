@@ -223,6 +223,7 @@ Each operation of the OpenAPI document lists, in `x-error-codes`, exactly the co
 | `not_found` | 404 | No such resource (also: an unknown path, or a method the path does not take). |
 | `email_unavailable` | 409 | Another active employee of the business has this e-mail address. |
 | `already_activated` | 409 | The employee has activated already. |
+| `week_locked` | 409 | The home location would change in a locked week; nothing was changed ([5.7](#employees-employment)). |
 | `idempotency_key_reused` | 422 | The Idempotency-Key was used with a different request. |
 | `validation_failed` | 422 | A body field, or the path's reference, the contract refuses. |
 | `timezone_mismatch` | 422 | A location's time zone must be its business's. |
@@ -497,7 +498,8 @@ KM puts its department `DEP-1` ("Production") the same way: a KM department is a
   whose `employeeCode` is `77`, put without `employeeCode`, is answered with `employeeCode: null` —
   and their next punches and a partner company's directory carry `null` too. Send every field you
   hold, every time. (`externalRef`, the other optional field, holds nothing of its own: left out,
-  it is the reference in the path.)
+  it is the reference in the path.) The employment sub-resource replaces too, with two named
+  exceptions ([5.7](#employees-employment)).
 - **The address**: one plain ASCII address (no display name, no spaces, at most 254 characters).
   An address of an administrator of the business is **422** (`reason` `administrator_address`). An
   address another **active** employee of the business holds is **409 `email_unavailable`**: nothing
@@ -639,6 +641,47 @@ are refused from then on, and their history stays.
   A shorter page is the last, and its `nextCursor` is `null`.
 - `GET /v1/employees/{ref}` answers the active employee under the reference or, when none is
   active, the most recently deactivated one; 404 when the business never held the reference.
+
+<a id="employees-employment"></a>
+### 5.7 Employment: home location, contract and pay type
+
+`PUT /v1/employees/{ref}/employment` sets, and `GET /v1/employees/{ref}/employment` reads, one
+employee's home location, employment details and pay type. Both open only for a business connected
+to its RMS; for any other business the path is **404 `not_found`** with the unknown-route message.
+They have scopes of their own, `employment:write` and `employment:read` ([13.2](#oauth-scopes)):
+`employees:write` does not open them.
+
+| Field | Type | |
+|---|---|---|
+| `locationRef` | string, optional | The home location's reference ([section 4](#locations)). Left out, the home location is kept. |
+| `employmentType` | `full_time`, `part_time`, `probation` or `null` | Left out, `null`. |
+| `registrationStatus` | `registered`, `unregistered` or `null` | Left out, `null`. An employee on probation has none. |
+| `contractHours` | decimal string or `null` | Weekly hours, `"0"` to `"9999.99"`, at most two decimals. Left out, `"0"`. |
+| `standardHoursPerDay` | decimal string or `null` | Above `"0"`, at most `"24"`. Left out, `"8"`. |
+| `payType` | `hourly`, `daily` or `monthly` | Sent with `payTypeFrom`. Left out, the pay type is kept. |
+| `payTypeFrom` | date | The day `payType` counts from, `YYYY-MM-DD`. |
+| `hireDate` | date or `null` | `YYYY-MM-DD`. Left out, `null`. |
+
+- **A `PUT` replaces, with two named exceptions**: a left-out `locationRef` keeps the home location
+  and a left-out `payType` keeps the pay type; every other field left out is cleared. An explicit
+  `null` for `locationRef` or `payType` is **422** (`reason` `type`); `payType` without
+  `payTypeFrom`, or `payTypeFrom` without `payType`, is 422 (`reason` `required`).
+- Hours are **strings**: `"37.5"`, never `37.5` — a JSON number is 422.
+- **A new `locationRef` moves the employee now** and clears their department (the business chooses
+  one in the Taptime panel). Their home unit counts **from next Monday** — or, for an employee with
+  no home unit yet, from their hire week's Monday (this week's without `hireDate`), after the latest
+  week the business has locked. A change that would count in a locked week is **409 `week_locked`**
+  and changes nothing. `unitFrom` in the answer is the Monday the newest home unit counts from.
+- A `locationRef` the business does not hold — another business's included — is **404
+  `not_found`** (*"This business has no location with that reference."*); nothing is changed.
+- A `payTypeFrom` on which a period starts changes that period in place; a period covering it ends
+  the day before. The same type from the same day changes nothing. `payType` and `payTypeFrom` in
+  the answer are the newest period's.
+- `terminationDate` is **read-only** — the last working day of an archived employee. In a `PUT` body
+  it is 422 (`reason` `unknown_field`). A `PUT` for an archived employee is 422 (`field` `ref`);
+  `GET` reads them.
+- The same body again changes nothing: **200**. While the business is suspended a `PUT` is **403
+  `tenant_suspended`**.
 
 <a id="feed"></a>
 ## 6. The punch feed
@@ -1446,6 +1489,9 @@ registered as well.
 | `employees:write` | `PUT /v1/employees/{ref}`, `DELETE /v1/employees/{ref}`, `POST /v1/employees/{ref}/resend-activation` |
 | `locations:write` | `PUT /v1/locations/{ref}` |
 | `punches:read` | `GET /v1/punches` (the feed and the history query) |
+| `employment:read` | `GET /v1/employees/{ref}/employment` |
+| `employment:write` | `PUT /v1/employees/{ref}/employment` |
+| `manual-records:read` | Reserved; no route of this version opens to it. |
 
 - **No scope implies another**: `employees:write` does not open `GET /v1/employees`.
 - `GET /v1/business` opens to a token of any scope ([13.9](#oauth-api)).
@@ -1661,3 +1707,4 @@ once its credentials are accepted.
 | 3 | 2026-10-22 | §6.3: a punch carries `directionSource` (`auto` \| `employee` \| `null`) — whose `direction` it is: the one Taptime computed at the tap, or not. The examples and the signature's known answer carry it. §3: within version 1 answers and webhook bodies can gain fields — ignore one you do not know. The answer schemas of editions 1 and 2 were closed (`additionalProperties: false`); this edition opens every answer and webhook schema; request bodies stay closed. |
 | 4 | 2026-11-14 | §9 is new: `GET /v1/timesheets`, the counted working time of the business's own employees over a pay period, per local day — the figures of Taptime's own report. Sections 9 to 12 are now 10 to 13. §3.1: `details.maxDays`; §3.5: `timesheetMaxDays`. |
 | 5 | 2026-11-15 | §13 is new: apps connecting with OAuth — registration, the authorization request and the consent, the code exchange, refreshing, revoking, the scopes, `GET /v1/business` and what differs on `/v1` with a token; "Changes to this guide" is now §14. §2.2: `X-Request-Id` refuses the OAuth prefixes too. §3.4, §3.5: `requestsPerGrantPerMinute`, `requestsPerAppPerMinute`. §1.5: the API has OAuth. |
+| 6 | 2026-12-24 | §5.7 is new: `GET` and `PUT /v1/employees/{ref}/employment` — an employee's home location, employment details and pay type, for a business connected to its RMS, under the new scopes `employment:read` and `employment:write` (§13.2; `manual-records:read` is reserved). §3.1: `week_locked` (409). §5.1: the employment sub-resource's two exceptions to "a `PUT` replaces". |

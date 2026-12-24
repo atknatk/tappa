@@ -69,6 +69,11 @@ func TestLockOrder_EveryStoppedWriterTakesTheUnitKeysFirst(t *testing.T) {
 		{"internal/domain/manual/manual.go", "func (r *Recorder) WithinWeeks(", "worklock.Hold(", []string{"r.within(ctx, tenantID, employeeID, hold,"}},
 		{"internal/domain/manual/manual.go", "func (r *Recorder) within(", "hold(ctx, tx)", []string{"first(ctx, tx)", "r.lock(ctx, tx"}},
 		{"internal/domain/claim/decide.go", "func (s *Service) Decide(", "s.rec.WithinWeeks(", []string{"deciderInScope(", "InsertPunchClaimDecision("}},
+		// M17-43, /v1's employment PUT -- a NAMED EXCEPTION (the card's choice 5): its transaction is the /v1 runner's,
+		// whose marker, lazy delete and idempotency claim come first (ADR 0028 §8: the claim is the work's
+		// transaction's). Their rows are the business's, the key's and the Idempotency-Key's, and no writer holding a
+		// unit key touches api_idempotency, so there is no cycle. Within the work the keys come before its own locks.
+		{"internal/domain/tenant/employmentapi.go", "func (s *Staff) putEmployment(", "s.weeks.Hold(", []string{"LockEmployeeForAPI(", "LockEmployeePayPeriods("}},
 	} {
 		body := funcBody(t, readSource(t, c.file), c.decl)
 		k := strings.Index(body, c.keys)

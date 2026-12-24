@@ -223,6 +223,7 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 | `not_found` | 404 | Böyle bir kaynak yok (ayrıca: bilinmeyen bir yol ya da yolun almadığı bir yöntem). |
 | `email_unavailable` | 409 | İşletmenin başka bir aktif çalışanı bu e-posta adresine sahip. |
 | `already_activated` | 409 | Çalışan zaten aktive olmuş. |
+| `week_locked` | 409 | Ev lokasyonu kilitli bir haftada değişecekti; hiçbir şey değişmedi ([5.7](#employees-employment)). |
 | `idempotency_key_reused` | 422 | Idempotency-Key başka bir istekle kullanılmış. |
 | `validation_failed` | 422 | Sözleşmenin reddettiği bir gövde alanı ya da yolun referansı. |
 | `timezone_mismatch` | 422 | Lokasyonun saat dilimi işletmeninki olmalı. |
@@ -504,7 +505,8 @@ KM, `DEP-1` ("Production") departmanını aynı biçimde yazar: KM'nin bir depar
   `employeeCode`'u `77` olan bir çalışan `employeeCode` olmadan yazılırsa `employeeCode: null` ile
   cevaplanır — sonraki punch'ları ve bir ortak şirketin rehberi de `null` taşır. Tuttuğunuz her
   alanı her seferinde gönderin. (Öteki isteğe bağlı alan `externalRef`'in kendine ait bir değeri
-  yoktur: gönderilmezse yoldaki referanstır.)
+  yoktur: gönderilmezse yoldaki referanstır.) İstihdam alt kaynağı da yerine koyar, iki
+  adlandırılmış istisnayla ([5.7](#employees-employment)).
 - **Adres**: tek, düz bir ASCII adres (görünen ad yok, boşluk yok, en çok 254 karakter).
   İşletmenin bir yöneticisinin adresi **422** alır (`reason` `administrator_address`). İşletmenin
   başka bir **aktif** çalışanındaki adres **409 `email_unavailable`** alır: hiçbir şey
@@ -647,6 +649,48 @@ dokunuşları reddedilir, geçmişi kalır.
   gönderin. Daha kısa bir sayfa sonuncusudur ve `nextCursor`'ı `null`'dır.
 - `GET /v1/employees/{ref}` referanstaki aktif çalışanı, aktif olan yoksa en son pasifleştirilmiş
   olanı cevaplar; işletme referansı hiç tutmadıysa 404.
+
+<a id="employees-employment"></a>
+### 5.7 İstihdam: ev lokasyonu, sözleşme ve ödeme tipi
+
+`PUT /v1/employees/{ref}/employment` bir çalışanın ev lokasyonunu, istihdam bilgilerini ve ödeme
+tipini yazar, `GET /v1/employees/{ref}/employment` okur. İkisi de yalnız RMS'ine bağlı bir
+işletmeye açılır; başka her işletmede yol, bilinmeyen rota mesajıyla **404 `not_found`**'tur.
+Kendi kapsamları vardır, `employment:write` ve `employment:read` ([13.2](#oauth-scopes)):
+`employees:write` onları açmaz.
+
+| Alan | Tür | |
+|---|---|---|
+| `locationRef` | dize, isteğe bağlı | Ev lokasyonunun referansı ([bölüm 4](#locations)). Gönderilmezse ev lokasyonu korunur. |
+| `employmentType` | `full_time`, `part_time`, `probation` ya da `null` | Gönderilmezse `null`. |
+| `registrationStatus` | `registered`, `unregistered` ya da `null` | Gönderilmezse `null`. Deneme süresindeki bir çalışanın kayıt durumu yoktur. |
+| `contractHours` | ondalık dize ya da `null` | Haftalık saat, `"0"` ile `"9999.99"` arası, en çok iki ondalık. Gönderilmezse `"0"`. |
+| `standardHoursPerDay` | ondalık dize ya da `null` | `"0"`'dan büyük, en çok `"24"`. Gönderilmezse `"8"`. |
+| `payType` | `hourly`, `daily` ya da `monthly` | `payTypeFrom` ile birlikte gönderilir. Gönderilmezse ödeme tipi korunur. |
+| `payTypeFrom` | tarih | `payType`'ın sayıldığı ilk gün, `YYYY-MM-DD`. |
+| `hireDate` | tarih ya da `null` | `YYYY-MM-DD`. Gönderilmezse `null`. |
+
+- **Bir `PUT` yerine koyar, iki adlandırılmış istisnayla**: gönderilmeyen bir `locationRef` ev
+  lokasyonunu, gönderilmeyen bir `payType` ödeme tipini korur; gönderilmeyen her öteki alan boşalır.
+  `locationRef` ya da `payType` için açık bir `null` **422** alır (`reason` `type`); `payTypeFrom`
+  olmadan `payType`, ya da `payType` olmadan `payTypeFrom`, 422 alır (`reason` `required`).
+- Saatler **dizedir**: `"37.5"`, asla `37.5` değil — bir JSON sayısı 422 alır.
+- **Yeni bir `locationRef` çalışanı hemen taşır** ve departmanını boşaltır (işletme Taptime
+  panelinde bir departman seçer). Ev birimi **sonraki Pazartesi'den** sayılır — ya da henüz ev birimi
+  olmayan bir çalışan için, işletmenin kilitlediği en geç haftadan sonra, işe giriş haftasının
+  Pazartesi'sinden (`hireDate` yoksa bu haftanınkinden). Kilitli bir haftada sayılacak bir değişiklik
+  **409 `week_locked`** alır ve hiçbir şeyi değiştirmez. Cevaptaki `unitFrom`, en yeni ev biriminin
+  sayıldığı Pazartesi'dir.
+- İşletmenin tutmadığı bir `locationRef` — başka bir işletmeninki dahil — **404 `not_found`** alır
+  (*"This business has no location with that reference."*); hiçbir şey değişmez.
+- Bir dönemin başladığı gün olan bir `payTypeFrom` o dönemi yerinde değiştirir; onu kapsayan dönem
+  bir gün önce biter. Aynı günden aynı tip hiçbir şeyi değiştirmez. Cevaptaki `payType` ve
+  `payTypeFrom` en yeni dönemindir.
+- `terminationDate` **salt okunurdur** — arşivlenmiş bir çalışanın son çalışma günü. Bir `PUT`
+  gövdesinde 422 alır (`reason` `unknown_field`). Arşivlenmiş bir çalışana `PUT` 422 alır (`field`
+  `ref`); `GET` onları okur.
+- Aynı gövde yeniden hiçbir şeyi değiştirmez: **200**. İşletme askıdayken bir `PUT` **403
+  `tenant_suspended`** alır.
 
 <a id="feed"></a>
 ## 6. Punch akışı
@@ -1458,6 +1502,9 @@ kaydedilmesini isteyin.
 | `employees:write` | `PUT /v1/employees/{ref}`, `DELETE /v1/employees/{ref}`, `POST /v1/employees/{ref}/resend-activation` |
 | `locations:write` | `PUT /v1/locations/{ref}` |
 | `punches:read` | `GET /v1/punches` (akış ve geçmiş sorgusu) |
+| `employment:read` | `GET /v1/employees/{ref}/employment` |
+| `employment:write` | `PUT /v1/employees/{ref}/employment` |
+| `manual-records:read` | Ayrılmıştır; bu sürümde hiçbir rota onunla açılmaz. |
 
 - **Hiçbir kapsam bir başkasını içermez**: `employees:write`, `GET /v1/employees`'u açmaz.
 - `GET /v1/business` her kapsamdan bir tokena açıktır ([13.9](#oauth-api)).
@@ -1673,3 +1720,4 @@ başına dakikada 600.
 | 3 | 2026-10-22 | §6.3: bir punch `directionSource`'u (`auto` \| `employee` \| `null`) taşır — `direction`'ı kimin: Taptime'ın dokunuş anında hesapladığı yön mü, değil mi. Örnekler ve imzanın bilinen cevabı onu taşır. §3: sürüm 1 içinde yanıtlara ve webhook gövdelerine alan eklenebilir — tanımadığınızı yok sayın. 1. ve 2. baskının yanıt şemaları kapalıydı (`additionalProperties: false`); bu baskı bütün yanıt ve webhook şemalarını açar; istek gövdeleri kapalı kalır. |
 | 4 | 2026-11-14 | §9 yeni: `GET /v1/timesheets`, işletmenin kendi çalışanlarının bir bordro dönemindeki sayılan çalışma süresi, yerel gün gün — Taptime'ın kendi raporunun rakamları. 9 ile 12 arasındaki bölümler artık 10 ile 13 arasıdır. §3.1: `details.maxDays`; §3.5: `timesheetMaxDays`. |
 | 5 | 2026-11-15 | §13 yeni: OAuth ile bağlanan uygulamalar — kayıt, yetkilendirme isteği ve onay, kod takası, yenileme, iptal, kapsamlar, `GET /v1/business` ve tokenla `/v1`'de değişenler; "Bu rehberdeki değişiklikler" artık §14'tür. §2.2: `X-Request-Id` OAuth öneklerini de reddeder. §3.4, §3.5: `requestsPerGrantPerMinute`, `requestsPerAppPerMinute`. §1.5: API'de OAuth vardır. |
+| 6 | 2026-12-24 | §5.7 yeni: `GET` ve `PUT /v1/employees/{ref}/employment` — RMS'ine bağlı bir işletmede bir çalışanın ev lokasyonu, istihdam bilgileri ve ödeme tipi, yeni kapsamlar `employment:read` ve `employment:write` altında (§13.2; `manual-records:read` ayrılmıştır). §3.1: `week_locked` (409). §5.1: istihdam alt kaynağının "bir `PUT` yerine koyar" kuralına iki istisnası. |
