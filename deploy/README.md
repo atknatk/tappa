@@ -6705,13 +6705,27 @@ bağlı satır varken; 00139 işaretli satır varken. Geri alma = binary'yi geri
 
 Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'nın Down reddi bu ön koşulun **kemeridir**, kendisi değil.
 
+Bloklar `psql -X -v ON_ERROR_STOP=1` ile koşulur: ilk hatada durur. 1. ve 3. adım `BEGIN READ ONLY; … ROLLBACK;` içindedir (T22'nin
+sayımı gibi); `ON_ERROR_STOP` unutulsa da rol kemerinin hatası işlemi düşürür ve arkasındaki SELECT sahte bir 0 basamaz.
+
 1. **Say — her satır, durumdan ve `unlinked_at`'ten bağımsız.** Yüklem yalnız `scope_mode = 'locations'`. Devre dışı ya da bağı
    çözülmüş bir satır da eski binary altında yeniden etkinleştirilip ya da canlandırılıp her şeyi gören bir yöneticiye dönebilir.
    `tappa_owner` (RLS'siz) ile salt okuma:
 
    ```sql
+   BEGIN READ ONLY;
+   DO $$
+   BEGIN
+       IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                       WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+           RAISE EXCEPTION 'binary rollback step 1: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the count would read a false 0. Run it as tappa_owner.'
+               USING ERRCODE = 'insufficient_privilege';
+       END IF;
+   END
+   $$;
    SELECT tenant_id, count(*) AS rows, count(*) FILTER (WHERE status = 'active') AS active
      FROM public.admin_users WHERE scope_mode = 'locations' GROUP BY tenant_id ORDER BY tenant_id;
+   ROLLBACK;
    ```
 
 2. **Her satır için tek çare: devre dışı bırak + oturumlarını iptal et + o tenant'ın `audit_log`'una bir satır.** `all`'a
@@ -6724,13 +6738,23 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
      `adminauth` yolu üç işi tek işlemde yapar: durum `disabled`, bu işletmedeki oturumların iptali, `admin.membership.disabled`
      audit satırı (`internal/adminauth/membership.go`).
      Bekleyen her daveti de aynı sayfada *Cancel* ile iptal eder (`admin.invite.cancelled`, davet başına bir satır).
-   - **Ops yolu (acil geri alma; ölçülmedi):** `tappa_owner` ile tek işlem. `admin_users`'a SHARE ROW EXCLUSIVE alınır: okumalar
+   - **Ops yolu (acil geri alma; üretimde ölçülmedi — CI provası: `internal/db` `TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing`, dört adım README'den okunur, geri alınan işlemde):** `tappa_owner` ile tek işlem. `admin_users`'a SHARE ROW EXCLUSIVE alınır: okumalar
      geçer, araya yeni bir `locations` doğamaz. Hiçbir Faz A tetikleyicisi bu üç yazmaya girmez: 00122'ninki `role`,
      `unlinked_at` ve `scope_mode`'u dinler, `status`'u değil; 00126'nınki yalnız genişlemeyi dinler.
 
      ```sql
      BEGIN;
      SET LOCAL lock_timeout = '1s';   -- admin_users her panel isteğinde okunur: 1 sn'de vazgeç, kuyruk kurma
+     -- Rol kemeri: RLS'nin süzdüğü bir rolde blok hiçbir satır görmez, hiçbir şey yapmaz ve 3. adım sahte 0 okur.
+     DO $$
+     BEGIN
+         IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                         WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+             RAISE EXCEPTION 'binary rollback step 2: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the block would change no row. Run it as tappa_owner.'
+                 USING ERRCODE = 'insufficient_privilege';
+         END IF;
+     END
+     $$;
      LOCK TABLE public.admin_users IN SHARE ROW EXCLUSIVE MODE;
      -- Önce davetler: kilit kabulün admin_users INSERT'ünü bekletir; bu işlemden önce kabul edilmiş bir davetin
      -- satırı aşağıdaki admin_users ifadelerine düşer.
@@ -6756,15 +6780,35 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
      `lock_timeout` ya da eşzamanlı bir davet kabuluyla kilitlenme (40P01) yüzünden düşerse işlem bütünüyle geri alınmıştır,
      yarım iş kalmaz: aynı bloğu yeniden koş.
 
+     **CI provasının kapsamadıkları.** Prova sayıları, yazmaları ve geri almayı ölçer; şunları ölçmez:
+     (a) **eşzamanlılık** — blokla yarışan gerçek bir davet kabulü ya da panel yazması koşturulmaz (40P01 ve `lock_timeout`
+     yalnız yeniden denenir); (b) **yalıtım farkı** — test REPEATABLE READ'de koşar (sayılar paylaşılan veritabanında
+     anlık görüntüye bağlı olsun diye), psql'in varsayılanı READ COMMITTED'dır: üretimde 1. ve 3. adım kendi anlarını,
+     blok kilit beklemesinde commit edilen satırları görür; (c) **rol varsayımı** — prova CI'ın owner'ı ile, süper kullanıcı
+     ya da BYPASSRLS bir rolle koşar; üç bloğun rol kemeri süper kullanıcı ya da BYPASSRLS olmayan her rolü 42501 ile
+     durdurur ve bu yalnız `tappa_app` altında sınanır; (d) **kısıtlı bir rol** — koruma `tappa_readonly`/`tappa_readwrite`'ı
+     durdurmaz (ikisi de `NOSUPERUSER BYPASSRLS`, ADR 0048); 2. adımın onlarla koşusu denenmedi.
+
 3. **Doğrula (salt okuma), sonra binary'yi geri al.** Üç sayı da **0** olmalı:
 
    ```sql
+   BEGIN READ ONLY;
+   DO $$
+   BEGIN
+       IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                       WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+           RAISE EXCEPTION 'binary rollback step 3: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the counts would read a false 0. Run it as tappa_owner.'
+               USING ERRCODE = 'insufficient_privilege';
+       END IF;
+   END
+   $$;
    SELECT count(*) FROM public.admin_users WHERE scope_mode = 'locations' AND status <> 'disabled';
    SELECT count(*) FROM public.admin_invites
     WHERE role = 'manager' AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > now();
    SELECT count(*) FROM public.admin_sessions AS s JOIN public.admin_users AS a
        ON a.tenant_id = s.tenant_id AND a.id = s.admin_user_id
     WHERE a.scope_mode = 'locations' AND s.revoked_at IS NULL;
+   ROLLBACK;
    ```
 
 4. **Bu yöneticiler ileri deploy'a kadar yeniden etkinleştirilmez.** İleri deploy'dan sonra sahip onları şube atayarak açar.
