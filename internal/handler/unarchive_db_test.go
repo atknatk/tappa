@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 // markingActor marks a transaction the way adminauth.Actor does (tappa.admin_actor, transaction-local), for a test
@@ -74,12 +75,29 @@ func ufArchive(t *testing.T, p *panelHarness, employee uuid.UUID, day string) st
 
 func ufFlat(s string) string { return strings.Join(strings.Fields(s), " ") }
 
+// ufClearOfMidnight is how far from Malta's midnight a test that compares the archive's last working day with its own
+// today starts (fixtures.StayClearOf): a harness, a sign-in and a few presses, far below the bound.
+const ufClearOfMidnight = 2 * time.Minute
+
+// ufStayClearOfMidnight keeps the test inside one Malta day: the panel stamps and refuses by its own today.
+func ufStayClearOfMidnight(t *testing.T) {
+	t.Helper()
+	malta, err := time.LoadLocation("Europe/Malta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waited := fixtures.StayClearOf(fixtures.Midnight, ufClearOfMidnight, malta); waited > 0 {
+		t.Logf("waited %v past Malta's midnight", waited)
+	}
+}
+
 // TestPanelUnarchiveDB_TheGateIsEnforcedOnTheServer: an archived person's card offers "Bring them back"; a POST
 // without the warning's value, or with a forged one, writes nothing; the confirmed POST brings them back as
 // 'invited' with the date cleared, their phone signed out and one trail row naming the signed-in admin; the same
 // value spent again (the cookie re-printed, what a script does) finds nobody archived -- not-archived, no second
 // row (the gate's second defence, confirminventory_test.go).
 func TestPanelUnarchiveDB_TheGateIsEnforcedOnTheServer(t *testing.T) {
+	ufStayClearOfMidnight(t)
 	p := newPanelHarness(t)
 	_, _, employee := seedPanelPerson(t, p, p.tenantID, "Maria Borg", "active")
 	seedLiveSessions(t, p, p.tenantID, employee, 1)
@@ -232,6 +250,7 @@ func TestPanelUnarchiveDB_AnAddressTakenSinceIsASentence(t *testing.T) {
 // TestPanelArchiveDB_TheLastWorkingDay: the warning carries the date field (today, and no later); a day after
 // today, and text that is no date, are refused with their sentences and nothing written; a past day is written.
 func TestPanelArchiveDB_TheLastWorkingDay(t *testing.T) {
+	ufStayClearOfMidnight(t)
 	p := newPanelHarness(t)
 	_, _, employee := seedPanelPerson(t, p, p.tenantID, "Day Person", "active")
 	p.signIn(t)

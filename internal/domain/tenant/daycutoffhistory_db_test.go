@@ -48,6 +48,9 @@ type dchFixture struct {
 	venue, venue2, department uuid.UUID
 }
 
+// dchClearOfMidnight is how far from Malta's midnight a test of this file starts (fixtures.StayClearOf).
+const dchClearOfMidnight = 2 * time.Minute
+
 func newDchFixture(t *testing.T) *dchFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
@@ -78,6 +81,11 @@ func newDchFixture(t *testing.T) *dchFixture {
 	zone, err := time.LoadLocation("Europe/Malta")
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The tests read today (f.today) and the writers read their own: a test that ran across Malta's midnight would
+	// compare two days. Each is a fixture and a few writes and reads, far below the bound.
+	if waited := fixtures.StayClearOf(fixtures.Midnight, dchClearOfMidnight, zone); waited > 0 {
+		t.Logf("waited %v past Malta's midnight", waited)
 	}
 	f := &dchFixture{t: t, data: data, cutoffs: c, switchFrom: from, zone: zone, tenant: uuid.New(), owner: uuid.New(),
 		venue: uuid.New(), venue2: uuid.New(), department: uuid.New()}

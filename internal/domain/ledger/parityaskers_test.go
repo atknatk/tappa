@@ -26,6 +26,9 @@ var parityAskers = map[string][]string{
 		// M17-34's Work Hours page (WorkHoursDeps.On): the grid draws the single path's figures, so a business whose
 		// key is off is told the page is not available rather than shown a second arithmetic (workHoursOn).
 		"WorkHoursDeps.On: the Work Hours grid is the parity path's (the page refuses while the business's key is off)",
+		// M17-38's overtime reader (grid.Service.UseOvertime's on): the engine scores the single path's minutes, so a
+		// business whose key is off gets no overtime figure (choice 2).
+		"grid.UseOvertime: overtime is the parity path's (ErrNotAvailable while the business's key is off)",
 	},
 }
 

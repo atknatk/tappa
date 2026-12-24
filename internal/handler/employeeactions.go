@@ -43,7 +43,7 @@ import (
 // unbudgeted session lookups on the way. That is the second time a chain was copied
 // without counting its parts (adminFloodLimit records the first), so this file
 // counts them: FOUR stages, and the third is the one that must not be first.
-// TestEmployeeActions_CrossOriginCostsNoResolverRead measures the resolver call
+// TestEmployeeActions_AreRefusedCrossOriginBeforeTheResolverRuns measures the resolver call
 // count rather than only the status code.
 //
 // 🔴 EVERY ACTION WRITES audit_log, AND THE ROW SHARES THE FATE OF THE CHANGE.

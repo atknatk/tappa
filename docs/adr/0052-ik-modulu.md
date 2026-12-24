@@ -52,6 +52,8 @@
 - **Faz D'nin ADR'si (2026-12-22).** Ç5'in (hafta kilidi, anlık görüntü, kilit öncesi liste) depolama ve kilit sınırı kararları ve §6'nın
   yayın anahtarı [ADR 0053](0053-calisilan-saat-kilidi-ve-parity-yayini.md)'tedir (*Kabul edildi, 2026-12-22*). Bu ADR'nin K1–K6'sı ve Ç1–Ç7'si
   değişmez; Faz D kartlarının iptal ve iş günü uygulama notları yine bu ADR'nin sonuna eklenir.
+- **Faz E notu (2026-12-23).** En sonda: fazla mesai kartlarının (M17-38 … M17-41) cevaplanmış sorularının dayanağı (kullanıcı kararı
+  ya da kaynağın bölümü) ve kullanıcı kararı bekleyenler. Faz E'nin kapanışı onu *"Faz E kapandı"* notuna çevirir (T23).
 - **Tarih:** 2026-12-09 · **Plan:** [m17-ik.md](../plan/m17-ik.md) · **Dal:** `claude/ecstatic-goodall-u9wq6y` (ADR yazıldığında
   yalnız belge; 2026-12-10'dan beri aynı dalda M17-03'ün kodu da var — en sondaki *"M17-03 uygulama notu"*)
 - **Karar veren:** kullanıcı (ürün sahibi), 2026-12-09.
@@ -1891,3 +1893,37 @@ yok; sorgular `db/queries/workhours.sql` (görüntünün günleri, kilitleyenin 
     yazı yalnız ziyaretçi etiketinde, kâğıt ve zebra zemininde. Yazı ≥ 4,5:1, yazı olmayan işaret ≥ 3:1 (`internal/brand/labels_test.go`).
 11. **Tek sıralama** okuyucudadır (`sortRows`); sayfa satırları verildiği sırayla çizer. 44 px hedefler şablonda ve testte
     (`TestWorkHours_EveryPressTargetReserves44px`); sınıflandırılamayan kaydı olan satır *"Incomplete"* der.
+
+## Faz E notu (2026-12-23) — fazla mesai kartlarının cevapları ve dayanakları
+
+Plan: [m17-ik.md](../plan/m17-ik.md) M17-38 … M17-41, sorular T1–T23. Onay koordinatörün, kullanıcı adına, yalnız paylaşılan dal için
+(2026-12-23); `main`'den önce kullanıcıya gösterilir. Kaynaklar yalnız bölüm numarasıyla anılır, metinleri kopyalanmaz. Her madde: cevap,
+dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan öneri bu listeye girmez, kullanıcıya gider.
+
+1. **T1 → (a)** uygunluk haftanın Pazartesi'sindeki ödeme tipiyle. HR-REF §1.2.4 (ödeme tipi dönem başınadır), §1.2.5 (kadro haftası
+   Pazartesi'de kurulur; ay sonu kuralı ev birimi içindir), §4.4.2, §4.4.4; Ç1'in Pazartesi kuralı birim atamasıdır, ödeme tipine
+   uygulanışı bu geleneğin genişletilmesidir. Ay ortası geçişte ödenen tutarı
+   değiştirir; `main`'den önce kullanıcıya söylenir.
+2. **T2 → (a)** deneme ve boş istihdam tipi uygunsuz. HR-REF §4.3.7, §1.2.8.
+3. **T3 → (a)** kapalı neden listesi (`hourly`, `daily`, `no_pay_type`, `not_full_time`, `no_fixed_hours`; istisna `no_punches`).
+   PAGES §C.8/3; HR-REF §4.3.7, §4.4.3, §1.2.4. Adlandırılmış sapma: HR-REF §4.5.3 ve MN-10 kısmi zamanlıya neden yazmaz.
+4. **T4 → (a)** punch'lı ücretli tatil kredi verir. **Q89 (a)**, kullanıcı kararı 2026-12-21. Ödenen tutarı değiştirir; `main`'den önce
+   kullanıcıya söylenir (`m17-ik.md` M17-38 *Cevaplar*).
+5. **T11 → (a)** dönemsiz kişi `no_pay_type`. HR-REF §1.2.4.
+6. **T12 → (a)** iki Fixed ayrı kalır, ipuçları adlandırır. HR-REF §2.6 (PD-05), §3.2.7, §4.3.7 (OT-07).
+7. **T13 → (a)** grid ham ve işaretli değeri gösterir, bitmemiş ve kısmi haftada ipucu. HR-REF §4.4.3, §4.4.1, §4.4.2.
+8. **T15 → (a)** Week dosyası Fixed Hours ve Overtime taşır (Overtime başlığı haftalık ve netlenmemiş olduğunu söyler), Custom taşımaz. HR-REF §4.4.4; PAGES
+   §B.7. Adlandırılmış sapma: PAGES §B.7'nin sütun listesi. Ödenen tutarı değiştirmez.
+9. **T16 → (a)** şubede Total, Fixed, Overtime sabit. PAGES §B.13; HR-REF §4.5.3.
+10. **T18 → (a)** veri kalitesi uyarısı Overtime sayfasında. PAGES §C.8/4; HR-REF §4.7/15. Kart seçimi: kaynağın iki uyarısından biri;
+    punch göndermeyen şube uyarısı backlog'da.
+11. **T19 → (a)** merkez şube seçicisini işletmenin tamamı seçeneği dahil kullanır. Ç1 (kullanıcı kabulü 2026-12-09); HR-REF §4.6. Adlandırılmış sapma:
+    kaynağın tek şube seçimi.
+12. **T22 → (a)** Faz E öncesi kilitler kalır, yeniden kilitleme merkezindir. HR-REF §4.4.4; [ADR 0053](0053-calisilan-saat-kilidi-ve-parity-yayini.md).
+13. **T23 → (a)** hesap kararları bu ADR'nin notudur. Bu ADR'nin konusu (kullanıcı kabulü 2026-12-09); CLAUDE.md §10.
+
+**Kullanıcı kararı bekleyenler:** T5, T6, T7, T8, T9, T10, T14, T17, T20, T21 ve ADR 0053'ün Faz E notu (M17-38 seçim 15). T5, T14 ve T20
+koordinatörün onay listesindeydi ve oradan çıkarıldı:
+- T5'in önerisi HR-REF §4.4.1'in açık takvim Pazar'ından kartın kendi gerekçesiyle sapar (üçüncü göz, 2026-12-23);
+- T14'ünki kaynağa değil bir koordinatör kararına (Q99 (b), 2026-12-22) dayanır;
+- T20'ninki yalnız kartın kendi gerekçesine dayanır.

@@ -41,61 +41,29 @@
 # its OP-4 block says which sections were superseded), docs/plan/m7-portal.md (the M7-06
 # record) and docs/plan/m10-platform.md (OP-4's and OP-10A's records, which name these
 # tests as what B removes). danglingBudget was raised in the same change.
+# 2026-12-23: THIRTY-EIGHT entries removed (58 -> 20), every one by repairing the citation at its
+# source: a name cut at a line end or by an ellipsis, a case-only rename, a doc header naming the wrong
+# function, a family written with * or {…}, or a claim about a renamed test that had gone stale (the
+# SecFetchSite counted limit is closed; the removed OffersNoWriteAtAll's "exists to prevent" names its
+# replacement). What stays is deliberate history: a removed, renamed or reversed test named BY the
+# record of its removal, rename or reversal, and the sanctioned entries above. No test was added.
 TestAccount
-TestAccount_TheSignUpConfirmation
-TestAdminReset_TheUndeliverableLineClaimsOnly
 TestAnomalies_EveryQueryBindsTheTenant
-TestBilling_FoundingWarning
-TestBilling_SaysTheCountIsAFloor
-TestCheckinDB_PracticeThenDirection
-TestCheckinDB_Row4
-TestCode_NoExportedAccessor
-TestConfirmation_IsBoundToTheACTIONAndNotOnlyToThe
 TestCookieSeparation
 TestDriver_NoChangeKeyIsEverEmittedForApplicationKeyZero
-TestEmployeeActions_CrossOriginCostsNoResolverRead
-TestEmployeeActions_SecFetchSiteSameSitePasses
 TestEmployeeDeactivate_TheConfirmationStepIsNotEnforced
 TestEmployeesSection_OffersNoWriteAtAll
-TestForbiddenColumn_RefusesTheFiveByName
-TestGetAdminByEmail
 TestLanding_OffersNoLinkToAWizardThatIsNotMounted
 TestLegalDB_PublishWritesTheTextTheTrailAndTheSnapshotOrNoneOfThem
-TestManualEntryRecord_RefusesWithoutTheConfirmation
-TestManualQuery_CARRIESTheTenantPredicate
-TestManualQuery_CARRIESTheTenantPredicateItselfIsAText
-TestMarketing_PolicyNamesWhatThePageLoads
-TestMoney_ScaleMatchesTheSchema
 TestNewStore_RefusesAMissingTrail
 TestOperatorGate_EmptyAllowListAdmitsNobody
 TestOperatorGate_IsNotJoinableByRegisteringABusiness
 TestOperatorGate_TheServerRefusesTheRouteItself
 TestOperatorRefusal_ShowsTheCallerTheirOWNIdAndNobodyElses
 TestPanelEmployeesDB_ASecondInvitationDoesNotRetireTheFirst
-TestPanelLandingDB_ManualRecordsKeepTheDate
-TestPanelProblemPages_CountTheWriteRoutesStillTellingReaders
-TestPanelQueries_CarryAnExplicit
 TestPanelScreens_LoadNoScript
 TestPanelScreens_LoadNoScriptAndReachNoThirdParty
-TestPlaqueActions_Are
-TestPlaqueJourneyDB_TheBudget
-TestPolicyBranchDerivation
-TestPolicyFixtures_DriveEvery
-TestPolicyTables_Keep
 TestPreview_HasNoSUNValidField
-TestRealIP_StripsEveryKnownForwardingHeader
-TestReportExportAuthority
-TestReviewBadge_AFailedCountNeverReadsAsZERO
-TestReviewBadge_PrintsNothingWhenTheQueueIsMEASUREDEmpty
-TestReviewDB_ALongNoteIsCutAndTheManagerIsTOLD
-TestReviewDecision_ADoubleClickSaysYOU
-TestReviewDecision_AMalformedREQUESTSaysNothingAboutTheRECORD
-TestReviewDecision_ConfirmsWhatWasRecordedAndSaysTheRecordIsUNCHANGED
-TestReviewDecision_RefusesAnUnknownOutcomeWithoutTOUCHINGTheDatabase
-TestReviewDecision_TheYoursScreenNeverGUESSESTheOutcome
 TestScreens_CarryNoFormControls
-TestSeedDB_WithoutTheWait
-TestSignupHandler_
-TestStaffQueries_ASubqueryWith
 TestStaffQueries_ASubqueryWithNoWhereIsInvisible
 TestStripTemplComments_

@@ -3573,8 +3573,8 @@ func confirmActionsFromSource(t *testing.T) []string {
 // by `confirm-stale`. Substring matching has now made a net look wider than it is
 // twice in this task.
 //
-// THE BINDING ITSELF is held by TestConfirmation_IsBoundToTheACTIONAndNotOnlyToThe
-// Subject, which went RED under that same mutation across all six pairs.
+// THE BINDING ITSELF is held by TestConfirmation_IsBoundToTheACTIONAndNotOnlyToTheSubject,
+// which went RED under that same mutation across all six pairs.
 func TestVenueRemoval_AConfirmationForOneRowDoesNotOpenAnothersGate(t *testing.T) {
 	f := twoVenues()
 	venueID, deptID := f.firstVenueID(), f.firstDepartmentID()

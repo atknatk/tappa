@@ -135,7 +135,7 @@
 -- The $1::citext cast is EXPLICIT AND INTENT-REVEALING, not required -- and the
 -- difference was measured, because the earlier wording here claimed "required".
 -- Mutation: the accessor's SQL was changed to a bare $1 and every
--- TestGetAdminByEmail* case stayed GREEN (the whole internal/db package did),
+-- TestGetAdminByEmail_* case stayed GREEN (the whole internal/db package did),
 -- because pgx sends an untyped text parameter that Postgres coerces to the
 -- function's citext parameter on its own. The cast is kept as hygiene: it says at
 -- the call site which type this argument is being read as, and it stops a future
