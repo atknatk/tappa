@@ -145,11 +145,11 @@ func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 		"a drawn month": {headOffice(), otRows, otFigures, otJune, http.StatusOK},
 		"a person nobody can see here": {branch, otRows, otFigures, otJune + "&person=" + cardPersonOther.String(),
 			http.StatusNotFound},
-		"the rows failing": {headOffice(), func() *fakeOvertimeRows { r := otRows(); r.err = otNamedErr; return r },
+		"the rows failing": {headOffice(), func() *fakeOvertimeRows { r := otRows(); r.err = errOvertimeNamed; return r },
 			otFigures, otJune, http.StatusServiceUnavailable},
 		"the figures failing": {headOffice(), otRows, func() *fakeOvertimeFigures {
 			f := otFigures()
-			f.err = otNamedErr
+			f.err = errOvertimeNamed
 			return f
 		}, otJune, http.StatusServiceUnavailable},
 		"the read cap": {headOffice(), otRows, func() *fakeOvertimeFigures {
@@ -157,7 +157,7 @@ func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 			f.err = grid.ErrTooMany
 			return f
 		}, otJune, http.StatusOK},
-		"the branch name failing": {func() otOptions { o := branch; o.venueErr = otNamedErr; return o }(), otRows, otFigures,
+		"the branch name failing": {func() otOptions { o := branch; o.venueErr = errOvertimeNamed; return o }(), otRows, otFigures,
 			otJune, http.StatusOK},
 	} {
 		var buf bytes.Buffer
@@ -178,8 +178,8 @@ func TestOvertime_TheLogCarriesNoPersonNoMinutes(t *testing.T) {
 	}
 }
 
-// otNamedErr is a reader failure whose text carries what a domain error could: a person's name, minutes, a leave type.
-var otNamedErr = fmt.Errorf("read Ada Abela's annual leave, 2h 5m: %w", errors.New("down"))
+// errOvertimeNamed is a reader failure whose text carries what a domain error could: a person's name, minutes, a leave type.
+var errOvertimeNamed = fmt.Errorf("read Ada Abela's annual leave, 2h 5m: %w", errors.New("down"))
 
 // overtimeEngine is the engine's arithmetic: the overtime reader's to call (M17-38), never the page's.
 var overtimeEngine = []string{"Net", "Month", "Week", "CreditDays", "PayTypeOn", "Eligibility", "WeeklyThreshold", "LeaveMinutes", "LeaveDayMinutes"}
