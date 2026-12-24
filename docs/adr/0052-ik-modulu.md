@@ -1923,7 +1923,7 @@ dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan 
 13. **T23 → (a)** hesap kararları bu ADR'nin notudur. Bu ADR'nin konusu (kullanıcı kabulü 2026-12-09); CLAUDE.md §10.
 14. **T21 → (a)** ayrı anahtar yok: Faz E, Work Hours anahtarı açık işletmede görünür; duyuru metni onaylandı. **Kullanıcı kararı
     2026-12-24 (duyuru onay), koordinatör iletti.** Metin İngilizce bloğun aynısıdır (`web/templates/pages/announcement.templ`); son
-    paragrafı T22 (a) ve koordinatörün ilettiği T8 (a) ile doğrudur, başka bir cevapta yeniden onaya gider. Duyuru panel kabuğunun her
+    paragraf T8 (a) cevabıyla doğrudur; T8'in kaydı `m17-t8-prelock`'ta. Başka bir cevapta metin yeniden onaya gider. Duyuru panel kabuğunun her
     bölümünde, Overtime sayfasının kapısıyla (`overtimeOn`) ve yalnız sahibe ve merkeze (`permission.HeadOffice`; kipi `locations` olan
     yönetici görmez); üyelik kapatana dek. Kapatma üyeliğin kendi tercihidir, yetki değildir: 00128'in tablosunda altıncı anahtar
     `announce.overtime`, değer `{"dismissed": true}` (migration **00165**; 00163–00164 başka bir dalda). Tercih yazmaları gibi

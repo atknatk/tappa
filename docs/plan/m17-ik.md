@@ -9945,10 +9945,11 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   önceki fazların notları oradadır; CLAUDE.md §10. Not 2026-12-23'te ADR 0052'nin *Faz E notu* olarak başladı; kapanış onu *"Faz E
   kapandı"* notuna çevirir.
 - **T21 → (a)** ayrı anahtar yok; duyuru metni onaylı. **Kullanıcı kararı 2026-12-24 (duyuru onay), koordinatör iletti.** Metin onaylı
-  İngilizce bloğun aynısıdır; son paragrafı T22 (a) ve koordinatörün ilettiği T8 (a) ile doğrudur. Uygulama (`m17-t21-announce`):
+  İngilizce bloğun aynısıdır; son paragraf T8 (a) cevabıyla doğrudur; T8'in kaydı `m17-t8-prelock`'ta. Uygulama (`m17-t21-announce`):
   - Kim görür: Work Hours anahtarı açık işletmede (Overtime sayfasının kapısı `overtimeOn`), yalnız sahip ve merkez
     (`permission.HeadOffice`); kipi `locations` olan yönetici görmez ve kabuğu onun için okuma yapmaz.
   - Ne zamana dek: üyelik *Dismiss*'e basana dek; kapatma üyelik başınadır (iki işletmedeki kişi her üyeliği ayrı kapatır).
+  - Askıdaki işletmede çizilmez (kapatma yazması askıda reddedilir, düğme bozuk görünmesin); askı kalkınca, kapatılmadıysa yeniden görünür.
   - Depolama: 00128'in `admin_preferences`'ında altıncı anahtar `announce.overtime`, değer `{"dismissed": true}`; migration **00165**
     yalnız anahtar CHECK'ini genişletir (00163–00164 başka dalda). Yeni tablo, yetki ve `privCatalogAllowed` satırı yok; tercih yazmaları
     gibi `audit_log` satırı yok.
