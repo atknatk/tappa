@@ -1994,7 +1994,7 @@ genişletir — T7 (a) ve T10 (a) ile 00163 ve 00164 (`m17-t7-t10-snapshot`) ve 
    rakamlar `TestShifts_TheTwoViews`). CI 51594669019'da okundu.
 7. **Kapsam.** `internal/domain/overtime` %100,0, `internal/domain/parity` %100,0 (M17-38 seçim 1'in %90+'ı; CI 51594669019'ın kapsam adımı, `continue-on-error`).
 8. **Plan maliyeti.** Üç tohum ölçümü, rakamlar CI 51594669019'ın log'unda, adım *"The seed's query plans, printed"*: M17-38 Kabul 12
-   38 kişi, 9 ifade, 44 ms, her ifade bir kez gönderildi; M17-39 seçim 10 34 satır, 17 ifade, 65 ms, her ifade bir kez gönderildi; M17-40 seçim 11 merkez satırları 47 satır, 7 ifade, 28 ms; en büyük şube 14 satır, 7 ifade, 8 ms; bütün sayfa 200 satır, 16 ifade, 68 ms.
+   38 kişi, 9 ifade, 44 ms, her ifade bir kez gönderildi; M17-39 seçim 10 34 satır, 17 ifade, 65 ms, her ifade bir kez gönderildi; M17-40 seçim 11 merkez satırları 47 satır, 7 ifade, 28 ms; en büyük şube 14 satır, 7 ifade, 8 ms; bütün sayfa durum 200, 16 ifade, 68 ms.
 9. **Sorular — cevap ve kaydın yeri.**
    - Cevaplı (yukarıdaki *Faz E notu*, madde numarasıyla): T1 (1), T2 (2), T3 (3), T4 (4), T11 (5), T12 (6), T13 (7), T15 (8), T16 (9),
      T18 (10), T19 (11), T22 (12), T23 (13), T7 (14), T10 (15), T8 (17), T21 (18), T5 (19), T6 (20), T9 (21), T14 (22), T17 (23), T20 (24). Uygulandıkları kartlar: T1–T4, T11 → M17-38; T12, T13, T15, T16 →
