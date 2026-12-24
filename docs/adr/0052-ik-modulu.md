@@ -1921,9 +1921,18 @@ dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan 
     kaynağın tek şube seçimi.
 12. **T22 → (a)** Faz E öncesi kilitler kalır, yeniden kilitleme merkezindir. HR-REF §4.4.4; [ADR 0053](0053-calisilan-saat-kilidi-ve-parity-yayini.md).
 13. **T23 → (a)** hesap kararları bu ADR'nin notudur. Bu ADR'nin konusu (kullanıcı kabulü 2026-12-09); CLAUDE.md §10.
+14. **T5 → (b)** hafta, kişinin Pazar iş günü bittiğinde biter (ertesi Pazartesi'nin kesiminde). kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış sapma:
+    HR-REF §4.4.1'in takvim Pazar'ı.
+15. **T6 → (a)** çalışılan dakika bütün lokasyonları ve eş mekânı sayar; şube görünümü merkezin tek rakamını görür, dökümü görmez.
+    kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; HR-REF §4.7/10. Adlandırılmış bedel: eş mekân sınırına (Q99 (b), GRP-1) bir süre sızar; adı, günü ve saati sızmaz.
+16. **T9 → (a)** kredinin izni görünümsüz okunur, kişi başına tek sayı. kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış istisna `leave/view.go`'nun
+    başlığında; Y2a'nın ötesine bir sayı sızar, kayıt sızmaz.
+17. **T14 → (a)** sınırlı ziyaretçinin Fixed ve Overtime'ı şubede *"—"*. kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; Q99 (b)'nin en dar görünümü. Bedel: şube o
+    ziyaretçinin fazla mesaisini görmez, merkez görür.
 
-**Kullanıcı kararı bekleyenler:** T5, T6, T7, T8, T9, T10, T14, T17, T20, T21 ve ADR 0053'ün Faz E notu (M17-38 seçim 15). T5, T14 ve T20
-koordinatörün onay listesindeydi ve oradan çıkarıldı:
+**Kayıt bekleyenler:** T7, T8, T10, T17, T20, T21 ve ADR 0053'ün Faz E notu (M17-38 seçim 15) — kullanıcı 2026-12-24 07:05Z'de
+hepsinde öneriyi seçti (koordinatör iletti); her biri kendi dalında buraya girer. T5, T14 ve T20 koordinatörün onay listesindeydi ve
+oradan çıkarılmıştı (T5 ve T14 yukarıda 14 ve 17):
 - T5'in önerisi HR-REF §4.4.1'in açık takvim Pazar'ından kartın kendi gerekçesiyle sapar (üçüncü göz, 2026-12-23);
 - T14'ünki kaynağa değil bir koordinatör kararına (Q99 (b), 2026-12-22) dayanır;
 - T20'ninki yalnız kartın kendi gerekçesine dayanır.
@@ -1948,10 +1957,11 @@ uzak dallara karşı yeniden ölçülür. Uygulanmış hiçbir migration değiş
 4. **Tek yol.** Motor yalnız M17-38'in okuyucusundan çağrılır (`TestOvertime_OnlyTheReaderCallsTheEngine`); Fixed yalnız okuyucudan
    (`TestFixed_ComesFromTheReaderAlone`), plan yalnız `shifts.PlannedMinutes`'tan (`TestPlanned_OnlyShiftsLaysThePlanOut`); Overtime
    sayfasının taraması M17-40'ındır. Kapanışta okunur.
-5. **Görünüm.** Şube görünümü Fixed, Overtime, Planned ve Difference okumaz: okuyucunun kapısı ve handler'ın kemeri (M17-39 kod
-   seçimleri). T16 (a) şubenin sabit setini verir (Total, Fixed, Overtime); şubenin Fixed ve Overtime'ı **Bekleyen: T6, T9**, o güne dek
-   şube ikisini de okumaz. Overtime sayfasında da (M17-40) şube görünümü okuyucuyu çağırmaz: satırlarını alır, rakamları henüz yok
-   olarak işaretlenir. Şubenin rakamları **Bekleyen: T6, T9, T14** (M17-40).
+5. **Görünüm.** Şube görünümü Fixed ve Overtime'ı merkezin tek rakamıyla okur (T6 (a), T9 (a)), Planned ve Difference okumaz (T16 (a)
+   sabit seti: Total, Fixed, Overtime); sınırlı ziyaretçi *"—"* (T14 (a)). Overtime sayfasında (M17-40) şube okuyucuyu merkezin
+   cevaplarıyla çağırır. Eş mekânın adı, günü ve saati şubeye çizilmez (`TestGridDB_ABranchDrawsHeadOfficesFigures`,
+   `TestGridDB_ALimitedVisitorsColumnsAreADashInABranch`, `TestOvertime_ABranchGetsHeadOfficesFigure`,
+   `TestOvertimeRowsDB_TheVenuesWorkedArms`). Kapanışta okunur.
 6. **Goldenlar.** Holding'siz panel sayfaları bayt bayt aynı kalmalıdır (`TestHoldinglessPanels_AreByteIdenticalToTheGolden`,
    `TestHoldinglessViews_AreByteIdenticalToTheGolden`). Shifts'te değişen yalnız ipucu olmalıdır (T12 (a); `TestShifts_TheHeadersSayWhatTheyCount`,
    rakamlar `TestShifts_TheTwoViews`). Kapanışta okunur.
@@ -1960,12 +1970,11 @@ uzak dallara karşı yeniden ölçülür. Uygulanmış hiçbir migration değiş
    Kapanışta okunur.
 9. **Sorular — cevap ve kaydın yeri.**
    - Cevaplı (yukarıdaki *Faz E notu*, madde numarasıyla): T1 (1), T2 (2), T3 (3), T4 (4), T11 (5), T12 (6), T13 (7), T15 (8), T16 (9),
-     T18 (10), T19 (11), T22 (12), T23 (13). Uygulandıkları kartlar: T1–T4, T11 → M17-38; T12, T13, T15, T16 → M17-39; T18, T19 → M17-40;
-     T22, T23 → M17-41.
-   - **Bekleyen:** T5 (hafta ne zaman biter; M17-38 seçim 9) · T6 (çalışılan dakika ve görünüm; M17-38 seçim 6, M17-39) · T7 (kilitli
-     hafta; M17-38 seçim 11, M17-39 seçim 6, M17-40) · T8 (Faz E öncesi kilit ayın netinde; M17-38, M17-40) · T9 (kredinin görünümü;
-     M17-38 seçim 7) · T10 (uygunluk kilitte donar mı; M17-38, M17-39) · T14 (sınırlı ziyaretçinin Overtime'ı; M17-39, M17-40) · T17 (kredi
-     satırı; M17-40) · T20 (özet ve footer; M17-40) · T21 (yayın; M17-41).
+     T18 (10), T19 (11), T22 (12), T23 (13), T5 (14), T6 (15), T9 (16), T14 (17). Uygulandıkları kartlar: T1–T4, T11 → M17-38; T12, T13,
+     T15, T16 → M17-39; T18, T19 → M17-40; T22, T23 → M17-41; T5, T6, T9 → M17-38, M17-39, M17-40; T14 → M17-39.
+   - **Bekleyen (kayıt):** T7 (kilitli hafta; M17-38 seçim 11, M17-39 seçim 6, M17-40) · T8 (Faz E öncesi kilit ayın netinde; M17-38,
+     M17-40) · T10 (uygunluk kilitte donar mı; M17-38, M17-39) · T17 (kredi satırı; M17-40) · T20 (özet ve footer; M17-40) · T21 (yayın;
+     M17-41). Kullanıcı 2026-12-24 07:05Z'de cevapladı; kayıtları kendi dallarında.
    - Her cevap geldiğinde kaydı buraya, dayanağıyla (kullanıcı kararı ya da kaynağın bölümü) girer; dayanaksız öneri girmez.
 10. **ADR 0053.** Faz E notu (görüntünün şeması, M17-38 seçim 15) *"öneri"*den *"Kabul edildi"*ye kullanıcının kabulüyle döner. **Bekleyen:
     kullanıcının kabulü.**

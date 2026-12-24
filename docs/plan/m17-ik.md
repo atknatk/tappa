@@ -9325,18 +9325,28 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **Kullanıcıya taşındı: T5** (hafta ne zaman biter; üçüncü göz, 2026-12-23). Öneri (b) HR-REF §4.4.1'in açık takvim Pazar'ı kuralından
   kartın kendi gerekçesiyle (Pazar gece vardiyasının Pazartesi sabahki çıkışı) sapar; koşul (iii).
 - **T11 → (a)** ödeme dönemi satırı olmayan kişi `no_pay_type` nedeniyle uygunsuzdur. Dayanak: HR-REF §1.2.4.
-- **Açık, kullanıcı kararı bekler:** T5, T6, T7, T8, T9, T10 ve ADR 0053'ün Faz E notu (seçim 15). Kullanıcının karar dosyasındadır.
+- **T5 → (b)** hafta, kişinin Pazar **iş günü** bittiğinde biter (ertesi Pazartesi'nin kesiminde). Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış
+  sapma: HR-REF §4.4.1'in takvim Pazar'ı (gerekçe: Pazar gece vardiyasının Pazartesi sabahki çıkışı sahte açık bırakmaz). Kod zaten
+  (b)'yi geçiriyordu; yorumlar karara döndü (`m17-t6-t9-branch`). Kabul 4'ün Pazar gecesi DB vakası açıktır.
+- **T6 → (a)** çalışılan dakika bütün lokasyonları ve eş mekânı sayar; şube görünümü merkezin tek rakamını görür, dökümü görmez.
+  Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; HR-REF §4.7/10. Adlandırılmış bedel: Q99 (b)/GRP-1'in eş mekân sınırına bir **süre** sızar; eş mekânın adı,
+  günü ve saati sızmaz (`TestGridDB_ABranchDrawsHeadOfficesFigures`, `TestOvertimeRowsDB_TheVenuesWorkedArms`).
+- **T9 → (a)** kredinin izni görünümsüz okunur (`CreditView: ViewAll`), kişi başına tek sayı. Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış istisna
+  `internal/domain/leave/view.go`'nun başlığındadır; bedel: Y2a'nın ötesine bir **sayı** sızar, kayıt, tip, gün ve gerekçe sızmaz.
+  İki şubeye yayılan kaydın şube görünümünde düşmediği `TestGridDB_ABranchDrawsHeadOfficesFigures`'ta ölçülür.
+- **Açık, kullanıcı kararı bekler:** yok. T7, T8, T10 ve ADR 0053'ün Faz E notunu kullanıcı 2026-12-24 07:05Z'de cevapladı
+  (koordinatör iletti); kayıtları kendi dallarında girer.
 
 **Cevaptan önce kodlanabilir (M17-38).**
 - Saf `internal/domain/overtime` paketi: seçim 3, 5 ve 8 (T1, T2, T3, T11'in cevaplarıyla); seçim 4 (ay neti; *"kilitten önce
   hesaplanmamış"* hafta durumu T8'den sonra eklenir); seçim 7'nin kredi kuralı (T4 ile, Q92'nin istisnası dahil); seçim 13; OT-01…09,
-  MN-01…11 (Kabul 4 T5'e bağlıdır, *Bekleyen*'dedir). Bitmiş haftanın girdisi (`Finished`) paketin türünde bir alandır, onu hesaplayan kural (seçim 9) T5'tir. Kilitli haftanın
+  MN-01…11 (Kabul 4'ün kuralı T5 (b)'dir; Pazar gecesi DB vakası açıktır). Bitmiş haftanın girdisi (`Finished`) paketin türünde bir alandır, onu hesaplayan kural (seçim 9) T5'tir. Kilitli haftanın
   girdisi bugün bir alan değildir: okuyucu her haftayı canlı girdiyle hesaplar (`grid.LiveWeeks`, T7'nin tek bağlantı satırı). T7 (a)
   motorun `Input`'una donmuş yükümlülük alanını, T8 de *"kilitten önce hesaplanmamış"* hafta durumunu ekler; ikisi cevapla gelir.
 - Seçim 1'in iki katmanı ve `grid.Credits` arayüzü; seçim 2 (parity anahtarı), seçim 12 (tatil uyarısı, `workHoursOn`), seçim 14.
 - `leave/credit.go`'nun gün kümesi, **görünüm parametresi hariç** (T9).
-- **Bekleyen:** seçim 9'un bitmiş hafta kuralı ve Kabul 4 (T5); seçim 6'nın eş mekân ve görünüm kuralı (T6); seçim 10'un migration'ı ve freezer değişikliği (T7, T10, ADR 0053'ün notu);
-  seçim 11'in kilitli hafta okuması (T7); Faz E öncesi kilit (T8); kredinin görünümü (T9).
+- **Bekleyen:** seçim 10'un migration'ı ve freezer değişikliği (T7, T10, ADR 0053'ün notu); seçim 11'in kilitli hafta okuması (T7);
+  Faz E öncesi kilit (T8). Seçim 9 (T5 (b)), seçim 6 (T6 (a)) ve kredinin görünümü (T9 (a)) cevaplandı ve uygulandı.
 
 **Kodun kart seçimleri (M17-38, 2026-12-23; `internal/domain/overtime`).**
 - **Ayın nedeni:** `MonthResult.Eligible` kişinin istihdamlı haftalarından en az biri uygunsa doğrudur. Değilse `Reason` en geç
@@ -9582,20 +9592,24 @@ taşımaz (koordinatörün kararı, 2026-12-24; okuyucunun `workhours.OneWeek`'i
   der: haftalık ve birim başınadır, bordronun rakamı Overtime sayfasının netidir. **Ödenen tutarı değiştirmez:** hesap M17-38'in tek
   fonksiyonudur, dosya grid'in rakamını yazar; `main` öncesi satırı gerekmez.
 - **T16 → (a)** şube görünümü: Total, Fixed, Overtime sabit, menü yok. Dayanak: PAGES §B.13, HR-REF §4.5.3.
-- **Kullanıcıya taşındı: T14** (sınırlı ziyaretçinin Overtime'ı). Önerisi (a) kaynağa dayanmaz (HR-REF §4.3.7 ziyaretçi satırının bütün
+- **T14 → (a)** sınırlı ziyaretçinin (ev birimi izleyicinin görünümü dışında) Fixed ve Overtime'ı *"—"*: kontrat ve uygunluk okunmaz.
+  Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; Q99 (b)'nin en dar görünümü. Bedel: şube o ziyaretçinin fazla mesaisini görmez, merkez görür
+  (`TestGridDB_ALimitedVisitorsColumnsAreADashInABranch`).
+- **Kullanıcıya taşınmıştı: T14** (sınırlı ziyaretçinin Overtime'ı). Önerisi (a) kaynağa dayanmaz (HR-REF §4.3.7 ziyaretçi satırının bütün
   dakikasını fazla mesai sayar); dayanağı Q99 (b)'dir ve Q99 bir **koordinatör** kararıdır (2026-12-22, kullanıcının verdiği yetkiyle),
   kullanıcı kararı değildir. Şube yöneticisinin ne gördüğü sorusudur; kullanıcının karar dosyasındadır.
-- **Açık, kullanıcı kararı bekler:** T14; seçim 6'nın sütunları T7 ve T10'a, şube görünümündeki Fixed'in kaynağı T6 ve T9'a bağlıdır.
+- **Açık:** seçim 6'nın sütunları T7 ve T10'a bağlıdır (kullanıcı 2026-12-24 07:05Z'de cevapladı; kaydı kendi dalında). Şube
+  görünümünün Fixed ve Overtime'ı T6 (a) ve T9 (a)'yla merkezin rakamıdır (M17-38 *Cevaplar*).
 
 **Cevaptan önce kodlanabilir (M17-39).**
 - Seçim 3 (Planned ve Difference; `shifts.PlannedMinutes`), 4 (biçim ve footer), 5 (sütun menüsü), 7 (ipuçları), 8 (Shifts, T12 (a)),
   9 (XLSX, T15 (a)), 10 (plan maliyeti) ve şubenin sabit sütun seti (T16 (a)).
 - Seçim 1 ve 2'nin ev ve kapsamlı ziyaretçi satırları, kilitsiz haftada ve merkezin `all` görünümünde (orada T6 ve T9'un cevabı rakamı
   değiştirmez).
-- **Bekleyen:** seçim 6 (kilitli hafta; T7, T10; 00164'ün `planned_minutes`'ı ADR 0053'ün notuna bağlı); sınırlı ziyaretçi hücresi (T14);
-  şube görünümünde Fixed ve Overtime'ın okuması (T6, T9).
-  - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
-    reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
+- **Bekleyen:** seçim 6 (kilitli hafta; T7, T10; 00164'ün `planned_minutes`'ı ADR 0053'ün notuna bağlı).
+- **Uygulandı (`m17-t6-t9-branch`):** şube görünümü Fixed ve Overtime'ı okur (T6 (a), T9 (a); sabit set T16 (a): menü, Planned ve
+  Difference yok); Week dosyası şubede de iki sütunu taşır (T15 (a)); gün modalının yenilenen satırı şubede iki sütunu tutar, plan
+  bayrağı düşer. Sınırlı ziyaretçi *"—"* (T14 (a)). `OvertimePerson.PartnerPunches` (c)'nin girdisiydi; hiçbir çağıran okumaz.
 
 ## M17-40 — Overtime sayfası
 
@@ -9692,7 +9706,7 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
    - Giriş (kendi metnimiz; anlamı PAGES §C'nin giriş cümlesinindir): *"Overtime in {Month Year} at {branch}, for staff with weekly
      contract hours. Approved leave reduces the hours a week is due, and the month is netted: each person shows overtime or a
      deduction, not both."*
-   - Pencere notu (**T6 ve T5'e bağlı**, aşağıda *Bekleyen*): ayın haftalarının tarih aralığını, saatlerin hangi şubelerden sayıldığını
+   - Pencere notu (cevapları T6 (a) ve T5 (b); metni henüz çizilmedi, aşağıda *Bekleyen*): ayın haftalarının tarih aralığını, saatlerin hangi şubelerden sayıldığını
      ve bitmemiş ayda haftanın ne zaman sayıldığını söyler. Metni T6'nın (bütün şubeler ya da şubenin görünümü) ve T5'in cevabıyla
      yazılır. Kaynağın bordro ekranına göndermesi alınmaz; Tappa'da bordro ekranı yok.
    - Netlenmediği hatırlatılır: Work Hours'un Overtime sütunu (M17-39 seçim 7) haftalık ve birim başınadır, bu sayfa net (PAGES §C.7).
@@ -9821,17 +9835,17 @@ Work Hours bağlantısı; T18'e göre uyarı.
   şube seçimi; erişim genişlemez, yalnız aynı kapsam tek ekranda okunur.
 - **Kullanıcıya taşındı: T20** (özet kutucuğu ve footer toplamı). Önerisi (a) kaynağın tek işaretli toplamından yalnız kartın gerekçesiyle
   (bordronun okunuşu) sapar; ne bir kullanıcı kararına ne kaynağa dayanır.
-- **Açık, kullanıcı kararı bekler:** T17, T20. Sayfanın şubeye gösterdiği rakamlar T6, T9 ve T14'e, kilitli hafta T7, T8 ve T10'a bağlıdır.
+- **T6 → (a), T9 → (a)** (M17-38 *Cevaplar*): şube görünümü okuyucuyu merkezin cevaplarıyla çağırır, kişi başına merkezin rakamı
+  (`TestOvertime_ABranchGetsHeadOfficesFigure`). *"Henüz yok"* cümlesi ve `Pending` kalktı. Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti.
+- **Açık:** T17, T20 ve kilitli hafta (T7, T8, T10) — kullanıcı 2026-12-24 07:05Z'de cevapladı; kayıtları kendi dallarında.
 
 **Cevaptan önce kodlanabilir (M17-40).**
 - Seçim 1 (rota, kapı, sekme), 2 (görünüm ve seçici, T19 (a)), 3 (satır kümesi), 4 (ev birimi), 6 (uygunsuzluk metinleri, T3 (a)),
   8 (metinler; kredi satırı ve pencere notu hariç), 9 (kontroller ve durumlar), 10, 11, 12 (uyarı, T18 (a)) ve 13.
 - Seçim 5'in kilitsiz haftası, kredi satırı hariç; seçim 7'nin kilitsiz ayı, footer ve özet kutucuğu hariç.
 - **Bekleyen:** seçim 5'in kredi satırı (T17), kilitli hafta hücresi (T7, T10) ve Faz E öncesi kilidin cümlesiyle Month Net'i (T8);
-  seçim 7'nin footer ve özet kutucuğu (T20); seçim 8'in pencere notu (T6, T5); şube görünümünün rakamları (T6, T9, T14).
-  - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
-    reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
-  - T9 notu: (b) seçilirse şube kapsamı boş olan yönetici okuyucudan önce durdurulur; `ErrInvalid` değil boş sayfa alır.
+  seçim 7'nin footer ve özet kutucuğu (T20); seçim 8'in pencere notu (cevapları T5 (b) ve T6 (a); metni çizilmedi).
+  - T9 notu: şube kapsamı boş olan yönetici okuyucudan önce durdurulur (boş sayfa), T9 (a)'da da aynen.
 - **Çizildi (sayfa parity anahtarının arkasında canlı):** şube adı (seçim 8'in *"{branch}"*'i), *"netlendi"* hatırlatması ve T18 (a)
   uyarısı dilim 3a'da (`ff432d92`); seçim 10'un kehribar satırı dilim 3b'de. Kodlanabilir olup çizilmemiş madde kalmadı.
 - **Kehribar satır (seçim 10, dilim 3b):** kişinin aydaki çalışılmış kayıtları (sayılabilir küme; reddedilmiş `flag` hariç, bekleyen
