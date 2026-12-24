@@ -647,8 +647,13 @@ fi
 # Missing tables and columns (an older dump) match nothing rather than raise: to_regclass and
 # pg_attribute, not a cast.
 # =================================================================================
+# floor_n counts the list the check reads, so the PASS sentence cannot name a number the list no longer has
+# (it said "nineteen" over twenty-three).
 floor_tables=""
-for t in $trunc_tables; do [ "$t" = transactions ] || floor_tables="$floor_tables $t"; done
+floor_n=0
+for t in $trunc_tables; do
+  [ "$t" = transactions ] || { floor_tables="$floor_tables $t"; floor_n=$((floor_n + 1)); }
+done
 PRIV_FLOOR_SQL="SELECT 'default for new tables: ' || x.privilege_type
   FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) x
   WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = 'tappa_owner')
@@ -672,7 +677,7 @@ PRIV_FLOOR_SQL="SELECT 'default for new tables: ' || x.privilege_type
       OR (v.p = 'DELETE' AND has_table_privilege('tappa_app', s.r, 'DELETE')));"
 psql_to "$TMP/have.privfloor" "$PRIV_FLOOR_SQL"
 if [ ! -s "$TMP/have.privfloor" ]; then
-  ok "privileges, whatever the dump says: the default for new tables gives tappa_app SELECT, INSERT at most; tappa_app may not UPDATE tags' key columns, DELETE a tags row or UPDATE/DELETE the other nineteen append-only tables"
+  ok "privileges, whatever the dump says: the default for new tables gives tappa_app SELECT, INSERT at most; tappa_app may not UPDATE tags' key columns, DELETE a tags row or UPDATE/DELETE the other $floor_n append-only tables"
 else
   bad "tappa_app holds, whatever the dump says: $(tr '\n' ';' < "$TMP/have.privfloor")
         'default for new tables' means the runbook's narrowing (A YOLU 4 / B YOLU B3: ALTER DEFAULT PRIVILEGES ... REVOKE UPDATE, DELETE ON TABLES FROM tappa_app) did not run or was weakened; anything else is a privilege the SOURCE already had -- this restore copied it faithfully, and it must not be in service either."
