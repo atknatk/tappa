@@ -8689,6 +8689,12 @@ satırları hedefli koşuyla okundu; büyük testler yine CI'da bir kez koşar.
      (ölçülmedi). Bugünkü işletmelerin bu ölçeğin çok altında olduğu **ölçülmedi** — hiçbir işletmenin kişisi sayılmadı.
      **Yeniden bakma tetiği:** 300 kişiyi aşan ilk işletmenin anahtarı açılmadan önce ölçüm küme gecikmesiyle yeniden koşulur ve
      `dayread`'de tek ifadelik toplu okumaya (kişi listesi biçimi) karar verilir.
+     **Kapandı (2026-12-24, `m17-batch-bdrows`):** toplu okuma yazıldı — `dayread.ReadPeople`, sorgusu
+     `ListBusinessDayRowsOfPeople` (`db/queries/businessday.sql`); `ParityCutoffs` kişi listesini tek ifadede okur ve her kişinin
+     olguları `dayread.Read`'inkiyle aynıdır (`TestReadPeopleDB_IsReadForEveryPersonAndDay`). Yukarıdaki tablo kişi başına ifade
+     dönemine aittir; yeni gecikme ölçülmedi. Work Hours grid'i aynı okumayı `workhours.ReadWeek`'te bir kez yapar (hafta, sahibi
+     ay ve satırların günleri birlikte); kişi başına ifade kalmadığını iki seed testi denetler
+     (`TestGridPlan_AUnitsWeekOnTheSeed`, `TestOvertimePlan_ABranchsMonthOnTheSeed`).
    - Ölçüm kümenin içinde (Job ya da sunucuda SQL/ikili) koşar; dışarı yalnız toplanmış sayılar çıkar. Satır, ad, e-posta, kod ya da
      kimlik repoya, log'a ya da rapora girmez. Üretim yedeği küme dışında geri yüklenmez (kişisel veri kopyası).
    - Bu oturumdan üretime erişim yoktur: **koşu kullanıcı adımıdır**; kart koşacak ikiliyi/sorguyu ve okuma talimatını hazırlar,

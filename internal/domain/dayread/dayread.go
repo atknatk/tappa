@@ -46,48 +46,141 @@ func Read(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID,
 	if err != nil {
 		return businessday.Facts{}, fmt.Errorf("read the business day's rows: %w", err)
 	}
-	f := businessday.Facts{
+	f := newFacts(from, through)
+	for _, r := range rows {
+		if err := place(&f, dayRow{kind: r.Kind, location: r.LocationID, department: r.DepartmentID,
+			from: r.EffectiveFrom, cutoff: r.DayCutoff, createdAt: r.CreatedAt, id: r.ID}); err != nil {
+			return businessday.Facts{}, err
+		}
+	}
+	return f, nil
+}
+
+// ReadPeople is Read for a set of people in ONE statement (ListBusinessDayRowsOfPeople): each person's facts are the
+// ones Read gives that person -- their own units, history and exceptions, the business's rows, and the tier rows of
+// exactly the venues and departments their own units name (TestReadPeopleDB_IsReadForEveryPersonAndDay). Every asked
+// person has an entry, a person with no rows the business's tier alone, as Read. No person, no statement.
+//
+// The person set is the caller's, and the statement carries no view (the M17-41 audit's named cost): a caller hands
+// it only the people it may read.
+func ReadPeople(ctx context.Context, q *store.Queries, tenantID uuid.UUID, people []uuid.UUID, from, through workweek.Date) (map[uuid.UUID]businessday.Facts, error) {
+	out := make(map[uuid.UUID]businessday.Facts, len(people))
+	ids := make([]uuid.UUID, 0, len(people))
+	for _, id := range people {
+		if _, seen := out[id]; !seen {
+			out[id] = businessday.Facts{}
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.ListBusinessDayRowsOfPeople(ctx, store.ListBusinessDayRowsOfPeopleParams{
+		TenantID: tenantID, EmployeeIds: ids, FromDay: pgDay(from), ThroughDay: pgDay(through),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the business day's rows: %w", err)
+	}
+	tiers := newFacts(from, through)
+	own := make(map[uuid.UUID]*businessday.Facts, len(ids))
+	for _, id := range ids {
+		f := newFacts(from, through)
+		own[id] = &f
+	}
+	for _, r := range rows {
+		row := dayRow{kind: r.Kind, location: r.LocationID, department: r.DepartmentID,
+			from: r.EffectiveFrom, cutoff: r.DayCutoff, createdAt: r.CreatedAt, id: r.ID}
+		switch r.Kind {
+		case "tenant", "location", "department":
+			err = place(&tiers, row)
+		default:
+			if r.EmployeeID == nil {
+				return nil, fmt.Errorf("read the business day's rows: a %s row without its person", r.Kind)
+			}
+			f, asked := own[*r.EmployeeID]
+			if !asked {
+				return nil, fmt.Errorf("read the business day's rows: a %s row of a person not asked", r.Kind)
+			}
+			err = place(f, row)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	for id, f := range own {
+		// The tier rows Read would have read for this person: the business's, and those of the subjects their units
+		// name -- a venue or department only another person's unit names is not theirs.
+		f.Business = tiers.Business
+		for _, u := range f.Units {
+			if rs, ok := tiers.Branches[u.Location]; ok {
+				f.Branches[u.Location] = rs
+			}
+			if u.Department != nil {
+				if rs, ok := tiers.Departments[*u.Department]; ok {
+					f.Departments[*u.Department] = rs
+				}
+			}
+		}
+		out[id] = *f
+	}
+	return out, nil
+}
+
+// dayRow is one row of either statement, as place reads it.
+type dayRow struct {
+	kind                 string
+	location, department *uuid.UUID
+	from                 pgtype.Date
+	cutoff               pgtype.Time
+	createdAt            time.Time
+	id                   uuid.UUID
+}
+
+func newFacts(from, through workweek.Date) businessday.Facts {
+	return businessday.Facts{
 		Branches:    map[businessday.Key][]businessday.Row{},
 		Departments: map[businessday.Key][]businessday.Row{},
 		Window:      workweek.Range{From: from, Through: through},
 	}
-	for _, r := range rows {
-		if !r.EffectiveFrom.Valid {
-			return businessday.Facts{}, fmt.Errorf("read the business day's rows: a %s row without a day", r.Kind)
-		}
-		row := businessday.Row{ID: r.ID, From: dateOf(r.EffectiveFrom), Cutoff: cutoffOf(r.DayCutoff), CreatedAt: r.CreatedAt}
-		switch r.Kind {
-		case "tenant":
-			f.Business = append(f.Business, row)
-		case "location":
-			if r.LocationID == nil {
-				return businessday.Facts{}, fmt.Errorf("read the business day's rows: a branch row without its venue")
-			}
-			f.Branches[*r.LocationID] = append(f.Branches[*r.LocationID], row)
-		case "department":
-			if r.DepartmentID == nil {
-				return businessday.Facts{}, fmt.Errorf("read the business day's rows: a department row without its department")
-			}
-			f.Departments[*r.DepartmentID] = append(f.Departments[*r.DepartmentID], row)
-		case "person":
-			f.Person = append(f.Person, row)
-		case "exception":
-			f.Exceptions = append(f.Exceptions, row)
-		case "unit":
-			if r.LocationID == nil {
-				return businessday.Facts{}, fmt.Errorf("read the business day's rows: a unit row without its venue")
-			}
-			u := businessday.Unit{ID: r.ID, From: row.From, Location: *r.LocationID, CreatedAt: r.CreatedAt}
-			if r.DepartmentID != nil {
-				k := businessday.Key(*r.DepartmentID)
-				u.Department = &k
-			}
-			f.Units = append(f.Units, u)
-		default:
-			return businessday.Facts{}, fmt.Errorf("read the business day's rows: unknown kind %q", r.Kind)
-		}
+}
+
+// place files one row into f by its kind.
+func place(f *businessday.Facts, r dayRow) error {
+	if !r.from.Valid {
+		return fmt.Errorf("read the business day's rows: a %s row without a day", r.kind)
 	}
-	return f, nil
+	row := businessday.Row{ID: r.id, From: dateOf(r.from), Cutoff: cutoffOf(r.cutoff), CreatedAt: r.createdAt}
+	switch r.kind {
+	case "tenant":
+		f.Business = append(f.Business, row)
+	case "location":
+		if r.location == nil {
+			return fmt.Errorf("read the business day's rows: a branch row without its venue")
+		}
+		f.Branches[*r.location] = append(f.Branches[*r.location], row)
+	case "department":
+		if r.department == nil {
+			return fmt.Errorf("read the business day's rows: a department row without its department")
+		}
+		f.Departments[*r.department] = append(f.Departments[*r.department], row)
+	case "person":
+		f.Person = append(f.Person, row)
+	case "exception":
+		f.Exceptions = append(f.Exceptions, row)
+	case "unit":
+		if r.location == nil {
+			return fmt.Errorf("read the business day's rows: a unit row without its venue")
+		}
+		u := businessday.Unit{ID: r.id, From: row.From, Location: *r.location, CreatedAt: r.createdAt}
+		if r.department != nil {
+			k := businessday.Key(*r.department)
+			u.Department = &k
+		}
+		f.Units = append(f.Units, u)
+	default:
+		return fmt.Errorf("read the business day's rows: unknown kind %q", r.kind)
+	}
+	return nil
 }
 
 // Cutoff is the person's business-day cutoff for the instant at, gated by the business-day switch at the SERVER's now

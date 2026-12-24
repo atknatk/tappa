@@ -4701,6 +4701,18 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): every branch names @tenant_id beside RLS; the indexes of 00127 and 00160 lead
 	// with it.
 	ListBusinessDayRows(ctx context.Context, arg ListBusinessDayRowsParams) ([]ListBusinessDayRowsRow, error)
+	// ListBusinessDayRows for a SET of people in one statement (the single path's cutoffs, ledger.ParityCutoffs): the same
+	// rows, the same narrowing, per person -- each person's units, own history and exceptions are narrowed by that person's
+	// own starts (the correlated subqueries name the row's employee_id). A tier row ('tenant' | 'location' | 'department')
+	// carries no person: it is read once for every venue and department any person's units name, and the caller hands each
+	// person only the subjects their own units name (dayread.ReadPeople), so each person's facts are ListBusinessDayRows'.
+	//
+	// THE PERSON SET IS THE CALLER'S (@employee_ids) and the statement carries no view: like the overtime readers, a caller
+	// hands it only people it may read (the M17-41 audit's named cost).
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): every table it touches, every subquery included, names @tenant_id beside
+	// RLS; the indexes of 00127 and 00160 lead with it.
+	ListBusinessDayRowsOfPeople(ctx context.Context, arg ListBusinessDayRowsOfPeopleParams) ([]ListBusinessDayRowsOfPeopleRow, error)
 	// Checkouts in the window with no open check-in for them to close -- the person's previous
 	// record is a checkout (not a correction's surplus), a check-in of an earlier business day, or
 	// nothing: the "check-in missing" list (M15-06; ADR 0032 §A.6, classes (b) other_day and (c) orphan).

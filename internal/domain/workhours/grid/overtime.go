@@ -129,7 +129,7 @@ func (s *Service) Overtime(ctx context.Context, q OvertimeQuery) ([]OvertimePers
 	var out monthRead
 	err = s.data.WithTenant(ctx, q.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		out, err = s.overtime(ctx, store.New(tx), q, ids)
+		out, err = s.overtime(ctx, store.New(tx), monthPre{}, q, ids)
 		return err
 	})
 	if err != nil {
@@ -140,12 +140,20 @@ func (s *Service) Overtime(ctx context.Context, q OvertimeQuery) ([]OvertimePers
 
 // overtimeTx is Overtime in the caller's transaction (the Work Hours grid's, M17-39): the same refusals, the same
 // computation.
-func (s *Service) overtimeTx(ctx context.Context, q *store.Queries, oq OvertimeQuery) (monthRead, error) {
+func (s *Service) overtimeTx(ctx context.Context, q *store.Queries, pre monthPre, oq OvertimeQuery) (monthRead, error) {
 	ids, err := s.overtimeIDs(oq)
 	if err != nil || len(ids) == 0 {
 		return monthRead{}, err
 	}
-	return s.overtime(ctx, q, oq, ids)
+	return s.overtime(ctx, q, pre, oq, ids)
+}
+
+// monthPre is what the Work Hours grid already read for the fold (m17-batch-bdrows): its zone, and the month's
+// countable rows and cutoffs of a superset of the fold's people (prefetch's month). The zero value reads everything,
+// as the Overtime page does.
+type monthPre struct {
+	zone   *time.Location
+	inputs *monthInputs
 }
 
 // overtimeIDs is the reader's gate: the query's refusals (ErrInvalid), the switch (ErrNotAvailable), and the people
@@ -177,14 +185,16 @@ type monthRead struct {
 }
 
 // overtime is Overtime's transaction.
-func (s *Service) overtime(ctx context.Context, q *store.Queries, oq OvertimeQuery, ids []uuid.UUID) (monthRead, error) {
-	clock, err := q.GetTenantClock(ctx, oq.TenantID)
-	if err != nil {
-		return monthRead{}, fmt.Errorf("workhours: read the business's zone: %w", err)
-	}
-	zone, err := time.LoadLocation(clock.Timezone)
-	if err != nil {
-		return monthRead{}, fmt.Errorf("workhours: load the business's zone: %w", err)
+func (s *Service) overtime(ctx context.Context, q *store.Queries, pre monthPre, oq OvertimeQuery, ids []uuid.UUID) (monthRead, error) {
+	zone := pre.zone
+	if zone == nil {
+		clock, err := q.GetTenantClock(ctx, oq.TenantID)
+		if err != nil {
+			return monthRead{}, fmt.Errorf("workhours: read the business's zone: %w", err)
+		}
+		if zone, err = time.LoadLocation(clock.Timezone); err != nil {
+			return monthRead{}, fmt.Errorf("workhours: load the business's zone: %w", err)
+		}
 	}
 	people, err := q.ListOvertimePeople(ctx, store.ListOvertimePeopleParams{TenantID: oq.TenantID, EmployeeIds: ids})
 	if err != nil {
@@ -211,27 +221,9 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, oq OvertimeQue
 	}
 
 	window := oq.Month.ReadWindow()
-	unscoped := permission.ViewAll()
-	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{
-		TenantID:    oq.TenantID,
-		FromAt:      workweek.StartOfDay(window.From, zone).Add(-24 * time.Hour),
-		UntilAt:     workweek.StartOfDay(window.Through.AddDays(1), zone).Add(24 * time.Hour),
-		EmployeeIds: ids,
-		// The full run (choice 6): every venue of the business; a partner venue's punch is kept or dropped below by
-		// the query's Partners rule (T6), never by the statement.
-		ScopeAll:       unscoped.All(),
-		ScopeLocations: unscoped.Locations(),
-		RowLimit:       ledger.ReportEventCap + 1,
-	})
+	rows, cutoffs, err := s.monthInputsOf(ctx, q, pre, oq, ids, window, zone)
 	if err != nil {
-		return monthRead{}, fmt.Errorf("workhours: read the countable punches: %w", err)
-	}
-	if len(rows) > ledger.ReportEventCap {
-		return monthRead{}, ErrTooMany
-	}
-	cutoffs, err := ledger.ParityCutoffs(ctx, q, oq.TenantID, ids, window)
-	if err != nil {
-		return monthRead{}, fmt.Errorf("workhours: %w", err)
+		return monthRead{}, err
 	}
 	book, err := s.credits.Credits(ctx, q, oq.TenantID, oq.CreditView, ids, window)
 	if err != nil {
@@ -345,6 +337,46 @@ func (s *Service) overtime(ctx context.Context, q *store.Queries, oq OvertimeQue
 		out = append(out, OvertimePerson{EmployeeID: p.ID, Month: month, PartnerPunches: pr.HasPunchInRange || pr.Unbucketed > 0})
 	}
 	return monthRead{people: out, holidayCredit: book.HolidayCredit}, nil
+}
+
+// monthInputsOf is the fold's countable rows and cutoffs: the grid's month share when it read one FOR EXACTLY ids
+// (pre.inputs.ids -- its tooMany is a count of that set's rows, and a subset or another set could be under the cap),
+// else the fold's own two statements.
+func (s *Service) monthInputsOf(ctx context.Context, q *store.Queries, pre monthPre, oq OvertimeQuery, ids []uuid.UUID,
+	window workweek.Range, zone *time.Location) ([]store.ListCountablePunchesRow, map[uuid.UUID]workweek.CutoffOf, error) {
+	if pre.inputs != nil && slices.Equal(pre.inputs.ids, sortedIDs(ids)) {
+		if pre.inputs.tooMany {
+			return nil, nil, ErrTooMany
+		}
+		cutoffs := make(map[uuid.UUID]workweek.CutoffOf, len(ids))
+		for _, id := range ids {
+			cutoffs[id] = pre.inputs.cutoff[id]
+		}
+		return pre.inputs.rows, cutoffs, nil
+	}
+	unscoped := permission.ViewAll()
+	rows, err := q.ListCountablePunches(ctx, store.ListCountablePunchesParams{
+		TenantID:    oq.TenantID,
+		FromAt:      workweek.StartOfDay(window.From, zone).Add(-24 * time.Hour),
+		UntilAt:     workweek.StartOfDay(window.Through.AddDays(1), zone).Add(24 * time.Hour),
+		EmployeeIds: ids,
+		// The full run (choice 6): every venue of the business; a partner venue's punch is kept or dropped below by
+		// the query's Partners rule (T6), never by the statement.
+		ScopeAll:       unscoped.All(),
+		ScopeLocations: unscoped.Locations(),
+		RowLimit:       ledger.ReportEventCap + 1,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("workhours: read the countable punches: %w", err)
+	}
+	if len(rows) > ledger.ReportEventCap {
+		return nil, nil, ErrTooMany
+	}
+	cutoffs, err := ledger.ParityCutoffs(ctx, q, oq.TenantID, ids, window)
+	if err != nil {
+		return nil, nil, fmt.Errorf("workhours: %w", err)
+	}
+	return rows, cutoffs, nil
 }
 
 // parityResult is one person's week from the single path: the worked minutes, the days whose leave was punched and

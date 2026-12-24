@@ -177,19 +177,18 @@ func readCutoffs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, evs 
 // figures; the tap path reads the same rows (dayread). A person of the business always resolves (the business tier
 // is NOT NULL, the floor 05:00); a read error fails the read -- never a guessed day.
 //
-// NAMED COST: one statement per person (dayread.Read is a person's read). The claim's parity day reads this function
-// too (internal/domain/claim readParity, M17-37 gate 8); only the claim's gate and its chain path keep dayread.Claim.
+// ONE STATEMENT FOR THE SET (dayread.ReadPeople, m17-batch-bdrows): every person's facts in one read, each the one
+// dayread.Read gives that person -- the named cost "one statement per person" (M17-34 B2, M17-37) is closed. The
+// person set is the caller's. The claim's parity day reads this function too (internal/domain/claim readParity, M17-37
+// gate 8); only the claim's gate and its chain path keep dayread.Claim.
 func ParityCutoffs(ctx context.Context, q *store.Queries, tenantID uuid.UUID, ids []uuid.UUID, rng workweek.Range) (map[uuid.UUID]workweek.CutoffOf, error) {
-	out := make(map[uuid.UUID]workweek.CutoffOf, len(ids))
-	for _, id := range ids {
-		if _, done := out[id]; done {
-			continue
-		}
-		facts, err := dayread.Read(ctx, q, tenantID, id, rng.From.AddDays(-2), rng.Through.AddDays(4))
-		if err != nil {
-			return nil, fmt.Errorf("read the business day: %w", err)
-		}
-		out[id] = facts.CutoffOf()
+	facts, err := dayread.ReadPeople(ctx, q, tenantID, ids, rng.From.AddDays(-2), rng.Through.AddDays(4))
+	if err != nil {
+		return nil, fmt.Errorf("read the business day: %w", err)
+	}
+	out := make(map[uuid.UUID]workweek.CutoffOf, len(facts))
+	for id, f := range facts {
+		out[id] = f.CutoffOf()
 	}
 	return out, nil
 }

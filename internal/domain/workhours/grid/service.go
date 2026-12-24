@@ -165,7 +165,14 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 			labelPeople = append(labelPeople, p.EmployeeID)
 		}
 	}
-	countable, err := prefetch(ctx, q, gq, w)
+	// The columns' month is read with the week when they are read (m17-batch-bdrows): one countable read and one
+	// cutoff read for both.
+	var month *workweek.Range
+	if s.wideFor(gq, g.Lock.Locked) {
+		m := gq.Week.OwningMonth().ReadWindow()
+		month = &m
+	}
+	countable, err := prefetch(ctx, q, gq, w, month)
 	if err != nil {
 		if errors.Is(err, ErrTooMany) {
 			g.TooMany = true
@@ -189,7 +196,7 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 	}
 	out.sites = sites
 	// The Fixed and Overtime columns (M17-39) read before the labels, which are read last.
-	cols, err := s.weekOvertime(ctx, q, gq, w, limited, g.Lock.Locked)
+	cols, err := s.weekOvertime(ctx, q, gq, w, limited, g.Lock.Locked, countable.month)
 	if err != nil {
 		return weekRead{}, err
 	}

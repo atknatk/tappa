@@ -34,7 +34,7 @@ type weekColumns struct {
 // the grid as it is; this mapping is the reader's own answer, so a page whose switch and reader disagree draws no
 // column rather than failing.
 func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead,
-	limited func(workhours.Person) bool, locked bool) (weekColumns, error) {
+	limited func(workhours.Person) bool, locked bool, month *monthInputs) (weekColumns, error) {
 	switch {
 	case gq.Overtime == nil:
 		return weekColumns{}, nil
@@ -55,7 +55,7 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 	if len(ids) == 0 {
 		return weekColumns{state: workhours.OvertimeRead}, nil
 	}
-	read, err := s.overtimeTx(ctx, q, OvertimeQuery{
+	read, err := s.overtimeTx(ctx, q, monthPre{zone: w.Zone, inputs: month}, OvertimeQuery{
 		TenantID: gq.TenantID,
 		Month:    gq.Week.OwningMonth(),
 		People:   ids,
@@ -86,6 +86,14 @@ func (s *Service) weekOvertime(ctx context.Context, q *store.Queries, gq workhou
 		}
 	}
 	return out, nil
+}
+
+// wideFor is whether the grid's read takes the overtime month's reads with the week's (prefetch's month): exactly when
+// weekOvertime will ask the reader -- the columns asked, the week not locked, head office's view (every row read, none
+// limited) and the business's reader on. Otherwise the week is read alone, as before.
+func (s *Service) wideFor(gq workhours.GridQuery, locked bool) bool {
+	return gq.Overtime != nil && !locked && gq.View.All() &&
+		s.overtimeOn != nil && s.credits != nil && s.weeks != nil && s.overtimeOn(gq.TenantID)
 }
 
 // partnersOf is the partner rule of the grid's view. Head office's arm is the one reached today (all three of T6's

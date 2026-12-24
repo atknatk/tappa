@@ -1761,7 +1761,9 @@ varsayılanı, INSERT yetkisinin dışında) ve neden (`reason`, NOT NULL, 1–5
 - **Seçim 4'ün iptal tanımı:** zincirin beş sorgusu da iptal edilmiş kaydı dışlar.
 - **Adlandırılmış bedeller:** kesim bugünkü çözümdü (`ListPeopleDayCutoffs`, M17-28'in tarihli kademesine kadar) — **kapandı:** M17-28'in
   devri `ledger.ParityCutoffs`'tur (tarihli satırlar, `dayread.Read`, D−2…D+4; birleşim sorgusu silindi; kişi başına bir ifade, DÜŞÜK,
-  M17-37 ölçer); reddedilmiş dakika
+  M17-37 ölçer — **kapandı 2026-12-24, `m17-batch-bdrows`:** kişi listesi tek ifadede, `dayread.ReadPeople`; adlandırılmış bedeli:
+  `workhours.ReadWeek`'in tek okuması her çağıranda — kilit görüntüsü, gün penceresi ve sütun okumayan şube görünümü dahil — sahibi
+  ayın penceresini kapsar; ifade tek, satır sayısı ayla büyür); reddedilmiş dakika
   ikinci bir motor koşusuyla ölçülür (bekleyen ve reddedilmiş punch aynı günde ayrı ölçülür); geç kalma zincirin tanımıyla kalır
   (dönemin anlarındaki her giriş bir varıştır).
 - **Varlık ↔ parity farkı:** sayıcı ve ölçüm ürün dosyasındadır (`presencegap.go`: `presenceParityGap`, `presenceGapAt`); istekte

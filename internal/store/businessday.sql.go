@@ -245,6 +245,118 @@ func (q *Queries) ListBusinessDayRows(ctx context.Context, arg ListBusinessDayRo
 	return items, nil
 }
 
+const listBusinessDayRowsOfPeople = `-- name: ListBusinessDayRowsOfPeople :many
+WITH units AS (
+    SELECT a.employee_id, a.id, a.location_id, a.department_id, a.effective_from, a.created_at
+    FROM employee_unit_assignments AS a
+    WHERE a.tenant_id = $1
+      AND a.employee_id = ANY($2::uuid[])
+      AND (a.effective_from <= $3::date
+           OR a.id = (SELECT x.id FROM employee_unit_assignments AS x
+                      WHERE x.tenant_id = $1 AND x.employee_id = a.employee_id
+                      ORDER BY x.created_at, x.id LIMIT 1))
+      AND a.effective_from >= coalesce((SELECT max(x.effective_from) FROM employee_unit_assignments AS x
+                                         WHERE x.tenant_id = $1 AND x.employee_id = a.employee_id
+                                           AND x.effective_from <= $4::date), '-infinity'::date)
+)
+SELECT h.level AS kind, NULL::uuid AS employee_id, h.location_id, h.department_id, h.effective_from, h.day_cutoff,
+       h.created_at, h.id
+FROM day_cutoff_tier_history AS h
+WHERE h.tenant_id = $1
+  AND h.effective_from <= $3::date
+  AND (h.level = 'tenant'
+       OR (h.level = 'location' AND h.location_id IN (SELECT u.location_id FROM units AS u))
+       OR (h.level = 'department' AND h.department_id IN (SELECT u.department_id FROM units AS u)))
+  AND h.effective_from >= coalesce((SELECT max(x.effective_from) FROM day_cutoff_tier_history AS x
+                                     WHERE x.tenant_id = $1
+                                       AND x.level = h.level
+                                       AND x.location_id IS NOT DISTINCT FROM h.location_id
+                                       AND x.department_id IS NOT DISTINCT FROM h.department_id
+                                       AND x.effective_from <= $4::date), '-infinity'::date)
+UNION ALL
+SELECT 'person'::text, p.employee_id, NULL::uuid, NULL::uuid, p.effective_from, p.day_cutoff, p.created_at, p.id
+FROM employee_day_cutoff_history AS p
+WHERE p.tenant_id = $1
+  AND p.employee_id = ANY($2::uuid[])
+  AND p.effective_from <= $3::date
+  AND p.effective_from >= coalesce((SELECT max(x.effective_from) FROM employee_day_cutoff_history AS x
+                                     WHERE x.tenant_id = $1 AND x.employee_id = p.employee_id
+                                       AND x.effective_from <= $4::date), '-infinity'::date)
+UNION ALL
+SELECT 'exception'::text, e.employee_id, NULL::uuid, NULL::uuid, e.day, e.day_cutoff, e.created_at, e.id
+FROM employee_day_cutoff_exceptions AS e
+WHERE e.tenant_id = $1
+  AND e.employee_id = ANY($2::uuid[])
+  AND e.day >= $4::date
+  AND e.day <= $3::date
+UNION ALL
+SELECT 'unit'::text, u.employee_id, u.location_id, u.department_id, u.effective_from, NULL::time, u.created_at, u.id
+FROM units AS u
+`
+
+type ListBusinessDayRowsOfPeopleParams struct {
+	TenantID    uuid.UUID
+	EmployeeIds []uuid.UUID
+	ThroughDay  pgtype.Date
+	FromDay     pgtype.Date
+}
+
+type ListBusinessDayRowsOfPeopleRow struct {
+	Kind          string
+	EmployeeID    *uuid.UUID
+	LocationID    *uuid.UUID
+	DepartmentID  *uuid.UUID
+	EffectiveFrom pgtype.Date
+	DayCutoff     pgtype.Time
+	CreatedAt     time.Time
+	ID            uuid.UUID
+}
+
+// ListBusinessDayRows for a SET of people in one statement (the single path's cutoffs, ledger.ParityCutoffs): the same
+// rows, the same narrowing, per person -- each person's units, own history and exceptions are narrowed by that person's
+// own starts (the correlated subqueries name the row's employee_id). A tier row ('tenant' | 'location' | 'department')
+// carries no person: it is read once for every venue and department any person's units name, and the caller hands each
+// person only the subjects their own units name (dayread.ReadPeople), so each person's facts are ListBusinessDayRows'.
+//
+// THE PERSON SET IS THE CALLER'S (@employee_ids) and the statement carries no view: like the overtime readers, a caller
+// hands it only people it may read (the M17-41 audit's named cost).
+//
+// TENANT SCOPE (section 4.5, belt + braces): every table it touches, every subquery included, names @tenant_id beside
+// RLS; the indexes of 00127 and 00160 lead with it.
+func (q *Queries) ListBusinessDayRowsOfPeople(ctx context.Context, arg ListBusinessDayRowsOfPeopleParams) ([]ListBusinessDayRowsOfPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listBusinessDayRowsOfPeople,
+		arg.TenantID,
+		arg.EmployeeIds,
+		arg.ThroughDay,
+		arg.FromDay,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBusinessDayRowsOfPeopleRow{}
+	for rows.Next() {
+		var i ListBusinessDayRowsOfPeopleRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.EmployeeID,
+			&i.LocationID,
+			&i.DepartmentID,
+			&i.EffectiveFrom,
+			&i.DayCutoff,
+			&i.CreatedAt,
+			&i.ID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDayCutoffTierHistory = `-- name: ListDayCutoffTierHistory :many
 SELECT h.id, h.effective_from, h.day_cutoff, h.source, h.created_by, h.created_at
 FROM day_cutoff_tier_history AS h
