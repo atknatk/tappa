@@ -43,9 +43,15 @@ var (
 	}
 )
 
-// workHoursExportURL is the export's address for a unit's range.
+// workHoursExportWeekMode is the Week mode's mark on the export's address (T15 (a)): only that file carries Fixed Hours
+// and Overtime. The Custom form does not send it, so a Custom range never carries them, a full Monday-to-Sunday one
+// included.
+const workHoursExportWeekMode = "week"
+
+// workHoursExportURL is Week mode's export address for a unit's week.
 func workHoursExportURL(unit uuid.UUID, r workweek.Range) string {
-	return workHoursExportHref + "?unit=" + unit.String() + "&from=" + r.From.String() + "&to=" + r.Through.String()
+	return workHoursExportHref + "?unit=" + unit.String() + "&from=" + r.From.String() + "&to=" + r.Through.String() +
+		"&mode=" + workHoursExportWeekMode
 }
 
 // workHoursExport answers the export: 404 while the switch is off (FD-1) and for a unit out of the scope or not
@@ -85,9 +91,9 @@ func (a *AdminAuth) workHoursExport(w http.ResponseWriter, r *http.Request) {
 	e, err := a.workHours.export.Export(r.Context(), workhours.ExportQuery{
 		TenantID: id.TenantID(), Unit: tenant.Unit{LocationID: unit.LocationID, DepartmentID: unit.DepartmentID},
 		Range: rng, View: scope,
-		// T15 (a): the page's own ask, in head office's view alone (a branch's Fixed and Overtime are Bekleyen: T6, T9);
-		// the reader honours it only for one Monday-to-Sunday week (workhours.OneWeek).
-		Overtime: workHoursExportAsk(scope, a.workHoursOvertimeAsk),
+		// T15 (a): the page's own ask, for the Week mode's file alone and in head office's view alone (a branch's Fixed
+		// and Overtime are Bekleyen: T6, T9); the reader honours it only for one Monday-to-Sunday week (workhours.OneWeek).
+		Overtime: workHoursExportAsk(scope, q.Get("mode") == workHoursExportWeekMode, a.workHoursOvertimeAsk),
 	})
 	switch {
 	case err == nil:
@@ -128,9 +134,10 @@ func (a *AdminAuth) workHoursExport(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// workHoursExportAsk is the export's overtime ask: head office's view alone, as the page's.
-func workHoursExportAsk(scope permission.View, ask func() *workhours.OvertimeAsk) *workhours.OvertimeAsk {
-	if !scope.All() {
+// workHoursExportAsk is the export's overtime ask: the Week mode's file alone (T15 (a): a Custom range carries no
+// column), in head office's view alone, as the page's.
+func workHoursExportAsk(scope permission.View, weekMode bool, ask func() *workhours.OvertimeAsk) *workhours.OvertimeAsk {
+	if !weekMode || !scope.All() {
 		return nil
 	}
 	return ask()

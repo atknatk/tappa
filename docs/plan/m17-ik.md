@@ -9435,6 +9435,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 8. **Shifts** (**T12**).
    - (a) seçilirse Shifts'in hesabı değişmez; yalnız Fixed ve Overtime başlıklarına ipucu eklenir: *"Planned against the weekly contract,
      less paid leave in the plan, home unit first."* Work Hours'un Fixed'i ile farkı ipucunda söylenir.
+   - **Overtime başlığının ipucu** (koordinatörün metni, 2026-12-24): *"Planned hours less Fixed Hours, this unit's share."* Work Hours'un
+     Fixed'iyle fark ipucunun içeriğinde örtük taşınır, ayrı bir cümle yoktur: Shifts'inki planı ve plandaki ücretli izni adlandırır,
+     Work Hours'unki (*"Weekly contract, less approved leave …"*) onaylı izinli yükümlülüğü; hiçbiri ötekini anmaz.
    - (b) ya da (c) seçilirse `shiftplan.Allocate`'in bütçe girdisi değişir. O değişiklik M17-16/M17-23'ün ölçülmüş davranışını oynatır ve
      ayrı commit'tir.
 9. **XLSX** (**T15**).
@@ -9508,10 +9511,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - Grid'in birim satırları netlemez. Haftalık işaretli değer ile ayın neti farklı rakamlardır (kaynağın kendi kuralı, HR-REF §4.4.3 notu).
 - T12 (a) seçilirse aynı adlı iki sütun iki anlam taşır; ipucu onları adlandırır.
 
-**Kod seçimleri (uygulama, 2026-12-24; üçüncü göz ve mercek notu).** Kartın harfinden ayrılan üç nokta, gerekçesiyle:
-- **Tam Pazartesi–Pazar bir Custom aralık da sütunları taşır.** T15 (a) Week kipini adlandırır; okuyucu kipi değil aralığı sorar
-  (`workhours.OneWeek`): Custom'da seçilmiş tam bir hafta Week kipinin dosyasıyla aynı haftadır. T15 (a)'nın gerekçesi (serbest aralık
-  haftalık değildir) bu aralıkta düşer; başka her Custom aralık taşımaz.
+**Kod seçimleri (uygulama, 2026-12-24; üçüncü göz ve mercek notu).** Kartın harfinden ayrılan iki nokta, gerekçesiyle. T15 (a) harfiyle
+uygulanır: sütunları yalnız Week kipinin dosyası taşır (adresi `mode=week`); Custom aralık, tam bir Pazartesi–Pazar haftası olsa da
+taşımaz (koordinatörün kararı, 2026-12-24; okuyucunun `workhours.OneWeek`'i ikinci kemerdir).
 - **Yalnız Fixed'i gizlemek onu hesaplamayı durdurmaz.** Overtime Fixed'den türer (`toplam − Fixed`); çiftin bir sütunu görünürse okuma
   yapılır. Yalnız çiftin ikisi de gizliyse okunmaz (seçim 5: gizli sütun hesaplanmaz, çift düzeyinde).
 - **Menü kipi değil görünümü izler** (`View.All()`). Menü, tercih okuması ve iki okuma okuyucunun kendi kapısıyla aynı yüklemdedir.
