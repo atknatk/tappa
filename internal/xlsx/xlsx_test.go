@@ -91,6 +91,7 @@ func sample() Sheet {
 			{{"Week of 2 Nov is locked; 3 records arrived after the lock.", Plain}},
 		},
 		FreezeRows: 1, FreezeCols: 1,
+		Widths: []int{36, 13, 14, 24},
 	}
 }
 
@@ -132,6 +133,31 @@ func TestWrite_EveryPartReadsBackAsXML(t *testing.T) {
 	}
 	if !strings.Contains(body["xl/worksheets/sheet1.xml"], `<pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/>`) {
 		t.Errorf("the panes are not frozen: %s", body["xl/worksheets/sheet1.xml"])
+	}
+}
+
+// TestWrite_TheColumnsHaveTheirWidths (M17-36 Kabul 2, found by the B5 render check: without <cols> every centred header
+// and name was clipped on both sides): one <col> a column, in order, each a custom width, between the panes and the
+// data as the schema orders them. CONTROL: a sheet with no widths writes no <cols> -- the application's default.
+func TestWrite_TheColumnsHaveTheirWidths(t *testing.T) {
+	b, err := Write(sample())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body := parts(t, b)
+	sheet := body["xl/worksheets/sheet1.xml"]
+	want := `</sheetViews><cols><col min="1" max="1" width="36" customWidth="1"/><col min="2" max="2" width="13" customWidth="1"/>` +
+		`<col min="3" max="3" width="14" customWidth="1"/><col min="4" max="4" width="24" customWidth="1"/></cols><sheetData>`
+	if !strings.Contains(sheet, want) {
+		t.Errorf("the sheet does not carry the widths in place:\n%s", sheet)
+	}
+	bare := sample()
+	bare.Widths = nil
+	if b, err = Write(bare); err != nil {
+		t.Fatal(err)
+	}
+	if _, body = parts(t, b); strings.Contains(body["xl/worksheets/sheet1.xml"], "<cols>") {
+		t.Error("CONTROL: a sheet with no widths wrote <cols>")
 	}
 }
 
@@ -309,6 +335,9 @@ func TestWrite_Refuses(t *testing.T) {
 		"an edge apostrophe behind a space": {Name: "'x"},
 		"an emoji cell":                     {Name: "x", Rows: [][]Cell{{{strings.Repeat("😀", MaxCellText/2+1), Table}}}},
 		"a long cell":                       {Name: "x", Rows: [][]Cell{{{strings.Repeat("ħ", MaxCellText+1), Table}}}},
+		"a zero width":                      {Name: "x", Widths: []int{12, 0}},
+		"a width past Excel's":              {Name: "x", Widths: []int{MaxColumnWidth + 1}},
+		"more widths than columns":          {Name: "x", Widths: make([]int, MaxColumns+1)},
 	} {
 		if _, err := Write(s); err == nil {
 			t.Errorf("%s: written", name)
@@ -322,6 +351,9 @@ func TestWrite_Refuses(t *testing.T) {
 	}
 	if _, err := Write(Sheet{Name: "x", Rows: [][]Cell{make([]Cell, MaxColumns)}}); err != nil {
 		t.Errorf("CONTROL: a row exactly as wide as a sheet is refused: %v", err)
+	}
+	if _, err := Write(Sheet{Name: "x", Widths: []int{1, MaxColumnWidth}}); err != nil {
+		t.Errorf("CONTROL: the narrowest and the widest column are refused: %v", err)
 	}
 }
 
