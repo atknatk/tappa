@@ -385,6 +385,7 @@ Bunlar ajanın yapamayacağı işlerdir; ilgili kart bunlar olmadan başlamaz.
 | H | M16-60 | ~~Operatör yüzeyinden KDV'siz işletme~~ — **düştü (2026-11-25, K-C2)** | — |
 | H | M16-61 | İşletme silmesinin tamamlanması — uygulama tarafı (K-A, K-D; numara commit anında) | iki |
 | H | M16-62 | Taban ölçümü ve SigNoz kuralları (Faz H birleştirmesinden önce) | tek |
+| H | M16-63 | Q13 hazırlığı: yalnız sayan saklama iskeleti, kuru sayım, envanter, taslaklar (migration yok) | iki |
 | F | M16-27 | Gizlilik: `/legal/privacy`, mağaza etiketleri | tek |
 | F | M16-28 | İmza, iç test dağıtımı, sürüm süreci | iki |
 | F | M16-29 | KF/KM pilotu ve M16 kapanışı | tek |
@@ -4038,6 +4039,60 @@ kilitlenme yok) *[B7-M3a]* ve **`op_cancel_business_deletion` ile silici yarış
 sonra kazanırsa iptal tamamlanmış talepte etkisizdir) *[B7-M3b]* · [H61-o] silmeden sonra eski bir personelin plaket dokunuşu `transactions` satırı **yazmaz** (iptal edilmiş oturum dalı)
 *[B5-O2]*; silinmiş işletmede T59 (a)'nın `tap.signed_out_phone` satırı da **yazılmaz**, çünkü silici `staff_password_signin`'i `false` yapar (adım 6) ve T59 (a) yalnız ayarı
 açık işletmede yazar *[A6-cosmetic]* · [H61-p] her `admin_invites` satırı (kullanılmış dahil) yer tutucuyu taşır ve `email_ascii` / `filled` / `≤ 120` CHECK'lerini geçer.
+
+## M16-63 — Q13 hazırlığı: yalnız sayan saklama iskeleti, kuru sayım, envanter, taslaklar
+
+> Yazıldı 2026-12-24 (koordinatör onayı, kullanıcı vekili; Q13'ün hukuk cevabı beklenirken). **Hiçbir şey silmez ya da anonimleştirmez;**
+> süreler `[N]` boş kalır; migration yok (gerekirse önce koordinatöre sorulur); üretimde koşmaz; yayımlanan metin yok. M16-61'in ve
+> Q13'ün ayrılmış silme yerlerine (`personalPlaces`'in iki boş satırı) dokunmaz.
+
+- **Bağımlılık:** yok (M16-61'den bağımsız; Q13'ün cevabı beklenmez) · **Mercek: iki** (+ `tappa-security-auditor`, (1) ve (2)) ·
+  **Kırmızı çizgi:** §4.3, §4.5, §7 (K6) · **Dal:** `m16-q13-prep` (ortak `edc13905`'ten)
+- **Commit'ler:** `feat(retention): count what a retention period would reach` · `docs(deploy): count the Q13 dry run per business` ·
+  `docs(legal): draft the Q13 data inventory, privacy and runbook text`
+
+**Tanım (iki yolda aynı).** *Ayrılmış kişi:* `employees.status = 'deactivated'` ve `termination_date` (00137 ayrılışta damgalar)
+**kesimden önce**; kesim = saatin işletme dilimindeki (`tenants.timezone`) tarihi eksi `after_days`. İşletme başına dört sayı: ayrılmış
+kişi; onlardan değer taşıyan `employee_personal_details` satırı (on değer sütunundan en az biri dolu; `greetings_enabled` varsayılanlı
+olduğundan sayılmaz); onların `leave_records` satırları; o kayıtların `leave_steps` satırları.
+
+**Kabul kriterleri**
+1. **Saklama iskeleti** (yeni paket `internal/domain/retention`): `Counter.Count(ctx, tenant, now, afterDays) (Counts, error)` ve
+   `Run(ctx, now, afterDays)`.
+   - **Anahtar işletme başına okunur:** tüketici arayüzü (`Switch.On(tenant) bool`); `Run` yalnız anahtarı açık işletmeleri sayar,
+     liste anahtardan gelir (işletmeler arası tarama yok). Varsayılan **kapalı**: boş anahtar hiçbir işletme. Config anahtarı, zamanlayıcı
+     ve `cmd/tappa` bağlantısı bu kartta **yoktur** (Q13 kart B).
+   - Saat ve `afterDays` argümandır; ürün kodunda süre sabiti yok; `afterDays < 0` reddedilir.
+   - Okuma `db.WithTenant` içindedir; `fn`'in ilk ifadesi işlemi salt okumaya çevirir (`SET LOCAL transaction_read_only = on` —
+     açılışta ölçülür; tutmazsa yol koordinatöre sorulur). Sorgular `db/queries/retention.sql`'de, açık `tenant_id` yüklemiyle, yalnız
+     `SELECT … count(*)`.
+   - **Log:** işletme başına tek satır — tenant id, `afterDays` ve dört sayı; kişi id'si, ad ya da K6 değeri **asla** (§7).
+   - **UPDATE/DELETE yolu yoktur ve test kanıtlar:** (a) kaynak taraması — paketin test dışı Go dosyalarında `Exec(` yok;
+     `retention.sql`'in her ifadesi `SELECT` ile başlar; `INSERT|UPDATE|DELETE|TRUNCATE|MERGE` yok. **KONTROL:** aynı tarayıcı dikilmiş
+     bir `UPDATE employees SET …` metnini ve bir `tx.Exec(` çağrısını yakalar. (b) DB — `Count`'un işleminde bir yazma 25006 ile
+     reddedilir. **KONTROL:** salt okumaya çevrilmemiş aynı işlemde aynı yazma geçer (geri alınır).
+   - DB testleri: iki işletme (RLS: A'nın sayımı B'yi görmez), kesimin iki yanında ayrılmış kişi, dolu ve boş kişisel satır, izin
+     satırları; `active`/`invited` kişi sayılmaz; dilim kenarı (kesim günü işletmenin diliminde).
+   - **İzin listeleri bilinçli genişler:** `personalStatements`/`personalPlaces` (`internal/domain/tenant/personaldetails_scan_test.go`)
+     ve `leavePlaces` (`internal/db/leave_test.go`), gerekçe *"a count, never a value"*; ayrılmış silme yerleri değişmez. Yeni tablo ya
+     da fonksiyon yok → `privCatalogAllowed` değişmez.
+2. **Kuru sayım bloğu** (`deploy/README.md`, yeni bölüm, T22 deseni): `BEGIN READ ONLY;` → `lock_timeout` 2 sn, `statement_timeout`
+   60 sn → rol bekçisi (superuser ya da BYPASSRLS değilse 42501, sayı basmaz) → tek `SELECT` → `ROLLBACK;`. Koşu: `tappa_owner` ile
+   `psql -v ON_ERROR_STOP=1 -v after_days=<gün>`; değişken verilmezse `:after_days` çözülmez ve blok sözdizimi hatasıyla durur. Çıktı
+   işletme başına: **sıra numarası** (en büyük sayım önce; ad ve id yok) + Tanım'ın dört sayısı. Kullanıcı adımıdır; üretimde koşulmaz.
+   - DB testi (`internal/domain/retention`): metni README'den okur (tek çapa), `after_days`'i yerine koyup koşar; sayılar fikstürle
+     **ve** `Counter.Count`'un sonuçlarıyla aynıdır (iki tanım ayrışamaz); çıktı sütunlarında id ya da ad yok; `tappa_app` ile 42501 ve
+     satır yok; değişkensiz metin 42601.
+3. **Envanter** (`docs/legal/data-inventory-draft.md`, TASLAK): veri sınıfı × tablo × sütun × önerilen işlem × süre `[N]`; ADR 0051
+   §2.9.9'u 00123 ve 00144 ile genişletir; her satır şemadan okunur; önerilen işlem Q13 hazırlık dosyasının öneri varsayılanlarıdır
+   (hukuk cevabına kadar öneri).
+4. **Taslaklar** (TASLAK, yayımlanmaz, hiçbir sayfadan bağlantısız): `docs/legal/privacy-draft.md`'nin saklama ve silme cümleleri
+   `[N]`'li biçime; operatör runbook'u taslağı `docs/legal/erasure-runbook-draft.md` (kuru sayım → hukuk cevabı → silme kartı; bugün
+   silme yolu yok). `docs/legal` hiçbir `go:embed`'e girmez (ölçülür). Kaynak belge metni yok (shingle taraması diff üstünde).
+
+*Testler.* [H63-a] kaynak taraması + kontrolü · [H63-b] salt okuma 25006 + kontrolü · [H63-c] Tanım fikstürleri (kesim, dilim, durumlar,
+RLS) · [H63-d] README bloğu = `Counter` · [H63-e] blok: rol bekçisi, değişkensiz durma, sütun adları · [H63-f] izin listeleri yeni yerleri
+tanır, ayrılmış silme yerleri boş kalır.
 
 ## M16-62 — Taban ölçümü ve SigNoz kuralları (Faz H birleştirmesinden ÖNCE)
 
