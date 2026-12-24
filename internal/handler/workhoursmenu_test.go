@@ -7,15 +7,20 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/atknatk/tappa/internal/domain/workhours"
 )
 
-// whMenuBrowser is an owner's Work Hours page with a column preference stored (cols) and the plan read.
+// whMenuBrowser is an owner's Work Hours page with a column preference stored (cols; nil: nothing stored), the plan read
+// and the day reader wired, so a cell is a button whose modal address carries the page's columns.
 func whMenuBrowser(t *testing.T, cols map[string]bool) (*browser, *fakeWorkHoursGrid, *fakeColumns) {
 	t.Helper()
 	g := &fakeWorkHoursGrid{grid: whPlanWeek()}
 	prefs := &fakeColumns{cols: cols}
-	return whBrowser(t, "owner", ownerScope(), g, nil, true, PanelColumns(prefs)), g, prefs
+	deps := WorkHoursDeps{Grid: g, Units: newGrid(), On: func(id uuid.UUID) bool { return id == panelTestTenant },
+		Day: &fakeWorkDay{day: wdDay()}, UnknownPerson: errWDUnknown}
+	return whBrowserWith(t, "owner", ownerScope(), deps, ShiftGrid(newGrid()), PanelColumns(prefs)), g, prefs
 }
 
 // whHeads is the grid's column headers, in order.

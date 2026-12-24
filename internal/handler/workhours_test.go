@@ -263,7 +263,7 @@ func TestWorkHours_AnOutOfScopeUnitAndAMissingUnitAnswerTheSameBody(t *testing.T
 }
 
 // whBrowserWith is whBrowser with the deps given whole.
-func whBrowserWith(t *testing.T, role string, scope permission.Scope, deps WorkHoursDeps) *browser {
+func whBrowserWith(t *testing.T, role string, scope permission.Scope, deps WorkHoursDeps, more ...AdminAuthOption) *browser {
 	t.Helper()
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
 		return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
@@ -272,7 +272,7 @@ func whBrowserWith(t *testing.T, role string, scope permission.Scope, deps WorkH
 	records := newFakeLedger()
 	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{},
 		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
-		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler), WorkHours(deps))
+		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler), append([]AdminAuthOption{WorkHours(deps)}, more...)...)
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
 	}

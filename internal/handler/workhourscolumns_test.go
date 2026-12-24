@@ -383,8 +383,8 @@ func whPlanWeek() workhours.Grid {
 // Difference follow Overtime -- Planned unsigned, Difference signed -- and the footer carries their sums. Every row has
 // the header's 13 cells, and a cell's modal address carries the page's shape (planned=1). The page asks for the plan.
 func TestWorkHours_PlannedAndDifferenceAreDrawnFromTheRead(t *testing.T) {
-	g := &fakeWorkHoursGrid{grid: whPlanWeek()}
-	body := whGET(t, whBrowser(t, "owner", ownerScope(), g, nil, true), whURL(gridVenue), http.StatusOK)
+	b, g, _ := whMenuBrowser(t, nil)
+	body := whGET(t, b, whURL(gridVenue), http.StatusOK)
 	if g.asked() != 1 || !g.queries[0].Planned {
 		t.Fatal("the page did not ask for the plan")
 	}
