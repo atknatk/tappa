@@ -6724,7 +6724,7 @@ Eski binary kapsamı bilmez ve şube yöneticisine her şeyi gösterir. 00136'n�
      `adminauth` yolu üç işi tek işlemde yapar: durum `disabled`, bu işletmedeki oturumların iptali, `admin.membership.disabled`
      audit satırı (`internal/adminauth/membership.go`).
      Bekleyen her daveti de aynı sayfada *Cancel* ile iptal eder (`admin.invite.cancelled`, davet başına bir satır).
-   - **Ops yolu (acil geri alma; ölçülmedi):** `tappa_owner` ile tek işlem. `admin_users`'a SHARE ROW EXCLUSIVE alınır: okumalar
+   - **Ops yolu (acil geri alma; üretimde ölçülmedi — CI provası: `internal/db` `TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing`, dört adım README'den okunur, geri alınan işlemde):** `tappa_owner` ile tek işlem. `admin_users`'a SHARE ROW EXCLUSIVE alınır: okumalar
      geçer, araya yeni bir `locations` doğamaz. Hiçbir Faz A tetikleyicisi bu üç yazmaya girmez: 00122'ninki `role`,
      `unlinked_at` ve `scope_mode`'u dinler, `status`'u değil; 00126'nınki yalnız genişlemeyi dinler.
 
