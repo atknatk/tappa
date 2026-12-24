@@ -100,6 +100,8 @@ type otOptions struct {
 	// branchName is the venue the venue read names for a branch's view ("": none); venueErr fails that read.
 	branchName string
 	venueErr   error
+	// log, when set, takes the panel's log lines (Kabul 11); nil discards them.
+	log *bytes.Buffer
 }
 
 func newOvertimeWorld(t *testing.T, o otOptions, rows *fakeOvertimeRows, figures *fakeOvertimeFigures) *otWorld {
@@ -139,9 +141,13 @@ func newOvertimePanel(t *testing.T, o otOptions, rows panelOvertimeRows, figures
 		venues.screen = tenant.VenueScreen{Venues: []tenant.Venue{{ID: o.branch, Name: o.branchName}}}
 	}
 	records := newFakeLedger()
+	logger := slog.New(slog.DiscardHandler)
+	if o.log != nil {
+		logger = slog.New(slog.NewTextHandler(o.log, nil))
+	}
 	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, venues,
 		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
-		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler),
+		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), logger,
 		ShiftGrid(newGrid()), PanelPreferences(prefs), EmployeeCard(newFakeCard()), Overtime(deps))
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
