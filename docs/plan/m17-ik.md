@@ -9327,7 +9327,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 - **T11 → (a)** ödeme dönemi satırı olmayan kişi `no_pay_type` nedeniyle uygunsuzdur. Dayanak: HR-REF §1.2.4.
 - **T5 → (b)** hafta, kişinin Pazar **iş günü** bittiğinde biter (ertesi Pazartesi'nin kesiminde). Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış
   sapma: HR-REF §4.4.1'in takvim Pazar'ı (gerekçe: Pazar gece vardiyasının Pazartesi sabahki çıkışı sahte açık bırakmaz). Kod zaten
-  (b)'yi geçiriyordu; yorumlar karara döndü (`m17-t6-t9-branch`). Kabul 4'ün Pazar gecesi DB vakası kodlanabilir, açık (`m17-t5-sunday-edge`).
+  (b)'yi geçiriyordu; yorumlar karara döndü (`m17-t6-t9-branch`). Kabul 4'ün Pazar gecesi DB vakası ölçüldü (`m17-t5-sunday-edge`, run 51549367211:
+  `TestOvertimeDB_ASundayNightShiftEndsTheWeekAtMondaysCutoff`, `TestOvertimeDB_APersonsLaterCutoffEndsTheWeekAtItsHour`).
 - **T6 → (a)** çalışılan dakika bütün lokasyonları ve eş mekânı sayar; şube görünümü merkezin tek rakamını görür, dökümü görmez.
   Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; HR-REF §4.7/10. Adlandırılmış bedel: Q99 (b)/GRP-1'in eş mekân sınırına bir **süre** sızar; eş mekânın adı,
   günü ve saati sızmaz (`TestGridDB_ABranchDrawsHeadOfficesFigures`, `TestOvertimeRowsDB_TheVenuesWorkedArms`).
@@ -9340,7 +9341,7 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 **Cevaptan önce kodlanabilir (M17-38).**
 - Saf `internal/domain/overtime` paketi: seçim 3, 5 ve 8 (T1, T2, T3, T11'in cevaplarıyla); seçim 4 (ay neti; *"kilitten önce
   hesaplanmamış"* hafta durumu T8'den sonra eklenir); seçim 7'nin kredi kuralı (T4 ile, Q92'nin istisnası dahil); seçim 13; OT-01…09,
-  MN-01…11 (Kabul 4'ün kuralı T5 (b)'dir; Pazar gecesi DB vakası kodlanabilir, açık: `m17-t5-sunday-edge`). Bitmiş haftanın girdisi (`Finished`) paketin türünde bir alandır, onu hesaplayan kural (seçim 9) T5'tir. Kilitli haftanın
+  MN-01…11 (Kabul 4'ün kuralı T5 (b)'dir; Pazar gecesi DB vakası ölçüldü: `m17-t5-sunday-edge`, run 51549367211). Bitmiş haftanın girdisi (`Finished`) paketin türünde bir alandır, onu hesaplayan kural (seçim 9) T5'tir. Kilitli haftanın
   girdisi bugün bir alan değildir: okuyucu her haftayı canlı girdiyle hesaplar (`grid.LiveWeeks`, T7'nin tek bağlantı satırı). T7 (a)
   motorun `Input`'una donmuş yükümlülük alanını, T8 de *"kilitten önce hesaplanmamış"* hafta durumunu ekler; ikisi cevapla gelir.
 - Seçim 1'in iki katmanı ve `grid.Credits` arayüzü; seçim 2 (parity anahtarı), seçim 12 (tatil uyarısı, `workHoursOn`), seçim 14.
@@ -9976,8 +9977,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
   T10 ve T17 açıktır.
 
 **Cevaptan önce kodlanabilir (M17-41).** M17-37 biçimindeki kontrol listesi; T12 (a)'nın Shifts goldenı (yalnız ipucu); T18 (a)'nın
-kapanış satırı; T22 (a)'nın sayım adımı. **Kodlanabilir, açık (cevaplı, kodu henüz yok):** M17-38 Kabul 4'ün Pazar gecesi DB vakası
-(`m17-t5-sunday-edge`) ve M17-40 seçim 8'in pencere notu (T17+T20 sayfa dalı). **Bekleyen:** yayın biçimi ve duyuru metni (T21; metin kullanıcının onayıdır); T7, T8, T10,
+kapanış satırı; T22 (a)'nın sayım adımı. **Ölçüldü ve çizildi:** M17-38 Kabul 4'ün Pazar gecesi DB vakası
+(`m17-t5-sunday-edge`, run 51549367211) ve M17-40 seçim 8'in pencere notu (`m17-t17-t20-page`). **Bekleyen:** yayın biçimi ve duyuru metni (T21; metin kullanıcının onayıdır); T7, T8, T10,
 T17'ye bağlı maddeler.
 
 **Kapanış kontrol listesi — taslak (M17-41 hazırlığı, 2026-12-24).** M17-37'nin biçimi. Her satır kanıtını bir testin ya da bir CI

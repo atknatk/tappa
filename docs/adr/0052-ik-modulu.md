@@ -1929,7 +1929,10 @@ dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan 
     başlığında; Y2a'nın ötesine bir sayı sızar, kayıt sızmaz.
 17. **T14 → (a)** sınırlı ziyaretçinin Fixed ve Overtime'ı şubede *"—"*. kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; Q99 (b)'nin en dar görünümü. Bedel: şube o
     ziyaretçinin fazla mesaisini görmez, merkez görür.
-    Pazartesi'de ev birimi olmayan ziyaretçi de sınırlıdır (ev birimi görünümde değil).
+    Pazartesi'de ev birimi olmayan ziyaretçi de sınırlıdır (ev birimi görünümde değil). Shifts'in `limitedIn`'i bu ziyaretçiyi merkezde
+    de sınırlar (ev birimi yoksa görünüme bakmaz: etiket, kontrat rakamı ve kart bağlantısı yok); Work Hours merkezde kimseyi
+    sınırlamaz (`View.All`). Adlandırılmış bedel: kapsamı kişinin profil şubesini tutan şube yöneticisi, sınırlı ziyaretçinin kart
+    bağlantısını kaybeder — kart kendi kuralıyla (`tenant.CardOpensIn`) açılırdı, iki sayfa da bağlantıyı sınırlı satıra çizmez.
 18. **T17 → (a)** Overtime sayfasının hafta hücresi kredi günlerini tek, tipsiz bir sayı olarak yazar (*"2 credit days"*). kullanıcı kararı
     2026-12-24 07:05Z, koordinatör iletti; K6 (tip sağlık verisi söyler: yarım ücretli gün yalnız hastalıkta). Adlandırılmış sapma: kaynağın
     tipli dökümü.
