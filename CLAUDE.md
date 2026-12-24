@@ -387,11 +387,12 @@ internal/domain/ledger/paritypath.go  saatin tek hesap yolu (M17-32, ADR 0052 K1
                       LIMIT'ten önce, aralık iki yandan 24 sa genişletilmiş. Tek hesap dışa açıktır — `ParityDays`,
                       `CountableClass` (FD-10: `ok` ve onaylı `flag` sayılır, bekleyen `flag` bekler, reddedilen listelenir),
                       `ParityPunch` —; ürün kodunda `parity.Compute`'un tek çağıranı `ParityDays`'tir. Kesim tarihli iş günüdür
-                      (`ParityCutoffs`, M17-34: kişi başına M17-28'in `dayread.Read`'i, gün başına — istisna › kişi geçmişi ›
-                      departman › şube › işletme › 05:00, şube ve departman o günün birim atamasından —, aralığın iki gün
-                      öncesinden dört gün sonrasına; `TAPPA_BUSINESS_DAY_FROM`'a bakmaz); Hours, Timesheet, CSV, `/v1`, Work
-                      Hours grid'i ve hafta kilidinin anlık görüntüsü bu fonksiyonu okur, kişi başına bir ifade adlandırılmış
-                      bedeldir. `presencegap.go` varlık ↔ parity farkının ölçümüdür, hiçbir istek çağırmaz.
+                      (`ParityCutoffs`, M17-34: kişi listesine tek ifadede `dayread.ReadPeople` — M17-28'in `dayread.Read`'inin eşi —,
+                      gün başına — istisna › kişi geçmişi › departman › şube › işletme › 05:00, şube ve departman o günün birim
+                      atamasından —, aralığın iki gün öncesinden dört gün sonrasına; `TAPPA_BUSINESS_DAY_FROM`'a bakmaz); Hours,
+                      Timesheet, CSV, `/v1`, Work Hours grid'i ve hafta kilidinin anlık görüntüsü bu fonksiyonu okur (grid aynı okumayı
+                      `ReadWeek`'te bir kez yapar; kişi başına ifade yok — `m17-batch-bdrows`). `presencegap.go` varlık ↔ parity
+                      farkının ölçümüdür, hiçbir istek çağırmaz.
                       Dokunuş anının ve sunumun okuyucuları (`floorAt`, `tapeAt`, uygulamanın sunumu, `tap.PredictDirection`,
                       `decide.go`) anahtarı sormaz, kaydedilen yönde kalır.
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından
