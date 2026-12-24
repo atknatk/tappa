@@ -1907,7 +1907,7 @@ En üste ekle. Kısa tut: ne yapıldı, ne öğrenildi, ne kaldı.
 
 ### 2026-12-24 (M17, dal `claude/ecstatic-goodall-u9wq6y`) — Faz E, parti 4 ve 5
 
-- Parti 4 paylaşılan dala indi (`4bf5867c`); parti 5 (M17-38 boşlukları, M17-39 ve M17-40 kodu, iki flake ve bir zamanlama düzeltmesi, Kabul a2/a3, M17-41 taslağı, beş CLAUDE.md §3 satırı) dallarda bekliyor. Faz E kartlarının hiçbiri `done` değil: kod ve inceleme bitti, kullanıcıya kalan on T ve iki tohum rakamının elle okunması kaldı. Öğrenilen: staticcheck ST1012 test dosyasındaki hata değişkenini de `errFoo` biçiminde ister; templ'in `templ.KV` sınıfı yanlışken de `class=""` basar, satır regex'i özniteliğe izin vermeli.
+- Parti 4 paylaşılan dala indi (`4bf5867c`); parti 5 (M17-38 boşlukları, M17-39 ve M17-40 kodu, iki flake ve bir zamanlama düzeltmesi, Kabul a2/a3, M17-41 taslağı, beş CLAUDE.md §3 satırı) dallarda bekliyor. Faz E kartlarının hiçbiri `done` değil: kod ve inceleme bitti, kullanıcıya kalan on T kaldı; tohum rakamları (M17-38 Kabul 12, M17-39 seçim 10, M17-40 seçim 11) `gh run view <id> --log`'tan okunur, adım *"The seed's query plans, printed"* — elle okuma gerekmez. Öğrenilen: staticcheck ST1012 test dosyasındaki hata değişkenini de `errFoo` biçiminde ister; templ'in `templ.KV` sınıfı yanlışken de `class=""` basar, satır regex'i özniteliğe izin vermeli.
 
 ### 2026-12-22 (M17, dal `claude/ecstatic-goodall-u9wq6y`) — Faz D zinciri
 
