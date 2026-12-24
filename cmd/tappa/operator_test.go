@@ -559,7 +559,7 @@ func TestOpenOperatorSurface_PrintsNoValue(t *testing.T) {
 		}
 		secrets["the owner's DSN"] = owner
 	} else {
-		t.Log("DATABASE_MIGRATE_URL not set: the role-gate refusal is not part of this run (real Postgres required)")
+		dbenv.Absent(t, "DATABASE_MIGRATE_URL not set: the role-gate refusal is not part of this run (real Postgres required)")
 	}
 	if refusals < 4 {
 		t.Fatalf("only %d refusals were produced; the test is not exercising the paths it names", refusals)

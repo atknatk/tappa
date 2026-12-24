@@ -9,9 +9,10 @@
 // (require-db-env), but a CI step that runs `go test` itself is not behind that gate.
 //
 // Skip and Skipf fail the test where CI is set (GitHub Actions sets CI=true on every runner) and
-// skip it everywhere else, with the caller's own words either way. They are called only after
-// the caller has seen the variable empty: TestDBEnv_EveryEnvSkipGoesThroughHere holds every
-// test file to that.
+// skip it everywhere else, with the caller's own words either way. Absent is the same for a test
+// that runs its other arms without the database and only logs the arm it leaves out. All three
+// are called only after the caller has seen the variable empty:
+// TestDBEnv_EveryEnvSkipGoesThroughHere holds every test file to that.
 //
 // Only test files import this package (TestDBEnv_NoProductCodeImportsIt). It imports neither
 // testing nor any package of this module, so any test package can import it without a cycle.
@@ -23,19 +24,20 @@ import (
 	"strings"
 )
 
-// TB is the part of testing.TB that Skip and Skipf use. It is declared here, not taken from
+// TB is the part of testing.TB that Skip, Skipf and Absent use. It is declared here, not taken from
 // testing, so that this package's own CONTROL can watch the calls.
 type TB interface {
 	Helper()
 	Skip(args ...any)
 	Skipf(format string, args ...any)
+	Log(args ...any)
 	Fatalf(format string, args ...any)
 }
 
 // inCI is the one question the package asks.
 func inCI() bool { return os.Getenv("CI") != "" }
 
-// refusal is the failure CI gets in place of the skip; why is the caller's skip message.
+// refusal is the failure CI gets in place of the skip; why is the caller's own message.
 func refusal(tb TB, why string) {
 	tb.Fatalf("dbenv: CI is set and this DB test found its database variable empty, so it would have skipped silently: %s", why)
 }
@@ -58,4 +60,16 @@ func Skipf(tb TB, format string, args ...any) {
 		return
 	}
 	tb.Skipf(format, args...)
+}
+
+// Absent is tb.Log(why) outside CI and a failure in CI. It is for a test whose arms without the
+// database still run: the caller logs the arm it leaves out, then returns or goes on, and outside
+// CI the test passes on what did run. In CI that pass would hide the arm, so the test fails.
+func Absent(tb TB, why string) {
+	tb.Helper()
+	if inCI() {
+		refusal(tb, why)
+		return
+	}
+	tb.Log(why)
 }
