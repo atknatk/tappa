@@ -1,38 +1,75 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
 
 // weeklock.go -- the week lock's three refusals in our own words (M17-31 choices 6, 9, 11; ADR 0053 §2.4), one place for
-// every writer the lock stops. The unit's name is the page's (M17-34 draws the lock); a refusal names the week.
+// every writer the lock stops. A refusal names the week and the unit (M17-31 Kabul 7f), the unit as the session's own
+// unit list spells it.
 const (
 	weekSentenceChanged = "This person's unit changed while saving. Try again."
 	weekSentenceBusy    = "Someone is locking this week. Try again in a moment."
 )
 
-// weekLockedSentence is "Week of 2 Nov is locked." for the first locked unit-week the refusal names.
-func weekLockedSentence(err error) string {
+// weekLockedSentence is "Week of 2 Nov at {unit} is locked." for the first locked unit-week the refusal names (M17-31
+// Kabul 7f). unit is lockedUnitName's: "" when the unit cannot be named in the reader's view, and then the sentence names
+// the week alone.
+func weekLockedSentence(err error, unit string) string {
 	var wl *tenant.WeekLockedError
 	if errors.As(err, &wl) && wl.At.Week.Monday().Valid() {
 		m := wl.At.Week.Monday()
-		return "Week of " + time.Date(m.Year, m.Month, m.Day, 0, 0, 0, 0, time.UTC).Format("2 Jan") + " is locked."
+		s := "Week of " + time.Date(m.Year, m.Month, m.Day, 0, 0, 0, 0, time.UTC).Format("2 Jan")
+		if unit != "" {
+			s += " at " + unit
+		}
+		return s + " is locked."
 	}
 	return "This week is locked."
 }
 
-// weekLockAnswer is the week lock's (status, class, sentence) when err is one of its refusals.
-func weekLockAnswer(err error) (int, string, string, bool) {
+// lockedUnitName is the name of the unit a week-lock refusal names, as the session's own unit list spells it ("Venue" or
+// "Venue · Department"). It is "" when err names no unit-week, no unit list is wired, the list does not read, or the
+// unit is outside the session's view: a refusal never names a unit its reader could not open.
+func (a *AdminAuth) lockedUnitName(ctx context.Context, id httpx.AdminIdentity, err error) string {
+	var wl *tenant.WeekLockedError
+	if !errors.As(err, &wl) || wl.At.Unit.LocationID == uuid.Nil || a.workHours.units == nil {
+		return ""
+	}
+	view, verr := shiftsScope(id)
+	if verr != nil {
+		return ""
+	}
+	units, uerr := a.workHours.units.Units(ctx, id.TenantID(), view)
+	if uerr != nil {
+		a.log.WarnContext(ctx, "panel: could not name the locked unit", "err", uerr)
+		return ""
+	}
+	for _, u := range units {
+		if u.ID() == wl.At.Unit.Key() {
+			return u.Name()
+		}
+	}
+	return ""
+}
+
+// weekLockAnswer is the week lock's (status, class, sentence) when err is one of its refusals; unit names a locked week's
+// unit (lockedUnitName).
+func weekLockAnswer(err error, unit string) (int, string, string, bool) {
 	switch {
 	case errors.Is(err, tenant.ErrWeekLocked):
-		return http.StatusConflict, "week_locked", weekLockedSentence(err), true
+		return http.StatusConflict, "week_locked", weekLockedSentence(err, unit), true
 	case errors.Is(err, tenant.ErrUnitChanged):
 		return http.StatusConflict, "unit_changed", weekSentenceChanged, true
 	case errors.Is(err, tenant.ErrUnitBusy):
@@ -50,14 +87,14 @@ const (
 // weekLockProblem is the week lock's refusal as a full page, for a writer whose press is a form post rather than a
 // fragment (the business-day settings, M17-31 B2's gap): weekLockAnswer's status and sentence, and the next step for
 // this session's role. ok is false when err is none of the lock's refusals.
-func weekLockProblem(admin adminauth.Resolved, err error) (int, pages.ProblemView, string, bool) {
-	status, class, sentence, ok := weekLockAnswer(err)
+func weekLockProblem(admin adminauth.Resolved, err error, unit string) (int, pages.ProblemView, string, bool) {
+	status, class, sentence, ok := weekLockAnswer(err, unit)
 	if !ok {
 		return 0, pages.ProblemView{}, "", false
 	}
-	// The message IS the lock's sentence (weekLockedSentence for a locked week: it names the week, "Week of 2 Nov is
-	// locked."; the unit is the page's to name -- SDH-10, as above), so every writer the lock stops says the same words;
-	// this page adds only the next step.
+	// The message IS the lock's sentence (weekLockedSentence for a locked week: it names the week and the unit, "Week of
+	// 2 Nov at Valletta is locked."), so every writer the lock stops says the same words; this page adds only the next
+	// step.
 	v := pages.ProblemView{Title: "Not saved", Message: sentence, Hint: "Nothing was changed."}
 	if class == "week_locked" {
 		v.Hint = "Nothing was changed. " + weekHintBranch

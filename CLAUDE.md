@@ -57,6 +57,14 @@ make restore-check # yedek → geri yükleme → doğrulama zinciri (docker; dev
 ```
 cmd/tappa/            main; wiring ve graceful shutdown. İş mantığı YOK. Servis
                       edilen yönlendiricinin tek kompozisyonu `appRouter`.
+cmd/presencegap/      salt okuma ölçüm komutu (M17-37): varlık ↔ parity farkını işletme başına sayar
+                      (`ledger.MeasurePresenceGap`). Dağıtılan imajda yok (`make build` ve Dockerfile'ın `app` aşaması
+                      yalnız `cmd/tappa`'yı taşır). `config`'ten yalnız `TAPPA_ENV` ve `DATABASE_URL`'i yükler
+                      (`config.LoadDatabase`; `DATABASE_MIGRATE_URL`'i yalnız eşitlik reddi için okur); işletme başına tek
+                      `WithTenant` işlemi, ilk okumadan önce READ ONLY; stdout'a yalnız sayı basar, işletmeleri sırayla anar;
+                      işletme kimliği ve serbest metin ne stdout'a ne stderr'e geri basılır (bozuk bayrak sabit bir satır
+                      alır). Runbook: `deploy/README.md` → *"M17-37 — varlık ↔ parity farkı ölçümü"*; kümede koşmak
+                      kullanıcı/ops adımıdır.
 internal/config/      env okuma + doğrulama. Eksik zorunlu env = başlangıçta panic.
 internal/httpx/       router, middleware (request id, tenant, auth, real-ip, rate limit)
 internal/handler/     HTTP handler + DTO. Kural: parse → domain çağır → render.
@@ -169,6 +177,15 @@ internal/domain/workhours/grid/  grid'in okuyucusu (M17-34). Tek hesap yolunu (`
                       {süre}"* satırına katlanır; bir ucu dışarıda olan çift de dakikasıyla o satıra katlanır (saat yok);
                       inceleme ve bekleyen sayıları yalnız görünümdeki kayıtlardandır. Dışa aktarımın (`export.go`) tavanı
                       dosyanın tamamı için `ledger.ReportEventCap`'tir; sayaç `readWeek`'in içindedir.
+                      Fazla mesai okuyucusu (M17-38, `overtime.go`): bir kişi kümesinin ayı tek işlemde; dakika yalnız
+                      `ParityDays`'ten, kredi `Credits` tüketici arayüzünden (üreticisi `leave/credit.go`). Açık cevaplar
+                      çağırandandır — T5 `Finished`, T6 `Partners`, T9 `CreditView`; boş bırakılanı `ErrInvalid`, hiçbiri
+                      varsayılan değildir —; kilitli haftanın kaynağı `WeekSource`'tur (bugün `LiveWeeks`, tek bağlantı satırı
+                      T7'yi bekler). Anahtar kapalı işletmede `ErrNotAvailable`.
+internal/domain/overtime/  fazla mesai motorunun saf aritmetiği (M17-38, ADR 0052): haftalık bakiye (eşik, kredi tavanı, kısmi
+                      istihdam haftasında açık yok), Perşembe kuralıyla ay neti, uygunluk ve nedenleri; yalnız stdlib +
+                      `workweek`, float yok. Ürün kodunda tek çağıranı Work Hours'un okuyucusudur (`grid.Service.Overtime`;
+                      kapalı liste `TestOvertime_OnlyTheReaderCallsTheEngine`).
 internal/xlsx/        tek sayfalı XLSX yazıcı (M17-36 seçim 2), yalnız stdlib (`archive/zip` + `encoding/xml`): her metin
                       inline string, formül yok. Veritabanı okumaz, rakam hesaplamaz.
 internal/domain/worklock/  hafta kilidi (M17-31, ADR 0053 §2.1–§2.5): `Hold` (durdurulan yazmanın ilk ifadesi: birim
@@ -360,7 +377,7 @@ internal/domain/ledger/paritypath.go  saatin tek hesap yolu (M17-32, ADR 0052 K1
                       departman › şube › işletme › 05:00, şube ve departman o günün birim atamasından —, aralığın iki gün
                       öncesinden dört gün sonrasına; `TAPPA_BUSINESS_DAY_FROM`'a bakmaz); Hours, Timesheet, CSV, `/v1`, Work
                       Hours grid'i ve hafta kilidinin anlık görüntüsü bu fonksiyonu okur, kişi başına bir ifade adlandırılmış
-                      bedeldir. `presencegap.go` sunum ↔ parity farkının ölçümüdür, hiçbir istek çağırmaz.
+                      bedeldir. `presencegap.go` varlık ↔ parity farkının ölçümüdür, hiçbir istek çağırmaz.
                       Dokunuş anının ve sunumun okuyucuları (`floorAt`, `tapeAt`, uygulamanın sunumu, `tap.PredictDirection`,
                       `decide.go`) anahtarı sormaz, kaydedilen yönde kalır.
 internal/domain/claim/  eksik yarı talebi (ADR 0032 Faz C): çapa durumu okuyucunun sınıfından

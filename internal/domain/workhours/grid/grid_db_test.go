@@ -15,6 +15,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/leave"
+	"github.com/atknatk/tappa/internal/domain/shifts"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workhours"
 	"github.com/atknatk/tappa/internal/domain/workhours/grid"
@@ -310,6 +311,69 @@ func TestGridDB_TheBranchReadsHeadOfficesFigures(t *testing.T) {
 		t.Errorf("the branch's elsewhere box %d, want 120 (minutes and name, Q99 (b))", r.ElsewhereTotal)
 	}
 	sameFigures(t, head, branch)
+}
+
+// askedLabels records the people the grid hands the leave reader, then answers with leave's own labels.
+type askedLabels struct {
+	inner shifts.Labels
+	asked []uuid.UUID
+}
+
+func (a *askedLabels) DayLabels(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, people []uuid.UUID,
+	days workweek.Range) ([]shifts.DayLabel, error) {
+	a.asked = append(a.asked, people...)
+	return a.inner.DayLabels(ctx, tx, tenantID, view, people, days)
+}
+
+// TestGridDB_AVisitorsIDNeverReachesTheLeaveReader (M17-34 S5, the twin of the Shifts page's
+// TestGridDB_ALimitedVisitorCarriesNoLabelAndNoContract): the grid hands the leave reader its home people alone -- a
+// visitor whose profile is outside the branch's scope is drawn with their minutes, and their id is asked in neither the
+// branch's read nor head office's. CONTROL: the home person's id is asked in both.
+func TestGridDB_AVisitorsIDNeverReachesTheLeaveReader(t *testing.T) {
+	w, _, _ := newGridWorld(t)
+	inner, err := leave.New(w.data, w.trail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := &askedLabels{inner: inner}
+	svc, err := grid.New(w.data, labels, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, visitor := w.person(w.a), w.person(w.b)
+	w.tap(p, w.a, 1, 9, "in")
+	w.tap(p, w.a, 1, 12, "out")
+	w.tap(visitor, w.a, 4, 10, "in")
+	w.tap(visitor, w.a, 4, 14, "out")
+	unit := tenant.Unit{LocationID: w.a}
+	for _, c := range []struct {
+		name string
+		view permission.View
+	}{
+		{"the branch", permission.ViewOf(w.a)},
+		{"head office", permission.ViewAll()},
+	} {
+		labels.asked = nil
+		g, err := svc.Grid(w.ctx, workhours.GridQuery{TenantID: w.tenant, Unit: unit, Week: w.week, View: c.view, CardView: c.view})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := rowOf(t, g, visitor); !v.Visitor || v.Total != 240 {
+			t.Errorf("%s: the visitor's row %+v, want a 240-minute visitor row", c.name, v)
+		}
+		home := false
+		for _, id := range labels.asked {
+			if id == visitor {
+				t.Errorf("%s: the visitor's id reached the leave reader", c.name)
+			}
+			if id == p {
+				home = true
+			}
+		}
+		if !home {
+			t.Errorf("CONTROL: %s: the home person's id was not asked (%v)", c.name, labels.asked)
+		}
+	}
 }
 
 // TestGridDB_Y2aARecordOutOfViewLeavesNoTrace: two people moved to A on the grid's Monday, each with an approved leave

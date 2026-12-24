@@ -371,7 +371,7 @@ func TestManualDB_ARecordCannotCrossATenantBoundary(t *testing.T) {
 	// correction a mutation forced: replacing `e.tenant_id = @tenant_id` with a
 	// tautology leaves every assertion in this test green, because the statement runs
 	// inside db.WithTenant and 00003's policy hides the row regardless. The belt is
-	// held separately, as text, by TestManualQuery_CARRIESTheTenantPredicate...
+	// held separately, as text, by TestManualQuery_CARRIESTheTenantPredicateItselfIsATextAssertion.
 	if n := f.countRecords(t, f.tenantID, f.foreignEmployee); n != 0 {
 		t.Errorf("%d record(s) were written for a foreign employee in this tenant", n)
 	}
@@ -689,7 +689,7 @@ func TestManualDB_ClosesTheOpenEntryQ18SaysNobodyWillCloseForYou(t *testing.T) {
 	}
 }
 
-// TestManualQuery_CARRIESTheTenantPredicateItselfIsAText Assertion, and it exists
+// TestManualQuery_CARRIESTheTenantPredicateItselfIsATextAssertion, and it exists
 // because a MUTATION showed the database test above cannot see the predicate at all.
 //
 // 🔴 MEASURED, AND IT CORRECTS WHAT THE CROSS-TENANT TEST APPEARS TO PROVE. Replacing

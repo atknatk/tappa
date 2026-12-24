@@ -219,6 +219,16 @@ func (w *wlWorld) lock() worklock.State {
 	return st
 }
 
+// pinLastWeek moves the probes' moment to noon on the Wednesday of the week before (lastWeekNoon) and the world's week
+// with it. The snapshot and the late counter read a row's business day (05:00 cutoff), so a tap at "a minute ago"
+// between Monday 00:00 and 05:00 belongs to the previous week; a test that counts the locked week's rows (or writes into
+// it) taps at a moment whose business day is its calendar day, whatever the clock says.
+func (w *wlWorld) pinLastWeek() {
+	w.t.Helper()
+	week, at := w.lastWeekNoon()
+	w.week, w.at = week, at.UTC()
+}
+
 // unitKey is the unit's advisory key, as 00161 and worklock.sql spell it.
 func (w *wlWorld) unitKey() string { return "hr-unit:" + w.tenant.String() + ":" + w.unit.UnitText() }
 
@@ -264,6 +274,7 @@ func TestWorklockDB_HoldReturnsTheLockedSetAndRefusesNothing(t *testing.T) {
 // its event and trail and the snapshot stays; a second unlock is ErrNotLocked.
 func TestWorklockDB_TheLockWritesItsEventSnapshotAndTrail(t *testing.T) {
 	w := newWLWorld(t)
+	w.pinLastWeek()
 	w.tap(w.owner)
 	st := w.lock()
 	if !st.Locked || st.LockID == uuid.Nil {
@@ -297,6 +308,50 @@ func TestWorklockDB_TheLockWritesItsEventSnapshotAndTrail(t *testing.T) {
 	}
 	if n := w.count(`SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action IN ('week.locked', 'week.unlocked')`, w.tenant); n != 2 {
 		t.Errorf("%d trail rows, want the lock's and the unlock's", n)
+	}
+}
+
+// TestWorklockDB_ARelockWritesANewSnapshotAndTheNewestIsRead (M17-31 Kabul 2, 3): lock, a late tap, unlock, lock again --
+// two lock events and two snapshot sets; the first stays as it was (one raw row seen), the relock's holds the late tap
+// (two), and the state reads the relock with nothing late.
+func TestWorklockDB_ARelockWritesANewSnapshotAndTheNewestIsRead(t *testing.T) {
+	w := newWLWorld(t)
+	w.pinLastWeek()
+	w.tap(w.owner)
+	first := w.lock()
+	w.tap(w.owner)
+	if st, err := w.svc.StateOf(w.ctx, w.tenant, w.unit, w.week); err != nil || st.LockID != first.LockID || st.Late != 1 {
+		t.Fatalf("PREMISE: after a late tap the state is %+v (%v), want the first lock with one late row", st, err)
+	}
+	if _, err := w.svc.Unlock(w.ctx, testActor{w.tenant, w.head}, w.unit, w.week); err != nil {
+		t.Fatalf("unlock: %v", err)
+	}
+	second := w.lock()
+	if second.LockID == uuid.Nil || second.LockID == first.LockID {
+		t.Fatalf("the relock's event %v, want a new one beside the first lock's %v", second.LockID, first.LockID)
+	}
+	for _, c := range []struct {
+		name string
+		lock uuid.UUID
+		seen int
+	}{
+		{"the first lock's snapshot stays as it was", first.LockID, 1},
+		{"the relock's snapshot holds the late tap", second.LockID, 2},
+	} {
+		if n := w.count(`SELECT count(*) FROM work_week_lock_people WHERE tenant_id = $1 AND lock_id = $2 AND employee_id = $3 AND rows_seen = $4 AND home`,
+			w.tenant, c.lock, w.person, c.seen); n != 1 {
+			t.Errorf("%s: %d home rows with %d raw rows seen, want 1", c.name, n, c.seen)
+		}
+	}
+	if n := w.count(`SELECT count(*) FROM work_week_locks WHERE tenant_id = $1 AND action = 'lock'`, w.tenant); n != 2 {
+		t.Errorf("%d lock events, want 2", n)
+	}
+	st, err := w.svc.StateOf(w.ctx, w.tenant, w.unit, w.week)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Locked || st.LockID != second.LockID || st.Late != 0 {
+		t.Errorf("the state after the relock: %+v, want the relock (%v) with nothing late", st, second.LockID)
 	}
 }
 
@@ -414,6 +469,7 @@ func TestWorklockDB_ALockerWaitsForAHolderAndAHolderAfterALockerIsBusy(t *testin
 // held, a tap of the unit's week is written at once; in the locked week it is written and the late counter counts it.
 func TestWorklockDB_ATapIsWrittenWhileTheWeekIsLockedOrBeingLocked(t *testing.T) {
 	w := newWLWorld(t)
+	w.pinLastWeek()
 	locker, err := pgx.Connect(w.ctx, w.ownerDSN)
 	if err != nil {
 		t.Fatal(err)
@@ -450,6 +506,7 @@ func TestWorklockDB_ATapIsWrittenWhileTheWeekIsLockedOrBeingLocked(t *testing.T)
 // written; CONTROL: after the unlock the manual record is written.
 func TestWorklockDB_E1_TheWritersRefuseALockedWeek(t *testing.T) {
 	w := newWLWorld(t)
+	w.pinLastWeek()
 	rec, err := manual.NewRecorder(w.data, w.trail, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -493,10 +550,23 @@ func TestWorklockDB_E1_TheWritersRefuseALockedWeek(t *testing.T) {
 	}
 }
 
+// wlMoveClearOfMonday is how far from Malta's Monday 00:00 TestWorklockDB_E1_AMoveIntoALockedWeekIsRefused starts
+// (fixtures.StayClearOf).
+const wlMoveClearOfMonday = 2 * time.Minute
+
 // TestWorklockDB_E1_AMoveIntoALockedWeekIsRefused: a move's unit row counts from next Monday; with that week locked in
 // the person's old unit the move is ErrWeekLocked and changes nothing -- neither the profile nor the unit history.
 // CONTROL: unlocked, the same move is written.
 func TestWorklockDB_E1_AMoveIntoALockedWeekIsRefused(t *testing.T) {
+	// The test's next week (the one it locks) and the move's own next Monday must be one week: a run across Malta's
+	// Monday 00:00 would lock one week and move into the next. The test is a world, a lock, two moves and an unlock.
+	malta, err := time.LoadLocation("Europe/Malta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waited := fixtures.StayClearOf(fixtures.Monday, wlMoveClearOfMonday, malta); waited > 0 {
+		t.Logf("waited %v past Malta's Monday 00:00", waited)
+	}
 	w := newWLWorld(t)
 	var other uuid.UUID
 	if err := w.owner.QueryRow(w.ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'm17-31 other venue') RETURNING id`, w.tenant).Scan(&other); err != nil {

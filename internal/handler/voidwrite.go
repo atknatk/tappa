@@ -104,8 +104,8 @@ var voidClassSentences = map[void.Class]string{
 }
 
 // voidAnswer is a refusal as (status, class, sentence). class is the closed word the log carries.
-func voidAnswer(err error) (int, string, string) {
-	if status, class, sentence, ok := weekLockAnswer(err); ok {
+func voidAnswer(err error, unit string) (int, string, string) {
+	if status, class, sentence, ok := weekLockAnswer(err, unit); ok {
 		return status, class, sentence
 	}
 	switch {
@@ -147,7 +147,7 @@ func (a *AdminAuth) voidRefuse(w http.ResponseWriter, r *http.Request, status in
 
 // voidFailed answers a refusal and logs its status and class -- never the sentence, never the reason.
 func (a *AdminAuth) voidFailed(w http.ResponseWriter, r *http.Request, err error) {
-	status, class, sentence := voidAnswer(err)
+	status, class, sentence := voidAnswer(err, a.lockedUnitName(r.Context(), httpx.AdminOf(r), err))
 	if status >= http.StatusInternalServerError {
 		// The domain's errors carry no reason and no database message (void's belt), so err is safe to log.
 		a.log.Error("panel: could not void a record", "class", class, "status", status, "err", err)

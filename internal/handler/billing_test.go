@@ -25,10 +25,10 @@ import (
 // WHAT EACH BLOCK BELOW IS FOR, because this file answers eleven separate obligations
 // phase A handed over and a reader should be able to find the one they came for:
 //
-//	the floor sentence          TestBilling_SaysTheCountIsAFloor{OnTheScreen,InTheCSV}
+//	the floor sentence          TestBilling_SaysTheCountIsAFloorOnTheScreen, TestBilling_SaysTheCountIsAFloorInTheCSV
 //	the free month's zero       TestBilling_AFreeMonthSaysWhyItsAmountIsZero
 //	frozen vs draft             TestBilling_AFrozenMonthAndADraftDoNotRenderAlike
-//	the founding warning        TestBilling_FoundingWarning*
+//	the founding warning        TestBilling_FoundingWarningFiresWhenTheFreeWindowHasRun
 //	the close route             TestBillingClose_*
 //	no second audit row         TestBillingClose_WritesNoAuditRowFromTheHandler
 //	the history cap             TestBilling_DeclaresTheHistoryCap

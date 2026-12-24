@@ -24,7 +24,7 @@ import (
 )
 
 // seen records what a handler observed about the client address. Header survival
-// is measured separately, by TestRealIP_StripsEveryKnownForwardingHeader, which
+// is measured separately, by TestRealIP_HeaderCorpusOverARealSocket, which
 // owns the list.
 type seen struct {
 	addr netip.Addr

@@ -73,8 +73,32 @@ func TestAppHoursDB_TheSettingTheWindowAndThePerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	write(h.employeeID, now.Add(-time.Minute))
-	write(other, now.Add(-2*time.Minute))
+	// Both records must be this week's: the window is one week, read from its local Monday 00:00, and "a minute ago"
+	// on a Monday just after 00:00 was last week's. A week younger than three minutes takes them at its first
+	// seconds instead (waiting three seconds into it first).
+	var zoneName string
+	if err := owner.QueryRow(ctx, `SELECT timezone FROM tenants WHERE id = $1`, h.tenantID).Scan(&zoneName); err != nil {
+		t.Fatal(err)
+	}
+	zone, err := time.LoadLocation(zoneName)
+	if err != nil {
+		t.Fatalf("the business's zone %q: %v", zoneName, err)
+	}
+	local := now.In(zone)
+	weekStart := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, zone)
+	for weekStart.Weekday() != time.Monday {
+		weekStart = weekStart.AddDate(0, 0, -1)
+	}
+	mine, theirs := now.Add(-time.Minute), now.Add(-2*time.Minute)
+	if since := now.Sub(weekStart); since < 3*time.Minute {
+		if since < 3*time.Second {
+			time.Sleep(3*time.Second - since)
+			since = 3 * time.Second
+		}
+		mine, theirs = weekStart.Add(since*2/3).UTC().Truncate(time.Second), weekStart.Add(since/3).UTC().Truncate(time.Second)
+	}
+	write(h.employeeID, mine)
+	write(other, theirs)
 
 	phone := newAppPhone(t)
 	h.register(t, phone, h.employeeID)

@@ -1398,7 +1398,7 @@ func TestAdminReset_AnAttemptOnAnUndeliverableDeploymentStillLandsSomewhere(t *t
 		t.Fatalf("GET answered %d, want 404", rec.Code)
 	}
 	// THE POST MUST CARRY A LINK to be a presentation at all — a bare POST is a browse
-	// and writes nothing on purpose (TestAdminReset_TheUndeliverableLineClaimsOnly...).
+	// and writes nothing on purpose (TestAdminReset_TheUndeliverableLineClaimsOnlyWhatHappened).
 	b.cookies[adminResetLinkCookieName] = "abc." + token
 	if rec := b.do(http.MethodPost, adminResetNewPath, url.Values{"csrf": {"x"}}); rec.Code != http.StatusNotFound {
 		t.Fatalf("POST answered %d, want 404", rec.Code)

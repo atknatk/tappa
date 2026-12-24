@@ -185,16 +185,25 @@ func TestMyHoursDB_TheSettingOffIsTheRoutersOwn404(t *testing.T) {
 
 func TestMyHoursDB_ThePersonSeesOnlyTheirOwnRecords(t *testing.T) {
 	f := newMyHoursFixture(t)
-	f.setWeeks(t, f.h.tenantID, 1)
+	f.setWeeks(t, f.h.tenantID, 2)
 	t.Cleanup(func() { f.setWeeks(t, f.h.tenantID, nil) })
 	zone := f.zoneOf(t, f.h.tenantID)
 	now := time.Now().UTC().Truncate(time.Minute)
+	// Both records are on last week's Wednesday noon and that week is asked (two weeks shared): "a minute ago" read
+	// through the default week fell in the week before on Mondays just after 00:00.
+	today := now.In(zone)
+	monday := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, zone)
+	for monday.Weekday() != time.Monday {
+		monday = monday.AddDate(0, 0, -1)
+	}
+	monday = monday.AddDate(0, 0, -7)
+	noon := time.Date(monday.Year(), monday.Month(), monday.Day()+2, 12, 0, 0, 0, zone).UTC()
 	other := f.h.newEmployee(t, "active")
-	mine, theirs := now.Add(-time.Minute), now.Add(-3*time.Minute)
+	mine, theirs := noon, noon.Add(-2*time.Minute)
 	f.write(t, f.h.tenantID, f.h.employeeID, f.h.locationID, mine, 1)
 	f.write(t, f.h.tenantID, other, f.h.locationID, theirs, 1)
 
-	w := f.get(t, MyHoursPath, f.h.cookieForEmployee(t, f.h.employeeID))
+	w := f.get(t, MyHoursPath+"?week="+monday.Format("2006-01-02"), f.h.cookieForEmployee(t, f.h.employeeID))
 	body := html.UnescapeString(w.Body.String())
 	if w.Code != http.StatusOK {
 		t.Fatalf("on = %d %s", w.Code, body)
@@ -226,7 +235,7 @@ func TestMyHoursDB_ThePersonSeesOnlyTheirOwnRecords(t *testing.T) {
 	                                                  VALUES ($1, $2, $3, 'Tenant B Person', 'active', now())`, empB, tenantB, locB); err != nil {
 		t.Fatal(err)
 	}
-	f.setWeeks(t, tenantB, 1)
+	f.setWeeks(t, tenantB, 2)
 	issued, err := f.h.sessions.Issue(context.Background(), session.IssueParams{TenantID: tenantB, EmployeeID: empB, DeviceInfo: "test"})
 	if err != nil {
 		t.Fatal(err)
@@ -241,7 +250,8 @@ func TestMyHoursDB_ThePersonSeesOnlyTheirOwnRecords(t *testing.T) {
 			cookieB = c
 		}
 	}
-	wb := f.get(t, MyHoursPath, cookieB)
+	// B asks the same week as A's records, so a leaked row would be in B's window.
+	wb := f.get(t, MyHoursPath+"?week="+monday.Format("2006-01-02"), cookieB)
 	bodyB := html.UnescapeString(wb.Body.String())
 	if wb.Code != http.StatusOK || strings.Contains(bodyB, mine.In(zone).Format("15:04")) || strings.Contains(bodyB, "Waiting for your manager") {
 		t.Fatalf("another business's session = %d, and it shows this business's record:\n%s", wb.Code, bodyB)

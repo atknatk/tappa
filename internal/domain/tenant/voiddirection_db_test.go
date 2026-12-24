@@ -77,6 +77,18 @@ func TestTapPageDB_AVoidedRecordIsNotInThePredictionsChain(t *testing.T) {
 				if facts.Prediction == nil || facts.Prediction.Direction != want {
 					t.Errorf("void %v: %+v, want %s", void, facts.Prediction, want)
 				}
+				// M17-52 Kabul ("Varlık ... iptal edilmiş in'i açık saymıyor"): the app's presence is the open check-in
+				// the next tap would close -- none after a voided check-in, the unvoided one otherwise.
+				home, err := f.dir.AppHome(ctx, f.tenantID, f.employeeID)
+				if err != nil {
+					t.Fatalf("void %v: the app home: %v", void, err)
+				}
+				switch since := now.Add(-tc.rows[0].ago); {
+				case want == tap.TypeOut && (home.Presence == nil || !home.Presence.InSince.Equal(since)):
+					t.Errorf("void %v: presence %+v, want the check-in of %v", void, home.Presence, since)
+				case want == tap.TypeIn && home.Presence != nil:
+					t.Errorf("void %v: presence %+v, want none (no open check-in)", void, home.Presence)
+				}
 			}
 		})
 	}
