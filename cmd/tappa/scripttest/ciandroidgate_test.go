@@ -282,3 +282,102 @@ func TestCIAndroidGate_EveryPinRunsTheTests(t *testing.T) {
 		}
 	}
 }
+
+// racingPipelineRE matches a pipeline stage (a lone `|`, not `||`) that can exit before it has read its input:
+// grep with q, m or l in any of its flag clusters -- split flags such as `grep -E -q` included, and the long
+// forms -- or head. Under pipefail the writer of such a pipeline can die of SIGPIPE, and the pipeline then reads
+// as false although the reader matched.
+var racingPipelineRE = regexp.MustCompile(`(^|[^|])\|\s*(grep\b[^|]*\s(-[A-Za-z]*[qml][A-Za-z0-9]*|--(quiet|silent|max-count|files-with-matches)\S*)(\s|;|$)|head\b)`)
+
+// TestScripts_NoDecisionReadsARacingPipeline: the code (not the comments) of the pipefail scripts whose decisions
+// were found to race has no pipeline into a reader that exits early. Each was one, 2026-12-24:
+// ci-android-gate.sh's pin match (bash writes the printf builtin's output a line per write(2), grep -q exits at
+// its match, the printf still writing gets SIGPIPE, pipefail made the `if` false -- a pinned template read as
+// run=false, CI 51491852252); redline-check.sh's pg_settings / SET NAMES rule (a first grep past ~4 KiB of output
+// killed the same way, a real hit read as clean -- a false green in make audit); seed.sh's "is the db up" (fails
+// closed, the same shape for consistency). The race cannot be forced from here, so the shape is what is pinned.
+// CONTROL: each script's old line, the split-flag form and the long form are found; `||`, a reader that reads
+// everything, and the here-strings that replaced them are not.
+func TestScripts_NoDecisionReadsARacingPipeline(t *testing.T) {
+	for _, l := range []string{
+		`  if printf '%s\n' "$pins" | grep -qxF -- "$f"; then`,
+		`    grep -E $'^(top|body\t[a-z]+)\t' <<<"$scan" | grep -qE '(^|[^a-z0-9_$])(pg_settings|set (local |session )?names)([^a-z0-9_$]|$)'; then`,
+		`if ! "${COMPOSE[@]}" ps --status running --services 2>/dev/null | grep -qx db; then`,
+		`x | grep -E -q 'a'`, `x | grep -m1 a`, `x | grep --quiet a`, `x|grep -l a f`, `x | head -1`,
+	} {
+		if !racingPipelineRE.MatchString(l) {
+			t.Errorf("CONTROL: the pattern does not find a racing pipeline:\n%s", l)
+		}
+	}
+	for _, l := range []string{
+		`    if [[ -n $waived ]] && { grep -qxF "$qual" <<<"$waived" || grep -qxF "$t" <<<"$waived"; }; then`,
+		`app_n=$(printf '%s\n' "$app_pins" | grep -c .)`,
+		`  grep -qxF -- "$f" <<<"$pins"`,
+		`  android/* | mobile/* | test/fixtures/* | .github/workflows/ci.yml | scripts/ci-android-gate.sh)`,
+		`    grep -qE '(^|[^a-z0-9_$])(pg_settings|set (local |session )?names)([^a-z0-9_$]|$)' <<<"$(grep -E $'^(top|body\t[a-z]+)\t' <<<"$scan")"; then`,
+	} {
+		if racingPipelineRE.MatchString(l) {
+			t.Errorf("CONTROL: the pattern finds a line that does not race:\n%s", l)
+		}
+	}
+	for _, c := range []struct {
+		rel     string
+		minCode int
+	}{
+		{"scripts/ci-android-gate.sh", 30},
+		{"scripts/redline-check.sh", 1000},
+		{"scripts/seed.sh", 10},
+	} {
+		b, err := os.ReadFile(filepath.Join(repoRoot, c.rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "pipefail") {
+			t.Errorf("%s no longer sets pipefail; the race this pins is pipefail's, so re-read this test", c.rel)
+		}
+		code := 0
+		for i, l := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(l), "#") {
+				continue
+			}
+			code++
+			if racingPipelineRE.MatchString(l) {
+				t.Errorf("%s:%d pipes into a reader that exits early, which under pipefail can read as false "+
+					"although it matched:\n%s", c.rel, i+1, l)
+			}
+		}
+		if code < c.minCode {
+			t.Errorf("%s: only %d code lines read (want at least %d); the scan has gone blind", c.rel, code, c.minCode)
+		}
+	}
+}
+
+// TestCIAndroidGate_AMatchThatErrsRuns: a grep that cannot answer the pin match (status 2) is doubt, and the
+// gate fails open on doubt -- run=true, not the "no match" that would skip the tests. CONTROL: the same change
+// with the real grep runs because the file is pinned.
+func TestCIAndroidGate_AMatchThatErrsRuns(t *testing.T) {
+	realGrep, err := exec.LookPath("grep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	// Only the pin match's flags fail; every other grep in the script is the real one.
+	wrapper := "#!/bin/sh\nif [ \"$1\" = \"-qxF\" ]; then exit 2; fi\nexec " + realGrep + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "grep"), []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, path, reason string
+	}{
+		{"CONTROL: the real grep", os.Getenv("PATH"), "read by a JVM test"},
+		{"a grep that errs", bin + string(os.PathListSeparator) + os.Getenv("PATH"), "could not match"},
+	} {
+		dir := gateRepo(t)
+		gateWrite(t, dir, "web/templates/pages/result.templ", "changed\n")
+		gateGit(t, dir, "add", "-A")
+		gateGit(t, dir, "commit", "-q", "-m", c.name)
+		if got, out := gateRun(t, dir, map[string]string{"PATH": c.path}); got != "true" || !strings.Contains(out, c.reason) {
+			t.Errorf("%s: run=%s, want true with %q\n%s", c.name, got, c.reason, out)
+		}
+	}
+}
