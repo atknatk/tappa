@@ -1425,6 +1425,9 @@ func feedwriterReachFindings(t *testing.T, ctx context.Context, q opQuerier) []s
 // tables, the trigger and the function away; the Ups give HEAD's surface back.
 func TestFeed00048And00049_DownGiveBackAndUpTakesItAgain(t *testing.T) {
 	ctx, tx := opTx(t)
+	// The Down tables before the HEAD read fixes the snapshot, held to the end: 00112's Down (through feedBelow48's
+	// qlDown) must see every committed qr_live row (TestHolding00041_PreconditionRefusesAWrongCluster says why).
+	holdingLockForDowns(t, ctx, tx)
 	up48, down48 := opMigrationSections(t, op00048File)
 	up49, down49 := opMigrationSections(t, op00049File)
 	read := func(q pgx.Tx) string {

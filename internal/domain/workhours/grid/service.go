@@ -237,7 +237,7 @@ func (s *Service) readWeek(ctx context.Context, tx pgx.Tx, gq workhours.GridQuer
 			row.HomeUnit = unitName[h.Unit.UnitText()]
 			row.HomeLocked = homeLocked[h.Unit.UnitText()]
 		}
-		row.CardInView = a.LocationID != nil && gq.CardView.Shows(*a.LocationID)
+		row.CardInView = tenant.CardOpensIn(gq.CardView, a.LocationID)
 		row.Unbucketed = f.scoped.Unbucketed
 		g.Unbucketed += f.scoped.Unbucketed
 		for i := range 7 {

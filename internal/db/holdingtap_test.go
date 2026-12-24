@@ -1647,6 +1647,9 @@ func TestHoldingMigration_AlterWithinTwoSeconds(t *testing.T) {
 // driven; the rollback puts them back.
 func TestHolding00043And00044_DownGiveBackAndUpTakesItAgain(t *testing.T) {
 	ctx, tx := opTx(t)
+	// The Down tables before the HEAD read fixes the snapshot, held to the end: 00112's Down (through feedBelow48's
+	// qlDown) must see every committed qr_live row (TestHolding00041_PreconditionRefusesAWrongCluster says why).
+	holdingLockForDowns(t, ctx, tx)
 	up43, down43 := opMigrationSections(t, op00043File)
 	up44, down44 := opMigrationSections(t, op00044File)
 	up45, down45 := opMigrationSections(t, op00045File)

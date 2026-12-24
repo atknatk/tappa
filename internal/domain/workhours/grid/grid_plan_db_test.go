@@ -40,7 +40,7 @@ func TestGridPlan_AUnitsWeekOnTheSeed(t *testing.T) {
 	defer cancel()
 	data, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(appDSN)})
 	if err != nil {
-		t.Logf("grid plan: connect: %v", err)
+		t.Logf("grid plan: connect: %s", sqlState(err)) // the DSN's host and user stay out of the log
 		return
 	}
 	defer data.Close()
@@ -60,7 +60,7 @@ func TestGridPlan_AUnitsWeekOnTheSeed(t *testing.T) {
 		                         GROUP BY location_id ORDER BY count(*) DESC, location_id LIMIT 1`, seedBusiness).Scan(&venue)
 	})
 	if err != nil {
-		t.Skipf("the seed is not loaded (%v): nothing to measure", err)
+		t.Skipf("the seed is not loaded (%s): nothing to measure", sqlState(err))
 	}
 
 	var sent []statement
@@ -82,7 +82,7 @@ func TestGridPlan_AUnitsWeekOnTheSeed(t *testing.T) {
 		Overtime: &workhours.OvertimeAsk{WeekOver: workweek.WeekOverSundayBusinessDay, Now: start}})
 	took := time.Since(start)
 	if err != nil {
-		t.Logf("grid plan: the grid: %v", err)
+		t.Logf("grid plan: the grid: %s", sqlState(err))
 		return
 	}
 	overtimeSummary(t, fmt.Sprintf("M17-39 choice 10 -- one Work Hours grid read, the seed's largest branch, week of %s: %d rows, "+

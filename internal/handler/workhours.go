@@ -340,10 +340,9 @@ func (a *AdminAuth) workHoursSection(w http.ResponseWriter, r *http.Request) {
 	a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminWorkHours(v))
 }
 
-// workHoursOvertimeAsk asks the grid for its Fixed Hours and Overtime (M17-39) -- the page's and the day modal's one
-// ask, so a refreshed row keeps the page's columns. A branch view asks too and is drawn neither column today: the grid
-// reads none for it (Bekleyen: T6, T9); T16 (a) is then the branch's fixed set, Total, Fixed Hours and Overtime, with
-// no menu.
+// workHoursOvertimeAsk asks the grid for its Fixed Hours and Overtime (M17-39) -- the page's, the day modal's and the
+// export's one ask, so a refreshed row keeps the page's columns. Only head office's view is handed it: a branch's
+// Fixed and Overtime are Bekleyen (T6, T9), and the handler does not ask for what the reader would not read.
 func (a *AdminAuth) workHoursOvertimeAsk() *workhours.OvertimeAsk {
 	now := time.Now
 	if a.workHours.now != nil {
@@ -382,8 +381,8 @@ func workHoursColumnsOf(g workhours.Grid, shape workHoursShape) pages.WorkHoursC
 // page's cells whatever the read after a write found; a group the page drew none of is not asked for.
 type workHoursShape struct{ fixed, overtime, planned, difference bool }
 
-// workHoursAllColumns is every column: the menu's default, and a branch's set (T16 (a): the grid reads the plan for no
-// branch, so a branch is drawn Total, Fixed Hours and Overtime and no menu).
+// workHoursAllColumns is every column: head office's default (nothing stored, a failed read, a panel without
+// preferences). A branch's set is not this one: today it is no column (workHoursChosen).
 var workHoursAllColumns = workHoursShape{fixed: true, overtime: true, planned: true, difference: true}
 
 func (s workHoursShape) overtimeGroup() bool { return s.fixed || s.overtime }
@@ -430,9 +429,14 @@ func workHoursShapeFrom(columns, planned string) workHoursShape {
 }
 
 // workHoursChosen is the member's columns (choice 5): head office's stored menu, every column it did not turn off; a
-// read that fails, or a panel without preferences, is every column. A branch has no menu (workHoursAllColumns).
+// read that fails, or a panel without preferences, is every column. A branch's view has no menu and asks for no column
+// read -- the handler's guard beside the reader's own (weekOvertime and weekPlanned read nothing outside View.All):
+// Fixed and Overtime are Bekleyen (T6, T9), Planned and Difference T16 (a)'s none.
 func (a *AdminAuth) workHoursChosen(r *http.Request, id httpx.AdminIdentity, scope permission.View) workHoursShape {
-	if a.columns == nil || !scope.All() {
+	if !scope.All() {
+		return workHoursShape{}
+	}
+	if a.columns == nil {
 		return workHoursAllColumns
 	}
 	cols, err := a.columns.Columns(r.Context(), id.Admin, adminauth.PrefWorkHoursColumns)

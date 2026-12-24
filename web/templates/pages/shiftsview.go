@@ -32,11 +32,15 @@ type ShiftsView struct {
 	BranchView bool
 	// ShowFixed and ShowOvertime are the column menu's state (head office only).
 	ShowFixed, ShowOvertime bool
-	Columns                 ShiftsColumns
-	Days                    [7]ShiftsDayHead
-	Rows                    []ShiftsRow
-	Footer                  ShiftsFooter
-	LogHref                 string
+	// FixedTip and OvertimeTip are the two headers' hints (M17-39 choice 8, T12 (a)), drawn as the headers' descriptions
+	// and as the legend under the grid, as Work Hours' hints are: this page's Fixed is the plan's budget, not Work Hours'
+	// obligation, so each column says what it is. The figures are M17-16's.
+	FixedTip, OvertimeTip string
+	Columns               ShiftsColumns
+	Days                  [7]ShiftsDayHead
+	Rows                  []ShiftsRow
+	Footer                ShiftsFooter
+	LogHref               string
 	// Export is the "Export PDF" menu's two addresses (M17-18): drawn once a unit is selected.
 	Export ShiftsExport
 	// Tools are the bulk tools (M17-15): drawn only for a member who may plan the unit.

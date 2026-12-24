@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -266,6 +267,77 @@ func TestWorklockDB_HoldReturnsTheLockedSetAndRefusesNothing(t *testing.T) {
 	locked, _, _ = hold()
 	if len(locked) != 1 || locked[0].Week != w.week || locked[0].Unit.UnitText() != w.unit.UnitText() {
 		t.Errorf("Hold in a locked week returned %v, want the one locked unit-week", locked)
+	}
+}
+
+// TestWorklockDB_AWaitAfterHoldKeepsItsOwnBound (M17-31 choice 6: "Bir test Hold'dan sonraki bir beklemenin 5 sn'ye
+// bağlanmadığını ölçer"): a transaction whose lock_timeout is 8 s calls Hold, which binds its own statement to 5 s and
+// puts 8 s back; a later wait on a key another connection holds for 6 s FROM THE MOMENT HOLD RETURNED then commits after
+// more than 5 s, with no 55P03 -- Hold's bound would have refused it at 5 s. The holder's clock starts at Hold's return,
+// not at its own lock, so the setup and Hold's own time (slow under CI load) do not eat into the measured wait.
+func TestWorklockDB_AWaitAfterHoldKeepsItsOwnBound(t *testing.T) {
+	w := newWLWorld(t)
+	const held = 6 * time.Second
+	key := "m17-31-after-hold:" + uuid.NewString()
+	locker, err := pgx.Connect(w.ctx, w.ownerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = locker.Close(context.Background()) }()
+	ltx, err := locker.Begin(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ltx.Exec(w.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
+		_ = ltx.Rollback(context.Background())
+		t.Fatal(err)
+	}
+	// The holder lets go `held` after Hold returned (armed), from its own goroutine; the test joins it (released) before
+	// it touches ltx again, so -race sees the order the database alone would carry. arm also runs once the transaction
+	// is over, so a call that failed before Hold still frees the holder.
+	armed, released := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	arm := func() { once.Do(func() { close(armed) }) }
+	go func() {
+		defer close(released)
+		select {
+		case <-armed:
+		case <-w.ctx.Done():
+		}
+		select {
+		case <-time.After(held):
+		case <-w.ctx.Done():
+		}
+		_ = ltx.Rollback(context.Background())
+	}()
+	var restored string
+	var waited time.Duration
+	err = w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config('lock_timeout', '8s', true)`); err != nil {
+			return err
+		}
+		if _, err := worklock.Hold(ctx, tx, w.tenant, []tenant.UnitWeek{{Unit: w.unit, Week: w.week}}); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT current_setting('lock_timeout')`).Scan(&restored); err != nil {
+			return err
+		}
+		arm()
+		start := time.Now()
+		_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key)
+		waited = time.Since(start)
+		return err
+	})
+	arm()
+	<-released
+	if err != nil {
+		t.Fatalf("the wait after Hold: %v (after %v), want it to wait out the holder", err, waited)
+	}
+	if restored != "8s" {
+		t.Errorf("lock_timeout after Hold is %q, want the previous 8s back", restored)
+	}
+	if waited <= 5*time.Second {
+		t.Errorf("the wait after Hold took %v, want more than Hold's 5s (the holder kept the key %v after Hold returned)", waited, held)
 	}
 }
 

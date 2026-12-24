@@ -10,7 +10,9 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -19,6 +21,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/httpx"
 )
 
 // idPanel is a panel harness with the identity flag on, plus an owner connection for the identity
@@ -358,8 +362,17 @@ const (
 // the HTTP twin): the unknown address pads with the manager's dummy, which is cost 12 in the wired
 // product and cannot be made cheaper from this package -- so every row here is cost 12 too, or the
 // cells would differ by the fixtures. The identity's event row is written inside the measured
-// request in three of the five (failLogin's pattern; S15). One sample per cell, the minimum being
-// the single observation: TestPanelE2E_TimingIsFlatOverHTTP's argument, and its gate.
+// request in three of the five (failLogin's pattern; S15). TWO SAMPLES PER CELL, the minimum kept, under
+// TestPanelE2E_TimingIsFlatOverHTTP's gate -- the estimator that test went back to (2026-12-24: one 37 s
+// stall in one cell's only sample read as 19.1x). Every cell is a failed login, and from one address two
+// samples would be 5 x 2 = 10, the whole of adminAttemptLimit with nothing to spare.
+//
+// SO EACH SAMPLE COMES FROM ITS OWN CLIENT, THE WAY PRODUCTION SEES ONE: the harness mounts httpx.RealIP
+// with the loopback peer as the trusted hop (httpx.NewRouter does the same with cfg.TrustedProxies behind
+// the ingress), and each half sends its own X-Forwarded-For. The budget is not raised, reset, bypassed or
+// skipped: every request is admitted and charged by the shipped limiter, on the bucket the shipped code
+// derives, and each bucket ends at 5 of 10 -- which the test reads back (Reserve, then Refund) rather than
+// assumes, with the loopback peer's bucket staying empty. The real-IP walk itself is httpx's tests.
 //
 // ⚠️ WHAT httpTimingGate (4.0x) CAN SEE HERE, stated so it is not over-read (M14-09's security
 // audit): only a GROSS loss of the padding -- a cell that skips most of its nine comparisons (the
@@ -373,7 +386,9 @@ func TestPanelE2E_IdentityTimingIsFlatOverHTTP(t *testing.T) {
 		t.Skip("-short: skipping the HTTP wall-clock SAMPLE (5 cells x 9 cost-12 comparisons); the five " +
 			"cases' comparisons and calls are adminauth's TestAuthenticatePerson_EveryFailureIsOneShape, exactly")
 	}
-	p := newIDPanel(t, panelHarnessOptions{})
+	p := newIDPanel(t, panelHarnessOptions{trustedProxies: []netip.Prefix{
+		netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128"),
+	}})
 	// THE LOCK IS HELD PER CELL, NOT FOR THE SAMPLE: the five cost-12 sign-ins take minutes under
 	// -race, and every package that takes turns on the operator-tables lock would queue behind them.
 	// The harness's own row is committed already; each cell holds the lock from its world's birth to
@@ -393,37 +408,72 @@ func TestPanelE2E_IdentityTimingIsFlatOverHTTP(t *testing.T) {
 	}
 	_, page := p.get(t, "/admin/login")
 	csrf := csrfFrom(t, page)
-	var slowest, fastest time.Duration
-	for i, c := range cells {
-		release := holdPanelTablesLock(t)
-		email := "m14-09-five-" + uuid.NewString() + "@identity.example"
-		var ident uuid.UUID
-		if c.withIdentity {
-			ident = p.identity(t, email, identityDigest12)
-		}
-		if c.linkedActive || c.linkedDisabled {
-			status := "active"
-			if c.linkedDisabled {
-				status = "disabled"
+	// Documentation addresses (RFC 5737), one per sample: each is one client behind the trusted hop.
+	clients := []string{"192.0.2.10", "192.0.2.20"}
+	base := p.client.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	t.Cleanup(func() { p.client.Transport = base })
+	best := make([]time.Duration, len(cells))
+	for s, client := range clients {
+		p.client.Transport = forwardedFor{base: base, client: client}
+		for i, c := range cells {
+			release := holdPanelTablesLock(t)
+			email := "m14-09-five-" + uuid.NewString() + "@identity.example"
+			var ident uuid.UUID
+			if c.withIdentity {
+				ident = p.identity(t, email, identityDigest12)
 			}
-			p.link(t, p.row(t, p.tenant(t, "M14-09 Five "+c.name), email, identityDigest12, status, 48*time.Hour), ident)
-		}
-		if c.legacy {
-			p.row(t, p.tenant(t, "M14-09 Five "+c.name+" legacy"), email, legacyDigest12, "active", time.Hour)
-		}
+			if c.linkedActive || c.linkedDisabled {
+				status := "active"
+				if c.linkedDisabled {
+					status = "disabled"
+				}
+				p.link(t, p.row(t, p.tenant(t, "M14-09 Five "+c.name), email, identityDigest12, status, 48*time.Hour), ident)
+			}
+			if c.legacy {
+				p.row(t, p.tenant(t, "M14-09 Five "+c.name+" legacy"), email, legacyDigest12, "active", time.Hour)
+			}
 
-		start := time.Now()
-		res, _ := p.post(t, "/admin/login", url.Values{"csrf": {csrf}, "email": {email}, "password": {c.password}})
-		took := time.Since(start)
+			start := time.Now()
+			res, _ := p.post(t, "/admin/login", url.Values{"csrf": {csrf}, "email": {email}, "password": {c.password}})
+			took := time.Since(start)
 
-		if c.withIdentity {
-			p.takeBack(t, ident)
+			if c.withIdentity {
+				p.takeBack(t, ident)
+			}
+			release()
+			if res.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("%s answered %d, want 401", c.name, res.StatusCode)
+			}
+			t.Logf("%-46s %-11s %v", c.name, client, took)
+			if s == 0 || took < best[i] {
+				best[i] = took
+			}
 		}
-		release()
-		if res.StatusCode != http.StatusUnauthorized {
-			t.Fatalf("%s answered %d, want 401", c.name, res.StatusCode)
+	}
+	p.client.Transport = base
+
+	// THE PREMISE, READ BACK: each client's bucket holds its own five failures and the loopback peer's
+	// none -- so the second half was charged by the shipped limiter on a bucket of its own, not waved
+	// past it. Reserve charges one more and Refund gives it back: the read leaves every bucket as it was.
+	peer, err := netip.ParseAddrPort(p.server.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("parse the test server's address: %v", err)
+	}
+	for key, want := range map[string]int{clients[0]: len(cells), clients[1]: len(cells), httpx.RateKey(peer.Addr()): 0} {
+		res, within, _, n := p.panel.attemptLimiter.Reserve(key)
+		res.Refund()
+		if !within || n-1 != want {
+			t.Fatalf("the attempt bucket %q holds %d failed logins (within %v), want %d", key, n-1, within, want)
 		}
-		t.Logf("%-46s %v", c.name, took)
+	}
+
+	var slowest, fastest time.Duration
+	summary := make([]string, len(best))
+	for i, took := range best {
+		summary[i] = fmt.Sprintf("%.2fs", took.Seconds())
 		if i == 0 || took > slowest {
 			slowest = took
 		}
@@ -433,7 +483,22 @@ func TestPanelE2E_IdentityTimingIsFlatOverHTTP(t *testing.T) {
 	}
 	ratio := float64(slowest) / float64(fastest)
 	t.Logf("HTTP spread across the five failure cases: slowest/fastest = %.2fx (gate %.2fx)", ratio, httpTimingGate)
+	ciSummary(t, fmt.Sprintf("handler TestPanelE2E_IdentityTimingIsFlatOverHTTP: spread %.2fx, n=%d per cell (min), cells: %s",
+		ratio, len(clients), strings.Join(summary, " ")))
 	if ratio >= httpTimingGate {
 		t.Fatalf("the five failure cases are distinguishable by TIME over HTTP: spread %.2fx (gate %.2fx)", ratio, httpTimingGate)
 	}
+}
+
+// forwardedFor is the trusted hop in front of the harness: it sends every request as from client, the
+// way the ingress writes X-Forwarded-For in production (httpx.RealIP reads it only from a trusted peer).
+type forwardedFor struct {
+	base   http.RoundTripper
+	client string
+}
+
+func (f forwardedFor) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("X-Forwarded-For", f.client)
+	return f.base.RoundTrip(r)
 }
