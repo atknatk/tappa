@@ -10,11 +10,13 @@ import "github.com/atknatk/tappa/web/templates/components"
 // three paragraphs. They live here, not in a view field, so that no handler can change one of them; a change of wording is a
 // change of the approval and goes back to the user. The last paragraph is true under T22 (a) and T8 (a).
 //
-// The panel's own notice in its "Heads up" tone, as the shell's other notices (the business day check, the link by e-mail):
-// the tenant's accent never paints it, the state is a word before it is a colour. The one control is Dismiss -- a plain form,
-// no script, bound to the tenant like every panel form -- which stores this membership's dismissal and returns to the page.
+// The panel's own notice frame in its warning tone, as the shell's other notices (the business day check, the link by e-mail),
+// but WITHOUT the opening word the panel notice prints: the approved text begins with "Overtime is here." and nothing is added
+// before it (coordinator decision 2026-12-24), so this is the unlabelled variant. The tenant's accent never paints it. The one
+// control is Dismiss -- a plain form, no script, bound to the tenant like every panel form -- which stores this membership's
+// dismissal and returns to the page.
 templ panelOvertimeAnnouncement(a PanelAnnouncement) {
-	@components.PanelNotice(components.ToneWarn, "Overtime is here.") {
+	@components.PanelNoticeUnlabelled(components.ToneWarn, "Overtime is here.") {
 		// One source line: templ writes a space between sibling nodes on separate lines, which would double the spaces between
 		// the sentences.
 		<p>{ "Work Hours now shows " }<strong>Fixed Hours</strong>{ " and " }<strong>Overtime</strong>{ " for monthly, full-time staff with contract hours. Fixed Hours is the week's contract hours less approved leave and paid public holidays. Overtime is what was worked beyond that; a negative figure is a shortfall. The new " }<strong>Overtime</strong>{ " page nets each person's finished weeks into one monthly figure." }</p>

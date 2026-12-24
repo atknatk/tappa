@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -138,6 +139,30 @@ func TestOvertimeAnnouncement_ShownToTheOwnerAndHeadOffice(t *testing.T) {
 		if ot.Code != http.StatusOK || !annShown(ot.Body.String()) {
 			t.Errorf("%s: the Overtime page (%d) does not draw the announcement", c.name, ot.Code)
 		}
+	}
+}
+
+// TestOvertimeAnnouncement_OpensWithItsHeading (coordinator decision 2026-12-24): nothing is added before the approved words --
+// the notice's first text is "Overtime is here.", with none of the panel notice's opening words before it.
+func TestOvertimeAnnouncement_OpensWithItsHeading(t *testing.T) {
+	body := annHome(t, annPanel(t, "owner", ownerScope(), panelTestAdmin, true, newFakeAnnouncements()))
+	end := strings.Index(body, `action="`+overtimeAnnouncementHref)
+	if end < 0 {
+		t.Fatal("PREMISE: the announcement is not drawn")
+	}
+	start := strings.LastIndex(body[:end], `<div role="status"`)
+	if start < 0 {
+		t.Fatal("the announcement is not a polite status notice")
+	}
+	block := body[start:end]
+	for _, label := range []string{"Heads up", "Done", "Not done"} {
+		if strings.Contains(block, label) {
+			t.Errorf("the announcement carries the label %q", label)
+		}
+	}
+	first := regexp.MustCompile(`(?s)</span>\s*<div[^>]*>\s*<p[^>]*>([^<]*)</p>`).FindStringSubmatch(block)
+	if first == nil || first[1] != annHeading {
+		t.Errorf("the announcement's first text is %q, want %q", first, annHeading)
 	}
 }
 

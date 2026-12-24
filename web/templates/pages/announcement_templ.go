@@ -18,9 +18,11 @@ import "github.com/atknatk/tappa/web/templates/components"
 // three paragraphs. They live here, not in a view field, so that no handler can change one of them; a change of wording is a
 // change of the approval and goes back to the user. The last paragraph is true under T22 (a) and T8 (a).
 //
-// The panel's own notice in its "Heads up" tone, as the shell's other notices (the business day check, the link by e-mail):
-// the tenant's accent never paints it, the state is a word before it is a colour. The one control is Dismiss -- a plain form,
-// no script, bound to the tenant like every panel form -- which stores this membership's dismissal and returns to the page.
+// The panel's own notice frame in its warning tone, as the shell's other notices (the business day check, the link by e-mail),
+// but WITHOUT the opening word the panel notice prints: the approved text begins with "Overtime is here." and nothing is added
+// before it (coordinator decision 2026-12-24), so this is the unlabelled variant. The tenant's accent never paints it. The one
+// control is Dismiss -- a plain form, no script, bound to the tenant like every panel form -- which stores this membership's
+// dismissal and returns to the page.
 func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -61,7 +63,7 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs("Work Hours now shows ")
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 20, Col: 30}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 22, Col: 30}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {
@@ -74,7 +76,7 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(" and ")
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 20, Col: 69}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 22, Col: 69}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 			if templ_7745c5c3_Err != nil {
@@ -87,7 +89,7 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 			var templ_7745c5c3_Var5 string
 			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(" for monthly, full-time staff with contract hours. Fixed Hours is the week's contract hours less approved leave and paid public holidays. Overtime is what was worked beyond that; a negative figure is a shortfall. The new ")
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 20, Col: 321}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 22, Col: 321}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 			if templ_7745c5c3_Err != nil {
@@ -100,7 +102,7 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 			var templ_7745c5c3_Var6 string
 			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(" page nets each person's finished weeks into one monthly figure.")
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 20, Col: 416}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 22, Col: 416}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 			if templ_7745c5c3_Err != nil {
@@ -122,7 +124,7 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 			var templ_7745c5c3_Var8 string
 			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(a.Back)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 24, Col: 50}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 26, Col: 50}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 			if templ_7745c5c3_Err != nil {
@@ -134,7 +136,7 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = components.PanelNotice(components.ToneWarn, "Overtime is here.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = components.PanelNoticeUnlabelled(components.ToneWarn, "Overtime is here.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

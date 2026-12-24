@@ -73,7 +73,8 @@ func (a *AdminAuth) overtimeAnnouncement(r *http.Request, id httpx.AdminIdentity
 }
 
 // overtimeAnnouncementDismiss stores the member's dismissal and returns to the page it was pressed on (branchBack: a panel
-// read the inventory names, else the panel's home). A business off the switch answers the router's own 404, as the Overtime
+// read the inventory names, else the panel's home). The return keeps the path alone, never the query: branchBack matches exact
+// paths, and losing a ?month= once, after a one-time dismissal, is the accepted cost (coordinator decision 2026-12-24). A business off the switch answers the router's own 404, as the Overtime
 // page's routes do; a member the announcement is not for (a branch manager) writes nothing and is returned the same way as a
 // press that wrote: there was nothing to dismiss.
 func (a *AdminAuth) overtimeAnnouncementDismiss(w http.ResponseWriter, r *http.Request) {
