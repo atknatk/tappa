@@ -46,6 +46,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -54,6 +55,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/domain/overtime"
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
@@ -199,7 +201,7 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := a.card.Card(r.Context(), id.TenantID(), p, view); err != nil {
 			if !errors.Is(err, tenant.ErrUnknownEmployee) {
-				a.log.Error("panel: could not ask the overtime person's card", "err", err)
+				a.log.Error("panel: could not ask the overtime person's card", "class", overtimeErrClass(err))
 				a.renderProblem(w, r, http.StatusServiceUnavailable, problemPanelUnavailable)
 				return
 			}
@@ -214,7 +216,7 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 	v.Title, v.Kicker = "Overtime", "The hours"
 	today, _, err := a.overtime.today.Today(r.Context(), id.TenantID())
 	if err != nil {
-		a.log.Error("panel: could not read the business's day for overtime", "err", err)
+		a.log.Error("panel: could not read the business's day for overtime", "class", overtimeErrClass(err))
 		v.Failed, v.RetryHref = true, r.URL.RequestURI()
 		a.renderScripted(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminOvertime(v))
 		return
@@ -238,7 +240,7 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.overtime.rows.OvertimeRows(r.Context(), id.TenantID(), month, view)
 	if err != nil {
-		a.log.Error("panel: could not read the overtime rows", "err", err)
+		a.log.Error("panel: could not read the overtime rows", "class", overtimeErrClass(err))
 		v.Failed, v.RetryHref = true, r.URL.RequestURI()
 		a.renderScripted(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminOvertime(v))
 		return
@@ -274,10 +276,10 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 				figures[p.EmployeeID] = p.Month
 			}
 		case a.overtime.tooMany != nil && errors.Is(err, a.overtime.tooMany):
-			a.log.Warn("panel: the overtime month is past the read cap", "err", err)
+			a.log.Warn("panel: the overtime month is past the read cap", "class", overtimeErrClass(err))
 			v.TooMany = true
 		default:
-			a.log.Error("panel: could not read the overtime figures", "err", err)
+			a.log.Error("panel: could not read the overtime figures", "class", overtimeErrClass(err))
 			v.Failed, v.RetryHref = true, r.URL.RequestURI()
 			a.renderScripted(w, r, http.StatusServiceUnavailable, v.PanelChrome, pages.AdminOvertime(v))
 			return
@@ -302,7 +304,7 @@ func (a *AdminAuth) overtimeWhere(r *http.Request, tenantID uuid.UUID, view perm
 	}
 	screen, err := a.venues.Screen(r.Context(), tenantID, view)
 	if err != nil {
-		a.log.Error("panel: could not read the branch's name for overtime", "err", err)
+		a.log.Error("panel: could not read the branch's name for overtime", "class", overtimeErrClass(err))
 		return "your branch"
 	}
 	if len(screen.Venues) != 1 {
@@ -335,6 +337,24 @@ func overtimeGapViews(rows []tenant.OvertimeRow) []pages.OvertimeGapView {
 		out = append(out, g)
 	}
 	return out
+}
+
+// overtimeErrClass is a failure's class for the log (Kabul 11: "the error only by its class"): an error's text can carry
+// what a reader read -- a person's name, a figure -- so the line names the cancellation, the deadline, the read cap, a
+// Postgres SQLSTATE, or the error's type, never its message.
+func overtimeErrClass(err error) string {
+	var pg *pgconn.PgError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline"
+	case errors.Is(err, grid.ErrTooMany):
+		return "too_many"
+	case errors.As(err, &pg):
+		return "sqlstate_" + pg.Code
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 // overtimeMonthLabel is "June 2026".
@@ -423,21 +443,45 @@ func overtimeRowOf(row tenant.OvertimeRow, m overtime.MonthResult, scored bool, 
 }
 
 // overtimeUnitsOf is choice 10's line: the units of the person's worked venues when there is more than one, "" otherwise.
-// The venues are tenant.OvertimeRows' order (name, then id); the home venue is named as the home unit, and a repeated
-// name (several venues outside a branch's view, all "another branch") is written once.
+// The venues are tenant.OvertimeRows' order (name, then id); the home venue is named as the home unit, and a generic
+// name (tenant.OvertimeVenue.Generic: "another branch", or "Elsewhere" for a partner venue left unnamed) is written
+// once. When that one generic name is all that is left -- head office's person at two partner venues the holding's
+// read left unnamed --, the line says so in a sentence of its own. (A branch's venues outside the view are already one
+// entry, tenant.OvertimeRows: a person who worked only outside the branch is one venue and a plain row.)
 func overtimeUnitsOf(row tenant.OvertimeRow) string {
 	if len(row.Worked) < 2 {
 		return ""
 	}
 	names := make([]string, 0, len(row.Worked))
+	var generic []tenant.OvertimeVenue
+	var seen []uuid.UUID
 	for _, v := range row.Worked {
 		name := v.Name
 		if !v.Partner && row.HasHome && row.HomeName != "" && v.LocationID == row.Home.LocationID {
 			name = row.HomeName
 		}
-		if !slices.Contains(names, name) {
-			names = append(names, name)
+		if v.Generic {
+			if slices.ContainsFunc(generic, func(g tenant.OvertimeVenue) bool { return g.Name == v.Name }) {
+				continue
+			}
+			generic = append(generic, v)
+		} else {
+			// A venue is written once, first seen first. Names are not unique in a business (no constraint on
+			// locations' names), so two venues of one name are two entries -- each was worked at.
+			if slices.Contains(seen, v.LocationID) {
+				continue
+			}
+			seen = append(seen, v.LocationID)
 		}
+		names = append(names, name)
+	}
+	if len(names) == 1 {
+		// One name left: unnamed partner venues are still several venues; venues outside a branch's view are one
+		// (written once here too, should the read ever hand two), and so is one venue handed twice: a plain row.
+		if len(generic) == 1 && generic[0].Partner {
+			return "Worked at more than one unit, all of them at partner venues"
+		}
+		return ""
 	}
 	return "Worked at more than one unit: " + strings.Join(names, ", ")
 }

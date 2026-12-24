@@ -9832,8 +9832,10 @@ Work Hours bağlantısı; T18'e göre uyarı.
   dahil) birden çok lokasyondaysa satır kehribar çizilir ve birimler adlandırılır: ev lokasyonu ev biriminin panel adıyla, öteki
   lokasyon kendi adıyla (`workhours.UnitOf`'un kuralı). Şube görünümü eş mekân punch'ı okumaz (`@with_partners`); merkez eş mekânı
   `holding_site_locations` ile, okuyucu kesilirse *"Elsewhere"* ile adlandırır. Şube görünümü yalnız kendi görünümündeki lokasyonları
-  adlandırır; görünüm dışındaki kendi lokasyonu kimliksiz, genel *"another branch"* olarak yazılır, kaç tane olursa olsun bir kez
-  (koordinatör kararı, 2026-12-24: bu sayfa kişi görünümü değildir, Q99 (b) emsali alınmaz). Sorgu `ListOvertimeRowVenues` (adlı sorgu pini 481 → 482).
+  adlandırır; görünüm dışındaki kendi lokasyonları kimliksiz, genel *"another branch"* olarak **tek bir girdiye** katlanır ve
+  bu, kehribarın "birden çok" kararından **önce** olur: kehribar ya da düz satır görünüm dışında kaç lokasyon çalışıldığını söylemez;
+  yalnız görünüm dışında çalışmış kişi düz satırdır (koordinatör kararları, 2026-12-24: bu sayfa kişi görünümü değildir, Q99 (b)
+  emsali alınmaz). Merkezde holding okuyucusunun adlandıramadığı iki eş mekân yine iki mekândır; satır kendi cümlesiyle kehribardır. Sorgu `ListOvertimeRowVenues` (adlı sorgu pini 481 → 482).
   **Adlandırılmış bedel:** pencere takvim anlarıyla okunur — ilk Pazartesi 00:00'dan son Pazar'ın ertesi 00:00'ına, işletme
   diliminde; kenarlarda kişinin gün dönümünden önceki gece kaydı (komşu ayın iş günü) lokasyonunu satıra ekleyebilir. Satır yalnız
   ad taşır; sayılar okuyucunundur.

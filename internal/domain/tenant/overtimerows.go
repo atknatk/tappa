@@ -25,8 +25,9 @@ package tenant
 // month's span (ListOvertimeRowVenues), the business's own by the unit list's names. A partner venue is read only in
 // head office's view and named by holding_site_locations (K-39: the name alone), "Elsewhere" when that read cannot
 // give it; a branch's view reads no partner punch (Work Hours' Q99 (b)). A branch's view names only its own venues:
-// an own venue outside the view is "another branch", with no id (coordinator's decision, 2026-12-24 -- this page is
-// not the person view, so Q99 (b)'s name is not borrowed). NAMED COST: the span is read by calendar
+// an own venue outside the view is "another branch", with no id, and all of them are ONE entry, so the amber line
+// tells no count (coordinator's decisions, 2026-12-24 -- this page is not the person view, so Q99 (b)'s name is not
+// borrowed). NAMED COST: the span is read by calendar
 // instants -- the first Monday's 00:00 to the day after the last Sunday's, in the business's zone -- so a record in
 // the small hours before a person's cutoff at either edge (a business day of the neighbouring month) can add its
 // venue to the line. The line names venues; the figures are the reader's.
@@ -80,12 +81,15 @@ type OvertimeRow struct {
 // partner venue (Partner), named by the holding's read or "Elsewhere".
 //
 // Outside is an own venue a branch's view does not show: its LocationID is uuid.Nil and its Name the generic
-// overtimeAnotherBranch, so nothing about the venue leaves the view.
+// overtimeAnotherBranch, so nothing about the venue leaves the view. Generic marks a name that is not the venue's own
+// (overtimeAnotherBranch, or overtimeElsewhere for a partner venue the holding's read could not name): two such entries
+// read alike, and the page writes the name once.
 type OvertimeVenue struct {
 	LocationID uuid.UUID
 	Name       string
 	Partner    bool
 	Outside    bool
+	Generic    bool
 }
 
 // overtimeElsewhere names a partner venue the holding's read could not (ErrHoldingSiteLocationsTruncated).
@@ -234,7 +238,7 @@ func readOvertimeVenues(ctx context.Context, tx pgx.Tx, q *store.Queries, tenant
 		if !ok {
 			continue
 		}
-		worked[r.EmployeeID] = append(worked[r.EmployeeID], v)
+		worked[r.EmployeeID] = overtimeWorkedWith(worked[r.EmployeeID], v)
 	}
 	for i := range rows {
 		w := worked[rows[i].EmployeeID]
@@ -249,6 +253,16 @@ func readOvertimeVenues(ctx context.Context, tx pgx.Tx, q *store.Queries, tenant
 	return nil
 }
 
+// overtimeWorkedWith adds v to a person's venues, every venue outside a branch's view folded into ONE entry before the
+// page counts them (coordinator's decision, 2026-12-24): the amber line's "more than one" then says nothing of how many
+// venues outside the view a person worked at -- two read as one, and a person who worked only outside it is one venue.
+func overtimeWorkedWith(worked []OvertimeVenue, v OvertimeVenue) []OvertimeVenue {
+	if v.Outside && slices.ContainsFunc(worked, func(w OvertimeVenue) bool { return w.Outside }) {
+		return worked
+	}
+	return append(worked, v)
+}
+
 // overtimeVenueOf names one venue row: the business's own by the unit list -- "another branch", with no id, when the
 // view does not show it --, a partner's by the holding's read or "Elsewhere". A row with neither id (the statement
 // never returns one) is no venue.
@@ -256,13 +270,13 @@ func overtimeVenueOf(r store.ListOvertimeRowVenuesRow, names map[uuid.UUID]strin
 	view permission.View) (OvertimeVenue, bool) {
 	switch {
 	case r.LocationID != nil && !view.All() && !view.Shows(*r.LocationID):
-		return OvertimeVenue{Name: overtimeAnotherBranch, Outside: true}, true
+		return OvertimeVenue{Name: overtimeAnotherBranch, Outside: true, Generic: true}, true
 	case r.LocationID != nil:
 		return OvertimeVenue{LocationID: *r.LocationID, Name: names[*r.LocationID]}, true
 	case r.SiteLocationID != nil:
-		v := OvertimeVenue{LocationID: *r.SiteLocationID, Name: overtimeElsewhere, Partner: true}
+		v := OvertimeVenue{LocationID: *r.SiteLocationID, Name: overtimeElsewhere, Partner: true, Generic: true}
 		if l, ok := sites[*r.SiteLocationID]; ok && l.Name != "" {
-			v.Name = l.Name
+			v.Name, v.Generic = l.Name, false
 		}
 		return v, true
 	}

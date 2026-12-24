@@ -248,10 +248,10 @@ func TestOvertimeVenueOf_NamesOwnAndPartnerVenues(t *testing.T) {
 	}{
 		{"own", store.ListOvertimeRowVenuesRow{LocationID: &own}, sites, permission.ViewAll(), OvertimeVenue{LocationID: own, Name: "St Julians"}, true},
 		{"own, in the branch's view", store.ListOvertimeRowVenuesRow{LocationID: &own}, nil, permission.ViewOf(own), OvertimeVenue{LocationID: own, Name: "St Julians"}, true},
-		{"own, outside the branch's view", store.ListOvertimeRowVenuesRow{LocationID: &other}, nil, permission.ViewOf(own), OvertimeVenue{Name: "another branch", Outside: true}, true},
+		{"own, outside the branch's view", store.ListOvertimeRowVenuesRow{LocationID: &other}, nil, permission.ViewOf(own), OvertimeVenue{Name: "another branch", Outside: true, Generic: true}, true},
 		{"partner, named", store.ListOvertimeRowVenuesRow{SiteLocationID: &site}, sites, permission.ViewAll(), OvertimeVenue{LocationID: site, Name: "Partner Bay", Partner: true}, true},
-		{"partner, not in the read", store.ListOvertimeRowVenuesRow{SiteLocationID: &unknown}, sites, permission.ViewAll(), OvertimeVenue{LocationID: unknown, Name: "Elsewhere", Partner: true}, true},
-		{"partner, read cut short", store.ListOvertimeRowVenuesRow{SiteLocationID: &site}, nil, permission.ViewAll(), OvertimeVenue{LocationID: site, Name: "Elsewhere", Partner: true}, true},
+		{"partner, not in the read", store.ListOvertimeRowVenuesRow{SiteLocationID: &unknown}, sites, permission.ViewAll(), OvertimeVenue{LocationID: unknown, Name: "Elsewhere", Partner: true, Generic: true}, true},
+		{"partner, read cut short", store.ListOvertimeRowVenuesRow{SiteLocationID: &site}, nil, permission.ViewAll(), OvertimeVenue{LocationID: site, Name: "Elsewhere", Partner: true, Generic: true}, true},
 		{"neither", store.ListOvertimeRowVenuesRow{}, sites, permission.ViewAll(), OvertimeVenue{}, false},
 	}
 	for _, tc := range tests {
@@ -259,5 +259,27 @@ func TestOvertimeVenueOf_NamesOwnAndPartnerVenues(t *testing.T) {
 		if got != tc.want || ok != tc.ok {
 			t.Errorf("%s: %+v %v, want %+v %v", tc.name, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+// TestOvertimeWorkedWith_FoldsTheVenuesOutsideTheView (choice 10, coordinator's decision 2026-12-24): every venue
+// outside a branch's view is one entry, so two read as one; own and partner venues are each their own.
+func TestOvertimeWorkedWith_FoldsTheVenuesOutsideTheView(t *testing.T) {
+	outside := OvertimeVenue{Name: overtimeAnotherBranch, Outside: true, Generic: true}
+	own := OvertimeVenue{LocationID: uuid.New(), Name: "St Julians"}
+	var one, two []OvertimeVenue
+	for _, v := range []OvertimeVenue{own, outside} {
+		one = overtimeWorkedWith(one, v)
+	}
+	for _, v := range []OvertimeVenue{outside, own, outside} {
+		two = overtimeWorkedWith(two, v)
+	}
+	if len(one) != 2 || len(two) != 2 {
+		t.Errorf("one venue outside the view gives %v, two give %v; want two entries each", one, two)
+	}
+	a, b := own, own
+	a.LocationID, b.LocationID = uuid.New(), uuid.New()
+	if got := overtimeWorkedWith(overtimeWorkedWith(nil, a), b); len(got) != 2 {
+		t.Errorf("two own venues of one name fold: %v", got)
 	}
 }

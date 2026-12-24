@@ -6,6 +6,7 @@ package tenant
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -398,4 +399,123 @@ func TestOvertimeRowsDB_TheVenuesWorkedAreTheMonthsOwn(t *testing.T) {
 			t.Errorf("view all %v: the one-venue person worked %v, want St Julians alone (August is not June's)", view.All(), w)
 		}
 	}
+}
+
+// TestOvertimeRowsDB_TheVenuesWorkedArms (choice 10, the statement's three arms): a flag the review rejected is listed,
+// never worked, so its venue is not the person's; a flag still waiting is kept (the person was there). A punch at a
+// holding partner's venue is head office's alone: there it is the partner venue by the holding's name, and a branch's
+// view of the same person reads no partner punch.
+func TestOvertimeRowsDB_TheVenuesWorkedArms(t *testing.T) {
+	t.Run("flags", func(t *testing.T) {
+		f := newStaffFixture(t)
+		ctx := context.Background()
+		f.at(t, "2054-06-03T10:00:00Z")
+		add := func(name string) uuid.UUID {
+			t.Helper()
+			p, err := f.staff.Add(ctx, f.addCmd(name))
+			if err != nil {
+				t.Fatalf("Add %s: %v", name, err)
+			}
+			return p.ID
+		}
+		refused, waiting := add("Arms Refused"), add("Arms Waiting")
+		punch := func(person, venue uuid.UUID, verdict, at string) uuid.UUID {
+			t.Helper()
+			when, err := time.Parse(time.RFC3339, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var id uuid.UUID
+			if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+				return tx.QueryRow(ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type)
+				                         VALUES ($1, $2, $3, $4, $5, 'qr', 'in') RETURNING id`, f.tenantID, person, venue, when, verdict).Scan(&id)
+			}); err != nil {
+				t.Fatalf("punch: %v", err)
+			}
+			return id
+		}
+		for _, p := range []uuid.UUID{refused, waiting} {
+			punch(p, f.locationID, "ok", "2054-06-10T09:00:00Z")
+		}
+		rejected := punch(refused, f.otherVenue, "flag", "2054-06-11T09:00:00Z")
+		punch(waiting, f.otherVenue, "flag", "2054-06-11T09:00:00Z")
+		if err := f.data.WithTenant(ctx, f.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO transaction_reviews (tenant_id, transaction_id, reviewer_id, outcome) VALUES ($1, $2, $3, 'rejected')`,
+				f.tenantID, rejected, f.actorID)
+			return err
+		}); err != nil {
+			t.Fatalf("reject the flag: %v", err)
+		}
+		d, err := workweek.ParseDate("2054-06-15")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.staff.OvertimeRows(ctx, f.tenantID, workweek.MonthOf(d), permission.ViewAll())
+		if err != nil {
+			t.Fatal(err)
+		}
+		worked := map[uuid.UUID][]uuid.UUID{}
+		for _, r := range got {
+			for _, v := range r.Worked {
+				worked[r.EmployeeID] = append(worked[r.EmployeeID], v.LocationID)
+			}
+		}
+		if w := worked[refused]; len(w) != 1 || w[0] != f.locationID {
+			t.Errorf("the person whose Sliema flag was rejected worked %v, want St Julians alone", w)
+		}
+		if w := worked[waiting]; len(w) != 2 || !slices.Contains(w, f.otherVenue) {
+			t.Errorf("the person whose Sliema flag waits worked %v, want St Julians and Sliema", w)
+		}
+	})
+
+	t.Run("a partner venue", func(t *testing.T) {
+		f := newSiteFixture(t)
+		partner := f.venue("Partner Bay")
+		uid := f.plaque(partner)
+		var own uuid.UUID
+		if err := f.owner.QueryRow(f.ctx, `INSERT INTO locations (tenant_id, name) VALUES ($1, 'KM Yard') RETURNING id`, f.km).Scan(&own); err != nil {
+			t.Fatal(err)
+		}
+		f.exec(`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, source) VALUES ($1, $2, $3, '2026-05-04'::date, 'backfill')`,
+			f.km, f.emp, own)
+		if err := pgx.BeginFunc(f.ctx, f.owner, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(f.ctx, `SELECT set_config('app.tenant_id', $1, true)`, f.km.String()); err != nil {
+				return err
+			}
+			_, err := tx.Exec(f.ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type)
+			                          VALUES ($1, $2, $3, '2026-06-10T09:00:00Z', 'ok', 'qr', 'in')`, f.km, f.emp, own)
+			return err
+		}); err != nil {
+			t.Fatalf("the own punch: %v", err)
+		}
+		f.tap(partner, uid, "ok", time.Date(2026, time.June, 11, 9, 0, 0, 0, time.UTC))
+		staff, err := NewStaff(f.data, f.trail, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		june := workweek.Month{Year: 2026, Month: time.June}
+		worked := func(view permission.View) []OvertimeVenue {
+			t.Helper()
+			got, err := staff.OvertimeRows(f.ctx, f.km, june, view)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range got {
+				if r.EmployeeID == f.emp {
+					return r.Worked
+				}
+			}
+			t.Fatalf("PREMISE: the KM person is not a row of view all %v", view.All())
+			return nil
+		}
+		head := worked(permission.ViewAll())
+		if !slices.ContainsFunc(head, func(v OvertimeVenue) bool {
+			return v.Partner && v.LocationID == partner && v.Name == "Partner Bay" && !v.Generic
+		}) || !slices.ContainsFunc(head, func(v OvertimeVenue) bool { return !v.Partner && v.LocationID == own }) {
+			t.Errorf("head office's venues worked are %+v, want KM Yard and the partner's Partner Bay by name", head)
+		}
+		if branch := worked(permission.ViewOf(own)); len(branch) != 1 || branch[0].LocationID != own || branch[0].Partner {
+			t.Errorf("the branch's venues worked are %+v, want KM Yard alone (a branch reads no partner punch)", branch)
+		}
+	})
 }
