@@ -10276,9 +10276,11 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 > - **Kabul 16'nın kancası:** `worklock.Holder`'ın dışa açılmamış `bound` alanı; onu yalnız `export_test.go`'nun `HolderBoundedAt`'i
 >   kurar, ürün `Holder{}`'ı 5 sn bekler (`TestHolder_TheBoundHookIsTestsOnly` kaynak taraması; meşgul birim vakası
 >   `TestEmploymentAPIDB_ABusyUnitIsUnitBusyWithinTheBound`).
-> - **Açık kalanlar (bu turda yazılmadı, adıyla):** birim değişimi 503'ünün eşzamanlı testi;
->   holding eşinin ref'iyle 404 eşitliği; `TestEmployees_SuspensionClassesAreSection10`'a satır (askı, alt kaynağın kendi testinde
->   ölçülür); ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin dalında).
+> - **Sonradan yazılanlar:** birim değişimi 503'ü (`TestEmploymentAPIDB_AUnitChangedWhileSavingIsUnitChanged`: anahtarlar alındıktan
+>   sonra başka bir yazar kişiyi taşır, satır kilidi altındaki yeniden plan farklıdır); holding eşinin ref'leri
+>   (`TestEmployment_AHoldingPeersRefsAreNotFound`, bayt eşitliği); `TestEmployees_SuspensionClassesAreSection10`'a alt kaynağın PUT
+>   ve GET satırları; `TestRLS_EmployeeUnitAssignments_TenantIsolation`'a `api` satırı.
+> - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin dalında); `EmploymentOpen`'ın bayrağa bağlanması (00166).
 
 ---
 

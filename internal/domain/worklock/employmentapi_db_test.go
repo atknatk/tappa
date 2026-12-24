@@ -96,7 +96,8 @@ func (e *empWorld) put(c tenant.EmploymentPut) (tenant.EmploymentPutResult, erro
 
 func (e *empWorld) trailRows(id uuid.UUID) int {
 	e.t.Helper()
-	return e.count(`SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND target = $2`, e.tenant, id.String())
+	// The key's rows only: a fixture's or a racer's owner write is not the PUT's.
+	return e.count(`SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND target = $2 AND actor_id = $3`, e.tenant, id.String(), e.key)
 }
 
 func (e *empWorld) unitRows(id uuid.UUID) int {
@@ -375,5 +376,52 @@ func TestHolder_TheBoundHookIsTestsOnly(t *testing.T) {
 	}
 	if !strings.Contains(string(sql), "set_config('lock_timeout', '5s', true)") {
 		t.Error("worklock.sql's BoundLockTimeout no longer sets 5s: the product bound moved")
+	}
+}
+
+// racingHolder is the production Holder that, once the keys are had, lets another writer commit before the write goes
+// on -- the window between the first plan and the re-plan under the employee's row lock.
+type racingHolder struct{ between func() }
+
+func (h racingHolder) Hold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, weeks []tenant.UnitWeek) ([]tenant.UnitWeek, error) {
+	got, err := worklock.Holder{}.Hold(ctx, tx, tenantID, weeks)
+	if err == nil {
+		h.between()
+	}
+	return got, err
+}
+
+// TestEmploymentAPIDB_AUnitChangedWhileSavingIsUnitChanged (Kabul 16's second 503): another writer moves the person to
+// venue b after the PUT's first plan and before its row lock; the re-plan under the lock differs (the move is no move
+// any more), so the PUT is ErrUnitChanged (503 unavailable, the client repeats) and writes no unit row and no trail.
+// CONTROL: the same PUT for a person nobody races is written.
+func TestEmploymentAPIDB_AUnitChangedWhileSavingIsUnitChanged(t *testing.T) {
+	e := newEmpWorld(t)
+	id, ref := e.staffer(true)
+	raced := false
+	e.staff.HoldWeeks(racingHolder{between: func() {
+		if !raced {
+			raced = true
+			e.exec(`UPDATE employees SET location_id = $3 WHERE tenant_id = $1 AND id = $2`, e.tenant, id, e.venueB)
+		}
+	}})
+	rows, trail := e.unitRows(id), e.trailRows(id)
+	if _, err := e.put(tenant.EmploymentPut{ExternalRef: ref, LocationRef: sp(e.refB)}); !errors.Is(err, tenant.ErrUnitChanged) {
+		t.Fatalf("a move raced by another writer: %v, want ErrUnitChanged", err)
+	}
+	if !raced {
+		t.Fatal("PREMISE: the race did not run")
+	}
+	if e.unitRows(id) != rows || e.trailRows(id) != trail {
+		t.Errorf("the raced move wrote: unit rows %d -> %d, trail %d -> %d", rows, e.unitRows(id), trail, e.trailRows(id))
+	}
+
+	e.staff.HoldWeeks(worklock.Holder{})
+	ctl, ctlRef := e.staffer(true)
+	if _, err := e.put(tenant.EmploymentPut{ExternalRef: ctlRef, LocationRef: sp(e.refB)}); err != nil {
+		t.Fatalf("CONTROL: the same move unraced: %v", err)
+	}
+	if e.unitRows(ctl) != 2 {
+		t.Errorf("CONTROL: %d unit rows, want the backfill row and the move's", e.unitRows(ctl))
 	}
 }

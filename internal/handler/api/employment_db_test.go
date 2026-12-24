@@ -208,3 +208,59 @@ func TestEmployment_ScopesAndSuspension(t *testing.T) {
 		t.Errorf("a suspended GET: %d %s, want 200 and the last write", w.Code, w.Body.String())
 	}
 }
+
+// TestEmployment_AHoldingPeersRefsAreNotFound (Kabul 6, ADR 0027: the holding opens no write path and no read of a
+// peer's employment): KF and KM are in one holding. KM's key reading or writing KF's employee ref is the bytes of a ref
+// never held; KM's PUT of its own employee with KF's location ref is the bytes of a location ref no business holds;
+// KF's employee is unchanged.
+func TestEmployment_AHoldingPeersRefsAreNotFound(t *testing.T) {
+	r := newEmploymentRig(t)
+	kf, kfOwner := r.business(true)
+	km, kmOwner := r.business(true)
+	ctx := context.Background()
+	var h uuid.UUID
+	if err := r.owner.QueryRow(ctx, `INSERT INTO holdings (name) VALUES ($1) RETURNING id`, "m17-43 "+uuid.NewString()[:8]).Scan(&h); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		bg := context.Background()
+		if _, err := r.owner.Exec(bg, `DELETE FROM holding_members WHERE holding_id = $1`, h); err != nil {
+			t.Errorf("cleanup memberships: %v", err)
+		}
+		if _, err := r.owner.Exec(bg, `DELETE FROM holdings WHERE id = $1`, h); err != nil {
+			t.Errorf("cleanup holding: %v", err)
+		}
+	})
+	for _, m := range []uuid.UUID{kf, km} {
+		if _, err := r.owner.Exec(ctx, `INSERT INTO holding_members (holding_id, member_tenant_id, joined_at) VALUES ($1, $2, clock_timestamp() - interval '10 minutes')`, h, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kfRaw, _ := r.key(kf, kfOwner)
+	kmRaw, _ := r.key(km, kmOwner)
+	kfRef, kfLoc, kmRef := newRef("JOBKF"), newRef("JOBKFLOC"), newRef("JOBKM")
+	if w := r.putEmp(kfRaw, kfRef, empBody("Peer", "Person", nil, true)); w.Code != http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+	if w := r.putLoc(kfRaw, kfLoc, `{"name":"KF Sliema","active":true,"timezone":"Europe/Malta"}`); w.Code != http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+	if w := r.putEmp(kmRaw, kmRef, empBody("Own", "Person", nil, true)); w.Code != http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+	before := r.do(http.MethodGet, employmentPathOf(kfRef), kfRaw, "").Body.String()
+
+	never := r.do(http.MethodGet, employmentPathOf(newRef("JOBNEVER")), kmRaw, "").Body.String()
+	for _, m := range []string{http.MethodGet, http.MethodPut} {
+		if w := r.do(m, employmentPathOf(kfRef), kmRaw, `{"employmentType":"full_time"}`); w.Code != http.StatusNotFound || w.Body.String() != never {
+			t.Errorf("KM's %s of KF's employee: %d %s, want the never-held bytes %s", m, w.Code, w.Body.String(), never)
+		}
+	}
+	noVenue := r.do(http.MethodPut, employmentPathOf(kmRef), kmRaw, jsonBody(map[string]any{"locationRef": newRef("JOBNOLOC")})).Body.String()
+	if w := r.do(http.MethodPut, employmentPathOf(kmRef), kmRaw, jsonBody(map[string]any{"locationRef": kfLoc})); w.Code != http.StatusNotFound || w.Body.String() != noVenue {
+		t.Errorf("KM's PUT with KF's location ref: %d %s, want the no-venue bytes %s", w.Code, w.Body.String(), noVenue)
+	}
+	if after := r.do(http.MethodGet, employmentPathOf(kfRef), kfRaw, "").Body.String(); after != before {
+		t.Errorf("KF's employment after KM's requests %s, was %s", after, before)
+	}
+}

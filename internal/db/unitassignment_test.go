@@ -225,6 +225,39 @@ func TestRLS_EmployeeUnitAssignments_TenantIsolation(t *testing.T) {
 	}
 	opWant(t, unitApp(t, ctx, tx, a.tenant, b.owner, unitPanelInsert, b.tenant, b.employee, b.venue, nil, "2026-12-14", b.owner),
 		sqlstateInsufficientPrivi, "A's context inserting a row of B")
+
+	// M17-43 (00167): a /v1 row -- the runner's source marker, no writer, source 'api' from the DEFAULT -- is as isolated:
+	// B's own is written, A's connection still sees only its own row, and A's context cannot write one of B's.
+	next := planWeek(t, 1).Monday().String()
+	apiInsert := func(in uuid.UUID, w unitWorld) error {
+		return aiApp(t, ctx, tx, in, func(app pgx.Tx) error {
+			if _, err := app.Exec(ctx, `SELECT set_config('tappa.admin_actor_source', 'api', true)`); err != nil {
+				return err
+			}
+			_, err := app.Exec(ctx, unitPanelInsert, w.tenant, w.employee, w.venue, nil, next, nil)
+			return err
+		})
+	}
+	if err := apiInsert(b.tenant, b); err != nil {
+		t.Fatalf("PREMISE: B's own api row: %v", err)
+	}
+	if err := aiApp(t, ctx, tx, a.tenant, func(app pgx.Tx) error {
+		return app.QueryRow(ctx, `SELECT count(*) FROM employee_unit_assignments`).Scan(&seen)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if seen != 1 {
+		t.Errorf("after B's api row A's connection sees %d rows with no filter, want 1 (its own)", seen)
+	}
+	if err := aiApp(t, ctx, tx, b.tenant, func(app pgx.Tx) error {
+		return app.QueryRow(ctx, `SELECT count(*) FROM employee_unit_assignments WHERE source = 'api'`).Scan(&seen)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if seen != 1 {
+		t.Errorf("B's connection sees %d api rows, want its one", seen)
+	}
+	opWant(t, apiInsert(a.tenant, b), sqlstateInsufficientPrivi, "A's context inserting an api row of B")
 }
 
 // TestUnitAssignments00127_RowsAreAppendOnlyForEveryRole: tappa_app may neither UPDATE nor DELETE a row
