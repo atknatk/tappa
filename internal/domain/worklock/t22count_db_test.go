@@ -120,8 +120,9 @@ func t22Connect(t *testing.T, dsn string) *pgx.Conn {
 //     runs whole in that transaction -- its BEGIN is a warning there, its ROLLBACK takes the fixture away -- and sees the
 //     same snapshot plus the fixture, so its rows are the baseline's plus the fixture's alone. A's venue: a Phase D lock
 //     (counted); a Phase E lock (version 1); an unlocked week; a lock with no person row; lock, unlock, lock again with a
-//     Phase D row (counted); the same relocked with a Phase E row; a lock with one Phase D and one Phase E row
-//     (counted). B's venue: a Phase D lock (counted) and a version 2 lock. So the fixture adds exactly 3 and 1 -- one
+//     Phase D row (counted); the same relocked with a Phase E row; a Phase E lock whose home row is frozen and whose
+//     visitor's row is figure-less, as lockFigures writes it when the visitor's home week was locked before Phase E
+//     (counted: the count is an upper bound, deploy/README.md says so). B's venue: a Phase D lock (counted) and a version 2 lock. So the fixture adds exactly 3 and 1 -- one
 //     row per business, not per unit -- and every row is ordered largest first. The output's one column is the count:
 //     no name, no id.
 func TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness(t *testing.T) {
@@ -217,6 +218,20 @@ func TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness(t *testing.T)
 			must(`INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home) VALUES ($1, $2, $3, 540, 2, true)`,
 				tenantID, lock, uuid.New())
 		}
+		// visitorD is a visitor's figure-less row: what lockFigures writes in Phase E for a visitor whose home week is
+		// locked before Phase E (overtime.NotComputed) beside the home rows it freezes.
+		visitorD := func(tenantID, lock uuid.UUID) {
+			t.Helper()
+			must(`INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home) VALUES ($1, $2, $3, 120, 1, false)`,
+				tenantID, lock, uuid.New())
+		}
+		// phaseEHome is a frozen home row of version 2: the week's figures, not eligible (no owed minutes), no plan.
+		phaseEHome := func(tenantID, lock uuid.UUID) {
+			t.Helper()
+			must(`INSERT INTO work_week_lock_people (tenant_id, lock_id, employee_id, total_minutes, rows_seen, home, figures_version,
+			                                         worked_minutes, unbucketed, credit_days, overtime_applies, planned_minutes)
+			      VALUES ($1, $2, $3, 540, 2, true, 2, 540, 0, 0, false, 0)`, tenantID, lock, uuid.New())
+		}
 		phaseE := func(tenantID, lock uuid.UUID, version int) {
 			t.Helper()
 			var planned *int64
@@ -240,9 +255,9 @@ func TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness(t *testing.T)
 		phaseD(a, event(a, aVenue, aActor, weeks[5], "lock")) // relocked into Phase E
 		event(a, aVenue, aActor, weeks[5], "unlock")
 		phaseE(a, event(a, aVenue, aActor, weeks[5], "lock"), 1)
-		mixed := event(a, aVenue, aActor, weeks[6], "lock") // one Phase D row among Phase E ones: counted
-		phaseD(a, mixed)
-		phaseE(a, mixed, 1)
+		mixed := event(a, aVenue, aActor, weeks[6], "lock") // a Phase E home row and a figure-less visitor: counted
+		phaseEHome(a, mixed)
+		visitorD(a, mixed)
 
 		b, bVenue, bActor := business("t22 business b")
 		phaseD(b, event(b, bVenue, bActor, weeks[0], "lock"))    // counted
@@ -264,7 +279,7 @@ func TestT22CountDB_TheBlockCountsPrePhaseELocksAndNamesNoBusiness(t *testing.T)
 		}
 		if added := t22Added(before, after); !slices.Equal(added, []int{3, 1}) {
 			t.Errorf("the fixture added the rows %v (baseline %v, block %v); want [3 1]: A's Phase D lock, relocked Phase D week "+
-				"and mixed lock, B's Phase D lock -- one row per business", added, before, after)
+				"and figure-less visitor beside a frozen home row, B's Phase D lock -- one row per business", added, before, after)
 		}
 	})
 }

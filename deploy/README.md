@@ -11520,7 +11520,10 @@ düşürür. `scoped-access.sql` (ADR 0048) tabloyu sütun düzeyinde veriyorsa 
 
 **Ne sayar.** İşletme başına, en yeni olayı `lock` olan (00161: `created_at DESC, id DESC`) ve görüntüsünde `figures_version IS NULL`
 bir kişi satırı bulunan birim-hafta sayısı: Faz E'den önce kilitlenmiş, rakamı donmamış haftalar (T22 (a): olduğu gibi kalırlar, duyuru
-yeniden kilitlemeyi söyler). Açılmış hafta, kişi satırı olmayan görüntü ve yeniden kilitlenip Faz E satırı yazılmış hafta sayılmaz.
+yeniden kilitlemeyi söyler). Açılmış hafta, kişi satırı olmayan görüntü ve yeniden kilitlenip Faz E satırı yazılmış hafta sayılmaz. **Sayı bir üst sınırdır:**
+Faz E kodu da rakamsız satır yazar — anahtar kapalıyken ya da okuyucu bağlı değilken, ay sayılabilir satır tavanını aşınca ve ev haftası
+Faz E'den önce kilitlenmiş bir ziyaretçinin satırında (`grid.lockFigures`); sayım bu üç biçimi de sayar, yani rakamsız kilitli
+birim-haftaları sayar ve yayından hemen sonra koşulursa sıfıra yakındır.
 Çıktı yalnız sayıdır, en büyüğü önce; işletmenin adı da id'si de yoktur, id parametresi de yoktur (bütün işletmeleri sayar).
 
 **Nasıl koşulur.** M17-37'nin geri dönüş sayımı gibi: `tappa_owner` ile, `psql -v ON_ERROR_STOP=1`. Blok salt okuma işlemidir ve hiçbir
