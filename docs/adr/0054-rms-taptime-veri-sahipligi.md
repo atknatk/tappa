@@ -100,7 +100,28 @@ anahtar koyar (kapalı hata koduna yeni kod: v1 sözleşme değişikliği). **Ö
 | M17-47 onay/ret ve kilit | D4, D6 | §4.6: geç dokunuş `flag` |
 | M17-48 kapanış | — | büyük koşu bir kez |
 
-## 5. Bedeller (öneriler kabul edilirse)
+## 5. A–E'den devir (M17-41 satır 13'ün okuması, 2026-12-24)
+
+A–E kartlarının Faz F'ye bıraktığı maddeler. ✓ = bu taslakta yeri var; ✗ = yeri yok, M17-42 kartlara dağıtır (öneri sütunu).
+
+| Madde | Kaynak | Bu taslakta | Önerilen yer |
+|---|---|---|---|
+| `leave_records.origin`'e `api` (CHECK genişler) | M17-20 | ✓ §4 M17-45 | M17-45 |
+| Düzeltmeler akışta (K-6) | ADR 0052, ADR 0028 | ✓ K-6 | M17-46 |
+| Çalışan kodu (Q75) | M17-05 | ✓ Q75 | M17-43 |
+| Talep onayı `/v1`'den | M17-33 | ✓ §4 M17-47 | M17-47 |
+| `/v1` birim yazması tarihli atamayı yazar (sonraki Pazartesi) | M17-08 | ✓ §4 M17-43 (yalnız ilk yarı) | M17-43 |
+| …ve birim kilidini `LockEmployeeForAPI`'den önce alır; `source = 'api'` satırı `tappa.admin_actor_source = 'api'`'ye bağlayan tetikleyici kolu ve `source` sütun yetkisi | M17-08 (güvenlik denetimi), M17-31 | ✗ | M17-43 (güvenlik sınırı: bu ADR'ye not) |
+| Tipin `/v1`'deki görünürlüğü ve log kuralı (tip ve gerekçe loglanmaz); M17-20'nin kapalı liste taraması bilerek genişler | M17-20, Faz C devir notu: *"Faz F ADR'sinin konusudur"* | ✗ | bu ADR (D2'nin yanına karar) + M17-45 |
+| Pasif çalışana `active:true` = yeni satır (K-25); API'nin yönettiği satır panelden arşivden çıkarılmaz | ADR 0052, M17-07 | ✗ (§3 yalnız "pasifleştirme") | D1'in sonucu; M17-43 |
+| Ad normalizasyonu `/v1` yazmalarında | M17-05, M17-06 | ✗ | M17-43 (D1 (B)'de RMS'in adı olduğu gibi saklanır mı) |
+| `/v1` iptal **yazma** ucu (aynı domain fonksiyonu) | M17-29 | ✗ (K-6 yalnız okumayı kapsar) | M17-47 |
+| `/v1`'in fazla mesai ucu | M17-38, M17-39, M17-40 *Kapsam dışı* | ✗ | D4 (a)'da bağlı işletme için gereksiz; bağsız işletme için ayrı soru |
+| Bordro ihracı | M17-40 *Kapsam dışı* | ✗ | D4 (a)'da RMS'in işi; kart açılmaz ya da ayrı soru |
+| Kişi kümesini çağırandan alan altı sorgunun yeni çağıranı kümeyi görünüme göre süzer (`ListOvertimePeople`, `ListOvertimePayPeriods`, `ListOvertimeRowUnits`, `ListOvertimeRowVenues`, `ListBusinessDayRowsOfPeople`, `ListLockedHomeWeeks`) | M17-41 güvenlik denetimi | ✗ | §3'e gereksinim; `/v1`'in her yeni okuyucusu |
+| M17-43'ün kaldıracağı iki adlandırılmış bedel: `/v1`'in yerleştirdiği kişinin iznini yalnız merkez görür (M17-22); birim ataması olmayan kişinin Overtime satırını şube görmez, yalnız merkez (M17-40 seçim 4) | M17-22, M17-40 | ✗ | M17-43'ün kabulü (iki bedelin kalktığını bir test ölçer) |
+
+## 6. Bedeller (öneriler kabul edilirse)
 
 - Bağlı işletmede Taptime'ın vardiya düzenleme ve saat hesabı ekranları salt okur ya da bilgi amaçlı olur; iki tür işletme için iki
   davranış bakımı gerekir.
