@@ -9890,6 +9890,27 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 kapanış satırı; T22 (a)'nın sayım adımı. **Bekleyen:** yayın biçimi ve duyuru metni (T21; metin kullanıcının onayıdır); T7, T8, T10,
 T17'ye bağlı maddeler.
 
+**Kapanış kontrol listesi — taslak (M17-41 hazırlığı, 2026-12-24).** M17-37'nin biçimi. Her satır kanıtını bir testin ya da bir CI
+koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu taslağın yazıldığı gün hiçbir satır kapalı değildir. Atıflar
+`m17-39-code`'a göredir; kapanış her satırı yeniden okur. T7, T8, T10 ve T17'ye bağlı satırlar adlarıyla bekler, cevapsız yazılmaz.
+
+| # | Kapı | Kapanış koşulu ve kanıtı | Sahibi | Durum (2026-12-24) |
+|---|---|---|---|---|
+| 1 | **Büyük testler bir kez, CI'da** | Tam `-race`, mutasyon seti, `make check`, `make audit`, `make check-sandbox`, `make restore-check`; Faz E kartları birleştikten sonraki tek koşu, numarasıyla. | koordinatör | açık — koşu yok |
+| 2 | **Katalog** | `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist` (`internal/db/privcatalog_test.go`) dökümden satır satır okunur (`TAPPA_PRIVCATALOG_DUMP=1`). `work_week_lock_people`'ın Faz E sütunları T7/T10'a bağlıdır (aşağıda satır 9). | yapıcı | açık — Faz E'nin katalog satırı bugün yok |
+| 3 | **Rota envanteri** | `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass` (`cmd/tappa/approuter_test.go`) ve `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk` (`internal/handler/routewalk_test.go`). Faz E'nin tek yazma rotası sütun menüsüdür (`POST /admin/work-hours/columns`, sınıf 0; `TestWorkHours_TheRoutesAreInTheInventory`); Overtime sayfasının rotaları M17-40'ındır. | yapıcı | açık — CI'da okunmadı |
+| 4 | **Tek yol** | `TestOvertime_OnlyTheReaderCallsTheEngine` (M17-38 Kabul 5), `TestFixed_ComesFromTheReaderAlone` (M17-39 Kabul 3, Fixed), `TestPlanned_OnlyShiftsLaysThePlanOut` (M17-39 Kabul 3, plan), M17-40 Kabul 9'un testi (adı kapanışta M17-40'ın dalından okunur), `TestParitySwitch_EveryAskerIsOnTheClosedList` (`parityAskers`). | yapıcı | açık — CI'da okunmadı |
+| 5 | **Tap yolu** | Faz E tap yoluna dokunmaz: `TestDecide_` önekli tablolar ve tap goldenları değişmeden geçer (satır 1'in koşusu). | yapıcı | açık |
+| 6 | **Goldenlar** | `TestHoldinglessPanels_AreByteIdenticalToTheGolden` (`reports.golden`, `anomalies.golden`) ve `TestHoldinglessViews_AreByteIdenticalToTheGolden`. Bayt aynılığı yalnız bu ikisi için iddia edilir. Shifts'in T12 (a) ipucu (M17-39 seçim 8) Shifts'in kendi grid ve şablon testleriyle ölçülür; ipucu bu taslağın günü yazılmamıştır. | yapıcı | açık — seçim 8 kodlanmadı |
+| 7 | **Kapsam ölçümü** | `go test -cover ./internal/domain/overtime` CI'da bir kez, %90+ (M17-38 seçim 1); sonuç `state.md`'ye. | koordinatör | açık |
+| 8 | **Plan maliyeti** | Üç tohum ölçümü tek tabloda: `TestOvertimePlan_ABranchsMonthOnTheSeed` (M17-38 Kabul 12), `TestGridPlan_AUnitsWeekOnTheSeed` (M17-39 seçim 10), M17-40 seçim 11'in ölçümü. Rakamlar CI işinin Summary sekmesindedir (geçen paket log basmaz); koşu numarasıyla yazılır. | yapıcı · koordinatör (Summary'nin okunması) | açık — rakam okunmadı |
+| 9 | **Geri alma** (T7, T10'a bağlı) | Faz E'nin görüntü migration'ının `Down`'u: satırsızda temiz, `tappa_app`'le 42501, Faz E görüntüsü varken kalıcı 55000; `deploy/README.md` notu ve 55000'i pinleyen test. Migration T7/T10'un cevabını bekler (M17-38 *Bekleyen*: seçim 10'un migration'ı). | yapıcı | **bekler** — ölçüldü 2026-12-24: hiçbir uzak dal 00162'yi aşmıyor, `figures_version` hiçbir migration'da yok |
+| 10 | **Migration numarası** | M16 Faz H'ye ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık — bugünkü son numara 00162 (bütün uzak dallar, 2026-12-24) |
+| 11 | **T22 (a) sayımı** (T8'e bağlı) | Üretimde `figures_version IS NULL` olan kilitli birim-hafta sayısı, işletme başına; ad ve kimlik okunmaz; M17-37'nin salt-okur komut emsali, kullanıcı adımı. Sütun satır 9'un migration'ıyla doğar. | kullanıcı (komut) · yapıcı (komut metni) | **bekler** — sütun yok |
+| 12 | **CLAUDE.md** | Q96 usulüyle önerilen satırlar ayrı `docs(claude)` commit'leriyle ya da açık olarak kayıtlı: M17-38 seçim 1'in `internal/domain/overtime/` satırı, M17-40 seçim 13'ün `overtime.go` satırı. | koordinatör | açık |
+| 13 | **Devir** | Faz F'nin devir notları (M17-45'in `/v1` izni dahil) yeniden okunur; yerini bulmayan madde kapanış notuna. | yapıcı | açık |
+| 14 | **T18 (a) — veri kalitesi uyarısı** | Overtime sayfasında, tablonun üstünde, eksik kontrat ya da tip uyarısı (M17-40; kaynağın ikinci uyarısı backlog'da). Testi M17-40'ın dalındadır; adı kapanışta okunur. | yapıcı (M17-40) | açık — M17-40 birleşmedi |
+
 > **Devir notu (2026-12-21, Faz C planından) — M17-38, M17-39, M17-45.**
 > - **M17-38:** haftalık yükümlülüğün izin kesintisi tek modelin **onaylı** kayıtlarındandır. Bekleyen ve planlı kayıt hiçbir şey kredi
 >   etmez (Ç4; HR-REF §3.4/9).
