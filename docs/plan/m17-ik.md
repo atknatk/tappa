@@ -9454,6 +9454,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 **Kabul kriterleri.**
 1. GC-01…04 DB'li testlerle: ev satırı +120 / −480; ziyaretçi +600, Fixed *"—"*; hourly, daily, kontratsız ve part-time *"—"*; bir kredi
    günüyle Fixed 2400, Difference +120, plansız *"—"*.
+   - **Kart düzeltmesi (2026-12-24).** Kredi vakasının kontratı **48 saattir**: `2880 − 480 = 2400` (izin günü bölen 6 ile 480 dakika).
+     40 saatte bir kredi günü Fixed'i 2000 yapar (`2400 − 400`). Test: `TestGridDB_GC01To04OnTheCardsNumbers`.
 2. Q92 (a) ve tatil vakası: punch'lı izin günü Fixed'i düşürmez; tatil ayarı açıkken düşürür (M17-38'in vakalarını grid üstünden bir
    kez daha).
 3. Tek yol taraması:

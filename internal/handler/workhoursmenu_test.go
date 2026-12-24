@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/domain/workhours"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // whMenuBrowser is an owner's Work Hours page with a column preference stored (cols; nil: nothing stored), the plan read
@@ -231,6 +232,57 @@ func TestWorkDay_ALockedWeekKeepsNoPlanShape(t *testing.T) {
 		}
 		if !strings.Contains(body, `<input type="hidden" name="columns" value="1"`) {
 			t.Errorf("locked %v: the drawn pair was dropped", locked)
+		}
+	}
+}
+
+// whMenuBrowserAs is whMenuBrowser for any role and scope, over the grid given.
+func whMenuBrowserAs(t *testing.T, role string, scope permission.Scope, grid workhours.Grid, cols map[string]bool) (*browser, *fakeWorkHoursGrid, *fakeColumns) {
+	t.Helper()
+	g := &fakeWorkHoursGrid{grid: grid}
+	prefs := &fakeColumns{cols: cols}
+	deps := WorkHoursDeps{Grid: g, Units: newGrid(), On: func(id uuid.UUID) bool { return id == panelTestTenant },
+		Day: &fakeWorkDay{day: wdDay()}, UnknownPerson: errWDUnknown}
+	return whBrowserWith(t, role, scope, deps, ShiftGrid(newGrid()), PanelColumns(prefs)), g, prefs
+}
+
+// TestWorkHours_AHeadOfficeManagerHasTheMenu (M17-39 choice 5): the menu follows the view, so a manager in `all` mode
+// -- head office, not only the owner -- reads the stored menu, draws it and is asked the shown pairs alone.
+func TestWorkHours_AHeadOfficeManagerHasTheMenu(t *testing.T) {
+	b, g, prefs := whMenuBrowserAs(t, "manager", ownerScope(), whPlanWeek(), map[string]bool{workHoursColumnPlanned: false,
+		workHoursColumnDifference: false})
+	body := whGET(t, b, whURL(gridVenue), http.StatusOK)
+	if !strings.Contains(body, `aria-label="Choose columns"`) || prefs.reads != 1 {
+		t.Errorf("a head-office manager: menu drawn %v, preference read %d times; want the menu, read once",
+			strings.Contains(body, "Choose columns"), prefs.reads)
+	}
+	if head, _ := whColumnCounts(t, body); head != 11 {
+		t.Errorf("a head-office manager's stored menu: the header has %d columns; want 11 (the plan pair hidden)", head)
+	}
+	if g.asked() != 1 || g.queries[0].Overtime == nil || g.queries[0].Planned {
+		t.Errorf("a head-office manager was asked Overtime %v, Planned %v; want the shown pair alone",
+			g.queries[0].Overtime != nil, g.queries[0].Planned)
+	}
+}
+
+// TestWorkHours_AnEmptyPairFootsToADash (M17-39 choice 4, Kabul 4): with both pairs read and no row carrying a value
+// (every row ineligible and unplanned), the footer's four cells are "—": a blank is not summed, and nothing becomes 0.
+func TestWorkHours_AnEmptyPairFootsToADash(t *testing.T) {
+	g := whPlanWeek()
+	for i := range g.Rows {
+		g.Rows[i].Fixed, g.Rows[i].Overtime, g.Rows[i].Planned, g.Rows[i].Difference = nil, nil, nil, nil
+	}
+	g.FixedTotal, g.OvertimeTotal, g.PlannedTotal, g.DifferenceTotal = nil, nil, nil, nil
+	b, _, _ := whMenuBrowserAs(t, "owner", ownerScope(), g, nil)
+	body := whGET(t, b, whURL(gridVenue), http.StatusOK)
+	foot := regexp.MustCompile(`(?s)<tfoot.*?</tfoot>`).FindString(body)
+	cells := regexp.MustCompile(`(?s)<td.*?</td>`).FindAllString(foot, -1)
+	if len(cells) < 4 {
+		t.Fatalf("the footer has %d cells", len(cells))
+	}
+	for i, c := range cells[len(cells)-4:] {
+		if !strings.Contains(c, `<span class="wh-total">—</span>`) {
+			t.Errorf("the footer's column %d is %q; want \"—\"", i+1, c)
 		}
 	}
 }

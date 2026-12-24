@@ -91,3 +91,36 @@ func TestGridDB_GC01To04OnTheCardsNumbers(t *testing.T) {
 		t.Errorf("the footer %v; want [7200 120 2160 120] (the drawn values, sign kept)", got)
 	}
 }
+
+// TestGridDB_AnEmptyPairLeavesTheFooterBlank (M17-39 choice 4, Kabul 4): both pairs read, and no row carries a value --
+// an hourly person and one on no contract, both worked, neither planned --, so every footer total stays nil ("—"):
+// a blank is not summed into a 0.
+func TestGridDB_AnEmptyPairLeavesTheFooterBlank(t *testing.T) {
+	w, svc, _ := newGridWorld(t)
+	svc = w.overtimeService(svc)
+	hourly, none := w.person(w.a), w.person(w.a)
+	w.staff(hourly, "hourly")
+	w.staff(none, "monthly")
+	w.markedExec(w.head, `UPDATE employees SET fixed_hours = 0 WHERE tenant_id = $1 AND id = $2`, w.tenant, none)
+	w.workDays(hourly, 0)
+	w.workDays(none, 0)
+
+	g, err := svc.Grid(w.ctx, workhours.GridQuery{TenantID: w.tenant, Unit: tenant.Unit{LocationID: w.a}, Week: w.week,
+		View: permission.ViewAll(), CardView: permission.ViewAll(), Planned: true,
+		Overtime: &workhours.OvertimeAsk{WeekOver: workweek.WeekOverSundayBusinessDay, Now: w.over()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Overtime != workhours.OvertimeRead || !g.Planned {
+		t.Fatalf("PREMISE: both pairs read; state %v, planned %v", g.Overtime, g.Planned)
+	}
+	for _, id := range []uuid.UUID{hourly, none} {
+		if r := rowOf(t, g, id); r.Fixed != nil || r.Overtime != nil || r.Planned != nil || r.Difference != nil {
+			t.Fatalf("PREMISE: %v carries a value", id)
+		}
+	}
+	if got := [4]string{num(g.FixedTotal), num(g.OvertimeTotal), num(g.PlannedTotal), num(g.DifferenceTotal)}; got !=
+		[4]string{"—", "—", "—", "—"} {
+		t.Errorf("the footer %v; want every total \"—\"", got)
+	}
+}
