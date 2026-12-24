@@ -50,6 +50,20 @@ SET LOCAL lock_timeout = '1s';
 LOCK TABLE public.employee_unit_assignments, public.oauth_clients, public.oauth_grants, public.oauth_codes,
            public.oauth_tokens, public.operator_audit_log IN ACCESS EXCLUSIVE MODE;
 
+-- 00126's rule for every reader of a marker -- here source's DEFAULT reads tappa.admin_actor_source: no role or
+-- database default may name it, or every session would carry a standing one.
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_db_role_setting AS s, pg_catalog.unnest(s.setconfig) AS c(kv)
+                WHERE pg_catalog.lower(pg_catalog.split_part(c.kv, '=', 1)) IN ('tappa.admin_actor', 'tappa.admin_actor_source')) THEN
+        RAISE EXCEPTION 'migration 00167 (M17-43): a role or database default names an actor marker; every session would carry a standing one and the unit row''s source would read it. Reset it, then migrate again. Nothing was changed.'
+            USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+END
+$$;
+-- +goose StatementEnd
+
 -- --- 1. the unit row's source ---------------------------------------------------------------------------------
 ALTER TABLE public.employee_unit_assignments
     DROP CONSTRAINT employee_unit_assignments_source_known,

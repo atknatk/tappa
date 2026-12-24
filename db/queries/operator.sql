@@ -299,7 +299,7 @@
 --
 -- RegisterOAuthClient -- $2 the name (1..64, trimmed, 00093's isolate rule), $3 the redirect list
 -- (1..5 addresses, each https-with-a-DNS-name or loopback, no query/fragment/userinfo, <= 512
--- bytes, no repeats), $4 the scopes (a non-empty subset of the closed five), $5 the secret's hash,
+-- bytes, no repeats), $4 the scopes (a non-empty subset of the closed set -- eight since 00167), $5 the secret's hash,
 -- $6 its hint. Else 22023 before anything is written. The new app and the operator's
 -- 'oauth_client_registered' row; the answer is the app's id.
 --   SELECT public.op_register_oauth_client($1, $2, $3, $4, $5, $6);
@@ -315,6 +315,13 @@
 -- DisableOAuthClient -- $2 the app. disabled_at, one way, unless already set; the
 -- 'oauth_client_disabled' row on every accepted call. No tenant row is written.
 --   SELECT public.op_disable_oauth_client($1, $2);
+--
+-- SetOAuthClientScopes (migration 00167, M17-43 S4; ADR 0021 note) -- $2 the app, $3 the whole new
+-- scope list (a non-empty subset of the closed set; outside it, a NULL element or an empty list is
+-- 22023 before anything is written). allowed_scopes replaced unless the app is disabled; no grant
+-- or token is widened, and a narrowing takes effect on old tokens at once (the resolver intersects).
+-- The 'oauth_client_scopes_changed' row ({client_id, before, after}) on every accepted call.
+--   SELECT public.op_set_oauth_client_scopes($1, $2, $3);
 --
 -- ReadOAuthClients -- phase one is BeginOperatorRead with kind 'oauth_clients' and
 -- {page_number, page_size}; phase two consumes the ticket and returns the page, newest app first,

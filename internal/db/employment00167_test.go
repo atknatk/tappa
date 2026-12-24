@@ -621,3 +621,15 @@ func TestEmployment00167_TheOperatorBodiesAre00107sWithTheirEdits(t *testing.T) 
 		}
 	}
 }
+
+// TestEmployment00167_TheUpRefusesAStandingMarker (00126's rule; the M17-43 audit's LOW finding): source's DEFAULT reads
+// tappa.admin_actor_source, so the Up repeats 00126's pg_db_role_setting guard for both actor markers, before the
+// DEFAULT is set. A role default naming the marker would make every session a standing /v1 writer.
+func TestEmployment00167_TheUpRefusesAStandingMarker(t *testing.T) {
+	up, _ := opMigrationSections(t, employmentFile)
+	g, d := strings.Index(up, "pg_catalog.pg_db_role_setting"), strings.Index(up, "ALTER COLUMN source SET DEFAULT")
+	if g < 0 || d < 0 || g > d || !strings.Contains(up[g:d], "IN ('tappa.admin_actor', 'tappa.admin_actor_source')") ||
+		!strings.Contains(up[g:d], "object_not_in_prerequisite_state") {
+		t.Errorf("00167's Up does not refuse a role or database default naming an actor marker before source's DEFAULT (%d, %d)", g, d)
+	}
+}
