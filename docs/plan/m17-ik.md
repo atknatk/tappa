@@ -9217,7 +9217,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
     `ParityCutoffs` ölçümüdür.
     - **Ölçüldü (CI, 2026-12-23):** `TestOvertimePlan_ABranchsMonthOnTheSeed`, run 51462661330 (`m17-38-code` `4910f3f1`), `check`
       işi. Grid paketi geçti; geçen paket log basmaz, kesin rakamlar o koşunun **Summary** sekmesinde, `M17-38 Kabul 12` satırları
-      (M17-15'in emsali). Rakamlar okununca buraya yazılır; rakam: kullanıcının elle okumasını bekler.
+      (M17-15'in emsali).
+    - **Rakamlar** (run 51481626339, `m17-39-code` `87e03704`; Summary'yi koordinatör okudu, 2026-12-24): 15 kişi (15 puanlandı),
+      23 ifade, 113 ms; `ListBusinessDayRows` kişi başına bir kez (15). Kişi başına ifade: düzeltme `m17-batch-bdrows`.
 13. `make gen`, gofmt/vet/staticcheck (`GOTOOLCHAIN=go1.26.12`), redline; büyük testler CI'da bir kez.
 
 **D testleri.** OT-01…09, MN-01…11 (LR-01…03 M17-09'dadır; GC-01…04 M17-39'undur).
@@ -9462,8 +9464,11 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 10. **Plan maliyeti.** Grid isteği haftanın kişileri için M17-38'in okuyucusunu bir kez çağırır; kişi başına sorgu yoktur. Tohumda bir
     birimin haftası ölçülür ve karta yazılır (M17-37'nin `ParityCutoffs` ölçümü emsal).
     - **Ölçüm:** `TestGridPlan_AUnitsWeekOnTheSeed` (`m17-39-code` `7267ed35`): tek grid okuması (sütunlar ve plan), satır, ifade,
-      süre, birden çok gönderilen ifade adı ve her okumanın `EXPLAIN ANALYZE`'ı; ölçer, kapı değildir. Rakamlar `2aed898d`'nin CI
-      koşusunun **Summary** sekmesinde, `M17-39 choice 10` satırları. Rakamlar okununca buraya yazılır; rakam: kullanıcının elle okumasını bekler.
+      süre, birden çok gönderilen ifade adı ve her okumanın `EXPLAIN ANALYZE`'ı; ölçer, kapı değildir. Rakamlar run 51481626339'un
+      (`87e03704`) **Summary** sekmesinde, `M17-39 choice 10` satırları.
+    - **Rakamlar** (run 51481626339, `m17-39-code` `87e03704`; Summary'yi koordinatör okudu, 2026-12-24): 15 satır, sütunlar ve plan
+      okundu, 48 ifade, 143 ms; birden çok gönderilen: `GetTenantClock` ×2, `ListBusinessDayRows` ×30, `ListCountablePunches` ×2;
+      `EXPLAIN` hatasız. **Beklenti tutmadı: kişi başına `ListBusinessDayRows` ×2 — düzeltme `m17-batch-bdrows`.**
 
 **Kapsam.** Dört sütun ve footer'ları; sütun menüsü ve tercihi; görüntünün `planned_minutes`'ı (ve T7 (b)'de `fixed_minutes`'ı),
 `figures_version` `2` ve freezer'ın yazması; `shifts.PlannedMinutes`; ADR 0053'ün Faz E notuna `planned_minutes` ve sürüm `2`; XLSX'in sütunları (T15'e göre); Shifts ipuçları (T12'ye göre).
@@ -9964,7 +9969,7 @@ koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu ta
 | 5 | **Tap yolu** | Faz E tap yoluna dokunmaz: `TestDecide_` önekli tablolar ve tap goldenları değişmeden geçer (satır 1'in koşusu). | yapıcı | açık |
 | 6 | **Goldenlar** | `TestHoldinglessPanels_AreByteIdenticalToTheGolden` (`reports.golden`, `anomalies.golden`) ve `TestHoldinglessViews_AreByteIdenticalToTheGolden`. Bayt aynılığı yalnız bu ikisi için iddia edilir. Shifts'in T12 (a) ipucu (M17-39 seçim 8, `m17-39-code` `25216c40`) Shifts'in kendi testleriyle ölçülür: `TestShifts_TheHeadersSayWhatTheyCount` ipucunu, `TestShifts_TheTwoViews` değişmeyen rakamları. | yapıcı | açık — ipucu kodlandı, CI'da okunmadı |
 | 7 | **Kapsam ölçümü** | `go test -cover ./internal/domain/overtime` CI'da bir kez, %90+ (M17-38 seçim 1); sonuç `state.md`'ye. | koordinatör | açık |
-| 8 | **Plan maliyeti** | Üç tohum ölçümü tek tabloda: `TestOvertimePlan_ABranchsMonthOnTheSeed` (M17-38 Kabul 12), `TestGridPlan_AUnitsWeekOnTheSeed` (M17-39 seçim 10), M17-40 seçim 11'in ölçümü. Rakamlar CI işinin Summary sekmesindedir (geçen paket log basmaz): M17-38 run 51462661330, M17-39 `2aed898d`'nin koşusu. | yapıcı · koordinatör (Summary'nin okunması) | **bekler** — rakam: kullanıcının elle okumasını bekler |
+| 8 | **Plan maliyeti** | Üç tohum ölçümü tek tabloda: `TestOvertimePlan_ABranchsMonthOnTheSeed` (M17-38 Kabul 12), `TestGridPlan_AUnitsWeekOnTheSeed` (M17-39 seçim 10), M17-40 seçim 11'in ölçümü. Rakamlar CI işinin Summary sekmesindedir (geçen paket log basmaz); rakamlar 51481626339'dan (`87e03704`), M17-38 ve M17-39 ikisi de. | yapıcı · koordinatör (Summary'nin okunması) | **ölçüldü** (run 51481626339, `87e03704`, koordinatör okudu 2026-12-24): Kabul 12 15 kişi, 23 ifade, 113 ms; seçim 10 15 satır, 48 ifade, 143 ms — beklenti tutmadı (kişi başına `ListBusinessDayRows` ×2), düzeltme `m17-batch-bdrows`; M17-40 seçim 11 okunmadı |
 | 9 | **Geri alma** (T7, T10'a bağlı) | Faz E'nin **iki** görüntü migration'ı: M17-38'inki (seçim 10: `figures_version` ve `1`'in sütunları) ve M17-39'unki (seçim 6: CHECK'in `2`'ye genişlemesi ve `planned_minutes`). Her `Down`: satırsızda temiz, `tappa_app`'le 42501, kendi sürümünün satırı varken kalıcı 55000 (M17-38'de `figures_version IS NOT NULL`, M17-39'da `figures_version = 2`); `deploy/README.md` notu ve iki 55000'i pinleyen test. İkisi de T7/T10'un cevabını bekler. | yapıcı | **bekler** — ölçüldü 2026-12-24: hiçbir uzak dal 00162'yi aşmıyor, `figures_version` hiçbir migration'da yok |
 | 10 | **Migration numarası** | M16 Faz H'ye ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık — bugünkü son numara 00162 (bütün uzak dallar, 2026-12-24) |
 | 11 | **T22 (a) sayımı** (T8'e bağlı) | Üretimde `figures_version IS NULL` olan kilitli birim-hafta sayısı, işletme başına; ad ve kimlik okunmaz; M17-37'nin salt-okur komut emsali, kullanıcı adımı. Sütun satır 9'un migration'ıyla doğar. Komutun taslağı aşağıda (*"T22 (a) sayım komutu — taslak"*). | kullanıcı (komut) · yapıcı (komut metni) | **bekler** — sütun yok |
@@ -9978,8 +9983,10 @@ koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu ta
 | 19 | **ADR notları** (T23) | ADR 0053'ün Faz E notu *"öneri"*den *"Kabul edildi"*ye, kullanıcının kabulüyle; T23 (a) ise ADR 0052'nin *"Faz E notu (2026-12-23)"* bölümü *"Faz E kapandı"* notuna çevrilir; iskeleti ayrı bir commit'te *"öneri"* olarak yazılır. | koordinatör · kullanıcı (kabul) | **bekler** — T23, kabul |
 
 **Adlandırılmış bedel (Faz F'ye; satır 15'in denetimi, 2026-12-24):** `ListOvertimePeople`, `ListOvertimePayPeriods`
-(`db/queries/overtime.sql`), `ListOvertimeRowUnits` ve `ListOvertimeRowVenues` (`db/queries/overtimepage.sql`) kişi kümesini çağırandan
-alır (`@employee_ids`) ve görünüm taşımaz; denetim bugünkü çağıranlarla ONAY verdi, yeni bir çağıran kümeyi görünüme göre süzmek zorundadır.
+(`db/queries/overtime.sql`), `ListOvertimeRowUnits` ve `ListOvertimeRowVenues` (`db/queries/overtimepage.sql`) ve `m17-batch-bdrows`'un
+`ListBusinessDayRowsOfPeople`'ı (`db/queries/businessday.sql`) kişi kümesini çağırandan alır (`@employee_ids`) ve görünüm taşımaz. 2026-12-24
+denetimi ilk dördünün bugünkü çağıranlarına ONAY verdi; beşincinin çağıranlarının denetimi `m17-batch-bdrows`'un incelemesindedir, bu
+denetimde değil. Yeni bir çağıran kümeyi görünüme göre süzmek zorundadır.
 
 **T22 (a) sayım komutu — taslak, çalıştırılması bekler (2026-12-24).** Sütun (`work_week_lock_people.figures_version`) satır 9'un
 migration'ıyla doğar; o güne dek bu metin çalışmaz, adı migration'ın adını izler. M17-37'nin geri dönüş sayımının biçimi
