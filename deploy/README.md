@@ -7157,6 +7157,11 @@ yeniden ölçülür.
 bu tablo bütün uzak dallara karşı yeniden doğrulanır; tablo doğrulanmadan hiçbir dosya yeniden numaralanmaz. goose `-allow-missing`'siz
 koştuğu için `main`'deki son numaradan küçük bir dosya sonradan uygulanamaz. Yeni bir ayırma önce bu tabloya satır olarak girer.
 
+**Kural — `main`'e ikinci giden (2026-12-24).** Faz F ile M16 Faz H'den `main`'e **ikinci** giden, birleştirmeden önce kendi
+dosyalarını `main`'in son dosyasının üstüne yeniden numaralar; yukarıdaki aralıklar yalnız birinci gidenin aralığıdır. O anda bu tablo
+bütün uzak dallara karşı yeniden doğrulanır (`git ls-tree --name-only` her uzak dalın `db/migrations/`'ı) ve yeni numaralar tabloya
+yazılmadan hiçbir dosya yeniden adlandırılmaz.
+
 ## M17-37 — Faz D: parity anahtarı, açılış ve geri dönüş (00147, 00160–00162)
 
 > Yazıldı 2026-12-22 (M17-37 hazırlığı). Anahtarın biçimi `config.ParseParityTenants`'tan, geri dönüşün davranışı
