@@ -401,7 +401,7 @@ func TestOvertime_TheCellsTheNetAndTheOrder(t *testing.T) {
 	}
 	row := func(id uuid.UUID) string {
 		t.Helper()
-		m := regexp.MustCompile(`(?s)<tr id="overtime-row-` + id.String() + `">.*?</tr>`).FindString(body)
+		m := regexp.MustCompile(`(?s)<tr id="overtime-row-` + id.String() + `"[^>]*>.*?</tr>`).FindString(body)
 		if m == "" {
 			t.Fatalf("no row for %s", id)
 		}
@@ -567,5 +567,35 @@ func TestOvertime_APersonNarrowsTheWarning(t *testing.T) {
 	}
 	if strings.Contains(body, "Ben Borg") || strings.Contains(body, "no pay type") {
 		t.Error("the warning for one person lists another row's gap")
+	}
+}
+
+// TestOvertime_TheAmberRowNamesTheUnits (choice 10): a person with worked records at more than one venue is drawn amber
+// with the units named in the rows' order -- the home venue as the home unit (department included), a partner venue as
+// the row gives it -- and a person with one venue, or none, is drawn plain with no line.
+func TestOvertime_TheAmberRowNamesTheUnits(t *testing.T) {
+	sliema, partner := uuid.New(), uuid.New()
+	rows := otRows()
+	rows.rows[0].Worked = []tenant.OvertimeVenue{{LocationID: sliema, Name: "Sliema"}, {LocationID: gridVenue, Name: "St Julians"}} // Ada
+	rows.rows[1].Worked = []tenant.OvertimeVenue{{LocationID: gridVenue, Name: "St Julians"}}                                       // Ben
+	rows.rows[2].Worked = []tenant.OvertimeVenue{{LocationID: partner, Name: "Elsewhere", Partner: true},
+		{LocationID: gridVenue, Name: "St Julians"}} // Cleo, home St Julians · Kitchen
+	rows.rows[4].Worked = []tenant.OvertimeVenue{{LocationID: gridVenue, Name: "St Julians"},
+		{Name: "another branch", Outside: true}, {Name: "another branch", Outside: true}} // Eve, two venues outside a view
+	w := newOvertimeWorld(t, headOffice(), rows, otFigures())
+	body := otGET(t, w, otJune, http.StatusOK)
+	for _, want := range []string{"Worked at more than one unit: Sliema, St Julians<", "Worked at more than one unit: Elsewhere, St Julians · Kitchen<",
+		"Worked at more than one unit: St Julians, another branch<"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no line %q", want)
+		}
+	}
+	if n := strings.Count(body, "Worked at more than one unit"); n != 3 {
+		t.Errorf("%d unit lines, want 3 (Ada, Cleo and Eve)", n)
+	}
+	for id, amber := range map[uuid.UUID]bool{otAda: true, otCleo: true, otBen: false, otDan: false, otEve: true} {
+		if got := strings.Contains(body, `id="overtime-row-`+id.String()+`" class="bg-saffron/10"`); got != amber {
+			t.Errorf("row %s amber %v, want %v", id, got, amber)
+		}
 	}
 }

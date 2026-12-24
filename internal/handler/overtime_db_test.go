@@ -131,7 +131,7 @@ func TestOvertimeDB_TheWeekOf29JuneIsJulysNet(t *testing.T) {
 	clock := time.Date(2026, time.July, 7, 12, 0, 0, 0, zone)
 	b := newOvertimePanel(t, o, staff, reader, func() time.Time { return clock })
 
-	row := regexp.MustCompile(`(?s)<tr id="overtime-row-` + p.String() + `">.*?</tr>`)
+	row := regexp.MustCompile(`(?s)<tr id="overtime-row-` + p.String() + `"[^>]*>.*?</tr>`)
 	page := func(month string) (string, string) {
 		t.Helper()
 		rec := b.do(http.MethodGet, "/admin/overtime?month="+month, nil)

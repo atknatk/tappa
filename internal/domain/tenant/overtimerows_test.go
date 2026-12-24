@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
@@ -226,6 +227,37 @@ func TestCardOpensIn_IsTheCardStatementsPredicate(t *testing.T) {
 	for _, tc := range tests {
 		if got := CardOpensIn(tc.view, tc.profile); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestOvertimeVenueOf_NamesOwnAndPartnerVenues (choice 10): an own venue by the unit list's name -- in a branch's view
+// only when the view shows it, otherwise "another branch" with no id --; a partner venue by the holding's read,
+// "Elsewhere" when that read has no row for it (or was cut short: sites nil); a row with neither id is no venue.
+func TestOvertimeVenueOf_NamesOwnAndPartnerVenues(t *testing.T) {
+	own, other, site, unknown := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	names := map[uuid.UUID]string{own: "St Julians", other: "Sliema"}
+	sites := map[uuid.UUID]db.HoldingSiteLocation{site: {LocationID: site, Name: "Partner Bay"}}
+	tests := []struct {
+		name  string
+		row   store.ListOvertimeRowVenuesRow
+		sites map[uuid.UUID]db.HoldingSiteLocation
+		view  permission.View
+		want  OvertimeVenue
+		ok    bool
+	}{
+		{"own", store.ListOvertimeRowVenuesRow{LocationID: &own}, sites, permission.ViewAll(), OvertimeVenue{LocationID: own, Name: "St Julians"}, true},
+		{"own, in the branch's view", store.ListOvertimeRowVenuesRow{LocationID: &own}, nil, permission.ViewOf(own), OvertimeVenue{LocationID: own, Name: "St Julians"}, true},
+		{"own, outside the branch's view", store.ListOvertimeRowVenuesRow{LocationID: &other}, nil, permission.ViewOf(own), OvertimeVenue{Name: "another branch", Outside: true}, true},
+		{"partner, named", store.ListOvertimeRowVenuesRow{SiteLocationID: &site}, sites, permission.ViewAll(), OvertimeVenue{LocationID: site, Name: "Partner Bay", Partner: true}, true},
+		{"partner, not in the read", store.ListOvertimeRowVenuesRow{SiteLocationID: &unknown}, sites, permission.ViewAll(), OvertimeVenue{LocationID: unknown, Name: "Elsewhere", Partner: true}, true},
+		{"partner, read cut short", store.ListOvertimeRowVenuesRow{SiteLocationID: &site}, nil, permission.ViewAll(), OvertimeVenue{LocationID: site, Name: "Elsewhere", Partner: true}, true},
+		{"neither", store.ListOvertimeRowVenuesRow{}, sites, permission.ViewAll(), OvertimeVenue{}, false},
+	}
+	for _, tc := range tests {
+		got, ok := overtimeVenueOf(tc.row, names, tc.sites, tc.view)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("%s: %+v %v, want %+v %v", tc.name, got, ok, tc.want, tc.ok)
 		}
 	}
 }

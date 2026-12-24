@@ -158,3 +158,76 @@ func (q *Queries) ListOvertimeRowUnits(ctx context.Context, arg ListOvertimeRowU
 	}
 	return items, nil
 }
+
+const listOvertimeRowVenues = `-- name: ListOvertimeRowVenues :many
+SELECT t.employee_id::uuid AS employee_id,
+       t.location_id,
+       t.site_location_id
+FROM transactions t
+LEFT JOIN transaction_reviews rv
+       ON rv.tenant_id = t.tenant_id AND rv.transaction_id = t.id
+WHERE t.tenant_id = $1
+  AND t.employee_id = ANY ($2::uuid[])
+  AND t.type IS NOT NULL
+  AND NOT t.practice
+  AND NOT EXISTS (SELECT 1 FROM public.transaction_voids v WHERE v.tenant_id = $1 AND v.transaction_id = t.id)
+  AND NOT (t.verdict = 'flag' AND rv.outcome IS NOT DISTINCT FROM 'rejected')
+  AND t.occurred_at >= $3
+  AND t.occurred_at < $4
+  AND (t.location_id IS NOT NULL OR ($5::bool AND t.site_location_id IS NOT NULL))
+GROUP BY t.employee_id, t.location_id, t.site_location_id
+ORDER BY t.employee_id, t.location_id, t.site_location_id
+`
+
+type ListOvertimeRowVenuesParams struct {
+	TenantID     uuid.UUID
+	EmployeeIds  []uuid.UUID
+	FromAt       time.Time
+	UntilAt      time.Time
+	WithPartners bool
+}
+
+type ListOvertimeRowVenuesRow struct {
+	EmployeeID     uuid.UUID
+	LocationID     *uuid.UUID
+	SiteLocationID *uuid.UUID
+}
+
+// The venues each row person has a worked record at in the month's span (choice 10, the amber line of a person who
+// worked at more than one unit): one row per (person, venue). The caller passes the rows' ids and the span's two
+// instants, the first Monday's 00:00 and the day after the last Sunday's 00:00 in the business's zone.
+//
+// A WORKED RECORD is the countable set's (ListCountablePunches': a direction, no practice, no void) less a refused
+// flag -- a flag the review rejected is listed, never worked (ledger's endpointState, HoursRefused). A flag still
+// waiting is kept: the person was there.
+//
+// A PARTNER VENUE (a holding row: no location_id, the venue in site_location_id) is read only when @with_partners is
+// true -- head office's view; a branch's view reads no partner punch (M17-04, GRP-1 2026-12-09; Work Hours' Q99 (b)),
+// so its line names only the business's own venues (CLAUDE.md §9, K-39).
+//
+// TENANT SCOPE (section 4.5, belt + braces): tenant_id = @tenant_id on each table beside RLS.
+func (q *Queries) ListOvertimeRowVenues(ctx context.Context, arg ListOvertimeRowVenuesParams) ([]ListOvertimeRowVenuesRow, error) {
+	rows, err := q.db.Query(ctx, listOvertimeRowVenues,
+		arg.TenantID,
+		arg.EmployeeIds,
+		arg.FromAt,
+		arg.UntilAt,
+		arg.WithPartners,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOvertimeRowVenuesRow{}
+	for rows.Next() {
+		var i ListOvertimeRowVenuesRow
+		if err := rows.Scan(&i.EmployeeID, &i.LocationID, &i.SiteLocationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

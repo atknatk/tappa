@@ -9799,9 +9799,17 @@ Work Hours bağlantısı; T18'e göre uyarı.
   - T6 notu (M17-38'in okuyucusu, `OvertimePerson.PartnerPunches`): (b) seçilirse bit şube görünümünde çizilmez. (c) seçilirse
     reddedilmiş ya da bekleyen bir eş mekân dokunuşunun biti kurup kurmadığı (c) ile birlikte karara bağlanır.
   - T9 notu: (b) seçilirse şube kapsamı boş olan yönetici okuyucudan önce durdurulur; `ErrInvalid` değil boş sayfa alır.
-- **Kodlanabilir, henüz çizilmemiş (sayfa parity anahtarının arkasında canlı):** seçim 10'un kehribar satırı (dilim 3b). Şube adı
-  (seçim 8'in *"{branch}"*'i), *"netlendi"* hatırlatması ve T18 (a) uyarısı dilim 3a'da çizildi (`ff432d92`); kehribar satır
-  çizildiği commit'te bu satırdan ve `internal/handler/overtime.go`'nun *NOT DRAWN YET* listesinden düşer.
+- **Çizildi (sayfa parity anahtarının arkasında canlı):** şube adı (seçim 8'in *"{branch}"*'i), *"netlendi"* hatırlatması ve T18 (a)
+  uyarısı dilim 3a'da (`ff432d92`); seçim 10'un kehribar satırı dilim 3b'de. Kodlanabilir olup çizilmemiş madde kalmadı.
+- **Kehribar satır (seçim 10, dilim 3b):** kişinin aydaki çalışılmış kayıtları (sayılabilir küme; reddedilmiş `flag` hariç, bekleyen
+  dahil) birden çok lokasyondaysa satır kehribar çizilir ve birimler adlandırılır: ev lokasyonu ev biriminin panel adıyla, öteki
+  lokasyon kendi adıyla (`workhours.UnitOf`'un kuralı). Şube görünümü eş mekân punch'ı okumaz (`@with_partners`); merkez eş mekânı
+  `holding_site_locations` ile, okuyucu kesilirse *"Elsewhere"* ile adlandırır. Şube görünümü yalnız kendi görünümündeki lokasyonları
+  adlandırır; görünüm dışındaki kendi lokasyonu kimliksiz, genel *"another branch"* olarak yazılır, kaç tane olursa olsun bir kez
+  (koordinatör kararı, 2026-12-24: bu sayfa kişi görünümü değildir, Q99 (b) emsali alınmaz). Sorgu `ListOvertimeRowVenues` (adlı sorgu pini 481 → 482).
+  **Adlandırılmış bedel:** pencere takvim anlarıyla okunur — ilk Pazartesi 00:00'dan son Pazar'ın ertesi 00:00'ına, işletme
+  diliminde; kenarlarda kişinin gün dönümünden önceki gece kaydı (komşu ayın iş günü) lokasyonunu satıra ekleyebilir. Satır yalnız
+  ad taşır; sayılar okuyucunundur.
 - **Kart bağlantısı (koordinatör kararı, 2026-12-24):** satırın ve uyarının adı karta yalnız kart görünümde açılıyorsa bağlanır
   (`tenant.CardOpensIn`, kartın kendi kapsamı: profil lokasyonu görünümde ya da `All()`); değilse bağlantısız ad. Kart kapısı tek
   otoritedir, değişmez. **Adlandırılmış bedel:** profil şubesi görünümün dışında olan kişi (şube değiştiren herkes, geçmiş her ayda)

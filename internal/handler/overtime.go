@@ -23,8 +23,13 @@ package handler
 // Overtime (M17-39), so a branch gets its rows with the figures marked as not available yet.
 //
 // NOT DRAWN YET. Waiting on the user: the credit line (T17), the footer and summary (T20), a locked week's own state
-// (T7, T8, T10 -- every week is the live read, grid.LiveWeeks) and the window note (T5, T6). Answered and owed by this
-// card's next slice (3b): choice 10's amber row for a person who punched at more than one unit in the month.
+// (T7, T8, T10 -- every week is the live read, grid.LiveWeeks) and the window note (T5, T6).
+//
+// THE AMBER ROW (choice 10). A person whose worked records in the month sit at more than one venue -- each venue is one
+// unit by workhours.UnitOf's rule: the home venue the home unit, any other venue the venue's own -- is drawn amber with
+// the units named, the home unit by its panel name and any other by its venue's. A branch's view reads no partner
+// punch and names only its own venues: an own venue outside the view is "another branch", once however many there
+// are; head office's names a partner venue by the holding's read or "Elsewhere" (tenant.OvertimeRows).
 //
 // THE SENTENCES AND THE WARNING (choices 8 and 12). The intro names the view ("all branches", or the branch's venue)
 // and says the month is netted, beside Work Hours' weekly, per-unit Overtime column. T18 (a)'s warning lists the rows
@@ -386,7 +391,7 @@ func overtimeRowOf(row tenant.OvertimeRow, m overtime.MonthResult, scored bool, 
 	if !row.HasHome || home == "" {
 		home = overtimeNone
 	}
-	out := pages.OvertimeRowView{ID: row.EmployeeID.String(), Name: row.Name, Who: code + " · " + home}
+	out := pages.OvertimeRowView{ID: row.EmployeeID.String(), Name: row.Name, Who: code + " · " + home, Units: overtimeUnitsOf(row)}
 	if row.CardInView {
 		out.CardHref = cardHref(row.EmployeeID)
 	}
@@ -415,6 +420,26 @@ func overtimeRowOf(row tenant.OvertimeRow, m overtime.MonthResult, scored bool, 
 	out.NetIncomplete = m.Incomplete
 	out.NoPunches = m.Exempt == overtime.NoPunches
 	return out
+}
+
+// overtimeUnitsOf is choice 10's line: the units of the person's worked venues when there is more than one, "" otherwise.
+// The venues are tenant.OvertimeRows' order (name, then id); the home venue is named as the home unit, and a repeated
+// name (several venues outside a branch's view, all "another branch") is written once.
+func overtimeUnitsOf(row tenant.OvertimeRow) string {
+	if len(row.Worked) < 2 {
+		return ""
+	}
+	names := make([]string, 0, len(row.Worked))
+	for _, v := range row.Worked {
+		name := v.Name
+		if !v.Partner && row.HasHome && row.HomeName != "" && v.LocationID == row.Home.LocationID {
+			name = row.HomeName
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return "Worked at more than one unit: " + strings.Join(names, ", ")
 }
 
 // overtimeCellOf prints one week (choice 5; first match wins): outside the employment window or ineligible "—", a week

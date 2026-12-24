@@ -21,6 +21,16 @@ package tenant
 // THE VIEW is in the statement (ListOvertimeRowPeople, M17-04) as a superset, and the resolved unit is asked of the view
 // again here: a row is the view's when its home unit's venue is one the view shows.
 //
+// THE VENUES WORKED (choice 10) are read for the rows alone too: the venues of each row person's worked records in the
+// month's span (ListOvertimeRowVenues), the business's own by the unit list's names. A partner venue is read only in
+// head office's view and named by holding_site_locations (K-39: the name alone), "Elsewhere" when that read cannot
+// give it; a branch's view reads no partner punch (Work Hours' Q99 (b)). A branch's view names only its own venues:
+// an own venue outside the view is "another branch", with no id (coordinator's decision, 2026-12-24 -- this page is
+// not the person view, so Q99 (b)'s name is not borrowed). NAMED COST: the span is read by calendar
+// instants -- the first Monday's 00:00 to the day after the last Sunday's, in the business's zone -- so a record in
+// the small hours before a person's cutoff at either edge (a business day of the neighbouring month) can add its
+// venue to the line. The line names venues; the figures are the reader's.
+//
 // THE CARD GAPS (choice 12, T18 (a)) are read for the rows alone, after the row rule and in the same transaction: the two
 // person reads (M17-38's ListOvertimePeople and ListOvertimePayPeriods) are asked for the rows' ids and nobody else's, so
 // a branch's warning counts and links only the branch's own people.
@@ -38,6 +48,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
@@ -57,11 +68,31 @@ type OvertimeRow struct {
 	HomeName string
 	// Gaps is the row's card fields that leave its overtime off without anyone having decided it (T18 (a)).
 	Gaps OvertimeGaps
+	// Worked is the venues of the person's worked records in the month's span, by name then id (choice 10).
+	Worked []OvertimeVenue
 	// CardInView: the person's card opens for the view (CardOpensIn over the profile venue) -- the page links the name
 	// only then. A person whose profile venue is another branch's (somebody who moved, in any past month) is a row of
 	// the branch by the dated unit and an unlinked name.
 	CardInView bool
 }
+
+// OvertimeVenue is a venue a row person worked at in the month: the business's own, or -- head office's view only -- a
+// partner venue (Partner), named by the holding's read or "Elsewhere".
+//
+// Outside is an own venue a branch's view does not show: its LocationID is uuid.Nil and its Name the generic
+// overtimeAnotherBranch, so nothing about the venue leaves the view.
+type OvertimeVenue struct {
+	LocationID uuid.UUID
+	Name       string
+	Partner    bool
+	Outside    bool
+}
+
+// overtimeElsewhere names a partner venue the holding's read could not (ErrHoldingSiteLocationsTruncated).
+const overtimeElsewhere = "Elsewhere"
+
+// overtimeAnotherBranch is an own venue outside a branch's view.
+const overtimeAnotherBranch = "another branch"
 
 // OvertimeGaps is T18 (a)'s data-quality read of one row on the month's last calendar day (choice 12; HR-REF §4.7/15:
 // a missing contract or type turns overtime off silently). Each is a card field to fill in, never a figure.
@@ -105,6 +136,7 @@ func (s *Staff) OvertimeRows(ctx context.Context, tenantID uuid.UUID, m workweek
 		var cands []overtimeCandidate
 		var assignments []UnitAssignment
 		names := map[uuid.UUID]string{}
+		venues := map[uuid.UUID]string{}
 		q := store.New(tx)
 		people, err := q.ListOvertimeRowPeople(ctx, store.ListOvertimeRowPeopleParams{
 			TenantID: tenantID, AsOf: pgDay(last), ScopeAll: view.All(), ScopeLocations: view.Locations(),
@@ -147,14 +179,94 @@ func (s *Staff) OvertimeRows(ctx context.Context, tenantID uuid.UUID, m workweek
 				name += " · " + *u.DepartmentName
 			}
 			names[unit.Key()] = name
+			venues[u.LocationID] = u.LocationName
 		}
 		out = overtimeRowSet(cands, ResolveUnits(assignments, last), names, m, view)
-		return readOvertimeGaps(ctx, q, tenantID, last, out)
+		if err := readOvertimeGaps(ctx, q, tenantID, last, out); err != nil {
+			return err
+		}
+		return readOvertimeVenues(ctx, tx, q, tenantID, m, view, venues, out)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("tenant: overtime rows: %w", err)
 	}
 	return out, nil
+}
+
+// readOvertimeVenues fills each row's Worked (choice 10, the file comment), asked for the rows' ids alone.
+func readOvertimeVenues(ctx context.Context, tx pgx.Tx, q *store.Queries, tenantID uuid.UUID, m workweek.Month, view permission.View,
+	names map[uuid.UUID]string, rows []OvertimeRow) error {
+	weeks := m.Weeks()
+	if len(rows) == 0 || len(weeks) == 0 {
+		return nil
+	}
+	clock, err := q.GetTenantClock(ctx, tenantID)
+	if err != nil {
+		return fmt.Errorf("read the business's zone: %w", err)
+	}
+	zone := zoneOf(clock.Timezone)
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.EmployeeID
+	}
+	got, err := q.ListOvertimeRowVenues(ctx, store.ListOvertimeRowVenuesParams{
+		TenantID: tenantID, EmployeeIds: ids,
+		FromAt:       workweek.StartOfDay(weeks[0].Monday(), zone),
+		UntilAt:      workweek.StartOfDay(weeks[len(weeks)-1].Sunday().AddDays(1), zone),
+		WithPartners: view.All(),
+	})
+	if err != nil {
+		return fmt.Errorf("read the venues worked: %w", err)
+	}
+	var sites map[uuid.UUID]db.HoldingSiteLocation
+	if view.All() && slices.ContainsFunc(got, func(r store.ListOvertimeRowVenuesRow) bool { return r.LocationID == nil }) {
+		sites, err = db.HoldingOn(tx).SiteLocations(ctx)
+		switch {
+		case errors.Is(err, db.ErrHoldingSiteLocationsTruncated):
+			sites = nil
+		case err != nil:
+			return fmt.Errorf("read the partner venues: %w", err)
+		}
+	}
+	worked := map[uuid.UUID][]OvertimeVenue{}
+	for _, r := range got {
+		v, ok := overtimeVenueOf(r, names, sites, view)
+		if !ok {
+			continue
+		}
+		worked[r.EmployeeID] = append(worked[r.EmployeeID], v)
+	}
+	for i := range rows {
+		w := worked[rows[i].EmployeeID]
+		slices.SortFunc(w, func(a, b OvertimeVenue) int {
+			if c := strings.Compare(a.Name, b.Name); c != 0 {
+				return c
+			}
+			return bytes.Compare(a.LocationID[:], b.LocationID[:])
+		})
+		rows[i].Worked = w
+	}
+	return nil
+}
+
+// overtimeVenueOf names one venue row: the business's own by the unit list -- "another branch", with no id, when the
+// view does not show it --, a partner's by the holding's read or "Elsewhere". A row with neither id (the statement
+// never returns one) is no venue.
+func overtimeVenueOf(r store.ListOvertimeRowVenuesRow, names map[uuid.UUID]string, sites map[uuid.UUID]db.HoldingSiteLocation,
+	view permission.View) (OvertimeVenue, bool) {
+	switch {
+	case r.LocationID != nil && !view.All() && !view.Shows(*r.LocationID):
+		return OvertimeVenue{Name: overtimeAnotherBranch, Outside: true}, true
+	case r.LocationID != nil:
+		return OvertimeVenue{LocationID: *r.LocationID, Name: names[*r.LocationID]}, true
+	case r.SiteLocationID != nil:
+		v := OvertimeVenue{LocationID: *r.SiteLocationID, Name: overtimeElsewhere, Partner: true}
+		if l, ok := sites[*r.SiteLocationID]; ok && l.Name != "" {
+			v.Name = l.Name
+		}
+		return v, true
+	}
+	return OvertimeVenue{}, false
 }
 
 // readOvertimeGaps fills each row's Gaps from the two person reads, asked for the rows' ids alone.

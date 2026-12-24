@@ -5280,6 +5280,20 @@ type Querier interface {
 	// TENANT SCOPE (section 4.5, belt + braces): explicit predicate beside RLS; rides
 	// employee_unit_assignments_tenant_employee_from_idx (tenant_id, employee_id, effective_from).
 	ListOvertimeRowUnits(ctx context.Context, arg ListOvertimeRowUnitsParams) ([]ListOvertimeRowUnitsRow, error)
+	// The venues each row person has a worked record at in the month's span (choice 10, the amber line of a person who
+	// worked at more than one unit): one row per (person, venue). The caller passes the rows' ids and the span's two
+	// instants, the first Monday's 00:00 and the day after the last Sunday's 00:00 in the business's zone.
+	//
+	// A WORKED RECORD is the countable set's (ListCountablePunches': a direction, no practice, no void) less a refused
+	// flag -- a flag the review rejected is listed, never worked (ledger's endpointState, HoursRefused). A flag still
+	// waiting is kept: the person was there.
+	//
+	// A PARTNER VENUE (a holding row: no location_id, the venue in site_location_id) is read only when @with_partners is
+	// true -- head office's view; a branch's view reads no partner punch (M17-04, GRP-1 2026-12-09; Work Hours' Q99 (b)),
+	// so its line names only the business's own venues (CLAUDE.md §9, K-39).
+	//
+	// TENANT SCOPE (section 4.5, belt + braces): tenant_id = @tenant_id on each table beside RLS.
+	ListOvertimeRowVenues(ctx context.Context, arg ListOvertimeRowVenuesParams) ([]ListOvertimeRowVenuesRow, error)
 	// The person's own recent claims for the staff app's "Missing times" screen (M16-43, Q50 (5) (b)):
 	// what was asked, about which record, and whether a manager has decided. The decision's note and
 	// its decider are NOT selected -- the person sees the answer to their own request, nothing about

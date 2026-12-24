@@ -114,7 +114,7 @@ templ overtimeTable(v OvertimeView) {
 }
 
 templ overtimeTr(v OvertimeView, r OvertimeRowView) {
-	<tr id={ "overtime-row-" + r.ID }>
+	<tr id={ "overtime-row-" + r.ID } class={ templ.KV("bg-saffron/10", r.Units != "") }>
 		<th scope="row" class="font-normal">
 			<div class="flex flex-col">
 				if r.CardHref != "" {
@@ -123,6 +123,9 @@ templ overtimeTr(v OvertimeView, r OvertimeRowView) {
 					<span class="font-medium text-ink">{ r.Name }</span>
 				}
 				<span class="font-mono text-xs text-ink/70">{ r.Who }</span>
+				if r.Units != "" {
+					<span class="mt-1 border-l-2 border-saffron pl-2 text-xs text-ink">{ r.Units }</span>
+				}
 			</div>
 		</th>
 		if v.Pending || v.TooMany {

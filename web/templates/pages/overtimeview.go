@@ -56,6 +56,9 @@ type OvertimeRowView struct {
 	CardHref string
 	// Who is "{code} · {home unit}", "—" for a missing part.
 	Who string
+	// Units is choice 10's line naming the units of a person who worked at more than one this month; "" draws the row
+	// plain, anything else draws it amber.
+	Units string
 	// Ineligible is the merged cell's sentence for a person whose month carries no obligation ("Not eligible —
 	// paid hourly"); "" for an eligible month.
 	Ineligible string

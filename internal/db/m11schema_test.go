@@ -1861,8 +1861,6 @@ var employeeLocationNonReaders = map[string]string{
 	// M17-16: the shift log's children -- c.location_id is the log entry's venue (shift_log's own column, the scope
 	// predicate's subject); employees is joined for full_name alone.
 	"ListShiftLogChildren": "c.location_id, the shift log entry's venue; employees is joined for full_name",
-	// M17-40: the Overtime page's row set -- a.location_id is a unit row's venue (employee_unit_assignments), the view's
-	// subject; a person with no unit row is head office's row alone (scope_all), so no home venue is ever read.
 }
 
 // TestEmployeeLocationReaders_Counted pins K-14's count: the statements of db/queries that
