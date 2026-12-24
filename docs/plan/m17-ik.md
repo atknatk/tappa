@@ -9187,6 +9187,11 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
    - weekly off ya da day off etiketli güne düşen ücretli tatil bir gün kredi eder (Q89 (a));
    - silinmiş tatil kredi etmez;
    - istihdam dışı gün kredi etmez.
+   - **Kanıtın yeri (2026-12-24):** okuyucu düzeyinde (`grid.Service.Overtime`, gerçek DB) annual, sick (üç kademe), weekly off (tatil
+     testinin `rest` kişisi), punch'lı izin, tatil (bir kez, rest güne düşen, silinmiş, ücretsiz, ayar kapalı) ve istihdam dışı gün
+     (`grid/overtime_db_test.go`, `grid/overtime_gaps_db_test.go`). Maternity, unpaid, day off ve bekleyen, planlı, reddedilmiş kayıt
+     yalnız kredi katmanında ölçülür: `leave/credit_db_test.go:39-49` (`TestCreditDB_ReadsApprovedLeaveWithItsClass`; kodlar kitaba
+     sınıflarıyla girer, haftanın `CreditDays`'i 4'tür).
 3. Uygunluk: T1–T3 ve T11'in cevabı vakalarla; `no_punches` ve `no_fixed_hours` MN-11'le.
 4. Bitmemiş hafta nete girmez ve durumunu taşır (T5'in sınırı iki taraftan ölçülür).
 5. Tek yol:
