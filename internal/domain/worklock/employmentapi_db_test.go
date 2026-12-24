@@ -330,6 +330,7 @@ func TestEmploymentAPIDB_ABusyUnitIsUnitBusyWithinTheBound(t *testing.T) {
 func TestHolder_TheBoundHookIsTestsOnly(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 	literal := regexp.MustCompile(`Holder\{\s*[a-zA-Z]`)
+	assign := regexp.MustCompile(`\.bound\s*=`)
 	scanned := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -357,7 +358,7 @@ func TestHolder_TheBoundHookIsTestsOnly(t *testing.T) {
 		if literal.MatchString(src) {
 			t.Errorf("%s: a product file builds a Holder with a field", path)
 		}
-		if filepath.Base(filepath.Dir(path)) == "worklock" && strings.Contains(src, "bound:") {
+		if filepath.Base(filepath.Dir(path)) == "worklock" && (strings.Contains(src, "bound:") || assign.MatchString(src)) {
 			t.Errorf("%s: a worklock product file sets Holder.bound", path)
 		}
 		return nil
