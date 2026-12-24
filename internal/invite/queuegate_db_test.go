@@ -28,7 +28,7 @@ func (r *queueRig) owner() *pgx.Conn {
 	r.t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		r.dbenv.Skip(t, "DATABASE_MIGRATE_URL is required")
+		dbenv.Skip(r.t, "DATABASE_MIGRATE_URL is required")
 	}
 	c, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {

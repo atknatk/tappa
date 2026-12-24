@@ -576,7 +576,7 @@ func (r *queueRig) due(employee uuid.UUID) {
 	r.t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		r.dbenv.Skip(t, "DATABASE_MIGRATE_URL is required to age the invitations")
+		dbenv.Skip(r.t, "DATABASE_MIGRATE_URL is required to age the invitations")
 	}
 	owner, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {
