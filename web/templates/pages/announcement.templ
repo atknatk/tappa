@@ -1,0 +1,28 @@
+package pages
+
+import "github.com/atknatk/tappa/web/templates/components"
+
+// THE OVERTIME RELEASE'S ANNOUNCEMENT (T21 (a); docs/plan/m17-ik.md M17-41 "Kapsam — yayın" 3; kullanıcı kararı 2026-12-24
+// (duyuru onay), koordinatör iletti). Panel chrome only -- never the tap, result or activation screens, which do not draw the
+// panel's shell.
+//
+// THE WORDS ARE THE USER'S, VERBATIM: the English block of the approved draft, its three bold phrases bold, its three paragraphs
+// three paragraphs. They live here, not in a view field, so that no handler can change one of them; a change of wording is a
+// change of the approval and goes back to the user. The last paragraph is true under T22 (a) and T8 (a).
+//
+// The panel's own notice in its "Heads up" tone, as the shell's other notices (the business day check, the link by e-mail):
+// the tenant's accent never paints it, the state is a word before it is a colour. The one control is Dismiss -- a plain form,
+// no script, bound to the tenant like every panel form -- which stores this membership's dismissal and returns to the page.
+templ panelOvertimeAnnouncement(a PanelAnnouncement) {
+	@components.PanelNotice(components.ToneWarn, "Overtime is here.") {
+		// One source line: templ writes a space between sibling nodes on separate lines, which would double the spaces between
+		// the sentences.
+		<p>{ "Work Hours now shows " }<strong>Fixed Hours</strong>{ " and " }<strong>Overtime</strong>{ " for monthly, full-time staff with contract hours. Fixed Hours is the week's contract hours less approved leave and paid public holidays. Overtime is what was worked beyond that; a negative figure is a shortfall. The new " }<strong>Overtime</strong>{ " page nets each person's finished weeks into one monthly figure." }</p>
+		<p class="mt-2">Paid public holidays reduce Fixed Hours by default. You can turn this off in HR settings.</p>
+		<p class="mt-2">Weeks locked before today don't carry these figures. To include one, unlock the week, check it and lock it again.</p>
+		<form method="post" action={ templ.URL(components.Bound(ctx, a.Action)) } class="mt-3">
+			<input type="hidden" name="back" value={ a.Back }/>
+			<button class="btn btn--line" type="submit">Dismiss</button>
+		</form>
+	}
+}

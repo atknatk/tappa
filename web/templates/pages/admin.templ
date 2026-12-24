@@ -540,6 +540,9 @@ templ panelChrome(c PanelChrome) {
 				if c.AddBusiness.Shown() {
 					@panelAddBusiness(c.AddBusiness)
 				}
+				if c.OvertimeAnnouncement.Shown() {
+					@panelOvertimeAnnouncement(c.OvertimeAnnouncement)
+				}
 				if a := panelActionsOf(ctx); c.hasHead(a) {
 					@panelHead(c, a)
 				} else if h, ok := c.Heading(); ok {

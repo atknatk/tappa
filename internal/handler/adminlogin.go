@@ -338,6 +338,9 @@ type AdminAuth struct {
 	// columns is the members' column preferences (M17-10, M17-16's column menu). Given by the PanelColumns option;
 	// nil: the menu draws its defaults and a press writes nothing.
 	columns panelColumns
+	// announcements is the members' announcement dismissals (T21, announcement.go). Given by the PanelAnnouncements option; nil:
+	// no announcement is drawn and a press writes nothing.
+	announcements panelAnnouncements
 	// shiftEditor is the shift editor's and the cover search's reads (M17-17, shiftedit.go). Given by the ShiftEditor
 	// option; nil: no cell opens an editor and the Add Employee button is not drawn.
 	shiftEditor panelShiftEditor
