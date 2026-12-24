@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atknatk/tappa/internal/domain/leaverules"
 	"github.com/atknatk/tappa/internal/domain/workhours/grid"
 )
 
@@ -71,8 +72,20 @@ func TestOvertime_TheCreditLineTheTotalsAndTheWindow(t *testing.T) {
 		}
 	}
 
+	// K6: the leave kinds are the domain's own -- the six codes, written with a space or a hyphen, and the Shifts
+	// page's badge words -- and the board writes none of them.
 	board := strings.ToLower(body[strings.Index(body, `id="overtime-board"`):])
-	for _, kind := range []string{"unpaid", "half-paid", "half paid", "sick", "maternity", "annual"} {
+	var kinds []string
+	for _, c := range leaverules.Codes() {
+		kinds = append(kinds, strings.ReplaceAll(string(c), "_", " "), strings.ReplaceAll(string(c), "_", "-"))
+	}
+	for _, word := range shiftLabelWords {
+		kinds = append(kinds, strings.ToLower(word))
+	}
+	if len(kinds) < 18 {
+		t.Fatalf("PREMISE: %d leave kind words; want the six codes twice and the six badges", len(kinds))
+	}
+	for _, kind := range kinds {
 		if strings.Contains(board, kind) {
 			t.Errorf("the board names a leave kind (%q, K6)", kind)
 		}
