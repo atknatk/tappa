@@ -14,8 +14,13 @@
 -- resolver's (workweek.Resolve through tenant.ResolveUnits), and Go keeps a person only when THAT unit's venue is in
 -- the view. A person with no unit row is never a branch's candidate.
 --
+-- THE SHAPE is M17-04's canonical PLACE predicate (internal/db/scopefilter_test.go) over the LEFT JOINed unit rows:
+-- head office's arm keeps every person, a person with no unit row too (the join's NULL row); a branch's arm keeps a
+-- person once a unit row's venue is in the list, so an empty list (= ANY('{}')) and a NULL venue read nothing. DISTINCT
+-- folds a person's several unit rows back to one.
+--
 -- TENANT SCOPE (section 4.5, belt + braces): each block carries its own tenant_id = @tenant_id beside RLS.
-SELECT e.id,
+SELECT DISTINCT e.id,
        e.full_name,
        e.employee_code,
        e.status,
@@ -23,14 +28,12 @@ SELECT e.id,
        e.termination_date,
        e.location_id
 FROM employees e
+LEFT JOIN employee_unit_assignments a
+       ON a.tenant_id = @tenant_id
+      AND a.employee_id = e.id
+      AND a.effective_from <= @as_of::date
 WHERE e.tenant_id = @tenant_id
-  AND (@scope_all::bool
-       OR EXISTS (SELECT 1
-                  FROM employee_unit_assignments a
-                  WHERE a.tenant_id = @tenant_id
-                    AND a.employee_id = e.id
-                    AND a.effective_from <= @as_of::date
-                    AND a.location_id = ANY (@scope_locations::uuid[])))
+  AND (sqlc.arg('scope_all')::boolean OR a.location_id = ANY(sqlc.arg('scope_locations')::uuid[]))
 ORDER BY e.id;
 
 -- name: ListOvertimeRowUnits :many

@@ -5266,6 +5266,11 @@ type Querier interface {
 	// resolver's (workweek.Resolve through tenant.ResolveUnits), and Go keeps a person only when THAT unit's venue is in
 	// the view. A person with no unit row is never a branch's candidate.
 	//
+	// THE SHAPE is M17-04's canonical PLACE predicate (internal/db/scopefilter_test.go) over the LEFT JOINed unit rows:
+	// head office's arm keeps every person, a person with no unit row too (the join's NULL row); a branch's arm keeps a
+	// person once a unit row's venue is in the list, so an empty list (= ANY('{}')) and a NULL venue read nothing. DISTINCT
+	// folds a person's several unit rows back to one.
+	//
 	// TENANT SCOPE (section 4.5, belt + braces): each block carries its own tenant_id = @tenant_id beside RLS.
 	ListOvertimeRowPeople(ctx context.Context, arg ListOvertimeRowPeopleParams) ([]ListOvertimeRowPeopleRow, error)
 	// The unit rows the resolver chooses from on @as_of (the month's last calendar day) for the month's candidates

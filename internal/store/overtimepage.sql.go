@@ -15,7 +15,7 @@ import (
 
 const listOvertimeRowPeople = `-- name: ListOvertimeRowPeople :many
 
-SELECT e.id,
+SELECT DISTINCT e.id,
        e.full_name,
        e.employee_code,
        e.status,
@@ -23,21 +23,19 @@ SELECT e.id,
        e.termination_date,
        e.location_id
 FROM employees e
+LEFT JOIN employee_unit_assignments a
+       ON a.tenant_id = $1
+      AND a.employee_id = e.id
+      AND a.effective_from <= $2::date
 WHERE e.tenant_id = $1
-  AND ($2::bool
-       OR EXISTS (SELECT 1
-                  FROM employee_unit_assignments a
-                  WHERE a.tenant_id = $1
-                    AND a.employee_id = e.id
-                    AND a.effective_from <= $3::date
-                    AND a.location_id = ANY ($4::uuid[])))
+  AND ($3::boolean OR a.location_id = ANY($4::uuid[]))
 ORDER BY e.id
 `
 
 type ListOvertimeRowPeopleParams struct {
 	TenantID       uuid.UUID
-	ScopeAll       bool
 	AsOf           pgtype.Date
+	ScopeAll       bool
 	ScopeLocations []uuid.UUID
 }
 
@@ -65,12 +63,17 @@ type ListOvertimeRowPeopleRow struct {
 // resolver's (workweek.Resolve through tenant.ResolveUnits), and Go keeps a person only when THAT unit's venue is in
 // the view. A person with no unit row is never a branch's candidate.
 //
+// THE SHAPE is M17-04's canonical PLACE predicate (internal/db/scopefilter_test.go) over the LEFT JOINed unit rows:
+// head office's arm keeps every person, a person with no unit row too (the join's NULL row); a branch's arm keeps a
+// person once a unit row's venue is in the list, so an empty list (= ANY('{}')) and a NULL venue read nothing. DISTINCT
+// folds a person's several unit rows back to one.
+//
 // TENANT SCOPE (section 4.5, belt + braces): each block carries its own tenant_id = @tenant_id beside RLS.
 func (q *Queries) ListOvertimeRowPeople(ctx context.Context, arg ListOvertimeRowPeopleParams) ([]ListOvertimeRowPeopleRow, error) {
 	rows, err := q.db.Query(ctx, listOvertimeRowPeople,
 		arg.TenantID,
-		arg.ScopeAll,
 		arg.AsOf,
+		arg.ScopeAll,
 		arg.ScopeLocations,
 	)
 	if err != nil {
