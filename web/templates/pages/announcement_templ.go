@@ -10,12 +10,24 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import "github.com/atknatk/tappa/web/templates/components"
 
+// The first paragraph's plain runs, between its three bold phrases. They are Go constants in THIS file, cut across lines,
+// because one source line of the whole paragraph is longer than the Tailwind scan's hand-written line limit; the words are
+// the approved ones, and a templ text run on several lines would put extra spaces between the sentences.
+const (
+	annFirstLead   = "Work Hours now shows "
+	annFirstMiddle = " for monthly, full-time staff with contract hours. " +
+		"Fixed Hours is the week's contract hours less approved leave and paid public holidays. " +
+		"Overtime is what was worked beyond that; a negative figure is a shortfall. " +
+		"The new "
+	annFirstTail = " page nets each person's finished weeks into one monthly figure."
+)
+
 // THE OVERTIME RELEASE'S ANNOUNCEMENT (T21 (a); docs/plan/m17-ik.md M17-41 "Kapsam — yayın" 3; kullanıcı kararı 2026-12-24
 // (duyuru onay), koordinatör iletti). Panel chrome only -- never the tap, result or activation screens, which do not draw the
 // panel's shell.
 //
-// THE WORDS ARE THE USER'S, VERBATIM: the English block of the approved draft, its four bold phrases bold (the heading and three in the first paragraph), its three paragraphs
-// three paragraphs. They live here, not in a view field, so that no handler can change one of them; a change of wording is a
+// THE WORDS ARE THE USER'S, VERBATIM: the English block of the approved draft, its four bold phrases bold (the heading and
+// three in the first paragraph), its three paragraphs three paragraphs. They live here, not in a view field, so that no handler can change one of them; a change of wording is a
 // change of the approval and goes back to the user. The last paragraph is true under T22 (a) and T8 (a).
 //
 // The panel's own notice frame in its warning tone, as the shell's other notices (the business day check, the link by e-mail),
@@ -56,14 +68,14 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "  <p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var3 string
-			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs("Work Hours now shows ")
+			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(annFirstLead)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 22, Col: 30}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 32, Col: 19}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {
@@ -76,7 +88,7 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(" and ")
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 22, Col: 69}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 32, Col: 58}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 			if templ_7745c5c3_Err != nil {
@@ -87,9 +99,9 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var5 string
-			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(" for monthly, full-time staff with contract hours. Fixed Hours is the week's contract hours less approved leave and paid public holidays. Overtime is what was worked beyond that; a negative figure is a shortfall. The new ")
+			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(annFirstMiddle)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 22, Col: 321}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 32, Col: 101}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 			if templ_7745c5c3_Err != nil {
@@ -100,9 +112,9 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var6 string
-			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(" page nets each person's finished weeks into one monthly figure.")
+			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(annFirstTail)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 22, Col: 416}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 32, Col: 142}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 			if templ_7745c5c3_Err != nil {
@@ -124,7 +136,7 @@ func panelOvertimeAnnouncement(a PanelAnnouncement) templ.Component {
 			var templ_7745c5c3_Var8 string
 			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(a.Back)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 26, Col: 50}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/templates/pages/announcement.templ`, Line: 36, Col: 50}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 			if templ_7745c5c3_Err != nil {
