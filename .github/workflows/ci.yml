@@ -337,6 +337,26 @@ jobs:
         # After `make check`, on the same database: the suites share no state the order breaks.
         run: make check-sandbox
 
+      - name: The seed's query plans, printed (M17-38 Kabul 12, M17-39 choice 10)
+        # Two tests MEASURE, they do not gate: the overtime reader over the seed's largest branch for a month
+        # and the Work Hours grid over its week -- rows, statements, wall time and EXPLAIN ANALYZE. `make test`
+        # runs them, but in package-list mode without -v, so a passing test's t.Log never reaches the job log,
+        # and the step summary they also write has no API: nobody but a signed-in browser could read the
+        # figures. Here they run again with -v on `make up`'s database, so `gh run view --log` carries every line.
+        # It is the database as the suites before this step leave it, not a fresh seed (they may have added rows
+        # to the demo business); each test prints its own row counts, and skips by name if the seed is gone.
+        # GITHUB_STEP_SUMMARY is blanked for this command alone: the summary keeps the one copy `make test`
+        # wrote. -race -count=1 as `make test`, so the package's race build is the cache's; bounded by -timeout
+        # (the two tests each stop at 2 minutes) rather than a step timeout-minutes, which cmd/tappa's
+        # TestCITimeouts_TheJobOutlastsEveryGoAlarm allows on the restore step alone. After the sandbox step
+        # and `!cancelled()`, as the two steps below: the figures print on a red run too, and nothing this
+        # step does can skip another.
+        if: ${{ !cancelled() }}
+        run: |
+          GITHUB_STEP_SUMMARY= go test -race -count=1 -timeout=5m -v \
+            -run '^(TestOvertimePlan_ABranchsMonthOnTheSeed|TestGridPlan_AUnitsWeekOnTheSeed)$' \
+            ./internal/domain/workhours/grid/
+
       - name: The restore chain (make restore-check)
         # T215: backup -> restore -> verify, end to end, with the real scripts, on every run.
         # scripts/pg-restore-verify.sh refused every restore from goose 74 on (T214) and nobody saw
