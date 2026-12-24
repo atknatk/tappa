@@ -57,6 +57,8 @@ type fakeWorkDay struct {
 	asked []workhours.DayQuery
 	// columnsErr fails a read that asks for Fixed Hours and Overtime (an overtime read that fails), and only that.
 	columnsErr error
+	// then, when set, answers every read after the first (the day after a write).
+	then *workhours.Day
 }
 
 func (f *fakeWorkDay) Day(_ context.Context, q workhours.DayQuery) (workhours.Day, error) {
@@ -65,6 +67,9 @@ func (f *fakeWorkDay) Day(_ context.Context, q workhours.DayQuery) (workhours.Da
 	f.asked = append(f.asked, q)
 	if q.Overtime != nil && f.columnsErr != nil {
 		return workhours.Day{}, f.columnsErr
+	}
+	if f.then != nil && len(f.asked) > 1 {
+		return *f.then, f.err
 	}
 	return f.day, f.err
 }

@@ -125,6 +125,8 @@ type Day struct {
 	// Overtime is whether that read read the row's Fixed and Overtime (the grid's own state): the refreshed row draws
 	// the two cells when the page does, so the row keeps its columns.
 	Overtime OvertimeState
+	// Planned is whether that read read the row's Planned and Difference (Grid.Planned).
+	Planned bool
 	// Position is the person's position, "" none.
 	Position string
 	// Locked is the lock the modal obeys: the person's HOME unit's that week, the page's when they have no home unit.

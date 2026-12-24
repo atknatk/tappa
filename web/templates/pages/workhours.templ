@@ -175,12 +175,37 @@ templ workHoursToolbar(v WorkHoursView) {
 			if v.Mode.ExportHref != "" {
 				<a class="chip-link" href={ templ.URL(v.Mode.ExportHref) } download>Export</a>
 			}
+			if m := v.Columns.Menu; m != nil {
+				<details class="shift-menu shift-wide">
+					<summary class="chip-link" aria-label="Choose columns">Columns</summary>
+					<form method="post" action={ templ.URL(components.Bound(ctx, m.Action)) } class="shift-menu-sheet">
+						<input type="hidden" name="unit" value={ m.Unit }/>
+						<input type="hidden" name="week" value={ m.Week }/>
+						<fieldset class="flex flex-col gap-1">
+							<legend class="lbl">Show columns</legend>
+							@workHoursMenuBox("fixed_hours", "Fixed Hours", m.Checked.Fixed)
+							@workHoursMenuBox("overtime", "Overtime", m.Checked.Overtime)
+							@workHoursMenuBox("planned_hours", "Planned Hours", m.Checked.Planned)
+							@workHoursMenuBox("difference", "Difference", m.Checked.Difference)
+						</fieldset>
+						<button type="submit" class="btn btn--primary rounded-xl">Save columns</button>
+					</form>
+				</details>
+			}
 		}
 	</div>
 }
 
-// workHoursGrid is the unit's week: a person per row, a day per column, then Total, Fixed Hours and Overtime (when the
-// grid read them, M17-39) and the footer. The days scroll sideways on a narrow screen; the name column stays put on a
+// workHoursMenuBox is one column's checkbox in the menu (the Shifts menu's shape).
+templ workHoursMenuBox(name, label string, checked bool) {
+	<label class="flex min-h-11 items-center gap-2 text-sm text-ink">
+		<input type="checkbox" name={ name } value="on" class="min-h-11 w-11 accent-tappa-green" checked?={ checked }/>
+		{ label }
+	</label>
+}
+
+// workHoursGrid is the unit's week: a person per row, a day per column, then Total, Fixed Hours and Overtime, and
+// Planned Hours and Difference (each pair when the grid read it, M17-39) and the footer. The days scroll sideways on a narrow screen; the name column stays put on a
 // desktop only. The two headers' hints are the legend under the grid as well, which a touch screen reaches.
 templ workHoursGrid(v WorkHoursView) {
 	<p class="shift-swipe" aria-hidden="true">Scroll sideways for the other days</p>
@@ -194,9 +219,17 @@ templ workHoursGrid(v WorkHoursView) {
 						<th scope="col">{ d.Label }</th>
 					}
 					<th scope="col">Total</th>
-					if v.Columns.Show {
+					if v.Columns.Shown.Fixed {
 						<th scope="col" title={ v.Columns.FixedTip } aria-describedby="work-hours-fixed-tip">Fixed Hours</th>
+					}
+					if v.Columns.Shown.Overtime {
 						<th scope="col" title={ v.Columns.OvertimeTip } aria-describedby="work-hours-overtime-tip">Overtime</th>
+					}
+					if v.Columns.Shown.Planned {
+						<th scope="col">Planned Hours</th>
+					}
+					if v.Columns.Shown.Difference {
+						<th scope="col">Difference</th>
 					}
 				</tr>
 			</thead>
@@ -209,15 +242,19 @@ templ workHoursGrid(v WorkHoursView) {
 		</table>
 	</div>
 	<p class="font-mono text-xs text-ink/70">{ v.Footer.Summary }</p>
-	if v.Columns.Show {
+	if v.Columns.Shown.Fixed || v.Columns.Shown.Overtime {
 		<div class="flex flex-col gap-1">
-			<p id="work-hours-fixed-tip" class="font-mono text-xs text-ink/70"><span class="font-semibold text-ink">Fixed Hours.</span>{ " " + v.Columns.FixedTip }</p>
-			<p id="work-hours-overtime-tip" class="font-mono text-xs text-ink/70"><span class="font-semibold text-ink">Overtime.</span>{ " " + v.Columns.OvertimeTip }</p>
+			if v.Columns.Shown.Fixed {
+				<p id="work-hours-fixed-tip" class="font-mono text-xs text-ink/70"><span class="font-semibold text-ink">Fixed Hours.</span>{ " " + v.Columns.FixedTip }</p>
+			}
+			if v.Columns.Shown.Overtime {
+				<p id="work-hours-overtime-tip" class="font-mono text-xs text-ink/70"><span class="font-semibold text-ink">Overtime.</span>{ " " + v.Columns.OvertimeTip }</p>
+			}
 		</div>
 	}
 }
 
-// workHoursSignedValue is an Overtime value: the sign is text, a negative one tomato as well.
+// workHoursSignedValue is an Overtime or a Difference value: the sign is text, a negative one tomato as well.
 templ workHoursSignedValue(v WorkHoursSigned) {
 	<span class={ "wh-total", templ.KV("text-tomato", v.Negative) }>{ v.Text }</span>
 }
@@ -242,10 +279,20 @@ templ workHoursFoot(f WorkHoursFooter, oob bool) {
 					<span class="wh-incomplete">Incomplete<span class="sr-only">: some records of this week are in no total</span></span>
 				}
 			</td>
-			if f.Columns {
+			if f.Shown.Fixed {
 				<td class="shift-num"><span class="wh-total">{ f.Fixed }</span></td>
+			}
+			if f.Shown.Overtime {
 				<td class="shift-num">
 					@workHoursSignedValue(f.Overtime)
+				</td>
+			}
+			if f.Shown.Planned {
+				<td class="shift-num"><span class="wh-total">{ f.Planned }</span></td>
+			}
+			if f.Shown.Difference {
+				<td class="shift-num">
+					@workHoursSignedValue(f.Difference)
 				</td>
 			}
 		</tr>
@@ -283,13 +330,23 @@ templ workHoursTr(r WorkHoursRow, oob bool) {
 				</span>
 			}
 		</td>
-		if r.Columns {
+		if r.Shown.Fixed {
 			<td class="shift-num"><span class="wh-total">{ r.Fixed }</span></td>
+		}
+		if r.Shown.Overtime {
 			<td class="shift-num">
 				@workHoursSignedValue(r.Overtime)
 				if r.OvertimeHint != "" {
 					<span class="block font-mono text-xs text-ink/70">{ r.OvertimeHint }</span>
 				}
+			</td>
+		}
+		if r.Shown.Planned {
+			<td class="shift-num"><span class="wh-total">{ r.Planned }</span></td>
+		}
+		if r.Shown.Difference {
+			<td class="shift-num">
+				@workHoursSignedValue(r.Difference)
 			</td>
 		}
 	</tr>
