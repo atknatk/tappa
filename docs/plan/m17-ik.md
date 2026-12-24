@@ -10280,7 +10280,15 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 >   sonra başka bir yazar kişiyi taşır, satır kilidi altındaki yeniden plan farklıdır); holding eşinin ref'leri
 >   (`TestEmployment_AHoldingPeersRefsAreNotFound`, bayt eşitliği); `TestEmployees_SuspensionClassesAreSection10`'a alt kaynağın PUT
 >   ve GET satırları; `TestRLS_EmployeeUnitAssignments_TenantIsolation`'a `api` satırı.
-> - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin dalında); `EmploymentOpen`'ın bayrağa bağlanması (00166).
+> - **Lens turu (`1f035eb7`, KIRMIZI → düzeltildi):** Kabul 8'in 4. hâli (`TestEmploymentAPIDB_AFirstRowStartsPastAFutureLock`, CONTROL'lü;
+>   Hold'un adlandırdığı hafta kaydedilir); Kabul 9'un `/v1` vakaları (`TestEmployment_TheHoursAndProbationRules`). **Float seçimi:**
+>   bir JSON sayısı 422 `invalid`'dir — kartın kelimesi ve hata tablosunun *"kuralın dışındaki değer"* nedeni; `type` yalnız dize
+>   alanına boolean ya da nesne gönderilince (kod zaten böyleydi, test sabitler). `manual-records:read`'in cümlesi kullanıcıya gidenle
+>   birebir: *"Read the time records your managers entered by hand"*. Daraltma refresh'te de etkili (`Server.Refresh` onay ∩ canlı küme;
+>   `TestOAuthServerDB_ARefreshAfterANarrowingMintsOnlyWhatTheAppStillHas`). Kanca taramasına düşürülmüş CONTROL. Kartın §4.5 RLS
+>   testi: `TestRLS_TheEmploymentQueries_TenantIsolation` (dört yeni sorgu, A'nın bağlamında B'nin kimlikleriyle).
+> - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin dalında); `EmploymentOpen`'ın bayrağa bağlanması (00166) ve 00167'nin
+>   00166'ya göre yeniden yazılması (ikisi de `operator_audit_log_kind_check`'i, `op_begin_read`'i ve `op_read_audit`'i yeniden tanımlar).
 
 ---
 

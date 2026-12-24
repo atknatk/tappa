@@ -330,8 +330,19 @@ func TestEmploymentAPIDB_ABusyUnitIsUnitBusyWithinTheBound(t *testing.T) {
 // product files set the field nowhere -- and the product bound is still worklock.sql's 5s.
 func TestHolder_TheBoundHookIsTestsOnly(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	literal := regexp.MustCompile(`Holder\{\s*[a-zA-Z]`)
-	assign := regexp.MustCompile(`\.bound\s*=`)
+	// CONTROL (planted): the finder catches the two ways a product file could set the bound.
+	for _, planted := range []struct{ path, src string }{
+		{"cmd/tappa/main.go", "staff.HoldWeeks(worklock.Holder{bound: \"1ms\"})"},
+		{"internal/domain/worklock/worklock.go", "func (h *Holder) shorten() { h.bound = \"1ms\" }"},
+		{"internal/domain/worklock/worklock.go", "var quick = HolderBoundedAt(\"1ms\")"},
+	} {
+		if len(hookFindings(planted.path, planted.src)) == 0 {
+			t.Errorf("CONTROL: the scan does not catch %q in %s", planted.src, planted.path)
+		}
+	}
+	if got := hookFindings("cmd/tappa/main.go", "staff.HoldWeeks(worklock.Holder{})"); len(got) != 0 {
+		t.Errorf("CONTROL: the production wiring is a finding: %v", got)
+	}
 	scanned := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -352,15 +363,8 @@ func TestHolder_TheBoundHookIsTestsOnly(t *testing.T) {
 			return err
 		}
 		scanned++
-		src := string(b)
-		if strings.Contains(src, "HolderBoundedAt") {
-			t.Errorf("%s: a product file names HolderBoundedAt", path)
-		}
-		if literal.MatchString(src) {
-			t.Errorf("%s: a product file builds a Holder with a field", path)
-		}
-		if filepath.Base(filepath.Dir(path)) == "worklock" && (strings.Contains(src, "bound:") || assign.MatchString(src)) {
-			t.Errorf("%s: a worklock product file sets Holder.bound", path)
+		for _, f := range hookFindings(filepath.ToSlash(path), string(b)) {
+			t.Error(f)
 		}
 		return nil
 	})
@@ -423,5 +427,79 @@ func TestEmploymentAPIDB_AUnitChangedWhileSavingIsUnitChanged(t *testing.T) {
 	}
 	if e.unitRows(ctl) != 2 {
 		t.Errorf("CONTROL: %d unit rows, want the backfill row and the move's", e.unitRows(ctl))
+	}
+}
+
+var (
+	holderLiteral = regexp.MustCompile(`Holder\{\s*[a-zA-Z]`)
+	boundAssign   = regexp.MustCompile(`\.bound\s*=`)
+)
+
+// hookFindings is what one product file does to Hold's test-only bound: names HolderBoundedAt, builds a Holder with a
+// field, or -- in worklock's own files -- sets bound.
+func hookFindings(path, src string) []string {
+	var out []string
+	if strings.Contains(src, "HolderBoundedAt") {
+		out = append(out, path+": a product file names HolderBoundedAt")
+	}
+	if holderLiteral.MatchString(src) {
+		out = append(out, path+": a product file builds a Holder with a field")
+	}
+	if strings.Contains(path, "/worklock/") && (strings.Contains(src, "bound:") || boundAssign.MatchString(src)) {
+		out = append(out, path+": a worklock product file sets Holder.bound")
+	}
+	return out
+}
+
+// recordingHolder is the production Holder that keeps what Hold answered.
+type recordingHolder struct{ got *[]tenant.UnitWeek }
+
+func (h recordingHolder) Hold(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, weeks []tenant.UnitWeek) ([]tenant.UnitWeek, error) {
+	got, err := worklock.Holder{}.Hold(ctx, tx, tenantID, weeks)
+	*h.got = got
+	return got, err
+}
+
+// TestEmploymentAPIDB_AFirstRowStartsPastAFutureLock (Kabul 8, case 4): with the unit's NEXT week locked (the latest
+// locked week in the future), a person's first row from this week's hire is clamped to the Monday after that week, the
+// belt passes (00161's p_onward finds no locked week from there on) and Hold named the future week. CONTROL: with no
+// lock the first row is from the hire week's Monday and Hold names nothing.
+func TestEmploymentAPIDB_AFirstRowStartsPastAFutureLock(t *testing.T) {
+	e := newEmpWorld(t)
+	var held []tenant.UnitWeek
+	e.staff.HoldWeeks(recordingHolder{&held})
+	unitB := tenant.Unit{LocationID: e.venueB}
+	hire := e.week.Monday()
+
+	ctl, ctlRef := e.staffer(false)
+	if _, err := e.put(tenant.EmploymentPut{ExternalRef: ctlRef, LocationRef: sp(e.refB), HireDate: &hire}); err != nil {
+		t.Fatalf("CONTROL: a first row with no lock: %v", err)
+	}
+	if n := e.count(`SELECT count(*) FROM employee_unit_assignments WHERE tenant_id = $1 AND employee_id = $2 AND effective_from = $3::date AND source = 'api'`,
+		e.tenant, ctl, hire.String()); n != 1 || len(held) != 0 {
+		t.Fatalf("CONTROL: %d first rows from the hire week's Monday %s (want 1), Hold named %v (want nothing)", n, hire, held)
+	}
+
+	future := e.week.Next()
+	e.lockAs(unitB, future)
+	id, ref := e.staffer(false)
+	res, err := e.put(tenant.EmploymentPut{ExternalRef: ref, LocationRef: sp(e.refB), HireDate: &hire})
+	if err != nil {
+		t.Fatalf("a first row behind a future lock: %v, want it written past it", err)
+	}
+	after := future.Next().Monday()
+	if n := e.count(`SELECT count(*) FROM employee_unit_assignments WHERE tenant_id = $1 AND employee_id = $2 AND effective_from = $3::date AND source = 'api'`,
+		e.tenant, id, after.String()); n != 1 || e.unitRows(id) != 1 {
+		t.Errorf("%d first rows from %s (of %d), want the one row from the Monday after the future lock", n, after, e.unitRows(id))
+	}
+	if res.Employment.UnitFrom == nil || *res.Employment.UnitFrom != after {
+		t.Errorf("unitFrom %v, want %s", res.Employment.UnitFrom, after)
+	}
+	named := false
+	for _, w := range held {
+		named = named || (w.Unit.UnitText() == unitB.UnitText() && w.Week == future)
+	}
+	if !named {
+		t.Errorf("Hold answered %v, want it to name venue b's locked week %s", held, future)
 	}
 }

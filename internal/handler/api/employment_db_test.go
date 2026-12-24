@@ -264,3 +264,52 @@ func TestEmployment_AHoldingPeersRefsAreNotFound(t *testing.T) {
 		t.Errorf("KF's employment after KM's requests %s, was %s", after, before)
 	}
 }
+
+// TestEmployment_TheHoursAndProbationRules (Kabul 9): the hours are the panel's pattern at /v1 -- contractHours a decimal
+// string from "0" to "9999.99" with at most two decimals, standardHoursPerDay above "0" and at most "24"; a JSON number
+// for either is 422 invalid (the card's word for a float, its error table's reason for a value outside the rule -- not
+// type, which is a string field sent as a boolean or an object), as are three decimals, a negative and a value out of
+// range; registrationStatus on probation is 422 mismatch. Each refusal names its field and writes nothing; each edge
+// that passes is 200.
+func TestEmployment_TheHoursAndProbationRules(t *testing.T) {
+	r := newEmploymentRig(t)
+	biz, owner := r.business(true)
+	raw, _ := r.key(biz, owner)
+	ref := newRef("JOBH")
+	if w := r.putEmp(raw, ref, empBody("Hours", "Rule", nil, true)); w.Code != http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+	trail := r.ownerCount(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, biz)
+	for _, c := range []struct {
+		name, body, field, reason string
+	}{
+		{"a float contractHours", `{"contractHours":37.5}`, fieldContractHours, reasonInvalid},
+		{"three decimals", `{"contractHours":"37.555"}`, fieldContractHours, reasonInvalid},
+		{"a negative", `{"contractHours":"-1"}`, fieldContractHours, reasonInvalid},
+		{"out of range", `{"contractHours":"10000"}`, fieldContractHours, reasonInvalid},
+		{"not a number", `{"contractHours":"forty"}`, fieldContractHours, reasonInvalid},
+		{"a boolean contractHours", `{"contractHours":true}`, fieldContractHours, reasonType},
+		{"a float standardHoursPerDay", `{"standardHoursPerDay":8}`, fieldStandardHoursPerDay, reasonInvalid},
+		{"a zero day", `{"standardHoursPerDay":"0"}`, fieldStandardHoursPerDay, reasonInvalid},
+		{"past 24", `{"standardHoursPerDay":"24.01"}`, fieldStandardHoursPerDay, reasonInvalid},
+		{"a registration on probation", `{"employmentType":"probation","registrationStatus":"registered"}`, fieldRegistrationStatus, reasonMismatch},
+	} {
+		w := r.do(http.MethodPut, employmentPathOf(ref), raw, c.body)
+		p := problemOf(t, w)
+		if w.Code != 422 || p.Code != CodeValidationFailed || p.Details["field"] != c.field || p.Details["reason"] != c.reason {
+			t.Errorf("%s: %d %s, want 422 %s %s", c.name, w.Code, w.Body.String(), c.field, c.reason)
+		}
+	}
+	if n := r.ownerCount(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, biz); n != trail {
+		t.Errorf("the refused PUTs wrote %d trail rows", n-trail)
+	}
+	for _, body := range []string{
+		`{"contractHours":"0"}`, `{"contractHours":"9999.99"}`, `{"contractHours":"37.5"}`,
+		`{"standardHoursPerDay":"0.01"}`, `{"standardHoursPerDay":"24"}`,
+		`{"employmentType":"probation","registrationStatus":null}`,
+	} {
+		if w := r.do(http.MethodPut, employmentPathOf(ref), raw, body); w.Code != http.StatusOK {
+			t.Errorf("the edge %s: %d %s, want 200", body, w.Code, w.Body.String())
+		}
+	}
+}
