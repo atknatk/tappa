@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"html"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -688,5 +689,34 @@ func TestShifts_TheDivisorReachesTheSplit(t *testing.T) {
 	branch := shiftsBrowser(t, "manager", branchScope(gridVenue), branchGrid, nil, nil, HRDivisor(branchDivisor))
 	if rec := branch.do(http.MethodGet, gridURL(gridVenue, ""), nil); rec.Code != http.StatusOK || branchDivisor.reads != 0 {
 		t.Errorf("a branch manager's grid: %d after %d divisor read(s), want 200 and none", rec.Code, branchDivisor.reads)
+	}
+}
+
+// TestShifts_TheHeadersSayWhatTheyCount (M17-39 choice 8, T12 (a)): head office's Fixed Hours and Overtime headers are
+// described by their hints, drawn under the grid too; a column the menu hides takes its hint with it; a branch's grid
+// (no Fixed, no Overtime) draws neither. Only the hint is new: the figures are TestShifts_TheTwoViews'.
+func TestShifts_TheHeadersSayWhatTheyCount(t *testing.T) {
+	cols := &fakeColumns{cols: map[string]bool{}}
+	head := shiftsBrowser(t, "owner", ownerScope(), newGrid(), nil, cols)
+	body := head.do(http.MethodGet, gridURL(gridVenue, ""), nil).Body.String()
+	for _, want := range []string{
+		`aria-describedby="shifts-fixed-tip">Fixed Hours</th>`, `aria-describedby="shifts-overtime-tip">Overtime</th>`,
+		`id="shifts-fixed-tip"`, `id="shifts-overtime-tip"`,
+		// templ escapes the apostrophe ("unit's" is "unit&#39;s").
+		html.EscapeString(shiftsFixedTip), html.EscapeString(shiftsOvertimeTip),
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("head office's grid lacks %q", want)
+		}
+	}
+	cols.cols = map[string]bool{shiftsColumnFixed: false, shiftsColumnOvertime: true}
+	body = head.do(http.MethodGet, gridURL(gridVenue, ""), nil).Body.String()
+	if strings.Contains(body, "shifts-fixed-tip") || !strings.Contains(body, `id="shifts-overtime-tip"`) {
+		t.Error("a hidden Fixed Hours kept its hint, or the shown Overtime lost its")
+	}
+	branch := shiftsBrowser(t, "manager", branchScope(gridVenue), newGrid(), nil, cols)
+	body = branch.do(http.MethodGet, gridURL(gridVenue, ""), nil).Body.String()
+	if strings.Contains(body, "shifts-fixed-tip") || strings.Contains(body, "shifts-overtime-tip") {
+		t.Error("the branch view draws a Fixed Hours or Overtime hint")
 	}
 }

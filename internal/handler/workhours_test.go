@@ -194,6 +194,7 @@ func TestWorkHours_TheSwitchOffIsTheRoutersOwn404AndNoTab(t *testing.T) {
 			{http.MethodGet, whURL(gridVenue), nil},
 			{http.MethodGet, workHoursLockHref + "?unit=" + gridVenue.String() + "&week=2026-06-15", nil},
 			{http.MethodPost, workHoursUnitHref, url.Values{"unit": {gridVenue.String()}}},
+			{http.MethodPost, workHoursColumnsHref, url.Values{"unit": {gridVenue.String()}}},
 			{http.MethodPost, workHoursLockHref, url.Values{"unit": {gridVenue.String()}, "week": {"2026-06-15"}}},
 			{http.MethodPost, workHoursUnlockHref, url.Values{"unit": {gridVenue.String()}, "week": {"2026-06-15"}}},
 		} {
@@ -214,14 +215,15 @@ func TestWorkHours_TheSwitchOffIsTheRoutersOwn404AndNoTab(t *testing.T) {
 }
 
 // TestWorkHours_TheRoutesAreInTheInventory (Kabul 2): the page and its unit choice are scoped; the lock's three routes
-// are head office's.
+// are head office's; the column menu (M17-39) is one's own, as the Shifts menu is.
 func TestWorkHours_TheRoutesAreInTheInventory(t *testing.T) {
 	for key, want := range map[string]scopeClass{
-		routeKey(http.MethodGet, workHoursHref):        scopeScoped,
-		routeKey(http.MethodPost, workHoursUnitHref):   scopeScoped,
-		routeKey(http.MethodGet, workHoursLockHref):    scopeHeadOffice,
-		routeKey(http.MethodPost, workHoursLockHref):   scopeHeadOffice,
-		routeKey(http.MethodPost, workHoursUnlockHref): scopeHeadOffice,
+		routeKey(http.MethodGet, workHoursHref):         scopeScoped,
+		routeKey(http.MethodPost, workHoursUnitHref):    scopeScoped,
+		routeKey(http.MethodPost, workHoursColumnsHref): scopeFree,
+		routeKey(http.MethodGet, workHoursLockHref):     scopeHeadOffice,
+		routeKey(http.MethodPost, workHoursLockHref):    scopeHeadOffice,
+		routeKey(http.MethodPost, workHoursUnlockHref):  scopeHeadOffice,
 	} {
 		if got := panelRouteScopes[key]; got != want {
 			t.Errorf("%s is %s, want %s", key, got, want)
@@ -261,7 +263,7 @@ func TestWorkHours_AnOutOfScopeUnitAndAMissingUnitAnswerTheSameBody(t *testing.T
 }
 
 // whBrowserWith is whBrowser with the deps given whole.
-func whBrowserWith(t *testing.T, role string, scope permission.Scope, deps WorkHoursDeps) *browser {
+func whBrowserWith(t *testing.T, role string, scope permission.Scope, deps WorkHoursDeps, more ...AdminAuthOption) *browser {
 	t.Helper()
 	admins := &fakeAdmins{verify: func() (adminauth.Resolved, error) {
 		return adminauth.Resolved{SessionID: panelTestSession, TenantID: panelTestTenant, AdminUserID: panelTestAdmin,
@@ -270,7 +272,7 @@ func whBrowserWith(t *testing.T, role string, scope permission.Scope, deps WorkH
 	records := newFakeLedger()
 	h, err := NewAdminAuth(admins, &fakeTrail{}, records, records, &fakeReviewer{}, &fakeStaff{}, &fakeInviter{}, &fakeVenues{},
 		&fakePlaques{}, &fakeRecorder{}, newFakeRules(), newFakeScribe(), newFakeBooks(), newFakeAccount(), newFakeBrands(),
-		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler), WorkHours(deps))
+		newFakeBrandWriter(), nil, &fakeNotices{}, adminTestConfig(), slog.New(slog.DiscardHandler), append([]AdminAuthOption{WorkHours(deps)}, more...)...)
 	if err != nil {
 		t.Fatalf("NewAdminAuth: %v", err)
 	}

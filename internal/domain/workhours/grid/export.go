@@ -30,7 +30,12 @@ func (s *Service) Export(ctx context.Context, q workhours.ExportQuery) (workhour
 	if err := workhours.CheckRange(q.Range); err != nil {
 		return workhours.Export{}, err
 	}
-	reader := &Service{data: s.data, log: s.log}
+	// The labels are left out (above); the overtime reader's sources are not -- a Week-mode file reads them.
+	reader := &Service{data: s.data, log: s.log, overtimeOn: s.overtimeOn, credits: s.credits, weeks: s.weeks}
+	var overtime *workhours.OvertimeAsk
+	if workhours.OneWeek(q.Range) {
+		overtime = q.Overtime
+	}
 	var weeks []workhours.Grid
 	err := s.data.WithTenant(ctx, q.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		weeks = nil
@@ -38,7 +43,8 @@ func (s *Service) Export(ctx context.Context, q workhours.ExportQuery) (workhour
 		// adjacent weeks' ±24 h reads counts twice -- it was read twice).
 		spent := 0
 		for w := workweek.WeekOf(q.Range.From); !w.Monday().After(q.Range.Through); w = w.Next() {
-			g, err := reader.grid(ctx, tx, workhours.GridQuery{TenantID: q.TenantID, Unit: q.Unit, Week: w, View: q.View}, &spent)
+			g, err := reader.grid(ctx, tx, workhours.GridQuery{TenantID: q.TenantID, Unit: q.Unit, Week: w, View: q.View,
+				Overtime: overtime}, &spent)
 			if err != nil {
 				return err
 			}
@@ -55,9 +61,14 @@ func (s *Service) Export(ctx context.Context, q workhours.ExportQuery) (workhour
 	return fold(q, weeks), nil
 }
 
-// fold is the weeks' grids as one export: one row per person, the range's days alone.
+// fold is the weeks' grids as one export: one row per person, the range's days alone. A Week-mode file's one grid
+// gives each row its Fixed Hours and Overtime and the table their sums, as the grid drew them.
 func fold(q workhours.ExportQuery, weeks []workhours.Grid) workhours.Export {
 	out := workhours.Export{Unit: q.Unit, Range: q.Range}
+	columns := len(weeks) == 1 && workhours.OneWeek(q.Range) && weeks[0].Overtime != workhours.OvertimeNotRead
+	if columns {
+		out.Overtime, out.FixedTotal, out.OvertimeTotal = weeks[0].Overtime, weeks[0].FixedTotal, weeks[0].OvertimeTotal
+	}
 	table, after := map[uuid.UUID]*workhours.ExportRow{}, map[uuid.UUID]*workhours.ExportRow{}
 	rowOf := func(set map[uuid.UUID]*workhours.ExportRow, r workhours.Row) *workhours.ExportRow {
 		x, ok := set[r.EmployeeID]
@@ -95,7 +106,10 @@ func fold(q workhours.ExportQuery, weeks []workhours.Grid) workhours.Export {
 			if x == nil && !r.NotInSnapshot && !r.Visitor {
 				// A home person of the unit's week with no figure in the range is still a row of the table (a person of
 				// the unit with nothing to sign is named, not dropped); a visitor is a row only by their punches here.
-				rowOf(set, r)
+				x = rowOf(set, r)
+			}
+			if x != nil && out.Overtime == workhours.OvertimeRead {
+				x.Fixed, x.Overtime = r.Fixed, r.Overtime
 			}
 		}
 	}

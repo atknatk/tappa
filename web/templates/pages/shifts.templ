@@ -169,10 +169,10 @@ templ shiftsGrid(v ShiftsView) {
 					} else {
 						<th scope="col">Planned Hours</th>
 						if v.ShowFixed {
-							<th scope="col">Fixed Hours</th>
+							<th scope="col" title={ v.FixedTip } aria-describedby="shifts-fixed-tip">Fixed Hours</th>
 						}
 						if v.ShowOvertime {
-							<th scope="col">Overtime</th>
+							<th scope="col" title={ v.OvertimeTip } aria-describedby="shifts-overtime-tip">Overtime</th>
 						}
 					}
 				</tr>
@@ -220,6 +220,16 @@ templ shiftsGrid(v ShiftsView) {
 		</table>
 	</div>
 	<p class="font-mono text-xs text-ink/70">{ v.Footer.Summary } · Avg per employee { v.Footer.Average }</p>
+	if !v.BranchView && (v.ShowFixed || v.ShowOvertime) {
+		<div class="flex flex-col gap-1">
+			if v.ShowFixed {
+				<p id="shifts-fixed-tip" class="font-mono text-xs text-ink/70"><span class="font-semibold text-ink">Fixed Hours.</span>{ " " + v.FixedTip }</p>
+			}
+			if v.ShowOvertime {
+				<p id="shifts-overtime-tip" class="font-mono text-xs text-ink/70"><span class="font-semibold text-ink">Overtime.</span>{ " " + v.OvertimeTip }</p>
+			}
+		</div>
+	}
 }
 
 templ shiftsWho(r ShiftsRow) {

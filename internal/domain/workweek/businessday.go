@@ -63,13 +63,7 @@ func BusinessDayAt(at time.Time, loc *time.Location, cutoffOf CutoffOf) (Busines
 		return BusinessDay{}, false
 	}
 	d := DateIn(at, loc)
-	start := func(day Date) (time.Time, bool) {
-		cut, ok := cutoffOf(day)
-		if !ok || cut < 0 || cut >= 24*time.Hour {
-			return time.Time{}, false
-		}
-		return wallClockOn(day, cut, loc), true
-	}
+	start := func(day Date) (time.Time, bool) { return dayStart(day, loc, cutoffOf) }
 	for k := 1; k >= -1; k-- {
 		day := d.AddDays(k)
 		s, ok := start(day)
@@ -97,6 +91,16 @@ func BusinessDayAt(at time.Time, loc *time.Location, cutoffOf CutoffOf) (Busines
 	// Every candidate after `at`: d − 1's cutoff pushed past `at` by a spring gap late on d − 1 while d's
 	// cutoff is still ahead. No zone the sweep covers reaches it; it is no business day, not a guessed one.
 	return BusinessDay{}, false
+}
+
+// dayStart is the first instant of the business day named day: day's cutoff on day, in loc. ok is false when the
+// cutoff does not resolve or is outside [0, 24h).
+func dayStart(day Date, loc *time.Location, cutoffOf CutoffOf) (time.Time, bool) {
+	cut, ok := cutoffOf(day)
+	if !ok || cut < 0 || cut >= 24*time.Hour {
+		return time.Time{}, false
+	}
+	return wallClockOn(day, cut, loc), true
 }
 
 // wallClockOn is the instant of the wall clock `cutoff` on the calendar day `day` in loc -- a repeated

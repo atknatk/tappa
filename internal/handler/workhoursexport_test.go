@@ -288,7 +288,7 @@ func TestWorkHoursPage_WeekAndCustom(t *testing.T) {
 		On: func(uuid.UUID) bool { return true }})
 	week := whGET(t, b, whURL(gridVenue)+"&week=2026-11-04", http.StatusOK)
 	for _, want := range []string{`aria-label="Range"`, ">Custom<", `aria-label="Week"`, "Locked",
-		"/admin/work-hours/export.xlsx?unit=" + gridVenue.String() + "&amp;from=2026-11-02&amp;to=2026-11-08"} {
+		"/admin/work-hours/export.xlsx?unit=" + gridVenue.String() + "&amp;from=2026-11-02&amp;to=2026-11-08&amp;mode=week"} {
 		if !strings.Contains(week, want) {
 			t.Errorf("Week does not draw %q", want)
 		}
@@ -314,5 +314,76 @@ func TestWorkHoursPage_WeekAndCustom(t *testing.T) {
 	if body := whGET(t, plain, whURL(gridVenue)+"&mode=custom", http.StatusOK); strings.Contains(body, `aria-label="Range"`) ||
 		strings.Contains(body, "export.xlsx") || !strings.Contains(body, "work-hours-board") {
 		t.Error("without the export the page draws the switch, or ?mode=custom is not the week")
+	}
+}
+
+// TestWorkHoursSheet_AWeekFilesColumns (M17-39 T15 (a)): a file whose week read Fixed Hours and Overtime carries both
+// after Total Hours -- Overtime signed and named weekly, before netting -- in every row, the Total row (the reader's
+// sums) and the rows after the lock (live, in no sum); a file that read neither keeps choice 3's layout; a TooMany read
+// says why in a note.
+func TestWorkHoursSheet_AWeekFilesColumns(t *testing.T) {
+	e := whExportFixture()
+	e.Range = workweek.Range{From: whExportDay(2), Through: whExportDay(3)}
+	e.Overtime, e.FixedTotal, e.OvertimeTotal = workhours.OvertimeRead, whMinutes(4800), whMinutes(-3840)
+	e.Rows[0].Fixed, e.Rows[0].Overtime = whMinutes(2400), whMinutes(480-2400)
+	e.Rows[1].Fixed, e.Rows[1].Overtime = whMinutes(2400), whMinutes(-2400)
+	e.After[0].Overtime = whMinutes(60)
+	s := workHoursSheet(e, "Valletta")
+	text := func(i int) string {
+		var parts []string
+		for _, c := range s.Rows[i] {
+			parts = append(parts, c.Text)
+		}
+		return strings.Join(parts, "|")
+	}
+	for i, want := range map[int]string{
+		0: "Employee Name|Mon 02 Nov|Tue 03 Nov|Total Hours|Fixed Hours|Overtime (weekly, before netting)|Signature",
+		1: `=HYPERLINK("x")|8h 0m|—|8h 0m|40h 0m|-32h 0m|`,
+		2: "Zammit Joe|—|0h 0m|0h 0m|40h 0m|-40h 0m|",
+		3: "Total|8h 0m|0h 0m|8h 0m|80h 0m|-64h 0m|",
+		6: "Late Comer|1h 0m|—|1h 0m|—|+1h 0m|",
+	} {
+		if got := text(i); got != want {
+			t.Errorf("row %d = %q, want %q", i, got, want)
+		}
+	}
+	e.Overtime = workhours.OvertimeNotRead
+	if s = workHoursSheet(e, "Valletta"); text(0) != "Employee Name|Mon 02 Nov|Tue 03 Nov|Total Hours|Signature" {
+		t.Errorf("a file that read neither column has the header %q; want choice 3's", text(0))
+	}
+	e.Overtime = workhours.OvertimeTooMany
+	notes := workHoursExportNotes(e)
+	if len(notes) == 0 || notes[len(notes)-2] != workHoursExportOvertimeUnread {
+		t.Errorf("a TooMany read's notes: %q", notes)
+	}
+}
+
+// TestWorkHoursExport_AsksAsThePageAsks (T15 (a)): Week mode's file -- the page's own address, mode=week -- hands the
+// reader the page's overtime ask; a Custom range never does, a full Monday-to-Sunday one included (T15 (a)'s "Custom
+// carries none"); the reader still reads the ask only for one week (workhours.OneWeek).
+func TestWorkHoursExport_AsksAsThePageAsks(t *testing.T) {
+	x := &fakeWorkHoursExport{export: whExportFixture()}
+	b := whExportBrowser(t, "owner", ownerScope(), x, true)
+	weekFile := workHoursExportURL(gridVenue, workweek.WeekOf(whExportDay(2)).Range())
+	if rec := b.do(http.MethodGet, weekFile, nil); rec.Code != http.StatusOK {
+		t.Fatalf("the export answered %d", rec.Code)
+	}
+	if x.asked() != 1 || x.queries[0].Overtime == nil || x.queries[0].Overtime.WeekOver != workweek.WeekOverSundayBusinessDay {
+		t.Error("Week mode's export did not ask for the page's columns")
+	}
+	if rec := b.do(http.MethodGet, whExportURL(gridVenue, "2026-11-02", "2026-11-08"), nil); rec.Code != http.StatusOK {
+		t.Fatalf("a Custom export answered %d", rec.Code)
+	}
+	if x.asked() != 2 || x.queries[1].Overtime != nil {
+		t.Error("a Custom range of one full week asked for the columns")
+	}
+	// The handler's guard beside the reader's: a branch's view is handed no ask (its Fixed and Overtime are T6, T9's).
+	bx := &fakeWorkHoursExport{export: whExportFixture()}
+	branch := whExportBrowser(t, "manager", branchScope(gridVenue), bx, true)
+	if rec := branch.do(http.MethodGet, weekFile, nil); rec.Code != http.StatusOK {
+		t.Fatalf("CONTROL: the branch's export answered %d", rec.Code)
+	}
+	if bx.asked() != 1 || bx.queries[0].Overtime != nil {
+		t.Error("a branch's export asked for the columns")
 	}
 }

@@ -9204,6 +9204,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 11. Log ve çıktı: tip, gerekçe, ad yok (tarama ya da test).
 12. Plan maliyeti tohumda ölçülür ve karta yazılır: bir şubenin ayı için kişi sayısı, sorgu sayısı, süre. Emsal M17-37'nin
     `ParityCutoffs` ölçümüdür.
+    - **Ölçüldü (CI, 2026-12-23):** `TestOvertimePlan_ABranchsMonthOnTheSeed`, run 51462661330 (`m17-38-code` `4910f3f1`), `check`
+      işi. Grid paketi geçti; geçen paket log basmaz, kesin rakamlar o koşunun **Summary** sekmesinde, `M17-38 Kabul 12` satırları
+      (M17-15'in emsali). Rakamlar okununca buraya yazılır; rakam: kullanıcının elle okumasını bekler.
 13. `make gen`, gofmt/vet/staticcheck (`GOTOOLCHAIN=go1.26.12`), redline; büyük testler CI'da bir kez.
 
 **D testleri.** OT-01…09, MN-01…11 (LR-01…03 M17-09'dadır; GC-01…04 M17-39'undur).
@@ -9435,6 +9438,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 8. **Shifts** (**T12**).
    - (a) seçilirse Shifts'in hesabı değişmez; yalnız Fixed ve Overtime başlıklarına ipucu eklenir: *"Planned against the weekly contract,
      less paid leave in the plan, home unit first."* Work Hours'un Fixed'i ile farkı ipucunda söylenir.
+   - **Overtime başlığının ipucu** (koordinatörün metni, 2026-12-24): *"Planned hours less Fixed Hours, this unit's share."* Work Hours'un
+     Fixed'iyle fark ipucunun içeriğinde örtük taşınır, ayrı bir cümle yoktur: Shifts'inki planı ve plandaki ücretli izni adlandırır,
+     Work Hours'unki (*"Weekly contract, less approved leave …"*) onaylı izinli yükümlülüğü; hiçbiri ötekini anmaz.
    - (b) ya da (c) seçilirse `shiftplan.Allocate`'in bütçe girdisi değişir. O değişiklik M17-16/M17-23'ün ölçülmüş davranışını oynatır ve
      ayrı commit'tir.
 9. **XLSX** (**T15**).
@@ -9444,6 +9450,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
      (ölçüldü, 2026-12-22).
 10. **Plan maliyeti.** Grid isteği haftanın kişileri için M17-38'in okuyucusunu bir kez çağırır; kişi başına sorgu yoktur. Tohumda bir
     birimin haftası ölçülür ve karta yazılır (M17-37'nin `ParityCutoffs` ölçümü emsal).
+    - **Ölçüm:** `TestGridPlan_AUnitsWeekOnTheSeed` (`m17-39-code` `7267ed35`): tek grid okuması (sütunlar ve plan), satır, ifade,
+      süre, birden çok gönderilen ifade adı ve her okumanın `EXPLAIN ANALYZE`'ı; ölçer, kapı değildir. Rakamlar `2aed898d`'nin CI
+      koşusunun **Summary** sekmesinde, `M17-39 choice 10` satırları. Rakamlar okununca buraya yazılır; rakam: kullanıcının elle okumasını bekler.
 
 **Kapsam.** Dört sütun ve footer'ları; sütun menüsü ve tercihi; görüntünün `planned_minutes`'ı (ve T7 (b)'de `fixed_minutes`'ı),
 `figures_version` `2` ve freezer'ın yazması; `shifts.PlannedMinutes`; ADR 0053'ün Faz E notuna `planned_minutes` ve sürüm `2`; XLSX'in sütunları (T15'e göre); Shifts ipuçları (T12'ye göre).
@@ -9461,6 +9470,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 **Kabul kriterleri.**
 1. GC-01…04 DB'li testlerle: ev satırı +120 / −480; ziyaretçi +600, Fixed *"—"*; hourly, daily, kontratsız ve part-time *"—"*; bir kredi
    günüyle Fixed 2400, Difference +120, plansız *"—"*.
+   - **Kart düzeltmesi (2026-12-24).** Kredi vakasının kontratı **48 saattir**: `2880 − 480 = 2400` (izin günü bölen 6 ile 480 dakika).
+     40 saatte bir kredi günü Fixed'i 2000 yapar (`2400 − 400`). Test: `TestGridDB_GC01To04OnTheCardsNumbers`.
 2. Q92 (a) ve tatil vakası: punch'lı izin günü Fixed'i düşürmez; tatil ayarı açıkken düşürür (M17-38'in vakalarını grid üstünden bir
    kez daha).
 3. Tek yol taraması:
@@ -9505,6 +9516,17 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 **Bedeller (adlandırılmış).**
 - Grid'in birim satırları netlemez. Haftalık işaretli değer ile ayın neti farklı rakamlardır (kaynağın kendi kuralı, HR-REF §4.4.3 notu).
 - T12 (a) seçilirse aynı adlı iki sütun iki anlam taşır; ipucu onları adlandırır.
+
+**Kod seçimleri (uygulama, 2026-12-24; üçüncü göz ve mercek notu).** Kartın harfinden ayrılan iki nokta, gerekçesiyle. T15 (a) harfiyle
+uygulanır: sütunları yalnız Week kipinin dosyası taşır (adresi `mode=week`); Custom aralık, tam bir Pazartesi–Pazar haftası olsa da
+taşımaz (koordinatörün kararı, 2026-12-24; okuyucunun `workhours.OneWeek`'i ikinci kemerdir).
+- **Yalnız Fixed'i gizlemek onu hesaplamayı durdurmaz.** Overtime Fixed'den türer (`toplam − Fixed`); çiftin bir sütunu görünürse okuma
+  yapılır. Yalnız çiftin ikisi de gizliyse okunmaz (seçim 5: gizli sütun hesaplanmaz, çift düzeyinde).
+- **Menü kipi değil görünümü izler** (`View.All()`). Menü, tercih okuması ve iki okuma okuyucunun kendi kapısıyla aynı yüklemdedir.
+  Bugün ikisi çakışır: Work Hours'un görünümü `shiftsScope`'tur ve `ViewAll` yalnız `permission.HeadOffice`'e (sahip ya da kipi `all`
+  yönetici) verilir; şube seçicisi bu sayfanın görünümünü daraltmaz. Merkezin görünümünü daraltan bir gelecek sayfa menüyü de götürür.
+  Handler şube görünümüne ne overtime isteği ne plan bayrağı verir: okuyucunun kapısının yanında ikinci kemer (sayfa, gün modalı ve
+  ihraç).
 
 **Açık sorular (taslak — koordinatöre, kullanıcıya).**
 - **T12 — İki "Fixed" (Faz C devir notu).**
@@ -9896,6 +9918,80 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 **Cevaptan önce kodlanabilir (M17-41).** M17-37 biçimindeki kontrol listesi; T12 (a)'nın Shifts goldenı (yalnız ipucu); T18 (a)'nın
 kapanış satırı; T22 (a)'nın sayım adımı. **Bekleyen:** yayın biçimi ve duyuru metni (T21; metin kullanıcının onayıdır); T7, T8, T10,
 T17'ye bağlı maddeler.
+
+**Kapanış kontrol listesi — taslak (M17-41 hazırlığı, 2026-12-24).** M17-37'nin biçimi. Her satır kanıtını bir testin ya da bir CI
+koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu taslağın yazıldığı gün hiçbir satır kapalı değildir. Atıflar
+`m17-39-code`'a göredir; kapanış her satırı yeniden okur. T7, T8, T10 ve T17'ye bağlı satırlar adlarıyla bekler, cevapsız yazılmaz.
+
+| # | Kapı | Kapanış koşulu ve kanıtı | Sahibi | Durum (2026-12-24) |
+|---|---|---|---|---|
+| 1 | **Büyük testler bir kez, CI'da** | Tam `-race`, mutasyon seti, `make check`, `make audit`, `make check-sandbox`, `make restore-check`; Faz E kartları birleştikten sonraki tek koşu, numarasıyla. | koordinatör | açık — koşu yok |
+| 2 | **Katalog** | `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist` (`internal/db/privcatalog_test.go`) dökümden satır satır okunur (`TAPPA_PRIVCATALOG_DUMP=1`). `work_week_lock_people`'ın Faz E sütunları T7/T10'a bağlıdır (aşağıda satır 9). | yapıcı | açık — Faz E'nin katalog satırı bugün yok |
+| 3 | **Rota envanteri** | `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass` (`cmd/tappa/approuter_test.go`) ve `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk` (`internal/handler/routewalk_test.go`). Faz E'nin tek yazma rotası sütun menüsüdür (`POST /admin/work-hours/columns`, sınıf 0; `TestWorkHours_TheRoutesAreInTheInventory`); Overtime sayfasının rotaları M17-40'ındır. | yapıcı | açık — CI'da okunmadı |
+| 4 | **Tek yol** | `TestOvertime_OnlyTheReaderCallsTheEngine` (M17-38 Kabul 5), `TestFixed_ComesFromTheReaderAlone` (M17-39 Kabul 3, Fixed), `TestPlanned_OnlyShiftsLaysThePlanOut` (M17-39 Kabul 3, plan), M17-40 Kabul 9'un testi (adı kapanışta M17-40'ın dalından okunur), `TestParitySwitch_EveryAskerIsOnTheClosedList` (`parityAskers`). | yapıcı | açık — CI'da okunmadı |
+| 5 | **Tap yolu** | Faz E tap yoluna dokunmaz: `TestDecide_` önekli tablolar ve tap goldenları değişmeden geçer (satır 1'in koşusu). | yapıcı | açık |
+| 6 | **Goldenlar** | `TestHoldinglessPanels_AreByteIdenticalToTheGolden` (`reports.golden`, `anomalies.golden`) ve `TestHoldinglessViews_AreByteIdenticalToTheGolden`. Bayt aynılığı yalnız bu ikisi için iddia edilir. Shifts'in T12 (a) ipucu (M17-39 seçim 8, `m17-39-code` `25216c40`) Shifts'in kendi testleriyle ölçülür: `TestShifts_TheHeadersSayWhatTheyCount` ipucunu, `TestShifts_TheTwoViews` değişmeyen rakamları. | yapıcı | açık — ipucu kodlandı, CI'da okunmadı |
+| 7 | **Kapsam ölçümü** | `go test -cover ./internal/domain/overtime` CI'da bir kez, %90+ (M17-38 seçim 1); sonuç `state.md`'ye. | koordinatör | açık |
+| 8 | **Plan maliyeti** | Üç tohum ölçümü tek tabloda: `TestOvertimePlan_ABranchsMonthOnTheSeed` (M17-38 Kabul 12), `TestGridPlan_AUnitsWeekOnTheSeed` (M17-39 seçim 10), M17-40 seçim 11'in ölçümü. Rakamlar CI işinin Summary sekmesindedir (geçen paket log basmaz): M17-38 run 51462661330, M17-39 `2aed898d`'nin koşusu. | yapıcı · koordinatör (Summary'nin okunması) | **bekler** — rakam: kullanıcının elle okumasını bekler |
+| 9 | **Geri alma** (T7, T10'a bağlı) | Faz E'nin **iki** görüntü migration'ı: M17-38'inki (seçim 10: `figures_version` ve `1`'in sütunları) ve M17-39'unki (seçim 6: CHECK'in `2`'ye genişlemesi ve `planned_minutes`). Her `Down`: satırsızda temiz, `tappa_app`'le 42501, kendi sürümünün satırı varken kalıcı 55000 (M17-38'de `figures_version IS NOT NULL`, M17-39'da `figures_version = 2`); `deploy/README.md` notu ve iki 55000'i pinleyen test. İkisi de T7/T10'un cevabını bekler. | yapıcı | **bekler** — ölçüldü 2026-12-24: hiçbir uzak dal 00162'yi aşmıyor, `figures_version` hiçbir migration'da yok |
+| 10 | **Migration numarası** | M16 Faz H'ye ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık — bugünkü son numara 00162 (bütün uzak dallar, 2026-12-24) |
+| 11 | **T22 (a) sayımı** (T8'e bağlı) | Üretimde `figures_version IS NULL` olan kilitli birim-hafta sayısı, işletme başına; ad ve kimlik okunmaz; M17-37'nin salt-okur komut emsali, kullanıcı adımı. Sütun satır 9'un migration'ıyla doğar. Komutun taslağı aşağıda (*"T22 (a) sayım komutu — taslak"*). | kullanıcı (komut) · yapıcı (komut metni) | **bekler** — sütun yok |
+| 12 | **CLAUDE.md** | Q96 usulüyle önerilen satırlar ayrı `docs(claude)` commit'leriyle ya da açık olarak kayıtlı: M17-38 seçim 1'in `internal/domain/overtime/` satırı, M17-40 seçim 13'ün `overtime.go` satırı. | koordinatör | **yarısı yazıldı** — M17-38'in `internal/domain/overtime/` satırı ve okuyucu satırı `188cfe97`'de; M17-40 seçim 13'ün satırı ve Faz E'nin öteki satırları koordinatör onaylı, batch5 ile girer |
+| 13 | **Devir** | Faz F'nin devir notları (M17-45'in `/v1` izni dahil) yeniden okunur; yerini bulmayan madde kapanış notuna. | yapıcı | açık |
+| 14 | **T18 (a) — veri kalitesi uyarısı** | Overtime sayfasında, tablonun üstünde, eksik kontrat ya da tip uyarısı (M17-40; kaynağın ikinci uyarısı backlog'da). Testi M17-40'ın dalındadır; adı kapanışta okunur. | yapıcı (M17-40) | açık — M17-40 birleşmedi |
+| 15 | **Güvenlik denetimi** | `tappa-security-auditor` ajanı Faz E'nin birleşmiş diff'ini (M17-38…M17-41) kırmızı çizgilere karşı okur: §4.5 (görünüm sorgunun içinde, okuyucunun ve handler'ın iki kemeri), §6 *float yok*, K6 (izin tipi sayfaya ve log'a çıkmaz), görüntünün append-only'si. Bulgu varsa düzeltilir ve yeniden denetlenir. | koordinatör (ajan) · yapıcı (düzeltme) | açık — Faz E birleşmedi |
+| 16 | **Görüntü ↔ canlı** (T7, T10'a bağlı) | Kilitli haftanın donmuş rakamı (Fixed, Overtime, Planned; T7 (a)'da kontrat dahil) kilitten sonra plan, kontrat ya da izin değişince oynamaz; canlı okuma oynar. Ölçüm, seçilen sütun setiyle bir DB testinde iki okumanın karşılaştırmasıdır. | yapıcı | **bekler** — T7, T10 |
+| 17 | **Kişisel veri taraması** (T17'ye bağlı) | Hafta hücresinin kredi satırı: T17 (a) ise tarama değişmez, (b) (tipli satır) ise izin tipinin sayfaya çıktığı tek yer adlandırılır ve tarama genişler (K6, M17-20). Taramanın adı kapanışta M17-40'ın dalından okunur. | yapıcı | **bekler** — T17 |
+| 18 | **Yayın ve duyuru** (T21) | Yayın biçimi T21'in cevabıdır; duyurunun metni (Fixed'in, Overtime sütununun ve sayfasının anlamı; tatil kredisinin varsayılan açık olduğu; T22'ye göre yeniden kilitleme cümlesi) **kullanıcının onayıdır**, onaysız yazılmaz. | kullanıcı (metin) · koordinatör | **bekler** — T21, metin |
+| 19 | **ADR notları** (T23) | ADR 0053'ün Faz E notu *"öneri"*den *"Kabul edildi"*ye, kullanıcının kabulüyle; T23 (a) ise ADR 0052'nin *"Faz E notu (2026-12-23)"* bölümü *"Faz E kapandı"* notuna çevrilir; iskeleti ayrı bir commit'te *"öneri"* olarak yazılır. | koordinatör · kullanıcı (kabul) | **bekler** — T23, kabul |
+
+**T22 (a) sayım komutu — taslak, çalıştırılması bekler (2026-12-24).** Sütun (`work_week_lock_people.figures_version`) satır 9'un
+migration'ıyla doğar; o güne dek bu metin çalışmaz, adı migration'ın adını izler. M17-37'nin geri dönüş sayımının biçimi
+(`deploy/README.md` → *"M17-37 — Faz D: parity anahtarı, açılış ve geri dönüş"*): salt okuma işlemi, rol kemeri, `tappa_owner`. Bütün
+işletmeleri sayar, bu yüzden id parametresi yoktur; çıktıda işletme adı da id'si de yoktur, yalnız sayılar.
+- Birim-haftanın durumu en yeni olayıdır (00161: `created_at DESC, id DESC`); sayılan, en yeni olayı `lock` olan ve görüntüsünde
+  `figures_version IS NULL` bir kişi satırı bulunan birim-haftadır. Kişi satırı olmayan görüntü (boş hafta) sayılmaz: donduracak rakamı
+  yoktur.
+- Komutun sınanması migration'la birlikte gelir: M17-37'nin `TestRollbackDB_TheCountRefusesToReadAFalseZero` emsalinde bir DB testi bloğun
+  bütününü koşar (rol kemeri ve bir Faz D kilidiyle bir Faz E kilidinin ayrımı).
+
+```sql
+BEGIN READ ONLY;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'T22 count: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the count would read a false 0. Run it as tappa_owner.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+END
+$$;
+-- One line per business that has a pre-Phase E locked unit-week: the count alone, largest first; no name, no id.
+SELECT count(*) AS pre_phase_e_locked_unit_weeks
+  FROM (SELECT DISTINCT ON (l.tenant_id, l.location_id, l.department_id, l.week_start) l.id, l.tenant_id, l.action
+          FROM work_week_locks l
+         ORDER BY l.tenant_id, l.location_id, l.department_id, l.week_start, l.created_at DESC, l.id DESC) AS newest
+ WHERE newest.action = 'lock'
+   AND EXISTS (SELECT 1 FROM work_week_lock_people p
+                WHERE p.tenant_id = newest.tenant_id AND p.lock_id = newest.id AND p.figures_version IS NULL)
+ GROUP BY newest.tenant_id
+ ORDER BY 1 DESC;
+ROLLBACK;
+```
+
+**Faz F'ye devir — yeri yok (kapanış notu taslağı, 2026-12-24).** Devir notlarının kuru okuması (M17-41 *Devir*): aşağıdakilerin Faz F
+tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işidir; burada yalnız adlandırılır. Satır numaraları bu dosyanın
+`m17-41-close` `8dfd859f`'teki hâlinedir.
+- **Ad normalizasyonu `/v1`'de** (M17-05, satır 2012; M17-06, satır 2182): panelin İK formlarına uygulanır, `/v1` yazmaları Faz F'ye
+  kadar değişmez. M17-43'ün satırı anmaz.
+- **`/v1`'de pasif çalışana `active:true` = yeni satır** (M17-07, K-25; satır 2462): *"Faz F'ye kadar aynen kalır"*. Hiçbir satır anmaz.
+- **`/v1` iptal ucu** (M17-29, satır 7225 ve 7313): *"Faz F'nin `/v1`'i aynı domain fonksiyonunu çağırır"*. M17-46 düzeltmelerin akışını
+  okunur kılar; yazma ucunun yeri yoktur.
+- **Bordro ihracı** (M17-40 *Kapsam dışı*, satır 9738: *"Faz F, M17-42…"*). Hiçbir satır anmaz.
+- **`/v1`'in fazla mesai ucu** (M17-40 *Kapsam dışı*, satır 9740; ayrıca M17-38 *Kapsam dışı*, satır 9220 ve M17-39 *Kapsam dışı*, satır 9496: *"`/v1` (Faz F)"*). Hiçbir satır anmaz.
+- **`leave_records.origin`'e `api`** (M17-20, satır 4750: CHECK o gün genişler, M17-45). M17-41'in devir notunda M17-45'e yazılıdır; M17-45'in
+  tablo satırı anmaz (kart doğarken girer).
+
 
 > **Devir notu (2026-12-21, Faz C planından) — M17-38, M17-39, M17-45.**
 > - **M17-38:** haftalık yükümlülüğün izin kesintisi tek modelin **onaylı** kayıtlarındandır. Bekleyen ve planlı kayıt hiçbir şey kredi
