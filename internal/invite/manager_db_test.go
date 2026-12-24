@@ -21,6 +21,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -29,7 +30,7 @@ func testConfig(t *testing.T) *config.Config {
 	t.Helper()
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_URL not set; skipping invite DB tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping invite DB tests (real Postgres required)")
 	}
 	return &config.Config{
 		DatabaseURL:   config.NewDSN(raw),

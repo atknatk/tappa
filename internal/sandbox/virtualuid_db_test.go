@@ -24,6 +24,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/encode"
 	"github.com/atknatk/tappa/internal/sun"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -54,7 +55,7 @@ import (
 func TestSandbox_RealNXPUIDRefusedOnEveryResolveAndInsert(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

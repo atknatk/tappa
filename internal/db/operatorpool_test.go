@@ -34,6 +34,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/atknatk/tappa/internal/config"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // ----------------------------------------------------------------- helpers --
@@ -42,7 +43,7 @@ func appAndOwnerDSN(t *testing.T) (app, owner string) {
 	t.Helper()
 	app, owner = os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if app == "" || owner == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres required -- CLAUDE.md §8)")
 	}
 	return app, owner
 }

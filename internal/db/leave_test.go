@@ -25,6 +25,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 const (
@@ -993,7 +995,7 @@ func leaveConns(t *testing.T) (appDSN, ownerDSN string) {
 	t.Helper()
 	appDSN, ownerDSN = os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
 	}
 	return appDSN, ownerDSN
 }

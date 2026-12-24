@@ -69,6 +69,7 @@ import (
 	"github.com/atknatk/tappa/internal/operatorauth"
 	"github.com/atknatk/tappa/internal/session"
 	"github.com/atknatk/tappa/internal/sun"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // operatorTablesTestLock is internal/db's opTx lock, taken SHARED here
@@ -198,7 +199,7 @@ func newE2E(t *testing.T) *e2e {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the operator surface's end-to-end tests need PostgreSQL (CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the operator surface's end-to-end tests need PostgreSQL (CLAUDE.md §8)")
 	}
 	if _, err := e2eDigest(); err != nil { // paid before the lock is held
 		t.Fatalf("fixture digest: %v", err)
@@ -692,7 +693,7 @@ func TestE2E_EnrollmentCompletesThroughTheDefinerAndIsRateLimited(t *testing.T) 
 func TestE2E_CrossCookie_NeitherSideAcceptsTheOthersValue(t *testing.T) {
 	app := os.Getenv("DATABASE_URL")
 	if app == "" {
-		t.Skip("DATABASE_URL not set")
+		dbenv.Skip(t, "DATABASE_URL not set")
 	}
 	g := newE2E(t)
 	f := g.account("active")

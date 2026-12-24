@@ -41,6 +41,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -60,7 +61,7 @@ func newFixture(t *testing.T, signedUp time.Time, zone, plan string) *fixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping billing DB tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping billing DB tests (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -140,7 +141,7 @@ func ownerExec(t *testing.T, sql string, args ...any) {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; skipping billing DB tests (the operator " +
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; skipping billing DB tests (the operator "+
 			"connection is required to set a tenant's commercial terms)")
 	}
 	ctx := context.Background()
@@ -812,7 +813,7 @@ func TestBillingDB_TheFrozenRowCannotBeChangedByTheApp(t *testing.T) {
 func TestBillingDB_TheFrozenRowCannotBeChangedByTheOWNEREither(t *testing.T) {
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; skipping the superuser append-only proof")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; skipping the superuser append-only proof")
 	}
 	f := newFixture(t, *at("2020-01-01T00:00:00Z"), maltaZone, "standard")
 	m := Month{2025, time.February}

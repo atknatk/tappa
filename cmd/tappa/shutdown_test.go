@@ -28,6 +28,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/handler"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // shutdownResets resolves every address to the same grants; Consume is not reached.
@@ -355,7 +356,7 @@ func TestShutdown_DrainsTheResetOutboxAlongsideTheHTTPServer(t *testing.T) {
 func TestArtifact_BootsAndStopsWithTheResetEmailChannel(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the shipped-artifact test (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the shipped-artifact test (real Postgres required)")
 	}
 	bin := theArtifact(t)
 	addr := freeAddr(t)

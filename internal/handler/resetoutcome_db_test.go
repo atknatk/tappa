@@ -30,6 +30,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // outcomeWorld is n businesses with one active administrator each behind ONE address, the real
@@ -64,7 +65,7 @@ func newOutcomeWorld(t *testing.T, o outcomeWorldOptions) *outcomeWorld {
 	dsn := os.Getenv("DATABASE_URL")
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are required (real Postgres; the stalling locks are taken as the owner)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are required (real Postgres; the stalling locks are taken as the owner)")
 	}
 	ctx := context.Background()
 	if o.proxy != nil {
@@ -633,7 +634,7 @@ func TestResetOutcomeDB_AnUncertainSendCanLeaveASpendableLinkInTheOwnersBox(t *t
 func TestResetOutboxDB_AFullRetryQueueIsAccountedForAtTheDrain(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
 	}
 	ctx := context.Background()
 	data, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(withSmallPool(dsn))})

@@ -27,6 +27,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/session"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // countingHours is the real reader, counted.
@@ -52,7 +53,7 @@ func newMyHoursFixture(t *testing.T) *myHoursFixture {
 	h := newTapHarness(t)
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the fixture's records are written as the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the fixture's records are written as the owner")
 	}
 	real, err := ledger.NewReader(h.data, slog.New(slog.DiscardHandler))
 	if err != nil {

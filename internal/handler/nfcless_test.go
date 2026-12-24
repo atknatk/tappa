@@ -392,7 +392,9 @@ func TestRequestApproval_TheInvitationsHourlyBudget(t *testing.T) {
 // as invite.PairingCode, so a log line or %+v of the row never prints the digits; the card draws
 // them through Digits and nothing else. The label for a replaced phone is drawn only when set.
 func TestPendingApproval_PrintsNoCode(t *testing.T) {
-	row := tenant.PendingApproval{ID: uuid.New(), EmployeeName: "Rita Vella", PairingCode: invite.ParsePairingCode("482913")}
+	// The id has no digit: a random uuid printed twice in hex could hold "482913" by chance.
+	row := tenant.PendingApproval{ID: uuid.MustParse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), EmployeeName: "Rita Vella",
+		PairingCode: invite.ParsePairingCode("482913")}
 	if s := fmt.Sprintf("%v %+v %#v", row, row, row); strings.Contains(s, "482913") {
 		t.Fatalf("the row prints the code: %s", s)
 	}

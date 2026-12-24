@@ -26,6 +26,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/leaverules"
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -63,7 +64,7 @@ func appData(t *testing.T) *db.DB {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping leave's write tests (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping leave's write tests (real Postgres required -- CLAUDE.md §8)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -84,7 +85,7 @@ func newLeaveWorldWith(t *testing.T, withHead bool) *leaveWorld {
 	t.Helper()
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; leave's world is written through the owner connection (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; leave's world is written through the owner connection (real Postgres required)")
 	}
 	data := appData(t)
 	trail, err := audit.New(data)

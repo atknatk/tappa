@@ -18,6 +18,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 const (
@@ -380,7 +382,7 @@ func TestEmployeeCard00123_PayPeriodsNeverShareADay(t *testing.T) {
 func TestEmployeeCard00123_TwoConcurrentOverlappingPeriodsCannotBothCommit(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
 	}
 	ctx := context.Background()
 	owner, err := pgx.Connect(ctx, ownerDSN)

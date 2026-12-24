@@ -8537,6 +8537,16 @@ okuyucusu; yoksa bu kart ekler), `db/queries/leave.sql` (`ListPersonAnnualHistor
    `TestShiftsPDF_TheShareCopyNamesNoLeave`, `TestShiftsPDF_AMalteseNameExtractsAsItself` değişmeden yeşil; taşıma commit'i yalnız taşır.
 2. Üretilen XLSX'in parçaları geçerli XML (her parça `encoding/xml` ile geri okunur); dosya LibreOffice/Excel'de açılır (yapıcı bir kez
    elle doğrular, raporda söyler); aynı girdi aynı bayt.
+   > **Düzeltme (2026-12-24, B5 render kontrolü buldu).** Dosya Quick Look'ta açıldı ama `<cols>` yoktu: her sütun varsayılan
+   > genişlikteydi ve ortalı her başlık ve ad iki yandan kırpılıyordu ("ployee Na", "Ion 02 No"). `xlsx.Sheet.Widths` artık
+   > `<cols>`'u `width` + `customWidth="1"` ile yazar (tam sayı karakter, 1–255; dışı reddedilir). Genişlik sütunun rolündendir,
+   > dosya başına ölçülmez: birim dosyasında ad, gün rakamı, toplam, Fixed/Overtime (uzun başlık ve *Not computed* cümlesi),
+   > imza; kişi dosyasında `personHeader`'ın yedi sütunu. Not satırları (kilit, bekleyen, kovaya düşmeyen, *After the lock*)
+   > satırlarının tek, sola dayalı hücresidir ve boş hücrelerin üstünden taşar; sütun istemez. Testler:
+   > `TestWrite_TheColumnsHaveTheirWidths`, `TestWorkHoursFiles_EveryUsedColumnHasAWidth` (KONTROL: genişliği alınmış sayfa
+   > kontrolden geçemez); aynı girdi aynı bayt testi genişlikleri de kapsar. Yeniden render (Quick Look): iki dosyada kırpılan
+   > metin yok. **Açık kalan:** Excel, Numbers ve LibreOffice'te açılış ölçülmedi (bu makinede kurulu değiller); yalnız
+   > macOS Quick Look görüldü. Yapıcının elle doğrulaması bu üçünden birinde hâlâ borçtur.
 3. Sayfa adı temizliği ve 31 sınırı; dosya adı slug'ı ASCII; kontrol karakterli ad bozuk XML üretmez; `=` ile başlayan ad formül değil.
 4. Sütunlar, alfabetik sıra, dondurulmuş başlık ve ad sütunu, *Signature* boş; ücret yok.
 5. Hücre rakamları aynı hafta için grid'in kapsamlı dakikasıyla birebir; elsewhere dosyada yok.
