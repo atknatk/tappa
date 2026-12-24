@@ -542,7 +542,9 @@ paths:
         once). A manual record, a practice tap, a refused tap, an ignored repeat (the same person
         within 60 seconds, in the declared instants or on Taptime's own clock, whichever is closer)
         and a rejected flag never enter it. Punches are read in the order the business's feed received them; a punch's
-        `id` and `version` identify it (it is never changed in v1: `version` 1, `status` `valid`).
+        `id` and `version` identify it, and an entry is never changed. A punch the employer voids comes again,
+        later in the feed, as the same `id`'s `version` 2 with `status` `voided` -- only for a business Taptime has
+        turned corrections in the feed on for; otherwise every punch is `version` 1, `status` `valid`.
 
         `scope` is required. `employer`: the punches of this business's own employees, at its own
         locations and at a partner company's in the same group (there `location` names the partner's
@@ -1306,10 +1308,16 @@ components:
           description: The punch. A punch between two companies of one group has the same id in both feeds.
         version:
           type: integer
-          enum: [1]
+          enum: [1, 2]
+          description: |
+            1 -- the punch. 2 -- the same punch voided by the employer (status `voided`), produced only for a
+            business Taptime has turned corrections in the feed on for (the guide's section 6.3).
         status:
           type: string
-          enum: [valid]
+          enum: [valid, voided]
+          description: |
+            `valid` on version 1; `voided` on version 2: the employer voided the punch -- take it out of your
+            counts. Its other fields are version 1's; recordedAt is the void's instant.
         punchTime:
           type: string
           format: date-time
@@ -1320,7 +1328,7 @@ components:
         recordedAt:
           type: string
           format: date-time
-          description: The instant the punch entered the feed (UTC) -- for an approved flag, the approval's.
+          description: The instant the punch entered the feed (UTC) -- for an approved flag, the approval's; for version 2, the void's.
         channel:
           type: string
           enum: [nfc, qr]
@@ -1383,10 +1391,16 @@ components:
           description: The punch. A punch between two companies of one group has the same id in both feeds.
         version:
           type: integer
-          enum: [1]
+          enum: [1, 2]
+          description: |
+            1 -- the punch. 2 -- the same punch voided by the employer (status `voided`), produced only for a
+            business Taptime has turned corrections in the feed on for (the guide's section 6.3).
         status:
           type: string
-          enum: [valid]
+          enum: [valid, voided]
+          description: |
+            `valid` on version 1; `voided` on version 2: the employer voided the punch -- take it out of your
+            counts. Its other fields are version 1's; recordedAt is the void's instant.
         punchTime:
           type: string
           format: date-time
@@ -1397,7 +1411,7 @@ components:
         recordedAt:
           type: string
           format: date-time
-          description: The instant the punch entered the feed (UTC) -- for an approved flag, the approval's.
+          description: The instant the punch entered the feed (UTC) -- for an approved flag, the approval's; for version 2, the void's.
         channel:
           type: string
           enum: [nfc, qr]

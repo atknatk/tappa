@@ -164,9 +164,11 @@ type apiFactSources struct {
 	Auth     string // internal/apikey/auth.go: the closed-API refusal
 	Mig38    string // api_enabled_at, and the guard that tappa_app cannot write it
 	Mig39    string // op_enable_tenant_api
-	// MigFeed is the Up section of the newest migration that defines punch_feed() and
-	// holding_feed() -- feedMigration (00049 until M15-13; 00067 until M16-19; 00112 since): punch_feed(), which
-	// queues the webhook delivery, and holding_feed(), which queues the employer's.
+	// MigFeed is the Up section of the newest migration that defines punch_feed() -- punchFeedMigration --
+	// followed by that of the newest that defines holding_feed() -- holdingFeedMigration (one file, 00049 until
+	// M15-13, 00067 until M16-19, 00112 until M17-46; since 00168 punch_feed's is the later one): punch_feed(),
+	// which queues the webhook delivery, and holding_feed(), which queues the employer's. punch_feed's file comes
+	// first, so the first punch_feed() in it is the newest.
 	MigFeed string
 	// ReportsCSV is internal/handler/reportscsv.go: where a manager's typed entry goes
 	// instead of the feed (the hours CSV's manager_entered_arrivals column).
@@ -177,8 +179,8 @@ type apiFactSources struct {
 	// channel out of the hours.
 	TxQueries string
 	Report    string
-	// Migrations is every migration by file name, to see that nothing after feedMigration
-	// redefines either trigger: a later CREATE OR REPLACE would make MigFeed stale.
+	// Migrations is every migration by file name, to see that nothing after punchFeedMigration (or
+	// holdingFeedMigration) redefines its trigger: a later CREATE OR REPLACE would make MigFeed stale.
 	Migrations map[string]string
 }
 
@@ -214,7 +216,7 @@ func loadAPIFactSources(t *testing.T) apiFactSources {
 		Auth:       strip(repoFile(t, "internal", "apikey", "auth.go")),
 		Mig38:      migs["00038_add_api_access_to_tenants.sql"],
 		Mig39:      migs["00039_open_the_api_from_the_operator.sql"],
-		MigFeed:    gooseUp(migs[feedMigration]),
+		MigFeed:    gooseUp(migs[punchFeedMigration]) + "\n" + gooseUp(migs[holdingFeedMigration]),
 		ReportsCSV: strip(repoFile(t, "internal", "handler", "reportscsv.go")),
 		TxQueries:  repoFile(t, "db", "queries", "transactions.sql"),
 		Report:     strip(repoFile(t, "internal", "domain", "ledger", "report.go")),
@@ -268,24 +270,29 @@ func v1RouteViolation(s apiFactSources, method, pathConst, want string) string {
 	return ""
 }
 
-// feedMigration is the newest migration whose Up defines punch_feed() and holding_feed(): 00049
-// wrote both, M15-13's 00067 replaced both (directionSource), M16-19's 00112 replaced both again (the
-// live QR channel, qr_live, is a counted tap -- Q38 (a)).
-const feedMigration = "00112_add_the_qr_live_channel.sql"
+// punchFeedMigration is the newest migration whose Up defines punch_feed(), and holdingFeedMigration the
+// newest whose Up defines holding_feed(): 00049 wrote both, M15-13's 00067 replaced both (directionSource),
+// M16-19's 00112 replaced both again (the live QR channel, qr_live, is a counted tap -- Q38 (a)), and M17-46's
+// 00168 replaced punch_feed() alone (a void's correction of an event already in the feed, behind the business's
+// switch; the gates for a punch do not move and holding_feed() is untouched -- a holding record is never voided).
+const (
+	punchFeedMigration   = "00168_carry_a_void_into_the_feed.sql"
+	holdingFeedMigration = "00112_add_the_qr_live_channel.sql"
+)
 
-// punchFeedBodyRE cuts punch_feed() out of feedMigration's Up, up to its closing dollar quote.
+// punchFeedBodyRE cuts punch_feed() out of punchFeedMigration's Up, up to its closing dollar quote.
 var punchFeedBodyRE = regexp.MustCompile(`(?s)CREATE (?:OR REPLACE )?FUNCTION public\.punch_feed\(\).*?\n\$\$;`)
 
 // punchFeedRedefinedRE is any definition of the same trigger function.
 var punchFeedRedefinedRE = regexp.MustCompile(`(?i)CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?punch_feed\s*\(`)
 
-// holdingFeedBodyRE cuts holding_feed() out of feedMigration's Up section. A holding punch's
+// holdingFeedBodyRE cuts holding_feed() out of holdingFeedMigration's Up section. A holding punch's
 // two events are written by the holding trigger, not punch_feed (K-31), so "every
 // punch" reaches a webhook only if THIS function queues one for the employer too.
 var holdingFeedBodyRE = regexp.MustCompile(`(?s)CREATE OR REPLACE FUNCTION public\.holding_feed\(\).*?\n\$\$;`)
 
 // holdingFeedRedefinedRE is any definition of holding_feed(); 00046 wrote the first
-// one, so only a migration after feedMigration makes the reading below stale.
+// one, so only a migration after holdingFeedMigration makes the reading below stale.
 var holdingFeedRedefinedRE = regexp.MustCompile(`(?i)CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?holding_feed\s*\(`)
 
 // employerWebhookRE is the employer's webhook row inside holding_feed(): the punch
@@ -315,14 +322,15 @@ func apiWritesViolation(s apiFactSources) string {
 	return ""
 }
 
-// The punch feed's two gates (feedMigration's punch_feed): a record enters as an ok tap on the NFC,
+// The punch feed's two gates (punchFeedMigration's punch_feed): a record enters as an ok tap on the NFC,
 // QR or live QR channel, or as a flagged one when it is approved. Nothing on the manual channel
 // passes either, which is what the pages say ("every counted tap … entries typed by a
-// manager stay in the CSV").
+// manager stay in the CSV"). Its third arm (00168) writes a void's correction only of the record's own
+// version 1 event (feedVoidGateRE): a record with no event -- a manual one among them -- has no correction.
 var (
 	feedTapGateRE    = regexp.MustCompile(`IF NEW\.verdict <> 'ok' OR NEW\.channel NOT IN \('nfc', 'qr', 'qr_live'\) OR NEW\.practice IS NOT FALSE OR NEW\.type IS NULL THEN\s+RETURN NULL;`)
 	feedReviewGateRE = regexp.MustCompile(`IF NEW\.outcome <> 'approved' THEN\s+RETURN NULL;`)
-	// holding_feed's two gates (feedMigration's): the employer's event is an ok NFC, QR or live QR tap, or an
+	// holding_feed's two gates (holdingFeedMigration's): the employer's event is an ok NFC, QR or live QR tap, or an
 	// approved flagged one -- the holding twins of the two above (LP-08 re-review: a
 	// 'manual' added to either was green).
 	holdingTapGateRE  = regexp.MustCompile(`v_event := NEW\.verdict = 'ok' AND NEW\.channel IN \('nfc', 'qr', 'qr_live'\) AND NEW\.practice IS FALSE AND NEW\.type IS NOT NULL;`)
@@ -333,6 +341,7 @@ var (
 	reportManualFieldRE = regexp.MustCompile(`Manual:\s+row\.Channel == "manual",`)
 	reportManualSkipRE  = regexp.MustCompile(`(?s)if\s[^{]*\bManual\b[^{]*\{\s*(?:continue|return)\b`)
 	feedFlagGateRE      = regexp.MustCompile(`IF v_verdict <> 'flag' OR v_channel NOT IN \('nfc', 'qr', 'qr_live'\) OR v_practice IS NOT FALSE OR v_type IS NULL THEN\s+RETURN NULL;`)
+	feedVoidGateRE      = regexp.MustCompile(`AND pe\.punch_tenant_id = v_tenant\s+AND pe\.version = 1;\s+IF NOT FOUND THEN\s+RETURN NULL;`)
 )
 
 // apiFeedViolation is FactAPIFeedsEveryCountedTap's: the feed route, the trigger that
@@ -347,17 +356,18 @@ func apiFeedViolation(s apiFactSources) string {
 	}
 	body := punchFeedBodyRE.FindString(s.MigFeed)
 	if body == "" {
-		return "migration " + feedMigration + "'s Up no longer defines punch_feed()"
+		return "migration " + punchFeedMigration + "'s Up no longer defines punch_feed()"
 	}
 	if !strings.Contains(body, "INSERT INTO public.webhook_deliveries") {
-		return feedMigration + "'s punch_feed() no longer queues a webhook delivery for a punch"
+		return punchFeedMigration + "'s punch_feed() no longer queues a webhook delivery for a punch"
 	}
-	if !feedTapGateRE.MatchString(body) || !feedReviewGateRE.MatchString(body) || !feedFlagGateRE.MatchString(body) {
-		return feedMigration + "'s punch_feed() no longer admits exactly an ok NFC, QR or live QR tap and an approved flagged one, " +
+	if !feedTapGateRE.MatchString(body) || !feedReviewGateRE.MatchString(body) || !feedFlagGateRE.MatchString(body) ||
+		!feedVoidGateRE.MatchString(body) {
+		return punchFeedMigration + "'s punch_feed() no longer admits exactly an ok NFC, QR or live QR tap and an approved flagged one, " +
 			"so \"every counted tap, and no entry typed by a manager\" is no longer what the feed carries"
 	}
 	if hold := holdingFeedBodyRE.FindString(s.MigFeed); !holdingTapGateRE.MatchString(hold) || !holdingFlagGateRE.MatchString(hold) {
-		return feedMigration + "'s holding_feed() no longer admits exactly an ok NFC, QR or live QR tap and an approved flagged one, " +
+		return holdingFeedMigration + "'s holding_feed() no longer admits exactly an ok NFC, QR or live QR tap and an approved flagged one, " +
 			"so a holding punch's employer feed is no longer \"every counted tap, and no entry typed by a manager\""
 	}
 	// The hours the CSV prints include a manager's typed entry: the worked-hours read
@@ -380,17 +390,17 @@ func apiFeedViolation(s apiFactSources) string {
 	}
 	holding := holdingFeedBodyRE.FindString(s.MigFeed)
 	if holding == "" {
-		return "migration " + feedMigration + "'s Up no longer defines holding_feed()"
+		return "migration " + holdingFeedMigration + "'s Up no longer defines holding_feed()"
 	}
 	if !employerWebhookRE.MatchString(holding) {
-		return feedMigration + "'s holding_feed() no longer queues the employer's webhook delivery, so a holding " +
+		return holdingFeedMigration + "'s holding_feed() no longer queues the employer's webhook delivery, so a holding " +
 			"punch (K-31) never reaches the employer's HR system and \"every counted tap\" is false"
 	}
 	for name, src := range s.Migrations {
-		if name > feedMigration && punchFeedRedefinedRE.MatchString(src) {
+		if name > punchFeedMigration && punchFeedRedefinedRE.MatchString(src) {
 			return name + " redefines punch_feed(); re-derive the webhook half from that definition"
 		}
-		if name > feedMigration && holdingFeedRedefinedRE.MatchString(src) {
+		if name > holdingFeedMigration && holdingFeedRedefinedRE.MatchString(src) {
 			return name + " redefines holding_feed(); re-derive the holding webhook half from that definition"
 		}
 	}
@@ -1483,6 +1493,7 @@ func TestFactMechanisms_SayNoWhenTheFactIsAbsent(t *testing.T) {
 		{"the webhook body is not the punch", apiFeedViolation, delivery, "\tpunchwire.Punch\n", "\tX int\n"},
 		{"the feed admits a manual record", apiFeedViolation, migFeed, "OR NEW.channel NOT IN ('nfc', 'qr', 'qr_live')", "OR NEW.channel NOT IN ('nfc', 'qr', 'qr_live', 'manual')"},
 		{"the feed admits a rejected record", apiFeedViolation, migFeed, "IF NEW.outcome <> 'approved' THEN", "IF NEW.outcome = 'never' THEN"},
+		{"a void corrects a record with no event", apiFeedViolation, migFeed, "AND pe.version = 1;", "AND pe.version >= 1;"},
 		{"the CSV drops the manager's entries", apiFeedViolation, reportsCSV, "manager_entered_arrivals", "arrivals"},
 		{"the holding feed admits a manual record", apiFeedViolation, migFeed, "v_event := NEW.verdict = 'ok' AND NEW.channel IN ('nfc', 'qr', 'qr_live')", "v_event := NEW.verdict = 'ok' AND NEW.channel IN ('nfc', 'qr', 'qr_live', 'manual')"},
 		{"the holding feed admits a manual approval", apiFeedViolation, migFeed, "AND v_verdict = 'flag' AND v_channel IN ('nfc', 'qr', 'qr_live')", "AND v_verdict = 'flag' AND v_channel IN ('nfc', 'qr', 'qr_live', 'manual')"},
@@ -1512,7 +1523,7 @@ func TestFactMechanisms_SayNoWhenTheFactIsAbsent(t *testing.T) {
 			t.Errorf("API control %q: the derivation still holds over a source without it", tc.name)
 		}
 	}
-	// A name after feedMigration, whatever it is (00099 was "later" until 00112 became feedMigration).
+	// A name after both migrations, whatever it is (00099 was "later" until 00112 became the feed's migration).
 	redefined := api
 	redefined.Migrations = map[string]string{"99999_x.sql": "CREATE OR REPLACE FUNCTION public.punch_feed() RETURNS trigger"}
 	if apiFeedViolation(redefined) == "" {

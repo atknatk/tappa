@@ -65,8 +65,10 @@ func TestAdminPreferences00165_TheKeySetIsSix(t *testing.T) {
 			t.Errorf("the constraint %s does not name %q", def, key)
 		}
 	}
-	if n := strings.Count(def, "'::text"); n != 6 {
-		t.Errorf("the constraint names %d keys, want 6: %s", n, def)
+	// 00168 (M17-46) adds a seventh, announce.feed-corrections (TestFeedVoids00168_TheKeySetIsSeven): HEAD's set is
+	// 00165's six and that one.
+	if n := strings.Count(def, "'::text"); n != 7 || !strings.Contains(def, "'"+fvKey+"'") {
+		t.Errorf("the constraint names %d keys, want 00165's six and 00168's %s: %s", n, fvKey, def)
 	}
 }
 

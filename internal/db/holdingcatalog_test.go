@@ -1205,7 +1205,7 @@ var holdingDefinerMatrix = map[string]string{
 	"feed_counters:SELECT":      "tenant_id,last_seq",
 	"feed_counters:INSERT":      "tenant_id,last_seq",
 	"feed_counters:UPDATE":      "last_seq",
-	"punch_events:INSERT":       feedEventInsertColumns,
+	"punch_events:INSERT":       holdingEventInsertColumns,
 	"webhook_deliveries:INSERT": "tenant_id,endpoint_id,punch_event_seq",
 }
 

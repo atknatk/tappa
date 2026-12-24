@@ -322,7 +322,12 @@ SELECT line FROM (
 // -- 00163 -- M17-38 -- and -- 00164 -- M17-39 -- add the lock snapshot's Phase E columns to work_week_lock_people
 // (figures_version, worked_minutes, unbucketed, credit_days, owed_minutes, overtime_applies; planned_minutes): tappa_app
 // SELECT and INSERT each, by column, after a table-level REVOKE; no UPDATE (the table stays append-only, 00161); the two
-// column lines above widen and no line is added; no other role -- and READ line by line before
+// column lines above widen and no line is added; no other role
+// -- 00168 -- M17-46 -- adds tenants.feed_corrections_from (tappa_app reads it by its table-wide SELECT, which no line
+// lists, and neither inserts nor updates it -- the operator's alone) and widens tappa_feedwriter: SELECT
+// (feed_corrections_from) on tenants, INSERT (version, status) on punch_events and SELECT of the eighteen punch_events
+// columns its void arm keys on and copies (never seq, status, recorded_at or created_at); the feed writer's two lines
+// widen and one is added; tappa_holdingdefiner's lines do not move; no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -520,7 +525,8 @@ column punch_claim_decisions tappa_app SELECT id,tenant_id,claim_id,outcome,deci
 column punch_claims tappa_app INSERT tenant_id,employee_id,anchor_transaction_id,kind,claimed_at,prefilled_at
 column punch_claims tappa_app SELECT id,tenant_id,employee_id,anchor_transaction_id,kind,claimed_at,prefilled_at,created_at
 column punch_events tappa_app SELECT tenant_id,seq,punch_id,punch_tenant_id,roles,version,status,punch_time,recorded_at,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,created_at,direction_source
-column punch_events tappa_feedwriter INSERT tenant_id,seq,punch_id,punch_tenant_id,roles,punch_time,recorded_at,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source
+column punch_events tappa_feedwriter INSERT tenant_id,seq,punch_id,punch_tenant_id,roles,version,status,punch_time,recorded_at,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source
+column punch_events tappa_feedwriter SELECT tenant_id,punch_id,punch_tenant_id,roles,version,punch_time,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source
 column punch_events tappa_holdingdefiner INSERT tenant_id,seq,punch_id,punch_tenant_id,roles,punch_time,recorded_at,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source
 column sessions tappa_app UPDATE last_used_at,revoked_at
 column sessions tappa_resolver SELECT id,tenant_id,employee_id,token_hash,revoked_at
@@ -547,7 +553,7 @@ column tenant_plan_history tappa_app SELECT tenant_id,plan,effective_from
 column tenant_plan_history tappa_opdefiner SELECT tenant_id,plan,effective_from
 column tenants tappa_app INSERT id,name,vat_number,business_type,structure,timezone,vat_verified,vat_checked_at
 column tenants tappa_app UPDATE name,business_type,timezone,day_cutoff,staff_shift_visible,staff_hours_weeks
-column tenants tappa_feedwriter SELECT id,api_enabled_at,api_code
+column tenants tappa_feedwriter SELECT id,api_enabled_at,api_code,feed_corrections_from
 column tenants tappa_holdingdefiner SELECT id,name,timezone,vat_verified,api_enabled_at,api_code
 column tenants tappa_identitydefiner SELECT id,name,vat_number,created_at,suspended_at
 column tenants tappa_opdefiner SELECT id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason

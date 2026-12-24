@@ -328,8 +328,7 @@ func TestFeedVoids00168_TheWriterAndItsReach(t *testing.T) {
 	}
 	for _, c := range []struct{ role, table, priv, want string }{
 		{"tappa_feedwriter", "punch_events", "SELECT", fvReadColumns},
-		{"tappa_feedwriter", "punch_events", "INSERT", "tenant_id,seq,punch_id,punch_tenant_id,roles,version,status,punch_time,recorded_at,channel," +
-			"direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source"},
+		{"tappa_feedwriter", "punch_events", "INSERT", feedwriterEventInsertColumns},
 		{"tappa_feedwriter", "punch_events", "UPDATE", ""},
 		{"tappa_feedwriter", "tenants", "SELECT", "id,api_enabled_at,api_code,feed_corrections_from"},
 	} {
@@ -475,7 +474,7 @@ func TestFeedVoids00168_TheDown(t *testing.T) {
 			"trigger":                              "0",
 			"body":                                 fvBody00112MD5,
 			"tappa_feedwriter SELECT punch_events": "",
-			"tappa_feedwriter INSERT punch_events": feedEventInsertColumns,
+			"tappa_feedwriter INSERT punch_events": holdingEventInsertColumns,
 			"tappa_feedwriter SELECT tenants":      "id,api_enabled_at,api_code",
 		} {
 			if at167[k] != want {

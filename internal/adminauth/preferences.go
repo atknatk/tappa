@@ -89,14 +89,21 @@ func (k UnitKey) venueOnly() bool { return k == PrefPanelBranch }
 func (k ColumnsKey) known() bool { return k == PrefShiftsColumns || k == PrefWorkHoursColumns }
 
 // AnnouncementKey names a one-time panel announcement a membership dismisses (T21, migration 00165). The set is closed (00165's
-// CHECK). Who is SHOWN an announcement is the panel's (internal/handler, announcement.go); a row only says that this membership
-// pressed Dismiss -- like every preference here it is never a permission.
+// CHECK, one key wider in 00168). Who is SHOWN an announcement is the panel's (internal/handler, announcement.go); a row only
+// says that this membership pressed Dismiss -- like every preference here it is never a permission.
 type AnnouncementKey string
 
 // PrefOvertimeAnnouncement is the overtime release's announcement (T21 (a): head office of a business on the Work Hours switch).
 const PrefOvertimeAnnouncement AnnouncementKey = "announce.overtime"
 
-func (k AnnouncementKey) known() bool { return k == PrefOvertimeAnnouncement }
+// PrefFeedCorrectionsAnnouncement is Faz F's announcement (M17-46, migration 00168): drawn while the business's feed carries
+// corrections and M17-53's manual read path is on, for the owner and head office, never for a suspended business. Its text
+// waits for the user's approval; until then nothing draws it.
+const PrefFeedCorrectionsAnnouncement AnnouncementKey = "announce.feed-corrections"
+
+func (k AnnouncementKey) known() bool {
+	return k == PrefOvertimeAnnouncement || k == PrefFeedCorrectionsAnnouncement
+}
 
 // dismissedValue is a dismissal's one stored value.
 const dismissedValue = `{"dismissed": true}`

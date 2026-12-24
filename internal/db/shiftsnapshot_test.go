@@ -413,8 +413,9 @@ func TestShiftSnapshot00095_TheAlterScansNothing(t *testing.T) {
 func TestShiftSnapshot00095_TheDownRefusesASnapshotAndOtherwiseGivesBack(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, shiftSnapshotFile)
-	// qrLiveDownTables since M16-19: the walk below starts with 00113's and 00112's Downs (qlDown).
-	lockForDowns(t, ctx, tx, qrLiveDownTables)
+	// qrLiveDownTables since M16-19: the walk below starts with 00113's and 00112's Downs (qlDown); since M17-46
+	// with 00168's before them (qlWalkTables).
+	lockForDowns(t, ctx, tx, qlWalkTables)
 	head := ssRead(t, ctx, tx)
 
 	t.Run("a snapshot refuses the Down", func(t *testing.T) {
@@ -480,8 +481,8 @@ func TestShiftSnapshot00095_TheDownRefusesASnapshotAndOtherwiseGivesBack(t *test
 			if want := cgString(t, sp, cgAllColumnsBut); at94.appInsert != want {
 				t.Errorf("after 00095's Down tappa_app INSERTs\n %s\nwant every column but id and created_at\n %s", at94.appInsert, want)
 			}
-			if extra := strongTableLocksOutside(t, ctx, sp, qrLiveDownTables); len(extra) > 0 {
-				t.Errorf("the Downs took a strong lock on %v, outside the three 00112's names", extra)
+			if extra := strongTableLocksOutside(t, ctx, sp, qlWalkTables); len(extra) > 0 {
+				t.Errorf("the Downs took a strong lock on %v, outside the tables 00168's and 00112's name", extra)
 			}
 			opRunSection(t, ctx, sp, up, "00095 Up again")
 			clUp(t, ctx, sp)

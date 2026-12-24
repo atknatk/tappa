@@ -285,6 +285,9 @@ var opAtVersionSkips = map[int]string{
 	164: "the lock snapshot's planned minutes and their CHECKs (M17-39) -- no operator object; its Down takes ACCESS " +
 		"EXCLUSIVE on work_week_lock_people and refuses while a version 2 snapshot row exists -- rows the grid's lock " +
 		"tests commit",
+	168: "a void's event in the punch feed, the switch on tenants and the announcement's dismissal key (M17-46) -- no " +
+		"operator object; its Down takes ACCESS EXCLUSIVE on tenants, transaction_voids, punch_events and " +
+		"admin_preferences and refuses while a void's event or a dismissal of the key exists",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file
