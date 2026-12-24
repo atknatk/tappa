@@ -9197,6 +9197,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 11. Log ve çıktı: tip, gerekçe, ad yok (tarama ya da test).
 12. Plan maliyeti tohumda ölçülür ve karta yazılır: bir şubenin ayı için kişi sayısı, sorgu sayısı, süre. Emsal M17-37'nin
     `ParityCutoffs` ölçümüdür.
+    - **Ölçüldü (CI, 2026-12-23):** `TestOvertimePlan_ABranchsMonthOnTheSeed`, run 51462661330 (`m17-38-code` `4910f3f1`), `check`
+      işi. Grid paketi geçti; geçen paket log basmaz, kesin rakamlar o koşunun **Summary** sekmesinde, `M17-38 Kabul 12` satırları
+      (M17-15'in emsali). Rakamlar okununca buraya yazılır.
 13. `make gen`, gofmt/vet/staticcheck (`GOTOOLCHAIN=go1.26.12`), redline; büyük testler CI'da bir kez.
 
 **D testleri.** OT-01…09, MN-01…11 (LR-01…03 M17-09'dadır; GC-01…04 M17-39'undur).
@@ -9437,6 +9440,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
      (ölçüldü, 2026-12-22).
 10. **Plan maliyeti.** Grid isteği haftanın kişileri için M17-38'in okuyucusunu bir kez çağırır; kişi başına sorgu yoktur. Tohumda bir
     birimin haftası ölçülür ve karta yazılır (M17-37'nin `ParityCutoffs` ölçümü emsal).
+    - **Ölçüm:** `TestGridPlan_AUnitsWeekOnTheSeed` (`m17-39-code` `7267ed35`): tek grid okuması (sütunlar ve plan), satır, ifade,
+      süre, birden çok gönderilen ifade adı ve her okumanın `EXPLAIN ANALYZE`'ı; ölçer, kapı değildir. Rakamlar `2aed898d`'nin CI
+      koşusunun **Summary** sekmesinde, `M17-39 choice 10` satırları. Rakamlar okununca buraya yazılır.
 
 **Kapsam.** Dört sütun ve footer'ları; sütun menüsü ve tercihi; görüntünün `planned_minutes`'ı (ve T7 (b)'de `fixed_minutes`'ı),
 `figures_version` `2` ve freezer'ın yazması; `shifts.PlannedMinutes`; ADR 0053'ün Faz E notuna `planned_minutes` ve sürüm `2`; XLSX'in sütunları (T15'e göre); Shifts ipuçları (T12'ye göre).
@@ -9901,15 +9907,29 @@ koşusunun adıyla verir. **Hiçbir satır CI onu göstermeden kapanmaz.** Bu ta
 | 3 | **Rota envanteri** | `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass` (`cmd/tappa/approuter_test.go`) ve `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk` (`internal/handler/routewalk_test.go`). Faz E'nin tek yazma rotası sütun menüsüdür (`POST /admin/work-hours/columns`, sınıf 0; `TestWorkHours_TheRoutesAreInTheInventory`); Overtime sayfasının rotaları M17-40'ındır. | yapıcı | açık — CI'da okunmadı |
 | 4 | **Tek yol** | `TestOvertime_OnlyTheReaderCallsTheEngine` (M17-38 Kabul 5), `TestFixed_ComesFromTheReaderAlone` (M17-39 Kabul 3, Fixed), `TestPlanned_OnlyShiftsLaysThePlanOut` (M17-39 Kabul 3, plan), M17-40 Kabul 9'un testi (adı kapanışta M17-40'ın dalından okunur), `TestParitySwitch_EveryAskerIsOnTheClosedList` (`parityAskers`). | yapıcı | açık — CI'da okunmadı |
 | 5 | **Tap yolu** | Faz E tap yoluna dokunmaz: `TestDecide_` önekli tablolar ve tap goldenları değişmeden geçer (satır 1'in koşusu). | yapıcı | açık |
-| 6 | **Goldenlar** | `TestHoldinglessPanels_AreByteIdenticalToTheGolden` (`reports.golden`, `anomalies.golden`) ve `TestHoldinglessViews_AreByteIdenticalToTheGolden`. Bayt aynılığı yalnız bu ikisi için iddia edilir. Shifts'in T12 (a) ipucu (M17-39 seçim 8) Shifts'in kendi grid ve şablon testleriyle ölçülür; ipucu bu taslağın günü yazılmamıştır. | yapıcı | açık — seçim 8 kodlanmadı |
+| 6 | **Goldenlar** | `TestHoldinglessPanels_AreByteIdenticalToTheGolden` (`reports.golden`, `anomalies.golden`) ve `TestHoldinglessViews_AreByteIdenticalToTheGolden`. Bayt aynılığı yalnız bu ikisi için iddia edilir. Shifts'in T12 (a) ipucu (M17-39 seçim 8, `m17-39-code` `25216c40`) Shifts'in kendi testleriyle ölçülür: `TestShifts_TheHeadersSayWhatTheyCount` ipucunu, `TestShifts_TheTwoViews` değişmeyen rakamları. | yapıcı | açık — ipucu kodlandı, CI'da okunmadı |
 | 7 | **Kapsam ölçümü** | `go test -cover ./internal/domain/overtime` CI'da bir kez, %90+ (M17-38 seçim 1); sonuç `state.md`'ye. | koordinatör | açık |
-| 8 | **Plan maliyeti** | Üç tohum ölçümü tek tabloda: `TestOvertimePlan_ABranchsMonthOnTheSeed` (M17-38 Kabul 12), `TestGridPlan_AUnitsWeekOnTheSeed` (M17-39 seçim 10), M17-40 seçim 11'in ölçümü. Rakamlar CI işinin Summary sekmesindedir (geçen paket log basmaz); koşu numarasıyla yazılır. | yapıcı · koordinatör (Summary'nin okunması) | açık — rakam okunmadı |
+| 8 | **Plan maliyeti** | Üç tohum ölçümü tek tabloda: `TestOvertimePlan_ABranchsMonthOnTheSeed` (M17-38 Kabul 12), `TestGridPlan_AUnitsWeekOnTheSeed` (M17-39 seçim 10), M17-40 seçim 11'in ölçümü. Rakamlar CI işinin Summary sekmesindedir (geçen paket log basmaz): M17-38 run 51462661330, M17-39 `2aed898d`'nin koşusu. | yapıcı · koordinatör (Summary'nin okunması) | **bekler** — rakam okunmadı |
 | 9 | **Geri alma** (T7, T10'a bağlı) | Faz E'nin görüntü migration'ının `Down`'u: satırsızda temiz, `tappa_app`'le 42501, Faz E görüntüsü varken kalıcı 55000; `deploy/README.md` notu ve 55000'i pinleyen test. Migration T7/T10'un cevabını bekler (M17-38 *Bekleyen*: seçim 10'un migration'ı). | yapıcı | **bekler** — ölçüldü 2026-12-24: hiçbir uzak dal 00162'yi aşmıyor, `figures_version` hiçbir migration'da yok |
 | 10 | **Migration numarası** | M16 Faz H'ye ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık — bugünkü son numara 00162 (bütün uzak dallar, 2026-12-24) |
 | 11 | **T22 (a) sayımı** (T8'e bağlı) | Üretimde `figures_version IS NULL` olan kilitli birim-hafta sayısı, işletme başına; ad ve kimlik okunmaz; M17-37'nin salt-okur komut emsali, kullanıcı adımı. Sütun satır 9'un migration'ıyla doğar. | kullanıcı (komut) · yapıcı (komut metni) | **bekler** — sütun yok |
 | 12 | **CLAUDE.md** | Q96 usulüyle önerilen satırlar ayrı `docs(claude)` commit'leriyle ya da açık olarak kayıtlı: M17-38 seçim 1'in `internal/domain/overtime/` satırı, M17-40 seçim 13'ün `overtime.go` satırı. | koordinatör | açık |
 | 13 | **Devir** | Faz F'nin devir notları (M17-45'in `/v1` izni dahil) yeniden okunur; yerini bulmayan madde kapanış notuna. | yapıcı | açık |
 | 14 | **T18 (a) — veri kalitesi uyarısı** | Overtime sayfasında, tablonun üstünde, eksik kontrat ya da tip uyarısı (M17-40; kaynağın ikinci uyarısı backlog'da). Testi M17-40'ın dalındadır; adı kapanışta okunur. | yapıcı (M17-40) | açık — M17-40 birleşmedi |
+
+**Faz F'ye devir — yeri yok (kapanış notu taslağı, 2026-12-24).** Devir notlarının kuru okuması (M17-41 *Devir*): aşağıdakilerin Faz F
+tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işidir; burada yalnız adlandırılır. Satır numaraları bu dosyanın
+`m17-41-close` `8dfd859f`'teki hâlinedir.
+- **Ad normalizasyonu `/v1`'de** (M17-05, satır 2012; M17-06, satır 2182): panelin İK formlarına uygulanır, `/v1` yazmaları Faz F'ye
+  kadar değişmez. M17-43'ün satırı anmaz.
+- **`/v1`'de pasif çalışana `active:true` = yeni satır** (M17-07, K-25; satır 2462): *"Faz F'ye kadar aynen kalır"*. Hiçbir satır anmaz.
+- **`/v1` iptal ucu** (M17-29, satır 7225 ve 7313): *"Faz F'nin `/v1`'i aynı domain fonksiyonunu çağırır"*. M17-46 düzeltmelerin akışını
+  okunur kılar; yazma ucunun yeri yoktur.
+- **Bordro ihracı** (M17-40 *Kapsam dışı*, satır 9738: *"Faz F, M17-42…"*). Hiçbir satır anmaz.
+- **`/v1`'in fazla mesai ucu** (M17-40 *Kapsam dışı*, satır 9740). Hiçbir satır anmaz.
+- **`leave_records.origin`'e `api`** (M17-20, satır 4750: CHECK o gün genişler, M17-45). M17-41'in devir notunda M17-45'e yazılıdır; M17-45'in
+  tablo satırı anmaz (kart doğarken girer).
+
 
 > **Devir notu (2026-12-21, Faz C planından) — M17-38, M17-39, M17-45.**
 > - **M17-38:** haftalık yükümlülüğün izin kesintisi tek modelin **onaylı** kayıtlarındandır. Bekleyen ve planlı kayıt hiçbir şey kredi
