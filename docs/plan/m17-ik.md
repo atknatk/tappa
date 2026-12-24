@@ -9032,6 +9032,12 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
      satırındaki `full` koşusunun emsali, `grid/figures.go:130`). Görünüm ve eş mekân için **T6**'ya bakın.
    - İzleyicinin görünümü yalnız **kişi kümesini** süzer, dakikayı değil.
    - Kovaya düşmeyen punch (`Unbucketed > 0`) haftayı *eksik* işaretler (M17-32 seçim 7'nin kuralı); rakam yine verilir.
+     - **Not (2026-12-24):** DB'den **ulaşılamaz**: her kesim sütunu `< '24:00'` CHECK'lidir ve `ParityCutoffs` From−2..Through+4'ü okur;
+       okuyucunun çektiği her punch'ın `BusinessDayAt`'e sorduğu günler (d−1..d+3) bu aralıktadır, DST kenarında çözülmeyen punch
+       `mayFallIn` dışında kalır. Ölçüldüğü yer: saf motor (`TestWeek_StatesAndMarks`, `TestNet_IncompleteAndSkippedWeeks`) ve okuyucunun
+       hafta başına `ParityDays` çağrısının saf testi (`TestOvertimeWeeks_AnUnbucketedPunchMarksOnlyTheWeeksItCouldFallIn`). Hafta başına
+       çağrı hata değildir: motor çözülmeyen punch'ı yalnız takvim günü ya da komşusu aralıktaysa sayar, yani tek bir kötü kesim ayın her
+       haftasını değil, punch'ın düşebileceği bir ya da (Pazar/Pazartesi'de) iki haftayı eksik işaretler. Kapanmadı: ulaşılamaz.
    - `ParityDays`'in `leave` argümanı okuyucunun **kendi** kredi kümesinin izin günleridir (seçim 7'nin onaylı, `Rest` olmayan günleri;
      T4 (b)'de ücretli tatil de). `Day.LeaveOnPunchedDay` o günü krediden düşürür (Q92 (a)). Grid'in görünüme süzülmüş `homeLeave`'i
      (`figures.go:125`) bu koşuya verilmez.

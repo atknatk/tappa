@@ -4,7 +4,11 @@ package grid_test
 // a Monday 03:00 check-out (choice 6), a person whose only punches wait or were refused (choice 8), and acceptance 2's
 // credit cases against the real database (the three sick tiers, a holiday and leave on one day, a holiday on a weekly
 // off, a leave day outside the employment window). Every figure is read through grid.Service.Overtime; the numbers are
-// the card's rules on a 40 h contract with the preset divisor (a credit day is 2400 / 6 = 400 minutes).
+// the card's rules on a 40 h contract with the preset divisor (a credit day is 2400 / 6 = 400 minutes). Every query is
+// w.query's: at w.over() (the Monday after the world's week, 12:00 local) under the provisional rule (b), the people hired
+// on the world's Monday (fromTheWeek) so the month's earlier weeks -- over at that instant too -- score nothing. The one
+// clock read is the world's week (newGridWorld); every instant after it is derived from that week, so no edge needs
+// staying clear of.
 
 import (
 	"testing"
@@ -68,11 +72,13 @@ func (w *gridWorld) holidayOn(i int, paid bool) uuid.UUID {
 // cutoff, so Sunday's business day and the scored week's: 2580 worked, 180 over, and nothing of the pair in the
 // week after. CONTROL: early's check-out at Monday 06:00 is past the cutoff, the next week's Monday -- the scored week
 // keeps the Sunday check-in alone (no pair), 2160 worked and a 240 deficit. The next Monday may be the next month's
-// (the world's week can be its month's last); the reader's fetch reaches it either way.
+// (the world's week can be its month's last); the reader's fetch reaches it either way, and the next week is read in
+// its own month.
 func TestOvertimeDB_AMondayBeforeTheCutoffIsTheWeekBefore(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
 	svc = w.overtimeService(svc)
 	late, early := w.person(w.a), w.person(w.a)
+	w.fromTheWeek(late, early)
 	for _, p := range []uuid.UUID{late, early} {
 		w.staff(p, "monthly")
 		w.workDays(p, 0, 1, 2, 3)
@@ -82,7 +88,12 @@ func TestOvertimeDB_AMondayBeforeTheCutoffIsTheWeekBefore(t *testing.T) {
 	w.tap(early, w.a, 7, 6, "out")
 
 	by := w.score(svc, w.query(late, early))
+	// The next week is read in the month that owns it: when the world's week is its month's last, that is the next
+	// month, and reading it in the world's month would find no such week (the control would hold vacuously).
 	next := workweek.WeekOf(w.week.Monday().AddDays(7))
+	nq := w.query(late, early)
+	nq.Month = next.OwningMonth()
+	nextBy := w.score(svc, nq)
 	for _, c := range []struct {
 		name                    string
 		id                      uuid.UUID
@@ -99,10 +110,18 @@ func TestOvertimeDB_AMondayBeforeTheCutoffIsTheWeekBefore(t *testing.T) {
 		if m.Overtime != c.over || m.Deficit != c.shortfall {
 			t.Errorf("%s: the month's net %+v; want %d over, %d short (the scored week alone)", c.name, m.Totals, c.over, c.shortfall)
 		}
-		for _, r := range m.Weeks {
-			if r.Week == next && r.Worked != 0 {
+		found := false
+		for _, r := range nextBy[c.id].Month.Weeks {
+			if r.Week != next {
+				continue
+			}
+			found = true
+			if r.Worked != 0 {
 				t.Errorf("%s: the next week worked %d; want 0 (the check-out has no check-in of its own business day there)", c.name, r.Worked)
 			}
+		}
+		if !found {
+			t.Fatalf("CONTROL: %s: the month %v holds no week %v", c.name, nq.Month, next)
 		}
 	}
 }
@@ -116,6 +135,7 @@ func TestOvertimeDB_AWaitingOrRefusedPunchIsAPunch(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
 	svc = w.overtimeService(svc)
 	waiting, refused, idle := w.person(w.a), w.person(w.a), w.person(w.a)
+	w.fromTheWeek(waiting, refused, idle)
 	for _, p := range []uuid.UUID{waiting, refused, idle} {
 		w.staff(p, "monthly")
 	}
@@ -186,6 +206,7 @@ func TestOvertimeDB_EverySickTierIsAWholeCreditDay(t *testing.T) {
 	}
 
 	p := w.person(w.a)
+	w.fromTheWeek(p)
 	w.staff(p, "monthly")
 	w.leaveDays(p, "sick", k, k+2)
 	var worked []int
@@ -207,8 +228,8 @@ func TestOvertimeDB_EverySickTierIsAWholeCreditDay(t *testing.T) {
 }
 
 // TestOvertimeDB_AHolidayCreditsOnceAndOnARestDay (M17-38 choice 7, acceptance 2; Q69 (a), Q89 (a)): the business has a
-// paid holiday on Wednesday, a deleted one on Monday and an unpaid one on Tuesday; the setting has no row, so it is the
-// preset's (on).
+// paid holiday on Wednesday, a deleted one on Saturday and an unpaid one on Sunday (a live paid weekend holiday would
+// credit, Q89 (a)); the setting has no row, so it is the preset's (on).
 //   - both: annual leave on Wednesday and Thursday -- Wednesday is holiday and leave and counts ONCE: two credit days
 //     (800), 1600 owed, and Monday, Tuesday and Friday's 1620 are 20 over (counted twice: 420);
 //   - rest: weekly off on Wednesday and Thursday -- the rest label credits nothing, the holiday on it credits a day: one
@@ -222,11 +243,14 @@ func TestOvertimeDB_AHolidayCreditsOnceAndOnARestDay(t *testing.T) {
 	w, svc, _ := newGridWorld(t)
 	svc = w.overtimeService(svc)
 	w.holidayOn(2, true)
-	gone := w.holidayOn(0, true)
+	// The two controls fall on days nobody works (Saturday, Sunday): a holiday on a worked day credits under T4 (a)
+	// but would not if T4 were reopened, and a control there would then hold whatever the deleted and unpaid rules do.
+	gone := w.holidayOn(5, true)
 	w.exec(`UPDATE public_holidays SET deleted_by = $3 WHERE tenant_id = $1 AND id = $2`, w.tenant, gone, w.head)
-	w.holidayOn(1, false)
+	w.holidayOn(6, false)
 
 	both, rest, plain := w.person(w.a), w.person(w.a), w.person(w.a)
+	w.fromTheWeek(both, rest, plain)
 	for _, p := range []uuid.UUID{both, rest, plain} {
 		w.staff(p, "monthly")
 	}
@@ -263,6 +287,7 @@ func TestOvertimeDB_AHolidayCreditsOnceAndOnARestDay(t *testing.T) {
 	off.exec(`INSERT INTO hr_settings (tenant_id, leave_divisor, weekly_off_cap, annual_default_days, badge_amber_days, holiday_credit) VALUES ($1, 6, 1, 24, 3, false)`, off.tenant)
 	off.holidayOn(2, true)
 	q := off.person(off.a)
+	off.fromTheWeek(q)
 	off.staff(q, "monthly")
 	off.workDays(q, 0, 1, 3, 4)
 	if r := off.weekOf(off.score(offSvc, off.query(q))[q].Month); r.CreditDays != 0 || r.Owed != 2400 || r.Deficit != 240 {
