@@ -1,7 +1,7 @@
 -- 00165 -- M17 Faz E, T21 (a) (docs/plan/m17-ik.md M17-41 "Kapsam — yayın" 3; ADR 0052 "Faz E kapandı" 11; kullanıcı kararı
 -- 2026-12-24 (duyuru onay), koordinatör iletti): the overtime release's one-time panel announcement, dismissed per MEMBERSHIP.
 --
--- THE NUMBER: 00163 and 00164 are taken on another branch (builder A); this file is 00165 so the two can land in either order.
+-- THE NUMBER: 00163/00164 (`m17-t7-t10-snapshot`) land first; no persistent database migrates between the two merges.
 --
 -- THE SMALLEST HONEST STORAGE IS 00128's TABLE. A dismissal is a membership's own display preference -- like a grid's columns,
 -- it changes nobody's data and opens nothing -- so it is one more key in admin_preferences' closed set, not a new table:

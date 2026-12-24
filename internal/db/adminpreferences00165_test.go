@@ -193,3 +193,25 @@ func TestAdminPreferences00165_TheDownAndTheUp(t *testing.T) {
 		}
 	})
 }
+
+// TestAdminPreferences00165_TheUpRefusesWithoutTheConstraint: the Up's first guard -- on a table whose key CHECK is not there
+// (a database not migrated in order), the Up is 55000 naming the missing constraint and changes nothing: no CHECK is added. In
+// this test's transaction (rolled back), with the table taken first.
+func TestAdminPreferences00165_TheUpRefusesWithoutTheConstraint(t *testing.T) {
+	ctx, tx := opTx(t)
+	up, _ := opMigrationSections(t, annFile)
+	lockForDowns(t, ctx, tx, annDownTables)
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		aiExec(t, ctx, sp, `ALTER TABLE public.admin_preferences DROP CONSTRAINT admin_preferences_key_known`)
+		err := holdingNestedRun(t, ctx, sp, up)
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != sqlstatePrerequisiteState ||
+			!strings.Contains(pg.Message, "migration 00165 (T21) widens admin_preferences_key_known, and the constraint is not there") {
+			t.Fatalf("the Up without the constraint answered %v, want 55000 naming the missing constraint", err)
+		}
+		if n := opInt(t, ctx, sp, `SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.admin_preferences'::regclass
+		                           AND conname = 'admin_preferences_key_known'`); n != 0 {
+			t.Errorf("the refused Up left %d key CHECKs, want 0 (nothing changed)", n)
+		}
+	})
+}
