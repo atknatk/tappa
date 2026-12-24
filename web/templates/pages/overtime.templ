@@ -64,6 +64,9 @@ templ overtimeBoard(v OvertimeView) {
 				The Overtime column on Work Hours is one week at one unit, before netting. The figures here are the whole
 				month per person, after it.
 			</p>
+			if v.Window != "" {
+				<p class="max-w-3xl text-sm text-ink/70">{ v.Window }</p>
+			}
 			if v.TooMany {
 				@components.PanelNotice(components.ToneWarn, "There are too many records to count this month") {
 					<p>This month holds more records than the page can count at once, so no figure is drawn: a total that leaves records out would read as complete. Nothing was changed.</p>
@@ -77,6 +80,9 @@ templ overtimeBoard(v OvertimeView) {
 					<p>Nobody at { v.Where } was employed in a week of { v.Month }.</p>
 				}
 			} else {
+				if v.Totals != nil {
+					@overtimeSummary(*v.Totals)
+				}
 				@overtimeTable(v)
 			}
 		}
@@ -104,6 +110,22 @@ templ overtimeTable(v OvertimeView) {
 					@overtimeTr(v, r)
 				}
 			</tbody>
+			if v.Totals != nil {
+				<tfoot>
+					<tr>
+						<th scope="row" class="font-normal" colspan={ strconv.Itoa(len(v.Weeks) + 1) }>Total overtime</th>
+						<td class="shift-num font-semibold">
+							@overtimeFigure(v.Totals.Overtime, "")
+						</td>
+					</tr>
+					<tr>
+						<th scope="row" class="font-normal" colspan={ strconv.Itoa(len(v.Weeks) + 1) }>Total deductions</th>
+						<td class="shift-num font-semibold">
+							@overtimeFigure(v.Totals.Deductions, "")
+						</td>
+					</tr>
+				</tfoot>
+			}
 		</table>
 	</div>
 }
@@ -164,6 +186,9 @@ templ overtimeCell(c OvertimeCellView) {
 	if c.Hint != "" {
 		<span class="sr-only">{ ", " + c.Hint }</span>
 	}
+	if c.Credit != "" {
+		<span class="block font-sans text-xs text-ink/70">{ c.Credit }</span>
+	}
 	if c.Partial {
 		<span class="block font-sans text-xs text-ink/70">started or left mid-week</span>
 	}
@@ -181,6 +206,33 @@ templ overtimeFigure(f OvertimeFigure, hint string) {
 			title={ hint }
 		}
 	>{ f.Text }</span>
+}
+
+// overtimeSummary is T20 (a)'s two totals above the table: the month's overtime and its deductions, apart -- payroll
+// pays the one and deducts the other, so neither cancels the other.
+templ overtimeSummary(t OvertimeTotalsView) {
+	<dl class="grid max-w-xl grid-cols-2 gap-3">
+		<div class="stat-card">
+			<dt class="lbl">Overtime</dt>
+			<dd class="font-mono text-3xl">
+				@overtimeFigure(t.Overtime, "")
+			</dd>
+			<dd class="text-sm text-ink/70">{ t.OvertimePeople }</dd>
+		</div>
+		<div class="stat-card">
+			<dt class="lbl">Deductions</dt>
+			<dd class="font-mono text-3xl">
+				@overtimeFigure(t.Deductions, "")
+			</dd>
+			<dd class="text-sm text-ink/70">{ t.DeductionsPeople }</dd>
+		</div>
+	</dl>
+	if t.Incomplete {
+		<p class="text-sm text-ink">
+			<span class="wh-incomplete">Incomplete</span>
+			{ " " }A person's month has records in no total, so these totals may be short.
+		</p>
+	}
 }
 
 // overtimeGaps is T18 (a)'s warning above the table (choice 12): the rows whose card leaves their overtime off, each a

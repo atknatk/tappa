@@ -3,8 +3,8 @@ package pages
 import "strconv"
 
 // OvertimeView is the Overtime page (M17-40): a payroll month of people, each week's signed balance and the month's
-// result. Every figure is a string the handler printed from the overtime reader's minutes; the template computes
-// nothing, and draws no footer, no summary and no credit line (Bekleyen: T20, T17).
+// result, the window note, and the month's two totals. Every figure is a string the handler printed from the overtime
+// reader's minutes; the template computes nothing.
 type OvertimeView struct {
 	PanelChrome
 	// Month is the month's label ("June 2026"); Step is its stepper.
@@ -21,12 +21,27 @@ type OvertimeView struct {
 	Person string
 	// Where is the view's name in the sentences: "all branches" for head office, the branch's name for a branch.
 	Where string
+	// Window is choice 8's window note (T5 (b), T6 (a)): the month's run of days, where the hours are counted, and
+	// when a week is counted. "" draws none.
+	Window string
+	// Totals is T20 (a)'s summary and footer; nil draws neither (a month past the read cap, or no row).
+	Totals *OvertimeTotalsView
 	// Gaps is T18 (a)'s warning (choice 12): the view's rows whose card leaves their overtime off, with what is missing.
 	// Built from the rows alone, so a branch's lists only its own people.
 	Gaps []OvertimeGapView
 	// Weeks are the weeks the month owns, as column heads.
 	Weeks []OvertimeWeekHead
 	Rows  []OvertimeRowView
+}
+
+// OvertimeTotalsView is T20 (a): the month's overtime and its deductions as two totals -- each the sum of the people's
+// own month figure of that kind, never netted against each other (one person's overtime does not cancel another's
+// shortfall) -- each with the number of people it adds.
+type OvertimeTotalsView struct {
+	Overtime, Deductions             OvertimeFigure
+	OvertimePeople, DeductionsPeople string
+	// Incomplete: a counted person's month has records no business day took.
+	Incomplete bool
 }
 
 // OvertimeGapView is one person of the data-quality warning: their card's address ("" when the card does not open
@@ -76,6 +91,9 @@ type OvertimeCellView struct {
 	Incomplete bool
 	// Hint is the week's worked, due and leave-credit minutes, in words.
 	Hint string
+	// Credit is T17 (a)'s line under the balance: the week's credit days as one count, of no kind ("2 credit days");
+	// "" draws none.
+	Credit string
 	// Href opens the person's home unit's week on Work Hours; "" when there is none to open.
 	Href string
 }

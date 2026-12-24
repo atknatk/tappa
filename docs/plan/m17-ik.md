@@ -9685,7 +9685,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
    - Bitmemiş hafta: *"week not over"*. T5 (a) ise kural Pazar takvim gününün bitişidir; T5 (b) ise kişinin Pazar iş gününün bitişi.
    - Aksi hâlde işaretli bakiye `+2h 5m` / `-1h 30m` / `0h 0m`:
      - negatif `tomato` ve metin eksisi; 0 soluk; tabular rakam;
-     - altında kredi satırı (**T17**);
+     - altında kredi satırı (**T17 (a)**): *"{n} credit day(s)"* — motorun haftalık kredi günü sayısı, izin ve tatil birlikte, tipsiz;
+       kredi günü olmayan haftada satır yok;
      - kısmi istihdam haftasında *"started or left mid-week"*.
    - Kilitli hafta okuyucunun cevabıdır (T7, T10). Faz E öncesi kilit (`figures_version` NULL) T8'e göre: T8 (a) ise hücre *"Not computed when the week was
      locked"* der ve Month Net *"—"* olur; T8 (b) ise net o hafta olmadan hesaplanır ve *"incomplete"* işareti taşır.
@@ -9700,15 +9701,19 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
    - `no_punches` istisnası satırda adlandırılır: Month Net hücresinin altında *"no punches — no deduction"*.
 7. **Month Net** (HR-REF §4.4.3).
    - İşaretli net, kalın; negatif `tomato`; ikisi de 0 ise *"—"*.
-   - Footer ve özet kutucuğu **T20**'dir.
+   - Özet ve footer (**T20 (a)**): iki toplam, tablonun üstünde iki kutucuk (*"Overtime"*, *"Deductions"*, her biri kaç kişiyi topladığıyla)
+     ve tablonun altında iki satır (*"Total overtime"*, *"Total deductions"*). Her toplam kişilerin kendi ay rakamının toplamıdır; biri
+     ötekine netlenmez. Uygunsuz kişi ve sıfır ay ikisine de girmez; sayılan bir ayın *Incomplete* işareti toplamların altında bir cümledir.
+     Okuma tavanını aşan ayda ikisi de yok. Tam sayı dakika, float yok.
    - Para sütunları (*Payable*, özet kutucuğunun parası) yoktur (Ç6).
 8. **Metinler** (öneri; `tappa-brand` okunarak kesinleşir).
    - Giriş (kendi metnimiz; anlamı PAGES §C'nin giriş cümlesinindir): *"Overtime in {Month Year} at {branch}, for staff with weekly
      contract hours. Approved leave reduces the hours a week is due, and the month is netted: each person shows overtime or a
      deduction, not both."*
-   - Pencere notu (cevapları T6 (a) ve T5 (b); metni henüz çizilmedi, aşağıda *Bekleyen*): ayın haftalarının tarih aralığını, saatlerin hangi şubelerden sayıldığını
-     ve bitmemiş ayda haftanın ne zaman sayıldığını söyler. Metni T6'nın (bütün şubeler ya da şubenin görünümü) ve T5'in cevabıyla
-     yazılır. Kaynağın bordro ekranına göndermesi alınmaz; Tappa'da bordro ekranı yok.
+   - Pencere notu (T6 (a), T5 (b); `m17-t17-t20-page`'de çizildi, kendi metnimiz): *"This payroll month runs from {Mon 1 Jun} to
+     {Sun 28 Jun}. Hours count at every venue a person worked, so a branch sees the same figure as head office. A week counts once the
+     person's Sunday business day is over; until then it says "week not over"."* Tarihler ayın sahip olduğu ilk Pazartesi ve son
+     Pazar'dır (Perşembe kuralı). Kaynağın bordro ekranına göndermesi alınmaz; Tappa'da bordro ekranı yok.
    - Netlenmediği hatırlatılır: Work Hours'un Overtime sütunu (M17-39 seçim 7) haftalık ve birim başınadır, bu sayfa net (PAGES §C.7).
 9. **Kontroller ve durumlar.**
    - Ay adımlayıcısı `‹ ›` (aria *"Earlier month"* / *"Later month"*), etiket *"Payroll month"*. Varsayılan işletme diliminde bu ay;
@@ -9837,14 +9842,17 @@ Work Hours bağlantısı; T18'e göre uyarı.
   (bordronun okunuşu) sapar; ne bir kullanıcı kararına ne kaynağa dayanır.
 - **T6 → (a), T9 → (a)** (M17-38 *Cevaplar*): şube görünümü okuyucuyu merkezin cevaplarıyla çağırır, kişi başına merkezin rakamı
   (`TestOvertime_ABranchGetsHeadOfficesFigure`). *"Henüz yok"* cümlesi ve `Pending` kalktı. Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti.
-- **Açık:** T17, T20 ve kilitli hafta (T7, T8, T10) — kullanıcı 2026-12-24 07:05Z'de cevapladı; kayıtları kendi dallarında.
+- **T17 → (a)** hafta hücresinin kredi satırı tipsiz tek sayı (*"{n} credit day(s)"*); **T20 → (a)** iki toplam, fazla mesai ve kesinti
+  ayrı. Dayanak: kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti (ADR 0052 Faz E notu 18, 19). Çizimi `m17-t17-t20-page`
+  (`TestOvertime_TheCreditLineTheTotalsAndTheWindow`); K6: tahta hiçbir izin tipini adlandırmaz (aynı test).
+- **Açık:** kilitli hafta (T7, T8, T10) — kullanıcı 2026-12-24 07:05Z'de cevapladı; kaydı kendi dalında.
 
 **Cevaptan önce kodlanabilir (M17-40).**
 - Seçim 1 (rota, kapı, sekme), 2 (görünüm ve seçici, T19 (a)), 3 (satır kümesi), 4 (ev birimi), 6 (uygunsuzluk metinleri, T3 (a)),
   8 (metinler; kredi satırı ve pencere notu hariç), 9 (kontroller ve durumlar), 10, 11, 12 (uyarı, T18 (a)) ve 13.
 - Seçim 5'in kilitsiz haftası, kredi satırı hariç; seçim 7'nin kilitsiz ayı, footer ve özet kutucuğu hariç.
-- **Bekleyen:** seçim 5'in kredi satırı (T17), kilitli hafta hücresi (T7, T10) ve Faz E öncesi kilidin cümlesiyle Month Net'i (T8);
-  seçim 7'nin footer ve özet kutucuğu (T20); seçim 8'in pencere notu (cevapları T5 (b) ve T6 (a); metni çizilmedi).
+- **Bekleyen:** kilitli hafta hücresi (T7, T10) ve Faz E öncesi kilidin cümlesiyle Month Net'i (T8). Seçim 5'in kredi satırı (T17 (a)),
+  seçim 7'nin özet ve footer'ı (T20 (a)) ve seçim 8'in pencere notu `m17-t17-t20-page`'de çizildi.
   - T9 notu: şube kapsamı boş olan yönetici okuyucudan önce durdurulur (boş sayfa), T9 (a)'da da aynen.
 - **Çizildi (sayfa parity anahtarının arkasında canlı):** şube adı (seçim 8'in *"{branch}"*'i), *"netlendi"* hatırlatması ve T18 (a)
   uyarısı dilim 3a'da (`ff432d92`); seçim 10'un kehribar satırı dilim 3b'de. Kodlanabilir olup çizilmemiş madde kalmadı.

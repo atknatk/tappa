@@ -1929,10 +1929,16 @@ dayanak. Dayanağı ne bir kullanıcı kararı ne kaynağın bir bölümü olan 
     başlığında; Y2a'nın ötesine bir sayı sızar, kayıt sızmaz.
 17. **T14 → (a)** sınırlı ziyaretçinin Fixed ve Overtime'ı şubede *"—"*. kullanıcı kararı 2026-12-24 07:05Z, koordinatör iletti; Q99 (b)'nin en dar görünümü. Bedel: şube o
     ziyaretçinin fazla mesaisini görmez, merkez görür.
+18. **T17 → (a)** Overtime sayfasının hafta hücresi kredi günlerini tek, tipsiz bir sayı olarak yazar (*"2 credit days"*). kullanıcı kararı
+    2026-12-24 07:05Z, koordinatör iletti; K6 (tip sağlık verisi söyler: yarım ücretli gün yalnız hastalıkta). Adlandırılmış sapma: kaynağın
+    tipli dökümü.
+19. **T20 → (a)** Overtime sayfasının özeti ve alt toplamı iki toplamdır: fazla mesai ve kesinti ayrı, birbirine netlenmez. kullanıcı kararı
+    2026-12-24 07:05Z, koordinatör iletti. Adlandırılmış sapma: kaynağın tek işaretli toplamı; dayanağı yalnız kartın gerekçesi (bordro iki
+    kalemi ayrı okur).
 
-**Kayıt bekleyenler:** T7, T8, T10, T17, T20, T21 ve ADR 0053'ün Faz E notu (M17-38 seçim 15) — kullanıcı 2026-12-24 07:05Z'de
+**Kayıt bekleyenler:** T7, T8, T10, T21 ve ADR 0053'ün Faz E notu (M17-38 seçim 15) — kullanıcı 2026-12-24 07:05Z'de
 hepsinde öneriyi seçti (koordinatör iletti); her biri kendi dalında buraya girer. T5, T14 ve T20 koordinatörün onay listesindeydi ve
-oradan çıkarılmıştı (T5 ve T14 yukarıda 14 ve 17):
+oradan çıkarılmıştı (yukarıda 14, 17 ve 19):
 - T5'in önerisi HR-REF §4.4.1'in açık takvim Pazar'ından kartın kendi gerekçesiyle sapar (üçüncü göz, 2026-12-23);
 - T14'ünki kaynağa değil bir koordinatör kararına (Q99 (b), 2026-12-22) dayanır;
 - T20'ninki yalnız kartın kendi gerekçesine dayanır.

@@ -23,8 +23,15 @@ package handler
 // sees head office's one figure per person, as Work Hours draws it the branch's Fixed and Overtime (M17-39): a
 // duration, and nothing else of a place outside the view -- the amber row below still names no partner venue for it.
 //
-// NOT DRAWN YET. Waiting on their branches: the credit line (T17), the footer and summary (T20), a locked week's own
-// state (T7, T8, T10 -- every week is the live read, grid.LiveWeeks) and the window note.
+// THE CREDIT LINE, THE TOTALS AND THE WINDOW NOTE (the user's answers of 2026-12-24: T17 (a), T20 (a); choice 8). A
+// week cell carries its credit days as one count of no kind ("2 credit days", the engine's CreditDays): a kind --
+// unpaid, half-paid -- would tell a branch a person was ill (K6). The month has two totals, its overtime and its
+// deductions, each the sum of the people's own month figure of that kind: payroll pays the one and deducts the other,
+// so one person's overtime never cancels another's shortfall. The window note says the month's run of days, that
+// the hours are every venue's (T6 (a)) and when a week counts (T5 (b)).
+//
+// NOT DRAWN YET. Waiting on its branch: a locked week's own state (T7, T8, T10 -- every week is the live read,
+// grid.LiveWeeks).
 //
 // THE AMBER ROW (choice 10). A person whose worked records in the month sit at more than one venue -- each venue is one
 // unit by workhours.UnitOf's rule: the home venue the home unit, any other venue the venue's own -- is drawn amber with
@@ -40,8 +47,8 @@ package handler
 // warning's -- links the card only when the card opens for the view (tenant.CardOpensIn, the card's own scope over
 // the profile venue): a person who moved branch is the branch's row by the dated unit and an unlinked name.
 //
-// EVERY FIGURE IS THE READER'S (Kabul 9): the handler prints minutes and orders rows; it adds, nets and balances
-// nothing. The order is choice 9's: the month's net overtime descending -- a person's overtime first, then the smaller
+// EVERY FIGURE IS THE READER'S (Kabul 9): the handler prints minutes and orders rows; it nets and balances nothing,
+// and adds only T20 (a)'s two totals -- the people's overtime apart from their deductions, whole minutes. The order is choice 9's: the month's net overtime descending -- a person's overtime first, then the smaller
 // shortfall, then the larger; the reader gives one of the two at most -- then the name, then the id.
 
 import (
@@ -249,6 +256,7 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 		rows = slices.DeleteFunc(rows, func(row tenant.OvertimeRow) bool { return row.EmployeeID != person })
 	}
 	v.Where = a.overtimeWhere(r, id.TenantID(), view)
+	v.Window = overtimeWindow(month)
 	// T18 (a): the warning is the rows' own gaps -- the row read asked the card fields for these ids alone.
 	v.Gaps = overtimeGapViews(rows)
 
@@ -289,7 +297,70 @@ func (a *AdminAuth) overtimeSection(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		v.Rows = append(v.Rows, overtimeRowOf(row, figures[row.EmployeeID], scored, view))
 	}
+	if scored && len(rows) > 0 {
+		v.Totals = overtimeTotalsOf(rows, figures)
+	}
 	a.renderScripted(w, r, http.StatusOK, v.PanelChrome, pages.AdminOvertime(v))
+}
+
+// overtimeWindow is choice 8's window note: the month's weeks as a run of days, that every venue's hours count (T6 (a):
+// a partner venue's too, so a branch's figure is head office's), and when a week counts (T5 (b): once the person's
+// Sunday business day is over).
+func overtimeWindow(m workweek.Month) string {
+	ws := m.Weeks()
+	return "This payroll month runs from " + dayHead(ws[0].Monday()) + " to " + dayHead(ws[len(ws)-1].Sunday()) + ". " +
+		"Hours count at every venue a person worked, so a branch sees the same figure as head office. " +
+		`A week counts once the person's Sunday business day is over; until then it says "week not over".`
+}
+
+// overtimeTotalsOf is T20 (a)'s two totals over the rows the page draws: each eligible person's month overtime added
+// to the one, their deduction to the other -- never netted against each other. Whole minutes, as the reader gives them.
+func overtimeTotalsOf(rows []tenant.OvertimeRow, figures map[uuid.UUID]overtime.MonthResult) *pages.OvertimeTotalsView {
+	var over, short int64
+	var overPeople, shortPeople int
+	var incomplete bool
+	for _, row := range rows {
+		m, ok := figures[row.EmployeeID]
+		if !ok || !m.Eligible {
+			continue
+		}
+		if m.Overtime > 0 {
+			over += m.Overtime
+			overPeople++
+		}
+		if m.Deficit > 0 {
+			short += m.Deficit
+			shortPeople++
+		}
+		incomplete = incomplete || m.Incomplete
+	}
+	return &pages.OvertimeTotalsView{
+		Overtime: signedFigure(over), Deductions: signedFigure(-short),
+		OvertimePeople: overtimePeople(overPeople, "with overtime"), DeductionsPeople: overtimePeople(shortPeople, "short"),
+		Incomplete: incomplete,
+	}
+}
+
+// overtimePeople is a total's count: "1 person with overtime", "3 people short", "Nobody short".
+func overtimePeople(n int, what string) string {
+	switch n {
+	case 0:
+		return "Nobody " + what
+	case 1:
+		return "1 person " + what
+	}
+	return strconv.Itoa(n) + " people " + what
+}
+
+// overtimeCredit is T17 (a)'s line: the week's credit days as one count, of no kind; "" for none.
+func overtimeCredit(days int) string {
+	switch {
+	case days <= 0:
+		return ""
+	case days == 1:
+		return "1 credit day"
+	}
+	return strconv.Itoa(days) + " credit days"
 }
 
 // overtimeWhere names the view in the page's sentences (choice 8's "{branch}"): head office's is the whole business; a
@@ -475,7 +546,7 @@ func overtimeCellOf(wk overtime.WeekResult, home tenant.Unit, open bool) pages.O
 		return pages.OvertimeCellView{OvertimeFigure: pages.OvertimeFigure{Text: "week not over", Tone: "none"}}
 	}
 	c := pages.OvertimeCellView{
-		OvertimeFigure: signedFigure(wk.Balance), Partial: wk.Partial, Incomplete: wk.Incomplete,
+		OvertimeFigure: signedFigure(wk.Balance), Partial: wk.Partial, Incomplete: wk.Incomplete, Credit: overtimeCredit(wk.CreditDays),
 		Hint: shiftplan.FormatScreen(wk.Worked) + " worked, " + shiftplan.FormatScreen(wk.Owed) + " due, " +
 			shiftplan.FormatScreen(wk.Credit) + " leave credit",
 	}
