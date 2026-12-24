@@ -109,7 +109,8 @@ func TestDirectionSource_TheCheckAdmitsTheTwoSourcesAndRefusesEveryOtherValue(t 
 //   - each writer's whole reach on transactions is its 00064 column list plus direction_source --
 //     a second new column, or an INSERT or UPDATE, is red;
 //   - on punch_events.direction_source: the two writers INSERT and nothing else, tappa_app SELECT and
-//     nothing else, every other role nothing.
+//     nothing else, every other role nothing -- since 00168 (M17-46; the user's approval of 2026-12-24) the
+//     own-tenant writer also SELECTs it, for the void's copy of the first event.
 func TestDirectionSource_TheFeedWritersReachIsNotWidened(t *testing.T) {
 	ctx, tx := opTx(t)
 	for _, c := range []struct {
@@ -117,7 +118,8 @@ func TestDirectionSource_TheFeedWritersReachIsNotWidened(t *testing.T) {
 		verbs map[string]string // role -> the verbs it holds on the column ("S", "I", "U", "R")
 	}{
 		{"transactions", map[string]string{"tappa_app": "SI", "tappa_feedwriter": "S", "tappa_holdingdefiner": "S"}},
-		{"punch_events", map[string]string{"tappa_app": "S", "tappa_feedwriter": "I", "tappa_holdingdefiner": "I"}},
+		// 00168 (M17-46): the own-tenant writer also READS the column -- a void's event copies the first one's.
+		{"punch_events", map[string]string{"tappa_app": "S", "tappa_feedwriter": "SI", "tappa_holdingdefiner": "I"}},
 	} {
 		for _, role := range m11Roles {
 			for _, priv := range []string{"SELECT", "INSERT", "UPDATE", "REFERENCES"} {

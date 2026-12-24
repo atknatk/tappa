@@ -26,7 +26,7 @@ const (
 	// fvKey is the announcement key 00168 adds to admin_preferences_key_known.
 	fvKey = "announce.feed-corrections"
 	// fvBodyMD5 is md5(prosrc) of 00168's punch_feed; fvBody00112MD5 is 00112's, which the Down gives back.
-	fvBodyMD5      = "7a2ad3ee5298498ad861c15a960dff50"
+	fvBodyMD5      = "2f3380f8b952af471d68b442fa7bb8da"
 	fvBody00112MD5 = "1bda5aeed5b21a4bc7f83358cc980c9c"
 	// fvReadColumns are the punch_events columns tappa_feedwriter reads (attnum order): the first event's key and the
 	// snapshot the void arm copies -- never seq, status, recorded_at or created_at.
@@ -364,7 +364,7 @@ func TestRLS_FeedVoids00168_AVoidsEventIsItsBusinesss(t *testing.T) {
 func TestFeedVoids00168_TheWriterAndItsReach(t *testing.T) {
 	ctx, tx := opTx(t)
 	var trig string
-	if err := tx.QueryRow(ctx, `SELECT tgfoid::regprocedure::text || ' type=' || tgtype || ' enabled=' || tgenabled
+	if err := tx.QueryRow(ctx, `SELECT tgfoid::regprocedure::text || ' type=' || tgtype || ' enabled=' || tgenabled::text
 	                              FROM pg_trigger WHERE tgrelid = 'public.transaction_voids'::regclass AND tgname = 'transaction_voids_punch_feed'`).Scan(&trig); err != nil {
 		t.Fatalf("the void trigger: %v", err)
 	}

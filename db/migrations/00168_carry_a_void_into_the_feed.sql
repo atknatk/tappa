@@ -278,8 +278,8 @@ BEGIN
         SELECT pe.roles, pe.punch_time, pe.channel, pe.direction, pe.employee_id, pe.employee_ref, pe.employee_code,
                pe.employee_company, pe.location_id, pe.location_ref, pe.location_name, pe.location_company, pe.tag_uid,
                pe.direction_source
-          INTO v_roles, v_occurred, v_channel, v_type, v_employee, v_ref, v_emp_code,
-               v_code, v_location, v_loc_ref, v_loc_name, v_loc_co, v_tag,
+          INTO v_roles, v_occurred, v_channel, v_type,
+               v_employee, v_ref, v_emp_code, v_code, v_location, v_loc_ref, v_loc_name, v_loc_co, v_tag,
                v_dsrc
           FROM public.punch_events AS pe
          WHERE pe.tenant_id = v_tenant
@@ -434,7 +434,7 @@ BEGIN
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
     IF (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc p
-         WHERE p.oid = 'public.punch_feed()'::pg_catalog.regprocedure) IS DISTINCT FROM '7a2ad3ee5298498ad861c15a960dff50' THEN
+         WHERE p.oid = 'public.punch_feed()'::pg_catalog.regprocedure) IS DISTINCT FROM '2f3380f8b952af471d68b442fa7bb8da' THEN
         RAISE EXCEPTION 'migration 00168 Down: punch_feed is not the body 00168 installed. Another change reached it after this file: walk that one back first. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
