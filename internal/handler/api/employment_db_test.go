@@ -22,8 +22,8 @@ import (
 	"github.com/atknatk/tappa/internal/oauth"
 )
 
-// openEmployment is the shipped Staff with the "RMS connected" gate open for every business -- the gate is M17-42's
-// flag, which this branch does not carry yet (EmploymentOpen's named placeholder).
+// openEmployment is the shipped Staff with the "RMS connected" gate open for every business, so a test of the
+// sub-resource need not mark its business; the gate itself is TestEmployment_TheGateIsTheOperatorsMark's.
 type openEmployment struct{ *tenant.Staff }
 
 func (openEmployment) EmploymentOpen(context.Context, uuid.UUID) (bool, error) { return true, nil }
@@ -311,5 +311,51 @@ func TestEmployment_TheHoursAndProbationRules(t *testing.T) {
 		if w := r.do(http.MethodPut, employmentPathOf(ref), raw, body); w.Code != http.StatusOK {
 			t.Errorf("the edge %s: %d %s, want 200", body, w.Code, w.Body.String())
 		}
+	}
+}
+
+// TestEmployment_TheGateIsTheOperatorsMark: wired as production wires it (the Staff itself, no stand-in), a business
+// the operator has not marked connected to its RMS (00166) answers the employment routes as an unknown route -- GET
+// and PUT alike, 404 with the unknown route's code, nothing written; marked, the same GET is 200. CONTROL: an unknown
+// route's answer, compared with.
+func TestEmployment_TheGateIsTheOperatorsMark(t *testing.T) {
+	r := newDBRig(t, func(c *Config) {
+		st, ok := c.Employees.(*tenant.Staff)
+		if !ok {
+			t.Fatalf("the rig's Employees is %T, want *tenant.Staff", c.Employees)
+		}
+		st.HoldWeeks(worklock.Holder{})
+		c.Employment = st
+	})
+	biz, owner := r.business(true)
+	raw, _ := r.key(biz, owner)
+	t.Cleanup(func() {
+		if _, err := r.owner.Exec(context.Background(), `UPDATE tenants SET rms_connected_at = NULL WHERE id = $1`, biz); err != nil {
+			t.Errorf("clear the mark: %v", err)
+		}
+	})
+	ref := newRef("JOBG")
+	if w := r.putEmp(raw, ref, empBody("Gate", "Closed", nil, true)); w.Code != http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+	unknown := problemOf(t, r.do(http.MethodGet, "/v1/employees/"+ref+"/nowhere", raw, ""))
+	if unknown.Code == "" {
+		t.Fatal("PREMISE: an unknown route answers a problem with a code")
+	}
+	trail := r.ownerCount(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, biz)
+	for _, c := range []struct{ method, body string }{{http.MethodGet, ""}, {http.MethodPut, `{"contractHours":"40"}`}} {
+		w := r.do(c.method, employmentPathOf(ref), raw, c.body)
+		if p := problemOf(t, w); w.Code != http.StatusNotFound || p.Code != unknown.Code {
+			t.Errorf("%s on an unmarked business: %d %s, want 404 %s", c.method, w.Code, w.Body.String(), unknown.Code)
+		}
+	}
+	if n := r.ownerCount(`SELECT count(*) FROM audit_log WHERE tenant_id = $1`, biz); n != trail {
+		t.Errorf("the closed routes wrote %d trail rows", n-trail)
+	}
+	if _, err := r.owner.Exec(context.Background(), `UPDATE tenants SET rms_connected_at = clock_timestamp() WHERE id = $1`, biz); err != nil {
+		t.Fatal(err)
+	}
+	if w := r.do(http.MethodGet, employmentPathOf(ref), raw, ""); w.Code != http.StatusOK {
+		t.Errorf("GET on a marked business: %d %s, want 200", w.Code, w.Body.String())
 	}
 }

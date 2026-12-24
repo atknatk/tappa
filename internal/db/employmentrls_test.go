@@ -1,6 +1,6 @@
 package db
 
-// employmentrls_test.go -- M17-43's four new queries under RLS (CLAUDE.md §4.5, §6; card §4.5). Each runs as tappa_app in
+// employmentrls_test.go -- M17-43's five new queries under RLS (CLAUDE.md §4.5, §6; card §4.5). Each runs as tappa_app in
 // A's context with B's tenant id and B's ids in its parameters: the query's WHERE says B, so only the policy can answer
 // "nothing" -- a query test with A's id in the WHERE would be green with RLS off (§6's two shapes). B's context running
 // the same calls is answered (CONTROL), and a count with no tenant filter at all sees A's row only.
@@ -28,7 +28,7 @@ func TestRLS_TheEmploymentQueries_TenantIsolation(t *testing.T) {
 	monday := planWeek(t, 1).Monday()
 	from := pgtype.Date{Time: time.Date(monday.Year, monday.Month, monday.Day, 0, 0, 0, 0, time.UTC), Valid: true}
 
-	// calls are the four queries on B's ids; each reports whether it was answered with a row.
+	// calls are the five queries on B's ids; each reports whether it was answered with a row.
 	calls := []struct {
 		name string
 		run  func(ctx context.Context, q *store.Queries) error
@@ -43,6 +43,10 @@ func TestRLS_TheEmploymentQueries_TenantIsolation(t *testing.T) {
 		}},
 		{"SetEmployeeLocationFromAPI", func(ctx context.Context, q *store.Queries) error {
 			_, err := q.SetEmployeeLocationFromAPI(ctx, store.SetEmployeeLocationFromAPIParams{TenantID: b.tenant, ID: b.employee, LocationID: b.venue2})
+			return err
+		}},
+		{"GetTenantRMSConnected", func(ctx context.Context, q *store.Queries) error {
+			_, err := q.GetTenantRMSConnected(ctx, b.tenant)
 			return err
 		}},
 		{"InsertEmployeeUnitAssignmentAPI", func(ctx context.Context, q *store.Queries) error {

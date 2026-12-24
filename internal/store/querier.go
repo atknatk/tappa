@@ -3739,6 +3739,15 @@ type Querier interface {
 	// subject, tenant_branding. tenants.id is bound to the same parameter as well: each
 	// table this statement reads names the tenant (section 4.5).
 	GetTenantPanelBrand(ctx context.Context, tenantID uuid.UUID) (GetTenantPanelBrandRow, error)
+	// Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
+	// rms_connected_at) -- the ONE read of /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen):
+	// a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
+	// in its own bounded transaction, before the route's work: a mark cleared while a request is past
+	// this read lets that one request finish (the gate decides the next request, as the suspension gate
+	// does -- ADR 0025 limit 6). §4.5: `id = @tenant_id` is the explicit predicate and app.tenant_id is
+	// RLS's; a business that does not exist, or one RLS hides, is no row -- pgx.ErrNoRows, answered as an
+	// outage (503), never as "open".
+	GetTenantRMSConnected(ctx context.Context, tenantID uuid.UUID) (bool, error)
 	// What the staff app's My hours read needs about the business (M16-31): the window and the zone
 	// (the window is whole weeks in the business's zone).
 	GetTenantStaffHours(ctx context.Context, tenantID uuid.UUID) (GetTenantStaffHoursRow, error)

@@ -503,3 +503,25 @@ func TestEmploymentAPIDB_AFirstRowStartsPastAFutureLock(t *testing.T) {
 		t.Errorf("Hold answered %v, want it to name venue b's locked week %s", held, future)
 	}
 }
+
+// TestEmploymentAPIDB_TheGateIsTheRMSMark (the M17-43 card's choice 2): EmploymentOpen is false for a business the
+// operator has not marked connected and true once rms_connected_at is set (00166); a business with no row -- one that
+// does not exist, or one RLS hides -- is an error, never "open". CONTROL: clearing the mark closes it again.
+func TestEmploymentAPIDB_TheGateIsTheRMSMark(t *testing.T) {
+	e := newEmpWorld(t)
+	t.Cleanup(func() { e.exec(`UPDATE tenants SET rms_connected_at = NULL WHERE id = $1`, e.tenant) })
+	if open, err := e.staff.EmploymentOpen(e.ctx, e.tenant); err != nil || open {
+		t.Fatalf("an unmarked business: open %v, %v; want closed", open, err)
+	}
+	e.exec(`UPDATE tenants SET rms_connected_at = clock_timestamp() WHERE id = $1`, e.tenant)
+	if open, err := e.staff.EmploymentOpen(e.ctx, e.tenant); err != nil || !open {
+		t.Fatalf("a business marked connected: open %v, %v; want open", open, err)
+	}
+	if open, err := e.staff.EmploymentOpen(e.ctx, uuid.New()); err == nil || open {
+		t.Errorf("a business with no row: open %v, %v; want an error and closed", open, err)
+	}
+	e.exec(`UPDATE tenants SET rms_connected_at = NULL WHERE id = $1`, e.tenant)
+	if open, err := e.staff.EmploymentOpen(e.ctx, e.tenant); err != nil || open {
+		t.Errorf("CONTROL: the mark cleared: open %v, %v; want closed", open, err)
+	}
+}

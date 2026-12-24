@@ -10287,8 +10287,13 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 >   birebir: *"Read the time records your managers entered by hand"*. Daraltma refresh'te de etkili (`Server.Refresh` onay ∩ canlı küme;
 >   `TestOAuthServerDB_ARefreshAfterANarrowingMintsOnlyWhatTheAppStillHas`). Kanca taramasına düşürülmüş CONTROL. Kartın §4.5 RLS
 >   testi: `TestRLS_TheEmploymentQueries_TenantIsolation` (dört yeni sorgu, A'nın bağlamında B'nin kimlikleriyle).
-> - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin dalında); `EmploymentOpen`'ın bayrağa bağlanması (00166) ve 00167'nin
->   00166'ya göre yeniden yazılması (ikisi de `operator_audit_log_kind_check`'i, `op_begin_read`'i ve `op_read_audit`'i yeniden tanımlar).
+> - **00166 ile birleşme (M17-42'nin dalı):** 00167 00166'nın üstüne yeniden yazıldı — tür CHECK'i 00166'nın kümesi + yeni tür,
+>   `op_begin_read`/`op_read_audit` 00166'nın gövdeleri + 00167'nin düzenlemeleri, Down 00166'nın hâlini verir; Up'a 00166'nın yolunda
+>   bir ön koşul eklendi (CHECK metni ve değiştirdiği beş gövdenin md5'i — arada biri değişmişse sessizce geri almaz, 55000).
+>   `EmploymentOpen` artık `tenants.rms_connected_at`'i okur (`GetTenantRMSConnected`; satır yoksa hata, asla "açık"); testler
+>   `TestEmploymentAPIDB_TheGateIsTheRMSMark` ve `TestEmployment_TheGateIsTheOperatorsMark` (işaretsiz işletmede GET ve PUT bilinmeyen
+>   rota 404'ü, yazma yok; işaretlide 200). 00166'nın Down testi önce 00167'yi indirir, sonda geri kurar.
+> - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin karar dalında).
 
 ---
 

@@ -612,13 +612,25 @@ func (s *Staff) APIEmploymentByID(ctx context.Context, tenantID, id uuid.UUID) (
 	return out, nil
 }
 
-// EmploymentOpen reports whether the business may use /v1's employment sub-resource: only a business connected to its
-// RMS (M17-42's flag, tenants.rms_connected_at, migration 00166). 🔴 UNTIL 00166 IS IN THIS TREE IT ANSWERS false FOR
-// EVERY BUSINESS: the sub-resource ships closed, and the read of the flag replaces this body in the same change that
-// brings the migration (the M17-43 card's choice 2).
+// EmploymentOpen reports whether the business may use /v1's employment sub-resource: only a business the operator
+// marked connected to its RMS (M17-42's mark, tenants.rms_connected_at, migration 00166; the M17-43 card's choice 2).
+// One plain read in its own bounded transaction (GetTenantRMSConnected); a business with no row is an error, never
+// "open".
 func (s *Staff) EmploymentOpen(ctx context.Context, tenantID uuid.UUID) (bool, error) {
 	if tenantID == uuid.Nil {
 		return false, errors.New("tenant: tenant id is required")
 	}
-	return false, nil
+	var open bool
+	err := s.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := boundAPIRead(ctx, tx); err != nil {
+			return err
+		}
+		var err error
+		open, err = store.New(tx).GetTenantRMSConnected(ctx, tenantID)
+		return err
+	})
+	if err != nil {
+		return false, wrap("employment open", err)
+	}
+	return open, nil
 }
