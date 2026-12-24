@@ -282,3 +282,71 @@ func TestCIAndroidGate_EveryPinRunsTheTests(t *testing.T) {
 		}
 	}
 }
+
+// gateEarlyExitRE matches a pipeline stage that can exit before it has read its input: grep with -q, -m or -l
+// in its flags, or head. Under the script's pipefail the writer of such a pipeline can die of SIGPIPE, and the
+// pipeline then reads as false although the reader matched.
+var gateEarlyExitRE = regexp.MustCompile(`\|\s*(grep\s+-[A-Za-z]*[qml]|head\b)`)
+
+// TestCIAndroidGate_NoDecisionReadsARacingPipeline: the gate's code (not its comments) has no pipeline into a
+// reader that exits early. `printf '%s\n' "$pins" | grep -qxF -- "$f"` was one: bash writes the printf builtin's
+// output a line per write(2), grep -q exits at its match, the printf still writing gets SIGPIPE, and pipefail made
+// the `if` false -- a pinned template read as run=false (CI 51491852252; 1 in 20000 under load in ubuntu:24.04's
+// bash 5.2, 2026-12-24). The race cannot be forced from here, so the shape is what is pinned. CONTROL: the
+// pattern finds the old line and not the here-string that replaced it.
+func TestCIAndroidGate_NoDecisionReadsARacingPipeline(t *testing.T) {
+	if !gateEarlyExitRE.MatchString(`  if printf '%s\n' "$pins" | grep -qxF -- "$f"; then`) {
+		t.Fatal("CONTROL: the pattern does not find the line that raced")
+	}
+	if gateEarlyExitRE.MatchString(`  grep -qxF -- "$f" <<<"$pins"`) {
+		t.Fatal("CONTROL: the pattern finds the here-string, which does not race")
+	}
+	b, err := os.ReadFile(filepath.Join(repoRoot, "scripts/ci-android-gate.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := 0
+	for i, l := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "#") {
+			continue
+		}
+		code++
+		if gateEarlyExitRE.MatchString(l) {
+			t.Errorf("scripts/ci-android-gate.sh:%d pipes into a reader that exits early, which under pipefail "+
+				"can read as false although it matched:\n%s", i+1, l)
+		}
+	}
+	if code < 30 {
+		t.Fatalf("only %d code lines read; the scan has gone blind", code)
+	}
+}
+
+// TestCIAndroidGate_AMatchThatErrsRuns: a grep that cannot answer the pin match (status 2) is doubt, and the
+// gate fails open on doubt -- run=true, not the "no match" that would skip the tests. CONTROL: the same change
+// with the real grep runs because the file is pinned.
+func TestCIAndroidGate_AMatchThatErrsRuns(t *testing.T) {
+	realGrep, err := exec.LookPath("grep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	// Only the pin match's flags fail; every other grep in the script is the real one.
+	wrapper := "#!/bin/sh\nif [ \"$1\" = \"-qxF\" ]; then exit 2; fi\nexec " + realGrep + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "grep"), []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, path, reason string
+	}{
+		{"CONTROL: the real grep", os.Getenv("PATH"), "read by a JVM test"},
+		{"a grep that errs", bin + string(os.PathListSeparator) + os.Getenv("PATH"), "could not match"},
+	} {
+		dir := gateRepo(t)
+		gateWrite(t, dir, "web/templates/pages/result.templ", "changed\n")
+		gateGit(t, dir, "add", "-A")
+		gateGit(t, dir, "commit", "-q", "-m", c.name)
+		if got, out := gateRun(t, dir, map[string]string{"PATH": c.path}); got != "true" || !strings.Contains(out, c.reason) {
+			t.Errorf("%s: run=%s, want true with %q\n%s", c.name, got, c.reason, out)
+		}
+	}
+}

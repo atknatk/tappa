@@ -105,9 +105,19 @@ while IFS= read -r -d '' f <&3; do
     say true "changed: $f"
     ;;
   esac
-  if printf '%s\n' "$pins" | grep -qxF -- "$f"; then
-    say true "changed, read by a JVM test: $f"
-  fi
+  # A here-string, NOT `printf '%s\n' "$pins" | grep -qxF`: under pipefail that pipeline was a race.
+  # bash writes the printf builtin's output one line per write(2), grep -q exits at its first match,
+  # and a printf still writing then dies of SIGPIPE -- the pipeline's status is 141, the `if` read it
+  # as no match and a pinned file fell through to run=false (CI 51491852252, result.templ, pin 10 of
+  # 24; measured in ubuntu:24.04's bash 5.2 under load, 2026-12-24: 1 in 20000). The shell writes a
+  # here-string before grep starts, so nothing is left writing when grep exits early. grep's three
+  # answers are read apart: an error is doubt, and doubt runs.
+  grep -qxF -- "$f" <<<"$pins"
+  case $? in
+  0) say true "changed, read by a JVM test: $f" ;;
+  1) ;;
+  *) say true "could not match $f against the pin lists" ;;
+  esac
 done
 
 say false "nothing the Android JVM tests read changed since $base"
