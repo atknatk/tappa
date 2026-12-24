@@ -87,6 +87,52 @@ func rbDedent(block string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
+// rbGuardOut is block without its role guard -- the DO $$ ... $$; block T22's count carries too, which stops a role that
+// is neither superuser nor BYPASSRLS with 42501 before FORCE ROW LEVEL SECURITY could make it read a false 0 -- and
+// whether the guard is there, whole.
+func rbGuardOut(block string) (string, bool) {
+	at := strings.Index(block, "DO $$\n")
+	if at < 0 {
+		return block, false
+	}
+	end := strings.Index(block[at:], "\n$$;")
+	if end < 0 {
+		return block, false
+	}
+	guard := block[at : at+end+len("\n$$;")]
+	whole := strings.Contains(guard, "(rolsuper OR rolbypassrls)") && strings.Contains(guard, "USING ERRCODE = 'insufficient_privilege'") &&
+		strings.Count(block, "DO $$") == 1
+	return block[:at] + block[at+end+len("\n$$;"):], whole
+}
+
+// rbRowsOf is the results that return rows: a block's DO guard answers with none.
+func rbRowsOf(results []*pgconn.Result) []*pgconn.Result {
+	var out []*pgconn.Result
+	for _, r := range results {
+		if len(r.FieldDescriptions) > 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// rbCounts is step 3's three counts, in the README's order.
+func rbCounts(t *testing.T, results []*pgconn.Result) []int {
+	t.Helper()
+	rows := rbRowsOf(results)
+	if len(rows) != 3 {
+		t.Fatalf("step 3 returned %d counts, want 3", len(rows))
+	}
+	var out []int
+	for i, r := range rows {
+		if len(r.Rows) != 1 || len(r.Rows[0]) != 1 {
+			t.Fatalf("step 3's count %d: %d rows", i+1, len(r.Rows))
+		}
+		out = append(out, rbInt(t, r.Rows[0][0]))
+	}
+	return out
+}
+
 // rbVerbs is what would end or change the test's transaction from inside step 2's body, as words: the block's reason
 // string (binary_rollback_below_m17_04) is not the verb.
 var rbVerbs = regexp.MustCompile(`(?i)\b(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|START\s+TRANSACTION|SET\s+TRANSACTION|SET\s+SESSION|ABORT|END)\b`)
@@ -99,7 +145,11 @@ func rbOpsBody(t *testing.T, ops string) string {
 		t.Fatalf("PREMISE: step 2's block is not one BEGIN; ... COMMIT; transaction:\n%s", ops)
 	}
 	body := strings.TrimSuffix(strings.TrimPrefix(ops, "BEGIN;\n"), "COMMIT;")
-	if verb := rbVerbs.FindString(body); verb != "" {
+	scan, guarded := rbGuardOut(body)
+	if !guarded {
+		t.Fatal("PREMISE: step 2's body lost its role guard")
+	}
+	if verb := rbVerbs.FindString(scan); verb != "" {
 		t.Fatalf("PREMISE: step 2's body carries %q, which would end or change the test's transaction", verb)
 	}
 	for _, must := range []string{"SET LOCAL lock_timeout", "LOCK TABLE public.admin_users IN SHARE ROW EXCLUSIVE MODE"} {
@@ -113,6 +163,13 @@ func rbOpsBody(t *testing.T, ops string) string {
 // rbRetryable is the SQLSTATEs the README tells the operator to answer by running the block again (lock_timeout, a
 // deadlock with a concurrent acceptance) and the REPEATABLE READ conflict with another package's write to a row the
 // global block updates: the database is shared with the other packages' tests.
+//
+// A deadlock's victim is the server's choice: it can be the other package's transaction, which then fails in its own
+// test instead of this one. That is rare: the block takes its table lock first (SHARE ROW EXCLUSIVE on admin_users,
+// under a 1 s lock_timeout), so the only cycle is a transaction that locked an invite or session row first (an
+// acceptance, a panel request's session stamp) and then writes admin_users -- it waits on this block's table lock while
+// the block's UPDATE waits on its row -- and both must fall inside the block's few milliseconds; the shared
+// operator-tables lock keeps the Down walks, the long holders of these tables, out of the window.
 var rbRetryable = []string{"55P03", "40P01", "40001"}
 
 type rbRetry struct{ code string }
@@ -321,6 +378,15 @@ func rbAttempt(t *testing.T, conn *pgx.Conn, count, body, verify string) (rbWorl
 	}
 	defer func() { _, _ = conn.Exec(context.Background(), `ROLLBACK`) }()
 
+	// The baseline: step 3's counts as the transaction's first statement, which fixes the snapshot (T22's technique).
+	// Every row they count that is not the fixture's is here, so the counts after the savepoint's rollback are this
+	// plus the fixture's alone.
+	results, err := rbRun(t, conn, "step 3's baseline", verify)
+	if err != nil {
+		return rbWorld{}, err
+	}
+	base := rbCounts(t, results)
+
 	w, err := rbFixture(t, conn)
 	if err != nil {
 		return w, err
@@ -330,15 +396,15 @@ func rbAttempt(t *testing.T, conn *pgx.Conn, count, body, verify string) (rbWorl
 	}
 
 	// Step 1: every 'locations' row counted, whatever its status.
-	results, err := rbRun(t, conn, "step 1", count)
-	if err != nil {
+	if results, err = rbRun(t, conn, "step 1", count); err != nil {
 		return w, err
 	}
-	if len(results) != 1 {
-		t.Fatalf("step 1 returned %d results, want 1", len(results))
+	tables := rbRowsOf(results)
+	if len(tables) != 1 {
+		t.Fatalf("step 1 returned %d tables, want 1", len(tables))
 	}
 	var rows, active = -1, -1
-	for _, r := range results[0].Rows {
+	for _, r := range tables[0].Rows {
 		if string(r[0]) == w.tenant.String() {
 			rows, active = rbInt(t, r[1]), rbInt(t, r[2])
 		}
@@ -354,20 +420,11 @@ func rbAttempt(t *testing.T, conn *pgx.Conn, count, body, verify string) (rbWorl
 
 	// Step 3: the three counts, each 0. The transaction's snapshot holds every row step 2 saw; another package's row
 	// committed after it is not in the snapshot, so a count here is the block's own outcome, not a race.
-	results, err = rbRun(t, conn, "step 3", verify)
-	if err != nil {
+	if results, err = rbRun(t, conn, "step 3", verify); err != nil {
 		return w, err
 	}
-	if len(results) != 3 {
-		t.Fatalf("step 3 returned %d results, want 3 counts", len(results))
-	}
-	for i, r := range results {
-		if len(r.Rows) != 1 || len(r.Rows[0]) != 1 {
-			t.Fatalf("step 3's count %d: %d rows", i+1, len(r.Rows))
-		}
-		if n := rbInt(t, r.Rows[0][0]); n != 0 {
-			t.Errorf("step 3's count %d is %d after step 2, want 0", i+1, n)
-		}
+	if after := rbCounts(t, results); !slices.Equal(after, []int{0, 0, 0}) {
+		t.Errorf("step 3's counts after step 2 are %v, want [0 0 0]", after)
 	}
 
 	got := rbRead(t, conn, w)
@@ -406,6 +463,17 @@ func rbAttempt(t *testing.T, conn *pgx.Conn, count, body, verify string) (rbWorl
 		!back.sessionLive[w.disabledLive] || back.inviteCancelled[w.pending] || len(back.inviteAudits)+len(back.membershipAudits) != 0 {
 		t.Errorf("after the rollback the fixture is not as written: %+v", back)
 	}
+	// Step 3 sees what it is there to see: with the block undone the same three counts read the baseline plus the
+	// fixture's exactly -- its one active branch manager, its one pending manager invite and its two live branch-manager
+	// sessions (the join reads scope_mode, not status: the disabled manager's live session counts). A count that could
+	// not see these rows would have read 0 above too.
+	if results, err = rbRun(t, conn, "step 3 after the rollback", verify); err != nil {
+		return w, err
+	}
+	again := rbCounts(t, results)
+	if added := []int{again[0] - base[0], again[1] - base[1], again[2] - base[2]}; !slices.Equal(added, []int{1, 1, 2}) {
+		t.Errorf("step 3 with the block undone counts the fixture as %v (baseline %v, now %v), want [1 1 2]", added, base, again)
+	}
 	if _, err := conn.Exec(ctx, `ROLLBACK`); err != nil {
 		t.Fatal(err)
 	}
@@ -431,8 +499,16 @@ func rbAttempt(t *testing.T, conn *pgx.Conn, count, body, verify string) (rbWorl
 // lock is held shared, so no Down walk runs beside it; its lock_timeout, a deadlock and a REPEATABLE READ conflict with
 // another package's write are retried, as the README says to run the block again.
 //
-// MUTATION: drop the sessions UPDATE from the README's block -> step 3's third count is 1 and the live sessions stay
-// live -> red. Commit the transaction instead of rolling it back -> the new connection finds the business -> red.
+//   - Step 3 detects what it is there to detect: run first as the baseline and again after the savepoint's rollback,
+//     it counts the fixture's 1 active branch manager, 1 pending invite and 2 live branch-manager sessions exactly.
+//   - The role belt: under tappa_app (RLS, FORCE) each of the three blocks stops at its guard with 42501 and prints no
+//     count; the owner's run above is the control.
+//
+// MUTATION: drop the sessions UPDATE from the README's block -> step 3's third count is at least 2 (the fixture's two
+// live branch-manager sessions, one of a disabled manager: the join does not read status) and the live sessions stay
+// live -> red. Break step 3's session join (a predicate that matches nothing) -> it still reads 0 after step 2 but
+// not the fixture's 2 after the rollback -> red. Commit the transaction instead of rolling it back -> the new
+// connection finds the business -> red. Drop a block's guard -> the role belt is red.
 func TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing(t *testing.T) {
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
@@ -446,6 +522,33 @@ func TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing(t
 	if n := strings.Count(verify, "SELECT count(*)"); n != 3 {
 		t.Fatalf("PREMISE: step 3 holds %d counts, want 3", n)
 	}
+	for name, block := range map[string]string{"step 1": count, "step 3": verify} {
+		if _, guarded := rbGuardOut(block); !guarded {
+			t.Fatalf("PREMISE: %s's block has no role guard", name)
+		}
+	}
+
+	t.Run("the role belt", func(t *testing.T) {
+		appDSN := os.Getenv("DATABASE_URL")
+		if appDSN == "" {
+			t.Skip("DATABASE_URL is required (the tappa_app role)")
+		}
+		for _, b := range []struct{ name, sql string }{{"step 1", count}, {"step 2", ops}, {"step 3", verify}} {
+			app, err := pgx.Connect(context.Background(), appDSN)
+			if err != nil {
+				t.Fatal(err)
+			}
+			results, err := app.PgConn().Exec(context.Background(), b.sql).ReadAll()
+			_ = app.Close(context.Background())
+			var pg *pgconn.PgError
+			if !errors.As(err, &pg) || pg.Code != "42501" || !strings.Contains(pg.Message, "neither superuser nor BYPASSRLS") {
+				t.Errorf("%s under tappa_app: %v, want its guard's 42501", b.name, err)
+			}
+			if len(rbRowsOf(results)) != 0 {
+				t.Errorf("%s under tappa_app printed a result", b.name)
+			}
+		}
+	})
 
 	ctx := context.Background()
 	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE REHEARSAL (opTx's protocol, operatorTablesTestLock): a Down walk
