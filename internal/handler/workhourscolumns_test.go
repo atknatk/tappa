@@ -312,6 +312,38 @@ func TestWorkDay_ABranchCannotAskForTheColumns(t *testing.T) {
 	}
 }
 
+// TestWorkDay_ABranchCannotAskForThePlan (the lens's LOW on 2aed898d..c20c4835): T16 (a) gives a branch no Planned and
+// no Difference, so a branch's ?planned=1 -- on the modal's open and on a write -- asks for no plan read, the modal
+// carries no plan shape, and the refreshed row and footer keep the branch's 9 cells.
+func TestWorkDay_ABranchCannotAskForThePlan(t *testing.T) {
+	w := newWDWorld(t, "manager", branchScope(gridVenue), false, wdDay())
+	q := wdQuery(gridVenue, whPersonA, "unit")
+	q.Set("planned", "1")
+	body := w.hx(http.MethodGet, workDayHref+"?"+q.Encode(), nil, nil).Body.String()
+	if strings.Contains(body, "planned=1") || strings.Contains(body, `name="planned" value="1"`) {
+		t.Error("a branch's modal carries the plan shape")
+	}
+	form := whVoidForm(false)
+	form.Set("planned", "1")
+	res := w.hx(http.MethodPost, workDayVoidHref, form, nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("a branch's void: %d", res.Code)
+	}
+	if row, foot := whAnswerCells(res.Body.String()); row != 9 || foot != 9 {
+		t.Errorf("a branch's refreshed row has %d cells and its footer %d; want 9 and 9", row, foot)
+	}
+	for _, q := range w.day.asked {
+		if q.Planned {
+			t.Error("a branch's ?planned=1 asked the day reader for the plan")
+		}
+	}
+	for _, q := range w.grid.queries {
+		if q.Planned {
+			t.Error("a branch's ?planned=1 asked the grid for the plan")
+		}
+	}
+}
+
 // TestWorkDay_ARefreshPastTheCapKeepsThePageShape (the third eye's LOW on slice 2): a write that takes the month past
 // the countable cap reads TooMany after it -- the row and the footer are still drawn in the page's shape, "—" in both
 // columns; the header's status line stays as the page drew it until the next open. A page that drew no columns asks

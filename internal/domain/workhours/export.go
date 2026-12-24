@@ -27,12 +27,14 @@ type ExportQuery struct {
 	Range    workweek.Range
 	// View is the request's view (the grid's: a visitor homed out of view is name and code alone).
 	View permission.View
-	// Overtime asks for Fixed Hours and Overtime (M17-39 T15 (a)), the grid's own ask. It is honoured only when Range
-	// is one week, Monday to Sunday (OneWeek): a free range is not weekly, and the contract and the overtime are.
+	// Overtime asks for Fixed Hours and Overtime (M17-39 T15 (a)), the grid's own ask. The caller hands it for the
+	// page's Week mode alone -- a Custom range never carries the columns, a full Monday-to-Sunday one included: a free
+	// range is not weekly, and the contract and the overtime are. The reader honours it only when Range is one week
+	// (OneWeek), the second belt.
 	Overtime *OvertimeAsk
 }
 
-// OneWeek reports whether r is exactly one Monday-to-Sunday week: the export's Week mode (T15 (a)).
+// OneWeek reports whether r is exactly one Monday-to-Sunday week: the only range a Week-mode ask is read for (T15 (a)).
 func OneWeek(r workweek.Range) bool { return r.From.Valid() && r == workweek.WeekOf(r.From).Range() }
 
 // CheckRange is ErrExportRange's test: both dates valid, From on or before Through, at most MaxExportDays days.

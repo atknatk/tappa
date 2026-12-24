@@ -9435,6 +9435,9 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 8. **Shifts** (**T12**).
    - (a) seçilirse Shifts'in hesabı değişmez; yalnız Fixed ve Overtime başlıklarına ipucu eklenir: *"Planned against the weekly contract,
      less paid leave in the plan, home unit first."* Work Hours'un Fixed'i ile farkı ipucunda söylenir.
+   - **Overtime başlığının ipucu** (koordinatörün metni, 2026-12-24): *"Planned hours less Fixed Hours, this unit's share."* Work Hours'un
+     Fixed'iyle fark ipucunun içeriğinde örtük taşınır, ayrı bir cümle yoktur: Shifts'inki planı ve plandaki ücretli izni adlandırır,
+     Work Hours'unki (*"Weekly contract, less approved leave …"*) onaylı izinli yükümlülüğü; hiçbiri ötekini anmaz.
    - (b) ya da (c) seçilirse `shiftplan.Allocate`'in bütçe girdisi değişir. O değişiklik M17-16/M17-23'ün ölçülmüş davranışını oynatır ve
      ayrı commit'tir.
 9. **XLSX** (**T15**).
@@ -9461,6 +9464,8 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 **Kabul kriterleri.**
 1. GC-01…04 DB'li testlerle: ev satırı +120 / −480; ziyaretçi +600, Fixed *"—"*; hourly, daily, kontratsız ve part-time *"—"*; bir kredi
    günüyle Fixed 2400, Difference +120, plansız *"—"*.
+   - **Kart düzeltmesi (2026-12-24).** Kredi vakasının kontratı **48 saattir**: `2880 − 480 = 2400` (izin günü bölen 6 ile 480 dakika).
+     40 saatte bir kredi günü Fixed'i 2000 yapar (`2400 − 400`). Test: `TestGridDB_GC01To04OnTheCardsNumbers`.
 2. Q92 (a) ve tatil vakası: punch'lı izin günü Fixed'i düşürmez; tatil ayarı açıkken düşürür (M17-38'in vakalarını grid üstünden bir
    kez daha).
 3. Tek yol taraması:
@@ -9505,6 +9510,17 @@ Atıflar `1cc15e6a`'ya göredir; yapıcı kendi turunda yeniden okur.
 **Bedeller (adlandırılmış).**
 - Grid'in birim satırları netlemez. Haftalık işaretli değer ile ayın neti farklı rakamlardır (kaynağın kendi kuralı, HR-REF §4.4.3 notu).
 - T12 (a) seçilirse aynı adlı iki sütun iki anlam taşır; ipucu onları adlandırır.
+
+**Kod seçimleri (uygulama, 2026-12-24; üçüncü göz ve mercek notu).** Kartın harfinden ayrılan iki nokta, gerekçesiyle. T15 (a) harfiyle
+uygulanır: sütunları yalnız Week kipinin dosyası taşır (adresi `mode=week`); Custom aralık, tam bir Pazartesi–Pazar haftası olsa da
+taşımaz (koordinatörün kararı, 2026-12-24; okuyucunun `workhours.OneWeek`'i ikinci kemerdir).
+- **Yalnız Fixed'i gizlemek onu hesaplamayı durdurmaz.** Overtime Fixed'den türer (`toplam − Fixed`); çiftin bir sütunu görünürse okuma
+  yapılır. Yalnız çiftin ikisi de gizliyse okunmaz (seçim 5: gizli sütun hesaplanmaz, çift düzeyinde).
+- **Menü kipi değil görünümü izler** (`View.All()`). Menü, tercih okuması ve iki okuma okuyucunun kendi kapısıyla aynı yüklemdedir.
+  Bugün ikisi çakışır: Work Hours'un görünümü `shiftsScope`'tur ve `ViewAll` yalnız `permission.HeadOffice`'e (sahip ya da kipi `all`
+  yönetici) verilir; şube seçicisi bu sayfanın görünümünü daraltmaz. Merkezin görünümünü daraltan bir gelecek sayfa menüyü de götürür.
+  Handler şube görünümüne ne overtime isteği ne plan bayrağı verir: okuyucunun kapısının yanında ikinci kemer (sayfa, gün modalı ve
+  ihraç).
 
 **Açık sorular (taslak — koordinatöre, kullanıcıya).**
 - **T12 — İki "Fixed" (Faz C devir notu).**

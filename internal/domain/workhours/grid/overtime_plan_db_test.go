@@ -104,7 +104,7 @@ func TestOvertimePlan_ABranchsMonthOnTheSeed(t *testing.T) {
 	defer cancel()
 	data, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(appDSN)})
 	if err != nil {
-		t.Logf("plan: connect: %v", err)
+		t.Logf("plan: connect: %s", sqlState(err)) // the DSN's host and user stay out of the log
 		return
 	}
 	defer data.Close()
@@ -155,7 +155,7 @@ func TestOvertimePlan_ABranchsMonthOnTheSeed(t *testing.T) {
 		WeekOver: workweek.WeekOverSundayBusinessDay, Now: start, Partners: grid.PartnersCounted, CreditView: permission.ViewAll()})
 	took := time.Since(start)
 	if err != nil {
-		t.Logf("plan: the reader: %v", err)
+		t.Logf("plan: the reader: %s", sqlState(err))
 		return
 	}
 	overtimeSummary(t, fmt.Sprintf("M17-38 Kabul 12 -- the overtime reader, the seed's largest branch, %d-%02d: %d people (%d scored), %d statements, %s",

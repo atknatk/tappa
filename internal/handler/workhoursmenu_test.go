@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/atknatk/tappa/internal/domain/workhours"
+	"github.com/atknatk/tappa/internal/permission"
 )
 
 // whMenuBrowser is an owner's Work Hours page with a column preference stored (cols; nil: nothing stored), the plan read
@@ -95,13 +96,50 @@ func TestWorkHours_AHiddenPairIsNotRead(t *testing.T) {
 	}
 }
 
-// TestWorkHours_ABranchHasNoMenu (T16 (a)): a branch manager's page reads no column preference and draws no menu.
+// TestWorkHours_ABranchHasNoMenu (T16 (a)): a branch manager's page reads no column preference and draws no menu --
+// and asks the grid for neither read, the handler's guard beside the reader's own (a branch's Fixed and Overtime are
+// T6, T9's; its Planned and Difference T16 (a)'s none).
 func TestWorkHours_ABranchHasNoMenu(t *testing.T) {
 	prefs := &fakeColumns{cols: map[string]bool{workHoursColumnFixed: false}}
-	b := whBrowser(t, "manager", branchScope(gridVenue), &fakeWorkHoursGrid{grid: whWeek()}, nil, true, PanelColumns(prefs))
+	g := &fakeWorkHoursGrid{grid: whWeek()}
+	b := whBrowser(t, "manager", branchScope(gridVenue), g, nil, true, PanelColumns(prefs))
 	body := whGET(t, b, whURL(gridVenue), http.StatusOK)
 	if strings.Contains(body, `aria-label="Choose columns"`) || prefs.reads != 0 {
 		t.Errorf("a branch's page: menu drawn %v, preference read %d times", strings.Contains(body, "Choose columns"), prefs.reads)
+	}
+	if g.asked() != 1 || g.queries[0].Overtime != nil || g.queries[0].Planned {
+		t.Errorf("a branch's page asked for a column read (Overtime %v, Planned %v)", g.queries[0].Overtime != nil, g.queries[0].Planned)
+	}
+}
+
+// TestWorkHours_TheStoredMenuIgnoresUnknownNamesAndRestores (M17-39 Kabul 5): a stored name the menu does not know is
+// ignored -- every known column is drawn and the unknown one is not written back --, and a press that turns a hidden
+// column back on restores it: the next page draws it again and asks for its read.
+func TestWorkHours_TheStoredMenuIgnoresUnknownNamesAndRestores(t *testing.T) {
+	b, g, prefs := whMenuBrowser(t, map[string]bool{"break_minutes": false, workHoursColumnOvertime: false})
+	body := whGET(t, b, whURL(gridVenue), http.StatusOK)
+	if head, _ := whColumnCounts(t, body); head != 12 || strings.Contains(strings.Join(whHeads(t, body), "|"), "Overtime") {
+		t.Errorf("an unknown stored name: the header has %d columns (want 12, Overtime alone hidden)", head)
+	}
+	if strings.Contains(body, `name="break_minutes"`) {
+		t.Error("the menu draws a box for a name it does not know")
+	}
+
+	rec := b.do(http.MethodPost, workHoursColumnsHref, url.Values{workHoursColumnFixed: {"on"}, workHoursColumnOvertime: {"on"},
+		workHoursColumnPlanned: {"on"}, workHoursColumnDifference: {"on"}, "unit": {gridVenue.String()}, "week": {"2026-06-15"}})
+	if rec.Code != http.StatusSeeOther || len(prefs.writes) != 1 {
+		t.Fatalf("the restoring press: %d, %d writes", rec.Code, len(prefs.writes))
+	}
+	if _, ok := prefs.writes[0]["break_minutes"]; ok || !prefs.writes[0][workHoursColumnOvertime] {
+		t.Errorf("stored %v; want the four known columns, Overtime on", prefs.writes[0])
+	}
+	prefs.cols = prefs.writes[0]
+	body = whGET(t, b, whURL(gridVenue), http.StatusOK)
+	if head, _ := whColumnCounts(t, body); head != 13 || !strings.Contains(strings.Join(whHeads(t, body), "|"), "Overtime") {
+		t.Errorf("restored: the header has %d columns; want 13 with Overtime", head)
+	}
+	if last := g.queries[len(g.queries)-1]; last.Overtime == nil || !last.Planned {
+		t.Error("the restored page did not ask for both reads")
 	}
 }
 
@@ -194,6 +232,57 @@ func TestWorkDay_ALockedWeekKeepsNoPlanShape(t *testing.T) {
 		}
 		if !strings.Contains(body, `<input type="hidden" name="columns" value="1"`) {
 			t.Errorf("locked %v: the drawn pair was dropped", locked)
+		}
+	}
+}
+
+// whMenuBrowserAs is whMenuBrowser for any role and scope, over the grid given.
+func whMenuBrowserAs(t *testing.T, role string, scope permission.Scope, grid workhours.Grid, cols map[string]bool) (*browser, *fakeWorkHoursGrid, *fakeColumns) {
+	t.Helper()
+	g := &fakeWorkHoursGrid{grid: grid}
+	prefs := &fakeColumns{cols: cols}
+	deps := WorkHoursDeps{Grid: g, Units: newGrid(), On: func(id uuid.UUID) bool { return id == panelTestTenant },
+		Day: &fakeWorkDay{day: wdDay()}, UnknownPerson: errWDUnknown}
+	return whBrowserWith(t, role, scope, deps, ShiftGrid(newGrid()), PanelColumns(prefs)), g, prefs
+}
+
+// TestWorkHours_AHeadOfficeManagerHasTheMenu (M17-39 choice 5): the menu follows the view, so a manager in `all` mode
+// -- head office, not only the owner -- reads the stored menu, draws it and is asked the shown pairs alone.
+func TestWorkHours_AHeadOfficeManagerHasTheMenu(t *testing.T) {
+	b, g, prefs := whMenuBrowserAs(t, "manager", ownerScope(), whPlanWeek(), map[string]bool{workHoursColumnPlanned: false,
+		workHoursColumnDifference: false})
+	body := whGET(t, b, whURL(gridVenue), http.StatusOK)
+	if !strings.Contains(body, `aria-label="Choose columns"`) || prefs.reads != 1 {
+		t.Errorf("a head-office manager: menu drawn %v, preference read %d times; want the menu, read once",
+			strings.Contains(body, "Choose columns"), prefs.reads)
+	}
+	if head, _ := whColumnCounts(t, body); head != 11 {
+		t.Errorf("a head-office manager's stored menu: the header has %d columns; want 11 (the plan pair hidden)", head)
+	}
+	if g.asked() != 1 || g.queries[0].Overtime == nil || g.queries[0].Planned {
+		t.Errorf("a head-office manager was asked Overtime %v, Planned %v; want the shown pair alone",
+			g.queries[0].Overtime != nil, g.queries[0].Planned)
+	}
+}
+
+// TestWorkHours_AnEmptyPairFootsToADash (M17-39 choice 4, Kabul 4): with both pairs read and no row carrying a value
+// (every row ineligible and unplanned), the footer's four cells are "—": a blank is not summed, and nothing becomes 0.
+func TestWorkHours_AnEmptyPairFootsToADash(t *testing.T) {
+	g := whPlanWeek()
+	for i := range g.Rows {
+		g.Rows[i].Fixed, g.Rows[i].Overtime, g.Rows[i].Planned, g.Rows[i].Difference = nil, nil, nil, nil
+	}
+	g.FixedTotal, g.OvertimeTotal, g.PlannedTotal, g.DifferenceTotal = nil, nil, nil, nil
+	b, _, _ := whMenuBrowserAs(t, "owner", ownerScope(), g, nil)
+	body := whGET(t, b, whURL(gridVenue), http.StatusOK)
+	foot := regexp.MustCompile(`(?s)<tfoot.*?</tfoot>`).FindString(body)
+	cells := regexp.MustCompile(`(?s)<td.*?</td>`).FindAllString(foot, -1)
+	if len(cells) < 4 {
+		t.Fatalf("the footer has %d cells", len(cells))
+	}
+	for i, c := range cells[len(cells)-4:] {
+		if !strings.Contains(c, `<span class="wh-total">—</span>`) {
+			t.Errorf("the footer's column %d is %q; want \"—\"", i+1, c)
 		}
 	}
 }
