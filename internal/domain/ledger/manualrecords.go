@@ -58,8 +58,8 @@ var (
 
 // CorrectionsSwitch is what this read needs of M17-46's per-business switch: whether it is open for the business and
 // since when, read in the read's own transaction. The transaction is READ COMMITTED (WithTenant's), so the switch and
-// the page are two statements' snapshots, not one: a switch closed between them still serves this one page (named,
-// harmless -- the page holds only records the opening already allowed).
+// the page are two statements' snapshots, not one: a switch closed -- or closed and reopened -- between them still
+// serves this one page by the opening the first statement read (named, harmless: a window of one statement's length).
 type CorrectionsSwitch interface {
 	OpenedFrom(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (from time.Time, open bool, err error)
 }
