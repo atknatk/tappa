@@ -16,22 +16,21 @@ import (
 	"github.com/atknatk/tappa/internal/store"
 )
 
-// TestAPIClassOf_TheThreeAndNothingElse: the CASE's three texts are their classes; NULL, an empty text, a type code and
-// a value of another Go type are each ErrAPIUnknownClass -- never a default.
+// TestAPIClassOf_TheThreeAndNothingElse: the CASE's three texts are their classes; the empty text (a code outside the
+// CASE, through the statement's COALESCE), a type code and an upper-case class are each ErrAPIUnknownClass -- never a
+// default.
 func TestAPIClassOf_TheThreeAndNothingElse(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		in   any
+		in   string
 		want APIClass
 	}{
 		{"rest", "rest", APIClassRest},
 		{"unpaid", "unpaid", APIClassUnpaid},
 		{"paid", "paid", APIClassPaid},
-		{"NULL (a code outside the CASE)", nil, ""},
-		{"an empty text", "", ""},
+		{"the empty text (a code outside the CASE)", "", ""},
 		{"a type code", "annual", ""},
 		{"an upper-case class", "PAID", ""},
-		{"a number", int64(3), ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := apiClassOf(c.in)
@@ -49,7 +48,7 @@ func TestAPIClassOf_TheThreeAndNothingElse(t *testing.T) {
 }
 
 // TestAPIEntryOf_TheRowAsTheReadAnswersIt: a row's dates, person and class are the entry's; a cancelled step's instant
-// turns the status to cancelled in UTC; a row whose class is NULL is refused.
+// turns the status to cancelled in UTC; a row whose class is the empty text (a code outside the CASE) is refused.
 func TestAPIEntryOf_TheRowAsTheReadAnswersIt(t *testing.T) {
 	ref := "E-1"
 	day := func(d workweek.Date) pgtype.Date {
@@ -69,7 +68,7 @@ func TestAPIEntryOf_TheRowAsTheReadAnswersIt(t *testing.T) {
 		e.CancelledAt.Location() != time.UTC {
 		t.Fatalf("a cancelled row: %+v, %v", e, err)
 	}
-	row.Class = nil
+	row.Class = ""
 	if _, err := apiEntryOf(row); !errors.Is(err, ErrAPIUnknownClass) {
 		t.Fatalf("a row of no class: %v, want ErrAPIUnknownClass", err)
 	}

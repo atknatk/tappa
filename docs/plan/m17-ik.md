@@ -11176,6 +11176,16 @@ Var olan üç akış testi değişmeden yeşil kalır.
 >   söyler. 1. yazımın RMS → Taptime isteği ve bekleyen, reddedilmiş, iptal edilmiş kayıtların okuması bu kararın ötesine geçiyordu
 >   (üçüncü gözün Y3'ü).
 > - **RMS'in Taptime'a istek yazması (S6):** RMS'in izin isteği yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (koordinatör: D1 gereği sorulmaz). ADR 0054'ün notuyla aynıdır (dal `m17-adr0054-align`). Yazılmaz.
+> - **Parça 1 (dal `m17-45-leave`, 2026-12-25):** okuma, sorgu, domain (`internal/domain/leave/api.go`), handler (bağlanmamış),
+>   imleç, kapalı liste istisnası ve testleri. Rota bağlı değildir; 00175 olmadan hiçbir yoldan erişilmez.
+> - **Parça 2** (M17-44'ün 00173 ve 00174'ü ortak dala girdikten sonra; kapsam kodu çerez kararından önce birleşmez):
+>   - migration 00175 (gövdeler 00173'ten, Down 00173'ün gövdelerini geri verir);
+>   - kapsam bağlantısı: `KnownScopes`, `scopeLabels`, `routeScopes`, `oauthScopeSet`, rotanın bağlanması;
+>   - `cmd/tappa/api.go`'da `Config.Leave`;
+>   - `openapi.yaml` (uç, kapsam tablosu, `enum`) ve rehber EN/TR;
+>   - §4.7 askı tablosunun hücresi;
+>   - ADR 0054 notu (seçim 14);
+>   - M17-20'nin görünürlük satırı (Kabul 10).
 > - **Kod kapısı:** üçüncü gözün ONAY'ından sonra kod başlar. Yeni kapsamın kodu tek çerez bütçesi kararı gelmeden birleşmez (seçim 9).
 > - **Önceki yazımlar:** 1. yazım `b27f22f1` (lens RED: bir ORTA, beş DÜŞÜK; üçüncü göz RED: bir KRİTİK, dört YÜKSEK, dokuz ORTA). 2.
 >   yazım itilmedi. Bu yazım (a)'ya göre baştan yazıldı. Lens ve üçüncü gözün (a)'dan sonra hâlâ geçerli bulguları adıyla işlendi:

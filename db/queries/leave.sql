@@ -387,7 +387,10 @@ RETURNING id;
 --
 -- THE CLASS IS DECIDED HERE AND THE TYPE NEVER LEAVES (choice 4, D7): the CASE is leaverules.ClassOf's mapping, held to
 -- it code by code by a test; the statement returns the class and never type_code, so no Go struct carries the type. A
--- code outside the CASE is NULL and the caller fails the whole read (never a row dropped, never a silent 'paid').
+-- code outside the CASE is NULL, which COALESCE turns into '' so the column is a typed, never-NULL text (sqlc: string;
+-- a bare ::text would make it string too, but a NULL would then fail inside pgx's scan as an anonymous error rather
+-- than as the closed class); the caller's closed three-value check refuses '' and fails the whole read (never a row
+-- dropped, never a silent 'paid').
 --
 -- THE WINDOW'S BOUNDS ARE BARE PARAMETERS (CLAUDE.md §6). floor_day is from_day - 365, computed in Go: a record spans at
 -- most 366 days (00144's leave_records_range_within_a_year), so no record touching the window starts before it, and
@@ -404,14 +407,14 @@ SELECT r.id,
        e.employee_code AS employee_code,
        r.start_date,
        r.end_date,
-       CASE r.type_code
+       COALESCE(CASE r.type_code
            WHEN 'weekly_off' THEN 'rest'
            WHEN 'day_off' THEN 'rest'
            WHEN 'unpaid' THEN 'unpaid'
            WHEN 'annual' THEN 'paid'
            WHEN 'sick' THEN 'paid'
            WHEN 'maternity' THEN 'paid'
-       END AS class,
+       END, '')::text AS class,
        c.created_at    AS cancelled_at
 FROM leave_records r
 JOIN employees e

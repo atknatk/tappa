@@ -217,13 +217,9 @@ func apiEntryOf(row store.ListApprovedLeaveForAPIRow) (APIEntry, error) {
 	return e, nil
 }
 
-// apiClassOf is the statement's class column: the CASE's text, or NULL for a code outside it. Anything but one of the
-// three is ErrAPIUnknownClass -- never a default.
-func apiClassOf(v any) (APIClass, error) {
-	s, ok := v.(string)
-	if !ok {
-		return "", ErrAPIUnknownClass
-	}
+// apiClassOf is the statement's class column: the CASE's text, or the empty text for a code outside it (the statement's COALESCE).
+// Anything but one of the three is ErrAPIUnknownClass -- never a default.
+func apiClassOf(s string) (APIClass, error) {
 	switch c := APIClass(s); c {
 	case APIClassRest, APIClassUnpaid, APIClassPaid:
 		return c, nil

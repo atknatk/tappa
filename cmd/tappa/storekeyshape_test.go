@@ -948,10 +948,10 @@ var storeSurface = map[string]string{
 	"ListManualRecordsPage": "(context.Context, ListManualRecordsPageParams{TenantID uuid.UUID; FromTime time.Time; ToTime time.Time; AfterTime time.Time; AfterID uuid.UUID; OpenedFrom time.Time; OwnOnly bool; PageSize int32}) ([]ListManualRecordsPageRow{ID uuid.UUID; EmployeeID *uuid.UUID; EmployeeExternalRef *string; EmployeeCode *string; LocationID *uuid.UUID; LocationExternalRef *string; LocationName *string; SiteTenantID *uuid.UUID; SiteLocationID *uuid.UUID; Type *string; OccurredAt time.Time; CreatedAt time.Time; Verdict string; ReviewOutcome *string; Voided bool; FromClaim bool}, error)",
 	// M17-45 (2026-12-25, /v1's approved leave): db/queries/leave.sql -- one page of the caller's own business's leave
 	// records that reached approval, with the class the statement's CASE computes (never type_code) and the
-	// cancellation's instant. Harmless by this inventory's test: uuids, strings, dates and a time; Class is
-	// interface{} because sqlc gives an un-cast CASE no type -- it is the CASE's text or NULL (a code outside the
-	// mapping), never bytes (internal/domain/leave's apiClassOf refuses anything else). It calls no definer.
-	"ListApprovedLeaveForAPI": "(context.Context, ListApprovedLeaveForAPIParams{TenantID uuid.UUID; FloorDay pgtype.Date; ToDay pgtype.Date; FromDay pgtype.Date; AfterDay pgtype.Date; AfterID uuid.UUID; PageSize int32}) ([]ListApprovedLeaveForAPIRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeExternalRef *string; EmployeeCode *string; StartDate pgtype.Date; EndDate pgtype.Date; Class interface{}; CancelledAt *time.Time}, error)",
+	// cancellation's instant. Harmless by this inventory's test: uuids, strings, dates and a time; Class is the
+	// CASE's text cast to text, '' for a code outside the mapping (internal/domain/leave's apiClassOf refuses anything
+	// but the three). It calls no definer.
+	"ListApprovedLeaveForAPI": "(context.Context, ListApprovedLeaveForAPIParams{TenantID uuid.UUID; FloorDay pgtype.Date; ToDay pgtype.Date; FromDay pgtype.Date; AfterDay pgtype.Date; AfterID uuid.UUID; PageSize int32}) ([]ListApprovedLeaveForAPIRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeExternalRef *string; EmployeeCode *string; StartDate pgtype.Date; EndDate pgtype.Date; Class string; CancelledAt *time.Time}, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
