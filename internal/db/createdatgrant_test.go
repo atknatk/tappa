@@ -192,6 +192,7 @@ func TestTransactions00088_EveryShippedInsertNamesOnlyGrantedColumns(t *testing.
 // client is a column 00088's and 00095's lists do not name.
 func TestTransactions00088_TheDownGivesBackTheTableInsertAndTheUpTakesItAgain(t *testing.T) {
 	ctx, tx := opTx(t)
+	dsReadCommitted(t, ctx, tx) // the walk sets transactions rows aside more than once
 	up, down := opMigrationSections(t, createdAtGrantFile)
 	for name, section := range map[string]string{"Up": up, "Down": down} {
 		var first string
