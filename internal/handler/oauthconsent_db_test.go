@@ -330,7 +330,7 @@ func TestOAuthConsentDB_ARequestIsCheckedBeforeTheSession(t *testing.T) {
 // sentences (oauth's pendingUserApproval; leave:read's label is a placeholder). From an app whose allowed set holds them
 // (the registry's SQL accepts them since 00167, 00173 and 00175),
 // a request naming any one -- alone or beside an open scope -- is a 303 to the registered URI with invalid_scope before
-// any page is drawn: no pending cookie, and its sentence nowhere in the answer. A pending request sealed with any one (as
+// any page is drawn: no pending cookie, and no pending scope's sentence in the answer. A pending request sealed with any one (as
 // no product path writes one) is refused the same way at /continue and at "Allow", and no code is written. CONTROL: an
 // open scope from the same app draws the consent page with its sentence.
 func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
@@ -355,24 +355,31 @@ func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
 		t.Fatalf("CONTROL: an open scope's consent page: %d", rec.Code)
 	}
 	delete(b.cookies, oauth.RequestCookieName)
-	refused := func(t *testing.T, sentence string, rec *httptest.ResponseRecorder) {
+	// refused holds every answer to a pending request: a 303 to the registered URI with invalid_scope, and no consent
+	// page and no pending scope's sentence anywhere in it -- the requested one's or any other's.
+	refused := func(t *testing.T, rec *httptest.ResponseRecorder) {
 		t.Helper()
 		loc, _ := url.Parse(rec.Header().Get("Location"))
 		if rec.Code != http.StatusSeeOther || loc == nil || loc.Scheme+"://"+loc.Host+loc.Path != consentRedirect ||
 			loc.Query().Get("error") != oauth.ErrorInvalidScope || loc.Query().Get("state") != "st-p" {
 			t.Fatalf("%d %q; want a 303 to the registered URI with invalid_scope", rec.Code, rec.Header().Get("Location"))
 		}
-		if strings.Contains(rec.Body.String(), sentence) || strings.Contains(rec.Body.String(), "wants to connect") {
-			t.Fatal("the answer draws the consent page or the pending scope's sentence")
+		body := rec.Body.String()
+		if strings.Contains(body, "wants to connect") {
+			t.Fatal("the answer draws the consent page")
+		}
+		for _, q := range pending {
+			if strings.Contains(body, oauth.ScopeLabel(q)) {
+				t.Errorf("the answer carries %s's sentence", q)
+			}
 		}
 	}
 	for _, p := range pending {
-		sentence := oauth.ScopeLabel(p)
 		delete(b.cookies, oauth.RequestCookieName)
 		for _, scope := range []string{p, "timesheets:read " + p} {
 			t.Run(scope, func(t *testing.T) {
 				rec := ask(scope)
-				refused(t, sentence, rec)
+				refused(t, rec)
 				for _, c := range rec.Result().Cookies() {
 					if c.Name == oauth.RequestCookieName && c.MaxAge >= 0 {
 						t.Fatal("a pending request cookie was written for a pending scope")
@@ -387,9 +394,9 @@ func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.cookies[oauth.RequestCookieName] = sealed
-		refused(t, sentence, b.do(http.MethodGet, oauthContinueHref, nil))
+		refused(t, b.do(http.MethodGet, oauthContinueHref, nil))
 		b.cookies[oauth.RequestCookieName] = sealed
-		refused(t, sentence, b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {f.srv.Hasher().RequestDigest(sealed)}}))
+		refused(t, b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {f.srv.Hasher().RequestDigest(sealed)}}))
 	}
 	if n := f.count(`SELECT count(*) FROM oauth_codes WHERE tenant_id = $1`, f.tenantID); n != 0 {
 		t.Fatalf("%d code(s) written for a pending scope", n)
