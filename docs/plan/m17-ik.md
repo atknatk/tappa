@@ -10910,7 +10910,7 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
     - **Boş** (`location=`) ya da biçime uymayan değer → **400 `invalid_request`**, `details.parameter` `location`. Denetim
       `tenant.ValidAPIExternalRef`'tir.
       - Sözleşme budur: 400 *"a parameter or header the contract refuses"*, 422 *"a field or the path's ref"*tir
-        (`internal/handler/api/errors.go:24`, `:37`).
+        (`internal/handler/api/errors.go:25`, `:38`).
       - `employment`'ın 422'si (`employment.go:69-70`, `:213-214`) bir gövde alanınındır, sorgu parametresinin değil; emsal yalnız
         biçim denetimi için alınır.
     - **Bilinmeyen** değer → 404 `not_found`, `employment`'ın cümlesiyle: *"This business has no location with that reference."*
