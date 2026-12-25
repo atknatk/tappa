@@ -4747,7 +4747,7 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
    - Onaylı kayıt geri alınmaz; iptal onu kapatır. ADR 0009'un *"telafi yolu yok"* sonucunun izindeki karşılığı iptaldir, ikinci bir
      karar satırı değil.
 3. **Planlı kayıt yalnız plandan doğar ve tek günlüktür.**
-   - `origin` = `shift_plan` | `work_hours`. Faz F `api`'yi ekleyebilir; o gün CHECK genişler (M17-45).
+   - `origin` = `shift_plan` | `work_hours`. Faz F `api`'yi ekleyebilir; o gün CHECK genişler (M17-45). **Kapandı** (S6): M17-45 4. yazım: `origin = 'api'` yok.
    - Dört eşdeğerlik CHECK'tir: `origin = 'shift_plan'` ⇔ doğuş `planned` ⇔ birim çifti ve `plan_entry_id` dolu ⇔ `start_date =
      end_date`.
    - Plan kökenli kaydın birimi onu yazan birimdir, yani hücrenin sahibi (HR-REF §2.12/2). `plan_entry_id` onu yazan `shift_log`
@@ -10189,7 +10189,7 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
   okunur kılar; yazma ucunun yeri yoktur.
 - **Bordro ihracı** (M17-40 *Kapsam dışı*, satır 9738: *"Faz F, M17-42…"*). Hiçbir satır anmaz.
 - **`/v1`'in fazla mesai ucu** (M17-40 *Kapsam dışı*, satır 9740; ayrıca M17-38 *Kapsam dışı*, satır 9220 ve M17-39 *Kapsam dışı*, satır 9496: *"`/v1` (Faz F)"*). Hiçbir satır anmaz.
-- **`leave_records.origin`'e `api`** (M17-20, satır 4750: CHECK o gün genişler, M17-45). M17-41'in devir notunda M17-45'e yazılıdır; M17-45'in
+- **`leave_records.origin`'e `api`** (M17-20, satır 4750: CHECK o gün genişler, M17-45). **Kapandı** (S6): M17-45 4. yazım: `origin = 'api'` yok. M17-41'in devir notunda M17-45'e yazılıdır; M17-45'in
   tablo satırı anmaz (kart doğarken girer).
 
 
@@ -10212,7 +10212,8 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 >   - Kart farkı ya korur ve iki sütunun ipucunda adlandırır ya da tek kurala indirir (kullanıcı kararı olabilir). GC vakaları bu farkı
 >     ölçer.
 >   - Shifts'in bütçesi planlı + bekleyen + onaylı kayıtları sayar (*Liste düzeltmesi* 3); Work Hours yalnız onaylıyı.
-> - **M17-45:** `/v1` izni M17-20'nin görünürlük tablosunu açar. `leave_records.origin`'in CHECK'i `api`'yi ekler. Tipin `/v1`'deki
+> - **M17-45:** `/v1` izni M17-20'nin görünürlük tablosunu açar. ~~`leave_records.origin`'in CHECK'i `api`'yi ekler.~~ **Kapandı** (S6):
+>   M17-45 4. yazım: `origin = 'api'` yok. Tipin `/v1`'deki
 >   görünürlüğü ve log kuralı (tip ve gerekçe loglanmaz) Faz F ADR'sinin konusudur (Q79). Kapalı liste taraması (M17-20) bilerek
 >   genişletilir.
 
@@ -10254,7 +10255,7 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 | M17-43 | `/v1`: çalışanın birim, istihdam ve ödeme tipi alanları | v1'e eklemeli alanlar (ileri uyum kuralı, ADR 0028 §8); `/v1` birim ya da lokasyon yazarsa M17-08'in tarihli atamasını da yazar (sonraki Pazartesi; M17-08'in notu) ve birim kilidini `LockEmployeeForAPI`'nin `FOR UPDATE`'inden önce alır (M17-31'in sırası; kaynak işareti ve idempotency talebi
 ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki dilli rehber | HR-REF §5.3/1 | — | iki |
 | M17-44 | `/v1`: vardiya okuma (D5'e göre yazma) | birim × hafta okuma; yazma seçilirse replace-day'in aynı doğrulamaları | HR-REF §5.2, §5.4 D5 | — | iki |
-| M17-45 | `/v1`: izin | aynı izin sözlüğü ve sınıflar (HR-REF §5.3/8); D2'ye göre oluşturma ve onay | HR-REF §5.3/8, §5.4 D2 | — | iki |
+| M17-45 | `/v1`: izin | aynı izin sözlüğü ve sınıflar (HR-REF §5.3/8); D2'ye göre oluşturma ve onay — taslak kart aşağıda (*"M17-45 — `/v1`: onaylı iznin okuması"*; koordinatör kararı (a), 2026-12-25: yalnız onaylı izin, yazma yok) | HR-REF §5.3/8, §5.4 D2 | — | iki |
 | M17-46 | Düzeltmelerin sürümlü akışı | manuel kayıt, iptal ve onaylar okunabilir olur; ADR 0028 K-6'nın değişikliği (kullanıcı kararı + ADR 0028 notu) | HR-REF §5.3/2 | — | iki |
 | M17-47 | Kilit yayılımı (D6) | ayrı kart: *"M17-47 — `/v1`: RMS'in hafta kilidi ve kilitli haftanın dokunuşu"* (aşağıda, 3. yazım; kapsam (a), koordinatör 2026-12-25) — RMS'in lokasyon-hafta kilidi (kapsam `weeks:write`: ad önerisi, kullanıcı onayına bağlı) ve kilitli haftada `ok`'un `flag`'e yükselmesi; onay, ret ve iptal Taptime'da kalır (RMS'in karar yazması D1'in dışındadır, ADR 0054 notu); M17-47q kuyrukların kilit hatasını ayrıca düzeltir | HR-REF §5.3/6; §5.4 D6 | — | iki |
 | M17-48 | Faz F kapanışı ve M17 kapanışı | büyük testler bir kez; KF/KM pilotu; M17'nin kapanış notu | — | — | iki |
@@ -11595,6 +11596,400 @@ CONTROL taşır.
    (`TestScopeGolden_OwnerAndHeadOfficeAnswerAsBeforeTheCard`: sahip ve merkez için review, claims ve manual sayfaları dahil);
    goldenler yeniden yazılmaz. `TestHoldinglessPanels_AreByteIdenticalToTheGolden` yalnız rapor ve anomali sayfalarını kapsar,
    o da yeşil kalır.
+
+---
+
+## M17-45 — `/v1`: onaylı iznin okuması (taslak kart, 4. yazım)
+
+> **Durum: TASLAK — kod yok. Koordinatör kararı (2026-12-25): (a).** M17-45 yalnız **onaylı** izni okur; tek kapsam (ad önerisi `leave:read`)
+> vardır; `/v1` hiçbir izin yazmaz: `POST` yok, yazarsız kayıt yok, `origin = 'api'` yok. Migration **00175** yalnız kapsamı genişletir
+> ve 00173'ün gövdelerinden başlar (numara koordinatörün; ayırma tablosundaki 00173–00176 satırını A yazar, bu kart tabloya dokunmaz).
+> 00175 bu kart için ancak M17-44 (00173 ve 00174) ortak dala girdikten sonra ayrılmış sayılır; o güne dek numara bir öneridir (D2).
+> Numara değişti (koordinatör, 2026-12-25): 00174 M17-44'ün yalnız indeks migration'ıdır (goose 00177'yi düşük numaralardan önce
+> uygulayamaz) ve gövdelere dokunmaz; bu kartın kapsam migration'ı **00175**'tir, gövdeleri yine 00173'ten başlar.
+> - **Neden:** ADR 0054 D1 (B) izin isteğini Taptime'a verir (çalışan ister, müdür onaylar), *"onaylı izin RMS'e"*. D2 (a) da aynısını
+>   söyler. 1. yazımın RMS → Taptime isteği ve bekleyen, reddedilmiş, iptal edilmiş kayıtların okuması bu kararın ötesine geçiyordu
+>   (üçüncü gözün Y3'ü).
+> - **RMS'in Taptime'a istek yazması (S6):** RMS'in izin isteği yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (koordinatör: D1 gereği sorulmaz). ADR 0054'ün notuyla aynıdır (dal `m17-adr0054-align`). Yazılmaz.
+> - **Kod kapısı:** üçüncü gözün ONAY'ından sonra kod başlar. Yeni kapsamın kodu tek çerez bütçesi kararı gelmeden birleşmez (seçim 9).
+> - **Önceki yazımlar:** 1. yazım `b27f22f1` (lens RED: bir ORTA, beş DÜŞÜK; üçüncü göz RED: bir KRİTİK, dört YÜKSEK, dokuz ORTA). 2.
+>   yazım itilmedi. Bu yazım (a)'ya göre baştan yazıldı. Lens ve üçüncü gözün (a)'dan sonra hâlâ geçerli bulguları adıyla işlendi:
+>   Y1 (seçim 8), O3 (seçim 12), O4 (seçim 14), O7 (seçim 6), O9 (seçim 3), DÜŞÜK'ler (seçim 4, 8, 9). S3 ve S4 koordinatör kararıydı.
+>   İkisi de yazma yolunundu, (a) ile konusuz kaldı.
+> - **4. yazım** (`3f358081`'e üçüncü göz RED: bir YÜKSEK, beş ORTA, yedi DÜŞÜK): alan adı her yerde `class` (Y1); `approvedAt` telden
+>   çıktı, süre giderilemez bedel (O1, seçim 4); yazar ve arşiv kuralı (O2, seçim 3); çerez bütçesi sayısı (O3, seçim 9); ADR 0054
+>   not taslağı ve M17-20 satırı (O4, seçim 14); hukuk satırının yeri (O5, S7); DÜŞÜK 1–7 yerlerinde.
+
+**Ölçülen bugün** (ortak dal `f49b2f9d`).
+- **D2 tipi açıkça söylemez.** ADR 0054:51'in tam satırı:
+
+  *"**KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) evet, onaylı izin RMS'e akar · (b) hayır. Seçilen: (a).
+  Çalışan yüzeyine yeni bir ekran"*
+
+  D1'in satırı (:41): *"İzin isteği | Taptime (çalışanın isteği, müdürün onayı) | onaylı izin RMS'e (D2, M17-45)"*.
+
+  Tipi anan iki satır başka yerdedir:
+  - §3 (:100), *"Her seçenekte geçerli gereksinimler"*: *"İzin ve gün tipi sözlüğü birebir: `leaverules.Codes()` (HR-REF §5.3/8)."*
+    Bu bir sözlük eşlemesi gereksinimidir, tipin gönderilmesi kararı değildir.
+  - §5 (:128), ✗ satırı: *"Tipin `/v1`'deki görünürlüğü ve log kuralı … bu ADR (D2'nin yanına karar) + M17-45"*. Karar
+    yazılmamıştır.
+
+  Sonuç: tipin RMS'e gitmesi bir kullanıcı kararı değildir. **Karar verilmiş varsayılan** (koordinatör, 2026-12-25, U7): kod yalnız
+  **sınıfı** döndürür (`rest | unpaid | paid`). Tip, hastalık ve doğum dahil, telde yoktur; not, belge ve gerekçe de yoktur. Tipin
+  açılması 30 Aralık'ın kullanıcı seçeneğidir (S7).
+- **Kaynağın olgusu** (HR-REF §5.3/8; metin aktarılmaz): sözlüğün iki tarafta 1:1 eşlenmesini ister. Her tipe bir ödeme sınıfı
+  (tam / yarım / ücretsiz) ve bir dinlenme işareti verir. Bordronun tipin kendisine ihtiyaç duyduğunu söylemez.
+- **Sınıf ve kademe:**
+  - `leaverules.ClassOf` (`internal/domain/leaverules/codes.go:61-70`):
+    - `Rest` (:51; `weekly_off`, `day_off`);
+    - `UnpaidLeave` (:54; `unpaid`);
+    - `PaidLeave` (:56; `annual`, `sick`, `maternity`).
+  - Hastalığın ve doğumun günlük kademesi `Tiers`'tır (`internal/domain/leaverules/tiers.go:54`): `Full`, `Half`, `None` (:15-19).
+    `Half` yalnız bu iki sınırlı tipte vardır, yani bir günün `Half` olması tipini ele verir.
+- **Tek model** (00144, M17-20 seçim 1-3): `leave_records` + `leave_steps`, append-only. Güncel durum geçişlerden türetilir
+  (`stateFrom`, `internal/domain/leave/leave.go:720`).
+  - Doğuş `planned | pending | approved` olabilir. Geçişler `submitted | approved | rejected | cancelled`, kayıt başına birer kez.
+  - Onaylı kayıt ya `approved` doğar (merkez ya da onay istemeyen tip) ya da bir `approved` geçişi alır. Plan etiketi Confirm ile
+    gerçek izne döner.
+- **Onaydan sonra iptal bugün mümkündür.** `Cancel` *"ends a planned, pending or approved record"* (`internal/domain/leave/leave.go:564`,
+  :568). Onaylı kayda bir `cancelled` geçişi yazar; kayıt değişmez, düzenleme = iptal + yeni kayıt.
+  - Kilitli birim-haftasında onaylı kaydın iptali reddedilir. Gerekçe: 00161'in `tappa_hr_leave_week_is_open`'ı plan ebeveynsiz her
+    geçişi ölçer (`db/migrations/00161_lock_a_units_week.sql:651`'in dalı yalnız plan geçişini geçirir), panelin `Cancel`'ı da
+    birim anahtarı altındadır.
+- **Bağlı işletme işareti:** `tenants.rms_connected_at` (00166). `/v1`'deki tek okuyucusu M17-43'ün kapısıdır
+  (`GetTenantRMSConnected`, `tenant.Staff.EmploymentOpen`, `internal/domain/tenant/employmentapi.go:619`).
+- **Kapalı liste taraması** `TestLeave00144_EveryLeaveNamingIsOnTheClosedList` (`internal/db/leave_test.go:2115`).
+  - `leaveNeverHere` (:1925) şunları kapatır:
+    - `internal/handler/api/`, `internal/oauth/`, `internal/apikey/`, `internal/sandbox/`;
+    - `internal/domain/tenant`'ın beş `/v1` dosyası (:1936-1937): `apiread.go`, `apibusiness.go`, `punchfeed.go`, `staffapi.go`,
+      `venueapi.go`.
+  - `leavePlaces` **dosya başınadır**.
+  - `leaveGoFindings` (:2043) iki kural taşır:
+    - önekteki dosya gün etiketini adlandırırsa kırmızı (:2047-2051);
+    - izin listesindeki yol bir önekle başlıyorsa kırmızı (:2063-2067).
+  - İzin adlandırmasının beş deseni (:1949-1974): tablo adı, store metodu, domain importu, domain metodu, kayıt tipi.
+  - `TestLeave00144_EveryLeaveReadIsLiveAndUnlimited` (:1811), `FROM`/`JOIN`'da `leave_records` adlandıran her ifadeyi denetler: ifade
+    ya canlılık anti-join'ini taşır ya da adıyla `leaveRecordReaders`'tadır (:1715). `LIMIT` taşıyan ifade `leaveLimitedReaders`'tadır
+    (:1740, bugün boş). Bayat girdi kırmızıdır.
+- **Log emsali** `50edbe3c` (`internal/handler/leave.go`): kapı reddinin log sınıfı çıplak `gate`'tir. *"a reason key ("sick_limit")
+  names the type, which no log carries"*. İz kuralı (`trailDetail`) tip ve gerekçe taşımaz (`TestTrailDetail_CarriesNoTypeAndNoReason`).
+- **Kapsamın kapalı kümesi altı DB yerindedir:**
+  - dört CHECK, canlı tanımları `00167:193-215`'te;
+  - `op_register_oauth_client` (00167:256);
+  - `op_set_oauth_client_scopes` (00167:383).
+
+  Go'da `KnownScopes` (`internal/oauth/params.go:85-86`, **alfabetik**), `scopeLabels` (:90) ve `routeScopes`
+  (`internal/handler/api/scope.go:36`) vardır. Test ve belge listeleri:
+  - `oauthScopeSet` (`internal/db/oauth_test.go:29-30`, *"in the CHECKs' order"*, ekleme sırası);
+  - `openapi.yaml`'ın kapsam tablosu (:1255) ve `enum`'u (:2113).
+- **Gövde testleri canlı gövdeyi okur:**
+  - `TestEmployment00167_TheScopeSetIsOneSet` (`internal/db/employment00167_test.go:180`), `op_register_oauth_client`'in canlı
+    `p_scopes <@ ARRAY[…]`'ını `oauthScopeSet`'le karşılaştırır;
+  - `TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits` (:624) *"the live bodies are 00167's (the newest)"* der.
+- **00173 ölçülemedi:** M17-44'ün dosyası 2026-12-25'te hiçbir uzak dalda yok (`git ls-tree` her uzak dalın `db/migrations/`'ı).
+
+**Kart seçimleri — ÖNERİ.**
+1. **Kapı: bağlı işletme.** Uç yalnız `rms_connected_at` dolu işletmede açıktır (ADR 0054 §1 *Kapsam*). Okuyucu M17-43'ünkidir:
+   kapı domain okuyucusu `tenant.Staff.EmploymentOpen`'ı yeniden kullanır (`employmentapi.go:619`), yeni bir okuyucu yazılmaz (D4).
+   Handler'ın `employmentOpen`'ı yeniden kullanılmaz, çünkü cevap biçimi farklıdır (aşağıda).
+   - **404 biçimi bir seçimdir** (D4): seçenek 403 ve yeni bir koddu. 404 seçildi ve biçimi **M17-53'ünkidir**: kendi cümlesi olan
+     bir `Problem` (`internal/handler/api/manualrecords.go:72`, *"Manual records are not opened for this business."*). M17-43'ünki
+     farklıdır: kapalı işletmeye bilinmeyen rotanın baytlarını döndürür (`internal/handler/api/employment.go:309-327`). Yeni hata kodu
+     açılmaz (seçim 11).
+   - Kapalı işletmede 404 `not_found`, kendi cümlesiyle (*"Leave is not opened for this business."*, metin önerisi). M17-53'ün kalıbıdır;
+     boş 200 dönmez.
+   - RMS'siz işletmede M17-20'nin *"`/v1` hiçbir şeyi görmez"* satırı aynen geçerlidir.
+2. **Tek uç:** `GET /v1/leave?from=YYYY-MM-DD&to=YYYY-MM-DD[&cursor=…][&limit=…]` (yol adı önerisi). Yazma ucu yoktur.
+3. **Hangi kayıtlar: onaya ulaşmış her kayıt, üç `class`'ıyla** (`rest | unpaid | paid`; Y1).
+   - Kayıt `approved` doğmuşsa ya da bir `approved` geçişi varsa listelenir. Plan etiketi Confirm ile onaya ulaştıysa listelenir.
+     Onaylanmamış plan etiketi, bekleyen kayıt ve reddedilmiş kayıt hiç listelenmez (O9).
+   - **Yazar ve kişi kuralı** (O2): okuma `admin_users`'a JOIN yapmaz, yani kaydı yazanın ya da onaylayanın üyeliği kaldırılmış ya da
+     pasif olsa da kayıt listelenir. `employees` JOIN'i durum süzgeci taşımaz: arşivlenmiş ya da işten ayrılmış çalışanın onaylı izni
+     de listelenir, çünkü bordro geçmiş dönemi ödemeye devam eder. `ListPendingLeave`'in INNER JOIN'i (`leave.sql:345-346`) bu okumaya
+     taşınmaz.
+   - **Üç sınıf da listelenir.** Dinlenme sınıfı (`weekly_off`, `day_off`; `ClassOf` → `Rest`) `class: rest` ile gelir. Kaynağın
+     olgusu: her tip bir dinlenme işareti taşır ve dinlenme günü yükümlülüğü düşürmez; RMS'in bu ayrımı görmesi gerekir.
+   - **Pencere:** `[from, to]` takvim günleri, en çok 31 gün (`/v1/timesheets`'in kuralı). Kayıt bir günü pencereye düşüyorsa
+     listelenir: `start_date ≤ to ∧ end_date ≥ from`. İndekse giden alt sınır `start_date ≥ from − 365` Go'da hesaplanır, çünkü aralık
+     en çok 366 gündür. Sınır ifadeleri çıplak parametredir (§6).
+   - **Sıra ve imleç:** `(start_date, id)`. İmleç `lvr_<start_date>_<id>_<bağ>`; bağ, işletme + `from` + `to` özetidir. Başka işletmenin ya
+     da aralığın imleci 400'dür. İmlecin tarihi pencereye sınanır, dışı 400'dür (§7). `limit` 1–1000, varsayılan 500. `nextCursor` yalnız
+     `hasMore` iken doludur.
+   - **Durum okuma anınındır.** Rehber: *"dönemi baştan sona okuyun, `id` ile eşleyin, son okumadaki durumu alın"*.
+   - **Adlı bedeller:** birkaç pencereye uzanan kayıt her pencerede görünür. Yürüyüş sırasında imlecin gerisine yazılan **ya da
+     imlecin gerisinde onaylanan** kayıt o yürüyüşte yoktur, dönemin yeniden okumasında vardır (M17-53 seçim 6'nın eşi; D5).
+     Yürüyüşün ortasında iptal edilen kayıt o yürüyüşte tam bir kez görünür: sıra anahtarı `(start_date, id)` değişmez, iptal kaydı
+     listeden düşürmez (seçim 5); durumu okunduğu sayfanınkidir.
+   - **Değişiklik tespiti** (O1): yeni bir zaman damgası ya da `updated` sırası yoktur. RMS dönemi var olan imleçle baştan okur ve
+     `id` başına `status`'u karşılaştırır; değişiklik akışı kapsam dışıdır.
+4. **Öğe — karar verilmiş varsayılan: yalnız sınıf** (koordinatör, U7; D2 tipi söylemez; S7 (a) seçilirse bir alan ve yeni bir onay
+   gelir, seçim 9):
+   - `id` (`lve_<uuid>`);
+   - `employee {id, externalRef, employeeCode}`;
+   - `from`, `through` (`YYYY-MM-DD`);
+   - `class`: `rest | unpaid | paid` (alanın adı her yerde `class`'tır; Y1), `ClassOf`'un eşlemesi (`Rest` → `rest`, `UnpaidLeave` →
+     `unpaid`, `PaidLeave` → `paid`; `codes.go:51-56`, `:61-70`). Kademeden değildir: `Half` yalnız hastalık ve doğumda vardır ve tipi
+     ele verirdi;
+   - **Sınıf SQL'de hesaplanır** (D7, seçim olarak benimsendi): sorgu `type_code`'u bir `CASE` ile `class`'a çevirir ve yalnız
+     `class`'ı döndürür. Tip hiçbir Go yapısına girmez (sqlc satırında `type_code` alanı yoktur). `CASE`'in `ClassOf`'la eşliği bir
+     testle ölçülür: `leaverules.Codes()`'un her kodu için iki taraf aynıdır.
+   - **Bilinmeyen kod** (koordinatör kararı, 2026-12-25): `CASE`'te NULL'a düşer ve **bütün istek** 503 `unavailable` ile düşer; log
+     yalnız kapalı sınıfı taşır (kod, tip, kişi ve tarih yok). Satır sessizce atlanmaz, çünkü atlamak onaylı bir kaydı kaybettirir;
+     sessiz `paid` de yoktur;
+   - `status`: `approved | cancelled`;
+   - `cancelledAt`: yoksa null.
+   - **Telde olmayanlar:** tip, onayın anı (`approvedAt` yok; O1), ret ya da iptal gerekçesi, not, belge, kademe, yazanın,
+     onaylayanın ve iptal edenin kimliği, birim, yıllık sayaç, kişisel alanlar.
+   - **Giderilemez adlı bedel — süre** (O1): `from` ve `through` ödemenin kendisidir, telden çıkarılamaz. Tipsiz okumada da uzun bir
+     `paid` blok doğum iznini, geçmiş günler için sonradan onaylanan bir `paid` kayıt hastalığı çıkarsatır. Bu hukuk satırına (A8)
+     yazıldı.
+   - **Adlı bedel:** hastalığın yarım ücretli günleri ve sınır ötesi günler `paid` görünür. `annual`, `sick` ve `maternity` aynı
+     `paid`'dir. RMS tipi bilmeden hastalık kademesini uygulayamaz. D4 (a)'da ödemeyi RMS hesaplar, yani varsayılan RMS'in bordrosunu
+     eksik bırakabilir. Bunu S7 çözer.
+   - `employee` alanları okuma anının çalışan satırıdır, anlık görüntü değildir.
+5. **Onaydan sonra iptal: RMS aynı okumada öğrenir.** Onaya ulaşmış ve sonra iptal edilmiş kayıt listeden düşmez, `status:
+   cancelled` ve `cancelledAt` ile kalır. Onaya hiç ulaşmadan iptal edilen kayıt hiç listelenmez.
+   - **Rehber kuralı:** RMS bir dönemi kapatmadan önce o dönemi yeniden okur ve `cancelled` kaydın ödemesini geri alır. Dönemi
+     Taptime'da haftalar kilitlendikten sonra kapatır: kilitli haftada onaylı iznin iptali reddedilir (Ölçülen bugün). Böylece kapanmış
+     dönemin izni sonradan değişemez.
+   - **Adlı bedel:** RMS kilitten önce kapattığı bir dönemi yeniden okumazsa iptali kaçırır ve fazla öder. Fren hafta kilididir (M17-47).
+   - **Adlı bedel — kilit görünmez** (D6): M17-47'ye dek RMS Taptime'ın hafta kilidini `/v1`'den göremez; *"kilitten sonra kapatın"*
+     kuralını RMS'in kendi takvimine (ya da işletmenin sözüne) bağlar. Kilit yayılımı M17-47'nindir.
+6. **Yazma yok, karar yok.** Onay ve ret Taptime'ın müdüründedir (D1 (B)). Panelin `Mark`, `Confirm`, `Decide` ve `Cancel`'ı
+   değişmez. Kuyruk değişmez: `ListPendingLeave` (`db/queries/leave.sql:345-346`) ve `created_by`'ın NOT NULL'u aynen kalır.
+   - 2. yazımın NULL yazar denetimi (`leave.sql:78`, `:314`, `:345-346`; `decide.go:285`; `view.go:302-303`) konusuz kalır, çünkü
+     yazarsız kayıt doğmaz.
+   - ADR 0037 kodun söylediğidir (`internal/domain/leave/leave.go:696-705`, `ownRow`): *"ADR 0037 over a write: a linked non-owner
+     is refused; an owner's own row is stamped self_decided."* Bu okuma bir yazma değildir, kurala dokunmaz (O7).
+   - **M17-47'ye devir:** tablo satırı *"`flag`, talep ve izin için onay ve ret"* der. D1 (B) izin onayını Taptime'ın müdürüne verir.
+     ADR 0054'ün notu (dal `m17-adr0054-align`) bunu kapatır: M17-47 yalnız kilit yayılımıdır; onay, ret ve iptal Taptime'da kalır.
+7. **Hafta kilidi:** okuma kilit almaz ve kilidi beklemez. Kilidin okumaya etkisi seçim 5'tir: kilitli haftanın onaylı izni artık
+   değişmez.
+8. **Şema: 00175 yalnız kapsam** (Y1).
+   - **Gövdeler zinciri izler:** 00175 değiştirdiği her gövdeyi 00173'ten başlatır, 00167'den değil (00174 yalnız indekstir, gövde
+     değiştirmez). Altı yer şunlardır: dört CHECK,
+     `op_register_oauth_client`, `op_set_oauth_client_scopes`. M17-44 aynı altı yere `shifts:read` ekler. Dizi 00173'ünkünün sonuna
+     `leave:read` eklenmiş hâlidir. Gövdenin geri kalanı 00173'ünküyle bayt bayt aynıdır.
+   - **Down:**
+     - koşucu süper kullanıcı ya da BYPASSRLS değilse 42501;
+     - `leave:read`'i taşıyan bir `oauth_clients`, `oauth_grants`, `oauth_codes` ya da `oauth_tokens` satırı varsa 55000, hiçbir şey
+       değişmez;
+     - değilse **00173'ün** CHECK'leri ve gövdeleri bayt bayt geri gelir.
+
+     Kendi `lock_timeout`'u vardır (00167'nin biçimi). Yürüyüş testleri `lockForDowns` ve set-aside deseniyle yürür. Faz F'nin dolu
+     veritabanı yürüyüşü (`TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase`, `internal/db/fazf_populated_test.go:148`) 00173 ve
+     00174'le birlikte bu dosyayı da yürür.
+   - **Gövde testlerinin devri** (Y1):
+     - `TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`'in *"the live bodies are 00167's (the newest)"* iddiası, gövdeyi
+       değiştiren en yeni migration'ın testine geçer: 00173'ten sonra M17-44'ün testine, 00175'ten sonra bu kartın testine (00174 gövde değiştirmez). 00167'nin
+       testi kendi Up/Down metnini (00107/00166 + düzenlemeleri, Down'ın geri verişi) ölçmeyi sürdürür.
+     - Yeni test: 00175'in gövdeleri 00173'ün gövdeleri + tek dizi düzenlemesidir; Down 00173'ün gövdelerini geri verir; canlı gövde
+       00175'inkidir. Kalıp 00167'nin testidir, metin `opMigrationSections`'tan okunur.
+     - `TestEmployment00167_TheScopeSetIsOneSet` `oauthScopeSet`'i okur, liste `leave:read` ile genişler.
+     - **Ölçüm koşulu:** 00173'ün dosyası ölçülemedi. Kod 00173 ortak dala birleştikten sonra başlar ve devri o dosyanın gerçek testine
+       bağlar.
+   - Satır yazılmaz, tablo eklenmez, izin tablolarına dokunulmaz. `leaveMigrations` değişmez. `privCatalogAllowed` değişmez (yeni yetki
+     yok), bu dökümle ölçülür.
+   - **İndeks ölçütü** (DÜŞÜK): pencere sorgusu kart açılınca `EXPLAIN` ile ölçülür (M17-53'ün yöntemi: atılabilir container, sqlc'nin
+     metni, `tappa_app` + RLS, custom ve generic plan). **Ölçüt (öneri; eşik lens ve koordinatörün):** iki planın da 31 günlük pencerede en kötü durumu 50 ms'nin altındaysa
+     indeks yazılmaz. Üstündeyse `(tenant_id, start_date, id)` bu migration'a girer (`leave_records` sıcak tablo değildir, kendi
+     `lock_timeout`'u vardır). Ölçek M17-53'ünkidir: iki işletme, 3 yıllık veri, işletme başına kişi × yıl izin kayıtları.
+9. **OAuth kapsamı: `leave:read`, tek.**
+   - `routeScopes`: `GET /v1/leave` → `leave:read`.
+   - `KnownScopes` alfabetik sırayla genişler (`employment:write` ile `locations:write` arasına). `oauthScopeSet` ve DB dizileri
+     ekleme sırasıyla genişler (00173'ün `shifts:read`'inden sonra). `openapi.yaml`'ın kapsam tablosu ve `enum`'u da genişler (DÜŞÜK).
+   - **Onay cümlesi — USER onayına bağlı** (S2). Karar verilmiş varsayılanın cümlesidir. Hastalık ve doğumu anmaz, çünkü görünmezler:
+     - EN: *"Read your business's approved leave and rest days: who each is for, its dates, whether it is paid leave, unpaid leave or
+       a rest day, and whether and when it was later cancelled."*
+     - TR anlamı: İşletmenizin onaylanmış izinlerini ve dinlenme günlerini okur: her birinin kimin için olduğunu, tarihlerini, ücretli
+       izin mi, ücretsiz izin mi, dinlenme günü mü olduğunu ve sonradan iptal edilip edilmediğini ve ne zaman edildiğini.
+   - **Tip sonradan açılırsa** (S7 (a)) cümle değişir ve sahip **yeniden onay verir**. Var olan onaylar genişlemez (`dc kararı` 10
+     (ii)'nin ilkesi). Biçim: tip ayrı bir kapsamın arkasına girer (adı o gün yazılır); `leave:read`'in anlamı ve cümlesi değişmez.
+     Böylece eski `leave:read` onayları tipi hiçbir zaman okumaz. API anahtarı `Full` olduğu için bu korumanın dışında kalır (aşağıda).
+   - **Okuduğu alanlar** (kaynak sütunlar):
+     - `id` ← `leave_records.id`;
+     - `employee.id` ← `employees.id`;
+     - `employee.externalRef` ← `employees.external_ref` (00037:63);
+     - `employee.employeeCode` ← `employees.employee_code` (00037:66);
+     - `from` / `through` ← `leave_records.start_date` / `end_date` (00144:141-142);
+     - `class` ← `leave_records.type_code` (00144:140) üstünden SQL `CASE`'i (`ClassOf`'un eşlemesi, `codes.go:61-70`; D7). Tip
+       sorguda okunur ama **Go'ya ve tele çıkmaz**;
+     - `status` ← `leave_records.born_status` (00144:143) ve `leave_steps.step` (00144:195);
+     - `cancelledAt` ← `cancelled` geçişinin `leave_steps.created_at`'i (00144:199).
+   - **Okumadıkları:** onayın anı (`approved` geçişinin ve doğuşun `created_at`'i telde değildir; O1), `leave_steps.reason`, iki tablonun `created_by`'ı, `origin`, `location_id`, `department_id`, `plan_entry_id`,
+     kademe, sayaç, kişisel alanlar, not, belge. Ayrıca `type_code` telde yoktur (karar verilmiş varsayılan).
+   - **Kapsam kodunun kapısı** (koordinatör, 2026-12-25): yeni kapsamın kodu (00175, `KnownScopes`, `scopeLabels`, `routeScopes`, onay
+     ekranı) tek çerez bütçesi kararı gelmeden birleşmez.
+     - **Sayı** (O3; hesap, ölçüm değil): bekleyen istek çerezinin en kötü durumu bugün 3875 bayttır (`internal/oauth/oauth_test.go:566`'nın
+       pini; sınır `MaxRequestCookieBytes = 3900`, `internal/oauth/request.go:43`). M17-44'ün `shifts:read`'inden sonra yaklaşık 3894,
+       `,"leave:read"` ile yaklaşık 3912 olur: **sınırın üstü**. Bütün kapsamlarla kayıtlı bir uygulamanın isteği `ErrRequestTooLarge`
+       alır. Bu yüzden kapsam kodu Faz F'nin tek çerez bütçesi kararına bağlıdır (sınırın yükselmesi ya da çerezin daralması); kart
+       sınırı kendisi değiştirmez.
+     - Okuma ve veri kısmı (sorgu, domain fonksiyonu, handler, testleri) önce yazılabilir.
+     - Rota kapsamıyla birlikte bağlanır, çünkü `TestScopes_EveryAuthenticatedRouteIsInTheTable` kapsam satırı olmayan kimlikli rotayı
+       kırmızıya çevirir. Karardan önce handler yazılır ve testlenir ama yönlendiriciye girmez.
+   - **API anahtarı** bugünkü kuralla kapsam sormadan geçer (`Full`); API'si kapalı işletmede 403 `api_disabled` alır. **Adlı bedel:**
+     bağlı bir işletmenin **var olan** her API anahtarı, yeni bir onay olmadan onaylı izinleri ve dinlenme günlerini okumaya başlar.
+     S7 (a) seçilirse hastalık ve doğum tipini de yeni onaysız okur. Bu S7'nin bedelidir.
+   - ADR 0047 §8.2'ye tarihli not: bir satır. OA-4 kendiliğinden tutar, çünkü izin işletme içidir.
+   - Kapsamla rota aynı sürümde `main`'e girer (`TestScopes_EveryKnownScopeOpensARoute`).
+10. **Askı (§4.7):** okuma açıktır, kontrol noktasına hiç ulaşmaz. Yeni `WriteClass` yoktur. `TestSuspension_TheSection47Table` bir
+    hücreyle genişler: askıdaki işletmede okuma 200.
+11. **Hata eşlemesi** (yeni kod yok):
+
+    | Durum | HTTP | Kod |
+    |---|---|---|
+    | kimlik yok ya da geçersiz | 401 | `unauthorized` |
+    | API kapalı (K-22) | 403 | `api_disabled` |
+    | OAuth kapsamı yok | 403 | `insufficient_scope` (`details.scope: leave:read`) |
+    | işletme bağlı değil | 404 | `not_found`, kendi cümlesi |
+    | bilinmeyen, eksik ya da tekrar eden parametre; bozuk tarih; 31 günü aşan aralık; başka işletmenin ya da aralığın imleci | 400 | `invalid_request` |
+    | sorgunun zaman sınırı ya da DB; sınıfı bilinmeyen kod (seçim 4) | 503 | `unavailable` |
+
+    Sıra 401 → 403 → 403 → 404 → 400'dür (M17-53 seçim 8).
+12. **Kapalı liste taraması bilerek genişler** (O3; Faz C devir notu).
+    - **Handler:** `internal/handler/api/` öneki `leaveNeverHere`'de kalır; istisna tek bir dosya adıdır. Yeni harita
+      `leaveOpenedFiles` (adı önerisi), yol → nedeni: `internal/handler/api/leave.go` → *"M17-45: /v1 approved leave (ADR 0054
+      D2)"*. Girdi `leavePlaces`'e de yazılır. `leaveGoFindings`'in iki önek denetimi yol haritadaysa geçer. Gün etiketi kuralı
+      istisnalı dosyaya da uygulanır.
+    - Haritanın kendi kuralları (kırmızı): önek altında olmayan girdi, izin adlandırmayan girdi, `leavePlaces`'te olmayan girdi.
+    - **Domain:** `leavePlaces` dosya başına olduğu için okumanın domain dosyası (`internal/domain/leave/api.go`, adı önerisi) nedeniyle
+      `leavePlaces`'e girer.
+    - **Sorgu:** yeni ifade (`ListApprovedLeaveForAPI`, `db/queries/leave.sql`, adı önerisi) canlı değildir, çünkü onaydan sonra
+      iptal edileni de okur. Bu yüzden nedeniyle `leaveRecordReaders`'a girer. `LIMIT` taşır (sayfa), bu yüzden nedeniyle
+      `leaveLimitedReaders`'a girer. Nedeni: M17-20'nin *"süzgeçten önce LIMIT yok"* kuralı Go'daki görünüm süzgeci içindir; `/v1`'in
+      görünümü işletmenin tamamıdır ve süzgeç sorgudadır, yani sınır süzgeçten sonradır.
+    - `cmd/tappa`'nın bağlaması bir izin importudur. Hangi dosyalarının `leavePlaces`'te olduğu kart açılınca ölçülür, gerekiyorsa
+      adıyla eklenir.
+    - `internal/oauth/` ve `internal/apikey/` istisna istemez: beş desen `leave:read` dizgisine okumada uymaz. Bu, taramanın kendisi
+      koşularak doğrulanır (ilk koşu CI'da); uyarsa kart bulgusudur.
+    - CONTROL'ler: aynı dizinde başka bir dosyanın izin adlandırması kırmızıdır; önekin dışındaki ekilmiş bir harita girdisi
+      kırmızıdır; istisnalı dosyada gün etiketi adı kırmızıdır.
+13. **Sandbox:** sandbox derlemesinin bu rotayı sunup sunmadığı ve `internal/sandbox/openapi.json`'ın değişmediği kart açılınca ölçülür.
+    Sandbox işletmesi bağlı işaretsizse uç 404'tür.
+14. **Log ve iz** (O4): okuma yolu log'a yalnız kapalı hata sınıfını yazar. Tip, `class` değeri, tarih ve kişi kimliği log'da yoktur.
+    `/v1` ileride bir izin reddi taşırsa (yeni bir kullanıcı kararıyla, S6) log sınıfı `50edbe3c`'nin emsaliyle çıplak `gate`'tir, asla `sick_limit` ya da bir tip
+    değildir. Okuma `audit_log` yazmaz.
+    - **ADR 0054'e not taslağı** (O4; §5 :128'in ✗ satırını kapatır, kodla aynı değişiklikte yazılır):
+      *"Tipin `/v1`'deki görünürlüğü (2026-12-25, koordinatör, U7; varsayılan): `GET /v1/leave` yalnız `class`'ı (`rest | unpaid |
+      paid`) döndürür, tip, gerekçe, not ve belge telde yoktur; sınıf SQL'de hesaplanır. Log yalnız kapalı hata sınıfını taşır; bir
+      kapı reddi çıplak `gate`'tir. Tipin açılması 30 Aralık'ın kullanıcı seçeneğidir; önerilen biçim (S7 USER cevabına bağlı): ayrı kapsam, sahibin yeniden onayı.
+      M17-20'nin kapalı liste taraması tek dosya istisnasıyla bilerek genişler."* Satırın ✗'i ✓ olur.
+
+**Sorular.**
+- **Kullanıcı — bu sabahın paketi:**
+  - **S2:** kapsam adı ve onay cümlesi (seçim 9; ad önerisi `leave:read`, tipsiz biçim). **öneri:** yazıldığı gibi.
+  - **S5:** çalışanın izin ekranı ayrı, numarasız bir kartta (*"Sonra"* listesi) yapılır. Yeri tarayıcıda ve uygulamada *My hours*'un
+    yanında ayrı bir sayfadır, tap ve sonuç ekranı değil (CLAUDE.md §9); metni kullanıcı onaylar. **öneri:** EVET. O kart açılınca
+    `leaveNeverHere`'in çalışan yüzeyi satırı (Q72) bilerek genişler.
+- **S6 — soru değil:** RMS'in izin isteği yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (koordinatör: D1 gereği sorulmaz). ADR 0054'ün notu (dal `m17-adr0054-align`) aynı şeyi söyler: istek, karar ve iptal yazması
+  hiçbir kartın kapsamında değildir. 1. yazımın `POST`'u (bekleyen doğuş, yazarsız, `origin = 'api'`) bu yüzden yazılmaz.
+- **Kullanıcı — 30 Aralık paketi:**
+  - **S7 (U7) — izin TİPİ RMS'e gitsin mi?** Koordinatör kararı (2026-12-25): 30 Aralık'ın kullanıcı seçeneğidir; cevaba dek (b)
+    uygulanır.
+    - (a) tip telde: altı kod, hastalık ve doğum dahil; ayrı kapsam ve sahibin yeniden onayı (seçim 9);
+    - (b) tipsiz, yalnız `class` (karar verilmiş varsayılan, seçim 4).
+
+    Bedeller:
+    - (a) sağlık verisi bağlı işletmenin RMS'ine çıkar. Var olan API anahtarları yeni onaysız okur (seçim 9);
+    - (b) RMS hastalık kademesini uygulayamaz (seçim 4).
+
+    **öneri:** karar hukuk turundan (Q13) sonra. Yerel hukuk kağıdına (Q13 turu) satır eklendi (A8; süre bedeli dahil, seçim 4).
+    Depodaki Q13 satırı hukuk turu kapanınca yazılır; bu kart depoda Q13'e dokunmaz (O5).
+- **Koordinatör (kapandı):** S3 ve S4, 1. yazımın yazma yolunundu; (a) ile konusuz.
+
+**Kırmızı çizgi.**
+- **§4.3:** yazma yok. `leave_records`, `leave_steps`, `transactions` ve `punch_events` yalnız okunur.
+- **§4.5:** `tappa_app`, RLS, açık `tenant_id`. İzin işletme içidir, eşin izni hiçbir uçtan görünmez. Kapalı listeler (`op_*`,
+  `holding_*`, `identity_*`) genişlemez; iki `op_*` gövdesinde yalnız kapsam dizisi değişir.
+- **§4.6:** tap yolu izin tablolarını okumaz. Okuma hiçbir izin kilidini almaz.
+- **§6:** Down dolu, kendi `lock_timeout`'u var, sınır ifadeleri çıplak parametre, yeni yetki yok.
+- **§7:** tip, gerekçe, not ve kişisel alanlar telde ve log'da yoktur. Okuyucu `employeepersonal.go`'yu çağırmaz.
+- **§9:** çalışan ekranlarına hiçbir şey eklenmez.
+
+**Kabul — ÖNERİ.**
+1. Bağlı olmayan işletmede uç 404 ve kendi cümlesi. `/v1/punches`, webhook, `/v1/timesheets` ve `/v1/manual-records` değişmez.
+2. Listelenenler (O9):
+   - `approved` doğan kayıt;
+   - `approved` geçişi alan kayıt;
+   - Confirm ile onaya ulaşan plan etiketi;
+   - onaydan sonra iptal edilen kayıt (`cancelled`, `cancelledAt` dolu).
+
+   Onaylı dinlenme günü (`weekly_off`, `day_off`) `class: rest` ile listelenir.
+
+   Yazarı kaldırılmış ya da pasif bir yöneticinin onaylı kaydı, arşivlenmiş çalışanın onaylı kaydı ve işten ayrılmış çalışanın
+   (`termination_date` geçmişte) onaylı kaydı listelenir (O2; ayrı vakalar).
+
+   Listelenmeyenler: onaylanmamış plan etiketi, bekleyen kayıt, reddedilen kayıt, onaydan önce iptal edilen kayıt, başka işletmenin
+   kaydı. Her biri ayrı vakadır. RLS izolasyon testi ayrıca koşar, sorguda `tenant_id`
+   süzgeci olmadan (§6).
+3. Öğe:
+   - anahtar kümesi sözleşmeyle birebir;
+   - `type` ve `approvedAt` anahtarları yoktur; anahtar `class`'tır (`pay` yok; Y1);
+   - `class` `annual`/`sick`/`maternity`'de `paid`, `unpaid`'de `unpaid`, `weekly_off`/`day_off`'ta `rest`;
+   - SQL `CASE`'i `leaverules.Codes()`'un her kodunda `ClassOf`'la aynıdır; sqlc satırında tip alanı yoktur (D7);
+   - bilinmeyen bir kod (ekilmiş satır) bütün isteği 503 yapar, hiçbir satır dönmez; log yalnız kapalı sınıfı taşır (seçim 4).
+4. İptal: onaylı kayıt iptal edilince sonraki okumada `cancelled`. Kilitli haftadaki onaylı kaydın panelden iptali reddedilir ve okuma
+   `approved` kalır.
+5. Pencere ve imleç:
+   - pencerenin iki ucuna değen kayıt listelenir; 366 günlük kayıt alt sınırın içindedir;
+   - 31 günü aşan aralık, bilinmeyen ya da tekrar eden parametre, bozuk tarih, başka işletmenin ya da aralığın imleci 400;
+   - yürüyüşteki ekleme boşluğu vakası; imlecin gerisinde onaylanan kayıt o yürüyüşte yoktur (D5);
+   - yürüyüşün ortasında iptal edilen kayıt o yürüyüşte tam bir kez görünür (D5).
+6. Askı: okuma askıda 200.
+7. OAuth:
+   - `TestScopes_EveryAuthenticatedRouteIsInTheTable`, `TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll`,
+     `TestOpenAPI_TheOAuthSchemeIsTheScopeTable` ve `TestScopes_EveryKnownScopeOpensARoute` `leave:read` ile yeşil;
+   - `leave:read`'siz token 403 `insufficient_scope`;
+   - API anahtarı geçer;
+   - altı DB yeri, `KnownScopes`, `oauthScopeSet` ve `openapi.yaml` birlikte genişler;
+   - çerez bütçesinin pini (`internal/oauth/oauth_test.go:566`) Faz F çerez kararının sayısıyla yeniden pinlenir; karardan önce kapsam
+     kodu birleşmez (O3).
+8. 00175:
+   - gövdeler 00173 + tek dizi düzenlemesi;
+   - Down `leave:read`'li satır varken 55000, yokken 00173'ün gövdeleri bayt bayt;
+   - 00167'nin gövde testinin *"newest"* iddiası devredildi (seçim 8);
+   - Faz F yürüyüşü yeşil.
+9. Kapalı liste: `TestLeave00144_EveryLeaveNamingIsOnTheClosedList` seçim 12'nin üç CONTROL'üyle yeşil.
+   `TestLeave00144_EveryLeaveReadIsLiveAndUnlimited` yeni ifadeyi iki listede nedeniyle görür. `TestTrailDetail_CarriesNoTypeAndNoReason`
+   ve `TestLeave_NoCodeReadsAPgErrorsDetail` değişmeden yeşil.
+10. Rehber EN/TR birlikte (yeni bölüm; yapısal ve sayı eşlik testi). `openapi.yaml` tek uçla. Örnekler gerçek handler'dan basılır. Rehber
+    tipsizliği, `class`'ın üç değerini, iptal kuralını ve *"dönemi kilitten sonra kapatın"* kuralını söyler.
+    - ADR 0054 notu (seçim 14) yazılır, §5'in ✗ satırı ✓ olur.
+    - M17-20'nin görünürlük satırı (bu dosyada *"Operatör (`op_*`), holding (`holding_*`), `/v1` (sandbox dahil)…"*; ADR 0052'nin
+      M17-20 notundaki eşi) `/v1`'i ayırır: bağlı işletmede `GET /v1/leave` onaylı kaydın `class`'ını görür, tipi görmez; bağsız
+      işletmede ve sandbox'ta (bağlı işaretsiz) hiçbir şeyi (O4).
+11. Depo geneli sayım sabitleri kodla birlikte ölçülür: `cmd/tappa/storekeyshape_test.go`, `internal/handler/security_facts_test.go`,
+    `cmd/opadmin/tableslock_test.go`, `internal/db/privcatalog_test.go`. Redline'ın `R5B_BODY_DDL` pini
+    (`scripts/redline-check.sh:1341`) 00175'in gövdeleriyle yenilenir (D3).
+12. `make gen`, gofmt/vet/staticcheck, redline. Büyük testler CI'da bir kez.
+
+**Testler — ÖNERİ.** Yeni testlerin adları kart açılırken yazılır (`TestEveryNamedTestExists` `docs/plan`'da var olmayan adı reddeder):
+- Kabul 2–5'in her biri tablo bazlı;
+- 00175'in gövde ve Down testi;
+- kapalı liste taramasının üç CONTROL'ü.
+
+**D testleri:** — (PAGES §D'nin grubu yok; LG/LL değişmeden).
+
+**Adlı bedeller:**
+- pencereler arası tekrar ve yürüyüşteki ekleme boşluğu (seçim 3);
+- hastalığın yarım ücretli günü `paid` görünür ve RMS kademeyi uygulayamaz (seçim 4, S7);
+- tip sonradan açılırsa sahip yeniden onay verir; API anahtarı bu korumanın dışındadır (seçim 9);
+- yeniden okunmayan dönemde iptal kaçar (seçim 5);
+- var olan API anahtarları yeni onaysız okur (seçim 9);
+- süre: uzun `paid` blok doğumu, geriye dönük onaylı `paid` kayıt hastalığı çıkarsatır; giderilemez (seçim 4, A8);
+- imlecin gerisinde onaylanan kayıt o yürüyüşte yoktur (seçim 3);
+- RMS M17-47'ye dek hafta kilidini göremez (seçim 5);
+- yeni kapsam çerez sınırını aşar; kod çerez kararına bağlıdır (seçim 9).
+
+**Kapsam dışı.**
+- `/v1`'den izin yazması ve kararı: D1'in dışındadır (S6); M17-47 yalnız kilit yayılımıdır (ADR 0054 notu).
+- Çalışanın izin ekranı (S5).
+- İzin tipi telde (S7 (a)).
+- İzin webhook'u ve değişiklik akışı.
+- Yıllık hak ve tatil okuması.
+- Plan etiketleri (D5, M17-44).
+- RMS'siz işletmede `/v1` izni.
 
 ---
 
