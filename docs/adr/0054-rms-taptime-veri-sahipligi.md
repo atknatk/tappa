@@ -79,9 +79,12 @@ değişmez. Seçilen: (a), ADR 0028'e tarihli notla. M17-46'nın ölçümünden 
 akışa girer; manuel kayıt (onaylanan eksik saat talebi dahil) (b)'yle ayrı bir okuma ucundan okunur, çünkü kapalı `channel`'da
 değeri yoktur ve Q38 bu noktada korunur (M17-46'nın soru 11b'si, (a2) seçildi). İptal aynı akışta aynı kaydın 2. sürümüdür
 (soru 11, (a′) seçildi; rehberin tekilleştirme kuralı yüzünden ayrı alan seçeneği iptali düşürür). Akış işletme başına bir anahtarın arkasındadır, varsayılan
-kapalı (`dc kararı` 2026-12-24). `punch_events`'in yazar listesi kapalıdır (CLAUDE.md §4.3); yeni olay türü ya da
-yazar kullanıcı onayı ister: kullanıcı, iptalin yazarı için yazar listesinin genişlemesini ve yazarın `punch_events`'i
-okuma (SELECT) yetkisini açıkça onayladı (2026-12-24, kullanıcı, koordinatör aracılığıyla). Holding kaydı iptal edilemez, holding akışı değişmez. Düzeltme yeni
+kapalı (`dc kararı` 2026-12-24). `punch_events`'in yazar listesi kapalıdır (CLAUDE.md §4.3) ve **değişmez**:
+iptal de bu listeden yazılır, `punch_feed` artık `transaction_voids`'tan da tetiklenir (00168). Yeni tetiklenme ve yazarın
+okuma yetkisi kullanıcı onayı ister; kullanıcı ikisini açıkça onayladı (2026-12-24, kullanıcı, koordinatör aracılığıyla). 00168'in
+yetkisi tam olarak şudur: `tappa_feedwriter`'a `punch_events`'te sütun düzeyi `SELECT` (`seq`, `status`, `recorded_at` ve
+`created_at` hariç her sütun), `punch_events`'te `INSERT (version, status)` ve `tenants.feed_corrections_from`'da `SELECT`.
+Anahtarın kendisi (sütun, CHECK'i `tenants_feed_corrections_need_rms` ve yazarı `op_set_feed_corrections`) M17-42'nin 00166'sındadır. Holding kaydı iptal edilemez, holding akışı değişmez. Düzeltme yeni
 olaydır; eski olay değişmez.
 
 ### Q75 — Çalışan kodunun sahibi
