@@ -81,6 +81,8 @@ type Reader struct {
 	// corrections is M17-46's per-business switch, set by UseCorrectionsSwitch; nil answers every manual records read
 	// closed (ErrManualRecordsClosed -- M17-53 choice 4).
 	corrections CorrectionsSwitch
+	// weekLocks is M17-47q's badge reader, set by UseWeekLocks; nil draws no badge.
+	weekLocks WeekLocks
 }
 
 // NewReader wires it. A nil database is refused rather than tolerated: a reader

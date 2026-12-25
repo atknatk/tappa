@@ -5,7 +5,8 @@ package ledger
 // week -- and a badge read that fails costs the badge and never the queue (the savepoint in weekLocked; decidedToday's
 // method, decided_test.go). The lock is a temporary table shadowing work_week_locks in the read's own session (it
 // comes first on the search path), so the queue reads a real 'lock' event without the lock's machinery; the failure
-// is the same shadow without its action column -- a genuine statement error, 42703.
+// is the same shadow without its action column -- a genuine statement error, 42703. The reader is wired as run() wires
+// it (UseWeekLocks(worklock.Badges{})); an unwired one draws no badge even in a locked week.
 
 import (
 	"context"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/test/dbenv"
 )
@@ -116,11 +118,15 @@ func TestQueueDB_TheBadgeIsWiredAndAFailedReadCostsOnlyTheBadge(t *testing.T) {
 		t.Fatalf("the unit row: %v", err)
 	}
 
+	wire := true
 	read := func(d Database, log *slog.Logger) (QueuePage, ClaimQueue) {
 		t.Helper()
 		r, err := NewReader(d, log)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if wire {
+			r.UseWeekLocks(worklock.Badges{})
 		}
 		q, err := r.Queue(ctx, tenantID, ChannelsBoth, permission.ViewAll(), nil)
 		if err != nil {
@@ -148,6 +154,12 @@ func TestQueueDB_TheBadgeIsWiredAndAFailedReadCostsOnlyTheBadge(t *testing.T) {
 	if !c.Claims[0].WeekLocked {
 		t.Error("the claim whose anchor is in a locked week carries no badge (read by the claim's id, not its anchor's?)")
 	}
+	wire = false
+	q, c = read(shadowLocksDB{real: data, tenant: tenantID, venue: venue, week: "2026-06-01"}, slog.New(slog.DiscardHandler))
+	if q.Records[0].WeekLocked || c.Claims[0].WeekLocked {
+		t.Error("an unwired reader drew the badge")
+	}
+	wire = true
 
 	var logged logCounter
 	q, c = read(shadowLocksDB{real: data, tenant: tenantID, venue: venue, week: "2026-06-01", broken: true}, slog.New(&logged))

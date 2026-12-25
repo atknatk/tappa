@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workweek"
@@ -66,4 +67,12 @@ func LockedRecords(ctx context.Context, db store.DBTX, tenantID uuid.UUID, view 
 		}
 	}
 	return out, nil
+}
+
+// Badges is LockedRecords as ledger.WeekLocks, the queues' reader wires it (run()).
+type Badges struct{}
+
+// LockedRecords is the package's LockedRecords on the queue's own transaction.
+func (Badges) LockedRecords(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, view permission.View, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	return LockedRecords(ctx, tx, tenantID, view, ids)
 }
