@@ -106,7 +106,7 @@ func TestManualRecordsAPI_APeerVenueRecordNeverLeavesThroughAToken(t *testing.T)
 	kfAtKM := w.write(punchRow{employer: w.kf, site: &w.km, verdict: "ok", channel: "manual", kind: "out", ago: 2 * time.Minute})
 	kmOwn := w.write(punchRow{employer: w.km, verdict: "ok", channel: "manual", kind: "in", ago: time.Minute})
 	read := []string{oauth.ScopeManualRecordsRead}
-	c := w.r.connect(w.kf.id, w.kf.admin, w.r.app(read), read...)
+	c := w.r.seedPendingGrant(w.kf.id, w.kf.admin, w.r.app(read), read...) // its sentence waits for the USER
 
 	if got, want := manualRecordIDs(w.manualRecordsListed(c.raw)), sortedPunchIDs(kfOwn); !slices.Equal(got, want) {
 		t.Errorf("KF's token lists %v; want KF's own record alone %v", got, want)

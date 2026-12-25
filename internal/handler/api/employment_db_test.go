@@ -188,7 +188,7 @@ func TestEmployment_NotFoundTellsNothing(t *testing.T) {
 
 // TestEmployment_ScopesAndSuspension (choice 10 (ii), ADR 0028 §10): a grant of employees:read and employees:write
 // is 403 insufficient_scope on both routes, details.scope naming the route's own; a grant of the employment scopes
-// passes. While suspended a PUT is 403 tenant_suspended and writes nothing; a GET reads.
+// (seeded: seedPendingGrant -- their consent sentences wait for the USER) passes. While suspended a PUT is 403 tenant_suspended and writes nothing; a GET reads.
 func TestEmployment_ScopesAndSuspension(t *testing.T) {
 	r := newEmploymentRig(t)
 	biz, owner := r.business(true)
@@ -204,7 +204,7 @@ func TestEmployment_ScopesAndSuspension(t *testing.T) {
 			t.Errorf("an employees grant, %s: %d %s, want 403 insufficient_scope naming %s", x.method, w.Code, w.Body.String(), x.scope)
 		}
 	}
-	scoped := r.connect(biz, owner, r.app([]string{oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite}), oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite)
+	scoped := r.seedPendingGrant(biz, owner, r.app([]string{oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite}), oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite)
 	if w := r.do(http.MethodPut, employmentPathOf(ref), scoped.raw, `{"employmentType":"part_time"}`); w.Code != http.StatusOK {
 		t.Errorf("an employment grant's PUT: %d %s", w.Code, w.Body.String())
 	}

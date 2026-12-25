@@ -213,15 +213,19 @@ func TestOAuthScope_IsAClosedSet(t *testing.T) {
 	}
 }
 
+// pendingWords is the pending list as pinned (2026-12-25, canonical order): 00167's three words joined shifts:read
+// because their consent sentences were never approved (params.go's own comment; ADR 0047's note of the same date).
+var pendingWords = []string{"employment:read", "employment:write", "manual-records:read", "shifts:read"}
+
 // TestOAuthScope_PendingUserApprovalIsAGate (karar (koordinatör yetkisiyle, 2026-12-25)): the "USER onayı bekleyen
-// kapsamlar" list is exactly shifts:read; every word of it is in the closed set (the list gates a known word, never admits
-// an unknown one); Authorize refuses a request naming one -- alone or beside an open scope -- as invalid_scope at the
-// registered URI, from a client whose allowed set holds it (the SQL lists accept it); Recheck refuses a pending request
-// carrying one. CONTROL: an open scope from the same client is VerdictOK and rechecks.
+// kapsamlar" list is exactly pendingWords; every word of it is in the closed set (the list gates a known word, never
+// admits an unknown one); Authorize refuses a request naming any one of them -- alone or beside an open scope -- as
+// invalid_scope at the registered URI, from a client whose allowed set holds it (the SQL lists accept it); Recheck
+// refuses a pending request carrying any one. CONTROL: an open scope from the same client is VerdictOK and rechecks.
 func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
-	if !slices.Equal(pendingUserApproval, []string{"shifts:read"}) {
-		t.Fatalf("the pending list is %v; it was exactly [shifts:read] when pinned (2026-12-25). A word leaves it only in the "+
-			"change that records the USER's approval of its consent sentence", pendingUserApproval)
+	if !slices.Equal(pendingUserApproval, pendingWords) {
+		t.Fatalf("the pending list is %v; it was exactly %v when pinned (2026-12-25). A word leaves it only in the "+
+			"change that records the USER's approval of its consent sentence", pendingUserApproval, pendingWords)
 	}
 	for _, w := range pendingUserApproval {
 		if !slices.Contains(KnownScopes, w) || !Known(w) || !PendingUserApproval(w) {
@@ -238,17 +242,20 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 	}
 
 	c, base := authorizeFixture()
-	c.AllowedScopes = Canonical(append(c.AllowedScopes, ScopeShiftsRead))
+	c.AllowedScopes = Canonical(append(c.AllowedScopes, pendingWords...))
 	lookup := func(context.Context, uuid.UUID) (Client, error) { return c, nil }
-	for _, tc := range []struct {
+	type authorizeCase struct {
 		name, scope string
 		want        Verdict
 		errWord     string
-	}{
-		{"CONTROL: an open scope", "timesheets:read", VerdictOK, ""},
-		{"the pending scope alone", "shifts:read", VerdictRedirectError, ErrorInvalidScope},
-		{"the pending scope beside an open one", "timesheets:read shifts:read", VerdictRedirectError, ErrorInvalidScope},
-	} {
+	}
+	cases := []authorizeCase{{"CONTROL: an open scope", "timesheets:read", VerdictOK, ""}}
+	for _, w := range pendingWords {
+		cases = append(cases,
+			authorizeCase{w + " alone", w, VerdictRedirectError, ErrorInvalidScope},
+			authorizeCase{w + " beside an open one", "timesheets:read " + w, VerdictRedirectError, ErrorInvalidScope})
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			q := url.Values{}
 			for k, v := range base {
@@ -268,10 +275,56 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 	if _, ok := Recheck(c, open); !ok {
 		t.Fatal("CONTROL: an open scope does not recheck")
 	}
-	pending := open
-	pending.Scopes = []string{ScopeShiftsRead, ScopeTimesheetsRead}
-	if _, ok := Recheck(c, pending); ok {
-		t.Fatal("a pending request carrying shifts:read rechecks")
+	for _, w := range pendingWords {
+		pending := open
+		pending.Scopes = Canonical([]string{w, ScopeTimesheetsRead})
+		if _, ok := Recheck(c, pending); ok {
+			t.Fatalf("a pending request carrying %s rechecks", w)
+		}
+	}
+}
+
+// approvedSentences names the known words whose consent sentence the USER approved: the five on main when the guard was
+// written (2026-12-25). 🔴 A word moves in here only in the change that records the USER's approval of its sentence,
+// written by the coordinator -- the same change that takes it off pendingUserApproval.
+var approvedSentences = []string{"employees:read", "employees:write", "locations:write", "punches:read", "timesheets:read"}
+
+// unapprovedOutsideTheList is every known word whose sentence is not approved and that PendingUserApproval does not hold.
+func unapprovedOutsideTheList() []string {
+	var out []string
+	for _, w := range KnownScopes {
+		if !slices.Contains(approvedSentences, w) && !PendingUserApproval(w) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// TestOAuthScope_EveryUnapprovedSentenceIsPending (karar (koordinatör yetkisiyle, 2026-12-25)): every known word is
+// either approved (approvedSentences) or pending (pendingUserApproval), never neither and never both, so a new word fails
+// here until it is listed as pending or its sentence is approved; every approved word is known. CONTROL: dropping any one
+// word from the pending list in-test makes the guard name exactly that word (the list is restored before the test ends).
+func TestOAuthScope_EveryUnapprovedSentenceIsPending(t *testing.T) {
+	for _, w := range approvedSentences {
+		if !Known(w) {
+			t.Errorf("%s is approved but not a word of the closed set", w)
+		}
+		if PendingUserApproval(w) {
+			t.Errorf("%s is both approved and pending", w)
+		}
+	}
+	if missing := unapprovedOutsideTheList(); len(missing) != 0 {
+		t.Fatalf("%v: a consent sentence neither approved nor pending -- add the word to pendingUserApproval until the "+
+			"USER approves its sentence", missing)
+	}
+	saved := pendingUserApproval
+	defer func() { pendingUserApproval = saved }()
+	for _, w := range saved {
+		pendingUserApproval = slices.DeleteFunc(slices.Clone(saved), func(x string) bool { return x == w })
+		if got := unapprovedOutsideTheList(); !slices.Equal(got, []string{w}) {
+			t.Errorf("CONTROL: with %s dropped from the list the guard names %v; want [%s]", w, got, w)
+		}
+		pendingUserApproval = saved
 	}
 }
 
@@ -302,9 +355,9 @@ func (approveTrail) RecordTx(context.Context, pgx.Tx, audit.Event) (uuid.UUID, e
 }
 
 // TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite (karar (koordinatör yetkisiyle, 2026-12-25)): Approve's belt --
-// an approval naming shifts:read (pending the USER's approval of its consent sentence), alone or beside an open scope, is
-// ErrPendingScope and asks the store for no transaction, so no code is written. CONTROL: the same approval of an open
-// scope reaches the store.
+// an approval naming any word of pendingWords (pending the USER's approval of its consent sentence), alone or beside an
+// open scope, is ErrPendingScope and asks the store for no transaction, so no code is written. CONTROL: the same approval
+// of an open scope reaches the store.
 func TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite(t *testing.T) {
 	st := &approveStore{}
 	srv, err := NewServer(testKey, st, approveTrail{}, slog.New(slog.DiscardHandler))
@@ -314,7 +367,11 @@ func TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite(t *testing.T) {
 	_, ch := pkcePair(strings.Repeat("v", 43))
 	req := Request{ClientID: uuid.New(), RedirectURI: "https://a.example/cb", ResponseType: ResponseTypeCode, Method: MethodS256,
 		Challenge: ch, State: "s"}
-	for _, scopes := range [][]string{{ScopeShiftsRead}, {ScopeShiftsRead, ScopeTimesheetsRead}} {
+	var refused [][]string
+	for _, w := range pendingWords {
+		refused = append(refused, []string{w}, Canonical([]string{w, ScopeTimesheetsRead}))
+	}
+	for _, scopes := range refused {
 		req.Scopes = scopes
 		if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); !errors.Is(err, ErrPendingScope) || st.calls != 0 {
 			t.Fatalf("%v: %v after %d transaction(s); want ErrPendingScope and none", scopes, err, st.calls)

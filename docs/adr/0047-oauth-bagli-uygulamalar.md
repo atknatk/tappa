@@ -1810,3 +1810,20 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   `invalid_scope` ile reddeder, `Recheck` onu taşıyan bekleyen isteği reddeder, `Approve` kod yazmadan reddeder (`ErrPendingScope`),
   operatörün kaydı Go'da reddeder. SQL listeleri onu taşır (00173). `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz
   (adlı bedel: kod yalnız `Approve`'dan gelir, refresh yalnız daraltır). Listeden çıkış yalnız USER onayını yazan değişiklikte olur.
+
+## Not — 2026-12-25: 00167'nin üç kapsamı bekleyen listeye girdi
+
+- **Değişiklik** (koordinatör kararı, 2026-12-25): `pendingUserApproval` artık `employment:read`, `employment:write`,
+  `manual-records:read` ve `shifts:read`'tir (kanonik sıra). Gerekçe: üç kapsamın onay cümlesi hiç onaylanmadı. `params.go`'nun
+  kendi yorumu onları *"pending the USER's approval"* diye anar (M17-43 seçim 1, M17-53), ama liste yalnız `shifts:read`'i
+  tutuyordu. Bu yüzden operatör onları bir uygulamaya verebiliyordu ve onay sayfası onaylanmamış cümleyi çizebiliyordu. Değişiklik
+  yalnız daraltır: listeye eklemek verilebileni azaltır; çıkarmak USER onayını yazan değişikliği ister (M17-44 notunun kuralı).
+- **Koruma:** `TestOAuthScope_EveryUnapprovedSentenceIsPending`. Kapalı kümenin her kapsamı ya onaylıdır ya bekler, ikisi birden
+  ya da hiçbiri olamaz. Onaylı kümede bugün `main`'deki beş kapsam vardır: `timesheets:read`, `employees:read`, `employees:write`,
+  `locations:write`, `punches:read`. Yeni bir kapsam, bekleyen listeye girene ya da cümlesi onaylanana dek bu testi kırar. Testin
+  CONTROL'ü listeden bir kapsamı test içinde düşürür ve korumanın tam o kapsamı adlandırdığını ölçer.
+- **Testler:** bu kapsamları onay yoluyla veren iki `/v1` testi (istihdam, manuel kayıt) grant'i artık M17-44'ün `seedPendingGrant`'iyle
+  sahip bağlantısından tohumlar; iddiaları aynıdır. Dört ret testi her yeni kapsama bir vaka alır: liste ve `Authorize`/`Recheck`,
+  `Approve`'un kemeri, onay sayfası, operatör kaydı.
+- **Rehber:** §13.2 (iki dil) ve `openapi.yaml` dört kapsamı birlikte *"henüz verilemez"* diye anar. Adlı bedel aynıdır:
+  `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz.

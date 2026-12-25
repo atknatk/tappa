@@ -1623,8 +1623,9 @@ kaydedilmesini isteyin.
 | `manual-records:read` | `GET /v1/manual-records` |
 | `shifts:read` | `GET /v1/shifts` |
 
-- **`shifts:read` henüz verilemez**: onay cümlesi kullanıcının kararını bekliyor. O zamana dek onu adlandıran bir yetkilendirme isteği
-  onay sayfası gösterilmeden `invalid_scope` ile reddedilir, bu yüzden hiçbir işletme onu bir uygulamaya veremez.
+- **`employment:read`, `employment:write`, `manual-records:read` ve `shifts:read` henüz verilemez**: onay cümleleri kullanıcının
+  kararını bekliyor. O zamana dek birini adlandıran bir yetkilendirme isteği onay sayfası gösterilmeden `invalid_scope` ile
+  reddedilir, bu yüzden hiçbir işletme onu bir uygulamaya veremez.
 - **Hiçbir kapsam bir başkasını içermez**: `employees:write`, `GET /v1/employees`'u açmaz.
 - `GET /v1/business` her kapsamdan bir tokena açıktır ([13.9](#oauth-api)).
 - Tokenın kapsamlarının açmadığı bir rota **403 `insufficient_scope`**'tur: `details.scope` rotanın

@@ -1611,9 +1611,9 @@ registered as well.
 | `manual-records:read` | `GET /v1/manual-records` |
 | `shifts:read` | `GET /v1/shifts` |
 
-- **`shifts:read` is not grantable yet**: its consent sentence is waiting for approval. Until then an authorization
-  request that names it is refused with `invalid_scope` before the consent page is shown, so no business can grant it
-  to an app.
+- **`employment:read`, `employment:write`, `manual-records:read` and `shifts:read` are not grantable yet**: their
+  consent sentences are waiting for approval. Until then an authorization request that names one is refused with
+  `invalid_scope` before the consent page is shown, so no business can grant it to an app.
 - **No scope implies another**: `employees:write` does not open `GET /v1/employees`.
 - `GET /v1/business` opens to a token of any scope ([13.9](#oauth-api)).
 - A route the token's scopes do not open is **403 `insufficient_scope`**, with `details.scope` the
