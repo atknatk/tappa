@@ -11318,9 +11318,11 @@ başka bir yazarı varsa kapatılabilir.
 
 **Adlı bedeller.**
 - Seçim 6'nın yarışı.
-- S2'nin kaçış kapısı.
+- U8-c'nin kaçış kapısı.
 - U8-a "hayır" kalırsa ad ve e-postada iki yazar.
-- RMS `locationRef` gönderene dek ref'li birimsiz kişinin departmanı seçilemez.
+- Ref'siz hedefe taşıma kalıcı değildir: RMS'in bir sonraki `PUT /v1/employees/{ref}`'i kişiyi kendi `locationRef`'ine geri taşır
+  (*"replaces"*). U8-a'nın ikizi: açık kalan alanda son yazan kazanır — karar (koordinatör yetkisiyle, 2026-12-25).
+- RMS `locationRef` gönderene dek ref'li birimsiz kişi ref'li bir lokasyona taşınamaz (ref'siz hedef açıktır, seçim 3).
 - İki tür işletme için iki davranış bakımı (ADR 0054 §6).
 
 **Kapsam dışı.**
@@ -11403,7 +11405,9 @@ Kart sayfalara bunu söyleyen tek bir satır ekler. **Hiçbir rakam, sütun ya d
    - panelin kilidinin kapanması M17-47'nindir (U11);
    - `/v1/timesheets` değişmez.
 6. **Dosyalar (U9-b):** XLSX ve PDF aynı cümleyi taşır, yalnız bağlı işletmede.
-   - Kişi dosyalarında cümle başlık satırının altındaki ilk satırdır.
+   - Kişi dosyalarında cümle başlık satırının altındaki ilk satırdır. **ÖNERİ:** cümle başlığın altındaki boş satırın yerini alır
+     (`personSheet`'in satırları başlık, boş satır, sütun başlıklarıdır; `workhoursperson.go:344`, `:362`), yani `FreezeRows` 3
+     kalır ve sütun başlıkları donuk kalır; kod açılınca ölçülür — karar (koordinatör yetkisiyle, 2026-12-25).
    - Birim sayfasında başlıktan önce yeni bir ilk satır gelir. Dondurulmuş bölme (`FreezeRows: 1`, `workhoursexport.go:249`) bağlı
      işletmede yeni satırla birlikte kayar (`FreezeRows: 2`), başlık satırı donuk kalır; bağsız işletmede 1 kalır — karar
      (koordinatör yetkisiyle, 2026-12-25).
@@ -11432,8 +11436,8 @@ Kart sayfalara bunu söyleyen tek bir satır ekler. **Hiçbir rakam, sütun ya d
 
 **Testler — ÖNERİ.** Adlar kart açılırken yazılır.
 - **Genişleyen testler:** `TestWorkHoursSheet_TheLayout` (U9-b'ye göre; başlık satırının donuk kaldığını da ölçer: bağlı işletmede
-  `FreezeRows` 2, bağsızda 1), `TestPersonSheet_TheLayout` (U9-b'ye göre), `TestHoldinglessViews_AreByteIdenticalToTheGolden`
-  (değişmez).
+  `FreezeRows` 2, bağsızda 1), `TestPersonSheet_TheLayout` (U9-b'ye göre; cümle boş satırın yerindedir, `FreezeRows` 3 kalır ve
+  sütun başlıklarının donuk kaldığı ölçülür), `TestHoldinglessViews_AreByteIdenticalToTheGolden` (değişmez).
 - **Yeni testler:**
   - iki sayfanın bağlı/bağsız golden'ı;
   - Overtime'da HTMX ay değişiminin cümleyi taşımadığının ölçümü (cümle board'un dışında kalır);
@@ -11571,14 +11575,18 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
   - Q72'nin kararıdır.
 
 **Koordinatöre sorular.**
-- **S1 — şema (migration; numara ayrılmaz).** Numara kod açılınca `deploy/README.md`'nin ayırma tablosundan (`:7146`) alınır; o an
-  00177'den sonraki ilk boş numara ayrılır — karar (koordinatör yetkisiyle, 2026-12-25). (a) için gerekenler:
+- **S1 — şema (migration; numara ayrılmaz).** Numara kod açılınca `deploy/README.md`'nin ayırma tablosundan (`:7146`) alınır;
+  kartlar numarayı tekrar etmez (tablonun kuralı) — karar (koordinatör yetkisiyle, 2026-12-25). (a) için gerekenler:
   - `origin`'e yeni bir değer (ad önerisi `employee`);
   - `created_by` NULL ve onu bağlayan CHECK: (yeni origin) ⇔ `created_by IS NULL` ⇔ `born_status = 'pending'`;
   - satırı adlandıran sütun — **ÖNERİ:** ad önerisi `leave_records.requester_link uuid NULL` (FK `admin_users`): istek doğarken
     kişinin bağlı girişi (`employees.admin_user_id`) buraya **dondurulur**, bağsız kişide NULL. Satırın çalışanın isteği olduğunu
     yeni `origin` söyler. Dört göz yazarsız istekte bu sütunu okur (aşağıda); sonraki bir Unlink dört gözü atlatamaz. Dondurulmazsa
-    kararın canlı bağı okuması adlı bedeldir: istekten sonraki Unlink dört gözü düşürür;
+    kararın canlı bağı okuması adlı bedeldir: istekten sonraki Unlink dört gözü düşürür.
+    - **Yazarı ve kemeri** — karar (koordinatör yetkisiyle, 2026-12-25): sütunu domain'in yazarı yazar, istek doğarken aynı işlemde
+      kişinin canlı bağından. DB'nin doğuş kemeri (00144'ün `leave_records_writer_may_decide` kalıbı; `e.admin_user_id`'yi
+      `:669-673`'te `FOR SHARE` ile zaten okur) `origin = 'employee'` satırında `NEW.requester_link IS NOT DISTINCT FROM v_link`
+      ister; uyuşmayan satır yazılmaz;
   - aktör kemerinin çalışan kolu: işaretsiz bir panel yazması bu kolu kullanamaz. M17-43'ün `source = 'api'` +
     `tappa.admin_actor_source` emsali; işaretin yazarı redline R5d'nin değişikliğidir ve kullanıcıya gider (U5-e) — karar
     (koordinatör yetkisiyle, 2026-12-25);
@@ -11649,6 +11657,7 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
   - seçim 5'in dışındaki tip;
   - daima `pending` (`requires_approval` kapalı tipte de);
   - kemerin işaretsiz panel yazmasını reddetmesi;
+  - doğuş kemeri: bağlı kişinin isteğinde `requester_link` canlı bağa eşittir; CONTROL: bağsız kişide NULL geçer;
   - RLS;
   - Tailwind yorum taraması (`TestMyHoursTemplate_NoClassNameInAComment` kalıbı).
 - **İzin taramasının bilinçli genişlemesi** (`leaveNeverHere`, `internal/db/leave_test.go:1925-1947`): bugün çalışanın yüzeylerini
@@ -11669,6 +11678,8 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
   - `requires_approval` kapalıyken `approved` doğar → kırmızı;
   - bekleyen blok INNER JOIN'e döner → yazarsız istek görünmez → kırmızı;
   - dört göz canlı bağı okur (`requester_link` yerine `p.link`/`v_link`) → (iv) kırmızı;
+  - yazar bağlı kişide `requester_link`'i NULL yazar → doğuş kemeri reddeder, isteğin DB kolu kırmızı (CONTROL: bağsız kişide NULL
+    geçer) — karar (koordinatör yetkisiyle, 2026-12-25);
   - yazarsız istekte yazarın bağlı girişe düşmesi kaldırılır — iki ayrı mutant: Go'da `RequesterLink` düşüşü → (ii)'nin Go kolu
     kırmızı; DB'de `coalesce` → (ii)'nin DB kolu kırmızı (Go kolu Go'nun reddinde durduğundan DB mutantını göremez);
   - gövdedeki kişi kimliği okunur → kırmızı;
@@ -11690,6 +11701,8 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 - Çalışan isteğini geri çekemez.
 - Hastalık izni istenemez (U5-b "hayır" kalırsa).
 - Çalışan kararı ancak sayfaya yeniden bakınca öğrenir.
+- Bağsız doğan bir istekten sonra kendini o çalışan satırına bağlayan sahip, isteğe dört gözsüz karar verir (test (iv)'ün
+  CONTROL'ünün gösterdiği hâl; sütun doğuşta dondurulur) — karar (koordinatör yetkisiyle, 2026-12-25).
 
 **Kapsam dışı.**
 - Uygulama (U5-c).
