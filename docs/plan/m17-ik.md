@@ -11155,7 +11155,7 @@ Var olan üç akış testi değişmeden yeşil kalır.
 > - **Neden:** ADR 0054 D1 (B) izin isteğini Taptime'a verir (çalışan ister, müdür onaylar), *"onaylı izin RMS'e"*. D2 (a) da aynısını
 >   söyler. 1. yazımın RMS → Taptime isteği ve bekleyen, reddedilmiş, iptal edilmiş kayıtların okuması bu kararın ötesine geçiyordu
 >   (üçüncü gözün Y3'ü).
-> - **RMS'in Taptime'a istek yazması** 30 Aralık kullanıcı paketinde ayrı bir sorudur (S6). Yazılmaz.
+> - **RMS'in Taptime'a istek yazması (S6):** RMS'in izin isteği yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (koordinatör: D1 gereği sorulmaz). ADR 0054'ün notuyla aynıdır (dal `m17-adr0054-align`). Yazılmaz.
 > - **Kod kapısı:** üçüncü gözün ONAY'ından sonra kod başlar. Yeni kapsamın kodu tek çerez bütçesi kararı gelmeden birleşmez (seçim 9).
 > - **Önceki yazımlar:** 1. yazım `b27f22f1` (lens RED: bir ORTA, beş DÜŞÜK; üçüncü göz RED: bir KRİTİK, dört YÜKSEK, dokuz ORTA). 2.
 >   yazım itilmedi. Bu yazım (a)'ya göre baştan yazıldı. Lens ve üçüncü gözün (a)'dan sonra hâlâ geçerli bulguları adıyla işlendi:
@@ -11176,7 +11176,9 @@ Var olan üç akış testi değişmeden yeşil kalır.
   - §5 (:128), ✗ satırı: *"Tipin `/v1`'deki görünürlüğü ve log kuralı … bu ADR (D2'nin yanına karar) + M17-45"*. Karar
     yazılmamıştır.
 
-  Sonuç: tipin RMS'e gitmesi bir kullanıcı kararı değildir. Varsayılan tipsizdir (seçim 4), tip S7'dir.
+  Sonuç: tipin RMS'e gitmesi bir kullanıcı kararı değildir. **Karar verilmiş varsayılan** (koordinatör, 2026-12-25, U7): kod yalnız
+  **sınıfı** döndürür (`rest | unpaid | paid`). Tip, hastalık ve doğum dahil, telde yoktur; not, belge ve gerekçe de yoktur. Tipin
+  açılması 30 Aralık'ın kullanıcı seçeneğidir (S7).
 - **Kaynağın olgusu** (HR-REF §5.3/8; metin aktarılmaz): sözlüğün iki tarafta 1:1 eşlenmesini ister. Her tipe bir ödeme sınıfı
   (tam / yarım / ücretsiz) ve bir dinlenme işareti verir. Bordronun tipin kendisine ihtiyaç duyduğunu söylemez.
 - **Sınıf ve kademe:**
@@ -11237,8 +11239,8 @@ Var olan üç akış testi değişmeden yeşil kalır.
 3. **Hangi kayıtlar: onaya ulaşmış ücretli ya da ücretsiz izin.**
    - Kayıt `approved` doğmuşsa ya da bir `approved` geçişi varsa listelenir. Plan etiketi Confirm ile onaya ulaştıysa listelenir.
      Onaylanmamış plan etiketi, bekleyen kayıt ve reddedilmiş kayıt hiç listelenmez (O9).
-   - **Dinlenme sınıfı listelenmez** (`weekly_off`, `day_off`; `ClassOf` → `Rest`). Kaynağın olgusu: dinlenme günü yükümlülüğü
-     düşürmez; plan RMS'indir (D5 (a)). **Adlı bedel:** RMS, Taptime'da işaretlenen dinlenme günlerini görmez.
+   - **Üç sınıf da listelenir.** Dinlenme sınıfı (`weekly_off`, `day_off`; `ClassOf` → `Rest`) `class: rest` ile gelir. Kaynağın
+     olgusu: her tip bir dinlenme işareti taşır ve dinlenme günü yükümlülüğü düşürmez; RMS'in bu ayrımı görmesi gerekir.
    - **Pencere:** `[from, to]` takvim günleri, en çok 31 gün (`/v1/timesheets`'in kuralı). Kayıt bir günü pencereye düşüyorsa
      listelenir: `start_date ≤ to ∧ end_date ≥ from`. İndekse giden alt sınır `start_date ≥ from − 365` Go'da hesaplanır, çünkü aralık
      en çok 366 gündür. Sınır ifadeleri çıplak parametredir (§6).
@@ -11248,20 +11250,22 @@ Var olan üç akış testi değişmeden yeşil kalır.
    - **Durum okuma anınındır.** Rehber: *"dönemi baştan sona okuyun, `id` ile eşleyin, son okumadaki durumu alın"*.
    - **Adlı bedeller:** birkaç pencereye uzanan kayıt her pencerede görünür. Yürüyüş sırasında imlecin gerisine yazılan kayıt o
      yürüyüşte yoktur, dönemin yeniden okumasında vardır (M17-53 seçim 6'nın eşi).
-4. **Öğe — varsayılan tipsiz** (D2 tipi söylemez; seçim 4 S7'nin (b)'sidir, (a) seçilirse bir alan eklenir):
+4. **Öğe — karar verilmiş varsayılan: yalnız sınıf** (koordinatör, U7; D2 tipi söylemez; S7 (a) seçilirse bir alan ve yeni bir onay
+   gelir, seçim 9):
    - `id` (`lve_<uuid>`);
    - `employee {id, externalRef, employeeCode}`;
    - `from`, `through` (`YYYY-MM-DD`);
-   - `pay`: `paid | unpaid`, **sınıftan** (`ClassOf`: `PaidLeave` → `paid`, `UnpaidLeave` → `unpaid`; `codes.go:61-70`). Kademeden
-     değildir: `Half` yalnız hastalık ve doğumda vardır ve tipi ele verirdi;
+   - `class`: `rest | unpaid | paid`, `ClassOf`'tan (`Rest` → `rest`, `UnpaidLeave` → `unpaid`, `PaidLeave` → `paid`;
+     `codes.go:51-56`, `:61-70`). Kademeden değildir: `Half` yalnız hastalık ve doğumda vardır ve tipi ele verirdi;
    - `status`: `approved | cancelled`;
    - `approvedAt`: `approved` geçişinin anı. **`approved` doğan kayıtta** doğuşun anıdır (`leave_records.created_at`), çünkü doğuş kararın
      kendisidir (DÜŞÜK);
    - `cancelledAt`: yoksa null.
    - **Telde olmayanlar:** tip, ret ya da iptal gerekçesi, not, belge, kademe, yazanın, onaylayanın ve iptal edenin kimliği, birim,
      yıllık sayaç, kişisel alanlar.
-   - **Adlı bedel:** hastalığın yarım ücretli günleri ve sınır ötesi günler `paid` görünür. RMS tipi bilmeden hastalık kademesini
-     uygulayamaz. D4 (a)'da ödemeyi RMS hesaplar, yani tipsiz varsayılan RMS'in bordrosunu eksik bırakabilir. Bunu S7 çözer.
+   - **Adlı bedel:** hastalığın yarım ücretli günleri ve sınır ötesi günler `paid` görünür. `annual`, `sick` ve `maternity` aynı
+     `paid`'dir. RMS tipi bilmeden hastalık kademesini uygulayamaz. D4 (a)'da ödemeyi RMS hesaplar, yani varsayılan RMS'in bordrosunu
+     eksik bırakabilir. Bunu S7 çözer.
    - `employee` alanları okuma anının çalışan satırıdır, anlık görüntü değildir.
 5. **Onaydan sonra iptal: RMS aynı okumada öğrenir.** Onaya ulaşmış ve sonra iptal edilmiş kayıt listeden düşmez, `status:
    cancelled` ve `cancelledAt` ile kalır. Onaya hiç ulaşmadan iptal edilen kayıt hiç listelenmez.
@@ -11276,7 +11280,7 @@ Var olan üç akış testi değişmeden yeşil kalır.
    - ADR 0037 kodun söylediğidir (`internal/domain/leave/leave.go:696-705`, `ownRow`): *"ADR 0037 over a write: a linked non-owner
      is refused; an owner's own row is stamped self_decided."* Bu okuma bir yazma değildir, kurala dokunmaz (O7).
    - **M17-47'ye devir:** tablo satırı *"`flag`, talep ve izin için onay ve ret"* der. D1 (B) izin onayını Taptime'ın müdürüne verir.
-     Öneri: M17-47 izin için `/v1` kararı yazmaz. M17-47'nin kartı bunu kendi cevabıyla kapatır.
+     ADR 0054'ün notu (dal `m17-adr0054-align`) bunu kapatır: M17-47 yalnız kilit yayılımıdır; onay, ret ve iptal Taptime'da kalır.
 7. **Hafta kilidi:** okuma kilit almaz ve kilidi beklemez. Kilidin okumaya etkisi seçim 5'tir: kilitli haftanın onaylı izni artık
    değişmez.
 8. **Şema: 00174 yalnız kapsam** (Y1).
@@ -11311,33 +11315,33 @@ Var olan üç akış testi değişmeden yeşil kalır.
    - `routeScopes`: `GET /v1/leave` → `leave:read`.
    - `KnownScopes` alfabetik sırayla genişler (`employment:write` ile `locations:write` arasına). `oauthScopeSet` ve DB dizileri
      ekleme sırasıyla genişler (00173'ün `shifts:read`'inden sonra). `openapi.yaml`'ın kapsam tablosu ve `enum`'u da genişler (DÜŞÜK).
-   - **Onay cümlesi — USER onayına bağlı** (S2). Tipsiz varsayılan içindir; S7 (a) seçilirse cümle değişir (aşağıda).
-     - EN: *"Read your business's approved leave: who it is for, its dates, whether it is paid or unpaid, and when it was approved or
-       later cancelled."*
-     - TR anlamı: İşletmenizin onaylanmış izinlerini okur: kimin için olduğunu, tarihlerini, ücretli mi ücretsiz mi olduğunu ve ne
-       zaman onaylandığını ya da sonradan iptal edildiğini.
-     - **S7 (a) ise** EN cümle şudur: *"Read your business's approved leave: who it is for, its type (sick and maternity leave
-       included), its dates, whether it is paid or unpaid, and when it was approved or later cancelled."* TR anlamı buna göre
-       *"tipini (hastalık ve doğum izni dahil)"* ekler.
+   - **Onay cümlesi — USER onayına bağlı** (S2). Karar verilmiş varsayılanın cümlesidir. Hastalık ve doğumu anmaz, çünkü görünmezler:
+     - EN: *"Read your business's approved leave and rest days: who each is for, its dates, whether it is paid leave, unpaid leave or
+       a rest day, and when it was approved or later cancelled."*
+     - TR anlamı: İşletmenizin onaylanmış izinlerini ve dinlenme günlerini okur: her birinin kimin için olduğunu, tarihlerini, ücretli
+       izin mi, ücretsiz izin mi, dinlenme günü mü olduğunu ve ne zaman onaylandığını ya da sonradan iptal edildiğini.
+   - **Tip sonradan açılırsa** (S7 (a)) cümle değişir ve sahip **yeniden onay verir**. Var olan onaylar genişlemez (`dc kararı` 10
+     (ii)'nin ilkesi). Biçim: tip ayrı bir kapsamın arkasına girer (adı o gün yazılır); `leave:read`'in anlamı ve cümlesi değişmez.
+     Böylece eski `leave:read` onayları tipi hiçbir zaman okumaz. API anahtarı `Full` olduğu için bu korumanın dışında kalır (aşağıda).
    - **Okuduğu alanlar** (kaynak sütunlar):
      - `id` ← `leave_records.id`;
      - `employee.id` ← `employees.id`;
      - `employee.externalRef` ← `employees.external_ref` (00037:63);
      - `employee.employeeCode` ← `employees.employee_code` (00037:66);
      - `from` / `through` ← `leave_records.start_date` / `end_date` (00144:141-142);
-     - `pay` ← `leave_records.type_code` (00144:140) üstünden `ClassOf` (`codes.go:61-70`). Tip okunur ama **telde değildir**;
+     - `class` ← `leave_records.type_code` (00144:140) üstünden `ClassOf` (`codes.go:61-70`). Tip okunur ama **telde değildir**;
      - `status`, `approvedAt`, `cancelledAt` ← `leave_records.born_status` (00144:143), `created_at` (00144:149), `leave_steps.step`
        (00144:195), `leave_steps.created_at` (00144:199).
    - **Okumadıkları:** `leave_steps.reason`, iki tablonun `created_by`'ı, `origin`, `location_id`, `department_id`, `plan_entry_id`,
-     kademe, sayaç, kişisel alanlar. Ayrıca `type_code` telde yoktur (S7 (b)).
+     kademe, sayaç, kişisel alanlar, not, belge. Ayrıca `type_code` telde yoktur (karar verilmiş varsayılan).
    - **Kapsam kodunun kapısı** (koordinatör, 2026-12-25): yeni kapsamın kodu (00174, `KnownScopes`, `scopeLabels`, `routeScopes`, onay
      ekranı) tek çerez bütçesi kararı gelmeden birleşmez.
      - Okuma ve veri kısmı (sorgu, domain fonksiyonu, handler, testleri) önce yazılabilir.
      - Rota kapsamıyla birlikte bağlanır, çünkü `TestScopes_EveryAuthenticatedRouteIsInTheTable` kapsam satırı olmayan kimlikli rotayı
        kırmızıya çevirir. Karardan önce handler yazılır ve testlenir ama yönlendiriciye girmez.
    - **API anahtarı** bugünkü kuralla kapsam sormadan geçer (`Full`); API'si kapalı işletmede 403 `api_disabled` alır. **Adlı bedel:**
-     bağlı bir işletmenin **var olan** her API anahtarı, yeni bir onay olmadan onaylı izinleri okumaya başlar. S7 (a) seçilirse
-     hastalık ve doğum tipini de okur. Bu S7'nin bedelidir.
+     bağlı bir işletmenin **var olan** her API anahtarı, yeni bir onay olmadan onaylı izinleri ve dinlenme günlerini okumaya başlar.
+     S7 (a) seçilirse hastalık ve doğum tipini de yeni onaysız okur. Bu S7'nin bedelidir.
    - ADR 0047 §8.2'ye tarihli not: bir satır. OA-4 kendiliğinden tutar, çünkü izin işletme içidir.
    - Kapsamla rota aynı sürümde `main`'e girer (`TestScopes_EveryKnownScopeOpensARoute`).
 10. **Askı (§4.7):** okuma açıktır, kontrol noktasına hiç ulaşmaz. Yeni `WriteClass` yoktur. `TestSuspension_TheSection47Table` bir
@@ -11374,8 +11378,8 @@ Var olan üç akış testi değişmeden yeşil kalır.
       kırmızıdır; istisnalı dosyada gün etiketi adı kırmızıdır.
 13. **Sandbox:** sandbox derlemesinin bu rotayı sunup sunmadığı ve `internal/sandbox/openapi.json`'ın değişmediği kart açılınca ölçülür.
     Sandbox işletmesi bağlı işaretsizse uç 404'tür.
-14. **Log ve iz** (O4): okuma yolu log'a yalnız kapalı hata sınıfını yazar. Tip, `pay` değeri, tarih ve kişi kimliği log'da yoktur.
-    `/v1` ileride bir izin reddi taşırsa (S6) log sınıfı `50edbe3c`'nin emsaliyle çıplak `gate`'tir, asla `sick_limit` ya da bir tip
+14. **Log ve iz** (O4): okuma yolu log'a yalnız kapalı hata sınıfını yazar. Tip, `class` değeri, tarih ve kişi kimliği log'da yoktur.
+    `/v1` ileride bir izin reddi taşırsa (yeni bir kullanıcı kararıyla, S6) log sınıfı `50edbe3c`'nin emsaliyle çıplak `gate`'tir, asla `sick_limit` ya da bir tip
     değildir. Okuma `audit_log` yazmaz.
 
 **Sorular.**
@@ -11384,18 +11388,19 @@ Var olan üç akış testi değişmeden yeşil kalır.
   - **S5:** çalışanın izin ekranı ayrı, numarasız bir kartta (*"Sonra"* listesi) yapılır. Yeri tarayıcıda ve uygulamada *My hours*'un
     yanında ayrı bir sayfadır, tap ve sonuç ekranı değil (CLAUDE.md §9); metni kullanıcı onaylar. **öneri:** EVET. O kart açılınca
     `leaveNeverHere`'in çalışan yüzeyi satırı (Q72) bilerek genişler.
+- **S6 — soru değil:** RMS'in izin isteği yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (koordinatör: D1 gereği sorulmaz). ADR 0054'ün notu (dal `m17-adr0054-align`) aynı şeyi söyler: istek, karar ve iptal yazması
+  hiçbir kartın kapsamında değildir. 1. yazımın `POST`'u (bekleyen doğuş, yazarsız, `origin = 'api'`) bu yüzden yazılmaz.
 - **Kullanıcı — 30 Aralık paketi:**
-  - **S6 — RMS Taptime'a izin isteği yazsın mı?** 1. yazımın `POST`'u: bekleyen doğar, müdürün kuyruğuna düşer, `origin = 'api'`,
-    yazarsız. D1 (B)'nin ötesindedir, bu yüzden kullanıcı sözü ister. **öneri:** hayır, S5'in ekranı ve panel yeter.
-  - **S7 — izin TİPİ RMS'e gitsin mi?**
-    - (a) tip telde: altı kod, hastalık ve doğum dahil;
-    - (b) tipsiz, yalnız `pay` (varsayılan, seçim 4).
+  - **S7 (U7) — izin TİPİ RMS'e gitsin mi?** Koordinatör kararı (2026-12-25): 30 Aralık'ın kullanıcı seçeneğidir; cevaba dek (b)
+    uygulanır.
+    - (a) tip telde: altı kod, hastalık ve doğum dahil; ayrı kapsam ve sahibin yeniden onayı (seçim 9);
+    - (b) tipsiz, yalnız `class` (karar verilmiş varsayılan, seçim 4).
 
     Bedeller:
     - (a) sağlık verisi bağlı işletmenin RMS'ine çıkar. Var olan API anahtarları yeni onaysız okur (seçim 9);
     - (b) RMS hastalık kademesini uygulayamaz (seçim 4).
 
-    **öneri:** karar hukuk turundan (Q13) sonra. Kod (b) ile başlar. Q13 listesine bir satır eklendi (A8).
+    **öneri:** karar hukuk turundan (Q13) sonra. Q13 listesine bir satır eklendi (A8).
 - **Koordinatör (kapandı):** S3 ve S4, 1. yazımın yazma yolunundu; (a) ile konusuz.
 
 **Kırmızı çizgi.**
@@ -11415,13 +11420,15 @@ Var olan üç akış testi değişmeden yeşil kalır.
    - Confirm ile onaya ulaşan plan etiketi;
    - onaydan sonra iptal edilen kayıt (`cancelled`, `cancelledAt` dolu).
 
-   Listelenmeyenler: onaylanmamış plan etiketi, bekleyen kayıt, reddedilen kayıt, onaydan önce iptal edilen kayıt, dinlenme sınıfı
-   (`weekly_off`, `day_off`), başka işletmenin kaydı. Her biri ayrı vakadır. RLS izolasyon testi ayrıca koşar, sorguda `tenant_id`
+   Onaylı dinlenme günü (`weekly_off`, `day_off`) `class: rest` ile listelenir.
+
+   Listelenmeyenler: onaylanmamış plan etiketi, bekleyen kayıt, reddedilen kayıt, onaydan önce iptal edilen kayıt, başka işletmenin
+   kaydı. Her biri ayrı vakadır. RLS izolasyon testi ayrıca koşar, sorguda `tenant_id`
    süzgeci olmadan (§6).
 3. Öğe:
    - anahtar kümesi sözleşmeyle birebir;
    - `type` anahtarı yoktur;
-   - `pay` `annual`/`sick`/`maternity`'de `paid`, `unpaid`'de `unpaid`;
+   - `class` `annual`/`sick`/`maternity`'de `paid`, `unpaid`'de `unpaid`, `weekly_off`/`day_off`'ta `rest`;
    - `approvedAt` doğuşta onaylı kayıtta `created_at`'tir, geçişle onaylıda geçişin anıdır.
 4. İptal: onaylı kayıt iptal edilince sonraki okumada `cancelled`. Kilitli haftadaki onaylı kaydın panelden iptali reddedilir ve okuma
    `approved` kalır.
@@ -11445,7 +11452,7 @@ Var olan üç akış testi değişmeden yeşil kalır.
    `TestLeave00144_EveryLeaveReadIsLiveAndUnlimited` yeni ifadeyi iki listede nedeniyle görür. `TestTrailDetail_CarriesNoTypeAndNoReason`
    ve `TestLeave_NoCodeReadsAPgErrorsDetail` değişmeden yeşil.
 10. Rehber EN/TR birlikte (yeni bölüm; yapısal ve sayı eşlik testi). `openapi.yaml` tek uçla. Örnekler gerçek handler'dan basılır. Rehber
-    tipsizliği, `pay`'in sınıftan geldiğini, iptal kuralını ve *"dönemi kilitten sonra kapatın"* kuralını söyler.
+    tipsizliği, `class`'ın üç değerini, iptal kuralını ve *"dönemi kilitten sonra kapatın"* kuralını söyler.
 11. Depo geneli sayım sabitleri kodla birlikte ölçülür: `cmd/tappa/storekeyshape_test.go`, `internal/handler/security_facts_test.go`,
     `cmd/opadmin/tableslock_test.go`, `internal/db/privcatalog_test.go`.
 12. `make gen`, gofmt/vet/staticcheck, redline. Büyük testler CI'da bir kez.
@@ -11458,14 +11465,14 @@ Var olan üç akış testi değişmeden yeşil kalır.
 **D testleri:** — (PAGES §D'nin grubu yok; LG/LL değişmeden).
 
 **Adlı bedeller:**
-- RMS dinlenme günlerini görmez (seçim 3);
 - pencereler arası tekrar ve yürüyüşteki ekleme boşluğu (seçim 3);
 - hastalığın yarım ücretli günü `paid` görünür ve RMS kademeyi uygulayamaz (seçim 4, S7);
+- tip sonradan açılırsa sahip yeniden onay verir; API anahtarı bu korumanın dışındadır (seçim 9);
 - yeniden okunmayan dönemde iptal kaçar (seçim 5);
 - var olan API anahtarları yeni onaysız okur (seçim 9).
 
 **Kapsam dışı.**
-- `/v1`'den izin yazması (S6) ve kararı (M17-47'ye devir).
+- `/v1`'den izin yazması ve kararı: D1'in dışındadır (S6); M17-47 yalnız kilit yayılımıdır (ADR 0054 notu).
 - Çalışanın izin ekranı (S5).
 - İzin tipi telde (S7 (a)).
 - İzin webhook'u ve değişiklik akışı.
