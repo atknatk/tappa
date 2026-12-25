@@ -1,4 +1,4 @@
--- 00177 -- M17-44 (Kabul 14): the shift plan's period index, planned_shifts_tenant_date_idx (tenant_id, work_date,
+-- 00174 -- M17-44 (Kabul 14): the shift plan's period index, planned_shifts_tenant_date_idx (tenant_id, work_date,
 -- start_time, id).
 --
 -- WHAT READS IT. GET /v1/shifts' whole-business read (db/queries/apishifts.sql, ListAPIShiftsPage) walks a business's
@@ -22,7 +22,7 @@
 --
 -- 🔴 lock_timeout 1 s, THE FIRST STATEMENT (00054's rule, deploy/README.md): behind an open plan write the build gives
 -- up with 55P03 instead of queueing every later replace-day behind its SHARE lock
--- (TestShifts00177_GivesUpAfterASecondBehindAnOpenWrite).
+-- (TestShifts00174_GivesUpAfterASecondBehindAnOpenWrite).
 
 -- +goose Up
 SET LOCAL lock_timeout = '1s';

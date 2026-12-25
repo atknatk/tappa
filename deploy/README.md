@@ -7152,8 +7152,7 @@ yeniden ölçülür.
 |---|---|---|
 | 00166–00168 | Faz F: M17-42 (00166), M17-43 (00167), M17-46 (00168) | ayrıldı |
 | 00169–00172 | M16 Faz H: bugünkü 00118–00121 (`m16-55-business-deletion` dördünü taşır; öteki Faz H dalları 00118–00120'yi), sırasıyla 00169–00172 | ayrıldı |
-| 00173–00176 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-45 (00174), M17-47 (00175), M17-44b (00176, yer tutucu) | ayrıldı |
-| 00177 | Faz F: M17-44 (00177, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya) | ayrıldı |
+| 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175), M17-47 (00176), M17-44b (00177, yer tutucu). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
 bu tablo bütün uzak dallara karşı yeniden doğrulanır; tablo doğrulanmadan hiçbir dosya yeniden numaralanmaz. goose `-allow-missing`'siz

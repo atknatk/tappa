@@ -10675,7 +10675,7 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 > - Yeni kapsamın kodu Faz F'nin çerez bütçesi kararından önce birleşmez (Kabul 12). Okuma ve veri parçaları (sorgu, okuyucu, tel
 >   biçimi) o karardan bağımsız yazılabilir. **karar (koordinatör, 2026-12-25).**
 >
-> **M17-44b (yer tutucu, aşağıda; migration 00176):** RMS'in planı `/v1` ile **yazması** (itme) **ve** bağlı işletmede panelin dilim
+> **M17-44b (yer tutucu, aşağıda; migration 00177):** RMS'in planı `/v1` ile **yazması** (itme) **ve** bağlı işletmede panelin dilim
 > yazmasının **kapanması**; ikisi birlikte açılır. Kapanış bu kartta değildir: M17-44'le gelseydi ve M17-44b olmasaydı, bağlı
 > işletmenin planını hiç kimse yazamazdı. `planned_shifts`'in bugünkü tek satır yazarı panelin replace-day'idir (ölçülen, aşağıda).
 >
@@ -10759,8 +10759,8 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
     Bugün gövde 2858 bayt (3811 karakter), toplam 3875.
   - `,"shifts:read"` gövdeye 14 bayt ekler: gövde 2872 bayt (3830 karakter), toplam **3894**. Sınıra 6 bayt kalır.
   - M17-45 ve M17-47'nin kapsamları da gelirse sınır aşılır.
-- **Migration numarası:** 00169–00172 M16 Faz H'ye ayrılmıştır (`deploy/README.md:7154`). Faz F'nin geri kalanı için 00173–00176
-  bu kartın committinde tabloya girer (seçim 9).
+- **Migration numarası:** 00169–00172 M16 Faz H'ye ayrılmıştır (`deploy/README.md:7154`). Faz F'nin geri kalanı için 00173–00177
+  bu kartın committinde tabloya girer (seçim 9; yeniden numaralandı, aşağıda).
 
 **Kart seçimleri.**
 1. **Okumanın biçimi: dönem okuması.** `GET /v1/shifts?from=YYYY-MM-DD&to=YYYY-MM-DD[&location=<externalRef>][&cursor=…][&limit=…]`.
@@ -10850,7 +10850,9 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
        okumaları (timesheets, manuel kayıt) `ledger`'dadır.
 9. **OAuth kapsamı: yeni `shifts:read`** (M17-53'ün ilkesi, `dc kararı` 10 (ii): var olan onaylar genişlemez).
    - **Migration: 00173.** **karar (koordinatör, 2026-12-25), S5.** Bu kartın committi `deploy/README.md`'nin ayırma tablosuna
-     00173–00176'yı tek satırla yazar: M17-44 00173, M17-45 00174, M17-47 00175, M17-44b 00176 (yer tutucu).
+     00173–00177'yi tek satırla yazar: M17-44 00173, M17-44'ün indeksi 00174, M17-45 00175, M17-47 00176, M17-44b 00177 (yer
+     tutucu). *Yeniden numaralama (koordinatör, 2026-12-25):* indeks önce 00177'ydi. goose `-allow-missing`'siz koştuğu için
+     kullanıcı kapılı M17-45 ve M17-47'den önce birleşemezdi; 00174 oldu, sonrakiler birer numara kaydı.
    - Down kuralı 00167'ninkidir: yeni kapsamı taşıyan uygulama, izin, kod ya da token varken 55000, hiçbir şey değişmez; koşan rolü
      önce sınar, bakmadan önce kilitler.
    - **Genişleyen her yer** (üçüncü göz 7):
@@ -10874,12 +10876,13 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
        `TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits` (`:624`) 00173'ten sonra canlı gövdeyi ve kümeyi tutamaz.
        Devir kalıbı `internal/db/oauth_test.go:1164-1168`'dir: eski test kendi migration'ının Up/Down metnini tutmaya devam eder,
        *"canlı gövde en yeni migration'ınkidir"* denetimi 00173'ün kendi gövde testine geçer (adı kod yazılırken konur).
-     - **Gövde zinciri** (M17-45'in üçüncü gözü, koordinatör iletti 2026-12-25): 00173, 00174 (M17-45) ve 00175 (M17-47) aynı altı
-       SQL yerini sırayla yeniden yazar.
-       - 00173 00167'nin gövdelerinden başlar, 00174 00173'ünkilerden, 00175 00174'ünkilerden.
+     - **Gövde zinciri** (M17-45'in üçüncü gözü, koordinatör iletti 2026-12-25; aynı gün yeniden numaralandı): 00173, 00175 (M17-45)
+       ve 00176 (M17-47) aynı altı SQL yerini sırayla yeniden yazar. 00174 (M17-44'ün indeksi) yalnız bir indekstir, gövdelere
+       dokunmaz.
+       - 00173 00167'nin gövdelerinden başlar, 00175 00173'ünkilerden, 00176 00175'inkilerden.
        - Her Down öncülünün gövdelerini bayt bayt geri getirir.
        - Gövde testinin devri: `TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`'in *"en yeni"* iddiası 00173'ün kendi
-         testine geçer (kalıp `internal/db/oauth_test.go:1164-1168`). 00174'ün ve 00175'in testleri aynı devri sırayla yapar.
+         testine geçer (kalıp `internal/db/oauth_test.go:1164-1168`). 00175'in ve 00176'nın testleri aynı devri sırayla yapar.
      - **Rehber EN/TR:**
        - kapsam tabloları (`docs/api/integration-guide.md:1553`, `integration-guide.tr.md:1564`);
        - değişiklik günlüğü satırı (`:1769-1771` / `:1781-1783`'ün ardına).
@@ -10955,8 +10958,8 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
   `ApplyTemplate`); etiket kolu açık kalır. Uygulama yeri M17-44b'dir (seçim 5). D5'in metnini daraltır; M17-44b kullanıcı onayını ister.
   - **Adlı bedel (korunur):** bağlı işletmede *Weekly Off* ve *Day Off* Taptime'dan, dilimler (S1 (a) ile) RMS'ten gelir. İki sistem
     aynı güne biri dilim, biri etiket yazabilir. Bugünkü çakışma kuralı yalnız aynı yazmanın içinde ölçer.
-- **S5 — migration numarası.** **karar (koordinatör, 2026-12-25): 00173**; 00174–00176 M17-45, M17-47 ve M17-44b'ye aynı satırda
-  (seçim 9).
+- **S5 — migration numarası.** **karar (koordinatör, 2026-12-25): 00173**; 00174 M17-44'ün indeksine, 00175–00177 M17-45, M17-47 ve
+  M17-44b'ye aynı satırda (seçim 9; yeniden numaralandı 2026-12-25).
 - **S6 (USER) — onay etiketinin metni.** Yer tutucu *"See your employees' planned shifts"* (Türkçe anlamı: *"Çalışanlarınızın
   planlanmış vardiyalarını görür."*). **öneri:** bu metin, Faz F'nin öteki etiketleriyle aynı tek onay listesinde.
 - **S7 — cevap planın kaynağını nasıl söyler.** **karar (üçüncü göz, koordinatör yetkisiyle, 2026-12-25): (i), zarfta `authoritative`
@@ -11042,9 +11045,10 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
       generic planda süzgece dönüyordu ve kod CI'dan önce yazılmak zorundaydı. Katalog (00142, 00143) işletme geneli okumaya, başında
       `tenant_id`'yi hemen `work_date`'in izlediği bir indeks vermiyordu. `(tenant_id, location_id, work_date)`'te aralık sınırlanmamış
       `location_id`'nin arkasındadır ve ölçüt onu saymaz (karar (koordinatör, 2026-12-25)). Bu yüzden `(tenant_id, work_date,
-      start_time, id)` indeksi kendi dosyasında geldi: 00177, `lock_timeout` 1 sn, ayırma tablosunda.
+      start_time, id)` indeksi kendi dosyasında geldi: 00174, `lock_timeout` 1 sn, ayırma tablosunda.
       `TestShiftsAPI_TheRangeIsAnIndexCondition` tohumlu veride koşar: beş mekân × 2 400 dilim, aynı boyda ikinci bir işletme, ANALYZE,
-      hiçbir tarama kapatılmadan. Üç adayı ölçer: iki sorgu; `coalesce` ve `IS NULL OR` yazımıyla tek sorgu. Her biri custom ve generic
+      hiçbir tarama kapatılmadan. Tohum, ANALYZE ve EXPLAIN'ler geri alınan tek bir sahip işlemindedir; EXPLAIN'ler orada `tappa_app`
+      olarak, işletmenin bağlamında koşar (karar (koordinatör, 2026-12-25): kalıcı bir veritabanı büyümez). Üç adayı ölçer: iki sorgu; `coalesce` ve `IS NULL OR` yazımıyla tek sorgu. Her biri custom ve generic
       planda, işletme geneli ve mekân okumasında ölçülür, her plan loglanır. Test yalnız gönderilen iki sorguyu sınar. Ölçülen planlar ve
       kuralın seçimi CI'dan sonra buraya yazılır.
 15. `make gen`, gofmt, vet, staticcheck ve redline geçer. Büyük testler CI'da bir kez koşar.
@@ -11068,7 +11072,7 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - Departman `dep_` + Taptime kimliğiyle anılır, `/v1` anahtarı yoktur (seçim 13).
 - Çerez bütçesi: 6 baytlık pay, Faz F'nin ortak kararı (Kabul 12).
 - Mekân okumasında imlecin sınırı indeks koşulu olmayabilir (Kabul 14; karar (koordinatör, 2026-12-25)): işletme geneli okumada satır
-  karşılaştırması 00177'nin indeks koşuludur ve test bunu sınar; mekân okumasında yalnız ölçülür ve loglanır. M17-48'in büyük koşusunda
+  karşılaştırması 00174'ün indeks koşuludur ve test bunu sınar; mekân okumasında yalnız ölçülür ve loglanır. M17-48'in büyük koşusunda
   ölçülen sayılarla yeniden bakılır.
 - `/v1/shifts`'in 503'ü logda kapalı bir sınıf sözcüğü taşır (`database`, `statement_bound`, `shape`, `page_incomplete`, …), hatanın
   metnini taşımaz: hangi ifadenin düştüğü logdan okunmaz, istek kimliğiyle ve ölçüyle bulunur.
@@ -11076,7 +11080,7 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - M17-44b'ye taşınanlar: işaretle plan yazması arasındaki yarış, etiket ve dilimin iki kaynaktan gelmesi (S4).
 
 **Kapsam dışı.**
-- M17-44b: RMS'in planı yazması ve bağlı işletmede panelin dilim yazmasının kapanması (S1, S4; migration 00176).
+- M17-44b: RMS'in planı yazması ve bağlı işletmede panelin dilim yazmasının kapanması (S1, S4; migration 00177).
 - `/v1` izin ve etiket okuması (M17-45).
 - Kontrat, Fixed, Overtime ve planlı dakika (D4 (a)).
 - Hafta kilidinin `/v1`'e yayılması (M17-47).
@@ -11090,7 +11094,7 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 > ayrılığı koordinatörün kararıdır (2026-12-25): M17-44 salt okumayla başlar, itme ve panelin kapanışı birlikte bu kartta açılır.
 > Kapsamı, tel biçimi, kabulü ve testleri yazılmadı. ADR 0054 notu taslaktır. Cevap (a) gelirse kart M17-43 ve M17-44'ün biçiminde
 > yazılır ve sıfır hafızalı incelemeden geçer. Cevap (b) olursa kart açılmaz ve panel açık kalır. Kod yok. Migration numarası
-> **00176** ayrıldı (`deploy/README.md`, *"Migration numarası ayırma tablosu"*).
+> **00177** ayrıldı (`deploy/README.md`, *"Migration numarası ayırma tablosu"*).
 
 **Bilinen bağlam — ÖNERİ — S1 cevabına bağlı.**
 - RMS planı `/v1` ile yazar. Yeni bir `shifts:write` kapsamı gerekir; kapalı küme M17-44'ün seçim 9'daki her yerinde genişler ve

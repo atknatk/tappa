@@ -297,7 +297,7 @@ var opAtVersionSkips = map[int]string{
 	164: "the lock snapshot's planned minutes and their CHECKs (M17-39) -- no operator object; its Down takes ACCESS " +
 		"EXCLUSIVE on work_week_lock_people and refuses while a version 2 snapshot row exists -- rows the grid's lock " +
 		"tests commit",
-	177: "the shift plan's period index on planned_shifts (M17-44) -- no operator object; its Down's DROP INDEX takes " +
+	174: "the shift plan's period index on planned_shifts (M17-44) -- no operator object; its Down's DROP INDEX takes " +
 		"ACCESS EXCLUSIVE on planned_shifts, which the venue domain's tests write",
 }
 

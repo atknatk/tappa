@@ -11,8 +11,9 @@
 -- /v1 route table change with them. No grant, code or token is written: a widening reaches only an authorization the
 -- owner consents to afterwards, and an app gets the scope only by the operator's op_set_oauth_client_scopes.
 --
--- THE CHAIN (M17-45's third eye, the coordinator, 2026-12-25): 00173, 00174 (M17-45) and 00175 (M17-47) rewrite the
--- same six places in turn. 00173 starts from 00167's bodies, 00174 from 00173's, 00175 from 00174's; each Up checks
+-- THE CHAIN (M17-45's third eye, the coordinator, 2026-12-25; renumbered the same day): 00173, 00175 (M17-45) and 00176
+-- (M17-47) rewrite the same six places in turn; 00174 (M17-44's index) touches none of them. 00173 starts from 00167's
+-- bodies, 00175 from 00173's, 00176 from 00175's; each Up checks
 -- by digest (md5(prosrc)) that the live bodies are its predecessor's, and each Down gives its predecessor's bodies
 -- back byte for byte. Both functions here are 00167's bodies with the one array edited.
 --
@@ -34,7 +35,7 @@ LOCK TABLE public.oauth_clients, public.oauth_grants, public.oauth_codes, public
 -- DROP is the belt; the explicit DROP is also what keeps sqlc, which reads the migrations as the schema, from generating
 -- a model of it). A table of that name already in the session is an error, never the source of the expected texts. The
 -- DROP is unqualified because sqlc cannot resolve pg_temp; pg_temp is searched first for relations, so it names the
--- scratch table. 00174 and 00175 check 00173's texts the same way.
+-- scratch table. 00175 and 00176 check their predecessor's texts the same way.
 CREATE TEMP TABLE m00173_expected_scope_checks (
     allowed_scopes text[],
     scopes         text[],

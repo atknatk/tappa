@@ -4514,7 +4514,7 @@ type Querier interface {
 	// TWO STATEMENTS, NOT ONE WITH AN OPTIONAL FILTER (choice 8, Kabul 14): an optional `location_id = coalesce(@x, ...)`
 	// turns into a filter in a generic plan (CLAUDE.md §6, API-8's measurement), so the venue's read is its own statement
 	// and the whole business's is another. The whole business's range is an index condition on planned_shifts_tenant_date_idx
-	// (00177: tenant_id, then the page's order); both are measured by EXPLAIN over seeded rows in internal/handler/api's
+	// (00174: tenant_id, then the page's order); both are measured by EXPLAIN over seeded rows in internal/handler/api's
 	// shifts_db_test.go (TestShiftsAPI_TheRangeIsAnIndexCondition).
 	//
 	// THE CURSOR IS A POSITION IN (work_date, start_time, id) ORDER, the bounds bare parameters (§6). The first page passes
