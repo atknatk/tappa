@@ -11104,6 +11104,9 @@ Var olan üç akış testi değişmeden yeşil kalır.
 >   bu testte yoktur (`cmd/tappa`'da gerçek DB'li panel düzeneği yok); yazan nesne ve çağrı panelinkidir.
 > - **OpenAPI ve rehber:** örnek hikâyede KF'nin günü (`listManualRecords 200`); rehber 8. baskı, §9.5 (yeni üst bölüm değil —
 >   §10–14 yeniden numaralanmaz), §6.1'in cümlesi, §13.2 ve §13.9. Anahtarın adı rehberde 7. baskının *"corrections"*'ıdır.
+> - **Kabul 9 — `internal/sandbox/openapi.json` değişmez (ölçüldü):** belge yalnız sandbox eklerini taşır (yolları yalnız
+>   `/v1/sandbox/taps` ve `/v1/sandbox/openapi.json`; `/v1/manual-records` ve kapsam listesi orada yok). M17-53 yeni hata kodu
+>   eklemez: dört problemi `not_found` ve `invalid_request`'tir, ikisi de belgenin kod listesinde zaten var; `errors.go` değişmedi.
 > - **EXPLAIN (seçim 7), rota birleşmeden önce:** yöntem — kendi atılabilir Postgres 17 container'ı (dev DB'ye dokunulmadı),
 >   00167'ye kadar migration; iki işletme × 2.000.000 dokunuş (3 yıl, 47 sn arayla), işletme başına 40.000 manuel (%2), 95.238
 >   karar, 3.636 iptal, `ANALYZE`; sorgu sqlc'nin ürettiği metin, `tappa_app` + RLS altında `PREPARE`/`EXECUTE`, custom ve generic
