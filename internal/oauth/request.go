@@ -272,9 +272,10 @@ func Authorize(ctx context.Context, rawQuery string, lookup ClientLookup) (Autho
 		out.Error = ErrorInvalidRequest
 		return out, nil
 	}
-	// V6 -- the scope: not empty, every word known, the set within the client's allowed set.
+	// V6 -- the scope: not empty, every word known, the set within the client's allowed set, and no word waiting for the
+	// USER's approval of its consent sentence (pendingUserApproval: refused here, so the page never draws its sentence).
 	scopes, err := ParseScope(q.Get("scope"))
-	if err != nil || !SubsetOf(scopes, c.AllowedScopes) {
+	if err != nil || !SubsetOf(scopes, c.AllowedScopes) || anyPending(scopes) {
 		out.Error = ErrorInvalidScope
 		return out, nil
 	}
@@ -291,13 +292,13 @@ func Authorize(ctx context.Context, rawQuery string, lookup ClientLookup) (Autho
 	return out, nil
 }
 
-// Recheck re-runs V1, V2 and V6's client half against the LIVE client for a request read from the
-// cookie (§4.2 items 2, 3 and 7 -- the operator may have changed the list or disabled the client in
-// between). false: the request no longer stands; the caller treats it as V1/V2 (no redirect) when the
+// Recheck re-runs V1, V2 and V6's client half (and its pending-approval rule) against the LIVE client
+// for a request read from the cookie (§4.2 items 2, 3 and 7 -- the operator may have changed the list or
+// disabled the client in between). false: the request no longer stands; the caller treats it as V1/V2 (no redirect) when the
 // client or the URI went, and V6 when only the scopes did -- RecheckScopes tells which.
 func Recheck(c Client, r Request) (redirectOK, scopesOK bool) {
 	redirectOK = !c.Disabled && c.ID == r.ClientID && slices.Contains(c.RedirectURIs, r.RedirectURI) && AuthorizeURIAllowed(r.RedirectURI)
-	scopesOK = len(r.Scopes) > 0 && SubsetOf(r.Scopes, c.AllowedScopes)
+	scopesOK = len(r.Scopes) > 0 && SubsetOf(r.Scopes, c.AllowedScopes) && !anyPending(r.Scopes)
 	return redirectOK, scopesOK
 }
 

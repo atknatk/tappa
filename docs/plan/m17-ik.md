@@ -10849,6 +10849,25 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
      - `tenant` reddedildi: `/v1`'in oradaki işleri çalışan ve lokasyon kaydı ile punch akışıdır (CLAUDE.md §3); `/v1`'in tarih aralıklı
        okumaları (timesheets, manuel kayıt) `ledger`'dadır.
 9. **OAuth kapsamı: yeni `shifts:read`** (M17-53'ün ilkesi, `dc kararı` 10 (ii): var olan onaylar genişlemez).
+   - **USER onayı bekliyor (karar (koordinatör yetkisiyle, 2026-12-25)):** `shifts:read` *"pending USER approval of its consent
+     sentence"*tır ve o zamana dek hiçbir uygulamaya verilemez. Kapı `internal/oauth`'taki `pendingUserApproval` listesidir
+     (bugün tam olarak `shifts:read`):
+     - `Authorize` (V6) onu adlandıran isteği onay sayfası çizilmeden `invalid_scope` ile reddeder, cümle hiç basılmaz;
+       `Recheck` onu taşıyan bekleyen isteği reddeder.
+     - Operatörün kaydı onu Go'da kendi cümlesiyle reddeder (`appScopes`), form onu sunmaz. SQL listeleri onu taşır (00173).
+       `op_set_oauth_client_scopes`'un Go'da çağıranı yoktur.
+     - Token yolu: kod yalnız onay POST'unun `Approve`'u ile, `Recheck`'ten sonra yazılır; izin yalnız koddan doğar; refresh
+       izni yalnız daraltır. Bu yüzden ürün yollarından hiçbir token onu taşıyamaz. `/v1/shifts` testleri izni `Approve`'u
+       doğrudan çağırarak kurar (onay sayfası dışı, yalnız test).
+     - Testler: `TestOAuthScope_PendingUserApprovalIsAGate` (liste tam `shifts:read`, her kelimesi `KnownScopes`'ta;
+       `Authorize` ve `Recheck`, CONTROL ile), `TestOAuthConsentDB_APendingScopeDrawsNoConsentPage` (sayfa ve cümle yok, kod
+       yok; CONTROL sayfayı çizer), `TestOperatorApps_APendingScopeIsRefusedWithItsSentence` (422, yazma yok; CONTROL 200).
+     - Listeden çıkış yalnız koordinatörün USER onayını yazdığı değişiklikte olur.
+     - *Adlı bedel (denetçi DÜŞÜK, 2026-12-25):* kapı onay tarafındadır (`Authorize`, `Recheck`, operatörün kaydı);
+       `Approve`, `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz. Bugün açık değildir: `Approve`'un tek ürün
+       çağıranı `Recheck`'ten sonra gelir. İki gelecek şekli vardır: `Recheck`'siz ikinci bir `Approve` çağıranı kapıyı atlar;
+       izinleri zaten var olan bir kelime listeye eklenirse var olan izinler onu taşımaya devam eder. SQL listeleri (00173)
+       `tappa_operator`'ın elle çağrısına açıktır; o yol da `Authorize`'da durur.
    - **Migration: 00173.** **karar (koordinatör, 2026-12-25), S5.** Bu kartın committi `deploy/README.md`'nin ayırma tablosuna
      00173–00177'yi tek satırla yazar: M17-44 00173, M17-44'ün indeksi 00174, M17-45 00175, M17-47 00176, M17-44b 00177 (yer
      tutucu). *Yeniden numaralama (koordinatör, 2026-12-25):* indeks önce 00177'ydi. goose `-allow-missing`'siz koştuğu için

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -204,6 +205,68 @@ func TestOAuthScope_IsAClosedSet(t *testing.T) {
 		if ScopeLabel(s) == "" {
 			t.Errorf("%s has no consent sentence", s)
 		}
+	}
+}
+
+// TestOAuthScope_PendingUserApprovalIsAGate (karar (koordinatör yetkisiyle, 2026-12-25)): the "USER onayı bekleyen
+// kapsamlar" list is exactly shifts:read; every word of it is in the closed set (the list gates a known word, never admits
+// an unknown one); Authorize refuses a request naming one -- alone or beside an open scope -- as invalid_scope at the
+// registered URI, from a client whose allowed set holds it (the SQL lists accept it); Recheck refuses a pending request
+// carrying one. CONTROL: an open scope from the same client is VerdictOK and rechecks.
+func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
+	if !slices.Equal(pendingUserApproval, []string{"shifts:read"}) {
+		t.Fatalf("the pending list is %v; it was exactly [shifts:read] when pinned (2026-12-25). A word leaves it only in the "+
+			"change that records the USER's approval of its consent sentence", pendingUserApproval)
+	}
+	for _, w := range pendingUserApproval {
+		if !slices.Contains(KnownScopes, w) || !Known(w) || !PendingUserApproval(w) {
+			t.Errorf("%s is pending but not a word of the closed set (KnownScopes)", w)
+		}
+	}
+	for _, w := range KnownScopes {
+		if PendingUserApproval(w) != slices.Contains(pendingUserApproval, w) {
+			t.Errorf("PendingUserApproval(%s) disagrees with the list", w)
+		}
+	}
+	if PendingUserApproval("webhooks:manage") || PendingUserApproval("") {
+		t.Error("a word outside the closed set reads as pending")
+	}
+
+	c, base := authorizeFixture()
+	c.AllowedScopes = Canonical(append(c.AllowedScopes, ScopeShiftsRead))
+	lookup := func(context.Context, uuid.UUID) (Client, error) { return c, nil }
+	for _, tc := range []struct {
+		name, scope string
+		want        Verdict
+		errWord     string
+	}{
+		{"CONTROL: an open scope", "timesheets:read", VerdictOK, ""},
+		{"the pending scope alone", "shifts:read", VerdictRedirectError, ErrorInvalidScope},
+		{"the pending scope beside an open one", "timesheets:read shifts:read", VerdictRedirectError, ErrorInvalidScope},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := url.Values{}
+			for k, v := range base {
+				q[k] = append([]string(nil), v...)
+			}
+			q.Set("scope", tc.scope)
+			a, err := Authorize(context.Background(), q.Encode(), lookup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.Verdict != tc.want || a.Error != tc.errWord || (a.Verdict == VerdictRedirectError && a.RedirectURI != c.RedirectURIs[0]) {
+				t.Fatalf("verdict %v error %q to %q; want %v %q", a.Verdict, a.Error, a.RedirectURI, tc.want, tc.errWord)
+			}
+		})
+	}
+	open := Request{ClientID: c.ID, RedirectURI: c.RedirectURIs[0], Scopes: []string{ScopeTimesheetsRead}}
+	if _, ok := Recheck(c, open); !ok {
+		t.Fatal("CONTROL: an open scope does not recheck")
+	}
+	pending := open
+	pending.Scopes = []string{ScopeShiftsRead, ScopeTimesheetsRead}
+	if _, ok := Recheck(c, pending); ok {
+		t.Fatal("a pending request carrying shifts:read rechecks")
 	}
 }
 

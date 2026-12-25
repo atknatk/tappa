@@ -218,6 +218,43 @@ func TestOperatorApps_TheRegistrationRules(t *testing.T) {
 	}
 }
 
+// TestOperatorApps_APendingScopeIsRefusedWithItsSentence (karar (koordinatör yetkisiyle, 2026-12-25)): shifts:read waits
+// for the USER's approval of its consent sentence. A registration naming it -- alone or beside an open scope -- is 422 with
+// its own sentence, and nothing is written (the op_* would accept it: 00173 put it in the SQL lists, so the refusal is
+// Go's); the form does not offer it. CONTROL: the same registration without it is 200.
+func TestOperatorApps_APendingScopeIsRefusedWithItsSentence(t *testing.T) {
+	g := newRig(t)
+	live := g.signIn(g.active())
+	form := func(scopes ...string) url.Values {
+		return url.Values{"name": {"App"}, "redirect_uris": {"https://a.example/cb"}, "scope": scopes}
+	}
+	for name, scopes := range map[string][]string{
+		"shifts:read alone":              {"shifts:read"},
+		"shifts:read beside an open one": {"timesheets:read", "shifts:read"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := g.post("/operator/apps", form(scopes...), live)
+			if w.Code != http.StatusUnprocessableEntity || secretOn(w.Body.String()) != "" ||
+				!strings.Contains(w.Body.String(), "a scope you picked is not open yet") {
+				t.Fatalf("%d, the pending sentence shown: %t", w.Code, strings.Contains(w.Body.String(), "not open yet"))
+			}
+			if strings.Contains(w.Body.String(), `value="shifts:read"`) {
+				t.Fatal("the form offers shifts:read")
+			}
+			g.apps.mu.Lock()
+			n := len(g.apps.rows)
+			g.apps.mu.Unlock()
+			if n != 0 {
+				t.Fatal("a refused registration was written")
+			}
+		})
+	}
+	w := g.post("/operator/apps", form("timesheets:read"), live)
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "not open yet") {
+		t.Fatalf("CONTROL: a registration of an open scope: %d", w.Code)
+	}
+}
+
 // TestOperatorApps_RotateRedirectsAndDisable: a rotation shows a new secret once and replaces the
 // hash; editing the redirect list replaces it (303 and the list's sentence); turning the app off is one
 // way, and a rotation of a turned-off app shows no secret.

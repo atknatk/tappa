@@ -1335,7 +1335,7 @@ curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
   `invalid_request`**. A day rewritten during a walk comes right on the next read of the period.
 - Only `from`, `to`, `location`, `cursor` and `limit` are accepted ([3.7](#query)). While the business
   is suspended this endpoint stays open ([11](#suspension)). A token needs `shifts:read`
-  ([13.2](#oauth-scopes)).
+  ([13.2](#oauth-scopes)), which no app can be granted yet: its consent sentence is waiting for approval.
 
 <a id="webhooks"></a>
 ## 10. Webhooks
@@ -1604,6 +1604,9 @@ registered as well.
 | `manual-records:read` | `GET /v1/manual-records` |
 | `shifts:read` | `GET /v1/shifts` |
 
+- **`shifts:read` is not grantable yet**: its consent sentence is waiting for approval. Until then an authorization
+  request that names it is refused with `invalid_scope` before the consent page is shown, so no business can grant it
+  to an app.
 - **No scope implies another**: `employees:write` does not open `GET /v1/employees`.
 - `GET /v1/business` opens to a token of any scope ([13.9](#oauth-api)).
 - A route the token's scopes do not open is **403 `insufficient_scope`**, with `details.scope` the

@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"regexp"
@@ -312,6 +313,68 @@ func TestOAuthConsentDB_ARequestIsCheckedBeforeTheSession(t *testing.T) {
 	b.fetchSite = "cross-site"
 	if rec := b.do(http.MethodGet, oauthContinueHref, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("a cross-site continue: %d", rec.Code)
+	}
+}
+
+// TestOAuthConsentDB_APendingScopeDrawsNoConsentPage (karar (koordinatör yetkisiyle, 2026-12-25)): shifts:read waits for
+// the USER's approval of its consent sentence (oauth's pendingUserApproval). From an app whose allowed set holds it (the
+// registry's SQL accepts it since 00173), a request naming it -- alone or beside an open scope -- is a 303 to the
+// registered URI with invalid_scope before any page is drawn: no pending cookie, and the sentence nowhere in the answer.
+// A pending request sealed with it (as no product path writes one) is refused the same way at /continue and at "Allow",
+// and no code is written. CONTROL: an open scope from the same app draws the consent page with its sentence.
+func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
+	f := newConsentFixture(t)
+	f.exec(`UPDATE oauth_clients SET allowed_scopes = '{employees:read,employees:write,shifts:read,timesheets:read}' WHERE id = $1`, f.client)
+	sentence := oauth.ScopeLabel(oauth.ScopeShiftsRead)
+	if sentence == "" || !oauth.PendingUserApproval(oauth.ScopeShiftsRead) {
+		t.Fatal("PREMISE: shifts:read has no consent sentence or is not pending")
+	}
+	b := f.browser()
+	ask := func(scope string) *httptest.ResponseRecorder {
+		t.Helper()
+		q, _ := consentQuery(f.client, consentRedirect, "st-p")
+		q.Set("scope", scope)
+		return b.do(http.MethodGet, oauthAuthorizeHref+"?"+q.Encode(), nil)
+	}
+	rec := ask("timesheets:read")
+	if rec.Code != 200 || !strings.Contains(htmlOf(t, rec), "Read the hours your employees worked") {
+		t.Fatalf("CONTROL: an open scope's consent page: %d", rec.Code)
+	}
+	delete(b.cookies, oauth.RequestCookieName)
+	refused := func(t *testing.T, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		loc, _ := url.Parse(rec.Header().Get("Location"))
+		if rec.Code != http.StatusSeeOther || loc == nil || loc.Scheme+"://"+loc.Host+loc.Path != consentRedirect ||
+			loc.Query().Get("error") != oauth.ErrorInvalidScope || loc.Query().Get("state") != "st-p" {
+			t.Fatalf("%d %q; want a 303 to the registered URI with invalid_scope", rec.Code, rec.Header().Get("Location"))
+		}
+		if strings.Contains(rec.Body.String(), sentence) || strings.Contains(rec.Body.String(), "wants to connect") {
+			t.Fatal("the answer draws the consent page or the pending scope's sentence")
+		}
+	}
+	for _, scope := range []string{"shifts:read", "timesheets:read shifts:read"} {
+		t.Run(scope, func(t *testing.T) {
+			rec := ask(scope)
+			refused(t, rec)
+			for _, c := range rec.Result().Cookies() {
+				if c.Name == oauth.RequestCookieName && c.MaxAge >= 0 {
+					t.Fatal("a pending request cookie was written for a pending scope")
+				}
+			}
+		})
+	}
+	sealed, err := f.srv.Hasher().SealRequest(oauth.Request{ClientID: f.client, RedirectURI: consentRedirect, ResponseType: "code",
+		Method: oauth.MethodS256, Challenge: strings.Repeat("A", 43), Scopes: []string{oauth.ScopeShiftsRead, oauth.ScopeTimesheetsRead},
+		State: "st-p", Created: time.Now().Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.cookies[oauth.RequestCookieName] = sealed
+	refused(t, b.do(http.MethodGet, oauthContinueHref, nil))
+	b.cookies[oauth.RequestCookieName] = sealed
+	refused(t, b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {f.srv.Hasher().RequestDigest(sealed)}}))
+	if n := f.count(`SELECT count(*) FROM oauth_codes WHERE tenant_id = $1`, f.tenantID); n != 0 {
+		t.Fatalf("%d code(s) written for a pending scope", n)
 	}
 }
 
