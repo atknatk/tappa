@@ -11148,10 +11148,10 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - Plan şablonlarının `/v1`'de okunması.
 - Webhook ile plan bildirimi.
 
-## M17-44b — `/v1`: RMS'in vardiya planını yazması ve bağlı işletmede panelin dilim yazmasının kapanması (taslak kart, 3. yazım)
+## M17-44b — `/v1`: RMS'in vardiya planını yazması ve bağlı işletmede panelin dilim yazmasının kapanması (taslak kart, 4. yazım)
 
-> **Durum: TASLAK — 3. yazım (2026-12-25; 1. yazım `945fb393`, 2. yazım `9cabd1bd` K-a … K-e'yi işledi, bu yazım üçüncü gözün
-> RED'ini (Y1, O1–O5, D1–D6) ve koordinatörün kararlarını işler). Kod yok. Kart şimdi yazılır;
+> **Durum: TASLAK — 4. yazım (2026-12-25; 1. yazım `945fb393`, 2. yazım `9cabd1bd` K-a … K-e'yi, 3. yazım `046b2769` üçüncü gözün
+> ilk RED'ini (Y1, O1–O5, D1–D6) işledi; bu yazım ikinci RED'i (N1–N5, Kabul 9) işler). Kod yok. Kart şimdi yazılır;
 > kodu S1'in (a) cevabını bekler.**
 >
 > - **Kapsam:** iki iş birlikte açılır, ikisi de aynı sürümde:
@@ -11201,6 +11201,16 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
   8. yazma: ebeveyn, `removed` ve `created` çocukları (`replace.go:219-227`, `writeDays` `:366-416`).
   - **Dilim kolu etiket bitirir:** `planDays`'in izin yarısı dilim kolunda birimin o günlerdeki planlı etiketlerini sonlandırır
     (`replace.go:310-321`; `shifts.go:31-35`). Etiket kolu birimin dilimlerini kaldırır (`shifts.go:36-38`, SH-16).
+- **Etiketi bitirmek izin tablolarına yazmaktır:** dilim kolunun bitirdiği etiket `WritePlan`'da bir `leave_steps` `cancelled` adımı ve
+  bir `leave.cancelled` denetim satırıdır, ikisi de aktörlü (`internal/domain/leave/plan.go:240-266`; 00144:198, :207, :397).
+- **Aynı birim ve günde etiket ile dilim** (ölçüldü, N1):
+  - `shiftplan.PlannedDays` ikisini de tutar: *"A day that holds both a slice and a label keeps both"*
+    (`internal/domain/shiftplan/days.go:79-81`); dilimin dakikaları günün ve birimin dakikasına eklenir, etiket `Off` ya da `PaidLeave`
+    işaretini koyar (`days.go:82-138`).
+  - `shiftplan.Summarize` birimin planlı günlerini dakikası sıfırdan büyük günlerden sayar (`days.go:184-199`); etiket bu sayıyı
+    düşürmez. Dinlenme etiketinin altındaki çalışılan dilim o birimde planlı gündür ve dakikası sayılır; dinlenme sınıfı kontratı da
+    düşürmez (`internal/domain/leaverules/codes.go:49-51`).
+  - Grid aynı hücreye etiketi ve dilimleri birlikte koyar (`internal/domain/shifts/grid.go:424-441`).
 - **Toplu yazmalar** aynı denetimleri kişi kişi koşar (`planDays`'in yorumu, `replace.go:300-304`): `CopyWeek` (`bulk.go:224`),
   `ApplyTemplate` (`bulk.go:246`), ortak gövde `bulk` (`bulk.go:413`; `actor.Mark` `:433`). Şablon kaydı ayrı yazardır (`templates.go:133`).
 - **Panel uçları:** `shiftDaysSave` (`internal/handler/shiftwrite.go:147-171`), toplu basışlar (`internal/handler/shiftbulk.go:274`,
@@ -11260,6 +11270,8 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
    - adım 5 ve 7 aynı fonksiyonlardır (`FirstOverlap`, `Clash`). M17-44 seçim 6'nın adlı bedeli böylece kapanır: `/v1` yazarı iki denetimi
      de çağırır, eşleme anahtarı tekil kalır;
    - kilit sırası değişmez: `'shift-plan:'`, sonra `'leave:'` (M17-22 seçim 10). Panel ve `/v1` aynı kişide aynı kilitte sıraya girer.
+   - adım 5a `/v1`'de `LeaveOnDays`'tir (seçim 7, N3): `planDays`'in izin yarısı ve `WritePlan` çağrılmaz, izin tablolarına hiçbir şey
+     yazılmaz (N1). Adım 6 (`Clash`) ve yazma aynıdır.
    - Panel yolunun davranışı değişmez; ortak adımlar bir iç fonksiyona alınır ve iki giriş onu çağırır. Kodun diff'i panelin cevaplarını
      değiştirmez (Kabul 10).
 4. **Yazarın kimliği** (K-a). **karar (koordinatör yetkisiyle, 2026-12-25): (y)**, M17-43'ün ve M17-47 K-b'nin kalıbı:
@@ -11271,8 +11283,9 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
    - **karar (koordinatör yetkisiyle, 2026-12-25) (D5): `/v1` kendi INSERT sorgularını kullanır**, yazan NULL ve sütun listesinde yok (ad önerileri
      `InsertAPIReplaceDaysEntry`, `InsertAPIShiftLogChild`, `InsertAPIPlannedShift`; `db/queries/apishifts.sql`'e). Panelin
      `InsertPlannedShift`, `InsertShiftLogChild` ve `InsertReplaceDaysEntry`'si (`db/queries/shifts.sql:84-111`) işaretçisiz `created_by`
-     parametresini korur: `InsertPlannedShift` bugün de `@created_by::uuid` döker (`shifts.sql:103`), öteki ikisine aynı döküm eklenir ki
-     sqlc parametreyi boşalabilir yapmasın;
+     parametresini korur: `InsertPlannedShift` bugün de `@created_by::uuid` döker (`shifts.sql:103`), `InsertApplyTemplateEntry` da
+     (`shifts.sql:254`). **karar (koordinatör yetkisiyle, 2026-12-25) (N5):** aynı döküm `InsertShiftLogChild`'a, `InsertReplaceDaysEntry`'ye ve
+     `InsertCopyWeekEntry`'ye (`shifts.sql:246`) eklenir ki sqlc parametreyi boşalabilir yapmasın;
    - **Üretilen tiplerin değişimi** (`make gen`'den sonra `git diff internal/store` ile doğrulanır): `store.PlannedShift.CreatedBy` ve
      `store.ShiftLog.CreatedBy` `*uuid.UUID` olur, ikisine `Source string` eklenir; `ListLiveUnitShiftsInWeekRow.CreatedBy` ve
      `ListShiftLogEntriesRow.CreatedBy` `*uuid.UUID` olur (seçim 15); `InsertPlannedShiftParams`, `InsertShiftLogChildParams`,
@@ -11320,20 +11333,27 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
      kapanıştan sonra düşebilir; kayıt kaybolmaz ama D5'in kuralı bir yazma için delinir. **Reddedilen.**
 7. **Etiket ile dilim aynı günde** (K-c; S4'ün adlı bedeli). Bağlı işletmede etiket Taptime'dan, dilim RMS'ten gelir.
    - Bugünkü kurallar (`shifts.go:31-38`): dilim kolu birimin o günkü planlı etiketini bitirir; etiket kolu birimin dilimlerini kaldırır.
-   - **karar (koordinatör yetkisiyle, 2026-12-25):** `/v1`'in dilim yazması, kişinin o gün izni varsa reddedilir: 409 `week_locked` değil, 422
-     `validation_failed` + `details.reason = leave_on_day` ve tarih. Gerekçe: D1'e göre izin Taptime'ındır, plan RMS'in; bir dış sistemin
-     Taptime'daki bir izni sessizce bitirmesi D1'in iki satırını çatıştırır.
-   - **"O gün izin" ne sayılır.** **karar (koordinatör yetkisiyle, 2026-12-25) (O3):** kişinin o tarihinde
-     - **herhangi bir birimde** canlı, planlı, **izin sınıfı** bir etiket (`leaverules.ClassOf`'un `UnpaidLeave` ya da `PaidLeave`'i:
-       Unpaid, Annual, Sick, Maternity; `internal/domain/leaverules/codes.go:46-70`), **ya da**
-     - tarihi kapsayan **onaylı** bir `leave_records` satırı (her sınıf; onaylanmış bir dinlenme etiketi de: panelin dilim kolu onu da
-       bitirmez, `internal/domain/leave/plan.go:183-185`).
-     - **Saymayanlar:** dinlenme sınıfı etiketler (`Rest`: Weekly Off, Day Off) reddetmez; yazılan birimde panelin bugünkü replace-day'i
-       gibi bitirilir (`replace.go:310-321`, `endedBySlices`), öteki birimdekiler yanında kalır. Bekleyen (gönderilmiş, onaylanmamış)
-       talepler sayılmaz.
-     - **Okuyucu:** M17-14'ün izin yarısının (5a) okuyucusu: `leave.Service.PlanDays`'in dilim kolu `endedBySlices`
-       (`internal/domain/leave/plan.go:99-110`, `:183-208`), sorgusu `ListLivePersonLeave` (`db/queries/leave.sql:92-112`; durum
-       `stateFrom`'dan). Yeni okuyucu yok; ret bu okumanın sonucundan, aynı adımda çıkar.
+   - **Tek sınıf ilkesi.** **karar (koordinatör yetkisiyle, 2026-12-25) (N2):** sınıf `leaverules.ClassOf`'tan okunur
+     (`internal/domain/leaverules/codes.go:46-70`).
+     - **İzin sınıfı** (`UnpaidLeave` ve `PaidLeave`: Unpaid, Annual, Sick, Maternity) **her durumda** reddeder: planlı etiket, bekleyen
+       (gönderilmiş, onaylanmamış) talep ya da onaylı kayıt, **herhangi bir birimde** ya da birimsiz (Work Hours kaydı). Cevap 422
+       `validation_failed` + `details.reason = leave_on_day` ve tarih; 409 `week_locked` değil. Bu, etiket kolunun kendi kuralının eşidir:
+       *"approved or waiting for approval"* (`internal/domain/leave/plan.go:56-58`).
+     - **Dinlenme sınıfı** (`Rest`: Weekly Off, Day Off) **hiçbir durumda** reddetmez, planlı da onaylı da; dilim **yanına** yazılır.
+     - Kapalı kümenin dışında bir kod (`ClassOf`'un `ok = false`'u) yazmayı reddeder ve 503'tür; 00144'ün CHECK'i kümeyi kapattığı için
+       erişilemez, sessizce "izin yok" sayılmaz.
+     - Gerekçe: D1'e göre izin Taptime'ındır, plan RMS'in; bir dış sistemin Taptime'daki bir izni sessizce bitirmesi ya da onun üstüne
+       yazması D1'in iki satırını çatıştırır.
+   - **`/v1` hiçbir etiketi bitirmez.** **karar (koordinatör yetkisiyle, 2026-12-25) (N1, seçenek (a)):** etiket bitirmek `leave_steps`'e ve `audit_log`'a aktörlü
+     yazmaktır (yukarıda, *Ölçülen bugün*); bu, kapsamın *"izin, etiket … yazmaz"* satırıyla (seçim 12), *Kapsam dışı*'yla ve D1'le
+     çelişir. `/v1` dilimi yazılan birimdeki dinlenme etiketinin **yanına** yazılır; izin tablolarına dokunulmaz. Ölçülen sonuç: grid
+     hücrede ikisini birlikte çizer, dilim o birimin planlı günü sayılır (*Ölçülen bugün*). Adlı bedel: RMS çalışılan bir dilimin altında
+     bir dinlenme etiketi bırakabilir ve panel ikisini birlikte gösterir.
+   - **Okuyucu: yeni, yalnız `/v1`'in.** **karar (koordinatör yetkisiyle, 2026-12-25) (N3):** tüketici tarafındaki `shifts.LeavePlan` arayüzüne
+     (`internal/domain/shifts/replace.go:40-60`) tek bir yöntem eklenir, ad önerisi `LeaveOnDays`. Aynı `ListLivePersonLeave`'i okur
+     (`db/queries/leave.sql:92-112`; durum `stateFrom`'dan, reddedilen ve iptal edilen kayıt sorguda düşer), her tarih için izin sınıfı
+     bir kaydın (herhangi bir durumda, herhangi bir birimde) olup olmadığını döner; bitirme anlamı yoktur, hiçbir şey yazmaz.
+     `endedBySlices` (`plan.go:183-208`) ve panelin dilim kolu bayt bayt aynı kalır (Kabul 10).
    - **karar (koordinatör yetkisiyle, 2026-12-25):** panelin etiket kolu bugünkü gibi kalır (S4): bağlı işletmede bir *Day Off* o birimin RMS
      dilimlerini kaldırır; RMS bunu bir sonraki okumada görür (M17-44: dönemi baştan sona okur). Bu, adlı bedeldir (*"Adlandırılmış
      bedeller"*): RMS'in yazdığı bir dilim Taptime'daki bir izinle, RMS'e haber verilmeden kalkar.
@@ -11357,7 +11377,7 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
      5. kendi dilimleri çakışıyor → 422 `slices_overlap` (`replace.go:177`);
      6. kişi → 404 `not_found` (listede yok ya da arşivli; `ErrUnknownPerson`); istihdam penceresi dışı → 422 `outside_employment` + tarih
         (`replace.go:186-206`);
-     7. izin (seçim 7) → 422 `leave_on_day` + tarih (5a'nın yeri, `replace.go:310-321`);
+     7. izin sınıfı (seçim 7) → 422 `leave_on_day` + tarih (5a'nın yeri, `replace.go:310-321`; okuyucu `LeaveOnDays`);
      8. başka birimin canlı dilimiyle çakışma → 422 `clashes_with_another_unit` + tarih, lokasyon `externalRef`'i ve departman
         (`replace.go:352`).
    - `Idempotency-Key` → seçim 9; her şey → 503 `unavailable`, log yalnız sınıf.
@@ -11486,16 +11506,27 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
    - bağlantının kaldırılması ile `/v1` yazması: iki sırada da sonuç D5'e uyar (kaldırma önce commit ederse `/v1` 404 alır ve satır
      yazmaz, yazma önce commit ederse kaldırma onu bekler).
    - CONTROL: işareti tutan işlem yokken operatörün yazması beklemez.
-8. Etiket ile dilim (seçim 7, O3); her sınıf bir vaka, hiçbir ret bir şey yazmaz:
-   - yazılan birimde planlı dinlenme etiketi (Day Off) → 200, etiket bitirilir;
-   - bekleyen izin talebi → 200;
-   - başka birimde planlı izin etiketi (Annual) → 422 `leave_on_day`;
-   - onaylı izin kaydı → 422 `leave_on_day`;
-   - CONTROL: izinsiz gün → 200; panelin etiketi RMS dilimini kaldırır ve M17-44'ün okuması bunu gösterir.
+8. Etiket ile dilim (seçim 7, N1–N4). **karar (koordinatör yetkisiyle, 2026-12-25) (N4):** her sınıf ve durum bir vaka; hiçbir ret bir şey yazmaz,
+   hiçbir 200 izin tablolarına (`leave_records`, `leave_steps`) ya da `leave.*` denetim satırına yazmaz:
+   - yazılan birimde planlı dinlenme etiketi → 200; etiket yerinde kalır, dilim yanındadır (CONTROL: etiketin `leave_steps`'i ve
+     `to_jsonb`'si yazmadan önceki gibidir);
+   - başka birimde planlı dinlenme etiketi → 200;
+   - onaylı dinlenme kaydı → 200;
+   - yazılan birimde planlı Annual (izin sınıfı) etiketi → 422 `leave_on_day`;
+   - bekleyen izin sınıfı talebi → 422 `leave_on_day`;
+   - onaylı izin sınıfı kaydı → 422 `leave_on_day`;
+   - başka birimde izin sınıfı etiketi → 422 `leave_on_day`;
+   - CONTROL: izinsiz gün → 200; reddedilmiş ya da iptal edilmiş izin sınıfı kaydı → 200; panelin etiketi RMS dilimini kaldırır ve
+     M17-44'ün okuması bunu gösterir.
 9. Hata haritasının her adımı bir vakadır (seçim 8). Sıra, iki retli isteklerle **tam olarak** seçim 8'in B sırasına bağlanır: her komşu
    adım çifti (B1–B2, B2–B3, …, B7–B8) için iki retli bir istek, cevabı öndeki adımınki. CONTROL: her istekten öndeki ret kaldırılınca
-   arkadaki ret döner.
-10. Panelin cevapları bağlı olmayan işletmede bayt bayt aynıdır; `internal/handler/shiftwrite.go`'nun ve `shiftbulk.go`'nun mevcut
+   arkadaki ret döner. **karar (koordinatör yetkisiyle, 2026-12-25):**
+   - **B1–B2'nin kancası:** işaretin işlemin içinde kalkması ve askının işlemin içinde başlaması koşucunun `afterClaim` dikişinden
+     kurulur (`internal/apikey/writes.go:119-121`; üretimde nil, `checkin`'in `recordHooks` emsali);
+   - **adımların iç sırası:** B3'te birim yokken (`not_found`) çift uyuşmazlığından (`unit_mismatch`) önce gelir; B6'da kişi yokken
+     (`not_found`) istihdam penceresinden (`outside_employment`) önce gelir. İkisi de iki retli bir vaka ve CONTROL'üyle; böylece her
+     sıra sabitlenir.
+10. Panelin cevapları bağlı olmayan işletmede bayt bayt aynıdır; `endedBySlices` değişmez (N3); `internal/handler/shiftwrite.go`'nun ve `shiftbulk.go`'nun mevcut
     testleri değişmeden yeşil.
 11. İdempotent (seçim 9, O1): aynı anahtar aynı cevap; farklı gövde 422. Vaka: ilk yazma, sonra aynı günlere başka anahtarlı ikinci
     yazma, sonra ilkinin tekrarı: tekrarın cevabı ilk cevabın baytlarıdır. CONTROL: tekrar yeni satır yazmaz (ebeveyn ve çocuk sayısı
@@ -11548,6 +11579,10 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - **Şablonun aktörü** (O4 (b)): öneri `ShiftsWrite00178_ATemplateSaveStillNamesTheActor`: 00178'den sonra aktörsüz şablon kaydı 42501,
   aktörlü geçer; kemerin `shift_templates` kolu 00142'nin gövdesinin bayt bayt aynısıdır.
 - **Denetimin anahtarları** (seçim 11): öneri `ShiftsWrite_TheAuditDetailIsAClosedList`.
+- **`LeaveOnDays`** (seçim 7, N3; Kabul 8): öneri `LeaveOnDays_EveryLeaveClassStateHoldsTheDayAndRestNever` (`internal/domain/leave`'in
+  DB testi; altı kodun her biri × planlı, bekleyen, onaylı, reddedilmiş, iptal × aynı birim, başka birim, birimsiz) ve öneri
+  `ShiftsWrite_AnAPISliceWritesNothingToLeave` (Kabul 8'in "hiçbir 200 izin tablolarına yazmaz"ı: `leave_records`, `leave_steps` ve
+  `leave.*` denetim satırlarının sayısı ve `to_jsonb`'si yazmadan önceki gibidir).
 - **RLS:** `TestRLS_ShiftPlan_TenantIsolation` değişmeden yeşil; `api` satırı başka işletmeden görünmez (sorguda `tenant_id` süzgeci
   olmadan, §6).
 - **Değişmeden yeşil kalması gerekenler:** `TestShifts00174_ThePeriodIndexGoesBack`, `TestShiftsAPI_TheRangeIsAnIndexCondition`,
@@ -11562,6 +11597,9 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - Askıdaki bağlı işletmede planı kimse yazamaz (seçim 10).
 - Bir günde etiket Taptime'dan, dilim RMS'ten gelir; RMS'in dilimi izinli günü reddeder (seçim 7).
 - Panelin etiketi RMS'in yazdığı dilimi, RMS'e haber verilmeden kaldırır; RMS bunu ancak bir sonraki okumada görür (K-c, seçim 7).
+- RMS çalışılan bir dilimin altında bir dinlenme etiketi bırakabilir; panel ikisini aynı hücrede birlikte gösterir ve dilim o birimin
+  planlı günü sayılır (N1, seçim 7; `shiftplan.PlannedDays` `days.go:79-81`).
+- Bekleyen bir izin sınıfı talebi de `/v1` dilimini reddeder; talep reddedilene ya da iptal edilene dek RMS o güne dilim yazamaz (N2).
 - `/v1` satırında kişi adı yoktur; günlük bağlı sistemi ve anahtarı gösterir (seçim 4, 11).
 - Plan yazması sürdükçe işletme satırına yazan işlemler bekler (seçim 6).
 - Her replace yeni `id`'ler doğurur; RMS anahtarla eşler (M17-44 seçim 6).
