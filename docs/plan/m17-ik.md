@@ -11048,9 +11048,30 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
       start_time, id)` indeksi kendi dosyasında geldi: 00174, `lock_timeout` 1 sn, ayırma tablosunda.
       `TestShiftsAPI_TheRangeIsAnIndexCondition` tohumlu veride koşar: beş mekân × 2 400 dilim, aynı boyda ikinci bir işletme, ANALYZE,
       hiçbir tarama kapatılmadan. Tohum, ANALYZE ve EXPLAIN'ler geri alınan tek bir sahip işlemindedir; EXPLAIN'ler orada `tappa_app`
-      olarak, işletmenin bağlamında koşar (karar (koordinatör, 2026-12-25): kalıcı bir veritabanı büyümez). Üç adayı ölçer: iki sorgu; `coalesce` ve `IS NULL OR` yazımıyla tek sorgu. Her biri custom ve generic
-      planda, işletme geneli ve mekân okumasında ölçülür, her plan loglanır. Test yalnız gönderilen iki sorguyu sınar. Ölçülen planlar ve
-      kuralın seçimi CI'dan sonra buraya yazılır.
+      olarak, işletmenin bağlamında koşar (karar (koordinatör, 2026-12-25): kalıcı bir veritabanı büyümez). Üç aday: iki sorgu; `coalesce` ve `IS NULL OR` yazımıyla tek sorgu. Her biri custom ve generic
+      planda, işletme geneli ve mekân okumasında ölçüldü, her plan loglandı.
+    - *Ölçüm (CI koşusu 51745142781; tohum mekân başına sekiz kişi).* Hücre: indeks · aralık / imleç (`IC` indeks koşulu, `F` süzgeç) ·
+      paylaşılan tampon. Mekân hiçbir planda indeks koşulu değildir (süzgeç); `emp` = `planned_shifts_tenant_employee_date_idx`,
+      `date` = `planned_shifts_tenant_date_idx` (00174).
+
+      | Aday | Okuma | custom | generic |
+      |---|---|---|---|
+      | iki sorgu | işletme | emp · IC / F · 1155 | date · IC / IC · 1009 |
+      | iki sorgu | mekân | emp · IC / F · 379 | date · IC / IC · 598 |
+      | tek sorgu, `coalesce` | işletme | emp · IC / F · 1513 | date · IC / IC · 1009 |
+      | tek sorgu, `coalesce` | mekân | emp · IC / F · 379 | date · IC / IC · 598 |
+      | tek sorgu, `IS NULL OR` | işletme | emp · IC / F · 1155 | date · IC / IC · 1009 |
+      | tek sorgu, `IS NULL OR` | mekân | emp · IC / F · 379 | date · IC / IC · 598 |
+
+      Kural: üç aday da aralık ölçütünü her planda geçer, hiçbiri imleci her planda geçmez. API-8'in `coalesce` sonucu bu
+      tohumda yinelenmedi (generic planda aralık indeks koşuludur).
+    - *Seçim (karar (koordinatör yetkisiyle, 2026-12-25)):* **`IS NULL OR` yazımıyla tek sorgu**, `ListAPIShiftsPage`
+      (`ListAPIShiftsPageAtLocation` kalktı). Gerekçe: kural ikisi de geçince tek sorguyu seçer; `IS NULL OR` her planda iki sorgunun
+      tamponunu okur, `coalesce` işletme custom planında daha pahalıdır; §6'nın çıplak parametre kuralı korunur, çünkü aralık ve imleç
+      sınırları çıplak kalır, yalnız mekân isteğe bağlıdır. `TestShiftsAPI_TheRangeIsAnIndexCondition` artık yalnız gönderilen
+      sorguyu ölçer: dört planın her birinde aralık indeks koşulu değilse ya da süzgeçse kırmızıdır; sorgu metninde mekânın tek
+      isteğe bağlı yüklem, aralık ve imlecin çıplak olduğunu ön koşul olarak okur. İmlecin custom plandaki süzgeci adlı bedel olarak
+      loglanır, sınanmaz.
 15. `make gen`, gofmt, vet, staticcheck ve redline geçer. Büyük testler CI'da bir kez koşar.
 
 **Testler.** Adlar kart açılırken yazılır: depodaki her metin dosyası taranır ve var olmayan bir adı anmak testi kırmızıya
@@ -11074,8 +11095,9 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - İmlecin sınırı indeks koşulu olmayabilir (Kabul 14; karar (koordinatör, 2026-12-25)): 00174 işletme geneli okumaya onu taşıyabilen
   bir indeks verir, ama hangi indeksin seçildiği planlayıcının verideki tercihidir. Test imleci iki okumada da ölçer ve loglar, sınamaz.
   İlk ölçüm (CI koşusu 51739630273): her dilimi tek kişinin tuttuğu tohumda custom plan planı kişi kişi yürüdü (`(tenant_id,
-  employee_id, work_date)`); aralık indeks koşuluydu, imleç süzgeçti. Tohum mekân başına sekiz kişiye çıktı. M17-48'in büyük koşusunda
-  ölçülen sayılarla yeniden bakılır.
+  employee_id, work_date)`); aralık indeks koşuluydu, imleç süzgeçti. Tohum mekân başına sekiz kişiye çıktı. İkinci ölçüm (CI koşusu
+  51745142781): custom planlar yine kişi kişi yürüdü, imleç süzgeç; generic planlarda imleç 00174'te indeks koşulu (Kabul 14'ün
+  tablosu). M17-48'in büyük koşusunda ölçülen sayılarla yeniden bakılır.
 - `/v1/shifts`'in 503'ü logda kapalı bir sınıf sözcüğü taşır (`database`, `statement_bound`, `shape`, `page_incomplete`, …), hatanın
   metnini taşımaz: hangi ifadenin düştüğü logdan okunmaz, istek kimliğiyle ve ölçüyle bulunur.
 - M17-44b'ye kadar bağlı işletmede plan panelden yazılmaya devam eder: D5 (a)'nın kapanışı o kartla gelir (seçim 5).

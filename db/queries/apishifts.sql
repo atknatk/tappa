@@ -5,11 +5,16 @@
 -- shift_log 'removed' child names it (00142; the predicate is shifts.sql's readers' own). Every person with a row is
 -- listed, archived or outside the employment window included (choice 3): the read is the plan, not the grid's drawing.
 --
--- TWO STATEMENTS, NOT ONE WITH AN OPTIONAL FILTER (choice 8, Kabul 14): an optional `location_id = coalesce(@x, ...)`
--- turns into a filter in a generic plan (CLAUDE.md §6, API-8's measurement), so the venue's read is its own statement
--- and the whole business's is another. The whole business's range is an index condition on planned_shifts_tenant_date_idx
--- (00174: tenant_id, then the page's order); both are measured by EXPLAIN over seeded rows in internal/handler/api's
--- shifts_db_test.go (TestShiftsAPI_TheRangeIsAnIndexCondition).
+-- ONE STATEMENT, THE VENUE OPTIONAL (choice 8, Kabul 14; karar (koordinatör yetkisiyle, 2026-12-25)): location_id NULL
+-- reads the whole business, a uuid reads that venue -- every unit of it, the venue unit (department_id NULL) and each of
+-- its departments (choice 1); the venue is the one GetLocationIDByExternalRef resolved in the same transaction, and an
+-- inactive venue is a venue (K-20: `active` is a label). The venue is written `IS NULL OR`, not coalesce: measured by
+-- EXPLAIN over seeded rows against two statements and coalesce (internal/handler/api's shifts_db_test.go,
+-- TestShiftsAPI_TheRangeIsAnIndexCondition; CI run 51745142781), all three kept the range an index condition in every
+-- plan, IS NULL OR read the two statements' buffers in every plan and coalesce more in the business's custom plan. Only
+-- the venue is optional: the range and the cursor stay bare parameters (CLAUDE.md §6), and the whole business's range is
+-- an index condition on planned_shifts_tenant_date_idx (00174: tenant_id, then the page's order). The venue itself is
+-- a filter in every measured plan (the card's named cost).
 --
 -- THE CURSOR IS A POSITION IN (work_date, start_time, id) ORDER, the bounds bare parameters (§6). The first page passes
 -- after_date = from_date, after_start = 00:00 and after_id = the nil uuid: no gen_random_uuid() value is below it, so
@@ -44,42 +49,10 @@ LEFT JOIN departments d
        ON d.tenant_id = @tenant_id
       AND d.id = s.department_id
 WHERE s.tenant_id = @tenant_id
+  AND (sqlc.narg('location_id')::uuid IS NULL OR s.location_id = sqlc.narg('location_id')::uuid)
   AND s.work_date BETWEEN @from_date::date AND @to_date::date
   AND (s.work_date, s.start_time, s.id) > (@after_date::date, @after_start::time, @after_id::uuid)
   AND NOT EXISTS (SELECT 1 FROM shift_log AS r WHERE r.tenant_id = @tenant_id AND r.kind = 'removed' AND r.shift_id = s.id)
 ORDER BY s.work_date, s.start_time, s.id
 LIMIT @page_size;
 
--- name: ListAPIShiftsPageAtLocation :many
--- ListAPIShiftsPage for one venue: every unit of it -- the venue unit (department_id NULL) and each of its departments
--- (choice 1). The venue is the one GetLocationIDByExternalRef resolved in the same transaction; an inactive venue is a
--- venue (K-20: `active` is a label).
-SELECT s.id,
-       s.employee_id,
-       e.external_ref  AS employee_external_ref,
-       e.employee_code AS employee_code,
-       s.location_id,
-       l.external_ref  AS location_external_ref,
-       l.name          AS location_name,
-       s.department_id,
-       d.name          AS department_name,
-       s.work_date,
-       s.start_time,
-       s.end_time
-FROM planned_shifts AS s
-JOIN employees e
-  ON e.tenant_id = @tenant_id
- AND e.id = s.employee_id
-JOIN locations l
-  ON l.tenant_id = @tenant_id
- AND l.id = s.location_id
-LEFT JOIN departments d
-       ON d.tenant_id = @tenant_id
-      AND d.id = s.department_id
-WHERE s.tenant_id = @tenant_id
-  AND s.location_id = @location_id
-  AND s.work_date BETWEEN @from_date::date AND @to_date::date
-  AND (s.work_date, s.start_time, s.id) > (@after_date::date, @after_start::time, @after_id::uuid)
-  AND NOT EXISTS (SELECT 1 FROM shift_log AS r WHERE r.tenant_id = @tenant_id AND r.kind = 'removed' AND r.shift_id = s.id)
-ORDER BY s.work_date, s.start_time, s.id
-LIMIT @page_size;

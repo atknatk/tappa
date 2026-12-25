@@ -216,29 +216,19 @@ func (r *Reader) Shifts(ctx context.Context, tenantID uuid.UUID, q ShiftsQuery) 
 	return out, nil
 }
 
-// shiftRows runs the page's statement: the venue's when one was resolved, the whole business's otherwise -- two
-// statements, so each keeps its range as an index condition in a generic plan (apishifts.sql). The venue's rows are
-// converted to the business's row type, which compiles only while the two generated types are field for field the same.
+// shiftRows runs the page's one statement: the venue's when one was resolved (location != uuid.Nil), the whole business's
+// otherwise -- the venue is the statement's only optional predicate, written `IS NULL OR` (apishifts.sql, Kabul 14).
 func shiftRows(ctx context.Context, qs *store.Queries, tenantID, location uuid.UUID, q ShiftsQuery, after ShiftsCursor) ([]store.ListAPIShiftsPageRow, error) {
-	from, to, afterDate := pgPlanDay(q.From), pgPlanDay(q.To), pgPlanDay(after.WorkDate)
-	afterStart := pgtype.Time{Microseconds: int64(after.Start) * microsPerMinute, Valid: true}
-	size := int32(q.Limit + 1)
-	if location == uuid.Nil {
-		rows, err := qs.ListAPIShiftsPage(ctx, store.ListAPIShiftsPageParams{TenantID: tenantID, FromDate: from, ToDate: to,
-			AfterDate: afterDate, AfterStart: afterStart, AfterID: after.ID, PageSize: size})
-		if err != nil {
-			return nil, fmt.Errorf("list the plan: %w", err)
-		}
-		return rows, nil
+	var venue *uuid.UUID
+	if location != uuid.Nil {
+		venue = &location
 	}
-	at, err := qs.ListAPIShiftsPageAtLocation(ctx, store.ListAPIShiftsPageAtLocationParams{TenantID: tenantID, LocationID: location,
-		FromDate: from, ToDate: to, AfterDate: afterDate, AfterStart: afterStart, AfterID: after.ID, PageSize: size})
+	rows, err := qs.ListAPIShiftsPage(ctx, store.ListAPIShiftsPageParams{TenantID: tenantID, LocationID: venue,
+		FromDate: pgPlanDay(q.From), ToDate: pgPlanDay(q.To), AfterDate: pgPlanDay(after.WorkDate),
+		AfterStart: pgtype.Time{Microseconds: int64(after.Start) * microsPerMinute, Valid: true}, AfterID: after.ID,
+		PageSize: int32(q.Limit + 1)})
 	if err != nil {
-		return nil, fmt.Errorf("list the venue's plan: %w", err)
-	}
-	rows := make([]store.ListAPIShiftsPageRow, 0, len(at))
-	for _, row := range at {
-		rows = append(rows, store.ListAPIShiftsPageRow(row))
+		return nil, fmt.Errorf("list the plan: %w", err)
 	}
 	return rows, nil
 }

@@ -727,14 +727,17 @@ func shiftsVerdictOf(doc any, columns map[string][]string) shiftsPlanVerdict {
 
 // TestShiftsAPI_TheRangeIsAnIndexCondition (Kabul 14, choice 8): over a business's months of plan -- five venues of
 // 2 400 slices each, ten a day from 2027-01-04 -- beside another business's as many, ANALYZEd, with every scan the
-// planner has left on, the two candidates are EXPLAINed (ANALYZE, BUFFERS) in a custom and a generic plan, for the
-// whole business's read and for one venue's, from a cursor in the middle of a week:
+// planner has left on, the shipped statement (ListAPIShiftsPage, the venue optional as `$2 IS NULL OR location_id = $2`)
+// is EXPLAINed (ANALYZE, BUFFERS) in a custom and a generic plan, for the whole business's read (NULL) and for one
+// venue's, from a cursor in the middle of a week. Every plan is logged with its verdict, so CI's log carries the
+// measurement (CI's step "The seed's query plans, printed" runs it with -v: a passing test's t.Log reaches no log
+// otherwise).
 //
-//   - two statements (shipped: ListAPIShiftsPage and ListAPIShiftsPageAtLocation);
-//   - one statement with an optional venue, in the two spellings it takes: `location_id = coalesce($2, location_id)`
-//     (API-8's) and `($2 IS NULL OR location_id = $2)`.
-//
-// Every plan is logged with its verdict, so CI's log carries the measurement the card's implementation note records.
+// The choice (karar (koordinatör yetkisiyle, 2026-12-25)): CI run 51745142781 measured three candidates -- two
+// statements, and one statement written coalesce and IS NULL OR -- over this seed; all three kept the range an index
+// condition in all four plans, IS NULL OR read the two statements' buffers in every plan, coalesce more in the
+// business's custom plan, and the card's rule picks one statement when both forms pass. The card's Kabul 14 note
+// carries the twelve plans.
 //
 // NOTHING IS LEFT BEHIND: the seed, the ANALYZE and every EXPLAIN run in ONE owner transaction that is rolled back --
 // planned_shifts and shift_log are append-only, so committed seed rows would stay in a lasting database for good. The
@@ -743,12 +746,14 @@ func shiftsVerdictOf(doc any, columns map[string][]string) shiftsPlanVerdict {
 // the RLS policies applying), as the product's reads do. One thing outlives the rollback: ANALYZE writes
 // pg_class.reltuples in place, so the tables' row estimate stays inflated until the next (auto)ANALYZE -- an estimate,
 // not a row.
-// The pin: in each of the shipped statements' four plans the work_date range is an index condition on an index whose
-// leading columns are matched by equality -- planned_shifts_tenant_date_idx (00174) offers it for the whole business,
-// which no index of 00142 or 00143 could -- and never a filter. The cursor's row comparison is measured and logged, not
-// pinned (Kabul 14's "if possible": which index carries a page is the planner's pick for the data). The candidates'
-// verdicts are logged, not pinned: the choice between them is the card's rule over this log, which CI's step "The
-// seed's query plans, printed" carries (-v: a passing test's t.Log reaches no log otherwise).
+//
+// The pin: in each of the four plans the work_date range is an index condition on an index whose leading columns are
+// matched by equality -- planned_shifts_tenant_date_idx (00174) offers it for the whole business, which no index of
+// 00142 or 00143 could -- and never a filter; and the statement's range and cursor bounds are bare parameters (CLAUDE.md
+// §6), the venue its only optional predicate. NOT PINNED, A NAMED COST: the cursor's row comparison. In the measured
+// custom plans the planner walks the business person by person (planned_shifts_tenant_employee_date_idx) and the cursor
+// is a filter; in the generic plans it is an index condition. Which index carries a page is the planner's pick for the
+// data (Kabul 14's "if possible"), so each plan's cursor is logged by name, not asserted.
 func TestShiftsAPI_TheRangeIsAnIndexCondition(t *testing.T) {
 	w := newPunchWorld(t)
 	kf := w.kf
@@ -795,42 +800,26 @@ func TestShiftsAPI_TheRangeIsAnIndexCondition(t *testing.T) {
 		t.Fatalf("PREMISE: planned_shifts' indexes %v hold no (tenant_id, work_date, start_time, id) -- 00174 not applied", columns)
 	}
 
-	venueSQL := shiftsSQL(t, "listAPIShiftsPageAtLocation")
-	const venueFilter = "  AND s.location_id = $2\n"
-	if strings.Count(venueSQL, venueFilter) != 1 {
-		t.Fatalf("PREMISE: the venue's statement has no single %q:\n%s", venueFilter, venueSQL)
+	sql := shiftsSQL(t, "listAPIShiftsPage")
+	for _, line := range []string{
+		"  AND ($2::uuid IS NULL OR s.location_id = $2::uuid)\n",
+		"  AND s.work_date BETWEEN $3::date AND $4::date\n",
+		"  AND (s.work_date, s.start_time, s.id) > ($5::date, $6::time, $7::uuid)\n",
+	} {
+		if strings.Count(sql, line) != 1 {
+			t.Fatalf("PREMISE: the shipped statement has no single %q -- the venue is its only optional predicate, the range and the cursor bare (§6):\n%s", line, sql)
+		}
 	}
 	const (
-		businessTypes = "uuid, date, date, date, time, uuid, integer"
-		venueTypes    = "uuid, uuid, date, date, date, time, uuid, integer"
-		rest          = "'2027-04-05', '2027-04-11', '2027-04-07', '12:00', '80000000-0000-0000-0000-000000000000', 101"
+		types = "uuid, uuid, date, date, date, time, uuid, integer"
+		rest  = "'2027-04-05', '2027-04-11', '2027-04-07', '12:00', '80000000-0000-0000-0000-000000000000', 101"
 	)
 	type read struct {
 		name, sql, types, args string
 	}
-	candidates := []struct {
-		name    string
-		shipped bool
-		reads   []read
-	}{
-		{"two statements", true, []read{
-			{"business", shiftsSQL(t, "listAPIShiftsPage"), businessTypes, fmt.Sprintf("'%s', %s", kf.id, rest)},
-			{"venue", venueSQL, venueTypes, fmt.Sprintf("'%s', '%s', %s", kf.id, venues[2], rest)},
-		}},
-	}
-	for _, one := range []struct{ name, filter string }{
-		{"one statement, coalesce", "  AND s.location_id = coalesce($2::uuid, s.location_id)\n"},
-		{"one statement, IS NULL OR", "  AND ($2::uuid IS NULL OR s.location_id = $2::uuid)\n"},
-	} {
-		sql := strings.Replace(venueSQL, venueFilter, one.filter, 1)
-		candidates = append(candidates, struct {
-			name    string
-			shipped bool
-			reads   []read
-		}{one.name, false, []read{
-			{"business", sql, venueTypes, fmt.Sprintf("'%s', NULL, %s", kf.id, rest)},
-			{"venue", sql, venueTypes, fmt.Sprintf("'%s', '%s', %s", kf.id, venues[2], rest)},
-		}})
+	reads := []read{
+		{"business", sql, types, fmt.Sprintf("'%s', NULL, %s", kf.id, rest)},
+		{"venue", sql, types, fmt.Sprintf("'%s', '%s', %s", kf.id, venues[2], rest)},
 	}
 
 	// From here on the transaction is tappa_app's in KF's context, as WithTenant's is.
@@ -885,30 +874,21 @@ func TestShiftsAPI_TheRangeIsAnIndexCondition(t *testing.T) {
 		return text.String(), doc
 	}
 
-	passes := map[string][2]bool{} // candidate -> {the range in every plan, the range and the cursor in every plan}
-	for _, c := range candidates {
-		rangeAll, cursorAll := true, true
-		for _, r := range c.reads {
-			for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
-				t.Run(c.name+"/"+r.name+"/"+mode, func(t *testing.T) {
-					text, doc := explain(t, r, mode)
-					v := shiftsVerdictOf(doc, columns)
-					t.Logf("Kabul 14 -- %s, the %s read, %s: %+v\n%s", c.name, r.name, mode, v, text)
-					ok := v.RangeIndexed && !v.RangeFiltered
-					rangeAll = rangeAll && ok
-					cursorAll = cursorAll && ok && v.CursorIndexed
-					if !c.shipped {
-						return
-					}
-					if !ok {
-						t.Errorf("the shipped %s read, %s: the work_date range is no index condition on equality-led columns (or is a filter): %+v\n%s", r.name, mode, v, text)
-					}
-				})
-			}
+	for _, r := range reads {
+		for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
+			t.Run(r.name+"/"+mode, func(t *testing.T) {
+				text, doc := explain(t, r, mode)
+				v := shiftsVerdictOf(doc, columns)
+				t.Logf("Kabul 14 -- the shipped statement, the %s read, %s: %+v\n%s", r.name, mode, v, text)
+				if !v.RangeIndexed || v.RangeFiltered {
+					t.Errorf("the shipped %s read, %s: the work_date range is no index condition on equality-led columns (or is a filter): %+v\n%s", r.name, mode, v, text)
+				}
+				if !v.CursorIndexed {
+					t.Logf("Kabul 14 -- named cost: the %s read's %s carries the cursor as a filter (index %s)", r.name, mode, v.Index)
+				}
+			})
 		}
-		passes[c.name] = [2]bool{rangeAll, cursorAll}
 	}
-	t.Logf("Kabul 14 -- the card's rule over these plans ({range in every plan, range and cursor in every plan}): %v", passes)
 }
 
 // planReadSeam is the rig's database with one statement of the plan's read answered by the test: the shipped reader runs

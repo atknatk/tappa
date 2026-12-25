@@ -4511,11 +4511,16 @@ type Querier interface {
 	// shift_log 'removed' child names it (00142; the predicate is shifts.sql's readers' own). Every person with a row is
 	// listed, archived or outside the employment window included (choice 3): the read is the plan, not the grid's drawing.
 	//
-	// TWO STATEMENTS, NOT ONE WITH AN OPTIONAL FILTER (choice 8, Kabul 14): an optional `location_id = coalesce(@x, ...)`
-	// turns into a filter in a generic plan (CLAUDE.md §6, API-8's measurement), so the venue's read is its own statement
-	// and the whole business's is another. The whole business's range is an index condition on planned_shifts_tenant_date_idx
-	// (00174: tenant_id, then the page's order); both are measured by EXPLAIN over seeded rows in internal/handler/api's
-	// shifts_db_test.go (TestShiftsAPI_TheRangeIsAnIndexCondition).
+	// ONE STATEMENT, THE VENUE OPTIONAL (choice 8, Kabul 14; karar (koordinatör yetkisiyle, 2026-12-25)): location_id NULL
+	// reads the whole business, a uuid reads that venue -- every unit of it, the venue unit (department_id NULL) and each of
+	// its departments (choice 1); the venue is the one GetLocationIDByExternalRef resolved in the same transaction, and an
+	// inactive venue is a venue (K-20: `active` is a label). The venue is written `IS NULL OR`, not coalesce: measured by
+	// EXPLAIN over seeded rows against two statements and coalesce (internal/handler/api's shifts_db_test.go,
+	// TestShiftsAPI_TheRangeIsAnIndexCondition; CI run 51745142781), all three kept the range an index condition in every
+	// plan, IS NULL OR read the two statements' buffers in every plan and coalesce more in the business's custom plan. Only
+	// the venue is optional: the range and the cursor stay bare parameters (CLAUDE.md §6), and the whole business's range is
+	// an index condition on planned_shifts_tenant_date_idx (00174: tenant_id, then the page's order). The venue itself is
+	// a filter in every measured plan (the card's named cost).
 	//
 	// THE CURSOR IS A POSITION IN (work_date, start_time, id) ORDER, the bounds bare parameters (§6). The first page passes
 	// after_date = from_date, after_start = 00:00 and after_id = the nil uuid: no gen_random_uuid() value is below it, so
@@ -4527,10 +4532,6 @@ type Querier interface {
 	// venue are the business's own (00142's foreign keys), so no holding function is called.
 	//
 	ListAPIShiftsPage(ctx context.Context, arg ListAPIShiftsPageParams) ([]ListAPIShiftsPageRow, error)
-	// ListAPIShiftsPage for one venue: every unit of it -- the venue unit (department_id NULL) and each of its departments
-	// (choice 1). The venue is the one GetLocationIDByExternalRef resolved in the same transaction; an inactive venue is a
-	// venue (K-20: `active` is a label).
-	ListAPIShiftsPageAtLocation(ctx context.Context, arg ListAPIShiftsPageAtLocationParams) ([]ListAPIShiftsPageAtLocationRow, error)
 	// THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
 	// list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
 	// pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in
