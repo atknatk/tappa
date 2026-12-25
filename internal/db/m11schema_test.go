@@ -1891,6 +1891,11 @@ var employeeLocationNonReaders = map[string]string{
 	// M17-16: the shift log's children -- c.location_id is the log entry's venue (shift_log's own column, the scope
 	// predicate's subject); employees is joined for full_name alone.
 	"ListShiftLogChildren": "c.location_id, the shift log entry's venue; employees is joined for full_name",
+	// M17-44: the shift plan's period read for /v1 -- s.location_id is the planned slice's venue (planned_shifts' own
+	// column), never the person's home venue; employees is joined for external_ref and employee_code, so a person
+	// with no home venue (K-14) is listed like any other.
+	"ListAPIShiftsPage":           "s.location_id, the planned slice's venue; employees is joined for external_ref and employee_code",
+	"ListAPIShiftsPageAtLocation": "s.location_id, the planned slice's venue (the filter's subject); employees is joined for external_ref and employee_code",
 }
 
 // TestEmployeeLocationReaders_Counted pins K-14's count: the statements of db/queries that

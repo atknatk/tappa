@@ -2099,8 +2099,10 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// dry run's read-only mark and count (in storeSurface). No result carries bytes or a digest; none reads tags.
 	// 50 -> 51 (2026-12-25, M17-53, the manual records' read): db/queries/manualrecords.sql adds manualrecords.sql.go --
 	// the page read (in storeSurface). No result carries bytes or a digest; none reads tags.
-	if len(out) != 51 {
-		t.Fatalf("parsed %d file(s) under %s; FIFTY-ONE were generated when this floor was last set "+
+	// 51 -> 52 (2026-12-25, M17-44, the shift plan's read): db/queries/apishifts.sql adds apishifts.sql.go -- the
+	// two page reads (in storeSurface). No result carries bytes or a digest; none reads tags.
+	if len(out) != 52 {
+		t.Fatalf("parsed %d file(s) under %s; FIFTY-TWO were generated when this floor was last set "+
 			"(2026-12-25). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
