@@ -10256,7 +10256,7 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 | M17-43 | `/v1`: çalışanın birim, istihdam ve ödeme tipi alanları | v1'e eklemeli alanlar (ileri uyum kuralı, ADR 0028 §8); `/v1` birim ya da lokasyon yazarsa M17-08'in tarihli atamasını da yazar (sonraki Pazartesi; M17-08'in notu) ve birim kilidini `LockEmployeeForAPI`'nin `FOR UPDATE`'inden önce alır (M17-31'in sırası; kaynak işareti ve idempotency talebi
 ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki dilli rehber | HR-REF §5.3/1 | — | iki |
 | M17-44 | `/v1`: vardiya planının okunması (salt okuma) | kart aşağıda (*"M17-44"*): dönem okuması `GET /v1/shifts`, kapsam `shifts:read`, migration 00173; panelin kapanışı ve RMS'in planı yazması M17-44b'de | HR-REF §5.2, §5.4 D5 | — | iki |
-| M17-44b | `/v1`: RMS'in vardiya planını yazması; bağlı işletmede panelin dilim yazmasının kapanması (yer tutucu) | ikisi birlikte açılır (M17-44 kartı, seçim 5); yalnız dilim kolu kapanır (S4); ADR 0054 notu taslak, S1 kullanıcıda; migration 00177 | HR-REF §5.4 D5 | — | iki |
+| M17-44b | `/v1`: RMS'in vardiya planını yazması; bağlı işletmede panelin dilim yazmasının kapanması (yer tutucu) | ikisi birlikte açılır (M17-44 kartı, seçim 5); yalnız dilim kolu kapanır (S4); ADR 0054 notu taslak, S1 kullanıcıda; migration 00177 (kapsam) ve 00178 (plan kısmı) | HR-REF §5.4 D5 | — | iki |
 | M17-45 | `/v1`: ~~izin~~ onaylı iznin okunması | aynı izin sözlüğü ve sınıflar (HR-REF §5.3/8); ~~D2'ye göre oluşturma ve onay~~ — taslak kart aşağıda (*"M17-45 — `/v1`: onaylı iznin okuması"*; koordinatör kararı (a), 2026-12-25: yalnız onaylı izin, yazma yok) — **2026-12-25 (ADR 0054 §4'ün notu):** yalnız onaylı iznin okuması (Taptime → RMS; kapsam (ad önerisi `leave:read`, ad ve onay cümlesi kullanıcı onayına bağlı)); RMS izin isteği yazmaz, onay Taptime'da; RMS'in istek yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (30 Aralık paketi U1, sorulmaz) | HR-REF §5.3/8, §5.4 D2 | — | iki |
 | M17-46 | Düzeltmelerin sürümlü akışı | manuel kayıt, iptal ve onaylar okunabilir olur; ADR 0028 K-6'nın değişikliği (kullanıcı kararı + ADR 0028 notu) | HR-REF §5.3/2 | — | iki |
 | M17-47 | ~~API'den onay ve ret;~~ yalnız kilit yayılımı (D6) | ~~`flag`, talep ve izin için onay ve ret;~~ dış sistemin kilidi Tappa'daki yazmaları durdurur ya da işaretler (D6) — ayrı kart: *"M17-47 — `/v1`: RMS'in hafta kilidi ve kilitli haftanın dokunuşu"* (aşağıda, 3. yazım; kapsam (a), koordinatör 2026-12-25); M17-47q kuyrukların kilit hatasını ayrıca düzeltir — **2026-12-25 (ADR 0054 §4'ün notu):** yalnız kilit yayılımı (RMS → Taptime; kapsam (ad önerisi `weeks:write`, ad ve onay cümlesi kullanıcı onayına bağlı); kilitli haftaya geç dokunuş yazılır ve `flag`); onay, ret ve iptal Taptime'da; RMS'in karar ve iptal yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (30 Aralık paketi U2–U3, sorulmaz) | HR-REF §5.3/4, §5.3/6; §5.4 ~~D3,~~ D6 | — | iki |
@@ -11141,7 +11141,7 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - M17-44b'ye taşınanlar: işaretle plan yazması arasındaki yarış, etiket ve dilimin iki kaynaktan gelmesi (S4).
 
 **Kapsam dışı.**
-- M17-44b: RMS'in planı yazması ve bağlı işletmede panelin dilim yazmasının kapanması (S1, S4; migration 00177).
+- M17-44b: RMS'in planı yazması ve bağlı işletmede panelin dilim yazmasının kapanması (S1, S4; migration 00177 ve 00178).
 - `/v1` izin ve etiket okuması (M17-45).
 - Kontrat, Fixed, Overtime ve planlı dakika (D4 (a)).
 - Hafta kilidinin `/v1`'e yayılması (M17-47).
@@ -11149,43 +11149,473 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - Plan şablonlarının `/v1`'de okunması.
 - Webhook ile plan bildirimi.
 
-## M17-44b — `/v1`: RMS'in vardiya planını yazması ve bağlı işletmede panelin dilim yazmasının kapanması (yer tutucu kart)
+## M17-44b — `/v1`: RMS'in vardiya planını yazması ve bağlı işletmede panelin dilim yazmasının kapanması (taslak kart, 4. yazım)
 
-> **Durum: YER TUTUCU — kullanıcı sorusu S1'in (a) cevabına bağlı (M17-44 kartı; kullanıcı 30 Aralık'ta karar verir).** Kartın
-> ayrılığı koordinatörün kararıdır (2026-12-25): M17-44 salt okumayla başlar, itme ve panelin kapanışı birlikte bu kartta açılır.
-> Kapsamı, tel biçimi, kabulü ve testleri yazılmadı. ADR 0054 notu taslaktır. Cevap (a) gelirse kart M17-43 ve M17-44'ün biçiminde
-> yazılır ve sıfır hafızalı incelemeden geçer. Cevap (b) olursa kart açılmaz ve panel açık kalır. Kod yok. Migration numarası
-> **00177** ayrıldı (`deploy/README.md`, *"Migration numarası ayırma tablosu"*).
+> **Durum: TASLAK — 4. yazım (2026-12-25; 1. yazım `945fb393`, 2. yazım `9cabd1bd` K-a … K-e'yi, 3. yazım `046b2769` üçüncü gözün
+> ilk RED'ini (Y1, O1–O5, D1–D6) işledi; bu yazım ikinci RED'i (N1–N5, Kabul 9) işler). Kod yok. Kart şimdi yazılır;
+> kodu S1'in (a) cevabını bekler.**
+>
+> - **Kapsam:** iki iş birlikte açılır, ikisi de aynı sürümde:
+>   - RMS bir kişinin bir birimdeki günlerini `/v1` ile **yazar** (itme, D5 (a));
+>   - RMS'e bağlı işletmede panelin **dilim** yazması kapanır (M17-44 seçim 5, S4): `ReplaceDays`'in dilimleri, `CopyWeek`,
+>     `ApplyTemplate`. Etiket kolu açık kalır.
+>   - Ayrılık koordinatörün kararıdır (2026-12-25): kapanış itmeden önce gelirse bağlı işletmenin planını kimse yazamaz; itme kapanıştan
+>     önce gelirse plan iki kaynaktan yazılır. Sıra kuralı M17-47 seçim 6'nın eşidir.
+> - **Kod kapısı:** kod şunları bekler:
+>   - kullanıcının **S1** cevabı (a) (M17-44'ün S1'i, 30 Aralık paketi). (b) gelirse kart açılmaz, panel açık kalır, bu metin arşivdir;
+>   - kullanıcının **S2** (kapsamın adı ve onay cümlesi) ve **S3** (D5'in S4'le daralması) cevapları;
+>   - M17-47'nin 00176'sının ortak dala girmesi (sıra bedeli, seçim 14).
+>
+>   Koordinatörün K-a … K-e kararları verildi (2026-12-25, *"Sorular"*). O zamana dek yalnız kartın düzeltmesi ve test vakaları yazılır.
+> - **Migration:** iki dosya, K-e'nin kararıyla (seçim 14). Ayırma tablosu `deploy/README.md:7189-7190`, durum satırları `:7595-7596`.
+>   - **00177:** `shifts:write` kapsamı. Gövde zinciri: altı SQL yerini 00176'nın (M17-47) gövdelerinden yeniden yazar (00173 → 00175 →
+>     00176 → 00177; M17-44 seçim 9'un *"Gövde zinciri"*).
+>   - **00178:** plan kısmı (`source` sütunları, kemerler); `planned_shifts` ve `shift_log` sıcak tablo kuralıyla kendi dosyasında.
+> - **Birleştirme notu:** bu kart yer tutucunun yerine yazılır; M17-44'ün kartı ona `M17-44b (yer tutucu, aşağıda; migration 00177)` diye
+>   atıf yapar. O satır kart birleşince *"taslak kart"* olur (aynı commit'te değil; koordinatörün birleştirmesinde).
+> - İşaretsiz seçimler **ÖNERİ**'dir. *"karar (koordinatör, 2026-12-25)"* işaretliler M17-44'ten devralınmıştır.
 
-**Bilinen bağlam — ÖNERİ — S1 cevabına bağlı.**
-- RMS planı `/v1` ile yazar. Yeni bir `shifts:write` kapsamı gerekir; kapalı küme M17-44'ün seçim 9'daki her yerinde genişler ve
-  Faz F'nin çerez bütçesi kararına bağlıdır (M17-44 Kabul 12).
-- **Panelin kapanışı buraya taşındı** (M17-44 seçim 5). `rms_connected_at` dolu işletmede yalnız dilim kolu reddeder: `ReplaceDays`'in
-  dilimleri, `CopyWeek`, `ApplyTemplate`. Etiket kolu açık kalır (S4, koordinatör kararı 2026-12-25). Kapanış `/v1` yazmasıyla aynı
-  sürümde açılır, çünkü planın bugünkü tek yazarı panelin replace-day'idir (`internal/domain/shifts/replace.go:366-426`).
-- **S4 D5'in metnini daraltır** (*"replace-day kapanır"* → yalnız dilim kolu). Kart açılmadan önce bu daraltma **kullanıcıya** onaylatılır.
-- Yazmaz: `transactions`'a ve `punch_events`'e dokunmaz (§4.3); `planned_shifts` ve `shift_log` append-only kalır.
+**Ölçülen bugün** (ortak dal `ab6fef2c`).
+- **Planın tabloları** (00142):
+  - `planned_shifts.created_by uuid NOT NULL` (00142:161) ve `(created_by, tenant_id)` → `admin_users` FK'si (00142:173-174);
+    `shift_log.created_by` aynı (00142:258, 272). Satırı bugün yalnız bir panel üyeliği yazabilir.
+  - `tappa_app`'ın INSERT yetkisi `created_by`'ı içerir (00142:582, 588).
+  - Tablolar append-only'dir: değiştirme `removed` çocuğu ve yeni satırdır (`internal/domain/shifts/shifts.go:7-11`).
+- **Aktör kemeri** `shift_plan_names_the_actor` (00142:338-376): yalnız `tappa_app` için koşar (00142:355) ve `created_by`'ın
+  `tappa.admin_actor` işaretine eşit olmasını ister (00142:363-367). `/v1` işlemi bu işareti taşımaz; bugünkü kemerle `/v1`'den plan
+  satırı yazılamaz.
+- **Plan kilidi** `shift_plan_week_is_open` (00142:378-424): yalnız `tappa_app` için, haftanın Pazartesi'si işletme diliminde
+  başlamışsa `TS001`. 00143 aynı kuralı commit anında yineler (`shifts.go:42-44`). Kemer rolü sorar, kaynağı sormaz: `/v1` yazmasını da
+  bağlar.
+- **Çocuğun uyumu** (00142:426-480): çocuğun `created_by`'ı ebeveyninkiyle `IS DISTINCT FROM` ile karşılaştırılır (00142:458); iki NULL
+  eşittir.
+- **M17-14'ün yazma yolu** `Service.ReplaceDays` (`internal/domain/shifts/replace.go:108-232`). Sıra bir ifşa kuralıdır
+  (`shifts.go:13-40`):
+  1. `actor.Mark` işlemin ilk ifadesi (`replace.go:126`);
+  2. kişinin `'shift-plan:'` kilidi ve olguları (`LockPlanPerson`, `replace.go:132`; `db/queries/shifts.sql:14-32`), ardından `'leave:'`
+     kilidi (`replace.go:144`); sunucu saati kilitlerden sonra (`replace.go:150`);
+  3. kapsam: `adminauth.ReadActor` ve `mayPlanUnit` (`replace.go:153-159`, `:251-279`);
+  4. plan kilidi (`replace.go:162-173`);
+  5. yazmanın kendi dilimleri, `shiftplan.FirstOverlap` (`replace.go:177`);
+  6. kişi: listede, arşivli değil, istihdam penceresinde (`replace.go:186-206`);
+  7. `planDays`: izin yarısı ve öteki birimler, `shiftplan.Clash` (`replace.go:306-364`, `:352`);
+  8. yazma: ebeveyn, `removed` ve `created` çocukları (`replace.go:219-227`, `writeDays` `:366-416`).
+  - **Dilim kolu etiket bitirir:** `planDays`'in izin yarısı dilim kolunda birimin o günlerdeki planlı etiketlerini sonlandırır
+    (`replace.go:310-321`; `shifts.go:31-35`). Etiket kolu birimin dilimlerini kaldırır (`shifts.go:36-38`, SH-16).
+- **Etiketi bitirmek izin tablolarına yazmaktır:** dilim kolunun bitirdiği etiket `WritePlan`'da bir `leave_steps` `cancelled` adımı ve
+  bir `leave.cancelled` denetim satırıdır, ikisi de aktörlü (`internal/domain/leave/plan.go:240-266`; 00144:198, :207, :397).
+- **Aynı birim ve günde etiket ile dilim** (ölçüldü, N1):
+  - `shiftplan.PlannedDays` ikisini de tutar: *"A day that holds both a slice and a label keeps both"*
+    (`internal/domain/shiftplan/days.go:79-81`); dilimin dakikaları günün ve birimin dakikasına eklenir, etiket `Off` ya da `PaidLeave`
+    işaretini koyar (`days.go:82-138`).
+  - `shiftplan.Summarize` birimin planlı günlerini dakikası sıfırdan büyük günlerden sayar (`days.go:184-199`); etiket bu sayıyı
+    düşürmez. Dinlenme etiketinin altındaki çalışılan dilim o birimde planlı gündür ve dakikası sayılır; dinlenme sınıfı kontratı da
+    düşürmez (`internal/domain/leaverules/codes.go:49-51`).
+  - Grid aynı hücreye etiketi ve dilimleri birlikte koyar (`internal/domain/shifts/grid.go:424-441`).
+- **Toplu yazmalar** aynı denetimleri kişi kişi koşar (`planDays`'in yorumu, `replace.go:300-304`): `CopyWeek` (`bulk.go:224`),
+  `ApplyTemplate` (`bulk.go:246`), ortak gövde `bulk` (`bulk.go:413`; `actor.Mark` `:433`). Şablon kaydı ayrı yazardır (`templates.go:133`).
+- **Panel uçları:** `shiftDaysSave` (`internal/handler/shiftwrite.go:147-171`), toplu basışlar (`internal/handler/shiftbulk.go:274`,
+  `:339`).
+- **Bağlantı işareti** `tenants.rms_connected_at` (00166):
+  - tek yazarı `op_set_rms_connected` (00166:793); satırı önce `FOR NO KEY UPDATE` ile kilitler (00166:820), sonra yazar
+    (00166:827, 831);
+  - tek okuması `GetTenantRMSConnected` (`db/queries/tenants.sql:229-242`); iki okuyucusu var: M17-43'ün kapısı
+    (`tenant.Staff.EmploymentOpen`, `internal/domain/tenant/employmentapi.go:615-635`) ve M17-44'ün `authoritative`'i
+    (`internal/domain/ledger/shifts.go:28`). İkisi de düz okumadır, kilit almaz.
+  - M17-43'ün kuralı (`tenants.sql`'in yorumu): okumayı geçmiş bir istek, işaret o arada kalksa da biter.
+- **Yazanı birleştiren okuyucular:**
+  - `ListShiftLogEntries` ve `ListShiftLogWriters` `admin_users`'a **iç birleşimle** bağlanır (`db/queries/shifts.sql:175-205`,
+    `:226-240`): NULL yazanlı satır plan günlüğünden düşer;
+  - `ListLiveUnitShiftsInWeek` `created_by`'ı döner (`shifts.sql:65-83`); üretilen satırda `CreatedBy uuid.UUID`'dir, NULL'u taramaz
+    (`internal/store/shifts.sql.go:542-550`).
+  - M17-44'ün okuması yazanı telde taşımaz (`db/queries/apishifts.sql:24`).
+- **`/v1` yazma koşucusu:** `Surface.write` (`internal/handler/api/write.go:81`) → `apikey.Writes.Run` (`internal/apikey/writes.go:138`);
+  `tappa.admin_actor_source = 'api'` işaretinin tek ürün yazarı (`writes.go:114`, redline R5d). Emsal uç M17-43'ün istihdam PUT'udur
+  (`internal/handler/api/employment.go:329-390`): bağlı işletme kapısı (`:311-327`), işlem içinde `g.Admit` ile askı sınıfı.
+- **Askı sınıfları** `WriteClass` (`internal/handler/api/suspension.go:74-95`); listede olmayan yazma askıda kapalıdır.
+- **Hata kodları** kapalı kümedir (`internal/handler/api/errors.go:20-50`); 409'lar `email_unavailable`, `already_activated`,
+  `week_locked`'tır.
+- **Kapsamlar:** `KnownScopes` (`internal/oauth/params.go:87`), onay bekleyenler `pendingUserApproval` (`params.go:90-103`; bugün
+  `employment:read`, `employment:write`, `manual-records:read`, `shifts:read`), çerezin bit sırası `scopeBits`
+  (`internal/oauth/request.go:97-107`; `shifts:read` bit 8).
+- **Çerez:** bit kümesiyle on bir ve on iki kapsamda en kötü durum 3687 bayttır, sınır 3900 (`request.go:56`; hesap
+  `TestOAuthRequest_TheCookieHasASizeBound`'ın `sized` yardımcısıdır, `internal/oauth/oauth_test.go:927-935`: en kötü durumu
+  `scopeBits`'in uzunluğundan hesaplar).
+- **`FOR SHARE`'in dayanağı:** satır kilidi tablonun bir sütununda UPDATE yetkisi ister. `tappa_app`'ın `tenants`'ta sütun düzeyi
+  UPDATE'i vardır: `name`, `business_type`, `timezone` (00024:120) ve `day_cutoff` (00064:92). Emsal `db/queries/appdevices.sql:104-118`
+  (`FOR SHARE OF d`, aynı gerekçeyle).
+- **M17-44'ün okuması** `GET /v1/shifts` (`internal/handler/api/shifts.go:262`, `ledger.Reader.Shifts` `ledger/shifts.go:132`, sorgu
+  `ListAPIShiftsPage` `db/queries/apishifts.sql:28`). Eşleme anahtarı `(employee, workDate, start, end, location, department)`'tır ve
+  tekilliği yazarın Go denetimidir (M17-44 seçim 6).
 
-**Kart açılırken ölçülecekler.**
-- `planned_shifts.created_by` NOT NULL ve `admin_users`'a FK'dir (00142:161, :173-174). Seçenekler:
-  - `source` sütunu ile `created_by`'ın NULL'a açılması;
-  - ya da bir sistem üyeliği.
-  Emsal M17-43'ün `employee_unit_assignments.source = 'api'` + `tappa.admin_actor_source`'udur.
-- Replace-day'in doğrulamalarının `/v1`'deki karşılığı:
-  - çakışma: `shiftplan.FirstOverlap` ve `Clash` aynen çağrılır; M17-44'ün eşleme anahtarının tekilliği buna dayanır (M17-44 seçim 6);
-  - istihdam penceresi;
-  - çift kemeri;
-  - plan kilidinin cevabı (409 `week_locked`, M17-43'ün kodu);
-  - idempotency.
-- Kapanışın ayrıntıları:
-  - işaretin `Actor.Mark`'tan hemen sonra okunması;
-  - okunamazsa 503 (`writeFailed`; asla "açık" sayılmaz, M17-43'ün `EmploymentOpen` kuralı);
-  - panelin cümlesi (öneri *"This business takes its shift plan from its connected system."*, kullanıcıya görünen metin);
-  - işaretle plan yazması arasındaki yarış (işaret kilitsiz okunur);
-  - şablonların yazılabilir, uygulanmalarının reddedilir kalması.
-- Etiket ile dilimin iki kaynaktan aynı güne yazılması (S4'ün adlı bedeli).
+**Kart seçimleri.**
+1. **Uç:** `PUT /v1/employees/{ref}/shifts` (ÖNERİ). Gövde M17-14'ün komutunun telidir:
+   - `location` (lokasyonun `externalRef`'i), `department` (`dep_` + UUID ya da `null`; seçim 2), `dates` (bir ISO haftasının 1–7
+     ayrık günü), `slices` (0–8 adet `{start, end}`, `HH:MM`, başlangıç ≠ bitiş).
+   - Anlamı replace-day'dir: verilen günlerde kişinin **o birimdeki** canlı dilimleri kaldırılır ve gelen dilimler yazılır. Boş `slices`
+     o günleri boşaltır. Öteki birimlerin dilimleri değişmez (SH-12).
+   - Cevap 200: yazılan günlerin dilimleri, M17-44'ün öğe biçiminde (`id`, eşleme anahtarı, `endsNextDay`, UTC anları). Yeni `id`'ler
+     her yazmada değişir (M17-44 seçim 6).
+   - Toplu uç yok: bir istek bir kişi × bir birim × bir haftadır. Kopyalama ve şablon `/v1`'de yoktur.
+2. **Birimin adresi** (K-d). **karar (koordinatör yetkisiyle, 2026-12-25):** lokasyon `externalRef`'iyle, departman M17-44'ün okumasının verdiği `dep_` + UUID ile (gidiş-dönüş).
+   - Gerekçe: plan birim başınadır (`(location_id, department_id)`); kontrat dağıtımı ve grid departmanı ayırır.
+   - Bedel: M17-47'nin cevabı 10 (a) RMS'in departman bilmediğini söyler. RMS departmanı ancak okumadan öğrenir; departmansız işletmede
+     `department: null` yeter.
+   - Reddedilen: yalnız lokasyon. Departmanlı bir lokasyonda hangi birime yazılacağı belirsiz kalır.
+3. **Domain yolu: M17-14'ün yolu, aynı sıra.** Yeni bir giriş (ad önerisi `ReplaceDaysTx`) `/v1` yazmasının işleminde koşar
+   (`s.write`'ın `tx`'i; `WithTenant` açmaz) ve `replace.go:108-232`'nin adımlarını aynı sırayla uygular:
+   - adım 1'de `actor.Mark` yoktur: işaret koşucunundur (`writes.go:114`). Seçim 6'nın işaret okuması işlemin ilk ifadesidir, askı
+     ikincisi; kişinin iki kilidi ondan sonra, birimden önce alınır (`replace.go:132-150`). Retlerin sırası seçim 8'in B bloğudur;
+   - adım 3'ün kapsamı `/v1`'de sorulmaz (API kimliği işletmenin bütünüdür, `Full`); kapsam dışı birim yoktur, bilinmeyen birim vardır;
+   - adım 6'nın ifşa kuralı `/v1`'de tektir: kimlik işletmenin bütününü okur, ret tarihi söyler (`mayRead` hep doğru);
+   - adım 5 ve 7 aynı fonksiyonlardır (`FirstOverlap`, `Clash`). M17-44 seçim 6'nın adlı bedeli böylece kapanır: `/v1` yazarı iki denetimi
+     de çağırır, eşleme anahtarı tekil kalır;
+   - kilit sırası değişmez: `'shift-plan:'`, sonra `'leave:'` (M17-22 seçim 10). Panel ve `/v1` aynı kişide aynı kilitte sıraya girer.
+   - adım 5a `/v1`'de `LeaveOnDays`'tir (seçim 7, N3): `planDays`'in izin yarısı ve `WritePlan` çağrılmaz, izin tablolarına hiçbir şey
+     yazılmaz (N1). Adım 6 (`Clash`) ve yazma aynıdır.
+   - Panel yolunun davranışı değişmez; ortak adımlar bir iç fonksiyona alınır ve iki giriş onu çağırır. Kodun diff'i panelin cevaplarını
+     değiştirmez (Kabul 10).
+4. **Yazarın kimliği** (K-a). **karar (koordinatör yetkisiyle, 2026-12-25): (y)**, M17-43'ün ve M17-47 K-b'nin kalıbı:
+   - `planned_shifts.source` ve `shift_log.source` (`panel | api`) gelir; `created_by` yalnız `source = 'api'` iken NULL'dur;
+   - `source`'un varsayılanı `tappa.admin_actor_source` işaretini okur. **karar (koordinatör yetkisiyle, 2026-12-25) (O4 (a)):** `tappa_app` her iki tabloda
+     `source`'a yalnız `GRANT SELECT (source)` alır; INSERT ve UPDATE yetkisi yoktur, değeri her yolda varsayılan yazar (00167:8-16);
+   - CHECK: `(source = 'panel') = (created_by IS NOT NULL)` (00127'nin `employee_unit_assignments_panel_rows_name_a_writer` eşi).
+     **karar (koordinatör yetkisiyle, 2026-12-25) (D5):** sütunun NOT NULL'u bu CHECK'e taşınır: `source <> 'api'` ise yazan NOT NULL'dur, `api` ise NULL;
+   - **karar (koordinatör yetkisiyle, 2026-12-25) (D5): `/v1` kendi INSERT sorgularını kullanır**, yazan NULL ve sütun listesinde yok (ad önerileri
+     `InsertAPIReplaceDaysEntry`, `InsertAPIShiftLogChild`, `InsertAPIPlannedShift`; `db/queries/apishifts.sql`'e). Panelin
+     `InsertPlannedShift`, `InsertShiftLogChild` ve `InsertReplaceDaysEntry`'si (`db/queries/shifts.sql:84-111`) işaretçisiz `created_by`
+     parametresini korur: `InsertPlannedShift` bugün de `@created_by::uuid` döker (`shifts.sql:103`), `InsertApplyTemplateEntry` da
+     (`shifts.sql:254`). **karar (koordinatör yetkisiyle, 2026-12-25) (N5):** aynı döküm `InsertShiftLogChild`'a, `InsertReplaceDaysEntry`'ye ve
+     `InsertCopyWeekEntry`'ye (`shifts.sql:246`) eklenir ki sqlc parametreyi boşalabilir yapmasın;
+   - **Üretilen tiplerin değişimi** (`make gen`'den sonra `git diff internal/store` ile doğrulanır): `store.PlannedShift.CreatedBy` ve
+     `store.ShiftLog.CreatedBy` `*uuid.UUID` olur, ikisine `Source string` eklenir; `ListLiveUnitShiftsInWeekRow.CreatedBy` ve
+     `ListShiftLogEntriesRow.CreatedBy` `*uuid.UUID` olur (seçim 15); `InsertPlannedShiftParams`, `InsertShiftLogChildParams`,
+     `InsertReplaceDaysEntryParams`, `InsertCopyWeekEntryParams` ve `InsertApplyTemplateEntryParams`'ın `CreatedBy`'ı `uuid.UUID`
+     kalır; `shift_templates`'in tipleri değişmez;
+   - aktör kemeri yalnız `source = 'panel'` satırda koşar; işaretli işlem yazar adlandıran satır yazamaz, işaretsiz işlem yazarsız satır
+     yazamaz. **karar (koordinatör yetkisiyle, 2026-12-25) (O4 (b)):** daralma yalnız `planned_shifts` ve `shift_log` kollarındadır; kemerin
+     `shift_templates` kolu (00142:349-351, bağlama 00142:571-573) bayt bayt aynı kalır, şablon kaydı yine aktör ister (Testler);
+   - FK `MATCH SIMPLE`'dır, NULL'u denetlemez (00142:173-174). Çocuğun uyumu iki NULL'u eşit sayar (00142:458).
+   - Denetim satırının aktörü kimliğin kendisidir (`internal/apikey/auth.go:195-229`); R5d değişmez, ikinci `Actor` üreticisi yoktur.
+   - **(x) sistem üyeliği reddedilir:** `admin_users`'ta kimsenin girmediği bir satır, panelin her üye listesinde bir istisna ve ADR 0031'in
+     kimlik kuralına bitişik bir yazar doğurur.
+5. **Panelin kapanışı** (S4, karar (koordinatör, 2026-12-25); M17-44 seçim 5).
+   - Bağlı işletmede (`rms_connected_at` dolu) reddedilenler: `ReplaceDays`'in **dilim** kolu (etiketsiz komut; boş dilimli olan dahil),
+     `CopyWeek`, `ApplyTemplate`. Açık kalanlar: etiket kolu, şablon kaydı ve silme (şablon plan değildir; uygulanması reddedilir).
+   - Domain: işaret `actor.Mark`'tan hemen sonra, seçim 6'nın kilitli okumasıyla okunur; doluysa `ErrPlanFromRMS` (ad önerisi). Okunamazsa
+     503 (`writeFailed`); asla "açık" sayılmaz (M17-43'ün `EmploymentOpen` kuralı).
+   - **Kemer.** **karar (koordinatör yetkisiyle, 2026-12-25) (O4 (c), (d)):** kapanışın kemeri **ayrı bir tetikleyici ve kendi fonksiyonudur** (ad önerisi
+     `shift_plan_follows_the_connection()`); aktör kemerine kol eklenmez. Yalnız `tappa_app` için koşar, işletmenin `rms_connected_at`'ini
+     okur ve iki kol taşır (M17-47 K-b'nin kalıbı, bu dosyada M17-47 seçim 7):
+     - `planned_shifts`'e `source = 'panel'` satır, işletme bağlıyken: ret;
+     - `planned_shifts`'e ya da `shift_log`'a `source = 'api'` satır, işletme bağlı değilken: ret (CONTROL: bağlı işletmede geçer).
+     - Fonksiyon ve iki bağlaması `privCatalogAllowed`'a girer (seçim 14); 00178'in Down'u onları düşürür. Kemer etiketi bilmez: etiket
+       satırı `leave_records`'a yazılır, `planned_shifts`'e değil; panelin `shift_log` satırı bağlı işletmede de geçer (etiket kolu).
+   - **Kemerin göremediği:** boş dilimli dilim kolu yalnız `shift_log`'a `removed` çocukları yazar; etiket kolu da birimin dilimlerini
+     aynı çocuklarla kaldırır (`shifts.go:36-38`). İkisini ayıran DB olgusu yoktur, bu yüzden boşaltma yalnız Go kapısıyla reddedilir
+     (adlı bedel).
+   - Panelin cevabı 409 ve kullanıcıya görünen bir cümledir. **USER metni, yer tutucu:** *"This business takes its shift plan from its
+     connected system."* (Türkçe anlamı: *"Bu işletme vardiya planını bağlı sisteminden alır."*; skill `tappa-brand`).
+   - Shifts sayfası bağlı işletmede dilimleri salt okur çizer; düğmelerin hangisinin gizlendiği kart açılırken ölçülür (§9: panel
+     değişikliği, sayfanın metni USER'ındır).
+   - **Sıra kuralı:** kapanış seçim 1'in ucuyla aynı değişiklikte ve aynı sürümde gelir, ondan önce asla (M17-47 seçim 6'nın eşi).
+6. **İşaret ile plan yazması arasındaki yarış** (K-b; M17-44'ün M17-44b'ye taşıdığı). İşaret bugün kilitsiz okunur (yukarıda). İki yön:
+   - operatör işletmeyi bağlarken bir panel dilim yazması işareti "bağlı değil" okumuş olabilir; bağlantıdan sonra commit eder;
+   - operatör bağlantıyı kaldırırken bir `/v1` yazması işareti "bağlı" okumuş olabilir; bağlantı kalktıktan sonra commit eder.
+   - **karar (koordinatör yetkisiyle, 2026-12-25): (i).** İki yazar da (panelin dilim kolu ve toplu yazmaları, `/v1` yazması) işareti işlemin içinde `SELECT … FROM tenants WHERE id = $1 FOR SHARE` ile okur. `FOR SHARE`,
+     operatörün `FOR NO KEY UPDATE`'iyle (00166:820) çakışır: biri ötekini commit'e kadar bekler, iki yön de sıralanır. `FOR KEY SHARE`
+     yetmez, o kip `NO KEY UPDATE`'le çakışmaz.
+     - Kemer aynı satırı aynı işlemde okur; kilit tutulduğu için Go ile aynı değeri görür.
+     - Kilitlenme yok: operatörün işlemi danışma kilidi almaz; plan yazarları birbirini `FOR SHARE`'de beklemez.
+     - Bedel: plan yazması sürdükçe işletme satırına yazan her işlem (operatörün işareti, ayar yazmaları) bekler. Toplu kopyalama uzun
+       sürebilir; ölçü kart açılırken alınır.
+     - İki bağlantılı gerçek eşzamanlılık testi, `-race` ile, kalır (Kabul 7; Testler).
+   - (ii) yarış adlı bedel olarak kabul edilir (M17-43'ün kuralı: okumayı geçen istek biter). Bağlantı anında tek bir panel yazması
+     kapanıştan sonra düşebilir; kayıt kaybolmaz ama D5'in kuralı bir yazma için delinir. **Reddedilen.**
+7. **Etiket ile dilim aynı günde** (K-c; S4'ün adlı bedeli). Bağlı işletmede etiket Taptime'dan, dilim RMS'ten gelir.
+   - Bugünkü kurallar (`shifts.go:31-38`): dilim kolu birimin o günkü planlı etiketini bitirir; etiket kolu birimin dilimlerini kaldırır.
+   - **Tek sınıf ilkesi.** **karar (koordinatör yetkisiyle, 2026-12-25) (N2):** sınıf `leaverules.ClassOf`'tan okunur
+     (`internal/domain/leaverules/codes.go:46-70`).
+     - **İzin sınıfı** (`UnpaidLeave` ve `PaidLeave`: Unpaid, Annual, Sick, Maternity) **her durumda** reddeder: planlı etiket, bekleyen
+       (gönderilmiş, onaylanmamış) talep ya da onaylı kayıt, **herhangi bir birimde** ya da birimsiz (Work Hours kaydı). Cevap 422
+       `validation_failed` + `details.reason = leave_on_day` ve tarih; 409 `week_locked` değil. Bu, etiket kolunun kendi kuralının eşidir:
+       *"approved or waiting for approval"* (`internal/domain/leave/plan.go:56-58`).
+     - **Dinlenme sınıfı** (`Rest`: Weekly Off, Day Off) **hiçbir durumda** reddetmez, planlı da onaylı da; dilim **yanına** yazılır.
+     - Kapalı kümenin dışında bir kod (`ClassOf`'un `ok = false`'u) yazmayı reddeder ve 503'tür; 00144'ün CHECK'i kümeyi kapattığı için
+       erişilemez, sessizce "izin yok" sayılmaz.
+     - Gerekçe: D1'e göre izin Taptime'ındır, plan RMS'in; bir dış sistemin Taptime'daki bir izni sessizce bitirmesi ya da onun üstüne
+       yazması D1'in iki satırını çatıştırır.
+   - **`/v1` hiçbir etiketi bitirmez.** **karar (koordinatör yetkisiyle, 2026-12-25) (N1, seçenek (a)):** etiket bitirmek `leave_steps`'e ve `audit_log`'a aktörlü
+     yazmaktır (yukarıda, *Ölçülen bugün*); bu, kapsamın *"izin, etiket … yazmaz"* satırıyla (seçim 12), *Kapsam dışı*'yla ve D1'le
+     çelişir. `/v1` dilimi yazılan birimdeki dinlenme etiketinin **yanına** yazılır; izin tablolarına dokunulmaz. Ölçülen sonuç: grid
+     hücrede ikisini birlikte çizer, dilim o birimin planlı günü sayılır (*Ölçülen bugün*). Adlı bedel: RMS çalışılan bir dilimin altında
+     bir dinlenme etiketi bırakabilir ve panel ikisini birlikte gösterir.
+   - **Okuyucu: yeni, yalnız `/v1`'in.** **karar (koordinatör yetkisiyle, 2026-12-25) (N3):** tüketici tarafındaki `shifts.LeavePlan` arayüzüne
+     (`internal/domain/shifts/replace.go:40-60`) tek bir yöntem eklenir, ad önerisi `LeaveOnDays`. Aynı `ListLivePersonLeave`'i okur
+     (`db/queries/leave.sql:92-112`; durum `stateFrom`'dan, reddedilen ve iptal edilen kayıt sorguda düşer), her tarih için izin sınıfı
+     bir kaydın (herhangi bir durumda, herhangi bir birimde) olup olmadığını döner; bitirme anlamı yoktur, hiçbir şey yazmaz.
+     `endedBySlices` (`plan.go:183-208`) ve panelin dilim kolu bayt bayt aynı kalır (Kabul 10).
+   - **karar (koordinatör yetkisiyle, 2026-12-25):** panelin etiket kolu bugünkü gibi kalır (S4): bağlı işletmede bir *Day Off* o birimin RMS
+     dilimlerini kaldırır; RMS bunu bir sonraki okumada görür (M17-44: dönemi baştan sona okur). Bu, adlı bedeldir (*"Adlandırılmış
+     bedeller"*): RMS'in yazdığı bir dilim Taptime'daki bir izinle, RMS'e haber verilmeden kalkar.
+   - Reddedilen: `/v1` dilimi etiketi bitirir (panelin kuralı). RMS izni bilmeden bitirirdi.
+8. **Kapılar ve hata haritası** (yeni hata kodu yok, kapalı koda yeni `details.reason`). **karar (koordinatör yetkisiyle, 2026-12-25) (Y1):** iki blok; B
+   bloğu M17-14'ün sırasıdır (`replace.go:153-206`, `:306-364`) ve seçim 3 ile Kabul 3'ün sırası budur.
+   - **A — işlemden önce** (M17-43'ün ve M17-53'ün sırası):
+     1. kimlik → 401;
+     2. K-22 → 403 `api_disabled`;
+     3. kapsam → 403 `insufficient_scope` (`shifts:write`);
+     4. bağlı işletme kapısı → 404 (M17-43'ün kuralı; düz okuma, `EmploymentOpen`'ın eşi);
+     5. gövde → 400 `invalid_request` / 422 `validation_failed` (bilinmeyen alan `unknown_field`; tarihler bir ISO haftası değil
+        `dates_not_one_week`; dilim sayısı; `start = end`).
+   - **B — işlemin içinde:**
+     1. işaretin `FOR SHARE` okuması (seçim 6); işaret o arada kalkmışsa 404 (A4'ün cevabı);
+     2. askı → 403 `tenant_suspended`, `g.Admit` işlemin içinde (`internal/handler/api/employment.go:333-358`'in kalıbı; seçim 10);
+     3. birim → 404 `not_found` (lokasyon ya da departman yok); çift uyuşmuyorsa 422 `unit_mismatch` (`mayPlanUnit`'in yeri,
+        `replace.go:153-159`);
+     4. plan kilidi → 409 `week_locked` + `details.reason = plan_week_begun` (M17-43'ün kodu; Go kapısı ve iki DB kemeri tek cevaba
+        eşlenir, `weekLockedFrom` `replace.go:429`);
+     5. kendi dilimleri çakışıyor → 422 `slices_overlap` (`replace.go:177`);
+     6. kişi → 404 `not_found` (listede yok ya da arşivli; `ErrUnknownPerson`); istihdam penceresi dışı → 422 `outside_employment` + tarih
+        (`replace.go:186-206`);
+     7. izin sınıfı (seçim 7) → 422 `leave_on_day` + tarih (5a'nın yeri, `replace.go:310-321`; okuyucu `LeaveOnDays`);
+     8. başka birimin canlı dilimiyle çakışma → 422 `clashes_with_another_unit` + tarih, lokasyon `externalRef`'i ve departman
+        (`replace.go:352`).
+   - `Idempotency-Key` → seçim 9; her şey → 503 `unavailable`, log yalnız sınıf.
+9. **İdempotent:** yazma `s.write` + `Idempotency-Key`'dir (`write.go:81`). Aynı anahtar farklı gövdeyle 422
+   `idempotency_key_reused`.
+   - **Tekrarın cevabı.** **karar (koordinatör yetkisiyle, 2026-12-25) (O1):** koşucu yalnız `Outcome{Status, Ref}` saklar
+     (`internal/apikey/writes.go:103-106`). `Ref` yazmanın `shift_log` ebeveyninin id'sidir; tekrar cevabı o ebeveynin `created`
+     çocuklarından yeniden kurar (ebeveyn ve çocukları append-only, `shifts.go:7-11`). Arada aynı günlere başka bir yazma inse de tekrar
+     ilk cevabın baytlarını verir (Kabul 11). İkinci, aynı içerikli istek yine bir replace'tir ve yeni `id`'ler doğurur (M17-44 seçim 6); RMS'in eşlemesi
+   anahtarladır, `id`'le değil.
+10. **Askı (§4.7):** yeni yazma sınıfı (ad önerisi `WriteShiftPlan`), askıda **kapalı**. Rota tabloya hücre olarak girer
+    (`TestSuspension_TheSection47Table`). Bedel: askıdaki bağlı işletmede planı kimse yazamaz (panel kapalı, API askıda).
+11. **Denetim.** **karar (koordinatör yetkisiyle, 2026-12-25) (O2):** her `/v1` yazması tek bir `audit_log` satırıdır, eylem `shift_plan.replaced`.
+    Panelin dilim kolu bugün `audit_log` yazmaz (izi `shift_log`'dur; `shifts` paketinde `audit_log` yazan yalnız şablonlardır,
+    `internal/domain/shifts/templates.go:22-23`); bu satır yalnız `/v1`'indir.
+    - `detail`'in **kapalı** anahtar listesi: `employee_id`, `unit` (birim anahtarı: lokasyon id'si ve departman id'si ya da `null`),
+      `week` (ISO haftası), `days` (yazılan gün sayısı), `slices_created` (doğan dilim sayısı); ve `/v1`'in kimlik anahtarları (`via:
+      "api"`, `credential`, onayda `client_id`; M17-43'ün satırının eşi).
+    - Dilim saatleri, kişinin adı, `externalRef` ve gövde ayrıntıya girmez (§7). Anahtar listesini bir tarama testi sabitler.
+12. **OAuth kapsamı: tek, `shifts:write`** (ad önerisi; ad ve cümle **USER onayına bağlı**, S2).
+    - **Ne okur, ne yazar:** *Bu kapsam çalışanların vardiya planını yazar: bir kişinin bir birimdeki bir haftalık günlerini verilen
+      dilimlerle değiştirir; yalnız yazdığı günlerin dilimlerini geri okur, izin, etiket, kayıt ya da saat yazmaz.*
+    - Onay cümlesi, **yer tutucu**: EN *"Replace your employees' planned shifts with your connected system's plan"*; Türkçe anlamı
+      *"Çalışanlarınızın planlanmış vardiyalarını bağlı sisteminizin planıyla değiştirir."*
+    - **Doğuşta `pendingUserApproval`'dadır** (`params.go:90-103`): `Authorize` ve `Recheck` onu adlandıran isteği reddeder, operatörün
+      kaydı onu kendi cümlesiyle reddeder, `Approve`'un kemeri kod yazmaz (M17-44 seçim 9'un kalıbı;
+      `TestOAuthScope_PendingUserApprovalIsAGate`, `TestOAuthScope_EveryUnapprovedSentenceIsPending`,
+      `TestOperatorApps_APendingScopeIsRefusedWithItsSentence`, `TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite` listeyle genişler).
+      Listeden çıkış yalnız koordinatörün USER onayını yazdığı değişiklikte olur.
+    - `shifts:read` genişlemez: okuma onayı yazma vermez (`dc kararı` 10 (ii)). API anahtarı kapsam sormaz (`Full`).
+    - **Genişleyen her yer** M17-44 seçim 9'un listesidir: altı SQL yeri (00177), `ScopeShiftsWrite` sabiti, `KnownScopes`,
+      `scopeLabels`, `routeScopes`, `openapi.yaml`'ın üç yeri, testlerin sabitleri, rehber EN/TR ve ADR 0047 §8.2'ye tarihli not.
+    - Kural (M17-53'ün): migration ile rota `main`'e aynı sürümde girer (`TestScopes_EveryKnownScopeOpensARoute`).
+13. **Çerez:** `shifts:write`, `scopeBits`'in sonuna, sıradaki boş konuma eklenir (bugünkü sırayla `leave:read` 9 ve `weeks:write` 10'dan
+    sonra 11; kesin konum birleştirme anında, `TestOAuthRequest_TheScopeBitsAreFrozen` pinler). On iki konumla en kötü durum 3687 bayttır
+    (hesap), sınır 3900.
+14. **Migration 00177 ve 00178** (K-e). **karar (koordinatör yetkisiyle, 2026-12-25): bölünür.** Kapsam kısmı 00177, plan kısmı kendi dosyasında
+    00178 (koordinatör 00178'i ayırdı). Gerekçe: plan tabloları sıcaktır (00174'ün başlığı); plan kısmının Down'u `planned_shifts`'e ACCESS
+    EXCLUSIVE alır ve hiçbir kapsam yürüyüşü planı kilitlememelidir (00174'ün dersi).
+    - **00177, kapsam kısmı:** `shifts:write` altı yere; gövdeler 00176'nınkilerden başlar, Down 00176'nınkileri bayt bayt geri koyar.
+      Gövde özetini sabitleyen testin devri M17-44 seçim 9'un kalıbıyladır (`internal/db/oauth_test.go:1164-1168`).
+    - **Kilitler önce** **karar (koordinatör yetkisiyle, 2026-12-25) (D3):** her Up `SET LOCAL lock_timeout` ile başlar, ardından tek bir `LOCK TABLE`:
+      00177'de dört OAuth tablosu (00173:25-27'nin kalıbı), 00178'de `planned_shifts` ve `shift_log`. Down'lar aynı sırayla.
+    - **00178, plan kısmı:** iki `source` sütunu, iki CHECK, `created_by`'ların NOT NULL'dan çıkması, aktör kemerinin `panel` koluna
+      daralması, kapanışın kemeri (seçim 5). Sütun, varsayılanı tablo yeniden yazılmadan eklenir: önce sabit `'panel'` varsayılanıyla
+      `ADD COLUMN`, sonra `SET DEFAULT` işaret ifadesine (bugünkü her satır panelindir); CHECK'ler `NOT VALID` eklenip `VALIDATE` edilir
+      (sıcak tablo kuralı).
+      - **`privCatalogAllowed` satırları** (O4): `planned_shifts.source` ve `shift_log.source` için `tappa_app` SELECT (INSERT ve UPDATE
+        yok); `shift_plan_follows_the_connection()` fonksiyonu (EXECUTE yalnız sahipte, `PUBLIC`'ten REVOKE) ve iki bağlaması
+        (`planned_shifts` ve `shift_log` üstünde). 00142'nin satırları değişmez; `shift_templates`'inkiler dahil.
+    - **Up korumaları** (00167'nin biçimi; biri tutmazsa o dosya hiçbir şey değiştirmez):
+      1. 00177: iki `op_*` fonksiyonunun canlı gövde özetleri 00176'nınkine eşittir;
+      2. 00177: 00104'ün dört CHECK'i 00176'nın bıraktığı biçimdedir (`pg_get_constraintdef`, `NOT VALID` silinerek);
+      3. 00178: `shift_plan_names_the_actor`'ın canlı gövde özeti 00142'ninkine eşittir;
+      4. 00178: hiçbir rol ya da veritabanı varsayılanı `tappa.admin_actor` / `tappa.admin_actor_source`'u adlandırmaz (00167:53-64).
+    - **Down'lar** (koşan rolü önce sınar, bakmadan önce kilitler; `lock_timeout` ilk ifadedir; 55000'de hiçbir şey değişmez):
+      - 00177: `shifts:write` taşıyan bir uygulama, izin, kod ya da token varsa 55000;
+      - 00178: `source = 'api'` bir plan ya da günlük satırı varsa 55000 (`created_by` NULL'lı satır varken NOT NULL geri konamaz).
+        Yoksa kapanışın tetikleyicisini ve fonksiyonunu düşürür, aktör kemerinin 00142 gövdesini bayt bayt geri koyar.
+        goose sırasıyla 00178'in Down'u 00177'ninkinden önce koşar.
+    - **Sıra bedeli** (koordinatör, 2026-12-25): 00177'nin kapsam kısmı 00176'nın gövdeleri üstüne kurulur ve goose `-allow-missing`'siz
+      koşar. Bu yüzden M17-44b M17-47'nin 00176'sından önce ortak dala ya da `main`'e inemez; M17-47 kayarsa M17-44b de bekler.
+15. **Okuyucuların değişimi** (kod işinde, seçim 4'ün sonucu):
+    - `ListShiftLogEntries` ve `ListShiftLogWriters` yazanı `LEFT JOIN` ile okur; `api` satırı plan günlüğünde bir etiketle görünür
+      (**USER metni, yer tutucu**, M17-47 seçim 7'nin ÖNERİ'si *"Connected system"*);
+    - `ListLiveUnitShiftsInWeek`'in `created_by`'ı boşalabilir olur ve üretilen tip değişir (seçim 4'ün listesi); kullananlar kart
+      açılırken `git grep` ile sayılır;
+    - M17-44'ün okuması değişmez (yazan telde yok).
+16. **M17-44'ün penceresi kapanır:** M17-44 S7'nin rehber cümlesi *"o kart gelene dek bağlı işletmenin planı panelden de yazılır"*
+    bu kartla düşer; `authoritative` bağlı işletmede yine `false`'tur. Rehber EN/TR, `openapi.yaml` ve `internal/sandbox/openapi.json`
+    birlikte; örnekler gerçek handler'dan basılır. Sandbox derlemesinin uçu sunup sunmadığı kart açılırken ölçülür.
 
-**Kapsam dışı.** Planın okunması (M17-44); izin ve etiketlerin `/v1`'i (M17-45); hafta kilidinin yayılması (M17-47).
+**Sorular.**
+- **S1 (USER, 30 Aralık) — planın Taptime'a nereden geldiği** (M17-44'ün S1'i, aynı soru). **Kodun tek kapısıdır.**
+  - (a) RMS planı `/v1` ile **yazar**; bağlı işletmede panel dilim yazmaz (bu kart).
+  - (b) Taptime planı yalnız okutur; panel açık kalır; bu kart açılmaz.
+  - **öneri: (a).** D1 tablosu planın sahibini RMS yapar (`docs/adr/0054-rms-taptime-veri-sahipligi.md:40`), D5 (a) bağlı işletmede
+    replace-day'in kapanmasını söyler (`0054:64-67`). (b)'de iki sistemin planı ayrışır ve RMS'in planı Taptime'a hiç ulaşmaz.
+- **S2 (USER) — kapsamın adı ve onay cümlesi** (seçim 12). Ad önerisi `shifts:write`, cümle yer tutucu. **öneri:** Faz F'nin öteki
+  etiketleriyle aynı tek onay listesinde.
+- **S3 (USER) — D5'in daralması.** D5 *"replace-day yazma yolu kapanır"* der (`0054:66-67`); S4 etiket kolunu açık bırakır. **öneri:**
+  EVET; izin Taptime'ındır (D1), dilim RMS'in. Onaylanınca ADR 0054'e tarihli bir not düşer (taslak aşağıda).
+- **USER metinleri (yer tutucu):** panelin ret cümlesi (seçim 5), plan günlüğünün `api` etiketi (seçim 15), Shifts sayfasının bağlı
+  işletme notu (seçim 5), onay cümlesi (seçim 12).
+- **K-a — yazarın kimliği.** **karar (koordinatör yetkisiyle, 2026-12-25): (y)**, `source` sütunu ve NULL yazan, M17-43'ün kalıbı (seçim 4).
+- **K-b — yarış.** **karar (koordinatör yetkisiyle, 2026-12-25): (i)**: iki yazar da işareti işlemin içinde `FOR SHARE` ile okur; iki bağlantılı
+  `-race` testi kalır (seçim 6).
+- **K-c — etiket ile dilim.** **karar (koordinatör yetkisiyle, 2026-12-25):** `/v1` dilimi izinli günde 422 `leave_on_day`; panelin etiketi RMS dilimini
+  kaldırır, adlı bedel olarak (seçim 7).
+- **K-d — birimin adresi.** **karar (koordinatör yetkisiyle, 2026-12-25):** lokasyonun `externalRef`'i ve okumanın verdiği `dep_` id'si (seçim 2).
+- **K-e — 00177'nin bölünmesi.** **karar (koordinatör yetkisiyle, 2026-12-25):** bölünür; plan kısmı kendi dosyasında, 00178 (seçim 14).
+
+**Taslak ADR 0054 notu** (S1 (a) ve S3 EVET'ten sonra yazılır; o zamana dek ADR dosyasına girmez):
+> *2026-12-xx (M17-44b): Bağlı işletmede vardiya planının dilimleri RMS'ten `/v1` ile yazılır; panelin dilim yazması kapanır. D5'in
+> "replace-day kapanır"ı dilim koluna daralır: izin etiketleri Taptime'da kalır (D1). Bir günde izin varsa RMS'in dilimi reddedilir.*
+
+**Kırmızı çizgi.**
+- **§4.3:** `planned_shifts` ve `shift_log` append-only kalır; replace yine `removed` çocuğu ve yeni satırdır. `transactions`'a ve
+  `punch_events`'e dokunulmaz. 00177'nin ve 00178'in Down'ları satır silmez; satır varken reddeder.
+- **§4.5:** her ifade `tappa_app`, RLS ve açık `tenant_id`. Eş mekân satırı yok; holding fonksiyonu çağrılmaz.
+- **§4.6:** plan kayıt değildir ve karar vermez (`shifts.go:46-48`); tap yolu planı okumaz, §5'in tablosu değişmez.
+- **§7:** log yalnız sınıf taşır; dilim saatleri, kişinin adı, `externalRef` ve gövde loglanmaz.
+- **ADR 0031 / R5d:** `tappa.admin_actor`'ı yine yalnız `Actor.Mark` kurar; `/v1` satırının işaretini yalnız koşucu kurar (seçim 4).
+- **§9:** çalışanın tap ve sonuç ekranı değişmez. Panelin cümleleri USER'ındır (yer tutucu).
+
+**Kabul.** Her madde bir CONTROL taşır.
+1. Bağlı olmayan işletmede uç 404; panelin dilim yazması değişmez (CONTROL: bağlı işletmede uç 200).
+2. Replace-day'in anlamı: verilen günlerde birimin canlı dilimleri kaldırılır, yenileri yazılır; öteki birimin dilimi kalır; boş
+   `slices` günleri boşaltır. Gece dilimi (`22:00`–`06:00`) ve `00:00` bitişi M17-44'ün okumasında doğru döner. CONTROL: istekte
+   olmayan günün dilimi ve öteki birimin aynı günkü dilimi bayt bayt kalır.
+3. Seçim 8'in B sırası: kişiyi bilmeyi gerektirmeyen ret (birim, plan kilidi, kendi dilim çakışması) kişiye ait retten önce gelir; her ret
+   satır yazmaz (plan, günlük, `audit_log`). CONTROL: retsiz istek tam bir yazma bırakır (bir ebeveyn, çocukları, bir `audit_log`).
+4. Çakışma: `FirstOverlap` ve `Clash` `/v1`'de de reddeder (CONTROL: sınıra değmeyen dilim geçer; çakışma yalnız aynı `work_date`'te,
+   SH-11). Aynı kişide panel etiketi ile `/v1` dilimi aynı kilitte sıraya girer.
+5. Yazar: `/v1` satırı `source = 'api'` ve `created_by` NULL yazılır. Bir `tappa_app` bağlantısında, Go kapısı olmadan, doğrudan
+   INSERT'le: işaretsiz yazarsız satır, işaretli yazar adlandıran satır ve elle `source` yazması reddedilir. CONTROL: panelin satırı
+   bugünkü gibi üyeyi adlandırır.
+6. Kapanış (seçim 5): bağlı işletmede dilim kolu, `CopyWeek` ve `ApplyTemplate` 409 ve yer tutucu cümle; etiket kolu, şablon kaydı ve
+   silme geçer. Kapanışın tetikleyicisi, Go kapısı olmadan, bağlı işletmede `panel` plan satırını reddeder (CONTROL: bağlı olmayan
+   işletmede geçer) ve bağlı olmayan işletmede `api` plan ya da günlük satırını reddeder (CONTROL: bağlı işletmede geçer). Şablon kaydı
+   aktörsüz reddedilir (O4 (b); CONTROL: aktörle geçer).
+7. Yarış (seçim 6, K-b (i)): bir işlem işareti `FOR SHARE` ile tutarken operatörün `op_set_rms_connected`'ı bekler; tersi de. İki
+   bağlantılı gerçek eşzamanlılık testi, `-race` ile, **iki yönde** (O5):
+   - bağlanma ile panel dilim yazması: iki sırada da sonuç D5'e uyar (bağlantı önce commit ederse panel yazması reddedilir, yazma önce
+     commit ederse bağlantı onu bekler);
+   - bağlantının kaldırılması ile `/v1` yazması: iki sırada da sonuç D5'e uyar (kaldırma önce commit ederse `/v1` 404 alır ve satır
+     yazmaz, yazma önce commit ederse kaldırma onu bekler).
+   - CONTROL: işareti tutan işlem yokken operatörün yazması beklemez.
+8. Etiket ile dilim (seçim 7, N1–N4). **karar (koordinatör yetkisiyle, 2026-12-25) (N4):** her sınıf ve durum bir vaka; hiçbir ret bir şey yazmaz,
+   hiçbir 200 izin tablolarına (`leave_records`, `leave_steps`) ya da `leave.*` denetim satırına yazmaz:
+   - yazılan birimde planlı dinlenme etiketi → 200; etiket yerinde kalır, dilim yanındadır (CONTROL: etiketin `leave_steps`'i ve
+     `to_jsonb`'si yazmadan önceki gibidir);
+   - başka birimde planlı dinlenme etiketi → 200;
+   - onaylı dinlenme kaydı → 200;
+   - yazılan birimde planlı Annual (izin sınıfı) etiketi → 422 `leave_on_day`;
+   - bekleyen izin sınıfı talebi → 422 `leave_on_day`;
+   - onaylı izin sınıfı kaydı → 422 `leave_on_day`;
+   - başka birimde izin sınıfı etiketi → 422 `leave_on_day`;
+   - CONTROL: izinsiz gün → 200; reddedilmiş ya da iptal edilmiş izin sınıfı kaydı → 200; panelin etiketi RMS dilimini kaldırır ve
+     M17-44'ün okuması bunu gösterir.
+9. Hata haritasının her adımı bir vakadır (seçim 8). Sıra, iki retli isteklerle **tam olarak** seçim 8'in B sırasına bağlanır: her komşu
+   adım çifti (B1–B2, B2–B3, …, B7–B8) için iki retli bir istek, cevabı öndeki adımınki. CONTROL: her istekten öndeki ret kaldırılınca
+   arkadaki ret döner. **karar (koordinatör yetkisiyle, 2026-12-25):**
+   - **B1–B2'nin kancası:** işaretin işlemin içinde kalkması ve askının işlemin içinde başlaması koşucunun `afterClaim` dikişinden
+     kurulur (`internal/apikey/writes.go:119-121`; üretimde nil, `checkin`'in `recordHooks` emsali);
+   - **adımların iç sırası:** B3'te birim yokken (`not_found`) çift uyuşmazlığından (`unit_mismatch`) önce gelir; B6'da kişi yokken
+     (`not_found`) istihdam penceresinden (`outside_employment`) önce gelir. İkisi de iki retli bir vaka ve CONTROL'üyle; böylece her
+     sıra sabitlenir.
+10. Panelin cevapları bağlı olmayan işletmede bayt bayt aynıdır; `endedBySlices` değişmez (N3); `internal/handler/shiftwrite.go`'nun ve `shiftbulk.go`'nun mevcut
+    testleri değişmeden yeşil.
+11. İdempotent (seçim 9, O1): aynı anahtar aynı cevap; farklı gövde 422. Vaka: ilk yazma, sonra aynı günlere başka anahtarlı ikinci
+    yazma, sonra ilkinin tekrarı: tekrarın cevabı ilk cevabın baytlarıdır. CONTROL: tekrar yeni satır yazmaz (ebeveyn ve çocuk sayısı
+    aynı).
+12. §4.7: yazma askıda kapalı (403 `tenant_suspended`), hücresi tabloda. CONTROL: askıda olmayan işletmede aynı istek 200.
+13. Kapsam: altı yer ve `KnownScopes` birlikte; `pendingUserApproval` `shifts:write`'ı taşır ve dört kapı testi onu reddeder;
+    `shifts:read` taşıyan token yazamaz (403 `insufficient_scope`); rota tablosu yeni rotayı taşır. CONTROL: `shifts:write` taşıyan bir
+    fikstür token'ı (DB'ye doğrudan yazılmış, onay akışından geçmeden) 200 alır.
+14. Migration 00177 ve 00178: Up korumaları her biri ayrı bir mutasyonla düşer; iki Down da 55000 (Testler'deki kollar); boş ve dolu veritabanında
+    kanıt (Testler).
+15. Okuyucular (seçim 15): `api` satırı plan günlüğünden düşmez ve etiketiyle görünür; NULL yazan hiçbir taramayı kırmaz. CONTROL:
+    `panel` satırı günlükte bugünkü gibi yazanın adıyla görünür.
+16. Rehber EN/TR, OpenAPI ve sandbox belgesi birlikte; eşlik testleri yeşil. CONTROL: rehberden yeni bölüm çıkarılınca eşlik testi
+    düşer. Depo geneli sayım sabitleri kodla birlikte ölçülür
+    (M17-53'ün listesi). `make gen`, gofmt, vet, staticcheck, redline. Büyük testler CI'da bir kez.
+
+**Testler.** Yeni testlerin adları kart açılırken yazılır (`TestEveryNamedTestExists`); aşağıdaki adlar `Test` öneksiz önerilerdir.
+- **Ortak kurgu** **karar (koordinatör yetkisiyle, 2026-12-25) (D3):** Down'ı doğrudan koşan her test ilk okumadan önce `lockForDowns` alır
+  (`internal/db/holdingtap_test.go:1874`; 00173'ün testinde `internal/db/shifts00173_test.go:201`).
+- **Down'ların kolları** — `TestShiftsRead00173_TheDown`'ın ve M17-45'in 00175 kalıbının (bu dosyada M17-45 Kabul 8) eşi; kapsam
+  kolları 00177'nin testinde (öneri `ShiftsWrite00177_TheDown`), plan kolları 00178'inkinde (öneri `ShiftsWrite00178_TheDown`):
+  - 00177, kapsamın dört kolu, **her biri tek başına**: `shifts:write` izinli uygulama; `shifts:write`'lı izin; kod; token. Her kolun PREMISE'i
+    kapsamı **yalnız o tablonun** taşıdığıdır (kodun ve tokenın kolunda ne izni ne uygulaması taşır; 00173'ün testindeki gibi). Her kol
+    55000, mesajda migration'ın adı ve *"Nothing was changed."*, CHECK'ler ve gövdeler değişmez;
+  - 00178, plan kolları, **her biri tek başına**: yalnız `planned_shifts`'te bir `source = 'api'` satırı; yalnız `shift_log`'da bir `api`
+    ebeveyni. PREMISE: öteki tabloda `api` satırı yoktur. Her biri 55000, hiçbir şey değişmez;
+  - **fazla reddetmeyen kollar:** 00177'de yalnız önceki dosyaların kapsamlarını (`shifts:read`, `leave:read`, `weeks:write`) taşıyan
+    satırlar varken Down geçer ve 00176'nın gövdelerini bayt bayt geri koyar; 00178'de yalnız `panel` plan satırları varken Down geçer ve
+    00142'nin kemer gövdesini bayt bayt geri koyar;
+  - `tappa_app` olarak koşan iki Down da 42501 (koşanın koruması);
+  - Up'ın her koruması ayrı bir sürüklemeyle 55000 ve değişiklik yok; Up yeniden HEAD'i verir.
+- **Boş ve dolu veritabanı** (koordinatörün kuralı, 2026-12-25):
+  - boş: CI'ın `make migrate` adımı (`.github/workflows/ci.yml:268-289`) seed'den önce bütün zinciri uygular;
+  - dolu, kapsam kısmı: `TestFazF_TheMigrationsRunOnAPopulatedDatabase`'in `fzFiles`'ına 00177 goose'taki yerinde girer; OAuth CONTROL'ü
+    (batch 10'un eklediği kalıp, dal `m17-populated-proof`) yazma kapsamını taşımayan satırlarla kalır, `shifts:write` taşıyan satır bir
+    savepoint'te denenir;
+  - dolu, plan kısmı (00178, K-e): `m17-populated-proof`'un 00174 dolu plan testinin kalıbıyla, kendi dosyasında, öneri
+    `ShiftsWrite00178_ThePlanColumnsComeOverAPopulatedPlan`: kilitler ilk okumadan önce, `panel` satırlı bir CONTROL planı, PREMISE satır
+    > 0, Down ve Up, satır sayıları ve CONTROL'ün `to_jsonb`'si bayt bayt aynı, her eski satırın `source`'u `panel`. Down/Up geri alınan
+    bir işlemde koşar (§6: kalıcı bir Down/Up döngüsü düşürülmüş sütun `attnum`'u tüketir).
+- **Kemerler, Go kapısı olmadan** (Kabul 5, 6): `TestShiftPlan00142_AWriteFromThePanelNamesTheTransactionsActor`'ın kalıbıyla, doğrudan
+  INSERT; her ret bir CONTROL'le.
+- **Yarış** (Kabul 7): iki bağlantı, `-race`, iki yön (O5): öneri `ShiftsWrite_ConnectingWaitsForAPanelSliceWrite` ve
+  `ShiftsWrite_DisconnectingWaitsForAnAPIWrite`, her biri iki sırayla ve CONTROL'üyle. Tutucu bağlantının kurgusu
+  `TestShifts00174_GivesUpAfterASecondBehindAnOpenWrite`'ınkidir (ikinci bir bağlantı satırın kilidini tutar, test ötekinin beklediğini
+  ölçer).
+- **`FOR SHARE`'in dayanağı** **karar (koordinatör yetkisiyle, 2026-12-25) (D6):** öneri `ShiftsWrite_TheAppMayLockTheTenantRowForShare`: `tappa_app`'ın
+  `tenants`'ta en az bir sütunda UPDATE yetkisi olduğunu katalogdan okur ve `SELECT … FOR SHARE`'i koşar; yetki ileride daralırsa test
+  adıyla düşer. CONTROL: UPDATE yetkisi olmayan bir tabloda aynı ifade 42501 verir.
+- **Şablonun aktörü** (O4 (b)): öneri `ShiftsWrite00178_ATemplateSaveStillNamesTheActor`: 00178'den sonra aktörsüz şablon kaydı 42501,
+  aktörlü geçer; kemerin `shift_templates` kolu 00142'nin gövdesinin bayt bayt aynısıdır.
+- **Denetimin anahtarları** (seçim 11): öneri `ShiftsWrite_TheAuditDetailIsAClosedList`.
+- **`LeaveOnDays`** (seçim 7, N3; Kabul 8): öneri `LeaveOnDays_EveryLeaveClassStateHoldsTheDayAndRestNever` (`internal/domain/leave`'in
+  DB testi; altı kodun her biri × planlı, bekleyen, onaylı, reddedilmiş, iptal × aynı birim, başka birim, birimsiz) ve öneri
+  `ShiftsWrite_AnAPISliceWritesNothingToLeave` (Kabul 8'in "hiçbir 200 izin tablolarına yazmaz"ı: `leave_records`, `leave_steps` ve
+  `leave.*` denetim satırlarının sayısı ve `to_jsonb`'si yazmadan önceki gibidir).
+- **RLS:** `TestRLS_ShiftPlan_TenantIsolation` değişmeden yeşil; `api` satırı başka işletmeden görünmez (sorguda `tenant_id` süzgeci
+  olmadan, §6).
+- **Değişmeden yeşil kalması gerekenler:** `TestShifts00174_ThePeriodIndexGoesBack`, `TestShiftsAPI_TheRangeIsAnIndexCondition`,
+  `TestShiftsRead00173_TheScopeSetIsOneSet` (00177'den sonra canlı kümeyi devreder; devir kalıbı seçim 14).
+- **Bilerek genişleyenler:** `TestSuspension_TheSection47Table`, `TestScopes_EveryAuthenticatedRouteIsInTheTable`,
+  `TestOAuthScope_PendingUserApprovalIsAGate`, `TestOAuthRequest_TheScopeBitsAreFrozen`, `TestOAuthRequest_TheCookieHasASizeBound`.
+
+**D testleri.** Bu karta düşen PAGES §D grubu yoktur (Faz F tablosunun satırı `—`).
+
+**Adlandırılmış bedeller.**
+- Bağlı işletmede panel dilim yazamaz; plan RMS gelene dek boş kalabilir (seçim 5).
+- Askıdaki bağlı işletmede planı kimse yazamaz (seçim 10).
+- Bir günde etiket Taptime'dan, dilim RMS'ten gelir; RMS'in dilimi izinli günü reddeder (seçim 7).
+- Panelin etiketi RMS'in yazdığı dilimi, RMS'e haber verilmeden kaldırır; RMS bunu ancak bir sonraki okumada görür (K-c, seçim 7).
+- RMS çalışılan bir dilimin altında bir dinlenme etiketi bırakabilir; panel ikisini aynı hücrede birlikte gösterir ve dilim o birimin
+  planlı günü sayılır (N1, seçim 7; `shiftplan.PlannedDays` `days.go:79-81`).
+- Bekleyen bir izin sınıfı talebi de `/v1` dilimini reddeder; talep reddedilene ya da iptal edilene dek RMS o güne dilim yazamaz (N2).
+- `/v1` satırında kişi adı yoktur; günlük bağlı sistemi ve anahtarı gösterir (seçim 4, 11).
+- Plan yazması sürdükçe işletme satırına yazan işlemler bekler (seçim 6).
+- Her replace yeni `id`'ler doğurur; RMS anahtarla eşler (M17-44 seçim 6).
+- RMS departmanı ancak okumadan öğrenir (seçim 2).
+- Bağlı işletmede günü boşaltan panel yazmasını yalnız Go kapısı reddeder; kemer onu etiketin kaldırmasından ayıramaz (seçim 5).
+- **Sıra bedeli:** 00177 00176'nın gövdeleri üstüne kurulur ve goose `-allow-missing`'siz koşar; M17-44b M17-47'nin 00176'sından önce
+  inemez, M17-47 kayarsa M17-44b de bekler (seçim 14).
+- Kapanış ve uç aynı sürümde gelmezse plan ya iki kaynaktan yazılır ya da hiç yazılmaz (sıra kuralı, seçim 5).
+
+**Kapsam dışı.**
+- `/v1`'de kopyalama, şablon ve toplu yazma.
+- İzin ve etiketin `/v1` yazması (D1: izin Taptime'ındır; M17-45 yalnız okur).
+- Planın okunması (M17-44), hafta kilidinin yayılması (M17-47).
+- Bağlı olmayan işletmede `/v1` plan yazması.
+- Plan için webhook bildirimi.
 
 ## M17-46 — Düzeltmelerin sürümlü akışı (karar kartı, 3. yazım)
 
@@ -12137,7 +12567,7 @@ CONTROL taşır.
 
 ## M17-45 — `/v1`: onaylı iznin okuması (taslak kart, 4. yazım)
 
-> **Durum: Parça 1 ve Parça 2 yazıldı (dal `m17-45-leave`, 2026-12-25); denetim bekler. Koordinatör kararı (2026-12-25): (a).** M17-45 yalnız **onaylı** izni okur; tek kapsam (ad önerisi `leave:read`)
+> **Durum: indi — parti 10 ile paylaşılan dalda `8ac33dcc` (Parça 2 `47bddbc3`, dal `m17-45-leave`, 2026-12-25). Koordinatör kararı (2026-12-25): (a).** M17-45 yalnız **onaylı** izni okur; tek kapsam (ad önerisi `leave:read`)
 > vardır; `/v1` hiçbir izin yazmaz: `POST` yok, yazarsız kayıt yok, `origin = 'api'` yok. Migration **00175** yalnız kapsamı genişletir
 > ve 00173'ün gövdelerinden başlar (numara koordinatörün; ayırma tablosundaki 00173–00176 satırını A yazar, bu kart tabloya dokunmaz).
 > 00175 bu kart için ancak M17-44 (00173 ve 00174) ortak dala girdikten sonra ayrılmış sayılır; o güne dek numara bir öneridir (D2).
@@ -13142,16 +13572,16 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 
 > **Durum: TASLAK — kod yok (2026-12-25).** Kart, M17-41'in kapanış biçimini Faz F'ye uygular ve M17'nin fazlar arası kapanış notunu
 > ekler. Hazırlığı koordinatörün istediği yerel kontrol listesidir. Atıflar ortak dalın `ab6fef2c`'sinedir; kapanış her satırı yeniden okur.
-> S1, S3, S5 ve S6 koordinatörün kararıdır (2026-12-25). S2 ve S7 koordinatörün sorusudur, S4 kullanıcının sorusudur; üçü de
-> cevaplanmadı (aşağıda *"Kararlar ve sorular"*). **Hiçbir satır CI onu göstermeden kapanmaz.**
+> S1, S2, S3, S5, S6 ve S7 koordinatörün kararıdır (2026-12-25). S4 kullanıcının sorusudur, cevaplanmadı (aşağıda *"Kararlar ve
+> sorular"*). **Hiçbir satır CI onu göstermeden kapanmaz.**
 
-- **Bağımlılık:** S1 (a) ve S2 (a)'nın kapsamında şu kartlar birleşmiş olmalı:
+- **Bağımlılık:** S1 ve S2'nin kapsamında şu kartlar birleşmiş olmalı:
   - M17-42 (00166), M17-43 (00167), M17-46 (00168), M17-53, M17-47q;
   - M17-44 (00173, 00174);
-  - M17-45 (Parça 1 indi; Parça 2: 00175, `leave:read`);
-  - M17-47 (00176; U6, U10 ve U12'ye bağlı, S2).
+  - M17-45 (Parça 1 ve Parça 2: 00175, `leave:read`).
 
-  M17-44b (00177), M17-54, M17-55 ve M17-56 bu kartın dışındadır (S1).
+  M17-47'nin kodu (00176; U6, U10 ve U12'ye bağlı) bu kapanışın dışındadır (S2). M17-44b (00177), M17-54, M17-55 ve M17-56 da
+  dışındadır (S1); M17-44b ayrıca M17-47'yi bekler (S2).
 - **Kırmızı çizgi:** hepsi (güvenlik denetimi).
 - **Araç:** agent `tappa-security-auditor` · **Mercek: iki**
 - **Commit:** `docs(plan): close M17 phase F` ve ayrı commit olarak `docs(plan): close M17`. Pilot senaryo testi, kodu olduğu için ayrı
@@ -13174,7 +13604,7 @@ Kapanış notunun ilk cümlesi bu ayrımı söyler.
   `TestHoldinglessViews_AreByteIdenticalToTheGolden` için iddia edilir. Bağlı işletmede (`tenants.rms_connected_at` dolu) değişen yüzler
   M17-54/55'indir; S1 (a)'da ikisi bu kapanışta yoktur.
 - **Devir:** Faz F'nin devir notları ve *"Faz F'ye devir — yeri yok"* listesi (M17-41'in kapanış notu taslağı) yeniden okunur. Yerini
-  bulmayan madde M17'nin kapanış notundaki *"M17 sonrası"* listesine gider (S7).
+  bulmayan madde `docs/backlog.md`'ye tarihli, kaynağını adlandıran bir satır olur (S7).
 
 **Kapsam — pilot (S3, karar).** Pilot, demo biçiminde bir uçtan uca **senaryo testidir**, CI'ın veritabanında koşar. Seed'in demo
 işletmelerini kullanmaz: test iki **taze**, demo biçiminde işletme kurar — biri bağlı, öteki bağlı değil ve başka bir holding'de.
@@ -13185,8 +13615,8 @@ Bu bilinçlidir: seed işletmelerine işaret koymak onları okuyan öteki testle
   M17-47 kapanıştaysa RMS'in hafta kilidi ve kilitli haftaya dokunuş. Son adım anahtarları kapatır: önce akış, sonra işaret.
 - **Kimlik:** bekleyen kapsamların grant'i ürün yolundan doğmaz (`ab6fef2c`), test onu sahip bağlantısıyla tohumlar (M17-44'ün
   `seedPendingGrant` emsali). API anahtarı yolu kapsam sormaz.
-- **Yeni bağımlılık yok.** Testin adı `Pilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes`'tır (`Test` önekiyle;
-  ortak dala parti 11'de girer, o güne dek önek yazılmaz); büyük koşuya girer.
+- **Yeni bağımlılık yok.** Test `TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes`'tır
+  (`internal/handler/api/pilot_db_test.go`, parti 11); büyük koşuya girer.
 - **Üretim pilotu bu kartın değildir ve bu test onun yerini tutmaz.** Gerçek işletmelerle üretim pilotu satır 21'de kalır; kullanıcı ve
   ops adımıdır. İşletme başına, deploy'dan sonra, her biri ayrı ve tarihli kullanıcı
   sözüyle yapılır; Q13 kapısına ve H1–H4'e bağlıdır (aşağıda satır 21). M17-37'nin parity yayını emsalidir.
@@ -13200,7 +13630,7 @@ Bu bilinçlidir: seed işletmelerine işaret koymak onları okuyan öteki testle
 - **PAGES §D eşlemesi:** her grubun durumu. Faz F'nin bu tabloda satırı yoktur; not bunu söyler.
 - **`main` önkoşulları tek listede:** Q13 kapısı, `m17-main-prep` birleştirmesi (fast-forward değil), H1–H4, Faz F'nin deploy listesi
   (`deploy/README.md`, *"Faz F deploy listesi"*) ve Faz A, B, D'nin listeleri.
-- **M17 sonrası:** numarasız *"Sonra"* listesi ve yeri olmayan devir maddeleri, her biri kaynağının satırıyla (S7).
+- **M17 sonrası:** numarasız *"Sonra"* listesi ve S7'nin `docs/backlog.md` satırları, satırlarıyla listelenir.
 - **`state.md`:** ledger, *"ŞU AN"* ve oturum notu. Kart `done` olmadan önce lens ve üçüncü göz ONAY'ı gerekir.
 
 **Kabul — kontrol listesi.** Her satır kanıtını bir testin ya da bir CI koşusunun adıyla verir. Bu taslağın yazıldığı gün hiçbir satır
@@ -13208,15 +13638,15 @@ kapalı değildir.
 
 | # | Kapı | Kapanış koşulu ve kanıtı | Sahibi | Durum (2026-12-25) |
 |---|---|---|---|---|
-| 1 | **Büyük testler bir kez** | Yukarıdaki tek koşu, numarasıyla. Faz F'nin bütün kartları birleştikten sonra koşar (S1, S2). | koordinatör | açık — M17-45 Parça 2'yi, M17-47'yi (S2) ve pilot testini bekler |
+| 1 | **Büyük testler bir kez** | Yukarıdaki tek koşu, numarasıyla. S1 ve S2'nin kapsamındaki kartlar birleştikten sonra koşar; M17-47'nin kodu bu koşuya girmez (S2). | koordinatör | açık — pilot testini bekler |
 | 2 | **Katalog** | `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist` dökümden satır satır okunur (`TAPPA_PRIVCATALOG_DUMP=1`). Faz F'nin satırları: 00166 (iki `op_*` yazarı, `tenants`'ın iki sütunu), 00167, 00168 (`tappa_feedwriter`'ın sütun düzeyi okuması), 00173, 00175, 00176. | yapıcı | açık — 00175, 00176 |
-| 3 | **Rota envanteri ve askı** | Panel: `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`, `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`. `/v1`: `TestEmployees_SuspensionClassesAreSection10` ve her yeni rotanın kapsam satırı (`internal/handler/api/scope.go`): `/v1/shifts`, M17-45'in okuması, M17-47'nin kilit yazması. | yapıcı | açık |
-| 4 | **Tap yolu** | Yukarıdaki *Tap yolu* maddesi; satır 1'in koşusu. | yapıcı · kullanıcı (§5 metni, U6) | açık — U6, S2 |
+| 3 | **Rota envanteri ve askı** | Panel: `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`, `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`. `/v1`: `TestEmployees_SuspensionClassesAreSection10` ve her yeni rotanın kapsam satırı (`internal/handler/api/scope.go`): `/v1/shifts`, M17-45'in okuması (`GET /v1/leave`: `TestLeaveAPI_TheGateIsTheRMSMarkAndASuspensionKeepsTheReadOpen`). M17-47'nin kilit yazması S2'de bu kapanışta yoktur. | yapıcı | açık |
+| 4 | **Tap yolu** | Yukarıdaki *Tap yolu* maddesi; satır 1'in koşusu. | yapıcı · kullanıcı (§5 metni, U6) | açık — S2'de M17-47'nin kodu dışarıda: tap yolu değişmez |
 | 5 | **Goldenlar** | Yukarıdaki *Goldenlar* maddesi; satır 1'in koşusu. | yapıcı | açık |
 | 6 | **OAuth kapsamları** | Kapalı küme, çerez bit konumları (8 `shifts:read`, 9 `leave:read`, 10 `weeks:write`; `TestOAuthRequest_TheScopeBitsAreFrozen`), en kötü çerez boyu (`TestOAuthRequest_TheCookieHasASizeBound`, hesaplanır), bekleyen liste (`TestOAuthScope_PendingUserApprovalIsAGate`, `TestOAuthScope_EveryUnapprovedSentenceIsPending`). Kapanış her kapsamın durumunu tek tabloda yazar: onaylı mı, bekliyor mu. Çıkış yalnız koordinatörün USER onayını yazdığı değişiklikte olur (U12). | yapıcı · kullanıcı (cümleler) | açık — S5'in listesi `ab6fef2c`'de; `leave:read` M17-45 Parça 2 ile, `weeks:write` M17-47 ile |
-| 7 | **Geri alma (Down)** | Her Faz F migration'ının Down'u: satırsızda temiz, satırlıda 55000 (satır tutan dosyada), `tappa_app`'le 42501. Testleri: `TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165`, `TestEmployment00167_TheDown`, `TestFeedVoids00168_TheDown`, `TestShiftsRead00173_TheDown`, `TestShifts00174_ThePeriodIndexGoesBack`. 00175 ve 00176'nın testleri kartları birleşince adıyla okunur. | yapıcı | açık — 00175, 00176 |
+| 7 | **Geri alma (Down)** | Her Faz F migration'ının Down'u: satırsızda temiz, satırlıda 55000 (satır tutan dosyada), `tappa_app`'le 42501. Testleri: `TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165`, `TestEmployment00167_TheDown`, `TestFeedVoids00168_TheDown`, `TestShiftsRead00173_TheDown`, `TestShifts00174_ThePeriodIndexGoesBack`, `TestLeaveRead00175_TheDown`; gövde zinciri `TestLeaveRead00175_TheBodiesAre00173sWithTheOneEdit`; dolu veritabanında Faz F'nin Up/Down yürüyüşü `TestFazF_TheMigrationsRunOnAPopulatedDatabase` (00175 dahil). 00176 S2'de bu kapanışta yoktur. | yapıcı | açık — satır 1'in koşusu |
 | 8 | **Migration numarası** | Ayırma tablosu (`deploy/README.md`, *"Migration numarası ayırma tablosu"*) `main`'e, M16 Faz H'ye (00169–00172) ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık |
-| 9 | **Deploy bölümü** | *"Faz F — deploy günü"* bölümü Faz F'nin bütün dosyalarını sıra, kilit ve `lock_timeout` satırlarıyla taşır; 00174'ün üretim satır sayımı adımı dahil. | yapıcı · koordinatör | açık — 00175, 00176 |
+| 9 | **Deploy bölümü** | *"Faz F — deploy günü"* bölümü Faz F'nin bütün dosyalarını sıra, kilit ve `lock_timeout` satırlarıyla taşır; 00174'ün üretim satır sayımı adımı dahil. Bölüm bugün 00122–00175'i taşır (B15). 00175'in kanıtı: `lock_timeout` `TestLeaveRead00175_OpensWithASecondsLockTimeout`, indeksin planı `TestLeaveAPI_TheWindowIsAnIndexCondition`, yayına giden yüzeyde rota `TestLeave_IsOnTheShippedSurface`. | yapıcı · koordinatör | açık — satırlar kapanışta yeniden okunur; 00176 S2'de yok |
 | 10 | **Plan maliyeti** | Ölçümler tek tabloda, CI günlüğünden okunur (`gh run view <id> --log`, adım *"The seed's query plans, printed"*). (a) `/v1/shifts`'in imleç ve aralık ölçümü (`TestShiftsAPI_TheRangeIsAnIndexCondition`, ölçer ve loglar, sınamaz; M17-44'ün adlı bedeli bu koşuyu anar). (b) 00168'in sentetik kilit süresi (`TestFeedVoids00168_HowLongItsLocksAreHeld_Small`, `TestFeedVoids00168_HowLongItsLocksAreHeld_Medium`; sayılar `-v` ile basılır). | yapıcı | açık |
 | 11 | **Kapsam ölçümü** (S6) | Faz E'nin kapsam adımı aynen koşar (`internal/domain/overtime`, `internal/domain/parity`). Faz F yeni bir saf domain paketi eklemedi; not bunu söyler. **Koşullu:** M17-47 `internal/domain/tap`'e dokunursa (U6 "evet": karar motoruna yeni vakalar), kapanış `go test -cover ./internal/domain/tap`'i de CI'da bir kez ölçer, CLAUDE.md §8'in %90+ hedefine karşı; sonuç `state.md`'ye yazılır. | koordinatör | açık — satır 1'in koşusu; tap ölçümü U6'ya bağlı |
 | 12 | **Güvenlik denetimi** | `tappa-security-auditor` Faz F'nin birleşmiş diff'ini (`3f79c9a5`'ten Faz F'nin son ucuna) okur. Odaklar: §4.3 (sürüm 2 olayı append-only, `punch_events`'in yazarları), §4.5 (`/v1` okumalarının iki kemeri, `op_*` yazarları), §7 (OAuth ve `/v1` 503 sınıfları), K6 (izin tipi `/v1`'e çıkmaz, U7). Bulgu varsa düzeltilir ve yeniden denetlenir. | koordinatör (ajan) · yapıcı (düzeltme) | açık |
@@ -13224,9 +13654,9 @@ kapalı değildir.
 | 14 | **ADR notları** | ADR 0054: bütün maddeler kabul edilmiş ya da tarihli; taslak notlar M17-44'ünki (30 Aralık'ta kullanıcıya bilgi) ve M17-47'ninkidir. ADR 0047: çerez ve bekleyen liste notları yazıldı. ADR 0052'ye *"Faz F kapandı"* notu iskelet olarak yazılır, kullanıcının kabulünü bekler. | koordinatör · kullanıcı (kabul) | açık |
 | 15 | **CLAUDE.md** (S4) | Faz F'nin §3 satırları yok: `employmentapi.go`, RMS işareti, akış anahtarı, `/v1/shifts`, manuel kayıt okuması. U6 "evet" ise §5'in guardrail paragrafı. Q96 usulü: ayrı `docs(claude)` commit'i, kullanıcı onayıyla. | koordinatör · kullanıcı | açık — S4 |
 | 16 | **Kart durum satırları** | Bayat satırlar düzeltilir: M17-53'ün durumu (*"CI bekliyor"*; kodu `f49b2f9d` ile ortak dalda), *Açık sorular*'da Q79, Faz F tablosunun M17-44 ve M17-45 satırları. | yapıcı | açık |
-| 17 | **Devir** | Yukarıdaki *Devir* maddesi; yerini bulmayan madde M17 kapanış notuna (S7). | yapıcı | açık — S7 |
+| 17 | **Devir** | Yukarıdaki *Devir* maddesi; yerini bulmayan her madde `docs/backlog.md`'ye tarihli, kaynağını adlandıran bir satır olur ve M17'nin kapanış notu onları satırlarıyla listeler (S7). | yapıcı | açık |
 | 18 | **Adlı bedeller (özet)** | Faz F kartlarının adlı bedelleri tek listede (aşağıda). | yapıcı | açık |
-| 19 | **Pilot senaryo testi** (S3) | Yukarıdaki *Kapsam — pilot*: iki taze, demo biçiminde işletme (biri bağlı; öteki bağlı değil, başka bir holding'de), seed işletmeleri değil; büyük koşuda yeşil. Gerçek işletmelerle üretim pilotunun yerini tutmaz (satır 21, kullanıcı/ops). | yapıcı | açık — kod parti 11'de |
+| 19 | **Pilot senaryo testi** (S3) | Yukarıdaki *Kapsam — pilot*: iki taze, demo biçiminde işletme (biri bağlı; öteki bağlı değil, başka bir holding'de), seed işletmeleri değil; büyük koşuda yeşil. Gerçek işletmelerle üretim pilotunun yerini tutmaz (satır 21, kullanıcı/ops). Test: `TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes` (`internal/handler/api/pilot_db_test.go`). | yapıcı | **kapandı** — test parti 11'de (`m17-48-pilot` `aa5c5804`, CI 51815029438 yeşil) |
 | 20 | **M17'nin kapanış notu** | Yukarıdaki *Kapsam — M17'nin kapanış notu*. | yapıcı · koordinatör | açık |
 | 21 | **Üretim pilotu ve yayın** | Bu kartın kapanış koşulu **değildir**; adıyla açık durur. Q13 kapısı, H1 (canlıya çıkış), H2 (`main`), H3 (işletme başına anahtar), H4 (üretimde OAuth kapsamları); deploy listesinin geri alma provası ve 00168'in üretim kopyasında kilit ölçümü; duyuru metni onayı. Faz D ve E'nin kullanıcı adımları da burada listelenir: parity yayını, T22 (a) sayımı, ADR 0052 *"Faz E kapandı"* kabulü. | kullanıcı · ops | **kullanıcı adımı** |
 
@@ -13247,10 +13677,17 @@ kapalı değildir.
   - Dört kart kapanış notunda *"30 Aralık cevabına bağlı, Faz F dışı"* diye adıyla durur. M17-54/55/56 kendi durum satırında zaten
     *"Faz F'nin dışındadır"* der.
   - Cevap "evet" gelirse kartların kendi ek kapanışı ve onun tek büyük koşusu olur. Bunun bedeli ikinci bir büyük koşudur.
-- **S2 — M17-47 gecikirse kapanıştan çıkar mı?** *Tür: koordinatörün plan sorusu* (sıra ve kapsam; kullanıcı kararı gerektirmez).
-  **Öneri (a):** U6/U10/U12 kapanış gününe dek gelmezse M17-47 kapanıştan çıkar ve Faz F *"D6 hariç kapandı"* diye yazılır. Çıkanlar:
-  D6 (a) (RMS kilidi ve geç dokunuşun `flag`'i), panelin bağlı işletmedeki kilit kapanışı, `weeks:write`, 00176, motor adımı ve vakaları.
-  M17-47q M17-47'yi beklemeden indi. (b) kapanış M17-47'yi bekler.
+- **S2 — M17-47 ve kapanış. karar (koordinatör yetkisiyle, 2026-12-25): Faz F M17-47'nin kodu olmadan kapanır.**
+  - M17-47'nin kartı ONAY'lıdır; kodu U6, U10 ve U12'yi bekler. Kapanış notu onu adıyla yazar: Faz F *"D6 hariç kapandı"*.
+  - Çıkanlar: D6 (a) (RMS kilidi ve geç dokunuşun `flag`'i), panelin bağlı işletmedeki kilit kapanışı, `weeks:write`, 00176, motor adımı
+    ve vakaları. M17-47q M17-47'yi beklemeden indi.
+  - **Sıralama:** M17-44b de M17-47'yi bekler. 00177, 00176'nın gövdelerinin üstüne kurulur (gövde zinciri 00173 → 00175 → 00176). Ama
+    yalnız numara sırası da yeter: goose `-allow-missing`'siz koşar (`internal/db/txclient_test.go`'nun 2026-11-18 notu). 00177 uygulanmış
+    bir veritabanı 00176'yı sonradan alamaz ve yeniden kurulmak zorunda kalır.
+  - M17-47'nin cevabı "hayır" olursa 00176 yine ayrılmış kalır. M17-44b'nin kapsam parçası o zaman 00175'in gövdelerinin üstüne, yeni bir
+    kararla yeniden kurulur.
+  - M17-44b'nin kartı (ortak dala parti 11'de girer) bu sıralama bedelini kendisi adlandırır. Bedel şudur: RMS'in planı yazması ve
+    panelin dilim kapanışı, M17-47 inene ya da "hayır" cevabıyla yeniden kurulana dek kodlanamaz ve birleştirilemez.
 - **S3 — Pilot. karar (koordinatör yetkisiyle, 2026-12-25): (a)** iki taze, demo biçiminde işletmeyle senaryo testi — biri bağlı, öteki bağlı
   değil ve başka bir holding'de; seed işletmeleri değil (*Kapsam — pilot*). Test üretim pilotunun yerini tutmaz; gerçek işletmelerle
   üretim pilotu kullanıcı ve ops adımıdır, Q13 ve H1–H4'e bağlıdır (satır 21). Gerekçe: README'nin Q13 kapısı M17'nin, Faz F dahil, `main`'e
@@ -13266,9 +13703,10 @@ kapalı değildir.
   yalnız `internal/domain/retention` (M16-63, M17'nin değil) ve `test/dbenv`'dir; %90 hedefi `internal/oauth` ve `internal/handler/api`
   için konmamıştır. **Koşul (üçüncü göz D-1, 2026-12-25):** M17-47 `internal/domain/tap`'e dokunursa (U6 "evet") adım
   `go test -cover ./internal/domain/tap`'i de ölçer; hedef CLAUDE.md §8'in %90+'ıdır.
-- **S7 — Yeri olmayan devir maddeleri.** *Tür: koordinatörün plan sorusu.* Maddeler: bordro ihracı, `/v1`'in fazla mesai ve iptal
-  uçları, ad normalizasyonu ve pasif çalışanın yeniden açılması. **Öneri (a):** M17'nin kapanış notunda *"M17 sonrası — numarasız"*
-  listesine yazılır, her biri kaynağının satırıyla. (b) her biri için şimdi bir kart açılır.
+- **S7 — Yeri olmayan devir maddeleri. karar (koordinatör yetkisiyle, 2026-12-25).**
+  - Maddeler: bordro ihracı, `/v1`'in fazla mesai ve iptal uçları, ad normalizasyonu, pasif çalışanın yeniden açılması.
+  - Her biri `docs/backlog.md`'ye tarihli, kaynağını (kartı ve bölümü) adlandıran bir satır olarak yazılır.
+  - M17'nin kapanış notu onları backlog satırlarıyla listeler. Şimdi kart açılmaz.
 
 **Kapsam dışı.** Canlıya çıkış, `main`'e birleştirme, işletme başına anahtar açılışı ve üretimde kapsam verilmesi (H1–H4; her biri ayrı
 kullanıcı sözü); 30 Aralık kartlarının kodu (S1); Q13'ün işi.

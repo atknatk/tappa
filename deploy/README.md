@@ -7180,13 +7180,14 @@ yeniden ölçülür.
 ### Migration numarası ayırma tablosu
 
 > Yazıldı 2026-12-24. Henüz dosyası olmayan ya da yeniden numaralanacak migration'ların **tek** ayırma kaydı; kartlar ve plan notları
-> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00174'tür (Faz F, M17-44; `a92e8cc9`'dan beri ortak dalda); parti 10 (M17-45, 00175) inince 00175 olur.
+> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00175'tir (Faz F, M17-45; `8ac33dcc`'den beri ortak dalda, parti 10).
 
 | Aralık | Sahibi | Durum |
 |---|---|---|
 | 00166–00168 | Faz F: M17-42 (00166), M17-43 (00167), M17-46 (00168) | ayrıldı |
 | 00169–00172 | M16 Faz H: bugünkü 00118–00121 (`m16-55-business-deletion` dördünü taşır; öteki Faz H dalları 00118–00120'yi), sırasıyla 00169–00172 | ayrıldı |
-| 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175, `leave:read` kapsamı ve `leave_records_tenant_start_idx` — `GET /v1/leave`'in dönem okuması, seçim 8; `leave_records` sıcak tablo değildir), M17-47 (00176), M17-44b (00177, yer tutucu). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
+| 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175, `leave:read` kapsamı ve `leave_records_tenant_start_idx` — `GET /v1/leave`'in dönem okuması, seçim 8; `leave_records` sıcak tablo değildir), M17-47 (00176), M17-44b (00177, `shifts:write` kapsamı). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
+| 00178 | Faz F: M17-44b (plan kısmı — `planned_shifts` ve `shift_log`'un `source` sütunları ve kemerleri; sıcak tablo kuralıyla ayrı dosya). Koordinatör ayırdı, 2026-12-25 (M17-44b K-e) | ayrıldı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
 bu tablo bütün uzak dallara karşı yeniden doğrulanır; tablo doğrulanmadan hiçbir dosya yeniden numaralanmaz. goose `-allow-missing`'siz
@@ -7602,10 +7603,11 @@ yeni bir kişisel veri tablosu eklemez (00163–00175'te kalıcı `CREATE TABLE`
 `TEMP`'tir), bu yüzden kapıya madde eklemez. Hazırlık olarak
 *"Q13 kuru sayımı"* (aşağıda, M16-63) yalnız sayar; süre seçmez, anonimleştirmez.
 
-### Ayrılmış numaralar 00169–00177 — durum (2026-12-25, bütün uzak dallar)
+### Ayrılmış numaralar 00169–00178 — durum (2026-12-25, bütün uzak dallar)
 
-Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168 ile 00169–00172'yi taşır. Bu bölüm tabloyu
-değiştirmez (M17-44'ün birleşmesi 00173–00177 satırını ve 00173, 00174'ün kilit satırlarını getirir). 00173–00177'nin sahipleri koordinatörün 2026-12-25 numaralamasıdır: M17-44'ün indeks dosyası 00177'den 00174'e
+Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168, 00169–00172, 00173–00177 ve 00178'i taşır. Bu
+bölüm tabloyu değiştirmez, dosyaların durumunu söyler. 00173–00178'in sahipleri koordinatörün 2026-12-25 numaralamasıdır (00178: M17-44b
+K-e, plan kısmı): M17-44'ün indeks dosyası 00177'den 00174'e
 yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `git ls-tree --name-only <dal> db/migrations/` ile okundu:
 
 | Numara | Sahibi | Durum |
@@ -7613,9 +7615,10 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00169–00172 | M16 Faz H | ayrıldı; dosyalar hâlâ 00118–00121 adıyla dallardadır: `m16-55-business-deletion` 00118–00121; `m16-51-staff-password`, `m16-52-password-signin` ve `m16-store` 00118–00120 |
 | 00173 | M17-44 (`shifts:read` kapsamı) | ortak dalda, `a92e8cc9`'dan beri (`00173_add_the_shifts_read_scope.sql`) |
 | 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | ortak dalda, `a92e8cc9`'dan beri (`00174_index_the_plan_by_day.sql`) |
-| 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | parti 10 taşıyıcısında (`m17-batch10`, `m17-45-leave` `47bddbc3`'ten; `00175_add_the_leave_read_scope.sql`); ortak dala parti 10 ile girer |
+| 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | ortak dalda, `8ac33dcc`'den beri (parti 10; `00175_add_the_leave_read_scope.sql`) |
 | 00176 | M17-47 (kilit) | dosya hiçbir dalda yok |
-| 00177 | M17-44b | yer tutucu; dosya hiçbir dalda yok |
+| 00177 | M17-44b (`shifts:write` kapsamı) | dosya hiçbir dalda yok; kart `m17-44b-card` dalında |
+| 00178 | M17-44b (plan kısmı) | dosya hiçbir dalda yok; koordinatör 2026-12-25'te ayırdı |
 
 M17-44'ün iki numarası (00173, 00174) `a92e8cc9`'da ortak dala girdi; tablonun kuralı gereği numara `main`'e birleştirme anında
 yeniden doğrulanır. M17-44 tablo ve kişisel veri eklemez (00173 kapsam listelerini, 00174 bir indeksi değiştirir; ikisinde de
