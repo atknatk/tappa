@@ -98,6 +98,14 @@ spec:
           restartPolicy: Never
           # This pod calls no Kubernetes API.
           automountServiceAccountToken: false
+          # Faz 2 (2026-12-10): DB db1 main'de (10.0.0.20); pod'lar db1'de (tier=prod, taint NoSchedule).
+          nodeSelector:
+            tier: prod
+          tolerations:
+            - key: tier
+              operator: Equal
+              value: prod
+              effect: NoSchedule
           securityContext:
             runAsNonRoot: true
             runAsUser: 65532
