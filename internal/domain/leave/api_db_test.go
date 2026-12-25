@@ -111,6 +111,12 @@ func TestLeaveAPIDB_ReachedApprovalIsListedAndNothingElse(t *testing.T) {
 	w.step(byStep, "approved", w.head)
 	confirmed := w.planned(e, "weekly_off", w.day(9), w.owner)
 	w.step(confirmed, "approved", w.owner)
+	// The same arm through the real Service.Confirm (TestConfirmDB's fixture: branch A confirms the employee's weekly
+	// off), so the listing is held to what the panel writes, not only to a hand-made step.
+	confirmedByService := w.planned(e, "weekly_off", w.day(21), w.owner)
+	if st, err := w.svc.Confirm(context.Background(), w.as(w.branchA), confirmedByService); err != nil || st != leaverules.Approved {
+		t.Fatalf("PREMISE: Service.Confirm on a weekly off: %v, %v; want approved", st, err)
+	}
 	submittedThenApproved := w.planned(e, "annual", w.day(10), w.owner)
 	w.step(submittedThenApproved, "submitted", w.branchA)
 	w.step(submittedThenApproved, "approved", w.head)
@@ -172,6 +178,7 @@ func TestLeaveAPIDB_ReachedApprovalIsListedAndNothingElse(t *testing.T) {
 		{"born approved", bornApproved, listed, true, APIClassPaid, APIApproved},
 		{"approved by a step", byStep, listed, true, APIClassPaid, APIApproved},
 		{"a planned label confirmed", confirmed, listed, true, APIClassRest, APIApproved},
+		{"a planned label confirmed through Service.Confirm", confirmedByService, listed, true, APIClassRest, APIApproved},
 		{"a label submitted, then approved", submittedThenApproved, listed, true, APIClassPaid, APIApproved},
 		{"approved, then cancelled", approvedThenCancelled, listed, true, APIClassPaid, APICancelled},
 		{"a day off, approved", dayOff, listed, true, APIClassRest, APIApproved},
@@ -407,9 +414,9 @@ func TestLeaveAPIDB_TheWindowsEdges(t *testing.T) {
 }
 
 // TestLeaveAPIDB_TheCursorsWalk (Kabul 5, D5, choice 3): four approved records walked one per page. Between the second
-// and the third page a pending record BEHIND the cursor is approved and the fourth record AHEAD of it is cancelled: the
-// walk sees each of the four exactly once -- the fourth as cancelled -- and not the one approved behind it; the next
-// read of the period has it.
+// and the third page a pending record BEHIND the cursor is approved, a NEW approved record is inserted behind it, and
+// the fourth record AHEAD of it is cancelled: the walk sees each of the four exactly once -- the fourth as cancelled --
+// and neither the one approved nor the one inserted behind it; the next read of the period has both.
 func TestLeaveAPIDB_TheCursorsWalk(t *testing.T) {
 	w := newLeaveWorld(t)
 	from, to := w.day(14), w.day(20)
@@ -423,12 +430,14 @@ func TestLeaveAPIDB_TheCursorsWalk(t *testing.T) {
 	var order []uuid.UUID
 	var status []APIStatus
 	var after *APICursor
+	var inserted uuid.UUID
 	for page := 0; ; page++ {
 		if page > 10 {
 			t.Fatal("the walk does not end")
 		}
 		if page == 2 {
 			w.step(behind, "approved", w.head)
+			inserted = w.record(rec{person: w.newPerson(nil), code: "annual", from: from, to: from, born: "approved"})
 			w.step(four[3], "cancelled", w.owner)
 		}
 		p := w.apiPage(from, to, after, 1)
@@ -459,9 +468,15 @@ func TestLeaveAPIDB_TheCursorsWalk(t *testing.T) {
 	if seen[behind] != 0 {
 		t.Error("the record approved behind the cursor is in the walk that passed it")
 	}
+	if inserted == uuid.Nil || seen[inserted] != 0 {
+		t.Errorf("the approved record inserted behind the cursor (%v) is in the walk that passed it: %d", inserted, seen[inserted])
+	}
 	again := w.apiListed(from, to)
 	if _, ok := again[behind]; !ok || again[four[3]].Status != APICancelled {
 		t.Errorf("the period's next read: %+v, want the record approved behind the cursor and the cancelled fourth", again)
+	}
+	if _, ok := again[inserted]; !ok {
+		t.Error("the period's next read does not list the approved record inserted behind the cursor")
 	}
 }
 

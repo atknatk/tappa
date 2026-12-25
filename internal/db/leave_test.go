@@ -2267,6 +2267,9 @@ func TestLeave00144_TheAllowListCatchesTheShapesTheCardNames(t *testing.T) {
 func TestLeave00144_TheOpenedFileIsOneFileAndNoMore(t *testing.T) {
 	goFiles, methods := leaveRepoGo(t), leaveMethods(t)
 	const opened = "internal/handler/api/leave.go"
+	if len(leaveOpenedFiles) != 1 {
+		t.Fatalf("leaveOpenedFiles opens %d files, want exactly one (M17-45's handler): %v", len(leaveOpenedFiles), leaveOpenedFiles)
+	}
 	if _, ok := leaveOpenedFiles[opened]; !ok {
 		t.Fatalf("PREMISE: %s is not an opened file", opened)
 	}

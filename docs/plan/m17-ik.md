@@ -11187,6 +11187,8 @@ Var olan üç akış testi değişmeden yeşil kalır.
 >   - §4.7 askı tablosunun hücresi;
 >   - ADR 0054 notu (seçim 14);
 >   - M17-20'nin görünürlük satırı (Kabul 10).
+>   - seçim 8'in `EXPLAIN` ölçümü ve indeks kararı (gereken indeks 00175'e girer);
+>   - seçim 13'ün sandbox ölçümü (rota ve `internal/sandbox/openapi.json`).
 > - **Kod kapısı:** üçüncü gözün ONAY'ından sonra kod başlar. Yeni kapsamın kodu tek çerez bütçesi kararı gelmeden birleşmez (seçim 9).
 > - **Önceki yazımlar:** 1. yazım `b27f22f1` (lens RED: bir ORTA, beş DÜŞÜK; üçüncü göz RED: bir KRİTİK, dört YÜKSEK, dokuz ORTA). 2.
 >   yazım itilmedi. Bu yazım (a)'ya göre baştan yazıldı. Lens ve üçüncü gözün (a)'dan sonra hâlâ geçerli bulguları adıyla işlendi:

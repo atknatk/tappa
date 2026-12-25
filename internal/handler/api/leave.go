@@ -90,6 +90,8 @@ type leaveRequest struct {
 }
 
 // leaveBinding is the digest a cursor carries of the walk it was issued for: the business and the range.
+// Unkeyed, as timesheetBinding (timesheets.go) and manualRecordsBinding are: the business read is the principal's,
+// never the cursor's, so a forged binding can at most skip within the caller's own list (security audit, part 1).
 func leaveBinding(tenantID uuid.UUID, from, to ledger.Date) string {
 	sum := sha256.Sum256([]byte("tappa/v1-leave\x00" + tenantID.String() + "\x00" + from.String() + "\x00" + to.String()))
 	return hex.EncodeToString(sum[:8])
