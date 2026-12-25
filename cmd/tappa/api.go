@@ -8,6 +8,7 @@ import (
 	"github.com/atknatk/tappa/internal/apikey"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/handler/api"
 	"github.com/atknatk/tappa/internal/httpx"
@@ -55,13 +56,14 @@ const (
 // no trail (TestAPIWiring_TheDirectoryRunsThroughTheShippedSurface).
 //
 // GET /v1/timesheets (API-14, ADR 0046) is handed timesheets -- run()'s *ledger.Reader, the PANEL's
-// report reader -- so the API's hours are the report's, computed by the same engine.
+// report reader -- so the API's hours are the report's, computed by the same engine. GET /v1/manual-records
+// (M17-53) reads through the same reader, so its switch is the one run() wires into it (UseCorrectionsSwitch).
 //
 // OAuth access tokens (issue #37, ADR 0047 §8.1) are resolved by grants -- run()'s *oauth.Server, the
 // authorization server the panel's consent and the token endpoint share -- so a token the token
 // endpoint mints under TAPPA_OAUTH_HMAC_KEY is one this chain resolves under the same key. GET
 // /v1/business reads through a tenant.BusinessCard built here.
-func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venues api.Locations, staff *tenant.Staff, extensions []api.Extension, timesheets api.Timesheets, log *slog.Logger, grants api.Grants) (httpx.Mounter, error) {
+func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venues api.Locations, staff *tenant.Staff, extensions []api.Extension, records *ledger.Reader, log *slog.Logger, grants api.Grants) (httpx.Mounter, error) {
 	if cfg.APIHost == "" {
 		log.Info("the integration API is off: TAPPA_API_HOST is not set, so /v1 answers 404 on every host",
 			integrationAPIState, integrationAPIOff)
@@ -89,7 +91,7 @@ func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venue
 	}
 	surface, err := api.New(api.Config{
 		Host: cfg.APIHost, Keys: chain, Grants: grants, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: work, Locations: venues,
-		Employees: staff, Employment: staff, Punches: punches, Directory: directory, Timesheets: timesheets, Business: business, Extensions: extensions, Log: log,
+		Employees: staff, Employment: staff, Punches: punches, Directory: directory, Timesheets: records, ManualRecords: records, Business: business, Extensions: extensions, Log: log,
 	})
 	if err != nil {
 		return nil, err

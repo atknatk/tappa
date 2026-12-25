@@ -46,6 +46,9 @@ var routeScopes = map[string]string{
 	http.MethodGet + " " + Prefix + directoryPath:   oauth.ScopeEmployeesRead,
 	http.MethodPut + " " + Prefix + locationPath:    oauth.ScopeLocationsWrite,
 	http.MethodGet + " " + Prefix + punchesPath:     oauth.ScopePunchesRead,
+	// M17-53: punches:read does not open it -- a grant for the feed never covered manual records (the guide called them
+	// the connected system's).
+	http.MethodGet + " " + Prefix + manualRecordsPath: oauth.ScopeManualRecordsRead,
 }
 
 // RouteScope is the scope an OAuth token needs for the authenticated route method+pattern, and

@@ -995,6 +995,96 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/manual-records:
+    get:
+      operationId: listManualRecords
+      summary: The records this business's managers entered by hand in a period, each with its status now.
+      description: |
+        The corrections made in Taptime: every check-in and check-out a manager of this business entered
+        by hand (and every one an approved claim wrote) whose time falls on the period's days, each with
+        its status AS IT IS WHEN READ. The punch feed carries no manual record; read this endpoint for
+        them, match each record by `id` and take its status from your latest read.
+
+        `status`: `counted` -- it counts (entered as it is, or flagged and approved); `awaiting` -- flagged,
+        no decision yet, in no figure; `rejected` -- flagged and refused, in no figure; `voided` -- a manager
+        voided it, in no figure (whatever it was before). `fromClaim` is true when the record is an
+        employee's claim a manager approved. A status changes later -- an approval, a void: read the open
+        period again before you pay, and close a period in your system only after its weeks are locked in
+        Taptime (a locked week takes no new manual record, decision or void).
+
+        The period: `from` and `to`, both required, are calendar dates (`YYYY-MM-DD`) in the business's
+        time zone (`period.timeZone`), both inclusive -- `to` on or after `from`, at most 31 days in all;
+        anything else is 400 with `details.parameters` and `details.maxDays`. A record belongs to the
+        calendar day of its OWN time, not to the day its shift started (`/v1/timesheets` counts a shift on
+        the day it started): a 02:00 check-out that closes the period's last evening is in the next
+        period's read -- read a day past the period's end to match it.
+
+        Who: this business's own employees only. A record this business wrote at a group partner's venue
+        is here with an API key: its `location` is the partner's venue, by `id`, `externalRef` and `name`
+        while the group lasts, by `id` alone after it ends. An OAuth access token's read leaves those
+        records out. The `employee` fields are the employee as they are when read.
+
+        The business's switch: until Taptime opens manual records for this business this endpoint is 404
+        `not_found` whatever the query -- not an empty page. Once open, only records entered from the
+        opening on are listed; earlier ones stay as your system recorded them.
+
+        Order and paging: records come in (`punchTime`, `id`) order, at most `limit` (default 500, at most
+        1000) a page. Pass `nextCursor` as `cursor` with the SAME `from` and `to` -- a cursor with another
+        range, or from another business, is 400. `nextCursor` is present exactly when `hasMore` is true.
+        A page is not a snapshot of the walk: a record voided between two pages reads `voided` on the
+        later one, and a record entered behind the cursor during a walk appears on the next read of the
+        period -- read the period from start to end, then match by `id`.
+
+        Only `from`, `to`, `cursor` and `limit` are accepted, each at most once; any other parameter, and
+        a query string that does not parse, is 400. No answer carries a note, the reason of a decision or
+        a void, who entered the record, a trust score, an e-mail address, a coordinate or a network
+        address. While the business is suspended this endpoint stays open.
+      x-error-codes: [invalid_request, body_too_large, unauthorized, api_disabled, insufficient_scope, not_found, rate_limited, unavailable]
+      security:
+        - bearer: []
+        - oauth: ["manual-records:read"]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: "The period's first day (YYYY-MM-DD), in the business's time zone, inclusive."
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: "The period's last day (YYYY-MM-DD), inclusive: on or after `from`, at most 31 days in all."
+          schema:
+            type: string
+            format: date
+        - name: cursor
+          in: query
+          required: false
+          description: "The `nextCursor` of the previous page of this walk, sent with the same `from` and `to`."
+          schema:
+            type: string
+            pattern: "^mnl_-?[0-9]+_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_[0-9a-f]{16}$"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManualRecordPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/business:
     get:
       operationId: getBusiness
@@ -1148,7 +1238,7 @@ components:
             "punches:read": The business's punch feed and history query, its own punches alone (GET /v1/punches).
             "employment:read": An employee's branch, employment details and pay type (GET /v1/employees/{ref}/employment). employees:read does not open it.
             "employment:write": Changing an employee's branch, employment details and pay type (PUT /v1/employees/{ref}/employment). employees:write does not open it.
-            "manual-records:read": Reserved for reading the records the business's managers enter by hand; no route of this version opens to it.
+            "manual-records:read": The records the business's managers entered by hand, with their status (GET /v1/manual-records). punches:read does not open it.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
@@ -1852,6 +1942,82 @@ components:
         hasMore:
           type: boolean
           description: The walk goes on; read the next page.
+    ManualRecordEmployee:
+      type: object
+      additionalProperties: true
+      required: [id, externalRef, employeeCode]
+      properties:
+        id:
+          type: string
+          pattern: "^emp_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        externalRef:
+          type: ["string", "null"]
+          description: null for an employee not bound to a reference yet.
+        employeeCode:
+          type: ["string", "null"]
+    ManualRecordLocation:
+      type: object
+      additionalProperties: true
+      required: [id, externalRef, name]
+      properties:
+        id:
+          type: ["string", "null"]
+          pattern: "^loc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          description: The venue the record was entered for; a group partner's venue for a record entered there.
+        externalRef:
+          type: ["string", "null"]
+          description: null for a venue not bound to a reference, and for a partner's venue after the group ends.
+        name:
+          type: ["string", "null"]
+          description: null for a partner's venue after the group ends.
+    ManualRecord:
+      type: object
+      additionalProperties: true
+      required: [id, employee, location, direction, punchTime, recordedAt, status, fromClaim]
+      properties:
+        id:
+          type: string
+          pattern: "^pch_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          description: The record's id -- the same as a punch's id would be; match by it.
+        employee:
+          $ref: "#/components/schemas/ManualRecordEmployee"
+        location:
+          $ref: "#/components/schemas/ManualRecordLocation"
+        direction:
+          type: string
+          enum: [in, out]
+        punchTime:
+          type: string
+          format: date-time
+          description: The time the manager entered for the check-in or check-out (UTC).
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the record was entered (UTC).
+        status:
+          type: string
+          enum: [counted, awaiting, rejected, voided]
+          description: The record's status when read; voided wins over the others.
+        fromClaim:
+          type: boolean
+          description: The record is an employee's claim a manager approved.
+    ManualRecordPage:
+      type: object
+      additionalProperties: true
+      required: [period, data, nextCursor, hasMore]
+      properties:
+        period:
+          $ref: "#/components/schemas/TimesheetPeriod"
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ManualRecord"
+        nextCursor:
+          type: ["string", "null"]
+          description: Pass as `cursor` (with the same `from` and `to`) for the walk's next page; null at its end.
+        hasMore:
+          type: boolean
+          description: The walk goes on; read the next page.
     Error:
       type: object
       additionalProperties: true
@@ -1918,7 +2084,7 @@ components:
         scope:
           type: string
           description: The OAuth scope the route needs (insufficient_scope; an OAuth access token only).
-          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read, employment:read, employment:write]
+          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read, employment:read, employment:write, manual-records:read]
   responses:
     BadRequest:
       description: "invalid_request or body_too_large: a parameter, header or body the contract refuses."
