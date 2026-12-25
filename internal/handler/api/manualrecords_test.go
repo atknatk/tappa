@@ -7,6 +7,7 @@ package api
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -139,6 +140,39 @@ func TestManualRecords_TheCursorIsCanonicalAndBound(t *testing.T) {
 	} {
 		if inManualRecordsWalk(at, from, to) {
 			t.Errorf("%s (%v) is read", name, at)
+		}
+	}
+}
+
+// TestManualRecords_TheQueryChecksTheCursorsBindingAndItsInstantApart: the query string reader refuses a cursor on each
+// of its two grounds alone -- the binding of the range it was issued for, and an instant no walk of the range can hold
+// -- so dropping either check from manualRecordsQuery turns one case here red. The surface's probe carries a cursor
+// that fails both, and could not tell them apart. CONTROL: a cursor right on both counts is read to its position.
+func TestManualRecords_TheQueryChecksTheCursorsBindingAndItsInstantApart(t *testing.T) {
+	tenantID := uuid.New()
+	from := ledger.Date{Year: 2026, Month: time.November, Day: 2}
+	to := ledger.Date{Year: 2026, Month: time.November, Day: 8}
+	bind := manualRecordsBinding(tenantID, from, to)
+	inside := ledger.ManualRecordsCursor{OccurredAt: time.Date(2026, time.November, 3, 9, 0, 0, 0, time.UTC), ID: uuid.New()}
+	query := func(cursor string) (manualRecordsRequest, *Problem) {
+		r := httptest.NewRequest("GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08&cursor="+cursor, nil)
+		return manualRecordsQuery(r, tenantID)
+	}
+	req, prob := query(formatManualRecordsCursor(inside, bind))
+	if prob != nil || req.after == nil || !req.after.OccurredAt.Equal(inside.OccurredAt) || req.after.ID != inside.ID {
+		t.Fatalf("CONTROL: a cursor of this range, inside its walk: %+v %v", req.after, prob)
+	}
+	for name, cursor := range map[string]string{
+		"this range's binding, an instant before its walk": formatManualRecordsCursor(
+			ledger.ManualRecordsCursor{OccurredAt: time.Date(2026, time.October, 30, 0, 0, 0, 0, time.UTC), ID: inside.ID}, bind),
+		"this range's binding, the int64 floor": manualRecordsCursorPrefix + "-9223372036854775808_" + inside.ID.String() + "_" + bind,
+		"another range's binding, an instant inside the walk": formatManualRecordsCursor(inside,
+			manualRecordsBinding(tenantID, from, ledger.Date{Year: 2026, Month: time.November, Day: 9})),
+		"another business's binding, an instant inside the walk": formatManualRecordsCursor(inside,
+			manualRecordsBinding(uuid.New(), from, to)),
+	} {
+		if _, prob := query(cursor); prob != problemManualRecordsCursor {
+			t.Errorf("%s (%s): %v, want the cursor's 400", name, cursor, prob)
 		}
 	}
 }
