@@ -1,0 +1,53 @@
+# t327-probe.yml -- THROWAWAY (backlog T327). Lives on branch m17-t327-probe only and is never merged.
+# A 2x2 race probe: {go1.26.12, go1.27.4} x {RACE_OPT_OUT on, off}, the five internal/domain/ledger tests
+# T327 names, each cell `go test -race -count=20`. No secrets and no database: the five tests read only the
+# repository's own files (no TestMain, no DATABASE_URL). RACE_OPT_OUT's value is the Makefile's (:405).
+name: t327-probe
+
+on:
+  push:
+    branches: [m17-t327-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: go${{ matrix.go }} opt-out ${{ matrix.optout }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.26.12", "1.27.4"]
+        optout: ["on", "off"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+
+      - name: The five tests, -race -count=20
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "1"
+          TZ: UTC
+          OPTOUT: ${{ matrix.optout }}
+        run: |
+          go version
+          if [ "$OPTOUT" = on ]; then
+            export GOFLAGS="-gcflags=golang.org/x/crypto/blowfish=-race=false -gcflags=regexp/...=-race=false"
+          fi
+          echo "GOFLAGS=${GOFLAGS:-}"
+          status=0
+          go test -race -count=20 -timeout=15m \
+            -run '^(TestAccumulate_EveryCheckoutOfThePeriodIsCountedOnce|TestAccumulate_NoEngineCheckoutIsOfAnotherDayOrAnOrphanInPhaseA|TestAccumulate_AWeekWithoutABusinessDayIsWhatItWasBeforeTheClassification|TestTransactions_NoStatementWritesCreatedAt|TestLastOpen_TheCheckInItHidesIsOneTheEngineWouldNotClose)$' \
+            ./internal/domain/ledger/ > probe.log 2>&1 || status=$?
+          cat probe.log
+          races=$(grep -c "WARNING: DATA RACE" probe.log || true)
+          echo "go${{ matrix.go }} opt-out ${OPTOUT}: exit ${status}, WARNING: DATA RACE x ${races}" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
