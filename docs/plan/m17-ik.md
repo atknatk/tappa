@@ -10437,8 +10437,10 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
      koordinatör, `dc kararı` 10 (ii)). ADR 0047 §8.2'ye not.
    - Aynı migration M17-53'ün kapsamı `manual-records:read`'i de taşır (M17-53 seçim 8, S1 (b)): kapalı kümeler üç kapsamla birlikte
      genişler, dördüncü bir numara alınmaz. Rotası M17-53'ün kodundadır; 00167 ile M17-53 `main`'e aynı sürümde girer.
-2. **İşletme kapısı.** Alt kaynak yalnız bağlı işletmede açılır (M17-42'nin işareti). Kapalı işletmede bugünkü bilinmeyen rota
-   cevabını verir.
+2. **İşletme kapısı.** Alt kaynak yalnız bağlı işletmede açılır (M17-42'nin işareti). Kapalı işletmede kimlik ve kapsam
+   kontrolünü (PUT'ta sorgusuzluk kontrolünü de) geçen istek bugünkü bilinmeyen rota cevabını verir. Kapı handler'dadır, grubun
+   ara katmanlarından sonra: `employment:*` kapsamı olmayan token bağlı olmayan işletmede de 403 `insufficient_scope` alır
+   (üçüncü göz DÜŞÜK, 2026-12-25).
 3. **Alanlar ve tel biçimi** (`dc kararı` 10 (i): gönderilmeyen alan boş kalır; iki istisna EK 2 (C)):
 
    | Alan | Kolon | Tel biçimi | Boş |
@@ -10573,7 +10575,8 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
 3. Taban `PUT /v1/employees/{ref}` ve `GET /v1/employees` bayt bayt aynı. Alt kaynağın GET'i `employment:read` ister.
    - Bayt eşitliği **koruma testidir**: bugünkü kodda yeşil doğar; kırmızısı yalnız CONTROL mutantıyla gösterilir (taban DTO'ya yeni
      alan sızdıran mutant → kırmızı). Golden migration'dan **önce** kaydedilir.
-4. Bağlı olmayan işletmede alt kaynak açılmaz.
+4. Bağlı olmayan işletmede alt kaynak açılmaz: kimlik ve kapsam kontrolünü geçen istek bilinmeyen rotanın 404'ünü alır (kapsamsız
+   token 403 `insufficient_scope`, kapıdan önce).
 5. `locationRef` değişikliği:
    - **İlk ölçülen test, kod yazılmadan önce:** departmanlı bir işletmede `(lokasyon, NULL)` birimi yazılır ve `UnitsOn` onu çözer.
      Test önce yazılır ve önce koşar; bugün kırmızıysa öncül yanlıştır ve seçim 4 koddan önce yeniden yazılır. Yeşil doğarsa öncül
