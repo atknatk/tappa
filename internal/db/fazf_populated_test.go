@@ -1,10 +1,10 @@
 package db
 
-// fazf_populated_test.go -- Faz F's three migrations (00166 M17-42, 00167 M17-43, 00168 M17-46) walked Down to 00165
-// and Up again over a POPULATED database: CI's, after `make seed` and with every row the parallel packages committed
-// before this test's snapshot. The empty database is CI's own `make migrate`; this is the other half. Everything runs
-// in opTx's ONE transaction, rolled back at the end: 00166's Down drops two tenants columns, and a committed walk would
-// spend attnums (CLAUDE.md §6).
+// fazf_populated_test.go -- Faz F's migrations (00166 M17-42, 00167 M17-43, 00168 M17-46 and, since M17-44, 00173)
+// walked Down to 00165 and Up again over a POPULATED database: CI's, after `make seed` and with every row the parallel
+// packages committed before this test's snapshot. The empty database is CI's own `make migrate`; this is the other
+// half. Everything runs in opTx's ONE transaction, rolled back at the end: 00166's Down drops two tenants columns, and a
+// committed walk would spend attnums (CLAUDE.md §6).
 
 import (
 	"context"
@@ -22,8 +22,10 @@ import (
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
-// fzFiles are Faz F's three migrations, oldest first: the Downs run newest first, the Ups oldest first.
-var fzFiles = []string{op00166File, employmentFile, fvFile}
+// fzFiles are Faz F's migrations, oldest first: the Downs run newest first, the Ups oldest first. 00173 (M17-44) rewrites
+// 00167's four scope CHECKs and its two op_* scope functions, so 00167's Down can only follow 00173's and the catalogue
+// is HEAD's again only after 00173's Up.
+var fzFiles = []string{op00166File, employmentFile, fvFile, shiftsReadFile}
 
 // fzCounted are the tables the walk touches whose rows are counted, each with the column naming its business ("" =
 // tenant-less: oauth_clients is the operator's register, ADR 0047).
@@ -38,8 +40,9 @@ var fzCounted = []struct{ table, business string }{
 	{"oauth_tokens", "tenant_id"},
 }
 
-// fzNew are the objects the three Ups create and the three Downs drop (punch_events_v1 is the other way round: 00168's
-// Up replaces it, its Down brings it back). The catalogue at 00165 holds none of them; HEAD's holds every one.
+// fzNew are the objects the Ups create and the Downs drop (punch_events_v1 is the other way round: 00168's Up replaces
+// it, its Down brings it back; 00173 creates and drops nothing, it rewrites). The catalogue at 00165 holds none of
+// them; HEAD's holds every one.
 var fzNew = []string{
 	"tenants.rms_connected_at ", "tenants.feed_corrections_from ",
 	"tenants.tenants_feed_corrections_need_rms ", "operator_audit_log.operator_audit_log_rms_shape ",
@@ -48,7 +51,7 @@ var fzNew = []string{
 	"transaction_voids.transaction_voids_punch_feed ",
 }
 
-// fzCatalogue is what the three migrations create or replace, read from the catalogue: the two columns with their
+// fzCatalogue is what the migrations create or replace, read from the catalogue: the two columns with their
 // grants, the constraints by name with their text (NOT VALID left out: a kind CHECK goes back NOT VALID over an audit
 // row of a later kind, and the Ups ignore the flag too), the functions with their owner, body md5, grants and
 // SECURITY DEFINER flag, the void trigger, and 00168's own surface (fvSurface).
@@ -136,16 +139,16 @@ func fzCountsLine(m map[string]int64) string {
 	return b.String()
 }
 
-// TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase: on CI's seeded database, with the tables the six sections lock
-// taken first, the seed carries nothing any of the three Downs refuses over (a seed row that did would be a FINDING,
+// TestFazF_TheMigrationsRunOnAPopulatedDatabase: on CI's seeded database, with the tables the sections lock taken
+// first, the seed carries nothing any of the Downs refuses over (a seed row that did would be a FINDING,
 // and the walk stops: nothing of the seed is set aside); the rows the parallel packages committed are set aside the
 // way every other walk does (opAtVersion, aiLaterMigrations); a CONTROL world (fvWorld: a business, its people and
-// their units, an ok tap and its version 1 event) is planted; then 00168, 00167 and 00166 go Down -- the catalogue is
-// 00165's, none of the three migrations' objects left -- and 00166, 00167 and 00168 go Up again. After it the
-// catalogue is HEAD's, every counted table holds the same rows (the seed's and the whole table's), the CONTROL's rows
-// are byte for byte what they were, and a void of the CONTROL's tap with its business's switch open writes the
-// punch's version 2 (00168 works again over the populated rows).
-func TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase(t *testing.T) {
+// their units, an ok tap and its version 1 event) is planted; then 00173, 00168, 00167 and 00166 go Down -- the
+// catalogue is 00165's, none of the migrations' objects left -- and 00166, 00167, 00168 and 00173 go Up again. After
+// it the catalogue is HEAD's, every counted table holds the same rows (the seed's and the whole table's), the
+// CONTROL's rows are byte for byte what they were, and a void of the CONTROL's tap with its business's switch open
+// writes the punch's version 2 (00168 works again over the populated rows).
+func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 	ctx, tx := opTx(t)
 	var lock []string
 	sections := map[string][2]string{}
@@ -182,6 +185,10 @@ func TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 			`SELECT count(*) FROM public.punch_events WHERE tenant_id = ANY ($1::uuid[]) AND (version <> 1 OR status <> 'valid')`},
 		{"00168", "a seed dismissal of " + fvKey,
 			`SELECT count(*) FROM public.admin_preferences WHERE tenant_id = ANY ($1::uuid[]) AND key = '` + fvKey + `'`},
+		{"00173", "a seed grant, code or token carrying shifts:read",
+			`SELECT (SELECT count(*) FROM public.oauth_grants WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsReadScope + `)
+			      + (SELECT count(*) FROM public.oauth_codes WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsReadScope + `)
+			      + (SELECT count(*) FROM public.oauth_tokens WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsReadScope + `)`},
 	} {
 		if n := opInt(t, ctx, tx, c.sql, seed); n != 0 {
 			t.Errorf("FINDING: the seed carries %d of %s, which %s's Down refuses over; the walk stops here and sets nothing of the seed aside", n, c.what, c.migration)
@@ -193,6 +200,7 @@ func TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 
 	// The rows outside the seed that the Downs refuse over -- committed by other packages' tests -- are set aside in
 	// this transaction, as every walk does; the rollback brings them back.
+	opRunSection(t, ctx, tx, shiftsReadSetAsideSQL, "set aside the rows 00173's Down refuses over")
 	opRunSection(t, ctx, tx, fvSetAsideSQL, "set aside the rows 00168's Down refuses over")
 	opRunSection(t, ctx, tx, employmentSetAsideSQL, "set aside the rows 00167's Down refuses over")
 	opRunSection(t, ctx, tx, opRMSMarkSetAsideSQL, "clear the marks 00166's Down refuses over")
@@ -261,7 +269,7 @@ func TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 		if t.Failed() {
 			verdict = "FAIL"
 		}
-		fzSummary(t, fmt.Sprintf("Faz F walk (00168..00166 Down to 00165, Up again) on the populated database: RAN, %s; "+
+		fzSummary(t, fmt.Sprintf("Faz F walk (00173..00166 Down to 00165, Up again) on the populated database: RAN, %s; "+
 			"rows before the walk: %s; after: %s", verdict, fzCountsLine(before), fzCountsLine(after)))
 	}()
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {

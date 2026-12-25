@@ -949,6 +949,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// the /v1 employment tests commit both -- set aside the same way.
 			down = employmentSetAsideSQL + "\n" + down
 		}
+		if n == shiftsReadMigration {
+			// M17-44: 00173's Down refuses while an OAuth row carries shifts:read, and the /v1 shifts tests commit such
+			// rows -- set aside the same way.
+			down = shiftsReadSetAsideSQL + "\n" + down
+		}
 		if n == businessDayMigration {
 			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
 			// tests commit them -- set aside the same way.
