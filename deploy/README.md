@@ -7578,21 +7578,21 @@ yeni bir kişisel veri tablosu eklemez (00163–00168'de `CREATE TABLE` yok), bu
 
 Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168 ile 00169–00172'yi taşır. Bu bölüm tabloyu
 değiştirmez. 00173–00177'nin sahipleri koordinatörün 2026-12-25 numaralamasıdır: M17-44'ün indeks dosyası 00177'den 00174'e
-yeniden numaralandı (A'nın dalında, henüz uzakta değil). Dosyaların durumu `git ls-tree --name-only <dal> db/migrations/` ile okundu:
+yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `git ls-tree --name-only <dal> db/migrations/` ile okundu:
 
 | Numara | Sahibi | Durum |
 |---|---|---|
 | 00169–00172 | M16 Faz H | ayrıldı; dosyalar hâlâ 00118–00121 adıyla dallardadır: `m16-55-business-deletion` 00118–00121; `m16-51-staff-password`, `m16-52-password-signin` ve `m16-store` 00118–00120 |
 | 00173 | M17-44 (`shifts:read` kapsamı) | dosya yalnız `origin/m17-44-shifts`'te (`00173_add_the_shifts_read_scope.sql`); ortak dalda değil |
-| 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | yeniden numaralandı; `origin/m17-44-shifts` (`55606c49`) dosyayı hâlâ eski adıyla taşır (`00177_index_the_plan_by_day.sql`); ortak dalda değil |
+| 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | dosya yalnız `origin/m17-44-shifts`'te (`da2721c3`, `00174_index_the_plan_by_day.sql`); ortak dalda değil |
 | 00175 | M17-45 (kapsam) | dosya hiçbir dalda yok |
 | 00176 | M17-47 (kilit) | dosya hiçbir dalda yok |
 | 00177 | M17-44b | yer tutucu; dosya hiçbir dalda yok |
 
 M17-44'ün iki numarası (00173, 00174) o dal ortak dala girince ayırma tablosuna gelir; tablonun kuralı gereği numara birleştirme
 anında yeniden doğrulanır. M17-44'ün indeksi işlem içinde ve `CONCURRENTLY` olmadan kurulur: yapım süresince `planned_shifts`'e SHARE
-alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi notu üretimde satır sayımını ister (`55606c49`'da
-`db/migrations/00177_index_the_plan_by_day.sql:15-21`; yeniden numaralanmış dosyada satırlar yeniden okunur). Bu dosyalar ortak dala
+alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi notu üretimde satır sayımını ister (`da2721c3`'te
+`db/migrations/00174_index_the_plan_by_day.sql:16-21`). Bu dosyalar ortak dala
 girdiğinde yukarıdaki dosya tablosuna satır olarak eklenir.
 
 ### ✅ Faz F deploy listesi (sırayla; her madde kullanıcı adımı ya da kullanıcı kararı)
