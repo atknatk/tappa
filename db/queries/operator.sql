@@ -341,7 +341,8 @@
 -- 'oauth_client_disabled' row on every accepted call. No tenant row is written.
 --   SELECT public.op_disable_oauth_client($1, $2);
 --
--- SetOAuthClientScopes (migration 00167, M17-43 S4; ADR 0021 note) -- $2 the app, $3 the whole new
+-- op_set_oauth_client_scopes (migration 00167, M17-43 S4; ADR 0021 note) -- NO GO CALLER YET: the operator's
+-- screen is not built, and operator.go holds no wrapper until it is. $2 the app, $3 the whole new
 -- scope list (a non-empty subset of the closed set; outside it, a NULL element or an empty list is
 -- 22023 before anything is written). allowed_scopes replaced unless the app is disabled; no grant
 -- or token is widened, and a narrowing takes effect on old tokens at once (the resolver intersects).

@@ -10298,7 +10298,8 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 >   kartın sırası korunan okuyucularına iki `/v1` yeri); 00167'nin Down'unda çalıştıran rol kontrolü `LOCK`'tan önceye alındı;
 >   `OperatorDB.SetOAuthClientScopes` kaldırıldı (ekranı yok, tüketici arayüzü olmayan metot havuzda durmaz; serbest fonksiyon
 >   kalır); OpenAPI örnek hikâyesine istihdam PUT/GET'i, §4.7 tablosuna iki istihdam hücresi; **bekleyen istek çerezinin sınırı
->   3800 → 3900** (sekiz kapsamla en kötü durum yaklaşık 3875 bayt; ADR 0047 notu).
+>   3800 → 3900** (sekiz kapsamla en kötü durum 3875 bayt, test birebir sabitler; ADR 0047 notu). Takip
+>   commit'i: kullanıcısı olmayan `db.SetOAuthClientScopes` silindi, ifadesi testlerde durur (ekranıyla operator.go'ya döner).
 > - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin karar dalında).
 
 ---

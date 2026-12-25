@@ -1931,7 +1931,6 @@ const (
 	rotateOAuthClientSecretSQL = `SELECT public.op_rotate_oauth_client_secret($1, $2, $3, $4)`
 	setOAuthClientRedirectsSQL = `SELECT public.op_set_oauth_client_redirects($1, $2, $3)`
 	disableOAuthClientSQL      = `SELECT public.op_disable_oauth_client($1, $2)`
-	setOAuthClientScopesSQL    = `SELECT public.op_set_oauth_client_scopes($1, $2, $3)`
 	readOAuthClientsSQL        = `SELECT client_id, name, redirect_uris, allowed_scopes, secret_hint, secret_rotated_at,
        created_at, created_by, created_by_name, disabled_at
 FROM public.op_read_oauth_clients($1, $2, $3, $4)`
@@ -1981,16 +1980,6 @@ func RotateOAuthClientSecret(ctx context.Context, c OperatorConn, sessionHash st
 func SetOAuthClientRedirects(ctx context.Context, c OperatorConn, sessionHash string, clientID uuid.UUID, redirectURIs []string) error {
 	_, err := c.Exec(ctx, setOAuthClientRedirectsSQL, sessionHash, clientID, redirectURIs)
 	return operatorErr("set oauth client redirects", err)
-}
-
-// SetOAuthClientScopes is op_set_oauth_client_scopes (00167, M17-43 S4): the app's whole allowed set is replaced
-// within the closed set unless the app is disabled; the operator's row, naming the sets before and after, on every
-// accepted call. No grant or token is written: a widening reaches only a later consent, a narrowing is refused on
-// every old token at once (the token resolver cuts a token's scopes to its app's live set). Granting a scope to an
-// app in production is the USER's word, not this function's.
-func SetOAuthClientScopes(ctx context.Context, c OperatorConn, sessionHash string, clientID uuid.UUID, scopes []string) error {
-	_, err := c.Exec(ctx, setOAuthClientScopesSQL, sessionHash, clientID, scopes)
-	return operatorErr("set oauth client scopes", err)
 }
 
 // DisableOAuthClient is op_disable_oauth_client: the app is closed for every business, one way;
