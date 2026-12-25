@@ -76,8 +76,7 @@ templ AdminReview(v ReviewView) {
 			if v.Lock.Message != "" {
 				// M17-47q: the week lock's refusal, in the lock's own words.
 				@queueLockNotice(v.Lock)
-			}
-			if v.Problem != "" {
+			} else if v.Problem != "" {
 				@components.PanelNotice(components.ToneWarn, problemHeading(v.Problem)) {
 					switch v.Problem {
 						case "unreadable":

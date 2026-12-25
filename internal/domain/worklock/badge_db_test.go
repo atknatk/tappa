@@ -162,8 +162,11 @@ func TestLockedRecordsDB_OneStatementOrThreeWhateverThePage(t *testing.T) {
 
 // TestLockedRecordsDB_TheViewIsInsideTheStatement (M17-47q Kabul 3, M17-04): a branch view of another venue gets no
 // badge for this venue's record in a locked week; CONTROL: head office's view and a view of this venue get it. And the
-// punch rule's second half: a person homed at the other venue taps at this one in a week their home unit has locked --
-// a view of this venue alone gets no badge for it (the person's home venue is outside it); CONTROL: head office's does.
+// punch rule's two halves: a person homed at the other venue taps at this one in a week their home unit has locked --
+// a view of this venue alone gets no badge for it (the person's home venue is outside it), nor does a view of the other
+// venue alone (the tap's venue is outside it); CONTROL: head office's does. And the home unit's own predicate: a person
+// whose profile is this venue but whose DATED unit that week is the other venue taps here -- the punch rule lets a view of
+// this venue read the record, yet the locked unit is outside it, so no badge; CONTROL: head office's view gets it.
 func TestLockedRecordsDB_TheViewIsInsideTheStatement(t *testing.T) {
 	w := newWLWorld(t)
 	older, _ := w.badgeWeeks()
@@ -177,8 +180,27 @@ func TestLockedRecordsDB_TheViewIsInsideTheStatement(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("the visitor's tap: %v", err)
 	}
+	// The lender: profile and first unit row here, a dated move to the other venue from the locked week's Monday.
+	lender := w.employee()
+	if err := w.ownerTx(func(tx pgx.Tx) error {
+		_, err := tx.Exec(w.ctx, `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, created_by) VALUES ($1, $2, $3, $4::date, $5)`,
+			w.tenant, lender, other, older.Monday().String(), w.own)
+		return err
+	}); err != nil {
+		t.Fatalf("the lender's move: %v", err)
+	}
+	lent := w.tapOf(lender, w.venue, w.localAt(older.Monday().AddDays(2), 12, 0))
 	w.lockAs(w.unit, older)
 	w.lockAs(tenant.Unit{LocationID: other}, older)
+	if got, _ := w.badge(permission.ViewOf(w.venue), lent); got[lent] {
+		t.Error("a view of this venue was answered for a lock on a home unit outside it (the home unit's predicate)")
+	}
+	if got, _ := w.badge(permission.ViewAll(), lent); !got[lent] {
+		t.Error("CONTROL: head office's view gets no badge for the lender's record in their dated unit's locked week")
+	}
+	if got, _ := w.badge(permission.ViewOf(other), visit); got[visit] {
+		t.Error("a view of the other venue was answered for a tap at this venue (the tap's venue half of the punch rule)")
+	}
 	if got, _ := w.badge(permission.ViewOf(w.venue), visit); got[visit] {
 		t.Error("a view of this venue was answered for a person homed outside it (the EXISTS half of the punch rule)")
 	}
@@ -198,19 +220,60 @@ func TestLockedRecordsDB_TheViewIsInsideTheStatement(t *testing.T) {
 
 // TestRecordDaysDB_IsRecordDayForEveryPunch: tenant.RecordDays (one zone read, one ReadPeople statement over one window)
 // answers, punch by punch, what tenant.RecordDay answers -- on both sides of the 05:00 cutoff, across weeks and months,
-// for two people. CONTROL: a punch with no person answers the zero Date.
+// for three people. Near the punch months before the rest, every source of the cascade differs from the default: a
+// one-day exception (03:00), a person's dated history (02:00), and a branch tier (06:00) on the unit a third person
+// leaves a week later for a default-cut one. PREMISE: each of them moves its punch's business day off the default's.
+// CONTROL: a punch with no person answers the zero Date.
 func TestRecordDaysDB_IsRecordDayForEveryPunch(t *testing.T) {
 	w := newWLWorld(t)
 	older, newer := w.badgeWeeks()
 	_, other := w.venueWithPerson()
+	far := older.Monday().AddDays(-120)
+	cutVenue, mover := w.venueWithPerson()
+	moved := workweek.WeekOf(far.AddDays(8)).Monday()
+	if err := w.ownerTx(func(tx pgx.Tx) error {
+		for _, f := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO employee_day_cutoff_exceptions (tenant_id, employee_id, day, day_cutoff, created_by) VALUES ($1, $2, $3::date, '03:00', $4)`,
+				[]any{w.tenant, w.person, far.String(), w.own}},
+			{`INSERT INTO employee_day_cutoff_history (tenant_id, employee_id, effective_from, day_cutoff, source) VALUES ($1, $2, $3::date, '02:00', 'backfill')`,
+				[]any{w.tenant, other, far.AddDays(-30).String()}},
+			{`INSERT INTO day_cutoff_tier_history (tenant_id, level, location_id, effective_from, day_cutoff, source) VALUES ($1, 'location', $2, $3::date, '06:00', 'backfill')`,
+				[]any{w.tenant, cutVenue, far.AddDays(-30).String()}},
+			{`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, created_by) VALUES ($1, $2, $3, $4::date, $5)`,
+				[]any{w.tenant, mover, w.venue, moved.String(), w.own}},
+		} {
+			if _, err := tx.Exec(w.ctx, f.sql, f.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("the cutoff fixtures: %v", err)
+	}
+	// Each near punch, and the business day the 05:00 default alone would give it.
+	near := []struct {
+		p       tenant.Punch
+		dflt    workweek.Date
+		because string
+	}{
+		{tenant.Punch{EmployeeID: w.person, At: w.localAt(far, 4, 0)}, far.AddDays(-1), "the exception"},
+		{tenant.Punch{EmployeeID: other, At: w.localAt(far.AddDays(1), 3, 0)}, far, "the person's history"},
+		{tenant.Punch{EmployeeID: mover, At: w.localAt(far.AddDays(2), 5, 30)}, far.AddDays(2), "the branch tier of their unit"},
+		{tenant.Punch{EmployeeID: mover, At: w.localAt(moved.AddDays(1), 4, 30)}, moved, "nothing (the default-cut unit after the move)"},
+	}
 	punches := []tenant.Punch{
 		{EmployeeID: w.person, At: w.localAt(newer.Monday(), 4, 59)},
 		{EmployeeID: w.person, At: w.localAt(newer.Monday(), 5, 0)},
 		{EmployeeID: other, At: w.localAt(older.Monday().AddDays(2), 12, 0)},
 		{EmployeeID: other, At: w.localAt(newer.Monday().AddDays(6), 23, 30)},
 		{EmployeeID: w.person, At: w.localAt(older.Monday(), 0, 30)},
-		// Months before the rest: one window over the whole set still answers this punch as its own window does.
-		{EmployeeID: w.person, At: w.localAt(older.Monday().AddDays(-120), 4, 0)},
+	}
+	// Months before the rest: one window over the whole set still answers these punches as their own windows do.
+	for _, n := range near {
+		punches = append(punches, n.p)
 	}
 	if err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
@@ -232,6 +295,18 @@ func TestRecordDaysDB_IsRecordDayForEveryPunch(t *testing.T) {
 		}
 		if want, _ := tenant.RecordDay(ctx, q, w.tenant, w.person, punches[0].At); want != newer.Monday().AddDays(-1) {
 			t.Errorf("PREMISE: Monday 04:59's business day is the Sunday before (05:00 cutoff), got %s", want)
+		}
+		for i, n := range near {
+			want, err := tenant.RecordDay(ctx, q, w.tenant, n.p.EmployeeID, n.p.At)
+			if err != nil {
+				return err
+			}
+			switch last := i == len(near)-1; {
+			case !last && want == n.dflt:
+				t.Errorf("PREMISE: near punch %d at %s is the default's day %s -- %s should move it", i, n.p.At, want, n.because)
+			case last && want != n.dflt:
+				t.Errorf("PREMISE: near punch %d at %s is day %s, not the default's %s -- %s should leave it", i, n.p.At, want, n.dflt, n.because)
+			}
 		}
 		return nil
 	}); err != nil {

@@ -5221,8 +5221,9 @@ type Querier interface {
 	// (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest created_at, then the largest
 	// id), locked when that unit-week's newest event is 'lock'. The caller keeps a record only when its READ-TIME business
 	// day (tenant.RecordDays, RecordDay's step) falls in one of its rows' weeks: the set is wider than the badge, never
-	// narrower. A unit-less week has no row. ONE statement per page; the view (M17-04) is the queues' own predicate, inside
-	// it, and the explicit tenant predicate is on every table it reads (§4.5).
+	// narrower. A unit-less week has no row. ONE statement per page; the view (M17-04) is inside it twice: the queues' own
+	// predicate on the record, and the home unit's location -- a lock on a unit outside the view is not this reader's to
+	// name. The explicit tenant predicate is on every table it reads (§4.5).
 	ListLockedRecordsOfPage(ctx context.Context, arg ListLockedRecordsOfPageParams) ([]ListLockedRecordsOfPageRow, error)
 	// The business's locked unit-weeks from @from_week on (each unit-week's newest event is a lock): the business-day
 	// writers' lock check (M17-31 choice 11, coarse by level). Rides work_week_locks_tenant_unit_week_idx.

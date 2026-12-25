@@ -301,6 +301,7 @@ SELECT t.id AS transaction_id,
    AND t.id = ANY($2::uuid[])
    AND t.employee_id IS NOT NULL
    AND ($3::boolean OR (t.location_id = ANY($4::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($4::uuid[]))))
+   AND ($3::boolean OR h.location_id = ANY($4::uuid[]))
    AND (SELECT l.action
           FROM work_week_locks AS l
          WHERE l.tenant_id = $1
@@ -332,8 +333,9 @@ type ListLockedRecordsOfPageRow struct {
 // (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest created_at, then the largest
 // id), locked when that unit-week's newest event is 'lock'. The caller keeps a record only when its READ-TIME business
 // day (tenant.RecordDays, RecordDay's step) falls in one of its rows' weeks: the set is wider than the badge, never
-// narrower. A unit-less week has no row. ONE statement per page; the view (M17-04) is the queues' own predicate, inside
-// it, and the explicit tenant predicate is on every table it reads (§4.5).
+// narrower. A unit-less week has no row. ONE statement per page; the view (M17-04) is inside it twice: the queues' own
+// predicate on the record, and the home unit's location -- a lock on a unit outside the view is not this reader's to
+// name. The explicit tenant predicate is on every table it reads (§4.5).
 func (q *Queries) ListLockedRecordsOfPage(ctx context.Context, arg ListLockedRecordsOfPageParams) ([]ListLockedRecordsOfPageRow, error) {
 	rows, err := q.db.Query(ctx, listLockedRecordsOfPage,
 		arg.TenantID,

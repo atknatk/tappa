@@ -163,3 +163,36 @@ func TestQueueLock_ALockedRecordIsDrawnWithoutItsDecision(t *testing.T) {
 		t.Error("CONTROL: the open week's claim lost its outcomes or carries the badge")
 	}
 }
+
+// TestQueueLock_ALockedClaimNeverDrawsTheConfirmationStep: the confirmation step is a form too, so a claim whose anchor's
+// week is locked is drawn "Week locked" even when the press that reached the page asked for the step -- no step, no
+// token, nothing written. CONTROL: the same out-of-band press on an open week's claim draws the step.
+func TestQueueLock_ALockedClaimNeverDrawsTheConfirmationStep(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		locked bool
+	}{{"locked week", true}, {"CONTROL: open week", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := inClaim(claimDay(0, 9, 0), claimDay(0, 5, 0))
+			c.weekLocked = tc.locked
+			f := newFakeClaimQueue(time.UTC, c)
+			b := claimPanel(t, claimAdmins("owner", false), f)
+			res := b.do(http.MethodPost, claimsHref, decisionForm(c.in.ClaimID, "approved"))
+			if res.Code != http.StatusOK {
+				t.Fatalf("the out-of-band press answered %d, want 200", res.Code)
+			}
+			if n := len(f.writes()); n != 0 {
+				t.Fatalf("the out-of-band press wrote %d decision(s), want none", n)
+			}
+			page := htmlOf(t, res)
+			step := strings.Contains(page, "Confirm this interval") || strings.Contains(page, `name="confirm_token"`)
+			badge := strings.Contains(page, "data-queue-week-locked")
+			if tc.locked && (step || !badge || strings.Contains(page, `name="outcome"`)) {
+				t.Errorf("the locked claim drew the step=%v, badge=%v; want no step, no outcome, and the badge", step, badge)
+			}
+			if !tc.locked && (!step || badge) {
+				t.Errorf("CONTROL: the open week's claim drew the step=%v, badge=%v; want the step and no badge", step, badge)
+			}
+		})
+	}
+}
