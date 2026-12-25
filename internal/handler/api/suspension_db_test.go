@@ -39,6 +39,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // operatorTablesTestLock is the cross-package advisory lock internal/db's opTx takes EXCLUSIVE and
@@ -936,7 +937,7 @@ func TestSuspension_NoWorkerOrTriggerReadsIt(t *testing.T) {
 	}
 
 	if os.Getenv("DATABASE_MIGRATE_URL") == "" {
-		t.Log("DATABASE_MIGRATE_URL not set: the database arm is skipped (CI runs it)")
+		dbenv.Absent(t, "DATABASE_MIGRATE_URL not set: the database arm is skipped (CI runs it)")
 		return
 	}
 	r := newDBRig(t)

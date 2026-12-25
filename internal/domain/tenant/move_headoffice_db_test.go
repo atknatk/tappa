@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -56,7 +57,7 @@ func (f *staffFixture) moveOwnerConn(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the branch manager is written as the owner role")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the branch manager is written as the owner role")
 	}
 	conn, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {

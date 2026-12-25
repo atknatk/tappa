@@ -37,6 +37,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/worklock"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // rhActor is a verified actor of its own business: it marks the transaction the way adminauth.Actor does (a _test.go
@@ -91,7 +92,7 @@ func newRHWorld(t *testing.T) *rhWorld {
 	t.Helper()
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	t.Cleanup(cancel)

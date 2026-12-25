@@ -17,6 +17,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // TestVenueSave_ANameOnFileStaysEditableAndANewHiddenOneIsASentence (API-5 review, second round)
@@ -38,7 +39,7 @@ import (
 func TestVenueSave_ANameOnFileStaysEditableAndANewHiddenOneIsASentence(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set (real Postgres required)")
 	}
 	ctx := context.Background()
 	data, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(dsn)})

@@ -21,6 +21,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tap"
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // passDB is the application pool, or a skip when no database is configured.
@@ -28,7 +29,7 @@ func passDB(t *testing.T) *db.DB {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required). Run `make test`.")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {

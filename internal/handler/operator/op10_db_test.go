@@ -59,6 +59,7 @@ import (
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/operatorauth"
 	"github.com/atknatk/tappa/internal/sun"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // liveStore is operatorauth.Store, operator.LegalStore, (OP-11) operator.TenantStore,
@@ -255,7 +256,7 @@ func newLegalE2E(t *testing.T) *legalE2E {
 	g := newE2E(t)
 	appDSN := os.Getenv("DATABASE_URL")
 	if appDSN == "" {
-		t.Skip("DATABASE_URL not set; the public snapshot reads through tappa_app's pool (CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL not set; the public snapshot reads through tappa_app's pool (CLAUDE.md §8)")
 	}
 	connect := func() *pgx.Conn {
 		t.Helper()

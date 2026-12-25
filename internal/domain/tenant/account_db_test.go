@@ -41,6 +41,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // accountFixture is one business, plus a SECOND one to attack it from.
@@ -59,7 +60,7 @@ func newAccountFixture(t *testing.T) *accountFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping account tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping account tests (real Postgres required)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -657,7 +658,7 @@ func TestAccountDB_ATimezoneEditMayNotMoveTheFirstChargeableMonth(t *testing.T) 
 	// way internal/db/rls_test.go's ownerDB and signup's ownerData do it.
 	raw := os.Getenv("DATABASE_MIGRATE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the boundary case needs the owner role to plant created_at")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the boundary case needs the owner role to plant created_at")
 	}
 	owner, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(raw)})
 	if err != nil {
@@ -725,7 +726,7 @@ func TestAccountDB_AHoldingMembersTimezoneIsLocked(t *testing.T) {
 	ctx := context.Background()
 	raw := os.Getenv("DATABASE_MIGRATE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the membership needs the owner role")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the membership needs the owner role")
 	}
 	owner, err := pgx.Connect(ctx, raw)
 	if err != nil {

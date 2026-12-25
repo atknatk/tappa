@@ -16,6 +16,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // health_db_test.go — the readiness endpoint against a REAL pgx pool.
@@ -36,7 +37,7 @@ import (
 func TestReadyz_TheProbeHandsTheClassifierTheDriversError(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set")
+		dbenv.Skip(t, "DATABASE_URL not set")
 	}
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -167,7 +168,7 @@ func TestReadyz_ARealDriverErrorNamesTheDeployment(t *testing.T) {
 func TestReadyz_AgainstARealPool(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the readiness endpoint's real-pool test (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the readiness endpoint's real-pool test (real Postgres required)")
 	}
 	data, err := db.New(t.Context(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -246,11 +247,11 @@ func dsnFragments(dsn string) []string {
 func TestReadyz_ATableReadCouldNotAnswerThisQuestion(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping the RLS measurement behind /readyz (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping the RLS measurement behind /readyz (real Postgres required)")
 	}
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the positive control needs the owner role to prove the table is not simply empty")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the positive control needs the owner role to prove the table is not simply empty")
 	}
 	ctx := t.Context()
 

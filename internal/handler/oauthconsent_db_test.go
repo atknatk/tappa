@@ -29,6 +29,7 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/oauth"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -66,7 +67,7 @@ func newConsentFixture(t *testing.T, tune ...func(*config.Config, *fakeAdmins)) 
 	t.Helper()
 	dsn, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping the app consent's end-to-end tests")
+		dbenv.Skip(t, "DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping the app consent's end-to-end tests")
 	}
 	ctx := context.Background()
 	data, err := db.New(ctx, &config.Config{DatabaseURL: config.NewDSN(dsn)})

@@ -22,13 +22,14 @@ import (
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 func liveDB(t *testing.T) *db.DB {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping live QR DB tests (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping live QR DB tests (real Postgres required)")
 	}
 	d, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -472,7 +473,7 @@ func ownerConn(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the suspension test needs the owner role")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the suspension test needs the owner role")
 	}
 	c, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {

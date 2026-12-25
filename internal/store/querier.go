@@ -1292,6 +1292,9 @@ type Querier interface {
 	//
 	// TENANT SCOPE (section 4.5): explicit predicate beside RLS, tenant from the session.
 	CountRecordsAtPartnerVenues(ctx context.Context, arg CountRecordsAtPartnerVenuesParams) (int64, error)
+	// CountRetentionReach is one business's five figures. The business's own row gives the cutoff; a business the
+	// context cannot see gives no row (pgx.ErrNoRows), never zeros.
+	CountRetentionReach(ctx context.Context, arg CountRetentionReachParams) (CountRetentionReachRow, error)
 	// How many flagged records a manager of THIS business decided since @since (M12-25): The Spike's
 	// "N decided today". The caller passes the tenant's LOCAL midnight (ledger.Reader.Queue derives
 	// it from GetTenantClock in the same transaction), so "today" is the business's day and not UTC's
@@ -7345,6 +7348,26 @@ type Querier interface {
 	// it answers "when was the most recent login", not "when was the first". The
 	// history of logins is audit_log's job (phase B writes it), not this column's.
 	MarkAdminLoggedIn(ctx context.Context, arg MarkAdminLoggedInParams) (MarkAdminLoggedInRow, error)
+	// retention.sql -- M16-63 (Q13's preparation): what a retention period WOULD reach, counted and nothing else.
+	//
+	// EVERY STATEMENT HERE IS A SELECT and the package that calls them (internal/domain/retention) has no write path: its
+	// source scan holds this file to SELECT-only statements with no write verb, and its two names to the package's store
+	// allow-list. Nothing in this file deletes, anonymises or writes a value; the periods are not decided (Q13) and no
+	// constant names one -- the day count is the caller's argument.
+	//
+	// THE DEFINITION (the M16-63 card; deploy/README.md's dry-run block counts the same five, per business):
+	//   a LEFT person   status = 'deactivated' and termination_date before the cutoff, the cutoff being the clock's date in
+	//                   the business's zone (tenants.timezone) minus after_days;
+	//   UNDATED archive status = 'deactivated' and termination_date IS NULL -- 00124 added the column with no backfill and
+	//                   00137 stamps it only on later transitions, so everyone archived before 00137 is here. No date is
+	//                   inferred (deactivated_at is no fallback: 00016 has undated rows); the erasure card decides them;
+	//   personal rows   the left people's employee_personal_details rows with at least one of the ten value columns filled
+	//                   (greetings_enabled has a default and is not a value);
+	//   leave records   the left people's leave_records rows, and leave steps: those records' leave_steps rows.
+	// MarkRetentionReadOnly makes the transaction read-only. It is the first statement of the package's one transaction
+	// after WithTenant's tenant context (readOnlyTenant): switching a transaction to read-only after its first query is
+	// allowed (only the other way is refused), and every write after it is refused with 25006.
+	MarkRetentionReadOnly(ctx context.Context) error
 	// STEP 9: the chip took its keys, so stamp the row.
 	//
 	// 🔴 coalesce() MAKES IT IDEMPOTENT AT THE STATEMENT LEVEL, which is what lets a

@@ -17,6 +17,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // TestReplaceDaysDB_SH is the card's D vectors SH-12...SH-16 against the database (row names are the case ids). A is
@@ -269,7 +270,7 @@ func (c commitAsApp) WithTenant(ctx context.Context, tenantID uuid.UUID, fn db.T
 func TestReplaceDaysDB_TheCommitTimeRefusalIsErrWeekLocked(t *testing.T) {
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the commit-time belt is fired from an owner session (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the commit-time belt is fired from an owner session (real Postgres required)")
 	}
 	w := newPlanWorld(t)
 	svc := &Service{data: commitAsApp{t: t, dsn: dsn}, now: func() time.Time { return mustInstant(t, "2020-06-01T00:00:00Z") }}

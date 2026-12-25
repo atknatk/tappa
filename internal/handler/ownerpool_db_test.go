@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -51,7 +52,7 @@ func ownerPoolForTest(t *testing.T) *pgxpool.Pool {
 	raw := os.Getenv("DATABASE_MIGRATE_URL")
 	if raw == "" {
 		if os.Getenv("DATABASE_URL") == "" {
-			t.Skip("no database configured; skipping the owner-role fixture (real Postgres required -- CLAUDE.md section 8, Q04)")
+			dbenv.Skip(t, "no database configured; skipping the owner-role fixture (real Postgres required -- CLAUDE.md section 8, Q04)")
 		}
 		t.Fatal("DATABASE_URL is set but DATABASE_MIGRATE_URL is not. This fixture needs the " +
 			"migration role to simulate a corrupt row, because migration 00013 revoked that " +
@@ -129,7 +130,7 @@ func ownerTenantTx(t *testing.T, tenantID uuid.UUID, fn func(ctx context.Context
 	t.Helper()
 	raw := os.Getenv("DATABASE_MIGRATE_URL")
 	if raw == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; a record with its own created_at is written by the owner (00088)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; a record with its own created_at is written by the owner (00088)")
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, raw)

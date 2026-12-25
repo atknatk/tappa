@@ -18,6 +18,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/domain/claim"
 	"github.com/atknatk/tappa/internal/domain/tap"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -25,7 +26,7 @@ func TestAppClaimsDB_ListSendAndTheContextsHolder(t *testing.T) {
 	h := newAppHarness(t)
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the fixture's check-in is written as the owner")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the fixture's check-in is written as the owner")
 	}
 	if err := h.app.ServeClaims(h.claims, h.cfg); err != nil {
 		t.Fatal(err)

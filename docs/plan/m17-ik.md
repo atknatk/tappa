@@ -10303,11 +10303,11 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
 >   commit'i: kullanıcısı olmayan `db.SetOAuthClientScopes` silindi, ifadesi testlerde durur (ekranıyla operator.go'ya döner).
 > - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin karar dalında).
 
-## M17-42 — Veri sahipliği kararları ve Faz F ADR'si (taslak kart)
+## M17-42 — Veri sahipliği kararları ve Faz F ADR'si (karar kartı)
 
 > **Durum: KARAR — bütün cevaplar geldi (kullanıcı, koordinatör aracılığıyla, 2026-12-24: *"Hepsi önerildiği gibi"*).** ADR 0054 kabul edildi
 > (`docs/adr/0054-rms-taptime-veri-sahipligi.md`); her maddede öneri seçildi, bu yüzden M17-43 … M17-47'nin taslakları yeniden
-> yazılmaz. Kodu yalnız bağlı işletmenin işaretidir (aşağıda). Canlıya çıkış, `main`'e birleştirme ve anahtar açma ayrı kullanıcı sözü
+> yazılmaz. Kodu yalnız bağlı işletmenin işaretidir (aşağıda); kod dalı `m17-42-flags`, migration'ı 00166. Canlıya çıkış, `main`'e birleştirme ve anahtar açma ayrı kullanıcı sözü
 > ister.
 
 **Kapsam — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
@@ -10317,8 +10317,12 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
   - `tenants.rms_connected_at timestamptz` (ad önerisi; NULL = bağlı değil): M17-43'ün alt kaynağını ve D1 (B)'nin bağlı işletme
     davranışlarını açar. Bu kartın migration'ı, yazarı `op_set_rms_connected` (ad önerisi), `operator_audit_log` eylemleri
     `rms_connected_set` ve `rms_connected_cleared` (ad önerisi).
-  - `tenants.feed_corrections_from`: M17-46'nın akış anahtarı, M17-46'nın migration'ında. Ayrıdır, çünkü RMS'in düzeltme olaylarını
-    okumaya hazır olması birim ve istihdam alanlarını almaya hazır olmasından sonra gelebilir. Yazarı bağlı olmayan işletmede reddeder.
+  - `tenants.feed_corrections_from timestamptz` (NULL = kapalı): M17-46'nın akış anahtarı. O da **bu kartın migration'ındadır
+    (00166)**: sütun, CHECK'i `tenants_feed_corrections_need_rms` (bağlı olmayan işletmede anahtar açık olamaz), yazarı
+    `op_set_feed_corrections` ve `operator_audit_log` eylemleri `feed_corrections_opened` ve `feed_corrections_closed`. M17-46'nın
+    migration'ı (00168) sütunu eklemez, yalnız okur (`tappa_feedwriter`'ın SELECT'i). Ayrı bir olgudur, çünkü RMS'in düzeltme
+    olaylarını okumaya hazır olması birim ve istihdam alanlarını almaya hazır olmasından sonra gelebilir. Yazarı bağlı olmayan
+    işletmede reddeder.
 - **Migration numaraları önceden ayrılır** (M17-43 ve M17-46 paralel koşar): ayırma tablosundaki Faz F satırının M17-42, M17-43 ve M17-46 girdileri (`deploy/README.md`, *"Migration numarası ayırma tablosu"*; bugün sırasıyla 00166, 00167, 00168). Kart numarayı tekrar etmez; birleştirme anında tablo geçerlidir.
   Kart açılırken yeniden ölçülür; numara alınmışsa üçü birlikte kayar.
 - **Dağıtım:** ADR 0054 §5'in yeri olmayan dokuz devir maddesi kartlara dağıtılır.
@@ -10328,11 +10332,12 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
 - ADR 0054'te hiçbir madde *"ÖNERİ"* kalmaz: her biri kabul ya da cevaplanmış seçenek, tarihli.
 - M17-43 … M17-47'nin her birinin bölümleri cevaplara göre yeniden okunmuş; öneriden ayrılan cevap kartı yeniden yazdırır.
 - İşaretin migration'ı (Down dahil), `op_*` yazarı ve izi, `privCatalogAllowed` satırları; yazarın operatör dışı rolü reddettiği
-  DB testi. (*"Bağlı olmayan işletmeyi reddeder"* kuralı bu yazarın değildir, M17-46'nın `op_set_feed_corrections`'ınındır; işareti
-  kuran yazar onu reddedemez — düzeltme 2026-12-24.)
-- **Down, işaretli satır varken:** `rms_connected_at`'i dolu bir işletme varken 00112'nin biçimiyle durur — tabloyu önce kilitler
-  (`lock_timeout`), satır varsa hiçbir şeyi değiştirmeden reddeder (55000); yoksa sütunu, yazarı ve iz eylemlerini geri alır;
-  `tappa_app`'le 42501 (00127'nin kalıbı). M17-46'nın Down'ı (00168) önce koşar; işaretli satırı o silmez. DB testi üç durumu ölçer:
+  DB testi. (*"Bağlı olmayan işletmeyi reddeder"* kuralı `op_set_rms_connected`'ın değildir, bu kartın ikinci yazarı
+  `op_set_feed_corrections`'ındır (00166); işareti kuran yazar onu reddedemez — düzeltme 2026-12-24.)
+- **Down, işaretli satır varken:** `rms_connected_at`'i ya da `feed_corrections_from`'u dolu bir işletme varken 00112'nin biçimiyle
+  durur — tabloyu önce kilitler (`lock_timeout`), satır varsa hiçbir şeyi değiştirmeden reddeder (55000); yoksa iki sütunu, CHECK'i,
+  iki yazarı ve dört iz eylemini geri alır; `tappa_app`'le 42501 (00127'nin kalıbı). 00168 00166'nın sütununa dayandığı için
+  M17-46'nın Down'ı (00168) önce koşar; işaretli satırı o silmez. DB testi üç durumu ölçer:
   işaretli satır varken 55000 ve katalog aynı, satırsızda temiz Down/Up, `tappa_app`'le 42501.
 - Scanler ve redline.
 
@@ -10359,10 +10364,10 @@ Gerekçe: M17-47'nin onay/ret ve kilit yayılımı M17-46'nın sürümlü olayla
 yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kararını okur, M17-47'ye katılmaz (`dc kararı` 2026-12-24);
 11b'nin cevabı (a2) geldi (2026-12-24); kart sırada kalır.
 
-## M17-43 — `/v1`: çalışanın birimi, istihdam alanları ve ödeme tipi (taslak kart, 2. yazım)
+## M17-43 — `/v1`: çalışanın birimi, istihdam alanları ve ödeme tipi (karar kartı, 3. yazım)
 
 > **Durum: KARAR — D1 (B), Q75 (a), cevap 10 (a) (kullanıcı, koordinatör aracılığıyla, 2026-12-24).** Üç madde koordinatörün kararıdır
-> (**`dc kararı` 2026-12-24**, aşağıda adıyla). Kod henüz yok.
+> (**`dc kararı` 2026-12-24**, aşağıda adıyla). Kod dalı `m17-43-employment`, migration'ı 00167.
 > 2. yazım (2026-12-24): D'nin sıfır hafızalı plan incelemesi (NO-GO) ilk yazımın iki yanlış öncülünü ölçtü; ikisi de düzeltildi
 > (00132 `api`'yi zaten geçirir; birim kilidi işlemin ilk ifadesi olamaz).
 > 3. yazım (2026-12-24): D'nin ikinci incelemesi (NO-GO; dört öncül doğru) kapanan kapsam kümesini, 00161'in ilk satır kolunu, hata
@@ -10428,8 +10433,10 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
    - Ad önerisidir. API anahtarı bugünkü gibi her kapsamı taşır (`TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll`).
    - Alt kaynak `dc kararı` 10 (ii)'yi rota düzeyindeki kapsam tablosunda tutar; alan düzeyinde kapsam yeni bir mekanizma olurdu.
    - `PUT /v1/employees/{ref}` ve `GET /v1/employees` bayt bayt aynı kalır.
-   - İki kapsam kapalı kümelere seçim 12'nin migration'ında girer; `scopeLabels`'a iki İngilizce cümle (kart yazar; onay sahibi
+   - İki kapsam kapalı kümelere seçim 12'nin migration'ında (00167) girer; `scopeLabels`'a iki İngilizce cümle (kart yazar; onay sahibi
      koordinatör, `dc kararı` 10 (ii)). ADR 0047 §8.2'ye not.
+   - Aynı migration M17-53'ün kapsamı `manual-records:read`'i de taşır (M17-53 seçim 8, S1 (b)): kapalı kümeler üç kapsamla birlikte
+     genişler, dördüncü bir numara alınmaz. Rotası M17-53'ün kodundadır; 00167 ile M17-53 `main`'e aynı sürümde girer.
 2. **İşletme kapısı.** Alt kaynak yalnız bağlı işletmede açılır (M17-42'nin işareti). Kapalı işletmede bugünkü bilinmeyen rota
    cevabını verir.
 3. **Alanlar ve tel biçimi** (`dc kararı` 10 (i): gönderilmeyen alan boş kalır; iki istisna EK 2 (C)):
@@ -10542,8 +10549,9 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
 12. **Migration** (ayırma tablosundaki Faz F satırının M17-43 girdisi — `deploy/README.md`; bugün 00167; açılışta yeniden ölçülür):
     - `source` CHECK'i, `panel_rows_name_a_writer` CHECK'i, sütun varsayılanı, 00161 kemerinin gövdesi (geri tarihleme ve `api` ilk
       satırının başlangıçtan itibaren, üst sınırsız kolu);
-    - kapsamın kapalı kümesi: 00104'ün dört kontrolü ve `op_register_oauth_client` iki kapsamla (yeni gövdeler); `KnownScopes` aynı
-      değişiklikte; Down yeni kapsamı taşıyan satır varken durur;
+    - kapsamın kapalı kümesi: 00104'ün dört kontrolü ve `op_register_oauth_client` üç kapsamla — `employment:read`,
+      `employment:write` ve M17-53'ün `manual-records:read`'i (yeni gövdeler); `KnownScopes` aynı değişiklikte; Down üç kapsamdan
+      birini taşıyan satır varken durur;
     - istemcinin izinli kapsamlarının yazarı `op_set_oauth_client_scopes` de 00167'dedir (S4; altı koşul M17-53'ün *Sorular*ında);
     - `lock_timeout` ve `NOT VALID` + `VALIDATE` sırası (sıcak tablo, CLAUDE.md §6);
     - **Down** `api` satırı varken 00112'nin biçimiyle durur: tabloları kilitler, satır varsa hiçbir şeyi değiştirmeden reddeder
@@ -10596,7 +10604,8 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
 13. Rehber EN/TR, `openapi.yaml`, `internal/sandbox/openapi.json` ve örnekler birlikte değişir. Rehberin *"replaces, it does not
     patch"* maddesi iki istisnayı adıyla yazar.
 14. `make gen`, gofmt/vet/staticcheck, redline; büyük testler CI'da bir kez.
-15. Kapsamın kapalı kümeleri (00104, 00107, `KnownScopes`, `scopeLabels`) birlikte genişler; Down yeni kapsamlı satır varken 55000.
+15. Kapsamın kapalı kümeleri (00104, 00107, `KnownScopes`, `scopeLabels`) üç kapsamla (`employment:read`, `employment:write`,
+    `manual-records:read`) birlikte genişler; Down üçünden birini taşıyan satır varken 55000. S4'ün yazarı
     `op_set_oauth_client_scopes` (00167) M17-53'ün S4 kaydındaki altı koşulla kabul edilir.
 16. Tek yeni hata kodu `week_locked`; Hold meşgulken ve birim değişince 503 `unavailable`.
     - Meşgul Hold vakası 5 sn beklemez: bugün sınır `worklock.sql`'in `BoundLockTimeout`'unda sabit 5s'dir ve kancası yoktur
@@ -10611,7 +10620,7 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
   `TestWeekLock00161_TheBeltRefusesALockedWeek`.
 - `TestOwnCardBelt00132_ALinkedManagerCannotChangeTheirOwnFields`: `api` işaretiyle geçer, değişmez.
 - `TestScopes_EveryAuthenticatedRouteIsInTheTable`, `TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll`,
-  `TestOpenAPI_TheOAuthSchemeIsTheScopeTable` (iki yeni kapsam).
+  `TestOpenAPI_TheOAuthSchemeIsTheScopeTable` (M17-43'ün iki yeni kapsamı; `manual-records:read`'in rotası M17-53'te bağlanır).
 - Golden: `TestEmployeesPut_TheBodyContract` ve `TestEmployeesPut_APutReplacesALeftOutOptionalFieldIsNull` (taban PUT değişmez);
   `TestEmployees_SuspensionClassesAreSection10` (yeni rota, var olan `WriteEmployeeChange` sınıfıyla; yeni WriteClass yok);
 - `TestEmployees_OutsiderKeyCannotTouchAnotherTenant`,
@@ -10640,11 +10649,11 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 
 **Kapsam dışı.** Vardiya (M17-44), izin (M17-45), akış (M17-46), onay ve kilit (M17-47), kişisel alanlar, departman anahtarı.
 
-## M17-46 — Düzeltmelerin sürümlü akışı (taslak kart, 3. yazım)
+## M17-46 — Düzeltmelerin sürümlü akışı (karar kartı, 3. yazım)
 
 > **Durum: KARAR — D3 (a) (sevk hazır olana dek (c) geçici ayarıyla), soru 11 (a′), 11b (a2), §4.3 onayı (kullanıcı, koordinatör aracılığıyla, 2026-12-24).**
-> Anahtar ve holding akışı `dc kararı`dır (EK 2 (B), EK 4). Kod dalı `m17-46-feed-voids`; migration numarası ayırma tablosundaki
-> M17-46 girdisi.
+> Anahtar ve holding akışı `dc kararı`dır (EK 2 (B), EK 4). Kod dalı `m17-46-feed-voids`, migration'ı 00168 (ayırma tablosundaki
+> M17-46 girdisi); anahtarın sütunu ve yazarı M17-42'nin 00166'sındadır.
 > 2. yazım (2026-12-24): D'nin incelemesi (NO-GO) iki yanlış öncül ölçtü. Akışın yazarları adıyla sabitlidir; `channel` ayrı bir
 > kısıttır. İkisi de düzeltildi.
 > 3. yazım (2026-12-24): D'nin ikinci incelemesi (NO-GO) ortak sütun sabitini, rehberin tekilleştirme kuralını, yazarın SELECT'ini,
@@ -10717,10 +10726,13 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
    - `voided` olay ana olayın anlık görüntü sütunlarını **kopyalar** (K-32: punch'ın kendisi; `recorded_at` iptalin anı).
    - Olayı olmayan bir punch'ın iptali olay yazmaz. Ana olay yoksa düzeltme de yoktur: flag, reject, ignored ve manuel satırlar.
 3. **Anahtar** (`dc kararı` EK 2 (B); D'nin bulgusu 10):
-   - Yer: `tenants.feed_corrections_from timestamptz` (NULL = kapalı; ad önerisi), emsal `tenants.api_enabled_at` (00038:53, 00039).
-     Migration: ayırma tablosundaki Faz F satırının M17-46 girdisi (`deploy/README.md`; bugün 00168).
-   - Yazar yalnız `op_set_feed_corrections(session, tenant, on)` (ad önerisi); `operator_audit_log` eylemleri `feed_corrections_opened`
-     ve `feed_corrections_closed` (ad önerisi). M17-42'nin `rms_connected_at`'i NULL olan işletmede reddeder.
+   - Yer: `tenants.feed_corrections_from timestamptz` (NULL = kapalı), emsal `tenants.api_enabled_at` (00038:53, 00039). Sütun,
+     CHECK'i `tenants_feed_corrections_need_rms` ve yazarı **M17-42'nin migration'ındadır (00166)**; bu kartın migration'ı (ayırma
+     tablosundaki Faz F satırının M17-46 girdisi, `deploy/README.md`; bugün 00168) sütunu eklemez, ön koşulunda varlığını ister ve
+     `tappa_feedwriter`'a yalnız SELECT'ini verir.
+   - Yazar yalnız `op_set_feed_corrections(session, tenant, on)` (00166); `operator_audit_log` eylemleri `feed_corrections_opened`
+     ve `feed_corrections_closed` (00166). M17-42'nin `rms_connected_at`'i NULL olan işletmede reddeder; CHECK aynı kuralı DB'de
+     söyler.
    - Ne zaman: operatör, işletmenin RMS'inin `version` 2 ve `voided`'ı okuduğunu doğruladıktan sonra açar. Doğrulama operatörün
      işidir; kaydı `operator_audit_log`'un açma satırıdır.
    - `_from`'un anlamı: açılış anı. O andan sonra **yazılan** iptal akar; önceki iptal hiç akmaz (geriye dönük akış kapsam dışı).
@@ -10740,7 +10752,8 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
      `seen` 5 kalır.
    - (ii): yeni fonksiyon, `seen` 5 → 6; `feedTriggerOrder`'a aynı satır.
 
-   İkisi de §4.3'ün kapalı listesini değiştirir, **kullanıcı onayı** ister.
+   İkisi de §4.3'ün kapsamındadır, **kullanıcı onayı** ister. (i) seçildi ve yapıldı (00168): yazar listesi aynı kalır, `punch_feed`
+   artık `transaction_voids`'tan da tetiklenir.
 5. **Hata.** İkinci iptali `transaction_voids_one_per_record` reddeder (00147:75; `transaction_voids`'ta 23505, olaydan önce).
    `punch_events_once`'un 23505'ine hiç ulaşılmaz (test). Olay yazımı 55P03 alırsa panel yazması geri alınır. Öneri: 55P03
    `void.ErrRefused`'a sarılır → 503 ve var olan `voidSentenceUnavailable`; bugünkü 500 `failed` bu yolda kalkar. Yeni metin yok.
@@ -10749,7 +10762,8 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
 
 **Kırmızı çizgi — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 - **§4.3, kullanıcı onayı:**
-  - `punch_events`'in kapalı yazar listesi (`holding_feed`, `punch_feed`, `00050`) seçim 4'le değişir;
+  - `punch_events`'in kapalı yazar listesi (`holding_feed`, `punch_feed`, `00050`) değişmez; seçim 4 (i) ile `punch_feed`
+    `transaction_voids`'tan da tetiklenir ve yazarın yetkisi genişler (ADR 0054 K-6'da 00168'in tam yetkisi);
   - ADR 0028'in K-4, K-5 ve K-6'sı ile :745'teki *"v1'de üretilmez"* cümlesi;
   - CLAUDE.md §4.3'e ayrı `docs(claude)`.
   - Eski olay değişmez, düzeltme yeni satırdır.
@@ -10789,7 +10803,8 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
    - **Değişmeyen:** `holdingEventInsertColumns`, `tappa_holdingdefiner`'ın `privCatalogAllowed` satırı ve
      `internal/db/holdingcatalog_test.go`'nun matrisi (`dc kararı` EK 4).
    Listede olmayan yazar kırmızı kalır.
-5. Anahtarın yazarı yalnız `op_set_feed_corrections`; açma ve kapama `operator_audit_log`'da; bağlı olmayan işletmede ret. Açılıştan
+5. Anahtarın yazarı yalnız `op_set_feed_corrections`; açma ve kapama `operator_audit_log`'da; bağlı olmayan işletmede ret. Üçü de
+   M17-42'nin 00166'sındadır, testleri de M17-42'nindir; bu kart 00168'de anahtarın okunuşunu ölçer. Açılıştan
    önce yazılan iptal akmaz. Kapamak yazılmış olayı silmez; yeniden açmada aradaki iptaller akmaz.
 6. İkinci iptal `transaction_voids_one_per_record`'da reddedilir; `punch_events_once`'a ulaşılmaz. 55P03'te panel yazması geri
    alınır, `audit_log` satırı da; cevap 503 ve `voidSentenceUnavailable`.
@@ -10827,8 +10842,8 @@ M17-47'dedir.
 - **11: (a′).** İptal aynı akışta aynı `id`'nin `version` 2'si ve `status` `voided`'ıdır; rehber güncellenir; işletme başına anahtar,
   varsayılan kapalı. (a′)'nın Q38'den ayrılışı soruyla birlikte söylendi.
 - **11b: (a2).** Akışa yeni olarak yalnız iptaller girer; manuel kayıt ayrı okuma ucundan (M17-53).
-- **§4.3: onaylandı.** Yazar listesinin seçim 4'le genişlemesi ve yazarın `punch_events`'i okuma (SELECT) yetkisi; ADR 0028'in K-4,
-  K-5, K-6 ve :745'i değişir. Holding kaydı iptal edilemez, holding akışı değişmez.
+- **§4.3: onaylandı.** Seçim 4'ün yeni tetiklenmesi (`punch_feed` `transaction_voids`'tan da tetiklenir; yazar listesi aynı kalır) ve
+  yazarın `punch_events`'i okuma (SELECT) yetkisi; ADR 0028'in K-4, K-5, K-6 ve :745'i değişir. Holding kaydı iptal edilemez, holding akışı değişmez.
 - **Duyuru (cevap 11 (a)).** Bağlı işletmeye RMS'te manuel punch girmeyi bırakmasını söyleyen metni biz yazarız; yayından önce
   kullanıcı onaylar (çift sayımın önlemi; K-6'nın gerekçesi).
 

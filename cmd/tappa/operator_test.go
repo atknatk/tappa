@@ -41,6 +41,7 @@ import (
 	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/operatorauth"
 	"github.com/atknatk/tappa/internal/sun"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // noStore satisfies operatorauth.Store, operator.LegalStore, operator.TenantStore,
@@ -270,7 +271,7 @@ func TestOpenOperatorSurface_UnreachableKeepsTheProductUpARefusalStopsTheBoot(t 
 	t.Run("a server that refused: the boot stops", func(t *testing.T) {
 		app := os.Getenv("DATABASE_URL")
 		if app == "" {
-			t.Skip("DATABASE_URL not set (real Postgres required)")
+			dbenv.Skip(t, "DATABASE_URL not set (real Postgres required)")
 		}
 		// The customer DSN asking to become tappa_operator: the server answers 42501.
 		// It was reached; it refused. (OP-7 2nd round, B1.)
@@ -283,7 +284,7 @@ func TestOpenOperatorSurface_UnreachableKeepsTheProductUpARefusalStopsTheBoot(t 
 	t.Run("the role gate: the boot stops", func(t *testing.T) {
 		owner := os.Getenv("DATABASE_MIGRATE_URL")
 		if owner == "" {
-			t.Skip("DATABASE_MIGRATE_URL not set (real Postgres required)")
+			dbenv.Skip(t, "DATABASE_MIGRATE_URL not set (real Postgres required)")
 		}
 		s, _, err := openOperatorSurface(ctx, operatorCfg(owner), noTexts{}, noCheck{}, slog.New(slog.DiscardHandler))
 		if err == nil || s != nil || errors.Is(err, db.ErrOperatorUnreachable) {
@@ -564,7 +565,7 @@ func TestOpenOperatorSurface_PrintsNoValue(t *testing.T) {
 		}
 		secrets["the owner's DSN"] = owner
 	} else {
-		t.Log("DATABASE_MIGRATE_URL not set: the role-gate refusal is not part of this run (real Postgres required)")
+		dbenv.Absent(t, "DATABASE_MIGRATE_URL not set: the role-gate refusal is not part of this run (real Postgres required)")
 	}
 	if refusals < 4 {
 		t.Fatalf("only %d refusals were produced; the test is not exercising the paths it names", refusals)
