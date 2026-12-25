@@ -312,6 +312,8 @@ func s47Cells() []s47Cell {
 		{"GET manual-records", http.MethodGet, "/v1/manual-records", func(s47Fixture) string { return "/v1/manual-records?from=2026-11-02&to=2026-11-08" }, none, 200, true},
 		// M17-44: the shift plan's read, open while suspended.
 		{"GET shifts", http.MethodGet, "/v1/shifts", func(s47Fixture) string { return "/v1/shifts?from=2026-11-02&to=2026-11-08" }, none, 200, true},
+		// M17-45: the approved leave's read, open while suspended (choice 10); its 200 needs the RMS mark, set below.
+		{"GET leave", http.MethodGet, "/v1/leave", func(s47Fixture) string { return "/v1/leave?from=2026-11-02&to=2026-11-08" }, none, 200, true},
 		{"GET business", http.MethodGet, "/v1/business", func(s47Fixture) string { return "/v1/business" }, none, 200, true},
 		{"GET openapi.yaml", http.MethodGet, "/v1/openapi.yaml", func(s47Fixture) string { return "/v1/openapi.yaml" }, none, 200, true},
 		{"GET guide.md", http.MethodGet, "/v1/guide.md", func(s47Fixture) string { return "/v1/guide.md" }, none, 200, true},

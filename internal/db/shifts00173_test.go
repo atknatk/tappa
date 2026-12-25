@@ -4,7 +4,9 @@ package db
 // end, in all six SQL places (the four CHECKs and the subset test of op_register_oauth_client and
 // op_set_oauth_client_scopes); both functions are 00167's bodies with the one array edited, checked by digest before
 // they are replaced; the Down refuses while a row carries shifts:read (55000), refuses tappa_app at its runner guard
-// (42501), and otherwise gives 00167's CHECKs and bodies back byte for byte; the Up takes HEAD's again.
+// (42501), and otherwise gives 00167's CHECKs and bodies back byte for byte; the Up takes HEAD's again. Since 00175
+// (M17-45) appended leave:read on top of 00173's bodies and CHECKs, HEAD is 00175's: the Down's walk runs 00175's Down
+// first and its Up last, and the newest-body claim is 00175's test's (TestLeaveRead00175_TheBodiesAre00173sWithTheOneEdit).
 
 import (
 	"context"
@@ -80,8 +82,8 @@ func shiftsReadLive(t *testing.T, ctx context.Context, q opQuerier, signature st
 
 // TestShiftsRead00173_TheBodiesAre00167sWithTheOneEdit: 00173's op_register_oauth_client and op_set_oauth_client_scopes
 // are 00167's Up bodies with exactly the one edit; the Up's precondition names 00167's digests; the Down gives each
-// body back verbatim; and the live bodies are the newest migration's (00173's, until a later file rewrites them and
-// takes this claim over -- the chain's rule).
+// body back verbatim; and the live bodies are the newest migration's -- since 00175 (M17-45) rewrote them, 00175's,
+// which TestLeaveRead00175_TheBodiesAre00173sWithTheOneEdit holds to 00173's plus its one edit (the chain's rule).
 func TestShiftsRead00173_TheBodiesAre00167sWithTheOneEdit(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, shiftsReadFile)
@@ -160,7 +162,7 @@ func TestShiftsRead00173_OpensWithASecondsLockTimeout(t *testing.T) {
 
 // TestShiftsRead00173_TheScopeSetIsOneSet (Kabul 9): an app registers with shifts:read, an app's set widens to it, a
 // grant carries it; the live subset tests of both functions name exactly the CHECKs' set (oauthScopeSet), shifts:read
-// last.
+// ninth (00175 appended leave:read after it).
 func TestShiftsRead00173_TheScopeSetIsOneSet(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := newOAuthWorld(t, ctx, tx)
@@ -176,8 +178,8 @@ func TestShiftsRead00173_TheScopeSetIsOneSet(t *testing.T) {
 		t.Errorf("the widened app holds %v, want [shifts:read timesheets:read]", got)
 	}
 	w.grant(t, ctx, tx, []string{"shifts:read"})
-	if oauthScopeSet[len(oauthScopeSet)-1] != "shifts:read" {
-		t.Fatalf("PREMISE: oauthScopeSet does not end with shifts:read: %v", oauthScopeSet)
+	if slices.Index(oauthScopeSet, "shifts:read") != 8 {
+		t.Fatalf("PREMISE: shifts:read is not oauthScopeSet's ninth word: %v", oauthScopeSet)
 	}
 	for _, f := range shiftsReadFunctions {
 		src, _ := shiftsReadLive(t, ctx, tx, f[1])
@@ -190,16 +192,21 @@ func TestShiftsRead00173_TheScopeSetIsOneSet(t *testing.T) {
 // TestShiftsRead00173_TheDown (Kabul 9): over an app, a grant, a code or a token carrying shifts:read -- each arm alone --
 // it refuses (55000) and changes nothing; as tappa_app it refuses at its runner guard (42501); run, the four CHECKs are 00167's texts, VALID, and both
 // functions 00167's bodies, owner and grants as they were; the Up's precondition refuses a body that drifted after
-// 00167 (55000 naming the rebase) and changes nothing; the Up again gives HEAD's CHECKs and bodies back.
+// 00167 (55000 naming the rebase) and changes nothing; the Up again gives 00173's CHECKs and bodies back. 00175 (M17-45)
+// rewrites the four CHECKs and both functions on top of 00173's, so the run goes in goose's order: 00175's Down before
+// 00173's, 00173's Up and then 00175's after -- and HEAD is compared only once 00175's Up has run. The refusals are read
+// at HEAD: 00173's refusal block reads only shifts:read and stops before anything is changed.
 func TestShiftsRead00173_TheDown(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, shiftsReadFile)
 	up167, _ := opMigrationSections(t, employmentFile)
-	tables := downTables(down)
+	up175, down175 := opMigrationSections(t, leaveReadFile)
+	tables := slices.Concat(downTables(down), downTables(down175))
 	slices.Sort(tables)
 	tables = slices.Compact(tables)
 	lockForDowns(t, ctx, tx, tables)
 	aiExec(t, ctx, tx, shiftsReadSetAsideSQL)
+	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
 
 	checks := func(q pgx.Tx) map[string]string {
 		t.Helper()
@@ -224,7 +231,7 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 	}
 	headChecks, headBodies := checks(tx), bodies(tx)
 	for name, def := range headChecks {
-		if !strings.Contains(def, ",manual-records:read,shifts:read}'::text[]") {
+		if !strings.Contains(def, ",manual-records:read,shifts:read") {
 			t.Fatalf("PREMISE: at HEAD %s is %s", name, def)
 		}
 	}
@@ -233,23 +240,27 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 	hash, _ := opNewSession(t, ctx, tx, w.operator.id, true)
 	for _, c := range []struct {
 		what  string
+		table string
 		plant func(sp pgx.Tx)
 	}{
-		{"an app allowed shifts:read", func(sp pgx.Tx) {
+		{"an app allowed shifts:read", "oauth_clients", func(sp pgx.Tx) {
 			if err := opExecAs(t, ctx, sp, "tappa_operator", setOAuthClientScopesSQL, hash, w.client, []string{"shifts:read"}); err != nil {
 				t.Fatalf("widen the app: %v", err)
 			}
 		}},
-		{"a grant with shifts:read", func(sp pgx.Tx) { w.grant(t, ctx, sp, []string{"shifts:read"}) }},
+		// The grant's arm alone too: its access token carries an approved scope, never shifts:read.
+		{"a grant with shifts:read", "oauth_grants", func(sp pgx.Tx) {
+			w.grantScoped(t, ctx, sp, []string{"shifts:read"}, []string{"timesheets:read"})
+		}},
 		// The code's and the token's arms alone: neither row's grant nor app carries the scope.
-		{"a code with shifts:read", func(sp pgx.Tx) {
+		{"a code with shifts:read", "oauth_codes", func(sp pgx.Tx) {
 			if _, err := sp.Exec(ctx, `INSERT INTO oauth_codes (tenant_id, code_hash, client_id, created_by, redirect_uri, scopes, code_challenge)
 			                           VALUES ($1, $2, $3, $4, $5, '{shifts:read}', $6)`,
 				w.tenant, randHash(t), w.client, w.owner, oauthGoodRedirect, strings.Repeat("c", 43)); err != nil {
 				t.Fatalf("write a code: %v", err)
 			}
 		}},
-		{"a token with shifts:read", func(sp pgx.Tx) {
+		{"a token with shifts:read", "oauth_tokens", func(sp pgx.Tx) {
 			grant, _, _ := w.grant(t, ctx, sp, []string{"timesheets:read"})
 			if err := oauthAs(t, ctx, sp, w.tenant, func(q *store.Queries, _ pgx.Tx) error {
 				_, err := q.InsertOAuthToken(ctx, store.InsertOAuthTokenParams{TenantID: w.tenant, GrantID: grant, Kind: "access",
@@ -262,6 +273,7 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 	} {
 		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 			c.plant(sp)
+			carriedByOneTable(t, ctx, sp, "shifts:read", c.table, c.what)
 			err := opTry(t, ctx, sp, down)
 			var pg *pgconn.PgError
 			if !errors.As(err, &pg) || pg.Code != sqlstatePrerequisiteState ||
@@ -285,6 +297,7 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 		}
 	})
 
+	opRunSection(t, ctx, tx, down175, "00175's Down")
 	opRunSection(t, ctx, tx, down, "00173's Down")
 	if extra := strongTableLocksOutside(t, ctx, tx, tables); len(extra) > 0 {
 		t.Errorf("the Down took a strong lock on %v, outside the tables it names", extra)
@@ -357,10 +370,45 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 	}
 
 	opRunSection(t, ctx, tx, up, "00173's Up again")
+	for name, def := range checks(tx) {
+		if !strings.Contains(def, shiftsReadSet) || strings.Contains(def, "leave:read") {
+			t.Errorf("after 00173's Up %s is %s, want 00173's set", name, def)
+		}
+	}
+	for name, b := range bodies(tx) {
+		if b[0] != empBody(t, up, name) {
+			t.Errorf("after 00173's Up %s is not 00173's body", name)
+		}
+	}
+	opRunSection(t, ctx, tx, up175, "00175's Up again")
 	if got := checks(tx); !maps.Equal(got, headChecks) {
-		t.Errorf("after the Up the scope CHECKs are %v, want HEAD's %v", got, headChecks)
+		t.Errorf("after the Ups the scope CHECKs are %v, want HEAD's %v", got, headChecks)
 	}
 	if got := bodies(tx); !maps.Equal(got, headBodies) {
-		t.Error("after the Up a function's body, owner or grants are not HEAD's")
+		t.Error("after the Ups a function's body, owner or grants are not HEAD's")
+	}
+}
+
+// scopeCarriers counts, per OAuth table, the rows whose scope column holds word -- the four reads a refusing Down makes
+// (clients' allowed_scopes; grants', codes' and tokens' scopes). The test's role sees every row (the Down's runner guard
+// asks the same), so a count is the table's, not one tenant's.
+func scopeCarriers(t *testing.T, ctx context.Context, q pgx.Tx, word string) map[string]int64 {
+	t.Helper()
+	out := map[string]int64{}
+	for table, column := range map[string]string{"oauth_clients": "allowed_scopes", "oauth_grants": "scopes", "oauth_codes": "scopes", "oauth_tokens": "scopes"} {
+		out[table] = opInt(t, ctx, q, `SELECT count(*) FROM public.`+table+` WHERE `+column+` && $1::text[]`, []string{word})
+	}
+	return out
+}
+
+// carriedByOneTable fails t unless exactly the one table named carries word: a Down test's arm is alone, so deleting
+// the Down's read of that table would turn the arm green.
+func carriedByOneTable(t *testing.T, ctx context.Context, q pgx.Tx, word, table, what string) {
+	t.Helper()
+	got := scopeCarriers(t, ctx, q, word)
+	for tb, n := range got {
+		if (tb == table) != (n != 0) {
+			t.Fatalf("PREMISE: %s is not alone: the rows carrying %s per table are %v, want only %s non-zero", what, word, got, table)
+		}
 	}
 }

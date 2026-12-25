@@ -51,6 +51,12 @@ yerinde kalır; (C)'nin göçü en büyüğüdür.
 **KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) evet, onaylı izin RMS'e akar · (b) hayır. Seçilen: (a). Çalışan yüzeyine yeni bir ekran
 demektir: tap ve sonuç ekranına eklenmez (CLAUDE.md §9); ekranın yeri ve metni ayrıca kullanıcıya sorulur.
 
+> **Not — Tipin `/v1`'deki görünürlüğü (2026-12-25, koordinatör, U7; varsayılan):** `GET /v1/leave` yalnız `class`'ı
+> (`rest | unpaid | paid`) döndürür, tip, gerekçe, not ve belge telde yoktur; sınıf SQL'de hesaplanır. Log yalnız kapalı
+> hata sınıfını taşır; bir kapı reddi çıplak `gate`'tir. Tipin açılması 30 Aralık'ın kullanıcı seçeneğidir; önerilen biçim
+> (S7 USER cevabına bağlı): ayrı kapsam, sahibin yeniden onayı. M17-20'nin kapalı liste taraması tek dosya istisnasıyla
+> bilerek genişler (`internal/handler/api/leave.go`; M17-45, migration 00175).
+
 ### D3 — Eksik punch nerede düzeltilir
 
 **KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a), sevk hazır olana dek (c) geçici işletme ayarıyla.** (a) Taptime (talep + müdür onayı, akışla RMS'e) · (b) yalnız RMS · (c) işletme ayarı.
@@ -138,7 +144,7 @@ A–E kartlarının Faz F'ye bıraktığı maddeler. ✓ = bu taslakta yeri var;
 | ~~Talep onayı `/v1`'den~~ | M17-33 | ~~✓ §4 M17-47~~ | ~~M17-47~~ — **2026-12-25:** kalktı; talep kararı Taptime'da (D1, §4'ün notu; `/v1` kararı D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister) |
 | `/v1` birim yazması tarihli atamayı yazar (sonraki Pazartesi) | M17-08 | ✓ §4 M17-43 (yalnız ilk yarı) | M17-43 |
 | …ve birim kilidini `LockEmployeeForAPI`'den önce alır; `source = 'api'` satırı `tappa.admin_actor_source = 'api'`'ye bağlayan tetikleyici kolu ve `source` sütun yetkisi | M17-08 (güvenlik denetimi), M17-31 | ✗ | M17-43 (güvenlik sınırı: bu ADR'ye not) |
-| Tipin `/v1`'deki görünürlüğü ve log kuralı (tip ve gerekçe loglanmaz); M17-20'nin kapalı liste taraması bilerek genişler | M17-20, Faz C devir notu: *"Faz F ADR'sinin konusudur"* | ✗ | bu ADR (D2'nin yanına karar) + M17-45 |
+| Tipin `/v1`'deki görünürlüğü ve log kuralı (tip ve gerekçe loglanmaz); M17-20'nin kapalı liste taraması bilerek genişler | M17-20, Faz C devir notu: *"Faz F ADR'sinin konusudur"* | ✓ (D2'nin notu, 2026-12-25) | bu ADR (D2'nin yanına karar) + M17-45 |
 | Pasif çalışana `active:true` = yeni satır (K-25); API'nin yönettiği satır panelden arşivden çıkarılmaz | ADR 0052, M17-07 | ✗ (§3 yalnız "pasifleştirme") | D1'in sonucu; M17-43 |
 | Ad normalizasyonu `/v1` yazmalarında | M17-05, M17-06 | ✗ | M17-43 (D1 (B)'de RMS'in adı olduğu gibi saklanır mı) |
 | ~~`/v1` iptal **yazma** ucu (aynı domain fonksiyonu)~~ | M17-29 | ✗ (K-6 yalnız okumayı kapsar) | ~~M17-47~~ — **2026-12-25:** kalktı; iptal Taptime'da, RMS v2 olayını okur (K-6; §4'ün notu; `/v1` iptali D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister) |

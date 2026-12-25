@@ -1158,7 +1158,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	integrationAPI, err := openAPISurface(cfg, data, work, venues, staff, extensions, records, slog.Default(), oauthServer)
+	integrationAPI, err := openAPISurface(cfg, data, work, venues, staff, extensions, records, leaveWrites, slog.Default(), oauthServer)
 	if err != nil {
 		return err
 	}

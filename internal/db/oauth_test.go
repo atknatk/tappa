@@ -26,9 +26,9 @@ var oauthTenantTables = []string{"oauth_grants", "oauth_codes", "oauth_tokens"}
 // oauthScopeSet is ADR 0047 §8.2's closed scope set, in the CHECKs' order. webhooks:manage is NOT in
 // it (§13).
 // 00167 (M17-43) appended employment:read, employment:write and manual-records:read (M17-53's); 00173 (M17-44)
-// appended shifts:read.
+// appended shifts:read; 00175 (M17-45) leave:read.
 var oauthScopeSet = []string{"timesheets:read", "employees:read", "employees:write", "locations:write", "punches:read",
-	"employment:read", "employment:write", "manual-records:read", "shifts:read"}
+	"employment:read", "employment:write", "manual-records:read", "shifts:read", "leave:read"}
 
 // oauthRedirectRule is the ONE redirect expression (00104 §1) as it must appear, byte for byte, in
 // oauth_clients_redirect_uris_shape and in the bodies of op_register_oauth_client and
@@ -75,6 +75,13 @@ func oauthAs(t *testing.T, ctx context.Context, tx pgx.Tx, tenant uuid.UUID, fn 
 // shipped statements, and returns their ids.
 func (w oauthWorld) grant(t *testing.T, ctx context.Context, tx pgx.Tx, scopes []string) (grant, refresh, access uuid.UUID) {
 	t.Helper()
+	return w.grantScoped(t, ctx, tx, scopes, scopes)
+}
+
+// grantScoped is grant with the access token's scopes apart from the grant's: a Down test's grant arm writes the scope
+// it reads on the grant alone, so the token cannot be the row that refuses.
+func (w oauthWorld) grantScoped(t *testing.T, ctx context.Context, tx pgx.Tx, scopes, accessScopes []string) (grant, refresh, access uuid.UUID) {
+	t.Helper()
 	if err := oauthAs(t, ctx, tx, w.tenant, func(q *store.Queries, _ pgx.Tx) error {
 		g, err := q.InsertOAuthGrant(ctx, store.InsertOAuthGrantParams{TenantID: w.tenant, ClientID: w.client, Scopes: scopes, CreatedBy: w.owner})
 		if err != nil {
@@ -86,7 +93,7 @@ func (w oauthWorld) grant(t *testing.T, ctx context.Context, tx pgx.Tx, scopes [
 			return err
 		}
 		refresh = r.ID
-		a, err := q.InsertOAuthToken(ctx, store.InsertOAuthTokenParams{TenantID: w.tenant, GrantID: grant, Kind: "access", TokenHash: randHash(t), Scopes: scopes})
+		a, err := q.InsertOAuthToken(ctx, store.InsertOAuthTokenParams{TenantID: w.tenant, GrantID: grant, Kind: "access", TokenHash: randHash(t), Scopes: accessScopes})
 		if err != nil {
 			return err
 		}
