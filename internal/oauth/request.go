@@ -104,6 +104,7 @@ var scopeBits = []string{
 	ScopeEmploymentWrite,   // 6
 	ScopeManualRecordsRead, // 7
 	ScopeShiftsRead,        // 8 (00173, M17-44; position fixed by the coordinator, 2026-12-25)
+	ScopeLeaveRead,         // 9 (00175, M17-45; position fixed by the coordinator, 2026-12-25)
 }
 
 // scopeMaskOf is the bit set of a canonical scope list; false for an empty, non-canonical or unknown

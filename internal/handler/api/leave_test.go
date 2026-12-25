@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -20,14 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
-	"github.com/atknatk/tappa/internal/httpx"
 	"github.com/atknatk/tappa/internal/oauth"
 )
 
@@ -56,13 +52,10 @@ func (f *fakeLeave) ApprovedForAPI(_ context.Context, tenantID uuid.UUID, q leav
 	return f.page, f.err
 }
 
-// leaveRig is a rig whose authenticated group carries GET /v1/leave (the test routes), the key's business tenantID.
+// leaveRig is a rig on the shipped surface (GET /v1/leave is mounted since 00175), the key's business tenantID.
 func leaveRig(t *testing.T, tenantID uuid.UUID, gate Employment, read Leave) *rig {
 	t.Helper()
-	r := newRig(t, known(tenantID, uuid.New()), func(c *Config) { c.Employment, c.Leave = gate, read })
-	withTestRoutes(r.s, func(rt chi.Router) { rt.Get(leavePath, r.s.listLeave) })
-	r.h = httpx.NewRouter(&config.Config{APIHost: apiHost}, slog.New(slog.DiscardHandler), r.s)
-	return r
+	return newRig(t, known(tenantID, uuid.New()), func(c *Config) { c.Employment, c.Leave = gate, read })
 }
 
 const leaveQueryOK = "/v1/leave?from=2027-03-01&to=2027-03-31"
@@ -285,19 +278,29 @@ func TestLeave_TheAnswerOrder(t *testing.T) {
 }
 
 // TestLeave_AReadThatCannotCompleteIsTheWholeReads503 (Kabul 3, choice 4, 14): an unknown class, the statement bound's
-// cancellation and any other failure each answer 503 unavailable with no record; the unknown class's log line carries
-// the closed sentinel and none of the request's dates, the business or a type. CONTROL: no failure is 200.
+// cancellation, the gate's own read and any other failure each answer 503 unavailable with no record; the log line
+// carries the closed class alone (leaveFailureClass) -- never the failure's text: each planted error carries a marker
+// the log must not -- and none of the request's dates, the business or a type. CONTROL: no failure is 200.
 func TestLeave_AReadThatCannotCompleteIsTheWholeReads503(t *testing.T) {
+	const marker = "SECRET-REF"
 	tenantID := uuid.New()
-	for name, err := range map[string]error{
-		"no failure":           nil,
-		"an unknown class":     leave.ErrAPIUnknownClass,
-		"the statement bound":  fmt.Errorf("leave: approved leave for /v1: %w", context.DeadlineExceeded),
-		"a database failure":   errors.New("leave: approved leave for /v1: the connection is gone"),
-		"the range, unreached": leave.ErrAPIRange,
+	for name, c := range map[string]struct {
+		err, gate error
+		class     string
+	}{
+		"no failure":           {},
+		"an unknown class":     {err: leave.ErrAPIUnknownClass, class: "unknown_class"},
+		"the statement bound":  {err: fmt.Errorf("leave: approved leave for /v1 near %s: %w", marker, context.DeadlineExceeded), class: "statement_bound"},
+		"a database failure":   {err: errors.New("leave: approved leave for /v1: the connection is gone near " + marker), class: "database"},
+		"the gate's read":      {gate: errors.New("the RMS mark unreadable near " + marker), class: "database"},
+		"the range, unreached": {err: leave.ErrAPIRange},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := leaveRig(t, tenantID, leaveGate{open: true}, &fakeLeave{err: err})
+			err := c.err
+			if c.gate != nil {
+				err = c.gate
+			}
+			r := leaveRig(t, tenantID, leaveGate{open: true, err: c.gate}, &fakeLeave{err: c.err})
 			w := r.do(http.MethodGet, leaveQueryOK, "Bearer "+liveKey(t), "", nil)
 			switch {
 			case err == nil:
@@ -320,38 +323,46 @@ func TestLeave_AReadThatCannotCompleteIsTheWholeReads503(t *testing.T) {
 					t.Errorf("the log names %q: %s", leak, logs)
 				}
 			}
-			if errors.Is(err, leave.ErrAPIUnknownClass) && !strings.Contains(logs, leave.ErrAPIUnknownClass.Error()) {
-				t.Errorf("the log %s does not carry the closed class", logs)
+			if !strings.Contains(logs, `"class":"`+c.class+`"`) {
+				t.Errorf("the log %s does not carry the closed class %s", logs, c.class)
+			}
+			if strings.Contains(logs, marker) || strings.Contains(logs, "connection is gone") || strings.Contains(logs, leave.ErrAPIUnknownClass.Error()) {
+				t.Errorf("the log carries the failure's text: %s", logs)
 			}
 		})
 	}
 }
 
-// TestLeave_NotOnTheShippedSurfaceBefore00175 (card choice 9): the shipped router does not register GET /v1/leave and the
-// scope table does not name it, so a key's request is the unknown route's 404 -- not the gate's, the handler never runs
-// -- and an OAuth token holding every known scope is refused on the test route (a route the table does not name is
-// closed to tokens). CONTROL: the same key on the test route reaches the handler.
-func TestLeave_NotOnTheShippedSurfaceBefore00175(t *testing.T) {
+// TestLeave_IsOnTheShippedSurface (card choice 9; Kabul 7): since 00175 the shipped router registers GET /v1/leave
+// (newRig carries no test route for it) and the scope table names it with leave:read. A key reaches the handler (Full);
+// a token with leave:read reads; a token with every other known scope is 403 insufficient_scope naming leave:read, the
+// read never asked; a closed business is the gate's 404 with its own sentence, the read never asked.
+func TestLeave_IsOnTheShippedSurface(t *testing.T) {
 	tenantID := uuid.New()
 	read := &fakeLeave{}
-	r := newRig(t, known(tenantID, uuid.New()), func(c *Config) { c.Employment, c.Leave = leaveGate{open: true}, read })
-	r.s.testRoutes = nil
-	r.h = httpx.NewRouter(&config.Config{APIHost: apiHost}, slog.New(slog.DiscardHandler), r.s)
-	w := r.do(http.MethodGet, leaveQueryOK, "Bearer "+liveKey(t), "", nil)
-	if w.Code != http.StatusNotFound || problemOf(t, w).Message != problemNotFound.Message || read.calls != 0 {
-		t.Fatalf("the shipped surface: %d %s (read asked %d), want the unknown route's 404", w.Code, w.Body.String(), read.calls)
+	r := leaveRig(t, tenantID, leaveGate{open: true}, read)
+	if scope, listed := RouteScope(http.MethodGet, Prefix+leavePath); !listed || scope != oauth.ScopeLeaveRead {
+		t.Fatalf("the scope table names GET /v1/leave with %q (listed %t), want leave:read", scope, listed)
 	}
-	if _, listed := RouteScope(http.MethodGet, Prefix+leavePath); listed {
-		t.Fatal("the scope table names GET /v1/leave before 00175")
+	if w := r.do(http.MethodGet, leaveQueryOK, "Bearer "+liveKey(t), "", nil); w.Code != http.StatusOK || read.calls != 1 {
+		t.Fatalf("an API key: %d %s (read asked %d), want 200", w.Code, w.Body.String(), read.calls)
 	}
-
-	t2 := leaveRig(t, tenantID, leaveGate{open: true}, read)
-	if w := t2.do(http.MethodGet, leaveQueryOK, "Bearer "+liveKey(t), "", nil); w.Code != http.StatusOK || read.calls != 1 {
-		t.Fatalf("CONTROL: the key on the test route: %d %s", w.Code, w.Body.String())
+	r.grants.set(grantOf(oauth.ScopeLeaveRead))
+	if w := r.do(http.MethodGet, leaveQueryOK, "Bearer "+accessToken(t), "", nil); w.Code != http.StatusOK || read.calls != 2 {
+		t.Fatalf("a token with leave:read: %d %s (read asked %d), want 200", w.Code, w.Body.String(), read.calls)
 	}
-	t2.grants.set(grantOf(oauth.KnownScopes...))
-	if w := t2.do(http.MethodGet, leaveQueryOK, "Bearer "+accessToken(t), "", nil); w.Code != http.StatusForbidden ||
-		problemOf(t, w).Code != CodeInsufficientScope || read.calls != 1 {
-		t.Fatalf("a token with every known scope: %d %s (read asked %d)", w.Code, w.Body.String(), read.calls)
+	others := slices.DeleteFunc(slices.Clone(oauth.KnownScopes), func(s string) bool { return s == oauth.ScopeLeaveRead })
+	r.grants.set(grantOf(others...))
+	w := r.do(http.MethodGet, leaveQueryOK, "Bearer "+accessToken(t), "", nil)
+	if p := problemOf(t, w); w.Code != http.StatusForbidden || p.Code != CodeInsufficientScope || p.Details["scope"] != oauth.ScopeLeaveRead ||
+		read.calls != 2 {
+		t.Fatalf("a token with every other scope: %d %s (read asked %d), want 403 insufficient_scope naming leave:read", w.Code,
+			w.Body.String(), read.calls)
+	}
+	closed := leaveRig(t, tenantID, leaveGate{open: false}, read)
+	w = closed.do(http.MethodGet, leaveQueryOK, "Bearer "+liveKey(t), "", nil)
+	if p := problemOf(t, w); w.Code != http.StatusNotFound || p.Code != CodeNotFound || p.Message != problemLeaveClosed.Message ||
+		read.calls != 2 {
+		t.Fatalf("a closed business: %d %s (read asked %d), want the gate's 404", w.Code, w.Body.String(), read.calls)
 	}
 }

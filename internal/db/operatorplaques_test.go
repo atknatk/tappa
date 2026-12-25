@@ -477,6 +477,14 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 				t.Fatalf("set aside the rows 00173's Down refuses over, inside the transaction: %v", err)
 			}
 		}
+		if f.n == leaveReadMigration {
+			// M17-45: 00175 is walked (it replaces op_register_oauth_client and op_set_oauth_client_scopes); its Down
+			// refuses while an OAuth row carries leave:read -- rows the /v1 leave tests commit. Set aside inside the
+			// transaction (its tables are held: its Down LOCKs them, leave_records among them), back with the rollback.
+			if _, err := tx.Exec(ctx, leaveReadSetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00175's Down refuses over, inside the transaction: %v", err)
+			}
+		}
 		if f.n != opSuspensionMigration {
 			continue
 		}

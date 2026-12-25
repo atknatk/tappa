@@ -263,6 +263,8 @@ func TestScopes_EveryAuthenticatedRouteIsInTheTable(t *testing.T) {
 		"GET /v1/manual-records": "manual-records:read",
 		// M17-44: the shift plan has a scope of its own; timesheets:read and punches:read do not open it.
 		"GET /v1/shifts": "shifts:read",
+		// M17-45: the approved leave has a scope of its own (00175); no other grant reaches it.
+		"GET /v1/leave": "leave:read",
 	}
 	for k, v := range want {
 		if routeScopes[k] != v {
@@ -333,6 +335,7 @@ func TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll(t *testing.T) {
 		{"GET", "/v1/punches?scope=employer", "", "GET /v1/punches"},
 		{"GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08", "", "GET /v1/manual-records"},
 		{"GET", "/v1/shifts?from=2026-11-02&to=2026-11-08", "", "GET /v1/shifts"},
+		{"GET", "/v1/leave?from=2026-11-02&to=2026-11-08", "", "GET /v1/leave"},
 	}
 	if len(routes) != len(routeScopes) {
 		t.Fatalf("%d rows here, %d in the table", len(routes), len(routeScopes))

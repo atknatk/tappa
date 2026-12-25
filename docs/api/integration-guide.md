@@ -390,8 +390,8 @@ dates, `YYYY-MM-DD` ([9.1](#timesheets-period)).
 ### 3.8 Identifiers, references and times
 
 - Taptime's identifiers: `emp_` (employee), `loc_` (location), `dep_` (department), `pch_` (punch),
-  `shf_` (a version of a planned shift, [9.6](#timesheets-shifts)) and `dlv_` (webhook delivery) followed by a
-  UUID; `tag_` followed by the plaque's 14 hexadecimal characters. Keep them as opaque strings.
+  `shf_` (a version of a planned shift, [9.6](#timesheets-shifts)), `lve_` (an approved leave record,
+  [9.7](#timesheets-leave)) and `dlv_` (webhook delivery) followed by a UUID; `tag_` followed by the plaque's 14 hexadecimal characters. Keep them as opaque strings.
 - **Your references** (`externalRef`, the `{ref}` of a path) are 1 to 64 characters of `A-Z`,
   `a-z`, `0-9`, `.`, `_`, `~` and `-`, starting with a letter or a digit. In a path a reference may
   be percent-encoded: it is decoded **once** and must then match (`%41BC` is `ABC`; an encoded
@@ -1344,6 +1344,47 @@ curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
   is suspended this endpoint stays open ([11](#suspension)). A token needs `shifts:read`
   ([13.2](#oauth-scopes)), which no app can be granted yet: its consent sentence is waiting for approval.
 
+<a id="timesheets-leave"></a>
+### 9.7 Approved leave
+
+`GET /v1/leave?from=…&to=…` answers the business's **approved leave**: every leave record of the business that
+reached approval and touches a day of the period, each with its **class** and its **status as it is when you read
+it**. It writes nothing.
+
+```sh
+curl -sS "$TAPTIME_API/v1/leave?from=2026-11-02&to=2026-11-08" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **Opened per business.** Only for a business connected to its RMS — the mark that opens the employment
+  sub-resource ([5.7](#employees-employment)). For any other business the endpoint is **404 `not_found`**,
+  whatever the query, never an empty page.
+- **The record:** `id` (`lve_…`), `employee` (`id`, `externalRef`, `employeeCode` — as the employee is when
+  read), `from` and `through` (its first and last day, both inclusive), `class`, `status` and `cancelledAt`. No
+  reason, note or document, not who wrote, approved or cancelled it, and not when it was approved.
+- **The class, never the type.** `class` is `paid` (paid leave), `unpaid` (unpaid leave) or `rest` (a rest day).
+  The record's type of leave is not on the wire: the class is all a read tells of it.
+- **`status`:** `approved` — the record stands, and `cancelledAt` is `null`; `cancelled` — it was approved and
+  later cancelled, and `cancelledAt` is the cancellation's instant (UTC). A cancelled record **stays listed**, as
+  `cancelled`. A record that never reached approval is not listed.
+- **The period** is `from` and `to`, calendar days, both inclusive, at most 31 days — as in
+  [9.1](#timesheets-period). A record is listed when one of its days falls in the period: one that starts before
+  `from` or ends after `to` is listed whole, with its own `from` and `through`.
+- **Read the period again, then match by `id`.** A record can be approved or cancelled after you read it: read
+  the open period again before you pay, and take each record's status from your latest read.
+- **Close a period only after its weeks are locked in Taptime.** A locked week takes no new leave and no
+  cancellation; until then the period can still change.
+- **Pages:** records come in (`from`, `id`) order, at most `limit` a page (500 by default, at most 1000). Pass
+  `nextCursor` as `cursor` with the **same** `from` and `to` until `hasMore` is `false`; a cursor with another
+  period, or from another business, is **400 `invalid_request`**. A page is not a snapshot of the walk: a record
+  cancelled during a walk is in it exactly once, and a record approved behind the cursor comes on the next read of
+  the period.
+- **A read that cannot complete** is **503 `unavailable`** as a whole — never a page that leaves a record out;
+  retry.
+- Only `from`, `to`, `cursor` and `limit` are accepted ([3.7](#query)). While the business is suspended this
+  endpoint stays open ([11](#suspension)). A token needs `leave:read` ([13.2](#oauth-scopes)), which no app can be
+  granted yet: its consent sentence is waiting for approval. A key reads it without a scope.
+
 <a id="webhooks"></a>
 ## 10. Webhooks
 
@@ -1610,10 +1651,11 @@ registered as well.
 | `employment:write` | `PUT /v1/employees/{ref}/employment` |
 | `manual-records:read` | `GET /v1/manual-records` |
 | `shifts:read` | `GET /v1/shifts` |
+| `leave:read` | `GET /v1/leave` |
 
-- **`employment:read`, `employment:write`, `manual-records:read` and `shifts:read` are not grantable yet**: their
-  consent sentences are waiting for approval. Until then an authorization request that names one is refused with
-  `invalid_scope` before the consent page is shown, so no business can grant it to an app.
+- **`employment:read`, `employment:write`, `leave:read`, `manual-records:read` and `shifts:read` are not grantable
+  yet**: their consent sentences are waiting for approval. Until then an authorization request that names one is refused
+  with `invalid_scope` before the consent page is shown, so no business can grant it to an app.
 - **No scope implies another**: `employees:write` does not open `GET /v1/employees`.
 - `GET /v1/business` opens to a token of any scope ([13.9](#oauth-api)).
 - A route the token's scopes do not open is **403 `insufficient_scope`**, with `details.scope` the
@@ -1832,4 +1874,4 @@ once its credentials are accepted.
 | 7 | 2026-12-24 | §6.3: a punch the employer voids comes again as its next version — `version` `2`, `status` `voided`, the same `id` and the first version's fields — only for a business Taptime has turned corrections on for, after its integrator confirmed their system reads them; otherwise nothing changes. §1.5, §6.4 and §12 item 3 say so. |
 | 8 | 2026-12-25 | §9.5 is new: `GET /v1/manual-records` — the records the business's managers entered by hand in a period, each with its status when read (`counted`, `awaiting`, `rejected`, `voided`) and `fromClaim`, once Taptime turns on corrections for the business, under the scope `manual-records:read` (§13.2). §6.1: manual records are read there, not left to your system. |
 | 9 | 2026-12-25 | §9.6 is new: `GET /v1/shifts` — the business's planned shifts in a period, as the plan is when read, each slice with its wall clock and its two instants, and `authoritative` (whether Taptime holds the plan of record), under the new scope `shifts:read` (§13.2). §3.1: `location` is a value of `details.parameter`. §3.8: two more identifiers, `dep_` and `shf_`. |
-| 10 | 2026-12-25 | §5.7, §9.5, §9.6 and §13.2: `employment:read`, `employment:write`, `manual-records:read` and `shifts:read` are not grantable yet — their consent sentences are waiting for approval, and an authorization request that names one is refused with `invalid_scope` before the consent page is shown. |
+| 10 | 2026-12-25 | §9.7 is new: `GET /v1/leave` — the business's approved leave in a period, each record with its class (`paid`, `unpaid` or `rest`, never the type of leave) and its status when read (`approved`, or `cancelled` with `cancelledAt`), for a business connected to its RMS, under the new scope `leave:read` (§13.2). §3.8: one more identifier, `lve_`. §5.7, §9.5, §9.6 and §13.2: `employment:read`, `employment:write`, `manual-records:read` and `shifts:read` are not grantable yet — their consent sentences are waiting for approval, and an authorization request that names one is refused with `invalid_scope` before the consent page is shown. |

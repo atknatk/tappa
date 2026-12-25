@@ -326,16 +326,18 @@ func TestOAuthConsentDB_ARequestIsCheckedBeforeTheSession(t *testing.T) {
 }
 
 // TestOAuthConsentDB_APendingScopeDrawsNoConsentPage (karar (koordinatör yetkisiyle, 2026-12-25)): employment:read,
-// employment:write, manual-records:read and shifts:read wait for the USER's approval of their consent sentences (oauth's
-// pendingUserApproval). From an app whose allowed set holds them (the registry's SQL accepts them since 00167 and 00173),
+// employment:write, leave:read, manual-records:read and shifts:read wait for the USER's approval of their consent
+// sentences (oauth's pendingUserApproval; leave:read's label is a placeholder). From an app whose allowed set holds them
+// (the registry's SQL accepts them since 00167, 00173 and 00175),
 // a request naming any one -- alone or beside an open scope -- is a 303 to the registered URI with invalid_scope before
 // any page is drawn: no pending cookie, and its sentence nowhere in the answer. A pending request sealed with any one (as
 // no product path writes one) is refused the same way at /continue and at "Allow", and no code is written. CONTROL: an
 // open scope from the same app draws the consent page with its sentence.
 func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
 	f := newConsentFixture(t)
-	f.exec(`UPDATE oauth_clients SET allowed_scopes = '{employees:read,employees:write,employment:read,employment:write,manual-records:read,shifts:read,timesheets:read}' WHERE id = $1`, f.client)
-	pending := []string{oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite, oauth.ScopeManualRecordsRead, oauth.ScopeShiftsRead}
+	f.exec(`UPDATE oauth_clients SET allowed_scopes = '{employees:read,employees:write,employment:read,employment:write,leave:read,manual-records:read,shifts:read,timesheets:read}' WHERE id = $1`, f.client)
+	pending := []string{oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite, oauth.ScopeLeaveRead, oauth.ScopeManualRecordsRead,
+		oauth.ScopeShiftsRead}
 	for _, p := range pending {
 		if oauth.ScopeLabel(p) == "" || !oauth.PendingUserApproval(p) {
 			t.Fatalf("PREMISE: %s has no consent sentence or is not pending", p)

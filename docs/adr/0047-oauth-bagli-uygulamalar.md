@@ -1830,3 +1830,13 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   `shifts:read` için taşıdığı satır içi notu taşır; `openapi.yaml`'ın kapsam açıklamaları da aynısını söyler. Hepsi iki dildedir.
   Rehberin 10. baskısı (2026-12-25) bunu değişiklik tablosunda kaydeder. Adlı bedel aynıdır:
   `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz.
+
+## Not — M17-45 (2026-12-25): `leave:read` ve `GET /v1/leave`
+
+- **§8.2'nin kapalı kümesi** onuncu kapsamla genişledi: `leave:read` → `GET /v1/leave` (onaylı iznin dönem okuması, yalnız sınıfıyla;
+  migration 00175, gövdeler 00173'ten). Örtük içerme yok; var olan onaylar genişlemez. `scopeBits`'in **9.** konumudur
+  (`TestOAuthRequest_TheScopeBitsAreFrozen`); on konumun kümesi 1023'tür, en kötü çerez 3687 bayt (hesap; test onu konum sayısıyla
+  sabitler, sınır 3900). `pendingUserApproval` artık beş kapsamdır (`employment:read`, `employment:write`, `leave:read`, `manual-records:read`,
+  `shifts:read`; kanonik sıra, aşağıdaki notun dördüne `leave:read` eklendi): `leave:read`'in onay cümlesi yazılmadı, onay ekranının
+  etiketi çizilmeyen bir yer tutucudur. API anahtarı kapsam sormadan geçer (adlı bedel: bağlı işletmenin var olan her anahtarı
+  onaylı izni yeni onaysız okur).

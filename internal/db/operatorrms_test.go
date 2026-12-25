@@ -679,16 +679,19 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 		t.Fatalf("PREMISE: downTables found %v in 00166's Down, want %v", got, opRMSDownTables)
 	}
 	// 00167 replaces op_begin_read and op_read_audit on top of 00166's, and 00173 (M17-44) replaces 00167's two op_*
-	// scope functions and its CHECKs: goose's order walks 00173's Down, then 00167's, before 00166's, and their Ups after.
+	// scope functions and its CHECKs, and 00175 (M17-45) 00173's: goose's order walks 00175's Down, then 00173's, then
+	// 00167's, before 00166's, and their Ups after.
 	up167, down167 := opMigrationSections(t, employmentFile)
 	up173, down173 := opMigrationSections(t, shiftsReadFile)
-	walked := slices.Concat(opRMSDownTables, downTables(down167), downTables(down173))
+	up175, down175 := opMigrationSections(t, leaveReadFile)
+	walked := slices.Concat(opRMSDownTables, downTables(down167), downTables(down173), downTables(down175))
 	slices.Sort(walked)
 	walked = slices.Compact(walked)
 	lockForDowns(t, ctx, tx, walked)
 	aiExec(t, ctx, tx, opRMSMarkSetAsideSQL)
 	aiExec(t, ctx, tx, employmentSetAsideSQL)
 	aiExec(t, ctx, tx, shiftsReadSetAsideSQL)
+	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
 	a := opNewActive(t, ctx, tx)
 	_, session := opNewSession(t, ctx, tx, a.id, true)
 
@@ -789,6 +792,7 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 				named := uuid.New()
 				row = opLogInsert(t, ctx, sp, opLogRow{kind: "rms_connected_set", session: &session, actor: &a.id, tenant: &named})
 			}
+			opRunSection(t, ctx, sp, down175, "00175 Down")
 			opRunSection(t, ctx, sp, down173, "00173 Down")
 			opRunSection(t, ctx, sp, down167, "00167 Down")
 			opRunSection(t, ctx, sp, down, "00166 Down")
@@ -813,6 +817,7 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 			opRunSection(t, ctx, sp, up, "00166 Up again")
 			opRunSection(t, ctx, sp, up167, "00167 Up again")
 			opRunSection(t, ctx, sp, up173, "00173 Up again")
+			opRunSection(t, ctx, sp, up175, "00175 Up again")
 			atHead(read(sp), "after the Up again")
 		})
 	}

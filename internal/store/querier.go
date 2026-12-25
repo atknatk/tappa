@@ -4760,9 +4760,11 @@ type Querier interface {
 	//
 	// THE WINDOW'S BOUNDS ARE BARE PARAMETERS (CLAUDE.md §6). floor_day is from_day - 365, computed in Go: a record spans at
 	// most 366 days (00144's leave_records_range_within_a_year), so no record touching the window starts before it, and
-	// the bound keeps the scan to a year. Whether a plan uses an index for it is NOT measured: 00144's index is
-	// (tenant_id, employee_id, start_date); the card's EXPLAIN (choice 8) runs before the route is mounted. The cursor is a position in (start_date, id) order; the first page passes
-	// after_day = floor_day and after_id = the nil uuid (no gen_random_uuid() value is below it).
+	// the bound keeps the scan to a year. It rides 00175's leave_records_tenant_start_idx (tenant_id, start_date, id): the
+	// window an index condition after tenant_id's equality, the order the index's (choice 8; chosen on reasoning, its plans
+	// printed in CI by internal/handler/api's TestLeaveAPI_TheWindowIsAnIndexCondition, the 50 ms criterion not measured
+	// here). The cursor is a position in (start_date, id) order; the first page passes after_day = floor_day and after_id =
+	// the nil uuid (no gen_random_uuid() value is below it).
 	//
 	// NO admin_users JOIN (choice 3, O2): a record whose writer or approver is gone or inactive is listed. The employees JOIN
 	// has no status, archive or termination filter: an archived or departed person's approved leave is still paid for.

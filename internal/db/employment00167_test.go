@@ -7,7 +7,8 @@ package db
 // employment:write and manual-records:read in op_register_oauth_client as in the four CHECKs; the Down refuses over an
 // api row or a new-scope row (55000), refuses tappa_app (42501), and otherwise gives back 00127's, 00104's, 00107's and
 // 00161's texts, and the Up takes them again. Since 00173 (M17-44) appended shifts:read, the four CHECKs and both op_*
-// scope functions at HEAD are 00173's: the Down's walk runs 00173's Down first and its Up last.
+// scope functions at HEAD are 00173's -- since 00175 (M17-45) appended leave:read on top, 00175's: the Down's walk runs
+// 00175's and 00173's Downs first and their Ups last.
 
 import (
 	"context"
@@ -32,7 +33,8 @@ const (
 	employmentMigration = 167
 	// employmentNewScopes is the literal of the three scopes 00167 adds.
 	employmentNewScopes = `'{employment:read,employment:write,manual-records:read}'::text[]`
-	// employmentSet is the closed set's literal as 00167's CHECKs name it (eight words; 00173 appends shifts:read).
+	// employmentSet is the closed set's literal as 00167's CHECKs name it (eight words; 00173 appends shifts:read, 00175
+	// leave:read).
 	employmentSet = `'{timesheets:read,employees:read,employees:write,locations:write,punches:read,employment:read,employment:write,manual-records:read}'::text[]`
 	// setOAuthClientScopesSQL is op_set_oauth_client_scopes' call (00167, M17-43 S4). No product code issues it yet --
 	// the operator's screen for it is not built, and operator.go holds no wrapper without a caller; its statement
@@ -180,7 +182,7 @@ func TestEmployment00167_AnAPIFirstRowIsCheckedFromItsWeekOn(t *testing.T) {
 
 // TestEmployment00167_TheScopeSetIsOneSet (Kabul 15): op_register_oauth_client registers an app with each new scope and
 // still refuses webhooks:manage; its live subset test names the same words the CHECKs do (oauthScopeSet: 00167's eight
-// and, since 00173 (M17-44), shifts:read).
+// and, since 00173 (M17-44) and 00175 (M17-45), shifts:read and leave:read).
 func TestEmployment00167_TheScopeSetIsOneSet(t *testing.T) {
 	ctx, tx := opTx(t)
 	w := newOAuthWorld(t, ctx, tx)
@@ -266,16 +268,19 @@ func TestEmployment00167_OpensWithASecondsLockTimeout(t *testing.T) {
 // grant and its shape are gone and the audit kinds are 00166's; the Up takes them back. 00173 (M17-44) rewrites the
 // four CHECKs and both op_* scope functions on top of 00167's, so the run goes in goose's order: 00173's Down before
 // 00167's, 00167's Up and then 00173's after -- and HEAD is compared only once 00173's Up has run. The refusals are
-// read at HEAD: 00167's refusal block reads only its own three scopes and stops before anything is changed.
+// read at HEAD: 00167's refusal block reads only its own three scopes and stops before anything is changed. Since 00175
+// (M17-45) rewrote the same six places on top of 00173's, its Down runs before 00173's and its Up after.
 func TestEmployment00167_TheDown(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, employmentFile)
 	up173, down173 := opMigrationSections(t, shiftsReadFile)
-	tables := slices.Concat(downTables(down), downTables(down173))
+	up175, down175 := opMigrationSections(t, leaveReadFile)
+	tables := slices.Concat(downTables(down), downTables(down173), downTables(down175))
 	slices.Sort(tables)
 	lockForDowns(t, ctx, tx, slices.Compact(tables))
 	aiExec(t, ctx, tx, employmentSetAsideSQL)
 	aiExec(t, ctx, tx, shiftsReadSetAsideSQL)
+	aiExec(t, ctx, tx, leaveReadSetAsideSQL)
 	state := func() (source, def string) {
 		t.Helper()
 		source, _ = opConstraint(t, ctx, tx, "employee_unit_assignments", "employee_unit_assignments_source_known")
@@ -349,6 +354,7 @@ func TestEmployment00167_TheDown(t *testing.T) {
 	aiExec(t, ctx, tx, `ALTER TABLE public.operator_audit_log DISABLE TRIGGER operator_audit_log_append_only;
 DELETE FROM public.operator_audit_log WHERE kind = 'oauth_client_scopes_changed';
 ALTER TABLE public.operator_audit_log ENABLE TRIGGER operator_audit_log_append_only`)
+	opRunSection(t, ctx, tx, down175, "00175's Down")
 	opRunSection(t, ctx, tx, down173, "00173's Down")
 	opRunSection(t, ctx, tx, down, "00167's Down")
 	source, def := state()
@@ -424,6 +430,7 @@ ALTER TABLE public.operator_audit_log ADD CONSTRAINT operator_audit_log_kind_che
 		t.Error("after the Up a function is not 00167's body")
 	}
 	opRunSection(t, ctx, tx, up173, "00173's Up again")
+	opRunSection(t, ctx, tx, up175, "00175's Up again")
 	if got := scopes(); !maps.Equal(got, headScopes) {
 		t.Errorf("after the Ups the scope CHECKs are %v, want HEAD's %v", got, headScopes)
 	}
@@ -644,8 +651,8 @@ func TestEmployment00167_TheScopeWriterRefusesOutsideTheSetAndOtherCallers(t *te
 // TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits: op_begin_read and op_read_audit are 00166's Up bodies,
 // op_register_oauth_client 00107's and resolve_oauth_token_by_hash 00105's, with exactly 00167's edits; 00167's Down gives each
 // base body back verbatim; the live bodies are the newest migration's. Since 00173 (M17-44) op_register_oauth_client's
-// newest is 00173's, which TestShiftsRead00173_TheBodiesAre00167sWithTheOneEdit holds to 00167's plus its one edit; the
-// other three are still 00167's.
+// newest was 00173's, and since 00175 (M17-45) it is 00175's, which TestLeaveRead00175_TheBodiesAre00173sWithTheOneEdit
+// holds to 00173's plus its one edit; the other three are still 00167's.
 func TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, employmentFile)

@@ -1211,6 +1211,98 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/leave:
+    get:
+      operationId: listLeave
+      summary: The business's approved leave in a period, each record with its class and its status when read.
+      description: |
+        The leave made in Taptime: every leave record of this business that reached approval and touches
+        a calendar day of the period, each with its class and its status AS IT IS WHEN READ. Read only:
+        nothing is written.
+
+        `class` is `paid` (paid leave), `unpaid` (unpaid leave) or `rest` (a rest day). The record's type
+        of leave is not on the wire: the class is all a read tells of it. `status` is `approved` (the record
+        stands; `cancelledAt` is null) or `cancelled` (approved, then cancelled; `cancelledAt` is the
+        cancellation's instant, UTC): a cancelled record stays listed. A record that never reached
+        approval is not listed.
+
+        The business's mark: only a business connected to its RMS reads its leave (the mark that opens
+        `/v1/employees/{ref}/employment`); for any other business this endpoint is 404 `not_found`
+        whatever the query -- not an empty page.
+
+        The period: `from` and `to`, both required, are calendar dates (`YYYY-MM-DD`), both inclusive --
+        `to` on or after `from`, at most 31 days in all; anything else is 400 with `details.parameters` and
+        `details.maxDays`. A record is listed when one of its days falls in the period, whole, with its own
+        `from` and `through`. A record can be approved or cancelled later: read the open period again
+        before you pay, match each record by `id` and take its status from your latest read; close a period
+        in your system only after its weeks are locked in Taptime (a locked week takes no new leave and no
+        cancellation).
+
+        Order and paging: records come in (`from`, `id`) order, at most `limit` (default 500, at most
+        1000) a page. Pass `nextCursor` as `cursor` with the SAME `from` and `to` -- a cursor with another
+        range, or from another business, is 400. `nextCursor` is present exactly when `hasMore` is true.
+        A page is not a snapshot of the walk: a record cancelled during a walk is in it exactly once, and
+        a record approved behind the cursor comes on the next read of the period.
+
+        Only `from`, `to`, `cursor` and `limit` are accepted, each at most once; any other parameter, and
+        a query string that does not parse, is 400. No answer carries the type of leave, a reason, a
+        note, a document, who wrote, approved or cancelled the record, or when it was approved. A read
+        that cannot complete is 503 as a whole, never a page that leaves a record out. While the business
+        is suspended this endpoint stays open.
+      x-error-codes: [invalid_request, body_too_large, unauthorized, api_disabled, insufficient_scope, not_found, rate_limited, unavailable]
+      security:
+        - bearer: []
+        - oauth: ["leave:read"]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: "The period's first calendar day (YYYY-MM-DD), inclusive."
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: "The period's last calendar day (YYYY-MM-DD), inclusive: on or after `from`, at most 31 days in all."
+          schema:
+            type: string
+            format: date
+        - name: cursor
+          in: query
+          required: false
+          description: "The `nextCursor` of the previous page of this walk, sent with the same `from` and `to`."
+          schema:
+            type: string
+            pattern: "^lvr_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_[0-9a-f]{16}$"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeavePage"
+              examples:
+                jane:
+                  summary: Jane's approved annual leave day -- its class is paid; the type of leave is not on the wire.
+                  value: {"data": [
+                      {"id": "lve_4c7e2a91-3b5d-4f08-8e26-9d1a6b3f0c54",
+                        "employee": {"id": "emp_8973fbc8-5e76-48e2-a80b-67d5b10baa91", "externalRef": "E-1042", "employeeCode": "1042"},
+                        "from": "2026-10-16", "through": "2026-10-16", "class": "paid", "status": "approved", "cancelledAt": null}],
+                    "nextCursor": null, "hasMore": false}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/business:
     get:
       operationId: getBusiness
@@ -1366,6 +1458,7 @@ components:
             "employment:write": Changing an employee's branch, employment details and pay type (PUT /v1/employees/{ref}/employment). employees:write does not open it. Not grantable yet -- its consent sentence is waiting for approval, and an authorization request that names it is refused with invalid_scope.
             "manual-records:read": The records the business's managers entered by hand, with their status (GET /v1/manual-records). punches:read does not open it. Not grantable yet -- its consent sentence is waiting for approval, and an authorization request that names it is refused with invalid_scope.
             "shifts:read": The business's planned shifts (GET /v1/shifts). timesheets:read and punches:read do not open it. Not grantable yet -- its consent sentence is waiting for approval, and an authorization request that names it is refused with invalid_scope.
+            "leave:read": The business's approved leave, each record's class and never its type (GET /v1/leave). timesheets:read and shifts:read do not open it. Not grantable yet -- its consent sentence is waiting for approval, and an authorization request that names it is refused with invalid_scope.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
@@ -2250,6 +2343,65 @@ components:
         nextCursor:
           type: ["string", "null"]
           description: Pass as `cursor` (with the same `from`, `to` and `location`) for the walk's next page; null at its end.
+    LeaveEmployee:
+      type: object
+      additionalProperties: true
+      required: [id, externalRef, employeeCode]
+      properties:
+        id:
+          type: string
+          pattern: "^emp_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        externalRef:
+          type: ["string", "null"]
+          description: null for an employee not bound to a reference yet.
+        employeeCode:
+          type: ["string", "null"]
+    Leave:
+      type: object
+      additionalProperties: true
+      required: [id, employee, from, through, class, status, cancelledAt]
+      properties:
+        id:
+          type: string
+          pattern: "^lve_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          description: The leave record; match by it.
+        employee:
+          $ref: "#/components/schemas/LeaveEmployee"
+        from:
+          type: string
+          format: date
+          description: The record's first day, inclusive.
+        through:
+          type: string
+          format: date
+          description: The record's last day, inclusive.
+        class:
+          type: string
+          enum: [rest, unpaid, paid]
+          description: The record's class -- never its type of leave.
+        status:
+          type: string
+          enum: [approved, cancelled]
+          description: The record's status when read; a cancelled record stays listed.
+        cancelledAt:
+          type: ["string", "null"]
+          format: date-time
+          description: The cancellation's instant (UTC); null while the record stands.
+    LeavePage:
+      type: object
+      additionalProperties: true
+      required: [data, nextCursor, hasMore]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Leave"
+        nextCursor:
+          type: ["string", "null"]
+          description: Pass as `cursor` (with the same `from` and `to`) for the walk's next page; null at its end.
+        hasMore:
+          type: boolean
+          description: The walk goes on; read the next page.
     Error:
       type: object
       additionalProperties: true
@@ -2316,7 +2468,7 @@ components:
         scope:
           type: string
           description: The OAuth scope the route needs (insufficient_scope; an OAuth access token only).
-          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read, employment:read, employment:write, manual-records:read, shifts:read]
+          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read, employment:read, employment:write, manual-records:read, shifts:read, leave:read]
   responses:
     BadRequest:
       description: "invalid_request or body_too_large: a parameter, header or body the contract refuses."

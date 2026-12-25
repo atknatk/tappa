@@ -93,7 +93,7 @@ func (r *dbRig) connect(tenant, owner uuid.UUID, c oauth.Client, scopes ...strin
 
 // seedPendingGrant is a live grant of scopes and its access token, written by the owner connection in the business's
 // context, the rows Approve's code and ExchangeCode would leave -- connect's answer without a refresh token. It exists
-// because employment:read, employment:write, manual-records:read and shifts:read wait for the USER's approval of their
+// because employment:read, employment:write, leave:read, manual-records:read and shifts:read wait for the USER's approval of their
 // consent sentences (oauth's pendingUserApproval) and Approve refuses them: no product path grants one, so the routes'
 // tests seed the grant. The token is hashed by the rig's server, as mintPair hashes one.
 func (r *dbRig) seedPendingGrant(tenant, owner uuid.UUID, c oauth.Client, scopes ...string) connection {
