@@ -10359,6 +10359,9 @@ onayına sunulur. İkisi de yazıldı (kullanıcı, koordinatör aracılığıyl
 | 3 | M17-53 (KARAR — kart ONAY (4c1805a3); kod `m17-53-records`, lens ONAY, CI bekliyor) | kullanıcı sorusu 11b (a2); K-6 (M17-46'dan sonra) | M17-44, M17-45 ile |
 | 4 | M17-47 | D4, D6 (M17-46'nın akışı ve M17-43'ün birimi üstüne) | — |
 | 5 | M17-48 | — (büyük koşu bir kez; KF/KM pilotu; M17-53 açıldıysa o da) | — |
+| — (Faz F dışı) | M17-54 (taslak; kod U8'i bekler) | U8 (30 Ara); M17-43'ün yazarları üstüne | M17-55 ile |
+| — (Faz F dışı) | M17-55 (taslak; kod U9'u bekler) | U9 (30 Ara); D4 (a) | M17-54, M17-56 ile |
+| — (Faz F dışı) | M17-56 (taslak; kod U5'i bekler) | U5 (30 Ara); D2 (a); M17-45'in yeniden yazımından sonra | M17-55 ile |
 
 Gerekçe: M17-47'nin onay/ret ve kilit yayılımı M17-46'nın sürümlü olaylarını ve M17-43'ün tarihli birimini okur; M17-44 ve M17-45
 yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kararını okur, M17-47'ye katılmaz (`dc kararı` 2026-12-24);
@@ -11144,6 +11147,458 @@ Var olan üç akış testi değişmeden yeşil kalır.
 >   gerçek okuyucusuyla `TestManualRecordsAPI_TheSwitchClosedOpenedClosedAndReopened` ölçer (yazar fikstürün SQL'idir; operatörün
 >   yeniden açmasının `_from`'u taşıması `op_set_feed_corrections`'ın ve `internal/db` testlerinin işidir); imlecin bağ ve an kontrolünü ayrı ayrı
 >   `TestManualRecords_TheQueryChecksTheCursorsBindingAndItsInstantApart` ölçer. Üçü yerelde koşmadı; ilk koşu CI'dadır.
+
+## M17-54 — Bağlı işletmede panelin birim, istihdam ve lokasyon yazmaları salt okur (taslak kart, U8)
+
+> **Durum: TASLAK — yer tutucu kart, koordinatörün onayıyla yazıldı (2026-12-25).** Kod, kullanıcının 30 Aralık cevabını (U8)
+> bekler. U8 *"iki yazar kalsın"* derse kart düşer ve bedel M17-48'in kapanış notuna yazılır. Faz F'nin dışındadır: Faz F'nin
+> D1–D6 karşılaştırmasında (2026-12-25) satır 1, satır 2 ve U8'in boşluğudur. Numara yer tutucudur. **Kod yok.** Seçimler ÖNERİ'dir.
+
+**Kapsam.** ADR 0054 D1: çalışanın birim ataması ve lokasyon RMS'indir, *"öteki okur"* (ADR 0054 §1). Bugün bağlı işletmede panel bu
+alanları yazmaya devam eder, yani iki yazar vardır. Kart, panelin `/v1` karşılığı olan yazmalarını bağlı işletmede kapatır. Kapanış
+**alan alan** yapılır, yalnız karşılığı olan alanda ve yalnız RMS'in ulaşabildiği satırda. M17-44'ün dersi: bir yazar ancak aynı alanın
+başka bir yazarı varsa kapatılabilir.
+
+**Ölçülen bugün** (`f49b2f9d`).
+- **İşaret:** `tenants.rms_connected_at` (00166:268), yazarı `op_set_rms_connected` (00166:827-831). İşaret yalnız
+  `feed_corrections_from` NULL iken kalkar (00166:52).
+  - Uygulamada tek okuyucusu `GetTenantRMSConnected`'dır (`db/queries/tenants.sql:229`). Tek çağıranı `/v1` kapısı
+    `(*Staff).EmploymentOpen`'dır (`internal/domain/tenant/employmentapi.go:619`).
+  - **Panel işareti hiç okumaz** (`internal/handler` altında operatör yüzeyi dışında okuyucu yok).
+  - Sorgunun notu yarışı zaten adlandırır: okumadan sonra temizlenen işaret o isteği bitirtir, sonraki isteğe kapı karar verir. Emsal
+    ADR 0025 sınır 6 (`tenants.sql:230-236`).
+- **Panel yazarlarının yeri:**
+  - kapanacak yazarların hepsi `scopeHeadOffice` sınıfındadır (`internal/handler/scope.go:166-184`). Açık kalan `employeeAdd`
+    kapsamlıdır (`:146`);
+  - kapanacaklar `mountWriting`'in askıda kapalı grubundadır (`internal/handler/dashboard.go:255-261`, `:318-327`). `employeeAdd`
+    askıda açık kardeş gruptadır (`:558`).
+- **`/v1`'in ulaştığı satır:**
+  - kişide yalnız `external_ref`'li canlı satır (`employmentSubject`, `employmentapi.go:273-287`);
+  - lokasyonda upsert anahtarı ref'tir (`VenuePut.ExternalRef`, `internal/domain/tenant/venueapi.go:60-61`).
+  - Panelde açılmış ref'siz bir satırın `/v1` yazarı yoktur.
+- **Var olan salt okur kalıbı (ADR 0037):** `CardEmploymentForm.ReadOnly` ve `CardPayForm.ReadOnly`
+  (`web/templates/pages/employeecardview.go:91-113`). Korunan alanları disabled çizer (`employeecard.templ:222-223`, `:258-291`).
+  - Sunucu da reddeder (`internal/handler/employeecard.go:668`, `:752`).
+  - Gönderilmeyen alan değişiklik sayılmaz (`employeecard.go:651-654`).
+  - Korunan alan kümesi `protectedEmploymentFields`'dır (`internal/domain/tenant/card.go:68-69`). Bu küme `/v1`'in istihdam
+    alanlarıyla birebir aynıdır.
+  - DB kemeri 00132'dir (`employees` :184-194, `employee_pay_periods` :254-264). Kemer `tappa.admin_actor` (panel) ile
+    `tappa.admin_actor_source = 'api'`'yi ayırır.
+- **Satır başına panel reddinin emsali:** `ErrUnarchiveExternalRef` (`internal/domain/tenant/unarchive.go:36`, kontrol `:160`).
+  Entegrasyonun satırı panelden arşivden çıkarılmaz. UI teklif etmez, sunucu reddeder:
+  `TestPanelUnarchiveDB_AnIntegrationsRowIsNeitherOfferedNorBroughtBack`.
+- **Alan alan yazar tablosu:**
+
+| Alan | Panel yazarı (handler → domain) | `/v1` karşılığı | ÖNERİ (bağlı işletme, ref'li satır) |
+|---|---|---|---|
+| kişinin profil lokasyonu ve birim satırının lokasyonu | `employeeMove` (`employeeactions.go:934`) → `Staff.Move` (`staff.go:1163`); lokasyon zorunludur (`employeeactions.go:940-947`). Kartın *Branch and department* formu ve roster formu aynı rotaya gider (`employeecard.templ:176-200`, `components/roster.templ:367`) | `locationRef` → `putVenue` (`employmentapi.go:451-483`) | **kapanır** (başka lokasyona taşıma) |
+| birim satırının departmanı | aynı `Staff.Move`, `to_department` (`employeeactions.go:959-968`) | **yok:** `putVenue` departmanı boşaltır (`ToDepartmentID: ""`, `:479`); cevap 10 (a) *"departmanı panel seçer"* | **açık kalır**, yalnız aynı lokasyonda (seçim 3) |
+| `employment_type`, `registration_status`, `fixed_hours`, `standard_hours_per_day`, `hire_date` | `employeeCardEmployment` (`employeecard.go:640`) → `UpdateEmployment` (domain `employeecard.go:278`) → `writeEmployment` (`:337`) | `putEmploymentFields` (`employmentapi.go:420-447`) | **kapanır** |
+| `position_id`, `company_label_id`, `default_pay_type` | aynı form ve yazar | **yok:** `/v1` satırdaki değeri korur (`employmentapi.go:428`) | açık kalır |
+| ödeme dönemleri | `employeeCardPay` (`employeecard.go:741`) → `SetPayType` (`payperiods.go:122`) | `putPayType` (`employmentapi.go:485`) | **kapanır** |
+| `termination_date` | yalnız arşiv: `employeeDeactivate` (`employeeactions.go:718`) → `Staff.Deactivate` (`staff.go:1037`) | `/v1`'de salt okunur; çıkış `active: false` ya da DELETE | U8'in dışında; açık kalır (U8-a) |
+| ad, e-posta | `employeeCardName` (`employeecard.go:595`) → `Rename` (`card.go:322`); `employeeEmail` (`employeeemail.go:88`) | `PUT /v1/employees/{ref}` | U8'in dışında; açık kalır (U8-a) |
+| yeni kişi | `employeeAdd` (`employeeactions.go:245`) → `Staff.Add` (`staff.go:517`) | `PUT /v1/employees/{ref}` | açık kalır: panelin açtığı satır ref'sizdir |
+| lokasyonun adı | `saveVenue` (`locationactions.go:110`) → `SaveVenue` (`venue.go:1170`) | `PutVenueTx` (`venueapi.go:174`; ad, `active`) | **kapanır** (ref'li lokasyonda) |
+| lokasyonun silinmesi | `deleteVenue` (`locationactions.go:644`) → `DeleteVenue` (`venue.go:886`) | silme yok; `active: false` (K-20) | **kapanır** (ref'li lokasyonda) |
+| lokasyonun kanıtı: IP aralıkları, GPS, vardiya, SSID | aynı `SaveVenue` (`VenueCommand`, `venue.go:1032-1049`) | **yok** | açık kalır (§5: API'nin açtığı lokasyon kanıtsız doğar, kanıtı panelde tanımlanır) |
+| plaket ve canlı QR ekranı | plaket ve ekran yazarları (`scope.go:169-170`) | yok | açık kalır |
+| departman kaydı | `saveDepartment` (`locationactions.go:200`) → `SaveDepartment` (`venue.go:1323`); `deleteDepartment` (`:746`) → `venue.go:956` | yok (cevap 10 (a)) | açık kalır |
+| `external_ref` (kişi ve lokasyon) | `employeeExternalRef` (`employeeexternalref.go:50`) → `Staff.ChangeExternalRef` (`externalref.go:114`); `saveVenueExternalRef` (`locationactions.go:967`) → `Venues.ChangeExternalRef` (`:183`); boş değer bağı kaldırır (`:95`) | yok | açık kalır: bağın tek yazarıdır (S2) |
+| kişisel alanlar | `employeeCardPersonal` (`employeecardpersonal.go:123`) | yok, asla (§7) | açık kalır |
+| kişinin gün dönümü, yıllık hak satırları | `day_cutoff` yazması (`db/queries/employees.sql:1525`); `employeeCardAnnual*` (`scope.go:186`) | yok | açık kalır |
+
+**Kart seçimleri — ÖNERİ.**
+1. **Kapı:** işletmede `rms_connected_at IS NOT NULL` **ve** satır ref'li (kişinin ya da lokasyonun `external_ref`'i dolu).
+   - Ref'siz satır panelin olarak kalır, çünkü `/v1`'den o satıra yazılamaz (M17-44'ün dersi, satır başına uygulanmış hâli).
+   - Bağlı olmayan işletmede hiçbir şey değişmez.
+2. **Kapanan alanlar:** tablodaki *"kapanır"* satırları. Geri kalanların hepsi bugünkü gibi yazılır.
+3. **Departman açık kalır.** Bağlı işletmede, ref'li kişide `Staff.Move` yalnız hedef lokasyon kişinin **profil** lokasyonuysa geçer;
+   bu bir departman değişimidir.
+   - Başka bir lokasyona taşıma reddedilir.
+   - Profil lokasyonu olmayan kişide (RMS henüz `locationRef` göndermedi; K-14) taşıma reddedilir: departman lokasyona bağlıdır ve
+     lokasyonu RMS verir.
+   - Birim satırı Move'un bugünkü kuralıyla sonraki Pazartesi'den yazılır. RMS'in aynı Pazartesi'den yazdığı `(lokasyon, NULL)`
+     satırıyla eşitlikte çözücü en yeni `created_at`'i seçer (`workweek.Resolve`). İki satırın aynı Pazartesi'deki davranışı
+     **ölçülmedi**; Kabul 3'ün ilk testidir.
+4. **Ret iki katmanda; UI tek başına asla yetmez.**
+   - **UI:** `ReadOnly`'ye ikinci bir neden eklenir. Aynı alanlar disabled çizilir; roster ve kart formunda lokasyon seçimi yalnız
+     profil lokasyonunu sunar; ref'li lokasyonun ad alanı readonly olur ve silme düğmesi çizilmez.
+   - **Sunucu:** handler, kartın okumasından erken cevap verir (`ownCardOf`'un yeri). Domain, yazmanın kendi işleminde yeniden
+     reddeder (yeni sentinel, ad önerisi `ErrRMSOwned`). Emsal M17-37 kapı 11, `TestStaffMove_ABranchManagerIsRefusedInTheDomain`.
+   - UI atlanarak gönderilen POST aynı reddi alır.
+5. **Okuma yazmanın işleminde yapılır:**
+   - işaret `GetTenantRMSConnected`'ın ifadesiyle okunur;
+   - satırın ref'i yazarın zaten kilitlediği satırdan gelir (`LockEmployeeEmployment`; Move'un `MoveEmployee` kilidi).
+   - Sayfanın çizimi kendi okumasını yapar. Çizim okuması başarısız olursa alanlar açık çizilir ve sunucunun reddi geçerli kalır.
+     Hiçbir başarısızlık "kapalı değil" diye yazdırmaz.
+6. **Yarış:** adlı bedel (seçim 5'in okuması, `tenants.sql:230-236` emsali). Operatörün işareti, okumadan sonra commit edilirse o tek
+   panel yazması geçer; sonraki reddedilir. RMS'in bir sonraki PUT'u alanı yeniden yazar (`dc kararı` 10 (i), *"replaces"*).
+   Kilitli seçenek S1'dir.
+7. **İz:** ret iz yazmaz (öz-kart reddinin emsali); log yalnız kimlik taşır (§7). Açık kalan yazmalar bugünkü eylemlerini yazar
+   (`employee.moved`, `employee.employment_updated`).
+8. **ADR 0037 / M17-49:**
+   - Kapanan alanlar herkese kapalıdır, sahip dahil; o alanlarda `self_decided` damgası doğmaz.
+   - Açık alanlarda öz-kart kuralı aynen geçerlidir; bağlı yönetici kendi satırını taşıyamaz (`ErrOwnLinkedRow`).
+   - Sıra: RMS reddi öz-kart reddinden önce gelir. RMS reddi satırın olgusudur, aktörün değil; *"RMS'te değiştirin"* daha işe yarar
+     bir cevaptır.
+9. **İşaret kalkınca** (`rms_connected_cleared`) panel bir sonraki istekte açılır. Hiçbir şey taşınmaz, hiçbir satır yeniden yazılmaz.
+
+**Kullanıcıya sorular (30 Ara paketi).**
+- **U8:** bağlı işletmede panel ref'li kişinin birimini (departman hariç), istihdam alanlarını, ödeme tipini ve ref'li lokasyonun adını
+  ve silmesini salt okur mu çizsin? **Öneri: evet**, bu kartla. Hayırsa *"iki yazar"* adlı bedel olarak M17-48'e yazılır.
+- **U8-a:** kaydın öteki alanları da (ad, e-posta, arşiv) kapansın mı? **Öneri: hayır, bu kartta değil.** Bedel: RMS'in bir sonraki
+  `PUT /v1/employees/{ref}`'i panelin değişikliğini ezer (*"replaces"*); son yazan kazanır.
+- **U8-b (metinler, USER onayına bağlı):** kartın ve Locations'ın salt okur cümlesi ile ret cümlesi. Yer tutucu: *"This comes from
+  your RMS. Change it there."* (ink, tonsuz, kartın bugünkü öz-kart cümlesinin yeri). Onaya dek yayımlanmaz.
+
+**Koordinatöre sorular.**
+- **S1 — yarış:** adlı bedel mi (öneri), yoksa her panel yazmasında işletme satırında `FOR SHARE` kilidi mi? Kilit operatörün UPDATE'ini
+  bekletir ve her yazmaya bir satır kilidi ekler. `tappa_app`'in bu kilidi alabilmesi için gereken yetki **ölçülmedi**.
+- **S2 — kaçış kapısı:** sahip ref'i kaldırırsa (boş değer, `externalref.go:95`) satır panele döner ve RMS ona ulaşamaz. Bugünkü gibi
+  açık mı kalsın (öneri: evet; yalnız sahip, izli, adlı bedel), yoksa bağlı işletmede ref kaldırma da mı kapansın?
+- **S3 — DB kemeri:** Go'nun iki duvarı yeter mi? Kemer 00132'nin kalıbında olur: panel aktörü + bağlı işletme + ref'li satır →
+  42501; `api` kaynağı geçer. Kemer bir migration ister. **Numara ayrılmaz**; cevap "evet"se ayırma tablosundan alınır, güvenlik
+  denetimi iki mercekle yapılır. Öneri: evet (kuşak+kemer; 00132 emsali).
+
+**Kabul — ÖNERİ.**
+1. Bağlı işletmede ref'li bir kişinin kapanan alanına panelden yazma hiçbir satır yazmaz. Cevap tek cümledir, iz yoktur. UI
+   atlanarak gönderilen POST'un sonucu aynıdır.
+2. Açık kalan her alan bağlı işletmede de bugünkü gibi yazılır: pozisyon, şirket, varsayılan ödeme tipi, aynı lokasyonda departman,
+   kanıt, plaket, kişisel alanlar, gün dönümü, yıllık hak, ref.
+3. Departman:
+   - aynı lokasyonda değişim geçer ve birim satırını yazar;
+   - başka lokasyon reddedilir;
+   - profil lokasyonu olmayan ref'li kişide taşıma reddedilir;
+   - RMS'in aynı Pazartesi'li satırıyla çözücünün sonucu ölçülür (seçim 3).
+4. Ref'siz kişi ve lokasyon ile bağlı olmayan işletme bayt bayt bugünkü gibidir. Kart, roster ve Locations sayfaları için golden
+   koddan önce kaydedilir. Kırmızısı CONTROL ile gösterilir: kapıyı ref'siz satıra da uygulayan mutant kırmızıdır.
+5. Ref'li lokasyonun adı ve silmesi kapalıdır; kanıt alanları açıktır.
+6. `/v1`'in yazmaları değişmez; M17-43'ün testleri aynen yeşil kalır.
+7. Yarış adlı bedeli testle ölçülür: yazmanın okumasından sonra commit edilen işaret o yazmayı geçirir, sonrakini reddeder.
+8. İşaret kalkınca panel açılır.
+9. Scanner'lar, redline, gofmt/vet/staticcheck; büyük testler CI'da bir kez.
+
+**Testler — ÖNERİ.** Adlar kart açılırken yazılır (`TestEveryNamedTestExists`).
+- **Genişleyen testler:**
+  - `TestEmployeeCard_ALinkedManagerCannotEditTheirOwnProtectedFields`: `ReadOnly`'nin ikinci nedeni aynı alanları çizer.
+  - `TestStaffMove_ABranchManagerIsRefusedInTheDomain`: domain duvarının emsali.
+  - `TestPanelUnarchiveDB_AnIntegrationsRowIsNeitherOfferedNorBroughtBack`: hem teklif etmeme hem ret kalıbı.
+  - `TestOwnCardBelt00132_ALinkedManagerCannotChangeTheirOwnFields` ve `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`
+    değişmez; yeni rota yoktur.
+- **Yeni testler:**
+  - Alan başına DB testi: bağlı/bağsız × ref'li/ref'siz;
+  - UI atlayan POST;
+  - departman kolunun üç hâli;
+  - lokasyonun adı, silmesi ve kanıtı;
+  - yarış ve işaretin kalkması;
+  - Kabul 4'ün golden'ı.
+- **Mutantlar:**
+  - sunucu kontrolü silinir, yalnız UI kalır → kırmızı;
+  - kapı ref'i sormaz → ref'siz satır kilitlenir → kırmızı;
+  - departman kolu da kapanır → kırmızı.
+
+**Kırmızı çizgi.**
+- **§4.5:** işaret ve ref yazmanın kendi tenant'ının satırlarıdır. Her yeni sorgu açık `tenant_id` taşır.
+- **§4.3 ve §4.6'ya dokunulmaz:** kapı kayıt yazmaz, tap yolu onu okumaz.
+- **§7:** ret logu yalnız kimlik taşır.
+- S3 "evet" olursa kemer güvenlik sınırıdır: ADR 0054'e not ve güvenlik denetimi gerekir.
+
+**Adlı bedeller.**
+- Seçim 6'nın yarışı.
+- S2'nin kaçış kapısı.
+- U8-a "hayır" kalırsa ad ve e-postada iki yazar.
+- RMS `locationRef` gönderene dek ref'li birimsiz kişinin departmanı seçilemez.
+- İki tür işletme için iki davranış bakımı (ADR 0054 §6).
+
+**Kapsam dışı.**
+- Vardiya planının kapanışı (M17-44b) ve hafta kilidi (M17-47, U11).
+- İzin.
+- Ad, e-posta ve arşiv (U8-a).
+- Departmanın dış anahtarı (cevap 10 (a)).
+- Ref'siz satırlar.
+- `/v1`'de herhangi bir değişiklik.
+
+## M17-55 — Bağlı işletmede Work Hours ve Overtime "bilgi amaçlı" (taslak kart, U9)
+
+> **Durum: TASLAK — yer tutucu kart, koordinatörün onayıyla yazıldı (2026-12-25).** Kod, kullanıcının 30 Aralık cevabını (U9)
+> bekler. U9 "hayır" derse kart düşer. Faz F'nin dışındadır: Faz F'nin D1–D6 karşılaştırmasında satır 6 ve D4'ün boşluğudur. Numara
+> yer tutucudur. **Kod yok.** Seçimler ÖNERİ'dir; her ekran cümlesi USER onayına bağlıdır.
+
+**Kapsam.** ADR 0054 D4 (a): bağlı işletmede RMS'in rakamı yetkilidir, Taptime'ın Work Hours ve Overtime sayfaları bilgi amaçlıdır.
+Kart sayfalara bunu söyleyen tek bir satır ekler. **Hiçbir rakam, sütun ya da hesap değişmez.**
+
+**Ölçülen bugün** (`f49b2f9d`).
+- **Work Hours:**
+  - rota `workHoursHref` (`internal/handler/workhours.go:50`), handler `workHoursSection` (`:210`), parity anahtarı `workHoursOn`
+    (`:180`);
+  - şablon `AdminWorkHours` (`web/templates/pages/workhours.templ:11`), gövde `:28`. Araç çubuğu `:30`'dadır, ardından hata, boş ve
+    tablo dalları gelir (`:31-`).
+  - Tablonun durum satırları `.wh-status`'tur (`:63`, `:66`). Kenarlığı saffron'dur (`web/static/css/input.css:2398`), yani uyarı
+    rengi.
+- **Overtime:**
+  - rota `overtimeHref` (`internal/handler/overtime.go:82`), handler `overtimeSection` (`:178`), anahtarı `overtimeOn` (`:144`;
+    FD-1);
+  - şablon `AdminOvertime` (`web/templates/pages/overtime.templ:13`). Ay gezgini `:16-23`'tedir; ardından `overtimeBoard` gelir
+    (`:24`, tanımı `:48`). Board ay değişince HTMX ile yer değiştirir (`:38-43`).
+  - Board'un açıklama paragrafları tonsuzdur: ink (`:59-62`) ve ink/70 (`:63-66`). Bilgi satırının emsali budur.
+- **Dosyalar:**
+  - Work Hours birim XLSX'i `workHoursExportHref`'tir (`internal/handler/workhoursexport.go:26`). Düzeni `workHoursSheet`
+    (`:180`): ilk satır başlıktır, son sütun *Signature*'dır (`:199`; *"a sheet for signing"*, `:41`).
+  - Kişi kartının XLSX ve PDF'i (`internal/handler/workhoursperson.go:42-43`): `personSheet` (`:339`) bir başlık satırı ve not
+    taşır; `personPDF` `:374`'tedir.
+  - Kişi kartının Work hours bölümü aynı rakamları çizer (`personWorkHoursOn`, `:52`).
+  - **Overtime'ın dosyası yoktur** (`overtime.go` ve `overtime.templ`'de dışa aktarım yok). **CSV yoktur.**
+- **Tonlar:** `components.Notice` yalnız ok, warn ve alert tonlarını tanır (`web/templates/components/notice.templ:16-20`); nötr ton
+  yoktur. Marka saffron'u uyarı ve FLAGGED için ayırır (skill `tappa-brand`, Palet). Ink porselende 14,32:1, ink/70 5,70:1'dir
+  (aynı skill, *Panel kabuğu*).
+- **Kapı okuyucusu:** panel `rms_connected_at`'i okumaz (M17-54'ün ölçümü). Sayfanın okumalarının tek bir işlemde koşup koşmadığı
+  **ölçülmedi**.
+- **Golden emsali:**
+  - `TestHoldinglessPanels_AreByteIdenticalToTheGolden` (`web/templates/pages/holdingless_golden_test.go:169`) yalnız Reports ve
+    Anomalies'i kapsar;
+  - `TestHoldinglessViews_AreByteIdenticalToTheGolden` (`internal/handler/holdingless_view_golden_test.go:103`) handler
+    düzeyindedir;
+  - Work Hours ve Overtime'ın golden'ı yoktur;
+  - dosyaların düzen testleri `TestWorkHoursSheet_TheLayout` ve `TestPersonSheet_TheLayout`'tur.
+- **Duyuru mekanizması:** T21'in kapatılabilir duyurusu (`internal/handler/announcement.go:57-86`) tek seferliktir. Kalıcı bir not
+  değildir; bu kart onu kullanmaz.
+
+**Kart seçimleri — ÖNERİ.**
+1. **Kapı:** `rms_connected_at IS NOT NULL`. Okuma sayfanın kendi okumasının yanındadır. Okunamazsa sayfa bugünkü hata cevabını verir:
+   not ne tahminle çizilir ne de tahminle düşürülür.
+2. **Yer:**
+   - Work Hours'ta araç çubuğunun hemen altı (`workhours.templ:30`'dan sonra, dallardan önce). Not işletmenin olgusudur, boş durumda
+     da görünür.
+   - Overtime'da ay gezgininin altı, `#overtime-board`'un **dışında** (`overtime.templ:23` ile `:24` arası); ay değişince yeniden
+     çizilmez.
+   - Kişi kartının Work hours bölümünde aynı satır (U9-b).
+3. **Biçim:**
+   - tek bir paragraf, tonsuz, ink metin; Overtime'ın açıklama paragraflarının kalıbı;
+   - saffron, `.wh-status` ve `Notice` kullanılmaz: bu bir uyarı değil, bilgidir;
+   - yeni renk, yeni token ve ikon yok;
+   - yorumda sınıf adı yazılmaz (Tailwind tuzağı, skill `tappa-brand`).
+4. **Metin (yer tutucu, USER onayına bağlı):** *"Your RMS keeps the official hours and overtime for this business. The figures
+   here are for your information."* Onaya dek yayımlanmaz.
+5. **Rakam ve hesap değişmez:**
+   - sayfanın, XLSX'in ve PDF'in her sayısı bugünkü gibidir;
+   - kilit, sütun menüsü, gün modalı ve manuel kayıt aynen kalır;
+   - panelin kilidinin kapanması M17-47'nindir (U11);
+   - `/v1/timesheets` değişmez.
+6. **Dosyalar (U9-b):** XLSX ve PDF aynı cümleyi taşır, yalnız bağlı işletmede.
+   - Kişi dosyalarında cümle başlık satırının altındaki ilk satırdır.
+   - Birim sayfasında başlıktan önce yeni bir ilk satır gelir.
+   - Gerekçe: birim dosyası imza sütunu taşır; imzalanan kâğıt rakamın kimin olduğunu söylemelidir.
+   - Overtime'da dosya yoktur, CSV hiç yoktur.
+7. **Bağlı olmayan işletme:** sayfalar ve dosyalar bayt bayt aynıdır.
+8. **Çalışanın My hours'u** (M16-31, M16-32) bu kartta değişmez (U9-c).
+
+**Kullanıcıya sorular (30 Ara paketi).**
+- **U9:** bağlı işletmede Work Hours ve Overtime sayfaları bilgi amaçlı olduklarını tek bir satırla söylesin mi? **Öneri: evet.**
+  Yer: seçim 2; metin: seçim 4 (USER onayına bağlı).
+- **U9-b:** kişi kartının Work hours bölümü ile XLSX ve PDF dosyaları da aynı cümleyi taşısın mı? **Öneri: evet** (seçim 6). Bedel:
+  bağlı işletmenin birim dosyasında ilk satır farklıdır; dosyayı satır numarasıyla okuyan bir araç kayar.
+- **U9-c:** çalışanın My hours'u da bir not taşısın mı? **Öneri: hayır, bu kartta değil.** Çalışan ekranı ayrı bir §9 kararıdır.
+
+**Kabul — ÖNERİ.**
+1. Bağlı işletmede iki sayfa seçim 2'nin yerinde onaylı cümleyi çizer. Overtime'da ay değişince cümle tekrar etmez, kaybolmaz.
+2. Sayıların hiçbiri değişmez. Bağlı işletmenin sayfası, cümlenin düğümü çıkarıldığında bağsız ikizinin baytlarıdır;
+   `TestHoldinglessPanels_AHoldingAddsOnlyThePartnerSection`'ın ekleme ölçümü kalıbı.
+3. Bağlı olmayan işletmede Work Hours, Overtime, kişi kartı ve dosyalar bayt bayt aynıdır. Golden koddan önce kaydedilir. Kırmızısı
+   CONTROL ile gösterilir: cümleyi her işletmeye çizen mutant kırmızıdır.
+4. U9-b "evet"se dosyalar cümleyi taşır ve düzen testleri yeni satırı sayar. Bağsız işletmenin dosyası değişmez.
+5. Okuma hatası: sayfa bugünkü hata cevabını verir. Not tahminle çizilmez, tahminle düşürülmez.
+6. Kontrast AA (ink porselende 14,32:1). Durum yalnız renkle anlatılmaz; cümle kendisi taşır.
+7. Scanner'lar, redline, gofmt/vet/staticcheck; büyük testler CI'da bir kez.
+
+**Testler — ÖNERİ.** Adlar kart açılırken yazılır.
+- **Genişleyen testler:** `TestWorkHoursSheet_TheLayout`, `TestPersonSheet_TheLayout` (U9-b'ye göre),
+  `TestHoldinglessViews_AreByteIdenticalToTheGolden` (değişmez).
+- **Yeni testler:**
+  - iki sayfanın bağlı/bağsız golden'ı;
+  - Overtime'da HTMX ay değişiminin cümleyi taşımadığının ölçümü (cümle board'un dışında kalır);
+  - okuma hatası;
+  - yeni şablon parçası için Tailwind yorum taraması: `TestMyHoursTemplate_NoClassNameInAComment`'in kalıbı.
+- **Mutantlar:**
+  - cümle her işletmede çizilir → kırmızı;
+  - cümle board'un içinde çizilir → ay değişiminde iki kez görünür → kırmızı.
+
+**Kırmızı çizgi.**
+- Hiçbir kırmızı çizgiye değmez: kayıt, hesap ve tap yolu yok; tap ve sonuç ekranları değişmez (§9).
+- Palet içinde kalır.
+
+**Adlı bedeller.**
+- İki tür işletme için iki görünüm (ADR 0054 §6).
+- Cümle bir bilgidir, garanti değildir: RMS'in rakamıyla Taptime'ınki farklı olabilir, sayfa farkı ölçmez (D4 (b) seçilmedi).
+- U9-b'nin dosya düzeni farkı.
+- U9-c "hayır"sa çalışan My hours'ta sayıları notsuz görür.
+
+**Kapsam dışı.**
+- Hesap değişikliği ve D4 (b)'nin fark ölçümü.
+- `/v1`'in fazla mesai ucu ve bordro ihracı (ADR 0054 §5).
+- Panel kilidinin kapanması (M17-47).
+- Çalışan ekranları (U9-c).
+
+## M17-56 — Çalışanın kendi izin isteği ekranı (taslak kart, U5)
+
+> **Durum: TASLAK — yer tutucu kart, koordinatörün onayıyla yazıldı (2026-12-25).** Kod, kullanıcının 30 Aralık cevabını (U5)
+> bekler. Ekranın yeri ve metni ayrı bir §9 kararıdır (ADR 0054 D2). Faz F'nin dışındadır: Faz F'nin D1–D6 karşılaştırmasında D2'nin
+> boşluğudur. Açık soru Q72'nin izin isteme yarısını ve *"Sonra"* listesinin aynı maddesini karşılar. Numara yer tutucudur.
+> **Kod yok.** Seçimler ÖNERİ'dir.
+
+**Kapsam.** ADR 0054 D2 (a): çalışan izni Taptime'dan ister, müdür onaylar, onaylı izin RMS'e gider. M17-45'in yeniden yazımı yalnız
+onaylı izni okur (koordinatör, 2026-12-25). Bugün istek yalnız müdürün panelinden doğar. Kart, My hours'un yanında ayrı bir tarayıcı
+sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLAUDE.md §9).
+
+**Ölçülen bugün** (`f49b2f9d`).
+- **İznin yazarları, hepsi panelde:**
+  - `Mark` (`internal/domain/leave/leave.go:329`; `InsertLeaveRecord`, `:434`; sorguda `origin` sabit `'work_hours'`,
+    `db/queries/leave.sql:201-206`);
+  - `Confirm` (`:456`), `Cancel` (`:568`);
+  - `Decide` (`decide.go:172`);
+  - plan etiketi `WritePlan` (`plan.go:243`; `InsertPlanLeave`, `:266`, `leave.sql:222-229`).
+  - Hepsi `leave.Actor` alır (`leave.go:83-88`): doğrulanmış panel yöneticisi.
+  - Rotalar `internal/handler/leave.go:37-40`'tadır, `dashboard.go:273-276`'da bağlanır. Envanterde üçü kapsamlı sınıftadır, karar
+    baş ofisindir (`scope.go:154-156`, `:185`).
+  - İzin servisi yalnız panele bağlanır (`cmd/tappa/main.go:982-988`).
+- **Şema (00144):**
+  - `leave_records.origin` CHECK'i `shift_plan | work_hours`'tır (`:173`);
+  - `created_by NOT NULL` (`:148`), FK `admin_users`'a (`:162`); `leave_steps.created_by` da öyledir (`:198`, `:207`);
+  - aktör kemeri `tappa_app`'in yazmasında `created_by`'ı `tappa.admin_actor`'a eşit ister (`:54-56`, gövde `:385-403`);
+  - dört göz: bekleyen kaydı bekletmeye koyan aktör ona karar vermez (`:62-66`).
+  - **Çalışan bugün hiçbir izin satırı yazamaz.**
+- **Doğuş durumu:** `BirthStatus` (`internal/domain/leave/birth.go:31-42`). Plan etiketi `planned` doğar. Şube yöneticisinin
+  kredi veren tipi `pending` doğar. Geri kalanında tipin `requires_approval`'ı karar verir.
+- **Bekleyen blok:** `PendingLeave` (`internal/domain/leave/pending.go:49`), M17-25'in inceleme sayfasında.
+- **Çalışanın yüzeyleri:**
+  - `Tap.Mount` (`internal/handler/tap.go:304-324`): `/t`, `/q`, `/me/hours`, `/api/checkin`, `/api/claim`;
+  - uygulamanın rotaları `internal/handler/app.go:55-63`'tedir;
+  - hiçbirinde izin yoktur.
+- **My hours:**
+  - tarayıcı sayfası `GET /me/hours`'tur (`internal/handler/myhours.go:38`, bağlanması `tap.go:317`);
+  - kimliği `tappa_session` çerezidir (`httpx.IdentityOf`, `myhours.go:83-93`); oturumsuz istek düz sayfa alır;
+  - **sayfaya link yoktur:** M16-32'nin adlı bedeli (`docs/plan/m16-mobil.md:2240-2242`). Şablonlarda başka link de yoktur.
+  - Uygulamanın My hours'u imzalı okumadır: `POST /app/v1/hours` (`app.go:62`, `apphours.go:155`).
+- **Talep emsali (eksik saat, ADR 0032 Faz C):**
+  - çalışanın doğurduğu ayrı tablo `punch_claims`'tir (00068:103-122); `created_by` taşımaz, talep kayıt değildir;
+  - tarayıcıda `POST /api/claim`'dir (`claim.go:47`). Koruması: oturuma bağlı MAC (`checkin.go:168-185`), derinlik olarak Origin
+    kontrolü (`claim.go:319-323`) ve `SameSite=Lax` (`internal/session/cookie.go:188`);
+  - uygulamadaki ikizi nonce imzalı `/app/v1/claims/send`'dir (`app.go:59`, `:220`);
+  - talep askıyı bilmez; askıda yalnız müdürün kararı durur (`claim.go`'nun dosya notu).
+- **Log kuralı (M17-20):** tip ve ret gerekçesi loglanmaz (`TestTrailDetail_CarriesNoTypeAndNoReason`).
+
+**Kart seçimleri — ÖNERİ.**
+1. **Yer:** yeni bir tarayıcı sayfası (ad önerisi `/me/leave`).
+   - `Tap.Mount`'un zincirinde, My hours'un yanında durur.
+   - Kimlik `tappa_session`'dır; yeni bir kimlik mekanizması yoktur.
+   - Oturumsuz istek My hours'un düz sayfa kalıbını alır.
+   - Tap ve sonuç ekranından link yoktur. My hours ile bu sayfa arasındaki karşılıklı link U5'e bağlıdır.
+2. **Model:**
+   - **(a) önerilen:** isteğin kendisi bir `leave_records` satırıdır, daima `pending` doğar. Kaydı, var olan `Decide` ve bekleyen
+     blok olduğu gibi karara bağlar.
+   - **(b) seçilmeyen:** `punch_claims` gibi ayrı bir istek tablosu; onayı müdürün `Mark`'ı yazar.
+   - (b)'nin sorunu ölçüldü: baş ofisin `Mark`'ı `requires_approval` açık bir tipte `pending` doğar (`birth.go:37-39`). Yani (b)'de onay
+     ikinci bir bekleyen kayıt doğurur, 00144'ün dört göz kemeri de onu yazan müdürün kararını reddeder (`:62-66`).
+   - İki model de migration ister (S1).
+3. **Daima `pending` (§4.6):** sessiz onay yoktur. `requires_approval`'ı kapalı tipte de istek bekler; kararı yalnız baş ofis verir
+   (`scope.go:185`).
+4. **Kurallar `Mark`'ın sırasıdır:** istihdam penceresi, örtüşme (TL001), dokunuşlu gün, `leaverules` kapıları. Cevaplar çalışanın
+   kelimeleriyledir (USER onayına bağlı). Çalışan yalnız kendi kaydını görür; ret başka bir kaydın tipini söylemez.
+5. **Tipler (U5-b):** yalnız `annual`, `unpaid`, `day_off`.
+   - `sick` ve `maternity` yok: sağlık verisidir, müdür işaretler.
+   - `weekly_off` bir plan etiketidir.
+6. **Sayfanın içeriği:** form ve kişinin kendi istekleri, düz kelimelerle (My hours'un *"decision (b)"* emsali, `myhours.go:62-75`).
+   Ret gerekçesi gösterilmez (U5-a).
+7. **Geri çekme yoktur** (ilk sürüm): çalışan müdürüne söyler. Böylece `leave_steps` yalnız panelin yazdığı tablo olarak kalır.
+8. **POST'un koruması talebin emsalidir:** oturuma bağlı MAC, Origin, `SameSite=Lax`. Askı kapısı yoktur; istek saat yazmaz, karar
+   panelde askıda durur.
+9. **Bildirim yoktur:** istek baş ofisin bekleyen bloğuna düşer (`pending.go:49`). E-posta ve push yoktur.
+10. **Log:** yalnız kimlikler; tip ve tarih aralığı loglanmaz (M17-20, §7).
+
+**Kullanıcıya sorular (30 Ara paketi).**
+- **U5:** sayfa nerede olsun, metni ne olsun? **Öneri:** My hours'un yanında ayrı bir sayfa; tap ve sonuç ekranı değil. Başlık ve
+  düğme yer tutucusu *"Ask for time off"* / *"Send to my manager"* (talep kartının düğmesiyle aynı söz); bekleyen durum *"Waiting for
+  your manager"* (My hours'un kelimesi). Hepsi USER onayına bağlıdır.
+- **U5-a:** reddedilen isteğin gerekçesi çalışana gösterilsin mi? **Öneri: hayır**, yalnız *"Not approved"*. Kayıt notu çalışan
+  ekranına gitmez kuralının ruhu (CLAUDE.md §9).
+- **U5-b:** çalışan hangi tipleri isteyebilsin? **Öneri:** yıllık, ücretsiz, izin günü; hastalık ve doğum hayır (sağlık verisi).
+  Hastalık açılırsa tip telde ve ekranda sağlık verisidir (U7 ile birlikte okunur).
+- **U5-c:** uygulama (ADR 0045) da alsın mı? **Öneri: hayır, bu kartta değil.**
+  - Uygulama için gerekenler: nonce imzalı bir yazma rotası ve imzalı bir okuma rotası (`/app/v1/claims/send` ve `/app/v1/hours`
+    emsali); iOS ve Android ekranları; iki platformun ortak metin listesi (Android `IosCopyTest`); ADR 0045 ve ADR 0050'ye not.
+  - Q72'nin kararıdır.
+
+**Koordinatöre sorular.**
+- **S1 — şema (migration; numara ayrılmaz).** (a) için gerekenler:
+  - `origin`'e yeni bir değer (ad önerisi `employee`);
+  - `created_by` NULL ve onu bağlayan CHECK: (yeni origin) ⇔ `created_by IS NULL` ⇔ `born_status = 'pending'`;
+  - satırı adlandıran sütun (çalışanın kendisi);
+  - aktör kemerinin çalışan kolu: işaretsiz bir panel yazması bu kolu kullanamaz. M17-43'ün `source = 'api'` +
+    `tappa.admin_actor_source` emsali; işaretin yazarı R5d'nin kararıdır;
+  - dört göz ve Q90 (b) kemerlerinin NULL yazarla davranışı (**ölçülmedi**).
+  - Bunlar ADR 0052 Ç4'e not ve iki mercekli güvenlik denetimi ister. Öneri: (a).
+- **S2 — M17-45 ile sınır:** çalışanın onaylanan isteği `/v1`'de öteki onaylı izinler gibi görünür. Kaynağın telde görünüp görünmediği
+  M17-45'in yeniden yazımının kararıdır; bu kart tel biçimine dokunmaz.
+
+**Kabul — ÖNERİ.**
+1. Oturumlu çalışan kendi adına, seçim 5'in tiplerinde, bir tarih aralığı için istek gönderir.
+   - İstek `pending` doğar.
+   - Baş ofisin bekleyen bloğunda görünür.
+   - Onay ve ret var olan `Decide`'dan geçer.
+   - Hiçbir yol isteği müdürsüz onaylamaz.
+2. Kimlik yalnız çerezdendir; istek gövdesindeki hiçbir değer kişiyi ya da işletmeyi adlandırmaz. Oturumsuz istek düz sayfa alır ve
+   hiçbir şey yazmaz.
+3. Kural retleri (istihdam, örtüşme, dokunuşlu gün, kapılar) yazmaz ve yalnız çalışanın kendi bilgisini söyler.
+4. Tap ekranı, sonuç ekranı ve talep kartı bayt bayt aynıdır. Panelin izin ekranlarının golden'ı değişmez; bekleyen blok yeni satırı
+   aynı biçimde çizer.
+5. Yeni sayfa GPS okumaz, konum çağrısı yapmaz (§4.2).
+6. Log ve audit `detail`'i tip, gerekçe ve tarih taşımaz.
+7. `make gen`, scanner'lar, redline; büyük testler CI'da bir kez.
+
+**Testler — ÖNERİ.** Adlar kart açılırken yazılır.
+- **Genişleyen testler:**
+  - `TestDecideDB`: çalışanın isteğine karar; NULL yazarla dört göz;
+  - `TestTrailDetail_CarriesNoTypeAndNoReason`: yeni eylemin detail'i;
+  - `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`: panel değişmez.
+- **Yeni testler:**
+  - çerez X → yalnız X'in isteği (My hours'un G32-a'sının kalıbı);
+  - oturumsuz;
+  - yabancı Origin;
+  - seçim 5'in dışındaki tip;
+  - daima `pending` (`requires_approval` kapalı tipte de);
+  - kemerin işaretsiz panel yazmasını reddetmesi;
+  - RLS;
+  - Tailwind yorum taraması (`TestMyHoursTemplate_NoClassNameInAComment` kalıbı).
+- **Mutantlar:**
+  - `requires_approval` kapalıyken `approved` doğar → kırmızı;
+  - gövdedeki kişi kimliği okunur → kırmızı;
+  - sayfaya tap ekranından link → kırmızı.
+
+**Kırmızı çizgi.**
+- **§4.1:** biyometri yok; telefonun ekran kilidi bizim katmanımız değildir.
+- **§4.2:** sayfada konum çağrısı yok.
+- **§4.6:** istek sessizce onaylanmaz, müdürü bekler. Çalışanın isteği kayıp değildir, kuyruktadır.
+- **§4.3'e dokunulmaz:** `transactions` yazılmaz.
+- **§4.5:** tenant çerezin oturumundandır.
+- **§7:** log kuralı.
+- **§9:** tap ve sonuç ekranı kutsaldır; bu sayfa ayrıdır ve metni kullanıcının kararıdır.
+- S1'in kemeri güvenlik sınırıdır.
+
+**Adlı bedeller.**
+- Sayfa linksizdir (My hours'un bedeli, U5'e dek).
+- Bildirim yoktur; müdür isteği bekleyen bloğu açınca görür.
+- Çalışan isteğini geri çekemez.
+- Hastalık izni istenemez (U5-b "hayır" kalırsa).
+- Çalışan kararı ancak sayfaya yeniden bakınca öğrenir.
+
+**Kapsam dışı.**
+- Uygulama (U5-c).
+- Vardiyayı görme (Q72'nin öteki yarısı).
+- `/v1` (M17-45).
+- Bildirimler.
+- Hak bakiyesinin çalışana gösterilmesi.
+- Eş mekân (holding).
+- Tap ve sonuç ekranları.
 
 ---
 
