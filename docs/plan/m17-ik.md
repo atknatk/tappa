@@ -11038,6 +11038,15 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
     `location`'sız.
     - **Ölçüt:** `work_date` aralığı (ve imlecin sınırı) her planda **indeks koşulu**dur (`Index Cond`), süzgeç (`Filter`) değildir.
     - Ölçütü geçen aday seçilir. İkisi de geçerse tek sorgu seçilir. Ölçüm ve seçim kartın uygulama notuna yazılır.
+    - *Uygulama notu (2026-12-25):* iki sorgu biçimi ölçümden **önce** seçildi. CLAUDE.md §6'nın API-8 ölçümüne göre `coalesce(@x, …)`
+      generic planda süzgece dönüyordu ve kod CI'dan önce yazılmak zorundaydı. Katalog (00142, 00143) işletme geneli okumaya, başında
+      `tenant_id`'yi hemen `work_date`'in izlediği bir indeks vermiyordu. `(tenant_id, location_id, work_date)`'te aralık sınırlanmamış
+      `location_id`'nin arkasındadır ve ölçüt onu saymaz (karar (koordinatör, 2026-12-25)). Bu yüzden `(tenant_id, work_date,
+      start_time, id)` indeksi kendi dosyasında geldi: 00177, `lock_timeout` 1 sn, ayırma tablosunda.
+      `TestShiftsAPI_TheRangeIsAnIndexCondition` tohumlu veride koşar: beş mekân × 2 400 dilim, aynı boyda ikinci bir işletme, ANALYZE,
+      hiçbir tarama kapatılmadan. Üç adayı ölçer: iki sorgu; `coalesce` ve `IS NULL OR` yazımıyla tek sorgu. Her biri custom ve generic
+      planda, işletme geneli ve mekân okumasında ölçülür, her plan loglanır. Test yalnız gönderilen iki sorguyu sınar. Ölçülen planlar ve
+      kuralın seçimi CI'dan sonra buraya yazılır.
 15. `make gen`, gofmt, vet, staticcheck ve redline geçer. Büyük testler CI'da bir kez koşar.
 
 **Testler.** Adlar kart açılırken yazılır: depodaki her metin dosyası taranır ve var olmayan bir adı anmak testi kırmızıya
@@ -11058,11 +11067,11 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - `externalRef`'i NULL lokasyon süzgeçle seçilemez (seçim 12).
 - Departman `dep_` + Taptime kimliğiyle anılır, `/v1` anahtarı yoktur (seçim 13).
 - Çerez bütçesi: 6 baytlık pay, Faz F'nin ortak kararı (Kabul 12).
-- İmlecin sınırı indeks koşulu olmayabilir (Kabul 14; karar (koordinatör, 2026-12-25)): EXPLAIN testi yalnız `work_date` aralığını
-  `Index Cond` diye sınar. İmleç sınırı `Filter` ise sayfa yine aralığın indeksiyle sınırlıdır. Yeni indeks yok; M17-48'in büyük
-  koşusunda ölçülen sayılarla yeniden bakılır.
-- RMS işareti okunamadığında 503 (S7) yalnız sahte bir okuyucuyla sınanır (`internal/handler/api/shifts_test.go`); gerçek okuyucunun o
-  dalı kod incelemesiyle doğrudur, DB testi yoktur (güvenlik denetimi DÜŞÜK 2; karar (koordinatör, 2026-12-25)).
+- Mekân okumasında imlecin sınırı indeks koşulu olmayabilir (Kabul 14; karar (koordinatör, 2026-12-25)): işletme geneli okumada satır
+  karşılaştırması 00177'nin indeks koşuludur ve test bunu sınar; mekân okumasında yalnız ölçülür ve loglanır. M17-48'in büyük koşusunda
+  ölçülen sayılarla yeniden bakılır.
+- `/v1/shifts`'in 503'ü logda kapalı bir sınıf sözcüğü taşır (`database`, `statement_bound`, `shape`, `page_incomplete`, …), hatanın
+  metnini taşımaz: hangi ifadenin düştüğü logdan okunmaz, istek kimliğiyle ve ölçüyle bulunur.
 - M17-44b'ye kadar bağlı işletmede plan panelden yazılmaya devam eder: D5 (a)'nın kapanışı o kartla gelir (seçim 5).
 - M17-44b'ye taşınanlar: işaretle plan yazması arasındaki yarış, etiket ve dilimin iki kaynaktan gelmesi (S4).
 

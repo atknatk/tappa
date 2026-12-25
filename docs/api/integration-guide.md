@@ -389,9 +389,9 @@ dates, `YYYY-MM-DD` ([9.1](#timesheets-period)).
 <a id="identifiers"></a>
 ### 3.8 Identifiers, references and times
 
-- Taptime's identifiers: `emp_` (employee), `loc_` (location), `pch_` (punch) and `dlv_` (webhook
-  delivery) followed by a UUID; `tag_` followed by the plaque's 14 hexadecimal characters. Keep
-  them as opaque strings.
+- Taptime's identifiers: `emp_` (employee), `loc_` (location), `dep_` (department), `pch_` (punch),
+  `shf_` (a version of a planned shift, [9.6](#timesheets-shifts)) and `dlv_` (webhook delivery) followed by a
+  UUID; `tag_` followed by the plaque's 14 hexadecimal characters. Keep them as opaque strings.
 - **Your references** (`externalRef`, the `{ref}` of a path) are 1 to 64 characters of `A-Z`,
   `a-z`, `0-9`, `.`, `_`, `~` and `-`, starting with a letter or a digit. In a path a reference may
   be percent-encoded: it is decoded **once** and must then match (`%41BC` is `ABC`; an encoded
@@ -1307,11 +1307,14 @@ curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
   `endsAt` (the two instants, UTC). `endsNextDay` is `true` when `end` is at or before `start` — an end
   at `00:00` among them — and the end is then on the next day. Not who wrote the slice or when, no
   contract or overtime figure, no day label: day labels and leave days are not in this read.
-- **Daylight saving:** `startsAt` and `endsAt` are computed in the business's time zone
-  (`period.timeZone`). A wall clock that comes twice (autumn) is its **earlier** instant; one the
-  clocks skip (spring) is the instant of the change, the end of the skipped hour. So a slice wholly
-  inside the skipped hour starts and ends at the same instant, and one that enters it is shorter by
-  the part that never happened.
+- **Daylight saving:** the plan is `workDate`, `start` and `end`; `startsAt` and `endsAt` are
+  derived from them in the business's time zone (`period.timeZone`), and where the two seem to
+  disagree the wall clock is the plan. A wall clock that comes twice (autumn) is its **earlier**
+  instant; one the clocks skip (spring) is the instant of the change, the end of the skipped hour. So
+  a slice wholly inside the skipped hour starts and ends at the same instant, and one that enters it
+  is shorter by the part that never happened. A slice across the autumn change is one hour longer in
+  instants than its wall clocks say (22:00–06:00 is 9 hours), one across the spring change one hour
+  shorter (7 hours).
 - **Read the period from start to end, then match.** `id` is this **version** of the slice: when a
   manager rewrites a day, every slice of it gets a new `id`, an unchanged one too. Match a slice by
   (`employee`, `workDate`, `start`, `end`, `location`, `department`) and replace your copy of the
@@ -1818,4 +1821,4 @@ once its credentials are accepted.
 | 6 | 2026-12-24 | §5.7 is new: `GET` and `PUT /v1/employees/{ref}/employment` — an employee's home location, employment details and pay type, for a business connected to its RMS, under the new scopes `employment:read` and `employment:write` (§13.2; `manual-records:read` is reserved). §3.1: `week_locked` (409). §5.1: the employment sub-resource's two exceptions to "a `PUT` replaces". |
 | 7 | 2026-12-24 | §6.3: a punch the employer voids comes again as its next version — `version` `2`, `status` `voided`, the same `id` and the first version's fields — only for a business Taptime has turned corrections on for, after its integrator confirmed their system reads them; otherwise nothing changes. §1.5, §6.4 and §12 item 3 say so. |
 | 8 | 2026-12-25 | §9.5 is new: `GET /v1/manual-records` — the records the business's managers entered by hand in a period, each with its status when read (`counted`, `awaiting`, `rejected`, `voided`) and `fromClaim`, once Taptime turns on corrections for the business, under the scope `manual-records:read` (§13.2). §6.1: manual records are read there, not left to your system. |
-| 9 | 2026-12-25 | §9.6 is new: `GET /v1/shifts` — the business's planned shifts in a period, as the plan is when read, each slice with its wall clock and its two instants, and `authoritative` (whether Taptime holds the plan of record), under the new scope `shifts:read` (§13.2). §3.1: `location` is a value of `details.parameter`. |
+| 9 | 2026-12-25 | §9.6 is new: `GET /v1/shifts` — the business's planned shifts in a period, as the plan is when read, each slice with its wall clock and its two instants, and `authoritative` (whether Taptime holds the plan of record), under the new scope `shifts:read` (§13.2). §3.1: `location` is a value of `details.parameter`. §3.8: two more identifiers, `dep_` and `shf_`. |
