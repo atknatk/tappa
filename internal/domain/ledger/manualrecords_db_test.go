@@ -420,6 +420,14 @@ func TestManualRecordsDB_TheOperatorsSwitch(t *testing.T) {
 		t.Fatalf("an unmarked business's switch-only read: %v %v; want closed", open, err)
 	}
 
+	// The mark is undone when the test ends, in one statement and the switch first (CHECK
+	// tenants_feed_corrections_need_rms), as the handler tests do: a mark left on KF would open the switch for
+	// every later test of the business.
+	t.Cleanup(func() {
+		if _, err := w.owner.Exec(context.Background(), `UPDATE tenants SET feed_corrections_from = NULL, rms_connected_at = NULL WHERE id = $1`, w.kf); err != nil {
+			t.Errorf("clear KF's mark: %v", err)
+		}
+	})
 	// The operator's mark, as op_set_rms_connected and op_set_feed_corrections leave it; RETURNING makes a write RLS
 	// would have hidden fail here instead of reading as "closed" below.
 	w.mrInsert(w.kf, `UPDATE tenants SET rms_connected_at = clock_timestamp(), feed_corrections_from = clock_timestamp()
