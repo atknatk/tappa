@@ -12137,7 +12137,7 @@ CONTROL taşır.
 
 ## M17-45 — `/v1`: onaylı iznin okuması (taslak kart, 4. yazım)
 
-> **Durum: Parça 1 ve Parça 2 yazıldı (dal `m17-45-leave`, 2026-12-25); denetim bekler. Koordinatör kararı (2026-12-25): (a).** M17-45 yalnız **onaylı** izni okur; tek kapsam (ad önerisi `leave:read`)
+> **Durum: indi — parti 10 ile paylaşılan dalda `8ac33dcc` (Parça 2 `47bddbc3`, dal `m17-45-leave`, 2026-12-25). Koordinatör kararı (2026-12-25): (a).** M17-45 yalnız **onaylı** izni okur; tek kapsam (ad önerisi `leave:read`)
 > vardır; `/v1` hiçbir izin yazmaz: `POST` yok, yazarsız kayıt yok, `origin = 'api'` yok. Migration **00175** yalnız kapsamı genişletir
 > ve 00173'ün gövdelerinden başlar (numara koordinatörün; ayırma tablosundaki 00173–00176 satırını A yazar, bu kart tabloya dokunmaz).
 > 00175 bu kart için ancak M17-44 (00173 ve 00174) ortak dala girdikten sonra ayrılmış sayılır; o güne dek numara bir öneridir (D2).
