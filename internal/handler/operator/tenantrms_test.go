@@ -377,7 +377,9 @@ func TestOperatorRMS_TheResultIsReadNotPosted(t *testing.T) {
 		"operator asked to mark a business connected to its RMS": 3, "operator asked to clear a business's RMS connection": 2,
 		"operator asked to open a business's correction feed": 4, "operator asked to close a business's correction feed": 2,
 	} {
-		if got := strings.Count(logs, msg); got != n {
+		// The rig writes each record to the text AND the JSON handler (fanout); the text form's
+		// level and message count one line per record (holdings_test.go's precedent).
+		if got := strings.Count(logs, "level=INFO msg=\""+msg+"\""); got != n {
 			t.Errorf("the log has %d %q line(s), want %d", got, msg, n)
 		}
 	}

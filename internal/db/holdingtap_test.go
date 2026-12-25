@@ -1815,6 +1815,9 @@ var holdingDownTables = []string{
 	// 00165 (T21): its Down LOCKs admin_preferences first, deletes the dismissals and narrows the key CHECK (an ALTER
 	// TABLE) before 00128's Down drops the table.
 	"admin_preferences",
+	// 00167 (M17-43): its Down LOCKs employee_unit_assignments and the four OAuth tables (with operator_audit_log, above)
+	// before it looks at their rows and narrows their CHECKs; oauth_grants and oauth_clients are above.
+	"employee_unit_assignments", "oauth_codes", "oauth_tokens",
 }
 
 // holdingLockForDowns takes, inside the savepoint sp, ACCESS EXCLUSIVE on every one of

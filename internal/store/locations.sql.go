@@ -519,6 +519,29 @@ func (q *Queries) GetLocationForTap(ctx context.Context, arg GetLocationForTapPa
 	return i, err
 }
 
+const getLocationIDByExternalRef = `-- name: GetLocationIDByExternalRef :one
+SELECT id
+FROM locations
+WHERE tenant_id = $1
+  AND external_ref = $2
+`
+
+type GetLocationIDByExternalRefParams struct {
+	TenantID    uuid.UUID
+	ExternalRef *string
+}
+
+// The venue this business has bound to the integrator's ref, NOT locked (M17-43): the employment PUT names a home
+// venue by its ref and resolves it before it takes its unit keys. A ref another business holds -- a holding peer's
+// included -- is no row here (RLS and the explicit predicate), the same answer as a ref nobody holds, so the 404 tells
+// the caller nothing about other businesses (the card's Kabul 6).
+func (q *Queries) GetLocationIDByExternalRef(ctx context.Context, arg GetLocationIDByExternalRefParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getLocationIDByExternalRef, arg.TenantID, arg.ExternalRef)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getLocationWiFi = `-- name: GetLocationWiFi :one
 SELECT id, tenant_id, name, wifi_ssid
 FROM locations

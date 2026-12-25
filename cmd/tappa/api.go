@@ -61,7 +61,7 @@ const (
 // authorization server the panel's consent and the token endpoint share -- so a token the token
 // endpoint mints under TAPPA_OAUTH_HMAC_KEY is one this chain resolves under the same key. GET
 // /v1/business reads through a tenant.BusinessCard built here.
-func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venues api.Locations, staff api.Employees, extensions []api.Extension, timesheets api.Timesheets, log *slog.Logger, grants api.Grants) (httpx.Mounter, error) {
+func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venues api.Locations, staff *tenant.Staff, extensions []api.Extension, timesheets api.Timesheets, log *slog.Logger, grants api.Grants) (httpx.Mounter, error) {
 	if cfg.APIHost == "" {
 		log.Info("the integration API is off: TAPPA_API_HOST is not set, so /v1 answers 404 on every host",
 			integrationAPIState, integrationAPIOff)
@@ -89,7 +89,7 @@ func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venue
 	}
 	surface, err := api.New(api.Config{
 		Host: cfg.APIHost, Keys: chain, Grants: grants, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: work, Locations: venues,
-		Employees: staff, Punches: punches, Directory: directory, Timesheets: timesheets, Business: business, Extensions: extensions, Log: log,
+		Employees: staff, Employment: staff, Punches: punches, Directory: directory, Timesheets: timesheets, Business: business, Extensions: extensions, Log: log,
 	})
 	if err != nil {
 		return nil, err

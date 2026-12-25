@@ -1385,6 +1385,13 @@ done
 # dallari; Up dort RMS eylemini ekler, Down 00107'nin kumesine doner); EXECUTE kodu yok; yetki/RLS/politika/
 # sahiplik degistirmiyor. Pin dosyanin butun govdelerinin (iki yeni op_set_*, 00107'den kopyalanan
 # op_begin_read / op_read_audit ve op_read_tenant_detail dahil) ozetidir.
+# 00167 (M17-43, S4; 2026-12-24): 00107'nin sekli -- Up'ta bir, Down'da bir DO blogu, govdelerinde 4 `alter`in 4'u
+# `alter table public.operator_audit_log add constraint operator_audit_log_kind_check` (NOT VALID / VALIDATED
+# dallari; yeni tur `oauth_client_scopes_changed`); EXECUTE kodu yok; yetki/RLS/politika/sahiplik degistirmiyor.
+# 00166'nin uzerine yazildi: tur CHECK'i 00166'nin kumesi + yeni tur, op_begin_read / op_read_audit 00166'nin
+# govdeleri; Up'in on kosulu (00166'nin yolu) CHECK'i ve degistirdigi bes govdeyi ozetle sinar. Pin dosyanin butun
+# govdelerinin (00161'in birim kemeri, 00166'dan ve 00107'den kopyalanan op_* govdeleri, 00105'in cozumleyicisi,
+# op_set_oauth_client_scopes, Up'in iki on kosul DO'su ve Down'un ret DO'su dahil) ozetidir.
 R5B_BODY_DDL='
 00027_move_legal_publishing_to_the_operator.sql ff642e7342eea75e9bd9e5a1f565ed86236a67bce4df45224a1f076ba82d6515
 00029_read_tenants_from_the_operator.sql 40dfbcc6552251d0262e558bafe6b232c9002f5aafa380ffd11dc05310258d1b
@@ -1402,6 +1409,7 @@ R5B_BODY_DDL='
 00123_add_the_employee_card_tables.sql 5c5b8d0a583e46e61d696ef8c437e47c6d5b2f373bbf15c8e897f09b58a77b2c
 00144_record_leave_in_one_model.sql ff4680e6f865ad5a7eb3415f867b9eca5914c4f2e1a79a7fdbed78d651bd71a8
 00166_mark_a_connected_business.sql 25a85d14d1065d00b9d54fd38085aaf3c5434514cd029006c4c3603283261a5f
+00167_write_employment_from_the_api.sql 89644e7cd7b81e906e516c621dbe5f78329d0cd502da2c2c98fa07913927da3f
 '
 
 # R5B_SET_CONFIG -- bir migration'in `set_config` ile kurabilecegi ayarlar (fix1, 2026-10-19). Sevk

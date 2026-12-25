@@ -622,7 +622,8 @@ func TestOperatorDB_HasNoTenantDoorAndNoRawSQLDoor(t *testing.T) {
 // TenantBilling, since OP-16 phase B TenantVAT and RecordTenantVATCheck, since OP-15 phase C
 // SuspendTenant and ReinstateTenant, and since issue #37 (ADR 0047 §10.2) the app registry's five:
 // OAuthClients, RegisterOAuthClient, RotateOAuthClientSecret, SetOAuthClientRedirects and
-// DisableOAuthClient.
+// DisableOAuthClient. (M17-43 S4's op_set_oauth_client_scopes has no screen yet, so no method: db.SetOAuthClientScopes
+// is the free function alone until a consumer's interface names it.)
 func TestOperatorDB_EveryMethodDelegatesVerbatim(t *testing.T) {
 	fset := token.NewFileSet()
 	pool, err := parser.ParseFile(fset, "operatorpool.go", nil, 0)

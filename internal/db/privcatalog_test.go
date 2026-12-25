@@ -325,7 +325,9 @@ SELECT line FROM (
 // column lines above widen and no line is added; no other role; 00166 -- M17-42 -- adds the connected business's two
 // writers op_set_rms_connected and op_set_feed_corrections (owner tappa_opdefiner, EXECUTE tappa_operator) and its two
 // mark columns (rms_connected_at, feed_corrections_from) to the end of tappa_opdefiner's two tenants lines; tappa_app
-// reads them through its table-level SELECT and writes neither; no other role
+// reads them through its table-level SELECT and writes neither; no other role; 00167 -- M17-43 (S4) -- adds op_set_oauth_client_scopes (tappa_opdefiner's
+// definer, EXECUTE tappa_operator alone) and widens tappa_opdefiner's UPDATE on oauth_clients by allowed_scopes; its
+// other changes (the source CHECK and DEFAULT, the scope CHECKs, the five replaced bodies) change no privilege
 // -- 00168 -- M17-46 -- widens tappa_feedwriter on 00166's switch: SELECT (feed_corrections_from) on tenants, INSERT
 // (version, status) on punch_events and SELECT of the eighteen punch_events columns its void arm keys on and copies
 // (never seq, status, recorded_at or created_at); the feed writer's two lines widen and one is added;
@@ -484,7 +486,7 @@ column locations tappa_opdefiner SELECT id,tenant_id,name
 column locations tappa_resolver SELECT id,tenant_id,active
 column oauth_clients tappa_opdefiner INSERT name,redirect_uris,allowed_scopes,secret_hash,secret_hint,created_by
 column oauth_clients tappa_opdefiner SELECT id,name,redirect_uris,allowed_scopes,secret_hint,secret_rotated_at,created_at,created_by,disabled_at
-column oauth_clients tappa_opdefiner UPDATE redirect_uris,secret_hash,secret_hint,secret_rotated_at,disabled_at
+column oauth_clients tappa_opdefiner UPDATE redirect_uris,allowed_scopes,secret_hash,secret_hint,secret_rotated_at,disabled_at
 column oauth_clients tappa_resolver SELECT id,name,redirect_uris,allowed_scopes,secret_hash,disabled_at
 column oauth_codes tappa_app INSERT tenant_id,code_hash,client_id,created_by,redirect_uri,scopes,code_challenge
 column oauth_codes tappa_app SELECT tenant_id,id,client_id,created_by,redirect_uri,scopes,code_challenge,created_at,expires_at,consumed_at,grant_id
@@ -698,6 +700,7 @@ function op_remove_holding_member(text,uuid,uuid) owner=tappa_opdefiner definer=
 function op_rotate_oauth_client_secret(text,uuid,text,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_set_feed_corrections(text,uuid,boolean) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_set_oauth_client_redirects(text,uuid,text[]) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
+function op_set_oauth_client_scopes(text,uuid,text[]) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_set_rms_connected(text,uuid,boolean) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_suspend_tenant(text,uuid,text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator
 function op_touch_session(text) owner=tappa_opdefiner definer=true execute=tappa_opdefiner,tappa_operator

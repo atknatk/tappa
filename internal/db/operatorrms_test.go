@@ -4,15 +4,18 @@ package db
 // business's two operator-set marks on tenants -- rms_connected_at and feed_corrections_from --, their
 // one writer each (op_set_rms_connected, op_set_feed_corrections), the overview's two new columns, the
 // tenants CHECK that keeps the feed shut on a business that is not connected, and the Down that
-// refuses while a business is marked. Every test runs in opTx's transaction and is rolled back: no
-// test here commits a business or a mark (the operator E2E tests that do clear theirs, and the Down
-// walks set committed marks aside inside their own transaction -- opRMSMarkSetAsideSQL).
+// refuses while a business is marked. Every test but the race runs in opTx's transaction and is rolled
+// back. The race (TestOpSetRMSConnected_AClearAndAnOpenRaceToOneSerialOutcome) commits its businesses
+// and marks -- two connections cannot race inside one transaction -- and clears every mark in its
+// cleanup while it still holds the operator-tables lock shared; the operator E2E tests clear theirs too,
+// and the Down walks set committed marks aside inside their own transaction (opRMSMarkSetAsideSQL).
 
 import (
 	"context"
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -664,7 +667,8 @@ func TestOperator00166_RLSKeepsEachBusinesssMarks(t *testing.T) {
 //     columns, the CHECK, the two writers and the rms shape; the overview reads 00063's columns; the
 //     kind CHECK is 00107's twenty-six, VALIDATED with none of the four kinds' rows, NOT VALID with one
 //     (the row stays); tappa_opdefiner's tenants lists are 00063's; and the Up runs again to HEAD's
-//     catalogue.
+//     catalogue. 00167 (M17-43) replaces the kind CHECK and two of the bodies again, so (b) walks 00167's Down
+//     first and its Up last (TestEmployment00167_TheDown holds those two); (a) and (c) run at HEAD.
 func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, op00166File)
@@ -674,8 +678,13 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 	if !slices.Equal(got, opRMSDownTables) {
 		t.Fatalf("PREMISE: downTables found %v in 00166's Down, want %v", got, opRMSDownTables)
 	}
-	lockForDowns(t, ctx, tx, opRMSDownTables)
+	up167, down167 := opMigrationSections(t, employmentFile)
+	walked := slices.Concat(opRMSDownTables, downTables(down167))
+	slices.Sort(walked)
+	walked = slices.Compact(walked)
+	lockForDowns(t, ctx, tx, walked)
 	aiExec(t, ctx, tx, opRMSMarkSetAsideSQL)
+	aiExec(t, ctx, tx, employmentSetAsideSQL)
 	a := opNewActive(t, ctx, tx)
 	_, session := opNewSession(t, ctx, tx, a.id, true)
 
@@ -693,7 +702,13 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 		s.writers = opInt(t, ctx, q, `SELECT count(*) FROM pg_proc WHERE proname IN ('op_set_rms_connected', 'op_set_feed_corrections')`)
 		s.checks = opInt(t, ctx, q, `SELECT count(*) FROM pg_constraint WHERE conname = $1`, opRMSFeedCheck)
 		s.shapes = opInt(t, ctx, q, `SELECT count(*) FROM pg_constraint WHERE conname = $1`, opRMSShapeName)
-		if err := q.QueryRow(ctx, `SELECT pg_get_function_result('public.op_read_tenant_detail(text, text, uuid)'::regprocedure)`).Scan(&s.detail); err != nil {
+		// The name is resolved when the read RUNS (to_regprocedure of a parameter), not when it is parsed:
+		// a '…'::regprocedure literal is folded to an OID at parse time, and pgx's statement cache keeps
+		// that parse, so after the Down drops and re-creates the function the cached read asked about
+		// the dropped OID and got NULL (CI, run 51686051617). A missing function reads as a marker that
+		// matches no shape, so the snapshot still tells it apart.
+		if err := q.QueryRow(ctx, `SELECT coalesce(pg_get_function_result(to_regprocedure($1)), '(no such function)')`,
+			"public.op_read_tenant_detail(text, text, uuid)").Scan(&s.detail); err != nil {
 			t.Fatal(err)
 		}
 		s.kinds, s.kindsValid = opConstraint(t, ctx, q, "operator_audit_log", "operator_audit_log_kind_check")
@@ -718,7 +733,7 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 		} {
 			var err error
 			if strings.Contains(s, "$1") {
-				_, err = q.Exec(ctx, s, opRMSKinds)
+				_, err = q.Exec(ctx, s, append(slices.Clone(opRMSKinds), "oauth_client_scopes_changed"))
 			} else {
 				_, err = q.Exec(ctx, s)
 			}
@@ -770,8 +785,9 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 				named := uuid.New()
 				row = opLogInsert(t, ctx, sp, opLogRow{kind: "rms_connected_set", session: &session, actor: &a.id, tenant: &named})
 			}
+			opRunSection(t, ctx, sp, down167, "00167 Down")
 			opRunSection(t, ctx, sp, down, "00166 Down")
-			if extra := strongTableLocksOutside(t, ctx, sp, opRMSDownTables); len(extra) > 0 {
+			if extra := strongTableLocksOutside(t, ctx, sp, walked); len(extra) > 0 {
 				t.Errorf("the Down took a strong lock on %v, outside the tables it names", extra)
 			}
 			s := read(sp)
@@ -790,7 +806,331 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 				return
 			}
 			opRunSection(t, ctx, sp, up, "00166 Up again")
+			opRunSection(t, ctx, sp, up167, "00167 Up again")
 			atHead(read(sp), "after the Up again")
 		})
+	}
+}
+
+// ------------------------------------------------------------------- the race --
+
+// The race's two calls: clear the connection and open the feed. A real call runs as tappa_operator
+// (holdingCall); a mutant runs as the owner, through a copy of the writer in the caller's own pg_temp
+// (opRMSPlantMutant) -- the owner is the bootstrap superuser, so the copy needs no grant.
+const (
+	opRMSRaceClearSQL = `SELECT public.op_set_rms_connected($1, $2, false)`
+	opRMSRaceOpenSQL  = `SELECT public.op_set_feed_corrections($1, $2, true)`
+	opRMSMutClearSQL  = `SELECT pg_temp.m1742_mutant_clear($1, $2, false)`
+	opRMSMutOpenSQL   = `SELECT pg_temp.m1742_mutant_open($1, $2, true)`
+)
+
+// opRMSGuard is one guard of the two writers a CONTROL removes from its copy -- each a text of the
+// live body (pg_proc.prosrc) and what it becomes; a replacement that does not find its text exactly
+// once fails the test, so a CONTROL can never run an unchanged copy.
+type opRMSGuard struct{ name, from, to string }
+
+var (
+	// The row lock both writers take before their UPDATE.
+	opRMSLockGuard = opRMSGuard{"the row lock FOR NO KEY UPDATE",
+		"          WHERE t.id = p_tenant_id\n            FOR NO KEY UPDATE;",
+		"          WHERE t.id = p_tenant_id;"}
+	// The state predicate in each UPDATE's own WHERE: the clear writes only while the feed is closed,
+	// the open only on a connected business.
+	opRMSClearPredicate = opRMSGuard{"the clear's `feed_corrections_from IS NULL`",
+		"                 WHERE t.id = p_tenant_id\n                   AND t.feed_corrections_from IS NULL;",
+		"                 WHERE t.id = p_tenant_id;"}
+	opRMSOpenPredicate = opRMSGuard{"the open's `rms_connected_at IS NOT NULL`",
+		"                 WHERE t.id = p_tenant_id\n                   AND t.rms_connected_at IS NOT NULL;",
+		"                 WHERE t.id = p_tenant_id;"}
+	// The handler that turns a CHECK refusal (23514) into the writer's constant 22023: aimed at a
+	// SQLSTATE nothing raises, so the CHECK's own error reaches the caller.
+	opRMSHandlerGuard = opRMSGuard{"the integrity_constraint_violation handler",
+		"        WHEN integrity_constraint_violation THEN",
+		"        WHEN SQLSTATE 'ZZ966' THEN"}
+)
+
+// opRMSPlantMutant creates, on c's own session, pg_temp copies of the two LIVE writers' bodies with
+// guards removed -- m1742_mutant_clear (op_set_rms_connected's) and m1742_mutant_open
+// (op_set_feed_corrections's), SECURITY INVOKER. Nothing is planted in the shared catalogue: a
+// pg_temp function is visible to its own session alone and goes with the connection. (A mutant
+// planted by CREATE OR REPLACE in a transaction that rolls back cannot carry this race: the other
+// caller does not see an uncommitted function, and the first caller must COMMIT its UPDATE for the
+// second to re-read it -- which would commit the mutant into the catalogue every parallel package
+// shares.)
+func opRMSPlantMutant(t *testing.T, ctx context.Context, owner, c *pgx.Conn, guards ...opRMSGuard) {
+	t.Helper()
+	for fn, copyName := range map[string]string{"op_set_rms_connected": "m1742_mutant_clear", "op_set_feed_corrections": "m1742_mutant_open"} {
+		var body string
+		if err := owner.QueryRow(ctx, `SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.'||$1||'(text,uuid,boolean)')`, fn).Scan(&body); err != nil {
+			t.Fatalf("read %s's live body: %v", fn, err)
+		}
+		for _, g := range guards {
+			if g == opRMSClearPredicate && fn != "op_set_rms_connected" || g == opRMSOpenPredicate && fn != "op_set_feed_corrections" {
+				continue
+			}
+			if n := strings.Count(body, g.from); n != 1 {
+				t.Fatalf("PREMISE: %s's live body holds %s %d time(s), want once -- the CONTROL would not remove it", fn, g.name, n)
+			}
+			body = strings.Replace(body, g.from, g.to, 1)
+		}
+		if strings.Contains(body, "$mut$") {
+			t.Fatal("PREMISE: the body carries the copy's dollar quote")
+		}
+		if _, err := c.Exec(ctx, `CREATE FUNCTION pg_temp.`+copyName+`(p_session text, p_tenant_id uuid, p_on boolean)
+		    RETURNS void LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $mut$`+body+`$mut$`); err != nil {
+			t.Fatalf("plant %s: %v", copyName, err)
+		}
+	}
+}
+
+// opRMSCallAsOwner runs one statement in a READ COMMITTED transaction of its own on c, as the
+// connection's role (the owner), and commits -- the mutants' holdingCall.
+func opRMSCallAsOwner(ctx context.Context, c *pgx.Conn, sql string, args ...any) error {
+	tx, err := c.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '20s'`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, sql, args...); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// opRMSRace is one race's set-up: a committed fixture, the two callers' connections and sessions and
+// a third connection that holds the business's row while both callers come to wait on it.
+type opRMSRace struct {
+	f             *holdingLive
+	clear, open   *pgx.Conn
+	clearH, openH string
+	holder        *pgx.Conn
+	mutant        bool
+	clearS, openS string
+	tenants       []uuid.UUID
+}
+
+func opRMSRaceOn(t *testing.T, f *holdingLive, guards ...opRMSGuard) *opRMSRace {
+	t.Helper()
+	r := &opRMSRace{f: f, clear: f.conn(t), open: f.conn(t), holder: f.connect(t, f.ctx),
+		clearS: opRMSRaceClearSQL, openS: opRMSRaceOpenSQL}
+	// One operator session per caller: calls of ONE session queue on op_touch_session's row and
+	// could never race (holdingops_test.go's measured note).
+	r.clearH, _ = f.newSession(t, f.ctx)
+	r.openH, _ = f.newSession(t, f.ctx)
+	if len(guards) > 0 {
+		r.mutant, r.clearS, r.openS = true, opRMSMutClearSQL, opRMSMutOpenSQL
+		opRMSPlantMutant(t, f.ctx, f.owner, r.clear, guards...)
+		opRMSPlantMutant(t, f.ctx, f.owner, r.open, guards...)
+	}
+	return r
+}
+
+// opRMSRaceRound is one round's outcome: each caller's error and the business's state after both.
+type opRMSRaceRound struct {
+	tenant              uuid.UUID
+	clearErr, openErr   error
+	connected, feedOpen bool
+	broken              int64 // businesses with a feed and no connection: the invariant, measured
+	opened, cleared     int64 // the business's own audit rows of the two writes
+	opRows              map[string]int64
+}
+
+// round commits a new business that is connected with its feed closed, holds its row from the third
+// connection, starts both calls, waits until both wait on the row (pg_locks), releases it, and reads
+// what the two calls left. The order the two then take is the lock queue's, not the test's: either
+// may go first, and a round's checks accept both serial outcomes.
+func (r *opRMSRace) round(t *testing.T) opRMSRaceRound {
+	t.Helper()
+	ctx, f := r.f.ctx, r.f
+	tenant := f.tenant(t, "Europe/Malta", nil)
+	if _, err := f.owner.Exec(ctx, `UPDATE tenants SET rms_connected_at = clock_timestamp() WHERE id = $1`, tenant); err != nil {
+		t.Fatalf("mark the race's business connected: %v", err)
+	}
+	r.tenants = append(r.tenants, tenant)
+	hold, err := r.holder.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hold.Exec(ctx, `SELECT 1 FROM tenants WHERE id = $1 FOR UPDATE`, tenant); err != nil {
+		t.Fatalf("hold the business's row: %v", err)
+	}
+	call := holdingCall
+	if r.mutant {
+		call = opRMSCallAsOwner
+	}
+	out := opRMSRaceRound{tenant: tenant}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); out.clearErr = call(ctx, r.clear, r.clearS, r.clearH, tenant) }()
+	go func() { defer wg.Done(); out.openErr = call(ctx, r.open, r.openS, r.openH, tenant) }()
+	opRMSWaitForBoth(t, f, r.clear, r.open)
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	m := opRMSOf(t, ctx, f.owner, tenant)
+	out.connected, out.feedOpen = m.rms != nil, m.feed != nil
+	out.broken = opInt(t, ctx, f.owner, `SELECT count(*) FROM tenants WHERE id = $1 AND feed_corrections_from IS NOT NULL AND rms_connected_at IS NULL`, tenant)
+	out.opened = opInt(t, ctx, f.owner, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = $2`, tenant, opFeedOpenedAction)
+	out.cleared = opInt(t, ctx, f.owner, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = $2`, tenant, opRMSClearedAction)
+	out.opRows = map[string]int64{}
+	for _, kind := range []string{"rms_connected_cleared", "feed_corrections_opened"} {
+		out.opRows[kind] = opInt(t, ctx, f.owner, `SELECT count(*) FROM operator_audit_log WHERE target_tenant_id = $1 AND kind = $2`, tenant, kind)
+	}
+	return out
+}
+
+// opRMSWaitForBoth waits until both callers' connections wait on a lock (pg_locks, not granted):
+// the interleave is the held row, not a sleep. A caller that never comes to wait within 5 s is
+// reported and the round goes on, so its outcome is still checked.
+func opRMSWaitForBoth(t *testing.T, f *holdingLive, a, b *pgx.Conn) {
+	t.Helper()
+	pids := []uint32{a.PgConn().PID(), b.PgConn().PID()}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if opInt(t, f.ctx, f.owner, `SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted AND pid = ANY($1)`, pids) == 2 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Errorf("the two callers did not both come to wait on the held row within 5 s -- the round did not interleave")
+}
+
+// opRMSRaceFindings is the race's check: a round is right when neither caller saw an error, the
+// business holds one of the two serial outcomes -- (connected, feed open): the open applied and the
+// clear a no-op; or (not connected, feed closed): the clear applied and the open a no-op --, the
+// invariant holds, the business's own audit rows are exactly the change that happened, and each
+// accepted call left its operator row. It returns what is wrong, each finding naming the SQLSTATE
+// a caller saw, so a CONTROL can say which guard's absence it caught.
+func opRMSRaceFindings(o opRMSRaceRound) []string {
+	var out []string
+	for who, err := range map[string]error{"the clear": o.clearErr, "the open": o.openErr} {
+		if err == nil {
+			continue
+		}
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) {
+			out = append(out, who+" answered SQLSTATE "+pg.Code+" ("+pg.ConstraintName+")")
+		} else {
+			out = append(out, who+" answered "+err.Error())
+		}
+	}
+	if o.broken != 0 {
+		out = append(out, "the invariant is broken: a feed without a connection")
+	}
+	switch {
+	case o.connected && o.feedOpen:
+		if o.opened != 1 || o.cleared != 0 {
+			out = append(out, "(connected, feed open) with the wrong trail")
+		}
+	case !o.connected && !o.feedOpen:
+		if o.cleared != 1 || o.opened != 0 {
+			out = append(out, "(not connected, feed closed) with the wrong trail")
+		}
+	default:
+		out = append(out, "the end state is neither serial outcome")
+	}
+	if o.clearErr == nil && o.opRows["rms_connected_cleared"] != 1 || o.openErr == nil && o.opRows["feed_corrections_opened"] != 1 {
+		out = append(out, "an accepted call left no operator row")
+	}
+	slices.Sort(out)
+	return out
+}
+
+// opRMSRaceFixture is the committed fixture of the race tests: holdingLive's (an operator, its
+// session, its connections, the operator-tables lock SHARED -- the exclusive holders, the Down walks
+// among them, wait for it), and a cleanup that clears both marks of every business the rounds made
+// BEFORE that lock goes: 00166's Down refuses while a business is marked, and the walks set committed
+// marks aside only inside their own transaction (opRMSMarkSetAsideSQL).
+func opRMSRaceFixture(t *testing.T) (*holdingLive, *[]*opRMSRace) {
+	t.Helper()
+	f := holdingLiveFixture(t)
+	races := &[]*opRMSRace{}
+	t.Cleanup(func() {
+		var ids []uuid.UUID
+		for _, r := range *races {
+			ids = append(ids, r.tenants...)
+		}
+		if _, err := f.owner.Exec(context.Background(), `UPDATE tenants SET feed_corrections_from = NULL, rms_connected_at = NULL WHERE id = ANY($1)`, ids); err != nil {
+			t.Errorf("cleanup: clear the race's marks: %v", err)
+		}
+	})
+	return f, races
+}
+
+// TestOpSetRMSConnected_AClearAndAnOpenRaceToOneSerialOutcome: on a business that is connected with
+// its feed closed, "clear the connection" (op_set_rms_connected off) and "open the feed"
+// (op_set_feed_corrections on) race from two operator sessions on two connections, sixteen rounds,
+// each interleaved by a third connection holding the business's row until both callers wait on it.
+// Every round ends in one of the two serial outcomes, neither caller sees 22023 or 23514, the
+// invariant holds, and the business's audit rows are the change that happened (opRMSRaceFindings).
+// -race.
+//
+// WHAT ORDERS THE RACE, measured by reading the two bodies (00166 §8, §9): each writer takes
+// `PERFORM … WHERE t.id = p_tenant_id FOR NO KEY UPDATE`, then writes with ONE UPDATE whose own
+// WHERE carries the state predicate -- the clear `AND t.feed_corrections_from IS NULL`, the open `AND
+// t.rms_connected_at IS NOT NULL`. In READ COMMITTED an UPDATE that waits on a row lock re-evaluates
+// its WHOLE WHERE on the newest row version once the holder commits (EvalPlanQual), so the second
+// writer's predicate sees the first's change with or without the explicit lock: the lock alone is
+// not the guard. CONTROL L (below) removes it and expects the race still right.
+//
+// CONTROL A removes the lock AND both predicates: the second writer's UPDATE then applies on the
+// first's result, its new row breaks tenants_feed_corrections_need_rms, and the writer's handler
+// turns the 23514 into 22023 -- every round the check is red on a caller's 22023.
+// CONTROL B removes the lock, both predicates AND that handler: the CHECK is the last guard -- the
+// 23514 naming it reaches the caller and the invariant still holds in every round.
+func TestOpSetRMSConnected_AClearAndAnOpenRaceToOneSerialOutcome(t *testing.T) {
+	f, races := opRMSRaceFixture(t)
+	run := func(rounds int, guards ...opRMSGuard) []opRMSRaceRound {
+		r := opRMSRaceOn(t, f, guards...)
+		*races = append(*races, r)
+		var out []opRMSRaceRound
+		for i := 0; i < rounds; i++ {
+			out = append(out, r.round(t))
+		}
+		return out
+	}
+
+	// The product: every round right; both outcomes are reachable, but which one a round takes is the
+	// lock queue's -- not asserted.
+	outcomes := map[bool]int{}
+	for i, o := range run(16) {
+		if fs := opRMSRaceFindings(o); len(fs) != 0 {
+			t.Errorf("round %d: %v", i, fs)
+		}
+		outcomes[o.connected]++
+	}
+	t.Logf("the product's rounds: %d ended connected with the feed open, %d not connected", outcomes[true], outcomes[false])
+
+	// CONTROL L: the explicit row lock alone removed -- the predicates keep the race right.
+	for i, o := range run(8, opRMSLockGuard) {
+		if fs := opRMSRaceFindings(o); len(fs) != 0 {
+			t.Errorf("CONTROL L (no FOR NO KEY UPDATE), round %d: %v -- the explicit lock is a guard after all", i, fs)
+		}
+	}
+
+	// CONTROL A: the lock and both predicates removed -- the check is red on the translated CHECK.
+	for i, o := range run(4, opRMSLockGuard, opRMSClearPredicate, opRMSOpenPredicate) {
+		fs := opRMSRaceFindings(o)
+		if !slices.ContainsFunc(fs, func(s string) bool { return strings.Contains(s, "SQLSTATE 22023") }) {
+			t.Errorf("CONTROL A (no lock, no predicates), round %d: findings %v, want a caller's 22023 -- the check would not see the guards go", i, fs)
+		}
+		if o.broken != 0 {
+			t.Errorf("CONTROL A, round %d: the invariant broke", i)
+		}
+	}
+
+	// CONTROL B: every guard but the CHECK removed -- the database still refuses the break.
+	for i, o := range run(4, opRMSLockGuard, opRMSClearPredicate, opRMSOpenPredicate, opRMSHandlerGuard) {
+		fs := opRMSRaceFindings(o)
+		if !slices.ContainsFunc(fs, func(s string) bool { return strings.Contains(s, "SQLSTATE 23514 ("+opRMSFeedCheck+")") }) {
+			t.Errorf("CONTROL B (only the CHECK left), round %d: findings %v, want a caller's 23514 naming %s", i, fs, opRMSFeedCheck)
+		}
+		if o.broken != 0 || slices.Contains(fs, "the end state is neither serial outcome") {
+			t.Errorf("CONTROL B, round %d: the invariant broke with only the CHECK left: %v", i, fs)
+		}
 	}
 }

@@ -10259,6 +10259,49 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
 | M17-47 | API'den onay ve ret; kilit yayılımı | `flag`, talep ve izin için onay ve ret; dış sistemin kilidi Tappa'daki yazmaları durdurur ya da işaretler (D6) | HR-REF §5.3/4, §5.3/6; §5.4 D3, D6 | — | iki |
 | M17-48 | Faz F kapanışı ve M17 kapanışı | büyük testler bir kez; KF/KM pilotu; M17'nin kapanış notu | — | — | iki |
 
+> **M17-43 uygulama notu (2026-12-24, dal `m17-43-employment`).**
+> - **Alt kaynak:** `GET`/`PUT /v1/employees/{ref}/employment` (`internal/handler/api/employment.go`, domain
+>   `internal/domain/tenant/employmentapi.go`); migration 00167. Tek yeni kod `week_locked` (409); yeni 404 cümlesi
+>   *"This business has no location with that reference."*
+> - **Kapı yer tutucusu:** `Staff.EmploymentOpen` M17-42'nin *"RMS bağlı"* bayrağını (D'nin 00166'sı) okuyana dek **her işletmeye
+>   kapalıdır** (404, bilinmeyen rotanın gövdesi). 00166 uzak dala gelince birleştirilir ve gövde bayrağı okur.
+> - **`manual-records:read`** (M17-53 (B) için): aynı kapalı küme genişlemesinde, rotasız ve onay cümlesi yer tutucu (kullanıcı
+>   onayı bekler).
+> - **Boşluk ve bağımlılık:** var olan bir OAuth uygulamasının `allowed_scopes`'unu genişleten bir **ürün** yolu yoktur. Kod olarak
+>   `op_set_oauth_client_scopes` (S4) gelir; operatör ekranı yoktur ve üretimde bir uygulamaya kapsam vermek ayrı bir kullanıcı
+>   kararıdır. O kararı ve onayı (`oauth_grants.scopes` genişlemez — sahip yeniden onaylar) bekleyen her tüketici (Malta Calculator'ın
+>   istihdam yazması, M17-53) buna bağlıdır. Daraltma anında etkilidir (çözümleyici canlı kümeyle kesişir); yeniden genişletme
+>   eski token'a yalnız sahibin onayladığını geri verir (ADR 0047 notu).
+> - **Kabul 12:** iki bedel kalktı — M17-22'ninki `lifecycle_db_test.go`'nun *"a /v1 placement's api row is its branch's"* alt
+>   testinde, M17-40'ınki `TestOvertimeRowSet_TheHomeUnitAndTheView`'un notunda (saf okuyucu satırın kaynağını okumaz).
+> - **Kabul 16'nın kancası:** `worklock.Holder`'ın dışa açılmamış `bound` alanı; onu yalnız `export_test.go`'nun `HolderBoundedAt`'i
+>   kurar, ürün `Holder{}`'ı 5 sn bekler (`TestHolder_TheBoundHookIsTestsOnly` kaynak taraması; meşgul birim vakası
+>   `TestEmploymentAPIDB_ABusyUnitIsUnitBusyWithinTheBound`).
+> - **Sonradan yazılanlar:** birim değişimi 503'ü (`TestEmploymentAPIDB_AUnitChangedWhileSavingIsUnitChanged`: anahtarlar alındıktan
+>   sonra başka bir yazar kişiyi taşır, satır kilidi altındaki yeniden plan farklıdır); holding eşinin ref'leri
+>   (`TestEmployment_AHoldingPeersRefsAreNotFound`, bayt eşitliği); `TestEmployees_SuspensionClassesAreSection10`'a alt kaynağın PUT
+>   ve GET satırları; `TestRLS_EmployeeUnitAssignments_TenantIsolation`'a `api` satırı.
+> - **Lens turu (`1f035eb7`, KIRMIZI → düzeltildi):** Kabul 8'in 4. hâli (`TestEmploymentAPIDB_AFirstRowStartsPastAFutureLock`, CONTROL'lü;
+>   Hold'un adlandırdığı hafta kaydedilir); Kabul 9'un `/v1` vakaları (`TestEmployment_TheHoursAndProbationRules`). **Float seçimi:**
+>   bir JSON sayısı 422 `invalid`'dir — kartın kelimesi ve hata tablosunun *"kuralın dışındaki değer"* nedeni; `type` yalnız dize
+>   alanına boolean ya da nesne gönderilince (kod zaten böyleydi, test sabitler). `manual-records:read`'in cümlesi kullanıcıya gidenle
+>   birebir: *"Read the time records your managers entered by hand"*. Daraltma refresh'te de etkili (`Server.Refresh` onay ∩ canlı küme;
+>   `TestOAuthServerDB_ARefreshAfterANarrowingMintsOnlyWhatTheAppStillHas`). Kanca taramasına düşürülmüş CONTROL. Kartın §4.5 RLS
+>   testi: `TestRLS_TheEmploymentQueries_TenantIsolation` (dört yeni sorgu, A'nın bağlamında B'nin kimlikleriyle).
+> - **00166 ile birleşme (M17-42'nin dalı):** 00167 00166'nın üstüne yeniden yazıldı — tür CHECK'i 00166'nın kümesi + yeni tür,
+>   `op_begin_read`/`op_read_audit` 00166'nın gövdeleri + 00167'nin düzenlemeleri, Down 00166'nın hâlini verir; Up'a 00166'nın yolunda
+>   bir ön koşul eklendi (CHECK metni ve değiştirdiği beş gövdenin md5'i — arada biri değişmişse sessizce geri almaz, 55000).
+>   `EmploymentOpen` artık `tenants.rms_connected_at`'i okur (`GetTenantRMSConnected`; satır yoksa hata, asla "açık"); testler
+>   `TestEmploymentAPIDB_TheGateIsTheRMSMark` ve `TestEmployment_TheGateIsTheOperatorsMark` (işaretsiz işletmede GET ve PUT bilinmeyen
+>   rota 404'ü, yazma yok; işaretlide 200). 00166'nın Down testi önce 00167'yi indirir, sonda geri kurar.
+> - **İlk tam CI (`1acbb244`, kırmızı → düzeltildi):** envanterler (store yüzeyi ve sorgu sayısı 489, `walkScope`, T137'ye 00166,
+>   `holdingDownTables`'a 00167'nin üç tablosu, iki yetki matrisinde `allowed_scopes` UPDATE'i, `employeeLocationReaders`'a üç sorgu,
+>   kartın sırası korunan okuyucularına iki `/v1` yeri); 00167'nin Down'unda çalıştıran rol kontrolü `LOCK`'tan önceye alındı;
+>   `OperatorDB.SetOAuthClientScopes` kaldırıldı (ekranı yok, tüketici arayüzü olmayan metot havuzda durmaz; serbest fonksiyon
+>   kalır); OpenAPI örnek hikâyesine istihdam PUT/GET'i, §4.7 tablosuna iki istihdam hücresi; **bekleyen istek çerezinin sınırı
+>   3800 → 3900** (sekiz kapsamla en kötü durum yaklaşık 3875 bayt; ADR 0047 notu).
+> - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin karar dalında).
+
 ## M17-42 — Veri sahipliği kararları ve Faz F ADR'si (taslak kart)
 
 > **Durum: KARAR — bütün cevaplar geldi (kullanıcı, koordinatör aracılığıyla, 2026-12-24: *"Hepsi önerildiği gibi"*).** ADR 0054 kabul edildi

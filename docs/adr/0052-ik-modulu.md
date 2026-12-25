@@ -2016,3 +2016,16 @@ genişletir — T7 (a) ve T10 (a) ile 00163 ve 00164 (`m17-t7-t10-snapshot`) ve 
 
 Büyük testler CI 51594669019'da bir kez koştu. Güvenlik denetimi: Faz D PASS `59501ee7..edeb9b84`, Faz E ONAY `edeb9b84..e94c7186` +
 PASS `e94c7186..3f79c9a5` (2026-12-24; bir DÜŞÜK — T22 bloğunda zaman aşımı — bu commit setinde kapandı, `cf05f86c`); sonuçlar `state.md`'de.
+
+## Not — M17-43 (2026-12-24): `/v1` birim satırı yazarı (migration 00167)
+
+- **`employee_unit_assignments.source`'a `api` girdi.** Sütunun varsayılanı `/v1` koşucusunun işaretinden türer
+  (`tappa.admin_actor_source = 'api'` → `api`, yoksa `panel`); `tappa_app`'e `source` sütun yetkisi verilmez, panel
+  yolu `api` yazamaz, uygulama yazarsız `backfill` yazamaz. 00127'nin CHECK'i (`panel` ⇔ `created_by` dolu)
+  değişmeden `api` satırının yazar adlandırmadığını söyler; anahtarın kimliği izdedir (K-23).
+- **00161'in kemeri:** sonraki `api` satırları geri tarihlenemez (`source IN ('panel', 'api')`); kişinin **ilk**
+  `api` satırı kendi haftasından itibaren, üst sınırsız sınanır (`p_onward`). Yazar ilk satırı istenen başlangıçta
+  ya da sonrasında kilitli en geç haftanın ardından gelen Pazartesi'ye kırpar.
+- **Kilit sırasının adlı istisnası:** `/v1` koşucusunun işareti, süresi geçmiş satır silmesi ve idempotency talebi
+  birim anahtarlarından önce gelir (ADR 0028 §8); envanter testinde adıyla durur. ADR 0054'ün notu, o ADR bu ağaca
+  geldiğinde yazılır.

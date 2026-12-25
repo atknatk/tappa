@@ -503,3 +503,13 @@ SET day_cutoff = sqlc.narg('day_cutoff')
 WHERE tenant_id = @tenant_id
   AND id = @id
 RETURNING id, day_cutoff;
+
+-- name: GetLocationIDByExternalRef :one
+-- The venue this business has bound to the integrator's ref, NOT locked (M17-43): the employment PUT names a home
+-- venue by its ref and resolves it before it takes its unit keys. A ref another business holds -- a holding peer's
+-- included -- is no row here (RLS and the explicit predicate), the same answer as a ref nobody holds, so the 404 tells
+-- the caller nothing about other businesses (the card's Kabul 6).
+SELECT id
+FROM locations
+WHERE tenant_id = @tenant_id
+  AND external_ref = @external_ref;

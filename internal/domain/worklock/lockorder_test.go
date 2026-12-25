@@ -69,6 +69,11 @@ func TestLockOrder_EveryStoppedWriterTakesTheUnitKeysFirst(t *testing.T) {
 		{"internal/domain/manual/manual.go", "func (r *Recorder) WithinWeeks(", "worklock.Hold(", []string{"r.within(ctx, tenantID, employeeID, hold,"}},
 		{"internal/domain/manual/manual.go", "func (r *Recorder) within(", "hold(ctx, tx)", []string{"first(ctx, tx)", "r.lock(ctx, tx"}},
 		{"internal/domain/claim/decide.go", "func (s *Service) Decide(", "s.rec.WithinWeeks(", []string{"deciderInScope(", "InsertPunchClaimDecision("}},
+		// M17-43, /v1's employment PUT -- a NAMED EXCEPTION (the card's choice 5): its transaction is the /v1 runner's,
+		// whose marker, lazy delete and idempotency claim come first (ADR 0028 §8: the claim is the work's
+		// transaction's). Their rows are the business's, the key's and the Idempotency-Key's, and no writer holding a
+		// unit key touches api_idempotency, so there is no cycle. Within the work the keys come before its own locks.
+		{"internal/domain/tenant/employmentapi.go", "func (s *Staff) putEmployment(", "s.weeks.Hold(", []string{"LockEmployeeForAPI(", "LockEmployeePayPeriods("}},
 	} {
 		body := funcBody(t, readSource(t, c.file), c.decl)
 		k := strings.Index(body, c.keys)
@@ -110,9 +115,14 @@ func TestLockOrder_EveryStoppedWriterTakesTheUnitKeysFirst(t *testing.T) {
 		t.Error("claim's Decide calls WithinFirst: its unit keys would not be taken")
 	}
 	// Hold's statement is the transaction's: the declaration and the keys in ONE statement, the bound before it and the
-	// restore after.
-	hold := funcBody(t, readSource(t, "internal/domain/worklock/worklock.go"), "func Hold(")
-	b, h, r := strings.Index(hold, "BoundLockTimeout("), strings.Index(hold, "HoldUnitWeeks("), strings.Index(hold, "RestoreLockTimeout(")
+	// restore after. Hold is hold with no test bound (M17-43, Kabul 16: a test's shorter bound is set between the bound
+	// and the keys, so the restore is the LAST RestoreLockTimeout).
+	src := readSource(t, "internal/domain/worklock/worklock.go")
+	if pub := funcBody(t, src, "func Hold("); !strings.Contains(pub, `hold(ctx, tx, tenantID, weeks, "")`) {
+		t.Errorf("Hold does not run hold with no test bound:\n%s", pub)
+	}
+	hold := funcBody(t, src, "func hold(")
+	b, h, r := strings.Index(hold, "BoundLockTimeout("), strings.Index(hold, "HoldUnitWeeks("), strings.LastIndex(hold, "RestoreLockTimeout(")
 	if b < 0 || h < 0 || r < 0 || !(b < h && h < r) {
 		t.Errorf("Hold is not bound → keys and declaration → restore (%d, %d, %d)", b, h, r)
 	}

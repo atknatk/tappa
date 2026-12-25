@@ -96,7 +96,7 @@ type exampleStory map[string]exampleAnswer
 
 func runExampleStory(t *testing.T) exampleStory {
 	t.Helper()
-	w := newPunchWorld(t, unmetered)
+	w := newPunchWorld(t, unmetered, wiredEmployment(t))
 	r := w.r
 	story := exampleStory{}
 	ctx := context.Background()
@@ -365,6 +365,24 @@ func runExampleStory(t *testing.T) exampleStory {
 	ping := posts[len(posts)-1]
 	story["webhook ping"] = exampleAnswer{header: ping.header, body: ping.body}
 	t.Logf("example webhook ping:\n%s", ping.body)
+
+	// Employment (section 5.7, M17-43), LAST so no answer above sees Jane's home venue: the operator marks KF connected
+	// to its RMS (00166 -- the sub-resource opens only there), KF places Jane at Valletta, full time, paid hourly, from
+	// her hire week's Monday (she has no home unit yet), and reads it back.
+	w.exec(`UPDATE tenants SET rms_connected_at = clock_timestamp() WHERE id = $1`, kf.id)
+	t.Cleanup(func() {
+		if _, err := r.owner.Exec(context.Background(), `UPDATE tenants SET rms_connected_at = NULL WHERE id = $1`, kf.id); err != nil {
+			t.Errorf("cleanup the RMS mark: %v", err)
+		}
+	})
+	jobBody := `{"locationRef":"KF-VLT","employmentType":"full_time","registrationStatus":"registered","contractHours":"40",` +
+		`"standardHoursPerDay":"8","payType":"hourly","payTypeFrom":"2026-11-02","hireDate":"2026-11-02"}`
+	job := r.do(http.MethodPut, employmentPathOf("E-1042"), kf.raw, jobBody)
+	must("putEmployment", job.Code, http.StatusOK, job.Body.String())
+	record("putEmployment 200", job, job.Body.Bytes(), []byte(jobBody), "")
+	read := r.do(http.MethodGet, employmentPathOf("E-1042"), kf.raw, "")
+	must("getEmployment", read.Code, http.StatusOK, read.Body.String())
+	record("getEmployment 200", read, read.Body.Bytes(), nil, "")
 	return story
 }
 
@@ -477,8 +495,12 @@ var storyExamples = map[string]struct{ request, answer []string }{
 	"listTimesheets 200 km":     {answer: []string{"paths", "/v1/timesheets", "get", "responses", "200", "content", "application/json", "examples", "km", "value"}},
 	"getBusiness 200":           {answer: []string{"paths", "/v1/business", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
 	"getBusiness 200 connected": {answer: []string{"paths", "/v1/business", "get", "responses", "200", "content", "application/json", "examples", "connected", "value"}},
-	"webhook punch":             {answer: []string{"webhooks", "punch", "post", "requestBody", "content", "application/json", "examples", "jane", "value"}},
-	"webhook ping":              {answer: []string{"webhooks", "ping", "post", "requestBody", "content", "application/json", "examples", "ping", "value"}},
+	"putEmployment 200": {
+		request: []string{"paths", "/v1/employees/{ref}/employment", "put", "requestBody", "content", "application/json", "examples", "jane", "value"},
+		answer:  []string{"paths", "/v1/employees/{ref}/employment", "put", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
+	"getEmployment 200": {answer: []string{"paths", "/v1/employees/{ref}/employment", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
+	"webhook punch":     {answer: []string{"webhooks", "punch", "post", "requestBody", "content", "application/json", "examples", "jane", "value"}},
+	"webhook ping":      {answer: []string{"webhooks", "ping", "post", "requestBody", "content", "application/json", "examples", "ping", "value"}},
 }
 
 // TestOpenAPI_TheExamplesAreTheHandlersAnswers (M11 API-12): every request and answer example of

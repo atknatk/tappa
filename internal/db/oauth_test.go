@@ -25,7 +25,9 @@ var oauthTenantTables = []string{"oauth_grants", "oauth_codes", "oauth_tokens"}
 
 // oauthScopeSet is ADR 0047 §8.2's closed scope set, in the CHECKs' order. webhooks:manage is NOT in
 // it (§13).
-var oauthScopeSet = []string{"timesheets:read", "employees:read", "employees:write", "locations:write", "punches:read"}
+// 00167 (M17-43) appended employment:read, employment:write and manual-records:read (M17-53's).
+var oauthScopeSet = []string{"timesheets:read", "employees:read", "employees:write", "locations:write", "punches:read",
+	"employment:read", "employment:write", "manual-records:read"}
 
 // oauthRedirectRule is the ONE redirect expression (00104 §1) as it must appear, byte for byte, in
 // oauth_clients_redirect_uris_shape and in the bodies of op_register_oauth_client and
@@ -1162,7 +1164,8 @@ func TestOAuthOp_EveryWriteLeavesItsAuditRow(t *testing.T) {
 // TestOperator00107_TheBodiesAre00063sWithTheirEdits -- 00107 replaces op_begin_read and op_read_audit
 // whole: undoing its edits gives 00063's Up bodies byte for byte, its Down gives those bodies back
 // verbatim, and the live bodies are the newest migration's. Since 00166 (M17-42) that is 00166's, which
-// TestOperator00166_TheBodiesAreTheEarlierOnesWithTheirEdits holds to 00107's plus its edits.
+// TestOperator00166_TheBodiesAreTheEarlierOnesWithTheirEdits holds to 00107's plus its edits; since 00167 (M17-43 S4)
+// 00167's, which TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits holds to 00166's plus its own.
 func TestOperator00107_TheBodiesAre00063sWithTheirEdits(t *testing.T) {
 	ctx, tx := opTx(t)
 	up, down := opMigrationSections(t, "00107_register_oauth_clients_from_the_operator.sql")
@@ -1211,6 +1214,8 @@ func TestOperator00107_TheBodiesAre00063sWithTheirEdits(t *testing.T) {
 		if err := tx.QueryRow(ctx, `SELECT prosrc FROM pg_proc WHERE proname = $1 AND pronamespace = 'public'::regnamespace`, fn).Scan(&live); err != nil {
 			t.Fatal(err)
 		}
+		// 00167 (M17-43 S4) replaces both again, 00166's bodies with its own edits
+		// (TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits): the live body is the newest Up's.
 		if live != opNewestUpBody(t, fn) {
 			t.Errorf("the live %s is not its newest migration's body", fn)
 		}

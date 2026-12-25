@@ -533,13 +533,14 @@ func TestOAuthRequest_CookieSealsAndRefusesTampering(t *testing.T) {
 // and a sealed value that would pass MaxRequestCookieBytes with its name is ErrRequestTooLarge. The
 // worst case V2, V6 and V7 admit fits; one past V7's bound does not.
 //
-// THE WORST CASE IS FIVE SCOPES, not two (phase 3's correction of the comment and the case): the
-// closed set's five words (V6 admits them all for an app registered with all five), a 512-byte
+// THE WORST CASE IS EVERY SCOPE, not two (phase 3's correction of the comment and the case): the
+// closed set's words (V6 admits them all for an app registered with all of them), a 512-byte
 // redirect URI (V2's bound) and a 1024-byte state of '"' -- the character JSON doubles. Measured with
-// the name: 3796 bytes, MaxRequestCookieBytes 3800 -- a margin of 4 bytes. That margin is the reason
-// the bound exists: any widening of V2, V6 (a sixth scope) or V7 is refused by SealRequest
+// the name and five scopes: 3796 bytes under a bound of 3800. 00167 (M17-43) widened the set to eight
+// (about 79 sealed bytes more), and the bound went to 3900 in the same change: the margin is the reason
+// the bound exists -- any further widening of V2, V6 or V7 is refused by SealRequest
 // (ErrRequestTooLarge, the consent's error page) rather than written as a cookie a browser may drop
-// (RFC 6265 §6.1's 4096 per cookie is the ceiling 3800 keeps under, with room for the attributes).
+// (RFC 6265 §6.1's 4096 per cookie is the ceiling 3900 keeps under, with room for the attributes).
 func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 	h := mustHasher(t)
 	_, ch := pkcePair(strings.Repeat("v", 43))
@@ -563,7 +564,7 @@ func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 		t.Fatalf("the worst admitted case: %v", err)
 	}
 	if n := len(RequestCookieName) + 1 + len(worst); n > MaxRequestCookieBytes || n < MaxRequestCookieBytes-64 {
-		t.Fatalf("the worst admitted case is %d bytes with the name, the bound %d -- the comment's 3796 no longer holds", n, MaxRequestCookieBytes)
+		t.Fatalf("the worst admitted case is %d bytes with the name, the bound %d -- the comment's measure no longer holds", n, MaxRequestCookieBytes)
 	}
 	r.State = strings.Repeat(`"`, MaxStateBytes+100)
 	if _, err := h.SealRequest(r); err != ErrRequestTooLarge {

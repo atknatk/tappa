@@ -457,3 +457,43 @@ FROM employees e
 WHERE e.tenant_id = @tenant_id
   AND e.id = @id
 FOR NO KEY UPDATE;
+
+-- --------------------------------------------------------- the /v1 employment (M17-43) --
+
+-- name: GetEmployeeEmploymentAPI :one
+-- What GET and PUT /v1/employees/{ref}/employment answer, for one employee: the employment fields, the home venue and
+-- the ref the integrator knows it by (NULL when the venue was opened in the panel and carries none). NOT the position,
+-- the company label or the personal details: /v1 names none of them.
+--
+-- ⚠️ THE VENUE'S TENANT PREDICATE SITS IN A LEFT JOIN ... ON (ListPanelEmployees' counted note): the composite key
+-- employees (location_id, tenant_id) -> locations is what makes another business's venue unreachable here.
+SELECT e.id,
+       e.status,
+       e.location_id,
+       e.department_id,
+       l.external_ref                 AS location_ref,
+       e.hire_date,
+       e.termination_date,
+       e.employment_type,
+       e.registration_status,
+       e.fixed_hours::text            AS fixed_hours,
+       e.standard_hours_per_day::text AS standard_hours_per_day
+FROM employees e
+LEFT JOIN locations l ON l.tenant_id = e.tenant_id AND l.id = e.location_id
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @id;
+
+-- name: SetEmployeeLocationFromAPI :one
+-- The /v1 employment PUT's new home venue (M17-43): the venue changes now and the department is cleared -- a department
+-- sits under one venue, and /v1 names no department (the panel chooses one). The venue is JOINED inside the tenant, so a
+-- venue of another business is zero rows, never a foreign write (MoveEmployee's argument; the composite key is the
+-- second wall). status is not named.
+UPDATE employees e
+SET location_id   = l.id,
+    department_id = NULL
+FROM locations l
+WHERE e.tenant_id = @tenant_id
+  AND e.id = @id
+  AND l.tenant_id = @tenant_id
+  AND l.id = @location_id
+RETURNING e.id, e.location_id;

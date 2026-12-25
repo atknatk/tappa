@@ -532,6 +532,114 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/employees/{ref}/employment:
+    get:
+      operationId: getEmployment
+      summary: Read an employee's home location, employment details and pay type.
+      description: |
+        Opens only for a business connected to its RMS; elsewhere this path is 404 `not_found` with the
+        unknown-route message. An archived employee is read too (`terminationDate` is their last working
+        day). `unitFrom` and `payTypeFrom` are the days the newest values count from -- they can be later
+        than today.
+      x-error-codes: [invalid_request, body_too_large, unauthorized, api_disabled, insufficient_scope, not_found, validation_failed, rate_limited, unavailable]
+      security:
+        - bearer: []
+        - oauth: ["employment:read"]
+      parameters:
+        - $ref: "#/components/parameters/EmployeeRef"
+      responses:
+        "200":
+          description: The employee's employment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employment"
+              examples:
+                jane:
+                  summary: E-1042, full time at KF-VLT from Monday 2 November, paid hourly.
+                  value: {"id": "emp_8973fbc8-5e76-48e2-a80b-67d5b10baa91", "locationRef": "KF-VLT", "unitFrom": "2026-11-02",
+                    "employmentType": "full_time", "registrationStatus": "registered", "contractHours": "40",
+                    "standardHoursPerDay": "8", "payType": "hourly", "payTypeFrom": "2026-11-02",
+                    "hireDate": "2026-11-02", "terminationDate": null}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    put:
+      operationId: putEmployment
+      summary: Set an employee's home location, employment details and pay type.
+      description: |
+        Opens only for a business connected to its RMS; elsewhere this path is 404 `not_found` with the
+        unknown-route message. A PUT replaces, with two named exceptions: a left-out `locationRef` keeps
+        the home location and a left-out `payType` keeps the pay type (their explicit null is 422); every
+        other field left out is cleared. A new `locationRef` moves the employee now and clears their
+        department (the Taptime panel chooses one); their home unit counts from next Monday -- or, for an
+        employee with no home unit yet, from their hire week's Monday (this week's without a hire date),
+        after the latest locked week. A change that would count in a locked week is 409 `week_locked` and
+        writes nothing. A location of another business is the same 404 as a location never held. An
+        archived employee is 422 (details.field `ref`). The same body again writes nothing and is 200.
+      x-error-codes: [invalid_request, body_too_large, unauthorized, api_disabled, tenant_suspended, insufficient_scope, not_found, week_locked, idempotency_key_reused, validation_failed, rate_limited, unavailable]
+      security:
+        - bearer: []
+        - oauth: ["employment:write"]
+      parameters:
+        - $ref: "#/components/parameters/EmployeeRef"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmploymentPut"
+            examples:
+              jane:
+                summary: E-1042 at KF-VLT, full time, paid hourly from 2 November.
+                value: {"locationRef": "KF-VLT", "employmentType": "full_time", "registrationStatus": "registered",
+                  "contractHours": "40", "standardHoursPerDay": "8", "payType": "hourly", "payTypeFrom": "2026-11-02",
+                  "hireDate": "2026-11-02"}
+      responses:
+        "200":
+          description: The employee's employment after the PUT.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employment"
+              examples:
+                jane:
+                  summary: E-1042 after the PUT.
+                  value: {"id": "emp_8973fbc8-5e76-48e2-a80b-67d5b10baa91", "locationRef": "KF-VLT", "unitFrom": "2026-11-02",
+                    "employmentType": "full_time", "registrationStatus": "registered", "contractHours": "40",
+                    "standardHoursPerDay": "8", "payType": "hourly", "payTypeFrom": "2026-11-02",
+                    "hireDate": "2026-11-02", "terminationDate": null}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/punches:
     get:
       operationId: listPunches
@@ -1040,6 +1148,9 @@ components:
             "employees:write": Creating, changing and deactivating the business's employees and asking for an activation e-mail (PUT and DELETE /v1/employees/{ref}, POST /v1/employees/{ref}/resend-activation).
             "locations:write": Creating and changing the business's locations (PUT /v1/locations/{ref}).
             "punches:read": The business's punch feed and history query, its own punches alone (GET /v1/punches).
+            "employment:read": An employee's branch, employment details and pay type (GET /v1/employees/{ref}/employment). employees:read does not open it.
+            "employment:write": Changing an employee's branch, employment details and pay type (PUT /v1/employees/{ref}/employment). employees:write does not open it.
+            "manual-records:read": Reserved for reading the records the business's managers enter by hand; no route of this version opens to it.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
@@ -1208,6 +1319,80 @@ components:
         externalRef:
           type: string
           description: Optional. When present it must be the reference in the path.
+    EmploymentPut:
+      type: object
+      additionalProperties: false
+      properties:
+        locationRef:
+          type: string
+          description: The home location's reference (PUT /v1/locations/{ref}). Left out, the home location is kept; null is 422.
+        employmentType:
+          type: ["string", "null"]
+          enum: [full_time, part_time, probation, null]
+          description: Left out or null, none.
+        registrationStatus:
+          type: ["string", "null"]
+          enum: [registered, unregistered, null]
+          description: Left out or null, none. An employee on probation has none (422, details.reason mismatch).
+        contractHours:
+          type: ["string", "null"]
+          pattern: "^[0-9]{1,4}(\\.[0-9]{1,2})?$"
+          description: Weekly contract hours as a decimal string, "0" to "9999.99", at most two decimals. A JSON number is 422. Left out or null, "0".
+        standardHoursPerDay:
+          type: ["string", "null"]
+          pattern: "^[0-9]{1,2}(\\.[0-9]{1,2})?$"
+          description: A working day's hours as a decimal string, above "0" and at most "24", at most two decimals. Left out or null, "8".
+        payType:
+          type: string
+          enum: [hourly, daily, monthly]
+          description: Sent with payTypeFrom. Left out, the pay type is kept; null is 422. A type and nothing else -- never an amount.
+        payTypeFrom:
+          type: string
+          format: date
+          description: The first day the payType counts from (YYYY-MM-DD). A period that starts that day is changed in place; the one covering it ends the day before.
+        hireDate:
+          type: ["string", "null"]
+          format: date
+          description: YYYY-MM-DD. Left out or null, none.
+    Employment:
+      type: object
+      additionalProperties: true
+      required: [id, locationRef, unitFrom, employmentType, registrationStatus, contractHours, standardHoursPerDay, payType, payTypeFrom, hireDate, terminationDate]
+      properties:
+        id:
+          type: string
+          pattern: "^emp_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        locationRef:
+          type: ["string", "null"]
+          description: null when the employee has no home location, or when it was opened in the Taptime panel and carries no reference.
+        unitFrom:
+          type: ["string", "null"]
+          format: date
+          description: The Monday the newest home unit counts from; null when the employee has none.
+        employmentType:
+          type: ["string", "null"]
+          enum: [full_time, part_time, probation, null]
+        registrationStatus:
+          type: ["string", "null"]
+          enum: [registered, unregistered, null]
+        contractHours:
+          type: string
+        standardHoursPerDay:
+          type: string
+        payType:
+          type: ["string", "null"]
+          enum: [hourly, daily, monthly, null]
+          description: The newest pay period's type; null when there is none.
+        payTypeFrom:
+          type: ["string", "null"]
+          format: date
+        hireDate:
+          type: ["string", "null"]
+          format: date
+        terminationDate:
+          type: ["string", "null"]
+          format: date
+          description: Read-only -- the last working day of an archived employee. A PUT body that carries it is 422.
     Employee:
       type: object
       additionalProperties: true
@@ -1688,7 +1873,7 @@ components:
       properties:
         code:
           type: string
-          enum: [invalid_request, body_too_large, unauthorized, api_disabled, tenant_suspended, insufficient_scope, not_found, email_unavailable, already_activated, idempotency_key_reused, validation_failed, timezone_mismatch, rate_limited, deactivation_budget_exceeded, unavailable]
+          enum: [invalid_request, body_too_large, unauthorized, api_disabled, tenant_suspended, insufficient_scope, not_found, email_unavailable, already_activated, week_locked, idempotency_key_reused, validation_failed, timezone_mismatch, rate_limited, deactivation_budget_exceeded, unavailable]
         message:
           type: string
           description: A sentence for a person. Never contains the request's own values.
@@ -1702,7 +1887,7 @@ components:
         field:
           type: string
           description: The body field (or `ref`, the path's reference) at fault -- validation_failed, timezone_mismatch.
-          enum: [name, active, timezone, externalRef, ref, firstName, lastName, email, employeeCode]
+          enum: [name, active, timezone, externalRef, ref, firstName, lastName, email, employeeCode, locationRef, employmentType, registrationStatus, contractHours, standardHoursPerDay, payType, payTypeFrom, hireDate]
         reason:
           type: string
           description: "Why: required, type, invalid, mismatch, unknown_field, duplicate_field, hidden_character, administrator_address (validation_failed); malformed_json, invalid_utf8, unencoded_plus (invalid_request)."
@@ -1747,7 +1932,7 @@ components:
         scope:
           type: string
           description: The OAuth scope the route needs (insufficient_scope; an OAuth access token only).
-          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read]
+          enum: [timesheets:read, employees:read, employees:write, locations:write, punches:read, employment:read, employment:write]
   responses:
     BadRequest:
       description: "invalid_request or body_too_large: a parameter, header or body the contract refuses."
@@ -1800,7 +1985,7 @@ components:
             not_found:
               value: {"code": "not_found", "message": "This business has no employee with that reference.", "details": {}}
     Conflict:
-      description: "email_unavailable: another active employee of the business has the address; already_activated: the employee has activated already."
+      description: "email_unavailable: another active employee of the business has the address; already_activated: the employee has activated already; week_locked: the home location would change in a locked week."
       content:
         application/json:
           schema:
@@ -1811,6 +1996,9 @@ components:
                 "details": {}}
             already_activated:
               value: {"code": "already_activated", "message": "This employee has already activated. A new device is set up in the Taptime panel.",
+                "details": {}}
+            week_locked:
+              value: {"code": "week_locked", "message": "The home location would change in a week that is locked. Nothing was changed; ask the business to unlock the week or try again after it.",
                 "details": {}}
     Unprocessable:
       description: "idempotency_key_reused: the Idempotency-Key was used with a different request; validation_failed: a field or the path's reference the contract refuses (details.field and details.reason); timezone_mismatch: a location's time zone must be its business's (details.businessTimezone)."

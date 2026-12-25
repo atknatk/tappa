@@ -241,6 +241,8 @@ var auditKindWords = map[db.OperatorAuditKind]string{
 	db.OperatorAuditRMSConnectedCleared:   "Asked to clear a business's RMS connection",
 	db.OperatorAuditFeedCorrectionsOpened: "Asked to open a business's correction feed",
 	db.OperatorAuditFeedCorrectionsClosed: "Asked to close a business's correction feed",
+	// M17-43 S4 (migration 00167): written on every accepted call, like the three edits above.
+	db.OperatorAuditOAuthClientScopesChanged: "Asked to change a connected app's scopes",
 }
 
 // auditScopeWords is the word for each read kind op_read_audit returns as a row's scope --
