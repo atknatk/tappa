@@ -71,4 +71,6 @@ Asıl metin: CLAUDE.md §10, [README.md → Çalışma modu](README.md), skill `
   adlandırır — `internal/db/appendonly_truncate_test.go:176-193`.
 - Havuz açılışında `tappa.admin_actor` ve `tappa.admin_actor_source`'un taze bağlantıda boş olduğu ölçülmeli (rol ya da DB
   düzeyinde sonradan konan bir varsayılan öz-kart kemerini açar).
+  → `docs/backlog.md` **T334** (2026-12-25, M17-48 S7).
 - Ödeme dönemi kemerinin "satır başka kişiye taşındı" kolu ve `FOR SHARE` kilidi testte pinli değil (yalnız sahip/bakım yolu ulaşır).
+  → `docs/backlog.md` **T335** (2026-12-25, M17-48 S7).

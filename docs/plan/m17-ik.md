@@ -13704,7 +13704,11 @@ kapalı değildir.
   için konmamıştır. **Koşul (üçüncü göz D-1, 2026-12-25):** M17-47 `internal/domain/tap`'e dokunursa (U6 "evet") adım
   `go test -cover ./internal/domain/tap`'i de ölçer; hedef CLAUDE.md §8'in %90+'ıdır.
 - **S7 — Yeri olmayan devir maddeleri. karar (koordinatör yetkisiyle, 2026-12-25).**
-  - Maddeler: bordro ihracı, `/v1`'in fazla mesai ve iptal uçları, ad normalizasyonu, pasif çalışanın yeniden açılması.
+  - Maddeler (ölçüldü 2026-12-25): `docs/backlog.md` **T332** (`/v1`'in fazla mesai ucu), **T333** (bordro ihracı), **T334**
+    (havuz açılışında aktör işaretçilerinin ölçümü; `m17-devir.md` §5), **T335** (ödeme dönemi kemerinin taşıma kolu;
+    `m17-devir.md` §5).
+  - Yeri olanlar backlog'a girmez: `/v1` iptal ucu ADR 0054 §5'te kapandı (2026-12-25); ad normalizasyonu ve pasif çalışanın
+    yeniden açılması (K-25) M17-43'ün 11. yazımındadır; `m17-devir.md` §5'in `probeLockTimeout` maddesi kodda kapandı.
   - Her biri `docs/backlog.md`'ye tarihli, kaynağını (kartı ve bölümü) adlandıran bir satır olarak yazılır.
   - M17'nin kapanış notu onları backlog satırlarıyla listeler. Şimdi kart açılmaz.
 
