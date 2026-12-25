@@ -388,7 +388,7 @@ var storeSurface = map[string]string{
 	"GetPunchClaimAnchor":             "(context.Context, GetPunchClaimAnchorParams{TenantID uuid.UUID; ID uuid.UUID; EmployeeID uuid.UUID}) (GetPunchClaimAnchorRow{ID uuid.UUID; Type *string; Channel string; DirectionSource *string; OccurredAt time.Time; CreatedAt time.Time; BusinessDayStart *time.Time; Practice bool; LocationID *uuid.UUID; SiteLocationID *uuid.UUID; ShiftStart pgtype.Time; ShiftEnd pgtype.Time; ShiftOvernight bool}, error)",
 	"ListPunchClaimChain":             "(context.Context, ListPunchClaimChainParams{TenantID uuid.UUID; EmployeeID uuid.UUID; FromAt time.Time; ScopeAll bool; ScopeLocations []uuid.UUID; ToAt time.Time; RowLimit int32}) ([]ListPunchClaimChainRow{ID uuid.UUID; Type *string; OccurredAt time.Time; CreatedAt time.Time; BusinessDayStart *time.Time; Channel string; BeforeRange bool}, error)",
 	"ListPunchClaimedAnchors":         "(context.Context, ListPunchClaimedAnchorsParams{TenantID uuid.UUID; EmployeeID uuid.UUID; AnchorIds []uuid.UUID}) ([]uuid.UUID, error)",
-	"ListPendingPunchClaims":          "(context.Context, ListPendingPunchClaimsParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListPendingPunchClaimsRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeName *string; Kind string; ClaimedAt time.Time; CreatedAt time.Time; AnchorAt time.Time}, error)",
+	"ListPendingPunchClaims":          "(context.Context, ListPendingPunchClaimsParams{TenantID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID; RowLimit int32}) ([]ListPendingPunchClaimsRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeName *string; Kind string; ClaimedAt time.Time; CreatedAt time.Time; AnchorAt time.Time; AnchorTransactionID uuid.UUID}, error)",
 	"ListPendingPunchClaimAnchors":    "(context.Context, ListPendingPunchClaimAnchorsParams{TenantID uuid.UUID; AnchorIds []uuid.UUID}) ([]ListPendingPunchClaimAnchorsRow{AnchorTransactionID uuid.UUID; ID uuid.UUID}, error)",
 	"CountPendingPunchClaims":         "(context.Context, CountPendingPunchClaimsParams{ScopeAll bool; TenantID uuid.UUID; Cap int32; ScopeLocations []uuid.UUID}) (int64, error)",
 	"GetPunchClaimForDecision":        "(context.Context, GetPunchClaimForDecisionParams{TenantID uuid.UUID; ID uuid.UUID}) (GetPunchClaimForDecisionRow{ID uuid.UUID; EmployeeID uuid.UUID; AnchorTransactionID uuid.UUID; Kind string; ClaimedAt time.Time; PrefilledAt *time.Time; CreatedAt time.Time; DecidedOutcome *string}, error)",
@@ -895,6 +895,10 @@ var storeSurface = map[string]string{
 	// M17-38/M17-39 (2026-12-24, migrations 00163 and 00164): the snapshot person's Phase E figures on its append and
 	// its read (ints and a bool, NULL-able), and the overtime reader's locked weeks (ListLockedHomeWeeks) -- the same
 	// harmless kinds, no definer.
+	// M17-47q (2026-12-25): the queues' "Week locked" badge -- the page's records' candidate locked unit-weeks
+	// (ListLockedRecordsOfPage: uuids, a time and dates), and the claim queue's rows now name their anchor's id
+	// (ListPendingPunchClaims' AnchorTransactionID, a uuid) so the badge reads the anchor's week. The same harmless
+	// kinds, no definer.
 	"BoundLockTimeout":            "(context.Context) (BoundLockTimeoutRow{Previous string; Bounded string}, error)",
 	"CountPendingClaimsOnRecords": "(context.Context, CountPendingClaimsOnRecordsParams{TenantID uuid.UUID; Ids []uuid.UUID}) (int64, error)",
 	"HoldUnitWeeks":               "(context.Context, HoldUnitWeeksParams{Declaration string; TenantID uuid.UUID; Units []string}) (HoldUnitWeeksRow{Held int64; Declared string}, error)",
@@ -902,6 +906,7 @@ var storeSurface = map[string]string{
 	"InsertWorkWeekLockDay":       "(context.Context, InsertWorkWeekLockDayParams{TenantID uuid.UUID; LockID uuid.UUID; EmployeeID uuid.UUID; WorkDate pgtype.Date; UnitMinutes int64; ElsewhereMinutes int64}) (error)",
 	"InsertWorkWeekLockPerson":    "(context.Context, InsertWorkWeekLockPersonParams{TenantID uuid.UUID; LockID uuid.UUID; EmployeeID uuid.UUID; TotalMinutes int64; RowsSeen int32; Home bool; FiguresVersion *int16; WorkedMinutes *int64; Unbucketed *int32; CreditDays *int16; OwedMinutes *int64; OvertimeApplies *bool; PlannedMinutes *int64}) (error)",
 	"ListLockedHomeWeeks":         "(context.Context, ListLockedHomeWeeksParams{TenantID uuid.UUID; FromWeek pgtype.Date; ThroughWeek pgtype.Date; EmployeeIds []uuid.UUID}) ([]ListLockedHomeWeeksRow{EmployeeID uuid.UUID; WeekStart pgtype.Date; FiguresVersion *int16; WorkedMinutes *int64; Unbucketed *int32; CreditDays *int16; OwedMinutes *int64; OvertimeApplies *bool}, error)",
+	"ListLockedRecordsOfPage":     "(context.Context, ListLockedRecordsOfPageParams{TenantID uuid.UUID; TransactionIds []uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) ([]ListLockedRecordsOfPageRow{TransactionID uuid.UUID; EmployeeID *uuid.UUID; OccurredAt time.Time; WeekStart pgtype.Date}, error)",
 	"ListLockedUnitWeeksFrom":     "(context.Context, ListLockedUnitWeeksFromParams{TenantID uuid.UUID; FromWeek pgtype.Date}) ([]ListLockedUnitWeeksFromRow{LocationID uuid.UUID; DepartmentID *uuid.UUID; WeekStart pgtype.Date; Action string}, error)",
 	"ListPeopleEmployment":        "(context.Context, ListPeopleEmploymentParams{TenantID uuid.UUID; Ids []uuid.UUID}) ([]ListPeopleEmploymentRow{ID uuid.UUID; HireDate pgtype.Date; TerminationDate pgtype.Date}, error)",
 	"ListUnitWeekRawPunches":      "(context.Context, ListUnitWeekRawPunchesParams{TenantID uuid.UUID; FromAt time.Time; ThroughAt time.Time; HomeIds []uuid.UUID; LocationID *uuid.UUID}) ([]ListUnitWeekRawPunchesRow{ID uuid.UUID; EmployeeID *uuid.UUID; VenueID *uuid.UUID; OccurredAt time.Time; Type *string; Verdict string; Reviewed bool}, error)",
@@ -946,6 +951,11 @@ var storeSurface = map[string]string{
 	// business's manual records with their review outcome, void and claim facts. Harmless by this inventory's test:
 	// uuids, strings, times and bools; it calls no definer.
 	"ListManualRecordsPage": "(context.Context, ListManualRecordsPageParams{TenantID uuid.UUID; FromTime time.Time; ToTime time.Time; AfterTime time.Time; AfterID uuid.UUID; OpenedFrom time.Time; OwnOnly bool; PageSize int32}) ([]ListManualRecordsPageRow{ID uuid.UUID; EmployeeID *uuid.UUID; EmployeeExternalRef *string; EmployeeCode *string; LocationID *uuid.UUID; LocationExternalRef *string; LocationName *string; SiteTenantID *uuid.UUID; SiteLocationID *uuid.UUID; Type *string; OccurredAt time.Time; CreatedAt time.Time; Verdict string; ReviewOutcome *string; Voided bool; FromClaim bool}, error)",
+	// M17-44 (2026-12-25, the shift plan's read): db/queries/apishifts.sql -- one page of the caller's own business's
+	// live planned slices, the whole business's (location NULL) or one venue's -- one statement, the venue its only
+	// optional predicate (Kabul 14). Harmless by this inventory's test: uuids, strings, dates and times; it calls no
+	// definer.
+	"ListAPIShiftsPage": "(context.Context, ListAPIShiftsPageParams{TenantID uuid.UUID; LocationID *uuid.UUID; FromDate pgtype.Date; ToDate pgtype.Date; AfterDate pgtype.Date; AfterStart pgtype.Time; AfterID uuid.UUID; PageSize int32}) ([]ListAPIShiftsPageRow{ID uuid.UUID; EmployeeID uuid.UUID; EmployeeExternalRef *string; EmployeeCode *string; LocationID uuid.UUID; LocationExternalRef *string; LocationName string; DepartmentID *uuid.UUID; DepartmentName *string; WorkDate pgtype.Date; StartTime pgtype.Time; EndTime pgtype.Time}, error)",
 	// M17-45 (2026-12-25, /v1's approved leave): db/queries/leave.sql -- one page of the caller's own business's leave
 	// records that reached approval, with the class the statement's CASE computes (never type_code) and the
 	// cancellation's instant. Harmless by this inventory's test: uuids, strings, dates and a time; Class is the
@@ -1545,12 +1555,15 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 49 -> 50 on 2026-12-25 (M17-53, the manual records' read): db/queries/manualrecords.sql, one page of the
 	// business's manual records with their review, void and claim facts, over transactions, employees, locations,
 	// transaction_reviews, transaction_voids and punch_claim_decisions; none calls a definer.
-	if files != 50 {
-		t.Fatalf("read %d .sql file(s) under db/queries; FIFTY were there when this was "+
+	// 50 -> 51 on 2026-12-25 (M17-44, the shift plan's read): db/queries/apishifts.sql, one page of the business's live
+	// planned slices, the whole business's or one venue's (one statement), over planned_shifts, shift_log, employees,
+	// locations and departments; it calls no definer.
+	if files != 51 {
+		t.Fatalf("read %d .sql file(s) under db/queries; FIFTY-ONE were there when this was "+
 			"pinned (2026-12-25; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
-			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, businessday.sql, worklock.sql, parity.sql, workhours.sql, overtime.sql, overtimepage.sql, retention.sql and manualrecords.sql)", files)
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, businessday.sql, worklock.sql, parity.sql, workhours.sql, overtime.sql, overtimepage.sql, retention.sql, manualrecords.sql and apishifts.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1830,17 +1843,21 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// page of the caller's own business's manual records; it calls no definer.
 	// 492 -> 493 on 2026-12-25 (M17-53, the switch): tenants.sql's GetTenantFeedCorrectionsFrom -- the business's own
 	// corrections opening, over its own tenants row; it calls no definer.
-	// 493 -> 494 on 2026-12-25 (M17-45, /v1's approved leave): leave.sql's ListApprovedLeaveForAPI -- one page of the
+	// 493 -> 494 on 2026-12-25 (M17-47q): worklock.sql's ListLockedRecordsOfPage -- the queues' badge: of the page's
+	// records, the candidate unit-weeks that are locked, over the caller's own business's rows; it calls no definer.
+	// 494 -> 495 on 2026-12-25 (M17-44): apishifts.sql's ListAPIShiftsPage -- one page of the caller's own business's
+	// live planned slices, the whole business's or one venue's (one statement, Kabul 14); it calls no definer.
+	// 495 -> 496 on 2026-12-25 (M17-45, /v1's approved leave): leave.sql's ListApprovedLeaveForAPI -- one page of the
 	// caller's own business's leave records that reached approval; it calls no definer.
-	if named != 494 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND NINETY-FOUR were "+
+	if named != 496 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND NINETY-SIX were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
 			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries, + M17-04's person unit history, its decision banner read, its branch plaque rows and its branch chip reads, + M17-07's unarchive write, + M17-06's nine card "+
-			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries, + M17-32's three parity reads (less M17-34's removed day cutoff read), + M17-34's two Work Hours reads, + M17-35's rejected leave read, + M17-30's located manual record and its active venues read, + M17-38's two overtime reader reads, + M17-40's three Overtime page reads, + m17-batch-bdrows' set read of the business day, + M17-38's locked-weeks read, + M16-63's two retention statements, + M17-43's five employment queries, + M17-53's manual records page and its switch, + M17-45's approved leave page). "+
+			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries, + M17-32's three parity reads (less M17-34's removed day cutoff read), + M17-34's two Work Hours reads, + M17-35's rejected leave read, + M17-30's located manual record and its active venues read, + M17-38's two overtime reader reads, + M17-40's three Overtime page reads, + m17-batch-bdrows' set read of the business day, + M17-38's locked-weeks read, + M16-63's two retention statements, + M17-43's five employment queries, + M17-53's manual records page and its switch, + M17-47q's queue badge read, + M17-44's shifts read, + M17-45's approved leave page). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {
@@ -2097,8 +2114,10 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// dry run's read-only mark and count (in storeSurface). No result carries bytes or a digest; none reads tags.
 	// 50 -> 51 (2026-12-25, M17-53, the manual records' read): db/queries/manualrecords.sql adds manualrecords.sql.go --
 	// the page read (in storeSurface). No result carries bytes or a digest; none reads tags.
-	if len(out) != 51 {
-		t.Fatalf("parsed %d file(s) under %s; FIFTY-ONE were generated when this floor was last set "+
+	// 51 -> 52 (2026-12-25, M17-44, the shift plan's read): db/queries/apishifts.sql adds apishifts.sql.go -- the
+	// page read (in storeSurface). No result carries bytes or a digest; none reads tags.
+	if len(out) != 52 {
+		t.Fatalf("parsed %d file(s) under %s; FIFTY-TWO were generated when this floor was last set "+
 			"(2026-12-25). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}

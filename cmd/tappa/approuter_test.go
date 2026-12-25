@@ -402,7 +402,7 @@ func buildAppFeatures(t *testing.T, cfg *config.Config, on bool) appFeatures {
 	must(err)
 	surface, err := api.New(api.Config{
 		Host: cfg.APIHost, Keys: chain, Grants: oauthServer, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: noWork{},
-		Locations: venues, Employees: staff, Punches: punches, Directory: employees, Timesheets: records, Business: business, Log: log,
+		Locations: venues, Employees: staff, Punches: punches, Directory: employees, Timesheets: records, Shifts: records, Business: business, Log: log,
 	})
 	must(err)
 	f.api = surface

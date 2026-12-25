@@ -481,6 +481,8 @@ func run() error {
 	// THE MANUAL RECORDS' SWITCH (M17-53): GET /v1/manual-records answers a business only once the operator opened its
 	// corrections (M17-46's tenants.feed_corrections_from); without this every business is the closed switch's 404.
 	records.UseCorrectionsSwitch(tenant.FeedCorrections{})
+	// THE QUEUES' "WEEK LOCKED" BADGE (M17-47q): the ledger names the reader, worklock supplies it.
+	records.UseWeekLocks(worklock.Badges{})
 	// My hours in the staff app (M16-31): the panel's own reader, so a person's week is the
 	// report's arithmetic for them.
 	if err := app.ServeHours(records); err != nil {

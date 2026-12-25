@@ -79,11 +79,32 @@ const (
 	ScopeEmploymentWrite = "employment:write"
 	// M17-53's manual records read (00167 put it in the closed set; its route comes with M17-53).
 	ScopeManualRecordsRead = "manual-records:read"
+	// M17-44's shift plan read (00173).
+	ScopeShiftsRead = "shifts:read"
 )
 
 // KnownScopes is the closed set, sorted (the canonical order every stored scope array takes).
 var KnownScopes = []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeEmploymentRead, ScopeEmploymentWrite, ScopeLocationsWrite,
-	ScopeManualRecordsRead, ScopePunchesRead, ScopeTimesheetsRead}
+	ScopeManualRecordsRead, ScopePunchesRead, ScopeShiftsRead, ScopeTimesheetsRead}
+
+// pendingUserApproval is the "USER onayı bekleyen kapsamlar" list (karar (koordinatör yetkisiyle, 2026-12-25)): words of
+// the closed set -- the SQL lists carry them (00173 appended shifts:read) -- whose consent sentence waits for the USER's
+// approval. No app is granted one: Authorize refuses a request naming one as invalid_scope before the consent page is
+// drawn (its sentence never renders), Recheck refuses a pending request that carries one, and the operator console's
+// registration refuses one (internal/handler/operator, appScopes). A token cannot carry one either: a code is written only
+// by the consent's Approve -- after Recheck, and Approve refuses one itself (ErrPendingScope, its belt) --, a grant only
+// from a code, and a refresh only narrows its grant.
+//
+// 🔴 A word leaves this list only in the change that records the USER's approval of its sentence, written by the
+// coordinator -- never on a builder's or an agent's judgment. Every word here must be in KnownScopes (the list is a gate,
+// never a way in for a name the server does not know).
+var pendingUserApproval = []string{ScopeShiftsRead}
+
+// PendingUserApproval reports whether s waits for the USER's approval of its consent sentence (pendingUserApproval).
+func PendingUserApproval(s string) bool { return slices.Contains(pendingUserApproval, s) }
+
+// anyPending reports whether a word of s waits for the USER's approval.
+func anyPending(s []string) bool { return slices.ContainsFunc(s, PendingUserApproval) }
 
 // scopeLabels names each scope in words for the consent page (§4.3) -- what the business allows, not
 // the wire word.
@@ -93,11 +114,12 @@ var scopeLabels = map[string]string{
 	ScopeEmployeesWrite: "Add, change and deactivate your employees, and send their activation invitations",
 	ScopeLocationsWrite: "Add and change your locations",
 	ScopePunchesRead:    "Read your employees' clock-ins and clock-outs",
-	// The three below are the card's wording, pending the USER's approval (M17-43 choice 1; M17-53 -- the last is the
-	// sentence that went to the USER, word for word).
+	// The four below are the card's wording, pending the USER's approval (M17-43 choice 1; M17-53 -- the third is the
+	// sentence that went to the USER, word for word; M17-44 S6 the fourth).
 	ScopeEmploymentRead:    "See your employees' branch, contract hours, employment details and pay type",
 	ScopeEmploymentWrite:   "Change your employees' branch, contract hours, employment details and pay type",
 	ScopeManualRecordsRead: "Read the time records your managers entered by hand",
+	ScopeShiftsRead:        "See your employees' planned shifts",
 }
 
 // ScopeLabel is the consent page's sentence for one scope; "" for a word outside the set.

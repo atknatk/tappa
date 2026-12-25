@@ -128,7 +128,7 @@ func newDBRig(t *testing.T, opts ...func(*Config)) *dbRig {
 		t.Fatal(err)
 	}
 	cfg := Config{Host: apiHost, Keys: chain, Grants: grants, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: work,
-		Locations: venues, Employees: staff, Punches: punches, Directory: directory, Timesheets: timesheets, ManualRecords: timesheets, Business: business,
+		Locations: venues, Employees: staff, Punches: punches, Directory: directory, Timesheets: timesheets, ManualRecords: timesheets, Shifts: timesheets, Business: business,
 		Log: slog.New(slog.DiscardHandler)}
 	for _, o := range opts {
 		o(&cfg)

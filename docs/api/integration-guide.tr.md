@@ -1,6 +1,6 @@
 # Taptime entegrasyon API'si — entegrasyon rehberi
 
-Rehber 8. baskı (2026-12-25), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
+Rehber 9. baskı (2026-12-25), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
 `GET /v1/guide.tr.md` adresinde sunar; asıl metin olan İngilizcesi — bölüm bölüm aynı belge —
 `GET /v1/guide.md` adresindedir. Makinenin okuduğu sözleşme `GET /v1/openapi.yaml` adresindeki
 OpenAPI 3.1 belgesidir; bu rehber onu açıklar ve ikisinin aynı şeyi söylediği her yerde ikisi
@@ -239,7 +239,7 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 |---|---|
 | `field` | `validation_failed`, `timezone_mismatch`: hatalı gövde alanı ya da yolun referansı için `ref`. |
 | `reason` | Neden — bir sonraki tabloya bakın. |
-| `parameter` | Hatalı sorgu parametresi (`limit`, `cursor`, `scope`, `updatedSince`). |
+| `parameter` | Hatalı sorgu parametresi (`limit`, `cursor`, `scope`, `updatedSince`, `location`). |
 | `parameters` | Birlikte hatalı sorgu parametreleri (`from` ve `to`). |
 | `allowed` | Ucun kabul ettiği adlar. |
 | `header` | Hatalı başlık (`Content-Encoding`, `Idempotency-Key`). |
@@ -392,9 +392,10 @@ takvim günüdür, `YYYY-MM-DD` ([9.1](#timesheets-period)).
 <a id="identifiers"></a>
 ### 3.8 Kimlikler, referanslar ve zamanlar
 
-- Taptime'ın kimlikleri: `emp_` (çalışan), `loc_` (lokasyon), `pch_` (punch) ve `dlv_` (webhook
-  teslimi) ve ardından bir UUID; `tag_` ve ardından plaketin 14 onaltılık karakteri. Bunları
-  içini yorumlamadığınız dizeler olarak saklayın.
+- Taptime'ın kimlikleri: `emp_` (çalışan), `loc_` (lokasyon), `dep_` (departman), `pch_` (punch),
+  `shf_` (planlı bir vardiyanın bir sürümü, [9.6](#timesheets-shifts)) ve `dlv_` (webhook teslimi) ve ardından
+  bir UUID; `tag_` ve ardından plaketin 14 onaltılık karakteri. Bunları içini yorumlamadığınız
+  dizeler olarak saklayın.
 - **Sizin referanslarınız** (`externalRef`, bir yolun `{ref}`'i) `A-Z`, `a-z`, `0-9`, `.`, `_`,
   `~` ve `-` karakterlerinden 1 ile 64 arası, bir harf ya da rakamla başlayan karakterdir. Yolda bir
   referans yüzde kodlanabilir: **bir kez** çözülür ve sonra kalıba uymalıdır (`%41BC`, `ABC`'dir;
@@ -1304,6 +1305,57 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   kalır ([11](#suspension)). Bir tokenın `manual-records:read`'e ihtiyacı vardır
   ([13.2](#oauth-scopes)).
 
+<a id="timesheets-shifts"></a>
+### 9.6 Vardiya planı
+
+`GET /v1/shifts?from=…&to=…`, işletmenin **planlanmış vardiyalarını** yanıtlar: Taptime'da yapılan vardiya
+planının plan günü döneme düşen her dilimini, planın **okuduğunuz andaki hâliyle**. Hiçbir şey yazmaz ve
+çalışılan süre değildir — o, puantajındır ([9](#timesheets)).
+
+```sh
+curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **Dönem**, planın kendi takvim günleri olan `from` ve `to`'dur, ikisi de dahil, en çok 31 gün —
+  [9.1](#timesheets-period)'deki gibi, saat dilimi dönüşümü olmadan. Bir dilim **başladığı** güne
+  aittir: 22:00–06:00 gece dilimi ilk günündedir.
+- **Dilim:** `id` (`shf_…`), `employee` (`id`, `externalRef`, `employeeCode`), `location` (`id`,
+  `externalRef`, `name`), `department` (`id` (`dep_…`) ve `name`, ya da mekânın kendi birimi için
+  `null`), `workDate`, `start` ve `end` (`HH:MM`, işletmenin duvar saati), `endsNextDay` ve `startsAt`,
+  `endsAt` (iki an, UTC). `end`, `start`'tan önce ya da ona eşitse — `00:00`'da biten dahil —
+  `endsNextDay` `true`'dur ve bitiş ertesi gündedir. Dilimi kimin ne zaman yazdığı, kontrat ya da
+  fazla mesai rakamı ve gün etiketi yoktur: gün etiketleri ve izin günleri bu okumada değildir.
+- **Yaz saati:** plan `workDate`, `start` ve `end`'dir; `startsAt` ve `endsAt` onlardan işletmenin
+  saat diliminde (`period.timeZone`) türetilir ve ikisi ayrışıyor gibi göründüğünde plan duvar
+  saatidir. İki kez gelen bir duvar saati (sonbahar) **erken** anıdır; saatlerin atladığı bir duvar
+  saati (ilkbahar) değişimin anıdır, atlanan saatin sonu. Bu yüzden tamamen atlanan saatin içindeki bir
+  dilim aynı anda başlar ve biter, ona giren bir dilim de hiç yaşanmayan kısım kadar kısadır. Sonbahar
+  değişimini aşan bir dilim anlarda duvar saatlerinin söylediğinden bir saat uzundur (22:00–06:00 9
+  saattir), ilkbahar değişimini aşan bir saat kısadır (7 saat).
+- **Dönemi baştan sona okuyun, sonra eşleyin.** `id` dilimin bu **sürümüdür**: bir müdür bir günü
+  yeniden yazdığında o günün her dilimi, değişmeyen de, yeni bir `id` alır. Bir dilimi (`employee`,
+  `workDate`, `start`, `end`, `location`, `department`) ile eşleyin ve dönemin kopyanızı okuduğunuzla
+  değiştirin.
+- **`authoritative`**, işletmenin kayıttaki planını Taptime tuttuğunda `true`'dur. RMS'ine bağlı bir
+  işletmede `false`'tur: orada kayıt RMS'in planıdır ve bu okuma Taptime'ın **karşılaştırmak** için
+  kopyasıdır — RMS'in planını onunla değiştirmek için asla değil. Şimdilik bağlı bir işletmenin planı
+  Taptime panelinde de yazılır.
+- **Tek lokasyon:** isteğe bağlı `location` bir lokasyonun `externalRef`'idir; okuma o zaman o
+  lokasyonun bütün birimleridir — mekânın kendisi ve her departmanı. Pasif bir lokasyon yine bir
+  lokasyondur. Boş ya da bozuk bir `location`, `details.parameter` `location` ile **400
+  `invalid_request`**'tir; işletmenin tutmadığı bir referans **404 `not_found`**'dur. Referansı olmayan
+  bir lokasyon yalnız `location` verilmediğinde listelenir.
+- **Kim:** dönemde dilimi olan herkes, arşivlenmiş olan dahil.
+- **Sayfalar:** dilimler (`workDate`, `start`, `id`) sırasıyla gelir, sayfa başına en çok `limit`
+  (varsayılan 500, en çok 1000). `hasMore` `false` olana dek `nextCursor`'ı **aynı** `from`, `to` ve
+  `location` ile `cursor` olarak gönderin; başka bir dönemin, başka bir lokasyonun ya da başka bir
+  işletmenin imleci **400 `invalid_request`**'tir. Yürüyüş sırasında yeniden yazılan bir gün dönemin bir
+  sonraki okumasında doğru gelir.
+- Yalnız `from`, `to`, `location`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme
+  askıdayken bu uç açık kalır ([11](#suspension)). Bir tokenın `shifts:read`'e ihtiyacı vardır
+  ([13.2](#oauth-scopes)); bu kapsam henüz hiçbir uygulamaya verilemez: onay cümlesi kullanıcının kararını bekliyor.
+
 <a id="webhooks"></a>
 ## 10. Webhook'lar
 
@@ -1569,7 +1621,10 @@ kaydedilmesini isteyin.
 | `employment:read` | `GET /v1/employees/{ref}/employment` |
 | `employment:write` | `PUT /v1/employees/{ref}/employment` |
 | `manual-records:read` | `GET /v1/manual-records` |
+| `shifts:read` | `GET /v1/shifts` |
 
+- **`shifts:read` henüz verilemez**: onay cümlesi kullanıcının kararını bekliyor. O zamana dek onu adlandıran bir yetkilendirme isteği
+  onay sayfası gösterilmeden `invalid_scope` ile reddedilir, bu yüzden hiçbir işletme onu bir uygulamaya veremez.
 - **Hiçbir kapsam bir başkasını içermez**: `employees:write`, `GET /v1/employees`'u açmaz.
 - `GET /v1/business` her kapsamdan bir tokena açıktır ([13.9](#oauth-api)).
 - Tokenın kapsamlarının açmadığı bir rota **403 `insufficient_scope`**'tur: `details.scope` rotanın
@@ -1788,3 +1843,4 @@ başına dakikada 600.
 | 6 | 2026-12-24 | §5.7 yeni: `GET` ve `PUT /v1/employees/{ref}/employment` — RMS'ine bağlı bir işletmede bir çalışanın ev lokasyonu, istihdam bilgileri ve ödeme tipi, yeni kapsamlar `employment:read` ve `employment:write` altında (§13.2; `manual-records:read` ayrılmıştır). §3.1: `week_locked` (409). §5.1: istihdam alt kaynağının "bir `PUT` yerine koyar" kuralına iki istisnası. |
 | 7 | 2026-12-24 | §6.3: işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir — `version` `2`, `status` `voided`, aynı `id` ve ilk sürümün alanları — yalnız Taptime'ın düzeltmeleri açtığı bir işletmede, entegratörü sisteminin bunları okuduğunu doğruladıktan sonra; aksi hâlde hiçbir şey değişmez. §1.5, §6.4 ve §12'nin 3. maddesi bunu söyler. |
 | 8 | 2026-12-25 | §9.5 yeni: `GET /v1/manual-records` — işletmenin müdürlerinin bir dönemde elle girdiği kayıtlar, her biri okuma anındaki durumuyla (`counted`, `awaiting`, `rejected`, `voided`) ve `fromClaim` ile; Taptime işletme için düzeltmeleri açtığında, `manual-records:read` kapsamı altında (§13.2). §6.1: manuel kayıtlar artık orada okunur, sisteminize bırakılmaz. |
+| 9 | 2026-12-25 | §9.6 yeni: `GET /v1/shifts` — işletmenin bir dönemdeki planlanmış vardiyaları, planın okuma anındaki hâliyle, her dilim duvar saati ve iki anıyla, ve `authoritative` (kayıttaki planı Taptime mı tutuyor), yeni kapsam `shifts:read` altında (§13.2). §3.1: `location` artık `details.parameter`'ın bir değeridir. §3.8: iki yeni kimlik, `dep_` ve `shf_`. |

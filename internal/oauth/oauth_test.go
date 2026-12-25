@@ -6,14 +6,20 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/db"
 )
 
 // testKey is a fixed, fake TAPPA_OAUTH_HMAC_KEY for the pure tests.
@@ -204,6 +210,120 @@ func TestOAuthScope_IsAClosedSet(t *testing.T) {
 		if ScopeLabel(s) == "" {
 			t.Errorf("%s has no consent sentence", s)
 		}
+	}
+}
+
+// TestOAuthScope_PendingUserApprovalIsAGate (karar (koordinatör yetkisiyle, 2026-12-25)): the "USER onayı bekleyen
+// kapsamlar" list is exactly shifts:read; every word of it is in the closed set (the list gates a known word, never admits
+// an unknown one); Authorize refuses a request naming one -- alone or beside an open scope -- as invalid_scope at the
+// registered URI, from a client whose allowed set holds it (the SQL lists accept it); Recheck refuses a pending request
+// carrying one. CONTROL: an open scope from the same client is VerdictOK and rechecks.
+func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
+	if !slices.Equal(pendingUserApproval, []string{"shifts:read"}) {
+		t.Fatalf("the pending list is %v; it was exactly [shifts:read] when pinned (2026-12-25). A word leaves it only in the "+
+			"change that records the USER's approval of its consent sentence", pendingUserApproval)
+	}
+	for _, w := range pendingUserApproval {
+		if !slices.Contains(KnownScopes, w) || !Known(w) || !PendingUserApproval(w) {
+			t.Errorf("%s is pending but not a word of the closed set (KnownScopes)", w)
+		}
+	}
+	for _, w := range KnownScopes {
+		if PendingUserApproval(w) != slices.Contains(pendingUserApproval, w) {
+			t.Errorf("PendingUserApproval(%s) disagrees with the list", w)
+		}
+	}
+	if PendingUserApproval("webhooks:manage") || PendingUserApproval("") {
+		t.Error("a word outside the closed set reads as pending")
+	}
+
+	c, base := authorizeFixture()
+	c.AllowedScopes = Canonical(append(c.AllowedScopes, ScopeShiftsRead))
+	lookup := func(context.Context, uuid.UUID) (Client, error) { return c, nil }
+	for _, tc := range []struct {
+		name, scope string
+		want        Verdict
+		errWord     string
+	}{
+		{"CONTROL: an open scope", "timesheets:read", VerdictOK, ""},
+		{"the pending scope alone", "shifts:read", VerdictRedirectError, ErrorInvalidScope},
+		{"the pending scope beside an open one", "timesheets:read shifts:read", VerdictRedirectError, ErrorInvalidScope},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := url.Values{}
+			for k, v := range base {
+				q[k] = append([]string(nil), v...)
+			}
+			q.Set("scope", tc.scope)
+			a, err := Authorize(context.Background(), q.Encode(), lookup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.Verdict != tc.want || a.Error != tc.errWord || (a.Verdict == VerdictRedirectError && a.RedirectURI != c.RedirectURIs[0]) {
+				t.Fatalf("verdict %v error %q to %q; want %v %q", a.Verdict, a.Error, a.RedirectURI, tc.want, tc.errWord)
+			}
+		})
+	}
+	open := Request{ClientID: c.ID, RedirectURI: c.RedirectURIs[0], Scopes: []string{ScopeTimesheetsRead}}
+	if _, ok := Recheck(c, open); !ok {
+		t.Fatal("CONTROL: an open scope does not recheck")
+	}
+	pending := open
+	pending.Scopes = []string{ScopeShiftsRead, ScopeTimesheetsRead}
+	if _, ok := Recheck(c, pending); ok {
+		t.Fatal("a pending request carrying shifts:read rechecks")
+	}
+}
+
+// errApproveReached is approveStore's answer: the approval reached its transaction.
+var errApproveReached = errors.New("approve reached the store")
+
+// approveStore is a Store that counts the transactions asked of it and opens none.
+type approveStore struct{ calls int }
+
+func (s *approveStore) WithTenant(context.Context, uuid.UUID, db.TxFunc) error {
+	s.calls++
+	return errApproveReached
+}
+func (*approveStore) GetOAuthClient(context.Context, uuid.UUID, *string) (db.ResolvedOAuthClient, error) {
+	return db.ResolvedOAuthClient{}, errApproveReached
+}
+func (*approveStore) GetOAuthCodeByHash(context.Context, string) (db.ResolvedOAuthCode, error) {
+	return db.ResolvedOAuthCode{}, errApproveReached
+}
+func (*approveStore) GetOAuthTokenByHash(context.Context, string) (db.ResolvedOAuthToken, error) {
+	return db.ResolvedOAuthToken{}, errApproveReached
+}
+
+type approveTrail struct{}
+
+func (approveTrail) RecordTx(context.Context, pgx.Tx, audit.Event) (uuid.UUID, error) {
+	return uuid.Nil, nil
+}
+
+// TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite (karar (koordinatör yetkisiyle, 2026-12-25)): Approve's belt --
+// an approval naming shifts:read (pending the USER's approval of its consent sentence), alone or beside an open scope, is
+// ErrPendingScope and asks the store for no transaction, so no code is written. CONTROL: the same approval of an open
+// scope reaches the store.
+func TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite(t *testing.T) {
+	st := &approveStore{}
+	srv, err := NewServer(testKey, st, approveTrail{}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ch := pkcePair(strings.Repeat("v", 43))
+	req := Request{ClientID: uuid.New(), RedirectURI: "https://a.example/cb", ResponseType: ResponseTypeCode, Method: MethodS256,
+		Challenge: ch, State: "s"}
+	for _, scopes := range [][]string{{ScopeShiftsRead}, {ScopeShiftsRead, ScopeTimesheetsRead}} {
+		req.Scopes = scopes
+		if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); !errors.Is(err, ErrPendingScope) || st.calls != 0 {
+			t.Fatalf("%v: %v after %d transaction(s); want ErrPendingScope and none", scopes, err, st.calls)
+		}
+	}
+	req.Scopes = []string{ScopeTimesheetsRead}
+	if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); errors.Is(err, ErrPendingScope) ||
+		!errors.Is(err, errApproveReached) || st.calls != 1 {
+		t.Fatalf("CONTROL: an open scope's approval: %v after %d transaction(s); want the store reached once", err, st.calls)
 	}
 }
 
@@ -512,19 +632,193 @@ func TestOAuthRequest_CookieSealsAndRefusesTampering(t *testing.T) {
 		"plain":             func(r *Request) { r.Method = "plain" },
 		"token":             func(r *Request) { r.ResponseType = "token" },
 		"a short challenge": func(r *Request) { r.Challenge = "x" },
-		"unsorted scopes":   func(r *Request) { r.Scopes = []string{"timesheets:read", "employees:read"} },
-		"no scopes":         func(r *Request) { r.Scopes = nil },
 		"a bad state":       func(r *Request) { r.State = "a\nb" },
 	} {
 		bad := r
 		edit(&bad)
-		sealed, _ := h.SealRequest(bad)
+		sealed, err := h.SealRequest(bad)
+		if err != nil {
+			t.Fatalf("%s: PREMISE: the seal writes a field outside its rule as it stands: %v", name, err)
+		}
 		if _, err := h.OpenRequest(sealed, now); err != ErrRequestInvalid {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// Scopes V6 would not have admitted are never written: the bit set holds a canonical set only.
+	for name, scopes := range map[string][]string{
+		"unsorted scopes":  {"timesheets:read", "employees:read"},
+		"a repeated scope": {"employees:read", "employees:read"},
+		"no scopes":        nil,
+		"an unknown scope": {"webhooks:manage"},
+	} {
+		bad := r
+		bad.Scopes = scopes
+		if sealed, err := h.SealRequest(bad); err != ErrRequestInvalid || sealed != "" {
+			t.Errorf("%s: sealed %q, %v; want nothing and ErrRequestInvalid", name, sealed, err)
+		}
+	}
+	if !strings.Contains(string(raw), `"sb":`+fmt.Sprint(uint64(1)<<1|1)) || strings.Contains(string(raw), `"s":`) {
+		t.Fatalf("the cookie does not carry the scopes as the bit set: %s", raw)
+	}
 	if h.RequestDigest(v) == h.RequestDigest(v+"x") || !h.SameRequest(v, h.RequestDigest(v)) || h.SameRequest(v, h.RequestDigest(v)[1:]) {
 		t.Fatal("the digest")
+	}
+}
+
+// signWire signs a raw JSON body under a label, as SealRequest's value is shaped -- the tests' way to
+// write a body the encoder would not (a wrong type, the earlier shape).
+func signWire(h *Hasher, label, body string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(body)) + "." + base64.RawURLEncoding.EncodeToString(h.mac(label, body))
+}
+
+// TestOAuthRequest_TheScopeBitsAreFrozen (ADR 0047's note of 2026-12-25): the cookie's bit order is its
+// own append-only list. Every position given is frozen below by name; a new scope may only append
+// (here and in scopeBits, in the same change). The list is the closed set and nothing more: no word
+// outside it, none missing, none twice -- and it is not KnownScopes' sorted order.
+func TestOAuthRequest_TheScopeBitsAreFrozen(t *testing.T) {
+	// retired names the positions whose scope left the closed set: each keeps its place and must be
+	// unknown (its bit is refused); every other position must be a known scope. None today.
+	retired := map[int]bool{}
+	frozen := []string{
+		0: "timesheets:read",
+		1: "employees:read",
+		2: "employees:write",
+		3: "locations:write",
+		4: "punches:read",
+		5: "employment:read",
+		6: "employment:write",
+		7: "manual-records:read",
+		8: "shifts:read", // 00173 (M17-44); the coordinator fixed 9 for leave:read and 10 for weeks:write (2026-12-25)
+	}
+	if len(scopeBits) < len(frozen) {
+		t.Fatalf("scopeBits has %d positions, %d were given: a position was removed", len(scopeBits), len(frozen))
+	}
+	for i, name := range frozen {
+		if scopeBits[i] != name {
+			t.Errorf("bit %d is %q, frozen as %q: a position moved", i, scopeBits[i], name)
+		}
+	}
+	if len(scopeBits) != len(frozen) {
+		t.Errorf("scopeBits appended %v: freeze the new positions here in the same change", scopeBits[len(frozen):])
+	}
+	if len(scopeBits) > 64 {
+		t.Fatalf("%d positions do not fit the cookie's 64-bit set", len(scopeBits))
+	}
+	seen := map[string]bool{}
+	for i, s := range scopeBits {
+		if seen[s] {
+			t.Errorf("%q has two positions", s)
+		}
+		seen[s] = true
+		switch {
+		case retired[i] && Known(s):
+			t.Errorf("bit %d (%q) is named retired but is still in the closed set", i, s)
+		case !retired[i] && !Known(s):
+			t.Errorf("%q has a position but is not in the closed set: name its position in retired, never remove it", s)
+		}
+	}
+	for _, s := range KnownScopes {
+		if !seen[s] {
+			t.Errorf("%q is in the closed set but has no position", s)
+		}
+	}
+	if strings.Join(scopeBits, " ") == strings.Join(KnownScopes, " ") {
+		t.Error("CONTROL: scopeBits is KnownScopes' sorted order; the bit order must not follow the sort")
+	}
+}
+
+// TestOAuthRequest_AnUnreadableScopeSetIsRefused (ADR 0047's note of 2026-12-25): a bit set with no bit,
+// a bit past the list, an extra bit beside known ones, or a value that is not a plain unsigned integer
+// is ErrRequestInvalid -- never a part of the set. Every known bit opens, alone and together; a bit for
+// a scope the client is not registered for opens and Recheck refuses it (V6). A cookie of the earlier
+// shape -- the words under "s" -- is refused under the earlier label and under this one.
+func TestOAuthRequest_AnUnreadableScopeSetIsRefused(t *testing.T) {
+	h := mustHasher(t)
+	_, ch := pkcePair(strings.Repeat("v", 43))
+	now := time.Unix(1_900_000_000, 0)
+	id := uuid.New()
+	w := requestWire{ClientID: id, RedirectURI: "https://a.example/cb", ResponseType: "code", Method: "S256", Challenge: ch,
+		State: "st", Created: now.Unix()}
+	n := uint(len(scopeBits))
+	all := uint64(1)<<n - 1
+	for i := uint(0); i < n; i++ {
+		w.ScopeBits = 1 << i
+		v, err := h.sealWire(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := h.OpenRequest(v, now)
+		if err != nil || strings.Join(got.Scopes, " ") != scopeBits[i] {
+			t.Fatalf("bit %d alone: %v, %v; want [%s]", i, got.Scopes, err, scopeBits[i])
+		}
+	}
+	w.ScopeBits = all
+	v, _ := h.sealWire(w)
+	if got, err := h.OpenRequest(v, now); err != nil || strings.Join(got.Scopes, " ") != strings.Join(KnownScopes, " ") {
+		t.Fatalf("every bit: %v, %v; want the closed set, sorted", got.Scopes, err)
+	}
+	for name, m := range map[string]uint64{
+		"no bit":                    0,
+		"the first bit past":        1 << n,
+		"the last bit of the word":  1 << 63,
+		"every bit":                 ^uint64(0),
+		"known bits and one past":   all | 1<<n,
+		"one known bit and the top": 1 | 1<<63,
+	} {
+		w.ScopeBits = m
+		v, err := h.sealWire(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := h.OpenRequest(v, now); err != ErrRequestInvalid || got.Scopes != nil {
+			t.Errorf("%s (%d): %v, %v; want no scopes and ErrRequestInvalid", name, m, got.Scopes, err)
+		}
+	}
+	head := `{"c":"` + id.String() + `","r":"https://a.example/cb","t":"code","m":"S256","x":"` + ch + `",`
+	tail := `,"st":"st","at":` + fmt.Sprint(now.Unix()) + `}`
+	if _, err := h.OpenRequest(signWire(h, labelRequest, head+`"sb":3`+tail), now); err != nil {
+		t.Fatalf("CONTROL: the hand-signed body does not open: %v", err)
+	}
+	for name, sb := range map[string]string{
+		"negative":           `"sb":-1`,
+		"a fraction":         `"sb":1.5`,
+		"an exponent":        `"sb":1e1`,
+		"a string":           `"sb":"3"`,
+		"an array":           `"sb":[0,1]`,
+		"past 64 bits":       `"sb":18446744073709551616`,
+		"an unknown key":     `"sb":3,"sb0":3`,
+		"the bits and words": `"sb":3,"s":["employees:read","timesheets:read"]`,
+	} {
+		if got, err := h.OpenRequest(signWire(h, labelRequest, head+sb+tail), now); err != ErrRequestInvalid || got.Scopes != nil {
+			t.Errorf("%s: %v, %v; want ErrRequestInvalid", name, got.Scopes, err)
+		}
+	}
+	if got, err := h.OpenRequest(signWire(h, labelRequest, head+tail[1:]), now); err != ErrRequestInvalid || got.Scopes != nil {
+		t.Errorf("no \"sb\" at all (it reads as 0): %v, %v; want ErrRequestInvalid", got.Scopes, err)
+	}
+	old := head + `"s":["employees:read","timesheets:read"]` + tail
+	for name, label := range map[string]string{"under request/v1": "tappa/oauth/request/v1|", "under this label": labelRequest} {
+		if got, err := h.OpenRequest(signWire(h, label, old), now); err != ErrRequestInvalid || got.Scopes != nil {
+			t.Errorf("the earlier shape %s: %v, %v; want ErrRequestInvalid (start again)", name, got.Scopes, err)
+		}
+	}
+	if labelRequest == "tappa/oauth/request/v1|" {
+		t.Fatal("the bit set is signed under the earlier label")
+	}
+	// A bit for a scope the client is not registered for: the cookie opens, the recheck refuses it.
+	w.ScopeBits = 1<<0 | 1<<2 // timesheets:read, employees:write
+	v, _ = h.sealWire(w)
+	got, err := h.OpenRequest(v, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Client{ID: id, RedirectURIs: []string{"https://a.example/cb"}, AllowedScopes: []string{ScopeTimesheetsRead}}
+	if redirectOK, scopesOK := Recheck(c, got); !redirectOK || scopesOK {
+		t.Fatalf("a bit outside the client's set: redirect %v, scopes %v; want true, false", redirectOK, scopesOK)
+	}
+	c.AllowedScopes = []string{ScopeTimesheetsRead, ScopeEmployeesWrite}
+	if _, scopesOK := Recheck(c, got); !scopesOK {
+		t.Fatal("CONTROL: the client registered for both is refused")
 	}
 }
 
@@ -537,10 +831,17 @@ func TestOAuthRequest_CookieSealsAndRefusesTampering(t *testing.T) {
 // closed set's words (V6 admits them all for an app registered with all of them), a 512-byte
 // redirect URI (V2's bound) and a 1024-byte state of '"' -- the character JSON doubles. Measured with
 // the name and five scopes: 3796 bytes under a bound of 3800. 00167 (M17-43) widened the set to eight
-// (79 sealed bytes more: 3875, pinned below), and the bound went to 3900 in the same change: the margin is the reason
+// (79 sealed bytes more: 3875, pinned until the bit set), and the bound went to 3900 in the same change: the margin is the reason
 // the bound exists -- any further widening of V2, V6 or V7 is refused by SealRequest
 // (ErrRequestTooLarge, the consent's error page) rather than written as a cookie a browser may drop
 // (RFC 6265 §6.1's 4096 per cookie is the ceiling 3900 keeps under, with room for the attributes).
+//
+// SINCE THE BIT SET (ADR 0047's note of 2026-12-25) the scopes are one integer: the worst case is
+// computed from scopeBits' length -- every bit of the list set -- and from sixteen positions, which
+// must fit too. The list's own case is computed, never pinned: since 00173 (M17-44) it has nine
+// positions, a set of 511 -- three digits, as eight positions' 255 -- so it seals to the eight-position
+// size, 3686 bytes; sixteen positions (65535, five digits) seal to 3688. Those two encodings are pinned
+// by position count, not by the list. The bound stays 3900.
 func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 	h := mustHasher(t)
 	_, ch := pkcePair(strings.Repeat("v", 43))
@@ -563,8 +864,27 @@ func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the worst admitted case: %v", err)
 	}
-	if n := len(RequestCookieName) + 1 + len(worst); n != 3875 || n > MaxRequestCookieBytes || n < MaxRequestCookieBytes-64 {
-		t.Fatalf("the worst admitted case is %d bytes with the name (the comment's 3875), the bound %d -- the comment's measure no longer holds", n, MaxRequestCookieBytes)
+	sized := func(positions int) int {
+		w := requestWire{ClientID: r.ClientID, RedirectURI: r.RedirectURI, ResponseType: r.ResponseType, Method: r.Method,
+			Challenge: r.Challenge, ScopeBits: uint64(1)<<uint(positions) - 1, State: r.State, Created: r.Created}
+		v, err := h.sealWire(w)
+		if err != nil {
+			t.Fatalf("the worst case with %d positions: %v", positions, err)
+		}
+		return len(RequestCookieName) + 1 + len(v)
+	}
+	if n := len(RequestCookieName) + 1 + len(worst); n != sized(len(scopeBits)) {
+		t.Fatalf("the worst admitted case is %d bytes, the computed one %d", n, sized(len(scopeBits)))
+	}
+	t.Logf("the worst admitted case with scopeBits' %d positions: %d bytes (the bound %d); with sixteen: %d",
+		len(scopeBits), sized(len(scopeBits)), MaxRequestCookieBytes, sized(max(16, len(scopeBits))))
+	for _, positions := range []int{len(scopeBits), max(16, len(scopeBits))} {
+		if n := sized(positions); n > MaxRequestCookieBytes {
+			t.Fatalf("with %d scopes the worst case is %d bytes, past the bound %d", positions, n, MaxRequestCookieBytes)
+		}
+	}
+	if n8, n16 := sized(8), sized(16); n8 != 3686 || n16 != 3688 {
+		t.Fatalf("the worst case is %d bytes with eight positions and %d with sixteen (the comment's 3686 and 3688)", n8, n16)
 	}
 	r.State = strings.Repeat(`"`, MaxStateBytes+100)
 	if _, err := h.SealRequest(r); err != ErrRequestTooLarge {

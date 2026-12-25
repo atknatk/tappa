@@ -508,7 +508,8 @@ RETURNING id, day_cutoff;
 -- The venue this business has bound to the integrator's ref, NOT locked (M17-43): the employment PUT names a home
 -- venue by its ref and resolves it before it takes its unit keys. A ref another business holds -- a holding peer's
 -- included -- is no row here (RLS and the explicit predicate), the same answer as a ref nobody holds, so the 404 tells
--- the caller nothing about other businesses (the card's Kabul 6).
+-- the caller nothing about other businesses (the card's Kabul 6). M17-44: GET /v1/shifts' `location` filter resolves
+-- its ref here too, in the shifts read's own transaction; a venue whose external_ref is NULL is never found by it.
 SELECT id
 FROM locations
 WHERE tenant_id = @tenant_id

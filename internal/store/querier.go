@@ -3222,7 +3222,8 @@ type Querier interface {
 	// The venue this business has bound to the integrator's ref, NOT locked (M17-43): the employment PUT names a home
 	// venue by its ref and resolves it before it takes its unit keys. A ref another business holds -- a holding peer's
 	// included -- is no row here (RLS and the explicit predicate), the same answer as a ref nobody holds, so the 404 tells
-	// the caller nothing about other businesses (the card's Kabul 6).
+	// the caller nothing about other businesses (the card's Kabul 6). M17-44: GET /v1/shifts' `location` filter resolves
+	// its ref here too, in the shifts read's own transaction; a venue whose external_ref is NULL is never found by it.
 	GetLocationIDByExternalRef(ctx context.Context, arg GetLocationIDByExternalRefParams) (uuid.UUID, error)
 	// THE ACTIVATION READ (M5-02 phase B / Q14): the network name the page asks the
 	// employee to join, for ONE location. Separate from the two queries above on
@@ -3750,7 +3751,9 @@ type Querier interface {
 	// table this statement reads names the tenant (section 4.5).
 	GetTenantPanelBrand(ctx context.Context, tenantID uuid.UUID) (GetTenantPanelBrandRow, error)
 	// Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
-	// rms_connected_at) -- the ONE read of /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen):
+	// rms_connected_at). TWO READERS: /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen) and, since
+	// M17-44, GET /v1/shifts' `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own
+	// transaction, beside its rows; it gates nothing there, false answers authoritative true). For the gate:
 	// a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
 	// in its own bounded transaction, before the route's work: a mark cleared while a request is past
 	// this read lets that one request finish (the gate decides the next request, as the suspension gate
@@ -4501,6 +4504,34 @@ type Querier interface {
 	// The creator's role rides along for one reason (T189): internal/apikey's mark of a creator who
 	// cannot sign in is the members page's rule, and that rule asks about active OWNER rows alone.
 	ListAPIKeys(ctx context.Context, tenantID uuid.UUID) ([]ListAPIKeysRow, error)
+	// THE SHIFT PLAN'S PERIOD READ (M17-44; docs/plan/m17-ik.md M17-44 choices 1, 2, 7, 8 and 12): GET /v1/shifts.
+	//
+	// A page of the business's LIVE planned slices whose work_date is in [from_date, to_date] -- the plan's own calendar
+	// days, no zone conversion (choice 1: a slice belongs to the day it starts, shiftplan's rule). A row is live while no
+	// shift_log 'removed' child names it (00142; the predicate is shifts.sql's readers' own). Every person with a row is
+	// listed, archived or outside the employment window included (choice 3): the read is the plan, not the grid's drawing.
+	//
+	// ONE STATEMENT, THE VENUE OPTIONAL (choice 8, Kabul 14; karar (koordinatör yetkisiyle, 2026-12-25)): location_id NULL
+	// reads the whole business, a uuid reads that venue -- every unit of it, the venue unit (department_id NULL) and each of
+	// its departments (choice 1); the venue is the one GetLocationIDByExternalRef resolved in the same transaction, and an
+	// inactive venue is a venue (K-20: `active` is a label). The venue is written `IS NULL OR`, not coalesce: measured by
+	// EXPLAIN over seeded rows against two statements and coalesce (internal/handler/api's shifts_db_test.go,
+	// TestShiftsAPI_TheRangeIsAnIndexCondition; CI run 51745142781), all three kept the range an index condition in every
+	// plan, IS NULL OR read the two statements' buffers in every plan and coalesce more in the business's custom plan. Only
+	// the venue is optional: the range and the cursor stay bare parameters (CLAUDE.md §6), and the whole business's range is
+	// an index condition on planned_shifts_tenant_date_idx (00174: tenant_id, then the page's order). The venue itself is
+	// a filter in every measured plan (the card's named cost).
+	//
+	// THE CURSOR IS A POSITION IN (work_date, start_time, id) ORDER, the bounds bare parameters (§6). The first page passes
+	// after_date = from_date, after_start = 00:00 and after_id = the nil uuid: no gen_random_uuid() value is below it, so
+	// every row of from_date itself is on the page (manualrecords.sql's rule). A cell rewritten while a reader walks is the
+	// next read's (choice 7's named cost).
+	//
+	// 🔴 NOTHING ELSE LEAVES: no created_by, no created_at, no log parent, no contract figure, no label (choice 2). Every
+	// table carries an explicit tenant_id predicate on top of RLS (§4.5). There is no peer's row: the slice's person and
+	// venue are the business's own (00142's foreign keys), so no holding function is called.
+	//
+	ListAPIShiftsPage(ctx context.Context, arg ListAPIShiftsPageParams) ([]ListAPIShiftsPageRow, error)
 	// THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
 	// list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
 	// pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in
@@ -5245,6 +5276,16 @@ type Querier interface {
 	// at one unit a week (the dated unit; a locked week's unit rows cannot move), so a second row is not expected; should
 	// one appear, the newest lock's row is the one (DISTINCT ON). Rides work_week_locks_tenant_unit_week_idx.
 	ListLockedHomeWeeks(ctx context.Context, arg ListLockedHomeWeeksParams) ([]ListLockedHomeWeeksRow, error)
+	// The queues' "Week locked" badge (M17-47q choice 2): of the page's records (@transaction_ids), the candidate unit-weeks
+	// that are locked. A candidate is the week of the record's local day, of the day before and of the day after (the
+	// business's zone; workweek.BusinessDayAt answers one of the three), on the person's home unit on that week's Monday
+	// (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest created_at, then the largest
+	// id), locked when that unit-week's newest event is 'lock'. The caller keeps a record only when its READ-TIME business
+	// day (tenant.RecordDays, RecordDay's step) falls in one of its rows' weeks: the set is wider than the badge, never
+	// narrower. A unit-less week has no row. ONE statement per page; the view (M17-04) is inside it twice: the queues' own
+	// predicate on the record, and the home unit's location -- a lock on a unit outside the view is not this reader's to
+	// name. The explicit tenant predicate is on every table it reads (§4.5).
+	ListLockedRecordsOfPage(ctx context.Context, arg ListLockedRecordsOfPageParams) ([]ListLockedRecordsOfPageRow, error)
 	// The business's locked unit-weeks from @from_week on (each unit-week's newest event is a lock): the business-day
 	// writers' lock check (M17-31 choice 11, coarse by level). Rides work_week_locks_tenant_unit_week_idx.
 	ListLockedUnitWeeksFrom(ctx context.Context, arg ListLockedUnitWeeksFromParams) ([]ListLockedUnitWeeksFromRow, error)
@@ -5938,7 +5979,7 @@ type Querier interface {
 	// way, or whose moment has aged past manual.MaxBackdate, is STILL here: it is undecided, and the
 	// focus says "already resolved" / "expired" and offers Reject (§C.5) -- this list does not judge.
 	//
-	// What crosses the boundary is ids, the person's name, the kind, three instants (the claimed moment,
+	// What crosses the boundary is ids (the anchor's too: the queue's "Week locked" badge reads its week, M17-47q), the person's name, the kind, three instants (the claimed moment,
 	// when it was sent, the anchor's moment) and nothing the anchor was judged on. Explicit tenant on
 	// every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 	// its cap to say "more").

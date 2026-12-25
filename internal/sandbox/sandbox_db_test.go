@@ -105,6 +105,7 @@ func newRigOn(t *testing.T, poolMax int) *rig {
 		Writes: must(apikey.NewWrites(d)), Suspension: tenant.WriteSuspension{}, Work: noWork{},
 		Locations: must(tenant.NewVenues(d, trail, quiet)), Employees: must(tenant.NewStaff(d, trail, quiet)),
 		Punches: must(tenant.NewPunchFeed(d)), Directory: must(tenant.NewEmployeeDirectory(d)), Timesheets: must(ledger.NewReader(d, quiet)),
+		Shifts:     must(ledger.NewReader(d, quiet)),
 		Extensions: []api.Extension{sim}, Log: quiet,
 	})
 	if err != nil {

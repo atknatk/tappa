@@ -297,6 +297,8 @@ var opAtVersionSkips = map[int]string{
 	164: "the lock snapshot's planned minutes and their CHECKs (M17-39) -- no operator object; its Down takes ACCESS " +
 		"EXCLUSIVE on work_week_lock_people and refuses while a version 2 snapshot row exists -- rows the grid's lock " +
 		"tests commit",
+	174: "the shift plan's period index on planned_shifts (M17-44) -- no operator object; its Down's DROP INDEX takes " +
+		"ACCESS EXCLUSIVE on planned_shifts, which the venue domain's tests write",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file
@@ -465,6 +467,14 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 			// inside the transaction (its five tables are held: its Down LOCKs them), back with the rollback.
 			if _, err := tx.Exec(ctx, employmentSetAsideSQL); err != nil {
 				t.Fatalf("set aside the rows 00167's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == shiftsReadMigration {
+			// M17-44: 00173 is walked (it replaces op_register_oauth_client and op_set_oauth_client_scopes); its Down
+			// refuses while an OAuth row carries shifts:read -- rows the /v1 shifts tests commit. Set aside inside the
+			// transaction (its four tables are held: its Down LOCKs them), back with the rollback.
+			if _, err := tx.Exec(ctx, shiftsReadSetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00173's Down refuses over, inside the transaction: %v", err)
 			}
 		}
 		if f.n != opSuspensionMigration {
