@@ -7457,8 +7457,8 @@ M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
 - **Saat.** Saat, *"Deploy penceresi — saatlik dokunuş sayımı"* bölümünün (aşağıda) sayımıyla en sakin saat olarak seçilir. O
   sayım üretimde henüz koşulmadı.
 
-**🔴 B13 — 00168'in kilit süresi: CI'da SENTETİK sayılar var, üretim boyu değil.** Hücreler CI koşusu `51753262863`'ün (dal
-`m17-b13-lockdur`, iş `check`) günlüğünden doldurulmuştur; tahmin yazılmaz. Ölçülmeyen hücre ölçülmedi diye yazılır. Üretimin
+**🔴 B13 — 00168'in kilit süresi: CI'da SENTETİK sayılar var, üretim boyu değil.** Hücreler iki CI koşusunun günlüğünden
+doldurulmuştur — `51753262863` (dal `m17-b13-lockdur`, iş `check`) ve `51780617346` (parti 9, iş `check`); tahmin yazılmaz. Ölçülmeyen hücre ölçülmedi diye yazılır. Üretimin
 satır sayıları okunmadan deploy saati seçilmez.
 
 | Ölçü | Değer, `-race` (`make test`) | Değer, race'siz (CI adımı) | Kaynak (CI koşusu ve iş adı) |
@@ -7469,7 +7469,7 @@ satır sayıları okunmadan deploy saati seçilmez.
 | ölçümün kullandığı tablo boyu (`punch_events`, `tenants` satır sayısı) | küçük: 93 509 / 3 445 (1 000'i sentetik); orta: 192 509 / 3 536 (100 000'i sentetik); ikisinde de 92 509 satır CI veritabanının kendisinin | küçük: 93 919 / 3 964 (1 000'i sentetik); orta: 192 919 / 4 054 (100 000'i sentetik); ikisinde de 92 919 satır CI veritabanının kendisinin | `-race`: `51753262863`; race'siz: `51780617346`; ikisi de iş `check` |
 
 İki sütun iki ayrı derlemedir: birincisi `make test`'in `-race` derlemesinden (koşu `51753262863`), ikincisi CI'nın
-*"The seed's query plans, printed"* adımının race'siz derlemesinden (koşu `51780617346`), farklı günlerde ve farklı CI veritabanı
+*"The seed's query plans, printed"* adımının race'siz derlemesinden (koşu `51780617346`), iki ayrı koşuda ve farklı CI veritabanı
 boyunda. Bu yüzden iki seri farklıdır ve biri ötekinin düzeltmesi değildir; ikisi de sentetik, ikisi de üretim boyu değildir.
 
 CI ölçümü üretim boyunda değildir. Üretimin `punch_events` ve `tenants` satır sayıları ayrıca salt okuma ile okunur ve satıra
