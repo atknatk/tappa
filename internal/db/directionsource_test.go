@@ -379,6 +379,21 @@ func TestDirectionSource00066_ATapIsWrittenWhileItValidates(t *testing.T) {
 	})
 }
 
+// dsReadCommitted turns opTx's transaction READ COMMITTED; it must be its first statement after opTx (no snapshot yet).
+// A walk that sets the same committed transactions rows aside more than once (direction_source, client, shift_source)
+// meets PostgreSQL's FK rule: a row version this transaction wrote fires the foreign-key check on the next UPDATE even
+// when no key changed, and the check locks the referenced row FOR KEY SHARE. Under REPEATABLE READ a referenced row
+// another package updated after the snapshot (a plaque's last_ctr on every tap) cannot be locked: 40001 (CI 51814744785,
+// attempt 1: "set the shift snapshots aside"). The tags, employees, locations and tenants rows are not this walk's to
+// lock; READ COMMITTED locks their latest version. Nothing the callers prove needs REPEATABLE READ: they read the
+// catalogue and rows of the tables lockForDowns holds ACCESS EXCLUSIVE, which no other session can change.
+func dsReadCommitted(t *testing.T, ctx context.Context, tx pgx.Tx) {
+	t.Helper()
+	if _, err := tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL READ COMMITTED`); err != nil {
+		t.Fatalf("read committed: %v", err)
+	}
+}
+
 // dsSavepoint runs body in a savepoint of tx that is rolled back when body returns -- with the
 // locks body took.
 func dsSavepoint(t *testing.T, ctx context.Context, tx pgx.Tx, body func(sp pgx.Tx)) {
@@ -442,6 +457,7 @@ func dsRead(t *testing.T, ctx context.Context, q opQuerier) dsSurface {
 // them.
 func TestDirectionSource00065And00066_DownsRefuseAChoiceAndOtherwiseGiveBack(t *testing.T) {
 	ctx, tx := opTx(t)
+	dsReadCommitted(t, ctx, tx) // the walk sets transactions rows aside more than once
 	up65, down65 := opMigrationSections(t, ds00065File)
 	up66, down66 := opMigrationSections(t, ds00066File)
 	up67, down67 := opMigrationSections(t, ds00067File)

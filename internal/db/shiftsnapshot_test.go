@@ -412,6 +412,7 @@ func TestShiftSnapshot00095_TheAlterScansNothing(t *testing.T) {
 // (lockForDowns), and the Down may take no strong lock outside it.
 func TestShiftSnapshot00095_TheDownRefusesASnapshotAndOtherwiseGivesBack(t *testing.T) {
 	ctx, tx := opTx(t)
+	dsReadCommitted(t, ctx, tx) // the walk sets transactions rows aside more than once
 	up, down := opMigrationSections(t, shiftSnapshotFile)
 	// qrLiveDownTables since M16-19: the walk below starts with 00113's and 00112's Downs (qlDown); since M17-46
 	// with 00168's before them (qlWalkTables).
