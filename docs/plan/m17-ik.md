@@ -5014,7 +5014,8 @@ canlı kaydın tek okuma biçimini ve kişisel veri kararını kurar.
     | M17-17'nin *"Also scheduled at other branches"* bloğu (Q85 (a)) | başka birimin etiketini yalnız kayıt görünümdeyse tipiyle; değilse tipsiz *"Day marked at {unit}"*. Sınırlı görünümdeki kişinin (kapak kişisi) etiketi böylece tipsiz kalır | M17-17: kapak kişisinin ev şubesindeki hastalık etiketi blokta tipsiz |
     | Şablonlar (`shift_template_slots.off_code`, M17-15) | yalnız dinlenme etiketleri saklanır (`weekly_off`, `day_off`); 00144 CHECK'i daraltır (aşağıda). Kişiye bağlı bir hastalık ya da doğum etiketi şablona hiç girmez | M17-20: `sick` `off_code`'lu dilim 23514; M17-15: şablon kaydı ücretli ve ücretsiz etiketleri atlıyor ve raporluyor |
     | Faz D'nin *"leave on a day with punches"* uyarısı (M17-27, M17-34) | yalnız kayıt görünümdeyse. Görünüm dışında uyarı **hiç** çizilmez; genel bir metin de çizilmez, çünkü kaydın varlığını söylerdi | M17-34: görünüm dışı kaydın punch'lı günü uyarısız; pozitif kontrol olarak görünümdeki aynı gün uyarılı |
-    | Operatör (`op_*`), holding (`holding_*`), `/v1` (sandbox dahil), akış, tap yolu | hiçbir şeyi. Tablolar bu yolların sorgularında geçmez; kapalı liste taraması `TestPersonalDetails_EveryNamingIsOnTheClosedList`'in biçimidir. `/v1`'in izni Faz F'dedir (M17-45) | M17-20: tarama, pozitif kontrollü |
+    | Operatör (`op_*`), holding (`holding_*`), akış, tap yolu | hiçbir şeyi. Tablolar bu yolların sorgularında geçmez; kapalı liste taraması `TestPersonalDetails_EveryNamingIsOnTheClosedList`'in biçimidir | M17-20: tarama, pozitif kontrollü |
+    | `/v1` (M17-45, 2026-12-25 — Kabul 10) | RMS'ine bağlı işletmede `GET /v1/leave` onaya ulaşmış kaydın `class`'ını (`rest`, `unpaid`, `paid`) görür, tipi görmez (sınıf SQL'de hesaplanır; tip, gerekçe, not ve belge telde yoktur). Bağsız işletmede ve sandbox'ta (bağlı işaretsiz) hiçbir şeyi: 404. Kapalı liste taraması tek dosya istisnasıyla bilerek genişler (`internal/handler/api/leave.go`, `leaveOpenedFiles`) | M17-45: `TestLeave_TheItemIsTheContract`, `TestLeaveAPI_TheGateIsTheRMSMarkAndASuspensionKeepsTheReadOpen` |
     | Ops insan rolleri (`tappa_readonly`, `tappa_readwrite`) | hiçbir şeyi. `leave_records` ve `leave_steps`'ten aynı migration'da geri alınırlar: ADR 0051'in her rolü ayrı sınayan `DO` bloğu, 00123'ün biçimi, rol üyeliği üzerinden de. `scoped-access.sql`'e kalıcı istisna o daldadır; değişiklik ve üretim ölçümü kullanıcıdadır (M17-05, Q84 emsali). `shift_template_slots` geri alınmaz, çünkü daralan CHECK'ten sonra sağlık verisine yakın tip taşımaz; kapalı küme bir gün genişlerse geri alma aynı commit'te gelir. Bedel: ops bir izin sorununu panelden okur | M17-20: iki tablo, iki rol, üyelik üzerinden |
     | Çalışanın kendisi | M17'de yüzey yok (Q72) | — |
     | Dışa aktarım (PDF, XLSX; M17-18, M17-36) | etiketin adını yalnız görünümdeki kayıtta; gerekçeyi asla. Görünüm dışı kayıt hiç basılmaz (M17-18: `DayLabels` onu döndürmez). Ekiple paylaşılan kopya dört izin etiketini *"Leave"* basar, Weekly Off ve Day Off adıyla (Q94 (b)) | M17-23: `TestPlanDB_ARecordOutOfViewIsNotDrawn` (görünüm dışı kayıt `DayLabels`'tan dönmez; M17-18'in PDF'i ızgaranın okuyucusunu kullanır); M17-18: `TestShiftsPDF_TheShareCopyNamesNoLeave` |
@@ -12130,7 +12131,7 @@ CONTROL taşır.
 
 ## M17-45 — `/v1`: onaylı iznin okuması (taslak kart, 4. yazım)
 
-> **Durum: TASLAK — kod yok. Koordinatör kararı (2026-12-25): (a).** M17-45 yalnız **onaylı** izni okur; tek kapsam (ad önerisi `leave:read`)
+> **Durum: Parça 1 ve Parça 2 yazıldı (dal `m17-45-leave`, 2026-12-25); denetim bekler. Koordinatör kararı (2026-12-25): (a).** M17-45 yalnız **onaylı** izni okur; tek kapsam (ad önerisi `leave:read`)
 > vardır; `/v1` hiçbir izin yazmaz: `POST` yok, yazarsız kayıt yok, `origin = 'api'` yok. Migration **00175** yalnız kapsamı genişletir
 > ve 00173'ün gövdelerinden başlar (numara koordinatörün; ayırma tablosundaki 00173–00176 satırını A yazar, bu kart tabloya dokunmaz).
 > 00175 bu kart için ancak M17-44 (00173 ve 00174) ortak dala girdikten sonra ayrılmış sayılır; o güne dek numara bir öneridir (D2).
@@ -12140,10 +12141,17 @@ CONTROL taşır.
 >   söyler. 1. yazımın RMS → Taptime isteği ve bekleyen, reddedilmiş, iptal edilmiş kayıtların okuması bu kararın ötesine geçiyordu
 >   (üçüncü gözün Y3'ü).
 > - **RMS'in Taptime'a istek yazması (S6):** RMS'in izin isteği yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (koordinatör: D1 gereği sorulmaz). ADR 0054'ün notuyla aynıdır (dal `m17-adr0054-align`). Yazılmaz.
-> - **Parça 1 (dal `m17-45-leave`, 2026-12-25):** okuma, sorgu, domain (`internal/domain/leave/api.go`), handler (bağlanmamış),
->   imleç, kapalı liste istisnası ve testleri. Rota bağlı değildir; 00175 olmadan hiçbir yoldan erişilmez.
-> - **Parça 2** (M17-44'ün 00173 ve 00174'ü ve bitmask çerezi ortak dala girdikten sonra; çerez kararı verildi (koordinatör,
->   2026-12-25): çerez bitmask'tir, yeni kapsam kodu ortak dala girebilir):
+> - **Parça 1 (dal `m17-45-leave`, 2026-12-25):** okuma, sorgu, domain (`internal/domain/leave/api.go`), handler, imleç, kapalı
+>   liste istisnası ve testleri. Parça 1'de rota bağlı değildi; Parça 2 onu 00175 ile bağladı.
+> - **Parça 2 — yazıldı (dal `m17-45-leave`, 2026-12-25).** M17-44'ün 00173 ve 00174'ü ve bitmask çerezi ortak dala girdi
+>   (`a92e8cc9`); Parça 2 onun üstüne kuruldu (çerez kararı: bitmask, koordinatör, 2026-12-25). Yerel derleme ve test yok; CI ölçer.
+>   Yazılanlar: 00175 (dört CHECK ve iki `op_*` gövdesi 00173'ten tek dizi düzenlemesiyle, Down 42501/55000/00173'e geri, indeks
+>   `leave_records_tenant_start_idx (tenant_id, start_date, id)` gerekçeyle — 50 ms ölçütü ölçülmedi, planlar CI'da basılır:
+>   `TestLeaveAPI_TheWindowIsAnIndexCondition`); `leave:read` `KnownScopes`'ta, `scopeBits`'in 9. konumunda, `pendingUserApproval`'da
+>   (etiket yer tutucu, onay cümlesi yazılmadı); rota bağlı (`routeScopes`, `Mount`, `cmd/tappa`); openapi, rehber §9.7 (EN/TR,
+>   10. baskı), §4.7 hücresi, ADR 0054 notu, M17-20'nin `/v1` satırı. Sandbox (seçim 13): rota sandbox derlemesinde de bağlıdır
+>   (aynı `run()`), sandbox işletmesi bağlı işaretsiz olduğu için 404 alır; `internal/sandbox/openapi.json` değişmedi (yalnız sandbox
+>   uçlarını taşır). Başta planlanan madde listesi:
 >   - migration 00175 (gövdeler 00173'ten, Down 00173'ün gövdelerini geri verir);
 >   - kapsam bağlantısı: `KnownScopes`, `scopeLabels`, `routeScopes`, `oauthScopeSet`, rotanın bağlanması;
 >   - `leave:read` `internal/oauth`'un *"USER onayı bekleyen"* listesine girer (M17-44'te A kurar): authorize onu

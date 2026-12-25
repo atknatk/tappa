@@ -1810,3 +1810,12 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   `invalid_scope` ile reddeder, `Recheck` onu taşıyan bekleyen isteği reddeder, `Approve` kod yazmadan reddeder (`ErrPendingScope`),
   operatörün kaydı Go'da reddeder. SQL listeleri onu taşır (00173). `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz
   (adlı bedel: kod yalnız `Approve`'dan gelir, refresh yalnız daraltır). Listeden çıkış yalnız USER onayını yazan değişiklikte olur.
+
+## Not — M17-45 (2026-12-25): `leave:read` ve `GET /v1/leave`
+
+- **§8.2'nin kapalı kümesi** onuncu kapsamla genişledi: `leave:read` → `GET /v1/leave` (onaylı iznin dönem okuması, yalnız sınıfıyla;
+  migration 00175, gövdeler 00173'ten). Örtük içerme yok; var olan onaylar genişlemez. `scopeBits`'in **9.** konumudur
+  (`TestOAuthRequest_TheScopeBitsAreFrozen`); on konumun kümesi 1023'tür, en kötü çerez 3687 bayt (hesap; test onu konum sayısıyla
+  sabitler, sınır 3900). `pendingUserApproval` artık `shifts:read` ve `leave:read`'tir: onay cümlesi yazılmadı, onay ekranının
+  etiketi çizilmeyen bir yer tutucudur. API anahtarı kapsam sormadan geçer (adlı bedel: bağlı işletmenin var olan her anahtarı
+  onaylı izni yeni onaysız okur).
