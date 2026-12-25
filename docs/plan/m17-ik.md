@@ -13730,7 +13730,7 @@ kapalı değildir.
     (havuz açılışında aktör işaretçilerinin ölçümü; `m17-devir.md` §5), **T335** (ödeme dönemi kemerinin taşıma kolu;
     `m17-devir.md` §5).
   - Yeri olanlar backlog'a girmez: `/v1` iptal ucu ADR 0054 §5'te kapandı (2026-12-25); ad normalizasyonu ve pasif çalışanın
-    yeniden açılması (K-25) M17-43'ün 11. yazımındadır; `m17-devir.md` §5'in `probeLockTimeout` maddesi kodda kapandı.
+    yeniden açılması (K-25) M17-43 kartının *Kart seçimleri*'nin 11. maddesindedir; `m17-devir.md` §5'in `probeLockTimeout` maddesi kodda kapandı.
   - Her biri `docs/backlog.md`'ye tarihli, kaynağını (kartı ve bölümü) adlandıran bir satır olarak yazılır.
   - M17'nin kapanış notu onları backlog satırlarıyla listeler. Şimdi kart açılmaz.
 
