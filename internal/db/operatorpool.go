@@ -714,11 +714,6 @@ func (o *OperatorDB) SetOAuthClientRedirects(ctx context.Context, sessionHash st
 	return SetOAuthClientRedirects(ctx, o.pool, sessionHash, clientID, redirectURIs)
 }
 
-// SetOAuthClientScopes is op_set_oauth_client_scopes (operator.go).
-func (o *OperatorDB) SetOAuthClientScopes(ctx context.Context, sessionHash string, clientID uuid.UUID, scopes []string) error {
-	return SetOAuthClientScopes(ctx, o.pool, sessionHash, clientID, scopes)
-}
-
 // DisableOAuthClient is op_disable_oauth_client (operator.go).
 func (o *OperatorDB) DisableOAuthClient(ctx context.Context, sessionHash string, clientID uuid.UUID) error {
 	return DisableOAuthClient(ctx, o.pool, sessionHash, clientID)

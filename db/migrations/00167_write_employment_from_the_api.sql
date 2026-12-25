@@ -832,9 +832,7 @@ GRANT EXECUTE ON FUNCTION public.resolve_oauth_token_by_hash(text) TO tappa_app;
 -- rule: the operator's record is append-only and outlives the writer).
 SET LOCAL lock_timeout = '1s';
 
-LOCK TABLE public.employee_unit_assignments, public.oauth_clients, public.oauth_grants, public.oauth_codes,
-           public.oauth_tokens, public.operator_audit_log IN ACCESS EXCLUSIVE MODE;
-
+-- The runner first, before anything is locked or read (00166's order): a role that cannot lock the tables is told why.
 -- +goose StatementBegin
 DO $$
 BEGIN
@@ -843,6 +841,16 @@ BEGIN
         RAISE EXCEPTION 'migration 00167 Down: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY it would see no row and narrow the sets unseen. Run the migrations as tappa_owner. Nothing was changed.'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
+END
+$$;
+-- +goose StatementEnd
+
+LOCK TABLE public.employee_unit_assignments, public.oauth_clients, public.oauth_grants, public.oauth_codes,
+           public.oauth_tokens, public.operator_audit_log IN ACCESS EXCLUSIVE MODE;
+
+-- +goose StatementBegin
+DO $$
+BEGIN
     IF EXISTS (SELECT 1 FROM public.employee_unit_assignments WHERE source = 'api') THEN
         RAISE EXCEPTION 'migration 00167 Down: employee_unit_assignments holds a row written from /v1; the source set cannot narrow under it. Nothing was changed.'
             USING ERRCODE = 'object_not_in_prerequisite_state';

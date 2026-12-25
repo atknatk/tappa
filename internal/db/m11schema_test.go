@@ -594,13 +594,14 @@ var m11Tables = map[string]map[string]m11TableACL{
 	// (m11ScopelessTables). tappa_app holds NOTHING (it learns an app through resolve_oauth_client);
 	// the resolver reads the six columns resolve_oauth_client returns or compares (secret_hash, never
 	// returned); the operator's definer reads every column but secret_hash, registers an app and
-	// edits the secret, the redirect list and disabled_at -- never name, allowed_scopes or created_*.
+	// edits the secret, the redirect list and disabled_at -- never name or created_*; since 00167 (M17-43 S4) it
+	// replaces allowed_scopes too (op_set_oauth_client_scopes).
 	"oauth_clients": {
 		"tappa_resolver": {Select: "id,name,redirect_uris,allowed_scopes,secret_hash,disabled_at"},
 		"tappa_opdefiner": {
 			Select: "id,name,redirect_uris,allowed_scopes,secret_hint,secret_rotated_at,created_at,created_by,disabled_at",
 			Insert: "name,redirect_uris,allowed_scopes,secret_hash,secret_hint,created_by",
-			Update: "redirect_uris,secret_hash,secret_hint,secret_rotated_at,disabled_at",
+			Update: "redirect_uris,allowed_scopes,secret_hash,secret_hint,secret_rotated_at,disabled_at",
 		},
 	},
 	// 00104/00105 (issue #37, ADR 0047 §14.2-§14.3): the three tenant tables. tappa_app reads every
@@ -1849,6 +1850,11 @@ var employeeLocationReaders = []string{
 	// the row itself is the view's by the dated unit on the month's last day (M17-08), never by the profile venue. A
 	// person with no home venue gets a link from head office alone (K-14).
 	"ListOvertimeRowPeople",
+	// M17-43: /v1's employment sub-resource. The read names the home venue and its ref, NULL for none (LEFT JOIN): the
+	// answer's locationRef is null, never a guessed venue (K-14). The move writes a venue (never NULL -- the ref was
+	// resolved first) and returns it, as MoveEmployee. The unit row copies the home venue as InsertEmployeeUnitAssignment
+	// does, e.location_id IS NOT NULL in its WHERE: a person with no home venue gets no row.
+	"GetEmployeeEmploymentAPI", "SetEmployeeLocationFromAPI", "InsertEmployeeUnitAssignmentAPI",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees

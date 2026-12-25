@@ -41,6 +41,19 @@ func newEmploymentRig(t *testing.T) *dbRig {
 	})
 }
 
+// wiredEmployment wires the employment routes as production does: the Staff itself (its gate is the business's RMS
+// mark, 00166), HoldWeeks(worklock.Holder{}).
+func wiredEmployment(t *testing.T) func(*Config) {
+	return func(c *Config) {
+		st, ok := c.Employees.(*tenant.Staff)
+		if !ok {
+			t.Fatalf("the rig's Employees is %T, want *tenant.Staff", c.Employees)
+		}
+		st.HoldWeeks(worklock.Holder{})
+		c.Employment = st
+	}
+}
+
 func employmentPathOf(ref string) string { return "/v1/employees/" + ref + "/employment" }
 
 // jobOf decodes an employment answer, refusing any key the contract does not name.
@@ -319,14 +332,7 @@ func TestEmployment_TheHoursAndProbationRules(t *testing.T) {
 // and PUT alike, 404 with the unknown route's code, nothing written; marked, the same GET is 200. CONTROL: an unknown
 // route's answer, compared with.
 func TestEmployment_TheGateIsTheOperatorsMark(t *testing.T) {
-	r := newDBRig(t, func(c *Config) {
-		st, ok := c.Employees.(*tenant.Staff)
-		if !ok {
-			t.Fatalf("the rig's Employees is %T, want *tenant.Staff", c.Employees)
-		}
-		st.HoldWeeks(worklock.Holder{})
-		c.Employment = st
-	})
+	r := newDBRig(t, wiredEmployment(t))
 	biz, owner := r.business(true)
 	raw, _ := r.key(biz, owner)
 	t.Cleanup(func() {

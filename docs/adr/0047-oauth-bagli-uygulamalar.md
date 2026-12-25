@@ -1540,6 +1540,10 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   (`MaxRequestCookieBytes`); içerik **HTML kaçışsız** JSON'la kodlanır (`state`'teki `<` 6 değil 1 bayt).
   En kötü kabul edilen durum — beş kapsam, 512 baytlık dönüş adresi, JSON'un ikiye katladığı `"`'dan
   1024 baytlık `state` — **ölçüldü: 3796 bayt** (pay 4 bayt; `TestOAuthRequest_TheCookieHasASizeBound`).
+  **M17-43 (00167, 2026-12-25):** kapalı küme sekiz kapsama genişledi (yaklaşık 79 mühürlü bayt), en kötü durum
+  yaklaşık 3875 bayta çıktı; sınır aynı değişiklikte **3900 bayta** yükseltildi (öznitelikler — `Path`, `Max-Age`,
+  `HttpOnly`, `Secure`, `SameSite`, yaklaşık 60 bayt — ile RFC 6265 §6.1'in 4096'sının altında). Seçilmeyen yol:
+  kapsamları çerezde indeksle kodlamak (çerez biçimi değişirdi).
   Kuralın genişlemesi `ErrRequestTooLarge` ile reddedilir, tarayıcının düşürebileceği bir çerez yazılmaz.
 - **`/oauth` log'suz Ingress yolundadır** (`deploy/k8s/40-ingress.yaml`, panelin `/admin` kalıbı). Kabul
   edilen bedeller (3. fazda yazıldı): controller'ın **hata** log'u upstream hata/zaman aşımında istek

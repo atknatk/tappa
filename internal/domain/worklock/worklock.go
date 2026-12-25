@@ -55,7 +55,7 @@ var (
 // Holder is the production tenant.WeekHolder.
 type Holder struct {
 	// bound, when set, replaces Hold's 5 s wait (M17-43, Kabul 16: a busy-key test must not wait 5 s). It is unexported
-	// and only export_test.go's HolderBoundedAt sets it, so no product file can: production's Holder{} waits 5 s
+	// and only export_test.go's test constructor sets it, so no product file can: production's Holder{} waits 5 s
 	// (TestHolder_TheBoundHookIsTestsOnly measures it).
 	bound string
 }

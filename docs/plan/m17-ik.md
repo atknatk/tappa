@@ -10293,6 +10293,12 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 >   `EmploymentOpen` artık `tenants.rms_connected_at`'i okur (`GetTenantRMSConnected`; satır yoksa hata, asla "açık"); testler
 >   `TestEmploymentAPIDB_TheGateIsTheRMSMark` ve `TestEmployment_TheGateIsTheOperatorsMark` (işaretsiz işletmede GET ve PUT bilinmeyen
 >   rota 404'ü, yazma yok; işaretlide 200). 00166'nın Down testi önce 00167'yi indirir, sonda geri kurar.
+> - **İlk tam CI (`1acbb244`, kırmızı → düzeltildi):** envanterler (store yüzeyi ve sorgu sayısı 489, `walkScope`, T137'ye 00166,
+>   `holdingDownTables`'a 00167'nin üç tablosu, iki yetki matrisinde `allowed_scopes` UPDATE'i, `employeeLocationReaders`'a üç sorgu,
+>   kartın sırası korunan okuyucularına iki `/v1` yeri); 00167'nin Down'unda çalıştıran rol kontrolü `LOCK`'tan önceye alındı;
+>   `OperatorDB.SetOAuthClientScopes` kaldırıldı (ekranı yok, tüketici arayüzü olmayan metot havuzda durmaz; serbest fonksiyon
+>   kalır); OpenAPI örnek hikâyesine istihdam PUT/GET'i, §4.7 tablosuna iki istihdam hücresi; **bekleyen istek çerezinin sınırı
+>   3800 → 3900** (sekiz kapsamla en kötü durum yaklaşık 3875 bayt; ADR 0047 notu).
 > - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin karar dalında).
 
 ---

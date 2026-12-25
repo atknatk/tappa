@@ -353,6 +353,10 @@ func TestHolder_TheBoundHookIsTestsOnly(t *testing.T) {
 			case ".git", ".tools", "mobile", "android", "node_modules":
 				return filepath.SkipDir
 			}
+			// A nested checkout (a worktree under the tree) is another tree's product, not this one's.
+			if _, e := os.Lstat(filepath.Join(path, ".git")); e == nil && path != root {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
