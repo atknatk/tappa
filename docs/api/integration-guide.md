@@ -649,8 +649,10 @@ are refused from then on, and their history stays.
 
 `PUT /v1/employees/{ref}/employment` sets, and `GET /v1/employees/{ref}/employment` reads, one
 employee's home location, employment details and pay type. Both open only for a business connected
-to its RMS; for any other business the path is **404 `not_found`** with the unknown-route message.
-They have scopes of their own, `employment:write` and `employment:read` ([13.2](#oauth-scopes)):
+to its RMS; for any other business a request that passes the credential and scope checks gets
+**404 `not_found`** with the unknown-route message, and a token without the path's scope gets
+**403 `insufficient_scope`** first. They have scopes of their own, `employment:write` and `employment:read`
+([13.2](#oauth-scopes)):
 `employees:write` does not open them.
 
 | Field | Type | |

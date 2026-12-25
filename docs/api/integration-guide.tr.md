@@ -657,8 +657,10 @@ dokunuşları reddedilir, geçmişi kalır.
 
 `PUT /v1/employees/{ref}/employment` bir çalışanın ev lokasyonunu, istihdam bilgilerini ve ödeme
 tipini yazar, `GET /v1/employees/{ref}/employment` okur. İkisi de yalnız RMS'ine bağlı bir
-işletmeye açılır; başka her işletmede yol, bilinmeyen rota mesajıyla **404 `not_found`**'tur.
-Kendi kapsamları vardır, `employment:write` ve `employment:read` ([13.2](#oauth-scopes)):
+işletmeye açılır; başka her işletmede kimlik ve kapsam kontrolünü geçen istek, bilinmeyen rota
+mesajıyla **404 `not_found`** alır, yolun kapsamı olmayan token ise önce
+**403 `insufficient_scope`** alır. Kendi kapsamları vardır, `employment:write` ve `employment:read`
+([13.2](#oauth-scopes)):
 `employees:write` onları açmaz.
 
 | Alan | Tür | |
