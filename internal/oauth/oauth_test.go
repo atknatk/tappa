@@ -289,11 +289,12 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 // written by the coordinator -- the same change that takes it off pendingUserApproval.
 var approvedSentences = []string{"employees:read", "employees:write", "locations:write", "punches:read", "timesheets:read"}
 
-// unapprovedOutsideTheList is every known word whose sentence is not approved and that PendingUserApproval does not hold.
-func unapprovedOutsideTheList() []string {
+// unapprovedOutsideTheList is every known word whose sentence is not approved and that pending does not hold. It takes the
+// list as an argument so the CONTROL below never writes the package's pendingUserApproval (a parallel reader cannot race).
+func unapprovedOutsideTheList(pending []string) []string {
 	var out []string
 	for _, w := range KnownScopes {
-		if !slices.Contains(approvedSentences, w) && !PendingUserApproval(w) {
+		if !slices.Contains(approvedSentences, w) && !slices.Contains(pending, w) {
 			out = append(out, w)
 		}
 	}
@@ -302,8 +303,8 @@ func unapprovedOutsideTheList() []string {
 
 // TestOAuthScope_EveryUnapprovedSentenceIsPending (karar (koordinatör yetkisiyle, 2026-12-25)): every known word is
 // either approved (approvedSentences) or pending (pendingUserApproval), never neither and never both, so a new word fails
-// here until it is listed as pending or its sentence is approved; every approved word is known. CONTROL: dropping any one
-// word from the pending list in-test makes the guard name exactly that word (the list is restored before the test ends).
+// here until it is listed as pending or its sentence is approved; every approved word is known. CONTROL: the guard run
+// over a copy of the list with any one word dropped names exactly that word (the package's list is only read).
 func TestOAuthScope_EveryUnapprovedSentenceIsPending(t *testing.T) {
 	for _, w := range approvedSentences {
 		if !Known(w) {
@@ -313,18 +314,20 @@ func TestOAuthScope_EveryUnapprovedSentenceIsPending(t *testing.T) {
 			t.Errorf("%s is both approved and pending", w)
 		}
 	}
-	if missing := unapprovedOutsideTheList(); len(missing) != 0 {
+	for _, w := range KnownScopes {
+		if PendingUserApproval(w) != slices.Contains(pendingUserApproval, w) {
+			t.Errorf("PendingUserApproval(%s) disagrees with the list the guard reads", w)
+		}
+	}
+	if missing := unapprovedOutsideTheList(pendingUserApproval); len(missing) != 0 {
 		t.Fatalf("%v: a consent sentence neither approved nor pending -- add the word to pendingUserApproval until the "+
 			"USER approves its sentence", missing)
 	}
-	saved := pendingUserApproval
-	defer func() { pendingUserApproval = saved }()
-	for _, w := range saved {
-		pendingUserApproval = slices.DeleteFunc(slices.Clone(saved), func(x string) bool { return x == w })
-		if got := unapprovedOutsideTheList(); !slices.Equal(got, []string{w}) {
+	for _, w := range pendingUserApproval {
+		dropped := slices.DeleteFunc(slices.Clone(pendingUserApproval), func(x string) bool { return x == w })
+		if got := unapprovedOutsideTheList(dropped); !slices.Equal(got, []string{w}) {
 			t.Errorf("CONTROL: with %s dropped from the list the guard names %v; want [%s]", w, got, w)
 		}
-		pendingUserApproval = saved
 	}
 }
 

@@ -661,7 +661,7 @@ tipini yazar, `GET /v1/employees/{ref}/employment` okur. İkisi de yalnız RMS'i
 işletmeye açılır; başka her işletmede kimlik ve kapsam kontrolünü geçen istek, bilinmeyen rota
 mesajıyla **404 `not_found`** alır, yolun kapsamı olmayan token ise önce
 **403 `insufficient_scope`** alır. Kendi kapsamları vardır, `employment:write` ve `employment:read`
-([13.2](#oauth-scopes)):
+([13.2](#oauth-scopes)); bu kapsamlar henüz hiçbir uygulamaya verilemez: onay cümleleri kullanıcının kararını bekliyor.
 `employees:write` onları açmaz.
 
 | Alan | Tür | |
@@ -1303,7 +1303,7 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   ulaşırsa o da **503 `unavailable`**'dır, o zaman daha kısa bir dönem okuyun.
 - Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç açık
   kalır ([11](#suspension)). Bir tokenın `manual-records:read`'e ihtiyacı vardır
-  ([13.2](#oauth-scopes)).
+  ([13.2](#oauth-scopes)); bu kapsam henüz hiçbir uygulamaya verilemez: onay cümlesi kullanıcının kararını bekliyor.
 
 <a id="timesheets-shifts"></a>
 ### 9.6 Vardiya planı

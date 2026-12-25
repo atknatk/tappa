@@ -652,7 +652,7 @@ employee's home location, employment details and pay type. Both open only for a 
 to its RMS; for any other business a request that passes the credential and scope checks gets
 **404 `not_found`** with the unknown-route message, and a token without the path's scope gets
 **403 `insufficient_scope`** first. They have scopes of their own, `employment:write` and `employment:read`
-([13.2](#oauth-scopes)):
+([13.2](#oauth-scopes)), which no app can be granted yet: their consent sentences are waiting for approval.
 `employees:write` does not open them.
 
 | Field | Type | |
@@ -1291,7 +1291,7 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   it reaches the API's read limit it is **503 `unavailable`** too; read a shorter period then.
 - Only `from`, `to`, `cursor` and `limit` are accepted ([3.7](#query)). While the business is
   suspended this endpoint stays open ([11](#suspension)). A token needs `manual-records:read`
-  ([13.2](#oauth-scopes)).
+  ([13.2](#oauth-scopes)), which no app can be granted yet: its consent sentence is waiting for approval.
 
 <a id="timesheets-shifts"></a>
 ### 9.6 The shift plan

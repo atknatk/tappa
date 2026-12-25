@@ -1820,8 +1820,9 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   yalnız daraltır: listeye eklemek verilebileni azaltır; çıkarmak USER onayını yazan değişikliği ister (M17-44 notunun kuralı).
 - **Koruma:** `TestOAuthScope_EveryUnapprovedSentenceIsPending`. Kapalı kümenin her kapsamı ya onaylıdır ya bekler, ikisi birden
   ya da hiçbiri olamaz. Onaylı kümede bugün `main`'deki beş kapsam vardır: `timesheets:read`, `employees:read`, `employees:write`,
-  `locations:write`, `punches:read`. Yeni bir kapsam, bekleyen listeye girene ya da cümlesi onaylanana dek bu testi kırar. Testin
-  CONTROL'ü listeden bir kapsamı test içinde düşürür ve korumanın tam o kapsamı adlandırdığını ölçer.
+  `locations:write`, `punches:read`. Yeni bir kapsam, bekleyen listeye girene ya da cümlesi onaylanana dek bu testi kırar. Koruma listeyi
+  argüman olarak alır; CONTROL'ü listenin bir kopyasından bir kapsamı düşürür ve korumanın tam o kapsamı adlandırdığını ölçer.
+  Paketin listesi yalnız okunur, bu yüzden ileride `t.Parallel` ile okuyan bir test yarışa girmez.
 - **Testler:** bu kapsamları onay yoluyla veren iki `/v1` testi (istihdam, manuel kayıt) grant'i artık M17-44'ün `seedPendingGrant`'iyle
   sahip bağlantısından tohumlar; iddiaları aynıdır. Dört ret testi her yeni kapsama bir vaka alır: liste ve `Authorize`/`Recheck`,
   `Approve`'un kemeri, onay sayfası, operatör kaydı.
