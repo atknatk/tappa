@@ -10256,7 +10256,7 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
 | M17-44 | `/v1`: vardiya okuma (D5'e göre yazma) | birim × hafta okuma; yazma seçilirse replace-day'in aynı doğrulamaları | HR-REF §5.2, §5.4 D5 | — | iki |
 | M17-45 | `/v1`: izin | aynı izin sözlüğü ve sınıflar (HR-REF §5.3/8); D2'ye göre oluşturma ve onay | HR-REF §5.3/8, §5.4 D2 | — | iki |
 | M17-46 | Düzeltmelerin sürümlü akışı | manuel kayıt, iptal ve onaylar okunabilir olur; ADR 0028 K-6'nın değişikliği (kullanıcı kararı + ADR 0028 notu) | HR-REF §5.3/2 | — | iki |
-| M17-47 | Kilit yayılımı (D6) | ayrı kart: *"M17-47 — `/v1`: RMS'in hafta kilidi ve kilitli haftanın dokunuşu"* (aşağıda, 2. yazım; kapsam (a), koordinatör 2026-12-25) — RMS'in lokasyon-hafta kilidi (`weeks:write`) ve kilitli haftada `ok`'un `flag`'e yükselmesi; onay, ret ve iptal Taptime'da kalır (RMS'in karar yazması D1'in dışındadır, ADR 0054 notu); M17-47q kuyrukların kilit hatasını ayrıca düzeltir | HR-REF §5.3/6; §5.4 D6 | — | iki |
+| M17-47 | Kilit yayılımı (D6) | ayrı kart: *"M17-47 — `/v1`: RMS'in hafta kilidi ve kilitli haftanın dokunuşu"* (aşağıda, 3. yazım; kapsam (a), koordinatör 2026-12-25) — RMS'in lokasyon-hafta kilidi (kapsam `weeks:write`: ad önerisi, kullanıcı onayına bağlı) ve kilitli haftada `ok`'un `flag`'e yükselmesi; onay, ret ve iptal Taptime'da kalır (RMS'in karar yazması D1'in dışındadır, ADR 0054 notu); M17-47q kuyrukların kilit hatasını ayrıca düzeltir | HR-REF §5.3/6; §5.4 D6 | — | iki |
 | M17-48 | Faz F kapanışı ve M17 kapanışı | büyük testler bir kez; KF/KM pilotu; M17'nin kapanış notu | — | — | iki |
 
 > **M17-43 uygulama notu (2026-12-24, dal `m17-43-employment`).**
@@ -11242,8 +11242,8 @@ Var olan üç akış testi değişmeden yeşil kalır.
    - **`{monday}`:** bir Pazartesi'nin ISO tarihidir; değilse 422 `validation_failed`, `details.reason = not_a_monday`.
      - Aralık sorguya gitmeden sınanır (CLAUDE.md §7). Alt sınır işletmenin ilk haftasıdır (`tenants.created_at`, 00001:35); öncesi
        422 `week_out_of_range`.
-     - **ÖNERİ:** işletmenin bugünkü iş haftasından sonraki hafta kilitlenemez: 422 `week_out_of_range`. Açma için üst sınır yoktur;
-       gelecekteki bir hafta zaten kilitli olamaz.
+     - **Üst sınır** (karar (koordinatör yetkisiyle, 2026-12-25)): işletmenin bugünkü iş haftasından sonraki hafta için istek 422 `week_out_of_range` alır. Aynı sınırlar
+       kilit ve açma için geçerlidir.
    - **Cevap:**
      - `units`: her birim için `department` (`{id, name}` ya da mekân birimi için `null`; `id` `dep_` + UUID, M17-44'ün emsali),
        `locked` ve `source` (`panel | api | null`);
@@ -11274,10 +11274,14 @@ Var olan üç akış testi değişmeden yeşil kalır.
    | İşletme | Yazar | Kilit koyabilir mi | Açabildiği kilit |
    |---|---|---|---|
    | bağlı (`rms_connected_at` dolu) | API | evet (`source = 'api'`) | yalnız `api`; lokasyonda bir `panel` kilidi varsa hiçbir şey açılmaz: **409** `week_locked` + `details.reason = locked_in_taptime`, değişiklik yok; yoksa 200, idempotent |
-   | bağlı | panel | **hayır** | yalnız `panel`; bir `api` kilidini açmak 409 ve kilidin bugünkü cümlesi (`weekLockAnswer`, `weeklock.go:71-72`) |
+   | bağlı | panel | **hayır** | yalnız `panel`; bir `api` kilidini açmak 409 ve **yeni bir cümle** (aşağıda) |
    | bağlı değil | panel (sahip ya da merkez yönetici) | evet (bugünkü gibi) | **her kilit, `api` dahil** — kaçış yolu; denetim satırı açılan kilidin kaynağını adlandırır (`detail.locked_by_source`) |
    | bağlı değil | API | — | uç 404 (seçim 8) |
 
+   - **Panelin ret cümlesi (USER metni, yer tutucu)** (karar (koordinatör yetkisiyle, 2026-12-25)). Bağlı işletmede panel bir `api` kilidini açamaz. Bugünkü
+     *"Unlock it in Work Hours first."* (`weeklock.go:83`) bu yüzden yanıltır; cümle M17-47'nindir.
+     - **ÖNERİ:** *"Ask the connected payroll system to unlock it."* (skill `tappa-brand`).
+     - Kullanıcının 2026-12-25 listesindedir. M17-47q panel kilidi için bugünkü ipucunu korur, o doğrudur.
    - **Kaçış yolu iki adımdır:**
      1. operatör düzeltme akışını kapatır (`op_set_feed_corrections(…, false)`);
      2. sonra bağlantıyı kaldırır (`op_set_rms_connected(…, false)`). Akış açıkken ikinci adım reddedilir (00166:788-790, 819-821).
@@ -11307,7 +11311,8 @@ Var olan üç akış testi değişmeden yeşil kalır.
      - `ReadUnitWeekEvent` `source`'u da döner;
      - üretilen tip boşalabilir olur;
      - `State`'e `Source` eklenir;
-     - panelin durum satırı API kilidini *"bağlı sistem"* diye adlandırır (UI metni, skill `tappa-brand`).
+     - panelin durum satırı API kilidini bir etiketle adlandırır (öneri *"bağlı sistem"*; **USER metni, yer tutucu**, skill
+       `tappa-brand`).
      - Yabancı anahtar `MATCH SIMPLE`'dır, NULL'u denetlemez. `work_week_locks_tenant_actor_idx` (00161:130) NULL'la çalışır.
 8. **Kapılar ve hata haritası** (yeni hata kodu yok; M17-45'in S4 (a)'sının kalıbı: kapalı koda yeni `details.reason`):
    - bağlı olmayan işletme: 404 `not_found` (M17-43'ün kuralı);
@@ -11328,11 +11333,15 @@ Var olan üç akış testi değişmeden yeşil kalır.
      4. 00104'ün dört CHECK'inin tanımı 00174'ün bıraktığı biçimdedir (`pg_get_constraintdef`, `NOT VALID` silinerek; 00167:74-81).
    - **Sütun ve kemer:**
      - `work_week_locks.source` (`text NOT NULL`, varsayılanı işaretten, iki CHECK) gelir ve `actor_id` NOT NULL'dan çıkar.
-     - `work_week_locks_belt` (00161:210-254) iki kola ayrılır:
-       - `panel` kolu bugünküdür;
-       - `api` kolu `tappa.admin_actor` boş ve `rms_connected_at IS NOT NULL` ister.
-     - Kemer açmada seçim 5'in kuralını da uygular: bir `api` kilidinin açma olayı yalnız `api` kolundan, bağlantı varken, ya da
-       `panel` kolundan, bağlantı yokken yazılır.
+     - `work_week_locks_belt` (00161:210-254) iki kola ayrılır (karar (koordinatör yetkisiyle, 2026-12-25)). Aktör denetimleri bugünkü gibi yalnız
+       `current_user = 'tappa_app'` için koşar (00161:224); bu kapsam değişmez.
+       - **`panel` kolu** (`tappa_app`, işaretsiz): bugünkü aktör ve merkez yetkisi kuralı, artı iki ret:
+         - bağlı işletmede `panel` kilit olayı (`action = 'lock'`) reddedilir;
+         - bağlı işletmede en yeni olayı `api` kilidi olan birim-haftanın `panel` açma olayı reddedilir.
+       - **`api` kolu** (`tappa_app`, işaretli):
+         - `tappa.admin_actor` boş ve `rms_connected_at IS NOT NULL` ister;
+         - en yeni olayı `panel` kilidi olan birim-haftanın `api` açma olayı reddedilir.
+       - Bağlantı yokken `panel` kolu bir `api` kilidini açabilir (kaçış yolu).
      - `tappa_app` `source`'a INSERT yetkisi almaz. `privCatalogAllowed` satırları güncellenir.
    - **Down:** `source = 'api'` bir satır ya da `weeks:write` taşıyan bir satır varsa 55000, hiçbir şey değişmez.
 10. **Kilitli haftanın dokunuşu: değerlendirmeden sonra tek adım** (D6 (a); Soru 1; **kırmızı çizgiye bitişik**: kullanıcı sözü,
@@ -11344,8 +11353,9 @@ Var olan üç akış testi değişmeden yeşil kalır.
     - **Yer:** `tap.Decide`'da etkinin verdict'e çevrilmesinden sonra (`decide.go:259-266`). Guardrail değildir: bir guardrail terminal
       olurdu, işletmenin `deny`'ını `flag`'e çevirir ve kanıt notlarını düşürürdü (K2).
     - **Korunan:** `MatchedSid`, `Layer`, `Reason`, motorun notları ve güven puanı.
-      - Kayıt notuna kilidin cümlesi eklenir: *"Week locked by the connected payroll system; decide after it is unlocked."*
-        (panelde görünür; çalışanın sonuç ekranı not basmaz, CLAUDE.md §9).
+      - Kayıt notuna kilidin cümlesi eklenir. **USER metni, yer tutucu:** not değişmez `transactions` satırına girer (§4.3), bu yüzden
+        cümle kullanıcının 2026-12-25 listesindedir. Öneri: *"Week locked by the connected payroll system; decide after it is
+        unlocked."* Panelde görünür; çalışanın sonuç ekranı not basmaz (CLAUDE.md §9).
       - **`policy_context` değişmez:** o motorun girdisidir, adım motorun dışındadır.
       - İz şudur: `MatchedSid` kararı veren kural (`allow`), verdict `flag`, not kilidi adlandırır. Adlandırılmış bedel: izde kural
         `allow` derken kayıt `flag`'dir; açıklaması nottadır.
@@ -11406,6 +11416,10 @@ Var olan üç akış testi değişmeden yeşil kalır.
   anahtarı gösterir. **Öneri: EVET.**
 - **Soru 3 = S7 — kilit şubenin bütün departmanlarını kapsar (kullanıcı, 2026-12-25 paketinde).** Seçim 2. Bordrosu RMS'ten geçmeyen
   departman da kilitlenir. **Öneri: EVET.**
+- **USER metinleri (2026-12-25 listesi, yer tutucu):**
+  - kayıt notunun cümlesi (seçim 10; değişmez kayda girer);
+  - panelin `api` kilidini açmayı reddeden cümlesi (seçim 5; ÖNERİ *"Ask the connected payroll system to unlock it."*);
+  - panelin API kilidi etiketi (seçim 7; öneri *"bağlı sistem"*).
 - **S4 — panelin kilidi:** karar (koordinatör, 2026-12-25), seçim 6.
 - **K-a — açma kuralı ve kaçış yolu:** karar (koordinatör yetkisiyle, 2026-12-25), seçim 5.
 - **K-b — API kilidinin aktörü (y):** karar (koordinatör yetkisiyle, 2026-12-25), seçim 7. R5d değişmez, kullanıcı sorusu doğmaz.
@@ -11434,9 +11448,13 @@ Var olan üç akış testi değişmeden yeşil kalır.
 3. İdempotent: ikinci istek olay yazmaz ve aynı durumu döner. Aynı `Idempotency-Key` aynı cevabı verir, farklı gövde 422.
 4. Açma, seçim 5'in tablosunun her hücresinde:
    - lokasyonda bir `panel` kilidi varken API açması 409 `locked_in_taptime` ve değişiklik yok (CONTROL: `panel` kilidi yokken 200);
-   - bağlı işletmede panel `api` kilidini açamaz, 409;
+   - bağlı işletmede panel `api` kilidini açamaz, 409 ve seçim 5'in yeni cümlesi;
    - bağlantı kaldırılınca panel `api` kilidini açar ve denetim satırı `locked_by_source: "api"` taşır.
-   - Kemer aynı kuralları Go kapısı olmadan da reddeder (owner bağlantısıyla doğrudan INSERT).
+   - **Kemer, Go kapısı olmadan,** bir `tappa_app` bağlantısında, doğrudan INSERT'le, üç durumu reddeder:
+     - bağlı işletmede bir `panel` kilit olayını;
+     - bağlıyken bir `api` kilidinin `panel` açmasını;
+     - bir `panel` kilidinin `api` açmasını.
+   - CONTROL: aynı INSERT'ler bağlantısız işletmede (`panel`) ve kendi kaynağının kilidinde geçer.
 5. Bağlı işletmede panel kilit koyamaz; bu, uçla aynı değişikliktedir.
 6. API kilidi `source = 'api'` ve `actor_id` NULL yazılır.
    - İşaretsiz bir işlem aktörsüz satır yazamaz; işaretli bir işlem aktör adlandıran `api` satırı yazamaz.
@@ -11454,7 +11472,8 @@ Var olan üç akış testi değişmeden yeşil kalır.
      önceki günün haftası kilitliyse kilitlidir; ev birimi olmayan hafta kilitsizdir.
    - `TestDecide_` yalnız bu saf kısımları ölçer. Okuma, savepoint ve holding işverenin okuması DB testindedir (madde 10).
 10. **K1 — gerçek checkin yolu, gerçek Postgres:**
-    - kilit okuması zorla düşürülür (test dikişi okuyucuya hata döndürtür);
+    - kilit okuması savepoint'in içinde **gerçek bir SQL hatasıyla** düşürülür: test dikişi okuyucunun yerine Postgres'te hata veren
+      bir ifade koşturur (ör. `SELECT 1/0`). Bir Go hatası yetmez: işlemi bozmaz, CONTROL farkı göremez;
     - kayıt normal verdict'le yazılır, log yalnız sınıf taşır;
     - CONTROL: savepoint'siz bir mutasyonda işlem 25P02 ile bozulur ve kayıt **yazılmaz**.
     - Ayrıca holding dokunuşu işverenin ev birimini ve bağlantısını okur.
@@ -11526,7 +11545,13 @@ CONTROL taşır.
 
    HTMX parçası olan yazarlar (Work Hours) bugün `weekLockAnswer`'ın 409'unu verir ve değişmez.
 2. **Rozet okuyucusu tek bir küme sorgusudur:**
-   - sayfanın kayıt kimliklerini alır ve kilitli hafta-birimine düşenleri döner (ev birimi + kaydın iş günü haftası, kemerin modeli);
+   - sayfanın kayıt kimliklerini alır ve kilitli hafta-birimine düşenleri döner;
+   - **kural: dar okur; karar verilebilir kayıt asla gizlenmez** (karar (koordinatör yetkisiyle, 2026-12-25)):
+     - rozet yalnız kaydın **kendi iş gününün** haftası, kendi ev biriminde, kilitliyse çizilir;
+     - kemerin iki adaylı modeli (gün ve önceki gün) kullanılmaz;
+     - talepte hafta, talebin çapa kaydının iş günü haftasıdır, aynı biçimde;
+     - aksi her durumda düğmeler çizilir ve kararı `Record` verir. Kilide çarpan bir basış seçim 1'in ekran başına cevabını alır,
+       asla 500 değil;
    - kayıt başına `Decidable` çağrılmaz;
    - kapsam süzgeci sorgunun içindedir (M17-04);
    - ad önerisi `ListLockedRecordsOfPage`, `db/queries/worklock.sql`.
@@ -11537,7 +11562,9 @@ CONTROL taşır.
 
 **Kabul.** Her biri CONTROL'lü:
 1. Üç ekranda kilitli haftanın yazması 500 değil, kendi biçiminde kilidin cümlesini verir. CONTROL: açık haftada yazma geçer.
-2. Rozet ve düğmesizlik yalnız kilitli haftanın kaydındadır. CONTROL: aynı sayfada açık haftanın kaydı düğmelidir.
+2. Rozet ve düğmesizlik yalnız kendi iş günü haftası kilitli kayıttadır. CONTROL: aynı sayfada açık haftanın kaydı düğmelidir.
+   - Kendi haftası açık ama önceki günün haftası kilitli kayıt düğmeli çizilir.
+   - Basış kilide çarparsa ekranın kilit cevabını alır, 500 değil.
 3. Rozet okuyucusu sayfa başına tek sorgudur (sorgu sayacı). Kapsam dışı şubenin kaydını döndürmez; CONTROL: merkez görünümü döndürür.
 4. `ErrUnitChanged` ve `ErrUnitBusy` de 500 değildir.
 5. Holding'siz işletmenin kuyruk sayfası, kilitli hafta yokken bayt bayt aynıdır (`TestHoldinglessPanels_AreByteIdenticalToTheGolden`
