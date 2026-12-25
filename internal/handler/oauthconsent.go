@@ -411,6 +411,14 @@ func (a *AdminAuth) oauthApprove(w http.ResponseWriter, r *http.Request) {
 			"tenant_id", id.TenantID(), "actor_id", id.AdminUserID(), "reason", err)
 		a.redirect(w, oauth.ErrorRedirect(p.req.RedirectURI, oauth.ErrorAccessDenied, p.req.State, a.issuer()))
 		return
+	case errors.Is(err, oauth.ErrPendingScope):
+		// Recheck refuses it first (readPending), so reaching here means Recheck regressed: the trace says so, and the
+		// belt answers as V6 does.
+		a.log.Warn("panel: an app's consent named a scope pending approval past the recheck", "client_id", oauth.ClientIDOf(p.req.ClientID),
+			"tenant_id", id.TenantID(), "actor_id", id.AdminUserID())
+		a.short.clear(w, oauth.RequestCookieName)
+		a.redirect(w, oauth.ErrorRedirect(p.req.RedirectURI, oauth.ErrorInvalidScope, p.req.State, a.issuer()))
+		return
 	case err != nil:
 		a.log.Error("panel: an app's consent could not be written", "client_id", oauth.ClientIDOf(p.req.ClientID),
 			"tenant_id", id.TenantID(), "err", err)

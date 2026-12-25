@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -15,6 +16,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/internal/db"
 )
 
 // testKey is a fixed, fake TAPPA_OAUTH_HMAC_KEY for the pure tests.
@@ -267,6 +272,58 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 	pending.Scopes = []string{ScopeShiftsRead, ScopeTimesheetsRead}
 	if _, ok := Recheck(c, pending); ok {
 		t.Fatal("a pending request carrying shifts:read rechecks")
+	}
+}
+
+// errApproveReached is approveStore's answer: the approval reached its transaction.
+var errApproveReached = errors.New("approve reached the store")
+
+// approveStore is a Store that counts the transactions asked of it and opens none.
+type approveStore struct{ calls int }
+
+func (s *approveStore) WithTenant(context.Context, uuid.UUID, db.TxFunc) error {
+	s.calls++
+	return errApproveReached
+}
+func (*approveStore) GetOAuthClient(context.Context, uuid.UUID, *string) (db.ResolvedOAuthClient, error) {
+	return db.ResolvedOAuthClient{}, errApproveReached
+}
+func (*approveStore) GetOAuthCodeByHash(context.Context, string) (db.ResolvedOAuthCode, error) {
+	return db.ResolvedOAuthCode{}, errApproveReached
+}
+func (*approveStore) GetOAuthTokenByHash(context.Context, string) (db.ResolvedOAuthToken, error) {
+	return db.ResolvedOAuthToken{}, errApproveReached
+}
+
+type approveTrail struct{}
+
+func (approveTrail) RecordTx(context.Context, pgx.Tx, audit.Event) (uuid.UUID, error) {
+	return uuid.Nil, nil
+}
+
+// TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite (karar (koordinatör yetkisiyle, 2026-12-25)): Approve's belt --
+// an approval naming shifts:read (pending the USER's approval of its consent sentence), alone or beside an open scope, is
+// ErrPendingScope and asks the store for no transaction, so no code is written. CONTROL: the same approval of an open
+// scope reaches the store.
+func TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite(t *testing.T) {
+	st := &approveStore{}
+	srv, err := NewServer(testKey, st, approveTrail{}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ch := pkcePair(strings.Repeat("v", 43))
+	req := Request{ClientID: uuid.New(), RedirectURI: "https://a.example/cb", ResponseType: ResponseTypeCode, Method: MethodS256,
+		Challenge: ch, State: "s"}
+	for _, scopes := range [][]string{{ScopeShiftsRead}, {ScopeShiftsRead, ScopeTimesheetsRead}} {
+		req.Scopes = scopes
+		if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); !errors.Is(err, ErrPendingScope) || st.calls != 0 {
+			t.Fatalf("%v: %v after %d transaction(s); want ErrPendingScope and none", scopes, err, st.calls)
+		}
+	}
+	req.Scopes = []string{ScopeTimesheetsRead}
+	if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); errors.Is(err, ErrPendingScope) ||
+		!errors.Is(err, errApproveReached) || st.calls != 1 {
+		t.Fatalf("CONTROL: an open scope's approval: %v after %d transaction(s); want the store reached once", err, st.calls)
 	}
 }
 

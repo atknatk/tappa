@@ -1362,7 +1362,7 @@ components:
             "employment:read": An employee's branch, employment details and pay type (GET /v1/employees/{ref}/employment). employees:read does not open it.
             "employment:write": Changing an employee's branch, employment details and pay type (PUT /v1/employees/{ref}/employment). employees:write does not open it.
             "manual-records:read": The records the business's managers entered by hand, with their status (GET /v1/manual-records). punches:read does not open it.
-            "shifts:read": The business's planned shifts (GET /v1/shifts). timesheets:read and punches:read do not open it.
+            "shifts:read": The business's planned shifts (GET /v1/shifts). timesheets:read and punches:read do not open it. Not grantable yet -- its consent sentence is waiting for approval, and an authorization request that names it is refused with invalid_scope.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key

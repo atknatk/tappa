@@ -92,7 +92,8 @@ var KnownScopes = []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeEmploym
 // approval. No app is granted one: Authorize refuses a request naming one as invalid_scope before the consent page is
 // drawn (its sentence never renders), Recheck refuses a pending request that carries one, and the operator console's
 // registration refuses one (internal/handler/operator, appScopes). A token cannot carry one either: a code is written only
-// by the consent's Approve after Recheck, a grant only from a code, and a refresh only narrows its grant.
+// by the consent's Approve -- after Recheck, and Approve refuses one itself (ErrPendingScope, its belt) --, a grant only
+// from a code, and a refresh only narrows its grant.
 //
 // 🔴 A word leaves this list only in the change that records the USER's approval of its sentence, written by the
 // coordinator -- never on a builder's or an agent's judgment. Every word here must be in KnownScopes (the list is a gate,

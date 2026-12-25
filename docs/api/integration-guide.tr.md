@@ -1347,7 +1347,7 @@ curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
   sonraki okumasında doğru gelir.
 - Yalnız `from`, `to`, `location`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme
   askıdayken bu uç açık kalır ([11](#suspension)). Bir tokenın `shifts:read`'e ihtiyacı vardır
-  ([13.2](#oauth-scopes)); bu kapsam henüz hiçbir uygulamaya verilemez: onay cümlesi onay bekliyor.
+  ([13.2](#oauth-scopes)); bu kapsam henüz hiçbir uygulamaya verilemez: onay cümlesi kullanıcının kararını bekliyor.
 
 <a id="webhooks"></a>
 ## 10. Webhook'lar
@@ -1616,7 +1616,7 @@ kaydedilmesini isteyin.
 | `manual-records:read` | `GET /v1/manual-records` |
 | `shifts:read` | `GET /v1/shifts` |
 
-- **`shifts:read` henüz verilemez**: onay cümlesi onay bekliyor. O zamana dek onu adlandıran bir yetkilendirme isteği
+- **`shifts:read` henüz verilemez**: onay cümlesi kullanıcının kararını bekliyor. O zamana dek onu adlandıran bir yetkilendirme isteği
   onay sayfası gösterilmeden `invalid_scope` ile reddedilir, bu yüzden hiçbir işletme onu bir uygulamaya veremez.
 - **Hiçbir kapsam bir başkasını içermez**: `employees:write`, `GET /v1/employees`'u açmaz.
 - `GET /v1/business` her kapsamdan bir tokena açıktır ([13.9](#oauth-api)).

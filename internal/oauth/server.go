@@ -57,6 +57,9 @@ var (
 	ErrNotOwner        = errors.New("oauth: only an active owner of the business approves an app")
 	ErrSuspended       = errors.New("oauth: the business is suspended")
 	ErrIntegrationsOff = errors.New("oauth: the operator turned this business's integrations off")
+	// ErrPendingScope is an approval naming a scope that waits for the USER's approval of its consent sentence
+	// (pendingUserApproval): Approve's belt behind Authorize's and Recheck's refusal -- no code is written.
+	ErrPendingScope = errors.New("oauth: a scope waits for the approval of its consent sentence")
 )
 
 // errClientGone is a minting transaction's rollback because the client left or D ran out (never
@@ -219,7 +222,15 @@ func (s *Server) IntegrationsOff(ctx context.Context, tenantID uuid.UUID) (bool,
 // suspended (the suspension ring has already refused -- this is the belt) nor closed by the operator
 // (§11.4), and the code is inserted -- 60 seconds, bound to the client, the matched registered URI,
 // the scopes, the challenge and the approver. The caller has re-run V1-V7 against the live client.
+//
+// THE BELT (karar (koordinatör yetkisiyle, 2026-12-25)): a scope pending the USER's approval is refused here too, before
+// anything is minted or read -- a code is the only way into a grant, so a second caller that skipped Recheck still writes
+// none. ExchangeCode, Refresh and the /v1 resolver are not belted (a named cost): their scopes come from a code, and a
+// refresh only narrows its grant.
 func (s *Server) Approve(ctx context.Context, tenantID, adminID uuid.UUID, r Request) (Value, error) {
+	if anyPending(r.Scopes) {
+		return Value{}, ErrPendingScope
+	}
 	code, err := Mint(KindCode)
 	if err != nil {
 		return Value{}, err
