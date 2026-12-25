@@ -11569,7 +11569,9 @@ CONTROL taşır.
 2. Rozet ve düğmesizlik yalnız kendi iş günü haftası kilitli kayıttadır. CONTROL: aynı sayfada açık haftanın kaydı düğmelidir.
    - Kendi haftası açık ama önceki günün haftası kilitli kayıt düğmeli çizilir.
    - Basış kilide çarparsa ekranın kilit cevabını alır, 500 değil.
-3. Rozet okuyucusu sayfa başına tek sorgudur (sorgu sayacı). Kapsam dışı şubenin kaydını döndürmez; CONTROL: merkez görünümü döndürür.
+3. Rozet okuyucusu (sorgu sayacı, karar (koordinatör yetkisiyle, 2026-12-25)): kilitli aday yoksa 1 ifade; varsa sayfa boyundan
+   bağımsız 3 ifade (küme + dilim + kişilerin gün dönümleri); asla kayıt başına değil. Okuma anının iş günü (`tenant.RecordDay`)
+   Go'daki çözücüden geldiği için tek ifadeye sığmaz. Kapsam dışı şubenin kaydını döndürmez; CONTROL: merkez görünümü döndürür.
 4. `ErrUnitChanged` ve `ErrUnitBusy` de 500 değildir.
 5. Holding'siz işletmenin kuyruk sayfası, kilitli hafta yokken bayt bayt aynıdır (`TestHoldinglessPanels_AreByteIdenticalToTheGolden`
    yeşil kalır).
