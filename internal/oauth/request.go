@@ -48,11 +48,11 @@ const (
 	// sign-in and the page. The worst case V2, V6 and V7 admit (a 512-byte URI, every scope of the
 	// closed set, a 1024-byte state of characters JSON escapes) sealed to 3875 bytes with the name
 	// while the scopes travelled as words (00167's eight). Since the bit set (ADR 0047's note of
-	// 2026-12-25) the scopes cost the digits of one integer: the same worst case seals to 3686 bytes
-	// with eight scopes and 3688 with sixteen (TestOAuthRequest_TheCookieHasASizeBound computes it
-	// from scopeBits' length). The bound refuses anything past it (ErrRequestTooLarge) should a rule
-	// widen. 3900 with the attributes (Path, Max-Age, HttpOnly, Secure, SameSite: about 60 bytes)
-	// stays under RFC 6265 §6.1's 4096.
+	// 2026-12-25) the scopes cost the decimal digits of one integer, whatever their words: a new
+	// position adds a digit at most now and then. TestOAuthRequest_TheCookieHasASizeBound computes the
+	// worst case from scopeBits' length and from sixteen positions, and states both. The bound refuses
+	// anything past it (ErrRequestTooLarge) should a rule widen. 3900 with the attributes (Path,
+	// Max-Age, HttpOnly, Secure, SameSite: about 60 bytes) stays under RFC 6265 §6.1's 4096.
 	MaxRequestCookieBytes = 3900
 )
 
@@ -103,6 +103,7 @@ var scopeBits = []string{
 	ScopeEmploymentRead,    // 5
 	ScopeEmploymentWrite,   // 6
 	ScopeManualRecordsRead, // 7
+	ScopeShiftsRead,        // 8 (00173, M17-44; position fixed by the coordinator, 2026-12-25)
 }
 
 // scopeMaskOf is the bit set of a canonical scope list; false for an empty, non-canonical or unknown

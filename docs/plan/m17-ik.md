@@ -10761,6 +10761,9 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
     Bugün gövde 2858 bayt (3811 karakter), toplam 3875.
   - `,"shifts:read"` gövdeye 14 bayt ekler: gövde 2872 bayt (3830 karakter), toplam **3894**. Sınıra 6 bayt kalır.
   - M17-45 ve M17-47'nin kapsamları da gelirse sınır aşılır.
+  - *Sonra (koordinatör kararı, 2026-12-25):* kapsamlar çerezde bit kümesidir (ADR 0047'nin notu). `shifts:read` 8. konumdur;
+    dokuz konumun kümesi 511 (üç hane, sekizinki 255 gibi), en kötü durum sekiz konumunkiyle aynı. Yukarıdaki 3894 kelime biçiminin
+    tarihidir; pin düştü, boyut testi en kötü durumu `scopeBits`'in uzunluğundan hesaplar.
 - **Migration numarası:** 00169–00172 M16 Faz H'ye ayrılmıştır (`deploy/README.md:7154`). Faz F'nin geri kalanı için 00173–00177
   bu kartın committinde tabloya girer (seçim 9; yeniden numaralandı, aşağıda).
 
@@ -11053,6 +11056,9 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
     - Bütçe kararı (sınır, kodlama ya da kapsamların çerezde taşınma biçimi) Faz F'nin ortak işidir: Faz F çerez kararı (koordinatör,
       09:00Z listesi); karar tek yerde iner.
     - M17-44'ün kapsam kodu o karardan önce birleşmez. Pin o kararın değeriyle yazılır; bugünkü sınırla değer 3894'tür.
+    - *Karar indi (koordinatör, 2026-12-25):* bit kümesi; ortak dal `81ed6803`, bu dala `--no-ff` birleşmeyle geldi. `shifts:read`
+      bit 8; 3894 pini düştü; `TestOAuthRequest_TheCookieHasASizeBound` dokuz konumu hesaplar (sekiz konumla aynı üç haneli küme),
+      sekiz ve on altı konumun ölçüleri (3686, 3688) bit kümesi notunun pinleridir.
     - Depo geneli öteki sayım sabitleri kodla birlikte ölçülür ve güncellenir:
       - `cmd/tappa/storekeyshape_test.go`: sorgu sayısı ortak dalda `f49b2f9d` bugün 493 (`storekeyshape_test.go:1827`); seçim 8'in
         şekline göre bir ya da iki artar;
@@ -12300,7 +12306,7 @@ CONTROL taşır.
      - değilse **00173'ün** CHECK'leri ve gövdeleri bayt bayt geri gelir.
 
      Kendi `lock_timeout`'u vardır (00167'nin biçimi). Yürüyüş testleri `lockForDowns` ve set-aside deseniyle yürür. Faz F'nin dolu
-     veritabanı yürüyüşü (`TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase`, `internal/db/fazf_populated_test.go:148`) 00173 ve
+     veritabanı yürüyüşü (`TestFazF_TheMigrationsRunOnAPopulatedDatabase`, `internal/db/fazf_populated_test.go:151`; M17-44 adını değiştirdi) 00173 ve
      00174'le birlikte bu dosyayı da yürür.
    - **Gövde testlerinin devri** (Y1):
      - `TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`'in *"the live bodies are 00167's (the newest)"* iddiası, gövdeyi

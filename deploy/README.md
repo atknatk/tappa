@@ -7436,6 +7436,8 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00166 | M17-42 | **`tenants` AE**: iki sütun ve CHECK, tek tarama (`00166:267-271`); `operator_audit_log` AE | reddeder: işaretli işletme (`:987-990`) |
 | 00167 | M17-43 | sıcak değil; ama `employee_unit_assignments`, dört OAuth tablosu ve `operator_audit_log` tek ifadede AE (`00167:50-51`) — OAuth'lu her `/v1` isteği token tablosunu okur ve bekler | reddeder: `/v1`'den yazılmış birim satırı (`:854-856`) ya da üç yeni kapsamdan birini taşıyan uygulama, onay, kod veya token (`:858-867`) |
 | 00168 | M17-46 | **`tenants`, `transaction_voids`, `punch_events`, `admin_preferences` tek ifadede AE** (`00168:75`) | reddeder: iptal olayı (`:428-430`), duyuru kapatması (`:432-434`), gövde kayması (`:436-439`) |
+| 00173 | M17-44 | sıcak değil; ama dört OAuth tablosu tek ifadede AE (`00173:27`) — OAuth'lu her `/v1` isteği token tablosunu okur ve bekler | reddeder: `shifts:read` taşıyan uygulama, izin, kod ya da token (`:293-298`) |
+| 00174 | M17-44 | `planned_shifts` SHARE, işlem içinde, `CONCURRENTLY` yok (`00174:29`): replace-day yazmaları yapım boyunca bekler, dokunuş planı okumaz | reddetmez; `DROP INDEX` `planned_shifts`'e AE alır (`:33`) |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -7578,7 +7580,7 @@ yeni bir kişisel veri tablosu eklemez (00163–00168'de `CREATE TABLE` yok), bu
 ### Ayrılmış numaralar 00169–00177 — durum (2026-12-25, bütün uzak dallar)
 
 Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168 ile 00169–00172'yi taşır. Bu bölüm tabloyu
-değiştirmez. 00173–00177'nin sahipleri koordinatörün 2026-12-25 numaralamasıdır: M17-44'ün indeks dosyası 00177'den 00174'e
+değiştirmez (M17-44'ün birleşmesi 00173–00177 satırını ve 00173, 00174'ün kilit satırlarını getirir). 00173–00177'nin sahipleri koordinatörün 2026-12-25 numaralamasıdır: M17-44'ün indeks dosyası 00177'den 00174'e
 yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `git ls-tree --name-only <dal> db/migrations/` ile okundu:
 
 | Numara | Sahibi | Durum |

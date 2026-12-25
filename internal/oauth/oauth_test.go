@@ -688,6 +688,7 @@ func TestOAuthRequest_TheScopeBitsAreFrozen(t *testing.T) {
 		5: "employment:read",
 		6: "employment:write",
 		7: "manual-records:read",
+		8: "shifts:read", // 00173 (M17-44); the coordinator fixed 9 for leave:read and 10 for weeks:write (2026-12-25)
 	}
 	if len(scopeBits) < len(frozen) {
 		t.Fatalf("scopeBits has %d positions, %d were given: a position was removed", len(scopeBits), len(frozen))
@@ -837,7 +838,10 @@ func TestOAuthRequest_AnUnreadableScopeSetIsRefused(t *testing.T) {
 //
 // SINCE THE BIT SET (ADR 0047's note of 2026-12-25) the scopes are one integer: the worst case is
 // computed from scopeBits' length -- every bit of the list set -- and from sixteen positions, which
-// must fit too; 3686 bytes with eight and 3688 with sixteen, both pinned. The bound stays 3900.
+// must fit too. The list's own case is computed, never pinned: since 00173 (M17-44) it has nine
+// positions, a set of 511 -- three digits, as eight positions' 255 -- so it seals to the eight-position
+// size, 3686 bytes; sixteen positions (65535, five digits) seal to 3688. Those two encodings are pinned
+// by position count, not by the list. The bound stays 3900.
 func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 	h := mustHasher(t)
 	_, ch := pkcePair(strings.Repeat("v", 43))
@@ -872,6 +876,8 @@ func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 	if n := len(RequestCookieName) + 1 + len(worst); n != sized(len(scopeBits)) {
 		t.Fatalf("the worst admitted case is %d bytes, the computed one %d", n, sized(len(scopeBits)))
 	}
+	t.Logf("the worst admitted case with scopeBits' %d positions: %d bytes (the bound %d); with sixteen: %d",
+		len(scopeBits), sized(len(scopeBits)), MaxRequestCookieBytes, sized(max(16, len(scopeBits))))
 	for _, positions := range []int{len(scopeBits), max(16, len(scopeBits))} {
 		if n := sized(positions); n > MaxRequestCookieBytes {
 			t.Fatalf("with %d scopes the worst case is %d bytes, past the bound %d", positions, n, MaxRequestCookieBytes)

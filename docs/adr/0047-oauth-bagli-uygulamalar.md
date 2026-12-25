@@ -1801,5 +1801,12 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   Onay ekranının cümlesi (*"See your employees' planned shifts"*) yer tutucudur, kullanıcı onayı bekler.
 - **Eş mekân yoktur:** plan satırının kişisi ve mekânı işletmenin kendisinindir (FK); §8.5'in süzgecine iş düşmez, holding
   fonksiyonu çağrılmaz. Token ve anahtar aynı satırları okur.
-- **Çerez bütçesi:** bekleyen isteğin çerezinin en kötü durumu 3875'ten 3894'e çıkar (`MaxRequestCookieBytes` 3900 kalır); sınır
-  kararı Faz F'nin ortak işidir.
+- **Çerez (bit kümesi notunun üstüne):** `shifts:read` `scopeBits`'in **8.** konumudur (koordinatör kararı, 2026-12-25; 9
+  `leave:read`'e, 10 `weeks:write`'a ayrıldı, birleşme sırası ne olursa olsun). Dokuz konumun kümesi 511'dir, sekizinki 255 gibi üç
+  hane: en kötü durum sekiz konumunkiyle aynıdır. `TestOAuthRequest_TheCookieHasASizeBound` onu `scopeBits`'in uzunluğundan hesaplar,
+  sabitlemez; sınır 3900 kalır. `TestOAuthRequest_TheScopeBitsAreFrozen` 8. konumu adıyla dondurur.
+- **Onay cümlesi USER onayı bekler; o zamana dek kapsam verilemez** (koordinatör kararı, 2026-12-25). `internal/oauth`'taki
+  `pendingUserApproval` listesi bugün tam olarak `shifts:read`'tir: `Authorize` (V6) onu adlandıran isteği onay sayfası çizilmeden
+  `invalid_scope` ile reddeder, `Recheck` onu taşıyan bekleyen isteği reddeder, `Approve` kod yazmadan reddeder (`ErrPendingScope`),
+  operatörün kaydı Go'da reddeder. SQL listeleri onu taşır (00173). `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz
+  (adlı bedel: kod yalnız `Approve`'dan gelir, refresh yalnız daraltır). Listeden çıkış yalnız USER onayını yazan değişiklikte olur.
