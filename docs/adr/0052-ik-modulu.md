@@ -2050,7 +2050,7 @@ numara 00175 (bütün uzak dallar, 2026-12-25, yeniden ölçüldü). Uygulanmı�
 8. **Plan maliyeti ve kapsam.** CI 51840300637'nin günlüğü (M17-48, *"Plan maliyeti"*); `internal/domain/overtime` ve
    `internal/domain/parity` %100,0.
 9. **Güvenlik denetimi.** tappa-security-auditor, `3f79c9a5..842f8c98`, ONAY (2026-12-25); bir DÜŞÜK (bekleyen kapsam SQL'de değil
-   Go'da: `op_register_oauth_client` ve `op_set_oauth_client_scopes` bekleyen kapsamı SQL'de kabul eder) `m17-pending-sql-pin` (kaynak taraması testi; incelemede, sonraki partide).
+   Go'da: `op_register_oauth_client` ve `op_set_oauth_client_scopes` bekleyen kapsamı SQL'de kabul eder) `m17-pending-sql-pin` (kaynak taraması testi; lens ONAY (yeniden inceleme), parti 14'te; iki DÜŞÜK (Y1, Y2) `m17-pending-sql-pin-2`'de).
 10. **Kişisel veri.** U7 cevaplanmadı; (b) yürürlükte, tarama değişmedi; U7 tipi açarsa yeniden açılır.
 11. **Devir.** T332–T335 (`docs/backlog.md`).
 12. **Sevk.** Q13 kapısı kapalı; M17 — Faz F dahil — `main`'e alınmaz. Üretim pilotu ve H1–H4 kullanıcı adımıdır (M17-48 satır 21).
