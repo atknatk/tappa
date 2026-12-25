@@ -111,9 +111,10 @@ anahtar koyar (kapalı hata koduna yeni kod: v1 sözleşme değişikliği). Seç
 >   isteği yazmaz, `leave_records.origin`'e `api` eklenmez.
 > - §4'ün M17-47 satırı ve §5'in talep onayı ve iptal yazma satırları: **M17-47 yalnız kilit yayılımıdır** (D6: RMS'in hafta kilidi
 >   Taptime'a itilir; kapsam (ad önerisi `weeks:write`, ad ve onay cümlesi kullanıcı onayına bağlı); kilitli haftaya geç dokunuş yazılır ve `flag` olur). Onay, ret ve iptal Taptime'da kalır.
-> - RMS'in izin isteği, karar (onay/ret) ve iptal **yazması D1'in dışındadır** ve hiçbir kart onu kapsamaz. Yeri 30 Aralık kullanıcı
->   paketinin maddesidir: *"RMS'in izin isteği, karar ve iptal yazması (U1–U3)"* — koordinatöre göre D1 gereği sorulmaz. Bir gün
->   istenirse D1'in iki satırı değişir; bunun için yeni, tarihli bir kullanıcı kararı gerekir.
+> - RMS'in izin isteği, karar (onay/ret) ve iptal **yazması D1'in dışındadır** ve hiçbir kart onu kapsamaz. 30 Aralık kullanıcı
+>   paketinde yalnız bilgi satırıdır: *"RMS'in izin isteği, karar ve iptal yazması (U1–U3)"*. Kullanıcıya soru olarak
+>   **sorulmaz**: D1 bu üçünü zaten cevaplar (koordinatörün kararı, 2026-12-25). Bir gün istenirse D1'in iki satırı değişir; bunun
+>   için yeni, tarihli bir kullanıcı kararı gerekir.
 
 | Kart | Gereken cevap | Not |
 |---|---|---|
@@ -131,7 +132,7 @@ A–E kartlarının Faz F'ye bıraktığı maddeler. ✓ = bu taslakta yeri var;
 
 | Madde | Kaynak | Bu taslakta | Önerilen yer |
 |---|---|---|---|
-| ~~`leave_records.origin`'e `api` (CHECK genişler)~~ | M17-20 | ~~✓ §4 M17-45~~ | ~~M17-45~~ — **2026-12-25:** kalktı; M17-45 okumadır, RMS izin isteği yazmaz (§4'ün notu; RMS'in yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister) |
+| ~~`leave_records.origin`'e `api` (CHECK genişler)~~ | M17-20 | ~~✓ §4 M17-45~~ | ~~M17-45~~ — **2026-12-25:** kalktı; M17-45 okumadır, RMS izin isteği yazmaz (D1 *"İzin isteği \| Taptime"*, §4'ün notu; RMS'in yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister) |
 | Düzeltmeler akışta (K-6) | ADR 0052, ADR 0028 | ✓ K-6 | M17-46 |
 | Çalışan kodu (Q75) | M17-05 | ✓ Q75 | M17-43 |
 | ~~Talep onayı `/v1`'den~~ | M17-33 | ~~✓ §4 M17-47~~ | ~~M17-47~~ — **2026-12-25:** kalktı; talep kararı Taptime'da (D1, §4'ün notu; `/v1` kararı D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister) |
