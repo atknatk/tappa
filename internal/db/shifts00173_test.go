@@ -17,6 +17,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/atknatk/tappa/internal/store"
 )
 
 const (
@@ -184,8 +186,8 @@ func TestShiftsRead00173_TheScopeSetIsOneSet(t *testing.T) {
 	}
 }
 
-// TestShiftsRead00173_TheDown (Kabul 9): over an app and a grant carrying shifts:read it refuses (55000) and changes
-// nothing; as tappa_app it refuses at its runner guard (42501); run, the four CHECKs are 00167's texts, VALID, and both
+// TestShiftsRead00173_TheDown (Kabul 9): over an app, a grant, a code or a token carrying shifts:read -- each arm alone --
+// it refuses (55000) and changes nothing; as tappa_app it refuses at its runner guard (42501); run, the four CHECKs are 00167's texts, VALID, and both
 // functions 00167's bodies, owner and grants as they were; the Up's precondition refuses a body that drifted after
 // 00167 (55000 naming the rebase) and changes nothing; the Up again gives HEAD's CHECKs and bodies back.
 func TestShiftsRead00173_TheDown(t *testing.T) {
@@ -238,6 +240,24 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 			}
 		}},
 		{"a grant with shifts:read", func(sp pgx.Tx) { w.grant(t, ctx, sp, []string{"shifts:read"}) }},
+		// The code's and the token's arms alone: neither row's grant nor app carries the scope.
+		{"a code with shifts:read", func(sp pgx.Tx) {
+			if _, err := sp.Exec(ctx, `INSERT INTO oauth_codes (tenant_id, code_hash, client_id, created_by, redirect_uri, scopes, code_challenge)
+			                           VALUES ($1, $2, $3, $4, $5, '{shifts:read}', $6)`,
+				w.tenant, randHash(t), w.client, w.owner, oauthGoodRedirect, strings.Repeat("c", 43)); err != nil {
+				t.Fatalf("write a code: %v", err)
+			}
+		}},
+		{"a token with shifts:read", func(sp pgx.Tx) {
+			grant, _, _ := w.grant(t, ctx, sp, []string{"timesheets:read"})
+			if err := oauthAs(t, ctx, sp, w.tenant, func(q *store.Queries, _ pgx.Tx) error {
+				_, err := q.InsertOAuthToken(ctx, store.InsertOAuthTokenParams{TenantID: w.tenant, GrantID: grant, Kind: "access",
+					TokenHash: randHash(t), Scopes: []string{"shifts:read"}})
+				return err
+			}); err != nil {
+				t.Fatalf("write a token: %v", err)
+			}
+		}},
 	} {
 		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 			c.plant(sp)
@@ -304,6 +324,33 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 			}
 			if !maps.Equal(checks(sp), at167) {
 				t.Errorf("the refused Up over a drifted %s changed a CHECK", f[0])
+			}
+		})
+	}
+
+	// The CHECKs' half of the precondition (the coordinator's decision, 2026-12-25; the chain's rule): a scope CHECK
+	// that changed after 00167 is the same 55000, and the drifted CHECK is left as it was.
+	for _, c := range [][3]string{
+		{"oauth_clients", "oauth_clients_allowed_scopes_shape", "allowed_scopes"},
+		{"oauth_grants", "oauth_grants_scopes_shape", "scopes"},
+		{"oauth_codes", "oauth_codes_scopes_shape", "scopes"},
+		{"oauth_tokens", "oauth_tokens_scopes_shape", "scopes"},
+	} {
+		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+			aiExec(t, ctx, sp, `ALTER TABLE public.`+c[0]+` DROP CONSTRAINT `+c[1]+`,
+			    ADD CONSTRAINT `+c[1]+` CHECK (`+c[2]+` IS NULL OR cardinality(`+c[2]+`) > 0)`)
+			drifted := checks(sp)
+			if maps.Equal(drifted, at167) {
+				t.Fatalf("PREMISE: the drift of %s changes nothing", c[1])
+			}
+			err := opTry(t, ctx, sp, up)
+			var pg *pgconn.PgError
+			if !errors.As(err, &pg) || pg.Code != sqlstatePrerequisiteState || !strings.Contains(pg.Message, "migration 00173 (M17-44)") ||
+				!strings.Contains(pg.Message, "four scope CHECKs") || !strings.Contains(pg.Message, "rebase this file onto it") {
+				t.Errorf("the Up over a drifted %s answered %v, want 55000 naming 00173's CHECK precondition", c[1], err)
+			}
+			if !maps.Equal(checks(sp), drifted) {
+				t.Errorf("the refused Up over a drifted %s changed a CHECK", c[1])
 			}
 		})
 	}

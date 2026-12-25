@@ -11058,6 +11058,11 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - `externalRef`'i NULL lokasyon süzgeçle seçilemez (seçim 12).
 - Departman `dep_` + Taptime kimliğiyle anılır, `/v1` anahtarı yoktur (seçim 13).
 - Çerez bütçesi: 6 baytlık pay, Faz F'nin ortak kararı (Kabul 12).
+- İmlecin sınırı indeks koşulu olmayabilir (Kabul 14; karar (koordinatör, 2026-12-25)): EXPLAIN testi yalnız `work_date` aralığını
+  `Index Cond` diye sınar. İmleç sınırı `Filter` ise sayfa yine aralığın indeksiyle sınırlıdır. Yeni indeks yok; M17-48'in büyük
+  koşusunda ölçülen sayılarla yeniden bakılır.
+- RMS işareti okunamadığında 503 (S7) yalnız sahte bir okuyucuyla sınanır (`internal/handler/api/shifts_test.go`); gerçek okuyucunun o
+  dalı kod incelemesiyle doğrudur, DB testi yoktur (güvenlik denetimi DÜŞÜK 2; karar (koordinatör, 2026-12-25)).
 - M17-44b'ye kadar bağlı işletmede plan panelden yazılmaya devam eder: D5 (a)'nın kapanışı o kartla gelir (seçim 5).
 - M17-44b'ye taşınanlar: işaretle plan yazması arasındaki yarış, etiket ve dilimin iki kaynaktan gelmesi (S4).
 

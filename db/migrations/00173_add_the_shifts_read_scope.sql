@@ -25,11 +25,66 @@ SET LOCAL lock_timeout = '1s';
 
 LOCK TABLE public.oauth_clients, public.oauth_grants, public.oauth_codes, public.oauth_tokens IN ACCESS EXCLUSIVE MODE;
 
--- THE STATE THIS FILE REPLACES (00167's way): both bodies are replaced whole, so each must still be 00167's -- a
--- migration in between that changed one would be silently undone.
+-- THE STATE THIS FILE REPLACES (00167's way): the four CHECKs and both bodies are replaced whole, so each must still be
+-- 00167's -- a migration in between that changed one would be silently undone. The bodies are compared by digest
+-- (md5(prosrc)). The CHECKs are compared in pg_get_constraintdef's form, and the expected form is POSTGRESQL'S OWN, never a
+-- hand-typed one (the coordinator's decision, 2026-12-25): 00167's four expressions, copied verbatim, are put on a
+-- scratch table whose columns mirror the real ones' names and type, and each real CHECK must deparse to its scratch twin
+-- (NOT VALID is not part of the state). The scratch table is temporary and dropped right after the check (ON COMMIT
+-- DROP is the belt; the explicit DROP is also what keeps sqlc, which reads the migrations as the schema, from generating
+-- a model of it). 00174 and 00175 check 00173's texts the same way.
+CREATE TEMP TABLE IF NOT EXISTS m00173_expected_scope_checks (
+    allowed_scopes text[],
+    scopes         text[],
+    CONSTRAINT m00173_clients CHECK (
+        array_ndims(allowed_scopes) = 1 AND cardinality(allowed_scopes) > 0
+        AND array_position(allowed_scopes, NULL) IS NULL
+        AND allowed_scopes <@ '{timesheets:read,employees:read,employees:write,locations:write,punches:read,employment:read,employment:write,manual-records:read}'::text[]),
+    CONSTRAINT m00173_grants_and_codes CHECK (
+        array_ndims(scopes) = 1 AND cardinality(scopes) > 0
+        AND array_position(scopes, NULL) IS NULL
+        AND scopes <@ '{timesheets:read,employees:read,employees:write,locations:write,punches:read,employment:read,employment:write,manual-records:read}'::text[]),
+    CONSTRAINT m00173_tokens CHECK (
+        scopes IS NULL
+        OR (array_ndims(scopes) = 1 AND cardinality(scopes) > 0
+            AND array_position(scopes, NULL) IS NULL
+            AND scopes <@ '{timesheets:read,employees:read,employees:write,locations:write,punches:read,employment:read,employment:write,manual-records:read}'::text[]))
+) ON COMMIT DROP;
+
 -- +goose StatementBegin
 DO $$
 BEGIN
+    IF (SELECT pg_catalog.replace(pg_catalog.pg_get_constraintdef(c.oid), ' NOT VALID', '')
+          FROM pg_catalog.pg_constraint c
+         WHERE c.conrelid = 'public.oauth_clients'::pg_catalog.regclass AND c.conname = 'oauth_clients_allowed_scopes_shape')
+         IS DISTINCT FROM
+       (SELECT pg_catalog.pg_get_constraintdef(x.oid)
+          FROM pg_catalog.pg_constraint x
+         WHERE x.conrelid = 'pg_temp.m00173_expected_scope_checks'::pg_catalog.regclass AND x.conname = 'm00173_clients')
+       OR (SELECT pg_catalog.replace(pg_catalog.pg_get_constraintdef(c.oid), ' NOT VALID', '')
+          FROM pg_catalog.pg_constraint c
+         WHERE c.conrelid = 'public.oauth_grants'::pg_catalog.regclass AND c.conname = 'oauth_grants_scopes_shape')
+         IS DISTINCT FROM
+       (SELECT pg_catalog.pg_get_constraintdef(x.oid)
+          FROM pg_catalog.pg_constraint x
+         WHERE x.conrelid = 'pg_temp.m00173_expected_scope_checks'::pg_catalog.regclass AND x.conname = 'm00173_grants_and_codes')
+       OR (SELECT pg_catalog.replace(pg_catalog.pg_get_constraintdef(c.oid), ' NOT VALID', '')
+          FROM pg_catalog.pg_constraint c
+         WHERE c.conrelid = 'public.oauth_codes'::pg_catalog.regclass AND c.conname = 'oauth_codes_scopes_shape')
+         IS DISTINCT FROM
+       (SELECT pg_catalog.pg_get_constraintdef(x.oid)
+          FROM pg_catalog.pg_constraint x
+         WHERE x.conrelid = 'pg_temp.m00173_expected_scope_checks'::pg_catalog.regclass AND x.conname = 'm00173_grants_and_codes')
+       OR (SELECT pg_catalog.replace(pg_catalog.pg_get_constraintdef(c.oid), ' NOT VALID', '')
+          FROM pg_catalog.pg_constraint c
+         WHERE c.conrelid = 'public.oauth_tokens'::pg_catalog.regclass AND c.conname = 'oauth_tokens_scopes_shape')
+         IS DISTINCT FROM
+       (SELECT pg_catalog.pg_get_constraintdef(x.oid)
+          FROM pg_catalog.pg_constraint x
+         WHERE x.conrelid = 'pg_temp.m00173_expected_scope_checks'::pg_catalog.regclass AND x.conname = 'm00173_tokens') THEN
+        RAISE EXCEPTION 'migration 00173 (M17-44) widens the four scope CHECKs as migration 00167 left them, and a constraint is not in that state -- a migration in between changed it, and this file would silently undo that; rebase this file onto it. Migrate in order. Nothing was changed.'
+            USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
     IF (SELECT pg_catalog.md5(p.prosrc) FROM pg_catalog.pg_proc p
             WHERE p.oid = pg_catalog.to_regprocedure('public.op_register_oauth_client(text, text, text[], text[], text, text)'))
          IS DISTINCT FROM 'cda9c350fee577e5fbff0ec21e241ee8'
@@ -42,6 +97,7 @@ BEGIN
 END
 $$;
 -- +goose StatementEnd
+DROP TABLE m00173_expected_scope_checks;
 
 ALTER TABLE public.oauth_clients
     DROP CONSTRAINT oauth_clients_allowed_scopes_shape,
