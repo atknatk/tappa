@@ -214,8 +214,8 @@ func TestQueueRecord_TheExemptionListIsNotAWildcard(t *testing.T) {
 		}
 	}
 	if len(queueOnlyDifferences)+len(setAfterMapping) >= rt.NumField() {
-		t.Fatalf("every field of Record is exempt (%d of %d); the comparison checks nothing",
-			len(queueOnlyDifferences), rt.NumField())
+		t.Fatalf("every field of Record is exempt (%d queue-only + %d set after mapping, of %d); the comparison checks nothing",
+			len(queueOnlyDifferences), len(setAfterMapping), rt.NumField())
 	}
 }
 

@@ -14,7 +14,8 @@ import (
 // (ledger.UseWeekLocks), and an unwired reader draws no badge without a word -- the lock's gate still refuses the press,
 // so nothing would go red. This holds the wiring: across cmd/tappa's shipped sources ledger.NewReader is called exactly
 // once, from run(), into one variable; that variable -- the one reader the served router's panel and API are handed --
-// gets UseWeekLocks(worklock.Badges{}) exactly once, before run() hands it to anything. A reader built anywhere else, a
+// gets UseWeekLocks(worklock.Badges{}) exactly once, before run() hands it to anything (as an argument, &reader, a struct
+// literal's field or another variable's value). A reader built anywhere else, a
 // dropped or nil wiring, or a wiring after the reader was handed out is red.
 func TestRun_WiresTheQueuesWeekLockBadge(t *testing.T) {
 	dir := filepath.Join(repoRoot, "cmd", "tappa")
@@ -84,17 +85,33 @@ func TestRun_WiresTheQueuesWeekLockBadge(t *testing.T) {
 	if lit, ok := w.Args[0].(*ast.CompositeLit); !ok || qualName(lit.Type) != "worklock.Badges" {
 		t.Errorf("run() wires the badge with %T, want worklock.Badges{} (nil draws no badge)", w.Args[0])
 	}
-	// The reader is handed out when it is first an argument of a call: the wiring must come before.
+	// The reader is handed out at its first use that is not a selection on it (records.UseParity, records.UsesParity) or
+	// its own assignment: a call's argument, &reader, a struct literal's field, another variable's value. The wiring must
+	// come before that.
+	skip := map[*ast.Ident]bool{}
+	ast.Inspect(runBody, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == reader {
+				skip[id] = true
+			}
+		case *ast.AssignStmt:
+			if len(x.Rhs) == 1 {
+				if c, ok := x.Rhs[0].(*ast.CallExpr); ok && qualName(c.Fun) == "ledger.NewReader" {
+					for _, l := range x.Lhs {
+						if id, ok := l.(*ast.Ident); ok {
+							skip[id] = true
+						}
+					}
+				}
+			}
+		}
+		return true
+	})
 	first := token.NoPos
 	ast.Inspect(runBody, func(n ast.Node) bool {
-		c, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		for _, a := range c.Args {
-			if id, ok := a.(*ast.Ident); ok && id.Name == reader && (first == token.NoPos || c.Pos() < first) {
-				first = c.Pos()
-			}
+		if id, ok := n.(*ast.Ident); ok && id.Name == reader && !skip[id] && (first == token.NoPos || id.Pos() < first) {
+			first = id.Pos()
 		}
 		return true
 	})
