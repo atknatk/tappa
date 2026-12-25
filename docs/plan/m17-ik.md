@@ -11614,7 +11614,9 @@ CONTROL taşır.
 >   söyler. 1. yazımın RMS → Taptime isteği ve bekleyen, reddedilmiş, iptal edilmiş kayıtların okuması bu kararın ötesine geçiyordu
 >   (üçüncü gözün Y3'ü).
 > - **RMS'in Taptime'a istek yazması (S6):** RMS'in izin isteği yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (koordinatör: D1 gereği sorulmaz). ADR 0054'ün notuyla aynıdır (dal `m17-adr0054-align`). Yazılmaz.
-> - **Kod kapısı:** üçüncü gözün ONAY'ından sonra kod başlar. Yeni kapsamın kodu tek çerez bütçesi kararı gelmeden birleşmez (seçim 9).
+> - **Kod kapısı:** üçüncü gözün ONAY'ından sonra kod başlar. Çerez bütçesi kapısı kalktı (seçim 9): karar bit kümesidir (koordinatör,
+>   2026-12-25, ortak dalda `81ed6803`). Yeni kapsamın kodunu artık M17-44'ün ortak dala girmesi ve 00175 bekletir; kapsam
+>   bekleyen kullanıcı listesinde kalır (S2).
 > - **Önceki yazımlar:** 1. yazım `b27f22f1` (lens RED: bir ORTA, beş DÜŞÜK; üçüncü göz RED: bir KRİTİK, dört YÜKSEK, dokuz ORTA). 2.
 >   yazım itilmedi. Bu yazım (a)'ya göre baştan yazıldı. Lens ve üçüncü gözün (a)'dan sonra hâlâ geçerli bulguları adıyla işlendi:
 >   Y1 (seçim 8), O3 (seçim 12), O4 (seçim 14), O7 (seçim 6), O9 (seçim 3), DÜŞÜK'ler (seçim 4, 8, 9). S3 ve S4 koordinatör kararıydı.
@@ -11821,8 +11823,13 @@ CONTROL taşır.
      - `cancelledAt` ← `cancelled` geçişinin `leave_steps.created_at`'i (00144:199).
    - **Okumadıkları:** onayın anı (`approved` geçişinin ve doğuşun `created_at`'i telde değildir; O1), `leave_steps.reason`, iki tablonun `created_by`'ı, `origin`, `location_id`, `department_id`, `plan_entry_id`,
      kademe, sayaç, kişisel alanlar, not, belge. Ayrıca `type_code` telde yoktur (karar verilmiş varsayılan).
-   - **Kapsam kodunun kapısı** (koordinatör, 2026-12-25): yeni kapsamın kodu (00175, `KnownScopes`, `scopeLabels`, `routeScopes`, onay
-     ekranı) tek çerez bütçesi kararı gelmeden birleşmez.
+   - **Kapsam kodunun kapısı** (koordinatör, 2026-12-25): çerez bütçesi kapısı **kalktı**. Karar bit kümesidir (koordinatör kararı,
+     ortak dala 2026-12-25'te `81ed6803` ile girdi; ADR 0047'nin aynı tarihli notu). Yeni kapsamın kodunu (00175, `KnownScopes`,
+     `scopeLabels`, `routeScopes`, onay ekranı) artık iki şey bekletir: M17-44'ün (00173 ve 00174) ortak dala girmesi (00175 ancak
+     ondan sonra ayrılmış sayılır ve gövdeleri 00173'ten başlar; kartın başı, D2) ve 00175'in kendisi (altı DB yeri, seçim 8).
+     - Kapsam ayrıca bekleyen kullanıcı listesinde kalır: adı ve onay cümlesi S2'dir (*"Sorular"* → *"bu sabahın paketi"*).
+     - **Önceki ifade** (bit kümesinden önce): *"yeni kapsamın kodu … tek çerez bütçesi kararı gelmeden birleşmez"*; kelimelerle
+       çerez `leave:read` ile sınırı aşıyordu (aşağıdaki sayı).
      - **Sayı** (O3; hesap, ölçüm değil): kararın sonucu bit kümesidir (ADR 0047'nin 2026-12-25 notu; çerez daraldı, sınır
        `MaxRequestCookieBytes = 3900` kaldı, `internal/oauth/request.go:56`). En kötü durum bugün sekiz kapsamla 3686 bayttır
        (`internal/oauth/oauth_test.go:760`'ın pini, `TestOAuthRequest_TheCookieHasASizeBound`, `oauth_test.go:721`). Kapsam başına
@@ -11831,7 +11838,8 @@ CONTROL taşır.
        Bu bölümün eski sayısı (kelimelerle 3875, `shifts:read` ile ~3894, `leave:read` ile ~3912: sınırın üstü) bit kümesinden önceydi.
      - Okuma ve veri kısmı (sorgu, domain fonksiyonu, handler, testleri) önce yazılabilir.
      - Rota kapsamıyla birlikte bağlanır, çünkü `TestScopes_EveryAuthenticatedRouteIsInTheTable` kapsam satırı olmayan kimlikli rotayı
-       kırmızıya çevirir. Karardan önce handler yazılır ve testlenir ama yönlendiriciye girmez.
+       kırmızıya çevirir. M17-44 ortak dala girip 00175 yazılana dek handler yazılır ve testlenir ama yönlendiriciye girmez (önceki
+       ifade: *"Karardan önce"*; çerez kararı artık bunu bekletmez).
    - **API anahtarı** bugünkü kuralla kapsam sormadan geçer (`Full`); API'si kapalı işletmede 403 `api_disabled` alır. **Adlı bedel:**
      bağlı bir işletmenin **var olan** her API anahtarı, yeni bir onay olmadan onaylı izinleri ve dinlenme günlerini okumaya başlar.
      S7 (a) seçilirse hastalık ve doğum tipini de yeni onaysız okur. Bu S7'nin bedelidir.
@@ -11985,7 +11993,8 @@ CONTROL taşır.
 - süre: uzun `paid` blok doğumu, geriye dönük onaylı `paid` kayıt hastalığı çıkarsatır; giderilemez (seçim 4, A8);
 - imlecin gerisinde onaylanan kayıt o yürüyüşte yoktur (seçim 3);
 - RMS M17-47'ye dek hafta kilidini göremez (seçim 5);
-- yeni kapsam çerez sınırını aşar; kod çerez kararına bağlıdır (seçim 9).
+- ~~yeni kapsam çerez sınırını aşar; kod çerez kararına bağlıdır~~ — bedel kalktı: bit kümesiyle on kapsam 3687 bayttır, sınır
+  3900 (seçim 9; koordinatör kararı, 2026-12-25, `81ed6803`).
 
 **Kapsam dışı.**
 - `/v1`'den izin yazması ve kararı: D1'in dışındadır (S6); M17-47 yalnız kilit yayılımıdır (ADR 0054 notu).
