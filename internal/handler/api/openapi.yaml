@@ -537,10 +537,11 @@ paths:
       operationId: getEmployment
       summary: Read an employee's home location, employment details and pay type.
       description: |
-        Opens only for a business connected to its RMS; elsewhere this path is 404 `not_found` with the
-        unknown-route message. An archived employee is read too (`terminationDate` is their last working
-        day). `unitFrom` and `payTypeFrom` are the days the newest values count from -- they can be later
-        than today.
+        Opens only for a business connected to its RMS; elsewhere a request that passes the credential and
+        scope checks gets 404 `not_found` with the unknown-route message, and a token without the path's scope
+        gets 403 `insufficient_scope` first. An archived employee is read too (`terminationDate` is their last
+        working day). `unitFrom` and `payTypeFrom` are the days the newest values count from -- they can be
+        later than today.
       x-error-codes: [invalid_request, body_too_large, unauthorized, api_disabled, insufficient_scope, not_found, validation_failed, rate_limited, unavailable]
       security:
         - bearer: []
@@ -579,8 +580,10 @@ paths:
       operationId: putEmployment
       summary: Set an employee's home location, employment details and pay type.
       description: |
-        Opens only for a business connected to its RMS; elsewhere this path is 404 `not_found` with the
-        unknown-route message. A PUT replaces, with two named exceptions: a left-out `locationRef` keeps
+        Opens only for a business connected to its RMS; elsewhere a request that passes the credential
+        and scope checks gets 404 `not_found` with the unknown-route message, and a token without the
+        path's scope gets 403 `insufficient_scope` first. A PUT replaces, with two named exceptions: a
+        left-out `locationRef` keeps
         the home location and a left-out `payType` keeps the pay type (their explicit null is 422); every
         other field left out is cleared. A new `locationRef` moves the employee now and clears their
         department (the Taptime panel chooses one); their home unit counts from next Monday -- or, for an
