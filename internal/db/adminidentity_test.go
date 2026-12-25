@@ -954,6 +954,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// rows -- set aside the same way.
 			down = shiftsReadSetAsideSQL + "\n" + down
 		}
+		if n == leaveReadMigration {
+			// M17-45: 00175's Down refuses while an OAuth row carries leave:read, and the /v1 leave tests commit such
+			// rows -- set aside the same way.
+			down = leaveReadSetAsideSQL + "\n" + down
+		}
 		if n == businessDayMigration {
 			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
 			// tests commit them -- set aside the same way.

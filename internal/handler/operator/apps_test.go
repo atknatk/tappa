@@ -218,8 +218,8 @@ func TestOperatorApps_TheRegistrationRules(t *testing.T) {
 	}
 }
 
-// TestOperatorApps_APendingScopeIsRefusedWithItsSentence (karar (koordinatör yetkisiyle, 2026-12-25)): shifts:read waits
-// for the USER's approval of its consent sentence. A registration naming it -- alone or beside an open scope -- is 422 with
+// TestOperatorApps_APendingScopeIsRefusedWithItsSentence (karar (koordinatör yetkisiyle, 2026-12-25)): shifts:read and,
+// since 00175 (M17-45), leave:read wait for the USER's approval of their consent sentences. A registration naming it -- alone or beside an open scope -- is 422 with
 // its own sentence, and nothing is written (the op_* would accept it: 00173 put it in the SQL lists, so the refusal is
 // Go's); the form does not offer it. CONTROL: the same registration without it is 200.
 func TestOperatorApps_APendingScopeIsRefusedWithItsSentence(t *testing.T) {
@@ -231,6 +231,8 @@ func TestOperatorApps_APendingScopeIsRefusedWithItsSentence(t *testing.T) {
 	for name, scopes := range map[string][]string{
 		"shifts:read alone":              {"shifts:read"},
 		"shifts:read beside an open one": {"timesheets:read", "shifts:read"},
+		"leave:read alone":               {"leave:read"},
+		"leave:read beside an open one":  {"timesheets:read", "leave:read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := g.post("/operator/apps", form(scopes...), live)
@@ -238,8 +240,8 @@ func TestOperatorApps_APendingScopeIsRefusedWithItsSentence(t *testing.T) {
 				!strings.Contains(w.Body.String(), "a scope you picked is not open yet") {
 				t.Fatalf("%d, the pending sentence shown: %t", w.Code, strings.Contains(w.Body.String(), "not open yet"))
 			}
-			if strings.Contains(w.Body.String(), `value="shifts:read"`) {
-				t.Fatal("the form offers shifts:read")
+			if strings.Contains(w.Body.String(), `value="shifts:read"`) || strings.Contains(w.Body.String(), `value="leave:read"`) {
+				t.Fatal("the form offers a pending scope")
 			}
 			g.apps.mu.Lock()
 			n := len(g.apps.rows)

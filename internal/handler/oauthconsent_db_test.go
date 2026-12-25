@@ -330,13 +330,14 @@ func TestOAuthConsentDB_ARequestIsCheckedBeforeTheSession(t *testing.T) {
 // registry's SQL accepts it since 00173), a request naming it -- alone or beside an open scope -- is a 303 to the
 // registered URI with invalid_scope before any page is drawn: no pending cookie, and the sentence nowhere in the answer.
 // A pending request sealed with it (as no product path writes one) is refused the same way at /continue and at "Allow",
-// and no code is written. CONTROL: an open scope from the same app draws the consent page with its sentence.
+// and no code is written. CONTROL: an open scope from the same app draws the consent page with its sentence. Since 00175
+// (M17-45) leave:read is pending too, and a request naming it is refused the same way (its placeholder label nowhere).
 func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
 	f := newConsentFixture(t)
-	f.exec(`UPDATE oauth_clients SET allowed_scopes = '{employees:read,employees:write,shifts:read,timesheets:read}' WHERE id = $1`, f.client)
-	sentence := oauth.ScopeLabel(oauth.ScopeShiftsRead)
-	if sentence == "" || !oauth.PendingUserApproval(oauth.ScopeShiftsRead) {
-		t.Fatal("PREMISE: shifts:read has no consent sentence or is not pending")
+	f.exec(`UPDATE oauth_clients SET allowed_scopes = '{employees:read,employees:write,leave:read,shifts:read,timesheets:read}' WHERE id = $1`, f.client)
+	sentence, leaveLabel := oauth.ScopeLabel(oauth.ScopeShiftsRead), oauth.ScopeLabel(oauth.ScopeLeaveRead)
+	if sentence == "" || !oauth.PendingUserApproval(oauth.ScopeShiftsRead) || leaveLabel == "" || !oauth.PendingUserApproval(oauth.ScopeLeaveRead) {
+		t.Fatal("PREMISE: shifts:read or leave:read has no label or is not pending")
 	}
 	b := f.browser()
 	ask := func(scope string) *httptest.ResponseRecorder {
@@ -357,11 +358,12 @@ func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
 			loc.Query().Get("error") != oauth.ErrorInvalidScope || loc.Query().Get("state") != "st-p" {
 			t.Fatalf("%d %q; want a 303 to the registered URI with invalid_scope", rec.Code, rec.Header().Get("Location"))
 		}
-		if strings.Contains(rec.Body.String(), sentence) || strings.Contains(rec.Body.String(), "wants to connect") {
+		if strings.Contains(rec.Body.String(), sentence) || strings.Contains(rec.Body.String(), leaveLabel) ||
+			strings.Contains(rec.Body.String(), "wants to connect") {
 			t.Fatal("the answer draws the consent page or the pending scope's sentence")
 		}
 	}
-	for _, scope := range []string{"shifts:read", "timesheets:read shifts:read"} {
+	for _, scope := range []string{"shifts:read", "timesheets:read shifts:read", "leave:read", "leave:read timesheets:read"} {
 		t.Run(scope, func(t *testing.T) {
 			rec := ask(scope)
 			refused(t, rec)

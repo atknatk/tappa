@@ -214,13 +214,13 @@ func TestOAuthScope_IsAClosedSet(t *testing.T) {
 }
 
 // TestOAuthScope_PendingUserApprovalIsAGate (karar (koordinatör yetkisiyle, 2026-12-25)): the "USER onayı bekleyen
-// kapsamlar" list is exactly shifts:read; every word of it is in the closed set (the list gates a known word, never admits
-// an unknown one); Authorize refuses a request naming one -- alone or beside an open scope -- as invalid_scope at the
+// kapsamlar" list is exactly shifts:read and leave:read (M17-45); every word of it is in the closed set (the list gates
+// a known word, never admits an unknown one); Authorize refuses a request naming one -- alone or beside an open scope -- as invalid_scope at the
 // registered URI, from a client whose allowed set holds it (the SQL lists accept it); Recheck refuses a pending request
 // carrying one. CONTROL: an open scope from the same client is VerdictOK and rechecks.
 func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
-	if !slices.Equal(pendingUserApproval, []string{"shifts:read"}) {
-		t.Fatalf("the pending list is %v; it was exactly [shifts:read] when pinned (2026-12-25). A word leaves it only in the "+
+	if !slices.Equal(pendingUserApproval, []string{"shifts:read", "leave:read"}) {
+		t.Fatalf("the pending list is %v; it was exactly [shifts:read leave:read] when pinned (2026-12-25). A word leaves it only in the "+
 			"change that records the USER's approval of its consent sentence", pendingUserApproval)
 	}
 	for _, w := range pendingUserApproval {
@@ -238,7 +238,7 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 	}
 
 	c, base := authorizeFixture()
-	c.AllowedScopes = Canonical(append(c.AllowedScopes, ScopeShiftsRead))
+	c.AllowedScopes = Canonical(append(c.AllowedScopes, ScopeShiftsRead, ScopeLeaveRead))
 	lookup := func(context.Context, uuid.UUID) (Client, error) { return c, nil }
 	for _, tc := range []struct {
 		name, scope string
@@ -248,6 +248,8 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 		{"CONTROL: an open scope", "timesheets:read", VerdictOK, ""},
 		{"the pending scope alone", "shifts:read", VerdictRedirectError, ErrorInvalidScope},
 		{"the pending scope beside an open one", "timesheets:read shifts:read", VerdictRedirectError, ErrorInvalidScope},
+		{"leave:read alone", "leave:read", VerdictRedirectError, ErrorInvalidScope},
+		{"leave:read beside an open one", "leave:read timesheets:read", VerdictRedirectError, ErrorInvalidScope},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q := url.Values{}
@@ -272,6 +274,10 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 	pending.Scopes = []string{ScopeShiftsRead, ScopeTimesheetsRead}
 	if _, ok := Recheck(c, pending); ok {
 		t.Fatal("a pending request carrying shifts:read rechecks")
+	}
+	pending.Scopes = []string{ScopeLeaveRead, ScopeTimesheetsRead}
+	if _, ok := Recheck(c, pending); ok {
+		t.Fatal("a pending request carrying leave:read rechecks")
 	}
 }
 
@@ -314,7 +320,7 @@ func TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite(t *testing.T) {
 	_, ch := pkcePair(strings.Repeat("v", 43))
 	req := Request{ClientID: uuid.New(), RedirectURI: "https://a.example/cb", ResponseType: ResponseTypeCode, Method: MethodS256,
 		Challenge: ch, State: "s"}
-	for _, scopes := range [][]string{{ScopeShiftsRead}, {ScopeShiftsRead, ScopeTimesheetsRead}} {
+	for _, scopes := range [][]string{{ScopeShiftsRead}, {ScopeShiftsRead, ScopeTimesheetsRead}, {ScopeLeaveRead}, {ScopeLeaveRead, ScopeTimesheetsRead}} {
 		req.Scopes = scopes
 		if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); !errors.Is(err, ErrPendingScope) || st.calls != 0 {
 			t.Fatalf("%v: %v after %d transaction(s); want ErrPendingScope and none", scopes, err, st.calls)
@@ -688,7 +694,8 @@ func TestOAuthRequest_TheScopeBitsAreFrozen(t *testing.T) {
 		5: "employment:read",
 		6: "employment:write",
 		7: "manual-records:read",
-		8: "shifts:read", // 00173 (M17-44); the coordinator fixed 9 for leave:read and 10 for weeks:write (2026-12-25)
+		8: "shifts:read", // 00173 (M17-44)
+		9: "leave:read",  // 00175 (M17-45); the coordinator fixed 9 for leave:read and 10 for weeks:write (2026-12-25)
 	}
 	if len(scopeBits) < len(frozen) {
 		t.Fatalf("scopeBits has %d positions, %d were given: a position was removed", len(scopeBits), len(frozen))
@@ -838,10 +845,11 @@ func TestOAuthRequest_AnUnreadableScopeSetIsRefused(t *testing.T) {
 //
 // SINCE THE BIT SET (ADR 0047's note of 2026-12-25) the scopes are one integer: the worst case is
 // computed from scopeBits' length -- every bit of the list set -- and from sixteen positions, which
-// must fit too. The list's own case is computed, never pinned: since 00173 (M17-44) it has nine
-// positions, a set of 511 -- three digits, as eight positions' 255 -- so it seals to the eight-position
-// size, 3686 bytes; sixteen positions (65535, five digits) seal to 3688. Those two encodings are pinned
-// by position count, not by the list. The bound stays 3900.
+// must fit too. The list's own case is computed, never pinned: since 00175 (M17-45) it has ten
+// positions, a set of 1023 -- four digits, one more than eight or nine positions' 255 and 511 -- so it
+// seals to 3687 bytes (the arithmetic: the raw base64 of one plaintext byte more, from the plaintext
+// length the 3686 and 3688 imply); eight positions seal to 3686 and sixteen (65535, five digits) to 3688.
+// Those three encodings are pinned by position count, not by the list. The bound stays 3900.
 func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 	h := mustHasher(t)
 	_, ch := pkcePair(strings.Repeat("v", 43))
@@ -883,8 +891,9 @@ func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 			t.Fatalf("with %d scopes the worst case is %d bytes, past the bound %d", positions, n, MaxRequestCookieBytes)
 		}
 	}
-	if n8, n16 := sized(8), sized(16); n8 != 3686 || n16 != 3688 {
-		t.Fatalf("the worst case is %d bytes with eight positions and %d with sixteen (the comment's 3686 and 3688)", n8, n16)
+	if n8, n10, n16 := sized(8), sized(10), sized(16); n8 != 3686 || n10 != 3687 || n16 != 3688 {
+		t.Fatalf("the worst case is %d bytes with eight positions, %d with ten and %d with sixteen (the comment's 3686, 3687 and 3688)",
+			n8, n10, n16)
 	}
 	r.State = strings.Repeat(`"`, MaxStateBytes+100)
 	if _, err := h.SealRequest(r); err != ErrRequestTooLarge {
