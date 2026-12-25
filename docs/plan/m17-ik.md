@@ -10359,9 +10359,9 @@ onayına sunulur. İkisi de yazıldı (kullanıcı, koordinatör aracılığıyl
 | 3 | M17-53 (KARAR — kart ONAY (4c1805a3); kod `m17-53-records`, lens ONAY, CI bekliyor) | kullanıcı sorusu 11b (a2); K-6 (M17-46'dan sonra) | M17-44, M17-45 ile |
 | 4 | M17-47 | D4, D6 (M17-46'nın akışı ve M17-43'ün birimi üstüne) | — |
 | 5 | M17-48 | — (büyük koşu bir kez; KF/KM pilotu; M17-53 açıldıysa o da) | — |
-| — (Faz F dışı) | M17-54 (taslak; kod U8'i bekler) | U8 (30 Ara); M17-43'ün yazarları üstüne | M17-55 ile |
-| — (Faz F dışı) | M17-55 (taslak; kod U9'u bekler) | U9 (30 Ara); D4 (a) | M17-54, M17-56 ile |
-| — (Faz F dışı) | M17-56 (taslak; kod U5'i bekler) | U5 (30 Ara); D2 (a); M17-45'in yeniden yazımından sonra | M17-55 ile |
+| — (Faz F dışı) | M17-54 (kart ONAY (2026-12-25); kod 30 Ara USER cevabından sonra; U8'i bekler) | U8 (30 Ara); M17-43'ün yazarları üstüne | M17-55 ile |
+| — (Faz F dışı) | M17-55 (kart ONAY (2026-12-25); kod 30 Ara USER cevabından sonra; U9'u bekler) | U9 (30 Ara); D4 (a) | M17-54, M17-56 ile |
+| — (Faz F dışı) | M17-56 (kart ONAY (2026-12-25); kod 30 Ara USER cevabından sonra; U5'i bekler) | U5 (30 Ara); D2 (a); M17-45'in yeniden yazımından sonra | M17-55 ile |
 
 Gerekçe: M17-47'nin onay/ret ve kilit yayılımı M17-46'nın sürümlü olaylarını ve M17-43'ün tarihli birimini okur; M17-44 ve M17-45
 yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kararını okur, M17-47'ye katılmaz (`dc kararı` 2026-12-24);
@@ -11148,11 +11148,12 @@ Var olan üç akış testi değişmeden yeşil kalır.
 >   yeniden açmasının `_from`'u taşıması `op_set_feed_corrections`'ın ve `internal/db` testlerinin işidir); imlecin bağ ve an kontrolünü ayrı ayrı
 >   `TestManualRecords_TheQueryChecksTheCursorsBindingAndItsInstantApart` ölçer. Üçü yerelde koşmadı; ilk koşu CI'dadır.
 
-## M17-54 — Bağlı işletmede panelin birim, istihdam ve lokasyon yazmaları salt okur (taslak kart, U8)
+## M17-54 — Bağlı işletmede panelin birim, istihdam ve lokasyon yazmaları salt okur (kart ONAY, U8)
 
-> **Durum: TASLAK — yer tutucu kart, koordinatörün onayıyla yazıldı (2026-12-25).** Kod, kullanıcının 30 Aralık cevabını (U8)
-> bekler. U8 *"iki yazar kalsın"* derse kart düşer ve bedel M17-48'in kapanış notuna yazılır. Faz F'nin dışındadır: Faz F'nin
-> D1–D6 karşılaştırmasında (2026-12-25) satır 1, satır 2 ve U8'in boşluğudur. Numara yer tutucudur. **Kod yok.** Seçimler ÖNERİ'dir.
+> **Durum: kart ONAY (2026-12-25); kod 30 Ara USER cevabından sonra.** Lens ve üçüncü göz ONAY (`312699cf`, `3d3fbf28`). Kod,
+> kullanıcının 30 Aralık cevabını (U8) bekler. U8 *"iki yazar kalsın"* derse kart düşer ve bedel M17-48'in kapanış notuna yazılır.
+> Faz F'nin dışındadır: Faz F'nin D1–D6 karşılaştırmasında (2026-12-25) satır 1, satır 2 ve U8'in boşluğudur. Numara yer tutucudur.
+> **Kod yok.** Seçimler ÖNERİ'dir.
 
 **Kapsam.** ADR 0054 D1: çalışanın birim ataması ve lokasyon RMS'indir, *"öteki okur"* (ADR 0054 §1). Bugün bağlı işletmede panel bu
 alanları yazmaya devam eder, yani iki yazar vardır. Kart, panelin `/v1` karşılığı olan yazmalarını bağlı işletmede kapatır. Kapanış
@@ -11333,11 +11334,11 @@ başka bir yazarı varsa kapatılabilir.
 - Ref'siz satırlar.
 - `/v1`'de herhangi bir değişiklik.
 
-## M17-55 — Bağlı işletmede Work Hours ve Overtime "bilgi amaçlı" (taslak kart, U9)
+## M17-55 — Bağlı işletmede Work Hours ve Overtime "bilgi amaçlı" (kart ONAY, U9)
 
-> **Durum: TASLAK — yer tutucu kart, koordinatörün onayıyla yazıldı (2026-12-25).** Kod, kullanıcının 30 Aralık cevabını (U9)
-> bekler. U9 "hayır" derse kart düşer. Faz F'nin dışındadır: Faz F'nin D1–D6 karşılaştırmasında satır 6 ve D4'ün boşluğudur. Numara
-> yer tutucudur. **Kod yok.** Seçimler ÖNERİ'dir; her ekran cümlesi USER onayına bağlıdır.
+> **Durum: kart ONAY (2026-12-25); kod 30 Ara USER cevabından sonra.** Lens ve üçüncü göz ONAY (`312699cf`, `3d3fbf28`). Kod,
+> kullanıcının 30 Aralık cevabını (U9) bekler. U9 "hayır" derse kart düşer. Faz F'nin dışındadır: Faz F'nin D1–D6 karşılaştırmasında
+> satır 6 ve D4'ün boşluğudur. Numara yer tutucudur. **Kod yok.** Seçimler ÖNERİ'dir; her ekran cümlesi USER onayına bağlıdır.
 
 **Kapsam.** ADR 0054 D4 (a): bağlı işletmede RMS'in rakamı yetkilidir, Taptime'ın Work Hours ve Overtime sayfaları bilgi amaçlıdır.
 Kart sayfalara bunu söyleyen tek bir satır ekler. **Hiçbir rakam, sütun ya da hesap değişmez.**
@@ -11465,12 +11466,12 @@ Kart sayfalara bunu söyleyen tek bir satır ekler. **Hiçbir rakam, sütun ya d
 - Panel kilidinin kapanması (M17-47).
 - Çalışan ekranları (U9-c).
 
-## M17-56 — Çalışanın kendi izin isteği ekranı (taslak kart, U5)
+## M17-56 — Çalışanın kendi izin isteği ekranı (kart ONAY, U5)
 
-> **Durum: TASLAK — yer tutucu kart, koordinatörün onayıyla yazıldı (2026-12-25).** Kod, kullanıcının 30 Aralık cevabını (U5)
-> bekler. Ekranın yeri ve metni ayrı bir §9 kararıdır (ADR 0054 D2). Faz F'nin dışındadır: Faz F'nin D1–D6 karşılaştırmasında D2'nin
-> boşluğudur. Açık soru Q72'nin izin isteme yarısını ve *"Sonra"* listesinin aynı maddesini karşılar. Numara yer tutucudur.
-> **Kod yok.** Seçimler ÖNERİ'dir.
+> **Durum: kart ONAY (2026-12-25); kod 30 Ara USER cevabından sonra.** Lens ve üçüncü göz ONAY (`312699cf`, `3d3fbf28`). Kod,
+> kullanıcının 30 Aralık cevabını (U5) bekler. Ekranın yeri ve metni ayrı bir §9 kararıdır (ADR 0054 D2). Faz F'nin dışındadır: Faz
+> F'nin D1–D6 karşılaştırmasında D2'nin boşluğudur. Açık soru Q72'nin izin isteme yarısını ve *"Sonra"* listesinin aynı maddesini
+> karşılar. Numara yer tutucudur. **Kod yok.** Seçimler ÖNERİ'dir.
 
 **Kapsam.** ADR 0054 D2 (a): çalışan izni Taptime'dan ister, müdür onaylar, onaylı izin RMS'e gider. M17-45'in yeniden yazımı yalnız
 onaylı izni okur (koordinatör, 2026-12-25). Bugün istek yalnız müdürün panelinden doğar. Kart, My hours'un yanında ayrı bir tarayıcı
@@ -11586,7 +11587,9 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
     - **Yazarı ve kemeri** — karar (koordinatör yetkisiyle, 2026-12-25): sütunu domain'in yazarı yazar, istek doğarken aynı işlemde
       kişinin canlı bağından. DB'nin doğuş kemeri (00144'ün `leave_records_writer_may_decide` kalıbı; `e.admin_user_id`'yi
       `:669-673`'te `FOR SHARE` ile zaten okur) `origin = 'employee'` satırında `NEW.requester_link IS NOT DISTINCT FROM v_link`
-      ister; uyuşmayan satır yazılmaz;
+      ister; uyuşmayan satır yazılmaz. **Yarış** — karar (koordinatör yetkisiyle, 2026-12-25): domain işlemin başında kişi satırını
+      `FOR SHARE` kilitler ve bağı o kilit altında okur; tasarım budur. Kaçan bir yarışı kemer yine yakalar: kemer de aynı satırı
+      `FOR SHARE` okur (`:669-673`);
   - aktör kemerinin çalışan kolu: işaretsiz bir panel yazması bu kolu kullanamaz. M17-43'ün `source = 'api'` +
     `tappa.admin_actor_source` emsali; işaretin yazarı redline R5d'nin değişikliğidir ve kullanıcıya gider (U5-e) — karar
     (koordinatör yetkisiyle, 2026-12-25);
@@ -11657,7 +11660,9 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
   - seçim 5'in dışındaki tip;
   - daima `pending` (`requires_approval` kapalı tipte de);
   - kemerin işaretsiz panel yazmasını reddetmesi;
-  - doğuş kemeri: bağlı kişinin isteğinde `requester_link` canlı bağa eşittir; CONTROL: bağsız kişide NULL geçer;
+  - doğuş kemeri: bağlı kişinin isteğinde `requester_link` canlı bağa eşittir; CONTROL: bağsız kişide NULL geçer. Kemerin kendi
+    testi Go'yu atlayan DB kolunu da koşar ((i) ve (ii)'nin kalıbı): `tappa_app` olarak uyuşmayan `requester_link`'li doğrudan
+    `leave_records` INSERT'i kemerin reddini bekler — karar (koordinatör yetkisiyle, 2026-12-25);
   - RLS;
   - Tailwind yorum taraması (`TestMyHoursTemplate_NoClassNameInAComment` kalıbı).
 - **İzin taramasının bilinçli genişlemesi** (`leaveNeverHere`, `internal/db/leave_test.go:1925-1947`): bugün çalışanın yüzeylerini
@@ -11678,6 +11683,7 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
   - `requires_approval` kapalıyken `approved` doğar → kırmızı;
   - bekleyen blok INNER JOIN'e döner → yazarsız istek görünmez → kırmızı;
   - dört göz canlı bağı okur (`requester_link` yerine `p.link`/`v_link`) → (iv) kırmızı;
+  - kemerin `requester_link` kolu silinir → doğuş kemerinin DB kolu kırmızı;
   - yazar bağlı kişide `requester_link`'i NULL yazar → doğuş kemeri reddeder, isteğin DB kolu kırmızı (CONTROL: bağsız kişide NULL
     geçer) — karar (koordinatör yetkisiyle, 2026-12-25);
   - yazarsız istekte yazarın bağlı girişe düşmesi kaldırılır — iki ayrı mutant: Go'da `RequesterLink` düşüşü → (ii)'nin Go kolu
