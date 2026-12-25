@@ -2030,3 +2030,27 @@ PASS `e94c7186..3f79c9a5` (2026-12-24; bir DÜŞÜK — T22 bloğunda zaman aş�
 - **Kilit sırasının adlı istisnası:** `/v1` koşucusunun işareti, süresi geçmiş satır silmesi ve idempotency talebi
   birim anahtarlarından önce gelir (ADR 0028 §8); envanter testinde adıyla durur. ADR 0054'ün notu, o ADR bu ağaca
   geldiğinde yazılır.
+
+## Faz F kapandı (M17-48) — **taslak — USER kabulü bekler**
+
+> Taslak, 2026-12-25. Kapanış koşusu CI 51840300637 (`842f8c98`, ortak dal) yeşil; iki iş koştu, atlanan yok (M17-48 satır 1). Maddeler CI'da ya da adlı testle kanıtlandıkça doldurulur;
+> kullanıcının kabulü gelince başlıktaki *"taslak — USER kabulü bekler"* düşer. Kontrol listesi: [m17-ik.md](../plan/m17-ik.md) M17-48.
+
+Faz F, D6 hariç: M17-42 (00166), M17-43 (00167), M17-46 (00168), M17-53, M17-47q, M17-44 (00173, 00174) ve M17-45 (00175). M17-47'nin
+kodu (00176) ve 30 Aralık cevabına bağlı dört kart (M17-44b, M17-54, M17-55, M17-56) bu kapanışın dışındadır (M17-48 S1, S2). Son
+numara 00175 (bütün uzak dallar, 2026-12-25, yeniden ölçüldü). Uygulanmış hiçbir migration değişmez.
+
+1. **Katalog.** Yeşil CI koşusunun katalog testi kanıttır (koordinatör kararı, 2026-12-25): CI 51836150446 (`842f8c98`).
+2. **Rota envanteri ve askı.** CI 51836150446.
+3. **Tap yolu.** S2'de değişmez; tablolar ve tap goldenları CI 51840300637'de aynen geçti.
+4. **Goldenlar.** İki bayt aynılığı testi CI 51840300637'de yeşil.
+5. **OAuth kapsamları.** Beş onaylı, beş bekliyor; `weeks:write` M17-47 ile (M17-48, *"Kapsamların durumu"*).
+6. **Geri alma.** Down testleri ve gövde zinciri CI 51840300637'de yeşil.
+7. **Migration numarası ve deploy.** Ayırma tablosu yeniden ölçüldü; *"Faz F — deploy günü"* 00122–00175'i taşır.
+8. **Plan maliyeti ve kapsam.** CI 51840300637'nin günlüğü (M17-48, *"Plan maliyeti"*); `internal/domain/overtime` ve
+   `internal/domain/parity` %100,0.
+9. **Güvenlik denetimi.** tappa-security-auditor, `3f79c9a5..842f8c98`, ONAY (2026-12-25); bir DÜŞÜK (bekleyen kapsam SQL'de değil
+   Go'da: `op_register_oauth_client` ve `op_set_oauth_client_scopes` bekleyen kapsamı SQL'de kabul eder) ayrı test dalında.
+10. **Kişisel veri.** U7 cevaplanmadı; (b) yürürlükte, tarama değişmedi; U7 tipi açarsa yeniden açılır.
+11. **Devir.** T332–T335 (`docs/backlog.md`).
+12. **Sevk.** Q13 kapısı kapalı; M17 — Faz F dahil — `main`'e alınmaz. Üretim pilotu ve H1–H4 kullanıcı adımıdır (M17-48 satır 21).
