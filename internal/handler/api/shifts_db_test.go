@@ -620,11 +620,11 @@ func planNodes(v any, fn func(node map[string]any)) {
 	}
 }
 
-// shiftsPlanSeed writes n slices at each of venues for b -- ten a day, 06:00 to 15:00 on the hour and half an hour
-// each, from Monday 2027-01-04 on -- each venue's under one replace-day entry: months of a business's plan.
-func (w *punchWorld) shiftsPlanSeed(b punchBiz, venues []uuid.UUID, n int) {
+// shiftsPlanSeed writes n slices at each of venues for b in tx -- ten a day, 06:00 to 15:00 on the hour and half an
+// hour each, from Monday 2027-01-04 on -- each venue's under one replace-day entry: months of a business's plan.
+func (w *punchWorld) shiftsPlanSeed(tx pgx.Tx, b punchBiz, venues []uuid.UUID, n int) {
 	w.r.t.Helper()
-	w.ownerTx(func(tx pgx.Tx) error {
+	if err := func() error {
 		for _, venue := range venues {
 			var parent uuid.UUID
 			if err := tx.QueryRow(w.ctx, `INSERT INTO shift_log (tenant_id, kind, location_id, department_id, created_by)
@@ -643,13 +643,15 @@ func (w *punchWorld) shiftsPlanSeed(b punchBiz, venues []uuid.UUID, n int) {
 			}
 		}
 		return nil
-	})
+	}(); err != nil {
+		w.r.t.Fatal(err)
+	}
 }
 
-// shiftsVenues opens n more venues of b and returns them after b's own.
-func (w *punchWorld) shiftsVenues(b punchBiz, n int) []uuid.UUID {
+// shiftsVenues opens n more venues of b in tx and returns them after b's own.
+func (w *punchWorld) shiftsVenues(tx pgx.Tx, b punchBiz, n int) []uuid.UUID {
 	w.r.t.Helper()
-	rows, err := w.r.owner.Query(w.ctx, `INSERT INTO locations (tenant_id, name)
+	rows, err := tx.Query(w.ctx, `INSERT INTO locations (tenant_id, name)
 	                                     SELECT $1::uuid, $2::text || ' plan venue ' || g FROM generate_series(1, $3::int) AS g RETURNING id`, b.id, b.code, n)
 	if err != nil {
 		w.r.t.Fatal(err)
@@ -722,22 +724,41 @@ func shiftsVerdictOf(doc any, columns map[string][]string) shiftsPlanVerdict {
 //     (API-8's) and `($2 IS NULL OR location_id = $2)`.
 //
 // Every plan is logged with its verdict, so CI's log carries the measurement the card's implementation note records.
+//
+// NOTHING IS LEFT BEHIND: the seed, the ANALYZE and every EXPLAIN run in ONE owner transaction that is rolled back --
+// planned_shifts and shift_log are append-only, so committed seed rows would stay in a lasting database for good. The
+// statistics ANALYZE writes are pg_statistic rows of the same transaction (ANALYZE samples the transaction's own
+// inserts as live), so the planner sees them; the EXPLAINs run as tappa_app in the business's context (SET LOCAL ROLE,
+// the RLS policies applying), as the product's reads do. One thing outlives the rollback: ANALYZE writes
+// pg_class.reltuples in place, so the tables' row estimate stays inflated until the next (auto)ANALYZE -- an estimate,
+// not a row.
 // The pin: in each of the shipped statements' four plans the work_date range is an index condition on an index whose
-// leading columns are matched by equality -- planned_shifts_tenant_date_idx (00177) for the whole business, which no
+// leading columns are matched by equality -- planned_shifts_tenant_date_idx (00174) for the whole business, which no
 // index of 00142 or 00143 could be -- and never a filter; and in the whole business's read the cursor's row comparison
 // is in that index condition too. The candidates' verdicts are logged, not pinned: the choice between them is the card's
 // rule over this log.
 func TestShiftsAPI_TheRangeIsAnIndexCondition(t *testing.T) {
 	w := newPunchWorld(t)
 	kf := w.kf
-	venues := w.shiftsVenues(kf, 4)
-	w.shiftsPlanSeed(kf, venues, 2400)
-	w.shiftsPlanSeed(w.km, w.shiftsVenues(w.km, 4), 2400)
+	tx, err := w.r.owner.Begin(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := tx.Rollback(context.Background()); err != nil {
+			t.Errorf("roll the seed back: %v", err)
+		}
+	})
+	venues := w.shiftsVenues(tx, kf, 4)
+	w.shiftsPlanSeed(tx, kf, venues, 2400)
+	w.shiftsPlanSeed(tx, w.km, w.shiftsVenues(tx, w.km, 4), 2400)
 	for _, table := range []string{"planned_shifts", "shift_log"} {
-		w.exec(`ANALYZE ` + table)
+		if _, err := tx.Exec(w.ctx, `ANALYZE `+table); err != nil {
+			t.Fatalf("ANALYZE %s: %v", table, err)
+		}
 	}
 	columns := map[string][]string{}
-	rows, err := w.r.owner.Query(w.ctx, `SELECT c.relname::text, array_agg(a.attname::text ORDER BY k.ord)
+	rows, err := tx.Query(w.ctx, `SELECT c.relname::text, array_agg(a.attname::text ORDER BY k.ord)
 	                                       FROM pg_catalog.pg_index AS i
 	                                       JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid
 	                                       CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
@@ -759,7 +780,7 @@ func TestShiftsAPI_TheRangeIsAnIndexCondition(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Equal(columns["planned_shifts_tenant_date_idx"], []string{"tenant_id", "work_date", "start_time", "id"}) {
-		t.Fatalf("PREMISE: planned_shifts' indexes %v hold no (tenant_id, work_date, start_time, id) -- 00177 not applied", columns)
+		t.Fatalf("PREMISE: planned_shifts' indexes %v hold no (tenant_id, work_date, start_time, id) -- 00174 not applied", columns)
 	}
 
 	venueSQL := shiftsSQL(t, "listAPIShiftsPageAtLocation")
@@ -800,13 +821,24 @@ func TestShiftsAPI_TheRangeIsAnIndexCondition(t *testing.T) {
 		}})
 	}
 
+	// From here on the transaction is tappa_app's in KF's context, as WithTenant's is.
+	for _, s := range []string{`SELECT set_config('app.tenant_id', '` + kf.id.String() + `', true)`, `SET LOCAL ROLE tappa_app`, `SET LOCAL jit = off`} {
+		if _, err := tx.Exec(w.ctx, s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
 	explain := func(t *testing.T, r read, mode string) (string, any) {
 		t.Helper()
 		var text strings.Builder
 		var plan []byte
-		if err := w.r.d.WithTenant(w.ctx, kf.id, func(ctx context.Context, tx pgx.Tx) error {
-			for _, s := range []string{`SET LOCAL plan_cache_mode = ` + mode, `SET LOCAL jit = off`,
-				`PREPARE m1744_plan(` + r.types + `) AS ` + r.sql} {
+		ctx := w.ctx
+		// Each measurement in a savepoint of its own: a failed one is rolled back alone and the next still runs.
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := func(tx pgx.Tx) error {
+			for _, s := range []string{`SET LOCAL plan_cache_mode = ` + mode, `PREPARE m1744_plan(` + r.types + `) AS ` + r.sql} {
 				if _, err := tx.Exec(ctx, s); err != nil {
 					return fmt.Errorf("%s: %w", s, err)
 				}
@@ -825,7 +857,13 @@ func TestShiftsAPI_TheRangeIsAnIndexCondition(t *testing.T) {
 			}
 			_, err = tx.Exec(ctx, `DEALLOCATE m1744_plan`)
 			return err
-		}); err != nil {
+		}(sp); err != nil {
+			if rerr := sp.Rollback(ctx); rerr != nil {
+				t.Errorf("roll the measurement back: %v", rerr)
+			}
+			t.Fatal(err)
+		}
+		if err := sp.Commit(ctx); err != nil { // RELEASE: the savepoint ends, the outer transaction goes on
 			t.Fatal(err)
 		}
 		var doc any
