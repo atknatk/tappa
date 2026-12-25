@@ -126,7 +126,9 @@ onun için taşıdığı `punchId`'yi ve dokunuşun şu an bir punch olup olmad�
 ### 1.5 API'nin yapmadıkları (sürüm 1)
 
 - Punch yazmaz, punch iptal etmez ya da düzeltmez: düzeltmeler işveren tarafından Taptime
-  panelinde yapılır ve bir v1 punch'ı hiç değişmez (`version` hep `1` kalır).
+  panelinde yapılır ve akışa girmiş bir punch hiç değişmez. Taptime işletme için akışta
+  düzeltmeleri açtıysa, işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir
+  (`version` `2`, `status` `voided`); açmadıysa `version` hep `1` kalır.
 - Departmanlar için ayrı uçları yoktur (KM'nin bir departmanı bir lokasyondur) ve bir lokasyonu
   silemez.
 - Webhook'u yönetmez: uç nokta, adresi ve imza anahtarı işletme sahibinindir, Taptime panelindedir.
@@ -769,8 +771,8 @@ anından itibaren reddedilir.
 | Alan | |
 |---|---|
 | `id` | `pch_…` — punch; iki kapsamda ve iki şirketin akışında aynı. |
-| `version` | v1'de her zaman `1`. |
-| `status` | v1'de her zaman `valid`: hiçbir punch iptal edilmez (`voided` hiç üretilmez). |
+| `version` | `1`; işverenin iptal ettiği bir punch için `2`, yalnız Taptime işletme için akışta düzeltmeleri açtıysa. |
+| `status` | `valid`; bir punch'ın `2` sürümünde `voided`: işveren onu iptal etti. Düzeltmeler açık değilken `voided` hiç üretilmez. |
 | `punchTime` | Dokunuşun anı (UTC): telefonun beyan ettiği an, beyan etmediyse Taptime'ın kendi anı — bugün her zaman Taptime'ınki ([6.1](#feed-what)). |
 | `recordedAt` | Punch'ın akışa girdiği an (UTC); onaylanan bir flag için onayın anı. |
 | `channel` | `nfc` ya da `qr`. |
@@ -811,6 +813,12 @@ anından itibaren reddedilir.
   bir sistem 16 saat öder.
 - API ile oluşturulan bir çalışanın Taptime'da ev lokasyonu yoktur; bu yüzden Taptime'ın kendi
   raporları onun punch'larını "başka bir lokasyonda" diye işaretlemez.
+- `voided` bir öğe aynı punch'tır: aynı `id`, `version` `2` ve `1` sürümünün alanları olduğu
+  gibi; `recordedAt` iptal edildiği andır. Punch'ı sayımlarınızdan çıkarın. Akışta punch'tan sonra
+  kendi yeri vardır; bu yüzden punch'ı çoktan geçmiş bir imleç de onu okur ve webhook onu bir punch
+  gibi teslim eder. Bir punch en çok bir kez iptal edilir. Taptime bir işletme için düzeltmeleri
+  ancak entegratörü sisteminin `version` `2` ve `voided` okuduğunu doğruladıktan sonra açar;
+  açılmadan önce ya da kapalıyken yapılan bir iptal hiç gelmez.
 
 <a id="feed-paging"></a>
 ### 6.4 Akışı okumak
@@ -841,8 +849,8 @@ repeat:
 - Akışın sonunun ötesindeki bir imleç **400** alır. Sunucunun verdiği bir imleç için bu, yalnız
   Taptime'ın verisi sayaçları ileri alınmadan bir yedekten geri yüklendiğinde olur: durun ve
   Taptime'a bildirin — sessizce beklemeyin.
-- `id` + `version` ile tekilleştirin: akış her punch'ı kapsam başına bir kez verir, ama bir webhook
-  onu yeniden teslim edebilir ([bölüm 10.7](#webhook-duplicates)).
+- `id` + `version` ile tekilleştirin: akış bir punch'ın her sürümünü kapsam başına bir kez verir,
+  ama bir webhook onu yeniden teslim edebilir ([bölüm 10.7](#webhook-duplicates)).
 
 Hikâyede KF `location` kapsamını okur: bir KM çalışanı olan Joe Valletta'da giriş yaptı, Jane (KF)
 de.
@@ -1255,8 +1263,9 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   -H "Authorization: Bearer $TAPTIME_KEY"
 ```
 
-- **İşletme başına açılır.** Taptime işletme için manuel kayıtları açana dek uç **404
-  `not_found`**'dur — sorgu ne olursa olsun, asla boş bir sayfa değil. Açıldıktan sonra açılış anından
+- **İşletme başına açılır.** Taptime işletme için düzeltmeleri açana dek — iptal edilmiş bir punch'ın
+  `2` sürümünü de getiren anahtar ([6.3](#feed-punch)) — uç **404 `not_found`**'dur, sorgu ne olursa
+  olsun, asla boş bir sayfa değil. Açıldıktan sonra açılış anından
   itibaren girilen kayıtları listeler; daha önce girilmiş bir kayıt sisteminizin kaydettiği gibi kalır.
 - **Kayıt:** `id` (`pch_…`, bir punch'ınki gibi), `employee` (`id`, `externalRef`, `employeeCode` — çalışanın
   okuma anındaki hâli), `location` (`id`, `externalRef`, `name`), `direction` (`in` ya da `out`),
@@ -1476,7 +1485,7 @@ Taptime'ın, bir entegrasyonun varsayabileceğinden farkları. Her madde açıkl
 
 1. Aktivasyon dokunuşu **punch değildir**: ilk punch, çalışanın ikinci dokunuşudur. Aktivasyon yalnız çalışanın **kendi şirketinin** bir plaketinde tamamlanır. ([5.2](#employees-activation))
 2. `flag` olarak karara bağlanmış bir dokunuş akışa yalnız **işveren şirketin bir yöneticisi onaylarsa**, onay anında girer; reddedilen hiç gelmez. ([6.1](#feed-what))
-3. v1'de `version` her zaman `1`'dir ve `voided` hiç üretilmez. ([6.3](#feed-punch))
+3. `version` `1`'dir ve `voided` hiç üretilmez; Taptime işletme için akışta düzeltmeleri açtıysa işverenin iptal ettiği bir punch `version` `2`, `status` `voided` olarak yeniden gelir. ([6.3](#feed-punch))
 4. Ek alanlar: `channel` (`nfc` | `qr`), `direction` (`in` | `out` — işverende kaydedilen yön) ve `directionSource` (`auto` | `employee` — onun Taptime'ın dokunuş anında hesapladığı yön olup olmadığı); `tagId` her iki kanalda doludur. ([6.3](#feed-punch))
 5. `punchTime` dokunuşun anıdır — telefonun beyan ettiği an, beyan etmediyse Taptime'ın kendi anı (Taptime'ın dokunuş sayfası bugün hiçbir an beyan etmez); beyan edilen bir an varsayılan olarak 120 saniyeye kadar gecikmeyle `ok`'tur (işletme bunu değiştirebilir), tavan 72 saattir; `recordedAt` sunucunun kaydettiği andır. ([6.1](#feed-what))
 6. 60 saniye içindeki tekrar dokunuş punch değildir — kişi bazlı, **iki şirketin plaketleri arasında da** — ve 60 saniye beyan edilen anlarda ya da Taptime'ın kendi saatinde, hangisi yakınsa, sayılır: bir istemci çevrimdışı bir kuyruktan iki dokunuşu arka arkaya gönderirse ikincisi, beyan edilen anları daha uzak olsa da, kaybolur. ([6.1](#feed-what))
@@ -1768,4 +1777,5 @@ başına dakikada 600.
 | 4 | 2026-11-14 | §9 yeni: `GET /v1/timesheets`, işletmenin kendi çalışanlarının bir bordro dönemindeki sayılan çalışma süresi, yerel gün gün — Taptime'ın kendi raporunun rakamları. 9 ile 12 arasındaki bölümler artık 10 ile 13 arasıdır. §3.1: `details.maxDays`; §3.5: `timesheetMaxDays`. |
 | 5 | 2026-11-15 | §13 yeni: OAuth ile bağlanan uygulamalar — kayıt, yetkilendirme isteği ve onay, kod takası, yenileme, iptal, kapsamlar, `GET /v1/business` ve tokenla `/v1`'de değişenler; "Bu rehberdeki değişiklikler" artık §14'tür. §2.2: `X-Request-Id` OAuth öneklerini de reddeder. §3.4, §3.5: `requestsPerGrantPerMinute`, `requestsPerAppPerMinute`. §1.5: API'de OAuth vardır. |
 | 6 | 2026-12-24 | §5.7 yeni: `GET` ve `PUT /v1/employees/{ref}/employment` — RMS'ine bağlı bir işletmede bir çalışanın ev lokasyonu, istihdam bilgileri ve ödeme tipi, yeni kapsamlar `employment:read` ve `employment:write` altında (§13.2; `manual-records:read` ayrılmıştır). §3.1: `week_locked` (409). §5.1: istihdam alt kaynağının "bir `PUT` yerine koyar" kuralına iki istisnası. |
-| 8 | 2026-12-25 | §9.5 yeni: `GET /v1/manual-records` — işletmenin müdürlerinin bir dönemde elle girdiği kayıtlar, her biri okuma anındaki durumuyla (`counted`, `awaiting`, `rejected`, `voided`) ve `fromClaim` ile; Taptime işletme için açtığında, `manual-records:read` kapsamı altında (§13.2). §6.1: manuel kayıtlar artık orada okunur, sisteminize bırakılmaz. |
+| 7 | 2026-12-24 | §6.3: işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir — `version` `2`, `status` `voided`, aynı `id` ve ilk sürümün alanları — yalnız Taptime'ın düzeltmeleri açtığı bir işletmede, entegratörü sisteminin bunları okuduğunu doğruladıktan sonra; aksi hâlde hiçbir şey değişmez. §1.5, §6.4 ve §12'nin 3. maddesi bunu söyler. |
+| 8 | 2026-12-25 | §9.5 yeni: `GET /v1/manual-records` — işletmenin müdürlerinin bir dönemde elle girdiği kayıtlar, her biri okuma anındaki durumuyla (`counted`, `awaiting`, `rejected`, `voided`) ve `fromClaim` ile; Taptime işletme için düzeltmeleri açtığında, `manual-records:read` kapsamı altında (§13.2). §6.1: manuel kayıtlar artık orada okunur, sisteminize bırakılmaz. |

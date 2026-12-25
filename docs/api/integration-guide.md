@@ -125,7 +125,9 @@ An `Idempotency-Key` works as on every write ([3.3](#idempotency)).
 ### 1.5 What the API does not do (version 1)
 
 - It does not write punches, and it does not cancel or correct them: corrections are made in the
-  Taptime panel, by the employer, and a v1 punch is never changed (`version` stays `1`).
+  Taptime panel, by the employer, and a punch already in the feed is never changed. When Taptime has
+  turned on corrections in the feed for the business, a punch the employer voids comes again as its
+  next version (`version` `2`, `status` `voided`); otherwise `version` stays `1`.
 - It has no endpoints for departments as such (a KM department is a location), and it cannot delete
   a location.
 - It does not manage the webhook: the endpoint, its address and its signing key are the business
@@ -758,8 +760,8 @@ across them are refused from the end on.
 | Field | |
 |---|---|
 | `id` | `pch_…` — the punch, the same in both scopes and both companies' feeds. |
-| `version` | Always `1` in v1. |
-| `status` | Always `valid` in v1: no punch is cancelled (`voided` is never produced). |
+| `version` | `1`; `2` for a punch the employer voided, only when Taptime has turned on corrections in the feed for the business. |
+| `status` | `valid`; `voided` on a punch's version `2`: the employer voided it. Without corrections turned on, `voided` is never produced. |
 | `punchTime` | The instant of the tap (UTC): the one the phone declared, or Taptime's own when it declared none — today always Taptime's ([6.1](#feed-what)). |
 | `recordedAt` | The instant the punch entered the feed (UTC); for an approved flag, the approval's. |
 | `channel` | `nfc` or `qr`. |
@@ -801,6 +803,13 @@ across them are refused from the end on.
   two pays 16 hours.
 - An employee created through the API has no home location in Taptime, so Taptime's own reports do
   not mark their punches as "at another location".
+- A `voided` item is the same punch again: the same `id`, `version` `2`, and the fields of its
+  version `1` as they were; `recordedAt` is when it was voided. Take the punch out of your counts.
+  It has its own place in the feed, after the punch, so a cursor already past the punch still reads
+  it, and the webhook delivers it like a punch. A punch is voided at most once. Taptime turns
+  corrections on for a business only after its integrator confirms that their system reads
+  `version` `2` and `voided`; a void made before they were turned on, or while they were off, never
+  comes.
 
 <a id="feed-paging"></a>
 ### 6.4 Reading the feed
@@ -831,8 +840,8 @@ repeat:
 - A cursor past the end of the feed is **400**. For a cursor the server handed out, that happens
   only if Taptime's data was restored from a backup without its counters being moved on: stop and
   tell Taptime — do not wait silently.
-- Deduplicate by `id` + `version`: the feed answers each punch once per scope, but a webhook can
-  deliver it again ([section 10.7](#webhook-duplicates)).
+- Deduplicate by `id` + `version`: the feed answers each version of a punch once per scope, but a
+  webhook can deliver it again ([section 10.7](#webhook-duplicates)).
 
 In the story, KF reads its `location` scope: Joe, an employee of KM, touched in at Valletta, and so
 did Jane (KF).
@@ -1242,8 +1251,9 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   -H "Authorization: Bearer $TAPTIME_KEY"
 ```
 
-- **Opened per business.** Until Taptime opens manual records for the business, the endpoint is **404
-  `not_found`** — whatever the query, never an empty page. Once open, it lists the records entered
+- **Opened per business.** Until Taptime turns on corrections for the business — the switch that also
+  brings a voided punch's version `2` ([6.3](#feed-punch)) — the endpoint is **404 `not_found`**, whatever
+  the query, never an empty page. Once open, it lists the records entered
   from the opening on; a record entered before stays as your system recorded it.
 - **The record:** `id` (`pch_…`, as a punch's), `employee` (`id`, `externalRef`, `employeeCode` — as the
   employee is when read), `location` (`id`, `externalRef`, `name`), `direction` (`in` or `out`),
@@ -1465,7 +1475,7 @@ explained.
 
 1. The activation touch is **not a punch**: the first punch is the employee's second touch. Activation completes only at a plaque of the employee's **own company**. ([5.2](#employees-activation))
 2. A tap judged `flag` enters the feed only **when a manager of the employer company approves it**, at the approval; a rejected one never comes. ([6.1](#feed-what))
-3. In v1 `version` is always `1`, and `voided` is never produced. ([6.3](#feed-punch))
+3. `version` is `1` and `voided` is never produced, unless Taptime has turned on corrections in the feed for the business: then a punch the employer voids comes again as `version` `2`, `status` `voided`. ([6.3](#feed-punch))
 4. Extra fields: `channel` (`nfc` | `qr`), `direction` (`in` | `out` — the direction recorded at the employer) and `directionSource` (`auto` | `employee` — whether it is the direction Taptime computed at the tap); `tagId` is filled in on both channels. ([6.3](#feed-punch))
 5. `punchTime` is the instant of the tap — the one the phone declared, or Taptime's own when it declared none (Taptime's tap page declares none today); a declared instant is `ok` up to 120 seconds late by default (the business can change this), and the ceiling is 72 hours; `recordedAt` is the instant the server recorded it. ([6.1](#feed-what))
 6. A repeat touch within 60 seconds is not a punch — per person, **across the two companies' plaques too** — and the 60 seconds are counted in the declared instants or on Taptime's own clock, whichever is closer: should a client send two touches back to back from an offline queue, the second is lost, even when their declared instants are further apart. ([6.1](#feed-what))
@@ -1755,4 +1765,5 @@ once its credentials are accepted.
 | 4 | 2026-11-14 | §9 is new: `GET /v1/timesheets`, the counted working time of the business's own employees over a pay period, per local day — the figures of Taptime's own report. Sections 9 to 12 are now 10 to 13. §3.1: `details.maxDays`; §3.5: `timesheetMaxDays`. |
 | 5 | 2026-11-15 | §13 is new: apps connecting with OAuth — registration, the authorization request and the consent, the code exchange, refreshing, revoking, the scopes, `GET /v1/business` and what differs on `/v1` with a token; "Changes to this guide" is now §14. §2.2: `X-Request-Id` refuses the OAuth prefixes too. §3.4, §3.5: `requestsPerGrantPerMinute`, `requestsPerAppPerMinute`. §1.5: the API has OAuth. |
 | 6 | 2026-12-24 | §5.7 is new: `GET` and `PUT /v1/employees/{ref}/employment` — an employee's home location, employment details and pay type, for a business connected to its RMS, under the new scopes `employment:read` and `employment:write` (§13.2; `manual-records:read` is reserved). §3.1: `week_locked` (409). §5.1: the employment sub-resource's two exceptions to "a `PUT` replaces". |
-| 8 | 2026-12-25 | §9.5 is new: `GET /v1/manual-records` — the records the business's managers entered by hand in a period, each with its status when read (`counted`, `awaiting`, `rejected`, `voided`) and `fromClaim`, once Taptime opens them for the business, under the scope `manual-records:read` (§13.2). §6.1: manual records are read there, not left to your system. |
+| 7 | 2026-12-24 | §6.3: a punch the employer voids comes again as its next version — `version` `2`, `status` `voided`, the same `id` and the first version's fields — only for a business Taptime has turned corrections on for, after its integrator confirmed their system reads them; otherwise nothing changes. §1.5, §6.4 and §12 item 3 say so. |
+| 8 | 2026-12-25 | §9.5 is new: `GET /v1/manual-records` — the records the business's managers entered by hand in a period, each with its status when read (`counted`, `awaiting`, `rejected`, `voided`) and `fromClaim`, once Taptime turns on corrections for the business, under the scope `manual-records:read` (§13.2). §6.1: manual records are read there, not left to your system. |

@@ -445,6 +445,12 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 				t.Fatalf("set aside the 'locations' memberships 00136's Down refuses over, inside the transaction: %v", err)
 			}
 		}
+		if f.n == fvMigration {
+			// M17-46: 00168 depends on 00166 (its switch column), so it is walked whenever 00166 is; its Down refuses
+			// while a void's event or a dismissal of its key exists -- set aside HERE, inside the transaction (its
+			// tables are held: downTables names them), back with the rollback.
+			opRunSection(t, ctx, tx, fvSetAsideSQL, "set aside the rows 00168's Down refuses over")
+		}
 		if f.n == opRMSMarkMigration {
 			// M17-42: 00166's Down refuses while a business carries a mark -- a committed one (an E2E test
 			// that failed before its cleanup, or a real one on a development database) is cleared HERE,

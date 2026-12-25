@@ -1536,12 +1536,14 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   yönlüdür ve askının onay kutusu kalıbıyla açık onay ister.
 - **`response_type` (V3):** yok → `invalid_request` (eksik zorunlu parametre); var ve `code` değil →
   `unsupported_response_type` (RFC 6749 §4.1.2.1).
-- **Bekleyen istek çerezinin boyutu:** çerez adıyla birlikte en çok **3800 bayt**
-  (`MaxRequestCookieBytes`); içerik **HTML kaçışsız** JSON'la kodlanır (`state`'teki `<` 6 değil 1 bayt).
-  En kötü kabul edilen durum — beş kapsam, 512 baytlık dönüş adresi, JSON'un ikiye katladığı `"`'dan
-  1024 baytlık `state` — **ölçüldü: 3796 bayt** (pay 4 bayt; `TestOAuthRequest_TheCookieHasASizeBound`).
-  **M17-43 (00167, 2026-12-25):** kapalı küme sekiz kapsama genişledi (yaklaşık 79 mühürlü bayt), en kötü durum
-  yaklaşık 3875 bayta çıktı; sınır aynı değişiklikte **3900 bayta** yükseltildi (öznitelikler — `Path`, `Max-Age`,
+- **Bekleyen istek çerezinin boyutu:** çerez adıyla birlikte en çok **3900 bayt** (`MaxRequestCookieBytes`; 3800'dü —
+  aşağıdaki M17-43 notu); içerik **HTML kaçışsız** JSON'la kodlanır (`state`'teki `<` 6 değil 1 bayt).
+  En kötü kabul edilen durum — kapalı kümenin bütün kapsamları, 512 baytlık dönüş adresi, JSON'un ikiye katladığı `"`'dan
+  1024 baytlık `state` — beş kapsamla **ölçüldü: 3796 bayt** (pay 4); sekiz kapsamla 3875 (aşağıdaki not;
+  `TestOAuthRequest_TheCookieHasASizeBound`).
+  **M17-43 (00167, 2026-12-25):** kapalı küme sekiz kapsama genişledi (79 mühürlü bayt), en kötü durum **3875 bayt**
+  oldu — kodlamadan bayt bayt hesaplandı (aynı hesap beş kapsamın ölçülmüş 3796'sını verir) ve test bu değere
+  birebir sabitlendi (CI ölçer); sınır aynı değişiklikte **3900 bayta** yükseltildi (öznitelikler — `Path`, `Max-Age`,
   `HttpOnly`, `Secure`, `SameSite`, yaklaşık 60 bayt — ile RFC 6265 §6.1'in 4096'sının altında). Seçilmeyen yol:
   kapsamları çerezde indeksle kodlamak (çerez biçimi değişirdi).
   Kuralın genişlemesi `ErrRequestTooLarge` ile reddedilir, tarayıcının düşürebileceği bir çerez yazılmaz.

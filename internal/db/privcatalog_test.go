@@ -327,8 +327,11 @@ SELECT line FROM (
 // mark columns (rms_connected_at, feed_corrections_from) to the end of tappa_opdefiner's two tenants lines; tappa_app
 // reads them through its table-level SELECT and writes neither; no other role; 00167 -- M17-43 (S4) -- adds op_set_oauth_client_scopes (tappa_opdefiner's
 // definer, EXECUTE tappa_operator alone) and widens tappa_opdefiner's UPDATE on oauth_clients by allowed_scopes; its
-// other changes (the source CHECK and DEFAULT, the scope CHECKs, the five replaced bodies) change no privilege -- and
-// READ line by line before
+// other changes (the source CHECK and DEFAULT, the scope CHECKs, the five replaced bodies) change no privilege
+// -- 00168 -- M17-46 -- widens tappa_feedwriter on 00166's switch: SELECT (feed_corrections_from) on tenants, INSERT
+// (version, status) on punch_events and SELECT of the eighteen punch_events columns its void arm keys on and copies
+// (never seq, status, recorded_at or created_at); the feed writer's two lines widen and one is added;
+// tappa_holdingdefiner's lines do not move; no other role -- and READ line by line before
 // it was written here. Things the reading noted, all
 // kept on purpose:
 //   - nine pre-M11 trigger functions (tappa_forbid_*, tappa_check_transaction_review,
@@ -526,7 +529,8 @@ column punch_claim_decisions tappa_app SELECT id,tenant_id,claim_id,outcome,deci
 column punch_claims tappa_app INSERT tenant_id,employee_id,anchor_transaction_id,kind,claimed_at,prefilled_at
 column punch_claims tappa_app SELECT id,tenant_id,employee_id,anchor_transaction_id,kind,claimed_at,prefilled_at,created_at
 column punch_events tappa_app SELECT tenant_id,seq,punch_id,punch_tenant_id,roles,version,status,punch_time,recorded_at,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,created_at,direction_source
-column punch_events tappa_feedwriter INSERT tenant_id,seq,punch_id,punch_tenant_id,roles,punch_time,recorded_at,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source
+column punch_events tappa_feedwriter INSERT tenant_id,seq,punch_id,punch_tenant_id,roles,version,status,punch_time,recorded_at,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source
+column punch_events tappa_feedwriter SELECT tenant_id,punch_id,punch_tenant_id,roles,version,punch_time,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source
 column punch_events tappa_holdingdefiner INSERT tenant_id,seq,punch_id,punch_tenant_id,roles,punch_time,recorded_at,channel,direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source
 column sessions tappa_app UPDATE last_used_at,revoked_at
 column sessions tappa_resolver SELECT id,tenant_id,employee_id,token_hash,revoked_at
@@ -553,7 +557,7 @@ column tenant_plan_history tappa_app SELECT tenant_id,plan,effective_from
 column tenant_plan_history tappa_opdefiner SELECT tenant_id,plan,effective_from
 column tenants tappa_app INSERT id,name,vat_number,business_type,structure,timezone,vat_verified,vat_checked_at
 column tenants tappa_app UPDATE name,business_type,timezone,day_cutoff,staff_shift_visible,staff_hours_weeks
-column tenants tappa_feedwriter SELECT id,api_enabled_at,api_code
+column tenants tappa_feedwriter SELECT id,api_enabled_at,api_code,feed_corrections_from
 column tenants tappa_holdingdefiner SELECT id,name,timezone,vat_verified,api_enabled_at,api_code
 column tenants tappa_identitydefiner SELECT id,name,vat_number,created_at,suspended_at
 column tenants tappa_opdefiner SELECT id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason,rms_connected_at,feed_corrections_from

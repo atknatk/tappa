@@ -31,6 +31,10 @@ const (
 	employmentMigration = 167
 	// employmentNewScopes is the literal of the three scopes 00167 adds.
 	employmentNewScopes = `'{employment:read,employment:write,manual-records:read}'::text[]`
+	// setOAuthClientScopesSQL is op_set_oauth_client_scopes' call (00167, M17-43 S4). No product code issues it yet --
+	// the operator's screen for it is not built, and operator.go holds no wrapper without a caller; its statement
+	// joins operator.go's constants with the screen. Granting a scope to an app in production is the USER's word.
+	setOAuthClientScopesSQL = `SELECT public.op_set_oauth_client_scopes($1, $2, $3)`
 )
 
 // employmentSetAsideSQL lifts 00167's Down refusal inside a walk's transaction: every api unit row and every OAuth row

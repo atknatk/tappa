@@ -1098,11 +1098,13 @@ func TestFeedTriggers_RefuseVerbsUnderArwdAndTempTableBinding(t *testing.T) {
 
 // ------------------------------------------------ (m) the catalogue of the feed --
 
-// feedTriggerOrder are the AFTER INSERT row triggers of the two tables, in the order PostgreSQL
-// fires them (name order) -- the RI triggers aside. holding_feed FIRST (K-31), punch_feed second.
+// feedTriggerOrder are the AFTER INSERT row triggers of the feed's tables, in the order PostgreSQL
+// fires them (name order) -- the RI triggers aside. holding_feed FIRST (K-31), punch_feed second; a
+// void (M17-46, 00168) has punch_feed alone -- a holding record is never voided (00147's belt).
 var feedTriggerOrder = map[string][]string{
 	"transactions":        {"transactions_holding_feed", "transactions_punch_feed"},
 	"transaction_reviews": {"transaction_reviews_holding_feed", "transaction_reviews_punch_feed"},
+	"transaction_voids":   {"transaction_voids_punch_feed"},
 }
 
 // feedWrittenColumns are the four tables the holding trigger writes, column by column (attnum
@@ -1205,10 +1207,14 @@ func TestFeedCatalog_TwoRolesTriggerOrderExecuteOwnerOnlyRelid(t *testing.T) {
 				out = append(out, fmt.Sprintf("%s's AFTER INSERT row triggers in firing order: %v, want %v", table, got, want))
 			}
 		}
-		var def, tdef string
+		var def, tdef, vdef string
 		if err := q.QueryRow(ctx, `SELECT coalesce((SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'transactions_punch_feed'), ''),
-		                                  coalesce((SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'tenants_feed_counter'), '')`).Scan(&def, &tdef); err != nil {
+		                                  coalesce((SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'tenants_feed_counter'), ''),
+		                                  coalesce((SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'transaction_voids_punch_feed'), '')`).Scan(&def, &tdef, &vdef); err != nil {
 			t.Fatal(err)
+		}
+		if vdef != `CREATE TRIGGER transaction_voids_punch_feed AFTER INSERT ON public.transaction_voids FOR EACH ROW EXECUTE FUNCTION punch_feed()` {
+			out = append(out, "transaction_voids_punch_feed is bound as: "+vdef)
 		}
 		if def != `CREATE TRIGGER transactions_punch_feed AFTER INSERT ON public.transactions FOR EACH ROW WHEN ((new.site_tenant_id IS NULL)) EXECUTE FUNCTION punch_feed()` {
 			out = append(out, "transactions_punch_feed is bound as: "+def)
@@ -1265,17 +1271,21 @@ func TestFeedCatalog_TwoRolesTriggerOrderExecuteOwnerOnlyRelid(t *testing.T) {
 // feedwriterMatrix is tappa_feedwriter's whole reach (ADR 0028 §4's list, re-measured): "table:VERB"
 // -> the exact columns in attnum order. Everything not listed is no privilege.
 var feedwriterMatrix = map[string]string{
-	"feed_counters:SELECT":      "tenant_id,last_seq",
-	"feed_counters:INSERT":      "tenant_id,last_seq",
-	"feed_counters:UPDATE":      "last_seq",
-	"punch_events:INSERT":       feedEventInsertColumns,
+	"feed_counters:SELECT": "tenant_id,last_seq",
+	"feed_counters:INSERT": "tenant_id,last_seq",
+	"feed_counters:UPDATE": "last_seq",
+	// version and status (M17-46, 00168): a void's event is the record's version 2, 'voided'.
+	"punch_events:INSERT": feedwriterEventInsertColumns,
+	// M17-46 (00168): the void arm reads the record's version 1 event -- its key and the snapshot it copies.
+	"punch_events:SELECT":       fvReadColumns,
 	"webhook_deliveries:INSERT": "tenant_id,endpoint_id,punch_event_seq",
 	"webhook_endpoints:SELECT":  "tenant_id,id,active",
 	// direction_source (M15-13, 00067): the approval arm's read of the approved row.
 	"transactions:SELECT": "id,tenant_id,employee_id,location_id,tag_uid,type,occurred_at,verdict,channel,practice,site_tenant_id,direction_source",
 	"employees:SELECT":    "id,tenant_id,external_ref,employee_code",
 	"locations:SELECT":    "id,tenant_id,name,external_ref",
-	"tenants:SELECT":      "id,api_enabled_at,api_code",
+	// feed_corrections_from (M17-46, 00168): the business's switch, read by the void arm first.
+	"tenants:SELECT": "id,api_enabled_at,api_code,feed_corrections_from",
 }
 
 // TestFeedwriter_EveryGrantIsIndividuallyNecessary is plan §5 API-2 (o), ADR 0028 §4 ("bu modelde
@@ -1284,8 +1294,9 @@ var feedwriterMatrix = map[string]string{
 //     of public; DELETE/TRUNCATE/REFERENCES/TRIGGER none; no sequence; USAGE on public alone);
 //   - EACH (table, verb, column) of it, revoked ALONE in a savepoint, refuses (42501) at least one
 //     of the paths that use it: an ok tap of a tenant with an open API and an active endpoint, the
-//     approval of a flag, and a new tenant -- and so does USAGE on public. A grant nothing needs
-//     would stay green here. CONTROL: with every grant the three paths write.
+//     approval of a flag, a new tenant and (M17-46) the void of an ok tap with the business's switch
+//     open -- and so does USAGE on public. A grant nothing needs would stay green here. CONTROL: with
+//     every grant the four paths write.
 func TestFeedwriter_EveryGrantIsIndividuallyNecessary(t *testing.T) {
 	ctx, tx := opTx(t)
 	for _, f := range feedwriterReachFindings(t, ctx, tx) {
@@ -1294,6 +1305,7 @@ func TestFeedwriter_EveryGrantIsIndividuallyNecessary(t *testing.T) {
 	w := feedWorldTx(t, ctx, tx, "")
 	feedOpen(t, ctx, tx, w.kf, "KF", true)
 	reviewer := holdingNewAdmin(t, ctx, tx, w.kf)
+	fvSwitch(t, ctx, tx, w.kf, "now()")
 	drive := func(sp pgx.Tx) []error {
 		var errs []error
 		_, err := feedInsert(t, ctx, sp, w.own(w.kf, w.kfEmployee, w.kfVenue, w.kfTag, "nfc", "ok"))
@@ -1309,6 +1321,19 @@ func TestFeedwriter_EveryGrantIsIndividuallyNecessary(t *testing.T) {
 		}))
 		errs = append(errs, opTry(t, ctx, sp, `INSERT INTO tenants (id, name, vat_number, business_type, structure) VALUES ($1, 'api2 grant', $2, 'restaurant', 'single')`,
 			uuid.New(), "VAT-API2-"+uuid.NewString()))
+		// M17-46: the void of an ok tap, the writer marked as its actor (00147's belt), KF's switch open.
+		errs = append(errs, holdingAppIn(t, ctx, sp, w.kf, func(q pgx.Tx) error {
+			var id uuid.UUID
+			if err := q.QueryRow(ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, tag_uid, occurred_at, verdict, channel, type)
+			                           VALUES ($1, $2, $3, $4, now() - interval '1 hour', 'ok', 'qr', 'in') RETURNING id`, w.kf, w.kfEmployee, w.kfVenue, w.kfTag).Scan(&id); err != nil {
+				return err
+			}
+			if _, err := q.Exec(ctx, `SELECT set_config('tappa.admin_actor', $1, true)`, reviewer.String()); err != nil {
+				return err
+			}
+			_, err := q.Exec(ctx, voidSQL, w.kf, id, "a void the feed carries", reviewer)
+			return err
+		}))
 		return errs
 	}
 	holdingInSavepoint(t, tx, func(sp pgx.Tx) {
@@ -1318,8 +1343,8 @@ func TestFeedwriter_EveryGrantIsIndividuallyNecessary(t *testing.T) {
 				t.Fatalf("CONTROL: with every grant a path failed: %v", e)
 			}
 		}
-		if n := opInt(t, ctx, sp, `SELECT count(*) FROM webhook_deliveries WHERE tenant_id = $1`, w.kf); n != before+2 {
-			t.Fatalf("CONTROL: the drive delivered %d, want 2 (the tap and the approval) -- the gate and the endpoint paths are not driven", n-before)
+		if n := opInt(t, ctx, sp, `SELECT count(*) FROM webhook_deliveries WHERE tenant_id = $1`, w.kf); n != before+4 {
+			t.Fatalf("CONTROL: the drive delivered %d, want 4 (the tap, the approval, the voided tap and its void) -- the gate, the endpoint and the void paths are not driven", n-before)
 		}
 	})
 	refusedBy := func(stmt string) bool {
@@ -1457,7 +1482,7 @@ func TestFeed00048And00049_DownGiveBackAndUpTakesItAgain(t *testing.T) {
 		// 00067's Up again, so the last comparison is with HEAD itself.
 		feedSetAsideDirectionSources(t, ctx, sp)
 		// M16-19: 00113's and 00112's Downs before it (00112 replaced 00067's bodies), their Ups after
-		// 00067's Up again.
+		// 00067's Up again -- and since M17-46 00168's Down before those (it replaced 00112's punch_feed), its Up last.
 		qlDown(t, ctx, sp)
 		opRunSection(t, ctx, sp, down67, "00067 Down")
 		at66 := read(sp)

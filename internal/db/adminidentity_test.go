@@ -964,6 +964,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// every row other packages' tests commit -- set aside the same way (clSetAside's statements).
 			down = clSetAsideSQL + "\n" + down
 		}
+		if n == fvMigration {
+			// M17-46: 00168's Down refuses while a void's event or a dismissal of its key exists; a test that opens a
+			// business's switch and commits a void would commit one -- set aside the same way.
+			down = fvSetAsideSQL + "\n" + down
+		}
 		if n == opRMSMarkMigration {
 			// M17-42: 00166's Down refuses while a business carries a mark, and the operator E2E tests commit
 			// marks they clear in their cleanup -- set aside the same way (cleared in the walk's transaction).

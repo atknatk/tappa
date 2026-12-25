@@ -194,7 +194,7 @@ var keyFieldExemptions = map[string]string{
 	"mail.mailbox.key":                   "an HMAC digest of an address (RecipientCap's map key), not a key",
 	// M17-10 (00128): admin_preferences.key, the preference's NAME from a closed set of five (CHECK
 	// admin_preferences_key_known: shifts.unit, shifts.columns, workhours.unit, workhours.columns, panel.branch);
-	// T21 (00165) adds a sixth, announce.overtime.
+	// T21 (00165) adds a sixth, announce.overtime; M17-46 (00168) a seventh, announce.feed-corrections.
 	"store.AdminPreference.Key":            "admin_preferences.key: a preference's name from a closed set of five, no secret",
 	"store.ReadAdminPreferenceParams.Key":  "admin_preferences.key going into the read: a preference's closed-set name, no secret",
 	"store.WriteAdminPreferenceParams.Key": "admin_preferences.key going into the upsert: a preference's closed-set name, no secret",

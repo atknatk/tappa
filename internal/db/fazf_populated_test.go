@@ -1,0 +1,228 @@
+package db
+
+// fazf_populated_test.go -- Faz F's three migrations (00166 M17-42, 00167 M17-43, 00168 M17-46) walked Down to 00165
+// and Up again over a POPULATED database: CI's, after `make seed` and with every row the parallel packages committed
+// before this test's snapshot. The empty database is CI's own `make migrate`; this is the other half. Everything runs
+// in opTx's ONE transaction, rolled back at the end: 00166's Down drops two tenants columns, and a committed walk would
+// spend attnums (CLAUDE.md §6).
+
+import (
+	"context"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/test/fixtures"
+)
+
+// fzFiles are Faz F's three migrations, oldest first: the Downs run newest first, the Ups oldest first.
+var fzFiles = []string{op00166File, employmentFile, fvFile}
+
+// fzCounted are the tables the walk touches whose rows are counted, each with the column naming its business ("" =
+// tenant-less: oauth_clients is the operator's register, ADR 0047).
+var fzCounted = []struct{ table, business string }{
+	{"tenants", "id"},
+	{"employees", "tenant_id"},
+	{"employee_unit_assignments", "tenant_id"},
+	{"punch_events", "tenant_id"},
+	{"oauth_clients", ""},
+	{"oauth_grants", "tenant_id"},
+	{"oauth_codes", "tenant_id"},
+	{"oauth_tokens", "tenant_id"},
+}
+
+// fzNew are the objects the three Ups create and the three Downs drop (punch_events_v1 is the other way round: 00168's
+// Up replaces it, its Down brings it back). The catalogue at 00165 holds none of them; HEAD's holds every one.
+var fzNew = []string{
+	"tenants.rms_connected_at ", "tenants.feed_corrections_from ",
+	"tenants.tenants_feed_corrections_need_rms ", "operator_audit_log.operator_audit_log_rms_shape ",
+	"operator_audit_log.operator_audit_log_oauth_client_scopes_shape ", "punch_events.punch_events_version_status ",
+	"op_set_rms_connected(", "op_set_feed_corrections(", "op_set_oauth_client_scopes(",
+	"transaction_voids.transaction_voids_punch_feed ",
+}
+
+// fzCatalogue is what the three migrations create or replace, read from the catalogue: the two columns with their
+// grants, the constraints by name with their text (NOT VALID left out: a kind CHECK goes back NOT VALID over an audit
+// row of a later kind, and the Ups ignore the flag too), the functions with their owner, body md5, grants and
+// SECURITY DEFINER flag, the void trigger, and 00168's own surface (fvSurface).
+func fzCatalogue(t *testing.T, ctx context.Context, q opQuerier) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString(fvStr(t, ctx, q, `
+		SELECT coalesce(string_agg('tenants.' || attname || ' ' || format_type(atttypid, atttypmod) || ' ' ||
+		                           coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(attacl) AS a), '-'),
+		                           E'\n' ORDER BY attname), '')
+		  FROM pg_attribute WHERE attrelid = 'public.tenants'::regclass AND NOT attisdropped
+		   AND attname IN ('rms_connected_at', 'feed_corrections_from')`) + "\n")
+	b.WriteString(fvStr(t, ctx, q, `
+		SELECT coalesce(string_agg(conrelid::regclass::text || '.' || conname || ' ' || replace(pg_get_constraintdef(oid), ' NOT VALID', ''),
+		                           E'\n' ORDER BY conrelid::regclass::text, conname), '')
+		  FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+		   AND conname IN ('tenants_feed_corrections_need_rms', 'operator_audit_log_kind_check', 'operator_audit_log_rms_shape',
+		                   'operator_audit_log_oauth_client_scopes_shape', 'employee_unit_assignments_source_known',
+		                   'oauth_clients_allowed_scopes_shape', 'oauth_codes_scopes_shape', 'oauth_grants_scopes_shape',
+		                   'oauth_tokens_scopes_shape', 'admin_preferences_key_known', 'punch_events_version_status',
+		                   'punch_events_v1')`) + "\n")
+	b.WriteString(fvStr(t, ctx, q, `
+		SELECT coalesce(string_agg(p.oid::regprocedure::text || ' ' || pg_get_userbyid(p.proowner) || ' ' || md5(p.prosrc) || ' ' ||
+		                           coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(p.proacl) AS a), '-') || ' ' ||
+		                           p.prosecdef::text, E'\n' ORDER BY p.oid::regprocedure::text), '')
+		  FROM pg_proc AS p WHERE p.pronamespace = 'public'::regnamespace
+		   AND p.proname IN ('op_begin_read', 'op_read_audit', 'op_read_tenant_detail', 'op_set_rms_connected',
+		                     'op_set_feed_corrections', 'op_set_oauth_client_scopes', 'op_register_oauth_client',
+		                     'resolve_oauth_token_by_hash', 'tappa_hr_unit_assignment_week_is_open', 'punch_feed')`) + "\n")
+	b.WriteString(fvStr(t, ctx, q, `
+		SELECT coalesce(string_agg(tgrelid::regclass::text || '.' || tgname || ' ' || tgenabled::text || ' ' || tgfoid::regproc::text,
+		                           E'\n' ORDER BY tgname), '')
+		  FROM pg_trigger WHERE tgname = 'transaction_voids_punch_feed'`) + "\n")
+	b.WriteString(fvSurface(t, ctx, q))
+	return b.String()
+}
+
+// fzCounts reads, for every counted table, the seed businesses' rows and the whole table's, as the owner.
+func fzCounts(t *testing.T, ctx context.Context, q opQuerier, seed []uuid.UUID) map[string]int64 {
+	t.Helper()
+	out := map[string]int64{}
+	for _, c := range fzCounted {
+		out[c.table+" all"] = opInt(t, ctx, q, `SELECT count(*) FROM public.`+c.table)
+		if c.business != "" {
+			out[c.table+" seed"] = opInt(t, ctx, q, `SELECT count(*) FROM public.`+c.table+` WHERE `+c.business+` = ANY ($1::uuid[])`, seed)
+		}
+	}
+	return out
+}
+
+// TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase: on CI's seeded database, with the tables the six sections lock
+// taken first, the seed carries nothing any of the three Downs refuses over (a seed row that did would be a FINDING,
+// and the walk stops: nothing of the seed is set aside); the rows the parallel packages committed are set aside the
+// way every other walk does (opAtVersion, aiLaterMigrations); a CONTROL world (fvWorld: a business, its people and
+// their units, an ok tap and its version 1 event) is planted; then 00168, 00167 and 00166 go Down -- the catalogue is
+// 00165's, none of the three migrations' objects left -- and 00166, 00167 and 00168 go Up again. After it the
+// catalogue is HEAD's, every counted table holds the same rows (the seed's and the whole table's), the CONTROL's rows
+// are byte for byte what they were, and a void of the CONTROL's tap with its business's switch open writes the
+// punch's version 2 (00168 works again over the populated rows).
+func TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase(t *testing.T) {
+	ctx, tx := opTx(t)
+	var lock []string
+	sections := map[string][2]string{}
+	for _, f := range fzFiles {
+		up, down := opMigrationSections(t, f)
+		sections[f] = [2]string{up, down}
+		lock = append(lock, downTables(down)...)
+		lock = append(lock, downTables(up)...)
+	}
+	slices.Sort(lock)
+	lock = slices.Compact(lock)
+	// Before any snapshot (lockForDowns says why): the counts below and after the walk then read one snapshot, and no
+	// writer of these tables can run in between.
+	lockForDowns(t, ctx, tx, lock)
+
+	seed := []uuid.UUID{fixtures.TenantKF, fixtures.TenantKM}
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM public.tenants WHERE id = ANY ($1::uuid[])`, seed); n != 2 {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("PREMISE: %d of the seed's two businesses are in the database; CI loads the seed (make seed) before the tests", n)
+		}
+		t.Skipf("the seed is not loaded (%d of its two businesses): run make seed", n)
+	}
+
+	// What each Down refuses over, read in the seed's businesses only. A hit is not set aside: it is the finding.
+	for _, c := range []struct{ migration, what, sql string }{
+		{"00166", "a seed business marked connected or with its correction feed open",
+			`SELECT count(*) FROM public.tenants WHERE id = ANY ($1::uuid[]) AND (rms_connected_at IS NOT NULL OR feed_corrections_from IS NOT NULL)`},
+		{"00167", "a seed unit row written from /v1",
+			`SELECT count(*) FROM public.employee_unit_assignments WHERE tenant_id = ANY ($1::uuid[]) AND source = 'api'`},
+		{"00167", "a seed grant, code or token carrying one of the three new scopes",
+			`SELECT (SELECT count(*) FROM public.oauth_grants WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + employmentNewScopes + `)
+			      + (SELECT count(*) FROM public.oauth_codes WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + employmentNewScopes + `)
+			      + (SELECT count(*) FROM public.oauth_tokens WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + employmentNewScopes + `)`},
+		{"00168", "a seed void's event",
+			`SELECT count(*) FROM public.punch_events WHERE tenant_id = ANY ($1::uuid[]) AND (version <> 1 OR status <> 'valid')`},
+		{"00168", "a seed dismissal of " + fvKey,
+			`SELECT count(*) FROM public.admin_preferences WHERE tenant_id = ANY ($1::uuid[]) AND key = '` + fvKey + `'`},
+	} {
+		if n := opInt(t, ctx, tx, c.sql, seed); n != 0 {
+			t.Errorf("FINDING: the seed carries %d of %s, which %s's Down refuses over; the walk stops here and sets nothing of the seed aside", n, c.what, c.migration)
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+
+	// The rows outside the seed that the Downs refuse over -- committed by other packages' tests -- are set aside in
+	// this transaction, as every walk does; the rollback brings them back.
+	opRunSection(t, ctx, tx, fvSetAsideSQL, "set aside the rows 00168's Down refuses over")
+	opRunSection(t, ctx, tx, employmentSetAsideSQL, "set aside the rows 00167's Down refuses over")
+	opRunSection(t, ctx, tx, opRMSMarkSetAsideSQL, "clear the marks 00166's Down refuses over")
+
+	// THE CONTROL: a world the walk must leave as it is.
+	w, r := fvWorld(t, ctx, tx)
+	control := func(q opQuerier) string {
+		t.Helper()
+		return fvStr(t, ctx, q, `SELECT jsonb_build_object(
+			'events',   (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.seq) FROM public.punch_events AS e WHERE e.punch_id = $1),
+			'record',   (SELECT to_jsonb(x) FROM public.transactions AS x WHERE x.id = $1),
+			'employee', (SELECT to_jsonb(p) FROM public.employees AS p WHERE p.id = $2),
+			'units',    (SELECT jsonb_agg(to_jsonb(u) ORDER BY u.id) FROM public.employee_unit_assignments AS u WHERE u.employee_id = $2),
+			'business', (SELECT to_jsonb(b) FROM public.tenants AS b WHERE b.id = $3))::text`, r, w.eOther, w.km)
+	}
+	controlBefore := control(tx)
+	if !strings.Contains(controlBefore, `"version": 1`) || !strings.Contains(controlBefore, `"employee": {`) {
+		t.Fatalf("PREMISE: the CONTROL holds no version 1 event or no employee row: %s", controlBefore)
+	}
+
+	head := fzCatalogue(t, ctx, tx)
+	for _, o := range fzNew {
+		if !strings.Contains(head, o) {
+			t.Fatalf("PREMISE: HEAD's catalogue holds no %q:\n%s", o, head)
+		}
+	}
+	before := fzCounts(t, ctx, tx, seed)
+	t.Logf("rows before the walk: %v", before)
+	if before["tenants seed"] != 2 || before["employees seed"] == 0 {
+		t.Fatalf("PREMISE: the seed's rows are %v, want its two businesses and their people", before)
+	}
+
+	for i := len(fzFiles) - 1; i >= 0; i-- {
+		opRunSection(t, ctx, tx, sections[fzFiles[i]][1], fzFiles[i]+" Down")
+	}
+	at165 := fzCatalogue(t, ctx, tx)
+	for _, o := range fzNew {
+		if strings.Contains(at165, o) {
+			t.Errorf("at 00165 the catalogue still holds %q", o)
+		}
+	}
+	if !strings.Contains(at165, "punch_events.punch_events_v1 ") {
+		t.Errorf("at 00165 punch_events_v1 is not back:\n%s", at165)
+	}
+	if mid := fzCounts(t, ctx, tx, seed); !maps.Equal(mid, before) {
+		t.Errorf("at 00165 the rows are %v, want %v", mid, before)
+	}
+
+	for _, f := range fzFiles {
+		opRunSection(t, ctx, tx, sections[f][0], f+" Up")
+	}
+	if again := fzCatalogue(t, ctx, tx); again != head {
+		t.Errorf("after the walk the catalogue is\n%s\nwant HEAD's\n%s", again, head)
+	}
+	after := fzCounts(t, ctx, tx, seed)
+	t.Logf("rows after the walk: %v", after)
+	if !maps.Equal(after, before) {
+		t.Errorf("after the walk the rows are %v, want %v", after, before)
+	}
+	if got := control(tx); got != controlBefore {
+		t.Errorf("CONTROL: the walk changed the planted rows:\n %s\nwant\n %s", got, controlBefore)
+	}
+
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		fvSwitch(t, ctx, sp, w.km, "now()")
+		mlPasses(t, fvVoid(t, ctx, sp, w, r, w.head), "the CONTROL's void after the walk")
+		if ev := fvEventsOf(t, ctx, sp, r); len(ev) != 2 || ev[1].version != 2 || ev[1].status != "voided" {
+			t.Errorf("after the walk the CONTROL's void wrote %+v, want its version 1 and a version 2 'voided'", ev)
+		}
+	})
+}

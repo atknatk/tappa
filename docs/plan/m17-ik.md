@@ -10241,7 +10241,7 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 >   *"Added k"* sınırı bir fazla kalır. Düzeltme: `live`'ı ayrı tarihlerle saymak ya da ön ayarı tekilleştirmek
 >   (`internal/domain/leaverules/preset.go`). Tatil kredisi (Q89: aynı gün bir kez) de tarih kümesini okur.
 
-# Faz F — Entegrasyon (kart listesi; ADR 0052 açık konu 1'e — D1–D6 — bloke)
+# Faz F — Entegrasyon (kart listesi; ADR 0052 açık konu 1 — D1–D6 — kararlı, 2026-12-24)
 
 > **Not (2026-12-10, M17-05).** Q75 (çalışan kodunun tekilliği ve otomatik üretimi) M17-05'te ertelendi (kullanıcı kararı, (c)); Faz F'nin
 > veri sahipliği kararı (Q79, M17-42) kodun sahibini (RMS mi Taptime mı) belirleyince Q75 burada yeniden açılır, M17-02'nin sayısıyla. Bir
@@ -10299,16 +10299,18 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
 >   kartın sırası korunan okuyucularına iki `/v1` yeri); 00167'nin Down'unda çalıştıran rol kontrolü `LOCK`'tan önceye alındı;
 >   `OperatorDB.SetOAuthClientScopes` kaldırıldı (ekranı yok, tüketici arayüzü olmayan metot havuzda durmaz; serbest fonksiyon
 >   kalır); OpenAPI örnek hikâyesine istihdam PUT/GET'i, §4.7 tablosuna iki istihdam hücresi; **bekleyen istek çerezinin sınırı
->   3800 → 3900** (sekiz kapsamla en kötü durum yaklaşık 3875 bayt; ADR 0047 notu).
+>   3800 → 3900** (sekiz kapsamla en kötü durum 3875 bayt, test birebir sabitler; ADR 0047 notu). Takip
+>   commit'i: kullanıcısı olmayan `db.SetOAuthClientScopes` silindi, ifadesi testlerde durur (ekranıyla operator.go'ya döner).
 > - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin karar dalında).
 
 ## M17-42 — Veri sahipliği kararları ve Faz F ADR'si (taslak kart)
 
-> **Durum: ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** ADR 0054 öneri olarak bu dalda (`docs/adr/0054-rms-taptime-veri-sahipligi.md`).
-> Kodu yalnız bağlı işletmenin işaretidir (aşağıda); cevaplar gelmeden başlamaz. Kullanıcının cevapları gelince ADR'nin her maddesi kabul ya da başka seçenekle yeniden yazılır; M17-43 … M17-47'nin
-> taslakları **koddan önce** cevaplara göre yeniden yazılır.
+> **Durum: KARAR — bütün cevaplar geldi (kullanıcı, koordinatör aracılığıyla, 2026-12-24: *"Hepsi önerildiği gibi"*).** ADR 0054 kabul edildi
+> (`docs/adr/0054-rms-taptime-veri-sahipligi.md`); her maddede öneri seçildi, bu yüzden M17-43 … M17-47'nin taslakları yeniden
+> yazılmaz. Kodu yalnız bağlı işletmenin işaretidir (aşağıda). Canlıya çıkış, `main`'e birleştirme ve anahtar açma ayrı kullanıcı sözü
+> ister.
 
-**Kapsam — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Kapsam — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 - **Cevaplar:** D1–D6, K-6 ve Q75; soru sayfası kullanıcıya gider, cevaplar ADR 0054'e tarihli girer.
 - **Bağlı işletmenin işareti — iki ayrı olgu** (3. yazım, D'nin bulgusu 9). İkisi de `tenants`'ta, ikisinin yazarı yalnız `op_*`, emsal
   `tenants.api_enabled_at` (00038:53; yazarı 00039'un `op_enable_tenant_api`'si):
@@ -10322,7 +10324,7 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
 - **Dağıtım:** ADR 0054 §5'in yeri olmayan dokuz devir maddesi kartlara dağıtılır.
 - **Sıra:** aşağıdaki *"Faz F — yürütme sırası"*.
 
-**Kabul — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Kabul — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 - ADR 0054'te hiçbir madde *"ÖNERİ"* kalmaz: her biri kabul ya da cevaplanmış seçenek, tarihli.
 - M17-43 … M17-47'nin her birinin bölümleri cevaplara göre yeniden okunmuş; öneriden ayrılan cevap kartı yeniden yazdırır.
 - İşaretin migration'ı (Down dahil), `op_*` yazarı ve izi, `privCatalogAllowed` satırları; yazarın operatör dışı rolü reddettiği
@@ -10334,13 +10336,13 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
   işaretli satır varken 55000 ve katalog aynı, satırsızda temiz Down/Up, `tappa_app`'le 42501.
 - Scanler ve redline.
 
-**ADR 0054'ün dışındaki iki cevap (2026-12-24).** Tek sayfanın 10. (departman RMS'ten gelir mi) ve 11. (duyuru metni) soruları ADR
+**ADR 0054'ün dışındaki iki cevap (2026-12-24; ikisi de geldi: 10 (a), 11 (a)).** Tek sayfanın 10. (departman RMS'ten gelir mi) ve 11. (duyuru metni) soruları ADR
 0054'ün maddesi değildir; yukarıdaki *"ADR 0054'te hiçbir madde ÖNERİ kalmaz"* kabulü onları kapsamaz. Cevap 10 M17-43'ün *Sorular*ındaki
 departman satırına tarihli yazılır ve **M17-43 Kabul 5'i değiştirir**: (b) gelirse *"departman boşalır"* maddesi ve seçim 4 koddan önce
 yeniden yazılır. Cevap 11 M17-46'nın *Kullanıcıya sorular*ındaki duyuru satırına tarihli yazılır; (a)'da metin yayından önce kullanıcının
-onayına sunulur. İkisi de M17-42'nin kapanışında yazılmış olmalıdır.
+onayına sunulur. İkisi de yazıldı (kullanıcı, koordinatör aracılığıyla, 2026-12-24).
 
-## Faz F — yürütme sırası (ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı)
+## Faz F — yürütme sırası (kararlı, 2026-12-24)
 
 | Adım | Kart | Bağlı olduğu cevap | Paralel |
 |---|---|---|---|
@@ -10355,18 +10357,18 @@ onayına sunulur. İkisi de M17-42'nin kapanışında yazılmış olmalıdır.
 
 Gerekçe: M17-47'nin onay/ret ve kilit yayılımı M17-46'nın sürümlü olaylarını ve M17-43'ün tarihli birimini okur; M17-44 ve M17-45
 yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kararını okur, M17-47'ye katılmaz (`dc kararı` 2026-12-24);
-11b'nin cevabı (a1) olursa kart açılmaz ve sıradan düşer.
+11b'nin cevabı (a2) geldi (2026-12-24); kart sırada kalır.
 
 ## M17-43 — `/v1`: çalışanın birimi, istihdam alanları ve ödeme tipi (taslak kart, 2. yazım)
 
-> **Durum: ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** D1 (B) ve Q75 (a) önerilerine göre; üç madde koordinatörün kararıdır
-> (**`dc kararı` 2026-12-24**, aşağıda adıyla). Kod yok. Cevap öneriden ayrılırsa kart koddan önce yeniden yazılır.
+> **Durum: KARAR — D1 (B), Q75 (a), cevap 10 (a) (kullanıcı, koordinatör aracılığıyla, 2026-12-24).** Üç madde koordinatörün kararıdır
+> (**`dc kararı` 2026-12-24**, aşağıda adıyla). Kod henüz yok.
 > 2. yazım (2026-12-24): D'nin sıfır hafızalı plan incelemesi (NO-GO) ilk yazımın iki yanlış öncülünü ölçtü; ikisi de düzeltildi
 > (00132 `api`'yi zaten geçirir; birim kilidi işlemin ilk ifadesi olamaz).
 > 3. yazım (2026-12-24): D'nin ikinci incelemesi (NO-GO; dört öncül doğru) kapanan kapsam kümesini, 00161'in ilk satır kolunu, hata
 > kodlarını, kilit sırasının istisnasını, arşivli kişiyi ve yazarı ölçtü; hepsi aşağıda.
 
-**Ölçülen bugün — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Ölçülen bugün — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 - `PUT /v1/employees/{ref}` birim, istihdam ve ödeme alanı taşımaz. `EmployeePut`'ta yalnız ad, kod, e-posta ve `active` var.
 - API'nin yarattığı satırın `location_id`'si NULL'dur (K-14, `db/queries/employees.sql` `CreateEmployeeFromAPI`). Birim satırı da yoktur.
 - 00132'nin öz-kart kemeri `api` kaynağını zaten geçirir: `IF v_source NOT IN ('api', 'migration')` (00132:194, :264). Kemere kol
@@ -10421,7 +10423,7 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
   istisnasıdır ve rehber EN/TR ikisini adıyla yazar. Açık `null` 422'dir. Yalnız göndermemek 422 **değildir**: bugünkü istemciler bu
   alanları göndermez.
 
-**Kart seçimleri — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Kart seçimleri — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 1. **Alt kaynak.** `PUT` ve `GET /v1/employees/{ref}/employment`, kapsamlar `employment:write` ve `employment:read`.
    - Ad önerisidir. API anahtarı bugünkü gibi her kapsamı taşır (`TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll`).
    - Alt kaynak `dc kararı` 10 (ii)'yi rota düzeyindeki kapsam tablosunda tutar; alan düzeyinde kapsam yeni bir mekanizma olurdu.
@@ -10547,14 +10549,14 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
     - **Down** `api` satırı varken 00112'nin biçimiyle durur: tabloları kilitler, satır varsa hiçbir şeyi değiştirmeden reddeder
       (55000), yoksa geri alır; `tappa_app`'le 42501 (00127'nin kalıbı).
 
-**Kırmızı çizgi — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Kırmızı çizgi — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 - **§4.5:** `locationRef` yalnız anahtarın tenant'ında çözülür; başka tenant'ın ve eş holding tenant'ının lokasyonu "yok" alır. Her
   yeni sorgu açık `tenant_id` taşır; RLS testi kemersiz biçimle yazılır.
 - **§7:** kişisel alanlar alt kaynağa girmez (`personaldetails_scan_test.go` değişmez). Log'da e-posta ve kişisel alan yok.
 - **Yetki sınırı:** `source = 'api'` yeni bir birim satırı kaynağıdır ve ADR 0054'e not ister. Kemer (00127, 00161) iki mercekle
   denetlenir.
 
-**Kabul — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Kabul — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 1. Alt kaynağın PUT'u her alanı yazar; gönderilmeyen alan boş olur (`dc kararı` 10 (i)). İki istisna (`dc kararı` EK 2 (C)):
    - gönderilmeyen `locationRef` ve `payType` hiçbir şeyi değiştirmez ve 422 **almaz**;
    - açık `null`'ları 422'dir ve hiçbir şey yazılmaz.
@@ -10602,7 +10604,7 @@ yalnız D1'in sahipliğine dayanır. M17-53 M17-46'nın anahtarını ve tel kara
       kurulamadığını bir test ölçer.
 17. Askıda PUT 403 `tenant_suspended`; aynı gövde yeniden 200 ve iz yok.
 
-**Testler — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** Genişleyen var olan testler:
+**Testler — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.** Genişleyen var olan testler:
 - `TestUnitAssignments00127_TheChecksAndTheKeys` (`api` ve CHECK) ve `TestUnitAssignments00127_APanelRowNamesTheTransactionsActor`
   (işaretli `api` satırı, işaretsiz ret).
 - `TestWeekLock00161_AUnitRowIsNotBackdated` (`api` kolu; mutant: kemerde `api` yokken kırmızı) ve
@@ -10630,8 +10632,9 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 **ADR 0054 §5'ten bu karta düşen devir.** Tarihli atama (M17-08); kilit sırası ve `api` kaynağı, `backfill` yolunun kapanması
 (M17-08 denetimi, M17-31); K-25 ve API'nin yönettiği satır; `/v1`'de ad normalizasyonu; Q75; M17-22'nin ve M17-40'ın iki bedeli.
 
-**Sorular — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
-- Kullanıcıya: departmanın dış anahtarı bugün yok. `/v1` birimi yalnız lokasyon mu kalsın? (öneri: evet, departmanı panel seçer)
+**Sorular — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
+- **Cevap 10 (kullanıcı, koordinatör aracılığıyla, 2026-12-24): (a).** `/v1` birimi yalnız lokasyondur; departmanın dış anahtarı yok, departmanı panel seçer.
+  Kabul 5'in *"departman boşalır"* maddesi ve seçim 4 olduğu gibi kalır.
 - Koordinatöre (15:30Z): hata kodlarının en küçük kümesi (seçim 9), `terminationDate`'in salt okunurluğu (seçim 7), ilk satırın
   kırpılması (seçim 5), kilit sırasının adlı istisnası (seçim 5).
 
@@ -10639,15 +10642,15 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 
 ## M17-46 — Düzeltmelerin sürümlü akışı (taslak kart, 3. yazım)
 
-> **Durum: ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.** D3 (a) ve K-6 önerilerine göre. Tel biçimi **kullanıcı sorusu 11**'in önerilen
-> cevabı (a') ve **11b**'nin önerilen cevabı (a2) varsayımıyla yazıldı; iki soruyu koordinatör sorar. Anahtar ve holding akışı
-> `dc kararı`dır (EK 2 (B), EK 4). Kod yok. Cevap öneriden ayrılırsa kart koddan önce yeniden yazılır.
+> **Durum: KARAR — D3 (a) (sevk hazır olana dek (c) geçici ayarıyla), soru 11 (a′), 11b (a2), §4.3 onayı (kullanıcı, koordinatör aracılığıyla, 2026-12-24).**
+> Anahtar ve holding akışı `dc kararı`dır (EK 2 (B), EK 4). Kod dalı `m17-46-feed-voids`; migration numarası ayırma tablosundaki
+> M17-46 girdisi.
 > 2. yazım (2026-12-24): D'nin incelemesi (NO-GO) iki yanlış öncül ölçtü. Akışın yazarları adıyla sabitlidir; `channel` ayrı bir
 > kısıttır. İkisi de düzeltildi.
 > 3. yazım (2026-12-24): D'nin ikinci incelemesi (NO-GO) ortak sütun sabitini, rehberin tekilleştirme kuralını, yazarın SELECT'ini,
 > iki yazar yolunun ayrı sabitlerini ve anahtarın ayrıntısını ölçtü; koordinatör (a')'yı önerdi (EK 4). Hepsi aşağıda.
 
-**Ölçülen bugün — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Ölçülen bugün — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 - **Yazarlar adıyla sabitli:**
   - `TestFeedCatalog_TwoRolesTriggerOrderExecuteOwnerOnlyRelid` (`internal/db/feed_test.go:1141`; tetikleyici sayısı `seen != 5`);
   - `TestFeed00048And00049_DownGiveBackAndUpTakesItAgain`;
@@ -10698,7 +10701,7 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
 **Koordinatör kararı — `dc kararı` (2026-12-24, EK 4).** Holding kaydı iptal edilemez; holding akışı değişmez ve
 `feedEventInsertColumns` ikiye ayrılır (seçim 2). `tappa_holdingdefiner`'ın sütun matrisi aynı kalır; ADR 0027 değişikliği gerekmez.
 
-**Kart seçimleri — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Kart seçimleri — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 1. **Telde (a'):** iptal öğesi ana olayın `id`'sini taşır; `version` 2, `status` `voided`; öteki alanlar ana olayın anlık
    görüntüsüdür (`channel` ana olayınki, `nfc` ya da `qr`; öğe türü `punch`). Yeni alan yok. Onay olayı bugün zaten akar (K-40),
    değişmez. Manuel kayıt akmaz (11b (a2)).
@@ -10744,7 +10747,7 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
 6. **Down** 00112'nin biçimindedir: `voided` ya da sürümü 2 olan satır varken hiçbir şeyi değiştirmeden durur. Tablolar önce
    kilitlenir; `lock_timeout`. `tappa_app`'le 42501 (00127'nin kalıbı).
 
-**Kırmızı çizgi — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Kırmızı çizgi — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 - **§4.3, kullanıcı onayı:**
   - `punch_events`'in kapalı yazar listesi (`holding_feed`, `punch_feed`, `00050`) seçim 4'le değişir;
   - ADR 0028'in K-4, K-5 ve K-6'sı ile :745'teki *"v1'de üretilmez"* cümlesi;
@@ -10755,7 +10758,7 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
 - **§4.6:** tap yolu değişmez. Olay yazılamazsa panel yazması geri alınır, kayıt kaybolmaz.
 - **§7:** iptal gerekçesi ve not akışa, webhook'a ve log'a girmez.
 
-**Kabul — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Kabul — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 1. Anahtarı **hiç açılmamış** işletmede `/v1/punches` ve webhook bayt bayt aynı (D'nin bulgusu 10; kapatılmış işletmede akmış
    iptaller kalır, kabul 5):
    - `TestPunches_NothingButTheFeedsColumnsAnswers` ve `TestWebhookPayload_CarriesNothingButTheFeedItem` değişmeden yeşil (ikisi
@@ -10765,6 +10768,14 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
      yazılır.
    - Bu üç test **koruma testidir**: bugünkü kodda yeşil doğar; kırmızısı yalnız CONTROL mutantıyla gösterilir (anahtara bakmayan
      mutant → `version` 2 `voided` öğe görünür → kırmızı). Golden migration'dan **önce** kaydedilir.
+   - **Uygulama notu (2026-12-24, `m17-46-feed-voids`):** golden dosya olarak kaydedilmedi, hesaplanır; gerekçe 00168'in
+     başlığında (*"THE GUARD FOR A NEVER-OPENED BUSINESS"*). `TestFeedVoids00168_ANeverOpenedBusinessReadsAsBefore` bir işlemde
+     aynı kayıt ve aynı iptal için işletmenin bütün `punch_events` satırlarını ve teslimlerini 00168'le ve 00168'in kendi Down'ından
+     sonra (migration'dan önceki şema) okur ve karşılaştırır; "önce" her CI koşusunda şemanın kendisidir, yeniden üretilip
+     aklanabilecek bir anın dosyası değildir; CONTROL (anahtar açık) farkı gösterir. Bu satırlar `/v1/punches`'ın ve webhook
+     gövdesinin tek girdisidir (ikisini punchwire olaydan kurar; değişiklik okuyuculara dokunmaz). Baytlar ayrıca
+     `TestPunches_AVoidOnAClosedSwitchLeavesTheAnswerByteForByte`'ta: anahtarı hiç açılmamış işletmede aynı sayfa iptalden önce
+     ve sonra bayt bayt aynı; CONTROL: anahtar açıkken baytlar değişir.
 2. Anahtar açık işletmede iptal, aynı `punch_id`'nin bir sonraki satırını yazar (DB `version` 2, `voided`). Telde aynı `id`,
    `version` 2, `status` `voided` (soru 11 (a')); `id` + `version` tekilleştirmesi iptali atmaz (test).
 3. Olayı olmayan punch'ın iptali olay yazmaz. Holding ve eş mekân için olay yok. Manuel kayıt anahtar açıkken de olay yazmaz
@@ -10795,7 +10806,7 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
     genişler. Rehberin 718, 790, 1326, 1378 ve 1391. satırları EN/TR ve `internal/sandbox/openapi.json` birlikte.
 11. `make gen`, gofmt/vet/staticcheck, redline; büyük testler CI'da bir kez.
 
-**Testler — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
+**Testler — kararlı: D1 (B), Q75 (a), D3 (a), K-6 (a′ + a2), 2026-12-24.**
 - Genişleyen var olanlar: kabul 1, 4 ve 9'daki adlar; `TestFeedBackfill_ThePlanIsTheTexts` değişmez.
 - Yeni:
   - anahtar kapalı / açık;
@@ -10812,12 +10823,14 @@ varsayılan **KAPALI**. Soru 11'in her cevabında (seçim 1).
 **ADR 0054 §5'ten bu karta düşen devir.** K-6 (ADR 0052, ADR 0028); iptalin `/v1`'de **okunması** (M17-29). İptalin `/v1` yazma ucu
 M17-47'dedir.
 
-**Kullanıcıya sorular — ÖNERİ — D1/Q75/D3/K-6 cevabına bağlı.**
-- **11:** tel biçimi (a') / (b) / (c), öneri (a'); (c)'nin bedeli ve (a')'nın Q38'den ayrılışı birlikte söylenir.
-- **11b:** manuel kayıt akışa girer mi: (a1) anahtarlı `manual` değeri / (a2) yalnız iptaller akar, manuel kayıt ayrı okuma ucundan
-  (M17-53); öneri (a2).
-- **§4.3:** yazar listesinin seçim 4'le genişlemesi ve ADR 0028'in K-4, K-5, K-6 ve :745'inin değişmesi.
-- Bağlı işletmeye RMS'te manuel punch girmeyi bırakmasını söyleyen duyuru metni (çift sayımın önlemi; K-6'nın gerekçesi).
+**Kullanıcının cevapları (kullanıcı, koordinatör aracılığıyla, 2026-12-24).**
+- **11: (a′).** İptal aynı akışta aynı `id`'nin `version` 2'si ve `status` `voided`'ıdır; rehber güncellenir; işletme başına anahtar,
+  varsayılan kapalı. (a′)'nın Q38'den ayrılışı soruyla birlikte söylendi.
+- **11b: (a2).** Akışa yeni olarak yalnız iptaller girer; manuel kayıt ayrı okuma ucundan (M17-53).
+- **§4.3: onaylandı.** Yazar listesinin seçim 4'le genişlemesi ve yazarın `punch_events`'i okuma (SELECT) yetkisi; ADR 0028'in K-4,
+  K-5, K-6 ve :745'i değişir. Holding kaydı iptal edilemez, holding akışı değişmez.
+- **Duyuru (cevap 11 (a)).** Bağlı işletmeye RMS'te manuel punch girmeyi bırakmasını söyleyen metni biz yazarız; yayından önce
+  kullanıcı onaylar (çift sayımın önlemi; K-6'nın gerekçesi).
 
 **Kapsam dışı.** İptalin ve onayın `/v1` yazma ucu (M17-47); geriye dönük akış; holding kolu; manuel kaydın ayrı okuma ucu (M17-53, 11b (a2)).
 

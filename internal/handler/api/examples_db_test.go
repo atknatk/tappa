@@ -377,12 +377,12 @@ func runExampleStory(t *testing.T) exampleStory {
 	})
 	jobBody := `{"locationRef":"KF-VLT","employmentType":"full_time","registrationStatus":"registered","contractHours":"40",` +
 		`"standardHoursPerDay":"8","payType":"hourly","payTypeFrom":"2026-11-02","hireDate":"2026-11-02"}`
-	job := r.do(http.MethodPut, employmentPathOf("E-1042"), kf.raw, jobBody)
-	must("putEmployment", job.Code, http.StatusOK, job.Body.String())
-	record("putEmployment 200", job, job.Body.Bytes(), []byte(jobBody), "")
-	read := r.do(http.MethodGet, employmentPathOf("E-1042"), kf.raw, "")
-	must("getEmployment", read.Code, http.StatusOK, read.Body.String())
-	record("getEmployment 200", read, read.Body.Bytes(), nil, "")
+	putAnswer := r.do(http.MethodPut, employmentPathOf("E-1042"), kf.raw, jobBody)
+	must("putEmployment", putAnswer.Code, http.StatusOK, putAnswer.Body.String())
+	record("putEmployment 200", putAnswer, putAnswer.Body.Bytes(), []byte(jobBody), "")
+	getAnswer := r.do(http.MethodGet, employmentPathOf("E-1042"), kf.raw, "")
+	must("getEmployment", getAnswer.Code, http.StatusOK, getAnswer.Body.String())
+	record("getEmployment 200", getAnswer, getAnswer.Body.Bytes(), nil, "")
 	return story
 }
 
