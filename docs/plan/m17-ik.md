@@ -13204,7 +13204,7 @@ kapalı değildir.
 | 8 | **Migration numarası** | Ayırma tablosu (`deploy/README.md`, *"Migration numarası ayırma tablosu"*) `main`'e, M16 Faz H'ye (00169–00172) ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık |
 | 9 | **Deploy bölümü** | *"Faz F — deploy günü"* bölümü Faz F'nin bütün dosyalarını sıra, kilit ve `lock_timeout` satırlarıyla taşır; 00174'ün üretim satır sayımı adımı dahil. | yapıcı · koordinatör | açık — 00175, 00176 |
 | 10 | **Plan maliyeti** | Ölçümler tek tabloda, CI günlüğünden okunur (`gh run view <id> --log`, adım *"The seed's query plans, printed"*). (a) `/v1/shifts`'in imleç ve aralık ölçümü (`TestShiftsAPI_TheRangeIsAnIndexCondition`, ölçer ve loglar, sınamaz; M17-44'ün adlı bedeli bu koşuyu anar). (b) 00168'in sentetik kilit süresi (`TestFeedVoids00168_HowLongItsLocksAreHeld_Small`, `TestFeedVoids00168_HowLongItsLocksAreHeld_Medium`; sayılar `-v` ile basılır). | yapıcı | açık |
-| 11 | **Kapsam ölçümü** (S6) | Faz E'nin kapsam adımı aynen koşar (`internal/domain/overtime`, `internal/domain/parity`). Faz F yeni bir saf domain paketi eklemedi; not bunu söyler. | koordinatör | açık — satır 1'in koşusu |
+| 11 | **Kapsam ölçümü** (S6) | Faz E'nin kapsam adımı aynen koşar (`internal/domain/overtime`, `internal/domain/parity`). Faz F yeni bir saf domain paketi eklemedi; not bunu söyler. **Koşullu:** M17-47 `internal/domain/tap`'e dokunursa (U6 "evet": karar motoruna yeni vakalar), kapanış `go test -cover ./internal/domain/tap`'i de CI'da bir kez ölçer, CLAUDE.md §8'in %90+ hedefine karşı; sonuç `state.md`'ye yazılır. | koordinatör | açık — satır 1'in koşusu; tap ölçümü U6'ya bağlı |
 | 12 | **Güvenlik denetimi** | `tappa-security-auditor` Faz F'nin birleşmiş diff'ini (`3f79c9a5`'ten Faz F'nin son ucuna) okur. Odaklar: §4.3 (sürüm 2 olayı append-only, `punch_events`'in yazarları), §4.5 (`/v1` okumalarının iki kemeri, `op_*` yazarları), §7 (OAuth ve `/v1` 503 sınıfları), K6 (izin tipi `/v1`'e çıkmaz, U7). Bulgu varsa düzeltilir ve yeniden denetlenir. | koordinatör (ajan) · yapıcı (düzeltme) | açık |
 | 13 | **Kişisel veri taraması** | M17-45 izin tipini değil sınıfı basar; U7 cevaplanana dek (b). Tarama değişmez. U7 tipi açarsa (Q13 hukuk turundan sonra) tarama genişler ve satır yeniden açılır. | yapıcı | açık — U7 |
 | 14 | **ADR notları** | ADR 0054: bütün maddeler kabul edilmiş ya da tarihli; taslak notlar M17-44'ünki (30 Aralık'ta kullanıcıya bilgi) ve M17-47'ninkidir. ADR 0047: çerez ve bekleyen liste notları yazıldı. ADR 0052'ye *"Faz F kapandı"* notu iskelet olarak yazılır, kullanıcının kabulünü bekler. | koordinatör · kullanıcı (kabul) | açık |
@@ -13249,7 +13249,8 @@ kapalı değildir.
   - M17-45 Parça 2 listeye `leave:read`'i, M17-47 `weeks:write`'ı ekler.
 - **S6 — Kapsam ölçümü. karar (koordinatör yetkisiyle, 2026-12-25): (a).** Faz E'nin adımı aynen koşar. Faz F'de doğan yeni dizinler
   yalnız `internal/domain/retention` (M16-63, M17'nin değil) ve `test/dbenv`'dir; %90 hedefi `internal/oauth` ve `internal/handler/api`
-  için konmamıştır.
+  için konmamıştır. **Koşul (üçüncü göz D-1, 2026-12-25):** M17-47 `internal/domain/tap`'e dokunursa (U6 "evet") adım
+  `go test -cover ./internal/domain/tap`'i de ölçer; hedef CLAUDE.md §8'in %90+'ıdır.
 - **S7 — Yeri olmayan devir maddeleri.** *Tür: koordinatörün plan sorusu.* Maddeler: bordro ihracı, `/v1`'in fazla mesai ve iptal
   uçları, ad normalizasyonu ve pasif çalışanın yeniden açılması. **Öneri (a):** M17'nin kapanış notunda *"M17 sonrası — numarasız"*
   listesine yazılır, her biri kaynağının satırıyla. (b) her biri için şimdi bir kart açılır.
