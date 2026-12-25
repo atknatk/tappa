@@ -761,6 +761,53 @@ func TestOwnCardBelt00132_ThePayPeriodsAreBeltedForEveryWriter(t *testing.T) {
 		w.km, w.eOther), "CONTROL: KM's own owner writes the same period in KM's context")
 }
 
+// TestOwnCardBelt00132_AMovedPayPeriodIsBeltedOnBothPersons (T335): a period moved to another person -- an UPDATE
+// of employee_id, which only the owner role makes (tappa_app may update pay_type and end_date alone) -- is checked
+// against the person it reaches (00132's first read, FOR SHARE OF e) and the person it leaves (the OLD.employee_id
+// arm, FOR SHARE OF e again). Refused: the linked manager as the actor moving a period OFF their own row onto an
+// unlinked person -- the arm alone can refuse it, since the person it reaches is not theirs (the test above passes
+// the same actor writing that person's period) -- and ONTO their own row; the branch manager moving one off theirs.
+// CONTROLS: the same manager moving a period between two persons neither of which is theirs, the owner and another
+// manager moving the linked manager's period off it. The two reads' FOR SHARE is pinned as the function's text, not
+// measured: the rows exist only in this rolled-back transaction (§6), so no second session can contend for their
+// lock, row locks are not in pg_locks, and an xmax read here cannot tell FOR SHARE from the foreign key's FOR KEY
+// SHARE without pageinspect.
+func TestOwnCardBelt00132_AMovedPayPeriodIsBeltedOnBothPersons(t *testing.T) {
+	ctx, tx := opTx(t)
+	w := mlNewWorld(t, ctx, tx)
+	var reads int
+	if err := tx.QueryRow(ctx, `SELECT (length(prosrc) - length(replace(prosrc, 'FOR SHARE OF e', ''))) / length('FOR SHARE OF e')
+	                              FROM pg_proc WHERE oid = 'public.employee_pay_periods_belt_the_own_card()'::regprocedure`).Scan(&reads); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Errorf("the belt reads FOR SHARE OF e %d times, want 2 (the person reached and the person left)", reads)
+	}
+	// move writes a period of from by the 'migration' source (the belt lets a system source through), then, as the
+	// owner role with actor marked, moves it to to; every row is undone with the savepoint.
+	move := func(from, to, actor uuid.UUID) error {
+		t.Helper()
+		var err error
+		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+			aiExec(t, ctx, sp, `SELECT set_config('app.tenant_id', $1, true), set_config('tappa.admin_actor_source', 'migration', true)`, w.km.String())
+			var period uuid.UUID
+			if e := sp.QueryRow(ctx, `INSERT INTO employee_pay_periods (tenant_id, employee_id, pay_type, start_date) VALUES ($1, $2, 'hourly', '2026-01-01')
+			                          RETURNING id`, w.km, from).Scan(&period); e != nil {
+				t.Fatalf("the period: %v", e)
+			}
+			aiExec(t, ctx, sp, `SELECT set_config('tappa.admin_actor_source', '', true), set_config('tappa.admin_actor', $1, true)`, actor.String())
+			err = opTry(t, ctx, sp, `UPDATE employee_pay_periods SET employee_id = $2 WHERE tenant_id = $1 AND id = $3`, w.km, to, period)
+		})
+		return err
+	}
+	mlRefused(t, move(w.eHead, w.eOther, w.head), mlCodePriv, "", mlOwnPayPeriod, "the linked manager moving their own period onto an unlinked person")
+	mlRefused(t, move(w.eOther, w.eHead, w.head), mlCodePriv, "", mlOwnPayPeriod, "the linked manager moving a period onto their own row")
+	mlRefused(t, move(w.eBranch, w.eOther, w.branch), mlCodePriv, "", mlOwnPayPeriod, "the branch manager moving their own period off it")
+	mlPasses(t, move(w.eOther, w.eHead2, w.head), "CONTROL: the manager moving a period between two persons, neither theirs")
+	mlPasses(t, move(w.eHead, w.eOther, w.owner), "CONTROL: the owner moving the linked manager's period off it")
+	mlPasses(t, move(w.eHead, w.eOther, w.head2), "CONTROL: another manager moving the linked manager's period off it")
+}
+
 // mlPayPeriodFromC writes a period of KM's unlinked person as the owner role (RLS does not apply) in C's
 // context with C's active owner as the actor, in a savepoint that is always rolled back: only the actor's
 // binding to the row's business can refuse it.
