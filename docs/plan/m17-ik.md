@@ -11098,6 +11098,7 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
   employee_id, work_date)`); aralık indeks koşuluydu, imleç süzgeçti. Tohum mekân başına sekiz kişiye çıktı. İkinci ölçüm (CI koşusu
   51745142781): custom planlar yine kişi kişi yürüdü, imleç süzgeç; generic planlarda imleç 00174'te indeks koşulu (Kabul 14'ün
   tablosu). M17-48'in büyük koşusunda ölçülen sayılarla yeniden bakılır.
+- Mekân süzgeci ölçülen her planda süzgeçtir (`Filter`), indeks koşulu değildir (Kabul 14; CI koşusu 51745142781).
 - `/v1/shifts`'in 503'ü logda kapalı bir sınıf sözcüğü taşır (`database`, `statement_bound`, `shape`, `page_incomplete`, …), hatanın
   metnini taşımaz: hangi ifadenin düştüğü logdan okunmaz, istek kimliğiyle ve ölçüyle bulunur.
 - M17-44b'ye kadar bağlı işletmede plan panelden yazılmaya devam eder: D5 (a)'nın kapanışı o kartla gelir (seçim 5).
