@@ -7180,7 +7180,7 @@ yeniden ölçülür.
 ### Migration numarası ayırma tablosu
 
 > Yazıldı 2026-12-24. Henüz dosyası olmayan ya da yeniden numaralanacak migration'ların **tek** ayırma kaydı; kartlar ve plan notları
-> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00168'dir (Faz F, M17-46).
+> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00174'tür (Faz F, M17-44; `a92e8cc9`'dan beri ortak dalda).
 
 | Aralık | Sahibi | Durum |
 |---|---|---|
@@ -7458,15 +7458,16 @@ M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
 - **Saat.** Saat, *"Deploy penceresi — saatlik dokunuş sayımı"* bölümünün (aşağıda) sayımıyla en sakin saat olarak seçilir. O
   sayım üretimde henüz koşulmadı.
 
-**🔴 B13 — 00168'in kilit süresi: CI'da ölçülüyor, sayılar henüz yok.** Aşağıdaki hücreler yer tutucudur. Yalnız o ölçümün CI
-günlüğünden doldurulur, tahmin yazılmaz. Doldurulmadan deploy saati seçilmez.
+**🔴 B13 — 00168'in kilit süresi: CI'da SENTETİK sayılar var, üretim boyu değil.** Hücreler CI koşusu `51753262863`'ün (dal
+`m17-b13-lockdur`, iş `check`) günlüğünden doldurulmuştur; tahmin yazılmaz. Ölçülmeyen hücre ölçülmedi diye yazılır. Üretimin
+satır sayıları okunmadan deploy saati seçilmez.
 
 | Ölçü | Değer | Kaynak (CI koşusu ve iş adı) |
 |---|---|---|
-| (a) 00168 Up'ının kilidi alma bekleyişi, eşzamanlı dokunuş yükü altında | _CI günlüğünden doldurulacak_ | _doldurulacak_ |
-| (b) kilidi tutma süresi (LOCK → COMMIT) | _CI günlüğünden doldurulacak_ | _doldurulacak_ |
-| (c) yükü üreten dokunuşların p99 gecikmesi, Up sırasında | _CI günlüğünden doldurulacak_ | _doldurulacak_ |
-| ölçümün kullandığı tablo boyu (`punch_events`, `tenants` satır sayısı) | _CI günlüğünden doldurulacak_ | _doldurulacak_ |
+| (a) 00168 Up'ının kilidi alma bekleyişi, eşzamanlı dokunuş yükü altında | **ölçülmedi**: testte `lockForDowns` dört tabloyu önceden tutar, dosyanın kendi LOCK'u hemen verilir (`lockhold00168_test.go` başlığı); üretimde bekleyiş 1 sn `lock_timeout` ile sınırlıdır, aşılırsa 55P03 ve değişiklik yok | — |
+| (b) kilidi tutma süresi (LOCK'tan sonraki ifadeler; commit dahil değil) | Up: küçük 13,07 ms, orta 15,58 ms. Down: küçük 24,64 ms, orta 48,64 ms. Büyük (1 milyon satır) yalnız **doğrusal tahmin**: Down ~276 ms; Up tablo boyuyla büyümez (tarama yok) | `51753262863`, iş `check` |
+| (c) yükü üreten dokunuşların p99 gecikmesi, Up sırasında | **ölçülmedi** (test eşzamanlı dokunuş yükü üretmez) | — |
+| ölçümün kullandığı tablo boyu (`punch_events`, `tenants` satır sayısı) | küçük: 93 509 / 3 445 (1 000'i sentetik); orta: 192 509 / 3 536 (100 000'i sentetik); ikisinde de 92 509 satır CI veritabanının kendisinin | `51753262863`, iş `check` |
 
 CI ölçümü üretim boyunda değildir. Üretimin `punch_events` ve `tenants` satır sayıları ayrıca salt okuma ile okunur ve satıra
 yazılır (yalnız sayı). 00166'nın `tenants` kilidi aynı biçimde **ölçülmedi**. Öneri (kullanıcı kararı değil): (b) ~1 sn'yi aşarsa
@@ -7507,7 +7508,7 @@ geçmez. İşletme başına ayrı söz gerekir.
 | `TAPPA_PARITY_TENANTS` (Faz D) | boş; hiçbir manifestte yok | env değişikliği, yani bir deploy (Faz D *"Açılış"*) | Faz D *"Geri dönüş — zorunlu sıra"* | işletmenin Work Hours ve kilit yolu |
 | `tenants.rms_connected_at` (00166) | her işletmede NULL (değersiz doğar, `00166:267-271`) | `op_set_rms_connected(p_session, p_tenant_id, true)`; operatör genel bakışı `POST /operator/tenants/{id}/rms` (`internal/handler/operator/tenantrms.go:23`) | aynı fonksiyon, `false`; `POST …/rms/clear` (`:24`); yalnız düzeltme akışı kapalıyken yazar (`00166:833`) | `/v1`'in istihdam yazması (`internal/domain/tenant/employmentapi.go:615-629`) |
 | `tenants.feed_corrections_from` (00166, 00168) | her işletmede NULL | `op_set_feed_corrections(p_session, p_tenant_id, true)`; `POST …/rms/feed` (`tenantrms.go:25`); yalnız bağlı işletmede yazar (`00166:907`; CHECK `:271`) | aynı fonksiyon, `false`; `POST …/rms/feed/close` (`:26`) | iptalin sürüm 2 olayı akışa (00168) ve `GET /v1/manual-records` (`internal/domain/tenant/feedcorrections.go:14`) |
-| OAuth uygulamasının izinli kapsamları (00167) | değişmez; üç yeni kapsam hiçbir uygulamada yok | `op_set_oauth_client_scopes(p_session, p_client_id, p_scopes)` (`00167:359`; EXECUTE yalnız `tappa_operator`, `:417`); operatör ekranı yok (`docs/plan/m17-ik.md:10270-10272`) | aynı fonksiyon, dar küme; daraltma bir sonraki istekte etkilidir (`00167:36-38`) | sahip yeniden onaylarsa `employment:read`, `employment:write`, `manual-records:read`; hiçbir onay kendiliğinden genişlemez |
+| OAuth uygulamasının izinli kapsamları (00167) | değişmez; üç yeni kapsam hiçbir uygulamada yok | `op_set_oauth_client_scopes(p_session, p_client_id, p_scopes)` (`00167:359`; EXECUTE yalnız `tappa_operator`, `:417`); operatör ekranı yok (`docs/plan/m17-ik.md:10270-10272`) | aynı fonksiyon, dar küme; daraltma bir sonraki istekte etkilidir (`00167:36-38`) | sahip yeniden onaylarsa `employment:read`, `employment:write`, `manual-records:read` — ama üçü de bekleyen listeden çıkana dek verilemez (onay cümleleri USER onayında; `Authorize` `invalid_scope` ile reddeder; ADR 0047, *"Not — 2026-12-25: 00167'nin üç kapsamı bekleyen listeye girdi"*); hiçbir onay kendiliğinden genişlemez |
 | Duyuru `announce.feed-corrections` | çizilmez | metin kullanıcı onayında; o güne dek hiçbir şey çizmez (`internal/adminauth/preferences.go:99-102`) | — | sahip ve merkez yöneticisine duyuru |
 
 **Açılış sırası.** Veritabanının dayattığı tek sıra *"önce RMS işareti, sonra düzeltme akışı"*dır (CHECK `00166:271`; yazar `:907`).
@@ -7587,24 +7588,27 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | Numara | Sahibi | Durum |
 |---|---|---|
 | 00169–00172 | M16 Faz H | ayrıldı; dosyalar hâlâ 00118–00121 adıyla dallardadır: `m16-55-business-deletion` 00118–00121; `m16-51-staff-password`, `m16-52-password-signin` ve `m16-store` 00118–00120 |
-| 00173 | M17-44 (`shifts:read` kapsamı) | dosya yalnız `origin/m17-44-shifts`'te (`00173_add_the_shifts_read_scope.sql`); ortak dalda değil |
-| 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | dosya yalnız `origin/m17-44-shifts`'te (`da2721c3`, `00174_index_the_plan_by_day.sql`); ortak dalda değil |
+| 00173 | M17-44 (`shifts:read` kapsamı) | ortak dalda, `a92e8cc9`'dan beri (`00173_add_the_shifts_read_scope.sql`) |
+| 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | ortak dalda, `a92e8cc9`'dan beri (`00174_index_the_plan_by_day.sql`) |
 | 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | dosya yalnız `m17-45-leave`'de (`00175_add_the_leave_read_scope.sql`, 2026-12-25); ortak dalda değil |
 | 00176 | M17-47 (kilit) | dosya hiçbir dalda yok |
 | 00177 | M17-44b | yer tutucu; dosya hiçbir dalda yok |
 
-M17-44'ün iki numarası (00173, 00174) o dal ortak dala girince ayırma tablosuna gelir; tablonun kuralı gereği numara birleştirme
-anında yeniden doğrulanır. M17-44'ün indeksi işlem içinde ve `CONCURRENTLY` olmadan kurulur: yapım süresince `planned_shifts`'e SHARE
+M17-44'ün iki numarası (00173, 00174) `a92e8cc9`'da ortak dala girdi; tablonun kuralı gereği numara `main`'e birleştirme anında
+yeniden doğrulanır. M17-44 tablo ve kişisel veri eklemez (00173 kapsam listelerini, 00174 bir indeksi değiştirir; ikisinde de
+`CREATE TABLE` yok), bu yüzden `scoped-access.sql` (ADR 0048) değişiklik istemez. M17-44'ün indeksi işlem içinde ve `CONCURRENTLY` olmadan kurulur: yapım süresince `planned_shifts`'e SHARE
 alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi notu üretimde satır sayımını ister (`da2721c3`'te
-`db/migrations/00174_index_the_plan_by_day.sql:16-21`). Bu dosyalar ortak dala
-girdiğinde yukarıdaki dosya tablosuna satır olarak eklenir.
+`db/migrations/00174_index_the_plan_by_day.sql:16-21`; Faz F deploy listesinde kullanıcı adımıdır).
 
 ### ✅ Faz F deploy listesi (sırayla; her madde kullanıcı adımı ya da kullanıcı kararı)
 
 - [ ] Faz A, B ve D'nin listeleri kapalı okundu.
 - [ ] **Q13 kapısı** açıldı. Bugün kapalı.
 - [ ] Ayırma tablosu `main`'in son numarasına ve bütün uzak dallara karşı yeniden doğrulandı (tablonun kuralı).
-- [ ] **B13** hücreleri CI günlüğünden dolduruldu, üretimin satır sayıları okundu, saat seçildi.
+- [ ] **B13** hücreleri CI günlüğünden dolduruldu (sentetik, `51753262863`), üretimin satır sayıları okundu, saat seçildi.
+- [ ] **00174'ün satır sayımı** (kullanıcı/ops adımı, deploy'dan **önce**, salt okuma, yalnız sayı): üretimde `planned_shifts`'in satır
+      sayısı okunur. İndeks `CONCURRENTLY` olmadan, goose'un işleminde kurulur ve yapım boyunca replace-day yazmalarını bekletir
+      (`00174:16-21`); yapım birkaç saniyeyi aşacaksa önce ayrı bir `CONCURRENTLY` dosyası gelir (00056 kuralı).
 - [ ] **Geri alma provası** yapıldı (yukarıdaki altı adım); sonuçlar bu bölüme yazıldı.
 - [ ] Migration Job'ı geçti. 00131'in indeks kontrolü tek satır ve iki `t` okur.
 - [ ] Rollout'tan sonra anahtar sayımı `0 / 0` okur. Pod'un açılış satırında `"parity_tenants"` **0**'dır (Faz D).

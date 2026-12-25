@@ -337,7 +337,7 @@ jobs:
         # After `make check`, on the same database: the suites share no state the order breaks.
         run: make check-sandbox
 
-      - name: The seed's query plans, printed (M17-38 Kabul 12, M17-39 choice 10, M17-40 choice 11, M17-44 Kabul 14, M17-45 choice 8)
+      - name: The seed's query plans, printed (M17-38 Kabul 12, M17-39 choice 10, M17-40 choice 11, M17-44 Kabul 14, M17-45 choice 8, B13)
         # Three tests that are gates in `make test` -- the overtime reader over the seed's largest branch for a
         # month, the Work Hours grid over its week and the whole Overtime page for head office -- and this step
         # only PRINTS their figures: rows, statements, wall time and EXPLAIN ANALYZE (continue-on-error: `make
@@ -357,6 +357,11 @@ jobs:
         # EXPLAINed over a seed and an ANALYZE rolled back in one transaction (it needs no demo fixture); the card's
         # choice between them is read from these plans. M17-45 choice 8 runs in the same command, the same way:
         # /v1/leave's statement over its own seed, rolled back (00175's index; the 50 ms criterion is read from it).
+        # B13 adds a fifth: 00168's lock hold at the small and medium
+        # synthetic sizes (internal/db/lockhold00168_test.go; large stays behind TAPPA_LOCKHOLD_LARGE, and medium's log
+        # prints its labelled extrapolation), so the hold times deploy/README.md's B13 table cites are in this step's log.
+        # Without -race, as the third eye's form has it: the race build's figures are `make test`'s, these are the plain
+        # build's.
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
@@ -370,6 +375,9 @@ jobs:
           GITHUB_STEP_SUMMARY= go test -race -count=1 -timeout=5m -v \
             -run '^(TestShiftsAPI_TheRangeIsAnIndexCondition|TestLeaveAPI_TheWindowIsAnIndexCondition)$' \
             ./internal/handler/api/ || { third=$?; [ "$status" -ne 0 ] || status=$third; }
+          GITHUB_STEP_SUMMARY= go test -count=1 -timeout=5m -v \
+            -run '^TestFeedVoids00168_HowLongItsLocksAreHeld_(Small|Medium)$' \
+            ./internal/db/ || { fourth=$?; [ "$status" -ne 0 ] || status=$fourth; }
           exit "$status"
 
       - name: The pure engines' coverage, printed (M17-37 closure, M17-38 choice 1, M17-41 line 7)

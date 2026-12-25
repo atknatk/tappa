@@ -218,30 +218,34 @@ func TestOperatorApps_TheRegistrationRules(t *testing.T) {
 	}
 }
 
-// TestOperatorApps_APendingScopeIsRefusedWithItsSentence (karar (koordinatör yetkisiyle, 2026-12-25)): shifts:read and,
-// since 00175 (M17-45), leave:read wait for the USER's approval of their consent sentences. A registration naming it -- alone or beside an open scope -- is 422 with
-// its own sentence, and nothing is written (the op_* would accept it: 00173 put it in the SQL lists, so the refusal is
-// Go's); the form does not offer it. CONTROL: the same registration without it is 200.
+// TestOperatorApps_APendingScopeIsRefusedWithItsSentence (karar (koordinatör yetkisiyle, 2026-12-25)): employment:read,
+// employment:write, leave:read, manual-records:read and shifts:read wait for the USER's approval of their consent
+// sentences. A registration naming any one -- alone or beside an open scope -- is 422 with its own sentence, and nothing
+// is written (the op_* would accept it: 00167, 00173 and 00175 put them in the SQL lists, so the refusal is Go's); the
+// form offers none of them. CONTROL: the same registration without it is 200.
 func TestOperatorApps_APendingScopeIsRefusedWithItsSentence(t *testing.T) {
 	g := newRig(t)
 	live := g.signIn(g.active())
 	form := func(scopes ...string) url.Values {
 		return url.Values{"name": {"App"}, "redirect_uris": {"https://a.example/cb"}, "scope": scopes}
 	}
-	for name, scopes := range map[string][]string{
-		"shifts:read alone":              {"shifts:read"},
-		"shifts:read beside an open one": {"timesheets:read", "shifts:read"},
-		"leave:read alone":               {"leave:read"},
-		"leave:read beside an open one":  {"timesheets:read", "leave:read"},
-	} {
+	pending := []string{"employment:read", "employment:write", "leave:read", "manual-records:read", "shifts:read"}
+	cases := map[string][]string{}
+	for _, p := range pending {
+		cases[p+" alone"] = []string{p}
+		cases[p+" beside an open one"] = []string{"timesheets:read", p}
+	}
+	for name, scopes := range cases {
 		t.Run(name, func(t *testing.T) {
 			w := g.post("/operator/apps", form(scopes...), live)
 			if w.Code != http.StatusUnprocessableEntity || secretOn(w.Body.String()) != "" ||
 				!strings.Contains(w.Body.String(), "a scope you picked is not open yet") {
 				t.Fatalf("%d, the pending sentence shown: %t", w.Code, strings.Contains(w.Body.String(), "not open yet"))
 			}
-			if strings.Contains(w.Body.String(), `value="shifts:read"`) || strings.Contains(w.Body.String(), `value="leave:read"`) {
-				t.Fatal("the form offers a pending scope")
+			for _, p := range pending {
+				if strings.Contains(w.Body.String(), `value="`+p+`"`) {
+					t.Fatalf("the form offers %s", p)
+				}
 			}
 			g.apps.mu.Lock()
 			n := len(g.apps.rows)

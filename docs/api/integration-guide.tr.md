@@ -661,7 +661,7 @@ tipini yazar, `GET /v1/employees/{ref}/employment` okur. İkisi de yalnız RMS'i
 işletmeye açılır; başka her işletmede kimlik ve kapsam kontrolünü geçen istek, bilinmeyen rota
 mesajıyla **404 `not_found`** alır, yolun kapsamı olmayan token ise önce
 **403 `insufficient_scope`** alır. Kendi kapsamları vardır, `employment:write` ve `employment:read`
-([13.2](#oauth-scopes)):
+([13.2](#oauth-scopes)); bu kapsamlar henüz hiçbir uygulamaya verilemez: onay cümleleri kullanıcının kararını bekliyor.
 `employees:write` onları açmaz.
 
 | Alan | Tür | |
@@ -1298,12 +1298,12 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   listelenmeyebilir. Taptime dönemin tek bir kaydını okuyamazsa ya da grubun ortaklarının mekânları
   tek okumaya sığmayacak kadar çoksa okumanın tamamı **503 `unavailable`**'dır — bir kaydı dışarıda
   bırakan bir sayfa asla; yeniden deneyin, aynı dönem hata vermeyi sürdürürse Taptime'a bildirin.
-  Grup bittiği için adını artık paylaşmayan bir ortak mekânı böyle bir hata değildir: kaydı yukarıdaki
-  gibi yalnız `id` ile listelenir. Uzun bir dönemin okuması daha uzun sürer ve API'nin okuma sınırında durur, o
-  da **503 `unavailable`**'dır; o zaman daha kısa bir dönem okuyun.
+  Grup bittiği için adını artık paylaşmayan bir ortak mekân böyle bir hata sayılmaz: kaydı yukarıdaki
+  gibi yalnız `id` ile listelenir. Uzun bir dönemin okuması daha uzun sürer; API'nin okuma sınırına
+  ulaşırsa o da **503 `unavailable`**'dır, o zaman daha kısa bir dönem okuyun.
 - Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç açık
   kalır ([11](#suspension)). Bir tokenın `manual-records:read`'e ihtiyacı vardır
-  ([13.2](#oauth-scopes)).
+  ([13.2](#oauth-scopes)); bu kapsam henüz hiçbir uygulamaya verilemez: onay cümlesi kullanıcının kararını bekliyor.
 
 <a id="timesheets-shifts"></a>
 ### 9.6 Vardiya planı
@@ -1667,9 +1667,9 @@ kaydedilmesini isteyin.
 | `shifts:read` | `GET /v1/shifts` |
 | `leave:read` | `GET /v1/leave` |
 
-- **`shifts:read` ve `leave:read` henüz verilemez**: onay cümleleri kullanıcının kararını bekliyor. O zamana dek
-  birini adlandıran bir yetkilendirme isteği onay sayfası gösterilmeden `invalid_scope` ile reddedilir, bu yüzden
-  hiçbir işletme onu bir uygulamaya veremez.
+- **`employment:read`, `employment:write`, `leave:read`, `manual-records:read` ve `shifts:read` henüz verilemez**: onay
+  cümleleri kullanıcının kararını bekliyor. O zamana dek birini adlandıran bir yetkilendirme isteği onay sayfası
+  gösterilmeden `invalid_scope` ile reddedilir, bu yüzden hiçbir işletme onu bir uygulamaya veremez.
 - **Hiçbir kapsam bir başkasını içermez**: `employees:write`, `GET /v1/employees`'u açmaz.
 - `GET /v1/business` her kapsamdan bir tokena açıktır ([13.9](#oauth-api)).
 - Tokenın kapsamlarının açmadığı bir rota **403 `insufficient_scope`**'tur: `details.scope` rotanın

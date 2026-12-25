@@ -797,7 +797,16 @@ func TestWorkDay_ADayWithoutItsZoneIsAnError(t *testing.T) {
 	var logs bytes.Buffer
 	d := wdDay()
 	d.Zone = nil
-	w := newWDWorldLogged(t, "owner", ownerScope(), false, d, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	// The handler drops its own time attribute: the leak check below looks for the record's "09:00", which the line's
+	// timestamp carries whenever the test runs at 09:00 (or 07:00) -- measured on CI, run 51756599004.
+	dropTime := func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 && a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}
+	w := newWDWorldLogged(t, "owner", ownerScope(), false, d,
+		slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: dropTime})))
 	res := w.hx(http.MethodGet, wdURL(gridVenue, whPersonA, "unit"), nil, nil)
 	if res.Code != http.StatusInternalServerError || strings.Contains(res.Body.String(), "Maria Borg") {
 		t.Errorf("a day without its zone: %d, want 500 with no modal", res.Code)
@@ -807,6 +816,9 @@ func TestWorkDay_ADayWithoutItsZoneIsAnError(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "without the business's zone") {
 		t.Error("CONTROL: the failure was not logged")
+	}
+	if strings.Contains("\n"+logs.String(), "\ntime=") {
+		t.Fatal("PREMISE: the log still carries its timestamp, so the hour check below could read the clock")
 	}
 	for _, leak := range []string{"Maria Borg", whPersonA.String(), "09:00", "07:00"} {
 		if strings.Contains(logs.String(), leak) {

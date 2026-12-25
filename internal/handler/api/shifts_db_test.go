@@ -535,45 +535,6 @@ func TestShiftsAPI_TheKeysAreTheCardsList(t *testing.T) {
 	}
 }
 
-// seedPendingGrant is a live grant of scopes and its access token, written by the owner connection in the business's
-// context, the rows Approve's code and ExchangeCode would leave. It exists because shifts:read waits for the USER's
-// approval of its consent sentence (oauth's pendingUserApproval) and Approve refuses it: no product path grants it, so
-// the route's tests seed the grant. The token is hashed by the rig's server, as mintPair hashes one.
-func (r *dbRig) seedPendingGrant(tenant, owner uuid.UUID, c oauth.Client, scopes ...string) string {
-	r.t.Helper()
-	ctx := context.Background()
-	at, err := oauth.Mint(oauth.KindAccess)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	h, err := r.grants.Hasher().Hash(oauth.KindAccess, at)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	tx, err := r.owner.Begin(ctx)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenant.String()); err != nil {
-		r.t.Fatal(err)
-	}
-	var grant uuid.UUID
-	if err := tx.QueryRow(ctx, `INSERT INTO oauth_grants (tenant_id, client_id, scopes, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
-		tenant, c.ID, oauth.Canonical(scopes), owner).Scan(&grant); err != nil {
-		r.t.Fatalf("seed the grant: %v", err)
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO oauth_tokens (tenant_id, grant_id, kind, token_hash, scopes, expires_at)
-	                           VALUES ($1, $2, 'access', $3, $4, now() + interval '1 hour')`,
-		tenant, grant, h.RevealToTheDatabase(), oauth.Canonical(scopes)); err != nil {
-		r.t.Fatalf("seed the access token: %v", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		r.t.Fatal(err)
-	}
-	return at.RevealInTokenResponse()
-}
-
 // TestShiftsAPI_ATimesheetTokenDoesNotReachThePlan (Kabul 9, choice 9): a token with timesheets:read alone is 403
 // insufficient_scope naming shifts:read; a token with shifts:read (its grant seeded: seedPendingGrant) reads.
 func TestShiftsAPI_ATimesheetTokenDoesNotReachThePlan(t *testing.T) {
@@ -589,7 +550,7 @@ func TestShiftsAPI_ATimesheetTokenDoesNotReachThePlan(t *testing.T) {
 		t.Errorf("a timesheet token: %s", rec.Body.String())
 	}
 	plan := w.r.seedPendingGrant(kf.id, kf.admin, w.r.app([]string{oauth.ScopeShiftsRead}), oauth.ScopeShiftsRead)
-	if rec := w.r.do(http.MethodGet, path, plan, ""); rec.Code != http.StatusOK {
+	if rec := w.r.do(http.MethodGet, path, plan.raw, ""); rec.Code != http.StatusOK {
 		t.Errorf("a shifts token: %d %s", rec.Code, rec.Body.String())
 	}
 }

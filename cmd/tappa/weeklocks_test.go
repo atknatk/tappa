@@ -85,36 +85,9 @@ func TestRun_WiresTheQueuesWeekLockBadge(t *testing.T) {
 	if lit, ok := w.Args[0].(*ast.CompositeLit); !ok || qualName(lit.Type) != "worklock.Badges" {
 		t.Errorf("run() wires the badge with %T, want worklock.Badges{} (nil draws no badge)", w.Args[0])
 	}
-	// The reader is handed out at its first use that is not a selection on it (records.UseParity, records.UsesParity) or
-	// its own assignment: a call's argument, &reader, a struct literal's field, another variable's value. The wiring must
-	// come before that.
-	skip := map[*ast.Ident]bool{}
-	ast.Inspect(runBody, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.SelectorExpr:
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == reader {
-				skip[id] = true
-			}
-		case *ast.AssignStmt:
-			if len(x.Rhs) == 1 {
-				if c, ok := x.Rhs[0].(*ast.CallExpr); ok && qualName(c.Fun) == "ledger.NewReader" {
-					for _, l := range x.Lhs {
-						if id, ok := l.(*ast.Ident); ok {
-							skip[id] = true
-						}
-					}
-				}
-			}
-		}
-		return true
-	})
-	first := token.NoPos
-	ast.Inspect(runBody, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && id.Name == reader && !skip[id] && (first == token.NoPos || id.Pos() < first) {
-			first = id.Pos()
-		}
-		return true
-	})
+	// The reader is handed out at its first use that is not a selection on it or its own assignment (firstHandOut, the
+	// rule the reader's wiring tests share): the wiring must come before that.
+	first := firstHandOut(runBody, reader)
 	if first == token.NoPos {
 		t.Fatalf("PREMISE: run() never hands its reader %q to anything", reader)
 	}

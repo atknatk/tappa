@@ -1811,11 +1811,30 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   operatörün kaydı Go'da reddeder. SQL listeleri onu taşır (00173). `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz
   (adlı bedel: kod yalnız `Approve`'dan gelir, refresh yalnız daraltır). Listeden çıkış yalnız USER onayını yazan değişiklikte olur.
 
+## Not — 2026-12-25: 00167'nin üç kapsamı bekleyen listeye girdi
+
+- **Değişiklik** (koordinatör kararı, 2026-12-25): `pendingUserApproval` artık `employment:read`, `employment:write`,
+  `manual-records:read` ve `shifts:read`'tir (kanonik sıra). Gerekçe: üç kapsamın onay cümlesi hiç onaylanmadı. `params.go`'nun
+  kendi yorumu onları *"pending the USER's approval"* diye anar (M17-43 seçim 1, M17-53), ama liste yalnız `shifts:read`'i
+  tutuyordu. Bu yüzden operatör onları bir uygulamaya verebiliyordu ve onay sayfası onaylanmamış cümleyi çizebiliyordu. Değişiklik
+  yalnız daraltır: listeye eklemek verilebileni azaltır; çıkarmak USER onayını yazan değişikliği ister (M17-44 notunun kuralı).
+- **Koruma:** `TestOAuthScope_EveryUnapprovedSentenceIsPending`. Kapalı kümenin her kapsamı ya onaylıdır ya bekler, ikisi birden
+  ya da hiçbiri olamaz. Onaylı kümede bugün `main`'deki beş kapsam vardır: `timesheets:read`, `employees:read`, `employees:write`,
+  `locations:write`, `punches:read`. Yeni bir kapsam, bekleyen listeye girene ya da cümlesi onaylanana dek bu testi kırar. Koruma listeyi
+  argüman olarak alır; CONTROL'ü listenin bir kopyasından bir kapsamı düşürür ve korumanın tam o kapsamı adlandırdığını ölçer.
+  Paketin listesi yalnız okunur, bu yüzden ileride `t.Parallel` ile okuyan bir test yarışa girmez.
+- **Testler:** bu kapsamları onay yoluyla veren iki `/v1` testi (istihdam, manuel kayıt) grant'i artık M17-44'ün `seedPendingGrant`'iyle
+  sahip bağlantısından tohumlar; iddiaları aynıdır. Dört ret testi her yeni kapsama bir vaka alır: liste ve `Authorize`/`Recheck`,
+  `Approve`'un kemeri, onay sayfası, operatör kaydı.
+- **Rehber:** §13.2 (iki dil) ve `openapi.yaml` dört kapsamı birlikte *"henüz verilemez"* diye anar. Adlı bedel aynıdır:
+  `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz.
+
 ## Not — M17-45 (2026-12-25): `leave:read` ve `GET /v1/leave`
 
 - **§8.2'nin kapalı kümesi** onuncu kapsamla genişledi: `leave:read` → `GET /v1/leave` (onaylı iznin dönem okuması, yalnız sınıfıyla;
   migration 00175, gövdeler 00173'ten). Örtük içerme yok; var olan onaylar genişlemez. `scopeBits`'in **9.** konumudur
   (`TestOAuthRequest_TheScopeBitsAreFrozen`); on konumun kümesi 1023'tür, en kötü çerez 3687 bayt (hesap; test onu konum sayısıyla
-  sabitler, sınır 3900). `pendingUserApproval` artık `shifts:read` ve `leave:read`'tir: onay cümlesi yazılmadı, onay ekranının
+  sabitler, sınır 3900). `pendingUserApproval` artık beş kapsamdır (`employment:read`, `employment:write`, `leave:read`, `manual-records:read`,
+  `shifts:read`; kanonik sıra, aşağıdaki notun dördüne `leave:read` eklendi): `leave:read`'in onay cümlesi yazılmadı, onay ekranının
   etiketi çizilmeyen bir yer tutucudur. API anahtarı kapsam sormadan geçer (adlı bedel: bağlı işletmenin var olan her anahtarı
   onaylı izni yeni onaysız okur).
