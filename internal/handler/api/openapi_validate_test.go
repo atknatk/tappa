@@ -806,6 +806,39 @@ func (p probeManualRecords) ManualRecords(_ context.Context, _ uuid.UUID, q ledg
 		Next: &ledger.ManualRecordsCursor{OccurredAt: recs[1].PunchTime, ID: recs[1].ID}}, nil
 }
 
+// probeShifts answers one page with two slices -- a venue unit's day slice, a department's night slice with no
+// reference on its venue -- so the answer exercises the whole Shift schema; it hands the resolved venue to Admit as the
+// reader does, and unknown is a location this business does not hold.
+type probeShifts struct{ unknown bool }
+
+func (p probeShifts) Shifts(_ context.Context, _ uuid.UUID, q ledger.ShiftsQuery) (ledger.ShiftsPage, error) {
+	location := uuid.Nil
+	if q.LocationRef != nil {
+		if p.unknown {
+			return ledger.ShiftsPage{}, ledger.ErrShiftsLocationUnknown
+		}
+		location = uuid.New()
+	}
+	if q.Admit != nil {
+		if err := q.Admit(location); err != nil {
+			return ledger.ShiftsPage{}, err
+		}
+	}
+	ref, code, locRef := "E-1042", "1042", "KF-VLT"
+	at := time.Date(q.From.Year, q.From.Month, q.From.Day, 0, 0, 0, 0, time.UTC)
+	shifts := []ledger.PlannedShift{
+		{ID: uuid.New(), Employee: ledger.ShiftEmployee{ID: uuid.New(), ExternalRef: &ref, EmployeeCode: &code},
+			Location: ledger.ShiftLocation{ID: uuid.New(), ExternalRef: &locRef, Name: "Valletta"}, WorkDate: q.From,
+			Start: 9 * 60, End: 17 * 60, StartsAt: at.Add(9 * time.Hour), EndsAt: at.Add(17 * time.Hour)},
+		{ID: uuid.New(), Employee: ledger.ShiftEmployee{ID: uuid.New()},
+			Location:   ledger.ShiftLocation{ID: uuid.New(), Name: "Kitchen venue"},
+			Department: &ledger.ShiftDepartment{ID: uuid.New(), Name: "Kitchen"}, WorkDate: q.From,
+			Start: 22 * 60, End: 6 * 60, EndsNextDay: true, StartsAt: at.Add(22 * time.Hour), EndsAt: at.Add(30 * time.Hour)},
+	}
+	return ledger.ShiftsPage{Authoritative: true, Zone: time.UTC, Location: location, Shifts: shifts, HasMore: true,
+		Next: &ledger.ShiftsCursor{WorkDate: q.From, Start: shifts[1].Start, ID: shifts[1].ID}}, nil
+}
+
 // probe is one request against the shipped surface with fakes set up for one outcome.
 type probe struct {
 	name   string
@@ -840,6 +873,7 @@ func (p probe) run(t *testing.T) *httptest.ResponseRecorder {
 		c.Employment = probeEmployment{}
 		c.Timesheets = probeTimesheets{}
 		c.ManualRecords = probeManualRecords{}
+		c.Shifts = probeShifts{}
 		c.Business = probeBusiness{}
 		if p.cfg != nil {
 			p.cfg(c)
@@ -924,7 +958,7 @@ func surfaceProbes() []probe {
 		{"PUT", "/v1/employees/E-1042", empBody}, {"DELETE", "/v1/employees/E-1042", ""}, {"POST", "/v1/employees/E-1042/resend-activation", ""},
 		{"GET", "/v1/punches?scope=employer", ""}, {"GET", "/v1/directory", ""}, {"GET", "/v1/timesheets?from=2026-11-02&to=2026-11-08", ""},
 		{"GET", "/v1/business", ""}, {"GET", "/v1/employees/E-1042/employment", ""}, {"PUT", "/v1/employees/E-1042/employment", jobBody},
-		{"GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08", ""}}
+		{"GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08", ""}, {"GET", "/v1/shifts?from=2026-11-02&to=2026-11-08", ""}}
 	for _, rt := range routes {
 		out = append(out,
 			probe{name: "no key", method: rt.method, path: rt.path, body: rt.body, want: 401, code: CodeUnauthorized},
@@ -943,7 +977,9 @@ func surfaceProbes() []probe {
 		"employees:write": {"employees:read"}, "punches:read": {"employees:read"}, "timesheets:read": {"punches:read"},
 		"employment:read": {"employees:read", "employees:write"}, "employment:write": {"employees:read", "employees:write"},
 		// M17-53: a grant for the feed or the timesheet does not reach the manual records.
-		"manual-records:read": {"punches:read", "timesheets:read"}}
+		"manual-records:read": {"punches:read", "timesheets:read"},
+		// M17-44: a grant for the timesheet or the feed does not reach the plan.
+		"shifts:read": {"timesheets:read", "punches:read"}}
 	for _, rt := range routes {
 		pattern := strings.NewReplacer("/KF-VLT", "/{ref}", "/E-1042", "/{ref}").Replace(strings.SplitN(rt.path, "?", 2)[0])
 		need, listed := RouteScope(rt.method, pattern)
@@ -1044,6 +1080,16 @@ func surfaceProbes() []probe {
 		probe{name: "a business whose switch is closed", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08", auth: k, cfg: func(c *Config) { c.ManualRecords = probeManualRecords{closed: true} }, want: 404, code: CodeNotFound},
 		probe{name: "a closed switch before a malformed query", method: "GET", path: "/v1/manual-records?x=1", auth: k, cfg: func(c *Config) { c.ManualRecords = probeManualRecords{closed: true} }, want: 404, code: CodeNotFound},
 		probe{name: "suspended is open", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08", auth: k, cfg: suspended, want: 200},
+		// GET /v1/shifts (M17-44): the parameters' 400, then the location's 404, then the cursor's binding (400).
+		probe{name: "a shift plan page", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08", auth: k, want: 200},
+		probe{name: "one location's plan", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&location=KF-VLT", auth: k, want: 200},
+		probe{name: "no period", method: "GET", path: "/v1/shifts", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an unknown parameter", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&scope=employer", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a query string that does not parse", method: "GET", path: "/v1/shifts?from=2026-11-02&%zz", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an empty location", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&location=", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a cursor of another walk", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&cursor=shc_20261102_0540_00000000000000000000000000000000_0000000000000000", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a location never held", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&location=KF-VLT", auth: k, cfg: func(c *Config) { c.Shifts = probeShifts{unknown: true} }, want: 404, code: CodeNotFound},
+		probe{name: "suspended is open", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08", auth: k, cfg: suspended, want: 200},
 		// GET /v1/business (issue #37)
 		probe{name: "the business", method: "GET", path: "/v1/business", auth: k, want: 200},
 		probe{name: "a query parameter", method: "GET", path: "/v1/business?x=1", auth: k, want: 400, code: CodeInvalidRequest},

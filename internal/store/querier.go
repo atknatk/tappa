@@ -3222,7 +3222,8 @@ type Querier interface {
 	// The venue this business has bound to the integrator's ref, NOT locked (M17-43): the employment PUT names a home
 	// venue by its ref and resolves it before it takes its unit keys. A ref another business holds -- a holding peer's
 	// included -- is no row here (RLS and the explicit predicate), the same answer as a ref nobody holds, so the 404 tells
-	// the caller nothing about other businesses (the card's Kabul 6).
+	// the caller nothing about other businesses (the card's Kabul 6). M17-44: GET /v1/shifts' `location` filter resolves
+	// its ref here too, in the shifts read's own transaction; a venue whose external_ref is NULL is never found by it.
 	GetLocationIDByExternalRef(ctx context.Context, arg GetLocationIDByExternalRefParams) (uuid.UUID, error)
 	// THE ACTIVATION READ (M5-02 phase B / Q14): the network name the page asks the
 	// employee to join, for ONE location. Separate from the two queries above on
@@ -3750,7 +3751,9 @@ type Querier interface {
 	// table this statement reads names the tenant (section 4.5).
 	GetTenantPanelBrand(ctx context.Context, tenantID uuid.UUID) (GetTenantPanelBrandRow, error)
 	// Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
-	// rms_connected_at) -- the ONE read of /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen):
+	// rms_connected_at). TWO READERS: /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen) and, since
+	// M17-44, GET /v1/shifts' `authoritative` (ledger.Reader.Shifts -- read in the shifts read's own
+	// transaction, beside its rows; it gates nothing there, false answers authoritative true). For the gate:
 	// a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
 	// in its own bounded transaction, before the route's work: a mark cleared while a request is past
 	// this read lets that one request finish (the gate decides the next request, as the suspension gate
@@ -4501,6 +4504,31 @@ type Querier interface {
 	// The creator's role rides along for one reason (T189): internal/apikey's mark of a creator who
 	// cannot sign in is the members page's rule, and that rule asks about active OWNER rows alone.
 	ListAPIKeys(ctx context.Context, tenantID uuid.UUID) ([]ListAPIKeysRow, error)
+	// THE SHIFT PLAN'S PERIOD READ (M17-44; docs/plan/m17-ik.md M17-44 choices 1, 2, 7, 8 and 12): GET /v1/shifts.
+	//
+	// A page of the business's LIVE planned slices whose work_date is in [from_date, to_date] -- the plan's own calendar
+	// days, no zone conversion (choice 1: a slice belongs to the day it starts, shiftplan's rule). A row is live while no
+	// shift_log 'removed' child names it (00142; the predicate is shifts.sql's readers' own). Every person with a row is
+	// listed, archived or outside the employment window included (choice 3): the read is the plan, not the grid's drawing.
+	//
+	// TWO STATEMENTS, NOT ONE WITH AN OPTIONAL FILTER (choice 8, Kabul 14): an optional `location_id = coalesce(@x, ...)`
+	// turns into a filter in a generic plan (CLAUDE.md §6, API-8's measurement), so the venue's read is its own statement
+	// and the whole business's is another. Both are measured by EXPLAIN in internal/handler/api's shifts_db_test.go.
+	//
+	// THE CURSOR IS A POSITION IN (work_date, start_time, id) ORDER, the bounds bare parameters (§6). The first page passes
+	// after_date = from_date, after_start = 00:00 and after_id = the nil uuid: no gen_random_uuid() value is below it, so
+	// every row of from_date itself is on the page (manualrecords.sql's rule). A cell rewritten while a reader walks is the
+	// next read's (choice 7's named cost).
+	//
+	// 🔴 NOTHING ELSE LEAVES: no created_by, no created_at, no log parent, no contract figure, no label (choice 2). Every
+	// table carries an explicit tenant_id predicate on top of RLS (§4.5). There is no peer's row: the slice's person and
+	// venue are the business's own (00142's foreign keys), so no holding function is called.
+	//
+	ListAPIShiftsPage(ctx context.Context, arg ListAPIShiftsPageParams) ([]ListAPIShiftsPageRow, error)
+	// ListAPIShiftsPage for one venue: every unit of it -- the venue unit (department_id NULL) and each of its departments
+	// (choice 1). The venue is the one GetLocationIDByExternalRef resolved in the same transaction; an inactive venue is a
+	// venue (K-20: `active` is a label).
+	ListAPIShiftsPageAtLocation(ctx context.Context, arg ListAPIShiftsPageAtLocationParams) ([]ListAPIShiftsPageAtLocationRow, error)
 	// THE DAY MODAL'S DIALOG OFFERS ONLY A VENUE IT CAN FILE AT (M17-30 choice 3, "aktif lokasyonlar"). The dialog's venue
 	// list is the scope's units (ListShiftUnitsInView), which rightly lists an inactive venue -- Shifts and the grid's
 	// pickers still show its history. InsertManualTransactionAtVenue files at an ACTIVE venue only, so an inactive one in

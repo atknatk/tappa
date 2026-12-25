@@ -366,6 +366,14 @@ func runExampleStory(t *testing.T) exampleStory {
 	story["webhook ping"] = exampleAnswer{header: ping.header, body: ping.body}
 	t.Logf("example webhook ping:\n%s", ping.body)
 
+	// The shift plan (section 9.6, M17-44), before employment marks KF connected to its RMS: KF's page is the plan of
+	// record (authoritative true). An owner writes Jane's slice at Valletta's venue unit on the timesheet's day,
+	// 09:00-17:00, as the panel's replace-day writes it (shifts_db_test.go's planSlice).
+	w.planSlice(kf, kf.emp, kf.venue, nil, day, "09:00", "17:00")
+	plan := r.do(http.MethodGet, "/v1/shifts?"+tq, kf.raw, "")
+	must("listShifts", plan.Code, http.StatusOK, plan.Body.String())
+	record("listShifts 200", plan, plan.Body.Bytes(), nil, tq)
+
 	// Employment (section 5.7, M17-43), LAST so no answer above sees Jane's home venue: the operator marks KF connected
 	// to its RMS (00166 -- the sub-resource opens only there), KF places Jane at Valletta, full time, paid hourly, from
 	// her hire week's Monday (she has no home unit yet), and reads it back.
@@ -413,6 +421,8 @@ var volatileExampleKeys = map[string]bool{
 	"recordedAt": true, "asOf": true, "nextCursor": true, "tagId": true, "deliveryId": true, "sentAt": true,
 	// The timesheet's days are the run's own day (the story runs live).
 	"from": true, "to": true, "date": true,
+	// So is the shift plan's slice (M17-44): its day and the instants of its wall clocks.
+	"workDate": true, "startsAt": true, "endsAt": true,
 }
 
 // sameExample compares an example with an answer (both in the subset's types), path naming where.
@@ -520,6 +530,7 @@ var storyExamples = map[string]struct{ request, answer []string }{
 		answer:  []string{"paths", "/v1/employees/{ref}/employment", "put", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
 	"getEmployment 200":     {answer: []string{"paths", "/v1/employees/{ref}/employment", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
 	"listManualRecords 200": {answer: []string{"paths", "/v1/manual-records", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
+	"listShifts 200":        {answer: []string{"paths", "/v1/shifts", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
 	"webhook punch":         {answer: []string{"webhooks", "punch", "post", "requestBody", "content", "application/json", "examples", "jane", "value"}},
 	"webhook ping":          {answer: []string{"webhooks", "ping", "post", "requestBody", "content", "application/json", "examples", "ping", "value"}},
 }

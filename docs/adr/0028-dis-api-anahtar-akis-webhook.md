@@ -94,7 +94,7 @@ sayaç kilidi) burada sözleşmeye bağlar.
 | K-5 | v1'de iptal yolu yok → `version=1`, `status='valid'` *(2026-12-24 notu, M17-46: iptal, anahtarı açık işletmede aynı punch'ın `version` 2'si, `status` `voided`'dır — sondaki not)* | ADR 0011 (düzeltme yalnız kısaltır), ADR 0009 (onay geri alınamaz) — geçerli bir kaydı iptal eden yol yok | §4 |
 | K-6 | Manuel ve tarihsel practice satırlar akışa girmez | Spec §9: manuel punch'lar RMS/ERP'de; çift sayımı önler | §4 |
 | K-7 | Lokasyon başına saat dilimi sütunu **yok**; farklı `timezone` → 422. Holding üyeleri aynı saat dilimi (ADR 0027 K-36) | Raporlar tenant saat dilimiyle (CLAUDE.md §6) | §9 |
-| K-8 | Dış kimlikler: `emp_` / `loc_` / `pch_` / `dlv_` + UUID; `tag_` + uid | Önek tip karışıklığını yakalar | §8 |
+| K-8 | Dış kimlikler: `emp_` / `loc_` / `pch_` / `dlv_` + UUID; `tag_` + uid *(2026-12-25 notu, M17-44: `dep_` (departman) ve `shf_` (plan diliminin sürümü); imleç öneki `shc_`)* | Önek tip karışıklığını yakalar | §8 |
 | K-9 | Ayrı host `api.taptime.mt` (`TAPPA_API_HOST`), **iki yönlü** host kapısı | Panel çerezleri API host'una gitmez; HTML rotaları orada 404, `/v1` ana host'ta 404 (bugünkü `operatorHostOnly` tek host bildiği için genelleşir) | §13 |
 | K-10 | Anahtar: `tt_live_` öneki + 43 karakter base64url (sandbox'ta `tt_test_`); depoda kendi env anahtarıyla HMAC-SHA256; prod yalnız `tt_live_`, sandbox yalnız `tt_test_`; yanlış önek DB'ye gitmeden 401 | Deponun mevcut jeton kalıbı; önek sızıntı taramasını (R7d) mümkün kılar | §3 |
 | K-11 | İmza spec biçiminde: `sha256=` öneki + gövdenin hex HMAC-SHA256'sı; ek zaman damgası başlığı **yok** | İmzaya girmeyen bir başlık sahte güven verir | §6 |

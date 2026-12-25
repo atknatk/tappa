@@ -118,6 +118,8 @@ type Config struct {
 	// Optional: without it every business answers the closed switch's 404, the answer a business whose switch is
 	// closed gets.
 	ManualRecords ManualRecords
+	// Shifts is the same reader's shift plan (*ledger.Reader) behind GET /v1/shifts (M17-44).
+	Shifts Shifts
 	// Business is the business card's reader (*tenant.BusinessCard) behind GET /v1/business (issue
 	// #37, ADR 0047 §8.4).
 	Business Business
@@ -148,6 +150,7 @@ type Surface struct {
 	directory  Directory
 	timesheets Timesheets
 	manual     ManualRecords
+	shifts     Shifts
 	business   Business
 	budget     int
 	byAddress  *httpx.Limiter
@@ -187,6 +190,8 @@ func New(c Config) (*Surface, error) {
 		return nil, errors.New("api: nil directory")
 	case c.Timesheets == nil:
 		return nil, errors.New("api: nil timesheet reader")
+	case c.Shifts == nil:
+		return nil, errors.New("api: nil shift plan reader")
 	case c.Business == nil:
 		return nil, errors.New("api: nil business reader")
 	case slices.Contains(c.Extensions, nil):
@@ -210,7 +215,7 @@ func New(c Config) (*Surface, error) {
 	}
 	return &Surface{
 		host: c.Host, keys: c.Keys, grants: c.Grants, writes: c.Writes, suspension: c.Suspension, work: c.Work, locations: c.Locations,
-		employees: c.Employees, employment: c.Employment, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, manual: c.ManualRecords, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
+		employees: c.Employees, employment: c.Employment, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, manual: c.ManualRecords, shifts: c.Shifts, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
 		byAddress:  httpx.NewLimiter(pick(c.AddressLimit, addressLimit), pickd(c.AddressPeriod, addressPeriod)),
 		byKey:      httpx.NewLimiter(pick(c.KeyLimit, keyLimit), pickd(c.KeyPeriod, keyPeriod)),
 		byGrant:    httpx.NewLimiter(pick(c.GrantLimit, grantLimit), pickd(c.GrantPeriod, grantPeriod)),
@@ -253,6 +258,7 @@ func (s *Surface) Mount(r chi.Router) {
 			r.Get(directoryPath, s.listDirectory)
 			r.Get(timesheetsPath, s.listTimesheets)
 			r.Get(manualRecordsPath, s.listManualRecords)
+			r.Get(shiftsPath, s.listShifts)
 			for _, e := range s.extensions {
 				e.MountAuthenticated(r, s.write)
 			}

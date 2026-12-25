@@ -79,11 +79,13 @@ const (
 	ScopeEmploymentWrite = "employment:write"
 	// M17-53's manual records read (00167 put it in the closed set; its route comes with M17-53).
 	ScopeManualRecordsRead = "manual-records:read"
+	// M17-44's shift plan read (00173).
+	ScopeShiftsRead = "shifts:read"
 )
 
 // KnownScopes is the closed set, sorted (the canonical order every stored scope array takes).
 var KnownScopes = []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeEmploymentRead, ScopeEmploymentWrite, ScopeLocationsWrite,
-	ScopeManualRecordsRead, ScopePunchesRead, ScopeTimesheetsRead}
+	ScopeManualRecordsRead, ScopePunchesRead, ScopeShiftsRead, ScopeTimesheetsRead}
 
 // scopeLabels names each scope in words for the consent page (§4.3) -- what the business allows, not
 // the wire word.
@@ -93,11 +95,12 @@ var scopeLabels = map[string]string{
 	ScopeEmployeesWrite: "Add, change and deactivate your employees, and send their activation invitations",
 	ScopeLocationsWrite: "Add and change your locations",
 	ScopePunchesRead:    "Read your employees' clock-ins and clock-outs",
-	// The three below are the card's wording, pending the USER's approval (M17-43 choice 1; M17-53 -- the last is the
-	// sentence that went to the USER, word for word).
+	// The four below are the card's wording, pending the USER's approval (M17-43 choice 1; M17-53 -- the third is the
+	// sentence that went to the USER, word for word; M17-44 S6 the fourth).
 	ScopeEmploymentRead:    "See your employees' branch, contract hours, employment details and pay type",
 	ScopeEmploymentWrite:   "Change your employees' branch, contract hours, employment details and pay type",
 	ScopeManualRecordsRead: "Read the time records your managers entered by hand",
+	ScopeShiftsRead:        "See your employees' planned shifts",
 }
 
 // ScopeLabel is the consent page's sentence for one scope; "" for a word outside the set.

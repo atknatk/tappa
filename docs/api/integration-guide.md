@@ -1,6 +1,6 @@
 # Taptime integration API — integration guide
 
-Guide edition 8 (2026-12-25), for API version 1. This guide is served by the API itself, without a
+Guide edition 9 (2026-12-25), for API version 1. This guide is served by the API itself, without a
 key, at `GET /v1/guide.md`; its Turkish translation, the same document section by section, at
 `GET /v1/guide.tr.md`. The machine-readable contract is the OpenAPI 3.1 document at
 `GET /v1/openapi.yaml`; this guide explains it, and where they say the same thing they agree.
@@ -239,7 +239,7 @@ The keys of `details`:
 |---|---|
 | `field` | `validation_failed`, `timezone_mismatch`: the body field at fault, or `ref` for the path's reference. |
 | `reason` | Why — see the next table. |
-| `parameter` | The query parameter at fault (`limit`, `cursor`, `scope`, `updatedSince`). |
+| `parameter` | The query parameter at fault (`limit`, `cursor`, `scope`, `updatedSince`, `location`). |
 | `parameters` | The query parameters at fault together (`from` and `to`). |
 | `allowed` | The names the endpoint accepts. |
 | `header` | The header at fault (`Content-Encoding`, `Idempotency-Key`). |
@@ -1286,6 +1286,54 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   suspended this endpoint stays open ([11](#suspension)). A token needs `manual-records:read`
   ([13.2](#oauth-scopes)).
 
+<a id="timesheets-shifts"></a>
+### 9.6 The shift plan
+
+`GET /v1/shifts?from=…&to=…` answers the business's **planned shifts**: every slice of the shift plan
+made in Taptime whose plan day falls in the period, as the plan is **when you read it**. It writes
+nothing, and it is not the time worked — that is the timesheet's ([9](#timesheets)).
+
+```sh
+curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **The period** is `from` and `to`, the plan's own calendar days, both inclusive, at most 31 days —
+  as in [9.1](#timesheets-period), with no time zone conversion. A slice belongs to the day it
+  **starts**: a 22:00–06:00 night slice is on its first day.
+- **The slice:** `id` (`shf_…`), `employee` (`id`, `externalRef`, `employeeCode`), `location` (`id`,
+  `externalRef`, `name`), `department` (`id` (`dep_…`) and `name`, or `null` for the venue's own unit),
+  `workDate`, `start` and `end` (`HH:MM`, the business's wall clock), `endsNextDay` and `startsAt`,
+  `endsAt` (the two instants, UTC). `endsNextDay` is `true` when `end` is at or before `start` — an end
+  at `00:00` among them — and the end is then on the next day. Not who wrote the slice or when, no
+  contract or overtime figure, no day label: day labels and leave days are not in this read.
+- **Daylight saving:** `startsAt` and `endsAt` are computed in the business's time zone
+  (`period.timeZone`). A wall clock that comes twice (autumn) is its **earlier** instant; one the
+  clocks skip (spring) is the instant of the change, the end of the skipped hour. So a slice wholly
+  inside the skipped hour starts and ends at the same instant, and one that enters it is shorter by
+  the part that never happened.
+- **Read the period from start to end, then match.** `id` is this **version** of the slice: when a
+  manager rewrites a day, every slice of it gets a new `id`, an unchanged one too. Match a slice by
+  (`employee`, `workDate`, `start`, `end`, `location`, `department`) and replace your copy of the
+  period with what you read.
+- **`authoritative`** is `true` when Taptime holds the business's plan of record. For a business
+  connected to its RMS it is `false`: there the RMS's plan is the record, and this read is Taptime's
+  copy to **compare** with — never one to replace the RMS's plan with. For now the plan of a connected
+  business is still written in the Taptime panel too.
+- **One location:** `location`, optional, is a location's `externalRef`; the read is then every unit
+  of that location — the venue's own and each of its departments. An inactive location is still a
+  location. An empty or malformed `location` is **400 `invalid_request`** with `details.parameter`
+  `location`; a reference the business does not hold is **404 `not_found`**. A location without a
+  reference is listed only when `location` is absent.
+- **Who:** every person with a slice in the period, an archived one included.
+- **Pages:** slices come in (`workDate`, `start`, `id`) order, at most `limit` a page (500 by default,
+  at most 1000). Pass `nextCursor` as `cursor` with the **same** `from`, `to` and `location` until
+  `hasMore` is `false`; a cursor of another period, another location or another business is **400
+  `invalid_request`**. A day rewritten during a walk comes right on the next read of the period.
+- Only `from`, `to`, `location`, `cursor` and `limit` are accepted ([3.7](#query)). While the business
+  is suspended this endpoint stays open ([11](#suspension)). A token needs `shifts:read`
+  ([13.2](#oauth-scopes)).
+
 <a id="webhooks"></a>
 ## 10. Webhooks
 
@@ -1551,6 +1599,7 @@ registered as well.
 | `employment:read` | `GET /v1/employees/{ref}/employment` |
 | `employment:write` | `PUT /v1/employees/{ref}/employment` |
 | `manual-records:read` | `GET /v1/manual-records` |
+| `shifts:read` | `GET /v1/shifts` |
 
 - **No scope implies another**: `employees:write` does not open `GET /v1/employees`.
 - `GET /v1/business` opens to a token of any scope ([13.9](#oauth-api)).
@@ -1769,3 +1818,4 @@ once its credentials are accepted.
 | 6 | 2026-12-24 | §5.7 is new: `GET` and `PUT /v1/employees/{ref}/employment` — an employee's home location, employment details and pay type, for a business connected to its RMS, under the new scopes `employment:read` and `employment:write` (§13.2; `manual-records:read` is reserved). §3.1: `week_locked` (409). §5.1: the employment sub-resource's two exceptions to "a `PUT` replaces". |
 | 7 | 2026-12-24 | §6.3: a punch the employer voids comes again as its next version — `version` `2`, `status` `voided`, the same `id` and the first version's fields — only for a business Taptime has turned corrections on for, after its integrator confirmed their system reads them; otherwise nothing changes. §1.5, §6.4 and §12 item 3 say so. |
 | 8 | 2026-12-25 | §9.5 is new: `GET /v1/manual-records` — the records the business's managers entered by hand in a period, each with its status when read (`counted`, `awaiting`, `rejected`, `voided`) and `fromClaim`, once Taptime turns on corrections for the business, under the scope `manual-records:read` (§13.2). §6.1: manual records are read there, not left to your system. |
+| 9 | 2026-12-25 | §9.6 is new: `GET /v1/shifts` — the business's planned shifts in a period, as the plan is when read, each slice with its wall clock and its two instants, and `authoritative` (whether Taptime holds the plan of record), under the new scope `shifts:read` (§13.2). §3.1: `location` is a value of `details.parameter`. |

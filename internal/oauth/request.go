@@ -36,8 +36,8 @@ const (
 	// MaxRequestCookieBytes bounds the cookie's name, "=" and value together: browsers keep a cookie
 	// of about 4096 bytes and drop a larger one silently, which would lose the request between the
 	// sign-in and the page. The worst case V2, V6 and V7 admit (a 512-byte URI, every scope of the
-	// closed set, a 1024-byte state of characters JSON escapes) seals to 3875 bytes with the
-	// name since 00167's three scopes (M17-43; 3796 with five); the bound refuses anything past it
+	// closed set, a 1024-byte state of characters JSON escapes) seals to 3894 bytes with the
+	// name since 00173's ninth scope (M17-44; 3875 with eight, 3796 with five); the bound refuses anything past it
 	// (ErrRequestTooLarge) should a rule widen. 3900 with the attributes (Path, Max-Age, HttpOnly,
 	// Secure, SameSite: about 60 bytes) stays under RFC 6265 §6.1's 4096.
 	MaxRequestCookieBytes = 3900

@@ -10773,7 +10773,9 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
    - Reddedilen seçenek, tablodaki *"birim × hafta"* biçimi: panelin grid'inin şeklidir. `/v1`'de departmanın anahtarı yoktur ve
      RMS dönemle okur.
 2. **Cevap** (alan adları; `punchwire`'ın adlandırması).
-   - **Zarf:** `{authoritative, period, items, hasMore, nextCursor}`.
+   - **Zarf:** `{authoritative, period, data, hasMore, nextCursor}`. *Uygulama notu (2026-12-25): kartın 4. yazımı `items` diyordu; `/v1`'in beş
+     liste ucu (`directory.go:186`, `employees.go:299`, `manualrecords.go:192`, `punches.go:173`, `timesheets.go:205`) `data` taşır,
+     kod onlarla aynı adı alır.*
      - `authoritative`: boolean (S7, karar). Bağlı olmayan işletmede `true`, bağlı işletmede `false`. `openapi.yaml`'daki açıklaması:
        *"true when Taptime holds this business's plan of record"*.
      - `period`: `{from, to, timeZone}`. timesheets'in zarfıdır. Saat dilimi `/v1/business`'ta olmadığı için buradadır (ölçülen).

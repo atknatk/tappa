@@ -655,6 +655,7 @@ OwnOnly bool}`. Bütün handler'ların tek yetki kaynağı yine `TenantID`'dir; 
 | `GET /v1/directory` | `employees:read` | **eş yarısı OAuth'a kapalı** (§8.5) |
 | `PUT /v1/locations/{ref}` | `locations:write` | |
 | `GET /v1/punches` (akış ve `from`/`to` geçmiş sorgusu) | `punches:read` | **eş punch'ları OAuth'a kapalı** (§8.5); `?scope=employer\|location` **punch parametresidir**, OAuth kapsamı değil — rehber ikisini ayrı adlandırır |
+| `GET /v1/shifts` (M17-44, 2026-12-25 notu) | `shifts:read` | vardiya planı; `timesheets:read` ve `punches:read` açmaz |
 | `POST /v1/sandbox/taps` (yalnız sandbox derlemesi) | **hiçbiri — OAuth'a kapalı** | simülasyon `tt_test_` anahtarıyla (§8.6) |
 | `GET /v1/sandbox/openapi.json` (yalnız sandbox) | — (kimliksiz) | |
 
@@ -1738,3 +1739,13 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   okumada eş mekân `holding_site_locations`'ın değerleriyle adlandırılır, şirket kodu yoktur.
 - **Cevap sırası:** zincir (401, 403 `api_disabled`, 403 `insufficient_scope`), sonra M17-46'nın işletme başına anahtarı (404,
   sorgu ne olursa olsun), sonra parametreler (400).
+
+## Not — M17-44 (2026-12-25): `shifts:read` ve `GET /v1/shifts`
+
+- **§8.2'nin kapalı kümesi** dokuzuncu kapsamla genişledi: `shifts:read` → `GET /v1/shifts` (vardiya planının dönem okuması;
+  migration 00173). Örtük içerme yine yok: `timesheets:read` ve `punches:read` bu rotayı açmaz; var olan onaylar genişlemez.
+  Onay ekranının cümlesi (*"See your employees' planned shifts"*) yer tutucudur, kullanıcı onayı bekler.
+- **Eş mekân yoktur:** plan satırının kişisi ve mekânı işletmenin kendisinindir (FK); §8.5'in süzgecine iş düşmez, holding
+  fonksiyonu çağrılmaz. Token ve anahtar aynı satırları okur.
+- **Çerez bütçesi:** bekleyen isteğin çerezinin en kötü durumu 3875'ten 3894'e çıkar (`MaxRequestCookieBytes` 3900 kalır); sınır
+  kararı Faz F'nin ortak işidir.

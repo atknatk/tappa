@@ -150,7 +150,7 @@ func newRig(t *testing.T, answer func(hash string) (db.ResolvedAPIKey, error), o
 	grants := &fakeGrants{answer: func() (oauth.Access, error) { return oauth.Access{}, oauth.ErrInvalidToken }}
 	c := Config{Host: apiHost, Keys: chain, Grants: grants, Writes: refuseWrites{}, Suspension: suspendedSwitch{}, Work: work,
 		Locations: refuseLocations{}, Employees: refuseEmployees{}, Punches: refusePunches{}, Directory: refuseDirectory{}, Timesheets: refuseTimesheets{},
-		Business: refuseBusiness{}, Log: log}
+		Shifts: refuseShifts{}, Business: refuseBusiness{}, Log: log}
 	for _, o := range opts {
 		o(&c)
 	}
@@ -282,6 +282,12 @@ type refuseTimesheets struct{}
 
 func (refuseTimesheets) Timesheet(context.Context, uuid.UUID, ledger.TimesheetQuery) (ledger.TimesheetPage, error) {
 	return ledger.TimesheetPage{}, errors.New("this rig reads no timesheet")
+}
+
+type refuseShifts struct{}
+
+func (refuseShifts) Shifts(context.Context, uuid.UUID, ledger.ShiftsQuery) (ledger.ShiftsPage, error) {
+	return ledger.ShiftsPage{}, errors.New("this rig reads no shift plan")
 }
 
 func known(tenant, key uuid.UUID) func(string) (db.ResolvedAPIKey, error) {

@@ -310,6 +310,8 @@ func s47Cells() []s47Cell {
 		{"GET timesheets", http.MethodGet, "/v1/timesheets", func(s47Fixture) string { return "/v1/timesheets?from=2026-11-02&to=2026-11-08" }, none, 200, true},
 		// M17-53: a read, open while suspended (the probe's "suspended is open"); its 200 needs the switch, set below.
 		{"GET manual-records", http.MethodGet, "/v1/manual-records", func(s47Fixture) string { return "/v1/manual-records?from=2026-11-02&to=2026-11-08" }, none, 200, true},
+		// M17-44: the shift plan's read, open while suspended.
+		{"GET shifts", http.MethodGet, "/v1/shifts", func(s47Fixture) string { return "/v1/shifts?from=2026-11-02&to=2026-11-08" }, none, 200, true},
 		{"GET business", http.MethodGet, "/v1/business", func(s47Fixture) string { return "/v1/business" }, none, 200, true},
 		{"GET openapi.yaml", http.MethodGet, "/v1/openapi.yaml", func(s47Fixture) string { return "/v1/openapi.yaml" }, none, 200, true},
 		{"GET guide.md", http.MethodGet, "/v1/guide.md", func(s47Fixture) string { return "/v1/guide.md" }, none, 200, true},

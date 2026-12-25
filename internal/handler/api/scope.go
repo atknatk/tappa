@@ -49,6 +49,8 @@ var routeScopes = map[string]string{
 	// M17-53: punches:read does not open it -- a grant for the feed never covered manual records (the guide called them
 	// the connected system's).
 	http.MethodGet + " " + Prefix + manualRecordsPath: oauth.ScopeManualRecordsRead,
+	// M17-44: a scope of its own -- a grant for the timesheet or the feed does not reach the plan.
+	http.MethodGet + " " + Prefix + shiftsPath: oauth.ScopeShiftsRead,
 }
 
 // RouteScope is the scope an OAuth token needs for the authenticated route method+pattern, and

@@ -537,7 +537,8 @@ func TestOAuthRequest_CookieSealsAndRefusesTampering(t *testing.T) {
 // closed set's words (V6 admits them all for an app registered with all of them), a 512-byte
 // redirect URI (V2's bound) and a 1024-byte state of '"' -- the character JSON doubles. Measured with
 // the name and five scopes: 3796 bytes under a bound of 3800. 00167 (M17-43) widened the set to eight
-// (79 sealed bytes more: 3875, pinned below), and the bound went to 3900 in the same change: the margin is the reason
+// (79 sealed bytes more: 3875), and the bound went to 3900 in the same change. 00173 (M17-44) widened the set to nine
+// (19 sealed bytes more: 3894, pinned below), pending the Faz F cookie decision: the margin is the reason
 // the bound exists -- any further widening of V2, V6 or V7 is refused by SealRequest
 // (ErrRequestTooLarge, the consent's error page) rather than written as a cookie a browser may drop
 // (RFC 6265 §6.1's 4096 per cookie is the ceiling 3900 keeps under, with room for the attributes).
@@ -563,8 +564,8 @@ func TestOAuthRequest_TheCookieHasASizeBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the worst admitted case: %v", err)
 	}
-	if n := len(RequestCookieName) + 1 + len(worst); n != 3875 || n > MaxRequestCookieBytes || n < MaxRequestCookieBytes-64 {
-		t.Fatalf("the worst admitted case is %d bytes with the name (the comment's 3875), the bound %d -- the comment's measure no longer holds", n, MaxRequestCookieBytes)
+	if n := len(RequestCookieName) + 1 + len(worst); n != 3894 || n > MaxRequestCookieBytes || n < MaxRequestCookieBytes-64 {
+		t.Fatalf("the worst admitted case is %d bytes with the name (the comment's 3894), the bound %d -- the comment's measure no longer holds", n, MaxRequestCookieBytes)
 	}
 	r.State = strings.Repeat(`"`, MaxStateBytes+100)
 	if _, err := h.SealRequest(r); err != ErrRequestTooLarge {
