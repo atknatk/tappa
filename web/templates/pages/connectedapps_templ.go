@@ -280,7 +280,7 @@ func connectedAppRow(v ConnectedAppsCard, a ConnectedAppRow) templ.Component {
 			}
 		}
 		if len(a.Scopes) == 0 {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<p class=\"text-sm text-ink/70\">No permissions left — reconnect from the app to grant them again.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<p class=\"text-sm text-ink/70\">Taptime narrowed this app; it can no longer do anything here.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

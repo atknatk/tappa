@@ -171,7 +171,7 @@ func TestConnectedApps_TheOwnerListsAndDisconnects(t *testing.T) {
 
 // TestConnectedApps_ANarrowedAwayConnectionSaysItHasNoPermissionsLeft (batch 6's third eye, LOW): the card lists a
 // connection's scopes cut with the app's live allowed set (oauth.ListConnectedApps). When the operator narrows the app
-// to nothing the grant has, the card draws a sentence instead of an empty list. CONTROL: before the narrowing the card
+// to nothing the grant has, the card says Taptime narrowed the app instead of drawing an empty list. CONTROL: before the narrowing the card
 // lists the scope in words and draws no such sentence.
 func TestConnectedApps_ANarrowedAwayConnectionSaysItHasNoPermissionsLeft(t *testing.T) {
 	f := newConsentFixture(t)
@@ -180,7 +180,7 @@ func TestConnectedApps_ANarrowedAwayConnectionSaysItHasNoPermissionsLeft(t *test
 		f.exec(`UPDATE oauth_clients SET allowed_scopes = '{employees:read,employees:write,timesheets:read}' WHERE id = $1`, f.client)
 	})
 	b := f.browser()
-	const none = "No permissions left — reconnect from the app to grant them again."
+	const none = "Taptime narrowed this app; it can no longer do anything here."
 	card := appsCardOf(t, htmlOf(t, b.do(http.MethodGet, apiKeysHref, nil)))
 	if !strings.Contains(card, oauth.ScopeLabel(oauth.ScopeEmployeesRead)) || strings.Contains(card, none) {
 		t.Fatalf("CONTROL: the card before the narrowing should list the scope and not say none is left:\n%s", card)

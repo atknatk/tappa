@@ -90,7 +90,7 @@ templ connectedAppRow(v ConnectedAppsCard, a ConnectedAppRow) {
 				<p class="text-sm text-ink/70">Expired — reconnect from the app.</p>
 			}
 			if len(a.Scopes) == 0 {
-				<p class="text-sm text-ink/70">No permissions left — reconnect from the app to grant them again.</p>
+				<p class="text-sm text-ink/70">Taptime narrowed this app; it can no longer do anything here.</p>
 			} else {
 				<ul class="flex flex-col text-sm text-ink" aria-label="What it can do">
 					for _, s := range a.Scopes {

@@ -1295,8 +1295,8 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   dönemi ödemeden önce yeniden okuyun.
 - **Okumanın üç kenarı.** Taptime düzeltmeleri açtığı anda girilmekte olan bir kayıt hiçbir okumada
   listelenmeyebilir. Taptime dönemin tek bir kaydını ya da bir ortağın mekânını okuyamazsa okumanın
-  tamamı **503 `unavailable`**'dır — kaydı dışarıda bırakan bir sayfa asla; yeniden deneyin. Uzun bir
-  dönemin okuması daha uzun sürer ve API'nin okuma sınırında durur, o da **503 `unavailable`**'dır;
+  tamamı **503 `unavailable`**'dır — kaydı dışarıda bırakan bir sayfa asla; yeniden deneyin, aynı
+  dönem hata vermeyi sürdürürse Taptime'a bildirin. Uzun bir dönemin okuması daha uzun sürer ve API'nin okuma sınırında durur, o da **503 `unavailable`**'dır;
   o zaman daha kısa bir dönem okuyun.
 - Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç açık
   kalır ([11](#suspension)). Bir tokenın `manual-records:read`'e ihtiyacı vardır

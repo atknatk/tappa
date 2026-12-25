@@ -421,8 +421,8 @@ func TestManualRecordsDB_TheOperatorsSwitch(t *testing.T) {
 	}
 
 	// The mark is undone when the test ends, in one statement and the switch first (CHECK
-	// tenants_feed_corrections_need_rms), as the handler tests do: a mark left on KF would open the switch for
-	// every later test of the business.
+	// tenants_feed_corrections_need_rms), as the handler tests do. The world's KF is this test's own business, so
+	// nothing later reads the mark; the cleanup keeps the database as the test found it.
 	t.Cleanup(func() {
 		if _, err := w.owner.Exec(context.Background(), `UPDATE tenants SET feed_corrections_from = NULL, rms_connected_at = NULL WHERE id = $1`, w.kf); err != nil {
 			t.Errorf("clear KF's mark: %v", err)
