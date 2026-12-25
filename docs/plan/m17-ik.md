@@ -11111,9 +11111,12 @@ Var olan üç akış testi değişmeden yeşil kalır.
 >   bitmap), generic 20,2 ms (aynı indeks, sıralı tarama + artımlı sıralama). En kötü durum, eşleşmeyen pencere (56.987 satır
 >   süzülür): 12,3 / 11,8 ms. Maliyet işletmenin 31 gündeki dokunuş sayısıyla doğrusal; sınır 5 sn. **Kısmi indeks gerekmez;
 >   M17-53'ün migration'ı yoktur.**
-> - **Açık:** Kabul 10 (duyuru) kullanıcının onaylı metnini bekler — `adminauth.PrefFeedCorrectionsAnnouncement` (00168) ayrılmıştır,
->   onaya dek hiçbir şey çizmez. Birleşme commit'i (`0d74cb3c`) rehberin ve OpenAPI'nin anahtar cümlesini 7. baskının adına
->   eşleyen küçük düzeltmeyi taşır.
+> - **Açık — Kabul 10 (duyuru), USER onayına bağlı:** metin onaylanmadı; çizme koşulu da metin de kodda yoktur.
+>   `adminauth.PrefFeedCorrectionsAnnouncement` (00168) ayrılmıştır, onaya dek hiçbir şey çizmez. Onaydan sonra kendi küçük commit'i olur.
+> - **Birleşme (`0d74cb3c`, `7e74e598`):** bu kartın çakışmasında C'nin dalındaki yer tutucu M17-53 kartının 16 satırı onaylı kart
+>   lehine düştü (ölçüldü: ortak tabandan beri C'nin eklediği satırlardan kaybolan yalnız bu 16'sı; koordinatör onayladı). Aynı
+>   commit rehberin ve OpenAPI'nin anahtar cümlesini 7. baskının adına (*"turns on corrections"*) eşleyen küçük düzeltmeyi taşır.
+>   Birleşme commit'inin gövdesi bunu söylemez; commit yeniden yazılmadı (amend yok), kayıt buradadır.
 
 ---
 
