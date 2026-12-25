@@ -120,30 +120,6 @@ func lhIs(stmt, want string) bool {
 	return strings.Join(lhCode(stmt), "\n") == want
 }
 
-// lhReport logs one B13 line and, on a GitHub Actions runner, also writes it to the go command's own standard output
-// (/proc/<parent>/fd/1, the step's log). go test in package list mode -- CI's `go test ./...` -- prints a passing test's
-// t.Log lines nowhere, and the numbers are this file's point: measured on CI, they were in no log (run 51748062567). A
-// failure to reach the runner's log is logged and passes: the measurement is not the test's verdict.
-func lhReport(t *testing.T, format string, args ...any) {
-	t.Helper()
-	msg := fmt.Sprintf(format, args...)
-	t.Log(msg)
-	if os.Getenv("GITHUB_ACTIONS") != "true" {
-		return
-	}
-	out, err := os.OpenFile(fmt.Sprintf("/proc/%d/fd/1", os.Getppid()), os.O_WRONLY|os.O_APPEND, 0)
-	if err != nil {
-		t.Logf("B13: the runner's log is out of reach (%v); the line stays in the test's own output", err)
-		return
-	}
-	if _, err := fmt.Fprintln(out, msg); err != nil {
-		t.Logf("B13: write to the runner's log: %v", err)
-	}
-	if err := out.Close(); err != nil {
-		t.Logf("B13: close the runner's log: %v", err)
-	}
-}
-
 // lhLabel is a statement's first line of SQL, shortened for the log.
 func lhLabel(stmt string) string {
 	code := lhCode(stmt)
@@ -247,8 +223,7 @@ func lhRun(t *testing.T, ctx context.Context, tx pgx.Tx, dsn, what string, stmts
 		held = append(held, n)
 	}
 	slices.Sort(held)
-	lhReport(t, "B13 %s: the watcher took %d samples of pg_locks; held in ACCESS EXCLUSIVE by this backend: %v",
-		what, samples, held)
+	t.Logf("%s: the watcher took %d samples of pg_locks; held in ACCESS EXCLUSIVE by this backend: %v", what, samples, held)
 	return timings, hold, held
 }
 
@@ -333,7 +308,7 @@ func lhMeasure(t *testing.T, size lhSize) (downHold time.Duration, rows int64) {
 	base := lhCount(t, ctx, tx, "punch_events")
 	seed := lhSeed(t, ctx, tx, size)
 	rows = lhCount(t, ctx, tx, "punch_events")
-	lhReport(t, "B13 %s: seeded %d events over %d tenants in %s; punch_events now %d rows (%d the CI database's own), tenants %d",
+	t.Logf("B13 %s: seeded %d events over %d tenants in %s; punch_events now %d rows (%d the CI database's own), tenants %d",
 		size.name, size.events, size.tenants, seed.Round(time.Millisecond), rows, base, lhCount(t, ctx, tx, "tenants"))
 	for _, sec := range []struct {
 		name  string
@@ -355,7 +330,7 @@ func lhMeasure(t *testing.T, size lhSize) (downHold time.Duration, rows int64) {
 		for _, tm := range slowest[:min(3, len(slowest))] {
 			top = append(top, fmt.Sprintf("%s %q", tm.took.Round(10*time.Microsecond), tm.label))
 		}
-		lhReport(t, "B13 %s %s: %d statements, %s in all; HELD after the LOCK %s (commit not included); slowest: %s",
+		t.Logf("B13 %s %s: %d statements, %s in all; HELD after the LOCK %s (commit not included); slowest: %s",
 			size.name, sec.name, len(timings), total.Round(10*time.Microsecond), hold.Round(10*time.Microsecond),
 			strings.Join(top, "; "))
 		if hold > lhCeiling {
@@ -380,7 +355,7 @@ func TestFeedVoids00168_HowLongItsLocksAreHeld_Medium(t *testing.T) {
 	large := lhSizes[2]
 	at := int64(large.events) + (rows - int64(lhSizes[1].events))
 	est := time.Duration(float64(hold) * float64(at) / float64(rows))
-	lhReport(t, "B13 %s: LINEAR EXTRAPOLATION from medium's Down, not a measurement: %d punch_events rows -> Down hold ~%s; "+
+	t.Logf("B13 %s: LINEAR EXTRAPOLATION from medium's Down, not a measurement: %d punch_events rows -> Down hold ~%s; "+
 		"the Up's hold does not grow with the tables (no scan of them)", large.name, at, est.Round(time.Millisecond))
 }
 
