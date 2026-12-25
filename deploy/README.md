@@ -7146,7 +7146,7 @@ yeniden ölçülür.
 ### Migration numarası ayırma tablosu
 
 > Yazıldı 2026-12-24. Henüz dosyası olmayan ya da yeniden numaralanacak migration'ların **tek** ayırma kaydı; kartlar ve plan notları
-> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00165'tir (Faz E, `00165_remember_a_dismissed_announcement.sql`).
+> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00168'dir (Faz F, M17-46).
 
 | Aralık | Sahibi | Durum |
 |---|---|---|
