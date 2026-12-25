@@ -1,6 +1,6 @@
 # Taptime entegrasyon API'si — entegrasyon rehberi
 
-Rehber 9. baskı (2026-12-25), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
+Rehber 10. baskı (2026-12-25), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
 `GET /v1/guide.tr.md` adresinde sunar; asıl metin olan İngilizcesi — bölüm bölüm aynı belge —
 `GET /v1/guide.md` adresindedir. Makinenin okuduğu sözleşme `GET /v1/openapi.yaml` adresindeki
 OpenAPI 3.1 belgesidir; bu rehber onu açıklar ve ikisinin aynı şeyi söylediği her yerde ikisi
@@ -393,8 +393,8 @@ takvim günüdür, `YYYY-MM-DD` ([9.1](#timesheets-period)).
 ### 3.8 Kimlikler, referanslar ve zamanlar
 
 - Taptime'ın kimlikleri: `emp_` (çalışan), `loc_` (lokasyon), `dep_` (departman), `pch_` (punch),
-  `shf_` (planlı bir vardiyanın bir sürümü, [9.6](#timesheets-shifts)) ve `dlv_` (webhook teslimi) ve ardından
-  bir UUID; `tag_` ve ardından plaketin 14 onaltılık karakteri. Bunları içini yorumlamadığınız
+  `shf_` (planlı bir vardiyanın bir sürümü, [9.6](#timesheets-shifts)), `lve_` (onaylı bir izin kaydı,
+  [9.7](#timesheets-leave)) ve `dlv_` (webhook teslimi) ve ardından bir UUID; `tag_` ve ardından plaketin 14 onaltılık karakteri. Bunları içini yorumlamadığınız
   dizeler olarak saklayın.
 - **Sizin referanslarınız** (`externalRef`, bir yolun `{ref}`'i) `A-Z`, `a-z`, `0-9`, `.`, `_`,
   `~` ve `-` karakterlerinden 1 ile 64 arası, bir harf ya da rakamla başlayan karakterdir. Yolda bir
@@ -1356,6 +1356,49 @@ curl -sS "$TAPTIME_API/v1/shifts?from=2026-11-02&to=2026-11-08" \
   askıdayken bu uç açık kalır ([11](#suspension)). Bir tokenın `shifts:read`'e ihtiyacı vardır
   ([13.2](#oauth-scopes)); bu kapsam henüz hiçbir uygulamaya verilemez: onay cümlesi kullanıcının kararını bekliyor.
 
+<a id="timesheets-leave"></a>
+### 9.7 Onaylı izin
+
+`GET /v1/leave?from=…&to=…`, işletmenin **onaylı iznini** yanıtlar: işletmenin onaya ulaşmış ve dönemin bir
+gününe değen her izin kaydını, her biri **sınıfıyla** ve **okuduğunuz andaki durumuyla**. Hiçbir şey
+yazmaz.
+
+```sh
+curl -sS "$TAPTIME_API/v1/leave?from=2026-11-02&to=2026-11-08" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **İşletme başına açılır.** Yalnız RMS'ine bağlı bir işletmede — istihdam alt kaynağını açan işaret
+  ([5.7](#employees-employment)). Başka her işletmede uç, sorgu ne olursa olsun **404 `not_found`**'dur,
+  asla boş bir sayfa değil.
+- **Kayıt:** `id` (`lve_…`), `employee` (`id`, `externalRef`, `employeeCode` — çalışanın okuma anındaki
+  hâliyle), `from` ve `through` (ilk ve son günü, ikisi de dahil), `class`, `status` ve `cancelledAt`.
+  Gerekçe, not ya da belge yoktur; onu kimin yazdığı, onayladığı ya da iptal ettiği ve ne zaman onaylandığı
+  da yoktur.
+- **Sınıf, asla tip değil.** `class` `paid` (ücretli izin), `unpaid` (ücretsiz izin) ya da `rest`
+  (dinlenme günü) olur. Kaydın izin tipi telde yoktur: bir okumanın ondan söylediği yalnız sınıftır.
+- **`status`:** `approved` — kayıt geçerlidir ve `cancelledAt` `null`'dır; `cancelled` — onaylanmış ve
+  sonradan iptal edilmiştir, `cancelledAt` iptalin anıdır (UTC). İptal edilen kayıt `cancelled` olarak
+  **listede kalır**. Onaya hiç ulaşmamış bir kayıt listelenmez.
+- **Dönem**, takvim günleri olan `from` ve `to`'dur, ikisi de dahil, en çok 31 gün —
+  [9.1](#timesheets-period)'deki gibi. Günlerinden biri döneme düşen kayıt listelenir: `from`'dan önce
+  başlayan ya da `to`'dan sonra biten bir kayıt kendi `from` ve `through`'su ile bütün olarak listelenir.
+- **Dönemi yeniden okuyun, sonra `id` ile eşleyin.** Bir kayıt siz okuduktan sonra onaylanabilir ya da
+  iptal edilebilir: ödemeden önce açık dönemi yeniden okuyun ve her kaydın durumunu son okumanızdan alın.
+- **Bir dönemi ancak haftaları Taptime'da kilitlendikten sonra kapatın.** Kilitli bir hafta yeni izin
+  de iptal de almaz; o zamana dek dönem hâlâ değişebilir.
+- **Sayfalar:** kayıtlar (`from`, `id`) sırasıyla gelir, sayfa başına en çok `limit` (varsayılan 500, en
+  çok 1000). `hasMore` `false` olana dek `nextCursor`'ı **aynı** `from` ve `to` ile `cursor` olarak
+  gönderin; başka bir dönemin ya da başka bir işletmenin imleci **400 `invalid_request`**'tir. Bir sayfa
+  yürüyüşün anlık görüntüsü değildir: yürüyüş sırasında iptal edilen bir kayıt o yürüyüşte tam bir kez
+  vardır, imlecin gerisinde onaylanan bir kayıt da dönemin bir sonraki okumasında gelir.
+- **Tamamlanamayan bir okuma** bütünüyle **503 `unavailable`**'dır — asla bir kaydı dışarıda bırakan bir
+  sayfa değil; yeniden deneyin.
+- Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç açık
+  kalır ([11](#suspension)). Bir tokenın `leave:read`'e ihtiyacı vardır ([13.2](#oauth-scopes)); bu kapsam
+  henüz hiçbir uygulamaya verilemez: onay cümlesi kullanıcının kararını bekliyor. Bir anahtar onu kapsamsız
+  okur.
+
 <a id="webhooks"></a>
 ## 10. Webhook'lar
 
@@ -1622,9 +1665,11 @@ kaydedilmesini isteyin.
 | `employment:write` | `PUT /v1/employees/{ref}/employment` |
 | `manual-records:read` | `GET /v1/manual-records` |
 | `shifts:read` | `GET /v1/shifts` |
+| `leave:read` | `GET /v1/leave` |
 
-- **`shifts:read` henüz verilemez**: onay cümlesi kullanıcının kararını bekliyor. O zamana dek onu adlandıran bir yetkilendirme isteği
-  onay sayfası gösterilmeden `invalid_scope` ile reddedilir, bu yüzden hiçbir işletme onu bir uygulamaya veremez.
+- **`shifts:read` ve `leave:read` henüz verilemez**: onay cümleleri kullanıcının kararını bekliyor. O zamana dek
+  birini adlandıran bir yetkilendirme isteği onay sayfası gösterilmeden `invalid_scope` ile reddedilir, bu yüzden
+  hiçbir işletme onu bir uygulamaya veremez.
 - **Hiçbir kapsam bir başkasını içermez**: `employees:write`, `GET /v1/employees`'u açmaz.
 - `GET /v1/business` her kapsamdan bir tokena açıktır ([13.9](#oauth-api)).
 - Tokenın kapsamlarının açmadığı bir rota **403 `insufficient_scope`**'tur: `details.scope` rotanın
@@ -1844,3 +1889,4 @@ başına dakikada 600.
 | 7 | 2026-12-24 | §6.3: işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir — `version` `2`, `status` `voided`, aynı `id` ve ilk sürümün alanları — yalnız Taptime'ın düzeltmeleri açtığı bir işletmede, entegratörü sisteminin bunları okuduğunu doğruladıktan sonra; aksi hâlde hiçbir şey değişmez. §1.5, §6.4 ve §12'nin 3. maddesi bunu söyler. |
 | 8 | 2026-12-25 | §9.5 yeni: `GET /v1/manual-records` — işletmenin müdürlerinin bir dönemde elle girdiği kayıtlar, her biri okuma anındaki durumuyla (`counted`, `awaiting`, `rejected`, `voided`) ve `fromClaim` ile; Taptime işletme için düzeltmeleri açtığında, `manual-records:read` kapsamı altında (§13.2). §6.1: manuel kayıtlar artık orada okunur, sisteminize bırakılmaz. |
 | 9 | 2026-12-25 | §9.6 yeni: `GET /v1/shifts` — işletmenin bir dönemdeki planlanmış vardiyaları, planın okuma anındaki hâliyle, her dilim duvar saati ve iki anıyla, ve `authoritative` (kayıttaki planı Taptime mı tutuyor), yeni kapsam `shifts:read` altında (§13.2). §3.1: `location` artık `details.parameter`'ın bir değeridir. §3.8: iki yeni kimlik, `dep_` ve `shf_`. |
+| 10 | 2026-12-25 | §9.7 yeni: `GET /v1/leave` — işletmenin bir dönemdeki onaylı izni, her kayıt sınıfıyla (`paid`, `unpaid` ya da `rest`, asla izin tipi değil) ve okuma anındaki durumuyla (`approved`, ya da `cancelledAt` ile `cancelled`), RMS'ine bağlı bir işletmede, yeni kapsam `leave:read` altında (§13.2). §3.8: bir yeni kimlik, `lve_`. |

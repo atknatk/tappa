@@ -120,9 +120,9 @@ type Config struct {
 	ManualRecords ManualRecords
 	// Shifts is the same reader's shift plan (*ledger.Reader) behind GET /v1/shifts (M17-44).
 	Shifts Shifts
-	// Leave is the approved leave's reader (*leave.Service) behind GET /v1/leave (M17-45). Optional, and NOT MOUNTED
-	// until migration 00175 (leave.go): without it -- or without Employment, whose gate it shares -- every business
-	// answers the closed gate's 404.
+	// Leave is the approved leave's reader (*leave.Service) behind GET /v1/leave (M17-45, mounted with migration 00175).
+	// Optional: without it -- or without Employment, whose gate it shares -- every business answers the closed gate's
+	// 404.
 	Leave Leave
 	// Business is the business card's reader (*tenant.BusinessCard) behind GET /v1/business (issue
 	// #37, ADR 0047 §8.4).
@@ -264,6 +264,7 @@ func (s *Surface) Mount(r chi.Router) {
 			r.Get(timesheetsPath, s.listTimesheets)
 			r.Get(manualRecordsPath, s.listManualRecords)
 			r.Get(shiftsPath, s.listShifts)
+			r.Get(leavePath, s.listLeave)
 			for _, e := range s.extensions {
 				e.MountAuthenticated(r, s.write)
 			}

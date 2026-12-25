@@ -411,6 +411,13 @@ func runExampleStory(t *testing.T) exampleStory {
 	manualAnswer := r.do(http.MethodGet, "/v1/manual-records?"+tq, kf.raw, "")
 	must("listManualRecords", manualAnswer.Code, http.StatusOK, manualAnswer.Body.String())
 	record("listManualRecords 200", manualAnswer, manualAnswer.Body.Bytes(), nil, tq)
+
+	// The approved leave (section 9.7, M17-45), after employment: KF is connected above (the read opens only there). A
+	// manager's approved annual day of Jane's on the timesheet's day -- its class is paid, its type is not on the wire.
+	w.approvedLeave(kf, day)
+	leaveAnswer := r.do(http.MethodGet, "/v1/leave?"+tq, kf.raw, "")
+	must("listLeave", leaveAnswer.Code, http.StatusOK, leaveAnswer.Body.String())
+	record("listLeave 200", leaveAnswer, leaveAnswer.Body.Bytes(), nil, tq)
 	return story
 }
 
@@ -423,6 +430,8 @@ var volatileExampleKeys = map[string]bool{
 	"from": true, "to": true, "date": true,
 	// So is the shift plan's slice (M17-44): its day and the instants of its wall clocks.
 	"workDate": true, "startsAt": true, "endsAt": true,
+	// So is the approved leave's record (M17-45): its last day and, once cancelled, the cancellation's instant.
+	"through": true, "cancelledAt": true,
 }
 
 // sameExample compares an example with an answer (both in the subset's types), path naming where.
@@ -531,6 +540,7 @@ var storyExamples = map[string]struct{ request, answer []string }{
 	"getEmployment 200":     {answer: []string{"paths", "/v1/employees/{ref}/employment", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
 	"listManualRecords 200": {answer: []string{"paths", "/v1/manual-records", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
 	"listShifts 200":        {answer: []string{"paths", "/v1/shifts", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
+	"listLeave 200":         {answer: []string{"paths", "/v1/leave", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
 	"webhook punch":         {answer: []string{"webhooks", "punch", "post", "requestBody", "content", "application/json", "examples", "jane", "value"}},
 	"webhook ping":          {answer: []string{"webhooks", "ping", "post", "requestBody", "content", "application/json", "examples", "ping", "value"}},
 }

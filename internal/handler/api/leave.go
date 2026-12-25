@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
@@ -27,10 +28,10 @@ import (
 // matches records by id and takes each one's status from its latest read. Read-only: nothing is written, no audit row;
 // open while the business is suspended (ADR 0028 §10, a read; choice 10).
 //
-// NOT MOUNTED YET (choice 9): the route and its scope are wired together with migration 00175, after the one-cookie
-// budget decision. Until then Mount does not register leavePath, routeScopes does not name it and no scope opens it --
-// an API key passes every route without a scope (Full), so a scope constant alone would not keep it closed. The handler
-// is written and tested through the test-only routes (withTestRoutes).
+// THE SCOPE (choice 9): leave:read alone opens it to an OAuth token (routeScopes) -- a scope of its own, which migration
+// 00175 put in the closed set; the scope waits for the USER's approval of its consent sentence (oauth's
+// pendingUserApproval), so no app is granted it yet. An API key passes without a scope (Full): the named cost that every
+// existing key of a connected business reads the approved leave without a new consent.
 //
 // THE GATE IS M17-43'S (choice 1): only a business the operator marked connected to its RMS (tenant.Staff's
 // EmploymentOpen, the domain reader; not the handler's employmentOpen, which answers the unknown-route bytes). A closed
@@ -207,7 +208,7 @@ func (s *Surface) listLeave(w http.ResponseWriter, r *http.Request) {
 	open, err := s.employment.EmploymentOpen(r.Context(), p.TenantID)
 	switch {
 	case err != nil:
-		s.unavailable(w, r, "reading whether leave is open failed", err)
+		s.leaveUnavailable(w, r, "api: reading whether leave is open failed", err)
 		return
 	case !open:
 		writeProblem(w, problemLeaveClosed)
@@ -221,17 +222,14 @@ func (s *Surface) listLeave(w http.ResponseWriter, r *http.Request) {
 	page, err := s.leaves.ApprovedForAPI(r.Context(), p.TenantID, leave.APIQuery{From: req.from, To: req.to,
 		After: req.after, Limit: req.limit, Bound: tenant.APIReadTimeout})
 	switch {
-	case errors.Is(err, leave.ErrAPIUnknownClass):
-		// The closed class alone: the sentinel names no code, type, person or date (choice 4, 14).
-		s.unavailable(w, r, "reading the approved leave failed", leave.ErrAPIUnknownClass)
-		return
 	case errors.Is(err, leave.ErrAPIRange):
 		// Unreachable: the range and the cursor were checked above with the same arithmetic. Answered as the refusal
 		// it is rather than as an outage, should the two ever part.
 		writeProblem(w, problemLeaveRange)
 		return
 	case err != nil:
-		s.unavailable(w, r, "reading the approved leave failed", err)
+		// An unknown class included: its closed class names no code, type, person or date (choice 4, 14).
+		s.leaveUnavailable(w, r, "api: reading the approved leave failed", err)
 		return
 	}
 	out := leavePage{HasMore: page.HasMore, Data: make([]leaveBody, 0, len(page.Entries))}
@@ -246,4 +244,29 @@ func (s *Surface) listLeave(w http.ResponseWriter, r *http.Request) {
 		out.HasMore = false
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// leaveUnavailable answers 503 and logs the failure by a closed class, never by its text (choice 14; M17-44's
+// shiftsUnavailable): a database error's message may quote a value of the business's, and the leave read leaves no type,
+// class, date or person in a log.
+func (s *Surface) leaveUnavailable(w http.ResponseWriter, r *http.Request, msg string, err error) {
+	s.log.ErrorContext(r.Context(), msg, "class", leaveFailureClass(err))
+	writeProblem(w, problemUnavailable)
+}
+
+// leaveFailureClass is the closed word a failed leave read is logged by.
+func leaveFailureClass(err error) string {
+	var pg *pgconn.PgError
+	switch {
+	case errors.Is(err, leave.ErrAPIUnknownClass):
+		return "unknown_class"
+	case errors.Is(err, leave.ErrAPIUnbounded):
+		return "unbounded"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &pg) && pg.Code == "57014":
+		return "statement_bound"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	default:
+		return "database"
+	}
 }

@@ -51,6 +51,8 @@ var routeScopes = map[string]string{
 	http.MethodGet + " " + Prefix + manualRecordsPath: oauth.ScopeManualRecordsRead,
 	// M17-44: a scope of its own -- a grant for the timesheet or the feed does not reach the plan.
 	http.MethodGet + " " + Prefix + shiftsPath: oauth.ScopeShiftsRead,
+	// M17-45: a scope of its own (00175) -- no other grant reaches the approved leave.
+	http.MethodGet + " " + Prefix + leavePath: oauth.ScopeLeaveRead,
 }
 
 // RouteScope is the scope an OAuth token needs for the authenticated route method+pattern, and
