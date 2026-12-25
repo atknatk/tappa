@@ -86,46 +86,11 @@ func TestRun_WiresTheFeedCorrectionsSwitch(t *testing.T) {
 	if lit, ok := w.Args[0].(*ast.CompositeLit); !ok || qualName(lit.Type) != "tenant.FeedCorrections" || len(lit.Elts) != 0 {
 		t.Errorf("run() wires the switch with %T, want exactly tenant.FeedCorrections{} (nil answers every read closed)", w.Args[0])
 	}
-	first := wcsFirstHandOut(runBody, reader)
+	first := firstHandOut(runBody, reader)
 	if first == token.NoPos {
 		t.Fatalf("PREMISE: run() never hands its reader %q to anything", reader)
 	}
 	if w.Pos() > first {
 		t.Error("run() wires the corrections switch after it handed its reader out -- the reader is served unwired until then")
 	}
-}
-
-// wcsFirstHandOut is the position of the first use of reader in body that hands it out: any use that is not a selection
-// on it (reader.UseParity, reader.UsesParity) or its own assignment from ledger.NewReader -- a call's argument, &reader,
-// a struct literal's field, another variable's value. NoPos when there is none. (The queue's week-lock badge test, M17-47q,
-// reads the same rule inline; this copy carries its own name so the two files merge side by side.)
-func wcsFirstHandOut(body *ast.BlockStmt, reader string) token.Pos {
-	skip := map[*ast.Ident]bool{}
-	ast.Inspect(body, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.SelectorExpr:
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == reader {
-				skip[id] = true
-			}
-		case *ast.AssignStmt:
-			if len(x.Rhs) == 1 {
-				if c, ok := x.Rhs[0].(*ast.CallExpr); ok && qualName(c.Fun) == "ledger.NewReader" {
-					for _, l := range x.Lhs {
-						if id, ok := l.(*ast.Ident); ok {
-							skip[id] = true
-						}
-					}
-				}
-			}
-		}
-		return true
-	})
-	first := token.NoPos
-	ast.Inspect(body, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && id.Name == reader && !skip[id] && (first == token.NoPos || id.Pos() < first) {
-			first = id.Pos()
-		}
-		return true
-	})
-	return first
 }
