@@ -11150,8 +11150,9 @@ Var olan üç akış testi değişmeden yeşil kalır.
 
 > **Durum: TASLAK — 1. yazım (2026-12-25), lens incelemesi bekleniyor. Kod yok.** Faz F'nin en riskli kartı: bir dış sistemin
 > elinde `flag` kaydının onayı ve reddi, §4.6'nın müdür incelemesini uzaktan kapatabilir. Kararlar ADR 0054'tedir (D1 (B), D3 (a),
-> D4 (a), D6 (a); kullanıcı, koordinatör aracılığıyla, 2026-12-24). Kartın **seçimleri ÖNERİ'dir**. Kullanıcı sözü isteyen her
-> seçim *"Sorular"*da *"öneri: …"* ile durur. Kodun başlaması için en az S1 (karar veren kim), S2 (geç dokunuşun motoru) ve S6
+> D4 (a), D6 (a); kullanıcı, koordinatör aracılığıyla, 2026-12-24). Kartın **seçimleri ÖNERİ'dir**. S3, S4 ve S7 karar
+> (koordinatör, 2026-12-25). Kullanıcı sözü isteyen her seçim *"Sorular"*da *"öneri: …"* ile durur; S1 ve S2 güvenlik sınırına ve
+> kırmızı çizgiye bitişiktir, ADR notu ve kullanıcı sözü ister. Kodun başlaması için en az S1 (karar veren kim), S2 (geç dokunuşun motoru) ve S6
 > (kapsamların onay metni) cevaplanmış olmalıdır. Migration numarası 00175'tir (koordinatör, 2026-12-25; ayırma satırını A yazar,
 > `deploy/README.md`'nin tablosu). İzin kararı M17-45'in okumasına dayanır (seçim 2).
 
@@ -11257,20 +11258,24 @@ Var olan üç akış testi değişmeden yeşil kalır.
      *"Faz F'nin `/v1`'i aynı domain fonksiyonunu çağırır"* notu).
    - `PUT /v1/locations/{ref}/weeks/{monday}` — gövde `{"locked": true | false}` (seçim 5).
    - Toplu uç yok: bir istek bir kayıttır. Panelin toplu kararı (100) ve toplu iptali `/v1`'e gelmez.
-3. **Bekleyen `flag`'in nedeni** (S3). Öğe kanıt taşımaz (IP, GPS, güven puanı, not: §7 ve K-39). Yerine kapalı bir `reason` taşır:
+3. **Bekleyen `flag`'in nedeni** (S3, karar (koordinatör, 2026-12-25)). Öğe kanıt taşımaz (IP, GPS, güven puanı, not: §7 ve K-39). Yerine kapalı bir `reason` taşır:
    kayıt notunun değil, eşleşen kuralın sınıfıdır. Öneri kümesi: `no_evidence`, `qr_without_ip`, `gps_conflict`, `mock_location`,
    `counter_gap`, `manual_entry`, `week_locked` (seçim 6), `other`. Eş mekân satırı her zaman `partner_venue`'dur (K-39: kanıt anlatan
    kural adlandırılmaz). Kümenin kendisi bir sözleşmedir: yeni kural `other`'a düşer.
 4. **Kapı: yalnız bağlı işletme.** Bütün yeni rotalar `rms_connected_at` dolu işletmede açılır. Öteki işletmede M17-43'ün kuralıyla
    bilinmeyen rota 404'üdür. Bağlı olmayan işletmede panel bugünkü gibi kalır.
-5. **RMS'in kilidi** (D6 (a), S4, S7):
+5. **RMS'in kilidi** (D6 (a); S4 ve S7, karar (koordinatör, 2026-12-25)):
    - **Birim lokasyondur.** RMS departman bilmez (cevap 10 (a)). Bir lokasyonun haftasını kilitlemek o lokasyonun bütün birimlerini
      kilitler: departmansız birim ve her departman birimi, aynı işlemde. Birim anahtarları uuid bayt sırasıyla, dışlayıcı alınır.
    - **Yol M17-31'in `worklock.Service.Lock`/`Unlock`'udur**, birim başına, anlık görüntüsüyle. Bu yüzden bugünkü bütün yazarlar
      (Go kapısı ve DB kemerleri) ek kod olmadan durur. Parity anahtarı kapalı işletmede `Lock` `ErrNotAvailable`'dır: uç 404 verir.
    - **İdempotent:** kilitli haftayı yeniden kilitlemek olay yazmaz, 200 döner. Açık haftayı açmak da öyle.
-   - **Bağlı işletmede panelin kilidi kapanır** (D1: hafta kilidi RMS'indir; D5'in replace-day kuralının eşi). Panel durumu salt okur
-     gösterir. Reddedilen: iki yazar. RMS'in kilitlediği haftayı panel açarsa iki sistem dönemin kapanıp kapanmadığında ayrışır.
+   - **Bağlı işletmede panelin kilidi kapanır** (S4, karar (koordinatör, 2026-12-25); D1: hafta kilidi RMS'indir; D5'in replace-day
+     kuralının eşi). Panel durumu salt okur gösterir. Reddedilen: iki yazar. RMS'in kilitlediği haftayı panel açarsa iki sistem dönemin
+     kapanıp kapanmadığında ayrışır.
+   - **Sıra kuralı:** panelin kilidinin kapanması `PUT /v1/locations/{ref}/weeks/{monday}` ile **aynı sürümde** gelir, ondan önce
+     asla. Kapanış yalnız RMS'in bu karttaki `weeks:write` ucu olduğu için güvenlidir: uç olmadan bağlı işletmede haftayı kilitleyen
+     kimse kalmaz. M17-44'ün replace-day kapanışı da aynı kurala bağlıdır (koordinatör, 2026-12-25).
 6. **Geç dokunuş `flag` olur — tap karar motoru değişir** (D6 (a), S2; **kırmızı çizgiye bitişik**, kullanıcı sözü + ADR notu ister).
    - **Kural:** bağlı işletmede, dokunuşun lokasyonunun, dokunuşun beyan edilen anındaki işletme dilimi haftası kilitliyse sonuç
      `flag`'dir. Kayıt **yazılır** ve kuyruğa düşer (§4.6). Reddedilmez, yok sayılmaz.
@@ -11338,20 +11343,24 @@ Var olan üç akış testi değişmeden yeşil kalır.
 15. **Migration 00175'in içi:** kapsam kümesi, başka bir şey değil. Yeni tablo yok. Aktör sütunlarının hiçbiri değişmez (seçim 1).
     Guardrail koddadır, migration'ı yoktur.
 
-**Sorular** (koordinatör kullanıcıya iletir; her birinde öneri seçilirse kart yeniden yazılmaz).
-- **S1 — Karar veren kim?** (a) kimliği veren üye · (b) ayrı *"api"* aktörü · (c) istek her çağrıda adlandırır. **Öneri: (a).**
-  R5d'nin genişlemesi ve ADR 0031 notu bu cevapla birlikte onaylanır.
-- **S2 — Geç dokunuş motorda mı `flag` olur?** (a) yeni guardrail `sys:week-locked-review` (seçim 6; §5'in değişikliği, `TestDecide_`
+**Sorular.** S1, S2, S5 ve S6 kullanıcının sorusudur; koordinatör iletir. S3, S4 ve S7 koordinatörün kararıdır (2026-12-25). Öneri
+seçilirse kart yeniden yazılmaz.
+- **S1 — Karar veren kim?** (kullanıcının sorusu; **güvenlik sınırına bitişik: ADR notu + kullanıcı sözü**) (a) kimliği veren üye ·
+  (b) ayrı *"api"* aktörü · (c) istek her çağrıda adlandırır. **Öneri: (a).** R5d'nin genişlemesi ve ADR 0031 notu bu cevapla
+  birlikte onaylanır.
+- **S2 — Geç dokunuş motorda mı `flag` olur?** (kullanıcının sorusu; **kırmızı çizgiye bitişik: ADR notu + kullanıcı sözü**) (a) yeni guardrail `sys:week-locked-review` (seçim 6; §5'in değişikliği, `TestDecide_`
   vakaları, ADR 0054 D6'ya not) · (b) motor değişmez, dokunuş bugünkü gibi yazılır ve geç sayaçta görünür. (b) D6 (a)'nın
   *"`flag` ile kuyruğa düşer"* cümlesini karşılamaz. **Öneri: (a).** Kırmızı çizgiye bitişiktir (§4.6, §5): kullanıcı sözü ve ADR notu
   ister.
-- **S3 — Bekleyen `flag`'in nedeni telde mi?** (a) kapalı `reason` kümesi (seçim 3) · (b) neden yok. **Öneri: (a).**
-- **S4 — Bağlı işletmede panelin kilidi kapanır mı?** (a) evet, yalnız RMS kilitler · (b) iki yazar. **Öneri: (a).**
-- **S5 — Karar bütçesi:** var mı, sayısı ne? **Öneri:** var, K-25'in kalıbıyla. Sayı kullanıcının sözüdür.
-- **S6 — Dört kapsamın adı ve onay metni** (seçim 13). **Öneri:** tablodaki gibi. Metinler **USER onayına bağlı**; onaysız
+- **S3 — Bekleyen `flag`'in nedeni telde mi?** **Karar (koordinatör, 2026-12-25): (a)** kapalı `reason` kümesi, kanıt yok, eş
+  mekân satırında `partner_venue` (seçim 3). Reddedilen: (b) neden yok.
+- **S4 — Bağlı işletmede panelin kilidi kapanır mı?** **Karar (koordinatör, 2026-12-25): (a)** evet, yalnız RMS kilitler; kapanış
+  `PUT /v1/locations/{ref}/weeks/{monday}` ile aynı sürümde gelir, önce asla (seçim 5). Reddedilen: (b) iki yazar.
+- **S5 — Karar bütçesi:** (kullanıcının sorusu) var mı, sayısı ne? **Öneri:** var, K-25'in kalıbıyla. Sayı kullanıcının sözüdür.
+- **S6 — Dört kapsamın adı ve onay metni** (kullanıcının sorusu; seçim 13). **Öneri:** tablodaki gibi. Metinler **USER onayına bağlı**; onaysız
   yayımlanmaz. Koordinatöre 09:00Z'den önce tek onay listesi için gider.
-- **S7 — Kilidin birimi lokasyon mu?** (a) lokasyonun bütün birimleri · (b) `/v1` departman birimi de adlandırır. Cevap 10 (a)
-  departmanı RMS'e vermez. **Öneri: (a).**
+- **S7 — Kilidin birimi lokasyon mu?** **Karar (koordinatör, 2026-12-25): (a)** lokasyonun bütün birimleri (seçim 5). Cevap 10 (a)
+  departmanı RMS'e vermez. Reddedilen: (b) `/v1` departman birimini de adlandırır.
 
 **Kırmızı çizgi.**
 - **§4.3:** kararlar, iptaller ve kilit olayları yeni satırdır. `transactions`'a UPDATE ya da DELETE yok. Reddedilen kayıt yerinde
