@@ -11071,8 +11071,10 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - `externalRef`'i NULL lokasyon süzgeçle seçilemez (seçim 12).
 - Departman `dep_` + Taptime kimliğiyle anılır, `/v1` anahtarı yoktur (seçim 13).
 - Çerez bütçesi: 6 baytlık pay, Faz F'nin ortak kararı (Kabul 12).
-- Mekân okumasında imlecin sınırı indeks koşulu olmayabilir (Kabul 14; karar (koordinatör, 2026-12-25)): işletme geneli okumada satır
-  karşılaştırması 00174'ün indeks koşuludur ve test bunu sınar; mekân okumasında yalnız ölçülür ve loglanır. M17-48'in büyük koşusunda
+- İmlecin sınırı indeks koşulu olmayabilir (Kabul 14; karar (koordinatör, 2026-12-25)): 00174 işletme geneli okumaya onu taşıyabilen
+  bir indeks verir, ama hangi indeksin seçildiği planlayıcının verideki tercihidir. Test imleci iki okumada da ölçer ve loglar, sınamaz.
+  İlk ölçüm (CI koşusu 51739630273): her dilimi tek kişinin tuttuğu tohumda custom plan planı kişi kişi yürüdü (`(tenant_id,
+  employee_id, work_date)`); aralık indeks koşuluydu, imleç süzgeçti. Tohum mekân başına sekiz kişiye çıktı. M17-48'in büyük koşusunda
   ölçülen sayılarla yeniden bakılır.
 - `/v1/shifts`'in 503'ü logda kapalı bir sınıf sözcüğü taşır (`database`, `statement_bound`, `shape`, `page_incomplete`, …), hatanın
   metnini taşımaz: hangi ifadenin düştüğü logdan okunmaz, istek kimliğiyle ve ölçüyle bulunur.

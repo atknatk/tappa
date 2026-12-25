@@ -337,7 +337,7 @@ jobs:
         # After `make check`, on the same database: the suites share no state the order breaks.
         run: make check-sandbox
 
-      - name: The seed's query plans, printed (M17-38 Kabul 12, M17-39 choice 10, M17-40 choice 11)
+      - name: The seed's query plans, printed (M17-38 Kabul 12, M17-39 choice 10, M17-40 choice 11, M17-44 Kabul 14)
         # Three tests that are gates in `make test` -- the overtime reader over the seed's largest branch for a
         # month, the Work Hours grid over its week and the whole Overtime page for head office -- and this step
         # only PRINTS their figures: rows, statements, wall time and EXPLAIN ANALYZE (continue-on-error: `make
@@ -353,7 +353,9 @@ jobs:
         # TestCITimeouts_TheJobOutlastsEveryGoAlarm allows on the restore step alone. The second package prints
         # even when the first is red; the step exits with the first red status. After the sandbox step and
         # `!cancelled()`, as the two steps below: the figures print on a red run too, and nothing this step
-        # does can skip another.
+        # does can skip another. M17-44 Kabul 14 adds a fourth, on its own seed: /v1/shifts' candidate statements,
+        # EXPLAINed over a seed and an ANALYZE rolled back in one transaction (it needs no demo fixture); the card's
+        # choice between them is read from these plans.
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
@@ -364,6 +366,9 @@ jobs:
           GITHUB_STEP_SUMMARY= go test -race -count=1 -timeout=5m -v \
             -run '^TestOvertimePlan_ThePageOnTheSeed$' \
             ./internal/handler/ || { second=$?; [ "$status" -ne 0 ] || status=$second; }
+          GITHUB_STEP_SUMMARY= go test -race -count=1 -timeout=5m -v \
+            -run '^TestShiftsAPI_TheRangeIsAnIndexCondition$' \
+            ./internal/handler/api/ || { third=$?; [ "$status" -ne 0 ] || status=$third; }
           exit "$status"
 
       - name: The pure engines' coverage, printed (M17-37 closure, M17-38 choice 1, M17-41 line 7)

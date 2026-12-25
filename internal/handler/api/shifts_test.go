@@ -54,8 +54,8 @@ func TestShifts_AnUnreadableReadIs503(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || problemOf(t, rec).Code != CodeUnavailable {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	if out := r.logs.String(); strings.Contains(out, "SECRET-REF") || !strings.Contains(out, "class=database") {
-		t.Errorf("the log line (want class=database, no location): %s", out)
+	if out := r.logs.String(); strings.Contains(out, "SECRET-REF") || !strings.Contains(out, `"class":"database"`) {
+		t.Errorf("the log line (want class database, no location): %s", out)
 	}
 }
 
@@ -94,7 +94,7 @@ func TestShifts_APageWithoutItsZoneOrCursorIs503(t *testing.T) {
 			if problemOf(t, rec).Code != CodeUnavailable || strings.Contains(rec.Body.String(), "timeZone") {
 				t.Errorf("the answer: %s", rec.Body.String())
 			}
-			if out := r.logs.String(); !strings.Contains(out, "class=page_incomplete") {
+			if out := r.logs.String(); !strings.Contains(out, `"class":"page_incomplete"`) {
 				t.Errorf("the log line: %s", out)
 			}
 		})

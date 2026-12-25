@@ -148,7 +148,8 @@ func TestShiftsRead00173_OpensWithASecondsLockTimeout(t *testing.T) {
 		if !ok {
 			t.Errorf("00173's %s opens with %q, want lock_timeout, (the Down's runner guard,) then the one LOCK TABLE", name, stmts)
 		}
-		got := downTables(section)
+		// The Up's scratch twin of 00167's CHECKs (a TEMP table, CREATE and DROP) is named but never locked or kept.
+		got := slices.DeleteFunc(downTables(section), func(n string) bool { return n == "m00173_expected_scope_checks" })
 		slices.Sort(got)
 		got = slices.Compact(got)
 		if four := []string{"oauth_clients", "oauth_codes", "oauth_grants", "oauth_tokens"}; !slices.Equal(got, four) {
