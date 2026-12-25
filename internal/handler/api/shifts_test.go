@@ -54,8 +54,50 @@ func TestShifts_AnUnreadableReadIs503(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || problemOf(t, rec).Code != CodeUnavailable {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	if strings.Contains(r.logs.String(), "SECRET-REF") {
-		t.Errorf("the log names the location: %s", r.logs.String())
+	if out := r.logs.String(); strings.Contains(out, "SECRET-REF") || !strings.Contains(out, "class=database") {
+		t.Errorf("the log line (want class=database, no location): %s", out)
+	}
+}
+
+// brokenShifts answers a page that breaks the reader's contract: no zone, or more rows with no next cursor.
+type brokenShifts struct{ page ledger.ShiftsPage }
+
+func (b brokenShifts) Shifts(context.Context, uuid.UUID, ledger.ShiftsQuery) (ledger.ShiftsPage, error) {
+	return b.page, nil
+}
+
+// TestShifts_APageWithoutItsZoneOrCursorIs503 (choice 10.7, never a guess): a page without its zone is not answered in
+// UTC, and a page that says there is more without saying where it continues is not answered as the last one -- both are
+// 503 unavailable, logged by the class page_incomplete. CONTROL: the same page whole is 200.
+func TestShifts_APageWithoutItsZoneOrCursorIs503(t *testing.T) {
+	t.Parallel()
+	next := &ledger.ShiftsCursor{WorkDate: ledger.Date{Year: 2026, Month: time.November, Day: 2}, ID: uuid.New()}
+	for _, c := range []struct {
+		name string
+		page ledger.ShiftsPage
+		want int
+	}{
+		{"CONTROL: the page whole", ledger.ShiftsPage{Authoritative: true, Zone: time.UTC, HasMore: true, Next: next}, http.StatusOK},
+		{"no zone", ledger.ShiftsPage{Authoritative: true}, http.StatusServiceUnavailable},
+		{"more without a cursor", ledger.ShiftsPage{Authoritative: true, Zone: time.UTC, HasMore: true}, http.StatusServiceUnavailable},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, known(uuid.New(), uuid.New()), func(cfg *Config) { cfg.Shifts = brokenShifts{page: c.page} })
+			rec := r.do("GET", "/v1/shifts?from=2026-11-02&to=2026-11-08", "Bearer "+liveKey(t), "", nil)
+			if rec.Code != c.want {
+				t.Fatalf("%d %s, want %d", rec.Code, rec.Body.String(), c.want)
+			}
+			if c.want == http.StatusOK {
+				return
+			}
+			if problemOf(t, rec).Code != CodeUnavailable || strings.Contains(rec.Body.String(), "timeZone") {
+				t.Errorf("the answer: %s", rec.Body.String())
+			}
+			if out := r.logs.String(); !strings.Contains(out, "class=page_incomplete") {
+				t.Errorf("the log line: %s", out)
+			}
+		})
 	}
 }
 

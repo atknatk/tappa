@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/shiftplan"
@@ -82,6 +83,10 @@ var (
 		Message: "cursor must be the nextCursor of an earlier page of this business's shift plan, sent with the same from, to and location.",
 		Details: map[string]any{"parameter": fieldCursor}}
 )
+
+// errShiftsPageIncomplete is a page the reader returned without its zone, or with more rows but no next cursor: the
+// reader's contract broken, a 503.
+var errShiftsPageIncomplete = errors.New("api: the shift plan page has no zone or no next cursor")
 
 // errShiftsCursorBinding is the cursor's binding refused once the venue is resolved (ShiftsQuery.Admit's error).
 var errShiftsCursorBinding = errors.New("api: the cursor was issued for another walk")
@@ -282,27 +287,53 @@ func (s *Surface) listShifts(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, problemShiftsRange)
 		return
 	case err != nil:
-		s.unavailable(w, r, "reading the shift plan failed", err)
+		s.shiftsUnavailable(w, r, err)
 		return
 	}
-	zone := page.Zone
-	if zone == nil {
-		zone = time.UTC
+	// Never a guess (choice 10.7): the reader always names the zone and, on a page with more, the next cursor. A page
+	// without them is a broken read, answered as one -- not as UTC instants or as a walk that silently ends.
+	if page.Zone == nil || (page.HasMore && page.Next == nil) {
+		s.shiftsUnavailable(w, r, errShiftsPageIncomplete)
+		return
 	}
 	out := shiftsPage{
 		Authoritative: page.Authoritative,
-		Period:        timesheetPeriodBody{From: req.from.String(), To: req.to.String(), TimeZone: zone.String()},
+		Period:        timesheetPeriodBody{From: req.from.String(), To: req.to.String(), TimeZone: page.Zone.String()},
 		HasMore:       page.HasMore, Data: make([]shiftBody, 0, len(page.Shifts)),
 	}
 	for _, sh := range page.Shifts {
 		out.Data = append(out.Data, shiftOf(sh))
 	}
-	if page.HasMore && page.Next != nil {
+	if page.HasMore {
+		// nextCursor is set exactly when hasMore is (the directory's rule).
 		c := formatShiftsCursor(*page.Next, shiftsBinding(p.TenantID, req.from, req.to, page.Location))
 		out.NextCursor = &c
-	} else {
-		// nextCursor is set exactly when hasMore is (the directory's rule).
-		out.HasMore = false
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// shiftsUnavailable answers 503 and logs the failure by a closed class, never by its text: a database error's message
+// may quote a value of the business's (a zone name, a row's field), and the plan's read leaves nothing of it in a log.
+func (s *Surface) shiftsUnavailable(w http.ResponseWriter, r *http.Request, err error) {
+	s.log.ErrorContext(r.Context(), "api: reading the shift plan failed", "class", shiftsFailureClass(err))
+	writeProblem(w, problemUnavailable)
+}
+
+// shiftsFailureClass is the closed word a failed shift plan read is logged by.
+func shiftsFailureClass(err error) string {
+	var pg *pgconn.PgError
+	switch {
+	case errors.Is(err, errShiftsPageIncomplete):
+		return "page_incomplete"
+	case errors.Is(err, ledger.ErrShiftShape):
+		return "shape"
+	case errors.Is(err, ledger.ErrShiftsUnbounded):
+		return "unbounded"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &pg) && pg.Code == "57014":
+		return "statement_bound"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	default:
+		return "database"
+	}
 }
