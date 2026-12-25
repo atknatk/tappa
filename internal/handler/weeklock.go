@@ -104,3 +104,39 @@ func weekLockProblem(admin adminauth.Resolved, err error, unit string) (int, pag
 	}
 	return status, v, class, true
 }
+
+// The week lock's ?problem= words on the two queues and the manual form's problem keys (M17-47q choice 1): one word per
+// refusal of weekLockAnswer, so the page drawn after the redirect says the lock's own sentence and next step.
+var weekLockWords = []string{"week-locked", "unit-changed", "unit-busy"}
+
+// weekLockWord is err's word when it is one of the lock's refusals, "" otherwise.
+func weekLockWord(err error) string {
+	switch {
+	case errors.Is(err, tenant.ErrWeekLocked):
+		return "week-locked"
+	case errors.Is(err, tenant.ErrUnitChanged):
+		return "unit-changed"
+	case errors.Is(err, tenant.ErrUnitBusy):
+		return "unit-busy"
+	}
+	return ""
+}
+
+// weekLockNotice is a lock word's notice for this session: weekLockProblem's title, sentence and next step, the words
+// every writer the lock stops already says (a word carries no week or unit, so a locked week reads "This week is
+// locked."). ok is false for any other word.
+func weekLockNotice(admin adminauth.Resolved, word string) (pages.ProblemView, bool) {
+	var err error
+	switch word {
+	case "week-locked":
+		err = tenant.ErrWeekLocked
+	case "unit-changed":
+		err = tenant.ErrUnitChanged
+	case "unit-busy":
+		err = tenant.ErrUnitBusy
+	default:
+		return pages.ProblemView{}, false
+	}
+	_, v, _, ok := weekLockProblem(admin, err, "")
+	return v, ok
+}

@@ -85,6 +85,8 @@ type Reader struct {
 	// so a DB test can stand in the truncated answer no fixture reaches (20 000 venues); NewReader leaves it nil and
 	// nothing else sets it.
 	siteLocations func(ctx context.Context, tx pgx.Tx) (map[uuid.UUID]db.HoldingSiteLocation, error)
+	// weekLocks is M17-47q's badge reader, set by UseWeekLocks; nil draws no badge.
+	weekLocks WeekLocks
 }
 
 // NewReader wires it. A nil database is refused rather than tolerated: a reader
@@ -249,6 +251,9 @@ type Record struct {
 	IPMatch  *bool
 	GPSMatch *bool
 	Note     string
+	// WeekLocked says the record's own unit-week is locked (M17-47q: worklock.LockedRecords). Only the review queue
+	// reads it (Reader.Queue); false everywhere else and whenever the read failed -- the decision's gate decides.
+	WeekLocked bool
 	// NoteIsTenants says the DECISION behind Note came from this organisation's own
 	// policy document rather than from ours (M8-04 FAZ B3). It is derived from
 	// transactions.policy_layer — 'tenant' means the winning statement sat on a

@@ -45,6 +45,8 @@ var scopedStatements = []string{
 	"ListCountablePunches",
 	// M17-40: the Overtime page's candidates, the PLACE predicate over their unit rows in force by the month's last day.
 	"ListOvertimeRowPeople",
+	// M17-47q: the queues' "Week locked" badge, the queues' own PUNCH predicate inside the statement.
+	"ListLockedRecordsOfPage",
 }
 
 var (

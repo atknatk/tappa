@@ -98,8 +98,8 @@ var problemClaimsUnavailable = pages.ProblemView{
 }
 
 // claimProblems is the closed vocabulary of ?problem= (a reflected parameter is never echoed).
-var claimProblems = []string{"unreadable", "edit", "decided", "unknown", "resolved", "expired", "outside", "partnership", "novenue",
-	"own", "head-office", "voided", "refused"}
+var claimProblems = append([]string{"unreadable", "edit", "decided", "unknown", "resolved", "expired", "outside", "partnership", "novenue",
+	"own", "head-office", "voided", "refused"}, weekLockWords...)
 
 // claimsSection serves GET /admin/review/claims.
 func (a *AdminAuth) claimsSection(w http.ResponseWriter, r *http.Request) {
@@ -171,6 +171,10 @@ func (a *AdminAuth) renderClaims(w http.ResponseWriter, r *http.Request, st clai
 		Clipped:     st.clipped,
 		Problem:     st.problem,
 	}
+	// M17-47q: the week lock's refusal says the lock's own words, not the queue's.
+	if lock, ok := weekLockNotice(id.Admin, v.Problem); ok {
+		v.Lock, v.Problem = lock, ""
+	}
 	v.Queues.ClaimsCount = v.PanelChrome.Pending.Claims.Count()
 	v.PanelChrome.Title = "Time claims"
 	v.PanelChrome.Kicker = "Oldest first · shrinks as you work it"
@@ -213,6 +217,10 @@ func (a *AdminAuth) renderClaims(w http.ResponseWriter, r *http.Request, st clai
 		// the Edit, and is told why; Reject stays. The mode is the session's, read by adminauth.ReadScope.
 		if !mayApproveClaim(id.Admin) {
 			withoutApproval(&f)
+		}
+		// M17-47q: the anchor's own week is locked -- the gate refuses both outcomes, so neither is drawn.
+		if c.WeekLocked {
+			f.WeekLocked, f.CanApprove, f.EditOpen = true, false, false
 		}
 		f.Note = st.note
 		if c.ID == st.focus {
@@ -522,6 +530,10 @@ func (a *AdminAuth) claimDecisionError(w http.ResponseWriter, r *http.Request, c
 		word = "head-office"
 	case errors.Is(err, claim.ErrRefused), errors.Is(err, claim.ErrNeedsConfirmation):
 		word = "refused"
+	case weekLockWord(err) != "":
+		// M17-47q: the anchor's week is locked (or its unit moved, or someone is locking it) -- the lock's own
+		// sentence, where this used to fall to writeFailed.
+		word = weekLockWord(err)
 	}
 	if word == "" {
 		a.log.Error("panel: could not record the claim decision", "err", err, "claim_id", claimID)
