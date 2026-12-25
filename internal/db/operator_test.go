@@ -110,9 +110,9 @@ func TestOperatorSQL_OnlyBoundParameters(t *testing.T) {
 	// and 00063 (M10 OP-15) two (op_suspend_tenant, op_reinstate_tenant), and 00107 (issue #37) five
 	// (op_register_oauth_client, op_rotate_oauth_client_secret, op_set_oauth_client_redirects,
 	// op_disable_oauth_client, op_read_oauth_clients), 00166 (M17-42) two (op_set_rms_connected,
-	// op_set_feed_corrections), and 00167 (M17-43 S4) one (op_set_oauth_client_scopes).
-	if len(consts) != 34 {
-		t.Fatalf("found %d statement constants in operator.go, want 34 (two lookups, thirty-one op_* calls, one SET LOCAL)", len(consts))
+	// op_set_feed_corrections). 00167's op_set_oauth_client_scopes has no caller in operator.go until its screen.
+	if len(consts) != 33 {
+		t.Fatalf("found %d statement constants in operator.go, want 33 (two lookups, thirty op_* calls, one SET LOCAL)", len(consts))
 	}
 	quoted := regexp.MustCompile(`'[^']*'`)
 	placeholder := regexp.MustCompile(`\$(\d+)`)
@@ -162,8 +162,8 @@ func TestOperatorSQL_OnlyBoundParameters(t *testing.T) {
 		_ = sql
 		return true
 	})
-	if calls != 34 {
-		t.Fatalf("%d Exec/QueryRow/Query call(s) in operator.go, want 34 -- one per statement", calls)
+	if calls != 33 {
+		t.Fatalf("%d Exec/QueryRow/Query call(s) in operator.go, want 33 -- one per statement", calls)
 	}
 
 	doc, err := os.ReadFile(filepath.Join("..", "..", "db", "queries", "operator.sql"))
