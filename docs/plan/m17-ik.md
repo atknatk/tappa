@@ -11311,8 +11311,8 @@ Var olan üç akış testi değişmeden yeşil kalır.
      - `ReadUnitWeekEvent` `source`'u da döner;
      - üretilen tip boşalabilir olur;
      - `State`'e `Source` eklenir;
-     - panelin durum satırı API kilidini bir etiketle adlandırır (öneri *"bağlı sistem"*; **USER metni, yer tutucu**, skill
-       `tappa-brand`).
+     - panelin durum satırı API kilidini bir etiketle adlandırır (ÖNERİ İngilizce *"Connected system"*; **USER metni, yer
+       tutucu**, skill `tappa-brand`).
      - Yabancı anahtar `MATCH SIMPLE`'dır, NULL'u denetlemez. `work_week_locks_tenant_actor_idx` (00161:130) NULL'la çalışır.
 8. **Kapılar ve hata haritası** (yeni hata kodu yok; M17-45'in S4 (a)'sının kalıbı: kapalı koda yeni `details.reason`):
    - bağlı olmayan işletme: 404 `not_found` (M17-43'ün kuralı);
@@ -11355,7 +11355,8 @@ Var olan üç akış testi değişmeden yeşil kalır.
     - **Korunan:** `MatchedSid`, `Layer`, `Reason`, motorun notları ve güven puanı.
       - Kayıt notuna kilidin cümlesi eklenir. **USER metni, yer tutucu:** not değişmez `transactions` satırına girer (§4.3), bu yüzden
         cümle kullanıcının 2026-12-25 listesindedir. Öneri: *"Week locked by the connected payroll system; decide after it is
-        unlocked."* Panelde görünür; çalışanın sonuç ekranı not basmaz (CLAUDE.md §9).
+        unlocked."* Panelde görünür; çalışanın sonuç ekranı not basmaz (CLAUDE.md §9). **USER onayı olmadan birleşmez** (M17-53'ün
+        emsali).
       - **`policy_context` değişmez:** o motorun girdisidir, adım motorun dışındadır.
       - İz şudur: `MatchedSid` kararı veren kural (`allow`), verdict `flag`, not kilidi adlandırır. Adlandırılmış bedel: izde kural
         `allow` derken kayıt `flag`'dir; açıklaması nottadır.
@@ -11419,7 +11420,7 @@ Var olan üç akış testi değişmeden yeşil kalır.
 - **USER metinleri (2026-12-25 listesi, yer tutucu):**
   - kayıt notunun cümlesi (seçim 10; değişmez kayda girer);
   - panelin `api` kilidini açmayı reddeden cümlesi (seçim 5; ÖNERİ *"Ask the connected payroll system to unlock it."*);
-  - panelin API kilidi etiketi (seçim 7; öneri *"bağlı sistem"*).
+  - panelin API kilidi etiketi (seçim 7; ÖNERİ *"Connected system"*).
 - **S4 — panelin kilidi:** karar (koordinatör, 2026-12-25), seçim 6.
 - **K-a — açma kuralı ve kaçış yolu:** karar (koordinatör yetkisiyle, 2026-12-25), seçim 5.
 - **K-b — API kilidinin aktörü (y):** karar (koordinatör yetkisiyle, 2026-12-25), seçim 7. R5d değişmez, kullanıcı sorusu doğmaz.
@@ -11548,6 +11549,9 @@ CONTROL taşır.
    - sayfanın kayıt kimliklerini alır ve kilitli hafta-birimine düşenleri döner;
    - **kural: dar okur; karar verilebilir kayıt asla gizlenmez** (karar (koordinatör yetkisiyle, 2026-12-25)):
      - rozet yalnız kaydın **kendi iş gününün** haftası, kendi ev biriminde, kilitliyse çizilir;
+     - **iş günü okuma anınındır** (karar (koordinatör yetkisiyle, 2026-12-25)): `tenant.RecordDay`/`RecordWeeks` (`internal/domain/tenant/unitweek.go:249-293`).
+       Record'un kapısı da onu okur (`review.go:609`, `claim/decide.go:614`, `manual/manual.go:686`). Saklı `business_day_start`
+       asla okunmaz; böylece sonradan değişen bir gün dönümü karar verilebilir bir kaydı gizleyemez;
      - kemerin iki adaylı modeli (gün ve önceki gün) kullanılmaz;
      - talepte hafta, talebin çapa kaydının iş günü haftasıdır, aynı biçimde;
      - aksi her durumda düğmeler çizilir ve kararı `Record` verir. Kilide çarpan bir basış seçim 1'in ekran başına cevabını alır,
@@ -11565,7 +11569,9 @@ CONTROL taşır.
 2. Rozet ve düğmesizlik yalnız kendi iş günü haftası kilitli kayıttadır. CONTROL: aynı sayfada açık haftanın kaydı düğmelidir.
    - Kendi haftası açık ama önceki günün haftası kilitli kayıt düğmeli çizilir.
    - Basış kilide çarparsa ekranın kilit cevabını alır, 500 değil.
-3. Rozet okuyucusu sayfa başına tek sorgudur (sorgu sayacı). Kapsam dışı şubenin kaydını döndürmez; CONTROL: merkez görünümü döndürür.
+3. Rozet okuyucusu (sorgu sayacı, karar (koordinatör yetkisiyle, 2026-12-25)): kilitli aday yoksa 1 ifade; varsa sayfa boyundan
+   bağımsız 3 ifade (küme + dilim + kişilerin gün dönümleri); asla kayıt başına değil. Okuma anının iş günü (`tenant.RecordDay`)
+   Go'daki çözücüden geldiği için tek ifadeye sığmaz. Kapsam dışı şubenin kaydını döndürmez; CONTROL: merkez görünümü döndürür.
 4. `ErrUnitChanged` ve `ErrUnitBusy` de 500 değildir.
 5. Holding'siz işletmenin kuyruk sayfası, kilitli hafta yokken bayt bayt aynıdır (`TestHoldinglessPanels_AreByteIdenticalToTheGolden`
    yeşil kalır).
