@@ -1,6 +1,6 @@
 # Taptime integration API — integration guide
 
-Guide edition 5 (2026-11-15), for API version 1. This guide is served by the API itself, without a
+Guide edition 8 (2026-12-25), for API version 1. This guide is served by the API itself, without a
 key, at `GET /v1/guide.md`; its Turkish translation, the same document section by section, at
 `GET /v1/guide.tr.md`. The machine-readable contract is the OpenAPI 3.1 document at
 `GET /v1/openapi.yaml`; this guide explains it, and where they say the same thing they agree.
@@ -701,7 +701,8 @@ A punch is a tap Taptime **counts**:
 Nothing else is a punch, and nothing else is in the feed:
 
 - the **activation touch** ([5.2](#employees-activation));
-- a **manual record** a manager enters in the Taptime panel — manual records are your system's;
+- a **manual record** a manager enters in the Taptime panel — read manual records with
+  `GET /v1/manual-records` ([9.5](#timesheets-manual));
 - a **refused** tap (for example a deactivated employee's, or a touch of a **lost or retired
   plaque**, the business's own or a partner company's) and a **practice** tap;
 - a **repeat** of the same person within **60 seconds** — in the instants the phones declared
@@ -1227,6 +1228,52 @@ periods are read the new way too, so figures you have already read can change. T
 - A record a manager voided is in no figure. A record whose business day cannot be worked out is in no day,
   and its employee makes the page not `complete`.
 
+<a id="timesheets-manual"></a>
+### 9.5 Manual records
+
+`GET /v1/manual-records?from=…&to=…` answers the records the business's managers entered **by hand** in
+the Taptime panel — a check-in or a check-out a manager typed, or one an employee's claim wrote when a
+manager approved it — whose time falls on the period's days, each with its **status as it is when you
+read it**. The feed carries no manual record ([6.1](#feed-what)); this is how a correction made in
+Taptime reaches your system. Keep each record by its `id` and take its status from your latest read.
+
+```sh
+curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **Opened per business.** Until Taptime opens manual records for the business, the endpoint is **404
+  `not_found`** — whatever the query, never an empty page. Once open, it lists the records entered
+  from the opening on; a record entered before stays as your system recorded it.
+- **The record:** `id` (`pch_…`, as a punch's), `employee` (`id`, `externalRef`, `employeeCode` — as the
+  employee is when read), `location` (`id`, `externalRef`, `name`), `direction` (`in` or `out`),
+  `punchTime` (the time the manager entered), `recordedAt` (when it was entered), `status` and
+  `fromClaim` (`true` when an approved claim wrote it). No note, no reason of a decision or a void,
+  and not who entered it.
+- **`status`:** `counted` — it counts (entered as it is, or flagged and approved); `awaiting` — flagged,
+  no decision yet, in no figure; `rejected` — flagged and refused, in no figure; `voided` — a manager
+  voided it, in no figure, whatever it was before.
+- **The period** is `from` and `to` as in [9.1](#timesheets-period) — calendar dates in the business's
+  time zone, both inclusive, at most 31 days. A record belongs to the calendar day of **its own** time,
+  not to the day its shift started: a 02:00 check-out that closes the period's last evening is in the
+  next period's read, while `/v1/timesheets` counts that shift in this period. To match such a record,
+  read one day past the period's end.
+- **A partner's venue** ([1.2](#overview-companies)): a record the business entered at a group
+  partner's venue is listed with a key, its `location` the partner's venue — by `id`, `externalRef` and
+  `name` while the group lasts, by `id` alone after it ends. A token's read leaves these records out.
+- **Pages:** records come in (`punchTime`, `id`) order, at most `limit` a page (500 by default, at most
+  1000). Pass `nextCursor` as `cursor` with the **same** `from` and `to` until `hasMore` is `false`; a
+  cursor with another period, or from another business, is **400 `invalid_request`**. A page is not a
+  snapshot of the walk: a record voided between two pages reads `voided` on the later one, and a record
+  entered behind the cursor during a walk comes on the next read of the period. Read the period from
+  start to end, then match by `id`.
+- **Close a period only after its weeks are locked in Taptime.** A record can be entered, decided or
+  voided later; a locked week takes none of these. Until then, read the open period again before you
+  pay.
+- Only `from`, `to`, `cursor` and `limit` are accepted ([3.7](#query)). While the business is
+  suspended this endpoint stays open ([11](#suspension)). A token needs `manual-records:read`
+  ([13.2](#oauth-scopes)).
+
 <a id="webhooks"></a>
 ## 10. Webhooks
 
@@ -1491,7 +1538,7 @@ registered as well.
 | `punches:read` | `GET /v1/punches` (the feed and the history query) |
 | `employment:read` | `GET /v1/employees/{ref}/employment` |
 | `employment:write` | `PUT /v1/employees/{ref}/employment` |
-| `manual-records:read` | Reserved; no route of this version opens to it. |
+| `manual-records:read` | `GET /v1/manual-records` |
 
 - **No scope implies another**: `employees:write` does not open `GET /v1/employees`.
 - `GET /v1/business` opens to a token of any scope ([13.9](#oauth-api)).
@@ -1650,8 +1697,8 @@ Send the access token as a key is sent: `Authorization: Bearer <token>`, on `$TA
   refresh still works, and once Taptime turns them on again the same tokens work.
 - **A holding partner's data never comes with a token** ([1.2](#overview-companies)): the directory
   lists the business's own employees alone, and the feed and the history query carry the business's
-  own punches alone — a punch across the group's companies is left out in both scopes. The timesheet is
-  the business's own employees' anyway. With a key the answers are as sections 6 to 8 say.
+  own punches alone — a punch across the group's companies is left out in both scopes; the manual records
+  leave out the ones entered at a partner's venue. The timesheet is the business's own employees' anyway. With a key the answers are as sections 6 to 8 say.
 - Rate limits ([3.4](#rate-limits)): a token is counted on the client address's budget like a key, and
   given back when it is accepted — an accepted token is counted per connection (600 a minute) and per
   app across all its connections (6000 a minute) instead. Tokens that are refused spend the address's
@@ -1708,3 +1755,4 @@ once its credentials are accepted.
 | 4 | 2026-11-14 | §9 is new: `GET /v1/timesheets`, the counted working time of the business's own employees over a pay period, per local day — the figures of Taptime's own report. Sections 9 to 12 are now 10 to 13. §3.1: `details.maxDays`; §3.5: `timesheetMaxDays`. |
 | 5 | 2026-11-15 | §13 is new: apps connecting with OAuth — registration, the authorization request and the consent, the code exchange, refreshing, revoking, the scopes, `GET /v1/business` and what differs on `/v1` with a token; "Changes to this guide" is now §14. §2.2: `X-Request-Id` refuses the OAuth prefixes too. §3.4, §3.5: `requestsPerGrantPerMinute`, `requestsPerAppPerMinute`. §1.5: the API has OAuth. |
 | 6 | 2026-12-24 | §5.7 is new: `GET` and `PUT /v1/employees/{ref}/employment` — an employee's home location, employment details and pay type, for a business connected to its RMS, under the new scopes `employment:read` and `employment:write` (§13.2; `manual-records:read` is reserved). §3.1: `week_locked` (409). §5.1: the employment sub-resource's two exceptions to "a `PUT` replaces". |
+| 8 | 2026-12-25 | §9.5 is new: `GET /v1/manual-records` — the records the business's managers entered by hand in a period, each with its status when read (`counted`, `awaiting`, `rejected`, `voided`) and `fromClaim`, once Taptime opens them for the business, under the scope `manual-records:read` (§13.2). §6.1: manual records are read there, not left to your system. |

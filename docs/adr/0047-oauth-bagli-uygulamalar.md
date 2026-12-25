@@ -1723,3 +1723,13 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   yetki genişlemez, çözümleyici kullanımda yine canlı kümeyle keser. **Adlandırılmış bedel:** uygulama yeniden genişletilirse eski token
   sahibinin **onayladığı** kapsamı geri alır — onaylamadığını asla. Üretimde bir uygulamaya kapsam vermek ayrı bir
   kullanıcı kararıdır; operatör ekranı yoktur.
+
+## Not — M17-53 (2026-12-25): `manual-records:read`'in rotası
+
+- **§8.2'ye satır:** `GET /v1/manual-records` → `manual-records:read`. M17-43'ün notundaki "rotasız" durum kapandı; 00167 ile
+  bu rota `main`'e aynı sürümde girer. `punches:read` (ve başka hiçbir kapsam) bu rotayı açmaz; kapalı kümenin her kapsamı en az
+  bir rotayı açar (M17-53'ün yeni testi, CONTROL'üyle). OpenAPI ve rehber (8. baskı) kapsamı artık "ayrılmış" diye yazmaz.
+- **§8.5 bu uca da uygulanır (OA-4):** token'la okuma işverenin eş mekânda girdiği kayıtları dışarıda bırakır; API anahtarıyla
+  okumada eş mekân `holding_site_locations`'ın değerleriyle adlandırılır, şirket kodu yoktur.
+- **Cevap sırası:** zincir (401, 403 `api_disabled`, 403 `insufficient_scope`), sonra M17-46'nın işletme başına anahtarı (404,
+  sorgu ne olursa olsun), sonra parametreler (400).
