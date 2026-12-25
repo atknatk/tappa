@@ -11544,11 +11544,18 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
     doğrudan karşılaştırır — dört gözün yazarı (`internal/domain/leave/decide.go:285`) ve gerekçe görünürlüğü
     (`internal/domain/leave/view.go:302-303`). Sütun NULL olunca sqlc tipi değişir; her tüketici NULL'u adıyla ele alır (NULL yazar
     "kimse" değildir, "çalışanın kendisi"dir).
-  - **00144 kemerlerinin NULL yazarla davranışı — okumayla, kod açılınca koşarak doğrulanır** (lens'in okuması, 2026-12-25):
-    öz-satır kemeri (`00144:682`) `v_link = NULL` yüzünden tetiklenmez; dört göz (`~00144:796`) `NEW.created_by IS DISTINCT FROM
-    NULL` doğru olduğundan tetiklenmez, yani her yetkili karar verebilir. Yan sonucu: kendi çalışan satırına bağlı bir yönetici
-    (ADR 0037, M17-49) çalışan oturumuyla açtığı isteğe panelden kendisi karar verebilir; dört göz bunu yakalamaz. Kemer bu kolu
-    ayrıca reddetmelidir (öneri: istek sahibinin bağlı yöneticisi o isteğe karar veremez).
+  - **Yazarsız istekte karar — iki kol** (lens'in okuması, 2026-12-25; düzeltilmiş):
+    - **Bağlı YÖNETİCİ bugün iki katmanda reddedilir:** Go'da `FailOwnRow` (`internal/domain/leave/decide.go:279-282` — kişinin
+      bağlı girişi kararı veren ve rol sahip değil); DB'de 00144'ün `leave_steps_writer_may_decide` 1. kolu
+      (`leave_not_on_own_row`, `00144:763-766`), orada `NEW.created_by` yazar değil **karar verendir**, NULL olmaz. Yazarın NULL
+      olması bu kolu etkilemez. (Önceki metnin dayandığı `00144:682` kaydın doğuşunun kemeridir, kararın değil.)
+    - **Gerçek açık bağlı SAHİPtir:** yazarsız istekte `writer == actorID` yanlıştır (`decide.go:285-302`), dört göz hiç devreye
+      girmez ve `selfReviewed` false kalır; DB'nin dört göz kolu da `v_put_pending` NULL olduğu için geçer (`00144:792-793`). Kendi
+      çalışan satırına bağlı sahip (ADR 0037, M17-49) çalışan oturumuyla açtığı isteği, başka onaylayan varken de damgasız onaylar.
+    - **ÖNERİ:** yazarsız istekte dört göz, isteği açan kişinin bağlı girişini (`employees.admin_user_id`) yazar sayar. Go'da NULL
+      yazar `p.link`'e düşer; DB'de `coalesce(v_put_pending, v_link)`. Sahip böylece panelin kuralını alır: yalnız başka onaylayan
+      yokken ve `self_reviewed` damgasıyla. Bağlı girişi olmayan kişinin isteğinde yazar NULL kalır ve her yetkili karar verir
+      (çalışan panel kullanıcısı değildir).
   - Bunlar ADR 0052 Ç4'e not ve iki mercekli güvenlik denetimi ister. Öneri: (a).
 - **S2 — M17-45 ile sınır:** çalışanın onaylanan isteği `/v1`'de öteki onaylı izinler gibi görünür. Kaynağın telde görünüp görünmediği
   M17-45'in yeniden yazımının kararıdır; bu kart tel biçimine dokunmaz.
@@ -11558,7 +11565,9 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
    - İstek `pending` doğar.
    - Baş ofisin bekleyen bloğunda görünür — **yazarsız (`created_by` NULL) istek de**: bloğun `LEFT JOIN`'i bunu sabitler. CONTROL:
      panelin yazdığı bekleyen kayıt aynen görünür.
-   - Kendi çalışan satırına bağlı yönetici kendi isteğine karar veremez (S1'in kemeri).
+   - Kendi çalışan satırına bağlı yönetici kendi isteğine karar veremez — bugünkü iki katman, CONTROL olarak sabitlenir.
+   - Kendi çalışan satırına bağlı sahip kendi isteğine başka onaylayan varken karar veremez; yokken karar verir ve karar
+     `self_reviewed` damgalıdır (S1'in önerisi).
    - Onay ve ret var olan `Decide`'dan geçer.
    - Hiçbir yol isteği müdürsüz onaylamaz.
 2. Kimlik yalnız çerezdendir; istek gövdesindeki hiçbir değer kişiyi ya da işletmeyi adlandırmaz. Oturumsuz istek düz sayfa alır ve
@@ -11572,7 +11581,10 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 
 **Testler — ÖNERİ.** Adlar kart açılırken yazılır.
 - **Genişleyen testler:**
-  - `TestDecideDB`: çalışanın isteğine karar; NULL yazarla dört göz;
+  - `TestDecideDB`: çalışanın isteğine karar; NULL yazarla dört göz. Adı konan üç alt test (Go ve DB yolu birlikte):
+    - (i) `ALinkedManagerDecidingTheirEmployeeSessionRequestIsTheOwnRow` — CONTROL: `FailOwnRow` / `leave_not_on_own_row`;
+    - (ii) `ALinkedOwnerWithAnotherApproverIsRefusedOnTheirWriterlessRequest` — `FailWrittenByYou` / `leave_decision_four_eyes`;
+    - (iii) `ALinkedOwnerWithNoOtherApproverDecidesStampedSelfReviewed` — geçer, karar `self_reviewed` damgalı;
   - `TestTrailDetail_CarriesNoTypeAndNoReason`: yeni eylemin detail'i;
   - `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`: panel değişmez.
 - **Yeni testler:**
@@ -11600,6 +11612,8 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 - **Mutantlar:**
   - `requires_approval` kapalıyken `approved` doğar → kırmızı;
   - bekleyen blok INNER JOIN'e döner → yazarsız istek görünmez → kırmızı;
+  - yazarsız istekte yazarın bağlı girişe düşmesi kaldırılır (Go'da `p.link` düşüşü ya da DB'de `coalesce` — ikisi ayrı mutant) →
+    (ii) kırmızı;
   - gövdedeki kişi kimliği okunur → kırmızı;
   - sayfaya tap ekranından link → kırmızı.
 
