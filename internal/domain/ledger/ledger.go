@@ -81,6 +81,10 @@ type Reader struct {
 	// corrections is M17-46's per-business switch, set by UseCorrectionsSwitch; nil answers every manual records read
 	// closed (ErrManualRecordsClosed -- M17-53 choice 4).
 	corrections CorrectionsSwitch
+	// siteLocations names the partner venues of a manual records page; nil is db.Holding's SiteLocations. It is a field
+	// so a DB test can stand in the truncated answer no fixture reaches (20 000 venues); NewReader leaves it nil and
+	// nothing else sets it.
+	siteLocations func(ctx context.Context, tx pgx.Tx) (map[uuid.UUID]db.HoldingSiteLocation, error)
 }
 
 // NewReader wires it. A nil database is refused rather than tolerated: a reader

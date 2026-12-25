@@ -11018,15 +11018,19 @@ M17-47'dedir.
 
 **Adlı bedeller — üçüncü göz, 6. parti (`f49b2f9d`, 2026-12-25).** Üçü de kabul edilir; rehber §9.5 iki dilde söyler
 (*"Three edges of the read"*).
-- **Anahtarın açılış yarışı:** işlemi anahtar açılmadan önce başlayıp açıldıktan sonra commit eden kayıt hiçbir okumada
-  listelenmez (kaydın zamanı açılıştan önce, görünürlüğü açılıştan sonra). Pencere bir yazma işleminin süresi kadardır;
-  açılış operatörün tek seferlik eylemidir.
+- **Anahtarın açılış yarışı (adlı bedel, testi yok):** işlemi anahtar açılmadan önce başlayıp açıldıktan sonra commit eden
+  kayıt hiçbir okumada listelenmez. Süzgeç `created_at >= opened_from`'dur (`db/queries/manualrecords.sql`), `created_at`
+  işlemin başlangıç anıdır (`DEFAULT now()`), görünürlük ise commit'tir. Pencere bir yazma işleminin süresi kadardır; açılış
+  operatörün tek seferlik eylemidir. Yarışı sabitleyen bir test yazılmadı; bedel adıyla kabul edilir.
 - **Tek bozuk satır dönemi 503 yapar:** durum adlandırmayan tek bir manuel satır (`ErrManualRecordShape`) ya da kesik bir
-  `holding_site_locations` cevabı (`db.ErrHoldingSiteLocationsTruncated`) bütün okumayı 503 `unavailable` yapar; sessizce
-  `counted` saymaz ve kaydı dışarıda bırakan bir sayfa vermez. Kayıt asla kaybolmaz kuralının okumadaki eşi (§4.6).
+  `holding_site_locations` cevabı (`db.ErrHoldingSiteLocationsTruncated`: ortakların mekânları tek okumaya sığmıyor, 20 sayfa ×
+  1000) bütün okumayı 503 `unavailable` yapar; sessizce `counted` saymaz ve kaydı dışarıda bırakan bir sayfa vermez. Kayıt asla
+  kaybolmaz kuralının okumadaki eşi (§4.6). Grup bittiği için adı artık gelmeyen bir ortak mekânı bu değildir: kaydı yalnız
+  `id` ile, 200'le listelenir. Ortak mekânların okuması başka bir sebeple düşerse o da 503'tür.
 - **Kısmi indeks yok:** `channel = 'manual'` için kısmi indeks yazılmadı (seçim 7'nin ölçüsü); okuma işletmenin
-  `(tenant_id, occurred_at)` indeks aralığını yürür. 31 günlük bir sayfa yaklaşık 20 ms ölçüldü; sınırı
-  `tenant.APIReadTimeout`'tur, aşılırsa 503 `unavailable`.
+  `(tenant_id, occurred_at)` indeks aralığını yürür. 31 günlük bir sayfa ölçüldü (EXPLAIN, M17-53 kart notu: atılabilir
+  Postgres 17, işletme başına 2.000.000 dokunuş ve 40.000 manuel, `tappa_app` + RLS altında `PREPARE`/`EXECUTE`): custom
+  20,1 ms, generic 20,2 ms. Üretimde ölçülmedi. Sınırı `tenant.APIReadTimeout`'tur (5 sn), aşılırsa 503 `unavailable`.
 
 **Sorular.**
 - **Cevaplandı (koordinatör, 2026-12-24):**

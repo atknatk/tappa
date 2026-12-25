@@ -222,7 +222,7 @@ func (r *Reader) ManualRecords(ctx context.Context, tenantID uuid.UUID, q Manual
 		var sites map[uuid.UUID]db.HoldingSiteLocation
 		for _, row := range rows {
 			if row.SiteLocationID != nil && !q.OwnOnly {
-				if sites, err = db.HoldingOn(tx).SiteLocations(ctx); err != nil {
+				if sites, err = r.partnerVenues(ctx, tx); err != nil {
 					return err
 				}
 				break
@@ -275,6 +275,14 @@ func (r *Reader) ManualRecordsOpen(ctx context.Context, tenantID uuid.UUID, boun
 		return false, fmt.Errorf("ledger: manual records' switch: %w", err)
 	}
 	return open, nil
+}
+
+// partnerVenues is the page's partner venue names: the wired reader, else the holding's own.
+func (r *Reader) partnerVenues(ctx context.Context, tx pgx.Tx) (map[uuid.UUID]db.HoldingSiteLocation, error) {
+	if r.siteLocations != nil {
+		return r.siteLocations(ctx, tx)
+	}
+	return db.HoldingOn(tx).SiteLocations(ctx)
 }
 
 // manualRecordOf is one row as the read answers it. sites is holding_site_locations' answer (nil when the page has no

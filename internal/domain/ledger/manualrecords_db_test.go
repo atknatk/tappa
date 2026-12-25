@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/store"
 )
@@ -465,5 +466,48 @@ func TestManualRecordsDB_TheOperatorsSwitch(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("CONTROL: KF's own switch: %v", err)
+	}
+}
+
+// TestManualRecordsDB_ATruncatedPartnerVenuesAnswerFailsTheRead (batch 7's third eye, LOW): a page holding a partner
+// venue's record names it through holding_site_locations; when that answer is truncated (more venues than one read
+// takes -- db.ErrHoldingSiteLocationsTruncated, 20 000 venues no fixture reaches, so the reader's seam stands it in) the
+// read is that error, never a page that skips the record or names it by id alone. CONTROL: the same page through the
+// shipped holding read lists both records, the partner's named.
+func TestManualRecordsDB_ATruncatedPartnerVenuesAnswerFailsTheRead(t *testing.T) {
+	w := newHWorld(t)
+	opened := w.mrClock()
+	e := w.staff[w.kf]
+	own := w.mrManual(w.kf, e[0], hLocal(t, mrDay, "09:00:00"), "in", "ok")
+	atPeer := w.row(hRow{employer: w.kf, site: w.km, employee: e[0], at: hLocal(t, mrDay, "20:00:00"), verdict: "ok", kind: "in", channel: "manual"})
+	sw := mrSwitch{from: opened, open: true}
+
+	page, err := w.mrRead(w.kf, mrDay, mrDay, sw, false, 100, nil)
+	if err != nil {
+		t.Fatalf("CONTROL: %v", err)
+	}
+	got := mrByID(page)
+	if _, listed := got[own]; !listed || len(got) != 2 {
+		t.Fatalf("CONTROL: listed %v; want the own and the partner venue's record", page.Records)
+	}
+	if peer := got[atPeer].Location; !peer.AtPeer || peer.Name == nil {
+		t.Fatalf("CONTROL: the partner venue's record names %+v; want KM's venue by name", peer)
+	}
+
+	calls := 0
+	w.r.siteLocations = func(context.Context, pgx.Tx) (map[uuid.UUID]db.HoldingSiteLocation, error) {
+		calls++
+		return nil, db.ErrHoldingSiteLocationsTruncated
+	}
+	t.Cleanup(func() { w.r.siteLocations = nil })
+	page, err = w.mrRead(w.kf, mrDay, mrDay, sw, false, 100, nil)
+	if !errors.Is(err, db.ErrHoldingSiteLocationsTruncated) {
+		t.Fatalf("a truncated partner venues answer: err = %v, page %v; want ErrHoldingSiteLocationsTruncated", err, page.Records)
+	}
+	if calls != 1 {
+		t.Fatalf("the partner venues were read %d time(s); want 1", calls)
+	}
+	if len(page.Records) != 0 || page.HasMore || page.Next != nil {
+		t.Fatalf("a failed read answered a page: %+v", page)
 	}
 }
