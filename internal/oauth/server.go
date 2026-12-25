@@ -353,7 +353,8 @@ func (s *Server) revokeGrant(ctx context.Context, tx pgx.Tx, tenantID, grantID, 
 //	                                                     revoked (code_reuse), committed; spent now ->
 //	5 redirect_uri (when sent), PKCE                     mismatch -> the consumption commits,
 //	6 suspended, operator-closed, approver not an        invalid_grant (one shot per code)
-//	  active owner
+//	  active owner, or none of the code's scopes is
+//	  still among the app's allowed ones
 //	7 supersede, insert the grant, bind the code, the    a racing exchange for the same (business,
 //	  pair, the trail row                                app) loses on the partial UNIQUE: rolled back
 func (s *Server) ExchangeCode(ctx, live context.Context, c Client, code Value, verifier string, redirectURI *string) (Tokens, error) {
@@ -427,11 +428,19 @@ func (s *Server) ExchangeCode(ctx, live context.Context, c Client, code Value, v
 			refusal = ErrInvalidGrant
 			return nil
 		}
+		// The consented scopes the app still has (Refresh's rule, 5033f9d4): an operator narrowing between the
+		// consent and the exchange must not reach the grant or the token response. None left refuses, and the
+		// consumption commits like every refusal above.
+		held := Intersect(row.Scopes, c.AllowedScopes)
+		if len(held) == 0 {
+			refusal = ErrInvalidGrant
+			return nil
+		}
 		superseded, err := q.SupersedeLiveOAuthGrants(ctx, store.SupersedeLiveOAuthGrantsParams{TenantID: rc.TenantID, ClientID: c.ID})
 		if err != nil {
 			return fmt.Errorf("supersede: %w", err)
 		}
-		g, err := q.InsertOAuthGrant(ctx, store.InsertOAuthGrantParams{TenantID: rc.TenantID, ClientID: c.ID, Scopes: row.Scopes, CreatedBy: *row.CreatedBy})
+		g, err := q.InsertOAuthGrant(ctx, store.InsertOAuthGrantParams{TenantID: rc.TenantID, ClientID: c.ID, Scopes: held, CreatedBy: *row.CreatedBy})
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == liveGrantIndex {
 			// Two codes of one (business, app) raced; this one lost. Rolled back: the code stays
@@ -447,7 +456,7 @@ func (s *Server) ExchangeCode(ctx, live context.Context, c Client, code Value, v
 			}
 			return fmt.Errorf("bind the code: %w", err)
 		}
-		out, err = s.mintPair(ctx, q, rc.TenantID, g.ID, row.Scopes)
+		out, err = s.mintPair(ctx, q, rc.TenantID, g.ID, held)
 		if err != nil {
 			return err
 		}
@@ -465,7 +474,7 @@ func (s *Server) ExchangeCode(ctx, live context.Context, c Client, code Value, v
 		}
 		if _, err := s.trail.RecordTx(ctx, tx, audit.Event{
 			TenantID: rc.TenantID, ActorID: row.CreatedBy, Action: ActionGrantCreated, Target: g.ID.String(),
-			Detail: grantDetail{ClientID: ClientIDOf(c.ID), Scopes: row.Scopes, Superseded: supersededIDs, Via: viaOAuth},
+			Detail: grantDetail{ClientID: ClientIDOf(c.ID), Scopes: held, Superseded: supersededIDs, Via: viaOAuth},
 		}); err != nil {
 			return err
 		}
