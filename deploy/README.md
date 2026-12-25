@@ -7146,12 +7146,13 @@ yeniden ölçülür.
 ### Migration numarası ayırma tablosu
 
 > Yazıldı 2026-12-24. Henüz dosyası olmayan ya da yeniden numaralanacak migration'ların **tek** ayırma kaydı; kartlar ve plan notları
-> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00165'tir (Faz E, `00165_remember_a_dismissed_announcement.sql`).
+> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00168'dir (Faz F, M17-46).
 
 | Aralık | Sahibi | Durum |
 |---|---|---|
 | 00166–00168 | Faz F: M17-42 (00166), M17-43 (00167), M17-46 (00168) | ayrıldı |
 | 00169–00172 | M16 Faz H: bugünkü 00118–00121 (`m16-55-business-deletion` dördünü taşır; öteki Faz H dalları 00118–00120'yi), sırasıyla 00169–00172 | ayrıldı |
+| 00173–00176 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-45 (00174), M17-47 (00175), M17-44b (00176, yer tutucu) | ayrıldı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
 bu tablo bütün uzak dallara karşı yeniden doğrulanır; tablo doğrulanmadan hiçbir dosya yeniden numaralanmaz. goose `-allow-missing`'siz
