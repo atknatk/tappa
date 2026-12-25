@@ -11161,9 +11161,9 @@ Var olan üç akış testi değişmeden yeşil kalır.
 >
 >   O zamana dek yalnız kartın düzeltmesi ve test vakaları yazılır. M17-47q (aşağıda) kullanıcı sözü istemez ve bu kapıya bağlı
 >   değildir.
-> - **Migration:** 00175.
+> - **Migration:** 00176.
 >   - Ayırma satırını M17-44 dalı yazar (`m17-44-card`, `deploy/README.md:7155`); satır o dal birleşince sayılır.
->   - 00173 (M17-44) ve 00174'ün (M17-45) üstüne gelir (seçim 9).
+>   - 00173–00174 (M17-44; 00174 dizindir) ve 00175'in (M17-45) üstüne gelir (seçim 9).
 > - **Birleştirme notu:** bu kart ve M17-45'in kartı (dalı `m17-45-card`, son uç ls-remote ile okunur) aynı yere, *"Kabul testleri
 >   eşlemesi"*nin önüne ekler. Birleştirmede metin çakışması beklenir; çözümü iki bölümü art arda koymaktır.
 > - Bu yazımdaki her düzeltme **karar (koordinatör yetkisiyle, 2026-12-25)**'dir. Yalnız adıyla *ÖNERİ* denenler öneridir.
@@ -11226,7 +11226,7 @@ Var olan üç akış testi değişmeden yeşil kalır.
 - **Kuyruklar kilidi bilmez** (M17-47q'nun ölçümü, aşağıda).
 - **Kapsamlar:**
   - bugün sekiz (`params.go:85-86`);
-  - M17-44 `shifts:read`'i (00173), M17-45 yalnız `leave:read`'i ekler (00174);
+  - M17-44 `shifts:read`'i (00173), M17-45 yalnız `leave:read`'i ekler (00175);
   - altı DB yeri vardır: 00104'ün dört CHECK'i, `op_register_oauth_client` ve `op_set_oauth_client_scopes`'un listeleri.
 - **Çerez:** bekleyen istek çerezinin sınırı 3900 bayttır; sekiz kapsamla en kötü durum 3875'tir (`internal/oauth/request.go:43`;
   `TestOAuthRequest_TheCookieHasASizeBound`, `oauth_test.go:544, 566`). Değer JSON'un base64url'i ve HMAC'tir (`request.go:77-90`).
@@ -11321,16 +11321,16 @@ Var olan üç akış testi değişmeden yeşil kalır.
    - tarih: seçim 1; açma: seçim 5;
    - gövde: 400 `invalid_request` ve 422 `validation_failed` (bilinmeyen alan `unknown_field`, `locations.go:98-100`);
    - `ErrUnitBusy`: M17-43'ün eşlemesi (`employment.go:266-306`).
-9. **Migration 00175.**
-   - **Kapsam:** `weeks:write`, altı yerin hepsine. Gövdeler 00174'ün gövdelerinden başlar, 00167'ninkinden değil. Down 00174'ün
-     gövdelerini geri koyar. Gövde özetini sabitleyen test 00174'ten 00175'e devredilir; hangi testin devrettiği kart açılırken
+9. **Migration 00176.**
+   - **Kapsam:** `weeks:write`, altı yerin hepsine. Gövdeler 00175'in gövdelerinden başlar, 00167'ninkinden değil. Down 00175'in
+     gövdelerini geri koyar. Gövde özetini sabitleyen test 00175'ten 00176'ya devredilir; hangi testin devrettiği kart açılırken
      ölçülür ve adıyla yazılır.
    - **Up korumaları** (00167'nin biçimi; biri tutmazsa hiçbir şey değişmez):
-     1. `op_register_oauth_client` ve `op_set_oauth_client_scopes`'un canlı gövde özetleri 00174'ünkine eşittir (00167:88-97 kalıbı);
+     1. `op_register_oauth_client` ve `op_set_oauth_client_scopes`'un canlı gövde özetleri 00175'inkine eşittir (00167:88-97 kalıbı);
      2. `work_week_locks_belt`'in canlı gövde özeti 00161'inkine eşittir;
      3. hiçbir rol ya da veritabanı varsayılanı `tappa.admin_actor` / `tappa.admin_actor_source`'u adlandırmaz (`pg_db_role_setting`,
         00167:53-64);
-     4. 00104'ün dört CHECK'inin tanımı 00174'ün bıraktığı biçimdedir (`pg_get_constraintdef`, `NOT VALID` silinerek; 00167:74-81).
+     4. 00104'ün dört CHECK'inin tanımı 00175'in bıraktığı biçimdedir (`pg_get_constraintdef`, `NOT VALID` silinerek; 00167:74-81).
    - **Sütun ve kemer:**
      - `work_week_locks.source` (`text NOT NULL`, varsayılanı işaretten, iki CHECK) gelir ve `actor_id` NOT NULL'dan çıkar.
      - `work_week_locks_belt` (00161:210-254) iki kola ayrılır (karar (koordinatör yetkisiyle, 2026-12-25)). Aktör denetimleri bugünkü gibi yalnız
