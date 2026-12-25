@@ -291,11 +291,12 @@ func TestResultScreen_PrintsNoEmployeeNoteWithOrWithoutACard(t *testing.T) {
 func TestResultScreen_TheCardReadsNoPosition(t *testing.T) {
 	h, tp := newClaimHandler(t, &fakeCheckins{result: cardResult("flag")}, &fakeClaims{card: outCard(false)})
 	body := postTapThrough(t, h, tp).Body.String()
-	// The tap page's position fields by their markup (tap.templ: name="lat" data-tap-lat), not the bare
-	// "lat"/"lng": the card's hidden ctx token is base64url with a per-second MAC, so two letters turned up
-	// in it by chance (a CI flake); a quote or '=' cannot.
+	// The tap page's position fields by their markup (tap.templ: name="lat" data-tap-lat), and the quoted
+	// key a JSON echo of a position would carry -- not the bare "lat"/"lng": the card's hidden ctx token is
+	// base64url with a per-second MAC, so two letters turned up in it by chance (a CI flake); a quote or '='
+	// cannot.
 	for _, banned := range []string{"<script", "getCurrentPosition", "tap.js",
-		`name="lat"`, `name="lng"`, "data-tap-lat", "data-tap-lng"} {
+		`name="lat"`, `name="lng"`, "data-tap-lat", "data-tap-lng", `"lat"`, `"lng"`} {
 		if strings.Contains(body, banned) {
 			t.Errorf("the result screen with a card contains %q", banned)
 		}

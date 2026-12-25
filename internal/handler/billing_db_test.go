@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/billing"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // The BILLING section end to end — M6-12 phase B, against REAL Postgres.
@@ -111,8 +112,8 @@ func billingOwnerExec(t *testing.T, sql string, args ...any) {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; skipping the billing panel DB tests (the " +
-			"operator connection is required to set a tenant's commercial terms — migration " +
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; skipping the billing panel DB tests (the "+
+			"operator connection is required to set a tenant's commercial terms — migration "+
 			"0016 took them away from tappa_app). Run `make test`, which loads .env.")
 	}
 	ctx := context.Background()

@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/httpx"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // idPanel is a panel harness with the identity flag on, plus an owner connection for the identity
@@ -41,7 +42,7 @@ func newIDPanel(t *testing.T, o panelHarnessOptions) *idPanel {
 	p := &idPanel{panelHarness: newPanelHarnessWith(t, o)}
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the identity fixtures are written as the owner (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the identity fixtures are written as the owner (real Postgres required)")
 	}
 	ctx := context.Background()
 	owner, err := pgx.Connect(ctx, dsn)

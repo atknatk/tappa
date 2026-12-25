@@ -20,7 +20,10 @@ package worklock_test
 // waiter that answers ErrUnitBusy here means the taps between its wait and the release took too long. NAMED RESIDUAL
 // (cases (3) and (4)): that 5 s is the product's bound, not the test's, so a runner slow enough to spend it on the
 // taps in between can still fail them -- stillWaiting may report it first ("the waiters on the unit key are []"),
-// before settle's ErrUnitBusy. The taps' own proof does not lean on the clock.
+// before settle's ErrUnitBusy. The taps' own proof does not lean on the clock. Two more clocks remain, both named:
+// awaitWaiter gives a writer 4 s to start waiting on the key (a very slow runner fails there, "never waited"), and the
+// qr_live request's token lives 20 s (tapper.live) -- past it a tap is still recorded and only its verdict turns flag
+// (sys:live-qr-expired); case (1) reads no qr_live verdict, so that changes no outcome here.
 //
 // Real Postgres, own tenants; the holding and its memberships (owner-written, ADR 0027 §1) are removed at the end.
 
@@ -555,6 +558,11 @@ func TestWorklockDB_ATapAndAnActivationGoThroughWhileAMoveWaits(t *testing.T) {
 	w.stillWaiting(w.unitKey(), waiter, "the move")
 	if err := w.settle(l, done, "the move"); err != nil {
 		t.Fatalf("the move after the key was let go: %v", err)
+	}
+	// CONTROL: holds can read false. With the key let go (settle's release) it must, or every "the key was still held"
+	// above proved nothing.
+	if w.holds(t, l) {
+		t.Fatal("control: holds still reads the locker's key after the release; it cannot tell a held key from a let-go one")
 	}
 	if n := w.count(`SELECT count(*) FROM employees WHERE tenant_id = $1 AND id = $2 AND location_id = $3`, w.tenant, w.person, other); n != 1 {
 		t.Error("the move did not place the person at the other venue")

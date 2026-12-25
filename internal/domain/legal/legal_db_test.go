@@ -12,6 +12,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -51,7 +52,7 @@ func newDBFixture(t *testing.T) *dbFixture {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping legal DB tests (real Postgres required — CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping legal DB tests (real Postgres required — CLAUDE.md §8)")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {
@@ -151,7 +152,7 @@ func ownerScalar(t *testing.T, sql string, args ...any) string {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; skipping (the owner connection is required to " +
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; skipping (the owner connection is required to "+
 			"read a column the application may not)")
 	}
 	ctx := context.Background()
@@ -356,7 +357,7 @@ func TestLegalDB_AnEmptyBodyIsRefusedByTheColumnAndNotOnlyByGo(t *testing.T) {
 	// STRAIGHT AT THE COLUMN, bypassing every guard but the schema's.
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the column is driven from the owner's connection")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the column is driven from the owner's connection")
 	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

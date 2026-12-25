@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // M17-07 -- a person brought back from the archive (00138-00141; user decisions 2026-12-17, option 1, and
@@ -306,7 +307,7 @@ func TestBillingDB_TheReturnedMarkCannotBeClearedOrForged(t *testing.T) {
 	}
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the owner half needs the table owner's connection")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the owner half needs the table owner's connection")
 	}
 	conn, err := pgx.Connect(context.Background(), ownerDSN)
 	if err != nil {

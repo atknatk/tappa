@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/domain/ledger"
@@ -191,6 +192,12 @@ func TestVoidWrite_EveryRefusalHasItsStatusAndSentence(t *testing.T) {
 		{"changed", void.ErrChanged, http.StatusConflict, voidSentenceChanged},
 		{"scope unreadable", adminauth.ScopeUnavailable(errors.New("timeout")), http.StatusServiceUnavailable, voidSentenceUnavailable},
 		{"a belt refusal", void.ErrRefused, http.StatusServiceUnavailable, voidSentenceUnavailable},
+		// A lock wait that ran out (55P03) outside the INSERT -- the decision keys, the trail -- never reaches the belt,
+		// which answers one inside it with ErrRefused. Nothing was written (the transaction is aborted), so it is the
+		// belt's "not right now", not "could not be saved" (M17-46 Kabul 6).
+		{"a lock wait that ran out", fmt.Errorf("void: lock the record's decision: %w", &pgconn.PgError{Code: "55P03"}), http.StatusServiceUnavailable, voidSentenceUnavailable},
+		// CONTROL: the 503 is 55P03's alone; any other database error outside the INSERT is still a 500.
+		{"another database error", fmt.Errorf("void: lock the record's decision: %w", &pgconn.PgError{Code: "XX000"}), http.StatusInternalServerError, voidSentenceFailed},
 		{"anything else", errors.New("boom"), http.StatusInternalServerError, voidSentenceFailed},
 	} {
 		t.Run(c.name, func(t *testing.T) {

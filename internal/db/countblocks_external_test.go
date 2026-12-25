@@ -19,6 +19,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 const (
@@ -306,7 +308,7 @@ func (f *cbFixture) ordinal(tenantID uuid.UUID) string {
 func TestM1702CountDB_TheBlockCountsPerBusinessAndNamesNoBusiness(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
 	}
 	block := cbBlock(t, cbBaselineMarker)
 	cbBelts(t, appDSN, ownerDSN, block, "m17_02_admin_users", "BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;", "M17-02 count:")
@@ -424,7 +426,7 @@ func TestM1702CountDB_TheBlockCountsPerBusinessAndNamesNoBusiness(t *testing.T) 
 func TestTapHoursCountDB_TheBlockCountsTapsPerLocalHourAndNamesNoBusiness(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres)")
 	}
 	block := cbBlock(t, cbTapHoursMarker)
 	cbBelts(t, appDSN, ownerDSN, block, "taps_mon_fri", "BEGIN READ ONLY;", "tap hours count:")

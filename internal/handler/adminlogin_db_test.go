@@ -51,6 +51,7 @@ import (
 	"github.com/atknatk/tappa/internal/policy"
 	"github.com/atknatk/tappa/internal/session"
 	"github.com/atknatk/tappa/internal/sun"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 	"github.com/atknatk/tappa/web/templates/pages"
 )
@@ -189,7 +190,7 @@ func newPanelHarnessWith(t *testing.T, o panelHarnessOptions) *panelHarness {
 	channel := o.resetChannel
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping panel end-to-end tests (real Postgres required). " +
+		dbenv.Skip(t, "DATABASE_URL not set; skipping panel end-to-end tests (real Postgres required). "+
 			"Run `make test` — a bare `go test` skips this silently and proves nothing.")
 	}
 	// The rows below are COMMITTED: hold the operator-tables lock shared while this harness lives

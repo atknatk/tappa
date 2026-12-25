@@ -20,6 +20,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/apikey"
 	"github.com/atknatk/tappa/internal/audit"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // keysNote is the sentence beside every press that disables or demotes an owner (backlog T174).
@@ -52,7 +53,7 @@ func (p *panelHarness) addMember(t *testing.T, tenant uuid.UUID, role, name stri
 	}
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; a member's session is written by the owner (00087)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; a member's session is written by the owner (00087)")
 	}
 	owner, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {

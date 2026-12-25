@@ -22,6 +22,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/workhours/grid"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // TestGridPlan_AUnitsWeekOnTheSeed (M17-39 choice 10) MEASURES AND GATES ONE THING: one Work Hours grid read as head
@@ -35,7 +36,7 @@ import (
 func TestGridPlan_AUnitsWeekOnTheSeed(t *testing.T) {
 	appDSN := os.Getenv("DATABASE_URL")
 	if appDSN == "" {
-		t.Skip("DATABASE_URL is required (real Postgres, seeded)")
+		dbenv.Skip(t, "DATABASE_URL is required (real Postgres, seeded)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

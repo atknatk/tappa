@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // TestWebhookRetention_TheQueryAndThePolicyAgree reads webhook_deliveries_delete_settled from the
@@ -26,7 +28,7 @@ import (
 func TestWebhookRetention_TheQueryAndThePolicyAgree(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL not set; skipping (real Postgres required)")
 	}
 	ctx := context.Background()
 	c, err := pgx.Connect(ctx, dsn)

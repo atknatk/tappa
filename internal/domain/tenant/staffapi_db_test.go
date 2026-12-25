@@ -28,6 +28,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -193,7 +194,7 @@ func ownerExec(t *testing.T, sql string, args ...any) {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required to date a trail row")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required to date a trail row")
 	}
 	conn, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {
@@ -213,7 +214,7 @@ func ownerTenantTx(t *testing.T, tenantID uuid.UUID, fn func(ctx context.Context
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required to write a record with its own created_at (00088)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required to write a record with its own created_at (00088)")
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, dsn)
@@ -254,7 +255,7 @@ func fixtureOwner(t *testing.T) fixtures.Owner {
 	}
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required: a fixture dates a business day value as the owner (M17-28)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required: a fixture dates a business day value as the owner (M17-28)")
 	}
 	pool, err := pgxpool.New(context.Background(), withPoolSize(t, dsn, 2))
 	if err != nil {

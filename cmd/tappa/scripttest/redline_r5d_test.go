@@ -118,6 +118,8 @@ func r5eClean() map[string]string {
 		"internal/apikey/writes.go":   "package apikey\n" + r5dRunnerLine,
 		"db/migrations/00099_x.sql":   "SELECT pg_catalog.set_config('lock_timeout', '1s', true);\n",
 		"internal/db/y_test.go":       "package db\nconst q = \"SELECT set_config('app.' || 'tenant_id', $1, true)\"\n",
+		// M16-63: the retention dry run's read-only mark, in its one permitted form (the value 'on').
+		"db/queries/retention.sql": "-- name: MarkRetentionReadOnly :exec\nSELECT pg_catalog.set_config('transaction_read_only', 'on', true);\n",
 	}
 }
 
@@ -147,6 +149,11 @@ func TestRedline_R5e_EverySetConfigNamesAListedSetting(t *testing.T) {
 			"package db\nconst q = `SELECT set_config('app.tenant_id', $1, true), set_config('role', 'x', true)`\n"},
 		{"the first argument on the next line", "internal/db/w.go", "package db\nconst q = `SELECT set_config(\n'app.tenant_id', $1, true)`\n"},
 		{"a script", "scripts/x.sh", "psql -c \"SELECT set_config('tappa.' || 'admin_actor', 'x', true)\"\n"},
+		// M16-63: transaction_read_only is on the list for 'on' alone -- turning it off, or from a parameter, is red.
+		{"transaction_read_only turned off", "db/queries/y.sql",
+			"-- name: Loosen :exec\nSELECT set_config('transaction_read_only', 'off', true);\n"},
+		{"transaction_read_only from a parameter", "internal/db/v.go",
+			"package db\nconst q = `SELECT set_config('transaction_read_only', $1, true)`\n"},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			t.Parallel()

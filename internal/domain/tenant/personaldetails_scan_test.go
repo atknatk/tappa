@@ -33,6 +33,8 @@ var personalStatements = map[string]string{
 	"InsertEmployeePersonalDetails": "the card's first write of a person (Staff.writePersonal)",
 	"UpdateEmployeePersonalDetails": "the card's later writes (Staff.writePersonal)",
 	"CountUpcomingBirthdays":        "the directory's birthday counter (M17-06): a count, never a value",
+	// M16-63 (Q13's preparation): how many left people's rows hold a value -- the count alone.
+	"CountRetentionReach": "the retention dry run: a count, never a value",
 }
 
 // personalPlace is one Go place on the list: a function of a file (Recv.Name for a method, Name for a
@@ -64,6 +66,9 @@ var personalPlaces = []personalPlace{
 	{"", "the person's anonymisation (Q13)", "reserved: anonymising one person's personal row"},
 	// The directory's birthday counter (M17-06): counts upcoming birthdays, never a value.
 	{"internal/domain/tenant/employeepersonal.go", "Staff.upcomingBirthdayCount", "the directory's birthday count"},
+	// M16-63: the retention dry run's one caller of CountRetentionReach (readOnlyTenant names neither the table nor the
+	// statement). A count, never a value; it is not the reserved anonymisation above, which stays empty.
+	{"internal/domain/retention/count.go", "Counter.Count", "the retention dry run's count"},
 }
 
 // personalNeverHere are the areas the card names as OUTSIDE the list: no place on it may be there. The
@@ -278,10 +283,18 @@ func TestPersonalDetails_EveryNamingIsOnTheClosedList(t *testing.T) {
 	if reserved != 2 {
 		t.Errorf("%d reserved places on the list, want the two still reserved (M16-61, Q13)", reserved)
 	}
-	src := goFiles["internal/domain/tenant/employeepersonal.go"]
+	// Each statement is named in a listed place's file (M16-63: the retention count is named in its own package, not in
+	// employeepersonal.go).
 	for name := range personalStatements {
-		if !strings.Contains(src, name) {
-			t.Errorf("ANTI-VACUITY: employeepersonal.go does not name %s -- the scan is reading something else", name)
+		found := false
+		for _, p := range personalPlaces {
+			if p.file != "" && strings.Contains(goFiles[p.file], name) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("ANTI-VACUITY: no listed place's file names %s -- the scan is reading something else", name)
 		}
 	}
 }

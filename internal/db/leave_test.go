@@ -25,6 +25,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 const (
@@ -993,7 +995,7 @@ func leaveConns(t *testing.T) (appDSN, ownerDSN string) {
 	t.Helper()
 	appDSN, ownerDSN = os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
+		dbenv.Skip(t, "DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping (real Postgres required -- CLAUDE.md §8)")
 	}
 	return appDSN, ownerDSN
 }
@@ -1728,6 +1730,9 @@ var leaveRecordReaders = map[string]string{
 	// definition; its JOIN on the rejected step is its WHERE, and each row passes view.go's inView in Go (RejectedLeave),
 	// which decides the reason's reader too.
 	"ListPersonRejectedLeave": "the day modal's rejected line: rejected records, not live by definition",
+	// M16-63: a retention period reaches every record of a left person, live or not -- the dry run counts them all and
+	// shows none.
+	"CountRetentionReach": "the retention dry run: every record of a left person, live or not, counted",
 }
 
 // leaveLimitedReaders are the db/queries statements over leave_records that may carry a LIMIT, each with why. Empty: the
@@ -1899,6 +1904,9 @@ var leavePlaces = map[string]string{
 	// labels and the rejected lines -- through its consumer interface (panelWorkDayLeave: EditorLeave, QuickLeave,
 	// RejectedLeave) and names no leave statement.
 	"internal/handler/workhoursday.go": "the day modal's leave component (EditorLeave, QuickLeave, RejectedLeave): imports internal/domain/leave",
+	// M16-63 (Q13's preparation): the retention dry run counts the left people's leave records and steps
+	// (CountRetentionReach) -- figures to the log, never a record.
+	"internal/domain/retention/count.go": "the retention dry run's count (CountRetentionReach), never a record shown",
 }
 
 // leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --

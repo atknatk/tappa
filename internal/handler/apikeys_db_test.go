@@ -28,6 +28,7 @@ import (
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -48,7 +49,7 @@ func newAPIKeysDBFixture(t *testing.T) *apiKeysDBFixture {
 	t.Helper()
 	dsn, owner := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" || owner == "" {
-		t.Skip("DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping the API keys section's end-to-end tests")
+		dbenv.Skip(t, "DATABASE_URL / DATABASE_MIGRATE_URL not set; skipping the API keys section's end-to-end tests")
 	}
 	data, err := db.New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(dsn)})
 	if err != nil {

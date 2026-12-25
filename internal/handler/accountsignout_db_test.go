@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // everywhereBusiness is one business of the person: its tenant, name and the person's row there.
@@ -314,7 +315,7 @@ func TestSignOutEverywhereDB_AnUnlinkedRowIsTodaysOneBusiness(t *testing.T) {
 	p := newPanelHarnessWith(t, panelHarnessOptions{adminIdentity: true, tenantName: "Unlinked A Ltd"})
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the cross-business reads are the owner's (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the cross-business reads are the owner's (real Postgres required)")
 	}
 	ctx := context.Background()
 	owner, err := pgx.Connect(ctx, dsn)

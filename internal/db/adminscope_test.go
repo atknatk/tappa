@@ -28,6 +28,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/permission"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 const asFile = "00122_scope_managers_to_locations.sql"
@@ -56,7 +57,7 @@ func asHeadOfficeForTest(t *testing.T, ids ...uuid.UUID) {
 	t.Helper()
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set: a head-office manager of a tappa_app fixture needs the owner connection")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set: a head-office manager of a tappa_app fixture needs the owner connection")
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, ownerDSN)

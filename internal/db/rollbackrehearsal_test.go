@@ -21,6 +21,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // rbHeading is the section's heading, its one anchor in the README; the section ends at the next "### ".
@@ -516,7 +518,7 @@ func rbAttempt(t *testing.T, conn *pgx.Conn, count, body, verify string) (rbWorl
 func TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing(t *testing.T) {
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required (real Postgres, the owner role)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required (real Postgres, the owner role)")
 	}
 	count, ops, verify, section := rbSteps(t)
 	countBody := rbTxBody(t, "step 1", count, "BEGIN READ ONLY;", "ROLLBACK;")
@@ -558,7 +560,7 @@ func TestRollbackRehearsalDB_TheFourStepsLeaveNoBranchManagerAndPersistNothing(t
 	t.Run("the role belt", func(t *testing.T) {
 		appDSN := os.Getenv("DATABASE_URL")
 		if appDSN == "" {
-			t.Skip("DATABASE_URL is required (the tappa_app role)")
+			dbenv.Skip(t, "DATABASE_URL is required (the tappa_app role)")
 		}
 		for _, b := range []struct{ name, sql string }{{"step 1", count}, {"step 2", ops}, {"step 3", verify}} {
 			app, err := pgx.Connect(context.Background(), appDSN)

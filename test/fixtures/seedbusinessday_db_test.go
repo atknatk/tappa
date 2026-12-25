@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // kmBackfill is seed.sql's one statement that writes tenants.day_cutoff.
@@ -29,7 +31,7 @@ var (
 func TestSeedSQL_TheKMBusinessDayBackfillTouchesOnlyAnUnsetRow(t *testing.T) {
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL is required (real Postgres; the backfill runs as the seed's role)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL is required (real Postgres; the backfill runs as the seed's role)")
 	}
 	raw, err := os.ReadFile("seed.sql")
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // identity_db_test.go -- the identity sign-in against a real PostgreSQL (ADR 0031 §5.6, §5.7; M14-07):
@@ -126,7 +127,7 @@ func ownerConn(t *testing.T) *pgx.Conn {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; the identity fixtures are written as the owner (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; the identity fixtures are written as the owner (real Postgres required)")
 	}
 	holdTablesLock(t)
 	c, err := pgx.Connect(context.Background(), dsn)

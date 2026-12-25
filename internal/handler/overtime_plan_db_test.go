@@ -23,6 +23,7 @@ import (
 	"github.com/atknatk/tappa/internal/domain/workhours/grid"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // overtimePageSummary appends one line to the CI job's summary when the runner offers one (GITHUB_STEP_SUMMARY), the
@@ -114,7 +115,7 @@ func (r overtimeRecordingDB) WithTenant(ctx context.Context, tenantID uuid.UUID,
 func TestOvertimePlan_ThePageOnTheSeed(t *testing.T) {
 	appDSN := os.Getenv("DATABASE_URL")
 	if appDSN == "" {
-		t.Skip("DATABASE_URL is required (real Postgres, seeded)")
+		dbenv.Skip(t, "DATABASE_URL is required (real Postgres, seeded)")
 	}
 	seed := uuid.MustParse(demoTenant)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

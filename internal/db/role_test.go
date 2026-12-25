@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/atknatk/tappa/internal/config"
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -202,7 +203,7 @@ func TestNewRefusesAPrivilegedRoleInProduction(t *testing.T) {
 	appDSN := os.Getenv("DATABASE_URL")
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required; skipping the boot role gate (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required; skipping the boot role gate (real Postgres required)")
 	}
 
 	for _, tc := range []struct {
@@ -275,7 +276,7 @@ func TestNewRefusesAPrivilegedRoleInProduction(t *testing.T) {
 func TestNewRefusesAnyRoleButTheApplicationRoleInProduction(t *testing.T) {
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required (real Postgres required)")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -349,7 +350,7 @@ func TestReadRoleSeesTheOwnerAndTheApplicationRoleDifferently(t *testing.T) {
 	appDSN := os.Getenv("DATABASE_URL")
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if appDSN == "" || ownerDSN == "" {
-		t.Skip("DATABASE_URL and DATABASE_MIGRATE_URL are both required; skipping the role measurement (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_URL and DATABASE_MIGRATE_URL are both required; skipping the role measurement (real Postgres required)")
 	}
 
 	app, err := New(context.Background(), &config.Config{DatabaseURL: config.NewDSN(appDSN)})
@@ -405,7 +406,7 @@ func TestReadRoleSeesTheOwnerAndTheApplicationRoleDifferently(t *testing.T) {
 func TestReadRoleSeesAnOwnerThatIsNotASuperuser(t *testing.T) {
 	ownerDSN := os.Getenv("DATABASE_MIGRATE_URL")
 	if ownerDSN == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set; skipping the synthetic-owner control (real Postgres required)")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set; skipping the synthetic-owner control (real Postgres required)")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()

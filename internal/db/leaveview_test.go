@@ -5,7 +5,8 @@ package db
 // leave_records, read.go's readFacts, or leave.go's getRecord -- stands in internal/domain/leave and itself asks view.go's
 // one definition (inView, the lookup by id, or labels.go's viewShows, which walks view.go's home resolver), unless it is
 // on leaveUnviewedReaders with a reason. The scan is function-level (go/ast): a view-less reader in a file that asks the
-// view elsewhere is red. Outside the leave domain any read is red. A record's Mondays are walked only where the
+// view elsewhere is red. Outside the leave domain any read is red, unless its file is on leaveOutsideCounters (a count,
+// never a record). A record's Mondays are walked only where the
 // definition lives. The LIMIT half of the card's sentence is TestLeave00144_EveryLeaveReadIsLiveAndUnlimited's.
 
 import (
@@ -59,6 +60,13 @@ var leaveUnviewedReaders = map[string]string{
 		"office (ActWeekLock), whose view looks at no unit; no record, type or reason leaves it",
 	"internal/domain/leave/card.go:AnnualCard": "card-gated (M17-25): ActLeaveRead over the person's profile venue " +
 		"(card.go), the card's own rule, not view.go's dated unit; annual records only",
+}
+
+// leaveOutsideCounters are the files outside the leave domain that read leave records only to count them, each with
+// why: no record, type, date or reason leaves them, so there is no view to ask.
+var leaveOutsideCounters = map[string]string{
+	"internal/domain/retention/count.go": "counted (M16-63, Q13's dry run): CountRetentionReach's two numbers -- the " +
+		"left people's leave records and steps, every record live or not -- go to the log as figures; no record is shown",
 }
 
 // leaveRecordReads are the sqlc statements that read leave_records (FROM or JOIN), as Go method names.
@@ -117,7 +125,7 @@ func leaveViewFindings(files map[string]string, reads []string) []string {
 		calls = append(calls, regexp.MustCompile(`\.`+regexp.QuoteMeta(name)+`\(`))
 	}
 	var out []string
-	unviewed, homes := map[string]bool{}, map[string]bool{}
+	unviewed, homes, counters := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, rel := range slices.Sorted(maps.Keys(files)) {
 		src := files[rel]
 		if leaveViewHome.MatchString(src) {
@@ -129,7 +137,10 @@ func leaveViewFindings(files map[string]string, reads []string) []string {
 		if !strings.HasPrefix(rel, leaveDomainDir) {
 			for _, c := range calls {
 				if c.MatchString(src) {
-					out = append(out, rel+" reads leave records outside internal/domain/leave: the view is the leave domain's")
+					counters[rel] = true
+					if _, ok := leaveOutsideCounters[rel]; !ok {
+						out = append(out, rel+" reads leave records outside internal/domain/leave: the view is the leave domain's")
+					}
 					break
 				}
 			}
@@ -153,6 +164,11 @@ func leaveViewFindings(files map[string]string, reads []string) []string {
 	for rel := range leaveViewHomes {
 		if !homes[rel] {
 			out = append(out, "leaveViewHomes holds "+rel+", which walks no Monday (stale)")
+		}
+	}
+	for rel := range leaveOutsideCounters {
+		if strings.HasPrefix(rel, leaveDomainDir) || !counters[rel] {
+			out = append(out, "leaveOutsideCounters holds "+rel+", which is no counted read outside the leave domain (stale)")
 		}
 	}
 	for key := range leaveUnviewedReaders {
@@ -192,6 +208,9 @@ func TestLeaveView_EveryReaderAsksTheOneDefinition(t *testing.T) {
 		{"a view-less reader in a file that asks the view", leaveDomainDir + "view.go", reader},
 		{"a handler calling a leave statement", "internal/handler/sneak.go",
 			"package handler\nfunc sneak(q interface{ ListLivePersonLeave() }) { q.ListLivePersonLeave() }\n"},
+		// The counters' list is by file (M16-63): another file of the counting package is red like any outside reader.
+		{"a second file of the counting package", "internal/domain/retention/sneak.go",
+			"package retention\nfunc sneak(q interface{ ListLivePersonLeave() }) { q.ListLivePersonLeave() }\n"},
 		{"a domain function calling readFacts and no view", leaveDomainDir + "sneak.go",
 			"package leave\nfunc (s *Service) sneak() { f, _ := s.readFacts(ctx, q, a, b, d, n); _ = f }\n"},
 		{"a domain function calling getRecord and no view", leaveDomainDir + "decide.go",

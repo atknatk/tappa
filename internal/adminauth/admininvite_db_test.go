@@ -23,6 +23,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // inviteWorld is one business (with its owner row) that invites, around an idWorld (the invitee).
@@ -466,7 +468,7 @@ func TestAdminInvites_ConcurrentAcceptanceAndRegistrationOfOneAddress(t *testing
 	owner := ownerConn(t)
 	dsn := os.Getenv("DATABASE_MIGRATE_URL")
 	if dsn == "" {
-		t.Skip("DATABASE_MIGRATE_URL not set")
+		dbenv.Skip(t, "DATABASE_MIGRATE_URL not set")
 	}
 	const rounds = 12
 	outcomes := map[string]int{}
