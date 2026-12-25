@@ -208,23 +208,43 @@ func TestEmployment00167_TheScopeSetIsOneSet(t *testing.T) {
 }
 
 // TestEmployment00167_OpensWithASecondsLockTimeout (the hot table rule): the Up and the Down open with lock_timeout and
-// take every table they alter in their next statement.
+// take every table they alter in their next statement. The Down's one allowed step between them is its runner guard
+// (00166's order: a role that cannot lock the tables is told why), and that guard reads the catalog, no table.
 func TestEmployment00167_OpensWithASecondsLockTimeout(t *testing.T) {
 	up, down := opMigrationSections(t, employmentFile)
 	for name, section := range map[string]string{"Up": up, "Down": down} {
+		want := 2
+		if name == "Down" {
+			want = 3
+		}
 		var stmts []string
+		var block []string
 		for _, line := range strings.Split(section, "\n")[1:] {
 			line = strings.TrimSpace(line)
 			if line == "" || strings.HasPrefix(line, "--") {
 				continue
 			}
+			if block != nil || line == "DO $$" {
+				block = append(block, line)
+				if line != "$$;" {
+					continue
+				}
+				line, block = strings.Join(block, "\n"), nil
+			}
 			stmts = append(stmts, line)
-			if len(stmts) == 2 {
+			if len(stmts) == want {
 				break
 			}
 		}
-		if len(stmts) < 2 || stmts[0] != "SET LOCAL lock_timeout = '1s';" || !strings.HasPrefix(stmts[1], "LOCK TABLE public.employee_unit_assignments,") {
-			t.Errorf("00167's %s opens with %q, want lock_timeout then the one LOCK TABLE", name, stmts)
+		ok := len(stmts) == want && stmts[0] == "SET LOCAL lock_timeout = '1s';" &&
+			strings.HasPrefix(stmts[want-1], "LOCK TABLE public.employee_unit_assignments,")
+		if ok && name == "Down" {
+			guard := stmts[1]
+			ok = strings.HasPrefix(guard, "DO $$") && strings.Contains(guard, "rolsuper OR rolbypassrls") &&
+				strings.Contains(guard, "'insufficient_privilege'") && !strings.Contains(guard, "public.")
+		}
+		if !ok {
+			t.Errorf("00167's %s opens with %q, want lock_timeout, (the Down's runner guard,) then the one LOCK TABLE", name, stmts)
 		}
 	}
 	got := downTables(down)
