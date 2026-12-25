@@ -110,6 +110,9 @@ type ManualEntryView struct {
 	// parameter is a value somebody can put anything in, and the answer is not to
 	// escape it more carefully but to have nothing to escape.
 	Problem string
+	// Lock is the week lock's refusal (M17-47q choice 1) in the words every writer the lock stops says; the zero value
+	// draws nothing. Problem is "" beside it.
+	Lock ProblemView
 	// SavedHref is where the record that already exists is shown (The Pass on its day), set only
 	// with Problem == ManualAlreadySaved.
 	SavedHref string

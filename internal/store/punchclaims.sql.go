@@ -462,7 +462,8 @@ SELECT c.id,
        c.kind,
        c.claimed_at,
        c.created_at,
-       a.occurred_at   AS anchor_at
+       a.occurred_at   AS anchor_at,
+       c.anchor_transaction_id
   FROM punch_claims AS c
   JOIN transactions AS a
     ON a.id = c.anchor_transaction_id
@@ -493,13 +494,14 @@ type ListPendingPunchClaimsParams struct {
 }
 
 type ListPendingPunchClaimsRow struct {
-	ID           uuid.UUID
-	EmployeeID   uuid.UUID
-	EmployeeName *string
-	Kind         string
-	ClaimedAt    time.Time
-	CreatedAt    time.Time
-	AnchorAt     time.Time
+	ID                  uuid.UUID
+	EmployeeID          uuid.UUID
+	EmployeeName        *string
+	Kind                string
+	ClaimedAt           time.Time
+	CreatedAt           time.Time
+	AnchorAt            time.Time
+	AnchorTransactionID uuid.UUID
 }
 
 // THE PANEL'S CLAIM QUEUE (M15-18; ADR 0032 §C.4): the claims of this business nobody has decided
@@ -508,7 +510,7 @@ type ListPendingPunchClaimsRow struct {
 // way, or whose moment has aged past manual.MaxBackdate, is STILL here: it is undecided, and the
 // focus says "already resolved" / "expired" and offers Reject (§C.5) -- this list does not judge.
 //
-// What crosses the boundary is ids, the person's name, the kind, three instants (the claimed moment,
+// What crosses the boundary is ids (the anchor's too: the queue's "Week locked" badge reads its week, M17-47q), the person's name, the kind, three instants (the claimed moment,
 // when it was sent, the anchor's moment) and nothing the anchor was judged on. Explicit tenant on
 // every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 // its cap to say "more").
@@ -534,6 +536,7 @@ func (q *Queries) ListPendingPunchClaims(ctx context.Context, arg ListPendingPun
 			&i.ClaimedAt,
 			&i.CreatedAt,
 			&i.AnchorAt,
+			&i.AnchorTransactionID,
 		); err != nil {
 			return nil, err
 		}

@@ -36,6 +36,10 @@ templ AdminClaimQueue(v ClaimQueueView) {
 					}
 				}
 			}
+			if v.Lock.Message != "" {
+				// M17-47q: the week lock's refusal, in the lock's own words.
+				@queueLockNotice(v.Lock)
+			}
 			if v.Problem != "" {
 				@components.PanelNotice(components.ToneWarn, claimProblemHeading(v.Problem)) {
 					<p>{ claimProblemLine(v.Problem) }</p>
@@ -65,6 +69,11 @@ templ AdminClaimQueue(v ClaimQueueView) {
 						// in the flow -- never .spike-actions -- and the pager waits for the decision.
 						if v.Focus.Confirm != nil {
 							@claimConfirmForm(v.Action, *v.Focus)
+						} else if v.Focus.WeekLocked {
+							// M17-47q: the anchor's own week is locked -- the claim's facts without the form. It stays here.
+							@reviewPager(v.Pager)
+							@claimFacts(*v.Focus)
+							@queueWeekLocked()
 						} else {
 							@reviewPager(v.Pager)
 							@claimFocusForm(v.Action, *v.Focus)

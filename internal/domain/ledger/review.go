@@ -281,6 +281,14 @@ func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, class ChannelCla
 		if err := nameSiteRecords(ctx, tx, out.Records); err != nil {
 			return err
 		}
+		ids := make([]uuid.UUID, 0, len(out.Records))
+		for _, rec := range out.Records {
+			ids = append(ids, rec.ID)
+		}
+		locked := r.weekLocked(ctx, tx, tenantID, view, ids)
+		for i := range out.Records {
+			out.Records[i].WeekLocked = locked[out.Records[i].ID]
+		}
 		if more && len(out.Records) > 0 {
 			last := out.Records[len(out.Records)-1]
 			out.Next = &Cursor{At: last.OccurredAt, ID: last.ID}

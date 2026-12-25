@@ -73,6 +73,10 @@ templ AdminReview(v ReviewView) {
 					}
 				}
 			}
+			if v.Lock.Message != "" {
+				// M17-47q: the week lock's refusal, in the lock's own words.
+				@queueLockNotice(v.Lock)
+			}
 			if v.Problem != "" {
 				@components.PanelNotice(components.ToneWarn, problemHeading(v.Problem)) {
 					switch v.Problem {
@@ -143,36 +147,44 @@ templ AdminReview(v ReviewView) {
 					</section>
 					<section aria-label="The record being decided" class="flex min-w-0 flex-col gap-[18px] desk:grow-[999] desk:basis-[520px]">
 						@reviewPager(v.Pager)
-						<form method="post" action={ templ.URL(components.Bound(ctx, v.Action)) } class="flex flex-col gap-[18px]">
-							<input type="hidden" name="id" value={ v.FocusID }/>
+						if v.FocusWeekLocked {
+							// M17-47q: the record's own week is locked -- the record without the form, so no press can
+							// meet the lock. It stays in the queue.
 							@components.SpikeDocket(v.Focus) {
-								<div class="field-stack">
-									<label for="review-note" class="lbl">Note for the record (optional)</label>
-									<input
-										id="review-note"
-										name="note"
-										type="text"
-										maxlength="500"
-										autocomplete="off"
-										placeholder="e.g. I saw them on the floor"
-										class="field-input"
-									/>
-								</div>
+								@queueWeekLocked()
 							}
-							// TWO SUBMIT BUTTONS, ONE FORM, and the outcome travels as the
-							// pressed button's value. There is no radio to choose first and no
-							// default outcome for a stray Enter key to submit. On the phone
-							// the stylesheet pins this row above the navigation bar; from the
-							// tablet up it sits under the record.
-							<div class="spike-actions">
-								<button type="submit" name="outcome" value="approved" class="btn btn--approve max-md:min-h-14 max-md:flex-[2] max-md:rounded-[14px] max-md:text-base desk:flex-[1_1_200px]">Approve</button>
-								<button type="submit" name="outcome" value="rejected" class="btn btn--reject max-md:min-h-14 max-md:flex-1 max-md:rounded-[14px] max-md:text-base desk:flex-[1_1_200px]">Reject</button>
-							</div>
-							<p class="font-mono text-xs text-ink/70">
-								Your decision is a new line beside the record.
-								<span class="hidden md:inline">The original tap is never edited.</span>
-							</p>
-						</form>
+						} else {
+							<form method="post" action={ templ.URL(components.Bound(ctx, v.Action)) } class="flex flex-col gap-[18px]">
+								<input type="hidden" name="id" value={ v.FocusID }/>
+								@components.SpikeDocket(v.Focus) {
+									<div class="field-stack">
+										<label for="review-note" class="lbl">Note for the record (optional)</label>
+										<input
+											id="review-note"
+											name="note"
+											type="text"
+											maxlength="500"
+											autocomplete="off"
+											placeholder="e.g. I saw them on the floor"
+											class="field-input"
+										/>
+									</div>
+								}
+								// TWO SUBMIT BUTTONS, ONE FORM, and the outcome travels as the
+								// pressed button's value. There is no radio to choose first and no
+								// default outcome for a stray Enter key to submit. On the phone
+								// the stylesheet pins this row above the navigation bar; from the
+								// tablet up it sits under the record.
+								<div class="spike-actions">
+									<button type="submit" name="outcome" value="approved" class="btn btn--approve max-md:min-h-14 max-md:flex-[2] max-md:rounded-[14px] max-md:text-base desk:flex-[1_1_200px]">Approve</button>
+									<button type="submit" name="outcome" value="rejected" class="btn btn--reject max-md:min-h-14 max-md:flex-1 max-md:rounded-[14px] max-md:text-base desk:flex-[1_1_200px]">Reject</button>
+								</div>
+								<p class="font-mono text-xs text-ink/70">
+									Your decision is a new line beside the record.
+									<span class="hidden md:inline">The original tap is never edited.</span>
+								</p>
+							</form>
+						}
 					</section>
 				</div>
 			} else if v.Queried {
@@ -294,6 +306,23 @@ func doneHeading(done string) string {
 		return "Recorded as rejected"
 	}
 	return "Recorded as approved"
+}
+
+// queueWeekLocked is the queues' badge (M17-47q): Work Hours' band and lock mark, with the leave screens' word.
+templ queueWeekLocked() {
+	<p class="shift-band" role="status" data-queue-week-locked>
+		<span class="lock-mini" aria-hidden="true"></span>
+		<span>Week locked</span>
+	</p>
+}
+
+// queueLockNotice is the week lock's refusal on a queue: the title, sentence and next step every writer the lock
+// stops says (weekLockProblem).
+templ queueLockNotice(p ProblemView) {
+	@components.PanelNotice(components.ToneWarn, p.Title) {
+		<p>{ p.Message }</p>
+		<p class="mt-1">{ p.Hint }</p>
+	}
 }
 
 func problemHeading(problem string) string {

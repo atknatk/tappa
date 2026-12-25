@@ -277,6 +277,93 @@ func (q *Queries) ListLockedHomeWeeks(ctx context.Context, arg ListLockedHomeWee
 	return items, nil
 }
 
+const listLockedRecordsOfPage = `-- name: ListLockedRecordsOfPage :many
+SELECT t.id AS transaction_id,
+       t.employee_id,
+       t.occurred_at,
+       w.week_start::date AS week_start
+  FROM transactions AS t
+ CROSS JOIN LATERAL (
+       SELECT DISTINCT (c.day - (EXTRACT(ISODOW FROM c.day)::int - 1)) AS week_start
+         FROM (SELECT ((t.occurred_at AT TIME ZONE coalesce((SELECT tn.timezone FROM tenants AS tn WHERE tn.id = $1), 'UTC'))::date + k.k) AS day
+                 FROM generate_series(-1, 1) AS k(k)) AS c
+       ) AS w
+ CROSS JOIN LATERAL (
+       SELECT a.location_id, a.department_id
+         FROM employee_unit_assignments AS a
+        WHERE a.tenant_id = $1
+          AND a.employee_id = t.employee_id
+          AND a.effective_from <= w.week_start
+        ORDER BY a.effective_from DESC, a.created_at DESC, a.id DESC
+        LIMIT 1
+       ) AS h
+ WHERE t.tenant_id = $1
+   AND t.id = ANY($2::uuid[])
+   AND t.employee_id IS NOT NULL
+   AND ($3::boolean OR (t.location_id = ANY($4::uuid[]) AND EXISTS (SELECT 1 FROM public.employees se WHERE se.tenant_id = $1 AND se.id = t.employee_id AND se.location_id = ANY($4::uuid[]))))
+   AND (SELECT l.action
+          FROM work_week_locks AS l
+         WHERE l.tenant_id = $1
+           AND l.location_id = h.location_id
+           AND l.department_id IS NOT DISTINCT FROM h.department_id
+           AND l.week_start = w.week_start
+         ORDER BY l.created_at DESC, l.id DESC
+         LIMIT 1) = 'lock'
+ ORDER BY t.id, week_start
+`
+
+type ListLockedRecordsOfPageParams struct {
+	TenantID       uuid.UUID
+	TransactionIds []uuid.UUID
+	ScopeAll       bool
+	ScopeLocations []uuid.UUID
+}
+
+type ListLockedRecordsOfPageRow struct {
+	TransactionID uuid.UUID
+	EmployeeID    *uuid.UUID
+	OccurredAt    time.Time
+	WeekStart     pgtype.Date
+}
+
+// The queues' "Week locked" badge (M17-47q choice 2): of the page's records (@transaction_ids), the candidate unit-weeks
+// that are locked. A candidate is the week of the record's local day, of the day before and of the day after (the
+// business's zone; workweek.BusinessDayAt answers one of the three), on the person's home unit on that week's Monday
+// (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest created_at, then the largest
+// id), locked when that unit-week's newest event is 'lock'. The caller keeps a record only when its READ-TIME business
+// day (tenant.RecordDays, RecordDay's step) falls in one of its rows' weeks: the set is wider than the badge, never
+// narrower. A unit-less week has no row. ONE statement per page; the view (M17-04) is the queues' own predicate, inside
+// it, and the explicit tenant predicate is on every table it reads (§4.5).
+func (q *Queries) ListLockedRecordsOfPage(ctx context.Context, arg ListLockedRecordsOfPageParams) ([]ListLockedRecordsOfPageRow, error) {
+	rows, err := q.db.Query(ctx, listLockedRecordsOfPage,
+		arg.TenantID,
+		arg.TransactionIds,
+		arg.ScopeAll,
+		arg.ScopeLocations,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLockedRecordsOfPageRow{}
+	for rows.Next() {
+		var i ListLockedRecordsOfPageRow
+		if err := rows.Scan(
+			&i.TransactionID,
+			&i.EmployeeID,
+			&i.OccurredAt,
+			&i.WeekStart,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLockedUnitWeeksFrom = `-- name: ListLockedUnitWeeksFrom :many
 SELECT DISTINCT ON (l.location_id, l.department_id, l.week_start)
        l.location_id, l.department_id, l.week_start, l.action

@@ -245,6 +245,9 @@ type Record struct {
 	IPMatch  *bool
 	GPSMatch *bool
 	Note     string
+	// WeekLocked says the record's own unit-week is locked (M17-47q: worklock.LockedRecords). Only the review queue
+	// reads it (Reader.Queue); false everywhere else and whenever the read failed -- the decision's gate decides.
+	WeekLocked bool
 	// NoteIsTenants says the DECISION behind Note came from this organisation's own
 	// policy document rather than from ours (M8-04 FAZ B3). It is derived from
 	// transactions.policy_layer — 'tenant' means the winning statement sat on a
