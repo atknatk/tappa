@@ -11777,8 +11777,10 @@ Var olan üç akış testi değişmeden yeşil kalır.
   - bugün sekiz (`params.go:85-86`);
   - M17-44 `shifts:read`'i (00173), M17-45 yalnız `leave:read`'i ekler (00175);
   - altı DB yeri vardır: 00104'ün dört CHECK'i, `op_register_oauth_client` ve `op_set_oauth_client_scopes`'un listeleri.
-- **Çerez:** bekleyen istek çerezinin sınırı 3900 bayttır; sekiz kapsamla en kötü durum 3875'tir (`internal/oauth/request.go:43`;
-  `TestOAuthRequest_TheCookieHasASizeBound`, `oauth_test.go:544, 566`). Değer JSON'un base64url'i ve HMAC'tir (`request.go:77-90`).
+- **Çerez:** bekleyen istek çerezinin sınırı 3900 bayttır (`internal/oauth/request.go:56`). 2026-12-25'ten beri kapsamlar bit
+  kümesidir (`"sb"`, `request.go:87`; sıra ayrı ve yalnız ekleme alan `scopeBits` listesidir, `request.go:97`): en kötü durum sekiz
+  kapsamla 3686, on altıyla 3688 bayttır (`TestOAuthRequest_TheCookieHasASizeBound`, `oauth_test.go:721`; pin `oauth_test.go:760`).
+  Değer JSON'un base64url'i ve HMAC'tir (`requestWire`, `request.go:81-90`; mühür `request.go:180`).
 - **Bağlı işletme:** `tenants.rms_connected_at` (00166).
   - Yazarı `op_set_rms_connected(p_session, p_tenant_id, p_on)`'dur (00166:793).
   - **Temizleme yalnız düzeltme akışı kapalıyken yazılır.** UPDATE `feed_corrections_from IS NULL` ister (00166:788-790, 819-821) ve
@@ -12161,7 +12163,9 @@ CONTROL taşır.
 >   - M17-20'nin görünürlük satırı (Kabul 10).
 >   - seçim 8'in `EXPLAIN` ölçümü ve indeks kararı (gereken indeks 00175'e girer);
 >   - seçim 13'ün sandbox ölçümü (rota ve `internal/sandbox/openapi.json`).
-> - **Kod kapısı:** üçüncü gözün ONAY'ından sonra kod başlar. Yeni kapsamın kodu tek çerez bütçesi kararı gelmeden birleşmez (seçim 9).
+> - **Kod kapısı:** üçüncü gözün ONAY'ından sonra kod başlar. Çerez bütçesi kapısı kalktı (seçim 9): karar bit kümesidir (koordinatör,
+>   2026-12-25, ortak dalda `81ed6803`). Yeni kapsamın kodunu artık yalnız 00175 bekletir (M17-44 ortak dala `a92e8cc9`'da girdi); kapsam
+>   bekleyen kullanıcı listesinde kalır (S2).
 > - **Önceki yazımlar:** 1. yazım `b27f22f1` (lens RED: bir ORTA, beş DÜŞÜK; üçüncü göz RED: bir KRİTİK, dört YÜKSEK, dokuz ORTA). 2.
 >   yazım itilmedi. Bu yazım (a)'ya göre baştan yazıldı. Lens ve üçüncü gözün (a)'dan sonra hâlâ geçerli bulguları adıyla işlendi:
 >   Y1 (seçim 8), O3 (seçim 12), O4 (seçim 14), O7 (seçim 6), O9 (seçim 3), DÜŞÜK'ler (seçim 4, 8, 9). S3 ve S4 koordinatör kararıydı.
@@ -12368,16 +12372,23 @@ CONTROL taşır.
      - `cancelledAt` ← `cancelled` geçişinin `leave_steps.created_at`'i (00144:199).
    - **Okumadıkları:** onayın anı (`approved` geçişinin ve doğuşun `created_at`'i telde değildir; O1), `leave_steps.reason`, iki tablonun `created_by`'ı, `origin`, `location_id`, `department_id`, `plan_entry_id`,
      kademe, sayaç, kişisel alanlar, not, belge. Ayrıca `type_code` telde yoktur (karar verilmiş varsayılan).
-   - **Kapsam kodunun kapısı** (koordinatör, 2026-12-25): yeni kapsamın kodu (00175, `KnownScopes`, `scopeLabels`, `routeScopes`, onay
-     ekranı) tek çerez bütçesi kararı gelmeden birleşmez.
-     - **Sayı** (O3; hesap, ölçüm değil): bekleyen istek çerezinin en kötü durumu bugün 3875 bayttır (`internal/oauth/oauth_test.go:566`'nın
-       pini; sınır `MaxRequestCookieBytes = 3900`, `internal/oauth/request.go:43`). M17-44'ün `shifts:read`'inden sonra yaklaşık 3894,
-       `,"leave:read"` ile yaklaşık 3912 olur: **sınırın üstü**. Bütün kapsamlarla kayıtlı bir uygulamanın isteği `ErrRequestTooLarge`
-       alır. Bu yüzden kapsam kodu Faz F'nin tek çerez bütçesi kararına bağlıdır (sınırın yükselmesi ya da çerezin daralması); kart
-       sınırı kendisi değiştirmez.
+   - **Kapsam kodunun kapısı** (koordinatör, 2026-12-25): çerez bütçesi kapısı **kalktı**. Karar bit kümesidir (koordinatör kararı,
+     ortak dala 2026-12-25'te `81ed6803` ile girdi; ADR 0047'nin aynı tarihli notu). Yeni kapsamın kodunu (00175, `KnownScopes`,
+     `scopeLabels`, `routeScopes`, onay ekranı) artık iki şey bekletir: M17-44'ün (00173 ve 00174) ortak dala girmesi (00175 ancak
+     ondan sonra ayrılmış sayılır ve gövdeleri 00173'ten başlar; kartın başı, D2) ve 00175'in kendisi (altı DB yeri, seçim 8).
+     - Kapsam ayrıca bekleyen kullanıcı listesinde kalır: adı ve onay cümlesi S2'dir (*"Sorular"* → *"bu sabahın paketi"*).
+     - **Önceki ifade** (bit kümesinden önce): *"yeni kapsamın kodu … tek çerez bütçesi kararı gelmeden birleşmez"*; kelimelerle
+       çerez `leave:read` ile sınırı aşıyordu (aşağıdaki sayı).
+     - **Sayı** (O3; hesap, ölçüm değil): kararın sonucu bit kümesidir (ADR 0047'nin 2026-12-25 notu; çerez daraldı, sınır
+       `MaxRequestCookieBytes = 3900` kaldı, `internal/oauth/request.go:56`). En kötü durum bugün sekiz kapsamla 3686 bayttır
+       (`internal/oauth/oauth_test.go:760`'ın pini, `TestOAuthRequest_TheCookieHasASizeBound`, `oauth_test.go:721`). Kapsam başına
+       maliyet tek tamsayının hanesidir: M17-44'ün `shifts:read`'iyle (dokuz bit, 511) yine 3686, `leave:read` ile (on bit, 1023) 3687;
+       on altı kapsamla 3688. Hepsi sınırın altındadır; test en kötü durumu `scopeBits`'in uzunluğundan ve on altı konumdan hesaplar.
+       Bu bölümün eski sayısı (kelimelerle 3875, `shifts:read` ile ~3894, `leave:read` ile ~3912: sınırın üstü) bit kümesinden önceydi.
      - Okuma ve veri kısmı (sorgu, domain fonksiyonu, handler, testleri) önce yazılabilir.
      - Rota kapsamıyla birlikte bağlanır, çünkü `TestScopes_EveryAuthenticatedRouteIsInTheTable` kapsam satırı olmayan kimlikli rotayı
-       kırmızıya çevirir. Karardan önce handler yazılır ve testlenir ama yönlendiriciye girmez.
+       kırmızıya çevirir. M17-44 ortak dala girip 00175 yazılana dek handler yazılır ve testlenir ama yönlendiriciye girmez (önceki
+       ifade: *"Karardan önce"*; çerez kararı artık bunu bekletmez).
    - **API anahtarı** bugünkü kuralla kapsam sormadan geçer (`Full`); API'si kapalı işletmede 403 `api_disabled` alır. **Adlı bedel:**
      bağlı bir işletmenin **var olan** her API anahtarı, yeni bir onay olmadan onaylı izinleri ve dinlenme günlerini okumaya başlar.
      S7 (a) seçilirse hastalık ve doğum tipini de yeni onaysız okur. Bu S7'nin bedelidir.
@@ -12493,8 +12504,9 @@ CONTROL taşır.
    - `leave:read`'siz token 403 `insufficient_scope`;
    - API anahtarı geçer;
    - altı DB yeri, `KnownScopes`, `oauthScopeSet` ve `openapi.yaml` birlikte genişler;
-   - çerez bütçesinin pini (`internal/oauth/oauth_test.go:566`) Faz F çerez kararının sayısıyla yeniden pinlenir; karardan önce kapsam
-     kodu birleşmez (O3).
+   - çerez bütçesi kararı verildi (bit kümesi, ADR 0047'nin 2026-12-25 notu): yeni kapsam `scopeBits`'in sonuna eklenir
+     (`internal/oauth/request.go:97`; `TestOAuthRequest_TheScopeBitsAreFrozen` konumu pinler), boyut testi
+     (`internal/oauth/oauth_test.go:721`) en kötü durumu listenin uzunluğundan hesaplar; on bitle 3687 bayt, 3900'ün altında (O3).
 8. 00175:
    - gövdeler 00173 + tek dizi düzenlemesi;
    - Down `leave:read`'li satır varken 55000, yokken 00173'ün gövdeleri bayt bayt;
@@ -12530,7 +12542,8 @@ CONTROL taşır.
 - süre: uzun `paid` blok doğumu, geriye dönük onaylı `paid` kayıt hastalığı çıkarsatır; giderilemez (seçim 4, A8);
 - imlecin gerisinde onaylanan kayıt o yürüyüşte yoktur (seçim 3);
 - RMS M17-47'ye dek hafta kilidini göremez (seçim 5);
-- yeni kapsam çerez sınırını aşar; kod çerez kararına bağlıdır (seçim 9).
+- ~~yeni kapsam çerez sınırını aşar; kod çerez kararına bağlıdır~~ — bedel kalktı: bit kümesiyle on kapsam 3687 bayttır, sınır
+  3900 (seçim 9; koordinatör kararı, 2026-12-25, `81ed6803`).
 
 **Kapsam dışı.**
 - `/v1`'den izin yazması ve kararı: D1'in dışındadır (S6); M17-47 yalnız kilit yayılımıdır (ADR 0054 notu).
