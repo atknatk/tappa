@@ -10259,7 +10259,7 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
 | M17-45 | `/v1`: ~~izin~~ onaylı iznin okunması | aynı izin sözlüğü ve sınıflar (HR-REF §5.3/8); ~~D2'ye göre oluşturma ve onay~~ — taslak kart aşağıda (*"M17-45 — `/v1`: onaylı iznin okuması"*; koordinatör kararı (a), 2026-12-25: yalnız onaylı izin, yazma yok) — **2026-12-25 (ADR 0054 §4'ün notu):** yalnız onaylı iznin okuması (Taptime → RMS; kapsam (ad önerisi `leave:read`, ad ve onay cümlesi kullanıcı onayına bağlı)); RMS izin isteği yazmaz, onay Taptime'da; RMS'in istek yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (30 Aralık paketi U1, sorulmaz) | HR-REF §5.3/8, §5.4 D2 | — | iki |
 | M17-46 | Düzeltmelerin sürümlü akışı | manuel kayıt, iptal ve onaylar okunabilir olur; ADR 0028 K-6'nın değişikliği (kullanıcı kararı + ADR 0028 notu) | HR-REF §5.3/2 | — | iki |
 | M17-47 | ~~API'den onay ve ret;~~ yalnız kilit yayılımı (D6) | ~~`flag`, talep ve izin için onay ve ret;~~ dış sistemin kilidi Tappa'daki yazmaları durdurur ya da işaretler (D6) — ayrı kart: *"M17-47 — `/v1`: RMS'in hafta kilidi ve kilitli haftanın dokunuşu"* (aşağıda, 3. yazım; kapsam (a), koordinatör 2026-12-25); M17-47q kuyrukların kilit hatasını ayrıca düzeltir — **2026-12-25 (ADR 0054 §4'ün notu):** yalnız kilit yayılımı (RMS → Taptime; kapsam (ad önerisi `weeks:write`, ad ve onay cümlesi kullanıcı onayına bağlı); kilitli haftaya geç dokunuş yazılır ve `flag`); onay, ret ve iptal Taptime'da; RMS'in karar ve iptal yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (30 Aralık paketi U2–U3, sorulmaz) | HR-REF §5.3/4, §5.3/6; §5.4 ~~D3,~~ D6 | — | iki |
-| M17-48 | Faz F kapanışı ve M17 kapanışı | büyük testler bir kez; KF/KM pilotu; M17'nin kapanış notu | — | — | iki |
+| M17-48 | Faz F kapanışı ve M17 kapanışı | büyük testler bir kez; KF/KM pilotu; M17'nin kapanış notu — taslak kart aşağıda (*"M17-48 — Faz F kapanışı ve M17 kapanışı"*; pilot demo verisinde senaryo testi, üretim pilotu kullanıcı adımı — S3) | — | — | iki |
 
 > **M17-43 uygulama notu (2026-12-24, dal `m17-43-employment`).**
 > - **Alt kaynak:** `GET`/`PUT /v1/employees/{ref}/employment` (`internal/handler/api/employment.go`, domain
@@ -13127,6 +13127,135 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 - Tap ve sonuç ekranları.
 
 ---
+
+## M17-48 — Faz F kapanışı ve M17 kapanışı (taslak kart, 1. yazım)
+
+> **Durum: TASLAK — kod yok (2026-12-25).** Kart, M17-41'in kapanış biçimini Faz F'ye uygular ve M17'nin fazlar arası kapanış notunu
+> ekler. Hazırlığı koordinatörün istediği yerel kontrol listesidir. Atıflar ortak dalın `ab6fef2c`'sinedir; kapanış her satırı yeniden okur.
+> S1, S3, S5 ve S6 koordinatörün kararıdır (2026-12-25). S2 ve S7 koordinatörün sorusudur, S4 kullanıcının sorusudur; üçü de
+> cevaplanmadı (aşağıda *"Kararlar ve sorular"*). **Hiçbir satır CI onu göstermeden kapanmaz.**
+
+- **Bağımlılık:** S1 (a) ve S2 (a)'nın kapsamında şu kartlar birleşmiş olmalı:
+  - M17-42 (00166), M17-43 (00167), M17-46 (00168), M17-53, M17-47q;
+  - M17-44 (00173, 00174);
+  - M17-45 (Parça 1 indi; Parça 2: 00175, `leave:read`);
+  - M17-47 (00176; U6, U10 ve U12'ye bağlı, S2).
+
+  M17-44b (00177), M17-54, M17-55 ve M17-56 bu kartın dışındadır (S1).
+- **Kırmızı çizgi:** hepsi (güvenlik denetimi).
+- **Araç:** agent `tappa-security-auditor` · **Mercek: iki**
+- **Commit:** `docs(plan): close M17 phase F` ve ayrı commit olarak `docs(plan): close M17`. Pilot senaryo testi, kodu olduğu için ayrı
+  bir `test(...)` commit'idir.
+
+**Amaç.** Faz F'nin tek seferlik büyük doğrulaması, demo verisiyle pilot ve iki not: Faz F'nin kapanış notu ve M17'nin fazlar arası
+kapanış notu. M17 **kodda** kapanır, **canlıda** kapanmaz. Canlıya çıkış Q13 kapısının ve kullanıcının dört sözünün (H1–H4) arkasındadır.
+Kapanış notunun ilk cümlesi bu ayrımı söyler.
+
+**Kapsam — kapanış (M17-41'in biçimi).**
+- **Büyük testler bir kez, CI'da, faz sonunda** (kullanıcının kuralı, 2026-12-19). Tam `-race`, mutasyon seti ve `make check` Faz F'nin
+  kartları birleştikten sonra **tek** koşuda koşar; yanlarında `make check-sandbox`, `make restore-check`, `make audit` ve `android`.
+  Mutasyon ve dikilmiş kontrol testleri `make check`'in süitinin içindedir; ayrı mutasyon adımı yoktur (koordinatör kararı,
+  2026-12-24). Yerelde yalnız hedefli testler ve saniyelik kapılar koşar. Yeşil, gerekli her işin SUCCESS olması demektir, SKIPPED
+  değil; koşan ve atlanan sayıları yazılır.
+- **Tap yolu:** Faz F'nin tap yoluna dokunabilen tek kartı M17-47'dir: kilitli haftaya geç dokunuş `flag` olur (U6). U6 "evet" ise
+  yeni vakalar `TestDecide_` önekli tablolara girer ve CLAUDE.md §5'e guardrail paragrafı yazılır (kullanıcı onayı). U6 "hayır" ise ya
+  da M17-47 kapanışa girmezse (S2) tap yolu değişmez; tablolar ve tap goldenları aynen geçer.
+- **Goldenlar:** bayt aynılığı yalnız `TestHoldinglessPanels_AreByteIdenticalToTheGolden` ve
+  `TestHoldinglessViews_AreByteIdenticalToTheGolden` için iddia edilir. Bağlı işletmede (`tenants.rms_connected_at` dolu) değişen yüzler
+  M17-54/55'indir; S1 (a)'da ikisi bu kapanışta yoktur.
+- **Devir:** Faz F'nin devir notları ve *"Faz F'ye devir — yeri yok"* listesi (M17-41'in kapanış notu taslağı) yeniden okunur. Yerini
+  bulmayan madde M17'nin kapanış notundaki *"M17 sonrası"* listesine gider (S7).
+
+**Kapsam — pilot (S3, karar).** Pilot, demo verisi üzerinde bir uçtan uca **senaryo testidir**. Seed'in iki demo işletmesinde,
+CI'ın veritabanında koşar.
+- **Akış:** bağlı işletmenin sırası: işaret (`op_set_rms_connected`) → `PUT` ve `GET /v1/employees/{ref}/employment` → `GET /v1/shifts`
+  → onaylı iznin okuması (M17-45) → bir iptal ve akışta sürüm 2 olayı (`op_set_feed_corrections`, 00168) → `GET /v1/manual-records` →
+  M17-47 kapanıştaysa RMS'in hafta kilidi ve kilitli haftaya dokunuş. Son adım anahtarları kapatır: önce akış, sonra işaret.
+- **Kimlik:** bekleyen kapsamların grant'i ürün yolundan doğmaz (`ab6fef2c`), test onu sahip bağlantısıyla tohumlar (M17-44'ün
+  `seedPendingGrant` emsali). API anahtarı yolu kapsam sormaz.
+- **Yeni bağımlılık yok.** Testin adı kod yazılırken konur ve bu satıra yazılır; büyük koşuya girer.
+- **Üretim pilotu bu kartın değildir.** Kullanıcı ve ops adımıdır. İşletme başına, deploy'dan sonra, her biri ayrı ve tarihli kullanıcı
+  sözüyle yapılır; Q13 kapısına ve H1–H4'e bağlıdır (aşağıda satır 21). M17-37'nin parity yayını emsalidir.
+
+**Kapsam — M17'nin kapanış notu.**
+- **Faz tablosu:** A–F'nin her biri için kapanış CI koşusu, güvenlik denetiminin aralığı, son migration ve `main`'e alınma durumu.
+- **Açık sorular:**
+  - *Açık sorular* tablosunun açık kalanları adıyla yazılır: Q68 (bloklamaz), Q71 ve Q72 (M17 dışı; M17-56, Q72'nin izin isteme
+    yarısını karşılar, U5).
+  - Q79'un satırı M17-42'nin cevabına (2026-12-24) çevrilir; tabloda hâlâ *"açık — Faz F"* yazar.
+- **PAGES §D eşlemesi:** her grubun durumu. Faz F'nin bu tabloda satırı yoktur; not bunu söyler.
+- **`main` önkoşulları tek listede:** Q13 kapısı, `m17-main-prep` birleştirmesi (fast-forward değil), H1–H4, Faz F'nin deploy listesi
+  (`deploy/README.md`, *"Faz F deploy listesi"*) ve Faz A, B, D'nin listeleri.
+- **M17 sonrası:** numarasız *"Sonra"* listesi ve yeri olmayan devir maddeleri, her biri kaynağının satırıyla (S7).
+- **`state.md`:** ledger, *"ŞU AN"* ve oturum notu. Kart `done` olmadan önce lens ve üçüncü göz ONAY'ı gerekir.
+
+**Kabul — kontrol listesi.** Her satır kanıtını bir testin ya da bir CI koşusunun adıyla verir. Bu taslağın yazıldığı gün hiçbir satır
+kapalı değildir.
+
+| # | Kapı | Kapanış koşulu ve kanıtı | Sahibi | Durum (2026-12-25) |
+|---|---|---|---|---|
+| 1 | **Büyük testler bir kez** | Yukarıdaki tek koşu, numarasıyla. Faz F'nin bütün kartları birleştikten sonra koşar (S1, S2). | koordinatör | açık — M17-45 Parça 2'yi, M17-47'yi (S2) ve pilot testini bekler |
+| 2 | **Katalog** | `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist` dökümden satır satır okunur (`TAPPA_PRIVCATALOG_DUMP=1`). Faz F'nin satırları: 00166 (iki `op_*` yazarı, `tenants`'ın iki sütunu), 00167, 00168 (`tappa_feedwriter`'ın sütun düzeyi okuması), 00173, 00175, 00176. | yapıcı | açık — 00175, 00176 |
+| 3 | **Rota envanteri ve askı** | Panel: `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`, `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`. `/v1`: `TestEmployees_SuspensionClassesAreSection10` ve her yeni rotanın kapsam satırı (`internal/handler/api/scope.go`): `/v1/shifts`, M17-45'in okuması, M17-47'nin kilit yazması. | yapıcı | açık |
+| 4 | **Tap yolu** | Yukarıdaki *Tap yolu* maddesi; satır 1'in koşusu. | yapıcı · kullanıcı (§5 metni, U6) | açık — U6, S2 |
+| 5 | **Goldenlar** | Yukarıdaki *Goldenlar* maddesi; satır 1'in koşusu. | yapıcı | açık |
+| 6 | **OAuth kapsamları** | Kapalı küme, çerez bit konumları (8 `shifts:read`, 9 `leave:read`, 10 `weeks:write`; `TestOAuthRequest_TheScopeBitsAreFrozen`), en kötü çerez boyu (`TestOAuthRequest_TheCookieHasASizeBound`, hesaplanır), bekleyen liste (`TestOAuthScope_PendingUserApprovalIsAGate`, `TestOAuthScope_EveryUnapprovedSentenceIsPending`). Kapanış her kapsamın durumunu tek tabloda yazar: onaylı mı, bekliyor mu. Çıkış yalnız koordinatörün USER onayını yazdığı değişiklikte olur (U12). | yapıcı · kullanıcı (cümleler) | açık — S5'in listesi `ab6fef2c`'de; `leave:read` M17-45 Parça 2 ile, `weeks:write` M17-47 ile |
+| 7 | **Geri alma (Down)** | Her Faz F migration'ının Down'u: satırsızda temiz, satırlıda 55000 (satır tutan dosyada), `tappa_app`'le 42501. Testleri: `TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165`, `TestEmployment00167_TheDown`, `TestFeedVoids00168_TheDown`, `TestShiftsRead00173_TheDown`, `TestShifts00174_ThePeriodIndexGoesBack`. 00175 ve 00176'nın testleri kartları birleşince adıyla okunur. | yapıcı | açık — 00175, 00176 |
+| 8 | **Migration numarası** | Ayırma tablosu (`deploy/README.md`, *"Migration numarası ayırma tablosu"*) `main`'e, M16 Faz H'ye (00169–00172) ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | açık |
+| 9 | **Deploy bölümü** | *"Faz F — deploy günü"* bölümü Faz F'nin bütün dosyalarını sıra, kilit ve `lock_timeout` satırlarıyla taşır; 00174'ün üretim satır sayımı adımı dahil. | yapıcı · koordinatör | açık — 00175, 00176 |
+| 10 | **Plan maliyeti** | Ölçümler tek tabloda, CI günlüğünden okunur (`gh run view <id> --log`, adım *"The seed's query plans, printed"*). (a) `/v1/shifts`'in imleç ve aralık ölçümü (`TestShiftsAPI_TheRangeIsAnIndexCondition`, ölçer ve loglar, sınamaz; M17-44'ün adlı bedeli bu koşuyu anar). (b) 00168'in sentetik kilit süresi (`TestFeedVoids00168_HowLongItsLocksAreHeld_Small`, `TestFeedVoids00168_HowLongItsLocksAreHeld_Medium`; sayılar `-v` ile basılır). | yapıcı | açık |
+| 11 | **Kapsam ölçümü** (S6) | Faz E'nin kapsam adımı aynen koşar (`internal/domain/overtime`, `internal/domain/parity`). Faz F yeni bir saf domain paketi eklemedi; not bunu söyler. | koordinatör | açık — satır 1'in koşusu |
+| 12 | **Güvenlik denetimi** | `tappa-security-auditor` Faz F'nin birleşmiş diff'ini (`3f79c9a5`'ten Faz F'nin son ucuna) okur. Odaklar: §4.3 (sürüm 2 olayı append-only, `punch_events`'in yazarları), §4.5 (`/v1` okumalarının iki kemeri, `op_*` yazarları), §7 (OAuth ve `/v1` 503 sınıfları), K6 (izin tipi `/v1`'e çıkmaz, U7). Bulgu varsa düzeltilir ve yeniden denetlenir. | koordinatör (ajan) · yapıcı (düzeltme) | açık |
+| 13 | **Kişisel veri taraması** | M17-45 izin tipini değil sınıfı basar; U7 cevaplanana dek (b). Tarama değişmez. U7 tipi açarsa (Q13 hukuk turundan sonra) tarama genişler ve satır yeniden açılır. | yapıcı | açık — U7 |
+| 14 | **ADR notları** | ADR 0054: bütün maddeler kabul edilmiş ya da tarihli; taslak notlar M17-44'ünki (30 Aralık'ta kullanıcıya bilgi) ve M17-47'ninkidir. ADR 0047: çerez ve bekleyen liste notları yazıldı. ADR 0052'ye *"Faz F kapandı"* notu iskelet olarak yazılır, kullanıcının kabulünü bekler. | koordinatör · kullanıcı (kabul) | açık |
+| 15 | **CLAUDE.md** (S4) | Faz F'nin §3 satırları yok: `employmentapi.go`, RMS işareti, akış anahtarı, `/v1/shifts`, manuel kayıt okuması. U6 "evet" ise §5'in guardrail paragrafı. Q96 usulü: ayrı `docs(claude)` commit'i, kullanıcı onayıyla. | koordinatör · kullanıcı | açık — S4 |
+| 16 | **Kart durum satırları** | Bayat satırlar düzeltilir: M17-53'ün durumu (*"CI bekliyor"*; kodu `f49b2f9d` ile ortak dalda), *Açık sorular*'da Q79, Faz F tablosunun M17-44 ve M17-45 satırları. | yapıcı | açık |
+| 17 | **Devir** | Yukarıdaki *Devir* maddesi; yerini bulmayan madde M17 kapanış notuna (S7). | yapıcı | açık — S7 |
+| 18 | **Adlı bedeller (özet)** | Faz F kartlarının adlı bedelleri tek listede (aşağıda). | yapıcı | açık |
+| 19 | **Pilot senaryo testi** (S3) | Yukarıdaki *Kapsam — pilot*; büyük koşuda yeşil. | yapıcı | açık — kod yok |
+| 20 | **M17'nin kapanış notu** | Yukarıdaki *Kapsam — M17'nin kapanış notu*. | yapıcı · koordinatör | açık |
+| 21 | **Üretim pilotu ve yayın** | Bu kartın kapanış koşulu **değildir**; adıyla açık durur. Q13 kapısı, H1 (canlıya çıkış), H2 (`main`), H3 (işletme başına anahtar), H4 (üretimde OAuth kapsamları); deploy listesinin geri alma provası ve 00168'in üretim kopyasında kilit ölçümü; duyuru metni onayı. Faz D ve E'nin kullanıcı adımları da burada listelenir: parity yayını, T22 (a) sayımı, ADR 0052 *"Faz E kapandı"* kabulü. | kullanıcı · ops | **kullanıcı adımı** |
+
+**Adlı bedeller (özet).** Faz F kartlarının kendi adlandırdığı bedellerdir, kapanış onları yeniden okur:
+- `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi bekleyen kapsam listesine bakmaz. Kod yalnız kemerli `Approve`'dan gelir, refresh
+  yalnız daraltır (ADR 0047'nin 2026-12-25 notları).
+- `/v1/shifts`'in mekân süzgeci planda süzgeçtir, indeks koşulu değildir (M17-44 Kabul 14).
+- M17-44b'ye dek bağlı işletmede plan panelden yazılmaya devam eder (M17-44 seçim 5).
+- M17-47'ye dek RMS Taptime'ın hafta kilidini `/v1`'den göremez (M17-45).
+- M17-54 düşerse bağlı işletmede *"iki yazar"* kalır (M17-54'ün durum satırı).
+- Kişi kümesini çağırandan alan sorgular görünüm taşımaz; yeni bir çağıran kümeyi görünüme göre süzmek zorundadır (M17-41'in Faz F'ye
+  bıraktığı adlandırılmış bedel).
+
+**Kararlar ve sorular (2026-12-25).**
+- **S1 — 30 Aralık cevaplarına bağlı kartlar bu kapanışa girmez. karar (koordinatör yetkisiyle, 2026-12-25): (a).**
+  - Bu kartlar M17-44b, M17-54, M17-55 ve M17-56'dır; kodları 30 Aralık'taki kullanıcı cevabından sonra başlar.
+  - M17-48 Faz F'yi D1–D6'nın kartlarıyla kapatır.
+  - Dört kart kapanış notunda *"30 Aralık cevabına bağlı, Faz F dışı"* diye adıyla durur. M17-54/55/56 kendi durum satırında zaten
+    *"Faz F'nin dışındadır"* der.
+  - Cevap "evet" gelirse kartların kendi ek kapanışı ve onun tek büyük koşusu olur. Bunun bedeli ikinci bir büyük koşudur.
+- **S2 — M17-47 gecikirse kapanıştan çıkar mı?** *Tür: koordinatörün plan sorusu* (sıra ve kapsam; kullanıcı kararı gerektirmez).
+  **Öneri (a):** U6/U10/U12 kapanış gününe dek gelmezse M17-47 kapanıştan çıkar ve Faz F *"D6 hariç kapandı"* diye yazılır. Çıkanlar:
+  D6 (a) (RMS kilidi ve geç dokunuşun `flag`'i), panelin bağlı işletmedeki kilit kapanışı, `weeks:write`, 00176, motor adımı ve vakaları.
+  M17-47q M17-47'yi beklemeden indi. (b) kapanış M17-47'yi bekler.
+- **S3 — Pilot. karar (koordinatör yetkisiyle, 2026-12-25): (a)** demo verisi üzerinde senaryo testi (*Kapsam — pilot*). Üretim pilotu
+  kullanıcı ve ops adımıdır, Q13 ve H1–H4'e bağlıdır (satır 21). Gerekçe: README'nin Q13 kapısı M17'nin, Faz F dahil, `main`'e
+  birleştirilmeyeceğini söyler; üretim pilotu bu kartın içinde yapılamaz.
+- **S4 — CLAUDE.md §3'ün Faz F satırları.** *Tür: kullanıcı sorusu* (Q88/Q91/Q96 usulü). **Öneri (a):** kapanışta yapıcı önerir,
+  kullanıcı onaylar, ayrı `docs(claude)` commit'iyle yazılır. (b) satırsız kalır.
+- **S5 — Onay cümlesi onaylanmamış kapsamlar verilebiliyordu. karar (koordinatör yetkisiyle, 2026-12-25): (a), uygulandı (`ab6fef2c`).**
+  - `employment:read`, `employment:write`, `manual-records:read` ve `shifts:read` bekleyen listededir.
+  - Koruma testi `TestOAuthScope_EveryUnapprovedSentenceIsPending`'dir: her kapsam ya onaylıdır ya bekler.
+  - ADR 0047'ye 2026-12-25 notu yazıldı; rehber 10. baskıdadır (dal `m17-pending-doc-touch`).
+  - M17-45 Parça 2 listeye `leave:read`'i, M17-47 `weeks:write`'ı ekler.
+- **S6 — Kapsam ölçümü. karar (koordinatör yetkisiyle, 2026-12-25): (a).** Faz E'nin adımı aynen koşar. Faz F'de doğan yeni dizinler
+  yalnız `internal/domain/retention` (M16-63, M17'nin değil) ve `test/dbenv`'dir; %90 hedefi `internal/oauth` ve `internal/handler/api`
+  için konmamıştır.
+- **S7 — Yeri olmayan devir maddeleri.** *Tür: koordinatörün plan sorusu.* Maddeler: bordro ihracı, `/v1`'in fazla mesai ve iptal
+  uçları, ad normalizasyonu ve pasif çalışanın yeniden açılması. **Öneri (a):** M17'nin kapanış notunda *"M17 sonrası — numarasız"*
+  listesine yazılır, her biri kaynağının satırıyla. (b) her biri için şimdi bir kart açılır.
+
+**Kapsam dışı.** Canlıya çıkış, `main`'e birleştirme, işletme başına anahtar açılışı ve üretimde kapsam verilmesi (H1–H4; her biri ayrı
+kullanıcı sözü); 30 Aralık kartlarının kodu (S1); Q13'ün işi.
 
 ## Kabul testleri eşlemesi (PAGES §D)
 
