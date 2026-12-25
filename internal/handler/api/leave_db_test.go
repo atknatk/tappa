@@ -16,8 +16,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
-	"github.com/atknatk/tappa/internal/domain/leave"
 )
 
 // connectRMS marks b connected to its RMS (00166's mark, the gate) and clears the mark when the test ends: 00166's Down
