@@ -20,17 +20,18 @@ package db
 // THE SIZES ARE ASSUMPTIONS, NOT PRODUCTION'S (no live data, copy or row count was read): small 1,000 punch_events over 10
 // tenants, medium 100,000 over 100, large 1,000,000 over 1,000. The CI database's own rows sit under the synthetic ones and
 // are counted in the log. Large runs only with TAPPA_LOCKHOLD_LARGE=1, which CI does not set: a rolled-back million-row seed
-// leaves a million dead tuples in the shared database's punch_events (other packages' scans read them until autovacuum),
-// and the seed lengthens the window in which this test holds the tables every parallel package taps through. Without it the
-// log prints large as a LINEAR EXTRAPOLATION from medium, labelled as such: the only statements whose cost grows with the
-// table are the Down's two full scans of punch_events (its refusal's EXISTS and punch_events_v1 added back VALID).
+// leaves a million dead tuples in the shared database's punch_events (other packages' scans read them until autovacuum), and
+// the seed lengthens the window in which this test holds the tables every parallel package taps through. Without it the
+// medium test's log prints large as a LINEAR EXTRAPOLATION from medium's Down, labelled as such: the only statements whose
+// cost grows with the table are the Down's two full scans of punch_events (its refusal's EXISTS and punch_events_v1 added
+// back VALID).
 //
-// ISOLATION. Each size is its own subtest with its own opTx (REPEATABLE READ, rolled back), so the tables are held for one
-// size at a time and released between sizes. lockForDowns runs first, before any snapshot (its comment says why). The
-// seed is written with session_replication_role = replica, which sets aside the feed's append-only and writer triggers and
-// the foreign keys for the seed alone; the CHECKs still bind every row. The rollback removes the seed and the walked
-// sections together -- nothing is truncated, nothing commits, and no column is dropped (00168 adds and drops none), so no
-// attnum is spent.
+// ISOLATION. Each size is its own top-level test with its own opTx (REPEATABLE READ, rolled back), so the tables are held
+// for one size at a time and released between sizes; a subtest may not take opTx (TestTablesLock_IsTakenOncePerTestTree).
+// lockForDowns runs first, before any snapshot (its comment says why). The seed is written with session_replication_role =
+// replica, which sets aside the feed's append-only and writer triggers and the foreign keys for the seed alone; the CHECKs
+// still bind every row. The rollback removes the seed and the walked sections together -- nothing is truncated, nothing
+// commits, and no column is dropped (00168 adds and drops none), so no attnum is spent.
 
 import (
 	"context"
@@ -56,13 +57,12 @@ type lhSize struct {
 	name    string
 	events  int
 	tenants int
-	large   bool
 }
 
 var lhSizes = []lhSize{
-	{"small", 1_000, 10, false},
-	{"medium", 100_000, 100, false},
-	{"large", 1_000_000, 1_000, true},
+	{"small", 1_000, 10},
+	{"medium", 100_000, 100},
+	{"large", 1_000_000, 1_000},
 }
 
 // lhStatements splits a goose section into the statements goose sends: a StatementBegin/End block is one statement, and
@@ -268,82 +268,102 @@ func lhCount(t *testing.T, ctx context.Context, tx pgx.Tx, table string) int64 {
 	return n
 }
 
-// TestFeedVoids00168_HowLongItsLocksAreHeld (B13): for each size, the Down and then the Up of 00168 on the seeded
-// database, each statement timed; the log carries the hold of each section and its slowest statements. The one
-// assertion is a generous ceiling on each section.
-func TestFeedVoids00168_HowLongItsLocksAreHeld(t *testing.T) {
-	up, down := opMigrationSections(t, fvFile)
-	upStmts, downStmts := lhStatements(up), lhStatements(down)
-	for name, c := range map[string]struct {
+// lhSections returns 00168's Up and Down split as goose sends them, after the premises: the split drops no line of SQL,
+// and each section opens with the 1 s lock_timeout and holds lhLock.
+func lhSections(t *testing.T) (up, down []string) {
+	t.Helper()
+	upText, downText := opMigrationSections(t, fvFile)
+	up, down = lhStatements(upText), lhStatements(downText)
+	for _, c := range []struct {
+		name    string
 		section string
 		stmts   []string
-	}{"Up": {up, upStmts}, "Down": {down, downStmts}} {
+	}{{"Up", upText, up}, {"Down", downText, down}} {
 		var joined []string
 		for _, s := range c.stmts {
 			joined = append(joined, lhCode(s)...)
 		}
 		if want := lhCode(c.section); !slices.Equal(joined, want) {
-			t.Fatalf("PREMISE: the split of 00168's %s does not cover its SQL: %d lines split, %d in the section", name, len(joined), len(want))
+			t.Fatalf("PREMISE: the split of 00168's %s does not cover its SQL: %d lines split, %d in the section", c.name, len(joined), len(want))
 		}
 		if len(c.stmts) < 3 || !lhIs(c.stmts[0], "SET LOCAL lock_timeout = '1s';") ||
 			!slices.ContainsFunc(c.stmts, func(s string) bool { return lhIs(s, lhLock) }) {
-			t.Fatalf("PREMISE: 00168's %s does not open with the lock_timeout and hold %q", name, lhLock)
+			t.Fatalf("PREMISE: 00168's %s does not open with the lock_timeout and hold %q", c.name, lhLock)
 		}
 	}
-	dsn := opOwnerDSN(t)
-	var mediumDownHold time.Duration
-	var mediumRows int64
-	for _, size := range lhSizes {
-		t.Run(size.name, func(t *testing.T) {
-			if size.large && os.Getenv("TAPPA_LOCKHOLD_LARGE") != "1" {
-				if mediumRows > 0 {
-					rows := int64(size.events) + (mediumRows - int64(lhSizes[1].events))
-					est := time.Duration(float64(mediumDownHold) * float64(rows) / float64(mediumRows))
-					t.Logf("B13 %s: NOT MEASURED (TAPPA_LOCKHOLD_LARGE unset). LINEAR EXTRAPOLATION from medium's Down: "+
-						"%d punch_events rows -> Down hold ~%s; the Up's hold does not grow with the tables (no scan of them)",
-						size.name, rows, est.Round(time.Millisecond))
-				}
-				t.Skip("large is measured only with TAPPA_LOCKHOLD_LARGE=1")
-			}
-			ctx, tx := opTx(t)
-			lockForDowns(t, ctx, tx, fvDownTables)
-			opRunSection(t, ctx, tx, fvSetAsideSQL, "set the committed corrections aside")
-			base := lhCount(t, ctx, tx, "punch_events")
-			seed := lhSeed(t, ctx, tx, size)
-			rows, tenants := lhCount(t, ctx, tx, "punch_events"), lhCount(t, ctx, tx, "tenants")
-			t.Logf("B13 %s: seeded %d events over %d tenants in %s; punch_events now %d rows (%d the CI database's own), tenants %d",
-				size.name, size.events, size.tenants, seed.Round(time.Millisecond), rows, base, tenants)
+	return up, down
+}
 
-			for _, sec := range []struct {
-				name  string
-				stmts []string
-			}{{"Down", downStmts}, {"Up", upStmts}} {
-				timings, hold, held := lhRun(t, ctx, tx, dsn, "00168 "+sec.name+" ("+size.name+")", sec.stmts)
-				for _, tb := range fvDownTables {
-					if !slices.Contains(held, tb) {
-						t.Errorf("the watcher never saw %s held in ACCESS EXCLUSIVE during the %s", tb, sec.name)
-					}
-				}
-				var total time.Duration
-				for _, tm := range timings {
-					total += tm.took
-				}
-				slowest := slices.Clone(timings)
-				slices.SortFunc(slowest, func(a, b lhTiming) int { return int(b.took - a.took) })
-				var top []string
-				for _, tm := range slowest[:min(3, len(slowest))] {
-					top = append(top, fmt.Sprintf("%s %q", tm.took.Round(10*time.Microsecond), tm.label))
-				}
-				t.Logf("B13 %s %s: %d statements, %s in all; HELD after the LOCK %s (commit not included); slowest: %s",
-					size.name, sec.name, len(timings), total.Round(10*time.Microsecond), hold.Round(10*time.Microsecond),
-					strings.Join(top, "; "))
-				if hold > lhCeiling {
-					t.Errorf("00168's %s held its locks %s at %s, above the %s ceiling", sec.name, hold, size.name, lhCeiling)
-				}
-				if size.name == "medium" && sec.name == "Down" {
-					mediumDownHold, mediumRows = hold, rows
-				}
+// lhMeasure seeds size in its own opTx (rolled back), walks 00168's Down and then its Up statement by statement, logs
+// each section's hold and slowest statements, and asserts the ceiling. It reaches the tables lock once, through opTx, and
+// never from a loop or a func literal (TestTablesLock_IsTakenOncePerTestTree): each size is its own top-level test, so
+// the tables are held for one size at a time. It returns the Down's hold and the punch_events rows it scanned.
+func lhMeasure(t *testing.T, size lhSize) (downHold time.Duration, rows int64) {
+	t.Helper()
+	upStmts, downStmts := lhSections(t)
+	dsn := opOwnerDSN(t)
+	ctx, tx := opTx(t)
+	lockForDowns(t, ctx, tx, fvDownTables)
+	opRunSection(t, ctx, tx, fvSetAsideSQL, "set the committed corrections aside")
+	base := lhCount(t, ctx, tx, "punch_events")
+	seed := lhSeed(t, ctx, tx, size)
+	rows = lhCount(t, ctx, tx, "punch_events")
+	t.Logf("B13 %s: seeded %d events over %d tenants in %s; punch_events now %d rows (%d the CI database's own), tenants %d",
+		size.name, size.events, size.tenants, seed.Round(time.Millisecond), rows, base, lhCount(t, ctx, tx, "tenants"))
+	for _, sec := range []struct {
+		name  string
+		stmts []string
+	}{{"Down", downStmts}, {"Up", upStmts}} {
+		timings, hold, held := lhRun(t, ctx, tx, dsn, "00168 "+sec.name+" ("+size.name+")", sec.stmts)
+		for _, tb := range fvDownTables {
+			if !slices.Contains(held, tb) {
+				t.Errorf("the watcher never saw %s held in ACCESS EXCLUSIVE during the %s", tb, sec.name)
 			}
-		})
+		}
+		var total time.Duration
+		for _, tm := range timings {
+			total += tm.took
+		}
+		slowest := slices.Clone(timings)
+		slices.SortFunc(slowest, func(a, b lhTiming) int { return int(b.took - a.took) })
+		var top []string
+		for _, tm := range slowest[:min(3, len(slowest))] {
+			top = append(top, fmt.Sprintf("%s %q", tm.took.Round(10*time.Microsecond), tm.label))
+		}
+		t.Logf("B13 %s %s: %d statements, %s in all; HELD after the LOCK %s (commit not included); slowest: %s",
+			size.name, sec.name, len(timings), total.Round(10*time.Microsecond), hold.Round(10*time.Microsecond),
+			strings.Join(top, "; "))
+		if hold > lhCeiling {
+			t.Errorf("00168's %s held its locks %s at %s, above the %s ceiling", sec.name, hold, size.name, lhCeiling)
+		}
+		if sec.name == "Down" {
+			downHold = hold
+		}
 	}
+	return downHold, rows
+}
+
+// TestFeedVoids00168_HowLongItsLocksAreHeld_Small (B13): 1,000 events over 10 tenants.
+func TestFeedVoids00168_HowLongItsLocksAreHeld_Small(t *testing.T) {
+	lhMeasure(t, lhSizes[0])
+}
+
+// TestFeedVoids00168_HowLongItsLocksAreHeld_Medium (B13): 100,000 events over 100 tenants. It also logs large's linear
+// extrapolation from its own Down, since large is measured only on demand.
+func TestFeedVoids00168_HowLongItsLocksAreHeld_Medium(t *testing.T) {
+	hold, rows := lhMeasure(t, lhSizes[1])
+	large := lhSizes[2]
+	at := int64(large.events) + (rows - int64(lhSizes[1].events))
+	est := time.Duration(float64(hold) * float64(at) / float64(rows))
+	t.Logf("B13 %s: LINEAR EXTRAPOLATION from medium's Down, not a measurement: %d punch_events rows -> Down hold ~%s; "+
+		"the Up's hold does not grow with the tables (no scan of them)", large.name, at, est.Round(time.Millisecond))
+}
+
+// TestFeedVoids00168_HowLongItsLocksAreHeld_Large (B13): 1,000,000 events over 1,000 tenants, only with
+// TAPPA_LOCKHOLD_LARGE=1 (the file's header says why CI does not set it).
+func TestFeedVoids00168_HowLongItsLocksAreHeld_Large(t *testing.T) {
+	if os.Getenv("TAPPA_LOCKHOLD_LARGE") != "1" {
+		t.Skip("large is measured only with TAPPA_LOCKHOLD_LARGE=1; medium's log carries its linear extrapolation")
+	}
+	lhMeasure(t, lhSizes[2])
 }
