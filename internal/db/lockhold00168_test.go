@@ -15,7 +15,9 @@ package db
 //     does, so the section's own LOCK is granted at once. In production that wait is bounded by the 1 s lock_timeout, and a
 //     long reader makes the file give up with 55P03 and change nothing.
 //   - A second connection samples pg_locks while each section runs and reports which relations this backend held in
-//     ACCESS EXCLUSIVE mode -- the four tables, from the other side, not from the transaction's own view.
+//     ACCESS EXCLUSIVE mode. That proves little here: lockForDowns already holds the four tables before the section starts,
+//     so the watcher sees them whatever the section does. The guarantee that the section takes its own locks is the
+//     PREMISE in lhRun -- a section that never runs lhLock fails the test.
 //
 // THE SIZES ARE ASSUMPTIONS, NOT PRODUCTION'S (no live data, copy or row count was read): small 1,000 punch_events over 10
 // tenants, medium 100,000 over 100, large 1,000,000 over 1,000. The CI database's own rows sit under the synthetic ones and
