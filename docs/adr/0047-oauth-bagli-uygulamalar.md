@@ -1723,7 +1723,8 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   kümesi; hiçbiri kalmadıysa `invalid_scope`), yani token yanıtı çıkarılan kapsamı listelemez. Kod takası da aynı kesişimi yazar (`Server.ExchangeCode`: onay ile takas arasında daraltılan uygulamanın onayı ve ilk çifti
   yalnız kalan kapsamları taşır; hiçbiri kalmadıysa `invalid_grant` ve kod harcanır), panelin *Connected apps* kartı da onayın kapsamlarını
   uygulamanın canlı kümesiyle keserek gösterir (üçüncü göz DÜŞÜK, 2026-12-25). Adlandırılmış artık: istemcinin
-  kümesi refresh işleminden önce kilitsiz okunur; o anda yarışan bir daraltmada yanıtın `scope`'u eski kümeyi gösterebilir —
-  yetki genişlemez, çözümleyici kullanımda yine canlı kümeyle keser. **Adlandırılmış bedel:** uygulama yeniden genişletilirse eski token
+  kümesi refresh ve kod takası işlemlerinden önce kilitsiz okunur (`AuthenticateClient`); o anda yarışan bir daraltmada yanıtın
+  `scope`'u eski kümeyi gösterebilir, takasta onay satırı da az önce çıkarılmış kapsamı taşıyabilir — yetki genişlemez, çözümleyici
+  kullanımda yine canlı kümeyle keser, kart da her okumada canlı kümeyle keser. **Adlandırılmış bedel:** uygulama yeniden genişletilirse eski token
   sahibinin **onayladığı** kapsamı geri alır — onaylamadığını asla. Üretimde bir uygulamaya kapsam vermek ayrı bir
   kullanıcı kararıdır; operatör ekranı yoktur.

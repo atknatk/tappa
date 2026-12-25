@@ -50,8 +50,9 @@ func TestOAuthServerDB_ARefreshAfterANarrowingMintsOnlyWhatTheAppStillHas(t *tes
 // TestOAuthServerDB_AnExchangeAfterANarrowingGrantsOnlyWhatTheAppStillHas: the owner consents to employees:read and
 // employees:write; the operator narrows the app to employees:read before the code is exchanged (the registry row as
 // op_set_oauth_client_scopes leaves it) and the client is authenticated afresh, as the token endpoint does on every
-// call. The token response, the grant row and the access token row carry [employees:read] alone. Narrowed to a set the
-// consent shares nothing with, the exchange is invalid_grant and no grant is born. CONTROL: with no narrowing the
+// call. The token response, the grant row, the access token row and the grant_created trail row carry [employees:read]
+// alone. Narrowed to a set the consent shares nothing with, the exchange is invalid_grant, no grant is born and the
+// business's earlier connection lives. CONTROL: with no narrowing the
 // exchange answers both, in the response and in the grant row.
 func TestOAuthServerDB_AnExchangeAfterANarrowingGrantsOnlyWhatTheAppStillHas(t *testing.T) {
 	ctx := context.Background()
@@ -85,6 +86,10 @@ func TestOAuthServerDB_AnExchangeAfterANarrowingGrantsOnlyWhatTheAppStillHas(t *
 		if got := liveGrantScopes(w); !slices.Equal(got, want) {
 			t.Fatalf("the grant row's scopes %v, want %v", got, want)
 		}
+		if n := w.count(`SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = $2
+		                 AND detail->'scopes' = '["employees:read"]'::jsonb`, w.tenant, ActionGrantCreated); n != 1 {
+			t.Fatalf("%d grant_created rows naming [employees:read] alone, want 1", n)
+		}
 		// The row, not the resolver: the resolver cuts a dropped scope at use anyway (00167), so only the row shows
 		// what the exchange wrote.
 		var access []string
@@ -98,8 +103,11 @@ func TestOAuthServerDB_AnExchangeAfterANarrowingGrantsOnlyWhatTheAppStillHas(t *
 		}
 	})
 
+	// The refusal sits before the supersede and commits the consumption: the business's live connection survives it,
+	// and the code is spent -- re-widening the app does not let it be exchanged again.
 	t.Run("narrowed to nothing the consent has", func(t *testing.T) {
 		w := newServerWorld(t)
+		w.connect(ScopeTimesheetsRead)
 		code, v := w.approve(both...)
 		w.exec(`UPDATE oauth_clients SET allowed_scopes = $2 WHERE id = $1`, w.client.ID, []string{ScopeTimesheetsRead})
 		disjoint, err := w.srv.AuthenticateClient(ctx, w.client.ID, w.secret)
@@ -109,8 +117,22 @@ func TestOAuthServerDB_AnExchangeAfterANarrowingGrantsOnlyWhatTheAppStillHas(t *
 		if _, err := w.srv.ExchangeCode(ctx, ctx, disjoint, code, v, nil); !is(err, ErrInvalidGrant) {
 			t.Fatalf("an exchange with no consented scope left: %v, want invalid_grant", err)
 		}
-		if n := w.liveGrants(); n != 0 {
-			t.Fatalf("%d live grant(s) after the refused exchange, want 0", n)
+		if got := liveGrantScopes(w); !slices.Equal(got, []string{ScopeTimesheetsRead}) {
+			t.Fatalf("the live grant after the refused exchange carries %v, want the earlier connection's [timesheets:read]", got)
+		}
+		if n := w.count(`SELECT count(*) FROM oauth_codes WHERE tenant_id = $1 AND consumed_at IS NOT NULL AND grant_id IS NULL`, w.tenant); n != 1 {
+			t.Fatalf("%d spent code(s) without a grant after the refusal, want 1 (the refusal commits the consumption)", n)
+		}
+		w.exec(`UPDATE oauth_clients SET allowed_scopes = $2 WHERE id = $1`, w.client.ID, []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeTimesheetsRead})
+		widened, err := w.srv.AuthenticateClient(ctx, w.client.ID, w.secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.srv.ExchangeCode(ctx, ctx, widened, code, v, nil); !is(err, ErrInvalidGrant) {
+			t.Fatalf("the refused code presented again after a re-widening: %v, want invalid_grant", err)
+		}
+		if got := liveGrantScopes(w); !slices.Equal(got, []string{ScopeTimesheetsRead}) {
+			t.Fatalf("the live grant after the second presentation carries %v, want [timesheets:read]", got)
 		}
 	})
 }
