@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math/bits"
 	"net/url"
 	"slices"
 	"strings"
@@ -26,6 +27,15 @@ import (
 // 🔴 THE CONTENT IS NOT A SECRET (the challenge is a hash, the state is the client's) -- the
 // signature only stops tampering. The VALUE is still on the never-log list (ADR 0047 §7.4): it carries
 // the client's state.
+//
+// 🔴 THE SCOPES TRAVEL AS ONE INTEGER (ADR 0047's note of 2026-12-25): the cookie's "sb" is a bit set over
+// scopeBits, never the words. Its decoder refuses -- ErrRequestInvalid, the "start again from the app"
+// page -- a set with no bit, a bit past the list and a bit whose word is no longer in the closed set; it
+// never drops a bit to keep the rest, so an unreadable set grants nothing rather than a part. A bit
+// for a scope the client is not (or no longer) registered for opens, and Recheck refuses it (V6:
+// invalid_scope, the cookie cleared) -- the cookie never stands for the registry. A cookie of the
+// earlier shape (the words under "s", signed under request/v1) fails the signature under request/v2
+// and opens as ErrRequestInvalid too: the same answer as an expired one, no 500, no grant.
 
 // RequestCookieName is the cookie's name; RequestCookiePath its path (the panel's, like the session's)
 // and RequestMaxAge its life (§7.3: ten minutes).
@@ -36,29 +46,100 @@ const (
 	// MaxRequestCookieBytes bounds the cookie's name, "=" and value together: browsers keep a cookie
 	// of about 4096 bytes and drop a larger one silently, which would lose the request between the
 	// sign-in and the page. The worst case V2, V6 and V7 admit (a 512-byte URI, every scope of the
-	// closed set, a 1024-byte state of characters JSON escapes) seals to 3875 bytes with the
-	// name since 00167's three scopes (M17-43; 3796 with five); the bound refuses anything past it
-	// (ErrRequestTooLarge) should a rule widen. 3900 with the attributes (Path, Max-Age, HttpOnly,
-	// Secure, SameSite: about 60 bytes) stays under RFC 6265 §6.1's 4096.
+	// closed set, a 1024-byte state of characters JSON escapes) sealed to 3875 bytes with the name
+	// while the scopes travelled as words (00167's eight). Since the bit set (ADR 0047's note of
+	// 2026-12-25) the scopes cost the digits of one integer: the same worst case seals to 3686 bytes
+	// with eight scopes and 3688 with sixteen (TestOAuthRequest_TheCookieHasASizeBound computes it
+	// from scopeBits' length). The bound refuses anything past it (ErrRequestTooLarge) should a rule
+	// widen. 3900 with the attributes (Path, Max-Age, HttpOnly, Secure, SameSite: about 60 bytes)
+	// stays under RFC 6265 §6.1's 4096.
 	MaxRequestCookieBytes = 3900
 )
 
 // ResponseTypeCode is V3's one value.
 const ResponseTypeCode = "code"
 
-// Request is one validated authorization request -- the cookie's content.
+// Request is one validated authorization request -- what the cookie stands for. Its wire form is
+// requestWire.
 type Request struct {
+	ClientID     uuid.UUID
+	RedirectURI  string
+	ResponseType string
+	Method       string
+	Challenge    string
+	// Scopes is canonical (sorted, unique, known, not empty) -- V6's answer.
+	Scopes []string
+	// State is the client's state ("" when it sent none -- an empty state is none).
+	State string
+	// Created is when the request was validated, the cookie's age; this process's clock, never a
+	// database lifetime.
+	Created int64
+}
+
+// requestWire is the cookie's JSON. ScopeBits is the scopes' bit set over scopeBits; the key "sb" is
+// not the earlier "s", so no decoder reads one shape as the other.
+type requestWire struct {
 	ClientID     uuid.UUID `json:"c"`
 	RedirectURI  string    `json:"r"`
 	ResponseType string    `json:"t"`
 	Method       string    `json:"m"`
 	Challenge    string    `json:"x"`
-	Scopes       []string  `json:"s"`
-	// State is the client's state ("" when it sent none -- an empty state is none).
-	State string `json:"st,omitempty"`
-	// Created is when the request was validated, the cookie's age; this process's clock, never a
-	// database lifetime.
-	Created int64 `json:"at"`
+	ScopeBits    uint64    `json:"sb"`
+	State        string    `json:"st,omitempty"`
+	Created      int64     `json:"at"`
+}
+
+// scopeBits is the cookie's bit order: the scope at index i is bit 1<<i. APPEND-ONLY and SEPARATE from
+// KnownScopes (whose order is the sort, which moves when a word is added): a position, once given, is
+// never reused, reordered or removed -- a retired scope keeps its place and its bit is then refused
+// (it is no longer Known). A new scope of the closed set takes the next position. TestOAuthRequest_
+// TheScopeBitsAreFrozen pins every position and that the list is the closed set, nothing more.
+var scopeBits = []string{
+	ScopeTimesheetsRead,    // 0
+	ScopeEmployeesRead,     // 1
+	ScopeEmployeesWrite,    // 2
+	ScopeLocationsWrite,    // 3
+	ScopePunchesRead,       // 4
+	ScopeEmploymentRead,    // 5
+	ScopeEmploymentWrite,   // 6
+	ScopeManualRecordsRead, // 7
+}
+
+// scopeMaskOf is the bit set of a canonical scope list; false for an empty, non-canonical or unknown
+// one (V6 never hands one over -- the seal refuses to write what V6 would not have admitted).
+func scopeMaskOf(scopes []string) (uint64, bool) {
+	if len(scopes) == 0 || !slices.Equal(scopes, Canonical(scopes)) || len(scopeBits) > 64 {
+		return 0, false
+	}
+	var m uint64
+	for _, s := range scopes {
+		i := slices.Index(scopeBits, s)
+		if i < 0 || !Known(s) {
+			return 0, false
+		}
+		m |= 1 << uint(i)
+	}
+	return m, true
+}
+
+// scopesOfMask is the canonical scope list of a bit set; false -- and no list -- for a set with no bit,
+// a bit past scopeBits, or a bit whose word is not in the closed set. Never a part of the set.
+func scopesOfMask(m uint64) ([]string, bool) {
+	if m == 0 || len(scopeBits) > 64 || m>>uint(len(scopeBits)) != 0 {
+		return nil, false
+	}
+	out := make([]string, 0, bits.OnesCount64(m))
+	for i, s := range scopeBits {
+		if m&(1<<uint(i)) == 0 {
+			continue
+		}
+		if !Known(s) {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	slices.Sort(out)
+	return out, true
 }
 
 var (
@@ -73,12 +154,26 @@ var (
 
 // SealRequest is the cookie's value: base64url(JSON) "." base64url(HMAC(request label || JSON)).
 // The JSON is written without HTML escaping (<, > and & stay one byte each, not six): the value is a
-// cookie, never markup, and escaping would let a state of 1024 such bytes alone fill it.
+// cookie, never markup, and escaping would let a state of 1024 such bytes alone fill it. Scopes that
+// are not V6's canonical answer are ErrRequestInvalid: nothing is written.
 func (h *Hasher) SealRequest(r Request) (string, error) {
+	m, ok := scopeMaskOf(r.Scopes)
+	if !ok {
+		return "", ErrRequestInvalid
+	}
+	return h.sealWire(requestWire{
+		ClientID: r.ClientID, RedirectURI: r.RedirectURI, ResponseType: r.ResponseType, Method: r.Method,
+		Challenge: r.Challenge, ScopeBits: m, State: r.State, Created: r.Created,
+	})
+}
+
+// sealWire seals the wire form as it stands (the size bound included) -- the tests' way to seal a bit
+// set no Request can hold.
+func (h *Hasher) sealWire(w requestWire) (string, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(r); err != nil {
+	if err := enc.Encode(w); err != nil {
 		return "", errors.New("oauth: encode the pending request")
 	}
 	b := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
@@ -91,8 +186,9 @@ func (h *Hasher) SealRequest(r Request) (string, error) {
 
 // OpenRequest verifies a cookie value -- the signature in constant time, then the age (at most
 // RequestMaxAge, not ahead of now by more than a minute), then every field against the rule that
-// let it in (§4.2's list, items 4-8: V3-V7 as the cookie holds them). It does not reread the
-// registry: the caller re-runs V1, V2 and V6's client half against the live client.
+// let it in (§4.2's list, items 4-8: V3-V7 as the cookie holds them; the scopes through
+// scopesOfMask). It does not reread the registry: the caller re-runs V1, V2 and V6's client half
+// against the live client.
 func (h *Hasher) OpenRequest(v string, now time.Time) (Request, error) {
 	body64, sig64, ok := strings.Cut(v, ".")
 	if !ok || body64 == "" || sig64 == "" {
@@ -106,24 +202,28 @@ func (h *Hasher) OpenRequest(v string, now time.Time) (Request, error) {
 	if err != nil || !hmac.Equal(sig, h.mac(labelRequest, string(body))) {
 		return Request{}, ErrRequestInvalid
 	}
-	var r Request
+	var w requestWire
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&r); err != nil {
+	if err := dec.Decode(&w); err != nil {
 		return Request{}, ErrRequestInvalid
 	}
-	created := time.Unix(r.Created, 0)
+	created := time.Unix(w.Created, 0)
 	if now.Sub(created) > RequestMaxAge || created.Sub(now) > time.Minute {
 		return Request{}, ErrRequestExpired
 	}
-	if r.ClientID == uuid.Nil || r.RedirectURI == "" || r.ResponseType != ResponseTypeCode || r.Method != MethodS256 ||
-		!ValidChallenge(r.Challenge) || !ValidState(r.State) {
+	if w.ClientID == uuid.Nil || w.RedirectURI == "" || w.ResponseType != ResponseTypeCode || w.Method != MethodS256 ||
+		!ValidChallenge(w.Challenge) || !ValidState(w.State) {
 		return Request{}, ErrRequestInvalid
 	}
-	if s, err := ParseScope(strings.Join(r.Scopes, " ")); err != nil || !slices.Equal(s, r.Scopes) {
+	scopes, ok := scopesOfMask(w.ScopeBits)
+	if !ok {
 		return Request{}, ErrRequestInvalid
 	}
-	return r, nil
+	return Request{
+		ClientID: w.ClientID, RedirectURI: w.RedirectURI, ResponseType: w.ResponseType, Method: w.Method,
+		Challenge: w.Challenge, Scopes: scopes, State: w.State, Created: w.Created,
+	}, nil
 }
 
 // RequestDigest is rd: hex HMAC(request-digest label || the cookie's value) -- what the consent page

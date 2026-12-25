@@ -401,6 +401,10 @@ func TestOAuthConsentDB_ACookieOverwrittenInAnotherTabRefusesTheFirstPage(t *tes
 // with the state and writes no code; an expired cookie, a tampered one and a missing one are refused
 // with no redirect; the operator removing the matched URI or disabling the app in between makes the
 // approval Taptime's error page (no redirect); narrowing the app's scopes in between is invalid_scope.
+// startAgainFromTheApp is problemOAuthChanged's title as the page draws it: a pending request that does
+// not open -- expired, tampered, or of the cookie's earlier shape -- is answered with it.
+const startAgainFromTheApp = "This request changed — start again from the app"
+
 func TestOAuthConsentDB_ADeniedOrRecheckedRequest(t *testing.T) {
 	f := newConsentFixture(t)
 	b := f.browser()
@@ -423,7 +427,8 @@ func TestOAuthConsentDB_ADeniedOrRecheckedRequest(t *testing.T) {
 	// Expired: eleven minutes later.
 	rd = open("late")
 	f.set(func(f *consentFixture) { f.clock = f.clock.Add(11 * time.Minute) })
-	if rec := b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {rd}}); rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" {
+	if rec := b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {rd}}); rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" ||
+		!strings.Contains(htmlOf(t, rec), startAgainFromTheApp) {
 		t.Fatalf("an expired cookie: %d", rec.Code)
 	}
 	if rec := b.do(http.MethodGet, oauthContinueHref, nil); rec.Code != http.StatusBadRequest {
@@ -433,9 +438,14 @@ func TestOAuthConsentDB_ADeniedOrRecheckedRequest(t *testing.T) {
 	// Tampered.
 	rd = open("tamper")
 	b.cookies[oauth.RequestCookieName] = b.cookies[oauth.RequestCookieName][:20] + "x" + b.cookies[oauth.RequestCookieName][21:]
-	if rec := b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {rd}}); rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" {
+	if rec := b.do(http.MethodPost, oauthAuthorizeHref, url.Values{"decision": {"allow"}, "rd": {rd}}); rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" ||
+		!strings.Contains(htmlOf(t, rec), startAgainFromTheApp) {
 		t.Fatalf("a tampered cookie: %d", rec.Code)
 	}
+	// A cookie of the earlier shape (the scopes as words, before ADR 0047's note of 2026-12-25) is not
+	// driven here: it is ErrRequestInvalid in oauth's TestOAuthRequest_AnUnreadableScopeSetIsRefused, and
+	// readPending answers every ErrRequestInvalid as the tampered cookie above -- 400, the "start again"
+	// page, no redirect, no code.
 	// The scopes narrowed in between -> invalid_scope at the registered URI.
 	rd = open("narrowed")
 	f.exec(`UPDATE oauth_clients SET allowed_scopes = '{timesheets:read}' WHERE id = $1`, f.client)

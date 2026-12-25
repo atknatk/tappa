@@ -10299,7 +10299,8 @@ ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki di
 >   kartın sırası korunan okuyucularına iki `/v1` yeri); 00167'nin Down'unda çalıştıran rol kontrolü `LOCK`'tan önceye alındı;
 >   `OperatorDB.SetOAuthClientScopes` kaldırıldı (ekranı yok, tüketici arayüzü olmayan metot havuzda durmaz; serbest fonksiyon
 >   kalır); OpenAPI örnek hikâyesine istihdam PUT/GET'i, §4.7 tablosuna iki istihdam hücresi; **bekleyen istek çerezinin sınırı
->   3800 → 3900** (sekiz kapsamla en kötü durum 3875 bayt, test birebir sabitler; ADR 0047 notu). Takip
+>   3800 → 3900** (sekiz kapsamla en kötü durum 3875 bayt, test birebir sabitler; ADR 0047 notu; 2026-12-25'ten beri kapsamlar bit
+>   kümesi, en kötü durum 3686 bayt — ADR 0047'nin aynı tarihli notu). Takip
 >   commit'i: kullanıcısı olmayan `db.SetOAuthClientScopes` silindi, ifadesi testlerde durur (ekranıyla operator.go'ya döner).
 > - **Açık kalan:** ADR 0054 notu (ADR bu ağaçta yok, M17-42'nin karar dalında).
 
