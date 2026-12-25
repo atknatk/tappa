@@ -7581,8 +7581,9 @@ yeni bir kişisel veri tablosu eklemez (00163–00168'de `CREATE TABLE` yok), bu
 
 ### Ayrılmış numaralar 00169–00178 — durum (2026-12-25, bütün uzak dallar)
 
-Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168 ile 00169–00172'yi taşır. Bu bölüm tabloyu
-değiştirmez (M17-44'ün birleşmesi 00173–00177 satırını ve 00173, 00174'ün kilit satırlarını getirir). 00173–00177'nin sahipleri koordinatörün 2026-12-25 numaralamasıdır: M17-44'ün indeks dosyası 00177'den 00174'e
+Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168, 00169–00172, 00173–00177 ve 00178'i taşır. Bu
+bölüm tabloyu değiştirmez, dosyaların durumunu söyler. 00173–00178'in sahipleri koordinatörün 2026-12-25 numaralamasıdır (00178: M17-44b
+K-e, plan kısmı): M17-44'ün indeks dosyası 00177'den 00174'e
 yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `git ls-tree --name-only <dal> db/migrations/` ile okundu:
 
 | Numara | Sahibi | Durum |
