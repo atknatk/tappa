@@ -76,7 +76,9 @@ func TestOvertimeRowSet_TheMonthsWeeksDecideTheRows(t *testing.T) {
 // TestOvertimeRowSet_TheHomeUnitAndTheView (choices 2 and 4, Kabul 2's last line, Kabul 3, Kabul 4's first two lines):
 // the home unit is the row in force on the month's last calendar day -- M17-08's named cost: a move effective 06-29
 // carries all of June -- and a row is the view's when that unit's venue is in it. A person with no unit row is a row of
-// head office's view alone, with no home unit.
+// head office's view alone, with no home unit. M17-43 lifts M17-40 choice 4's named cost (Kabul 12): a /v1 placement now
+// writes the person's first unit row (source 'api', 00167), and the resolver reads it as it reads any row -- the
+// "mover" and "stayer" rows below carry no source, because no reader of the unit history looks at it.
 func TestOvertimeRowSet_TheHomeUnitAndTheView(t *testing.T) {
 	a := uuid.MustParse("00000000-0000-4000-8000-0000000000a1")
 	b := uuid.MustParse("00000000-0000-4000-8000-0000000000b1")

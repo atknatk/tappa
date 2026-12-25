@@ -944,6 +944,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// which the grid's lock tests commit -- the same set-aside lifts them.
 			down = weekLockSetAsideSQL + "\n" + down
 		}
+		if n == employmentMigration {
+			// M17-43: 00167's Down refuses while a unit row is 'api' or an OAuth row carries one of its three scopes, and
+			// the /v1 employment tests commit both -- set aside the same way.
+			down = employmentSetAsideSQL + "\n" + down
+		}
 		if n == businessDayMigration {
 			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
 			// tests commit them -- set aside the same way.
@@ -958,6 +963,16 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// M16-04: 00109's Down refuses while a row carries a client, and the tap page writes one on
 			// every row other packages' tests commit -- set aside the same way (clSetAside's statements).
 			down = clSetAsideSQL + "\n" + down
+		}
+		if n == fvMigration {
+			// M17-46: 00168's Down refuses while a void's event or a dismissal of its key exists; a test that opens a
+			// business's switch and commits a void would commit one -- set aside the same way.
+			down = fvSetAsideSQL + "\n" + down
+		}
+		if n == opRMSMarkMigration {
+			// M17-42: 00166's Down refuses while a business carries a mark, and the operator E2E tests commit
+			// marks they clear in their cleanup -- set aside the same way (cleared in the walk's transaction).
+			down = opRMSMarkSetAsideSQL + "\n" + down
 		}
 		if n == returnedMarkMigration {
 			// M17-07: 00139's Down refuses while a person carries the returned mark, and the billing and unarchive

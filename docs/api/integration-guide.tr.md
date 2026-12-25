@@ -1,6 +1,6 @@
 # Taptime entegrasyon API'si — entegrasyon rehberi
 
-Rehber 5. baskı (2026-11-15), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
+Rehber 7. baskı (2026-12-24), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
 `GET /v1/guide.tr.md` adresinde sunar; asıl metin olan İngilizcesi — bölüm bölüm aynı belge —
 `GET /v1/guide.md` adresindedir. Makinenin okuduğu sözleşme `GET /v1/openapi.yaml` adresindeki
 OpenAPI 3.1 belgesidir; bu rehber onu açıklar ve ikisinin aynı şeyi söylediği her yerde ikisi
@@ -126,7 +126,9 @@ onun için taşıdığı `punchId`'yi ve dokunuşun şu an bir punch olup olmad�
 ### 1.5 API'nin yapmadıkları (sürüm 1)
 
 - Punch yazmaz, punch iptal etmez ya da düzeltmez: düzeltmeler işveren tarafından Taptime
-  panelinde yapılır ve bir v1 punch'ı hiç değişmez (`version` hep `1` kalır).
+  panelinde yapılır ve akışa girmiş bir punch hiç değişmez. Taptime işletme için akışta
+  düzeltmeleri açtıysa, işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir
+  (`version` `2`, `status` `voided`); açmadıysa `version` hep `1` kalır.
 - Departmanlar için ayrı uçları yoktur (KM'nin bir departmanı bir lokasyondur) ve bir lokasyonu
   silemez.
 - Webhook'u yönetmez: uç nokta, adresi ve imza anahtarı işletme sahibinindir, Taptime panelindedir.
@@ -223,6 +225,7 @@ OpenAPI belgesinin her işlemi, cevaplayabildiği kodları tam olarak `x-error-c
 | `not_found` | 404 | Böyle bir kaynak yok (ayrıca: bilinmeyen bir yol ya da yolun almadığı bir yöntem). |
 | `email_unavailable` | 409 | İşletmenin başka bir aktif çalışanı bu e-posta adresine sahip. |
 | `already_activated` | 409 | Çalışan zaten aktive olmuş. |
+| `week_locked` | 409 | Ev lokasyonu kilitli bir haftada değişecekti; hiçbir şey değişmedi ([5.7](#employees-employment)). |
 | `idempotency_key_reused` | 422 | Idempotency-Key başka bir istekle kullanılmış. |
 | `validation_failed` | 422 | Sözleşmenin reddettiği bir gövde alanı ya da yolun referansı. |
 | `timezone_mismatch` | 422 | Lokasyonun saat dilimi işletmeninki olmalı. |
@@ -504,7 +507,8 @@ KM, `DEP-1` ("Production") departmanını aynı biçimde yazar: KM'nin bir depar
   `employeeCode`'u `77` olan bir çalışan `employeeCode` olmadan yazılırsa `employeeCode: null` ile
   cevaplanır — sonraki punch'ları ve bir ortak şirketin rehberi de `null` taşır. Tuttuğunuz her
   alanı her seferinde gönderin. (Öteki isteğe bağlı alan `externalRef`'in kendine ait bir değeri
-  yoktur: gönderilmezse yoldaki referanstır.)
+  yoktur: gönderilmezse yoldaki referanstır.) İstihdam alt kaynağı da yerine koyar, iki
+  adlandırılmış istisnayla ([5.7](#employees-employment)).
 - **Adres**: tek, düz bir ASCII adres (görünen ad yok, boşluk yok, en çok 254 karakter).
   İşletmenin bir yöneticisinin adresi **422** alır (`reason` `administrator_address`). İşletmenin
   başka bir **aktif** çalışanındaki adres **409 `email_unavailable`** alır: hiçbir şey
@@ -648,6 +652,48 @@ dokunuşları reddedilir, geçmişi kalır.
 - `GET /v1/employees/{ref}` referanstaki aktif çalışanı, aktif olan yoksa en son pasifleştirilmiş
   olanı cevaplar; işletme referansı hiç tutmadıysa 404.
 
+<a id="employees-employment"></a>
+### 5.7 İstihdam: ev lokasyonu, sözleşme ve ödeme tipi
+
+`PUT /v1/employees/{ref}/employment` bir çalışanın ev lokasyonunu, istihdam bilgilerini ve ödeme
+tipini yazar, `GET /v1/employees/{ref}/employment` okur. İkisi de yalnız RMS'ine bağlı bir
+işletmeye açılır; başka her işletmede yol, bilinmeyen rota mesajıyla **404 `not_found`**'tur.
+Kendi kapsamları vardır, `employment:write` ve `employment:read` ([13.2](#oauth-scopes)):
+`employees:write` onları açmaz.
+
+| Alan | Tür | |
+|---|---|---|
+| `locationRef` | dize, isteğe bağlı | Ev lokasyonunun referansı ([bölüm 4](#locations)). Gönderilmezse ev lokasyonu korunur. |
+| `employmentType` | `full_time`, `part_time`, `probation` ya da `null` | Gönderilmezse `null`. |
+| `registrationStatus` | `registered`, `unregistered` ya da `null` | Gönderilmezse `null`. Deneme süresindeki bir çalışanın kayıt durumu yoktur. |
+| `contractHours` | ondalık dize ya da `null` | Haftalık saat, `"0"` ile `"9999.99"` arası, en çok iki ondalık. Gönderilmezse `"0"`. |
+| `standardHoursPerDay` | ondalık dize ya da `null` | `"0"`'dan büyük, en çok `"24"`. Gönderilmezse `"8"`. |
+| `payType` | `hourly`, `daily` ya da `monthly` | `payTypeFrom` ile birlikte gönderilir. Gönderilmezse ödeme tipi korunur. |
+| `payTypeFrom` | tarih | `payType`'ın sayıldığı ilk gün, `YYYY-MM-DD`. |
+| `hireDate` | tarih ya da `null` | `YYYY-MM-DD`. Gönderilmezse `null`. |
+
+- **Bir `PUT` yerine koyar, iki adlandırılmış istisnayla**: gönderilmeyen bir `locationRef` ev
+  lokasyonunu, gönderilmeyen bir `payType` ödeme tipini korur; gönderilmeyen her öteki alan boşalır.
+  `locationRef` ya da `payType` için açık bir `null` **422** alır (`reason` `type`); `payTypeFrom`
+  olmadan `payType`, ya da `payType` olmadan `payTypeFrom`, 422 alır (`reason` `required`).
+- Saatler **dizedir**: `"37.5"`, asla `37.5` değil — bir JSON sayısı 422 alır.
+- **Yeni bir `locationRef` çalışanı hemen taşır** ve departmanını boşaltır (işletme Taptime
+  panelinde bir departman seçer). Ev birimi **sonraki Pazartesi'den** sayılır — ya da henüz ev birimi
+  olmayan bir çalışan için, işletmenin kilitlediği en geç haftadan sonra, işe giriş haftasının
+  Pazartesi'sinden (`hireDate` yoksa bu haftanınkinden). Kilitli bir haftada sayılacak bir değişiklik
+  **409 `week_locked`** alır ve hiçbir şeyi değiştirmez. Cevaptaki `unitFrom`, en yeni ev biriminin
+  sayıldığı Pazartesi'dir.
+- İşletmenin tutmadığı bir `locationRef` — başka bir işletmeninki dahil — **404 `not_found`** alır
+  (*"This business has no location with that reference."*); hiçbir şey değişmez.
+- Bir dönemin başladığı gün olan bir `payTypeFrom` o dönemi yerinde değiştirir; onu kapsayan dönem
+  bir gün önce biter. Aynı günden aynı tip hiçbir şeyi değiştirmez. Cevaptaki `payType` ve
+  `payTypeFrom` en yeni dönemindir.
+- `terminationDate` **salt okunurdur** — arşivlenmiş bir çalışanın son çalışma günü. Bir `PUT`
+  gövdesinde 422 alır (`reason` `unknown_field`). Arşivlenmiş bir çalışana `PUT` 422 alır (`field`
+  `ref`); `GET` onları okur.
+- Aynı gövde yeniden hiçbir şeyi değiştirmez: **200**. İşletme askıdayken bir `PUT` **403
+  `tenant_suspended`** alır.
+
 <a id="feed"></a>
 ## 6. Punch akışı
 
@@ -724,8 +770,8 @@ anından itibaren reddedilir.
 | Alan | |
 |---|---|
 | `id` | `pch_…` — punch; iki kapsamda ve iki şirketin akışında aynı. |
-| `version` | v1'de her zaman `1`. |
-| `status` | v1'de her zaman `valid`: hiçbir punch iptal edilmez (`voided` hiç üretilmez). |
+| `version` | `1`; işverenin iptal ettiği bir punch için `2`, yalnız Taptime işletme için akışta düzeltmeleri açtıysa. |
+| `status` | `valid`; bir punch'ın `2` sürümünde `voided`: işveren onu iptal etti. Düzeltmeler açık değilken `voided` hiç üretilmez. |
 | `punchTime` | Dokunuşun anı (UTC): telefonun beyan ettiği an, beyan etmediyse Taptime'ın kendi anı — bugün her zaman Taptime'ınki ([6.1](#feed-what)). |
 | `recordedAt` | Punch'ın akışa girdiği an (UTC); onaylanan bir flag için onayın anı. |
 | `channel` | `nfc` ya da `qr`. |
@@ -766,6 +812,12 @@ anından itibaren reddedilir.
   bir sistem 16 saat öder.
 - API ile oluşturulan bir çalışanın Taptime'da ev lokasyonu yoktur; bu yüzden Taptime'ın kendi
   raporları onun punch'larını "başka bir lokasyonda" diye işaretlemez.
+- `voided` bir öğe aynı punch'tır: aynı `id`, `version` `2` ve `1` sürümünün alanları olduğu
+  gibi; `recordedAt` iptal edildiği andır. Punch'ı sayımlarınızdan çıkarın. Akışta punch'tan sonra
+  kendi yeri vardır; bu yüzden punch'ı çoktan geçmiş bir imleç de onu okur ve webhook onu bir punch
+  gibi teslim eder. Bir punch en çok bir kez iptal edilir. Taptime bir işletme için düzeltmeleri
+  ancak entegratörü sisteminin `version` `2` ve `voided` okuduğunu doğruladıktan sonra açar;
+  açılmadan önce ya da kapalıyken yapılan bir iptal hiç gelmez.
 
 <a id="feed-paging"></a>
 ### 6.4 Akışı okumak
@@ -796,8 +848,8 @@ repeat:
 - Akışın sonunun ötesindeki bir imleç **400** alır. Sunucunun verdiği bir imleç için bu, yalnız
   Taptime'ın verisi sayaçları ileri alınmadan bir yedekten geri yüklendiğinde olur: durun ve
   Taptime'a bildirin — sessizce beklemeyin.
-- `id` + `version` ile tekilleştirin: akış her punch'ı kapsam başına bir kez verir, ama bir webhook
-  onu yeniden teslim edebilir ([bölüm 10.7](#webhook-duplicates)).
+- `id` + `version` ile tekilleştirin: akış bir punch'ın her sürümünü kapsam başına bir kez verir,
+  ama bir webhook onu yeniden teslim edebilir ([bölüm 10.7](#webhook-duplicates)).
 
 Hikâyede KF `location` kapsamını okur: bir KM çalışanı olan Joe Valletta'da giriş yaptı, Jane (KF)
 de.
@@ -1386,7 +1438,7 @@ Taptime'ın, bir entegrasyonun varsayabileceğinden farkları. Her madde açıkl
 
 1. Aktivasyon dokunuşu **punch değildir**: ilk punch, çalışanın ikinci dokunuşudur. Aktivasyon yalnız çalışanın **kendi şirketinin** bir plaketinde tamamlanır. ([5.2](#employees-activation))
 2. `flag` olarak karara bağlanmış bir dokunuş akışa yalnız **işveren şirketin bir yöneticisi onaylarsa**, onay anında girer; reddedilen hiç gelmez. ([6.1](#feed-what))
-3. v1'de `version` her zaman `1`'dir ve `voided` hiç üretilmez. ([6.3](#feed-punch))
+3. `version` `1`'dir ve `voided` hiç üretilmez; Taptime işletme için akışta düzeltmeleri açtıysa işverenin iptal ettiği bir punch `version` `2`, `status` `voided` olarak yeniden gelir. ([6.3](#feed-punch))
 4. Ek alanlar: `channel` (`nfc` | `qr`), `direction` (`in` | `out` — işverende kaydedilen yön) ve `directionSource` (`auto` | `employee` — onun Taptime'ın dokunuş anında hesapladığı yön olup olmadığı); `tagId` her iki kanalda doludur. ([6.3](#feed-punch))
 5. `punchTime` dokunuşun anıdır — telefonun beyan ettiği an, beyan etmediyse Taptime'ın kendi anı (Taptime'ın dokunuş sayfası bugün hiçbir an beyan etmez); beyan edilen bir an varsayılan olarak 120 saniyeye kadar gecikmeyle `ok`'tur (işletme bunu değiştirebilir), tavan 72 saattir; `recordedAt` sunucunun kaydettiği andır. ([6.1](#feed-what))
 6. 60 saniye içindeki tekrar dokunuş punch değildir — kişi bazlı, **iki şirketin plaketleri arasında da** — ve 60 saniye beyan edilen anlarda ya da Taptime'ın kendi saatinde, hangisi yakınsa, sayılır: bir istemci çevrimdışı bir kuyruktan iki dokunuşu arka arkaya gönderirse ikincisi, beyan edilen anları daha uzak olsa da, kaybolur. ([6.1](#feed-what))
@@ -1458,6 +1510,9 @@ kaydedilmesini isteyin.
 | `employees:write` | `PUT /v1/employees/{ref}`, `DELETE /v1/employees/{ref}`, `POST /v1/employees/{ref}/resend-activation` |
 | `locations:write` | `PUT /v1/locations/{ref}` |
 | `punches:read` | `GET /v1/punches` (akış ve geçmiş sorgusu) |
+| `employment:read` | `GET /v1/employees/{ref}/employment` |
+| `employment:write` | `PUT /v1/employees/{ref}/employment` |
+| `manual-records:read` | Ayrılmıştır; bu sürümde hiçbir rota onunla açılmaz. |
 
 - **Hiçbir kapsam bir başkasını içermez**: `employees:write`, `GET /v1/employees`'u açmaz.
 - `GET /v1/business` her kapsamdan bir tokena açıktır ([13.9](#oauth-api)).
@@ -1673,3 +1728,5 @@ başına dakikada 600.
 | 3 | 2026-10-22 | §6.3: bir punch `directionSource`'u (`auto` \| `employee` \| `null`) taşır — `direction`'ı kimin: Taptime'ın dokunuş anında hesapladığı yön mü, değil mi. Örnekler ve imzanın bilinen cevabı onu taşır. §3: sürüm 1 içinde yanıtlara ve webhook gövdelerine alan eklenebilir — tanımadığınızı yok sayın. 1. ve 2. baskının yanıt şemaları kapalıydı (`additionalProperties: false`); bu baskı bütün yanıt ve webhook şemalarını açar; istek gövdeleri kapalı kalır. |
 | 4 | 2026-11-14 | §9 yeni: `GET /v1/timesheets`, işletmenin kendi çalışanlarının bir bordro dönemindeki sayılan çalışma süresi, yerel gün gün — Taptime'ın kendi raporunun rakamları. 9 ile 12 arasındaki bölümler artık 10 ile 13 arasıdır. §3.1: `details.maxDays`; §3.5: `timesheetMaxDays`. |
 | 5 | 2026-11-15 | §13 yeni: OAuth ile bağlanan uygulamalar — kayıt, yetkilendirme isteği ve onay, kod takası, yenileme, iptal, kapsamlar, `GET /v1/business` ve tokenla `/v1`'de değişenler; "Bu rehberdeki değişiklikler" artık §14'tür. §2.2: `X-Request-Id` OAuth öneklerini de reddeder. §3.4, §3.5: `requestsPerGrantPerMinute`, `requestsPerAppPerMinute`. §1.5: API'de OAuth vardır. |
+| 6 | 2026-12-24 | §5.7 yeni: `GET` ve `PUT /v1/employees/{ref}/employment` — RMS'ine bağlı bir işletmede bir çalışanın ev lokasyonu, istihdam bilgileri ve ödeme tipi, yeni kapsamlar `employment:read` ve `employment:write` altında (§13.2; `manual-records:read` ayrılmıştır). §3.1: `week_locked` (409). §5.1: istihdam alt kaynağının "bir `PUT` yerine koyar" kuralına iki istisnası. |
+| 7 | 2026-12-24 | §6.3: işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir — `version` `2`, `status` `voided`, aynı `id` ve ilk sürümün alanları — yalnız Taptime'ın düzeltmeleri açtığı bir işletmede, entegratörü sisteminin bunları okuduğunu doğruladıktan sonra; aksi hâlde hiçbir şey değişmez. §1.5, §6.4 ve §12'nin 3. maddesi bunu söyler. |

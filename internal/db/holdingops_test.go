@@ -727,9 +727,10 @@ func TestHoldingTimezone_OwnerCannotChangeAMembersTimezone(t *testing.T) {
 // TestHoldingOps_RowLocksNeedNoNewPrivilegeAndFailClosed is ADR 0027 §1's "kilitler yeni bir
 // yetki istemez ... o yetki bir gün kaldırılırsa kilit permission denied ile düşer": the add's
 // FOR SHARE / FOR NO KEY UPDATE on tenants rows is met by tappa_opdefiner's existing UPDATE on
-// six tenants columns (00034's two, 00039's two and, since 00063 -- M10 OP-15 --, the two
-// suspension columns) -- the add works with them, and with the six revoked (in a savepoint) it is
-// 42501, not an add without the lock.
+// eight tenants columns (00034's two, 00039's two, since 00063 -- M10 OP-15 -- the two
+// suspension columns and since 00166 -- M17-42 -- the two connected-business marks) -- the add
+// works with them, and with the eight revoked (in a savepoint) it is 42501, not an add without the
+// lock.
 func TestHoldingOps_RowLocksNeedNoNewPrivilegeAndFailClosed(t *testing.T) {
 	ctx, tx := opTx(t)
 	a := opNewActive(t, ctx, tx)
@@ -740,11 +741,12 @@ func TestHoldingOps_RowLocksNeedNoNewPrivilegeAndFailClosed(t *testing.T) {
 	}
 	member := holdingTenant(t, ctx, tx, "Europe/Malta", nil)
 	holdingInsertMember(t, ctx, tx, h, holdingMember{member, "1 minute", ""})
-	if got := opColumns(t, ctx, tx, "tappa_opdefiner", "tenants", "UPDATE"); got != opDefinerTenantsUpd63 {
-		t.Fatalf("PREMISE: tappa_opdefiner UPDATE on tenants = (%s), want (%s) -- 00042 adds none", got, opDefinerTenantsUpd63)
+	if got := opColumns(t, ctx, tx, "tappa_opdefiner", "tenants", "UPDATE"); got != opDefinerTenantsUpdHead {
+		t.Fatalf("PREMISE: tappa_opdefiner UPDATE on tenants = (%s), want (%s) -- 00042 adds none", got, opDefinerTenantsUpdHead)
 	}
 	holdingInSavepoint(t, tx, func(sp pgx.Tx) {
-		if _, err := sp.Exec(ctx, `REVOKE UPDATE (vat_verified, vat_checked_at, api_enabled_at, api_code, suspended_at, suspension_reason) ON tenants FROM tappa_opdefiner`); err != nil {
+		if _, err := sp.Exec(ctx, `REVOKE UPDATE (vat_verified, vat_checked_at, api_enabled_at, api_code, suspended_at, suspension_reason,
+		                         rms_connected_at, feed_corrections_from) ON tenants FROM tappa_opdefiner`); err != nil {
 			t.Fatal(err)
 		}
 		joining := holdingTenant(t, ctx, sp, "Europe/Malta", nil)

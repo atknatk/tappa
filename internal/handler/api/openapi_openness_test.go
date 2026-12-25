@@ -88,8 +88,9 @@ func TestOpenAPI_EveryAnswerSchemaIsOpenEveryRequestClosed(t *testing.T) {
 		})
 	}
 	slices.Sort(closed)
-	if !slices.Equal(closed, []string{"EmployeePut", "LocationPut"}) {
-		t.Errorf("the closed (request) schemas are %v, want EmployeePut and LocationPut", closed)
+	// M17-43: EmploymentPut, the employment PUT's body, is the third request schema.
+	if !slices.Equal(closed, []string{"EmployeePut", "EmploymentPut", "LocationPut"}) {
+		t.Errorf("the closed (request) schemas are %v, want EmployeePut, EmploymentPut and LocationPut", closed)
 	}
 	if len(open) < 14 {
 		t.Errorf("anti-vacuity: %d open answer schemas (%v)", len(open), open)

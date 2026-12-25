@@ -1279,7 +1279,10 @@ var guardedHeaders = map[string]map[string]int{
 // TWO (OP-15 C): in (*Surface).suspendTenant and (*Surface).reinstateTenant, the accepted write's
 // POST -> 303 -> GET passes overviewPath of the path's own tenant id, which tenantID parsed
 // (TestOperatorHeaders_TheSuspensionClassesCarryThePolicy measures its value, C218-C220 and
-// C232-C234). CONTROL: the five names are found and at least ten redirect calls resolve.
+// C232-C234) -- and FOUR (M17-42): in (*Surface).markRMSConnected, clearRMSConnected,
+// openFeedCorrections and closeFeedCorrections, one each, a call of rmsResultPath with the path's own
+// tenant id and a constant rmsDone word (TestOperatorHeaders_TheRMSClassesCarryThePolicy measures
+// it, C253, C260, C264 and C268). CONTROL: the five names are found and at least ten redirect calls resolve.
 //
 // PART II -- red on: RH1 a guardedHeaders name (constant, case aside) outside its functions,
 // or a count other than allowed; RH2 a Header Set or Add whose name is not a constant;
@@ -1362,6 +1365,12 @@ func TestResponseHeaders_TheListedNamesAreWrittenOnlyInTheirFunctions(t *testing
 	apiResultPathFn := lookupFunc(t, tp.pkg, "apiResultPath")
 	apiWriters := []*types.Func{tp.method(t, "Surface", "enableTenantAPI"), tp.method(t, "Surface", "disableTenantAPI")}
 	toOverview := map[string]int{}
+	// M17-42: the four RMS writes' 303 passes rmsResultPath of the path's own tenant id (which
+	// tenantID parsed) with a constant rmsDone word.
+	rmsResultPathFn := lookupFunc(t, tp.pkg, "rmsResultPath")
+	rmsWriters := []*types.Func{tp.method(t, "Surface", "markRMSConnected"), tp.method(t, "Surface", "clearRMSConnected"),
+		tp.method(t, "Surface", "openFeedCorrections"), tp.method(t, "Surface", "closeFeedCorrections")}
+	toRMS := map[string]int{}
 	// Issue #37: the two registry writes' 303 passes appResultPath a constant appDone word and the
 	// path's own app id (which tenantID parsed, through appOf).
 	appResultPathFn := lookupFunc(t, tp.pkg, "appResultPath")
@@ -1445,6 +1454,19 @@ func TestResponseHeaders_TheListedNamesAreWrittenOnlyInTheirFunctions(t *testing
 				continue
 			}
 		}
+		if tc, ok := ast.Unparen(target).(*ast.CallExpr); ok && tp.callee(tc) == rmsResultPathFn && len(tc.Args) == 2 &&
+			tp.info.Types[tc.Args[1]].Value != nil && pathTenant(tc.Args[0]) {
+			in := ""
+			for _, w := range rmsWriters {
+				if tp.in(w, c.Pos()) {
+					in = w.Name()
+				}
+			}
+			if in != "" {
+				toRMS[in]++
+				continue
+			}
+		}
 		if tc, ok := ast.Unparen(target).(*ast.CallExpr); ok && tp.callee(tc) == appResultPathFn && len(tc.Args) == 2 &&
 			tp.info.Types[tc.Args[0]].Value != nil {
 			in := ""
@@ -1476,6 +1498,11 @@ func TestResponseHeaders_TheListedNamesAreWrittenOnlyInTheirFunctions(t *testing
 	for name, n := range toOverview {
 		if n > 1 {
 			bad = append(bad, fmt.Sprintf("RH4 %d redirects to apiResultPath in %s, want at most the one", n, name))
+		}
+	}
+	for name, n := range toRMS {
+		if n > 1 {
+			bad = append(bad, fmt.Sprintf("RH4 %d redirects to rmsResultPath in %s, want at most the one", n, name))
 		}
 	}
 	for name, n := range toApps {

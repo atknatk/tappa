@@ -623,7 +623,8 @@ func TestOperatorDB_HasNoTenantDoorAndNoRawSQLDoor(t *testing.T) {
 // TenantBilling, since OP-16 phase B TenantVAT and RecordTenantVATCheck, since OP-15 phase C
 // SuspendTenant and ReinstateTenant, and since issue #37 (ADR 0047 §10.2) the app registry's five:
 // OAuthClients, RegisterOAuthClient, RotateOAuthClientSecret, SetOAuthClientRedirects and
-// DisableOAuthClient.
+// DisableOAuthClient. (M17-43 S4's op_set_oauth_client_scopes has no screen yet, so neither a method nor a free
+// function: the tests call its statement directly until a consumer's interface names it.)
 func TestOperatorDB_EveryMethodDelegatesVerbatim(t *testing.T) {
 	fset := token.NewFileSet()
 	pool, err := parser.ParseFile(fset, "operatorpool.go", nil, 0)
@@ -702,8 +703,8 @@ func TestOperatorDB_EveryMethodDelegatesVerbatim(t *testing.T) {
 		}
 		delegating++
 	}
-	if delegating != 29 {
-		t.Fatalf("%d delegating methods on OperatorDB, want the seven operatorauth.Store methods, the two operator.LegalStore methods (OP-10), the four operator.TenantStore methods (OP-11; M11 API-13a's two API writes), the operator.PlaqueStore method (OP-13), the operator.AuditStore method (OP-14), the operator.BillingStore method (OP-12), the two operator.VATStore methods (OP-16), the four operator.HoldingStore methods (M11 API-1a), the two operator.SuspensionStore methods (OP-15 C) and the five operator.OAuthClientStore methods (issue #37)", delegating)
+	if delegating != 31 {
+		t.Fatalf("%d delegating methods on OperatorDB, want the seven operatorauth.Store methods, the two operator.LegalStore methods (OP-10), the six operator.TenantStore methods (OP-11; M11 API-13a's two API writes; M17-42's two RMS writes), the operator.PlaqueStore method (OP-13), the operator.AuditStore method (OP-14), the operator.BillingStore method (OP-12), the two operator.VATStore methods (OP-16), the four operator.HoldingStore methods (M11 API-1a), the two operator.SuspensionStore methods (OP-15 C) and the five operator.OAuthClientStore methods (issue #37)", delegating)
 	}
 }
 

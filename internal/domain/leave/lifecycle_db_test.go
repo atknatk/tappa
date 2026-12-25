@@ -382,7 +382,7 @@ func TestViewDB(t *testing.T) {
 	t.Run("a person with no unit row is head office's alone", func(t *testing.T) {
 		w := newLeaveWorld(t)
 		p := uuid.New()
-		w.person(p, &w.venueA, "active", "full_time", nil) // homed at A, but no dated row (a /v1 placement)
+		w.person(p, &w.venueA, "active", "full_time", nil) // homed at A, but no dated row (before M17-43, a /v1 placement)
 		id := w.record(rec{person: p, code: "sick", from: w.day(0), to: w.day(0), born: "approved"})
 		wantIs(t, w.svc.Cancel(ctx, w.as(w.branchA), id), ErrUnknownRecord, "branch A")
 		for _, who := range []uuid.UUID{w.head, w.owner} {
@@ -402,6 +402,24 @@ func TestViewDB(t *testing.T) {
 		got, err := w.svc.PersonLeave(ctx, w.as(w.branchA), q, workweek.Range{From: w.day(0), Through: w.day(0)})
 		if err != nil || len(got) != 1 || got[0].ID != early {
 			t.Errorf("CONTROL: the earliest row's branch: %v, %v", got, err)
+		}
+	})
+
+	// M17-43 lifts M17-22's named cost (Kabul 12): a /v1 placement now writes the person's first unit row (source 'api',
+	// no writer -- 00167), and that row is a row like any other: the record is its branch's, not head office's alone.
+	t.Run("a /v1 placement's api row is its branch's", func(t *testing.T) {
+		w := newLeaveWorld(t)
+		p := uuid.New()
+		w.person(p, &w.venueA, "active", "full_time", nil)
+		w.exec(`INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, source) VALUES ($1, $2, $3, $4, 'api')`,
+			w.tenant, p, w.venueA, pgDay(w.base))
+		id := w.record(rec{person: p, code: "sick", from: w.day(0), to: w.day(0), born: "approved"})
+		got, err := w.svc.PersonLeave(ctx, w.as(w.branchA), p, workweek.Range{From: w.day(0), Through: w.day(0)})
+		if err != nil || len(got) != 1 || got[0].ID != id {
+			t.Errorf("branch A's reader of an api-placed person: %v, %v; want the record", got, err)
+		}
+		if got, err := w.svc.PersonLeave(ctx, w.as(w.branchB), p, workweek.Range{From: w.day(0), Through: w.day(0)}); err != nil || len(got) != 0 {
+			t.Errorf("CONTROL: branch B's reader: %v, %v; want nothing", got, err)
 		}
 	})
 

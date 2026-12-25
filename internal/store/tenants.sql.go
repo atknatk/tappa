@@ -259,6 +259,27 @@ func (q *Queries) GetTenantClock(ctx context.Context, tenantID uuid.UUID) (GetTe
 	return i, err
 }
 
+const getTenantRMSConnected = `-- name: GetTenantRMSConnected :one
+SELECT (rms_connected_at IS NOT NULL)::boolean AS connected
+FROM tenants
+WHERE id = $1
+`
+
+// Whether the operator has marked this business connected to its RMS (M17-42's mark, 00166's
+// rms_connected_at) -- the ONE read of /v1's employment gate (M17-43; tenant.Staff.EmploymentOpen):
+// a business that is not marked does not have the sub-resource (404, the unknown route). A plain read
+// in its own bounded transaction, before the route's work: a mark cleared while a request is past
+// this read lets that one request finish (the gate decides the next request, as the suspension gate
+// does -- ADR 0025 limit 6). §4.5: `id = @tenant_id` is the explicit predicate and app.tenant_id is
+// RLS's; a business that does not exist, or one RLS hides, is no row -- pgx.ErrNoRows, answered as an
+// outage (503), never as "open".
+func (q *Queries) GetTenantRMSConnected(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getTenantRMSConnected, tenantID)
+	var connected bool
+	err := row.Scan(&connected)
+	return connected, err
+}
+
 const getTenantStaffHours = `-- name: GetTenantStaffHours :one
 SELECT staff_hours_weeks, timezone
 FROM tenants

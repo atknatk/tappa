@@ -143,6 +143,11 @@ var orderProtectedReaders = map[string]map[string]string{
 			"below) -- the card reads the periods through Staff.Card",
 		"internal/domain/tenant/payperiods.go:Staff.SetPayType": "M17-05's writer, under its row lock; a head office " +
 			"write (class 1), which sees every person",
+		// M17-43: /v1 has no view -- a key or a token is its business's, and sees every person of it (ADR 0028).
+		"internal/domain/tenant/employmentapi.go:Staff.putPayType": "/v1's employment PUT, under the person's row " +
+			"lock and the pay periods' lock; the key's business, which sees every person",
+		"internal/domain/tenant/employmentapi.go:apiEmploymentTx": "/v1's employment read and the PUT's answer, for " +
+			"the person the ref resolved in the same transaction; the key's business, which sees every person",
 	},
 	// The person's business day (the cutoff the tap uses and its source).
 	"personCutoffTx": {

@@ -76,6 +76,28 @@
   /operator/tenants/{id}/suspend`, `POST /operator/tenants/{id}/reinstate`), listede çip, `security_hold`
   seçilince kapalı metinli uyarı; `*OperatorDB`'nin iki yeni temsilci yöntemi (`SuspendTenant`,
   `ReinstateTenant`); migration yok — bkz. "OP-15 C fazı eki".
+  **M17-42 (2026-12-24, koordinatör kararı 2026-12-24):** bağlı işletmenin iki işaretini yazan
+  `op_set_rms_connected(session, tenant, on)` ve `op_set_feed_corrections(session, tenant, on)` migration
+  `00166` ile doğdu — tenant'ı değiştiren bir `op_*` çifti daha (00034, 00039 ve 00063'ün ardından):
+  `tenants` iki sütun (`rms_connected_at`, `feed_corrections_from`; NULL = kapalı) ve bir CHECK
+  (`tenants_feed_corrections_need_rms`: feed yalnız bağlı işletmede açık olabilir) kazandı; tanımlayıcı bu
+  iki sütunu okur ve yazar, `tappa_app` okur ve yazamaz. Audit tür kümesi dört tür kazandı (26 → 30:
+  `rms_connected_set`, `rms_connected_cleared`, `feed_corrections_opened`, `feed_corrections_closed`), yeni
+  `operator_audit_log_rms_shape` CHECK'i onları hedef tenant'lı ve detaysız satıra bağlar; işletmenin kendi
+  `audit_log`'u (K6) `tenant.rms_connected_set` / `_cleared` ve `tenant.feed_corrections_opened` / `_closed`
+  satırını yalnız satır gerçekten yazıldığında alır, operatör satırı kabul edilen her çağrıda yazılır. **Ret
+  biçimi §2 v 7 (B14):** iki yazıcı `void` döner ve reddi bir no-op'tur — feed açıkken bağlantıyı temizleme ve
+  bağlı olmayan işletmede feed açma, UPDATE'in kendi `WHERE`'indeki durum yüklemiyle hiçbir şey yazmaz ve aynı
+  cevabı verir; sonucu genel bakışın kendi denetlenen okuması söyler. Eşzamanlı bir temizleme ile açmayı
+  tutan o yüklemdir: READ COMMITTED'de satırı bekleyen `UPDATE` kendi `WHERE`'ini satırın en yeni hâliyle
+  yeniden denetler. Satır kilidi (`FOR NO KEY UPDATE`) yük taşımaz: B14'ün `FOUND`'u ve kilit-sonra-saat
+  sırası (§2 vii) içindir; yalnız kilidi kaldıran durum yarışı doğru bırakır (CI 51691602832,
+  `TestOpSetRMSConnected_AClearAndAnOpenRaceToOneSerialOutcome`). CHECK son kemerdir: kilit ve iki yüklem
+  kaldırılınca kısıt ihlali yazıcının sabit 22023'üne, yakalayıcı da kaldırılınca 23514'e döner ve
+  değişmez yine tutar.
+  `op_read_tenant_detail` iki işareti satırın sonunda döndürür (`DROP` + `CREATE`). Operatör ekranı genel
+  bakışta "RMS connection" kartıdır (dört `POST /operator/tenants/{id}/rms…` rotası, `*OperatorDB`'nin iki
+  temsilci yöntemi). Veri sahipliği kararı ADR 0054'tedir.
 - **Tarih:** 2026-09-26 · aynı gün **2. tur** (güvenlik denetiminin RED'i: izsiz okuma),
   **3. tur** (güvenlik denetiminin RED'i: bilet süresinin saati; üçüncü gözün bulguları) ve
   **3. tur eki** (orkestratör kararı: enrollment ve kimlik bilgisi yazımı definer'da) ve
@@ -163,7 +185,7 @@ kalan `zz_probe_*` nesne, fonksiyon ve rol sayısı **0** (ölçüldü).
 | Kim | Nitelik | Tutar | ASLA tutmaz |
 |---|---|---|---|
 | **`tappa_operator`** (rol) | NOSUPERUSER, **NOBYPASSRLS**, NOCREATEDB, NOCREATEROLE; hiçbir tablonun sahibi değil; **hiçbir rolün üyesi değil** | `op_*` üzerinde `EXECUTE`; `platform_admins`'te giriş araması için **yalnız `SELECT`**, dar sütun listesiyle (parola digest'i ve TOTP zarfı dahil — sınır 11; kesin liste OP-5) | hiçbir tenant tablosunda hiçbir yetki · **`platform_admins` üzerinde HİÇBİR yazma** (`INSERT`, `UPDATE`, `DELETE`) ve enrollment token hash'inde `SELECT` · **`platform_sessions`'ta hiçbir fiil** (oturum `op_open_session` ile doğar, `op_touch_session` ile yaşar, `op_close_session` ile biter) · **bilet tablosunda dört fiilin hiçbiri** · `operator_audit_log`'a doğrudan `INSERT` ve **`operator_audit_log` üzerinde `SELECT`** (görüntüleyici iki aşamalı `op_read_audit` ile okur — OP-14) · DEFAULT PRIVILEGE |
-| **`tappa_opdefiner`** (rol) | **NOLOGIN**, **BYPASSRLS**, NOSUPERUSER, NOCREATEDB, NOCREATEROLE — `tappa_resolver`'ın şekli; **üyesi yok** | `op_*`'ların **sahibi**; fonksiyonların gerektirdiği tablolarda **SÜTUN düzeyi** yetkiler; bilet tablosunda `INSERT` **yalnız bağlama sütunlarında** (hash, oturum, tür, hedef, `audit_id`, `expires_at`) ve `UPDATE` **yalnız `consumed_at`**'te; `platform_admins`'te kimlik bilgisi, durum, TOTP adımı, son giriş ve kilit sayacı sütunlarında `UPDATE` (yazar, digest'i ve zarfı **okumaz**) · *(OP-12, 00032)* sahibi olmadığı fonksiyonlarda EXECUTE **yalnız** adlı bir listede: 00016'nın beş fatura fonksiyonu ("OP-12 uygulama notu" md. 10) · *(OP-16, 00034 — tenant tablosunda İLK yazma yetkileri)* `tenants`'ta **yalnız** `vat_verified` ve `vat_checked_at` sütunlarında `UPDATE`; tenant'ın `audit_log`'unda K6'nın altı sütununda `INSERT`, **zaman sütunu `at` dahil** (açıkça duvar saatiyle yazılır — "OP-16 uygulama notu" md. 3) · *(OP-15, 00063)* `tenants`'ta askının iki sütununda — `suspended_at`, `suspension_reason` — `SELECT` ve `UPDATE`, başka hiçbir sütunda yeni bir yetki yok; `audit_log`'a 00034'ün `INSERT`'i yeter, genişlemedi ("OP-15 uygulama notu" md. 5) | aşağıdaki "asla" sütunlarında `SELECT` · **`platform_admins` üzerinde `INSERT`** · bilet tablosunun **`created_at`, `created_xact`, `consumed_at`** sütunlarında `INSERT` (DEFAULT doldurur) ve `consumed_at` dışındaki sütunlarında `UPDATE` · `operator_audit_log`'un **zaman sütununda** `INSERT` (DEFAULT `clock_timestamp()` doldurur) · *(OP-16)* **`tenants.vat_number`'da `UPDATE`** (§3.3'ün adlı kararı) · `audit_log`'da `SELECT`, `UPDATE`, `DELETE` ve `id` sütununda `INSERT` · *(OP-15)* `tenants`'ta askı, hüküm ve (00039) API sütunları dışında `UPDATE`, `tenants`'ta `INSERT`/`DELETE`/`TRUNCATE` · DEFAULT PRIVILEGE · LOGIN · üye |
+| **`tappa_opdefiner`** (rol) | **NOLOGIN**, **BYPASSRLS**, NOSUPERUSER, NOCREATEDB, NOCREATEROLE — `tappa_resolver`'ın şekli; **üyesi yok** | `op_*`'ların **sahibi**; fonksiyonların gerektirdiği tablolarda **SÜTUN düzeyi** yetkiler; bilet tablosunda `INSERT` **yalnız bağlama sütunlarında** (hash, oturum, tür, hedef, `audit_id`, `expires_at`) ve `UPDATE` **yalnız `consumed_at`**'te; `platform_admins`'te kimlik bilgisi, durum, TOTP adımı, son giriş ve kilit sayacı sütunlarında `UPDATE` (yazar, digest'i ve zarfı **okumaz**) · *(OP-12, 00032)* sahibi olmadığı fonksiyonlarda EXECUTE **yalnız** adlı bir listede: 00016'nın beş fatura fonksiyonu ("OP-12 uygulama notu" md. 10) · *(OP-16, 00034 — tenant tablosunda İLK yazma yetkileri)* `tenants`'ta **yalnız** `vat_verified` ve `vat_checked_at` sütunlarında `UPDATE`; tenant'ın `audit_log`'unda K6'nın altı sütununda `INSERT`, **zaman sütunu `at` dahil** (açıkça duvar saatiyle yazılır — "OP-16 uygulama notu" md. 3) · *(OP-15, 00063)* `tenants`'ta askının iki sütununda — `suspended_at`, `suspension_reason` — `SELECT` ve `UPDATE`, başka hiçbir sütunda yeni bir yetki yok; `audit_log`'a 00034'ün `INSERT`'i yeter, genişlemedi ("OP-15 uygulama notu" md. 5) · *(M17-42, 00166)* `tenants`'ta bağlı işletmenin iki işaretinde — `rms_connected_at`, `feed_corrections_from` — `SELECT` ve `UPDATE`; `audit_log`'a 00034'ün `INSERT`'i yeter | aşağıdaki "asla" sütunlarında `SELECT` · **`platform_admins` üzerinde `INSERT`** · bilet tablosunun **`created_at`, `created_xact`, `consumed_at`** sütunlarında `INSERT` (DEFAULT doldurur) ve `consumed_at` dışındaki sütunlarında `UPDATE` · `operator_audit_log`'un **zaman sütununda** `INSERT` (DEFAULT `clock_timestamp()` doldurur) · *(OP-16)* **`tenants.vat_number`'da `UPDATE`** (§3.3'ün adlı kararı) · `audit_log`'da `SELECT`, `UPDATE`, `DELETE` ve `id` sütununda `INSERT` · *(OP-15)* `tenants`'ta askı, hüküm, (00039) API ve (00166) RMS işareti sütunları dışında `UPDATE`, `tenants`'ta `INSERT`/`DELETE`/`TRUNCATE` · DEFAULT PRIVILEGE · LOGIN · üye |
 | **`tappa_app`** (rol) | değişmez | **hiçbir yeni yetki** | yeni tablolarda ve dizilerde hiçbir fiil · `op_*` üzerinde `EXECUTE` |
 | **`op_record_auth_event`** (oturumsuz istisna 1 — fonksiyon) | sahibi `tappa_opdefiner`, `EXECUTE` yalnız `tappa_operator`; **oturum parametresi YOK** | kapalı bir tür kümesinden **oturum öncesi** satır yazar: beş başarısızlık — `login_failed`, `unknown_email`, `totp_failed`, `locked`, `enrollment_failed` — ve *(OP-14, 00031)* `password_ok` (parolası kabul edilmiş, ikinci faktörü henüz tamamlanmamış girişin izi; hesabı **yalnız id ile** adlandırır, kilit sayacına dokunmaz); `RETURNS void` | aktör iddiası · tenant verisi / `tenant_id` · e-posta metni ya da e-postanın herhangi bir hash'i · oturum doğuran başarı satırı (`login`/`enrollment` — onlar `op_open_session`/`op_complete_enrollment`'ındır) · ~~başarı satırı~~ *(OP-14 notu: "yalnız başarısızlık" ve "başarı satırı" `password_ok` ile yanlışlandı; kesin hâl sol hücrede)* |
 | **`op_open_session`** (oturumsuz istisna 2 — fonksiyon) | sahibi `tappa_opdefiner`, `EXECUTE` yalnız `tappa_operator`; **oturum parametresi YOK** (oturumu kendisi doğurur) | **tek ifadede**: TOTP adımını ilerletir (`totp_last_step < $adım` tekrar koruması **ve adımın duvar saatine bağlılığı** — `cur ± 1` — bu ifadededir), **kilit koşulunu** aynı `WHERE`'de sınar, son girişi yazar ve kilit sayacını sıfırlar, oturum satırını (`mfa_verified_at` dolu) ve köken satırını (`login`) yazar; yalnız `active` bir operatör için; `RETURNS void` | parola ya da TOTP doğrulaması (yapamaz — §1 açıklaması) · tenant verisi · duruma bağlı dönüş |
@@ -6117,3 +6139,16 @@ Bu ADR'nin sözleşmesi (§1–§6) `op_*` için aynen geçerlidir. Değişenler
   (SELECT, INSERT, UPDATE (disabled_at))`. `tenants`'taki *"ASLA"* hücresi **değişmez**.
 - *"Operatör yüzeyi uygulama tarafına bir `(tenant_id, request_id)` çifti bildirir, yazma yetkisi ve havuz almaz"* (ADR 0051 §2.9.7). Yeni yazma `op_*`'ları §2 v 7'ye uyar:
   yalnız `void`, her çağrıda operatör satırı (ADR 0051 §2.9.6). Uygulama M16-55 / M16-56'dadır.
+
+## Not — M17-43 (2026-12-24, S4): `op_set_oauth_client_scopes` (migration 00167)
+
+- **Yeni yazma `op_*`:** `op_set_oauth_client_scopes(p_session text, p_client_id uuid, p_scopes text[]) RETURNS void`,
+  SECURITY DEFINER, sahibi `tappa_opdefiner`, `EXECUTE` yalnız `tappa_operator` (PUBLIC'ten `REVOKE ALL`). §2 v 7'ye
+  uyar: `void`, ne bulursa bulsun aynı yanıt; kapalı kümenin dışındaki kapsam, NULL öğe, boş ya da eksik küme tek
+  bir 22023'tür ve hiçbir şey yazmaz.
+- **Her çağrı `operator_audit_log`'a yazar:** yeni tür `oauth_client_scopes_changed`, `detail` yalnız `client_id`,
+  `before` ve `after` (CHECK `operator_audit_log_oauth_client_scopes_shape`); kapalı ya da var olmayan uygulamada
+  satır `before: null` ile yazılır ve uygulama değişmez.
+- **Definer'ın sütun matrisine** `oauth_clients (UPDATE (allowed_scopes))` eklendi. Yazdığı tablo tenant kapsamsızdır
+  (`oauth_clients`); tenant satırına dokunmaz, §4.5'in istisna sayımı değişmez. `op_begin_read`/`op_read_audit`
+  00167'de yeni türle yeniden tanımlandı (`TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`).

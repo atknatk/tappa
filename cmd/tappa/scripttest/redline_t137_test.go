@@ -259,6 +259,12 @@ func TestRedline_T137_TheBodyWhitelistIsPinned(t *testing.T) {
 		// two BYPASSRLS ops roles, each in its own IF EXISTS branch.
 		"db/migrations/00123_add_the_employee_card_tables.sql",
 		"db/migrations/00144_record_leave_in_one_model.sql",
+		// M17-42 (ADR 0054): 00063's shape -- the kind CHECK re-added NOT VALID or VALIDATED, in the Up and
+		// in the Down.
+		"db/migrations/00166_mark_a_connected_business.sql",
+		// M17-43 (S4): 00107's shape -- the kind CHECK re-added NOT VALID or VALIDATED with the scope change's kind,
+		// in the Up and in the Down.
+		"db/migrations/00167_write_employment_from_the_api.sql",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the WARN names %v, want %v", got, want)

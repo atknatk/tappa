@@ -104,12 +104,24 @@ var opAuditKindsAddedBy = map[int][]string{
 	42:  {"holding_created", "holding_member_added", "holding_member_removed"},
 	63:  {"tenant_suspended", "tenant_reinstated"},
 	107: {"oauth_client_registered", "oauth_client_secret_rotated", "oauth_client_redirects_changed", "oauth_client_disabled"},
+	166: {"rms_connected_set", "rms_connected_cleared", "feed_corrections_opened", "feed_corrections_closed"},
+	167: {"oauth_client_scopes_changed"},
 }
 
 // opSuspensionMigration is 00063's number (M10 OP-15): its Down REFUSES while a tenant is
 // suspended (ADR 0025 §2, K15-6), so opAtVersion lifts every suspension inside the test's
 // transaction before it runs that Down.
 const opSuspensionMigration = 63
+
+// opRMSMarkMigration is 00166's number (M17-42): its Down REFUSES while a business is marked
+// connected or has its correction feed open, so opAtVersion -- and the identity walks
+// (aiLaterMigrations) -- clear the two marks inside the test's transaction before they run that Down.
+const opRMSMarkMigration = 166
+
+// opRMSMarkSetAsideSQL clears the two marks, both in one statement (tenants_feed_corrections_need_rms
+// refuses a feed left open on a business no longer connected). The rollback brings them back.
+const opRMSMarkSetAsideSQL = `UPDATE public.tenants SET feed_corrections_from = NULL, rms_connected_at = NULL
+ WHERE rms_connected_at IS NOT NULL OR feed_corrections_from IS NOT NULL;`
 
 // opAtVersionSkips are the later migrations opAtVersion does NOT walk back, each with why. They
 // touch no operator object (TestOpAtVersion_SkipsOnlyMigrationsWithoutAnOperatorObject reads
@@ -431,6 +443,28 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 			// (admin_users is held: 00136's Down names it), back with the rollback.
 			if _, err := tx.Exec(ctx, adminScopeSetAsideSQL); err != nil {
 				t.Fatalf("set aside the 'locations' memberships 00136's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == fvMigration {
+			// M17-46: 00168 depends on 00166 (its switch column), so it is walked whenever 00166 is; its Down refuses
+			// while a void's event or a dismissal of its key exists -- set aside HERE, inside the transaction (its
+			// tables are held: downTables names them), back with the rollback.
+			opRunSection(t, ctx, tx, fvSetAsideSQL, "set aside the rows 00168's Down refuses over")
+		}
+		if f.n == opRMSMarkMigration {
+			// M17-42: 00166's Down refuses while a business carries a mark -- a committed one (an E2E test
+			// that failed before its cleanup, or a real one on a development database) is cleared HERE,
+			// inside the transaction (tenants is held: 00166's Down names it), back with the rollback.
+			if _, err := tx.Exec(ctx, opRMSMarkSetAsideSQL); err != nil {
+				t.Fatalf("clear the marks 00166's Down refuses over, inside the transaction: %v", err)
+			}
+		}
+		if f.n == employmentMigration {
+			// M17-43: 00167 is walked (op_register_oauth_client is an operator object); its Down refuses while a unit row
+			// is 'api' or an OAuth row carries one of its three scopes -- rows the /v1 employment tests commit. Set aside
+			// inside the transaction (its five tables are held: its Down LOCKs them), back with the rollback.
+			if _, err := tx.Exec(ctx, employmentSetAsideSQL); err != nil {
+				t.Fatalf("set aside the rows 00167's Down refuses over, inside the transaction: %v", err)
 			}
 		}
 		if f.n != opSuspensionMigration {

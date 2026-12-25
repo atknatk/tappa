@@ -250,12 +250,15 @@ var m11Tables = map[string]map[string]m11TableACL{
 	},
 	// 00067 (M15-13, ADR 0032 §B.6): direction_source -- tappa_app reads it (the API), both writers
 	// insert it (the event's snapshot), nobody updates it.
+	// 00168 (M17-46; the user's approval of 2026-12-24, CLAUDE.md §4.3): the own-tenant writer inserts version and
+	// status (a void's event is version 2, 'voided') and reads the columns its void arm keys on and copies; the
+	// holding writer's list does not move (a holding record is never voided -- ADR 0027 §2 untouched).
 	"punch_events": {
 		"tappa_app": {Select: "tenant_id,seq,punch_id,punch_tenant_id,roles,version,status,punch_time,recorded_at,channel," +
 			"direction,employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,created_at," +
 			"direction_source"},
-		"tappa_feedwriter":     {Insert: feedEventInsertColumns},
-		"tappa_holdingdefiner": {Insert: feedEventInsertColumns},
+		"tappa_feedwriter":     {Select: fvReadColumns, Insert: feedwriterEventInsertColumns},
+		"tappa_holdingdefiner": {Insert: holdingEventInsertColumns},
 	},
 	"webhook_endpoints": {
 		"tappa_app": {
@@ -594,13 +597,14 @@ var m11Tables = map[string]map[string]m11TableACL{
 	// (m11ScopelessTables). tappa_app holds NOTHING (it learns an app through resolve_oauth_client);
 	// the resolver reads the six columns resolve_oauth_client returns or compares (secret_hash, never
 	// returned); the operator's definer reads every column but secret_hash, registers an app and
-	// edits the secret, the redirect list and disabled_at -- never name, allowed_scopes or created_*.
+	// edits the secret, the redirect list and disabled_at -- never name or created_*; since 00167 (M17-43 S4) it
+	// replaces allowed_scopes too (op_set_oauth_client_scopes).
 	"oauth_clients": {
 		"tappa_resolver": {Select: "id,name,redirect_uris,allowed_scopes,secret_hash,disabled_at"},
 		"tappa_opdefiner": {
 			Select: "id,name,redirect_uris,allowed_scopes,secret_hint,secret_rotated_at,created_at,created_by,disabled_at",
 			Insert: "name,redirect_uris,allowed_scopes,secret_hash,secret_hint,created_by",
-			Update: "redirect_uris,secret_hash,secret_hint,secret_rotated_at,disabled_at",
+			Update: "redirect_uris,allowed_scopes,secret_hash,secret_hint,secret_rotated_at,disabled_at",
 		},
 	},
 	// 00104/00105 (issue #37, ADR 0047 §14.2-§14.3): the three tenant tables. tappa_app reads every
@@ -638,10 +642,17 @@ var m11Tables = map[string]map[string]m11TableACL{
 	},
 }
 
-// feedEventInsertColumns are the columns both feed writers insert into punch_events (attnum order;
-// version, status and created_at take their defaults). direction_source is 00067's (M15-13).
-const feedEventInsertColumns = "tenant_id,seq,punch_id,punch_tenant_id,roles,punch_time,recorded_at,channel,direction,employee_id," +
+// holdingEventInsertColumns are the columns the holding writer inserts into punch_events (attnum order; version,
+// status and created_at take their defaults). direction_source is 00067's (M15-13). Until M17-46 both feed writers
+// inserted exactly these; the holding writer still does (the coordinator's decision EK 4).
+const holdingEventInsertColumns = "tenant_id,seq,punch_id,punch_tenant_id,roles,punch_time,recorded_at,channel,direction,employee_id," +
 	"employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source"
+
+// feedwriterEventInsertColumns are the columns the own-tenant writer (punch_feed) inserts: the holding writer's and,
+// since 00168 (M17-46), version and status -- a void's event names them (version 2, 'voided'); a punch's still
+// takes the defaults (1, 'valid').
+const feedwriterEventInsertColumns = "tenant_id,seq,punch_id,punch_tenant_id,roles,version,status,punch_time,recorded_at,channel,direction," +
+	"employee_id,employee_ref,employee_code,employee_company,location_id,location_ref,location_name,location_company,tag_uid,direction_source"
 
 // m11ScopelessTables are the matrix's tenant-scope-less tables (CLAUDE.md §6): ENABLE and FORCE
 // row level security like every other, and NO policy at all -- no role that obeys RLS reads or
@@ -733,6 +744,13 @@ var m11Columns = []m11Column{
 	{"tenants", "staff_shift_visible", map[string]string{"tappa_app": "SU"}},
 	// 00117 (M16-30): the owner's My hours window -- the same column-by-column UPDATE.
 	{"tenants", "staff_hours_weeks", map[string]string{"tappa_app": "SU"}},
+	// 00166 (M17-42, ADR 0054): the connected business's two marks -- 00063's suspension pattern. tappa_app
+	// READS both through its table-level SELECT (00001) and writes neither (00024's UPDATE is a column list
+	// that does not name them; 00166's precondition refuses a table-level UPDATE or INSERT reaching them);
+	// the one writer is the operator's definer, op_set_rms_connected / op_set_feed_corrections.
+	{"tenants", "rms_connected_at", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU"}},
+	// 00168 (M17-46): the own-tenant feed writer reads the switch on the void arm.
+	{"tenants", "feed_corrections_from", map[string]string{"tappa_app": "S", "tappa_opdefiner": "SU", "tappa_feedwriter": "S"}},
 	// 00124 (M17-05): the employee card's employment fields. employees hands tappa_app SELECT, INSERT and
 	// UPDATE table-wide (00003), which the new columns fall under -- the card writes them
 	// (internal/domain/tenant). No other role reads one: the feed writer's and the holding definer's
@@ -1084,8 +1102,12 @@ var m11Functions = map[string]m11FunctionACL{
 	"op_register_oauth_client(text,text,text[],text[],text,text)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_rotate_oauth_client_secret(text,uuid,text,text)":          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_set_oauth_client_redirects(text,uuid,text[])":             {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_set_oauth_client_scopes(text,uuid,text[])":                {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_disable_oauth_client(text,uuid)":                          {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 	"op_read_oauth_clients(text,text,integer,integer)":            {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	// 00166 (M17-42): the connected business's two op_* of ADR 0021's class.
+	"op_set_rms_connected(text,uuid,boolean)":    {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
+	"op_set_feed_corrections(text,uuid,boolean)": {owner: "tappa_opdefiner", definer: true, execute: "tappa_opdefiner,tappa_operator"},
 }
 
 // m11DefaultACLStatement is production's pg_default_acl, which m11DefaultACLInit gives every
@@ -1839,6 +1861,11 @@ var employeeLocationReaders = []string{
 	// the row itself is the view's by the dated unit on the month's last day (M17-08), never by the profile venue. A
 	// person with no home venue gets a link from head office alone (K-14).
 	"ListOvertimeRowPeople",
+	// M17-43: /v1's employment sub-resource. The read names the home venue and its ref, NULL for none (LEFT JOIN): the
+	// answer's locationRef is null, never a guessed venue (K-14). The move writes a venue (never NULL -- the ref was
+	// resolved first) and returns it, as MoveEmployee. The unit row copies the home venue as InsertEmployeeUnitAssignment
+	// does, e.location_id IS NOT NULL in its WHERE: a person with no home venue gets no row.
+	"GetEmployeeEmploymentAPI", "SetEmployeeLocationFromAPI", "InsertEmployeeUnitAssignmentAPI",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees

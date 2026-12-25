@@ -1292,9 +1292,9 @@ func TestWrites_EveryWriteRefusesAQueryString(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(writes) != 4 {
-		t.Fatalf("PREMISE: the shipped surface has %d writes %v, want the four (PUT location, PUT and DELETE "+
-			"employee, POST resend) -- a new write is covered by the walk; update the count", len(writes), writes)
+	if len(writes) != 5 {
+		t.Fatalf("PREMISE: the shipped surface has %d writes %v, want the five (PUT location, PUT and DELETE "+
+			"employee, POST resend, PUT employment -- M17-43) -- a new write is covered by the walk; update the count", len(writes), writes)
 	}
 	k := "Bearer " + liveKey(t)
 	for _, wr := range writes {

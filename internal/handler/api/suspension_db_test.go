@@ -269,6 +269,7 @@ func wantSuspendedProblem(t *testing.T, w *httptest.ResponseRecorder, what strin
 type s47Fixture struct {
 	b                                    punchBiz
 	venue, rename, off, gone, resend, me string
+	job                                  string // M17-43: a person for the employment PUT
 	email                                string
 }
 
@@ -280,7 +281,7 @@ func (w *punchWorld) s47(b punchBiz) s47Fixture {
 	for _, e := range []struct {
 		ref   *string
 		email *string // nil: no address (active:false and DELETE send none)
-	}{{&f.rename, &f.email}, {&f.off, nil}, {&f.gone, nil}, {&f.resend, &resendAddr}} {
+	}{{&f.rename, &f.email}, {&f.off, nil}, {&f.gone, nil}, {&f.resend, &resendAddr}, {&f.job, nil}} {
 		*e.ref = newRef(b.code + "S47")
 		if rec := w.r.putEmp(b.raw, *e.ref, empBody("Table", "Cell", e.email, true)); rec.Code != http.StatusCreated {
 			t.Fatalf("fixture employee %s: %d %s", *e.ref, rec.Code, rec.Body.String())
@@ -316,6 +317,9 @@ func s47Cells() []s47Cell {
 			func(s47Fixture) string { a := uniqueEmail("s47new"); return empBody("New", "Hire", &a, true) }, 201, true},
 		{"POST resend-activation", http.MethodPost, "/v1/employees/{ref}/resend-activation",
 			func(f s47Fixture) string { return "/v1/employees/" + f.resend + "/resend-activation" }, none, 202, true},
+		// M17-43: the employment read is a GET (open); its PUT changes a person (closed, WriteEmployeeChange's class).
+		{"GET employment", http.MethodGet, "/v1/employees/{ref}/employment",
+			func(f s47Fixture) string { return employmentPathOf(f.job) }, none, 200, true},
 		// 403 tenant_suspended.
 		{"PUT a new location", http.MethodPut, "/v1/locations/{ref}",
 			func(f s47Fixture) string { return "/v1/locations/" + newRef(f.b.code+"LOC") },
@@ -331,6 +335,9 @@ func s47Cells() []s47Cell {
 			func(s47Fixture) string { return empBody("Table", "Cell", nil, false) }, 200, false},
 		{"DELETE an employee", http.MethodDelete, "/v1/employees/{ref}",
 			func(f s47Fixture) string { return "/v1/employees/" + f.gone }, none, 200, false},
+		{"PUT employment", http.MethodPut, "/v1/employees/{ref}/employment",
+			func(f s47Fixture) string { return employmentPathOf(f.job) },
+			func(s47Fixture) string { return `{"contractHours":"37.5","standardHoursPerDay":"7.5"}` }, 200, false},
 		{"an unclassified write", http.MethodPut, "",
 			func(s47Fixture) string { return "/v1/_unclassified/" + uuid.NewString() }, func(s47Fixture) string { return `{}` }, 201, false},
 	}
@@ -362,9 +369,19 @@ func s47Cells() []s47Cell {
 // MUTANTS (measured, API-4b report): the reader always false; WriteLocationPut open while suspended;
 // WriteEmployeeChange open; the zero class open -- each red here.
 func TestSuspension_TheSection47Table(t *testing.T) {
-	w := newPunchWorld(t, unmetered)
+	w := newPunchWorld(t, unmetered, wiredEmployment(t))
 	r := w.r
 	cells := s47Cells()
+	// The employment cells' gate (00166's mark), on both businesses: what the table measures is the suspension.
+	for _, b := range []uuid.UUID{w.kf.id, w.km.id} {
+		w.exec(`UPDATE tenants SET rms_connected_at = clock_timestamp() WHERE id = $1`, b)
+	}
+	t.Cleanup(func() {
+		if _, err := r.owner.Exec(context.Background(), `UPDATE tenants SET rms_connected_at = NULL WHERE id = ANY ($1)`,
+			[]uuid.UUID{w.kf.id, w.km.id}); err != nil {
+			t.Errorf("cleanup the RMS marks: %v", err)
+		}
+	})
 
 	// Derive the router's routes: every one is a cell, and every cell's route is the router's.
 	saved := r.s.testRoutes

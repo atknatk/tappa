@@ -233,6 +233,16 @@ var auditKindWords = map[db.OperatorAuditKind]string{
 	db.OperatorAuditOAuthClientSecretRotated:    "Asked to rotate a connected app's secret",
 	db.OperatorAuditOAuthClientRedirectsChanged: "Asked to change a connected app's redirect addresses",
 	db.OperatorAuditOAuthClientDisabled:         "Asked to disable a connected app",
+	// M17-42 (migration 00166): the connected business's two marks. Each row is written on every
+	// accepted call WHETHER OR NOT the business changed (the feed does not open on a business that is
+	// not connected; the mark does not clear while the feed is open), so the words say what was ASKED;
+	// the business's own audit row and its overview say what moved.
+	db.OperatorAuditRMSConnectedSet:       "Asked to mark a business connected to its RMS",
+	db.OperatorAuditRMSConnectedCleared:   "Asked to clear a business's RMS connection",
+	db.OperatorAuditFeedCorrectionsOpened: "Asked to open a business's correction feed",
+	db.OperatorAuditFeedCorrectionsClosed: "Asked to close a business's correction feed",
+	// M17-43 S4 (migration 00167): written on every accepted call, like the three edits above.
+	db.OperatorAuditOAuthClientScopesChanged: "Asked to change a connected app's scopes",
 }
 
 // auditScopeWords is the word for each read kind op_read_audit returns as a row's scope --

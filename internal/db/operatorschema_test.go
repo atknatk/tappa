@@ -1034,11 +1034,16 @@ func TestOperator00026_PrivilegeMatrix(t *testing.T) {
 	// suspension columns -- SELECT and UPDATE on suspended_at and suspension_reason, nothing else
 	// of tenants (ADR 0025 §1; asserted by name above) -- and append to audit_log through 00034's
 	// INSERT, which 00063 does not widen. The two reads return the same two columns.
+	//
+	// 00166 (M17-42): op_set_rms_connected and op_set_feed_corrections write the business's two
+	// connected-business marks -- SELECT and UPDATE on rms_connected_at and feed_corrections_from,
+	// nothing else of tenants -- and append to audit_log through 00034's INSERT. The overview returns
+	// the same two columns.
 	opdefinerTenantGrants := map[string]string{
 		"legal_documents:SELECT": "id,slug,body,published_at,published_by",
 		"legal_documents:INSERT": "slug,body,published_by",
-		"tenants:SELECT":         "id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason",
-		"tenants:UPDATE":         "vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason",
+		"tenants:SELECT":         "id,name,vat_number,business_type,plan,timezone,created_at,price_per_employee_month,vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason,rms_connected_at,feed_corrections_from",
+		"tenants:UPDATE":         "vat_verified,vat_checked_at,api_enabled_at,api_code,suspended_at,suspension_reason,rms_connected_at,feed_corrections_from",
 		"audit_log:INSERT":       "tenant_id,actor_id,action,target,detail,at",
 		"locations:SELECT":       "id,tenant_id,name",
 		// 00140 (M17-07): op_read_tenant_billing counts a returned person as unstamped for good -- returned_at, one
@@ -1067,10 +1072,11 @@ func TestOperator00026_PrivilegeMatrix(t *testing.T) {
 		// op_register_oauth_client inserts an app (id, created_at, secret_rotated_at and disabled_at
 		// are DEFAULTs or NULL at birth), the rotation writes the secret's hash, hint and time, the
 		// redirect edit the list, the disabling disabled_at; op_read_oauth_clients reads every column
-		// but secret_hash. No DELETE or TRUNCATE; name and allowed_scopes are never updated (v1).
+		// but secret_hash. No DELETE or TRUNCATE; name is never updated, and allowed_scopes only by 00167's
+		// op_set_oauth_client_scopes (M17-43 S4).
 		"oauth_clients:SELECT": "id,name,redirect_uris,allowed_scopes,secret_hint,secret_rotated_at,created_at,created_by,disabled_at",
 		"oauth_clients:INSERT": "name,redirect_uris,allowed_scopes,secret_hash,secret_hint,created_by",
-		"oauth_clients:UPDATE": "redirect_uris,secret_hash,secret_hint,secret_rotated_at,disabled_at",
+		"oauth_clients:UPDATE": "redirect_uris,allowed_scopes,secret_hash,secret_hint,secret_rotated_at,disabled_at",
 	}
 	neverSelect := [][2]string{
 		{"tags", "aes_key_ref"}, {"tags", "app_key_ref"}, {"admin_users", "password_hash"},

@@ -829,6 +829,8 @@ type Tenant struct {
 	DayCutoff             pgtype.Time
 	StaffShiftVisible     bool
 	StaffHoursWeeks       *int16
+	RmsConnectedAt        *time.Time
+	FeedCorrectionsFrom   *time.Time
 }
 
 type TenantBranding struct {

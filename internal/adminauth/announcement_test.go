@@ -26,7 +26,8 @@ func TestDecodeDismissed(t *testing.T) {
 			t.Errorf("%s: decodeDismissed(%s) = %v, want %v", tt.name, tt.raw, got, tt.want)
 		}
 	}
-	if !PrefOvertimeAnnouncement.known() || AnnouncementKey("announce.payroll").known() {
-		t.Error("the announcement key set is not exactly the overtime announcement")
+	if !PrefOvertimeAnnouncement.known() || !PrefFeedCorrectionsAnnouncement.known() || AnnouncementKey("announce.payroll").known() ||
+		AnnouncementKey("announce.feed-correction").known() {
+		t.Error("the announcement key set is not exactly the overtime and the feed-corrections announcements (00165, 00168)")
 	}
 }

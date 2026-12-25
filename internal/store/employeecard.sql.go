@@ -488,6 +488,70 @@ func (q *Queries) GetEmployeeEmployment(ctx context.Context, arg GetEmployeeEmpl
 	return i, err
 }
 
+const getEmployeeEmploymentAPI = `-- name: GetEmployeeEmploymentAPI :one
+
+SELECT e.id,
+       e.status,
+       e.location_id,
+       e.department_id,
+       l.external_ref                 AS location_ref,
+       e.hire_date,
+       e.termination_date,
+       e.employment_type,
+       e.registration_status,
+       e.fixed_hours::text            AS fixed_hours,
+       e.standard_hours_per_day::text AS standard_hours_per_day
+FROM employees e
+LEFT JOIN locations l ON l.tenant_id = e.tenant_id AND l.id = e.location_id
+WHERE e.tenant_id = $1
+  AND e.id = $2
+`
+
+type GetEmployeeEmploymentAPIParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type GetEmployeeEmploymentAPIRow struct {
+	ID                  uuid.UUID
+	Status              string
+	LocationID          *uuid.UUID
+	DepartmentID        *uuid.UUID
+	LocationRef         *string
+	HireDate            pgtype.Date
+	TerminationDate     pgtype.Date
+	EmploymentType      *string
+	RegistrationStatus  *string
+	FixedHours          string
+	StandardHoursPerDay string
+}
+
+// --------------------------------------------------------- the /v1 employment (M17-43) --
+// What GET and PUT /v1/employees/{ref}/employment answer, for one employee: the employment fields, the home venue and
+// the ref the integrator knows it by (NULL when the venue was opened in the panel and carries none). NOT the position,
+// the company label or the personal details: /v1 names none of them.
+//
+// ⚠️ THE VENUE'S TENANT PREDICATE SITS IN A LEFT JOIN ... ON (ListPanelEmployees' counted note): the composite key
+// employees (location_id, tenant_id) -> locations is what makes another business's venue unreachable here.
+func (q *Queries) GetEmployeeEmploymentAPI(ctx context.Context, arg GetEmployeeEmploymentAPIParams) (GetEmployeeEmploymentAPIRow, error) {
+	row := q.db.QueryRow(ctx, getEmployeeEmploymentAPI, arg.TenantID, arg.ID)
+	var i GetEmployeeEmploymentAPIRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.LocationID,
+		&i.DepartmentID,
+		&i.LocationRef,
+		&i.HireDate,
+		&i.TerminationDate,
+		&i.EmploymentType,
+		&i.RegistrationStatus,
+		&i.FixedHours,
+		&i.StandardHoursPerDay,
+	)
+	return i, err
+}
+
 const getEmployeePersonalDetails = `-- name: GetEmployeePersonalDetails :one
 SELECT d.employee_id, d.nickname, d.gender, d.birth_date, d.nationality, d.id_card_number, d.passport_number,
        d.address, d.phone_primary, d.phone_secondary, d.greeting_language, d.greetings_enabled
@@ -1183,6 +1247,40 @@ func (q *Queries) SetEmployeeFullName(ctx context.Context, arg SetEmployeeFullNa
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const setEmployeeLocationFromAPI = `-- name: SetEmployeeLocationFromAPI :one
+UPDATE employees e
+SET location_id   = l.id,
+    department_id = NULL
+FROM locations l
+WHERE e.tenant_id = $1
+  AND e.id = $2
+  AND l.tenant_id = $1
+  AND l.id = $3
+RETURNING e.id, e.location_id
+`
+
+type SetEmployeeLocationFromAPIParams struct {
+	TenantID   uuid.UUID
+	ID         uuid.UUID
+	LocationID uuid.UUID
+}
+
+type SetEmployeeLocationFromAPIRow struct {
+	ID         uuid.UUID
+	LocationID *uuid.UUID
+}
+
+// The /v1 employment PUT's new home venue (M17-43): the venue changes now and the department is cleared -- a department
+// sits under one venue, and /v1 names no department (the panel chooses one). The venue is JOINED inside the tenant, so a
+// venue of another business is zero rows, never a foreign write (MoveEmployee's argument; the composite key is the
+// second wall). status is not named.
+func (q *Queries) SetEmployeeLocationFromAPI(ctx context.Context, arg SetEmployeeLocationFromAPIParams) (SetEmployeeLocationFromAPIRow, error) {
+	row := q.db.QueryRow(ctx, setEmployeeLocationFromAPI, arg.TenantID, arg.ID, arg.LocationID)
+	var i SetEmployeeLocationFromAPIRow
+	err := row.Scan(&i.ID, &i.LocationID)
+	return i, err
 }
 
 const setEmployeePayPeriodType = `-- name: SetEmployeePayPeriodType :one

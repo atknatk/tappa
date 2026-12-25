@@ -1,8 +1,9 @@
 # ADR 0054 — RMS ↔ Taptime veri sahipliği ve Faz F (M17)
 
-- **Durum:** **ÖNERİ — kullanıcı cevabı bekleniyor.** Bu belgede hiçbir karar verilmiş değildir. Her madde bir öneridir; kullanıcının
-  cevabı gelince madde madde *"Kabul"* ya da başka bir seçenekle yeniden yazılır. Q79 (D1–D6) bu ADR'nin konusudur ve açıktır.
-- **Tarih:** 2026-12-24 (taslak) · **Plan:** [m17-ik.md](../plan/m17-ik.md) Faz F (M17-42 … M17-48) · **Dal:** `m17-42-decisions`
+- **Durum:** **Kabul edildi (2026-12-24, kullanıcı, koordinatör aracılığıyla).** Kullanıcının cevabı: *"Hepsi önerildiği gibi"* — her maddede öneri seçildi; maddeler
+  aşağıda **KARAR** olarak yazılıdır. Q79 (D1–D6) kapandı. Canlıya çıkış, `main`'e birleştirme ve her işletme anahtarının açılması
+  ayrı birer kullanıcı sözü ister; bu kabul onları vermez.
+- **Tarih:** 2026-12-24 (taslak ve kabul) · **Plan:** [m17-ik.md](../plan/m17-ik.md) Faz F (M17-42 … M17-48) · **Dal:** `m17-42-decisions`
 - **Üst karar:** [ADR 0052](0052-ik-modulu.md) açık konu 1. K1–K6'yı ve Ç1–Ç7'yi değiştirmez. Numara 2026-12-24'te bütün uzak dallarda
   ölçüldü: son ADR `0053`.
 - **Kaynaklar:** HR-REF §5.1–§5.4. Belgeler repoda yoktur (depo public); seçenekler Tappa'nın gereksinimi olarak yeniden yazılır, bölüm
@@ -22,14 +23,17 @@ birlikte kullanan bir işletmede her veri türünün **tek bir sahibi** olmalıd
 **Kapsam:** kararlar yalnız **RMS'e bağlı işletmeye** uygulanır. RMS'siz işletme Taptime'ın İK'sını bugünkü gibi kullanır. Bağlı
 işletmenin işareti (işletme ayarı mı, `/v1` anahtarının özelliği mi) M17-42'nin kartında ölçülüp seçilir.
 
-## 2. Kararlar — hepsi ÖNERİ
+## 2. Kararlar
+
+Karar dışı iki cevap aynı günden: departman RMS'ten gelmez, yalnız şube gelir (tek sayfanın 10. sorusu, (a)); bağlı işletmeye
+duyuru metnini biz yazarız, yayından önce kullanıcı onaylar (11. soru, (a)). Yerleri M17-43 ve M17-46'nın kartlarıdır.
 
 ### D1 — Veri türü başına sahip
 
-ÖNERİ — kullanıcı cevabı bekleniyor. Seçenekler: (A) RMS hepsine sahip, Taptime yalnız dokunuş · (B) bölünmüş · (C) Taptime İK'ya sahip.
-**Öneri: (B).**
+**KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (B).** Seçenekler: (A) RMS hepsine sahip, Taptime yalnız dokunuş · (B) bölünmüş · (C) Taptime İK'ya sahip.
+Seçilen: (B).
 
-| Veri | Önerilen sahip | Öteki sistem |
+| Veri | Sahip | Öteki sistem |
 |---|---|---|
 | Çalışan kaydı ve birim ataması | RMS | Taptime `/v1` ile alır (M17-43) |
 | Lokasyon / birim | RMS | Taptime alır (bugünkü `PUT /v1/locations`) |
@@ -44,44 +48,49 @@ yerinde kalır; (C)'nin göçü en büyüğüdür.
 
 ### D2 — Çalışan izni Taptime'dan ister mi
 
-ÖNERİ — kullanıcı cevabı bekleniyor. (a) evet, onaylı izin RMS'e akar · (b) hayır. **Öneri: (a).** Çalışan yüzeyine yeni bir ekran
+**KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) evet, onaylı izin RMS'e akar · (b) hayır. Seçilen: (a). Çalışan yüzeyine yeni bir ekran
 demektir: tap ve sonuç ekranına eklenmez (CLAUDE.md §9); ekranın yeri ve metni ayrıca kullanıcıya sorulur.
 
 ### D3 — Eksik punch nerede düzeltilir
 
-ÖNERİ — kullanıcı cevabı bekleniyor. (a) Taptime (talep + müdür onayı, akışla RMS'e) · (b) yalnız RMS · (c) işletme ayarı.
-**Öneri: (a);** M17-46'nın akışı inene dek (c) geçici ayar.
+**KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a), sevk hazır olana dek (c) geçici işletme ayarıyla.** (a) Taptime (talep + müdür onayı, akışla RMS'e) · (b) yalnız RMS · (c) işletme ayarı.
+Seçilen: (a); M17-46'nın akışı inene dek (c) geçici ayar.
 
 ### D4 — Eşleştirme ve hesabın yetkilisi
 
-ÖNERİ — kullanıcı cevabı bekleniyor. (a) RMS'in rakamı yetkilidir, Taptime'ın Work Hours ve Overtime sayfaları bağlı işletmede bilgi
-amaçlıdır · (b) iki sistem aynı eşleme ve iş günü tanımıyla hesaplar, fark ölçülür. **Öneri: (a)** — tek hesaplayan sistem (HR-REF §5.3/3).
+**KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) RMS'in rakamı yetkilidir, Taptime'ın Work Hours ve Overtime sayfaları bağlı işletmede bilgi
+amaçlıdır · (b) iki sistem aynı eşleme ve iş günü tanımıyla hesaplar, fark ölçülür. Seçilen: (a) — tek hesaplayan sistem (HR-REF §5.3/3).
 
 ### D5 — Vardiyanın görünürlüğü
 
-ÖNERİ — kullanıcı cevabı bekleniyor. (a) RMS'ten salt okur itme · (b) Taptime'da düzenlenebilir. **Öneri: (a);** bağlı işletmede
+**KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) RMS'ten salt okur itme · (b) Taptime'da düzenlenebilir. Seçilen: (a); bağlı işletmede
 replace-day yazma yolu kapanır.
 
 ### D6 — Kilit yayılımı
 
-ÖNERİ — kullanıcı cevabı bekleniyor. (a) RMS'in kilidi Taptime'daki panel yazmalarını durdurur; kilitli haftaya gelen geç dokunuş
-**yazılır** ve `flag` ile kuyruğa düşer (CLAUDE.md §4.6) · (b) hayır. **Öneri: (a).** Kilit M17-31'in hafta kilidi yolunda uygulanır;
+**KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) RMS'in kilidi Taptime'daki panel yazmalarını durdurur; kilitli haftaya gelen geç dokunuş
+**yazılır** ve `flag` ile kuyruğa düşer (CLAUDE.md §4.6) · (b) hayır. Seçilen: (a). Kilit M17-31'in hafta kilidi yolunda uygulanır;
 tap karar motoruna girerse §5'in tablosu, `TestDecide_` vakası ve bu ADR'ye not gerekir — kart ölçüp seçer.
 
 ### K-6 — Düzeltmeler akışa girer mi (ADR 0028)
 
-ÖNERİ — kullanıcı cevabı bekleniyor. (a) manuel kayıt, iptal ve onaylar `/v1` akışına sürüm numarasıyla girer · (b) ayrı uç, akış
-değişmez. **Öneri: (a)**, ADR 0028'e tarihli notla. M17-46'nın ölçümünden sonra (2026-12-24) öneri ikiye ayrılır: iptal (a)'yla
+**KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): iptal (a′) — aynı akışta aynı kaydın 2. sürümü; manuel kayıt (b) — ayrı okuma ucu (soru 11b (a2)).** (a) manuel kayıt, iptal ve onaylar `/v1` akışına sürüm numarasıyla girer · (b) ayrı uç, akış
+değişmez. Seçilen: (a), ADR 0028'e tarihli notla. M17-46'nın ölçümünden sonra (2026-12-24) karar ikiye ayrılır: iptal (a)'yla
 akışa girer; manuel kayıt (onaylanan eksik saat talebi dahil) (b)'yle ayrı bir okuma ucundan okunur, çünkü kapalı `channel`'da
-değeri yoktur ve Q38 bu noktada korunur (M17-46'nın soru 11b'si, öneri (a2)). İptal aynı akışta aynı kaydın 2. sürümüdür
-(soru 11, öneri (a'); rehberin tekilleştirme kuralı yüzünden ayrı alan seçeneği iptali düşürür). Akış işletme başına bir anahtarın arkasındadır, varsayılan
-kapalı (`dc kararı` 2026-12-24). `punch_events`'in yazar listesi kapalıdır (CLAUDE.md §4.3); yeni olay türü ya da
-yazar kullanıcı onayı ister. Düzeltme yeni olaydır; eski olay değişmez.
+değeri yoktur ve Q38 bu noktada korunur (M17-46'nın soru 11b'si, (a2) seçildi). İptal aynı akışta aynı kaydın 2. sürümüdür
+(soru 11, (a′) seçildi; rehberin tekilleştirme kuralı yüzünden ayrı alan seçeneği iptali düşürür). Akış işletme başına bir anahtarın arkasındadır, varsayılan
+kapalı (`dc kararı` 2026-12-24). `punch_events`'in yazar listesi kapalıdır (CLAUDE.md §4.3) ve **değişmez**:
+iptal de bu listeden yazılır, `punch_feed` artık `transaction_voids`'tan da tetiklenir (00168). Yeni tetiklenme ve yazarın
+okuma yetkisi kullanıcı onayı ister; kullanıcı ikisini açıkça onayladı (2026-12-24, kullanıcı, koordinatör aracılığıyla). 00168'in
+yetkisi tam olarak şudur: `tappa_feedwriter`'a `punch_events`'te sütun düzeyi `SELECT` (`seq`, `status`, `recorded_at` ve
+`created_at` hariç her sütun), `punch_events`'te `INSERT (version, status)` ve `tenants.feed_corrections_from`'da `SELECT`.
+Anahtarın kendisi (sütun, CHECK'i `tenants_feed_corrections_need_rms` ve yazarı `op_set_feed_corrections`) M17-42'nin 00166'sındadır. Holding kaydı iptal edilemez, holding akışı değişmez. Düzeltme yeni
+olaydır; eski olay değişmez.
 
 ### Q75 — Çalışan kodunun sahibi
 
-ÖNERİ — kullanıcı cevabı bekleniyor. (a) kodu RMS verir ve tekilliğini RMS korur, Taptime olduğu gibi saklar · (b) Taptime tekil
-anahtar koyar (kapalı hata koduna yeni kod: v1 sözleşme değişikliği). **Öneri: (a)**, M17-02'nin sayısı gelene dek.
+**KARAR (2026-12-24, kullanıcı, koordinatör aracılığıyla): (a).** (a) kodu RMS verir ve tekilliğini RMS korur, Taptime olduğu gibi saklar · (b) Taptime tekil
+anahtar koyar (kapalı hata koduna yeni kod: v1 sözleşme değişikliği). Seçilen: (a), M17-02'nin sayısı gelene dek; sayı gelince yeniden açılabilir.
 
 ## 3. Her seçenekte geçerli gereksinimler
 
@@ -92,7 +101,7 @@ anahtar koyar (kapalı hata koduna yeni kod: v1 sözleşme değişikliği). **Ö
 - `/v1` alanları yalnız eklemeli; rehber EN/TR birlikte değişir (ADR 0028 §8, docs/api).
 - Kişisel alanlar `/v1`'e çıkmaz (CLAUDE.md §7, `personaldetails_scan_test.go`).
 
-## 4. Faz F kartlarına etkisi (öneriler kabul edilirse)
+## 4. Faz F kartlarına etkisi
 
 | Kart | Gereken cevap | Not |
 |---|---|---|
@@ -125,7 +134,7 @@ A–E kartlarının Faz F'ye bıraktığı maddeler. ✓ = bu taslakta yeri var;
 | Kişi kümesini çağırandan alan altı sorgunun yeni çağıranı kümeyi görünüme göre süzer (`ListOvertimePeople`, `ListOvertimePayPeriods`, `ListOvertimeRowUnits`, `ListOvertimeRowVenues`, `ListBusinessDayRowsOfPeople`, `ListLockedHomeWeeks`) | M17-41 güvenlik denetimi | ✗ | §3'e gereksinim; `/v1`'in her yeni okuyucusu |
 | M17-43'ün kaldıracağı iki adlandırılmış bedel: `/v1`'in yerleştirdiği kişinin iznini yalnız merkez görür (M17-22); birim ataması olmayan kişinin Overtime satırını şube görmez, yalnız merkez (M17-40 seçim 4) | M17-22, M17-40 | ✗ | M17-43'ün kabulü (iki bedelin kalktığını bir test ölçer) |
 
-## 6. Bedeller (öneriler kabul edilirse)
+## 6. Bedeller (kabul edilen kararların)
 
 - Bağlı işletmede Taptime'ın vardiya düzenleme ve saat hesabı ekranları salt okur ya da bilgi amaçlı olur; iki tür işletme için iki
   davranış bakımı gerekir.
