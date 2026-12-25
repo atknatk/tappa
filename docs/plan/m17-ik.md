@@ -11200,7 +11200,7 @@ başka bir yazarı varsa kapatılabilir.
 | ad, e-posta | `employeeCardName` (`employeecard.go:595`) → `Rename` (`card.go:322`); `employeeEmail` (`employeeemail.go:88`) | `PUT /v1/employees/{ref}` | U8'in dışında; açık kalır (U8-a) |
 | yeni kişi | `employeeAdd` (`employeeactions.go:245`) → `Staff.Add` (`staff.go:517`) | `PUT /v1/employees/{ref}` | açık kalır: panelin açtığı satır ref'sizdir |
 | lokasyonun adı | `saveVenue` (`locationactions.go:110`) → `SaveVenue` (`venue.go:1170`) | `PutVenueTx` (`venueapi.go:174`; ad, `active`) | **kapanır** (ref'li lokasyonda) |
-| lokasyonun silinmesi | `deleteVenue` (`locationactions.go:644`) → `DeleteVenue` (`venue.go:886`) | silme yok; `active: false` (K-20) | **kapanır** (ref'li lokasyonda) |
+| lokasyonun silinmesi | `deleteVenue` (`locationactions.go:644`) → `DeleteVenue` (`venue.go:886`) | **yok:** `/v1`'de silme yoktur, yalnız `active: false` (K-20; o etiket karar motoruna girmez) | **açık kalır** — kural: yalnız `/v1` yazarı olan alan kapanır (lens DÜŞÜK, koordinatör kararı 2026-12-25) |
 | lokasyonun kanıtı: IP aralıkları, GPS, vardiya, SSID | aynı `SaveVenue` (`VenueCommand`, `venue.go:1032-1049`) | **yok** | açık kalır (§5: API'nin açtığı lokasyon kanıtsız doğar, kanıtı panelde tanımlanır) |
 | plaket ve canlı QR ekranı | plaket ve ekran yazarları (`scope.go:169-170`) | yok | açık kalır |
 | departman kaydı | `saveDepartment` (`locationactions.go:200`) → `SaveDepartment` (`venue.go:1323`); `deleteDepartment` (`:746`) → `venue.go:956` | yok (cevap 10 (a)) | açık kalır |
@@ -11223,7 +11223,7 @@ başka bir yazarı varsa kapatılabilir.
      **ölçülmedi**; Kabul 3'ün ilk testidir.
 4. **Ret iki katmanda; UI tek başına asla yetmez.**
    - **UI:** `ReadOnly`'ye ikinci bir neden eklenir. Aynı alanlar disabled çizilir; roster ve kart formunda lokasyon seçimi yalnız
-     profil lokasyonunu sunar; ref'li lokasyonun ad alanı readonly olur ve silme düğmesi çizilmez.
+     profil lokasyonunu sunar; ref'li lokasyonun ad alanı readonly olur; silme düğmesi çizilmeye devam eder (`/v1`'de karşılığı yok).
    - **Sunucu:** handler, kartın okumasından erken cevap verir (`ownCardOf`'un yeri). Domain, yazmanın kendi işleminde yeniden
      reddeder (yeni sentinel, ad önerisi `ErrRMSOwned`). Emsal M17-37 kapı 11, `TestStaffMove_ABranchManagerIsRefusedInTheDomain`.
    - UI atlanarak gönderilen POST aynı reddi alır.
@@ -11246,7 +11246,7 @@ başka bir yazarı varsa kapatılabilir.
 
 **Kullanıcıya sorular (30 Ara paketi).**
 - **U8:** bağlı işletmede panel ref'li kişinin birimini (departman hariç), istihdam alanlarını, ödeme tipini ve ref'li lokasyonun adını
-  ve silmesini salt okur mu çizsin? **Öneri: evet**, bu kartla. Hayırsa *"iki yazar"* adlı bedel olarak M17-48'e yazılır.
+  salt okur mu çizsin (silme açık kalır, `/v1`'de karşılığı yok)? **Öneri: evet**, bu kartla. Hayırsa *"iki yazar"* adlı bedel olarak M17-48'e yazılır.
 - **U8-a:** kaydın öteki alanları da (ad, e-posta, arşiv) kapansın mı? **Öneri: hayır, bu kartta değil.** Bedel: RMS'in bir sonraki
   `PUT /v1/employees/{ref}`'i panelin değişikliğini ezer (*"replaces"*); son yazan kazanır.
 - **U8-b (metinler, USER onayına bağlı):** kartın ve Locations'ın salt okur cümlesi ile ret cümlesi. Yer tutucu: *"This comes from
@@ -11273,7 +11273,7 @@ başka bir yazarı varsa kapatılabilir.
    - RMS'in aynı Pazartesi'li satırıyla çözücünün sonucu ölçülür (seçim 3).
 4. Ref'siz kişi ve lokasyon ile bağlı olmayan işletme bayt bayt bugünkü gibidir. Kart, roster ve Locations sayfaları için golden
    koddan önce kaydedilir. Kırmızısı CONTROL ile gösterilir: kapıyı ref'siz satıra da uygulayan mutant kırmızıdır.
-5. Ref'li lokasyonun adı ve silmesi kapalıdır; kanıt alanları açıktır.
+5. Ref'li lokasyonun adı kapalıdır; silmesi ve kanıt alanları açıktır (yalnız `/v1` yazarı olan alan kapanır).
 6. `/v1`'in yazmaları değişmez; M17-43'ün testleri aynen yeşil kalır.
 7. Yarış adlı bedeli testle ölçülür: yazmanın okumasından sonra commit edilen işaret o yazmayı geçirir, sonrakini reddeder.
 8. İşaret kalkınca panel açılır.
@@ -11290,7 +11290,7 @@ başka bir yazarı varsa kapatılabilir.
   - Alan başına DB testi: bağlı/bağsız × ref'li/ref'siz;
   - UI atlayan POST;
   - departman kolunun üç hâli;
-  - lokasyonun adı, silmesi ve kanıtı;
+  - lokasyonun adı (kapalı), silmesi ve kanıtı (açık);
   - yarış ve işaretin kalkması;
   - Kabul 4'ün golden'ı.
 - **Mutantlar:**
@@ -11489,7 +11489,9 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 
 **Kart seçimleri — ÖNERİ.**
 1. **Yer:** yeni bir tarayıcı sayfası (ad önerisi `/me/leave`).
-   - `Tap.Mount`'un zincirinde, My hours'un yanında durur.
+   - **Ayrı bir paket** (ad önerisi `internal/handler/myleave/`); `appRouter`'da (`cmd/tappa/router.go:41`) My hours'un yanında
+     bağlanır. `Tap.Mount`'a (`tap.go:304-324`) eklenmez: `tap.go` ve tap yolu izin paketini import etmez, izin tablolarını okumaz.
+     Çalışan oturumunun okuyucusu pakete bağımlılık olarak verilir (My hours'unki); yeni bir kimlik mekanizması yoktur.
    - Kimlik `tappa_session`'dır; yeni bir kimlik mekanizması yoktur.
    - Oturumsuz istek My hours'un düz sayfa kalıbını alır.
    - Tap ve sonuç ekranından link yoktur. My hours ile bu sayfa arasındaki karşılıklı link U5'e bağlıdır.
@@ -11535,7 +11537,18 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
   - satırı adlandıran sütun (çalışanın kendisi);
   - aktör kemerinin çalışan kolu: işaretsiz bir panel yazması bu kolu kullanamaz. M17-43'ün `source = 'api'` +
     `tappa.admin_actor_source` emsali; işaretin yazarı R5d'nin kararıdır;
-  - dört göz ve Q90 (b) kemerlerinin NULL yazarla davranışı (**ölçülmedi**).
+  - **Bekleyen blok `LEFT JOIN`'e döner:** `ListPendingLeave` yazarı `admin_users`'a INNER JOIN'le bağlar
+    (`db/queries/leave.sql:345-346`); yazarsız (`created_by` NULL) istek bloktan sessizce düşer. Yazarın adı yoksa blok çalışanın
+    kendi isteği olduğunu söyler (metin USER onayına bağlı).
+  - **Go tarafı NULL'a hazır değildir:** `created_by` bugün `uuid.UUID` olarak okunur (`leave.sql:78`, `:314`) ve iki tüketici onu
+    doğrudan karşılaştırır — dört gözün yazarı (`internal/domain/leave/decide.go:285`) ve gerekçe görünürlüğü
+    (`internal/domain/leave/view.go:302-303`). Sütun NULL olunca sqlc tipi değişir; her tüketici NULL'u adıyla ele alır (NULL yazar
+    "kimse" değildir, "çalışanın kendisi"dir).
+  - **00144 kemerlerinin NULL yazarla davranışı — okumayla, kod açılınca koşarak doğrulanır** (lens'in okuması, 2026-12-25):
+    öz-satır kemeri (`00144:682`) `v_link = NULL` yüzünden tetiklenmez; dört göz (`~00144:796`) `NEW.created_by IS DISTINCT FROM
+    NULL` doğru olduğundan tetiklenmez, yani her yetkili karar verebilir. Yan sonucu: kendi çalışan satırına bağlı bir yönetici
+    (ADR 0037, M17-49) çalışan oturumuyla açtığı isteğe panelden kendisi karar verebilir; dört göz bunu yakalamaz. Kemer bu kolu
+    ayrıca reddetmelidir (öneri: istek sahibinin bağlı yöneticisi o isteğe karar veremez).
   - Bunlar ADR 0052 Ç4'e not ve iki mercekli güvenlik denetimi ister. Öneri: (a).
 - **S2 — M17-45 ile sınır:** çalışanın onaylanan isteği `/v1`'de öteki onaylı izinler gibi görünür. Kaynağın telde görünüp görünmediği
   M17-45'in yeniden yazımının kararıdır; bu kart tel biçimine dokunmaz.
@@ -11543,7 +11556,9 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
 **Kabul — ÖNERİ.**
 1. Oturumlu çalışan kendi adına, seçim 5'in tiplerinde, bir tarih aralığı için istek gönderir.
    - İstek `pending` doğar.
-   - Baş ofisin bekleyen bloğunda görünür.
+   - Baş ofisin bekleyen bloğunda görünür — **yazarsız (`created_by` NULL) istek de**: bloğun `LEFT JOIN`'i bunu sabitler. CONTROL:
+     panelin yazdığı bekleyen kayıt aynen görünür.
+   - Kendi çalışan satırına bağlı yönetici kendi isteğine karar veremez (S1'in kemeri).
    - Onay ve ret var olan `Decide`'dan geçer.
    - Hiçbir yol isteği müdürsüz onaylamaz.
 2. Kimlik yalnız çerezdendir; istek gövdesindeki hiçbir değer kişiyi ya da işletmeyi adlandırmaz. Oturumsuz istek düz sayfa alır ve
@@ -11569,8 +11584,22 @@ sayfası açar. **Tap ekranına ve sonuç ekranına hiçbir şey eklenmez** (CLA
   - kemerin işaretsiz panel yazmasını reddetmesi;
   - RLS;
   - Tailwind yorum taraması (`TestMyHoursTemplate_NoClassNameInAComment` kalıbı).
+- **İzin taramasının bilinçli genişlemesi** (`leaveNeverHere`, `internal/db/leave_test.go:1925-1947`): bugün çalışanın yüzeylerini
+  önekle kapatır — `internal/handler/tap`, `internal/handler/app`, `internal/handler/myhours`, `claim.go`, `claimcontext.go`,
+  `internal/domain/claim/` (Q72: *"Çalışanın kendisi: M17'de yüzey yok"*). Genişleme tek yerdir:
+  - **açılan:** yalnız yeni paket (`internal/handler/myleave/`), dosyası `leavePlaces` izin listesine gerekçesiyle girer. Paket hiçbir
+    kapalı öneke düşmez;
+  - **kapalı kalan:** `leaveNeverHere`'in bütün önekleri aynen — `tap.go` ve tap yolu (`internal/domain/tap/`, `checkin/`,
+    `internal/handler/tap*`), uygulama (`internal/handler/app*`), My hours, talep kartı. Tap yolu izin tablolarını hiç okumaz;
+  - yorumdaki Q72 satırı U5'in cevabıyla tarihli güncellenir;
+  - **CONTROL'ler:** var olan iki alt test (*"the allow-list widened into the staff app"*, *"... into the tap path"*,
+    `leave_test.go:2204-2215`) yeşil kalır; yeni alt test: yeni paketin dosyası `leavePlaces`'ten çıkarılınca bulgu (kırmızı); izin
+    okuması `internal/handler/tap.go`'ya taşınınca kapalı alan bulgusu (kırmızı).
+  - M17-45 S5 aynı notu düşer (*"O kart açılınca `leaveNeverHere`'in çalışan yüzeyi satırı (Q72) bilerek genişler"*); bu kart o
+    genişlemenin yeridir.
 - **Mutantlar:**
   - `requires_approval` kapalıyken `approved` doğar → kırmızı;
+  - bekleyen blok INNER JOIN'e döner → yazarsız istek görünmez → kırmızı;
   - gövdedeki kişi kimliği okunur → kırmızı;
   - sayfaya tap ekranından link → kırmızı.
 
