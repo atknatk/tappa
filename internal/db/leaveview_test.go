@@ -60,6 +60,9 @@ var leaveUnviewedReaders = map[string]string{
 		"office (ActWeekLock), whose view looks at no unit; no record, type or reason leaves it",
 	"internal/domain/leave/card.go:AnnualCard": "card-gated (M17-25): ActLeaveRead over the person's profile venue " +
 		"(card.go), the card's own rule, not view.go's dated unit; annual records only",
+	"internal/domain/leave/api.go:ApprovedForAPI": "the business's own read (M17-45 choices 1, 3): /v1's reader is the " +
+		"business itself (an API key or a grant) behind the RMS gate, so there is no panel view to ask; the class leaves, " +
+		"never the type",
 }
 
 // leaveOutsideCounters are the files outside the leave domain that read leave records only to count them, each with
