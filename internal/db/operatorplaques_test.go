@@ -296,11 +296,6 @@ var opAtVersionSkips = map[int]string{
 	164: "the lock snapshot's planned minutes and their CHECKs (M17-39) -- no operator object; its Down takes ACCESS " +
 		"EXCLUSIVE on work_week_lock_people and refuses while a version 2 snapshot row exists -- rows the grid's lock " +
 		"tests commit",
-	168: "a void's event in the punch feed, the feed writer's read of 00166's switch and the announcement's dismissal key " +
-		"(M17-46) -- no operator object (the switch's writer is 00166's); its Down takes ACCESS EXCLUSIVE on tenants, transaction_voids, punch_events and " +
-		"admin_preferences and refuses while a void's event or a dismissal of the key exists. A walk below 00166 then leaves " +
-		"punch_feed's void arm reading a column 00166's Down dropped (its grant goes with it); no operator walk writes a " +
-		"void, and the transaction rolls back",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file
@@ -448,6 +443,12 @@ func opAtVersionLocking(t *testing.T, ctx context.Context, tx pgx.Tx, version in
 			if _, err := tx.Exec(ctx, adminScopeSetAsideSQL); err != nil {
 				t.Fatalf("set aside the 'locations' memberships 00136's Down refuses over, inside the transaction: %v", err)
 			}
+		}
+		if f.n == fvMigration {
+			// M17-46: 00168 depends on 00166 (its switch column), so it is walked whenever 00166 is; its Down refuses
+			// while a void's event or a dismissal of its key exists -- set aside HERE, inside the transaction (its
+			// tables are held: downTables names them), back with the rollback.
+			opRunSection(t, ctx, tx, fvSetAsideSQL, "set aside the rows 00168's Down refuses over")
 		}
 		if f.n == opRMSMarkMigration {
 			// M17-42: 00166's Down refuses while a business carries a mark -- a committed one (an E2E test

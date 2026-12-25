@@ -61,8 +61,12 @@ func qlDown(t *testing.T, ctx context.Context, sp pgx.Tx) {
 	_, down13 := opMigrationSections(t, op00113File)
 	_, down12 := opMigrationSections(t, op00112File)
 	_, down168 := opMigrationSections(t, fvFile)
-	opRunSection(t, ctx, sp, fvSetAsideSQL, "set the feed's corrections aside")
-	opRunSection(t, ctx, sp, down168, "00168 Down")
+	// 00168 is walked by opAtVersion since 00166 (its dependency, an operator migration) is: a caller that took
+	// the transaction below 00166 first finds it already down.
+	if fvApplied(t, ctx, sp) {
+		opRunSection(t, ctx, sp, fvSetAsideSQL, "set the feed's corrections aside")
+		opRunSection(t, ctx, sp, down168, "00168 Down")
+	}
 	opRunSection(t, ctx, sp, down13, "00113 Down")
 	opRunSection(t, ctx, sp, qrLiveRowsSetAsideSQL, "set the live QR rows aside")
 	opRunSection(t, ctx, sp, down12, "00112 Down")
@@ -98,7 +102,24 @@ func qlUp(t *testing.T, ctx context.Context, sp pgx.Tx) {
 	up168, _ := opMigrationSections(t, fvFile)
 	opRunSection(t, ctx, sp, up12, "00112 Up")
 	opRunSection(t, ctx, sp, up13, "00113 Up")
-	opRunSection(t, ctx, sp, up168, "00168 Up")
+	// 00168 goes back only where qlDown took it and its dependency is there: below 00166 (opAtVersion walked
+	// both) the transaction stays below it.
+	if !fvApplied(t, ctx, sp) && fvSwitchColumnExists(t, ctx, sp) {
+		opRunSection(t, ctx, sp, up168, "00168 Up")
+	}
+}
+
+// fvApplied says whether 00168 is applied in the transaction: its void trigger exists.
+func fvApplied(t *testing.T, ctx context.Context, q opQuerier) bool {
+	t.Helper()
+	return opInt(t, ctx, q, `SELECT count(*) FROM pg_trigger WHERE tgname = 'transaction_voids_punch_feed'`) == 1
+}
+
+// fvSwitchColumnExists says whether 00166's switch column, 00168's dependency, is in the transaction.
+func fvSwitchColumnExists(t *testing.T, ctx context.Context, q opQuerier) bool {
+	t.Helper()
+	return opInt(t, ctx, q, `SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.tenants'::regclass
+	                          AND attname = 'feed_corrections_from' AND NOT attisdropped`) == 1
 }
 
 // qrLiveSurface is what 00112 and 00113 change, read from the catalog: each set's text and VALID flag,
