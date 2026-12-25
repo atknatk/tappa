@@ -11181,7 +11181,8 @@ Var olan üç akış testi değişmeden yeşil kalır.
 > - **Parça 2** (M17-44'ün 00173 ve 00174'ü ortak dala girdikten sonra; kapsam kodu çerez kararından önce birleşmez):
 >   - migration 00175 (gövdeler 00173'ten, Down 00173'ün gövdelerini geri verir);
 >   - kapsam bağlantısı: `KnownScopes`, `scopeLabels`, `routeScopes`, `oauthScopeSet`, rotanın bağlanması;
->   - `cmd/tappa/api.go`'da `Config.Leave`;
+>   - `Config.Leave`'in `cmd/tappa/api.go`'da **bağlanması** (alan ve `Surface.leaves` Parça 1'dedir). Bağlanınca `cmd/tappa`'nın
+>     izin domain'ini importu `leaveNeverHere` taramasına karşı ölçülür (seçim 12), gerekirse dosyası adıyla `leavePlaces`'e girer;
 >   - `openapi.yaml` (uç, kapsam tablosu, `enum`) ve rehber EN/TR;
 >   - §4.7 askı tablosunun hücresi;
 >   - ADR 0054 notu (seçim 14);
