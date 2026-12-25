@@ -107,21 +107,22 @@ anahtar koyar (kapalı hata koduna yeni kod: v1 sözleşme değişikliği). Seç
 > **D1 değişmez** (yukarıdaki tablo ve D2–D6 aynen geçerlidir). Bu iki tablonun beş satırı, D1'in Taptime'a verdiği iki veri
 > türünde RMS'in Taptime'a **yazmasını** iş olarak bırakıyordu: izin isteği (D1 *"İzin isteği \| Taptime"*) ile karar ve iptal
 > (D1 *"Eksik saat talebi ve düzeltme \| Taptime"*). Bu satırlar D1'e hizalandı; eski metin üstü çizili olarak yerinde durur:
-> - §4'ün M17-45 satırı ve §5'in `origin` satırı: **M17-45 onaylı iznin okumasıdır** (Taptime → RMS, kapsam `leave:read`); RMS izin
+> - §4'ün M17-45 satırı ve §5'in `origin` satırı: **M17-45 onaylı iznin okumasıdır** (Taptime → RMS; kapsam (ad önerisi `leave:read`, ad ve onay cümlesi kullanıcı onayına bağlı)); RMS izin
 >   isteği yazmaz, `leave_records.origin`'e `api` eklenmez.
 > - §4'ün M17-47 satırı ve §5'in talep onayı ve iptal yazma satırları: **M17-47 yalnız kilit yayılımıdır** (D6: RMS'in hafta kilidi
->   Taptime'a itilir, kapsam `weeks:write`; kilitli haftaya geç dokunuş yazılır ve `flag` olur). Onay, ret ve iptal Taptime'da kalır.
-> - RMS'in izin isteği, karar (onay/ret) ve iptal **yazması** ayrı bir **kullanıcı sorusudur**; cevaplanana dek hiçbir kart onu
->   kapsamaz. "Evet" gelirse D1'in iki satırı değişir ve bu ADR'ye yeni bir tarihli karar girer.
+>   Taptime'a itilir; kapsam (ad önerisi `weeks:write`, ad ve onay cümlesi kullanıcı onayına bağlı); kilitli haftaya geç dokunuş yazılır ve `flag` olur). Onay, ret ve iptal Taptime'da kalır.
+> - RMS'in izin isteği, karar (onay/ret) ve iptal **yazması D1'in dışındadır** ve hiçbir kart onu kapsamaz. Yeri 30 Aralık kullanıcı
+>   paketinin maddesidir: *"RMS'in izin isteği, karar ve iptal yazması (U1–U3)"* — koordinatöre göre D1 gereği sorulmaz. Bir gün
+>   istenirse D1'in iki satırı değişir; bunun için yeni, tarihli bir kullanıcı kararı gerekir.
 
 | Kart | Gereken cevap | Not |
 |---|---|---|
 | M17-42 | D1 | bu ADR ve Faz F'nin ayrıntılı kartları; kod yok |
 | M17-43 `/v1` çalışan alanları | D1, Q75 | birim yazması M17-08'in tarihli atamasını yazar |
 | M17-46 düzeltmelerin akışı | D3, K-6 | ADR 0028 notu |
-| M17-45 `/v1` izin | D2 | ~~`leave_records.origin` CHECK'ine `api`~~ — **2026-12-25:** onaylı iznin okuması (`leave:read`); RMS istek yazmaz (yukarıdaki not) |
+| M17-45 `/v1` izin | D2 | ~~`leave_records.origin` CHECK'ine `api`~~ — **2026-12-25:** onaylı iznin okuması; kapsam (ad önerisi `leave:read`, ad ve onay cümlesi kullanıcı onayına bağlı); RMS istek yazmaz (yukarıdaki not) |
 | M17-44 `/v1` vardiya | D5 | (a) ise yalnız okuma |
-| M17-47 ~~onay/ret ve~~ kilit | ~~D4,~~ D6 | §4.6: geç dokunuş `flag` — **2026-12-25:** yalnız kilit yayılımı (`weeks:write`); onay, ret ve iptal Taptime'da (yukarıdaki not) |
+| M17-47 ~~onay/ret ve~~ kilit | ~~D4,~~ D6 | §4.6: geç dokunuş `flag` — **2026-12-25:** yalnız kilit yayılımı; kapsam (ad önerisi `weeks:write`, ad ve onay cümlesi kullanıcı onayına bağlı); onay, ret ve iptal Taptime'da (yukarıdaki not) |
 | M17-48 kapanış | — | büyük koşu bir kez |
 
 ## 5. A–E'den devir (M17-41 satır 13'ün okuması, 2026-12-24)
@@ -130,16 +131,16 @@ A–E kartlarının Faz F'ye bıraktığı maddeler. ✓ = bu taslakta yeri var;
 
 | Madde | Kaynak | Bu taslakta | Önerilen yer |
 |---|---|---|---|
-| ~~`leave_records.origin`'e `api` (CHECK genişler)~~ | M17-20 | ~~✓ §4 M17-45~~ | ~~M17-45~~ — **2026-12-25:** kalktı; M17-45 okumadır, RMS izin isteği yazmaz (§4'ün notu; yazma ayrı kullanıcı sorusu) |
+| ~~`leave_records.origin`'e `api` (CHECK genişler)~~ | M17-20 | ~~✓ §4 M17-45~~ | ~~M17-45~~ — **2026-12-25:** kalktı; M17-45 okumadır, RMS izin isteği yazmaz (§4'ün notu; RMS'in yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister) |
 | Düzeltmeler akışta (K-6) | ADR 0052, ADR 0028 | ✓ K-6 | M17-46 |
 | Çalışan kodu (Q75) | M17-05 | ✓ Q75 | M17-43 |
-| ~~Talep onayı `/v1`'den~~ | M17-33 | ~~✓ §4 M17-47~~ | ~~M17-47~~ — **2026-12-25:** kalktı; talep kararı Taptime'da (D1, §4'ün notu; `/v1` kararı ayrı kullanıcı sorusu) |
+| ~~Talep onayı `/v1`'den~~ | M17-33 | ~~✓ §4 M17-47~~ | ~~M17-47~~ — **2026-12-25:** kalktı; talep kararı Taptime'da (D1, §4'ün notu; `/v1` kararı D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister) |
 | `/v1` birim yazması tarihli atamayı yazar (sonraki Pazartesi) | M17-08 | ✓ §4 M17-43 (yalnız ilk yarı) | M17-43 |
 | …ve birim kilidini `LockEmployeeForAPI`'den önce alır; `source = 'api'` satırı `tappa.admin_actor_source = 'api'`'ye bağlayan tetikleyici kolu ve `source` sütun yetkisi | M17-08 (güvenlik denetimi), M17-31 | ✗ | M17-43 (güvenlik sınırı: bu ADR'ye not) |
 | Tipin `/v1`'deki görünürlüğü ve log kuralı (tip ve gerekçe loglanmaz); M17-20'nin kapalı liste taraması bilerek genişler | M17-20, Faz C devir notu: *"Faz F ADR'sinin konusudur"* | ✗ | bu ADR (D2'nin yanına karar) + M17-45 |
 | Pasif çalışana `active:true` = yeni satır (K-25); API'nin yönettiği satır panelden arşivden çıkarılmaz | ADR 0052, M17-07 | ✗ (§3 yalnız "pasifleştirme") | D1'in sonucu; M17-43 |
 | Ad normalizasyonu `/v1` yazmalarında | M17-05, M17-06 | ✗ | M17-43 (D1 (B)'de RMS'in adı olduğu gibi saklanır mı) |
-| ~~`/v1` iptal **yazma** ucu (aynı domain fonksiyonu)~~ | M17-29 | ✗ (K-6 yalnız okumayı kapsar) | ~~M17-47~~ — **2026-12-25:** kalktı; iptal Taptime'da, RMS v2 olayını okur (K-6; §4'ün notu; `/v1` iptali ayrı kullanıcı sorusu) |
+| ~~`/v1` iptal **yazma** ucu (aynı domain fonksiyonu)~~ | M17-29 | ✗ (K-6 yalnız okumayı kapsar) | ~~M17-47~~ — **2026-12-25:** kalktı; iptal Taptime'da, RMS v2 olayını okur (K-6; §4'ün notu; `/v1` iptali D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister) |
 | `/v1`'in fazla mesai ucu | M17-38, M17-39, M17-40 *Kapsam dışı* | ✗ | D4 (a)'da bağlı işletme için gereksiz; bağsız işletme için ayrı soru |
 | Bordro ihracı | M17-40 *Kapsam dışı* | ✗ | D4 (a)'da RMS'in işi; kart açılmaz ya da ayrı soru |
 | Kişi kümesini çağırandan alan altı sorgunun yeni çağıranı kümeyi görünüme göre süzer (`ListOvertimePeople`, `ListOvertimePayPeriods`, `ListOvertimeRowUnits`, `ListOvertimeRowVenues`, `ListBusinessDayRowsOfPeople`, `ListLockedHomeWeeks`) | M17-41 güvenlik denetimi | ✗ | §3'e gereksinim; `/v1`'in her yeni okuyucusu |
