@@ -1076,6 +1076,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ManualRecordPage"
+              examples:
+                kf:
+                  summary: KF's day -- a manager entered Jane's check-out by hand at Valletta, her home venue; it counts.
+                  value: {"period": {"from": "2026-10-16", "to": "2026-10-16", "timeZone": "Europe/Malta"},
+                    "data": [
+                      {"id": "pch_5b1c0d2e-7f3a-4c8b-9e61-2a4d8f0c3b17",
+                        "employee": {"id": "emp_8973fbc8-5e76-48e2-a80b-67d5b10baa91", "externalRef": "E-1042", "employeeCode": "1042"},
+                        "location": {"id": "loc_30258476-2ce5-4a5d-a7dd-36651c3019dd", "externalRef": "KF-VLT", "name": "Valletta"},
+                        "direction": "out", "punchTime": "2026-10-16T17:02:11.418Z", "recordedAt": "2026-10-16T17:05:43.902Z",
+                        "status": "counted", "fromClaim": false}],
+                    "nextCursor": null, "hasMore": false}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":

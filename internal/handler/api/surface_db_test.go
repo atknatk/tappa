@@ -116,6 +116,8 @@ func newDBRig(t *testing.T, opts ...func(*Config)) *dbRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// As run() wires it (M17-53): the same reader serves the manual records, behind the business's corrections switch.
+	timesheets.UseCorrectionsSwitch(tenant.FeedCorrections{})
 	grants, err := oauth.NewServer(mac, d, trail, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +127,7 @@ func newDBRig(t *testing.T, opts ...func(*Config)) *dbRig {
 		t.Fatal(err)
 	}
 	cfg := Config{Host: apiHost, Keys: chain, Grants: grants, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: work,
-		Locations: venues, Employees: staff, Punches: punches, Directory: directory, Timesheets: timesheets, Business: business,
+		Locations: venues, Employees: staff, Punches: punches, Directory: directory, Timesheets: timesheets, ManualRecords: timesheets, Business: business,
 		Log: slog.New(slog.DiscardHandler)}
 	for _, o := range opts {
 		o(&cfg)
