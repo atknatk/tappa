@@ -7180,7 +7180,7 @@ yeniden ölçülür.
 ### Migration numarası ayırma tablosu
 
 > Yazıldı 2026-12-24. Henüz dosyası olmayan ya da yeniden numaralanacak migration'ların **tek** ayırma kaydı; kartlar ve plan notları
-> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00174'tür (Faz F, M17-44; `a92e8cc9`'dan beri ortak dalda); parti 10 (M17-45, 00175) inince 00175 olur.
+> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00175'tir (Faz F, M17-45; `8ac33dcc`'den beri ortak dalda, parti 10).
 
 | Aralık | Sahibi | Durum |
 |---|---|---|
@@ -7615,7 +7615,7 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00169–00172 | M16 Faz H | ayrıldı; dosyalar hâlâ 00118–00121 adıyla dallardadır: `m16-55-business-deletion` 00118–00121; `m16-51-staff-password`, `m16-52-password-signin` ve `m16-store` 00118–00120 |
 | 00173 | M17-44 (`shifts:read` kapsamı) | ortak dalda, `a92e8cc9`'dan beri (`00173_add_the_shifts_read_scope.sql`) |
 | 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | ortak dalda, `a92e8cc9`'dan beri (`00174_index_the_plan_by_day.sql`) |
-| 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | parti 10 taşıyıcısında (`m17-batch10`, `m17-45-leave` `47bddbc3`'ten; `00175_add_the_leave_read_scope.sql`); ortak dala parti 10 ile girer |
+| 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | ortak dalda, `8ac33dcc`'den beri (parti 10; `00175_add_the_leave_read_scope.sql`) |
 | 00176 | M17-47 (kilit) | dosya hiçbir dalda yok |
 | 00177 | M17-44b (`shifts:write` kapsamı) | dosya hiçbir dalda yok; kart `m17-44b-card` dalında |
 | 00178 | M17-44b (plan kısmı) | dosya hiçbir dalda yok; koordinatör 2026-12-25'te ayırdı |
