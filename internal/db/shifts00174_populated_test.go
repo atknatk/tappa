@@ -55,6 +55,13 @@ func TestShifts00174_TheIndexGoesBackOverAPopulatedPlan(t *testing.T) {
 		}
 		aiExec(t, ctx, tx, planChildSQL, w.tenant, parent, "created", w.venue, nil, shift, w.owner)
 	}
+	// The plan's three constraint triggers are deferred to COMMIT (planned_shifts_carry_a_created_entry, 00142; the
+	// week's lock on both tables, 00143), so the writes above leave trigger events pending on planned_shifts, and CREATE
+	// INDEX refuses a table with pending events (55006, measured in CI on this test's first run). goose's transaction
+	// starts with none, so these three are fired here, as a commit would fire them; naming them leaves every other
+	// deferred check of the world's fixtures where it was. The CONTROL passes the checks it would meet at COMMIT, too.
+	aiExec(t, ctx, tx, `SET CONSTRAINTS planned_shifts_carry_a_created_entry, planned_shifts_week_is_still_open,
+	                    shift_log_week_is_still_open IMMEDIATE`)
 
 	counts := func() [2]int64 {
 		t.Helper()

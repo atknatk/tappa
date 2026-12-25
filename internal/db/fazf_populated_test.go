@@ -300,6 +300,7 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 		aiExec(t, ctx, sp, `INSERT INTO oauth_codes (tenant_id, code_hash, client_id, created_by, redirect_uri, scopes, code_challenge)
 		                    VALUES ($1, $2, $3, $4, $5, '{shifts:read}', $6)`,
 			ow.tenant, randHash(t), ow.client, ow.owner, oauthGoodRedirect, strings.Repeat("c", 43))
+		planted := fzCounts(t, ctx, sp, seed) // before's, and the one code more
 		err := opTry(t, ctx, sp, sections[shiftsReadFile][1])
 		var pg *pgconn.PgError
 		if !errors.As(err, &pg) || pg.Code != sqlstatePrerequisiteState ||
@@ -313,8 +314,11 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 		if got := scopeChecks(sp); !maps.Equal(got, headChecks) {
 			t.Errorf("the refused Down left the scope CHECKs %v, want HEAD's %v", got, headChecks)
 		}
-		if got := fzCounts(t, ctx, sp, seed); !maps.Equal(got, before) {
-			t.Errorf("the refused Down left the rows %v, want %v", got, before)
+		if planted["oauth_codes all"] != before["oauth_codes all"]+1 {
+			t.Fatalf("PREMISE: with the shifts:read row the codes are %d, want %d", planted["oauth_codes all"], before["oauth_codes all"]+1)
+		}
+		if got := fzCounts(t, ctx, sp, seed); !maps.Equal(got, planted) {
+			t.Errorf("the refused Down left the rows %v, want %v", got, planted)
 		}
 		if got := control(sp); got != controlBefore {
 			t.Error("CONTROL: the refused Down changed the planted rows")
