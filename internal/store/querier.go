@@ -3714,6 +3714,13 @@ type Querier interface {
 	// if the stored name is one the Go runtime cannot load, because an unparseable
 	// zone must not cost the manager their page.
 	GetTenantClock(ctx context.Context, tenantID uuid.UUID) (GetTenantClockRow, error)
+	// When the operator opened this business's corrections (M17-46's switch, 00166's feed_corrections_from), NULL while
+	// closed -- the ONE read of GET /v1/manual-records' switch (M17-53; tenant.FeedCorrections, behind ledger's
+	// CorrectionsSwitch). It runs in the manual records read's own transaction, under that read's statement bound
+	// (tenant.APIReadTimeout), before the page: a record is listed only when written at or after the instant it answers.
+	// §4.5: `id = @tenant_id` is the explicit predicate and app.tenant_id is RLS's; a business that does not exist, or one
+	// RLS hides, is no row -- pgx.ErrNoRows, answered as an outage (503), never as "open" and never as "closed".
+	GetTenantFeedCorrectionsFrom(ctx context.Context, tenantID uuid.UUID) (*time.Time, error)
 	// The logo's bytes and the type they are served as, for the logo routes (WL-6).
 	// Addressed by tenant AND digest: another tenant's digest and a digest nobody stored
 	// both find no row -- the same pgx.ErrNoRows, which WL-6 turns into the same 404

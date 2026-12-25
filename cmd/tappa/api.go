@@ -101,6 +101,9 @@ func openAPISurface(cfg *config.Config, data *db.DB, work api.WorkNoticer, venue
 	return surface, nil
 }
 
+// The manual records' switch run() wires into the ledger reader (M17-53).
+var _ ledger.CorrectionsSwitch = tenant.FeedCorrections{}
+
 // drainers runs several shutdown drains at once and returns when all are done: the reset outbox and
 // K-19's worker drain beside the HTTP server (shutdown's concurrency argument), inside one budget.
 type drainers []drainer

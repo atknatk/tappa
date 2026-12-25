@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/store"
 )
 
@@ -17,7 +18,8 @@ import (
 // tenant's context, the way the four manual writers leave them: InsertManualTransaction (the profile venue) and
 // InsertManualTransactionAtVenue (a chosen own venue) leave the same columns, InsertManualTransactionAtAnchor the anchor's
 // venue under a claim's decision, InsertManualSiteTransaction a peer's venue with location_id NULL (hWorld.row). M17-46's
-// switch is a test double here: its column is M17-46's migration.
+// switch is a test double (mrSwitch) where a test chooses the opening instant; the shipped switch, tenant.FeedCorrections
+// over 00166's feed_corrections_from, is TestManualRecordsDB_TheOperatorsSwitch's.
 
 // mrSwitch is a CorrectionsSwitch with a fixed answer.
 type mrSwitch struct {
@@ -398,4 +400,62 @@ func mustMalta(t *testing.T) *time.Location {
 		t.Fatal(err)
 	}
 	return zone
+}
+
+// TestManualRecordsDB_TheOperatorsSwitch is acceptance 5 through the shipped switch (tenant.FeedCorrections, 00166's
+// feed_corrections_from as the operator's op_set_feed_corrections leaves it): an unmarked business is closed -- the read
+// and the switch-only read both say so --, an opened one lists the records written from its opening on, and one business's
+// context asking for another's switch is an error (no row: RLS), never "closed" and never "open".
+func TestManualRecordsDB_TheOperatorsSwitch(t *testing.T) {
+	w := newHWorld(t)
+	before := w.mrManual(w.kf, w.staff[w.kf][0], hLocal(t, mrDay, "09:00:00"), "in", "ok")
+	w.r.UseCorrectionsSwitch(tenant.FeedCorrections{})
+	read := func() (ManualRecordsPage, error) {
+		return w.r.ManualRecords(w.ctx, w.kf, ManualRecordsQuery{From: mrDate(t, mrDay), To: mrDate(t, mrDay), Limit: 100, Bound: 10 * time.Second})
+	}
+	if _, err := read(); !errors.Is(err, ErrManualRecordsClosed) {
+		t.Fatalf("an unmarked business: err = %v; want ErrManualRecordsClosed", err)
+	}
+	if open, err := w.r.ManualRecordsOpen(w.ctx, w.kf, 10*time.Second); err != nil || open {
+		t.Fatalf("an unmarked business's switch-only read: %v %v; want closed", open, err)
+	}
+
+	// The operator's mark, as op_set_rms_connected and op_set_feed_corrections leave it; RETURNING makes a write RLS
+	// would have hidden fail here instead of reading as "closed" below.
+	w.mrInsert(w.kf, `UPDATE tenants SET rms_connected_at = clock_timestamp(), feed_corrections_from = clock_timestamp()
+		WHERE id = $1 RETURNING id`, w.kf)
+	after := w.mrManual(w.kf, w.staff[w.kf][0], hLocal(t, mrDay, "17:00:00"), "out", "ok")
+	page, err := read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := mrByID(page)
+	if _, listed := got[before]; listed || len(got) != 1 {
+		t.Fatalf("the opened business lists %v; want the record written after the opening alone", page.Records)
+	}
+	if _, listed := got[after]; !listed {
+		t.Fatalf("the record written after the opening is not listed: %v", page.Records)
+	}
+	if open, err := w.r.ManualRecordsOpen(w.ctx, w.kf, 10*time.Second); err != nil || !open {
+		t.Fatalf("the opened business's switch-only read: %v %v; want open", open, err)
+	}
+
+	// RLS: KM's context with KF's id is no row -- an error. CONTROL: KF's own context answers its opening.
+	err = w.data.WithTenant(w.ctx, w.km, func(ctx context.Context, tx pgx.Tx) error {
+		_, _, err := tenant.FeedCorrections{}.OpenedFrom(ctx, tx, w.kf)
+		return err
+	})
+	if !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("KM's context reading KF's switch: err = %v; want no row (RLS)", err)
+	}
+	err = w.data.WithTenant(w.ctx, w.kf, func(ctx context.Context, tx pgx.Tx) error {
+		_, open, err := tenant.FeedCorrections{}.OpenedFrom(ctx, tx, w.kf)
+		if err == nil && !open {
+			err = errors.New("closed")
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("CONTROL: KF's own switch: %v", err)
+	}
 }
