@@ -240,23 +240,27 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 	hash, _ := opNewSession(t, ctx, tx, w.operator.id, true)
 	for _, c := range []struct {
 		what  string
+		table string
 		plant func(sp pgx.Tx)
 	}{
-		{"an app allowed shifts:read", func(sp pgx.Tx) {
+		{"an app allowed shifts:read", "oauth_clients", func(sp pgx.Tx) {
 			if err := opExecAs(t, ctx, sp, "tappa_operator", setOAuthClientScopesSQL, hash, w.client, []string{"shifts:read"}); err != nil {
 				t.Fatalf("widen the app: %v", err)
 			}
 		}},
-		{"a grant with shifts:read", func(sp pgx.Tx) { w.grant(t, ctx, sp, []string{"shifts:read"}) }},
+		// The grant's arm alone too: its access token carries an approved scope, never shifts:read.
+		{"a grant with shifts:read", "oauth_grants", func(sp pgx.Tx) {
+			w.grantScoped(t, ctx, sp, []string{"shifts:read"}, []string{"timesheets:read"})
+		}},
 		// The code's and the token's arms alone: neither row's grant nor app carries the scope.
-		{"a code with shifts:read", func(sp pgx.Tx) {
+		{"a code with shifts:read", "oauth_codes", func(sp pgx.Tx) {
 			if _, err := sp.Exec(ctx, `INSERT INTO oauth_codes (tenant_id, code_hash, client_id, created_by, redirect_uri, scopes, code_challenge)
 			                           VALUES ($1, $2, $3, $4, $5, '{shifts:read}', $6)`,
 				w.tenant, randHash(t), w.client, w.owner, oauthGoodRedirect, strings.Repeat("c", 43)); err != nil {
 				t.Fatalf("write a code: %v", err)
 			}
 		}},
-		{"a token with shifts:read", func(sp pgx.Tx) {
+		{"a token with shifts:read", "oauth_tokens", func(sp pgx.Tx) {
 			grant, _, _ := w.grant(t, ctx, sp, []string{"timesheets:read"})
 			if err := oauthAs(t, ctx, sp, w.tenant, func(q *store.Queries, _ pgx.Tx) error {
 				_, err := q.InsertOAuthToken(ctx, store.InsertOAuthTokenParams{TenantID: w.tenant, GrantID: grant, Kind: "access",
@@ -269,6 +273,7 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 	} {
 		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 			c.plant(sp)
+			carriedByOneTable(t, ctx, sp, "shifts:read", c.table, c.what)
 			err := opTry(t, ctx, sp, down)
 			var pg *pgconn.PgError
 			if !errors.As(err, &pg) || pg.Code != sqlstatePrerequisiteState ||
@@ -381,5 +386,29 @@ func TestShiftsRead00173_TheDown(t *testing.T) {
 	}
 	if got := bodies(tx); !maps.Equal(got, headBodies) {
 		t.Error("after the Ups a function's body, owner or grants are not HEAD's")
+	}
+}
+
+// scopeCarriers counts, per OAuth table, the rows whose scope column holds word -- the four reads a refusing Down makes
+// (clients' allowed_scopes; grants', codes' and tokens' scopes). The test's role sees every row (the Down's runner guard
+// asks the same), so a count is the table's, not one tenant's.
+func scopeCarriers(t *testing.T, ctx context.Context, q pgx.Tx, word string) map[string]int64 {
+	t.Helper()
+	out := map[string]int64{}
+	for table, column := range map[string]string{"oauth_clients": "allowed_scopes", "oauth_grants": "scopes", "oauth_codes": "scopes", "oauth_tokens": "scopes"} {
+		out[table] = opInt(t, ctx, q, `SELECT count(*) FROM public.`+table+` WHERE `+column+` && $1::text[]`, []string{word})
+	}
+	return out
+}
+
+// carriedByOneTable fails t unless exactly the one table named carries word: a Down test's arm is alone, so deleting
+// the Down's read of that table would turn the arm green.
+func carriedByOneTable(t *testing.T, ctx context.Context, q pgx.Tx, word, table, what string) {
+	t.Helper()
+	got := scopeCarriers(t, ctx, q, word)
+	for tb, n := range got {
+		if (tb == table) != (n != 0) {
+			t.Fatalf("PREMISE: %s is not alone: the rows carrying %s per table are %v, want only %s non-zero", what, word, got, table)
+		}
 	}
 }

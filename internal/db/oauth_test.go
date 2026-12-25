@@ -75,6 +75,13 @@ func oauthAs(t *testing.T, ctx context.Context, tx pgx.Tx, tenant uuid.UUID, fn 
 // shipped statements, and returns their ids.
 func (w oauthWorld) grant(t *testing.T, ctx context.Context, tx pgx.Tx, scopes []string) (grant, refresh, access uuid.UUID) {
 	t.Helper()
+	return w.grantScoped(t, ctx, tx, scopes, scopes)
+}
+
+// grantScoped is grant with the access token's scopes apart from the grant's: a Down test's grant arm writes the scope
+// it reads on the grant alone, so the token cannot be the row that refuses.
+func (w oauthWorld) grantScoped(t *testing.T, ctx context.Context, tx pgx.Tx, scopes, accessScopes []string) (grant, refresh, access uuid.UUID) {
+	t.Helper()
 	if err := oauthAs(t, ctx, tx, w.tenant, func(q *store.Queries, _ pgx.Tx) error {
 		g, err := q.InsertOAuthGrant(ctx, store.InsertOAuthGrantParams{TenantID: w.tenant, ClientID: w.client, Scopes: scopes, CreatedBy: w.owner})
 		if err != nil {
@@ -86,7 +93,7 @@ func (w oauthWorld) grant(t *testing.T, ctx context.Context, tx pgx.Tx, scopes [
 			return err
 		}
 		refresh = r.ID
-		a, err := q.InsertOAuthToken(ctx, store.InsertOAuthTokenParams{TenantID: w.tenant, GrantID: grant, Kind: "access", TokenHash: randHash(t), Scopes: scopes})
+		a, err := q.InsertOAuthToken(ctx, store.InsertOAuthTokenParams{TenantID: w.tenant, GrantID: grant, Kind: "access", TokenHash: randHash(t), Scopes: accessScopes})
 		if err != nil {
 			return err
 		}

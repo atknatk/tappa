@@ -228,23 +228,27 @@ func TestLeaveRead00175_TheDown(t *testing.T) {
 	hash, _ := opNewSession(t, ctx, tx, w.operator.id, true)
 	for _, c := range []struct {
 		what  string
+		table string
 		plant func(sp pgx.Tx)
 	}{
-		{"an app allowed leave:read", func(sp pgx.Tx) {
+		{"an app allowed leave:read", "oauth_clients", func(sp pgx.Tx) {
 			if err := opExecAs(t, ctx, sp, "tappa_operator", setOAuthClientScopesSQL, hash, w.client, []string{"leave:read"}); err != nil {
 				t.Fatalf("widen the app: %v", err)
 			}
 		}},
-		{"a grant with leave:read", func(sp pgx.Tx) { w.grant(t, ctx, sp, []string{"leave:read"}) }},
+		// The grant's arm alone too: its access token carries an approved scope, never leave:read.
+		{"a grant with leave:read", "oauth_grants", func(sp pgx.Tx) {
+			w.grantScoped(t, ctx, sp, []string{"leave:read"}, []string{"timesheets:read"})
+		}},
 		// The code's and the token's arms alone: neither row's grant nor app carries the scope.
-		{"a code with leave:read", func(sp pgx.Tx) {
+		{"a code with leave:read", "oauth_codes", func(sp pgx.Tx) {
 			if _, err := sp.Exec(ctx, `INSERT INTO oauth_codes (tenant_id, code_hash, client_id, created_by, redirect_uri, scopes, code_challenge)
 			                           VALUES ($1, $2, $3, $4, $5, '{leave:read}', $6)`,
 				w.tenant, randHash(t), w.client, w.owner, oauthGoodRedirect, strings.Repeat("c", 43)); err != nil {
 				t.Fatalf("write a code: %v", err)
 			}
 		}},
-		{"a token with leave:read", func(sp pgx.Tx) {
+		{"a token with leave:read", "oauth_tokens", func(sp pgx.Tx) {
 			grant, _, _ := w.grant(t, ctx, sp, []string{"timesheets:read"})
 			if err := oauthAs(t, ctx, sp, w.tenant, func(q *store.Queries, _ pgx.Tx) error {
 				_, err := q.InsertOAuthToken(ctx, store.InsertOAuthTokenParams{TenantID: w.tenant, GrantID: grant, Kind: "access",
@@ -257,6 +261,7 @@ func TestLeaveRead00175_TheDown(t *testing.T) {
 	} {
 		aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 			c.plant(sp)
+			carriedByOneTable(t, ctx, sp, "leave:read", c.table, c.what)
 			err := opTry(t, ctx, sp, down)
 			var pg *pgconn.PgError
 			if !errors.As(err, &pg) || pg.Code != sqlstatePrerequisiteState ||
