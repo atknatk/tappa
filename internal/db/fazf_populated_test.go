@@ -244,6 +244,37 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 		t.Fatalf("PREMISE: the seed's rows are %v, want its two businesses and their people", before)
 	}
 
+	// 00175's Down keeps a shifts:read row valid (batch 10's note): a row carrying shifts:read cannot ride the walk --
+	// 00173's Down refuses over it (55000) -- so it is tried in a savepoint. Over it 00175's Down, the walk's first,
+	// succeeds, and afterwards the row is still there and every scope CHECK (00173's again) is VALID with shifts:read
+	// and without leave:read. The savepoint takes the row and the Down back, so the walk runs from HEAD without it. No
+	// leave_records row is written in this transaction before an index-building Up, so no deferred trigger event is
+	// pending when 00175's CREATE INDEX runs (55006, the trap 00174's populated test met on planned_shifts).
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		ow := newOAuthWorld(t, ctx, sp)
+		aiExec(t, ctx, sp, `INSERT INTO oauth_codes (tenant_id, code_hash, client_id, created_by, redirect_uri, scopes, code_challenge)
+		                    VALUES ($1, $2, $3, $4, $5, '{shifts:read}', $6)`,
+			ow.tenant, randHash(t), ow.client, ow.owner, oauthGoodRedirect, strings.Repeat("c", 43))
+		if err := opTry(t, ctx, sp, sections[leaveReadFile][1]); err != nil {
+			t.Fatalf("00175's Down over a populated database with a shifts:read row: %v, want it to succeed", err)
+		}
+		if n := opInt(t, ctx, sp, `SELECT count(*) FROM public.oauth_codes WHERE tenant_id = $1 AND scopes && `+shiftsReadScope, ow.tenant); n != 1 {
+			t.Errorf("after 00175's Down the shifts:read rows are %d, want the one planted", n)
+		}
+		for _, c := range shiftsReadScopeChecks {
+			def, valid := opConstraint(t, ctx, sp, c[0], c[1])
+			if !valid || !strings.Contains(def, "shifts:read") || strings.Contains(def, "leave:read") {
+				t.Errorf("after 00175's Down %s is %q (valid %v), want 00173's VALID CHECK with shifts:read and without leave:read", c[1], def, valid)
+			}
+		}
+	})
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM public.oauth_codes WHERE scopes && `+shiftsReadScope); n != 0 {
+		t.Fatalf("PREMISE: the savepoint left %d shifts:read rows for the walk", n)
+	}
+	if got := fzCatalogue(t, ctx, tx); got != head {
+		t.Fatalf("PREMISE: after the savepoint the catalogue is not HEAD's:\n%s", got)
+	}
+
 	for i := len(fzFiles) - 1; i >= 0; i-- {
 		opRunSection(t, ctx, tx, sections[fzFiles[i]][1], fzFiles[i]+" Down")
 	}
