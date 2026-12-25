@@ -696,7 +696,13 @@ func TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165(t *testing.
 		s.writers = opInt(t, ctx, q, `SELECT count(*) FROM pg_proc WHERE proname IN ('op_set_rms_connected', 'op_set_feed_corrections')`)
 		s.checks = opInt(t, ctx, q, `SELECT count(*) FROM pg_constraint WHERE conname = $1`, opRMSFeedCheck)
 		s.shapes = opInt(t, ctx, q, `SELECT count(*) FROM pg_constraint WHERE conname = $1`, opRMSShapeName)
-		if err := q.QueryRow(ctx, `SELECT pg_get_function_result('public.op_read_tenant_detail(text, text, uuid)'::regprocedure)`).Scan(&s.detail); err != nil {
+		// The name is resolved when the read RUNS (to_regprocedure of a parameter), not when it is parsed:
+		// a '…'::regprocedure literal is folded to an OID at parse time, and pgx's statement cache keeps
+		// that parse, so after the Down drops and re-creates the function the cached read asked about
+		// the dropped OID and got NULL (CI, run 51686051617). A missing function reads as a marker that
+		// matches no shape, so the snapshot still tells it apart.
+		if err := q.QueryRow(ctx, `SELECT coalesce(pg_get_function_result(to_regprocedure($1)), '(no such function)')`,
+			"public.op_read_tenant_detail(text, text, uuid)").Scan(&s.detail); err != nil {
 			t.Fatal(err)
 		}
 		s.kinds, s.kindsValid = opConstraint(t, ctx, q, "operator_audit_log", "operator_audit_log_kind_check")
