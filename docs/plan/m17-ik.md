@@ -10256,7 +10256,7 @@ tablosunda (M17-42…M17-48) yeri yoktur. Tabloya eklemek planlayıcının işid
 | M17-43 | `/v1`: çalışanın birim, istihdam ve ödeme tipi alanları | v1'e eklemeli alanlar (ileri uyum kuralı, ADR 0028 §8); `/v1` birim ya da lokasyon yazarsa M17-08'in tarihli atamasını da yazar (sonraki Pazartesi; M17-08'in notu) ve birim kilidini `LockEmployeeForAPI`'nin `FOR UPDATE`'inden önce alır (M17-31'in sırası; kaynak işareti ve idempotency talebi
 ondan önce gelir, adlı istisna — M17-43 seçim 5); idempotent upsert, iki dilli rehber | HR-REF §5.3/1 | — | iki |
 | M17-44 | `/v1`: vardiya planının okunması (salt okuma) | kart aşağıda (*"M17-44"*): dönem okuması `GET /v1/shifts`, kapsam `shifts:read`, migration 00173; panelin kapanışı ve RMS'in planı yazması M17-44b'de | HR-REF §5.2, §5.4 D5 | — | iki |
-| M17-44b | `/v1`: RMS'in vardiya planını yazması; bağlı işletmede panelin dilim yazmasının kapanması (yer tutucu) | ikisi birlikte açılır (M17-44 kartı, seçim 5); yalnız dilim kolu kapanır (S4); ADR 0054 notu taslak, S1 kullanıcıda; migration 00177 (kapsam) ve 00178 (plan kısmı) | HR-REF §5.4 D5 | — | iki |
+| M17-44b | `/v1`: RMS'in vardiya planını yazması; bağlı işletmede panelin dilim yazmasının kapanması (taslak kart) | ikisi birlikte açılır (M17-44 kartı, seçim 5); yalnız dilim kolu kapanır (S4); kart ONAY'lı, kodu S1, S2 ve S3'ü bekler; ADR 0054 notunun taslağı kartta, S1 kullanıcıda; migration 00177 (kapsam) ve 00178 (plan kısmı) | HR-REF §5.4 D5 | — | iki |
 | M17-45 | `/v1`: ~~izin~~ onaylı iznin okunması | aynı izin sözlüğü ve sınıflar (HR-REF §5.3/8); ~~D2'ye göre oluşturma ve onay~~ — taslak kart aşağıda (*"M17-45 — `/v1`: onaylı iznin okuması"*; koordinatör kararı (a), 2026-12-25: yalnız onaylı izin, yazma yok) — **2026-12-25 (ADR 0054 §4'ün notu):** yalnız onaylı iznin okuması (Taptime → RMS; kapsam (ad önerisi `leave:read`, ad ve onay cümlesi kullanıcı onayına bağlı)); RMS izin isteği yazmaz, onay Taptime'da; RMS'in istek yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (30 Aralık paketi U1, sorulmaz) | HR-REF §5.3/8, §5.4 D2 | — | iki |
 | M17-46 | Düzeltmelerin sürümlü akışı | manuel kayıt, iptal ve onaylar okunabilir olur; ADR 0028 K-6'nın değişikliği (kullanıcı kararı + ADR 0028 notu) | HR-REF §5.3/2 | — | iki |
 | M17-47 | ~~API'den onay ve ret;~~ yalnız kilit yayılımı (D6) | ~~`flag`, talep ve izin için onay ve ret;~~ dış sistemin kilidi Tappa'daki yazmaları durdurur ya da işaretler (D6) — ayrı kart: *"M17-47 — `/v1`: RMS'in hafta kilidi ve kilitli haftanın dokunuşu"* (aşağıda, 3. yazım; kapsam (a), koordinatör 2026-12-25); M17-47q kuyrukların kilit hatasını ayrıca düzeltir — **2026-12-25 (ADR 0054 §4'ün notu):** yalnız kilit yayılımı (RMS → Taptime; kapsam (ad önerisi `weeks:write`, ad ve onay cümlesi kullanıcı onayına bağlı); kilitli haftaya geç dokunuş yazılır ve `flag`); onay, ret ve iptal Taptime'da; RMS'in karar ve iptal yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (30 Aralık paketi U2–U3, sorulmaz) | HR-REF §5.3/4, §5.3/6; §5.4 ~~D3,~~ D6 | — | iki |
@@ -10681,7 +10681,7 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 > - Yeni kapsamın kodu Faz F'nin çerez bütçesi kararından önce birleşmez (Kabul 12). Okuma ve veri parçaları (sorgu, okuyucu, tel
 >   biçimi) o karardan bağımsız yazılabilir. **karar (koordinatör, 2026-12-25).**
 >
-> **M17-44b (yer tutucu, aşağıda; migration 00177):** RMS'in planı `/v1` ile **yazması** (itme) **ve** bağlı işletmede panelin dilim
+> **M17-44b (taslak kart, aşağıda; migration 00177 ve 00178):** RMS'in planı `/v1` ile **yazması** (itme) **ve** bağlı işletmede panelin dilim
 > yazmasının **kapanması**; ikisi birlikte açılır. Kapanış bu kartta değildir: M17-44'le gelseydi ve M17-44b olmasaydı, bağlı
 > işletmenin planını hiç kimse yazamazdı. `planned_shifts`'in bugünkü tek satır yazarı panelin replace-day'idir (ölçülen, aşağıda).
 >
@@ -11167,12 +11167,12 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 >   - M17-47'nin 00176'sının ortak dala girmesi (sıra bedeli, seçim 14).
 >
 >   Koordinatörün K-a … K-e kararları verildi (2026-12-25, *"Sorular"*). O zamana dek yalnız kartın düzeltmesi ve test vakaları yazılır.
-> - **Migration:** iki dosya, K-e'nin kararıyla (seçim 14). Ayırma tablosu `deploy/README.md:7189-7190`, durum satırları `:7595-7596`.
+> - **Migration:** iki dosya, K-e'nin kararıyla (seçim 14). Ayırma tablosu `deploy/README.md:7189-7190`, durum satırları `:7620-7621`.
 >   - **00177:** `shifts:write` kapsamı. Gövde zinciri: altı SQL yerini 00176'nın (M17-47) gövdelerinden yeniden yazar (00173 → 00175 →
 >     00176 → 00177; M17-44 seçim 9'un *"Gövde zinciri"*).
 >   - **00178:** plan kısmı (`source` sütunları, kemerler); `planned_shifts` ve `shift_log` sıcak tablo kuralıyla kendi dosyasında.
-> - **Birleştirme notu:** bu kart yer tutucunun yerine yazılır; M17-44'ün kartı ona `M17-44b (yer tutucu, aşağıda; migration 00177)` diye
->   atıf yapar. O satır kart birleşince *"taslak kart"* olur (aynı commit'te değil; koordinatörün birleştirmesinde).
+> - **Birleştirme notu:** bu kart yer tutucunun yerine yazıldı. M17-44'ün kartının atfı ve Faz F tablosunun satırı artık *"taslak kart"*
+>   der ve 00178'i de adlandırır (batch 11'den sonraki DÜŞÜK düzeltmesi, D-1).
 > - İşaretsiz seçimler **ÖNERİ**'dir. *"karar (koordinatör, 2026-12-25)"* işaretliler M17-44'ten devralınmıştır.
 
 **Ölçülen bugün** (ortak dal `ab6fef2c`).
@@ -11343,6 +11343,10 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
      - **Dinlenme sınıfı** (`Rest`: Weekly Off, Day Off) **hiçbir durumda** reddetmez, planlı da onaylı da; dilim **yanına** yazılır.
      - Kapalı kümenin dışında bir kod (`ClassOf`'un `ok = false`'u) yazmayı reddeder ve 503'tür; 00144'ün CHECK'i kümeyi kapattığı için
        erişilemez, sessizce "izin yok" sayılmaz.
+     - **Saf sınıflandırma.** **karar (koordinatör yetkisiyle, 2026-12-25) (üçüncü göz, DÜŞÜK 1):** kod → *"günü tutar"* ya da hata kararı
+       `LeaveOnDays`'in içinde değil, ayrı bir saf fonksiyondadır (ad önerisi `leaverules.HoldsTheDay(Code) (bool, error)`; yalnız
+       `ClassOf`'u okur, DB'siz): izin sınıfı `true`, dinlenme sınıfı `false`, küme dışı kod hata. `LeaveOnDays` her kaydın kodunu ondan
+       geçirir; hata 503'tür.
      - Gerekçe: D1'e göre izin Taptime'ındır, plan RMS'in; bir dış sistemin Taptime'daki bir izni sessizce bitirmesi ya da onun üstüne
        yazması D1'in iki satırını çatıştırır.
    - **`/v1` hiçbir etiketi bitirmez.** **karar (koordinatör yetkisiyle, 2026-12-25) (N1, seçenek (a)):** etiket bitirmek `leave_steps`'e ve `audit_log`'a aktörlü
@@ -11355,6 +11359,10 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
      (`db/queries/leave.sql:92-112`; durum `stateFrom`'dan, reddedilen ve iptal edilen kayıt sorguda düşer), her tarih için izin sınıfı
      bir kaydın (herhangi bir durumda, herhangi bir birimde) olup olmadığını döner; bitirme anlamı yoktur, hiçbir şey yazmaz.
      `endedBySlices` (`plan.go:183-208`) ve panelin dilim kolu bayt bayt aynı kalır (Kabul 10).
+   - **İzin yarısı yoksa 503.** **karar (koordinatör yetkisiyle, 2026-12-25) (üçüncü göz, DÜŞÜK 2):** servis izin yarısız kurulmuşsa (`s.leave == nil`) `/v1`
+     yazması 503 `unavailable` verir ve hiçbir şey yazmaz; asla *"izin yok"* sayılmaz. Panel bugün o durumda kilidi almaz ve dilim kolu
+     hiçbir etiket bitirmeden geçer (`internal/domain/shifts/replace.go:143`, `:315`); `/v1` bu geçişi devralmaz, çünkü orada yokluk bir
+     reddin atlanması olurdu. Etiket kolunun bugünkü 503'ü (`ErrNoLabels`, `replace.go:115-116`) emsaldir.
    - **karar (koordinatör yetkisiyle, 2026-12-25):** panelin etiket kolu bugünkü gibi kalır (S4): bağlı işletmede bir *Day Off* o birimin RMS
      dilimlerini kaldırır; RMS bunu bir sonraki okumada görür (M17-44: dönemi baştan sona okur). Bu, adlı bedeldir (*"Adlandırılmış
      bedeller"*): RMS'in yazdığı bir dilim Taptime'daki bir izinle, RMS'e haber verilmeden kalkar.
@@ -11441,12 +11449,19 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
         goose sırasıyla 00178'in Down'u 00177'ninkinden önce koşar.
     - **Sıra bedeli** (koordinatör, 2026-12-25): 00177'nin kapsam kısmı 00176'nın gövdeleri üstüne kurulur ve goose `-allow-missing`'siz
       koşar. Bu yüzden M17-44b M17-47'nin 00176'sından önce ortak dala ya da `main`'e inemez; M17-47 kayarsa M17-44b de bekler.
+      **karar (koordinatör yetkisiyle, 2026-12-25) (D-3):** M17-47'nin cevabı *"hayır"* olursa 00176 yine ayrılmış kalır; M17-44b'nin kapsam kısmı (00177)
+      o zaman 00175'in gövdelerinin üstüne, yeni bir kararla yeniden kurulur (M17-48 S2'nin *"Sıralama"* maddesinin eşi).
 15. **Okuyucuların değişimi** (kod işinde, seçim 4'ün sonucu):
     - `ListShiftLogEntries` ve `ListShiftLogWriters` yazanı `LEFT JOIN` ile okur; `api` satırı plan günlüğünde bir etiketle görünür
       (**USER metni, yer tutucu**, M17-47 seçim 7'nin ÖNERİ'si *"Connected system"*);
     - `ListLiveUnitShiftsInWeek`'in `created_by`'ı boşalabilir olur ve üretilen tip değişir (seçim 4'ün listesi); kullananlar kart
       açılırken `git grep` ile sayılır;
     - M17-44'ün okuması değişmez (yazan telde yok).
+    - **Yorum düzeltmesi** **karar (koordinatör yetkisiyle, 2026-12-25) (üçüncü göz, DÜŞÜK 3):** `shiftplan.PlannedDays`'in yorumu *"the write path keeps a cell
+      one or the other"* (`internal/domain/shiftplan/days.go:80-81`) N1'den sonra yanlıştır: `/v1` dilimi dinlenme etiketinin yanına
+      yazar. Yorum bugün de kısmen yanlıştır: onaylanıp gerçek izne dönmüş etiket dilimlerini yanında tutar (`internal/domain/shifts/bulk.go:39-41`).
+      Kod işinde yorum, bir hücrede dilim ile etiketin birlikte durabildiği iki yolu adlandıracak biçimde yeniden yazılır; fonksiyonun
+      davranışı değişmez.
 16. **M17-44'ün penceresi kapanır:** M17-44 S7'nin rehber cümlesi *"o kart gelene dek bağlı işletmenin planı panelden de yazılır"*
     bu kartla düşer; `authoritative` bağlı işletmede yine `false`'tur. Rehber EN/TR, `openapi.yaml` ve `internal/sandbox/openapi.json`
     birlikte; örnekler gerçek handler'dan basılır. Sandbox derlemesinin uçu sunup sunmadığı kart açılırken ölçülür.
@@ -11580,6 +11595,12 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - **Şablonun aktörü** (O4 (b)): öneri `ShiftsWrite00178_ATemplateSaveStillNamesTheActor`: 00178'den sonra aktörsüz şablon kaydı 42501,
   aktörlü geçer; kemerin `shift_templates` kolu 00142'nin gövdesinin bayt bayt aynısıdır.
 - **Denetimin anahtarları** (seçim 11): öneri `ShiftsWrite_TheAuditDetailIsAClosedList`.
+- **Saf sınıflandırma** (seçim 7, DÜŞÜK 1): öneri `HoldsTheDay_EveryCodeHasItsAnswerAndAnOutOfSetCodeIsAnError` (`internal/domain/leaverules`'ın
+  birim testi, DB'siz): altı kodun her biri beklenen cevabı verir (dört izin kodu `true`, iki dinlenme kodu `false`); küme dışı bir kod
+  (örnek `"work_hours"` ve boş kod) hata verir. CONTROL: altı kodun listesi `Codes()`'tan okunur, böylece yedinci bir kod eklenirse test
+  cevapsız kodu adıyla düşer.
+- **İzin yarısı yoksa** (seçim 7, DÜŞÜK 2): öneri `ShiftsWrite_WithoutTheLeaveHalfAnAPIWriteIsUnavailable`: `WithLeave`'siz servisle
+  `/v1` yazması 503, plan, günlük ve `audit_log` satırı yazılmaz. CONTROL: izin yarılı servisle aynı istek 200.
 - **`LeaveOnDays`** (seçim 7, N3; Kabul 8): öneri `LeaveOnDays_EveryLeaveClassStateHoldsTheDayAndRestNever` (`internal/domain/leave`'in
   DB testi; altı kodun her biri × planlı, bekleyen, onaylı, reddedilmiş, iptal × aynı birim, başka birim, birimsiz) ve öneri
   `ShiftsWrite_AnAPISliceWritesNothingToLeave` (Kabul 8'in "hiçbir 200 izin tablolarına yazmaz"ı: `leave_records`, `leave_steps` ve
@@ -11607,7 +11628,8 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - RMS departmanı ancak okumadan öğrenir (seçim 2).
 - Bağlı işletmede günü boşaltan panel yazmasını yalnız Go kapısı reddeder; kemer onu etiketin kaldırmasından ayıramaz (seçim 5).
 - **Sıra bedeli:** 00177 00176'nın gövdeleri üstüne kurulur ve goose `-allow-missing`'siz koşar; M17-44b M17-47'nin 00176'sından önce
-  inemez, M17-47 kayarsa M17-44b de bekler (seçim 14).
+  inemez, M17-47 kayarsa M17-44b de bekler. M17-47'nin cevabı *"hayır"* olursa 00176 ayrılmış kalır ve 00177'nin kapsam kısmı 00175'in
+  gövdeleri üstüne yeni bir kararla yeniden kurulur (seçim 14; M17-48 S2).
 - Kapanış ve uç aynı sürümde gelmezse plan ya iki kaynaktan yazılır ya da hiç yazılmaz (sıra kuralı, seçim 5).
 
 **Kapsam dışı.**
