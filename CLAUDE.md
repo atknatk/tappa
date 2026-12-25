@@ -573,7 +573,7 @@ ediyorsa **dur ve sor**, sessizce uygulama.
    yazar; `punch_events`'i iki tetikleyici (`holding_feed`, `punch_feed`) ve `00050` geri doldurması
    yazar — üçü dışında yazan yoktur. İptal de bu listeden yazılır: `punch_feed` `transaction_voids`'tan da tetiklenir ve
    işletmenin düzeltme anahtarı açıkken iptal, aynı punch'ın `version` 2, `status = 'voided'` olayıdır; bunun için
-   `tappa_feedwriter` `punch_events`'i okur (SELECT) (kullanıcı kararı 2026-12-24, ADR 0054 K-6). Holding kaydı iptal
+   `tappa_feedwriter` `punch_events`'i okur (SELECT) (sütun düzeyi; tam liste ADR 0054 K-6) (kullanıcı kararı 2026-12-24, ADR 0054 K-6). Holding kaydı iptal
    edilemez; holding akışı değişmez. `00050` yeniden koşulabilir (yalnız olayı olmayan punch'ı
    yazar); planı istatistiğe değil sorgunun metnine bağlıdır (`TestFeedBackfill_ThePlanIsTheTexts`). `punch_events.direction` (`in`/`out`) işverenin
    `transactions.type`'ıdır; onay olayı ana kaydın yönünü taşır (K-40, kullanıcı kararı 2026-10-14).

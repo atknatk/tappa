@@ -383,6 +383,26 @@ func runExampleStory(t *testing.T) exampleStory {
 	getAnswer := r.do(http.MethodGet, employmentPathOf("E-1042"), kf.raw, "")
 	must("getEmployment", getAnswer.Code, http.StatusOK, getAnswer.Body.String())
 	record("getEmployment 200", getAnswer, getAnswer.Body.Bytes(), nil, "")
+
+	// The manual records (section 9.5, M17-53), after employment: the operator turns KF's corrections on (00166's
+	// switch; KF is connected above), and a manager of KF enters Jane's check-out by hand at her home venue on the
+	// timesheet's day (a minute past its local midnight: on the day, never ahead of now) -- written after the opening,
+	// so it is listed, counted, and no claim wrote it.
+	w.exec(`UPDATE tenants SET feed_corrections_from = clock_timestamp() WHERE id = $1`, kf.id)
+	t.Cleanup(func() {
+		if _, err := r.owner.Exec(context.Background(), `UPDATE tenants SET feed_corrections_from = NULL WHERE id = $1`, kf.id); err != nil {
+			t.Errorf("cleanup the corrections switch: %v", err)
+		}
+	})
+	w.exec(`INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type, queued, entered_by, practice)
+	        SELECT e.tenant_id, e.id, e.location_id,
+	               (date_trunc('day', j.occurred_at AT TIME ZONE n.timezone) + interval '1 minute') AT TIME ZONE n.timezone,
+	               'ok', 'manual', 'out', false, $3, false
+	          FROM employees e, transactions j, tenants n
+	         WHERE e.tenant_id = $1 AND e.external_ref = 'E-1042' AND j.id = $2 AND n.id = e.tenant_id`, kf.id, joeIn, kf.admin)
+	manualAnswer := r.do(http.MethodGet, "/v1/manual-records?"+tq, kf.raw, "")
+	must("listManualRecords", manualAnswer.Code, http.StatusOK, manualAnswer.Body.String())
+	record("listManualRecords 200", manualAnswer, manualAnswer.Body.Bytes(), nil, tq)
 	return story
 }
 
@@ -498,9 +518,10 @@ var storyExamples = map[string]struct{ request, answer []string }{
 	"putEmployment 200": {
 		request: []string{"paths", "/v1/employees/{ref}/employment", "put", "requestBody", "content", "application/json", "examples", "jane", "value"},
 		answer:  []string{"paths", "/v1/employees/{ref}/employment", "put", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
-	"getEmployment 200": {answer: []string{"paths", "/v1/employees/{ref}/employment", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
-	"webhook punch":     {answer: []string{"webhooks", "punch", "post", "requestBody", "content", "application/json", "examples", "jane", "value"}},
-	"webhook ping":      {answer: []string{"webhooks", "ping", "post", "requestBody", "content", "application/json", "examples", "ping", "value"}},
+	"getEmployment 200":     {answer: []string{"paths", "/v1/employees/{ref}/employment", "get", "responses", "200", "content", "application/json", "examples", "jane", "value"}},
+	"listManualRecords 200": {answer: []string{"paths", "/v1/manual-records", "get", "responses", "200", "content", "application/json", "examples", "kf", "value"}},
+	"webhook punch":         {answer: []string{"webhooks", "punch", "post", "requestBody", "content", "application/json", "examples", "jane", "value"}},
+	"webhook ping":          {answer: []string{"webhooks", "ping", "post", "requestBody", "content", "application/json", "examples", "ping", "value"}},
 }
 
 // TestOpenAPI_TheExamplesAreTheHandlersAnswers (M11 API-12): every request and answer example of

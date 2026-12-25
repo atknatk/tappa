@@ -1886,6 +1886,8 @@ var employeeLocationNonReaders = map[string]string{
 	// active, never the employee's; employees is read for id and department_id, so a person with no home venue is
 	// filed the same (at the chosen venue).
 	"InsertManualTransactionAtVenue": "l.id, the chosen venue (tenant and active); employees is read for id and department_id",
+	// M17-53: the manual records' period read for /v1.
+	"ListManualRecordsPage": "t.location_id, the record's venue (and its site ids); employees is joined for external_ref and employee_code",
 	// M17-16: the shift log's children -- c.location_id is the log entry's venue (shift_log's own column, the scope
 	// predicate's subject); employees is joined for full_name alone.
 	"ListShiftLogChildren": "c.location_id, the shift log entry's venue; employees is joined for full_name",

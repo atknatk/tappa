@@ -10356,7 +10356,7 @@ onayına sunulur. İkisi de yazıldı (kullanıcı, koordinatör aracılığıyl
 | 2 | M17-46 | D3, K-6; kullanıcı sorusu 11 ve §4.3 onayı | M17-43 ile |
 | 3 | M17-45 | D2 | M17-44 ile |
 | 3 | M17-44 | D5 | M17-45 ile |
-| 3 | M17-53 (taslak kart) | kullanıcı sorusu 11b (a2); K-6 (M17-46'dan sonra) | M17-44, M17-45 ile |
+| 3 | M17-53 (KARAR — kart ONAY (4c1805a3); kod `m17-53-records`, lens ONAY, CI bekliyor) | kullanıcı sorusu 11b (a2); K-6 (M17-46'dan sonra) | M17-44, M17-45 ile |
 | 4 | M17-47 | D4, D6 (M17-46'nın akışı ve M17-43'ün birimi üstüne) | — |
 | 5 | M17-48 | — (büyük koşu bir kez; KF/KM pilotu; M17-53 açıldıysa o da) | — |
 
@@ -10854,7 +10854,7 @@ M17-47'dedir.
 
 ## M17-53 — `/v1`: manuel kaydın ayrı okuma ucu (taslak kart, 3. yazım)
 
-> **Durum: TASLAK — 3. yazım (2026-12-24), lens incelemesi bekleniyor. Kod yok.** Kullanıcı Faz F'yi *"hepsi önerildiği gibi"*
+> **Durum: KARAR — kart ONAY (4c1805a3); kod `m17-53-records`, lens ONAY, CI bekliyor.** Kullanıcı Faz F'yi *"hepsi önerildiği gibi"*
 > cevapladı (2026-12-24, koordinatör iletti): 11b (a2) geçerlidir. Manuel kayıt akışa girmez, RMS'e bu uçtan gider (K-6 (b),
 > ADR 0054). Kartın yeri ve ayrılığı `dc kararı`dır (2026-12-24): M17-46'dan sonra gelir, M17-47'ye katılmaz. Aşağıdaki seçimler
 > ÖNERİ'dir.
@@ -11103,6 +11103,47 @@ Var olan üç akış testi değişmeden yeşil kalır.
 - Sahanın eş personel manuel kaydını API'den okuması.
 - Webhook ile manuel kayıt bildirimi.
 - `_from` öncesine geriye dönük okuma.
+
+> **M17-53 uygulama notu (2026-12-25, dal `m17-53-records`; taban Faz F'nin birleşik ucu `7e74e598`).**
+> - **Uç:** `GET /v1/manual-records` (`internal/handler/api/manualrecords.go`), okuma `ledger.Reader.ManualRecords`
+>   (`internal/domain/ledger/manualrecords.go`, sorgu `db/queries/manualrecords.sql`). Öğenin `id`'si `punchwire`'ın `pch_`'idir
+>   (`punch_events.punch_id` `transactions`'a bağlıdır; manuel kayıt bir `transactions` satırıdır). `routeScopes`'ta
+>   `manual-records:read`; yeni test `TestScopes_EveryKnownScopeOpensARoute` (CONTROL: ekilmiş kapsam).
+> - **Anahtar:** sütun M17-46'nın 00168'i değil, 00166'nın `feed_corrections_from`'udur (ölçüldü; `tappa_app` 00001'in tablo
+>   düzeyi SELECT'iyle okur, 00168'in testi bunu sabitler). Okuyucu `GetTenantFeedCorrectionsFrom` (`db/queries/tenants.sql`,
+>   `GetTenantRMSConnected`'ın biçimi: açık `id = @tenant_id` + RLS, satır yoksa hata); uygulaması `tenant.FeedCorrections`,
+>   okumanın kendi işleminde ve sınırında (`tenant.APIReadTimeout`); `main.go` `records.UseCorrectionsSwitch` ile bağlar. Gerçek
+>   anahtarın testi `TestManualRecordsDB_TheOperatorsSwitch` (kapalı, açılmış, başka işletmenin bağlamı RLS hatası).
+> - **Cevap sırası (seçim 8):** sorgu bozuksa yalnız anahtar okunur (`ManualRecordsOpen`): kapalı işletme sorgusu ne olursa olsun
+>   404'tür. İmlecin anı aralığın günlerine (± 48 sa) sınanır, dışı 400 (§7).
+> - **Uçtan uca (Kabul 2):** `TestAPIWiring_APanelManualRecordReachesTheShippedSurface` kaydı panelin manuel giriş yolundan
+>   yazar: `run()`'ın panele verdiği `manual.Recorder`, `manualEntryRecord`'un profil şubesi formundaki çağrısıyla (yazar
+>   oturumdan, mekân seçilmemiş → `InsertManualTransaction`); okuma gönderilen `/v1` yüzeyinden. **Fark:** panelin HTTP oturumu
+>   bu testte yoktur (`cmd/tappa`'da gerçek DB'li panel düzeneği yok); yazan nesne ve çağrı panelinkidir.
+> - **OpenAPI ve rehber:** örnek hikâyede KF'nin günü (`listManualRecords 200`); rehber 8. baskı, §9.5 (yeni üst bölüm değil —
+>   §10–14 yeniden numaralanmaz), §6.1'in cümlesi, §13.2 ve §13.9. Anahtarın adı rehberde 7. baskının *"corrections"*'ıdır.
+> - **Kabul 9 — `internal/sandbox/openapi.json` değişmez (ölçüldü):** belge yalnız sandbox eklerini taşır (yolları yalnız
+>   `/v1/sandbox/taps` ve `/v1/sandbox/openapi.json`; `/v1/manual-records` ve kapsam listesi orada yok). M17-53 yeni hata kodu
+>   eklemez: dört problemi `not_found` ve `invalid_request`'tir, ikisi de belgenin kod listesinde zaten var; `errors.go` değişmedi.
+> - **EXPLAIN (seçim 7), rota birleşmeden önce:** yöntem — kendi atılabilir Postgres 17 container'ı (dev DB'ye dokunulmadı),
+>   00167'ye kadar migration; iki işletme × 2.000.000 dokunuş (3 yıl, 47 sn arayla), işletme başına 40.000 manuel (%2), 95.238
+>   karar, 3.636 iptal, `ANALYZE`; sorgu sqlc'nin ürettiği metin, `tappa_app` + RLS altında `PREPARE`/`EXECUTE`, custom ve generic
+>   plan ayrı ayrı. 31 günlük pencere (~57.000 dokunuş, 1.139 manuel), sayfa 501: custom 20,1 ms (`transactions_tenant_occurred_idx`
+>   bitmap), generic 20,2 ms (aynı indeks, sıralı tarama + artımlı sıralama). En kötü durum, eşleşmeyen pencere (56.987 satır
+>   süzülür): 12,3 / 11,8 ms. Maliyet işletmenin 31 gündeki dokunuş sayısıyla doğrusal; sınır 5 sn. **Kısmi indeks gerekmez;
+>   M17-53'ün migration'ı yoktur.**
+> - **Açık — Kabul 10 (duyuru), USER onayına bağlı:** metin onaylanmadı; çizme koşulu da metin de kodda yoktur.
+>   `adminauth.PrefFeedCorrectionsAnnouncement` (00168) ayrılmıştır, onaya dek hiçbir şey çizmez. Onaydan sonra kendi küçük commit'i olur.
+> - **Birleşme (`0d74cb3c`, `7e74e598`):** bu kartın çakışmasında C'nin dalındaki yer tutucu M17-53 kartının 16 satırı onaylı kart
+>   lehine düştü (ölçüldü: ortak tabandan beri C'nin eklediği satırlardan kaybolan yalnız bu 16'sı; koordinatör onayladı). Aynı
+>   commit rehberin ve OpenAPI'nin anahtar cümlesini 7. baskının adına (*"turns on corrections"*) eşleyen küçük düzeltmeyi taşır.
+>   Birleşme commit'inin gövdesi bunu söylemez; commit yeniden yazılmadı (amend yok), kayıt buradadır.
+> - **Güvenlik denetimi (push öncesi):** kritik ve yüksek bulgu yok; bir orta, üç düşük test boşluğu testle kapatıldı, CI'da doğrulanacak. OAuth `own_only`'yi
+>   ve sahanın görmediği eş mekân kaydını gerçek zincirden `TestManualRecordsAPI_APeerVenueRecordNeverLeavesThroughAToken`
+>   ölçer; anahtarın kapalı / açık / kapatılmış / yeniden açılmış hâllerini anahtarın gerçek sütunu ve
+>   gerçek okuyucusuyla `TestManualRecordsAPI_TheSwitchClosedOpenedClosedAndReopened` ölçer (yazar fikstürün SQL'idir; operatörün
+>   yeniden açmasının `_from`'u taşıması `op_set_feed_corrections`'ın ve `internal/db` testlerinin işidir); imlecin bağ ve an kontrolünü ayrı ayrı
+>   `TestManualRecords_TheQueryChecksTheCursorsBindingAndItsInstantApart` ölçer. Üçü yerelde koşmadı; ilk koşu CI'dadır.
 
 ---
 

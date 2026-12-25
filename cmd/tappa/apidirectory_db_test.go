@@ -140,6 +140,8 @@ func ledgerFor(t *testing.T, data *db.DB) *ledger.Reader {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// As run() wires it (M17-53): the manual records read answers a business once its corrections are on.
+	r.UseCorrectionsSwitch(tenant.FeedCorrections{})
 	return r
 }
 

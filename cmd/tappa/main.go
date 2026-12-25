@@ -478,6 +478,9 @@ func run() error {
 	// THE PARITY PATH (M17-32, FD-1): the reader asks the release switch once per request and reads the business's
 	// hours through parity or the chain. Off for every business not on TAPPA_PARITY_TENANTS.
 	records.UseParity(cfg.Parity.On)
+	// THE MANUAL RECORDS' SWITCH (M17-53): GET /v1/manual-records answers a business only once the operator opened its
+	// corrections (M17-46's tenants.feed_corrections_from); without this every business is the closed switch's 404.
+	records.UseCorrectionsSwitch(tenant.FeedCorrections{})
 	// My hours in the staff app (M16-31): the panel's own reader, so a person's week is the
 	// report's arithmetic for them.
 	if err := app.ServeHours(records); err != nil {
