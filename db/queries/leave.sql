@@ -10,6 +10,8 @@
 --
 -- NO LIMIT ANYWHERE (M17-20's "Bedel"): a record's visibility is decided in Go (internal/domain/leave view.go), so no
 -- reader limits its rows before that filter. The lists are naturally bounded: one person's history, one week's people.
+-- The panel's rule; the exceptions are named in internal/db's leaveLimitedReaders (/v1's ListApprovedLeaveForAPI pages
+-- the whole business, its filter its own -- M17-45).
 --
 -- TENANT SCOPE (CLAUDE.md §4.5, belt and braces): every statement carries its own tenant_id predicate and every join
 -- restates it, although RLS is on. No unit filter: the view is Go's (M17-20's definition).
@@ -368,3 +370,67 @@ WHERE tenant_id = @tenant_id
   AND id = @id
   AND deleted_by IS NULL
 RETURNING id;
+
+-- name: ListApprovedLeaveForAPI :many
+-- /v1's APPROVED LEAVE (M17-45; docs/plan/m17-ik.md M17-45 choices 3-5; ADR 0054 D2 (a)): one page of the business's
+-- records that REACHED APPROVAL -- born approved, or given an approved step (a planned label Confirm approved
+-- included) -- whose days touch [from_day, to_day]: start_date <= to_day AND end_date >= from_day. A record cancelled
+-- AFTER its approval stays listed, with its cancellation's instant: the connected system learns of it on its next read
+-- of the period (choice 5). A record that never reached approval -- a planned label never confirmed, a pending one, a
+-- rejected one, one cancelled before any approval -- is never listed. The state is the steps', as stateFrom derives
+-- it (rejected stands over everything; a rejection follows no approval -- 00144's lifecycle -- and is excluded anyway).
+--
+-- NOT LIVE, AND LIMITED (TestLeave00144_EveryLeaveReadIsLiveAndUnlimited's two named exceptions): the read reaches past
+-- liveness on purpose (a cancelled approval is listed), and it carries a LIMIT because /v1's view is the whole business
+-- and its filter is this statement's own -- the bound comes after the filter, not before a Go one (M17-20's rule is for
+-- the panel's view).
+--
+-- THE CLASS IS DECIDED HERE AND THE TYPE NEVER LEAVES (choice 4, D7): the CASE is leaverules.ClassOf's mapping, held to
+-- it code by code by a test; the statement returns the class and never type_code, so no Go struct carries the type. A
+-- code outside the CASE is NULL, which COALESCE turns into '' so the column is a typed, never-NULL text (sqlc: string;
+-- a bare ::text would make it string too, but a NULL would then fail inside pgx's scan as an anonymous error rather
+-- than as the closed class); the caller's closed three-value check refuses '' and fails the whole read (never a row
+-- dropped, never a silent 'paid').
+--
+-- THE WINDOW'S BOUNDS ARE BARE PARAMETERS (CLAUDE.md §6). floor_day is from_day - 365, computed in Go: a record spans at
+-- most 366 days (00144's leave_records_range_within_a_year), so no record touching the window starts before it, and
+-- the bound keeps the scan to a year. Whether a plan uses an index for it is NOT measured: 00144's index is
+-- (tenant_id, employee_id, start_date); the card's EXPLAIN (choice 8) runs before the route is mounted. The cursor is a position in (start_date, id) order; the first page passes
+-- after_day = floor_day and after_id = the nil uuid (no gen_random_uuid() value is below it).
+--
+-- NO admin_users JOIN (choice 3, O2): a record whose writer or approver is gone or inactive is listed. The employees JOIN
+-- has no status, archive or termination filter: an archived or departed person's approved leave is still paid for.
+-- Every table carries an explicit tenant_id predicate on top of RLS (§4.5).
+SELECT r.id,
+       r.employee_id,
+       e.external_ref  AS employee_external_ref,
+       e.employee_code AS employee_code,
+       r.start_date,
+       r.end_date,
+       COALESCE(CASE r.type_code
+           WHEN 'weekly_off' THEN 'rest'
+           WHEN 'day_off' THEN 'rest'
+           WHEN 'unpaid' THEN 'unpaid'
+           WHEN 'annual' THEN 'paid'
+           WHEN 'sick' THEN 'paid'
+           WHEN 'maternity' THEN 'paid'
+       END, '')::text AS class,
+       c.created_at    AS cancelled_at
+FROM leave_records r
+JOIN employees e
+  ON e.tenant_id = @tenant_id
+ AND e.id = r.employee_id
+LEFT JOIN leave_steps c
+       ON c.tenant_id = @tenant_id
+      AND c.record_id = r.id
+      AND c.step = 'cancelled'
+WHERE r.tenant_id = @tenant_id
+  AND r.start_date >= @floor_day::date
+  AND r.start_date <= @to_day::date
+  AND r.end_date >= @from_day::date
+  AND (r.start_date, r.id) > (@after_day::date, @after_id::uuid)
+  AND (r.born_status = 'approved'
+       OR EXISTS (SELECT 1 FROM leave_steps a WHERE a.tenant_id = @tenant_id AND a.record_id = r.id AND a.step = 'approved'))
+  AND NOT EXISTS (SELECT 1 FROM leave_steps j WHERE j.tenant_id = @tenant_id AND j.record_id = r.id AND j.step = 'rejected')
+ORDER BY r.start_date, r.id
+LIMIT @page_size;

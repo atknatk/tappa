@@ -120,6 +120,10 @@ type Config struct {
 	ManualRecords ManualRecords
 	// Shifts is the same reader's shift plan (*ledger.Reader) behind GET /v1/shifts (M17-44).
 	Shifts Shifts
+	// Leave is the approved leave's reader (*leave.Service) behind GET /v1/leave (M17-45). Optional, and NOT MOUNTED
+	// until migration 00175 (leave.go): without it -- or without Employment, whose gate it shares -- every business
+	// answers the closed gate's 404.
+	Leave Leave
 	// Business is the business card's reader (*tenant.BusinessCard) behind GET /v1/business (issue
 	// #37, ADR 0047 §8.4).
 	Business Business
@@ -151,6 +155,7 @@ type Surface struct {
 	timesheets Timesheets
 	manual     ManualRecords
 	shifts     Shifts
+	leaves     Leave
 	business   Business
 	budget     int
 	byAddress  *httpx.Limiter
@@ -215,7 +220,7 @@ func New(c Config) (*Surface, error) {
 	}
 	return &Surface{
 		host: c.Host, keys: c.Keys, grants: c.Grants, writes: c.Writes, suspension: c.Suspension, work: c.Work, locations: c.Locations,
-		employees: c.Employees, employment: c.Employment, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, manual: c.ManualRecords, shifts: c.Shifts, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
+		employees: c.Employees, employment: c.Employment, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, manual: c.ManualRecords, shifts: c.Shifts, leaves: c.Leave, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
 		byAddress:  httpx.NewLimiter(pick(c.AddressLimit, addressLimit), pickd(c.AddressPeriod, addressPeriod)),
 		byKey:      httpx.NewLimiter(pick(c.KeyLimit, keyLimit), pickd(c.KeyPeriod, keyPeriod)),
 		byGrant:    httpx.NewLimiter(pick(c.GrantLimit, grantLimit), pickd(c.GrantPeriod, grantPeriod)),

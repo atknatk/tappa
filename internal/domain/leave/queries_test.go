@@ -16,10 +16,68 @@ var (
 	leaveLimitWord    = regexp.MustCompile(`(?i)\blimit\b`)
 )
 
+// leaveLimitedStatement is leave.sql's one statement that may carry a LIMIT (M17-45): /v1's page of approved leave.
+// M17-20's "no LIMIT before the filter" is about Go's view filter; /v1's view is the whole business and its filter is
+// in the statement, so the bound comes after the filter (internal/db/leave_test.go's leaveLimitedReaders says the same).
+const leaveLimitedStatement = "ListApprovedLeaveForAPI"
+
+// leaveLimitFindings is the LIMIT rule over a leave.sql source: a LIMIT in any statement but leaveLimitedStatement is
+// a finding, and leaveLimitedStatement without one is a stale exception. Comments are not statements' text. The
+// exception is one name, keyed by the statement's name, never by its text.
+func leaveLimitFindings(src string) []string {
+	var out []string
+	heads := leaveQueryHeader.FindAllStringSubmatchIndex(src, -1)
+	for i, h := range heads {
+		end := len(src)
+		if i+1 < len(heads) {
+			end = heads[i+1][0]
+		}
+		name := src[h[2]:h[3]]
+		limited := leaveLimitWord.MatchString(leaveLineComment.ReplaceAllString(src[h[1]:end], ""))
+		switch {
+		case limited && name != leaveLimitedStatement:
+			out = append(out, name+" carries a LIMIT")
+		case !limited && name == leaveLimitedStatement:
+			out = append(out, name+" is the named LIMIT exception but carries none -- the exception is stale")
+		}
+	}
+	return out
+}
+
+// TestLeaveQueries_TheOneLimitIsExact (M17-45): the real file has no LIMIT finding; CONTROLs -- a LIMIT planted in
+// another statement is red (one finding, by its name), the named statement without its LIMIT is red (stale), and a
+// LIMIT written only in a comment is no LIMIT.
+func TestLeaveQueries_TheOneLimitIsExact(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "db", "queries", "leave.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	if !strings.Contains(src, "-- name: "+leaveLimitedStatement+" ") {
+		t.Fatalf("PREMISE: leave.sql has no %s", leaveLimitedStatement)
+	}
+	if got := leaveLimitFindings(src); len(got) != 0 {
+		t.Fatalf("the real file: %q", got)
+	}
+	planted := src + "\n-- name: PlantedLimit :many\nSELECT r.id FROM leave_records r WHERE r.tenant_id = @tenant_id LIMIT 1;\n"
+	if got := leaveLimitFindings(planted); len(got) != 1 || !strings.HasPrefix(got[0], "PlantedLimit ") {
+		t.Errorf("CONTROL: a LIMIT planted in another statement: %q, want one finding naming PlantedLimit", got)
+	}
+	stale := "-- name: " + leaveLimitedStatement + " :many\nSELECT r.id FROM leave_records r WHERE r.tenant_id = @tenant_id;\n"
+	if got := leaveLimitFindings(stale); len(got) != 1 || !strings.HasPrefix(got[0], leaveLimitedStatement+" ") {
+		t.Errorf("CONTROL: the named statement without its LIMIT: %q, want one stale finding", got)
+	}
+	commented := "-- name: GetLeaveRecord :one\n-- no LIMIT here, a comment\nSELECT r.id FROM leave_records r WHERE r.tenant_id = @tenant_id;\n"
+	if got := leaveLimitFindings(commented); len(got) != 0 {
+		t.Errorf("CONTROL: a LIMIT in a comment only: %q, want none", got)
+	}
+}
+
 // TestLeaveQueries_CarryTheirOwnTenantPredicate (CLAUDE.md §4.5, belt and braces): every statement of
 // db/queries/leave.sql that reads names the business itself (`tenant_id = @tenant_id`), every INSERT writes the tenant
-// column; none updates, deletes or truncates (00144: leave is append-only), and none carries a LIMIT (M17-20's Bedel:
-// the view is Go's). The CONTROL: the file holds the statements this package calls.
+// column; none updates, deletes or truncates (00144: leave is append-only), and none but leaveLimitedStatement carries a
+// LIMIT (M17-20's Bedel: the view is Go's); that one must carry it, so a stale exception is red. The CONTROL: the file
+// holds the statements this package calls.
 func TestLeaveQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "..", "db", "queries", "leave.sql"))
 	if err != nil {
@@ -39,9 +97,6 @@ func TestLeaveQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 		if leaveWriteVerb.MatchString(stmt) && !leaveNamedUpdate(name, stmt) {
 			t.Errorf("%s updates, deletes or truncates", name)
 		}
-		if leaveLimitWord.MatchString(stmt) {
-			t.Errorf("%s carries a LIMIT", name)
-		}
 		if strings.Contains(strings.ToUpper(stmt), "INSERT INTO") {
 			if !strings.Contains(stmt, "tenant_id") || !strings.Contains(stmt, "@tenant_id") {
 				t.Errorf("%s does not write the tenant column from @tenant_id", name)
@@ -52,10 +107,14 @@ func TestLeaveQueries_CarryTheirOwnTenantPredicate(t *testing.T) {
 			t.Errorf("%s carries no `tenant_id = @tenant_id` of its own", name)
 		}
 	}
+	for _, f := range leaveLimitFindings(src) {
+		t.Error(f)
+	}
 	for _, want := range []string{"LockLeavePerson", "GetLeaveRecord", "ListLivePersonLeave", "ListLivePeopleLeave",
 		"ListLeavePunches", "ListLiveAnnualEntitlements", "ListLeaveTypes", "GetHRSettings", "InsertLeaveTypePreset",
 		"InsertHRSettingsPreset", "InsertLeaveRecord", "InsertLeaveStep",
-		"GetLeaveCardPerson", "ListPersonAnnualHistory", "ListPendingLeave", "InsertAnnualEntitlement", "DeleteAnnualEntitlement"} {
+		"GetLeaveCardPerson", "ListPersonAnnualHistory", "ListPendingLeave", "InsertAnnualEntitlement", "DeleteAnnualEntitlement",
+		leaveLimitedStatement} {
 		if !seen[want] {
 			t.Errorf("CONTROL: leave.sql has no %s", want)
 		}

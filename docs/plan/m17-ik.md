@@ -12143,6 +12143,24 @@ CONTROL taşır.
 >   söyler. 1. yazımın RMS → Taptime isteği ve bekleyen, reddedilmiş, iptal edilmiş kayıtların okuması bu kararın ötesine geçiyordu
 >   (üçüncü gözün Y3'ü).
 > - **RMS'in Taptime'a istek yazması (S6):** RMS'in izin isteği yazması D1'in dışındadır; istenirse yeni, tarihli bir kullanıcı kararı ister (koordinatör: D1 gereği sorulmaz). ADR 0054'ün notuyla aynıdır (dal `m17-adr0054-align`). Yazılmaz.
+> - **Parça 1 (dal `m17-45-leave`, 2026-12-25):** okuma, sorgu, domain (`internal/domain/leave/api.go`), handler (bağlanmamış),
+>   imleç, kapalı liste istisnası ve testleri. Rota bağlı değildir; 00175 olmadan hiçbir yoldan erişilmez.
+> - **Parça 2** (M17-44'ün 00173 ve 00174'ü ve bitmask çerezi ortak dala girdikten sonra; çerez kararı verildi (koordinatör,
+>   2026-12-25): çerez bitmask'tir, yeni kapsam kodu ortak dala girebilir):
+>   - migration 00175 (gövdeler 00173'ten, Down 00173'ün gövdelerini geri verir);
+>   - kapsam bağlantısı: `KnownScopes`, `scopeLabels`, `routeScopes`, `oauthScopeSet`, rotanın bağlanması;
+>   - `leave:read` `internal/oauth`'un *"USER onayı bekleyen"* listesine girer (M17-44'te A kurar): authorize onu
+>     `invalid_scope` ile reddeder ve onay ekranı çizmez, operatör veremez; onay cümlesi USER'dan gelince listeden çıkar;
+>   - bitmask'te `leave:read`'in yeri `scopeBits`'te **9**'dur (`shifts:read` 8, `weeks:write` 10), dalların birleşme
+>     sırası ne olursa olsun (koordinatör, 2026-12-25);
+>   - `Config.Leave`'in `cmd/tappa/api.go`'da **bağlanması** (alan ve `Surface.leaves` Parça 1'dedir). Bağlanınca `cmd/tappa`'nın
+>     izin domain'ini importu `leaveNeverHere` taramasına karşı ölçülür (seçim 12), gerekirse dosyası adıyla `leavePlaces`'e girer;
+>   - `openapi.yaml` (uç, kapsam tablosu, `enum`) ve rehber EN/TR;
+>   - §4.7 askı tablosunun hücresi;
+>   - ADR 0054 notu (seçim 14);
+>   - M17-20'nin görünürlük satırı (Kabul 10).
+>   - seçim 8'in `EXPLAIN` ölçümü ve indeks kararı (gereken indeks 00175'e girer);
+>   - seçim 13'ün sandbox ölçümü (rota ve `internal/sandbox/openapi.json`).
 > - **Kod kapısı:** üçüncü gözün ONAY'ından sonra kod başlar. Yeni kapsamın kodu tek çerez bütçesi kararı gelmeden birleşmez (seçim 9).
 > - **Önceki yazımlar:** 1. yazım `b27f22f1` (lens RED: bir ORTA, beş DÜŞÜK; üçüncü göz RED: bir KRİTİK, dört YÜKSEK, dokuz ORTA). 2.
 >   yazım itilmedi. Bu yazım (a)'ya göre baştan yazıldı. Lens ve üçüncü gözün (a)'dan sonra hâlâ geçerli bulguları adıyla işlendi:

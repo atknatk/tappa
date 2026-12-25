@@ -1733,11 +1733,19 @@ var leaveRecordReaders = map[string]string{
 	// M16-63: a retention period reaches every record of a left person, live or not -- the dry run counts them all and
 	// shows none.
 	"CountRetentionReach": "the retention dry run: every record of a left person, live or not, counted",
+	// M17-45 (choice 12): /v1's approved leave lists a record approved and LATER cancelled, with its cancellation's
+	// instant (choice 5), so it reads past liveness by design; its WHERE is reached-approval (born approved or an
+	// approved step) and never a rejected one.
+	"ListApprovedLeaveForAPI": "/v1's approved leave: a record cancelled after its approval stays listed, as cancelled",
 }
 
-// leaveLimitedReaders are the db/queries statements over leave_records that may carry a LIMIT, each with why. Empty: the
-// visibility is Go's (the card's "Bedel"), so no reader limits its rows before that filter.
-var leaveLimitedReaders = map[string]string{}
+// leaveLimitedReaders are the db/queries statements over leave_records that may carry a LIMIT, each with why. The panel's
+// visibility is Go's (the card's "Bedel"), so no panel reader limits its rows before that filter.
+var leaveLimitedReaders = map[string]string{
+	// M17-45 (choice 12): /v1's view is the whole business and its filter is the statement's own WHERE, so the page's
+	// LIMIT comes after the filter, not before a Go one.
+	"ListApprovedLeaveForAPI": "/v1's approved leave is paged; its filter is in the statement, so the LIMIT follows it",
+}
 
 var (
 	leaveReference = regexp.MustCompile(`(?i)\b(?:from|join)\s+(?:public\.)?leave_records\b(?:\s+(?:as\s+)?([a-z_][a-z0-9_]*))?`)
@@ -1907,6 +1915,18 @@ var leavePlaces = map[string]string{
 	// M16-63 (Q13's preparation): the retention dry run counts the left people's leave records and steps
 	// (CountRetentionReach) -- figures to the log, never a record.
 	"internal/domain/retention/count.go": "the retention dry run's count (CountRetentionReach), never a record shown",
+	// M17-45 (choice 12): /v1's approved leave -- the domain read (ListApprovedLeaveForAPI: the class, never the type)
+	// and the one /v1 file that reaches it, an opened file of a closed area (leaveOpenedFiles).
+	"internal/domain/leave/api.go":  "/v1's approved leave read (ListApprovedLeaveForAPI): the class, never the type",
+	"internal/handler/api/leave.go": "GET /v1/leave's handler: imports internal/domain/leave (an opened file, leaveOpenedFiles)",
+}
+
+// leaveOpenedFiles are the files of a closed area (leaveNeverHere) the card opens BY NAME, each with why (M17-45 choice
+// 12): the prefix stays closed, and every other file under it still may not name leave. An entry must stand under a
+// closed prefix (else it is no exception and belongs on leavePlaces alone), must be on leavePlaces and must name leave;
+// the day label's names stay refused in it (leaveLabelName).
+var leaveOpenedFiles = map[string]string{
+	"internal/handler/api/leave.go": "M17-45: /v1 approved leave (ADR 0054 D2)",
 }
 
 // leaveMigrations are the migrations that may name the two tables, each with why. A function body of another file --
@@ -2061,13 +2081,25 @@ func leaveGoFindings(files map[string]string, methods []string) []string {
 		}
 	}
 	for rel := range leavePlaces {
+		_, opened := leaveOpenedFiles[rel]
 		for _, never := range leaveNeverHere {
-			if strings.HasPrefix(rel, never) {
+			if strings.HasPrefix(rel, never) && !opened {
 				out = append(out, "the allow-list holds "+rel+", in "+never+" -- an area the card gives nothing")
 			}
 		}
 		if !named[rel] {
 			out = append(out, "the allow-list holds "+rel+", which names no leave (stale)")
+		}
+	}
+	for rel := range leaveOpenedFiles {
+		if !slices.ContainsFunc(leaveNeverHere, func(never string) bool { return strings.HasPrefix(rel, never) }) {
+			out = append(out, "the opened files hold "+rel+", under no closed prefix -- an exception to nothing")
+		}
+		if _, ok := leavePlaces[rel]; !ok {
+			out = append(out, "the opened files hold "+rel+", which is not on the leave allow-list")
+		}
+		if !named[rel] {
+			out = append(out, "the opened files hold "+rel+", which names no leave (stale)")
 		}
 	}
 	slices.Sort(out)
@@ -2224,6 +2256,68 @@ func TestLeave00144_TheAllowListCatchesTheShapesTheCardNames(t *testing.T) {
 		defer delete(leavePlaces, "internal/domain/tenant/card.go")
 		if got := leaveGoFindings(goFiles, methods); len(got) != 1 || !strings.Contains(got[0], "stale") {
 			t.Errorf("a stale allow-list entry: %q, want the one stale finding", got)
+		}
+	})
+}
+
+// TestLeave00144_TheOpenedFileIsOneFileAndNoMore (M17-45 choice 12, its three CONTROLs and the opened files' own rules):
+// /v1's one opened file (internal/handler/api/leave.go) names leave and the tree is clean; another file of the same
+// directory naming leave is red; the day label named in the opened file itself is red; an opened entry planted outside
+// every closed prefix, one off leavePlaces and one that names no leave are each red.
+func TestLeave00144_TheOpenedFileIsOneFileAndNoMore(t *testing.T) {
+	goFiles, methods := leaveRepoGo(t), leaveMethods(t)
+	const opened = "internal/handler/api/leave.go"
+	if len(leaveOpenedFiles) != 1 {
+		t.Fatalf("leaveOpenedFiles opens %d files, want exactly one (M17-45's handler): %v", len(leaveOpenedFiles), leaveOpenedFiles)
+	}
+	if _, ok := leaveOpenedFiles[opened]; !ok {
+		t.Fatalf("PREMISE: %s is not an opened file", opened)
+	}
+	if len(leaveGoProblems(goFiles[opened], methods)) == 0 {
+		t.Fatalf("PREMISE: %s names no leave -- the exception opens nothing", opened)
+	}
+	if got := leaveGoFindings(goFiles, methods); len(got) != 0 {
+		t.Fatalf("CONTROL: the real tree has findings %q", got)
+	}
+	t.Run("another file of the same directory naming leave", func(t *testing.T) {
+		files := maps.Clone(goFiles)
+		files["internal/handler/api/employees.go"] += "\nimport _ \"github.com/atknatk/tappa/internal/domain/leave\"\n"
+		if got := leaveGoFindings(files, methods); len(got) == 0 || !strings.Contains(strings.Join(got, "\n"), "internal/handler/api/employees.go") {
+			t.Errorf("a second /v1 file importing the leave domain: %q, want it caught", got)
+		}
+	})
+	t.Run("the day label in the opened file", func(t *testing.T) {
+		files := maps.Clone(goFiles)
+		files[opened] += "\nvar _ shifts.LabelKind\n"
+		if got := leaveGoFindings(files, methods); len(got) != 1 || !strings.Contains(got[0], "day label") {
+			t.Errorf("the day label in the opened file: %q, want the one label finding", got)
+		}
+	})
+	t.Run("an opened entry under no closed prefix", func(t *testing.T) {
+		leaveOpenedFiles["internal/handler/leavescreens.go"] = "a planted entry"
+		defer delete(leaveOpenedFiles, "internal/handler/leavescreens.go")
+		if got := leaveGoFindings(goFiles, methods); len(got) != 1 || !strings.Contains(got[0], "under no closed prefix") {
+			t.Errorf("an opened entry outside the closed areas: %q, want the one finding", got)
+		}
+	})
+	t.Run("an opened entry off the allow-list", func(t *testing.T) {
+		files := maps.Clone(goFiles)
+		files["internal/handler/api/leavetwo.go"] = "package api\nimport _ \"github.com/atknatk/tappa/internal/domain/leave\"\n"
+		leaveOpenedFiles["internal/handler/api/leavetwo.go"] = "a planted entry"
+		defer delete(leaveOpenedFiles, "internal/handler/api/leavetwo.go")
+		got := strings.Join(leaveGoFindings(files, methods), "\n")
+		if !strings.Contains(got, "leavetwo.go, which is not on the leave allow-list") {
+			t.Errorf("an opened entry that is not on leavePlaces: %q, want it caught", got)
+		}
+	})
+	t.Run("an opened entry naming no leave", func(t *testing.T) {
+		leaveOpenedFiles["internal/handler/api/directory.go"] = "a planted entry"
+		leavePlaces["internal/handler/api/directory.go"] = "a planted entry"
+		defer delete(leaveOpenedFiles, "internal/handler/api/directory.go")
+		defer delete(leavePlaces, "internal/handler/api/directory.go")
+		got := strings.Join(leaveGoFindings(goFiles, methods), "\n")
+		if !strings.Contains(got, "the opened files hold internal/handler/api/directory.go, which names no leave (stale)") {
+			t.Errorf("an opened entry naming no leave: %q, want it caught", got)
 		}
 	})
 }
