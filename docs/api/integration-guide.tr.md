@@ -1,6 +1,6 @@
 # Taptime entegrasyon API'si — entegrasyon rehberi
 
-Rehber 9. baskı (2026-12-25), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
+Rehber 10. baskı (2026-12-25), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
 `GET /v1/guide.tr.md` adresinde sunar; asıl metin olan İngilizcesi — bölüm bölüm aynı belge —
 `GET /v1/guide.md` adresindedir. Makinenin okuduğu sözleşme `GET /v1/openapi.yaml` adresindeki
 OpenAPI 3.1 belgesidir; bu rehber onu açıklar ve ikisinin aynı şeyi söylediği her yerde ikisi
@@ -1845,3 +1845,4 @@ başına dakikada 600.
 | 7 | 2026-12-24 | §6.3: işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir — `version` `2`, `status` `voided`, aynı `id` ve ilk sürümün alanları — yalnız Taptime'ın düzeltmeleri açtığı bir işletmede, entegratörü sisteminin bunları okuduğunu doğruladıktan sonra; aksi hâlde hiçbir şey değişmez. §1.5, §6.4 ve §12'nin 3. maddesi bunu söyler. |
 | 8 | 2026-12-25 | §9.5 yeni: `GET /v1/manual-records` — işletmenin müdürlerinin bir dönemde elle girdiği kayıtlar, her biri okuma anındaki durumuyla (`counted`, `awaiting`, `rejected`, `voided`) ve `fromClaim` ile; Taptime işletme için düzeltmeleri açtığında, `manual-records:read` kapsamı altında (§13.2). §6.1: manuel kayıtlar artık orada okunur, sisteminize bırakılmaz. |
 | 9 | 2026-12-25 | §9.6 yeni: `GET /v1/shifts` — işletmenin bir dönemdeki planlanmış vardiyaları, planın okuma anındaki hâliyle, her dilim duvar saati ve iki anıyla, ve `authoritative` (kayıttaki planı Taptime mı tutuyor), yeni kapsam `shifts:read` altında (§13.2). §3.1: `location` artık `details.parameter`'ın bir değeridir. §3.8: iki yeni kimlik, `dep_` ve `shf_`. |
+| 10 | 2026-12-25 | §5.7, §9.5, §9.6 ve §13.2: `employment:read`, `employment:write`, `manual-records:read` ve `shifts:read` henüz verilemez — onay cümleleri kullanıcının kararını bekliyor; birini adlandıran bir yetkilendirme isteği onay sayfası gösterilmeden `invalid_scope` ile reddedilir. |

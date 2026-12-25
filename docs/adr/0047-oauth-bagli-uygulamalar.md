@@ -1826,5 +1826,7 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
 - **Testler:** bu kapsamları onay yoluyla veren iki `/v1` testi (istihdam, manuel kayıt) grant'i artık M17-44'ün `seedPendingGrant`'iyle
   sahip bağlantısından tohumlar; iddiaları aynıdır. Dört ret testi her yeni kapsama bir vaka alır: liste ve `Authorize`/`Recheck`,
   `Approve`'un kemeri, onay sayfası, operatör kaydı.
-- **Rehber:** §13.2 (iki dil) ve `openapi.yaml` dört kapsamı birlikte *"henüz verilemez"* diye anar. Adlı bedel aynıdır:
+- **Rehber:** §13.2 dört kapsamı birlikte *"henüz verilemez"* diye anar; §5.7 (istihdam) ve §9.5 (manuel kayıt), §9.6'nın
+  `shifts:read` için taşıdığı satır içi notu taşır; `openapi.yaml`'ın kapsam açıklamaları da aynısını söyler. Hepsi iki dildedir.
+  Rehberin 10. baskısı (2026-12-25) bunu değişiklik tablosunda kaydeder. Adlı bedel aynıdır:
   `ExchangeCode`, `Refresh` ve `/v1` çözümleyicisi listeye bakmaz.
