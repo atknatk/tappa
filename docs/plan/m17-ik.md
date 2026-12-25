@@ -13660,17 +13660,17 @@ kapalı değildir.
 
 | # | Kapı | Kapanış koşulu ve kanıtı | Sahibi | Durum (2026-12-25) |
 |---|---|---|---|---|
-| 1 | **Büyük testler bir kez** | Yukarıdaki tek koşu, numarasıyla. S1 ve S2'nin kapsamındaki kartlar birleştikten sonra koşar; M17-47'nin kodu bu koşuya girmez (S2). | koordinatör | açık — pilot testini bekler |
+| 1 | **Büyük testler bir kez** | Yukarıdaki tek koşu, numarasıyla. S1 ve S2'nin kapsamındaki kartlar birleştikten sonra koşar; M17-47'nin kodu bu koşuya girmez (S2). | koordinatör | **kapandı** — CI 51840300637 (`842f8c98`, ortak dal): iki iş koştu, ikisi de SUCCESS, atlanan yok; `check` 22/22 adım (`make check`, `make check-sandbox`, plan adımı, kapsam adımı, `make restore-check`, `make audit`), `android` 12/12 adım (entegrasyon dalında tam set). M17-47'nin kodu koşuda yok (S2) |
 | 2 | **Katalog** | `TestPrivCatalog_TheWholeCatalogueIsTheAllowlist` dökümden satır satır okunur (`TAPPA_PRIVCATALOG_DUMP=1`). Faz F'nin satırları: 00166 (iki `op_*` yazarı, `tenants`'ın iki sütunu), 00167, 00168 (`tappa_feedwriter`'ın sütun düzeyi okuması), 00173, 00175. 00176 S2'de bu kapanışta yoktur. **Kanıt — karar (koordinatör yetkisiyle, 2026-12-25):** yeşil CI koşusunun katalog testi (`privCatalogAllowed` ↔ etkin katalog) kanıttır; yerel döküm gerekmez, yerelde test koşmaz. | yapıcı | **kapandı** — CI 51836150446 (`842f8c98`, `check` 22/22 adım SUCCESS); 00175 yeni katalog nesnesi doğurmaz (bir indeks; iki `op_*` fonksiyonu aynı imza ve ACL ile yeniden yazılır) |
 | 3 | **Rota envanteri ve askı** | Panel: `TestRouteInventory_EveryPanelRouteIsInExactlyOneClass`, `TestPanelWrites_EveryInventoriedWriteIsInTheSuspensionWalk`. `/v1`: `TestEmployees_SuspensionClassesAreSection10` ve her yeni rotanın kapsam satırı (`internal/handler/api/scope.go`): `/v1/shifts`, M17-45'in okuması (`GET /v1/leave`: `TestLeaveAPI_TheGateIsTheRMSMarkAndASuspensionKeepsTheReadOpen`). M17-47'nin kilit yazması S2'de bu kapanışta yoktur. | yapıcı | **kapandı** — CI 51836150446 (`842f8c98`, `check` 22/22 adım SUCCESS) |
-| 4 | **Tap yolu** | Yukarıdaki *Tap yolu* maddesi; satır 1'in koşusu. | yapıcı · kullanıcı (§5 metni, U6) | açık — S2'de M17-47'nin kodu dışarıda: tap yolu değişmez |
-| 5 | **Goldenlar** | Yukarıdaki *Goldenlar* maddesi; satır 1'in koşusu. | yapıcı | açık |
+| 4 | **Tap yolu** | Yukarıdaki *Tap yolu* maddesi; satır 1'in koşusu. | yapıcı · kullanıcı (§5 metni, U6) | **kapandı** — S2'de M17-47'nin kodu dışarıda: tap yolu değişmez; `TestDecide_` tabloları ve tap goldenları CI 51840300637 (`842f8c98`, ortak dal)'de aynen geçti. U6 "evet" gelirse M17-47'nin kendi kapanışında yeniden açılır |
+| 5 | **Goldenlar** | Yukarıdaki *Goldenlar* maddesi; satır 1'in koşusu. | yapıcı | **kapandı** — iki bayt aynılığı testi CI 51840300637 (`842f8c98`, ortak dal)'de yeşil |
 | 6 | **OAuth kapsamları** | Kapalı küme, çerez bit konumları (8 `shifts:read`, 9 `leave:read`, 10 `weeks:write`; `TestOAuthRequest_TheScopeBitsAreFrozen`), en kötü çerez boyu (`TestOAuthRequest_TheCookieHasASizeBound`, hesaplanır), bekleyen liste (`TestOAuthScope_PendingUserApprovalIsAGate`, `TestOAuthScope_EveryUnapprovedSentenceIsPending`). Kapanış her kapsamın durumunu tek tabloda yazar: onaylı mı, bekliyor mu. Çıkış yalnız koordinatörün USER onayını yazdığı değişiklikte olur (U12). | yapıcı · kullanıcı (cümleler) | **kapandı** — tablo aşağıda (*"Kapsamların durumu"*); testler CI 51836150446 (`842f8c98`, `check` 22/22 adım SUCCESS). Küme bugün bit 0–9'dur; bit 10 (`weeks:write`) M17-47 ile gelir (S2). Bir kapsamın listeden çıkması kullanıcının kararıdır (U12, H4) |
-| 7 | **Geri alma (Down)** | Her Faz F migration'ının Down'u: satırsızda temiz, satırlıda 55000 (satır tutan dosyada), `tappa_app`'le 42501. Testleri: `TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165`, `TestEmployment00167_TheDown`, `TestFeedVoids00168_TheDown`, `TestShiftsRead00173_TheDown`, `TestShifts00174_ThePeriodIndexGoesBack`, `TestLeaveRead00175_TheDown`; gövde zinciri `TestLeaveRead00175_TheBodiesAre00173sWithTheOneEdit`; dolu veritabanında Faz F'nin Up/Down yürüyüşü `TestFazF_TheMigrationsRunOnAPopulatedDatabase` (00175 dahil). 00176 S2'de bu kapanışta yoktur. | yapıcı | açık — satır 1'in koşusu |
+| 7 | **Geri alma (Down)** | Her Faz F migration'ının Down'u: satırsızda temiz, satırlıda 55000 (satır tutan dosyada), `tappa_app`'le 42501. Testleri: `TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165`, `TestEmployment00167_TheDown`, `TestFeedVoids00168_TheDown`, `TestShiftsRead00173_TheDown`, `TestShifts00174_ThePeriodIndexGoesBack`, `TestLeaveRead00175_TheDown`; gövde zinciri `TestLeaveRead00175_TheBodiesAre00173sWithTheOneEdit`; dolu veritabanında Faz F'nin Up/Down yürüyüşü `TestFazF_TheMigrationsRunOnAPopulatedDatabase` (00175 dahil). 00176 S2'de bu kapanışta yoktur. | yapıcı | **kapandı** — Down testleri ve gövde zinciri CI 51840300637 (`842f8c98`, ortak dal)'de yeşil |
 | 8 | **Migration numarası** | Ayırma tablosu (`deploy/README.md`, *"Migration numarası ayırma tablosu"*) `main`'e, M16 Faz H'ye (00169–00172) ve bütün uzak dallara karşı yeniden ölçülür (Faz A kapanışının 5. maddesi). | yapıcı | **kapandı** — yeniden ölçüldü (2026-12-25, `842f8c98`): `main` 00117'de; M16 Faz H dalları en çok 00121'de (00169–00172'ye henüz taşınmadı); hiçbir uzak dalda 00176 ya da üstü yok, en yüksek 00175. Tablo tutarlı; ölçüm `deploy/README.md`'nin *"Ayrılmış numaralar 00169–00178"* bölümünde. Birleştirme anındaki yeniden ölçüm kuralı sürer |
 | 9 | **Deploy bölümü** | *"Faz F — deploy günü"* bölümü Faz F'nin bütün dosyalarını sıra, kilit ve `lock_timeout` satırlarıyla taşır; 00174'ün üretim satır sayımı adımı dahil. Bölüm bugün 00122–00175'i taşır (B15). 00175'in kanıtı: `lock_timeout` `TestLeaveRead00175_OpensWithASecondsLockTimeout`, indeksin planı `TestLeaveAPI_TheWindowIsAnIndexCondition`, yayına giden yüzeyde rota `TestLeave_IsOnTheShippedSurface`. | yapıcı · koordinatör | **kapandı** — bölüm 00122–00175'i taşır; 00174'ün ve 00175'in satır sayımı deploy listesinde kullanıcı adımıdır. 00176 bölümde yalnız *"dosya hiçbir dalda yok"* satırıdır (S2). 00175'in üç testi CI 51836150446 (`842f8c98`, `check` 22/22 adım SUCCESS) |
-| 10 | **Plan maliyeti** | Ölçümler tek tabloda, CI günlüğünden okunur (`gh run view <id> --log`, adım *"The seed's query plans, printed"*). (a) `/v1/shifts`'in imleç ve aralık ölçümü (`TestShiftsAPI_TheRangeIsAnIndexCondition`, ölçer ve loglar, sınamaz; M17-44'ün adlı bedeli bu koşuyu anar). (b) 00168'in sentetik kilit süresi (`TestFeedVoids00168_HowLongItsLocksAreHeld_Small`, `TestFeedVoids00168_HowLongItsLocksAreHeld_Medium`; sayılar `-v` ile basılır). | yapıcı | açık |
-| 11 | **Kapsam ölçümü** (S6) | Faz E'nin kapsam adımı aynen koşar (`internal/domain/overtime`, `internal/domain/parity`). Faz F yeni bir saf domain paketi eklemedi; not bunu söyler. **Koşullu:** M17-47 `internal/domain/tap`'e dokunursa (U6 "evet": karar motoruna yeni vakalar), kapanış `go test -cover ./internal/domain/tap`'i de CI'da bir kez ölçer, CLAUDE.md §8'in %90+ hedefine karşı; sonuç `state.md`'ye yazılır. | koordinatör | açık — satır 1'in koşusu; tap ölçümü U6'ya bağlı |
+| 10 | **Plan maliyeti** | Ölçümler tek tabloda, CI günlüğünden okunur (`gh run view <id> --log`, adım *"The seed's query plans, printed"*). (a) `/v1/shifts`'in imleç ve aralık ölçümü (`TestShiftsAPI_TheRangeIsAnIndexCondition`, ölçer ve loglar, sınamaz; M17-44'ün adlı bedeli bu koşuyu anar). (b) 00168'in sentetik kilit süresi (`TestFeedVoids00168_HowLongItsLocksAreHeld_Small`, `TestFeedVoids00168_HowLongItsLocksAreHeld_Medium`; sayılar `-v` ile basılır). | yapıcı | **kapandı** — tablo aşağıda (*"Plan maliyeti"*), CI 51840300637 (`842f8c98`, ortak dal)'in günlüğünden |
+| 11 | **Kapsam ölçümü** (S6) | Faz E'nin kapsam adımı aynen koşar (`internal/domain/overtime`, `internal/domain/parity`). Faz F yeni bir saf domain paketi eklemedi; not bunu söyler. **Koşullu:** M17-47 `internal/domain/tap`'e dokunursa (U6 "evet": karar motoruna yeni vakalar), kapanış `go test -cover ./internal/domain/tap`'i de CI'da bir kez ölçer, CLAUDE.md §8'in %90+ hedefine karşı; sonuç `state.md`'ye yazılır. | koordinatör | **kapandı** — CI 51840300637 (`842f8c98`, ortak dal)'in kapsam adımı: `internal/domain/overtime` %100,0, `internal/domain/parity` %100,0. Faz F yeni saf domain paketi eklemedi; tap ölçülmedi, U6 tetiklenmedi (S6) |
 | 12 | **Güvenlik denetimi** | `tappa-security-auditor` Faz F'nin birleşmiş diff'ini (`3f79c9a5`'ten Faz F'nin son ucuna) okur. Odaklar: §4.3 (sürüm 2 olayı append-only, `punch_events`'in yazarları), §4.5 (`/v1` okumalarının iki kemeri, `op_*` yazarları), §7 (OAuth ve `/v1` 503 sınıfları), K6 (izin tipi `/v1`'e çıkmaz, U7). Bulgu varsa düzeltilir ve yeniden denetlenir. | koordinatör (ajan) · yapıcı (düzeltme) | **kapandı** — tappa-security-auditor, `3f79c9a5..842f8c98`, ONAY (2026-12-25); bir DÜŞÜK (bekleyen kapsam SQL'de değil Go'da) ayrı test dalında. |
 | 13 | **Kişisel veri taraması** | M17-45 izin tipini değil sınıfı basar; U7 cevaplanana dek (b). Tarama değişmez. U7 tipi açarsa (Q13 hukuk turundan sonra) tarama genişler ve satır yeniden açılır. | yapıcı | **kapandı** (koordinatör kararı, 2026-12-25) — U7 cevaplanmadı, (b) yürürlükte: `/v1` izin tipini değil sınıfı basar; tarama değişmedi. **U7 tipi açarsa satır yeniden açılır.** |
 | 14 | **ADR notları** | ADR 0054: bütün maddeler kabul edilmiş ya da tarihli; taslak notlar M17-44'ünki (30 Aralık'ta kullanıcıya bilgi) ve M17-47'ninkidir. ADR 0047: çerez ve bekleyen liste notları yazıldı. ADR 0052'ye *"Faz F kapandı"* notu iskelet olarak yazılır, kullanıcının kabulünü bekler. | koordinatör · kullanıcı (kabul) | açık — ADR 0052'ye *"Faz F kapandı"* iskeleti yazıldı (2026-12-25; taslak — USER kabulü bekler); ADR 0054'te M17-47'nin notu taslak kalır (S2) |
@@ -13732,6 +13732,27 @@ içinde kalan bedel kendi kartının listesinde durur ve kapanış onu oradan, k
 Bekleyen bir kapsam verilemez: Authorize, Recheck, `Approve`'un kemeri ve operatörün `appScopes`'u reddeder. `ExchangeCode`, `Refresh` ve
 `/v1` çözümleyicisi kemersizdir (özetin 1. maddesi). Listeden çıkış kullanıcının onay cümlesi kararıdır (U12, H4).
 
+**Plan maliyeti (satır 10, CI 51840300637 (`842f8c98`, ortak dal), adım *"The seed's query plans, printed"*).** Testler ölçer ve loglar, sınamaz.
+
+| Okuma | Plan | İndeks | Aralık | İmleç | Mekân |
+|---|---|---|---|---|---|
+| `/v1/shifts`, işletme ve mekân (`TestShiftsAPI_TheRangeIsAnIndexCondition`) | custom | `planned_shifts_tenant_employee_date_idx` | indeks koşulu | süzgeç (adlı bedel) | süzgeç |
+| aynı | generic | `planned_shifts_tenant_date_idx` (00174) | indeks koşulu | indeks koşulu | süzgeç |
+| `/v1/leave`, ilk sayfa ve imleçten (`TestLeaveAPI_TheWindowIsAnIndexCondition`) | custom | `leave_records_tenant_employee_start_idx` | indeks koşulu | süzgeç (adlı bedel) | — |
+| aynı | generic | `leave_records_tenant_start_idx` (00175) | indeks koşulu | indeks koşulu | — |
+
+00168'in sentetik kilit süresi (`TestFeedVoids00168_HowLongItsLocksAreHeld_Small`, `TestFeedVoids00168_HowLongItsLocksAreHeld_Medium`).
+Dört tablo (`admin_preferences`, `punch_events`, `tenants`, `transaction_voids`) ACCESS EXCLUSIVE tutulur; süre commit hariç, kilitten
+sonra tutulan:
+
+| Boy | Tohum | Down | Up |
+|---|---|---|---|
+| small | 1.000 olay, 10 işletme | 30,62 ms (toplam 35,28 ms) | 14,18 ms (toplam 16,42 ms) |
+| medium | 100.000 olay, 100 işletme | 61,25 ms (toplam 64,55 ms) | 14,43 ms (toplam 15,47 ms) |
+
+Large ölçülmedi: test medium'un Down'ından doğrusal tahmin basar (~347 ms); Up tablolarla büyümez. Üretim kopyasında ölçüm satır 21'de
+kalır (kullanıcı ve ops). M17-44'ün imleç bedeli bu sayılarla aynen durur.
+
 **Kararlar ve sorular (2026-12-25).**
 - **S1 — 30 Aralık cevaplarına bağlı kartlar bu kapanışa girmez. karar (koordinatör yetkisiyle, 2026-12-25): (a).**
   - Bu kartlar M17-44b, M17-54, M17-55 ve M17-56'dır; kodları 30 Aralık'taki kullanıcı cevabından sonra başlar.
@@ -13780,9 +13801,9 @@ listeler, onları beklemez. Boş bırakılan yerler *(…)* ile işaretlidir.
 2. **Faz F "D6 hariç" kapandı** (S2). Dışarıda: D6 (a) (RMS kilidi ve kilitli haftaya geç dokunuşun `flag`'i), panelin bağlı işletmedeki
    kilit kapanışı, `weeks:write`, 00176, motor adımı ve vakaları. M17-47'nin kartı ONAY'lıdır; kodu U6, U10 ve U12'yi bekler. M17-47q indi.
 3. **30 Aralık cevabına bağlı, Faz F dışı** (S1): M17-44b (00177, 00178; M17-47'yi de bekler, S2), M17-54, M17-55, M17-56.
-4. **Büyük koşu:** *(satır 1: koşunun numarası, koşan ve atlanan işler)*. Kapsam adımı `internal/domain/overtime` ve
-   `internal/domain/parity`'yi ölçer; Faz F yeni saf domain paketi eklemedi; tap ölçülmez (U6 tetiklenmedi, S6).
-5. **Faz tablosu.** Güvenlik denetimi aralıkları `state.md`'den ve satır 12'nin sonucundan yazılır.
+4. **Büyük koşu:** CI 51840300637 (`842f8c98`, ortak dal); iki iş koştu, atlanan yok (`check` 22/22, `android` 12/12 adım). Kapsam adımı
+   `internal/domain/overtime` ve `internal/domain/parity`'yi ölçer (ikisi de %100,0); Faz F yeni saf domain paketi eklemedi; tap ölçülmez (U6 tetiklenmedi, S6).
+5. **Faz tablosu.** Güvenlik denetimi aralıkları `state.md`'den yazılır; Faz F'ninki `3f79c9a5..842f8c98`, ONAY (satır 12).
 
    | Faz | Kapanış CI | Migration'lar | `main` |
    |---|---|---|---|
@@ -13791,7 +13812,7 @@ listeler, onları beklemez. Boş bırakılan yerler *(…)* ile işaretlidir.
    | C | 50938315880 | *(ölçülecek)* | alınmadı |
    | D | 51594669019 (`3f79c9a5`) | 00147, 00160–00162 | alınmadı |
    | E | 51594669019 (`3f79c9a5`) | 00163–00165 | alınmadı |
-   | F | *(satır 1)* | 00166–00168, 00173–00175 | alınmadı |
+   | F | 51840300637 (`842f8c98`) | 00166–00168, 00173–00175 | alınmadı |
 
    `main`'in son migration'ı 00117'dir.
 6. **OAuth kapsamları:** yukarıdaki *"Kapsamların durumu"* — beş onaylı, beş bekliyor; `weeks:write` M17-47 ile gelir.
