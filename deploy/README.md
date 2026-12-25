@@ -31,9 +31,10 @@ Hedef: `https://taptime.mt` · küme: k3s v1.35.4, tek node
 | `examples/secret.example.yaml` | **şablon**, değer yok, adı **canlıyla çakışmaz** | **operatör** (kopyasını) |
 | `examples/externalsecret.example.yaml` | **önerilen** yol: Infisical + external-secrets | **operatör** |
 | `k8s/12-networkpolicy.yaml` | 5432'ye yalnız Tappa pod'ları | `deploy.yml` |
-| `k8s/10-postgres.yaml` | StatefulSet + PVC (`local-path`) + headless Service | `deploy.yml` |
+| `k8s/10-postgres.yaml` | StatefulSet + PVC (`local-path`) + headless Service — **küme içi eski DB** | **hiç kimse** — 2026-12-11'den beri deploy yolunda **değil**: DB db1'de (`10.0.0.20:5432`, sunucu planı Faz 2), StatefulSet 0'a indirildi ve silinecek; dosya kayıt için duruyor. 🔴 Elle `apply` etme: eski DB'yi 1 replikayla geri getirir |
 | `k8s/20-app.yaml` | Deployment + Service | `deploy.yml` |
 | `k8s/30-migrate-job.yaml` | goose Job (`tappa_owner`) | `deploy.yml` |
+| `k8s/36-db-role-check-job.yaml` | `db-role` kapısının kısa ömürlü Job'ı — `pg_stat_activity` sorgusu db1'e **ağdan**, sahibin DSN'iyle (migration Job'ının `secretKeyRef`'i); bkz. *"db-role kapısı (db1)"* | `scripts/verify-deployment.sh db-role` (sil → yarat → bekle → oku → sil) |
 | `k8s/40-ingress.yaml` | Ingress (`nginx`, `letsencrypt-prod`) — `taptime.mt` (`tappa`, `tappa-panel`) | `deploy.yml` |
 | `k8s/41-operator-ingress.yaml` | operatör host'u `ops.taptime.mt`'nin iki Ingress'i (`/` 24k, `/operator/legal` Exact 320k; K4: IP kısıtı **yok** — karar 2026-10-14) — T112 | `deploy.yml`, **yalnız yüzey yapılandırılmışken** (`tappa-secrets`'ta `TAPPA_OPERATOR_HOST` 0 bayttan büyükken; değeri okunmaz) ve rollout beklendikten **sonra** — T119 (silmek **operatör**: deploy kimliğinde `delete` yok; yüzey kapanırken — *"Geri alma — yüzeyi kapat"*) |
 | `k8s/42-api-ingress.yaml` | entegrasyon API'sinin host'u `api.taptime.mt`'nin Ingress'i (yalnız `/v1`, 80k, kendi sertifikası `api-taptime-tls`) — M11 API-13a; `05-config.yaml`'ın `TAPPA_API_HOST`'u ile **aynı değişiklikte** | `deploy.yml` (rollout beklemesinden **sonra**) |
@@ -48,8 +49,9 @@ Hedef: `https://taptime.mt` · küme: k3s v1.35.4, tek node
 | `../scripts/verify-image.sh` | push öncesi imaj kapısı (izlenebilirlik/tzdata/goose/uid); push sonrası `--access`: CI kimliğiyle çekilir, kimliksiz reddedilir (OPS-2) | `deploy.yml` |
 
 Rol ayrımının tanımı **tek yerdedir**: `scripts/db-init/01-roles.sql`. `deploy.yml`
-ConfigMap'i o dosyadan `--from-file` ile üretir; üretim için ikinci bir kopya
-**yoktur**.
+ConfigMap'i o dosyadan `--from-file` ile üretiyordu; üretim için ikinci bir kopya
+**yoktur**. ⚠️ **2026-12-11'den beri `deploy.yml` `tappa-db-init`'i KURMAZ:** tek tüketicisi
+`10-postgres.yaml`'dı ve DB artık db1'de; db1'deki roller deploy'un işi değildir.
 
 🔴 **`01-roles.sql` `tappa_app`'i `NOLOGIN` ve parolasız yaratır.** Girişi açan iki
 dosya var ve ikisi de onun dışında: üretimde `deploy/k8s/postgres-init/02-app-password.sh`
@@ -85,7 +87,8 @@ küme kapsamlı olanlar **hâlâ 3**, çünkü `CronJob` namespace'li):
 > ölçümü orkestratörün küme adımlarında.
 > ⚠️ 2026-10-10 (T112): `41-operator-ingress.yaml`'ın iki `Ingress`'i (namespace'li) →
 > ⚠️ 2026-10-26 (M14-10a): `40-ingress.yaml`'ın üçüncü `Ingress`'i (`tappa-panel`, namespace'li) →
-> **Güncel sayım: 21/3/18** (toplam / küme kapsamlı / namespace'li). Bu satır artık elle
+> ⚠️ 2026-12-11 (db1): `36-db-role-check-job.yaml`'ın `Job`'ı (namespace'li) →
+> **Güncel sayım: 22/3/19** (toplam / küme kapsamlı / namespace'li). Bu satır artık elle
 > tutulmuyor: `TestPackaging_TheReadmeCountsTheManifestObjects` dosyalardaki sütun-0 `kind:`
 > satırlarını sayar (yukarıdaki `grep`'in aynısı), türleri kapsamına göre ayırır ve bu çapayı
 > arar — bir manifest eklenip sayı güncellenmezse kırmızı. `--dry-run=client` ölçümü yine
@@ -100,7 +103,8 @@ küme kapsamlı olanlar **hâlâ 3**, çünkü `CronJob` namespace'li):
 |---|---|
 | örnek `Secret`'ı ezer mi | **hayır** — örnekler `deploy/examples/`'da (bu doğruydu) |
 | RBAC | **uygular** — ve bunu yapabilmesi için **cluster-admin** kubeconfig gerekir; deploy'un kendi kimliğinde `rbac.authorization.k8s.io` yetkisi **yoktur** |
-| `tappa-db-init` ConfigMap'i | **üretmez** — onu yalnız `deploy.yml` `--from-file` ile kurar → `tappa-postgres-0` kalıcı `ContainerCreating` (`configmap "tappa-db-init" not found`) |
+| `10-postgres.yaml` | 🔴 **küme içi eski DB'yi geri getirir** (StatefulSet 1 replika + PVC) — 2026-12-11'den beri DB db1'de ve bu dosya hiçbir deploy yolunda değil; `tappa-db-init` ConfigMap'ini de artık kimse kurmaz, yani pod `ContainerCreating`'de kalır (`configmap "tappa-db-init" not found`) |
+| `36-db-role-check-job.yaml` | **uygulanır** ve `db-role` sorgusunu bir kez koşar (zararsız; sonucu Job'ın logunda, yargıyı `verify-deployment.sh db-role` verir); `ttlSecondsAfterFinished: 600` sonra siler |
 | imaj etiketleri | **`:deploy-placeholder`** kalır → `ImagePullBackOff`, migration Job'ı **Failed** |
 | çalışan bir kurulumda | rollout'u **kilitler** — Deployment'ı olmayan bir etikete geri alır |
 | `50-backup.yaml`'ın CronJob'ı | **uygulanır, ve iki eksikle**: `configmap/tappa-backup-scripts` (onu `deploy.yml` kurar) ve `secret/tappa-backup-target` (operatörün) yoksa gece 02:30'da pod `ContainerCreating`'de kalır ve Job `activeDeadlineSeconds: 3600` dolunca **Failed** olur. Yani sessiz değil — ama *"yedeğim var"* sanılan bir CronJob bırakır |
@@ -112,10 +116,40 @@ temizlendi (bozuk StatefulSet + `ImagePullBackOff` + Failed Job + bağlı 20Gi P
 
 **Elle deploy etmek gerekiyorsa** `.github/workflows/deploy.yml`'in adımlarını sırayla
 izle: namespace → **`01-rbac.yaml`** (bir kez, cluster-admin ile) → `tappa-secrets`
-(elle) → `harbor-pull` (elle — operatör adımı 4 (c); OPS-2) → ConfigMap'ler (`--from-file` dahil) → Postgres → NetworkPolicy → migration
-Job (**bekle**) → Deployment → Ingress'ler (`40`; rollout'u bekle; sonra `41`, `42` ve `43` — `41` yalnız
-operatör yüzeyi yapılandırılmışsa; *"Uygulandı: K2"*, T119; `43` *"T71"*). Tek tek `apply` etmek güvenlidir; **dizini toptan**
-`apply` etmek değildir.
+(elle) → `harbor-pull` (elle — operatör adımı 4 (c); OPS-2) → ConfigMap'ler (`--from-file` dahil) → NetworkPolicy → migration
+Job (**bekle**) → Deployment ve `40` (rollout'u bekle) → `db-role` kapısı (`scripts/verify-deployment.sh db-role tappa`)
+→ `41`, `42` ve `43` (`41` yalnız operatör yüzeyi yapılandırılmışsa; *"Uygulandı: K2"*, T119; `43` *"T71"*). Tek tek `apply` etmek güvenlidir; **dizini toptan**
+`apply` etmek değildir. (2026-12-11'e kadar ConfigMap'lerden sonra *"Postgres"* — `tappa-db-init` +
+`10-postgres.yaml` + `rollout status statefulset/tappa-postgres` — vardı; DB db1'e taşındı, üçü de kalktı.)
+
+### `db-role` kapısı (db1, 2026-12-11)
+
+*"Gate — the running server must not be connected as the migration role"* rollout'un hemen ardından
+`pg_stat_activity`'de `tappa_app`/`tappa_operator` dışında bir rolle açık **ağ** bağlantısı arar (sahibin DSN'i
+yanlışlıkla `DATABASE_URL`'e yazılırsa RLS boşa düşer). Eskiden `kubectl exec statefulset/tappa-postgres` ile
+psql koşardı; DB db1'e (`10.0.0.20:5432`) taşınınca exec edilecek pod kalmadı. Şimdi
+`scripts/verify-deployment.sh db-role`:
+
+1. `job/tappa-db-role-check`'i siler (`--wait=true`), `deploy/k8s/36-db-role-check-job.yaml`'ı `apply` eder;
+2. Job'ı 36 × 5 sn yoklar (`.status.succeeded`/`.status.failed`; Job'ın kendi `activeDeadlineSeconds: 150`'si);
+3. pod'un `db-role` konteynerinin çıkış kodunu ve logunu okur, Job'ı yine siler;
+4. yargı: işaret satırı `db-role-check:offender-query-ran` yoksa **koşmadı** (çıkış 2); ondan önce boş olmayan
+   her satır **ihlal** (çıkış 1, satırlar basılır); `db-role-check:summary-query-ran` yoksa ya da çıkış kodu
+   0 değilse **koşmadı** (2); ikisi de var ve kod 0 ise **geçti** (0). Job yaratılamaz/bitmezse de 2 —
+   *"koşmadı"* asla geçiş sayılmaz.
+
+Job migration Job'ının yerleşimini (`tier: prod` + taint toleransı), `postgres:17-alpine`'ını ve **sahip DSN'ini**
+(`tappa-secrets` / `DATABASE_MIGRATE_URL`, yeni sır yok) kullanır. Parola **asla argüman olmaz**: konteyner
+DSN'i kabuk genişletmesiyle böler, psql'e parolasız URI'yi argüman, yüzde-çözülmüş parolayı `PGPASSWORD`
+olarak verir (libpq `PGDATABASE`'deki URI'yi açmaz). Kendi bağlantısı da sahip rolüyle ağdan geldiği için iki
+sorgu tek oturumda `pid <> pg_backend_pid()` taşır (ölçüldü 2026-12-11, `postgres:17-alpine`, uid 65532,
+salt-okur kök: yalnızken ihlal yok; ikinci bir `tappa_owner` bağlantısı açıkken yalnız o). Deploy kimliğinin
+`pods/exec` yetkisi (ve artık hiçbir adımın dokunmadığı `statefulsets`) bu yüzden dosyadan **kalktı**
+(`01-rbac.yaml`); Job yolu zaten var olan `jobs` / `pods: list` / `pods/log` fiilleriyle yürür, yani yeni akış
+dosya yeniden uygulanmadan da çalışır — ama yetkinin kümeden **gerçekten** düşmesi için operatör
+`01-rbac.yaml`'ı cluster-admin ile yeniden `apply` etmeli (operatör adımı 3). `12-networkpolicy.yaml` yalnız küme içi
+Postgres pod'larının **ingress**'ini süzer; db1'e çıkışı kısıtlamaz. ⚠️ `all` kipi elle koşulunca da bu Job'ı
+yaratır.
 
 ---
 
@@ -7324,6 +7358,255 @@ manifestte yoktur. Her işletmenin açılışı ayrı, tarihli bir kullanıcı k
 ölçümün sayısı, kapı 5: manifest bağlantısı, kapı 10: üretimde açılma kararı; duyuru D1 ve rehber notu D2 kullanıcının onayıdır ve
 en az bir bordro dönemi önce yayındadır). Öneri: önce pilot işletmeler, gölge sayıları okunduktan sonra.
 
+## Faz F — deploy günü: sıra, sıcak tablolar, anahtarlar ve geri dönüş (00122–00168; B12)
+
+> Yazıldı 2026-12-25 (hazırlık engeli B12). İddialar ortak dalın `9c0ba03e`'ındaki migration'lar ve kod okunarak kuruldu; `main:`
+> önekli atıflar `95392f9e`'nindir. Bu geçişte hiçbir DB, test ya da ölçüm koşulmadı. Kilit düzeyleri dosyaların ifadelerinden
+> ve Postgres'in kilit tablosundan türetildi; **ölçülmedi** diye işaretli her şey ilk kullanımdan önce ölçülür. Faz A (*"M17-11"*),
+> Faz B (*"M17-19"*) ve Faz D (*"M17-37"*) bölümleri aynen geçerlidir. Bu bölüm sırayı tek yerde toplar ve Faz E–F'yi (00163–00168)
+> ekler. "Eski binary" = `main`'in binary'si (son migration 00117).
+
+### Migration'lar — sıra ve biçim
+
+**Sıra.** `main` 00117'dedir (`git ls-tree --name-only origin/main db/migrations/ | tail -1`). Ortak dal 00122–00168 arasında 33
+dosya taşır; 00145–00146 ve 00148–00159 boştur. goose dosyaları tek tek koşar, her dosya kendi işlemindedir; tek istisna 00131'dir
+(aşağıda). Sıra goose'un sırasıdır ve iki bağımlılığı vardır: 00168, 00166'nın `feed_corrections_from` sütununu okur
+(`00168:18-21`), 00167 ise 00166'nın operatör gövdelerinden başlar (`TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`).
+
+**`lock_timeout`.** 00131 dışındaki 32 dosyanın hem Up'ının hem Down'ının ilk ifadesi `SET LOCAL lock_timeout = '1s'`'dir. Bu bir
+taramayla görülür: her `-- +goose Up` / `-- +goose Down` satırından sonraki ilk yorumsuz satıra bakılır; yalnız 00131 farklı çıkar.
+Kilidi 1 sn'de alamayan dosya 55P03 ile düşer. O zaman migrate Job'ı `Failed` olur, rollout yapılmaz ve dosya sakin bir anda
+yeniden koşulur (00037/00038'in kuralı, yukarıdaki Faz D listesi). ⚠️ **Bekleyiş de bedeldir:** dosya kilidi ≤ 1 sn beklerken
+aynı tabloyu isteyen sonraki istekler onun arkasında sıraya girer (Postgres kilit kuyruğu). Yani 55P03 ile düşen bir deneme de
+dokunuşları en çok ~1 sn bekletir.
+
+**00131 — tek istisna.** Dosya `-- +goose NO TRANSACTION` (`00131:1`) ve `CONCURRENTLY`'dir: Up `DROP INDEX CONCURRENTLY IF
+EXISTS` ve `CREATE INDEX CONCURRENTLY` koşar (`00131:30-32`), Down ise `DROP INDEX CONCURRENTLY IF EXISTS` (`:35`). Dosyada
+`lock_timeout` yoktur, çünkü işlem dışı bir dosyada oturum ayarı goose'un havuzdaki bağlantısında ifadeden uzun yaşar
+(`:16-17`). Kilit SHARE UPDATE EXCLUSIVE'dir, hiçbir DML onu beklemez (`:15-16`). Postgres'in kuralına göre `CONCURRENTLY` yapım,
+tabloya dokunan açık işlemlerin bitmesini bekler: uzun bir işlem varsa Job onun arkasında bekler, dokunuşlar beklemez. Yapım yarıda
+kalırsa geride `INVALID` bir indeks kalır. Up önce o artığı düşürür (`:19-21`, `:30`), bu yüzden çare Job'ı yeniden koşturmaktır.
+Rollout'tan sonra salt okuma ile kontrol edilir. Sorgu **ölçülmedi**; tek satır ve iki `t` beklenir:
+
+```sql
+SELECT c.relname, i.indisvalid, i.indisready
+  FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+ WHERE c.relname = 'employees_tenant_admin_user_idx';
+```
+
+**Dosya dosya.** Tablodaki kısaltmalar şunlardır: AE = ACCESS EXCLUSIVE, okuma dahil her şeyi bekletir. SRE = SHARE ROW EXCLUSIVE,
+yazmaları bekletir; düz `SELECT` ve `FOR KEY SHARE` beklemez. SUE = SHARE UPDATE EXCLUSIVE, DML beklemez. Sıcak tablolar dokunuşun
+ya da her isteğin dokunduğu tablolardır: `tenants`, `employees`, `locations`, `departments`, `admin_users`, `transactions`,
+`punch_events`, ayrıca `transaction_voids` (dokunuşun açık giriş okuması, M17-52 — yukarıdaki holding bölümü). `admin_preferences`'ı
+panelin sayfaları okur. Down sütunundaki *"reddeder"*, satır varken 55000 demektir: hiçbir şey değişmez. Reddeden her Down,
+süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar üretimde koşulmaz** (aşağıdaki *"Şema geri alınmaz"*).
+
+| Dosya | Kart | Up'ın sıcak tablo kilidi | Down, veri varken |
+|---|---|---|---|
+| 00122 | M17-03 | `admin_users` AE: sütun ve CHECK (`00122:75-78`); `tenants`, `locations` SRE (FK) | reddeder: kapsam satırı ya da `locations` üyeliği (`:332-335`) |
+| 00123 | M17-05 | `tenants`, `employees` SRE (yeni tabloların FK'si) | reddeder: kart tablolarında satır (`:342-348`) |
+| 00124 | M17-05 | `employees` AE: sütunlar (`00124:51`) | reddeder: dolu kart alanı (`:95-100`) |
+| 00125 | M17-05 | `employees` SUE: `VALIDATE` (`00125:14-21`) | reddetmez |
+| 00126 | M17-05 | `admin_users` SRE (tetikleyici) | reddetmez |
+| 00127 | M17-08 | beş sıcak tabloya SRE (FK) | reddeder: panel satırı (`:278-280`) |
+| 00128 | M17-10 | `tenants`, `admin_users` SRE (FK) | reddetmez; tabloyu düşürür (`:173`; tercih yapılandırmadır) |
+| 00129 | M17-49 | `employees` AE: sütun ve FK, `NOT VALID` (`00129:52-55`); `admin_users` SRE | reddeder: bağlı satır (`:96-98`) |
+| 00130 | M17-49 | `employees` SUE: `VALIDATE` (`00130:14`) | reddetmez |
+| 00131 | M17-49 | `employees` SUE: `CONCURRENTLY`, işlem dışı | reddetmez; indeksi düşürür (UNIQUE değil, `:23-25`) |
+| 00132 | M17-49 | `employees` SRE (tetikleyiciler) | reddeder: bağlı satır (`:331-333`) |
+| 00133 | M17-49 | `transactions` SRE (tetikleyici, `00133:400`): **her dokunuşun INSERT'i bekler** | reddeder: bağlı satır (`:425-427`) |
+| 00134 | M17-50 | yok (yalnız fonksiyon gövdeleri) | reddetmez; gövdeleri geri koyar |
+| 00135 | M17-51 | `employees` SRE (tetikleyici) | reddetmez |
+| 00136 | M17-04 | `admin_users` AE: `SET DEFAULT`, anlık (`00136:26`) | reddeder: `locations` kipli üyelik (`:50-52`) |
+| 00137 | M17-07 | `employees` SRE (tetikleyici) | reddetmez |
+| 00138 | M17-07 | yok (fonksiyon gövdesi) | gövde kaymışsa reddeder (`:113`); veriye bakmaz |
+| 00139 | M17-07 | `employees` AE: sütun (`00139:47`) ve tetikleyici | reddeder: işaretli satır (`:109-111`) |
+| 00140 | M17-07 | yok (operatör fonksiyonu) | gövde kaymışsa reddeder (`:182`) |
+| 00141 | M17-07 | `employees` SRE (tetikleyici) | gövde kaymışsa reddeder (`:74`) |
+| 00142 | M17-12 | beş sıcak tabloya SRE (FK) | reddeder: plan satırı (`:629-632`) |
+| 00143 | M17-12 | yok (yalnız plan tabloları) | reddetmez |
+| 00144 | M17-20 | beş sıcak tabloya SRE (FK); `shift_template_slots` AE (`00144:1040`) | reddeder: izin tablolarında satır (`:1223-1227`) |
+| 00147 | M17-29 | `transactions` SRE (FK): **her dokunuş bekler** | reddeder: iptal (`:363-365`) |
+| 00160 | M17-28 | beş sıcak tabloya SRE (FK) | reddeder: panelden yazılmış iş günü satırı (`:477-481`) |
+| 00161 | M17-31 | dört sıcak tabloya SRE (FK); `transaction_voids` SRE (tetikleyici) | reddeder: kilit olayı (`:854-856`) |
+| 00162 | M17-31 | `transactions` SRE (tetikleyici, `00162:13`): **her dokunuş bekler** | reddetmez (tek `DROP TRIGGER`) |
+| 00163 | M17-38 | sıcak değil (`work_week_lock_people` AE, `00163:33`) | reddeder: Faz E rakamı (`:95-97`) |
+| 00164 | M17-39 | sıcak değil (`work_week_lock_people` AE, `00164:24`) | reddeder: sürüm 2 rakamı (`:67-69`) |
+| 00165 | M17-41 | `admin_preferences` AE: CHECK düşür ve yeniden ekle, tarar (`00165:47-49`) | reddetmez; kapatmaları siler (`:62`) |
+| 00166 | M17-42 | **`tenants` AE**: iki sütun ve CHECK, tek tarama (`00166:267-271`); `operator_audit_log` AE | reddeder: işaretli işletme (`:987-990`) |
+| 00167 | M17-43 | sıcak değil; ama `employee_unit_assignments`, dört OAuth tablosu ve `operator_audit_log` tek ifadede AE (`00167:50-51`) — OAuth'lu her `/v1` isteği token tablosunu okur ve bekler | reddeder: `/v1`'den yazılmış birim satırı (`:854-856`) ya da üç yeni kapsamdan birini taşıyan uygulama, onay, kod veya token (`:858-867`) |
+| 00168 | M17-46 | **`tenants`, `transaction_voids`, `punch_events`, `admin_preferences` tek ifadede AE** (`00168:75`) | reddeder: iptal olayı (`:428-430`), duyuru kapatması (`:432-434`), gövde kayması (`:436-439`) |
+
+Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
+M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
+
+### Sıcak tablolar ve deploy saati
+
+- **Dokunuşu bekleten Up'lar** dört sınıftır. `transactions`'a SRE: 00133, 00147, 00162; dokunuşun INSERT'i dosya süresince bekler.
+  `tenants`'a AE: 00166 ve 00168; **her istek** bekler, okuma dahil. `punch_events`'e AE: 00168; akışa olay yazan her dokunuş bekler.
+  `employees`'e AE: 00124, 00129, 00139. Bunlar değersiz sütun eklemedir (katalog değişikliği; 00129 dev DB'de 7 ms — M17-49
+  bölümü). `employees`'e SRE alan tetikleyici dosyaları (00132, 00135, 00137, 00139, 00141) yalnız yazarları bekletir;
+  aktivasyonun `UPDATE employees`'i de bunlardandır. Dokunuşun okuması beklemez.
+- **00166.** `ALTER TABLE tenants`, AE altında `tenants_feed_corrections_need_rms`'i tek taramayla doğrular. Her satır geçer, çünkü
+  iki sütun da NULL doğar (`00166:265-271`). Süre **ölçülmedi**; `tenants` küçüktür ama her isteğin okuduğu tablodur.
+- **00168.** Kilit dosyanın işlemi commit edilene dek durur. Kilit altında şunlar koşar: `punch_events`'in CHECK'i `NOT VALID`
+  (tarama yok, `00168:143-146`), GRANT'lar, `punch_feed` gövdesi, `transaction_voids` tetikleyicisi (`:364`) ve
+  `admin_preferences`'ın doğrulayan CHECK'i (`:372-375`; küçük tablo).
+- **Saat.** Saat, *"Deploy penceresi — saatlik dokunuş sayımı"* bölümünün (aşağıda) sayımıyla en sakin saat olarak seçilir. O
+  sayım üretimde henüz koşulmadı.
+
+**🔴 B13 — 00168'in kilit süresi: CI'da ölçülüyor, sayılar henüz yok.** Aşağıdaki hücreler yer tutucudur. Yalnız o ölçümün CI
+günlüğünden doldurulur, tahmin yazılmaz. Doldurulmadan deploy saati seçilmez.
+
+| Ölçü | Değer | Kaynak (CI koşusu ve iş adı) |
+|---|---|---|
+| (a) 00168 Up'ının kilidi alma bekleyişi, eşzamanlı dokunuş yükü altında | _CI günlüğünden doldurulacak_ | _doldurulacak_ |
+| (b) kilidi tutma süresi (LOCK → COMMIT) | _CI günlüğünden doldurulacak_ | _doldurulacak_ |
+| (c) yükü üreten dokunuşların p99 gecikmesi, Up sırasında | _CI günlüğünden doldurulacak_ | _doldurulacak_ |
+| ölçümün kullandığı tablo boyu (`punch_events`, `tenants` satır sayısı) | _CI günlüğünden doldurulacak_ | _doldurulacak_ |
+
+CI ölçümü üretim boyunda değildir. Üretimin `punch_events` ve `tenants` satır sayıları ayrıca salt okuma ile okunur ve satıra
+yazılır (yalnız sayı). 00166'nın `tenants` kilidi aynı biçimde **ölçülmedi**. Öneri (kullanıcı kararı değil): (b) ~1 sn'yi aşarsa
+saat en sakin saate kilitlenir.
+
+### Eski binary yeni şemada — Faz E–F
+
+Faz A, B ve D'nin tabloları yukarıdadır. Faz E–F yalnız genişletir: altı dosya tablo doğurmaz, var olan bir sütunu düşürmez ya da
+daraltmaz, `tappa_app`'in bir yetkisini geri almaz (yukarıdaki DDL taraması; 00166'nın kendi beyanı `00166:104`).
+- **00163, 00164** `work_week_lock_people`'a NULL'lanabilir sütunlar ekler. Eski binary tabloyu bilmez (00161, M17).
+- **00165, 00168** `admin_preferences`'ın anahtar kümesini genişletir. Eski binary tabloyu bilmez (00128, M17).
+- **00166** `tenants`'a iki NULL sütun ekler. `op_read_tenant_detail` iki sütunu **sona** ekleyerek yeniden kurulur (`00166:101`).
+  `main`'in okuması sütunlarını adlandırır (`main:internal/db/operator.go:170-174`), yani fazladan sütun okunmaz. Bu kod okunarak
+  çıkarıldı, **ölçülmedi**.
+- **00167** `employee_unit_assignments`'ın kaynak kümesini (tablo M17'nin) ve dört OAuth tablosunun kapsam CHECK'lerini genişletir.
+  `resolve_oauth_token_by_hash` aynı imza ve aynı sütunlarla kalır; cevap uygulamanın canlı izinli kümesiyle kesilir
+  (`00167:36-38`). İzinli kümesi değişmemiş bir uygulamanın cevabı aynıdır.
+- **00168** `punch_feed`'in gövdesini değiştirir. İptal kolu önce anahtarı okur; anahtar kapalıysa hiçbir şey yazmaz
+  (`00168:24-25`). Eski binary iptal yazmaz, çünkü `transaction_voids` 00147'nindir (M17). Sürüm 2 olayı yalnız anahtar açıkken
+  doğar. Eski binary'nin tel biçimi `version` ve `status`'u olduğu gibi geçirir (`main:internal/punchwire/punchwire.go:31-32, 77`);
+  eski binary'nin bir sürüm 2 olayına cevabı **ölçülmedi** (aşağıdaki provanın 3. adımı).
+- **Rollout penceresi.** Deploy anahtarların hiçbirini açmaz (aşağıda). Pencerede eski pod'lar yeni sütunları okumaz; Faz F'nin
+  hiçbir davranışı açılmaz.
+
+**Şema geri alınmaz; geri dönüş binary'nindir.** Bu, Faz A–D'nin kuralıdır ve Faz F'de de geçerlidir. Yukarıdaki tabloda
+*"reddeder"* yazan Down'lar, ilk gerçek kullanımdan sonra kendini reddeder. Faz F'de üç tanedir: 00166 bir işaretten, 00167 bir
+`/v1` birim satırından ya da yeni bir kapsamdan, 00168 bir iptal olayından ya da duyuru kapatmasından sonra reddeder. Geri alma
+binary'yi geri almaktır, şema kalır; `goose down` koşulmaz. Binary geri almanın ön koşulları Faz A (00136'nın kapsam satırları)
+ve Faz D (kilitli haftalar: önce aç, ölçüm 0) bölümlerindedir.
+
+### Anahtarlar — deploy hepsini kapalı bırakır
+
+Deploy hiçbir anahtarı açmaz. Her açılış **ayrı, tarihli bir kullanıcı sözüdür**; koordinatörün ya da bir ajanın mesajı onun yerine
+geçmez. İşletme başına ayrı söz gerekir.
+
+| Anahtar | Deploy'dan sonra | Açan | Kapatan | Ne açar |
+|---|---|---|---|---|
+| `TAPPA_PARITY_TENANTS` (Faz D) | boş; hiçbir manifestte yok | env değişikliği, yani bir deploy (Faz D *"Açılış"*) | Faz D *"Geri dönüş — zorunlu sıra"* | işletmenin Work Hours ve kilit yolu |
+| `tenants.rms_connected_at` (00166) | her işletmede NULL (değersiz doğar, `00166:267-271`) | `op_set_rms_connected(p_session, p_tenant_id, true)`; operatör genel bakışı `POST /operator/tenants/{id}/rms` (`internal/handler/operator/tenantrms.go:23`) | aynı fonksiyon, `false`; `POST …/rms/clear` (`:24`); yalnız düzeltme akışı kapalıyken yazar (`00166:833`) | `/v1`'in istihdam yazması (`internal/domain/tenant/employmentapi.go:615-629`) |
+| `tenants.feed_corrections_from` (00166, 00168) | her işletmede NULL | `op_set_feed_corrections(p_session, p_tenant_id, true)`; `POST …/rms/feed` (`tenantrms.go:25`); yalnız bağlı işletmede yazar (`00166:907`; CHECK `:271`) | aynı fonksiyon, `false`; `POST …/rms/feed/close` (`:26`) | iptalin sürüm 2 olayı akışa (00168) ve `GET /v1/manual-records` (`internal/domain/tenant/feedcorrections.go:14`) |
+| OAuth uygulamasının izinli kapsamları (00167) | değişmez; üç yeni kapsam hiçbir uygulamada yok | `op_set_oauth_client_scopes(p_session, p_client_id, p_scopes)` (`00167:359`; EXECUTE yalnız `tappa_operator`, `:417`); operatör ekranı yok (`docs/plan/m17-ik.md:10270-10272`) | aynı fonksiyon, dar küme; daraltma bir sonraki istekte etkilidir (`00167:36-38`) | sahip yeniden onaylarsa `employment:read`, `employment:write`, `manual-records:read`; hiçbir onay kendiliğinden genişlemez |
+| Duyuru `announce.feed-corrections` | çizilmez | metin kullanıcı onayında; o güne dek hiçbir şey çizmez (`internal/adminauth/preferences.go:99-102`) | — | sahip ve merkez yöneticisine duyuru |
+
+**Açılış sırası.** Veritabanının dayattığı tek sıra *"önce RMS işareti, sonra düzeltme akışı"*dır (CHECK `00166:271`; yazar `:907`).
+Geri kalanı önerilen sıradır ve kullanıcının kararıdır:
+- [ ] Deploy yapılır; anahtarların hepsi kapalıdır. Aşağıdaki salt okuma sayımı iki sütun için **0 / 0** okur.
+- [ ] Kullanıcı sözü (işletme adı ve tarihle): o işletmede `op_set_rms_connected(…, true)`.
+- [ ] Kullanıcı sözü: onay cümleleri onaylandıktan sonra o tek uygulamanın kapsamları `op_set_oauth_client_scopes` ile genişletilir.
+- [ ] Kullanıcı sözü ve RMS'in iptal sürümünü işlediğinin yazılı teyidi: `op_set_feed_corrections(…, true)`. Duyuru aynı gün çizilir.
+      Açılıştan önce yazılmış iptaller hiç akmaz (`00168:21`).
+
+**İki adımlı kaçış (işletme başına).** Sıra şudur: önce `op_set_feed_corrections(…, false)`, sonra `op_set_rms_connected(…, false)`.
+Ters sıra hata vermez ve işareti silmez: akış açıkken `op_set_rms_connected(…, false)`'ın UPDATE'i satır bulmaz (`00166:833`),
+bu yüzden işletmenin `audit_log` satırı da yazılmaz (`IF FOUND`, `00166:836-841`). Ama operatörün `rms_connected_cleared` satırı
+yine yazılır, çünkü o `IF FOUND`'ın dışındadır (`00166:844-846`). Cevap da aynıdır (`tenantrms.go:30-34`). Bu yüzden ne olduğunu
+operatör satırlarının sayısı değil, genel bakışın denetlenen okuması söyler (`tenantrms.go:36-38`). Akmış iptal olayları kalır (append-only). Akışı yeniden açmak anı ileri taşır ve aradaki iptaller
+hiç akmaz (`00168:22-23`, adlı bedel). `/v1`'den yazılmış istihdam satırları da kalır.
+
+**Anahtarların durumu — salt okuma sayımı.** Yalnız sayı basar, işletme adlandırmaz. `tappa_owner` ile koşulur. **Ölçülmedi**; ilk
+kullanımdan önce geliştirme DB'sinde denenir:
+
+```sql
+BEGIN READ ONLY;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                    WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+        RAISE EXCEPTION 'Phase F switch count: the running role is neither superuser nor BYPASSRLS; under FORCE ROW LEVEL SECURITY the count would read a false 0. Run it as tappa_owner.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+END
+$$;
+SELECT count(*) FILTER (WHERE rms_connected_at IS NOT NULL)      AS rms_connected,
+       count(*) FILTER (WHERE feed_corrections_from IS NOT NULL) AS feed_open
+  FROM public.tenants;
+ROLLBACK;
+```
+
+### 🔴 Geri alma provası — henüz yapılmadı
+
+Hiçbir adım bugün koşulmadı: ne üretimde ne bir üretim kopyasında. Şema düzeyindeki kanıt DB testleridir:
+`TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165`, `TestEmployment00167_TheDown`, `TestFeedVoids00168_TheDown`,
+`TestRollbackDB_TheUnlockComesBeforeTheList`. Prova bir üretim kopyasında yapılır: yedekten geri yüklenmiş bir veritabanı, üretim
+DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
+- [ ] **1. İleri.** Kopya 00117'de ve eski binary'dedir. Yeni binary ile 00122–00168 uygulanır. Her dosyanın süresi Job logundan
+      okunur; B13'ün ölçümü bu adımla birlikte alınabilir.
+- [ ] **2. Anahtarlar kapalıyken geri.** Binary `main`'in imajına döner, şema kalır. Eski binary'de dokunuş, panel, `/v1/punches`,
+      webhook ve operatör genel bakışı çalışır; sonuçlar yazılır.
+- [ ] **3. Bir işletmede anahtarlar açıkken geri.** İşaret ve akış açılır, bir iptal yazılır ve sürüm 2 olayı doğar. Sonra binary
+      geri alınır. Eski binary'nin `/v1/punches`'ı ve webhook gövdesi sürüm 2 olayını nasıl basıyor, ölçülür (bugün **ölçülmedi**).
+- [ ] **4. Kaçış.** Önce akış, sonra işaret kapatılır; genel bakış iki operatör satırını gösterir. Ters sıra işareti silmez ve işletmenin
+      `audit_log` satırını yazmaz, ama operatörün `rms_connected_cleared` satırını yazar; sonucu genel bakışın okuması söyler.
+      Sayım `0 / 0` okur.
+- [ ] **5. Down reddi** (yalnız kopyada). Bir iptal olayı varken 00168'in Down'ı 55000 verir ve hiçbir şey değişmez. Bu Down,
+      reddetmese bile dört tabloyu AE kilitler (`00168:423`) ve kilit altında `punch_events`'i iki kez tarar (`:428`, `:610`; başlık
+      `:70`, adlı bedel).
+- [ ] **6. Yeniden ileri.** Yeni binary geri gelir. Faz A'nın ön koşulu (00136) ve Faz D'nin sırası (kilitli haftalar) provada
+      ayrıca uygulanır.
+
+**Ops SQL'in yeri.** DB 2026-12-11'den beri db1'dedir. Eski runbook'ların `kubectl exec statefulset/tappa-postgres` yolu geçersizdir
+(yukarıdaki *"`db-role` kapısı (db1, 2026-12-11)"*). Bu bölümün sorguları psql ile `tappa_owner` olarak koşulur; bağlantı yolu
+kullanıcınındır.
+
+### 🔴 Q13 hukuk kapısı — kapalı
+
+Faz A'nın kişisel veri kapısı Faz F'de aynen geçerlidir. `employee_personal_details` (00123), `leave_records` ve `leave_steps`
+(00144), işletme silmesi (M16-61) ve Q13'ün anonimleştirmesi onları kapsamadan üretime çıkmaz (*"Kişisel veri ve ops rolleri"*,
+Faz A). Q13 **açıktır** (`docs/plan/open-questions.md:92`). **Kapı kapalıdır: M17 — Faz F dahil — `main`'e birleştirilmez.** Faz F
+yeni bir kişisel veri tablosu eklemez (00163–00168'de `CREATE TABLE` yok), bu yüzden kapıya madde eklemez. Hazırlık olarak
+*"Q13 kuru sayımı"* (aşağıda, M16-63) yalnız sayar; süre seçmez, anonimleştirmez.
+
+### Ayrılmış numaralar 00169–00177 — durum (2026-12-25, bütün uzak dallar)
+
+Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168 ile 00169–00172'yi taşır. Bu bölüm tabloyu
+değiştirmez. 00173–00177'nin sahipleri koordinatörün 2026-12-25 numaralamasıdır: M17-44'ün indeks dosyası 00177'den 00174'e
+yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `git ls-tree --name-only <dal> db/migrations/` ile okundu:
+
+| Numara | Sahibi | Durum |
+|---|---|---|
+| 00169–00172 | M16 Faz H | ayrıldı; dosyalar hâlâ 00118–00121 adıyla dallardadır: `m16-55-business-deletion` 00118–00121; `m16-51-staff-password`, `m16-52-password-signin` ve `m16-store` 00118–00120 |
+| 00173 | M17-44 (`shifts:read` kapsamı) | dosya yalnız `origin/m17-44-shifts`'te (`00173_add_the_shifts_read_scope.sql`); ortak dalda değil |
+| 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | dosya yalnız `origin/m17-44-shifts`'te (`da2721c3`, `00174_index_the_plan_by_day.sql`); ortak dalda değil |
+| 00175 | M17-45 (kapsam) | dosya hiçbir dalda yok |
+| 00176 | M17-47 (kilit) | dosya hiçbir dalda yok |
+| 00177 | M17-44b | yer tutucu; dosya hiçbir dalda yok |
+
+M17-44'ün iki numarası (00173, 00174) o dal ortak dala girince ayırma tablosuna gelir; tablonun kuralı gereği numara birleştirme
+anında yeniden doğrulanır. M17-44'ün indeksi işlem içinde ve `CONCURRENTLY` olmadan kurulur: yapım süresince `planned_shifts`'e SHARE
+alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi notu üretimde satır sayımını ister (`da2721c3`'te
+`db/migrations/00174_index_the_plan_by_day.sql:16-21`). Bu dosyalar ortak dala
+girdiğinde yukarıdaki dosya tablosuna satır olarak eklenir.
+
+### ✅ Faz F deploy listesi (sırayla; her madde kullanıcı adımı ya da kullanıcı kararı)
+
+- [ ] Faz A, B ve D'nin listeleri kapalı okundu.
+- [ ] **Q13 kapısı** açıldı. Bugün kapalı.
+- [ ] Ayırma tablosu `main`'in son numarasına ve bütün uzak dallara karşı yeniden doğrulandı (tablonun kuralı).
+- [ ] **B13** hücreleri CI günlüğünden dolduruldu, üretimin satır sayıları okundu, saat seçildi.
+- [ ] **Geri alma provası** yapıldı (yukarıdaki altı adım); sonuçlar bu bölüme yazıldı.
+- [ ] Migration Job'ı geçti. 00131'in indeks kontrolü tek satır ve iki `t` okur.
+- [ ] Rollout'tan sonra anahtar sayımı `0 / 0` okur. Pod'un açılış satırında `"parity_tenants"` **0**'dır (Faz D).
+- [ ] Her anahtar açılışı ayrı, tarihli kullanıcı sözüyle (yukarıdaki sıra).
+
 ## Yedek ve geri yükleme
 
 > 🔴 **ÖNCE ŞUNU ÖLÇ: BU BÖLÜM AĞACI TARİF EDİYOR; KÜMEDE CronJob OLUP OLMADIĞI AYRI
@@ -10909,7 +11192,8 @@ kişisel veriyle koşan bir DB testi aynı süreç log'una yazar.
     havuzunda uçtan uca ölçüldü: bu kurallarla (`jobs: create` + `pods/log: get`)
     yaratılan bir Job, aynı kimliğin **listeleyemediği** bir Secret'ın değerini
     `secretKeyRef` ile alıp loguna bastı. **İki cümlelik sonucu:** `secrets: get`
-    (tek isim) ve `pods/exec: create` (tek pod adı) **yeni bir erişim açmıyor**;
+    (tek isim) ve `pods/exec: create` (tek pod adı; **2026-12-11'de kalktı** — `db-role` kapısı artık Job'la
+    koşuyor) **yeni bir erişim açmıyor**;
     daraltmanın kazandırdığı şey yıkıcı yarının kaldırılmasıdır. Gerçekten daraltmanın
     tek yolu deploy kimliğini `tappa-secrets` ile **aynı namespace'ten çıkarmaktır**
     (ayrı bir migration namespace'i) — yapılmadı, çünkü tek-node tek-namespace bir

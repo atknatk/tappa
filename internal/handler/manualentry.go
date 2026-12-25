@@ -414,6 +414,14 @@ func (a *AdminAuth) manualEntryRecord(w http.ResponseWriter, r *http.Request) {
 		a.renderManualForm(w, r, subject, f, "direction")
 	case errors.Is(err, manual.ErrVenue):
 		a.renderManualForm(w, r, subject, f, "venue")
+	case weekLockWord(err) != "":
+		// M17-47q: the record's week is locked (or the person's unit moved, or someone is locking it). The form is
+		// drawn again with the lock's own sentence and next step -- Work Hours' words, naming the week and the unit
+		// the session can open -- where this used to fall to writeFailed. Nothing was written.
+		a.log.Info("panel manual entry refused: the week is locked", "employee_id", f.employeeID, "reason", weekLockWord(err))
+		v := a.manualFormView(r, subject, f, "")
+		_, v.Lock, _, _ = weekLockProblem(id.Admin, err, a.lockedUnitName(r.Context(), id, err))
+		a.renderPanel(w, r, http.StatusOK, v.PanelChrome, pages.AdminManualEntry(v))
 	case manualWriterProblem(err) != "":
 		// M17-50: the writer's refusals, by the domain's gate or by 00133's trigger (mapped there by
 		// CONSTRAINT name). Nothing was written; an attempt at one's own record left one trail row.

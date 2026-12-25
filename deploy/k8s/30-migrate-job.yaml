@@ -66,6 +66,14 @@ spec:
       # anyway hands any code that runs in this pod a cluster credential it has
       # no use for -- the smallest hardening still on the table (audit B10).
       automountServiceAccountToken: false
+      # Faz 2 (2026-12-10): DB db1 main'de (10.0.0.20); pod'lar db1'de (tier=prod, taint NoSchedule).
+      nodeSelector:
+        tier: prod
+      tolerations:
+        - key: tier
+          operator: Equal
+          value: prod
+          effect: NoSchedule
       # 🔴 THE SAME PULL SECRET AS 20-app.yaml (OPS-2): the migration image lives in the
       # same private Harbor project, and harbor-pull is the operator's Secret -- created
       # once, out of band, never by CI; the deploy only checks that it exists before it
@@ -172,10 +180,10 @@ spec:
             - -ceu
             - |
               deadline=$(( $(date +%s) + 120 ))
-              until pg_isready -h tappa-postgres -p 5432 -U tappa_owner -d tappa -t 3 >/dev/null 2>&1; do
+              until pg_isready -h 10.0.0.20 -p 5432 -U tappa_owner -d tappa -t 3 >/dev/null 2>&1; do
                 if [ "$(date +%s)" -ge "$deadline" ]; then
                   echo "tappa-postgres:5432 unreachable from this pod after 120 s" >&2
-                  echo "pg_isready says: $(pg_isready -h tappa-postgres -p 5432 -U tappa_owner -d tappa -t 3 2>&1)" >&2
+                  echo "pg_isready says: $(pg_isready -h 10.0.0.20 -p 5432 -U tappa_owner -d tappa -t 3 2>&1)" >&2
                   if addr=$(getent hosts tappa-postgres 2>/dev/null); then
                     echo "the NAME RESOLVES to: $addr" >&2
                     echo "COMPARE that address with the pod's own:" >&2

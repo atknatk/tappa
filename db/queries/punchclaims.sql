@@ -184,7 +184,7 @@ RETURNING id, created_at;
 -- way, or whose moment has aged past manual.MaxBackdate, is STILL here: it is undecided, and the
 -- focus says "already resolved" / "expired" and offers Reject (§C.5) -- this list does not judge.
 --
--- What crosses the boundary is ids, the person's name, the kind, three instants (the claimed moment,
+-- What crosses the boundary is ids (the anchor's too: the queue's "Week locked" badge reads its week, M17-47q), the person's name, the kind, three instants (the claimed moment,
 -- when it was sent, the anchor's moment) and nothing the anchor was judged on. Explicit tenant on
 -- every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 -- its cap to say "more").
@@ -194,7 +194,8 @@ SELECT c.id,
        c.kind,
        c.claimed_at,
        c.created_at,
-       a.occurred_at   AS anchor_at
+       a.occurred_at   AS anchor_at,
+       c.anchor_transaction_id
   FROM punch_claims AS c
   JOIN transactions AS a
     ON a.id = c.anchor_transaction_id

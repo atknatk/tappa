@@ -215,8 +215,9 @@ eklenir (§18).
 
 **Çerez her durumda yazılır.** V1–V7'den geçen her istek — oturum olsun olmasın — imzalı
 `tappa_oauth_request` çerezine yazılır: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/admin`, `Max-Age=600`;
-içerik `client_id`, `redirect_uri`, `scope` (kanonik sıralı), `state`, `code_challenge`, oluşturma anı;
-imza HMAC (`TAPPA_OAUTH_HMAC_KEY`, alan etiketi `tappa/oauth/request/v1|`). İçerik sır değildir (challenge
+içerik `client_id`, `redirect_uri`, `scope` (kanonik sıralı; 2026-12-25'ten beri tek bir bit kümesi — sondaki not), `state`,
+`code_challenge`, oluşturma anı; imza HMAC (`TAPPA_OAUTH_HMAC_KEY`, alan etiketi `tappa/oauth/request/v1|`; 2026-12-25'ten
+beri `tappa/oauth/request/v2|`). İçerik sır değildir (challenge
 bir hash'tir); imza yalnız kurcalamayı keser. **Tek bekleyen istek** vardır: yeni bir yetkilendirme isteği
 öncekinin yerine yazar.
 
@@ -587,7 +588,7 @@ Kalıp `internal/apikey`'inkidir (`token.go:39-62`): önek + 43 karakter katı b
 
 - Saklanan değer: hex HMAC-SHA256(`TAPPA_OAUTH_HMAC_KEY`, alan etiketi ‖ değer); etiketler
   `tappa/oauth/secret/v1|`, `tappa/oauth/code/v1|`, `tappa/oauth/access/v1|`, `tappa/oauth/refresh/v1|`,
-  `tappa/oauth/request/v1|` (bekleyen istek çerezi), `tappa/oauth/request-digest/v1|` (`rd`). Yeni env
+  `tappa/oauth/request/v1|` (bekleyen istek çerezi; 2026-12-25'ten beri `request/v2|` — sondaki not), `tappa/oauth/request-digest/v1|` (`rd`). Yeni env
   anahtarı `namedKeys()`'e girer ve bütün anahtarlardan farklı olmak zorundadır
   (`internal/config/config.go:1211-1214`).
 - `token_hash` ve `code_hash` **küresel UNIQUE** (çözümleyiciyi bir satıra bağlar — md.7 (ii)).
@@ -1547,6 +1548,8 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   birebir sabitlendi (CI ölçer); sınır aynı değişiklikte **3900 bayta** yükseltildi (öznitelikler — `Path`, `Max-Age`,
   `HttpOnly`, `Secure`, `SameSite`, yaklaşık 60 bayt — ile RFC 6265 §6.1'in 4096'sının altında). Seçilmeyen yol:
   kapsamları çerezde indeksle kodlamak (çerez biçimi değişirdi).
+  **2026-12-25:** o yol seçildi — kapsamlar artık bit kümesi, en kötü durum 3686 bayt (sekiz kapsam), sınır 3900'de
+  (sondaki *"bekleyen istek çerezinde kapsamlar bit kümesi"* notu).
   Kuralın genişlemesi `ErrRequestTooLarge` ile reddedilir, tarayıcının düşürebileceği bir çerez yazılmaz.
 - **`/oauth` log'suz Ingress yolundadır** (`deploy/k8s/40-ingress.yaml`, panelin `/admin` kalıbı). Kabul
   edilen bedeller (3. fazda yazıldı): controller'ın **hata** log'u upstream hata/zaman aşımında istek
@@ -1739,6 +1742,57 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   okumada eş mekân `holding_site_locations`'ın değerleriyle adlandırılır, şirket kodu yoktur.
 - **Cevap sırası:** zincir (401, 403 `api_disabled`, 403 `insufficient_scope`), sonra M17-46'nın işletme başına anahtarı (404,
   sorgu ne olursa olsun), sonra parametreler (400).
+
+## Not — 2026-12-25: bekleyen istek çerezinde kapsamlar bit kümesi
+
+> Koordinatör kararı (2026-12-25), güvenlik sınırı değişikliği. Kod: `internal/oauth/request.go`, `internal/oauth/value.go`.
+> Yeni kapsam yok; kapalı kümenin sekiz kapsamı taşınır.
+
+- **Biçim (§4.2).** Çerezin JSON'unda kapsamlar artık kelime dizisi (`"s"`) değil, tek bir işaretsiz tamsayıdır (`"sb"`): `i`.
+  sıradaki kapsam `1<<i` bitidir. Diğer alanlar aynıdır; HMAC alan etiketi `tappa/oauth/request/v2|` olur (§7.2). Gerekçe: kapsam
+  kümesi büyüdükçe kelimeler çerezi `MaxRequestCookieBytes`'a (3900) yaklaştırıyordu. En kötü durum 3875 bayttan 3686 bayta iner
+  (sekiz kapsam). On altı kapsamda 3688 bayttır. Sınır **3900'de kalır**; 4000'e yükseltme yolu kullanılmaz.
+- **Bit sırası ayrı ve yalnız eklemeli bir listedir** (`scopeBits`), `KnownScopes`'un sıralı düzeni değildir:
+  `timesheets:read` 0, `employees:read` 1, `employees:write` 2, `locations:write` 3, `punches:read` 4, `employment:read` 5,
+  `employment:write` 6, `manual-records:read` 7. Verilen bir konum yeniden kullanılmaz, yeri değişmez ve silinmez. Emekliye ayrılan
+  bir kapsam yerini korur; biti artık reddedilir (kapalı kümede değildir) ve konumu testin `retired` kümesine adıyla yazılır. Yeni kapsam sonraki konumu alır.
+  `TestOAuthRequest_TheScopeBitsAreFrozen` her konumu adıyla dondurur ve listenin kapalı kümeye eşit olduğunu ölçer (fazlası,
+  eksiği ve tekrarı yok; CONTROL: liste sıralı düzen değildir).
+- **Okuma reddeder, daraltmaz.** `OpenRequest` şunları `ErrRequestInvalid` ile reddeder: hiç biti olmayan küme, listenin ötesinde
+  bir bit (64 bitin sonuncusu dahil), bilinen bitlerin yanında fazladan bir bit, ve düz işaretsiz tamsayı olmayan değer (negatif,
+  kesirli, üslü, metin, dizi, 64 biti aşan; alan hiç yoksa değer 0 okunur ve reddedilir; bilinmeyen anahtar da reddedilir). Kümenin bir parçası asla kabul edilmez, yani okunamayan küme hiçbir şey
+  vermez. İstemcinin kayıtlı olmadığı bir kapsamın biti çerezi açar ve `Recheck` onu reddeder (V6: `invalid_scope`, çerez silinir;
+  ret yolunda `access_denied`). Çerez kayıt defterinin yerine geçmez. İmza biti bağladığı için böyle bir bit ancak mühürleme ile
+  okuma arasında daraltılmış bir uygulamadan gelir. `SealRequest` V6'nın kanonik cevabı olmayan kapsamı yazmaz: boş, sırasız,
+  tekrarlı ya da bilinmeyen kapsam `ErrRequestInvalid` olur ve çerez yazılmaz. Testler:
+  `TestOAuthRequest_AnUnreadableScopeSetIsRefused`, `TestOAuthRequest_CookieSealsAndRefusesTampering`.
+- **Eski biçim.** Deploy'dan önce yazılmış bir çerez (kelimeler `"s"` altında, `request/v1|` ile imzalı) yeni etiketin imzasını
+  tutmaz. Aynı gövde yeni etiketle imzalanmış olsa da bilinmeyen alan (`"s"`) olarak reddedilir. İki yol da `ErrRequestInvalid`'dir.
+  Panel bunu süresi dolmuş çerezle **aynı** cevapla karşılar: 400 ve *"This request changed — start again from the app"* sayfası
+  (`problemOAuthChanged`, `internal/handler/oauthconsent.go`'nun `readPending`'i). 500 yoktur, yönlendirme yoktur, kod yazılmaz,
+  kısmi onay yoktur. **Girişten ve işletme geçişinden sonra da aynı cevap** (`landAfterSignIn`; koordinatör kararı 2026-12-25):
+  bekleyen istek çerezi **varsa ama açılmıyorsa** (eski biçim, süresi dolmuş, kurcalanmış) çerez silinir ve aynı 400 sayfası
+  döner — sessizce `/admin`'e düşmek kişinin uygulama için geldiğini söylemeden kaybettirirdi. Giriş kendisi geçerlidir (oturum
+  çerezi yazılmıştır), hiçbir şey paylaşılmaz. Çerez hiç yoksa iniş eskisi gibi `/admin`'dir (geçişte işlemler sayfası); geçerli
+  çerez `/continue`'ya gider. Oturumlu tarayıcının giriş sayfası (T318) da bu yoldan geçer. Testler:
+  `TestOAuthConsentDB_ADeniedOrRecheckedRequest` (onay POST'u, süresi dolmuş ve kurcalanmış çerez),
+  `TestOAuthConsentDB_ASignInWithAnUnopenablePendingRequestStartsAgain` (giriş: eski biçim ve süresi dolmuş çerez; çerezsiz `/admin`;
+  CONTROL: geçerli çerez onaya devam eder), `TestOAuthConsentDB_AnIdentitySignInLandsOnContinue` (kimlik girişi: süresi dolmuş
+  çerez), `TestOAuthConsentDB_ASignedInSignInPageLandsOnAPendingConsent` (T318). İşletme geçişi aynı fonksiyonu çağırır; açılmayan
+  çerezle ayrıca sürülmez (adlandırılmış boşluk). Sayfanın düğmesi *"Go to sign in"*'dir (istek bağlamında oturum henüz canlı
+  değildir); basılınca T318 yolu panele götürür.
+- **Adlandırılmış bedel — tam olarak.** (1) Geçişten önceki 10 dakikada açılmış istekler: eski binary'nin yazdığı her bekleyen
+  çerez (ömrü `Max-Age=600`, yani geçişten en çok 10 dakika öncesine kadar açılmış istekler) yeni binary'de açılmaz; o kişi
+  onayda, girişte ya da geçişte *"start again from the app"* sayfasını görür ve uygulamadan yeniden başlar. (2) Kısa pod örtüşmesi:
+  rollout süresince eski ve yeni pod'lar birlikte hizmet verir; bir isteğin çerezini bir sürüm yazıp ötekisi okursa iki yönde de
+  açılmaz (eski pod `"sb"`'yi bilinmeyen alan sayar ve v2 imzasını tutmaz; yeni pod v1 imzasını tutmaz). (3) Geri alma da aynı
+  bedeli öder: binary geri alınırsa yeni binary'nin yazdığı ve hâlâ ömrü olan çerezler eski binary'de açılmaz. Üç durumda da kayıp
+  yalnız bekleyen istektir; onay, kod ve token yazılmaz, var olan bağlantılar etkilenmez.
+- **Boyut testi (§4.2, L3).** `TestOAuthRequest_TheCookieHasASizeBound` en kötü durumu `scopeBits`'in uzunluğundan hesaplar (listenin
+  her biti dolu, 512 baytlık URI, JSON'un ikiye katladığı 1024 baytlık `state`). Ayrıca 16 konum için hesaplar; ikisinden biri
+  3900'ü aşarsa düşer. Gerçek yolun mühürlediği değer hesaplanana eşittir. Sekiz ve on altı konumun ölçüsü (3686, 3688) sabittir.
+- **Değişmeyenler.** V1–V7, `rd` (`request-digest/v1|`), çerezin öznitelikleri, ömrü ve tek bekleyen istek kuralı aynıdır. Kapalı
+  küme, onay cümleleri ve `oauth_*` tabloları değişmez; migration yoktur.
 
 ## Not — M17-44 (2026-12-25): `shifts:read` ve `GET /v1/shifts`
 

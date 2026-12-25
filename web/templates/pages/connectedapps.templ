@@ -89,11 +89,15 @@ templ connectedAppRow(v ConnectedAppsCard, a ConnectedAppRow) {
 			} else if a.Expired {
 				<p class="text-sm text-ink/70">Expired — reconnect from the app.</p>
 			}
-			<ul class="flex flex-col text-sm text-ink" aria-label="What it can do">
-				for _, s := range a.Scopes {
-					<li>{ s }</li>
-				}
-			</ul>
+			if len(a.Scopes) == 0 {
+				<p class="text-sm text-ink/70">Taptime narrowed this app; it can no longer do anything here.</p>
+			} else {
+				<ul class="flex flex-col text-sm text-ink" aria-label="What it can do">
+					for _, s := range a.Scopes {
+						<li>{ s }</li>
+					}
+				</ul>
+			}
 			<p class="flex flex-wrap items-center gap-2 font-mono text-xs text-ink/70">
 				<span>Connected { a.ConnectedOn }</span>
 				if a.ApprovedBy != "" {
