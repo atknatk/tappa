@@ -30,15 +30,19 @@ import (
 //     week's Monday and GET reads the PUT's bytes.
 //  2. Shifts: KF's page is the plan of record before the mark and not after it, the same rows; a seeded shifts:read
 //     token reads the same rows as the key.
-//  3. Feed corrections: with the switch open a void is the punch's version 2 in /v1/punches, for the key and for a
+//  3. Leave: KF's approved day is listed by the key and by a seeded leave:read token, the same bytes, as its class --
+//     no type and no approval instant on the wire.
+//  4. Feed corrections: with the switch open a void is the punch's version 2 in /v1/punches, for the key and for a
 //     punches:read token alike.
-//  4. Manual records: a record entered after the switch opened is listed, for the key and a seeded token.
-//  5. Locked week: a move into a unit whose transfer week Taptime locked is 409 week_locked and writes nothing; the same
+//  5. Manual records: a record entered after the switch opened is listed, for the key and a seeded token.
+//  6. Locked week: a move into a unit whose transfer week Taptime locked is 409 week_locked and writes nothing; the same
 //     move to an unlocked unit is 200 (CONTROL).
-//  6. Off, feed first then the mark: manual records are 404 again, a void moves no byte of /v1/punches, employment is
-//     the unknown route's 404 again and the plan is of record again.
-//  7. CC: its punches, plan, employment and manual-records answers are byte for byte what they were before KF's walk,
-//     its own void on a never-opened switch included, and its marks are still unset.
+//  7. Off, feed first then the mark: manual records are 404 again, a void moves no byte of /v1/punches, employment and
+//     leave are closed again and the plan is of record again.
+//  8. CC: its punches, plan, employment, leave and manual-records answers are byte for byte what they were before KF's
+//     walk -- its own approved day and its own void on a never-opened switch included -- and its marks are still unset.
+//
+// Leave rows are append-only and stay (as leave_db_test.go's fixture leaves them); every flag the test sets is cleared.
 func TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes(t *testing.T) {
 	w := newPunchWorld(t, wiredEmployment(t))
 	kf, cc := w.kf, w.c
@@ -49,9 +53,11 @@ func TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes(t *
 		}
 	})
 	const week = "from=2026-11-02&to=2026-11-08"
+	const leaveMarch = "/v1/leave?from=2027-03-01&to=2027-03-31"
 	kfSlice := w.planSlice(kf, kf.emp, kf.venue, nil, "2026-11-03", "09:00", "17:00")
 	w.planSlice(cc, cc.emp, cc.venue, nil, "2026-11-03", "09:00", "17:00")
 	ccPunch := w.write(own(cc, "nfc", "in"))
+	w.approvedLeave(cc, "2027-03-02")
 
 	// CC's answers before anything moves. Each is the status and the bytes.
 	ccAnswers := func() map[string]string {
@@ -62,6 +68,7 @@ func TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes(t *
 			"punches location": "/v1/punches?scope=location&limit=1000",
 			"shifts":           "/v1/shifts?" + week,
 			"employment":       employmentPathOf(cc.code + "-EMP"),
+			"leave":            leaveMarch,
 		} {
 			rec := w.r.do(http.MethodGet, path, cc.raw, "")
 			out[name] = fmt.Sprintf("%d %s", rec.Code, rec.Body.String())
@@ -72,7 +79,7 @@ func TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes(t *
 	}
 	ccBefore := ccAnswers()
 	for name, prefix := range map[string]string{"punches employer": "200 ", "punches location": "200 ", "shifts": "200 ",
-		"employment": "404 ", "manual-records": "404 "} {
+		"employment": "404 ", "leave": "404 ", "manual-records": "404 "} {
 		if !strings.HasPrefix(ccBefore[name], prefix) {
 			t.Fatalf("PREMISE: CC's %s answers %s, want status %s", name, ccBefore[name], prefix)
 		}
@@ -129,10 +136,27 @@ func TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes(t *
 		t.Errorf("the shifts:read token reads authoritative %v, rows %v, want the key's %v", byToken.Authoritative, byToken.matchKeys(), connected.matchKeys())
 	}
 
-	// HOOK (M17-45 Part 2, batch 10): the approved leave's read through /v1/leave goes here, by the key and by a seeded
-	// leave:read token, before the feed's switch opens. Not written until the route is on the shared branch.
+	// 3. The approved leave, by the key and by a seeded leave:read token.
+	leaveDay := w.approvedLeave(kf, "2027-03-02")
+	byKey := w.r.do(http.MethodGet, leaveMarch, kf.raw, "")
+	if byKey.Code != http.StatusOK {
+		t.Fatalf("KF's leave: %d %s", byKey.Code, byKey.Body.String())
+	}
+	if p := leavePageOf(t, byKey); len(p.Data) != 1 || p.Data[0].ID != leaveIDPrefix+leaveDay.String() || p.Data[0].Class != "paid" ||
+		p.Data[0].Status != "approved" || p.Data[0].From != "2027-03-02" || p.Data[0].Through != "2027-03-02" || p.Data[0].CancelledAt != nil {
+		t.Errorf("KF's leave: %+v, want its one approved paid day", p.Data)
+	}
+	for _, word := range []string{`"type`, `"annual"`, `"approvedAt"`} {
+		if strings.Contains(byKey.Body.String(), word) {
+			t.Errorf("KF's leave names %s: %s; the wire carries the class alone", word, byKey.Body.String())
+		}
+	}
+	leaveToken := w.r.seedPendingGrant(kf.id, kf.admin, w.r.app([]string{oauth.ScopeLeaveRead}), oauth.ScopeLeaveRead) // its sentence waits for the USER
+	if rec := w.r.do(http.MethodGet, leaveMarch, leaveToken.raw, ""); rec.Code != http.StatusOK || rec.Body.String() != byKey.Body.String() {
+		t.Errorf("the leave:read token: %d %s, want the key's bytes %s", rec.Code, rec.Body.String(), byKey.Body.String())
+	}
 
-	// 3. The feed's corrections: a void is the punch's version 2.
+	// 4. The feed's corrections: a void is the punch's version 2.
 	w.exec(`UPDATE tenants SET feed_corrections_from = clock_timestamp() WHERE id = $1`, kf.id)
 	voided := w.write(own(kf, "qr", "out"))
 	w.void(kf, voided)
@@ -159,7 +183,7 @@ func TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes(t *
 		}
 	}
 
-	// 4. The manual records the open switch lets through.
+	// 5. The manual records the open switch lets through.
 	manual := w.write(punchRow{employer: kf, verdict: "ok", channel: "manual", kind: "in", ago: 30 * time.Second})
 	records := []string{oauth.ScopeManualRecordsRead}
 	recordsToken := w.r.seedPendingGrant(kf.id, kf.admin, w.r.app(records), records...) // its sentence waits for the USER
@@ -173,7 +197,7 @@ func TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes(t *
 	// here. Until then the lock below is Taptime's (00161) as the employment PUT meets it. The panel's week-lock badge
 	// is internal/handler's (its queue tests); this package's rig is the /v1 surface alone.
 
-	// 5. A move into a unit whose transfer week is locked.
+	// 6. A move into a unit whose transfer week is locked.
 	malta, err := time.LoadLocation("Europe/Malta")
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +237,7 @@ func TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes(t *
 		t.Errorf("CONTROL: the same move to an unlocked unit: %d %s, want 200 at %s", moved.Code, moved.Body.String(), openRef)
 	}
 
-	// 6. The switches off: the feed first, then the mark.
+	// 7. The switches off: the feed first, then the mark.
 	w.closeManualRecords(kf)
 	if rec := w.manualRecordsGet(kf.raw); rec.Code != http.StatusNotFound || problemOf(t, rec).Message != problemManualRecordsClosed.Message {
 		t.Errorf("manual records with the feed closed: %d %s, want the closed switch's 404", rec.Code, rec.Body.String())
@@ -239,11 +263,14 @@ func TestPilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes(t *
 	}
 	w.exec(`UPDATE tenants SET rms_connected_at = NULL WHERE id = $1`, kf.id)
 	gated("after the mark is cleared")
+	if rec := w.r.do(http.MethodGet, leaveMarch, kf.raw, ""); rec.Code != http.StatusNotFound || problemOf(t, rec).Message != problemLeaveClosed.Message {
+		t.Errorf("KF's leave with the mark cleared: %d %s, want the closed gate's 404", rec.Code, rec.Body.String())
+	}
 	if again := w.shifts(kf.raw, week); !again.Authoritative || !slices.Equal(again.ids(), unconnected.ids()) {
 		t.Errorf("KF's plan with the mark cleared: authoritative %v, rows %v, want of record and %v", again.Authoritative, again.ids(), unconnected.ids())
 	}
 
-	// 7. CC, after KF's walk and its own void on a never-opened switch.
+	// 8. CC, after KF's walk and its own void on a never-opened switch.
 	w.void(cc, ccPunch)
 	for name, now := range ccAnswers() {
 		if now != ccBefore[name] {
