@@ -466,7 +466,8 @@ func TestLeaveAPIDB_TheCursorsWalk(t *testing.T) {
 }
 
 // TestLeaveAPIDB_RLSHidesAnotherBusinesssRecords (CLAUDE.md §6, §8): in one business's transaction the read's tables,
-// queried WITHOUT a tenant_id predicate, show its own approved record and not the other business's -- RLS alone; and the
+// each queried alone WITHOUT a tenant_id predicate (leave_records and leave_steps, no JOIN), show its own approved record and
+// not the other business's record or its step -- RLS alone, table by table; and the
 // statement handed the other business's id answers nothing. CONTROL: the other business's own transaction sees its row.
 func TestLeaveAPIDB_RLSHidesAnotherBusinesssRecords(t *testing.T) {
 	a, b := newLeaveWorld(t), newLeaveWorld(t)
@@ -478,9 +479,9 @@ func TestLeaveAPIDB_RLSHidesAnotherBusinesssRecords(t *testing.T) {
 		t.Helper()
 		out := map[uuid.UUID]bool{}
 		if err := w.data.WithTenant(ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
-			rows, err := tx.Query(ctx, `SELECT r.id FROM leave_records r
-			                             JOIN employees e ON e.id = r.employee_id
-			                             LEFT JOIN leave_steps c ON c.record_id = r.id AND c.step = 'cancelled'`)
+			// Each table alone, no JOIN: a JOIN to another RLS table would hide the other business's row even with
+			// this table's policy off (the security audit's note). B's record carries a step, so leave_steps is read too.
+			rows, err := tx.Query(ctx, `SELECT id FROM leave_records UNION ALL SELECT record_id FROM leave_steps`)
 			if err != nil {
 				return err
 			}

@@ -522,7 +522,8 @@ type ListApprovedLeaveForAPIRow struct {
 //
 // THE WINDOW'S BOUNDS ARE BARE PARAMETERS (CLAUDE.md §6). floor_day is from_day - 365, computed in Go: a record spans at
 // most 366 days (00144's leave_records_range_within_a_year), so no record touching the window starts before it, and
-// the bound reaches the index on start_date. The cursor is a position in (start_date, id) order; the first page passes
+// the bound keeps the scan to a year. Whether a plan uses an index for it is NOT measured: 00144's index is
+// (tenant_id, employee_id, start_date); the card's EXPLAIN (choice 8) runs before the route is mounted. The cursor is a position in (start_date, id) order; the first page passes
 // after_day = floor_day and after_id = the nil uuid (no gen_random_uuid() value is below it).
 //
 // NO admin_users JOIN (choice 3, O2): a record whose writer or approver is gone or inactive is listed. The employees JOIN

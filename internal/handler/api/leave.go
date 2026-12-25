@@ -27,7 +27,7 @@ import (
 // matches records by id and takes each one's status from its latest read. Read-only: nothing is written, no audit row;
 // open while the business is suspended (ADR 0028 §10, a read; choice 10).
 //
-// 🔴 NOT MOUNTED YET (choice 9): the route and its scope are wired together with migration 00175, after the one-cookie
+// NOT MOUNTED YET (choice 9): the route and its scope are wired together with migration 00175, after the one-cookie
 // budget decision. Until then Mount does not register leavePath, routeScopes does not name it and no scope opens it --
 // an API key passes every route without a scope (Full), so a scope constant alone would not keep it closed. The handler
 // is written and tested through the test-only routes (withTestRoutes).
