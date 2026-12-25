@@ -65,8 +65,12 @@ Asıl metin: CLAUDE.md §10, [README.md → Çalışma modu](README.md), skill `
 
 ## 5. Kartlara yazılmamış küçük işler (backlog)
 
-- `internal/db/appendonly_truncate_test.go`'nun `probeLockTimeout`'u kapanıştaki ilişki sayısından türetilmeli (66 ilişkide
-  yeniden kırılır; M17 her yeni tenant tablosuyla yaklaşır).
+- ~~`internal/db/appendonly_truncate_test.go`'nun `probeLockTimeout`'u kapanıştaki ilişki sayısından türetilmeli (66 ilişkide
+  yeniden kırılır; M17 her yeni tenant tablosuyla yaklaşır).~~
+  **Kapandı (2026-12-25, M17-48 S7):** sabit artık ölçülmüş kapanıştan türer (`tenantsClosureRelations`), bayat sayıda kapı düşer ve sayıyı
+  adlandırır — `internal/db/appendonly_truncate_test.go:176-193`.
 - Havuz açılışında `tappa.admin_actor` ve `tappa.admin_actor_source`'un taze bağlantıda boş olduğu ölçülmeli (rol ya da DB
   düzeyinde sonradan konan bir varsayılan öz-kart kemerini açar).
+  → `docs/backlog.md` **T334** (2026-12-25, M17-48 S7).
 - Ödeme dönemi kemerinin "satır başka kişiye taşındı" kolu ve `FOR SHARE` kilidi testte pinli değil (yalnız sahip/bakım yolu ulaşır).
+  → `docs/backlog.md` **T335** (2026-12-25, M17-48 S7).
