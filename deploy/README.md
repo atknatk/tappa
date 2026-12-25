@@ -7515,9 +7515,10 @@ Geri kalanı önerilen sıradır ve kullanıcının kararıdır:
       Açılıştan önce yazılmış iptaller hiç akmaz (`00168:21`).
 
 **İki adımlı kaçış (işletme başına).** Sıra şudur: önce `op_set_feed_corrections(…, false)`, sonra `op_set_rms_connected(…, false)`.
-Ters sıra hata vermez ama hiçbir şey yazmaz: akış açıkken işaret silinmez (`00166:833`). Cevap da aynıdır; ne olduğunu genel
-bakışın denetlenen okuması söyler (`tenantrms.go:30-34`). Her kabul edilen çağrı operatörün satırını, işletme yazıldıysa
-işletmenin `audit_log` satırını da yazar (`tenantrms.go:36-38`). Akmış iptal olayları kalır (append-only). Akışı yeniden açmak anı ileri taşır ve aradaki iptaller
+Ters sıra hata vermez ve işareti silmez: akış açıkken `op_set_rms_connected(…, false)`'ın UPDATE'i satır bulmaz (`00166:833`),
+bu yüzden işletmenin `audit_log` satırı da yazılmaz (`IF FOUND`, `00166:836-841`). Ama operatörün `rms_connected_cleared` satırı
+yine yazılır, çünkü o `IF FOUND`'ın dışındadır (`00166:844-846`). Cevap da aynıdır (`tenantrms.go:30-34`). Bu yüzden ne olduğunu
+operatör satırlarının sayısı değil, genel bakışın denetlenen okuması söyler (`tenantrms.go:36-38`). Akmış iptal olayları kalır (append-only). Akışı yeniden açmak anı ileri taşır ve aradaki iptaller
 hiç akmaz (`00168:22-23`, adlı bedel). `/v1`'den yazılmış istihdam satırları da kalır.
 
 **Anahtarların durumu — salt okuma sayımı.** Yalnız sayı basar, işletme adlandırmaz. `tappa_owner` ile koşulur. **Ölçülmedi**; ilk
@@ -7552,7 +7553,8 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
       webhook ve operatör genel bakışı çalışır; sonuçlar yazılır.
 - [ ] **3. Bir işletmede anahtarlar açıkken geri.** İşaret ve akış açılır, bir iptal yazılır ve sürüm 2 olayı doğar. Sonra binary
       geri alınır. Eski binary'nin `/v1/punches`'ı ve webhook gövdesi sürüm 2 olayını nasıl basıyor, ölçülür (bugün **ölçülmedi**).
-- [ ] **4. Kaçış.** Önce akış, sonra işaret kapatılır; genel bakış iki operatör satırını gösterir. Ters sıra hiçbir şey yazmaz.
+- [ ] **4. Kaçış.** Önce akış, sonra işaret kapatılır; genel bakış iki operatör satırını gösterir. Ters sıra işareti silmez ve işletmenin
+      `audit_log` satırını yazmaz, ama operatörün `rms_connected_cleared` satırını yazar; sonucu genel bakışın okuması söyler.
       Sayım `0 / 0` okur.
 - [ ] **5. Down reddi** (yalnız kopyada). Bir iptal olayı varken 00168'in Down'ı 55000 verir ve hiçbir şey değişmez. Bu Down,
       reddetmese bile dört tabloyu AE kilitler (`00168:423`) ve kilit altında `punch_events`'i iki kez tarar (`:428`, `:610`; başlık
@@ -7575,21 +7577,23 @@ yeni bir kişisel veri tablosu eklemez (00163–00168'de `CREATE TABLE` yok), bu
 ### Ayrılmış numaralar 00169–00177 — durum (2026-12-25, bütün uzak dallar)
 
 Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168 ile 00169–00172'yi taşır. Bu bölüm tabloyu
-değiştirmez. Aşağıdaki durum `git ls-tree --name-only <dal> db/migrations/` ile okundu:
+değiştirmez. 00173–00177'nin sahipleri koordinatörün 2026-12-25 numaralamasıdır: M17-44'ün indeks dosyası 00177'den 00174'e
+yeniden numaralandı (A'nın dalında, henüz uzakta değil). Dosyaların durumu `git ls-tree --name-only <dal> db/migrations/` ile okundu:
 
 | Numara | Sahibi | Durum |
 |---|---|---|
 | 00169–00172 | M16 Faz H | ayrıldı; dosyalar hâlâ 00118–00121 adıyla dallardadır: `m16-55-business-deletion` 00118–00121; `m16-51-staff-password`, `m16-52-password-signin` ve `m16-store` 00118–00120 |
 | 00173 | M17-44 (`shifts:read` kapsamı) | dosya yalnız `origin/m17-44-shifts`'te (`00173_add_the_shifts_read_scope.sql`); ortak dalda değil |
-| 00174 | M17-45 | yalnız kart metninde (`origin/m17-45-card`); dosya hiçbir dalda yok |
-| 00175 | M17-47 | yalnız kart metninde (`origin/m17-47-card`); dosya hiçbir dalda yok |
-| 00176 | M17-44b | yer tutucu; dosya hiçbir dalda yok |
-| 00177 | M17-44 (`planned_shifts_tenant_date_idx`) | dosya yalnız `origin/m17-44-shifts`'te; ortak dalda değil |
+| 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | yeniden numaralandı; `origin/m17-44-shifts` (`55606c49`) dosyayı hâlâ eski adıyla taşır (`00177_index_the_plan_by_day.sql`); ortak dalda değil |
+| 00175 | M17-45 (kapsam) | dosya hiçbir dalda yok |
+| 00176 | M17-47 (kilit) | dosya hiçbir dalda yok |
+| 00177 | M17-44b | yer tutucu; dosya hiçbir dalda yok |
 
-00173–00177'nin ayırma satırları `origin/m17-44-shifts`'in README'sindedir ve o dal ortak dala girince tabloya gelir. 00177 işlem
-içinde ve `CONCURRENTLY` olmadan kurulur: yapım süresince `planned_shifts`'e SHARE alır ve replace-day yazmaları bekler; dokunuş
-planı okumaz. Dosyanın kendi notu üretimde satır sayımını ister (`origin/m17-44-shifts:db/migrations/00177_index_the_plan_by_day.sql:15-21`).
-Bu dosyalar ortak dala girdiğinde yukarıdaki dosya tablosuna satır olarak eklenir.
+M17-44'ün iki numarası (00173, 00174) o dal ortak dala girince ayırma tablosuna gelir; tablonun kuralı gereği numara birleştirme
+anında yeniden doğrulanır. M17-44'ün indeksi işlem içinde ve `CONCURRENTLY` olmadan kurulur: yapım süresince `planned_shifts`'e SHARE
+alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi notu üretimde satır sayımını ister (`55606c49`'da
+`db/migrations/00177_index_the_plan_by_day.sql:15-21`; yeniden numaralanmış dosyada satırlar yeniden okunur). Bu dosyalar ortak dala
+girdiğinde yukarıdaki dosya tablosuna satır olarak eklenir.
 
 ### ✅ Faz F deploy listesi (sırayla; her madde kullanıcı adımı ya da kullanıcı kararı)
 
