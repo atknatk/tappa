@@ -249,6 +249,34 @@ func (r *Reader) ManualRecords(ctx context.Context, tenantID uuid.UUID, q Manual
 	return out, nil
 }
 
+// ManualRecordsOpen reports whether the business's switch is open, reading nothing else. It is the answer order's step 4
+// for a request whose query is malformed (choice 8: the switch's 404 comes before the parameters' 400): a closed business
+// answers the same 404 whatever its query, so the query's shape tells nothing about a switch the caller cannot use. A
+// well-formed request does not call it -- ManualRecords reads the switch in its own transaction.
+func (r *Reader) ManualRecordsOpen(ctx context.Context, tenantID uuid.UUID, bound time.Duration) (bool, error) {
+	if bound <= 0 {
+		return false, ErrManualRecordsUnbounded
+	}
+	if r.corrections == nil {
+		return false, nil
+	}
+	var open bool
+	err := r.data.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := db.BoundStatements(ctx, tx, bound); err != nil {
+			return err
+		}
+		var err error
+		if _, open, err = r.corrections.OpenedFrom(ctx, tx, tenantID); err != nil {
+			return fmt.Errorf("read the corrections switch: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("ledger: manual records' switch: %w", err)
+	}
+	return open, nil
+}
+
 // manualRecordOf is one row as the read answers it. sites is holding_site_locations' answer (nil when the page has no
 // peer's venue, or for an OwnOnly read, which has none).
 func manualRecordOf(row store.ListManualRecordsPageRow, sites map[uuid.UUID]db.HoldingSiteLocation) (ManualRecord, error) {
