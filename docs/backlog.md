@@ -420,8 +420,105 @@ düzeltildi; ilki hâlâ açık.
 | **T331** | **`TestAuthenticate_TimingIsFlat`'in race build'deki gürültü tavanı n=7'de ölçülmedi.** İki kırmızıdan sonra (CI 44336485716, T324: 2,66×; CI 51014658116: 2,65× — ikisi de logdan gürültü: her kol aynı maliyette `MaxCandidates` karşılaştırma yapar, en yavaş kol iki koşuda farklı) race build'in örneği 3'ten 7'ye çıktı (`internal/adminauth/timingsamples_race_test.go`, `m17-flake-timing`); medyan ve 2,5× kapı aynı. Kabul edilen üçlü `{7, 2.5, 1.59}`'daki 1,59× gürültü tavanı T324 öncesi n=3'teki inceleme ölçümüdür; n=7'de tutup tutmadığı **ölçülmemiş varsayımdır**. **Yapılacak:** n=7'li CI koşularından testin bastığı `median spread` oranlarını topla ve `legalTimingConfigs`'in race satırını ölçümle güncelle (dosyanın kendi kuralı: *"add a row here with the measurement that justifies it"*). **Dikkat:** `make test` `-v` koşmaz, yani oran yalnız kırmızı koşunun logunda görünür; yeşil koşulardan toplamak için ayrı bir `-v -run '^TestAuthenticate_TimingIsFlat$'` adımı ya da bir kerelik döngü gerekir. **Toplama denemesi (2026-12-23 gecesi, `gh run view --log`): ölçülecek oran yok.** n=7'yi taşıyan tek tamamlanmış koşu CI 51445077801 (`m17-flake-timing`, 52b6ed4f): `internal/adminauth` `ok` (194,5 s), `median spread` satırı 0; kırmızısı başka paketten (`TestVoidDB_TheQuestionIsTheWritesAnswer`, fbfd010c'de düzeldi). n=3'lü yeşil CI 51443079526'da da adminauth `ok` (255,9 s) ve `median spread` 0 kez geçer: `go test` paket listesi kipinde geçen paketin `t.Logf` çıktısını basmaz, bu yüzden testte satır eklemek de yetmez. `legalTimingConfigs`'in race satırı ve `worstObservedNoise` (1,59) dosyanın kuralı gereği ölçüm gelene dek değişmez. **Toplama yolu (koordinatör onayı, 2026-12-23):** `ci.yml`'e adım eklenmedi. Test oranı ölçtüğü satırı gate'ten önce `$GITHUB_STEP_SUMMARY`'ye kendisi ekler (`ciSummary`; GitHub bu değişkeni her adımda kurar, yani `make test` CI'da iş akışı değişmeden yazar). Ekleme en iyi çabadır: dosya açılamaz ya da yazılamazsa test loglar ve düşmez. Satırda yalnız kolların adları, n ve oran vardır: *"adminauth TestAuthenticate_TimingIsFlat: median spread <oran>x, n=7 per arm, arms: …"*. **Oran koşunun Summary sayfasından toplanır** (Actions → koşu → Summary; `make test` race build'dir, satır `n=7` taşır). Kırmızı koşunun oranı da yazılır. `legalTimingConfigs`'in race satırı ve `worstObservedNoise` yine toplanan ölçümler gelene dek değişmez. Ayrıca bilinen bedel: yarıdan az isteği yavaşlatan (azınlık) bir sızıntı 7'de 3'tekinden daha seyrek yakalanır. **HTTP ikizi (2026-12-24, dal `m17-e2e-timing`):** `TestPanelE2E_TimingIsFlatOverHTTP` CI 51477986209'da (`37ce4f8b`) tek bir hücrede 37,79 sn okudu (öteki üçü 1,98–2,08 sn) → 19,10× / 4× kapı. Testin kendi notunun dediği gibi örnek 1'den 2'ye döndü (minimum tek bir duraklamayı düşürür); kapı değişmedi; 4 hücre × 2 = 8 başarısız giriş `adminAttemptLimit`'in (10) altında. Satırı da Summary'ye yazılır: *"handler TestPanelE2E_TimingIsFlatOverHTTP: spread <oran>x, n=2 per cell (min), cells: …"*. **Kimlik ikizi (aynı gün, aynı dal):** `TestPanelE2E_IdentityTimingIsFlatOverHTTP` de n=2'ye çıktı; beş hücrenin hepsi başarısız giriş olduğundan tek adresten 5 × 2 = 10, `adminAttemptLimit`'in tamamı olurdu. Bütçe yükseltilmedi, sıfırlanmadı, atlanmadı: harness'a `trustedProxies` seçeneği eklendi (`httpx.NewRouter`'ın `cfg.TrustedProxies` ile yaptığı gibi `httpx.RealIP`'i öne takar), her örnek kendi `X-Forwarded-For` istemcisinden (RFC 5737 adresleri) gelir — üretimde ingress arkasındaki anahtar türetimi birebir. Test her istemcinin kovasında 5/10 başarısız giriş ve loopback eşinin kovasında 0 olduğunu `Reserve` + `Refund` ile geri okur (varsaymaz). Satırı Summary'ye yazılır: *"handler TestPanelE2E_IdentityTimingIsFlatOverHTTP: spread <oran>x, n=2 per cell (min), cells: …"*. | M17 flake işi (2026-12-23) | sahipsiz |
 | **T332** | **`/v1`'de fazla mesai ucu yok.** D4 (a) ile RMS'e bağlı işletmede gereksizdir; bağsız işletmenin buna ihtiyacı ayrı bir kullanıcı sorusudur. Kart açılmadı. | M17-38, M17-39, M17-40 *Kapsam dışı*; M17-41 "Faz F'ye devir — yeri yok"; ADR 0054 §5; M17-48 S7 (2026-12-25) | sahipsiz |
 | **T333** | **Bordro ihracı yok.** D4 (a) ile bordro RMS'tedir; bağsız işletme için ihraç ayrı bir kullanıcı sorusudur. Kart açılmadı. | M17-40 *Kapsam dışı*; M17-41 "Faz F'ye devir — yeri yok"; ADR 0054 §5; M17-48 S7 (2026-12-25) | sahipsiz |
-| **T334** | **Havuz açılışı aktör işaretçilerinin (`tappa.admin_actor`, `tappa.admin_actor_source`) taze bağlantıda boş olduğunu ölçmüyor.** 00126 ve 00167'nin Up'ları rol ya da DB varsayılanını yalnız migration anında reddeder (`TestScopeArms00126_TheUpRefusesAStandingMarker`); migration'dan sonra konan bir varsayılan öz-kart kemerini açar ve test dışı kodda onu okuyan bir kontrol yoktur. Öneri: açılışta tek okuma, doluysa başlatmayı reddet. | `docs/plan/m17-devir.md` §5; M17-48 S7 (2026-12-25) | sahipsiz |
+| **T334** | **Havuz açılışı aktör ve bağlam işaretçilerinin taze bağlantıda boş olduğunu ölçmüyor.** 00126 ve 00167'nin (ve dokuz eşinin) Up'ları rol ya da DB varsayılanını yalnız migration anında reddeder (`TestScopeArms00126_TheUpRefusesAStandingMarker`); migration'dan sonra konan bir varsayılan, DSN'deki bir başlangıç parametresi ya da `postgresql.conf` öz-kart kemerini açar ve onu okuyan bir kontrol yoktur. **Yapılabilir spec aşağıda (*"T334 — yapılabilir spec"*); tasarım (a) koordinatör kararıdır (2026-12-25). Kod sıra kısıtıyla bekler:** migration'ı 00178'den sonraki ilk boş numarayı alır ve M17-47 (00176) ile M17-44b (00177, 00178) indikten sonra iner. | `docs/plan/m17-devir.md` §5; M17-48 S7 (2026-12-25); koordinatör kararı (2026-12-25) | sahipsiz |
 | **T335** | **Ödeme dönemi kemerinin "satır başka kişiye taşındı" kolu ve `FOR SHARE` kilidi testte pinli değil.** Kol 00132'dedir (`OLD.employee_id` dalı); `TestOwnCardBelt00132_ThePayPeriodsAreBeltedForEveryWriter`'ın UPDATE kolu yalnız `pay_type` ve `end_date`'i değiştirir, hiçbir test `employee_pay_periods.employee_id`'yi güncellemez. Kola yalnız sahip/bakım yolu ulaşır; bağlı yöneticinin satırına taşımanın reddi ve bir CONTROL vakası eklenmeli. | `docs/plan/m17-devir.md` §5, 00132; M17-48 S7 (2026-12-25) | sahipsiz |
+
+
+### T334 — yapılabilir spec (2026-12-25)
+
+> Koordinatörün kararları (2026-12-25): tasarım **(a)**; `app.tenant_id` listeye girer; `R5E_SET_CONFIG` çapraz denetimi yazılır.
+> Bu bölüm plandır, kod yok. Satır numaraları ortak dal `842f8c98`'dendir.
+
+**İşaretçiler.** Hepsi işlem-yerel yazılır (`set_config(…, true)` ya da `SET LOCAL`); taze bir bağlantıda hiçbiri meşru değildir.
+
+| İşaretçi | Tek yazarı | Okuyanı | Kalıcı bir değer ne yapar |
+|---|---|---|---|
+| `tappa.admin_actor` | `Actor.Mark` (`internal/adminauth/actor.go:54-59`; R5d) | 00126:100, 00132:183 ve kapsam, kart, plan, izin, kayıt kemerleri | işaretsiz her işlem o kimlikle geçer |
+| `tappa.admin_actor_source` | `/v1` koşucusu (`internal/apikey/writes.go:114`) ve migration'lar | 00132:184, :254; 00135:108; 00137:118; 00167'nin `source` varsayılanı | öz-kart kemeri `'api'` ya da `'migration'` görüp aktörsüz geçer (00132:184-201) |
+| `tappa.hr_unit_weeks` | `internal/domain/worklock` (R5g) | 00161:322 | hafta kilidi kemeri bildirilmemiş bir yazmaya kör olur |
+| `tappa.feed_counters` | 00049'un tetikleyicileri (00049:301, :513; R5c) | 00049:294, :506 | önceden yazılmış işaret TF001'in tek sayaç kümesi kontrolünü atlatır |
+| `tappa.plan_changed_by` | operatörün plan fonksiyonu | 00097:171 | plan geçmişi yanlış kişiye atfedilir |
+| `app.tenant_id` | `db.WithTenant` (`internal/db/tenant.go:79`) | her RLS politikası (`NULLIF(current_setting('app.tenant_id', true), '')::uuid`) | `WithTenant` dışındaki her ifade o işletmenin bağlamında koşar |
+
+Bugünkü koruma yalnız migration anındadır ve yalnız `pg_db_role_setting`'i okur (00126:76-77, 00127:79, 00132:93, 00135:83,
+00137:75, 00142:94, 00144:126, 00147:56, 00160:92, 00161:91, 00167:58-59). O katalog DSN'deki `options=-c …`'yi, pgx'in başlangıç
+parametresine çevirdiği bilinmeyen sorgu parametresini ve `postgresql.conf`'u görmez. Bu spec bağlantının **etkin** değerini okur;
+kaynağı ne olursa olsun yakalar.
+
+**Tasarım (a): migration fonksiyonu + ana havuzun `AfterConnect`'i.**
+- **Neden okuma SQL'de:** isimler Go'da geçemez. R5d `tappa.admin_actor`'ı Go'da yalnız `actor.go`'nun `set_config`'inde kabul eder,
+  R5c `tappa.feed_counters`'ı migration dışında hiçbir yerde (testler dahil), R5g `tappa.hr_unit_weeks`'i yalnız `worklock`'ta
+  (`scripts/redline-check.sh`, R5c/R5d/R5g blokları). Migration'daki **okuma** biçimi bu kuralların istisnasıdır; Go yalnız fonksiyonu
+  çağırır.
+- **Neden `AfterConnect`, (b) neden değil:** rol ya da DB varsayılanı yalnız **yeni** bağlantılara uygulanır. (b) açılışta tek okuma
+  olurdu; süreç çalışırken eklenen bir varsayılanı yeniden başlatmaya dek kaçırırdı. `AfterConnect` her yeni bağlantıda koşar ve
+  açılıştaki ping ilk bağlantıyı açtığı için açılış reddi onun ilk koşusudur. Emsal `pinLogParameters` (`internal/db/logparams.go:198-241`;
+  gerekçesi `:202-210`). Maliyet: yalnız yeni bağlantı başına bir gidiş-dönüş.
+- **Yer:** `internal/db/pool.go`'nun `newDB`'si (`:93-137`), yalnız ana havuz. `pinLogParameters` iki havuzda ortaktır, bu yüzden
+  kontrol onun içine değil `newDB`'nin kurduğu zincire eklenir (önce log parametresi kilidi, sonra işaretçiler).
+  - **Operatör havuzu kapsam dışıdır:** `tappa_operator` yalnız `op_*` çağırır; ona yeni bir fonksiyon yetkisi §4.5 (1)'i genişletir.
+  - `cmd/tappa` değişmez: `main.go:192` `db.New`'in hatasında zaten başlamaz (§3: iş mantığı yok).
+- **Başlatmayı reddetme yolunun dördüncüsüdür:** `roleRefusal` (`pool.go:442`), `requireFeedTimeouts` (`feedtimeouts.go:90`) ve log
+  parametresi kilidinin yanında.
+- **Hata:** kapalı bir sınıf. Dolu işaretçilerin **adlarını** taşır, değerlerini asla (`tappa.admin_actor` bir kimlik id'si,
+  `app.tenant_id` bir işletme id'si taşır). Fonksiyon yoksa ya da çağrılamıyorsa (42883, 42501) bağlantı reddedilir: okunamayan kontrol
+  geçmiş sayılmaz.
+
+**Fonksiyon ve yetkiler** (ad koordinatörün: `public.session_markers_set()`).
+- İmza: `public.session_markers_set() RETURNS text[]`, `LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp`.
+- Gövde: altı adın kapalı listesi üzerinde `NULLIF(pg_catalog.current_setting(ad, true), '') IS NOT NULL` olanları, ada göre sıralı
+  döner; hiçbiri yoksa boş dizi. Yalnız ad döner, değer dönmez.
+- Yetki: `REVOKE ALL ON FUNCTION public.session_markers_set() FROM PUBLIC`; `GRANT EXECUTE … TO tappa_app`. Başka rol almaz.
+- Down: fonksiyonu düşürür. Tablo kilitlemez, satır okumaz; `lock_timeout` gerekmez. Migration yine 00126'nın biçimiyle koşanın rolünü
+  ilk ifadede sınar.
+
+**`privCatalogAllowed` satırı** (`internal/db/privcatalog_test.go:357`'nin listesine, fonksiyon satırlarının sırasında):
+
+```
+function session_markers_set() owner=tappa_owner definer=false execute=tappa_app,tappa_owner
+```
+
+Kesin biçim kod anında katalog dökümünden (`TAPPA_PRIVCATALOG_DUMP=1`) okunur ve satır satır karşılaştırılır (§6).
+
+**Testler** (ad önerileri, `Test` öneksiz; `internal/db`, gerçek Postgres).
+1. `SessionMarkers_EveryListedMarkerRefusesThePool`: tablo bazlı, altı ad. Her satırda DSN'e o ad başlangıç parametresi olarak konur
+   ve `New` reddeder; hata adı taşır, değeri taşımaz. CONTROL: aynı DSN parametresiz açılır ve ping geçer. Rol varsayılanı yerine DSN:
+   paylaşılan test DB'sinde `ALTER ROLE tappa_app SET` paralel paketlerin bağlantılarını etkiler; okuma kaynağa bakmadığı için iki yol
+   aynı kodu sınar. `tappa.feed_counters`'ın adı testte parçalardan kurulur (R5c; `TestRedline_TheCounterSetMarkIsTheTriggersAlone`'ın
+   yolu).
+2. `SessionMarkers_ALaterConnectionCarryingAMarkerIsRefused`: `newDB`'nin `before` kancası ikinci bağlantıda bir işaretçiyi oturum
+   düzeyinde kurar; ikinci bağlantı reddedilir, havuz ilkinde hizmete devam eder.
+   Kalıp: `TestPin_AConnectionTheParameterDidNotReachIsRefused`.
+3. `SessionMarkers_AFreshConnectionReadsNullAndALocalSetLeavesNothing` (`app.tenant_id`'nin CONTROL yolu): taze bir bağlantıda
+   fonksiyon boş dizi döner ve `current_setting('app.tenant_id', true)` NULL'dur. Aynı bağlantıda bir `WithTenant` işlemi commit eder;
+   değer artık `''`'dir ve fonksiyon yine boş dizi döner (`NULLIF`). `AfterConnect` yalnız taze bağlantıda koştuğu için bu yol üretimde
+   hiç sınanmaz; test fonksiyonun `''`'yi boş saydığını ayrıca kanıtlar.
+4. `SessionMarkersMigration_TheDownDropsTheFunctionAndTheUpRestoresIt`: Down fonksiyonu düşürür, Up geri koyar; `tappa_app` olarak
+   koşan Down 42501. Fonksiyonu olmayan veritabanında havuz açılmaz (fail-closed).
+5. **Çapraz denetim**, `SessionMarkers_TheListCoversEveryTappaSetting`: `scripts/redline-check.sh`'ın `R5E_SET_CONFIG` listesinden
+   (`:2440`) `tappa.` ile başlayan her ad ve `app.tenant_id` için ad işlem-yerel kurulur ve fonksiyonun onu adlandırdığı ölçülür.
+   R5E'de olmayan, yalnız migration'ların yazdığı iki ad (`tappa.feed_counters`, `tappa.plan_changed_by`) aynı testte ayrıca sabitlenir.
+   R5E'ye yeni bir `tappa.*` adı eklenip fonksiyona eklenmezse test adıyla düşer.
+
+**Riskler.**
+- **Üretimin bugünkü durumu (ops adımı, kullanıcının):** deploy'dan önce üretimde
+  `SELECT setrole::regrole, setdatabase, setconfig FROM pg_catalog.pg_db_role_setting;` okunur ve altı adın hiçbiri olmadığı yazılır.
+  Biri varsa yeni pod başlamaz; rolling update'te eski pod'lar hizmete devam eder (gürültülü, kesintisiz). 00167 en son uygulandığında
+  katalog temizdi.
+- **Sıra:** migration Job'ı uygulama rollout'undan önce koşar ve başarısızsa rollout olmaz (`.github/workflows/deploy.yml:864`, uygulama `:910-914`).
+  Kod ve migration aynı sürümde gelir; fonksiyon yokken açılan bir pod bilerek başlamaz.
+- **Yanlış ret:** taze bağlantıda değer NULL'dur; işlem-yerel yazmadan sonraki `''` `NULLIF` ile boştur ve `AfterConnect` onu hiç görmez.
+- **Liste kapalıdır:** yeni bir işaretçi elle eklenir; test 5 R5E'deki adları yakalar, migration'a özgü yeni bir ad ise yalnız
+  incelemeyle yakalanır (adlı bedel).
+- **Kapsam dışı:** süreç çalışırken havuzdaki bir bağlantıya sonradan yapılan kalıcı `SET`. Ürün kodunda onu R5d ve R5e önler; bu kontrol
+  görmez.
+
+**Sıra kısıtı.** goose `-allow-missing`'siz koşar: 00175'in üstünde şimdi inen bir migration 00176–00178'i sonradan uygulanamaz kılar.
+T334'ün migration'ı bu yüzden **00178'den sonraki ilk boş numarayı** alır ve yalnız M17-47 (00176) ile M17-44b (00177, 00178) indikten
+sonra iner. Numara `deploy/README.md`'nin ayırma tablosuna bugün yazılmaz; kod açılırken koordinatör ayırır.
+
+**ADR.** Kırmızı çizgi metni değişmez ve yeni ADR gerekmez. Kodla birlikte ADR 0052'nin *"M17-05 uygulama notu"*na tarihli bir not
+yazılır: işaretçilerin açılış ölçümü, altı ad, `AfterConnect` gerekçesi ve fonksiyonun yetkisi.
 
 ---
 
