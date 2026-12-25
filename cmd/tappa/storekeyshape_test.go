@@ -356,7 +356,10 @@ var storeSurface = map[string]string{
 	"SetEmployeeLocationFromAPI":      "(context.Context, SetEmployeeLocationFromAPIParams{TenantID uuid.UUID; ID uuid.UUID; LocationID uuid.UUID}) (SetEmployeeLocationFromAPIRow{ID uuid.UUID; LocationID *uuid.UUID}, error)",
 	"GetLocationIDByExternalRef":      "(context.Context, GetLocationIDByExternalRefParams{TenantID uuid.UUID; ExternalRef *string}) (uuid.UUID, error)",
 	"GetTenantRMSConnected":           "(context.Context, uuid.UUID) (bool, error)",
-	"GetTransactionReview":            "(context.Context, GetTransactionReviewParams{TenantID uuid.UUID; TransactionID uuid.UUID}) (GetTransactionReviewRow{ReviewerID uuid.UUID; Outcome string}, error)",
+	// M17-53: GET /v1/manual-records' switch -- the business's corrections opening (00166's feed_corrections_from), one
+	// nullable instant over its own tenants row; it calls no definer.
+	"GetTenantFeedCorrectionsFrom": "(context.Context, uuid.UUID) (*time.Time, error)",
+	"GetTransactionReview":         "(context.Context, GetTransactionReviewParams{TenantID uuid.UUID; TransactionID uuid.UUID}) (GetTransactionReviewRow{ReviewerID uuid.UUID; Outcome string}, error)",
 	// M17-04 (audit D2): the decision banner's read in the request's view -- the outcome word alone, and nothing
 	// when the record is not in the view.
 	"GetTransactionReviewInView": "(context.Context, GetTransactionReviewInViewParams{TenantID uuid.UUID; TransactionID uuid.UUID; ScopeAll bool; ScopeLocations []uuid.UUID}) (string, error)",
@@ -939,6 +942,10 @@ var storeSurface = map[string]string{
 	// definer.
 	"CountRetentionReach":   "(context.Context, CountRetentionReachParams{TenantID uuid.UUID; Now time.Time; AfterDays int32}) (CountRetentionReachRow{LeftPeople int64; UndatedArchived int64; PersonalRows int64; LeaveRecords int64; LeaveSteps int64}, error)",
 	"MarkRetentionReadOnly": "(context.Context) (error)",
+	// M17-53 (2026-12-24, the manual records' read): db/queries/manualrecords.sql -- one page of the caller's own
+	// business's manual records with their review outcome, void and claim facts. Harmless by this inventory's test:
+	// uuids, strings, times and bools; it calls no definer.
+	"ListManualRecordsPage": "(context.Context, ListManualRecordsPageParams{TenantID uuid.UUID; FromTime time.Time; ToTime time.Time; AfterTime time.Time; AfterID uuid.UUID; OpenedFrom time.Time; OwnOnly bool; PageSize int32}) ([]ListManualRecordsPageRow{ID uuid.UUID; EmployeeID *uuid.UUID; EmployeeExternalRef *string; EmployeeCode *string; LocationID *uuid.UUID; LocationExternalRef *string; LocationName *string; SiteTenantID *uuid.UUID; SiteLocationID *uuid.UUID; Type *string; OccurredAt time.Time; CreatedAt time.Time; Verdict string; ReviewOutcome *string; Voided bool; FromClaim bool}, error)",
 }
 
 // TestStoreSurface_IsTheOneRecorded is the inventory check.
@@ -1529,12 +1536,15 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// 48 -> 49 on 2026-12-24 (M16-63, Q13's preparation): db/queries/retention.sql, the retention dry run's read-only
 	// mark and one business's five counts, over tenants, employees, employee_personal_details, leave_records and
 	// leave_steps; none calls a definer.
-	if files != 49 {
-		t.Fatalf("read %d .sql file(s) under db/queries; FORTY-NINE were there when this was "+
-			"pinned (2026-12-24; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
+	// 49 -> 50 on 2026-12-25 (M17-53, the manual records' read): db/queries/manualrecords.sql, one page of the
+	// business's manual records with their review, void and claim facts, over transactions, employees, locations,
+	// transaction_reviews, transaction_voids and punch_claim_decisions; none calls a definer.
+	if files != 50 {
+		t.Fatalf("read %d .sql file(s) under db/queries; FIFTY were there when this was "+
+			"pinned (2026-12-25; seventeen on 2026-08-24, plus operator.sql, branding.sql, sitepunches.sql, apikeys.sql, "+
 			"apiidempotency.sql, invitequeue.sql, punchfeed.sql, directory.sql, webhooks.sql, daycutoff.sql, "+
 			"punchclaims.sql, admininvites.sql, adminmembers.sql, oauth.sql, appdevices.sql, liveqr.sql, activationrequests.sql, "+
-			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, businessday.sql, worklock.sql, parity.sql, workhours.sql, overtime.sql, overtimepage.sql and retention.sql)", files)
+			"adminscopes.sql, employeecard.sql, adminpreferences.sql, managerlinks.sql, shifts.sql, leave.sql, hrsettings.sql, voids.sql, businessday.sql, worklock.sql, parity.sql, workhours.sql, overtime.sql, overtimepage.sql, retention.sql and manualrecords.sql)", files)
 	}
 	// A file count alone does not prove the STATEMENT lines were reached; this does.
 	// EXACT, by this file's own standard 130 lines down ("a floor with slack cannot
@@ -1810,15 +1820,19 @@ func TestResolverAccess_NoSqlcQueryNamesADefiner(t *testing.T) {
 	// SetEmployeeLocationFromAPI, employees.sql's InsertEmployeeUnitAssignmentAPI, locations.sql's
 	// GetLocationIDByExternalRef and tenants.sql's GetTenantRMSConnected (the gate), each over the caller's own
 	// business's rows; none calls a definer.
-	if named != 491 {
-		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND NINETY-ONE were "+
+	// 491 -> 492 on 2026-12-25 (M17-53, the manual records' read): manualrecords.sql's ListManualRecordsPage -- one
+	// page of the caller's own business's manual records; it calls no definer.
+	// 492 -> 493 on 2026-12-25 (M17-53, the switch): tenants.sql's GetTenantFeedCorrectionsFrom -- the business's own
+	// corrections opening, over its own tenants row; it calls no definer.
+	if named != 493 {
+		t.Fatalf("%d named quer(ies) were seen across %d files; FOUR HUNDRED AND NINETY-THREE were "+
 			"there when this was pinned (2026-11-20: 111 on 2026-08-24, + T73's three "+
 			"admin-password queries, + WL-1's eight branding queries, less OP-10's removed "+
 			"PublishLegalDocument, + WL-8's panel brand read, + EM-6's three address queries, "+
 			"+ EM-7B's three invitation e-mail queries, + EM-7C's two recovery queries, "+
 			"+ the activation tap's two consent queries, + WL-13's two activation brand queries, "+
 			"+ API-1's four external-ref queries, + API-1c's five site queries, + API-3's seven key queries, + API-4's five ledger queries, + API-5's four venue queries, + API-6's twenty-seven employee, budget and queue queries, + API-7's two feed reads, + API-7b's three history reads, + API-8's two directory reads, + API-9's eight webhook queries, + API-10's eight delivery and approval queries, + API-11's one tap outcome read and its fix round's plaque lock, + T130's retention sweep, + GRP-1's partner-venue count, + API-4b's suspension read, + M12-13's floor count, + M12-16's verdict count, + M12-21's roll homes, + M12-25's decision count, + M12-24's plaque counters, + M12-17..19's four People reads, + M15-02's four cutoff writes, + M15-05's race check, + M15-07's six settings reads, + M15-06's check-in missing list, + M15-15's claim INSERT, + M15-16's five claim queries and its manual record at the anchor's venue, + M15-18's claim queue, its pending mark and its count, + M14-15's five invitation queries, + M14-16's five membership queries, + T183's seconds-left read, less T187's removed CreateAdminSession, + T197's write-once audit insert and its visibility read, + T258's same-manual-record read, + API-14's two timesheet reads, + issue #37's nineteen OAuth queries and four idempotency grant twins, + its phase 3's three reads, + M16-03's eight device and nonce queries, + M16-07's two nonce-cap statements, + M16-19's five live QR screen queries, + M16-20's screen read, revocation lock and last-seen stamp, + M16-23's eight activation request queries, + M16-45's three shift queries, + M16-43's own claims read, + M16-30/31's six My hours queries, + M16-37's deletion request read, + its repeat lock and repeat check, + Odd shapes' 90-day deletion list, + M17-03's scope reader, + M17-05's twenty-four card queries, + M17-08's unit writer and resolver read, + M17-10's preference read, upsert and unit list, + M17-50's review target, membership and other managers reads, + M17-51's eight link-screen queries, + M17-04's person unit history, its decision banner read, its branch plaque rows and its branch chip reads, + M17-07's unarchive write, + M17-06's nine card "+
-			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries, + M17-32's three parity reads (less M17-34's removed day cutoff read), + M17-34's two Work Hours reads, + M17-35's rejected leave read, + M17-30's located manual record and its active venues read, + M17-38's two overtime reader reads, + M17-40's three Overtime page reads, + m17-batch-bdrows' set read of the business day, + M17-38's locked-weeks read, + M16-63's two retention statements, + M17-43's five employment queries). "+
+			"and directory queries, + M17-14's seven shift plan queries, + M17-16's six Shifts page reads, + M17-22's fourteen leave queries, + M17-23's five roster label queries, + M17-15's ten copy and template queries, + M17-17's two shift editor reads, + M17-25's five leave screen queries, + M17-24's eleven HR settings queries, + M17-29's five void queries, + M17-28's eight dated business day queries, + M17-31's fifteen week lock queries, + M17-32's three parity reads (less M17-34's removed day cutoff read), + M17-34's two Work Hours reads, + M17-35's rejected leave read, + M17-30's located manual record and its active venues read, + M17-38's two overtime reader reads, + M17-40's three Overtime page reads, + m17-batch-bdrows' set read of the business day, + M17-38's locked-weeks read, + M16-63's two retention statements, + M17-43's five employment queries, + M17-53's manual records page and its switch). "+
 			"Update the number in the same edit that adds or removes a query", named, files)
 	}
 	if !t.Failed() {
@@ -2073,9 +2087,11 @@ func parseStore(t *testing.T) (map[string]*ast.File, *token.FileSet) {
 	// page's two row reads (in storeSurface). No result carries bytes or a digest; none reads tags.
 	// 49 -> 50 (2026-12-24, M16-63, Q13's preparation): db/queries/retention.sql adds retention.sql.go -- the retention
 	// dry run's read-only mark and count (in storeSurface). No result carries bytes or a digest; none reads tags.
-	if len(out) != 50 {
-		t.Fatalf("parsed %d file(s) under %s; FIFTY were generated when this floor was last set "+
-			"(2026-12-24). If sqlc genuinely emits a different number now, change this number "+
+	// 50 -> 51 (2026-12-25, M17-53, the manual records' read): db/queries/manualrecords.sql adds manualrecords.sql.go --
+	// the page read (in storeSurface). No result carries bytes or a digest; none reads tags.
+	if len(out) != 51 {
+		t.Fatalf("parsed %d file(s) under %s; FIFTY-ONE were generated when this floor was last set "+
+			"(2026-12-25). If sqlc genuinely emits a different number now, change this number "+
 			"in the same edit and say why -- do not widen it", len(out), storeDir)
 	}
 	return out, fset

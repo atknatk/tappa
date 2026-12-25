@@ -109,6 +109,10 @@ var evidenceReaders = map[string]evidenceReaderClass{
 	"InsertManualTransactionAtVenue": {"not-rendered", "", 0,
 		"the writer (manual, the day modal's record at the venue chosen -- M17-30); it reads the location's id and active flag only"},
 	"InsertTransactionReview": {"not-rendered", "", 0, "the review writer reads the decided row's verdict to refuse a non-flag"},
+	"ListManualRecordsPage": {"excluded", "t.channel = 'manual'", 1,
+		"M17-53 (2026-12-24): the manual records' period read for /v1. Its predicate keeps TAP rows out; a manual row " +
+			"carries no evidence (InsertManualTransaction and its three siblings name none). A row at a peer's venue is " +
+			"listed with its site ids only -- its name is holding_site_locations'; verdict is read for the status alone"},
 	"ExistingManualRecord": {"excluded", "t.channel = 'manual'", 1,
 		"T258 (2026-11-09/10): the manual row a press found for the same person, direction, minute and author. Its predicate " +
 			"keeps TAP rows out, not site rows: this author's manual rows at a peer's venue (InsertManualSiteTransaction) pass " +

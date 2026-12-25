@@ -1,6 +1,6 @@
 # Taptime entegrasyon API'si — entegrasyon rehberi
 
-Rehber 7. baskı (2026-12-24), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
+Rehber 8. baskı (2026-12-25), API sürüm 1 için. Bu rehberi API'nin kendisi, anahtarsız,
 `GET /v1/guide.tr.md` adresinde sunar; asıl metin olan İngilizcesi — bölüm bölüm aynı belge —
 `GET /v1/guide.md` adresindedir. Makinenin okuduğu sözleşme `GET /v1/openapi.yaml` adresindeki
 OpenAPI 3.1 belgesidir; bu rehber onu açıklar ve ikisinin aynı şeyi söylediği her yerde ikisi
@@ -716,7 +716,8 @@ Punch, Taptime'ın **saydığı** bir dokunuştur:
 Başka hiçbir şey punch değildir ve başka hiçbir şey akışta yoktur:
 
 - **aktivasyon dokunuşu** ([5.2](#employees-activation));
-- bir yöneticinin Taptime panelinde girdiği **manuel kayıt** — manuel kayıtlar sizin sisteminizindir;
+- bir yöneticinin Taptime panelinde girdiği **manuel kayıt** — manuel kayıtları
+  `GET /v1/manual-records` ile okuyun ([9.5](#timesheets-manual));
 - **reddedilmiş** bir dokunuş (ör. pasifleştirilmiş bir çalışanınki ya da işletmenin kendisinin ya
   da bir ortak şirketin **kayıp ya da emekli bir plaketine** dokunuş) ve bir **pratik** dokunuşu;
 - aynı kişinin **60 saniye** içindeki **tekrar** dokunuşu — telefonların beyan ettiği anlarda
@@ -1250,6 +1251,52 @@ alanların anlamı şöyle olur:
 - Bir müdürün iptal ettiği kayıt hiçbir rakamda yoktur. İş günü çıkarılamayan bir kayıt hiçbir günde
   değildir ve çalışanı sayfayı `complete` olmaktan çıkarır.
 
+<a id="timesheets-manual"></a>
+### 9.5 Manuel kayıtlar
+
+`GET /v1/manual-records?from=…&to=…`, işletmenin müdürlerinin Taptime panelinde **elle** girdiği
+kayıtları — bir müdürün yazdığı bir giriş ya da çıkış, ya da bir müdür bir çalışanın talebini onayladığında
+talebin yazdığı kayıt — zamanı dönemin günlerine düşenleri, her birinin **okuduğunuz andaki durumuyla**
+yanıtlar. Akış hiçbir manuel kayıt taşımaz ([6.1](#feed-what)); Taptime'da yapılan bir düzeltme sisteminize
+bu yolla ulaşır. Her kaydı `id`'siyle tutun ve durumunu en son okumanızdan alın.
+
+```sh
+curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
+  -H "Authorization: Bearer $TAPTIME_KEY"
+```
+
+- **İşletme başına açılır.** Taptime işletme için düzeltmeleri açana dek — iptal edilmiş bir punch'ın
+  `2` sürümünü de getiren anahtar ([6.3](#feed-punch)) — uç **404 `not_found`**'dur, sorgu ne olursa
+  olsun, asla boş bir sayfa değil. Açıldıktan sonra açılış anından
+  itibaren girilen kayıtları listeler; daha önce girilmiş bir kayıt sisteminizin kaydettiği gibi kalır.
+- **Kayıt:** `id` (`pch_…`, bir punch'ınki gibi), `employee` (`id`, `externalRef`, `employeeCode` — çalışanın
+  okuma anındaki hâli), `location` (`id`, `externalRef`, `name`), `direction` (`in` ya da `out`),
+  `punchTime` (müdürün girdiği saat), `recordedAt` (girildiği an), `status` ve `fromClaim` (onaylanmış bir
+  talep yazdıysa `true`). Not, bir kararın ya da iptalin gerekçesi ve kaydı kimin girdiği yoktur.
+- **`status`:** `counted` — sayılır (olduğu gibi girilmiş, ya da işaretlenip onaylanmış); `awaiting` —
+  işaretli, henüz karar yok, hiçbir rakamda değil; `rejected` — işaretli ve reddedilmiş, hiçbir rakamda
+  değil; `voided` — bir müdür iptal etmiş, hiçbir rakamda değil, önceden ne olursa olsun.
+- **Dönem**, [9.1](#timesheets-period)'deki gibi `from` ve `to`'dur — işletmenin saat dilimindeki takvim
+  tarihleri, ikisi de dahil, en çok 31 gün. Bir kayıt **kendi** saatinin takvim gününe aittir, vardiyasının
+  başladığı güne değil: dönemin son akşamını kapatan 02:00'daki bir çıkış sonraki dönemin okumasındadır,
+  `/v1/timesheets` ise o vardiyayı bu dönemde sayar. Böyle bir kaydı eşlemek için dönemin sonundan bir gün
+  ötesini okuyun.
+- **Bir ortağın mekânı** ([1.2](#overview-companies)): işletmenin bir grup ortağının mekânında girdiği
+  kayıt bir anahtarla listelenir, `location`'ı ortağın mekânıdır — grup sürdükçe `id`, `externalRef` ve
+  `name` ile, bittikten sonra yalnız `id` ile. Bir tokenın okuması bu kayıtları dışarıda bırakır.
+- **Sayfalar:** kayıtlar (`punchTime`, `id`) sırasıyla gelir, sayfa başına en çok `limit` (varsayılan
+  500, en çok 1000). `hasMore` `false` olana dek `nextCursor`'ı **aynı** `from` ve `to` ile `cursor`
+  olarak gönderin; başka bir dönemle ya da başka bir işletmeden gelen imleç **400 `invalid_request`**'tir.
+  Bir sayfa yürüyüşün anlık görüntüsü değildir: iki sayfa arasında iptal edilen bir kayıt sonrakinde
+  `voided` okunur, yürüyüş sırasında imlecin gerisine girilen bir kayıt dönemin bir sonraki okumasında
+  gelir. Dönemi baştan sona okuyun, sonra `id` ile eşleyin.
+- **Bir dönemi ancak haftaları Taptime'da kilitlendikten sonra kapatın.** Bir kayıt sonradan girilebilir,
+  karara bağlanabilir ya da iptal edilebilir; kilitli bir hafta bunların hiçbirini almaz. O ana dek açık
+  dönemi ödemeden önce yeniden okuyun.
+- Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç açık
+  kalır ([11](#suspension)). Bir tokenın `manual-records:read`'e ihtiyacı vardır
+  ([13.2](#oauth-scopes)).
+
 <a id="webhooks"></a>
 ## 10. Webhook'lar
 
@@ -1514,7 +1561,7 @@ kaydedilmesini isteyin.
 | `punches:read` | `GET /v1/punches` (akış ve geçmiş sorgusu) |
 | `employment:read` | `GET /v1/employees/{ref}/employment` |
 | `employment:write` | `PUT /v1/employees/{ref}/employment` |
-| `manual-records:read` | Ayrılmıştır; bu sürümde hiçbir rota onunla açılmaz. |
+| `manual-records:read` | `GET /v1/manual-records` |
 
 - **Hiçbir kapsam bir başkasını içermez**: `employees:write`, `GET /v1/employees`'u açmaz.
 - `GET /v1/business` her kapsamdan bir tokena açıktır ([13.9](#oauth-api)).
@@ -1673,7 +1720,8 @@ Erişim tokenını bir anahtar gibi gönderin: `Authorization: Bearer <token>`, 
   yine çalışır ve Taptime onları yeniden açınca aynı tokenlar çalışır.
 - **Bir holding ortağının verisi tokenla hiç gelmez** ([1.2](#overview-companies)): rehber yalnız
   işletmenin kendi çalışanlarını listeler, akış ve geçmiş sorgusu yalnız işletmenin kendi punch'larını
-  taşır — grubun şirketleri arasındaki bir punch iki kapsamda da dışarıda kalır. Çizelge zaten
+  taşır — grubun şirketleri arasındaki bir punch iki kapsamda da dışarıda kalır; manuel kayıtlar bir ortağın
+  mekânında girilenleri dışarıda bırakır. Çizelge zaten
   işletmenin kendi çalışanlarınındır. Bir anahtarla yanıtlar 6 ile 8 arasındaki bölümlerin dediği gibidir.
 - Oran sınırları ([3.4](#rate-limits)): bir token istemci adresinin bütçesine bir anahtar gibi sayılır ve
   kabul edildiğinde geri verilir — kabul edilen bir token bunun yerine bağlantı başına (dakikada 600) ve
@@ -1732,3 +1780,4 @@ başına dakikada 600.
 | 5 | 2026-11-15 | §13 yeni: OAuth ile bağlanan uygulamalar — kayıt, yetkilendirme isteği ve onay, kod takası, yenileme, iptal, kapsamlar, `GET /v1/business` ve tokenla `/v1`'de değişenler; "Bu rehberdeki değişiklikler" artık §14'tür. §2.2: `X-Request-Id` OAuth öneklerini de reddeder. §3.4, §3.5: `requestsPerGrantPerMinute`, `requestsPerAppPerMinute`. §1.5: API'de OAuth vardır. |
 | 6 | 2026-12-24 | §5.7 yeni: `GET` ve `PUT /v1/employees/{ref}/employment` — RMS'ine bağlı bir işletmede bir çalışanın ev lokasyonu, istihdam bilgileri ve ödeme tipi, yeni kapsamlar `employment:read` ve `employment:write` altında (§13.2; `manual-records:read` ayrılmıştır). §3.1: `week_locked` (409). §5.1: istihdam alt kaynağının "bir `PUT` yerine koyar" kuralına iki istisnası. |
 | 7 | 2026-12-24 | §6.3: işverenin iptal ettiği bir punch bir sonraki sürümü olarak yeniden gelir — `version` `2`, `status` `voided`, aynı `id` ve ilk sürümün alanları — yalnız Taptime'ın düzeltmeleri açtığı bir işletmede, entegratörü sisteminin bunları okuduğunu doğruladıktan sonra; aksi hâlde hiçbir şey değişmez. §1.5, §6.4 ve §12'nin 3. maddesi bunu söyler. |
+| 8 | 2026-12-25 | §9.5 yeni: `GET /v1/manual-records` — işletmenin müdürlerinin bir dönemde elle girdiği kayıtlar, her biri okuma anındaki durumuyla (`counted`, `awaiting`, `rejected`, `voided`) ve `fromClaim` ile; Taptime işletme için düzeltmeleri açtığında, `manual-records:read` kapsamı altında (§13.2). §6.1: manuel kayıtlar artık orada okunur, sisteminize bırakılmaz. |

@@ -112,6 +112,7 @@ const shippedAPIHost = "api.taptime.mt"
 // an active owner and a key the panel's key service issued.
 type shippedAPI struct {
 	h     http.Handler
+	data  *db.DB
 	owner *pgx.Conn
 	biz   uuid.UUID
 	raw   string
@@ -181,5 +182,5 @@ func newShippedAPI(t *testing.T, name, apiCode string) *shippedAPI {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &shippedAPI{h: httpx.NewRouter(cfg, quiet, surface), owner: owner, biz: biz, raw: created.Key.RevealToTheOwnerOnce(), key: created, work: work}
+	return &shippedAPI{h: httpx.NewRouter(cfg, quiet, surface), data: data, owner: owner, biz: biz, raw: created.Key.RevealToTheOwnerOnce(), key: created, work: work}
 }

@@ -78,6 +78,9 @@ type Reader struct {
 	// parity is the parity release switch (FD-1), set by UseParity; nil reads every business through the chain.
 	// UsesParity is its only caller (M17-32 choice 1).
 	parity func(uuid.UUID) bool
+	// corrections is M17-46's per-business switch, set by UseCorrectionsSwitch; nil answers every manual records read
+	// closed (ErrManualRecordsClosed -- M17-53 choice 4).
+	corrections CorrectionsSwitch
 }
 
 // NewReader wires it. A nil database is refused rather than tolerated: a reader

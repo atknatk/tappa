@@ -259,6 +259,8 @@ func TestScopes_EveryAuthenticatedRouteIsInTheTable(t *testing.T) {
 		"PUT /v1/locations/{ref}":                    "locations:write", "GET /v1/punches": "punches:read",
 		// M17-43 (the coordinator's 10 (ii)): the employment sub-resource has scopes of its own.
 		"GET /v1/employees/{ref}/employment": "employment:read", "PUT /v1/employees/{ref}/employment": "employment:write",
+		// M17-53 (S1 (b)): the manual records have a scope of their own; punches:read does not open them.
+		"GET /v1/manual-records": "manual-records:read",
 	}
 	for k, v := range want {
 		if routeScopes[k] != v {
@@ -272,6 +274,35 @@ func TestScopes_EveryAuthenticatedRouteIsInTheTable(t *testing.T) {
 		if s != anyScope && !oauth.Known(s) {
 			t.Errorf("the table names %q, which is not in the closed scope set", s)
 		}
+	}
+}
+
+// scopesWithoutARoute is every scope of known that no row of table names: a scope a grant can carry and no route reads.
+func scopesWithoutARoute(known []string, table map[string]string) []string {
+	opened := map[string]bool{}
+	for _, s := range table {
+		opened[s] = true
+	}
+	var out []string
+	for _, s := range known {
+		if !opened[s] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// TestScopes_EveryKnownScopeOpensARoute (M17-53, the card's same-release rule): every scope of the closed set opens at
+// least one route of the table. A scope with no route is one an app can be registered with and an owner can consent to
+// while it opens nothing -- the gap between 00167's scope and this route, which reach main together. CONTROL: a scope
+// planted into the set with no route is named.
+func TestScopes_EveryKnownScopeOpensARoute(t *testing.T) {
+	if missing := scopesWithoutARoute(oauth.KnownScopes, routeScopes); len(missing) != 0 {
+		t.Fatalf("scopes of the closed set that open no route: %v", missing)
+	}
+	planted := append(slices.Clone(oauth.KnownScopes), "planted:read")
+	if missing := scopesWithoutARoute(planted, routeScopes); !slices.Equal(missing, []string{"planted:read"}) {
+		t.Fatalf("CONTROL: a planted scope with no route was not named: %v", missing)
 	}
 }
 
@@ -298,6 +329,7 @@ func TestScopes_EachRouteOpensToItsScopeAloneAndAKeyToAll(t *testing.T) {
 		{"GET", "/v1/directory", "", "GET /v1/directory"},
 		{"PUT", "/v1/locations/L-1", `{"name":"V","active":true}`, "PUT /v1/locations/{ref}"},
 		{"GET", "/v1/punches?scope=employer", "", "GET /v1/punches"},
+		{"GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08", "", "GET /v1/manual-records"},
 	}
 	if len(routes) != len(routeScopes) {
 		t.Fatalf("%d rows here, %d in the table", len(routes), len(routeScopes))

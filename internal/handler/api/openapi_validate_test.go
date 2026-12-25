@@ -774,6 +774,38 @@ func (probeTimesheets) Timesheet(_ context.Context, _ uuid.UUID, q ledger.Timesh
 		Hours:    h}}}, nil
 }
 
+// probeManualRecords answers one page with two records -- one at the business's own venue, one at a holding peer's whose
+// membership has ended (no reference, no name) -- so the answer exercises the whole ManualRecord schema; closed is a
+// business whose switch is closed.
+type probeManualRecords struct{ closed bool }
+
+func (p probeManualRecords) ManualRecordsOpen(context.Context, uuid.UUID, time.Duration) (bool, error) {
+	return !p.closed, nil
+}
+
+func (p probeManualRecords) ManualRecords(_ context.Context, _ uuid.UUID, q ledger.ManualRecordsQuery) (ledger.ManualRecordsPage, error) {
+	if p.closed {
+		return ledger.ManualRecordsPage{}, ledger.ErrManualRecordsClosed
+	}
+	period, err := ledger.RangeOf(q.From, q.To, time.UTC)
+	if err != nil {
+		return ledger.ManualRecordsPage{}, err
+	}
+	ref, code, locRef, name := "E-1042", "1042", "KF-VLT", "Valletta"
+	own, peer := uuid.New(), uuid.New()
+	at := period.From.Add(9 * time.Hour)
+	recs := []ledger.ManualRecord{
+		{ID: uuid.New(), Employee: ledger.ManualRecordEmployee{ID: uuid.New(), ExternalRef: &ref, EmployeeCode: &code},
+			Location: ledger.ManualRecordLocation{ID: &own, ExternalRef: &locRef, Name: &name}, Direction: "in",
+			PunchTime: at, RecordedAt: at.Add(time.Hour), Status: ledger.ManualCounted, FromClaim: true},
+		{ID: uuid.New(), Employee: ledger.ManualRecordEmployee{ID: uuid.New()},
+			Location: ledger.ManualRecordLocation{ID: &peer, AtPeer: true}, Direction: "out",
+			PunchTime: at.Add(8 * time.Hour), RecordedAt: at.Add(9 * time.Hour), Status: ledger.ManualVoided},
+	}
+	return ledger.ManualRecordsPage{Period: period, Zone: time.UTC, Records: recs, HasMore: true,
+		Next: &ledger.ManualRecordsCursor{OccurredAt: recs[1].PunchTime, ID: recs[1].ID}}, nil
+}
+
 // probe is one request against the shipped surface with fakes set up for one outcome.
 type probe struct {
 	name   string
@@ -807,6 +839,7 @@ func (p probe) run(t *testing.T) *httptest.ResponseRecorder {
 		c.Locations, c.Employees, c.Punches, c.Directory = probeLocations{created: true}, probeEmployees{created: true}, probePunches{}, probeDirectory{}
 		c.Employment = probeEmployment{}
 		c.Timesheets = probeTimesheets{}
+		c.ManualRecords = probeManualRecords{}
 		c.Business = probeBusiness{}
 		if p.cfg != nil {
 			p.cfg(c)
@@ -890,7 +923,8 @@ func surfaceProbes() []probe {
 	routes := []route{{"PUT", "/v1/locations/KF-VLT", locBody}, {"GET", "/v1/employees", ""}, {"GET", "/v1/employees/E-1042", ""},
 		{"PUT", "/v1/employees/E-1042", empBody}, {"DELETE", "/v1/employees/E-1042", ""}, {"POST", "/v1/employees/E-1042/resend-activation", ""},
 		{"GET", "/v1/punches?scope=employer", ""}, {"GET", "/v1/directory", ""}, {"GET", "/v1/timesheets?from=2026-11-02&to=2026-11-08", ""},
-		{"GET", "/v1/business", ""}, {"GET", "/v1/employees/E-1042/employment", ""}, {"PUT", "/v1/employees/E-1042/employment", jobBody}}
+		{"GET", "/v1/business", ""}, {"GET", "/v1/employees/E-1042/employment", ""}, {"PUT", "/v1/employees/E-1042/employment", jobBody},
+		{"GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08", ""}}
 	for _, rt := range routes {
 		out = append(out,
 			probe{name: "no key", method: rt.method, path: rt.path, body: rt.body, want: 401, code: CodeUnauthorized},
@@ -907,7 +941,9 @@ func surfaceProbes() []probe {
 	// 10 (ii): an old grant does not reach the employment sub-resource).
 	other := map[string][]string{"locations:write": {"employees:write"}, "employees:read": {"timesheets:read"},
 		"employees:write": {"employees:read"}, "punches:read": {"employees:read"}, "timesheets:read": {"punches:read"},
-		"employment:read": {"employees:read", "employees:write"}, "employment:write": {"employees:read", "employees:write"}}
+		"employment:read": {"employees:read", "employees:write"}, "employment:write": {"employees:read", "employees:write"},
+		// M17-53: a grant for the feed or the timesheet does not reach the manual records.
+		"manual-records:read": {"punches:read", "timesheets:read"}}
 	for _, rt := range routes {
 		pattern := strings.NewReplacer("/KF-VLT", "/{ref}", "/E-1042", "/{ref}").Replace(strings.SplitN(rt.path, "?", 2)[0])
 		need, listed := RouteScope(rt.method, pattern)
@@ -999,6 +1035,15 @@ func surfaceProbes() []probe {
 		probe{name: "no period", method: "GET", path: "/v1/timesheets", auth: k, want: 400, code: CodeInvalidRequest},
 		probe{name: "an unknown parameter", method: "GET", path: "/v1/timesheets?from=2026-11-02&to=2026-11-08&scope=employer", auth: k, want: 400, code: CodeInvalidRequest},
 		probe{name: "a query string that does not parse", method: "GET", path: "/v1/timesheets?from=2026-11-02&%zz", auth: k, want: 400, code: CodeInvalidRequest},
+		// GET /v1/manual-records (M17-53): the switch's 404 comes before the parameters' 400.
+		probe{name: "a manual records page", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08", auth: k, want: 200},
+		probe{name: "no period", method: "GET", path: "/v1/manual-records", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an unknown parameter", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08&scope=employer", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a query string that does not parse", method: "GET", path: "/v1/manual-records?from=2026-11-02&%zz", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a cursor of another range", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08&cursor=mnl_0_00000000-0000-0000-0000-000000000000_0000000000000000", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a business whose switch is closed", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08", auth: k, cfg: func(c *Config) { c.ManualRecords = probeManualRecords{closed: true} }, want: 404, code: CodeNotFound},
+		probe{name: "a closed switch before a malformed query", method: "GET", path: "/v1/manual-records?x=1", auth: k, cfg: func(c *Config) { c.ManualRecords = probeManualRecords{closed: true} }, want: 404, code: CodeNotFound},
+		probe{name: "suspended is open", method: "GET", path: "/v1/manual-records?from=2026-11-02&to=2026-11-08", auth: k, cfg: suspended, want: 200},
 		// GET /v1/business (issue #37)
 		probe{name: "the business", method: "GET", path: "/v1/business", auth: k, want: 200},
 		probe{name: "a query parameter", method: "GET", path: "/v1/business?x=1", auth: k, want: 400, code: CodeInvalidRequest},

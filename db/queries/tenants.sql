@@ -239,6 +239,17 @@ SELECT (rms_connected_at IS NOT NULL)::boolean AS connected
 FROM tenants
 WHERE id = @tenant_id;
 
+-- name: GetTenantFeedCorrectionsFrom :one
+-- When the operator opened this business's corrections (M17-46's switch, 00166's feed_corrections_from), NULL while
+-- closed -- the ONE read of GET /v1/manual-records' switch (M17-53; tenant.FeedCorrections, behind ledger's
+-- CorrectionsSwitch). It runs in the manual records read's own transaction, under that read's statement bound
+-- (tenant.APIReadTimeout), before the page: a record is listed only when written at or after the instant it answers.
+-- §4.5: `id = @tenant_id` is the explicit predicate and app.tenant_id is RLS's; a business that does not exist, or one
+-- RLS hides, is no row -- pgx.ErrNoRows, answered as an outage (503), never as "open" and never as "closed".
+SELECT feed_corrections_from
+FROM tenants
+WHERE id = @tenant_id;
+
 -- name: SetTenantDayCutoff :one
 -- The business level of the business-day cutoff (M15-02, migration 00064, ADR 0032
 -- §A.2): the wall-clock time at which every business day of this tenant starts unless

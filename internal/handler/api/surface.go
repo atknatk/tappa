@@ -3,7 +3,7 @@
 // checkpoint and the hand-written OpenAPI document. The endpoints mount into the authenticated group
 // Mount builds: PUT /v1/locations/{ref} (API-5, locations.go) and the employee endpoints (API-6,
 // employees.go), GET /v1/punches (API-7, punches.go), GET /v1/directory (API-8, directory.go) and
-// GET /v1/timesheets (API-14, timesheets.go);
+// GET /v1/timesheets (API-14, timesheets.go) and GET /v1/manual-records (M17-53, manualrecords.go);
 // beside them, without a key, the OpenAPI document and the integration guide (API-12, guide.go).
 //
 // 🔴 IT IMPORTS NO PANEL. Like internal/handler/operator, this package is a surface of its own:
@@ -114,6 +114,10 @@ type Config struct {
 	// Timesheets is the report engine's timesheet read (*ledger.Reader -- the panel's own) behind
 	// GET /v1/timesheets (API-14, ADR 0046).
 	Timesheets Timesheets
+	// ManualRecords is the same reader's manual records (*ledger.Reader) behind GET /v1/manual-records (M17-53).
+	// Optional: without it every business answers the closed switch's 404, the answer a business whose switch is
+	// closed gets.
+	ManualRecords ManualRecords
 	// Business is the business card's reader (*tenant.BusinessCard) behind GET /v1/business (issue
 	// #37, ADR 0047 §8.4).
 	Business Business
@@ -143,6 +147,7 @@ type Surface struct {
 	punches    Punches
 	directory  Directory
 	timesheets Timesheets
+	manual     ManualRecords
 	business   Business
 	budget     int
 	byAddress  *httpx.Limiter
@@ -205,7 +210,7 @@ func New(c Config) (*Surface, error) {
 	}
 	return &Surface{
 		host: c.Host, keys: c.Keys, grants: c.Grants, writes: c.Writes, suspension: c.Suspension, work: c.Work, locations: c.Locations,
-		employees: c.Employees, employment: c.Employment, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
+		employees: c.Employees, employment: c.Employment, punches: c.Punches, directory: c.Directory, timesheets: c.Timesheets, manual: c.ManualRecords, business: c.Business, budget: pick(c.DeactivationBudget, tenant.DefaultDeactivationBudget), log: log,
 		byAddress:  httpx.NewLimiter(pick(c.AddressLimit, addressLimit), pickd(c.AddressPeriod, addressPeriod)),
 		byKey:      httpx.NewLimiter(pick(c.KeyLimit, keyLimit), pickd(c.KeyPeriod, keyPeriod)),
 		byGrant:    httpx.NewLimiter(pick(c.GrantLimit, grantLimit), pickd(c.GrantPeriod, grantPeriod)),
@@ -247,6 +252,7 @@ func (s *Surface) Mount(r chi.Router) {
 			r.Get(punchesPath, s.listPunches)
 			r.Get(directoryPath, s.listDirectory)
 			r.Get(timesheetsPath, s.listTimesheets)
+			r.Get(manualRecordsPath, s.listManualRecords)
 			for _, e := range s.extensions {
 				e.MountAuthenticated(r, s.write)
 			}
