@@ -7461,12 +7461,16 @@ M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
 `m17-b13-lockdur`, iş `check`) günlüğünden doldurulmuştur; tahmin yazılmaz. Ölçülmeyen hücre ölçülmedi diye yazılır. Üretimin
 satır sayıları okunmadan deploy saati seçilmez.
 
-| Ölçü | Değer | Kaynak (CI koşusu ve iş adı) |
-|---|---|---|
-| (a) 00168 Up'ının kilidi alma bekleyişi, eşzamanlı dokunuş yükü altında | **ölçülmedi**: testte `lockForDowns` dört tabloyu önceden tutar, dosyanın kendi LOCK'u hemen verilir (`lockhold00168_test.go` başlığı); üretimde bekleyiş 1 sn `lock_timeout` ile sınırlıdır, aşılırsa 55P03 ve değişiklik yok | — |
-| (b) kilidi tutma süresi (LOCK'tan sonraki ifadeler; commit dahil değil) | Up: küçük 13,07 ms, orta 15,58 ms. Down: küçük 24,64 ms, orta 48,64 ms. Büyük (1 milyon satır) yalnız **doğrusal tahmin**: Down ~276 ms; Up tablo boyuyla büyümez (tarama yok) | `51753262863`, iş `check` |
-| (c) yükü üreten dokunuşların p99 gecikmesi, Up sırasında | **ölçülmedi** (test eşzamanlı dokunuş yükü üretmez) | — |
-| ölçümün kullandığı tablo boyu (`punch_events`, `tenants` satır sayısı) | küçük: 93 509 / 3 445 (1 000'i sentetik); orta: 192 509 / 3 536 (100 000'i sentetik); ikisinde de 92 509 satır CI veritabanının kendisinin | `51753262863`, iş `check` |
+| Ölçü | Değer, `-race` (`make test`) | Değer, race'siz (CI adımı) | Kaynak (CI koşusu ve iş adı) |
+|---|---|---|---|
+| (a) 00168 Up'ının kilidi alma bekleyişi, eşzamanlı dokunuş yükü altında | **ölçülmedi**: testte `lockForDowns` dört tabloyu önceden tutar, dosyanın kendi LOCK'u hemen verilir (`lockhold00168_test.go` başlığı); üretimde bekleyiş 1 sn `lock_timeout` ile sınırlıdır, aşılırsa 55P03 ve değişiklik yok | ölçülmedi (aynı sebep) | — |
+| (b) kilidi tutma süresi (LOCK'tan sonraki ifadeler; commit dahil değil) | Up: küçük 13,07 ms, orta 15,58 ms. Down: küçük 24,64 ms, orta 48,64 ms. Büyük (1 milyon satır) yalnız **doğrusal tahmin**: Down ~276 ms; Up tablo boyuyla büyümez (tarama yok) | Up: küçük 14,55 ms, orta 13,64 ms. Down: küçük 38,09 ms, orta 58,69 ms. Büyük yalnız **doğrusal tahmin**: Down ~332 ms | `-race`: `51753262863`, iş `check`; race'siz: `51780617346`, iş `check`, adım *"The seed's query plans, printed"* |
+| (c) yükü üreten dokunuşların p99 gecikmesi, Up sırasında | **ölçülmedi** (test eşzamanlı dokunuş yükü üretmez) | ölçülmedi | — |
+| ölçümün kullandığı tablo boyu (`punch_events`, `tenants` satır sayısı) | küçük: 93 509 / 3 445 (1 000'i sentetik); orta: 192 509 / 3 536 (100 000'i sentetik); ikisinde de 92 509 satır CI veritabanının kendisinin | küçük: 93 919 / 3 964 (1 000'i sentetik); orta: 192 919 / 4 054 (100 000'i sentetik); ikisinde de 92 919 satır CI veritabanının kendisinin | `-race`: `51753262863`; race'siz: `51780617346`; ikisi de iş `check` |
+
+İki sütun iki ayrı derlemedir: birincisi `make test`'in `-race` derlemesinden (koşu `51753262863`), ikincisi CI'nın
+*"The seed's query plans, printed"* adımının race'siz derlemesinden (koşu `51780617346`), farklı günlerde ve farklı CI veritabanı
+boyunda. Bu yüzden iki seri farklıdır ve biri ötekinin düzeltmesi değildir; ikisi de sentetik, ikisi de üretim boyu değildir.
 
 CI ölçümü üretim boyunda değildir. Üretimin `punch_events` ve `tenants` satır sayıları ayrıca salt okuma ile okunur ve satıra
 yazılır (yalnız sayı). 00166'nın `tenants` kilidi aynı biçimde **ölçülmedi**. Öneri (kullanıcı kararı değil): (b) ~1 sn'yi aşarsa
