@@ -176,7 +176,7 @@ func (a *AdminAuth) renderReview(w http.ResponseWriter, r *http.Request, status 
 		Action:  reviewHref,
 		Queried: page.Queried,
 		Done:    a.confirmedDecision(r),
-		Problem: oneOfWords(r.URL.Query().Get("problem"), "taken", "gone", "yours", "own", "own-entry", "head-office", "voided", "unreadable"),
+		Problem: oneOfWords(r.URL.Query().Get("problem"), append([]string{"taken", "gone", "yours", "own", "own-entry", "head-office", "voided", "unreadable"}, weekLockWords...)...),
 		// Was is WHICH decision the caller had already recorded. It only means
 		// anything beside problem=yours; the template gates on that rather than on
 		// this being non-empty, so a hand-edited URL cannot make the page describe a
@@ -186,6 +186,10 @@ func (a *AdminAuth) renderReview(w http.ResponseWriter, r *http.Request, status 
 		// boundary allows and was cut. It is a closed value like the two above, so a
 		// hand-edited URL can turn the sentence on but cannot put anything in it.
 		Clipped: r.URL.Query().Get("clipped") == "1",
+	}
+	// M17-47q: the week lock's refusal says the lock's own words, not the queue's.
+	if lock, ok := weekLockNotice(id.Admin, v.Problem); ok {
+		v.Lock, v.Problem = lock, ""
 	}
 	if a.claims != nil {
 		v.Queues = pages.SpikeQueuesView{ReviewHref: reviewHref, ClaimsHref: claimsHref, ClaimsCount: v.PanelChrome.Pending.Claims.Count(),
@@ -230,15 +234,17 @@ func (a *AdminAuth) renderReview(w http.ResponseWriter, r *http.Request, status 
 			// THE DAY IS PART OF THE TIME HERE AND NOT IN THE TRANSACTIONS SECTION,
 			// because the queue spans days: a bare "23:14:02" on a worklist that
 			// reaches back weeks tells a manager nothing about which shift it was.
-			Docket:    queueDocketView(rec, zone),
-			When:      queueWhen(rec.OccurredAt, now, zone),
-			FocusHref: focusHref(rec.ID.String()),
+			Docket:     queueDocketView(rec, zone),
+			When:       queueWhen(rec.OccurredAt, now, zone),
+			FocusHref:  focusHref(rec.ID.String()),
+			WeekLocked: rec.WeekLocked,
 		})
 	}
 	if len(v.Items) > 0 {
 		i := focusIndex(v.Items, r.URL.Query().Get("focus"))
 		v.Items[i].Current = true
 		v.FocusID = v.Items[i].ID
+		v.FocusWeekLocked = v.Items[i].WeekLocked
 		v.Focus = components.SpikeFocus(v.Items[i].Docket)
 		v.Pager = pages.ReviewPager{Pos: i + 1, Of: len(v.Items)}
 		if i > 0 {
@@ -503,6 +509,11 @@ func (a *AdminAuth) reviewDecision(w http.ResponseWriter, r *http.Request) {
 		// M17-29: the record was voided -- its void is its decision. Before "gone", which it is a sub-class of.
 		a.log.Info("panel review refused: the record was voided", "transaction_id", txnID)
 		a.redirect(w, reviewHref+"?problem=voided")
+	case weekLockWord(err) != "":
+		// M17-47q: the record's week is locked (or its unit moved, or someone is locking it). Before "gone": the
+		// record is still waiting, and the page says the lock's own sentence -- this used to fall to the default, a 500.
+		a.log.Info("panel review refused: the record's week is locked", "transaction_id", txnID, "reason", weekLockWord(err))
+		a.redirect(w, reviewHref+"?problem="+weekLockWord(err))
 	case isReviewGone(err):
 		a.log.Warn("panel review refused: not a reviewable record", "transaction_id", txnID)
 		a.redirect(w, reviewHref+"?problem=gone")

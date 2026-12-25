@@ -1866,6 +1866,10 @@ var employeeLocationReaders = []string{
 	// resolved first) and returns it, as MoveEmployee. The unit row copies the home venue as InsertEmployeeUnitAssignment
 	// does, e.location_id IS NOT NULL in its WHERE: a person with no home venue gets no row.
 	"GetEmployeeEmploymentAPI", "SetEmployeeLocationFromAPI", "InsertEmployeeUnitAssignmentAPI",
+	// M17-47q: the queues' "Week locked" badge carries the queues' own punch rule (EXISTS over employees.location_id): a
+	// person with no home venue is head office's alone. The unit the badge reads is the dated one (M17-08), never the
+	// profile venue.
+	"ListLockedRecordsOfPage",
 }
 
 // employeeLocationNonReaders are the statements the wide net below catches -- they name employees

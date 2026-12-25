@@ -76,6 +76,12 @@ templ AdminManualEntry(v ManualEntryView) {
 						<p class="mt-1">The note you typed was not saved.</p>
 					}
 				}
+			} else if v.Lock.Message != "" {
+				// M17-47q: the week lock's refusal, in the lock's own words.
+				@components.PanelNotice(components.ToneAlert, v.Lock.Title) {
+					<p>{ v.Lock.Message }</p>
+					<p class="mt-1">{ v.Lock.Hint }</p>
+				}
 			} else if v.Problem != "" {
 				// A REFUSAL IS AN ALERT: something the manager asked for was not done, and
 				// the label the notice opens with says exactly that before the heading says

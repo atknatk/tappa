@@ -30,6 +30,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/adminauth"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/businessday"
 	"github.com/atknatk/tappa/internal/domain/dayread"
 	"github.com/atknatk/tappa/internal/domain/workweek"
 	"github.com/atknatk/tappa/internal/permission"
@@ -252,23 +253,38 @@ func RangeWeeks(ctx context.Context, q *store.Queries, tenantID, employeeID uuid
 // day before) still hold it. The release switch of the tap's business day (TAPPA_BUSINESS_DAY_FROM) is not asked: the
 // lock's week is the parity readers', and parity buckets every row the same way (internal/domain/parity bucketOf).
 func RecordDay(ctx context.Context, q *store.Queries, tenantID, employeeID uuid.UUID, at time.Time) (workweek.Date, error) {
-	clock, err := q.GetTenantClock(ctx, tenantID)
+	zone, err := recordZone(ctx, q, tenantID)
 	if err != nil {
-		return workweek.Date{}, fmt.Errorf("tenant: read the business's zone for the week: %w", err)
-	}
-	zone, err := time.LoadLocation(clock.Timezone)
-	if err != nil {
-		return workweek.Date{}, fmt.Errorf("tenant: load the business's zone for the week: %w", err)
+		return workweek.Date{}, err
 	}
 	d := workweek.DateIn(at, zone)
 	facts, err := dayread.Read(ctx, q, tenantID, employeeID, d.AddDays(-dayread.Tap.Before), d.AddDays(dayread.Tap.After))
 	if err != nil {
 		return workweek.Date{}, fmt.Errorf("tenant: read the business day for the week: %w", err)
 	}
-	if bd, ok := workweek.BusinessDayAt(at, zone, facts.CutoffOf()); ok {
-		return bd.Day, nil
+	return recordDayFrom(at, zone, facts), nil
+}
+
+// recordZone is the business's zone RecordDay reads the day in.
+func recordZone(ctx context.Context, q *store.Queries, tenantID uuid.UUID) (*time.Location, error) {
+	clock, err := q.GetTenantClock(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("tenant: read the business's zone for the week: %w", err)
 	}
-	return d, nil
+	zone, err := time.LoadLocation(clock.Timezone)
+	if err != nil {
+		return nil, fmt.Errorf("tenant: load the business's zone for the week: %w", err)
+	}
+	return zone, nil
+}
+
+// recordDayFrom is RecordDay's one step over the person's facts: the business day at `at`, else the local day.
+// RecordDays takes the same step, so the two cannot answer differently for the same facts.
+func recordDayFrom(at time.Time, zone *time.Location, facts businessday.Facts) workweek.Date {
+	if bd, ok := workweek.BusinessDayAt(at, zone, facts.CutoffOf()); ok {
+		return bd.Day
+	}
+	return workweek.DateIn(at, zone)
 }
 
 // RecordWeeks is the unit-week of each punch (employee, moment): RecordDay's week and the home unit on its Monday.

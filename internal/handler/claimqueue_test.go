@@ -37,6 +37,8 @@ type fakeClaim struct {
 	// venue is the claim's branch for a view (uuid.Nil: panelTestLocation) -- the domain's punch rule, reduced to
 	// one venue.
 	venue uuid.UUID
+	// weekLocked is the list's badge for the claim's anchor (M17-47q: ledger.PendingClaim.WeekLocked).
+	weekLocked bool
 }
 
 // shownIn is the fake's view filter: the claim's venue is in the view.
@@ -95,7 +97,8 @@ func (f *fakeClaimQueue) Claims(_ context.Context, tenantID uuid.UUID, view perm
 			continue
 		}
 		q.Claims = append(q.Claims, ledger.PendingClaim{ID: c.in.ClaimID, EmployeeID: c.in.EmployeeID, EmployeeName: "Ahmet Demir",
-			Kind: string(c.in.Kind), ClaimedAt: c.in.ClaimedAt, SentAt: c.in.CreatedAt, AnchorAt: c.in.Anchor.At})
+			Kind: string(c.in.Kind), ClaimedAt: c.in.ClaimedAt, SentAt: c.in.CreatedAt, AnchorAt: c.in.Anchor.At,
+			AnchorID: c.in.Anchor.ID, WeekLocked: c.weekLocked})
 	}
 	return q, nil
 }

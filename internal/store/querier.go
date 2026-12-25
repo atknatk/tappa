@@ -5215,6 +5215,16 @@ type Querier interface {
 	// at one unit a week (the dated unit; a locked week's unit rows cannot move), so a second row is not expected; should
 	// one appear, the newest lock's row is the one (DISTINCT ON). Rides work_week_locks_tenant_unit_week_idx.
 	ListLockedHomeWeeks(ctx context.Context, arg ListLockedHomeWeeksParams) ([]ListLockedHomeWeeksRow, error)
+	// The queues' "Week locked" badge (M17-47q choice 2): of the page's records (@transaction_ids), the candidate unit-weeks
+	// that are locked. A candidate is the week of the record's local day, of the day before and of the day after (the
+	// business's zone; workweek.BusinessDayAt answers one of the three), on the person's home unit on that week's Monday
+	// (the belt's tappa_hr_home_unit, written out: the latest effective_from, then the newest created_at, then the largest
+	// id), locked when that unit-week's newest event is 'lock'. The caller keeps a record only when its READ-TIME business
+	// day (tenant.RecordDays, RecordDay's step) falls in one of its rows' weeks: the set is wider than the badge, never
+	// narrower. A unit-less week has no row. ONE statement per page; the view (M17-04) is inside it twice: the queues' own
+	// predicate on the record, and the home unit's location -- a lock on a unit outside the view is not this reader's to
+	// name. The explicit tenant predicate is on every table it reads (§4.5).
+	ListLockedRecordsOfPage(ctx context.Context, arg ListLockedRecordsOfPageParams) ([]ListLockedRecordsOfPageRow, error)
 	// The business's locked unit-weeks from @from_week on (each unit-week's newest event is a lock): the business-day
 	// writers' lock check (M17-31 choice 11, coarse by level). Rides work_week_locks_tenant_unit_week_idx.
 	ListLockedUnitWeeksFrom(ctx context.Context, arg ListLockedUnitWeeksFromParams) ([]ListLockedUnitWeeksFromRow, error)
@@ -5908,7 +5918,7 @@ type Querier interface {
 	// way, or whose moment has aged past manual.MaxBackdate, is STILL here: it is undecided, and the
 	// focus says "already resolved" / "expired" and offers Reject (§C.5) -- this list does not judge.
 	//
-	// What crosses the boundary is ids, the person's name, the kind, three instants (the claimed moment,
+	// What crosses the boundary is ids (the anchor's too: the queue's "Week locked" badge reads its week, M17-47q), the person's name, the kind, three instants (the claimed moment,
 	// when it was sent, the anchor's moment) and nothing the anchor was judged on. Explicit tenant on
 	// every table it reads (§4.5's belt beside RLS). Bounded by @row_limit (the caller reads one past
 	// its cap to say "more").

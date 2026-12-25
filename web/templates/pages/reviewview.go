@@ -40,6 +40,9 @@ type ReviewItem struct {
 	FocusHref string
 	// Current marks the record in focus. Exactly one item carries it on a non-empty page.
 	Current bool
+	// WeekLocked: the record's own unit-week is locked (M17-47q), so its focus is drawn "Week locked" and without the
+	// decision form. The record stays in the queue (§4.6).
+	WeekLocked bool
 }
 
 // ReviewPager is the phone's way through the page's records, one at a time (M12-28): the
@@ -149,6 +152,11 @@ type ReviewView struct {
 	// are separate words because the database is asked which one it is; collapsing
 	// them was this screen's first version and it fabricated the who.
 	Problem string
+	// Lock is the week lock's refusal (M17-47q choice 1: ?problem=week-locked, unit-changed or unit-busy), in the words
+	// every writer the lock stops says; the zero value draws nothing. Problem is "" beside it.
+	Lock ProblemView
+	// FocusWeekLocked: the record in focus is WeekLocked -- the docket without the form.
+	FocusWeekLocked bool
 	// Was is the outcome ALREADY on record, and it is meaningful only beside
 	// Problem == "yours". Empty otherwise.
 	Was string
