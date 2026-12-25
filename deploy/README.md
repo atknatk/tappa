@@ -7637,6 +7637,11 @@ alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi 
       dört OAuth tablosunu AE kilitler (`00175:26-27`, `:29-32`, `:37`, `:275`). Yapım birkaç saniyeyi aşacaksa aynı kural geçerlidir.
 - [ ] **Geri alma provası** yapıldı (yukarıdaki altı adım); sonuçlar bu bölüme yazıldı.
 - [ ] Migration Job'ı geçti. 00131'in indeks kontrolü tek satır ve iki `t` okur.
+- [ ] **db-role kapısı ve ops oturumları.** Kapı `tappa` veritabanına açık her TCP oturumunu, kendi oturumu dışında, listeler ve
+      `tappa_app` ile `tappa_operator` dışındaki her rolde düşer (`deploy/k8s/36-db-role-check-job.yaml:164`,
+      `scripts/verify-deployment.sh:564-567`). Deploy sırasında `tappa_readonly` ya da `tappa_readwrite` (ADR 0048) oturumu açık
+      tutulmaz; kapı bunlardan birinde kırmızıysa o oturum kapatılır ve kapı yeniden koşulur. Bu iki rol izin listesine **eklenmez**:
+      ikisi de BYPASSRLS'tir (00122, 00123, 00144'ün notları) ve kapının yakalamak için var olduğu şey budur.
 - [ ] Rollout'tan sonra anahtar sayımı `0 / 0` okur. Pod'un açılış satırında `"parity_tenants"` **0**'dır (Faz D).
 - [ ] Her anahtar açılışı ayrı, tarihli kullanıcı sözüyle (yukarıdaki sıra).
 
