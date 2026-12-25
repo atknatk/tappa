@@ -13176,15 +13176,19 @@ Kapanış notunun ilk cümlesi bu ayrımı söyler.
 - **Devir:** Faz F'nin devir notları ve *"Faz F'ye devir — yeri yok"* listesi (M17-41'in kapanış notu taslağı) yeniden okunur. Yerini
   bulmayan madde M17'nin kapanış notundaki *"M17 sonrası"* listesine gider (S7).
 
-**Kapsam — pilot (S3, karar).** Pilot, demo verisi üzerinde bir uçtan uca **senaryo testidir**. Seed'in iki demo işletmesinde,
-CI'ın veritabanında koşar.
+**Kapsam — pilot (S3, karar).** Pilot, demo biçiminde bir uçtan uca **senaryo testidir**, CI'ın veritabanında koşar. Seed'in demo
+işletmelerini kullanmaz: test iki **taze**, demo biçiminde işletme kurar — biri bağlı, öteki bağlı değil ve başka bir holding'de.
+Bu bilinçlidir: seed işletmelerine işaret koymak onları okuyan öteki testleri bozar. Bağlı olmayan işletme Faz F'nin ona hiçbir
+şey değiştirmediğini, cevaplarının baytlarıyla gösterir.
 - **Akış:** bağlı işletmenin sırası: işaret (`op_set_rms_connected`) → `PUT` ve `GET /v1/employees/{ref}/employment` → `GET /v1/shifts`
   → onaylı iznin okuması (M17-45) → bir iptal ve akışta sürüm 2 olayı (`op_set_feed_corrections`, 00168) → `GET /v1/manual-records` →
   M17-47 kapanıştaysa RMS'in hafta kilidi ve kilitli haftaya dokunuş. Son adım anahtarları kapatır: önce akış, sonra işaret.
 - **Kimlik:** bekleyen kapsamların grant'i ürün yolundan doğmaz (`ab6fef2c`), test onu sahip bağlantısıyla tohumlar (M17-44'ün
   `seedPendingGrant` emsali). API anahtarı yolu kapsam sormaz.
-- **Yeni bağımlılık yok.** Testin adı kod yazılırken konur ve bu satıra yazılır; büyük koşuya girer.
-- **Üretim pilotu bu kartın değildir.** Kullanıcı ve ops adımıdır. İşletme başına, deploy'dan sonra, her biri ayrı ve tarihli kullanıcı
+- **Yeni bağımlılık yok.** Testin adı `Pilot_AConnectedBusinessWalksPhaseFAndAnUnconnectedOneKeepsItsBytes`'tır (`Test` önekiyle;
+  ortak dala parti 11'de girer, o güne dek önek yazılmaz); büyük koşuya girer.
+- **Üretim pilotu bu kartın değildir ve bu test onun yerini tutmaz.** Gerçek işletmelerle üretim pilotu satır 21'de kalır; kullanıcı ve
+  ops adımıdır. İşletme başına, deploy'dan sonra, her biri ayrı ve tarihli kullanıcı
   sözüyle yapılır; Q13 kapısına ve H1–H4'e bağlıdır (aşağıda satır 21). M17-37'nin parity yayını emsalidir.
 
 **Kapsam — M17'nin kapanış notu.**
@@ -13222,7 +13226,7 @@ kapalı değildir.
 | 16 | **Kart durum satırları** | Bayat satırlar düzeltilir: M17-53'ün durumu (*"CI bekliyor"*; kodu `f49b2f9d` ile ortak dalda), *Açık sorular*'da Q79, Faz F tablosunun M17-44 ve M17-45 satırları. | yapıcı | açık |
 | 17 | **Devir** | Yukarıdaki *Devir* maddesi; yerini bulmayan madde M17 kapanış notuna (S7). | yapıcı | açık — S7 |
 | 18 | **Adlı bedeller (özet)** | Faz F kartlarının adlı bedelleri tek listede (aşağıda). | yapıcı | açık |
-| 19 | **Pilot senaryo testi** (S3) | Yukarıdaki *Kapsam — pilot*; büyük koşuda yeşil. | yapıcı | açık — kod yok |
+| 19 | **Pilot senaryo testi** (S3) | Yukarıdaki *Kapsam — pilot*: iki taze, demo biçiminde işletme (biri bağlı; öteki bağlı değil, başka bir holding'de), seed işletmeleri değil; büyük koşuda yeşil. Gerçek işletmelerle üretim pilotunun yerini tutmaz (satır 21, kullanıcı/ops). | yapıcı | açık — kod parti 11'de |
 | 20 | **M17'nin kapanış notu** | Yukarıdaki *Kapsam — M17'nin kapanış notu*. | yapıcı · koordinatör | açık |
 | 21 | **Üretim pilotu ve yayın** | Bu kartın kapanış koşulu **değildir**; adıyla açık durur. Q13 kapısı, H1 (canlıya çıkış), H2 (`main`), H3 (işletme başına anahtar), H4 (üretimde OAuth kapsamları); deploy listesinin geri alma provası ve 00168'in üretim kopyasında kilit ölçümü; duyuru metni onayı. Faz D ve E'nin kullanıcı adımları da burada listelenir: parity yayını, T22 (a) sayımı, ADR 0052 *"Faz E kapandı"* kabulü. | kullanıcı · ops | **kullanıcı adımı** |
 
@@ -13247,8 +13251,9 @@ kapalı değildir.
   **Öneri (a):** U6/U10/U12 kapanış gününe dek gelmezse M17-47 kapanıştan çıkar ve Faz F *"D6 hariç kapandı"* diye yazılır. Çıkanlar:
   D6 (a) (RMS kilidi ve geç dokunuşun `flag`'i), panelin bağlı işletmedeki kilit kapanışı, `weeks:write`, 00176, motor adımı ve vakaları.
   M17-47q M17-47'yi beklemeden indi. (b) kapanış M17-47'yi bekler.
-- **S3 — Pilot. karar (koordinatör yetkisiyle, 2026-12-25): (a)** demo verisi üzerinde senaryo testi (*Kapsam — pilot*). Üretim pilotu
-  kullanıcı ve ops adımıdır, Q13 ve H1–H4'e bağlıdır (satır 21). Gerekçe: README'nin Q13 kapısı M17'nin, Faz F dahil, `main`'e
+- **S3 — Pilot. karar (koordinatör yetkisiyle, 2026-12-25): (a)** iki taze, demo biçiminde işletmeyle senaryo testi — biri bağlı, öteki bağlı
+  değil ve başka bir holding'de; seed işletmeleri değil (*Kapsam — pilot*). Test üretim pilotunun yerini tutmaz; gerçek işletmelerle
+  üretim pilotu kullanıcı ve ops adımıdır, Q13 ve H1–H4'e bağlıdır (satır 21). Gerekçe: README'nin Q13 kapısı M17'nin, Faz F dahil, `main`'e
   birleştirilmeyeceğini söyler; üretim pilotu bu kartın içinde yapılamaz.
 - **S4 — CLAUDE.md §3'ün Faz F satırları.** *Tür: kullanıcı sorusu* (Q88/Q91/Q96 usulü). **Öneri (a):** kapanışta yapıcı önerir,
   kullanıcı onaylar, ayrı `docs(claude)` commit'iyle yazılır. (b) satırsız kalır.
