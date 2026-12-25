@@ -437,11 +437,15 @@ func TestSignupProvision_IsInvisibleToEveryOtherTenant(t *testing.T) {
 	// --- the probe: inside the OTHER tenant's context, look for the new one -------
 	type counts struct{ tenants, locations, admins, trail int }
 	var seen counts
+	// The VAT is read BEFORE the probe's transaction (T34): read inside it, the helper's own WithTenant asked the
+	// pool for a second connection while this goroutine held the first. On a saturated pool that wait has no
+	// deadline, and a failed acquire's t.Fatalf runs Cleanup's DB.Close, which waits for the held connection: either
+	// way the suite hung instead of failing.
+	vat := newBusinessVAT(t, data, newBusiness.TenantID)
 	if err := data.WithTenant(ctx, other.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		// NO tenant_id PREDICATE ANYWHERE BELOW. The only thing that can return zero
 		// here is the row-level policy.
-		if e := tx.QueryRow(ctx, `SELECT count(*) FROM tenants WHERE vat_number = $1`,
-			newBusinessVAT(t, data, newBusiness.TenantID)).Scan(&seen.tenants); e != nil {
+		if e := tx.QueryRow(ctx, `SELECT count(*) FROM tenants WHERE vat_number = $1`, vat).Scan(&seen.tenants); e != nil {
 			return e
 		}
 		if e := tx.QueryRow(ctx, `SELECT count(*) FROM locations WHERE name = 'Front door'`).
@@ -488,7 +492,8 @@ func TestSignupProvision_IsInvisibleToEveryOtherTenant(t *testing.T) {
 }
 
 // newBusinessVAT reads a tenant's VAT number from inside its own context, so the
-// isolation probe above can look for a value that genuinely identifies one row.
+// isolation probe above can look for a value that genuinely identifies one row. It opens
+// its own transaction: call it outside any other (T34).
 func newBusinessVAT(t *testing.T, data *db.DB, tenantID uuid.UUID) string {
 	t.Helper()
 	var vat string
