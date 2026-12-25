@@ -103,8 +103,11 @@ func TestQueueDB_TheBadgeIsWiredAndAFailedReadCostsOnlyTheBadge(t *testing.T) {
 			}
 		}
 		var anchor uuid.UUID
-		if e := tx.QueryRow(ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, type, occurred_at, verdict, channel, trust)
-		                          VALUES ($1, $2, $3, 'in', $4, 'ok', 'nfc', 100) RETURNING id`, tenantID, employee, venue, anchorAt).Scan(&anchor); e != nil {
+		// A claim's anchor carries the business day the tap path stamped (00068: an anchor without one is refused):
+		// Thursday 4 June from 05:00, the default cutoff.
+		if e := tx.QueryRow(ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, type, occurred_at, verdict, channel, trust, business_day_start)
+		                          VALUES ($1, $2, $3, 'in', $4, 'ok', 'nfc', 100, $5) RETURNING id`,
+			tenantID, employee, venue, anchorAt, time.Date(2026, time.June, 4, 5, 0, 0, 0, zone)).Scan(&anchor); e != nil {
 			return e
 		}
 		return tx.QueryRow(ctx, `INSERT INTO punch_claims (tenant_id, employee_id, anchor_transaction_id, kind, claimed_at)
@@ -114,7 +117,7 @@ func TestQueueDB_TheBadgeIsWiredAndAFailedReadCostsOnlyTheBadge(t *testing.T) {
 	}
 	// The dated home unit (M17-08) the badge reads, written as the owner's backfill row.
 	if _, err := owner.Exec(ctx, `INSERT INTO employee_unit_assignments (tenant_id, employee_id, location_id, effective_from, source)
-	                              VALUES ($1, $2, $3, '2026-05-01'::date, 'backfill')`, tenantID, employee, venue); err != nil {
+	                              VALUES ($1, $2, $3, '2026-04-27'::date, 'backfill')`, tenantID, employee, venue); err != nil {
 		t.Fatalf("the unit row: %v", err)
 	}
 
