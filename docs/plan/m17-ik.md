@@ -11086,6 +11086,35 @@ Var olan üç akış testi değişmeden yeşil kalır.
 - Webhook ile manuel kayıt bildirimi.
 - `_from` öncesine geriye dönük okuma.
 
+> **M17-53 uygulama notu (2026-12-25, dal `m17-53-records`; taban Faz F'nin birleşik ucu `7e74e598`).**
+> - **Uç:** `GET /v1/manual-records` (`internal/handler/api/manualrecords.go`), okuma `ledger.Reader.ManualRecords`
+>   (`internal/domain/ledger/manualrecords.go`, sorgu `db/queries/manualrecords.sql`). Öğenin `id`'si `punchwire`'ın `pch_`'idir
+>   (`punch_events.punch_id` `transactions`'a bağlıdır; manuel kayıt bir `transactions` satırıdır). `routeScopes`'ta
+>   `manual-records:read`; yeni test `TestScopes_EveryKnownScopeOpensARoute` (CONTROL: ekilmiş kapsam).
+> - **Anahtar:** sütun M17-46'nın 00168'i değil, 00166'nın `feed_corrections_from`'udur (ölçüldü; `tappa_app` 00001'in tablo
+>   düzeyi SELECT'iyle okur, 00168'in testi bunu sabitler). Okuyucu `GetTenantFeedCorrectionsFrom` (`db/queries/tenants.sql`,
+>   `GetTenantRMSConnected`'ın biçimi: açık `id = @tenant_id` + RLS, satır yoksa hata); uygulaması `tenant.FeedCorrections`,
+>   okumanın kendi işleminde ve sınırında (`tenant.APIReadTimeout`); `main.go` `records.UseCorrectionsSwitch` ile bağlar. Gerçek
+>   anahtarın testi `TestManualRecordsDB_TheOperatorsSwitch` (kapalı, açılmış, başka işletmenin bağlamı RLS hatası).
+> - **Cevap sırası (seçim 8):** sorgu bozuksa yalnız anahtar okunur (`ManualRecordsOpen`): kapalı işletme sorgusu ne olursa olsun
+>   404'tür. İmlecin anı aralığın günlerine (± 48 sa) sınanır, dışı 400 (§7).
+> - **Uçtan uca (Kabul 2):** `TestAPIWiring_APanelManualRecordReachesTheShippedSurface` kaydı panelin manuel giriş yolundan
+>   yazar: `run()`'ın panele verdiği `manual.Recorder`, `manualEntryRecord`'un profil şubesi formundaki çağrısıyla (yazar
+>   oturumdan, mekân seçilmemiş → `InsertManualTransaction`); okuma gönderilen `/v1` yüzeyinden. **Fark:** panelin HTTP oturumu
+>   bu testte yoktur (`cmd/tappa`'da gerçek DB'li panel düzeneği yok); yazan nesne ve çağrı panelinkidir.
+> - **OpenAPI ve rehber:** örnek hikâyede KF'nin günü (`listManualRecords 200`); rehber 8. baskı, §9.5 (yeni üst bölüm değil —
+>   §10–14 yeniden numaralanmaz), §6.1'in cümlesi, §13.2 ve §13.9. Anahtarın adı rehberde 7. baskının *"corrections"*'ıdır.
+> - **EXPLAIN (seçim 7), rota birleşmeden önce:** yöntem — kendi atılabilir Postgres 17 container'ı (dev DB'ye dokunulmadı),
+>   00167'ye kadar migration; iki işletme × 2.000.000 dokunuş (3 yıl, 47 sn arayla), işletme başına 40.000 manuel (%2), 95.238
+>   karar, 3.636 iptal, `ANALYZE`; sorgu sqlc'nin ürettiği metin, `tappa_app` + RLS altında `PREPARE`/`EXECUTE`, custom ve generic
+>   plan ayrı ayrı. 31 günlük pencere (~57.000 dokunuş, 1.139 manuel), sayfa 501: custom 20,1 ms (`transactions_tenant_occurred_idx`
+>   bitmap), generic 20,2 ms (aynı indeks, sıralı tarama + artımlı sıralama). En kötü durum, eşleşmeyen pencere (56.987 satır
+>   süzülür): 12,3 / 11,8 ms. Maliyet işletmenin 31 gündeki dokunuş sayısıyla doğrusal; sınır 5 sn. **Kısmi indeks gerekmez;
+>   M17-53'ün migration'ı yoktur.**
+> - **Açık:** Kabul 10 (duyuru) kullanıcının onaylı metnini bekler — `adminauth.PrefFeedCorrectionsAnnouncement` (00168) ayrılmıştır,
+>   onaya dek hiçbir şey çizmez. Birleşme commit'i (`0d74cb3c`) rehberin ve OpenAPI'nin anahtar cümlesini 7. baskının adına
+>   eşleyen küçük düzeltmeyi taşır.
+
 ---
 
 ## Kabul testleri eşlemesi (PAGES §D)
