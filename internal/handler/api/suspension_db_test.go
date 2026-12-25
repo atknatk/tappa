@@ -307,6 +307,8 @@ func s47Cells() []s47Cell {
 		{"GET punches", http.MethodGet, "/v1/punches", func(s47Fixture) string { return "/v1/punches?scope=employer" }, none, 200, true},
 		{"GET directory", http.MethodGet, "/v1/directory", func(s47Fixture) string { return "/v1/directory" }, none, 200, true},
 		{"GET timesheets", http.MethodGet, "/v1/timesheets", func(s47Fixture) string { return "/v1/timesheets?from=2026-11-02&to=2026-11-08" }, none, 200, true},
+		// M17-53: a read, open while suspended (the probe's "suspended is open"); its 200 needs the switch, set below.
+		{"GET manual-records", http.MethodGet, "/v1/manual-records", func(s47Fixture) string { return "/v1/manual-records?from=2026-11-02&to=2026-11-08" }, none, 200, true},
 		{"GET business", http.MethodGet, "/v1/business", func(s47Fixture) string { return "/v1/business" }, none, 200, true},
 		{"GET openapi.yaml", http.MethodGet, "/v1/openapi.yaml", func(s47Fixture) string { return "/v1/openapi.yaml" }, none, 200, true},
 		{"GET guide.md", http.MethodGet, "/v1/guide.md", func(s47Fixture) string { return "/v1/guide.md" }, none, 200, true},
@@ -371,12 +373,13 @@ func TestSuspension_TheSection47Table(t *testing.T) {
 	w := newPunchWorld(t, unmetered, wiredEmployment(t))
 	r := w.r
 	cells := s47Cells()
-	// The employment cells' gate (00166's mark), on both businesses: what the table measures is the suspension.
+	// The employment cells' gate and the manual records' switch (00166's two marks), on both businesses: what the table
+	// measures is the suspension. The cleanup clears both in one statement (00166's CHECK: no switch without the RMS mark).
 	for _, b := range []uuid.UUID{w.kf.id, w.km.id} {
-		w.exec(`UPDATE tenants SET rms_connected_at = clock_timestamp() WHERE id = $1`, b)
+		w.exec(`UPDATE tenants SET rms_connected_at = clock_timestamp(), feed_corrections_from = clock_timestamp() WHERE id = $1`, b)
 	}
 	t.Cleanup(func() {
-		if _, err := r.owner.Exec(context.Background(), `UPDATE tenants SET rms_connected_at = NULL WHERE id = ANY ($1)`,
+		if _, err := r.owner.Exec(context.Background(), `UPDATE tenants SET feed_corrections_from = NULL, rms_connected_at = NULL WHERE id = ANY ($1)`,
 			[]uuid.UUID{w.kf.id, w.km.id}); err != nil {
 			t.Errorf("cleanup the RMS marks: %v", err)
 		}
