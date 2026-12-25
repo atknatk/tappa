@@ -14,9 +14,11 @@
 -- no operator object).
 --
 -- Built inside goose's transaction (not CONCURRENTLY): it takes a SHARE lock on planned_shifts for the build, so a
--- replace-day waits for it; taps never read the plan and do not. The table is young (M17-12) and holds a few weeks of
--- slices per business; the size past which an index needs CONCURRENTLY in a migration of its own is in
--- deploy/README.md.
+-- replace-day waits for it; taps never read the plan and do not. lock_timeout bounds only the wait for the lock: once
+-- held, the SHARE lock lasts the whole build. No threshold is measured for planned_shifts yet (00054/00056/00059 have
+-- theirs in deploy/README.md). The table is append-only and a replace-day rewrites a day under new ids, so it grows
+-- faster than the plan; count its rows in production before the deploy, and if the build would hold replace-days for
+-- more than a few seconds, a CONCURRENTLY file of its own comes first (deploy/README.md's 00056 rule).
 --
 -- 🔴 lock_timeout 1 s, THE FIRST STATEMENT (00054's rule, deploy/README.md): behind an open plan write the build gives
 -- up with 55P03 instead of queueing every later replace-day behind its SHARE lock

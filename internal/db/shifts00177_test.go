@@ -63,14 +63,22 @@ func TestShifts00177_ThePeriodIndexGoesBack(t *testing.T) {
 // TestShifts00177_GivesUpAfterASecondBehindAnOpenWrite (00054's rule, deploy/README.md): 00177's first statement is SET
 // LOCAL lock_timeout = '1s', so behind an open plan write the index build gives up with 55P03 after about a second
 // instead of queueing every later replace-day behind its SHARE lock. Measured with 00177's own Up (the index renamed, so
-// the existing one does not answer first) while the application's connection holds planned_shifts' ROW EXCLUSIVE lock --
-// the lock a replace-day's INSERT takes -- open.
+// the existing one does not answer first) while another owner connection holds planned_shifts' ROW EXCLUSIVE lock -- the
+// lock a replace-day's INSERT takes -- open. The owner holds it, not tappa_app: LOCK TABLE asks for a table-level
+// privilege, and tappa_app's INSERT on planned_shifts is column-level (00142), so its LOCK would be a 42501.
 //
 // MUTANT (by reading, 00056's measured twin): the SET LOCAL removed -> the build waits for the holder (released after
 // 4 s), red.
 func TestShifts00177_GivesUpAfterASecondBehindAnOpenWrite(t *testing.T) {
-	d := appDB(t)
-	tenantID, _ := m11Tenant(t, d)
+	holderConn, err := pgx.Connect(context.Background(), opOwnerDSN(t))
+	if err != nil {
+		t.Fatalf("connect the holder as the owner: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := holderConn.Close(context.Background()); err != nil {
+			t.Errorf("close the holder: %v", err)
+		}
+	})
 	ctx, tx := opTx(t)
 	up, _ := opMigrationSections(t, planDayIndexFile)
 	first, build := strings.Index(up, "SET LOCAL lock_timeout = '1s';"), strings.Index(up, "CREATE INDEX planned_shifts_tenant_date_idx")
@@ -82,14 +90,20 @@ func TestShifts00177_GivesUpAfterASecondBehindAnOpenWrite(t *testing.T) {
 	held, release := make(chan struct{}), make(chan struct{})
 	holder := make(chan error, 1)
 	go func() {
-		holder <- d.WithTenant(context.Background(), tenantID, func(ctx context.Context, htx pgx.Tx) error {
-			if _, err := htx.Exec(ctx, `LOCK TABLE planned_shifts IN ROW EXCLUSIVE MODE`); err != nil {
+		holder <- func() error {
+			bg := context.Background()
+			htx, err := holderConn.Begin(bg)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = htx.Rollback(bg) }() // the lock is held only until here, and nothing was written
+			if _, err := htx.Exec(bg, `LOCK TABLE public.planned_shifts IN ROW EXCLUSIVE MODE`); err != nil {
 				return err
 			}
 			close(held)
 			<-release
 			return errors.New("rolled back on purpose")
-		})
+		}()
 	}()
 	select {
 	case <-held:

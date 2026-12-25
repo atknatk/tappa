@@ -32,8 +32,10 @@ LOCK TABLE public.oauth_clients, public.oauth_grants, public.oauth_codes, public
 -- scratch table whose columns mirror the real ones' names and type, and each real CHECK must deparse to its scratch twin
 -- (NOT VALID is not part of the state). The scratch table is temporary and dropped right after the check (ON COMMIT
 -- DROP is the belt; the explicit DROP is also what keeps sqlc, which reads the migrations as the schema, from generating
--- a model of it). 00174 and 00175 check 00173's texts the same way.
-CREATE TEMP TABLE IF NOT EXISTS m00173_expected_scope_checks (
+-- a model of it). A table of that name already in the session is an error, never the source of the expected texts. The
+-- DROP is unqualified because sqlc cannot resolve pg_temp; pg_temp is searched first for relations, so it names the
+-- scratch table. 00174 and 00175 check 00173's texts the same way.
+CREATE TEMP TABLE m00173_expected_scope_checks (
     allowed_scopes text[],
     scopes         text[],
     CONSTRAINT m00173_clients CHECK (
