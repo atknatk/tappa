@@ -8,6 +8,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -21,10 +22,19 @@ import (
 	"github.com/atknatk/tappa/internal/oauth"
 )
 
-// openManualRecords opens b's switch the way the operator's two op_* leave it: the RMS connection first, the feed's
-// corrections from the database's clock (00166's CHECK needs the first for the second).
+// openManualRecords opens b's switch from a closed one the way the operator's two op_* leave it: the RMS connection
+// first, the feed's corrections from the database's clock (00166's CHECK needs the first for the second). The writer is
+// this fixture's SQL, not op_set_feed_corrections: on an open switch the operator keeps the instant, this moves it. Both
+// marks are cleared when the test ends -- 00166's Down refuses over a mark, as every test of this package that sets one
+// leaves none behind.
 func (w *punchWorld) openManualRecords(b punchBiz) {
 	w.r.t.Helper()
+	t := w.r.t
+	t.Cleanup(func() {
+		if _, err := w.r.owner.Exec(context.Background(), `UPDATE tenants SET feed_corrections_from = NULL, rms_connected_at = NULL WHERE id = $1`, b.id); err != nil {
+			t.Errorf("cleanup the switch: %v", err)
+		}
+	})
 	w.exec(`UPDATE tenants SET rms_connected_at = coalesce(rms_connected_at, clock_timestamp()), feed_corrections_from = clock_timestamp() WHERE id = $1`, b.id)
 }
 
@@ -118,8 +128,8 @@ func TestManualRecordsAPI_APeerVenueRecordNeverLeavesThroughAToken(t *testing.T)
 	}
 }
 
-// TestManualRecordsAPI_TheSwitchClosedOpenedClosedAndReopened (acceptance 5, the real switch through the shipped
-// chain): before the operator opens it the route is 404 -- not an empty page; opened, the record entered after is
+// TestManualRecordsAPI_TheSwitchClosedOpenedClosedAndReopened (acceptance 5, the switch's real column read through the
+// shipped chain; its writer is the fixture's SQL, op_set_feed_corrections is internal/db's): before the operator opens it the route is 404 -- not an empty page; opened, the record entered after is
 // listed; closed, 404 again; opened again, the switch's instant is the new one, so the first window's record and the
 // one entered while it was closed are no longer listed and only the record entered after the reopening is (the card:
 // closing and reopening moves _from to the new instant).

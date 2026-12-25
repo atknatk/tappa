@@ -11117,10 +11117,11 @@ Var olan üç akış testi değişmeden yeşil kalır.
 >   lehine düştü (ölçüldü: ortak tabandan beri C'nin eklediği satırlardan kaybolan yalnız bu 16'sı; koordinatör onayladı). Aynı
 >   commit rehberin ve OpenAPI'nin anahtar cümlesini 7. baskının adına (*"turns on corrections"*) eşleyen küçük düzeltmeyi taşır.
 >   Birleşme commit'inin gövdesi bunu söylemez; commit yeniden yazılmadı (amend yok), kayıt buradadır.
-> - **Güvenlik denetimi (push öncesi):** kritik ve yüksek bulgu yok; bir orta, üç düşük test boşluğu kapandı. OAuth `own_only`'yi
+> - **Güvenlik denetimi (push öncesi):** kritik ve yüksek bulgu yok; bir orta, üç düşük test boşluğu testle kapatıldı, CI'da doğrulanacak. OAuth `own_only`'yi
 >   ve sahanın görmediği eş mekân kaydını gerçek zincirden `TestManualRecordsAPI_APeerVenueRecordNeverLeavesThroughAToken`
->   ölçer; anahtarın kapalı / açık / kapatılmış / yeniden açılmış hâllerini gerçek anahtarla
->   `TestManualRecordsAPI_TheSwitchClosedOpenedClosedAndReopened` ölçer; imlecin bağ ve an kontrolünü ayrı ayrı
+>   ölçer; anahtarın kapalı / açık / kapatılmış / yeniden açılmış hâllerini anahtarın gerçek sütunu ve
+>   gerçek okuyucusuyla `TestManualRecordsAPI_TheSwitchClosedOpenedClosedAndReopened` ölçer (yazar fikstürün SQL'idir; operatörün
+>   yeniden açmasının `_from`'u taşıması `op_set_feed_corrections`'ın ve `internal/db` testlerinin işidir); imlecin bağ ve an kontrolünü ayrı ayrı
 >   `TestManualRecords_TheQueryChecksTheCursorsBindingAndItsInstantApart` ölçer. Üçü yerelde koşmadı; ilk koşu CI'dadır.
 
 ---
