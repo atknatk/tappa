@@ -11571,10 +11571,14 @@ CONTROL taşır.
    - Basış kilide çarparsa ekranın kilit cevabını alır, 500 değil.
 3. Rozet okuyucusu (sorgu sayacı, karar (koordinatör yetkisiyle, 2026-12-25)): kilitli aday yoksa 1 ifade; varsa sayfa boyundan
    bağımsız 3 ifade (küme + dilim + kişilerin gün dönümleri); asla kayıt başına değil. Okuma anının iş günü (`tenant.RecordDay`)
-   Go'daki çözücüden geldiği için tek ifadeye sığmaz. Kapsam dışı şubenin kaydını döndürmez; CONTROL: merkez görünümü döndürür.
+   Go'daki çözücüden geldiği için tek ifadeye sığmaz. SAVEPOINT ve RELEASE sayıya girmez: ikisi kuyruk okuyucusunun çerçevesidir
+   (okuma düşerse yalnız rozet düşer), rozetin okuması değildir. Kapsam dışı şubenin kaydını döndürmez; CONTROL: merkez görünümü
+   döndürür.
 4. `ErrUnitChanged` ve `ErrUnitBusy` de 500 değildir.
-5. Holding'siz işletmenin kuyruk sayfası, kilitli hafta yokken bayt bayt aynıdır (`TestHoldinglessPanels_AreByteIdenticalToTheGolden`
-   yeşil kalır).
+5. Kilitli hafta yokken kuyruk sayfaları ve manuel kayıt formu bayt bayt aynıdır. Ölçüsü M17-04'ün kapsam goldenidir
+   (`TestScopeGolden_OwnerAndHeadOfficeAnswerAsBeforeTheCard`: sahip ve merkez için review, claims ve manual sayfaları dahil);
+   goldenler yeniden yazılmaz. `TestHoldinglessPanels_AreByteIdenticalToTheGolden` yalnız rapor ve anomali sayfalarını kapsar,
+   o da yeşil kalır.
 
 ---
 
