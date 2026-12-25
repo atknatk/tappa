@@ -665,7 +665,7 @@ func TestOAuthRequest_AnUnreadableScopeSetIsRefused(t *testing.T) {
 		"a string":           `"sb":"3"`,
 		"an array":           `"sb":[0,1]`,
 		"past 64 bits":       `"sb":18446744073709551616`,
-		"an unknown key":     `"sb0":3`,
+		"an unknown key":     `"sb":3,"sb0":3`,
 		"the bits and words": `"sb":3,"s":["employees:read","timesheets:read"]`,
 	} {
 		if got, err := h.OpenRequest(signWire(h, labelRequest, head+sb+tail), now); err != ErrRequestInvalid || got.Scopes != nil {

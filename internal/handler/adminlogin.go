@@ -1229,9 +1229,11 @@ func readFailedProblem(r *http.Request) pages.ProblemView {
 // address shield and before anything is minted:
 //
 //	no cookie       the form, exactly as before -- zero database work.
-//	live session    303 to where a completed sign-in lands (landingAfterSignIn: the
+//	live session    303 to where a completed sign-in lands (landAfterSignIn: the
 //	                panel, or a pending app consent), no sign-in state minted. Even
 //	                with ?recovered=1: the sentence is for somebody about to sign in.
+//	                A pending request cookie that does not open is cleared and
+//	                answered with the consent's 400 "start again" page instead.
 //	dead cookie     the form, and the cookie is cleared. requireLogin sends a dead
 //	                cookie here without clearing it; clearing it HERE is what keeps
 //	                GET /admin -> login from resolving it again on every load.
@@ -1271,7 +1273,7 @@ func (a *AdminAuth) loginPageSignedIn(w http.ResponseWriter, r *http.Request) {
 		a.renderLoginForm(w, r)
 		return
 	}
-	a.redirect(w, a.landingAfterSignIn(r, "/admin"))
+	a.landAfterSignIn(w, r, "/admin")
 }
 
 // loginPageWithoutSession is LoginPage's answer to a panel cookie that did not
@@ -1694,7 +1696,7 @@ func (a *AdminAuth) completeLogin(w http.ResponseWriter, r *http.Request, ip str
 	// (ADR 0031 §5.15).
 	a.log.Info("panel sign-in", "admin_user_id", v.AdminUserID, "ip", ip, "path", "legacy")
 	// A pending app consent (issue #37, ADR 0047 §4.2) lands on its ONE fixed continue path.
-	a.redirect(w, a.landingAfterSignIn(r, "/admin"))
+	a.landAfterSignIn(w, r, "/admin")
 }
 
 // failLogin is the SINGLE exit for every credential failure.

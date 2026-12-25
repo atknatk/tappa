@@ -175,6 +175,13 @@ func (a *AdminAuth) oauthRequestGate(next http.Handler) http.Handler {
 			return
 		}
 		if err != nil {
+			// One line, a closed class and the app's public id -- never the request, its state or the
+			// error's text (ADR 0047 §7.4).
+			class := "encode"
+			if errors.Is(err, oauth.ErrRequestInvalid) {
+				class = "scopes"
+			}
+			a.log.Error("panel: the pending app request could not be sealed", "class", class, "client_id", oauth.ClientIDOf(v.Client.ID))
 			a.renderProblem(w, r, http.StatusServiceUnavailable, problemOAuthUnavailable)
 			return
 		}
@@ -435,19 +442,27 @@ func (a *AdminAuth) oauthDeny(w http.ResponseWriter, r *http.Request) {
 	a.redirect(w, oauth.ErrorRedirect(p.req.RedirectURI, oauth.ErrorAccessDenied, p.req.State, a.issuer()))
 }
 
-// landingAfterSignIn is where a sign-in or a switch sends the browser: /continue when it holds a valid
-// pending request (§4.2: ONE fixed path, never read from the request -- no open redirect), else
-// fallback.
-func (a *AdminAuth) landingAfterSignIn(r *http.Request, fallback string) string {
+// landAfterSignIn answers a sign-in or a switch (and the sign-in page of a signed-in browser). A
+// pending request that opens: a 303 to /continue (§4.2: ONE fixed path, never read from the request --
+// no open redirect). No pending cookie: a 303 to fallback, as before. A pending cookie that is THERE
+// but does not open -- expired, tampered, or of the cookie's earlier shape (ADR 0047's note of
+// 2026-12-25) -- is cleared and answered with the consent's own 400 "start again from the app" page:
+// the person came for an app, and a silent landing on the panel would lose that without a word. The
+// sign-in itself stands (its session cookie is already written); nothing is shared.
+func (a *AdminAuth) landAfterSignIn(w http.ResponseWriter, r *http.Request, fallback string) {
 	if a.oauth == nil {
-		return fallback
+		a.redirect(w, fallback)
+		return
 	}
 	c, err := r.Cookie(oauth.RequestCookieName)
 	if err != nil {
-		return fallback
+		a.redirect(w, fallback)
+		return
 	}
 	if _, err := a.oauth.Hasher().OpenRequest(c.Value, a.oauthNow()); err != nil {
-		return fallback
+		a.short.clear(w, oauth.RequestCookieName)
+		a.renderProblem(w, r, http.StatusBadRequest, problemOAuthChanged)
+		return
 	}
-	return oauthContinueHref
+	a.redirect(w, oauthContinueHref)
 }

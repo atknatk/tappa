@@ -1769,10 +1769,24 @@ ADR'yi **bloklamayan**, uygulama turunun gerçek testleriyle doğrulanacak notla
   tutmaz. Aynı gövde yeni etiketle imzalanmış olsa da bilinmeyen alan (`"s"`) olarak reddedilir. İki yol da `ErrRequestInvalid`'dir.
   Panel bunu süresi dolmuş çerezle **aynı** cevapla karşılar: 400 ve *"This request changed — start again from the app"* sayfası
   (`problemOAuthChanged`, `internal/handler/oauthconsent.go`'nun `readPending`'i). 500 yoktur, yönlendirme yoktur, kod yazılmaz,
-  kısmi onay yoktur. Girişten sonraki yönlendirme (`landingAfterSignIn`) açılmayan çerezde `/admin`'e düşer.
-  `TestOAuthConsentDB_ADeniedOrRecheckedRequest` cümleyi süresi dolmuş ve kurcalanmış çerezde sabitler. **Adlandırılmış bedel:**
-  rollout penceresinde (en çok çerezin 10 dakikalık ömrü) bir pod'un yazdığı çerezi öteki sürümün pod'u açamaz (iki yönde de imza
-  ve alan farklıdır). O kullanıcı uygulamadan yeniden başlar; hiçbir şey paylaşılmaz.
+  kısmi onay yoktur. **Girişten ve işletme geçişinden sonra da aynı cevap** (`landAfterSignIn`; koordinatör kararı 2026-12-25):
+  bekleyen istek çerezi **varsa ama açılmıyorsa** (eski biçim, süresi dolmuş, kurcalanmış) çerez silinir ve aynı 400 sayfası
+  döner — sessizce `/admin`'e düşmek kişinin uygulama için geldiğini söylemeden kaybettirirdi. Giriş kendisi geçerlidir (oturum
+  çerezi yazılmıştır), hiçbir şey paylaşılmaz. Çerez hiç yoksa iniş eskisi gibi `/admin`'dir (geçişte işlemler sayfası); geçerli
+  çerez `/continue`'ya gider. Oturumlu tarayıcının giriş sayfası (T318) da bu yoldan geçer. Testler:
+  `TestOAuthConsentDB_ADeniedOrRecheckedRequest` (onay POST'u, süresi dolmuş ve kurcalanmış çerez),
+  `TestOAuthConsentDB_ASignInWithAnUnopenablePendingRequestStartsAgain` (giriş: eski biçim ve süresi dolmuş çerez; çerezsiz `/admin`;
+  CONTROL: geçerli çerez onaya devam eder), `TestOAuthConsentDB_AnIdentitySignInLandsOnContinue` (kimlik girişi: süresi dolmuş
+  çerez), `TestOAuthConsentDB_ASignedInSignInPageLandsOnAPendingConsent` (T318). İşletme geçişi aynı fonksiyonu çağırır; açılmayan
+  çerezle ayrıca sürülmez (adlandırılmış boşluk). Sayfanın düğmesi *"Go to sign in"*'dir (istek bağlamında oturum henüz canlı
+  değildir); basılınca T318 yolu panele götürür.
+- **Adlandırılmış bedel — tam olarak.** (1) Geçişten önceki 10 dakikada açılmış istekler: eski binary'nin yazdığı her bekleyen
+  çerez (ömrü `Max-Age=600`, yani geçişten en çok 10 dakika öncesine kadar açılmış istekler) yeni binary'de açılmaz; o kişi
+  onayda, girişte ya da geçişte *"start again from the app"* sayfasını görür ve uygulamadan yeniden başlar. (2) Kısa pod örtüşmesi:
+  rollout süresince eski ve yeni pod'lar birlikte hizmet verir; bir isteğin çerezini bir sürüm yazıp ötekisi okursa iki yönde de
+  açılmaz (eski pod `"sb"`'yi bilinmeyen alan sayar ve v2 imzasını tutmaz; yeni pod v1 imzasını tutmaz). (3) Geri alma da aynı
+  bedeli öder: binary geri alınırsa yeni binary'nin yazdığı ve hâlâ ömrü olan çerezler eski binary'de açılmaz. Üç durumda da kayıp
+  yalnız bekleyen istektir; onay, kod ve token yazılmaz, var olan bağlantılar etkilenmez.
 - **Boyut testi (§4.2, L3).** `TestOAuthRequest_TheCookieHasASizeBound` en kötü durumu `scopeBits`'in uzunluğundan hesaplar (listenin
   her biti dolu, 512 baytlık URI, JSON'un ikiye katladığı 1024 baytlık `state`). Ayrıca 16 konum için hesaplar; ikisinden biri
   3900'ü aşarsa düşer. Gerçek yolun mühürlediği değer hesaplanana eşittir. Sekiz ve on altı konumun ölçüsü (3686, 3688) sabittir.
