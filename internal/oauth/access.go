@@ -141,7 +141,9 @@ type ConnectedApp struct {
 	AppName string
 	// AppDisabled: the operator turned the app off -- "This app was turned off by Taptime" (§11.4).
 	AppDisabled bool
-	Scopes      []string
+	// Scopes is what the connection can do now: the grant's scopes the app still has (the resolver cuts the rest at
+	// use, 00167). When the app cannot be resolved its live set is unknown and the grant's scopes are shown.
+	Scopes []string
 	// ApprovedBy is the approving membership's name; ApproverDisabled its "Approver disabled" pill
 	// (the grant is the business's, not the person's -- §12, DÜŞÜK-7).
 	ApprovedBy       string
@@ -208,6 +210,9 @@ func (s *Server) ListConnectedApps(ctx context.Context, tenantID, adminID uuid.U
 			seen[a.ClientID] = n
 		}
 		out.Apps[i].AppName, out.Apps[i].AppDisabled = n.Name, n.Disabled
+		if n.Resolved {
+			out.Apps[i].Scopes = Intersect(a.Scopes, n.AllowedScopes)
+		}
 	}
 	return out, nil
 }
@@ -216,6 +221,9 @@ func (s *Server) ListConnectedApps(ctx context.Context, tenantID, adminID uuid.U
 type ResolvedName struct {
 	Name     string
 	Disabled bool
+	// Resolved: the registry row was read, so AllowedScopes is the app's live set.
+	Resolved      bool
+	AllowedScopes []string
 }
 
 // nameOf resolves one app for a list. A failed lookup is logged and leaves the name empty: the
@@ -229,7 +237,7 @@ func (s *Server) nameOf(ctx context.Context, id uuid.UUID) ResolvedName {
 		}
 		return ResolvedName{}
 	}
-	return ResolvedName{Name: r.Name, Disabled: r.DisabledAt != nil}
+	return ResolvedName{Name: r.Name, Disabled: r.DisabledAt != nil, Resolved: true, AllowedScopes: Canonical(r.AllowedScopes)}
 }
 
 // Disconnect is the owner's Disconnect (§12): in the session's tenant, the actor re-read as an active

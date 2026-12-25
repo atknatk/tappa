@@ -22,8 +22,11 @@ import (
 // employment:write; employees:write does not open them -- the coordinator's 10 (ii)). The base PUT /v1/employees/{ref}
 // and its body are unchanged.
 //
-// IT OPENS ONLY FOR A BUSINESS CONNECTED TO ITS RMS (M17-42's flag): elsewhere both routes answer the unknown-route 404,
-// the same bytes as a path nobody registered, before the body is read.
+// IT OPENS ONLY FOR A BUSINESS CONNECTED TO ITS RMS (M17-42's flag): elsewhere a request that passes the credential and
+// the scope (and, for the PUT, the no-query check) answers the unknown-route 404, the same bytes as a path nobody
+// registered, before the body is read. The gate is in the handler, after the group's middleware: a token without
+// employment:read / employment:write is 403 insufficient_scope at an unconnected business too, so the scope check, not
+// this gate, is what such a caller sees.
 //
 // THE PUT REPLACES, WITH TWO NAMED EXCEPTIONS (EK 2 (C)): a left-out locationRef or payType changes nothing; their
 // explicit null is 422 `type`. Every other left-out (or null) field is cleared. terminationDate is read-only: in a PUT
@@ -302,7 +305,8 @@ func employmentProblem(err error) (*Problem, bool) {
 	return nil, false
 }
 
-// employmentOpen is the business gate: false answers the unknown-route 404 (a closed business, or no domain wired);
+// employmentOpen is the business gate, reached only past authenticate, scopeGate and writesTakeNoQuery: false answers
+// the unknown-route 404 (a closed business, or no domain wired);
 // an outage is answered here and reported as false too.
 func (s *Surface) employmentOpen(w http.ResponseWriter, r *http.Request) bool {
 	p, _ := PrincipalOf(r)
