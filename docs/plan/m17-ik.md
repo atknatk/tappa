@@ -12343,7 +12343,8 @@ CONTROL taşır.
      - `TestEmployment00167_TheScopeSetIsOneSet` `oauthScopeSet`'i okur, liste `leave:read` ile genişler.
      - **Ölçüm koşulu:** 00173'ün dosyası ölçülemedi. Kod 00173 ortak dala birleştikten sonra başlar ve devri o dosyanın gerçek testine
        bağlar.
-   - Satır yazılmaz, tablo eklenmez, izin tablolarına dokunulmaz. `leaveMigrations` değişmez. `privCatalogAllowed` değişmez (yeni yetki
+   - Satır yazılmaz, tablo eklenmez, izin tablolarına dokunulmaz. `leaveMigrations` 00175'i listeler, çünkü indeks ve Down'ın `LOCK`'u `leave_records`'u adlandırır (Parça 2'nin
+     sapması; güvenlik denetimi). `privCatalogAllowed` değişmez (yeni yetki
      yok), bu dökümle ölçülür.
    - **İndeks ölçütü** (DÜŞÜK): pencere sorgusu kart açılınca `EXPLAIN` ile ölçülür (M17-53'ün yöntemi: atılabilir container, sqlc'nin
      metni, `tappa_app` + RLS, custom ve generic plan). **Ölçüt (öneri; eşik lens ve koordinatörün):** iki planın da 31 günlük pencerede en kötü durumu 50 ms'nin altındaysa
@@ -12516,7 +12517,8 @@ CONTROL taşır.
       işletmede ve sandbox'ta (bağlı işaretsiz) hiçbir şeyi (O4).
 11. Depo geneli sayım sabitleri kodla birlikte ölçülür: `cmd/tappa/storekeyshape_test.go`, `internal/handler/security_facts_test.go`,
     `cmd/opadmin/tableslock_test.go`, `internal/db/privcatalog_test.go`. Redline'ın `R5B_BODY_DDL` pini
-    (`scripts/redline-check.sh:1341`) 00175'in gövdeleriyle yenilenir (D3).
+    gerekmez: pin listesinde 00173 de 00175 de yoktur, gövdeleri DDL taşımaz ve redline temizdir (D3; Parça 2'nin güvenlik
+    denetimi).
 12. `make gen`, gofmt/vet/staticcheck, redline. Büyük testler CI'da bir kez.
 
 **Testler — ÖNERİ.** Yeni testlerin adları kart açılırken yazılır (`TestEveryNamedTestExists` `docs/plan`'da var olmayan adı reddeder):
