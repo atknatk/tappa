@@ -7160,7 +7160,8 @@ koştuğu için `main`'deki son numaradan küçük bir dosya sonradan uygulanama
 **Kural — `main`'e ikinci giden (2026-12-24).** Faz F ile M16 Faz H'den `main`'e **ikinci** giden, birleştirmeden önce kendi
 dosyalarını `main`'in son dosyasının üstüne yeniden numaralar; yukarıdaki aralıklar yalnız birinci gidenin aralığıdır. O anda bu tablo
 bütün uzak dallara karşı yeniden doğrulanır (`git ls-tree --name-only` her uzak dalın `db/migrations/`'ı) ve yeni numaralar tabloya
-yazılmadan hiçbir dosya yeniden adlandırılmaz.
+yazılmadan hiçbir dosya yeniden adlandırılmaz. Yeniden numaralama, numaraya ya da dosya adına bağlı her şeyi de birlikte taşır: redline'daki R5B
+sabit dosya adları, *"migration 00NNN …"* hata metinleri ve onları bekleyen testler, adında numara taşıyan test dosyaları.
 
 ## M17-37 — Faz D: parity anahtarı, açılış ve geri dönüş (00147, 00160–00162)
 
