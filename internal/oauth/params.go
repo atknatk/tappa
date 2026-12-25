@@ -81,26 +81,29 @@ const (
 	ScopeManualRecordsRead = "manual-records:read"
 	// M17-44's shift plan read (00173).
 	ScopeShiftsRead = "shifts:read"
+	// M17-45's approved leave read (00175): the class, never the type.
+	ScopeLeaveRead = "leave:read"
 )
 
 // KnownScopes is the closed set, sorted (the canonical order every stored scope array takes).
-var KnownScopes = []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeEmploymentRead, ScopeEmploymentWrite, ScopeLocationsWrite,
-	ScopeManualRecordsRead, ScopePunchesRead, ScopeShiftsRead, ScopeTimesheetsRead}
+var KnownScopes = []string{ScopeEmployeesRead, ScopeEmployeesWrite, ScopeEmploymentRead, ScopeEmploymentWrite, ScopeLeaveRead,
+	ScopeLocationsWrite, ScopeManualRecordsRead, ScopePunchesRead, ScopeShiftsRead, ScopeTimesheetsRead}
 
 // pendingUserApproval is the "USER onayı bekleyen kapsamlar" list (karar (koordinatör yetkisiyle, 2026-12-25)): words of
 // the closed set -- the SQL lists carry them (00167 appended employment:read, employment:write and manual-records:read;
-// 00173 shifts:read) -- whose consent sentence waits for the USER's approval. Every known word whose sentence is not
-// approved is here (TestOAuthScope_EveryUnapprovedSentenceIsPending: a word is approved or pending, never neither).
-// No app is granted one: Authorize refuses a request naming one as invalid_scope before the consent page is drawn (its
-// sentence never renders), Recheck refuses a pending request that carries one, and the operator console's registration
-// refuses one (internal/handler/operator, appScopes). A token cannot carry one either: a code is written only
+// 00173 shifts:read; 00175 leave:read) -- whose consent sentence waits for the USER's approval. Every known word whose
+// sentence is not approved is here (TestOAuthScope_EveryUnapprovedSentenceIsPending: a word is approved or pending, never
+// neither). No app is granted one: Authorize refuses a request naming one as invalid_scope before the consent page is
+// drawn (its sentence never renders), Recheck refuses a pending request that carries one, and the operator console's
+// registration refuses one (internal/handler/operator, appScopes). A token cannot carry one either: a code is written only
 // by the consent's Approve -- after Recheck, and Approve refuses one itself (ErrPendingScope, its belt) --, a grant only
 // from a code, and a refresh only narrows its grant.
 //
 // 🔴 A word leaves this list only in the change that records the USER's approval of its sentence, written by the
 // coordinator -- never on a builder's or an agent's judgment. Every word here must be in KnownScopes (the list is a gate,
 // never a way in for a name the server does not know).
-var pendingUserApproval = []string{ScopeEmploymentRead, ScopeEmploymentWrite, ScopeManualRecordsRead, ScopeShiftsRead}
+var pendingUserApproval = []string{ScopeEmploymentRead, ScopeEmploymentWrite, ScopeLeaveRead, ScopeManualRecordsRead,
+	ScopeShiftsRead}
 
 // PendingUserApproval reports whether s waits for the USER's approval of its consent sentence (pendingUserApproval).
 func PendingUserApproval(s string) bool { return slices.Contains(pendingUserApproval, s) }
@@ -122,6 +125,10 @@ var scopeLabels = map[string]string{
 	ScopeEmploymentWrite:   "Change your employees' branch, contract hours, employment details and pay type",
 	ScopeManualRecordsRead: "Read the time records your managers entered by hand",
 	ScopeShiftsRead:        "See your employees' planned shifts",
+	// A PLACEHOLDER, not the consent sentence (M17-45): leave:read is pending (pendingUserApproval), so Authorize refuses
+	// it before the page is drawn and this never renders; the USER's approved sentence replaces it in the change that
+	// takes the word off the list. It is here because Known reads this map.
+	ScopeLeaveRead: "See your approved leave",
 }
 
 // ScopeLabel is the consent page's sentence for one scope; "" for a word outside the set.

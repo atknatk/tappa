@@ -1936,6 +1936,10 @@ var leaveMigrations = map[string]string{
 	// M17-31 choice 8: the week lock's belt on a record and on a step reads the record's dates and person to name its
 	// weeks (tappa_hr_leave_week_is_open, SECURITY INVOKER -- no definer); the Down LOCKs both tables to drop the triggers.
 	"00161_lock_a_units_week.sql": "the week lock's belts on leave_records and leave_steps (an invoker trigger)",
+	// M17-45 choice 8: /v1's approved leave walks the business's records by period, and no index had start_date right
+	// after tenant_id; 00175 builds (tenant_id, start_date, id) -- an index, no body names the table -- and its Down LOCKs
+	// leave_records to drop it.
+	"00175_add_the_leave_read_scope.sql": "the approved leave's period index on leave_records (no function body)",
 }
 
 // leaveNeverHere are the paths the card's visibility table gives "nothing" -- the tap path and the activation (browser

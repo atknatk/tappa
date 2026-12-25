@@ -42,6 +42,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/apikey"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/workweek"
@@ -839,6 +840,22 @@ func (p probeShifts) Shifts(_ context.Context, _ uuid.UUID, q ledger.ShiftsQuery
 		Next: &ledger.ShiftsCursor{WorkDate: q.From, Start: shifts[1].Start, ID: shifts[1].ID}}, nil
 }
 
+// probeLeave answers one page with two records -- an approved one with both identifiers, a cancelled one with none --
+// so the answer exercises the whole Leave schema (M17-45).
+type probeLeave struct{}
+
+func (probeLeave) ApprovedForAPI(_ context.Context, _ uuid.UUID, q leave.APIQuery) (leave.APIPage, error) {
+	ref, code := "E-1042", "1042"
+	at := time.Date(q.From.Year, q.From.Month, q.From.Day, 9, 30, 0, 0, time.UTC)
+	entries := []leave.APIEntry{
+		{ID: uuid.New(), Employee: leave.APIEmployee{ID: uuid.New(), ExternalRef: &ref, EmployeeCode: &code}, From: q.From,
+			Through: q.From.AddDays(2), Class: leave.APIClassPaid, Status: leave.APIApproved},
+		{ID: uuid.New(), Employee: leave.APIEmployee{ID: uuid.New()}, From: q.From, Through: q.From, Class: leave.APIClassRest,
+			Status: leave.APICancelled, CancelledAt: &at},
+	}
+	return leave.APIPage{Entries: entries, HasMore: true, Next: &leave.APICursor{Start: entries[1].From, ID: entries[1].ID}}, nil
+}
+
 // probe is one request against the shipped surface with fakes set up for one outcome.
 type probe struct {
 	name   string
@@ -874,6 +891,7 @@ func (p probe) run(t *testing.T) *httptest.ResponseRecorder {
 		c.Timesheets = probeTimesheets{}
 		c.ManualRecords = probeManualRecords{}
 		c.Shifts = probeShifts{}
+		c.Leave = probeLeave{}
 		c.Business = probeBusiness{}
 		if p.cfg != nil {
 			p.cfg(c)
@@ -958,7 +976,8 @@ func surfaceProbes() []probe {
 		{"PUT", "/v1/employees/E-1042", empBody}, {"DELETE", "/v1/employees/E-1042", ""}, {"POST", "/v1/employees/E-1042/resend-activation", ""},
 		{"GET", "/v1/punches?scope=employer", ""}, {"GET", "/v1/directory", ""}, {"GET", "/v1/timesheets?from=2026-11-02&to=2026-11-08", ""},
 		{"GET", "/v1/business", ""}, {"GET", "/v1/employees/E-1042/employment", ""}, {"PUT", "/v1/employees/E-1042/employment", jobBody},
-		{"GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08", ""}, {"GET", "/v1/shifts?from=2026-11-02&to=2026-11-08", ""}}
+		{"GET", "/v1/manual-records?from=2026-11-02&to=2026-11-08", ""}, {"GET", "/v1/shifts?from=2026-11-02&to=2026-11-08", ""},
+		{"GET", "/v1/leave?from=2026-11-02&to=2026-11-08", ""}}
 	for _, rt := range routes {
 		out = append(out,
 			probe{name: "no key", method: rt.method, path: rt.path, body: rt.body, want: 401, code: CodeUnauthorized},
@@ -979,7 +998,9 @@ func surfaceProbes() []probe {
 		// M17-53: a grant for the feed or the timesheet does not reach the manual records.
 		"manual-records:read": {"punches:read", "timesheets:read"},
 		// M17-44: a grant for the timesheet or the feed does not reach the plan.
-		"shifts:read": {"timesheets:read", "punches:read"}}
+		"shifts:read": {"timesheets:read", "punches:read"},
+		// M17-45: a grant for the timesheet or the plan does not reach the approved leave.
+		"leave:read": {"timesheets:read", "shifts:read"}}
 	for _, rt := range routes {
 		pattern := strings.NewReplacer("/KF-VLT", "/{ref}", "/E-1042", "/{ref}").Replace(strings.SplitN(rt.path, "?", 2)[0])
 		need, listed := RouteScope(rt.method, pattern)
@@ -1090,6 +1111,16 @@ func surfaceProbes() []probe {
 		probe{name: "a cursor of another walk", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&cursor=shc_20261102_0540_00000000000000000000000000000000_0000000000000000", auth: k, want: 400, code: CodeInvalidRequest},
 		probe{name: "a location never held", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08&location=KF-VLT", auth: k, cfg: func(c *Config) { c.Shifts = probeShifts{unknown: true} }, want: 404, code: CodeNotFound},
 		probe{name: "suspended is open", method: "GET", path: "/v1/shifts?from=2026-11-02&to=2026-11-08", auth: k, cfg: suspended, want: 200},
+		// GET /v1/leave (M17-45): the gate's 404 before the parameters' 400, then the cursor's binding (400).
+		probe{name: "a leave page", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08", auth: k, want: 200},
+		probe{name: "no period", method: "GET", path: "/v1/leave", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a range over 31 days", method: "GET", path: "/v1/leave?from=2026-11-01&to=2026-12-02", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "an unknown parameter", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08&location=KF-VLT", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a query string that does not parse", method: "GET", path: "/v1/leave?from=2026-11-02&%zz", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a cursor of another walk", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08&cursor=lvr_2026-11-02_00000000-0000-0000-0000-000000000000_0000000000000000", auth: k, want: 400, code: CodeInvalidRequest},
+		probe{name: "a business it is closed to", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08", auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "closed before a malformed query", method: "GET", path: "/v1/leave?x=1", auth: k, cfg: job(probeEmployment{closed: true}), want: 404, code: CodeNotFound},
+		probe{name: "suspended is open", method: "GET", path: "/v1/leave?from=2026-11-02&to=2026-11-08", auth: k, cfg: suspended, want: 200},
 		// GET /v1/business (issue #37)
 		probe{name: "the business", method: "GET", path: "/v1/business", auth: k, want: 200},
 		probe{name: "a query parameter", method: "GET", path: "/v1/business?x=1", auth: k, want: 400, code: CodeInvalidRequest},

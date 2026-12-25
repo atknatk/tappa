@@ -7180,13 +7180,13 @@ yeniden ölçülür.
 ### Migration numarası ayırma tablosu
 
 > Yazıldı 2026-12-24. Henüz dosyası olmayan ya da yeniden numaralanacak migration'ların **tek** ayırma kaydı; kartlar ve plan notları
-> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00174'tür (Faz F, M17-44; `a92e8cc9`'dan beri ortak dalda).
+> numarayı tekrar etmez, buraya işaret eder. Ortak dalın son dosyası 00175'tir (Faz F, M17-45; `8ac33dcc`'den beri ortak dalda, parti 10).
 
 | Aralık | Sahibi | Durum |
 |---|---|---|
 | 00166–00168 | Faz F: M17-42 (00166), M17-43 (00167), M17-46 (00168) | ayrıldı |
 | 00169–00172 | M16 Faz H: bugünkü 00118–00121 (`m16-55-business-deletion` dördünü taşır; öteki Faz H dalları 00118–00120'yi), sırasıyla 00169–00172 | ayrıldı |
-| 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175), M17-47 (00176), M17-44b (00177, `shifts:write` kapsamı). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
+| 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175, `leave:read` kapsamı ve `leave_records_tenant_start_idx` — `GET /v1/leave`'in dönem okuması, seçim 8; `leave_records` sıcak tablo değildir), M17-47 (00176), M17-44b (00177, `shifts:write` kapsamı). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
 | 00178 | Faz F: M17-44b (plan kısmı — `planned_shifts` ve `shift_log`'un `source` sütunları ve kemerleri; sıcak tablo kuralıyla ayrı dosya). Koordinatör ayırdı, 2026-12-25 (M17-44b K-e) | ayrıldı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
@@ -7359,22 +7359,26 @@ manifestte yoktur. Her işletmenin açılışı ayrı, tarihli bir kullanıcı k
 ölçümün sayısı, kapı 5: manifest bağlantısı, kapı 10: üretimde açılma kararı; duyuru D1 ve rehber notu D2 kullanıcının onayıdır ve
 en az bir bordro dönemi önce yayındadır). Öneri: önce pilot işletmeler, gölge sayıları okunduktan sonra.
 
-## Faz F — deploy günü: sıra, sıcak tablolar, anahtarlar ve geri dönüş (00122–00168; B12)
+## Faz F — deploy günü: sıra, sıcak tablolar, anahtarlar ve geri dönüş (00122–00175; B12, B15)
 
 > Yazıldı 2026-12-25 (hazırlık engeli B12). İddialar ortak dalın `9c0ba03e`'ındaki migration'lar ve kod okunarak kuruldu; `main:`
 > önekli atıflar `95392f9e`'nindir. Bu geçişte hiçbir DB, test ya da ölçüm koşulmadı. Kilit düzeyleri dosyaların ifadelerinden
 > ve Postgres'in kilit tablosundan türetildi; **ölçülmedi** diye işaretli her şey ilk kullanımdan önce ölçülür. Faz A (*"M17-11"*),
-> Faz B (*"M17-19"*) ve Faz D (*"M17-37"*) bölümleri aynen geçerlidir. Bu bölüm sırayı tek yerde toplar ve Faz E–F'yi (00163–00168)
-> ekler. "Eski binary" = `main`'in binary'si (son migration 00117).
+> Faz B (*"M17-19"*) ve Faz D (*"M17-37"*) bölümleri aynen geçerlidir. Bu bölüm sırayı tek yerde toplar ve Faz E–F'yi (00163–00175)
+> ekler. 00173–00175 2026-12-25'te (hazırlık engeli B15) `m17-45-leave` `47bddbc3`'ün ağacındaki dosyalar okunarak eklendi; o
+> geçişte de hiçbir DB, test ya da ölçüm koşulmadı. "Eski binary" = `main`'in binary'si (son migration 00117).
 
 ### Migration'lar — sıra ve biçim
 
-**Sıra.** `main` 00117'dedir (`git ls-tree --name-only origin/main db/migrations/ | tail -1`). Ortak dal 00122–00168 arasında 33
-dosya taşır; 00145–00146 ve 00148–00159 boştur. goose dosyaları tek tek koşar, her dosya kendi işlemindedir; tek istisna 00131'dir
-(aşağıda). Sıra goose'un sırasıdır ve iki bağımlılığı vardır: 00168, 00166'nın `feed_corrections_from` sütununu okur
-(`00168:18-21`), 00167 ise 00166'nın operatör gövdelerinden başlar (`TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`).
+**Sıra.** `main` 00117'dedir (`git ls-tree --name-only origin/main db/migrations/ | tail -1`). Faz F'nin ağacı 00122–00175 arasında 36
+dosya taşır; 00145–00146 ve 00148–00159 boştur, 00169–00172 M16 Faz H'ye ayrılmıştır ve ağaçta yoktur (*"Migration numarası ayırma
+tablosu"*). goose dosyaları tek tek koşar, her dosya kendi işlemindedir — 00173, 00174 ve 00175 dahil, üçünde de `NO TRANSACTION`
+yok; tek istisna 00131'dir (aşağıda). Sıra goose'un sırasıdır ve dört bağımlılığı vardır: 00168, 00166'nın `feed_corrections_from`
+sütununu okur (`00168:18-21`); 00167, 00166'nın operatör gövdelerinden başlar (`TestEmployment00167_TheOperatorBodiesAre00166sWithTheirEdits`);
+00173, 00167'nin dört kapsam CHECK'inden ve iki `op_*` gövdesinden başlar ve Up onları özetle doğrular (`00173:14-18`, `:29-30`);
+00175 de aynı biçimde 00173'ünkilerden başlar (`00175:14-18`, `:39-41`). 00174 bu altı yerin hiçbirine dokunmaz (`00175:15`).
 
-**`lock_timeout`.** 00131 dışındaki 32 dosyanın hem Up'ının hem Down'ının ilk ifadesi `SET LOCAL lock_timeout = '1s'`'dir. Bu bir
+**`lock_timeout`.** 00131 dışındaki 35 dosyanın hem Up'ının hem Down'ının ilk ifadesi `SET LOCAL lock_timeout = '1s'`'dir. Bu bir
 taramayla görülür: her `-- +goose Up` / `-- +goose Down` satırından sonraki ilk yorumsuz satıra bakılır; yalnız 00131 farklı çıkar.
 Kilidi 1 sn'de alamayan dosya 55P03 ile düşer. O zaman migrate Job'ı `Failed` olur, rollout yapılmaz ve dosya sakin bir anda
 yeniden koşulur (00037/00038'in kuralı, yukarıdaki Faz D listesi). ⚠️ **Bekleyiş de bedeldir:** dosya kilidi ≤ 1 sn beklerken
@@ -7439,6 +7443,7 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00168 | M17-46 | **`tenants`, `transaction_voids`, `punch_events`, `admin_preferences` tek ifadede AE** (`00168:75`) | reddeder: iptal olayı (`:428-430`), duyuru kapatması (`:432-434`), gövde kayması (`:436-439`) |
 | 00173 | M17-44 | sıcak değil; ama dört OAuth tablosu tek ifadede AE (`00173:27`) — OAuth'lu her `/v1` isteği token tablosunu okur ve bekler | reddeder: `shifts:read` taşıyan uygulama, izin, kod ya da token (`:293-298`) |
 | 00174 | M17-44 | `planned_shifts` SHARE, işlem içinde, `CONCURRENTLY` yok (`00174:29`): replace-day yazmaları yapım boyunca bekler, dokunuş planı okumaz | reddetmez; `DROP INDEX` `planned_shifts`'e AE alır (`:33`) |
+| 00175 | M17-45 | sıcak değil; dört OAuth tablosu tek ifadede AE (`00175:37`) — 00173'ün biçimi; sonra `leave_records` SHARE, işlem içinde, `CONCURRENTLY` yok (`:275`): izin yazmaları yapım boyunca bekler, dokunuş izni okumaz | reddeder: `leave:read` taşıyan uygulama, izin, kod ya da token (`:309`); dört OAuth tablosuyla birlikte `leave_records`'a da AE alır (`:300`), `DROP INDEX` (`:316`) |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -7455,19 +7460,29 @@ M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
 - **00168.** Kilit dosyanın işlemi commit edilene dek durur. Kilit altında şunlar koşar: `punch_events`'in CHECK'i `NOT VALID`
   (tarama yok, `00168:143-146`), GRANT'lar, `punch_feed` gövdesi, `transaction_voids` tetikleyicisi (`:364`) ve
   `admin_preferences`'ın doğrulayan CHECK'i (`:372-375`; küçük tablo).
+- **00174 ve 00175 — yapım pencereleri (adlı bedel).** İki indeks de `CONCURRENTLY` olmadan, goose'un işleminde kurulur. 00174
+  `planned_shifts`'e SHARE alır (`00174:29`; başlık `:16-21`): replace-day yazmaları yapım boyunca bekler, dokunuş planı okumaz.
+  00175 önce dört OAuth tablosunu tek ifadede AE kilitler (`00175:37`), sonra `leave_records`'a SHARE alır (`:275`); başlık ikisini
+  adlandırır (`00175:26-27`, `:29-32`). OAuth'lu her `/v1` isteği dosya süresince bekler; paneldeki izin yazmaları yapım boyunca
+  bekler; dokunuş izni okumaz. İki dosyanın da süresi **ölçülmedi** (00175'in 50 ms ölçütü ölçülmedi, `00175:24-25`); iki tablonun
+  üretim satır sayısı aşağıdaki deploy listesinde kullanıcı/ops adımıdır.
 - **Saat.** Saat, *"Deploy penceresi — saatlik dokunuş sayımı"* bölümünün (aşağıda) sayımıyla en sakin saat olarak seçilir. O
   sayım üretimde henüz koşulmadı.
 
-**🔴 B13 — 00168'in kilit süresi: CI'da SENTETİK sayılar var, üretim boyu değil.** Hücreler CI koşusu `51753262863`'ün (dal
-`m17-b13-lockdur`, iş `check`) günlüğünden doldurulmuştur; tahmin yazılmaz. Ölçülmeyen hücre ölçülmedi diye yazılır. Üretimin
+**🔴 B13 — 00168'in kilit süresi: CI'da SENTETİK sayılar var, üretim boyu değil.** Hücreler iki CI koşusunun günlüğünden
+doldurulmuştur — `51753262863` (dal `m17-b13-lockdur`, iş `check`) ve `51780617346` (parti 9, iş `check`); tahmin yazılmaz. Ölçülmeyen hücre ölçülmedi diye yazılır. Üretimin
 satır sayıları okunmadan deploy saati seçilmez.
 
-| Ölçü | Değer | Kaynak (CI koşusu ve iş adı) |
-|---|---|---|
-| (a) 00168 Up'ının kilidi alma bekleyişi, eşzamanlı dokunuş yükü altında | **ölçülmedi**: testte `lockForDowns` dört tabloyu önceden tutar, dosyanın kendi LOCK'u hemen verilir (`lockhold00168_test.go` başlığı); üretimde bekleyiş 1 sn `lock_timeout` ile sınırlıdır, aşılırsa 55P03 ve değişiklik yok | — |
-| (b) kilidi tutma süresi (LOCK'tan sonraki ifadeler; commit dahil değil) | Up: küçük 13,07 ms, orta 15,58 ms. Down: küçük 24,64 ms, orta 48,64 ms. Büyük (1 milyon satır) yalnız **doğrusal tahmin**: Down ~276 ms; Up tablo boyuyla büyümez (tarama yok) | `51753262863`, iş `check` |
-| (c) yükü üreten dokunuşların p99 gecikmesi, Up sırasında | **ölçülmedi** (test eşzamanlı dokunuş yükü üretmez) | — |
-| ölçümün kullandığı tablo boyu (`punch_events`, `tenants` satır sayısı) | küçük: 93 509 / 3 445 (1 000'i sentetik); orta: 192 509 / 3 536 (100 000'i sentetik); ikisinde de 92 509 satır CI veritabanının kendisinin | `51753262863`, iş `check` |
+| Ölçü | Değer, `-race` (`make test`) | Değer, race'siz (CI adımı) | Kaynak (CI koşusu ve iş adı) |
+|---|---|---|---|
+| (a) 00168 Up'ının kilidi alma bekleyişi, eşzamanlı dokunuş yükü altında | **ölçülmedi**: testte `lockForDowns` dört tabloyu önceden tutar, dosyanın kendi LOCK'u hemen verilir (`lockhold00168_test.go` başlığı); üretimde bekleyiş 1 sn `lock_timeout` ile sınırlıdır, aşılırsa 55P03 ve değişiklik yok | ölçülmedi (aynı sebep) | — |
+| (b) kilidi tutma süresi (LOCK'tan sonraki ifadeler; commit dahil değil) | Up: küçük 13,07 ms, orta 15,58 ms. Down: küçük 24,64 ms, orta 48,64 ms. Büyük (1 milyon satır) yalnız **doğrusal tahmin**: Down ~276 ms; Up tablo boyuyla büyümez (tarama yok) | Up: küçük 14,55 ms, orta 13,64 ms. Down: küçük 38,09 ms, orta 58,69 ms. Büyük yalnız **doğrusal tahmin**: Down ~332 ms | `-race`: `51753262863`, iş `check`; race'siz: `51780617346`, iş `check`, adım *"The seed's query plans, printed"* |
+| (c) yükü üreten dokunuşların p99 gecikmesi, Up sırasında | **ölçülmedi** (test eşzamanlı dokunuş yükü üretmez) | ölçülmedi | — |
+| ölçümün kullandığı tablo boyu (`punch_events`, `tenants` satır sayısı) | küçük: 93 509 / 3 445 (1 000'i sentetik); orta: 192 509 / 3 536 (100 000'i sentetik); ikisinde de 92 509 satır CI veritabanının kendisinin | küçük: 93 919 / 3 964 (1 000'i sentetik); orta: 192 919 / 4 054 (100 000'i sentetik); ikisinde de 92 919 satır CI veritabanının kendisinin | `-race`: `51753262863`; race'siz: `51780617346`; ikisi de iş `check` |
+
+İki sütun iki ayrı derlemedir: birincisi `make test`'in `-race` derlemesinden (koşu `51753262863`), ikincisi CI'nın
+*"The seed's query plans, printed"* adımının race'siz derlemesinden (koşu `51780617346`), iki ayrı koşuda ve farklı CI veritabanı
+boyunda. Bu yüzden iki seri farklıdır ve biri ötekinin düzeltmesi değildir; ikisi de sentetik, ikisi de üretim boyu değildir.
 
 CI ölçümü üretim boyunda değildir. Üretimin `punch_events` ve `tenants` satır sayıları ayrıca salt okuma ile okunur ve satıra
 yazılır (yalnız sayı). 00166'nın `tenants` kilidi aynı biçimde **ölçülmedi**. Öneri (kullanıcı kararı değil): (b) ~1 sn'yi aşarsa
@@ -7475,7 +7490,8 @@ saat en sakin saate kilitlenir.
 
 ### Eski binary yeni şemada — Faz E–F
 
-Faz A, B ve D'nin tabloları yukarıdadır. Faz E–F yalnız genişletir: altı dosya tablo doğurmaz, var olan bir sütunu düşürmez ya da
+Faz A, B ve D'nin tabloları yukarıdadır. Faz E–F yalnız genişletir: dokuz dosya kalıcı tablo doğurmaz (00173 ve 00175'in karşılaştırma tablosu `TEMP`'tir ve
+işlemde düşer, `00173:39`, `00175:46`), var olan bir sütunu düşürmez ya da
 daraltmaz, `tappa_app`'in bir yetkisini geri almaz (yukarıdaki DDL taraması; 00166'nın kendi beyanı `00166:104`).
 - **00163, 00164** `work_week_lock_people`'a NULL'lanabilir sütunlar ekler. Eski binary tabloyu bilmez (00161, M17).
 - **00165, 00168** `admin_preferences`'ın anahtar kümesini genişletir. Eski binary tabloyu bilmez (00128, M17).
@@ -7489,12 +7505,19 @@ daraltmaz, `tappa_app`'in bir yetkisini geri almaz (yukarıdaki DDL taraması; 0
   (`00168:24-25`). Eski binary iptal yazmaz, çünkü `transaction_voids` 00147'nindir (M17). Sürüm 2 olayı yalnız anahtar açıkken
   doğar. Eski binary'nin tel biçimi `version` ve `status`'u olduğu gibi geçirir (`main:internal/punchwire/punchwire.go:31-32, 77`);
   eski binary'nin bir sürüm 2 olayına cevabı **ölçülmedi** (aşağıdaki provanın 3. adımı).
+- **00173, 00175** yalnız genişletir: dört OAuth tablosunun kapsam CHECK'lerine ve `op_register_oauth_client` ile
+  `op_set_oauth_client_scopes`'un kapsam dizisine birer kapsam ekler (`00173:8-12`, `00175:8-12`); fonksiyonların imzası değişmez.
+  Hiçbir izin, kod ya da token yazmaz (`00175:11-12`); iki kapsam da bekleyen listededir ve hiçbir uygulamada yoktur. Eski binary'nin
+  genişlemiş CHECK'lerle çalıştığı bu okumadan çıkarıldı, **ölçülmedi**.
+- **00174, 00175**'in indeksleri sütun ya da yetki değiştirmez. Eski binary'nin sorgularına etkisi **ölçülmedi**.
 - **Rollout penceresi.** Deploy anahtarların hiçbirini açmaz (aşağıda). Pencerede eski pod'lar yeni sütunları okumaz; Faz F'nin
   hiçbir davranışı açılmaz.
 
 **Şema geri alınmaz; geri dönüş binary'nindir.** Bu, Faz A–D'nin kuralıdır ve Faz F'de de geçerlidir. Yukarıdaki tabloda
-*"reddeder"* yazan Down'lar, ilk gerçek kullanımdan sonra kendini reddeder. Faz F'de üç tanedir: 00166 bir işaretten, 00167 bir
-`/v1` birim satırından ya da yeni bir kapsamdan, 00168 bir iptal olayından ya da duyuru kapatmasından sonra reddeder. Geri alma
+*"reddeder"* yazan Down'lar, ilk gerçek kullanımdan sonra kendini reddeder. Faz F'de beş tanedir: 00166 bir işaretten, 00167 bir
+`/v1` birim satırından ya da yeni bir kapsamdan, 00168 bir iptal olayından ya da duyuru kapatmasından sonra reddeder; 00173 ve
+00175, kendi kapsamını (`shifts:read`, `leave:read`) taşıyan bir uygulama, izin, kod ya da token yazıldıktan sonra 55000 ile
+reddeder (`00173:289-298`, `00175:300-310`). Bu yüzden şemada geri dönüş ileri düzeltmedir: yeni bir migration. Geri alma
 binary'yi geri almaktır, şema kalır; `goose down` koşulmaz. Binary geri almanın ön koşulları Faz A (00136'nın kapsam satırları)
 ve Faz D (kilitli haftalar: önce aç, ölçüm 0) bölümlerindedir.
 
@@ -7552,7 +7575,7 @@ Hiçbir adım bugün koşulmadı: ne üretimde ne bir üretim kopyasında. Şema
 `TestOperator00166_TheDownRefusesAMarkAndOtherwiseGivesBack00165`, `TestEmployment00167_TheDown`, `TestFeedVoids00168_TheDown`,
 `TestRollbackDB_TheUnlockComesBeforeTheList`. Prova bir üretim kopyasında yapılır: yedekten geri yüklenmiş bir veritabanı, üretim
 DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
-- [ ] **1. İleri.** Kopya 00117'de ve eski binary'dedir. Yeni binary ile 00122–00168 uygulanır. Her dosyanın süresi Job logundan
+- [ ] **1. İleri.** Kopya 00117'de ve eski binary'dedir. Yeni binary ile 00122–00175 uygulanır. Her dosyanın süresi Job logundan
       okunur; B13'ün ölçümü bu adımla birlikte alınabilir.
 - [ ] **2. Anahtarlar kapalıyken geri.** Binary `main`'in imajına döner, şema kalır. Eski binary'de dokunuş, panel, `/v1/punches`,
       webhook ve operatör genel bakışı çalışır; sonuçlar yazılır.
@@ -7576,7 +7599,8 @@ kullanıcınındır.
 Faz A'nın kişisel veri kapısı Faz F'de aynen geçerlidir. `employee_personal_details` (00123), `leave_records` ve `leave_steps`
 (00144), işletme silmesi (M16-61) ve Q13'ün anonimleştirmesi onları kapsamadan üretime çıkmaz (*"Kişisel veri ve ops rolleri"*,
 Faz A). Q13 **açıktır** (`docs/plan/open-questions.md:92`). **Kapı kapalıdır: M17 — Faz F dahil — `main`'e birleştirilmez.** Faz F
-yeni bir kişisel veri tablosu eklemez (00163–00168'de `CREATE TABLE` yok), bu yüzden kapıya madde eklemez. Hazırlık olarak
+yeni bir kişisel veri tablosu eklemez (00163–00175'te kalıcı `CREATE TABLE` yok; 00173 ve 00175'in karşılaştırma tablosu
+`TEMP`'tir), bu yüzden kapıya madde eklemez. Hazırlık olarak
 *"Q13 kuru sayımı"* (aşağıda, M16-63) yalnız sayar; süre seçmez, anonimleştirmez.
 
 ### Ayrılmış numaralar 00169–00178 — durum (2026-12-25, bütün uzak dallar)
@@ -7591,7 +7615,7 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00169–00172 | M16 Faz H | ayrıldı; dosyalar hâlâ 00118–00121 adıyla dallardadır: `m16-55-business-deletion` 00118–00121; `m16-51-staff-password`, `m16-52-password-signin` ve `m16-store` 00118–00120 |
 | 00173 | M17-44 (`shifts:read` kapsamı) | ortak dalda, `a92e8cc9`'dan beri (`00173_add_the_shifts_read_scope.sql`) |
 | 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | ortak dalda, `a92e8cc9`'dan beri (`00174_index_the_plan_by_day.sql`) |
-| 00175 | M17-45 (kapsam) | dosya hiçbir dalda yok |
+| 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | ortak dalda, `8ac33dcc`'den beri (parti 10; `00175_add_the_leave_read_scope.sql`) |
 | 00176 | M17-47 (kilit) | dosya hiçbir dalda yok |
 | 00177 | M17-44b (`shifts:write` kapsamı) | dosya hiçbir dalda yok; kart `m17-44b-card` dalında |
 | 00178 | M17-44b (plan kısmı) | dosya hiçbir dalda yok; koordinatör 2026-12-25'te ayırdı |
@@ -7611,8 +7635,16 @@ alır ve replace-day yazmaları bekler; dokunuş planı okumaz. Dosyanın kendi 
 - [ ] **00174'ün satır sayımı** (kullanıcı/ops adımı, deploy'dan **önce**, salt okuma, yalnız sayı): üretimde `planned_shifts`'in satır
       sayısı okunur. İndeks `CONCURRENTLY` olmadan, goose'un işleminde kurulur ve yapım boyunca replace-day yazmalarını bekletir
       (`00174:16-21`); yapım birkaç saniyeyi aşacaksa önce ayrı bir `CONCURRENTLY` dosyası gelir (00056 kuralı).
+- [ ] **00175'in satır sayımı** (kullanıcı/ops adımı, deploy'dan **önce**, salt okuma, yalnız sayı): üretimde `leave_records`'ın
+      satır sayısı okunur. İndeks `CONCURRENTLY` olmadan kurulur ve yapım boyunca paneldeki izin yazmalarını bekletir; dosya ayrıca
+      dört OAuth tablosunu AE kilitler (`00175:26-27`, `:29-32`, `:37`, `:275`). Yapım birkaç saniyeyi aşacaksa aynı kural geçerlidir.
 - [ ] **Geri alma provası** yapıldı (yukarıdaki altı adım); sonuçlar bu bölüme yazıldı.
 - [ ] Migration Job'ı geçti. 00131'in indeks kontrolü tek satır ve iki `t` okur.
+- [ ] **db-role kapısı ve ops oturumları.** Kapı `tappa` veritabanına açık her TCP oturumunu, kendi oturumu dışında, listeler ve
+      `tappa_app` ile `tappa_operator` dışındaki her rolde düşer (`deploy/k8s/36-db-role-check-job.yaml:164`,
+      `scripts/verify-deployment.sh:564-567`). Deploy sırasında `tappa_readonly` ya da `tappa_readwrite` (ADR 0048) oturumu açık
+      tutulmaz; kapı bunlardan birinde kırmızıysa o oturum kapatılır ve kapı yeniden koşulur. Bu iki rol izin listesine **eklenmez**:
+      ikisi de BYPASSRLS'tir (00122, 00123, 00144'ün notları) ve kapının yakalamak için var olduğu şey budur.
 - [ ] Rollout'tan sonra anahtar sayımı `0 / 0` okur. Pod'un açılış satırında `"parity_tenants"` **0**'dır (Faz D).
 - [ ] Her anahtar açılışı ayrı, tarihli kullanıcı sözüyle (yukarıdaki sıra).
 

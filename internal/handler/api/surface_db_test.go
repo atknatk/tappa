@@ -28,6 +28,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/config"
 	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/leave"
 	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/httpx"
@@ -127,9 +128,15 @@ func newDBRig(t *testing.T, opts ...func(*Config)) *dbRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// As run() wires it (M17-45): the approved leave's read, behind the employment gate (Employment, wired by the tests
+	// that open it; without it GET /v1/leave is the closed gate's 404).
+	leaves, err := leave.New(d, trail)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := Config{Host: apiHost, Keys: chain, Grants: grants, Writes: writes, Suspension: tenant.WriteSuspension{}, Work: work,
-		Locations: venues, Employees: staff, Punches: punches, Directory: directory, Timesheets: timesheets, ManualRecords: timesheets, Shifts: timesheets, Business: business,
-		Log: slog.New(slog.DiscardHandler)}
+		Locations: venues, Employees: staff, Punches: punches, Directory: directory, Timesheets: timesheets, ManualRecords: timesheets, Shifts: timesheets, Leave: leaves,
+		Business: business, Log: slog.New(slog.DiscardHandler)}
 	for _, o := range opts {
 		o(&cfg)
 	}

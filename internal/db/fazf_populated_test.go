@@ -1,6 +1,7 @@
 package db
 
-// fazf_populated_test.go -- Faz F's migrations (00166 M17-42, 00167 M17-43, 00168 M17-46 and, since M17-44, 00173)
+// fazf_populated_test.go -- Faz F's migrations (00166 M17-42, 00167 M17-43, 00168 M17-46, since M17-44 00173 and,
+// since M17-45, 00175)
 // walked Down to 00165 and Up again over a POPULATED database: CI's, after `make seed` and with every row the parallel
 // packages committed before this test's snapshot. The empty database is CI's own `make migrate`; this is the other
 // half. Everything runs in opTx's ONE transaction, rolled back at the end: 00166's Down drops two tenants columns, and a
@@ -8,6 +9,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
@@ -24,8 +27,16 @@ import (
 
 // fzFiles are Faz F's migrations, oldest first: the Downs run newest first, the Ups oldest first. 00173 (M17-44) rewrites
 // 00167's four scope CHECKs and its two op_* scope functions, so 00167's Down can only follow 00173's and the catalogue
-// is HEAD's again only after 00173's Up.
-var fzFiles = []string{op00166File, employmentFile, fvFile, shiftsReadFile}
+// is HEAD's again only after 00173's Up; 00175 (M17-45) rewrites 00173's the same way and adds the approved leave's
+// period index on leave_records.
+//
+// "NEWEST FIRST" IS THE ORDER WITHIN fzFiles, NOT GOOSE'S ORDER OVER THE CHAIN. The walk runs 00173's Down while 00174
+// (M17-44's period index on planned_shifts) stays applied, where goose would take 00174 back first, after 00175. That is
+// harmless: 00174 creates one index on planned_shifts and touches nothing these five files create, drop or rewrite. It is
+// left out on purpose, because its Down takes planned_shifts' ACCESS EXCLUSIVE lock and no scope walk locks the plan. Its
+// own populated proof is TestShifts00174_TheIndexGoesBackOverAPopulatedPlan. A file added to fzFiles goes in goose's
+// place in this list.
+var fzFiles = []string{op00166File, employmentFile, fvFile, shiftsReadFile, leaveReadFile}
 
 // fzCounted are the tables the walk touches whose rows are counted, each with the column naming its business ("" =
 // tenant-less: oauth_clients is the operator's register, ADR 0047).
@@ -41,20 +52,21 @@ var fzCounted = []struct{ table, business string }{
 }
 
 // fzNew are the objects the Ups create and the Downs drop (punch_events_v1 is the other way round: 00168's Up replaces
-// it, its Down brings it back; 00173 creates and drops nothing, it rewrites). The catalogue at 00165 holds none of
-// them; HEAD's holds every one.
+// it, its Down brings it back; 00173 creates and drops nothing, it rewrites; 00175 rewrites and adds one index). The
+// catalogue at 00165 holds none of them; HEAD's holds every one.
 var fzNew = []string{
 	"tenants.rms_connected_at ", "tenants.feed_corrections_from ",
 	"tenants.tenants_feed_corrections_need_rms ", "operator_audit_log.operator_audit_log_rms_shape ",
 	"operator_audit_log.operator_audit_log_oauth_client_scopes_shape ", "punch_events.punch_events_version_status ",
 	"op_set_rms_connected(", "op_set_feed_corrections(", "op_set_oauth_client_scopes(",
 	"transaction_voids.transaction_voids_punch_feed ",
+	"leave_records." + leaveReadIndex + " ",
 }
 
 // fzCatalogue is what the migrations create or replace, read from the catalogue: the two columns with their
 // grants, the constraints by name with their text (NOT VALID left out: a kind CHECK goes back NOT VALID over an audit
 // row of a later kind, and the Ups ignore the flag too), the functions with their owner, body md5, grants and
-// SECURITY DEFINER flag, the void trigger, and 00168's own surface (fvSurface).
+// SECURITY DEFINER flag, the void trigger, 00175's index with its definition, and 00168's own surface (fvSurface).
 func fzCatalogue(t *testing.T, ctx context.Context, q opQuerier) string {
 	t.Helper()
 	var b strings.Builder
@@ -85,6 +97,9 @@ func fzCatalogue(t *testing.T, ctx context.Context, q opQuerier) string {
 		SELECT coalesce(string_agg(tgrelid::regclass::text || '.' || tgname || ' ' || tgenabled::text || ' ' || tgfoid::regproc::text,
 		                           E'\n' ORDER BY tgname), '')
 		  FROM pg_trigger WHERE tgname = 'transaction_voids_punch_feed'`) + "\n")
+	b.WriteString(fvStr(t, ctx, q, `
+		SELECT coalesce(string_agg(tablename || '.' || indexname || ' ' || indexdef, E'\n' ORDER BY indexname), '')
+		  FROM pg_indexes WHERE schemaname = 'public' AND indexname = '`+leaveReadIndex+`'`) + "\n")
 	b.WriteString(fvSurface(t, ctx, q))
 	return b.String()
 }
@@ -143,11 +158,16 @@ func fzCountsLine(m map[string]int64) string {
 // first, the seed carries nothing any of the Downs refuses over (a seed row that did would be a FINDING,
 // and the walk stops: nothing of the seed is set aside); the rows the parallel packages committed are set aside the
 // way every other walk does (opAtVersion, aiLaterMigrations); a CONTROL world (fvWorld: a business, its people and
-// their units, an ok tap and its version 1 event) is planted; then 00173, 00168, 00167 and 00166 go Down -- the
-// catalogue is 00165's, none of the migrations' objects left -- and 00166, 00167, 00168 and 00173 go Up again. After
-// it the catalogue is HEAD's, every counted table holds the same rows (the seed's and the whole table's), the
-// CONTROL's rows are byte for byte what they were, and a void of the CONTROL's tap with its business's switch open
-// writes the punch's version 2 (00168 works again over the populated rows).
+// their units, an ok tap and its version 1 event) is planted, and so is an OAUTH CONTROL. The seed holds no OAuth row,
+// so without it the scope CHECKs could be rewritten and validated over empty tables. The OAuth CONTROL is an app, a grant
+// with its refresh and access tokens, and a code, all with scopes of the set at 00165; the PREMISE is that each of the
+// four oauth_* tables holds its rows. A row carrying shifts:read is tried in two savepoints: over it 00175's Down succeeds
+// and leaves 00173's CHECKs VALID, and 00173's Down refuses (55000, nothing changed), so it cannot ride the walk, and each
+// savepoint takes it back. Then 00175, 00173, 00168, 00167 and 00166 go Down -- the catalogue is 00165's, none of the
+// migrations' objects left -- and 00166, 00167, 00168, 00173 and 00175 go Up again. After it the catalogue is HEAD's,
+// every counted table holds the same rows (the seed's and the whole table's), both CONTROLs' rows are byte for byte
+// what they were, the four scope CHECKs are VALID with HEAD's text, and a void of the CONTROL's tap with its business's
+// switch open writes the punch's version 2 (00168 works again over the populated rows).
 func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 	ctx, tx := opTx(t)
 	var lock []string
@@ -189,6 +209,10 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 			`SELECT (SELECT count(*) FROM public.oauth_grants WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsReadScope + `)
 			      + (SELECT count(*) FROM public.oauth_codes WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsReadScope + `)
 			      + (SELECT count(*) FROM public.oauth_tokens WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + shiftsReadScope + `)`},
+		{"00175", "a seed grant, code or token carrying leave:read",
+			`SELECT (SELECT count(*) FROM public.oauth_grants WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + leaveReadScope + `)
+			      + (SELECT count(*) FROM public.oauth_codes WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + leaveReadScope + `)
+			      + (SELECT count(*) FROM public.oauth_tokens WHERE tenant_id = ANY ($1::uuid[]) AND scopes && ` + leaveReadScope + `)`},
 	} {
 		if n := opInt(t, ctx, tx, c.sql, seed); n != 0 {
 			t.Errorf("FINDING: the seed carries %d of %s, which %s's Down refuses over; the walk stops here and sets nothing of the seed aside", n, c.what, c.migration)
@@ -200,6 +224,7 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 
 	// The rows outside the seed that the Downs refuse over -- committed by other packages' tests -- are set aside in
 	// this transaction, as every walk does; the rollback brings them back.
+	opRunSection(t, ctx, tx, leaveReadSetAsideSQL, "set aside the rows 00175's Down refuses over")
 	opRunSection(t, ctx, tx, shiftsReadSetAsideSQL, "set aside the rows 00173's Down refuses over")
 	opRunSection(t, ctx, tx, fvSetAsideSQL, "set aside the rows 00168's Down refuses over")
 	opRunSection(t, ctx, tx, employmentSetAsideSQL, "set aside the rows 00167's Down refuses over")
@@ -221,6 +246,52 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 		t.Fatalf("PREMISE: the CONTROL holds no version 1 event or no employee row: %s", controlBefore)
 	}
 
+	// THE OAUTH CONTROL. Its scopes are the app's own and belong to the set at 00165: 00167's three, 00173's shifts:read
+	// and 00175's leave:read are left out, because those Downs refuse over them. It is planted after the set-aside, which
+	// would take none of it anyway.
+	ow := newOAuthWorld(t, ctx, tx)
+	oauthOld := []string{"timesheets:read", "employees:read", "employees:write"}
+	ow.grant(t, ctx, tx, oauthOld)
+	aiExec(t, ctx, tx, `INSERT INTO oauth_codes (tenant_id, code_hash, client_id, created_by, redirect_uri, scopes, code_challenge)
+	                    VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		ow.tenant, randHash(t), ow.client, ow.owner, oauthGoodRedirect, oauthOld, strings.Repeat("c", 43))
+	for table, n := range map[string]int64{
+		"oauth_clients": opInt(t, ctx, tx, `SELECT count(*) FROM public.oauth_clients WHERE id = $1`, ow.client),
+		"oauth_grants":  opInt(t, ctx, tx, `SELECT count(*) FROM public.oauth_grants WHERE tenant_id = $1`, ow.tenant),
+		"oauth_codes":   opInt(t, ctx, tx, `SELECT count(*) FROM public.oauth_codes WHERE tenant_id = $1`, ow.tenant),
+		"oauth_tokens":  opInt(t, ctx, tx, `SELECT count(*) FROM public.oauth_tokens WHERE tenant_id = $1`, ow.tenant),
+	} {
+		if n == 0 {
+			t.Fatalf("PREMISE: the OAuth CONTROL left %s empty", table)
+		}
+	}
+	oauthControl := func(q opQuerier) string {
+		t.Helper()
+		return fvStr(t, ctx, q, `SELECT jsonb_build_object(
+			'app',    (SELECT to_jsonb(c) FROM public.oauth_clients AS c WHERE c.id = $1),
+			'grants', (SELECT jsonb_agg(to_jsonb(g) ORDER BY g.id) FROM public.oauth_grants AS g WHERE g.tenant_id = $2),
+			'codes',  (SELECT jsonb_agg(to_jsonb(k) ORDER BY k.id) FROM public.oauth_codes AS k WHERE k.tenant_id = $2),
+			'tokens', (SELECT jsonb_agg(to_jsonb(x) ORDER BY x.id) FROM public.oauth_tokens AS x WHERE x.tenant_id = $2))::text`,
+			ow.client, ow.tenant)
+	}
+	oauthBefore := oauthControl(tx)
+	scopeChecks := func(q opQuerier) map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		for _, c := range shiftsReadScopeChecks {
+			def, valid := opConstraint(t, ctx, q, c[0], c[1])
+			if !valid {
+				t.Errorf("%s is not VALID", c[1])
+			}
+			out[c[1]] = def
+		}
+		return out
+	}
+	headChecks := scopeChecks(tx)
+	if t.Failed() {
+		t.FailNow() // PREMISE: at HEAD every scope CHECK is VALID
+	}
+
 	head := fzCatalogue(t, ctx, tx)
 	for _, o := range fzNew {
 		if !strings.Contains(head, o) {
@@ -231,6 +302,76 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 	t.Logf("rows before the walk: %v", before)
 	if before["tenants seed"] != 2 || before["employees seed"] == 0 {
 		t.Fatalf("PREMISE: the seed's rows are %v, want its two businesses and their people", before)
+	}
+
+	// 00175's Down keeps a shifts:read row valid (batch 10's note): a row carrying shifts:read cannot ride the walk --
+	// 00173's Down refuses over it (55000) -- so it is tried in a savepoint. Over it 00175's Down, the walk's first,
+	// succeeds, and afterwards the row is still there and every scope CHECK (00173's again) is VALID with shifts:read
+	// and without leave:read. The savepoint takes the row and the Down back, so the walk runs from HEAD without it. No
+	// leave_records row is written in this transaction before an index-building Up, so no deferred trigger event is
+	// pending when 00175's CREATE INDEX runs (55006, the trap 00174's populated test met on planned_shifts).
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		ow := newOAuthWorld(t, ctx, sp)
+		aiExec(t, ctx, sp, `INSERT INTO oauth_codes (tenant_id, code_hash, client_id, created_by, redirect_uri, scopes, code_challenge)
+		                    VALUES ($1, $2, $3, $4, $5, '{shifts:read}', $6)`,
+			ow.tenant, randHash(t), ow.client, ow.owner, oauthGoodRedirect, strings.Repeat("c", 43))
+		if err := opTry(t, ctx, sp, sections[leaveReadFile][1]); err != nil {
+			t.Fatalf("00175's Down over a populated database with a shifts:read row: %v, want it to succeed", err)
+		}
+		if n := opInt(t, ctx, sp, `SELECT count(*) FROM public.oauth_codes WHERE tenant_id = $1 AND scopes && `+shiftsReadScope, ow.tenant); n != 1 {
+			t.Errorf("after 00175's Down the shifts:read rows are %d, want the one planted", n)
+		}
+		for _, c := range shiftsReadScopeChecks {
+			def, valid := opConstraint(t, ctx, sp, c[0], c[1])
+			if !valid || !strings.Contains(def, "shifts:read") || strings.Contains(def, "leave:read") {
+				t.Errorf("after 00175's Down %s is %q (valid %v), want 00173's VALID CHECK with shifts:read and without leave:read", c[1], def, valid)
+			}
+		}
+	})
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM public.oauth_codes WHERE scopes && `+shiftsReadScope); n != 0 {
+		t.Fatalf("PREMISE: the savepoint left %d shifts:read rows for the walk", n)
+	}
+	if got := fzCatalogue(t, ctx, tx); got != head {
+		t.Fatalf("PREMISE: after the savepoint the catalogue is not HEAD's:\n%s", got)
+	}
+
+	// The row carrying shifts:read, a second time: 00173's Down is tried over it in a savepoint at HEAD, 00175 still
+	// applied -- its refusal is its first look after the lock (00173's Down), so 00175's bodies in place change nothing. It
+	// must refuse (55000, naming 00173 and "Nothing was changed.") and leave the catalogue, the counts and both CONTROLs as
+	// they were. The savepoint then takes the row back, so the walk runs without it.
+	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
+		aiExec(t, ctx, sp, `INSERT INTO oauth_codes (tenant_id, code_hash, client_id, created_by, redirect_uri, scopes, code_challenge)
+		                    VALUES ($1, $2, $3, $4, $5, '{shifts:read}', $6)`,
+			ow.tenant, randHash(t), ow.client, ow.owner, oauthGoodRedirect, strings.Repeat("c", 43))
+		planted := fzCounts(t, ctx, sp, seed) // before's, and the one code more
+		err := opTry(t, ctx, sp, sections[shiftsReadFile][1])
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != sqlstatePrerequisiteState ||
+			!strings.Contains(pg.Message, "migration 00173 Down: an app, a grant, a code or a token carries shifts:read") ||
+			!strings.Contains(pg.Message, "Nothing was changed.") {
+			t.Fatalf("00173's Down over a populated database with a shifts:read row answered %v, want 55000 naming its refusal", err)
+		}
+		if got := fzCatalogue(t, ctx, sp); got != head {
+			t.Errorf("the refused Down changed the catalogue:\n%s\nwant HEAD's\n%s", got, head)
+		}
+		if got := scopeChecks(sp); !maps.Equal(got, headChecks) {
+			t.Errorf("the refused Down left the scope CHECKs %v, want HEAD's %v", got, headChecks)
+		}
+		if planted["oauth_codes all"] != before["oauth_codes all"]+1 {
+			t.Fatalf("PREMISE: with the shifts:read row the codes are %d, want %d", planted["oauth_codes all"], before["oauth_codes all"]+1)
+		}
+		if got := fzCounts(t, ctx, sp, seed); !maps.Equal(got, planted) {
+			t.Errorf("the refused Down left the rows %v, want %v", got, planted)
+		}
+		if got := control(sp); got != controlBefore {
+			t.Error("CONTROL: the refused Down changed the planted rows")
+		}
+	})
+	if n := opInt(t, ctx, tx, `SELECT count(*) FROM public.oauth_codes WHERE tenant_id = $1 AND scopes && `+shiftsReadScope, ow.tenant); n != 0 {
+		t.Fatalf("PREMISE: the savepoint left %d shifts:read rows for the walk", n)
+	}
+	if got := oauthControl(tx); got != oauthBefore {
+		t.Fatalf("PREMISE: after the savepoint the OAuth CONTROL is\n %s\nwant\n %s", got, oauthBefore)
 	}
 
 	for i := len(fzFiles) - 1; i >= 0; i-- {
@@ -248,6 +389,9 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 	if mid := fzCounts(t, ctx, tx, seed); !maps.Equal(mid, before) {
 		t.Errorf("at 00165 the rows are %v, want %v", mid, before)
 	}
+	if got := oauthControl(tx); got != oauthBefore {
+		t.Errorf("OAUTH CONTROL: at 00165 the planted rows are\n %s\nwant\n %s", got, oauthBefore)
+	}
 
 	for _, f := range fzFiles {
 		opRunSection(t, ctx, tx, sections[f][0], f+" Up")
@@ -263,13 +407,19 @@ func TestFazF_TheMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 	if got := control(tx); got != controlBefore {
 		t.Errorf("CONTROL: the walk changed the planted rows:\n %s\nwant\n %s", got, controlBefore)
 	}
+	if got := oauthControl(tx); got != oauthBefore {
+		t.Errorf("OAUTH CONTROL: the walk changed the planted rows:\n %s\nwant\n %s", got, oauthBefore)
+	}
+	if got := scopeChecks(tx); !maps.Equal(got, headChecks) {
+		t.Errorf("after the walk the scope CHECKs are %v, want HEAD's %v", got, headChecks)
+	}
 
 	defer func() {
 		verdict := "PASS"
 		if t.Failed() {
 			verdict = "FAIL"
 		}
-		fzSummary(t, fmt.Sprintf("Faz F walk (00173..00166 Down to 00165, Up again) on the populated database: RAN, %s; "+
+		fzSummary(t, fmt.Sprintf("Faz F walk (00175..00166 Down to 00165, Up again) on the populated database: RAN, %s; "+
 			"rows before the walk: %s; after: %s", verdict, fzCountsLine(before), fzCountsLine(after)))
 	}()
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
