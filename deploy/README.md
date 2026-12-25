@@ -7620,6 +7620,8 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00177 | M17-44b (`shifts:write` kapsamı) | dosya hiçbir dalda yok; kart `m17-44b-card` dalında |
 | 00178 | M17-44b (plan kısmı) | dosya hiçbir dalda yok; koordinatör 2026-12-25'te ayırdı |
 
+**Yeniden ölçüldü (2026-12-25, `842f8c98`; M17-48 satır 8).** `main`'in son dosyası 00117. M16 Faz H dalları en çok 00121'de (`m16-55-business-deletion`); dosyalar hâlâ eski adlarıyla. Hiçbir uzak dalda 00176 ya da üstü yok; en yüksek numara 00175 (ortak dal ve ondan kesilen dallar). Tablo ve bu bölüm tutarlı; birleştirme anındaki yeniden ölçüm kuralı sürer.
+
 M17-44'ün iki numarası (00173, 00174) `a92e8cc9`'da ortak dala girdi; tablonun kuralı gereği numara `main`'e birleştirme anında
 yeniden doğrulanır. M17-44 tablo ve kişisel veri eklemez (00173 kapsam listelerini, 00174 bir indeksi değiştirir; ikisinde de
 `CREATE TABLE` yok), bu yüzden `scoped-access.sql` (ADR 0048) değişiklik istemez. M17-44'ün indeksi işlem içinde ve `CONCURRENTLY` olmadan kurulur: yapım süresince `planned_shifts`'e SHARE
