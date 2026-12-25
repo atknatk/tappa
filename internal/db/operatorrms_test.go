@@ -1067,7 +1067,8 @@ func opRMSRaceFixture(t *testing.T) (*holdingLive, *[]*opRMSRace) {
 // t.rms_connected_at IS NOT NULL`. In READ COMMITTED an UPDATE that waits on a row lock re-evaluates
 // its WHOLE WHERE on the newest row version once the holder commits (EvalPlanQual), so the second
 // writer's predicate sees the first's change with or without the explicit lock: the lock alone is
-// not the guard. CONTROL L (below) removes it and expects the race still right.
+// not the guard. The LOCK-NOT-LOAD-BEARING case (below) removes it and expects the race still right;
+// it is a measured claim about the product, not a control.
 //
 // CONTROL A removes the lock AND both predicates: the second writer's UPDATE then applies on the
 // first's result, its new row breaks tenants_feed_corrections_need_rms, and the writer's handler
@@ -1097,10 +1098,12 @@ func TestOpSetRMSConnected_AClearAndAnOpenRaceToOneSerialOutcome(t *testing.T) {
 	}
 	t.Logf("the product's rounds: %d ended connected with the feed open, %d not connected", outcomes[true], outcomes[false])
 
-	// CONTROL L: the explicit row lock alone removed -- the predicates keep the race right.
+	// LOCK-NOT-LOAD-BEARING: the explicit row lock alone removed -- the predicates keep the race right.
+	// Not a control: it shows the lock is not what guards the race (the lock is B14's FOUND and the
+	// clock-after-lock order, ADR 0021 §2 vii).
 	for i, o := range run(8, opRMSLockGuard) {
 		if fs := opRMSRaceFindings(o); len(fs) != 0 {
-			t.Errorf("CONTROL L (no FOR NO KEY UPDATE), round %d: %v -- the explicit lock is a guard after all", i, fs)
+			t.Errorf("lock-not-load-bearing (no FOR NO KEY UPDATE), round %d: %v -- the explicit lock is a guard after all; the ADR 0021 M17-42 note must say so", i, fs)
 		}
 	}
 

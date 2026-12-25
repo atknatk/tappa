@@ -88,8 +88,13 @@
   satırını yalnız satır gerçekten yazıldığında alır, operatör satırı kabul edilen her çağrıda yazılır. **Ret
   biçimi §2 v 7 (B14):** iki yazıcı `void` döner ve reddi bir no-op'tur — feed açıkken bağlantıyı temizleme ve
   bağlı olmayan işletmede feed açma, UPDATE'in kendi `WHERE`'indeki durum yüklemiyle hiçbir şey yazmaz ve aynı
-  cevabı verir; sonucu genel bakışın kendi denetlenen okuması söyler. Yarışta sıra satır kilidi (`FOR NO KEY
-  UPDATE`) ve o yüklemdir; CHECK son kemerdir (bir kısıt ihlali yazıcının sabit 22023'üne çevrilir).
+  cevabı verir; sonucu genel bakışın kendi denetlenen okuması söyler. Eşzamanlı bir temizleme ile açmayı
+  tutan o yüklemdir: READ COMMITTED'de satırı bekleyen `UPDATE` kendi `WHERE`'ini satırın en yeni hâliyle
+  yeniden denetler. Satır kilidi (`FOR NO KEY UPDATE`) yük taşımaz: B14'ün `FOUND`'u ve kilit-sonra-saat
+  sırası (§2 vii) içindir; yalnız kilidi kaldıran durum yarışı doğru bırakır (CI 51691602832,
+  `TestOpSetRMSConnected_AClearAndAnOpenRaceToOneSerialOutcome`). CHECK son kemerdir: kilit ve iki yüklem
+  kaldırılınca kısıt ihlali yazıcının sabit 22023'üne, yakalayıcı da kaldırılınca 23514'e döner ve
+  değişmez yine tutar.
   `op_read_tenant_detail` iki işareti satırın sonunda döndürür (`DROP` + `CREATE`). Operatör ekranı genel
   bakışta "RMS connection" kartıdır (dört `POST /operator/tenants/{id}/rms…` rotası, `*OperatorDB`'nin iki
   temsilci yöntemi). Veri sahipliği kararı ADR 0054'tedir.
