@@ -161,13 +161,30 @@ func TestLockedRecordsDB_OneStatementOrThreeWhateverThePage(t *testing.T) {
 }
 
 // TestLockedRecordsDB_TheViewIsInsideTheStatement (M17-47q Kabul 3, M17-04): a branch view of another venue gets no
-// badge for this venue's record in a locked week; CONTROL: head office's view and a view of this venue get it.
+// badge for this venue's record in a locked week; CONTROL: head office's view and a view of this venue get it. And the
+// punch rule's second half: a person homed at the other venue taps at this one in a week their home unit has locked --
+// a view of this venue alone gets no badge for it (the person's home venue is outside it); CONTROL: head office's does.
 func TestLockedRecordsDB_TheViewIsInsideTheStatement(t *testing.T) {
 	w := newWLWorld(t)
 	older, _ := w.badgeWeeks()
-	other, _ := w.venueWithPerson()
+	other, visitor := w.venueWithPerson()
 	rec := w.tapStored(w.localAt(older.Monday().AddDays(2), 12, 0), w.localAt(older.Monday().AddDays(2), 5, 0))
+	var visit uuid.UUID
+	if err := w.ownerTx(func(tx pgx.Tx) error {
+		return tx.QueryRow(w.ctx, `INSERT INTO transactions (tenant_id, employee_id, location_id, occurred_at, verdict, channel, type)
+		                           VALUES ($1, $2, $3, $4, 'ok', 'qr', 'in') RETURNING id`,
+			w.tenant, visitor, w.venue, w.localAt(older.Monday().AddDays(3), 12, 0)).Scan(&visit)
+	}); err != nil {
+		t.Fatalf("the visitor's tap: %v", err)
+	}
 	w.lockAs(w.unit, older)
+	w.lockAs(tenant.Unit{LocationID: other}, older)
+	if got, _ := w.badge(permission.ViewOf(w.venue), visit); got[visit] {
+		t.Error("a view of this venue was answered for a person homed outside it (the EXISTS half of the punch rule)")
+	}
+	if got, _ := w.badge(permission.ViewAll(), visit); !got[visit] {
+		t.Error("CONTROL: head office's view gets no badge for the visitor's record in their home unit's locked week")
+	}
 	if got, _ := w.badge(permission.ViewOf(other), rec); len(got) != 0 {
 		t.Errorf("a view of another venue was answered for this venue's record: %v", got)
 	}
@@ -180,8 +197,8 @@ func TestLockedRecordsDB_TheViewIsInsideTheStatement(t *testing.T) {
 }
 
 // TestRecordDaysDB_IsRecordDayForEveryPunch: tenant.RecordDays (one zone read, one ReadPeople statement over one window)
-// answers, punch by punch, what tenant.RecordDay answers -- on both sides of the 05:00 cutoff, across weeks, for two
-// people. CONTROL: a punch with no person answers the zero Date.
+// answers, punch by punch, what tenant.RecordDay answers -- on both sides of the 05:00 cutoff, across weeks and months,
+// for two people. CONTROL: a punch with no person answers the zero Date.
 func TestRecordDaysDB_IsRecordDayForEveryPunch(t *testing.T) {
 	w := newWLWorld(t)
 	older, newer := w.badgeWeeks()
@@ -192,6 +209,8 @@ func TestRecordDaysDB_IsRecordDayForEveryPunch(t *testing.T) {
 		{EmployeeID: other, At: w.localAt(older.Monday().AddDays(2), 12, 0)},
 		{EmployeeID: other, At: w.localAt(newer.Monday().AddDays(6), 23, 30)},
 		{EmployeeID: w.person, At: w.localAt(older.Monday(), 0, 30)},
+		// Months before the rest: one window over the whole set still answers this punch as its own window does.
+		{EmployeeID: w.person, At: w.localAt(older.Monday().AddDays(-120), 4, 0)},
 	}
 	if err := w.data.WithTenant(w.ctx, w.tenant, func(ctx context.Context, tx pgx.Tx) error {
 		q := store.New(tx)
