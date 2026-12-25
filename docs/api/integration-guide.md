@@ -1282,6 +1282,11 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
 - **Close a period only after its weeks are locked in Taptime.** A record can be entered, decided or
   voided later; a locked week takes none of these. Until then, read the open period again before you
   pay.
+- **Three edges of the read.** A record being entered at the very moment Taptime turns corrections on
+  can be left out of every read. If Taptime cannot read one record of the period, or the venue of a
+  partner, the whole read is **503 `unavailable`** — never a page that leaves the record out; retry. A
+  read of a long period takes longer and stops at the API's read limit, as **503 `unavailable`** too;
+  read a shorter period then.
 - Only `from`, `to`, `cursor` and `limit` are accepted ([3.7](#query)). While the business is
   suspended this endpoint stays open ([11](#suspension)). A token needs `manual-records:read`
   ([13.2](#oauth-scopes)).

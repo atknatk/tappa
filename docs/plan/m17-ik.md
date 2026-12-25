@@ -11016,6 +11016,18 @@ M17-47'dedir.
      - M17-53 yeni bir test ekler: `oauth.KnownScopes`'un her kapsamı `routeScopes`'ta en az bir rotayı açar. CONTROL: rotası olmayan
        ekilmiş bir kapsam testi kırmızıya çevirir. Adı kart açılırken yazılır.
 
+**Adlı bedeller — üçüncü göz, 6. parti (`f49b2f9d`, 2026-12-25).** Üçü de kabul edilir; rehber §9.5 iki dilde söyler
+(*"Three edges of the read"*).
+- **Anahtarın açılış yarışı:** işlemi anahtar açılmadan önce başlayıp açıldıktan sonra commit eden kayıt hiçbir okumada
+  listelenmez (kaydın zamanı açılıştan önce, görünürlüğü açılıştan sonra). Pencere bir yazma işleminin süresi kadardır;
+  açılış operatörün tek seferlik eylemidir.
+- **Tek bozuk satır dönemi 503 yapar:** durum adlandırmayan tek bir manuel satır (`ErrManualRecordShape`) ya da kesik bir
+  `holding_site_locations` cevabı (`db.ErrHoldingSiteLocationsTruncated`) bütün okumayı 503 `unavailable` yapar; sessizce
+  `counted` saymaz ve kaydı dışarıda bırakan bir sayfa vermez. Kayıt asla kaybolmaz kuralının okumadaki eşi (§4.6).
+- **Kısmi indeks yok:** `channel = 'manual'` için kısmi indeks yazılmadı (seçim 7'nin ölçüsü); okuma işletmenin
+  `(tenant_id, occurred_at)` indeks aralığını yürür. 31 günlük bir sayfa yaklaşık 20 ms ölçüldü; sınırı
+  `tenant.APIReadTimeout`'tur, aşılırsa 503 `unavailable`.
+
 **Sorular.**
 - **Cevaplandı (koordinatör, 2026-12-24):**
   - **S1 → (b)**, yeni kapsam (seçim 8);
