@@ -8,13 +8,17 @@ package api
 // and plan-lock belts are tappa_app's (00142), and this file proves the read, not the write path.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +26,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/internal/db"
+	"github.com/atknatk/tappa/internal/domain/ledger"
 	"github.com/atknatk/tappa/internal/oauth"
 )
 
@@ -211,7 +217,8 @@ func TestShiftsAPI_TheLiveRowsOfThePeriod(t *testing.T) {
 
 // TestShiftsAPI_TheNightSliceAndTheDSTInstants (Kabul 2 and 3): a slice belongs to the day it starts; one whose end is
 // at or before its start -- 00:00 among them -- ends on the next day; and Malta's two DST days give choice 14's
-// instants (the spring gap's transition, the autumn repeat's earlier instant).
+// instants (the spring gap's transition, the autumn repeat's earlier instant), so a 22:00-06:00 night slice across the
+// spring change is 7 hours of instants and one across the autumn change 9 (guide §9.6: the wall clock is the plan).
 func TestShiftsAPI_TheNightSliceAndTheDSTInstants(t *testing.T) {
 	w := newPunchWorld(t)
 	kf := w.kf
@@ -225,6 +232,8 @@ func TestShiftsAPI_TheNightSliceAndTheDSTInstants(t *testing.T) {
 		{"a day slice", "2027-06-15", "09:00", "17:00", false, "2027-06-15T07:00:00Z", "2027-06-15T15:00:00Z"},
 		{"a start in the spring gap", "2027-03-28", "02:30", "06:00", false, "2027-03-28T01:00:00Z", "2027-03-28T04:00:00Z"},
 		{"a start in the autumn repeat", "2027-10-31", "02:30", "06:00", false, "2027-10-31T00:30:00Z", "2027-10-31T05:00:00Z"},
+		{"a night slice across the spring change, 7 hours", "2027-03-27", "22:00", "06:00", true, "2027-03-27T21:00:00Z", "2027-03-28T04:00:00Z"},
+		{"a night slice across the autumn change, 9 hours", "2027-10-30", "22:00", "06:00", true, "2027-10-30T20:00:00Z", "2027-10-31T05:00:00Z"},
 	}
 	// One loop, no subtests: the world's helpers fail the test they were built with.
 	for _, tc := range tests {
@@ -611,64 +620,370 @@ func planNodes(v any, fn func(node map[string]any)) {
 	}
 }
 
-// TestShiftsAPI_TheRangeIsAnIndexCondition (Kabul 14, choice 8): in both statements, in a generic and a custom plan,
-// the work_date range is an index condition of planned_shifts and never a filter. Sequential and bitmap scans are
-// priced out: the claim is about the statements' text, not the planner's pick for a small table.
+// shiftsPlanSeed writes n slices at each of venues for b -- ten a day, 06:00 to 15:00 on the hour and half an hour
+// each, from Monday 2027-01-04 on -- each venue's under one replace-day entry: months of a business's plan.
+func (w *punchWorld) shiftsPlanSeed(b punchBiz, venues []uuid.UUID, n int) {
+	w.r.t.Helper()
+	w.ownerTx(func(tx pgx.Tx) error {
+		for _, venue := range venues {
+			var parent uuid.UUID
+			if err := tx.QueryRow(w.ctx, `INSERT INTO shift_log (tenant_id, kind, location_id, department_id, created_by)
+			                              VALUES ($1, 'replace_days', $2, NULL, $3) RETURNING id`, b.id, venue, b.admin).Scan(&parent); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(w.ctx, `WITH rows AS (
+			        INSERT INTO planned_shifts (tenant_id, employee_id, location_id, department_id, work_date, start_time, end_time, created_by)
+			        SELECT $1::uuid, $2::uuid, $3::uuid, NULL::uuid, date '2027-01-04' + g / 10, time '06:00' + make_interval(hours => g % 10),
+			               time '06:30' + make_interval(hours => g % 10), $4::uuid
+			          FROM generate_series(0, $5::int - 1) AS g
+			        RETURNING id)
+			    INSERT INTO shift_log (tenant_id, parent_id, kind, location_id, department_id, shift_id, created_by)
+			    SELECT $1::uuid, $6::uuid, 'created', $3::uuid, NULL::uuid, rows.id, $4::uuid FROM rows`, b.id, b.emp, venue, b.admin, n, parent); err != nil {
+				return fmt.Errorf("seed the plan at %s: %w", venue, err)
+			}
+		}
+		return nil
+	})
+}
+
+// shiftsVenues opens n more venues of b and returns them after b's own.
+func (w *punchWorld) shiftsVenues(b punchBiz, n int) []uuid.UUID {
+	w.r.t.Helper()
+	rows, err := w.r.owner.Query(w.ctx, `INSERT INTO locations (tenant_id, name)
+	                                     SELECT $1::uuid, $2::text || ' plan venue ' || g FROM generate_series(1, $3::int) AS g RETURNING id`, b.id, b.code, n)
+	if err != nil {
+		w.r.t.Fatal(err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		w.r.t.Fatal(err)
+	}
+	return append([]uuid.UUID{b.venue}, ids...)
+}
+
+// shiftsPlanVerdict is what one EXPLAIN says of planned_shifts' scan, by Kabul 14's measure: the work_date range an
+// index condition on an index whose columns before work_date are each matched by equality (a range after an
+// unconstrained location_id or person does not count), the cursor's row comparison in that index condition, the venue
+// an index condition, and the range in no filter.
+type shiftsPlanVerdict struct {
+	Index         string
+	RangeIndexed  bool
+	CursorIndexed bool
+	VenueIndexed  bool
+	RangeFiltered bool
+}
+
+var (
+	shiftsCursorCond = regexp.MustCompile(`ROW\((?:[a-z_]+\.)?work_date, (?:[a-z_]+\.)?start_time, (?:[a-z_]+\.)?id\) >`)
+	shiftsRangeText  = regexp.MustCompile(`work_date (?:>=|<=|>|<|BETWEEN) `)
+)
+
+func shiftsEquality(col string) *regexp.Regexp {
+	return regexp.MustCompile(`(?:^|[^a-z_])` + col + ` = `)
+}
+
+func shiftsVerdictOf(doc any, columns map[string][]string) shiftsPlanVerdict {
+	var v shiftsPlanVerdict
+	planNodes(doc, func(node map[string]any) {
+		// A bitmap heap scan's Recheck Cond repeats its index condition; it is no filter.
+		for _, key := range []string{"Filter", "Join Filter"} {
+			if text, _ := node[key].(string); shiftsRangeText.MatchString(text) {
+				v.RangeFiltered = true
+			}
+		}
+		name, _ := node["Index Name"].(string)
+		cols, ok := columns[name]
+		if !ok {
+			return
+		}
+		cond, _ := node["Index Cond"].(string)
+		v.Index = name
+		at := slices.Index(cols, "work_date")
+		leading := at >= 0
+		for _, c := range cols[:max(at, 0)] {
+			leading = leading && shiftsEquality(c).MatchString(cond)
+		}
+		if leading && strings.Contains(cond, "work_date >= ") && strings.Contains(cond, "work_date <= ") {
+			v.RangeIndexed = true
+			v.CursorIndexed = v.CursorIndexed || shiftsCursorCond.MatchString(cond)
+		}
+		v.VenueIndexed = v.VenueIndexed || shiftsEquality("location_id").MatchString(cond)
+	})
+	return v
+}
+
+// TestShiftsAPI_TheRangeIsAnIndexCondition (Kabul 14, choice 8): over a business's months of plan -- five venues of
+// 2 400 slices each, ten a day from 2027-01-04 -- beside another business's as many, ANALYZEd, with every scan the
+// planner has left on, the two candidates are EXPLAINed (ANALYZE, BUFFERS) in a custom and a generic plan, for the
+// whole business's read and for one venue's, from a cursor in the middle of a week:
+//
+//   - two statements (shipped: ListAPIShiftsPage and ListAPIShiftsPageAtLocation);
+//   - one statement with an optional venue, in the two spellings it takes: `location_id = coalesce($2, location_id)`
+//     (API-8's) and `($2 IS NULL OR location_id = $2)`.
+//
+// Every plan is logged with its verdict, so CI's log carries the measurement the card's implementation note records.
+// The pin: in each of the shipped statements' four plans the work_date range is an index condition on an index whose
+// leading columns are matched by equality -- planned_shifts_tenant_date_idx (00177) for the whole business, which no
+// index of 00142 or 00143 could be -- and never a filter; and in the whole business's read the cursor's row comparison
+// is in that index condition too. The candidates' verdicts are logged, not pinned: the choice between them is the card's
+// rule over this log.
 func TestShiftsAPI_TheRangeIsAnIndexCondition(t *testing.T) {
 	w := newPunchWorld(t)
 	kf := w.kf
-	for i := 0; i < 20; i++ {
-		w.planSlice(kf, kf.emp, kf.venue, nil, fmt.Sprintf("2026-10-%02d", i+1), "09:00", "17:00")
+	venues := w.shiftsVenues(kf, 4)
+	w.shiftsPlanSeed(kf, venues, 2400)
+	w.shiftsPlanSeed(w.km, w.shiftsVenues(w.km, 4), 2400)
+	for _, table := range []string{"planned_shifts", "shift_log"} {
+		w.exec(`ANALYZE ` + table)
 	}
-	statements := []struct {
-		name, types, args string
+	columns := map[string][]string{}
+	rows, err := w.r.owner.Query(w.ctx, `SELECT c.relname::text, array_agg(a.attname::text ORDER BY k.ord)
+	                                       FROM pg_catalog.pg_index AS i
+	                                       JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid
+	                                       CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+	                                       JOIN pg_catalog.pg_attribute AS a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+	                                      WHERE i.indrelid = 'public.planned_shifts'::regclass
+	                                      GROUP BY c.relname`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name string
+		var cols []string
+		if err := rows.Scan(&name, &cols); err != nil {
+			t.Fatal(err)
+		}
+		columns[name] = cols
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(columns["planned_shifts_tenant_date_idx"], []string{"tenant_id", "work_date", "start_time", "id"}) {
+		t.Fatalf("PREMISE: planned_shifts' indexes %v hold no (tenant_id, work_date, start_time, id) -- 00177 not applied", columns)
+	}
+
+	venueSQL := shiftsSQL(t, "listAPIShiftsPageAtLocation")
+	const venueFilter = "  AND s.location_id = $2\n"
+	if strings.Count(venueSQL, venueFilter) != 1 {
+		t.Fatalf("PREMISE: the venue's statement has no single %q:\n%s", venueFilter, venueSQL)
+	}
+	const (
+		businessTypes = "uuid, date, date, date, time, uuid, integer"
+		venueTypes    = "uuid, uuid, date, date, date, time, uuid, integer"
+		rest          = "'2027-04-05', '2027-04-11', '2027-04-07', '12:00', '80000000-0000-0000-0000-000000000000', 101"
+	)
+	type read struct {
+		name, sql, types, args string
+	}
+	candidates := []struct {
+		name    string
+		shipped bool
+		reads   []read
 	}{
-		{"listAPIShiftsPage", "uuid, date, date, date, time, uuid, integer",
-			fmt.Sprintf("'%s', '2026-10-05', '2026-10-11', '2026-10-05', '00:00', '%s', 101", kf.id, uuid.Nil)},
-		{"listAPIShiftsPageAtLocation", "uuid, uuid, date, date, date, time, uuid, integer",
-			fmt.Sprintf("'%s', '%s', '2026-10-05', '2026-10-11', '2026-10-05', '00:00', '%s', 101", kf.id, kf.venue, uuid.Nil)},
+		{"two statements", true, []read{
+			{"business", shiftsSQL(t, "listAPIShiftsPage"), businessTypes, fmt.Sprintf("'%s', %s", kf.id, rest)},
+			{"venue", venueSQL, venueTypes, fmt.Sprintf("'%s', '%s', %s", kf.id, venues[2], rest)},
+		}},
 	}
-	for _, st := range statements {
-		for _, mode := range []string{"force_generic_plan", "force_custom_plan"} {
-			t.Run(st.name+" "+mode, func(t *testing.T) {
-				var plan []byte
-				if err := w.r.d.WithTenant(w.ctx, kf.id, func(ctx context.Context, tx pgx.Tx) error {
-					for _, s := range []string{
-						`SET LOCAL plan_cache_mode = ` + mode, `SET LOCAL enable_seqscan = off`, `SET LOCAL enable_bitmapscan = off`,
-						`SET LOCAL jit = off`, `PREPARE m1744_plan(` + st.types + `) AS ` + shiftsSQL(t, st.name),
-					} {
-						if _, err := tx.Exec(ctx, s); err != nil {
-							return fmt.Errorf("%s: %w", s, err)
-						}
-					}
-					defer func() {
-						if _, err := tx.Exec(ctx, `DEALLOCATE m1744_plan`); err != nil {
-							t.Errorf("deallocate: %v", err)
-						}
-					}()
-					return tx.QueryRow(ctx, `EXPLAIN (FORMAT JSON) EXECUTE m1744_plan(`+st.args+`)`).Scan(&plan)
-				}); err != nil {
-					t.Fatal(err)
+	for _, one := range []struct{ name, filter string }{
+		{"one statement, coalesce", "  AND s.location_id = coalesce($2::uuid, s.location_id)\n"},
+		{"one statement, IS NULL OR", "  AND ($2::uuid IS NULL OR s.location_id = $2::uuid)\n"},
+	} {
+		sql := strings.Replace(venueSQL, venueFilter, one.filter, 1)
+		candidates = append(candidates, struct {
+			name    string
+			shipped bool
+			reads   []read
+		}{one.name, false, []read{
+			{"business", sql, venueTypes, fmt.Sprintf("'%s', NULL, %s", kf.id, rest)},
+			{"venue", sql, venueTypes, fmt.Sprintf("'%s', '%s', %s", kf.id, venues[2], rest)},
+		}})
+	}
+
+	explain := func(t *testing.T, r read, mode string) (string, any) {
+		t.Helper()
+		var text strings.Builder
+		var plan []byte
+		if err := w.r.d.WithTenant(w.ctx, kf.id, func(ctx context.Context, tx pgx.Tx) error {
+			for _, s := range []string{`SET LOCAL plan_cache_mode = ` + mode, `SET LOCAL jit = off`,
+				`PREPARE m1744_plan(` + r.types + `) AS ` + r.sql} {
+				if _, err := tx.Exec(ctx, s); err != nil {
+					return fmt.Errorf("%s: %w", s, err)
 				}
-				var doc any
-				if err := json.Unmarshal(plan, &doc); err != nil {
-					t.Fatal(err)
-				}
-				indexed := false
-				planNodes(doc, func(node map[string]any) {
-					cond, _ := node["Index Cond"].(string)
-					filter, _ := node["Filter"].(string)
-					if node["Relation Name"] == "planned_shifts" && strings.Contains(cond, "work_date >= ") && strings.Contains(cond, "work_date <= ") {
-						indexed = true
+			}
+			lines, err := tx.Query(ctx, `EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) EXECUTE m1744_plan(`+r.args+`)`)
+			if err != nil {
+				return err
+			}
+			got, err := pgx.CollectRows(lines, pgx.RowTo[string])
+			if err != nil {
+				return err
+			}
+			text.WriteString(strings.Join(got, "\n"))
+			if err := tx.QueryRow(ctx, `EXPLAIN (FORMAT JSON) EXECUTE m1744_plan(`+r.args+`)`).Scan(&plan); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `DEALLOCATE m1744_plan`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var doc any
+		if err := json.Unmarshal(plan, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return text.String(), doc
+	}
+
+	passes := map[string][2]bool{} // candidate -> {the range in every plan, the range and the cursor in every plan}
+	for _, c := range candidates {
+		rangeAll, cursorAll := true, true
+		for _, r := range c.reads {
+			for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
+				t.Run(c.name+"/"+r.name+"/"+mode, func(t *testing.T) {
+					text, doc := explain(t, r, mode)
+					v := shiftsVerdictOf(doc, columns)
+					t.Logf("Kabul 14 -- %s, the %s read, %s: %+v\n%s", c.name, r.name, mode, v, text)
+					ok := v.RangeIndexed && !v.RangeFiltered
+					rangeAll = rangeAll && ok
+					cursorAll = cursorAll && ok && v.CursorIndexed
+					if !c.shipped {
+						return
 					}
-					if strings.Contains(filter, "work_date >= ") || strings.Contains(filter, "work_date <= ") {
-						t.Errorf("the range is a filter of %v: %s", node["Node Type"], filter)
+					if !ok {
+						t.Errorf("the shipped %s read, %s: the work_date range is no index condition on equality-led columns (or is a filter): %+v\n%s", r.name, mode, v, text)
+					}
+					if r.name == "business" && !v.CursorIndexed {
+						t.Errorf("the shipped business read, %s: the cursor's row comparison is not in the index condition: %+v\n%s", mode, v, text)
 					}
 				})
-				if !indexed {
-					t.Errorf("the range is no index condition of planned_shifts:\n%s", plan)
-				}
-			})
+			}
 		}
+		passes[c.name] = [2]bool{rangeAll, cursorAll}
+	}
+	t.Logf("Kabul 14 -- the card's rule over these plans ({range in every plan, range and cursor in every plan}): %v", passes)
+}
+
+// planReadSeam is the rig's database with one statement of the plan's read answered by the test: the shipped reader runs
+// against Postgres, and the statement named by its sqlc name -- matched in the statement's own `-- name:` line -- is
+// given row instead of its result. nil row passes every statement through.
+type planReadSeam struct {
+	inner ledger.Database
+	name  string
+	row   pgx.Row
+}
+
+func (s *planReadSeam) WithTenant(ctx context.Context, tenantID uuid.UUID, fn db.TxFunc) error {
+	return s.inner.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return fn(ctx, planReadSeamTx{Tx: tx, seam: s})
+	})
+}
+
+type planReadSeamTx struct {
+	pgx.Tx
+	seam *planReadSeam
+}
+
+func (t planReadSeamTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if t.seam.row != nil && strings.Contains(sql, "-- name: "+t.seam.name+" :") {
+		return t.seam.row
+	}
+	return t.Tx.QueryRow(ctx, sql, args...)
+}
+
+// seamRow is a row the seam answers: err, or the values copied into the scan's destinations.
+type seamRow struct {
+	err  error
+	vals []any
+}
+
+func (r seamRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
+	if len(dest) != len(r.vals) {
+		return fmt.Errorf("the seam's row has %d values for %d destinations", len(r.vals), len(dest))
+	}
+	for i, d := range dest {
+		switch p := d.(type) {
+		case *bool:
+			*p = r.vals[i].(bool)
+		case *string:
+			*p = r.vals[i].(string)
+		case *uuid.UUID:
+			*p = r.vals[i].(uuid.UUID)
+		default:
+			return fmt.Errorf("the seam's row cannot fill a %T", d)
+		}
+	}
+	return nil
+}
+
+// TestShiftsAPI_AnUnreadableMarkOrZoneIs503OnTheShippedReader (S7, choice 10.7; the auditor's DÜŞÜK 2): on the shipped
+// reader against Postgres, the RMS mark's read and the zone's read failing -- and a zone that is empty or does not load
+// -- are each 503 unavailable with no page (no `authoritative` guessed, no instant in UTC), and the log line carries the
+// closed class, never the failure's text: the fake error and the bad zone carry a secret-like marker the log must not.
+// CONTROL: the same seam answering a value is 200 with that value on the page -- the mark true is `authoritative:
+// false`, the zone Asia/Tokyo is the period's zone and the instant's -- so the seam sits on the very statement it fails.
+func TestShiftsAPI_AnUnreadableMarkOrZoneIs503OnTheShippedReader(t *testing.T) {
+	const marker = "SECRET-REF"
+	seam := &planReadSeam{}
+	var logs bytes.Buffer
+	w := newPunchWorld(t, func(c *Config) {
+		reader, err := ledger.NewReader(seam, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Shifts = reader
+		c.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	})
+	seam.inner = w.r.d
+	kf := w.kf
+	slice := w.planSlice(kf, kf.emp, kf.venue, nil, "2026-11-03", "09:00", "17:00")
+	const q = "from=2026-11-02&to=2026-11-08"
+
+	if p := w.shifts(kf.raw, q); !slices.Equal(p.ids(), []string{"shf_" + slice.String()}) || !p.Authoritative || p.Period.TimeZone != "Europe/Malta" {
+		t.Fatalf("CONTROL (the seam open): %+v", p)
+	}
+	seam.name, seam.row = "GetTenantRMSConnected", seamRow{vals: []any{true}}
+	if p := w.shifts(kf.raw, q); len(p.Data) != 1 || p.Authoritative {
+		t.Fatalf("CONTROL (the seam answers the mark true): %+v -- the seam is not on the mark's statement", p)
+	}
+	seam.name, seam.row = "GetTenantClock", seamRow{vals: []any{kf.id, "KF", "Asia/Tokyo"}}
+	if p := w.shifts(kf.raw, q); len(p.Data) != 1 || p.Period.TimeZone != "Asia/Tokyo" || p.Data[0].StartsAt != "2026-11-03T00:00:00Z" {
+		t.Fatalf("CONTROL (the seam answers the zone Asia/Tokyo): %+v -- the seam is not on the zone's statement", p)
+	}
+
+	for _, c := range []struct {
+		name, statement string
+		row             seamRow
+	}{
+		{"the RMS mark unreadable", "GetTenantRMSConnected", seamRow{err: errors.New("read failed near " + marker)}},
+		{"the zone unreadable", "GetTenantClock", seamRow{err: errors.New("read failed near " + marker)}},
+		{"the zone empty", "GetTenantClock", seamRow{vals: []any{kf.id, "KF", ""}}},
+		{"the zone not loadable", "GetTenantClock", seamRow{vals: []any{kf.id, "KF", "Mars/" + marker}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			seam.name, seam.row = c.statement, c.row
+			logs.Reset()
+			rec := w.r.do(http.MethodGet, "/v1/shifts?"+q, kf.raw, "")
+			if rec.Code != http.StatusServiceUnavailable || problemOf(t, rec).Code != CodeUnavailable {
+				t.Fatalf("%d %s, want 503 %s", rec.Code, rec.Body.String(), CodeUnavailable)
+			}
+			if body := rec.Body.String(); strings.Contains(body, "authoritative") || strings.Contains(body, "timeZone") || strings.Contains(body, marker) {
+				t.Errorf("the 503 carries a page or the failure: %s", body)
+			}
+			out := logs.String()
+			if !strings.Contains(out, "class=database") {
+				t.Errorf("the log line has no class=database: %s", out)
+			}
+			if strings.Contains(out, marker) {
+				t.Errorf("the log line carries the failure's text: %s", out)
+			}
+		})
+	}
+	seam.row = nil
+	if p := w.shifts(kf.raw, q); len(p.Data) != 1 || !p.Authoritative || p.Period.TimeZone != "Europe/Malta" {
+		t.Fatalf("CONTROL (the seam open again): %+v", p)
 	}
 }
