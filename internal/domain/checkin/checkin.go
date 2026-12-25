@@ -1607,9 +1607,10 @@ type tapFacts struct {
 	screen *db.ResolvedLiveQRDisplay
 }
 
-// gather reads the tenant-scoped evidence in ONE transaction, so every fact the
-// decision is made from comes from the same snapshot: a shift cannot change
-// between reading the employee and reading the location.
+// gather reads the tenant-scoped evidence in ONE transaction -- one tenant context -- but NOT one snapshot: the
+// transaction is READ COMMITTED (db.WithTenant's plain Begin), so each statement takes its own snapshot (T35;
+// ledger.Screen's note). A shift committed between reading the employee and reading the location is seen by the later
+// read; no defect from that has been measured.
 //
 // IT RUNS IN THE SESSION'S TENANT, not the tag's. For an ordinary tap they are
 // the same. For a plaque belonging to another organisation they are not, and then

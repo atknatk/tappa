@@ -232,10 +232,10 @@ type Decided struct {
 
 // Queue loads one page of flagged records that are still waiting for a decision.
 //
-// ONE TRANSACTION, TWO QUERIES, the same shape as Day: the tenant's zone has to
-// come from the same snapshot as the rows, or a page could render its times against
-// a zone that changed between the two round trips. (M12-25 adds a third, the
-// "decided today" count, in a savepoint -- see decidedToday.)
+// ONE TRANSACTION, TWO QUERIES, the same shape as Day: one tenant context, but not one snapshot -- the transaction is
+// READ COMMITTED (db.WithTenant's plain Begin), so each statement takes its own snapshot (T35; Screen's note): a
+// zone changed between the two statements can still render the page's times against the new zone. (M12-25 adds a third,
+// the "decided today" count, in a savepoint -- see decidedToday.)
 //
 // The view (M17-04) filters the page inside its statement, before the LIMIT, and the "decided today" figure too.
 func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, class ChannelClass, view permission.View, after *Cursor) (QueuePage, error) {
@@ -303,8 +303,8 @@ func (r *Reader) Queue(ctx context.Context, tenantID uuid.UUID, class ChannelCla
 }
 
 // decidedToday counts the decisions recorded since the tenant's local midnight, in a
-// SAVEPOINT on the queue's own transaction: the count rides on the same snapshot and the
-// same clock read as the records, and a failure of it costs the figure ("not counted") and
+// SAVEPOINT on the queue's own transaction: the count rides on the same clock read as the records (its own
+// statement's snapshot, READ COMMITTED -- T35), and a failure of it costs the figure ("not counted") and
 // never the queue. `now` is a parameter so the midnight is deterministic under test.
 //
 // THE MIDNIGHT IS BUILT WITH time.Date IN THE ZONE, not by subtracting hours: on a DST day
