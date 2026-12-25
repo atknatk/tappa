@@ -11342,6 +11342,10 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
      - **Dinlenme sınıfı** (`Rest`: Weekly Off, Day Off) **hiçbir durumda** reddetmez, planlı da onaylı da; dilim **yanına** yazılır.
      - Kapalı kümenin dışında bir kod (`ClassOf`'un `ok = false`'u) yazmayı reddeder ve 503'tür; 00144'ün CHECK'i kümeyi kapattığı için
        erişilemez, sessizce "izin yok" sayılmaz.
+     - **Saf sınıflandırma.** **karar (koordinatör yetkisiyle, 2026-12-25) (üçüncü göz, DÜŞÜK 1):** kod → *"günü tutar"* ya da hata kararı
+       `LeaveOnDays`'in içinde değil, ayrı bir saf fonksiyondadır (ad önerisi `leaverules.HoldsTheDay(Code) (bool, error)`; yalnız
+       `ClassOf`'u okur, DB'siz): izin sınıfı `true`, dinlenme sınıfı `false`, küme dışı kod hata. `LeaveOnDays` her kaydın kodunu ondan
+       geçirir; hata 503'tür.
      - Gerekçe: D1'e göre izin Taptime'ındır, plan RMS'in; bir dış sistemin Taptime'daki bir izni sessizce bitirmesi ya da onun üstüne
        yazması D1'in iki satırını çatıştırır.
    - **`/v1` hiçbir etiketi bitirmez.** **karar (koordinatör yetkisiyle, 2026-12-25) (N1, seçenek (a)):** etiket bitirmek `leave_steps`'e ve `audit_log`'a aktörlü
@@ -11354,6 +11358,10 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
      (`db/queries/leave.sql:92-112`; durum `stateFrom`'dan, reddedilen ve iptal edilen kayıt sorguda düşer), her tarih için izin sınıfı
      bir kaydın (herhangi bir durumda, herhangi bir birimde) olup olmadığını döner; bitirme anlamı yoktur, hiçbir şey yazmaz.
      `endedBySlices` (`plan.go:183-208`) ve panelin dilim kolu bayt bayt aynı kalır (Kabul 10).
+   - **İzin yarısı yoksa 503.** **karar (koordinatör yetkisiyle, 2026-12-25) (üçüncü göz, DÜŞÜK 2):** servis izin yarısız kurulmuşsa (`s.leave == nil`) `/v1`
+     yazması 503 `unavailable` verir ve hiçbir şey yazmaz; asla *"izin yok"* sayılmaz. Panel bugün o durumda kilidi almaz ve dilim kolu
+     hiçbir etiket bitirmeden geçer (`internal/domain/shifts/replace.go:143`, `:315`); `/v1` bu geçişi devralmaz, çünkü orada yokluk bir
+     reddin atlanması olurdu. Etiket kolunun bugünkü 503'ü (`ErrNoLabels`, `replace.go:115-116`) emsaldir.
    - **karar (koordinatör yetkisiyle, 2026-12-25):** panelin etiket kolu bugünkü gibi kalır (S4): bağlı işletmede bir *Day Off* o birimin RMS
      dilimlerini kaldırır; RMS bunu bir sonraki okumada görür (M17-44: dönemi baştan sona okur). Bu, adlı bedeldir (*"Adlandırılmış
      bedeller"*): RMS'in yazdığı bir dilim Taptime'daki bir izinle, RMS'e haber verilmeden kalkar.
@@ -11446,6 +11454,11 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
     - `ListLiveUnitShiftsInWeek`'in `created_by`'ı boşalabilir olur ve üretilen tip değişir (seçim 4'ün listesi); kullananlar kart
       açılırken `git grep` ile sayılır;
     - M17-44'ün okuması değişmez (yazan telde yok).
+    - **Yorum düzeltmesi** **karar (koordinatör yetkisiyle, 2026-12-25) (üçüncü göz, DÜŞÜK 3):** `shiftplan.PlannedDays`'in yorumu *"the write path keeps a cell
+      one or the other"* (`internal/domain/shiftplan/days.go:80-81`) N1'den sonra yanlıştır: `/v1` dilimi dinlenme etiketinin yanına
+      yazar. Yorum bugün de kısmen yanlıştır: onaylanıp gerçek izne dönmüş etiket dilimlerini yanında tutar (`internal/domain/shifts/bulk.go:39-41`).
+      Kod işinde yorum, bir hücrede dilim ile etiketin birlikte durabildiği iki yolu adlandıracak biçimde yeniden yazılır; fonksiyonun
+      davranışı değişmez.
 16. **M17-44'ün penceresi kapanır:** M17-44 S7'nin rehber cümlesi *"o kart gelene dek bağlı işletmenin planı panelden de yazılır"*
     bu kartla düşer; `authoritative` bağlı işletmede yine `false`'tur. Rehber EN/TR, `openapi.yaml` ve `internal/sandbox/openapi.json`
     birlikte; örnekler gerçek handler'dan basılır. Sandbox derlemesinin uçu sunup sunmadığı kart açılırken ölçülür.
@@ -11579,6 +11592,12 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
 - **Şablonun aktörü** (O4 (b)): öneri `ShiftsWrite00178_ATemplateSaveStillNamesTheActor`: 00178'den sonra aktörsüz şablon kaydı 42501,
   aktörlü geçer; kemerin `shift_templates` kolu 00142'nin gövdesinin bayt bayt aynısıdır.
 - **Denetimin anahtarları** (seçim 11): öneri `ShiftsWrite_TheAuditDetailIsAClosedList`.
+- **Saf sınıflandırma** (seçim 7, DÜŞÜK 1): öneri `HoldsTheDay_EveryCodeHasItsAnswerAndAnOutOfSetCodeIsAnError` (`internal/domain/leaverules`'ın
+  birim testi, DB'siz): altı kodun her biri beklenen cevabı verir (dört izin kodu `true`, iki dinlenme kodu `false`); küme dışı bir kod
+  (örnek `"work_hours"` ve boş kod) hata verir. CONTROL: altı kodun listesi `Codes()`'tan okunur, böylece yedinci bir kod eklenirse test
+  cevapsız kodu adıyla düşer.
+- **İzin yarısı yoksa** (seçim 7, DÜŞÜK 2): öneri `ShiftsWrite_WithoutTheLeaveHalfAnAPIWriteIsUnavailable`: `WithLeave`'siz servisle
+  `/v1` yazması 503, plan, günlük ve `audit_log` satırı yazılmaz. CONTROL: izin yarılı servisle aynı istek 200.
 - **`LeaveOnDays`** (seçim 7, N3; Kabul 8): öneri `LeaveOnDays_EveryLeaveClassStateHoldsTheDayAndRestNever` (`internal/domain/leave`'in
   DB testi; altı kodun her biri × planlı, bekleyen, onaylı, reddedilmiş, iptal × aynı birim, başka birim, birimsiz) ve öneri
   `ShiftsWrite_AnAPISliceWritesNothingToLeave` (Kabul 8'in "hiçbir 200 izin tablolarına yazmaz"ı: `leave_records`, `leave_steps` ve
