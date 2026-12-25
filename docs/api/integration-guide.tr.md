@@ -1298,9 +1298,9 @@ curl -sS "$TAPTIME_API/v1/manual-records?from=2026-11-01&to=2026-11-30" \
   listelenmeyebilir. Taptime dönemin tek bir kaydını okuyamazsa ya da grubun ortaklarının mekânları
   tek okumaya sığmayacak kadar çoksa okumanın tamamı **503 `unavailable`**'dır — bir kaydı dışarıda
   bırakan bir sayfa asla; yeniden deneyin, aynı dönem hata vermeyi sürdürürse Taptime'a bildirin.
-  Grup bittiği için adını artık paylaşmayan bir ortak mekânı böyle bir hata değildir: kaydı yukarıdaki
-  gibi yalnız `id` ile listelenir. Uzun bir dönemin okuması daha uzun sürer ve API'nin okuma sınırında durur, o
-  da **503 `unavailable`**'dır; o zaman daha kısa bir dönem okuyun.
+  Grup bittiği için adını artık paylaşmayan bir ortak mekân böyle bir hata sayılmaz: kaydı yukarıdaki
+  gibi yalnız `id` ile listelenir. Uzun bir dönemin okuması daha uzun sürer; API'nin okuma sınırına
+  ulaşırsa o da **503 `unavailable`**'dır, o zaman daha kısa bir dönem okuyun.
 - Yalnız `from`, `to`, `cursor` ve `limit` kabul edilir ([3.7](#query)). İşletme askıdayken bu uç açık
   kalır ([11](#suspension)). Bir tokenın `manual-records:read`'e ihtiyacı vardır
   ([13.2](#oauth-scopes)).
