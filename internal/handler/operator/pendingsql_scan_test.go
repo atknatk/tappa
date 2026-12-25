@@ -184,9 +184,16 @@ func pendingRepoGo(t *testing.T) map[string]string {
 	root := filepath.Join("..", "..", "..")
 	out := map[string]string{}
 	for _, dir := range []string{"cmd", "internal", "test"} {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
+		base := filepath.Join(root, dir)
+		err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
+			}
+			// A nested checkout is another tree (cmd/tappa's TestScanScope_EveryTreeWalkIsWiredOrListed).
+			if d.IsDir() && path != base {
+				if _, e := os.Lstat(filepath.Join(path, ".git")); e == nil {
+					return filepath.SkipDir
+				}
 			}
 			rel, _ := filepath.Rel(root, path)
 			rel = filepath.ToSlash(rel)
