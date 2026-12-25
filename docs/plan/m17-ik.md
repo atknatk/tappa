@@ -10865,7 +10865,8 @@ yeni onay; Down'ın üç durumu; M17-22 ve M17-40'ın bedel vakalarının tersin
        reddeder (`ErrPendingScope`, kemer; kod yazılmaz). İzin yalnız koddan doğar; refresh izni yalnız daraltır. Bu yüzden ürün
        yollarından hiçbir token onu taşıyamaz. `/v1/shifts`'in `shifts:read` tokenı testte sahip bağlantısıyla SQL'den kurulur
        (`seedPendingGrant`, `TestShiftsAPI_ATimesheetTokenDoesNotReachThePlan`); `Approve`'dan geçmez.
-     - Testler: `TestOAuthScope_PendingUserApprovalIsAGate` (liste tam `shifts:read`, her kelimesi `KnownScopes`'ta;
+     - Testler: `TestOAuthScope_PendingUserApprovalIsAGate` (liste tam `shifts:read` — 2026-12-25'ten beri 00167'nin üç kapsamıyla dört kelime,
+       ADR 0047'nin aynı tarihli notu ve `TestOAuthScope_EveryUnapprovedSentenceIsPending` —, her kelimesi `KnownScopes`'ta;
        `Authorize` ve `Recheck`, CONTROL ile), `TestOAuthConsentDB_APendingScopeDrawsNoConsentPage` (sayfa ve cümle yok, kod
        yok; CONTROL sayfayı çizer), `TestOperatorApps_APendingScopeIsRefusedWithItsSentence` (422, yazma yok; CONTROL 200),
        `TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite` (`Approve`'un kemeri: işlem açılmaz; CONTROL store'a ulaşır).
