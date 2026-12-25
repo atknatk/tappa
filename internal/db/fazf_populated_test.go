@@ -8,6 +8,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/atknatk/tappa/test/dbenv"
 	"github.com/atknatk/tappa/test/fixtures"
 )
 
@@ -97,6 +99,43 @@ func fzCounts(t *testing.T, ctx context.Context, q opQuerier, seed []uuid.UUID) 
 	return out
 }
 
+// fzSummary appends one line to the CI job's summary when the runner offers one (GITHUB_STEP_SUMMARY), the handler
+// package's overtimePageSummary pattern: `make test` runs without -v, so a passing test's log is not printed, and this
+// line is what shows the walk RAN (not skipped) and on how many rows. Best-effort, never a failure.
+func fzSummary(t *testing.T, line string) {
+	t.Helper()
+	t.Log(line)
+	path := os.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Logf("the CI summary: %v", err)
+		return
+	}
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Logf("close the CI summary: %v", err)
+		}
+	}()
+	if _, err := fmt.Fprintln(f, line); err != nil {
+		t.Logf("write the CI summary: %v", err)
+	}
+}
+
+// fzCountsLine prints a count map in key order.
+func fzCountsLine(m map[string]int64) string {
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		if b.Len() > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(&b, "%s %d", k, m[k])
+	}
+	return b.String()
+}
+
 // TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase: on CI's seeded database, with the tables the six sections lock
 // taken first, the seed carries nothing any of the three Downs refuses over (a seed row that did would be a FINDING,
 // and the walk stops: nothing of the seed is set aside); the rows the parallel packages committed are set aside the
@@ -124,10 +163,9 @@ func TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 
 	seed := []uuid.UUID{fixtures.TenantKF, fixtures.TenantKM}
 	if n := opInt(t, ctx, tx, `SELECT count(*) FROM public.tenants WHERE id = ANY ($1::uuid[])`, seed); n != 2 {
-		if os.Getenv("CI") != "" {
-			t.Fatalf("PREMISE: %d of the seed's two businesses are in the database; CI loads the seed (make seed) before the tests", n)
-		}
-		t.Skipf("the seed is not loaded (%d of its two businesses): run make seed", n)
+		// The one skip besides opTx's DSN check, and like it a failure in CI (dbenv): CI loads the seed before the tests.
+		dbenv.Skipf(t, "the seed is not loaded (%d of its two businesses): run make seed", n)
+		return
 	}
 
 	// What each Down refuses over, read in the seed's businesses only. A hit is not set aside: it is the finding.
@@ -218,6 +256,14 @@ func TestFazF_TheThreeMigrationsRunOnAPopulatedDatabase(t *testing.T) {
 		t.Errorf("CONTROL: the walk changed the planted rows:\n %s\nwant\n %s", got, controlBefore)
 	}
 
+	defer func() {
+		verdict := "PASS"
+		if t.Failed() {
+			verdict = "FAIL"
+		}
+		fzSummary(t, fmt.Sprintf("Faz F walk (00168..00166 Down to 00165, Up again) on the populated database: RAN, %s; "+
+			"rows before the walk: %s; after: %s", verdict, fzCountsLine(before), fzCountsLine(after)))
+	}()
 	aiSavepoint(t, ctx, tx, func(sp pgx.Tx) {
 		fvSwitch(t, ctx, sp, w.km, "now()")
 		mlPasses(t, fvVoid(t, ctx, sp, w, r, w.head), "the CONTROL's void after the walk")
