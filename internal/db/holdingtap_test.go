@@ -1818,6 +1818,10 @@ var holdingDownTables = []string{
 	// 00167 (M17-43): its Down LOCKs employee_unit_assignments and the four OAuth tables (with operator_audit_log, above)
 	// before it looks at their rows and narrows their CHECKs; oauth_grants and oauth_clients are above.
 	"employee_unit_assignments", "oauth_codes", "oauth_tokens",
+	// 00175 (M17-45): its Down LOCKs the four OAuth tables (above) and leave_records before it looks at their rows, and
+	// drops leave_records_tenant_start_idx; 00144, which would drop the table, is not walked (opAtVersionSkips), so the
+	// table is still there at 00062 and its lock is named (CI run 51788705461).
+	"leave_records",
 }
 
 // holdingLockForDowns takes, inside the savepoint sp, ACCESS EXCLUSIVE on every one of
