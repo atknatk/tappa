@@ -433,7 +433,9 @@ say "the old binary (last migration $OLD_LAST) started against a database at $NE
 tap "$OLD_PORT" old "$E_OLD"
 
 # The panel, signed in as the business's owner (the seed's documented dev-only password), and every /admin page
-# linked from the dashboard and from the pages it links to (GET only; sign-out and sign-in pages are left out).
+# linked from the page the sign-in lands on and from the pages those link to (GET only; sign-out and sign-in pages
+# are left out). The landing page is read from the sign-in's own Location, never assumed: the first run (51983345290)
+# asked for /admin/dashboard, which the old release does not route.
 BASE=http://localhost:$OLD_PORT
 JAR=$WORK/panel.cookies
 one -c "SELECT email FROM admin_users WHERE tenant_id = '$TENANT' AND role = 'owner' AND status = 'active' ORDER BY created_at, id LIMIT 1" >"$WORK/owner-email"
@@ -444,14 +446,20 @@ field "$WORK/login.html" csrf >"$WORK/csrf"
 code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o "$WORK/login2.html" -D "$WORK/login2.h" -w '%{http_code}' -X POST "$BASE/admin/login" \
 	--data-urlencode csrf@"$WORK/csrf" --data-urlencode email@"$WORK/owner-email" --data-urlencode password@"$OLD_PW")
 [ "$code" = 303 ] || die "the old panel's sign-in answered $code, want 303"
-if grep -qi '^location: /admin/login/choose' "$WORK/login2.h"; then
+# location HEADERS: the path of a response's Location (scheme and host dropped), no newline.
+location() { awk 'tolower($1) == "location:" { v = $2; sub(/\r$/, "", v); sub(/^https?:\/\/[^\/]*/, "", v); printf "%s", v; exit }' "$1"; }
+LANDING=$(location "$WORK/login2.h")
+if [ "${LANDING%%\?*}" = /admin/login/choose ]; then
 	curl -sS -c "$JAR" -b "$JAR" -o "$WORK/choose.html" "$BASE/admin/login/choose"
 	field "$WORK/choose.html" csrf >"$WORK/csrf"
-	code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o /dev/null -w '%{http_code}' -X POST "$BASE/admin/login/choose" \
+	code=$(curl -sS -c "$JAR" -b "$JAR" -H "Origin: $BASE" -o /dev/null -D "$WORK/choose.h" -w '%{http_code}' -X POST "$BASE/admin/login/choose" \
 		--data-urlencode csrf@"$WORK/csrf" --data-urlencode "tenant_id=$TENANT")
 	[ "$code" = 303 ] || die "the old panel's business choice answered $code, want 303"
+	LANDING=$(location "$WORK/choose.h")
 fi
-printf '/admin/dashboard\n' >"$WORK/queue"
+case $LANDING in /admin*) ;; *) die "the old panel's sign-in did not land on a panel page (Location: ${LANDING:-none})" ;; esac
+say "the old panel's sign-in lands on $LANDING"
+printf '%s\n/admin\n' "$LANDING" | awk '!seen[$0]++' >"$WORK/queue"
 : >"$WORK/seen"
 : >"$WORK/crawl"
 n=0
