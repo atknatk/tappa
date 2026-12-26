@@ -127,3 +127,36 @@ func TestWorkHours_OnlyTheConnectedSystemsLockNamesIt(t *testing.T) {
 		})
 	}
 }
+
+// TestWorkHours_TheBranchBandSaysWhoLocksTheWeek (M17-47 choice 6; the text page, USER-approved 2026-12-26): a branch
+// manager's open week in a connected business says the connected system locks it; in an unconnected business it says
+// head office does, as before. Each arm is the other's CONTROL -- the sentence one must not draw is the one the other
+// draws -- and a third CONTROL: head office (who has the press) in the connected business is drawn no branch band.
+func TestWorkHours_TheBranchBandSaysWhoLocksTheWeek(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		connected bool
+		want, not string
+	}{
+		{"the connected business", true, weekBandBranchConnected, weekBandBranch},
+		{"CONTROL: the unconnected business", false, weekBandBranch, weekBandBranchConnected},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := whWeek()
+			g.Lock = workhours.Lock{Connected: c.connected}
+			body := whGET(t, whBrowser(t, "manager", branchScope(gridVenue), &fakeWorkHoursGrid{grid: g}, &fakeWeekLock{}, true), whURL(gridVenue), http.StatusOK)
+			if !strings.Contains(body, c.want) {
+				t.Errorf("the branch band does not say %q", c.want)
+			}
+			if strings.Contains(body, c.not) {
+				t.Errorf("the branch band says %q", c.not)
+			}
+		})
+	}
+	g := whWeek()
+	g.Lock = workhours.Lock{Connected: true}
+	head := whGET(t, whBrowser(t, "owner", ownerScope(), &fakeWorkHoursGrid{grid: g}, &fakeWeekLock{}, true), whURL(gridVenue), http.StatusOK)
+	if strings.Contains(head, weekBandBranchConnected) || strings.Contains(head, weekBandBranch) {
+		t.Error("CONTROL: head office in the connected business is drawn the branch band")
+	}
+}

@@ -18,8 +18,7 @@ import (
 
 // ConnectedSystemLabel is the panel's name for the connected system where a member's name would stand: an event the
 // connected system wrote through /v1 names no panel member (00176: a week lock's actor_id is NULL for source 'api'), so
-// the panel names the system instead. USER text, placeholder (M17-47 choice 7: the card's proposal, skill tappa-brand);
-// the USER's wording replaces it here, once.
+// the panel names the system instead. USER-approved 2026-12-26 (text page; M17-47 choice 7, skill tappa-brand).
 const ConnectedSystemLabel = "Connected system"
 
 // Connected reports whether the operator marked the business connected to its system of record (M17-42's mark,

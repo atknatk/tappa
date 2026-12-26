@@ -11,8 +11,8 @@ import (
 )
 
 // TestConnectedNote_OneTermAndOneConstant (M17-55, choice 4): the sentence uses one term, "connected system", and
-// never names the vendor's word; its words live in ONE place in the product's source -- ConnectedFiguresNote, the
-// unpublished placeholder -- so the USER's wording, when it comes, is one edit. CONTROL: the scan reads the product's
+// never names the vendor's word; its words live in ONE place in the product's source -- ConnectedFiguresNote,
+// USER-approved 2026-12-26 (text page) -- so a later USER wording is one edit. CONTROL: the scan reads the product's
 // templates and Go files, and finds the constant's own file.
 func TestConnectedNote_OneTermAndOneConstant(t *testing.T) {
 	if !strings.Contains(ConnectedFiguresNote, "connected system") || regexp.MustCompile(`(?i)\brms\b`).MatchString(ConnectedFiguresNote) {

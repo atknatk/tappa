@@ -86,7 +86,7 @@ tap karar motoruna girerse §5'in tablosu, `TestDecide_` vakası ve bu ADR'ye no
 > dahil), `ignored` (debounce önce gelir), `redirect` ve `flag` aynen kalır. Guardrail **değildir**: guardrail terminaldir, kanıt
 > notlarını düşürür ve işletmenin `deny`'ını `flag`'e çevirirdi (K2). Korunan: `MatchedSid`, `Layer`, politika sürümü,
 > `policy_context` (motorun girdisi; adım onun dışındadır), motorun notları ve güven puanı; kayıt notuna kilidin cümlesi eklenir
-> (USER metni, yer tutucu). Adlandırılmış bedel: izde kural `allow` derken kayıt `flag`'dir; açıklaması nottadır. Okuma
+> (USER-approved 2026-12-26 (text page)). Adlandırılmış bedel: izde kural `allow` derken kayıt `flag`'dir; açıklaması nottadır. Okuma
 > `checkin`'in karar işleminde, kişi kilidinin altında, işverenin bağlamında ve bir savepoint'tedir; düşerse sonuç motorunkidir
 > ve kayıt yazılır. Birim anahtarı alınmaz, hata yükselten kemer fonksiyonu çağrılmaz, kilit beklemesi 5 sn ile sınırlıdır (bir
 > migration'ın ACCESS EXCLUSIVE'i; 55P03 de düşen okumadır). Dokunuş yolu parity anahtarını yalnız bu adım için sorar, yön için asla
