@@ -7603,10 +7603,10 @@ DB'si değil (*"Yedek ve geri yükleme"*). Adımlar:
 ve yalnız `m17-rollback-drill` dalına push'ta koşar; `scripts/rollback-drill.sh`'ı çağırır. `environment:`, secret, kayıt defteri ya
 da küme yok; iki binary'nin anahtarları her koşuda `openssl rand` ile üretilir ve basılmaz. Betik yalnız CI'da koşar (`CI=true`
 değilse durur): veritabanı dev compose projesidir (`tappa`, `tappa-db`, 5432) ve geliştiricinin makinesinde dev veritabanını
-ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: yeşil — koşu
-`51998725285` (`02583f16`, 2026-12-26).** Eski binary'de sayfa listesinin 26'sının 26'sı 200 (10 sayfa gerekçesiyle dışarıda),
-tarama 17 ayrı yolda 32 istek, `/me/hours` 200. Prova CI'nın sentetik verisidir; üretim geri alması aşağıdaki ön koşullarla
-ayrıca ölçülür. Sırası:
+ezerdi. İki binary üretimin değeriyle `TAPPA_ADMIN_IDENTITY=on` koşar. **Durum: posta linki
+sayfalarıyla (32 sayfa) yeşil koşu bekleniyor;** önceki yeşil koşu `51998725285` (`02583f16`, 2026-12-26: 26 sayfanın 26'sı 200).
+Yeşil koşunun kimliği buraya yazılmadan bu sürüm prova yapılmış sayılmaz. Prova CI'nın sentetik verisidir; üretim geri alması
+aşağıdaki ön koşullarla ayrıca ölçülür. Sırası:
 - `main`'in ağacı (`95392f9e`, son migration 00117) taze bir compose veritabanını kendi migration'larıyla 00117'ye getirir ve
   **kendi** seed'ini yükler (veri üretimdeki gibi eski biçimde yazılmıştır); bu ağaç onu başına götürür. 00117'nin üstündeki her
   dosya diskteki dosyalarla tek tek karşılaştırılır (bugün 41 dosya, 00122–00180).
@@ -7626,29 +7626,51 @@ ayrıca ölçülür. Sırası:
     `/admin/employees?manage=…` tek sayfadır), sınıra (400) bağlantı kuyruktayken varmak provayı düşürür. Panel içi yönlendirme
     hedefi kuyruğa girer, girişe yönlendirme oturum kaybıdır.
   - **Sayfa listesi (Y):** eski router'ın (`95392f9e internal/handler/*.go`) kaydettiği her GET adı üç sınıftan birine
-    konur ve birleşim router'ın kümesi olmalıdır — sınıflanmamış bir rota provayı durdurur. **Y** (26 sayfa, her biri
-    istenir ve 200 vermelidir): `PanelSections`'ın on bir sekmesi, `/admin/review/claims`, `/admin/api-keys/apps` (sahibi
+    konur ve birleşim router'ın kümesi olmalıdır — sınıflanmamış bir rota provayı durdurur; Y'deki her adın adresi
+    istenen sayfalar arasında olmalıdır. **Y** (32 sayfa, her biri istenir ve 200 vermelidir; panel kipinde yalnız
+    `/admin/api-keys/apps` → `/admin/api-keys` yönlendirmesi kabul edilir): `PanelSections`'ın on bir sekmesi, `/admin/review/claims`, `/admin/api-keys/apps` (sahibi
     Developers bölümüne 303'ler; kart orada çizilir), `/admin/dockets`, `/admin/reports.csv`, `/admin/records/new?id=…`,
     `/admin/policies/version?…` (taramadan), `/admin/billing.csv`, yalnız `TAPPA_ADMIN_IDENTITY` açıkken bağlanan üç sayfa
     (`/admin/switch`, `/admin/account/managers`, `/admin/account/link-businesses`), onay sayfası `/admin/oauth/authorize`
     (provanın uygulamasıyla, eski sürümün bildiği bir kapsamla kurulmuş bir yetki isteği) ve `/admin/oauth/authorize/continue`,
-    oturumsuz `/admin/login` ve `/admin/reset`, çalışanın `/me/hours`'u. **Dışarıda bırakılanlar** (gerekçesiyle, koşunun
-    logunda da basılır): `/admin/login/choose` (yalnız birden çok işletmeli kişinin parola ile seçim arasında; provanın sahibi
-    doğrudan `/admin`'e iner), `/admin/reset/new`, `/admin/invite`, `/admin/verify-email`, `/admin/link-businesses`,
-    `/admin/change-email`, `/admin/undo-email-change`, `/admin/signup/confirm` (postayla gelen bir token ister),
-    `/admin/plaques/encode/business` (sayfa değil; kodlama rölesinin JSON okuması), `/admin/brand/logo/{sha}` (varlık).
-    Rapor *"X of Y"* biçimindedir; Developers bölümü ve onay sayfası bağlı uygulamayı adıyla göstermelidir.
+    oturumsuz `/admin/login` ve `/admin/reset`, çalışanın `/me/hours`'u ve **postayla gelen linklerin altı sayfası**. Token'lar
+    her koşuda eski sürümün kendi biçimiyle üretilir (32 rastgele bayt, dolgusuz base64url, 43 karakter), 0600 dosyada durur
+    ve curl'e dosyadan gider; hiçbiri ve hiçbir istek adresi basılmaz:
+    - `/admin/invite` — GET'i veritabanını okuyan tek sayfa (`resolve_admin_invite`): sahip rolüyle eski sürümün şeklinde canlı
+      bir davet satırı yazılır (`InsertAdminInvite`'ın sütunları; `token_hash` = token'ın,
+      `HMAC-SHA256(TAPPA_SESSION_HMAC_KEY, "tappa/admin-invite/v1/key-derivation")` anahtarıyla hex HMAC-SHA256'sı). Sayfa
+      ölü link durumunu değil, kabul formunu çizmelidir.
+    - `/admin/reset/new` ve `/admin/undo-email-change` — GET'leri bilerek veritabanı okumaz; iyi biçimli her değerle formu
+      çizerler. Bu yüzden her koşuda üretilen iyi biçimli bir token, gerçek bir linkin yaptığı istektir. Sıfırlama sayfası
+      yalnız link teslim edilebilirken servis edilir: `TAPPA_RESET_DELIVERY=email` (üretimin değeri), relay asla çözülmeyen
+      `relay.invalid`, hesap her koşuda rastgele; prova sıfırlama istemediği için hiçbir şey gönderilmez. Davetler panel
+      kanalında kalır (üretim: email).
+    - `/admin/verify-email`, `/admin/change-email`, `/admin/link-businesses` — R19 inişleri: kısa bir cookie ve hesap
+      sayfasına (ya da link-businesses sayfasına) 303; GET hiçbir şey doğrulamaz ya da harcamaz. 303 sayfanın kendisine
+      gitmelidir (ret `?problem=` taşır) ve o sayfa 200 vermelidir.
+
+    **Dışarıda kalanlar** (gerekçesiyle, koşunun logunda da basılır; her biri ihtiyaç duyduğu şey olmadan istenir ve
+    **5xx vermemelidir**): `/admin/login/choose` (yalnız birden çok işletmesi olan kişinin parola ile işletme seçimi
+    arasında çizilir; provanın sahibi doğrudan `/admin`'e iner), `/admin/signup/confirm` (canlı bir kayıt taslağı ister:
+    `admin_signup_claims`, yalnız `identity_open_signup_claim`'in yazdığı bir kimlik tablosu, taslağı kayıt akışının kendi
+    kodlamasıyla — ucuz sentetik bir satır değil), `/admin/plaques/encode/business` (sayfa değil; kodlama rölesinin
+    Origin kontrollü JSON okuması; 4xx ya da 200 beklenir), `/admin/brand/logo/{sha}` (varlık; seed logo saklamaz).
+    Rapor *"X of Y"* biçimindedir. Developers bölümü ve onay sayfası bağlı uygulamayı adıyla göstermelidir; sıfırlama ve
+    davet sayfaları yeni parola formunu, geri alma sayfası formunu çizmelidir.
   - Taramada ya da listede **4xx, 5xx ya da cevapsızlık** provayı düşürür.
   - İşletmenin My hours anahtarı eski sürümün kendi sütunuyla açılır (`tenants.staff_hours_weeks = 4`, `SetTenantStaffHoursWeeks`);
-    çalışanın `/me/hours`'u **200** ve oturumsuz sayfa değil, haftası olmalıdır (kapalıyken 404 tasarım gereğidir ve bir şey
-    ölçmez).
+    çalışanın `/me/hours`'u **200** vermeli, oturumsuz sayfa değil haftayı çizmelidir (haftanın *Counted* toplamı aranır;
+    kapalıyken 404 tasarım gereğidir ve bir şey ölçmez).
   - Logunda `ERROR` satırı yoktur. Eski ağaç plan, izin ve kilit tablolarının hiçbirini adlandırmaz (`git grep` 0 dosya);
     aktörsüz satırlar onun hiçbir okumasına girmez.
 
 **CI provasının kanıtlamadıkları.** Üretimin veri hacmi ve kilit süreleri (B13 ayrı); gerçek plaketler (seed anahtarları
 sahtedir); rollout penceresinde iki binary'nin aynı anda koşması; eski binary altında `/v1`, webhook ve operatör yüzeyi;
 `TAPPA_ENV=prod` (prova `dev`'de, loopback üzerinde düz http koşar); yukarıdaki 3. adım (anahtarlar açıkken geri) ve 5. adım
-(Down reddi). Çalışan oturumu aktivasyon sihirbazından değil sahip rolüyle yazılır; aktivasyon `transactions` yazmadığı için
+(Down reddi). Eski binary'nin **panel yazmaları** (POST'lar; örneğin yeni binary'nin bağladığı bir satırda gün dönümü yazması
+00132'nin kemerine takılabilir) koşulmaz; sahip dışındaki roller (merkez ve şube yöneticisi) denenmez; holding verisi yoktur
+(`/admin/group` yalnız *"No group"* durumunu çizer); `/app/v1` ve OAuth token takası (`POST /oauth/token`) denenmez; posta
+linklerinin POST'u (parolayı yazmak, daveti kabul etmek) denenmez. Çalışan oturumu aktivasyon sihirbazından değil sahip rolüyle yazılır; aktivasyon `transactions` yazmadığı için
 ölçülen hiçbir şey onun etrafından dolaşmaz.
 
 **Ops SQL'in yeri.** DB 2026-12-11'den beri db1'dedir. Eski runbook'ların `kubectl exec statefulset/tappa-postgres` yolu geçersizdir

@@ -25,7 +25,9 @@
 #      page under /admin, classified against the router itself (Y, excluded with a reason, or outside /admin),
 #      plus /me/hours with the business's My hours switch on (the old release's own column) -- each one
 #      requested and required to answer 200 ("X of Y"); any 4xx or 5xx in the crawl fails the drill too. The
-#      Developers section and the consent page must name the connected app. It logs no ERROR line.
+#      Developers section and the consent page must name the connected app. The mailed-link pages are in Y
+#      with per-run tokens in the old release's own format (a live invitation row for /admin/invite, whose GET
+#      reads the database); the excluded addresses are probed and must not answer a 5xx. It logs no ERROR line.
 #      Both binaries run with TAPPA_ADMIN_IDENTITY=on, production's value (deploy/k8s/05-config.yaml).
 #
 # CI ONLY: the database is the dev compose project ("tappa": the Makefile's fixed -p, docker-compose.yml's
@@ -225,6 +227,15 @@ chmod 600 "$OLD_PW"
 		echo "TAPPA_LOG_LEVEL=info"
 		echo "TAPPA_RETENTION_YEARS=2"
 		echo "TAPPA_ADMIN_IDENTITY=on" # production's value (deploy/k8s/05-config.yaml): the gated panel pages mount
+		# Reset links by e-mail, production's value: the reset pages are served only while a link can be delivered.
+		# The relay is a name that never resolves (RFC 6761 .invalid) and its account is per-run random: the drill
+		# requests no reset, so nothing is sent. Invitations stay on the panel channel (production: email), so no
+		# queued employee invitation can try to send either.
+		echo "TAPPA_RESET_DELIVERY=email"
+		echo "TAPPA_SMTP_HOST=relay.invalid"
+		echo "TAPPA_SMTP_USERNAME=drill-$(openssl rand -hex 8)"
+		echo "TAPPA_SMTP_PASSWORD=$(openssl rand -hex 24)"
+		echo "TAPPA_MAIL_FROM=no-reply@example.invalid"
 		echo "DATABASE_URL=$DATABASE_URL"
 		for k in TAPPA_SESSION_HMAC_KEY TAPPA_TAG_KEK TAPPA_INVITE_HMAC_KEY TAPPA_API_KEY_HMAC_KEY \
 			TAPPA_OAUTH_HMAC_KEY TAPPA_WEBHOOK_KEK TAPPA_LIVE_QR_KEY; do
@@ -432,7 +443,7 @@ SQL
 # A CONNECTED APP'S GRANT WITH THE SCOPES THE OLD RELEASE DOES NOT KNOW (00167 employment:write, 00173 shifts:read,
 # 00175 leave:read, 00176 weeks:write, 00177 shifts:write; punches:read is one it knows). The old release's
 # Developers section lists the business's grants (95392f9e db/queries/oauth.sql ListConnectedApps) and names each
-# app through resolve_oauth_client. Column sets: the app is op_register_oauth_client's INSERT (00167; its operator a
+# app through resolve_oauth_client. Column sets: the app is op_register_oauth_client's INSERT (00177, its latest body; its operator a
 # platform_admins row, 'disabled' so it carries no credential), the grant InsertOAuthGrant's (db/queries/oauth.sql,
 # §5.2 step 7), approved by the owner the drill signs in as. The secret hash is random bytes: no secret hashes to it.
 OWNER_ID=$(one -c "SELECT id FROM admin_users WHERE tenant_id = '$TENANT' AND role = 'owner' AND status = 'active' ORDER BY created_at, id LIMIT 1")
@@ -578,44 +589,57 @@ PATHS=$(awk '{ p = $2; sub(/\?.*/, "", p); print p }' "$WORK/crawl" | sort -u | 
 # employee's /me/hours, read from the old tree's own router (95392f9e internal/handler/*.go: every r.Get / .Get(
 # registration, by the name it registers). Each name is put in exactly one of three classes below and the union must
 # be the old router's set, so a route this list does not classify stops the drill instead of going unvisited:
-#   Y         requested by the drill, each required to answer 200
-#   EXCLUDED  under /admin but not requestable here, each with its reason (printed in the report)
+#   Y         requested by the drill, each required to answer 200 (Y_MAP gives each name's address)
+#   EXCLUDED  under /admin but not requestable as a page here, each with its reason (printed in the report); each is
+#             still probed without what it needs and must not answer a 5xx
 #   OUTSIDE   not under /admin (the tap surface, activation, sign-up, marketing, health, app links, assets)
-Y_NAMES='MyHoursPath accountLinkBusinessesHref adminLoginPath adminResetPath adminSwitchHref billingCSVHref claimsHref
-connectedAppsHref docketFragmentPath managersHref manualEntryHref oauthAuthorizeHref oauthContinueHref policyVersionHref
-reportsCSVHref s.Href'
-EXCLUDED_NAMES='"/admin/login/choose" adminInvitePath adminLogoRoute adminResetNewPath emailChangeLandingPath emailUndoPath
-linkLandingPath plaqueEncodeBusinessHref signupConfirmPath verifyLinkPath'
+Y_MAP=(
+	"s.Href /admin" "s.Href /admin/account" "s.Href /admin/anomalies" "s.Href /admin/api-keys" "s.Href /admin/billing"
+	"s.Href /admin/employees" "s.Href /admin/group" "s.Href /admin/locations" "s.Href /admin/policies"
+	"s.Href /admin/reports" "s.Href /admin/review"
+	"claimsHref /admin/review/claims" "connectedAppsHref /admin/api-keys/apps" "docketFragmentPath /admin/dockets"
+	"reportsCSVHref /admin/reports.csv" "manualEntryHref /admin/records/new" "policyVersionHref /admin/policies/version"
+	"billingCSVHref /admin/billing.csv" "adminSwitchHref /admin/switch" "managersHref /admin/account/managers"
+	"accountLinkBusinessesHref /admin/account/link-businesses" "oauthAuthorizeHref /admin/oauth/authorize"
+	"oauthContinueHref /admin/oauth/authorize/continue" "adminLoginPath /admin/login" "adminResetPath /admin/reset"
+	"adminResetNewPath /admin/reset/new" "adminInvitePath /admin/invite" "emailUndoPath /admin/undo-email-change"
+	"verifyLinkPath /admin/verify-email" "emailChangeLandingPath /admin/change-email" "linkLandingPath /admin/link-businesses"
+	"MyHoursPath /me/hours"
+)
+EXCLUDED_NAMES='"/admin/login/choose" adminLogoRoute plaqueEncodeBusinessHref signupConfirmPath'
 OUTSIDE_NAMES='"/" "/activate" ActivationApprovalPath ActivationApprovalStatusPath ActivationCompletePath ActivationStatusPath
 AppleAppSiteAssociationPath AssetLinksPath LiveQRPath LiveScreenCodePath LiveScreenPath TapPath activationLogoRoute apiGuidePath
 apiGuideTRPath brandThemeRoute forProductionPath forRestaurantsPath page.Path pricingPath productPath readyPath securityPath
 signupAccountPath signupPath signupPlacesPath signupSentPath sub(AppMePath) tapLogoRoute'
 EXCLUDED_WHY=(
-	"/admin/login/choose            drawn only between a password check and the business choice of a person with several businesses; the drill's owner lands on /admin (the sign-in above follows it when it appears)"
-	"/admin/reset/new               needs a mailed reset link's token"
-	"/admin/invite                  needs a mailed manager invitation's token"
-	"/admin/verify-email            a mailed link's landing (a cookie and a redirect): needs the mailed token"
-	"/admin/link-businesses         a mailed link's landing (a cookie and a redirect): needs the mailed token"
-	"/admin/change-email            a mailed link's landing (a cookie and a redirect): needs the mailed token"
-	"/admin/undo-email-change       needs the undo token of a mailed address change"
-	"/admin/signup/confirm          needs a sign-up confirmation token"
-	"/admin/plaques/encode/business not a page: the encode relay app's JSON read (Origin-checked, no page)"
+	"/admin/login/choose            drawn only between a password check and the business choice of a person with several businesses; the drill's owner has one and lands on /admin (the sign-in above follows it when it appears)"
+	"/admin/signup/confirm          needs a live sign-up draft (admin_signup_claims, an identity table written only by identity_open_signup_claim, with the draft in the sign-up's own encoding): not a cheap synthetic row"
+	"/admin/plaques/encode/business not a page: the encode relay app's JSON read (Origin-checked)"
 	"/admin/brand/logo/{sha}        an asset: a stored logo's image, by its digest (the seed stores no logo)"
 )
+# The probes: each excluded address, requested without what it needs, must answer without a 5xx (the "invalid link"
+# or "not here" answer). mode path.
+PROBES=(
+	"signed-out /admin/login/choose" "signed-out /admin/signup/confirm" "panel-raw /admin/plaques/encode/business"
+	"signed-out /admin/brand/logo/0000000000000000000000000000000000000000000000000000000000000000"
+)
+Y_NAMES=$(printf '%s\n' "${Y_MAP[@]}" | awk '{ print $1 }' | LC_ALL=C sort -u | tr '\n' ' ')
 # shellcheck disable=SC2086 # the names are words; none carries a glob character
 names_want=$(printf '%s\n' $Y_NAMES $EXCLUDED_NAMES $OUTSIDE_NAMES | LC_ALL=C sort -u | tr '\n' ' ')
 names_got=$(find "$OLD/internal/handler" -maxdepth 1 -name '*.go' ! -name '*_test.go' -exec cat {} + |
 	grep -E '(^|[^A-Za-z0-9_])r\.Get\(|\)\.Get\(|^[[:space:]]+Get\(' | grep -vE 'Query\(\)\.Get|Header\.Get|Form\.Get' |
 	sed -n 's/^.*Get(\([^,]*\),.*$/\1/p' | LC_ALL=C sort -u | tr '\n' ' ')
 [ "$names_got" = "$names_want" ] || {
+	# shellcheck disable=SC2086
 	diff <(printf '%s\n' $names_want) <(printf '%s\n' $names_got) >&2 || true
 	die "the old release's router registers GETs the page list does not classify (want < > old router)"
 }
-# s.Href is the eleven PanelSections; the other Y names, mountSections' (dashboard.go) and Mount's (adminlogin.go,
-# oauthconsent.go) registrations, are checked against the old tree too.
+# s.Href is the eleven PanelSections; mountSections' (dashboard.go) registrations are checked against the old tree too.
 want_sections="/admin /admin/account /admin/anomalies /admin/api-keys /admin/billing /admin/employees /admin/group /admin/locations /admin/policies /admin/reports /admin/review"
 got_sections=$(sed -n 's/^.*Tab: Tab[A-Za-z]*, .*Href: "\(\/admin[^"]*\)".*$/\1/p' "$OLD/web/templates/pages/adminview.go" | LC_ALL=C sort -u | tr '\n' ' ')
 [ "$got_sections" = "$want_sections " ] || die "the old release's PanelSections are not the page list's eleven: $got_sections"
+[ "$(printf '%s\n' "${Y_MAP[@]}" | awk '$1 == "s.Href" { print $2 }' | LC_ALL=C sort -u | tr '\n' ' ')" = "$want_sections " ] ||
+	die "Y_MAP's s.Href addresses are not the eleven PanelSections"
 want_mounts="accountLinkBusinessesHref adminSwitchHref billingCSVHref claimsHref connectedAppsHref docketFragmentPath managersHref manualEntryHref policyVersionHref reportsCSVHref s.Href "
 got_mounts=$(awk '/^func \(a \*AdminAuth\) mountSections/,/^}/' "$OLD/internal/handler/dashboard.go" | sed -n 's/^.*\.Get(\([A-Za-z.]*\),.*$/\1/p' | LC_ALL=C sort -u | tr '\n' ' ')
 [ "$got_mounts" = "$want_mounts" ] || die "the old release's mountSections registers GETs the page list does not name: $got_mounts"
@@ -629,8 +653,45 @@ CLIENT_ID=$(one -c "SELECT id FROM oauth_clients WHERE name = '$DRILL_APP'")
 CHALLENGE=$(openssl rand 32 | openssl base64 -A | tr '+/' '-_' | tr -d '=')
 [ "${#CHALLENGE}" -eq 43 ] || die "the PKCE challenge is not 43 characters"
 AUTHZ_QUERY="response_type=code&client_id=app_$CLIENT_ID&redirect_uri=https%3A%2F%2Fdrill.example.invalid%2Fcallback&scope=punches%3Aread&state=rollback-drill&code_challenge=$CHALLENGE&code_challenge_method=S256"
-# mode path: panel = the owner's session, redirects followed inside the panel; consent = the owner's session, never
-# followed; signed-out = no cookie; employee = the employee's tap session.
+
+# THE MAILED-LINK PAGES, with per-run tokens in the old release's own format: 32 random bytes, base64url without
+# padding (43 characters -- adminauth's ResetToken and InviteToken shape). Each token lives in a mode-600 file and
+# travels to curl from that file (-G --data-urlencode t@FILE); none is printed, and no request URL is printed either.
+#   /admin/invite              the ONE of them whose GET reads the database (AdminInvites.Usable -> resolve_admin_invite):
+#                              a live invitation row is written as the owner in the old release's own shape (95392f9e
+#                              db/queries/admininvites.sql InsertAdminInvite's columns; token_hash = hex HMAC-SHA256 of the
+#                              token under HMAC-SHA256(TAPPA_SESSION_HMAC_KEY, "tappa/admin-invite/v1/key-derivation"),
+#                              adminauth/admininvite.go deriveInviteKey and hash), and its page must draw the form, not
+#                              the dead-link state
+#   /admin/reset/new           NewPage "MAKES NO DATABASE QUERY AND THAT IS DELIBERATE" (adminreset.go): the form is drawn
+#                              for any well-shaped value, so a well-shaped per-run token is the request a real link makes;
+#                              served only while a reset link can be delivered (TAPPA_RESET_DELIVERY=email)
+#   /admin/undo-email-change   the same: the GET reads nothing and draws the undo form for a well-shaped value
+#   /admin/verify-email,       R19 landings: a short cookie and a 303 to the account page (or the link-businesses page),
+#   /admin/change-email,       nothing verified or spent by the GET; the 303 must go to the page itself (a refusal
+#   /admin/link-businesses     carries ?problem=), and that page must answer 200
+python3 -I - "$ENVF" "$WORK" <<'PY' || die "the per-run link tokens could not be made"
+import base64, hashlib, hmac, os, secrets, sys
+env = dict(l.rstrip("\n").split("=", 1) for l in open(sys.argv[1]) if "=" in l)
+def put(name, value):
+    fd = os.open(os.path.join(sys.argv[2], name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.write(fd, value.encode())
+    os.close(fd)
+for name in ("reset", "invite", "undo", "verify", "change", "link"):
+    put(name + ".tok", base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode())
+session_key = base64.b64decode(env["TAPPA_SESSION_HMAC_KEY"])
+invite_key = hmac.new(session_key, b"tappa/admin-invite/v1/key-derivation", hashlib.sha256).digest()
+token = open(os.path.join(sys.argv[2], "invite.tok")).read()
+put("invite.hash", hmac.new(invite_key, token.encode(), hashlib.sha256).hexdigest())
+PY
+printf "INSERT INTO admin_invites (tenant_id, email, full_name, role, token_hash, invited_by, expires_at)
+VALUES ('%s', 'rollback-drill-invitee@example.invalid', 'Rollback drill invitee', 'manager', '%s', '%s', now() + interval '1 day');\n" \
+	"$TENANT" "$(cat "$WORK/invite.hash")" "$OWNER_ID" | sql_quiet "the drill's manager invitation"
+
+# mode path [token target]: panel = the owner's session, redirects followed and only connectedAppsHref's known one
+# allowed; consent = the owner's session, never followed; signed-out = no cookie; employee = the employee's tap session;
+# token = a fresh cookie jar, the token from its file, the handler's one 303 to the clean address followed;
+# landing = the owner's session, the token from its file, the 303 checked and its target requested.
 Y_PAGES=(
 	"panel /admin" "panel /admin/account" "panel /admin/anomalies" "panel /admin/api-keys" "panel /admin/billing"
 	"panel /admin/employees" "panel /admin/group" "panel /admin/locations" "panel /admin/policies" "panel /admin/reports"
@@ -639,38 +700,80 @@ Y_PAGES=(
 	"panel /admin/switch" "panel /admin/account/managers" "panel /admin/account/link-businesses"
 	"consent /admin/oauth/authorize?$AUTHZ_QUERY" "consent /admin/oauth/authorize/continue"
 	"signed-out /admin/login" "signed-out /admin/reset"
+	"token /admin/reset/new reset" "token /admin/invite invite" "token /admin/undo-email-change undo"
+	"landing /admin/verify-email verify /admin/account" "landing /admin/change-email change /admin/account"
+	"landing /admin/link-businesses link /admin/account/link-businesses"
 	"employee /me/hours"
 )
+# D-b: every Y name's address is one of the requested pages.
+for m in "${Y_MAP[@]}"; do
+	p=${m#* }
+	printf '%s\n' "${Y_PAGES[@]}" | awk -v p="$p" '{ q = $2; sub(/\?.*/, "", q); if (q == p) f = 1 } END { exit !f }' ||
+		die "the page list maps ${m%% *} to $p, which no request covers"
+done
 : >"$WORK/pages"
 i=0
 for e in "${Y_PAGES[@]}"; do
 	i=$((i + 1))
-	mode=${e%% *}
-	u=${e#* }
+	read -r mode u tok target <<<"$e"
 	path=${u%%\?*}
 	final=$path
+	page=$WORK/page-$i.html
 	case $mode in
 	panel)
-		out=$(curl -sS -L -c "$JAR" -b "$JAR" -o "$WORK/page-$i.html" -w '%{http_code} %{url_effective}' "$BASE$u") || out="000 $BASE$u"
+		out=$(curl -sS -L -c "$JAR" -b "$JAR" -o "$page" -w '%{http_code} %{url_effective}' "$BASE$u") || out="000 $BASE$u"
 		code=${out%% *}
 		final=${out#* }
 		final=${final#"$BASE"}
 		final=${final%%[?#]*}
-		case $final in /admin/login*) code="$code(signed out)" ;; esac
+		if [ "$final" != "$path" ] && ! { [ "$path" = /admin/api-keys/apps ] && [ "$final" = /admin/api-keys ]; }; then
+			code="$code(redirected)"
+		fi
 		;;
-	consent) code=$(curl -sS -c "$JAR" -b "$JAR" -o "$WORK/page-$i.html" -w '%{http_code}' "$BASE$u") || code=000 ;;
-	signed-out) code=$(curl -sS -o "$WORK/page-$i.html" -w '%{http_code}' "$BASE$u") || code=000 ;;
-	employee) code=$(curl -sS -K "$WORK/old.cookie" -o "$WORK/page-$i.html" -w '%{http_code}' "$BASE$u") || code=000 ;;
+	consent) code=$(curl -sS -c "$JAR" -b "$JAR" -o "$page" -w '%{http_code}' "$BASE$u") || code=000 ;;
+	signed-out) code=$(curl -sS -o "$page" -w '%{http_code}' "$BASE$u") || code=000 ;;
+	employee) code=$(curl -sS -K "$WORK/old.cookie" -o "$page" -w '%{http_code}' "$BASE$u") || code=000 ;;
+	token)
+		jar=$WORK/token-$i.jar
+		out=$(curl -sS -G -L -c "$jar" -b "$jar" -o "$page" -w '%{http_code} %{url_effective}' --data-urlencode "t@$WORK/$tok.tok" "$BASE$u") || out="000 -"
+		code=${out%% *}
+		final=${out#* }
+		final=${final#"$BASE"}
+		final=${final%%[?#]*}
+		[ "$final" = "$path" ] || code="$code(ended elsewhere)"
+		;;
+	landing)
+		code=$(curl -sS -G -c "$JAR" -b "$JAR" -o /dev/null -D "$WORK/landing.h" -w '%{http_code}' --data-urlencode "t@$WORK/$tok.tok" "$BASE$u") || code=000
+		loc=$(location "$WORK/landing.h")
+		if [ "$code" = 303 ] && [ "$loc" = "$target" ]; then
+			code=$(curl -sS -c "$JAR" -b "$JAR" -o "$page" -w '%{http_code}' "$BASE$target") || code=000
+			final=$target
+		else
+			code="$code(landing went to ${loc%%\?*}${loc:+?...})"
+		fi
+		;;
 	esac
 	crawled=no
 	awk -v p="$path" '$1 == "200" { q = $2; sub(/\?.*/, "", q); if (q == p) f = 1 } END { exit !f }' "$WORK/crawl" && crawled=yes
 	if [ "$final" = "$path" ]; then shown=$path; else shown="$path -> $final"; fi
 	printf '%s %-10s crawl:%-3s %s\n' "$code" "$mode" "$crawled" "$shown" >>"$WORK/pages"
 	case $path in
-	/admin/api-keys) cp "$WORK/page-$i.html" "$WORK/developers.html" ;;
-	/admin/oauth/authorize) cp "$WORK/page-$i.html" "$WORK/consent.html" ;;
-	/me/hours) cp "$WORK/page-$i.html" "$WORK/myhours.html" ;;
+	/admin/api-keys) cp "$page" "$WORK/developers.html" ;;
+	/admin/oauth/authorize) cp "$page" "$WORK/consent.html" ;;
+	/admin/reset/new) cp "$page" "$WORK/resetnew.html" ;;
+	/admin/invite) cp "$page" "$WORK/invite.html" ;;
+	/admin/undo-email-change) cp "$page" "$WORK/undo.html" ;;
+	/me/hours) cp "$page" "$WORK/myhours.html" ;;
 	esac
+done
+: >"$WORK/probes"
+for e in "${PROBES[@]}"; do
+	read -r mode u <<<"$e"
+	case $mode in
+	signed-out) code=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE$u") || code=000 ;;
+	panel-raw) code=$(curl -sS -c "$JAR" -b "$JAR" -o /dev/null -w '%{http_code}' "$BASE$u") || code=000 ;;
+	esac
+	printf '%s %s\n' "$code" "${u%/0000*}" >>"$WORK/probes"
 done
 Y=${#Y_PAGES[@]}
 X=$(awk '$1 == "200"' "$WORK/pages" | wc -l | tr -d ' ')
@@ -679,15 +782,23 @@ echo "rollback-drill: the old panel's pages, $X of $Y answered 200 ($REACHED of 
 sed 's/^/  /' "$WORK/pages"
 echo "rollback-drill: excluded from the page list, with the reason:"
 printf '  %s\n' "${EXCLUDED_WHY[@]}"
+echo "rollback-drill: the excluded addresses, probed without what they need (no 5xx):"
+sed 's/^/  /' "$WORK/probes"
 [ "$X" -eq "$Y" ] || die "the old binary answered 200 on $X of $Y pages: $(awk '$1 != "200"' "$WORK/pages" | tr '\n' ';')"
-# The pages that read what the new release wrote, read for their content and not only their status.
+FIVE=$(awk '$1 !~ /^[1-4][0-9][0-9]$/' "$WORK/probes")
+[ -z "$FIVE" ] || die "an excluded address answered a 5xx or nothing: $(printf '%s' "$FIVE" | tr '\n' ';')"
+# The pages that read what the new release wrote, or that a rollback night needs, read for their content too.
 grep -qF "$DRILL_APP" "$WORK/developers.html" || die "the old Developers section does not list the connected app written under the new scope set"
 grep -qF "$DRILL_APP" "$WORK/consent.html" || die "the old consent page does not name the app whose registry row carries the new scopes"
+grep -qF 'name="password_confirm"' "$WORK/resetnew.html" || die "/admin/reset/new does not draw the new-password form"
+grep -qF 'name="password_confirm"' "$WORK/invite.html" || die "/admin/invite does not draw the acceptance form for a live invitation"
+grep -qF 'name="csrf"' "$WORK/undo.html" || die "/admin/undo-email-change does not draw the undo form"
 grep -qF 'Open this on the phone you clock in with.' "$WORK/myhours.html" && die "/me/hours answered the signed-out page: the employee's session was not recognised"
+grep -qF '>Counted</span>' "$WORK/myhours.html" || die "/me/hours does not draw the week (its Counted total is missing)"
 
 BAD=$(awk '$1 !~ /^(200|30[12378])$/' "$WORK/crawl")
 [ -z "$BAD" ] || die "the old binary answered a 4xx, a 5xx or nothing on /admin pages: $(printf '%s' "$BAD" | tr '\n' ';')"
-say "old panel: $X of $Y pages 200 (the full GET page list of the old router, ${#EXCLUDED_WHY[@]} excluded with reasons); crawl $n requests over $PATHS distinct paths, every one 200 or an in-panel redirect; the connected app listed and named on the consent page; /me/hours 200 with the week"
+say "old panel: $X of $Y pages 200 (the full GET page list of the old router, ${#EXCLUDED_WHY[@]} excluded with reasons and probed without a 5xx); crawl $n requests over $PATHS distinct paths, every one 200 or an in-panel redirect; the connected app listed and named on the consent page; reset, invitation and undo forms drawn; /me/hours 200 with the week"
 
 sleep 5
 kill -0 "$SERVER_PID" 2>/dev/null || die "the old binary died"
