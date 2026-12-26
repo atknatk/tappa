@@ -49,16 +49,17 @@ SET LOCAL session_replication_role = origin;`
 var shiftPlanDownTables = []string{"admin_users", "departments", "employees", "locations", "planned_shifts", "shift_log",
 	"shift_template_slots", "shift_templates", "tenants"}
 
-// shiftPlanTables are the four, with tappa_app's reach on each (attnum order; "" for none).
+// shiftPlanTables are the four, with tappa_app's reach on each at HEAD (attnum order; "" for none). 00178 (M17-44b)
+// appends source to the plan's and the log's SELECT, never to their INSERT (every row writes its DEFAULT).
 var shiftPlanTables = []struct {
 	name                   string
 	selectCols, insertCols string
 	updateCols             string
 	appendOnly             bool
 }{
-	{"planned_shifts", "id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at",
+	{"planned_shifts", "id,tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by,created_at,source",
 		"tenant_id,employee_id,location_id,department_id,work_date,start_time,end_time,created_by", "", true},
-	{"shift_log", "id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at",
+	{"shift_log", "id,tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by,created_at,source",
 		"tenant_id,parent_id,kind,location_id,department_id,shift_id,template_id,source_monday,created_by", "", true},
 	{"shift_templates", "id,tenant_id,location_id,department_id,name,source_monday,created_by,created_at,deleted_by,deleted_at",
 		"tenant_id,location_id,department_id,name,source_monday,created_by", "deleted_by", false},
@@ -230,6 +231,8 @@ func TestShiftPlan00142_TheFiveAndTheReach(t *testing.T) {
 	wantTriggers := map[string][]string{
 		"planned_shifts": {
 			"CREATE CONSTRAINT TRIGGER planned_shifts_carry_a_created_entry AFTER INSERT ON public.planned_shifts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION planned_shifts_carry_a_created_entry()",
+			// 00178 (M17-44b): the closure's belt.
+			"CREATE TRIGGER planned_shifts_follow_the_connection AFTER INSERT ON public.planned_shifts FOR EACH ROW EXECUTE FUNCTION shift_plan_follows_the_connection()",
 			"CREATE TRIGGER planned_shifts_name_the_actor AFTER INSERT ON public.planned_shifts FOR EACH ROW EXECUTE FUNCTION shift_plan_names_the_actor()",
 			"CREATE TRIGGER planned_shifts_no_mutation BEFORE DELETE OR UPDATE ON public.planned_shifts FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER planned_shifts_no_truncate BEFORE TRUNCATE ON public.planned_shifts FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",
@@ -239,6 +242,7 @@ func TestShiftPlan00142_TheFiveAndTheReach(t *testing.T) {
 		},
 		"shift_log": {
 			"CREATE TRIGGER shift_log_child_fits_its_parent AFTER INSERT ON public.shift_log FOR EACH ROW WHEN ((new.parent_id IS NOT NULL)) EXECUTE FUNCTION shift_log_child_fits_its_parent()",
+			"CREATE TRIGGER shift_log_follows_the_connection AFTER INSERT ON public.shift_log FOR EACH ROW EXECUTE FUNCTION shift_plan_follows_the_connection()",
 			"CREATE TRIGGER shift_log_name_the_actor AFTER INSERT ON public.shift_log FOR EACH ROW EXECUTE FUNCTION shift_plan_names_the_actor()",
 			"CREATE TRIGGER shift_log_no_mutation BEFORE DELETE OR UPDATE ON public.shift_log FOR EACH ROW EXECUTE FUNCTION tappa_forbid_mutation()",
 			"CREATE TRIGGER shift_log_no_truncate BEFORE TRUNCATE ON public.shift_log FOR EACH STATEMENT EXECUTE FUNCTION tappa_forbid_mutation()",
@@ -275,6 +279,7 @@ func TestShiftPlan00142_TheFiveAndTheReach(t *testing.T) {
 		{"public.shift_log_child_fits_its_parent()", false},
 		{"public.planned_shifts_carry_a_created_entry()", false},
 		{"public.shift_templates_stamp_the_deletion()", false},
+		{"public.shift_plan_follows_the_connection()", false}, // 00178 (M17-44b)
 	} {
 		var owner string
 		var definer, appExec, publicExec bool

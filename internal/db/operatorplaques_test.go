@@ -299,6 +299,8 @@ var opAtVersionSkips = map[int]string{
 		"tests commit",
 	174: "the shift plan's period index on planned_shifts (M17-44) -- no operator object; its Down's DROP INDEX takes " +
 		"ACCESS EXCLUSIVE on planned_shifts, which the venue domain's tests write",
+	178: "the plan's and the log's source, the narrowed actor belt and the closure's belt (M17-44b) -- no operator " +
+		"object; its Down takes ACCESS EXCLUSIVE on planned_shifts and shift_log and refuses while a row is 'api'",
 }
 
 // opAtVersion takes the test's transaction to migration `version`: from the newest file
