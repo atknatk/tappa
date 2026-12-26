@@ -7612,6 +7612,14 @@ yeni bir kişisel veri tablosu eklemez (00163–00175'te kalıcı `CREATE TABLE`
 `TEMP`'tir), bu yüzden kapıya madde eklemez. Hazırlık olarak
 *"Q13 kuru sayımı"* (aşağıda, M16-63) yalnız sayar; süre seçmez, anonimleştirmez.
 
+**Saklama anahtarı `TAPPA_RETENTION_DAYS` (Q13 S1, 2026-12-26).** Anahtar vardır ve **üretimde kapalıdır**: `deploy/k8s/05-config.yaml`
+(ve sandbox'ın ConfigMap'i) onu yalnız yorum olarak anar — anahtar da değer de yok. Varsayılanı yoktur; tanımsız, boş ya da yalnız boşluk
+**kapalıdır** ve kapalıyken ne silme ne anonimleştirme koşar. Değer, `termination_date`'ten kaç gün sonra kişisel verinin
+anonimleştirilebileceğidir: yalnız ASCII rakam, 1–36500 (M16-63'ün tavanı, `config.RetentionDaysMax`); bozuk değer açılışı durdurur ve
+hata değeri tekrarlamaz. Açılış satırı yalnız `"retention":"off"` ya da `"set"` yazar, sayıyı asla. Bugün hiçbir kod onu okumaz (okuyucular
+Q13 S6/S7'nin). **Onu açan iki şeydir, birlikte:** kullanıcının tarihli sözü **ve** Q13'ün hukuk cevabı; ancak ikisinden sonra manifeste
+bir değer yazılır (deploy). `TAPPA_RETENTION_YEARS` bu anahtar değildir: okunmaz, yer tutucusu (`"2"`) durur, kaldırılması ayrı bir karardır.
+
 ### Ayrılmış numaralar 00169–00178 — durum (2026-12-25, bütün uzak dallar)
 
 Ortak dalın ayırma tablosu (yukarıda, *"Migration numarası ayırma tablosu"*) 00166–00168, 00169–00172, 00173–00177 ve 00178'i taşır. Bu
