@@ -13761,7 +13761,7 @@ kalır (kullanıcı ve ops). M17-44'ün imleç bedeli bu sayılarla aynen durur.
     *"Faz F'nin dışındadır"* der.
   - Cevap "evet" gelirse kartların kendi ek kapanışı ve onun tek büyük koşusu olur. Bunun bedeli ikinci bir büyük koşudur.
 - **S2 — M17-47 ve kapanış. karar (koordinatör yetkisiyle, 2026-12-25): Faz F M17-47'nin kodu olmadan kapanır.**
-  - M17-47'nin kartı ONAY'lıdır; kodu U6, U10 ve U12'yi bekler. Kapanış notu onu adıyla yazar: Faz F *"D6 hariç kapandı"*.
+  - M17-47'nin kartı ONAY'lıdır; kodu U6, U10 ve U12'ye bağlıydı, üçü de EVET (USER 2026-12-26). Kapanış notu onu adıyla yazar: Faz F *"D6 hariç kapandı"*.
   - Çıkanlar: D6 (a) (RMS kilidi ve geç dokunuşun `flag`'i), panelin bağlı işletmedeki kilit kapanışı, `weeks:write`, 00176, motor adımı
     ve vakaları. M17-47q M17-47'yi beklemeden indi.
   - **Sıralama:** M17-44b de M17-47'yi bekler. 00177, 00176'nın gövdelerinin üstüne kurulur (gövde zinciri 00173 → 00175 → 00176). Ama
@@ -13799,8 +13799,8 @@ kalır (kullanıcı ve ops). M17-44'ün imleç bedeli bu sayılarla aynen durur.
 onları beklemez. Açık kalemler adıyla durur: M17-47'nin kodu ve M17-44b henüz inmedi; inince 2., 3. ve 6. maddeler güncellenir ve satır 20 kapanır.
 1. M17 kodda kapandı, canlıda kapanmadı: canlıya çıkış Q13 kapısının ve H1–H4'ün arkasındadır.
 2. **Faz F "D6 hariç" kapandı** (S2). Dışarıda: D6 (a) (RMS kilidi ve kilitli haftaya geç dokunuşun `flag`'i), panelin bağlı işletmedeki
-   kilit kapanışı, `weeks:write`, 00176, motor adımı ve vakaları. M17-47'nin kartı ONAY'lıdır; kodu henüz inmedi (**açık**, `m17-47-code`): 2026-12-25'te U6, U10 ve U12'yi bekliyordu; U6 EVET
-   (USER 2026-12-26) ve §5'in guardrail paragrafı onunla iner (satır 15). M17-47q indi.
+   kilit kapanışı, `weeks:write`, 00176, motor adımı ve vakaları. M17-47'nin kartı ONAY'lıdır; kodu henüz inmedi (**açık**, `m17-47-code`): bağlı olduğu U6, U10 ve U12'nin üçü de EVET
+   (USER 2026-12-26); §5'in guardrail paragrafı onunla iner (satır 15). M17-47q indi.
 3. **30 Aralık cevabına bağlı, Faz F dışı** (S1): M17-44b (00177, 00178; M17-47'yi de bekler, S2), M17-54, M17-55, M17-56.
    M17-44b henüz inmedi (**açık**).
 4. **Büyük koşu:** CI 51840300637 (`842f8c98`, ortak dal); iki iş koştu, atlanan yok (`check` 22/22, `android` 12/12 adım). Kapsam adımı
@@ -13827,8 +13827,8 @@ onları beklemez. Açık kalemler adıyla durur: M17-47'nin kodu ve M17-44b hen�
 10. **Adlı bedeller:** yukarıdaki özet ve *"Adlı bedeller — karşılaştırma"*, kart adıyla.
 11. **M17 sonrası:** numarasız *"Sonra"* listesi (bu dosyanın sonu) ve S7'nin `docs/backlog.md` satırları: T332 (`/v1`'in fazla mesai
     ucu), T333 (bordro ihracı), T334 (havuz açılışında aktör işaretçilerinin ölçümü), T335 (ödeme dönemi kemerinin taşıma kolu).
-12. **Kullanıcı adımları:** S4 (CLAUDE.md §3) EVET ve ADR 0052 *"Faz F kapandı"* kabul edildi (USER 2026-12-26; satır 14, 15); U6 EVET
-    (USER 2026-12-26; §5 paragrafı M17-47 ile). Açık kalanlar: U7 ve satır 21'in listesi.
+12. **Kullanıcı adımları:** S4 (CLAUDE.md §3) EVET ve ADR 0052 *"Faz F kapandı"* kabul edildi (USER 2026-12-26; satır 14, 15); U6, U10 ve
+    U12 EVET (USER 2026-12-26; §5 paragrafı M17-47 ile). Açık kalanlar: U7 ve satır 21'in listesi.
 13. **`state.md`:** ledger, *"ŞU AN"* ve oturum notu; kart `done` olmadan önce lens ve üçüncü göz ONAY'ı.
 
 **Kapsam dışı.** Canlıya çıkış, `main`'e birleştirme, işletme başına anahtar açılışı ve üretimde kapsam verilmesi (H1–H4; her biri ayrı
