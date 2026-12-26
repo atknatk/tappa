@@ -7617,7 +7617,7 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00173 | M17-44 (`shifts:read` kapsamı) | ortak dalda, `a92e8cc9`'dan beri (`00173_add_the_shifts_read_scope.sql`) |
 | 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | ortak dalda, `a92e8cc9`'dan beri (`00174_index_the_plan_by_day.sql`) |
 | 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | ortak dalda, `8ac33dcc`'den beri (parti 10; `00175_add_the_leave_read_scope.sql`) |
-| 00176 | M17-47 (`weeks:write` kapsamı, `work_week_locks.source`, kilit kemerinin bağlı sistem kolu) | dosya yalnız `m17-47-code`'da (`00176_lock_a_week_from_the_rms.sql`, 2026-12-26); ortak dalda değil |
+| 00176 | M17-47 (`weeks:write` kapsamı, `work_week_locks.source`, kilit kemerinin bağlı sistem kolu) | ortak dalda, parti 19'dan beri (`00176_lock_a_week_from_the_rms.sql`); `main`'de değil, üretime uygulanmadı |
 | 00177 | M17-44b (`shifts:write` kapsamı) | dosya hiçbir dalda yok; kart `m17-44b-card` dalında |
 | 00178 | M17-44b (plan kısmı) | dosya hiçbir dalda yok; koordinatör 2026-12-25'te ayırdı |
 
