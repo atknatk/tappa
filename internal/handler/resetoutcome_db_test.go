@@ -218,6 +218,36 @@ func (l *outcomeLog) String() string {
 
 func (l *outcomeLog) count(sub string) int { return strings.Count(l.String(), sub) }
 
+// holdLastAccount holds FOR UPDATE, on the owner's connection, the row of the last administrator email
+// resolves to (the resolver's own order, resolve_admin_by_email's ORDER BY created_at, tenant_id): a
+// mint for it waits on its key-share lock and stalls. It returns the row's id and the release.
+func (w *outcomeWorld) holdLastAccount(t *testing.T, email string) (uuid.UUID, func()) {
+	t.Helper()
+	ctx := context.Background()
+	cands, err := w.data.GetAdminByEmail(ctx, email)
+	if err != nil || len(cands) != adminauth.ResetWindow {
+		t.Fatalf("PREMISE: %s resolves to %d account(s) (%v), want a full window", "the forced address", len(cands), err)
+	}
+	last := cands[len(cands)-1].ID
+	tx, err := w.owner.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin the forcing transaction: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM admin_users WHERE id = $1 FOR UPDATE`, last); err != nil {
+		t.Fatalf("lock the forced account: %v", err)
+	}
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			if err := tx.Rollback(context.Background()); err != nil {
+				t.Errorf("release the forced account: %v", err)
+			}
+		})
+	}
+	t.Cleanup(release)
+	return last, release
+}
+
 // stall starts a transaction on the owner's connection holding FOR UPDATE on what blocks the chosen
 // write: a link's row blocks its withdrawal's UPDATE, a tenant's row blocks audit_log's foreign-key
 // check (00005). It returns the release.
@@ -549,10 +579,23 @@ func awaitMint(t *testing.T, arrived <-chan struct{}, i int) {
 // runs out and sends its writes to the queue untried. All of them fit: not one write is lost, and once
 // the database answers there are 128 rows and no live link.
 //
-// MUTATION: resetRetryQueueSize 32 -> 33 rows, 95 live links -> red.
+// ONE STALL IS FORCED (T310's lens): the first request's last account -- last in the resolver's order, so
+// no account of that request mints after it on a spent budget -- has its row held FOR UPDATE from before
+// that request until it has returned from IssueForEmail, so that mint's key-share wait runs out and it
+// stalls; every other account mints. The count is then exact: 127 links, one counted stall, one line
+// naming it. Without the force no ordinary run stalls (T329), and a stall counter that counted nothing
+// would stay green.
+//
+// MUTATION: resetRetryQueueSize 32 -> 33 rows, 95 live links -> red. The hook's stall count removed ->
+// 0 stalls -> red. logStalledMint not called -> 0 lines -> red.
 func TestResetOutcomeDB_AShortStallDoesNotOverflowTheRetryQueue(t *testing.T) {
 	const requests = 16
 	w := newOutcomeWorld(t, outcomeWorldOptions{n: adminauth.ResetWindow, addresses: requests, channel: refusingChannel{&recordingChannel{}}})
+	// THE OPERATOR-TABLES LOCK, SHARED, FOR THE WHOLE TEST (T329, as the kept-rows test does): a Down walk's
+	// ACCESS EXCLUSIVE on admin_users or tenants during the mints would stall a second account and make the
+	// forced count read two.
+	holdPanelTablesLock(t)
+	forcedID, releaseForced := w.holdLastAccount(t, w.emails[0])
 	arrived, stalled := make(chan struct{}), make(chan struct{})
 	w.afterMint = func([]adminauth.ResetGrant) {
 		arrived <- struct{}{}
@@ -583,6 +626,11 @@ func TestResetOutcomeDB_AShortStallDoesNotOverflowTheRetryQueue(t *testing.T) {
 			}
 		}(i)
 		awaitMint(t, arrived, i)
+		if i == 0 {
+			// The forced request has returned from IssueForEmail (its afterMint ran): the stall is counted, the
+			// row can go, and the owner connection is free for the stall below.
+			releaseForced()
+		}
 	}
 	release := w.stall(t, true, true)
 	start = time.Now()
@@ -611,6 +659,13 @@ func TestResetOutcomeDB_AShortStallDoesNotOverflowTheRetryQueue(t *testing.T) {
 	// T310: the floor above is a premise, not the count. Every link not minted is a counted, logged stall.
 	for _, p := range mintAccounting(requests*adminauth.ResetWindow, total, w.stalledCount(), w.logged.count(lineStalledMint)) {
 		t.Error(p)
+	}
+	// The forced stall, and only it.
+	if n := w.stalledCount(); n != 1 {
+		t.Errorf("%d stalled account(s), want the one forced", n)
+	}
+	if n := w.logged.count(lineStalledMint); n != 1 || !strings.Contains(w.logged.String(), forcedID.String()) {
+		t.Errorf("%d stall line(s), want one naming the forced account %s:\n%s", n, forcedID, w.logged)
 	}
 	if n := w.rows(t); n != total {
 		t.Errorf("%d row(s), want %d", n, total)
