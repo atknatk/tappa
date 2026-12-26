@@ -15,8 +15,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/atknatk/tappa/internal/domain/workweek"
+	"github.com/atknatk/tappa/internal/store"
+	"github.com/atknatk/tappa/test/fixtures"
 )
 
 func weekPathOn(ref string, week workweek.Week) string {
@@ -147,5 +150,26 @@ func TestWeeksDB_TheConnectedSystemLocksAndUnlocksAVenueWeek(t *testing.T) {
 	open := r.do(http.MethodPut, weekPathOn(ref, last), b.raw, `{"locked":false}`)
 	if open.Code != http.StatusOK || weekAnswer(t, open.Code, open.Body.String()).State != "unlocked" {
 		t.Errorf("CONTROL: the unlock with no panel lock: %d %s", open.Code, open.Body.String())
+	}
+
+	// T174 (a key is the business's, not its creator's -- user decision 2026-11-01, ADR 0028's note): a second owner
+	// creates a key and that membership is disabled; the key still locks a week (200). The business keeps its first,
+	// active owner. CONTROL: the same key locked another week while its creator was active.
+	second := uuid.New()
+	w.exec(`INSERT INTO admin_users (id, tenant_id, full_name, email, password_hash, role, status) VALUES ($1, $2, 'M17-47 Second Owner', $3, $4, 'owner', 'active')`,
+		second, b.id, "m1747-"+second.String()+"@m17.example", fixtures.UnusablePasswordHash)
+	theirs, _ := r.key(b.id, second)
+	if got := r.do(http.MethodPut, weekPathOn(ref, workweek.WeekOf(current.Monday().AddDays(-14))), theirs, locked); got.Code != http.StatusOK {
+		t.Fatalf("CONTROL: the key of an active creator: %d %s, want 200", got.Code, got.Body.String())
+	}
+	if err := r.d.WithTenant(ctx, b.id, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := store.New(tx).SetAdminMemberStatus(ctx, store.SetAdminMemberStatusParams{Status: "disabled", TenantID: b.id, ID: second})
+		return err
+	}); err != nil {
+		t.Fatalf("disable the key's creator: %v", err)
+	}
+	got = r.do(http.MethodPut, weekPathOn(ref, workweek.WeekOf(current.Monday().AddDays(-21))), theirs, locked)
+	if got.Code != http.StatusOK || weekAnswer(t, got.Code, got.Body.String()).State != "locked" {
+		t.Errorf("the key of a disabled creator: %d %s, want 200 locked (T174)", got.Code, got.Body.String())
 	}
 }

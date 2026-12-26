@@ -4,8 +4,13 @@ package sandbox
 // engine's week lock step runs there too, on the same switch (the configuration's parity switch). A business on the
 // switch, connected, whose person's home week is locked: the simulated ok tap is flag, with the lock's sentence.
 // CONTROL: the same week open is ok, and a business off the switch with the same locked week is ok.
+//
+// The sandbox document says it (M17-47 choice 16, Kabul 14): sandboxWeekLockSentence is in the POST /v1/sandbox/taps
+// description, and this test -- whose two arms are the sentence's two sides (on the switch: flag; off it, where the
+// venue lock answers locking_not_available: ok) -- is the claim's proof.
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -15,7 +20,23 @@ import (
 	"github.com/atknatk/tappa/internal/domain/tap"
 )
 
+// sandboxWeekLockSentence is the sandbox document's week lock sentence, word for word.
+const sandboxWeekLockSentence = "Week lock: on a business that is connected and can lock weeks (`PUT /v1/locations/{ref}/weeks/{monday}` " +
+	"does not answer `locking_not_available`), a tap the rules would make `ok` in a locked week of the employee's home unit is " +
+	"recorded as `flag` and waits for a manager."
+
 func TestSandbox_ALockedWeekFlagsTheSimulatedTap(t *testing.T) {
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Description string `json:"description"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(OpenAPI(), &doc); err != nil {
+		t.Fatalf("the sandbox document: %v", err)
+	}
+	if !strings.Contains(doc.Paths["/v1/sandbox/taps"]["post"].Description, sandboxWeekLockSentence) {
+		t.Error("the sandbox document's POST /v1/sandbox/taps does not say the week lock's sentence")
+	}
 	on, off := uuid.New(), uuid.New()
 	sw, err := config.ParseParityTenants(on.String())
 	if err != nil {

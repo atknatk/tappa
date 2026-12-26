@@ -330,10 +330,11 @@ type Service struct {
 	now func() time.Time
 	log *slog.Logger
 	// parity is the parity release switch (FD-1), handed in by UseWeekLockSwitch: the tap engine's step after the verdict
-	// reads the week lock only where it is on (M17-47, weekfacts.go); nil, the step is off. weekRead is that read; a test
-	// substitutes it.
-	parity   func(uuid.UUID) bool
-	weekRead weekFactsReader
+	// reads the week lock only where it is on (M17-47, weekfacts.go); nil, the step is off. weekRead is that read and
+	// weekSavepoint opens the savepoint it runs in; a test substitutes either (the savepoint's own mutant, Kabul 10).
+	parity        func(uuid.UUID) bool
+	weekRead      weekFactsReader
+	weekSavepoint weekSavepointOpener
 	// work is K-19's set of tenants with work (ADR 0028 §6; internal/webhook's worker): a recorded
 	// tap puts its tenant -- and a holding tap's site too -- into it after the commit. nil until
 	// NoticeWorkTo; then never blocks.
@@ -461,6 +462,7 @@ func New(data Database, trail AuditRecorder, cfg *config.Config, log *slog.Logge
 		debounce:        params.DebounceWindow,
 		businessDayFrom: businessDayFrom,
 		weekRead:        storeWeekFacts,
+		weekSavepoint:   beginSavepoint,
 		log:             log,
 	}, nil
 }
