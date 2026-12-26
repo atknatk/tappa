@@ -110,8 +110,12 @@ var pendingUserApproval = []string{}
 // PendingUserApproval reports whether s waits for the USER's approval of its consent sentence (pendingUserApproval).
 func PendingUserApproval(s string) bool { return slices.Contains(pendingUserApproval, s) }
 
-// anyPending reports whether a word of s waits for the USER's approval.
-func anyPending(s []string) bool { return slices.ContainsFunc(s, PendingUserApproval) }
+// pendingIn reports whether a word of s is in pending. The gate's three checks (authorize, recheck, approve) take the
+// list as an argument so their tests can feed a list of their own without writing the package's: the exported Authorize,
+// Recheck and Approve pass pendingUserApproval, and only they call the three (TestOAuthScope_TheGateReadsTheRealList).
+func pendingIn(s, pending []string) bool {
+	return slices.ContainsFunc(s, func(w string) bool { return slices.Contains(pending, w) })
+}
 
 // scopeLabels names each scope in words for the consent page (§4.3) -- what the business allows, not
 // the wire word.

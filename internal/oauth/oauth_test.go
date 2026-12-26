@@ -266,21 +266,26 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 	c, base := authorizeFixture()
 	c.AllowedScopes = Canonical(append(append(c.AllowedScopes, pendingWords...), approved...))
 	lookup := func(context.Context, uuid.UUID) (Client, error) { return c, nil }
+	// The checks are driven through their seam (authorize, recheck; pendingIn), the real list for the real words --
+	// TestOAuthScope_TheGateReadsTheRealList pins that the exported entries pass exactly it -- and, ANTI-VACUITY, a fixed
+	// list holding employees:read, so the refusal loops never run zero cases while the real list is empty (O1).
+	refusals := pendingRefusals()
 	type authorizeCase struct {
 		name, scope string
+		list        []string
 		want        Verdict
 		errWord     string
 	}
-	cases := []authorizeCase{{"CONTROL: an open scope", "timesheets:read", VerdictOK, ""}}
-	for _, w := range pendingWords {
+	cases := []authorizeCase{{"CONTROL: an open scope", "timesheets:read", pendingUserApproval, VerdictOK, ""}}
+	for _, g := range refusals {
 		cases = append(cases,
-			authorizeCase{w + " alone", w, VerdictRedirectError, ErrorInvalidScope},
-			authorizeCase{w + " beside an open one", "timesheets:read " + w, VerdictRedirectError, ErrorInvalidScope})
+			authorizeCase{g.name + " alone", g.word, g.list, VerdictRedirectError, ErrorInvalidScope},
+			authorizeCase{g.name + " beside an open one", "timesheets:read " + g.word, g.list, VerdictRedirectError, ErrorInvalidScope})
 	}
 	for _, w := range approved {
 		cases = append(cases,
-			authorizeCase{w + " alone, approved", w, VerdictOK, ""},
-			authorizeCase{w + " beside an open one, approved", "timesheets:read " + w, VerdictOK, ""})
+			authorizeCase{w + " alone, approved", w, pendingUserApproval, VerdictOK, ""},
+			authorizeCase{w + " beside an open one, approved", "timesheets:read " + w, pendingUserApproval, VerdictOK, ""})
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -289,7 +294,7 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 				q[k] = append([]string(nil), v...)
 			}
 			q.Set("scope", tc.scope)
-			a, err := Authorize(context.Background(), q.Encode(), lookup)
+			a, err := authorize(context.Background(), q.Encode(), lookup, tc.list)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -302,11 +307,11 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 	if _, ok := Recheck(c, open); !ok {
 		t.Fatal("CONTROL: an open scope does not recheck")
 	}
-	for _, w := range pendingWords {
+	for _, g := range refusals {
 		pending := open
-		pending.Scopes = Canonical([]string{w, ScopeTimesheetsRead})
-		if _, ok := Recheck(c, pending); ok {
-			t.Fatalf("a pending request carrying %s rechecks", w)
+		pending.Scopes = Canonical([]string{g.word, ScopeTimesheetsRead})
+		if _, ok := recheck(c, pending, g.list); ok {
+			t.Fatalf("a pending request carrying %s rechecks", g.name)
 		}
 	}
 	for _, w := range approved {
@@ -318,6 +323,22 @@ func TestOAuthScope_PendingUserApprovalIsAGate(t *testing.T) {
 	}
 }
 
+// pendingRefusal is one word the refusal loops refuse, with the list that holds it.
+type pendingRefusal struct {
+	name, word string
+	list       []string
+}
+
+// pendingRefusals is every word of the real list (with the real list) and, always, the fixed case: employees:read in a list
+// of its own -- so the loops that refuse a pending word run at least one case however empty the real list is.
+func pendingRefusals() []pendingRefusal {
+	out := []pendingRefusal{{"a fixed list's employees:read", ScopeEmployeesRead, []string{ScopeEmployeesRead}}}
+	for _, w := range pendingWords {
+		out = append(out, pendingRefusal{w, w, pendingUserApproval})
+	}
+	return out
+}
+
 // approvedSentences names the known words whose consent sentence the USER approved: the five on main when the guard was
 // written (2026-12-25) and the five of O1 (USER 2026-12-26). 🔴 A word moves in here only in the change that records the
 // USER's approval of its sentence, written by the coordinator -- the same change that takes it off pendingUserApproval.
@@ -327,9 +348,14 @@ var approvedSentences = []string{"employees:read", "employees:write", "employmen
 // unapprovedOutsideTheList is every known word whose sentence is not approved and that pending does not hold. It takes the
 // list as an argument so the CONTROL below never writes the package's pendingUserApproval (a parallel reader cannot race).
 func unapprovedOutsideTheList(pending []string) []string {
+	return unapprovedOutside(approvedSentences, pending)
+}
+
+// unapprovedOutside is unapprovedOutsideTheList over an approved list of the caller's (the CONTROL's fixed case).
+func unapprovedOutside(approved, pending []string) []string {
 	var out []string
 	for _, w := range KnownScopes {
-		if !slices.Contains(approvedSentences, w) && !slices.Contains(pending, w) {
+		if !slices.Contains(approved, w) && !slices.Contains(pending, w) {
 			out = append(out, w)
 		}
 	}
@@ -363,6 +389,12 @@ func TestOAuthScope_EveryUnapprovedSentenceIsPending(t *testing.T) {
 		if got := unapprovedOutsideTheList(dropped); !slices.Equal(got, []string{w}) {
 			t.Errorf("CONTROL: with %s dropped from the list the guard names %v; want [%s]", w, got, w)
 		}
+	}
+	// ANTI-VACUITY (the loop above runs none while the list is empty, O1): an approved word taken out of the approved
+	// list, and pending nowhere, is named.
+	unlisted := slices.DeleteFunc(slices.Clone(approvedSentences), func(x string) bool { return x == ScopeLeaveRead })
+	if got := unapprovedOutside(unlisted, pendingUserApproval); !slices.Equal(got, []string{ScopeLeaveRead}) {
+		t.Errorf("CONTROL: with leave:read neither approved nor pending the guard names %v; want [leave:read]", got)
 	}
 }
 
@@ -405,14 +437,14 @@ func TestOAuthApprove_RefusesAPendingScopeBeforeAnyWrite(t *testing.T) {
 	_, ch := pkcePair(strings.Repeat("v", 43))
 	req := Request{ClientID: uuid.New(), RedirectURI: "https://a.example/cb", ResponseType: ResponseTypeCode, Method: MethodS256,
 		Challenge: ch, State: "s"}
-	var refused [][]string
-	for _, w := range pendingWords {
-		refused = append(refused, []string{w}, Canonical([]string{w, ScopeTimesheetsRead}))
-	}
-	for _, scopes := range refused {
-		req.Scopes = scopes
-		if _, err := srv.Approve(context.Background(), uuid.New(), uuid.New(), req); !errors.Is(err, ErrPendingScope) || st.calls != 0 {
-			t.Fatalf("%v: %v after %d transaction(s); want ErrPendingScope and none", scopes, err, st.calls)
+	// Through the seam (approve; pendingIn), with the real list for the real words and the fixed case always
+	// (pendingRefusals: ANTI-VACUITY while the real list is empty).
+	for _, g := range pendingRefusals() {
+		for _, scopes := range [][]string{{g.word}, Canonical([]string{g.word, ScopeTimesheetsRead})} {
+			req.Scopes = scopes
+			if _, err := srv.approve(context.Background(), uuid.New(), uuid.New(), req, g.list); !errors.Is(err, ErrPendingScope) || st.calls != 0 {
+				t.Fatalf("%v (%s): %v after %d transaction(s); want ErrPendingScope and none", scopes, g.name, err, st.calls)
+			}
 		}
 	}
 	req.Scopes = []string{ScopeTimesheetsRead}

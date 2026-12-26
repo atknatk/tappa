@@ -339,6 +339,10 @@ func TestOAuthConsentDB_APendingScopeDrawsNoConsentPage(t *testing.T) {
 	f := newConsentFixture(t)
 	f.exec(`UPDATE oauth_clients SET allowed_scopes = '{employees:read,employees:write,employment:read,employment:write,leave:read,manual-records:read,shifts:read,timesheets:read}' WHERE id = $1`, f.client)
 	pending := slices.DeleteFunc(slices.Clone(oauth.KnownScopes), func(w string) bool { return !oauth.PendingUserApproval(w) })
+	if len(pending) == 0 {
+		t.Log("NOTE: no word is pending (O1, USER 2026-12-26), so the refusal cases below run none; the gate's behaviour " +
+			"is internal/oauth's TestOAuthScope_ASyntheticPendingWordIsRefusedAtEveryCheck")
+	}
 	approved := []string{oauth.ScopeEmploymentRead, oauth.ScopeEmploymentWrite, oauth.ScopeLeaveRead, oauth.ScopeManualRecordsRead,
 		oauth.ScopeShiftsRead}
 	for _, p := range approved {

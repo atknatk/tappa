@@ -19,6 +19,7 @@ import (
 
 	"github.com/atknatk/tappa/internal/db"
 	"github.com/atknatk/tappa/internal/oauth"
+	"github.com/atknatk/tappa/web/templates/operatorpages"
 )
 
 // testSecrets is a client secret minter under a fixed, fake TAPPA_OAUTH_HMAC_KEY.
@@ -261,6 +262,28 @@ func TestOperatorApps_APendingScopeIsRefusedWithItsSentence(t *testing.T) {
 	w := g.post("/operator/apps", form("timesheets:read"), live)
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "not open yet") {
 		t.Fatalf("CONTROL: a registration of an open scope: %d", w.Code)
+	}
+	// ANTI-VACUITY (the HTTP cases above run none while no word is pending, O1): the same refusals and the form through
+	// the seam (appScopesUnless, appScopeOptionsUnless), with a fixed check naming timesheets:read pending, and the 422's
+	// sentence the pending notice renders. TestOperatorApps_TheFormAndTheRegistrationReadTheRealPendingCheck pins that
+	// the handler's appScopes and appScopeOptions pass oauth.PendingUserApproval to them.
+	fixed := func(w string) bool { return w == oauth.ScopeTimesheetsRead }
+	for _, vs := range [][]string{{"timesheets:read"}, {"employees:read", "timesheets:read"}} {
+		if got, refused := appScopesUnless(vs, fixed); got != nil || refused != appNoticeScopePending {
+			t.Errorf("%v with timesheets:read pending: %v, notice %d; want nothing and the pending notice", vs, got, refused)
+		}
+	}
+	if got, refused := appScopesUnless([]string{"employees:read"}, fixed); refused != appNoticeNone || !slices.Equal(got, []string{"employees:read"}) {
+		t.Errorf("CONTROL: a word the check does not hold: %v, notice %d", got, refused)
+	}
+	opts := appScopeOptionsUnless(fixed)
+	if slices.ContainsFunc(opts, func(o operatorpages.AppScopeOption) bool { return o.Word == oauth.ScopeTimesheetsRead }) ||
+		len(opts) != len(oauth.KnownScopes)-1 {
+		t.Errorf("the form with timesheets:read pending offers %d option(s), timesheets:read among them: want %d, without it",
+			len(opts), len(oauth.KnownScopes)-1)
+	}
+	if n := appNoticeText(appsNotice{kind: appNoticeScopePending}, nil); !n.Alert || !strings.Contains(n.Text, "a scope you picked is not open yet") {
+		t.Errorf("the pending notice renders %+v", n)
 	}
 	page := g.get("/operator/apps", live).Body.String()
 	for _, a := range []string{"employment:read", "employment:write", "leave:read", "manual-records:read", "shifts:read"} {
