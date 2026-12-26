@@ -169,9 +169,10 @@ func TestGridDB_ALockedWeekReadsItsSnapshot(t *testing.T) {
 		t.Fatalf("PREMISE: over's live page week: worked %d, balance %d, locked %v; want 3240 (the full run), +840, false", r.Worked, r.Balance, r.Locked)
 	}
 
-	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	gridLockWait(t, "PREMISE: head office locks the week", func() error {
+		_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+		return err
+	})
 	frozen := w.frozenRows()
 	if len(frozen) != 4 {
 		t.Fatalf("the snapshot holds %d people; want the four drawn", len(frozen))
@@ -232,9 +233,10 @@ func TestGridDB_ALockedWeekReadsItsSnapshot(t *testing.T) {
 			"(the frozen bit), 2000, 1, +160", r.Locked, r.Reason, r.Owed, r.CreditDays, r.Balance)
 	}
 
-	if _, err := locks.Unlock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-		t.Fatalf("CONTROL: head office unlocks the week: %v", err)
-	}
+	gridLockWait(t, "CONTROL: head office unlocks the week", func() error {
+		_, err := locks.Unlock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+		return err
+	})
 	open, err := svc.Grid(w.ctx, q)
 	if err != nil {
 		t.Fatal(err)
@@ -278,9 +280,10 @@ func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
 	w.tap(bHome, w.b, 0, 9, "in")
 	w.tap(bHome, w.b, 0, 18, "out")
 	unit := tenant.Unit{LocationID: w.a}
-	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	gridLockWait(t, "PREMISE: head office locks the week", func() error {
+		_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+		return err
+	})
 	if f := w.frozenRows()[p]; f.version != nil || f.applies != nil || f.planned != nil {
 		t.Fatalf("PREMISE: the lock without an overtime reader wrote version %s, applies %s, planned %s; want a Phase D row",
 			val(f.version), val(f.applies), val(f.planned))
@@ -338,9 +341,10 @@ func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
 	}
 	// Unlocked B: the visitor is not computed through the reader alone (their home week's PreLock).
 	checkB("B, not locked")
-	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, tenant.Unit{LocationID: w.b}, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks B's week with the reader on: %v", err)
-	}
+	gridLockWait(t, "PREMISE: head office locks B's week with the reader on", func() error {
+		_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, tenant.Unit{LocationID: w.b}, w.week)
+		return err
+	})
 	if f := w.frozenRowsAt(w.b); f[bHome].version == nil || !f[bHome].home || f[p].version != nil || f[p].applies != nil {
 		t.Errorf("B's snapshot: home person version %s, visitor version %s applies %s; want 2 and a Phase D visitor row",
 			val(f[bHome].version), val(f[p].version), val(f[p].applies))
@@ -356,9 +360,10 @@ func TestGridDB_APhaseDLockIsNotComputed(t *testing.T) {
 			m.Overtime, m.Deficit)
 	}
 
-	if _, err := locks.Unlock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-		t.Fatalf("CONTROL: head office unlocks the week: %v", err)
-	}
+	gridLockWait(t, "CONTROL: head office unlocks the week", func() error {
+		_, err := locks.Unlock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+		return err
+	})
 	if r := rowOf(t, mustGrid(t, svc, w, q), p); r.NotComputed || r.PlanNotComputed || num(r.Fixed) != "2400" {
 		t.Errorf("CONTROL: the unlocked grid: not computed %v/%v, Fixed %s; want the live 2400", r.NotComputed, r.PlanNotComputed, num(r.Fixed))
 	}

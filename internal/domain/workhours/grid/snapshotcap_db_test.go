@@ -33,15 +33,17 @@ func TestGridDB_AMonthPastTheCapLocksInPhaseDForm(t *testing.T) {
 	unit := tenant.Unit{LocationID: w.a}
 	actor := gridActor{w.tenant, w.head}
 
-	if _, err := locks.Lock(w.ctx, actor, unit, w.week); err != nil {
-		t.Fatalf("CONTROL: head office locks the week: %v", err)
-	}
+	gridLockWait(t, "CONTROL: head office locks the week", func() error {
+		_, err := locks.Lock(w.ctx, actor, unit, w.week)
+		return err
+	})
 	if f, ok := w.frozenRows()[p]; !ok || f.version == nil || *f.version != 2 {
 		t.Fatalf("CONTROL: the lock under the cap wrote version %s (in the snapshot: %v); want 2", val(f.version), ok)
 	}
-	if _, err := locks.Unlock(w.ctx, actor, unit, w.week); err != nil {
-		t.Fatalf("CONTROL: head office unlocks the week: %v", err)
-	}
+	gridLockWait(t, "CONTROL: head office unlocks the week", func() error {
+		_, err := locks.Unlock(w.ctx, actor, unit, w.week)
+		return err
+	})
 
 	var other workweek.Week
 	found := false
@@ -69,9 +71,12 @@ func TestGridDB_AMonthPastTheCapLocksInPhaseDForm(t *testing.T) {
 		t.Fatalf("the week of %s's records: %v", other, err)
 	}
 
-	if _, err := locks.Lock(w.ctx, actor, unit, w.week); err != nil {
-		t.Fatalf("the month past the cap refused the lock: %v; want the lock written in Phase D form", err)
-	}
+	// The lock's success past the cap is under test; a lock timeout is not the refusal it checks, so it is retried and
+	// said (gridLockWait); any other error fails as before.
+	gridLockWait(t, "the month past the cap refused the lock (want the lock written in Phase D form)", func() error {
+		_, err := locks.Lock(w.ctx, actor, unit, w.week)
+		return err
+	})
 	f, ok := w.frozenRows()[p]
 	if !ok {
 		t.Fatal("the lock past the month cap has no snapshot row for the person")

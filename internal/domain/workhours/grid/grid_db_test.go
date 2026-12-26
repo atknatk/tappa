@@ -46,6 +46,16 @@ type gridWorld struct {
 	trail        *audit.Recorder
 }
 
+// gridLockWait runs a test's week lock or unlock through dbenv.RetryLockWait (T336): a parallel package's Down test
+// can hold admin_users past the lock's 5 s bound. Many of these tests assert the lock's own snapshot (the grid's
+// Freezer), so a retry is said out loud, not only absorbed. Never for a call whose refusal is what the test checks.
+func gridLockWait(t *testing.T, what string, call func() error) {
+	t.Helper()
+	if n := dbenv.RetryLockWait(t, what, worklock.ErrUnitBusy, call); n > 0 {
+		t.Logf("NOTE: %s was retried %d time(s) past a lock timeout", what, n)
+	}
+}
+
 func newGridWorld(t *testing.T) (*gridWorld, *grid.Service, *worklock.Service) {
 	t.Helper()
 	appDSN, ownerDSN := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_MIGRATE_URL")
@@ -202,9 +212,10 @@ func TestGridDB_TheLiveWeekThenTheLockedFigures(t *testing.T) {
 		t.Fatal("PREMISE: the week is not locked yet")
 	}
 
-	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week through the grid's Freezer: %v", err)
-	}
+	gridLockWait(t, "PREMISE: head office locks the week through the grid's Freezer", func() error {
+		_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+		return err
+	})
 	w.tap(p, w.a, 3, 9, "in")
 	w.tap(p, w.a, 3, 10, "out")
 	w.tap(visitor, w.a, 3, 11, "in")
@@ -284,10 +295,12 @@ func TestGridDB_TheGridAndTheSnapshotTakeOnePersonSet(t *testing.T) {
 		}
 	}
 
-	st, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
-	if err != nil {
-		t.Fatalf("PREMISE: head office locks the week through the grid's Freezer: %v", err)
-	}
+	var st worklock.State
+	gridLockWait(t, "PREMISE: head office locks the week through the grid's Freezer", func() error {
+		var err error
+		st, err = locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+		return err
+	})
 	rows, err := w.owner.Query(w.ctx, `SELECT employee_id, home FROM work_week_lock_people WHERE tenant_id = $1 AND lock_id = $2`, w.tenant, st.LockID)
 	if err != nil {
 		t.Fatal(err)

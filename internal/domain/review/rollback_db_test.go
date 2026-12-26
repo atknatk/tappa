@@ -25,6 +25,7 @@ import (
 	"github.com/atknatk/tappa/internal/audit"
 	"github.com/atknatk/tappa/internal/domain/tenant"
 	"github.com/atknatk/tappa/internal/domain/worklock"
+	"github.com/atknatk/tappa/test/dbenv"
 )
 
 // rbRunbookCount is deploy/README.md's open-lock count: the statement holding "AS locked_unit_weeks", from its SELECT
@@ -151,6 +152,16 @@ func (w *rvWorld) switchedLocks(on *atomic.Bool) *worklock.Service {
 	return svc
 }
 
+// rbLockWait runs a lock or unlock of the rollback drill through dbenv.RetryLockWait (T336): a parallel package's
+// Down test can hold admin_users past the lock's 5 s bound. The drill asserts the unlocks' own success (the runbook's
+// order), so a retry is said out loud, not only absorbed. The unlock refused with the switch off stays bare.
+func rbLockWait(t *testing.T, what string, call func() error) {
+	t.Helper()
+	if n := dbenv.RetryLockWait(t, what, worklock.ErrUnitBusy, call); n > 0 {
+		t.Logf("NOTE: %s was retried %d time(s) past a lock timeout", what, n)
+	}
+}
+
 // TestRollbackDB_TheUnlockComesBeforeTheList (M17-37 acceptance, "geri dönüş provası"): a locked unit-week with a
 // pending flag. Kept order: unlock while the switch is on, the runbook's count reads 0 (1 while locked -- the count's
 // positive control), switch off, the flag is decided. Skipped order: switch off with the week locked -- the unlock is
@@ -176,15 +187,17 @@ func TestRollbackDB_TheUnlockComesBeforeTheList(t *testing.T) {
 	t.Run("kept order", func(t *testing.T) {
 		on.Store(true)
 		kept := w.flaggedAt(person, w.venue, uuid.Nil, noon)
-		if _, err := locks.Lock(w.ctx, actor, unit, week); err != nil {
-			t.Fatalf("PREMISE: head office locks the week: %v", err)
-		}
+		rbLockWait(t, "PREMISE: head office locks the week", func() error {
+			_, err := locks.Lock(w.ctx, actor, unit, week)
+			return err
+		})
 		if n := w.openLocks(count); n != 1 {
 			t.Fatalf("the count while the week is locked: %d, want 1", n)
 		}
-		if _, err := locks.Unlock(w.ctx, actor, unit, week); err != nil {
-			t.Fatalf("the unlock with the switch on: %v", err)
-		}
+		rbLockWait(t, "the unlock with the switch on", func() error {
+			_, err := locks.Unlock(w.ctx, actor, unit, week)
+			return err
+		})
 		if n := w.openLocks(count); n != 0 {
 			t.Fatalf("the count after the unlock: %d, want 0", n)
 		}
@@ -207,24 +220,28 @@ func TestRollbackDB_TheUnlockComesBeforeTheList(t *testing.T) {
 			t.Fatal(err)
 		}
 		deptUnit := tenant.Unit{LocationID: w.venue, DepartmentID: &dept}
-		if _, err := locks.Lock(w.ctx, actor, unit, week); err != nil {
-			t.Fatalf("PREMISE: the venue unit locks: %v", err)
-		}
-		if _, err := locks.Lock(w.ctx, actor, deptUnit, week); err != nil {
-			t.Fatalf("PREMISE: the department unit locks: %v", err)
-		}
+		rbLockWait(t, "PREMISE: the venue unit locks", func() error {
+			_, err := locks.Lock(w.ctx, actor, unit, week)
+			return err
+		})
+		rbLockWait(t, "PREMISE: the department unit locks", func() error {
+			_, err := locks.Lock(w.ctx, actor, deptUnit, week)
+			return err
+		})
 		if n := w.openLocks(count); n != 2 {
 			t.Fatalf("the count with both units locked: %d, want 2", n)
 		}
-		if _, err := locks.Unlock(w.ctx, actor, unit, week); err != nil {
-			t.Fatalf("the venue unit's unlock: %v", err)
-		}
+		rbLockWait(t, "the venue unit's unlock", func() error {
+			_, err := locks.Unlock(w.ctx, actor, unit, week)
+			return err
+		})
 		if n := w.openLocks(count); n != 1 {
 			t.Fatalf("the count after the venue unit's unlock: %d, want 1 (the department's)", n)
 		}
-		if _, err := locks.Unlock(w.ctx, actor, deptUnit, week); err != nil {
-			t.Fatalf("the department unit's unlock: %v", err)
-		}
+		rbLockWait(t, "the department unit's unlock", func() error {
+			_, err := locks.Unlock(w.ctx, actor, deptUnit, week)
+			return err
+		})
 		if n := w.openLocks(count); n != 0 {
 			t.Fatalf("the count after both unlocks: %d, want 0", n)
 		}
@@ -233,9 +250,10 @@ func TestRollbackDB_TheUnlockComesBeforeTheList(t *testing.T) {
 	t.Run("skipped order and the recovery", func(t *testing.T) {
 		on.Store(true)
 		skipped := w.flaggedAt(person, w.venue, uuid.Nil, noon.Add(2*time.Hour))
-		if _, err := locks.Lock(w.ctx, actor, unit, week); err != nil {
-			t.Fatalf("PREMISE: head office locks the week again: %v", err)
-		}
+		rbLockWait(t, "PREMISE: head office locks the week again", func() error {
+			_, err := locks.Lock(w.ctx, actor, unit, week)
+			return err
+		})
 		on.Store(false)
 		if _, err := locks.Unlock(w.ctx, actor, unit, week); !errors.Is(err, worklock.ErrNotAvailable) {
 			t.Errorf("the unlock with the switch off: %v, want ErrNotAvailable", err)
@@ -251,9 +269,10 @@ func TestRollbackDB_TheUnlockComesBeforeTheList(t *testing.T) {
 		}
 
 		on.Store(true)
-		if _, err := locks.Unlock(w.ctx, actor, unit, week); err != nil {
-			t.Fatalf("the recovery's unlock: %v", err)
-		}
+		rbLockWait(t, "the recovery's unlock", func() error {
+			_, err := locks.Unlock(w.ctx, actor, unit, week)
+			return err
+		})
 		if n := w.openLocks(count); n != 0 {
 			t.Fatalf("the count after the recovery's unlock: %d, want 0", n)
 		}

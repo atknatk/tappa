@@ -22,9 +22,10 @@ func TestPersonDB_TheCardsDaysReadTheLock(t *testing.T) {
 	w.tap(p, w.b, 1, 13, "in")
 	w.tap(p, w.b, 1, 15, "out")
 	unit := tenant.Unit{LocationID: w.a}
-	if _, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week); err != nil {
-		t.Fatalf("PREMISE: head office locks the week: %v", err)
-	}
+	gridLockWait(t, "PREMISE: head office locks the week", func() error {
+		_, err := locks.Lock(w.ctx, gridActor{w.tenant, w.head}, unit, w.week)
+		return err
+	})
 	w.tap(p, w.a, 3, 9, "in")
 	w.tap(p, w.a, 3, 10, "out")
 	g, err := svc.Grid(w.ctx, workhours.GridQuery{TenantID: w.tenant, Unit: unit, Week: w.week, View: permission.ViewAll()})
