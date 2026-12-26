@@ -363,7 +363,9 @@ func TestShiftsWrite00178_TheDown(t *testing.T) {
 	lockForDowns(t, ctx, tx, slices.Compact(tables))
 	aiExec(t, ctx, tx, shiftsWriteSetAsideSQL)
 	head := shiftsWriteState(t, ctx, tx)
-	if !strings.Contains(head, "planned_shifts.source text nn=true def=CASE") || !strings.Contains(head, shiftsWriteClosure+" ") {
+	// pg_get_expr prints the CASE default over several lines: the premise reads the state with its runs of space as one.
+	flat := strings.Join(strings.Fields(head), " ")
+	if !strings.Contains(flat, "planned_shifts.source text nn=true def= CASE WHEN") || !strings.Contains(flat, shiftsWriteClosure+" ") {
 		t.Fatalf("PREMISE at HEAD:\n%s", head)
 	}
 	w := planNewWorld(t, ctx, tx)
