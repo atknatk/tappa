@@ -39,7 +39,11 @@ type gridSnapshot struct {
 func lockOf(ctx context.Context, q *store.Queries, gq workhours.GridQuery, w workhours.WeekRead, g *workhours.Grid) (gridSnapshot, error) {
 	snap, err := snapshotOf(ctx, q, gq.TenantID, gq.Unit, gq.Week, func(ev store.ReadUnitWeekEventRow) error {
 		g.Lock = workhours.Lock{Locked: true, At: ev.CreatedAt}
-		name, err := q.ReadWorkHoursLockActor(ctx, store.ReadWorkHoursLockActorParams{TenantID: gq.TenantID, ID: ev.ActorID})
+		if ev.ActorID == nil {
+			// A lock from the connected system names no panel actor (00176); the page names no one.
+			return nil
+		}
+		name, err := q.ReadWorkHoursLockActor(ctx, store.ReadWorkHoursLockActorParams{TenantID: gq.TenantID, ID: *ev.ActorID})
 		switch {
 		case err == nil:
 			g.Lock.ActorName = name

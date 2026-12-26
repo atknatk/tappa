@@ -161,10 +161,12 @@ func New(data Database, trail Trail, on func(uuid.UUID) bool, freezer Freezer, l
 
 // State is a unit-week's lock state.
 type State struct {
-	Locked  bool
-	LockID  uuid.UUID // the newest lock event's id when Locked
-	At      time.Time // the newest event's moment
-	ActorID uuid.UUID // the newest event's actor
+	Locked bool
+	LockID uuid.UUID // the newest lock event's id when Locked
+	At     time.Time // the newest event's moment
+	// ActorID is the newest event's panel actor; uuid.Nil for an event from the connected system (00176: such an event
+	// names no panel actor).
+	ActorID uuid.UUID
 	// Late is the late counter (FD-4, ADR 0053 §2.3): Σ max(0, live raw rows(p) − rows_seen(p)) over the snapshot's
 	// people, and every raw row in the unit of a person the snapshot does not hold. Zero when not locked.
 	Late int
@@ -206,7 +208,7 @@ func (s *Service) Lock(ctx context.Context, actor Actor, unit tenant.Unit, week 
 			return err
 		}
 		if locked {
-			st = State{Locked: true, LockID: ev.ID, At: ev.CreatedAt, ActorID: ev.ActorID}
+			st = State{Locked: true, LockID: ev.ID, At: ev.CreatedAt, ActorID: actorOf(ev.ActorID)}
 			return ErrAlreadyLocked
 		}
 		people, err := workhours.Rows(ctx, q, tenantID, unit, week)
@@ -220,7 +222,7 @@ func (s *Service) Lock(ctx context.Context, actor Actor, unit tenant.Unit, week 
 		writer := actor.AdminUserID()
 		got, err := q.InsertWorkWeekLock(ctx, store.InsertWorkWeekLockParams{
 			TenantID: tenantID, LocationID: unit.LocationID, DepartmentID: unit.DepartmentID,
-			WeekStart: pgDate(week.Monday()), Action: actionLock, ActorID: writer,
+			WeekStart: pgDate(week.Monday()), Action: actionLock, ActorID: &writer,
 		})
 		if err != nil {
 			return fmt.Errorf("worklock: write the lock: %w", err)
@@ -285,7 +287,7 @@ func (s *Service) Unlock(ctx context.Context, actor Actor, unit tenant.Unit, wee
 		writer := actor.AdminUserID()
 		got, err := q.InsertWorkWeekLock(ctx, store.InsertWorkWeekLockParams{
 			TenantID: tenantID, LocationID: unit.LocationID, DepartmentID: unit.DepartmentID,
-			WeekStart: pgDate(week.Monday()), Action: actionUnlock, ActorID: writer,
+			WeekStart: pgDate(week.Monday()), Action: actionUnlock, ActorID: &writer,
 		})
 		if err != nil {
 			return fmt.Errorf("worklock: write the unlock: %w", err)
@@ -360,6 +362,14 @@ func (s *Service) begin(ctx context.Context, tx pgx.Tx, actor Actor, unit tenant
 	return q, nil
 }
 
+// actorOf is an event's panel actor: uuid.Nil when the event names none (an event from the connected system, 00176).
+func actorOf(id *uuid.UUID) uuid.UUID {
+	if id == nil {
+		return uuid.Nil
+	}
+	return *id
+}
+
 // newest is the unit-week's newest event, and whether it is a lock.
 func newest(ctx context.Context, q *store.Queries, tenantID uuid.UUID, unit tenant.Unit, week workweek.Week) (store.ReadUnitWeekEventRow, bool, error) {
 	ev, err := q.ReadUnitWeekEvent(ctx, store.ReadUnitWeekEventParams{
@@ -386,7 +396,7 @@ func (s *Service) StateOf(ctx context.Context, tenantID uuid.UUID, unit tenant.U
 		if err != nil || ev.ID == uuid.Nil {
 			return err
 		}
-		st = State{Locked: locked, At: ev.CreatedAt, ActorID: ev.ActorID}
+		st = State{Locked: locked, At: ev.CreatedAt, ActorID: actorOf(ev.ActorID)}
 		if !locked {
 			return nil
 		}

@@ -948,9 +948,10 @@ type WorkWeekLock struct {
 	DepartmentID *uuid.UUID
 	WeekStart    pgtype.Date
 	Action       string
-	ActorID      uuid.UUID
+	ActorID      *uuid.UUID
 	CreatedAt    time.Time
 	TxID         interface{}
+	Source       string
 }
 
 type WorkWeekLockDay struct {

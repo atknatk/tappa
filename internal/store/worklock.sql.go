@@ -105,7 +105,7 @@ type InsertWorkWeekLockParams struct {
 	DepartmentID *uuid.UUID
 	WeekStart    pgtype.Date
 	Action       string
-	ActorID      uuid.UUID
+	ActorID      *uuid.UUID
 }
 
 type InsertWorkWeekLockRow struct {
@@ -710,7 +710,7 @@ type ReadUnitWeekEventParams struct {
 type ReadUnitWeekEventRow struct {
 	ID        uuid.UUID
 	Action    string
-	ActorID   uuid.UUID
+	ActorID   *uuid.UUID
 	CreatedAt time.Time
 }
 

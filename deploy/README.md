@@ -7186,7 +7186,7 @@ yeniden ölçülür.
 |---|---|---|
 | 00166–00168 | Faz F: M17-42 (00166), M17-43 (00167), M17-46 (00168) | ayrıldı |
 | 00169–00172 | M16 Faz H: bugünkü 00118–00121 (`m16-55-business-deletion` dördünü taşır; öteki Faz H dalları 00118–00120'yi), sırasıyla 00169–00172 | ayrıldı |
-| 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175, `leave:read` kapsamı ve `leave_records_tenant_start_idx` — `GET /v1/leave`'in dönem okuması, seçim 8; `leave_records` sıcak tablo değildir), M17-47 (00176), M17-44b (00177, `shifts:write` kapsamı). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
+| 00173–00177 | Faz F: M17-44 (00173, `shifts:read` kapsamı), M17-44 (00174, `planned_shifts_tenant_date_idx` — `GET /v1/shifts`'in işletme geneli okuması, Kabul 14; sıcak tablo kuralıyla ayrı dosya), M17-45 (00175, `leave:read` kapsamı ve `leave_records_tenant_start_idx` — `GET /v1/leave`'in dönem okuması, seçim 8; `leave_records` sıcak tablo değildir), M17-47 (00176, `weeks:write` kapsamı ve `work_week_locks.source` — `PUT /v1/locations/{ref}/weeks/{monday}`, seçim 7 (y)), M17-44b (00177, `shifts:write` kapsamı). Yeniden numaralandı (koordinatör, 2026-12-25): indeks önce 00177'ydi; goose `-allow-missing`'siz koştuğu için M17-45 ve M17-47'den önce birleşemezdi | ayrıldı |
 | 00178 | Faz F: M17-44b (plan kısmı — `planned_shifts` ve `shift_log`'un `source` sütunları ve kemerleri; sıcak tablo kuralıyla ayrı dosya). Koordinatör ayırdı, 2026-12-25 (M17-44b K-e) | ayrıldı |
 
 **Kural.** Birleştirme anında son numara `main`'den yeniden okunur (`git ls-tree --name-only origin/main db/migrations/ | tail -1`) ve
@@ -7444,6 +7444,7 @@ süper kullanıcı ya da BYPASSRLS olmayan rolde önce 42501 verir. **Down'lar �
 | 00173 | M17-44 | sıcak değil; ama dört OAuth tablosu tek ifadede AE (`00173:27`) — OAuth'lu her `/v1` isteği token tablosunu okur ve bekler | reddeder: `shifts:read` taşıyan uygulama, izin, kod ya da token (`:293-298`) |
 | 00174 | M17-44 | `planned_shifts` SHARE, işlem içinde, `CONCURRENTLY` yok (`00174:29`): replace-day yazmaları yapım boyunca bekler, dokunuş planı okumaz | reddetmez; `DROP INDEX` `planned_shifts`'e AE alır (`:33`) |
 | 00175 | M17-45 | sıcak değil; dört OAuth tablosu tek ifadede AE (`00175:37`) — 00173'ün biçimi; sonra `leave_records` SHARE, işlem içinde, `CONCURRENTLY` yok (`:275`): izin yazmaları yapım boyunca bekler, dokunuş izni okumaz | reddeder: `leave:read` taşıyan uygulama, izin, kod ya da token (`:309`); dört OAuth tablosuyla birlikte `leave_records`'a da AE alır (`:300`), `DROP INDEX` (`:316`) |
+| 00176 | M17-47 | sıcak değil; dört OAuth tablosu ve `work_week_locks` tek ifadede AE (`00176:39`) — 00175'in biçimi; panelin kilit yazması ve hafta durumunu okuyan her yazma (`work_week_locks`'u okur) bekler; `ADD COLUMN source ... DEFAULT 'panel'` sabit varsayılanla yeniden yazmasız (`:299`), iki CHECK `NOT VALID` sonra `VALIDATE` | reddeder: `weeks:write` taşıyan uygulama, izin, kod ya da token (`:424`) ve bağlı sistemden gelen kilit olayı (`:431`); aynı beş tabloya AE alır (`:418`), `DROP COLUMN source` (`:488`) |
 
 Faz A–D'nin satırlarının ayrıntısı (dev DB'de ölçülmüş süreler dahil) kart bölümlerindedir: M17-49 (00129–00133), M17-20, M17-28,
 M17-31 ve Faz D listesi. Faz E–F'nin dosyalarında süre ölçülmedi.
@@ -7616,7 +7617,7 @@ yeniden numaralandı (`origin/m17-44-shifts` @ `da2721c3`). Dosyaların durumu `
 | 00173 | M17-44 (`shifts:read` kapsamı) | ortak dalda, `a92e8cc9`'dan beri (`00173_add_the_shifts_read_scope.sql`) |
 | 00174 | M17-44 (`planned_shifts_tenant_date_idx`) | ortak dalda, `a92e8cc9`'dan beri (`00174_index_the_plan_by_day.sql`) |
 | 00175 | M17-45 (`leave:read` kapsamı ve `leave_records_tenant_start_idx`) | ortak dalda, `8ac33dcc`'den beri (parti 10; `00175_add_the_leave_read_scope.sql`) |
-| 00176 | M17-47 (kilit) | dosya hiçbir dalda yok |
+| 00176 | M17-47 (`weeks:write` kapsamı, `work_week_locks.source`, kilit kemerinin bağlı sistem kolu) | dosya yalnız `m17-47-code`'da (`00176_lock_a_week_from_the_rms.sql`, 2026-12-26); ortak dalda değil |
 | 00177 | M17-44b (`shifts:write` kapsamı) | dosya hiçbir dalda yok; kart `m17-44b-card` dalında |
 | 00178 | M17-44b (plan kısmı) | dosya hiçbir dalda yok; koordinatör 2026-12-25'te ayırdı |
 

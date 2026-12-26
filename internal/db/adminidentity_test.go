@@ -959,6 +959,11 @@ func aiLaterMigrations(t *testing.T) []aiLaterMigration {
 			// rows -- set aside the same way.
 			down = leaveReadSetAsideSQL + "\n" + down
 		}
+		if n == weekLockAPIMigration {
+			// M17-47: 00176's Down refuses while an OAuth row carries weeks:write or a week lock came from the connected
+			// system, and the /v1 week lock tests commit both -- set aside the same way.
+			down = weekLockAPISetAsideSQL + "\n" + down
+		}
 		if n == businessDayMigration {
 			// M17-28: 00160's Down refuses while a panel row or an exception exists, and the business-day writers'
 			// tests commit them -- set aside the same way.
